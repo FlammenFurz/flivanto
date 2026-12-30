@@ -50,10 +50,10 @@ export async function onRequest(context){
   }
   if(request.method==='POST'&&path==='login'){
     const body=await request.json();
-    const user=await env.DB.prepare('SELECT id,username,display_name,email,password_hash,email_verified_at FROM users WHERE username=? OR email=?').bind(body.login||'',body.login||'').first();
+    const user=await env.DB.prepare('SELECT id,username,display_name,email,password_hash,email_verified_at,is_admin,is_banned FROM users WHERE username=? OR email=?').bind(body.login||'',body.login||'').first();
     if(!user||!(await checkPassword(body.password||'',user.password_hash)))return json({ok:false,error:'Login oder Passwort falsch'},401);
     if(!user.email_verified_at)return json({ok:false,error:'Bitte bestätige zuerst deine E-Mail-Adresse'},403);if(body.device_id){const deviceHash=await sha256(body.device_id);const existingDevice=await env.DB.prepare('SELECT user_id FROM device_accounts WHERE device_hash=?').bind(deviceHash).first();if(existingDevice&&existingDevice.user_id!==user.id)return json({ok:false,error:'Dieses Gerät ist schon mit einem anderen Konto verbunden.'},409);await env.DB.prepare('INSERT INTO device_accounts (device_hash,user_id) VALUES (?,?) ON CONFLICT(device_hash) DO UPDATE SET last_seen_at=CURRENT_TIMESTAMP').bind(deviceHash,user.id).run()}
-    return json({ok:true,user:{id:user.id,username:user.username,display_name:user.display_name,email:user.email,email_verified:true}});
+    return json({ok:true,user:{id:user.id,username:user.username,display_name:user.display_name,email:user.email,email_verified:true,is_admin:!!user.is_admin}});
   }
   if(request.method==='POST'&&path==='create-paypal-order'){
     if(!env.PAYPAL_CLIENT_ID||!env.PAYPAL_CLIENT_SECRET)return json({ok:false,error:'PayPal Business ist noch nicht verbunden'},503);
