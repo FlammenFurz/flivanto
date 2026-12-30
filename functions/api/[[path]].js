@@ -106,6 +106,32 @@ export async function onRequest(context){
     ]);
     return json({ok:true,diamonds,amount_eur:(amountCents/100).toFixed(2),status:'pending'});
   }
+  if(request.method==='GET'&&path==='stats'){
+    const creatorId=Number(url.searchParams.get('creator_id')||0);const videoId=Number(url.searchParams.get('video_id')||0);
+    const followers=creatorId?await env.DB.prepare('SELECT COUNT(*) AS count FROM follows WHERE following_id=?').bind(creatorId).first():{count:0};
+    const following=creatorId?await env.DB.prepare('SELECT COUNT(*) AS count FROM follows WHERE follower_id=?').bind(creatorId).first():{count:0};
+    const likes=videoId?await env.DB.prepare('SELECT COUNT(*) AS count FROM video_likes WHERE video_id=?').bind(videoId).first():{count:0};
+    const comments=videoId?await env.DB.prepare('SELECT COUNT(*) AS count FROM comments WHERE video_id=?').bind(videoId).first():{count:0};return json({ok:true,followers:followers.count,following:following.count,likes:likes.count,comments:comments.count,updated_at:new Date().toISOString()});
+  }
+  if(request.method==='POST'&&path==='follow'){
+    const body=await request.json();if(body.follower_id===body.following_id)return json({ok:false,error:'Du kannst dir nicht selbst folgen'},400);
+    if(body.action==='unfollow')await env.DB.prepare('DELETE FROM follows WHERE follower_id=? AND following_id=?').bind(body.follower_id,body.following_id).run();
+    else await env.DB.prepare('INSERT OR IGNORE INTO follows (follower_id,following_id) VALUES (?,?)').bind(body.follower_id,body.following_id).run();
+    const count=await env.DB.prepare('SELECT COUNT(*) AS count FROM follows WHERE following_id=?').bind(body.following_id).first();return json({ok:true,followers:count.count});
+  }
+  if(request.method==='POST'&&path==='like'){
+    const body=await request.json();
+    if(body.action==='unlike')await env.DB.prepare('DELETE FROM video_likes WHERE user_id=? AND video_id=?').bind(body.user_id,body.video_id).run();
+    else await env.DB.prepare('INSERT OR IGNORE INTO video_likes (user_id,video_id) VALUES (?,?)').bind(body.user_id,body.video_id).run();
+    const count=await env.DB.prepare('SELECT COUNT(*) AS count FROM video_likes WHERE video_id=?').bind(body.video_id).first();return json({ok:true,likes:count.count});
+  }
+  if(request.method==='GET'&&path==='comments'){
+    const videoId=Number(url.searchParams.get('video_id')||1);const rows=await env.DB.prepare('SELECT comments.id,comments.body,comments.created_at,users.username,profiles.display_name FROM comments JOIN users ON users.id=comments.user_id LEFT JOIN profiles ON profiles.user_id=users.id WHERE comments.video_id=? ORDER BY comments.id DESC LIMIT 100').bind(videoId).all();return json({ok:true,comments:rows.results});
+  }
+  if(request.method==='POST'&&path==='comments'){
+    const body=await request.json();if(!body.user_id)return json({ok:false,error:'Bitte zuerst anmelden'},401);if(!body.body?.trim())return json({ok:false,error:'Kommentar fehlt'},400);
+    const result=await env.DB.prepare('INSERT INTO comments (video_id,user_id,body) VALUES (?,?,?)').bind(body.video_id||1,body.user_id,body.body.trim().slice(0,500)).run();return json({ok:true,id:result.meta.last_row_id});
+  }
   if(request.method==='POST'&&path==='users'){return json({ok:false,error:'Bitte /api/register verwenden'},400)}
   if(request.method==='POST'&&path==='messages'){const body=await request.json();if(!body.sender_id||!body.receiver_id||!body.body)return json({ok:false,error:'sender_id, receiver_id und body fehlen'},400);const result=await env.DB.prepare('INSERT INTO messages (match_id,sender_id,receiver_id,body) VALUES (?,?,?,?)').bind(body.match_id||null,body.sender_id,body.receiver_id,body.body).run();return json({ok:true,id:result.meta.last_row_id},201)}
   return json({ok:false,error:'Route nicht gefunden'},404);
