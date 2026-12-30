@@ -28,7 +28,7 @@ export async function onRequest(context){
     if(body.password.length<8)return json({ok:false,error:'Passwort muss mindestens 8 Zeichen haben'},400);
     if(body.website)return json({ok:false,error:'Registrierung abgelehnt'},400);
     if(!body.form_started_at||Date.now()-body.form_started_at<3000)return json({ok:false,error:'Bitte kurz warten und erneut versuchen'},429);
-    if(env.TURNSTILE_SECRET){if(!body.turnstile_token)return json({ok:false,error:'Bitte Anti-Bot-Prüfung abschließen'},400);const verify=await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({secret:env.TURNSTILE_SECRET,response:body.turnstile_token,remoteip:request.headers.get('CF-Connecting-IP')||undefined})});const verified=await verify.json();if(!verified.success)return json({ok:false,error:'Anti-Bot-Prüfung fehlgeschlagen'},403)}
+    if(!body.human_check||!body.human_signals)return json({ok:false,error:'Bitte bestätige, dass du ein Mensch bist'},403);if(!body.captcha_token||body.captcha_answer===undefined)return json({ok:false,error:'Bitte Captcha lösen'},400);const expected=await sha256(String(body.captcha_answer)+':'+(env.CAPTCHA_SECRET||'flivanto'));if(expected!==body.captcha_token)return json({ok:false,error:'Captcha falsch'},403);
     const ipHash=await sha256(request.headers.get('CF-Connecting-IP')||'unknown');
     const attempts=await env.DB.prepare("SELECT COUNT(*) AS count FROM registration_attempts WHERE (ip_hash=? OR email=?) AND created_at>datetime('now','-1 hour')").bind(ipHash,body.email).first();
     if(attempts.count>=5)return json({ok:false,error:'Zu viele Versuche. Bitte später erneut versuchen.'},429);
@@ -143,6 +143,9 @@ export async function onRequest(context){
       (6371*acos(min(1,max(-1,cos(radians(?))*cos(radians(profiles.latitude))*cos(radians(profiles.longitude)-radians(?))+sin(radians(?))*sin(radians(profiles.latitude)))))) AS distance_km
       FROM profiles JOIN users ON users.id=profiles.user_id WHERE profiles.latitude IS NOT NULL AND profiles.longitude IS NOT NULL AND distance_km<=? ORDER BY distance_km ASC LIMIT 100`).bind(lat,lon,lat,radius).all();
     return json({ok:true,people:rows.results});
+  }
+  if(request.method==='GET'&&path==='captcha'){
+    const x=Math.floor(Math.random()*8)+2,y=Math.floor(Math.random()*8)+2;const token=await sha256(String(x+y)+':'+(env.CAPTCHA_SECRET||'flivanto'));return json({ok:true,question:`Was ist ${x} + ${y}?`,token});
   }
   if(request.method==='POST'&&path==='users'){return json({ok:false,error:'Bitte /api/register verwenden'},400)}
   if(request.method==='POST'&&path==='messages'){const body=await request.json();if(!body.sender_id||!body.receiver_id||!body.body)return json({ok:false,error:'sender_id, receiver_id und body fehlen'},400);const result=await env.DB.prepare('INSERT INTO messages (match_id,sender_id,receiver_id,body) VALUES (?,?,?,?)').bind(body.match_id||null,body.sender_id,body.receiver_id,body.body).run();return json({ok:true,id:result.meta.last_row_id},201)}
