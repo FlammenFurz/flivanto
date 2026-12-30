@@ -1,3 +1,4 @@
+-- Hinweis: ALTER TABLE ... ADD COLUMN nur ausführen, wenn die Spalte noch fehlt (SQLite kennt hier kein IF NOT EXISTS).
 ALTER TABLE users ADD COLUMN email_verified_at TEXT;
 
 CREATE TABLE IF NOT EXISTS email_verification_tokens (
