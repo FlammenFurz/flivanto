@@ -26,7 +26,7 @@ nav{height:70px;display:grid;grid-template-columns:repeat(5,1fr);background:#080
 }
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px}.tile{min-height:150px;border-radius:24px;padding:18px;background:linear-gradient(145deg,#7c3aed,#db2777);display:flex;flex-direction:column;justify-content:flex-end;font-weight:900;font-size:20px}.tile:nth-child(2){background:linear-gradient(145deg,#0891b2,#2563eb)}.tile:nth-child(3){background:linear-gradient(145deg,#f59e0b,#ef4444)}.tile:nth-child(4){background:linear-gradient(145deg,#059669,#0891b2)}
 
-</style></head><body><div class="app">
+.feed{min-height:72vh}.actions{bottom:90px}.bottomnav{backdrop-filter:blur(18px)}@media(max-width:700px){main{padding-bottom:92px}.feed{min-height:76vh;border-radius:0;margin:-14px -14px 0}.topbar{position:sticky;top:0;z-index:20;background:rgba(5,5,16,.88);backdrop-filter:blur(16px)}}</style></head><body><div class="app">
 <header><div class="logo">Fli<span>vanto</span></div><div class="row" style="flex:0"><button class="iconbtn" onclick="openSheet('searchSheet')">⌕</button><button class="iconbtn" onclick="openSheet('noticeSheet')">🔔<span class="dot"></span></button></div></header>
 <aside class="sidebar">
 <button class="on" onclick="show('feed')">⌂ Flivanto Start</button><button onclick="show('discover')">◎ Entdecken</button><button onclick="show('friends')">👥 Freunde</button><button onclick="show('chat')">💬 Flivanto Post <span class="pill">12</span></button><button onclick="show('profile')">👤 Profil</button><button onclick="show('shop')">🛍️ Flivanto Markt <span class="pill">NEU</span></button><button onclick="show('music')">🎵 Flivanto Sounds</button><button onclick="show('games')">🎮 Flivanto Spiele</button><button onclick="show('events')">🏆 Flivanto Events</button><button onclick="show('creator')">🎬 Creator Studio</button><button onclick="openSheet('settingsSheet')">⚙️ Einstellungen & Datenschutz</button>
@@ -87,6 +87,7 @@ nav{height:70px;display:grid;grid-template-columns:repeat(5,1fr);background:#080
 <label>Nur verifizierte Profile</label><select id="prefVerified"><option>Nein</option><option>Ja</option></select>
 <label>Nur online</label><select id="prefOnline"><option>Nein</option><option>Ja</option></select>
 <button class="primary" onclick="saveDatingPrefs()">Präferenzen speichern</button></div></section>
+<section id="camera" class="screen"><h2>🎥 Video erstellen</h2><div class="feed" style="min-height:58vh"><div class="meta"><h2>Kamera</h2><p>15s · 60s · 3 Min. · 10 Min.</p><div class="chips"><span>🐢 Zeitlupe</span><span>⚡ Schnell</span><span>✨ Effekte</span><span>🎵 Sound</span><span>⏱️ Timer</span><span>💡 Blitz</span></div></div></div><div class="row" style="margin-top:14px"><button class="ghost" onclick="toast('Effekte geöffnet')">✨ Effekte</button><button class="primary" onclick="openSheet('uploadSheet')">● Aufnehmen</button><button class="ghost" onclick="openSheet('uploadSheet')">⬆ Hochladen</button></div></section>
 </main>
 <nav><button class="active" onclick="show('feed',this)"><b>⌂</b>Flivanto Start</button><button onclick="show('shop',this)"><b>🛍️</b>Flivanto Markt</button><button onclick="openSheet('uploadSheet')"><b class="uploadfab">＋</b></button><button onclick="show('chat',this)"><b>💬</b>Flivanto Post</button><button onclick="show('profile',this)"><b>👤</b>Profil</button></nav>
 
