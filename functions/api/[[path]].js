@@ -22,9 +22,10 @@ export async function onRequest(context){
  try{
   if(request.method==='GET'&&(path===''||path==='health')){const row=await env.DB.prepare('SELECT COUNT(*) AS users FROM users').first();return json({ok:true,app:'Flivanto',database:'connected',users:row.users,email_verification:!!((env.RESEND_API_KEY||env.BREVO_API_KEY)&&env.EMAIL_FROM)})}
   if(request.method==='GET'&&path==='profiles'){const {results}=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.bio,u.city,p.looking_for,p.interests FROM users u LEFT JOIN profiles p ON p.user_id=u.id WHERE COALESCE(p.is_visible,1)=1 AND u.email_verified_at IS NOT NULL ORDER BY u.id`).all();return json({ok:true,profiles:results})}
+  if(request.method==='GET'&&path==='location-info'){const cf=request.cf||{};return json({ok:true,city:cf.city||null,latitude:cf.latitude?Number(cf.latitude):null,longitude:cf.longitude?Number(cf.longitude):null})}
   if(request.method==='POST'&&path==='register'){
     const body=await request.json();
-    if(!body.username||!body.display_name||!body.email||!body.password||!body.birthdate||!body.city)return json({ok:false,error:'Benutzername, Name, E-Mail, Geburtstag, Stadt und Passwort sind Pflicht'},400);const birth=new Date(body.birthdate);const age=Math.floor((Date.now()-birth.getTime())/31557600000);if(!birth.getTime()||age<18)return json({ok:false,error:'Flivanto ist nur ab 18 Jahren'},403);
+    if(!body.username||!body.display_name||!body.email||!body.password||!body.birthdate||!body.city)return json({ok:false,error:'Benutzername, Name, E-Mail, Geburtstag, Stadt und Passwort sind Pflicht'},400);const birth=new Date(body.birthdate+'T00:00:00Z');const now=new Date();let age=now.getUTCFullYear()-birth.getUTCFullYear();if(now.getUTCMonth()<birth.getUTCMonth()||(now.getUTCMonth()===birth.getUTCMonth()&&now.getUTCDate()<birth.getUTCDate()))age--;if(!birth.getTime()||age<18||age>120)return json({ok:false,error:'Flivanto ist nur ab 18 Jahren'},403);body.city=request.cf?.city||body.city;
     if(body.password.length<8)return json({ok:false,error:'Passwort muss mindestens 8 Zeichen haben'},400);
     if(body.website)return json({ok:false,error:'Registrierung abgelehnt'},400);
     if(!body.form_started_at||Date.now()-body.form_started_at<3000)return json({ok:false,error:'Bitte kurz warten und erneut versuchen'},429);
@@ -33,9 +34,9 @@ export async function onRequest(context){
     const attempts=await env.DB.prepare("SELECT COUNT(*) AS count FROM registration_attempts WHERE (ip_hash=? OR email=?) AND created_at>datetime('now','-1 hour')").bind(ipHash,body.email).first();
     if(attempts.count>=5)return json({ok:false,error:'Zu viele Versuche. Bitte später erneut versuchen.'},429);
     await env.DB.prepare('INSERT INTO registration_attempts (ip_hash,email) VALUES (?,?)').bind(ipHash,body.email).run();
-    if(!body.device_id)return json({ok:false,error:'Geräte-ID fehlt'},400);const deviceHash=await sha256(body.device_id);const existingDevice=await env.DB.prepare('SELECT user_id FROM device_accounts WHERE device_hash=?').bind(deviceHash).first();if(existingDevice)return json({ok:false,error:'Auf diesem Gerät gibt es schon ein Flivanto-Konto. Nur ein Konto pro Gerät ist erlaubt.'},409);const passwordHash=await hashPassword(body.password);
+    if(!body.device_id)return json({ok:false,error:'Geräte-ID fehlt'},400);const deviceHash=await sha256(body.device_id);const existingDevice=await env.DB.prepare('SELECT user_id FROM device_accounts WHERE device_hash=?').bind(deviceHash).first();if(existingDevice)return json({ok:false,error:'Auf diesem Gerät gibt es schon ein Flivanto-Konto. Nur ein Konto pro Gerät ist erlaubt.'},409);const existingUser=await env.DB.prepare('SELECT id FROM users WHERE username=? OR email=?').bind(body.username,body.email).first();if(existingUser)return json({ok:false,error:'Benutzername oder E-Mail ist schon registriert'},409);const passwordHash=await hashPassword(body.password);
     const result=await env.DB.prepare('INSERT INTO users (username,display_name,email,password_hash,bio,city,birthdate) VALUES (?,?,?,?,?,?,?)').bind(body.username,body.display_name,body.email,passwordHash,body.bio||null,body.city,body.birthdate).run();
-    const userId=result.meta.last_row_id;await env.DB.prepare('INSERT INTO device_accounts (device_hash,user_id) VALUES (?,?)').bind(deviceHash,userId).run();const token=randomToken();const tokenHash=await sha256(token);
+    const userId=result.meta.last_row_id;await env.DB.batch([env.DB.prepare('INSERT OR IGNORE INTO profiles (user_id) VALUES (?)').bind(userId),env.DB.prepare('INSERT OR IGNORE INTO wallets (user_id) VALUES (?)').bind(userId)]);await env.DB.prepare('INSERT INTO device_accounts (device_hash,user_id) VALUES (?,?)').bind(deviceHash,userId).run();const token=randomToken();const tokenHash=await sha256(token);
     await env.DB.prepare("INSERT INTO email_verification_tokens (user_id,token_hash,expires_at) VALUES (?,?,datetime('now','+24 hours'))").bind(userId,tokenHash).run();
     const link=`${url.origin}/api/verify-email?token=${token}`;
     const sent=await sendVerificationEmail(env,body.email,body.display_name,link);
@@ -52,7 +53,7 @@ export async function onRequest(context){
     const body=await request.json();
     const user=await env.DB.prepare('SELECT id,username,display_name,email,password_hash,email_verified_at,is_admin,is_banned FROM users WHERE username=? OR email=?').bind(body.login||'',body.login||'').first();
     if(!user||!(await checkPassword(body.password||'',user.password_hash)))return json({ok:false,error:'Login oder Passwort falsch'},401);
-    if(!user.email_verified_at)return json({ok:false,error:'Bitte bestätige zuerst deine E-Mail-Adresse'},403);if(body.device_id){const deviceHash=await sha256(body.device_id);const existingDevice=await env.DB.prepare('SELECT user_id FROM device_accounts WHERE device_hash=?').bind(deviceHash).first();if(existingDevice&&existingDevice.user_id!==user.id)return json({ok:false,error:'Dieses Gerät ist schon mit einem anderen Konto verbunden.'},409);await env.DB.prepare('INSERT INTO device_accounts (device_hash,user_id) VALUES (?,?) ON CONFLICT(device_hash) DO UPDATE SET last_seen_at=CURRENT_TIMESTAMP').bind(deviceHash,user.id).run()}
+    if(user.is_banned)return json({ok:false,error:'Dieses Konto ist gesperrt'},403);if(!user.email_verified_at)return json({ok:false,error:'Bitte bestätige zuerst deine E-Mail-Adresse'},403);if(body.device_id){const deviceHash=await sha256(body.device_id);const existingDevice=await env.DB.prepare('SELECT user_id FROM device_accounts WHERE device_hash=?').bind(deviceHash).first();if(existingDevice&&existingDevice.user_id!==user.id)return json({ok:false,error:'Dieses Gerät ist schon mit einem anderen Konto verbunden.'},409);await env.DB.prepare('INSERT INTO device_accounts (device_hash,user_id) VALUES (?,?) ON CONFLICT(device_hash) DO UPDATE SET last_seen_at=CURRENT_TIMESTAMP').bind(deviceHash,user.id).run()}
     return json({ok:true,user:{id:user.id,username:user.username,display_name:user.display_name,email:user.email,email_verified:true,is_admin:!!user.is_admin}});
   }
   if(request.method==='POST'&&path==='create-paypal-order'){
@@ -134,18 +135,15 @@ export async function onRequest(context){
   }
   if(request.method==='POST'&&path==='location'){
     const body=await request.json();if(!body.user_id)return json({ok:false,error:'Bitte zuerst anmelden'},401);
-    await env.DB.prepare('UPDATE profiles SET latitude=?,longitude=?,city=COALESCE(?,city),location_updated_at=CURRENT_TIMESTAMP WHERE user_id=?').bind(body.latitude,body.longitude,body.city||null,body.user_id).run();return json({ok:true});
+    await env.DB.prepare('UPDATE profiles SET latitude=?,longitude=?,location_updated_at=CURRENT_TIMESTAMP WHERE user_id=?').bind(body.latitude,body.longitude,body.user_id).run();return json({ok:true});
   }
   if(request.method==='GET'&&path==='nearby'){
     const lat=Number(url.searchParams.get('lat')),lon=Number(url.searchParams.get('lon')),radius=Number(url.searchParams.get('radius')||50);
     if(!lat||!lon)return json({ok:false,error:'Standort fehlt'},400);
-    const rows=await env.DB.prepare(`SELECT users.id,users.username,users.display_name,profiles.city,profiles.bio,profiles.latitude,profiles.longitude,
+    const rows=await env.DB.prepare(`SELECT users.id,users.username,users.display_name,users.city,users.bio,profiles.latitude,profiles.longitude,
       (6371*acos(min(1,max(-1,cos(radians(?))*cos(radians(profiles.latitude))*cos(radians(profiles.longitude)-radians(?))+sin(radians(?))*sin(radians(profiles.latitude)))))) AS distance_km
       FROM profiles JOIN users ON users.id=profiles.user_id WHERE profiles.latitude IS NOT NULL AND profiles.longitude IS NOT NULL AND distance_km<=? ORDER BY distance_km ASC LIMIT 100`).bind(lat,lon,lat,radius).all();
     return json({ok:true,people:rows.results});
-  }
-  if(request.method==='GET'&&path==='captcha'){
-    const x=Math.floor(Math.random()*8)+2,y=Math.floor(Math.random()*8)+2;const token=await sha256(String(x+y)+':'+(env.CAPTCHA_SECRET||'flivanto'));return json({ok:true,question:`Was ist ${x} + ${y}?`,token});
   }
   if(path.startsWith('admin/')){
     const adminId=Number(request.headers.get('x-admin-id')||url.searchParams.get('admin_id')||0);
