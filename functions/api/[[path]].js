@@ -1,5 +1,5 @@
 function json(data,status=200,extraHeaders={}){return new Response(JSON.stringify(data),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff',...extraHeaders}})}
-function html(body,status=200){return new Response(body,{status,headers:{'content-type':'text/html; charset=utf-8'}})}
+function html(body,status=200,extraHeaders={}){return new Response(body,{status,headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store','referrer-policy':'no-referrer','x-content-type-options':'nosniff',...extraHeaders}})}
 async function sha256(text){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
 function randomToken(){const a=new Uint8Array(32);crypto.getRandomValues(a);return [...a].map(x=>x.toString(16).padStart(2,'0')).join('')}
 // --- Echte Server-Sessions (Runde 5) ---
@@ -227,6 +227,138 @@ function normalizeUsername(v){return typeof v==='string'?v.trim().toLowerCase():
 function normalizeDisplayName(v){return cleanText(v,50).replace(/\s+/g,' ')}
 function isValidEmail(email){return email.length>=3&&email.length<=254&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)}
 function isValidUsername(username){return username.length>=3&&username.length<=30&&/^[\p{L}\p{N}._-]+$/u.test(username)}
+
+// --- Profil bearbeiten (Runde 15) ---
+// Nur eigenes Profil, Identitaet ausschliesslich aus der Session
+// (requireAdult: eingeloggt, E-Mail-verifiziert, nicht gesperrt, 18-120
+// nach Europe/Berlin). Strikte Allowlist: Stadt (automatisch ermittelt),
+// Geburtstag, Benutzername, E-Mail, Rang und alle Fremdfelder werden mit
+// 400 abgelehnt statt ignoriert, damit nichts mitgeschmuggelt werden kann.
+// Texte werden als reiner Text gespeichert (Steuer-/Bidi-Zeichen raus bzw.
+// abgelehnt) und im Frontend nur per textContent/.value ausgegeben (XSS).
+// Profilbild: kein Upload (kein Media-Speicher), keine fremden URLs
+// (Tracking) - nur eigener /api/media/-Pfad oder dieselbe Adresse als
+// https-URL (wird auf den Pfad normalisiert), leer = kein Bild.
+const PROFILE_EDITABLE=new Set(['display_name','bio','interests','gender','dating_visible','show_city','show_distance','avatar_url']);
+const codePoints=s=>[...s].length;
+// Bidi-/Unsichtbar-Zeichen gegen Namens-Spoofing; U+200D (ZWJ, Emoji) bleibt erlaubt.
+const BIDI_OR_INVISIBLE=/[\u200B\u200C\u200E\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/;
+function isSafeMediaPath(v){
+  return typeof v==='string'&&v.length>=12&&v.length<=300
+    &&/^\/api\/media\/[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(v)
+    &&!v.includes('//')&&!v.split('/').includes('..')&&!v.endsWith('/');
+}
+function safeStoredAvatarUrl(v){return isSafeMediaPath(v)?v:null}
+function normalizeAvatarUrl(v,requestUrl){
+  if(v===null||(typeof v==='string'&&v.trim()===''))return {ok:true,value:null};
+  if(typeof v!=='string'||v.trim().length>300)return {ok:false};
+  const raw=v.trim();
+  if(isSafeMediaPath(raw))return {ok:true,value:raw};
+  try{
+    const u=new URL(raw);
+    // Nur https auf derselben Adresse wie die App, ohne Zugangsdaten,
+    // Query oder Fragment; gespeichert wird nur der eigene Media-Pfad.
+    if(u.protocol==='https:'&&requestUrl&&u.host===requestUrl.host
+      &&!u.username&&!u.password&&!u.search&&!u.hash&&isSafeMediaPath(u.pathname))
+      return {ok:true,value:u.pathname};
+  }catch(e){}
+  return {ok:false};
+}
+function normalizeInterests(v){
+  if(v===null)return {ok:true,value:null};
+  if(typeof v!=='string'||codePoints(v.trim())>200)return {ok:false};
+  const seen=new Set(),tags=[];
+  for(const rawPart of v.split(',')){
+    const rawTag=rawPart.trim();
+    if(!rawTag)continue;
+    if(codePoints(rawTag)>30)return {ok:false};
+    const tag=cleanText(rawTag,30).replace(/\s+/g,' ');
+    if(!tag||BIDI_OR_INVISIBLE.test(tag))return {ok:false};
+    const key=tag.toLowerCase();
+    if(!seen.has(key)){seen.add(key);tags.push(tag)}
+  }
+  if(tags.length>10)return {ok:false};
+  return {ok:true,value:tags.length?tags.join(', '):null};
+}
+function profileError(code,error,status=400){return {error:json({ok:false,code,error},status)}}
+function validateProfilePatch(body,current,requestUrl){
+  if(!body||typeof body!=='object'||Array.isArray(body))
+    return profileError('body_invalid','Ungültige Daten. Es wurde nichts gespeichert.');
+  const keys=Object.keys(body);
+  if(!keys.length)
+    return profileError('no_changes','Keine Änderung angegeben. Es wurde nichts gespeichert.');
+  const bad=keys.find(k=>!PROFILE_EDITABLE.has(k));
+  if(bad)return profileError('field_not_editable',
+    '„'+bad+'“ kann nicht geändert werden. Stadt, Geburtstag, Benutzername und E-Mail sind fest. Es wurde nichts gespeichert.');
+  const next={...current};
+  if('display_name' in body){
+    // Laenge VOR cleanText pruefen: nichts still abschneiden.
+    if(typeof body.display_name!=='string'||codePoints(body.display_name.trim())<1||codePoints(body.display_name.trim())>50)
+      return profileError('display_name_invalid','Anzeigename: bitte 1 bis 50 Zeichen.');
+    const name=normalizeDisplayName(body.display_name);
+    if(!name||BIDI_OR_INVISIBLE.test(name))
+      return profileError('display_name_invalid','Anzeigename: bitte 1 bis 50 Zeichen ohne versteckte Sonderzeichen.');
+    next.display_name=name;
+  }
+  if('bio' in body){
+    if(body.bio!==null&&(typeof body.bio!=='string'||codePoints(body.bio.trim())>200))
+      return profileError('bio_invalid','Bio: bitte höchstens 200 Zeichen.');
+    if(typeof body.bio==='string'&&BIDI_OR_INVISIBLE.test(body.bio))
+      return profileError('bio_invalid','Bio: bitte ohne versteckte Sonderzeichen.');
+    next.bio=body.bio===null?null:(cleanText(body.bio,200).replace(/\n{3,}/g,'\n\n')||null);
+  }
+  if('interests' in body){
+    const r=normalizeInterests(body.interests);
+    if(!r.ok)return profileError('interests_invalid',
+      'Interessen: höchstens 10 Begriffe à 30 Zeichen, durch Komma getrennt (insgesamt 200 Zeichen).');
+    next.interests=r.value;
+  }
+  if('gender' in body){
+    if(body.gender!==null&&!['female','male','diverse'].includes(body.gender))
+      return profileError('gender_invalid','Bitte ein gültiges Geschlecht fürs Dating wählen oder leer lassen.');
+    next.gender=body.gender;
+  }
+  for(const field of ['dating_visible','show_city','show_distance']){
+    if(field in body){
+      if(typeof body[field]!=='boolean') // kein !!-Coercion: "false" ist kein Opt-in
+        return profileError(field+'_invalid','Sichtbarkeit muss an oder aus sein.');
+      next[field]=body[field];
+    }
+  }
+  if('avatar_url' in body){
+    const r=normalizeAvatarUrl(body.avatar_url,requestUrl);
+    if(!r.ok)return profileError('avatar_url_invalid',
+      'Profilbild: Nur ein eigener Flivanto-Media-Pfad (/api/media/…) ist erlaubt, keine fremden Links. Leer lassen für kein Bild.');
+    next.avatar_url=r.value;
+  }
+  if(next.dating_visible&&!next.gender)
+    return profileError('gender_required','Bitte zuerst dein Geschlecht fürs Dating wählen oder Dating ausschalten.');
+  if(body.dating_visible===true&&current.dating_suspended)
+    return profileError('dating_suspended','Dein Dating ist gerade pausiert und kann nicht eingeschaltet werden. Bitte wende dich an den Support.',403);
+  return {next};
+}
+async function readProfileJson(request){
+  // Strikt statt safeBody: kaputtes JSON ist kein leeres Update.
+  const text=await request.text();
+  if(text.length>8192)return profileError('body_too_large','Anfrage zu groß. Es wurde nichts gespeichert.',413);
+  try{return {body:JSON.parse(text||'{}')}}
+  catch(e){return profileError('body_invalid','Ungültige Daten. Es wurde nichts gespeichert.')}
+}
+function profileEditView(u,p){
+  const boolOr=(v,fallback)=>v===null||v===undefined?fallback:!!v;
+  return {username:u.username,email:u.email||null,display_name:u.display_name,
+    bio:u.bio||null,interests:p.interests||null,gender:p.gender||null,
+    dating_visible:!!p.dating_visible,dating_suspended:!!p.dating_suspended,
+    show_city:boolOr(p.show_city,true),show_distance:boolOr(p.show_distance,true),
+    city:u.city||null,city_editable:false,birthdate_editable:false,
+    username_editable:false,email_editable:false,
+    avatar_url:safeStoredAvatarUrl(u.avatar_url),avatar_upload_enabled:false};
+}
+async function loadOwnProfile(env,meId){
+  const p=await myDatingProfile(env,meId);
+  const u=await env.DB.prepare('SELECT username,email,display_name,bio,city,avatar_url FROM users WHERE id=?').bind(meId).first();
+  return u&&p?{u,p}:null;
+}
 // Upload (Runde 13): ehrlich deaktiviert, bis es eine echte, gepruefte
 // Media-Speicherung gibt. Ein etwaiges MEDIA-Binding allein schaltet
 // nichts scharf; erst Implementierung + Review duerfen das aendern.
@@ -269,7 +401,7 @@ function distanceBucket(km){
 function datingCard(row,myProfile){
   const km=(row.show_distance&&myProfile)?distanceKm(myProfile.coarse_lat,myProfile.coarse_lon,row.coarse_lat,row.coarse_lon):null;
   return {id:row.id,username:row.username,display_name:row.display_name,age:ageFromBirthdate(row.birthdate),
-    avatar_url:(typeof row.avatar_url==='string'&&row.avatar_url.startsWith('https://'))?row.avatar_url:null,
+    avatar_url:safeStoredAvatarUrl(row.avatar_url),
     bio:row.bio||null,city:row.show_city?(row.city||null):null,gender:row.gender||null,
     looking_for:row.looking_for||null,interests:row.interests||null,
     distance_label:distanceBucket(km),email_verified:true,_km:km};
@@ -306,16 +438,66 @@ async function getDatingPrefs(env,meId){
 async function hashPassword(password,salt=randomToken().slice(0,32)){const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(password),'PBKDF2',false,['deriveBits']);const bits=await crypto.subtle.deriveBits({name:'PBKDF2',salt:new TextEncoder().encode(salt),iterations:100000,hash:'SHA-256'},key,256);const hash=[...new Uint8Array(bits)].map(x=>x.toString(16).padStart(2,'0')).join('');return `${salt}:${hash}`}
 async function checkPassword(password,stored){if(!stored||!stored.includes(':'))return false;const salt=stored.split(':')[0];return await hashPassword(password,salt)===stored}
 function escapeHtml(v){return String(v||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-async function sendVerificationEmail(env,email,name,link){name=escapeHtml(name);
-  if(env.RESEND_API_KEY&&env.EMAIL_FROM){
-    const r=await fetch('https://api.resend.com/emails',{method:'POST',headers:{authorization:`Bearer ${env.RESEND_API_KEY}`,'content-type':'application/json'},body:JSON.stringify({from:env.EMAIL_FROM,to:[email],subject:'Bitte bestätige deine Flivanto-Registrierung',html:`<h1>Willkommen bei Flivanto, ${name}!</h1><p>Bitte bestätige deine E-Mail-Adresse:</p><p><a href="${link}">E-Mail bestätigen</a></p><p>Der Link ist 24 Stunden gültig.</p>`})});
-    return r.ok;
-  }
-  if(env.BREVO_API_KEY&&env.EMAIL_FROM){
-    const r=await fetch('https://api.brevo.com/v3/smtp/email',{method:'POST',headers:{'api-key':env.BREVO_API_KEY,'content-type':'application/json'},body:JSON.stringify({sender:{name:'Flivanto',email:env.EMAIL_FROM},to:[{email,name}],subject:'Bitte bestätige deine Flivanto-Registrierung',htmlContent:`<h1>Willkommen bei Flivanto, ${name}!</h1><p>Bitte bestätige deine E-Mail-Adresse:</p><p><a href="${link}">E-Mail bestätigen</a></p><p>Der Link ist 24 Stunden gültig.</p>`})});
-    return r.ok;
-  }
+async function sendEmail(env,email,name,subject,htmlBody){name=escapeHtml(name);
+  try{
+    if(env.RESEND_API_KEY&&env.EMAIL_FROM){
+      const r=await fetch('https://api.resend.com/emails',{method:'POST',headers:{authorization:`Bearer ${env.RESEND_API_KEY}`,'content-type':'application/json'},body:JSON.stringify({from:env.EMAIL_FROM,to:[email],subject,html:htmlBody})});
+      return r.ok;
+    }
+    if(env.BREVO_API_KEY&&env.EMAIL_FROM){
+      const r=await fetch('https://api.brevo.com/v3/smtp/email',{method:'POST',headers:{'api-key':env.BREVO_API_KEY,'content-type':'application/json'},body:JSON.stringify({sender:{name:'Flivanto',email:env.EMAIL_FROM},to:[{email,name}],subject,htmlContent:htmlBody})});
+      return r.ok;
+    }
+  }catch(e){return false}
   return false;
+}
+async function sendVerificationEmail(env,email,name,link){
+  return sendEmail(env,email,name,'Bitte bestätige deine Flivanto-Registrierung',`<h1>Willkommen bei Flivanto, ${escapeHtml(name)}!</h1><p>Bitte bestätige deine E-Mail-Adresse:</p><p><a href="${link}">E-Mail bestätigen</a></p><p>Der Link ist 24 Stunden gültig.</p>`);
+}
+// --- Geraetewechsel per E-Mail (Runde 14) ---
+// Ein Konto = ein Geraet bleibt. Login mit korrektem Passwort auf einem
+// neuen, freien Geraet erstellt KEINE Session und bindet nichts um,
+// sondern sendet einen Einmal-Link (nur SHA-256-Hash in der DB, 30 Min.)
+// an die verifizierte E-Mail. Erst POST-Bestaetigung mit Passwort +
+// "Ich bin kein Roboter" wechselt die Bindung und widerruft alle Sessions.
+// GET auf den Link aendert nichts (Mail-Scanner/Prefetch-sicher).
+const DEVICE_CHANGE_TOKEN_MINUTES=30;
+const DEVICE_CHANGE_MAX_PER_HOUR=3;
+const DEVICE_CHANGE_MAX_ATTEMPTS=5;
+let deviceChangeTableReady=false;
+async function ensureDeviceChangeTable(env){
+  if(deviceChangeTableReady)return;
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS device_change_tokens (id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,new_device_hash TEXT NOT NULL,token_hash TEXT NOT NULL UNIQUE,expires_at TEXT NOT NULL,used_at TEXT,attempts INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)').run();
+  await env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_device_change_user_created ON device_change_tokens(user_id,created_at)').run();
+  deviceChangeTableReady=true;
+}
+async function sendDeviceChangeEmail(env,user,link){
+  return sendEmail(env,user.email,user.display_name,'Flivanto: Gerätewechsel bestätigen',
+    `<h1>Gerätewechsel bei Flivanto, ${escapeHtml(user.display_name)}!</h1>`+
+    `<p>Es gab eine Anmeldung mit deinem Passwort auf einem neuen Gerät. Dein Konto ist bisher mit einem anderen Gerät verbunden (pro Konto ist nur ein Gerät erlaubt).</p>`+
+    `<p><strong>Nur wenn du das warst:</strong> Bestätige den Wechsel hier und gib danach dein Passwort ein:</p>`+
+    `<p><a href="${link}">Gerätewechsel bestätigen</a></p>`+
+    `<p>Der Link ist ${DEVICE_CHANGE_TOKEN_MINUTES} Minuten gültig und nur einmal nutzbar. Bis zur Bestätigung bleibt dein bisheriges Gerät verbunden. Nach der Bestätigung werden alle bisherigen Anmeldungen (Sessions) widerrufen und du meldest dich auf dem neuen Gerät neu an.</p>`+
+    `<p>Warst du das nicht? Dann ignoriere diese E-Mail – es wurde nichts geändert – und ändere zur Sicherheit dein Passwort.</p>`);
+}
+async function sendDeviceChangedEmail(env,user){
+  return sendEmail(env,user.email,user.display_name,'Flivanto: Dein Gerät wurde gewechselt',
+    `<h1>Gerät gewechselt, ${escapeHtml(user.display_name)}!</h1>`+
+    `<p>Dein Flivanto-Konto ist jetzt mit dem neuen Gerät verbunden. Alle bisherigen Anmeldungen wurden widerrufen.</p>`+
+    `<p>Warst du das nicht? Dann wende dich sofort an den Support und ändere dein Passwort.</p>`);
+}
+function deviceChangeConfirmPage(token){
+  // Kein DB-Zugriff, keine Aenderung: nur Formular. Token steht nur im
+  // Script dieser Seite (no-store/no-referrer), keine externen Ressourcen.
+  return html(`<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Flivanto Gerätewechsel</title></head><body style="font-family:system-ui,sans-serif;max-width:480px;margin:40px auto;padding:0 16px;line-height:1.5">`+
+  `<h1>Gerätewechsel bestätigen</h1>`+
+  `<p>Nur bestätigen, wenn du dich gerade auf einem neuen Gerät bei Flivanto anmelden wolltest. Danach ist nur noch das neue Gerät mit deinem Konto verbunden und alle bisherigen Anmeldungen werden widerrufen.</p>`+
+  `<p><label>Dein Passwort<br><input id="pw" type="password" autocomplete="current-password" style="width:100%;padding:10px;box-sizing:border-box"></label></p>`+
+  `<p><label><input id="human" type="checkbox"> Ich bin kein Roboter</label></p>`+
+  `<p><button id="btn" style="padding:12px 20px">Gerätewechsel bestätigen</button></p>`+
+  `<p id="msg" aria-live="polite"></p>`+
+  `<script>const token=${JSON.stringify(token)};document.getElementById('btn').onclick=async()=>{const msg=document.getElementById('msg'),btn=document.getElementById('btn');const password=document.getElementById('pw').value;if(!password){msg.textContent='Bitte gib dein Passwort ein.';return}if(!document.getElementById('human').checked){msg.textContent='Bitte „Ich bin kein Roboter“ anhaken.';return}btn.disabled=true;msg.textContent='Bitte warten …';try{const r=await fetch('/api/confirm-device-change',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({token,password,human_check:true})});const d=await r.json().catch(()=>({}));if(r.ok&&d.ok){msg.innerHTML='✅ Gerät gewechselt. Alle bisherigen Anmeldungen wurden widerrufen. <a href="/">Jetzt auf diesem Gerät anmelden</a>';}else{msg.textContent=d.error||'Das hat nicht geklappt. Bitte melde dich auf dem neuen Gerät erneut an, um einen neuen Link zu bekommen.';btn.disabled=false}}catch(e){msg.textContent='Verbindung fehlgeschlagen. Bitte erneut versuchen.';btn.disabled=false}};</script>`+
+  `</body></html>`);
 }
 async function paypalToken(env){const base=env.PAYPAL_ENV==='live'?'https://api-m.paypal.com':'https://api-m.sandbox.paypal.com';const r=await fetch(base+'/v1/oauth2/token',{method:'POST',headers:{authorization:'Basic '+btoa(env.PAYPAL_CLIENT_ID+':'+env.PAYPAL_CLIENT_SECRET),'content-type':'application/x-www-form-urlencoded'},body:'grant_type=client_credentials'});const d=await r.json();if(!r.ok)throw new Error('PayPal Anmeldung fehlgeschlagen');return {base,token:d.access_token}}
 export async function onRequest(context){
@@ -335,6 +517,52 @@ export async function onRequest(context){
   if(request.method==='GET'&&path==='me'){
     const auth=await requireUser(request,env);if(auth.error)return auth.error;
     return json({ok:true,user:publicUser(auth.user)});
+  }
+
+  if(path==='me/profile'){
+    // Eigenes Profil echt laden/speichern (Runde 15). Identitaet nur aus
+    // der Session; CSRF greift global fuer Nicht-GET. Antwort enthaelt
+    // immer die kanonisch gespeicherten Werte aus der DB.
+    if(request.method!=='GET'&&request.method!=='PATCH')
+      return json({ok:false,code:'method_not_allowed',error:'Diese Aktion ist für das Profil nicht erlaubt.'},405);
+    const auth=await requireAdult(request,env);if(auth.error)return auth.error;
+    await ensureDatingTables(env);
+    const me=auth.user.id;
+    if(request.method==='GET'){
+      const loaded=await loadOwnProfile(env,me);
+      if(!loaded)return json({ok:false,error:'Profil nicht gefunden'},404);
+      return json({ok:true,profile:profileEditView(loaded.u,loaded.p)});
+    }
+    if(!await rateLimit(env,me,'profile_edit',20,'minute'))
+      return json({ok:false,code:'rate_limited',error:'Zu viele Änderungen in kurzer Zeit. Bitte kurz warten.'},429);
+    const parsed=await readProfileJson(request);if(parsed.error)return parsed.error;
+    const loaded=await loadOwnProfile(env,me);
+    if(!loaded)return json({ok:false,error:'Profil nicht gefunden'},404);
+    const boolOr=(v,fallback)=>v===null||v===undefined?fallback:!!v;
+    const checked=validateProfilePatch(parsed.body,{
+      display_name:loaded.u.display_name,bio:loaded.u.bio||null,
+      interests:loaded.p.interests||null,gender:loaded.p.gender||null,
+      dating_visible:!!loaded.p.dating_visible,
+      show_city:boolOr(loaded.p.show_city,true),
+      show_distance:boolOr(loaded.p.show_distance,true),
+      avatar_url:safeStoredAvatarUrl(loaded.u.avatar_url),
+      dating_suspended:!!loaded.p.dating_suspended},url);
+    if(checked.error)return checked.error; // atomar: bei Fehler wird NICHTS gespeichert
+    const n=checked.next;
+    await env.DB.batch([
+      env.DB.prepare('UPDATE users SET display_name=?,bio=?,avatar_url=? WHERE id=?')
+        .bind(n.display_name,n.bio,n.avatar_url,me),
+      env.DB.prepare(`INSERT INTO profiles (user_id,interests,gender,dating_visible,show_city,show_distance,last_active_at)
+          VALUES (?,?,?,?,?,?,CURRENT_TIMESTAMP)
+          ON CONFLICT(user_id) DO UPDATE SET interests=excluded.interests,
+            gender=excluded.gender,dating_visible=excluded.dating_visible,
+            show_city=excluded.show_city,show_distance=excluded.show_distance,
+            last_active_at=CURRENT_TIMESTAMP`)
+        .bind(me,n.interests,n.gender,n.dating_visible?1:0,n.show_city?1:0,n.show_distance?1:0),
+    ]);
+    const after=await loadOwnProfile(env,me);
+    if(!after)return json({ok:false,error:'Profil konnte nicht erneut geladen werden'},500);
+    return json({ok:true,profile:profileEditView(after.u,after.p)});
   }
   if(request.method==='GET'&&path==='feed'){
     const auth=await requireAdult(request,env);if(auth.error)return auth.error;
@@ -438,7 +666,7 @@ export async function onRequest(context){
     const attempts=await env.DB.prepare("SELECT COUNT(*) AS count FROM registration_attempts WHERE (ip_hash=? OR email=?) AND created_at>datetime('now','-1 hour')").bind(ipHash,email).first();
     if(attempts.count>=5)return json({ok:false,error:'Zu viele Versuche. Bitte später erneut versuchen.'},429);
     await env.DB.prepare('INSERT INTO registration_attempts (ip_hash,email) VALUES (?,?)').bind(ipHash,email).run();
-    const deviceHash=await sha256(body.device_id);
+    const deviceHash=await sha256(body.device_id.trim());
     const existingDevice=await env.DB.prepare('SELECT user_id FROM device_accounts WHERE device_hash=?').bind(deviceHash).first();
     if(existingDevice)return json({ok:false,code:'device_already_registered',error:'Auf diesem Gerät gibt es schon ein Flivanto-Konto. Nur ein Konto pro Gerät ist erlaubt. Wenn du dich schon registriert hast, melde dich an oder lasse dir unten eine neue Bestätigungs-E-Mail senden.'},409);
     const existingUser=await env.DB.prepare('SELECT id FROM users WHERE lower(username)=? OR lower(email)=?').bind(username,email).first();
@@ -452,11 +680,17 @@ export async function onRequest(context){
     return json({ok:true,id:userId,city,email_sent:sent,message:sent?'Bitte prüfe dein E-Mail-Postfach und klicke auf den Bestätigungslink. Keine Mail bekommen? Im Anmeldebereich kannst du sie erneut senden lassen.':'Konto erstellt, aber die Bestätigungs-E-Mail konnte nicht gesendet werden. Bitte lasse sie dir im Anmeldebereich erneut senden.'},201);
   }
   if(request.method==='GET'&&path==='verify-email'){
-    const token=url.searchParams.get('token')||'';const tokenHash=await sha256(token);
-    const row=await env.DB.prepare("SELECT id,user_id FROM email_verification_tokens WHERE token_hash=? AND used_at IS NULL AND expires_at>datetime('now')").bind(tokenHash).first();
-    if(!row)return html('<h1>Link ungültig oder abgelaufen</h1><p>Bitte fordere eine neue Bestätigungs-E-Mail an.</p>',400);
-    await env.DB.batch([env.DB.prepare("UPDATE users SET email_verified_at=CURRENT_TIMESTAMP WHERE id=?").bind(row.user_id),env.DB.prepare("UPDATE email_verification_tokens SET used_at=CURRENT_TIMESTAMP WHERE id=?").bind(row.id)]);
-    return html('<meta http-equiv="refresh" content="3;url=/"><h1>✅ E-Mail bestätigt!</h1><p>Dein Flivanto-Konto ist jetzt aktiv. Du wirst weitergeleitet …</p>');
+    const token=url.searchParams.get('token')||'';
+    if(!/^[a-f0-9]{64}$/.test(token))return html('<h1>Link ungültig oder abgelaufen</h1><p>Bitte fordere eine neue Bestätigungs-E-Mail an.</p>',400);
+    const tokenHash=await sha256(token);
+    const row=await env.DB.prepare("SELECT t.id,t.user_id,u.is_banned FROM email_verification_tokens t JOIN users u ON u.id=t.user_id WHERE t.token_hash=? AND t.used_at IS NULL AND t.expires_at>datetime('now')").bind(tokenHash).first();
+    if(!row||row.is_banned)return html('<h1>Link ungültig oder abgelaufen</h1><p>Bitte fordere eine neue Bestätigungs-E-Mail an.</p>',400);
+    await env.DB.batch([env.DB.prepare("UPDATE users SET email_verified_at=COALESCE(email_verified_at,CURRENT_TIMESTAMP) WHERE id=?").bind(row.user_id),env.DB.prepare("UPDATE email_verification_tokens SET used_at=CURRENT_TIMESTAMP WHERE id=?").bind(row.id)]);
+    // Direkt in die App: E-Mail-Link ist der Besitz-Nachweis, daher echte
+    // Server-Session erstellen (Token nur als Hash in DB, HttpOnly-Cookie)
+    // und sofort zur App weiterleiten. Kein Passwort im Link/Redirect.
+    const sessionTokenValue=await createSession(env,row.user_id);
+    return new Response(null,{status:303,headers:{location:'/?verified=1','set-cookie':sessionSetCookie(url,sessionTokenValue),'cache-control':'no-store','referrer-policy':'no-referrer','x-content-type-options':'nosniff'}});
   }
   if(request.method==='POST'&&path==='login'){
     const body=await safeBody(request);
@@ -466,34 +700,119 @@ export async function onRequest(context){
     const loginAttempts=await env.DB.prepare("SELECT COUNT(*) AS count FROM login_attempts WHERE (ip_hash=? OR login_hash=?) AND created_at>datetime('now','-15 minutes')").bind(loginIpHash,loginHash).first();
     if(loginAttempts&&loginAttempts.count>=10)return json({ok:false,error:'Zu viele Login-Versuche. Bitte später erneut versuchen.'},429,{'retry-after':'900'});
     await env.DB.prepare('INSERT INTO login_attempts (ip_hash,login_hash) VALUES (?,?)').bind(loginIpHash,loginHash).run();
-    const user=login?await env.DB.prepare('SELECT id,username,display_name,email,city,password_hash,email_verified_at,is_admin,is_banned FROM users WHERE lower(username)=? OR lower(email)=?').bind(login,login).first():null;
+    // Login darf Benutzername ODER E-Mail sein. Frontend sendet zusaetzlich
+    // username/email getrennt, damit ein noch ausgefuelltes anderes Feld
+    // (z. B. Benutzername aus der Registrierung) den Login mit E-Mail
+    // nicht blockiert. Passwort entscheidet, welcher Kandidat passt.
+    const loginCandidates=[...new Set([login,normalizeUsername(body.username),normalizeEmail(body.email)].filter(Boolean))];
+    let user=null;
+    for(const candidate of loginCandidates){
+      const found=await env.DB.prepare('SELECT id,username,display_name,email,city,password_hash,email_verified_at,is_admin,is_banned FROM users WHERE lower(username)=? OR lower(email)=?').bind(candidate,candidate).first();
+      if(found&&await checkPassword(body.password||'',found.password_hash)){user=found;break}
+      if(found&&!user)user=found;
+    }
     if(!user||!(await checkPassword(body.password||'',user.password_hash)))return json({ok:false,error:'Login oder Passwort falsch'},401);
     if(user.is_banned)return json({ok:false,code:'account_banned',error:'Dieses Konto ist gesperrt'},403);
     if(!user.email_verified_at)return json({ok:false,code:'email_not_verified',error:'Bitte bestätige zuerst deine E-Mail-Adresse. Keine Mail bekommen? Lasse dir unten eine neue Bestätigungs-E-Mail senden.'},403);
-    if(typeof body.device_id==='string'&&body.device_id.trim()){
-      // Geraetewechsel (Runde 13): ein Konto = ein Geraet. Frueher lief
-      // ein Login auf einem neuen Geraet in den UNIQUE-Konflikt auf
-      // device_accounts.user_id und endete als 500. Jetzt klare Meldung,
-      // keine Session, keine stille Umbindung des Kontos.
-      const deviceHash=await sha256(body.device_id);
+    // Geraetewechsel (Runde 14): ein Konto = ein Geraet, device_id ist
+    // auch beim Login Pflicht (sonst waere die Bindung umgehbar).
+    // Reihenfolge wichtig: Passwort/Sperre/Verifizierung sind oben schon
+    // geprueft, Geraete-Infos gehen also nur an den Passwort-Inhaber
+    // (keine Enumeration fuer Unbekannt/falsches Passwort = weiter 401).
+    if(typeof body.device_id!=='string'||!body.device_id.trim()||body.device_id.trim().length>256)
+      return json({ok:false,code:'device_id_missing',error:'Geräte-ID fehlt. Bitte lade die Seite neu und versuche es erneut.'},400);
+    {
+      const deviceHash=await sha256(body.device_id.trim());
       const existingDevice=await env.DB.prepare('SELECT user_id FROM device_accounts WHERE device_hash=?').bind(deviceHash).first();
       if(existingDevice&&existingDevice.user_id!==user.id)
-        return json({ok:false,code:'device_bound_to_other_account',error:'Dieses Gerät ist schon mit einem anderen Flivanto-Konto verbunden. Pro Gerät ist nur ein Konto erlaubt, deshalb wurde keine Anmeldung erstellt.'},409);
+        return json({ok:false,code:'device_bound_to_other_account',error:'Dieses Gerät ist schon mit einem anderen Flivanto-Konto verbunden. Pro Gerät ist nur ein Konto erlaubt, deshalb wurde keine Anmeldung erstellt. Ein Gerätewechsel auf ein Gerät, das schon einem anderen Konto gehört, ist nicht möglich – bitte nutze ein freies Gerät oder wende dich an den Support.'},409);
       if(!existingDevice){
         const accountDevice=await env.DB.prepare('SELECT device_hash FROM device_accounts WHERE user_id=?').bind(user.id).first();
-        if(accountDevice)
-          return json({ok:false,code:'device_change_not_supported',error:'Gerätewechsel: Dieses Konto ist schon mit einem anderen Gerät verbunden. Ein Gerätewechsel ist in Flivanto noch nicht möglich, deshalb wurde keine Anmeldung erstellt. Bitte melde dich auf deinem bisherigen Gerät an oder wende dich an den Support.'},409);
+        if(accountDevice){
+          // Neues, freies Geraet + Konto am alten Geraet: keine Session,
+          // keine stille Umbindung. Einmal-Link an die verifizierte
+          // E-Mail; Token nur gehasht, 30 Min., alte Links entwertet,
+          // max. 3 Links/Stunde pro Konto (Login-Limit 10/15 Min. gilt
+          // zusaetzlich). Versandfehler wird ehrlich gemeldet.
+          await ensureDeviceChangeTable(env);
+          const recent=await env.DB.prepare("SELECT COUNT(*) AS count FROM device_change_tokens WHERE user_id=? AND created_at>datetime('now','-1 hour')").bind(user.id).first();
+          if(recent&&recent.count>=DEVICE_CHANGE_MAX_PER_HOUR)
+            return json({ok:false,code:'device_change_rate_limited',error:'Es wurden schon mehrere Gerätewechsel-E-Mails angefordert. Bitte prüfe dein Postfach (auch Spam) und versuche es später erneut. Es wurde keine Anmeldung erstellt.'},429,{'retry-after':'3600'});
+          await env.DB.prepare('UPDATE device_change_tokens SET used_at=CURRENT_TIMESTAMP WHERE user_id=? AND used_at IS NULL').bind(user.id).run();
+          const changeToken=randomToken();
+          await env.DB.prepare("INSERT INTO device_change_tokens (user_id,new_device_hash,token_hash,expires_at) VALUES (?,?,?,datetime('now','+"+DEVICE_CHANGE_TOKEN_MINUTES+" minutes'))").bind(user.id,deviceHash,await sha256(changeToken)).run();
+          const sent=await sendDeviceChangeEmail(env,user,`${url.origin}/api/confirm-device-change?token=${changeToken}`);
+          if(!sent){
+            await env.DB.prepare('UPDATE device_change_tokens SET used_at=CURRENT_TIMESTAMP WHERE token_hash=?').bind(await sha256(changeToken)).run();
+            return json({ok:false,code:'device_change_email_unavailable',error:'Gerätewechsel: Die Bestätigungs-E-Mail konnte gerade nicht gesendet werden. Es wurde nichts geändert und keine Anmeldung erstellt. Bitte versuche es später erneut oder wende dich an den Support.'},503);
+          }
+          return json({ok:false,code:'device_change_required',email_sent:true,expires_in_minutes:DEVICE_CHANGE_TOKEN_MINUTES,error:'Gerätewechsel: Dieses Konto ist schon mit einem anderen Gerät verbunden. Wir haben dir eine E-Mail mit einem Bestätigungslink gesendet (30 Minuten gültig, bitte auch Spam prüfen). Erst nach der Bestätigung ist dieses Gerät verbunden und alle bisherigen Anmeldungen werden widerrufen. Bis dahin wurde keine Anmeldung erstellt.'},409);
+        }
       }
       try{
         await env.DB.prepare('INSERT INTO device_accounts (device_hash,user_id) VALUES (?,?) ON CONFLICT(device_hash) DO UPDATE SET last_seen_at=CURRENT_TIMESTAMP').bind(deviceHash,user.id).run();
       }catch(e){
         if(e&&/unique|constraint/i.test(String(e.message||e)))
-          return json({ok:false,code:'device_change_not_supported',error:'Gerätewechsel: Dieses Konto ist schon mit einem anderen Gerät verbunden. Ein Gerätewechsel ist in Flivanto noch nicht möglich, deshalb wurde keine Anmeldung erstellt. Bitte melde dich auf deinem bisherigen Gerät an oder wende dich an den Support.'},409);
+          return json({ok:false,code:'device_change_conflict',error:'Die Gerätebindung hat sich gerade geändert. Es wurde keine Anmeldung erstellt – bitte melde dich erneut an, dann startet der Gerätewechsel per E-Mail.'},409);
         throw e;
       }
     }
     const sessionTokenValue=await createSession(env,user.id);
     return json({ok:true,user:publicUser(user),session:{expires_in:SESSION_MAX_AGE}},200,{'set-cookie':sessionSetCookie(url,sessionTokenValue)});
+  }
+  if(request.method==='GET'&&path==='confirm-device-change'){
+    // Nur Formular anzeigen, NICHTS aendern (Mail-Prefetch/Scanner).
+    // Kein DB-Lookup: Seite verraet nicht, ob der Token existiert.
+    const token=url.searchParams.get('token')||'';
+    if(!/^[a-f0-9]{64}$/.test(token))
+      return html('<h1>Link ungültig oder abgelaufen</h1><p>Bitte melde dich auf dem neuen Gerät erneut an, um einen neuen Gerätewechsel-Link zu bekommen.</p>',400);
+    return deviceChangeConfirmPage(token);
+  }
+  if(request.method==='POST'&&path==='confirm-device-change'){
+    const body=await safeBody(request);
+    if(!body.human_check)return json({ok:false,error:'Bitte „Ich bin kein Roboter“ anhaken'},403);
+    // Generisch fuer ungueltig/abgelaufen/verbraucht/falsches Passwort:
+    // keine Auskunft, welcher Teil falsch war.
+    const invalid=()=>json({ok:false,code:'device_change_invalid',error:'Dieser Link ist ungültig oder abgelaufen, oder das Passwort ist falsch. Bitte melde dich auf dem neuen Gerät erneut an, um einen neuen Link zu bekommen.'},400);
+    const token=typeof body.token==='string'?body.token:'';
+    if(!/^[a-f0-9]{64}$/.test(token))return invalid();
+    await ensureDeviceChangeTable(env);
+    const row=await env.DB.prepare("SELECT t.id,t.user_id,t.new_device_hash,t.attempts,u.username,u.display_name,u.email,u.email_verified_at,u.is_banned,u.password_hash FROM device_change_tokens t JOIN users u ON u.id=t.user_id WHERE t.token_hash=? AND t.used_at IS NULL AND t.expires_at>datetime('now')").bind(await sha256(token)).first();
+    if(!row)return invalid();
+    if(row.attempts>=DEVICE_CHANGE_MAX_ATTEMPTS||row.is_banned||!row.email_verified_at){
+      await env.DB.prepare('UPDATE device_change_tokens SET used_at=CURRENT_TIMESTAMP WHERE id=?').bind(row.id).run();
+      return invalid();
+    }
+    if(!(await checkPassword(typeof body.password==='string'?body.password:'',row.password_hash))){
+      await env.DB.prepare('UPDATE device_change_tokens SET attempts=attempts+1,used_at=CASE WHEN attempts+1>=? THEN CURRENT_TIMESTAMP ELSE used_at END WHERE id=?').bind(DEVICE_CHANGE_MAX_ATTEMPTS,row.id).run();
+      return invalid();
+    }
+    // Zielgeraet koennte inzwischen einem anderen Konto gehoeren:
+    // dann kein Wechsel, fremde Bindung bleibt unangetastet.
+    const bound=await env.DB.prepare('SELECT user_id FROM device_accounts WHERE device_hash=?').bind(row.new_device_hash).first();
+    if(bound&&bound.user_id!==row.user_id){
+      await env.DB.prepare('UPDATE device_change_tokens SET used_at=CURRENT_TIMESTAMP WHERE id=?').bind(row.id).run();
+      return json({ok:false,code:'device_bound_to_other_account',error:'Dieses Gerät ist inzwischen mit einem anderen Flivanto-Konto verbunden. Pro Gerät ist nur ein Konto erlaubt, der Gerätewechsel wurde nicht ausgeführt.'},409);
+    }
+    // Token atomar beanspruchen (genau ein Erfolg, kein Replay).
+    const claim=await env.DB.prepare("UPDATE device_change_tokens SET used_at=CURRENT_TIMESTAMP WHERE id=? AND used_at IS NULL AND expires_at>datetime('now')").bind(row.id).run();
+    if(!claim.meta||!claim.meta.changes)return invalid();
+    try{
+      const upd=await env.DB.prepare('UPDATE device_accounts SET device_hash=?,last_seen_at=CURRENT_TIMESTAMP WHERE user_id=?').bind(row.new_device_hash,row.user_id).run();
+      if(!upd.meta||!upd.meta.changes)
+        await env.DB.prepare('INSERT INTO device_accounts (device_hash,user_id) VALUES (?,?)').bind(row.new_device_hash,row.user_id).run();
+    }catch(e){
+      if(e&&/unique|constraint/i.test(String(e.message||e)))
+        return json({ok:false,code:'device_change_conflict',error:'Der Gerätewechsel konnte nicht ausgeführt werden, weil sich die Gerätebindung gerade geändert hat. Bitte melde dich auf dem neuen Gerät erneut an.'},409);
+      throw e;
+    }
+    // Alle alten Sessions widerrufen, keine neue Session automatisch:
+    // Anmeldung danach normal auf dem neuen Geraet.
+    await ensureSessionsTable(env);
+    await env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(row.user_id).run();
+    await env.DB.prepare('UPDATE device_change_tokens SET used_at=CURRENT_TIMESTAMP WHERE user_id=? AND used_at IS NULL').bind(row.user_id).run();
+    const notified=await sendDeviceChangedEmail(env,row);
+    return json({ok:true,device_changed:true,sessions_revoked:true,notification_email_sent:notified,message:'Gerät gewechselt. Alle bisherigen Anmeldungen wurden widerrufen. Bitte melde dich jetzt auf diesem Gerät neu an.'});
   }
   if(request.method==='POST'&&path==='create-paypal-order'){
     if(!env.PAYPAL_CLIENT_ID||!env.PAYPAL_CLIENT_SECRET)return json({ok:false,error:'PayPal Business ist noch nicht verbunden'},503);
@@ -596,27 +915,49 @@ export async function onRequest(context){
       const p=await myDatingProfile(env,auth.user.id);
       return json({ok:true,profile:{gender:p.gender||null,looking_for:p.looking_for||null,interests:p.interests||null,
         dating_visible:!!p.dating_visible,dating_suspended:!!p.dating_suspended,
-        show_city:!!p.show_city,show_distance:!!p.show_distance,city:p.own_city||null,
+        show_city:p.show_city===null||p.show_city===undefined?true:!!p.show_city,show_distance:p.show_distance===null||p.show_distance===undefined?true:!!p.show_distance,city:p.own_city||null,
         has_location:p.coarse_lat!==null&&p.coarse_lat!==undefined}});
     }
     if((request.method==='PUT'||request.method==='POST')&&path==='dating/profile'){
+      // Gleiche strikte Pruefung wie PATCH /api/me/profile (Runde 15):
+      // Booleans nur echt true/false, Interessen normalisiert mit Limits,
+      // nichts still abschneiden. Stadt/Geburtstag sind hier keine Felder
+      // und werden nie uebernommen (Stadt automatisch, nicht aenderbar).
       const auth=await requireAdult(request,env);if(auth.error)return auth.error;const me=auth.user;
-      const body=await safeBody(request);const p=await myDatingProfile(env,me.id);
+      const parsed=await readProfileJson(request);if(parsed.error)return parsed.error;
+      const body=parsed.body;
+      if(!body||typeof body!=='object'||Array.isArray(body))
+        return json({ok:false,code:'body_invalid',error:'Ungültige Daten. Es wurde nichts gespeichert.'},400);
+      const p=await myDatingProfile(env,me.id);
+      const boolOr=(v,fallback)=>v===null||v===undefined?fallback:!!v;
       let gender=p.gender||null;
-      if(body.gender!==undefined){gender=body.gender===null?null:String(body.gender);
-        if(gender!==null&&!['female','male','diverse'].includes(gender))return json({ok:false,error:'Ungültiges Geschlecht'},400)}
-      const visible=body.dating_visible===undefined?!!p.dating_visible:!!body.dating_visible;
-      if(visible&&!gender)return json({ok:false,error:'Bitte zuerst dein Geschlecht fürs Dating wählen'},400);
-      if(visible&&p.dating_suspended)return json({ok:false,error:'Dein Dating ist gerade pausiert. Bitte wende dich an den Support.'},403);
-      // Stadt wird ignoriert: automatisch ermittelt und nicht änderbar.
+      if(body.gender!==undefined){gender=body.gender;
+        if(gender!==null&&!['female','male','diverse'].includes(gender))
+          return json({ok:false,code:'gender_invalid',error:'Bitte ein gültiges Geschlecht fürs Dating wählen oder leer lassen.'},400)}
+      for(const field of ['dating_visible','show_city','show_distance']){
+        if(body[field]!==undefined&&typeof body[field]!=='boolean')
+          return json({ok:false,code:field+'_invalid',error:'Sichtbarkeit muss an oder aus sein.'},400);
+      }
+      const visible=body.dating_visible===undefined?!!p.dating_visible:body.dating_visible;
+      if(visible&&!gender)return json({ok:false,code:'gender_required',error:'Bitte zuerst dein Geschlecht fürs Dating wählen oder Dating ausschalten.'},400);
+      if(body.dating_visible===true&&p.dating_suspended)return json({ok:false,code:'dating_suspended',error:'Dein Dating ist gerade pausiert und kann nicht eingeschaltet werden. Bitte wende dich an den Support.'},403);
+      let interests=p.interests||null;
+      if(body.interests!==undefined){
+        const r=normalizeInterests(body.interests);
+        if(!r.ok)return json({ok:false,code:'interests_invalid',error:'Interessen: höchstens 10 Begriffe à 30 Zeichen, durch Komma getrennt (insgesamt 200 Zeichen).'},400);
+        interests=r.value;
+      }
+      let lookingFor=p.looking_for||null;
+      if(body.looking_for!==undefined){
+        if(body.looking_for!==null&&(typeof body.looking_for!=='string'||codePoints(body.looking_for.trim())>60||BIDI_OR_INVISIBLE.test(body.looking_for)))
+          return json({ok:false,code:'looking_for_invalid',error:'„Ich suche“: bitte höchstens 60 Zeichen ohne versteckte Sonderzeichen.'},400);
+        lookingFor=body.looking_for===null?null:(cleanText(body.looking_for,60).replace(/\s+/g,' ')||null);
+      }
       await env.DB.prepare(`UPDATE profiles SET gender=?,looking_for=?,interests=?,dating_visible=?,
           show_city=?,show_distance=?,last_active_at=CURRENT_TIMESTAMP WHERE user_id=?`)
-        .bind(gender,
-          body.looking_for===undefined?p.looking_for:cleanText(body.looking_for,60)||null,
-          body.interests===undefined?p.interests:cleanText(body.interests,200)||null,
-          visible?1:0,
-          body.show_city===undefined?p.show_city:(body.show_city?1:0),
-          body.show_distance===undefined?p.show_distance:(body.show_distance?1:0),
+        .bind(gender,lookingFor,interests,visible?1:0,
+          (body.show_city===undefined?boolOr(p.show_city,true):body.show_city)?1:0,
+          (body.show_distance===undefined?boolOr(p.show_distance,true):body.show_distance)?1:0,
           me.id).run();
       return json({ok:true,dating_visible:visible});
     }
@@ -763,7 +1104,7 @@ export async function onRequest(context){
         .bind(me.id,me.id,me.id,me.id,me.id,me.id).all();
       const conversations=results.map(r=>({match_id:r.match_id,matched_at:r.matched_at,
         user:{id:r.id,username:r.username,display_name:r.display_name,
-          avatar_url:(typeof r.avatar_url==='string'&&r.avatar_url.startsWith('https://'))?r.avatar_url:null},
+          avatar_url:safeStoredAvatarUrl(r.avatar_url)},
         last_body:r.last_body,last_at:r.last_at,unread:r.unread}));
       return json({ok:true,conversations,unread_total:conversations.reduce((n,c)=>n+c.unread,0)});
     }
