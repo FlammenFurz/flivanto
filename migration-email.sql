@@ -111,3 +111,7 @@ CREATE TABLE IF NOT EXISTS video_likes (
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (user_id, video_id)
 );
+
+ALTER TABLE profiles ADD COLUMN latitude REAL;
+ALTER TABLE profiles ADD COLUMN longitude REAL;
+ALTER TABLE profiles ADD COLUMN location_updated_at TEXT;
