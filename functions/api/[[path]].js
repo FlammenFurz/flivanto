@@ -126,7 +126,7 @@ export async function onRequest(context){
     const count=await env.DB.prepare('SELECT COUNT(*) AS count FROM video_likes WHERE video_id=?').bind(body.video_id).first();return json({ok:true,likes:count.count});
   }
   if(request.method==='GET'&&path==='comments'){
-    const videoId=Number(url.searchParams.get('video_id')||1);const rows=await env.DB.prepare('SELECT comments.id,comments.body,comments.created_at,users.username,profiles.display_name FROM comments JOIN users ON users.id=comments.user_id LEFT JOIN profiles ON profiles.user_id=users.id WHERE comments.video_id=? ORDER BY comments.id DESC LIMIT 100').bind(videoId).all();return json({ok:true,comments:rows.results});
+    const videoId=Number(url.searchParams.get('video_id')||1);const rows=await env.DB.prepare('SELECT comments.id,comments.body,comments.created_at,users.username,users.display_name FROM comments JOIN users ON users.id=comments.user_id LEFT JOIN profiles ON profiles.user_id=users.id WHERE comments.video_id=? ORDER BY comments.id DESC LIMIT 100').bind(videoId).all();return json({ok:true,comments:rows.results});
   }
   if(request.method==='POST'&&path==='comments'){
     const body=await request.json();if(!body.user_id)return json({ok:false,error:'Bitte zuerst anmelden'},401);if(!body.body?.trim())return json({ok:false,error:'Kommentar fehlt'},400);
@@ -139,7 +139,7 @@ export async function onRequest(context){
   if(request.method==='GET'&&path==='nearby'){
     const lat=Number(url.searchParams.get('lat')),lon=Number(url.searchParams.get('lon')),radius=Number(url.searchParams.get('radius')||50);
     if(!lat||!lon)return json({ok:false,error:'Standort fehlt'},400);
-    const rows=await env.DB.prepare(`SELECT users.id,users.username,profiles.display_name,profiles.city,profiles.bio,profiles.latitude,profiles.longitude,
+    const rows=await env.DB.prepare(`SELECT users.id,users.username,users.display_name,profiles.city,profiles.bio,profiles.latitude,profiles.longitude,
       (6371*acos(min(1,max(-1,cos(radians(?))*cos(radians(profiles.latitude))*cos(radians(profiles.longitude)-radians(?))+sin(radians(?))*sin(radians(profiles.latitude)))))) AS distance_km
       FROM profiles JOIN users ON users.id=profiles.user_id WHERE profiles.latitude IS NOT NULL AND profiles.longitude IS NOT NULL AND distance_km<=? ORDER BY distance_km ASC LIMIT 100`).bind(lat,lon,lat,radius).all();
     return json({ok:true,people:rows.results});
