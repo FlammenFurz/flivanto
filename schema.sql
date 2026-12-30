@@ -8,18 +8,47 @@ CREATE TABLE IF NOT EXISTS users (
   password_hash TEXT,
   avatar_url TEXT,
   bio TEXT,
-  birth_date TEXT,
-  city TEXT,
+  -- Geburtstag strikt YYYY-MM-DD und echtes Kalenderdatum (date(x)=x faengt
+  -- Rollover wie 2000-02-30 ab; IS NOT NULL noetig, weil ein CHECK mit
+  -- NULL-Ergebnis in SQLite sonst durchlaesst, z. B. 1999-99-99). Bewusst KEIN Alters-CHECK mit
+  -- date('now'): SQLite-'now' ist UTC, das wuerde eine Registrierung am
+  -- 18. Geburtstag (Berlin) 1-2 Std. lang ablehnen und spaetere Updates
+  -- eines ueber 120-Jaehrigen blockieren. Alter 18-120 nach Europe/Berlin
+  -- pruefen Server (validateRegistrationBirthdate) und SQL-Fenster
+  -- (eligibleTarget) bei jeder Abfrage. NULL bleibt fuer Altbestand
+  -- erlaubt; solche Konten sind nirgends eligible. Gilt fuer neue DBs;
+  -- Bestands-DBs brauchen keine Migration (Laufzeit-Regel gilt unabhaengig).
+  birthdate TEXT CHECK(birthdate IS NULL OR (
+    length(birthdate)=10
+    AND birthdate GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'
+    AND date(birthdate) IS NOT NULL AND date(birthdate)=birthdate)),
+  -- Stadt: nur serverseitig automatisch (Cloudflare request.cf.city),
+  -- kein Client-Wert, kein Default/Fallback. Server lehnt ohne Stadt ab (503),
+  -- bevor ein Konto angelegt wird. Gilt fuer neue DBs; Bestands-DBs
+  -- brauchen ggf. eine eigene Migration (Server-Regel gilt unabhaengig).
+  city TEXT NOT NULL CHECK(length(trim(city)) BETWEEN 1 AND 80),
+  email_verified_at TEXT,
+  is_admin INTEGER NOT NULL DEFAULT 0,
+  is_banned INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+-- Dating-Profil: Opt-in (dating_visible, Standard AUS), nur Grob-Standort
+-- (0,05-Grad-Raster). Exakte Koordinaten werden nicht gespeichert.
 CREATE TABLE IF NOT EXISTS profiles (
   user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
   looking_for TEXT,
   interests TEXT,
-  latitude REAL,
-  longitude REAL,
-  is_visible INTEGER NOT NULL DEFAULT 1
+  is_visible INTEGER NOT NULL DEFAULT 1,
+  gender TEXT,
+  dating_visible INTEGER NOT NULL DEFAULT 0,
+  dating_suspended INTEGER NOT NULL DEFAULT 0,
+  show_city INTEGER NOT NULL DEFAULT 1,
+  show_distance INTEGER NOT NULL DEFAULT 1,
+  coarse_lat REAL,
+  coarse_lon REAL,
+  last_active_at TEXT,
+  location_updated_at TEXT
 );
 
 CREATE TABLE IF NOT EXISTS videos (
@@ -41,6 +70,8 @@ CREATE TABLE IF NOT EXISTS comments (
   body TEXT NOT NULL,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+-- Kommentar-Polling fragt immer ein echtes Video ab (neueste zuerst).
+CREATE INDEX IF NOT EXISTS idx_comments_video_id ON comments(video_id,id DESC);
 
 CREATE TABLE IF NOT EXISTS likes (
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -53,7 +84,9 @@ CREATE TABLE IF NOT EXISTS swipes (
   from_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   to_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   liked INTEGER NOT NULL,
+  super_like INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT,
   PRIMARY KEY (from_user_id, to_user_id)
 );
 
@@ -62,17 +95,72 @@ CREATE TABLE IF NOT EXISTS matches (
   user_a_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   user_b_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  unmatched_at TEXT,
+  unmatched_by INTEGER,
   UNIQUE (user_a_id, user_b_id)
 );
 
+-- Chat nur nach gegenseitigem Match: match_id ist Pflicht, Empfaenger wird
+-- serverseitig aus dem Match abgeleitet.
 CREATE TABLE IF NOT EXISTS messages (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  match_id INTEGER REFERENCES matches(id) ON DELETE CASCADE,
+  match_id INTEGER NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
   sender_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   receiver_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   body TEXT NOT NULL,
+  client_msg_id TEXT,
   read_at TEXT,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_msg_client
+  ON messages(sender_id, client_msg_id) WHERE client_msg_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_messages_match ON messages(match_id, id);
+CREATE INDEX IF NOT EXISTS idx_swipes_to ON swipes(to_user_id, liked);
+CREATE INDEX IF NOT EXISTS idx_profiles_dating ON profiles(dating_visible, dating_suspended);
+
+CREATE TABLE IF NOT EXISTS dating_preferences (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  looking_for_gender TEXT NOT NULL DEFAULT 'all',
+  age_min INTEGER NOT NULL DEFAULT 18 CHECK(age_min>=18),
+  age_max INTEGER NOT NULL DEFAULT 99 CHECK(age_max>=age_min),
+  max_distance_km INTEGER NOT NULL DEFAULT 50,
+  goal TEXT,
+  interests TEXT,
+  smoking TEXT,
+  alcohol TEXT,
+  children TEXT,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS blocks (
+  blocker_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  blocked_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (blocker_id, blocked_id),
+  CHECK (blocker_id <> blocked_id)
+);
+
+CREATE TABLE IF NOT EXISTS reports (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  reporter_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  reported_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  context TEXT NOT NULL CHECK(context IN ('dating','chat','profile')),
+  reason TEXT NOT NULL,
+  details TEXT,
+  message_id INTEGER REFERENCES messages(id) ON DELETE SET NULL,
+  status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open','reviewing','actioned','dismissed')),
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  resolved_at TEXT,
+  resolved_by INTEGER REFERENCES users(id)
+);
+CREATE INDEX IF NOT EXISTS idx_reports_status ON reports(status, created_at);
+
+CREATE TABLE IF NOT EXISTS rate_limit_counters (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  action TEXT NOT NULL,
+  window_start TEXT NOT NULL,
+  count INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (user_id, action, window_start)
 );
 
 CREATE TABLE IF NOT EXISTS live_sessions (
@@ -96,14 +184,32 @@ CREATE TABLE IF NOT EXISTS gifts (
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-INSERT OR IGNORE INTO users (id, username, display_name, bio, city) VALUES
-  (1, 'mrflammenfurz', 'MrFlammenfurz', 'Videos, Livestreams und Dating', 'Eisenach'),
-  (2, 'lena', 'Lena', 'Mag Musik, Livestreams und spontane Ausflüge.', 'Erfurt'),
-  (3, 'mia', 'Mia', 'Liebt Konzerte, Humor und gute Gespräche.', 'Kassel'),
-  (4, 'sarah', 'Sarah', 'Sucht jemanden für Café, Stadt und Live-Musik.', 'Gotha');
+-- Keine Testpersonen: nur echte registrierte Nutzer.
 
-INSERT OR IGNORE INTO profiles (user_id, looking_for, interests) VALUES
-  (1, 'Kennenlernen', 'Musik,Live,TikTok'),
-  (2, 'Kennenlernen', 'Musik,Live,Café'),
-  (3, 'Kennenlernen', 'Konzerte,Humor,Gespräche'),
-  (4, 'Kennenlernen', 'Café,Stadt,Live-Musik');
+-- Runde 5: echte Server-Sessions (nur SHA-256-Hash des Tokens) + Admin-Audit.
+CREATE TABLE IF NOT EXISTS sessions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  token_hash TEXT NOT NULL UNIQUE,
+  expires_at TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id);
+CREATE INDEX IF NOT EXISTS idx_sessions_expires_at ON sessions(expires_at);
+
+CREATE TABLE IF NOT EXISTS admin_audit_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  admin_user_id INTEGER NOT NULL,
+  action TEXT NOT NULL,
+  target_user_id INTEGER,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Runde 7: fehlende Tabellen fuer frische DB (Registrierung/E-Mail/Geraet/Wallet/Follow/Like/Login-Schutz)
+CREATE TABLE IF NOT EXISTS email_verification_tokens (id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,token_hash TEXT NOT NULL,expires_at TEXT NOT NULL,used_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS device_accounts (device_hash TEXT PRIMARY KEY,user_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,last_seen_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS registration_attempts (id INTEGER PRIMARY KEY AUTOINCREMENT,ip_hash TEXT,email TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS login_attempts (id INTEGER PRIMARY KEY AUTOINCREMENT,ip_hash TEXT,login_hash TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS wallets (user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,coins INTEGER NOT NULL DEFAULT 0 CHECK(coins>=0),diamonds REAL NOT NULL DEFAULT 0 CHECK(diamonds>=0),updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS follows (follower_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,following_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(follower_id,following_id),CHECK(follower_id<>following_id));
+CREATE TABLE IF NOT EXISTS video_likes (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(user_id,video_id));
