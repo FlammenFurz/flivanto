@@ -53,8 +53,8 @@ async function getSessionUser(request,env){
   await ensureSessionsTable(env);
   const tokenHash=await sha256(token);
   let user=null;
-  try{user=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.email,u.city,u.is_admin,u.is_banned,u.email_verified_at,u.birthdate FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>datetime('now')`).bind(tokenHash).first()}
-  catch(e){user=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.email,u.city,u.is_admin,u.is_banned,u.email_verified_at,NULL AS birthdate FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>datetime('now')`).bind(tokenHash).first()}
+  try{user=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.email,u.city,u.is_admin,u.is_banned,u.email_verified_at,u.birthdate,u.role FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>datetime('now')`).bind(tokenHash).first()}
+  catch(e){try{user=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.email,u.city,u.is_admin,u.is_banned,u.email_verified_at,u.birthdate,NULL AS role FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>datetime('now')`).bind(tokenHash).first()}catch(e2){user=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.email,u.city,u.is_admin,u.is_banned,u.email_verified_at,NULL AS birthdate,NULL AS role FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>datetime('now')`).bind(tokenHash).first()}}
   if(!user)return null;
   if(user.is_banned||!user.email_verified_at)await env.DB.prepare('DELETE FROM sessions WHERE token_hash=?').bind(tokenHash).run();
   return user;
@@ -73,7 +73,13 @@ async function requireAdmin(request,env){
   // ungueltigem Geburtstag). Kein Admin-Sonderweg am Alterscheck vorbei.
   const auth=await requireAdult(request,env);
   if(auth.error)return auth;
-  if(!auth.user.is_admin)return {error:json({ok:false,error:'Kein Admin-Zugriff'},403)};
+  if(roleRank(effectiveRole(auth.user))<roleRank('admin'))return {error:json({ok:false,error:'Kein Admin-Zugriff'},403)};
+  return auth;
+}
+async function requireModerator(request,env){
+  const auth=await requireAdult(request,env);
+  if(auth.error)return auth;
+  if(roleRank(effectiveRole(auth.user))<roleRank('moderator'))return {error:json({ok:false,error:'Kein Moderations-Zugriff'},403)};
   return auth;
 }
 function csrfOk(request,url){
@@ -81,10 +87,26 @@ function csrfOk(request,url){
   if(origin&&origin!==url.origin)return false;
   return request.headers.get('sec-fetch-site')!=='cross-site';
 }
-function publicUser(u){return {id:u.id,username:u.username,display_name:u.display_name,email:u.email,city:u.city??null,email_verified:true,is_admin:!!u.is_admin}}
+// Haupt-Admin (Runde 22): MrFlammenfurz hat alle Admin-Rechte. Der Name
+// allein vergibt nichts: is_admin kommt nur aus der DB (Betreiber-
+// Migration migration-round22-account-shop.sql, nur fuer das bereits
+// bestehende, E-Mail-bestaetigte Konto). Kein Auto-Admin bei Registrierung.
+const MAIN_ADMIN_USERNAME='mrflammenfurz';
+const isMainAdmin=u=>!!u&&typeof u.username==='string'&&u.username.toLowerCase()===MAIN_ADMIN_USERNAME&&!!u.is_admin;
+const ADMIN_ROLES=['user','moderator','admin','superadmin'];
+function effectiveRole(u){
+  if(isMainAdmin(u))return 'superadmin';
+  if(u&&ADMIN_ROLES.includes(u.role))return u.role;
+  return u&&u.is_admin?'admin':'user';
+}
+function roleRank(role){return Math.max(0,ADMIN_ROLES.indexOf(role))}
+function selfUser(u){const rank=roleRank(effectiveRole(u));return {id:u.id,username:u.username,display_name:u.display_name,email:u.email,city:u.city??null,email_verified:true,capabilities:{moderation:rank>=1,admin_panel:rank>=2}}}
 // Stadt-Sichtbarkeit (Runde 16): Opt-in ist nur der ausdruecklich gespeicherte
 // Wert 1 (bzw. echtes true). NULL/fehlend/0/2/'1' heisst privat (Default AUS).
-// publicUser geht nur an den Inhaber selbst (me/Login/Social-Complete);
+// selfUser geht nur an den Inhaber selbst (me/Login/Social-Complete)
+// und enthaelt keine Rang-Flags, nur Capabilities fuer die UI. Rang
+// erscheint nie in
+// Profil/Feed/Dating/Chat anderer Nutzer und es gibt kein Admin-Badge;
 // Fremde bekommen die Stadt nur ueber Feed/Dating/Nearby mit show_city=1.
 const isOptIn=v=>v===1||v===true;
 // Konfiguration (Runde 21, P1-4/P1-6): Secret-/Config-Werte werden
@@ -127,7 +149,7 @@ async function ensureDatingTables(env){
   ];
   for(const sql of creates)await env.DB.prepare(sql).run();
   const wanted={
-    profiles:[['gender','TEXT'],['dating_visible','INTEGER NOT NULL DEFAULT 0'],['dating_suspended','INTEGER NOT NULL DEFAULT 0'],['show_city','INTEGER NOT NULL DEFAULT 0 CHECK(show_city IN (0,1))'],['show_distance','INTEGER NOT NULL DEFAULT 0 CHECK(show_distance IN (0,1))'],['coarse_lat','REAL'],['coarse_lon','REAL'],['last_active_at','TEXT'],['location_updated_at','TEXT']],
+    profiles:[['gender','TEXT'],['dating_visible','INTEGER NOT NULL DEFAULT 0'],['dating_suspended','INTEGER NOT NULL DEFAULT 0'],['account_visibility',"TEXT NOT NULL DEFAULT 'public' CHECK(account_visibility IN ('public','followers','private'))"],['show_city','INTEGER NOT NULL DEFAULT 0 CHECK(show_city IN (0,1))'],['show_distance','INTEGER NOT NULL DEFAULT 0 CHECK(show_distance IN (0,1))'],['coarse_lat','REAL'],['coarse_lon','REAL'],['last_active_at','TEXT'],['location_updated_at','TEXT']],
     swipes:[['super_like','INTEGER NOT NULL DEFAULT 0'],['updated_at','TEXT']],
     matches:[['unmatched_at','TEXT'],['unmatched_by','INTEGER']],
     messages:[['client_msg_id','TEXT']]
@@ -146,6 +168,8 @@ async function ensureDatingTables(env){
     'CREATE INDEX IF NOT EXISTS idx_swipes_to ON swipes(to_user_id,liked)',
     'CREATE INDEX IF NOT EXISTS idx_messages_match ON messages(match_id,id)',
     'CREATE INDEX IF NOT EXISTS idx_reports_status ON reports(status,created_at)',
+    'CREATE INDEX IF NOT EXISTS idx_reports_pair_status ON reports(reporter_id,reported_id,status)',
+    'CREATE INDEX IF NOT EXISTS idx_reports_reported_reason ON reports(reported_id,reason,status,created_at)',
     'CREATE UNIQUE INDEX IF NOT EXISTS idx_msg_client ON messages(sender_id,client_msg_id) WHERE client_msg_id IS NOT NULL'
   ];
   for(const sql of indexes)await env.DB.prepare(sql).run();
@@ -446,6 +470,38 @@ async function rateLimit(env,userId,action,limit,windowKind){
   await env.DB.prepare("DELETE FROM rate_limit_counters WHERE user_id=? AND action=? AND window_start<date('now','-2 days')").bind(userId,action).run();
   return row&&row.count<=limit;
 }
+// --- Report-DoS-Schutz (Runde 23) ---
+// Eine einzelne underage_suspected-Meldung ist nur ein Signal an die
+// Moderation, keine Sanktion: Auto-Pause (dating_suspended) erst ab 3
+// verschiedenen Meldern innerhalb von 7 Tagen, nie gegen Admin/
+// Haupt-Admin (Rang aus der DB, nicht nur Benutzername) und nicht
+// innerhalb von 30 Tagen nach einer verworfenen (dismissed) Meldung
+// zum selben Verdacht (Admin-Entscheidung schlaegt Automatik).
+// Antworten der Report-Route sind generisch (202, keine ID): ob das
+// Ziel existiert, schon gemeldet wurde oder die Nachricht ungueltig
+// war, ist von aussen nicht unterscheidbar (kein Existenz-Oracle).
+function reportAccepted(){return json({ok:true,message:'Danke. Deine Meldung wird geprüft.'},202)}
+function isReportProtectedAdmin(user){
+  return isMainAdmin(user)||roleRank(effectiveRole(user))>=roleRank('admin');
+}
+async function maybeAutoSuspendDatingForUnderageReports(env,targetId){
+  let target=null;
+  try{target=await env.DB.prepare('SELECT id,username,role,is_admin FROM users WHERE id=?').bind(targetId).first()}
+  catch(e){target=await env.DB.prepare('SELECT id,username,NULL AS role,is_admin FROM users WHERE id=?').bind(targetId).first()}
+  if(!target||isReportProtectedAdmin(target))return false;
+  const dismissed=await env.DB.prepare(`SELECT 1 AS x FROM reports
+    WHERE reported_id=? AND reason='underage_suspected' AND status='dismissed'
+      AND COALESCE(resolved_at,created_at)>datetime('now','-30 days') LIMIT 1`).bind(targetId).first();
+  if(dismissed)return false;
+  const c=await env.DB.prepare(`SELECT COUNT(DISTINCT reporter_id) AS n FROM reports
+    WHERE reported_id=? AND reason='underage_suspected'
+      AND status IN ('open','reviewing')
+      AND created_at>datetime('now','-7 days')`).bind(targetId).first();
+  if(!c||c.n<3)return false;
+  await env.DB.prepare('INSERT OR IGNORE INTO profiles (user_id,show_city,show_distance) VALUES (?,0,0)').bind(targetId).run();
+  await env.DB.prepare('UPDATE profiles SET dating_suspended=1 WHERE user_id=?').bind(targetId).run();
+  return true;
+}
 const coarseCoord=v=>Number((Math.round(v/0.05)*0.05).toFixed(2));
 function distanceKm(aLat,aLon,bLat,bLon){
   if([aLat,aLon,bLat,bLon].some(v=>v===null||v===undefined||!Number.isFinite(Number(v))))return null;
@@ -467,7 +523,8 @@ function datingCard(row,myProfile){
     avatar_url:safeStoredAvatarUrl(row.avatar_url),
     bio:row.bio||null,city:isOptIn(row.show_city)?(row.city||null):null,gender:row.gender||null,
     looking_for:row.looking_for||null,interests:row.interests||null,
-    distance_label:distanceBucket(km),email_verified:true,_km:km};
+    distance_label:distanceBucket(km),email_verified:true,
+    premium:!!row.premium,profile_effects:row.profile_effects||[],_km:km,_boost:!!row._boost};
 }
 const NO_BLOCK_WITH_ME=`NOT EXISTS (SELECT 1 FROM blocks bl WHERE
   (bl.blocker_id=? AND bl.blocked_id=u.id) OR (bl.blocker_id=u.id AND bl.blocked_id=?))`;
@@ -498,6 +555,14 @@ async function myActiveMatch(env,meId,matchId){
 // Creator verstecken, deshalb wird es bewusst NICHT gelesen.
 // dating_visible (Dating-Opt-in) gatet Feed/Follow NICHT: ein Creator
 // muss nicht daten wollen. dating_suspended wirkt wie bisher global.
+// Runde 27: Follow-Anfragen/privates Konto ehrlich hinter Flag AUS, bis
+// UI+Teaser+Listen+Tests vollstaendig stehen (kein Fake-Erfolg, Routen
+// antworten 503 visibility_not_activated). Bereits gesetzte
+// followers/private-Konten werden nie still oeffentlich: die Lese-Gates
+// unten (Feed/Geschenke/Dating) gelten sofort und senken nur Exposition.
+const VISIBILITY_REQUESTS_ENABLED=false;
+const VISIBILITY_DISABLED={ok:false,code:'visibility_not_activated',
+  error:'Privates Konto und Follow-Anfragen sind noch nicht aktiviert.'};
 let visibilityColumnsReady=false;
 async function ensureVisibilityColumns(env){
   if(visibilityColumnsReady)return;
@@ -519,26 +584,36 @@ async function ensureVisibilityColumns(env){
        video_id INTEGER REFERENCES videos(id) ON DELETE CASCADE,live_session_id INTEGER,
        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,body TEXT NOT NULL,
        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
+    `CREATE TABLE IF NOT EXISTS follow_requests (requester_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+       target_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+       status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','declined')),
+       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,decided_at TEXT,
+       PRIMARY KEY(requester_id,target_id),CHECK(requester_id<>target_id))`,
+    'CREATE INDEX IF NOT EXISTS idx_follow_requests_target ON follow_requests(target_id,status,created_at)',
     'CREATE INDEX IF NOT EXISTS idx_follows_following ON follows(following_id)',
     'CREATE INDEX IF NOT EXISTS idx_video_likes_video ON video_likes(video_id)'])
     await env.DB.prepare(sql).run();
   for(const [table,col,type] of [
     ['profiles','account_visibility',"TEXT NOT NULL DEFAULT 'public' CHECK(account_visibility IN ('public','followers','private'))"],
-    ['videos','visibility',"TEXT NOT NULL DEFAULT 'public' CHECK(visibility IN ('public','followers','friends','private'))"]]){
+    ['videos','visibility',"TEXT NOT NULL DEFAULT 'public' CHECK(visibility IN ('public','followers','friends','private'))"],
+    ['videos','moderation_status',"TEXT NOT NULL DEFAULT 'visible' CHECK(moderation_status IN ('visible','hidden'))"],
+    ['comments','moderation_status',"TEXT NOT NULL DEFAULT 'visible' CHECK(moderation_status IN ('visible','hidden'))"]]){
     const info=await env.DB.prepare(`PRAGMA table_info(${table})`).all();
     if(!(info.results||[]).some(r=>r.name===col))
       await env.DB.prepare(`ALTER TABLE ${table} ADD COLUMN ${col} ${type}`).run();
   }
   visibilityColumnsReady=true;
 }
-// Sichtbares Video fuer mich (6x "?" = meId): Creator echt/verifiziert/
+// Sichtbares Video fuer mich (7x "?" = meId, plus NO_BLOCK 2x): Creator echt/verifiziert/
 // 18-120 Berlin/nicht gesperrt, nicht pausiert, kein Block in beide
 // Richtungen, abspielbare URL, Konto-/Video-Sichtbarkeit. 'friends' =
 // gegenseitiges Folgen. Eigenes Video ist fuer den Creator sichtbar.
 function visibleVideoWhere(){
   return `${eligibleTarget()} AND COALESCE(p.dating_suspended,0)=0 AND ${NO_BLOCK_WITH_ME}
     AND (substr(v.video_url,1,8)='https://' OR substr(v.video_url,1,11)='/api/media/')
-    AND (u.id=? OR (COALESCE(p.account_visibility,'public')='public' AND (
+    AND (u.id=? OR ((COALESCE(p.account_visibility,'public')='public'
+        OR (p.account_visibility='followers' AND EXISTS(SELECT 1 FROM follows af
+            WHERE af.follower_id=? AND af.following_id=u.id))) AND (
       COALESCE(v.visibility,'public')='public'
       OR (v.visibility='followers' AND EXISTS(SELECT 1 FROM follows vf
             WHERE vf.follower_id=? AND vf.following_id=u.id))
@@ -560,7 +635,24 @@ async function visibleRealVideo(env,meId,videoId){
   return env.DB.prepare(`SELECT v.id,v.user_id,v.video_url FROM videos v
     JOIN users u ON u.id=v.user_id LEFT JOIN profiles p ON p.user_id=u.id
     WHERE v.id=? AND ${visibleVideoWhere()}`)
-    .bind(videoId,meId,meId,meId,meId,meId,meId).first();
+    .bind(videoId,meId,meId,meId,meId,meId,meId,meId).first();
+}
+// Beispiel-Videos (Runde 24): klar markiert, neutraler Anzeige-Autor
+// "Flivanto Beispiel" ohne DB-Konto/Testperson und ohne Bezug zu einem
+// echten Konto. Keine Fake-Likes/Follower/Kommentare (null), keine
+// Interaktionen. Auslieferung nur hinter requireAdult ueber
+// /api/examples/<datei> (Runde 27); Direktzugriff /examples/* sperrt
+// functions/examples/[[path]].js mit einheitlichem 404 fuer alle.
+const EXAMPLE_VIDEOS=[
+ {id:'example-willkommen',title:'Beispiel: Willkommen bei Flivanto',description:'Beispiel-Video. So sieht der Flivanto-Feed aus.',video_url:'/api/examples/beispiel-willkommen-v2.mp4',thumbnail_url:'/api/examples/beispiel-willkommen-v2.jpg'},
+ {id:'example-video-flirt-dating',title:'Beispiel: Video. Flirt. Dating.',description:'Beispiel-Video fuer Feed und Dating.',video_url:'/api/examples/beispiel-video-flirt-dating-v2.mp4',thumbnail_url:'/api/examples/beispiel-video-flirt-dating-v2.jpg'},
+ {id:'example-coins-diamanten',title:'Beispiel: Coins & Diamanten',description:'Beispiel-Video zu Konto, Shop und Aufladung.',video_url:'/api/examples/beispiel-coins-diamanten-v2.mp4',thumbnail_url:'/api/examples/beispiel-coins-diamanten-v2.jpg'},
+ {id:'example-community',title:'Beispiel: Community',description:'Beispiel-Video zur Flivanto-Community.',video_url:'/api/examples/beispiel-community-v2.mp4',thumbnail_url:'/api/examples/beispiel-community-v2.jpg'},
+];
+async function loadExampleVideos(env){
+  return EXAMPLE_VIDEOS.map(v=>({...v,is_example:true,example_label:'Beispiel',views:null,created_at:null,
+    user_id:null,username:'flivanto-beispiel',display_name:'Flivanto Beispiel',city:null,
+    likes_count:null,comments_count:null,liked_by_me:null,following_by_me:null,premium:false,profile_effects:[]}));
 }
 async function followableUser(env,meId,targetId){
   await ensureVisibilityColumns(env);
@@ -1297,7 +1389,7 @@ async function handleSocialComplete(request,env,url){
   await cleanupSocialArtifacts(env);
   const boundDevice=await env.DB.prepare('SELECT user_id FROM device_accounts WHERE device_hash=?').bind(deviceHash).first();
   if(pending.existing_user_id){
-    const user=await env.DB.prepare('SELECT id,username,display_name,email,city,birthdate,email_verified_at,is_admin,is_banned FROM users WHERE id=?').bind(pending.existing_user_id).first();
+    const user=await env.DB.prepare('SELECT id,username,display_name,email,city,birthdate,email_verified_at,is_admin,is_banned,role FROM users WHERE id=?').bind(pending.existing_user_id).first();
     if(!user){await claimPending();return pendingGone()}
     if(user.is_banned){await claimPending();return json({ok:false,error:'Dieses Konto ist gesperrt'},403,{'set-cookie':socialClearCookie(url,'pending',pending.provider)})}
     // P0-2: Berechtigung neu ableiten statt existing_user_id zu
@@ -1398,7 +1490,7 @@ async function handleSocialComplete(request,env,url){
     const headers=new Headers();
     headers.append('set-cookie',sessionSetCookie(url,sessionTokenValue));
     headers.append('set-cookie',socialClearCookie(url,'pending',pending.provider));
-    return json({ok:true,user:publicUser(user),provider:pending.provider,session:{expires_in:SESSION_MAX_AGE}},200,headers);
+    return json({ok:true,user:selfUser(user),provider:pending.provider,session:{expires_in:SESSION_MAX_AGE}},200,headers);
   }
   // Neuanlage: erst alles validieren, dann Pending beanspruchen,
   // dann schreiben; bei Batch-Fehler Waisen-Konto zurueckabwickeln.
@@ -1449,7 +1541,7 @@ async function handleSocialComplete(request,env,url){
     throw e;
   }
   try{await env.DB.prepare("INSERT INTO social_link_events (user_id,provider,event) VALUES (?,?, 'created')").bind(userId,pending.provider).run()}catch(e){}
-  const user=await env.DB.prepare('SELECT id,username,display_name,email,city,is_admin FROM users WHERE id=?').bind(userId).first();
+  const user=await env.DB.prepare('SELECT id,username,display_name,email,city,is_admin,role FROM users WHERE id=?').bind(userId).first();
   if(!providerEmailVerified){
     await env.DB.prepare('CREATE TABLE IF NOT EXISTS email_verification_tokens (id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,token_hash TEXT NOT NULL,expires_at TEXT NOT NULL,used_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)').run();
     const verificationValue=randomToken();
@@ -1461,7 +1553,7 @@ async function handleSocialComplete(request,env,url){
   const headers=new Headers();
   headers.append('set-cookie',sessionSetCookie(url,sessionTokenValue));
   headers.append('set-cookie',socialClearCookie(url,'pending',pending.provider));
-  return json({ok:true,created:true,email_verified:true,user:publicUser(user),provider:pending.provider,city,session:{expires_in:SESSION_MAX_AGE}},201,headers);
+  return json({ok:true,created:true,email_verified:true,user:selfUser(user),provider:pending.provider,city,session:{expires_in:SESSION_MAX_AGE}},201,headers);
 }
 async function handleSocialUnlink(request,env,url){
   // Verknuepfung widerrufen (P1-1): nur eingeloggt (requireAdult),
@@ -1520,53 +1612,68 @@ async function revokeAccountArtifacts(env,targetId,includeIdentities){
 // Kauf nur mit vorhandenem Server-Guthaben (Coins oder Diamanten).
 // Echtgeld-Aufladung ist ehrlich deaktiviert, bis PayPal/Stripe echt
 // verbunden und per Webhook verifiziert sind: keine Fake-Zahlung.
-// Kurse: 100 Coins = 1,49 EUR, 100 Diamanten = 1,00 EUR.
+// Kurse (Runde 27, Arbitrage-Fix): Wert 100 Coins = 1,49 EUR,
+// 100 Diamanten = 1,00 EUR. Umtausch OHNE Mengenrabatt und mit Spread:
+// Diamanten->Coins fair linear (149 Diamanten = 100 Coins, jedes Paket
+// exakt grant*1,49), Coins->Diamanten schlechter als fair linear
+// (75 Coins = 100 Diamanten statt fair 67,1; jedes Paket exakt
+// grant*0,75). Ruecktausch gibt nie mehr als den Einsatz:
+// 149 D -> 100 C -> 133,3 D bzw. 75 C -> 100 D -> 67,1 C (Produkt der
+// Kurse 0,895 < 1, keine Paket-Kombination erzeugt Guthaben).
 const COIN_EUR=0.0149,DIAMOND_EUR=0.01;
+// Guthaben-Floor Haupt-Admin (Runde 24): Coins mind. 6.711.409.396
+// (=100 Mio. EUR), Diamanten mind. 55.500.000.000 (=555 Mio. EUR),
+// gesamt 655 Mio. EUR. Shop-Kauf und Wallet-Adjust duerfen nie darunter.
+const MAIN_ADMIN_WALLET_FLOOR={coins:6711409396,diamonds:55500000000};
+const walletFloorFor=u=>isMainAdmin(u)?MAIN_ADMIN_WALLET_FLOOR:{coins:0,diamonds:0};
 const SHOP_CATEGORIES=[
  {id:'coins',label:'Coins aufladen',icon:'🪙'},
  {id:'diamonds',label:'Diamanten',icon:'💎'},
  {id:'gifts',label:'Geschenke',icon:'🎁'},
- {id:'premium',label:'Premium',icon:'👑'},
+ {id:'premium',label:'Premium',icon:'⭐'},
  {id:'boosts',label:'Boosts',icon:'🚀'},
  {id:'profile_effects',label:'Profil-Effekte',icon:'✨'},
  {id:'live_effects',label:'Live-Effekte',icon:'🎥'}
 ];
 const SHOP_CATALOG=[
  {id:'coins_100',category:'coins',name:'100 Coins',icon:'🪙',description:'Coins-Paket, bezahlt mit Diamanten.',price_diamonds:149,grant_type:'coins',grant_amount:100},
- {id:'coins_500',category:'coins',name:'500 Coins',icon:'🪙',description:'Coins-Paket, bezahlt mit Diamanten.',price_diamonds:699,grant_type:'coins',grant_amount:500},
- {id:'coins_1000',category:'coins',name:'1.000 Coins',icon:'🪙',description:'Coins-Paket, bezahlt mit Diamanten.',price_diamonds:1299,grant_type:'coins',grant_amount:1000},
- {id:'coins_5000',category:'coins',name:'5.000 Coins',icon:'🪙',description:'Coins-Paket, bezahlt mit Diamanten.',price_diamonds:5999,grant_type:'coins',grant_amount:5000},
- {id:'coins_10000',category:'coins',name:'10.000 Coins',icon:'🪙',description:'Coins-Paket, bezahlt mit Diamanten.',price_diamonds:10999,grant_type:'coins',grant_amount:10000},
- {id:'diamonds_100',category:'diamonds',name:'100 Diamanten',icon:'💎',description:'Diamanten-Paket, bezahlt mit Coins.',price_coins:67,grant_type:'diamonds',grant_amount:100},
- {id:'diamonds_500',category:'diamonds',name:'500 Diamanten',icon:'💎',description:'Diamanten-Paket, bezahlt mit Coins.',price_coins:336,grant_type:'diamonds',grant_amount:500},
- {id:'diamonds_1000',category:'diamonds',name:'1.000 Diamanten',icon:'💎',description:'Diamanten-Paket, bezahlt mit Coins.',price_coins:671,grant_type:'diamonds',grant_amount:1000},
- {id:'diamonds_5000',category:'diamonds',name:'5.000 Diamanten',icon:'💎',description:'Diamanten-Paket, bezahlt mit Coins.',price_coins:3356,grant_type:'diamonds',grant_amount:5000},
- {id:'diamonds_10000',category:'diamonds',name:'10.000 Diamanten',icon:'💎',description:'Diamanten-Paket, bezahlt mit Coins.',price_coins:6712,grant_type:'diamonds',grant_amount:10000},
- {id:'gift_rose',category:'gifts',name:'Rose',icon:'🌹',description:'Geschenk für dein Inventar.',price_coins:1,price_diamonds:2,grant_type:'entitlement',grant_amount:1},
- {id:'gift_heart',category:'gifts',name:'Herz',icon:'❤️',description:'Geschenk für dein Inventar.',price_coins:5,price_diamonds:8,grant_type:'entitlement',grant_amount:1},
- {id:'gift_fire',category:'gifts',name:'Feuer',icon:'🔥',description:'Geschenk für dein Inventar.',price_coins:20,price_diamonds:30,grant_type:'entitlement',grant_amount:1},
- {id:'gift_crown',category:'gifts',name:'Krone',icon:'👑',description:'Geschenk für dein Inventar.',price_coins:100,price_diamonds:149,grant_type:'entitlement',grant_amount:1},
- {id:'gift_rocket',category:'gifts',name:'Rakete',icon:'🚀',description:'Geschenk für dein Inventar.',price_coins:1000,price_diamonds:1490,grant_type:'entitlement',grant_amount:1},
- {id:'gift_castle',category:'gifts',name:'Schloss',icon:'🏰',description:'Geschenk für dein Inventar.',price_coins:5000,price_diamonds:7450,grant_type:'entitlement',grant_amount:1},
- {id:'premium_7d',category:'premium',name:'Premium 7 Tage',icon:'👑',description:'Premium-Status für 7 Tage.',price_coins:700,price_diamonds:1043,grant_type:'entitlement',grant_amount:1,duration_days:7},
- {id:'premium_30d',category:'premium',name:'Premium 30 Tage',icon:'👑',description:'Premium-Status für 30 Tage.',price_coins:2000,price_diamonds:2980,grant_type:'entitlement',grant_amount:1,duration_days:30},
- {id:'premium_90d',category:'premium',name:'Premium 90 Tage',icon:'👑',description:'Premium-Status für 90 Tage.',price_coins:5000,price_diamonds:7450,grant_type:'entitlement',grant_amount:1,duration_days:90},
- {id:'boost_profile_24h',category:'boosts',name:'Profil-Boost 24 Stunden',icon:'🚀',description:'Boost-Berechtigung für 24 Stunden.',price_coins:300,price_diamonds:447,grant_type:'entitlement',grant_amount:1,duration_days:1},
- {id:'boost_video_24h',category:'boosts',name:'Video-Boost 24 Stunden',icon:'📈',description:'Boost-Berechtigung für 24 Stunden.',price_coins:500,price_diamonds:745,grant_type:'entitlement',grant_amount:1,duration_days:1},
- {id:'boost_dating_7d',category:'boosts',name:'Dating-Boost 7 Tage',icon:'💘',description:'Boost-Berechtigung für 7 Tage.',price_coins:800,price_diamonds:1192,grant_type:'entitlement',grant_amount:1,duration_days:7},
- {id:'profile_frame_neon',category:'profile_effects',name:'Neon-Profilrahmen',icon:'✨',description:'Profil-Effekt für 30 Tage.',price_coins:250,price_diamonds:373,grant_type:'entitlement',grant_amount:1,duration_days:30},
- {id:'profile_name_flame',category:'profile_effects',name:'Flammen-Name',icon:'🔥',description:'Profil-Effekt für 30 Tage.',price_coins:400,price_diamonds:596,grant_type:'entitlement',grant_amount:1,duration_days:30},
- {id:'profile_badge_king',category:'profile_effects',name:'König-Abzeichen',icon:'🤴',description:'Profil-Effekt für 30 Tage.',price_coins:1000,price_diamonds:1490,grant_type:'entitlement',grant_amount:1,duration_days:30},
- {id:'live_hearts',category:'live_effects',name:'Herz-Regen Live-Effekt',icon:'💖',description:'Live-Effekt für 30 Tage.',price_coins:300,price_diamonds:447,grant_type:'entitlement',grant_amount:1,duration_days:30},
- {id:'live_fire',category:'live_effects',name:'Feuer Live-Effekt',icon:'🔥',description:'Live-Effekt für 30 Tage.',price_coins:500,price_diamonds:745,grant_type:'entitlement',grant_amount:1,duration_days:30},
- {id:'live_crown',category:'live_effects',name:'Kronen Live-Effekt',icon:'👑',description:'Live-Effekt für 30 Tage.',price_coins:1500,price_diamonds:2235,grant_type:'entitlement',grant_amount:1,duration_days:30}
+ {id:'coins_500',category:'coins',name:'500 Coins',icon:'🪙',description:'Coins-Paket, bezahlt mit Diamanten.',price_diamonds:745,grant_type:'coins',grant_amount:500},
+ {id:'coins_1000',category:'coins',name:'1.000 Coins',icon:'🪙',description:'Coins-Paket, bezahlt mit Diamanten.',price_diamonds:1490,grant_type:'coins',grant_amount:1000},
+ {id:'coins_5000',category:'coins',name:'5.000 Coins',icon:'🪙',description:'Coins-Paket, bezahlt mit Diamanten.',price_diamonds:7450,grant_type:'coins',grant_amount:5000},
+ {id:'coins_10000',category:'coins',name:'10.000 Coins',icon:'🪙',description:'Coins-Paket, bezahlt mit Diamanten.',price_diamonds:14900,grant_type:'coins',grant_amount:10000},
+ {id:'diamonds_100',category:'diamonds',name:'100 Diamanten',icon:'💎',description:'Diamanten-Paket, bezahlt mit Coins.',price_coins:75,grant_type:'diamonds',grant_amount:100},
+ {id:'diamonds_500',category:'diamonds',name:'500 Diamanten',icon:'💎',description:'Diamanten-Paket, bezahlt mit Coins.',price_coins:375,grant_type:'diamonds',grant_amount:500},
+ {id:'diamonds_1000',category:'diamonds',name:'1.000 Diamanten',icon:'💎',description:'Diamanten-Paket, bezahlt mit Coins.',price_coins:750,grant_type:'diamonds',grant_amount:1000},
+ {id:'diamonds_5000',category:'diamonds',name:'5.000 Diamanten',icon:'💎',description:'Diamanten-Paket, bezahlt mit Coins.',price_coins:3750,grant_type:'diamonds',grant_amount:5000},
+ {id:'diamonds_10000',category:'diamonds',name:'10.000 Diamanten',icon:'💎',description:'Diamanten-Paket, bezahlt mit Coins.',price_coins:7500,grant_type:'diamonds',grant_amount:10000},
+ {id:'gift_rose',category:'gifts',name:'Rose',icon:'🌹',description:'Nur im Flivanto Live versendbar – echtes Live ist noch nicht aktiviert, deshalb ist dieses Geschenk noch nicht kaufbar und nicht versendbar (nicht im Feed, Dating oder in der Nähe). Keine Diamanten-Gutschrift, keine Auszahlung.',price_coins:1,price_diamonds:2,grant_type:'entitlement',grant_amount:1,purchasable:false,effect_status:'live_only_not_yet_active'},
+ {id:'gift_heart',category:'gifts',name:'Herz',icon:'❤️',description:'Nur im Flivanto Live versendbar – echtes Live ist noch nicht aktiviert, deshalb ist dieses Geschenk noch nicht kaufbar und nicht versendbar (nicht im Feed, Dating oder in der Nähe). Keine Diamanten-Gutschrift, keine Auszahlung.',price_coins:5,price_diamonds:8,grant_type:'entitlement',grant_amount:1,purchasable:false,effect_status:'live_only_not_yet_active'},
+ {id:'gift_fire',category:'gifts',name:'Feuer',icon:'🔥',description:'Nur im Flivanto Live versendbar – echtes Live ist noch nicht aktiviert, deshalb ist dieses Geschenk noch nicht kaufbar und nicht versendbar (nicht im Feed, Dating oder in der Nähe). Keine Diamanten-Gutschrift, keine Auszahlung.',price_coins:20,price_diamonds:30,grant_type:'entitlement',grant_amount:1,purchasable:false,effect_status:'live_only_not_yet_active'},
+ {id:'gift_crown',category:'gifts',name:'Stern',icon:'⭐',description:'Nur im Flivanto Live versendbar – echtes Live ist noch nicht aktiviert, deshalb ist dieses Geschenk noch nicht kaufbar und nicht versendbar (nicht im Feed, Dating oder in der Nähe). Keine Diamanten-Gutschrift, keine Auszahlung.',price_coins:100,price_diamonds:149,grant_type:'entitlement',grant_amount:1,purchasable:false,effect_status:'live_only_not_yet_active'},
+ {id:'gift_rocket',category:'gifts',name:'Rakete',icon:'🚀',description:'Nur im Flivanto Live versendbar – echtes Live ist noch nicht aktiviert, deshalb ist dieses Geschenk noch nicht kaufbar und nicht versendbar (nicht im Feed, Dating oder in der Nähe). Keine Diamanten-Gutschrift, keine Auszahlung.',price_coins:1000,price_diamonds:1490,grant_type:'entitlement',grant_amount:1,purchasable:false,effect_status:'live_only_not_yet_active'},
+ {id:'gift_castle',category:'gifts',name:'Schloss',icon:'🏰',description:'Nur im Flivanto Live versendbar – echtes Live ist noch nicht aktiviert, deshalb ist dieses Geschenk noch nicht kaufbar und nicht versendbar (nicht im Feed, Dating oder in der Nähe). Keine Diamanten-Gutschrift, keine Auszahlung.',price_coins:5000,price_diamonds:7450,grant_type:'entitlement',grant_amount:1,purchasable:false,effect_status:'live_only_not_yet_active'},
+ {id:'premium_7d',category:'premium',name:'Premium 7 Tage',icon:'⭐',description:'⭐ Premium-Zeichen am Namen in Feed, Dating und Kommentaren, bis zu 5 Super-Herzen pro Tag statt 1 und bis zu 50 Dating-Profile pro Laden statt 20. Gilt 7 Tage ab Kauf; Wiederkauf verlängert die Premium-Zeit.',price_coins:700,price_diamonds:1043,grant_type:'entitlement',grant_amount:1,duration_days:7},
+ {id:'premium_30d',category:'premium',name:'Premium 30 Tage',icon:'⭐',description:'⭐ Premium-Zeichen am Namen in Feed, Dating und Kommentaren, bis zu 5 Super-Herzen pro Tag statt 1 und bis zu 50 Dating-Profile pro Laden statt 20. Gilt 30 Tage ab Kauf; Wiederkauf verlängert die Premium-Zeit.',price_coins:2000,price_diamonds:2980,grant_type:'entitlement',grant_amount:1,duration_days:30},
+ {id:'premium_90d',category:'premium',name:'Premium 90 Tage',icon:'⭐',description:'⭐ Premium-Zeichen am Namen in Feed, Dating und Kommentaren, bis zu 5 Super-Herzen pro Tag statt 1 und bis zu 50 Dating-Profile pro Laden statt 20. Gilt 90 Tage ab Kauf; Wiederkauf verlängert die Premium-Zeit.',price_coins:5000,price_diamonds:7450,grant_type:'entitlement',grant_amount:1,duration_days:90},
+ {id:'boost_profile_24h',category:'boosts',name:'Profil-Boost 24 Stunden',icon:'🚀',description:'24 Stunden: Dein Profil wird in Dating-Entdecken und „In der Nähe“ innerhalb derselben Entfernungsstufe vor Profilen ohne Boost einsortiert.',price_coins:300,price_diamonds:447,grant_type:'entitlement',grant_amount:1,duration_days:1},
+ {id:'boost_video_24h',category:'boosts',name:'Video-Boost 24 Stunden',icon:'📈',description:'Noch nicht aktiviert: Video-Boost gibt es erst mit Zielvideo-Auswahl und kann noch nicht gekauft werden.',price_coins:500,price_diamonds:745,grant_type:'entitlement',grant_amount:1,duration_days:1,purchasable:false,effect_status:'not_yet_active'},
+ {id:'boost_dating_7d',category:'boosts',name:'Dating-Boost 7 Tage',icon:'💘',description:'7 Tage: Dein Profil wird in Dating-Entdecken innerhalb derselben Entfernungsstufe vor Profilen ohne Boost einsortiert.',price_coins:800,price_diamonds:1192,grant_type:'entitlement',grant_amount:1,duration_days:7},
+ {id:'profile_frame_neon',category:'profile_effects',name:'Neon-Profilrahmen',icon:'✨',description:'30 Tage: ✨ Neon-Zeichen und Leucht-Effekt an deinem Namen in Feed, Dating und Kommentaren.',price_coins:250,price_diamonds:373,grant_type:'entitlement',grant_amount:1,duration_days:30},
+ {id:'profile_name_flame',category:'profile_effects',name:'Flammen-Name',icon:'🔥',description:'30 Tage: 🔥 Flammen-Zeichen und Feuer-Farbe an deinem Namen in Feed, Dating und Kommentaren.',price_coins:400,price_diamonds:596,grant_type:'entitlement',grant_amount:1,duration_days:30},
+ {id:'profile_badge_king',category:'profile_effects',name:'Stern-Abzeichen',icon:'🌟',description:'30 Tage: 🌟 Stern-Abzeichen an deinem Namen in Feed, Dating und Kommentaren.',price_coins:1000,price_diamonds:1490,grant_type:'entitlement',grant_amount:1,duration_days:30},
+ {id:'live_hearts',category:'live_effects',name:'Herz-Regen Live-Effekt',icon:'💖',description:'Noch nicht aktiviert: Live-Effekte gibt es erst mit echtem Live und können noch nicht gekauft werden.',price_coins:300,price_diamonds:447,grant_type:'entitlement',grant_amount:1,duration_days:30,purchasable:false,effect_status:'not_yet_active'},
+ {id:'live_fire',category:'live_effects',name:'Feuer Live-Effekt',icon:'🔥',description:'Noch nicht aktiviert: Live-Effekte gibt es erst mit echtem Live und können noch nicht gekauft werden.',price_coins:500,price_diamonds:745,grant_type:'entitlement',grant_amount:1,duration_days:30,purchasable:false,effect_status:'not_yet_active'},
+ {id:'live_crown',category:'live_effects',name:'Stern Live-Effekt',icon:'⭐',description:'Noch nicht aktiviert: Live-Effekte gibt es erst mit echtem Live und können noch nicht gekauft werden.',price_coins:1500,price_diamonds:2235,grant_type:'entitlement',grant_amount:1,duration_days:30,purchasable:false,effect_status:'not_yet_active'}
 ];
+// Topup-Pakete ebenfalls linear ohne Mengenrabatt (1 Coin = 0,0149 EUR,
+// 1 Diamant = 0,01 EUR), damit Echtgeld->Coins->Diamanten nie mehr
+// Wert erzeugt als eingezahlt. Echtgeld bleibt deaktiviert (503).
 const TOPUP_PACKS=[
  {id:'topup_coins_100',name:'100 Coins',coins:100,price_eur:1.49},
- {id:'topup_coins_500',name:'500 Coins',coins:500,price_eur:6.99},
- {id:'topup_coins_1000',name:'1.000 Coins',coins:1000,price_eur:12.99},
- {id:'topup_coins_5000',name:'5.000 Coins',coins:5000,price_eur:59.99},
- {id:'topup_coins_10000',name:'10.000 Coins',coins:10000,price_eur:109.99},
+ {id:'topup_coins_500',name:'500 Coins',coins:500,price_eur:7.45},
+ {id:'topup_coins_1000',name:'1.000 Coins',coins:1000,price_eur:14.9},
+ {id:'topup_coins_5000',name:'5.000 Coins',coins:5000,price_eur:74.5},
+ {id:'topup_coins_10000',name:'10.000 Coins',coins:10000,price_eur:149},
  {id:'topup_diamonds_500',name:'500 Diamanten',diamonds:500,price_eur:5},
  {id:'topup_diamonds_1000',name:'1.000 Diamanten',diamonds:1000,price_eur:10},
  {id:'topup_diamonds_5000',name:'5.000 Diamanten',diamonds:5000,price_eur:50}
@@ -1576,11 +1683,20 @@ async function ensureShopTables(env){
  if(shopTablesReady)return;
  const creates=[
   'CREATE TABLE IF NOT EXISTS wallets (user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,coins INTEGER NOT NULL DEFAULT 0 CHECK(coins>=0),diamonds REAL NOT NULL DEFAULT 0 CHECK(diamonds>=0),updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)',
-  `CREATE TABLE IF NOT EXISTS shop_purchases (id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,item_id TEXT NOT NULL,category TEXT NOT NULL,pay_currency TEXT NOT NULL CHECK(pay_currency IN ('coins','diamonds')),price_amount REAL NOT NULL CHECK(price_amount>0),grant_type TEXT NOT NULL,grant_amount REAL NOT NULL CHECK(grant_amount>0),idempotency_key TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(user_id,idempotency_key))`,
+  `CREATE TABLE IF NOT EXISTS shop_purchases (id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,item_id TEXT NOT NULL,category TEXT NOT NULL,pay_currency TEXT NOT NULL CHECK(pay_currency IN ('coins','diamonds')),price_amount REAL NOT NULL CHECK(price_amount>0),grant_type TEXT NOT NULL,grant_amount REAL NOT NULL CHECK(grant_amount>0),idempotency_key TEXT NOT NULL,applied INTEGER NOT NULL DEFAULT 0 CHECK(applied IN (0,1)),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(user_id,idempotency_key))`,
   'CREATE INDEX IF NOT EXISTS idx_shop_purchases_user_created ON shop_purchases(user_id,created_at)',
-  `CREATE TABLE IF NOT EXISTS user_entitlements (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,item_id TEXT NOT NULL,category TEXT NOT NULL,quantity INTEGER NOT NULL DEFAULT 0 CHECK(quantity>=0),expires_at TEXT,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(user_id,item_id))`
+  `CREATE TABLE IF NOT EXISTS user_entitlements (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,item_id TEXT NOT NULL,category TEXT NOT NULL,quantity INTEGER NOT NULL DEFAULT 0 CHECK(quantity>=0),expires_at TEXT,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(user_id,item_id))`,
+  // Runde 25: echter Geschenke-Versand. applied=0/1 macht Verbrauch
+  // idempotent (Retry/Race verbraucht nie ein zweites Geschenk).
+  `CREATE TABLE IF NOT EXISTS gift_events (id INTEGER PRIMARY KEY AUTOINCREMENT,sender_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,receiver_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,item_id TEXT NOT NULL,idempotency_key TEXT NOT NULL,applied INTEGER NOT NULL DEFAULT 0 CHECK(applied IN (0,1)),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(sender_id,idempotency_key),CHECK(sender_id<>receiver_id))`,
+  'CREATE INDEX IF NOT EXISTS idx_gift_events_receiver_created ON gift_events(receiver_id,created_at DESC,id DESC)',
+  'CREATE INDEX IF NOT EXISTS idx_user_entitlements_expiry ON user_entitlements(expires_at)'
  ];
  for(const sql of creates)await env.DB.prepare(sql).run();
+ // Bestands-DB: applied-Spalte fuer atomaren Kauf nachruesten.
+ const cols=await env.DB.prepare('PRAGMA table_info(shop_purchases)').all();
+ if(!(cols.results||[]).some(r=>r.name==='applied'))
+   await env.DB.prepare('ALTER TABLE shop_purchases ADD COLUMN applied INTEGER NOT NULL DEFAULT 0 CHECK(applied IN (0,1))').run();
  shopTablesReady=true;
 }
 function walletView(w){
@@ -1588,21 +1704,54 @@ function walletView(w){
  const coinsEur=Math.round(coins*COIN_EUR*100)/100,diamondsEur=Math.round(diamonds*DIAMOND_EUR*100)/100;
  return {coins,diamonds,coins_eur:coinsEur,diamonds_eur:diamondsEur,total_eur:Math.round((coinsEur+diamondsEur)*100)/100,coin_eur_rate:COIN_EUR,diamonds_per_euro:100};
 }
-async function loadWallet(env,userId){
+async function loadWallet(env,userId,user){
  await ensureShopTables(env);
  await env.DB.prepare('INSERT OR IGNORE INTO wallets (user_id) VALUES (?)').bind(userId).run();
+ // Floor auch ohne Migration durchsetzen (Runde 27): Haupt-Admin-Wallet
+ // wird nur angehoben (MAX), nie gesenkt. Name allein reicht nicht:
+ // isMainAdmin verlangt zusaetzlich is_admin=1 aus der DB.
+ if(isMainAdmin(user)&&user.id===userId)
+   await env.DB.prepare('UPDATE wallets SET coins=MAX(coins,?),diamonds=MAX(diamonds,?),updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND (coins<? OR diamonds<?)')
+     .bind(MAIN_ADMIN_WALLET_FLOOR.coins,MAIN_ADMIN_WALLET_FLOOR.diamonds,userId,MAIN_ADMIN_WALLET_FLOOR.coins,MAIN_ADMIN_WALLET_FLOOR.diamonds).run();
  const w=await env.DB.prepare('SELECT coins,diamonds FROM wallets WHERE user_id=?').bind(userId).first();
  return walletView(w);
 }
 async function loadInventory(env,userId){
  await ensureShopTables(env);
- const rows=await env.DB.prepare('SELECT item_id,category,quantity,expires_at,updated_at FROM user_entitlements WHERE user_id=? AND quantity>0 ORDER BY category,item_id').bind(userId).all();
- return rows.results||[];
+ const rows=await env.DB.prepare("SELECT item_id,category,quantity,expires_at,updated_at,(expires_at IS NULL OR expires_at>datetime('now')) AS active FROM user_entitlements WHERE user_id=? AND quantity>0 ORDER BY active DESC,category,item_id").bind(userId).all();
+ return (rows.results||[]).map(x=>({...x,active:!!x.active}));
+}
+// --- Runde 25: echte Berechtigungen (Premium/Effekte/Boosts) ---
+// Aktiv nur mit quantity>0 und Ablauf in der Zukunft (oder ohne Ablauf
+// bei Geschenken). Abgelaufene Zeilen wirken nie. Boosts werden nur
+// intern zur Sortierung genutzt und nie oeffentlich gekennzeichnet;
+// Premium/Effekte sind gekaufte Anzeige, kein Admin-/Rang-Zeichen.
+async function activeEffectsFor(env,userIds){
+ const ids=[...new Set((userIds||[]).filter(id=>Number.isInteger(id)&&id>0))];
+ const out=new Map(ids.map(id=>[id,{premium:false,profile_effects:[],profile_boost:false,dating_boost:false}]));
+ if(!ids.length)return out;
+ await ensureShopTables(env);
+ const rows=await env.DB.prepare(`SELECT user_id,item_id,category FROM user_entitlements
+   WHERE user_id IN (${ids.map(()=>'?').join(',')}) AND quantity>0
+     AND (expires_at IS NULL OR expires_at>datetime('now'))`).bind(...ids).all();
+ for(const r of rows.results||[]){
+   const e=out.get(r.user_id);if(!e)continue;
+   if(r.category==='premium')e.premium=true;
+   else if(r.category==='profile_effects')e.profile_effects.push(r.item_id);
+   else if(r.item_id==='boost_profile_24h')e.profile_boost=true;
+   else if(r.item_id==='boost_dating_7d')e.dating_boost=true;
+ }
+ return out;
+}
+const effectView=e=>({premium:!!(e&&e.premium),profile_effects:(e&&e.profile_effects)||[]});
+async function hasActivePremium(env,userId){
+ const m=await activeEffectsFor(env,[userId]);return !!(m.get(userId)&&m.get(userId).premium);
 }
 function shopItemView(item){
  return {id:item.id,category:item.category,name:item.name,icon:item.icon,description:item.description,
   price_coins:item.price_coins??null,price_diamonds:item.price_diamonds??null,
-  grant_type:item.grant_type,grant_amount:item.grant_amount,duration_days:item.duration_days||null};
+  grant_type:item.grant_type,grant_amount:item.grant_amount,duration_days:item.duration_days||null,
+  purchasable:item.purchasable!==false,effect_status:item.effect_status||'active'};
 }
 async function handleShopPurchase(request,env,user){
  const body=await safeBody(request);
@@ -1613,51 +1762,265 @@ async function handleShopPurchase(request,env,user){
  if(!['coins','diamonds'].includes(currency))return json({ok:false,code:'shop_currency_invalid',error:'Bitte mit Coins oder Diamanten bezahlen.'},400);
  const price=currency==='coins'?item.price_coins:item.price_diamonds;
  if(!Number.isFinite(price)||price<=0)return json({ok:false,code:'shop_currency_not_available',error:currency==='coins'?'Dieser Artikel kann nur mit Diamanten gekauft werden.':'Dieser Artikel kann nur mit Coins gekauft werden.'},400);
+ if(item.purchasable===false)return json({ok:false,code:'item_not_yet_active',error:item.name+' ist noch nicht aktiviert und kann noch nicht gekauft werden. Es wurde nichts abgebucht.'},503);
  if(!/^[A-Za-z0-9_-]{8,100}$/.test(idempotencyKey))return json({ok:false,code:'idempotency_key_invalid',error:'Kauf konnte nicht sicher gestartet werden. Bitte erneut versuchen.'},400);
  if(!await rateLimit(env,user.id,'shop_purchase',30,'minute'))return json({ok:false,code:'rate_limited',error:'Zu viele Käufe in kurzer Zeit. Bitte kurz warten.'},429);
  await ensureShopTables(env);
- const existing=await env.DB.prepare('SELECT id,item_id,pay_currency,price_amount FROM shop_purchases WHERE user_id=? AND idempotency_key=?').bind(user.id,idempotencyKey).first();
+ const existing=await env.DB.prepare('SELECT id,item_id,pay_currency,price_amount,applied FROM shop_purchases WHERE user_id=? AND idempotency_key=?').bind(user.id,idempotencyKey).first();
  if(existing){
    if(existing.item_id!==item.id||existing.pay_currency!==currency)return json({ok:false,code:'idempotency_conflict',error:'Dieser Kauf wurde bereits anders gestartet.'},409);
-   return json({ok:true,already_purchased:true,purchase_id:existing.id,item:shopItemView(item),wallet:await loadWallet(env,user.id),inventory:await loadInventory(env,user.id)});
+   if(!existing.applied)return json({ok:false,code:'purchase_incomplete',error:'Dieser Kauf wurde nicht abgeschlossen. Es wird nichts erneut abgebucht; bitte versuche es mit einem neuen Kauf erneut.'},409);
+   return json({ok:true,already_purchased:true,purchase_id:existing.id,item:shopItemView(item),wallet:await loadWallet(env,user.id,user),inventory:await loadInventory(env,user.id)});
  }
  await env.DB.prepare('INSERT OR IGNORE INTO wallets (user_id) VALUES (?)').bind(user.id).run();
- // Atomare Abbuchung: nur bei genug Guthaben, nie negativ, nie Client-Betrag.
- const deduct=await env.DB.prepare(`UPDATE wallets SET ${currency}=${currency}-?,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND ${currency}>=?`).bind(price,user.id,price).run();
- if(!deduct.meta||deduct.meta.changes!==1){
-   return json({ok:false,code:'insufficient_balance',error:currency==='coins'?'Nicht genug Coins. Bitte Coins kaufen oder mit Diamanten bezahlen.':'Nicht genug Diamanten. Bitte Diamanten kaufen oder mit Coins bezahlen.',wallet:await loadWallet(env,user.id)},402);
- }
- try{
-   const purchase=await env.DB.prepare('INSERT INTO shop_purchases (user_id,item_id,category,pay_currency,price_amount,grant_type,grant_amount,idempotency_key) VALUES (?,?,?,?,?,?,?,?)')
-     .bind(user.id,item.id,item.category,currency,price,item.grant_type,item.grant_amount,idempotencyKey).run();
-   if(item.grant_type==='coins'||item.grant_type==='diamonds'){
-     await env.DB.prepare(`UPDATE wallets SET ${item.grant_type}=${item.grant_type}+?,updated_at=CURRENT_TIMESTAMP WHERE user_id=?`).bind(item.grant_amount,user.id).run();
-   }else{
-     const days=Number(item.duration_days||0);
-     if(days>0){
-       await env.DB.prepare(`INSERT INTO user_entitlements (user_id,item_id,category,quantity,expires_at) VALUES (?,?,?,1,datetime('now',?))
-         ON CONFLICT(user_id,item_id) DO UPDATE SET quantity=user_entitlements.quantity+1,category=excluded.category,
-         expires_at=CASE WHEN user_entitlements.expires_at IS NOT NULL AND user_entitlements.expires_at>datetime('now') THEN datetime(user_entitlements.expires_at,?) ELSE datetime('now',?) END,
-         updated_at=CURRENT_TIMESTAMP`).bind(user.id,item.id,item.category,`+${days} days`,`+${days} days`,`+${days} days`).run();
+ // Atomarer Kauf in EINEM D1-Batch (Transaktion): Kaufdatensatz entsteht
+ // nur bei genug Server-Guthaben, Abbuchung+Gutschrift/Inventar laufen nur
+ // fuer den noch nicht angewendeten (applied=0) Datensatz dieses
+ // Idempotency-Keys, danach applied=1. Kein Client-Betrag, nie negativ,
+ // kein Doppelkauf bei Retry/Race, kein Teilzustand bei Fehler.
+ const floor=walletFloorFor(user)[currency];
+ const pending=`EXISTS(SELECT 1 FROM shop_purchases WHERE user_id=? AND idempotency_key=? AND applied=0)`;
+ const stmts=[
+  env.DB.prepare(`INSERT OR IGNORE INTO shop_purchases (user_id,item_id,category,pay_currency,price_amount,grant_type,grant_amount,idempotency_key,applied)
+    SELECT ?,?,?,?,?,?,?,?,0 WHERE EXISTS(SELECT 1 FROM wallets WHERE user_id=? AND ${currency}>=?)`)
+    .bind(user.id,item.id,item.category,currency,price,item.grant_type,item.grant_amount,idempotencyKey,user.id,price+floor)
+ ];
+ if(item.grant_type==='coins'||item.grant_type==='diamonds'){
+   stmts.push(env.DB.prepare(`UPDATE wallets SET ${currency}=${currency}-?,${item.grant_type}=${item.grant_type}+?,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND ${currency}>=? AND ${pending}`)
+     .bind(price,item.grant_amount,user.id,price+floor,user.id,idempotencyKey));
+ }else{
+   stmts.push(env.DB.prepare(`UPDATE wallets SET ${currency}=${currency}-?,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND ${currency}>=? AND ${pending}`)
+     .bind(price,user.id,price+floor,user.id,idempotencyKey));
+   const days=Number(item.duration_days||0);
+   if(days>0){
+     // Zeit-Artikel: quantity bleibt 1 (kein Zaehler), Ablauf verlaengert
+     // sich. Premium stapelt ueber alle Premium-Pakete: Basis ist das
+     // spaeteste noch aktive Premium-Ende, sonst jetzt.
+     if(item.category==='premium'){
+       stmts.push(env.DB.prepare(`INSERT INTO user_entitlements (user_id,item_id,category,quantity,expires_at)
+         SELECT ?,?,?,1,datetime(COALESCE((SELECT MAX(expires_at) FROM user_entitlements WHERE user_id=? AND category='premium' AND expires_at>datetime('now')),datetime('now')),?) WHERE ${pending}
+         ON CONFLICT(user_id,item_id) DO UPDATE SET quantity=1,category=excluded.category,
+         expires_at=excluded.expires_at,updated_at=CURRENT_TIMESTAMP`)
+         .bind(user.id,item.id,item.category,user.id,`+${days} days`,user.id,idempotencyKey));
      }else{
-       await env.DB.prepare(`INSERT INTO user_entitlements (user_id,item_id,category,quantity,expires_at) VALUES (?,?,?,1,NULL)
-         ON CONFLICT(user_id,item_id) DO UPDATE SET quantity=user_entitlements.quantity+1,category=excluded.category,updated_at=CURRENT_TIMESTAMP`).bind(user.id,item.id,item.category).run();
+       stmts.push(env.DB.prepare(`INSERT INTO user_entitlements (user_id,item_id,category,quantity,expires_at)
+         SELECT ?,?,?,1,datetime('now',?) WHERE ${pending}
+         ON CONFLICT(user_id,item_id) DO UPDATE SET quantity=1,category=excluded.category,
+         expires_at=CASE WHEN user_entitlements.expires_at IS NOT NULL AND user_entitlements.expires_at>datetime('now') THEN datetime(user_entitlements.expires_at,?) ELSE datetime('now',?) END,
+         updated_at=CURRENT_TIMESTAMP`).bind(user.id,item.id,item.category,`+${days} days`,user.id,idempotencyKey,`+${days} days`,`+${days} days`));
      }
+   }else{
+     stmts.push(env.DB.prepare(`INSERT INTO user_entitlements (user_id,item_id,category,quantity,expires_at)
+       SELECT ?,?,?,1,NULL WHERE ${pending}
+       ON CONFLICT(user_id,item_id) DO UPDATE SET quantity=user_entitlements.quantity+1,category=excluded.category,updated_at=CURRENT_TIMESTAMP`)
+       .bind(user.id,item.id,item.category,user.id,idempotencyKey));
    }
-   return json({ok:true,purchase_id:purchase.meta?.last_row_id||null,item:shopItemView(item),paid:{currency,amount:price},wallet:await loadWallet(env,user.id),inventory:await loadInventory(env,user.id)});
- }catch(e){
-   // Kaufdatensatz/Gutschrift fehlgeschlagen: Abbuchung zurueckbuchen.
-   try{await env.DB.prepare(`UPDATE wallets SET ${currency}=${currency}+?,updated_at=CURRENT_TIMESTAMP WHERE user_id=?`).bind(price,user.id).run()}catch(_){}
-   throw e;
  }
+ stmts.push(env.DB.prepare('UPDATE shop_purchases SET applied=1 WHERE user_id=? AND idempotency_key=? AND applied=0').bind(user.id,idempotencyKey));
+ const results=await env.DB.batch(stmts);
+ if(!results[0].meta||results[0].meta.changes!==1){
+   // Entweder zu wenig Guthaben oder paralleler Kauf mit gleichem Key.
+   const again=await env.DB.prepare('SELECT id,item_id,pay_currency FROM shop_purchases WHERE user_id=? AND idempotency_key=? AND applied=1').bind(user.id,idempotencyKey).first();
+   if(again&&again.item_id===item.id&&again.pay_currency===currency)
+     return json({ok:true,already_purchased:true,purchase_id:again.id,item:shopItemView(item),wallet:await loadWallet(env,user.id,user),inventory:await loadInventory(env,user.id)});
+   const wallet=await loadWallet(env,user.id,user);
+   if(floor>0&&Number(wallet[currency]||0)>=price)return json({ok:false,code:'wallet_floor_protected',error:'Dieser Kauf würde dein geschütztes Mindestguthaben unterschreiten. Es wurde nichts abgebucht.',wallet},402);
+   return json({ok:false,code:'insufficient_balance',error:currency==='coins'?'Nicht genug Coins. Bitte Coins kaufen oder mit Diamanten bezahlen.':'Nicht genug Diamanten. Bitte Diamanten kaufen oder mit Coins bezahlen.',wallet},402);
+ }
+ const purchase=await env.DB.prepare('SELECT id FROM shop_purchases WHERE user_id=? AND idempotency_key=?').bind(user.id,idempotencyKey).first();
+ return json({ok:true,purchase_id:purchase?.id||null,item:shopItemView(item),paid:{currency,amount:price},wallet:await loadWallet(env,user.id,user),inventory:await loadInventory(env,user.id)});
 }
+
+// --- Geschenke: NUR im Live (Runde 27) ---
+// Solange es kein echtes Multi-User-Live gibt, ist Senden ehrlich
+// deaktiviert (503, nichts verbraucht/abgebucht) - auch nicht ueber
+// Feed/Dating/Naehe. Der Versand-Code unten bleibt fuer den Live-Start
+// bestehen, inkl. Sichtbarkeits-Gate: nur oeffentliches Konto oder
+// bestaetigter Follower eines followers-Kontos; private/Junk/Phantom/
+// geblockt identisch 404 (kein Existenz-Oracle, auch nicht fuer Admins).
+const LIVE_GIFT_SENDING_ENABLED=false;
+const GIFT_LIVE_ONLY={ok:false,code:'gifts_live_only',
+  error:'Geschenke gibt es nur im Flivanto Live. Echtes Live ist noch nicht aktiviert, deshalb ist Senden deaktiviert. Es wurde nichts verbraucht und nichts abgebucht.'};
+async function handleGiftSend(request,env,user){
+ const body=await safeBody(request);
+ const toId=body.to_user_id; // strikt: nur echte Integer, kein Coercion
+ const item=SHOP_CATALOG.find(x=>x.id===body.item_id&&x.category==='gifts');
+ const idempotencyKey=typeof body.idempotency_key==='string'?body.idempotency_key.trim():'';
+ if(!item)return json({ok:false,code:'gift_unknown',error:'Dieses Geschenk gibt es nicht.'},404);
+ if(!Number.isSafeInteger(toId)||toId<1)return json({ok:false,code:'gift_receiver_invalid',error:'Empfänger nicht verfügbar. Es wurde nichts verbraucht.'},404);
+ if(toId===user.id)return json({ok:false,code:'gift_self',error:'Du kannst dir selbst kein Geschenk senden. Es wurde nichts verbraucht.'},400);
+ if(!/^[A-Za-z0-9_-]{8,100}$/.test(idempotencyKey))return json({ok:false,code:'idempotency_key_invalid',error:'Versand konnte nicht sicher gestartet werden. Bitte erneut versuchen.'},400);
+ await ensureDatingTables(env);await ensureShopTables(env);
+ const existing=await env.DB.prepare('SELECT id,receiver_id,item_id,applied FROM gift_events WHERE sender_id=? AND idempotency_key=?').bind(user.id,idempotencyKey).first();
+ if(existing){
+   if(existing.receiver_id!==toId||existing.item_id!==item.id)return json({ok:false,code:'idempotency_conflict',error:'Dieser Versand wurde bereits anders gestartet.'},409);
+   if(existing.applied)return json({ok:true,already_sent:true,gift_event_id:existing.id,item:shopItemView(item),to_user_id:toId,inventory:await loadInventory(env,user.id)});
+   return json({ok:false,code:'gift_incomplete',error:'Dieser Versand wurde nicht abgeschlossen. Es wird nichts erneut verbraucht; bitte versuche es erneut.'},409);
+ }
+ if(!LIVE_GIFT_SENDING_ENABLED)return json(GIFT_LIVE_ONLY,503);
+ await ensureVisibilityColumns(env);
+ const target=await env.DB.prepare(`SELECT u.id FROM users u LEFT JOIN profiles p ON p.user_id=u.id
+   WHERE u.id=? AND ${eligibleTarget()} AND COALESCE(p.dating_suspended,0)=0 AND ${NO_BLOCK_WITH_ME}
+     AND (COALESCE(p.account_visibility,'public')='public'
+       OR (p.account_visibility='followers' AND EXISTS(SELECT 1 FROM follows gf
+             WHERE gf.follower_id=? AND gf.following_id=u.id)))`)
+   .bind(toId,user.id,user.id,user.id).first();
+ if(!target)return json({ok:false,code:'gift_receiver_unavailable',error:'Empfänger nicht verfügbar. Es wurde nichts verbraucht.'},404);
+ if(!await rateLimit(env,user.id,'gift_send',30,'minute'))return json({ok:false,code:'rate_limited',error:'Zu viele Geschenke in kurzer Zeit. Bitte kurz warten.'},429);
+ const results=await env.DB.batch([
+  env.DB.prepare(`INSERT OR IGNORE INTO gift_events (sender_id,receiver_id,item_id,idempotency_key,applied)
+    SELECT ?,?,?,?,0 WHERE EXISTS(SELECT 1 FROM user_entitlements WHERE user_id=? AND item_id=? AND quantity>0 AND (expires_at IS NULL OR expires_at>datetime('now')))
+      AND EXISTS(SELECT 1 FROM users u LEFT JOIN profiles p ON p.user_id=u.id
+        WHERE u.id=? AND ${eligibleTarget()} AND COALESCE(p.dating_suspended,0)=0 AND ${NO_BLOCK_WITH_ME}
+          AND (COALESCE(p.account_visibility,'public')='public'
+            OR (p.account_visibility='followers' AND EXISTS(SELECT 1 FROM follows gf
+                  WHERE gf.follower_id=? AND gf.following_id=u.id))))`)
+    .bind(user.id,toId,item.id,idempotencyKey,user.id,item.id,toId,user.id,user.id,user.id),
+  env.DB.prepare(`UPDATE user_entitlements SET quantity=quantity-1,updated_at=CURRENT_TIMESTAMP
+    WHERE user_id=? AND item_id=? AND quantity>0
+      AND EXISTS(SELECT 1 FROM gift_events WHERE sender_id=? AND idempotency_key=? AND applied=0)`)
+    .bind(user.id,item.id,user.id,idempotencyKey),
+  env.DB.prepare('UPDATE gift_events SET applied=1 WHERE sender_id=? AND idempotency_key=? AND applied=0').bind(user.id,idempotencyKey)
+ ]);
+ if(!results[0].meta||results[0].meta.changes!==1){
+   const again=await env.DB.prepare('SELECT id,receiver_id,item_id FROM gift_events WHERE sender_id=? AND idempotency_key=? AND applied=1').bind(user.id,idempotencyKey).first();
+   if(again&&again.receiver_id===toId&&again.item_id===item.id)
+     return json({ok:true,already_sent:true,gift_event_id:again.id,item:shopItemView(item),to_user_id:toId,inventory:await loadInventory(env,user.id)});
+   return json({ok:false,code:'gift_not_owned',error:'Du hast dieses Geschenk nicht im Inventar. Bitte kaufe es zuerst im Shop. Es wurde nichts verbraucht.',inventory:await loadInventory(env,user.id)},402);
+ }
+ const ev=await env.DB.prepare('SELECT id FROM gift_events WHERE sender_id=? AND idempotency_key=?').bind(user.id,idempotencyKey).first();
+ return json({ok:true,gift_event_id:ev?ev.id:null,item:shopItemView(item),to_user_id:toId,inventory:await loadInventory(env,user.id)});
+}
+async function handleGiftsReceived(env,user){
+ await ensureDatingTables(env);await ensureShopTables(env);
+ const rows=await env.DB.prepare(`SELECT g.id,g.item_id,g.created_at,u.id AS sender_id,u.username,u.display_name
+   FROM gift_events g JOIN users u ON u.id=g.sender_id
+   WHERE g.receiver_id=? AND g.applied=1 AND ${eligibleTarget()}
+     AND NOT EXISTS (SELECT 1 FROM blocks bl WHERE (bl.blocker_id=? AND bl.blocked_id=u.id) OR (bl.blocker_id=u.id AND bl.blocked_id=?))
+   ORDER BY g.id DESC LIMIT 50`).bind(user.id,user.id,user.id).all();
+ const gifts=(rows.results||[]).map(g=>{const item=SHOP_CATALOG.find(x=>x.id===g.item_id);
+   return {id:g.id,item_id:g.item_id,name:item?item.name:g.item_id,icon:item?item.icon:'🎁',
+     from:{id:g.sender_id,username:g.username,display_name:g.display_name},created_at:g.created_at}});
+ return json({ok:true,gifts});
+}
+
+// --- Admin-Panel: Rollen, Audit, Inhaltsmoderation ---
+// Rollen user < moderator < admin < superadmin. is_admin bleibt als
+// Kompatibilitaets-Flag fuer admin/superadmin synchron. Haupt-Admin
+// MrFlammenfurz ist effektiv Superadmin und gegen Sperre/Degradierung/
+// Loeschung geschuetzt; der Name allein vergibt keine Rechte (is_admin
+// muss in der DB gesetzt sein).
+let adminPanelSchemaReady=false;
+async function ensureAdminPanelSchema(env){
+  if(adminPanelSchemaReady)return;
+  await ensureDatingTables(env);
+  await ensureVisibilityColumns(env);
+  await ensureShopTables(env);
+  const userCols=await env.DB.prepare('PRAGMA table_info(users)').all();
+  if(!(userCols.results||[]).some(r=>r.name==='role'))
+    await env.DB.prepare("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user' CHECK(role IN ('user','moderator','admin','superadmin'))").run();
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS admin_audit_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,admin_user_id INTEGER NOT NULL,
+    action TEXT NOT NULL,target_user_id INTEGER,details TEXT,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`).run();
+  const auditCols=await env.DB.prepare('PRAGMA table_info(admin_audit_log)').all();
+  if(!(auditCols.results||[]).some(r=>r.name==='details'))
+    await env.DB.prepare('ALTER TABLE admin_audit_log ADD COLUMN details TEXT').run();
+  for(const table of ['videos','comments']){
+    const cols=await env.DB.prepare(`PRAGMA table_info(${table})`).all();
+    if(!(cols.results||[]).some(r=>r.name==='moderation_status'))
+      await env.DB.prepare(`ALTER TABLE ${table} ADD COLUMN moderation_status TEXT NOT NULL DEFAULT 'visible' CHECK(moderation_status IN ('visible','hidden'))`).run();
+  }
+  // Bestand synchronisieren, ohne jemandem neue Rechte zu schenken:
+  // vorhandene is_admin-Konten werden admin, der bereits gesetzte
+  // Haupt-Admin superadmin, veraltete Admin-Rollen ohne Flag fallen auf user.
+  await env.DB.batch([
+    env.DB.prepare("UPDATE users SET role='superadmin',is_admin=1 WHERE lower(username)=? AND is_admin=1").bind(MAIN_ADMIN_USERNAME),
+    env.DB.prepare("UPDATE users SET role='admin' WHERE is_admin=1 AND COALESCE(role,'user') IN ('user','moderator')"),
+    env.DB.prepare("UPDATE users SET role='user' WHERE COALESCE(is_admin,0)=0 AND role IN ('admin','superadmin')"),
+    env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_admin_audit_created ON admin_audit_log(created_at DESC,id DESC)'),
+    env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_shop_purchases_created ON shop_purchases(created_at DESC,id DESC)'),
+    env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_videos_moderation ON videos(moderation_status,created_at DESC)'),
+    env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_comments_moderation ON comments(moderation_status,created_at DESC)')
+  ]);
+  adminPanelSchemaReady=true;
+}
+async function adminAudit(env,admin,action,targetId,details){
+  try{
+    await ensureAdminPanelSchema(env);
+    const text=details===undefined?null:JSON.stringify(details).slice(0,1000);
+    await env.DB.prepare('INSERT INTO admin_audit_log (admin_user_id,action,target_user_id,details) VALUES (?,?,?,?)')
+      .bind(admin.id,action,targetId??null,text).run();
+  }catch(e){console.error('admin audit failed',e)}
+}
+function adminLimit(url,fallback=50,max=200){
+  const raw=Number(url.searchParams.get('limit')||fallback);
+  return Number.isFinite(raw)?Math.min(max,Math.max(1,Math.trunc(raw))):fallback;
+}
+function adminOffset(url){
+  const raw=Number(url.searchParams.get('offset')||0);
+  return Number.isFinite(raw)?Math.max(0,Math.trunc(raw)):0;
+}
+function adminSearch(url){
+  const q=typeof url.searchParams.get('q')==='string'?url.searchParams.get('q').trim().slice(0,80):'';
+  return q?('%'+q.replace(/[%_\\]/g,'\\$&').toLowerCase()+'%'):null;
+}
+async function adminOverview(env,actor){
+  await ensureAdminPanelSchema(env);
+  const row=await env.DB.prepare(`SELECT
+    (SELECT COUNT(*) FROM users) AS users_total,
+    (SELECT COUNT(*) FROM users WHERE email_verified_at IS NOT NULL) AS users_verified,
+    (SELECT COUNT(*) FROM users WHERE COALESCE(is_banned,0)=1) AS users_banned,
+    (SELECT COUNT(*) FROM users WHERE role='moderator') AS moderators_total,
+    (SELECT COUNT(*) FROM users WHERE role='admin') AS admins_total,
+    (SELECT COUNT(*) FROM users WHERE role='superadmin') AS superadmins_total,
+    (SELECT COUNT(*) FROM reports WHERE status='open') AS reports_open,
+    (SELECT COUNT(*) FROM reports WHERE status='reviewing') AS reports_reviewing,
+    (SELECT COUNT(*) FROM reports WHERE status='open' AND context='dating') AS dating_reports_open,
+    (SELECT COUNT(*) FROM videos) AS videos_total,
+    (SELECT COUNT(*) FROM videos WHERE moderation_status='hidden') AS videos_hidden,
+    (SELECT COUNT(*) FROM comments) AS comments_total,
+    (SELECT COUNT(*) FROM comments WHERE moderation_status='hidden') AS comments_hidden,
+    (SELECT COUNT(*) FROM shop_purchases) AS shop_purchases_total,
+    (SELECT COALESCE(SUM(coins),0) FROM wallets) AS coins_total,
+    (SELECT COALESCE(SUM(diamonds),0) FROM wallets) AS diamonds_total,
+    (SELECT COALESCE(SUM(w.coins),0) FROM wallets w JOIN users u ON u.id=w.user_id WHERE NOT (lower(u.username)=? AND u.is_admin=1)) AS coins_total_excluding_main_admin,
+    (SELECT COALESCE(SUM(w.diamonds),0) FROM wallets w JOIN users u ON u.id=w.user_id WHERE NOT (lower(u.username)=? AND u.is_admin=1)) AS diamonds_total_excluding_main_admin,
+    (SELECT COUNT(*) FROM sessions WHERE expires_at>datetime('now')) AS sessions_active,
+    (SELECT COUNT(*) FROM users WHERE lower(username)=? AND is_admin=1) AS main_admin_present`).bind(MAIN_ADMIN_USERNAME,MAIN_ADMIN_USERNAME,MAIN_ADMIN_USERNAME).first();
+  const stats={};
+  for(const [k,v] of Object.entries(row||{}))stats[k]=Number(v||0);
+  // Haupt-Admin-Guthaben/Summen nur fuer Superadmin (Runde 24): andere
+  // Admins sehen nur Summen ohne Haupt-Admin-Wallet, kein Praesenz-Flag.
+  const isSuper=actor&&effectiveRole(actor)==='superadmin';
+  if(!isSuper){delete stats.coins_total;delete stats.diamonds_total;delete stats.main_admin_present}
+  else{delete stats.coins_total_excluding_main_admin;delete stats.diamonds_total_excluding_main_admin}
+  const emailProvider=envValue(env,'RESEND_API_KEY')?'Resend':(envValue(env,'BREVO_API_KEY')?'Brevo':null);
+  return {
+    ok:true,
+    stats,
+    system:{
+      database:'connected',
+      email:{configured:emailConfigured(env),provider:emailConfigured(env)?emailProvider:null,from_configured:!!envValue(env,'EMAIL_FROM')},
+      social_login:socialConfig(env),
+      shop:{enabled:true,topup_enabled:false,topup_providers:[
+        {id:'paypal',label:'PayPal',enabled:false},
+        {id:'stripe',label:'Karte / Apple Pay / Google Pay',enabled:false}]},
+      upload_enabled:UPLOAD_ENABLED,
+      ...(isSuper?{main_admin_present:stats.main_admin_present>0}:{}),
+      effects_enabled:true,gift_sending_enabled:false,live_effects_enabled:false,video_boost_enabled:false
+    },
+    shop_enabled:true,topup_enabled:false,upload_enabled:UPLOAD_ENABLED
+  };
+}
+
 
 async function handleApiRequest(context){
  const {request,env}=context;const url=new URL(request.url);const path=url.pathname.replace(/^\/api\/?/,'');
  // Alte Echtgeld-/Payout-Routen bleiben blockiert. Der neue Shop verkauft
  // nur mit vorhandenem Coins-/Diamanten-Guthaben ueber /shop/purchase;
  // Echtgeld-Aufladung ist bis PayPal/Stripe-Webhooks ehrlich deaktiviert.
- const SHOP_ROUTES=new Set(['create-paypal-order','paypal-return','create-checkout-session','stripe-webhook','send-gift','request-payout','admin/payouts']);
+ const SHOP_ROUTES=new Set(['create-paypal-order','paypal-return','create-checkout-session','stripe-webhook','request-payout','admin/payouts']);
  if(SHOP_ROUTES.has(path))return json({ok:false,code:'topup_not_activated',error:'Echtgeld-Aufladung ist noch nicht aktiviert. Kaufen geht aktuell mit Coins oder Diamanten im Shop.'},410);
  if(request.method!=='GET'&&!(request.method==='POST'&&path==='auth/social/callback/apple')&&!csrfOk(request,url))return json({ok:false,error:'Ungültige Herkunft'},403);
  // location-info braucht keine DB: nur die eigene Cloudflare-Stadt des Aufrufers.
@@ -1667,14 +2030,14 @@ async function handleApiRequest(context){
  if((request.method==='GET'||request.method==='POST')&&path.startsWith('auth/social/callback/')&&!env.DB){const providerId=path.slice('auth/social/callback/'.length);if(!socialProvider(providerId)||!socialEnabled(env,providerId))return socialRedirect(env,url,'not-activated',providerId);return json({ok:false,error:'Datenbank DB ist noch nicht verbunden'},503)}
  if(!env.DB)return json({ok:false,error:'Datenbank DB ist noch nicht verbunden'},503);
  try{
-  if(request.method==='GET'&&(path===''||path==='health')){return json({ok:true,app:'Flivanto',database:'connected',shop_enabled:true,topup_enabled:false,upload_enabled:UPLOAD_ENABLED,media_storage:false,email_verification:emailConfigured(env),social_login:socialConfig(env).filter(p=>p.enabled).map(p=>p.id)})}
+  if(request.method==='GET'&&(path===''||path==='health')){return json({ok:true,app:'Flivanto',database:'connected',shop_enabled:true,topup_enabled:false,effects_enabled:true,gift_sending_enabled:false,live_enabled:false,live_gift_sending_enabled:false,gifts_live_only:true,visibility_requests_enabled:VISIBILITY_REQUESTS_ENABLED,live_effects_enabled:false,video_boost_enabled:false,upload_enabled:UPLOAD_ENABLED,media_storage:false,email_verification:emailConfigured(env),social_login:socialConfig(env).filter(p=>p.enabled).map(p=>p.id)})}
   if(request.method==='GET'&&path==='profiles'){return json({ok:false,error:'Bitte Dating-Entdecken verwenden'},410)}
   if(request.method==='GET'&&path==='me'){
     // Altbestand ohne gueltiges Geburtsdatum ist nicht eingeloggt
     // (Runde 20): requireAdult statt requireUser, sonst bekaeme eine
-    // alte Session weiter E-Mail/Stadt/Admin-Flag ueber publicUser.
+    // alte Session weiter E-Mail/Stadt/Daten ueber selfUser.
     const auth=await requireAdult(request,env);if(auth.error)return auth.error;
-    return json({ok:true,user:publicUser(auth.user)});
+    return json({ok:true,user:selfUser(auth.user)});
   }
   if(request.method==='POST'&&path==='auth/social/start'){return await handleSocialStart(request,env,url)}
   if((request.method==='GET'||request.method==='POST')&&path.startsWith('auth/social/callback/')){return await handleSocialCallback(request,env,url,path.slice('auth/social/callback/'.length))}
@@ -1739,21 +2102,64 @@ async function handleApiRequest(context){
     // Sichtbarkeit wie Like/Kommentare (visibleVideoWhere), Like-Zaehler
     // nur von berechtigten Personen. DB-Fehler sind ehrlich 500 (aeusserer
     // Catch), kein Fake-"keine Videos". Antwort als Allowlist.
-    const rows=await env.DB.prepare(`SELECT v.id,v.title,v.description,v.video_url,v.thumbnail_url,v.views,v.created_at,u.id AS user_id,u.username,u.display_name,CASE WHEN u.id=? OR COALESCE(p.show_city,0)=1 THEN u.city ELSE NULL END AS city,(SELECT COUNT(*) FROM video_likes vl JOIN users lu ON lu.id=vl.user_id WHERE vl.video_id=v.id AND ${eligibleTarget('lu')}) AS likes_count,(SELECT COUNT(*) FROM comments c JOIN users cu ON cu.id=c.user_id WHERE c.video_id=v.id AND ${eligibleTarget('cu')}) AS comments_count,EXISTS(SELECT 1 FROM video_likes mine WHERE mine.video_id=v.id AND mine.user_id=?) AS liked_by_me,EXISTS(SELECT 1 FROM follows f WHERE f.follower_id=? AND f.following_id=v.user_id) AS following_by_me FROM videos v JOIN users u ON u.id=v.user_id LEFT JOIN profiles p ON p.user_id=u.id WHERE ${visibleVideoWhere()} ORDER BY v.created_at DESC LIMIT 30`).bind(meId,meId,meId,meId,meId,meId,meId,meId,meId).all();
-    const videos=(rows.results||[])
-      .map(v=>({id:v.id,title:v.title,description:v.description,video_url:v.video_url,thumbnail_url:v.thumbnail_url,views:v.views,created_at:v.created_at,user_id:v.user_id,username:v.username,display_name:v.display_name,city:v.city||null,likes_count:v.likes_count,comments_count:v.comments_count,liked_by_me:v.liked_by_me,following_by_me:v.following_by_me}));
-    return json({ok:true,videos,empty_reason:videos.length?null:'no_videos'});
+    const rows=await env.DB.prepare(`SELECT v.id,v.title,v.description,v.video_url,v.thumbnail_url,v.views,v.created_at,u.id AS user_id,u.username,u.display_name,CASE WHEN u.id=? OR COALESCE(p.show_city,0)=1 THEN u.city ELSE NULL END AS city,(SELECT COUNT(*) FROM video_likes vl JOIN users lu ON lu.id=vl.user_id WHERE vl.video_id=v.id AND ${eligibleTarget('lu')}) AS likes_count,(SELECT COUNT(*) FROM comments c JOIN users cu ON cu.id=c.user_id WHERE c.video_id=v.id AND ${eligibleTarget('cu')}) AS comments_count,EXISTS(SELECT 1 FROM video_likes mine WHERE mine.video_id=v.id AND mine.user_id=?) AS liked_by_me,EXISTS(SELECT 1 FROM follows f WHERE f.follower_id=? AND f.following_id=v.user_id) AS following_by_me FROM videos v JOIN users u ON u.id=v.user_id LEFT JOIN profiles p ON p.user_id=u.id WHERE ${visibleVideoWhere()} AND COALESCE(v.moderation_status,'visible')='visible' ORDER BY v.created_at DESC LIMIT 30`).bind(meId,meId,meId,meId,meId,meId,meId,meId,meId,meId).all();
+    const feedEffects=await activeEffectsFor(env,(rows.results||[]).map(v=>v.user_id));
+    const realVideos=(rows.results||[])
+      .map(v=>({id:v.id,title:v.title,description:v.description,video_url:v.video_url,thumbnail_url:v.thumbnail_url,views:v.views,created_at:v.created_at,user_id:v.user_id,username:v.username,display_name:v.display_name,city:v.city||null,likes_count:v.likes_count,comments_count:v.comments_count,liked_by_me:v.liked_by_me,following_by_me:v.following_by_me,is_example:false,...effectView(feedEffects.get(v.user_id))}));
+    const exampleVideos=await loadExampleVideos(env);
+    const videos=[...realVideos,...exampleVideos];
+    return json({ok:true,videos,example_videos:exampleVideos.length,empty_reason:videos.length?null:'no_videos'});
   }
-  if(request.method==='GET'&&path==='live'){const auth=await requireAdult(request,env);if(auth.error)return auth.error;return json({ok:true,live:[],empty_reason:'no_live'})}
+  if(request.method==='GET'&&path.startsWith('examples/')){
+    // Beispiel-MP4/JPG nur fuer registrierte, verifizierte Erwachsene
+    // (Runde 27). Auth VOR Allowlist: ohne Login und bei unbekannter
+    // Datei keine unterscheidbare Antwort (kein Oracle, Admins gleich).
+    const auth=await requireAdult(request,env);if(auth.error)return auth.error;
+    const file=path.slice('examples/'.length);
+    const allowed=new Set(EXAMPLE_VIDEOS.flatMap(v=>[v.video_url.split('/').pop(),v.thumbnail_url.split('/').pop()]));
+    if(!allowed.has(file)||!env.ASSETS)return json({ok:false,error:'Video nicht gefunden'},404);
+    const range=request.headers.get('range');
+    const asset=await env.ASSETS.fetch(new Request(new URL('/examples/'+file,url),
+      {headers:range?{range}:undefined}));
+    if(!asset.ok&&asset.status!==206)return json({ok:false,error:'Video nicht gefunden'},404);
+    const h=new Headers();
+    for(const k of ['content-type','content-length','content-range','accept-ranges'])
+      if(asset.headers.get(k))h.set(k,asset.headers.get(k));
+    h.set('cache-control','private, no-store');
+    h.set('x-content-type-options','nosniff');
+    h.set('content-disposition','inline');
+    return new Response(asset.body,{status:asset.status,headers:h});
+  }
+  if(path==='follow-requests'||path.startsWith('follow-requests/')){
+    // Ehrlich deaktiviert, bis privates Konto komplett steht (Runde 27).
+    const auth=await requireAdult(request,env);if(auth.error)return auth.error;
+    if(!VISIBILITY_REQUESTS_ENABLED)return json(VISIBILITY_DISABLED,503);
+    return json(VISIBILITY_DISABLED,503);
+  }
+  if(request.method==='GET'&&path==='live'){const auth=await requireAdult(request,env);if(auth.error)return auth.error;return json({ok:true,live:[],live_enabled:false,preview_only:true,likes_enabled:false,empty_reason:'no_live'})}
+  // Live-Likes: Tippen darf in der Vorschau nur Herzen animieren. Solange
+  // es kein echtes Multi-User-Live gibt, bestaetigt der Server keinen Like,
+  // also kein Zaehler und keine Chat-Meldung "hat dem LIVE einen Like gegeben".
+  if(request.method==='POST'&&path==='live/like'){
+    const auth=await requireAdult(request,env);if(auth.error)return auth.error;
+    return json({ok:false,code:'live_not_activated',error:'Live-Likes sind noch nicht aktiviert, weil es noch kein echtes Flivanto Live gibt. Es wurde kein Like gezaehlt.'},503);
+  }
+  // Live-Geschenke (Runde 26): Panel ist nur Vorschau im Live-Screen.
+  // Solange es kein echtes Multi-User-Live gibt, ist Senden ehrlich
+  // deaktiviert: 503, keine Abbuchung, keine Gutschrift, kein Fake-Erfolg.
+  if(request.method==='POST'&&(path==='live/gifts/send'||path==='live/send-gift')){
+    const auth=await requireAdult(request,env);if(auth.error)return auth.error;
+    return json({ok:false,code:'live_not_activated',error:'Live-Geschenke sind noch nicht aktiviert, weil es noch kein echtes Flivanto Live gibt. Es wurde nichts abgebucht und nichts gutgeschrieben.'},503);
+  }
   if(request.method==='GET'&&path==='search'){const auth=await requireAdult(request,env);if(auth.error)return auth.error;return json({ok:true,results:[],empty_reason:'no_results'})}
   if(request.method==='GET'&&path==='wallet'){
     const auth=await requireAdult(request,env);if(auth.error)return auth.error;
-    return json({ok:true,...await loadWallet(env,auth.user.id),shop_enabled:true,topup_enabled:false,inventory:await loadInventory(env,auth.user.id)});
+    return json({ok:true,...await loadWallet(env,auth.user.id,auth.user),shop_enabled:true,topup_enabled:false,effects_enabled:true,gift_sending_enabled:false,live_effects_enabled:false,video_boost_enabled:false,inventory:await loadInventory(env,auth.user.id)});
   }
   if(request.method==='GET'&&path==='shop/catalog'){
     const auth=await requireAdult(request,env);if(auth.error)return auth.error;
-    return json({ok:true,categories:SHOP_CATEGORIES,items:SHOP_CATALOG.map(shopItemView),
-      wallet:await loadWallet(env,auth.user.id),inventory:await loadInventory(env,auth.user.id),
+    return json({ok:true,effects_enabled:true,gift_sending_enabled:false,live_effects_enabled:false,video_boost_enabled:false,categories:SHOP_CATEGORIES,items:SHOP_CATALOG.map(shopItemView),
+      wallet:await loadWallet(env,auth.user.id,auth.user),inventory:await loadInventory(env,auth.user.id),
       topup:{enabled:false,providers:[{id:'paypal',label:'PayPal',enabled:false},{id:'stripe',label:'Karte / Apple Pay / Google Pay',enabled:false}],
       packs:TOPUP_PACKS,message:'Aufladung mit echtem Geld ist noch nicht aktiviert, bis PayPal/Stripe echt verbunden sind. Kaufen geht jetzt mit Coins oder Diamanten.'}});
   }
@@ -1764,6 +2170,14 @@ async function handleApiRequest(context){
   if(request.method==='POST'&&path==='shop/topup'){
     const auth=await requireAdult(request,env);if(auth.error)return auth.error;
     return json({ok:false,code:'topup_not_activated',error:'Aufladung mit echtem Geld ist noch nicht aktiviert, bis PayPal/Stripe echt verbunden sind. Es wurde nichts abgebucht und nichts gutgeschrieben.'},503);
+  }
+  if(request.method==='POST'&&(path==='gifts/send'||path==='send-gift')){
+    const auth=await requireAdult(request,env);if(auth.error)return auth.error;
+    return await handleGiftSend(request,env,auth.user);
+  }
+  if(request.method==='GET'&&path==='gifts/received'){
+    const auth=await requireAdult(request,env);if(auth.error)return auth.error;
+    return await handleGiftsReceived(env,auth.user);
   }
   if(request.method==='GET'&&path==='me/stats'){
     // Eigene Statistiken (Runde 13): Identitaet nur aus der Session,
@@ -1858,9 +2272,30 @@ async function handleApiRequest(context){
     if(existingUser)return json({ok:false,code:'account_exists',error:'Benutzername oder E-Mail ist schon registriert. Bitte melde dich an oder lasse dir unten eine neue Bestätigungs-E-Mail senden.'},409);
     await ensureDatingTables(env); // Profil-Spalten mit show_city/show_distance Default 0
     const passwordHash=await hashPassword(body.password);
-    const result=await env.DB.prepare('INSERT INTO users (username,display_name,email,password_hash,bio,city,birthdate) VALUES (?,?,?,?,?,?,?)').bind(username,displayName,email,passwordHash,cleanText(body.bio,200)||null,city,birthdateCheck.birthdate).run();
-    const userId=result.meta.last_row_id;await env.DB.batch([env.DB.prepare('INSERT OR IGNORE INTO profiles (user_id,show_city,show_distance) VALUES (?,0,0)').bind(userId),env.DB.prepare('INSERT OR IGNORE INTO wallets (user_id) VALUES (?)').bind(userId)]);await env.DB.prepare('INSERT INTO device_accounts (device_hash,user_id) VALUES (?,?)').bind(deviceHash,userId).run();const token=randomToken();const tokenHash=await sha256(token);
-    await env.DB.prepare("INSERT INTO email_verification_tokens (user_id,token_hash,expires_at) VALUES (?,?,datetime('now','+24 hours'))").bind(userId,tokenHash).run();
+    let result;
+    try{
+      result=await env.DB.prepare('INSERT INTO users (username,display_name,email,password_hash,bio,city,birthdate) VALUES (?,?,?,?,?,?,?)').bind(username,displayName,email,passwordHash,cleanText(body.bio,200)||null,city,birthdateCheck.birthdate).run();
+    }catch(e){
+      if(e&&/unique|constraint/i.test(String(e.message||e)))return json({ok:false,code:'account_exists',error:'Benutzername oder E-Mail ist schon registriert. Bitte melde dich an oder lasse dir unten eine neue Bestätigungs-E-Mail senden.'},409);
+      throw e;
+    }
+    const userId=result.meta.last_row_id;const token=randomToken();const tokenHash=await sha256(token);
+    try{
+      // Profil, Wallet, Geraetebindung und Token atomar in einem Batch.
+      // Verliert eine parallele Registrierung das Geraete-Rennen, wird
+      // das gerade erstellte, noch unverifizierte Konto unten entfernt,
+      // damit Username/E-Mail nicht durch eine Waise blockiert bleiben.
+      await env.DB.batch([
+        env.DB.prepare('INSERT OR IGNORE INTO profiles (user_id,show_city,show_distance) VALUES (?,0,0)').bind(userId),
+        env.DB.prepare('INSERT OR IGNORE INTO wallets (user_id) VALUES (?)').bind(userId),
+        env.DB.prepare('INSERT INTO device_accounts (device_hash,user_id) VALUES (?,?)').bind(deviceHash,userId),
+        env.DB.prepare("INSERT INTO email_verification_tokens (user_id,token_hash,expires_at) VALUES (?,?,datetime('now','+24 hours'))").bind(userId,tokenHash)
+      ]);
+    }catch(e){
+      try{await env.DB.prepare('DELETE FROM users WHERE id=? AND email_verified_at IS NULL').bind(userId).run()}catch(_e){}
+      if(e&&/unique|constraint/i.test(String(e.message||e)))return json({ok:false,code:'device_already_registered',error:'Auf diesem Gerät gibt es schon ein Flivanto-Konto. Nur ein Konto pro Gerät ist erlaubt. Wenn du dich schon registriert hast, melde dich an oder lasse dir unten eine neue Bestätigungs-E-Mail senden.'},409);
+      throw e;
+    }
     const link=`${emailLinkOrigin(env,url)}/api/verify-email?token=${token}`;
     const sent=await sendVerificationEmail(env,email,displayName,link);
     return json({ok:true,id:userId,city,email_sent:sent,message:sent?'Bitte prüfe dein E-Mail-Postfach und klicke auf den Bestätigungslink. Keine Mail bekommen? Im Anmeldebereich kannst du sie erneut senden lassen.':'Konto erstellt, aber die Bestätigungs-E-Mail konnte nicht gesendet werden. Bitte lasse sie dir im Anmeldebereich erneut senden.'},201);
@@ -1937,7 +2372,7 @@ async function handleApiRequest(context){
       // die Spalte in einer Uralt-DB, ist birthdate NULL und der Check
       // lehnt fail-closed ab statt mit 500 zu enden (wie getSessionUser).
       let found=null;
-      try{found=await env.DB.prepare('SELECT id,username,display_name,email,city,password_hash,email_verified_at,is_admin,is_banned,birthdate FROM users WHERE lower(username)=? OR lower(email)=?').bind(candidate,candidate).first()}
+      try{found=await env.DB.prepare('SELECT id,username,display_name,email,city,password_hash,email_verified_at,is_admin,is_banned,birthdate,role FROM users WHERE lower(username)=? OR lower(email)=?').bind(candidate,candidate).first()}
       catch(e){found=await env.DB.prepare('SELECT id,username,display_name,email,city,password_hash,email_verified_at,is_admin,is_banned,NULL AS birthdate FROM users WHERE lower(username)=? OR lower(email)=?').bind(candidate,candidate).first()}
       if(found&&await checkPassword(body.password||'',found.password_hash)){user=found;break}
       if(found&&!user)user=found;
@@ -1999,7 +2434,7 @@ async function handleApiRequest(context){
       }
     }
     const sessionTokenValue=await createSession(env,user.id);
-    return json({ok:true,user:publicUser(user),session:{expires_in:SESSION_MAX_AGE}},200,{'set-cookie':sessionSetCookie(url,sessionTokenValue)});
+    return json({ok:true,user:selfUser(user),session:{expires_in:SESSION_MAX_AGE}},200,{'set-cookie':sessionSetCookie(url,sessionTokenValue)});
   }
   if(request.method==='GET'&&path==='confirm-device-change'){
     // Nur Formular anzeigen, NICHTS aendern (Mail-Prefetch/Scanner).
@@ -2079,8 +2514,9 @@ async function handleApiRequest(context){
     if(!await rateLimit(env,me.id,'follow',60,'minute'))
       return json({ok:false,code:'rate_limited',error:'Bitte kurz warten'},429);
     if(parsed.body.action==='unfollow'){
-      await env.DB.prepare('DELETE FROM follows WHERE follower_id=? AND following_id=?')
-        .bind(me.id,targetId).run();
+      await env.DB.batch([
+        env.DB.prepare('DELETE FROM follows WHERE follower_id=? AND following_id=?').bind(me.id,targetId),
+        env.DB.prepare('DELETE FROM follow_requests WHERE requester_id=? AND target_id=?').bind(me.id,targetId)]);
       const visible=targetId!==me.id&&await followableUser(env,me.id,targetId);
       return json({ok:true,following:false,
         followers:visible?await eligibleFollowerCount(env,targetId):null});
@@ -2118,7 +2554,7 @@ async function handleApiRequest(context){
       SELECT ?,v.id FROM videos v JOIN users u ON u.id=v.user_id
       LEFT JOIN profiles p ON p.user_id=u.id
       WHERE v.id=? AND ${visibleVideoWhere()}`)
-      .bind(me.id,videoId,me.id,me.id,me.id,me.id,me.id,me.id).run();
+      .bind(me.id,videoId,me.id,me.id,me.id,me.id,me.id,me.id,me.id).run();
     if(!await visibleRealVideo(env,me.id,videoId))
       return json({ok:false,code:'video_not_found',error:'Video nicht gefunden'},404);
     return json({ok:true,liked:true,likes:await eligibleLikeCount(env,videoId)});
@@ -2128,7 +2564,9 @@ async function handleApiRequest(context){
     const rawVideoId=url.searchParams.get('video_id');const videoId=Number(rawVideoId);
     if(!rawVideoId||!Number.isInteger(videoId)||videoId<1)return json({ok:false,error:'Ungültiges Video'},400);
     if(!await visibleRealVideo(env,auth.user.id,videoId))return json({ok:false,error:'Video nicht gefunden'},404);
-    const rows=await env.DB.prepare(`SELECT comments.id,comments.body,comments.created_at,users.username,users.display_name FROM comments JOIN users ON users.id=comments.user_id WHERE comments.video_id=? AND ${eligibleTarget('users')} AND NOT EXISTS (SELECT 1 FROM blocks bl WHERE (bl.blocker_id=? AND bl.blocked_id=users.id) OR (bl.blocker_id=users.id AND bl.blocked_id=?)) ORDER BY comments.id DESC LIMIT 100`).bind(videoId,auth.user.id,auth.user.id).all();return json({ok:true,comments:rows.results});
+    const rows=await env.DB.prepare(`SELECT comments.id,comments.body,comments.created_at,users.id AS user_id,users.username,users.display_name FROM comments JOIN users ON users.id=comments.user_id WHERE comments.video_id=? AND COALESCE(comments.moderation_status,'visible')='visible' AND ${eligibleTarget('users')} AND NOT EXISTS (SELECT 1 FROM blocks bl WHERE (bl.blocker_id=? AND bl.blocked_id=users.id) OR (bl.blocker_id=users.id AND bl.blocked_id=?)) ORDER BY comments.id DESC LIMIT 100`).bind(videoId,auth.user.id,auth.user.id).all();
+    const commentEffects=await activeEffectsFor(env,(rows.results||[]).map(c=>c.user_id));
+    return json({ok:true,comments:(rows.results||[]).map(c=>({id:c.id,body:c.body,created_at:c.created_at,user_id:c.user_id,username:c.username,display_name:c.display_name,...effectView(commentEffects.get(c.user_id))}))});
   }
   if(request.method==='POST'&&path==='comments'){
     const auth=await requireAdult(request,env);if(auth.error)return auth.error;
@@ -2237,17 +2675,23 @@ async function handleApiRequest(context){
         FROM users u JOIN profiles p ON p.user_id=u.id
         WHERE u.id<>? AND ${eligibleTarget()}
           AND p.dating_visible=1 AND COALESCE(p.dating_suspended,0)=0
+          AND COALESCE(p.account_visibility,'public') IN ('public','followers')
           AND (?='all' OR p.gender=?)
           AND NOT EXISTS (SELECT 1 FROM swipes sw WHERE sw.from_user_id=? AND sw.to_user_id=u.id)
           AND ${NO_BLOCK_WITH_ME}
         ORDER BY COALESCE(p.last_active_at,'') DESC,u.id DESC LIMIT 200`)
         .bind(me.id,prefs.looking_for_gender,prefs.looking_for_gender,me.id,me.id,me.id).all();
       const bucketRank=km=>km===null?9:km<7?0:km<17?1:km<37?2:km<75?3:4;
+      const discoverEffects=await activeEffectsFor(env,[...results.map(r=>r.id),me.id]);
+      for(const r of results){const e=discoverEffects.get(r.id);
+        r.premium=!!(e&&e.premium);r.profile_effects=(e&&e.profile_effects)||[];
+        r._boost=!!(e&&(e.profile_boost||e.dating_boost));}
+      const myPremium=!!(discoverEffects.get(me.id)&&discoverEffects.get(me.id).premium);
       const cards=results.map(r=>datingCard(r,myProfile))
         .filter(c=>c.age!==null&&c.age>=prefs.age_min&&c.age<=prefs.age_max)
         .filter(c=>!(prefs.max_distance_km>0&&c._km!==null&&c._km>prefs.max_distance_km))
-        .sort((a,b)=>bucketRank(a._km)-bucketRank(b._km))
-        .slice(0,20).map(({_km,...c})=>c);
+        .sort((a,b)=>bucketRank(a._km)-bucketRank(b._km)||(b._boost?1:0)-(a._boost?1:0))
+        .slice(0,myPremium?50:20).map(({_km,_boost,...c})=>c);
       return json({ok:true,profiles:cards});
     }
     if(request.method==='POST'&&path==='dating/swipe'){
@@ -2262,11 +2706,12 @@ async function handleApiRequest(context){
           return json({ok:false,error:'Swipe-Limit erreicht. Bitte später erneut versuchen.'},429);
         if(liked&&!await rateLimit(env,me.id,'like',100,'day'))
           return json({ok:false,error:'Like-Limit für heute erreicht'},429);
-        if(superLike&&!await rateLimit(env,me.id,'super_like',1,'day'))
-          return json({ok:false,error:'Super-Herz heute schon benutzt'},429);
+        if(superLike&&!await rateLimit(env,me.id,'super_like',await hasActivePremium(env,me.id)?5:1,'day'))
+          return json({ok:false,error:'Super-Herz-Limit für heute erreicht (ohne Premium 1, mit Premium 5 pro Tag)'},429);
         const ins=await env.DB.prepare(`INSERT INTO swipes (from_user_id,to_user_id,liked,super_like,updated_at)
           SELECT ?,u.id,?,?,CURRENT_TIMESTAMP FROM users u JOIN profiles p ON p.user_id=u.id
           WHERE u.id=? AND p.dating_visible=1 AND COALESCE(p.dating_suspended,0)=0
+            AND COALESCE(p.account_visibility,'public') IN ('public','followers')
             AND ${eligibleTarget()} AND ${NO_BLOCK_WITH_ME}
           ON CONFLICT(from_user_id,to_user_id) DO NOTHING`)
           .bind(me.id,liked,superLike,toId,me.id,me.id).run();
@@ -2323,13 +2768,20 @@ async function handleApiRequest(context){
         FROM users u JOIN profiles p ON p.user_id=u.id
         WHERE u.id<>? AND ${eligibleTarget()}
           AND p.dating_visible=1 AND COALESCE(p.dating_suspended,0)=0
+          AND COALESCE(p.account_visibility,'public') IN ('public','followers')
           AND p.coarse_lat IS NOT NULL AND p.coarse_lon IS NOT NULL
           AND ${NO_BLOCK_WITH_ME}
         ORDER BY COALESCE(p.last_active_at,'') DESC,u.id DESC LIMIT 200`)
         .bind(me.id,me.id,me.id).all();
+      const nearbyEffects=await activeEffectsFor(env,results.map(r=>r.id));
+      for(const r of results){const e=nearbyEffects.get(r.id);
+        r.premium=!!(e&&e.premium);r.profile_effects=(e&&e.profile_effects)||[];
+        r._boost=!!(e&&e.profile_boost);}
+      const bucketRank=km=>km===null?9:km<7?0:km<17?1:km<37?2:km<75?3:4;
       const people=results.map(r=>datingCard(r,myProfile))
         .filter(c=>c._km!==null&&c._km<=radius)
-        .sort((a,b)=>a._km-b._km).slice(0,50).map(({_km,...c})=>c);
+        .sort((a,b)=>bucketRank(a._km)-bucketRank(b._km)||(b._boost?1:0)-(a._boost?1:0)||a._km-b._km)
+        .slice(0,50).map(({_km,_boost,...c})=>c);
       return json({ok:true,people});
     }
     if(request.method==='GET'&&path==='inbox'){
@@ -2350,9 +2802,10 @@ async function handleApiRequest(context){
           AND ${NO_BLOCK_WITH_ME}
         ORDER BY COALESCE(last_at,m.created_at) DESC LIMIT 100`)
         .bind(me.id,me.id,me.id,me.id,me.id,me.id,me.id).all();
+      const inboxEffects=await activeEffectsFor(env,results.map(r=>r.id));
       const conversations=results.map(r=>({match_id:r.match_id,matched_at:r.matched_at,
         user:{id:r.id,username:r.username,display_name:r.display_name,
-          avatar_url:safeStoredAvatarUrl(r.avatar_url)},
+          avatar_url:safeStoredAvatarUrl(r.avatar_url),...effectView(inboxEffects.get(r.id))},
         last_body:r.last_body,last_at:r.last_at,unread:r.unread}));
       return json({ok:true,conversations,unread_total:conversations.reduce((n,c)=>n+c.unread,0)});
     }
@@ -2420,6 +2873,7 @@ async function handleApiRequest(context){
         env.DB.prepare('INSERT OR IGNORE INTO blocks (blocker_id,blocked_id) VALUES (?,?)').bind(me.id,targetId),
         env.DB.prepare('UPDATE matches SET unmatched_at=CURRENT_TIMESTAMP,unmatched_by=? WHERE user_a_id=? AND user_b_id=? AND unmatched_at IS NULL').bind(me.id,a,b),
         env.DB.prepare('DELETE FROM follows WHERE (follower_id=? AND following_id=?) OR (follower_id=? AND following_id=?)').bind(me.id,targetId,targetId,me.id),
+        env.DB.prepare('DELETE FROM follow_requests WHERE (requester_id=? AND target_id=?) OR (requester_id=? AND target_id=?)').bind(me.id,targetId,targetId,me.id),
         env.DB.prepare('DELETE FROM video_likes WHERE (user_id=? AND video_id IN (SELECT id FROM videos WHERE user_id=?)) OR (user_id=? AND video_id IN (SELECT id FROM videos WHERE user_id=?))').bind(me.id,targetId,targetId,me.id)
       ]);
       return json({ok:true});
@@ -2446,129 +2900,263 @@ async function handleApiRequest(context){
       const body=await safeBody(request);const targetId=Number(body.target_user_id);
       const context=['dating','chat','profile'].includes(body.context)?body.context:null;
       const reason=['spam','harassment','fake_profile','underage_suspected','sexual_content','scam','other'].includes(body.reason)?body.reason:null;
-      if(!Number.isInteger(targetId)||targetId<1||targetId===me.id||!context||!reason)
-        return json({ok:false,error:'Meldung ungültig'},400);
-      const target=await env.DB.prepare('SELECT id FROM users WHERE id=?').bind(targetId).first();
-      if(!target)return json({ok:false,error:'Nutzer nicht gefunden'},404);
+      // Rate-Limit VOR jedem Ziel-/Nachrichten-/Dedupe-Lookup: auch
+      // Probes auf nicht existierende IDs zaehlen mit (3/Minute, 10/Tag).
+      if(!await rateLimit(env,me.id,'report_min',3,'minute')
+         ||!await rateLimit(env,me.id,'report',10,'day'))
+        return json({ok:false,code:'rate_limited',error:'Melde-Limit erreicht. Bitte später erneut versuchen.'},429);
+      if(!Number.isSafeInteger(targetId)||targetId<1||targetId===me.id||!context||!reason)
+        return reportAccepted();
       let messageId=null;
       if(body.message_id!==undefined&&body.message_id!==null){
         messageId=Number(body.message_id);
-        const msg=Number.isInteger(messageId)?await env.DB.prepare(`SELECT id FROM messages WHERE id=?
-          AND ((sender_id=? AND receiver_id=?) OR (sender_id=? AND receiver_id=?))`)
-          .bind(messageId,targetId,me.id,me.id,targetId).first():null;
-        if(!msg)return json({ok:false,error:'Nachricht nicht gefunden'},400);
+        if(!Number.isSafeInteger(messageId)||messageId<1)return reportAccepted();
       }
-      const dup=await env.DB.prepare(`SELECT id FROM reports WHERE reporter_id=? AND reported_id=?
-        AND context=? AND status IN ('open','reviewing')`).bind(me.id,targetId,context).first();
-      if(dup)return json({ok:false,error:'Du hast diese Person schon gemeldet'},409);
-      if(!await rateLimit(env,me.id,'report',10,'day'))
-        return json({ok:false,error:'Melde-Limit für heute erreicht'},429);
+      // Atomare Dedupe in einem Statement (kein SELECT-dann-INSERT-Race,
+      // keine Vervielfachung ueber Kontexte): eingefuegt wird nur, wenn
+      // das Ziel existiert, keine offene Meldung von mir gegen diese
+      // Person laeuft und eine angegebene Nachricht wirklich vom
+      // Gemeldeten an mich ist (kein Framing mit eigener Nachricht).
+      // Jeder andere Fall endet in derselben generischen Antwort.
       const r=await env.DB.prepare(`INSERT INTO reports (reporter_id,reported_id,context,reason,details,message_id)
-        VALUES (?,?,?,?,?,?)`).bind(me.id,targetId,context,reason,cleanText(body.details,500)||null,messageId).run();
-      if(reason==='underage_suspected'){
-        await env.DB.prepare('INSERT OR IGNORE INTO profiles (user_id,show_city,show_distance) VALUES (?,0,0)').bind(targetId).run();
-        await env.DB.prepare('UPDATE profiles SET dating_suspended=1 WHERE user_id=?').bind(targetId).run();
-      }
-      return json({ok:true,id:r.meta.last_row_id},201);
+        SELECT ?,?,?,?,?,?
+        WHERE EXISTS (SELECT 1 FROM users WHERE id=?)
+          AND NOT EXISTS (SELECT 1 FROM reports WHERE reporter_id=? AND reported_id=?
+            AND status IN ('open','reviewing'))
+          AND (? IS NULL OR EXISTS (SELECT 1 FROM messages
+            WHERE id=? AND sender_id=? AND receiver_id=?))`)
+        .bind(me.id,targetId,context,reason,cleanText(body.details,500)||null,messageId,
+          targetId,me.id,targetId,messageId,messageId,targetId,me.id).run();
+      if(r.meta&&r.meta.changes&&reason==='underage_suspected')
+        await maybeAutoSuspendDatingForUnderageReports(env,targetId);
+      return reportAccepted();
     }
     return json({ok:false,error:'Route nicht gefunden'},404);
   }
   if(path.startsWith('admin/')){
-    const auth=await requireAdmin(request,env);if(auth.error)return auth.error;
+    // Moderatoren duerfen nur Meldungen/Inhalte moderieren. Uebersicht,
+    // Nutzer, Rollen, Guthaben, Kaeufe, Audit und System nur ab Admin.
+    // Alle Wege: echte Session + E-Mail bestaetigt + nicht gesperrt +
+    // Alter 18-120 Europe/Berlin (requireAdult in beiden Guards).
+    const moderationRoute=['admin/reports','admin/reports/action','admin/content','admin/content/action'].includes(path);
+    const auth=moderationRoute?await requireModerator(request,env):await requireAdmin(request,env);
+    if(auth.error)return auth.error;
     const admin=auth.user;
-    const audit=async(action,targetId)=>{try{await env.DB.prepare('INSERT INTO admin_audit_log (admin_user_id,action,target_user_id) VALUES (?,?,?)').bind(admin.id,action,targetId).run()}catch(e){}};
-    if(request.method==='GET'&&path==='admin/stats'){
-      // Nur Aggregate, nur Admin-Rang (requireAdmin oben). Keine
-      // E-Mails/Staedte/Personenlisten, keine Stadt-Aufschluesselung,
-      // keine Bots-/Auszahlungs-Zahlen ohne echte Datenquelle.
-      await ensureDatingTables(env);
-      const row=await env.DB.prepare(`SELECT
-        (SELECT COUNT(*) FROM users) AS users_total,
-        (SELECT COUNT(*) FROM users WHERE email_verified_at IS NOT NULL) AS users_verified,
-        (SELECT COUNT(*) FROM users WHERE COALESCE(is_banned,0)=1) AS users_banned,
-        (SELECT COUNT(*) FROM reports WHERE status='open') AS reports_open,
-        (SELECT COUNT(*) FROM reports WHERE status='reviewing') AS reports_reviewing,
-        (SELECT COUNT(*) FROM videos) AS videos_total`).first();
-      return json({ok:true,shop_enabled:true,topup_enabled:false,upload_enabled:UPLOAD_ENABLED,stats:{
-        users_total:row?.users_total||0,users_verified:row?.users_verified||0,
-        users_banned:row?.users_banned||0,reports_open:row?.reports_open||0,
-        reports_reviewing:row?.reports_reviewing||0,videos_total:row?.videos_total||0}});
+    const actorRole=effectiveRole(admin),actorRank=roleRank(actorRole);
+    await ensureAdminPanelSchema(env);
+    const audit=(action,targetId,details)=>adminAudit(env,admin,action,targetId,details);
+
+    if(request.method==='GET'&&['admin/stats','admin/overview','admin/system'].includes(path)){
+      return json(await adminOverview(env,admin));
     }
+
     if(request.method==='GET'&&path==='admin/users'){
-      // Datenminimierung: Die Moderationsliste braucht keine E-Mail-
-      // Adressen und keine Coins/Diamanten (Shop deaktiviert), auch
-      // keinen Verifizierungs-Zeitstempel und keine Stadt/Geburtstag.
-      // Nur ID, Namen, Rang/Sperre, E-Mail-bestaetigt als Boolean und
-      // Erstelldatum. Antwort zusaetzlich als Allowlist gemappt, damit
-      // eine spaetere Query-Aenderung nichts Unnoetiges durchreicht.
-      const rawLimit=Number(url.searchParams.get('limit')||100);
-      const rawOffset=Number(url.searchParams.get('offset')||0);
-      const limit=Number.isFinite(rawLimit)?Math.min(200,Math.max(1,Math.trunc(rawLimit))):100;
-      const offset=Number.isFinite(rawOffset)?Math.max(0,Math.trunc(rawOffset)):0;
-      const rows=await env.DB.prepare('SELECT id,username,display_name,CASE WHEN email_verified_at IS NOT NULL THEN 1 ELSE 0 END AS email_verified,is_admin,is_banned,created_at FROM users ORDER BY id DESC LIMIT ? OFFSET ?').bind(limit,offset).all();
-      const users=(rows.results||[]).map(u=>({id:u.id,username:u.username,display_name:u.display_name,email_verified:!!u.email_verified,is_admin:!!u.is_admin,is_banned:!!u.is_banned,created_at:u.created_at}));
+      const limit=adminLimit(url,100),offset=adminOffset(url),like=adminSearch(url);
+      const canSearchEmail=actorRole==='superadmin';
+      const where=like?(canSearchEmail?"WHERE lower(u.username) LIKE ? ESCAPE '\\' OR lower(u.display_name) LIKE ? ESCAPE '\\' OR lower(COALESCE(u.email,'')) LIKE ? ESCAPE '\\'":"WHERE lower(u.username) LIKE ? ESCAPE '\\' OR lower(u.display_name) LIKE ? ESCAPE '\\'"):'';
+      const stmt=env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.role,u.is_admin,u.is_banned,u.created_at,
+          CASE WHEN u.email_verified_at IS NOT NULL THEN 1 ELSE 0 END AS email_verified,
+          COALESCE(p.dating_visible,0) AS dating_visible,COALESCE(p.dating_suspended,0) AS dating_suspended,
+          COALESCE(w.coins,0) AS coins,COALESCE(w.diamonds,0) AS diamonds
+        FROM users u LEFT JOIN profiles p ON p.user_id=u.id
+        LEFT JOIN wallets w ON w.user_id=u.id ${where}
+        ORDER BY u.id DESC LIMIT ? OFFSET ?`);
+      const rows=like?(canSearchEmail?await stmt.bind(like,like,like,limit,offset).all():await stmt.bind(like,like,limit,offset).all()):await stmt.bind(limit,offset).all();
+      const users=(rows.results||[]).map(u=>{
+        const role=effectiveRole(u),wallet=walletView(u);
+        const maySeeWallet=u.id===admin.id||roleRank(role)<actorRank;
+        return {id:u.id,username:u.username,display_name:u.display_name,role,
+          is_moderator:roleRank(role)>=1,is_admin:roleRank(role)>=2,is_superadmin:role==='superadmin',
+          ...(actorRole==='superadmin'?{is_main_admin:isMainAdmin(u)}:{}),
+          is_banned:!!u.is_banned,email_verified:!!u.email_verified,
+          dating_visible:!!u.dating_visible,dating_suspended:!!u.dating_suspended,
+          ...(maySeeWallet?{coins:wallet.coins,diamonds:wallet.diamonds,coins_eur:wallet.coins_eur,
+            diamonds_eur:wallet.diamonds_eur,total_eur:wallet.total_eur}:{wallet_hidden:true}),
+          created_at:u.created_at};
+      });
       return json({ok:true,users});
     }
+
     if(request.method==='POST'&&path==='admin/update-user'){
       const body=await safeBody(request);
-      // Strikte Allowlist statt stillen Ignorierens: E-Mail-Bestaetigung
-      // entsteht nur ueber den echten Bestaetigungslink (bzw. echt
-      // aktiviertes Social Login), niemals manuell per Admin - weder
-      // setzen noch loeschen. Ebenso keine E-Mail/Stadt (automatisch,
-      // nicht aenderbar)/Geburtstag/Coins/Diamanten (Shop aus).
-      const ADMIN_UPDATE_FIELDS=new Set(['target_user_id','user_id','display_name','is_admin','is_banned']);
-      if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).some(k=>!ADMIN_UPDATE_FIELDS.has(k)))
+      // E-Mail-Bestaetigung, E-Mail, Stadt und Geburtstag bleiben fuer
+      // Admins unantastbar. Guthaben nur ueber admin/wallet-adjust.
+      const fields=new Set(['target_user_id','user_id','display_name','role','is_admin','is_banned']);
+      if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).some(k=>!fields.has(k)))
         return json({ok:false,code:'admin_field_not_allowed',error:'Dieses Feld kann ein Admin nicht ändern. Die E-Mail-Bestätigung geht nur über den Bestätigungslink.'},400);
       const targetId=Number(body.target_user_id??body.user_id);
-      const target=Number.isInteger(targetId)&&targetId>0?await env.DB.prepare('SELECT id,is_admin FROM users WHERE id=?').bind(targetId).first():null;
+      const target=Number.isInteger(targetId)&&targetId>0
+        ?await env.DB.prepare('SELECT id,username,display_name,role,is_admin,is_banned FROM users WHERE id=?').bind(targetId).first():null;
       if(!target)return json({ok:false,error:'Nutzer nicht gefunden'},404);
-      const isAdmin=body.is_admin===undefined?null:(body.is_admin?1:0);
+      const targetRole=effectiveRole(target),targetRank=roleRank(targetRole);
+      let nextRole=targetRole;
+      if(body.role!==undefined){
+        if(!ADMIN_ROLES.includes(body.role))return json({ok:false,error:'Ungültiger Rang'},400);
+        nextRole=body.role;
+      }else if(body.is_admin!==undefined){
+        nextRole=body.is_admin?'admin':'user';
+      }
+      const nextRank=roleRank(nextRole);
       const isBanned=body.is_banned===undefined?null:(body.is_banned?1:0);
       const displayName=typeof body.display_name==='string'&&body.display_name.trim()?body.display_name.trim().slice(0,50):null;
-      if(targetId===admin.id&&(isAdmin===0||isBanned===1))return json({ok:false,error:'Du kannst dich nicht selbst sperren oder degradieren'},400);
-      if(target.is_admin&&isAdmin===0){const c=await env.DB.prepare('SELECT COUNT(*) AS count FROM users WHERE is_admin=1 AND COALESCE(is_banned,0)=0').first();if(c.count<=1)return json({ok:false,error:'Der letzte Admin kann nicht degradiert werden'},400)}
-      // email_verified_at wird hier bewusst gar nicht angefasst.
-      const stmts=[env.DB.prepare('UPDATE users SET display_name=COALESCE(?,display_name),is_admin=COALESCE(?,is_admin),is_banned=COALESCE(?,is_banned) WHERE id=?').bind(displayName,isAdmin,isBanned,targetId)];
+      if(isMainAdmin(target)){
+        if(nextRole!=='superadmin'||isBanned===1)
+          return json({ok:false,code:'main_admin_protected',error:'Der Haupt-Admin kann nicht gesperrt oder degradiert werden'},403);
+        if(targetId!==admin.id)
+          return json({ok:false,code:'main_admin_protected',error:'Der Haupt-Admin kann von anderen Admins nicht geändert werden'},403);
+      }
+      if(targetId===admin.id&&(nextRank<actorRank||isBanned===1))
+        return json({ok:false,error:'Du kannst dich nicht selbst sperren oder degradieren'},400);
+      if(targetId!==admin.id&&targetRank>=actorRank)
+        return json({ok:false,error:'Du kannst nur Nutzer mit niedrigerem Rang ändern'},403);
+      if(nextRank>actorRank||(nextRank>=roleRank('admin')&&actorRole!=='superadmin'&&targetId!==admin.id))
+        return json({ok:false,error:'Admin- und Superadmin-Ränge kann nur ein Superadmin vergeben'},403);
+      if(targetRole==='superadmin'&&nextRole!=='superadmin'){
+        const c=await env.DB.prepare("SELECT COUNT(*) AS count FROM users WHERE role='superadmin' AND COALESCE(is_banned,0)=0").first();
+        if(c.count<=1)return json({ok:false,error:'Der letzte Superadmin kann nicht degradiert werden'},400);
+      }
+      if(isBanned===1&&targetRole==='superadmin'){
+        const c=await env.DB.prepare("SELECT COUNT(*) AS count FROM users WHERE role='superadmin' AND COALESCE(is_banned,0)=0").first();
+        if(c.count<=1)return json({ok:false,error:'Der letzte Superadmin kann nicht gesperrt werden'},400);
+      }
+      const stmts=[env.DB.prepare('UPDATE users SET display_name=COALESCE(?,display_name),role=?,is_admin=?,is_banned=COALESCE(?,is_banned) WHERE id=?')
+        .bind(displayName,nextRole,nextRank>=2?1:0,isBanned,targetId)];
       if(isBanned===1){stmts.push(env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(targetId));stmts.push(...await revokeAccountArtifacts(env,targetId,false))}
-      await env.DB.batch(stmts);await audit('update-user',targetId);return json({ok:true});
+      await env.DB.batch(stmts);
+      await audit('update-user',targetId,{from_role:targetRole,to_role:nextRole,is_banned:isBanned,display_name_changed:!!displayName});
+      return json({ok:true,user:{id:targetId,username:target.username,role:nextRole,is_admin:nextRank>=2,is_banned:isBanned===null?!!target.is_banned:!!isBanned}});
     }
-    if(request.method==='POST'&&path==='admin/delete-user'){
-      const body=await request.json();const targetId=Number(body.target_user_id??body.user_id);
-      if(!targetId||targetId===admin.id)return json({ok:false,error:'Ungültiger Nutzer'},400);
-      const target=await env.DB.prepare('SELECT id,is_admin FROM users WHERE id=?').bind(targetId).first();
+
+    if(request.method==='POST'&&path==='admin/wallet-adjust'){
+      const body=await safeBody(request);
+      const fields=new Set(['target_user_id','user_id','currency','delta','reason']);
+      if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).some(k=>!fields.has(k)))
+        return json({ok:false,error:'Ungültige Guthaben-Änderung'},400);
+      const targetId=Number(body.target_user_id??body.user_id);
+      const currency=['coins','diamonds'].includes(body.currency)?body.currency:null;
+      const delta=Number(body.delta);
+      if(!Number.isInteger(targetId)||targetId<1||!currency||!Number.isFinite(delta)||delta===0||Math.abs(delta)>1000000000000||(currency==='coins'&&!Number.isInteger(delta)))
+        return json({ok:false,error:'Bitte Nutzer, Währung und einen gültigen Betrag angeben'},400);
+      const target=await env.DB.prepare('SELECT id,username,role,is_admin FROM users WHERE id=?').bind(targetId).first();
       if(!target)return json({ok:false,error:'Nutzer nicht gefunden'},404);
-      if(target.is_admin){const c=await env.DB.prepare('SELECT COUNT(*) AS count FROM users WHERE is_admin=1 AND COALESCE(is_banned,0)=0').first();if(c.count<=1)return json({ok:false,error:'Der letzte Admin kann nicht gelöscht werden'},400)}
-      await env.DB.batch([env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(targetId),...await revokeAccountArtifacts(env,targetId,true),env.DB.prepare('DELETE FROM users WHERE id=?').bind(targetId)]);
-      await audit('delete-user',targetId);return json({ok:true});
+      if(isMainAdmin(target)&&targetId!==admin.id)
+        return json({ok:false,code:'main_admin_protected',error:'Das Guthaben des Haupt-Admins kann nur er selbst ändern'},403);
+      if(targetId!==admin.id&&roleRank(effectiveRole(target))>=actorRank)
+        return json({ok:false,error:'Du kannst das Guthaben nur bei niedrigerem Rang ändern'},403);
+      await env.DB.prepare('INSERT OR IGNORE INTO wallets (user_id) VALUES (?)').bind(targetId).run();
+      const floor=walletFloorFor(target)[currency];
+      const result=await env.DB.prepare(`UPDATE wallets SET ${currency}=${currency}+?,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND ${currency}+?>=?`)
+        .bind(delta,targetId,delta,floor).run();
+      if(!result.meta||result.meta.changes!==1){
+        if(floor>0&&delta<0)return json({ok:false,code:'wallet_floor_protected',error:'Das geschützte Mindestguthaben darf nicht unterschritten werden. Es wurde nichts abgebucht.'},403);
+        return json({ok:false,code:'insufficient_balance',error:'Nicht genug Guthaben für diese Abziehung',wallet:await loadWallet(env,targetId,target)},402);
+      }
+      const wallet=await loadWallet(env,targetId,target);
+      await audit('wallet-adjust',targetId,{currency,delta,reason:typeof body.reason==='string'?body.reason.trim().slice(0,200):null});
+      return json({ok:true,user:{id:targetId,username:target.username},wallet});
     }
+
+    if(request.method==='GET'&&path==='admin/shop-purchases'){
+      const limit=adminLimit(url,50),offset=adminOffset(url),like=adminSearch(url);
+      const userId=Number(url.searchParams.get('user_id')||0);
+      const clauses=[],binds=[];
+      if(Number.isInteger(userId)&&userId>0){clauses.push('sp.user_id=?');binds.push(userId)}
+      if(like){clauses.push("(lower(u.username) LIKE ? ESCAPE '\\' OR lower(sp.item_id) LIKE ? ESCAPE '\\' OR lower(sp.category) LIKE ? ESCAPE '\\')");binds.push(like,like,like)}
+      if(actorRole!=='superadmin'){clauses.push('NOT (lower(u.username)=? AND u.is_admin=1)');binds.push(MAIN_ADMIN_USERNAME)}
+      const where=clauses.length?'WHERE '+clauses.join(' AND '):'';
+      const rows=await env.DB.prepare(`SELECT sp.id,sp.user_id,u.username,u.display_name,sp.item_id,sp.category,
+          sp.pay_currency,sp.price_amount,sp.grant_type,sp.grant_amount,sp.applied,sp.created_at
+        FROM shop_purchases sp JOIN users u ON u.id=sp.user_id ${where}
+        ORDER BY sp.created_at DESC,sp.id DESC LIMIT ? OFFSET ?`).bind(...binds,limit,offset).all();
+      return json({ok:true,purchases:rows.results||[]});
+    }
+
+    if(request.method==='GET'&&path==='admin/audit'){
+      const limit=adminLimit(url,50),offset=adminOffset(url);
+      const rows=await env.DB.prepare(`SELECT a.id,a.action,a.details,a.created_at,
+          a.admin_user_id,au.username AS admin_username,au.display_name AS admin_name,
+          a.target_user_id,tu.username AS target_username,tu.display_name AS target_name,tu.is_admin AS target_is_admin
+        FROM admin_audit_log a
+        LEFT JOIN users au ON au.id=a.admin_user_id
+        LEFT JOIN users tu ON tu.id=a.target_user_id
+        ORDER BY a.created_at DESC,a.id DESC LIMIT ? OFFSET ?`).bind(limit,offset).all();
+      const auditRows=(rows.results||[]).map(a=>{const {target_is_admin,...rest}=a;
+        if(actorRole!=='superadmin'&&isMainAdmin({username:a.target_username,is_admin:target_is_admin}))rest.details=null;
+        return rest});
+      return json({ok:true,audit:auditRows});
+    }
+
+    if(request.method==='POST'&&path==='admin/delete-user'){
+      const body=await safeBody(request);const targetId=Number(body.target_user_id??body.user_id);
+      if(!Number.isInteger(targetId)||targetId<1||targetId===admin.id)return json({ok:false,error:'Ungültiger Nutzer'},400);
+      const target=await env.DB.prepare('SELECT id,username,role,is_admin FROM users WHERE id=?').bind(targetId).first();
+      if(!target)return json({ok:false,error:'Nutzer nicht gefunden'},404);
+      if(isMainAdmin(target))return json({ok:false,code:'main_admin_protected',error:'Der Haupt-Admin kann nicht gelöscht werden'},403);
+      if(roleRank(effectiveRole(target))>=actorRank)return json({ok:false,error:'Du kannst nur Nutzer mit niedrigerem Rang löschen'},403);
+      if(effectiveRole(target)==='superadmin'){
+        const c=await env.DB.prepare("SELECT COUNT(*) AS count FROM users WHERE role='superadmin' AND COALESCE(is_banned,0)=0").first();
+        if(c.count<=1)return json({ok:false,error:'Der letzte Superadmin kann nicht gelöscht werden'},400);
+      }
+      await env.DB.batch([env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(targetId),...await revokeAccountArtifacts(env,targetId,true),env.DB.prepare('DELETE FROM users WHERE id=?').bind(targetId)]);
+      await audit('delete-user',targetId,{username:target.username,role:effectiveRole(target)});
+      return json({ok:true});
+    }
+
     if(request.method==='GET'&&path==='admin/reports'){
-      await ensureDatingTables(env);
-      const status=['open','reviewing','actioned','dismissed'].includes(url.searchParams.get('status'))
-        ?url.searchParams.get('status'):'open';
-      const {results}=await env.DB.prepare(`SELECT r.id,r.context,r.reason,r.details,r.status,r.created_at,
+      const status=['open','reviewing','actioned','dismissed'].includes(url.searchParams.get('status'))?url.searchParams.get('status'):'open';
+      const context=['dating','chat','profile'].includes(url.searchParams.get('context'))?url.searchParams.get('context'):null;
+      const limit=adminLimit(url,100),offset=adminOffset(url);
+      const stmt=env.DB.prepare(`SELECT r.id,r.context,r.reason,r.details,r.status,r.created_at,
           r.reporter_id,ru.username AS reporter_username,ru.display_name AS reporter_name,
           r.reported_id,tu.username AS reported_username,tu.display_name AS reported_name,
+          tu.role AS reported_role,tu.is_admin AS reported_is_admin,
           msg.body AS reported_message
         FROM reports r
         JOIN users ru ON ru.id=r.reporter_id JOIN users tu ON tu.id=r.reported_id
         LEFT JOIN messages msg ON msg.id=r.message_id
-        WHERE r.status=? ORDER BY r.created_at ASC LIMIT 100`).bind(status).all();
-      return json({ok:true,reports:results});
+        WHERE r.status=? ${context?'AND r.context=?':''}
+        ORDER BY r.created_at ASC,r.id ASC LIMIT ? OFFSET ?`);
+      const rows=context?await stmt.bind(status,context,limit,offset).all():await stmt.bind(status,limit,offset).all();
+      const canSeeRoles=actorRank>=roleRank('admin');
+      const reports=(rows.results||[]).map(r=>({
+        id:r.id,context:r.context,reason:r.reason,details:r.details,status:r.status,created_at:r.created_at,
+        reporter_id:r.reporter_id,reporter_username:r.reporter_username,reporter_name:r.reporter_name,
+        reported_id:r.reported_id,reported_username:r.reported_username,reported_name:r.reported_name,
+        reported_message:r.reported_message,
+        ...(canSeeRoles?{reported_role:effectiveRole({username:r.reported_username,role:r.reported_role,is_admin:r.reported_is_admin})}:{}),
+        ...(actorRole==='superadmin'?{reported_is_main_admin:isMainAdmin({username:r.reported_username,is_admin:r.reported_is_admin})}:{})
+      }));
+      return json({ok:true,reports});
     }
+
     if(request.method==='POST'&&path==='admin/reports/action'){
-      await ensureDatingTables(env);
       const body=await safeBody(request);const reportId=Number(body.id);
       const action=['dismiss','reviewing','dating_suspend','dating_unsuspend','ban'].includes(body.action)?body.action:null;
       if(!Number.isInteger(reportId)||reportId<1||!action)return json({ok:false,error:'Ungültige Aktion'},400);
-      const report=await env.DB.prepare('SELECT id,reported_id FROM reports WHERE id=?').bind(reportId).first();
+      const report=await env.DB.prepare('SELECT id,reported_id,context,reason FROM reports WHERE id=?').bind(reportId).first();
       if(!report)return json({ok:false,error:'Meldung nicht gefunden'},404);
       const targetId=report.reported_id;
+      const target=await env.DB.prepare('SELECT id,username,role,is_admin FROM users WHERE id=?').bind(targetId).first();
+      if((action==='ban'||action==='dating_suspend')&&isMainAdmin(target))
+        return actorRank<roleRank('admin')
+          ?json({ok:false,code:'action_not_allowed',error:'Diese Aktion ist für dieses Konto nicht möglich.'},403)
+          :json({ok:false,code:'main_admin_protected',error:'Der Haupt-Admin kann nicht gesperrt oder pausiert werden'},403);
+      // dating_suspend auch manuell nie gegen Admin-Rang (Runde 23):
+      // weder Moderator gegen Admin noch Admin gegen Superadmin.
+      // Wiederherstellung (dating_unsuspend) bleibt erlaubt.
+      if(action==='dating_suspend'&&isReportProtectedAdmin(target))
+        return actorRank<roleRank('admin')
+          ?json({ok:false,code:'action_not_allowed',error:'Diese Aktion ist für dieses Konto nicht möglich.'},403)
+          :json({ok:false,code:'admin_protected',error:'Das Dating eines Admins kann hier nicht pausiert werden'},403);
       if(action==='ban'){
         if(targetId===admin.id)return json({ok:false,error:'Du kannst dich nicht selbst sperren'},400);
-        const target=await env.DB.prepare('SELECT is_admin FROM users WHERE id=?').bind(targetId).first();
-        if(target&&target.is_admin){
-          const c=await env.DB.prepare('SELECT COUNT(*) AS count FROM users WHERE is_admin=1 AND COALESCE(is_banned,0)=0').first();
-          if(c.count<=1)return json({ok:false,error:'Der letzte Admin kann nicht gesperrt werden'},400);
+        if(target&&roleRank(effectiveRole(target))>=actorRank)
+          return actorRank<roleRank('admin')
+            ?json({ok:false,code:'action_not_allowed',error:'Diese Aktion ist für dieses Konto nicht möglich.'},403)
+            :json({ok:false,error:'Du kannst nur Nutzer mit niedrigerem Rang sperren'},403);
+        if(target&&effectiveRole(target)==='superadmin'){
+          const c=await env.DB.prepare("SELECT COUNT(*) AS count FROM users WHERE role='superadmin' AND COALESCE(is_banned,0)=0").first();
+          if(c.count<=1)return json({ok:false,error:'Der letzte Superadmin kann nicht gesperrt werden'},400);
         }
         await env.DB.batch([
           env.DB.prepare('UPDATE users SET is_banned=1 WHERE id=?').bind(targetId),
@@ -2585,9 +3173,65 @@ async function handleApiRequest(context){
       await env.DB.prepare(`UPDATE reports SET status=?,resolved_by=?,
           resolved_at=CASE WHEN ?='reviewing' THEN NULL ELSE CURRENT_TIMESTAMP END WHERE id=?`)
         .bind(newStatus,admin.id,newStatus,reportId).run();
-      await audit('report-'+action,targetId);
+      await audit('report-'+action,targetId,{report_id:reportId,context:report.context,reason:report.reason});
       return json({ok:true,status:newStatus});
     }
+
+    if(request.method==='GET'&&path==='admin/content'){
+      const type=url.searchParams.get('type')==='comments'?'comments':'videos';
+      const status=['visible','hidden'].includes(url.searchParams.get('status'))?url.searchParams.get('status'):null;
+      const limit=adminLimit(url,50),offset=adminOffset(url),like=adminSearch(url);
+      let rows;
+      if(type==='videos'){
+        const clauses=[],binds=[];
+        if(status){clauses.push('v.moderation_status=?');binds.push(status)}
+        if(like){clauses.push("(lower(COALESCE(v.title,'')) LIKE ? ESCAPE '\\' OR lower(COALESCE(v.description,'')) LIKE ? ESCAPE '\\' OR lower(u.username) LIKE ? ESCAPE '\\')");binds.push(like,like,like)}
+        rows=await env.DB.prepare(`SELECT v.id,v.user_id,u.username,u.display_name,u.role,u.is_admin,
+            v.title,v.description,v.video_url,v.visibility,v.views,v.moderation_status,v.created_at,
+            (SELECT COUNT(*) FROM comments c WHERE c.video_id=v.id) AS comments_count
+          FROM videos v JOIN users u ON u.id=v.user_id ${clauses.length?'WHERE '+clauses.join(' AND '):''}
+          ORDER BY v.created_at DESC,v.id DESC LIMIT ? OFFSET ?`).bind(...binds,limit,offset).all();
+      }else{
+        const clauses=[],binds=[];
+        if(status){clauses.push('c.moderation_status=?');binds.push(status)}
+        if(like){clauses.push("(lower(c.body) LIKE ? ESCAPE '\\' OR lower(u.username) LIKE ? ESCAPE '\\')");binds.push(like,like)}
+        rows=await env.DB.prepare(`SELECT c.id,c.video_id,c.live_session_id,c.user_id,u.username,u.display_name,u.role,u.is_admin,
+            c.body,c.moderation_status,c.created_at
+          FROM comments c JOIN users u ON u.id=c.user_id ${clauses.length?'WHERE '+clauses.join(' AND '):''}
+          ORDER BY c.created_at DESC,c.id DESC LIMIT ? OFFSET ?`).bind(...binds,limit,offset).all();
+      }
+      const canSeeRoles=actorRank>=roleRank('admin');
+      const items=(rows.results||[]).map(x=>{
+        const {role,is_admin,...rest}=x;
+        return {...rest,
+          ...(canSeeRoles?{owner_role:effectiveRole(x)}:{}),
+          ...(actorRole==='superadmin'?{owner_is_main_admin:isMainAdmin(x)}:{})};
+      });
+      return json({ok:true,type,items});
+    }
+
+    if(request.method==='POST'&&path==='admin/content/action'){
+      const body=await safeBody(request);
+      const type=['videos','comments'].includes(body.type)?body.type:null;
+      const id=Number(body.id),action=['hide','restore','delete'].includes(body.action)?body.action:null;
+      if(!type||!Number.isInteger(id)||id<1||!action)return json({ok:false,error:'Ungültige Moderationsaktion'},400);
+      const item=await env.DB.prepare(`SELECT x.id,x.user_id,u.username,u.role,u.is_admin
+        FROM ${type} x JOIN users u ON u.id=x.user_id WHERE x.id=?`).bind(id).first();
+      if(!item)return json({ok:false,error:'Inhalt nicht gefunden'},404);
+      if(isMainAdmin(item)&&item.user_id!==admin.id&&action!=='restore')
+        return actorRank<roleRank('admin')
+          ?json({ok:false,code:'action_not_allowed',error:'Diese Aktion ist für dieses Konto nicht möglich.'},403)
+          :json({ok:false,code:'main_admin_protected',error:'Inhalte des Haupt-Admins kann nur er selbst moderieren'},403);
+      if(item.user_id!==admin.id&&roleRank(effectiveRole(item))>actorRank)
+        return actorRank<roleRank('admin')
+          ?json({ok:false,code:'action_not_allowed',error:'Diese Aktion ist für dieses Konto nicht möglich.'},403)
+          :json({ok:false,error:'Du kannst Inhalte eines höheren Rangs nicht moderieren'},403);
+      if(action==='delete')await env.DB.prepare(`DELETE FROM ${type} WHERE id=?`).bind(id).run();
+      else await env.DB.prepare(`UPDATE ${type} SET moderation_status=? WHERE id=?`).bind(action==='hide'?'hidden':'visible',id).run();
+      await audit('content-'+action,item.user_id,{type,content_id:id});
+      return json({ok:true,type,id,action,moderation_status:action==='delete'?null:(action==='hide'?'hidden':'visible')});
+    }
+
     return json({ok:false,error:'Route nicht gefunden'},404);
   }
   if(request.method==='POST'&&path==='users'){return json({ok:false,error:'Bitte /api/register verwenden'},400)}
