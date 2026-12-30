@@ -72,7 +72,7 @@ button:disabled{opacity:.45;cursor:not-allowed}.feedVideo{position:absolute;inse
 <div id="messages" style="padding:0 16px"></div>
 <div class="chatrow" style="margin:0 16px"><input id="chatInput" maxlength="1000" placeholder="Nachricht schreiben …" onkeydown="if(event.key==='Enter')sendChat()"><button class="primary" onclick="sendChat()">Senden</button></div></div></section>
 
-<section id="profile" class="screen"><div class="profileTop"><div><button class="iconbtn" aria-label="Profil bearbeiten" onclick="openSheet('editSheet')">✎</button><h2 id="profileName">Dein Profil</h2><div class="profileHandle" id="profileHandle"></div></div><div><button class="iconbtn" aria-label="Freunde" onclick="show('friends')">👥</button> <button class="iconbtn" aria-label="Profilmenü" onclick="openSheet('profileMenuSheet')">☰</button><div class="profileAvatar" style="margin-top:14px"><div>👤</div></div></div></div><div class="profileStats"><div><b id="followingCount">–</b><span>Gefolgt</span></div><div><b id="followerCount">–</b><span>Follower</span></div><div><b id="profileLikeCount">–</b><span>Likes</span></div></div><div class="profileBio" id="profileBio"></div><div class="profileButtons"><button onclick="show('creator')">Flivanto Creator-Bereich</button><button onclick="openSheet('uploadSheet')">Video-Vorschau</button></div><div class="profileTabs"><button class="on" aria-label="Videos">▦</button></div><div class="videoGrid" id="profileVideoGrid"></div><div class="emptyState">Eigene Videos werden hier noch nicht angezeigt.</div><button id="adminMenuButton" class="ghost" style="display:none;margin:0 16px" onclick="show('admin')">🛡️ Admin &amp; Moderation</button></section>
+<section id="profile" class="screen"><div class="profileTop"><div><button class="iconbtn" aria-label="Profil bearbeiten" onclick="openSheet('editSheet')">✎</button><h2 id="profileName">Dein Profil</h2><div class="profileHandle" id="profileHandle"></div></div><div><button class="iconbtn" aria-label="Freunde" onclick="show('friends')">👥</button> <button class="iconbtn" aria-label="Profilmenü" onclick="openSheet('profileMenuSheet')">☰</button><div class="profileAvatar" style="margin-top:14px"><div id="profileAvatarBox">👤</div></div></div></div><div class="profileStats"><div><b id="followingCount">–</b><span>Gefolgt</span></div><div><b id="followerCount">–</b><span>Follower</span></div><div><b id="profileLikeCount">–</b><span>Likes</span></div></div><div class="profileBio" id="profileBio"></div><div class="profileBio" id="profileInterests"></div><div class="profileButtons"><button onclick="show('creator')">Flivanto Creator-Bereich</button><button onclick="openSheet('uploadSheet')">Video-Vorschau</button></div><div class="profileTabs"><button class="on" aria-label="Videos">▦</button></div><div class="videoGrid" id="profileVideoGrid"></div><div class="emptyState">Eigene Videos werden hier noch nicht angezeigt.</div><button id="adminMenuButton" class="ghost" style="display:none;margin:0 16px" onclick="show('admin')">🛡️ Admin &amp; Moderation</button></section>
 <section id="friends" class="screen"><div class="pageHead"><span></span><h2>Freunde</h2><button aria-label="Suche" onclick="openSheet('searchSheet')">⌕</button></div><div class="emptyState">Eine Freunde-Liste ist noch nicht verfügbar.<br>Echte Nutzer findest du im Dating und unter „In der Nähe“.</div></section>
 <section id="music" class="screen"><h2>Flivanto Sounds</h2><div class="card"><b>🎵 Originalton – Flivanto</b><p class="small">Noch keine Flivanto Sounds verfügbar.</p><button class="ghost" style="width:100%;margin-top:10px" onclick="show('sounds')">Alle Sounds</button></div></section>
 <section id="creator" class="screen"><h2>Flivanto Creator-Bereich</h2><div class="grid"><div class="tile" onclick="show('analytics')">📈 Statistiken</div></div><div class="card"><p class="small">Einnahmen, Geschenke und Live-Planung sind noch nicht verfügbar. Der Shop ist deaktiviert.</p></div></section>
@@ -102,8 +102,8 @@ button:disabled{opacity:.45;cursor:not-allowed}.feedVideo{position:absolute;inse
 <div class="modal" id="searchSheet"><div class="sheet"><button class="iconbtn close" onclick="closeSheets()">✕</button><h2>Suchen</h2><input placeholder="Suche ist noch nicht verfügbar" disabled><p class="small">Suche ist noch nicht verfügbar. Echte Nutzer findest du im Dating und unter „In der Nähe“.</p></div></div>
 <div class="modal" id="noticeSheet"><div class="sheet"><button class="iconbtn close" onclick="closeSheets()">✕</button><h2>Mitteilungen</h2><div class="card">Keine neuen Flivanto Mitteilungen.</div></div></div>
 <div class="modal" id="filterSheet"><div class="sheet"><button class="iconbtn close" onclick="closeSheets()">✕</button><h2>Dating-Filter</h2><p class="small">Deine Filter werden in den Dating-Präferenzen gespeichert.</p><button class="primary" onclick="closeSheets();show('datingprefs')">Präferenzen öffnen</button></div></div>
-<div class="modal" id="editSheet"><div class="sheet"><button class="iconbtn close" onclick="closeSheets()">✕</button><h2>Profil bearbeiten</h2><label>Name</label><input id="editName" placeholder="Dein Name"><label>Bio</label><textarea id="editBio"></textarea><button class="primary" onclick="saveProfile()">Vorschau übernehmen</button><p class="small">Nur Vorschau auf diesem Gerät – dein Profil wird noch nicht gespeichert.</p></div></div>
-<div class="modal" id="settingsSheet"><div class="sheet"><button class="iconbtn close" onclick="closeSheets()">✕</button><h2>Einstellungen</h2><div class="card">🔒 Privates Konto<p class="small">Privates Konto ist noch nicht verfügbar.</p><button class="ghost" disabled>Noch nicht verfügbar</button></div><div class="card">📍 Standort-Anzeige<p class="small">Ob deine automatisch erkannte Stadt im Dating angezeigt wird, stellst du im Dating-Profil ein.</p><button class="ghost" onclick="closeSheets();show('dating')">Im Dating-Profil einstellen</button></div><div class="card">🛡️ Melden &amp; Blockieren<p class="small">Jedes Profil und jeder Kommentar kann gemeldet werden.</p></div></div></div>
+<div class="modal" id="editSheet"><div class="sheet"><button class="iconbtn close" onclick="closeSheets()">✕</button><h2>Profil bearbeiten</h2><label for="editName">Anzeigename</label><input id="editName" maxlength="50" placeholder="Dein Name"><label for="editBio">Bio</label><textarea id="editBio" maxlength="200" placeholder="Etwas über dich …"></textarea><label for="editInterests">Interessen</label><input id="editInterests" maxlength="200" placeholder="Musik, Live, Hardtekk, Gaming"><label for="editGender">Mein Geschlecht (fürs Dating)</label><select id="editGender"><option value="">Bitte wählen</option><option value="female">Frau</option><option value="male">Mann</option><option value="diverse">Divers</option></select><label><input id="editDatingVisible" type="checkbox" style="width:auto"> Im Dating sichtbar</label><label><input id="editShowCity" type="checkbox" style="width:auto"> Stadt im Dating anzeigen</label><label><input id="editShowDistance" type="checkbox" style="width:auto"> Grobe Entfernung im Dating anzeigen</label><label for="editAvatarUrl">Profilbild (nur eigener Flivanto-Media-Pfad)</label><input id="editAvatarUrl" maxlength="300" placeholder="/api/media/…"><p class="small">Profilbild-Upload ist noch nicht aktiviert. Fremde Bild-Links werden nicht angenommen (kein Tracking). Leer lassen für kein Profilbild.</p><label for="editUsername">Benutzername (nicht änderbar)</label><input id="editUsername" readonly aria-readonly="true"><label for="editEmail">E-Mail (nicht änderbar)</label><input id="editEmail" readonly aria-readonly="true"><label for="editCity">Stadt (automatisch erkannt · nicht änderbar)</label><input id="editCity" readonly aria-readonly="true"><p class="small">Geburtstag: nicht änderbar und wird nicht öffentlich angezeigt. Flivanto ist nur für Personen von 18 bis 120 Jahren.</p><button class="primary" id="editSaveBtn" onclick="saveProfile()" disabled>Profil speichern</button><p class="small" id="editState" aria-live="polite"></p></div></div>
+<div class="modal" id="settingsSheet"><div class="sheet"><button class="iconbtn close" onclick="closeSheets()">✕</button><h2>Einstellungen</h2><div class="card">🔒 Privates Konto<p class="small">Privates Konto ist noch nicht verfügbar.</p><button class="ghost" disabled>Noch nicht verfügbar</button></div><div class="card">📍 Standort-Anzeige<p class="small">Ob deine automatisch erkannte Stadt im Dating angezeigt wird, stellst du unter „Profil bearbeiten“ oder im Dating-Profil ein.</p><button class="ghost" onclick="closeSheets();show('dating')">Im Dating-Profil einstellen</button></div><div class="card">🛡️ Melden &amp; Blockieren<p class="small">Jedes Profil und jeder Kommentar kann gemeldet werden.</p></div></div></div>
 <div id="toast" class="toast"></div></div>
 <script>
 function deviceId(){let id=localStorage.getItem('flivantoDeviceId');if(!id){id=crypto.randomUUID?crypto.randomUUID():'device-'+Date.now()+'-'+Math.random().toString(16).slice(2);localStorage.setItem('flivantoDeviceId',id)}return id}
@@ -111,7 +111,7 @@ let stream=null,liked=false,followingCreator=false,followBusy=false;
 let feedVideos=[],feedIndex=0,currentVideo=null,feedLoading=false,commentTimer=null,commentLoading=false,commentReloadPending=false,commentSending=false,commentRequestSeq=0;
 function show(id,btn){if(id!=='chat')stopThreadPolling();if(id!=='feed')stopCommentPolling();if(id==='admin'){let user=JSON.parse(localStorage.getItem('flivantoUser')||'{}');if(!user.is_admin)return toast('Kein Admin-Zugriff')}let target=document.getElementById(id);if(!target)return;document.querySelectorAll('.screen').forEach(x=>x.classList.remove('active'));target.classList.add('active');document.querySelectorAll('nav button').forEach(x=>x.classList.remove('active'));if(btn)btn.classList.add('active');if(id==='dating')loadDating();if(id==='chat')loadInbox();if(id==='datingprefs')loadDatingPrefs();if(id==='nearby')loadNearby(50);if(id==='feed')loadFeed();if(id==='profile'||id==='analytics')loadProfileStats();if(id==='admin')loadAdminStats()}
 function toast(t){let e=document.getElementById('toast');e.textContent=t;e.classList.add('show');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('show'),2400)}
-function openSheet(id){document.querySelectorAll('.modal').forEach(x=>x.classList.toggle('open',x.id===id));if(id==='authSheet'){window.flivantoFormStartedAt=Date.now();setBirthdateLimits();autoCity()}if(id==='uploadSheet')loadUploadConfig();if(id==='editSheet'){let n=document.getElementById('profileName').textContent;document.getElementById('editName').value=n==='Dein Profil'?'':n;document.getElementById('editBio').value=document.getElementById('profileBio').textContent}if(id==='commentSheet'){startCommentPolling();if(isLoggedIn()&&!document.hidden&&!currentVideo)loadFeed()}else stopCommentPolling()}function closeSheets(){stopCommentPolling();document.querySelectorAll('.modal').forEach(x=>x.classList.remove('open'))}
+function openSheet(id){document.querySelectorAll('.modal').forEach(x=>x.classList.toggle('open',x.id===id));if(id==='authSheet'){window.flivantoFormStartedAt=Date.now();setBirthdateLimits();autoCity()}if(id==='uploadSheet')loadUploadConfig();if(id==='editSheet')loadProfileEdit()if(id==='commentSheet'){startCommentPolling();if(isLoggedIn()&&!document.hidden&&!currentVideo)loadFeed()}else stopCommentPolling()}function closeSheets(){stopCommentPolling();document.querySelectorAll('.modal').forEach(x=>x.classList.remove('open'))}
 document.querySelectorAll('.modal').forEach(m=>m.addEventListener('click',e=>{if(e.target===m)closeSheets()}));
 async function toggleLike(){if(!isLoggedIn()||!isRealFeedVideo(currentVideo))return toast('Noch kein Video ausgewählt');let next=!liked;try{let d=await apiJson('/api/like',{method:'POST',body:JSON.stringify({video_id:currentVideo.id,action:next?'like':'unlike'})});liked=next;currentVideo.likes_count=Number(d.likes||0);document.getElementById('likeBtn').textContent=liked?'❤️':'🤍';document.getElementById('likeCount').textContent=String(currentVideo.likes_count);if(liked)sendHeart()}catch(e){toast(e.message)}}
 function sendHeart(){let h=document.createElement('div');h.className='heart';h.textContent='❤️';document.querySelector('.app').appendChild(h);setTimeout(()=>h.remove(),2400)}
@@ -266,6 +266,7 @@ async function saveDatingProfile(){
     dating_visible:document.getElementById('dateVisible').checked,
     show_city:document.getElementById('dateShowCity').checked,
     show_distance:document.getElementById('dateShowDistance').checked})});
+    try{let x=await apiJson('/api/me/profile');applyOwnProfile(x.profile)}catch(e){}
     toast('💘 Dating-Profil gespeichert');loadDating();
   }catch(e){toast(e.message)}
 }
@@ -480,7 +481,7 @@ async function autoCity(){let field=document.getElementById('authCity'),hint=doc
 async function apiFetch(path,options={}){const r=await fetch(path,{credentials:'same-origin',...options,headers:{'content-type':'application/json',...(options.headers||{})}});if(r.status===401){localStorage.removeItem('flivantoUser');stopCommentPolling();clearFeedVideos();renderAuthGate()}return r}
 let sessionChecked=false;
 function renderAuthGate(){let u=null;try{u=JSON.parse(localStorage.getItem('flivantoUser')||'null')}catch(e){}document.getElementById('authGate').style.display=u&&u.email_verified?'none':'flex';let b=document.getElementById('adminMenuButton');if(b)b.style.display=u&&u.is_admin?'':'none'}
-async function refreshSession(){try{let r=await fetch('/api/me',{credentials:'same-origin'});let d=await r.json().catch(()=>({}));if(r.ok&&d.user){localStorage.setItem('flivantoUser',JSON.stringify(d.user));document.getElementById('profileName').textContent=d.user.display_name;document.getElementById('profileHandle').textContent='@'+d.user.username;loadFeed()}else{localStorage.removeItem('flivantoUser');stopCommentPolling();clearFeedVideos()}}catch(e){}renderAuthGate()}
+async function refreshSession(){try{let r=await fetch('/api/me',{credentials:'same-origin'});let d=await r.json().catch(()=>({}));if(r.ok&&d.user){localStorage.setItem('flivantoUser',JSON.stringify(d.user));document.getElementById('profileName').textContent=d.user.display_name;document.getElementById('profileHandle').textContent='@'+d.user.username;loadFeed();apiJson('/api/me/profile').then(x=>applyOwnProfile(x.profile)).catch(()=>{})}else{localStorage.removeItem('flivantoUser');stopCommentPolling();clearFeedVideos()}}catch(e){}renderAuthGate()}
 function checkAuthGate(){renderAuthGate();if(!sessionChecked){sessionChecked=true;refreshSession()}}
 async function logout(){stopCommentPolling();try{await apiFetch('/api/logout',{method:'POST'})}catch(e){}clearFeedVideos();['flivantoUser','flivantoLocation','flivantoMessages','flivantoDatingPrefs'].forEach(k=>localStorage.removeItem(k));sessionChecked=false;renderAuthGate();show('feed');toast('Abgemeldet')}
 if(new URLSearchParams(location.search).get('verified')==='1'){history.replaceState(null,'','/');sessionChecked=false;setTimeout(()=>toast('✅ E-Mail bestätigt – du bist angemeldet'),300)}checkAuthGate();autoCity();
@@ -519,7 +520,89 @@ async function loadUploadConfig(){
       :'Video-Upload ist noch nicht aktiviert. Die Vorschau läuft nur auf diesem Gerät – es wird nichts hochgeladen oder veröffentlicht.';
   }catch(e){/* Standardtext im Sheet bleibt ehrlich: Upload deaktiviert */}
 }
-function saveProfile(){let n=document.getElementById('editName').value.trim(),b=document.getElementById('editBio').value.trim();if(n)document.getElementById('profileName').textContent=n;document.getElementById('profileBio').textContent=b;closeSheets();toast('Nur Vorschau – dein Profil wird noch nicht gespeichert')}
+let profileEditLoaded=false,profileEditBusy=false;
+function isSafeAvatarPath(v){return typeof v==='string'&&v.length>=12&&v.length<=300&&/^\/api\/media\/[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(v)&&!v.includes('//')&&!v.split('/').includes('..')&&!v.endsWith('/')}
+function renderOwnAvatar(url){
+  let box=document.getElementById('profileAvatarBox');if(!box)return;
+  box.textContent='';
+  if(isSafeAvatarPath(url)){
+    let img=document.createElement('img');img.alt='';img.referrerPolicy='no-referrer';
+    img.style.cssText='width:100%;height:100%;object-fit:cover;border-radius:50%';
+    img.onerror=()=>{box.textContent='👤'};img.src=url;box.appendChild(img);
+  }else box.textContent='👤';
+}
+function fillProfileEditForm(p){
+  document.getElementById('editName').value=p.display_name||'';
+  document.getElementById('editBio').value=p.bio||'';
+  document.getElementById('editInterests').value=p.interests||'';
+  document.getElementById('editGender').value=p.gender||'';
+  document.getElementById('editDatingVisible').checked=!!p.dating_visible;
+  document.getElementById('editShowCity').checked=!!p.show_city;
+  document.getElementById('editShowDistance').checked=!!p.show_distance;
+  document.getElementById('editAvatarUrl').value=p.avatar_url||'';
+  document.getElementById('editUsername').value=p.username||'';
+  document.getElementById('editEmail').value=p.email||'';
+  document.getElementById('editCity').value=p.city||'';
+}
+function applyOwnProfile(p){
+  if(!p)return;
+  // Nur textContent/.value: Profildaten werden nie als HTML eingefuegt (XSS).
+  document.getElementById('profileName').textContent=p.display_name||'Dein Profil';
+  if(p.username)document.getElementById('profileHandle').textContent='@'+p.username;
+  document.getElementById('profileBio').textContent=p.bio||'';
+  document.getElementById('profileInterests').textContent=p.interests||'';
+  renderOwnAvatar(p.avatar_url);
+  fillProfileEditForm(p);
+  // Dating-Screen synchron halten (gleiche Spalten, zwei Formulare):
+  document.getElementById('dateInterests').value=p.interests||'';
+  document.getElementById('dateGender').value=p.gender||'';
+  document.getElementById('dateVisible').checked=!!p.dating_visible;
+  document.getElementById('dateShowCity').checked=!!p.show_city;
+  document.getElementById('dateShowDistance').checked=!!p.show_distance;
+  try{let u=JSON.parse(localStorage.getItem('flivantoUser')||'null');
+    if(u){u.display_name=p.display_name;localStorage.setItem('flivantoUser',JSON.stringify(u))}}catch(e){}
+}
+async function loadProfileEdit(){
+  profileEditLoaded=false;
+  let btn=document.getElementById('editSaveBtn'),st=document.getElementById('editState');
+  btn.disabled=true;st.textContent='Profil wird geladen …';
+  try{
+    let d=await apiJson('/api/me/profile');
+    applyOwnProfile(d.profile);
+    st.textContent=d.profile.dating_suspended?'Dein Dating ist gerade pausiert und kann nicht eingeschaltet werden.':'';
+    profileEditLoaded=true;btn.disabled=false;
+  }catch(e){st.textContent=e.message+' Bitte schließe das Fenster und öffne es erneut.'}
+}
+async function saveProfile(){
+  if(!profileEditLoaded||profileEditBusy)return;
+  let btn=document.getElementById('editSaveBtn'),st=document.getElementById('editState');
+  profileEditBusy=true;btn.disabled=true;st.textContent='Profil wird gespeichert …';
+  try{
+    let d=await apiJson('/api/me/profile',{method:'PATCH',body:JSON.stringify({
+      display_name:document.getElementById('editName').value,
+      bio:document.getElementById('editBio').value||null,
+      interests:document.getElementById('editInterests').value||null,
+      gender:document.getElementById('editGender').value||null,
+      dating_visible:document.getElementById('editDatingVisible').checked,
+      show_city:document.getElementById('editShowCity').checked,
+      show_distance:document.getElementById('editShowDistance').checked,
+      avatar_url:document.getElementById('editAvatarUrl').value.trim()||null})});
+    // Erfolg erst nach Server-OK; danach Profil frisch vom Server laden
+    // und nur diese kanonischen Werte anzeigen.
+    applyOwnProfile(d.profile);
+    try{
+      let fresh=await apiJson('/api/me/profile');
+      applyOwnProfile(fresh.profile);
+    }catch(e){
+      st.textContent='Profil wurde gespeichert, konnte aber nicht neu geladen werden. Bitte Seite neu laden.';
+      toast('Profil gespeichert – Neuladen fehlgeschlagen');return;
+    }
+    closeSheets();toast('✅ Profil gespeichert');
+  }catch(e){
+    // Fehler: Sheet offen lassen, Eingaben behalten, kein Fake-Erfolg.
+    st.textContent=e.message;
+  }finally{profileEditBusy=false;btn.disabled=!profileEditLoaded}
+}
 let uploadPreviewUrl=null;
 function setUploadPreview(f){let v=document.getElementById('uploadPreview');if(uploadPreviewUrl)URL.revokeObjectURL(uploadPreviewUrl);uploadPreviewUrl=URL.createObjectURL(f);v.src=uploadPreviewUrl;v.style.display='block'}
 function uploadVideo(){let f=document.getElementById('uploadFile').files[0];if(!f)return toast('Bitte zuerst ein Video auswählen');setUploadPreview(f);toast('Nur Vorschau auf diesem Gerät – nichts wurde hochgeladen')}
