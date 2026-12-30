@@ -132,6 +132,18 @@ export async function onRequest(context){
     const body=await request.json();if(!body.user_id)return json({ok:false,error:'Bitte zuerst anmelden'},401);if(!body.body?.trim())return json({ok:false,error:'Kommentar fehlt'},400);
     const result=await env.DB.prepare('INSERT INTO comments (video_id,user_id,body) VALUES (?,?,?)').bind(body.video_id||1,body.user_id,body.body.trim().slice(0,500)).run();return json({ok:true,id:result.meta.last_row_id});
   }
+  if(request.method==='POST'&&path==='location'){
+    const body=await request.json();if(!body.user_id)return json({ok:false,error:'Bitte zuerst anmelden'},401);
+    await env.DB.prepare('UPDATE profiles SET latitude=?,longitude=?,city=COALESCE(?,city),location_updated_at=CURRENT_TIMESTAMP WHERE user_id=?').bind(body.latitude,body.longitude,body.city||null,body.user_id).run();return json({ok:true});
+  }
+  if(request.method==='GET'&&path==='nearby'){
+    const lat=Number(url.searchParams.get('lat')),lon=Number(url.searchParams.get('lon')),radius=Number(url.searchParams.get('radius')||50);
+    if(!lat||!lon)return json({ok:false,error:'Standort fehlt'},400);
+    const rows=await env.DB.prepare(`SELECT users.id,users.username,profiles.display_name,profiles.city,profiles.bio,profiles.latitude,profiles.longitude,
+      (6371*acos(min(1,max(-1,cos(radians(?))*cos(radians(profiles.latitude))*cos(radians(profiles.longitude)-radians(?))+sin(radians(?))*sin(radians(profiles.latitude)))))) AS distance_km
+      FROM profiles JOIN users ON users.id=profiles.user_id WHERE profiles.latitude IS NOT NULL AND profiles.longitude IS NOT NULL AND distance_km<=? ORDER BY distance_km ASC LIMIT 100`).bind(lat,lon,lat,radius).all();
+    return json({ok:true,people:rows.results});
+  }
   if(request.method==='POST'&&path==='users'){return json({ok:false,error:'Bitte /api/register verwenden'},400)}
   if(request.method==='POST'&&path==='messages'){const body=await request.json();if(!body.sender_id||!body.receiver_id||!body.body)return json({ok:false,error:'sender_id, receiver_id und body fehlen'},400);const result=await env.DB.prepare('INSERT INTO messages (match_id,sender_id,receiver_id,body) VALUES (?,?,?,?)').bind(body.match_id||null,body.sender_id,body.receiver_id,body.body).run();return json({ok:true,id:result.meta.last_row_id},201)}
   return json({ok:false,error:'Route nicht gefunden'},404);
