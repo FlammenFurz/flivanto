@@ -21,7 +21,7 @@ export async function onRequest(context){
  if(!env.DB)return json({ok:false,error:'Datenbank DB ist noch nicht verbunden'},503);
  try{
   if(request.method==='GET'&&(path===''||path==='health')){const row=await env.DB.prepare('SELECT COUNT(*) AS users FROM users').first();return json({ok:true,app:'Flivanto',database:'connected',users:row.users,email_verification:!!((env.RESEND_API_KEY||env.BREVO_API_KEY)&&env.EMAIL_FROM)})}
-  if(request.method==='GET'&&path==='profiles'){const {results}=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.bio,u.city,p.looking_for,p.interests FROM users u LEFT JOIN profiles p ON p.user_id=u.id WHERE COALESCE(p.is_visible,1)=1 ORDER BY u.id`).all();return json({ok:true,profiles:results})}
+  if(request.method==='GET'&&path==='profiles'){const {results}=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.bio,u.city,p.looking_for,p.interests FROM users u LEFT JOIN profiles p ON p.user_id=u.id WHERE COALESCE(p.is_visible,1)=1 AND u.email_verified_at IS NOT NULL ORDER BY u.id`).all();return json({ok:true,profiles:results})}
   if(request.method==='POST'&&path==='register'){
     const body=await request.json();
     if(!body.username||!body.display_name||!body.email||!body.password)return json({ok:false,error:'Benutzername, Name, E-Mail und Passwort sind Pflicht'},400);
