@@ -153,7 +153,7 @@ export async function onRequest(context){
     if(request.method==='POST'&&path==='admin/update-user'){
       const body=await request.json();
       await env.DB.batch([
-        env.DB.prepare('UPDATE users SET display_name=COALESCE(?,display_name),city=COALESCE(?,city),is_admin=COALESCE(?,is_admin),is_banned=COALESCE(?,is_banned),email_verified_at=CASE WHEN ?=1 THEN CURRENT_TIMESTAMP WHEN ?=0 THEN NULL ELSE email_verified_at END WHERE id=?').bind(body.display_name||null,body.city||null,body.is_admin??null,body.is_banned??null,body.email_verified??null,body.email_verified??null,body.user_id),
+        env.DB.prepare('UPDATE users SET display_name=COALESCE(?,display_name),city=COALESCE(?,city),is_admin=COALESCE(?,is_admin),is_banned=COALESCE(?,is_banned),email_verified_at=CASE WHEN ?=1 THEN CURRENT_TIMESTAMP WHEN ?=0 THEN NULL ELSE email_verified_at END WHERE id=?').bind(body.display_name||null,body.city||'Eisenach',body.is_admin??null,body.is_banned??null,body.email_verified??null,body.email_verified??null,body.user_id),
         env.DB.prepare('INSERT INTO wallets (user_id,coins,diamonds) VALUES (?,?,?) ON CONFLICT(user_id) DO UPDATE SET coins=COALESCE(?,coins),diamonds=COALESCE(?,diamonds)').bind(body.user_id,body.coins||0,body.diamonds||0,body.coins??null,body.diamonds??null)
       ]);return json({ok:true});
     }
