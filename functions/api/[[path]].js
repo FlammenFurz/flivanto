@@ -24,7 +24,7 @@ export async function onRequest(context){
   if(request.method==='GET'&&path==='profiles'){const {results}=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.bio,u.city,p.looking_for,p.interests FROM users u LEFT JOIN profiles p ON p.user_id=u.id WHERE COALESCE(p.is_visible,1)=1 AND u.email_verified_at IS NOT NULL ORDER BY u.id`).all();return json({ok:true,profiles:results})}
   if(request.method==='POST'&&path==='register'){
     const body=await request.json();
-    if(!body.username||!body.display_name||!body.email||!body.password)return json({ok:false,error:'Benutzername, Name, E-Mail und Passwort sind Pflicht'},400);
+    if(!body.username||!body.display_name||!body.email||!body.password||!body.birthdate||!body.city)return json({ok:false,error:'Benutzername, Name, E-Mail, Geburtstag, Stadt und Passwort sind Pflicht'},400);const birth=new Date(body.birthdate);const age=Math.floor((Date.now()-birth.getTime())/31557600000);if(!birth.getTime()||age<18)return json({ok:false,error:'Flivanto ist nur ab 18 Jahren'},403);
     if(body.password.length<8)return json({ok:false,error:'Passwort muss mindestens 8 Zeichen haben'},400);
     if(body.website)return json({ok:false,error:'Registrierung abgelehnt'},400);
     if(!body.form_started_at||Date.now()-body.form_started_at<3000)return json({ok:false,error:'Bitte kurz warten und erneut versuchen'},429);
@@ -34,7 +34,7 @@ export async function onRequest(context){
     if(attempts.count>=5)return json({ok:false,error:'Zu viele Versuche. Bitte später erneut versuchen.'},429);
     await env.DB.prepare('INSERT INTO registration_attempts (ip_hash,email) VALUES (?,?)').bind(ipHash,body.email).run();
     if(!body.device_id)return json({ok:false,error:'Geräte-ID fehlt'},400);const deviceHash=await sha256(body.device_id);const existingDevice=await env.DB.prepare('SELECT user_id FROM device_accounts WHERE device_hash=?').bind(deviceHash).first();if(existingDevice)return json({ok:false,error:'Auf diesem Gerät gibt es schon ein Flivanto-Konto. Nur ein Konto pro Gerät ist erlaubt.'},409);const passwordHash=await hashPassword(body.password);
-    const result=await env.DB.prepare('INSERT INTO users (username,display_name,email,password_hash,bio,city) VALUES (?,?,?,?,?,?)').bind(body.username,body.display_name,body.email,passwordHash,body.bio||null,body.city||null).run();
+    const result=await env.DB.prepare('INSERT INTO users (username,display_name,email,password_hash,bio,city,birthdate) VALUES (?,?,?,?,?,?,?)').bind(body.username,body.display_name,body.email,passwordHash,body.bio||null,body.city,body.birthdate).run();
     const userId=result.meta.last_row_id;await env.DB.prepare('INSERT INTO device_accounts (device_hash,user_id) VALUES (?,?)').bind(deviceHash,userId).run();const token=randomToken();const tokenHash=await sha256(token);
     await env.DB.prepare("INSERT INTO email_verification_tokens (user_id,token_hash,expires_at) VALUES (?,?,datetime('now','+24 hours'))").bind(userId,tokenHash).run();
     const link=`${url.origin}/api/verify-email?token=${token}`;
