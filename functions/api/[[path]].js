@@ -15,6 +15,7 @@ async function sendVerificationEmail(env,email,name,link){
   }
   return false;
 }
+async function paypalToken(env){const base=env.PAYPAL_ENV==='live'?'https://api-m.paypal.com':'https://api-m.sandbox.paypal.com';const r=await fetch(base+'/v1/oauth2/token',{method:'POST',headers:{authorization:'Basic '+btoa(env.PAYPAL_CLIENT_ID+':'+env.PAYPAL_CLIENT_SECRET),'content-type':'application/x-www-form-urlencoded'},body:'grant_type=client_credentials'});const d=await r.json();if(!r.ok)throw new Error('PayPal Anmeldung fehlgeschlagen');return {base,token:d.access_token}}
 export async function onRequest(context){
  const {request,env}=context;const url=new URL(request.url);const path=url.pathname.replace(/^\/api\/?/,'');
  if(!env.DB)return json({ok:false,error:'Datenbank DB ist noch nicht verbunden'},503);
@@ -53,6 +54,57 @@ export async function onRequest(context){
     if(!user||!(await checkPassword(body.password||'',user.password_hash)))return json({ok:false,error:'Login oder Passwort falsch'},401);
     if(!user.email_verified_at)return json({ok:false,error:'Bitte bestätige zuerst deine E-Mail-Adresse'},403);if(body.device_id){const deviceHash=await sha256(body.device_id);const existingDevice=await env.DB.prepare('SELECT user_id FROM device_accounts WHERE device_hash=?').bind(deviceHash).first();if(existingDevice&&existingDevice.user_id!==user.id)return json({ok:false,error:'Dieses Gerät ist schon mit einem anderen Konto verbunden.'},409);await env.DB.prepare('INSERT INTO device_accounts (device_hash,user_id) VALUES (?,?) ON CONFLICT(device_hash) DO UPDATE SET last_seen_at=CURRENT_TIMESTAMP').bind(deviceHash,user.id).run()}
     return json({ok:true,user:{id:user.id,username:user.username,display_name:user.display_name,email:user.email}});
+  }
+  if(request.method==='POST'&&path==='create-paypal-order'){
+    if(!env.PAYPAL_CLIENT_ID||!env.PAYPAL_CLIENT_SECRET)return json({ok:false,error:'PayPal Business ist noch nicht verbunden'},503);
+    const body=await request.json();const packages={100:149,500:699,1000:1299,5000:5999,10000:10999,50000:49999};if(packages[body.coins]!==body.amount_cents)return json({ok:false,error:'Ungültiges Coin-Paket'},400);
+    const {base,token}=await paypalToken(env);const r=await fetch(base+'/v2/checkout/orders',{method:'POST',headers:{authorization:`Bearer ${token}`,'content-type':'application/json'},body:JSON.stringify({intent:'CAPTURE',purchase_units:[{amount:{currency_code:'EUR',value:(body.amount_cents/100).toFixed(2)},description:body.coins+' Flivanto Coins',custom_id:String(body.user_id||'')}],application_context:{return_url:url.origin+'/api/paypal-return',cancel_url:url.origin+'/?coins=cancel'}})});const d=await r.json();if(!r.ok)return json({ok:false,error:'PayPal Fehler'},502);
+    await env.DB.prepare('INSERT INTO coin_purchases (user_id,stripe_session_id,coins,amount_cents) VALUES (?,?,?,?)').bind(body.user_id||null,d.id,body.coins,body.amount_cents).run();
+    const approve=d.links.find(x=>x.rel==='approve');return json({ok:true,url:approve.href});
+  }
+  if(request.method==='GET'&&path==='paypal-return'){
+    const orderId=url.searchParams.get('token');if(!orderId)return new Response('PayPal Bestellung fehlt',{status:400});
+    const {base,token}=await paypalToken(env);const r=await fetch(base+'/v2/checkout/orders/'+orderId+'/capture',{method:'POST',headers:{authorization:`Bearer ${token}`,'content-type':'application/json'}});const d=await r.json();
+    if(r.ok&&d.status==='COMPLETED'){const purchase=await env.DB.prepare('SELECT * FROM coin_purchases WHERE stripe_session_id=?').bind(orderId).first();if(purchase&&purchase.status!=='paid'){await env.DB.batch([env.DB.prepare("UPDATE coin_purchases SET status='paid',paid_at=CURRENT_TIMESTAMP WHERE id=?").bind(purchase.id),env.DB.prepare('INSERT INTO wallets (user_id,coins) VALUES (?,?) ON CONFLICT(user_id) DO UPDATE SET coins=coins+excluded.coins').bind(purchase.user_id,purchase.coins),env.DB.prepare("INSERT INTO coin_transactions (user_id,amount,reason) VALUES (?,?, 'PayPal Kauf')").bind(purchase.user_id,purchase.coins)])}}
+    return Response.redirect(url.origin+'/?coins='+(d.status==='COMPLETED'?'success':'failed'),302);
+  }
+  if(request.method==='POST'&&path==='create-checkout-session'){
+    if(!env.STRIPE_SECRET_KEY)return json({ok:false,error:'Stripe ist noch nicht verbunden'},503);
+    const body=await request.json();const packages={100:149,500:699,1000:1299,5000:5999,10000:10999,50000:49999};
+    if(packages[body.coins]!==body.amount_cents)return json({ok:false,error:'Ungültiges Coin-Paket'},400);
+    const form=new URLSearchParams();form.set('mode','payment');form.set('success_url',url.origin+'/?coins=success');form.set('cancel_url',url.origin+'/?coins=cancel');form.set('line_items[0][price_data][currency]','eur');form.set('line_items[0][price_data][product_data][name]',body.coins+' Flivanto Coins');form.set('line_items[0][price_data][unit_amount]',String(body.amount_cents));form.set('line_items[0][quantity]','1');form.set('metadata[coins]',String(body.coins));if(body.user_id)form.set('metadata[user_id]',String(body.user_id));
+    const r=await fetch('https://api.stripe.com/v1/checkout/sessions',{method:'POST',headers:{authorization:`Bearer ${env.STRIPE_SECRET_KEY}`,'content-type':'application/x-www-form-urlencoded'},body:form});const d=await r.json();if(!r.ok)return json({ok:false,error:d.error?.message||'Stripe Fehler'},502);
+    await env.DB.prepare('INSERT INTO coin_purchases (user_id,stripe_session_id,coins,amount_cents) VALUES (?,?,?,?)').bind(body.user_id||null,d.id,body.coins,body.amount_cents).run();
+    return json({ok:true,url:d.url});
+  }
+  if(request.method==='POST'&&path==='stripe-webhook'){
+    if(!env.STRIPE_WEBHOOK_SECRET)return json({ok:false,error:'Webhook nicht verbunden'},503);
+    const payload=await request.text();const sig=request.headers.get('stripe-signature')||'';const parts=Object.fromEntries(sig.split(',').map(x=>x.split('=')));const signed=parts.t+'.'+payload;const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(env.STRIPE_WEBHOOK_SECRET),{name:'HMAC',hash:'SHA-256'},false,['sign']);const mac=await crypto.subtle.sign('HMAC',key,new TextEncoder().encode(signed));const expected=[...new Uint8Array(mac)].map(x=>x.toString(16).padStart(2,'0')).join('');if(expected!==parts.v1)return json({ok:false,error:'Ungültige Signatur'},400);
+    const event=JSON.parse(payload);if(event.type==='checkout.session.completed'){const session=event.data.object;const purchase=await env.DB.prepare('SELECT * FROM coin_purchases WHERE stripe_session_id=?').bind(session.id).first();if(purchase&&purchase.status!=='paid'){await env.DB.batch([env.DB.prepare("UPDATE coin_purchases SET status='paid',paid_at=CURRENT_TIMESTAMP WHERE id=?").bind(purchase.id),env.DB.prepare('INSERT INTO wallets (user_id,coins) VALUES (?,?) ON CONFLICT(user_id) DO UPDATE SET coins=coins+excluded.coins').bind(purchase.user_id,purchase.coins),env.DB.prepare("INSERT INTO coin_transactions (user_id,amount,reason) VALUES (?,?, 'Stripe Kauf')").bind(purchase.user_id,purchase.coins)])}}
+    return json({ok:true});
+  }
+  if(request.method==='POST'&&path==='send-gift'){
+    const body=await request.json();const gift=await env.DB.prepare('SELECT * FROM gift_catalog WHERE name=? AND is_active=1').bind(body.gift_name).first();if(!gift)return json({ok:false,error:'Geschenk nicht gefunden'},404);
+    const wallet=await env.DB.prepare('SELECT coins FROM wallets WHERE user_id=?').bind(body.sender_id).first();if(!wallet||wallet.coins<gift.coins)return json({ok:false,error:'Nicht genug Coins'},400);
+    const diamonds=Math.floor(gift.coins/2);
+    await env.DB.batch([
+      env.DB.prepare('UPDATE wallets SET coins=coins-?,updated_at=CURRENT_TIMESTAMP WHERE user_id=?').bind(gift.coins,body.sender_id),
+      env.DB.prepare('INSERT INTO wallets (user_id,diamonds) VALUES (?,?) ON CONFLICT(user_id) DO UPDATE SET diamonds=diamonds+excluded.diamonds').bind(body.creator_id,diamonds),
+      env.DB.prepare('INSERT INTO gift_transactions (sender_id,creator_id,gift_name,coins,diamonds) VALUES (?,?,?,?,?)').bind(body.sender_id,body.creator_id,gift.name,gift.coins,diamonds),
+      env.DB.prepare("INSERT INTO coin_transactions (user_id,amount,reason) VALUES (?,?,?)").bind(body.sender_id,-gift.coins,'Geschenk: '+gift.name)
+    ]);
+    return json({ok:true,gift:gift.name,coins:gift.coins,diamonds});
+  }
+  if(request.method==='POST'&&path==='request-payout'){
+    const body=await request.json();const wallet=await env.DB.prepare('SELECT diamonds FROM wallets WHERE user_id=?').bind(body.user_id).first();
+    if(!wallet||wallet.diamonds<2000)return json({ok:false,error:'Mindestens 2.000 Diamanten für eine Auszahlung nötig'},400);
+    const diamonds=body.diamonds||wallet.diamonds;if(diamonds>wallet.diamonds)return json({ok:false,error:'Nicht genug Diamanten'},400);
+    const amountCents=Math.floor(diamonds); // 100 Diamanten = 1 Euro
+    await env.DB.batch([
+      env.DB.prepare('UPDATE wallets SET diamonds=diamonds-?,updated_at=CURRENT_TIMESTAMP WHERE user_id=?').bind(diamonds,body.user_id),
+      env.DB.prepare('INSERT INTO payout_requests (user_id,diamonds,amount_cents,method) VALUES (?,?,?,?)').bind(body.user_id,diamonds,amountCents,body.method||'paypal')
+    ]);
+    return json({ok:true,diamonds,amount_eur:(amountCents/100).toFixed(2),status:'pending'});
   }
   if(request.method==='POST'&&path==='users'){return json({ok:false,error:'Bitte /api/register verwenden'},400)}
   if(request.method==='POST'&&path==='messages'){const body=await request.json();if(!body.sender_id||!body.receiver_id||!body.body)return json({ok:false,error:'sender_id, receiver_id und body fehlen'},400);const result=await env.DB.prepare('INSERT INTO messages (match_id,sender_id,receiver_id,body) VALUES (?,?,?,?)').bind(body.match_id||null,body.sender_id,body.receiver_id,body.body).run();return json({ok:true,id:result.meta.last_row_id},201)}
