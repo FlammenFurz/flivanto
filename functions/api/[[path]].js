@@ -147,6 +147,21 @@ export async function onRequest(context){
   if(request.method==='GET'&&path==='captcha'){
     const x=Math.floor(Math.random()*8)+2,y=Math.floor(Math.random()*8)+2;const token=await sha256(String(x+y)+':'+(env.CAPTCHA_SECRET||'flivanto'));return json({ok:true,question:`Was ist ${x} + ${y}?`,token});
   }
+  if(path.startsWith('admin/')){
+    const adminId=Number(request.headers.get('x-admin-id')||url.searchParams.get('admin_id')||0);
+    const admin=adminId?await env.DB.prepare('SELECT id,is_admin FROM users WHERE id=?').bind(adminId).first():null;
+    if(!admin?.is_admin && request.headers.get('x-admin-secret')!==env.ADMIN_SECRET)return json({ok:false,error:'Kein Admin-Zugriff'},403);
+    if(request.method==='GET'&&path==='admin/users'){const rows=await env.DB.prepare('SELECT users.id,users.username,users.display_name,users.email,users.city,users.email_verified_at,users.is_admin,users.is_banned,COALESCE(wallets.coins,0) AS coins,COALESCE(wallets.diamonds,0) AS diamonds FROM users LEFT JOIN wallets ON wallets.user_id=users.id ORDER BY users.id DESC LIMIT 200').all();return json({ok:true,users:rows.results})}
+    if(request.method==='POST'&&path==='admin/update-user'){
+      const body=await request.json();
+      await env.DB.batch([
+        env.DB.prepare('UPDATE users SET display_name=COALESCE(?,display_name),city=COALESCE(?,city),is_admin=COALESCE(?,is_admin),is_banned=COALESCE(?,is_banned),email_verified_at=CASE WHEN ?=1 THEN CURRENT_TIMESTAMP WHEN ?=0 THEN NULL ELSE email_verified_at END WHERE id=?').bind(body.display_name||null,body.city||null,body.is_admin??null,body.is_banned??null,body.email_verified??null,body.email_verified??null,body.user_id),
+        env.DB.prepare('INSERT INTO wallets (user_id,coins,diamonds) VALUES (?,?,?) ON CONFLICT(user_id) DO UPDATE SET coins=COALESCE(?,coins),diamonds=COALESCE(?,diamonds)').bind(body.user_id,body.coins||0,body.diamonds||0,body.coins??null,body.diamonds??null)
+      ]);return json({ok:true});
+    }
+    if(request.method==='POST'&&path==='admin/delete-user'){const body=await request.json();await env.DB.prepare('DELETE FROM users WHERE id=?').bind(body.user_id).run();return json({ok:true})}
+    if(request.method==='GET'&&path==='admin/payouts'){const rows=await env.DB.prepare('SELECT * FROM payout_requests ORDER BY id DESC LIMIT 100').all();return json({ok:true,payouts:rows.results})}
+  }
   if(request.method==='POST'&&path==='users'){return json({ok:false,error:'Bitte /api/register verwenden'},400)}
   if(request.method==='POST'&&path==='messages'){const body=await request.json();if(!body.sender_id||!body.receiver_id||!body.body)return json({ok:false,error:'sender_id, receiver_id und body fehlen'},400);const result=await env.DB.prepare('INSERT INTO messages (match_id,sender_id,receiver_id,body) VALUES (?,?,?,?)').bind(body.match_id||null,body.sender_id,body.receiver_id,body.body).run();return json({ok:true,id:result.meta.last_row_id},201)}
   return json({ok:false,error:'Route nicht gefunden'},404);
