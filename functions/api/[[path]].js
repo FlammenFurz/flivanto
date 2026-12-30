@@ -28,7 +28,7 @@ export async function onRequest(context){
     if(body.password.length<8)return json({ok:false,error:'Passwort muss mindestens 8 Zeichen haben'},400);
     if(body.website)return json({ok:false,error:'Registrierung abgelehnt'},400);
     if(!body.form_started_at||Date.now()-body.form_started_at<3000)return json({ok:false,error:'Bitte kurz warten und erneut versuchen'},429);
-    if(!body.human_check)return json({ok:false,error:'Bitte bestätige, dass du ein Mensch bist'},403);if(!body.captcha_token||body.captcha_answer===undefined)return json({ok:false,error:'Bitte Captcha lösen'},400);const expected=await sha256(String(body.captcha_answer)+':'+(env.CAPTCHA_SECRET||'flivanto'));if(expected!==body.captcha_token)return json({ok:false,error:'Captcha falsch'},403);
+    if(!body.human_check)return json({ok:false,error:'Bitte bestätige, dass du ein Mensch bist'},403);
     const ipHash=await sha256(request.headers.get('CF-Connecting-IP')||'unknown');
     const attempts=await env.DB.prepare("SELECT COUNT(*) AS count FROM registration_attempts WHERE (ip_hash=? OR email=?) AND created_at>datetime('now','-1 hour')").bind(ipHash,body.email).first();
     if(attempts.count>=5)return json({ok:false,error:'Zu viele Versuche. Bitte später erneut versuchen.'},429);
