@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Flivanto</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;background:#0d0618;color:#fff;overflow:hidden}
+.app{max-width:520px;height:100dvh;margin:auto;position:relative;background:radial-gradient(circle at 80% 0,#5b21b6 0,transparent 35%),linear-gradient(160deg,#160b2e,#09040f 70%)}
+header{height:64px;display:flex;align-items:center;justify-content:space-between;padding:0 18px}
+.logo{font-size:30px;font-weight:900;letter-spacing:-1px}.logo span{color:#ff3d81}.badge{background:#ff1744;padding:5px 10px;border-radius:999px;font-weight:800;font-size:12px}
+main{height:calc(100dvh - 132px);overflow:hidden;position:relative}
+.screen{display:none;height:100%;padding:0 16px 16px;overflow-y:auto}.screen.active{display:block}
+.video{height:100%;min-height:520px;border-radius:28px;position:relative;overflow:hidden;background:linear-gradient(180deg,transparent 35%,rgba(0,0,0,.82)),linear-gradient(145deg,#ec4899,#7c3aed 48%,#06b6d4);display:flex;align-items:flex-end;padding:22px}
+.video:before{content:"▶";position:absolute;inset:0;display:grid;place-items:center;font-size:92px;opacity:.28}
+.video h2{font-size:34px;margin:0 0 8px}.video p{font-size:18px;line-height:1.35;margin:0;max-width:78%}
+.actions{position:absolute;right:16px;bottom:92px;display:grid;gap:16px;text-align:center;font-size:13px}.actions button{width:54px;height:54px;border:0;border-radius:50%;font-size:25px;background:rgba(255,255,255,.18);color:white;backdrop-filter:blur(8px)}
+.card{background:rgba(255,255,255,.09);border:1px solid rgba(255,255,255,.14);border-radius:24px;padding:18px;margin:14px 0}
+button.primary{width:100%;border:0;border-radius:18px;padding:16px;background:linear-gradient(90deg,#ff3d81,#8b5cf6);color:white;font-size:18px;font-weight:900}
+video{width:100%;aspect-ratio:9/13;object-fit:cover;background:#000;border-radius:24px}
+.row{display:flex;gap:10px}.row button{flex:1}.ghost{border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.08);color:#fff;border-radius:16px;padding:14px;font-weight:800}
+.comment{margin:10px 0;color:#eee}.comment b{color:#f9a8d4}
+.profile{height:610px;border-radius:30px;background:linear-gradient(180deg,transparent 45%,rgba(0,0,0,.88)),linear-gradient(150deg,#f59e0b,#ec4899 55%,#312e81);display:flex;align-items:flex-end;padding:24px;position:relative}
+.profile h2{font-size:38px;margin:0}.tags{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.tags span{background:rgba(255,255,255,.18);padding:7px 11px;border-radius:999px}
+input{width:100%;padding:15px;border-radius:16px;border:1px solid rgba(255,255,255,.2);background:rgba(255,255,255,.1);color:white;font-size:16px}
+.msg{background:#2a174d;padding:13px 15px;border-radius:18px 18px 18px 5px;margin:10px 0;max-width:85%}.msg.me{margin-left:auto;background:#db2777;border-radius:18px 18px 5px 18px}
+nav{height:68px;display:grid;grid-template-columns:repeat(5,1fr);background:rgba(10,4,20,.96);border-top:1px solid rgba(255,255,255,.12)}
+nav button{background:none;border:0;color:#aaa;font-size:12px;font-weight:700}nav button b{display:block;font-size:23px;margin-bottom:2px}nav button.active{color:#fff}
+.toast{position:absolute;left:50%;bottom:84px;transform:translateX(-50%) translateY(20px);background:#fff;color:#160b2e;padding:12px 18px;border-radius:999px;font-weight:900;opacity:0;pointer-events:none;transition:.25s;white-space:nowrap}.toast.show{opacity:1;transform:translateX(-50%)}
+.heart{position:absolute;right:28px;bottom:120px;font-size:34px;animation:float 2.2s ease-out forwards;pointer-events:none}@keyframes float{to{transform:translateY(-330px) rotate(18deg);opacity:0}}
+.small{color:#c4b5fd;line-height:1.45}
+</style>
+</head>
+<body>
+<div class="app">
+<header><div class="logo">Fli<span>vanto</span></div><div class="badge">PROTOTYP</div></header>
+<main>
+<section id="feed" class="screen active">
+ <div class="video"><div><h2>@MrFlammenfurz</h2><p>Willkommen bei Flivanto 🔥<br>Videos, Livestreams und Dating in einer App.</p></div>
+ <div class="actions"><label><button onclick="like(this)">🤍</button><br><span id="likes">12,4 Tsd.</span></label><label><button onclick="toast('Kommentare kommen als Nächstes')">💬</button><br>842</label><label><button onclick="toast('Link kopiert')">↗</button><br>Teilen</label></div></div>
+</section>
+<section id="live" class="screen">
+ <video id="cam" autoplay muted playsinline></video>
+ <div class="card"><h2>🔴 Live gehen</h2><p class="small">Teste deine Kamera direkt im Browser. Zuschauer, echte Kommentare und Geschenke brauchen später einen Server.</p>
+ <button class="primary" onclick="startLive()">Kamera starten</button>
+ <div class="row" style="margin-top:10px"><button class="ghost" onclick="sendHeart()">❤️ Herz</button><button class="ghost" onclick="toast('🎁 Geschenk gesendet')">🎁 Geschenk</button></div></div>
+ <div class="card"><div class="comment"><b>Sabrina:</b> Viel Spaß im Live! ❤️</div><div class="comment"><b>Helmut:</b> Bass muss knallen 🔊</div><div class="comment"><b>Ela:</b> Wir sind dabei!</div></div>
+</section>
+<section id="dating" class="screen">
+ <div class="profile"><div><h2 id="dateName">Lena, 29</h2><p id="dateText">Mag Musik, Livestreams und spontane Ausflüge.</p><div class="tags"><span>🎵 Musik</span><span>🔥 Live</span><span>☕ Café</span><span>📍 In deiner Nähe</span></div></div></div>
+ <div class="row" style="margin-top:14px"><button class="ghost" onclick="nextProfile(false)">✕ Weiter</button><button class="primary" onclick="nextProfile(true)">❤️ Gefällt mir</button></div>
+</section>
+<section id="chat" class="screen">
+ <h2>Nachrichten</h2><div id="messages"><div class="msg">Hey! Dein Profil gefällt mir 😊</div><div class="msg me">Danke! Schaust du heute mein Live?</div><div class="msg">Auf jeden Fall 🔥</div></div>
+ <div class="row"><input id="chatInput" placeholder="Nachricht schreiben …" onkeydown="if(event.key==='Enter')sendChat()"><button class="primary" style="width:auto" onclick="sendChat()">Senden</button></div>
+</section>
+<section id="profile" class="screen">
+ <div class="card" style="text-align:center"><div style="font-size:76px">🔥</div><h2>MrFlammenfurz</h2><p class="small">Videos • Livestreams • Dating</p><div class="row"><div><b>128</b><br><span class="small">Videos</span></div><div><b>24,8 Tsd.</b><br><span class="small">Follower</span></div><div><b>312</b><br><span class="small">Matches</span></div></div></div>
+ <button class="primary" onclick="toast('Profil bearbeiten kommt als Nächstes')">Profil bearbeiten</button>
+ <div class="card"><b>Flivanto Prototyp</b><p class="small">Diese Version läuft im Browser. Echte Konten, Video-Uploads, Zuschauer und Matches werden Schritt für Schritt ergänzt.</p></div>
+</section>
+</main>
+<nav>
+<button class="active" onclick="show('feed',this)"><b>⌂</b>Feed</button>
+<button onclick="show('live',this)"><b>🔴</b>Live</button>
+<button onclick="show('dating',this)"><b>❤️</b>Dating</button>
+<button onclick="show('chat',this)"><b>💬</b>Chat</button>
+<button onclick="show('profile',this)"><b>👤</b>Profil</button>
+</nav>
+<div id="toast" class="toast"></div>
+</div>
+<script>
+function show(id,btn){document.querySelectorAll('.screen').forEach(x=>x.classList.remove('active'));document.getElementById(id).classList.add('active');document.querySelectorAll('nav button').forEach(x=>x.classList.remove('active'));btn.classList.add('active')}
+function toast(t){let e=document.getElementById('toast');e.textContent=t;e.classList.add('show');setTimeout(()=>e.classList.remove('show'),2200)}
+function like(btn){btn.textContent='❤️';document.getElementById('likes').textContent='12,5 Tsd.';sendHeart()}
+function sendHeart(){let h=document.createElement('div');h.className='heart';h.textContent='❤️';document.querySelector('.app').appendChild(h);setTimeout(()=>h.remove(),2300)}
+async function startLive(){try{let s=await navigator.mediaDevices.getUserMedia({video:true,audio:true});document.getElementById('cam').srcObject=s;toast('🔴 Du bist live (Test)')}catch(e){toast('Kamera nicht erlaubt')}}
+let profiles=[['Lena, 29','Mag Musik, Livestreams und spontane Ausflüge.'],['Mia, 31','Liebt Konzerte, Humor und gute Gespräche.'],['Sarah, 27','Sucht jemanden für Café, Stadt und Live-Musik.']],pi=0;
+function nextProfile(liked){if(liked)toast('💘 Match!');pi=(pi+1)%profiles.length;document.getElementById('dateName').textContent=profiles[pi][0];document.getElementById('dateText').textContent=profiles[pi][1]}
+function sendChat(){let i=document.getElementById('chatInput');if(!i.value.trim())return;let d=document.createElement('div');d.className='msg me';d.textContent=i.value;document.getElementById('messages').appendChild(d);i.value=''}
+</script>
+</body>
+</html>
