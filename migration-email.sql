@@ -32,3 +32,68 @@ CREATE TABLE IF NOT EXISTS registration_attempts (
   success INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE TABLE IF NOT EXISTS wallets (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  coins INTEGER NOT NULL DEFAULT 0,
+  diamonds INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS coin_transactions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  amount INTEGER NOT NULL,
+  reason TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS gift_catalog (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL UNIQUE,
+  icon TEXT NOT NULL,
+  coins INTEGER NOT NULL,
+  diamonds INTEGER NOT NULL DEFAULT 0,
+  is_active INTEGER NOT NULL DEFAULT 1
+);
+
+INSERT OR IGNORE INTO gift_catalog (name, icon, coins, diamonds) VALUES
+  ('Rose', '🌹', 1, 0),
+  ('Herz', '❤️', 5, 2),
+  ('Feuer', '🔥', 20, 10),
+  ('Krone', '👑', 100, 50),
+  ('Rakete', '🚀', 1000, 500),
+  ('Schloss', '🏰', 5000, 2500);
+
+CREATE TABLE IF NOT EXISTS coin_purchases (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  stripe_session_id TEXT UNIQUE,
+  coins INTEGER NOT NULL,
+  amount_cents INTEGER NOT NULL,
+  currency TEXT NOT NULL DEFAULT 'eur',
+  status TEXT NOT NULL DEFAULT 'pending',
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  paid_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS gift_transactions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  sender_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  creator_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  gift_name TEXT NOT NULL,
+  coins INTEGER NOT NULL,
+  diamonds INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS payout_requests (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  diamonds INTEGER NOT NULL,
+  amount_cents INTEGER NOT NULL,
+  method TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  processed_at TEXT
+);
