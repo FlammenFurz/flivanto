@@ -23,7 +23,7 @@ h1 .grad{background:linear-gradient(90deg,#ff2e88,#7b2bff,#22c8ff,#ff2e88);-webk
 @keyframes headIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
 /* 54 (807): Karten ohne Umrandung (border:0), nur Glow/Schatten.
    Der Fokus-Ring (:focus-visible) ist Bedienhilfe, keine Kartenrand-Linie. */
-.card{display:block;width:100%;text-align:left;border:0;border-radius:22px;padding:18px;margin:0 0 14px;color:#fff;cursor:pointer;font-family:inherit;position:relative;overflow:hidden;-webkit-tap-highlight-color:transparent;touch-action:manipulation;transition:transform .2s ease}
+.card{display:block;width:100%;min-height:44px;text-align:left;border:0;border-radius:22px;padding:18px;margin:0 0 14px;color:#fff;cursor:pointer;font-family:inherit;position:relative;overflow:hidden;-webkit-tap-highlight-color:transparent;touch-action:manipulation;transition:transform .2s ease}
 .card[hidden]{display:none} /* 54 (802): Dating ohne Dating-Profil wirklich unsichtbar */
 .card:active{transform:scale(.985)}
 @media (hover:hover) and (pointer:fine){.card:hover{transform:translateY(-2px)}}
@@ -49,7 +49,7 @@ h1 .grad{background:linear-gradient(90deg,#ff2e88,#7b2bff,#22c8ff,#ff2e88);-webk
 @keyframes iconFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
 .card .h{display:block;margin:0 0 4px;font-size:24px;font-weight:800}
 .card .p{display:block;margin:0 0 14px;color:#d8d2ff;font-size:14.5px;line-height:1.4;overflow-wrap:anywhere}
-.card .btn{display:inline-block;max-width:100%;overflow-wrap:anywhere;text-align:center;position:relative;overflow:hidden;border:0;padding:11px 18px;border-radius:999px;font-weight:800;font-size:15px;background:linear-gradient(90deg,#c2185b,#6a1bff,#1a3fd6);color:#fff;text-shadow:0 1px 2px #0009}
+.card .btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;max-width:100%;overflow-wrap:anywhere;text-align:center;position:relative;overflow:hidden;border:0;padding:11px 18px;border-radius:999px;font-weight:800;font-size:15px;background:linear-gradient(90deg,#c2185b,#6a1bff,#1a3fd6);color:#fff;text-shadow:0 1px 2px #0009}
 /* Lichtstreifen laeuft ueber den Button, Button leuchtet leicht */
 .card .btn::after{content:"";position:absolute;top:0;bottom:0;left:0;width:45%;background:linear-gradient(100deg,transparent,#ffffff59,transparent);transform:translateX(-160%) skewX(-18deg);pointer-events:none}
 .js-anim .card.in .btn{animation:btnGlow 3.8s ease-in-out infinite;animation-delay:calc(var(--d,0s) + .9s)}
@@ -156,10 +156,10 @@ body.anim-off .card .ico,body.anim-off .card .btn,body.anim-off .card .btn::afte
  <span class="ico" aria-hidden="true">💘</span><span class="h">Dating</span>
  <span class="p">Dein Dating-Profil ist da – entdecke Menschen in deiner Nähe. Genaue Adresse oder Koordinaten sieht niemand.</span><span class="meta" id="datingMeta"></span>
  <span class="btn">Dating öffnen →</span></button>
-<button type="button" class="card games" id="cGames" aria-describedby="gamesMeta" aria-label="Spiele-Raum öffnen: alle Multiplayer-Spiele">
+<button type="button" class="card games" id="cGames" aria-describedby="gamesMeta" aria-label="Spiele-Raum öffnen: Mensch ärgere dich nicht, 1 Spiel">
  <span class="ico" aria-hidden="true">🎮</span><span class="h">Spiele-Raum</span>
- <span class="p" id="gamesText">Alle Multiplayer-Spiele auf einen Blick – im Live oder ohne Stream im Raum.</span><span class="meta" id="gamesMeta"></span>
- <span class="btn">Spiele entdecken →</span></button>
+ <span class="p" id="gamesText">Mensch ärgere dich nicht – das eine Spiel im Live oder ohne Stream im Raum.</span><span class="meta" id="gamesMeta">1 Spiel</span>
+ <span class="btn">Jetzt spielen →</span></button>
 <button type="button" class="card profil" id="cProfil" aria-describedby="profilMeta" aria-label="Profil öffnen: dein Profil und Posteingang">
  <span class="ico" id="profilIco" aria-hidden="true">👤</span><span class="h">Profil</span>
  <span class="p">Dein Profil und Posteingang an einem Ort.</span><span class="meta" id="profilMeta"></span>
@@ -222,21 +222,20 @@ function setPeopleStack(id,people){const box=$(id);if(!box)return;box.innerHTML=
    s.textContent=(name[0]||'?').toUpperCase();box.appendChild(s)}});
  box.hidden=false}
 function setLiveHosts(live){setPeopleStack('liveHosts',live)}
-// Snapshot 49 (331): Spiele-Zahl kommt aus dem echten Katalog
-// (../live/games.js, dieselbe Quelle wie Spiele-Raum), nicht fest
-// verdrahtet. Laedt der Katalog nicht, steht ehrlich keine Zahl da.
+// Snapshot 55 (931-940, Korrektur Hats): Spiele-Liste geleert – nur
+// „Mensch ärgere dich nicht“ bleibt. Home zeigt ehrlich nur dieses
+// 1 Spiel, nie eine alte Gesamtzahl aus einem noch nicht geleerten
+// Katalog. Spielerzahl nur, wenn der echte Katalog-Eintrag (ludo /
+// Mensch ärgere dich nicht) sie nennt; sonst keine erfundene Zahl.
 (function(){const raw=Array.isArray(window.FLIVANTO_LIVE_GAMES)?window.FLIVANTO_LIVE_GAMES:[];
- // 52 (603): nur echte Katalog-Eintraege zaehlen (Typ als Text, keine Doppelten)
- const seen=new Set(),g=raw.filter(x=>x&&typeof x.type==='string'&&x.type&&!seen.has(x.type)&&seen.add(x.type));
- const types=new Set(g.map(x=>x.type));
- if(!types.size){meta('gamesMeta','Spiele-Katalog gerade nicht ladbar – Spiele-Raum geht trotzdem');return}
- const cats=new Set(g.map(x=>x.category).filter(c=>typeof c==='string'&&c)).size;
- const maxP=Math.max(0,...g.map(x=>Number.isFinite(+x.max)?+x.max:0));
- $('gamesText').textContent=(types.size===1?'Das eine Multiplayer-Spiel':'Alle '+types.size+' Multiplayer-Spiele')+' auf einen Blick – im Live oder ohne Stream im Raum.';
- $('cGames').setAttribute('aria-label','Spiele-Raum öffnen: '+(types.size===1?'das Multiplayer-Spiel':'alle '+types.size+' Multiplayer-Spiele'));
- // 54 (808): keine "0 Kategorien" behaupten, wenn der Katalog keine nennt.
- meta('gamesMeta',[(cats===1?'1 Kategorie':cats>1?cats+' Kategorien':''),
-  maxP?'bis zu '+(maxP===1?'1 Spieler':maxP+' Spieler')+' je Spiel':''].filter(Boolean).join(' · '));})();
+ const game=raw.find(x=>x&&typeof x.type==='string'
+  &&(/mensch|ludo/i.test(x.type)
+   ||/mensch ärgere dich nicht|ludo/i.test(String(x.title||x.name||''))));
+ $('gamesText').textContent='Mensch ärgere dich nicht – das eine Spiel im Live oder ohne Stream im Raum.';
+ $('cGames').setAttribute('aria-label','Spiele-Raum öffnen: Mensch ärgere dich nicht, 1 Spiel');
+ if(!game){meta('gamesMeta','1 Spiel · Spiele-Katalog gerade nicht ladbar – Spiele-Raum geht trotzdem');return}
+ const maxP=Number.isFinite(+game.max)&&+game.max>0?+game.max:0;
+ meta('gamesMeta','1 Spiel'+(maxP?' · bis zu '+(maxP===1?'1 Spieler':maxP+' Spieler'):''));})();
 async function getJson(path){
  const c=new AbortController(),t=setTimeout(()=>c.abort(),6000);
  try{const r=await fetch(path,{credentials:'same-origin',cache:'no-store',
