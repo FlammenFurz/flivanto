@@ -1,3 +1,22 @@
+// Snapshot 60 (KI3, Aufgaben 1421-1430): Domino komplett neu
+// echt als 6. Spiel im Spiele-Raum ohne Stream (Server-Typ
+// "domino", Engine KI4): echte Steine mit Punkten (Doppel-6,
+// 28 Steine 0-0..6-6), eigene Hand (nur eigene Steine),
+// Kette auf dem Tisch (Pasch quer), links/rechts anlegen
+// antippen (Stein waehlen, leuchtendes Ende antippen),
+// Ziehen vom verdeckten Stapel / Passen, Bot Tim/Lisa legt
+// sichtbar selbst, 2D/3D-Ansicht von oben umschaltbar wie
+// beim Mensch-Brett (Auswahl gemerkt, Wechsel ohne
+// Neuaufbau), kein Flackern (Morph). Vertrag wie Mau-Mau:
+// Stein-IDs "a-b" (a,b 0..6), State-View hand/hand_counts/
+// chain/left_end/right_end/boneyard_count/phase/legal_moves
+// [{tile,side}]/can_draw/can_pass/last_move (oben oder im
+// Spiegel st.domino), Zuege place_tile {tile,side:
+// "left"|"right"} / draw_tile / pass (POST /:id/action wie
+// gehabt, exakte Server-Aktionen aus state.actions werden
+// bevorzugt). Genau 6 Spiele, keine anderen. Bisherige 5
+// bleiben: Mensch (55), Vier gewinnt (56), Tic-Tac-Toe
+// (57), Kniffel (58), Mau-Mau (59).
 // Snapshot 59 (KI3, Aufgaben 1321-1330): Mau-Mau komplett neu
 // echt als 5. Spiel im Spiele-Raum ohne Stream (Server-Typ
 // "mau-mau", Engine KI4): echter Karten-Tisch, eigene Hand als
@@ -11,7 +30,7 @@
 // legal_cards/can_draw/can_pass/last_move, Zuege play_card
 // {card,wish?} / draw_card / pass (POST /:id/action wie
 // gehabt, Server-Aktionen aus state.actions werden bevorzugt).
-// Genau 5 Spiele, keine anderen. Bisherige 4 bleiben.
+// Damals genau 5 Spiele, keine anderen. Bisherige 4 blieben.
 // Snapshot 58 (KI3, Aufgaben 1221-1230): Hats-Feedback zum
 // Mensch-Brett umgesetzt: (1) Flackern beim Wechsel/Polling weg
 // (DOM-Morph/Diff statt innerHTML-Neuaufbau, Poll ohne Aenderung
@@ -58,15 +77,17 @@
     ['all', 'Alle'],
     ['board', 'Brettspiel'],
     ['dice', 'Würfelspiel'],
-    ['cards', 'Kartenspiel']
+    ['cards', 'Kartenspiel'],
+    ['tiles', 'Legespiel']
   ];
-  var CAT_LABEL = { board: 'Brettspiel', dice: 'Würfelspiel', cards: 'Kartenspiel' };
+  var CAT_LABEL = { board: 'Brettspiel', dice: 'Würfelspiel', cards: 'Kartenspiel', tiles: 'Legespiel' };
 
   var RULES = {
     'tic-tac-toe': 'Abwechselnd ein freies Feld auf dem 3 × 3-Brett antippen und dein Zeichen setzen: X beginnt, dann O. Wer zuerst 3 eigene Zeichen in einer Reihe hat – waagerecht, senkrecht oder schräg – gewinnt, die Gewinn-Linie leuchtet. Ist das Brett voll und keiner hat drei in einer Reihe, ist es unentschieden. Besetzte Felder gehen nicht mehr.',
     'vier-gewinnt': 'Abwechselnd einen Stein in eine der 7 Spalten werfen – er fällt nach unten auf den tiefsten freien Platz (6 Reihen). Wer zuerst 4 eigene Steine in einer Reihe hat – waagerecht, senkrecht oder schräg – gewinnt. Rot beginnt. Ist das Brett voll und keiner hat vier in einer Reihe, ist es unentschieden. Volle Spalten gehen nicht mehr.',
     kniffel: 'Jeder ist reihum dran und hat bis zu 3 Würfe mit 5 Würfeln. Nach jedem Wurf kannst du Würfel antippen, um sie zu behalten – nur die anderen werden neu gewürfelt. Nach dem 3. Wurf (oder früher, wenn du willst) trägst du das Ergebnis in eine freie Kategorie deines Wertungsblocks ein: Einer bis Sechser (Summe dieser Augen, ab 63 Punkten oben gibt es 35 Bonus), Dreierpasch, Viererpasch, Full House (25), Kleine Straße (30), Große Straße (40), Kniffel – fünf gleiche (50) – oder Chance (alle Augen). Jede Kategorie geht nur einmal. Wer am Ende die meisten Punkte hat, gewinnt.',
     'mau-mau': 'Jeder bekommt 5 Karten. Karten ablegen, bis deine Hand leer ist: Lege eine Karte in der Farbe oder mit dem Wert der obersten Ablagekarte – leuchtende Karten in deiner Hand passen gerade, antippen oder hochziehen zum Legen. Passt keine, tippe den Ziehstapel an und ziehe eine Karte. Sonderkarten: 7 heißt, der oder die Nächste zieht 2 Karten (mit eigener 7 kann die Strafe wachsen), 8 heißt, der oder die Nächste setzt aus, Ass heißt, du darfst nochmal legen, und mit einem Buben (aber nicht auf einen Buben) wünschst du dir eine Farbe (Kreuz, Pik, Herz oder Karo), die als Nächstes bedient werden muss – auf einen Buben geht nur die Wunschfarbe. Nach dem Ziehen darfst du nur die gezogene Karte legen oder passen. Hast du nur noch eine Karte, heißt es „Mau!“ – wer zuerst keine Karte mehr hat, gewinnt.',
+    domino: 'Jeder bekommt Domino-Steine auf die Hand (zu zweit je 7, zu dritt/viert je 5; nur du siehst deine), der Rest liegt verdeckt als Ziehstapel auf dem Tisch. Wer den höchsten Pasch hat, beginnt und legt ihn als ersten Stein. Reihum legst du einen Stein an die Kette in der Mitte: Die Punkte an deinem Stein müssen zu einem der beiden offenen Enden links oder rechts passen – leuchtende Steine in deiner Hand passen gerade, Stein antippen und dann das leuchtende Ende links oder rechts antippen. Ein Pasch (beide Hälften gleich, z. B. 6–6) liegt quer in der Kette. Passt kein Stein, ziehst du einen Stein nach dem anderen vom verdeckten Stapel, bis einer passt oder der Stapel leer ist – dann heißt es passen. Wer zuerst alle Steine los ist, gewinnt; geht nichts mehr, gewinnt, wer die wenigsten Punkte auf der Hand hat.',
     ludo: 'Würfeln und Figuren ziehen: Mit einer 6 kommt eine Figur aus dem Haus aufs farbige Einstiegsfeld, dann geht es im Kreis über die 40 Felder des Kreuzbretts. Wer auf ein Feld mit einer fremden Figur zieht, schlägt sie zurück in ihr Haus (auch auf den farbigen Einstiegsfeldern kann man geschlagen werden). Nach einer vollen Runde biegt die Figur in ihre farbige Zielreihe zur Mitte ab. Wer zuerst alle 4 Figuren im Ziel hat, gewinnt. Nur bei einer 6 darf man nochmal würfeln.'
   };
 
@@ -75,6 +96,7 @@
     'vier-gewinnt': 'Echtes Brett mit 7 Spalten und 6 Reihen: Spalte antippen, der rote oder gelbe Stein fällt mit Animation in die Spalte. Die Gewinnlinie leuchtet, Unentschieden wird ehrlich angezeigt. Züge und Ergebnis kommen immer vom Server – Bot Tim/Bot Lisa wirft sichtbar selbst ein und ist klar als Bot erkennbar.',
     kniffel: '5 Würfel in der Farbe des Spielers, der gerade dran ist (Rot, Blau, Grün oder Gelb – auch beim Bot). Würfel antippen = behalten, nochmal antippen = wieder mitwürfeln. Der Wertungsblock zeigt alle Spieler nebeneinander, mögliche Punkte stehen an den freien Kategorien. Würfel-Ergebnisse und Punkte kommen immer vom Server – Bot Tim/Bot Lisa würfelt sichtbar selbst und ist klar als Bot erkennbar.',
     'mau-mau': 'Echter Karten-Tisch: deine Hand als Fächer (nur du siehst deine Karten), Gegner nur als Kartenrücken mit Anzahl, Zieh- und Ablagestapel in der Mitte. Spielbare Karten leuchten und stehen höher. Karten und Züge kommen immer vom Server – Bot Tim/Bot Lisa legt sichtbar selbst und ist klar als Bot erkennbar.',
+    domino: 'Echter Domino-Tisch: Steine mit Punkten, deine Hand unten (nur du siehst sie), Gegner nur als Stein-Rücken mit Anzahl, die Kette liegt auf dem Tisch und die beiden offenen Enden leuchten, wenn dein gewählter Stein dort passt. Oben umschaltbar: 3D von oben oder 2D von oben, deine Auswahl wird gemerkt. Steine und Züge kommen immer vom Server – Bot Tim/Bot Lisa legt sichtbar selbst und ist klar als Bot erkennbar.',
     ludo: 'Echtes Kreuzbrett wie auf dem Tisch: 4 Häuser in den Ecken, 40 Felder Laufstrecke, 4 Zielreihen zur Mitte. Jeder würfelt selbst, wenn er dran ist – Bot Tim/Bot Lisa würfelt sichtbar selbst. Würfel-Ergebnis und Züge kommen immer vom Server.'
   };
 
@@ -84,6 +106,7 @@
     'vier-gewinnt': 'vier gewinnt connect four 4 gewinnt steine spalten reihen rot gelb brettspiel',
     kniffel: 'kniffel yahtzee wuerfelspiel wuerfel fuenf pasch full house strasse chance wertungsblock',
     'mau-mau': 'mau mau maumau kartenspiel karten kreuz pik herz karo bube dame koenig ass wunschfarbe sieben acht',
+    domino: 'domino steine legen kette punkte pasch doppel sechs legespiel anlegen links rechts ziehen passen',
     ludo: 'ludo mensch aergere dich nicht brettspiel wuerfel figuren haus ziel'
   };
 
@@ -1189,19 +1212,330 @@
       'Bube = Wunschfarbe.</p>';
   }
 
+  // ---- Domino (Snapshot 60): echtes Legespiel, 2-4 Spieler ----
+  // Engine macht KI4. Vertrag: Stein-IDs "a-b" (a,b 0..6,
+  // Doppel-6-Satz = 28 Steine), Kette links->rechts orientiert.
+  // State-View (oben oder im Spiegel st.domino): hand (nur
+  // eigene Steine!), hand_counts je Sitz, chain (gelegte
+  // Steine orientiert), left_end/right_end (offene Punkte),
+  // boneyard_count (verdeckter Ziehstapel), phase, legal_moves
+  // [{tile,side}], can_draw, can_pass, last_move. Zuege:
+  // place_tile {tile, side:"left"|"right"}, draw_tile, pass.
+  // Fremde Steine werden nie gezeigt - Gegner nur als Ruecken
+  // + Anzahl, Zuschauer sehen keine Hand.
+  var DOMINO_MAX = 6;
+  // Punkte-Muster je Haelfte (Positionen in Prozent, 3x3-Raster).
+  var DOMINO_PIPS = {
+    0: [],
+    1: [[50, 50]],
+    2: [[28, 28], [72, 72]],
+    3: [[26, 26], [50, 50], [74, 74]],
+    4: [[28, 28], [72, 28], [28, 72], [72, 72]],
+    5: [[26, 26], [74, 26], [50, 50], [26, 74], [74, 74]],
+    6: [[28, 22], [72, 22], [28, 50], [72, 50], [28, 78], [72, 78]]
+  };
+  // Klassische Punkte-Farben je Zahl (wie echte Domino-Steine).
+  var DOMINO_PIP_COLORS = ['#8a8f98', '#d90429', '#1d6fd1', '#1fae4e',
+    '#7b2bff', '#e07b00', '#111827'];
+  // Stein-ID/Objekt -> {id:"a-b", a, b} oder null. Reihenfolge
+  // bleibt erhalten (Ketten-Orientierung!), id ist orientiert.
+  function dominoParseTile(raw) {
+    if (raw == null) return null;
+    if (Array.isArray(raw)) {
+      if (raw.length === 2) return dominoParseTile(raw[0] + '-' + raw[1]);
+      return null;
+    }
+    if (typeof raw === 'object') {
+      if (raw.tile != null) return dominoParseTile(raw.tile);
+      if (raw.id != null) return dominoParseTile(raw.id);
+      var a = raw.a != null ? raw.a : raw.left != null ? raw.left
+        : Array.isArray(raw.ends) ? raw.ends[0] : null;
+      var b = raw.b != null ? raw.b : raw.right != null ? raw.right
+        : Array.isArray(raw.ends) ? raw.ends[1] : null;
+      if (a != null && b != null) return dominoParseTile(a + '-' + b);
+      return null;
+    }
+    var m = /^([0-6])[-|/x:]([0-6])$/.exec(String(raw).trim());
+    return m ? { id: m[1] + '-' + m[2], a: Number(m[1]), b: Number(m[2]) }
+      : null;
+  }
+  // Ungerichtete Kennung (Hand-Stein 4-6 == Ketten-Stein 6-4).
+  function dominoTileKey(tile) {
+    var t = dominoParseTile(tile);
+    return t ? Math.min(t.a, t.b) + '-' + Math.max(t.a, t.b) : null;
+  }
+  function dominoTileLabel(tile) {
+    var t = dominoParseTile(tile);
+    return t ? t.a + '–' + t.b : 'Stein';
+  }
+  function dominoIsDouble(tile) {
+    var t = dominoParseTile(tile);
+    return !!t && t.a === t.b;
+  }
+  // Eine Stein-Haelfte mit echten Punkten (0 = leer).
+  function dominoHalfHtml(value) {
+    var pips = DOMINO_PIPS[value] || [];
+    return '<span class="domino-half" aria-hidden="true">' +
+      pips.map(function (p) {
+        return '<i style="left:' + p[0] + '%;top:' + p[1] +
+          '%;background:' + DOMINO_PIP_COLORS[value] + '"></i>';
+      }).join('') + '</span>';
+  }
+  // Echter Stein, original in CSS gebaut (keine fremden Bilder):
+  // Elfenbein-Koerper, Mittel-Linie + Messing-Stift, Punkte.
+  // orient "h" = quer (Kette), "v" = aufrecht (Hand/Pasch).
+  function dominoTileHtml(tile, orient, cls) {
+    var t = dominoParseTile(tile);
+    if (!t) return '<span class="domino-tile unknown' +
+      (cls ? ' ' + cls : '') + '" aria-hidden="true">?</span>';
+    return '<span class="domino-tile ' + (orient === 'v' ? 'vert' : 'horiz') +
+      (t.a === t.b ? ' double' : '') + (cls ? ' ' + cls : '') +
+      '" aria-hidden="true">' + dominoHalfHtml(t.a) +
+      '<span class="domino-divider"><i class="domino-pin"></i></span>' +
+      dominoHalfHtml(t.b) + '</span>';
+  }
+  function dominoTileBack(cls) {
+    return '<span class="domino-back' + (cls ? ' ' + cls : '') +
+      '" aria-hidden="true"><span class="domino-back-mark">🁢</span></span>';
+  }
+  function dominoSide(raw) {
+    var s = String(raw == null ? '' : raw).toLowerCase();
+    if (s === 'left' || s === 'links' || s === 'l' || s === 'start') return 'left';
+    if (s === 'right' || s === 'rechts' || s === 'r' || s === 'end') return 'right';
+    return null;
+  }
+  // Engine-View -> einheitliche Anzeige-Form. Fehlende Felder
+  // bleiben ehrlich leer/unbekannt (null), nichts wird erfunden.
+  function normalizeDomino(st, players) {
+    st = st || {};
+    var nest = st.domino || {};
+    function pick() {
+      for (var i = 0; i < arguments.length; i++)
+        if (arguments[i] != null) return arguments[i];
+      return null;
+    }
+    function intOrNull(v) {
+      var n = Number(v);
+      return v != null && Number.isInteger(n) && n >= 0 ? n : null;
+    }
+    function pipOrNull(v) {
+      var n = Number(v);
+      return v != null && Number.isInteger(n) && n >= 0 && n <= DOMINO_MAX
+        ? n : null;
+    }
+    var rawHand = pick(st.hand, st.your_hand, st.my_hand, st.tiles,
+      nest.hand, nest.your_hand, nest.my_hand, nest.tiles);
+    var hand = Array.isArray(rawHand)
+      ? rawHand.map(dominoParseTile).filter(Boolean) : null;
+    var countsRaw = pick(st.hand_counts, st.handCounts, st.tile_counts,
+      nest.hand_counts, nest.handCounts, nest.tile_counts);
+    var counts = {};
+    (players || []).forEach(function (pl, pi) {
+      var v = null;
+      if (Array.isArray(countsRaw)) v = countsRaw[pi];
+      else if (countsRaw && typeof countsRaw === 'object')
+        v = countsRaw[pl.seat] != null ? countsRaw[pl.seat] : countsRaw[String(pi)];
+      if (v == null && pl)
+        v = pl.hand_count != null ? pl.hand_count
+          : pl.tile_count != null ? pl.tile_count : pl.tiles_count;
+      counts[pl.seat] = intOrNull(v);
+    });
+    var rawChain = pick(st.chain, st.board, st.line, st.placed,
+      nest.chain, nest.board, nest.line, nest.placed);
+    var chain = Array.isArray(rawChain)
+      ? rawChain.map(dominoParseTile).filter(Boolean) : null;
+    var endsRaw = pick(st.ends, st.open_ends, nest.ends, nest.open_ends);
+    var leftEnd = pipOrNull(pick(st.left_end, st.leftEnd, nest.left_end,
+      nest.leftEnd, Array.isArray(endsRaw) ? endsRaw[0] : null));
+    var rightEnd = pipOrNull(pick(st.right_end, st.rightEnd, nest.right_end,
+      nest.rightEnd, Array.isArray(endsRaw) ? endsRaw[1] : null));
+    // Offene Enden notfalls aus der echten Kette ablesen.
+    if (chain && chain.length) {
+      if (leftEnd == null) leftEnd = chain[0].a;
+      if (rightEnd == null) rightEnd = chain[chain.length - 1].b;
+    }
+    var legalRaw = pick(st.legal_moves, st.legalMoves, st.legal,
+      nest.legal_moves, nest.legalMoves, nest.legal);
+    var legalMoves = null;
+    if (Array.isArray(legalRaw)) {
+      legalMoves = [];
+      legalRaw.forEach(function (mv) {
+        if (mv && typeof mv === 'object' && !Array.isArray(mv)) {
+          var t = dominoParseTile(mv.tile != null ? mv.tile
+            : mv.id != null ? mv.id : mv);
+          var side = dominoSide(mv.side != null ? mv.side
+            : mv.end != null ? mv.end : mv.position);
+          if (t && side) legalMoves.push({ tile: t.id, side: side });
+          else if (t) { // Seite offen: beide Enden anbieten
+            legalMoves.push({ tile: t.id, side: 'left' });
+            legalMoves.push({ tile: t.id, side: 'right' });
+          }
+        } else {
+          var t2 = dominoParseTile(mv);
+          if (t2) {
+            legalMoves.push({ tile: t2.id, side: 'left' });
+            legalMoves.push({ tile: t2.id, side: 'right' });
+          }
+        }
+      });
+    }
+    var legalTilesRaw = pick(st.legal_tiles, st.legalTiles,
+      nest.legal_tiles, nest.legalTiles);
+    var canDraw = pick(st.can_draw, st.canDraw, nest.can_draw, nest.canDraw);
+    var canPass = pick(st.can_pass, st.canPass, nest.can_pass, nest.canPass);
+    return {
+      hand: hand, counts: counts, chain: chain,
+      leftEnd: leftEnd, rightEnd: rightEnd,
+      boneyardCount: intOrNull(pick(st.boneyard_count, st.boneyardCount,
+        st.draw_count, st.drawCount, st.stock_count,
+        nest.boneyard_count, nest.boneyardCount, nest.draw_count,
+        nest.drawCount, nest.stock_count)),
+      phase: String(pick(st.phase, nest.phase, '') || '').toLowerCase(),
+      legalMoves: legalMoves,
+      legalTiles: Array.isArray(legalTilesRaw)
+        ? legalTilesRaw.map(dominoParseTile).filter(Boolean)
+            .map(function (t) { return t.id; })
+        : null,
+      canDraw: typeof canDraw === 'boolean' ? canDraw : null,
+      canPass: typeof canPass === 'boolean' ? canPass : null,
+      drawnTile: dominoParseTile(pick(nest.drawn_tile, st.drawn_tile,
+        nest.drawnTile, st.drawnTile)),
+      openingTile: dominoParseTile(pick(st.opening_tile, nest.opening_tile)),
+      mustPlayOpening: pick(st.must_play_opening, nest.must_play_opening) === true,
+      blocked: pick(st.blocked, nest.blocked) === true,
+      draw: pick(st.draw, nest.draw) === true,
+      lastMove: pick(st.last_move, st.lastMove, nest.last_move,
+        nest.lastMove, null)
+    };
+  }
+  // Legbare Steine je Ende: Server-Liste gewinnt immer. Nur
+  // wenn sie ganz fehlt, aus echten offenen Enden ableiten
+  // (Anzeige; der Server entscheidet den Zug trotzdem).
+  function dominoLegalMoves(d) {
+    if (d.legalMoves) return d.legalMoves;
+    if (!d.hand) return [];
+    var tiles = d.hand;
+    if (d.legalTiles) {
+      var allowed = {};
+      d.legalTiles.forEach(function (id) { allowed[dominoTileKey(id)] = true; });
+      tiles = tiles.filter(function (t) { return allowed[dominoTileKey(t)]; });
+    }
+    if (!d.chain || !d.chain.length)
+      return tiles.reduce(function (acc, t) {
+        acc.push({ tile: t.id, side: 'left' });
+        acc.push({ tile: t.id, side: 'right' });
+        return acc;
+      }, []);
+    var out = [];
+    tiles.forEach(function (t) {
+      if (d.leftEnd != null && (t.a === d.leftEnd || t.b === d.leftEnd))
+        out.push({ tile: t.id, side: 'left' });
+      if (d.rightEnd != null && (t.a === d.rightEnd || t.b === d.rightEnd))
+        out.push({ tile: t.id, side: 'right' });
+    });
+    return out;
+  }
+  var DOMINO_ACTION_IDS = {
+    place: ['place_tile', 'play_tile', 'place', 'play', 'legen', 'anlegen'],
+    draw: ['draw_tile', 'draw', 'ziehen'],
+    pass: ['pass', 'passen']
+  };
+  // Zug-Aktion bauen: exakte Server-Aktion aus state.actions
+  // bevorzugen (Body uebernehmen, fehlende Felder ergaenzen),
+  // sonst die Vertrags-Aktion place_tile/draw_tile/pass.
+  function dominoActionFor(actions, kind, tile, side) {
+    var ids = DOMINO_ACTION_IDS[kind] || [];
+    var list = (Array.isArray(actions) ? actions : []).filter(function (a) {
+      return a && ids.indexOf(String(a.id).toLowerCase()) >= 0;
+    });
+    function bodyTile(a) {
+      return a.body ? dominoParseTile(a.body.tile != null ? a.body.tile
+        : a.body.tile_id != null ? a.body.tile_id : a.body.id) : null;
+    }
+    function bodySide(a) {
+      return a.body ? dominoSide(a.body.side != null ? a.body.side
+        : a.body.end != null ? a.body.end : a.body.position) : null;
+    }
+    var exact = list.find(function (a) {
+      var t = bodyTile(a);
+      return t && dominoTileKey(t) === dominoTileKey(tile) &&
+        (bodySide(a) == null || bodySide(a) === side);
+    });
+    var generic = list.find(function (a) { return !bodyTile(a); });
+    var found = exact || generic || list[0] || null;
+    var body = Object.assign({}, found && found.body ? found.body : {});
+    if (kind === 'place') {
+      if (body.tile == null && body.tile_id == null) body.tile = tile;
+      if (body.side == null && body.end == null && body.position == null) {
+        body.side = side; body.end = side; // Engine: {tile, end}
+      }
+    }
+    return { id: found ? found.id
+      : kind === 'place' ? 'place_tile' : kind === 'draw' ? 'draw_tile' : 'pass',
+      body: body };
+  }
+  function dominoIsOwnAction(a) {
+    if (!a || !a.id) return false;
+    var id = String(a.id).toLowerCase();
+    return DOMINO_ACTION_IDS.place.indexOf(id) >= 0 ||
+      DOMINO_ACTION_IDS.draw.indexOf(id) >= 0 ||
+      DOMINO_ACTION_IDS.pass.indexOf(id) >= 0;
+  }
+  // Letzten echten Zug erklaeren (Anlegen/Ziehen/Passen).
+  function dominoLastMoveText(room, d) {
+    var lm = d.lastMove;
+    if (!lm || typeof lm !== 'object') return '';
+    var seat = lm.seat != null ? lm.seat
+      : lm.player_seat != null ? lm.player_seat : lm.by;
+    var who = seat != null ? seatLabel(room, seat) : 'Jemand';
+    var type = String(lm.action || lm.type || lm.move || '').toLowerCase();
+    var tile = dominoParseTile(lm.tile != null ? lm.tile : lm.id);
+    var side = dominoSide(lm.side != null ? lm.side : lm.end);
+    if (type === 'draw_tile' || type === 'draw') {
+      var n = Number(lm.count != null ? lm.count : lm.drawn);
+      return '🁢 ' + who + ' hat ' +
+        (Number.isInteger(n) && n > 1 ? n + ' Steine' : 'einen Stein') +
+        ' gezogen.';
+    }
+    if (type === 'pass') return '⏭️ ' + who + ' passt – kein Stein passt.';
+    if (!tile) return '';
+    if (String(lm.end || lm.side || '').toLowerCase() === 'start')
+      return '🁢 ' + who + ' hat ' + dominoTileLabel(tile) +
+        ' als ersten Stein gelegt.';
+    return '🁢 ' + who + ' hat ' + dominoTileLabel(tile) +
+      (tile.a === tile.b ? ' (Pasch)' : '') +
+      (side === 'left' ? ' links angelegt.'
+        : side === 'right' ? ' rechts angelegt.' : ' angelegt.');
+  }
+  // Vorschau: Kette + Hand (reine Anzeige, kein Spielstand).
+  function dominoPreview() {
+    var chain = ['2-5', '5-5', '5-1', '1-6'];
+    var hand = ['6-3', '0-0', '4-2'];
+    var html = '<div class="pv-domino" aria-hidden="true">' +
+      '<div class="pv-domino-chain">' + chain.map(function (id) {
+        return dominoTileHtml(id, dominoIsDouble(id) ? 'v' : 'h');
+      }).join('') + '</div>' +
+      '<div class="pv-domino-hand">' + hand.map(function (id) {
+        return dominoTileHtml(id, 'v');
+      }).join('') + dominoTileBack() + '</div></div>';
+    return html + '<p class="pv-cap">Die Kette auf dem Tisch, Pasch liegt ' +
+      'quer. Leuchtende Steine passen ans linke oder rechte Ende – ' +
+      'Stein antippen, dann Ende antippen. Passt nichts: ziehen oder passen.</p>';
+  }
+
   var PREVIEWS = { ludo: ludoPreview, 'vier-gewinnt': c4Preview,
     'tic-tac-toe': tttPreview, kniffel: kniffelPreview,
-    'mau-mau': mauPreview };
+    'mau-mau': mauPreview, domino: dominoPreview };
 
-  // Snapshot 59: Genau fuenf Spiele - Mensch ärgere dich nicht
+  // Snapshot 60: Genau sechs Spiele - Mensch ärgere dich nicht
   // (Snapshot 55), Vier gewinnt (56), Tic-Tac-Toe (57), Kniffel
-  // (58) und Mau-Mau (komplett neu, 2-4 Spieler, Kartenspiel).
-  // Alle anderen Spiele bleiben gelöscht, bis sie einzeln
-  // fertig neu gebaut wieder reinkommen. Alle fuenf stehen
+  // (58), Mau-Mau (59) und Domino (komplett neu, 2-4 Spieler,
+  // Legespiel). Alle anderen Spiele bleiben gelöscht, bis sie
+  // einzeln fertig neu gebaut wieder reinkommen. Alle sechs stehen
   // fest hier im Spiele-Raum
   // (games/), damit sie unabhaengig davon da sind, ob die
   // Live-Quelle sie schon listet; ein Live-Eintrag darf nur das
-  // Symbol liefern, nie ein sechstes Spiel einschleusen.
+  // Symbol liefern, nie ein siebtes Spiel einschleusen.
   // Live-kompatibel: dieselben Spiel-IDs und Felder
   // (type/title/icon/min/max/category) wie die Live-Liste.
   var liveGames = Array.isArray(window.FLIVANTO_LIVE_GAMES)
@@ -1220,9 +1554,11 @@
     { type: 'kniffel', title: 'Kniffel',
       icon: liveIcon('kniffel', '🎲'), min: 2, max: 4, category: 'dice' },
     { type: 'mau-mau', title: 'Mau-Mau',
-      icon: '🃏', min: 2, max: 4, category: 'cards' }
+      icon: '🃏', min: 2, max: 4, category: 'cards' },
+    { type: 'domino', title: 'Domino',
+      icon: '🁢', min: 2, max: 4, category: 'tiles' }
   ];
-  // Nur diese fuenf Spiele sind im Spiele-Raum erlaubt – alles
+  // Nur diese sechs Spiele sind im Spiele-Raum erlaubt – alles
   // andere (alter Raum, fremde Liste) ist ehrlich "entfernt".
   // "yahtzee" wird als Server-Alias auf Kniffel abgebildet.
   function canonicalGameType(type) {
@@ -1236,10 +1572,11 @@
     return type === 'vier-gewinnt' ? 'Steine'
       : type === 'tic-tac-toe' ? 'Zeichen (X/O)'
       : type === 'kniffel' ? 'Wertungsblock'
-      : type === 'mau-mau' ? 'Karten' : 'Figuren';
+      : type === 'mau-mau' ? 'Karten'
+      : type === 'domino' ? 'Steine' : 'Figuren';
   }
   function validateCatalog(list) {
-    return Array.isArray(list) && list.length === 5 &&
+    return Array.isArray(list) && list.length === 6 &&
       list[0].type === 'ludo' && !!list[0].title && !!RULES.ludo &&
       list[0].min === 2 && list[0].max === 4 &&
       list[1].type === 'vier-gewinnt' && !!list[1].title &&
@@ -1251,8 +1588,11 @@
       list[4].type === 'mau-mau' && !!list[4].title &&
       !!RULES['mau-mau'] && list[4].min === 2 && list[4].max === 4 &&
       list[4].category === 'cards' && list[4].icon === '🃏' &&
-      Object.keys(RULES).length === 5 &&
-      Object.keys(PREVIEWS).length === 5;
+      list[5].type === 'domino' && !!list[5].title &&
+      !!RULES.domino && list[5].min === 2 && list[5].max === 4 &&
+      list[5].category === 'tiles' && list[5].icon === '🁢' &&
+      Object.keys(RULES).length === 6 &&
+      Object.keys(PREVIEWS).length === 6;
   }
   var catalogOk = validateCatalog(games);
   var cat = 'all';
@@ -1275,7 +1615,7 @@
   // angefasst. Gleiches HTML = gar kein DOM-Zugriff. Laufende
   // Animationen (rollender Wuerfel, huepfende Figur) bleiben.
   var morphCache = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
-  var MORPH_KEEP_CLASS = ['rolling', 'hopping', 'dragging', 'captured', 'entering', 'hop', 'cheer', 'tumble', 'just-played', 'just-drawn', 'mau-pulse', 'mau-shout'];
+  var MORPH_KEEP_CLASS = ['rolling', 'hopping', 'dragging', 'captured', 'entering', 'hop', 'cheer', 'tumble', 'just-played', 'just-drawn', 'mau-pulse', 'mau-shout', 'just-placed', 'domino-pulse', 'domino-shout'];
   function morphKey(node) {
     if (!node || node.nodeType !== 1) return null;
     var d = node.dataset || {};
@@ -1288,6 +1628,10 @@
     if (d.kniffelCat != null) return 'kc:' + d.kniffelCat + ':' + (d.seat || '');
     if (d.mauCard != null) return 'mau:' + d.mauCard;
     if (d.mauSeat != null) return 'mauseat:' + d.mauSeat;
+    if (d.dominoTile != null) return 'dom:' + d.dominoTile;
+    if (d.dominoChain != null) return 'domchain:' + d.dominoChain;
+    if (d.dominoSeat != null) return 'domseat:' + d.dominoSeat;
+    if (d.dominoEnd != null) return 'domend:' + d.dominoEnd;
     if (d.diceSeat != null) return 'dice:' + d.diceSeat;
     if (d.takeoverSeat != null && d.takeoverSeat !== '') return 'to:' + d.takeoverSeat;
     if (d.joinRoom != null) return 'jr:' + d.joinRoom + ':' + (d.joinMode || '');
@@ -1468,7 +1812,7 @@
   window.FLIVANTO_GAMES_ROOM.parseGameHash = parseGameHash;
   window.FLIVANTO_GAMES_ROOM.aliases = ALIASES;
   window.FLIVANTO_GAMES_ROOM.previewTypes = Object.keys(PREVIEWS);
-  // Test-Haken: genau 5 Spiele, Regeln und Katalog-Zustand.
+  // Test-Haken: genau 6 Spiele, Regeln und Katalog-Zustand.
   window.FLIVANTO_GAMES_ROOM.catalogOk = catalogOk;
   window.FLIVANTO_GAMES_ROOM.gameTypes = games.map(function (g) { return g.type; });
   window.FLIVANTO_GAMES_ROOM.ruleTypes = Object.keys(RULES);
@@ -1493,7 +1837,7 @@
     render();
     $('gameSearch').focus();
   };
-  // Kategorie-Chips mit echten Anzahlen (Alle 5, Brettspiel 3, Würfelspiel 1, Kartenspiel 1).
+  // Kategorie-Chips mit echten Anzahlen (Alle 6, Brettspiel 3, Würfelspiel 1, Kartenspiel 1, Legespiel 1).
   var chips = $('catChips');
   chips.innerHTML = CATS.map(function (c) {
     var n = c[0] === 'all' ? games.length
@@ -1562,7 +1906,7 @@
       '<button type="button" class="back" id="detailClose">✕ Schließen</button>' +
       '<p class="detail-ico" aria-hidden="true">' + esc(g.icon) + '</p>' +
       '<h2>' + esc(g.title) + '</h2>' +
-      '<p class="meta">' + g.min + '–' + g.max + ' Spieler · ' + esc(CAT_LABEL[g.category] || g.category) + ' · eines von 5 Spielen im Spiele-Raum · im Live oder im Raum ohne Live</p>' +
+      '<p class="meta">' + g.min + '–' + g.max + ' Spieler · ' + esc(CAT_LABEL[g.category] || g.category) + ' · eines von 6 Spielen im Spiele-Raum · im Live oder im Raum ohne Live</p>' +
       '<p class="rule"><strong>So geht’s:</strong> ' + esc(RULES[g.type] || 'Regel wird im Live erklärt.') + '</p>' +
       (preview ? '<div class="preview">' + preview + '</div>' : '') +
       (NOTES[g.type] ? '<p class="note">ℹ️ ' + esc(NOTES[g.type]) + '</p>' : '') +
@@ -1681,7 +2025,7 @@
     currentList = catalogOk ? filterGames(games, { q: q, cat: cat }) : [];
     var list = currentList;
     setText($('gameCount'), catalogOk
-      ? list.length + ' von 5 Spielen · Mensch ärgere dich nicht + Vier gewinnt + Tic-Tac-Toe + Kniffel + Mau-Mau · im Live oder Raum ohne Live (Bot Tim/Bot Lisa als KI-Füller möglich, klar gekennzeichnet)'
+      ? list.length + ' von 6 Spielen · Mensch ärgere dich nicht + Vier gewinnt + Tic-Tac-Toe + Kniffel + Mau-Mau + Domino · im Live oder Raum ohne Live (Bot Tim/Bot Lisa als KI-Füller möglich, klar gekennzeichnet)'
       : '⚠️ Spiele konnten nicht geladen werden – Seite neu laden.');
     // 226: Aktive Filter ehrlich zählen + Reset direkt in den Tools
     // (vorher gab es Reset nur im Leerzustand).
@@ -1690,7 +2034,7 @@
     if (cat !== 'all') activeNames.push('Kategorie ' + (CAT_LABEL[cat] || cat));
     var active = activeNames.length;
     setText($('activeFilters'), catalogOk && active
-      ? 'Aktiv: ' + activeNames.join(' · ') + ' – ' + list.length + ' von 5 Spielen sichtbar.'
+      ? 'Aktiv: ' + activeNames.join(' · ') + ' – ' + list.length + ' von 6 Spielen sichtbar.'
       : '');
     $('resetFilters').hidden = !catalogOk || !active;
     $('gameEmpty').hidden = list.length > 0;
@@ -1700,7 +2044,7 @@
     $('resetSearch').hidden = !catalogOk;
     setText($('emptyText'), !catalogOk
       ? 'Spiele konnten nicht geladen werden.'
-      : 'Kein Spiel gefunden. Hier gibt es aktuell nur Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel und Mau-Mau – Suche ändern oder Filter zurücksetzen.');
+      : 'Kein Spiel gefunden. Hier gibt es aktuell nur Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau und Domino – Suche ändern oder Filter zurücksetzen.');
     setHtml($('gameGrid'), list.map(function (g) {
       return '<article class="game">' +
         '<span class="ico" aria-hidden="true">' + esc(g.icon) + '</span>' +
@@ -1716,6 +2060,8 @@
               ? '🎲 5 Würfel · 3 Würfe · Wertungsblock · 2–4 Spieler'
               : g.type === 'mau-mau'
                 ? '🃏 Karten-Tisch · Hand-Fächer · 2–4 Spieler'
+                : g.type === 'domino'
+                  ? '🁢 Domino-Tisch · Kette · links/rechts anlegen · 2–4 Spieler'
                 : '🎲 Echtes Kreuzbrett · 2–4 Spieler') + '</span>' +
         '<span class="cardbtns">' +
         '<button type="button" class="detailbtn" data-detail="' + esc(g.type) + '"' +
@@ -3889,16 +4235,522 @@
     }
   }
 
+  // ---- Snapshot 60: Domino im Raum ----
+  // Echter Domino-Tisch: Gegner oben nur als Stein-Ruecken +
+  // Anzahl, Kette auf dem Tisch (Pasch quer, offene Enden
+  // links/rechts), verdeckter Ziehstapel daneben, eigene Hand
+  // unten aufrecht. Spielbare Steine leuchten; Stein antippen
+  // waehlt ihn, dann leuchtendes Ende links/rechts (oder
+  // Knopf darunter) antippen legt ihn an. Ansicht wie beim
+  // Mensch-Brett: "3D von oben" / "2D von oben", Auswahl
+  // gemerkt, Wechsel nur Klasse/Transform am vorhandenen
+  // Knoten (kein Neuaufbau, kein Flackern). Animationen nur
+  // fuer wirklich neue Server-Staende (angelegter Stein
+  // fliegt in die Kette, gezogener Stein kommt in die Hand,
+  // Gegner pulsiert bei Stein-Zahl-Wechsel), Morph wie
+  // Snapshot 58/59.
+  var dominoViewMode = '3d', dominoZoom = 1;
+  try {
+    var savedDominoView = localStorage.getItem('flivanto-domino-view');
+    if (savedDominoView === '2d' || savedDominoView === '3d')
+      dominoViewMode = savedDominoView;
+  } catch (e) {}
+  function dominoTransform() {
+    return dominoViewMode === '3d'
+      ? 'rotateX(26deg) scale(' + dominoZoom + ')'
+      : 'rotateX(0deg) scale(' + dominoZoom + ')';
+  }
+  function dominoViewControls() {
+    return '<div class="boardctl domino-viewctl" aria-label="Ansicht Domino">' +
+      '<span class="viewtoggle" role="group" aria-label="Ansicht wählen: 3D von oben oder 2D von oben">' +
+      '<button type="button" class="detailbtn viewbtn' + (dominoViewMode === '3d' ? ' on' : '') +
+      '" data-domino-view="3d" data-focus-key="domino-view-3d" aria-pressed="' + (dominoViewMode === '3d') +
+      '">🧊 3D von oben</button>' +
+      '<button type="button" class="detailbtn viewbtn' + (dominoViewMode === '2d' ? ' on' : '') +
+      '" data-domino-view="2d" data-focus-key="domino-view-2d" aria-pressed="' + (dominoViewMode === '2d') +
+      '">⬜ 2D von oben</button></span>' +
+      '<label>Zoom <input type="range" min="80" max="130" step="5" value="' +
+      Math.round(dominoZoom * 100) + '" data-domino-zoom="1" data-focus-key="domino-zoom" aria-label="Tisch-Zoom"></label>' +
+      '<span data-domino-viewhint="1">' + (dominoViewMode === '3d'
+        ? 'Tisch geneigt wie echt, Steine stehen mit Tiefe'
+        : 'Flach von oben') + '</span></div>';
+  }
+  // Ansicht am vorhandenen DOM anwenden (kein Neuaufbau).
+  function applyDominoView(box) {
+    dominoZoom = Math.max(0.8, Math.min(1.3, dominoZoom));
+    var scene = box.querySelector('[data-view-kind="domino"]');
+    var t = box.querySelector('[data-domino-table]');
+    if (scene) {
+      scene.classList.toggle('view-3d', dominoViewMode === '3d');
+      scene.classList.toggle('view-2d', dominoViewMode === '2d');
+    }
+    if (t) {
+      t.classList.toggle('view-3d', dominoViewMode === '3d');
+      t.classList.toggle('view-2d', dominoViewMode === '2d');
+      t.style.transform = dominoTransform();
+    }
+    box.querySelectorAll('[data-domino-view]').forEach(function (btn) {
+      var on = btn.dataset.dominoView === dominoViewMode;
+      btn.classList.toggle('on', on);
+      btn.setAttribute('aria-pressed', String(on));
+    });
+    var z = box.querySelector('[data-domino-zoom]');
+    if (z && document.activeElement !== z) z.value = Math.round(dominoZoom * 100);
+    var hint = box.querySelector('[data-domino-viewhint]');
+    if (hint) setText(hint, dominoViewMode === '3d'
+      ? 'Tisch geneigt wie echt, Steine stehen mit Tiefe'
+      : 'Flach von oben');
+  }
+  function setDominoViewMode(mode, box) {
+    if (mode !== '3d' && mode !== '2d') return;
+    dominoViewMode = mode;
+    try { localStorage.setItem('flivanto-domino-view', mode); } catch (e) {}
+    if (box) applyDominoView(box); // nur Klasse/Transform, kein Flackern
+  }
+  var dominoLocal = { room: '', tile: null };
+  var dominoPrev = { room: '', chainKeys: null, handKeys: null,
+    counts: {}, placedUntil: {}, drawnUntil: {}, pulseUntil: {} };
+  function renderDominoState(room, me) {
+    var box = $('gameActions'), st = room.state || {};
+    var isPlayer = !!(me && !me.spectator);
+    if (room.status === 'waiting') {
+      setHtml(box, '<p class="roomhint">🁢 Nach dem Start steht hier der ' +
+        'Domino-Tisch: deine Steine unten (nur du siehst sie), Gegner nur ' +
+        'als Stein-Rücken mit Anzahl, die Kette auf dem Tisch mit offenen ' +
+        'Enden links und rechts, verdeckter Ziehstapel daneben. ' +
+        'Bot Tim/Bot Lisa legt selbst mit.</p>');
+      return;
+    }
+    if (room.status === 'playing' && !room.state) {
+      setHtml(box, '<p class="roomhint">🁢 Spielstand wird vom Server geladen …</p>');
+      return;
+    }
+    var players = Array.isArray(st.players) && st.players.length
+      ? st.players.slice(0, 4)
+      : (room.players || []).filter(function (x) { return !x.spectator; })
+          .slice(0, 4).map(function (x) { return { seat: x.seat }; });
+    var d = normalizeDomino(st, players);
+    var actions = Array.isArray(st.actions) ? st.actions : [];
+    var myIdx = players.findIndex(function (pl) {
+      return room.mySeat != null && String(pl.seat) === String(room.mySeat);
+    });
+    var turnIdx = players.findIndex(function (pl) {
+      return st.turn_seat != null && String(pl.seat) === String(st.turn_seat);
+    });
+    var winner = room.winner || st.winner ||
+      (st.winner_seat ? { seat: st.winner_seat } : null);
+    var finished = room.status === 'finished' || !!st.game_over || !!winner;
+    var myTurn = !!(isPlayer && myIdx >= 0 && room.status === 'playing' &&
+      !finished && (st.your_turn ||
+        (st.turn_seat != null && String(st.turn_seat) === String(room.mySeat))));
+    var legal = dominoLegalMoves(d);
+    // Stein-Schluessel -> {tile (Hand-Schreibweise), left, right}
+    var legalByKey = {};
+    legal.forEach(function (mv) {
+      var key = dominoTileKey(mv.tile);
+      if (!key) return;
+      if (!legalByKey[key]) legalByKey[key] = { tile: mv.tile, left: false, right: false };
+      legalByKey[key][mv.side] = true;
+    });
+    var legalCount = Object.keys(legalByKey).length;
+    var chain = d.chain || [];
+    var chainEmpty = chain.length === 0;
+    var canDraw = !!(myTurn && !roomBusy &&
+      (d.canDraw != null ? d.canDraw
+        : legalCount === 0 && d.boneyardCount !== 0));
+    var canPass = !!(myTurn && !roomBusy &&
+      (d.canPass != null ? d.canPass
+        : legalCount === 0 && d.boneyardCount === 0));
+    var hand = d.hand; // null = keine eigene Hand (Zuschauer/laedt)
+    var myCount = hand ? hand.length
+      : myIdx >= 0 ? d.counts[players[myIdx].seat] : null;
+    // Auswahl nur fuer einen wirklich legbaren eigenen Stein.
+    if (dominoLocal.room !== String(room.id))
+      dominoLocal = { room: String(room.id), tile: null };
+    if (dominoLocal.tile && (!myTurn ||
+        !legalByKey[dominoTileKey(dominoLocal.tile)] ||
+        !(hand || []).some(function (t) {
+          return dominoTileKey(t) === dominoTileKey(dominoLocal.tile);
+        })))
+      dominoLocal.tile = null;
+    var selected = dominoLocal.tile
+      ? legalByKey[dominoTileKey(dominoLocal.tile)] : null;
+    // Animations-Fenster aus dem echten Stand-Wechsel.
+    var now = Date.now(), reduced = reducedMotion();
+    var chainKeys = chain.map(dominoTileKey);
+    var handKeys = hand ? hand.map(dominoTileKey) : null;
+    if (dominoPrev.room !== String(room.id)) {
+      dominoPrev = { room: String(room.id), chainKeys: chainKeys,
+        handKeys: handKeys, counts: Object.assign({}, d.counts),
+        placedUntil: {}, drawnUntil: {}, pulseUntil: {} };
+    } else {
+      if (!reduced && dominoPrev.chainKeys) {
+        var beforeChain = {};
+        dominoPrev.chainKeys.forEach(function (k) { beforeChain[k] = true; });
+        chainKeys.forEach(function (k) {
+          if (!beforeChain[k]) dominoPrev.placedUntil[k] = now + 950;
+        });
+      }
+      dominoPrev.chainKeys = chainKeys;
+      if (!reduced && handKeys && dominoPrev.handKeys) {
+        var beforeHand = {};
+        dominoPrev.handKeys.forEach(function (k) {
+          beforeHand[k] = (beforeHand[k] || 0) + 1;
+        });
+        handKeys.forEach(function (k) {
+          if (beforeHand[k]) beforeHand[k]--;
+          else dominoPrev.drawnUntil[k] = now + 950;
+        });
+      }
+      if (handKeys) dominoPrev.handKeys = handKeys;
+      players.forEach(function (pl) {
+        var b = dominoPrev.counts[pl.seat], n2 = d.counts[pl.seat];
+        if (!reduced && b != null && n2 != null && n2 !== b)
+          dominoPrev.pulseUntil[pl.seat] = now + 950;
+      });
+      dominoPrev.counts = Object.assign({}, d.counts);
+    }
+    var lastText = dominoLastMoveText(room, d);
+    var html = '<div class="gamestate domino" aria-live="polite">';
+    html += '<p class="gamemsg">' + esc(st.message ||
+      (finished ? 'Domino beendet.' : 'Domino läuft.')) + '</p>';
+    if (room.status === 'playing' && st.turn_seat && !finished) {
+      var turnPerson = seatPerson(room, st.turn_seat);
+      var turnBot = !!(turnPerson && (turnPerson.kind === 'ai' || turnPerson.is_ai));
+      var mineHint = chainEmpty && d.mustPlayOpening && d.openingTile && !selected
+        ? 'Höchster Pasch beginnt: Eröffnungsstein ' +
+          dominoTileLabel(d.openingTile) + ' antippen und legen!'
+        : selected
+        ? 'Stein ' + dominoTileLabel(dominoLocal.tile) + ' gewählt – ' +
+          (chainEmpty ? 'Tischmitte antippen zum Legen!'
+            : selected.left && selected.right
+              ? 'links oder rechts ans leuchtende Ende anlegen!'
+              : selected.left ? 'links ans leuchtende Ende anlegen!'
+              : 'rechts ans leuchtende Ende anlegen!')
+        : legalCount
+          ? 'Leuchtenden Stein antippen, dann links oder rechts anlegen!'
+          : canPass ? 'Kein Stein passt und der Stapel ist leer – passen!'
+          : 'Kein Stein passt – vom verdeckten Stapel ziehen!';
+      html += '<p class="turnbanner' + (myTurn ? ' mine' : '') + '">' +
+        avatarHtml(turnPerson, true) + '<span>' + (myTurn
+          ? '<strong>👉 Du bist dran</strong> – ' + esc(mineHint)
+          : esc(seatLabel(room, st.turn_seat)) + (turnBot
+            ? ' legt selbst<span class="thinkdots" aria-hidden="true"><i>.</i><i>.</i><i>.</i></span>'
+            : ' ist dran …')) + '</span></p>';
+    }
+    if (lastText) html += '<p class="roomhint domino-banner">' + esc(lastText) + '</p>';
+    // Gegner (bzw. alle Spieler fuer Zuschauer): nur Ruecken + Anzahl.
+    var others = players.filter(function (pl, pi) { return pi !== myIdx; });
+    html += '<div class="domino-opponents" aria-label="Mitspieler und ihre Steinanzahl">' +
+      others.map(function (pl) {
+        var pi = players.indexOf(pl);
+        var count = d.counts[pl.seat];
+        var backs = count == null ? 1 : Math.min(count, 8);
+        var backsHtml = '';
+        for (var bi = 0; bi < backs; bi++)
+          backsHtml += '<span class="domino-mini-back" style="--bi:' + bi + '">' +
+            dominoTileBack() + '</span>';
+        return '<div class="domino-opponent' + (pi === turnIdx && !finished ? ' active' : '') +
+          (dominoPrev.pulseUntil[pl.seat] > now ? ' domino-pulse' : '') +
+          '" data-domino-seat="' + esc(pl.seat) + '" data-focus-key="domino-opp-' +
+          esc(pl.seat) + '">' +
+          '<span class="person">' + avatarHtml(seatPerson(room, pl.seat), true) +
+          '<span>' + esc(seatLabel(room, pl.seat)) + '</span></span>' +
+          '<span class="domino-backs" aria-hidden="true">' + backsHtml + '</span>' +
+          '<span class="domino-count">' + (count == null
+            ? 'Steinanzahl unbekannt'
+            : count + (count === 1 ? ' Stein' : ' Steine')) +
+          (count === 1 && !finished
+            ? ' <strong class="domino-badge">🁢 Nur noch einer!</strong>' : '') +
+          (pi === turnIdx && !finished ? ' · ist dran' : '') + '</span></div>';
+      }).join('') + '</div>';
+    // Tisch: Ansicht-Umschalter + Kette mit Enden + Ziehstapel.
+    html += dominoViewControls();
+    function endZone(side) {
+      var endVal = side === 'left' ? d.leftEnd : d.rightEnd;
+      var fits = !!(selected && selected[side]);
+      var anyFits = legal.some(function (mv) { return mv.side === side; });
+      var enabled = !!(myTurn && !roomBusy && (fits || (!selected && anyFits)));
+      var label = side === 'left' ? '◀ Links' : 'Rechts ▶';
+      return '<button type="button" class="domino-end domino-end-' + side +
+        (fits ? ' fits' : '') + (enabled ? ' can' : '') +
+        '" data-domino-end="' + side + '" data-focus-key="domino-end-' + side + '"' +
+        (enabled ? '' : ' disabled') +
+        ' aria-label="' + (side === 'left' ? 'Links' : 'Rechts') +
+        ' anlegen' + (endVal != null ? ', offen ist ' + endVal : '') +
+        (fits ? ' – dein gewählter Stein passt hier, antippen' : '') + '">' +
+        '<span class="domino-end-label">' + label + '</span>' +
+        (endVal != null
+          ? '<span class="domino-end-pip" style="background:' +
+            DOMINO_PIP_COLORS[endVal] + '" aria-hidden="true">' + endVal + '</span>'
+          : '') + '</button>';
+    }
+    html += '<div class="domino-scene view-' + dominoViewMode +
+      '" data-view-kind="domino">' +
+      '<div class="domino-table view-' + dominoViewMode +
+      '" data-domino-table="1" style="transform:' + dominoTransform() + '">' +
+      '<div class="domino-chain" aria-label="Domino-Kette auf dem Tisch' +
+      (chainEmpty ? ', noch leer'
+        : ', ' + chain.length + ' Steine, links offen ' + d.leftEnd +
+          ', rechts offen ' + d.rightEnd) + '">';
+    if (chainEmpty) {
+      var centerEnabled = !!(myTurn && !roomBusy && legalCount);
+      html += '<button type="button" class="domino-end domino-end-center' +
+        (selected ? ' fits' : '') + (centerEnabled ? ' can' : '') +
+        '" data-domino-end="center" data-focus-key="domino-end-center"' +
+        (centerEnabled ? '' : ' disabled') +
+        ' aria-label="Ersten Stein in die Tischmitte legen' +
+        (selected ? ' – antippen' : ' – erst einen Stein wählen') + '">' +
+        '<span class="domino-end-label">🁢 Ersten Stein hier legen</span></button>';
+    } else {
+      html += endZone('left');
+      html += chain.map(function (t) {
+        var key = dominoTileKey(t);
+        return '<span class="domino-chain-tile' +
+          (dominoPrev.placedUntil[key] > now ? ' just-placed' : '') +
+          '" data-domino-chain="' + key + '" role="img" aria-label="Stein ' +
+          dominoTileLabel(t) + (t.a === t.b ? ', Pasch quer' : '') + '">' +
+          dominoTileHtml(t, t.a === t.b ? 'v' : 'h') + '</span>';
+      }).join('');
+      html += endZone('right');
+    }
+    html += '</div>' +
+      '<div class="domino-boneyard-wrap">' +
+      '<button type="button" class="domino-boneyard' + (canDraw ? ' can' : '') +
+      '" data-domino-draw="1" data-focus-key="domino-draw"' +
+      (canDraw ? '' : ' disabled') +
+      ' aria-label="Verdeckter Ziehstapel' + (d.boneyardCount != null
+        ? ', ' + d.boneyardCount + ' Steine' : '') +
+      (canDraw ? ' – antippen zum Ziehen' : '') + '">' +
+      '<span class="domino-stack" aria-hidden="true">' + dominoTileBack() +
+      dominoTileBack() + dominoTileBack() + '</span>' +
+      (d.boneyardCount != null
+        ? '<span class="domino-pile-count">' + d.boneyardCount + '</span>' : '') +
+      '</button><span class="domino-pile-label">Ziehstapel' +
+      (canDraw ? ' – antippen!' : '') + '</span></div>' +
+      '</div></div>';
+    if (!chainEmpty && !finished)
+      html += '<p class="domino-ends-info" aria-label="Offene Enden">' +
+        '<span>◀ Links offen: <strong>' + (d.leftEnd == null ? '?' : d.leftEnd) +
+        '</strong></span><span>Rechts offen: <strong>' +
+        (d.rightEnd == null ? '?' : d.rightEnd) + '</strong> ▶</span>' +
+        (d.boneyardCount != null
+          ? '<span>Verdeckt: <strong>' + d.boneyardCount + '</strong></span>' : '') +
+        '</p>';
+    // Eigene Hand aufrecht (nur eigene Steine, nie fremde).
+    if (isPlayer && myIdx >= 0) {
+      if (myCount === 1 && !finished)
+        html += '<p class="domino-shout">🁢 Nur noch ein Stein!</p>';
+      html += '<div class="domino-hand-head"><strong>Deine Steine</strong>' +
+        (hand ? ' (' + hand.length + ')' : '') +
+        (myTurn && legalCount && !selected
+          ? ' – <span class="domino-legal-hint">leuchtende Steine passen: antippen, dann links/rechts anlegen</span>'
+          : '') + '</div>';
+      if (!hand)
+        html += '<p class="roomhint">🁢 Deine Steine werden vom Server geladen …</p>';
+      else if (!hand.length)
+        html += '<p class="roomhint">Keine Steine mehr auf der Hand.</p>';
+      else
+        html += '<div class="domino-hand" aria-label="Deine Hand, ' +
+          hand.length + ' Steine">' +
+          hand.map(function (t) {
+            var key = dominoTileKey(t);
+            var fit = legalByKey[key];
+            var isLegal = !!(myTurn && fit && !roomBusy);
+            var isSel = !!(selected && dominoTileKey(dominoLocal.tile) === key);
+            return '<button type="button" class="domino-handtile' +
+              (isLegal ? ' legal' : '') + (isSel ? ' selected' : '') +
+              (d.drawnTile && dominoTileKey(d.drawnTile) === key ? ' drawn' : '') +
+              (dominoPrev.drawnUntil[key] > now ? ' just-drawn' : '') +
+              '" data-domino-tile="' + key + '" data-focus-key="domino-tile-' + key +
+              '"' + (isLegal ? '' : ' disabled') +
+              ' aria-pressed="' + isSel + '"' +
+              ' aria-label="Stein ' + dominoTileLabel(t) +
+              (t.a === t.b ? ' (Pasch)' : '') +
+              (isSel ? ' – gewählt, jetzt links oder rechts anlegen'
+                : isLegal
+                  ? ' – passt ' + (chainEmpty ? 'als erster Stein'
+                      : fit.left && fit.right ? 'links und rechts'
+                      : fit.left ? 'links' : 'rechts') + ', antippen zum Wählen'
+                  : myTurn ? ' – passt gerade nicht' : '') + '">' +
+              dominoTileHtml(t, 'v') + '</button>';
+          }).join('') + '</div>';
+      if (myTurn && selected)
+        html += '<div class="roombtns domino-actions">' +
+          (chainEmpty
+            ? '<button type="button" class="playbtn" data-domino-place="left" ' +
+              'data-focus-key="domino-place-center">🁢 Stein ' +
+              dominoTileLabel(dominoLocal.tile) + ' legen</button>'
+            : (selected.left
+                ? '<button type="button" class="playbtn" data-domino-place="left" ' +
+                  'data-focus-key="domino-place-left">◀ Links anlegen (' +
+                  (d.leftEnd == null ? '?' : d.leftEnd) + ')</button>' : '') +
+              (selected.right
+                ? '<button type="button" class="playbtn" data-domino-place="right" ' +
+                  'data-focus-key="domino-place-right">Rechts anlegen (' +
+                  (d.rightEnd == null ? '?' : d.rightEnd) + ') ▶</button>' : '')) +
+          '<button type="button" class="detailbtn" data-domino-deselect="1" ' +
+          'data-focus-key="domino-deselect">Abbrechen</button></div>';
+      if (myTurn)
+        html += '<div class="roombtns domino-actions">' +
+          '<button type="button" class="playbtn" data-domino-draw-btn="1" ' +
+          'data-focus-key="domino-draw-btn"' + (canDraw ? '' : ' disabled') +
+          '>🁢 Stein ziehen</button>' +
+          (canPass
+            ? '<button type="button" class="detailbtn" data-domino-pass="1" ' +
+              'data-focus-key="domino-pass">⏭️ Passen</button>'
+            : '') + '</div>';
+    } else if (room.status === 'playing' && me && me.spectator)
+      html += '<p class="roomhint">👁 Du bist Zuschauer: zusehen + Chat. ' +
+        'Die Hände der Spieler bleiben verdeckt – du siehst nur ' +
+        'Stein-Rücken und Anzahlen. Mitspielen geht über ' +
+        '„Bot-Platz übernehmen“ an einem Bot-Platz oben – Steine des Platzes bleiben.</p>';
+    else if (room.status === 'playing' && !me)
+      html += '<p class="roomhint">Du bist noch nicht Mitglied – erst als Zuschauer beitreten, ' +
+        'dann kannst du einen Bot-Platz übernehmen.</p>';
+    if (winner && finished)
+      html += '<p class="gamewinner person winner-pop">' +
+        '<span class="trophy" aria-hidden="true">✨</span>' +
+        avatarHtml(seatPerson(room, winner.seat, winner)) +
+        '<span>🏆 Gewinner: ' + esc(seatLabel(room, winner.seat)) +
+        (room.mySeat != null && String(winner.seat) === String(room.mySeat)
+          ? ' (du)' : '') +
+        ' – Domino gewonnen! Revanche geht unten mit einem Tipp 🔁</span></p>';
+    else if (finished && d.draw)
+      html += '<p class="gamewinner">🤝 Unentschieden – blockiert und ' +
+        'gleich wenig Punkte auf der Hand. Revanche geht unten 🔁</p>';
+    else if (finished)
+      html += '<p class="gamewinner">🏁 Spiel beendet' +
+        (d.blocked ? ' – blockiert, wenigste Restpunkte gewinnen' : '') + '.</p>';
+    var ranking = room.ranking || st.ranking;
+    if (ranking && ranking.length && finished)
+      html += '<ol class="gameranking" aria-label="Rangliste">' + ranking.map(function (r) {
+        return '<li' + (r.rank === 1 ? ' class="rank-gold"' : '') + '><span class="person">' +
+          avatarHtml(seatPerson(room, r.seat, r), true) +
+          '<span>' + esc(r.rank) + '. ' + esc(seatLabel(room, r.seat)) +
+          ' – ' + esc(r.score) + ' Punkte' + (r.seat === room.mySeat ? ' (du)' : '') +
+          '</span></span></li>';
+      }).join('') + '</ol>';
+    if (finished && room.status === 'finished')
+      html += '<div class="roombtns"><button type="button" class="playbtn" ' +
+        'data-domino-rematch="1" data-focus-key="domino-rematch">🔁 Revanche: neuen Raum, gleiches Spiel</button></div>';
+    var otherActions = actions.map(function (a, i) { return { a: a, i: i }; })
+      .filter(function (x) { return x.a && x.a.id && !dominoIsOwnAction(x.a); });
+    if (room.status === 'playing' && otherActions.length)
+      html += '<div class="roombtns">' + otherActions.map(function (x) {
+        return '<button type="button" class="detailbtn" data-domino-action="' + x.i +
+          '" data-focus-key="domino-action-' + esc(x.a.id) + '"' +
+          (roomBusy ? ' disabled' : '') + '>' + esc(x.a.label || x.a.id) + '</button>';
+      }).join('') + '</div>';
+    html += '</div>';
+    setHtml(box, html);
+    function placeTile(tileId, side) {
+      var fit = legalByKey[dominoTileKey(tileId)];
+      if (!myTurn || roomBusy || !fit || !fit[side]) return;
+      dominoLocal.tile = null;
+      if (hand && hand.length === 2) roomMsg('🁢 Nur noch ein Stein!');
+      sendGameAction(dominoActionFor(actions, 'place', fit.tile, side));
+    }
+    function drawTile() {
+      if (!canDraw || roomBusy) return;
+      dominoLocal.tile = null;
+      sendGameAction(dominoActionFor(actions, 'draw'));
+    }
+    box.querySelectorAll('[data-domino-tile]').forEach(function (b) {
+      b.onclick = function () {
+        var key = b.dataset.dominoTile;
+        var fit = legalByKey[key];
+        if (!myTurn || roomBusy || !fit) return;
+        // Nochmal antippen = Auswahl aufheben.
+        dominoLocal.tile = dominoLocal.tile &&
+          dominoTileKey(dominoLocal.tile) === key ? null : fit.tile;
+        renderRoom();
+        if (dominoLocal.tile) {
+          var end = box.querySelector('[data-domino-end="' +
+            (chainEmpty ? 'center' : fit.left ? 'left' : 'right') + '"]');
+          if (end) end.focus({ preventScroll: true });
+        }
+      };
+    });
+    box.querySelectorAll('[data-domino-end]').forEach(function (b) {
+      b.onclick = function () {
+        var side = b.dataset.dominoEnd === 'center' ? 'left' : b.dataset.dominoEnd;
+        if (selected) { placeTile(dominoLocal.tile, side); return; }
+        // Ohne Auswahl: genau ein passender Stein an diesem Ende
+        // wird direkt angelegt, sonst erst Stein waehlen lassen.
+        var fitting = legal.filter(function (mv) { return mv.side === side; });
+        var keys = {};
+        fitting.forEach(function (mv) { keys[dominoTileKey(mv.tile)] = mv.tile; });
+        var uniq = Object.keys(keys);
+        if (uniq.length === 1) placeTile(keys[uniq[0]], side);
+        else roomMsg('Erst einen leuchtenden Stein antippen, dann ' +
+          (side === 'left' ? 'links' : 'rechts') + ' anlegen.');
+      };
+    });
+    box.querySelectorAll('[data-domino-place]').forEach(function (b) {
+      b.onclick = function () {
+        if (dominoLocal.tile) placeTile(dominoLocal.tile, b.dataset.dominoPlace);
+      };
+    });
+    var deselect = box.querySelector('[data-domino-deselect]');
+    if (deselect) deselect.onclick = function () {
+      dominoLocal.tile = null; renderRoom();
+    };
+    box.querySelectorAll('[data-domino-draw], [data-domino-draw-btn]').forEach(function (b) {
+      b.onclick = drawTile;
+    });
+    var passBtn = box.querySelector('[data-domino-pass]');
+    if (passBtn) passBtn.onclick = function () {
+      if (!canPass || roomBusy) return;
+      dominoLocal.tile = null;
+      sendGameAction(dominoActionFor(actions, 'pass'));
+    };
+    box.querySelectorAll('[data-domino-view]').forEach(function (b) {
+      b.onclick = function () { setDominoViewMode(b.dataset.dominoView, box); };
+    });
+    var zoom = box.querySelector('[data-domino-zoom]');
+    if (zoom) zoom.oninput = function () {
+      dominoZoom = Number(zoom.value) / 100;
+      applyDominoView(box);
+    };
+    box.querySelectorAll('[data-domino-action]').forEach(function (b) {
+      b.onclick = function () { return sendGameAction(actions[Number(b.dataset.dominoAction)]); };
+    });
+    var rematch = box.querySelector('[data-domino-rematch]');
+    if (rematch) rematch.onclick = function () {
+      var target = $('roomRematch');
+      if (target && !target.hidden) target.click();
+    };
+    if (winner && room.status === 'finished' && !reducedMotion()) {
+      var ckey = 'domino:' + room.id + ':' + winner.seat;
+      if (confettiKey !== ckey) {
+        confettiKey = ckey;
+        var conf = document.createElement('div');
+        conf.className = 'confetti'; conf.setAttribute('aria-hidden', 'true');
+        for (var ci = 0; ci < 60; ci++) {
+          var piece = document.createElement('span');
+          piece.style.left = Math.random() * 100 + '%';
+          piece.style.background = ['#ff2e55', '#2255ff', '#1fae4e', '#f5b800'][ci % 4];
+          piece.style.animationDelay = (Math.random() * 0.6) + 's';
+          conf.appendChild(piece);
+        }
+        document.body.appendChild(conf);
+        setTimeout(function () { conf.remove(); }, 3600);
+      }
+    }
+  }
+
   function renderGameState(room, me) {
     var box = $('gameActions'), st = room.state;
     if (room.gameType === 'vier-gewinnt') { renderConnect4State(room, me); return; }
     if (room.gameType === 'tic-tac-toe') { renderTicTacToeState(room, me); return; }
     if (room.gameType === 'kniffel') { renderKniffelState(room, me); return; }
     if (room.gameType === 'mau-mau') { renderMauState(room, me); return; }
+    if (room.gameType === 'domino') { renderDominoState(room, me); return; }
     if (room.gameType !== 'ludo') {
       setHtml(box, '<p class="roomhint">⚠️ Dieses Spiel ist im Spiele-Raum entfernt. ' +
         'Aktuell gibt es hier nur <strong>Mensch ärgere dich nicht</strong>, ' +
-        '<strong>Vier gewinnt</strong>, <strong>Tic-Tac-Toe</strong>, <strong>Kniffel</strong> und <strong>Mau-Mau</strong> – bitte Raum verlassen ' +
+        '<strong>Vier gewinnt</strong>, <strong>Tic-Tac-Toe</strong>, <strong>Kniffel</strong>, <strong>Mau-Mau</strong> und <strong>Domino</strong> – bitte Raum verlassen ' +
         'und oben einen neuen Raum erstellen. Andere Spiele kommen erst wieder rein, ' +
         'wenn sie einzeln fertig neu gebaut sind.</p>');
       return;
@@ -4348,8 +5200,8 @@
       });
       setText($('publicRoomsHint'), rooms.length
         ? rooms.length + (rooms.length === 1 ? ' öffentlicher Raum' : ' öffentliche Räume') +
-          ' (echte Räume vom Server: Mensch ärgere dich nicht / Vier gewinnt / Tic-Tac-Toe / Kniffel / Mau-Mau' + (d.truncated ? ', Liste gekürzt' : '') + ').'
-        : 'Gerade keine öffentlichen Räume offen (Mensch ärgere dich nicht / Vier gewinnt / Tic-Tac-Toe / Kniffel / Mau-Mau). Erstelle einen mit Sichtbarkeit „Öffentlich“ oder tritt per Code bei.');
+          ' (echte Räume vom Server: Mensch ärgere dich nicht / Vier gewinnt / Tic-Tac-Toe / Kniffel / Mau-Mau / Domino' + (d.truncated ? ', Liste gekürzt' : '') + ').'
+        : 'Gerade keine öffentlichen Räume offen (Mensch ärgere dich nicht / Vier gewinnt / Tic-Tac-Toe / Kniffel / Mau-Mau / Domino). Erstelle einen mit Sichtbarkeit „Öffentlich“ oder tritt per Code bei.');
       setHtml($('publicRooms'), rooms.map(function (r) {
         var g = games.find(function (x) { return x.type === canonicalGameType(r.game_type); });
         var bots = r.ai_fillers || 0;
@@ -4414,7 +5266,7 @@
       html += '<option value="' + n + '">' + n + ' Spielerplätze</option>';
     setHtml(sel, html);
     // Vier gewinnt + Tic-Tac-Toe: genau 2 Plätze. Mensch ärgere
-    // dich nicht + Kniffel + Mau-Mau: letzte Wahl merken, Standard 4.
+    // dich nicht + Kniffel + Mau-Mau + Domino: letzte Wahl merken, Standard 4.
     sel.value = prev >= g.min && prev <= g.max ? prev
       : Math.min(g.max, Math.max(g.min, 4));
     roomMaxByGame[g.type] = Number(sel.value);
@@ -4654,8 +5506,8 @@
   document.addEventListener('visibilitychange', function () {
     if (!document.hidden && currentRoom) pollRoom();
   });
-  // Selbsttest auf diesem Gerät: genau 5 Spiele (Mensch ärgere
-  // dich nicht + Vier gewinnt + Tic-Tac-Toe + Kniffel + Mau-Mau), Raum-Auswahl,
+  // Selbsttest auf diesem Gerät: genau 6 Spiele (Mensch ärgere
+  // dich nicht + Vier gewinnt + Tic-Tac-Toe + Kniffel + Mau-Mau + Domino), Raum-Auswahl,
   // Kreuzbrett-Geometrie (40 Lauf-Felder, 16 Hausplätze, 16
   // Zielfelder), Vier-gewinnt-Logik (7x6, Landereihe,
   // Gewinnlinien, Unentschieden, volle Spalte) und Tic-Tac-Toe-
@@ -4819,21 +5671,71 @@
       mauActionFor([], 'pass').id === 'pass' &&
       mauCardFace('herz-dame').includes('♥') &&
       mauPreview().includes('pv-mau-fan');
-    var ok = catalogOk && games.length === 5 &&
+    // Domino: 28 Steine (Doppel-6), Normalisierung, Legal
+    // links/rechts, Aktionen, Punkte-Muster, Pasch quer.
+    var dominoSet = [];
+    for (var da = 0; da <= 6; da++)
+      for (var db = da; db <= 6; db++) dominoSet.push(da + '-' + db);
+    var dominoNorm = normalizeDomino({ domino: {
+        hand: ['2-6', '2-2', 'kaputt', '7-1'],
+        hand_counts: { a: 2, b: 1 },
+        chain: ['2-5', '5-5', '5-1'], left_end: 2, right_end: 1,
+        boneyard_count: 9, phase: 'play',
+        legal_moves: [{ tile: '6-2', side: 'left' }],
+        can_draw: false, can_pass: false,
+        last_move: { seat: 'b', action: 'place_tile', tile: '5-1', side: 'right' } } },
+      [{ seat: 'a' }, { seat: 'b' }]);
+    var dominoDerived = normalizeDomino({ hand: ['2-6', '1-4', '0-0'],
+      chain: ['2-5', '5-5', '5-1'], boneyard_count: 0 },
+      [{ seat: 'a' }, { seat: 'b' }]);
+    var dominoDerivedLegal = dominoLegalMoves(dominoDerived)
+      .map(function (mv) { return mv.tile + ':' + mv.side; }).sort().join(',');
+    var dominoPlace = dominoActionFor(
+      [{ id: 'place_tile', body: { tile: '2-6', side: 'left' } }],
+      'place', '6-2', 'left');
+    var dominoOk = dominoSet.length === 28 &&
+      dominoSet.every(function (id) { return !!dominoParseTile(id); }) &&
+      new Set(dominoSet.map(dominoTileKey)).size === 28 &&
+      !dominoParseTile('7-1') && !dominoParseTile('kaputt') &&
+      dominoTileLabel('6-4') === '6–4' &&
+      dominoTileKey('4-6') === '4-6' && dominoTileKey('6-4') === '4-6' &&
+      dominoIsDouble('5-5') && !dominoIsDouble('5-1') &&
+      dominoNorm.hand.length === 2 && dominoNorm.counts.a === 2 &&
+      dominoNorm.counts.b === 1 && dominoNorm.chain.length === 3 &&
+      dominoNorm.leftEnd === 2 && dominoNorm.rightEnd === 1 &&
+      dominoNorm.boneyardCount === 9 &&
+      dominoLegalMoves(dominoNorm).length === 1 &&
+      dominoLegalMoves(dominoNorm)[0].side === 'left' &&
+      dominoDerived.leftEnd === 2 && dominoDerived.rightEnd === 1 &&
+      dominoDerivedLegal === '1-4:right,2-6:left' &&
+      dominoPlace.id === 'place_tile' && dominoPlace.body.tile === '2-6' &&
+      dominoPlace.body.side === 'left' &&
+      dominoActionFor([], 'place', '2-6', 'right').id === 'place_tile' &&
+      dominoActionFor([], 'place', '2-6', 'right').body.side === 'right' &&
+      dominoActionFor([], 'draw').id === 'draw_tile' &&
+      dominoActionFor([], 'pass').id === 'pass' &&
+      (dominoTileHtml('6-6', 'v').match(/<i style=/g) || []).length === 12 &&
+      (dominoTileHtml('0-1', 'h').match(/<i style=/g) || []).length === 1 &&
+      dominoPreview().includes('pv-domino-chain') &&
+      (dominoViewMode === '3d' || dominoViewMode === '2d');
+    var ok = catalogOk && games.length === 6 &&
       games[0].type === 'ludo' && games[1].type === 'vier-gewinnt' &&
       games[2].type === 'tic-tac-toe' && games[3].type === 'kniffel' &&
-      games[4].type === 'mau-mau' &&
-      roomOpts.length === 5 && roomOpts[0] === 'ludo' &&
+      games[4].type === 'mau-mau' && games[5].type === 'domino' &&
+      roomOpts.length === 6 && roomOpts[0] === 'ludo' &&
       roomOpts[1] === 'vier-gewinnt' && roomOpts[2] === 'tic-tac-toe' &&
       roomOpts[3] === 'kniffel' && roomOpts[4] === 'mau-mau' &&
-      trackOk && homeOk && houseOk && c4Ok && tttOk && kniffelOk && mauOk;
+      roomOpts[5] === 'domino' &&
+      trackOk && homeOk && houseOk && c4Ok && tttOk && kniffelOk && mauOk &&
+      dominoOk;
     return { ok: ok, count: games.length, roomOptions: roomOpts,
       track: LUDO_TRACK.length, home: homeFields.length, house: houseSlots.length,
       trackOk: trackOk, homeOk: homeOk, houseOk: houseOk, c4Ok: c4Ok,
       c4Cols: C4_COLS, c4Rows: C4_ROWS, tttOk: tttOk, tttSize: TTT_SIZE,
       kniffelOk: kniffelOk, kniffelCats: KNIFFEL_CATS.length,
       mauOk: mauOk, mauCards: mauDeck.length,
-      ludoView: ludoViewMode };
+      dominoOk: dominoOk, dominoTiles: dominoSet.length,
+      ludoView: ludoViewMode, dominoView: dominoViewMode };
   }
   window.FLIVANTO_GAMES_ROOM.selfTest = selfTest;
   var selfBtn = $('selfTest');
@@ -4841,13 +5743,14 @@
     var r = selfTest(), out = $('selfTestResult');
     if (!out) return;
     out.textContent = r.ok
-      ? '✅ Selbsttest auf diesem Gerät: 5 Spiele (Mensch ärgere dich nicht + Vier gewinnt + Tic-Tac-Toe + Kniffel + Mau-Mau), ' +
+      ? '✅ Selbsttest auf diesem Gerät: 6 Spiele (Mensch ärgere dich nicht + Vier gewinnt + Tic-Tac-Toe + Kniffel + Mau-Mau + Domino), ' +
         'alle im Raum wählbar, Kreuzbrett ok (40 Lauf-Felder, 16 Hausplätze, 16 Zielfelder, ' +
         '3D/2D von oben, eigene farbige Würfel, 3D-Figuren), ' +
         'Vier-gewinnt-Brett ok (7 × 6, Gewinnlinien, Unentschieden), ' +
         'Tic-Tac-Toe-Brett ok (3 × 3, X/O, Gewinn-Linien, Unentschieden), ' +
         'Kniffel ok (5 Würfel, 3 Würfe, 13 Kategorien, Bonus), ' +
-        'Mau-Mau ok (32 Karten, Wunschfarbe, 7er-Strafe). ' +
+        'Mau-Mau ok (32 Karten, Wunschfarbe, 7er-Strafe), ' +
+        'Domino ok (28 Steine, Kette, links/rechts anlegen, 2D/3D von oben). ' +
         'Echte Räume/Bots prüft erst der Server beim Erstellen.'
       : '⚠️ Selbsttest: ' + r.count + ' Spiel(e), Raum-Auswahl: ' +
         (r.roomOptions.join(', ') || 'leer') + ', Kreuzbrett: ' + r.track + ' Lauf-Felder, ' +
@@ -4855,7 +5758,8 @@
         (r.c4Ok ? 'ok' : 'fehlerhaft') + ', Tic-Tac-Toe ' +
         (r.tttOk ? 'ok' : 'fehlerhaft') + ', Kniffel ' +
         (r.kniffelOk ? 'ok' : 'fehlerhaft') + ', Mau-Mau ' +
-        (r.mauOk ? 'ok' : 'fehlerhaft') + ' – bitte Seite neu laden.';
+        (r.mauOk ? 'ok' : 'fehlerhaft') + ', Domino ' +
+        (r.dominoOk ? 'ok' : 'fehlerhaft') + ' – bitte Seite neu laden.';
   };
   if (!catalogOk) { $('roomCreate').disabled = true; $('roomJoin').disabled = true; }
   renderRoom(); // Warteraum erst zeigen, wenn der Server einen Raum bestaetigt
@@ -4911,6 +5815,19 @@
     legal: mauLegal, actionFor: mauActionFor, isOwnAction: mauIsOwnAction,
     lastMoveText: mauLastMoveText, preview: mauPreview,
     renderState: renderMauState };
+  window.FLIVANTO_GAMES_ROOM.domino = { max: DOMINO_MAX,
+    pips: DOMINO_PIPS, pipColors: DOMINO_PIP_COLORS,
+    parseTile: dominoParseTile, tileKey: dominoTileKey,
+    tileLabel: dominoTileLabel, isDouble: dominoIsDouble,
+    tileHtml: dominoTileHtml, tileBack: dominoTileBack,
+    side: dominoSide, normalize: normalizeDomino,
+    legalMoves: dominoLegalMoves, actionFor: dominoActionFor,
+    isOwnAction: dominoIsOwnAction, lastMoveText: dominoLastMoveText,
+    preview: dominoPreview, renderState: renderDominoState,
+    view: function () { return dominoViewMode; },
+    setView: function (mode, box) {
+      setDominoViewMode(mode, box || $('gameActions'));
+    } };
   window.FLIVANTO_GAMES_ROOM.morph = { setHtml: setHtml, setText: setText };
   window.FLIVANTO_GAMES_ROOM.avatar = { safeAvatarUrl: safeAvatarUrl,
     avatarHtml: avatarHtml, seatPerson: seatPerson, botName: botName };
@@ -4948,7 +5865,7 @@
       // löschen; ohne je geladenen Stand ehrlich „nicht ladbar“.
       setText(el, lastLiveText
         ? lastLiveText + ' Aktualisierung gerade fehlgeschlagen – das ist der letzte echte Stand.'
-        : 'Live-Stand gerade nicht ladbar. Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel und Mau-Mau bleiben über Live und Raum erreichbar – einfach nochmal aktualisieren.');
+        : 'Live-Stand gerade nicht ladbar. Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau und Domino bleiben über Live und Raum erreichbar – einfach nochmal aktualisieren.');
     } finally {
       clearTimeout(t);
       liveInFlight = false;

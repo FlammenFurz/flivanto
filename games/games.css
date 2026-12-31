@@ -990,3 +990,171 @@ body{padding-top:calc(18px + env(safe-area-inset-top))}
  .mau-table{background:#fff;border-color:#999;box-shadow:none}
 }
 .mau-handcard.drawn .mau-cardface{box-shadow:inset 0 0 0 3px #ffd60a,0 0 16px #ffd60a99}
+
+/* Domino (Snapshot 60): echter Tisch, Kette, Hand.
+   Steine original in CSS (Elfenbein, Punkte in Zahlenfarben,
+   Mittel-Linie + Messing-Stift, Rueckenmuster), keine fremden
+   Bilder. Ansicht 3D/2D von oben wie beim Mensch-Brett
+   (Neigung + Tiefe bzw. flach), Wechsel ohne Neuaufbau.
+   Animationen: Anlegen (just-placed), Ziehen (just-drawn),
+   Gegner-Zug (domino-pulse), letzter-Stein-Ruf. */
+.domino-banner{color:#9fd8ff;font-weight:700}
+.domino-opponents{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.domino-opponent{display:grid;justify-items:center;gap:5px;flex:1 1 140px;
+ background:#ffffff10;border:1px solid #ffffff26;border-radius:16px;
+ padding:9px 8px;text-align:center;transition:border-color .2s,box-shadow .2s}
+.domino-opponent.active{border-color:#2ee66b;box-shadow:0 0 0 2px #2ee66b66,0 0 18px #2ee66b44}
+.domino-opponent.domino-pulse{animation:dominoPulse .9s ease}
+.domino-opponent .person{justify-content:center;font-size:13px;font-weight:700}
+.domino-backs{display:flex;justify-content:center;align-items:flex-end;min-height:52px;padding-left:12px}
+.domino-mini-back{display:block;width:26px;height:50px;margin-left:-12px;
+ transform:rotate(calc((var(--bi) - 2) * 4deg));filter:drop-shadow(0 4px 6px #0009)}
+.domino-count{font-size:13px;color:#d8d2ff}
+.domino-badge{color:#ffd60a;animation:dominoShout .7s ease}
+.domino-viewctl .detailbtn{min-height:44px}
+.domino-scene{perspective:950px;overflow:visible;padding:22px 4px 30px;touch-action:pan-y}
+.domino-scene.view-2d{padding:8px 0 14px}
+.domino-table{display:grid;gap:8px;margin:10px auto 4px;max-width:640px;
+ padding:16px 12px 12px;border-radius:22px;transform-style:preserve-3d;
+ transition:transform .35s ease;
+ background:radial-gradient(ellipse at 50% 38%,#1d7a4d,#14532d 58%,#0b3d20);
+ border:2px solid #ffffff2e;
+ box-shadow:inset 0 0 0 6px #00000022,inset 0 14px 34px #00000055,0 12px 28px #0009}
+.domino-table.view-3d{box-shadow:inset 0 0 0 6px #00000022,inset 0 14px 34px #00000055,
+ 0 24px 0 -10px #14082e,0 38px 36px #000d}
+.domino-table.view-2d{box-shadow:inset 0 0 0 6px #00000022,0 6px 14px #0008}
+.domino-chain{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;
+ gap:6px;min-height:118px;padding:8px 2px}
+.domino-chain-tile{display:block;filter:drop-shadow(0 6px 8px #000a)}
+.domino-table.view-3d .domino-chain-tile{transform:translateZ(14px);
+ filter:drop-shadow(0 12px 10px #000b)}
+.domino-chain-tile.just-placed{animation:dominoPlaced .85s cubic-bezier(.2,.9,.3,1.2)}
+.domino-end{display:grid;justify-items:center;align-content:center;gap:4px;
+ min-width:64px;min-height:64px;padding:8px 10px;border-radius:16px;
+ border:2px dashed #ffffff55;background:#00000030;color:#eafff2;
+ font-family:inherit;font-size:13px;font-weight:900;cursor:pointer;
+ -webkit-tap-highlight-color:transparent;touch-action:manipulation;
+ transition:transform .15s ease,box-shadow .15s ease,border-color .15s ease}
+.domino-end:disabled{cursor:default;opacity:.75}
+.domino-end.can{border-color:#ffffffaa}
+.domino-end.fits{border:2px solid #2ee66b;background:#2ee66b30;color:#fff;
+ box-shadow:0 0 0 2px #2ee66b66,0 0 20px #2ee66bcc;
+ animation:dominoEndGlow 1s ease-in-out infinite alternate}
+.domino-end.fits:hover,.domino-end.fits:focus-visible{transform:scale(1.07);outline:none}
+.domino-end-pip{display:grid;place-items:center;width:30px;height:30px;
+ border-radius:50%;border:2px solid #fff;color:#fff;font-size:15px;font-weight:900;
+ text-shadow:0 1px 3px #000c;box-shadow:0 4px 9px #0009}
+.domino-end-center{min-width:min(260px,86%);min-height:76px}
+.domino-boneyard-wrap{display:flex;align-items:center;justify-content:flex-end;gap:10px}
+.domino-boneyard{position:relative;width:44px;height:76px;background:transparent;
+ border:0;padding:0;font-family:inherit;color:#fff;cursor:pointer;
+ -webkit-tap-highlight-color:transparent;touch-action:manipulation}
+.domino-stack{position:absolute;inset:0}
+.domino-stack .domino-back{position:absolute;inset:0}
+.domino-stack .domino-back:nth-child(1){transform:translate(-5px,4px) rotate(-5deg)}
+.domino-stack .domino-back:nth-child(2){transform:translate(4px,2px) rotate(4deg)}
+.domino-boneyard.can .domino-stack{animation:dominoDrawGlow 1.15s ease-in-out infinite alternate}
+.domino-boneyard:not(:disabled):hover,.domino-boneyard:not(:disabled):focus-visible{outline:none}
+.domino-boneyard:not(:disabled):hover .domino-stack,
+.domino-boneyard:not(:disabled):focus-visible .domino-stack{transform:translateY(-5px) scale(1.05)}
+.domino-boneyard:disabled{cursor:default;opacity:1}
+.domino-pile-count{position:absolute;right:-12px;top:-10px;z-index:3;min-width:30px;
+ padding:4px 7px;border-radius:999px;background:#17102e;border:2px solid #fff;
+ font-size:13px;font-weight:900;box-shadow:0 4px 10px #0009}
+.domino-pile-label{font-size:13px;font-weight:800;color:#eafff2;text-shadow:0 1px 3px #0009}
+.domino-ends-info{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:2px 0 6px}
+.domino-ends-info span{background:#ffffff10;border:1px solid #ffffff26;
+ border-radius:999px;padding:5px 12px;font-size:13px;color:#d8d2ff}
+.domino-ends-info strong{color:#ffd60a}
+.domino-shout{margin:8px 0 2px;text-align:center;font-size:22px;font-weight:900;
+ color:#ffd60a;text-shadow:0 2px 10px #0009;animation:dominoShout .7s ease}
+.domino-hand-head{margin:10px 0 0;text-align:center;font-size:15px}
+.domino-legal-hint{color:#2ee66b;font-weight:800}
+.domino-hand{display:flex;flex-wrap:wrap;justify-content:center;align-items:flex-end;
+ gap:9px;padding:24px 6px 12px;min-height:138px}
+.domino-handtile{position:relative;flex:0 0 auto;width:clamp(46px,13vw,58px);
+ aspect-ratio:1/2;background:transparent;border:0;padding:0;cursor:pointer;
+ font-family:inherit;-webkit-tap-highlight-color:transparent;touch-action:manipulation;
+ transition:transform .2s ease,filter .2s ease;
+ filter:drop-shadow(0 8px 10px #000a)}
+.domino-handtile .domino-tile{position:absolute;inset:0;width:100%;height:100%}
+.domino-handtile:disabled{cursor:default;
+ filter:brightness(.7) saturate(.72) drop-shadow(0 8px 10px #000a)}
+.domino-handtile.legal{transform:translateY(-13px);
+ filter:drop-shadow(0 0 10px #2ee66b) drop-shadow(0 12px 12px #000a)}
+.domino-handtile.legal .domino-tile{box-shadow:inset 0 0 0 3px #2ee66b,
+ inset 0 -6px 0 #00000030,0 0 18px #2ee66bcc}
+.domino-handtile.legal:hover,.domino-handtile.legal:focus-visible{
+ transform:translateY(-24px) scale(1.07);z-index:5;outline:none}
+.domino-handtile.selected{transform:translateY(-30px) scale(1.1);z-index:6}
+.domino-handtile.selected .domino-tile{box-shadow:inset 0 0 0 3px #ffd60a,
+ inset 0 -6px 0 #00000030,0 0 22px #ffd60acc}
+.domino-handtile.drawn .domino-tile{box-shadow:inset 0 0 0 3px #ffd60a,0 0 16px #ffd60a99}
+.domino-handtile.just-drawn{animation:dominoDrawn .85s cubic-bezier(.2,.9,.3,1.15)}
+.domino-actions{justify-content:center}
+/* Echter Stein: Elfenbein, Punkte, Linie + Stift, Tiefe unten. */
+.domino-tile{position:relative;display:flex;width:66px;height:34px;
+ border-radius:7px;border:1px solid #00000045;color:#17102e;
+ background:linear-gradient(155deg,#ffffff,#f3efe4 58%,#e2d9c2);
+ box-shadow:inset 0 0 0 2px #ffffff,inset 0 -6px 0 #00000030,
+ inset 0 -10px 14px #00000018,0 3px 6px #0008}
+.domino-tile.vert{flex-direction:column;width:34px;height:66px}
+.domino-tile.unknown{display:grid;place-items:center;font-weight:900}
+.domino-half{position:relative;flex:1 1 0;display:block}
+.domino-half i{position:absolute;width:21%;aspect-ratio:1;border-radius:50%;
+ transform:translate(-50%,-50%);
+ box-shadow:inset 0 -2px 3px #0007,inset 0 2px 2px #ffffff90,0 1px 2px #0006}
+.domino-tile.vert .domino-half i{width:23%}
+.domino-divider{position:relative;flex:0 0 2px;background:#17102e55;border-radius:2px}
+.domino-tile.horiz .domino-divider{margin:4px 0}
+.domino-tile.vert .domino-divider{margin:0 4px}
+.domino-pin{position:absolute;left:50%;top:50%;width:7px;height:7px;border-radius:50%;
+ transform:translate(-50%,-50%);
+ background:radial-gradient(circle at 35% 30%,#ffe9a3,#c99700 62%,#7a5b00);
+ box-shadow:0 1px 3px #000a}
+.domino-back{position:relative;display:block;width:100%;height:100%;
+ border-radius:7px;border:1.5px solid #ffffff88;overflow:hidden;
+ background:repeating-linear-gradient(45deg,#2255ff 0 7px,#7b2bff 7px 14px,#17102e 14px 21px);
+ box-shadow:inset 0 0 0 3px #ffffff33,inset 0 -6px 0 #00000055,0 3px 6px #0008}
+.domino-back-mark{position:absolute;inset:0;display:flex;align-items:center;
+ justify-content:center;font-size:20px;color:#fff;text-shadow:0 2px 5px #000c}
+.domino-mini-back .domino-back-mark{font-size:14px}
+.pv-domino{display:grid;justify-items:center;gap:10px;width:min(360px,100%);
+ padding:12px 8px;border-radius:18px;
+ background:radial-gradient(ellipse at 50% 38%,#1d7a4d,#14532d 58%,#0b3d20);
+ border:2px solid #ffffff2e}
+.pv-domino-chain,.pv-domino-hand{display:flex;flex-wrap:wrap;align-items:center;
+ justify-content:center;gap:6px}
+.pv-domino .domino-tile.horiz{width:58px;height:30px}
+.pv-domino .domino-tile.vert{width:30px;height:58px}
+.pv-domino-hand .domino-back{width:30px;height:58px}
+@keyframes dominoPlaced{0%{transform:translateY(-52px) rotate(-12deg) scale(1.16);opacity:.3}
+ 55%{transform:translateY(4px) rotate(3deg) scale(1.03);opacity:1}
+ 100%{transform:translateY(0) rotate(0) scale(1)}}
+@keyframes dominoDrawn{0%{transform:translateY(-70px) scale(.78);opacity:0}
+ 60%{opacity:1}100%{transform:translateY(0) scale(1)}}
+@keyframes dominoPulse{0%,100%{box-shadow:0 0 0 0 #9d4edd00}
+ 35%{box-shadow:0 0 0 3px #9d4edd,0 0 22px #9d4edd;transform:translateY(-4px)}}
+@keyframes dominoShout{0%{transform:scale(.6);opacity:0}
+ 55%{transform:scale(1.14);opacity:1}100%{transform:scale(1)}}
+@keyframes dominoDrawGlow{from{filter:drop-shadow(0 0 3px #2ee66b88)}
+ to{filter:drop-shadow(0 0 15px #2ee66b)}}
+@keyframes dominoEndGlow{from{box-shadow:0 0 0 2px #2ee66b55,0 0 8px #2ee66b88}
+ to{box-shadow:0 0 0 3px #2ee66b,0 0 24px #2ee66b}}
+@media(max-width:430px){
+ .domino-chain-tile .domino-tile.horiz{width:56px;height:29px}
+ .domino-chain-tile .domino-tile.vert{width:29px;height:56px}
+ .domino-opponent{flex-basis:118px}
+ .domino-hand{min-height:126px;padding-top:20px}
+ .domino-end{min-width:56px;min-height:58px}
+}
+@media(prefers-reduced-motion:reduce){
+ .domino-table,.domino-handtile,.domino-opponent,.domino-end{transition:none}
+ .domino-chain-tile.just-placed,.domino-handtile.just-drawn,
+ .domino-opponent.domino-pulse,.domino-shout,.domino-badge,
+ .domino-end.fits,.domino-boneyard.can .domino-stack{animation:none}
+}
+@media print{
+ .domino-actions,.domino-viewctl{display:none!important}
+ .domino-table{background:#fff;border-color:#999;box-shadow:none;transform:none!important}
+}
