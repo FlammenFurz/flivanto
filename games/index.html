@@ -3,73 +3,26 @@
 <title>Flivanto Spiele-Raum</title>
 <link rel="stylesheet" href="games.css">
 </head><body>
-<!-- Snapshot 44/45: Eigener Spiele-Raum mit allen 57 Multiplayer-Spielen.
-     Katalog kommt aus ../live/games.js (dieselbe Quelle wie im Live,
-     exakt gleiche Namen/IDs). Ehrlich: Gespielt wird im Live – der Host
-     startet, Gäste spielen mit, Zuschauer sehen zu. Keine Einzelspieler-,
-     Fake-Spieler- oder Fake-Punkte-Anzeige hier. Karten zeigen Kurzregel,
-     "Regeln" öffnet Details mit Vorschau und ehrlicher Einschränkung.
-     Snapshot 47 (KI3, 171-180): Mehrwort-Suche mit Lösch-Knopf,
-     Sortierung, Spielerzahl-Filter, Favoriten nur auf diesem Gerät,
-     Detail-Navigation, Live-Stand aktualisierbar, ehrlicher
-     Katalog-Fehlerzustand statt toter Knöpfe.
-     Snapshot 48 (KI3, 221-230): Katalog streng validiert, Suche
-     findet Umlaut-Schreibweisen + Einschränkungen, Favoriten ohne
-     Duplikate, Deep-Link #spiel=<id>, Detail-Position + Pfeiltasten,
-     aktive Filter sichtbar + Reset, Kopieren mit Fallback, neue
-     Vorschauen, Live-Fehler behält letzten echten Stand, Druck.
-     Snapshot 49 (KI5, 341-350): Suche mit Satzzeichen + Synonymen
-     und Relevanz, genaue Spielerzahl „Wir sind …“, Favoriten
-     zuerst + alle löschen (zwei Tipps), 4 neue Vorschauen,
-     ähnliche Spiele, Deep-Link reagiert auf Hash-Wechsel,
-     Regeln vorlesen (wenn das Gerät es kann), Mobil/Druck.
-     Snapshot 50 (KI3, 421-430 + Raum ohne Live): alle 57 per
-     Skript getestet, 4 neue Vorschauen, Link teilen, kaputter
-     Katalog ohne Karten. Neu: Raum ohne Stream erstellen /
-     per Code beitreten, Warteraum, Zuschauer-Modus, Spiel-Chat
-     und KI-Mitspieler als Füller (Name z. B. „Bot Tim“, Platz
-     von echtem Spieler übernehmbar, Punkte/Zustand bleiben,
-     Stärke Standard = normal wie ein normaler Spieler).
-     Ehrlich: Echte Räume mit anderen Menschen brauchen den
-     Server (Endpoints im Bericht); ohne Server-Antwort zeigt
-     die Seite das offen und bietet nur den lokalen KI-Test
-     auf diesem Gerät an – keine Fake-Menschen.
-     Snapshot 51 (KI3, 521-530): öffentliche Räume-Liste +
-     Beitritt per Raum, Sichtbarkeit/Titel/Spielerzahl beim
-     Erstellen, Code exakt wie Server (6 Zeichen, Link-Paste),
-     ehrliche Fehler je Server-Code, Warteraum mit freien
-     Plätzen + Host-Bot-Steuerung, Zuschauer-Wechsel, Chat
-     mit Cursor (auch über 100 Nachrichten), Bots immer
-     Bot Tim/Bot Lisa … (KI), Bot-Platz-Übernahme mit
-     ehrlichem Ergebnis, letzter Raum wieder öffenbar,
-     Poll-Fehler als veralteter Stand markiert.
-     Snapshot 52 (KI3, 621-630 + 3D): echte Spielbretter mit
-     3D-Ansicht (ziehen/Slider/Zoom), bewegbare Figuren antippen/
-     ziehen, jeder wuerfelt selbst am Zug (3D-Wuerfel, Bot
-     wuerfelt sichtbar selbst, Ergebnis vom Server), Animationen
-     fuer Ziehen/Schlagen/Karten/Gewinnen, Revanche-Raum.
-     Snapshot 53 (KI4, 731-740): Profilbilder bei Spielern,
-     Zuschauern, Rangliste, Gewinner und Chat (Bots immer
-     Roboter-Zeichen statt Foto, klar Bot Tim/Lisa + (KI)),
-     3D-Bretter/Wuerfel geprueft und repariert.
-     Snapshot 54 (KI3, 821-830): echtes Muehle-Brett (drei
-     Quadrate), Schach/Dame/Muehle Figuren ziehen, letzter Zug
-     + Schlagen-Animation, Vier-gewinnt-Spaltenvorschau, Ludo
-     Farb-Basen/Zielgeraden + Schlagen-Flug, eigener Wurf rollt
-     sofort (Zahl vom Server), Zug-Banner (Bot wuerfelt/zieht
-     selbst), 3D-Presets/Pinch/Doppeltipp, Karten hochziehen,
-     Chat-Schnellnachrichten, Selbsttest aller 57, Podium. -->
+<!-- Snapshot 55 (KI1, 901-910): Spiele-Raum geleert. Hats:
+     Spiele komplett neu erstellen und erst mal alle loeschen
+     bis auf das bearbeitete. Hier gibt es NUR Mensch aergere
+     dich nicht (Server-Typ ludo) als echtes Kreuzbrett:
+     4 Haeuser in den Ecken, 40 Lauf-Felder, Zielreihen zur
+     Mitte, grosse Figuren, jeder wuerfelt selbst (Bot Tim/
+     Bot Lisa sichtbar selbst), Ergebnis/Zuege vom Server.
+     Alle anderen 56 Spiele sind aus Liste, Suche, Kategorien
+     und Raum-Auswahl entfernt - keine Platzhalter. Zaehler: 1. -->
 <main>
  <button type="button" class="back" id="backHome">← Home</button>
  <p class="hello">🎮 Spiele-Raum</p>
- <h1>57 Spiele für dein <span class="grad">Live</span></h1>
- <p class="sub">Alle 57 Spiele gehen im Live <strong>oder ohne Stream im Raum</strong>: Raum erstellen, Code teilen, andere treten bei – mit Spiel-Chat. Fehlen Mitspieler, füllt auf Wunsch die KI auf. Tippe auf „Regeln“ für die Kurz-Erklärung.</p>
- <p class="hint">🧊 <strong>Echte Spielbretter in 3D:</strong> Ludo, Schach, Dame, Mühle, Vier gewinnt, Tic-Tac-Toe, Memory und Sudoku als Brett, Karten als Tisch, Würfel als 3D-Würfel. Brett ziehen oder Slider = drehen/neigen/zoomen. Figuren antippen oder ziehen (Schach/Dame/Mühle/Ludo), Karten hochziehen, mögliche Felder und letzter Zug leuchten. Ansicht: Presets, zwei Finger zoomen, Doppeltipp setzt zurück. <strong>Jeder würfelt selbst, wenn er dran ist</strong> – Würfel antippen/ziehen; Bot Tim/Bot Lisa würfelt bei seinem Zug selbst sichtbar mit Animation. Ergebnis und Züge kommen immer vom Server, kein Fake.</p>
+ <h1>Mensch ärgere dich <span class="grad">nicht</span></h1>
+ <p class="sub"><strong>1 Spiel</strong> im Spiele-Raum: Mensch ärgere dich nicht für 2–4 Spieler – im Live <strong>oder ohne Stream im Raum</strong>: Raum erstellen, Code teilen, andere treten bei, mit Spiel-Chat. Fehlen Mitspieler, füllt auf Wunsch die KI auf (Bot Tim/Bot Lisa). Alle anderen Spiele sind erst mal gelöscht und kommen erst wieder rein, wenn sie einzeln fertig neu gebaut sind.</p>
+ <p class="hint">🎲 <strong>Echtes Kreuzbrett:</strong> 4 Häuser in den Ecken (Rot, Blau, Grün, Gelb), 40 Felder Laufstrecke als Kreuz, farbige Einstiegsfelder und Zielreihen zur Mitte. Figur antippen – das Zielfeld leuchtet – oder Figur direkt ziehen. Brett ziehen oder Slider = drehen/neigen/zoomen, zwei Finger zoomen, Doppeltipp setzt die Ansicht zurück. <strong>Jeder würfelt selbst, wenn er dran ist</strong> – Würfel antippen/ziehen; Bot Tim/Bot Lisa würfelt bei seinem Zug selbst sichtbar mit Animation. Ergebnis und Züge kommen immer vom Server, kein Fake.</p>
  <p class="hint">👥 Echte Menschen erkennst du am Namen, KI-Mitspieler heißen immer 🤖 z. B. „Bot Tim“ oder „Bot Lisa“ – keine Fake-Menschen. Kommst du in einen Raum, kannst du den Platz eines Bots übernehmen (Knopf am Platz), Punkte und Spielstand des Platzes bleiben und das Spiel läuft weiter. KI-Stärke ist Standard <strong>normal</strong> wie ein normaler Spieler (leicht wählbar, Standard normal, keine überstarke KI). 🏆 Punkte und Rangliste gibt es nur echt im laufenden Spiel. Echte Spieler zeigen ihr Profilbild (wenn sie eins haben), Zuschauer auch – Bots haben nie ein Foto, sondern immer das Roboter-Zeichen 🤖.</p>
  <noscript><p class="hint">⚠️ Bitte JavaScript aktivieren – sonst gehen Spiele-Raum, Suche und Regeln hier nicht.</p></noscript>
  <section class="roompanel" id="roomPanel" aria-label="Spiele-Raum ohne Live">
   <h2>🎮 Raum ohne Live</h2>
-  <p class="roomhint">Spiel wählen, Raum erstellen und den Code teilen – oder einem öffentlichen Raum / per Code beitreten. Zuschauer-Modus: zusehen und chatten, nicht mitspielen. Echte Räume laufen über den Server und brauchen eine Anmeldung; geht etwas nicht, steht der echte Grund hier. Unten geht auch ein lokaler KI-Test nur auf diesem Gerät.</p>
+  <p class="roomhint">Raum erstellen und den Code teilen – oder einem öffentlichen Raum / per Code beitreten. Zuschauer-Modus: zusehen und chatten, nicht mitspielen. Echte Räume laufen über den Server und brauchen eine Anmeldung; geht etwas nicht, steht der echte Grund hier. </p>
   <div class="roomgrid">
    <label>Spiel
     <select id="roomGame" aria-label="Spiel für den Raum"></select>
@@ -163,57 +116,25 @@
    </div>
    <p class="roomhint" id="chatCount" role="status"></p>
   </div>
-  <details class="localtest">
-   <summary>🤖 Lokal gegen KI testen (nur dieses Gerät)</summary>
-   <p class="roomhint">Geht sofort ohne Server und ohne andere Menschen: Du gegen eine klar gekennzeichnete KI, Stärke wie oben gewählt (Standard normal). Punkte zählen nur hier auf dem Gerät und werden nicht gespeichert. Oder als Zuschauer KI gegen KI ansehen.</p>
-   <div class="roombtns">
-    <button type="button" class="detailbtn" data-local="rps">✊ Stein-Schere-Papier</button>
-    <button type="button" class="detailbtn" data-local="dice">🎲 Würfel-Duell</button>
-    <button type="button" class="detailbtn" data-local="guess">🔢 Zahlen raten</button>
-    <button type="button" class="detailbtn" data-local="spectate">👁 KI gegen KI zusehen</button>
-   </div>
-   <div class="localarea" id="localArea" aria-live="polite"></div>
-   <div class="chatlog" id="localChat" aria-label="Lokaler Chat Verlauf"></div>
-   <div class="chatrow">
-    <input id="localChatInput" type="text" placeholder="Chat (nur hier, KI antwortet als KI) …" aria-label="Lokale Chat-Nachricht" maxlength="300" enterkeyhint="send">
-    <button type="button" class="detailbtn" id="localChatSend">Senden</button>
-   </div>
-  </details>
  </section>
  <p class="statusrow"><span class="statusline" id="liveStatus" role="status" aria-live="polite">Echter Live-Stand wird geladen …</span>
   <button type="button" class="chip" id="refreshLive">↻ Live-Stand aktualisieren</button></p>
  <div class="tools">
   <div class="searchwrap">
-   <input id="gameSearch" type="search" placeholder="Spiel suchen (mehrere Wörter gehen)" aria-label="Spiel suchen" autocomplete="off" enterkeyhint="search">
+   <input id="gameSearch" type="search" placeholder="Mensch ärgere dich nicht suchen" aria-label="Spiel suchen" autocomplete="off" enterkeyhint="search">
    <button type="button" id="clearSearch" aria-label="Suche löschen" hidden>✕</button>
   </div>
   <div class="chips" id="catChips" role="group" aria-label="Spielkategorie"></div>
-  <div class="chips" id="sizeChips" role="group" aria-label="Spielerzahl"></div>
-  <div class="sortrow">
-   <label for="gameSort">Sortieren</label>
-   <select id="gameSort">
-    <option value="catalog">Katalog-Reihenfolge</option>
-    <option value="name">Name A–Z</option>
-    <option value="maxdesc">Meiste Spieler zuerst</option>
-    <option value="maxasc">Wenigste Spieler zuerst</option>
-    <option value="favfirst">Favoriten zuerst</option>
-   </select>
-   <label for="playerCount">Wir sind</label>
-   <select id="playerCount" aria-label="Genaue Spielerzahl: nur Spiele, die mit so vielen Spielern gehen"></select>
-   <button type="button" class="chip" id="favToggle" aria-pressed="false">☆ Favoriten (0)</button>
-  </div>
-  <p class="favhint">⭐ Favoriten werden nur auf diesem Gerät gespeichert – kein Konto, keine Punkte.
-   <button type="button" class="chip" id="clearFavs" hidden>🗑 Alle Favoriten löschen</button></p>
   <p class="filterrow"><span id="activeFilters" role="status" aria-live="polite"></span>
    <button type="button" class="chip" id="resetFilters" hidden>✕ Filter zurücksetzen</button></p>
  </div>
  <p class="count" id="gameCount" role="status" aria-live="polite"></p>
- <p class="filterrow"><button type="button" class="chip" id="selfTest57">🧪 Alle 57 Spiele prüfen (auf diesem Gerät)</button>
+ <p class="filterrow"><button type="button" class="chip" id="selfTest">🧪 Spiel + Kreuzbrett prüfen (auf diesem Gerät)</button>
   <span id="selfTestResult" role="status" aria-live="polite"></span></p>
  <section class="detail" id="gameDetail" hidden role="region" aria-label="Spiel-Details"></section>
  <div class="grid" id="gameGrid"></div>
- <p class="empty" id="gameEmpty" hidden><span id="emptyText">Kein Spiel gefunden. Suche oder Kategorie ändern.</span><br>
-  <button type="button" class="back" id="resetSearch">Alle 57 Spiele anzeigen</button>
+ <p class="empty" id="gameEmpty" hidden><span id="emptyText">Kein Spiel gefunden. Hier gibt es aktuell nur Mensch ärgere dich nicht.</span><br>
+  <button type="button" class="back" id="resetSearch">Mensch ärgere dich nicht anzeigen</button>
   <button type="button" class="back" id="reloadCatalog" hidden>Seite neu laden</button></p>
  <button type="button" class="back bottom" id="backHome2">← Zurück zu Home</button>
 </main>
