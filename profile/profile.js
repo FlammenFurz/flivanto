@@ -595,6 +595,22 @@
      Weiter echt: PATCH /me/profile, GET /friends,
      GET /me/profile-videos, POST /me/videos/pin (max. 3),
      GET/DELETE /youtube/saved. Keine Fake-Daten. */
+  /* Snapshot 75 (2961-2963): Echo eines fremden/kaputten Kontos ist
+     kein Erfolgsbeweis - username in Antwort/profile/user muss,
+     wenn vorhanden, der eigene sein (Schreibweise egal, kaputter
+     Typ = Widerspruch). Ohne username entscheidet das Fach-Echo. */
+  function echoForeignAccount(data) {
+    var own = strVal(state.me && state.me.username).trim().toLowerCase();
+    return [data, data && data.profile, data && data.user].some(
+      function (o) {
+        if (!o || typeof o !== 'object' || !('username' in o)) {
+          return false;
+        }
+        return typeof o.username !== 'string' ||
+          !o.username.trim() || !own ||
+          o.username.trim().toLowerCase() !== own;
+      });
+  }
   function safeImgUrl(v) {
     if (typeof v !== 'string' || !v) return null;
     /* Backend darf das Bild als Pfad, https-URL oder data_url liefern. */
@@ -629,7 +645,7 @@
       var iHostOk = iLabels.length >= 2 && iLabels.every(function (l) {
         return /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(l);
       }) && /^([a-z]{2,}|xn--[a-z0-9-]+)$/.test(iLabels[iLabels.length - 1]) &&
-        !/\.(local|internal|localhost|invalid|test|example)$/
+        !/\.(local|internal|localhost|invalid|test|example|onion|alt|corp|home|lan|intranet|localdomain)$/
           .test(iu.hostname.toLowerCase()) &&
         !/\.home\.arpa$/.test(iu.hostname.toLowerCase());
       return iu.protocol === 'https:' && iHostOk &&
@@ -684,7 +700,7 @@
           /* Snapshot 69 (2363): .example/.home.arpa lehnt das
              Backend ab - Vorschau darf kein ✓ zeigen, das beim
              Speichern die ganze Liste scheitern laesst. */
-          /\.(local|internal|localhost|invalid|test|example)$/.test(host) ||
+          /\.(local|internal|localhost|invalid|test|example|onion|alt|corp|home|lan|intranet|localdomain)$/.test(host) ||
           host === 'home.arpa' || /\.home\.arpa$/.test(host)) return null;
       /* Snapshot 70 (2463): normalisierte href (Punycode/%-Kodierung)
          darf die Eingabe-Grenze nicht sprengen - das Backend lehnt
@@ -1366,18 +1382,14 @@
         /* Snapshot 68 (2261/2262): ALLE vorhandenen Echo-Felder
            muessen dieselbe eigene URL sein - ein widersprechendes
            Zweit-Echo (alt/null/fremd) ist kein Erfolgsbeweis. */
-        var echoRaw = [], echoForeign = false;
+        var echoRaw = [];
+        /* Snapshot 74 (2861) + 75 (2962): fremdes/kaputtes
+           Konto-Echo ist kein Beweis, auch mit eigener URL. */
+        var echoForeign = echoForeignAccount(data);
         [data, data && data.profile, data && data.user].forEach(
           function (o) {
-            if (o && typeof o === 'object') {
-              /* Snapshot 74 (2861): Echo eines fremden Kontos
-                 (username widerspricht dem eigenen) ist kein
-                 Beweis, auch mit eigener Bild-URL darin. */
-              if (typeof o.username === 'string' && o.username.trim() &&
-                  state.me && o.username !== strVal(state.me.username)) {
-                echoForeign = true;
-              }
-              if (key in o) echoRaw.push(o[key]);
+            if (o && typeof o === 'object' && key in o) {
+              echoRaw.push(o[key]);
             }
           });
         var echoUrls = echoRaw.map(safeImgUrl).filter(Boolean);
@@ -1456,17 +1468,14 @@
         /* Snapshot 64 (1817): ALLE vorhandenen Echo-Felder pruefen -
            data.avatar_url=null bei gleichzeitig altem
            profile.avatar_url ist kein Entfernt-Beweis. */
-        var echoes = [], rmForeign = false;
+        var echoes = [];
+        /* Snapshot 74 (2862) + 75 (2962): fremdes/kaputtes
+           Konto-Echo beweist kein Entfernen des eigenen Bilds. */
+        var rmForeign = echoForeignAccount(data);
         [data, data && data.profile, data && data.user].forEach(
           function (o) {
-            if (o && typeof o === 'object') {
-              /* Snapshot 74 (2862): Entfernt-Echo eines fremden
-                 Kontos beweist nichts fuer das eigene Bild. */
-              if (typeof o.username === 'string' && o.username.trim() &&
-                  state.me && o.username !== strVal(state.me.username)) {
-                rmForeign = true;
-              }
-              if (imgKey in o) echoes.push(o[imgKey]);
+            if (o && typeof o === 'object' && imgKey in o) {
+              echoes.push(o[imgKey]);
             }
           });
         if (rmForeign || !echoes.length) {
@@ -2047,6 +2056,11 @@
         .then(function (data) {
           /* Snapshot 68 (2263): alle Echo-Quellen (auch user.*)
              pruefen - widersprechende Liste ist kein Erfolg. */
+          /* Snapshot 75 (2961): Links-Echo eines fremden/kaputten
+             Kontos ist kein Speicher-Beweis fuer eigene Links. */
+          if (echoForeignAccount(data)) {
+            throw new Error('Server hat die Links nicht bestätigt.');
+          }
           var savedLists = (data ? [data.profile_links, data.links,
             data.profile && data.profile.profile_links,
             data.profile && data.profile.links,
@@ -2517,6 +2531,18 @@
   function spendable(cur) {
     var w = walletState.wallet || {};
     var bal = balVal(cur === 'coins' ? w.coins : w.diamonds);
+    /* Snapshot 75 (2964): kaputte Wallet-Waehrung darf den echten
+       eigenen Katalog-Stand nicht verdecken - sonst zeigt die
+       Tausch-Vorschau 'unbekannt' und Max geht nicht, obwohl der
+       Stand bekannt ist. Floor wird unten weiter abgezogen. */
+    if (bal == null && typeof shopState !== 'undefined' &&
+        shopState.catalog && shopState.catalog.wallet &&
+        shopState.catalog._owner ===
+          strVal(state.me && state.me.username).toLowerCase()) {
+      bal = balVal(cur === 'coins'
+        ? shopState.catalog.wallet.coins
+        : shopState.catalog.wallet.diamonds);
+    }
     if (bal == null) return null;
     var floor = floorProtected() ? WALLET_FLOOR[cur] : 0;
     return Math.max(0, bal - floor);
@@ -2805,7 +2831,8 @@
               (sentDir === 'coins_to_diamonds' ? -sentAmt : sentGot) &&
             intVal(r.diamonds_delta) ===
               (sentDir === 'coins_to_diamonds' ? sentGot : -sentAmt);
-          if (!exEchoOk || !walletEchoOk(r.wallet) ||
+          if (echoForeignAccount(r) || !exEchoOk ||
+              !walletEchoOk(r.wallet) ||
               (isMainAdminName() && !walletFloorOk(r.wallet))) {
             dir.disabled = false; amt.disabled = false;
             body.querySelectorAll('[data-ex-quick],#flv-ex-swap')
@@ -2868,6 +2895,11 @@
         (typeof shopState !== 'undefined' && shopState.buying)) {
         walletState.reloadAfterBusy = true; return;
       }
+      /* Snapshot 75 (2963): Wallet eines fremden Kontos nie als
+         eigenen Stand zeigen (Floor/MAX wuerde ihn schoenen). */
+      if (echoForeignAccount(r)) {
+        throw new Error('Wallet konnte nicht geladen werden.');
+      }
       if (walletObj(r.wallet)) renderWallet(r.wallet);
       else throw new Error('Wallet konnte nicht geladen werden.');
     }).catch(function (e) {
@@ -2888,6 +2920,13 @@
       var b = $('#flv-wallet-retry');
       if (b) b.addEventListener('click', loadWallet);
     });
+  }
+  /* Snapshot 75 (2966): Server-Text darf keinen Echtgeld-Kauf
+     versprechen (auch SEPA/Klarna/Dollar/Schreibvarianten) -
+     Echtgeld ist ehrlich aus, Kauf nur Coins/Diamanten. */
+  function realMoneyText(v) {
+    return /pay\s*-?\s*pal|stripe|echtgeld|kredit\s*-?\s*karte|apple\s*pay|google\s*pay|sepa|lastschrift|klarna|bank\s*(ueber|über)weisung|vorkasse|\$|€|\b(euro|usd|dollar)\b/i
+      .test(strVal(v));
   }
   var TX_LABEL = { exchange: '🔁 Tausch', admin_adjust: '🛡️ Admin-Anpassung',
     live_gift: '🎁 Geschenk im Live', live_gift_sent: '🎁 Geschenk im Live gesendet',
@@ -2990,7 +3029,9 @@
             strVal(t.kind) + ' ' + strVal(t.detail) + ' ' +
             strVal(t.created_at) + ' ' + tid2).toLowerCase()) +
           '"><span>' +
-          esc((strVal(t.title) ? t.title : txLabel(t.kind)) + (strVal(t.detail) &&
+          esc((strVal(t.title) && !realMoneyText(t.title)
+              ? t.title : txLabel(t.kind)) +
+            (strVal(t.detail) && !realMoneyText(t.detail) &&
             t.detail !== strVal(t.title)
             ? ' · ' + t.detail.replace(/_/g, ' ') : '')) +
           (meta.length ? '<br><small>' + esc(meta.join(' · ')) + '</small>' : '') +
@@ -3082,8 +3123,10 @@
         /* Snapshot 61 (1566): Diamanten nur ganze positive Zahl. */
         var val = validPrice(g.diamonds)
           ? ' · +' + fmtNum(intVal(g.diamonds)) + ' 💎' : '';
+        /* Snapshot 75 (2965): jede Zeile ehrlich als Live-Geschenk. */
         return '<div class="flv-kv"><span>' + esc(strVal(g.icon) || '🎁') + ' ' +
-          esc(strVal(g.name) || 'Geschenk') + (from ? ' von @' + esc(from) : '') +
+          esc(strVal(g.name) || 'Geschenk') + ' (im Live erhalten)' +
+          (from ? ' von @' + esc(from) : '') +
           esc(val) +
           '</span><b>' + esc(fmtDate(g.created_at).split(',')[0] || '–') +
           '</b></div>';
@@ -3125,14 +3168,24 @@
     };
     var fields = [i && i.category, i && i.effect_status,
       i && i.effect, i && i.type, i && i.kind,
-      i && i.grant_type].map(norm);
+      i && i.grant_type, i && i.context, i && i.placement,
+      i && i.surface, i && i.availability].map(norm);
+    /* Snapshot 75 (2965): Gift-Flag/Tags sind auch Live-only. */
+    if (i && (flagTrue(i.is_gift) || flagTrue(i.gift) ||
+        flagTrue(i.live_only) || flagTrue(i.send_in_live) ||
+        flagTrue(i.live_gift))) return true;
+    if (i && Array.isArray(i.tags) && i.tags.some(function (t) {
+      return /(^|_)(gift|gifts|geschenk|geschenke|live_only)(_|$)/
+        .test(norm(t));
+    })) return true;
     var giftField = fields.some(function (f) {
       return f === 'live_only' || f === 'gift_only' ||
         /(^|_)(gift|gifts|geschenk|geschenke)(_|$)/.test(f);
     });
     return giftField ||
-      /^(gift|gifts|geschenk|live_gift|live_gifts)[-_]/i
-        .test(strVal(i && i.id).trim());
+      /^(gift|gifts|geschenk|live_gift|live_gifts)([-_]|\d|$)/i
+        .test(strVal(i && i.id).trim()) ||
+      /^livegift/i.test(strVal(i && i.id).trim());
   }
   function shopItemHtml(item) {
     var btns = '', tooDear = false;
@@ -3151,7 +3204,12 @@
       (floorProtected() ? ' – dein geschütztes Mindestguthaben bleibt stehen.' : '.') + '</p>';
     return '<div class="flv-shop-item"><div class="flv-shop-head"><span>' +
       esc(strVal(item.icon) || '🛒') + ' <b>' +
-      esc(strVal(item.name) || (typeof item.id === 'string' ? item.id : String(intVal(item.id)))) + '</b></span>' +
+      /* Snapshot 75 (2966): Artikelname mit Echtgeld-Versprechen
+         wird nicht gezeigt (Kauf nur Coins/Diamanten). */
+      esc(strVal(item.name) && !realMoneyText(item.name)
+        ? item.name
+        : (typeof item.id === 'string' && !realMoneyText(item.id)
+          ? item.id : 'Artikel')) + '</b></span>' +
       /* Snapshot 58 (1268): Dauer/Gutschrift nur als echte positive
          ganze Zahl - 'false'/negativ/kaputt ist keine Angabe. */
       (validPrice(item.duration_days) ? '<span class="flv-note">' +
@@ -3159,9 +3217,7 @@
       /* Snapshot 74 (2866): Server-Beschreibung darf keinen
          Echtgeld-Kauf versprechen (PayPal/Stripe/Euro) - hier
          wird nur mit Coins/Diamanten gekauft, Text faellt weg. */
-      (strVal(item.description) &&
-        !/paypal|stripe|echtgeld|kreditkarte|apple\s*pay|google\s*pay|€|\beuro\b/i
-          .test(item.description)
+      (strVal(item.description) && !realMoneyText(item.description)
         ? '<p class="flv-note">' + esc(item.description) + '</p>' : '') +
       ((item.grant_type === 'coins' || item.grant_type === 'diamonds') &&
         validPrice(item.grant_amount)
@@ -3290,7 +3346,10 @@
        abgelaufen zugleich zeigen. */
     var seenInv = {};
     var invAll = arrOf(data.inventory).filter(function (i) {
-      return idKey(i.item_id) != null;
+      /* Snapshot 75 (2965): Live-Geschenke sind kein Inventar. */
+      var it0 = allItems.filter(function (x) {
+        return String(x.id) === String(i.item_id); })[0];
+      return idKey(i.item_id) != null && !(it0 && isLiveGiftItem(it0));
     }).sort(function (a, b) {
       return (isActive(b) ? 1 : 0) - (isActive(a) ? 1 : 0);
     }).filter(function (i) {
@@ -3303,8 +3362,9 @@
     var nameOf = function (id) {
       var it = allItems.filter(function (i) { return String(i.id) === String(id); })[0];
       return it ? ((strVal(it.icon) + ' ' +
-        (strVal(it.name) || (typeof it.id === 'string' ? it.id
-          : String(intVal(it.id))))).trim())
+        (strVal(it.name) && !realMoneyText(it.name) ? it.name
+          : (typeof it.id === 'string' && !realMoneyText(it.id)
+            ? it.id : 'Artikel'))).trim())
         : (strVal(id) || (intVal(id) != null ? String(intVal(id)) : 'Artikel'));
     };
     var topup = (data.topup && typeof data.topup === 'object') ? data.topup : {};
@@ -3394,8 +3454,9 @@
           '" data-shop-cat="' + esc(c.id) + '"' +
           (shopState.buying ? ' disabled' : '') + '>' +
           esc(strVal(c.icon)) + ' ' +
-          esc(strVal(c.label) || (typeof c.id === 'string' ? c.id
-            : String(intVal(c.id)))) +
+          esc(strVal(c.label) && !realMoneyText(c.label) ? c.label
+            : (typeof c.id === 'string' && !realMoneyText(c.id) ? c.id
+            : 'Kategorie')) +
           '</button>';
       }).join('') + '</div>' +
       (inv.length ? '<h3>Deine aktiven Artikel</h3>' + inv.map(function (i) {
@@ -3461,6 +3522,15 @@
         if (walletState.exchanging) {
           return toast('Bitte kurz warten – ein Tausch läuft gerade.');
         }
+        /* Snapshot 75 (2963): kein Parallel-Kauf und kein Kauf aus
+           einem Katalog des vorigen Kontos (Konto-Wechsel). */
+        if (shopState.buying) {
+          return toast('Bitte kurz warten – ein Kauf läuft gerade.');
+        }
+        if (!shopState.catalog || shopState.catalog._owner !==
+            strVal(state.me && state.me.username).toLowerCase()) {
+          return toast('Shop bitte neu laden.');
+        }
         var item = (shopState.catalog.items || []).filter(function (i) {
           return String(i.id) === b.getAttribute('data-buy'); })[0];
         if (!item) return;
@@ -3482,7 +3552,7 @@
             (floorProtected()
               ? ' – dein geschütztes Mindestguthaben bleibt stehen.' : '.'));
         }
-        if (!confirm((strVal(item.name) || (typeof item.id === 'string' ? item.id : String(intVal(item.id)))) + ' für ' + fmtNum(intVal(price)) + ' ' +
+        if (!confirm((strVal(item.name) && !realMoneyText(item.name) ? item.name : 'Artikel') + ' für ' + fmtNum(intVal(price)) + ' ' +
             (cur === 'coins' ? 'Coins' : 'Diamanten') + ' kaufen?')) return;
         var sig = item.id + ':' + cur;
         if (!shopState.buyKeys[sig]) shopState.buyKeys[sig] = idemKey('shop');
@@ -3543,7 +3613,8 @@
                   (/Z|[+-]\d\d:?\d\d$/.test(x.expires_at) ? '' : 'Z'));
                 return isFinite(expT) && expT > Date.now();
               }));
-            if (!walletEchoOk(r.wallet) || !itemEchoOk || !paidOk ||
+            if (echoForeignAccount(r) || !walletEchoOk(r.wallet) ||
+                !itemEchoOk || !paidOk ||
                 !grantOk || !invOk ||
                 (isMainAdminName() && !walletFloorOk(r.wallet))) {
               toast('⚠️ Server hat den Kauf nicht bestätigt – bitte Shop/Guthaben neu laden und prüfen.');
@@ -3556,7 +3627,8 @@
             }
             delete shopState.buyKeys[sig];
             toast(flagTrue(r.already_purchased) ? 'Kauf war schon gebucht – nicht doppelt.'
-              : 'Gekauft: ' + (strVal(item.name) || (typeof item.id === 'string' ? item.id : String(intVal(item.id)))));
+              : 'Gekauft: ' + (strVal(item.name) &&
+                  !realMoneyText(item.name) ? item.name : 'Artikel'));
             renderWallet(r.wallet, { booked: true }); /* 2864 */
             if (walletState.reloadAfterBusy) {
               walletState.reloadAfterBusy = false;
@@ -3621,7 +3693,8 @@
       }
       /* 2869: Konto-Wechsel waehrend des Ladens - alter Katalog
          (Inventar/Guthaben) darf nicht ins neue Konto leaken. */
-      if (owner !== strVal(state.me && state.me.username).toLowerCase()) {
+      if (owner !== strVal(state.me && state.me.username).toLowerCase() ||
+          echoForeignAccount(r)) {
         return;
       }
       r._owner = owner;
@@ -4176,6 +4249,9 @@
   var adminState = { adjustKeys: {}, overviewSeq: 0, mainIds: {},
     busyIds: {} }; /* Snapshot 70 (2469): keine Parallel-Aktion je Nutzer */
   function loadAdminOverview() {
+    /* Snapshot 75 (2967): Admin nur MrFlammenfurz mit Rang -
+       auch beim Laden/Aktion erneut pruefen (Konto-Wechsel). */
+    if (!canAdmin(state.me)) return;
     var el = $('#flv-admin-overview'); if (!el) return;
     var seq = ++adminState.overviewSeq;
     api('/admin/overview').then(function (r) {
@@ -4297,6 +4373,7 @@
       '</div>';
   }
   function loadAdminUsers(body, me) {
+    if (!canAdmin(state.me) || !canAdmin(me)) return; /* 2967 */
     body.innerHTML =
       '<input class="flv-search" id="flv-admin-q" type="search" ' +
       'placeholder="🔎 Nutzer suchen …" autocomplete="off">' +
@@ -4386,6 +4463,7 @@
   function bindAdminUsers(list, me, reload) {
     list.querySelectorAll('[data-admin-act]').forEach(function (b) {
       b.addEventListener('click', function () {
+        if (!canAdmin(state.me)) return; /* 2967 */
         var wrap = b.closest('[data-admin-user]');
         var id = Number(wrap.getAttribute('data-admin-user'));
         var act = b.getAttribute('data-admin-act');
@@ -4528,6 +4606,7 @@
     });
   }
   function loadAdminReports(body) {
+    if (!canAdmin(state.me)) return; /* 2967 */
     var seq = accSeq(body);
     api('/moderation/reports').then(function (r) {
       if (accStale(body, seq)) return;
@@ -4563,6 +4642,7 @@
         : '<p class="flv-note">Keine offenen Meldungen. 👍</p>';
       body.querySelectorAll('[data-report-resolve]').forEach(function (b) {
         b.addEventListener('click', function () {
+          if (!canAdmin(state.me)) return; /* 2967 */
           var pair = body.querySelectorAll(
             '[data-report-resolve="' + b.getAttribute('data-report-resolve') + '"]');
           pair.forEach(function (x) { x.disabled = true; });
@@ -4594,6 +4674,7 @@
     }).catch(function (e) { if (!accStale(body, seq)) accFail(body, e); });
   }
   function loadAdminMod(body) {
+    if (!canAdmin(state.me)) return; /* 2967 */
     var seq = accSeq(body);
     api('/admin/moderation').then(function (r) {
       if (accStale(body, seq)) return;
@@ -4615,9 +4696,13 @@
           appeals = dedupeById(r.appeals);
       var isMainMod = function (uid, uname) {
         /* Snapshot 70 (2470): Schutz auch ueber die bekannte
-           Haupt-Admin-ID, falls der Name in der Zeile fehlt. */
+           Haupt-Admin-ID, falls der Name in der Zeile fehlt.
+           Snapshot 75 (2968): eigene Zeile ist der Haupt-Admin
+           (Panel sieht nur er), auch ohne Name/mainIds. */
         return strVal(uname).trim().toLowerCase() === 'mrflammenfurz' ||
-          (validId(uid) && !!adminState.mainIds[intVal(uid)]);
+          (validId(uid) && !!adminState.mainIds[intVal(uid)]) ||
+          (validId(uid) && state.me && validId(state.me.id) &&
+           intVal(uid) === intVal(state.me.id) && isMainAdminName());
       };
       var seen = {}, revokeBtn = function (uid, uname) {
         /* Snapshot 69 (2370): Haupt-Admin auch in der Mod-Liste
@@ -4674,6 +4759,7 @@
       };
       body.querySelectorAll('[data-mod-reject]').forEach(function (b) {
         b.addEventListener('click', function () {
+          if (!canAdmin(state.me)) return; /* 2967 */
           if (!confirm('Einspruch wirklich ablehnen? Verwarnungen/Sperre ' +
               'bleiben bestehen, der Nutzer kann neu Einspruch einlegen.')) return;
           /* Snapshot 69 (2369): Ablehnen+Aufheben nicht parallel. */
@@ -4699,6 +4785,7 @@
       });
       body.querySelectorAll('[data-mod-revoke]').forEach(function (b) {
         b.addEventListener('click', function () {
+          if (!canAdmin(state.me)) return; /* 2967 */
           if (!confirm('Verwarnungen/Sperre für diesen Nutzer aufheben? ' +
               'Der Haupt-Admin ist geschützt.')) return;
           var modBtns2 = lockModBtns();
@@ -4728,6 +4815,7 @@
     }).catch(function (e) { if (!accStale(body, seq)) accFail(body, e); });
   }
   function loadAdminAudit(body) {
+    if (!canAdmin(state.me)) return; /* 2967 */
     var seq = accSeq(body);
     api('/admin/audit').then(function (r) {
       if (accStale(body, seq)) return;
@@ -5628,12 +5716,12 @@
         { label: '👥 Freunde öffnen', view: 'friends' }],
       [/posteingang|aktivit|nachricht|chat/, 'Im Posteingang siehst du unter „Aktivität“, was passiert ist (z. B. neue Follower oder Likes). Unter „Nachrichten“ sind deine Match-Chats – die gibt es nur mit aktivem Dating und nach einem Match.',
         { label: '📥 Posteingang öffnen', view: 'inbox' }],
-      [/wallet|coins|diamant|shop|guthaben|tauschen|aufladen/, 'Deine Coins und Diamanten siehst du im Profil unter „Wallet“ – dort kannst du sie auch tauschen und im Shop mit Coins/Diamanten kaufen. Echtgeld-Aufladung ist noch nicht aktiviert, es wird nichts abgebucht. Geschenke gibt es nur im Live.',
+      [/wallet|coins|diamant|shop|guthaben|tauschen|aufladen|paypal|stripe|echtgeld|kreditkarte|sepa|klarna|geschenk/, 'Deine Coins und Diamanten siehst du im Profil unter „Wallet“ – dort kannst du sie auch tauschen und im Shop mit Coins/Diamanten kaufen. Echtgeld-Aufladung ist noch nicht aktiviert, es wird nichts abgebucht. Geschenke gibt es nur im Live.',
         { label: '👤 Profil / Wallet öffnen', view: 'profile' }],
       [/einstellung|passwort|sichtbarkeit|blockiert|abo|sitzung|gerät|daten export|konto löschen|deaktivieren/, 'Im Profil unter „Einstellungen“ stellst du Sichtbarkeit ein, siehst Konto-Status, Blockierte, Abos und angemeldete Geräte, änderst dein Passwort und kannst deine Daten exportieren.',
         { label: '⚙️ Einstellungen öffnen', view: 'profile' }],
       [/admin|moderator/, 'Einen Admin-Bereich sieht nur das geschützte Haupt-Admin-Konto mit Admin-Rang in seinem eigenen Profil – es gibt nur diesen einen Admin. Öffentlich ist kein Rang erkennbar – es gibt keine Admin-Abzeichen.', null],
-      [/profil|bio|stadt zeigen|profilbild|banner|highlight|beitrag/, 'In deinem Profil kannst du über „Profil bearbeiten“ Anzeigename, Bio, Interessen, Stadt-/Entfernungs-Anzeige, Profilbild und Banner (Avatar antippen oder „Profilbild einrichten“, fotografieren oder Bild wählen, Zuschnitt ziehen/zoomen/drehen, hochladen oder entfernen – gespeichert erst nach Server-Bestätigung) sowie bis zu 5 Links (nur https) ändern. Beiträge, Highlights (max. 3 angepinnt), Gelikt/Gemerkt und gemerkte YouTube-Videos stehen unter deinem Profil; Follower/Gefolgt antippen öffnet die echten Listen. Benutzername, Geburtstag und Stadt selbst sind fest.',
+      [/profil|bio|stadt zeigen|profilbild|banner|highlight|beitrag/, 'In deinem Profil kannst du über „Profil bearbeiten“ Anzeigename, Bio, Interessen, Stadt-/Entfernungs-Anzeige, Profilbild und Banner (Avatar antippen oder „Profilbild einrichten“, fotografieren oder Bild wählen, Zuschnitt ziehen/zoomen/drehen, hochladen oder entfernen – gespeichert erst nach Server-Bestätigung; das Bild wird lokal zugeschnitten/komprimiert, EXIF/GPS werden nicht mitgesendet) sowie bis zu 5 Links (nur https) ändern. Beiträge, Highlights (max. 3 angepinnt), Gelikt/Gemerkt und gemerkte YouTube-Videos stehen unter deinem Profil; Follower/Gefolgt antippen öffnet die echten Listen. Benutzername, Geburtstag und Stadt selbst sind fest.',
         { label: '👤 Profil öffnen', view: 'profile' }],
       [/standort|koordinaten|adresse|entfernung/, 'Deine genaue Adresse und deine Koordinaten werden nie gezeigt. Im Dating sehen andere nur deine Stadt und eine ungefähre Entfernung – und nur, wenn dein Dating aktiv ist.', null],
       [/melden|blockier|unmatch|match aufheben/, 'Ein Dating-Profil kannst du direkt auf der Karte melden oder blockieren. Einen Match hebst du im Chat über „•••“ auf, der Chat wird dann geschlossen.', null],
