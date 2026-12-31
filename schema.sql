@@ -594,3 +594,15 @@ CREATE TABLE IF NOT EXISTS moderation_strikes (id INTEGER PRIMARY KEY AUTOINCREM
 CREATE INDEX IF NOT EXISTS idx_mod_strike_user ON moderation_strikes(user_id,id DESC);
 CREATE TABLE IF NOT EXISTS moderation_events (id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER,category TEXT,action TEXT NOT NULL,source TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS moderation_appeals (id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,text TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'open',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,decided_at TEXT);
+
+-- Snapshot 47 (KI5): Indizes fuer Profil/Wallet/Shop/Admin-Abfragen,
+-- die bisher ohne passenden Index liefen (Buchungen gesendet,
+-- Geschenke gesendet, Truhen-Claims je Nutzer, Blockierte-Liste,
+-- offene Einsprueche). Nur Indizes, idempotent, keine Daten aendern,
+-- kein Guthaben senken, keine Nutzer erstellen.
+CREATE INDEX IF NOT EXISTS idx_live_gift_events_sender_applied ON live_gift_events(sender_id,applied,id DESC);
+CREATE INDEX IF NOT EXISTS idx_gift_events_sender_applied ON gift_events(sender_id,applied,id DESC);
+CREATE INDEX IF NOT EXISTS idx_live_treasure_claims_user ON live_treasure_claims(user_id,applied,created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_blocks_blocked ON blocks(blocked_id,blocker_id);
+CREATE INDEX IF NOT EXISTS idx_mod_appeals_status ON moderation_appeals(status,id DESC);
+CREATE INDEX IF NOT EXISTS idx_reports_open_id ON reports(status,id DESC);

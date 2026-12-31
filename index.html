@@ -209,6 +209,9 @@ nav button:focus-visible,#topbar button:focus-visible{outline:2px solid #22c8ff;
 #drawer .head h2{flex:1;min-width:0;margin:0}
 #drawer .head button{flex:0 0 auto;min-height:44px;padding:9px 14px;font-size:14px}
 #drawer .grid button.wide{grid-column:1/-1}
+/* Snapshot 47 (KI1, 156): Logo oben ist ein echter Home-Knopf, sieht aber
+   weiter wie die Wortmarke aus (kein Button-Kasten). */
+#topbar button.brand{background:none;color:#fff;border-radius:10px;padding:7px 4px;cursor:pointer}
 </style></head><body>
 <section id="gate">
  <div class="logo">🔥 Fli<b>vanto</b></div>
@@ -219,13 +222,13 @@ nav button:focus-visible,#topbar button:focus-visible{outline:2px solid #22c8ff;
    <button type="button" class="ghost" id="bLogin" aria-expanded="false" aria-controls="fLogin">Anmeldung</button>
   </div>
   <form id="fReg" aria-label="Registrierung">
-   <input name="display_name" placeholder="Name" autocomplete="name" required>
-   <input name="username" placeholder="Benutzername (3–30 Zeichen: Buchstaben, Zahlen, . _ -)" autocomplete="username" required>
+   <input name="display_name" placeholder="Name" autocomplete="name" maxlength="50" required>
+   <input name="username" placeholder="Benutzername (3–30 Zeichen: Buchstaben, Zahlen, . _ -)" autocomplete="username" minlength="3" maxlength="30" pattern="[A-Za-z0-9._-]{3,30}" title="3–30 Zeichen: Buchstaben, Zahlen, Punkt, Unterstrich, Bindestrich" required>
    <input name="email" type="email" placeholder="E-Mail" autocomplete="email" required>
    <label for="birthdate">Geburtstag (nur 18 bis 120 Jahre)</label>
    <input name="birthdate" id="birthdate" type="date" aria-label="Geburtstag" required>
-   <input value="Stadt wird automatisch ermittelt" readonly aria-label="Stadt automatisch">
-   <input name="password" type="password" placeholder="Passwort (mind. 8 Zeichen)" autocomplete="new-password" required>
+   <input value="Stadt wird automatisch ermittelt" readonly tabindex="-1" aria-label="Stadt wird automatisch ermittelt">
+   <input name="password" type="password" placeholder="Passwort (mind. 8 Zeichen)" autocomplete="new-password" minlength="8" maxlength="200" required>
    <label><input type="checkbox" name="human" required> Ich bin kein Roboter</label>
    <button class="primary">Registrierung abschließen</button>
   </form>
@@ -237,7 +240,7 @@ nav button:focus-visible,#topbar button:focus-visible{outline:2px solid #22c8ff;
    <button type="button" class="ghost" id="bForgot">Passwort vergessen?</button>
    <button type="button" class="ghost" id="bResend">Bestätigungs-E-Mail erneut senden</button>
   </form>
-  <div id="msg" role="status" aria-live="polite"></div>
+  <div id="msg" role="status" aria-live="polite" tabindex="-1"></div>
  </div>
 </section>
 <div id="authAnim" class="on blank" role="status" aria-live="polite" aria-hidden="false"><div class="box">
@@ -250,7 +253,7 @@ nav button:focus-visible,#topbar button:focus-visible{outline:2px solid #22c8ff;
 </div></div>
 <noscript><style>#authAnim{display:none!important}</style><p style="padding:16px;text-align:center">Bitte JavaScript aktivieren – sonst geht Flivanto hier nicht.</p></noscript>
 <main id="app">
- <header id="topbar"><button type="button" class="ghost" id="menuBtn" aria-label="Menü öffnen" aria-expanded="false" aria-controls="drawer">☰ Menü</button><div class="brand">🔥 Fli<b>vanto</b></div><button type="button" class="ghost" id="walletBtn">🪙 Wallet</button></header>
+ <header id="topbar"><button type="button" class="ghost" id="menuBtn" aria-label="Menü öffnen" aria-expanded="false" aria-controls="drawer">☰ Menü</button><button type="button" class="brand" id="brandBtn" aria-label="Flivanto – zu Home">🔥 Fli<b>vanto</b></button><button type="button" class="ghost" id="walletBtn">🪙 Wallet</button></header>
  <div id="frameBar" aria-hidden="true"><i></i></div>
  <iframe id="frame" title="Flivanto" allow="camera;microphone;display-capture;autoplay;fullscreen"></iframe>
  <nav id="nav" aria-label="Hauptnavigation">
@@ -282,15 +285,26 @@ nav button:focus-visible,#topbar button:focus-visible{outline:2px solid #22c8ff;
 <div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" aria-hidden="true"><div class="card"><h2 id="sheetTitle"></h2><div id="sheetBody"></div>
 <div class="actions"><button class="primary" id="sheetClose">Schließen</button></div></div></div>
 <script>
-const VERSION='2026.12.31-42';
+const VERSION='2026.12.31-43';
 const $=s=>document.querySelector(s);
 async function api(path,body){
- const r=await fetch(path,{method:body?'POST':'GET',credentials:'same-origin',
-  headers:{'content-type':'application/json','x-flivanto-csrf':'1'},
-  body:body?JSON.stringify(body):undefined});
- let d={};try{d=await r.json()}catch(e){}
- if(!r.ok)throw new Error(d.error||'Gerade nicht möglich. Bitte erneut versuchen.');
- return d;
+ // Snapshot 47 (151): nie endlos haengen (Formular bliebe fuer immer
+ // gesperrt) – nach 15 s ehrlicher Abbruch statt endlosem "laeuft ...".
+ const c=new AbortController(),t=setTimeout(()=>c.abort(),15000);
+ try{
+  const r=await fetch(path,{method:body?'POST':'GET',credentials:'same-origin',
+   headers:{'content-type':'application/json','x-flivanto-csrf':'1'},
+   body:body?JSON.stringify(body):undefined,signal:c.signal});
+  let d={};try{d=await r.json()}catch(e){}
+  if(!r.ok)throw new Error(d.error||'Gerade nicht möglich. Bitte erneut versuchen.');
+  return d;
+ }catch(e){
+  if(e&&e.name==='AbortError')
+   throw new Error('Zeitüberschreitung – bitte Verbindung prüfen und erneut versuchen.');
+  if(e instanceof TypeError)
+   throw new Error('Keine Verbindung – bitte erneut versuchen.');
+  throw e;
+ }finally{clearTimeout(t)}
 }
 
 const esc=v=>String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -309,7 +323,8 @@ const authAnim={el:$('#authAnim'),status:$('#authStatus'),hint:$('#authHint'),
   this.status.textContent='Willkommen!';
   this.hint.textContent=(user&&user.username?'@'+user.username+' · ':'')+'Schön, dass du da bist';
   $('#bootActions').classList.remove('on')},
- problem(){this.el.className='on problem';this.el.setAttribute('aria-hidden','false');
+ problem(){$('#bootNext').disabled=false;$('#bootRetry').disabled=false;
+  this.el.className='on problem';this.el.setAttribute('aria-hidden','false');
   this.status.textContent='Etwas ging nicht.';
   this.hint.textContent='Bitte versuch es noch einmal.';
   $('#bootActions').classList.add('on')},
@@ -321,6 +336,8 @@ function showApp(){$('#gate').style.display='none';$('#app').style.display='flex
 function setImmersive(on){document.body.classList.toggle('immersive-live',!!on)}
 $('#frame').addEventListener('load',()=>{setImmersive(false);frameBarDone();syncNavFromFrame()});
 function showForm(which,focus=true){$('#msg').textContent='';
+ // Passwoerter beim Wechsel Reg<->Login nicht stehen lassen.
+ document.querySelectorAll('#gate input[type=password]').forEach(x=>x.value='');
  const reg=which==='reg';
  $('#fReg').classList.toggle('on',reg);$('#fLogin').classList.toggle('on',!reg);
  $('#bReg').setAttribute('aria-expanded',String(reg));
@@ -342,8 +359,12 @@ $('#fReg').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);
  try{await api('/api/register',{display_name:String(f.get('display_name')||'').trim(),
   username:String(f.get('username')||'').trim(),email:String(f.get('email')||'').trim(),
   birthdate:f.get('birthdate'),password:f.get('password'),human:f.get('human')==='on'});
-  e.target.querySelector('[name=password]').value='';
+  const email=String(f.get('email')||'').trim();
+  // Direkt zur Anmeldung (E-Mail schon eingetragen), statt das
+  // Registrierungsformular ein zweites Mal abschickbar stehen zu lassen.
+  showForm('login',false);$('#fLogin [name=login]').value=email;
   $('#msg').textContent='Fast geschafft! Bitte bestätige den Link in deiner E-Mail – dann kommst du direkt in die App.';
+  $('#msg').focus({preventScroll:true});
  }catch(err){$('#msg').textContent=err.message}finally{busy(e.target,false)}};
 $('#fLogin').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);busy(e.target,true);
  $('#msg').textContent='Anmelden …';
@@ -369,6 +390,16 @@ document.querySelectorAll('#nav button').forEach(b=>b.onclick=()=>go(b.dataset.s
 addEventListener('message',e=>{
  if(e.origin!==location.origin||e.source!==$('#frame').contentWindow)return;
  if(e.data&&e.data.type==='flivanto:live-immersive'){setImmersive(e.data.on);return;}
+ if(e.data==='flivanto:session-expired'){
+  // Snapshot 47 (159): Home meldet abgelaufene Anmeldung (401) – ehrlich
+  // zur Anmeldung statt App mit toten Bereichen stehen zu lassen.
+  if($('#app').style.display!=='flex')return;
+  currentUser=null;setImmersive(false);closeDrawer();closeSheet();
+  $('#app').style.display='none';$('#gate').style.display='';
+  $('#frame').removeAttribute('src');setNavActive('home');
+  showForm('login',false);
+  $('#msg').textContent='Anmeldung abgelaufen. Bitte melde dich erneut an.';
+  $('#bLogin').focus({preventScroll:true});return}
  if(e.data==='flivanto:open-live')go('live/index.html');
  if(e.data==='flivanto:open-games')go('games/index.html');
  const view=e.data&&e.data.type==='flivanto:open-profile'?e.data.view:null;
@@ -454,7 +485,10 @@ async function boot(afterLogin,loginUser){
   bootRunning=false;
   if(authLost||!user){currentUser=null;authAnim.stop();showForm('login',false);
    $('#msg').textContent='Bitte melde dich erneut an.';return}
+  let finishing=false;
   const finish=async()=>{
+   if(finishing)return;finishing=true;
+   $('#bootNext').disabled=true;$('#bootRetry').disabled=true;
    currentUser=user;$('#mAdminMod').hidden=!user.can_admin;
    authAnim.welcome(user);showApp();
    if(unseenWarning)setTimeout(()=>openMod(),1600);
@@ -469,7 +503,9 @@ async function boot(afterLogin,loginUser){
  }catch(e){
   bootRunning=false;
   if(user){authAnim.problem();
-   $('#bootNext').onclick=async()=>{currentUser=user;
+   let finishing=false;
+   $('#bootNext').onclick=async()=>{if(finishing)return;finishing=true;
+    $('#bootNext').disabled=true;$('#bootRetry').disabled=true;currentUser=user;
     $('#mAdminMod').hidden=!user.can_admin;
     authAnim.welcome(user);showApp();
     await new Promise(r=>setTimeout(r,1400));authAnim.stop()};
@@ -501,6 +537,8 @@ function frameBarStart(){const b=$('#frameBar');clearTimeout(frameBarTimer);
  b.classList.remove('done');b.classList.add('on');
  $('#frame').setAttribute('aria-busy','true');
  frameBarTimer=setTimeout(()=>{if(!framePending)return;frameBarDone();
+  // Offenes Menue/Sheet (z. B. News) nicht ueberschreiben/stehlen.
+  if($('#sheet').classList.contains('on')||$('#drawer').classList.contains('on'))return;
   sheet('⚠️ Seite lädt nicht','<p>Der Bereich konnte gerade nicht geladen werden. '+
    'Bitte tippe unten noch einmal auf den Bereich oder prüfe deine Verbindung.</p>')},15000)}
 function frameBarDone(){const b=$('#frameBar');clearTimeout(frameBarTimer);framePending=false;
@@ -534,30 +572,42 @@ function closeDrawer(){const d=$('#drawer');
  $('#menuBtn').setAttribute('aria-expanded','false');
  if(hadFocus)$('#menuBtn').focus({preventScroll:true})}
 $('#menuBtn').onclick=openDrawer;
+$('#brandBtn').onclick=()=>go('feed/index.html');
 $('#drawerClose').onclick=closeDrawer;
 $('#drawer').onclick=e=>{if(e.target.id==='drawer')closeDrawer()};
 document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>go(b.dataset.go));
+let sheetSeq=0;
 function sheet(title,html){
  // Beim Aktualisieren eines offenen Sheets (z. B. "Lädt …" -> Inhalt)
- // den Ruecksprung-Fokus nicht auf den Schliessen-Knopf ueberschreiben.
- if(!$('#sheet').classList.contains('on'))lastFocus=document.activeElement;
+ // Ruecksprung-Fokus und aktuellen Fokus nicht ueberschreiben.
+ // Rueckgabe = Marke: asynchrone Ergebnisse duerfen nur schreiben,
+ // wenn ihre Marke noch gilt (Sheet nicht geschlossen/ersetzt).
+ const wasOn=$('#sheet').classList.contains('on');
+ if(!wasOn)lastFocus=document.activeElement;
  $('#sheetTitle').textContent=title;$('#sheetBody').innerHTML=html;
  const sh=$('#sheet');sh.classList.add('on');sh.setAttribute('aria-hidden','false');
- $('#sheetClose').focus({preventScroll:true})}
+ if(!wasOn)$('#sheetClose').focus({preventScroll:true});
+ return ++sheetSeq}
+function sheetStale(seq){return seq!==sheetSeq||!$('#sheet').classList.contains('on')}
 function closeSheet(){const sh=$('#sheet');
  if(!sh.classList.contains('on'))return;
+ sheetSeq++; // spaete Async-Ergebnisse oeffnen das Sheet nicht wieder
  sh.classList.remove('on');sh.setAttribute('aria-hidden','true');
- if(lastFocus&&lastFocus.focus)lastFocus.focus({preventScroll:true})}
+ // Fokus nur auf ein noch sichtbares Element zurueck, sonst Menue-Knopf.
+ const back=lastFocus&&lastFocus.isConnected&&lastFocus.getClientRects().length
+  ?lastFocus:($('#app').style.display==='flex'?$('#menuBtn'):null);
+ if(back&&back.focus)back.focus({preventScroll:true})}
 $('#sheetClose').onclick=closeSheet;
 $('#sheet').onclick=e=>{if(e.target.id==='sheet')closeSheet()};
 addEventListener('keydown',e=>{
- if(e.key==='Escape'){closeSheet();closeDrawer();return}
+ if(e.key==='Escape'){ // nur die oberste Ebene schliessen
+  if($('#sheet').classList.contains('on'))closeSheet();else closeDrawer();return}
  if(e.key!=='Tab')return;
  // Fokus bleibt im offenen Menue/Sheet (aria-modal), statt dahinter zu laufen.
  const box=$('#sheet').classList.contains('on')?$('#sheet')
   :$('#drawer').classList.contains('on')?$('#drawer'):null;
  if(!box)return;
- const els=[...box.querySelectorAll('button,input,[href]')]
+ const els=[...box.querySelectorAll('button,input,select,textarea,[href],[tabindex]:not([tabindex="-1"])')]
   .filter(x=>!x.disabled&&!x.hidden&&x.getClientRects().length);
  if(!els.length)return;
  const first=els[0],last=els[els.length-1];
@@ -569,10 +619,13 @@ function goSection(sec){closeDrawer();go('profile/index.html?view=profile&sectio
 $('#walletBtn').onclick=()=>goSection('wallet');
 $('#mWallet').onclick=()=>goSection('wallet');
 $('#mSettings').onclick=()=>goSection('settings');
+let modLoading=false;
 async function openMod(){
  /* Nur noch Auto-Popup bei neuer Verwarnung; Verwaltung steht im Profil. */
- sheet('⚠️ Konto-Status','<p>Lädt …</p>');
+ if(modLoading)return;modLoading=true;
+ const seq=sheet('⚠️ Konto-Status','<p>Lädt …</p>');
  try{const d=await api('/api/me/moderation');
+   if(sheetStale(seq))return;
    const unseen=(d.warnings||[]).filter(w=>!w.seen_at&&w.status==='active');
    sheet('⚠️ Konto-Status',`<div class="row"><span>Verwarnungen</span><b>${d.active_warnings||0} / 3</b></div>`+
     (d.suspension?`<p>🚫 Gesperrt${d.suspension.permanent?' dauerhaft':' bis '+new Date(d.suspension.until).toLocaleString('de-DE')}.</p>`:'<p>Keine Sperre.</p>')+
@@ -580,10 +633,14 @@ async function openMod(){
     `<p style="opacity:.8">Einspruch: kurz begründen, ein Admin prüft.</p><input id="appealText" placeholder="Einspruch …"><div class="actions"><button class="ghost" id="appealBtn">Einspruch senden</button></div>`);
    api('/api/me/moderation/ack',{}).catch(()=>{});
    $('#appealBtn').onclick=async()=>{try{const r=await api('/api/me/moderation/appeal',{text:$('#appealText').value});alert(r.message||'Gesendet.')}catch(e){alert(e.message)}};
- }catch(e){sheet('⚠️ Konto-Status','<p>'+esc(e.message)+'</p>')}}
+ }catch(e){if(!sheetStale(seq))sheet('⚠️ Konto-Status','<p>'+esc(e.message)+'</p>')}
+ finally{modLoading=false}}
 $('#mMod').onclick=()=>goSection('mod');
 $('#mAdminMod').onclick=()=>goSection('admin');
-async function checkUpdate(){sheet('🔄 Update','<p>Prüfe …</p>');
+let updateChecking=false;
+async function checkUpdate(){
+ if(updateChecking)return;updateChecking=true;
+ const seq=sheet('🔄 Update','<p>Prüfe …</p>');
  try{
   if(!('serviceWorker' in navigator))
    throw new Error('Auf diesem Gerät ist keine Update-Prüfung möglich.');
@@ -604,19 +661,22 @@ async function checkUpdate(){sheet('🔄 Update','<p>Prüfe …</p>');
     throw new Error('Die neue Version lädt noch. Bitte gleich noch einmal prüfen.');
    worker=r.waiting||worker;
   }
+  if(sheetStale(seq))return;
   if(worker)
    sheet('🔄 Update','<p>Eine neue Version wurde gefunden und ist bereit. '+
     'Die App startet gleich von selbst neu. Aktuell läuft Version <b>'+VERSION+'</b>.</p>');
   else
    sheet('🔄 Update','<p>Keine neue Version gefunden. Du hast Version <b>'+VERSION+'</b>.</p>');
- }catch(e){sheet('🔄 Update','<p>'+esc(e.message||'Prüfung gerade nicht möglich.')+'</p>')}}
+ }catch(e){if(!sheetStale(seq))sheet('🔄 Update','<p>'+esc(e.message||'Prüfung gerade nicht möglich.')+'</p>')}
+ finally{updateChecking=false}}
 
 // Snapshot 41: News-Feed mit echten Updates, neueste zuerst.
 // Snapshot 45: Aufgaben 51-100, fuenf KIs.
-// Snapshot 46 (KI1, Aufgaben 101-110): Eintrag -42 vorbereitet.
-// VERSION bleibt bis zur Integration -41 (Koordinator erhoeht sie und
-// ergaenzt hier die echten Punkte der anderen KIs vor dem Release).
 const NEWS=[
+ {date:'31.12.2026',version:'2026.12.31-43',title:'Aufgaben 151–200, ganze App geprüft',
+  removed:['Endlos hängende Anmeldung ohne Zeitlimit','Home-Stand, der nie aktualisiert wurde, und springende Home-Karten','Fake-Erfolg beim Entblocken ohne Blockierung','Nutzerzahl in der öffentlichen Status-Antwort'],
+  added:['Logo oben führt per Tipp zu Home, Home-Stand frisch mit Uhrzeit','Spiele-Raum: Sortierung, Spielerzahl-Filter, Favoriten, neue Vorschauen','Chatraum-Sperrgrund wird geprüft, Blockierung gilt auch für alte Einladungen','Abgelaufene Shop-Artikel mit Ablaufdatum sichtbar, ehrliche Gekürzt-Hinweise'],
+  fixed:['Live: Vorschau, Vollbild, Gäste bis 20, alle 71 Geschenke ehrlich','Alle 57 Spiele getestet, Suche und Detail-Navigation repariert','YouTube: Startzeit im Link, Suche und Merkliste ehrlich, Moderation strenger gegen Sex-Angebote','Dating/Postfach/Freunde ohne doppelte Karten und Zeilen','Profil/Wallet: Buchungen komplett, Bestätigungswort auch serverseitig, Haupt-Admin geschützt']},
  {date:'31.12.2026',version:'2026.12.31-42',title:'Aufgaben 101–150, ganze App geprüft',
   removed:['Überflüssiger App-Neustart bei der allerersten Installation','Menü ohne sichtbaren Schließen-Knopf','Veraltete Kniffel-Notiz im Spiele-Raum','Toter Abbuchungs-Code ohne Buchung'],
   added:['Sichtbarer ✕-Schließen-Knopf im Menü','Update-Prüfung auch beim Zurückkehren in die lange offene App','Spiele-Punkte-Rangliste im Live','Ehrliche Hinweise, wenn Listen gekürzt sind'],
@@ -662,8 +722,10 @@ $('#mUpdate').onclick=()=>{closeDrawer();checkUpdate()};
 $('#mLogout').onclick=async e=>{const b=e.currentTarget;b.disabled=true;
  try{await api('/api/logout',{});location.reload()}
  catch(err){b.disabled=false;closeDrawer();
-  sheet('🚪 Abmelden','<p>Abmelden ging gerade nicht: '+esc(err.message)+
-   '</p><p>Du bist noch angemeldet. Bitte versuch es noch einmal.</p>')}};
+  // Ehrlich: bei Netz-/Zeitfehler ist unbekannt, ob der Server schon
+  // abgemeldet hat – nicht behaupten "du bist noch angemeldet".
+  sheet('🚪 Abmelden','<p>Abmelden konnte nicht bestätigt werden: '+esc(err.message)+
+   '</p><p>Bitte versuch es noch einmal oder lade die App neu, um deinen Stand zu sehen.</p>')}};
 if('serviceWorker' in navigator){
  // Nur neu laden, wenn eine ALTE Version ersetzt wird. Bei der allerersten
  // Installation gab es vorher keinen Controller – ein Neustart wuerde nur
