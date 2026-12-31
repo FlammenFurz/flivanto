@@ -125,7 +125,8 @@ function act(a,v,el,b){
 function openSheet(t,html){document.getElementById('sheetTitle').textContent=t;document.getElementById('sheetBody').innerHTML=html;document.getElementById('sheet').classList.add('on')}
 document.getElementById('sheetX').onclick=()=>document.getElementById('sheet').classList.remove('on');
 let observer;
-function watch(){observer?.disconnect();observer=new IntersectionObserver(es=>es.forEach(e=>{const v=e.target.querySelector('video');if(!v)return;e.intersectionRatio>.65?v.play().catch(()=>{}):v.pause()}),{root:feed,threshold:[0,.65,1]});
+function setCurrentVideo(v){try{localStorage.setItem('flivantoCurrentVideo',JSON.stringify({id:v.id,title:v.title,description:v.desc,author:'Flivanto Beispiel',username:'flivanto-beispiel',tags:v.tags,category:v.cat,is_example:true}))}catch(e){}try{parent.postMessage({type:'flivanto:current-video',video:{id:v.id,title:v.title,description:v.desc,author:'Flivanto Beispiel',username:'flivanto-beispiel',tags:v.tags,category:v.cat,is_example:true}},'*')}catch(e){}}
+function watch(){observer?.disconnect();observer=new IntersectionObserver(es=>es.forEach(e=>{const v=e.target.querySelector('video');if(!v)return;if(e.intersectionRatio>.65){v.play().catch(()=>{});const item=EXAMPLES.find(x=>x.id===e.target.dataset.id);if(item)setCurrentVideo(item)}else v.pause()}),{root:feed,threshold:[0,.65,1]});
  feed.querySelectorAll('.card').forEach(c=>observer.observe(c))}
 function render(scrollTop=true){
  document.getElementById('discover').classList.toggle('on',tab==='discover');
