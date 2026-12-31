@@ -449,3 +449,109 @@ body.in-room .tools-menu{max-height:calc(100dvh - 150px)}
 .face-filter-box{margin-top:12px;text-align:left}
 .face-filter-box>span{display:block;font-size:12px;font-weight:800;color:var(--muted,#b9bcdf);margin-bottom:6px}
 .face-filter-menu{padding:2px 8px 10px}
+
+/* Snapshot 25: Live-Oberflaeche Handy-sicher.
+   Vollbild bleibt, Chat transparent unten links im Bild, Steuerung nur
+   kleine runde Symbole als schmale Spalte rechts, alles erreichbar:
+   Sheets haben jetzt einen Schliessen-Knopf, Chat-Verlauf ist scrollbar,
+   Safe-Area auf allen vier Seiten, Tastatur schiebt Chat/Steuerung hoch
+   (--kb aus live.js, nur wenn die WebView das Fenster nicht selbst
+   verkleinert), keine Ueberlappung Chat/Emoji <-> Symbol-Spalte. */
+:root{
+  --sat:env(safe-area-inset-top,0px);--sab:env(safe-area-inset-bottom,0px);
+  --sal:env(safe-area-inset-left,0px);--sar:env(safe-area-inset-right,0px);
+  --kb:0px;
+}
+button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{
+  outline:2px solid var(--blue);outline-offset:2px}
+
+/* Lobby: Safe-Area + Live-Start ohne Scrollen (Titel -> Start) */
+.live-app{padding-left:max(clamp(10px,2vw,28px),var(--sal));
+  padding-right:max(clamp(10px,2vw,28px),var(--sar));
+  padding-bottom:calc(34px + var(--sab))}
+.topbar{padding-top:calc(10px + var(--sat))}
+.quick-live{margin:18px 0 0}
+.hero-actions{margin-top:14px}
+@media(max-width:640px){
+  .live-app{padding-top:calc(8px + var(--sat))}
+  .topbar{padding-top:6px}
+  .hero{padding:12px 0 14px}
+  .eyebrow{font-size:12px;margin:0}
+  .hero h1{font-size:clamp(30px,9.5vw,42px);margin:6px 0}
+  .hero>p:not(.eyebrow):not(.quick-live){font-size:14.5px;line-height:1.45;margin:10px auto 0}
+  .quick-live{margin-top:14px;font-size:13.5px}
+  .hero-actions{gap:9px;margin-top:10px}
+  .title-field{width:100%}
+  .title-field input{min-height:52px;font-size:16px} /* 16px: kein Auto-Zoom auf iOS */
+  #startLiveBtn{flex:1 1 100%;min-height:56px;font-size:18px}
+  #refreshRoomsBtn{flex:1 1 auto;min-height:44px}
+  .feature-strip{margin-bottom:14px}
+}
+
+/* Vollbild-Kopf: Safe-Area links/rechts, Chips koennen schrumpfen */
+.stage-top{padding:calc(var(--sat) + 10px) calc(var(--sar) + 10px) 10px calc(var(--sal) + 10px)}
+.host-pill{max-width:100%}
+.host-meta{min-width:0}
+.stage-subrow{min-width:0}
+.rank-chip{flex:0 1 auto;min-width:0}
+.guest-req-chip{flex:0 1 auto;min-width:0}
+.guest-req-bar{left:calc(var(--sal) + 10px);right:calc(var(--sar) + 10px);top:calc(var(--sat) + 118px)}
+.stage-hint{left:calc(var(--sal) + 10px);top:calc(var(--sat) + 112px)}
+
+/* Chat unten links transparent; Liste scrollbar, nie unter der
+   Symbol-Spalte rechts (56px Reserve), Tastatur hebt alles an. */
+.live-chat-overlay{left:calc(var(--sal) + 10px);right:calc(var(--sar) + 10px);
+  bottom:calc(10px + var(--sab) + var(--kb))}
+.overlay-chat-list{pointer-events:auto;touch-action:pan-y;overscroll-behavior:contain;
+  width:min(64%,320px);max-width:calc(100% - 56px)}
+.emoji-picker{max-width:calc(100% - 56px)}
+body.in-room .control-dock{right:calc(var(--sar) + 8px);
+  bottom:calc(var(--sab) + var(--kb) + 62px)}
+body.in-room .tools-menu{max-height:calc(100dvh - var(--sat) - var(--sab) - var(--kb) - 140px);
+  max-width:calc(100vw - var(--sal) - var(--sar) - 66px)}
+body.in-room .toast{bottom:calc(var(--sab) + var(--kb) + 126px);
+  max-width:calc(100vw - var(--sal) - var(--sar) - 24px)}
+
+/* Sheets (Spiele/Battle/Geschenke/Gaeste/Rangliste): immer schliessbar,
+   nie hoeher als der freie Platz ueber der Eingabezeile. */
+.sheet-close{display:none}
+body.in-room .panel{left:calc(var(--sal) + 8px);right:calc(var(--sar) + 8px);
+  bottom:calc(var(--sab) + var(--kb) + 122px);
+  max-height:min(62dvh,calc(100dvh - var(--sat) - var(--sab) - var(--kb) - 150px))}
+body.in-room .panel .panel-head{position:sticky;top:-18px;z-index:2;
+  margin:-18px -18px 14px;padding:14px 18px 10px;
+  background:rgba(18,17,38,.97);border-radius:20px 20px 0 0}
+body.in-room .panel .panel-head h2{margin-right:auto;min-width:0}
+body.in-room .sheet-close{display:grid;place-items:center;flex:0 0 38px;
+  width:38px;height:38px;border-radius:50%;border:1px solid var(--line);
+  background:rgba(255,255,255,.08);color:#fff;font-size:22px;line-height:1}
+.gift-dialog{width:min(760px,calc(100vw - var(--sal) - var(--sar) - 24px));
+  max-height:calc(100dvh - var(--sat) - var(--sab) - 24px);overflow-y:auto}
+
+/* Schmale Handys: Eingabe bleibt tippbar, Symbole etwas kleiner */
+@media(max-width:400px){
+  .overlay-icon-btn{flex-basis:36px;width:36px;height:36px;font-size:16px}
+  .overlay-chat-form{gap:5px}
+  .overlay-input-wrap input{padding:0 40px 0 13px}
+  .host-pill{gap:6px;padding-right:5px}
+  .follow-btn{padding:7px 10px;font-size:12.5px}
+  .viewer-pill{padding:6px 9px;font-size:12px}
+  .close-live{width:36px;height:36px}
+  body.in-room .control{flex-basis:38px;width:38px;height:38px;font-size:17px}
+  body.in-room .overlay-chat-list{width:min(60%,260px);max-height:26dvh}
+}
+/* Querformat / wenig Hoehe: Spalte + Chat kompakter, nichts ragt raus */
+@media(max-height:500px){
+  body.in-room .controls{gap:6px}
+  body.in-room .control{flex-basis:34px;width:34px;height:34px;font-size:15px}
+  body.in-room .control-dock{bottom:calc(var(--sab) + var(--kb) + 56px)}
+  .overlay-chat-list{max-height:34dvh}
+  .stage-hint{display:none}
+  body.in-room .panel{max-height:calc(100dvh - var(--sat) - var(--sab) - var(--kb) - 140px)}
+}
+/* Snapshot 25b: Symbol-Spalte bleibt auch ueber offenem Sheet erreichbar
+   (Mikro/Kamera/Stopp nie verdeckt); Sheet-Inhalt haelt rechts Abstand,
+   damit nichts unter der Spalte liegt, Schliessen-Knopf inklusive. */
+body.in-room .control-dock{z-index:32}
+body.in-room .panel{padding:18px 62px 18px 18px}
+body.in-room .panel .panel-head{margin:-18px -62px 14px -18px;padding:14px 70px 10px 18px}
