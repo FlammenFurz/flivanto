@@ -392,3 +392,24 @@ img,video,canvas{max-width:100%}
 .flv-bubble-opt .flv-msg{overflow:hidden;text-overflow:ellipsis}
 @media(max-width:400px){.flv-tabs button{font-size:11.5px}
  .flv-card{padding:14px 12px}.flv-dbody{padding:13px 14px 14px}}
+
+/* Snapshot 26 (KI3): Chat-Kopf/Senden ohne Ueberlappung, klickbare
+   eigene Videos, Retry-Button, Dating-Formular auf schmalen Handys */
+.flv-chat-card .flv-person{gap:8px;flex-wrap:nowrap}
+.flv-chat-card .flv-person .who b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.flv-chat-card .flv-btn.sm{min-height:40px;padding:8px 11px;flex:0 0 auto}
+.flv-send{position:sticky;bottom:calc(8px + env(safe-area-inset-bottom));z-index:3;
+ padding:8px;border-radius:999px;background:rgba(10,10,32,.92);
+ border:1px solid var(--line);backdrop-filter:blur(8px)}
+.flv-send input{border:0;background:transparent}
+.flv-grid figure[data-own-video]{cursor:pointer}
+.flv-grid figure[data-own-video]:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.flv-grid figure[data-own-video]:active{opacity:.85}
+.flv-act .flv-row{margin-top:9px}
+.flv-act .flv-btn.sm{min-height:42px}
+@media(max-width:400px){
+ .flv-chat-card .flv-person{gap:6px}
+ .flv-chat-card .flv-ava.sm{width:38px;height:38px;font-size:16px}
+ .flv-chat-card .flv-btn.sm{padding:8px 9px}
+ .flv-msg{max-width:88%}
+}
