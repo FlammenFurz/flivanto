@@ -44,11 +44,13 @@ function buildFilters(){['#filterBar','#filterBarCam','#filterBarEdit'].forEach(
 
 /* ---------- Eigene Gesichtsfilter (face-filters.js) ----------
    Erkennung/Zeichnen nur auf diesem Gerät, keine Gesichtsdaten
-   hochladen/speichern. Overlay in der Kamera-Vorschau (object-fit:cover),
+   hochladen/speichern. Overlay in der Kamera-Vorschau (object-fit:contain
+   wie in create.css – Snapshot 27 KI4: vorher stand hier faelschlich
+   'cover', dadurch sass der Filter bei Nicht-9:16-Kameras daneben),
    in Aufnahme und Foto wird der Filter ins Bild eingebaut. */
 const faceCtrl=window.FlivantoFaceFilters?window.FlivantoFaceFilters.create({
  video:()=>$('#camVideo'),
- surfaces:[{parent:$('#cameraView .stage'),anchor:$('#cameraView .stage'),fit:'cover',mirror:false,
+ surfaces:[{parent:$('#cameraView .stage'),anchor:$('#cameraView .stage'),fit:'contain',mirror:false,
   visible:()=>!!state.stream&&!$('#cameraView').hidden}],
  onChange:(id,f)=>toast(id==='none'?'Gesichtsfilter aus.':'Gesichtsfilter: '+f.name)
 }):null;
