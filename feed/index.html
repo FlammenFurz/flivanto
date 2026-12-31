@@ -218,7 +218,12 @@ function newsFromHash(){if(location.hash!=='#news'||newsHashDone)return;
  newsHashDone=true;openNews()}
 addEventListener('hashchange',()=>{if(location.hash!=='#news')newsHashDone=false;newsFromHash()});
 newsFromHash();
-/* Snapshot 65 (1941/1943/1946-1949, KI5): Die YouTube-Karte zeigt
+/* Snapshot 67 (2147, KI5): veralteter Stopp fuer ein frueheres
+   Video loescht die Anzeige des inzwischen laufenden neuen nicht
+   mehr; ausstehende Loeschungen zaehlen auch in der Server-Liste
+   nicht mehr mit (entferntes Video stand sonst weiter in der
+   Merk-Zahl); kaputter Geraete-Stand faellt ehrlich weg statt die
+   ganze Zaehlung zu kippen. Snapshot 65: Die YouTube-Karte zeigt
    ehrlich, was gerade in Flivanto laeuft/pausiert/zu Ende ist
    (Titel von der Shell), die Merk-Zahl bleibt daneben stehen.
    Zustand nur von der Shell (gleiche Herkunft, Absender=Parent),
@@ -257,7 +262,11 @@ addEventListener('message',e=>{
     ?d.title.trim().slice(0,200):'YouTube-Video'),
    playing:d.playing===true,ended:d.ended===true};
   renderYtMeta()}
- else if(d.type==='flivanto:yt-stopped'){ytNow=null;renderYtMeta()}});
+ else if(d.type==='flivanto:yt-stopped'){
+  // 67: Stopp mit fremder Video-ID ist veraltet (neues Lied laeuft
+  // schon) - Anzeige bleibt. Ohne ID (Live/Session) raeumt er ab.
+  if(d.videoId&&ytNow&&d.videoId!==ytNow.id)return;
+  ytNow=null;renderYtMeta()}});
 askYtState();
 document.getElementById('cLive').onclick=()=>go('flivanto:open-live','../live/index.html#live');
 document.getElementById('cYt').onclick=()=>go('flivanto:open-youtube','../create/index.html#youtube');
@@ -461,11 +470,17 @@ async function loadStand(manual){
    // Snapshot 57 (KI5): offline nur auf diesem Geraet gemerkte
    // Videos (localOnly) zaehlen ehrlich mit, ausstehende
    // Loeschungen nicht. Server deckelt die Liste auf 200.
+   // 67 (2147): ausstehende Loeschungen (offline entfernt / moderiert)
+   // zaehlen nicht mit, auch wenn der Server sie noch listet - sonst
+   // stand ein entferntes Video weiter in der Merk-Zahl auf Home.
+   let pend=new Set();
+   try{const raw=JSON.parse(localStorage.getItem('flivantoYoutubePendingDelete')||'[]');
+    if(Array.isArray(raw))pend=new Set(raw.filter(id=>/^[A-Za-z0-9_-]{11}$/.test(id||'')))}catch(e){}
    const ids=new Set(d.saved.map(x=>x&&x.video_id)
-    .filter(id=>/^[A-Za-z0-9_-]{11}$/.test(id||'')));
+    .filter(id=>/^[A-Za-z0-9_-]{11}$/.test(id||'')&&!pend.has(id)));
    let localOnly=0;
-   try{const pend=new Set(JSON.parse(localStorage.getItem('flivantoYoutubePendingDelete')||'[]'));
-    (JSON.parse(localStorage.getItem('flivantoYoutubeSaved')||'[]')||[])
+   try{const local=JSON.parse(localStorage.getItem('flivantoYoutubeSaved')||'[]');
+    (Array.isArray(local)?local:[])
      .forEach(x=>{if(x&&x.localOnly&&/^[A-Za-z0-9_-]{11}$/.test(x.id||'')
        &&!pend.has(x.id)&&!ids.has(x.id)){ids.add(x.id);localOnly++}})}catch(e){}
    const n=ids.size;
@@ -492,6 +507,7 @@ async function loadStand(manual){
   $('homeStatus').setAttribute('aria-live','polite');
   $('homeStatus').removeAttribute('aria-busy');
   $('retryStand').hidden=true;setLeaving(true);setMyAvatar(null);setLiveHosts([]);
+  ytNow=null;setYtSavedMeta('');renderYtMeta(); // 67: kein „laeuft“ nach Session-Ende
   setPeopleStack('friendStack',[]);$('cDating').hidden=true;meta('datingMeta',''); // 51 (505), 54 (810)
   $('homeStatus').textContent=sessionText;
   if(parent!==window)parent.postMessage('flivanto:session-expired',location.origin);
