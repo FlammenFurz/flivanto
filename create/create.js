@@ -388,7 +388,16 @@ async function listDrafts(){show('draftsView');
    gemeldet (lokaler Fallback + Home-Anzeige raeumen ab),
    abgelehntes yt-play im Live meldet den Stopp zurueck.
    Regeln unveraendert: YT in Flivanto, Reiterwechsel laeuft
-   weiter, Live stoppt, kein Upload/keine Beispielvideos. */
+   weiter, Live stoppt, kein Upload/keine Beispielvideos.
+   Snapshot 66 (2041-2050, KI5): Home-/Shell-Zustand (yt-state
+   nach Reiterwechsel/Pause) loescht die bekannte Startzeit des
+   laufenden Videos nicht mehr (Startzeit-Sprung nach Mini-Pause
+   geht wieder), ein moderiertes (403) Video kommt per Konto-
+   Abgleich/Suche in dieser Sitzung nicht zurueck, der Fallback-
+   Hinweis verschwindet bei spaeter Mini-Ack, Pause-API pausiert
+   ehrlich nur den lokalen Embed statt Mini zu faken, und ein
+   Sync-Ueberhang ueber 200 (Konto voll + localOnly) wird nicht
+   still abgeschnitten. Regeln unveraendert. */
 const YT_CATS=[['🎵 Musik','Musik Hits'],['🔥 Hardtekk','Hardtekk Mix'],['🎮 Gaming','Gaming'],['🔴 Live','Live-Streams'],['😄 Comedy','Comedy'],['🎙 Podcasts','Podcasts'],['📰 Nachrichten','Nachrichten heute'],['🎬 Doku','Dokumentation']];
 let ytCurrent=null,ytShowAll=false,ytSearchSeq=0,ytLoadSeq=0,ytLoadPending=false,ytPlayingId=null,ytPlayingStart=null,ytMiniActive=false,ytMiniPaused=false,ytAckTimer=null,ytMiniTitle='';
 // Snapshot 53 (KI6): ytCurrentChecked nur nach Server-Pruefung true.
@@ -404,6 +413,10 @@ const ytCheckInFlight=new Map();let ytSearchInFlight=null;
 // als localOnly gemerkt werden - ein Karten-Objekt mit gleicher ID
 // wie das ungepruefte aktuelle Video umging die Pruefung sonst.
 const ytCheckedIds=new Set();let ytSaveGen=0,ytSyncAt=0;
+// Snapshot 66 (2048): in dieser Sitzung moderierte (403) Videos.
+// Ein Konto-Abgleich, der vor dem Block gestartet ist, oder eine
+// spaete Suche darf sie nicht wieder in Merkliste/Treffer holen.
+const ytBlockedIds=new Set();
 // Snapshot 53 (KI6): keine YT-Anfrage haengt ewig (Knopf bliebe
 // deaktiviert, Merken-Busy fuer immer). 12 s, dann ehrlicher Fehler.
 async function ytFetch(url,opts){const c=new AbortController();
@@ -483,6 +496,7 @@ function ytMiniAck(id){
   return}
  if(!ytPlayingId)return;
  clearTimeout(ytAckTimer);ytAckTimer=null;ytMiniActive=true;ytMiniPaused=false;
+ ytClearFallbackNotice(); // 66: spaete Ack = Hinweis war ueberholt
  if(ytCurrent&&ytCurrent.id===ytPlayingId)ytMiniTitle=ytCurrent.title||'';
  // Lokalen Fallback-Embed immer ersetzen (auch wenn inzwischen ein
  // anderes Video geladen ist), sonst Doppelton Mini + lokal.
@@ -501,8 +515,17 @@ function ytMiniStateFromShell(d){const id=d&&d.videoId;
  if(!/^[A-Za-z0-9_-]{11}$/.test(id||'')||d.ended){
   if(!id||!ytPlayingId||id===ytPlayingId)ytMiniStopped(id||null);return}
  clearTimeout(ytAckTimer);ytAckTimer=null;
- ytPlayingId=id;ytPlayingStart=null;ytMiniActive=true;ytMiniPaused=d.playing===false; // 62: Shell meldet keine Startzeit, also unbekannt statt geraten
- ytMiniTitle=typeof d.title==='string'?d.title.slice(0,200):''; // 65 (1947)
+ // 66 (2047): Zustand fuer DASSELBE laufende Video (Pause/Play-
+ // Broadcast, Reiterwechsel) darf die hier bekannte Startzeit
+ // nicht loeschen - sonst wurde ein ausdruecklicher Startzeit-
+ // Sprung nach Mini-Pause ignoriert (Shell ignoriert start bei
+ // gleichem Video). Nur ein fremdes Video ist unbekannt (62).
+ const sameId=id===ytPlayingId;
+ if(!sameId)ytPlayingStart=null;
+ ytPlayingId=id;ytMiniActive=true;ytMiniPaused=d.playing===false;
+ ytClearFallbackNotice();
+ ytMiniTitle=(typeof d.title==='string'&&d.title)?d.title.slice(0,200)
+  :(sameId?ytMiniTitle:''); // 65 (1947), 66: Titel nicht grundlos leeren
  // Snapshot 58 (1243): Mini laeuft = lokaler Embed muss weg, auch
  // wenn er ein anderes Video zeigt (sonst Doppelton).
  if(ytCurrent)ytShowThumb();else{const pl=$('#ytPlayer');if(pl)pl.innerHTML=''}
@@ -517,7 +540,20 @@ function ytMiniStopped(id,reason){
  if(id&&ytPlayingId&&id!==ytPlayingId)return;
  clearTimeout(ytAckTimer);ytAckTimer=null;ytPlayingId=null;ytMiniActive=false;ytMiniPaused=false;ytMiniTitle='';
  if(ytCurrent)ytShowThumb();ytSyncPlayUi()}
-function ytPauseLocal(){ytMiniAck(ytPlayingId)}
+// 66 (2050): Pause ehrlich - nur der lokale Embed kann hier
+// pausiert werden. Vorher tat ytMiniAck so, als haette der
+// Shell-Mini-Player uebernommen (Embed weg, Hinweis „laeuft im
+// Mini-Player“, Play ein toter Tipp), obwohl gar kein Mini lief.
+// Mini-Pause gehoert der Shell (Knopf unten), hier kein Fake.
+function ytPauseLocal(){const f=$('#ytPlayer iframe');
+ if(!ytPlayingId||ytMiniActive||ytAckTimer||!f||!f.contentWindow)return false;
+ try{f.contentWindow.postMessage(JSON.stringify(
+  {event:'command',func:'pauseVideo',args:[]}),
+  'https://www.youtube-nocookie.com')}catch(e){return false}
+ ytMiniPaused=true;ytSyncPlayUi();return true}
+function ytClearFallbackNotice(){const n=$('#ytNotice'),t=$('#ytNoticeText');
+ if(n&&t&&!n.hidden&&t.textContent.startsWith('Mini-Player nicht verfügbar'))
+  ytNotice('')}
 function ytNotice(msg,kind){const n=$('#ytNotice');if(!n)return;
  // Snapshot 61 (1544/1548): Generation am Funktionsobjekt, damit
  // eine noch laufende Suche/ein noch laufendes Laden erkennen
@@ -593,16 +629,21 @@ function ytRejectLink(raw){const msg=ytChannelOrPlaylist(raw)
 function ytSaved(){try{const l=JSON.parse(localStorage.getItem('flivantoYoutubeSaved')||'[]');
  if(!Array.isArray(l))return[];
  // Snapshot 47: doppelte IDs (z. B. alter/fehlerhafter Local-Stand)
- // nur einmal zeigen und zaehlen, Titel/Kanal begrenzen, max. 200
- // wie im Konto - sonst stimmt der Zaehler nicht und ein Tipp auf
- // 'Gemerkt' wirkt wie ein zweites Video.
+ // nur einmal zeigen und zaehlen, Titel/Kanal begrenzen - sonst
+ // stimmt der Zaehler nicht und ein Tipp auf 'Gemerkt' wirkt wie
+ // ein zweites Video. 66 (2049): Lese-/Speicherdeckel 400 statt
+ // 200, damit ein Sync-Ueberhang (Konto mit 200 voll + offline
+ // gemerktes localOnly) nicht still ein Konto-Video aus der
+ // lokalen Liste schneidet; Merken selbst bleibt bei 200 ehrlich
+ // begrenzt (ytToggleSave), Zaehler zeigt den echten Stand.
  const seen=new Set(),out=[];
- for(const x of l){if(!x||!/^[A-Za-z0-9_-]{11}$/.test(x.id)||seen.has(x.id))continue;
+ for(const x of l){if(!x||!/^[A-Za-z0-9_-]{11}$/.test(x.id)||seen.has(x.id)
+   ||ytBlockedIds.has(x.id))continue; // 66 (2048)
   seen.add(x.id);out.push({...x,title:String(x.title||'').slice(0,200),
    author:String(x.author||'').slice(0,120),
-   start:Math.min(Math.max(0,Math.floor(+x.start||0)),43200)});if(out.length>=200)break}
+   start:Math.min(Math.max(0,Math.floor(+x.start||0)),43200)});if(out.length>=400)break}
  return out}catch(e){return[]}}
-function ytStore(l){try{localStorage.setItem('flivantoYoutubeSaved',JSON.stringify(l.slice(0,200)))}catch(e){}}
+function ytStore(l){try{localStorage.setItem('flivantoYoutubeSaved',JSON.stringify(l.slice(0,400)))}catch(e){}}
 function ytIsSaved(id){return ytSaved().some(x=>x.id===id)}
 function ytShowMeta(){const t=$('#ytTitle'),c=$('#ytChannel');
  // Snapshot 61 (1542): ohne geladenes Video die Aktionen nicht
@@ -628,7 +669,7 @@ function ytClearStage(id){if(ytPlayingId&&(id===ytPlayingId||(!id&&ytCurrent&&yt
 // (Mini-Player oder lokaler Embed) und ein anderes geladen ist.
 // Vorher lief ein gesperrtes Lied weiter, wenn nur eine Karte
 // davon angetippt/gemerkt wurde, waehrend ein anderes geladen war.
-function ytBlocked(id){ytCheckedIds.delete(id);
+function ytBlocked(id){ytCheckedIds.delete(id);ytBlockedIds.add(id); // 66 (2048)
  // Snapshot 61 (1548): gesperrten Link auch aus Link-/Suchfeld
  // nehmen - sonst schickt ein erneuter Ansehen-/Such-Tipp genau
  // dieses Video noch einmal durch die Moderation und gibt eine
@@ -1046,7 +1087,7 @@ async function ytOpenSearch(q){const raw=String(q||'').trim().slice(0,4000);
   const seen=new Set(),results=(Array.isArray(j.results)?j.results:[])
    // Nur echte Treffer mit Titel zeigen - kein titelloser Platzhalter
    // als erfundenes 'YouTube-Video' (Snapshot 54, KI5).
-   .filter(it=>it&&/^[A-Za-z0-9_-]{11}$/.test(it.video_id||'')&&String(it.title||'').trim()&&!seen.has(it.video_id)&&seen.add(it.video_id));
+   .filter(it=>it&&/^[A-Za-z0-9_-]{11}$/.test(it.video_id||'')&&String(it.title||'').trim()&&!ytBlockedIds.has(it.video_id)&&!seen.has(it.video_id)&&seen.add(it.video_id)); // 66 (2048)
   const head=document.createElement('div');head.className='ytResultsHead';
   const hb=document.createElement('b');
   hb.textContent='Ergebnisse für „'+t+'“'+(results.length?' ('+results.length+')':'');
@@ -1231,6 +1272,7 @@ async function ytSyncSaved(retry){
  const seenSrv=new Set();
  const server=d.saved
   .filter(x=>x&&/^[A-Za-z0-9_-]{11}$/.test(x.video_id||'')
+   &&!ytBlockedIds.has(x.video_id) // 66 (2048): kein Wiederkommen per Abgleich
    &&!seenSrv.has(x.video_id)&&seenSrv.add(x.video_id))
   .map(x=>({id:x.video_id,
    title:(typeof x.title==='string'&&x.title.slice(0,200))||(localMeta.get(x.video_id)||{}).title||'',
@@ -1264,7 +1306,8 @@ async function ytSyncSaved(retry){
  if(gen!==ytSaveGen||ytSaveBusy.size){setTimeout(()=>ytSyncSaved(true),600);return}
  server.forEach(x=>ytCheckedIds.add(x.id));
  const pendingNow=new Set(ytPendingDeletes());
- ytStore([...localOnly,...server.filter(x=>!pendingNow.has(x.id))]);
+ ytStore([...localOnly,...server.filter(x=>!pendingNow.has(x.id))]
+  .filter(x=>!ytBlockedIds.has(x.id))); // 66 (2048)
  ytRenderSaved();ytSyncSaveBtn()}
 
 /* ---------- Verdrahtung ---------- */
