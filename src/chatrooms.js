@@ -1779,6 +1779,23 @@ export async function handleChatRooms(request, env, path) {
           return fail(400, 'invalid_visibility', 'Ungültige Sichtbarkeit.');
         visibility = body.visibility;
       }
+      // Snapshot 80 (KI8, 3474/3477): is_private:true erstellte
+      // still einen oeffentlichen Raum, password wurde ignoriert.
+      // is_private wird geehrt, Widerspruch/Passwort ehrlich 400.
+      if (body.password !== undefined && body.password !== null &&
+          body.password !== '')
+        return fail(400, 'room_password_unsupported',
+          'Passwort-Räume gibt es nicht. Bitte privat wählen. Es wurde kein Raum erstellt.');
+      if (body.is_private !== undefined && body.is_private !== null) {
+        if (typeof body.is_private !== 'boolean')
+          return fail(400, 'invalid_visibility', 'Ungültige Sichtbarkeit.');
+        const wanted = body.is_private ? 'private' : 'public';
+        if (body.visibility !== undefined && body.visibility !== null &&
+            visibility !== wanted)
+          return fail(400, 'invalid_visibility',
+            'Sichtbarkeit widersprüchlich. Es wurde kein Raum erstellt.');
+        visibility = wanted;
+      }
       let maxMembers = MAX_MEMBERS_CAP;
       if (body.max_members !== undefined && body.max_members !== null) {
         maxMembers = typeof body.max_members === 'number' ? body.max_members : NaN;

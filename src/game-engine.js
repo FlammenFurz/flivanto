@@ -31,6 +31,17 @@
 // runBots-Kappe 0 gilt auch im Quiz, Host-Finish-Bonus ist nur
 // Wallet-Award (kein Score-Sprung), Quiz-Bot-Plan nie nach Deadline.
 //
+// Snapshot 80 (KI4) Reparaturen: Gleichstand ehrlich in tied_seats
+// auch bei Vier gewinnt/Tic-Tac-Toe (volles Brett) und Kniffel
+// (Spielzug + Altbestand-Normalisierung; vorher draw=true aber
+// tied_seats=[] trotz +5-Awards an beide), Sieger loescht stale
+// tied_seats, Abbruch ohne Mitspieler ist kein Unentschieden,
+// isActiveGameType(['ludo']) war per Array-Coercion true,
+// Riesen-Altbestand blaehte die View auf MB-Groesse (20k Spieler,
+// MB-lange Sitz-/User-IDs, tied_seats-Duplikate, Quiz-Frage/
+// Optionen ohne Pool-Pruefung = Fake-Frage mit Fake-Antwort),
+// Quiz-Frage wird jetzt gegen den Server-Pool validiert.
+//
 // Snapshot 78 (KI4) Reparaturen: Sparse-Arrays/Zyklen in kaputtem
 // Altbestand warfen in normalizeState/View (players.map ueberspringt
 // Loecher), verschachtelte Extra-Felder (tokens/sheets/scores/
@@ -294,7 +305,8 @@ export const GAMES = {
 };
 export const ACTIVE_GAME_TYPES = ['ludo', 'vier-gewinnt', 'tic-tac-toe', 'kniffel', 'mau-mau', 'domino', 'memory', 'quiz'];
 export const GAME_REBUILDING_MESSAGE = 'Dieses Spiel wird neu gebaut und ist gerade nicht spielbar. Aktiv sind nur Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz.';
-export function isActiveGameType(type) { return Object.prototype.hasOwnProperty.call(GAMES, type); }
+export function isActiveGameType(type) { return typeof type === 'string' // Snapshot 80: ['ludo']/{toString} coercierte sonst zu true
+  && Object.prototype.hasOwnProperty.call(GAMES, type); }
 export const LUDO = { house: -1, track: 40, tokens: 4, goalStart: 40, goalEnd: 43, starts: [0, 10, 20, 30] };
 // Vier gewinnt: 7 Spalten (0..6) x 6 Reihen. Brett-Kodierung s. unten.
 export const VIER = { cols: 7, rows: 6, connect: 4 };
@@ -489,14 +501,14 @@ export function gamePlayer(u, i) {
   const src = u && typeof u === 'object' ? u : {};
   const idx = Number.isInteger(i) && i >= 0 ? i : 0;
   const name = (v) => (typeof v === 'string' && v.trim() ? v.slice(0, 80) : null);
-  const seat = src.seat != null && String(src.seat).trim() !== ''
+  const seat = (src.seat != null && String(src.seat).trim() !== ''
     ? String(src.seat)
-    : (src.id != null && String(src.id).trim() !== '' ? String(src.id) : `seat-${idx}`);
+    : (src.id != null && String(src.id).trim() !== '' ? String(src.id) : `seat-${idx}`)).slice(0, 128); // Snapshot 80: keine MB-Sitz-IDs
   return { seat,
     // Snapshot 72 (KI4): Bot ist nie ein Mensch (user_id/username null).
     user_id: src.is_ai ? null : ('user_id' in src
-      ? (typeof src.user_id === 'number' || typeof src.user_id === 'string' ? src.user_id : null)
-      : (typeof src.id === 'number' || typeof src.id === 'string' ? src.id : null)),
+      ? (typeof src.user_id === 'number' ? src.user_id : typeof src.user_id === 'string' ? src.user_id.slice(0, 128) : null)
+      : (typeof src.id === 'number' ? src.id : typeof src.id === 'string' ? src.id.slice(0, 128) : null)),
     username: src.is_ai ? null : name(src.username),
     display_name: name(src.display_name) || name(src.name)
       || (src.is_ai ? BOT_NAMES[0] : name(src.username) || 'Spieler'), // Snapshot 78: erster Bot = Bot Tim, normalizeState vergibt Lisa/... an weitere
@@ -2021,20 +2033,22 @@ function quizSanitizeReveal(raw, seats) {
         score: Number.isInteger(r.score)
           ? Math.max(0, Math.min(QUIZ.rounds * QUIZ.max_points, r.score)) : 0 };
     });
+  // Snapshot 80: Riesen-Strings aus Altbestand kappen (View-MB).
+  const options = raw.options.map((o) => o.slice(0, 120));
   return { round: Number.isInteger(raw.round)
       ? Math.max(1, Math.min(QUIZ.rounds, raw.round)) : 1,
-    total_rounds: QUIZ.rounds, question: raw.question,
-    category: typeof raw.category === 'string' ? raw.category : null,
-    difficulty: typeof raw.difficulty === 'string' ? raw.difficulty : null,
-    options: [...raw.options], correct_index: raw.correct_index,
-    correct_answer: raw.options[raw.correct_index],
+    total_rounds: QUIZ.rounds, question: raw.question.slice(0, 300),
+    category: typeof raw.category === 'string' ? raw.category.slice(0, 40) : null,
+    difficulty: typeof raw.difficulty === 'string' ? raw.difficulty.slice(0, 40) : null,
+    options, correct_index: raw.correct_index,
+    correct_answer: options[raw.correct_index],
     // Snapshot 79 (KI4): Erklaerung der Aufloesung erhalten -
     // vorher fiel sie beim Normalisieren weg und stand nie in
     // der View (Frontend zeigt sie in der Aufloesung).
     explanation: typeof raw.explanation === 'string' && raw.explanation
       ? raw.explanation.slice(0, 300)
       : `Richtige Antwort: ${raw.options[raw.correct_index]}`,
-    reason: typeof raw.reason === 'string' ? raw.reason : null,
+    reason: typeof raw.reason === 'string' ? raw.reason.slice(0, 40) : null,
     results,
     revealed_at: Number.isFinite(raw.revealed_at) ? raw.revealed_at : null };
 }
@@ -2102,12 +2116,12 @@ function quizNormalize(st) {
   } else if (qShapeOk && st.phase !== 'question') {
     // Snapshot 79 (KI4): Frage auch in Aufloesung/Ende sauber neu
     // bauen - Extra-Felder des Alt-Objekts standen in der View.
-    st.question = { text: st.question.text, question: st.question.text,
-      category: typeof st.question.category === 'string' ? st.question.category : 'Allgemein',
+    st.question = { text: st.question.text.slice(0, 300), question: st.question.text.slice(0, 300),
+      category: typeof st.question.category === 'string' ? st.question.category.slice(0, 40) : 'Allgemein',
       difficulty: ['leicht', 'mittel', 'schwer'].includes(st.question.difficulty)
         ? st.question.difficulty : 'mittel',
-      options: [...st.question.options], round: st.round,
-      total_rounds: QUIZ.rounds };
+      options: st.question.options.map((o) => o.slice(0, 120)), round: st.round,
+      total_rounds: QUIZ.rounds }; // Snapshot 80: Riesen-Strings kappen
   }
   if (st.game_over) {
     st.phase = 'ended';
@@ -2144,6 +2158,11 @@ function quizNormalize(st) {
     return;
   }
   const q = st.question;
+  // Snapshot 80: Frage muss echt aus dem Server-Pool sein (Text,
+  // Optionen und richtige Antwort) - Altbestand mit Fake-Frage/
+  // Fake-Antwort oder MB-Optionen startet ehrlich neu.
+  const poolQ = st.quiz_secret
+    ? QUIZ_QUESTIONS.find((x) => x.id === st.quiz_secret.question_id) : null;
   const valid = q && typeof q.text === 'string' && q.text
     && Array.isArray(q.options) && q.options.length === QUIZ.options
     && q.options.every((o) => typeof o === 'string' && o)
@@ -2152,7 +2171,9 @@ function quizNormalize(st) {
     && Number.isInteger(st.quiz_secret.correct_index)
     && st.quiz_secret.correct_index >= 0
     && st.quiz_secret.correct_index < QUIZ.options
-    && QUIZ_QUESTIONS.some((x) => x.id === st.quiz_secret.question_id)
+    && poolQ && q.text === poolQ.question
+    && q.options[st.quiz_secret.correct_index] === poolQ.correct
+    && q.options.every((o) => o === poolQ.correct || poolQ.wrong.includes(o))
     && Number.isFinite(st.question_started_at)
     && Number.isFinite(st.deadline_at)
     && st.deadline_at > st.question_started_at;
@@ -2175,7 +2196,7 @@ function quizNormalize(st) {
   // richtige Antwort der laufenden Frage.
   st.history = st.history.filter((h) => h.round < st.round);
   st.question = { text: q.text, question: q.text,
-    category: typeof q.category === 'string' ? q.category : 'Allgemein',
+    category: typeof q.category === 'string' ? q.category.slice(0, 40) : 'Allgemein',
     difficulty: ['leicht', 'mittel', 'schwer'].includes(q.difficulty)
       ? q.difficulty : 'mittel',
     options: [...q.options], round: st.round,
@@ -2319,21 +2340,24 @@ export function normalizeState(st) {
   // begrenzen - Extra-Felder aus Altbestand (z. B. hand/api_token an
   // einem Spieler) standen sonst roh in jeder View. Leerer Sitz
   // wird ersetzt (Zuschauer-Sitz '' darf niemandem gehoeren).
-  st.players = (Array.isArray(st.players) ? st.players : []).map((p, i) => {
+  // Snapshot 80: Spielerliste kappen (Spiele max. 4, Lobby klein) -
+  // 20k Alt-Sitze machten eine 10-MB-View.
+  st.players = (Array.isArray(st.players) ? st.players.slice(0, 64) : []).map((p, i) => {
     if (!p || typeof p !== 'object' || Array.isArray(p)) {
       return { seat: `seat-${i}`, user_id: null, username: null,
         display_name: null, is_ai: false, left: true };
     }
     const name = (v) => (typeof v === 'string' && v ? v.slice(0, 80) : null);
     const clean = {
-      seat: p.seat == null || String(p.seat).trim() === ''
+      seat: (p.seat == null || String(p.seat).trim() === ''
         ? String(!p.is_ai && p.user_id != null && String(p.user_id).trim() !== '' ? p.user_id : `seat-${i}`)
-        : String(p.seat),
+        : String(p.seat)).slice(0, 128), // Snapshot 80: keine MB-Sitz-IDs in jeder View
       // Snapshot 73 (KI4): Bot ist nie ein Mensch - auch Altbestand
       // mit user_id/username am KI-Sitz wird hier ehrlich genullt
       // (gamePlayer tat das schon, normalizeState nicht).
       user_id: p.is_ai ? null
-        : (typeof p.user_id === 'number' || typeof p.user_id === 'string' ? p.user_id : null),
+        : (typeof p.user_id === 'number' ? p.user_id
+          : typeof p.user_id === 'string' ? p.user_id.slice(0, 128) : null),
       username: p.is_ai ? null : name(p.username),
       display_name: name(p.display_name) || name(p.name), // Snapshot 78: Bot-Name unten nach Bot-Reihenfolge (Tim/Lisa), nicht Sitz-Index
       is_ai: !!p.is_ai,
@@ -2394,7 +2418,7 @@ export function normalizeState(st) {
   // Snapshot 68 (KI4): kaputtes tied_seats/message aus Altbestand
   // darf View/gamePlay nicht werfen lassen (Spread auf Objekt).
   st.tied_seats = Array.isArray(st.tied_seats)
-    ? st.tied_seats.filter((x) => typeof x === 'string') : [];
+    ? [...new Set(st.tied_seats.filter((x) => typeof x === 'string'))].slice(0, 64) : []; // Snapshot 80: keine Duplikat-Flut
   st.message = typeof st.message === 'string' ? st.message.slice(0, 500) : '';
   st.disabled = !isActive(st);
   // Snapshot 71 (KI4): Lobby/Warteraum erkennen und erhalten.
@@ -2518,6 +2542,7 @@ export function normalizeState(st) {
         st.message = `🏆 ${playerName(winner)} gewinnt Vier gewinnt!`;
       } else if (st.move_count >= VIER.rows * VIER.cols) {
         st.winner_seat = null; st.game_over = true; st.draw = true; st.winning_line = null;
+        st.tied_seats = st.players.slice(0, 2).filter((p) => !p.left).map((p) => p.seat); // Snapshot 80
         st.message = '🤝 Unentschieden – das Brett ist voll.';
       }
     }
@@ -2556,6 +2581,7 @@ export function normalizeState(st) {
         st.message = `🏆 ${playerName(winner)} gewinnt Tic-Tac-Toe!`;
       } else if (st.move_count >= TTT.size * TTT.size) {
         st.winner_seat = null; st.game_over = true; st.draw = true; st.winning_line = null;
+        st.tied_seats = st.players.slice(0, 2).filter((p) => !p.left).map((p) => p.seat); // Snapshot 80
         st.message = '🤝 Unentschieden – das Brett ist voll.';
       }
     }
@@ -2580,6 +2606,7 @@ export function normalizeState(st) {
       const top = active.filter((p) => st.totals[p.seat].total === best);
       st.winner_seat = top.length === 1 ? top[0].seat : null;
       st.draw = top.length > 1;
+      st.tied_seats = top.length > 1 ? top.map((p) => p.seat) : []; // Snapshot 80
       st.game_over = true;
       // Snapshot 68 (KI4): Erreichbar ohne letzten Score-Zug (ein
       // Spieler geht, alle Aktiven sind schon voll) - Award nicht
@@ -2674,7 +2701,7 @@ export function normalizeState(st) {
         && st.phase !== 'waiting' && st.phase !== 'lobby') {
       st.game_over = true; st.phase = 'ended';
       st.winner_seat = active.length === 1 ? active[0].seat : null;
-      st.draw = active.length !== 1;
+      st.draw = false; st.tied_seats = []; // Snapshot 80: Abbruch ohne Mitspieler ist kein Gleichstand
       st.message = active.length === 1
         ? `🏆 ${playerName(active[0])} bleibt übrig – Spiel beendet (Mitspieler gegangen)`
         : 'Spiel beendet – zu wenige Mitspieler';
@@ -2703,6 +2730,7 @@ export function normalizeState(st) {
     }
     st.tied_seats = (Array.isArray(st.tied_seats) ? st.tied_seats : [])
       .filter((x) => seatSet.has(x));
+    if (st.winner_seat != null) st.tied_seats = []; // Snapshot 80: Sieger + stale Gleichstand widersprechen sich
     if (st.winner_seat != null && !seatSet.has(String(st.winner_seat))) {
       st.winner_seat = null; st.draw = !!st.game_over;
     } else if (st.winner_seat != null) st.winner_seat = String(st.winner_seat);
@@ -3599,7 +3627,7 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
         const points = st.players.filter((x) => x.seat !== me.seat)
           .reduce((sum, x) => sum + st.hands[x.seat]
             .reduce((a, c) => a + mauCardValue(c), 0), 0);
-        st.winner_seat = me.seat; st.draw = false;
+        st.winner_seat = me.seat; st.draw = false; st.tied_seats = [];
         st.scores[me.seat] = Number(st.scores[me.seat] || 0) + points;
         awards.push([me.seat, points, true]);
         st.game_over = true; st.pending_draw = 0;
@@ -3773,11 +3801,11 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
       st.game_over = true; st.phase = 'ended'; st.can_roll = false; st.can_score = false;
       st.rolls_left = 0;
       if (top.length === 1) {
-        st.winner_seat = top[0].seat; st.draw = false;
+        st.winner_seat = top[0].seat; st.draw = false; st.tied_seats = [];
         awards.push([top[0].seat, 30, true]);
         st.message = `🏆 ${playerName(top[0])} gewinnt Kniffel mit ${best} Punkten!`;
       } else {
-        st.winner_seat = null; st.draw = true;
+        st.winner_seat = null; st.draw = true; st.tied_seats = top.map((p) => p.seat); // Snapshot 80
         for (const p of top) awards.push([p.seat, 5, false]);
         st.message = `🤝 Unentschieden bei Kniffel mit je ${best} Punkten.`;
       }
@@ -3819,7 +3847,7 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
     st.round = Math.min(5, Math.floor(st.move_count / 2) + 1);
     const line = tttWinningLine(st.board, me.seat);
     if (line) { // 3 waagerecht/senkrecht/diagonal
-      st.winner_seat = me.seat; st.winning_line = line; st.draw = false;
+      st.winner_seat = me.seat; st.winning_line = line; st.draw = false; st.tied_seats = [];
       st.scores[me.seat] = Number(st.scores[me.seat] || 0) + 15;
       awards.push([me.seat, 15, true]);
       st.game_over = true; st.phase = 'ended'; st.legal_cells = [];
@@ -3829,6 +3857,7 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
     }
     if (st.move_count >= TTT.size * TTT.size) { // volles Brett: Unentschieden
       st.winner_seat = null; st.winning_line = null; st.draw = true;
+      st.tied_seats = st.players.map((p) => p.seat); // Snapshot 80
       for (const p of st.players) {
         st.scores[p.seat] = Number(st.scores[p.seat] || 0) + 5;
         awards.push([p.seat, 5, false]);
@@ -3867,7 +3896,7 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
     st.round = Math.min(21, Math.floor(st.move_count / 2) + 1);
     const line = vierWinningLine(st.board, me.seat, row, column);
     if (line) { // 4 waagerecht/senkrecht/diagonal
-      st.winner_seat = me.seat; st.winning_line = line; st.draw = false;
+      st.winner_seat = me.seat; st.winning_line = line; st.draw = false; st.tied_seats = [];
       st.scores[me.seat] = Number(st.scores[me.seat] || 0) + 25;
       awards.push([me.seat, 25, true]);
       st.game_over = true; st.phase = 'ended'; st.legal_columns = [];
@@ -3876,6 +3905,7 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
     }
     if (st.move_count >= VIER.rows * VIER.cols) { // volles Brett: Unentschieden
       st.winner_seat = null; st.winning_line = null; st.draw = true;
+      st.tied_seats = st.players.map((p) => p.seat); // Snapshot 80
       for (const p of st.players) {
         st.scores[p.seat] = Number(st.scores[p.seat] || 0) + 5;
         awards.push([p.seat, 5, false]);
@@ -3952,7 +3982,7 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
     const cameOut = from === LUDO.house;
     const enteredGoal = from < LUDO.goalStart && dest >= LUDO.goalStart;
     if (tokens.every((x) => x >= LUDO.goalStart)) { // alle 4 im Ziel
-      st.winner_seat = me.seat;
+      st.winner_seat = me.seat; st.draw = false; st.tied_seats = [];
       st.message = `🏆 ${playerName(me)} gewinnt Mensch ärgere dich nicht!`;
       st.scores[me.seat] = (st.scores[me.seat] || 0) + 25;
       awards.push([me.seat, 25, true]);

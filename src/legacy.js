@@ -353,8 +353,11 @@ function eligibleTarget(alias='u',now=new Date()){
   return `${alias}.email_verified_at IS NOT NULL
   AND trim(CAST(${alias}.email_verified_at AS TEXT)) NOT IN ('','0','false','FALSE','null','NULL')
   AND (COALESCE(${alias}.is_banned,0)=0 OR ${mainAdmin})
-  AND (${alias}.suspended_until IS NULL OR ${alias}.suspended_until=''
-    OR replace(substr(${alias}.suspended_until,1,19),'T',' ')<=datetime('now') OR ${mainAdmin})
+  AND (${alias}.suspended_until IS NULL
+    OR lower(trim(CAST(${alias}.suspended_until AS TEXT))) IN ('','0','false','null')
+    OR (julianday(${alias}.suspended_until) IS NOT NULL
+      AND julianday(${alias}.suspended_until)<=julianday('now'))
+    OR ${mainAdmin}) /* 80: Zeitzonen-Offset ehrlich wie chatrooms */
   AND (${alias}.deactivated_at IS NULL OR ${alias}.deactivated_at='')
   AND ${alias}.birthdate IS NOT NULL AND date(${alias}.birthdate)=${alias}.birthdate
   AND ${alias}.birthdate BETWEEN '${earliest}' AND '${latest}'`;
@@ -3234,6 +3237,10 @@ async function handleSearchBuild(request,env,url,path){
   if(!await rateLimit(env,me.id,'subscriptions_cancel',20,'minute'))
    return json({ok:false,code:'rate_limited',error:'Bitte kurz warten.'},429);
   const kind=typeof body.kind==='string'?body.kind:''; // Snapshot 73 (KI8): strikt
+  // Snapshot 80 (KI8, 3474/3477): refund/immediate still ignoriert
+  // (keine Rueckbuchung, bezahlte Zeit laeuft weiter).
+  if(body.refund===true||body.immediate===true||body.refund_coins!==undefined)
+   return json({ok:false,code:'cancel_refund_unsupported',error:'Kündigung ohne Rückbuchung; bezahlte Zeit läuft bis zum Ablauf weiter. Es wurde nichts gekündigt.'},400);
   // Snapshot 70 (KI8, 2473): Wiederholungs-Kuendigung war Fake-Erfolg
   // (Premium ohne Marker, Abo per COALESCE), host_id wurde koerziert.
   if(kind==='premium'){
@@ -3471,6 +3478,13 @@ async function handleLive(request,env,url,path){
  }
  if(request.method==='POST'&&path==='live/events/create'){
   {const rl=await liveRate(env,me,'event_create',10);if(rl)return rl} // Snapshot 62 (KI8, 1674)
+  // Snapshot 80 (KI8, 3474/3477): Preis/Ticket/privat still
+  // ignoriert - Event entstand oeffentlich und kostenlos.
+  if((body.visibility!==undefined&&body.visibility!=='public')
+     ||(body.is_private!==undefined&&body.is_private!==false)
+     ||(body.password!==undefined&&body.password!==''&&body.password!==null)
+     ||['price','price_coins','ticket_price','amount','coins'].some(f=>body[f]!==undefined&&body[f]!==0&&body[f]!==null))
+   return json({ok:false,code:'event_unsupported',error:'Events sind öffentlich und kostenlos; Preis/privat gibt es nicht. Es wurde kein Event erstellt.'},400);
   const title=typeof body.title==='string'?stripInvisible(body.title).trim():'',starts=typeof body.starts_at==='string'?body.starts_at.slice(0,30):'';
   const startsMs=Date.parse(starts);
   // Snapshot 68 (KI8, 2275): Events in der Vergangenheit/Jahr 2999.
@@ -3845,6 +3859,10 @@ async function handleLive(request,env,url,path){
   if(!isHost)return json({ok:false,error:'Nur der Host ernennt Moderatoren.'},403);
   {const rl=await liveRate(env,me,'moderator',30);if(rl)return rl} // Snapshot 62 (KI8, 1674)
   const uid=body.user_id;if(!Number.isSafeInteger(uid)||uid<1||uid===me.id||(body.remove!==undefined&&typeof body.remove!=='boolean'))return json({ok:false,error:'Ungültiger Nutzer.'},400);
+  // Snapshot 80 (KI8, 3474/3477): duration_hours wurde still
+  // ignoriert - Moderator blieb dauerhaft ernannt.
+  if(['duration','duration_hours','duration_days','expires_at','until','until_at'].some(f=>body[f]!==undefined&&body[f]!==null))
+   return json({ok:false,code:'moderator_duration_unsupported',error:'Moderatoren gelten für dieses Live ohne Zeitlimit. Es wurde nichts geändert.'},400);
   // Snapshot 62 (KI8, 1675): nur echte Teilnehmer ernennen - sonst
   // ok:true fuer erfundene IDs + vorab vergebene Mod-Rechte.
   // Entfernen bleibt immer erlaubt (Aufraeumen).
@@ -3862,6 +3880,17 @@ async function handleLive(request,env,url,path){
  }
  if(request.method==='POST'&&path==='live/settings'){
   if(!canMod)return json({ok:false,error:'Nur Host oder Moderator.'},403);
+  // Snapshot 80 (KI8, 3474/3477): visibility:'private'/is_private/
+  // password/chat_enabled:false/slow_mode/title wurden still
+  // ignoriert (ok:true) - Live blieb oeffentlich/unveraendert.
+  if((body.visibility!==undefined&&body.visibility!=='public')
+     ||(body.is_private!==undefined&&body.is_private!==false)
+     ||(body.password!==undefined&&body.password!==''&&body.password!==null)
+     ||body.chat_enabled===false||body.comments_enabled===false
+     ||(body.slow_mode_seconds!==undefined&&body.slow_mode_seconds!==0)
+     ||(body.slow_mode!==undefined&&body.slow_mode!==false&&body.slow_mode!==0)
+     ||(body.title!==undefined&&body.title!==room.title))
+   return json({ok:false,code:'live_settings_unsupported',error:'Diese Live-Einstellung gibt es nicht (kein privates/passwortgeschütztes Live, kein Slow-Mode, Titel hier nicht änderbar). Es wurde nichts geändert.'},400);
   {const rl=await liveRate(env,me,'settings',30);if(rl)return rl} // Snapshot 62 (KI8, 1674)
   // Snapshot 69 (KI8, 2373): Objekt-Keywords wurden '[object Object]',
   // goal_coins 1.5 wurde gespeichert, 'abc' loeschte das Ziel still,
@@ -4047,6 +4076,11 @@ async function handleLive(request,env,url,path){
  if(request.method==='POST'&&path==='live/poll/create'){
   if(!isHost)return json({ok:false,error:'Nur der Host startet eine Umfrage.'},403);
   {const rl=await liveRate(env,me,'poll_create',10);if(rl)return rl} // Snapshot 62 (KI8, 1674)
+  // Snapshot 80 (KI8, 3474/3477): Preis/Dauer/anonym/Mehrfachwahl
+  // still ignoriert - Umfrage lief kostenlos und ohne Zeitlimit.
+  if(['price','price_coins','amount','coins','duration','duration_seconds','closes_at'].some(f=>body[f]!==undefined&&body[f]!==0&&body[f]!==null)
+     ||body.anonymous===true||body.multiple_choice===true||body.multi_choice===true)
+   return json({ok:false,code:'poll_unsupported',error:'Umfragen sind kostenlos, ohne Zeitlimit und mit einer Antwort. Es wurde keine Umfrage gestartet.'},400);
   const q=typeof body.question==='string'?stripInvisible(body.question).trim():'',opts=(Array.isArray(body.options)&&body.options.length>=2&&body.options.length<=4&&body.options.every(x=>typeof x==='string'&&stripInvisible(x).trim()))?body.options.map(x=>stripInvisible(x).trim()):[]; // Snapshot 69 (2380): Nicht-Text/>4 Optionen wurden still verworfen
   if([...q].length>120||opts.some(o=>[...o].length>40)||new Set(opts.map(o=>o.toLowerCase())).size!==opts.length)return json({ok:false,error:'Frage höchstens 120, Antworten höchstens 40 Zeichen und alle verschieden.'},400);
   if(!q||opts.length<2)return json({ok:false,error:'Frage und mindestens 2 Antworten nötig.'},400);
@@ -4331,6 +4365,11 @@ async function handleLive(request,env,url,path){
   if(action==='guess_start'||action==='guess'){return json({ok:false,error:'Ratespiel entfernt – Spiele sind Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz.'},410)}
     if(action==='treasure_create'||action==='treasure_refund'){
    if(!isHost)return json({ok:false,error:'Nur der Host erstellt eine Schatztruhe.'},403);
+   // Snapshot 80 (KI8, 3474/3477): quantity:5 erstellte still
+   // 1 Truhe, currency:'diamonds' buchte still Coins.
+   if(action==='treasure_create'&&(['quantity','qty','count'].some(f=>body[f]!==undefined&&body[f]!==1)
+      ||(body.currency!==undefined&&body.currency!=='coins')))
+    return json({ok:false,code:'treasure_unsupported',error:'Genau eine Schatztruhe in Coins. Es wurde nichts gebucht.'},400);
    await ensureShopTables(env);await loadWallet(env,me.id,me);
    const oldRaw=await liveExtrasRaw(env,roomId);let cur={};try{cur=JSON.parse(oldRaw)}catch(e){}
    const floor=walletFloorFor(me).coins;
@@ -5529,6 +5568,11 @@ async function handleApiRequest(context){
       // 400 statt still 'all'/50 km zu speichern (fehlend = Default).
       if(body.looking_for_gender!==undefined&&!['female','male','diverse','all'].includes(body.looking_for_gender))
         return json({ok:false,code:'looking_for_gender_invalid',error:'Bitte wählen, wen du suchst. Es wurde nichts gespeichert.'},400);
+      // Snapshot 80 (KI8, 3474): Synonyme min_age/max_age/
+      // distance_km/gender wurden still ignoriert (alter Filter
+      // blieb), statt ehrlich auf die echten Felder zu zeigen.
+      if(['min_age','max_age','distance_km','max_distance','gender'].some(f=>body[f]!==undefined))
+        return json({ok:false,code:'preference_field_invalid',error:'Bitte age_min, age_max, max_distance_km und looking_for_gender verwenden. Es wurde nichts gespeichert.'},400);
       // Snapshot 70 (KI8, 2471): Teil-Update setzte alle anderen
       // Filter auf Default/null zurueck, String-Entfernung und
       // Objekt-Freitexte wurden still koerziert/geloescht.
@@ -5857,6 +5901,10 @@ async function handleApiRequest(context){
       if(!await rateLimit(env,me.id,'block',60,'minute'))return json({ok:false,code:'rate_limited',error:'Zu viele Aktionen in kurzer Zeit. Bitte kurz warten.'},429);
       const body=await safeBody(request);const targetId=body.target_user_id; // Snapshot 74 (KI8, 2877): strikt, true blockierte Nutzer 1
       if(!Number.isSafeInteger(targetId)||targetId<1||targetId===me.id)return json({ok:false,error:'Ungültiger Nutzer'},400);
+      // Snapshot 80 (KI8, 3474/3477): duration_days:1 blockierte
+      // still dauerhaft statt 1 Tag.
+      if(['duration','duration_days','duration_hours','expires_at','until','until_at'].some(f=>body[f]!==undefined&&body[f]!==null))
+       return json({ok:false,code:'block_duration_unsupported',error:'Blockieren gilt dauerhaft, bis du es selbst aufhebst; eine Dauer gibt es nicht. Es wurde niemand blockiert.'},400);
       const target=await env.DB.prepare('SELECT id FROM users WHERE id=?').bind(targetId).first();
       if(!target)return json({ok:false,error:'Nutzer nicht gefunden'},404);
       const a=Math.min(me.id,targetId),b=Math.max(me.id,targetId);

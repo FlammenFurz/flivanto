@@ -1753,7 +1753,6 @@ async function walletExchange(env, req, user, body) {
   if (!Number.isSafeInteger(amount) || amount <= 0 || amount > 1e12) return fail(400, 'invalid_amount', 'Ungültiger Betrag.');
   const key = typeof body.idempotency_key === 'string' ? body.idempotency_key.trim() : '';
   if (!idemKeyOk(key)) return fail(400, 'idempotency_key_invalid', 'Tausch konnte nicht sicher gestartet werden. Bitte erneut versuchen.');
-  if (!(await rateLimit(env, `wallet-exchange:${user.id}`, 30, 60))) return fail(429, 'rate_limited', 'Zu viele Tausche in kurzer Zeit. Bitte kurz warten.');
   // 10% spread both ways: a round trip can never create value.
   let coinsDelta, diamondsDelta;
   if (direction === 'coins_to_diamonds') {
@@ -1765,6 +1764,23 @@ async function walletExchange(env, req, user, body) {
     diamondsDelta = -amount;
     if (coinsDelta <= 0) return fail(400, 'amount_too_small', 'Betrag zu klein.');
   }
+  // Snapshot 80 (KI8, 3474/3477): Waehrungs-/Kurs-/Zielbetrag-
+  // Synonyme wurden still ignoriert und zum Serverkurs gebucht
+  // (currency:'diamonds' tauschte Coins, to_amount war erfunden).
+  const srcCur = direction === 'coins_to_diamonds' ? 'coins' : 'diamonds';
+  const dstCur = direction === 'coins_to_diamonds' ? 'diamonds' : 'coins';
+  const gotAmount = direction === 'coins_to_diamonds' ? diamondsDelta : coinsDelta;
+  if ((body.currency !== undefined && body.currency !== srcCur)
+      || (body.from_currency !== undefined && body.from_currency !== srcCur)
+      || (body.to_currency !== undefined && body.to_currency !== dstCur))
+    return fail(400, 'exchange_currency_invalid', 'Währung passt nicht zur Tauschrichtung. Es wurde nichts getauscht.');
+  for (const f of ['to_amount', 'expected_amount', 'expected_coins', 'expected_diamonds', 'receive_amount']) {
+    if (body[f] !== undefined && body[f] !== gotAmount)
+      return fail(400, 'exchange_amount_invalid', 'Erwarteter Zielbetrag stimmt nicht mit dem Serverkurs überein. Es wurde nichts getauscht.');
+  }
+  if (body.rate !== undefined || body.exchange_rate !== undefined)
+    return fail(400, 'exchange_rate_invalid', 'Der Kurs wird vom Server festgelegt. Es wurde nichts getauscht.');
+  if (!(await rateLimit(env, `wallet-exchange:${user.id}`, 30, 60))) return fail(429, 'rate_limited', 'Zu viele Tausche in kurzer Zeit. Bitte kurz warten.');
   const result = await applyWalletDelta(env, user, coinsDelta, diamondsDelta, 'exchange', key, { direction });
   if (result?.conflict) return fail(409, 'idempotency_conflict', 'Dieser Tausch wurde bereits anders gestartet.');
   if (!result) {
