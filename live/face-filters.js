@@ -22,6 +22,12 @@
    Größe und Neigung folgen so Kopf/Gesicht in Live und Erstellen
    (Overlay gespiegelt inkl. umgekehrter Neigung, Aufnahme/Senden im
    Canvas ungespiegelt).
+   Snapshot 27 (KI4): seitenverhaeltnis-korrekte Abstaende (x ist in
+   Video-Breiten, y in Video-Hoehen normiert – vertikale Bewegung
+   zaehlte bisher zu wenig), Augenpunkte per Cluster statt Haelften,
+   Nase/Mund als Median, dunklere Hauttoene/schwaches Licht in der
+   lokalen Erkennung, laengeres Halten bei kurzem Erkennungsverlust,
+   Auswahl-Leiste mit zweizeiligen Namen + Pfeiltasten.
    Diese Datei liegt identisch in live/ und create/. */
 (function (global) {
 
@@ -390,7 +396,8 @@
   function fallbackBox(pos, vw, vh) {
     var w = pos.size, h = w * 1.25 * ((vw || 720) / (vh || 1280));
     return { x: pos.cx - w / 2, y: pos.cy - h / 2, w: w, h: h,
-      angle: (pos.rot || 0) * Math.PI / 180, detected: false, source: 'manual' };
+      angle: (pos.rot || 0) * Math.PI / 180, detected: false, source: 'manual',
+      asp: (vh || 1280) / (vw || 720) };
   }
   /* Filter-Rechteck in Pixeln eines Ziels der Größe W×H. */
   function filterRect(id, face, W, H) {
@@ -418,12 +425,19 @@
   }
   function cloneBox(b) {
     return b ? { x: b.x, y: b.y, w: b.w, h: b.h, angle: b.angle || 0,
-      detected: !!b.detected, source: b.source || 'box', confidence: b.confidence } : null;
+      detected: !!b.detected, source: b.source || 'box', confidence: b.confidence,
+      asp: b.asp } : null;
   }
   function boxCenter(b) { return { x: b.x + b.w / 2, y: b.y + b.h / 2 }; }
+  /* Abstand in Video-Breiten: dy ist in Video-Hoehen normiert und wird
+     mit asp=Hoehe/Breite umgerechnet, sonst zaehlt vertikale Bewegung
+     im Hochformat (asp~1,78) fast halb so viel wie horizontale und
+     Totzone/Freeze/Ausreisser-Tor wirken richtungsabhaengig falsch. */
+  function aspOf(a, b) { return (a && a.asp) || (b && b.asp) || 1; }
   function centerDist(a, b) {
-    var ca = boxCenter(a), cb = boxCenter(b);
-    return Math.sqrt((ca.x - cb.x) * (ca.x - cb.x) + (ca.y - cb.y) * (ca.y - cb.y));
+    var ca = boxCenter(a), cb = boxCenter(b), asp = aspOf(a, b);
+    var dx = ca.x - cb.x, dy = (ca.y - cb.y) * asp;
+    return Math.sqrt(dx * dx + dy * dy);
   }
   /* Ein Glättungsschritt cur -> next. Adaptiv: große Bewegung = kurze
      Zeitkonstante (folgt schnell), kleine = lange (kein Zittern);
@@ -432,9 +446,9 @@
   function smoothStep(cur, next, dtMs, tauMs) {
     if (!cur) return cloneBox(next);
     var c = boxCenter(cur), n = boxCenter(next);
-    var dx = n.x - c.x, dy = n.y - c.y;
+    var dx = n.x - c.x, dy = n.y - c.y, asp = aspOf(cur, next);
     var logW = Math.log(next.w / cur.w), logH = Math.log(next.h / cur.h);
-    var err = Math.sqrt(dx * dx + dy * dy) + Math.abs(logW);
+    var err = Math.sqrt(dx * dx + dy * asp * dy * asp) + Math.abs(logW);
     /* Unsichere Messung (Hautfläche / niedrige Confidence) = ruhiger.
        Snapshot 26: insgesamt längere Zeitkonstanten als 25 (210 statt
        170 ms in Ruhe), große echte Bewegung folgt weiter schnell. */
@@ -445,18 +459,22 @@
     /* Totzonen pro Kanal: Erkennungsrauschen unter ~1 px Anzeige,
        ~0,4 % Größe und ~0,3 Grad Neigung bewegt gar nichts. */
     var ax = Math.abs(dx) < .0022 ? 0 : a;
-    var ay = Math.abs(dy) < .0022 ? 0 : a;
-    /* Größe extra träge (kein Pulsieren), Neigung am trägsten. */
+    var ay = Math.abs(dy) * asp < .0022 ? 0 : a;
+    /* Größe extra träge (kein Pulsieren), Neigung am trägsten. Breite/
+       Höhe leicht gekoppelt, damit das Filter-Seitenverhältnis nicht
+       durch einseitiges Erkennungsrauschen pulsiert (Neigung ändert
+       die projizierte Höhe echt, darum nur 25 % Kopplung). */
     var aSize = tauMs ? a : smoothAlpha(clamp(dtMs, 0, 500), tau * 1.45);
-    var nw = Math.abs(logW) < .004 ? cur.w : cur.w * Math.exp(logW * aSize);
-    var nh = Math.abs(logH) < .004 ? cur.h : cur.h * Math.exp(logH * aSize);
+    var logWc = .75 * logW + .25 * logH, logHc = .75 * logH + .25 * logW;
+    var nw = Math.abs(logWc) < .004 ? cur.w : cur.w * Math.exp(logWc * aSize);
+    var nh = Math.abs(logHc) < .004 ? cur.h : cur.h * Math.exp(logHc * aSize);
     var aErr = Math.abs(angleDelta(cur.angle || 0, next.angle || 0));
     var tauA = tauMs ? tauMs * 1.3 : clamp(270 - aErr * 400, 95, 270) * (next.source === 'skin' ? 1.7 : 1);
     var aa = aErr < .005 ? 0 : smoothAlpha(clamp(dtMs, 0, 500), tauA);
     return { x: c.x + dx * ax - nw / 2, y: c.y + dy * ay - nh / 2, w: nw, h: nh,
       angle: lerpAngle(cur.angle || 0, next.angle || 0, aa),
       detected: next.detected !== false, source: next.source || cur.source || 'box',
-      confidence: next.confidence };
+      confidence: next.confidence, asp: asp };
   }
   /* Anzeige-Schritt pro Frame: weich (tau 82 ms), aber der Schritt ist
      begrenzt, damit auch die Erst-Erfassung gleitet statt zu springen. */
@@ -484,7 +502,7 @@
     var h = a.h * Math.exp(Math.log(b.h / a.h) * t);
     return { x: ca.x + (cb.x - ca.x) * t - w / 2, y: ca.y + (cb.y - ca.y) * t - h / 2,
       w: w, h: h, angle: lerpAngle(a.angle || 0, b.angle || 0, t),
-      detected: false, source: b.source || 'manual' };
+      detected: false, source: b.source || 'manual', asp: aspOf(a, b) };
   }
 
   /* FaceDetector-Ergebnis -> Box mit Neigung. Landmarks (Augen/Nase/Mund)
@@ -497,21 +515,23 @@
     var b = det.boundingBox;
     var box = { x: clamp(b.x / vw, -.25, 1), y: clamp(b.y / vh, -.25, 1),
       w: clamp(b.width / vw, .04, 1.2), h: clamp(b.height / vh, .04, 1.2),
-      angle: 0, detected: true, source: 'box' };
-    var eyes = [], nose = null, mouth = null;
+      angle: 0, detected: true, source: 'box', asp: vh / vw };
+    var eyes = [], noses = [], mouths = [];
     (det.landmarks || []).forEach(function (lm) {
       (lm.locations || []).forEach(function (p) {
         if (!p || !isFinite(p.x) || !isFinite(p.y)) return;
         var pt = { x: p.x, y: p.y };
         if (lm.type === 'eye') eyes.push(pt);
-        else if (lm.type === 'nose' && !nose) nose = pt;
-        else if (lm.type === 'mouth' && !mouth) mouth = pt;
+        else if (lm.type === 'nose') noses.push(pt);
+        else if (lm.type === 'mouth') mouths.push(pt);
       });
     });
     if (eyes.length < 2) return box;
     eyes.sort(function (p, q) { return p.x - q.x; });
-    /* Mehrere Punkte pro Auge: Median je Hälfte statt der äußersten
-       Punkte (die übertreiben Abstand/Neigung und zittern). */
+    /* Punkte je Auge als Median. Snapshot 27: Cluster an der groessten
+       x-Luecke trennen statt stur halbieren – bei 3 Punkten (2+1) nahm
+       die Haelften-Logik die aeussersten Punkte und verzerrte Abstand/
+       Neigung; ohne echte Luecke (nur ein Auge) ehrlich nur die Box. */
     function medianPt(pts) {
       var xs = pts.map(function (q) { return q.x; }).sort(function (a, b) { return a - b; });
       var ys = pts.map(function (q) { return q.y; }).sort(function (a, b) { return a - b; });
@@ -519,8 +539,13 @@
       return { x: pts.length % 2 ? xs[m] : (xs[m - 1] + xs[m]) / 2,
                y: pts.length % 2 ? ys[m] : (ys[m - 1] + ys[m]) / 2 };
     }
-    var half = Math.max(1, Math.floor(eyes.length / 2));
-    var e1 = medianPt(eyes.slice(0, half)), e2 = medianPt(eyes.slice(eyes.length - half));
+    var split = 1, gap = -1;
+    for (var ei = 1; ei < eyes.length; ei++)
+      if (eyes[ei].x - eyes[ei - 1].x > gap) { gap = eyes[ei].x - eyes[ei - 1].x; split = ei; }
+    if (gap < .12 * b.width) return box;
+    var e1 = medianPt(eyes.slice(0, split)), e2 = medianPt(eyes.slice(split));
+    var nose = noses.length ? medianPt(noses) : null;
+    var mouth = mouths.length ? medianPt(mouths) : null;
     var dxPx = e2.x - e1.x, dyPx = e2.y - e1.y;
     var eyeDist = Math.sqrt(dxPx * dxPx + dyPx * dyPx);
     if (!(eyeDist > .18 * b.width && eyeDist < 1.1 * b.width)) return box;
@@ -548,7 +573,7 @@
     return { x: clamp(cxPx / vw - wPx / vw / 2, -.25, 1),
       y: clamp(cyPx / vh - hPx / vh / 2, -.25, 1),
       w: clamp(wPx / vw, .04, 1.2), h: clamp(hPx / vh, .04, 1.2),
-      angle: angle, detected: true, source: 'landmarks' };
+      angle: angle, detected: true, source: 'landmarks', asp: vh / vw };
   }
 
   /* Bei mehreren Gesichtern: das bisher verfolgte (nahe + ähnliche
@@ -572,12 +597,15 @@
      aus dem Versatz von Stirn- zu Kinn-Schwerpunkt. Läuft auf einem
      ~96 px breiten Bild, rein lokal, nichts wird gespeichert. */
   function isSkin(r, g, b) {
-    if (r < 60 || g < 30 || b < 15 || r <= g || r <= b || r - g <= 8) return false;
+    /* Snapshot 27: Schwellen gesenkt, damit dunklere Hauttoene und
+       schwaches Licht nicht von vornherein ausgeschlossen sind; die
+       Cb/Cr-Fenster bleiben die eigentliche Hautfarben-Pruefung. */
+    if (r < 42 || g < 24 || b < 12 || r <= g || r <= b || r - g <= 5) return false;
     var mx = Math.max(r, g, b), mn = Math.min(r, g, b);
-    if (mx - mn < 14) return false;
+    if (mx - mn < 10) return false;
     var cb = 128 - .168736 * r - .331264 * g + .5 * b;
     var cr = 128 + .5 * r - .418688 * g - .081312 * b;
-    return cb > 72 && cb < 132 && cr > 128 && cr < 180;
+    return cb > 68 && cb < 138 && cr > 124 && cr < 184;
   }
   function skinFaceFromPixels(data, w, h, prev) {
     if (!data || !(w > 8) || !(h > 8) || data.length < w * h * 4) return null;
@@ -611,7 +639,7 @@
       var bw = c.maxx - c.minx + 1, bh = c.maxy - c.miny + 1;
       var fill = c.count / (bw * bh);
       if (c.count < .015 * n || bw < .14 * w || bh < .12 * h || bw > .95 * w || fill < .32) return;
-      var ddx = c.cx / w - prior.x, ddy = c.cy / h - prior.y;
+      var ddx = c.cx / w - prior.x, ddy = (c.cy / h - prior.y) * (h / w);
       var score = c.count * Math.exp(-Math.sqrt(ddx * ddx + ddy * ddy) * (prev ? 2.2 : 1.1));
       if (score > bestScore) { bestScore = score; best = c; best.id = idx; best.fill = fill; }
     });
@@ -658,7 +686,7 @@
     return { x: clamp(cx / w - faceW / w / 2, -.25, 1),
       y: clamp(cy / h - faceH / h / 2, -.25, 1),
       w: clamp(faceW / w, .05, 1.1), h: clamp(faceH / h, .05, 1.1),
-      angle: angle, detected: true, source: 'skin',
+      angle: angle, detected: true, source: 'skin', asp: h / w,
       confidence: clamp(.35 + best.fill * .5 + Math.min(.2, best.count / n), 0, 1) };
   }
 
@@ -721,20 +749,25 @@
       sample: function (now, fallback) {
         if (!cur) return cloneBox(fallback);
         var age = now - seenAt;
-        if (age > 1800) return cloneBox(fallback || cur);
+        if (age > 2100) return cloneBox(fallback || cur);
         /* Vorhersage als Integral abklingender Geschwindigkeit:
            wächst monoton auf einen Deckel zu und läuft nie rückwärts
            (das alte Abklingen ließ den Filter zwischen Erkennungen
            vor- und zurückfedern). Deckel ~55 ms Weg. */
         var ps = .055 * (1 - Math.exp(-Math.max(0, age) / 55));
         var c = boxCenter(cur);
-        var predDx = clamp(vel.x * ps, -.04, .04), predDy = clamp(vel.y * ps, -.04, .04);
+        var predDx = clamp(vel.x * ps, -.04, .04),
+            predDy = clamp(vel.y * ps, -.04 / (cur.asp || 1), .04 / (cur.asp || 1));
         var w = cur.w * Math.exp(vel.w * ps), h = cur.h * Math.exp(vel.h * ps);
         var out = { x: c.x + predDx - w / 2, y: c.y + predDy - h / 2, w: w, h: h,
           angle: clamp((cur.angle || 0) + vel.a * ps, -.8, .8),
-          detected: age < 1500, source: cur.source, confidence: cur.confidence, age: age };
-        if (age > 750 && fallback) {
-          var t = (age - 750) / 1050; t = t * t * (3 - 2 * t);
+          detected: age < 1500, source: cur.source, confidence: cur.confidence,
+          age: age, asp: cur.asp };
+        /* Snapshot 27: erst ab 1100 ms (vorher 750) zur Regler-Position
+           gleiten – kurze Erkennungsaussetzer (Blinzeln/Wegschauen)
+           liessen den Filter sonst sichtbar zur Mitte wandern. */
+        if (age > 1100 && fallback) {
+          var t = Math.min(1, (age - 1100) / 1000); t = t * t * (3 - 2 * t);
           var blended = blendBox(out, fallback, t);
           blended.age = age;
           return blended;
@@ -806,10 +839,12 @@
     /* Kleine Symbole in einer wischbaren Leiste (Snapshot 26): eigene
        SVG-Mini-Vorschau + Name darunter, aktiver Filter mit Farb-Ring. */
     '.ff-row{display:flex;gap:4px;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;padding:6px 2px 4px;scroll-snap-type:x proximity;scrollbar-width:thin;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain}',
-    '.ff-btn{flex:0 0 52px;width:52px;border:0;background:transparent;color:#fff;display:flex;flex-direction:column;align-items:center;gap:3px;cursor:pointer;padding:0;scroll-snap-align:start;-webkit-tap-highlight-color:transparent}',
-    '.ff-ico{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;border:2px solid rgba(255,255,255,.25);background:radial-gradient(circle at 35% 30%,rgba(255,255,255,.16),rgba(10,9,28,.62) 72%);transition:transform .15s ease,border-color .15s ease,box-shadow .15s ease;overflow:hidden}',
+    '.ff-btn{flex:0 0 54px;width:54px;border:0;background:transparent;color:#fff;display:flex;flex-direction:column;align-items:center;gap:3px;cursor:pointer;padding:0;scroll-snap-align:start;-webkit-tap-highlight-color:transparent}',
+    '.ff-ico{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;border:2px solid rgba(255,255,255,.25);background:radial-gradient(circle at 35% 30%,rgba(255,255,255,.16),rgba(10,9,28,.62) 72%);transition:transform .15s ease,border-color .15s ease,box-shadow .15s ease;overflow:hidden}',
     '.ff-ico svg{width:34px;height:34px;display:block}',
-    '.ff-name{font-size:9px;line-height:1.15;font-weight:700;opacity:.75;max-width:52px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+    /* Name zweizeilig statt abgeschnitten ("Teufelshörner" u. a. passten
+       nie in 52px); feste Hoehe, damit die Leiste nicht springt. */
+    '.ff-name{font-size:9px;line-height:1.15;font-weight:700;opacity:.75;width:54px;height:21px;display:flex;align-items:flex-start;justify-content:center;text-align:center;overflow:hidden;overflow-wrap:anywhere}',
     '.ff-btn:hover .ff-ico,.ff-btn:focus-visible .ff-ico{border-color:rgba(255,255,255,.65)}',
     '.ff-btn:focus-visible{outline:2px solid #67e8f9;outline-offset:2px;border-radius:12px}',
     '.ff-btn.active .ff-ico{border-color:transparent;background:linear-gradient(rgba(20,12,40,.88),rgba(20,12,40,.88)) padding-box,linear-gradient(135deg,#ff2e3e,#ff2e88,#7c3aed) border-box;box-shadow:0 0 0 2px rgba(255,46,136,.45),0 4px 14px rgba(255,46,136,.35);transform:translateY(-2px) scale(1.06)}',
@@ -817,10 +852,10 @@
     '@media (prefers-reduced-motion:reduce){.ff-ico{transition:none}.ff-overlay.ff-bob,.ff-overlay.ff-twinkle{animation:none}}',
     '.ff-status{font-size:11px;line-height:1.4;opacity:.85;margin:6px 0 0}',
     '.ff-sliders{display:grid;gap:2px;margin-top:6px}',
-    '.ff-sliders label{display:flex;align-items:center;gap:8px;font-size:11px;margin:0}',
+    '.ff-sliders label{display:flex;align-items:center;gap:8px;font-size:11px;margin:0;min-height:40px}',
     '.ff-sliders label span{flex:0 0 74px;opacity:.9}',
-    '.ff-sliders input[type=range]{flex:1;min-width:0;accent-color:#ff2e88;margin:2px 0}',
-    '.ff-manual{margin-top:6px;border:1px solid rgba(255,255,255,.28);background:rgba(255,255,255,.08);color:#fff;border-radius:99px;padding:5px 11px;font-size:11px;font-weight:700;cursor:pointer}'
+    '.ff-sliders input[type=range]{flex:1;min-width:0;height:32px;accent-color:#ff2e88;margin:2px 0}',
+    '.ff-manual{margin-top:6px;min-height:40px;border:1px solid rgba(255,255,255,.28);background:rgba(255,255,255,.08);color:#fff;border-radius:99px;padding:8px 13px;font-size:11.5px;font-weight:700;cursor:pointer}'
   ].join('\n');
   function injectCss() {
     if (typeof document === 'undefined' || document.getElementById('ff-style')) return;
@@ -943,6 +978,22 @@
         b.onclick = function () { setFilter(f.id); };
         row.appendChild(b); return b;
       });
+      /* Pfeiltasten/Home/End: Fokus + Auswahl wie bei einer Radiogruppe,
+         statt 19 einzelner Tab-Stopps ohne Richtungssteuerung. */
+      row.addEventListener('keydown', function (e) {
+        var idx = buttons.indexOf(document.activeElement);
+        if (idx < 0) return;
+        var next = null;
+        if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = (idx + 1) % buttons.length;
+        else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp')
+          next = (idx - 1 + buttons.length) % buttons.length;
+        else if (e.key === 'Home') next = 0;
+        else if (e.key === 'End') next = buttons.length - 1;
+        if (next == null) return;
+        e.preventDefault();
+        buttons[next].focus();
+        setFilter(buttons[next].dataset.faceFilter);
+      });
       var statusEl = document.createElement('p'); statusEl.className = 'ff-status';
       statusEl.setAttribute('role', 'status');
       var sliders = document.createElement('div'); sliders.className = 'ff-sliders';
@@ -977,6 +1028,14 @@
       (opts.surfaces || []).forEach(function (surface) {
         var parent = typeof surface.parent === 'function' ? surface.parent() : surface.parent;
         if (!parent) return;
+        /* Overlay ist absolut positioniert und seine Offsets sind auf den
+           Elternteil gerechnet – der muss dafuer positioniert sein, sonst
+           landet der Filter am naechsten positionierten Vorfahren. */
+        try {
+          if (typeof getComputedStyle === 'function' &&
+              getComputedStyle(parent).position === 'static')
+            parent.style.position = 'relative';
+        } catch (e) {}
         var div = document.createElement('div');
         div.className = 'ff-overlay'; div.hidden = true; div.setAttribute('aria-hidden', 'true');
         parent.appendChild(div);
@@ -1096,7 +1155,8 @@
         p.buttons.forEach(function (b) { if (b.dataset.faceFilter === filterId) btn = b; });
         if (btn && p.row && p.row.scrollWidth > p.row.clientWidth)
           p.row.scrollTo({ left: Math.max(0, btn.offsetLeft - p.row.clientWidth / 2 + btn.offsetWidth / 2),
-            behavior: 'smooth' });
+            behavior: (typeof matchMedia === 'function' &&
+              matchMedia('(prefers-reduced-motion: reduce)').matches) ? 'auto' : 'smooth' });
       });
     }
     function setFilter(id) {
