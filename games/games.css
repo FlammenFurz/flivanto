@@ -1723,3 +1723,11 @@ body.playing-room .chat-open71{margin:4px 0;min-height:40px}
    touch-action:none auch auf dem Slider-Label (Ziehen beginnt
    oft auf dem Wort "Zoom"), Brett bleibt fest. */
 .boardctl label{touch-action:none;-webkit-user-select:none;user-select:none}
+
+/* Snapshot 74 (KI3, 2821-2830): Domino/Memory-Tisch bei Zoom
+   schiebbar (translate im Transform, JS), Szene bleibt
+   touch-action:none (Ziehen scrollt den Bildschirm nicht,
+   es schiebt nur den gezoomten Tisch), Ansicht-zurueck-Knopf
+   wie beim Brett. Revanche-Knopf jetzt auch Mensch/Kniffel
+   im Feld, Mau-Karte haengt nach Re-Render nicht mehr. */
+.domino-scene,.memory-scene{touch-action:none;overscroll-behavior:contain}

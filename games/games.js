@@ -1,3 +1,19 @@
+// Snapshot 74 (KI3, Aufgaben 2821-2830): alle 8 Spiele erneut
+// komplett durchgespielt. Repariert: Domino/Memory-Zoom bis
+// 130% schnitt die Tischraender ab und sie waren unerreichbar
+// (Szene touch-action:none, kein Schieben - Snapshot 67 hatte
+// das nur fuers Brett geloest); jetzt Tisch bei Zoom ziehen =
+// schieben (Pointer-Capture, gedeckelt), Doppeltipp/Ansicht-
+// zurueck-Knopf setzt Zoom+Schieben zurueck. Mensch/Kniffel
+// hatten als einzige keinen Revanche-Knopf im Feld (Text
+// sagte "unten", Knopf stand nur oben) - jetzt wie alle 8.
+// Mau-Karte blieb nach Re-Render mitten im Ziehen versetzt
+// haengen (Zieh-Zustand in der Handler-Closure wurde ersetzt,
+// dragging/Transform nie geraeumt) - Zustand jetzt am Knoten.
+// Genau 8 Spiele, Brett genau Handy, Ziehen scrollt nicht,
+// kein Flackern, 3D/2D oben, Wuerfel Spielerfarbe, Mitte
+// App-Logo Farbseiten, Wuerfeln erst nach Zugende, Bot
+// Tim/Lisa normal, Bot-Platz uebernehmen bleiben.
 // Snapshot 73 (KI3, Aufgaben 2721-2730): alle 8 Spiele erneut
 // komplett durchgespielt (Mensch, Vier gewinnt, Tic-Tac-Toe,
 // Kniffel, Mau-Mau, Domino, Memory, Quiz; Bot Tim/Lisa Standard
@@ -5411,6 +5427,9 @@
           ' – ' + esc(r.score) + ' Punkte' + (r.seat === room.mySeat ? ' (du)' : '') +
           '</span></span></li>';
       }).join('') + '</ol>';
+    if (room.status === 'finished')
+      html += '<div class="roombtns"><button type="button" class="playbtn" ' +
+        'data-kniffel-rematch="1" data-focus-key="kniffel-rematch">🔁 Revanche: neuen Raum, gleiches Spiel</button></div>';
     if (room.status === 'playing' && me && me.spectator)
       html += '<p class="roomhint">👁 Du bist Zuschauer: zusehen + Chat. Mitspielen geht über ' +
         '„Bot-Platz übernehmen“ an einem Bot-Platz oben – Wertungsblock des Platzes bleibt.</p>';
@@ -5492,6 +5511,11 @@
         sendGameAction(act);
       };
     });
+    var kniffelRematch74 = box.querySelector('[data-kniffel-rematch]');
+    if (kniffelRematch74) kniffelRematch74.onclick = function () {
+      var target = $('roomRematch');
+      if (target && !target.hidden) target.click();
+    };
     box.querySelectorAll('[data-kniffel-action]').forEach(function (b) {
       b.onclick = function () {
         if (roomBusy || kniffelLocked69) return;
@@ -5863,23 +5887,31 @@
     }
     wireTableView(box, 'mau', 'Tisch geneigt wie echt, Stapel mit Tiefe');
     box.querySelectorAll('[data-mau-card]').forEach(function (b) {
-      var cardId = b.dataset.mauCard, start = null, dragged = false;
+      var cardId = b.dataset.mauCard;
+      // Snapshot 74: Zieh-Zustand am Knoten statt in der Closure.
+      // Ein Re-Render mitten im Ziehen ersetzt die Handler; mit
+      // Closure-Zustand ging start verloren, endDrag raeumte
+      // dragging/Transform nie weg und die Karte blieb versetzt
+      // haengen. Am Knoten (Morph wiederverwendet ihn) bleibt
+      // der Zustand und wird immer geraeumt.
       b.onclick = function () {
-        if (dragged) { dragged = false; return; }
+        if (b._mauDragged74) { b._mauDragged74 = false; return; }
         playCard(cardId);
       };
       // Hochziehen zum Legen (Touch/Maus), sonst schnappt sie zurueck.
       b.onpointerdown = function (e) {
         if (b.disabled) return;
         e.preventDefault();
-        start = { x: e.clientX, y: e.clientY }; dragged = false;
+        b._mauDrag74 = { x: e.clientX, y: e.clientY };
+        b._mauDragged74 = false;
         try { b.setPointerCapture(e.pointerId); } catch (err) {}
       };
       b.onpointermove = function (e) {
+        var start = b._mauDrag74;
         if (!start || reducedMotion()) return;
         var dx = e.clientX - start.x, dy = e.clientY - start.y;
         if (Math.hypot(dx, dy) > 8) {
-          dragged = true;
+          b._mauDragged74 = true;
           b.classList.add('dragging');
           b.style.transform = 'translate(' + dx + 'px,' + dy +
             'px) rotate(var(--rot)) scale(1.08)';
@@ -5887,13 +5919,16 @@
         }
       };
       function endDrag(e, commit) {
-        if (!start) return;
-        var dy = e.clientY - start.y;
-        start = null;
+        var start = b._mauDrag74;
+        var dy = start ? e.clientY - start.y : 0;
+        var wasDragged = !!b._mauDragged74;
+        b._mauDrag74 = null;
         b.classList.remove('dragging');
         b.style.transform = ''; b.style.zIndex = '';
-        if (commit && dragged && dy < -48) playCard(cardId);
-        else if (dragged) setTimeout(function () { dragged = false; }, 0);
+        if (!start) { b._mauDragged74 = false; return; }
+        if (commit && wasDragged && dy < -48) playCard(cardId);
+        else if (wasDragged)
+          setTimeout(function () { b._mauDragged74 = false; }, 0);
       }
       b.onpointerup = function (e) { endDrag(e, true); };
       b.onpointercancel = function (e) { endDrag(e, false); };
@@ -5960,16 +5995,20 @@
   // fliegt in die Kette, gezogener Stein kommt in die Hand,
   // Gegner pulsiert bei Stein-Zahl-Wechsel), Morph wie
   // Snapshot 58/59.
-  var dominoViewMode = '3d', dominoZoom = 1;
+  var dominoViewMode = '3d', dominoZoom = 1, dominoPanX = 0, dominoPanY = 0;
   try {
     var savedDominoView = localStorage.getItem('flivanto-domino-view');
     if (savedDominoView === '2d' || savedDominoView === '3d')
       dominoViewMode = savedDominoView;
   } catch (e) {}
   function dominoTransform() {
-    return dominoViewMode === '3d'
-      ? 'rotateX(26deg) scale(' + dominoZoom + ')'
-      : 'rotateX(0deg) scale(' + dominoZoom + ')';
+    // Snapshot 74: bei Zoom > 100% schiebbar (pan), sonst
+    // waren die Tischraender abgeschnitten/unerreichbar.
+    return 'translate(' + clampPan(dominoPanX, dominoZoom) + 'px,' +
+      clampPan(dominoPanY, dominoZoom) + 'px) ' +
+      (dominoViewMode === '3d'
+        ? 'rotateX(26deg) scale(' + dominoZoom + ')'
+        : 'rotateX(0deg) scale(' + dominoZoom + ')');
   }
   function dominoViewControls() {
     return '<div class="boardctl domino-viewctl" aria-label="Ansicht Domino">' +
@@ -5982,9 +6021,10 @@
       '">⬜ 2D von oben</button></span>' +
       '<label>Zoom <input type="range" min="80" max="130" step="5" value="' +
       Math.round(dominoZoom * 100) + '" data-domino-zoom="1" data-focus-key="domino-zoom" aria-label="Tisch-Zoom"></label>' +
+      '<button type="button" class="detailbtn" data-domino-reset="1" data-focus-key="domino-reset">Ansicht zurück</button>' +
       '<span data-domino-viewhint="1">' + (dominoViewMode === '3d'
-        ? 'Tisch geneigt wie echt, Steine stehen mit Tiefe'
-        : 'Flach von oben') + '</span></div>';
+        ? 'Tisch geneigt wie echt, bei Zoom Tisch ziehen = schieben'
+        : 'Flach von oben, bei Zoom Tisch ziehen = schieben') + '</span></div>';
   }
   // Ansicht am vorhandenen DOM anwenden (kein Neuaufbau).
   function applyDominoView(box) {
@@ -6009,8 +6049,8 @@
     if (z && document.activeElement !== z) z.value = Math.round(dominoZoom * 100);
     var hint = box.querySelector('[data-domino-viewhint]');
     if (hint) setText(hint, dominoViewMode === '3d'
-      ? 'Tisch geneigt wie echt, Steine stehen mit Tiefe'
-      : 'Flach von oben');
+      ? 'Tisch geneigt wie echt, bei Zoom Tisch ziehen = schieben'
+      : 'Flach von oben, bei Zoom Tisch ziehen = schieben');
   }
   function setDominoViewMode(mode, box) {
     if (mode !== '3d' && mode !== '2d') return;
@@ -6430,8 +6470,15 @@
     var zoom = box.querySelector('[data-domino-zoom]');
     if (zoom) zoom.oninput = function () {
       dominoZoom = Number(zoom.value) / 100;
+      if (dominoZoom <= 1) { dominoPanX = 0; dominoPanY = 0; }
       applyDominoView(box);
     };
+    var dominoReset74 = box.querySelector('[data-domino-reset]');
+    if (dominoReset74) dominoReset74.onclick = function () {
+      dominoZoom = 1; dominoPanX = 0; dominoPanY = 0;
+      applyDominoView(box);
+    };
+    wireTablePan74(box, 'domino');
     box.querySelectorAll('[data-domino-action]').forEach(function (b) {
       b.onclick = function () { return sendGameAction(actions[Number(b.dataset.dominoAction)]); };
     });
@@ -6469,16 +6516,20 @@
   // leuchtet, Bot Tim/Lisa deckt sichtbar selbst auf. Ansicht
   // wie beim Domino-Tisch: "3D von oben" / "2D von oben",
   // Auswahl gemerkt, Wechsel nur Klasse/Transform.
-  var memoryViewMode = '3d', memoryZoom = 1;
+  var memoryViewMode = '3d', memoryZoom = 1, memoryPanX = 0, memoryPanY = 0;
   try {
     var savedMemoryView = localStorage.getItem('flivanto-memory-view');
     if (savedMemoryView === '2d' || savedMemoryView === '3d')
       memoryViewMode = savedMemoryView;
   } catch (e) {}
   function memoryTransform() {
-    return memoryViewMode === '3d'
-      ? 'rotateX(22deg) scale(' + memoryZoom + ')'
-      : 'rotateX(0deg) scale(' + memoryZoom + ')';
+    // Snapshot 74: bei Zoom > 100% schiebbar (pan), sonst
+    // waren die Randkarten abgeschnitten/unerreichbar.
+    return 'translate(' + clampPan(memoryPanX, memoryZoom) + 'px,' +
+      clampPan(memoryPanY, memoryZoom) + 'px) ' +
+      (memoryViewMode === '3d'
+        ? 'rotateX(22deg) scale(' + memoryZoom + ')'
+        : 'rotateX(0deg) scale(' + memoryZoom + ')');
   }
   function memoryViewControls() {
     return '<div class="boardctl memory-viewctl" aria-label="Ansicht Memory">' +
@@ -6491,9 +6542,10 @@
       '">⬜ 2D von oben</button></span>' +
       '<label>Zoom <input type="range" min="80" max="130" step="5" value="' +
       Math.round(memoryZoom * 100) + '" data-memory-zoom="1" data-focus-key="memory-zoom" aria-label="Tisch-Zoom"></label>' +
+      '<button type="button" class="detailbtn" data-memory-reset="1" data-focus-key="memory-reset">Ansicht zurück</button>' +
       '<span data-memory-viewhint="1">' + (memoryViewMode === '3d'
-        ? 'Tisch geneigt wie echt, Karten mit Tiefe'
-        : 'Flach von oben') + '</span></div>';
+        ? 'Tisch geneigt wie echt, bei Zoom Tisch ziehen = schieben'
+        : 'Flach von oben, bei Zoom Tisch ziehen = schieben') + '</span></div>';
   }
   // Ansicht am vorhandenen DOM anwenden (kein Neuaufbau).
   function applyMemoryView(box) {
@@ -6518,14 +6570,71 @@
     if (z && document.activeElement !== z) z.value = Math.round(memoryZoom * 100);
     var hint = box.querySelector('[data-memory-viewhint]');
     if (hint) setText(hint, memoryViewMode === '3d'
-      ? 'Tisch geneigt wie echt, Karten mit Tiefe'
-      : 'Flach von oben');
+      ? 'Tisch geneigt wie echt, bei Zoom Tisch ziehen = schieben'
+      : 'Flach von oben, bei Zoom Tisch ziehen = schieben');
   }
   function setMemoryViewMode(mode, box) {
     if (mode !== '3d' && mode !== '2d') return;
     memoryViewMode = mode;
     try { localStorage.setItem('flivanto-memory-view', mode); } catch (e) {}
     if (box) applyMemoryView(box); // nur Klasse/Transform, kein Flackern
+  }
+  // Snapshot 74: Domino/Memory-Tisch bei Zoom schieben wie das
+  // Brett (Snapshot 67). Ziehen beginnt nur auf der Tisch-
+  // Flaeche, nicht auf Knopf/Karte/Stein (Antippen bleibt),
+  // Pointer-Capture, Bildschirm scrollt nie mit, Doppeltipp
+  // setzt Zoom+Schieben zurueck. Handler genau einmal je
+  // Morph-Knoten (WeakSet), Zustand am Knoten.
+  var wiredTableScenes74 = typeof WeakSet !== 'undefined' ? new WeakSet() : null;
+  function wireTablePan74(box, kind) {
+    var scene = box.querySelector('[data-view-kind="' + kind + '"]');
+    if (!scene || !scene.addEventListener) return;
+    var st74 = scene._pan74 || (scene._pan74 = { drag: null, dragged: false });
+    st74.box = box;
+    if (wiredTableScenes74 && wiredTableScenes74.has(scene)) return;
+    if (wiredTableScenes74) wiredTableScenes74.add(scene);
+    function apply() {
+      if (kind === 'domino') applyDominoView(st74.box);
+      else applyMemoryView(st74.box);
+    }
+    scene.addEventListener('pointerdown', function (e) {
+      if (e.target && e.target.closest &&
+          e.target.closest('button,input,a')) return;
+      e.preventDefault(); // kein Seiten-Scroll beim Tisch-Ziehen
+      try { scene.setPointerCapture(e.pointerId); } catch (err) {}
+      st74.drag = { x: e.clientX, y: e.clientY,
+        panX: kind === 'domino' ? dominoPanX : memoryPanX,
+        panY: kind === 'domino' ? dominoPanY : memoryPanY };
+      st74.dragged = false;
+    });
+    scene.addEventListener('pointermove', function (e) {
+      if (!st74.drag) return;
+      var dx = e.clientX - st74.drag.x, dy = e.clientY - st74.drag.y;
+      if (!st74.dragged && Math.hypot(dx, dy) < 10) return;
+      st74.dragged = true;
+      if (kind === 'domino') {
+        dominoPanX = clampPan(st74.drag.panX + dx, dominoZoom);
+        dominoPanY = clampPan(st74.drag.panY + dy, dominoZoom);
+      } else {
+        memoryPanX = clampPan(st74.drag.panX + dx, memoryZoom);
+        memoryPanY = clampPan(st74.drag.panY + dy, memoryZoom);
+      }
+      apply();
+    });
+    ['pointerup', 'pointercancel'].forEach(function (ev) {
+      scene.addEventListener(ev, function () {
+        st74.drag = null;
+        if (ev === 'pointercancel') st74.dragged = false;
+      });
+    });
+    scene.addEventListener('click', function (e) {
+      if (st74.dragged) { e.preventDefault(); e.stopPropagation(); st74.dragged = false; }
+    }, true);
+    scene.addEventListener('dblclick', function () {
+      if (kind === 'domino') { dominoZoom = 1; dominoPanX = 0; dominoPanY = 0; }
+      else { memoryZoom = 1; memoryPanX = 0; memoryPanY = 0; }
+      apply();
+    });
   }
   // Animations-/Merk-Zustand: welche Karten offen/gefunden waren,
   // Punkte je Sitz, gesehene Motive nur fuer die Zurueckdreh-
@@ -6844,8 +6953,15 @@
     var zoom = box.querySelector('[data-memory-zoom]');
     if (zoom) zoom.oninput = function () {
       memoryZoom = Number(zoom.value) / 100;
+      if (memoryZoom <= 1) { memoryPanX = 0; memoryPanY = 0; }
       applyMemoryView(box);
     };
+    var memoryReset74 = box.querySelector('[data-memory-reset]');
+    if (memoryReset74) memoryReset74.onclick = function () {
+      memoryZoom = 1; memoryPanX = 0; memoryPanY = 0;
+      applyMemoryView(box);
+    };
+    wireTablePan74(box, 'memory');
     box.querySelectorAll('[data-memory-action]').forEach(function (b) {
       b.onclick = function () { return sendGameAction(actions[Number(b.dataset.memoryAction)]); };
     });
@@ -7426,6 +7542,9 @@
           ' – ' + esc(r.score) + ' Punkte' + (r.seat === room.mySeat ? ' (du)' : '') +
           '</span></span></li>';
       }).join('') + '</ol>';
+    if (room.status === 'finished')
+      html += '<div class="roombtns"><button type="button" class="playbtn" ' +
+        'data-ludo-rematch="1" data-focus-key="ludo-rematch">🔁 Revanche: neuen Raum, gleiches Spiel</button></div>';
     if (room.status === 'playing' && me && me.spectator)
       html += '<p class="roomhint">👁 Du bist Zuschauer: zusehen + Chat. Mitspielen geht über ' +
         '„Bot-Platz übernehmen“ an einem Bot-Platz oben – Punkte und Figuren des Platzes bleiben.</p>';
@@ -7446,6 +7565,11 @@
     box.querySelectorAll('[data-game-action]').forEach(function (b) {
       b.onclick = function () { return sendGameAction(actions[Number(b.dataset.gameAction)]); };
     });
+    var ludoRematch74 = box.querySelector('[data-ludo-rematch]');
+    if (ludoRematch74) ludoRematch74.onclick = function () {
+      var target = $('roomRematch');
+      if (target && !target.hidden) target.click();
+    };
     wireBoardView(box, 'input,.ludo-token.movable,.ludo-dest,.viewbtn');
     // Wuerfeln: nur der Spieler am Zug, eigener farbiger Wuerfel.
     function doRoll() {
