@@ -96,7 +96,10 @@ function csrfOk(request,url){
 // Migration migration-round22-account-shop.sql, nur fuer das bereits
 // bestehende, E-Mail-bestaetigte Konto). Kein Auto-Admin bei Registrierung.
 const MAIN_ADMIN_USERNAME='mrflammenfurz';
-const isMainAdmin=u=>!!u&&((u.is_main_admin===1||u.is_main_admin===true)||(typeof u.username==='string'&&u.username.toLowerCase()===MAIN_ADMIN_USERNAME&&!!u.is_admin));
+// Einheitlich mit app.js/moderation.js (Snapshot 42): Haupt-Admin ist
+// is_main_admin=1 ODER (MrFlammenfurz UND Admin-Flag ODER Admin-Rang).
+// Nur Flag zu pruefen liess einen Rang-Haupt-Admin am Wallet-Floor vorbei.
+const isMainAdmin=u=>!!u&&((u.is_main_admin===1||u.is_main_admin===true)||(typeof u.username==='string'&&u.username.toLowerCase()===MAIN_ADMIN_USERNAME&&(!!u.is_admin||u.role==='admin'||u.role==='superadmin')));
 const ADMIN_ROLES=['user','moderator','admin','superadmin'];
 function effectiveRole(u){
   if(isMainAdmin(u))return 'superadmin';
@@ -1769,6 +1772,8 @@ async function ensureShopTables(env){
   // und Wirkung atomar/idempotent (Retry bucht nie doppelt, Wirkung
   // gibt es nie ohne Abbuchung).
   `CREATE TABLE IF NOT EXISTS live_extra_charges (id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,room_id TEXT NOT NULL,action TEXT NOT NULL CHECK(action IN ('boost','fog','hammer','time')),coins INTEGER NOT NULL CHECK(coins>0),idempotency_key TEXT NOT NULL,claim_token TEXT NOT NULL,applied INTEGER NOT NULL DEFAULT 0 CHECK(applied IN (0,1,2)),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(user_id,idempotency_key))`,
+  `CREATE TABLE IF NOT EXISTS wallet_transactions (id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,kind TEXT NOT NULL,coins_delta INTEGER NOT NULL DEFAULT 0,diamonds_delta INTEGER NOT NULL DEFAULT 0,coins_after INTEGER,diamonds_after INTEGER,idempotency_key TEXT,meta TEXT NOT NULL DEFAULT '{}',created_at TEXT NOT NULL DEFAULT (datetime('now')))`,
+  'CREATE UNIQUE INDEX IF NOT EXISTS idx_wallet_tx_idem ON wallet_transactions(user_id,idempotency_key) WHERE idempotency_key IS NOT NULL',
   `CREATE TABLE IF NOT EXISTS admin_wallet_adjustments (id INTEGER PRIMARY KEY AUTOINCREMENT,actor_id INTEGER NOT NULL,target_user_id INTEGER NOT NULL,currency TEXT NOT NULL CHECK(currency IN ('coins','diamonds')),delta INTEGER NOT NULL CHECK(delta<>0),idempotency_key TEXT NOT NULL,claim_token TEXT NOT NULL,applied INTEGER NOT NULL DEFAULT 0 CHECK(applied IN (0,1,2)),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(actor_id,idempotency_key))`
  ];
  for(const sql of creates)await env.DB.prepare(sql).run();
@@ -1788,7 +1793,7 @@ async function loadWallet(env,userId,user){
  await env.DB.prepare('INSERT OR IGNORE INTO wallets (user_id) VALUES (?)').bind(userId).run();
  // Floor auch ohne Migration durchsetzen (Runde 27): Haupt-Admin-Wallet
  // wird nur angehoben (MAX), nie gesenkt. Name allein reicht nicht:
- // isMainAdmin verlangt zusaetzlich is_admin=1 aus der DB.
+ // isMainAdmin verlangt zusaetzlich Admin-Flag oder Admin-Rang aus der DB.
  if(isMainAdmin(user)&&user.id===userId)
    await env.DB.prepare('UPDATE wallets SET coins=MAX(coins,?),diamonds=MAX(diamonds,?),updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND (coins<? OR diamonds<?)')
      .bind(MAIN_ADMIN_WALLET_FLOOR.coins,MAIN_ADMIN_WALLET_FLOOR.diamonds,userId,MAIN_ADMIN_WALLET_FLOOR.coins,MAIN_ADMIN_WALLET_FLOOR.diamonds).run();
@@ -1802,12 +1807,17 @@ async function loadWalletTransactions(env,userId){
  await ensureShopTables(env);
  try{await ensureLiveTables(env)}catch(e){}
  const safe=async p=>{try{const r=await p;return r.results||[]}catch(e){return[]}};
- const [shop,liveIn,liveOut,giftIn,giftOut]=await Promise.all([
+ const [shop,liveIn,liveOut,giftIn,giftOut,ledger,extras,treasure]=await Promise.all([
   safe(env.DB.prepare('SELECT id,item_id,category,pay_currency,price_amount,grant_type,grant_amount,created_at FROM shop_purchases WHERE user_id=? AND applied=1 ORDER BY created_at DESC,id DESC LIMIT 100').bind(userId).all()),
   safe(env.DB.prepare('SELECT g.id,g.gift_name,g.coins,g.diamonds,g.created_at,u.username AS from_username FROM live_gift_events g LEFT JOIN users u ON u.id=g.sender_id WHERE g.host_id=? AND g.applied=1 ORDER BY g.created_at DESC,g.id DESC LIMIT 30').bind(userId).all()),
   safe(env.DB.prepare('SELECT g.id,g.gift_name,g.coins,g.diamonds,g.created_at,u.username AS to_username FROM live_gift_events g LEFT JOIN users u ON u.id=g.host_id WHERE g.sender_id=? AND g.applied=1 ORDER BY g.created_at DESC,g.id DESC LIMIT 30').bind(userId).all()),
   safe(env.DB.prepare('SELECT g.id,g.item_id,g.created_at,u.username AS from_username FROM gift_events g LEFT JOIN users u ON u.id=g.sender_id WHERE g.receiver_id=? AND g.applied=1 ORDER BY g.created_at DESC,g.id DESC LIMIT 30').bind(userId).all()),
-  safe(env.DB.prepare('SELECT g.id,g.item_id,g.created_at,u.username AS to_username FROM gift_events g LEFT JOIN users u ON u.id=g.receiver_id WHERE g.sender_id=? AND g.applied=1 ORDER BY g.created_at DESC,g.id DESC LIMIT 30').bind(userId).all())
+  safe(env.DB.prepare('SELECT g.id,g.item_id,g.created_at,u.username AS to_username FROM gift_events g LEFT JOIN users u ON u.id=g.receiver_id WHERE g.sender_id=? AND g.applied=1 ORDER BY g.created_at DESC,g.id DESC LIMIT 30').bind(userId).all()),
+  // Snapshot 42: Ledger (Tausch/Admin/Schatztruhe-Einsatz+Refund/Live-Abo
+  // Host-Gutschrift) + Live-Extras + Truhen-Claims fehlten im Export.
+  safe(env.DB.prepare('SELECT id,kind,coins_delta,diamonds_delta,created_at FROM wallet_transactions WHERE user_id=? ORDER BY id DESC LIMIT 200').bind(userId).all()),
+  safe(env.DB.prepare('SELECT id,action,coins,created_at FROM live_extra_charges WHERE user_id=? AND applied=1 ORDER BY id DESC LIMIT 100').bind(userId).all()),
+  safe(env.DB.prepare('SELECT coins,created_at FROM live_treasure_claims WHERE user_id=? AND applied=1 ORDER BY created_at DESC LIMIT 100').bind(userId).all())
  ]);
  const itemName=id=>(SHOP_CATALOG.find(x=>x.id===id)||{}).name||String(id||'Artikel');
  const transactions=[];
@@ -1823,6 +1833,10 @@ async function loadWalletTransactions(env,userId){
  for(const r of liveOut)transactions.push({id:'live-'+r.id,kind:'live_gift_sent',kind_group:'live',title:'Geschenk im Live gesendet: '+String(r.gift_name||'Geschenk'),detail:'Nur im Live'+(r.to_username?' an @'+r.to_username:''),coins_delta:-Number(r.coins||0),diamonds_delta:0,created_at:r.created_at});
  for(const r of giftIn)transactions.push({id:'gift-'+r.id,kind:'gift_received',kind_group:'live',title:'Geschenk erhalten: '+itemName(r.item_id),detail:r.from_username?'Von @'+r.from_username:'',coins_delta:0,diamonds_delta:0,created_at:r.created_at});
  for(const r of giftOut)transactions.push({id:'gift-'+r.id,kind:'gift_sent',kind_group:'live',title:'Geschenk gesendet: '+itemName(r.item_id),detail:r.to_username?'An @'+r.to_username:'',coins_delta:0,diamonds_delta:0,created_at:r.created_at});
+ const ledgerTitle={exchange:'Tausch Coins/Diamanten',admin_adjust:'Admin-Anpassung',live_treasure_create:'Schatztruhe im Live erstellt',live_treasure_refund:'Schatztruhe-Rest zurück',live_subscription_received:'Live-Abo erhalten'};
+ for(const r of ledger)transactions.push({id:'ledger-'+r.id,kind:r.kind,kind_group:'wallet',title:ledgerTitle[r.kind]||'Wallet-Buchung',detail:'',coins_delta:Number(r.coins_delta||0),diamonds_delta:Number(r.diamonds_delta||0),created_at:r.created_at});
+ for(const r of extras)transactions.push({id:'extra-'+r.id,kind:'live_extra',kind_group:'live',title:'Live-Extra: '+String(r.action||''),detail:'',coins_delta:-Number(r.coins||0),diamonds_delta:0,created_at:r.created_at});
+ for(const r of treasure)transactions.push({id:'treasure-'+r.created_at+'-'+r.coins,kind:'live_treasure',kind_group:'live',title:'Schatztruhe im Live',detail:'',coins_delta:Number(r.coins||0),diamonds_delta:0,created_at:r.created_at});
  transactions.sort((x,y)=>String(y.created_at||'').localeCompare(String(x.created_at||'')));
  const rewards={received_diamonds:Math.round(receivedDiamonds*100)/100,received_eur:Math.round(receivedDiamonds*DIAMOND_EUR*100)/100,live_gifts_received:liveIn.length,gifts_received:giftIn.length};
  return {transactions:transactions.slice(0,200),rewards};
@@ -2058,12 +2072,15 @@ async function ensureAdminPanelSchema(env){
   }
   // Bestand synchronisieren, ohne jemandem neue Rechte zu schenken:
   // vorhandene is_admin-Konten werden admin, der bereits gesetzte
-  // Haupt-Admin superadmin, veraltete Admin-Rollen ohne Flag fallen auf user.
+  // Haupt-Admin superadmin, Admin-Rollen ohne Flag bekommen das Flag.
   await env.DB.batch([
-    env.DB.prepare("UPDATE users SET role='superadmin',is_admin=1,is_main_admin=1 WHERE lower(username)=? AND (is_admin=1 OR is_main_admin=1)").bind(MAIN_ADMIN_USERNAME),
+    env.DB.prepare("UPDATE users SET role='superadmin',is_admin=1,is_main_admin=1 WHERE lower(username)=? AND (is_admin=1 OR is_main_admin=1 OR role IN ('admin','superadmin'))").bind(MAIN_ADMIN_USERNAME),
     env.DB.prepare("UPDATE users SET role='superadmin',is_admin=1 WHERE is_main_admin=1"),
     env.DB.prepare("UPDATE users SET role='admin' WHERE is_admin=1 AND COALESCE(role,'user') IN ('user','moderator')"),
-    env.DB.prepare("UPDATE users SET role='user' WHERE COALESCE(is_admin,0)=0 AND COALESCE(is_main_admin,0)=0 AND role IN ('admin','superadmin')"),
+    // Snapshot 42: Rang allein zaehlt (app.js/moderation.js) - Flag
+    // nachziehen statt Rang zu loeschen. Die alte Degradierung haette
+    // einen Rang-Haupt-Admin auf 'user' gesetzt und den Floor entfernt.
+    env.DB.prepare("UPDATE users SET is_admin=1 WHERE role IN ('admin','superadmin')"),
     env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_admin_audit_created ON admin_audit_log(created_at DESC,id DESC)'),
     env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_shop_purchases_created ON shop_purchases(created_at DESC,id DESC)'),
     env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_videos_moderation ON videos(moderation_status,created_at DESC)'),
@@ -2110,10 +2127,10 @@ async function adminOverview(env,actor){
     (SELECT COUNT(*) FROM shop_purchases) AS shop_purchases_total,
     (SELECT COALESCE(SUM(coins),0) FROM wallets) AS coins_total,
     (SELECT COALESCE(SUM(diamonds),0) FROM wallets) AS diamonds_total,
-    (SELECT COALESCE(SUM(w.coins),0) FROM wallets w JOIN users u ON u.id=w.user_id WHERE NOT (lower(u.username)=? AND u.is_admin=1)) AS coins_total_excluding_main_admin,
-    (SELECT COALESCE(SUM(w.diamonds),0) FROM wallets w JOIN users u ON u.id=w.user_id WHERE NOT (lower(u.username)=? AND u.is_admin=1)) AS diamonds_total_excluding_main_admin,
+    (SELECT COALESCE(SUM(w.coins),0) FROM wallets w JOIN users u ON u.id=w.user_id WHERE NOT (COALESCE(u.is_main_admin,0)=1 OR (lower(u.username)=? AND (u.is_admin=1 OR u.role IN ('admin','superadmin'))))) AS coins_total_excluding_main_admin,
+    (SELECT COALESCE(SUM(w.diamonds),0) FROM wallets w JOIN users u ON u.id=w.user_id WHERE NOT (COALESCE(u.is_main_admin,0)=1 OR (lower(u.username)=? AND (u.is_admin=1 OR u.role IN ('admin','superadmin'))))) AS diamonds_total_excluding_main_admin,
     (SELECT COUNT(*) FROM sessions WHERE expires_at>datetime('now')) AS sessions_active,
-    (SELECT COUNT(*) FROM users WHERE lower(username)=? AND is_admin=1) AS main_admin_present`).bind(MAIN_ADMIN_USERNAME,MAIN_ADMIN_USERNAME,MAIN_ADMIN_USERNAME).first();
+    (SELECT COUNT(*) FROM users WHERE COALESCE(is_main_admin,0)=1 OR (lower(username)=? AND (is_admin=1 OR role IN ('admin','superadmin')))) AS main_admin_present`).bind(MAIN_ADMIN_USERNAME,MAIN_ADMIN_USERNAME,MAIN_ADMIN_USERNAME).first();
   const stats={};
   for(const [k,v] of Object.entries(row||{}))stats[k]=Number(v||0);
   // Haupt-Admin-Guthaben/Summen nur fuer Superadmin (Runde 24): andere
@@ -3770,7 +3787,12 @@ async function handleLive(request,env,url,path){
        AND EXISTS(SELECT 1 FROM live_room_extras WHERE room_id=? AND state=?)`).bind(refundable,me.id,roomId,newRaw),
      env.DB.prepare(`INSERT INTO live_alerts (room_id,kind,body) SELECT ?,'treasure',?
        WHERE EXISTS(SELECT 1 FROM live_room_extras WHERE room_id=? AND state=?)`)
-       .bind(roomId,'🧰 Nicht abgeholte '+refundable+' Coins aus der Schatztruhe gehen an den Host zurück.',roomId,newRaw)
+       .bind(roomId,'🧰 Nicht abgeholte '+refundable+' Coins aus der Schatztruhe gehen an den Host zurück.',roomId,newRaw),
+     // Snapshot 42: Refund als echte Buchung im Wallet-Verlauf.
+     env.DB.prepare(`INSERT OR IGNORE INTO wallet_transactions(user_id,kind,coins_delta,diamonds_delta,coins_after,diamonds_after,idempotency_key,meta)
+       SELECT ?, 'live_treasure_refund', ?, 0, w.coins, w.diamonds, ?, '{}' FROM wallets w
+       WHERE w.user_id=? AND EXISTS(SELECT 1 FROM live_room_extras WHERE room_id=? AND state=?)`)
+       .bind(me.id,refundable,'treasure-refund-'+cur.treasure_refund_token,me.id,roomId,newRaw)
     ]);
     if(!batch[0].meta?.changes)return json({ok:false,error:'Live-Stand hat sich geändert – bitte nochmal tippen. Es wurde nichts gutgeschrieben.'},409);
     return json({ok:true,refunded:refundable,wallet:await loadWallet(env,me.id,me)});
@@ -3791,7 +3813,13 @@ async function handleLive(request,env,url,path){
       AND EXISTS(SELECT 1 FROM live_room_extras WHERE room_id=? AND state=?)`).bind(net,me.id,roomId,newRaw),
     env.DB.prepare(`INSERT INTO live_alerts (room_id,kind,body) SELECT ?,'treasure',?
       WHERE EXISTS(SELECT 1 FROM live_room_extras WHERE room_id=? AND state=?)`)
-      .bind(roomId,'🧰 Schatztruhe mit '+coins+' Coins vom Host – öffnet in 60 Sekunden!',roomId,newRaw)
+      .bind(roomId,'🧰 Schatztruhe mit '+coins+' Coins vom Host – öffnet in 60 Sekunden!',roomId,newRaw),
+    // Snapshot 42: Netto-Einsatz (neue Truhe minus Refund der alten)
+    // als echte Buchung; bei Netto 0 keine Null-Buchung.
+    env.DB.prepare(`INSERT OR IGNORE INTO wallet_transactions(user_id,kind,coins_delta,diamonds_delta,coins_after,diamonds_after,idempotency_key,meta)
+      SELECT ?, 'live_treasure_create', ?, 0, w.coins, w.diamonds, ?, ? FROM wallets w
+      WHERE w.user_id=? AND ?<>0 AND EXISTS(SELECT 1 FROM live_room_extras WHERE room_id=? AND state=?)`)
+      .bind(me.id,-net,'treasure-create-'+cur.treasure.id,JSON.stringify({coins,refunded:refundable}),me.id,net,roomId,newRaw)
    ]);
    if(!batch[1].meta?.changes)return json({ok:false,error:'Nicht genug Coins oder geschütztes Mindestguthaben. Es wurde nichts abgebucht.',wallet:await loadWallet(env,me.id,me)},402);
    return json({ok:true,treasure:cur.treasure,refunded:refundable,wallet:await loadWallet(env,me.id,me)});
@@ -3948,7 +3976,13 @@ async function handleLive(request,env,url,path){
     env.DB.prepare(`INSERT OR IGNORE INTO shop_purchases (user_id,item_id,category,pay_currency,price_amount,grant_type,grant_amount,idempotency_key,applied)
       SELECT ?,'live_subscription','subscription','coins',?,'entitlement',1,?,1
       WHERE EXISTS(SELECT 1 FROM live_memberships WHERE host_id=? AND user_id=? AND kind='subscription' AND payment_token=?)`)
-      .bind(me.id,price,'live-sub-'+token,room.host_id,me.id,token)
+      .bind(me.id,price,'live-sub-'+token,room.host_id,me.id,token),
+    // Snapshot 42: Host-Gutschrift als echte Buchung (Kaeufer hat den
+    // shop_purchases-Beleg, der Host hatte bisher keine Zeile).
+    env.DB.prepare(`INSERT OR IGNORE INTO wallet_transactions(user_id,kind,coins_delta,diamonds_delta,coins_after,diamonds_after,idempotency_key,meta)
+      SELECT ?, 'live_subscription_received', 0, ?, w.coins, w.diamonds, ?, '{}' FROM wallets w
+      WHERE w.user_id=? AND EXISTS(SELECT 1 FROM live_memberships WHERE host_id=? AND user_id=? AND kind='subscription' AND payment_token=?)`)
+      .bind(room.host_id,diamonds,'live-sub-host-'+token,room.host_id,room.host_id,me.id,token)
    ]);
    if(!batch[1].meta?.changes){
     const again=await env.DB.prepare("SELECT 1 x FROM live_memberships WHERE host_id=? AND user_id=? AND kind='subscription' AND expires_at>datetime('now')").bind(room.host_id,me.id).first();
@@ -4040,6 +4074,9 @@ async function handleApiRequest(context){
       ...(n.dating_visible?[]:[dissolveMatchesStmt(env,me)]),
     ]);
     const matchesDissolved=n.dating_visible?0:((batchResults[2]&&batchResults[2].meta&&batchResults[2].meta.changes)||0);
+    // Alt-Felder synchron halten, damit kein Leser (app.js-Fallback)
+    // einen veralteten Stadt-/Distanz-Stand sieht.
+    try{await env.DB.prepare('UPDATE users SET show_city=?,show_distance=? WHERE id=?').bind(n.show_city?1:0,n.show_distance?1:0,me).run()}catch(e){}
     const after=await loadOwnProfile(env,me);
     if(!after)return json({ok:false,error:'Profil konnte nicht erneut geladen werden'},500);
     return json({ok:true,profile:profileEditView(after.u,after.p),matches_dissolved:matchesDissolved});
@@ -4108,11 +4145,12 @@ async function handleApiRequest(context){
   if(path==='me/visibility'){
     const auth=await requireAdult(request,env);if(auth.error)return auth.error;
     await ensureVisibilityColumns(env);const me=auth.user.id;
-    if(request.method==='GET'){const r=await env.DB.prepare('SELECT account_visibility FROM profiles WHERE user_id=?').bind(me).first();return json({ok:true,account_visibility:r?.account_visibility||'public',visibility_requests_enabled:true})}
+    if(request.method==='GET'){const r=await env.DB.prepare('SELECT account_visibility FROM profiles WHERE user_id=?').bind(me).first();let v=r?.account_visibility;if(!v){try{const u=await env.DB.prepare('SELECT visibility FROM users WHERE id=?').bind(me).first();if(['public','followers','private'].includes(u?.visibility))v=u.visibility}catch(e){}}return json({ok:true,account_visibility:v||'public',visibility_requests_enabled:true})}
     if(request.method!=='PATCH'&&request.method!=='POST')return json({ok:false,error:'Methode nicht erlaubt'},405);
     const body=await safeBody(request);const v=body.account_visibility;
     if(!['public','followers','private'].includes(v))return json({ok:false,error:'Bitte öffentlich, nur Follower oder privat wählen.'},400);
     await env.DB.prepare(`INSERT INTO profiles (user_id,account_visibility,last_active_at) VALUES (?,?,CURRENT_TIMESTAMP) ON CONFLICT(user_id) DO UPDATE SET account_visibility=excluded.account_visibility,last_active_at=CURRENT_TIMESTAMP`).bind(me,v).run();
+    try{await env.DB.prepare('UPDATE users SET visibility=? WHERE id=?').bind(v,me).run()}catch(e){}
     if(v==='public'){const reqs=await env.DB.prepare("SELECT requester_id FROM follow_requests WHERE target_id=? AND status='pending'").bind(me).all();for(const r of reqs.results||[])await env.DB.prepare('INSERT OR IGNORE INTO follows (follower_id,following_id) VALUES (?,?)').bind(r.requester_id,me).run();await env.DB.prepare('DELETE FROM follow_requests WHERE target_id=?').bind(me).run()}
     return json({ok:true,account_visibility:v,visibility_requests_enabled:true});
   }
@@ -4994,7 +5032,7 @@ async function handleApiRequest(context){
       const limit=adminLimit(url,100),offset=adminOffset(url),like=adminSearch(url);
       const canSearchEmail=actorRole==='superadmin';
       const where=like?(canSearchEmail?"WHERE lower(u.username) LIKE ? ESCAPE '\\' OR lower(u.display_name) LIKE ? ESCAPE '\\' OR lower(COALESCE(u.email,'')) LIKE ? ESCAPE '\\'":"WHERE lower(u.username) LIKE ? ESCAPE '\\' OR lower(u.display_name) LIKE ? ESCAPE '\\'"):'';
-      const stmt=env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.role,u.is_admin,u.is_banned,u.created_at,
+      const stmt=env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.role,u.is_admin,u.is_main_admin,u.is_banned,u.created_at,
           CASE WHEN u.email_verified_at IS NOT NULL THEN 1 ELSE 0 END AS email_verified,
           CASE WHEN p.dating_profile_created_at IS NOT NULL THEN COALESCE(p.dating_visible,0) ELSE 0 END AS dating_visible,COALESCE(p.dating_suspended,0) AS dating_suspended,
           COALESCE(w.coins,0) AS coins,COALESCE(w.diamonds,0) AS diamonds
@@ -5134,7 +5172,7 @@ async function handleApiRequest(context){
       const clauses=[],binds=[];
       if(Number.isInteger(userId)&&userId>0){clauses.push('sp.user_id=?');binds.push(userId)}
       if(like){clauses.push("(lower(u.username) LIKE ? ESCAPE '\\' OR lower(sp.item_id) LIKE ? ESCAPE '\\' OR lower(sp.category) LIKE ? ESCAPE '\\')");binds.push(like,like,like)}
-      if(actorRole!=='superadmin'){clauses.push('NOT (lower(u.username)=? AND u.is_admin=1)');binds.push(MAIN_ADMIN_USERNAME)}
+      if(actorRole!=='superadmin'){clauses.push("NOT (COALESCE(u.is_main_admin,0)=1 OR (lower(u.username)=? AND (u.is_admin=1 OR u.role IN ('admin','superadmin'))))");binds.push(MAIN_ADMIN_USERNAME)}
       const where=clauses.length?'WHERE '+clauses.join(' AND '):'';
       const rows=await env.DB.prepare(`SELECT sp.id,sp.user_id,u.username,u.display_name,sp.item_id,sp.category,
           sp.pay_currency,sp.price_amount,sp.grant_type,sp.grant_amount,sp.applied,sp.created_at
@@ -5147,13 +5185,13 @@ async function handleApiRequest(context){
       const limit=adminLimit(url,50),offset=adminOffset(url);
       const rows=await env.DB.prepare(`SELECT a.id,a.action,a.details,a.created_at,
           a.admin_user_id,au.username AS admin_username,au.display_name AS admin_name,
-          a.target_user_id,tu.username AS target_username,tu.display_name AS target_name,tu.is_admin AS target_is_admin
+          a.target_user_id,tu.username AS target_username,tu.display_name AS target_name,tu.is_admin AS target_is_admin,tu.role AS target_role,tu.is_main_admin AS target_is_main_admin
         FROM admin_audit_log a
         LEFT JOIN users au ON au.id=a.admin_user_id
         LEFT JOIN users tu ON tu.id=a.target_user_id
         ORDER BY a.created_at DESC,a.id DESC LIMIT ? OFFSET ?`).bind(limit,offset).all();
-      const auditRows=(rows.results||[]).map(a=>{const {target_is_admin,...rest}=a;
-        if(actorRole!=='superadmin'&&isMainAdmin({username:a.target_username,is_admin:target_is_admin}))rest.details=null;
+      const auditRows=(rows.results||[]).map(a=>{const {target_is_admin,target_role,target_is_main_admin,...rest}=a;
+        if(actorRole!=='superadmin'&&isMainAdmin({username:a.target_username,is_admin:target_is_admin,role:target_role,is_main_admin:target_is_main_admin}))rest.details=null;
         return rest});
       return json({ok:true,audit:auditRows});
     }
@@ -5181,7 +5219,7 @@ async function handleApiRequest(context){
       const stmt=env.DB.prepare(`SELECT r.id,r.context,r.reason,r.details,r.status,r.created_at,
           r.reporter_id,ru.username AS reporter_username,ru.display_name AS reporter_name,
           r.reported_id,tu.username AS reported_username,tu.display_name AS reported_name,
-          tu.role AS reported_role,tu.is_admin AS reported_is_admin,
+          tu.role AS reported_role,tu.is_admin AS reported_is_admin,tu.is_main_admin AS reported_is_main_admin_flag,
           msg.body AS reported_message
         FROM reports r
         JOIN users ru ON ru.id=r.reporter_id JOIN users tu ON tu.id=r.reported_id
@@ -5196,7 +5234,7 @@ async function handleApiRequest(context){
         reported_id:r.reported_id,reported_username:r.reported_username,reported_name:r.reported_name,
         reported_message:r.reported_message,
         ...(canSeeRoles?{reported_role:effectiveRole({username:r.reported_username,role:r.reported_role,is_admin:r.reported_is_admin})}:{}),
-        ...(actorRole==='superadmin'?{reported_is_main_admin:isMainAdmin({username:r.reported_username,is_admin:r.reported_is_admin})}:{})
+        ...(actorRole==='superadmin'?{reported_is_main_admin:isMainAdmin({username:r.reported_username,is_admin:r.reported_is_admin,role:r.reported_role,is_main_admin:r.reported_is_main_admin_flag})}:{})
       }));
       return json({ok:true,reports});
     }

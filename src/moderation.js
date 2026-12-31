@@ -84,6 +84,12 @@ const MATERIAL=['download','herunterladen','free','kostenlos','gratis','bilder',
 // solange keine Material-Absicht (download/bilder/watch/...) dabei ist.
 // Schwacher Kontext (Kunst/Baden/...) verhindert nur die Verwarnung.
 const CONTEXT_STRONG=['nachrichten','news','doku','dokumentation','documentary','geschichte','history','zeitgeschichte','bericht','reportage','interview','aufklaerung','sexualkunde','sexualitaet','praevention','prevention','gegen rechtsextremismus','gegen nazis','anti nazi','antifa','no nazis','nazis raus','gegen rechts','fck nzs','wissenschaft','studie','gesundheit','health','medizin','medical','sexual health','sexuelle gesundheit','verhuetung','contraception','schwangerschaft','pregnancy','schule','unterricht','bildung','education','hilfe','help','beratung','counselling','meldestelle','hotline','opfer','victim','aussteiger','exit programm','deradikalisierung','missbrauch','kinderschutz','jugendschutz','gedenkstaette','erinnerungskultur','faktencheck','suchtberatung'];
+// Berichterstattung/Opferschutz: nur dieser Kontext verhindert bei
+// EXPLIZITEM CSAM (Kinderporno, child porn, schoolgirl nude ...) den
+// Permanent-Bann (Inhalt bleibt trotzdem blockiert). Schwacher Kontext
+// wie Schule/Kunst/Museum/Pflege ist sonst ein Feigenblatt:
+// 'Kinderporno Schule' und 'schoolgirl nude schule' waren nur Block.
+const CONTEXT_REPORT=['nachrichten','news','doku','dokumentation','documentary','bericht','reportage','interview','aufklaerung','praevention','prevention','kinderschutz','jugendschutz','missbrauch','opfer','victim','hilfe','help','beratung','counselling','meldestelle','hotline','faktencheck','prozess','gericht','polizei','festnahme','urteil','deradikalisierung'];
 
 // Rueckgabe: {action:'allow'|'block'|'warn'|'permanent',category,severity}
 export function classifyText(raw,context='search'){
@@ -112,6 +118,16 @@ export function classifyText(raw,context='search'){
  const minor=containsPhrase(toks,MINOR)||compoundCsam,minorSoft=containsToken(toks,MINOR_SOFT);
  const sexual=containsPhrase(toks,SEXUAL)||containsToken(toks,['sex','porno','porn','xxx','nackt','nude'])||compoundCsam;
  if(minor&&sexual){
+  // Explizites CSAM: sofort permanent; nur echte Berichterstattung/
+  // Opferschutz ohne Material-Absicht bleibt Block ohne Bann
+  // (kein Fehlalarm bei Nachrichten/Doku), Schule/Kunst/Pflege nicht.
+  const explicitCsam=containsPhrase(toks,['child porn','kinder porno'])
+   ||containsToken(toks,['lolita','jailbait','preteen','underage','minderjaehrig','schoolgirl','schoolboy','schuelerin','schueler'])
+   ||toks.some(t=>MINOR_STEM.test(t)&&/(porno|porn|xxx|onlyfans|camgirl)/.test(t));
+  if(explicitCsam){
+   if(containsContext(toks,CONTEXT_REPORT)&&!material)return{action:'block',category:'csam',severity:3};
+   return{action:'permanent',category:'csam',severity:3};
+  }
   if(ctxOk&&!material)return{action:'block',category:'csam',severity:3};
   return{action:'permanent',category:'csam',severity:3};
  }
@@ -211,23 +227,28 @@ export async function issueWarning(env,user,cls,source){
  await ensureModeration(env);
  if(isMainAdmin(user)){await logEvent(env,user.id,cls.category,'blocked_main_admin',source);return{warned:false,main_admin:true}}
  // Dedupe: gleiche Kategorie in 2 Minuten nur einmal (eine Aktion,
- // z. B. Link pruefen + merken, darf nicht doppelt verwarnen)
- const recent=await env.DB.prepare(`SELECT id FROM moderation_warnings WHERE user_id=? AND category=? AND status IN ('active','consumed') AND created_at>datetime('now','-2 minutes')`).bind(user.id,cls.category).first();
- if(!recent){
-  const exp=new Date(Date.now()+90*86400e3).toISOString();
-  await env.DB.prepare(`INSERT INTO moderation_warnings(user_id,category,severity,source,expires_at) VALUES(?,?,?,?,?)`).bind(user.id,cls.category,cls.severity||1,source,exp).run();
- }
+ // z. B. Link pruefen + merken, darf nicht doppelt verwarnen).
+ // Atomar in EINER Anweisung, damit zwei parallele Anfragen nicht
+ // beide die Pruefung bestehen und doppelt verwarnen.
+ const exp=new Date(Date.now()+90*86400e3).toISOString();
+ const ins=await env.DB.prepare(`INSERT INTO moderation_warnings(user_id,category,severity,source,expires_at) SELECT ?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM moderation_warnings WHERE user_id=? AND category=? AND status IN ('active','consumed') AND created_at>datetime('now','-2 minutes'))`).bind(user.id,cls.category,cls.severity||1,source,exp,user.id,cls.category).run();
+ const recent=!!(ins&&ins.meta&&ins.meta.changes===0);
  await logEvent(env,user.id,cls.category,recent?'warn_deduped':'warn',source);
  const cnt=await env.DB.prepare(`SELECT COUNT(*) AS n FROM moderation_warnings WHERE user_id=? AND status='active' AND expires_at>?`).bind(user.id,nowIso()).first();
  const active=cnt?cnt.n:0;
  if(active>=3){
+  // Verwarnungen atomar "beanspruchen": bei parallelen Anfragen
+  // verbraucht nur eine den Satz, die andere erzeugt keinen
+  // zweiten Strike (Staffel 1/7/30/permanent bleibt exakt).
+  const claimed=await env.DB.prepare(`UPDATE moderation_warnings SET status='consumed' WHERE user_id=? AND status='active'`).bind(user.id).run();
+  if(claimed&&claimed.meta&&claimed.meta.changes<3)
+   return{warned:true,warnings:3,strike:0,deduped:true};
   const prev=await env.DB.prepare(`SELECT COUNT(*) AS n FROM moderation_strikes WHERE user_id=? AND revoked_at IS NULL`).bind(user.id).first();
   const strikeNo=(prev?prev.n:0)+1;
   const days=strikeNo===1?1:strikeNo===2?7:strikeNo===3?30:null;
   const permanent=days===null;
   const until=permanent?null:new Date(Date.now()+days*86400e3).toISOString();
   await env.DB.prepare(`INSERT INTO moderation_strikes(user_id,category,severity,days,permanent,until) VALUES(?,?,?,?,?,?)`).bind(user.id,cls.category,cls.severity||1,days,permanent?1:0,until).run();
-  await env.DB.prepare(`UPDATE moderation_warnings SET status='consumed' WHERE user_id=? AND status='active'`).bind(user.id).run();
   if(permanent)await env.DB.prepare(`UPDATE users SET is_banned=1,ban_reason='Wiederholte Verstoesse (Strike)',suspension_kind='permanent',suspended_until=NULL WHERE id=?`).bind(user.id).run();
   else await env.DB.prepare(`UPDATE users SET suspended_until=?,suspension_kind='strike' WHERE id=?`).bind(until,user.id).run();
   await env.DB.prepare(`DELETE FROM sessions WHERE user_id=?`).bind(user.id).run();
@@ -238,10 +259,11 @@ export async function issueWarning(env,user,cls,source){
 export async function permanentBan(env,user,category,source){
  await ensureModeration(env);
  if(isMainAdmin(user)){await logEvent(env,user.id,category,'blocked_main_admin',source);return{main_admin:true}}
- const cur=await env.DB.prepare(`SELECT is_banned FROM users WHERE id=?`).bind(user.id).first();
- if(cur&&cur.is_banned)return{permanent:true};
+ // Atomar beanspruchen: parallele CSAM-Versuche erzeugen genau
+ // einen Permanent-Strike, nicht mehrere.
+ const claim=await env.DB.prepare(`UPDATE users SET is_banned=1,ban_reason='Schwerer Verstoss',suspension_kind='permanent',suspended_until=NULL WHERE id=? AND COALESCE(is_banned,0)=0`).bind(user.id).run();
+ if(claim&&claim.meta&&claim.meta.changes===0)return{permanent:true};
  await env.DB.prepare(`INSERT INTO moderation_strikes(user_id,category,severity,days,permanent,until) VALUES(?,?,3,NULL,1,NULL)`).bind(user.id,category).run();
- await env.DB.prepare(`UPDATE users SET is_banned=1,ban_reason='Schwerer Verstoss',suspension_kind='permanent',suspended_until=NULL WHERE id=?`).bind(user.id).run();
  await env.DB.prepare(`DELETE FROM sessions WHERE user_id=?`).bind(user.id).run();
  await logEvent(env,user.id,category,'permanent',source);
  return{permanent:true};

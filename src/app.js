@@ -227,6 +227,10 @@ function publicUser(u, { self = false, canSee = null } = {}) {
     // capability flags only for the owner; nothing public marks an admin
     can_moderate: ROLES[roleOf(u)] >= ROLES.moderator,
     can_admin: ROLES[roleOf(u)] >= ROLES.admin,
+    // Snapshot 42: eigener Rang nur fuer das eigene Konto (Admin-UI
+    // sperrt Gleich-/Hoeherrang-Ziele ehrlich statt aktiver Buttons,
+    // die der Server ablehnt). Fremde Payloads enthalten nie role.
+    role: roleOf(u),
   });
   return base;
 }
@@ -474,7 +478,18 @@ async function patchProfile(env, req, user, body) {
   if (!sets.length) return fail(400, 'nothing_to_change', 'Nichts zu ändern.');
   sets.push(`updated_at=?${i++}`); vals.push(nowIso(), user.id);
   await run(env, `UPDATE users SET ${sets.join(',')} WHERE id=?${i}`, ...vals);
-  const fresh = await first(env, 'SELECT * FROM users WHERE id=?1', user.id);
+  // Kanonisch ist profiles.* (Einstellungen/legacy schreiben dorthin):
+  // Alt-Feld-Schreibzugriff darf keinen veralteten Stand hinterlassen.
+  try {
+    await run(env, 'INSERT OR IGNORE INTO profiles(user_id) VALUES(?1)', user.id);
+    if ('visibility' in body) await run(env, 'UPDATE profiles SET account_visibility=?1 WHERE user_id=?2', body.visibility, user.id);
+    if ('show_city' in body) await run(env, 'UPDATE profiles SET show_city=?1 WHERE user_id=?2', body.show_city ? 1 : 0, user.id);
+    if ('show_distance' in body) await run(env, 'UPDATE profiles SET show_distance=?1 WHERE user_id=?2', body.show_distance ? 1 : 0, user.id);
+  } catch { /* profiles-Tabelle legt der Router an; users-Stand bleibt */ }
+  const fresh = await first(env,
+    `SELECT u.*, p.account_visibility AS account_visibility,
+            p.show_city AS profile_show_city, p.show_distance AS profile_show_distance
+     FROM users u LEFT JOIN profiles p ON p.user_id = u.id WHERE u.id=?1`, user.id);
   return json(200, { ok: true, user: publicUser(fresh, { self: true }) });
 }
 
@@ -505,8 +520,51 @@ async function deactivateOrDelete(env, req, user, body, mode) {
   if (!(await verifyPassword(String(body.password || ''), user.password_hash))) return fail(401, 'invalid_password', 'Passwort falsch.');
   if (mode === 'deactivate') {
     await run(env, 'UPDATE users SET deactivated_at=?1 WHERE id=?2', nowIso(), user.id);
+    // Wie UI versprochen: Dating aus, Matches/Chats beenden (legacy-Pfad
+    // tat das, dieser hier nicht). Fehlende Tabellen ehrlich ueberspringen.
+    for (const sql of [
+      'UPDATE profiles SET dating_visible=0 WHERE user_id=?1',
+      `UPDATE matches SET unmatched_at=datetime('now'), unmatched_by=?1
+       WHERE unmatched_at IS NULL AND (user_a_id=?1 OR user_b_id=?1)`,
+    ]) { try { await run(env, sql, user.id); } catch { /* Tabelle fehlt */ } }
     await run(env, 'DELETE FROM sessions WHERE user_id=?1', user.id);
   } else {
+    // Tabellen ohne FK auf users (Live/Moderation/YouTube) wuerden sonst
+    // verwaiste Zeilen mit der geloeschten user_id behalten.
+    const cleanup = [
+      'DELETE FROM live_play_queue WHERE user_id=?1',
+      'DELETE FROM live_wishes WHERE host_id=?1',
+      'DELETE FROM live_messages WHERE user_id=?1',
+      'DELETE FROM live_gift_events WHERE sender_id=?1 OR host_id=?1',
+      'DELETE FROM live_memberships WHERE user_id=?1 OR host_id=?1',
+      'DELETE FROM live_moderators WHERE user_id=?1',
+      'DELETE FROM live_mutes WHERE user_id=?1',
+      'DELETE FROM live_guest_requests WHERE user_id=?1',
+      'DELETE FROM live_questions WHERE user_id=?1',
+      'DELETE FROM live_poll_votes WHERE user_id=?1',
+      'DELETE FROM live_team_members WHERE user_id=?1',
+      'DELETE FROM live_game_scores WHERE user_id=?1',
+      'DELETE FROM live_battle_scores WHERE user_id=?1',
+      'DELETE FROM live_treasure_claims WHERE user_id=?1',
+      'DELETE FROM live_reports WHERE reporter_id=?1 OR reported_user_id=?1',
+      'DELETE FROM live_events WHERE host_id=?1',
+      'DELETE FROM live_event_reminders WHERE user_id=?1',
+      'DELETE FROM live_participants WHERE user_id=?1',
+      'DELETE FROM live_signals WHERE sender_id=?1 OR recipient_id=?1',
+      'DELETE FROM live_games WHERE host_id=?1',
+      'DELETE FROM live_extra_charges WHERE user_id=?1',
+      'DELETE FROM video_saves WHERE user_id=?1',
+      'DELETE FROM video_reposts WHERE user_id=?1',
+      'DELETE FROM video_shares WHERE user_id=?1',
+      'DELETE FROM video_view_events WHERE viewer_id=?1',
+      'DELETE FROM feed_feedback WHERE user_id=?1 OR creator_id=?1',
+      'DELETE FROM follow_events WHERE follower_id=?1 OR following_id=?1',
+      'DELETE FROM moderation_warnings WHERE user_id=?1',
+      'DELETE FROM moderation_strikes WHERE user_id=?1',
+      'DELETE FROM moderation_appeals WHERE user_id=?1',
+      'DELETE FROM youtube_saved WHERE user_id=?1',
+    ];
+    for (const sql of cleanup) { try { await run(env, sql, user.id); } catch { /* Tabelle fehlt */ } }
     await run(env, 'DELETE FROM users WHERE id=?1', user.id); // cascades wallet/sessions/tokens
   }
   return json(200, { ok: true }, { 'set-cookie': sessionCookie(req, '', 0) });
@@ -763,7 +821,8 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
       return json(200, { ok: true, sessions: rows.map((s) => ({ ...s, current: s.id === user.session_id })) });
     }
     if (path === '/api/me/sessions/revoke' && method === 'POST') {
-      await run(env, 'DELETE FROM sessions WHERE id=?1 AND user_id=?2', Number(body.id), user.id);
+      const r = await run(env, 'DELETE FROM sessions WHERE id=?1 AND user_id=?2', Number(body.id), user.id);
+      if (!r.meta?.changes) return fail(404, 'not_found', 'Sitzung nicht gefunden.');
       return json(200, { ok: true });
     }
 
@@ -816,10 +875,23 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
         0 AS diamonds_delta,NULL AS coins_after,NULL AS diamonds_after,created_at,
         'Schatztruhe' AS detail
         FROM live_treasure_claims WHERE user_id=?1 AND applied=1 ORDER BY id DESC LIMIT 200`, user.id);
-      rows = rows.concat(shop, sent, recv, extra, treasure)
-        .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')) || (b.id - a.id))
-        .slice(0, 200);
+      // Snapshot 42: Geschenk-Events (0 Delta, Entitlement) und alte
+      // Legacy-Admin-Anpassungen gehoeren auch in den Verlauf.
+      const giftSent = await src(`SELECT id,'gift_sent' AS kind,0 AS coins_delta,0 AS diamonds_delta,
+        NULL AS coins_after,NULL AS diamonds_after,created_at,item_id AS detail
+        FROM gift_events WHERE sender_id=?1 AND applied=1 ORDER BY id DESC LIMIT 200`, user.id);
+      const giftRecv = await src(`SELECT id,'gift_received' AS kind,0 AS coins_delta,0 AS diamonds_delta,
+        NULL AS coins_after,NULL AS diamonds_after,created_at,item_id AS detail
+        FROM gift_events WHERE receiver_id=?1 AND applied=1 ORDER BY id DESC LIMIT 200`, user.id);
+      const legacyAdj = await src(`SELECT id,'admin_adjust' AS kind,
+        (CASE WHEN currency='coins' THEN delta ELSE 0 END) AS coins_delta,
+        (CASE WHEN currency='diamonds' THEN delta ELSE 0 END) AS diamonds_delta,
+        NULL AS coins_after,NULL AS diamonds_after,created_at,'Legacy' AS detail
+        FROM admin_wallet_adjustments WHERE target_user_id=?1 AND applied=1 ORDER BY id DESC LIMIT 200`, user.id);
+      rows = rows.concat(shop, sent, recv, extra, treasure, giftSent, giftRecv, legacyAdj)
+        .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')) || (b.id - a.id));
       if (kind) rows = rows.filter(r => r.kind === kind);
+      rows = rows.slice(0, 200);
       return json(200, { ok: true, transactions: rows });
     }
     if (path === '/api/wallet/exchange' && method === 'POST') return walletExchange(env, req, user, body);
@@ -841,9 +913,12 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
       }
       const reportMatch = /^\/api\/moderation\/reports\/(\d+)\/resolve$/.exec(path);
       if (reportMatch && method === 'POST') {
-        const status = body.status === 'dismissed' ? 'dismissed' : 'resolved';
-        await run(env, 'UPDATE reports SET status=?1, resolved_at=?2, resolved_by=?3 WHERE id=?4 AND status=\'open\'',
+        // Schema-CHECK kennt nur open/reviewing/actioned/dismissed:
+        // 'resolved' wuerde als CHECK-Fehler mit 500 enden (Erledigt-Button).
+        const status = body.status === 'dismissed' ? 'dismissed' : 'actioned';
+        const r = await run(env, 'UPDATE reports SET status=?1, resolved_at=?2, resolved_by=?3 WHERE id=?4 AND status=\'open\'',
           status, nowIso(), user.id, Number(reportMatch[1]));
+        if (!r.meta?.changes) return fail(409, 'already_closed', 'Diese Meldung ist schon geschlossen.');
         await audit(env, user, 'report_resolve', null, { report_id: Number(reportMatch[1]), status });
         return json(200, { ok: true });
       }
