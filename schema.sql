@@ -480,3 +480,91 @@ INSERT OR IGNORE INTO wallets(user_id, coins, diamonds)
 UPDATE wallets SET coins=MAX(coins,6711409396), diamonds=MAX(diamonds,55500000000)
  WHERE user_id IN (SELECT id FROM users WHERE COALESCE(is_main_admin,0)=1)
    AND (coins<6711409396 OR diamonds<55500000000);
+
+-- Snapshot 27: Chatraeume
+-- Snapshot 27 (KI1): Echte Text-Chaträume.
+-- An das Ende von schema.sql anhängen (Koordinator). Idempotent
+-- (IF NOT EXISTS), darf mehrfach laufen. Erstellt keine Nutzer,
+-- keine Testpersonen, senkt kein Guthaben.
+-- Genutzt werden außerdem die bestehenden Tabellen users, sessions,
+-- blocks und rate_limits (bereits in schema.sql vorhanden).
+-- Meldungen laufen über die eigene Tabelle chat_room_reports statt
+-- reports.context zu erweitern: reports hat
+-- CHECK(context IN ('dating','chat','profile')), eine Erweiterung
+-- würde einen Umbau der Bestandstabelle erfordern.
+-- Regeln der API (src/chatrooms.js): nur registrierte,
+-- E-Mail-verifizierte Nutzer 18-120 (Europe/Berlin), Raumname 3-60,
+-- Beschreibung max. 200, Nachricht max. 500 Zeichen, max. 200
+-- Mitglieder, Idempotenz über (room_id,sender_id,client_msg_id),
+-- blockierte Absender (blocks) werden für den Blockierenden
+-- ausgeblendet, Raum löschen nur Ersteller/Admin, Entfernen/Sperren
+-- durch Ersteller/Raum-Moderator/globalen Moderator/Admin.
+
+CREATE TABLE IF NOT EXISTS chat_rooms (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  creator_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL CHECK(length(trim(name)) BETWEEN 3 AND 60),
+  description TEXT NOT NULL DEFAULT '' CHECK(length(description)<=200),
+  max_members INTEGER NOT NULL DEFAULT 200 CHECK(max_members BETWEEN 2 AND 200),
+  last_message_at TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_chat_rooms_last_message ON chat_rooms(last_message_at DESC,id DESC);
+CREATE INDEX IF NOT EXISTS idx_chat_rooms_creator ON chat_rooms(creator_id,id DESC);
+
+CREATE TABLE IF NOT EXISTS chat_room_members (
+  room_id INTEGER NOT NULL REFERENCES chat_rooms(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  role TEXT NOT NULL DEFAULT 'member' CHECK(role IN ('creator','moderator','member')),
+  last_read_message_id INTEGER NOT NULL DEFAULT 0,
+  joined_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY(room_id,user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_chat_room_members_user ON chat_room_members(user_id,room_id);
+
+CREATE TABLE IF NOT EXISTS chat_room_bans (
+  room_id INTEGER NOT NULL REFERENCES chat_rooms(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  banned_by INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  reason TEXT CHECK(reason IS NULL OR length(reason)<=200),
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY(room_id,user_id)
+);
+
+-- Soft-Delete: deleted_at gesetzt + body='' (Polling-Clients sehen
+-- deleted:true). Der CHECK erlaubt den leeren Body nur dann.
+CREATE TABLE IF NOT EXISTS chat_room_messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  room_id INTEGER NOT NULL REFERENCES chat_rooms(id) ON DELETE CASCADE,
+  sender_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  body TEXT NOT NULL CHECK((deleted_at IS NULL AND length(body) BETWEEN 1 AND 500)
+    OR (deleted_at IS NOT NULL AND length(body)<=500)),
+  client_msg_id TEXT CHECK(client_msg_id IS NULL OR length(client_msg_id) BETWEEN 1 AND 64),
+  deleted_at TEXT,
+  deleted_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_chat_room_messages_room ON chat_room_messages(room_id,id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_room_msg_client
+  ON chat_room_messages(room_id,sender_id,client_msg_id) WHERE client_msg_id IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS chat_room_reports (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  reporter_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  room_id INTEGER NOT NULL REFERENCES chat_rooms(id) ON DELETE CASCADE,
+  reported_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  message_id INTEGER REFERENCES chat_room_messages(id) ON DELETE SET NULL,
+  reason TEXT NOT NULL CHECK(reason IN ('spam','harassment','fake_profile','underage_suspected','sexual_content','scam','other')),
+  details TEXT CHECK(details IS NULL OR length(details)<=500),
+  status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open','reviewing','actioned','dismissed')),
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  resolved_at TEXT,
+  resolved_by INTEGER REFERENCES users(id) ON DELETE SET NULL
+);
+CREATE INDEX IF NOT EXISTS idx_chat_room_reports_status ON chat_room_reports(status,created_at);
+CREATE INDEX IF NOT EXISTS idx_chat_room_reports_room ON chat_room_reports(room_id,id DESC);
+-- Dedupe: pro Melder/Raum/Ziel/Nachricht nur eine offene Meldung.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_room_reports_open_dedupe
+  ON chat_room_reports(reporter_id,room_id,COALESCE(reported_user_id,0),COALESCE(message_id,0))
+  WHERE status IN ('open','reviewing');
