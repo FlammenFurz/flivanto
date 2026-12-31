@@ -1,4 +1,10 @@
-/* Flivanto Snapshot 70 / KI6 (2451–2460) – Chaträume/Freunde/
+/* Flivanto Snapshot 71 / KI6 (2551–2560) – Zurück geht immer genau
+   einen Schritt: Bild/Sheet/Emoji-Panel zuerst, dann Raum-Chat zur
+   Liste bzw. Match-Chat ins Postfach, dann Bereich zu Räume; erst
+   am Anfang (Raumliste) verlässt Zurück den Bereich zur Shell/App.
+   Manuelles Schließen (‹/X/Backdrop/Escape/Reiter) verbraucht den
+   eigenen Verlaufseintrag, kein Doppel-Zurück, keine Sackgasse.
+   Vorher Snapshot 70 / KI6 (2451–2460) – Chaträume/Freunde/
    Dating/Postfach. 2457 Match-/Dating-Texte in Codepoints statt
    UTF-16-maxlength, 2458 Profilbild-/Banner-/Dating-Foto-Pfade nur
    mit eigenem Nutzernamen (keine Identitäts-Imitation), 2459
@@ -2200,6 +2206,7 @@
     var open = els.emojiPanel.hidden;
     els.emojiPanel.hidden = !open;
     els.emojiOpen.setAttribute('aria-expanded', open ? 'true' : 'false');
+    queueBackSync(); /* 2553 */
     if (open) els.input.focus();
   });
 
@@ -2469,6 +2476,7 @@
       $('flvc-' + s + '-backdrop').hidden = s !== name;
     });
     state.openSheet = name;
+    queueBackSync(); /* 2551/2558 */
     /* Sheet -> Sheet (z. B. Aktionen -> Melden): Ruecksprungziel bleibt
        der urspruengliche Knopf, nicht ein Knopf im versteckten Sheet. */
     var active = document.activeElement;
@@ -2514,6 +2522,7 @@
       $('flvc-' + s + '-backdrop').hidden = true;
     });
     state.openSheet = null;
+    queueBackSync(); /* 2557: Eintrag verbrauchen, kein Doppel-Zurück */
     state.actionCtx = null;
     state.confirmFn = null;
     if (state.lastFocus && state.lastFocus.isConnected &&
@@ -2544,12 +2553,14 @@
     };
     img.src = src;
     view.hidden = false;
+    queueBackSync(); /* 2552 */
     $('flvc-imgview-close').focus();
   }
   function closeImageViewer() {
     var view = $('flvc-imgview');
     if (!view || view.hidden) return false;
     view.hidden = true;
+    queueBackSync(); /* 2557 */
     $('flvc-imgview-img').removeAttribute('src');
     if (imgViewReturnFocus && imgViewReturnFocus.isConnected) {
       imgViewReturnFocus.focus();
@@ -2561,7 +2572,10 @@
     if (e.target === e.currentTarget) closeImageViewer();
   });
   document.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape' && !closeImageViewer()) closeSheets();
+    if (e.key === 'Escape' && !closeImageViewer()) {
+      if (state.openSheet) closeSheets();
+      else closeEmojiPanels(); /* 2553: Emoji vor Chat schließen */
+    }
     /* Fokus im offenen Sheet/Bild halten (aria-modal ehrlich). */
     if (e.key === 'Tab') {
       var box = !$('flvc-imgview').hidden ? $('flvc-imgview')
@@ -2583,6 +2597,151 @@
       }
     }
   });
+
+
+  /* ================= Zurück: genau ein Schritt (2551–2560) =================
+     Ebenen: Räume-Liste = Anfang (0, kein eigener Eintrag, Zurück
+     geht zur Shell/App), Freunde/Dating/Postfach oder Raum-Chat = 1,
+     Match-Chat = 2 (Postfach darunter), Emoji-Panel/Sheet/Bild je
+     +1 obenauf. Pro Ebene steht genau ein Verlaufseintrag
+     {flvChat:Ebene}; Zurück (Taste/Geste) schließt nur die oberste
+     Ebene. Manuelles Schließen/Wechseln gleicht den Eintrag ab
+     (Microtask, damit Sheet->Sheet oder Sheet->Chat in einem Tipp
+     keinen Eintrag verliert oder verdoppelt). Ist der oberste
+     Eintrag nicht unserer (Shell-Menü/Sheet darüber), wird er nie
+     angefasst; veraltete eigene Einträge darunter sind beim
+     nächsten Zurück durchsichtig (Kette), statt eine tote
+     Zurück-Pressung zu kosten. Vorwärts stellt nie einen
+     geschlossenen Chat/Sheet wieder her. */
+  /* BACK-CORE-START */
+  var backCurrent = 0, backSuppressPops = 0, backSyncQueued = false,
+    backHistoryBroken = false;
+  function backUiState() {
+    var view = !els.matchView.hidden ? 'match'
+      : !els.chatView.hidden ? 'roomchat'
+      : !els.friendsView.hidden ? 'friends'
+      : !els.datingView.hidden ? 'dating'
+      : !els.inboxView.hidden ? 'inbox' : 'rooms';
+    return {
+      view: view,
+      sheet: !!state.openSheet,
+      img: !$('flvc-imgview').hidden,
+      emoji: (!els.chatView.hidden && !els.emojiPanel.hidden) ||
+        (!els.matchView.hidden && !els.matchEmojiPanel.hidden)
+    };
+  }
+  function backDepth(ui) {
+    var base = ui.view === 'match' ? 2
+      : ui.view === 'rooms' ? 0 : 1;
+    return base + (ui.sheet ? 1 : 0) + (ui.img ? 1 : 0) +
+      (ui.emoji ? 1 : 0);
+  }
+  function backTopAction(ui) {
+    if (ui.img) return 'img';
+    if (ui.sheet) return 'sheet';
+    if (ui.emoji) return 'emoji';
+    if (ui.view === 'match') return 'match';
+    if (ui.view === 'roomchat') return 'roomchat';
+    if (ui.view !== 'rooms') return 'tab';
+    return null;
+  }
+  function closeEmojiPanels() {
+    var was = !els.emojiPanel.hidden || !els.matchEmojiPanel.hidden;
+    els.emojiPanel.hidden = true;
+    els.matchEmojiPanel.hidden = true;
+    els.emojiOpen.setAttribute('aria-expanded', 'false');
+    els.matchEmojiOpen.setAttribute('aria-expanded', 'false');
+    if (was) queueBackSync();
+    return was;
+  }
+  function performBackAction(action) {
+    if (action === 'img') closeImageViewer();
+    else if (action === 'sheet') closeSheets();
+    else if (action === 'emoji') closeEmojiPanels();
+    else if (action === 'match') { closeMatch(); showTab('inbox'); }
+    else if (action === 'roomchat') { showList(); loadRooms(); }
+    else if (action === 'tab') showTab('rooms');
+  }
+  function queueBackSync() {
+    if (backSyncQueued || backHistoryBroken) return;
+    backSyncQueued = true;
+    queueMicrotask(function () {
+      backSyncQueued = false;
+      syncBackHistory();
+    });
+  }
+  function syncBackHistory() {
+    if (backHistoryBroken) return;
+    var desired = backDepth(backUiState());
+    try {
+      while (backCurrent < desired) {
+        backCurrent++;
+        history.pushState({ flvChat: backCurrent }, '');
+      }
+      if (backCurrent > desired) {
+        var st = history.state;
+        /* Nur den eigenen obersten Eintrag verbrauchen – ein
+           Shell-Overlay darüber bleibt unangetastet (2559). */
+        if (st && st.flvChat === backCurrent) {
+          var steps = backCurrent - desired;
+          backCurrent = desired;
+          backSuppressPops++;
+          history.go(-steps);
+        }
+      }
+    } catch (e) {
+      /* 2560: Verlauf nicht verfügbar (z. B. Sandbox-iframe) –
+         Chat bleibt voll nutzbar, nur ohne eigene Einträge. */
+      backHistoryBroken = true;
+    }
+  }
+  /* 2560: Reload mit altem eigenen Eintrag – Ansicht startet an
+     der Raumliste, Eintrag ehrlich räumen statt Sackgasse. */
+  try {
+    if (history.state && history.state.flvChat) {
+      history.replaceState(null, '');
+    }
+  } catch (e) { backHistoryBroken = true; }
+  window.addEventListener('popstate', function (e) {
+    if (backSuppressPops > 0) { backSuppressPops--; return; }
+    var entry = e && e.state && Number.isInteger(e.state.flvChat) &&
+      e.state.flvChat > 0 ? e.state.flvChat : 0;
+    if (entry > backCurrent) {
+      /* Vorwärts in eine schon geschlossene Ebene: nicht
+         wiederherstellen, an den Ausgangspunkt zurück (2559). */
+      try { backSuppressPops++; history.back(); }
+      catch (err) { backHistoryBroken = true; }
+      return;
+    }
+    if (entry === backCurrent) return; /* z. B. Shell-Overlay-Pop */
+    backCurrent = entry;
+    var action = backTopAction(backUiState());
+    if (action) {
+      performBackAction(action);
+      queueBackSync(); /* veraltete Reste gleich mit verbrauchen */
+      return;
+    }
+    /* Veralteter Eintrag (manuell unter Shell-Overlay geschlossen):
+       durchsichtig weiter zurück statt toter Pressung (2559). */
+    if (entry > 0) {
+      try { history.back(); }
+      catch (err) { backHistoryBroken = true; }
+    }
+  });
+  /* Direktes hidden-Umschalten (Emoji beim Senden, Bildfehler …)
+     ebenfalls abgleichen; Microtask legt Doppelwechsel zusammen. */
+  if (typeof MutationObserver !== 'undefined') {
+    var backObserver = new MutationObserver(queueBackSync);
+    [els.listView, els.chatView, els.friendsView, els.datingView,
+     els.inboxView, els.matchView, els.emojiPanel,
+     els.matchEmojiPanel, $('flvc-imgview')].concat(
+      sheets.map(function (s) { return $('flvc-' + s + '-sheet'); })
+    ).forEach(function (n) {
+      if (n) backObserver.observe(n,
+        { attributes: true, attributeFilter: ['hidden'] });
+    });
+  }
+  /* BACK-CORE-END */
 
   /* ================= Raum erstellen ================= */
   function openCreate() {
@@ -3801,6 +3960,7 @@
     Object.keys(VIEW_ELS).forEach(function (k) {
       if (VIEW_ELS[k]) VIEW_ELS[k].hidden = k !== name;
     });
+    queueBackSync(); /* 2554–2556: Ansicht = eine Zurück-Ebene */
     var isTab = ['rooms', 'friends', 'dating', 'inbox'].indexOf(name) !== -1;
     if (els.tabs) els.tabs.hidden = !isTab;
     if (isTab) {
@@ -6513,6 +6673,7 @@
     var open = els.matchEmojiPanel.hidden;
     els.matchEmojiPanel.hidden = !open;
     els.matchEmojiOpen.setAttribute('aria-expanded', open ? 'true' : 'false');
+    queueBackSync(); /* 2553 */
     if (open) els.matchInput.focus();
   });
   $('flvc-match-back').addEventListener('click', function () {
