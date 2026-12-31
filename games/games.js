@@ -1,3 +1,17 @@
+// Snapshot 89 (KI3, Aufgaben 4321-4330): Spiele-Chat
+// Text ODER Sprachnachricht aussuchen (fehlte in 88):
+// Recorder (MediaRecorder, max. 120 s, Timer, Verwerfen/
+// Vorschau anhoeren), Senden nur mit Server-Bestaetigung
+// an POST /api/games/<roomId>/voice {audio_base64,mime,
+// duration_ms,client_msg_id}, Laden GET .../voice, Audio
+// /api/games/voice/<id>/audio; Fehler ehrlich, Vorschau
+// bleibt fuer Retry (gleiche client_msg_id), kein Fake-
+// Erfolg. Alle 8 Spiele erneut komplett durchgespielt +
+// Edge (Bot Tim/Lisa normal, Bot-Platz uebernehmbar, Brett
+// passgenau, Drag ohne Scroll, 3D/2D oben, Wuerfel
+// Spielerfarbe, Mensch Mitte Logo+Farbseiten, Safe-Punkte,
+// Packen+Werfen+Riss, Wuerfeln erst nach Zugende,
+// Geheimnisse nie in Views). Genau 8, kein neues Spiel.
 // Snapshot 88 (KI3, Aufgaben 4221-4230): alle 8 Spiele
 // komplett durchgespielt (Engine-Zuege, jeder Zustand im
 // Frontend gerendert: Mensch 324, Vier gewinnt 23,
@@ -2681,6 +2695,7 @@
     if (d.memorySeat != null) return 'memseat:' + d.memorySeat;
     if (d.quizAnswer != null) return 'quizans:' + (d.focusKey || d.quizAnswer);
     if (d.quizSeat != null) return 'quizseat:' + d.quizSeat;
+    if (d.voiceId != null) return 'voice:' + d.voiceId;
     if (d.diceSeat != null) return 'dice:' + d.diceSeat;
     if (d.takeoverSeat != null && d.takeoverSeat !== '') return 'to:' + d.takeoverSeat;
     if (d.joinRoom != null) return 'jr:' + d.joinRoom + ':' + (d.joinMode || '');
@@ -3035,6 +3050,12 @@
         closeBtn.setAttribute('aria-expanded', String(chatOpen71));
     }
     if (!chatOpen71) {
+      // Snapshot 89: Chat zu = keine versteckte Aufnahme weiter,
+      // Vorschau-Audio pausiert (Vorschau selbst bleibt).
+      if (typeof voice89 !== 'undefined' && voice89) {
+        if (voice89.recorder) stopVoiceRecording89(true);
+        pauseVoicePreview89();
+      }
       var ae = document.activeElement;
       if (ae && (ae.id === 'chatInput' || ae.id === 'chatSend') &&
           ae.blur) ae.blur();
@@ -3443,7 +3464,7 @@
       '<p class="rule"><strong>So geht’s:</strong> ' + esc(RULES[g.type] || 'Regel wird im Live erklärt.') + '</p>' +
       (preview ? '<div class="preview">' + preview + '</div>' : '') +
       (NOTES[g.type] ? '<p class="note">ℹ️ ' + esc(NOTES[g.type]) + '</p>' : '') +
-      '<p class="note">👥 Zwei Wege: im Live (Host startet, Gäste spielen mit, Zuschauer sehen zu) oder ohne Stream im Spiele-Raum oben auf dieser Seite – Raum erstellen, Code teilen, andere treten bei. Fehlen Mitspieler, kann der Host KI-Mitspieler als Füller einschalten; die heißen z. B. 🤖 „Bot Tim“ oder „Bot Lisa“, klar als Bot erkennbar, keine Fake-Menschen. Ihren Platz kannst du übernehmen, Punkte und Spielstand bleiben. Zuschauer können im Raum zusehen und im Chat mitschreiben.</p>' +
+      '<p class="note">👥 Zwei Wege: im Live (Host startet, Gäste spielen mit, Zuschauer sehen zu) oder ohne Stream im Spiele-Raum oben auf dieser Seite – Raum erstellen, Code teilen, andere treten bei. Fehlen Mitspieler, kann der Host KI-Mitspieler als Füller einschalten; die heißen z. B. 🤖 „Bot Tim“ oder „Bot Lisa“, klar als Bot erkennbar, keine Fake-Menschen. Ihren Platz kannst du übernehmen, Punkte und Spielstand bleiben. Zuschauer können im Raum zusehen und im Chat mitschreiben (Text oder Sprachnachricht).</p>' +
       '<p class="note">🏆 Punkte gibt es nur echt im laufenden Spiel (Live oder Server-Raum) und nur, wenn das Spiel Punkte vergibt – Hier in der Übersicht gibt es keine Rangliste und keine Punkte-Anzeige.</p>' +
       '<p class="note">🔁 Revanche: Nach dem Spielende startet der Host dasselbe Spiel einfach neu – im Live aus dem Spiele-Bereich oder im Raum ohne Live, die anderen treten wieder bei.</p>' +
       // Vorlesen nur anbieten, wenn das Gerät es kann.
@@ -3741,6 +3762,16 @@
   // Raum und wird dort gesendet), beim Wieder-Oeffnen desselben
   // Raums kommt er zurueck.
   var chatDraft78 = { room: '', text: '' };
+  // Snapshot 89: Spiele-Chat Text ODER Sprachnachricht.
+  // mode = Auswahl des Spielers; preview gehoert zu genau
+  // einem Raum (roomId) und wird nie in einen anderen
+  // Raum gesendet; gen entwertet spaete Mikrofon-Antworten
+  // nach Verlassen/Wechsel/Chat-Schliessen.
+  var voice89 = { mode: 'text', recorder: null, stream: null,
+    chunks: [], startedAt: 0, stoppedAt: 0, timerInt: null,
+    preview: null, sending: false, starting: false,
+    discardNext: false, stopping: false, gen: 0, roomId: null, loadErr: false,
+    statusKind: '', pollBusy: false };
   // Snapshot 70: Fokus-Schluessel eines Knopfs, der waehrend des
   // Zugs deaktiviert wurde (Fokus faellt auf body) - sobald er
   // wieder frei ist und der Fokus noch auf body liegt, zurueck.
@@ -4159,6 +4190,9 @@
     // Raum verdrahtet beim Rendern frisch (Mensch) bzw. gar nicht.
     if (typeof currentLudoRoll !== 'undefined') currentLudoRoll = null;
     if (typeof currentMoveToken !== 'undefined') currentMoveToken = null;
+    // Snapshot 89: Aufnahme/Vorschau des alten Raums weg
+    // (Mikrofon aus, Blob-URL widerrufen, Modus zurueck Text).
+    if (typeof voice89 !== 'undefined' && voice89) cleanupVoice89();
   }
   function setRoom(d, keepChat) {
     pollSeq68++; // frischer Stand: laufender Poll ist veraltet
@@ -4217,10 +4251,27 @@
     // als "Du bist drin" (deaktiviert) zeigen.
     if (hadRoom78 && publicRoomsLoaded) loadPublicRooms();
   }
+  function chatTime89(m) {
+    var v = m && m.created_at;
+    if (typeof v === 'number' && isFinite(v))
+      return v < 1e12 ? v * 1000 : v;
+    var t = v ? Date.parse(v) : NaN;
+    return isNaN(t) ? 0 : t;
+  }
   function renderChat() {
-    // 625: Reihenfolge immer nach ID (Senden+Poll kann mischen),
-    // Verlauf auf die letzten 300 deckeln (Cursor bleibt vorn).
-    chatMsgs.sort(function (a, b) { return a.id - b.id; });
+    // 625 + Snapshot 89: Text und Sprachnachrichten in einem
+    // Verlauf nach Zeit (ihre ID-Reihen sind getrennt, ID-
+    // Sortierung wuerde Voice falsch einsortieren), Verlauf
+    // auf die letzten 300 deckeln (Cursor bleibt vorn).
+    chatMsgs.sort(function (a, b) {
+      var dt = chatTime89(a) - chatTime89(b);
+      if (dt) return dt;
+      var ka = a.kind === 'voice' ? 1 : 0, kb = b.kind === 'voice' ? 1 : 0;
+      if (ka !== kb) return ka - kb;
+      var ia = Number(a.id), ib = Number(b.id);
+      if (isFinite(ia) && isFinite(ib)) return ia - ib;
+      return String(a.id) < String(b.id) ? -1 : 1;
+    });
     if (chatMsgs.length > 300) chatMsgs = chatMsgs.slice(-300);
     var log = $('chatLog');
     var nearBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
@@ -4237,11 +4288,23 @@
         });
         if (member) who = { name: m.name, avatar_url: member.avatar_url };
       }
+      var body89;
+      if (m.kind === 'voice') {
+        // Audio-URL nur exakt der Vertrags-Pfad dieser ID,
+        // nie eine beliebige Server-URL im Verlauf.
+        var src89 = '/api/games/voice/' + encodeURIComponent(m.id) + '/audio';
+        body89 = '🎙️ Sprachnachricht <span class="voicedur89">' +
+          esc(voiceDurationLabel89(m.duration_ms)) + '</span>' +
+          '<audio controls preload="none" data-voice-id="' + esc(m.id) +
+          '" src="' + esc(src89) + '" aria-label="Sprachnachricht von ' +
+          esc(displayName(m)) + ' anhören"></audio>';
+      } else body89 = esc(m.text);
       return '<p class="chatmsg' + (m.is_system ? ' system' : '') +
+        (m.kind === 'voice' ? ' voice89' : '') +
         (roomMeId != null && m.user_id === roomMeId ? ' mine' : '') + '">' +
         avatarHtml(who, true) + '<span><strong>' + esc(displayName(m)) +
-        (m.role === 'spectator' ? ' 👁' : '') + ':</strong> ' + esc(m.text) + time + '</span></p>';
-    }).join('') || '<p class="chatmsg system">Noch keine Nachrichten. Schreib die erste!</p>');
+        (m.role === 'spectator' ? ' 👁' : '') + ':</strong> ' + body89 + time + '</span></p>';
+    }).join('') || '<p class="chatmsg system">Noch keine Nachrichten. Schreib die erste oder nimm eine Sprachnachricht auf!</p>');
     if (chatChanged && nearBottom) log.scrollTop = log.scrollHeight;
   }
   function renderRoom() {
@@ -4268,6 +4331,9 @@
       setText($('waitingCode'), ''); setText($('waitingTitle'), '');
       setText($('waitingHint'), ''); setText($('roomStale'), '');
       setText($('chatCount'), '');
+      // Snapshot 89: Voice-Status/Vorschau nicht versteckt lassen.
+      if (typeof voice89 !== 'undefined' && voice89) cleanupVoice89();
+      setText($('voiceStatus89'), '');
       var draftClear78 = $('chatInput');
       if (draftClear78) draftClear78.value = '';
       if (document.querySelectorAll)
@@ -4410,10 +4476,19 @@
       b.disabled = chatOff || chatBusy70;
     });
     setText($('chatHint'), room.status === 'finished'
-      ? 'Raum beendet – Chat ist nur noch lesbar.'
-      : !me ? 'Erst beitreten, dann kannst du im Spiel-Chat schreiben.'
-      : me.spectator ? 'Du bist Zuschauer und darfst mitschreiben, aber nicht mitspielen. Bots schreiben hier nicht als Menschen mit.'
-      : 'Spieler und Zuschauer können schreiben. Bots schreiben hier nicht als Menschen mit.');
+      ? 'Raum beendet – Chat ist nur noch lesbar und anhörbar.'
+      : !me ? 'Erst beitreten, dann geht der Spiel-Chat (Text oder Sprachnachricht).'
+      : me.spectator ? 'Du bist Zuschauer und darfst Text oder Sprachnachricht schicken, aber nicht mitspielen. Bots schreiben hier nicht als Menschen mit.'
+      : 'Text oder Sprachnachricht – du suchst es unten aus. Bots schreiben hier nicht als Menschen mit.');
+    // Snapshot 89: Raum beendet/Nicht-Mitglied stoppt eine
+    // laufende Aufnahme ehrlich statt sie ins Leere laufen
+    // zu lassen; Senden-Knoepfe sperrt syncVoiceUi89.
+    if (chatOff && typeof voice89 !== 'undefined' && voice89 &&
+        voice89.recorder) {
+      stopVoiceRecording89(true);
+      setVoiceStatus89('⚠️ Aufnahme gestoppt und verworfen – in diesem Raum kannst du gerade nichts senden.', 'error');
+    }
+    syncVoiceUi89();
     renderChat();
     updateChatCount();
     setChatOpen71(chatOpen71); // Snapshot 71: Chat-Ebene anzeigen
@@ -8486,6 +8561,483 @@
     }
     finally { setRoomBusy(false); renderRoom(); }
   }
+  // ---- Snapshot 89: Spiele-Chat Sprachnachricht ----
+  // Vertrag: POST /api/games/<roomId>/voice
+  // {audio_base64,mime,duration_ms,client_msg_id},
+  // GET /api/games/<roomId>/voice, Audio unter
+  // /api/games/voice/<id>/audio. Erfolg nur mit gueltiger
+  // Server-Bestaetigung (ID + Raum passt); bei Fehler
+  // bleibt die Vorschau fuer Retry mit gleicher
+  // client_msg_id stehen - nie Fake-Erfolg.
+  var VOICE_MAX_MS89 = 120000, VOICE_MAX_BYTES89 = 2000000;
+  function voiceDurationLabel89(ms) {
+    var sec = Math.max(0, Math.min(120,
+      Math.round((Number(ms) || 0) / 1000)));
+    return Math.floor(sec / 60) + ':' +
+      String(sec % 60).padStart(2, '0');
+  }
+  function canRecord89() {
+    return typeof navigator !== 'undefined' &&
+      !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia) &&
+      typeof MediaRecorder !== 'undefined';
+  }
+  function setVoiceStatus89(text, kind) {
+    voice89.statusKind = kind || '';
+    setText($('voiceStatus89'), text || '');
+  }
+  function voiceChatOff89() {
+    return !currentRoom || currentRoom.status === 'finished' ||
+      !meInRoom();
+  }
+  function syncVoiceUi89() {
+    if (!voice89) return;
+    var voiceMode = voice89.mode === 'voice';
+    var recording = !!voice89.recorder;
+    var preview = !!voice89.preview;
+    var off = voiceChatOff89();
+    var textBtn = $('chatModeText89'), voiceBtn = $('chatModeVoice89');
+    if (textBtn) {
+      textBtn.setAttribute('aria-pressed', String(!voiceMode));
+      if (textBtn.classList) textBtn.classList.toggle('active89', !voiceMode);
+    }
+    if (voiceBtn) {
+      voiceBtn.setAttribute('aria-pressed', String(voiceMode));
+      if (voiceBtn.classList) voiceBtn.classList.toggle('active89', voiceMode);
+    }
+    var textRow = $('chatTextRow'), quick = $('quickRow'),
+      panel = $('voicePanel89');
+    if (textRow) textRow.hidden = voiceMode;
+    if (quick) quick.hidden = voiceMode;
+    if (panel) panel.hidden = !voiceMode;
+    var recBtn = $('voiceRecord89');
+    if (recBtn) {
+      recBtn.disabled = off || voice89.sending || voice89.starting ||
+        voice89.stopping ||
+        (!recording && !canRecord89());
+      setText(recBtn, recording ? '⏹️ Aufnahme stoppen'
+        : voice89.starting ? '🎙️ Mikrofon wird geöffnet …'
+        : '🎙️ Aufnehmen');
+      if (recBtn.classList)
+        recBtn.classList.toggle('recording89', recording);
+    }
+    var timer = $('voiceTimer89');
+    if (timer) timer.hidden = !recording;
+    var cancel = $('voiceCancel89');
+    if (cancel) cancel.hidden = !recording;
+    var prevBox = $('voicePreview89');
+    if (prevBox) prevBox.hidden = !preview || recording;
+    var sendBtn = $('voiceSend89');
+    if (sendBtn) {
+      sendBtn.disabled = !preview || off || voice89.sending;
+      setText(sendBtn, voice89.sending
+        ? '🎙️ Wird gesendet …' : '🎙️ Senden');
+    }
+    var discardBtn = $('voiceDiscard89');
+    if (discardBtn) discardBtn.disabled = !preview || voice89.sending;
+  }
+  function pauseVoicePreview89() {
+    var a = $('voicePreviewAudio89');
+    if (a && a.pause) { try { a.pause(); } catch (e) {} }
+  }
+  function discardVoicePreview89() {
+    if (voice89.preview && voice89.preview.url &&
+        typeof URL !== 'undefined' && URL.revokeObjectURL) {
+      try { URL.revokeObjectURL(voice89.preview.url); } catch (e) {}
+    }
+    voice89.preview = null;
+    pauseVoicePreview89();
+    var a = $('voicePreviewAudio89');
+    if (a && a.removeAttribute) a.removeAttribute('src');
+    setText($('voicePreviewInfo89'), '');
+    syncVoiceUi89();
+  }
+  function stopVoiceStream89() {
+    if (voice89.stream) {
+      voice89.stream.getTracks().forEach(function (tr) {
+        try { tr.stop(); } catch (e) {}
+      });
+      voice89.stream = null;
+    }
+    if (voice89.timerInt) {
+      clearInterval(voice89.timerInt); voice89.timerInt = null;
+    }
+  }
+  function stopVoiceRecording89(discard) {
+    var rec = voice89.recorder;
+    if (!rec) { stopVoiceStream89(); syncVoiceUi89(); return; }
+    if (voice89.stopping && !discard) return;
+    voice89.discardNext = !!discard;
+    voice89.stopping = true;
+    if (voice89.timerInt) {
+      clearInterval(voice89.timerInt); voice89.timerInt = null;
+    }
+    voice89.stoppedAt = Date.now();
+    if (discard) voice89.chunks = [];
+    try { if (rec.state !== 'inactive') rec.stop(); } catch (e) {}
+    // onstop raeumt Stream/Timer und baut ggf. die Vorschau;
+    // falls onstop nie kommt, Mikrofon trotzdem sofort aus.
+    if (discard) {
+      voice89.recorder = null; voice89.stopping = false;
+      stopVoiceStream89();
+    }
+    syncVoiceUi89();
+  }
+  function cleanupVoice89() {
+    if (!voice89) return;
+    voice89.gen++; // spaete Mikrofon-Antwort ist wertlos
+    voice89.starting = false; voice89.sending = false;
+    voice89.stopping = false;
+    voice89.loadErr = false; voice89.roomId = null;
+    if (voice89.recorder) stopVoiceRecording89(true);
+    stopVoiceStream89();
+    discardVoicePreview89();
+    voice89.mode = 'text';
+    syncVoiceUi89();
+  }
+  function setChatMode89(mode, focus) {
+    mode = mode === 'voice' ? 'voice' : 'text';
+    if (voice89.mode === mode) { syncVoiceUi89(); return; }
+    if (mode === 'text' && voice89.recorder) {
+      stopVoiceRecording89(true);
+      setVoiceStatus89('Aufnahme verworfen – du hast zu Text gewechselt.', 'info');
+    }
+    if (mode === 'text') pauseVoicePreview89();
+    voice89.mode = mode;
+    syncVoiceUi89();
+    if (focus) {
+      var el = mode === 'voice' ? $('voiceRecord89') : $('chatInput');
+      if (el && el.focus && !el.disabled)
+        el.focus({ preventScroll: true });
+    }
+  }
+  function voiceClientMsgId89() {
+    try {
+      if (typeof crypto !== 'undefined' && crypto.randomUUID)
+        return 'gv-' + crypto.randomUUID();
+    } catch (e) {}
+    return 'gv-' + Date.now().toString(36) + '-' +
+      Math.floor(Math.random() * 1e9).toString(36);
+  }
+  function startVoiceRecording89() {
+    if (voice89.recorder || voice89.starting || voice89.sending) return;
+    if (!currentRoom || voiceChatOff89()) {
+      setVoiceStatus89('⚠️ Erst einem Raum beitreten (und Raum nicht beendet), dann geht die Sprachnachricht. Es wurde nichts aufgenommen.', 'error');
+      return;
+    }
+    if (!canRecord89()) {
+      setVoiceStatus89('⚠️ Dieses Gerät/der Browser kann hier keine Sprachnachricht aufnehmen. Text geht weiter – oben „✍️ Text“ aussuchen.', 'error');
+      return;
+    }
+    discardVoicePreview89();
+    var roomId = currentRoom.id, gen = ++voice89.gen;
+    voice89.starting = true; syncVoiceUi89();
+    navigator.mediaDevices.getUserMedia({ audio: true, video: false })
+      .then(function (stream) {
+        voice89.starting = false;
+        // Raum/Modus inzwischen gewechselt oder Chat zu:
+        // Mikrofon sofort wieder aus, nichts aufnehmen.
+        if (gen !== voice89.gen || !currentRoom ||
+            String(currentRoom.id) !== String(roomId) ||
+            voice89.mode !== 'voice' || voiceChatOff89()) {
+          stream.getTracks().forEach(function (tr) { tr.stop(); });
+          syncVoiceUi89(); return;
+        }
+        var mime = ['audio/webm;codecs=opus', 'audio/webm',
+          'audio/ogg;codecs=opus', 'audio/ogg', 'audio/mp4']
+          .filter(function (m) {
+            return !MediaRecorder.isTypeSupported ||
+              MediaRecorder.isTypeSupported(m);
+          })[0] || '';
+        var rec;
+        try {
+          rec = mime ? new MediaRecorder(stream, { mimeType: mime,
+            audioBitsPerSecond: 32000 }) : new MediaRecorder(stream);
+        } catch (e) {
+          stream.getTracks().forEach(function (tr) { tr.stop(); });
+          setVoiceStatus89('⚠️ Sprachnachricht konnte nicht gestartet werden. Es wurde nichts gesendet.', 'error');
+          syncVoiceUi89(); return;
+        }
+        voice89.stream = stream; voice89.recorder = rec;
+        voice89.chunks = []; voice89.roomId = roomId;
+        voice89.discardNext = false; voice89.stopping = false;
+        voice89.startedAt = Date.now(); voice89.stoppedAt = 0;
+        rec.addEventListener('dataavailable', function (ev) {
+          if (ev.data && ev.data.size) voice89.chunks.push(ev.data);
+        });
+        rec.addEventListener('error', function () {
+          voice89.discardNext = true; voice89.chunks = [];
+          voice89.recorder = null; voice89.stopping = false;
+          stopVoiceStream89();
+          setVoiceStatus89('⚠️ Aufnahme-Fehler – nichts wurde gesendet. Bitte nochmal aufnehmen oder Text schicken.', 'error');
+          syncVoiceUi89();
+        });
+        rec.addEventListener('stop', function () {
+          var chunks = voice89.chunks, discard = voice89.discardNext;
+          var durationMs = Math.min(VOICE_MAX_MS89,
+            (voice89.stoppedAt || Date.now()) - voice89.startedAt);
+          var recRoom = voice89.roomId;
+          voice89.recorder = null; voice89.chunks = [];
+          voice89.discardNext = false; voice89.stopping = false;
+          stopVoiceStream89();
+          if (discard || !chunks.length || !currentRoom ||
+              String(currentRoom.id) !== String(recRoom)) {
+            syncVoiceUi89(); return;
+          }
+          if (durationMs < 500) {
+            setVoiceStatus89('⚠️ Zu kurz – bitte mindestens eine halbe Sekunde sprechen. Nichts wurde gesendet.', 'error');
+            syncVoiceUi89(); return;
+          }
+          var type = (rec.mimeType || mime || 'audio/webm')
+            .split(';')[0].trim().toLowerCase();
+          if (['audio/webm', 'audio/ogg', 'audio/mp4']
+              .indexOf(type) === -1) {
+            setVoiceStatus89('⚠️ Dieses Audioformat (' + type + ') wird nicht unterstützt. Nichts wurde gesendet – Text geht weiter.', 'error');
+            syncVoiceUi89(); return;
+          }
+          var blob = new Blob(chunks, { type: type });
+          if (!blob.size || blob.size > VOICE_MAX_BYTES89) {
+            setVoiceStatus89('⚠️ Sprachnachricht ' + (blob.size
+              ? 'zu groß' : 'leer') + ' – bitte kürzer aufnehmen (max. 2 Minuten). Nichts wurde gesendet.', 'error');
+            syncVoiceUi89(); return;
+          }
+          voice89.preview = { blob: blob, mime: type,
+            durationMs: Math.max(1, Math.round(durationMs)),
+            roomId: recRoom, clientMsgId: voiceClientMsgId89(),
+            url: typeof URL !== 'undefined' && URL.createObjectURL
+              ? URL.createObjectURL(blob) : '' };
+          var a = $('voicePreviewAudio89');
+          if (a && voice89.preview.url) a.src = voice89.preview.url;
+          setText($('voicePreviewInfo89'),
+            voiceDurationLabel89(voice89.preview.durationMs));
+          setVoiceStatus89('Vorschau bereit: anhören, dann „🎙️ Senden“ – oder verwerfen. Noch ist nichts gesendet.', 'info');
+          syncVoiceUi89();
+        });
+        try { rec.start(250); } catch (e) {
+          voice89.recorder = null; stopVoiceStream89();
+          setVoiceStatus89('⚠️ Sprachnachricht konnte nicht gestartet werden. Es wurde nichts gesendet.', 'error');
+          syncVoiceUi89(); return;
+        }
+        setVoiceStatus89('🔴 Aufnahme läuft – „⏹️ Aufnahme stoppen“ für die Vorschau, „✕ Verwerfen“ löscht sie.', 'info');
+        var tick89 = function () {
+          var elapsed = Date.now() - voice89.startedAt;
+          setText($('voiceTimer89'), '🔴 ' +
+            voiceDurationLabel89(elapsed) + ' / 2:00');
+          if (elapsed >= VOICE_MAX_MS89) {
+            stopVoiceRecording89(false);
+            setVoiceStatus89('Maximal 2 Minuten erreicht – Aufnahme gestoppt, Vorschau kommt.', 'info');
+          }
+        };
+        tick89();
+        voice89.timerInt = setInterval(tick89, 250);
+        syncVoiceUi89();
+      }, function () {
+        voice89.starting = false;
+        if (gen === voice89.gen)
+          setVoiceStatus89('⚠️ Mikrofon wurde abgelehnt oder ist nicht verfügbar. Es wurde nichts aufgenommen – Text geht weiter.', 'error');
+        syncVoiceUi89();
+      });
+  }
+  async function voiceApi89(path, method, body) {
+    var ctl = typeof AbortController !== 'undefined'
+      ? new AbortController() : null;
+    var timer = ctl ? setTimeout(function () { ctl.abort(); },
+      method === 'POST' ? 30000 : 12000) : null;
+    var r;
+    try {
+      r = await fetch('/api/games' + path, {
+        method: method || 'GET', credentials: 'same-origin',
+        cache: 'no-store',
+        headers: { 'content-type': 'application/json',
+          'x-flivanto-csrf': '1' },
+        body: body ? JSON.stringify(body) : undefined,
+        signal: ctl ? ctl.signal : undefined
+      });
+    } catch (e) {
+      if (e && e.name === 'AbortError')
+        throw new Error('Zeitüberschreitung – Verbindung prüfen');
+      throw e;
+    } finally { if (timer) clearTimeout(timer); }
+    var d = {}; try { d = await r.json(); } catch (e) {}
+    if (!r.ok || d.ok === false) {
+      var err = new Error(d.error || ('Server-Antwort ' + r.status));
+      err.status = r.status; err.code = d.code || '';
+      throw err;
+    }
+    return d;
+  }
+  function voiceErrorText89(e) {
+    if (e && e.status === 401)
+      return '⚠️ Sprachnachricht geht nur angemeldet – bitte erst anmelden. Die Vorschau bleibt hier.';
+    if (e && e.status === 429)
+      return '⚠️ Zu viele Versuche in kurzer Zeit – kurz warten, dann mit derselben Vorschau nochmal senden.';
+    if (e && e.status === 404)
+      return '⚠️ Sprachnachricht-Funktion ist auf dem Server gerade nicht verfügbar (' +
+        (e.message || '404') + '). Nichts wurde gesendet, die Vorschau bleibt – Text geht weiter.';
+    return '⚠️ Sprachnachricht ging gerade nicht: ' +
+      (e && e.message ? e.message : 'Netzwerkfehler') +
+      '. Nichts wurde als gesendet gezählt, die Vorschau bleibt für einen neuen Versuch.';
+  }
+  function normalizeVoice89(raw, roomId) {
+    if (!raw || typeof raw !== 'object') return null;
+    var id = raw.id != null ? raw.id : raw.voice_id;
+    if (id == null || !/^[A-Za-z0-9_-]{1,64}$/.test(String(id)))
+      return null;
+    var rawRoom = raw.room_id != null ? raw.room_id
+      : raw.game_room_id != null ? raw.game_room_id : raw.roomId;
+    if (rawRoom != null && roomId != null &&
+        String(rawRoom) !== String(roomId)) return null;
+    var ai = !!(raw.is_ai || raw.kind === 'ai');
+    var dur = Number(raw.duration_ms != null ? raw.duration_ms
+      : raw.durationMs);
+    return { id: String(id), key: 'v:' + String(id), kind: 'voice',
+      is_system: false, is_ai: ai,
+      user_id: ai || raw.user_id == null
+        ? (raw.sender_id == null ? null : raw.sender_id)
+        : raw.user_id,
+      username: ai ? null : (raw.username || null),
+      avatar_url: ai ? null : safeAvatarUrl(raw.avatar_url),
+      name: raw.display_name || raw.name || raw.sender_name ||
+        raw.username || '',
+      role: raw.role || null, text: '',
+      duration_ms: isFinite(dur)
+        ? Math.max(0, Math.min(VOICE_MAX_MS89, Math.round(dur))) : 0,
+      mime: typeof raw.mime === 'string' ? raw.mime : '',
+      audio_url: '/api/games/voice/' + encodeURIComponent(id) + '/audio',
+      created_at: raw.created_at || raw.createdAt ||
+        raw.timestamp || null };
+  }
+  function voiceList89(d) {
+    if (Array.isArray(d)) return d;
+    if (!d || typeof d !== 'object') return null;
+    var list = d.voices || d.voice_messages || d.items || d.messages;
+    if (!Array.isArray(list)) return null;
+    // Falls messages Text+Voice mischt: nur echte Voice-Zeilen.
+    if (list === d.messages)
+      list = list.filter(function (m) {
+        return m && (m.kind === 'voice' || m.type === 'voice' ||
+          m.duration_ms != null || m.audio_url || m.voice_id != null);
+      });
+    return list;
+  }
+  function mergeVoice89(list, roomId) {
+    var changed = false;
+    (list || []).forEach(function (raw) {
+      var m = normalizeVoice89(raw, roomId);
+      if (!m) return;
+      var old = chatMsgs.find(function (x) { return x.key === m.key; });
+      if (old) {
+        // Server-Zeile ersetzt die Sende-Bestaetigung (echte
+        // Zeit/Name), Audio-Knoten bleibt per data-voice-id.
+        Object.keys(m).forEach(function (k) {
+          if (m[k] != null && m[k] !== '') old[k] = m[k];
+        });
+      } else { chatMsgs.push(m); changed = true; }
+    });
+    if (changed) renderChat();
+    return changed;
+  }
+  async function pollVoice89(roomId) {
+    if (!currentRoom || String(currentRoom.id) !== String(roomId) ||
+        voice89.pollBusy) return;
+    voice89.pollBusy = true;
+    try {
+      var d = await voiceApi89('/' + encodeURIComponent(roomId) +
+        '/voice', 'GET');
+      if (!currentRoom || String(currentRoom.id) !== String(roomId))
+        return;
+      var list = voiceList89(d);
+      if (list == null)
+        throw new Error('Server-Antwort ohne Sprachnachrichten-Liste');
+      mergeVoice89(list, roomId);
+      if (voice89.loadErr) {
+        voice89.loadErr = false;
+        if (voice89.statusKind === 'load')
+          setVoiceStatus89('', '');
+      }
+    } catch (e) {
+      if (!currentRoom || String(currentRoom.id) !== String(roomId))
+        return;
+      // Ehrlich, aber nur einmal melden (Poll alle 3 s) und
+      // Text-Chat nicht blockieren.
+      if (!voice89.loadErr) {
+        voice89.loadErr = true;
+        setVoiceStatus89('⚠️ Sprachnachrichten konnten gerade nicht geladen werden (' +
+          (e && e.message ? e.message : 'Netzwerkfehler') +
+          '). Text geht weiter, Laden wird automatisch neu versucht.', 'load');
+      }
+    } finally { voice89.pollBusy = false; }
+  }
+  function blobBase64_89(blob) {
+    if (blob.arrayBuffer) {
+      return blob.arrayBuffer().then(function (buf) {
+        var bytes = new Uint8Array(buf), bin = '';
+        for (var i = 0; i < bytes.length; i += 0x8000)
+          bin += String.fromCharCode.apply(null,
+            Array.from(bytes.subarray(i, i + 0x8000)));
+        return btoa(bin);
+      });
+    }
+    return new Promise(function (resolve, reject) {
+      var fr = new FileReader();
+      fr.onerror = function () { reject(new Error('Aufnahme nicht lesbar')); };
+      fr.onload = function () {
+        resolve(String(fr.result || '').split(',')[1] || '');
+      };
+      fr.readAsDataURL(blob);
+    });
+  }
+  async function sendVoice89() {
+    var preview = voice89.preview;
+    if (!preview || voice89.sending) return;
+    if (!currentRoom ||
+        String(currentRoom.id) !== String(preview.roomId) ||
+        voiceChatOff89()) {
+      setVoiceStatus89('⚠️ Diese Vorschau gehört zu einem anderen/beendeten Raum und wird nicht gesendet. Verwerfen oder in den Raum zurück.', 'error');
+      return;
+    }
+    var roomId = preview.roomId;
+    voice89.sending = true; syncVoiceUi89();
+    try {
+      var b64 = await blobBase64_89(preview.blob);
+      if (!b64) throw new Error('Aufnahme leer');
+      var d = await voiceApi89('/' + encodeURIComponent(roomId) +
+        '/voice', 'POST', { audio_base64: b64, mime: preview.mime,
+          duration_ms: preview.durationMs,
+          client_msg_id: preview.clientMsgId });
+      var raw = d && (d.voice || d.voice_message || d.message || d);
+      var m = normalizeVoice89(raw, roomId);
+      var rawClient = raw && (raw.client_msg_id || raw.clientMsgId);
+      if (!m || (rawClient != null &&
+          String(rawClient) !== String(preview.clientMsgId)))
+        throw new Error('Server hat keine gültige Bestätigung geschickt');
+      if (!currentRoom || String(currentRoom.id) !== String(roomId)) {
+        // Gesendet ist gesendet (Server bestaetigt), aber die
+        // Nachricht gehoert nicht in den neuen Raum-Verlauf.
+        if (voice89.preview === preview) discardVoicePreview89();
+        return;
+      }
+      if (m.user_id == null) m.user_id = roomMeId;
+      if (!m.name) {
+        var me = meInRoom();
+        m.name = me ? me.name : '';
+        if (me && me.spectator) m.role = 'spectator';
+      }
+      if (!m.duration_ms) m.duration_ms = preview.durationMs;
+      if (!m.created_at) m.created_at = new Date().toISOString();
+      mergeVoice89([m], roomId);
+      discardVoicePreview89();
+      setVoiceStatus89(d.duplicate
+        ? '✓ Sprachnachricht war schon gesendet (Server hat sie schon).'
+        : '✓ Sprachnachricht gesendet.', 'ok');
+      pollVoice89(roomId);
+    } catch (e) {
+      if (currentRoom && String(currentRoom.id) === String(roomId))
+        setVoiceStatus89(voiceErrorText89(e), 'error');
+    } finally {
+      voice89.sending = false;
+      syncVoiceUi89();
+    }
+  }
   function updateChatCount() {
     var n = $('chatInput').value.length;
     setText($('chatCount'), n ? n + ' / 500 Zeichen' : '');
@@ -8499,8 +9051,8 @@
         if (!currentRoom || currentRoom.id !== roomId) return;
         (md.messages || []).forEach(function (m) {
           if (m.id > chatAfter) chatAfter = m.id;
-          if (!chatMsgs.some(function (x) { return x.id === m.id; }))
-            chatMsgs.push({ id: m.id, kind: m.is_system ? 'system' : (m.is_ai ? 'ai' : 'human'),
+          if (!chatMsgs.some(function (x) { return x.key === 't:' + m.id; }))
+            chatMsgs.push({ id: m.id, key: 't:' + m.id, kind: m.is_system ? 'system' : (m.is_ai ? 'ai' : 'human'),
               is_system: !!m.is_system, is_ai: !!m.is_ai,
               user_id: m.user_id == null ? null : m.user_id,
               username: m.username || null,
@@ -8512,6 +9064,10 @@
       }
       renderChat();
     } catch (e) { /* Chat-Fehler zeigt pollRoom als veralteten Stand */ }
+    // Snapshot 89: Sprachnachrichten desselben Raums laden
+    // (GET /api/games/<roomId>/voice), Fehler ehrlich im
+    // Voice-Panel, Text bleibt unabhaengig davon nutzbar.
+    await pollVoice89(roomId);
   }
   async function pollRoom() {
     if (!currentRoom || document.hidden) return;
@@ -9025,8 +9581,8 @@
       updateChatCount();
       if (d.message) {
         if (d.message.id > chatAfter) chatAfter = d.message.id;
-        if (!chatMsgs.some(function (x) { return x.id === d.message.id; }))
-          chatMsgs.push({ id: d.message.id, kind: 'human',
+        if (!chatMsgs.some(function (x) { return x.key === 't:' + d.message.id; }))
+          chatMsgs.push({ id: d.message.id, key: 't:' + d.message.id, kind: 'human',
             user_id: d.message.user_id == null ? roomMeId : d.message.user_id,
             username: d.message.username || null,
             avatar_url: safeAvatarUrl(d.message.avatar_url),
@@ -9071,6 +9627,33 @@
     if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) sendChat();
   });
   $('chatInput').addEventListener('input', updateChatCount);
+  // Snapshot 89: Text ODER Sprachnachricht aussuchen +
+  // Recorder/Vorschau/Senden verdrahten.
+  if ($('chatModeText89')) $('chatModeText89').onclick = function () {
+    setChatMode89('text', true);
+  };
+  if ($('chatModeVoice89')) $('chatModeVoice89').onclick = function () {
+    setChatMode89('voice', true);
+    if (currentRoom) pollVoice89(currentRoom.id);
+  };
+  if ($('voiceRecord89')) $('voiceRecord89').onclick = function () {
+    if (voice89.recorder) stopVoiceRecording89(false);
+    else startVoiceRecording89();
+  };
+  if ($('voiceCancel89')) $('voiceCancel89').onclick = function () {
+    stopVoiceRecording89(true);
+    setVoiceStatus89('Aufnahme verworfen – nichts wurde gesendet.', 'info');
+  };
+  if ($('voiceDiscard89')) $('voiceDiscard89').onclick = function () {
+    discardVoicePreview89();
+    setVoiceStatus89('Vorschau verworfen – nichts wurde gesendet.', 'info');
+  };
+  if ($('voiceSend89')) $('voiceSend89').onclick = function () {
+    sendVoice89();
+  };
+  if (!canRecord89())
+    setText($('voiceHint89'), '🎙️ Dieses Gerät/der Browser kann hier keine Sprachnachricht aufnehmen. Sprachnachrichten anhören geht trotzdem, Text oben aussuchen.');
+  syncVoiceUi89();
   // Einladungs-Link #raum=CODE: Code eintragen, Beitreten bleibt
   // deine Entscheidung (Zuschauer-Wahl vorher moeglich).
   function applyRoomHash() {
@@ -9592,6 +10175,22 @@
         'Frage-Karte geneigt wie echt auf dem Tisch');
     } };
   window.FLIVANTO_GAMES_ROOM.morph = { setHtml: setHtml, setText: setText };
+  // Snapshot 89 Test-Haken (kein Audio/Base64 nach aussen).
+  window.FLIVANTO_GAMES_ROOM.voice89 = {
+    normalize: normalizeVoice89, list: voiceList89,
+    durationLabel: voiceDurationLabel89, setMode: setChatMode89,
+    poll: pollVoice89, send: sendVoice89,
+    start: startVoiceRecording89, stop: stopVoiceRecording89,
+    discardPreview: discardVoicePreview89,
+    state: function () {
+      return { mode: voice89.mode, recording: !!voice89.recorder,
+        starting: voice89.starting, sending: voice89.sending,
+        hasPreview: !!voice89.preview,
+        previewRoom: voice89.preview ? voice89.preview.roomId : null,
+        previewDurationMs: voice89.preview
+          ? voice89.preview.durationMs : null,
+        loadErr: voice89.loadErr };
+    } };
   window.FLIVANTO_GAMES_ROOM.avatar = { safeAvatarUrl: safeAvatarUrl,
     avatarHtml: avatarHtml, seatPerson: seatPerson, botName: botName };
   window.FLIVANTO_GAMES_ROOM.ready = true;

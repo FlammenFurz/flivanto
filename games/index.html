@@ -254,7 +254,7 @@
   <li><strong>1. Spiel wählen</strong><span>Unten eines der 8 Spiele antippen.</span></li>
   <li><strong>2. Raum erstellen</strong><span>Code teilen – Freunde treten ohne Stream bei.</span></li>
   <li><strong>3. Bot füllt auf</strong><span>Fehlen Spieler: 🤖 Bot Tim / Bot Lisa, Stärke Standard <strong>normal</strong>. Ein echter Spieler kann den Bot-Platz übernehmen, Stand bleibt.</span></li>
-  <li><strong>4. Spielen + chatten</strong><span>Spielfeld passt aufs Handy, Spiel-Chat ist direkt darunter.</span></li>
+  <li><strong>4. Spielen + chatten</strong><span>Spielfeld passt aufs Handy, Spiel-Chat ist direkt darunter – Text oder Sprachnachricht, du suchst es aus.</span></li>
  </ol>
  <noscript><p class="hint">⚠️ Bitte JavaScript aktivieren – sonst gehen Spiele-Raum, Suche und Regeln hier nicht.</p></noscript>
  <section class="firstgames" aria-label="Die ersten 8 Spiele">
@@ -359,19 +359,38 @@
    <div class="gameactions" id="gameActions" aria-label="Spiel-Aktionen"></div>
    <button type="button" class="detailbtn chat-open71" id="chatOpen71" hidden aria-expanded="false" aria-controls="chatLog">💬 Spiel-Chat öffnen</button>
    <h4>💬 Spiel-Chat</h4>
-   <p class="roomhint" id="chatHint">Spieler und Zuschauer können schreiben. Bots schreiben hier nicht als Menschen mit.</p>
+   <p class="roomhint" id="chatHint">Spieler und Zuschauer können schreiben oder eine Sprachnachricht schicken. Bots schreiben hier nicht als Menschen mit.</p>
    <div class="chatlog" id="chatLog" aria-live="polite" aria-label="Spiel-Chat Verlauf"></div>
-   <div class="quickrow" aria-label="Schnellnachrichten für den Spiel-Chat">
+   <div class="chatmode89" role="group" aria-label="Nachrichtenart aussuchen: Text oder Sprachnachricht">
+    <button type="button" class="detailbtn chatmodebtn89 active89" id="chatModeText89" aria-pressed="true">✍️ Text</button>
+    <button type="button" class="detailbtn chatmodebtn89" id="chatModeVoice89" aria-pressed="false">🎙️ Sprachnachricht</button>
+    <button type="button" class="detailbtn" id="chatClose71" aria-label="Spiel-Chat schließen (Handy-Zurück schließt ihn auch)" aria-expanded="true">▾</button>
+   </div>
+   <div class="quickrow" id="quickRow" aria-label="Schnellnachrichten für den Spiel-Chat">
     <button type="button" class="detailbtn" data-quick="👍 Guter Zug!">👍 Guter Zug!</button>
     <button type="button" class="detailbtn" data-quick="😅 Knapp!">😅 Knapp!</button>
     <button type="button" class="detailbtn" data-quick="🎲 Viel Glück!">🎲 Viel Glück!</button>
     <button type="button" class="detailbtn" data-quick="🔁 Revanche?">🔁 Revanche?</button>
     <button type="button" class="detailbtn" data-quick="👏 Stark!">👏 Stark!</button>
    </div>
-   <div class="chatrow">
+   <div class="chatrow" id="chatTextRow">
     <input id="chatInput" type="text" placeholder="Nachricht schreiben …" aria-label="Chat-Nachricht" maxlength="500" enterkeyhint="send">
     <button type="button" class="playbtn" id="chatSend">Senden</button>
-    <button type="button" class="detailbtn" id="chatClose71" aria-label="Spiel-Chat schließen (Handy-Zurück schließt ihn auch)" aria-expanded="true">▾</button>
+   </div>
+   <div class="voicepanel89" id="voicePanel89" hidden>
+    <p class="roomhint" id="voiceHint89">🎙️ Sprachnachricht aufnehmen (max. 2 Minuten), anhören und erst dann senden – oder verwerfen. Nichts wird ohne dein Senden geschickt.</p>
+    <div class="voicerow89">
+     <button type="button" class="playbtn" id="voiceRecord89">🎙️ Aufnehmen</button>
+     <span class="voicetimer89" id="voiceTimer89" role="timer" aria-label="Aufnahmezeit" hidden>🔴 0:00 / 2:00</span>
+     <button type="button" class="detailbtn" id="voiceCancel89" hidden>✕ Verwerfen</button>
+    </div>
+    <div class="voicepreview89" id="voicePreview89" hidden>
+     <audio id="voicePreviewAudio89" controls preload="metadata" aria-label="Vorschau deiner Sprachnachricht anhören"></audio>
+     <span class="voiceinfo89" id="voicePreviewInfo89"></span>
+     <button type="button" class="detailbtn" id="voiceDiscard89">✕ Verwerfen</button>
+     <button type="button" class="playbtn" id="voiceSend89">🎙️ Senden</button>
+    </div>
+    <p class="roomhint voicestatus89" id="voiceStatus89" role="status" aria-live="polite"></p>
    </div>
    <p class="roomhint" id="chatCount" role="status"></p>
   </div>

@@ -1973,3 +1973,42 @@ body.playing-room .memory-scene{max-width:min(100%,58dvh)}
  body.playing-room .c4-board,body.playing-room .ttt-board,
  body.playing-room .memory-scene,body.playing-room .domino-table,
  body.playing-room .mau-table{max-width:min(100%,58vh)}}
+
+/* Snapshot 89 (KI3, 4321-4330): Spiele-Chat Text ODER
+   Sprachnachricht aussuchen. Modus-Knoepfe, Recorder mit
+   Timer, Vorschau (Anhoeren/Verwerfen/Senden), Audio im
+   Verlauf. [hidden] muss display:flex der Zeilen schlagen,
+   sonst stuenden Text- und Voice-Zeile gleichzeitig da.
+   Geschlossener Chat (71) versteckt auch Modus/Voice.
+   Genau 8 Spiele, Brett passgenau, Drag ohne Scroll. */
+.chatrow[hidden],.quickrow[hidden],.voicepanel89[hidden],
+.voicepreview89[hidden],.voicetimer89[hidden],
+.chatmode89 [hidden],.voicerow89 [hidden]{display:none!important}
+.chatmode89{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 8px}
+.chatmodebtn89{min-height:44px;flex:1 1 130px}
+.chatmodebtn89.active89{background:#22c8ff33;border-color:#22c8ff;color:#fff}
+.chatmode89 #chatClose71{flex:0 0 auto}
+.voicepanel89{border:1px solid #ffffff22;border-radius:14px;
+ padding:10px 12px;margin:0 0 8px;background:#0a052466}
+.voicerow89,.voicepreview89{display:flex;flex-wrap:wrap;gap:8px;
+ align-items:center}
+.voicepreview89{margin-top:8px}
+.voicepreview89 audio{flex:1 1 180px;min-width:0;max-width:100%;height:44px}
+.voicetimer89{font-variant-numeric:tabular-nums;font-weight:700;
+ color:#ff8fa3;min-height:44px;display:inline-flex;align-items:center}
+.voiceinfo89{font-variant-numeric:tabular-nums;color:#cfc8ff}
+.voicestatus89{margin:8px 0 0;min-height:1.2em}
+.voicestatus89:empty{display:none}
+.chatmsg audio{display:block;width:min(100%,320px);height:40px;margin-top:4px}
+.chatmsg.voice89 .voicedur89{color:#cfc8ff;font-variant-numeric:tabular-nums}
+#voiceRecord89.recording89{background:#ff2e55;border-color:#ff2e55;color:#fff}
+#voiceRecord89:disabled,#voiceSend89:disabled,
+.chatmodebtn89:disabled{opacity:.45;cursor:not-allowed}
+body.chat-closed71 .chatmode89,body.chat-closed71 .voicepanel89
+{display:none!important}
+body.playing-room .voicepanel89{padding:8px 10px}
+body.playing-room .chatmode89{margin-bottom:6px}
+@media(prefers-reduced-motion:no-preference){
+ #voiceRecord89.recording89{animation:voicepulse89 1.2s ease-in-out infinite}
+ @keyframes voicepulse89{50%{filter:brightness(1.35)}}}
+@media print{.chatmode89,.voicepanel89{display:none!important}}
