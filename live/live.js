@@ -100,11 +100,13 @@
         visible: () => !state.screenStream && state.cameraOn && !!$('.video-tile.local.has-video', els.grid) }
     ],
     onChange: (id, f) => {
-      toast(id === 'none' ? 'Gesichtsfilter aus.'
+      // Snapshot 68 (KI2, 2214): Im Live nur Symbole (Picker + Toast),
+      // kein Filter-Name als Text ueber dem Stream. In der Lobby darf
+      // der Name als Hilfe stehen, dort laeuft noch kein Live.
+      if(state.room) toast(id === 'none' ? '🚫' : (f.icon || '🎭'));
+      else toast(id === 'none' ? 'Gesichtsfilter aus.'
         : 'Gesichtsfilter: ' + f.name + (!state.localStream?.active
-          ? ' – folgt automatisch deinem Gesicht, sobald die Kamera an ist.'
-          : state.room && !isPublisher()
-            ? ' – sichtbar, sobald deine Kamera im Live ist.' : ''));
+          ? ' – folgt automatisch deinem Gesicht, sobald die Kamera an ist.' : ''));
       syncFaceComposite();
     }
   }) : null;
@@ -1292,7 +1294,7 @@
     const host = hostPerson();
     // Host immer als grosse Kachel links (auch ohne Kamera: Avatar ehrlich
     // als Platzhalter), dazu nur echt publizierende Gaeste, keine Leer-Kacheln.
-    const guests = pubs.filter(p => !host || p.user_id !== host.user_id)
+    const guests = pubs.filter(p => !host || Number(p.user_id) !== Number(host.user_id)) // Snapshot 68: String-/Zahl-IDs duerfen den Host nicht doppelt als Gast zeigen (20er-Grenze)
       .sort((x,y)=>{
         const ix = state.tileOrder.indexOf(Number(x.user_id));
         const iy = state.tileOrder.indexOf(Number(y.user_id));
@@ -1302,7 +1304,7 @@
     els.stage.dataset.count = String(Math.max(1,list.length || 1));
     els.stage.dataset.guests = String(Math.max(0,list.length - (host ? 1 : 0)));
     const anyVideo = list.some(p=>{
-      const st = p.is_me ? (state.screenStream || state.localStream) : state.peers.get(p.user_id)?.stream;
+      const st = p.is_me ? (state.screenStream || state.localStream) : state.peers.get(Number(p.user_id))?.stream; // Peers sind Number-keyed
       return !!st?.getVideoTracks().some(t=>t.readyState === 'live' && !t.muted && t.enabled);
     });
     els.stageEmpty.hidden = list.length > 0 || anyVideo;
@@ -1339,7 +1341,7 @@
       const bg = tile.querySelector('.tile-bg');
       video.muted = !!person.is_me;
       video.className = 'tile-video'; // Gesichtsfilter laeuft als Overlay/Sende-Canvas, keine CSS-Klasse
-      const stream = person.is_me ? (state.screenStream || state.localStream) : state.peers.get(person.user_id)?.stream;
+      const stream = person.is_me ? (state.screenStream || state.localStream) : state.peers.get(Number(person.user_id))?.stream;
       if(video.srcObject !== (stream || null)) video.srcObject = stream || null;
       const bgStream = list.length === 1 ? stream : null;
       if(bg && bg.srcObject !== (bgStream || null)) bg.srcObject = bgStream || null;
@@ -1352,7 +1354,7 @@
   function renderPlayers(){
     const list = players();
     const viewerList = viewers();
-    const sig = JSON.stringify([isHost(),!!state.room?.game,
+    const sig = JSON.stringify([isHost(),state.room?.game?.type,state.room?.game?.status,(state.room?.game?.players || []).map(p=>String(p.user_id)),
       list.map(p=>[p.user_id,p.role,p.publishing,p.gift_coins,nameOf(p),avatarUrlOf(p)]),
       viewerList.map(p=>[p.user_id,p.gift_coins,nameOf(p),!!p.is_me,avatarUrlOf(p)]),viewerCountOf(),
       uniquePeople((state.room?.participants || []).filter(p=>['host','guest'].includes(p.role))).length,
@@ -1361,12 +1363,22 @@
     if(sig === state.playersSig && els.playerList.innerHTML) return;
     state.playersSig = sig;
     els.playerCount.textContent = `${list.length}/20`;
+    // Snapshot 68 (KI2, 2216): Einladen nur in der Spiel-Lobby, nur
+    // Gaeste, die noch nicht mitspielen, und nur solange ein Platz
+    // frei ist (max. 2 bzw. 4) – sonst tote/fehlerhafte Buttons.
+    const inviteGame = state.room?.game;
+    const inviteType = inviteGame?.type === 'tictactoe' ? 'tic-tac-toe' : inviteGame?.type === 'maumau' ? 'mau-mau' : inviteGame?.type;
+    const inviteMax = ['vier-gewinnt','tic-tac-toe'].includes(inviteType) ? 2 : 4;
+    const inviteIds = new Set((inviteGame?.players || []).map(x=>String(x.user_id)));
+    const canInvite = p => isHost() && !p.is_me && p.role === 'guest'
+      && inviteGame?.status === 'lobby' && LIVE_GAME_TYPES.includes(inviteType)
+      && inviteIds.size < inviteMax && !inviteIds.has(String(p.user_id));
     els.playerList.innerHTML = list.length ? list.map(p=>`
       <div class="player">
         ${avatarHtml(p)}
         <div><strong>${esc(nameOf(p))}</strong><small>${p.role === 'host' ? 'Host' : 'Gast'}${p.is_me ? ' · Du' : ''}${p.publishing ? ' · 🎥 im Video' : ' · ohne Kamera'}${Number(p.gift_coins||0) > 0 ? ' · 🎁 ' + Number(p.gift_coins).toLocaleString('de-DE') : ''}</small></div>
         <div class="player-actions">
-          ${isHost() && !p.is_me && state.room.game ? `<button class="mini" data-invite-game="${p.user_id}">🎮 Einladen</button>` : ''}
+          ${canInvite(p) ? `<button class="mini" data-invite-game="${p.user_id}">🎮 Einladen</button>` : ''}
           ${isHost() && !p.is_me && p.role === 'guest' ? `<button class="mini" data-remove-guest="${p.user_id}" ${state.decideBusy.has(Number(p.user_id)) ? 'disabled aria-busy="true"' : ''}>${state.removeArm.id === Number(p.user_id) ? 'Wirklich entfernen?' : 'Entfernen'}</button>` : ''}
         </div>
       </div>`).join('')
@@ -1540,10 +1552,13 @@
     // Publisher verbinden sich zu allen Teilnehmern (auch Zuschauern,
     // sonst bekommt kein Zuschauer ein Offer/Video). Zuschauer halten
     // nur recvonly-Peers zu den Publishern und warten aufs Offer.
+    // Snapshot 68: kaputte Teilnehmer-Zeilen ohne echte ID duerfen
+    // keinen NaN-Peer erzeugen, der nie wieder aufgeraeumt wird.
+    const validId = p => Number.isFinite(Number(p?.user_id)) && Number(p.user_id) > 0;
     const desired = new Set((isPublisher()
       ? (state.room.participants || [])
-      : publishers()).filter(p=>!p.is_me).map(p=>Number(p.user_id)));
-    const participantIds = new Set((state.room.participants || []).map(p=>Number(p.user_id)));
+      : publishers()).filter(p=>!p.is_me && validId(p)).map(p=>Number(p.user_id)));
+    const participantIds = new Set((state.room.participants || []).filter(validId).map(p=>Number(p.user_id)));
     for(const [id,peer] of [...state.peers]){
       if(!participantIds.has(id) || (!desired.has(id) && !peer.incoming)
         || ['failed','closed'].includes(peer.pc.connectionState)){
@@ -1925,10 +1940,15 @@
       // (400/402/403). Bei Netzfehler und gift_in_progress bleibt er:
       // Retry mit demselben Key + denselben Angaben, keine Doppel-
       // abbuchung und kein zweiter Effekt (Gluecksrad dreht nicht neu).
+      // Snapshot 68 (KI2, Wallet): Nur ein sicherer Server-Nein-
+      // Bescheid (400/401/402/403/404/422 = nichts gebucht) darf den
+      // Idempotency-Key loeschen. 5xx/408/429/unbekannt koennte schon
+      // gebucht sein – Key behalten, Retry bucht nie doppelt ab.
       const unsure = e.code === 'network' || e.code === 'gift_in_progress'
-        || e.code === 'idempotency_conflict';
+        || e.code === 'idempotency_conflict'
+        || ![400,401,402,403,404,422].includes(Number(e.status));
       if(!unsure) delete state.giftPending[pendingKey];
-      const msg = e.code === 'network'
+      const msg = (e.code === 'network' || (unsure && e.code !== 'gift_in_progress'))
         ? 'Nicht sicher, ob das Geschenk angekommen ist. Tippe dasselbe Geschenk mit denselben Angaben erneut – es wird nicht doppelt abgebucht.'
         : e.code === 'gift_in_progress'
           ? 'Dieses Geschenk wird gerade gebucht. Tippe gleich mit denselben Angaben erneut – es wird nicht doppelt abgebucht.'
@@ -2506,42 +2526,48 @@
   const LIVE_GAME_TYPES = ['ludo','vier-gewinnt','tic-tac-toe','kniffel','mau-mau','domino','memory','quiz'];
   const LIVE_GAME_TITLES = {ludo:'Mensch ärgere dich nicht','vier-gewinnt':'Vier gewinnt','tic-tac-toe':'Tic-Tac-Toe',kniffel:'Kniffel','mau-mau':'Mau-Mau',domino:'Domino',memory:'Memory',quiz:'Quiz'};
   function renderCatalog(){
-    const sig = 'ludo-vier-gewinnt-tictactoe-kniffel-mau-mau-domino-memory-quiz|' + isHost();
+    // Snapshot 68: Laeuft schon eine Lobby/Runde, darf ein Tipp auf
+    // eine andere Karte sie nicht still ersetzen (Spieler weg).
+    const gameBusy = ['lobby','active'].includes(state.room?.game?.status);
+    const sig = 'ludo-vier-gewinnt-tictactoe-kniffel-mau-mau-domino-memory-quiz|' + isHost() + '|' + gameBusy;
     if(sig === state.catalogSig && els.gameCatalog.children.length) return;
     state.catalogSig = sig;
-    if(els.gameHint) els.gameHint.textContent = isHost()
+    const cardOff = isHost() && !gameBusy ? '' : 'disabled';
+    if(els.gameHint) els.gameHint.textContent = gameBusy
+      ? 'Ein Spiel läuft schon. Erst beenden/schließen, dann ein neues wählen. Nur Host und Gäste spielen mit.'
+      : isHost()
       ? 'Tippe ein Spiel an, um zu starten. Nur Host und Gäste spielen mit, Zuschauer sehen zu.'
       : 'Der Host startet das Spiel. Als Gast kannst du dann beitreten, Zuschauer sehen zu.';
     els.gameCatalog.innerHTML = `
-      <button class="game-card game-card-ludo" type="button" data-game="ludo" ${isHost() ? '' : 'disabled'}>
+      <button class="game-card game-card-ludo" type="button" data-game="ludo" ${cardOff}>
         <span class="icon">🎲</span><strong>Mensch ärgere dich nicht</strong>
         <small>2–4 Spieler · nur Multiplayer · echtes Kreuzbrett</small>
       </button>
-      <button class="game-card game-card-vier-gewinnt" type="button" data-game="vier-gewinnt" ${isHost() ? '' : 'disabled'}>
+      <button class="game-card game-card-vier-gewinnt" type="button" data-game="vier-gewinnt" ${cardOff}>
         <span class="icon">🔴</span><strong>Vier gewinnt</strong>
         <small>2 Spieler · nur Multiplayer · Stein in Spalte werfen</small>
       </button>
-      <button class="game-card game-card-tictactoe" type="button" data-game="tic-tac-toe" ${isHost() ? '' : 'disabled'}>
+      <button class="game-card game-card-tictactoe" type="button" data-game="tic-tac-toe" ${cardOff}>
         <span class="icon">❌</span><strong>Tic-Tac-Toe</strong>
         <small>2 Spieler · nur Multiplayer · X beginnt, drei in einer Reihe</small>
       </button>
-      <button class="game-card game-card-kniffel" type="button" data-game="kniffel" ${isHost() ? '' : 'disabled'}>
+      <button class="game-card game-card-kniffel" type="button" data-game="kniffel" ${cardOff}>
         <span class="icon">🎲🎲🎲🎲🎲</span><strong>Kniffel</strong>
         <small>2–4 Spieler · nur Multiplayer · 5 Würfel, jeder in seiner Farbe</small>
       </button>
-      <button class="game-card game-card-mau-mau" type="button" data-game="mau-mau" ${isHost() ? '' : 'disabled'}>
+      <button class="game-card game-card-mau-mau" type="button" data-game="mau-mau" ${cardOff}>
         <span class="icon">🃏</span><strong>Mau-Mau</strong>
         <small>2–4 Spieler · nur Multiplayer · Karten legen, Bube = Wunschfarbe</small>
       </button>
-      <button class="game-card game-card-domino" type="button" data-game="domino" ${isHost() ? '' : 'disabled'}>
+      <button class="game-card game-card-domino" type="button" data-game="domino" ${cardOff}>
         <span class="icon">🁢</span><strong>Domino</strong>
         <small>2–4 Spieler · nur Multiplayer · Stein an ein offenes Ende legen</small>
       </button>
-      <button class="game-card game-card-memory" type="button" data-game="memory" ${isHost() ? '' : 'disabled'}>
+      <button class="game-card game-card-memory" type="button" data-game="memory" ${cardOff}>
         <span class="icon">🧠</span><strong>Memory</strong>
         <small>2–4 Spieler · nur Multiplayer · Paare finden, Paar = nochmal dran</small>
       </button>
-      <button class="game-card game-card-quiz" type="button" data-game="quiz" ${isHost() ? '' : 'disabled'}>
+      <button class="game-card game-card-quiz" type="button" data-game="quiz" ${cardOff}>
         <span class="icon">❓</span><strong>Quiz</strong>
         <small>2–4 Spieler · nur Multiplayer · alle antworten gleichzeitig, Punkte sammeln</small>
       </button>`;
@@ -2550,6 +2576,7 @@
   async function startGame(type){
     if(!LIVE_GAME_TYPES.includes(type)){ toast('Im Live gibt es nur Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz.'); return; }
     if(!isHost()){ toast('Nur der Host startet ein Spiel.'); return; }
+    if(['lobby','active'].includes(state.room?.game?.status)){ toast('Ein Spiel läuft schon. Erst beenden/schließen, dann ein neues wählen.'); return; }
     await gameAction('start',{type});
   }
   async function gameAction(action,extra = {}){
@@ -2583,7 +2610,7 @@
          Scroll/Fokus sprangen). Nur bei Fehler/ohne Spielstand neu
          zeichnen, damit die Busy-Sperre ehrlich geloest wird. */
       if(!rendered && state.room?.id === roomId){ state.gameSig = ''; renderGame(); }
-      $$('[data-game]',els.gameCatalog).forEach(b=>{ if(isHost()) setBusy(b,false); });
+      $$('[data-game]',els.gameCatalog).forEach(b=>setBusy(b,!isHost() || ['lobby','active'].includes(state.room?.game?.status))); // Snapshot 68: Busy-Ende darf die Sperre bei laufendem Spiel nicht aufheben
     }
   }
   function handCardLabel(c){
@@ -2611,8 +2638,8 @@
       });
     }catch(e){ toast('Ton konnte nicht abgespielt werden.'); }
   }
-  function gameButton(label,action,extra = {},primary = false){
-    return `<button type="button" class="${primary ? 'primary compact' : ''}" data-game-action="${action}" data-extra='${esc(JSON.stringify(extra))}'>${esc(label)}</button>`;
+  function gameButton(label,action,extra = {},primary = false,disabled = false){
+    return `<button type="button" class="${primary ? 'primary compact' : ''}" data-game-action="${action}" data-extra='${esc(JSON.stringify(extra))}'${disabled ? ' disabled' : ''}>${esc(label)}</button>`;
   }
 
   /* Snapshot 52 (KI2): echte Spielbretter mit 3D-Ansicht.
@@ -4025,7 +4052,7 @@
       : v && typeof v === 'object'
         ? Object.fromEntries(Object.keys(v).sort().filter(k=>!volatileKeys.has(k)).map(k=>[k,stable(v[k])]))
         : v;
-    const sig = JSON.stringify(stable(game || null)) + '|' + isHost() + '|' + state.me?.user_id + '|' + state.kniffelKept.map(x=>x ? '1' : '0').join('') + '|' + (state.mauWishCard || '') + '|' + (state.dominoPick || '');
+    const sig = JSON.stringify(stable(game || null)) + '|' + isHost() + '|' + state.me?.user_id + '|' + (state.mauWishCard || '') + '|' + (state.dominoPick || '') + '#kept=' + state.kniffelKept.map(x=>x ? '1' : '0').join(''); // Snapshot 68: Marker am Ende, sonst traf das Ersetzen unten nie zu
     if(sig === state.gameSig) return; // unveraendert: kein Neuzeichnen, kein Flackern
     state.gameSig = sig;
     els.activeGame.dataset.boardView = state.boardView.mode;
@@ -4164,11 +4191,17 @@
     if(game.status === 'lobby'){
       const meta = ['ludo','kniffel','mau-mau','domino','memory','quiz'].includes(game.type) ? {min:2,max:4} : ['vier-gewinnt','tic-tac-toe'].includes(game.type) ? {min:2,max:2} : null;
       const count = (game.players || []).length;
-      if(!game.is_player && !isHost() && isPublisher()) actions.push(gameButton(game.is_invited ? 'Einladung annehmen' : 'Spiel beitreten','join',{},true));
+      // Snapshot 68 (KI2, 2216): Gast = Rolle, nicht Kamera an.
+      // Ein Gast ohne Kamera (publishing=false) spielt trotzdem mit;
+      // Zuschauer nie, keine Bots. Volle Lobby ehrlich melden.
+      const isGuestRole = state.me?.role === 'guest';
+      if(!game.is_player && !isHost() && isGuestRole && meta && count >= meta.max)
+        body += '<p class="panel-note">Die Spiel-Lobby ist voll (' + count + '/' + meta.max + ' Spieler). Du siehst zu.</p>';
+      else if(!game.is_player && !isHost() && isGuestRole) actions.push(gameButton(game.is_invited ? 'Einladung annehmen' : 'Spiel beitreten','join',{},true));
       else if(!game.is_player && !isHost()) body += '<p class="panel-note">Zuschauer sehen zu. Tippe auf 🙋 Gast werden – als Gast kannst du mitspielen, wenn der Host dich annimmt.</p>';
       if(isHost()) actions.push(gameButton(meta && count < meta.min
         ? 'Runde starten (' + count + '/' + meta.min + ' Spieler, Gast einladen)'
-        : 'Runde starten (' + count + (meta ? '/' + meta.max : '') + ' Spieler)','begin',{},true));
+        : 'Runde starten (' + count + (meta ? '/' + meta.max : '') + ' Spieler)','begin',{},true,!!meta && count < meta.min));
     }
     if(game.status === 'active' && game.is_player){
       const map = {
@@ -4269,7 +4302,7 @@
       const rollBtn = $('#kniffelRollBtn',els.activeGame);
       if(rollBtn) rollBtn.dataset.extra = JSON.stringify({kept:state.kniffelKept});
       const sigGame = state.room?.game;
-      if(sigGame) state.gameSig = state.gameSig.replace(/\|[01]{5}$/,'|' + state.kniffelKept.map(x=>x ? '1' : '0').join(''));
+      if(sigGame) state.gameSig = state.gameSig.replace(/#kept=[01]{5}$/,'#kept=' + state.kniffelKept.map(x=>x ? '1' : '0').join(''));
     });
     $$('[data-c4-column]',els.activeGame).forEach(b=>{
       b.onclick=()=>{
@@ -4406,7 +4439,7 @@
     state.battleRoomsAt = Date.now();
     try{
       const data = await api('/live');
-      state.battleRooms = (data.live || []).filter(r=>r.id !== state.room.id);
+      state.battleRooms = (data.live || []).filter(r=>!sameRoomId(r.id,state.room.id)); // Snapshot 68: eigenes Live nie als Gegner (String-/Zahl-ID)
       state.battleSig = ''; renderBattle();
     }catch(e){}
   }
@@ -4884,7 +4917,7 @@
         });
       }
     });
-    window.addEventListener('online',()=>{ if(state.room){ setConnection(null,'Verbindung da, prüfe Live …'); heartbeat(); pollRoom(); } else loadRooms(); });
+    window.addEventListener('online',()=>{ if(state.room){ stopYoutubeInShell(); setConnection(null,'Verbindung da, prüfe Live …'); heartbeat(); pollRoom(); } else loadRooms(); }); // Snapshot 68: zurueck im Live = YouTube aus
     document.addEventListener('visibilitychange',()=>{ if(!document.hidden && state.room){ stopYoutubeInShell(); heartbeat(); pollRoom(); ensurePublisherMedia(); } });
     applyHash();
   }
