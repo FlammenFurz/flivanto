@@ -39,6 +39,26 @@
 // Getter/Proxies im State lassen keinen Export mehr werfen
 // (normalizeState faengt ab, quizAdvance-Gate ebenso).
 //
+// Snapshot 85 (KI4) Reparaturen: Normalize-Reparaturen waren
+// zufaellig (Mau-/Domino-Neuausteilen, Memory-Neumischen, Quiz-
+// Neustart) - die View speichert aber nicht und ein abgelehnter
+// Zug wird verworfen, also wechselten Hand/Deck/Frage bei jedem
+// Poll und ein Zug aus der gesehenen Hand scheiterte meist
+// (42/50 im Test). Reparaturen mischen jetzt deterministisch
+// aus dem geheimen Altbestand (Stapel-/Hand-Reihenfolge), Quiz
+// rekonstruiert sein Secret aus dem Server-Pool statt neu zu
+// fragen, Quiz-Zeiten werden an revealed_at/Start verankert
+// (reveal_until null/Zukunft setzte sich bei jedem Tick auf
+// jetzt+6 s = Aufloesung endete nie, Zukunfts-Start setzte den
+// Timer bei jedem Poll zurueck), Bot-Denkzeit ist deterministisch
+// ab Fragenstart (spaeter Plan war bei jedem Tick wieder in der
+// Zukunft und antwortete nie). Mensch (Hats): mehrere eigene
+// Figuren duerfen auf dem Farb-Startfeld stehen (und auf Safe-
+// Punkten), je Seite ein Safe-Punkt absolut 5/15/25/35 plus die
+// Startfelder 0/10/20/30 sind schlagfrei; last_move/
+// captured_tokens liefern die Wurf-Animation (Figur zurueck ins
+// eigene Haus) fuer Frontend/Koordinator.
+//
 // Snapshot 84 (KI4) Reparaturen: Ende-Zustaende (Leave-Ende in
 // normalizeState, Host-Finish, gameInit mit ungueltiger Zahl)
 // behielten offene Zug-Felder und Geheimnisse im gespeicherten
@@ -168,6 +188,16 @@
 //  40..43  eigene Zielfelder a..d (40 aussen, 43 innen/tiefstes Feld);
 //          nur eigene Figuren, kein Schlagen, kein Stapeln
 // Andere Werte gibt es nicht. Startfelder absolut: 0, 10, 20, 30.
+// Snapshot 85 (Hats): Mehrere eigene Figuren duerfen auf dem
+// Farb-Startfeld stehen; je Seite ein Safe-Punkt absolut
+// 5/15/25/35 (LUDO.safe_points), Startfelder sind ebenfalls
+// schlagfrei (LUDO.safe_fields = beides). Auf Start-/Safe-
+// Feldern darf eigene Stapelung sein und niemand wird geworfen;
+// sonst bleibt Stapeln auf eigener Figur verboten. st.last_move
+// = {seat, token, from, to, from_absolute, to_absolute, dice,
+// safe, captured_tokens:[{seat, token, from_absolute}]} fuer die
+// Frontend-Animation (Person wirft geschlagene Figur ins
+// jeweilige Haus zurueck); move_count zaehlt Ludo-Zuege mit.
 // Ziel-Einlauf: von 39 mit 1 auf 40, mit 4 auf 43; ueber 43 hinaus
 // geht nie (exakte Zahl noetig). Gewonnen: alle 4 Figuren auf 40..43.
 // Zugfolge (Hats-Korrektur Snapshot 69): Erst wuerfeln (phase
@@ -334,7 +364,18 @@ export const ACTIVE_GAME_TYPES = ['ludo', 'vier-gewinnt', 'tic-tac-toe', 'kniffe
 export const GAME_REBUILDING_MESSAGE = 'Dieses Spiel wird neu gebaut und ist gerade nicht spielbar. Aktiv sind nur Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz.';
 export function isActiveGameType(type) { return typeof type === 'string' // Snapshot 80: ['ludo']/{toString} coercierte sonst zu true
   && Object.prototype.hasOwnProperty.call(GAMES, type); }
-export const LUDO = { house: -1, track: 40, tokens: 4, goalStart: 40, goalEnd: 43, starts: [0, 10, 20, 30] };
+export const LUDO = { house: -1, track: 40, tokens: 4, goalStart: 40, goalEnd: 43,
+  starts: [0, 10, 20, 30],
+  // Snapshot 85 (Hats): je Seite ein Safe-Punkt (Mitte der Seite,
+  // absolut +5 ab Farb-Start) - dort wird niemand geworfen/
+  // geschlagen. Die Farb-Startfelder selbst sind ebenfalls
+  // schlagfrei, damit mehrere eigene Figuren dort stehen koennen,
+  // ohne alle auf einmal geschlagen zu werden.
+  safe_points: [5, 15, 25, 35],
+  safe_fields: [0, 5, 10, 15, 20, 25, 30, 35] };
+export function ludoIsSafeField(absolute) {
+  return Number.isInteger(absolute) && LUDO.safe_fields.includes(absolute);
+}
 // Vier gewinnt: 7 Spalten (0..6) x 6 Reihen. Brett-Kodierung s. unten.
 export const VIER = { cols: 7, rows: 6, connect: 4 };
 export const VIER_GEWINNT = VIER;
@@ -521,6 +562,39 @@ export function gameRandom(max) {
   if (!Number.isFinite(n) || n < 1) return 0;
   const a = new Uint32Array(1); crypto.getRandomValues(a); return a[0] % n;
 }
+// Snapshot 85 (KI4): Deterministisches Mischen NUR fuer Altbestand-
+// Reparaturen in normalizeState. Die View speichert den reparierten
+// Zustand nicht und gamePlay-Fehler werden vom Backend verworfen -
+// zufaelliges Neu-Austeilen/-Mischen/-Fragen wechselte deshalb bei
+// jedem Poll (Hand/Deck/Frage) und Zuege aus der gesehenen Hand
+// scheiterten. Seed-Material ist der geheime Altbestand selbst
+// (Stapel-/Hand-/Deck-Reihenfolge), damit Spieler das Ergebnis
+// nicht aus oeffentlichen Daten nachrechnen koennen. Echte neue
+// Spiele/Zuege mischen weiter mit gameRandom (crypto).
+function repairHash(material) {
+  let h = 2166136261 >>> 0;
+  const str = String(material ?? '');
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h >>> 0;
+}
+function repairShuffle(list, material) {
+  const out = [...list];
+  let state = repairHash(material) || 2654435769;
+  const next = () => { // xorshift32
+    state ^= state << 13; state >>>= 0;
+    state ^= state >> 17;
+    state ^= state << 5; state >>>= 0;
+    return state;
+  };
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = next() % (i + 1);
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
 export function gamePlayer(u, i) {
   // Snapshot 70 (KI4): kaputte Eingabe wirft nicht und erzeugt nie
   // den Sitz 'undefined'/'null' (Zuschauer-Sitz-Kollision); Bots
@@ -615,12 +689,11 @@ function ludoDest(pos, dice) {
 }
 // Erlaubte Figur-Indizes fuer einen Wurf. Regeln:
 // - Rauskommen nur bei 6, dann ist Rauskommen Pflicht (wenn moeglich).
-// - Startfeld frei machen: Steht eine eigene Figur auf dem Startfeld
-//   und warten Figuren im Haus, muss diese Figur zuerst ziehen.
-//   (Anti-Deadlock: Ist ihr Zielfeld durch eine eigene Figur blockiert,
-//   duerfen ausnahmsweise andere Figuren ziehen; Rauskommen geht dann
-//   nicht, weil das Startfeld eigen besetzt ist.)
-// - Kein Stapeln auf eigener Figur (Laufstrecke, Start- und Zielfeld).
+// - Snapshot 85 (Hats): Mehrere eigene Figuren duerfen auf dem
+//   Farb-Startfeld stehen (kein Startfeld-frei-machen-Zwang mehr)
+//   und auf Safe-Punkten; dort wird auch niemand geschlagen
+//   (ludoCaptured). Sonst kein Stapeln auf eigener Figur
+//   (Laufstrecke/Zielfeld).
 // - Im Ziel kein Ueberspringen eigener Figuren.
 // - Auf der Laufstrecke darf uebersprungen werden; Schlagen s. gamePlay.
 export function ludoMovable(st, idx, dice) {
@@ -632,27 +705,31 @@ export function ludoMovable(st, idx, dice) {
   tokens.forEach((pos, t) => {
     const dest = ludoDest(pos, dice);
     if (dest === null) return;
-    if (tokens.some((other, ot) => ot !== t && other === dest)) return; // eigene Figur blockiert
+    // Eigene Figur blockiert - ausser auf Start-/Safe-Feldern
+    // (Snapshot 85: dort duerfen mehrere eigene Figuren stehen).
+    if (tokens.some((other, ot) => ot !== t && other === dest)
+      && !ludoIsSafeField(ludoAbsolute(idx, dest))) return;
     if (dest >= LUDO.goalStart) { // kein Ueberspringen im Ziel
       for (let f = Math.max(pos + 1, LUDO.goalStart); f < dest; f++) if (tokens.includes(f)) return;
     }
     legal.push(t);
   });
   const house = tokens.map((pos, t) => pos === LUDO.house ? t : -1).filter((t) => t >= 0);
-  const startToken = tokens.indexOf(0);
-  if (house.length && startToken >= 0) {
-    return legal.includes(startToken) ? [startToken] : legal; // Startfeld frei machen
-  }
+  // Snapshot 85: kein Startfeld-frei-machen mehr - eigene Figuren
+  // duerfen auf dem Farb-Startfeld stehen bleiben/sich sammeln.
   if (dice === 6 && house.length) return house.filter((t) => legal.includes(t)); // Rauskommen Pflicht
   return legal;
 }
 function ludoCaptured(st, idx, dest) {
   if (dest === null || dest >= LUDO.track) return [];
   const abs = ludoAbsolute(idx, dest), out = [];
+  // Snapshot 85 (Hats): Safe-Punkt (5/15/25/35) und Farb-Startfelder
+  // (0/10/20/30) sind schlagfrei - wer dort steht, wird nicht
+  // geworfen, fremde Figuren stehen daneben.
+  if (ludoIsSafeField(abs)) return [];
   st.players.forEach((p, pi) => {
     if (pi === idx) return;
     (st.tokens?.[p.seat] || []).forEach((op, ot) => {
-      // Keine sicheren Felder: auch auf Startfeldern wird geschlagen.
       if (op >= 0 && op < LUDO.track && ludoAbsolute(pi, op) === abs) out.push([p.seat, ot]);
     });
   });
@@ -1086,12 +1163,16 @@ function mauNormalize(st) {
       || st.players.some((p) => st.hands[p.seat].length))) {
     const allEmpty = st.players.every((p) => !st.hands[p.seat].length);
     if (allEmpty || (!st.discard_pile.length && !st.deck.length)) {
-      let pool = mauShuffle([...st.deck, ...st.discard_pile,
-        ...st.players.flatMap((p) => st.hands[p.seat])]);
+      // Snapshot 85: deterministisch aus der geheimen Karten-
+      // Reihenfolge mischen (View speichert nicht, s. repairShuffle).
+      const material = JSON.stringify([st.deck, st.discard_pile,
+        st.players.map((p) => st.hands[p.seat]), st.scores, st.message]);
+      let pool = repairShuffle([...st.deck, ...st.discard_pile,
+        ...st.players.flatMap((p) => st.hands[p.seat])], material);
       // Karten aus Altbestand verloren: frisches Deck statt
       // Sackgasse (wie Domino-Neuausteilen / Memory-Neumischen).
       if (pool.length < st.players.length * MAU_MAU.hand_size + 1) {
-        pool = mauShuffle(mauDeck());
+        pool = repairShuffle(mauDeck(), material);
       }
       if (pool.length >= st.players.length * MAU_MAU.hand_size + 1) {
         for (const p of st.players) { st.hands[p.seat] = []; st.scores[p.seat] = 0; }
@@ -1431,7 +1512,10 @@ function dominoNormalize(st) {
       st.hand_points = Object.fromEntries(st.players.map((p) => [p.seat, 0]));
       st.message = '🤝 Blockiert – Unentschieden, keine Steine mehr auf den Händen.';
     } else if (!chain.length && someEmpty) {
-      const set = mauShuffle(dominoSet());
+      // Snapshot 85: deterministisch aus geheimer Stein-Reihenfolge.
+      const set = repairShuffle(dominoSet(), JSON.stringify([
+        st.players.map((p) => st.hands[p.seat]), st.boneyard,
+        st.scores, st.message]));
       const handSize = dominoHandSize(st.players.length) || 5;
       for (const p of st.players) { st.hands[p.seat] = []; st.scores[p.seat] = 0; }
       for (let i = 0; i < handSize; i++) {
@@ -1684,7 +1768,11 @@ function memoryNormalize(st) {
     }
     // Gestartet, aber Deck kaputt/Altbestand: neu mischen, Punkte
     // zurueck auf 0 (keine erfundenen Paare), erster aktiver Sitz.
-    st.memory_cards = mauShuffle(memoryDeck());
+    // Snapshot 85: deterministisch aus dem kaputten Deck/Altbestand
+    // (sonst wechselte das verdeckte Deck bei jedem Poll).
+    st.memory_cards = repairShuffle(memoryDeck(), JSON.stringify([
+      st.memory_cards, st.matched_pairs, st.memory_seen,
+      st.scores, st.message, st.move_count]));
     st.move_count = 0; st.attempts = 0;
     st.game_over = false; st.winner_seat = null; st.draw = false;
     for (const p of st.players) st.scores[p.seat] = 0;
@@ -1826,13 +1914,20 @@ function quizSync(st) {
     }
   }
 }
-function quizStartQuestion(st, now) {
+function quizStartQuestion(st, now, repairMaterial = null) {
   const used = new Set(Array.isArray(st.quiz_used) ? st.quiz_used : []);
   let pool = QUIZ_QUESTIONS.filter((q) => !used.has(q.id));
   if (!pool.length) { st.quiz_used = []; pool = QUIZ_QUESTIONS; }
-  const q = pool[gameRandom(pool.length)];
+  // Snapshot 85: Reparatur-Neustart (normalizeState) deterministisch
+  // aus dem Altbestand - sonst wechselte die Frage bei jedem Poll
+  // und der Timer setzte sich zurueck (Tempo-Punkte geschenkt).
+  const q = repairMaterial == null
+    ? pool[gameRandom(pool.length)]
+    : pool[repairHash(repairMaterial) % pool.length];
   st.quiz_used = [...(Array.isArray(st.quiz_used) ? st.quiz_used : []), q.id];
-  const options = mauShuffle([q.correct, ...q.wrong]);
+  const options = repairMaterial == null
+    ? mauShuffle([q.correct, ...q.wrong])
+    : repairShuffle([q.correct, ...q.wrong], repairMaterial);
   st.question = { text: q.question, question: q.question,
     category: q.category, difficulty: q.difficulty, options,
     round: st.round, total_rounds: QUIZ.rounds };
@@ -1850,13 +1945,34 @@ function quizStartQuestion(st, now) {
   st.message = `❓ Runde ${st.round} von ${QUIZ.rounds} (${q.category}) – `
     + `${QUIZ.time_limit_ms / 1000} Sekunden, schnell antworten gibt mehr Punkte!`;
 }
-function quizStartGame(st, now) {
+function quizStartGame(st, now, repairMaterial = null) {
   st.players.forEach((p) => { st.scores[p.seat] = 0; });
   st.correct_counts = seatMap(); st.streaks = seatMap(); st.best_streaks = seatMap();
   st.history = []; st.quiz_used = [];
   st.round = 1; st.turn = 0; st.winner_seat = null;
   st.draw = false; st.tied_seats = []; st.game_over = false;
-  quizStartQuestion(st, now);
+  quizStartQuestion(st, now, repairMaterial);
+}
+// Snapshot 85: Reparatur-Zeitanker aus dem Altbestand statt
+// Date.now() - ein Neustart bei jedem Poll setzte sonst Frage +
+// Timer zurueck. Echter Fragenstart bleibt, sonst letzte
+// Aufloesung, sonst ehrlich abgelaufen (0, tick loest auf).
+function quizRepairAnchor(st) {
+  const now = Date.now();
+  if (Number.isFinite(st.question_started_at)
+    && st.question_started_at <= now) return st.question_started_at;
+  const hist = Array.isArray(st.history) ? st.history : [];
+  const revealed = hist[hist.length - 1]?.revealed_at;
+  if (Number.isFinite(revealed) && revealed <= now) return revealed;
+  if (Number.isFinite(st.last_reveal?.revealed_at)
+    && st.last_reveal.revealed_at <= now) return st.last_reveal.revealed_at;
+  return 0;
+}
+function quizRepairMaterial(st) {
+  return JSON.stringify([st.quiz_used, st.history, st.scores,
+    st.players.map((p) => p.seat), st.round,
+    st.question?.text ?? null, st.question_started_at ?? null,
+    st.message]);
 }
 // Bot-Plan je KI-Sitz: Wissens-Chance + Denkzeit, geheim im State.
 // Spaet erstellte Plaene (Bot uebernimmt Platz) antworten erst
@@ -1877,10 +1993,19 @@ function quizEnsureBotPlans(st, strength, now) {
       choice = wrong[gameRandom(wrong.length)];
     }
     const span = cfg.max_delay_ms - cfg.min_delay_ms;
+    // Snapshot 85: Denkzeit deterministisch ab Fragenstart. Der
+    // Plan wird im tick-Pfad ohne Bot-Zug nicht gespeichert und
+    // bei jedem Tick neu erstellt - zufaellig + "mindestens
+    // jetzt+800" schob die Faelligkeit bei schnellen Ticks ewig
+    // vor sich her, der Bot antwortete nie. Wahl bleibt zufaellig
+    // (Wissens-Chance), nur die Zeit steht fest. Spaeter Plan
+    // (Takeover) ist sofort faellig, gewertet wird die echte
+    // Gesamtzeit (s. quizAdvance), kein Punkte-Geschenk.
     let dueAt = st.question_started_at + cfg.min_delay_ms
-      + gameRandom(span + 1);
-    if (dueAt < now + 800) dueAt = now + 800 + gameRandom(1201);
-    if (st.deadline_at && dueAt > st.deadline_at) dueAt = st.deadline_at; // spaeter Plan antwortet noch vor Ablauf
+      + (repairHash(`${st.quiz_secret.question_id}|${p.seat}|`
+        + `${st.question_started_at}|${normalizeStrength(strength)}`)
+        % (span + 1));
+    if (st.deadline_at && dueAt > st.deadline_at) dueAt = st.deadline_at; // Plan antwortet noch vor Ablauf
     st.quiz_bot_plan[p.seat] = { choice, knows, due_at: dueAt,
       delay_ms: dueAt - st.question_started_at };
     changed = true;
@@ -2044,7 +2169,15 @@ export function quizAdvance(st, now = Date.now(), strength = 'normal',
       // Faellig nach Denkzeit - oder alle Menschen sind fertig,
       // dann zaehlt die geplante Denkzeit als Antwortzeit.
       if (plan.due_at <= now || allHumansAnswered) {
-        quizSubmit(st, p.seat, plan.choice, plan.delay_ms, now);
+        // Snapshot 85: faellig = echte Gesamtzeit zaehlt (spaeter
+        // Takeover-Plan bekommt keine Tempo-Punkte geschenkt);
+        // nur bei "alle Menschen fertig" zaehlt die Denkzeit.
+        const elapsed = plan.due_at <= now
+          ? Math.min(QUIZ.time_limit_ms, (plan.delay_ms || 0)
+              + Math.max(0, now - st.question_started_at
+                - (plan.delay_ms || 0) - 2000)) // 2 s Poll-Grace
+          : plan.delay_ms;
+        quizSubmit(st, p.seat, plan.choice, elapsed, now);
         // Wahl bleibt bis zur Aufloesung geheim (kein choice hier).
         moves.push({ seat: p.seat, name: playerName(p),
           action: 'answer', answered: true, round: st.round });
@@ -2233,19 +2366,59 @@ function quizNormalize(st) {
   if (st.phase === 'reveal') {
     delete st.quiz_secret; st.quiz_answers = seatMap(); st.quiz_bot_plan = seatMap();
     if (!st.last_reveal) { // kaputt: ehrlich neu starten
-      quizStartGame(st, Date.now());
+      quizStartGame(st, quizRepairAnchor(st), quizRepairMaterial(st));
       st.message = '❓ Quiz wurde neu gestartet – ' + st.message;
       return;
     }
     // Snapshot 69 (KI4): kaputtes reveal_until weit in der Zukunft
     // liess die Aufloesung ewig stehen - auf reveal_ms kappen.
-    st.reveal_until = Number.isFinite(st.reveal_until)
-      ? Math.min(st.reveal_until, Date.now() + QUIZ.reveal_ms)
-      : Date.now() + QUIZ.reveal_ms;
+    // Snapshot 85: Kappe an revealed_at verankern, nicht an
+    // Date.now() - sonst setzte jeder Tick (ohne Speichern)
+    // reveal_until auf jetzt+6 s und die Aufloesung endete nie.
+    // Ohne revealed_at ist ein Zukunfts-Wert ehrlich abgelaufen (0).
+    {
+      const revealedAt = st.last_reveal.revealed_at;
+      if (Number.isFinite(revealedAt)) {
+        const cap = revealedAt + QUIZ.reveal_ms;
+        st.reveal_until = Number.isFinite(st.reveal_until)
+          ? Math.min(st.reveal_until, cap) : cap;
+      } else if (!Number.isFinite(st.reveal_until)
+        || st.reveal_until > Date.now()) {
+        st.reveal_until = 0;
+      }
+    }
     quizSync(st);
     return;
   }
   const q = st.question;
+  // Snapshot 85: Fehlendes/kaputtes Secret bei echter Pool-Frage
+  // serverseitig rekonstruieren statt neu zu fragen - vorher
+  // wechselte die Frage bei jedem Poll (View speichert nicht),
+  // Antworten/Timer gingen verloren. Der Pool ist Server-Wahrheit,
+  // ein falscher correct_index aus Altbestand wird korrigiert.
+  if (q && typeof q.text === 'string' && Array.isArray(q.options)
+    && q.options.length === QUIZ.options
+    && q.options.every((o) => typeof o === 'string' && o)
+    && new Set(q.options).size === QUIZ.options) {
+    const byText = QUIZ_QUESTIONS.find((x) => x.question === q.text
+      && q.options.includes(x.correct)
+      && q.options.every((o) => o === x.correct || x.wrong.includes(o)));
+    if (byText) {
+      st.quiz_secret = { question_id: byText.id,
+        correct_index: q.options.indexOf(byText.correct) };
+      q.category = byText.category; q.difficulty = byText.difficulty;
+      // Kaputte/Zukunfts-Zeiten ehrlich verankern statt Neustart:
+      // Zukunfts-Start setzte den Timer sonst bei jedem Poll zurueck.
+      if (!Number.isFinite(st.question_started_at)
+        || st.question_started_at > Date.now()) {
+        st.question_started_at = quizRepairAnchor(st);
+        st.deadline_at = st.question_started_at + QUIZ.time_limit_ms;
+      } else if (!Number.isFinite(st.deadline_at)
+        || st.deadline_at <= st.question_started_at) {
+        st.deadline_at = st.question_started_at + QUIZ.time_limit_ms;
+      }
+    }
+  }
   // Snapshot 80: Frage muss echt aus dem Server-Pool sein (Text,
   // Optionen und richtige Antwort) - Altbestand mit Fake-Frage/
   // Fake-Antwort oder MB-Optionen startet ehrlich neu.
@@ -2266,14 +2439,20 @@ function quizNormalize(st) {
     && Number.isFinite(st.deadline_at)
     && st.deadline_at > st.question_started_at;
   if (!valid) { // kaputter Altbestand: frisch, keine Fake-Antwort
-    quizStartGame(st, Date.now());
+    // Snapshot 85: deterministisch + Zeitanker (s. oben).
+    quizStartGame(st, quizRepairAnchor(st), quizRepairMaterial(st));
     st.message = '❓ Quiz wurde neu gestartet – ' + st.message;
     return;
   }
   // Snapshot 69 (KI4): kaputtes Zeitfenster (Deadline in einem Jahr,
   // Start in der Zukunft) hing/verschenkte Tempo-Punkte - ehrlich
   // auf das echte 20s-Fenster kappen, abgelaufen bleibt abgelaufen.
-  st.question_started_at = Math.min(st.question_started_at, Date.now());
+  // Snapshot 85: Zukunfts-Start verankern statt auf jetzt kappen
+  // (Kappe auf jetzt setzte den Timer bei jedem Poll zurueck).
+  if (st.question_started_at > Date.now()) {
+    st.question_started_at = quizRepairAnchor(st);
+    st.deadline_at = st.question_started_at + QUIZ.time_limit_ms;
+  }
   st.deadline_at = Math.min(st.deadline_at,
     st.question_started_at + QUIZ.time_limit_ms);
   st.reveal_until = null; // Snapshot 79: keine Aufloesung in der Fragephase
@@ -2608,6 +2787,31 @@ function normalizeStateInner(st) {
         st.winner_seat = winner.seat; st.game_over = true; st.phase = 'ended'; st.movable = [];
         st.message = `🏆 ${playerName(winner)} gewinnt Mensch ärgere dich nicht!`;
       }
+    }
+    // Snapshot 85: last_move (Animations-Vertrag) nur echte Werte
+    // aus Altbestand, Absolute frisch aus Sitz+Position abgeleitet.
+    {
+      const lm = st.last_move;
+      const idx = lm ? st.players.findIndex((x) => x.seat === String(lm.seat)) : -1;
+      const posOk = (v) => Number.isInteger(v) && v >= -1 && v <= LUDO.goalEnd;
+      if (idx >= 0 && Number.isInteger(lm.token) && lm.token >= 0
+        && lm.token < LUDO.tokens && posOk(lm.from) && posOk(lm.to)) {
+        const toAbs = ludoAbsolute(idx, lm.to);
+        st.last_move = { seat: st.players[idx].seat, token: lm.token,
+          from: lm.from, to: lm.to,
+          from_absolute: ludoAbsolute(idx, lm.from), to_absolute: toAbs,
+          dice: Number.isInteger(lm.dice) && lm.dice >= 1 && lm.dice <= 6
+            ? lm.dice : null,
+          safe: ludoIsSafeField(toAbs),
+          captured_tokens: (Array.isArray(lm.captured_tokens)
+            ? lm.captured_tokens : []).slice(0, 12)
+            .filter((c) => c && st.players.some((x) => x.seat === String(c.seat))
+              && Number.isInteger(c.token) && c.token >= 0 && c.token < LUDO.tokens)
+            .map((c) => ({ seat: String(c.seat), token: c.token,
+              from_absolute: Number.isInteger(c.from_absolute)
+                && c.from_absolute >= 0 && c.from_absolute < LUDO.track
+                ? c.from_absolute : toAbs })) };
+      } else st.last_move = null;
     }
   }
   if (isVier(st)) {
@@ -3145,9 +3349,10 @@ export function gameInit(st) {
     st.message = `${playerName(first)} beginnt (${first.color === 'gelb' ? '🟡 gelb' : '🔴 rot'}) – Spalte wählen`;
     return st;
   }
-  delete st.board; delete st.last_move; delete st.winning_line; delete st.legal_columns; delete st.legal_cells;
+  delete st.board; delete st.winning_line; delete st.legal_columns; delete st.legal_cells;
   delete st.sheets; delete st.totals; delete st.held; delete st.roll_number; delete st.rolls_left;
   delete st.can_roll; delete st.can_score;
+  st.last_move = null; // Snapshot 85: Animations-Vertrag
   st.tokens = seatMap();
   st.players.forEach((p) => { st.tokens[p.seat] = [-1, -1, -1, -1]; });
   st.turn = Math.max(0, st.players.findIndex((p) => !p.left));
@@ -4088,35 +4293,55 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
     const t = typeof rawToken === 'number' ? rawToken
       : (typeof rawToken === 'string' && /^[0-3]$/.test(rawToken.trim()) ? Number(rawToken.trim()) : NaN);
     // Erlaubte Figuren immer frisch aus den Regeln, nie Client-Angaben.
-    st.movable = st.phase === 'move' && st.dice ? ludoMovable(st, idx, st.dice) : [];
-    if (st.turn !== idx || st.phase !== 'move' || !Number.isInteger(t) || !st.movable.includes(t)) {
+    // Snapshot 85: lokal rechnen - ein abgelehnter Zug darf den
+    // Zustand nicht mutieren (movable wurde vorher ueberschrieben).
+    const movableNow = st.phase === 'move' && st.dice ? ludoMovable(st, idx, st.dice) : [];
+    if (st.turn !== idx || st.phase !== 'move' || !Number.isInteger(t) || !movableNow.includes(t)) {
       return fail('Diese Figur kann nicht ziehen.', 409);
     }
     const tokens = st.tokens[me.seat];
     const from = tokens[t];
     const dest = ludoDest(from, st.dice);
     const captured = ludoCaptured(st, idx, dest);
+    // Snapshot 85: Animations-Vertrag - wer wurde von wo ins eigene
+    // Haus geworfen (Frontend/Koordinator animiert die Person).
+    const capturedTokens = captured.map(([seatId, ot]) => ({
+      seat: seatId, token: ot, from_absolute: ludoAbsolute(idx, dest) }));
     tokens[t] = dest;
     for (const [seatId, ot] of captured) st.tokens[seatId][ot] = LUDO.house; // geschlagen: zurueck ins Haus
     let points = 0;
     if (captured.length) { points = 3 * captured.length; st.scores[me.seat] = (st.scores[me.seat] || 0) + points; awards.push([me.seat, points, false]); }
     const cameOut = from === LUDO.house;
     const enteredGoal = from < LUDO.goalStart && dest >= LUDO.goalStart;
+    const toAbsolute = ludoAbsolute(idx, dest);
+    st.last_move = { seat: me.seat, token: t, from, to: dest,
+      from_absolute: ludoAbsolute(idx, from), to_absolute: toAbsolute,
+      dice: st.dice, safe: ludoIsSafeField(toAbsolute),
+      captured_tokens: capturedTokens };
+    st.move_count = (Number.isInteger(st.move_count) ? st.move_count : 0) + 1;
+    const moveInfo = { token: t, from, to: dest,
+      from_absolute: st.last_move.from_absolute, to_absolute: toAbsolute,
+      safe: st.last_move.safe, captured_tokens: capturedTokens,
+      last_move: st.last_move };
     if (tokens.every((x) => x >= LUDO.goalStart)) { // alle 4 im Ziel
       st.winner_seat = me.seat; st.draw = false; st.tied_seats = [];
       st.message = `🏆 ${playerName(me)} gewinnt Mensch ärgere dich nicht!`;
       st.scores[me.seat] = (st.scores[me.seat] || 0) + 25;
       awards.push([me.seat, 25, true]);
       st.game_over = true; st.phase = 'ended'; st.movable = [];
-      return { ok: true, status: 'ended', captured: captured.length };
+      return { ok: true, status: 'ended', captured: captured.length,
+        points, ...moveInfo };
     }
     // Extra-Wurf nur bei 6 (nicht fuer Schlagen/Ziel-Einlauf).
     const extra = st.dice === 6;
-    const what = captured.length ? '💥 Figur geschlagen! ' : cameOut ? 'Figur rausgekommen. ' : enteredGoal ? 'Figur im Ziel! ' : '';
+    const what = captured.length ? '💥 Figur geschlagen! '
+      : cameOut ? 'Figur rausgekommen. '
+      : enteredGoal ? 'Figur im Ziel! '
+      : st.last_move.safe ? '🛡️ Safe-Punkt – hier wird niemand geworfen. ' : '';
     st.phase = 'roll'; st.movable = []; st.roll_tries = 0;
     if (!extra) nextTurn(st);
     st.message = what + (extra ? `${playerName(me)} würfelt nochmal (6)` : `${playerName(st.players[st.turn])} ist am Zug`);
-    return { ok: true, captured: captured.length, points };
+    return { ok: true, captured: captured.length, points, ...moveInfo };
   }
   return fail('Spiel-Aktion nicht gefunden.', 404, 'action_not_found');
 }
@@ -4238,7 +4463,7 @@ const VIEW_KEYS = new Set(['type', 'title', 'players', 'scores', 'round',
   'phase', 'turn', 'move_count', 'attempts', 'closed']);
 const VIEW_KEYS_BY_GAME = {
   ludo: ['tokens', 'dice', 'movable', 'roll_tries', 'last_rolls', 'last_roll', 'dice_seat',
-    'can_roll', 'can_move', 'awaiting_move'],
+    'can_roll', 'can_move', 'awaiting_move', 'last_move'],
   'vier-gewinnt': ['board', 'last_move', 'winning_line', 'legal_columns'],
   'tic-tac-toe': ['board', 'last_move', 'winning_line', 'legal_cells'],
   kniffel: ['sheets', 'totals', 'held', 'roll_number', 'rolls_left',
@@ -4529,6 +4754,8 @@ export function gameView(st, meSeat, status, isHost = false) {
     ...(isLudo(st) ? {
       can_roll: ludoCanRoll, can_move: ludoCanMove, awaiting_move: ludoAwaitingMove,
       ludo: { ...LUDO, starts: [...LUDO.starts], // Snapshot 79: keine Konstanten-Referenz
+        safe_points: [...LUDO.safe_points], safe_fields: [...LUDO.safe_fields],
+        last_move: view.last_move ?? null,
         dice: view.dice ?? null, phase: st.phase,
         turn_seat: ludoTurnSeat, movable: view.movable || [],
         can_roll: ludoCanRoll, can_move: ludoCanMove,
@@ -5111,7 +5338,7 @@ export function botMove(st, seat, strength = 'normal') {
   if (!movable.length) return null;
   if (strength === 'leicht') return { action: 'move', body: { token: movable[gameRandom(movable.length)] } };
   const tokens = st.tokens[me.seat];
-  const inDanger = (abs) => st.players.some((p, pi) => pi !== idx &&
+  const inDanger = (abs) => !ludoIsSafeField(abs) && st.players.some((p, pi) => pi !== idx &&
     (st.tokens[p.seat] || []).some((op) => {
       if (op < 0 || op >= LUDO.track) return false;
       const behind = (abs - ludoAbsolute(pi, op) + LUDO.track) % LUDO.track;
@@ -5125,7 +5352,7 @@ export function botMove(st, seat, strength = 'normal') {
     if (ludoCaptured(st, idx, dest).length) score += 60; // schlagen
     if (from < LUDO.goalStart && dest >= LUDO.goalStart) score += 40; // ins Ziel
     else if (from >= LUDO.goalStart) score += 25; // im Ziel vorruecken
-    if (from === 0 && tokens.includes(LUDO.house)) score += 30; // Startfeld frei machen
+    if (dest < LUDO.track && ludoIsSafeField(ludoAbsolute(idx, dest))) score += 18; // Safe-Punkt/Start: schlagfrei
     if (from >= 0 && from < LUDO.track && inDanger(ludoAbsolute(idx, from))) score += 18; // Gefahr verlassen
     if (dest < LUDO.track && inDanger(ludoAbsolute(idx, dest))) score -= 12; // nicht in Gefahr stellen
     if (score > bestScore) { bestScore = score; best = t; }
@@ -5183,7 +5410,14 @@ export function runBots(st, strength = 'normal', maxMoves = 60) {
       ...(isMemory(st) && move.action === 'flip_card'
         ? { index: move.body.index, card_index: move.body.index,
             symbol: r.symbol ?? null, matched: !!r.matched,
-            pair: r.pair ?? null } : {}) });
+            pair: r.pair ?? null } : {}),
+      // Mensch: Zug + geworfene Figuren fuer die Wurf-Animation.
+      ...(isLudo(st) && move.action === 'move'
+        ? { token: r.token, from: r.from, to: r.to,
+            from_absolute: r.from_absolute, to_absolute: r.to_absolute,
+            safe: !!r.safe, captured: r.captured || 0,
+            captured_tokens: r.captured_tokens || [],
+            last_move: r.last_move || null } : {}) });
     if (r.status === 'ended' || st.game_over) status = 'ended';
   }
   return { moves, awards, status };

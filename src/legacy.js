@@ -3113,6 +3113,12 @@ async function handleSearchBuild(request,env,url,path){
    return json({ok:false,code:'rate_limited',error:'Zu viele Aktionen in kurzer Zeit. Bitte kurz warten.'},429);
   const targetId=body.target_user_id; // Snapshot 73 (KI8): strikt
   if(!Number.isSafeInteger(targetId)||targetId<1)return json({ok:false,error:'Ungültiger Nutzer'},400);
+  // Snapshot 85 (KI8, 3974/3977): follow/restore_match/message
+  // wurden still ignoriert - nur entblockt, kein Follow/Match,
+  // keine Nachricht (Antwort sagte das sogar, ok:true trotzdem).
+  if(body.follow===true||body.follow_back===true||body.restore_match===true||body.restore_matches===true
+     ||(body.message!==undefined&&body.message!==null&&body.message!=='')||body.notify===true)
+   return json({ok:false,code:'unblock_unsupported',error:'Entblocken stellt kein Folgen und kein Match wieder her und sendet keine Nachricht. Bitte getrennt folgen. Es wurde niemand entblockt.'},400);
   const r=await env.DB.prepare('DELETE FROM blocks WHERE blocker_id=? AND blocked_id=?').bind(me.id,targetId).run();
   // Snapshot 47: kein Fake-Erfolg, wenn gar keine Blockierung bestand.
   if(!r.meta?.changes)return json({ok:false,code:'not_blocked',error:'Diese Person war nicht (mehr) blockiert.'},404);
@@ -3882,6 +3888,12 @@ async function handleLive(request,env,url,path){
   if(room.host_id!==me.id&&!modRow)return json({ok:false,error:'Nur Host oder Moderator schliesst Geschenk-Effekte ab.'},403);
   const effectId=body.effect_id; // Snapshot 75 (KI8, 2975): strikt
   if(!Number.isSafeInteger(effectId)||effectId<1)return json({ok:false,error:'Effekt fehlt.'},400);
+  // Snapshot 85 (KI8, 3974/3977): refund/cancel/skip/delete wurden
+  // still ignoriert - der Effekt wurde als erledigt abgeschlossen,
+  // keine Rueckbuchung.
+  if(body.refund===true||body.cancel===true||body.skip===true||body.delete===true
+     ||body.replay===true||body.restart===true||body.refund_coins!==undefined)
+   return json({ok:false,code:'effect_complete_unsupported',error:'Hier wird ein Effekt nur als erledigt abgeschlossen; Rückbuchung, Abbrechen oder Wiederholen gibt es nicht. Der Effekt bleibt offen.'},400);
   const row=await env.DB.prepare('SELECT * FROM live_gift_effects WHERE id=? AND room_id=?').bind(effectId,roomId).first().catch(()=>null);
   if(!row)return json({ok:false,error:'Effekt nicht gefunden.'},404);
   if(row.status==='done'||row.status==='closed')
@@ -3922,6 +3934,12 @@ async function handleLive(request,env,url,path){
   return json({ok:true,status:'pending'});
  }
  if(request.method==='POST'&&path==='live/guest/cancel'){
+  // Snapshot 85 (KI8, 3974/3977): message/block_host/leave wurden
+  // still ignoriert - nur die Anfrage wurde zurueckgezogen.
+  if((body.message!==undefined&&body.message!==null&&body.message!=='')
+     ||(body.note!==undefined&&body.note!==null&&body.note!=='')
+     ||body.block_host===true||body.block===true||body.leave===true||body.delete_messages===true)
+   return json({ok:false,code:'guest_cancel_unsupported',error:'Abbrechen zieht nur die Gast-Anfrage zurück, ohne Nachricht, Block oder Verlassen. Die Anfrage bleibt offen.'},400);
   {const rl=await liveRate(env,me,'guest_cancel',30);if(rl)return rl} // Snapshot 62 (KI8, 1674)
   const del=await env.DB.prepare("DELETE FROM live_guest_requests WHERE room_id=? AND user_id=? AND status='pending'").bind(roomId,me.id).run();
   if(!del.meta?.changes)return json({ok:false,error:'Keine offene Gast-Anfrage zum Abbrechen.'},404); // Snapshot 69 (2379) kein Fake-Erfolg
@@ -4066,6 +4084,11 @@ async function handleLive(request,env,url,path){
   // Snapshot 83 (KI8, 3774/3777): Pin-Dauer wurde still ignoriert.
   if(['duration','duration_minutes','duration_hours','expires_at','until_at'].some(f=>body[f]!==undefined&&body[f]!==null))
    return json({ok:false,code:'live_pin_unsupported',error:'Anpinnen gilt ohne Zeitlimit, bis es gelöst wird. Es wurde nichts geändert.'},400);
+  // Snapshot 85 (KI8, 3974/3977): eigener Pin-Text wurde still
+  // ignoriert - angepinnt wurde die vorhandene Nachricht.
+  if(['text','message','body','custom_text'].some(f=>body[f]!==undefined&&body[f]!==null&&body[f]!=='')
+     ||body.anonymous===true)
+   return json({ok:false,code:'live_pin_unsupported',error:'Angepinnt wird eine vorhandene Nachricht ohne eigenen Text. Es wurde nichts geändert.'},400);
   const pinId=body.message_id??null;
   if(!pinId){
    const cur=await env.DB.prepare('SELECT pinned_message_id FROM live_room_settings WHERE room_id=?').bind(roomId).first().catch(()=>null);
@@ -4435,6 +4458,16 @@ async function handleLive(request,env,url,path){
   {const rl=await liveRate(env,me,'extra',120);if(rl)return rl}
   if(typeof body.action!=='string')return json({ok:false,error:'Ungültige Live-Funktion.'},400); // Snapshot 75 (KI8, 2979): strikt
   const action=body.action;const st=await liveExtras(env,roomId);const now=Date.now();
+  // Snapshot 85 (KI8, 3974/3977): Preis/Dauer/Anzahl bei Speed,
+  // Verlaengern und Team wurden still ignoriert (Speed fest 30 s,
+  // Verlaengern fest +30 s, Team kostenlos).
+  if(['speed','extend','team'].includes(action)
+     &&(['price','price_coins','amount','coins'].some(f=>body[f]!==undefined&&body[f]!==null&&body[f]!==0)
+        ||(body.quantity!==undefined&&body.quantity!==1)||(body.count!==undefined&&body.count!==1)
+        ||['duration','duration_seconds','duration_minutes','expires_at'].some(f=>body[f]!==undefined&&body[f]!==null)
+        ||(action==='extend'&&body.seconds!==undefined&&body.seconds!==30)
+        ||(action==='team'&&body.anonymous===true)))
+   return json({ok:false,code:'extra_unsupported',error:'Speed läuft fest 30 Sekunden, Verlängern sind fest +30 Sekunden, Team ist kostenlos und offen. Es wurde nichts geändert und nichts abgebucht.'},400);
   const battle=await env.DB.prepare("SELECT * FROM live_battles WHERE (room_id=? OR opponent_room_id=?) AND status='active' ORDER BY id DESC LIMIT 1").bind(roomId,roomId).first().catch(()=>null);
   if(action==='speed'){if(!isHost)return json({ok:false,error:'Nur der Host startet die Speed-Challenge.'},403);if(!battle)return json({ok:false,error:'Speed-Challenge geht nur im aktiven Battle.'},409);if(body.phase!==undefined&&![2,3].includes(body.phase))return json({ok:false,error:'Speed-Phase bitte x2 oder x3 wählen.'},400);st.speed_phase=body.phase===3?3:2;/*Snapshot70-2474*/st.speed_until=new Date(now+30000).toISOString();await saveLiveExtras(env,roomId,st);await liveAlert(env,roomId,'speed','⚡ Speed-Challenge x'+st.speed_phase+' für 30 Sekunden!');return json({ok:true,multiplier:liveMultiplier(st)})}
   if(action==='boost'||action==='fog'||action==='hammer'||action==='time'){
@@ -4810,6 +4843,13 @@ async function handleLive(request,env,url,path){
   // ignoriert und das Abo fuer einen selbst gebucht (500 Coins).
   if(['recipient_id','recipient_user_id','gift_to_user_id','to_user_id','target_user_id','host_id'].some(f=>body[f]!==undefined&&body[f]!==room.host_id))
    return json({ok:false,code:'membership_recipient_invalid',error:'Fanclub/Abo geht nur für dich selbst beim Host dieses Lives. Es wurde nichts abgebucht.'},400);
+  // Snapshot 85 (KI8, 3974/3977): anonymous/hide_badge wurden
+  // still ignoriert (Mitgliedschaft offen), refund/immediate beim
+  // Kuendigen ebenso (keine Rueckbuchung, Zeit laeuft weiter).
+  if(body.anonymous===true||body.hide_badge===true||body.private===true||body.is_private===true)
+   return json({ok:false,code:'membership_unsupported',error:'Fanclub/Abo ist offen sichtbar; anonym oder verstecktes Abzeichen gibt es nicht. Es wurde nichts gebucht.'},400);
+  if(body.action==='cancel'&&(body.refund===true||body.immediate===true||body.refund_coins!==undefined))
+   return json({ok:false,code:'membership_cancel_unsupported',error:'Kündigung ohne Rückbuchung; bezahlte Zeit läuft bis zum Ablauf weiter. Es wurde nichts gekündigt.'},400);
   const kind=body.kind;
   if(isHost)return json({ok:false,error:'Eigenes Live.'},400);
   await ensureSearchBuildTables(env);
@@ -5076,6 +5116,12 @@ async function handleApiRequest(context){
     // ignoriert - nur einseitig angenommen bzw. nicht blockiert.
     if(body.follow_back===true||body.block===true||body.block_target===true)
      return json({ok:false,code:'follow_request_unsupported',error:'Annehmen folgt nicht automatisch zurück und blockiert niemanden. Bitte getrennt folgen/blockieren. Es wurde nichts geändert.'},400);
+    // Snapshot 85 (KI8, 3974/3977): message/mute/report wurden
+    // still ignoriert - nur angenommen/abgelehnt, keine Nachricht,
+    // kein Stumm, keine Meldung.
+    if((body.message!==undefined&&body.message!==null&&body.message!=='')
+       ||body.mute===true||body.report===true||body.notify===false)
+     return json({ok:false,code:'follow_request_unsupported',error:'Entscheiden sendet keine Nachricht, schaltet niemanden stumm und meldet niemanden. Es wurde nichts geändert.'},400);
     if(!Number.isSafeInteger(other)||other<1||other===me||!['accept','decline','cancel'].includes(action))return json({ok:false,error:'Ungültige Follow-Anfrage.'},400);
     if(action==='cancel'){const del=await env.DB.prepare('DELETE FROM follow_requests WHERE requester_id=? AND target_id=?').bind(me,other).run();
      if(!del.meta?.changes)return json({ok:false,error:'Follow-Anfrage nicht gefunden.'},404);
@@ -5750,6 +5796,13 @@ async function handleApiRequest(context){
       return json({ok:true,profile_created:true,created:creating,dating_visible:visible,matches_dissolved:matchesDissolved});
     }
     if(request.method==='DELETE'&&path==='dating/profile'){
+      // Snapshot 85 (KI8, 3974/3977): keep_matches/scheduled_at/
+      // export_first wurden still ignoriert - Profil und Matches
+      // wurden sofort geloescht/beendet.
+      {const delBody=await safeBody(request);
+       if(delBody.keep_matches===true||delBody.keep_data===true||delBody.export_first===true
+          ||(delBody.scheduled_at!==undefined&&delBody.scheduled_at!==null))
+        return json({ok:false,code:'dating_delete_unsupported',error:'Dating-Profil löschen wirkt sofort und beendet Matches; Behalten, Planen oder Export vorher gibt es hier nicht. Es wurde nichts gelöscht.'},400);}
       // Dating-Profil loeschen: danach ist Dating wieder komplett
       // gesperrt, bis der Nutzer es selbst neu erstellt. Matches/Chats
       // werden beendet (unmatched_at), Swipes/Filter/grober Standort und
@@ -6186,6 +6239,10 @@ async function handleApiRequest(context){
       if(!await rateLimit(env,auth.user.id,'block',60,'minute'))return json({ok:false,code:'rate_limited',error:'Zu viele Aktionen in kurzer Zeit. Bitte kurz warten.'},429);
       const body=await safeBody(request);const targetId=body.target_user_id;
       if(!Number.isSafeInteger(targetId)||targetId<1)return json({ok:false,error:'Ungültiger Nutzer'},400);
+      // Snapshot 85 (KI8, 3974/3977): wie me/blocks/unblock.
+      if(body.follow===true||body.follow_back===true||body.restore_match===true||body.restore_matches===true
+         ||(body.message!==undefined&&body.message!==null&&body.message!=='')||body.notify===true)
+       return json({ok:false,code:'unblock_unsupported',error:'Entblocken stellt kein Folgen und kein Match wieder her und sendet keine Nachricht. Bitte getrennt folgen. Es wurde niemand entblockt.'},400);
       const del=await env.DB.prepare('DELETE FROM blocks WHERE blocker_id=? AND blocked_id=?').bind(auth.user.id,targetId).run();
       // Snapshot 68 (KI8, 2274): Entblocken ohne Block = Fake-Erfolg
       // (me/blocks/unblock meldet das seit Snapshot 47 ehrlich).
@@ -6216,6 +6273,11 @@ async function handleApiRequest(context){
       // jedem Ziel-Lookup, verratet nichts ueber das Ziel.
       if(body.block_target===true||body.block===true||body.anonymous===true)
        return json({ok:false,code:'report_unsupported',error:'Eine Meldung blockiert niemanden und ist nicht anonym gegenüber dem Team. Bitte getrennt blockieren. Es wurde keine Meldung gesendet.'},400);
+      // Snapshot 85 (KI8, 3974/3977): urgent/priority/escalate
+      // wurden still ignoriert - Meldung lag normal in der Liste.
+      if(body.urgent===true||body.escalate===true
+         ||(body.priority!==undefined&&body.priority!==null&&body.priority!=='normal'))
+       return json({ok:false,code:'report_priority_unsupported',error:'Meldungen werden in Reihenfolge geprüft; Dringend/Eskalation gibt es hier nicht. Es wurde keine Meldung gesendet.'},400);
       const context=['dating','chat','profile'].includes(body.context)?body.context:null;
       const reason=['spam','harassment','fake_profile','underage_suspected','sexual_content','scam','other'].includes(body.reason)?body.reason:null;
       // Rate-Limit VOR jedem Ziel-/Nachrichten-/Dedupe-Lookup: auch

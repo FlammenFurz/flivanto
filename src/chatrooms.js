@@ -1,3 +1,7 @@
+// Flivanto Snapshot 85 / KI6 (3959/3960): Bilder ohne spec-
+// widrige JPEG-DHT-Symbole (DC >11, AC-Groesse >10/Lauf ohne
+// Groesse, 3959) und ohne WebP-ALPH roh mit falscher Laenge
+// (nicht exakt Breite*Hoehe, 3960). Rest Frontend (chat.js).
 // Flivanto Snapshot 84 / KI6 (3859/3860): Bilder ohne PNG-PLTE
 // hinter bKGD/hIST/tRNS (3859) und ohne WebP-VP8 mit leerer
 // bzw. alles verzehrender erster Partition (3860).
@@ -898,8 +902,17 @@ function imageDimensionsAndMetadata(mime, bin) {
           }
           const seenSymbols = new Set();
           for (let i = 0; i < symbols && p + 17 + i < end; i++) {
-            if (seenSymbols.has(u8(p + 17 + i))) hasMetadata = true;
-            seenSymbols.add(u8(p + 17 + i));
+            const sym = u8(p + 17 + i);
+            if (seenSymbols.has(sym)) hasMetadata = true;
+            seenSymbols.add(sym);
+            // Snapshot 85 (3959): Symbolwerte spec-echt – DC-
+            // Kategorie nur 0-11, AC nur EOB/ZRL oder Lauf mit
+            // Groesse 1-10. Darueber sind es freie Versteck-Bytes
+            // in einer Tabelle, die kein Decoder je nutzt.
+            if ((u8(p) >> 4) === 0 && sym > 11) hasMetadata = true;
+            if ((u8(p) >> 4) === 1 && sym !== 0x00 && sym !== 0xf0 &&
+                ((sym & 0x0f) < 1 || (sym & 0x0f) > 10))
+              hasMetadata = true;
           }
           p += 17 + symbols;
         }
@@ -1004,6 +1017,7 @@ function imageDimensionsAndMetadata(mime, bin) {
     // nur ein Bild-Chunk, ALPH nur mit VP8X-Alpha-Flag (sonst
     // freier Text-Chunk), Pad-Byte muss 0 sein.
     let seenVp8x = false, seenAlph = false, vp8xFlags = 0;
+    let alphLen = 0, alphCompression = -1; // 3960
     let vp8lAlpha = false; // 3559: VP8L alpha_used-Bit
     let imageType = null; // 2956: ALPH gehoert nur vor VP8
     let canvasW = 0, canvasH = 0;
@@ -1028,6 +1042,7 @@ function imageDimensionsAndMetadata(mime, bin) {
         if (len >= 1 && ((u8(data) & 0xc0) || (u8(data) & 0x30) > 0x10 ||
             (u8(data) & 0x03) > 1))
           hasMetadata = true; // reserviert (3559: auch Kompression)
+        alphLen = len; alphCompression = len >= 1 ? u8(data) & 0x03 : -1;
         seenAlph = true;
       }
       if (type === 'VP8 ' || type === 'VP8L') {
@@ -1092,6 +1107,11 @@ function imageDimensionsAndMetadata(mime, bin) {
         !!(vp8xFlags & 0x10) !== seenAlph) hasMetadata = true;
     if (seenVp8x && imageType === 'VP8L' &&
         !!(vp8xFlags & 0x10) !== vp8lAlpha) hasMetadata = true;
+    // Snapshot 85 (3960): ALPH unkomprimiert ist exakt Kopf +
+    // Breite*Hoehe Alpha-Bytes – Zusatz-/Fehlbytes sind ein
+    // Versteck bzw. kein dekodierbares Alpha.
+    if (seenAlph && alphCompression === 0 && width && height &&
+        alphLen !== 1 + width * height) hasMetadata = true;
     return width && height ? { width, height, hasMetadata } : null;
   }
   return null;

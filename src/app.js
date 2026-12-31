@@ -408,6 +408,13 @@ function isPublicLinkHostname(hostname) {
       if (emb3 && /[a-f]/.test(emb3[1])) n = parseInt(emb3[1], 16); }
     if (n === null) { const emb4 = /^(\d{8,10})[a-z]$/.exec(label);
       if (emb4) n = Number(emb4[1]); }
+    // Snapshot 85 (KI8, 3975): kodierte IP mit Underscore oder
+    // ip-Praefix ohne Trenner (_2130706433.*, 2130706433_.*,
+    // _7f000001.*, ip7f000001.*, ip2130706433.*) ging durch.
+    if (n === null) { const emb5 = /(?:^|[-_]|ip)([0-9a-f]{8})(?:[-_]|$)/.exec(label);
+      if (emb5 && /[a-f]/.test(emb5[1])) n = parseInt(emb5[1], 16); }
+    if (n === null) { const emb6 = /(?:^|[-_]|ip)(\d{8,10})(?:[-_]|$)/.exec(label);
+      if (emb6) n = Number(emb6[1]); }
     if (n !== null && n <= 0xffffffff && isPrivateV4(n >>> 24, (n >>> 16) & 0xff)) return false;
   }
   // Eingebettete private IPv4 IRGENDWO im Namen (nicht nur am Anfang:
@@ -485,6 +492,31 @@ function isPublicLinkHostname(hostname) {
     // 6to4 2002::/16 bettet die IPv4 in Hextet 2+3 ein (2002:7f00:1::).
     if (a === 0x2002 && isPrivateV4(b >> 8, b & 0xff)) return false;
     return true;
+  }
+  // Snapshot 85 (KI8, 3975): Kurzformen als Subdomain (127.1.* =
+  // 127.0.0.1, 192.168.1.* = 192.168.0.1, 169.254.43518.* =
+  // 169.254.169.254, 7f.1.*) gingen durch - inet_aton-/Wildcard-
+  // DNS-Lesart wie bei der Quad-Form oben. Oeffentliche Kurzformen
+  // (8.8.1.*) bleiben erlaubt.
+  for (let i = 0; i < labels.length; i++) {
+    const aLab = labels[i];
+    const a = /^0x[0-9a-f]{1,2}$/.test(aLab) ? parseInt(aLab, 16)
+      : /^0[0-7]{2,3}$/.test(aLab) ? parseInt(aLab, 8)
+      : /^[0-9a-f]{2}$/.test(aLab) && /[a-f]/.test(aLab) ? parseInt(aLab, 16)
+      : /^\d{1,3}$/.test(aLab) && Number(aLab) <= 255 ? Number(aLab) : null;
+    if (a === null || a > 255) continue;
+    // a.b.c[.rest]: c packt die letzten beiden Oktette.
+    if (i + 2 < labels.length) {
+      const b = quadVal(labels[i + 1]);
+      const c = /^\d{1,5}$/.test(labels[i + 2]) ? Number(labels[i + 2]) : null;
+      if (b !== null && b <= 255 && c !== null && c <= 65535
+          && isPrivateV4(a, b)) return false;
+    }
+    // a.b.rest: b packt die letzten drei Oktette.
+    if (i + 2 < labels.length && /^\d{1,8}$/.test(labels[i + 1])) {
+      const b = Number(labels[i + 1]);
+      if (b <= 16777215 && isPrivateV4(a, (b >> 16) & 0xff)) return false;
+    }
   }
   const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
   if (m) {
@@ -1049,6 +1081,12 @@ async function resendVerification(env, req, body) {
 
 async function login(env, req, body) {
   if (!humanOk(body)) return fail(403, 'human_required', 'Bitte bestätige: Ich bin kein Roboter.');
+  // Snapshot 85 (KI8, 3974/3977): remember_me:false/session_days:1
+  // wurden still ignoriert - die Sitzung lief trotzdem 30 Tage.
+  if (body.remember_me === false || body.remember === false
+      || (body.session_days !== undefined && body.session_days !== SESSION_DAYS)
+      || (body.session_duration_days !== undefined && body.session_duration_days !== SESSION_DAYS))
+    return fail(400, 'login_session_unsupported', 'Die Anmeldung gilt immer 30 Tage; kürzer oder ohne Merken gibt es hier nicht. Du wurdest nicht angemeldet.');
   const loginRaw = body.login ?? body.email ?? body.username;
   if (!isStr(loginRaw) || !isStr(body.password)) return fail(400, 'missing_fields', 'Bitte Login und Passwort eingeben.');
   const loginId = norm(loginRaw);
@@ -1122,6 +1160,11 @@ async function passwordResetConfirm(env, req, body) {
   // Snapshot 50: Die Checkbox auf der Reset-Seite war Dekoration
   // (wurde nicht gesendet/geprueft) - jetzt echt wie Login/Register.
   if (!humanOk(body)) return fail(403, 'human_required', 'Bitte bestätige: Ich bin kein Roboter.');
+  // Snapshot 85 (KI8, 3974/3977): keep_sessions/logout_all:false
+  // wurden still ignoriert und alle Sitzungen geloescht. Vor dem
+  // Token-Verbrauch ablehnen, der Link bleibt gueltig.
+  if (body.keep_sessions === true || body.keep_other_sessions === true || body.logout_all === false)
+    return fail(400, 'password_reset_unsupported', 'Nach dem Zurücksetzen werden alle Geräte abgemeldet; Sitzungen behalten gibt es nicht. Das Passwort wurde nicht geändert.');
   if (!(await limitBy(env, req, 'pwreset-confirm', '', 30, 3600))) return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.');
   const password = isStr(body.password) ? body.password : '';
   if (password.length < 8 || password.length > 200) return fail(400, 'weak_password', 'Passwort mindestens 8 Zeichen.');
@@ -1869,6 +1912,12 @@ async function walletExchange(env, req, user, body) {
     if (body[f] !== undefined && body[f] !== user.id)
       return fail(400, 'exchange_recipient_invalid', 'Tauschen geht nur ins eigene Wallet. Es wurde nichts getauscht.');
   }
+  // Snapshot 85 (KI8, 3974/3977): scheduled_at/recurring wurden
+  // still ignoriert und sofort einmalig getauscht.
+  if ((body.scheduled_at !== undefined && body.scheduled_at !== null)
+      || body.recurring === true || body.repeat === true
+      || (body.interval !== undefined && body.interval !== null))
+    return fail(400, 'exchange_schedule_unsupported', 'Tauschen wirkt sofort und einmalig; Planen oder Wiederholen gibt es nicht. Es wurde nichts getauscht.');
   if (!(await rateLimit(env, `wallet-exchange:${user.id}`, 30, 60))) return fail(429, 'rate_limited', 'Zu viele Tausche in kurzer Zeit. Bitte kurz warten.');
   const result = await applyWalletDelta(env, user, coinsDelta, diamondsDelta, 'exchange', key, { direction });
   if (result?.conflict) return fail(409, 'idempotency_conflict', 'Dieser Tausch wurde bereits anders gestartet.');
@@ -1886,6 +1935,11 @@ async function createReport(env, req, user, body) {
   // Legacy-Report ehrlich ablehnen statt still zu ignorieren.
   if (body.block_target === true || body.block === true || body.anonymous === true)
     return fail(400, 'report_unsupported', 'Eine Meldung blockiert niemanden und ist nicht anonym gegenüber dem Team. Bitte getrennt blockieren. Es wurde keine Meldung gesendet.');
+  // Snapshot 85 (KI8, 3974/3977): urgent/priority/escalate wurden
+  // still ignoriert - die Meldung lag normal in der Liste.
+  if (body.urgent === true || body.escalate === true
+      || (body.priority !== undefined && body.priority !== null && body.priority !== 'normal'))
+    return fail(400, 'report_priority_unsupported', 'Meldungen werden in Reihenfolge geprüft; Dringend/Eskalation gibt es hier nicht. Es wurde keine Meldung gesendet.');
   // Snapshot 48: strikt statt Coercion/Kappen ({} wurde "[object Object]"
   // als Meldungsgrund, target_type war freier Text in der Admin-Liste).
   if (!isStr(body.reason) || (body.details != null && !isStr(body.details))
@@ -2681,6 +2735,12 @@ async function gameRooms(env, req, user, body, path, method, url) {
     return json(201, { ok: true, duplicate: false, message: { id: res.meta?.last_row_id, body: text, kind: 'chat', username: user.username, display_name: safeDisplayName(user), role: mine.role, is_ai: false, is_system: false, created_at: nowIso() } });
   }
   if (action === 'takeover') {
+    // Snapshot 85 (KI8, 3974/3977): Preis/Kick/anonym wurden still
+    // ignoriert - uebernommen wurde nur der Bot-Platz, kostenlos.
+    if (['price', 'price_coins', 'entry_fee'].some((f) => body[f] !== undefined && body[f] !== null && body[f] !== 0)
+        || ['kick_user_id', 'remove_user_id', 'replace_user_id'].some((f) => body[f] !== undefined && body[f] !== null)
+        || body.anonymous === true)
+      return fail(400, 'room_takeover_unsupported', 'Übernommen wird nur ein Bot-Platz, kostenlos und offen; einen Menschen rauswerfen geht nicht. Es wurde nichts geändert.');
     if (!canonicalGameType(room.game_type)) return invalidGameFail();
     if (room.status === 'ended') return fail(409, 'room_ended', 'Dieser Spielraum ist beendet.');
     if (mine.role === 'player') return fail(409, 'already_seated', 'Du hast schon einen Spielplatz.');
@@ -2753,6 +2813,13 @@ async function gameRooms(env, req, user, body, path, method, url) {
     }
     const aiStrength = aiStrengthOf(body, room.ai_strength);
     if (!aiStrength) return fail(400, 'ai_strength_not_allowed', 'KI-Stärke nur leicht oder normal (normales Spielerniveau) – keine überstarke KI.');
+    // Snapshot 85 (KI8, 3974/3977): difficulty:'hard'/bot_names
+    // wurden still ignoriert - KI blieb normal mit Standardnamen.
+    if ((body.difficulty !== undefined && body.difficulty !== aiStrength)
+        || (body.strength !== undefined && body.strength !== aiStrength)
+        || body.bot_names !== undefined || body.ai_names !== undefined
+        || (body.bots !== undefined && body.bots !== aiFillers))
+      return fail(400, 'room_ai_unsupported', 'KI-Stärke geht nur über ai_strength (leicht oder normal), Namen stehen fest. Es wurde nichts geändert.');
     // Snapshot 55 (KI8): atomar nur im Warteraum - paralleler Start
     // darf die Bot-Zahl des laufenden Spiels nicht mehr veraendern.
     const upd = await run(env, "UPDATE game_rooms SET ai_fillers=?1,ai_strength=?2,updated_at=?3 WHERE id=?4 AND status='waiting'", aiFillers, aiStrength, nowIso(), room.id);
@@ -2760,6 +2827,12 @@ async function gameRooms(env, req, user, body, path, method, url) {
     return json(200, { ok: true, room: await gameRoomView(env, await loadGameRoom(env, room.id), user) });
   }
   if (action === 'start') {
+    // Snapshot 85 (KI8, 3974/3977): scheduled_at/Preis wurden
+    // still ignoriert und sofort kostenlos gestartet.
+    if ((body.scheduled_at !== undefined && body.scheduled_at !== null)
+        || (body.starts_at !== undefined && body.starts_at !== null)
+        || ['price', 'price_coins', 'entry_fee'].some((f) => body[f] !== undefined && body[f] !== null && body[f] !== 0))
+      return fail(400, 'room_start_unsupported', 'Das Spiel startet sofort und kostenlos; Planen oder Eintrittspreis gibt es nicht. Es wurde nicht gestartet.');
     if (room.status !== 'waiting') return fail(409, 'not_waiting', 'Dieser Spielraum wartet nicht mehr.');
     const gameType = canonicalGameType(room.game_type);
     if (!gameType) return invalidGameFail();
@@ -2821,6 +2894,13 @@ async function gameRooms(env, req, user, body, path, method, url) {
       room: await gameRoomView(env, await loadGameRoom(env, room.id), user) });
   }
   if (action === 'end') {
+    // Snapshot 85 (KI8, 3974/3977): delete_room/rematch/geplantes
+    // Ende wurden still ignoriert - Raum blieb beendet bestehen,
+    // keine Revanche.
+    if (body.delete_room === true || body.delete === true || body.rematch === true
+        || (body.scheduled_at !== undefined && body.scheduled_at !== null)
+        || (body.ends_at !== undefined && body.ends_at !== null))
+      return fail(400, 'room_end_unsupported', 'Beenden wirkt sofort, löscht den Raum nicht und startet keine Revanche. Das Spiel läuft weiter.');
     if (room.status === 'ended') return fail(409, 'room_ended', 'Dieser Spielraum ist schon beendet.');
     if (room.status === 'playing') {
       // Gewinner ehrlich nach Punkten bestimmen statt einfach abbrechen.
@@ -3019,10 +3099,18 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
     if (path === '/api/me/deactivate' && method === 'POST') return deactivateOrDelete(env, req, user, body, 'deactivate');
     if (path === '/api/me/delete' && method === 'POST') return deactivateOrDelete(env, req, user, body, 'delete');
     if (path === '/api/logout' && method === 'POST') {
+      // Snapshot 85 (KI8, 3974/3977): all:true wurde still
+      // ignoriert - nur dieses Geraet wurde abgemeldet.
+      if (body.all === true || body.all_sessions === true || body.all_devices === true || body.other_devices === true)
+        return fail(400, 'logout_unsupported', 'Hier wird nur dieses Gerät abgemeldet; alle Geräte geht über „Überall abmelden“. Du bist noch angemeldet.');
       await run(env, 'DELETE FROM sessions WHERE id=?1', user.session_id);
       return json(200, { ok: true }, { 'set-cookie': sessionCookie(req, '', 0) });
     }
     if (path === '/api/logout-all' && method === 'POST') {
+      // Snapshot 85 (KI8, 3974/3977): keep_current wurde still
+      // ignoriert und auch dieses Geraet abgemeldet.
+      if (body.keep_current === true || body.except_current === true || body.keep_this_device === true)
+        return fail(400, 'logout_all_unsupported', '„Überall abmelden“ meldet auch dieses Gerät ab; dieses Gerät behalten gibt es hier nicht. Es wurde nichts abgemeldet.');
       await run(env, 'DELETE FROM sessions WHERE user_id=?1', user.id);
       return json(200, { ok: true }, { 'set-cookie': sessionCookie(req, '', 0) });
     }
@@ -3187,6 +3275,12 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
         if (!['actioned', 'dismissed'].includes(body.status)) {
           return fail(400, 'invalid_status', 'Bitte erledigt oder verworfen wählen.');
         }
+        // Snapshot 85 (KI8, 3974/3977): ban_user/delete_content/
+        // warn_user wurden still ignoriert - nur die Meldung
+        // wurde geschlossen, niemand gesperrt/verwarnt.
+        if (body.ban_user === true || body.ban === true || body.delete_content === true
+            || body.warn_user === true || body.warn === true || body.notify_user === true)
+          return fail(400, 'report_resolve_unsupported', 'Hier wird nur die Meldung geschlossen; Sperren, Löschen oder Verwarnen geht getrennt über die Nutzerverwaltung. Die Meldung bleibt offen.');
         const status = body.status;
         const r = await run(env, 'UPDATE reports SET status=?1, resolved_at=?2, resolved_by=?3 WHERE id=?4 AND status=\'open\'',
           status, nowIso(), user.id, Number(reportMatch[1]));
@@ -3238,6 +3332,17 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
         if (error) return error;
         if (!(await rateLimit(env, `admin-action:${user.id}`, 60, 60))) return fail(429, 'rate_limited', 'Zu viele Admin-Aktionen in kurzer Zeit.');
         const action = actionMatch[2];
+        // Snapshot 85 (KI8, 3974/3977): Befristung/Inhalte loeschen/
+        // Benachrichtigen/Wiederherstellen wurden still ignoriert -
+        // Sperre galt dauerhaft ohne Loeschung, Rang ohne Ablauf.
+        if (action === 'ban' && (['duration', 'duration_days', 'duration_hours', 'expires_at', 'until_at'].some((f) => body[f] !== undefined && body[f] !== null)
+            || body.delete_content === true || body.delete_videos === true || body.notify_user === true || body.notify === true))
+          return fail(400, 'admin_ban_unsupported', 'Sperren gilt dauerhaft ohne Inhalte-Löschen oder Benachrichtigung; Befristung gibt es hier nicht. Es wurde nichts gesperrt.');
+        if (action === 'unban' && (body.restore_content === true || body.restore === true || body.notify_user === true || body.notify === true))
+          return fail(400, 'admin_unban_unsupported', 'Entsperren stellt keine Inhalte wieder her und benachrichtigt niemanden. Es wurde nichts geändert.');
+        if (action === 'role' && (['expires_at', 'duration', 'duration_days', 'until_at'].some((f) => body[f] !== undefined && body[f] !== null)
+            || body.temporary === true))
+          return fail(400, 'admin_role_unsupported', 'Ein Rang gilt ohne Ablauf; befristete Ränge gibt es nicht. Es wurde nichts geändert.');
         if (action === 'ban') {
           if (target.id === user.id) return fail(403, 'self_ban', 'Du kannst dich nicht selbst sperren.');
           // Snapshot 69 (KI8, 2376): erneutes Sperren war Fake-Erfolg,
