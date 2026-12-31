@@ -567,8 +567,7 @@ body.rear-camera .video-tile.local .tile-bg{transform:scale(1.18)}
    - Werkzeug-Menue kompakter, Vorschau ohne Textblock,
      Kamera-Drehen erst wenn die Kamera wirklich an ist
      (vorher startete der Knopf versteckt die Kamera). */
-.face-filter-menu .ff-btn{flex-basis:44px;width:44px}
-.face-filter-menu .ff-row{padding:6px}
+/* 91: doppelte .ff-btn/.ff-row-Regeln entfernt (Snapshot-36-Regeln unten gelten) */
 .tools-menu{gap:0;padding:4px}
 .tool-item{min-height:42px;padding:6px 10px;font-size:18px;gap:10px}
 .tool-item span{font-size:14px}

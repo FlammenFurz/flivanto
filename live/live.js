@@ -37,7 +37,7 @@
     room: null, me: null, rooms: [], localStream: null, screenStream: null,
     facingMode: 'user', micOn: true, cameraOn: true, pollTimer: null, heartbeatTimer: null,
     afterSignal: 0, afterMessage: 0, peers: new Map(), iceServers: [{urls:'stun:stun.l.google.com:19302'}],
-    guestRequested: false, hostFollow: null, layout: 'host-right', tileOrder: [], arrangeMode: false, arrangePick: null, guestCheckAt: 0, mediaPromise: null, mediaRestarting: false, videoWatchdog: null, micAvailable: false, cameraAvailable: false, mediaNotice: '', likeQueue: 0, likeTimer: null, boardView:{mode:'3d',tilt:true,zoom:1,rot:0}, prevBoard:null, prevBoardType:'', kniffelKept:[false,false,false,false,false], mauWishCard:null, prevMau:null, dominoPick:null, prevDomino:null, prevMemory:null, prevQuiz:null, quizAnswered:null, lastDice:{key:'',bySeat:{}}, diceAnimKey:'', ludoRollLockUntil:0, ludoRollLockTimer:null, giftSig:'', busy: false, catalogSig:'', gameSig:'', battleSig:'', battleRooms:[], battleRoomsAt:0,
+    guestRequested: false, hostFollow: null, layout: 'host-right', tileOrder: [], arrangeMode: false, arrangePick: null, guestCheckAt: 0, mediaPromise: null, mediaRestarting: false, videoWatchdog: null, micAvailable: false, cameraAvailable: false, mediaNotice: '', likeQueue: 0, likeTimer: null, boardView:{mode:'3d',tilt:true,zoom:1,rot:0}, prevBoard:null, prevBoardType:'', prevGameKey:'', kniffelKept:[false,false,false,false,false], mauWishCard:null, prevMau:null, dominoPick:null, prevDomino:null, prevMemory:null, prevQuiz:null, quizAnswered:null, lastDice:{key:'',bySeat:{}}, diceAnimKey:'', ludoRollLockUntil:0, ludoRollLockTimer:null, giftSig:'', busy: false, catalogSig:'', gameSig:'', battleSig:'', battleRooms:[], battleRoomsAt:0,
     leaving:false, rejoining:false, rejoinToken:null, heartbeatPromise:null, heartbeatRoomId:null, giftSending:false, chatSending:false, gameBusy:'', likeErrorAt:0, leaveArmAt:0, roomsLoading:false,
     roomGen:0, mediaGen:0, followBusy:false, guestBusy:false, decideBusy:new Set(), decideApproving:new Set(), gameInvited:new Set(), gameInvitedKey:'', flipBusy:false,
     screenBusy:false, shareBusy:false, battleBusy:false, giftPending:{}, likeSince:0, leavePromise:null,
@@ -369,8 +369,9 @@
     try{ localStorage.setItem('flivanto-live-layout',mode); }catch(e){}
     toast(mode === 'grid' ? 'Layout: Raster gleich groß.' : mode === 'host-top' ? 'Layout: Host oben, Gäste unten.' : 'Layout: Host groß, Gäste rechts.');
   }
-  function saveTileOrder(){
-    try{ localStorage.setItem('flivanto-live-tile-order',JSON.stringify(state.tileOrder)); }catch(e){}
+  function saveTileOrder(){ // 91: Erfolg ehrlich melden, nicht raten
+    try{ localStorage.setItem('flivanto-live-tile-order',JSON.stringify(state.tileOrder)); return true; }
+    catch(e){ return false; }
   }
   function setArrangeMode(on){
     state.arrangeMode = !!on; state.arrangePick = null;
@@ -405,12 +406,13 @@
       toast('Die erste Kachel ist weg. Diese ist jetzt gewählt – tippe die zweite an.');
       return;
     }
-    if(b >= 0){
-      [current[a],current[b]] = [current[b],current[a]];
-      state.tileOrder = current; saveTileOrder();
-    }
+    if(b < 0){ setArrangeMode(false); renderTiles(); return; } // 91 kein Fake-Tausch
+    [current[a],current[b]] = [current[b],current[a]];
+    state.tileOrder = current;
+    const saved = saveTileOrder();
     setArrangeMode(false); renderTiles();
-    toast('Plätze getauscht und gespeichert.');
+    toast(saved ? 'Plätze getauscht und gespeichert.'
+      : 'Plätze getauscht (Speichern ging hier nicht).');
   }
   function setConnection(ok,text){
     els.connectionDot.className = 'dot ' + (ok === true ? 'ok' : ok === false ? 'bad' : '');
@@ -1363,7 +1365,7 @@
     state.leaving = false; state.leaveArmAt = 0; state.likeQueue = 0; state.likeSince = 0; clearTimeout(state.likeTimer);
     state.tapInFlight = 0; state.polling = false; state.pollGen = (state.pollGen || 0) + 1; // 2913/2914 alte Vorgaenge blockieren neuen Raum nicht
     state.battleRooms = []; state.battleRoomsAt = 0; state.gameSig = ''; state.catalogSig = '';
-    state.prevBoard = null; state.prevBoardType = ''; state.ludoCaptureSeen = null; state.ludoRollLockUntil = 0; clearTimeout(state.ludoRollLockTimer); state.ludoRollLockTimer = null; state.kniffelKept = [false,false,false,false,false]; state.mauWishCard = null; state.prevMau = null; state.dominoPick = null; state.prevDomino = null; state.prevMemory = null; state.prevQuiz = null; state.quizAnswered = null; els.giftMessage.textContent = ''; state.giftArm = {name:'',at:0}; clearTimeout(state.giftArmTimer);
+    state.prevBoard = null; state.prevBoardType = ''; state.prevGameKey = ''; state.ludoCaptureSeen = null; state.ludoRollLockUntil = 0; clearTimeout(state.ludoRollLockTimer); state.ludoRollLockTimer = null; state.kniffelKept = [false,false,false,false,false]; state.mauWishCard = null; state.prevMau = null; state.dominoPick = null; state.prevDomino = null; state.prevMemory = null; state.prevQuiz = null; state.quizAnswered = null; els.giftMessage.textContent = ''; state.giftArm = {name:'',at:0}; clearTimeout(state.giftArmTimer);
     state.likesShown = 0; state.pollFails = 0; state.hostHeartHint = false;
     state.guestRequestedAt = 0; state.guestStatusSeen = ''; state.guestWaitCancelledFor = null; state.guestWaitTimedOutFor = null;
     state.guestCheckAt = 0; state.mediaAutoRetryAt = 0; // 4025 alte Cooldowns blockieren neue Sitzung nicht
@@ -1435,7 +1437,7 @@
     // 2714: Keine scharfe >=100-Coins-Bestaetigung und keine aktiv
     // wirkenden Geschenk-Karten aus dem verlassenen Live mitnehmen.
     state.giftArm = {name:'',at:0}; clearTimeout(state.giftArmTimer); state.giftSig=''; renderGifts(true);
-    state.prevBoard = null; state.prevBoardType = ''; state.ludoCaptureSeen = null; state.ludoRollLockUntil = 0; clearTimeout(state.ludoRollLockTimer); state.ludoRollLockTimer = null; state.kniffelKept = [false,false,false,false,false]; state.gameSig = ''; state.catalogSig = '';
+    state.prevBoard = null; state.prevBoardType = ''; state.prevGameKey = ''; state.ludoCaptureSeen = null; state.ludoRollLockUntil = 0; clearTimeout(state.ludoRollLockTimer); state.ludoRollLockTimer = null; state.kniffelKept = [false,false,false,false,false]; state.gameSig = ''; state.catalogSig = '';
     state.interactive.ready = false; state.interactive.lastEffect = null; closeGiftActionForm();
     state.playersSig = ''; state.rankingSig = ''; // giftPending bleibt fuer sicheren Retry
     els.roomView.hidden = true; els.lobby.hidden = false;
@@ -1509,6 +1511,7 @@
   async function heartbeat(){
     const roomId = state.room?.id;
     if(!roomId || state.leaving) return;
+    stopYoutubeInShell(true); // 91 auch wenn ein Poll haengt: im Live bleibt YouTube aus
     // Snapshot 83 (KI2, 3711-3720): Kein zweiter Heartbeat parallel
     // (Intervall 10 s, API-Timeout 15 s, plus Reconnect/online/
     // Sichtbarkeit): die aeltere Antwort konnte per updateRoom einen
@@ -1949,17 +1952,26 @@
       let au=null, auUrl='';
       const resetPlay=()=>{ if(au){ try{au.pause();}catch(e){} } if(activeVoiceAudio===au){activeVoiceAudio=null;activeVoiceReset=null;} if(auUrl)URL.revokeObjectURL(auUrl); au=null; auUrl=''; play.textContent='▶'; play.setAttribute('aria-label','Sprachnachricht abspielen'); delete play.dataset.busy; };
       play.onclick=async()=>{
+        // 91: Wiedergabe gehoert zu dieser Sitzung. Verlassen/
+        // Raumwechsel waehrend des Ladens darf sie nicht danach
+        // unsichtbar in Lobby/neuem Live starten (stopVoicePlayback
+        // beim Verlassen sah das noch nicht erzeugte Audio nicht).
+        const voiceGen = state.roomGen;
+        const stillHere = () => sameSession(voiceRoomId,voiceGen) && play.isConnected;
         if(au && !au.paused){ au.pause(); play.textContent='▶'; play.setAttribute('aria-label','Sprachnachricht weiter abspielen'); return; }
-        if(au){ if(activeVoiceAudio!==au) stopVoicePlayback(); activeVoiceAudio=au; activeVoiceReset=resetPlay; try{ await au.play(); play.textContent='⏸'; play.setAttribute('aria-label','Sprachnachricht pausieren'); }catch(e){ resetPlay(); toast('Sprachnachricht nicht verfügbar.'); } return; }
+        if(au){ if(activeVoiceAudio!==au) stopVoicePlayback(); activeVoiceAudio=au; activeVoiceReset=resetPlay; try{ await au.play(); if(!stillHere()){ resetPlay(); return; } play.textContent='⏸'; play.setAttribute('aria-label','Sprachnachricht pausieren'); }catch(e){ resetPlay(); if(stillHere()) toast('Sprachnachricht nicht verfügbar.'); } return; }
         if(play.dataset.busy)return; stopVoicePlayback(); play.dataset.busy='1';play.textContent='…';
-        try{ const r=await fetch('/api/live/voice-audio?room_id='+encodeURIComponent(voiceRoomId||'')+'&voice_id='+voiceId,{credentials:'same-origin'});
+        try{ const r=await fetch(apiBase + '/live/voice-audio?room_id='+encodeURIComponent(voiceRoomId||'')+'&voice_id='+voiceId,{credentials:'include',cache:'no-store'}); // 91 apiBase statt hart /api
+          if(!stillHere()){ resetPlay(); return; }
           if(!r.ok)throw new Error('Sprachnachricht nicht verfügbar.');
           const blob=await r.blob();
+          if(!stillHere()){ resetPlay(); return; }
           if(!blob.size || (blob.type && !blob.type.startsWith('audio/')))throw new Error('Sprachnachricht nicht verfügbar.');
           auUrl=URL.createObjectURL(blob); au=new Audio(auUrl); activeVoiceAudio=au; activeVoiceReset=resetPlay;
-          au.onended=resetPlay; au.onerror=()=>{ resetPlay(); toast('Sprachnachricht nicht verfügbar.'); };
-          await au.play(); play.textContent='⏸'; play.setAttribute('aria-label','Sprachnachricht pausieren');
-        }catch(e){ resetPlay(); toast(e.message||'Sprachnachricht nicht verfügbar.')} };
+          au.onended=resetPlay; au.onerror=()=>{ const here = stillHere(); resetPlay(); if(here) toast('Sprachnachricht nicht verfügbar.'); };
+          await au.play(); if(!stillHere()){ resetPlay(); return; }
+          play.textContent='⏸'; play.setAttribute('aria-label','Sprachnachricht pausieren');
+        }catch(e){ const here = stillHere(); resetPlay(); if(here) toast(e.message||'Sprachnachricht nicht verfügbar.')} };
       div.appendChild(play);
     }
     const nearBottom = els.chatList.scrollHeight - els.chatList.scrollTop - els.chatList.clientHeight < 90;
@@ -1971,6 +1983,7 @@
   }
   function insertEmoji(emoji){
     const input = els.chatInput;
+    if(input.disabled) return; // 91 Text ODER Sprache: keine Emojis in gesperrte Textseite
     const start = input.selectionStart ?? input.value.length;
     const end = input.selectionEnd ?? input.value.length;
     const next = input.value.slice(0,start) + emoji + input.value.slice(end);
@@ -4940,14 +4953,28 @@
       + '#kept=' + state.kniffelKept.map(x=>x ? '1' : '0').join(''); // Snapshot 68: Marker am Ende, sonst traf das Ersetzen unten nie zu
     if(sig === state.gameSig) return; // unveraendert: kein Neuzeichnen, kein Flackern
     state.gameSig = sig;
+    // 91: Neues Spiel (andere ID/Typ) oder gar kein Spiel = alter
+    // Brettstand ist wertlos. Vorher blieb prevBoard nach dem
+    // Schliessen stehen und ein neues Mensch-Spiel animierte alle
+    // Figuren als "geschlagen" zurueck ins Haus (Fake-Riss).
+    const gameKey = game ? game.type + '|' + (game.id ?? '') : '';
+    if(game && state.prevGameKey && state.prevGameKey !== gameKey){
+      state.prevBoard = null; state.prevBoardType = ''; state.ludoCaptureSeen = null;
+      state.kniffelKept = [false,false,false,false,false];
+      state.mauWishCard = null; state.dominoPick = null;
+      state.prevMau = null; state.prevDomino = null; state.prevMemory = null;
+      state.prevQuiz = null; state.quizAnswered = null;
+    }
     els.activeGame.dataset.boardView = state.boardView.mode;
     els.gameStatus.textContent = game ? `${LIVE_GAME_TITLES[game.type] || 'Spiel'} · ${game.status === 'lobby' ? 'Lobby' : game.status === 'active' ? 'läuft' : 'beendet'}` : 'Kein Spiel';
-    if(!game){ els.activeGame.hidden = true; els.activeGame.innerHTML = ''; return; }
+    if(!game){ els.activeGame.hidden = true; els.activeGame.innerHTML = '';
+      state.prevBoard = null; state.prevBoardType = ''; state.prevGameKey = '';
+      state.ludoCaptureSeen = null; return; }
     els.activeGame.hidden = false;
     // Zug-/Schlag-Animation fuer alle Mitspieler: geaenderte
     // Felder/Figuren seit dem letzten Server-Stand markieren.
     const changedCells = new Set(), changedTokens = new Set(), capturedTokens = new Set();
-    const prevLudoTokens = game.type === 'ludo' && state.prevBoardType === 'ludo'
+    let prevLudoTokens = game.type === 'ludo' && state.prevBoardType === 'ludo'
       && state.prevBoard && !Array.isArray(state.prevBoard)
       ? JSON.parse(JSON.stringify(state.prevBoard)) : null;
     const c4Now = game.type === 'vier-gewinnt' ? c4Board(game) : null;
@@ -4973,17 +5000,40 @@
       game.board.forEach((v,i)=>{
         if(String(state.prevBoard[i] || '') !== String(v || '')) changedCells.add(i); });
     }
-    let ludoGrabber = null;
+    let ludoGrabber = null, diffGrabber = null;
     if(game.type === 'ludo'){
       if(state.prevBoardType === 'ludo' && state.prevBoard && !Array.isArray(state.prevBoard)){
+        const diffs = [];
         (game.players || []).forEach((p,pi)=>{
           const now = (game.tokens || {})[p.seat] || (game.tokens || {})[p.user_id] || [];
           const was = state.prevBoard[p.seat] || state.prevBoard[p.user_id] || []; // 4112 seat- oder user_id-Schluessel
-          now.forEach((pos,ti)=>{ if(was[ti] !== undefined && was[ti] !== pos){
-            changedTokens.add(pi+':'+ti);
-            if(pos < 0 && was[ti] >= 0) capturedTokens.add(pi+':'+ti); // geschlagen -> Haus
-          } });
+          now.forEach((pos,ti)=>{ if(was[ti] !== undefined && was[ti] !== pos)
+            diffs.push({pi,ti,pos,was:was[ti]}); });
         });
+        // 91: Ein echter Schlag = genau eine Figur vom Rundkurs ins
+        // Haus UND eine Figur zieht vorwaerts (der Packer). Mehrere
+        // Figuren ins Haus / kein Vorwaerts-Zug / Lobby = Neustart
+        // oder Reset, kein Schlag: kein Riss, keine Flug-Animation,
+        // keine Wuerfel-Sperre aus dem alten Stand.
+        const capturedDiff = diffs.filter(d=>d.pos < 0 && d.was >= 0 && d.was < 40);
+        const forward = diffs.filter(d=>(d.was < 0 && d.pos >= 0)
+          || (d.was >= 0 && d.pos > d.was));
+        const ludoReset = game.status !== 'active' || capturedDiff.length > 1
+          || (capturedDiff.length > 0 && !forward.length);
+        if(ludoReset) prevLudoTokens = null;
+        else{
+          diffs.forEach(d=>changedTokens.add(d.pi + ':' + d.ti));
+          capturedDiff.forEach(d=>capturedTokens.add(d.pi + ':' + d.ti));
+          // 91 Packer auch ohne Server-last_move: die Figur, die
+          // jetzt auf dem absoluten Feld der geschlagenen steht.
+          if(capturedDiff.length === 1){
+            const cap = capturedDiff[0];
+            const capAbs = (LUDO_START_ABS[cap.pi % 4] + cap.was) % 40;
+            const mover = forward.find(d=>d.pos >= 0 && d.pos < 40
+              && (LUDO_START_ABS[d.pi % 4] + d.pos) % 40 === capAbs);
+            if(mover) diffGrabber = mover.pi + ':' + mover.ti;
+          }
+        }
       }
       /* Snapshot 87 (4112): Server-last_move ist die Wahrheit fuer
          Packen/Werfen + Bildschirm-Riss (captured_tokens), auch wenn
@@ -5007,6 +5057,7 @@
         const gpi = (game.players || []).findIndex(p=>String(p.seat) === String(lm.seat));
         if(gpi >= 0 && Number.isInteger(Number(lm.token))) ludoGrabber = gpi + ':' + Number(lm.token);
       }
+      if(!ludoGrabber && capturedTokens.size) ludoGrabber = diffGrabber; // 91
     }else state.ludoCaptureSeen = null;
     // Snapshot 69 (Hats): Laeuft die Zug-Animation noch, bleibt der
     // Wuerfel des Naechsten (oder Extra-Wurf nach 6) gesperrt und
@@ -5030,7 +5081,7 @@
     state.prevBoard = c4Now ? [...c4Now] : tttNow ? [...tttNow]
       : Array.isArray(game.board) ? [...game.board]
       : game.type === 'ludo' ? JSON.parse(JSON.stringify(game.tokens || {})) : null;
-    state.prevBoardType = game.type || '';
+    state.prevBoardType = game.type || ''; state.prevGameKey = gameKey; // 91
     const playersHtml = (game.players || []).map((p,pi)=>`<span class="game-player ${Number(p.user_id) === Number(state.me?.user_id) ? 'me' : ''}${String(game.turn_seat) === String(p.seat) && game.status === 'active' ? ' is-turn' : ''}"><i class="player-dot" style="background:${playerColor(game,pi)[0]}"></i>${esc(nameOf(p))}${game.scores?.[p.seat] ?? game.scores?.[p.user_id] ? ' · ' + (game.scores?.[p.seat] ?? game.scores?.[p.user_id]) + ' Punkte' : ''}</span>`).join('');
     let body = '';
     if(!LIVE_GAME_TYPES.includes(game.type)){
@@ -5895,8 +5946,10 @@
       // ist die unterste Ebene und geht per Escape ebenfalls aus.
       const open = $('.panel.sheet-open');
       if(open){ open.classList.remove('sheet-open'); syncBackStack(); return; }
+      // 91 gleiche Reihenfolge wie Handy-Zurueck (backLevels:
+      // emoji unter voice): erst Aufnahme, dann Emoji-Auswahl.
+      if(state.voiceRecording){ cancelVoiceRecording?.(); return; }
       if(!emojiPicker.hidden){ emojiPicker.hidden = true; emojiBtn.setAttribute('aria-expanded','false'); syncBackStack(); return; }
-      if(state.voiceRecording){ cancelVoiceRecording?.(); return; } // 90 wie Handy-Zurueck: nur Aufnahme abbrechen
       if(state.arrangeMode) setArrangeMode(false);
     });
     $$('[data-sheet-close]').forEach(b=>b.onclick=()=>{
@@ -5977,22 +6030,27 @@
     // (voice_id), nie Fake-"gesendet".
     const voiceBtn = $('#overlayVoiceBtn'), voiceCancelBtn = $('#overlayVoiceCancelBtn');
     let voiceRec = null, voiceStarting = false, voiceSending = false, voiceStartSeq = 0;
+    let voiceSendingGen = null; // 91 Upload gehoert zu seiner Sitzung
     const syncVoiceUi = () => {
       const recording = !!(voiceRec && voiceRec.rec.state === 'recording');
       state.voiceRecording = recording;
+      // 91: Laeuft der Upload noch aus dem verlassenen Live, sperrt
+      // er Text/🎙️ im neuen Live nicht (neue 🎙️ wartet nur per
+      // Toast, bis der alte Upload sicher geklaert ist).
+      const sendingHere = voiceSending && voiceSendingGen === state.roomGen;
       if(voiceBtn){
-        voiceBtn.textContent = voiceSending ? '…' : recording ? '⏹' : '🎙️';
+        voiceBtn.textContent = sendingHere ? '…' : recording ? '⏹' : '🎙️';
         voiceBtn.setAttribute('aria-pressed',String(recording));
-        voiceBtn.setAttribute('aria-label', voiceSending ? 'Sprachnachricht wird gesendet'
+        voiceBtn.setAttribute('aria-label', sendingHere ? 'Sprachnachricht wird gesendet'
           : recording ? 'Sprachnachricht senden' : 'Sprachnachricht aufnehmen, nochmal tippen zum Senden');
         voiceBtn.classList.toggle('recording',recording);
-        setBusy(voiceBtn,voiceSending || voiceStarting);
+        setBusy(voiceBtn,sendingHere || voiceStarting);
       }
       if(voiceCancelBtn) voiceCancelBtn.hidden = !recording;
       // 90 (4416): Text ODER Sprachnachricht - waehrend Start/
       // Aufnahme/Senden ist die Textseite ehrlich gesperrt statt
       // beides gleichzeitig senden zu koennen.
-      const voiceBusy = recording || voiceStarting || voiceSending;
+      const voiceBusy = recording || voiceStarting || sendingHere;
       els.chatInput.disabled = voiceBusy;
       els.chatInput.placeholder = recording ? '🎙️ Aufnahme läuft …' : voiceBusy ? '🎙️ Einen Moment …' : 'Text oder 🎙️ …';
       if(emojiBtn) emojiBtn.disabled = voiceBusy;
@@ -6063,7 +6121,7 @@
         const blob = new Blob(chunks,{type:(rec.mimeType||mime||'audio/webm').split(';')[0]});
         if(blob.size < 512){ toast('Sprachnachricht leer. Bitte nochmal aufnehmen.'); return; }
         if(blob.size > 524288){ toast('Sprachnachricht zu groß. Bitte kürzer aufnehmen.'); return; }
-        voiceSending = true; syncVoiceUi();
+        voiceSending = true; voiceSendingGen = gen; syncVoiceUi(); // 91
         try{
           const buf = new Uint8Array(await blob.arrayBuffer());
           let bin = ''; for(let i=0;i<buf.length;i+=8192) bin += String.fromCharCode(...buf.subarray(i,i+8192));
@@ -6080,12 +6138,12 @@
           toast(['network','unconfirmed'].includes(err.code)
             ? 'Nicht sicher, ob die Sprachnachricht angekommen ist. Bitte im Chat prüfen, bevor du sie nochmal aufnimmst.'
             : err.message || 'Sprachnachricht nicht gesendet.');
-        }finally{ voiceSending = false; syncVoiceUi(); }
+        }finally{ voiceSending = false; voiceSendingGen = null; syncVoiceUi(); }
       };
       try{ rec.start(); }
       catch(e){ finishVoiceRec(); toast('Aufnahme geht hier nicht. Text geht weiter.'); return; }
       syncVoiceUi(); syncBackStack(); // Aufnahme = eigene Zurueck-Ebene
-      toast('🎙️ Aufnahme läuft – ⏹ senden, ✕ abbrechen.');
+      toast('🎙️ Aufnahme läuft – ⏹ senden, ✕ abbrechen (nach 60 s sendet sie automatisch).'); // 91 ehrlich
       voiceRec.timer = setTimeout(()=>{ if(rec.state==='recording') rec.stop(); }, 60000);
     };
     const titleCount = $('#liveTitleCount');
