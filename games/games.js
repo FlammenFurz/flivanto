@@ -4421,6 +4421,10 @@
         if (st8.pinch.d > 0) {
           var z = Math.max(0.8, Math.min(1.3, st8.pinch.zoom * d / st8.pinch.d));
           if (isLudo()) ludoZoom = z; else boardView.zoom = z;
+          if (z <= 1) { // 76: kein Geist-Versatz beim Wieder-Hochzoomen
+            if (isLudo()) { ludoPanX = 0; ludoPanY = 0; }
+            else { boardView.panX = 0; boardView.panY = 0; }
+          }
         }
         applyBoardView(st8.box); return;
       }
@@ -5522,15 +5526,20 @@
       // Engine will Behalten als eigene Aktion: erst senden, dann werfen.
       var differs = held.some(function (h, i) { return h !== k.held[i]; });
       if (ka.keepGeneric && differs && k.hasDice) {
+        var keepRoom76 = currentRoom.id;
         setRoomBusy(true);
         try {
-          var kd = await roomApi('/' + currentRoom.id + '/action', 'POST',
+          var kd = await roomApi('/' + keepRoom76 + '/action', 'POST',
             { action: ka.keepGeneric.id,
               body: Object.assign({}, ka.keepGeneric.body || {},
                 { held: held.slice(), kept: held.slice() }) });
+          if (!currentRoom || currentRoom.id !== keepRoom76) {
+            setRoomBusy(false); return;
+          }
           if (kd.room) setRoom(kd, true);
         } catch (e) {
-          roomError(e, 'Würfel behalten');
+          if (currentRoom && currentRoom.id === keepRoom76)
+            roomError(e, 'Würfel behalten');
           setRoomBusy(false); renderRoom(); return;
         }
         setRoomBusy(false);
@@ -7070,6 +7079,10 @@
     var wrap = document.querySelector('[data-quiz-timerwrap]');
     if (wrap && wrap.classList)
       wrap.classList.toggle('urgent', left <= 5 && left > 0);
+    if (left <= 0 && quizTimer.endsAt && !quizTimer.polled76) {
+      quizTimer.polled76 = true;
+      if (typeof pollRoom === 'function') pollRoom();
+    }
   }
   function quizArmTimer(room, quiz, qKey) {
     var now = Date.now(), endsAt = 0;
@@ -7082,6 +7095,8 @@
           ? quizTimer.endsAt : now + quiz.secondsLeft * 1000;
       }
     }
+    if (quizTimer.key !== qKey || quizTimer.endsAt !== endsAt)
+      quizTimer.polled76 = false;
     quizTimer.key = qKey;
     quizTimer.endsAt = endsAt;
     quizTimer.limit = quiz.timeLimit ||
@@ -7135,13 +7150,14 @@
     var hasAnswerAction = actions.some(quizIsOwnAction);
     var turnMine = st.turn_seat == null || room.mySeat == null ||
       String(st.turn_seat) === String(room.mySeat);
+    var secondsLeft = quizArmTimer(room, quiz, qKey);
     var canAnswer = !!(isPlayer && myIdx >= 0 &&
       room.status === 'playing' && !finished && !quiz.revealed &&
       quiz.answers && quiz.answers.length && !iAnswered && !roomBusy &&
       quiz.canAnswer !== false &&
       (hasAnswerAction || quiz.simultaneous || st.your_turn ||
         (turnMine && !Array.isArray(st.actions))));
-    var secondsLeft = quizArmTimer(room, quiz, qKey);
+    if (secondsLeft === 0) canAnswer = false;
     // Animations-Fenster aus echtem Punkte-Wechsel.
     var now = Date.now(), reduced = reducedMotion();
     if (quizPrev.room !== String(room.id)) {
@@ -7833,15 +7849,25 @@
     if (!currentRoom || !a || roomBusy) return;
     var body = actionBody(currentRoom, a, preset);
     if (body == null) return; // abgebrochen, nichts gesendet
+    var actRoom76 = currentRoom.id;
     setRoomBusy(true);
     try {
-      var d = await roomApi('/' + currentRoom.id + '/action', 'POST',
+      var d = await roomApi('/' + actRoom76 + '/action', 'POST',
         { action: a.id, body: body });
+      if (!currentRoom || currentRoom.id !== actRoom76) {
+        try { sessionStorage.setItem('flivanto-game-room',
+          String(actRoom76)); } catch (e76) {}
+        updateReopenBtn();
+        return;
+      }
       if (d.room) setRoom(d, true);
       if (d.ended) roomMsg('🏁 Spiel beendet – Gewinner und Rangliste stehen im Raum.');
       else if (d.bot_moves && d.bot_moves.length)
         roomMsg('✓ Zug gemacht – Bot hat schon geantwortet.');
-    } catch (e) { roomError(e, 'Spielzug'); }
+    } catch (e) {
+      if (currentRoom && currentRoom.id === actRoom76)
+        roomError(e, 'Spielzug');
+    }
     finally { setRoomBusy(false); renderRoom(); }
   }
   function updateChatCount() {
@@ -7902,16 +7928,19 @@
   // noch keine Sitze – ehrlich generisch, ein Bot weniger.
   async function takeoverSeat(seat, botLabel) {
     if (!currentRoom || roomBusy) return;
+    var takeRoom76 = currentRoom.id;
     setRoomBusy(true);
     try {
-      var d = await roomApi('/' + currentRoom.id + '/takeover', 'POST',
+      var d = await roomApi('/' + takeRoom76 + '/takeover', 'POST',
         seat ? { seat: seat } : {});
+      if (!currentRoom || currentRoom.id !== takeRoom76) return;
       setRoom(d, true);
       roomMsg('✓ Du hast den Platz von ' + (d.replaced_bot || botLabel || 'einem Bot') +
         ' übernommen – Punkte, ' +
         seatKeepWord(currentRoom && currentRoom.gameType) +
         ' und Spielstand bleiben, das Spiel läuft weiter.');
     } catch (e) {
+      if (!currentRoom || currentRoom.id !== takeRoom76) return;
       roomError(e, botLabel ? 'Platz von ' + botLabel + ' übernehmen' : 'Bot-Platz übernehmen');
       pollRoom(); // ehrlich frischen Stand zeigen (Platz evtl. weg)
     }
@@ -8126,13 +8155,18 @@
   $('roomEnd').onclick = async function () {
     if (!currentRoom || roomBusy) return;
     if (typeof confirm === 'function' && !confirm('Raum für alle beenden?')) return;
+    var endRoom76 = currentRoom.id;
     setRoomBusy(true);
     try {
-      var d = await roomApi('/' + currentRoom.id + '/end', 'POST', {});
+      var d = await roomApi('/' + endRoom76 + '/end', 'POST', {});
+      if (!currentRoom || currentRoom.id !== endRoom76) return;
       setRoom(d);
       roomMsg('Raum beendet. Chat bleibt lesbar, neuer Raum geht oben.');
       if (publicRoomsLoaded) loadPublicRooms();
-    } catch (e) { roomError(e, 'Raum beenden'); }
+    } catch (e) {
+      if (currentRoom && currentRoom.id === endRoom76)
+        roomError(e, 'Raum beenden');
+    }
     finally { setRoomBusy(false); }
   };
   $('roomRoleSwitch').onclick = async function () {
@@ -8144,15 +8178,21 @@
   };
   async function setBots(n, strength) {
     if (!currentRoom || roomBusy) return;
+    var botRoom76 = currentRoom.id;
     setRoomBusy(true);
     try {
-      var d = await roomApi('/' + currentRoom.id + '/ai', 'POST',
+      var d = await roomApi('/' + botRoom76 + '/ai', 'POST',
         { ai_fillers: n, ai_strength: strength || currentRoom.aiStrength || 'normal' });
+      if (!currentRoom || currentRoom.id !== botRoom76) return;
       setRoom(d, true);
       roomMsg(n ? '🤖 ' + BOT_NAMES.slice(0, n).join(', ') + ' (KI, Stärke ' +
         currentRoom.aiStrength + ') füllen Plätze – echte Spieler können jeden Bot-Platz übernehmen.'
         : 'Bots entfernt – nur echte Menschen im Raum.');
-    } catch (e) { roomError(e, 'KI-Mitspieler einstellen'); renderRoom(); }
+    } catch (e) {
+      if (currentRoom && currentRoom.id === botRoom76) {
+        roomError(e, 'KI-Mitspieler einstellen'); renderRoom();
+      }
+    }
     finally { setRoomBusy(false); }
   }
   $('botPlus').onclick = function () { if (currentRoom) return setBots(currentRoom.aiFillers + 1); };
@@ -8162,13 +8202,18 @@
   });
   $('roomStart').onclick = async function () {
     if (!currentRoom || roomBusy) return;
+    var startRoom76 = currentRoom.id;
     setRoomBusy(true);
     try {
-      var d = await roomApi('/' + currentRoom.id + '/start', 'POST', {});
+      var d = await roomApi('/' + startRoom76 + '/start', 'POST', {});
+      if (!currentRoom || currentRoom.id !== startRoom76) return;
       setRoom(d, true);
       roomMsg('🎮 Spiel gestartet' + (currentRoom.aiFill
         ? ' – fehlende Plätze hat die KI übernommen (Bot-Namen in der Liste).' : '.'));
-    } catch (e) { roomError(e, 'Spiel starten'); }
+    } catch (e) {
+      if (currentRoom && currentRoom.id === startRoom76)
+        roomError(e, 'Spiel starten');
+    }
     finally { setRoomBusy(false); }
   };
   $('roomShare').onclick = async function () {
