@@ -956,6 +956,7 @@
         /* Nur Symbol, kein Name/Tooltip darunter (Name nur aria-label). */
         b.innerHTML = '<span class="ff-ico" aria-hidden="true">' + svgFor(f.id, true) + '</span>';
         b.setAttribute('aria-label', 'Gesichtsfilter ' + f.name);
+        b.removeAttribute('title'); // 2715 nur Symbol, kein Namens-Tooltip
         b.onclick = function () { setFilter(f.id); };
         row.appendChild(b); return b;
       });
@@ -979,6 +980,10 @@
       el.appendChild(wrap);
       var picker = { buttons: buttons, row: row };
       pickers.push(picker); refreshPickers();
+      // 2715: Gespeicherter Filter kann weit rechts stehen – aktives
+      // Symbol gleich in Sicht scrollen (nur die Leiste, nicht Seite).
+      if (typeof requestAnimationFrame === 'function')
+        requestAnimationFrame(function () { scrollActiveIntoView(); });
       return picker;
     }
 
@@ -1194,6 +1199,7 @@
       },
       hasDetector: detectorAvailable,
       refresh: function () { refreshPickers(); layoutOverlays(); },
+      scrollActiveIntoView: scrollActiveIntoView,
       /* Filter ins Aufnahme-/Sende-Canvas zeichnen (rohe Video-Koordinaten,
          ganzes Bild, kein Crop). */
       draw: function (ctx, W, H) {

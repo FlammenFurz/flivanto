@@ -39,7 +39,7 @@
     afterSignal: 0, afterMessage: 0, peers: new Map(), iceServers: [{urls:'stun:stun.l.google.com:19302'}],
     guestRequested: false, hostFollow: null, layout: 'host-right', tileOrder: [], arrangeMode: false, arrangePick: null, guestCheckAt: 0, mediaPromise: null, mediaRestarting: false, videoWatchdog: null, micAvailable: false, cameraAvailable: false, mediaNotice: '', likeQueue: 0, likeTimer: null, boardView:{mode:'3d',tilt:true,zoom:1,rot:0}, prevBoard:null, prevBoardType:'', kniffelKept:[false,false,false,false,false], mauWishCard:null, prevMau:null, dominoPick:null, prevDomino:null, prevMemory:null, prevQuiz:null, quizAnswered:null, lastDice:{key:'',bySeat:{}}, diceAnimKey:'', ludoRollLockUntil:0, ludoRollLockTimer:null, giftSig:'', busy: false, catalogSig:'', gameSig:'', battleSig:'', battleRooms:[], battleRoomsAt:0,
     leaving:false, rejoining:false, giftSending:false, chatSending:false, gameBusy:'', likeErrorAt:0, leaveArmAt:0, roomsLoading:false,
-    roomGen:0, mediaGen:0, followBusy:false, guestBusy:false, decideBusy:new Set(), flipBusy:false,
+    roomGen:0, mediaGen:0, followBusy:false, guestBusy:false, decideBusy:new Set(), decideApproving:new Set(), gameInvited:new Set(), gameInvitedKey:'', flipBusy:false,
     screenBusy:false, shareBusy:false, battleBusy:false, giftPending:{}, likeSince:0, leavePromise:null,
     playersSig:'', rankingSig:'', signalChain:Promise.resolve(), tapInFlight:0, mediaToggleAt:0,
     currentLive:null, startArmAt:0, guestRequestedAt:0, guestStatusSeen:'', guestWaitCancelledFor:null, guestWaitTimedOutFor:null,
@@ -1005,20 +1005,31 @@
     if(parts.length && !parts.some(x=>Number(x.user_id) === Number(state.me?.user_id))) return true;
     return cappedPublisherIds().has(Number(state.me?.user_id));
   }
+  // Snapshot 73 (KI2, 2711): Host + max. 19 Gaeste gilt auch, wenn
+  // die Host-Zeile fehlt oder der Host gerade nicht publiziert –
+  // sonst durften 20 Gaeste senden/erscheinen (slice(0,20) ohne Host).
+  function capPeople(list){
+    const host = list.find(p=>p.role==='host');
+    const guests = list.filter(p=>p !== host).slice(0,MAX_PEOPLE - 1);
+    return host ? [host,...guests] : guests;
+  }
   function publishers(room = state.room){
-    // Host zuerst, damit er bei >20 Zeilen nie aus dem Raster faellt;
-    // doppelte Teilnehmer-Zeilen zaehlen nur einmal (ehrlich).
-    return uniquePeople((room?.participants || []).filter(p=>p.publishing && ['host','guest'].includes(p.role)))
-      .sort((a,b)=>(a.role==='host'?0:1)-(b.role==='host'?0:1)).slice(0,MAX_PEOPLE);
+    return capPeople(uniquePeople((room?.participants || []).filter(p=>p.publishing && ['host','guest'].includes(p.role))));
   }
   function players(room = state.room){
-    return uniquePeople((room?.participants || []).filter(p=>['host','guest'].includes(p.role)))
-      .sort((a,b)=>(a.role==='host'?0:1)-(b.role==='host'?0:1)).slice(0,MAX_PEOPLE);
+    return capPeople(uniquePeople((room?.participants || []).filter(p=>['host','guest'].includes(p.role))));
   }
   function guestSlotsUsed(room = state.room){
-    // Belegt ist ein Platz ab Freigabe (role=guest), auch wenn die
-    // Kamera der Person noch startet (publishing=false).
-    return uniquePeople((room?.participants || []).filter(p=>p.role==='guest')).length;
+    // Belegt ab Freigabe (role=guest, auch publishing=false). Der
+    // Host belegt nie einen Gaesteplatz, auch bei kaputter Doppelzeile.
+    const hostId = Number(room?.host_id);
+    const used = uniquePeople((room?.participants || []).filter(p=>p.role==='guest' && Number(p.user_id) !== hostId)).length;
+    // 2712: Laufende Annehmen-Klicks reservieren ihren Platz sofort,
+    // sonst ueberbucht schnelles Antippen mehrerer Anfragen die 19,
+    // weil guestSlotsUsed bis zum naechsten Poll den alten Stand sieht.
+    const reserving = room === state.room
+      ? [...state.decideApproving].filter(id=>!(room?.participants || []).some(p=>p.role==='guest' && Number(p.user_id) === id)).length : 0;
+    return used + reserving;
   }
   function viewers(room = state.room){
     return uniquePeople((room?.participants || []).filter(p=>p.role === 'viewer'));
@@ -1135,7 +1146,7 @@
     stopYoutubeInShell(); // Live betreten (ansehen/starten/rejoin): YouTube aus
     state.roomGen++; closeAllPeers();
     state.playersSig = ''; state.rankingSig = ''; // giftPending bleibt: Retry-Key gegen Doppelabbuchung
-    state.decideBusy.clear(); state.chatSending = false; state.guestBusy = false;
+    state.decideBusy.clear(); state.decideApproving.clear(); state.gameInvited.clear(); state.gameInvitedKey=''; state.chatSending = false; state.guestBusy = false;
     state.room = room; state.afterSignal = 0; state.afterMessage = 0; state.guestRequested = false;
     state.leaving = false; state.leaveArmAt = 0; state.likeQueue = 0; clearTimeout(state.likeTimer);
     state.battleRooms = []; state.battleRoomsAt = 0; state.gameSig = ''; state.catalogSig = '';
@@ -1200,6 +1211,10 @@
     if(els.toolsMenu) els.toolsMenu.hidden = true;
     $$('.panel.sheet-open').forEach(el=>el.classList.remove('sheet-open'));
     state.room = null; state.me = null; state.guestRequested = false; state.leaveArmAt = 0;
+    state.decideApproving.clear(); state.gameInvited.clear(); state.gameInvitedKey='';
+    // 2714: Keine scharfe >=100-Coins-Bestaetigung und keine aktiv
+    // wirkenden Geschenk-Karten aus dem verlassenen Live mitnehmen.
+    state.giftArm = {name:'',at:0}; clearTimeout(state.giftArmTimer); state.giftSig=''; renderGifts(true);
     state.prevBoard = null; state.prevBoardType = ''; state.ludoRollLockUntil = 0; clearTimeout(state.ludoRollLockTimer); state.ludoRollLockTimer = null; state.kniffelKept = [false,false,false,false,false]; state.gameSig = ''; state.catalogSig = '';
     state.interactive.ready = false; state.interactive.lastEffect = null; closeGiftActionForm();
     state.playersSig = ''; state.rankingSig = ''; // giftPending bleibt fuer sicheren Retry
@@ -1526,7 +1541,7 @@
       list.map(p=>[p.user_id,p.role,p.publishing,p.gift_coins,nameOf(p),avatarUrlOf(p)]),
       viewerList.map(p=>[p.user_id,p.gift_coins,nameOf(p),!!p.is_me,avatarUrlOf(p)]),viewerCountOf(),
       uniquePeople((state.room?.participants || []).filter(p=>['host','guest'].includes(p.role))).length,
-      [...state.decideBusy],state.removeArm.id,
+      [...state.decideBusy],[...state.decideApproving],[...state.gameInvited],state.removeArm.id,
       (state.room?.guest_requests || []).map(r=>[r.user_id,nameOf(r),avatarUrlOf(withAvatar(r))]),guestSlotsUsed() >= MAX_PEOPLE - 1]);
     if(sig === state.playersSig && els.playerList.innerHTML) return;
     state.playersSig = sig;
@@ -1538,9 +1553,15 @@
     const inviteType = inviteGame?.type === 'tictactoe' ? 'tic-tac-toe' : inviteGame?.type === 'maumau' ? 'mau-mau' : inviteGame?.type;
     const inviteMax = ['vier-gewinnt','tic-tac-toe'].includes(inviteType) ? 2 : 4;
     const inviteIds = new Set((inviteGame?.players || []).map(x=>Number(x.user_id))); // Snapshot 69: ID-Typen
+    // 2716: Eingeladene zaehlen gegen die Spielplaetze, auch wenn der
+    // Server sie (noch) nicht in players fuehrt – sonst Einladungen
+    // ueber max (2 bzw. 4) hinaus, die beim Beitritt scheitern.
+    syncGameInvited(inviteGame,inviteType);
+    const invitedIds = new Set([...state.gameInvited].filter(id=>!inviteIds.has(id)));
     const canInvite = p => isHost() && !p.is_me && p.role === 'guest'
       && inviteGame?.status === 'lobby' && LIVE_GAME_TYPES.includes(inviteType)
-      && inviteIds.size < inviteMax && !inviteIds.has(Number(p.user_id));
+      && inviteIds.size + invitedIds.size < inviteMax
+      && !inviteIds.has(Number(p.user_id)) && !invitedIds.has(Number(p.user_id));
     els.playerList.innerHTML = list.length ? list.map(p=>`
       <div class="player">
         ${avatarHtml(p)}
@@ -1934,6 +1955,7 @@
       return;
     }
     state.decideBusy.add(userId);
+    if(approve) state.decideApproving.add(Number(userId)); // 2712 Platz reserviert
     const decideRoomId = state.room.id; // Snapshot 70 (KI2, 2412): Raumwechsel waehrend der Entscheidung
     $$(`[data-approve="${userId}"],[data-decline="${userId}"],[data-approve-bar="${userId}"],[data-decline-bar="${userId}"],[data-remove-guest="${userId}"]`)
       .forEach(b=>setBusy(b,true));
@@ -1948,7 +1970,7 @@
         : e.message);
     }
     finally{
-      state.decideBusy.delete(userId);
+      state.decideBusy.delete(userId); state.decideApproving.delete(Number(userId));
       state.playersSig = ''; if(state.room) renderPlayers();
       if(sameRoomId(state.room?.id,decideRoomId)) pollRoom();
     }
@@ -2105,7 +2127,7 @@
     let sent = false;
     try{
       const data = await api('/live/gifts/send',{method:'POST',
-        body:{room_id:giftRoomId,gift_name:name,idempotency_key:key,...effectFields}});
+        body:{...effectFields,room_id:giftRoomId,gift_name:name,idempotency_key:key}}); // 2719 feste Felder gewinnen
       delete state.giftPending[pendingKey];
       sent = data;
       // Raumwechsel waehrend des Sendens: Buchung ist echt (Toast),
@@ -2225,6 +2247,11 @@
     return queue;
   }
   function onGiftTap(name){
+    // 2713: Geschenke nur im Live, nur aus dem 71er-Katalog, nie an
+    // sich selbst – auch ueber Abstimmungs-/Strip-Knoepfe direkt.
+    if(!state.room){ toast('Geschenke gibt es nur im Live.'); return; }
+    if(isHost()){ toast('Im eigenen Live kannst du dir kein Geschenk senden.'); return; }
+    if(!giftCoins(name)){ toast('Dieses Geschenk gibt es nicht im Live-Katalog.'); return; }
     const kind = giftActionKind(name);
     if(kind === 'question' || kind === 'poll' || kind === 'song'){
       if(isHost()){ toast('Im eigenen Live kannst du dir kein Geschenk senden.'); return; }
@@ -2424,6 +2451,9 @@
   async function votePoll(choice){
     const poll = state.room?.poll;
     if(!poll || !state.room || state.interactive.busy) return;
+    // 2713: Geschenk-Abstimmung ist keine freie Stimme – abstimmen
+    // heisst das Geschenk senden (Coins zaehlen), nie poll/vote gratis.
+    if(poll.kind === 'gift'){ toast('Abstimmen heißt: dieses Geschenk senden – die Coins zählen.'); return; }
     // Snapshot 70 (KI2, 2418): Nur echte Antwort-Indizes, und die
     // eigene Stimme aus dem alten Live markiert im neuen nichts.
     if(!Number.isInteger(choice) || choice < 0 || choice >= (poll.options || []).length) return;
@@ -2790,9 +2820,47 @@
     if(['lobby','active'].includes(state.room?.game?.status)){ toast('Ein Spiel läuft schon. Erst beenden/schließen, dann ein neues wählen.'); return; }
     await gameAction('start',{type});
   }
+  // 2716: Lokal gemerkte Einladungen gelten nur fuer genau diese
+  // Lobby (Raum+Spieltyp); neue Lobby/Revanche = neue Zaehlung.
+  function syncGameInvited(game,type){
+    const key = state.room && game && game.status === 'lobby'
+      ? state.room.id + '|' + (game.id ?? '') + '|' + (type || game.type || '') : '';
+    if(key !== state.gameInvitedKey){ state.gameInvitedKey = key; state.gameInvited.clear(); }
+    (game?.players || []).forEach(p=>state.gameInvited.delete(Number(p.user_id)));
+  }
   async function gameAction(action,extra = {}){
     if(!state.room) return;
     const roomId = state.room.id;
+    const game = state.room.game;
+    const gameType = game?.type === 'tictactoe' ? 'tic-tac-toe' : game?.type === 'maumau' ? 'mau-mau' : game?.type;
+    const gameMax = ['vier-gewinnt','tic-tac-toe'].includes(gameType) ? 2 : 4;
+    // 2717: Genau die 8 Live-Spiele; Alt-/Fremdtyp ist nicht spielbar.
+    if(action !== 'start' && game && !LIVE_GAME_TYPES.includes(gameType)
+       && !['finish','end','close'].includes(action)){
+      toast('Im Live gibt es nur die 8 Spiele. Das alte Spiel erst schließen.'); return;
+    }
+    if(action === 'join'){
+      if(!game || game.status !== 'lobby'){ toast('Beitreten geht nur in der Spiel-Lobby.'); return; }
+      if(game.is_player){ toast('Du spielst schon mit.'); return; }
+      syncGameInvited(game,gameType);
+      if((game.players || []).length >= gameMax){ toast('Die Spiel-Lobby ist voll (' + gameMax + ' Spieler). Du siehst zu.'); return; }
+    }
+    if(action === 'invite'){
+      syncGameInvited(game,gameType);
+      const targetId = Number(extra.user_id);
+      const target = (state.room.participants || []).find(p=>Number(p.user_id) === targetId);
+      const playerIds = new Set((game?.players || []).map(p=>Number(p.user_id)));
+      if(!game || game.status !== 'lobby'){ toast('Einladen geht nur in der Spiel-Lobby.'); return; }
+      if(!target || target.role !== 'guest'){ toast('Nur Gäste im Live können eingeladen werden.'); return; }
+      if(playerIds.has(targetId) || state.gameInvited.has(targetId)){ toast('Die Person ist schon eingeladen oder spielt mit.'); return; }
+      if(playerIds.size + state.gameInvited.size >= gameMax){ toast('Alle Spielplätze sind belegt oder eingeladen (' + gameMax + ').'); return; }
+    }
+    // 2717: Zug nur als aktueller Host/Gast-Spieler; wer Gast-Status
+    // verloren hat (Zuschauer), spielt nicht weiter, sieht nur zu.
+    if(['move','roll','score'].includes(action)){
+      if(!game || game.status !== 'active'){ toast('Gerade läuft keine Spielrunde.'); return; }
+      if(!isHost() && state.me?.role !== 'guest'){ toast('Nur Host und Gäste spielen mit – Zuschauer sehen zu.'); return; }
+    }
     // Snapshot 70 (KI2, 2416): Nur Host + Gaeste spielen, keine
     // Bots/Zuschauer – auch wenn eine Aktion direkt ausgeloest
     // wird statt ueber den (dann deaktivierten) Knopf.
@@ -2807,10 +2875,11 @@
       toast('Nur Host und Gäste spielen mit – Zuschauer sehen zu.'); return;
     }
     if(action === 'tap'){
+      if(!game?.is_player || (!isHost() && state.me?.role !== 'guest')){ toast('Nur Host und Gäste spielen mit – Zuschauer sehen zu.'); return; }
       if(state.tapInFlight >= 3) return;
       state.tapInFlight++;
       try{
-        const data = await api('/live/game/tap',{method:'POST',body:{room_id:roomId,...extra}});
+        const data = await api('/live/game/tap',{method:'POST',body:{...extra,room_id:roomId}});
         if(data.game && sameRoomId(state.room?.id,roomId)){ state.room.game = data.game; renderGame(); }
         return data;
       }catch(e){ if(sameRoomId(state.room?.id,roomId)) toast(e.message); } // Snapshot 70 (2416): kein fremder Toast im neuen Live
@@ -2830,7 +2899,8 @@
     $$('[data-game]',els.gameCatalog).forEach(b=>setBusy(b,true));
     let rendered = false;
     try{
-      const data = await api('/live/game/' + action,{method:'POST',body:{room_id:roomId,...extra}});
+      const data = await api('/live/game/' + action,{method:'POST',body:{...extra,room_id:roomId}}); // 2719 Raum fest
+      if(action === 'invite' && sameRoomId(state.room?.id,roomId)){ state.gameInvited.add(Number(extra.user_id)); state.playersSig=''; }
       if(!sameRoomId(state.room?.id,roomId)) return data;
       if(data.game){ state.room.game = data.game; if(data.game.type==='kniffel' && kniffelRollsLeft(data.game)===3) state.kniffelKept=[false,false,false,false,false]; renderGame(); rendered = true; state.playersSig = ''; renderPlayers(); }
       pollRoom(); return data;
@@ -5122,6 +5192,7 @@
     $$('[data-emoji]',emojiPicker).forEach(b=>b.onclick=()=>insertEmoji(b.dataset.emoji));
     function setTools(open){
       els.toolsMenu.hidden = !open;
+      if(open) faceCtrl?.scrollActiveIntoView?.(); // 2715 aktives Symbol sichtbar
       els.toolsBtn.setAttribute('aria-expanded',String(open));
       syncBackStack(); // 71: Werkzeug-/Filter-Menue = eigene Ebene
     }
@@ -5282,6 +5353,9 @@
     });
     window.addEventListener('online',()=>{ if(state.room){ stopYoutubeInShell(); setConnection(null,'Verbindung da, prüfe Live …'); heartbeat(); pollRoom(); } else loadRooms(); }); // Snapshot 68: zurueck im Live = YouTube aus
     document.addEventListener('visibilitychange',()=>{ if(!document.hidden && state.room){ stopYoutubeInShell(); heartbeat(); pollRoom(); ensurePublisherMedia(); } });
+    // 2718: Fokus zurueck ins laufende Live (Shell-Overlay/App-Wechsel
+    // ohne visibilitychange) stoppt YouTube ebenfalls. Lobby: nichts.
+    window.addEventListener('focus',()=>{ if(state.room) stopYoutubeInShell(); });
     applyHash();
   }
 
