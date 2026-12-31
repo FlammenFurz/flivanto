@@ -268,3 +268,15 @@ body::before{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
    Rotes Play-Zeichen (Buehne + Karten) ausdruecklich fest. */
 .ytCard,.ytCard button,.ytCard input,.ytStage,.ytCardThumb,.ytSearchRow{border:0}
 .ytBigPlay,.ytCardPlay{background:#ff0033;border:0}
+
+/* Snapshot 58 (KI5, 1250): YouTube-Knoepfe tastatursichtbar und
+   fingerfreundlich (Karten-/Verlauf-/Hinweis-Knoepfe waren 32px),
+   rotes Play-Zeichen bleibt. */
+.ytPill:focus-visible,.ytCardBtns button:focus-visible,
+.ytRecent button:focus-visible,.ytResultsHead button:focus-visible,
+.ytBtn:focus-visible,.ytGhostBtn:focus-visible,
+.ytFilterBtn:focus-visible,#ytAllBtn:focus-visible,
+.ytNotice button:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.ytCardBtns button{min-height:40px}
+.ytRecent button,.ytResultsHead button{min-height:36px}
+.ytNotice button{min-width:36px;min-height:36px}
