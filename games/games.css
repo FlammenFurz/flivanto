@@ -347,10 +347,17 @@ body{padding-top:calc(18px + env(safe-area-inset-top))}
 .ludo-center{position:absolute;left:50%;top:50%;width:13%;aspect-ratio:1;
  transform:translate(-50%,-50%) rotate(45deg);border-radius:24%;z-index:2;
  border:3px solid #fff;box-shadow:0 4px 10px #0008;
- background:conic-gradient(from 0deg,#ff2e55 0 90deg,#2255ff 90deg 180deg,
- #1fae4e 180deg 270deg,#f5b800 270deg 360deg);
+ /* Snapshot 69 (Hats): Farbseiten passend zu Zielreihen/Haeusern.
+    Element ist 45deg gedreht (Raute, Seiten zu den Zielreihen),
+    conic-Winkel sind lokal: Blau 270-360 -> nach Drehung oben/
+    Norden (Blau-Haus oben rechts, Zielreihe von oben), Gruen
+    0-90 -> rechts/Osten, Gelb 90-180 -> unten/Sueden, Rot
+    180-270 -> links/Westen. Vorher zeigten alle Farben genau
+    entgegengesetzt zu ihren Zielreihen. */
+ background:conic-gradient(from 270deg,#2255ff 0 90deg,#1fae4e 90deg 180deg,
+ #f5b800 180deg 270deg,#ff2e55 270deg 360deg);
  display:flex;align-items:center;justify-content:center}
-.ludo-center span{transform:rotate(-45deg);background:#fff;color:#7b2bff;
+.ludo-center>span{transform:rotate(-45deg);background:#fff;color:#7b2bff;
  width:52%;aspect-ratio:1;border-radius:50%;display:flex;align-items:center;
  justify-content:center;font-size:clamp(13px,4vw,20px);font-weight:900}
 .ludo-token{width:9.2%;z-index:3;display:flex;align-items:center;justify-content:center;
@@ -1650,3 +1657,50 @@ body.playing-room .player-die-card{min-height:0}
  body.playing-room .kniffel-die-btn{min-height:68px}
  body.playing-room .quiz-answer{min-height:46px}
 }
+
+/* Snapshot 69 (KI3, 2321-2330): alle 8 Spiele erneut komplett
+   durchgespielt, Feld genau aufs Handy. Reparaturen:
+   - Querformat-Notch: Safe-Area links/rechts fehlte, Brett-
+     Rand lag unter der Kamera-Aussparung.
+   - Chat-Zeile brach auf schmalen Handys (<=~300px) in zwei
+     Zeilen (Eingabe 180px-Basis + Knopf), Feld brauchte
+     Scrollen. Jetzt eine Zeile, Eingabe schrumpft.
+   - Raum-Knoepfe (Verlassen/Beenden/Rolle) brachen im Spiel
+     in zwei Reihen (~100px). Jetzt eine kompakte Reihe. */
+body.playing-room{padding-left:max(6px,env(safe-area-inset-left));
+ padding-right:max(6px,env(safe-area-inset-right))}
+body.playing-room .chatrow{flex-wrap:nowrap}
+body.playing-room .chatrow input{flex:1 1 0;min-width:0}
+body.playing-room .chatrow .playbtn{flex:0 0 auto}
+body.playing-room .waiting>.roombtns{flex-wrap:nowrap;margin:0 0 6px}
+body.playing-room .waiting>.roombtns .detailbtn,
+body.playing-room .waiting>.roombtns .playbtn{
+ flex:1 1 0;min-width:0;min-height:44px;padding:8px 6px;
+ font-size:13px;overflow-wrap:anywhere}
+
+/* Snapshot 69 (Hats): Mitte = App-Logo Flivanto 🔥 (wie Home:
+   🔥 Fli<b>vanto</b>, vanto pink), Farbseiten Rot links,
+   Blau oben, Gruen rechts, Gelb unten (s. .ludo-center oben).
+   Vorschau-Mitte dieselben Farben + Flamme. */
+.ludo-center .ludo-center-badge{transform:rotate(-45deg);background:#fff;
+ width:84%;aspect-ratio:1;border-radius:50%;display:flex;
+ flex-direction:column;align-items:center;justify-content:center;
+ gap:0;line-height:1;box-shadow:0 2px 6px #0006}
+.ludo-center-flame{font-size:clamp(15px,4.6vw,24px);line-height:1}
+.ludo-center-name{font-size:clamp(6.5px,1.9vw,10px);font-weight:900;
+ color:#17102e;letter-spacing:.2px;line-height:1.15}
+.ludo-center-name b{color:#ff2e88}
+.ludo-center-badge .ludo-center-flame,.ludo-center-badge .ludo-center-name{transform:none;background:none;width:auto;aspect-ratio:auto;border-radius:0;display:block}
+.pv-ludo-center{background:conic-gradient(from 315deg,#2255ff 0 90deg,
+ #1fae4e 90deg 180deg,#f5b800 180deg 270deg,#ff2e55 270deg 360deg);
+ border-color:#fff}
+.pv-ludo-logo{background:#fff;width:68%;aspect-ratio:1;border-radius:50%;
+ display:flex;align-items:center;justify-content:center;
+ font-size:clamp(12px,3.6vw,18px);line-height:1}
+body.playing-room .dice-btn:disabled{opacity:.55}
+/* Snapshot 69 (Hats): Bildschirm fest im Spiel - kein
+   Pull-to-Refresh/Gummiband, Ziehen auf dem Spielfeld scrollt
+   nicht (touch-action:none oben). Normales Scrollen zum Chat
+   bleibt moeglich, die Seite federt aber nicht mehr. */
+html:has(body.playing-room){overscroll-behavior:none}
+body.playing-room{overscroll-behavior:none}

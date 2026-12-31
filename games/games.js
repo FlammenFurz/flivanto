@@ -1,3 +1,14 @@
+// Snapshot 69 (KI3, Aufgaben 2321-2330): alle 8 Spiele erneut
+// komplett durchgespielt (Mensch ueber die oeffentlichen
+// Ansichts-Aktionen wie das Frontend, Bots Tim/Lisa Standard
+// normal; botMove gilt seit 68 nur fuer Bot-Sitze).
+// Repariert: Chat-Entwurf wurde beim Senden geloescht, wenn
+// waehrenddessen schon die naechste Nachricht getippt war
+// (Schnellnachricht ueberschrieb den Entwurf), Enter waehrend
+// IME-Komposition sendete zu frueh, Quiz-Timer-Intervall lief
+// nach Quiz-Ende/Verlassen endlos weiter, Server-Werte
+// (Raum-ID, Bot-Platz) unescapt in Attribut/Text, Sitz-Werte
+// konnten querySelector sprengen (Render-Absturz je Poll).
 // Snapshot 68 (KI3, Aufgaben 2221-2230): alle 8 Spiele erneut
 // komplett durchgespielt. Repariert: Poll-Antworten duerfen
 // sich nicht ueberholen (alter Stand ueber neuem = Flackern/
@@ -250,7 +261,7 @@
       html += '<span class="pv-ludo-token" style="left:' + hp[0] + '%;top:' + hp[1] +
         '%">' + pawnHtml(pj) + '</span>';
     }
-    return html + '<span class="pv-ludo-center">★</span></div>' +
+    return html + '<span class="pv-ludo-center"><span class="pv-ludo-logo">🔥</span></span></div>' +
       '<p class="pv-cap">Das echte Brett: 4 Häuser in den Ecken, Kreuz-Laufstrecke mit 40 Feldern, ' +
       'farbige Einstiegsfelder und Zielreihen zur Mitte. Mit einer 6 kommt eine Figur raus.</p>';
   }
@@ -2383,6 +2394,12 @@
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
   }
+  // Snapshot 69: Server-Wert sicher in Attribut-Selektor setzen
+  // (Anfuehrungszeichen/Backslash wuerden sonst querySelector
+  // mit SyntaxError sprengen und jeden Poll-Render abbrechen).
+  function selAttr(v) {
+    return String(v == null ? '' : v).replace(/["\\]/g, '\\$&');
+  }
 
   // ---- Snapshot 58: Anti-Flacker (DOM-Morph/Diff) ----
   // Vorher baute jeder Poll (alle 3 s) Brett, Listen und Chat per
@@ -3134,6 +3151,15 @@
   }
   function clearRoom() {
     pollSeq68++;
+    // Snapshot 69: Quiz-Timer beim Verlassen mit stoppen.
+    if (typeof ludoRollLockTimer !== 'undefined' && ludoRollLockTimer) {
+      clearTimeout(ludoRollLockTimer); ludoRollLockTimer = null;
+    }
+    if (typeof ludoRollLockUntil !== 'undefined') ludoRollLockUntil = 0;
+    if (typeof quizTimer !== 'undefined' && quizTimer) {
+      if (quizTimer.interval) clearInterval(quizTimer.interval);
+      quizTimer.interval = null; quizTimer.endsAt = 0;
+    }
     currentRoom = null; roomMeId = null; chatMsgs = []; chatAfter = 0; pollFails = 0;
     lastRoomSig = '';
     if (roomPoll) clearInterval(roomPoll);
@@ -3224,7 +3250,7 @@
         (p.kind === 'ai' ? ' <span class="botbadge">Bot – kein Mensch</span>' : '') +
         (p.isHost ? ' 👑 Host' : '') +
         (p.id === roomMeId ? ' (du)' : '') +
-        (p.aiSlot != null ? ' · hat Bot-Platz ' + p.aiSlot + ' übernommen' : '') +
+        (p.aiSlot != null ? ' · hat Bot-Platz ' + esc(p.aiSlot) + ' übernommen' : '') +
         (p.score != null ? ' · ' + p.score + ' Punkte' : '') + '</span></span>' +
         (p.kind === 'ai' && canTakeover
           ? (room.status === 'playing' && p.seat
@@ -3288,7 +3314,7 @@
     renderChat();
     updateChatCount();
     if (focusKey && document.activeElement === document.body) {
-      var again = box.querySelector('[data-focus-key="' + focusKey + '"]');
+      var again = box.querySelector('[data-focus-key="' + selAttr(focusKey) + '"]');
       if (again && !again.disabled) again.focus({ preventScroll: true });
     }
   }
@@ -3361,6 +3387,26 @@
   }
   var selectedLudoToken = null, selectedKey = '', prevTokens = {},
     prevTokenRoom = '', prevDiceKey = '', prevDiceSeen = false, confettiKey = '';
+  // Snapshot 69 (Hats): Erst der Naechste wuerfeln, wenn der Zug
+  // beendet ist. Der Server-Stand ist sofort da, aber die Figur
+  // huepft/fliegt noch sichtbar (bis ~1,7 s) und der Wuerfel
+  // rollt noch - der Wuerfel-Knopf/Wuerfel bleibt so lange
+  // gesperrt und wird erst nach der Animation freigegeben.
+  var ludoRollLockUntil = 0, ludoRollLockTimer = null;
+  function ludoTurnAnimMs(st, diceHist) {
+    if (!st || !st.tokens || reducedMotion()) return 0;
+    var ms = diceHist && diceHist.justRolledSeat ? 950 : 0;
+    (st.players || []).forEach(function (p) {
+      ((st.tokens || {})[p.seat] || []).forEach(function (pos, ti) {
+        var before = prevTokens[p.seat + ':' + ti];
+        if (before == null || before === pos) return;
+        if (pos === -1 && before >= 0) ms = Math.max(ms, 860);
+        else if (before === -1) ms = Math.max(ms, 550);
+        else if (pos > before) ms = Math.max(ms, (pos - before + 1) * 240);
+      });
+    });
+    return ms;
+  }
   function reducedMotion() {
     return window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   }
@@ -3526,7 +3572,8 @@
     var players = st.players || [];
     var arrows = ['▶', '▼', '◀', '▲'];
     var html = '<div class="ludo-board" role="group" aria-label="Mensch ärgere dich nicht Kreuzbrett: ' +
-      'vier Häuser in den Ecken, 40 Felder Laufstrecke, Zielreihen zur Mitte">' +
+      'vier Häuser in den Ecken, 40 Felder Laufstrecke, Zielreihen zur Mitte, ' +
+      'in der Mitte das Flivanto-Logo, Farbseiten Rot links, Blau oben, Grün rechts, Gelb unten">' +
       '<span class="ludo-cross" aria-hidden="true"></span>';
     // Häuser in den Ecken (auch leere Häuser gehören zum Brett;
     // ohne Spieler steht nur die Farbe dran, kein Fake-Spieler).
@@ -3558,7 +3605,15 @@
           (hi === 3 ? '★' : '') + '</span>';
       });
     });
-    html += '<span class="ludo-center" aria-hidden="true"><span>★</span></span>';
+    // Snapshot 69 (Hats): Mitte = Flivanto-Logo (🔥 + Schriftzug
+    // wie in der App), Farbseiten zeigen zu den Zielreihen/
+    // Haeusern: Rot links/Westen, Blau oben/Norden, Gruen
+    // rechts/Osten, Gelb unten/Sueden (CSS conic, s. games.css).
+    html += '<span class="ludo-center" aria-hidden="true">' +
+      '<span class="ludo-center-badge">' +
+      '<span class="ludo-center-flame">🔥</span>' +
+      '<span class="ludo-center-name">Fli<b>vanto</b></span>' +
+      '</span></span>';
     // Weg-Vorschau + Zielfelder der bewegbaren Figuren.
     var myIdx = players.findIndex(function (p) { return p.seat === room.mySeat; });
     var myTokens = myIdx >= 0 ? ((st.tokens || {})[players[myIdx].seat] || []) : [];
@@ -4460,7 +4515,8 @@
 
   // ---- Snapshot 58: Kniffel im Raum ----
   var kniffelLocal = { room: '', sig: '', held: [false, false, false, false, false] };
-  var kniffelPrev = { room: '', sheets: null, banner: '', diceSig: '' };
+  var kniffelPrev = { room: '', sheets: null, banner: '', diceSig: '',
+    seen: false, rollLockUntil: 0, rollLockTimer: null };
   function kniffelActions(actions) {
     var out = { roll: null, keepByIndex: {}, keepGeneric: null,
       scoreByCat: {}, scoreGeneric: null, others: [] };
@@ -4530,11 +4586,49 @@
     }
     var held = kniffelLocal.held;
     var rollsLeft = k.rollsLeft;
-    var canRoll = !!(myTurn && !roomBusy && (rollsLeft == null || rollsLeft > 0) &&
+    // Snapshot 69 (Hats): Erst weiter, wenn der Wurf beendet ist.
+    // Neuer echter Server-Wurf (auch der allererste im Raum und
+    // der erste Wurf des naechsten Spielers): Wuerfel rollen
+    // sichtbar 950 ms, so lange sind Wuerfeln/Behalten/Eintragen
+    // gesperrt, danach automatische Freigabe. Beim Betreten
+    // mitten im Zug (erster Stand) keine Sperre/Animation.
+    if (kniffelPrev.room !== String(room.id))
+      kniffelPrev = { room: String(room.id), sheets: null, banner: '',
+        diceSig: '', seen: false, rollLockUntil: 0, rollLockTimer: null };
+    var kniffelDiceSig69 = room.id + ':' + (st.turn_seat || '') + ':' +
+      k.dice.join(',') + ':' + (k.rollsUsed || 0);
+    var kniffelJustRolled69 = false;
+    if (room.status === 'playing') {
+      if (!kniffelPrev.seen) {
+        kniffelPrev.seen = true;
+        kniffelPrev.diceSig = k.hasDice ? kniffelDiceSig69 : '';
+      } else if (k.hasDice && kniffelDiceSig69 !== kniffelPrev.diceSig) {
+        kniffelPrev.diceSig = kniffelDiceSig69;
+        kniffelJustRolled69 = !reducedMotion();
+        if (kniffelJustRolled69)
+          kniffelPrev.rollLockUntil = Math.max(kniffelPrev.rollLockUntil,
+            Date.now() + 950);
+      } else if (!k.hasDice) kniffelPrev.diceSig = '';
+    }
+    var kniffelLocked69 = room.status === 'playing' &&
+      Date.now() < kniffelPrev.rollLockUntil;
+    if (kniffelLocked69) {
+      if (kniffelPrev.rollLockTimer) clearTimeout(kniffelPrev.rollLockTimer);
+      var kniffelLockRoom69 = String(room.id);
+      kniffelPrev.rollLockTimer = setTimeout(function () {
+        kniffelPrev.rollLockTimer = null;
+        if (currentRoom && String(currentRoom.id) === kniffelLockRoom69)
+          renderRoom();
+      }, Math.max(30, kniffelPrev.rollLockUntil - Date.now() + 30));
+    }
+    var canRoll = !!(myTurn && !roomBusy && !kniffelLocked69 &&
+      (rollsLeft == null || rollsLeft > 0) &&
       k.phase !== 'score' && k.phase !== 'ended' && k.canRoll !== false &&
       (ka.roll || st.your_turn));
-    var canKeep = !!(myTurn && k.hasDice && (rollsLeft == null || rollsLeft > 0));
-    var canScore = !!(myTurn && k.hasDice && k.canScore !== false &&
+    var canKeep = !!(myTurn && k.hasDice && !kniffelLocked69 &&
+      (rollsLeft == null || rollsLeft > 0));
+    var canScore = !!(myTurn && k.hasDice && !kniffelLocked69 &&
+      k.canScore !== false &&
       (k.rollsUsed == null || k.rollsUsed > 0));
     // Letzter Eintrag: Server-Feld oder ehrlicher Block-Vergleich.
     var banner = '';
@@ -4547,7 +4641,8 @@
           (lsPts != null ? lsPts + ' Punkte bei ' : '') + kniffelCatLabel(lsCat) + ' eingetragen.';
     }
     if (kniffelPrev.room !== String(room.id)) {
-      kniffelPrev = { room: String(room.id), sheets: null, banner: '', diceSig: '' };
+      kniffelPrev = { room: String(room.id), sheets: null, banner: '',
+        diceSig: '', seen: false, rollLockUntil: 0, rollLockTimer: null };
     }
     if (kniffelPrev.sheets) {
       players.forEach(function (pl) {
@@ -4632,7 +4727,8 @@
         ? '<button type="button" class="playbtn dice-btn" data-kniffel-roll="1" ' +
           'data-focus-key="kniffel-roll" style="background:' +
           PLAYER_COLORS[myIdx >= 0 ? myIdx : 0] + '"' + (canRoll ? '' : ' disabled') + '>' +
-          (k.hasDice ? '🎲 Nochmal würfeln' : '🎲 Würfeln') +
+          (kniffelLocked69 ? '🎲 Warten – Würfel rollen noch …'
+            : k.hasDice ? '🎲 Nochmal würfeln' : '🎲 Würfeln') +
           (rollsLeft != null ? ' (' + rollsLeft + ' übrig)' : '') + '</button>'
         : '') + '</div>';
     // Wertungsblock: alle Spieler nebeneinander.
@@ -4712,22 +4808,18 @@
       html += '<div class="roombtns">' + ka.others.map(function (a, i) {
         return '<button type="button" class="detailbtn" data-kniffel-action="' + i +
           '" data-focus-key="action-' + esc(a.id) + '-' + i + '"' +
-          (roomBusy ? ' disabled' : '') + '>' + esc(a.label || a.id) + '</button>';
+          (roomBusy || kniffelLocked69 ? ' disabled' : '') + '>' +
+          esc(a.label || a.id) + '</button>';
       }).join('') + '</div>';
     html += '</div>';
     setHtml(box, html);
-    // Wuerfel-Animation bei neuem echten Server-Wurf.
-    var diceSig = room.id + ':' + (st.turn_seat || '') + ':' + k.dice.join(',') +
-      ':' + (k.rollsUsed || 0);
-    if (k.hasDice && diceSig !== kniffelPrev.diceSig) {
-      var firstDice = !kniffelPrev.diceSig;
-      kniffelPrev.diceSig = diceSig;
-      if (!firstDice && !reducedMotion())
-        box.querySelectorAll('.kniffel-die-btn:not(.held) .dice3d').forEach(function (d) {
-          d.classList.add('rolling');
-          setTimeout(function () { d.classList.remove('rolling'); }, 950);
-        });
-    }
+    // Wuerfel-Animation bei neuem echten Server-Wurf (Snapshot
+    // 69: auch erster Wurf im Raum; Sperre s. oben, 950 ms).
+    if (kniffelJustRolled69)
+      box.querySelectorAll('.kniffel-die-btn:not(.held) .dice3d').forEach(function (d) {
+        d.classList.add('rolling');
+        setTimeout(function () { d.classList.remove('rolling'); }, 950);
+      });
     wireTableView(box, 'kniffel',
       'Würfel-Tisch geneigt wie echt, Würfel mit Tiefe');
     box.querySelectorAll('[data-kniffel-die]').forEach(function (b) {
@@ -4788,7 +4880,10 @@
       };
     });
     box.querySelectorAll('[data-kniffel-action]').forEach(function (b) {
-      b.onclick = function () { return sendGameAction(ka.others[Number(b.dataset.kniffelAction)]); };
+      b.onclick = function () {
+        if (roomBusy || kniffelLocked69) return;
+        return sendGameAction(ka.others[Number(b.dataset.kniffelAction)]);
+      };
     });
     if (winner && room.status === 'finished' && !reducedMotion()) {
       var ckey = 'kniffel:' + room.id + ':' + winner.seat;
@@ -6190,6 +6285,11 @@
     if (endsAt && !quizTimer.interval &&
         typeof setInterval === 'function')
       quizTimer.interval = setInterval(quizTickTimer, 200);
+    // Snapshot 69: kein Timer mehr (Aufloesung/Ende) = Intervall
+    // stoppen statt endlos 5x/s ins leere DOM zu ticken.
+    if (!endsAt && quizTimer.interval) {
+      clearInterval(quizTimer.interval); quizTimer.interval = null;
+    }
     return endsAt ? Math.max(0, (endsAt - now) / 1000) : null;
   }
   function renderQuizState(room, me) {
@@ -6548,6 +6648,20 @@
       prevDiceKey = ''; prevDiceSeen = false; selectedLudoToken = null;
     }
     var diceHist = ludoDiceObserve(room, st);
+    // Snapshot 69: Zug-Animation laeuft noch = Wuerfel gesperrt,
+    // danach automatisch neu rendern und freigeben.
+    var animMs69 = ludoTurnAnimMs(st, diceHist);
+    if (animMs69 > 0)
+      ludoRollLockUntil = Math.max(ludoRollLockUntil, Date.now() + animMs69);
+    var rollLocked69 = Date.now() < ludoRollLockUntil;
+    if (rollLocked69 && room.status === 'playing') {
+      if (ludoRollLockTimer) clearTimeout(ludoRollLockTimer);
+      var lockRoom69 = String(room.id);
+      ludoRollLockTimer = setTimeout(function () {
+        ludoRollLockTimer = null;
+        if (currentRoom && String(currentRoom.id) === lockRoom69) renderRoom();
+      }, Math.max(30, ludoRollLockUntil - Date.now() + 30));
+    }
     var html = '<div class="gamestate" aria-live="polite">';
     html += '<p class="gamemsg">' + esc(st.message || 'Spiel läuft.') + '</p>';
     if (room.status === 'playing' && st.turn_seat) {
@@ -6556,7 +6670,9 @@
       html += '<p class="turnbanner' + (st.your_turn ? ' mine' : '') + '">' +
         avatarHtml(turnPerson, true) + '<span>' + (st.your_turn
           ? '<strong>👉 Du bist dran</strong>' +
-            (st.phase === 'move' ? ' – Figur antippen und ziehen!' : ' – du würfelst selbst!')
+            (st.phase === 'move' ? ' – Figur antippen und ziehen!'
+              : rollLocked69 ? ' – Zug läuft noch, gleich würfelst du!'
+              : ' – du würfelst selbst!')
           : esc(seatLabel(room, st.turn_seat)) + (turnBot
             ? (st.phase === 'move' ? ' zieht selbst' : ' würfelt selbst') +
               '<span class="thinkdots" aria-hidden="true"><i>.</i><i>.</i><i>.</i></span>'
@@ -6564,7 +6680,10 @@
     }
     html += stateLines(room, st);
     var rollAction = actions.find(function (a) { return a.id === 'roll'; });
-    var canRoll = !!(rollAction && isPlayer && room.status === 'playing');
+    // Snapshot 69: Wuerfeln erst, wenn der vorherige Zug sichtbar
+    // beendet ist (Animation fertig) und nichts mehr sendet.
+    var canRoll = !!(rollAction && isPlayer && room.status === 'playing' &&
+      !rollLocked69 && !roomBusy);
     var diceVal = Array.isArray(st.dice) ? st.dice[0] : st.dice;
     if (st.tokens) {
       var canMove = isPlayer && room.status === 'playing'
@@ -6618,7 +6737,9 @@
               esc(seatLabel(room, r.seat)) + ': <strong>' + esc(r.value) + '</strong></span>';
           }).join(' · ') + '</p>';
       }
-      html += '<div class="dice-row"><p class="roomhint">' + (canRoll
+      html += '<div class="dice-row"><p class="roomhint">' + (rollLocked69 && rollAction && isPlayer
+          ? '<strong>⏳ Zug läuft noch …</strong> Erst wenn die Figur fertig gezogen ist, wird dein Würfel freigegeben.'
+          : canRoll
           ? '<strong>Du bist dran – würfle selbst!</strong> Deinen ' +
             LUDO_COLOR_NAMES[myIdx >= 0 ? myIdx : 0] +
             'en Würfel antippen/ziehen oder Knopf tippen. Ergebnis kommt vom Server.'
@@ -6628,9 +6749,13 @@
             : turnSeat ? esc(seatLabel(room, turnSeat)) + ' würfelt …' +
                 (turnIsBot ? ' (Bot würfelt selbst sichtbar mit seinem Würfel)' : '')
               : 'Warten aufs Würfeln …') + '</p>' +
-        (canRoll ? '<button type="button" class="playbtn dice-btn" data-roll-btn="1" ' +
-          'data-focus-key="roll-btn" style="background:' +
-          PLAYER_COLORS[myIdx >= 0 ? myIdx : 0] + '">🎲 Selbst würfeln</button>' : '') +
+        (rollAction && isPlayer && room.status === 'playing'
+          ? '<button type="button" class="playbtn dice-btn" data-roll-btn="1" ' +
+            'data-focus-key="roll-btn" style="background:' +
+            PLAYER_COLORS[myIdx >= 0 ? myIdx : 0] + '"' +
+            (canRoll ? '' : ' disabled aria-disabled="true"') + '>' +
+            (rollLocked69 ? '🎲 Warten – Zug läuft noch …'
+              : roomBusy ? '🎲 Würfeln …' : '🎲 Selbst würfeln') + '</button>' : '') +
         '</div>';
     }
     var winner = room.winner || st.winner;
@@ -6661,7 +6786,8 @@
       html += '<div class="roombtns">' + actions.map(function (a, i) {
         return '<button type="button" class="detailbtn" data-game-action="' + i +
           '" data-focus-key="action-' + esc(a.id) + '-' + i + '"' +
-          (roomBusy ? ' disabled' : '') + '>' + esc(a.label || a.id) + '</button>';
+          (roomBusy || (a.id === 'roll' && !canRoll) ? ' disabled' : '') +
+          '>' + esc(a.label || a.id) + '</button>';
       }).join('') + '</div>';
     else if (room.status === 'playing')
       html += '<p class="roomhint">Gerade kein Zug für dich – der Stand aktualisiert sich automatisch.</p>';
@@ -6673,9 +6799,10 @@
     wireBoardView(box, 'input,.ludo-token.movable,.ludo-dest,.viewbtn');
     // Wuerfeln: nur der Spieler am Zug, eigener farbiger Wuerfel.
     function doRoll() {
-      if (!rollAction || !canRoll || roomBusy) return;
+      if (!rollAction || !canRoll || roomBusy ||
+          Date.now() < ludoRollLockUntil) return;
       if (!reducedMotion()) {
-        var myDice = box.querySelector('[data-dice-seat="' + room.mySeat + '"] .dice3d');
+        var myDice = box.querySelector('[data-dice-seat="' + selAttr(room.mySeat) + '"] .dice3d');
         if (myDice) myDice.classList.add('rolling');
       }
       roomMsg('🎲 Dein Würfel rollt – Ergebnis kommt vom Server …');
@@ -6718,7 +6845,7 @@
     // rollt sichtbar und zeigt dann das Server-Ergebnis.
     if (diceHist.justRolledSeat && !reducedMotion()) {
       var rolled = box.querySelector(
-        '[data-dice-seat="' + diceHist.justRolledSeat + '"] .dice3d');
+        '[data-dice-seat="' + selAttr(diceHist.justRolledSeat) + '"] .dice3d');
       if (rolled) {
         rolled.classList.add('rolling');
         setTimeout(function () { rolled.classList.remove('rolling'); }, 950);
@@ -6848,7 +6975,7 @@
       if (confettiKey !== key2) {
         confettiKey = key2;
         // Ziel-Jubel aller Gewinner-Figuren.
-        box.querySelectorAll('.ludo-token[data-seat="' + winner.seat + '"] .pawn3d')
+        box.querySelectorAll('.ludo-token[data-seat="' + selAttr(winner.seat) + '"] .pawn3d')
           .forEach(function (pawn) {
             pawn.classList.add('cheer');
             setTimeout(function () { pawn.classList.remove('cheer'); }, 2400);
@@ -7014,9 +7141,9 @@
             : r.status === 'playing' ? ' · läuft ohne Bot, nur Zuschauen'
             : full && bots ? ' · Mitspielen ersetzt einen Bot' : full ? ' · voll, nur Zuschauen' : '') +
           '</span><span class="roombtns">' +
-          '<button type="button" class="playbtn" data-join-room="' + r.id + '" data-join-mode="player"' +
+          '<button type="button" class="playbtn" data-join-room="' + esc(r.id) + '" data-join-mode="player"' +
           (canPlay ? '' : ' disabled') + '>' + (mine ? 'Du bist drin' : 'Mitspielen') + '</button>' +
-          '<button type="button" class="detailbtn" data-join-room="' + r.id + '" data-join-mode="spectator"' +
+          '<button type="button" class="detailbtn" data-join-room="' + esc(r.id) + '" data-join-mode="spectator"' +
           (mine ? ' disabled' : '') + '>Zuschauen</button></span></li>';
       }).join(''));
       $('publicRooms').querySelectorAll('[data-join-room]').forEach(function (b) {
@@ -7136,7 +7263,8 @@
     finally { setRoomBusy(false); }
   };
   $('roomCode').addEventListener('keydown', function (e) {
-    if (e.key === 'Enter') $('roomJoin').onclick();
+    if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229)
+      $('roomJoin').onclick();
   });
   $('roomLeave').onclick = async function () {
     if (!currentRoom || roomBusy) return;
@@ -7239,8 +7367,11 @@
     if (panel.scrollIntoView) panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
     $('roomCreate').focus({ preventScroll: true });
   };
-  async function sendChat() {
-    var input = $('chatInput'), text = input.value.trim();
+  async function sendChat(preset) {
+    var input = $('chatInput');
+    // Snapshot 69: Schnellnachricht sendet direkt, ohne einen
+    // getippten Entwurf im Eingabefeld zu ueberschreiben.
+    var text = (preset != null ? String(preset) : input.value).trim();
     if (!currentRoom || !text || roomBusy) {
       if (currentRoom && !text) roomMsg('Bitte erst eine Nachricht schreiben.');
       return;
@@ -7248,7 +7379,11 @@
     setRoomBusy(true); $('chatSend').disabled = true;
     try {
       var d = await roomApi('/' + currentRoom.id + '/messages', 'POST', { body: text });
-      input.value = ''; updateChatCount();
+      // Snapshot 69: nur leeren, wenn noch genau der gesendete
+      // Text drinsteht - wer waehrend des Sendens schon die
+      // naechste Nachricht tippt, verliert sie sonst.
+      if (preset == null && input.value.trim() === text) input.value = '';
+      updateChatCount();
       if (d.message) {
         if (d.message.id > chatAfter) chatAfter = d.message.id;
         if (!chatMsgs.some(function (x) { return x.id === d.message.id; }))
@@ -7261,9 +7396,16 @@
         renderChat();
       } else pollChat();
     } catch (e) { roomError(e, 'Chat-Nachricht senden'); } // Entwurf bleibt stehen
-    finally { setRoomBusy(false); renderRoom(); }
+    finally {
+      setRoomBusy(false); renderRoom();
+      // Snapshot 69: Senden-Knopf war deaktiviert, Fokus fiel auf
+      // body (Tastatur zu) - zurueck ins Chat-Feld, wenn moeglich.
+      if (currentRoom && meInRoom() && currentRoom.status !== 'finished' &&
+          document.activeElement === document.body && !input.disabled)
+        input.focus({ preventScroll: true });
+    }
   }
-  $('chatSend').onclick = sendChat;
+  $('chatSend').onclick = function () { sendChat(); };
   // 828: Schnellnachrichten = echte Chat-Nachrichten von dir,
   // nur wenn du Mitglied bist (sendChat prueft das wie gehabt).
   document.querySelectorAll('[data-quick]').forEach(function (b) {
@@ -7272,12 +7414,13 @@
         roomMsg('Erst einem Raum beitreten, dann geht der Spiel-Chat.');
         return;
       }
-      $('chatInput').value = b.dataset.quick;
-      sendChat();
+      sendChat(b.dataset.quick);
     };
   });
   $('chatInput').addEventListener('keydown', function (e) {
-    if (e.key === 'Enter') sendChat();
+    // Snapshot 69: Enter zum Bestaetigen eines IME-/Vorschlag-
+    // Zeichens darf die Nachricht nicht zu frueh absenden.
+    if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) sendChat();
   });
   $('chatInput').addEventListener('input', updateChatCount);
   // Einladungs-Link #raum=CODE: Code eintragen, Beitreten bleibt
