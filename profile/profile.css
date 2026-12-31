@@ -202,121 +202,11 @@ img,video,canvas{max-width:100%}
  .flv-flivo-ava{width:50px;height:50px}.flv-flivo-ava svg{width:39px;height:39px}
  .flv-flivo-msg{max-width:92%}}
 
-/* Snapshot 22: Nachrichtenblasen-Designs (Direktnachrichten).
-   Nur eigenes CSS + Emoji, keine fremden Assets.
-   Auswahl: data-bubble-design am Chat (.flv-chat-card) und an jeder
-   Blase (.flv-msg); setBubbleDesign() in profile.js setzt beides.
-   IDs: standard | frog | capybara | fire | heart | neon */
+/* Snapshot 92 (4654/4660): Dating nur Voice - Blasen-Design-/
+   Picker-CSS entfernt (toter Textchat-Code). Basis-Blase bleibt
+   fuer Sprachnachrichten. */
 .flv-chat{padding:12px 10px;border-radius:16px}
-.flv-msg{position:relative;line-height:1.4;overflow-wrap:anywhere;
- transition:background .2s,box-shadow .2s,border-color .2s,color .2s}
-.flv-msg[data-bubble-design="standard"]{background:var(--card2);
- border:1px solid var(--line);color:var(--txt);border-radius:18px;box-shadow:none}
-.flv-msg.me[data-bubble-design="standard"]{border-color:transparent;color:#fff;
- background:linear-gradient(90deg,var(--pink),var(--vio))}
-/* Motiv-Abzeichen oben aussen an der Blase (Emoji, kein Asset) */
-.flv-msg[data-bubble-design]:not([data-bubble-design="standard"])::after{
- position:absolute;top:-9px;left:-7px;width:22px;height:22px;display:grid;
- place-items:center;font-size:12px;line-height:1;border-radius:50%;
- background:#12122b;border:1px solid var(--line);pointer-events:none}
-.flv-msg.me[data-bubble-design]:not([data-bubble-design="standard"])::after{
- left:auto;right:-7px}
-/* Frosch */
-.flv-msg[data-bubble-design="frog"]{color:#dcfce7;border:1px solid rgba(74,222,128,.55);
- border-radius:22px 22px 22px 6px;
- background:radial-gradient(circle at 16% 28%,rgba(74,222,128,.28) 0 5px,transparent 6px),
- radial-gradient(circle at 82% 72%,rgba(74,222,128,.2) 0 4px,transparent 5px),
- rgba(34,197,94,.14)}
-.flv-msg.me[data-bubble-design="frog"]{color:#052e16;border-color:#16a34a;
- border-radius:22px 22px 6px 22px;box-shadow:0 4px 16px rgba(34,197,94,.35);
- background:radial-gradient(circle at 18% 30%,rgba(21,128,61,.3) 0 5px,transparent 6px),
- radial-gradient(circle at 84% 68%,rgba(21,128,61,.22) 0 4px,transparent 5px),
- linear-gradient(135deg,#bbf7d0,#4ade80 55%,#22c55e)}
-.flv-msg[data-bubble-design="frog"]::after{content:"🐸";border-color:rgba(74,222,128,.7)}
-/* Capybara */
-.flv-msg[data-bubble-design="capybara"]{color:#f5e6d3;border:1px solid rgba(217,160,102,.55);
- border-radius:18px 18px 18px 6px;
- background:radial-gradient(circle at 84% 24%,rgba(217,160,102,.3) 0 6px,transparent 7px),
- rgba(198,139,78,.16)}
-.flv-msg.me[data-bubble-design="capybara"]{color:#2b1a0e;border-color:#8a5a2b;
- border-radius:18px 18px 6px 18px;box-shadow:0 4px 16px rgba(198,139,78,.4);
- background:radial-gradient(circle at 16% 72%,rgba(138,90,43,.3) 0 6px,transparent 7px),
- linear-gradient(135deg,#e7c496,#c68b4e 60%,#a9713a)}
-.flv-msg[data-bubble-design="capybara"]::after{content:"🦫";border-color:rgba(217,160,102,.7)}
-/* Feuer */
-.flv-msg[data-bubble-design="fire"]{color:#fee2e2;border:1px solid rgba(249,115,22,.6);
- border-radius:18px 18px 18px 4px;background:rgba(220,38,38,.16)}
-.flv-msg.me[data-bubble-design="fire"]{color:#fff;border-color:#f97316;
- border-radius:18px 18px 4px 18px;text-shadow:0 1px 3px rgba(0,0,0,.45);
- box-shadow:0 0 16px rgba(249,115,22,.55);
- background:linear-gradient(135deg,#f97316,#dc2626 55%,#7f1d1d)}
-.flv-msg[data-bubble-design="fire"]::after{content:"🔥";border-color:rgba(249,115,22,.8)}
-/* Herz */
-.flv-msg[data-bubble-design="heart"]{color:#fce7f3;border:1px solid rgba(244,114,182,.55);
- border-radius:24px 24px 24px 8px;
- background:radial-gradient(circle at 18% 30%,rgba(244,114,182,.35) 0 4px,transparent 5px),
- radial-gradient(circle at 84% 70%,rgba(244,114,182,.28) 0 3px,transparent 4px),
- rgba(219,39,119,.16)}
-.flv-msg.me[data-bubble-design="heart"]{color:#fff;border-color:#f9a8d4;
- border-radius:24px 24px 8px 24px;box-shadow:0 4px 18px rgba(219,39,119,.5);
- background:radial-gradient(circle at 18% 30%,rgba(255,255,255,.35) 0 4px,transparent 5px),
- radial-gradient(circle at 84% 70%,rgba(255,255,255,.28) 0 3px,transparent 4px),
- linear-gradient(135deg,#f472b6,#db2777 60%,#be185d)}
-.flv-msg[data-bubble-design="heart"]::after{content:"💗";border-color:rgba(244,114,182,.8)}
-/* Neon */
-.flv-msg[data-bubble-design="neon"]{color:#f5d0fe;border:1.5px solid #e879f9;
- border-radius:8px 8px 8px 2px;background:#0d0d24;
- box-shadow:0 0 10px rgba(232,121,249,.45)}
-.flv-msg.me[data-bubble-design="neon"]{color:#a5f3fc;border:1.5px solid #22d3ee;
- border-radius:8px 8px 2px 8px;background:linear-gradient(135deg,#12002e,#001a2e);
- box-shadow:0 0 12px rgba(34,211,238,.6),inset 0 0 12px rgba(232,121,249,.35)}
-.flv-msg[data-bubble-design="neon"]::after{content:"⚡";border-color:#22d3ee}
-/* Leichte Chat-Toenung je gewaehltem Design (Container-Attribut) */
-.flv-chat-card[data-bubble-design="frog"] .flv-chat,
-.flv-bubble-preview[data-bubble-design="frog"]{background:radial-gradient(320px 160px at 12% 0%,rgba(34,197,94,.16),transparent 65%)}
-.flv-chat-card[data-bubble-design="capybara"] .flv-chat,
-.flv-bubble-preview[data-bubble-design="capybara"]{background:radial-gradient(320px 160px at 88% 0%,rgba(198,139,78,.18),transparent 65%)}
-.flv-chat-card[data-bubble-design="fire"] .flv-chat,
-.flv-bubble-preview[data-bubble-design="fire"]{background:radial-gradient(320px 160px at 50% 100%,rgba(249,115,22,.18),transparent 65%)}
-.flv-chat-card[data-bubble-design="heart"] .flv-chat,
-.flv-bubble-preview[data-bubble-design="heart"]{background:radial-gradient(320px 160px at 12% 100%,rgba(219,39,119,.18),transparent 65%)}
-.flv-chat-card[data-bubble-design="neon"] .flv-chat,
-.flv-bubble-preview[data-bubble-design="neon"]{background:radial-gradient(320px 160px at 88% 100%,rgba(34,211,238,.14),transparent 65%),radial-gradient(320px 160px at 12% 0%,rgba(232,121,249,.14),transparent 65%)}
-/* Design-Leiste oben im Chat + Auswahl-Panel */
-.flv-bubble-bar{display:flex;align-items:center;gap:8px;width:100%;min-height:48px;
- margin-top:12px;padding:10px 14px;border-radius:14px;cursor:pointer;font:inherit;
- font-size:15px;font-weight:700;color:var(--txt);text-align:left;
- border:1px solid var(--line);background:var(--card)}
-.flv-bubble-bar .chev{margin-left:auto;color:var(--mut)}
-.flv-bubble-picker{margin-top:10px;padding:12px;border-radius:16px;
- border:1px solid var(--line);background:rgba(7,7,26,.45)}
-.flv-bubble-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.flv-bubble-close{width:44px;height:44px;border-radius:50%;cursor:pointer;font-size:16px;
- border:1px solid var(--line);background:var(--card);color:var(--txt);flex:0 0 auto}
-.flv-bubble-preview{margin-top:10px}
-.flv-bubble-note{color:var(--mut);font-size:13px;margin:8px 2px 0}
-.flv-bubble-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}
-.flv-bubble-opt{position:relative;min-height:44px;padding:12px 8px 10px;border-radius:14px;
- cursor:pointer;font:inherit;color:var(--txt);text-align:center;
- border:1px solid var(--line);background:var(--card)}
-.flv-bubble-opt.on{border-color:var(--blue);
- box-shadow:0 0 0 1px var(--blue),0 0 14px rgba(34,200,255,.35)}
-.flv-bubble-opt .tick{display:none;position:absolute;top:6px;right:6px;width:22px;height:22px;
- place-items:center;border-radius:50%;font-size:13px;font-weight:900;color:#fff;
- background:linear-gradient(90deg,var(--vio),var(--blue))}
-.flv-bubble-opt.on .tick{display:grid}
-.flv-bubble-opt .lbl{display:block;margin-top:10px;font-size:13px;font-weight:800;
- white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.flv-bubble-opt-preview{display:flex;flex-direction:column;gap:8px;align-items:flex-start;
- padding:4px 2px 0}
-.flv-bubble-opt .flv-msg{font-size:11px;padding:5px 8px;max-width:94%;white-space:nowrap}
-.flv-bubble-opt .flv-msg[data-bubble-design]:not([data-bubble-design="standard"])::after{
- width:16px;height:16px;font-size:9px;top:-7px;left:-5px}
-.flv-bubble-opt .flv-msg.me[data-bubble-design]:not([data-bubble-design="standard"])::after{
- left:auto;right:-5px}
-.flv-bubble-bar:focus-visible,.flv-bubble-opt:focus-visible,.flv-bubble-close:focus-visible{
- outline:2px solid var(--blue);outline-offset:2px}
-@media(max-width:340px){.flv-bubble-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.flv-msg{position:relative;line-height:1.4;overflow-wrap:anywhere}
 @media (prefers-reduced-motion:reduce){.flv-msg{transition:none}}
 .flv-flivo-sugg{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}
 .flv-flivo-msg .flv-flivo-sugg .flv-flivo-act{display:inline-block;margin-top:0;
@@ -388,7 +278,6 @@ img,video,canvas{max-width:100%}
 .flv-flivo-entry-tx span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .flv-flivo-icon{width:38px;height:38px;font-size:16px}
 .flv-flivo-send input,.flv-flivo-send button{min-height:50px}
-.flv-bubble-opt .flv-msg{overflow:hidden;text-overflow:ellipsis}
 @media(max-width:400px){.flv-tabs button{font-size:11.5px}
  .flv-card{padding:14px 12px}.flv-dbody{padding:13px 14px 14px}}
 

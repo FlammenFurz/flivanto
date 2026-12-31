@@ -308,9 +308,8 @@
        an jeder Blase (.flv-msg). Kommt pro Nachricht m.bubble_design vom
        Server, gewinnt das fuer diese Blase (data-bubble-explicit="1") und
        wird von der Chat-Auswahl nicht ueberschrieben.
-     - Startwert im Chat: r.bubble_design (GET /messages) oder
-       conv.bubble_design (GET /inbox), sonst lokal gespeicherte Auswahl
-       pro Chat, sonst zuletzt gewaehltes Design, sonst "standard".
+     - Snapshot 92: kein Picker/Textchat mehr im Profil (Dating nur
+       Voice); API bleibt fuer die Shell, setzt nur Root-Attribut.
      - Aenderung: setBubbleDesign(id, {matchId, source}) setzt DOM,
        speichert lokal (localStorage, pro Chat + als Vorgabe) und meldet:
        CustomEvent "flivanto:bubble-design" (bubbles, detail:
@@ -336,15 +335,6 @@
     if (id === 'candy') id = 'heart';
     return BUBBLE_DESIGNS.some(function (d) { return d.id === id; }) ? id : 'standard';
   }
-  function bubbleMeta(id) {
-    return BUBBLE_DESIGNS.filter(function (d) { return d.id === bubbleId(id); })[0];
-  }
-  function readStoredBubble(matchId) {
-    try {
-      return localStorage.getItem('flivanto:bubble-design:' + (matchId || 'global')) ||
-        localStorage.getItem('flivanto:bubble-design:global');
-    } catch (e) { return null; }
-  }
   function storeBubble(design, matchId, alsoGlobal) {
     try {
       if (matchId) localStorage.setItem('flivanto:bubble-design:' + matchId, design);
@@ -361,18 +351,6 @@
     bubbleState.design = design;
     if (matchId) bubbleState.matchId = matchId;
     root.setAttribute('data-bubble-design', design);
-    var card = $('#flv-chat-card');
-    if (card) card.setAttribute('data-bubble-design', design);
-    var preview = $('#flv-bubble-preview');
-    if (preview) preview.setAttribute('data-bubble-design', design);
-    /* Bestehende Nachrichten behalten ihr gespeichertes Design. */
-    root.querySelectorAll('[data-bubble-option]').forEach(function (b) {
-      var on = b.getAttribute('data-bubble-option') === design;
-      b.classList.toggle('on', on);
-      b.setAttribute('aria-pressed', on ? 'true' : 'false');
-    });
-    var cur = $('#flv-bubble-current');
-    if (cur) cur.textContent = bubbleMeta(design).icon + ' ' + bubbleMeta(design).label;
     if (opts.persist !== false) storeBubble(design, matchId, opts.storeGlobal !== false);
     if (!opts.silent) {
       var detail = { design: design, previous: previous, match_id: matchId,
@@ -401,63 +379,6 @@
     return design;
   }
   function getBubbleDesign() { return bubbleState.design; }
-  function bubblePickerHtml(design) {
-    var opts = BUBBLE_DESIGNS.map(function (d) {
-      return '<button type="button" class="flv-bubble-opt' + (d.id === design ? ' on' : '') +
-        '" data-bubble-option="' + d.id + '" aria-pressed="' + (d.id === design) +
-        '" aria-label="Design ' + d.label + '">' +
-        '<span class="tick" aria-hidden="true">✓</span>' +
-        '<span class="flv-bubble-opt-preview">' +
-        '<span class="flv-msg" data-bubble-design="' + d.id + '">Hallo!</span>' +
-        '<span class="flv-msg me" data-bubble-design="' + d.id + '">Hi! ✨</span></span>' +
-        '<span class="lbl">' + d.icon + ' ' + d.label + '</span></button>';
-    }).join('');
-    return '<button type="button" class="flv-bubble-bar" id="flv-bubble-btn" ' +
-      'aria-expanded="false" aria-controls="flv-bubble-picker">🎨 Nachrichten-Design: ' +
-      '<b id="flv-bubble-current">' + bubbleMeta(design).icon + ' ' + bubbleMeta(design).label +
-      '</b><span class="chev" id="flv-bubble-chev" aria-hidden="true">▾</span></button>' +
-      '<div class="flv-bubble-picker" id="flv-bubble-picker" role="group" ' +
-      'aria-label="Nachrichten-Design wählen" hidden>' +
-      '<div class="flv-bubble-head"><b>Blasen-Design</b>' +
-      '<button type="button" class="flv-bubble-close" id="flv-bubble-close" ' +
-      'aria-label="Design-Auswahl schließen">✕</button></div>' +
-      '<div class="flv-chat flv-bubble-preview" id="flv-bubble-preview" ' +
-      'data-bubble-design="' + design + '">' +
-      '<div class="flv-msg" data-bubble-design="' + design + '">Hey! 👋</div>' +
-      '<div class="flv-msg me" data-bubble-design="' + design + '">So sehen deine Nachrichten aus ✨</div></div>' +
-      '<p class="flv-bubble-note">So sieht es aus – gilt für alle deine Chats, aber nur für Nachrichten nach dem Speichern.</p>' +
-      '<div class="flv-bubble-grid">' + opts + '</div></div>';
-  }
-  function bindBubblePicker(matchId) {
-    var btn = $('#flv-bubble-btn'), picker = $('#flv-bubble-picker');
-    if (!btn || !picker) return;
-    var setOpen = function (open) {
-      picker.hidden = !open;
-      btn.setAttribute('aria-expanded', open ? 'true' : 'false');
-      $('#flv-bubble-chev').textContent = open ? '▴' : '▾';
-      if (open) navPush('bubble', 'inbox', function () {
-        setOpen(false); btn.focus();
-      }, function () {
-        return document.contains(picker) && !picker.hidden;
-      });
-      else navRemove('bubble');
-    };
-    btn.addEventListener('click', function () { setOpen(picker.hidden); });
-    $('#flv-bubble-close').addEventListener('click', function () {
-      setOpen(false); btn.focus();
-    });
-    picker.addEventListener('keydown', function (ev) {
-      if (ev.key === 'Escape') { ev.stopPropagation(); setOpen(false); btn.focus(); }
-    });
-    picker.querySelectorAll('[data-bubble-option]').forEach(function (b) {
-      b.addEventListener('click', function () {
-        var id = setBubbleDesign(b.getAttribute('data-bubble-option'),
-          { matchId: matchId, source: 'picker' });
-        toast(bubbleMeta(id).icon + ' ' + bubbleMeta(id).label + '-Design gewählt'); /* 87 (4155): Server-Speicherung erst nach Echo, Fehler meldet sich */
-      });
-    });
-  }
-
   /* Snapshot 64 (1811): Profilbild-Einrichtung per Deep-Link leicht
      auffindbar (Onboarding): profile/index.html#avatar bzw.
      ?view=profile&section=avatar (auch profilbild/banner/edit/
@@ -1434,6 +1355,7 @@
         var loadList = function () {
           return api('/comments/voice?target_type=video&target_id=' + vid)
             .then(function (r) {
+              if (!echoOk(r)) throw new Error('Sprach-Kommentare konnten nicht geladen werden.'); /* 4651 */
               var arr = r && (Array.isArray(r.comments) ? r.comments
                 : Array.isArray(r.voice_comments) ? r.voice_comments
                 : Array.isArray(r.items) ? r.items : null);
@@ -1611,7 +1533,7 @@
     };
     if (tab === 'youtube') {
       api('/youtube/saved').then(function (r) {
-        if (!r || !Array.isArray(r.saved)) {
+        if (!echoOk(r) || !Array.isArray(r.saved)) { /* 4651 */
           throw new Error('Gemerkt-Liste konnte nicht geladen werden.');
         }
         var seenYt = {};
@@ -1671,7 +1593,7 @@
     api('/me/profile-videos?tab=' + apiTab).then(function (r) {
       /* Snapshot 55 (KI7): fehlende Liste ist ein Fehler, kein leeres
          Profil - sonst Fake-"Noch keine Beiträge". */
-      if (!r || !Array.isArray(r.videos)) {
+      if (!echoOk(r) || !Array.isArray(r.videos)) { /* 4651 */
         throw new Error('Beiträge konnten nicht geladen werden.');
       }
       var videos = arrOf(r.videos);
@@ -2235,6 +2157,12 @@
       api('/me/subscriptions').catch(function () { return null; })
     ]).then(function (r) {
       if (mySeq !== profileSeq) return;
+      /* 4651: Profilkopf nur mit ok-Echo ohne Widerspruch;
+         Details/Stats mit Fremdkonto/Widerspruch = unbekannt. */
+      if (!r[0] || r[0].ok !== true ||
+          !echoNoContradiction(r[0], ['ok'])) {
+        throw new Error('Profil konnte nicht geladen werden. Bitte erneut versuchen.');
+      }
       var me = r[0].user || {};
       if (!strVal(me.username).trim()) throw new Error('Profil konnte nicht geladen werden. Bitte erneut versuchen.');
       /* Snapshot 66 (2065): Konto-Wechsel in derselben Ansicht -
@@ -2263,9 +2191,15 @@
       /* Snapshot 55 (KI7): erst nach pv-Zuweisung merken, sonst bleibt
          state.profileView undefined und die Stadt/Dating-Warnung in den
          Einstellungen (dating_visible) feuert nie. */
-      state.me = me; state.profileView = pv;
+      state.me = me;
+      if (p && (!r[1] || r[1].ok !== true || echoForeignAccount(r[1]) ||
+          !echoNoContradiction(r[1], ['ok']))) p = null; /* 4651 */
+      pv = p || {};
+      state.profileView = pv;
       state.lastProfile = p; /* 1811: null = Details fehlgeschlagen */
-      var st = (r[2] && r[2].stats) || null;
+      var st = (r[2] && r[2].ok === true && !echoForeignAccount(r[2]) &&
+        echoNoContradiction(r[2], ['ok']) && r[2].stats &&
+        typeof r[2].stats === 'object') ? r[2].stats : null; /* 4651 */
       var num = function (v) { var n = st ? intVal(v) : null; return n != null && n >= 0 ? n.toLocaleString('de-DE') : '–'; }; /* Snapshot 62 (1663) */
       var showCity = optInFlag([pv, me], 'show_city'); /* 3261 */
       var cityName = safeCityName(pv.city) || safeCityName(me.city); /* 3361 */
@@ -3038,7 +2972,7 @@
      fremdes Echo heisst unbekannt (null), nie 'Basis' geraten.
      Aktiv nur true/1, nicht abgelaufen, bekanntes Premium-Item. */
   function planStateFromSubs(r) {
-    if (!r || !Array.isArray(r.premium) || echoForeignAccount(r) ||
+    if (!r || r.ok !== true || !Array.isArray(r.premium) || echoForeignAccount(r) ||
         !echoNoContradiction(r, ['ok'])) return null;
     var until = null, active = false;
     arrOf(r.premium).forEach(function (x) {
@@ -3981,7 +3915,7 @@
                     (sentDir === 'coins_to_diamonds'
                       ? sentGot : -sentAmt)));
             });
-          if (echoForeignAccount(r) ||
+          if (r.ok !== true || echoForeignAccount(r) ||
               !echoNoContradiction(r, ['ok']) ||
               !exEchoOk || !exWrapOk ||
               !walletEchoOk(r.wallet) || !walletEchoConsistent(r) ||
@@ -4052,8 +3986,8 @@
       if (echoForeignAccount(r)) {
         throw new Error('Wallet konnte nicht geladen werden.');
       }
-      if (walletObj(r.wallet) && walletEchoConsistent(r)) {
-        renderWallet(r.wallet);
+      if (echoOk(r) && walletObj(r.wallet) && walletEchoConsistent(r)) {
+        renderWallet(r.wallet); /* 4657 */
       }
       else throw new Error('Wallet konnte nicht geladen werden.');
     }).catch(function (e) {
@@ -5002,7 +4936,7 @@
                    (w.inventory === undefined ||
                     invListOk(w.inventory)));
               });
-            if (echoForeignAccount(r) ||
+            if (r.ok !== true || echoForeignAccount(r) ||
                 !echoNoContradiction(r, ['ok']) ||
                 !walletEchoOk(r.wallet) ||
                 !walletEchoConsistent(r) ||
@@ -6490,6 +6424,15 @@
     var amt = $('#flv-admin-mode-toggle');
     if (amt && isMainAdminAccount(me)) {
       amt.addEventListener('change', function () {
+        /* 4658: Schalter nur MrFlammenfurz - auch beim Klick erneut
+           pruefen (Konto-Wechsel), sonst Karte sofort weg. */
+        if (!isMainAdminAccount(state.me)) {
+          var mc = document.getElementById('flv-admin-mode-card');
+          if (mc) mc.remove();
+          var ac2 = document.getElementById('flv-admin-card');
+          if (ac2) ac2.remove();
+          navPrune(); return;
+        }
         var want = amt.checked === true;
         amt.disabled = true;
         api('/me/admin-mode', { method: 'POST', body: { enabled: want } })
@@ -6594,8 +6537,8 @@
     api('/friends').then(function (r) {
       /* Snapshot 55 (KI7): fehlende Listen sind ein Ladefehler, keine
          echten 0 Follower/Gefolgt. Dubletten nur einmal zeigen. */
-      if (!r || !Array.isArray(r.friends) || !Array.isArray(r.followers) ||
-          !Array.isArray(r.following)) {
+      if (!echoOk(r) || !Array.isArray(r.friends) || !Array.isArray(r.followers) ||
+          !Array.isArray(r.following)) { /* 4652 */
         throw new Error('Follower/Gefolgt konnten nicht geladen werden.');
       }
       var dedupe = function (arr) {
@@ -6622,7 +6565,9 @@
       var seg = [['friends', 'Freunde'], ['followers', 'Follower'], ['following', 'Gefolgt']]
         .map(function (t) {
           return '<button data-ftab="' + t[0] + '" class="' + (tab === t[0] ? 'on' : '') + '">' +
-            t[1] + ' (' + lists[t[0]].length + (lists[t[0]].length >= 200 ? '+' : '') + ')</button>';
+            t[1] + ' (' + lists[t[0]].length +
+            (isTrunc(r) && lists[t[0]].length >= 200 ? '+' : '') +
+            ')</button>'; /* 4652: + nur bei echtem truncated */
         }).join('');
       ['friends', 'followers', 'following'].forEach(function (k) {
         lists[k] = lists[k].slice().sort(function (a, b) {
@@ -6641,7 +6586,7 @@
           : '<div class="flv-empty"><span class="big">👥</span>' +
             (tab === 'friends' ? 'Noch keine Freunde. Freunde sind Leute, die sich gegenseitig folgen.'
              : tab === 'followers' ? 'Noch keine Follower.' : 'Du folgst noch niemandem.') + '</div>') +
-        (lists[tab].length >= 200
+        (isTrunc(r) && lists[tab].length >= 200
           ? '<p class="flv-note">Es werden nur die ersten 200 gezeigt.</p>' : '') +
         '</div>';
       el.querySelectorAll('[data-ftab]').forEach(function (b) {
@@ -6679,15 +6624,20 @@
         timer = setTimeout(function () {
           api('/search?q=' + encodeURIComponent(q)).then(function (r2) {
             if (seq !== searchSeq) return;
-            if (!r2 || !Array.isArray(r2.users)) {
+            if (!echoOk(r2) || !Array.isArray(r2.users)) { /* 4652 */
               throw new Error('Suche konnte nicht geladen werden.');
             }
-            var users = arrOf(r2.users);
+            var seenSearch = {};
+            var users = arrOf(r2.users).filter(function (u) {
+              var uname = strVal(u.username).trim().toLowerCase();
+              if (!uname || seenSearch[uname]) return false;
+              seenSearch[uname] = true; return true;
+            });
             var box = $('#flv-f-results');
             box.innerHTML = '<div class="flv-card"><b>Suche</b>' + (users.length
               ? users.map(function (u) {
-                  return personRow(u, u.following_by_me ? true
-                    : u.requested_by_me ? 'requested' : false);
+                  return personRow(u, flagTrue(u.following_by_me) ? true
+                    : flagTrue(u.requested_by_me) ? 'requested' : false);
                 }).join('')
               : '<div class="flv-empty">Niemand gefunden.</div>') + '</div>';
             bindFollow(box, 'inplace');
@@ -6708,7 +6658,9 @@
     /* Nur Aktivitaet als gelesen markieren; ungelesene Match-Nachrichten
        bleiben im Badge stehen. */
     api('/me/activity/read', { method: 'POST', body: {} })
-      .then(function () { setUnread(chatUnread || 0); }).catch(function () {});
+      .then(function (r) { /* 4653: Badge nur nach ok-Echo senken */
+        if (echoOk(r)) setUnread(chatUnread || 0);
+      }).catch(function () {});
   }
   function loadInbox() {
     var el = $('#flv-view-inbox');
@@ -6719,44 +6671,67 @@
       api('/inbox').catch(function (e) { return { error: e, conversations: [] }; })
     ]).then(function (r) {
       var act = r[0], inbox = r[1];
+      /* 4653: Listen/Badge nur mit ok-Echo ohne Fremdkonto/
+         Widerspruch - sonst ehrlicher Fehler statt Fake-Liste. */
+      if (!act.error && (!echoOk(act) || !Array.isArray(act.activity))) {
+        act = { error: new Error('Aktivität konnte nicht geladen werden.') };
+      }
+      if (!inbox.error && (!echoOk(inbox) ||
+          !Array.isArray(inbox.conversations))) {
+        inbox = { error: new Error('Nachrichten konnten nicht geladen werden.'),
+          conversations: [] };
+      }
       if (act.error && inbox.error) return fail(el, act.error, 'inbox');
+      var unreadN = function (v) {
+        var n = intVal(v); return n != null && n >= 0 ? n : 0;
+      };
       var tab = state.inboxTab;
       if (tab === 'activity' && !act.error) {
-        setUnread(inbox.unread_total || 0);
-        markActivityRead(inbox.unread_total || 0);
+        setUnread(unreadN(inbox.unread_total));
+        markActivityRead(unreadN(inbox.unread_total));
       } else {
-        setUnread((act.unread || 0) + (inbox.unread_total || 0));
+        setUnread(unreadN(act.unread) + unreadN(inbox.unread_total));
       }
       var seg = '<div class="flv-seg">' +
         '<button data-itab="activity" class="' + (tab === 'activity' ? 'on' : '') + '">Aktivität</button>' +
         '<button data-itab="chats" class="' + (tab === 'chats' ? 'on' : '') + '">Nachrichten</button></div>';
       var body = '';
       if (tab === 'activity') {
-        var items = act.activity || [];
+        var items = arrOf(act.activity);
         if (act.error) body = empty('⚠️', act.error.message || 'Aktivität konnte nicht geladen werden.');
         else
         body = '<div class="flv-card">' + (items.length ? items.map(function (a) {
-          var req = a.type === 'follow_request'
+          var req = a.type === 'follow_request' && validId(a.user_id)
             ? '<div class="flv-row"><button class="flv-btn sm" data-req="accept" data-uid="' +
-              Number(a.user_id) + '">Annehmen</button><button class="flv-btn sm alt" data-req="decline" data-uid="' +
-              Number(a.user_id) + '">Ablehnen</button></div>' : '';
+              intVal(a.user_id) + '">Annehmen</button><button class="flv-btn sm alt" data-req="decline" data-uid="' +
+              intVal(a.user_id) + '">Ablehnen</button></div>' : '';
           return '<div class="flv-act">' + (a.avatar_url ? avatar(a, true)
             : '<span class="ic">' + (ACT_ICON[a.type] || '🔔') + '</span>') +
-            '<div class="tx">' + esc(a.text || '') + req + '</div><time>' + when(a.created_at) + '</time></div>';
+            '<div class="tx">' + esc(strVal(a.text)) + req + '</div><time>' + when(a.created_at) + '</time></div>';
         }).join('') : '<div class="flv-empty"><span class="big">📥</span>Noch keine Aktivität.</div>') + '</div>';
       } else {
-        var convs = inbox.conversations || [];
+        var seenConv = {};
+        var convs = arrOf(inbox.conversations).filter(function (c) {
+          if (!validId(c.match_id) || seenConv[intVal(c.match_id)] ||
+              !c.user || typeof c.user !== 'object' ||
+              !strVal(c.user.username).trim()) return false;
+          seenConv[intVal(c.match_id)] = true; return true;
+        }); /* 4653 */
         body = inbox.error
           ? (['dating_profile_required', 'dating_not_active', 'dating_location_required']
               .indexOf(inbox.error.code) >= 0
               ? empty('💘', 'Nachrichten gibt es nur mit aktivem Dating und nach einem Match.')
               : empty('⚠️', inbox.error.message || 'Nachrichten konnten nicht geladen werden.'))
           : '<div class="flv-card">' + (convs.length ? convs.map(function (c) {
-              return '<div class="flv-person" data-chat="' + Number(c.match_id) + '" style="cursor:pointer">' +
+              return '<div class="flv-person" data-chat="' + intVal(c.match_id) + '" style="cursor:pointer">' +
                 avatar(c.user, true) + '<div class="who"><b>' +
-                esc(c.user.display_name || c.user.username) + '</b><span>' +
-                esc(c.last_kind === 'voice' || c.last_voice ? '🎙️ Sprachnachricht' : (c.last_body || '💘 Match! Nimm die erste Sprachnachricht auf.')) + '</span></div>' +
-                (c.unread ? '<span class="flv-badge">' + Number(c.unread) + '</span>' : '') +
+                esc(strVal(c.user.display_name) || c.user.username) + '</b><span>' +
+                /* 4654: Dating nur Voice - alte Textvorschau nie zeigen */
+                esc(c.last_kind === 'voice' || flagTrue(c.last_voice)
+                  ? '🎙️ Sprachnachricht'
+                  : '💘 Match! Nimm die erste Sprachnachricht auf.') + '</span></div>' +
+                (unreadN(c.unread) ? '<span class="flv-badge">' +
+                  unreadN(c.unread) + '</span>' : '') +
                 '<time style="color:var(--mut);font-size:12px">' + when(c.last_at || c.matched_at) + '</time></div>';
             }).join('') : '<div class="flv-empty"><span class="big">💬</span>Noch keine Matches.</div>') + '</div>';
       }
@@ -6794,23 +6769,19 @@
       el.querySelectorAll('[data-chat]').forEach(function (row) {
         row.addEventListener('click', function () {
           var id = Number(row.getAttribute('data-chat'));
-          state.chat = (inbox.conversations || []).filter(function (c) {
-            return Number(c.match_id) === id; })[0] || { match_id: id, user: {} };
+          state.chat = arrOf(inbox.conversations).filter(function (c) {
+            return intVal(c.match_id) === id; })[0];
+          if (!state.chat) return; /* 4653: kein Chat ohne Match-Zeile */
           loadChat(el, state.chat);
         });
       });
     });
-  }
-  function chatMsgHtml(m) {
-    return '<div class="flv-msg' + (m.mine ? ' me' : '') + '" data-bubble-design="' +
-      bubbleId(m.bubble_design) + '" data-bubble-explicit="1">' + esc(m.body) + '</div>';
   }
   function stopChatPoll() {
     if (state.chatPoll) { clearInterval(state.chatPoll); state.chatPoll = null; }
   }
   function closeChat() {
     stopChatPoll(); state.chat = null;
-    navRemove('bubble');
     navRemove('chat');
     refresh('inbox');
   }
@@ -6827,13 +6798,17 @@
     if (id == null) return '';
     return '<div class="flv-msg flv-voice' + (m.mine ? ' me' : '') + '">' +
       '<span>🎙️ Sprachnachricht · ' + voiceDur(m.duration_ms) + '</span>' +
-      '<audio controls preload="none" src="/api/chat-rooms/match-voice/' + id +
+      '<audio controls preload="none" src="' + esc(API) + '/chat-rooms/match-voice/' + id +
       '/audio" aria-label="Sprachnachricht abspielen"></audio>' +
       (m.mine ? '<button type="button" class="flv-btn sm alt" data-voice-del="' +
         id + '">Löschen</button>' : '') + '</div>';
   }
   function bindVoiceRecorder(el, conv, reload) {
     var recBtn = $('#flv-voice-rec', el), timer = $('#flv-voice-timer', el);
+    /* 4654: erneutes Binden (aeltere Voice) bindet nur neue
+       Loesch-Knoepfe, Recorder/Senden nie doppelt. */
+    var alreadyBound = !!(recBtn && recBtn.getAttribute('data-voice-bound'));
+    if (recBtn) recBtn.setAttribute('data-voice-bound', '1');
     var preview = $('#flv-voice-preview', el);
     var rec = null, stream = null, chunks = [], started = 0, tickInt = null;
     var previewData = null;
@@ -6846,7 +6821,7 @@
       if (recBtn) recBtn.textContent = rec ? '⏹️ Aufnahme stoppen' : '🎙️ Aufnehmen';
       if (preview) preview.hidden = !previewData || !!rec;
     }
-    if (recBtn) recBtn.addEventListener('click', function () {
+    if (recBtn && !alreadyBound) recBtn.addEventListener('click', function () {
       if (rec) { try { rec.stop(); } catch (e) {} return; }
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia ||
           typeof MediaRecorder === 'undefined') {
@@ -6913,12 +6888,12 @@
         });
     });
     var discard = $('#flv-voice-discard', el);
-    if (discard) discard.addEventListener('click', function () {
+    if (discard && !alreadyBound) discard.addEventListener('click', function () {
       if (previewData) URL.revokeObjectURL(previewData.url);
       previewData = null; sync();
     });
     var send = $('#flv-voice-send', el);
-    if (send) send.addEventListener('click', function () {
+    if (send && !alreadyBound) send.addEventListener('click', function () {
       if (!previewData || send.disabled) return;
       send.disabled = true; send.textContent = 'Senden …';
       var pd = previewData;
@@ -6943,6 +6918,8 @@
       });
     });
     el.querySelectorAll('[data-voice-del]').forEach(function (b) {
+      if (b.getAttribute('data-voice-bound')) return;
+      b.setAttribute('data-voice-bound', '1');
       b.addEventListener('click', function () {
         if (!confirm('Sprachnachricht löschen? Sie wird für beide entfernt.')) return;
         b.disabled = true;
@@ -6954,163 +6931,167 @@
       });
     });
   }
+  /* Snapshot 92 (4654): Dating-Chat NUR Sprachnachricht.
+     Kein Textverlauf, kein /messages, kein Blasen-Design hier.
+     Liste nur mit ok-Echo, aeltere Voice per before_id/has_more,
+     gelesen nur ueber match-voice/read mit Echo. */
   function loadChat(el, conv) {
     stopChatPoll();
+    if (!validId(conv && conv.match_id)) {
+      state.chat = null; refresh('inbox'); return;
+    }
+    var matchId = intVal(conv.match_id);
     navPush('chat', 'inbox', closeChat, function () {
       return !!state.chat;
     });
     loading(el);
-    Promise.all([
-      api('/messages?match_id=' + Number(conv.match_id)),
-      api('/me/bubble-design').catch(function () { return null; }),
-      api('/chat-rooms/match-voice?match_id=' + Number(conv.match_id))
-        .catch(function () { return { voice_messages: [] }; })
-    ]).then(function (all) {
-      if (!state.chat || Number(state.chat.match_id) !== Number(conv.match_id)) return;
-      var r = all[0], saved = all[1];
-      var msgs = r.messages || [];
-      var voices = (all[2] && all[2].voice_messages) || [];
-      var merged = msgs.map(function (m) {
-        return { at: String(m.created_at || ''), html: chatMsgHtml(m) };
-      }).concat(voices.map(function (m) {
-        return { at: String(m.created_at || ''), html: voiceMsgHtml(m) };
-      })).sort(function (a, b) { return a.at < b.at ? -1 : a.at > b.at ? 1 : 0; });
-      var design = bubbleId((saved && saved.bubble_design) ||
-        readStoredBubble(Number(conv.match_id)) || bubbleState.design);
-      el.innerHTML =
-        '<div class="flv-card flv-chat-card" id="flv-chat-card" data-bubble-design="' + design + '">' +
-        '<div class="flv-person" style="border:0;padding:0">' +
-        '<button class="flv-btn sm alt" id="flv-chat-back">←</button>' + avatar(conv.user || {}, true) +
-        '<div class="who"><b>' + esc((conv.user || {}).display_name || (conv.user || {}).username || 'Chat') +
-        '</b><span>Match-Chat</span></div>' +
-        '<button class="flv-btn sm alt" id="flv-chat-report" title="Melden" aria-label="Melden">⚠️</button>' +
-        '<button class="flv-btn sm alt" id="flv-chat-block" title="Blockieren" aria-label="Blockieren">🚫</button>' +
-        '<button class="flv-btn sm alt" id="flv-chat-menu" title="Match aufheben" aria-label="Match aufheben">•••</button></div>' +
-        bubblePickerHtml(design) +
-        (msgs.length >= 50
-          ? '<div class="flv-row"><button class="flv-btn alt" id="flv-chat-older">Ältere Nachrichten laden</button></div>'
-          : '') +
-        '<p class="flv-note">🎙️ Im Dating geht nur Sprachnachricht – Text ist deaktiviert.' +
-        (msgs.length ? ' Alte Textnachrichten stehen nur noch zum Lesen im Verlauf.' : '') + '</p>' +
-        '<div class="flv-chat" id="flv-chat-list">' + (merged.length
-          ? merged.map(function (m) { return m.html; }).join('')
-          : '<div class="flv-empty">💘 Ihr habt ein Match! Noch keine Sprachnachricht – nimm die erste auf.</div>') + '</div>' +
-        '<div class="flv-voice-box"><button type="button" class="flv-btn" id="flv-voice-rec">🎙️ Aufnehmen</button>' +
-        '<span id="flv-voice-timer" hidden></span>' +
-        '<div id="flv-voice-preview" hidden><audio id="flv-voice-audio" controls preload="none"></audio>' +
-        '<span id="flv-voice-info"></span>' +
-        '<button type="button" class="flv-btn" id="flv-voice-send">🎙️ Senden</button>' +
-        '<button type="button" class="flv-btn alt" id="flv-voice-discard">Verwerfen</button></div></div></div>';
-      window.scrollTo(0, document.body.scrollHeight);
-      setBubbleDesign(design, { matchId: Number(conv.match_id), silent: true,
-                                storeGlobal: false, source: 'load' });
-      bindBubblePicker(Number(conv.match_id));
-      navPrune();
-      api('/messages/read', { method: 'POST', body: { match_id: Number(conv.match_id) } })
-        .then(function () {
-          var b = $('#flv-unread');
-          var cur = parseInt(b.textContent, 10) || 0;
-          setUnread(Math.max(0, cur - (Number(conv.unread) || 0)));
-          conv.unread = 0;
-        }).catch(function () {});
-      /* Neue Nachrichten des Matches live nachladen (nur anhaengen,
-         Eingabefeld bleibt stehen), nur bei sichtbarer Seite. */
-      bindVoiceRecorder(el, conv, function () { loadChat(el, conv); });
-      var knownVoice = {};
-      voices.forEach(function (m) { knownVoice[String(m.id)] = true; });
-      state.chatPoll = setInterval(function () {
-        if (document.visibilityState !== 'visible' || !state.chat ||
-            Number(state.chat.match_id) !== Number(conv.match_id)) return;
-        api('/chat-rooms/match-voice?match_id=' + Number(conv.match_id))
-          .then(function (rv) {
-            if (!state.chat || Number(state.chat.match_id) !== Number(conv.match_id)) return;
-            var freshV = ((rv && rv.voice_messages) || []).filter(function (m) {
-              return !knownVoice[String(m.id)]; });
-            /* Aufnahme/Vorschau nie per Poll wegwerfen. */
-            var busyVoice = $('#flv-voice-preview', el);
-            if (freshV.length && !(busyVoice && !busyVoice.hidden) &&
-                !($('#flv-voice-timer', el) &&
-                  !$('#flv-voice-timer', el).hidden)) loadChat(el, conv);
-          }).catch(function () {});
-        api('/messages?match_id=' + Number(conv.match_id)).then(function (r2) {
-          if (!state.chat || Number(state.chat.match_id) !== Number(conv.match_id)) return;
-          var known = {};
-          msgs.forEach(function (m) { known[String(m.id)] = true; });
-          var fresh = (r2.messages || []).filter(function (m) { return !known[String(m.id)]; });
-          if (!fresh.length) return;
-          msgs = msgs.concat(fresh);
-          var list = $('#flv-chat-list');
-          if (!list) return;
-          var emptyEl = list.querySelector('.flv-empty');
-          if (emptyEl) emptyEl.remove();
-          list.insertAdjacentHTML('beforeend', fresh.map(chatMsgHtml).join(''));
-          window.scrollTo(0, document.body.scrollHeight);
-          api('/messages/read', { method: 'POST', body: { match_id: Number(conv.match_id) } })
-            .catch(function () {});
-        }).catch(function () { /* naechster Poll versucht es erneut */ });
-      }, 5000);
-      var olderBtn = $('#flv-chat-older');
-      if (olderBtn) olderBtn.addEventListener('click', function () {
-        if (olderBtn.disabled || !msgs.length) return;
-        olderBtn.disabled = true; olderBtn.textContent = 'Lädt …';
-        api('/messages?match_id=' + Number(conv.match_id) +
-            '&before_id=' + Number(msgs[0].id))
-          .then(function (r2) {
-            var older = r2.messages || [];
-            if (!older.length) { olderBtn.remove(); return; }
-            msgs = older.concat(msgs);
-            var list = $('#flv-chat-list');
-            var y = window.scrollY, h = document.body.scrollHeight;
-            list.insertAdjacentHTML('afterbegin', older.map(chatMsgHtml).join(''));
-            window.scrollTo(0, y + (document.body.scrollHeight - h));
-            if (older.length < 50) olderBtn.remove();
-            else { olderBtn.disabled = false; olderBtn.textContent = 'Ältere Nachrichten laden'; }
-          }).catch(function (e) {
-            olderBtn.disabled = false; olderBtn.textContent = 'Ältere Nachrichten laden';
-            toast(e.message);
-          });
-      });
-      $('#flv-chat-back').addEventListener('click', closeChat);
-      $('#flv-chat-menu').addEventListener('click', function () {
-        if (confirm('Match aufheben? Der Chat wird geschlossen.')) {
-          api('/unmatch', { method: 'POST', body: { match_id: Number(conv.match_id) } })
-            .then(function (r) {
-              if (!echoOk(r)) throw new Error('Server hat das Aufheben nicht bestätigt.');
-              toast('Match aufgehoben.'); closeChat();
+    api('/chat-rooms/match-voice?match_id=' + matchId)
+      .then(function (r) {
+        if (!state.chat || intVal(state.chat.match_id) !== matchId) return;
+        if (!echoOk(r) || !Array.isArray(r.voice_messages)) {
+          throw new Error('Sprachnachrichten konnten nicht geladen werden.');
+        }
+        var seenVoice = {};
+        var voices = arrOf(r.voice_messages).filter(function (m) {
+          if (!validId(m.id) || seenVoice[intVal(m.id)]) return false;
+          seenVoice[intVal(m.id)] = true; return true;
+        });
+        var hasMore = flagTrue(r.has_more);
+        el.innerHTML =
+          '<div class="flv-card flv-chat-card" id="flv-chat-card">' +
+          '<div class="flv-person" style="border:0;padding:0">' +
+          '<button class="flv-btn sm alt" id="flv-chat-back">←</button>' +
+          avatar(conv.user || {}, true) +
+          '<div class="who"><b>' +
+          esc(strVal((conv.user || {}).display_name) ||
+            strVal((conv.user || {}).username) || 'Chat') +
+          '</b><span>Match-Chat · nur Sprachnachricht</span></div>' +
+          '<button class="flv-btn sm alt" id="flv-chat-report" title="Melden" aria-label="Melden">⚠️</button>' +
+          '<button class="flv-btn sm alt" id="flv-chat-block" title="Blockieren" aria-label="Blockieren">🚫</button>' +
+          '<button class="flv-btn sm alt" id="flv-chat-menu" title="Match aufheben" aria-label="Match aufheben">•••</button></div>' +
+          (hasMore && voices.length
+            ? '<div class="flv-row"><button class="flv-btn alt" id="flv-chat-older">Ältere Sprachnachrichten laden</button></div>'
+            : '') +
+          '<p class="flv-note">🎙️ Im Dating geht nur Sprachnachricht – Text ist deaktiviert.</p>' +
+          '<div class="flv-chat" id="flv-chat-list">' + (voices.length
+            ? voices.map(voiceMsgHtml).join('')
+            : '<div class="flv-empty">💘 Ihr habt ein Match! Noch keine Sprachnachricht – nimm die erste auf.</div>') + '</div>' +
+          '<div class="flv-voice-box"><button type="button" class="flv-btn" id="flv-voice-rec">🎙️ Aufnehmen</button>' +
+          '<span id="flv-voice-timer" hidden></span>' +
+          '<div id="flv-voice-preview" hidden><audio id="flv-voice-audio" controls preload="none"></audio>' +
+          '<span id="flv-voice-info"></span>' +
+          '<button type="button" class="flv-btn" id="flv-voice-send">🎙️ Senden</button>' +
+          '<button type="button" class="flv-btn alt" id="flv-voice-discard">Verwerfen</button></div></div></div>';
+        window.scrollTo(0, document.body.scrollHeight);
+        navPrune();
+        var markRead = function () {
+          api('/chat-rooms/match-voice/read',
+            { method: 'POST', body: { match_id: matchId } })
+            .then(function (rr) {
+              if (!echoOk(rr) || intVal(rr.marked_read) == null ||
+                  intVal(rr.marked_read) < 0) return;
+              var b = $('#flv-unread');
+              var cur = parseInt(b.textContent, 10) || 0;
+              var was = intVal(conv.unread);
+              setUnread(Math.max(0, cur -
+                (was != null && was > 0 ? was : intVal(rr.marked_read))));
+              conv.unread = 0;
+            }).catch(function () {});
+        };
+        markRead();
+        bindVoiceRecorder(el, conv, function () { loadChat(el, conv); });
+        var knownVoice = {};
+        voices.forEach(function (m) { knownVoice[intVal(m.id)] = true; });
+        state.chatPoll = setInterval(function () {
+          if (document.visibilityState !== 'visible' || !state.chat ||
+              intVal(state.chat.match_id) !== matchId) return;
+          api('/chat-rooms/match-voice?match_id=' + matchId)
+            .then(function (rv) {
+              if (!state.chat || intVal(state.chat.match_id) !== matchId) return;
+              if (!echoOk(rv) || !Array.isArray(rv.voice_messages)) return;
+              var freshV = arrOf(rv.voice_messages).filter(function (m) {
+                return validId(m.id) && !knownVoice[intVal(m.id)]; });
+              var busyVoice = $('#flv-voice-preview', el);
+              if (freshV.length && !(busyVoice && !busyVoice.hidden) &&
+                  !($('#flv-voice-timer', el) &&
+                    !$('#flv-voice-timer', el).hidden)) loadChat(el, conv);
+            }).catch(function () {});
+        }, 5000);
+        var olderBtn = $('#flv-chat-older');
+        if (olderBtn) olderBtn.addEventListener('click', function () {
+          if (olderBtn.disabled || !voices.length) return;
+          olderBtn.disabled = true; olderBtn.textContent = 'Lädt …';
+          api('/chat-rooms/match-voice?match_id=' + matchId +
+              '&before_id=' + intVal(voices[0].id))
+            .then(function (r2) {
+              if (!echoOk(r2) || !Array.isArray(r2.voice_messages)) {
+                throw new Error('Ältere Sprachnachrichten konnten nicht geladen werden.');
+              }
+              var seen2 = {};
+              voices.forEach(function (m) { seen2[intVal(m.id)] = true; });
+              var older = arrOf(r2.voice_messages).filter(function (m) {
+                return validId(m.id) && !seen2[intVal(m.id)]; });
+              if (!older.length) { olderBtn.remove(); return; }
+              voices = older.concat(voices);
+              var list = $('#flv-chat-list');
+              var y = window.scrollY, h = document.body.scrollHeight;
+              list.insertAdjacentHTML('afterbegin',
+                older.map(voiceMsgHtml).join(''));
+              window.scrollTo(0, y + (document.body.scrollHeight - h));
+              bindVoiceRecorder(el, conv, function () { loadChat(el, conv); });
+              if (!flagTrue(r2.has_more)) olderBtn.remove();
+              else { olderBtn.disabled = false;
+                olderBtn.textContent = 'Ältere Sprachnachrichten laden'; }
+            }).catch(function (e) {
+              olderBtn.disabled = false;
+              olderBtn.textContent = 'Ältere Sprachnachrichten laden';
+              toast(e.message);
+            });
+        });
+        $('#flv-chat-back').addEventListener('click', closeChat);
+        $('#flv-chat-menu').addEventListener('click', function () {
+          if (confirm('Match aufheben? Der Chat wird geschlossen.')) {
+            api('/unmatch', { method: 'POST', body: { match_id: matchId } })
+              .then(function (r2) {
+                if (!echoOk(r2)) throw new Error('Server hat das Aufheben nicht bestätigt.');
+                toast('Match aufgehoben.'); closeChat();
+              })
+              .catch(function (e) { toast(e.message); });
+          }
+        });
+        $('#flv-chat-report').addEventListener('click', function () {
+          var uid = validId((conv.user || {}).id)
+            ? intVal((conv.user || {}).id) : null;
+          if (!uid) return toast('Melden gerade nicht möglich.');
+          var reason = prompt('Warum meldest du diese Person?');
+          if (!reason) return;
+          api('/report', { method: 'POST', body: {
+            target_user_id: uid, reason: 'other',
+            details: reason.slice(0, 500), context: 'chat' } })
+            .then(function (r2) {
+              if (!echoOk(r2)) throw new Error('Server hat die Meldung nicht bestätigt.');
+              toast('Meldung gesendet. Danke.');
             })
             .catch(function (e) { toast(e.message); });
-        }
+        });
+        $('#flv-chat-block').addEventListener('click', function () {
+          var uid = validId((conv.user || {}).id)
+            ? intVal((conv.user || {}).id) : null;
+          if (!uid) return toast('Blockieren gerade nicht möglich.');
+          if (!confirm('Diese Person blockieren? Match und Chat enden.')) return;
+          api('/block', { method: 'POST', body: { target_user_id: uid } })
+            .then(function (r2) {
+              if (!echoOk(r2)) throw new Error('Server hat das Blockieren nicht bestätigt.');
+              toast('Blockiert.'); closeChat();
+            })
+            .catch(function (e) { toast(e.message); });
+        });
+      }).catch(function (e) {
+        if (!state.chat || intVal(state.chat.match_id) !== matchId) return;
+        stopChatPoll(); state.chat = null;
+        navRemove('chat');
+        fail(el, e, 'inbox');
       });
-      $('#flv-chat-report').addEventListener('click', function () {
-        var uid = Number((conv.user || {}).id || r.other_user_id);
-        if (!uid) return toast('Melden gerade nicht möglich.');
-        var reason = prompt('Warum meldest du diese Person?');
-        if (!reason) return;
-        api('/report', { method: 'POST', body: {
-          target_user_id: uid, reason: 'other', details: reason.slice(0, 500), context: 'chat' } })
-          .then(function (r) {
-            if (!echoOk(r)) throw new Error('Server hat die Meldung nicht bestätigt.');
-            toast('Meldung gesendet. Danke.');
-          })
-          .catch(function (e) { toast(e.message); });
-      });
-      $('#flv-chat-block').addEventListener('click', function () {
-        var uid = Number((conv.user || {}).id || r.other_user_id);
-        if (!uid) return toast('Blockieren gerade nicht möglich.');
-        if (!confirm('Diese Person blockieren? Match und Chat enden.')) return;
-        api('/block', { method: 'POST', body: { target_user_id: uid } })
-          .then(function (r) {
-            if (!echoOk(r)) throw new Error('Server hat das Blockieren nicht bestätigt.');
-            toast('Blockiert.'); closeChat();
-          })
-          .catch(function (e) { toast(e.message); });
-      });
-    }).catch(function (e) {
-      if (!state.chat || Number(state.chat.match_id) !== Number(conv.match_id)) return;
-      stopChatPoll(); state.chat = null;
-      navRemove('bubble'); navRemove('chat');
-      fail(el, e, 'inbox');
-    });
   }
 
   /* ---------- Dating ---------- */
@@ -7120,6 +7101,20 @@
     return !!(p && flagTrue(p.profile_created) &&
       flagTrue(p.dating_visible) && flagTrue(p.show_city) &&
       flagTrue(p.has_location));
+  }
+  /* Snapshot 92 (4655): Dating-Karten nur echt (gueltige ID,
+     Name, Alter 18-120 falls angegeben), Dubletten einmal. */
+  function datingCards(list) {
+    var seen = {};
+    return arrOf(list).filter(function (c) {
+      var id = validId(c.id) ? intVal(c.id)
+        : validId(c.user_id) ? intVal(c.user_id) : null;
+      var age = intVal(c.age);
+      if (!id || seen[id] || !strVal(c.username).trim() ||
+          (c.age !== undefined && c.age !== null &&
+           (age == null || age < 18 || age > 120))) return false;
+      seen[id] = true; c.id = id; return true;
+    });
   }
   /* Snapshot 78 (3263): Dating-Karte ohne genaue Daten -
      Stadt nur ohne ausdrueckliches Aus und nie als Adresse/
@@ -7148,7 +7143,11 @@
   function loadDating() {
     var el = $('#flv-view-dating'); loading(el);
     api('/dating/profile').then(function (r) {
-      state.dating = r.profile || {};
+      if (!echoOk(r) || !r.profile || typeof r.profile !== 'object' ||
+          Array.isArray(r.profile)) {
+        throw new Error('Dating konnte nicht geladen werden.');
+      } /* 4655 */
+      state.dating = r.profile;
       $('#flv-dating-tab').hidden = !flagTrue(state.dating.profile_created); /* Dating unsichtbar ohne eigenes Profil */
       if (!flagTrue(state.dating.profile_created)) return datingCreate(el, false);
       if (!datingActive(state.dating)) return datingCreate(el, true);
@@ -7349,8 +7348,12 @@
       api('/dating/likes').then(function (r) {
         btn.disabled = false; btn.textContent = '💘 Wer mag mich?';
         if (!echoOk(r)) throw new Error('Server hat das nicht bestätigt.');
-        var count = Number(r.count) || 0;
-        var countLabel = (r.truncated ? '50+' : String(count));
+        var countN = intVal(r.count);
+        if (countN == null || countN < 0) {
+          throw new Error('Server hat das nicht bestätigt.');
+        } /* 4656 */
+        var count = countN;
+        var countLabel = (flagTrue(r.truncated) ? '50+' : String(count));
         if (!flagTrue(r.premium)) {
           list.innerHTML = '<p class="flv-note">🔒 ' + (count
             ? countLabel + (count === 1 ? ' Person mag' : ' Personen mögen') +
@@ -7359,7 +7362,13 @@
             '</p>';
           return;
         }
-        var profiles = Array.isArray(r.profiles) ? r.profiles : [];
+        if (!Array.isArray(r.profiles)) {
+          throw new Error('Server hat das nicht bestätigt.');
+        }
+        var profiles = datingCards(r.profiles); /* 4656 */
+        if (profiles.length > count && !flagTrue(r.truncated)) {
+          count = profiles.length; countLabel = String(count);
+        }
         if (!profiles.length) {
           list.innerHTML = '<p class="flv-note">⭐ Premium aktiv. Noch mag dich niemand, zu dem du dich nicht schon entschieden hast.</p>';
           return;
@@ -7367,16 +7376,17 @@
         list.innerHTML = '<p class="flv-note">⭐ Premium: ' + countLabel +
           ' mögen dich. ❤️ zurück = Match, dann nur Sprachnachricht.</p>' +
           profiles.map(function (c) {
-            var meta = [intVal(c.age) != null ? intVal(c.age) + ' Jahre' : '',
+            var meta = [intVal(c.age) != null && intVal(c.age) >= 18 &&
+              intVal(c.age) <= 120 ? intVal(c.age) + ' Jahre' : '',
               datingCardCity(c) ? '📍 ' + datingCardCity(c) : '',
               datingCardDistance(c)].filter(Boolean).join(' · ');
             return '<div class="flv-person">' + avatar(c, true) +
               '<div class="who"><b>' + esc(c.display_name || c.username) +
               (flagTrue(c.super_like) ? ' 💘' : '') + '</b><span>' +
               esc(meta || ('@' + (c.username || ''))) + '</span></div>' +
-              '<button class="flv-btn sm" data-like-back="' + Number(c.id) +
+              '<button class="flv-btn sm" data-like-back="' + intVal(c.id) +
               '">❤️</button><button class="flv-btn sm alt" data-like-no="' +
-              Number(c.id) + '">✕</button></div>';
+              intVal(c.id) + '">✕</button></div>';
           }).join('');
         var decide = function (id, liked, b) {
           b.disabled = true;
@@ -7384,7 +7394,8 @@
             to_user_id: id, liked: liked, super_like: false } })
             .then(function (r2) {
               if (!echoOk(r2)) throw new Error('Server hat deine Entscheidung nicht bestätigt.');
-              toast(flagTrue(r2.matched) || validId(r2.match_id)
+              toast(flagTrue(r2.match) || flagTrue(r2.matched) ||
+                validId(r2.match_id)
                 ? '💘 Match! Sprachnachrichten gehen im Posteingang.'
                 : liked ? '❤️ Like gesendet.' : '✕ Weiter.');
               btn.click();
@@ -7441,7 +7452,10 @@
   function datingDiscover(el) {
     loading(el);
     api('/dating/discover').then(function (r) {
-      state.cards = r.profiles || []; state.cardIdx = 0;
+      if (!echoOk(r) || !Array.isArray(r.profiles)) {
+        throw new Error('Dating-Profile konnten nicht geladen werden.');
+      } /* 4655 */
+      state.cards = datingCards(r.profiles); state.cardIdx = 0;
       renderCard(el);
     }).catch(function (e) {
       if (e.code === 'dating_profile_required' || e.code === 'dating_not_active' ||
@@ -7891,7 +7905,9 @@
   /* ---------- Start: Dating nur mit eigenem Dating-Profil sichtbar ---------- */
   $('#flv-dating-tab').hidden = true;
   api('/dating/profile').then(function (r) {
-    state.dating = (r.profile && typeof r.profile === 'object') ? r.profile : {};
+    if (!echoOk(r)) return; /* 4655: Tab nur mit ok-Echo */
+    state.dating = (r.profile && typeof r.profile === 'object' &&
+      !Array.isArray(r.profile)) ? r.profile : {};
     /* Snapshot 66 (2061): nur echtes true/1 zeigt Dating - ein
        String 'false' ist kein selbst erstelltes Dating-Profil. */
     $('#flv-dating-tab').hidden = !flagTrue(state.dating.profile_created);
