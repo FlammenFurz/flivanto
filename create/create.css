@@ -140,7 +140,7 @@ input[type=range]{min-height:36px;accent-color:#ff2e7e}
    dunkel, Neon Pink/Blau, eigenes Design, keine kopierten Assets,
    keine Fake-Zahlen. Karten nur aus echten gemerkten Links. */
 .ytCard{margin:14px 0 4px;padding:12px;border-radius:22px;background:linear-gradient(165deg,#12071f,#070714 55%,#04121f);border:1px solid rgba(255,46,136,.35);box-shadow:0 0 0 1px rgba(0,207,255,.12),0 10px 34px rgba(255,46,136,.14)}
-.ytLogo{width:26px;height:19px;flex:0 0 auto;display:block}
+.ytLogo{width:28px;height:20px;/* 85 (3950): wie Home-Logo */flex:0 0 auto;display:block}
 .ytStage{position:relative;aspect-ratio:16/9;border-radius:18px;overflow:hidden;background:radial-gradient(420px 200px at 20% 0,rgba(255,46,136,.35),transparent),radial-gradient(420px 220px at 90% 100%,rgba(0,207,255,.30),transparent),#0a0618;border:1.5px solid transparent;background-clip:padding-box;box-shadow:0 0 0 1.5px rgba(255,46,136,.55),0 0 22px rgba(124,58,237,.35)}
 .ytPlayer,.ytPlayer iframe,.ytThumb{position:absolute;inset:0;width:100%;height:100%;border:0;display:block}
 .ytThumb{object-fit:cover}
