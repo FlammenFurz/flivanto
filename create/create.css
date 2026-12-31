@@ -181,3 +181,29 @@ input[type=range]{min-height:36px;accent-color:#ff2e7e}
 
 .ytHead{display:flex;align-items:center;gap:8px;margin:0 0 10px;font-size:19px}
 .iconbtn.spacer{visibility:hidden}
+
+/* Snapshot 36 (KI3): YouTube-Detail - rotes Play-Zeichen wie bei
+   YouTube (rotes abgerundetes Rechteck, weisses Dreieck), bleibender
+   Hinweis fuer Verwarnung/Schluessel fehlt, Karten-Knoepfe, Verlauf. */
+.ytBigPlay{width:76px;height:54px;border-radius:16px;border:0;background:#ff0033;color:#fff;box-shadow:0 10px 30px rgba(255,0,51,.45)}
+.ytBigPlay span{font-size:26px;margin-left:4px}
+.ytBigPlay:active{transform:translate(-50%,-50%) scale(.95)}
+.ytCardPlay{background:#ff0033}
+.ytNotice{display:flex;gap:8px;align-items:flex-start;margin:10px 0;padding:11px 12px;border-radius:14px;background:rgba(255,176,32,.13);border:1px solid rgba(255,176,32,.55);color:#ffe1a1;font-size:13px;line-height:1.45}
+.ytNotice.err{background:rgba(255,46,62,.13);border-color:rgba(255,46,62,.6);color:#ffd7da}
+.ytNotice.info{background:rgba(0,207,255,.10);border-color:rgba(0,207,255,.45);color:#d6f4ff}
+.ytNotice p{margin:0;flex:1;overflow-wrap:anywhere}
+.ytNotice button{flex:0 0 auto;border:0;background:transparent;color:inherit;font-size:15px;cursor:pointer;padding:2px 4px;min-width:32px;min-height:32px}
+.ytGhostBtn{flex:0 0 auto;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.07);color:#fff;border-radius:14px;padding:12px 13px;font-weight:800;font-size:13px;cursor:pointer;min-height:48px}
+.ytBtn:disabled,.ytFilterBtn:disabled,.ytGhostBtn:disabled{opacity:.55;cursor:default}
+.ytCount{font-size:12px;color:#b9bcdf;font-weight:700}
+.ytResultsHead{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:8px 0}
+.ytResultsHead b{font-size:14px;overflow-wrap:anywhere}
+.ytResultsHead button{flex:0 0 auto;border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.07);color:#fff;border-radius:99px;padding:6px 12px;font-size:12px;font-weight:700;cursor:pointer;min-height:34px}
+.ytRecent{display:flex;gap:7px;flex-wrap:wrap;align-items:center;padding:2px 0 8px}
+.ytRecent span{font-size:11.5px;color:#b9bcdf}
+.ytRecent button{border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.05);color:#e6e8ff;border-radius:99px;padding:6px 11px;font-size:12px;cursor:pointer;min-height:32px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ytCardBtns button.saved{border-color:#ff2e88;background:rgba(255,46,136,.22)}
+#ytSaveBtn.saved{border-color:#ff2e88;background:rgba(255,46,136,.22)}
+.ytCardTitle{display:block;width:100%;text-align:left;border:0;background:transparent;color:#fff;padding:0;cursor:pointer;font:inherit}
+@media(max-width:380px){.ytBigPlay{width:66px;height:47px}.ytGhostBtn{padding:12px 10px}}
