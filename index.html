@@ -451,7 +451,7 @@ nav .ico img{width:24px;height:24px;border:0;border-radius:50%;
 <div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" aria-hidden="true"><div class="card"><h2 id="sheetTitle"></h2><div id="sheetBody"></div>
 <div class="actions"><button type="button" class="primary" id="sheetClose">Schließen</button></div></div></div>
 <script>
-const VERSION='2026.12.31-71';
+const VERSION='2026.12.31-72';
 const $=s=>document.querySelector(s);
 async function api(path,body){
  // Snapshot 47 (151): nie endlos haengen (Formular bliebe fuer immer
@@ -536,7 +536,7 @@ function openNewsAfterBoot(){
    bewusst KEIN Sentinel/Trap-Eintrag, der Root ist der erste
    Verlaufseintrag dieser Sitzung.
    Die Shell besitzt den Verlauf: Jeder sichtbare Schritt ist ein
-   eigener history-Eintrag mit {flv:71,gen,id,kind}:
+   eigener history-Eintrag mit {flv:72,gen,id,kind}:
      root  = Start (Gate ohne Formular) oder Home (App-Root)
      form  = Registrierung/Anmeldung (je Wechsel ein Schritt)
      tab   = Reiter-/Bereichswechsel inkl. Unterseiten der Shell
@@ -620,7 +620,7 @@ function scheduleSubviewReopen(entry){
   }catch(e){}},600);
  pendingSubviewReopen=p}
 let navIndex=0,navNextId=1,navApplying=false,navResetting=false,
- navPendingAfterPop=null,navPendingTarget=-1,navStaleSkips=0,pendingSubview=null,
+ navPendingAfterPop=null,navPendingTarget=-1,pendingSubview=null,
  navCurrentSrc='feed/index.html',lastShellNavAt=0,navUiBackPending=false,
  navUiBackTimer=null;
 /* Snapshot 73 (2701, KI1): Doppel-Tipp auf Schliessen/Zurueck in
@@ -649,7 +649,7 @@ function navUiBack(){
  navPopTo(navIndex-1,()=>{});
  return true}
 function navTop(){return navStack[navIndex]}
-function navStateOf(e){return{flv:71,gen:NAV_GEN,id:e.id,kind:e.kind}}
+function navStateOf(e){return{flv:72,gen:NAV_GEN,id:e.id,kind:e.kind}}
 function navCleanUrl(){return location.pathname+location.search}
 function navPush(entry,opts){
  entry=entry||{};entry.id=navNextId++;
@@ -981,8 +981,9 @@ addEventListener('message',e=>{
   if(!appVisible||$('#authAnim').classList.contains('on')){
    pendingNews=true;if(fromHash)history.back();return}
   if(fromHash&&navTop().kind==='sheet'&&navTop().sheetKind==='news'){
+   if(navTop().fromFeedHash)return;
    history.back();return}
-  openNews({fromHash:fromHash});return}
+  openNews({fromHash:fromHash,fromFeed:true});return}
  if(!appVisible&&e.data!=='flivanto:session-expired')return;
  /* 75 (2901): Live-Vollbild/YT-Start waehrend Start/Willkommen
     ignorieren (wie Bereichs-Navigation 2809) – sonst Vollbild
@@ -1159,14 +1160,15 @@ async function boot(afterLogin,loginUser){
   // Pfad + Antwort-Pruefung, bewusst ohne sichtbare Beschriftung.
   const defs=[
    ['/api/health',d=>d&&d.db===true],
-   ['/api/me',d=>d&&d.user&&d.user.username],
-   ['/api/me/moderation',d=>Array.isArray(d.warnings)],
-   ['/api/wallet',d=>d.wallet&&Number.isFinite(Number(d.wallet.coins))
-     &&Number.isFinite(Number(d.wallet.diamonds))],
-   ['/api/live',d=>Array.isArray(d.live)],
-   ['/api/youtube/saved',d=>Array.isArray(d.saved)],
-   ['/api/chat-rooms',d=>Array.isArray(d.rooms)],
-   ['/api/me/profile',d=>d.profile&&typeof d.profile==='object']];
+   ['/api/me',d=>d&&d.user&&typeof d.user.username==='string'&&!!d.user.username],
+   ['/api/me/moderation',d=>!!d&&Array.isArray(d.warnings)],
+   ['/api/wallet',d=>!!d&&!!d.wallet
+     &&typeof d.wallet.coins==='number'&&Number.isFinite(d.wallet.coins)
+     &&typeof d.wallet.diamonds==='number'&&Number.isFinite(d.wallet.diamonds)],
+   ['/api/live',d=>!!d&&Array.isArray(d.live)],
+   ['/api/youtube/saved',d=>!!d&&Array.isArray(d.saved)],
+   ['/api/chat-rooms',d=>!!d&&Array.isArray(d.rooms)],
+   ['/api/me/profile',d=>!!d&&!!d.profile&&typeof d.profile==='object'&&!Array.isArray(d.profile)]];
   let done=0,errors=0,authLost=false,unseenWarning=false,suspended=false,datingCreated=false,bootProfile=null;
   const progress=()=>{const pct=Math.round(done/defs.length*100);bar.style.width=pct+'%';bar.parentElement.setAttribute('aria-valuenow',String(pct))};
   progress();
@@ -1878,12 +1880,9 @@ addEventListener('popstate',e=>{
     zeigen. In einem Zug bis zum eigenen Root abraeumen, dann
     beendet das naechste Zurueck ehrlich (kein Trap, kein
     wiederbelebter alter Reiter). */
- if(!st||st.flv!==71||st.gen!==NAV_GEN){
-  if(navStaleSkips<100){navStaleSkips++;history.back()}
-  return}
- navStaleSkips=0;
+ if(!st||st.flv!==72||st.gen!==NAV_GEN){history.back();return}
  const target=navStack.findIndex(x=>x.id===st.id);
- if(target<0){if(navStaleSkips<100){navStaleSkips++;history.back()}return}
+ if(target<0){history.back();return}
  /* Snapshot 72 (KI1): Reset laeuft - Zwischen-/Bereichs-Eintraege
     ohne Zwischen-Anzeige weiter zurueck, erst am Ziel anwenden. */
  if(navPendingAfterPop&&target>navPendingTarget){
@@ -2039,6 +2038,10 @@ async function checkUpdate(restore){
 // Snapshot 41: News-Feed mit echten Updates, neueste zuerst.
 // Snapshot 45: Aufgaben 51-100, fuenf KIs.
 const NEWS=[
+ {date:'31.12.2026',version:'2026.12.31-72',title:'Aufgaben 3001–3100, alle 8 Spiele fehlerfrei, kein neues Spiel',
+  removed:['Kein neues Spiel – weiter genau 8 Spiele, erst laufen alle fehlerfrei','Versteckte Spiel-Geheimnisse aus altem Verlauf entfernt: Memory-, Mau-Mau- und Domino-Altstände verraten keine Karten oder Motive mehr','Fremde Admin-Flaggen geben nirgends mehr Admin-Rechte – Admin ist nur MrFlammenfurz','Bild-Vorschaubilder mit Standort-/Kamera-Daten werden abgelehnt und nicht ausgeliefert'],
+  added:['Ehrliche Mehr-Anzeigen bei Dating, Umgebung, Folge-Anfragen und Match-Nachrichten','Profil-Spielsymbole für Tic-Tac-Toe und Kniffel jetzt überall gleich'],
+  fixed:['Alle 8 Spiele komplett durchgespielt: Mensch, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory, Quiz – Bot Tim/Lisa normal, Spieler kann Bot-Platz übernehmen, Spielfeld genau angepasst, Bildschirm bleibt beim Ziehen fest, Würfeln erst nach Zugende','Start/Home: Handy-Zurück bleibt nie mehr hängen, News aus dem Feed bleibt offen, Emoji-Namen zeigen richtig, Update-Offline-Seite richtig','Live: Wer weg oder Zuschauer ist, spielt nicht weiter mit, Gastplätze werden beim Annehmen sofort reserviert, laufendes Spiel wird nicht mehr heimlich ersetzt, 71 Geschenke nur im Live, YouTube stoppt bei Live','YouTube bleibt in Flivanto, läuft beim Reiterwechsel weiter ohne Doppelton, Suche ohne Schlüssel ehrlich, Link und Merken gehen','Chat/Dating: Block, Sperren und Deaktivierung gelten echt, Standort-Löschen nur mit Dating-Profil, Koordinaten nie gezeigt, Bilder ohne Standort-Daten','Profil/Wallet: Bild-Erfolg nur mit echtem Prüfsummen-Echo, Guthaben wird nie gesenkt, nur Überschuss über dem Mindeststand ausgebbar, Geschenke nur im Live, Admin nur MrFlammenfurz','Backend/Moderation: Grundschul-, TikTok-/Threema-, Diamanten- und Verleugnungs-Tricks erkannt, Doku, Nachrichten, Gesundheit und Hardtekk frei, CSAM sofort permanent, Haupt-Admin nie gesperrt','Nur Ich bin kein Roboter, keine Beispiel-Videos, kein Upload']},
  {date:'31.12.2026',version:'2026.12.31-71',title:'Aufgaben 2901–3000, alle 8 Spiele fehlerfrei, kein neues Spiel',
   removed:['Kein neues Spiel – weiter genau 8 Spiele, erst laufen alle fehlerfrei','Admin-Rechte für fremde Konten entfernt – Admin ist nur MrFlammenfurz, fremde Admin-Flaggen geben höchstens Moderator','Tote Schiffe-versenken-Reste im Live entfernt','Fake-Erfolge und Bild-Metadaten-Verstecke entfernt'],
   added:['Revanche-Knopf im Spielfeld jetzt bei allen 8 Spielen','Ehrliche Mehr-Listen bei Nutzer-Suche und Einladungen'],
@@ -2215,6 +2218,7 @@ function openNews(opts){opts=opts||{};
      ihn als News-Schritt uebernehmen statt noch einen zu
      legen (sonst toter Zurueck-Schritt auf denselben Reiter). */
   navPush({kind:'sheet',area:'app',sheetKind:'news',
+   fromFeedHash:!!opts.fromFeed,
    underDrawer:$('#drawer').classList.contains('on'),
    returnFocus:document.activeElement},{reuseEntry:true});
   renderNews();return}

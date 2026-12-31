@@ -1,5 +1,5 @@
 // Flivanto Selbst-Aktualisierung: Version bei jedem Release erhöhen.
-const VERSION='2026.12.31-71';
+const VERSION='2026.12.31-72';
 const CACHE='flivanto-'+VERSION;
 const CORE=['/','/index.html','/manifest.webmanifest'];
 self.addEventListener('install',e=>{
@@ -57,14 +57,16 @@ self.addEventListener('fetch',e=>{
        Seite zeigen statt Fehler-Seite, wenn es eine gibt. */
     if(!r.ok&&e.request.mode==='navigate'
        &&u.origin===self.location.origin){
-      const hit=await caches.match(e.request)
-        ||await caches.match('/index.html')
-        ||await caches.match('/');
+      const hit=await caches.match(e.request,{ignoreSearch:true})
+        ||((u.pathname==='/'||u.pathname==='/index.html')
+          ?await caches.match('/index.html')||await caches.match('/')
+          :null);
       if(hit)return hit;
     }
     return r;
   }).catch(async()=>{
-    const hit=await caches.match(e.request);
+    const hit=await caches.match(e.request,
+      e.request.mode==='navigate'?{ignoreSearch:true}:undefined);
     if(hit)return hit;
     // Offline ohne Cache: nur die Shell selbst aus dem Cache, keine
     // Shell in einem Unterbereich verschachteln; sonst ehrlich 503.
