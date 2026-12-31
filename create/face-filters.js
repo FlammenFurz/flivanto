@@ -852,14 +852,15 @@
     '.ff-picker{display:block;max-width:100%}',
     /* Nur kleine Symbole in einer wischbaren Leiste, keine Namen/Texte
        darunter (Name nur in aria-label/title), aktiver Filter mit Ring. */
-    '.ff-row{display:flex;gap:2px;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;padding:7px 6px 5px;scroll-snap-type:x proximity;scrollbar-width:none;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;background:linear-gradient(135deg,rgba(255,46,136,.10),rgba(124,58,237,.10) 55%,rgba(0,207,255,.10));border:1px solid rgba(255,255,255,.14);border-radius:18px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);mask-image:linear-gradient(90deg,transparent,#000 14px,#000 calc(100% - 14px),transparent);-webkit-mask-image:linear-gradient(90deg,transparent,#000 14px,#000 calc(100% - 14px),transparent)}',
+    '.ff-row{display:flex;gap:2px;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;padding:7px 6px 5px;scroll-snap-type:x proximity;scrollbar-width:none;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;background:linear-gradient(135deg,rgba(255,46,136,.10),rgba(124,58,237,.10) 55%,rgba(0,207,255,.10));border:0;box-shadow:0 0 22px rgba(124,58,237,.35);border-radius:18px; /* 87 (4188): kein Rand, nur Glow */backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);mask-image:linear-gradient(90deg,transparent,#000 14px,#000 calc(100% - 14px),transparent);-webkit-mask-image:linear-gradient(90deg,transparent,#000 14px,#000 calc(100% - 14px),transparent)}',
     '.ff-row::-webkit-scrollbar{display:none}',
-    '.ff-btn{flex:0 0 48px;width:48px;border:0;background:transparent;color:#fff;display:flex;flex-direction:column;align-items:center;gap:2px;cursor:pointer;padding:0;scroll-snap-align:start;-webkit-tap-highlight-color:transparent}',
-    '.ff-ico{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;border:2px solid rgba(255,255,255,.22);background:radial-gradient(circle at 35% 28%,rgba(255,255,255,.20),rgba(10,9,28,.66) 74%);box-shadow:inset 0 1px 0 rgba(255,255,255,.18);transition:transform .15s ease,border-color .15s ease,box-shadow .15s ease;overflow:hidden}',
+    '.ff-btn{flex:0 0 48px;width:48px;min-height:44px;justify-content:center; /* 87 (4188): Tippziel 44px */border:0;background:transparent;color:#fff;display:flex;flex-direction:column;align-items:center;gap:2px;cursor:pointer;padding:0;scroll-snap-align:start;-webkit-tap-highlight-color:transparent}',
+    '.ff-ico{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;border:0;background:radial-gradient(circle at 35% 28%,rgba(255,255,255,.20),rgba(10,9,28,.66) 74%);box-shadow:0 0 0 2px rgba(255,255,255,.22),inset 0 1px 0 rgba(255,255,255,.18);transition:transform .15s ease,border-color .15s ease,box-shadow .15s ease;overflow:hidden}',
     '.ff-ico svg{width:31px;height:31px;display:block}',
-    '.ff-btn:hover .ff-ico,.ff-btn:focus-visible .ff-ico{border-color:rgba(255,255,255,.65)}',
-    '.ff-btn:focus-visible{outline:2px solid #67e8f9;outline-offset:2px;border-radius:12px}',
-    '.ff-btn.active .ff-ico{border-color:transparent;background:linear-gradient(rgba(20,12,40,.88),rgba(20,12,40,.88)) padding-box,linear-gradient(135deg,#ff2e3e,#ff2e88,#7c3aed) border-box;box-shadow:0 0 0 2px rgba(255,46,136,.45),0 4px 14px rgba(255,46,136,.35);transform:translateY(-2px) scale(1.06)}',
+    '.ff-btn:hover .ff-ico{box-shadow:0 0 0 2px rgba(255,255,255,.65),0 0 16px rgba(0,207,255,.45)}',
+    '.ff-btn:focus-visible{outline:none;border-radius:12px}',
+    '.ff-btn:focus-visible .ff-ico{box-shadow:0 0 0 3px #67e8f9,0 0 20px rgba(0,207,255,.65)}', /* 87 (4188): Fokus-Glow */
+    '.ff-btn.active .ff-ico{background:radial-gradient(circle at 35% 28%,rgba(255,46,136,.35),rgba(20,12,40,.92) 74%);box-shadow:0 0 0 2px #ff2e88,0 0 18px rgba(255,46,136,.55);transform:translateY(-2px) scale(1.06)}',
     '@media (prefers-reduced-motion:reduce){.ff-ico{transition:none}.ff-overlay.ff-bob,.ff-overlay.ff-twinkle{animation:none}}',
   ].join('\n');
   function injectCss() {

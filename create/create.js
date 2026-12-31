@@ -5,25 +5,8 @@
    merken/teilen, Suche bleibt in Flivanto, ohne API-Schluessel ehrliche Meldung).
    Eigene Aufnahmen/Entwuerfe bleiben lokal (IndexedDB). */
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
-const FILTERS=[
- ['original','Original','none'],['schoenheit','Schönheit','brightness(1.08) contrast(1.03) saturate(1.12)'],
- ['glatt','Glatt','brightness(1.1) saturate(1.05) blur(.4px)'],['warm','Warm','sepia(.35) saturate(1.25) brightness(1.05)'],
- ['kalt','Kalt','hue-rotate(18deg) saturate(1.1) brightness(1.04)'],['vintage','Vintage','sepia(.6) contrast(.92) brightness(1.02)'],
- ['sw','Schwarz-Weiß','grayscale(1) contrast(1.1)'],['neon','Neon','saturate(1.9) contrast(1.2) hue-rotate(-12deg)'],
- ['rosa','Rosa','hue-rotate(-18deg) saturate(1.35) brightness(1.07)'],['blau','Blau','hue-rotate(28deg) saturate(1.3)'],
- ['gold','Gold','sepia(.5) saturate(1.6) brightness(1.08)'],['feuer','Feuer','sepia(.45) hue-rotate(-22deg) saturate(1.8)'],
- ['herz','Herz','saturate(1.45) brightness(1.08)'],['sterne','Sterne','brightness(1.12) contrast(1.12) saturate(1.2)'],
- ['glitzer','Glitzer','brightness(1.16) saturate(1.35) contrast(1.06)'],['regenbogen','Regenbogen','hue-rotate(45deg) saturate(1.7)'],
- ['nacht','Nacht','brightness(.82) contrast(1.18) saturate(1.1) hue-rotate(12deg)'],
- ['sonnenuntergang','Sonnenuntergang','sepia(.4) hue-rotate(-16deg) saturate(1.55) brightness(1.04)'],
- ['party','Party','saturate(1.8) contrast(1.15) hue-rotate(20deg)'],['comic','Comic','contrast(1.35) saturate(1.7)'],
- ['anime','Anime','brightness(1.13) saturate(1.55) contrast(1.08)'],['retro','Retro','sepia(.45) contrast(.95) saturate(1.15)'],
- ['film','Film','contrast(1.12) saturate(.88) brightness(.98)'],['weich','Weichzeichner','blur(1.2px) brightness(1.06)'],
- ['schaerfe','Schärfe','contrast(1.28) saturate(1.12)'],['kontrast','Kontrast','contrast(1.45)'],
- ['saettigung','Sättigung','saturate(2)']];
-const EFFECTS=[['none','Ohne',''],['hearts','💗 Herzen','💗'],['stars','⭐ Sterne','⭐'],['confetti','🎉 Konfetti','🎉'],['fire','🔥 Feuer','🔥'],['snow','❄️ Schnee','❄️'],['bubbles','🫧 Blasen','🫧'],['notes','🎵 Musik','🎵']];
-let state={effect:localStorage.getItem('flivantoEffect')||'none',filter:localStorage.getItem('flivantoFilter')||'original',stream:null,facing:'user',duration:60,speed:1,timer:0,
- recorder:null,chunks:[],blob:null,blobUrl:null,kind:null,draftId:null,fileName:'flivanto-video.webm',recStarted:0,recTimer:null,soundFile:null,timerIv:null,discardRec:false,afterSound:null,camGen:0,camStarting:false};
+let state={stream:null,facing:'user',duration:60,speed:1,timer:0,
+ recorder:null,chunks:[],blob:null,blobUrl:null,kind:null,draftId:null,fileName:'flivanto-video.webm',recStarted:0,recTimer:null,soundFile:null,timerIv:null,discardRec:false,camGen:0,camStarting:false};
 function toast(m){const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(t._h);t._h=setTimeout(()=>t.hidden=true,3400)}
 let currentView='hubView';
 function rawShow(id){currentView=id;
@@ -172,43 +155,7 @@ function show(id){
  if(backIdx>0&&backStack[backIdx]&&backStack[backIdx].view===prev
   &&backStack[backIdx-1].view===id){backConsumeTo(backIdx-1);return}
  backPush({view:id,res:ytResOpen,all:!!ytShowAll,q:''})}
-function filterCss(){return (FILTERS.find(f=>f[0]===state.filter)||FILTERS[0])[2]}
-function applyFilter(){const css=filterCss();['#camVideo','#editVideo','#editImg'].forEach(s=>{const e=$(s);if(e)e.style.filter=css});
- $$('.filter').forEach(b=>b.classList.toggle('active',b.dataset.f===state.filter))}
-function applyEffect(){const e=EFFECTS.find(x=>x[0]===state.effect)||EFFECTS[0];
- ['#fxLayer','#fxLayerEdit'].forEach(s=>{const l=$(s);if(!l)return;l.innerHTML='';
-  if(e[2])for(let i=0;i<18;i++){const sp=document.createElement('span');sp.textContent=e[2];
-   sp.style.left=(i*53%96)+'%';sp.style.animationDelay=(i%9*.35)+'s';sp.style.fontSize=(20+i%4*8)+'px';l.appendChild(sp)}});
- $$('.effect').forEach(b=>b.classList.toggle('active',b.dataset.e===state.effect))}
-function buildEffects(){['#effectBar','#effectBarCam','#effectBarEdit'].forEach(sel=>{const bar=$(sel);if(!bar)return;bar.innerHTML='';
- EFFECTS.forEach(([id,name])=>{const b=document.createElement('button');b.className='filter effect';b.dataset.e=id;b.textContent=name;
-  b.onclick=()=>{state.effect=id;localStorage.setItem('flivantoEffect',id);applyEffect();toast('Effekt: '+name)};bar.appendChild(b)})});applyEffect()}
-function buildFilters(){['#filterBar','#filterBarCam','#filterBarEdit'].forEach(sel=>{const bar=$(sel);bar.innerHTML='';
- FILTERS.forEach(([id,name])=>{const b=document.createElement('button');b.className='filter';b.dataset.f=id;
-  b.innerHTML='<i style="filter:'+FILTERS.find(f=>f[0]===id)[2]+'"></i>'+name;b.onclick=()=>{state.filter=id;localStorage.setItem('flivantoFilter',id);applyFilter();if(!$('#editView').hidden)adjust()};bar.appendChild(b)})});applyFilter()}
-
-/* ---------- Eigene Gesichtsfilter (face-filters.js) ----------
-   Erkennung/Zeichnen nur auf diesem Gerät, keine Gesichtsdaten
-   hochladen/speichern. Overlay in der Kamera-Vorschau (object-fit:contain
-   wie in create.css – Snapshot 27 KI4: vorher stand hier faelschlich
-   'cover', dadurch sass der Filter bei Nicht-9:16-Kameras daneben),
-   in Aufnahme und Foto wird der Filter ins Bild eingebaut.
-   Snapshot 28: Frontkamera-Vorschau gespiegelt wie ein Spiegel
-   (mirror folgt der Kamerawahl, Neigung kehrt sich korrekt um),
-   Aufnahme/Foto bleiben ungespiegelt wie andere dich sehen. */
-const faceCtrl=window.FlivantoFaceFilters?window.FlivantoFaceFilters.create({
- video:()=>$('#camVideo'),
- surfaces:[{parent:$('#cameraView .stage'),anchor:$('#cameraView .stage'),fit:'contain',mirror:()=>state.facing==='user',
-  visible:()=>!!state.stream&&!$('#cameraView').hidden}],
- onChange:(id,f)=>toast(id==='none'?'Gesichtsfilter aus.':'Gesichtsfilter: '+f.name)
-}):null;
-if(faceCtrl){faceCtrl.buildPicker($('#faceFilterPickerHub'));faceCtrl.buildPicker($('#faceFilterPickerCam'))}
-else $('#faceBtn').hidden=true; // ohne Modul kein toter Knopf
-$('#faceBtn').onclick=()=>{const el=$('#faceFilterPickerCam');el.hidden=!el.hidden;
- $('#faceBtn').classList.toggle('active',!el.hidden);
- $('#faceBtn').setAttribute('aria-expanded',String(!el.hidden));
- if(faceCtrl)faceCtrl.refresh()};
-
+/* 87 (Hats): entfernte Bereiche komplett weg, Kamera/YouTube bleiben. */
 /* ---------- Kamera: maximale Auflösung, maximaler Sound ---------- */
 /* Snapshot 28: maximal, aber ohne Crop-Zoom. Frueher 4320x7680
    gefordert - das kann Geraete in einen zugeschnittenen/zoomenden
@@ -235,7 +182,7 @@ function camMeta(){const v=$('#camVideo'),vt=state.stream&&state.stream.getVideo
   (as.sampleRate?` · ${(as.sampleRate/1000)} kHz${as.channelCount===2?' Stereo':' Mono'}`:' · ohne Ton')}
 async function startCamera(force){if(state.recorder&&state.recorder.state==='recording')return toast('Aufnahme läuft – erst stoppen.');
  if(state.camStarting)return toast('Kamera startet schon …');
- if(state.stream&&!force){show('cameraView');if(faceCtrl)faceCtrl.refresh();return}
+ if(state.stream&&!force){show('cameraView');return}
  stopTracks();show('cameraView');
  const gen=++state.camGen;state.camStarting=true;
  const portrait=!window.matchMedia||matchMedia('(orientation: portrait)').matches;
@@ -259,13 +206,16 @@ async function startCamera(force){if(state.recorder&&state.recorder.state==='rec
   return toast(lastErr&&(lastErr.name==='NotAllowedError'||lastErr.name==='SecurityError')
    ?'Kamera/Mikrofon nicht erlaubt. Bitte in den Einstellungen erlauben.'
    :'Keine Kamera gefunden. YouTube geht trotzdem im Erstellen-Bereich.')}
- const v=$('#camVideo');v.srcObject=state.stream;v.hidden=false;
+ syncFlashBtn(false);const v=$('#camVideo');v.srcObject=state.stream;v.hidden=false; // 87 (4187): neue Kamera = Blitz aus
  v.classList.toggle('mirror',state.facing==='user');
  const vt=state.stream.getVideoTracks()[0];if(vt)noCropZoom(vt);
- v.onloadedmetadata=()=>{fitStage(v);camMeta();if(faceCtrl)faceCtrl.refresh()};
- fitStage(v);camMeta();applyFilter();if(faceCtrl)faceCtrl.refresh()}
+ v.onloadedmetadata=()=>{fitStage(v);camMeta()};
+ fitStage(v);camMeta()}
 function stopTracks(){if(state.stream){state.stream.getTracks().forEach(t=>t.stop());state.stream=null}}
-function stopCamera(discard){state.camGen++;state.camStarting=false;
+function syncFlashBtn(on){const b=$('#flashBtn');if(!b)return; /* 87 (4187) */
+ if(on==null)b.removeAttribute('aria-pressed');else b.setAttribute('aria-pressed',String(!!on));
+ b.classList.toggle('active',!!on)}
+function stopCamera(discard){state.camGen++;state.camStarting=false;syncFlashBtn(false);
  clearInterval(state.timerIv);state.timerIv=null;
  if(discard)state.discardRec=true;
  if(state.recorder&&state.recorder.state!=='inactive')state.recorder.stop();
@@ -275,7 +225,7 @@ function stopCamera(discard){state.camGen++;state.camStarting=false;
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&!(state.recorder&&state.recorder.state==='recording'))stopCamera()});
 window.addEventListener('pagehide',()=>stopCamera(true));
 
-/* ---------- Aufnahme mit Filter (Canvas) + Ton ---------- */
+/* ---------- Aufnahme (Canvas) + Ton ---------- */
 function record(){if(state.recorder&&state.recorder.state==='recording')return stopRecord();
  if(state.duration==='photo')return takePhoto();
  if(state.duration==='text'){state.draftId=null;setBlob(null,'text');openEdit();return}
@@ -286,13 +236,8 @@ function record(){if(state.recorder&&state.recorder.state==='recording')return s
   c.width=v.videoWidth||720;c.height=v.videoHeight||1280;const ctx=c.getContext('2d');
   let drawing=true;
   const draw=()=>{if(!drawing||!state.recorder||state.recorder.state==='inactive')return;
-   ctx.filter=filterCss();ctx.drawImage(v,0,0,c.width,c.height);
-   ctx.filter='none';if(faceCtrl)faceCtrl.draw(ctx,c.width,c.height);
-   const fx=(EFFECTS.find(x=>x[0]===state.effect)||[])[2];
-   if(fx){ctx.filter='none';ctx.font=`${Math.round(c.width/12)}px system-ui`;
-    for(let i=0;i<14;i++){const x=(i*53%96)/100*c.width,y=c.height-((Date.now()/14+i*173)%(c.height+120));
-     ctx.fillText(fx,x,y)}}
-   const txt=$('#overlayText').textContent;if(txt){ctx.filter='none';ctx.fillStyle='#fff';ctx.textAlign='center';
+   ctx.drawImage(v,0,0,c.width,c.height);
+   const txt=$('#overlayText').textContent;if(txt){ctx.fillStyle='#fff';ctx.textAlign='center';
     ctx.font=`900 ${Math.round(c.width/14)}px system-ui`;ctx.shadowColor='#000';ctx.shadowBlur=14;
     ctx.fillText(txt,c.width/2,c.height-70)}
    if(v.requestVideoFrameCallback)v.requestVideoFrameCallback(draw);else requestAnimationFrame(draw)};
@@ -329,8 +274,7 @@ function stopRecord(){if(state.recorder&&state.recorder.state==='recording')stat
 function takePhoto(){const v=$('#camVideo');if(!state.stream)return startCamera();
  if(!v.videoWidth)return toast('Kamera lädt noch – kurz warten.');
  const c=document.createElement('canvas');c.width=v.videoWidth||720;c.height=v.videoHeight||1280;
- const ctx=c.getContext('2d');ctx.filter=filterCss();ctx.drawImage(v,0,0,c.width,c.height);
- ctx.filter='none';if(faceCtrl)faceCtrl.draw(ctx,c.width,c.height);
+ const ctx=c.getContext('2d');ctx.drawImage(v,0,0,c.width,c.height);
  c.toBlob(b=>{if(!b)return toast('Foto hat nicht geklappt.');state.draftId=null;setBlob(b,'image','flivanto-foto.jpg');openEdit()},'image/jpeg',.95)}
 function setBlob(blob,kind,name){state.blob=blob;state.kind=kind;if(name)state.fileName=name;
  if(state.blobUrl)URL.revokeObjectURL(state.blobUrl);state.blobUrl=blob?URL.createObjectURL(blob):null}
@@ -342,10 +286,9 @@ function openEdit(){stopTracks();const cv=$('#camVideo');if(cv)cv.srcObject=null
  if(state.kind==='video'&&state.blobUrl){v.src=state.blobUrl;v.playbackRate=state.speed;
   v.onloadedmetadata=()=>fitStage(v,'62dvh');fitStage(v,'62dvh')}
  if(state.kind==='image'&&state.blobUrl)img.src=state.blobUrl;
- $('#editOverlay').textContent=$('#textInput').value||$('#overlayText').textContent||'';applyFilter();adjust()}
+ $('#editOverlay').textContent=$('#textInput').value||$('#overlayText').textContent||'';adjust()}
 function adjust(){const b=$('#brightRange').value,c=$('#contrastRange').value,s=$('#satRange').value;
- const base=filterCss()==='none'?'':filterCss()+' ';
- ['#editVideo','#editImg'].forEach(sel=>{const e=$(sel);e.style.filter=`${base}brightness(${b}%) contrast(${c}%) saturate(${s}%)`})}
+ ['#editVideo','#editImg'].forEach(sel=>{const e=$(sel);if(e)e.style.filter=`brightness(${b}%) contrast(${c}%) saturate(${s}%)`})}
 ['brightRange','contrastRange','satRange'].forEach(id=>$('#'+id).addEventListener('input',adjust));
 $('#textInput').addEventListener('input',e=>{$('#editOverlay').textContent=e.target.value;$('#overlayText').textContent=e.target.value});
 
@@ -367,9 +310,8 @@ async function saveDraft(){if(!state.blob&&state.kind!=='text')return toast('Noc
  const d=await db();if(!state.draftId)state.draftId=Date.now();
  const item={id:state.draftId,blob:state.blob,kind:state.kind,name:state.fileName,
   desc:$('#descInput').value,text:$('#textInput').value,subs:$('#subsInput').value,
-  trimStart:$('#trimStart').value,trimEnd:$('#trimEnd').value,effect:state.effect,
+  trimStart:$('#trimStart').value,trimEnd:$('#trimEnd').value,
   soundName:state.soundFile?state.soundFile.name:'',sound:state.soundFile||null,
-  filter:state.filter,faceFilter:faceCtrl?faceCtrl.getFilter():'none',
   speed:state.speed,
   bright:$('#brightRange').value,contrast:$('#contrastRange').value,sat:$('#satRange').value,
   at:new Date().toISOString()};
@@ -385,17 +327,15 @@ async function listDrafts(){show('draftsView');
  const list=$('#draftList');list.innerHTML=items.length?'':'<p class="hint">Noch keine Entwürfe.</p>';
  items.forEach(it=>{const url=it.blob?URL.createObjectURL(it.blob):'';if(url)draftUrls.push(url);const row=document.createElement('div');row.className='draft';
   row.innerHTML=(it.kind==='image'?`<img src="${url}">`:it.kind==='video'?`<video src="${url}" muted playsinline></video>`:'<div style="width:44px;text-align:center;font-size:26px">✍️</div>')+
-   `<div><b></b><small>${new Date(it.at).toLocaleString('de-DE')} · ${it.blob?(it.blob.size/1048576).toFixed(1)+' MB':'Text'} · nur dieses Gerät${it.faceFilter&&it.faceFilter!=='none'?' · Gesichtsfilter':''}</small></div>`;
+   `<div><b></b><small>${new Date(it.at).toLocaleString('de-DE')} · ${it.blob?(it.blob.size/1048576).toFixed(1)+' MB':'Text'} · nur dieses Gerät</small></div>`;
   row.querySelector('b').textContent=it.desc||it.name;
   const open=document.createElement('button');open.className='ghost';open.style.width='auto';open.textContent='Öffnen';
-  open.onclick=()=>{setBlob(it.blob||null,it.kind,it.name);state.draftId=it.id;state.filter=it.filter||'original';
-   state.effect=it.effect||'none';state.soundFile=(it.sound&&/^audio\//.test(it.sound.type||'')&&!/\.(mp4|webm|mov|mkv|avi|m4v|3gp|3g2|flv|wmv|mpg|mpeg|ts|m2ts|mts|ogv|rm|rmvb|asf|vob|divx)$/i.test(it.sound.name||''))?it.sound:null; // 69: kein Video als Sound aus altem Entwurf
-   if(faceCtrl&&it.faceFilter)faceCtrl.setFilter(it.faceFilter);localStorage.setItem('flivantoFilter',state.filter);
+  open.onclick=()=>{setBlob(it.blob||null,it.kind,it.name);state.draftId=it.id;state.soundFile=(it.sound&&/^audio\//.test(it.sound.type||'')&&!/\.(mp4|webm|mov|mkv|avi|m4v|3gp|3g2|flv|wmv|mpg|mpeg|ts|m2ts|mts|ogv|rm|rmvb|asf|vob|divx)$/i.test(it.sound.name||''))?it.sound:null; // 69: kein Video als Sound aus altem Entwurf
    $('#descInput').value=it.desc||'';$('#textInput').value=it.text||'';$('#subsInput').value=it.subs||'';
    $('#trimStart').value=it.trimStart||'0';$('#trimEnd').value=it.trimEnd||'';
    state.speed=it.speed||1;
    $('#brightRange').value=it.bright||100;$('#contrastRange').value=it.contrast||100;$('#satRange').value=it.sat||100;
-   applyEffect();openEdit()};
+   openEdit()};
   const del=document.createElement('button');del.className='ghost';del.style.width='auto';del.textContent='Löschen';
   del.onclick=async()=>{if(!confirm('Entwurf wirklich löschen?'))return;const dd=await db();await new Promise(res=>{const tx=dd.transaction('drafts','readwrite');
    tx.objectStore('drafts').delete(it.id);tx.oncomplete=res;tx.onerror=res});if(state.draftId===it.id)state.draftId=null;listDrafts()};
@@ -1165,7 +1105,7 @@ function ytStartValue(t){const cap=v=>Number.isFinite(v)&&v>0?Math.min(Math.floo
  if(colon)return colon[1]!=null
   ?cap((+colon[1])*3600+(+colon[2])*60+(+colon[3]))
   :cap((+colon[4])*60+(+colon[5]));
- const m=str.match(/^(?:(\d+(?:\.\d+)?)h)?(?:(\d+(?:\.\d+)?)m)?(\d+(?:\.\d+)?)?(s)?$/); // 85 (3941)
+ const m=str.match(/^(?:(\d+(?:\.\d+)?)h)?(?:(\d+(?:\.\d+)?)m)?(\d+(?:\.\d+)?)?(s)?$/i); // 85 (3941) + 87 (4184): 1H2M3S
  if(!m||(!m[1]&&!m[2]&&!m[3]))return 0;
  // 67 (2141): t=1h30 meint 1 Std. 30 Min. (nackte Zahl nach h =
  // Minuten, wie t=1m30 nackt Sekunden meint) - vorher wurde daraus
@@ -1176,7 +1116,7 @@ function ytStartValue(t){const cap=v=>Number.isFinite(v)&&v>0?Math.min(Math.floo
    "von vorn" ist ein echter Sprung, kein fehlendes t=. Nur
    gueltige Werte zaehlen (t=abc ist keine Startzeit). */
 function ytStartExplicit(raw){const s=String(raw||'').trim().replace(/\s+/g,'').replace(/^\+/,''); // 82 (3645)
- return /^(?:\d{1,3}:[0-5]?\d:[0-5]?\d(?:\.\d+)?|\d{1,4}:[0-5]?\d(?:\.\d+)?|(?:\d+(?:\.\d+)?h)?(?:\d+(?:\.\d+)?m)?(?:\d+(?:\.\d+)?)?s?)$/.test(s) // 85 (3941)
+ return /^(?:\d{1,3}:[0-5]?\d:[0-5]?\d(?:\.\d+)?|\d{1,4}:[0-5]?\d(?:\.\d+)?|(?:\d+(?:\.\d+)?h)?(?:\d+(?:\.\d+)?m)?(?:\d+(?:\.\d+)?)?s?)$/i.test(s) // 85 (3941) + 87 (4184)
   &&/\d/.test(s)}
 function ytParseStartInfo(u){
  // Snapshot 47: auch 't=1:30' / 't=1:02:03' (so schreiben Menschen
@@ -1193,7 +1133,7 @@ function ytParseStartInfo(u){
  if(semi){let raw=semi[1];try{raw=decodeURIComponent(raw)}catch(e){}
   if(ytStartExplicit(raw))explicit=true;
   const v=ytStartValue(raw);if(v)return{start:v,explicit:true}}
- const h=String(u.hash||'').match(/(?:^|[&#;])t=([^&#;]+)/);
+ const h=String(u.hash||'').match(/(?:^|[&#;])t=([^&#;]+)/i); // 87 (4184): #T=
  if(!h)return{start:0,explicit};
  let raw=h[1];try{raw=decodeURIComponent(h[1])}catch(e){}
  if(ytStartExplicit(raw))explicit=true;
@@ -1209,13 +1149,13 @@ function ytParseLink(raw,depth){if(!raw||depth>4)return null;
  // navigiert; Fremd-Domains fallen weiter durch die Host-Pruefung.
  const t=String(raw).trim().slice(0,4000).replace(/&amp;/gi,'&')
   .replace(/[\u200b-\u200f\ufeff\u2060]/g,'')
-  .replace(/((?:[A-Za-z0-9-]+\.)*(?:youtube(?:-nocookie)?\.com|youtu\.be))\\/gi,'$1/')
+  .replace(/((?:[A-Za-z0-9-]+\.)*(?:youtube(?:-nocookie)?\.com|youtubekids\.com|youtu\.be))\\/gi,'$1/')
   .replace(/(https?:)\\\\/gi,'$1//');if(!t)return null; // 85 (3944): Zero-Width
  if(/^[A-Za-z0-9_-]{11}$/.test(t))return{id:t,start:0};
  const found=[];let m;
  const urlRe=/https?:\/\/[^\s<>"'()\[\]]+/gi;
  while((m=urlRe.exec(t)))found.push([m.index,m[0]]);
- const bareRe=/(?<![A-Za-z0-9.-])(?:(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com|youtu\.be))\/[^\s<>"'()\[\]]+/gi;
+ const bareRe=/(?<![A-Za-z0-9.-])(?:(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com|youtubekids\.com|youtu\.be))\/[^\s<>"'()\[\]]+/gi;
  while((m=bareRe.exec(t)))found.push([m.index,m[0]]);
  found.sort((a,b)=>a[0]-b[0]);
  const candidates=found.map(x=>x[1]);
@@ -1225,13 +1165,15 @@ function ytParseLink(raw,depth){if(!raw||depth>4)return null;
   return mm?mm[1]:null};
  const decSeg=v=>{try{return decodeURIComponent(v)}catch(e){return v}};
  const hashParam=(u,k)=>{const h=String(u.hash||'').replace(/^#/,'');
-  for(const part of h.split(/[&;]/)){const eq=part.indexOf('=');
+  for(let part of h.split(/[&;]/)){ /* 87 (4183): /tv#/watch?v=ID */
+   if(part.includes('?'))part=part.slice(part.lastIndexOf('?')+1);
+   const eq=part.indexOf('=');
    if(eq>0&&part.slice(0,eq).toLowerCase()===k){
     let v=part.slice(eq+1);try{v=decodeURIComponent(v)}catch(e){}return v}}return null};
  const segId=(segs,i)=>segs[i]!=null?idPrefix(decSeg(segs[i])):null;
  for(let cand of candidates){
   cand=cand.replace(/[)\].,!?…}»]+$/,'');
-  if(/^((?:[A-Za-z0-9-]+\.)*(youtube\.com|youtube-nocookie\.com|youtu\.be))\//i.test(cand))cand='https://'+cand;
+  if(/^((?:[A-Za-z0-9-]+\.)*(youtube\.com|youtube-nocookie\.com|youtubekids\.com|youtu\.be))\//i.test(cand))cand='https://'+cand;
   let u;try{u=new URL(cand)}catch(e){continue}
   const host=u.hostname.toLowerCase().replace(/\.$/,'');let id=null;
   const path=u.pathname.toLowerCase();
@@ -1243,8 +1185,9 @@ function ytParseLink(raw,depth){if(!raw||depth>4)return null;
     id=segId(segs,1);
    if(!id)id=idPrefix(u.searchParams.get('v')||u.searchParams.get('V')
     ||hashParam(u,'v')||'')}
-  else if(/(^|\.)youtube\.com$/.test(host)||/(^|\.)youtube-nocookie\.com$/.test(host)){
-   if(path==='/watch'||path==='/watch/')
+  else if(/(^|\.)youtube\.com$/.test(host)||/(^|\.)youtube-nocookie\.com$/.test(host)||/(^|\.)youtubekids\.com$/.test(host)){ /* 87 (4181): YouTube-Kids-Link oeffnet in Flivanto */
+   if(path==='/watch'||path==='/watch/'||path==='/tv'||path==='/tv/'
+    ||path==='/live_chat'||seg0==='tv') /* 87 (4183): TV-/Chat-Link */
     id=idPrefix(u.searchParams.get('v')||u.searchParams.get('V')
      ||hashParam(u,'v')||'');
    else if(path==='/attribution_link'){const inner=u.searchParams.get('u')||u.searchParams.get('U')||'';
@@ -1289,8 +1232,8 @@ function ytCanonical(id,start){const s=Math.min(Math.max(0,Math.floor(+start||0)
 function ytResultsQuery(raw,depth){let t=String(raw||'');
  /* 86 (4095): Ergebnisse-Link auch kodiert/Wrapper/Backslash -
     Begriff wird in Flivanto gesucht, nie extern geoeffnet. */
- t=t.replace(/((?:[A-Za-z0-9-]+\.)*(?:youtube(?:-nocookie)?\.com|youtu\.be))\\/gi,'$1/');
- if(!/(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com)\/results[?#]/i.test(t)){
+ t=t.replace(/((?:[A-Za-z0-9-]+\.)*(?:youtube(?:-nocookie)?\.com|youtubekids\.com|youtu\.be))\\/gi,'$1/');
+ if(!/(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com|youtubekids\.com)\/results[?#]/i.test(t)){
   if((depth||0)<3&&/%(?:2f|3a|3f|3d|25)/i.test(t)){
    try{const dec=decodeURIComponent(t);
     if(dec!==t)return ytResultsQuery(dec,(depth||0)+1)}catch(e){}}
@@ -1301,24 +1244,24 @@ function ytResultsQuery(raw,depth){let t=String(raw||'');
  let q=qm[1].replace(/[)\]}»]+$/,'').replace(/\+/g,' ');try{q=decodeURIComponent(q)}catch(e){}
  q=ytSlice(ytCleanMeta(q,120),120);return q||null} // 84 (3848) + 85 (3943/3944)
 function ytRejectLink(raw){const t=String(raw||'')
- .replace(/((?:[A-Za-z0-9-]+\.)*(?:youtube(?:-nocookie)?\.com|youtu\.be))\\/gi,'$1/'); // 86 (4095)
- const msg=/(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com)\/(?:clip|post)\//i.test(t)
+ .replace(/((?:[A-Za-z0-9-]+\.)*(?:youtube(?:-nocookie)?\.com|youtubekids\.com|youtu\.be))\\/gi,'$1/'); // 86 (4095)
+ const msg=/(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com|youtubekids\.com)\/(?:clip|post)\//i.test(t)
   ?'Das ist ein Clip-/Beitrag-Link ohne einzelnes Video – bitte den Link zu einem einzelnen Video einfügen (youtu.be/… oder youtube.com/watch?v=…).'
-  :/(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com)\/(?:(?:@[^/\s]+|channel\/[^/\s]+|c\/[^/\s]+|user\/[^/\s]+)\/live|embed\/live_stream)(?:[/?#.]|$)/i.test(t) // 75 (2941) + 82 (3646): auch /user//c/
+  :/(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com|youtubekids\.com)\/(?:(?:@[^/\s]+|channel\/[^/\s]+|c\/[^/\s]+|user\/[^/\s]+)\/live|embed\/live_stream)(?:[/?#.]|$)/i.test(t) // 75 (2941) + 82 (3646): auch /user//c/
   ?'Das ist eine Live-Übersicht eines Kanals ohne einzelnes Video – bitte den Link zu einem einzelnen Video einfügen.'
-  :/(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com)\/(?:channel\/|c\/|user\/|@)/i.test(t)
+  :/(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com|youtubekids\.com)\/(?:channel\/|c\/|user\/|@)/i.test(t)
   ?'Das ist ein Kanal-Link – bitte einen einzelnen Video-Link einfügen (youtu.be/… oder youtube.com/watch?v=…).'
   /* 82 (3646): kaputte Video-ID ehrlich benennen statt
      Playlist/Uebersicht - sonst sucht der Nutzer den Fehler
      an der falschen Stelle. Nur hier (Parse fand kein Video). */
-  :/(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com)\/(?:watch\?[^\s]*\bv=|(?:shorts|live|v|e)\/[^/?#\s]+|embed\/(?!videoseries(?:[/?#]|$)|live_stream(?:[/?#]|$))[^/?#\s]+)/i.test(t)
+  :/(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com|youtubekids\.com)\/(?:watch\?[^\s]*\bv=|(?:shorts|live|v|e)\/[^/?#\s]+|embed\/(?!videoseries(?:[/?#]|$)|live_stream(?:[/?#]|$))[^/?#\s]+)/i.test(t)
    ||/(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)*youtu\.be\/[^/?#\s]+/i.test(t) // 86 (4091): www.youtu.be
   ?'Die Video-ID in diesem Link ist ungültig (11 Zeichen) – bitte den Link zu einem einzelnen Video einfügen (youtu.be/… oder youtube.com/watch?v=…).'
-  :/(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com)\/(?:playlist(?:[/?#]|$)|embed\/videoseries(?:[/?#]|$)|watch\?[^\s]*\blist=)/i.test(t) // 75 (2941)
+  :/(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com|youtubekids\.com)\/(?:playlist(?:[/?#]|$)|embed\/videoseries(?:[/?#]|$)|watch\?[^\s]*\blist=)/i.test(t) // 75 (2941)
   ?'Das ist ein Playlist-Link – bitte einen einzelnen Video-Link einfügen (youtu.be/… oder youtube.com/watch?v=…).'
-  :/(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com)\/(?:results\?|feed\/|trending|subscriptions|history|library)/i.test(t)
+  :/(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com|youtubekids\.com)\/(?:results\?|feed\/|trending|subscriptions|history|library)/i.test(t)
   ?'Das ist eine YouTube-Übersichts-/Suchseite – Suchbegriff unten in Flivanto eingeben oder einen einzelnen Video-Link einfügen.'
-  :/(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com)\/(?:live|shorts)(?:[/?#.]|$)/i.test(t)
+  :/(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com|youtubekids\.com)\/(?:live|shorts)(?:[/?#.]|$)/i.test(t)
   ?'Das ist eine Live-/Shorts-Übersicht ohne einzelnes Video – bitte den Link zu einem einzelnen Video einfügen.'
   :'Das ist kein YouTube-Video-Link. Beispiel: youtu.be/… oder youtube.com/watch?v=…';
  ytNotice(msg,'info');toast(msg)}
@@ -1337,7 +1280,7 @@ function ytRejectLink(raw){const t=String(raw||'')
    Text, Bare-Domains, Redirect/oEmbed-Aufloesung) wird hier
    bewusst NICHT benutzt: der Deep-Link muss selbst eine echte
    YouTube-URL sein, kein Text mit einem Link darin. */
-const ytDeepHostOk=h=>/(^|\.)youtu\.be$/.test(h)||/(^|\.)youtube\.com$/.test(h)||/(^|\.)youtube-nocookie\.com$/.test(h); // 86 (4094): www.youtu.be
+const ytDeepHostOk=h=>/(^|\.)youtu\.be$/.test(h)||/(^|\.)youtube\.com$/.test(h)||/(^|\.)youtube-nocookie\.com$/.test(h)||/(^|\.)youtubekids\.com$/.test(h); // 86 (4094) + 87 (4182): www.youtu.be, Kids aus Profil
 /* 86 (4094): Deep-Link in jeder Schreibweise oeffnet in Flivanto:
    http/https, ohne Schema, unkodiert/einfach/doppelt kodiert,
    www.youtu.be, youtu.be/shorts|watch, watch#v=, kodierte ID,
@@ -1349,7 +1292,8 @@ function ytDeepVideoFromUrl(u){
  const decSeg=v=>{try{return decodeURIComponent(v||'')}catch(e){return v||''}};
  const segs=u.pathname.split('/').filter(Boolean);
  const seg0=(segs[0]||'').toLowerCase(),path=u.pathname.toLowerCase();
- const hashV=(()=>{for(const part of String(u.hash||'').replace(/^#/,'').split(/[&;]/)){
+ const hashV=(()=>{for(let part of String(u.hash||'').replace(/^#/,'').split(/[&;]/)){
+  if(part.includes('?'))part=part.slice(part.lastIndexOf('?')+1); /* 87 (4183) */
   const eq=part.indexOf('=');if(eq>0&&part.slice(0,eq).toLowerCase()==='v')
    return decSeg(part.slice(eq+1))}return null})();
  let id=null;
@@ -1358,7 +1302,8 @@ function ytDeepVideoFromUrl(u){
   if(!id&&['shorts','live','embed','v','e','watch','video','videos'].includes(seg0))
    id=idOk(decSeg(segs[1]));
   if(!id)id=idOk(u.searchParams.get('v')||u.searchParams.get('V')||hashV)}
- else if(path==='/watch'||path==='/watch/')
+ else if(path==='/watch'||path==='/watch/'||path==='/tv'||path==='/tv/'
+  ||path==='/live_chat'||seg0==='tv') /* 87 (4183): TV-/Chat-Deep-Link */
   id=idOk(u.searchParams.get('v')||u.searchParams.get('V')||hashV);
  else if(['shorts','live','embed','v','e','watch','video','videos'].includes(seg0))
   id=idOk(decSeg(segs[1]));
@@ -1398,15 +1343,17 @@ function ytParseDeepLink(h){
  let decoded=p[2];
  for(let i=0;i<3;i++){let d;try{d=decodeURIComponent(decoded)}catch(e){break}
   if(d===decoded)break;decoded=d;
-  if(/^https?:\/\//i.test(decoded)||/^(?:[A-Za-z0-9-]+\.)*(?:youtube(?:-nocookie)?\.com|youtu\.be)[\\/]/i.test(decoded))break}
+  if(/^https?:\/\//i.test(decoded)||/^(?:[A-Za-z0-9-]+\.)*(?:youtube(?:-nocookie)?\.com|youtubekids\.com|youtu\.be)[\\/]/i.test(decoded))break}
  decoded=decoded.trim()
-  .replace(/((?:[A-Za-z0-9-]+\.)*(?:youtube(?:-nocookie)?\.com|youtu\.be))\\/gi,'$1/');
+  .replace(/((?:[A-Za-z0-9-]+\.)*(?:youtube(?:-nocookie)?\.com|youtubekids\.com|youtu\.be))\\/gi,'$1/');
  if(/^[A-Za-z0-9_-]{11}$/.test(decoded))
   return{kind:'video',id:decoded,start:startOverride?startOverride.start:0,
    explicitStart:!!startOverride};
  if(!decoded||decoded.length>2048||/[\s\u0000-\u001f\u007f]/.test(decoded))
   return ytDeepInvalid();
- if(/^(?:[A-Za-z0-9-]+\.)*(?:youtube(?:-nocookie)?\.com|youtu\.be)\//i.test(decoded))
+ if(/^\/\/(?:[A-Za-z0-9-]+\.)*(?:youtube(?:-nocookie)?\.com|youtubekids\.com|youtu\.be)\//i.test(decoded))
+  decoded='https:'+decoded; /* 87 (4185): //youtube.com/… aus Profil */
+ else if(/^(?:[A-Za-z0-9-]+\.)*(?:youtube(?:-nocookie)?\.com|youtubekids\.com|youtu\.be)\//i.test(decoded))
   decoded='https://'+decoded;
  let u;try{u=new URL(decoded)}catch(e){return ytDeepInvalid()}
  if(!/^https?:$/.test(u.protocol)||u.username||u.password||u.port
@@ -2126,7 +2073,7 @@ async function ytOpenSearch(q){
  // Kanal-/Playlist-Link abzuweisen.
  const resultsQ=!asLink?ytResultsQuery(raw):null; // 69: gemeinsamer Helfer
  if(resultsQ){$('#ytSearchInput').value=resultsQ;return ytOpenSearch(resultsQ)}
- if(!asLink&&/(^|[\s/])((?:[A-Za-z0-9-]+\.)*(youtube\.com|youtube-nocookie\.com|youtu\.be))[\\/]/i.test(raw)){ // 70 + 86 (4095)
+ if(!asLink&&/(^|[\s/])((?:[A-Za-z0-9-]+\.)*(youtube\.com|youtube-nocookie\.com|youtubekids\.com|youtu\.be))[\\/]/i.test(raw)){ // 70 + 86 (4095)
   ytSyncPills(null);
   // 68: alte Treffer nicht unter dem abgelehnten Link stehen lassen
   ytSearchSeq++;$('#ytSearchBtn').disabled=false;closeResLayer();$('#ytResults').innerHTML='';ytRejectLink(raw);
@@ -2584,8 +2531,22 @@ $('#flashBtn').onclick=async()=>{if(!state.stream)return toast('Erst Kamera star
  const t=state.stream.getVideoTracks()[0];
  const caps=t&&t.getCapabilities?t.getCapabilities():{};
  if(!caps.torch)return toast('Blitz/Taschenlampe kann dieses Gerät hier nicht.');
- const cur=t.getSettings().torch;await t.applyConstraints({advanced:[{torch:!cur}]}).catch(()=>toast('Blitz geht gerade nicht.'))};
-$('#timerBtn').onclick=()=>{state.timer=state.timer===0?3:state.timer===3?10:0;toast(state.timer?'Timer: '+state.timer+' Sek.':'Timer aus')};
+ /* 87 (4187): kein Fake-Erfolg - Zustand nach dem Umschalten
+    vom Geraet zuruecklesen und nur den ehrlich zeigen. */
+ const want=!t.getSettings().torch;
+ try{await t.applyConstraints({advanced:[{torch:want}]})}
+ catch(e){syncFlashBtn(!!t.getSettings().torch);return toast('Blitz geht gerade nicht.')}
+ const now=t.getSettings().torch;
+ if(typeof now==='boolean'){syncFlashBtn(now);
+  toast(now?'Blitz/Taschenlampe an.':want?'Blitz geht hier nicht an – Gerät meldet aus.':'Blitz/Taschenlampe aus.')}
+ else{syncFlashBtn(null);toast('Blitz umgeschaltet – Gerät meldet keinen Zustand.')}};
+$('#timerBtn').onclick=e=>{state.timer=state.timer===0?3:state.timer===3?10:0;
+ const b=e.currentTarget; /* 87 (4187): Timer am Symbol sichtbar */
+ b.textContent=state.timer?'⏱'+state.timer:'⏱';
+ b.setAttribute('aria-pressed',String(!!state.timer));
+ b.setAttribute('aria-label',state.timer?'Timer: '+state.timer+' Sekunden':'Timer aus');
+ b.classList.toggle('active',!!state.timer);
+ toast(state.timer?'Timer: '+state.timer+' Sek.':'Timer aus')};
 $('#speedBtn').onclick=e=>{state.speed=state.speed>=2?.5:state.speed*2;e.currentTarget.textContent=state.speed+'×';
  const v=$('#editVideo');if(v)v.playbackRate=state.speed;toast('Geschwindigkeit '+state.speed+'× (Wiedergabe/Schnitt)')};
 /* 86 (4096): Kein Upload, keine Beispielvideos - eine ins Fenster
@@ -2612,16 +2573,10 @@ $('#soundBtn').onclick=()=>{const i=document.createElement('input');i.type='file
   if(f&&!okAudio){state.soundFile=null;
    toast('Nur Sound geht hier – kein Video-Upload in Flivanto. YouTube-Link im Erstellen-Bereich einfügen.');return}
   state.soundFile=f;toast(state.soundFile?'Sound gewählt: '+state.soundFile.name:'Kein Sound gewählt');
-  if(state.afterSound){state.afterSound=false;if(state.soundFile)startCamera()}};i.click()};
+};i.click()};
 $$('#durationChips .chip').forEach(c=>c.onclick=()=>{if(state.recorder&&state.recorder.state==='recording')return toast('Aufnahme läuft – Dauerwechsel geht danach.');
  $$('#durationChips .chip').forEach(x=>x.classList.remove('active'));
  c.classList.add('active');state.duration=c.dataset.dur==='photo'||c.dataset.dur==='text'?c.dataset.dur:+c.dataset.dur});
-$$('.tpl').forEach(b=>b.onclick=()=>{const t=b.dataset.t;
- if(t==='fire'){state.filter='feuer';$('#overlayText').textContent='🔥';$('#textInput').value='🔥'}
- if(t==='heart'){state.filter='herz';$('#overlayText').textContent='💗';$('#textInput').value='💗'}
- if(t==='evening'){state.filter='sonnenuntergang'}
- if(t==='music'){state.afterSound=true;$('#soundBtn').click();return}
- localStorage.setItem('flivantoFilter',state.filter);applyFilter();startCamera()});
 $$('.tool').forEach(b=>b.onclick=()=>{const t=b.dataset.tool;
  if(t==='photo'){$$('#durationChips .chip').forEach(x=>x.classList.toggle('active',x.dataset.dur==='photo'));
   state.duration='photo';startCamera()}
@@ -2641,8 +2596,8 @@ $('#draftsBackBtn').onclick=()=>backOne(()=>show('hubView')); // 71 (2543): gena
 function openArea(name,path){stopCamera(true); // 57: Bereichswechsel allein stoppt YT nicht
  const ev='flivanto:open-'+name;document.dispatchEvent(new CustomEvent(ev));
  if(parent!==window)parent.postMessage(ev,location.origin);else location.href=path}
-buildFilters();buildEffects();ytInit();
-window.FlivantoCreate={startCamera,stopCamera,show,FILTERS,EFFECTS,faceFilters:faceCtrl,
+ytInit();
+window.FlivantoCreate={startCamera,stopCamera,show,
  back:{one:backOne,idx:()=>backIdx,stack:()=>backStack.map(d=>({...d})),view:()=>currentView},
  youtube:{idFromLink:ytIdFromLink,parseLink:ytParseLink,load:ytLoadChecked,play:ytPlay,pause:ytPauseLocal,stop:stopYoutube,saved:ytSaved,search:ytOpenSearch,playingId:()=>ytPlayingId,parseDeepLink:ytParseDeepLink,openDeepLink:ytOpenDeepLink}};
 function applyHash(fromHashChange){let h=location.hash.slice(1);

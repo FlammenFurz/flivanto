@@ -1,17 +1,23 @@
 <!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Flivanto Erstellen</title><link rel="stylesheet" href="create.css">
+<title>Flivanto Erstellen</title><link rel="icon" href="/icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon.svg"><link rel="manifest" href="/manifest.webmanifest"><link rel="stylesheet" href="create.css">
 <style>
 /* Snapshot 86 (4096-4098): Karten ohne Rand, nur Glow;
    Hintergrund statisch/stabil (feste lvh-Hoehe, keine Animation).
    Fokus = starker Glow statt Outline-Linie. */
 body::before{height:100vh;height:100lvh;animation:none;transform:none;will-change:auto}
-.ytCard,.tool,.tpl,.filter,.chip,.ghost,.draft,.notice,.iconbtn,.smallBtn,
+.ytCard,.tool,.chip,.ghost,.draft,.notice,.iconbtn,.smallBtn,
 .ytStage,.ytCardThumb,.ytSearchRow,.ytPill,.ytNotice,.ytMiniHint{border:0}
-.tool,.tpl,.filter,.chip,.ghost,.draft{box-shadow:0 0 18px rgba(124,58,237,.22)}
-.filter.active,.chip.active{border:0;box-shadow:0 0 20px rgba(255,46,126,.55)}
+.tool,.chip,.ghost,.draft{box-shadow:0 0 18px rgba(124,58,237,.22)}
+.chip.active{border:0;box-shadow:0 0 20px rgba(255,46,126,.55)}
 .ytCard{box-shadow:0 0 30px rgba(255,46,136,.28)}
 .ytCardThumb{box-shadow:0 0 18px rgba(124,58,237,.35)}
 :focus-visible{outline:none;box-shadow:0 0 34px 6px rgba(0,207,255,.65)}
+/* 87: YT-Fokus Glow statt Outline (create.css-Regeln hatten
+   hoehere Spezifitaet), Kamera-Symbole ohne Rand nur Glow.
+   Entfernte Bereiche komplett weg (Hats, Snapshot 87). */
+.ytCard button:focus-visible,.ytCard input:focus-visible,.ytSearchRow:focus-within,.ytCardTitle:focus-visible,#ytSavedHead:focus-visible{outline:none;box-shadow:0 0 34px 6px rgba(0,207,255,.65)}
+.sideTools button{border:0;box-shadow:0 0 16px rgba(0,207,255,.35)}
+.sideTools button.active{background:rgba(255,46,136,.45);box-shadow:0 0 20px rgba(255,46,136,.75)}
 </style></head><body>
 <div class="create-app">
 <header><span class="iconbtn spacer" aria-hidden="true"></span><h1><b>YouTube &amp; Kamera</b></h1><button class="iconbtn" id="draftsBtn" aria-label="Entwürfe">▦</button></header>
@@ -48,39 +54,27 @@ body::before{height:100vh;height:100lvh;animation:none;transform:none;will-chang
   <div class="ytSearchRow"><span class="ytSearchIco" aria-hidden="true">⌕</span>
    <!-- 53: kein maxlength=120 mehr – ein eingefuegter YouTube-Link wurde sonst abgeschnitten; Suchbegriff kuerzt create.js selbst -->
    <input type="search" id="ytSearchInput" autocomplete="off" enterkeyhint="search" placeholder="YouTube in Flivanto durchsuchen …" aria-label="YouTube in Flivanto durchsuchen">
-   <button class="ytFilterBtn" id="ytSearchBtn" aria-label="In Flivanto suchen" title="In Flivanto suchen">⌕</button></div>
+   <button class="ytGoBtn" id="ytSearchBtn" aria-label="In Flivanto suchen" title="In Flivanto suchen">⌕</button></div>
   <div class="ytCats" id="ytCats" role="group" aria-label="YouTube-Kategorien"></div>
   <div class="ytRecent" id="ytRecent" hidden></div>
   <div id="ytResults" aria-live="polite"></div>
   <div class="ytCardsHead"><h3 id="ytSavedHead" tabindex="-1">Deine gemerkten Videos <span class="ytCount" id="ytSavedCount"></span></h3><button id="ytAllBtn" hidden>Alle ansehen ›</button></div>
   <div class="ytGrid" id="ytSavedList"></div>
-  <p class="hint">Suche und Ansehen bleiben in Flivanto – nichts öffnet sich außen. YouTube-Links in jeder Schreibweise (youtu.be, Shorts, Live, Music, mit/ohne https, kodiert oder als Weiterleitungs-Link) öffnen sich hier in Flivanto. Kein Upload, keine Beispielvideos – nur echte Videos, die du einfügst, suchst oder gemerkt hast. Auch ein YouTube-Link aus einem Profil öffnet sich hier in Flivanto (Video wird erst geprüft, dann hier abgespielt; Kanal-/Playlist-/Clip-Links sagen ehrlich, dass ein einzelner Video-Link nötig ist). Ist die Suche noch nicht freigeschaltet (kein YouTube-Schlüssel), sagt Flivanto das ehrlich – Link einfügen, ansehen und ♥ Merken geht trotzdem. Zurück geht immer genau einen Schritt zurück (erst Suchergebnisse/„Alle“ schließen, dann YT-Start, erst dort weiter im Verlauf) und stoppt das Video nicht. Wechselst du den Reiter, läuft das Video im Mini-Player in Flivanto weiter; es stoppt nur, wenn du ein Live anschaust oder selbst ein Live startest (oder mit Stopp). Offiziell eingebettet (youtube-nocookie), nichts wird heruntergeladen. Rechtsextreme und pornografische Sachen sind gesperrt und geben eine Verwarnung; bei 3 Verwarnungen gibt es eine Sperre (1 Tag, dann 7, dann 30, dann dauerhaft). Sexuelle Inhalte mit Kindern führen sofort zur dauerhaften Sperre. Nachrichten, Doku, Gesundheit, Aufklärung und Hardtekk geben keine Verwarnung.</p>
+  <p class="hint">Suche und Ansehen bleiben in Flivanto – nichts öffnet sich außen. YouTube-Links in jeder Schreibweise (youtu.be, Shorts, Live, Music, YouTube Kids, TV, mit/ohne https, kodiert oder als Weiterleitungs-Link) öffnen sich hier in Flivanto. Kein Upload, keine Beispielvideos – nur echte Videos, die du einfügst, suchst oder gemerkt hast. Auch ein YouTube-Link aus einem Profil öffnet sich hier in Flivanto (Video wird erst geprüft, dann hier abgespielt; Kanal-/Playlist-/Clip-Links sagen ehrlich, dass ein einzelner Video-Link nötig ist). Ist die Suche noch nicht freigeschaltet (kein YouTube-Schlüssel), sagt Flivanto das ehrlich – Link einfügen, ansehen und ♥ Merken geht trotzdem. Zurück geht immer genau einen Schritt zurück (erst Suchergebnisse/„Alle“ schließen, dann YT-Start, erst dort weiter im Verlauf) und stoppt das Video nicht. Wechselst du den Reiter, läuft das Video im Mini-Player in Flivanto weiter; es stoppt nur, wenn du ein Live anschaust oder selbst ein Live startest (oder mit Stopp). Offiziell eingebettet (youtube-nocookie), nichts wird heruntergeladen. Rechtsextreme und pornografische Sachen sind gesperrt und geben eine Verwarnung; bei 3 Verwarnungen gibt es eine Sperre (1 Tag, dann 7, dann 30, dann dauerhaft). Sexuelle Inhalte mit Kindern führen sofort zur dauerhaften Sperre. Nachrichten, Doku, Gesundheit, Aufklärung und Hardtekk geben keine Verwarnung.</p>
  </section>
- <h2>Vorlagen</h2>
- <div class="templates">
-  <button class="tpl" data-t="fire">🔥 Feuer-Text</button>
-  <button class="tpl" data-t="heart">💗 Herz-Text</button>
-  <button class="tpl" data-t="evening">🌇 Abendlicht</button>
-  <button class="tpl" data-t="music">🎵 Musik wählen</button>
- </div>
- <h2>Filter</h2><div class="filters" id="filterBar"></div>
- <h2>Effekte</h2><div class="filters" id="effectBar"></div>
- <h2>Gesichtsfilter</h2><div id="faceFilterPickerHub"></div>
- <p class="hint">🎭 Symbol antippen – folgt automatisch deinem Kopf, nur auf diesem Gerät.</p>
- <p class="hint">Nur eigene Vorlagen. Deine Aufnahmen und Entwürfe bleiben auf diesem Gerät.</p>
+ <p class="hint">Deine Aufnahmen und Entwürfe bleiben auf diesem Gerät.</p>
 </section>
 
 <section id="cameraView" hidden>
  <div class="stage">
   <video id="camVideo" autoplay muted playsinline></video>
-  <div class="meta" id="metaInfo" aria-live="polite">Kamera aus</div><div class="fxLayer" id="fxLayer"></div><div class="overlayText" id="overlayText"></div>
+  <div class="meta" id="metaInfo" aria-live="polite">Kamera aus</div><div class="overlayText" id="overlayText"></div>
   <div class="sideTools">
-   <button id="flipBtn" title="Kamera wechseln">⟳</button>
-   <button id="flashBtn" title="Blitz/Taschenlampe">⚡</button>
-   <button id="timerBtn" title="Timer">⏱</button>
-   <button id="speedBtn" title="Geschwindigkeit">1×</button>
-   <button id="soundBtn" title="Sound hinzufügen">🎵</button>
-   <button id="faceBtn" title="Gesichtsfilter" aria-expanded="false">🎭</button>
+   <button id="flipBtn" title="Kamera wechseln" aria-label="Kamera wechseln">⟳</button>
+   <button id="flashBtn" title="Blitz/Taschenlampe" aria-label="Blitz/Taschenlampe" aria-pressed="false">⚡</button>
+   <button id="timerBtn" title="Timer" aria-label="Timer aus" aria-pressed="false">⏱</button>
+   <button id="speedBtn" title="Geschwindigkeit" aria-label="Geschwindigkeit">1×</button>
+   <button id="soundBtn" title="Sound hinzufügen" aria-label="Sound hinzufügen">🎵</button>
   </div>
  </div>
  <div class="chips" id="durationChips">
@@ -88,18 +82,16 @@ body::before{height:100vh;height:100lvh;animation:none;transform:none;will-chang
   <button class="chip active" data-dur="60">60 Sek.</button><button class="chip" data-dur="15">15 Sek.</button>
   <button class="chip" data-dur="photo">Foto</button><button class="chip" data-dur="text">Text</button>
  </div>
- <div class="filters" id="filterBarCam"></div><div class="filters" id="effectBarCam"></div>
- <div id="faceFilterPickerCam" hidden></div>
  <div class="recordRow">
-  <button class="smallBtn" id="draftsCamBtn" title="Entwürfe auf diesem Gerät">▦</button>
+  <button class="smallBtn" id="draftsCamBtn" title="Entwürfe auf diesem Gerät" aria-label="Entwürfe auf diesem Gerät">▦</button>
   <button id="recordBtn" aria-label="Aufnehmen" aria-pressed="false"></button>
-  <button class="smallBtn" id="stopCamBtn" title="Kamera stoppen">■</button>
+  <button class="smallBtn" id="stopCamBtn" title="Kamera stoppen" aria-label="Kamera stoppen">■</button>
  </div>
  <p class="hint" id="camHint">Kamera maximal wie dein Gerät kann, ganzes Bild ohne Crop-Zoom. Frontkamera-Vorschau ist gespiegelt wie ein Spiegel, Aufnahme und Foto sind ungespiegelt. Sound maximal wie das Gerät.</p>
 </section>
 
 <section id="editView" hidden>
- <div class="stage"><div class="fxLayer" id="fxLayerEdit"></div><video id="editVideo" controls playsinline loop></video><img id="editImg" hidden alt="Bearbeiten"><div class="overlayText" id="editOverlay"></div></div>
+ <div class="stage"><video id="editVideo" controls playsinline loop></video><img id="editImg" hidden alt="Bearbeiten"><div class="overlayText" id="editOverlay"></div></div>
  <label>Text auf dem Video</label><input type="text" id="textInput" maxlength="80" placeholder="Dein Text …">
  <label>Untertitel</label><textarea id="subsInput" rows="2" placeholder="Untertitel hier eintragen …"></textarea>
  <div class="row"><div><label>Start (Sek.)</label><input type="text" inputmode="decimal" id="trimStart" value="0"></div>
@@ -107,9 +99,8 @@ body::before{height:100vh;height:100lvh;animation:none;transform:none;will-chang
  <label>Helligkeit</label><input type="range" id="brightRange" min="50" max="150" value="100">
  <label>Kontrast</label><input type="range" id="contrastRange" min="50" max="150" value="100">
  <label>Sättigung</label><input type="range" id="satRange" min="0" max="200" value="100">
- <label>Filter</label><div class="filters" id="filterBarEdit"></div><label>Effekte</label><div class="filters" id="effectBarEdit"></div>
  <label>Beschreibung</label><textarea id="descInput" rows="3" maxlength="500" placeholder="Beschreibung und #Hashtags …"></textarea>
- <p class="hint">Schnitt, Untertitel, Effekt und Sound werden mit dem Entwurf gespeichert. Der Offline-Download ist deine ungeschnittene Aufnahme.</p>
+ <p class="hint">Schnitt, Untertitel und Sound werden mit dem Entwurf gespeichert. Der Offline-Download ist deine ungeschnittene Aufnahme.</p>
  <div class="notice">Deine Aufnahme bleibt auf diesem Gerät – als Entwurf oder Offline-Datei. YouTube-Videos findest du im Erstellen-Bereich unter ▶ YouTube.</div>
  <button class="primary" id="saveDraftBtn">Entwurf auf diesem Gerät speichern</button>
  <button class="ghost" id="downloadBtn">Offline speichern</button>
@@ -119,4 +110,4 @@ body::before{height:100vh;height:100lvh;animation:none;transform:none;will-chang
 <section id="draftsView" hidden><h2>Entwürfe auf diesem Gerät</h2><p class="hint">Entwürfe liegen nur hier im Geräte-Speicher. Löschen entfernt sie endgültig von diesem Gerät.</p><div id="draftList"></div><button class="ghost" id="draftsBackBtn">← Zurück</button></section>
 </main>
 </div><div class="toast" id="toast" hidden role="status" aria-live="polite"></div>
-<script src="face-filters.js"></script><script src="create.js"></script></body></html>
+<script src="create.js"></script></body></html>

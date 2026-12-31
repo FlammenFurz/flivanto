@@ -1,18 +1,13 @@
 *{box-sizing:border-box}body{margin:0;background:#050510;color:#fff;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
 .create-app{max-width:520px;margin:0 auto;min-height:100dvh;display:flex;flex-direction:column;background:radial-gradient(600px 300px at 20% 0,#ff2e7e33,transparent),radial-gradient(600px 300px at 90% 10%,#00cfff2b,transparent),#070714}
 header{display:flex;align-items:center;justify-content:space-between;padding:14px 16px}h1{font-size:22px;margin:0;letter-spacing:.5px}h1 b{background:linear-gradient(90deg,#ff2e7e,#8b5cff,#00cfff);-webkit-background-clip:text;color:transparent}
-.iconbtn,.chip,.tool,.tpl,.filter{border:1px solid #ffffff22;background:#ffffff12;color:#fff;border-radius:14px;cursor:pointer}
+.iconbtn,.chip,.tool{border:1px solid #ffffff22;background:#ffffff12;color:#fff;border-radius:14px;cursor:pointer}
 .iconbtn{width:40px;height:40px;font-size:18px}main{flex:1;overflow:auto;padding:0 14px 14px}
 .tools{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.tool{padding:10px 4px;font-size:12px}.tool span{display:block;font-size:20px;margin-bottom:4px}
 .primary{width:100%;margin:14px 0 8px;padding:15px;border:0;border-radius:16px;font-weight:800;font-size:16px;color:#fff;background:linear-gradient(90deg,#ff2e7e,#8b5cff,#00a8ff);box-shadow:0 8px 28px #ff2e7e44;cursor:pointer}
 .ghost{width:100%;padding:12px;border-radius:16px;border:1px solid #ffffff2a;background:#ffffff10;color:#fff;font-weight:700;cursor:pointer}
-h2{font-size:15px;margin:18px 0 8px}.templates{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
-.tpl{height:86px;padding:8px;font-size:12px;font-weight:700;display:flex;align-items:flex-end;text-align:left}
-.tpl[data-t=fire]{background:linear-gradient(160deg,#3a0a1e,#ff2e7e88)}.tpl[data-t=heart]{background:linear-gradient(160deg,#2a0a3a,#ff5ca888)}
-.tpl[data-t=evening]{background:linear-gradient(160deg,#0a1e3a,#ff9a3d77)}.tpl[data-t=music]{background:linear-gradient(160deg,#071a2e,#00cfff66)}
-.filters{display:flex;gap:8px;overflow-x:auto;padding:4px 0 8px;scrollbar-width:none}.filters::-webkit-scrollbar{display:none}
-.filter{flex:0 0 auto;width:58px;padding:7px 2px;font-size:10px;text-align:center}.filter i{display:block;width:34px;height:34px;margin:0 auto 4px;border-radius:50%;background:linear-gradient(135deg,#ff2e7e,#00cfff)}
-.filter.active,.chip.active{border-color:#ff2e7e;background:#ff2e7e33;box-shadow:0 0 0 1px #ff2e7e}
+h2{font-size:15px;margin:18px 0 8px}
+.chip.active{border-color:#ff2e7e;background:#ff2e7e33;box-shadow:0 0 0 1px #ff2e7e}
 .stage{position:relative;background:#000;border-radius:20px;overflow:hidden;aspect-ratio:9/16;max-height:62dvh;margin:0 auto;width:100%}
 .stage video,.stage img,.stage canvas{width:100%;height:100%;object-fit:contain;background:#000;display:block}
 .overlayText{position:absolute;left:12px;right:12px;bottom:52px;text-align:center;font-weight:900;font-size:26px;text-shadow:0 2px 14px #000;pointer-events:none;white-space:pre-wrap}
@@ -29,9 +24,8 @@ input[type=range]{width:100%}.row{display:flex;gap:8px}.row>*{flex:1}.hint{font-
 .draft{display:flex;gap:10px;align-items:center;background:#ffffff0d;border:1px solid #ffffff1c;border-radius:14px;padding:9px;margin:8px 0}.draft video,.draft img{width:44px;height:64px;object-fit:cover;border-radius:9px;background:#000}
 .draft div{flex:1;min-width:0}.draft b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.draft small{color:#b9bcdf}
 [hidden]{display:none!important}.toast{position:fixed;left:50%;bottom:92px;transform:translateX(-50%);background:#16162be8;border:1px solid #ffffff30;padding:11px 15px;border-radius:99px;font-size:13px;z-index:9;max-width:92vw;text-align:center}
-@media(max-width:380px){.templates{grid-template-columns:repeat(2,1fr)}.tools{grid-template-columns:repeat(4,1fr)}}
+@media(max-width:380px){.tools{grid-template-columns:repeat(4,1fr)}}
 
-.fxLayer{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:3}.fxLayer span{position:absolute;bottom:-40px;animation:fxUp 3.2s linear infinite}@keyframes fxUp{to{transform:translateY(-110vh) rotate(40deg);opacity:0}}
 /* Snapshot 20: Handy-Viewport, nichts horizontal abgeschnitten */
 html,body{width:100%;max-width:100vw;overflow-x:hidden;margin:0}
 @supports (overflow:clip){html,body{overflow-x:clip}}
@@ -40,8 +34,7 @@ img,video,canvas{max-width:100%}
 .create-app *{min-width:0}
 main{max-width:100%;overflow-x:hidden}
 .stage{width:min(100%,calc(62dvh * 9 / 16));max-width:100%;max-height:62dvh;margin-inline:auto}
-.tools,.templates{grid-template-columns:repeat(4,minmax(0,1fr))}
-.templates{grid-template-columns:repeat(2,minmax(0,1fr))}
+.tools{grid-template-columns:repeat(4,minmax(0,1fr))}
 @media(max-width:640px){main{padding-inline:10px}.stage{width:min(100%,calc(62dvh * 9 / 16))}}
 
 /* Snapshot 21: LIVE in Erstellen deutlich sichtbar (wenige Tipper bis Live) */
@@ -49,9 +42,6 @@ main{max-width:100%;overflow-x:hidden}
 /* Snapshot 24: LIVE im Erstellen-Hub gross und sofort sichtbar */
 .liveBig{width:100%;margin:14px 0 2px;padding:17px;border:0;border-radius:16px;font-weight:900;font-size:18px;color:#fff;background:linear-gradient(90deg,#ff2e3e,#ff2e88,#7c3aed);box-shadow:0 8px 30px #ff2e3e55;cursor:pointer}
 
-/* Snapshot 24: eigene Gesichtsfilter (face-filters.js), kleine Symbole */
-#faceFilterPickerHub,#faceFilterPickerCam{padding:2px 0 8px}
-#faceBtn.active{border-color:#ff2e88;box-shadow:0 0 0 1px #ff2e88;background:#ff2e8833}
 
 /* Snapshot 26 (KI3): Handy zuerst – Aufnahme-Button im Bild, keine
    Ueberlappungen, Eingaben ohne iOS-Zoom, klare Zustaende */
@@ -65,9 +55,7 @@ header{padding:calc(10px + env(safe-area-inset-top)) 14px 10px}
 .iconbtn{width:42px;height:42px;flex:0 0 auto}
 .tool{min-height:64px;line-height:1.25;overflow-wrap:anywhere}
 .liveBig,.primary,.ghost{min-height:52px}
-.tpl{min-height:76px;line-height:1.3;overflow-wrap:anywhere}
-.filter{width:60px;line-height:1.25;overflow-wrap:anywhere}
-.filter.active,.chip.active{color:#fff}
+.chip.active{color:#fff}
 #cameraView .stage{width:min(100%,calc(50dvh * 9 / 16));max-height:50dvh}
 .sideTools{top:48px;gap:7px}
 .sideTools button{width:40px;height:40px;font-size:16px}
@@ -75,7 +63,6 @@ header{padding:calc(10px + env(safe-area-inset-top)) 14px 10px}
 .overlayText{font-size:23px;overflow-wrap:anywhere;bottom:44px}
 .chips{padding:8px 0 2px}
 .chip{min-height:40px}
-.filters{padding:4px 0 6px}
 .recordRow{gap:22px;padding:6px 0 2px}
 #recordBtn{width:68px;height:68px;flex:0 0 auto}
 .smallBtn{flex:0 0 auto}
@@ -85,21 +72,17 @@ input[type=range]{min-height:36px;accent-color:#ff2e7e}
 .draft{flex-wrap:wrap}
 .draft .ghost{min-height:44px;padding:9px 14px}
 .toast{white-space:normal;overflow-wrap:anywhere;line-height:1.4;bottom:calc(88px + env(safe-area-inset-bottom))}
-@media(max-width:380px){.tool{font-size:11px}.tpl{font-size:11.5px}
+@media(max-width:380px){.tool{font-size:11px}
  .sideTools button{width:38px;height:38px}}
-@media (prefers-reduced-motion:reduce){#recordBtn.rec{animation:none}.fxLayer span{animation:none}}
+@media (prefers-reduced-motion:reduce){#recordBtn.rec{animation:none}}
 
 /* Snapshot 27 (KI4): Handy 320-430px + niedrige Hoehe. Die 6 seitlichen
    Kamera-Symbole (6x40px+Gaps+top48=323px) wurden bei Stage-Hoehe
-   50dvh auf kleinen Handys unten abgeschnitten (Gesichtsfilter-Knopf
-   unerreichbar); lange Filter-Namen machten die Leisten ungleich hoch. */
-.filter{height:78px;overflow:hidden}
-.filter.effect{height:auto;min-height:48px;display:grid;place-items:center}
+   50dvh auf kleinen Handys unten abgeschnitten. */
 @media(max-width:430px){
  main{padding-inline:10px}
  .tool{font-size:11px;min-height:60px}
  .tool span{font-size:18px}
- .tpl{min-height:70px}
  .recordRow{gap:18px}
  .draft{gap:8px;padding:8px}
 }
@@ -128,11 +111,7 @@ input[type=range]{min-height:36px;accent-color:#ff2e7e}
 .meta{backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);z-index:5}
 .sideTools{z-index:5}
 .sideTools button{background:rgba(5,5,20,.55);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
-.filter{width:52px;height:68px;padding:6px 2px;font-size:9.5px;border-radius:14px}
-.filter i{width:30px;height:30px;margin-bottom:3px}
-.filter.effect{height:auto;min-height:44px;font-size:11px;padding:8px 10px;width:auto}
 .chip{padding:7px 11px}
-#faceFilterPickerCam{margin-top:2px}
 .draft small{line-height:1.4}
 @media (prefers-reduced-motion:reduce){.stage{transition:none}}
 
@@ -156,7 +135,7 @@ input[type=range]{min-height:36px;accent-color:#ff2e7e}
 .ytSearchIco{font-size:18px;color:#b9bcdf}
 .ytSearchRow input{flex:1;min-width:0;border:0;background:transparent;color:#fff;font-size:16px;outline:none;padding:8px 0}
 .ytSearchRow input::placeholder{color:#8b8bb5}
-.ytFilterBtn{flex:0 0 auto;width:42px;height:42px;border-radius:50%;border:0;color:#fff;font-size:17px;cursor:pointer;background:linear-gradient(135deg,#ff2e88,#7c3aed,#00cfff);box-shadow:0 0 16px rgba(124,58,237,.5)}
+.ytGoBtn{flex:0 0 auto;width:42px;height:42px;border-radius:50%;border:0;color:#fff;font-size:17px;cursor:pointer;background:linear-gradient(135deg,#ff2e88,#7c3aed,#00cfff);box-shadow:0 0 16px rgba(124,58,237,.5)}
 .ytCats{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;padding:2px 0 6px}
 .ytCats::-webkit-scrollbar{display:none}
 .ytPill{flex:0 0 auto;border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.06);color:#fff;font-weight:800;font-size:13.5px;padding:10px 16px;border-radius:14px;cursor:pointer;white-space:nowrap}
@@ -193,7 +172,7 @@ input[type=range]{min-height:36px;accent-color:#ff2e7e}
 .ytNotice p{margin:0;flex:1;overflow-wrap:anywhere}
 .ytNotice button{flex:0 0 auto;border:0;background:transparent;color:inherit;font-size:15px;cursor:pointer;padding:2px 4px;min-width:32px;min-height:32px}
 .ytGhostBtn{flex:0 0 auto;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.07);color:#fff;border-radius:14px;padding:12px 13px;font-weight:800;font-size:13px;cursor:pointer;min-height:48px}
-.ytBtn:disabled,.ytFilterBtn:disabled,.ytGhostBtn:disabled{opacity:.55;cursor:default}
+.ytBtn:disabled,.ytGoBtn:disabled,.ytGhostBtn:disabled{opacity:.55;cursor:default}
 .ytCount{font-size:12px;color:#b9bcdf;font-weight:700}
 .ytResultsHead{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:8px 0}
 .ytResultsHead b{font-size:14px;overflow-wrap:anywhere}
@@ -275,7 +254,7 @@ body::before{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
 .ytPill:focus-visible,.ytCardBtns button:focus-visible,
 .ytRecent button:focus-visible,.ytResultsHead button:focus-visible,
 .ytBtn:focus-visible,.ytGhostBtn:focus-visible,
-.ytFilterBtn:focus-visible,#ytAllBtn:focus-visible,
+.ytGoBtn:focus-visible,#ytAllBtn:focus-visible,
 .ytNotice button:focus-visible{outline:3px solid #fff;outline-offset:2px}
 .ytCardBtns button{min-height:40px}
 .ytRecent button,.ytResultsHead button{min-height:36px}
@@ -294,7 +273,7 @@ body::before{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
 /* Snapshot 67 (2146, KI5): alle YouTube-Knoepfe fingerfreundlich
    (mind. 44px: Suche, Kategorien, Karten, Verlauf, Hinweis,
    „Alle ansehen“ waren 36-42px), rotes Play-Zeichen unveraendert. */
-.ytFilterBtn{width:44px;height:44px}
+.ytGoBtn{width:44px;height:44px}
 .ytPill{min-height:44px}
 .ytCardBtns button{min-height:44px}
 .ytRecent button,.ytResultsHead button{min-height:44px}
