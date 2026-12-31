@@ -438,3 +438,26 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_wallet_tx_idem ON wallet_transactions(user
 CREATE INDEX IF NOT EXISTS idx_wallet_tx_user ON wallet_transactions(user_id,id DESC);
 CREATE TABLE IF NOT EXISTS admin_audit (id INTEGER PRIMARY KEY AUTOINCREMENT,actor_id INTEGER REFERENCES users(id) ON DELETE SET NULL,action TEXT NOT NULL,target_user_id INTEGER,details TEXT NOT NULL DEFAULT '{}',created_at TEXT NOT NULL DEFAULT (datetime('now')));
 CREATE INDEX IF NOT EXISTS idx_admin_audit_id ON admin_audit(id DESC);
+
+-- Snapshot 24 (KI4): Haupt-Admin-Identitaet/Rang-Sync + Wallet-Floor
+-- (nur MAX-anhebend, nie senkend, kein Nutzer wird erstellt) und
+-- Indizes fuer Idempotenz/Rate-Limits/Gastfreigabe. Idempotent,
+-- identisch zu work/snapshot24/migration-snapshot24-wallet-sicherheit.sql.
+UPDATE users SET role='superadmin', is_admin=1, is_main_admin=1
+ WHERE lower(username)='mrflammenfurz'
+   AND (COALESCE(is_admin,0)=1 OR COALESCE(is_main_admin,0)=1 OR role IN ('admin','superadmin'));
+UPDATE users SET role='superadmin', is_admin=1 WHERE COALESCE(is_main_admin,0)=1;
+UPDATE users SET role='admin'
+ WHERE COALESCE(is_admin,0)=1 AND COALESCE(role,'user') IN ('user','moderator')
+   AND COALESCE(is_main_admin,0)=0;
+UPDATE users SET is_admin=CASE WHEN role IN ('admin','superadmin') OR COALESCE(is_main_admin,0)=1 THEN 1 ELSE 0 END;
+INSERT OR IGNORE INTO wallets(user_id, coins, diamonds)
+ SELECT id, 6711409396, 55500000000 FROM users WHERE COALESCE(is_main_admin,0)=1;
+UPDATE wallets SET coins=MAX(coins,6711409396), diamonds=MAX(diamonds,55500000000)
+ WHERE user_id IN (SELECT id FROM users WHERE COALESCE(is_main_admin,0)=1)
+   AND (coins<6711409396 OR diamonds<55500000000);
+CREATE INDEX IF NOT EXISTS idx_live_gift_events_host_applied ON live_gift_events(host_id,applied,id DESC);
+CREATE INDEX IF NOT EXISTS idx_shop_purchases_applied ON shop_purchases(user_id,applied,id DESC);
+CREATE INDEX IF NOT EXISTS idx_live_guest_requests_status ON live_guest_requests(room_id,status);
+CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
+CREATE INDEX IF NOT EXISTS idx_rate_limits_window ON rate_limits(window_start);
