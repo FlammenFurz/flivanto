@@ -134,7 +134,8 @@
     friendInviteShare: $('flvc-friend-invite-share'),
     friendInviteCopy: $('flvc-friend-invite-copy'),
     friendInviteStatus: $('flvc-friend-invite-status'),
-    inboxSearch: $('flvc-inbox-search'), inboxUnreadOnly: $('flvc-inbox-unread-only'),
+    inboxSearch: $('flvc-inbox-search'), inboxSearchClear: $('flvc-inbox-search-clear'),
+    inboxUnreadOnly: $('flvc-inbox-unread-only'),
     matchName: $('flvc-match-name'), matchMeta: $('flvc-match-meta'),
     matchStatus: $('flvc-match-status'), matchMessages: $('flvc-match-messages'),
     matchJump: $('flvc-match-jump'), matchInput: $('flvc-match-input'),
@@ -213,7 +214,12 @@
     /* Snapshot 62: Lesestand-Races gegen ältere Listen-/Badge-
        Antworten und ehrliche Dating-Kappung. */
     matchReadSeq: 0, matchReadDone: {}, roomsReadSeq: 0,
-    roomsReadDoneRoomId: null, datingRawCapped: false
+    roomsReadDoneRoomId: null, datingRawCapped: false,
+    /* Snapshot 65 (1951/1952/1960): Lesestand-Gate je geöffnetem
+       Chat (Ungelesen beim Öffnen + größte ID des ersten Fensters)
+       und Entwürfe je Raum/Match (nur diese Sitzung, nie gesendet). */
+    roomReadGate: null, matchReadGate: null,
+    roomDrafts: {}, matchDrafts: {}
   };
 
   /* ---------- kleine Helfer ---------- */
@@ -229,6 +235,51 @@
   function count(v) {
     if (v == null || v === '' || typeof v === 'boolean') return null;
     var n = num(v); return n == null ? null : Math.max(0, Math.floor(n));
+  }
+  /* Snapshot 65 (1954): Suchen einheitlich normalisieren – führende
+     @ (auch mehrere, z. B. @@name) und mehrfache Leerzeichen/Tab
+     dürfen echte Treffer nicht verstecken (Personen, Einladen,
+     Raum-Ersteller, Postfach). */
+  function normalizeSearchQuery(v) {
+    return str(v).trim().replace(/^@+/, '').replace(/\s+/g, ' ');
+  }
+  /* Snapshot 65 (1956): Textfelder ehrlich – Objekte/Arrays aus
+     einer kaputten Antwort nie als „[object Object]“ zeigen. */
+  function textField(v) {
+    if (typeof v === 'string') return v.trim();
+    if (typeof v === 'number' && isFinite(v)) return String(v);
+    return '';
+  }
+  function interestTags(v) {
+    var raw = Array.isArray(v) ? v : str(v).split(',');
+    var seen = {};
+    return raw.map(function (t) { return textField(t); })
+      .filter(function (t) {
+        var k = t.toLowerCase();
+        if (!t || seen[k]) return false;
+        seen[k] = true; return true;
+      }).slice(0, 10);
+  }
+  /* Snapshot 65 (1959): Läuft für eine Person schon eine Aktion
+     (Folgen/Block/Swipe teilen den Schlüssel), ehrlich sagen statt
+     den Tipp still zu schlucken. */
+  function personBusy(userId) {
+    if (!state.busy['person-' + userId]) return false;
+    toast('Für diese Person läuft schon eine Aktion. Bitte kurz warten.');
+    return true;
+  }
+  /* Snapshot 65 (1960): Entwürfe je Chat merken (nur Speicher
+     dieser Sitzung) – Wechsel in einen anderen Raum/Match und
+     zurück verliert keinen Text, gesendet wird nichts automatisch. */
+  function saveRoomDraft() {
+    if (state.draftRoomId != null) {
+      state.roomDrafts[String(state.draftRoomId)] = els.input.value;
+    }
+  }
+  function saveMatchDraft() {
+    if (state.matchDraftId != null) {
+      state.matchDrafts[String(state.matchDraftId)] = els.matchInput.value;
+    }
   }
   /* Snapshot 54 (860): Stadt nur anzeigen/als Gate zählen, wenn sie
      wirklich wie ein Stadtname aussieht – koordinatenähnliche Werte
@@ -258,10 +309,19 @@
     /* Snapshot 62: Auch zusammengesetzte Adresswörter („Schulgasse
        Eisenach“, „Bergallee“, „Seepromenade“, „Königschaussee“)
        sind keine Stadt – bisher zählten nur die Einzelwörter. */
-    var streetWord = city.toLowerCase().split(/[\s-]+/).some(function (w) {
-      return /(straße|strasse|str\.?|weg|platz|ring|damm|gasse|allee|promenade|chaussee)$/.test(w) ||
+    /* Snapshot 65 (1957): „Markt Schwaben/Erlbach“ ist ein echter
+       Ortsname (Markt als erstes Wort), „Eisenach Markt“ und
+       zusammengesetzte „Kornmarkt/Fischmarkt“ sind Adressen.
+       Auch -steig/-pfad/-zeile/-wall/-schanze sind Adresswörter,
+       keine Städtenamen. */
+    var cityWords = city.toLowerCase().split(/[\s-]+/);
+    var streetWord = cityWords.some(function (w, i) {
+      if (w === 'markt') return !(i === 0 && cityWords.length > 1);
+      return /(straße|strasse|str\.?|weg|platz|ring|damm|gasse|allee|promenade|chaussee|steig|pfad|zeile)$/.test(w) ||
         (w.length > 6 && /graben$/.test(w)) || (w.length > 4 && /ufer$/.test(w)) ||
-        ['markt', 'graben', 'ufer', 'kirchhof', 'friedhof'].indexOf(w) !== -1;
+        (w.length > 5 && /markt$/.test(w)) ||
+        (w.length > 4 && /(wall|schanze)$/.test(w)) ||
+        ['graben', 'ufer', 'kirchhof', 'friedhof'].indexOf(w) !== -1;
     });
     if (streetWord) return '';
     return city;
@@ -622,18 +682,10 @@
     }
     head.appendChild(titleBox);
     body.appendChild(head);
-    if (!blockedProfile && str(p.bio).trim()) {
-      body.appendChild(el('p', 'flvc-dating-bio', str(p.bio).trim()));
+    if (!blockedProfile && textField(p.bio)) {
+      body.appendChild(el('p', 'flvc-dating-bio', textField(p.bio)));
     }
-    var interestRaw = Array.isArray(p.interests)
-      ? p.interests.join(',') : str(p.interests);
-    var seenTag = {};
-    var tags = interestRaw.split(',').map(function (s) { return s.trim(); })
-      .filter(function (t) {
-        var k = t.toLowerCase();
-        if (!t || seenTag[k]) return false;
-        seenTag[k] = true; return true;
-      }).slice(0, 10);
+    var tags = interestTags(p.interests);
     if (!blockedProfile && tags.length) {
       var tagBox = el('div', 'flvc-tags');
       tags.forEach(function (t) { tagBox.appendChild(el('span', 'flvc-tag', t)); });
@@ -1052,7 +1104,7 @@
       if (!append) state.roomsPending = true;
       return Promise.resolve();
     }
-    var q = state.query.trim();
+    var q = normalizeSearchQuery(state.query);
     var roomsReadSeqAtStart = state.roomsReadSeq;
     var offset = append ? state.roomsOffset : 0;
     var url = '/chat-rooms?limit=100&offset=' + offset +
@@ -1206,6 +1258,8 @@
     window.scrollTo(0, 0);
   }
   function showList() {
+    saveRoomDraft(); /* Snapshot 65 (1960) */
+    state.roomReadGate = null;
     stopPolling();
     clearPendingImage();
     els.emojiPanel.hidden = true;
@@ -1223,12 +1277,24 @@
   function openRoom(room) {
     /* Entwurf gehoert zu genau einem Raum: nie versehentlich in
        einem anderen Raum senden, im selben Raum bleibt er erhalten. */
+    /* Snapshot 65 (1960): Entwurf je Raum – Wechsel und Rückkehr
+       behält den Text dieses Raums, nie den eines anderen. */
+    saveRoomDraft();
     if (state.draftRoomId == null || String(state.draftRoomId) !== String(room.id)) {
-      els.input.value = '';
-      els.input.style.height = 'auto';
       clearPendingImage();
     }
     state.draftRoomId = room.id;
+    els.input.value = state.roomDrafts[String(room.id)] || '';
+    els.input.style.height = 'auto';
+    if (els.input.value) {
+      els.input.style.height =
+        Math.min(els.input.scrollHeight, 120) + 'px';
+    }
+    /* Snapshot 65 (1951): Ungelesen-Stand beim Öffnen festhalten.
+       Neue Nachrichten per Polling dürfen ein Defizit älterer
+       ungesehener Ungelesener nicht scheinbar auffüllen. */
+    state.roomReadGate = { roomId: room.id,
+      unread: count(room.unread_count), maxId: null };
     els.emojiPanel.hidden = true;
     els.emojiOpen.setAttribute('aria-expanded', 'false');
     state.room = room;
@@ -1374,18 +1440,37 @@
   }
   function markRead() {
     if (!state.room || !state.room.joined || !state.lastId) return;
-    /* Snapshot 63: Aeltere ungesehene Ungelesene nie als gelesen
-       melden - erst wenn Historie geladen oder alle Ungelesenen
-       sichtbar sind. */
+    /* Snapshot 63/65 (1951): Ältere ungesehene Ungelesene nie als
+       gelesen melden. Gezählt werden nur eingehende Nachrichten
+       bis zur größten ID des ersten Fensters (Gate): später per
+       Polling eingetroffene füllen ein Defizit nicht auf, und
+       gelöschte/moderierte zählen nicht als gesehene Ungelesene.
+       Eingehende bis zur Gate-ID sind ein zusammenhängender Block
+       (Ungelesene direkt über Gelesenen) – erreicht ihre Zahl den
+       Ungelesen-Stand beim Öffnen, ist keiner mehr ungesehen. */
     if (state.hasMoreOlder) {
-      var visibleUnread = state.messages.filter(function (m) {
-        return !m.mine && !m.read_at;
-      }).length;
-      var roomUnread = null;
-      state.rooms.forEach(function (r) {
-        if (String(r.id) === String(state.room.id)) roomUnread = count(r.unread_count);
-      });
-      if (roomUnread == null || roomUnread > visibleUnread) return;
+      var gate = state.roomReadGate;
+      var accounted = 0;
+      if (gate && gate.maxId != null &&
+          String(gate.roomId) === String(state.room.id)) {
+        accounted = state.messages.filter(function (m) {
+          var idn = num(m.id);
+          return !m.mine && !m.deleted && !m.moderated &&
+            idn != null && idn <= gate.maxId;
+        }).length;
+      }
+      if (!gate || gate.unread == null || accounted < gate.unread) {
+        setStatus(els.chatStatus,
+          (gate && gate.unread != null
+            ? 'Es gibt ältere ungelesene Nachrichten. '
+            : 'Es können ältere ungelesene Nachrichten existieren. ') +
+          'Lade oben ältere Nachrichten, damit sie als gelesen zählen.', false);
+        return;
+      }
+    }
+    if (/^Es (gibt|können) ältere ungelesene/.test(
+        els.chatStatus.textContent)) {
+      setStatus(els.chatStatus, '');
     }
     if (state.lastId <= state.lastReadSent) return;
     state.lastReadSent = state.lastId;
@@ -1498,6 +1583,11 @@
       var pollPrevLastId = state.lastId;
       var changed = mergeMessages(Array.isArray(data.messages) ? data.messages : [], initial);
       if (initial) state.hasMoreOlder = !!data.has_more;
+      /* Snapshot 65 (1951): Gate-ID = größte ID des ersten Fensters. */
+      if (initial && state.roomReadGate && state.roomReadGate.maxId == null &&
+          String(state.roomReadGate.roomId) === String(roomId)) {
+        state.roomReadGate.maxId = state.lastId || 0;
+      }
       if (!initial && all[2] && Array.isArray(all[2].messages)) {
         changed = mergeMessages(all[2].messages, true) || changed;
       }
@@ -1641,8 +1731,8 @@
              Endlosschleife mit demselben Cursor. */
           state.hasMoreOlder = !!data.has_more && progressed &&
             olderList.length > 0;
-          if (!state.hasMoreOlder) markRead();
           renderMessages('keep');
+          markRead(); /* Gate in markRead schützt Ungesehene (1951) */
         });
     }).catch(function (e) { toast(e.message); });
   }
@@ -2094,6 +2184,9 @@
         /* Nur den eigenen, unveraenderten Entwurf in diesem Raum loeschen -
            nie Text, der inzwischen in einem anderen Raum getippt wurde. */
         if (sameRoom && els.input.value === rawInput) els.input.value = '';
+        if (!sameRoom || els.input.value === '') {
+          delete state.roomDrafts[String(roomId)]; /* 1960: gesendet = Entwurf weg */
+        }
         syncInputCount();
         if (image && state.pendingImage === image) clearPendingImage();
         if (!sameRoom) return; /* gesendet, aber Ansicht gewechselt */
@@ -2157,8 +2250,20 @@
     });
     if (!inSheet) state.lastFocus = active;
     var sheet = $('flvc-' + name + '-sheet');
-    var focusable = sheet.querySelector('input,textarea,select,button:not([disabled])');
+    /* Snapshot 65 (1953): Nur sichtbare Elemente fokussieren – das
+       versteckte Grund-Feld im Bestätigen-Sheet bzw. die versteckte
+       Einlade-Suche (Moderator-Ansicht) standen sonst als erstes
+       „fokussierbares“ Element da und der Fokus ging ins Leere. */
+    var focusable = sheetFocusable(sheet)[0];
     if (focusable) setTimeout(function () { focusable.focus(); }, 30);
+  }
+  function sheetFocusable(box) {
+    return Array.prototype.filter.call(
+      box.querySelectorAll('button,input,textarea,select,a[href]'),
+      function (n) {
+        return !n.disabled && !n.hidden && !n.closest('[hidden]') &&
+          n.getClientRects().length;
+      });
   }
   function closeSheets(onlyName, sheetToken) {
     /* Snapshot 58: Als Event-Handler aufgerufen kam das Klick-Event
@@ -2227,12 +2332,16 @@
       var box = !$('flvc-imgview').hidden ? $('flvc-imgview')
         : state.openSheet ? $('flvc-' + state.openSheet + '-sheet') : null;
       if (!box) return;
-      var focusable = Array.prototype.filter.call(
-        box.querySelectorAll('button,input,textarea,select,a[href]'),
-        function (n) { return !n.disabled && !n.hidden && n.getClientRects().length; });
+      var focusable = sheetFocusable(box);
       if (!focusable.length) return;
       var first = focusable[0], last = focusable[focusable.length - 1];
-      if (e.shiftKey && document.activeElement === first) {
+      /* Snapshot 65 (1953): Fokus außerhalb des Sheets (z. B. nach
+         Klick auf den Hintergrund) wird wieder eingefangen statt
+         hinter dem aria-modal-Sheet weiterzutabben. */
+      if (focusable.indexOf(document.activeElement) === -1) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+      } else if (e.shiftKey && document.activeElement === first) {
         e.preventDefault(); last.focus();
       } else if (!e.shiftKey && document.activeElement === last) {
         e.preventDefault(); first.focus();
@@ -2669,6 +2778,7 @@
     var room = state.room;
     return api('/chat-rooms/' + encodeURIComponent(room.id) + '/leave', { method: 'POST', body: {} })
       .then(function () {
+        delete state.roomDrafts[String(room.id)]; /* 1960 */
         toast('Du hast „' + str(room.name) + '“ verlassen.');
         if (state.room && String(state.room.id) === String(room.id)) showList();
         return loadRooms();
@@ -2678,6 +2788,7 @@
     var room = state.room;
     return api('/chat-rooms/' + encodeURIComponent(room.id), { method: 'DELETE' })
       .then(function () {
+        delete state.roomDrafts[String(room.id)]; /* 1960 */
         toast('Chatraum „' + str(room.name) + '“ wurde gelöscht.');
         if (state.room && String(state.room.id) === String(room.id)) showList();
         return loadRooms();
@@ -2714,7 +2825,10 @@
       var removedUnread = 0;
       state.inbox = state.inbox.filter(function (c) {
         var drop = !!(c.user && String(c.user.id) === uid);
-        if (drop) removedUnread += count(c.unread) || 0;
+        if (drop) {
+          removedUnread += count(c.unread) || 0;
+          delete state.matchDrafts[String(c.match_id)]; /* 1960 */
+        }
         return !drop;
       });
       if (removedUnread) {
@@ -2775,7 +2889,8 @@
     }
     /* Offene Suchtreffer (Personen/Einladen) dürfen die blockierte
        Person nicht weiter mit Folgen-/Einladen-Knopf zeigen. */
-    if (els.peopleSearch && els.peopleSearch.value.trim().length >= 2)
+    if (els.peopleSearch &&
+        normalizeSearchQuery(els.peopleSearch.value).length >= 2)
       refreshPeopleSearch();
     else if (els.peopleResults) els.peopleResults.replaceChildren();
     refreshInviteSearch();
@@ -2915,13 +3030,14 @@
   /* Snapshot 60: Sichtbare Suchtreffer nach einer Aktion frisch
      laden, statt veraltete Folgen-/Einladen-Knöpfe stehen zu lassen. */
   function refreshPeopleSearch() {
-    if (els.peopleSearch && els.peopleSearch.value.trim().length >= 2)
+    if (els.peopleSearch &&
+        normalizeSearchQuery(els.peopleSearch.value).length >= 2)
       els.peopleSearch.dispatchEvent(new Event('input'));
   }
   function refreshInviteSearch() {
     if (state.openSheet !== 'manage') return; /* Sheet-Öffnen leert die Suche */
     var s = $('flvc-invite-search');
-    if (s && s.value.trim().length >= 2)
+    if (s && normalizeSearchQuery(s.value).length >= 2)
       s.dispatchEvent(new Event('input'));
   }
   function openManage() {
@@ -3137,7 +3253,7 @@
   var inviteSearchTimer = null;
   $('flvc-invite-search').addEventListener('input', function () {
     clearTimeout(inviteSearchTimer);
-    var q = $('flvc-invite-search').value.trim().replace(/^@/, '');
+    var q = normalizeSearchQuery($('flvc-invite-search').value);
     var box = $('flvc-invite-results');
     var seq = ++state.inviteSeq;
     if (q.length < 2) {
@@ -3697,6 +3813,7 @@
       toast('Diese Person ist blockiert. Entblocken geht bei Freunde → Blockiert.');
       return Promise.resolve();
     }
+    if (personBusy(userId)) return Promise.resolve(); /* 1959 */
     return withBusy('person-' + userId, btn, '…', function () {
       return api('/follow', { method: 'POST',
         body: { following_id: userId, action: action } }).then(function (data) {
@@ -4018,6 +4135,7 @@
     });
   }
   function decideFollowRequest(person, action, btn, after) {
+    if (personBusy(person.user_id)) return; /* 1959 */
     withBusy('person-' + person.user_id, btn, '…', function () {
       return api('/follow-requests', { method: 'POST',
         body: { user_id: person.user_id, action: action } }).then(function () {
@@ -4066,6 +4184,10 @@
     if (req.incoming.length) {
       body.appendChild(sectionHead('Follow-Anfragen an dich (' + req.incoming.length +
         (state.friendsCapped.incoming ? '+' : '') + ')'));
+      if (state.friendsCapped.incoming) {
+        body.appendChild(el('p', 'flvc-note',
+          'Zeigt höchstens die ersten 100 Follow-Anfragen – weitere können fehlen.'));
+      }
       req.incoming.forEach(function (p) {
         body.appendChild(friendRow(p,
           p.created_at ? 'angefragt ' + relativeLabel(p.created_at) : 'möchte dir folgen',
@@ -4078,6 +4200,10 @@
     if (req.outgoing.length) {
       body.appendChild(sectionHead('Deine offenen Anfragen (' + req.outgoing.length +
         (state.friendsCapped.outgoing ? '+' : '') + ')'));
+      if (state.friendsCapped.outgoing) {
+        body.appendChild(el('p', 'flvc-note',
+          'Zeigt höchstens die ersten 100 offenen Anfragen – weitere können fehlen.'));
+      }
       req.outgoing.forEach(function (p) {
         body.appendChild(friendRow(p, 'Anfrage läuft',
           [smallBtn('Zurückziehen', 'ghost', function (b) { decideFollowRequest(p, 'cancel', b); })]));
@@ -4167,6 +4293,10 @@
     } else if (!state.blocks || !state.blocks.length) {
       body.appendChild(el('p', 'flvc-note', 'Du hast niemanden blockiert.'));
     } else {
+      if (state.friendsCapped.blocks) {
+        body.appendChild(el('p', 'flvc-note',
+          'Zeigt höchstens die ersten 200 blockierten Personen – weitere können fehlen und sind hier gerade nicht entblockbar.'));
+      }
       state.blocks.forEach(function (p) {
         var person = Object.assign({}, p, { user_id: p.user_id != null ? p.user_id : p.id });
         var row = el('div', 'flvc-member');
@@ -4198,7 +4328,7 @@
   if (els.peopleSearch) {
     els.peopleSearch.addEventListener('input', function () {
       clearTimeout(peopleTimer);
-      var q = els.peopleSearch.value.trim().replace(/^@/, '');
+      var q = normalizeSearchQuery(els.peopleSearch.value);
       var seq = ++state.peopleSeq;
       if (els.peopleSearchClear) {
         els.peopleSearchClear.hidden = !els.peopleSearch.value;
@@ -4691,7 +4821,9 @@
        nicht nur /api/media/ – dieselbe Prüfung wie Profilbilder,
        sonst fehlen echte Fotos auf der Karte. */
     (Array.isArray(card.photos) ? card.photos : []).map(function (photo) {
-      return safeImgUrl(typeof photo === 'string' ? photo : '');
+      return safeImgUrl(typeof photo === 'string' ? photo
+        : photo && typeof photo === 'object'
+          ? textField(photo.url || photo.href) : '');
     }).filter(function (src) {
       if (!src || seenPhoto[src]) return false;
       seenPhoto[src] = true; return true;
@@ -4713,17 +4845,14 @@
       img.src = String(photo);
       wrap.appendChild(img);
     });
-    if (str(card.bio).trim()) wrap.appendChild(el('p', 'flvc-dating-bio', str(card.bio)));
-    if (str(card.looking_for).trim()) {
-      wrap.appendChild(el('p', 'flvc-dating-meta', 'Sucht: ' + str(card.looking_for)));
+    if (textField(card.bio)) {
+      wrap.appendChild(el('p', 'flvc-dating-bio', textField(card.bio)));
     }
-    var seenInterest = {};
-    var interests = str(card.interests).split(',')
-      .map(function (s) { return s.trim(); }).filter(function (t) {
-        var key = t.toLowerCase();
-        if (!t || seenInterest[key]) return false;
-        seenInterest[key] = true; return true;
-      }).slice(0, 10);
+    if (textField(card.looking_for)) {
+      wrap.appendChild(el('p', 'flvc-dating-meta',
+        'Sucht: ' + textField(card.looking_for)));
+    }
+    var interests = interestTags(card.interests);
     if (interests.length) {
       var tags = el('div', 'flvc-tags');
       interests.forEach(function (t) { tags.appendChild(el('span', 'flvc-tag', t)); });
@@ -4765,6 +4894,7 @@
       toast('Dating ist nicht aktiv (Profil + Stadt nötig). Es wurde nichts gesendet.');
       renderDating(); return;
     }
+    if (personBusy(card.id)) return; /* 1959: nichts still schlucken */
     withBusy('person-' + card.id, btn, '…', function () {
       return api('/dating/swipe', { method: 'POST', body: {
         to_user_id: card.id, liked: liked, super_like: superLike
@@ -5120,6 +5250,10 @@
        sonst wären es tote Eingaben über dem Schloss. */
     if (els.inboxSearch) els.inboxSearch.disabled = !state.inboxLoaded;
     if (els.inboxUnreadOnly) els.inboxUnreadOnly.disabled = !state.inboxLoaded;
+    if (els.inboxSearchClear) {
+      els.inboxSearchClear.disabled = !state.inboxLoaded;
+      els.inboxSearchClear.hidden = !(els.inboxSearch && els.inboxSearch.value);
+    }
   }
   /* Snapshot 55: Badge aus deduplizierter Liste, wenn die rohe
      Antwort Doppel/ich-selbst enthielt – sonst Server-Summe
@@ -5249,7 +5383,7 @@
       }
       return;
     }
-    var q = els.inboxSearch.value.trim().toLowerCase();
+    var q = normalizeSearchQuery(els.inboxSearch.value).toLowerCase();
     var unreadOnly = els.inboxUnreadOnly.checked;
     var list = (state.inbox || []).filter(function (c) {
       var unread = count(c.unread) || 0;
@@ -5257,6 +5391,7 @@
       if (!q) return true;
       return nameOf(c.user).toLowerCase().indexOf(q) !== -1 ||
         str(c.user && c.user.username).toLowerCase().indexOf(q) !== -1 ||
+        ('@' + str(c.user && c.user.username)).toLowerCase().indexOf(q) !== -1 ||
         str(c.last_body).toLowerCase().indexOf(q) !== -1;
     });
     /* Snapshot 62: Kappung auch bei leerer/gefilterter Liste sagen.
@@ -5313,7 +5448,16 @@
       body.appendChild(row);
     });
   }
-  if (els.inboxSearch) els.inboxSearch.addEventListener('input', renderInbox);
+  if (els.inboxSearch) els.inboxSearch.addEventListener('input', function () {
+    syncInboxControls(); renderInbox();
+  });
+  /* Snapshot 65 (1958): Suche im Postfach wie überall löschbar. */
+  if (els.inboxSearchClear) {
+    els.inboxSearchClear.addEventListener('click', function () {
+      els.inboxSearch.value = '';
+      syncInboxControls(); renderInbox(); els.inboxSearch.focus();
+    });
+  }
   if (els.inboxUnreadOnly) els.inboxUnreadOnly.addEventListener('change', renderInbox);
 
   /* ================= Postfach: Aktivitäten ================= */
@@ -5565,12 +5709,18 @@
       loadInbox(); return;
     }
     conv = freshConv;
-    if (state.matchDraftId == null ||
-        String(state.matchDraftId) !== String(conv.match_id)) {
-      els.matchInput.value = '';
-      els.matchInput.style.height = 'auto';
-    }
+    /* Snapshot 65 (1960): Entwurf je Match, wie bei Räumen. */
+    saveMatchDraft();
     state.matchDraftId = conv.match_id;
+    els.matchInput.value = state.matchDrafts[String(conv.match_id)] || '';
+    els.matchInput.style.height = 'auto';
+    if (els.matchInput.value) {
+      els.matchInput.style.height =
+        Math.min(els.matchInput.scrollHeight, 120) + 'px';
+    }
+    /* Snapshot 65 (1952): Ungelesen-Stand beim Öffnen festhalten. */
+    state.matchReadGate = { matchId: conv.match_id,
+      unread: count(conv.unread) || 0, maxId: null };
     state.matchReadSentId = 0;
     state.match = conv;
     state.matchMessages = [];
@@ -5592,6 +5742,14 @@
     loadMatchMessages(true).then(startMatchPolling, startMatchPolling);
   }
   function closeMatch(clearDraft) {
+    if (clearDraft) {
+      if (state.matchDraftId != null) {
+        delete state.matchDrafts[String(state.matchDraftId)]; /* 1960 */
+      }
+    } else {
+      saveMatchDraft(); /* 1960: Entwurf für Rückkehr behalten */
+    }
+    state.matchReadGate = null;
     stopMatchPolling();
     if (els.matchAva) els.matchAva.replaceChildren();
     state.match = null;
@@ -5672,20 +5830,30 @@
     var conv = state.match;
     /* Nicht bei jedem Poll erneut melden: nur wenn eine neue
        Nachricht der anderen Person da ist (oder Ungelesen offen). */
-    var latestIncoming = 0, visibleIncoming = 0;
+    var latestIncoming = 0;
     state.matchMessages.forEach(function (m) {
-      if (!m.mine && !m.read_at) visibleIncoming++;
       var idn = num(m.id);
       if (!m.mine && idn != null && idn > latestIncoming) latestIncoming = idn;
     });
     if (!latestIncoming && !(count(conv.unread) > 0)) return;
-    /* Snapshot 62: /messages/read markiert serverseitig ALLE
-       Ungelesenen dieses Chats als gelesen – auch ältere, die im
-       neuesten 50er-Fenster noch gar nicht sichtbar waren. Erst
-       melden, wenn alle Ungelesenen geladen sind (oder es keine
-       ältere Historie mehr gibt); Badge bleibt bis dahin ehrlich. */
+    /* Snapshot 62/65 (1952): /messages/read markiert serverseitig
+       ALLE Ungelesenen als gelesen – auch ältere außerhalb des
+       50er-Fensters. Gezählt werden nur eingehende Nachrichten bis
+       zur Gate-ID des ersten Fensters: neue Poll-Nachrichten
+       füllen ein Defizit älterer Ungesehener nicht scheinbar auf.
+       Erst melden, wenn der Stand beim Öffnen gedeckt ist oder
+       keine ältere Historie mehr existiert. */
+    var gate = state.matchReadGate;
+    var accounted = 0;
+    if (gate && gate.maxId != null &&
+        String(gate.matchId) === String(conv.match_id)) {
+      accounted = state.matchMessages.filter(function (m) {
+        var idn = num(m.id);
+        return !m.mine && idn != null && idn <= gate.maxId;
+      }).length;
+    }
     if (state.matchHasOlder &&
-        (count(conv.unread) || 0) > visibleIncoming) {
+        (!gate || gate.maxId == null || accounted < gate.unread)) {
       setStatus(els.matchStatus,
         'Es gibt ältere ungelesene Nachrichten. Lade oben ältere Nachrichten, damit sie als gelesen zählen.', false);
       return;
@@ -5758,6 +5926,15 @@
           if (idn != null && idn > prevMax) prevMax = idn;
         });
         var changed = mergeMatchMessages(list);
+        /* Snapshot 65 (1952): Gate-ID des ersten Fensters. */
+        if (initial && state.matchReadGate &&
+            state.matchReadGate.maxId == null &&
+            String(state.matchReadGate.matchId) === String(matchId)) {
+          var gateIds = list.map(function (m) { return num(m && m.id); })
+            .filter(function (n) { return n != null; });
+          state.matchReadGate.maxId = gateIds.length
+            ? Math.max.apply(null, gateIds) : 0;
+        }
         setStatus(els.matchStatus, '');
         if (initial || changed) renderMatchMessages(initial);
         /* Luecke: volle Seite ohne Ueberlappung zum bisherigen
@@ -5996,6 +6173,9 @@
         if (sameMatch && els.matchInput.value === rawInput) {
           els.matchInput.value = '';
           els.matchInput.style.height = 'auto';
+        }
+        if (!sameMatch || els.matchInput.value === '') {
+          delete state.matchDrafts[String(matchId)]; /* 1960 */
         }
         if (!sameMatch) { syncMatchSend(); return; }
         els.matchEmojiPanel.hidden = true;

@@ -9,7 +9,9 @@
 </head>
 <body>
 <!--
-  Flivanto Snapshot 64 / KI3 (1821–1830): Freunde leicht einladen
+  Flivanto Snapshot 65 / KI6 (1951–1960): Chaträume/Freunde/Dating/Postfach
+  (Lesestand-Gates, Sheet-Fokus, Such-Normalisierung, Kappungs-Hinweise,
+  Entwürfe je Chat). Vorher Snapshot 64 / KI3 (1821–1830): Freunde leicht einladen
   (Link teilen/kopieren, ehrlich ohne Fake-Freunde/Referral), Freunde
   finden, Chaträume, Dating nur eigenes Profil+Stadt, Block/Badges ehrlich.
   Vorher Snapshot 60 / KI6 (1451–1460): Chaträume + Freunde + Dating + Postfach
@@ -162,8 +164,12 @@
       <h1 class="flvc-h1">Postfach</h1>
       <p class="flvc-sub">Deine Match-Chats und Aktivitäten. Ohne aktives Dating-Profil mit Stadt bleibt der Nachrichtenbereich ehrlich geschlossen.</p>
       <label class="flvc-sr" for="flvc-inbox-search">Chats suchen</label>
-      <input id="flvc-inbox-search" class="flvc-search" type="search"
-             placeholder="Chat suchen …" autocomplete="off">
+      <div class="flvc-search-wrap">
+        <input id="flvc-inbox-search" class="flvc-search" type="search"
+               placeholder="Chat suchen (Name oder @nutzername) …" autocomplete="off">
+        <button type="button" id="flvc-inbox-search-clear" class="flvc-search-clear"
+                aria-label="Chat-Suche löschen" hidden>✕</button>
+      </div>
       <label class="flvc-check"><input type="checkbox" id="flvc-inbox-unread-only">
         <span>Nur ungelesene Chats</span></label>
     </header>
