@@ -441,7 +441,7 @@ nav .ico img{width:24px;height:24px;border:0;border-radius:50%;
 <div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" aria-hidden="true"><div class="card"><h2 id="sheetTitle"></h2><div id="sheetBody"></div>
 <div class="actions"><button type="button" class="primary" id="sheetClose">Schließen</button></div></div></div>
 <script>
-const VERSION='2026.12.31-66';
+const VERSION='2026.12.31-67';
 const $=s=>document.querySelector(s);
 async function api(path,body){
  // Snapshot 47 (151): nie endlos haengen (Formular bliebe fuer immer
@@ -506,13 +506,133 @@ const onboardingSeenMemory=new Set();
 /* Snapshot 65 (1901-1910, KI1): News-Wunsch waehrend des Starts
    (Home meldet ihn, solange das Start-Overlay steht) wird gemerkt
    und erst nach dem Willkommen gezeigt, statt unter dem Overlay
-   zu landen und vom Erststart-Willkommen ueberschrieben zu werden. */
-let pendingNews=false;
+   zu landen und vom Erststart-Willkommen ueberschrieben zu werden.
+   Snapshot 71 (2501-2510, KI1): #news-Deep-Link beim Laden wird
+   hier gemerkt und der Anker sofort aus der Root-URL entfernt;
+   geoeffnet wird erst nach dem Start (eingeloggt) als eigener
+   Verlaufsschritt ueber Home. Nicht eingeloggt bleibt der Wunsch
+   bis nach dem Anmelden stehen. */
+let pendingNews=location.hash==='#news';
 function openNewsAfterBoot(){
- if(!pendingNews&&location.hash!=='#news')return false;
- pendingNews=false;
- try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}
- openNews();return true}
+ if(!pendingNews)return false;
+ pendingNews=false;openNews();return true}
+/* ============================================================
+   Snapshot 71 (2501-2510, KI1): Handy-Zurueck = genau ein Schritt.
+   Hats-Regel: Einmal Zurueck geht genau eins zurueck, beendet die
+   App nicht. Erst am Anfang (Start ohne Formular bzw. Home als
+   Root, kein Overlay) darf Zurueck beenden/verlassen – dort steht
+   bewusst KEIN Sentinel/Trap-Eintrag, der Root ist der erste
+   Verlaufseintrag dieser Sitzung.
+   Die Shell besitzt den Verlauf: Jeder sichtbare Schritt ist ein
+   eigener history-Eintrag mit {flv:71,gen,id,kind}:
+     root  = Start (Gate ohne Formular) oder Home (App-Root)
+     form  = Registrierung/Anmeldung (je Wechsel ein Schritt)
+     tab   = Reiter-/Bereichswechsel inkl. Unterseiten der Shell
+             (Spiele-Raum, Videochat, Freunde, Wallet-Sektion …)
+     drawer= Gesamtmenue (ueber dem aktuellen Bereich)
+     sheet = Sheet (News, Konto-Status, Update, Ladefehler …),
+             aus dem Menue geoeffnet bleibt das Menue darunter:
+             Zurueck schliesst das Sheet und zeigt wieder das Menue
+     sheet/onboarding = jeder der 6 Schritte ein eigener Eintrag
+     sub   = Unteransicht im Bereichs-iframe (Protokoll unten)
+   Das Bereichs-iframe erzeugt keine eigenen Eintraege mehr:
+   Shell-Navigation laeuft per location.replace im iframe (bzw.
+   Hash per replaceState+hashchange-Event), der neue Eintrag kommt
+   nur von der Shell. Zurueck stellt der Browser die iframe-URL
+   des Zieleintrags wieder her, die Shell stellt Reiter/Overlay/
+   Fokus passend dazu – kein Doppel-Sprung, kein Neuladen durch
+   die Shell obendrauf.
+   Menue-Ziel antippen ersetzt den Menue-Eintrag durch das Ziel
+   (Zurueck = Bereich vor dem Menue, Menue zu). Programm-Navigation
+   (postMessage aus einem Bereich) bei offenem Overlay klappt erst
+   das Overlay zu und navigiert dann als ein Schritt.
+   Reload/Deep-Link ehrlich: Nach Reload ist Home bzw. Start der
+   neue Root (wie bisher startet die App auf Home); Eintraege von
+   vor dem Reload (andere gen) werden nie wieder gezeigt, ein
+   Zurueck darauf raeumt sie in einem Zug weg statt alte Reiter/
+   Overlays wiederzubeleben, danach beendet das naechste Zurueck.
+   Anmelden/Session-Ende/Abmelden setzen den Verlauf auf den Root
+   zurueck (Formulare/alte Reiter sind danach nicht mehr per
+   Zurueck erreichbar).
+   --- postMessage-Protokoll fuer die Bereiche (andere KIs) ---
+   Alle Nachrichten nur gleiche Origin, Absender = Bereichs-iframe,
+   Ziel origin = location.origin. Bereiche duerfen fuer dieselbe
+   Unteransicht NICHT zusaetzlich pushState/Hash setzen (sonst
+   Doppel-Schritt); replaceState ist ok (kein Schritt).
+   Bereich -> Shell:
+     {type:'flivanto:subview-open',id:'chat-raum',label:'Chatraum'}
+       Unteransicht oeffnet (Raum, Detail, Sheet im iframe,
+       Live-Raum, Spiel-Detail …): Shell legt genau einen
+       Verlaufsschritt an (gleiches id oben = kein Doppel).
+     {type:'flivanto:subview-close',id:'chat-raum'}
+       Nutzer schliesst die Unteransicht per Knopf im Bereich:
+       Shell nimmt genau diesen Schritt wieder weg.
+     'flivanto:open-live'|'flivanto:open-games'|'flivanto:open-chat'
+     'flivanto:open-youtube'|'flivanto:open-feed'|'flivanto:open-news'
+     {type:'flivanto:open-profile',view:'profile|friends|inbox|dating'}
+     {type:'flivanto:open-src',src:'games/index.html'}
+       Bereichswechsel (src nur bekannte Bereiche, relativ):
+       Shell navigiert als genau ein Schritt.
+   Shell -> Bereich:
+     {type:'flivanto:back',id:'chat-raum'}
+       Handy-Zurueck hat diesen Schritt genommen: Bereich schliesst
+       genau diese eine Ebene. Antwort optional:
+       {type:'flivanto:subview-closed',id:'chat-raum'}.
+     {type:'flivanto:subview-reopen',id:'chat-raum'}
+       Vorwaerts-Navigation auf diesen Schritt (Desktop): Bereich
+       darf die Unteransicht wieder oeffnen.
+   Bestehende Bereiche nutzen fuer Unteransichten replaceState
+   (Profil-Ansicht, Live-Raum, Spiel-Hash): das ist kein Schritt,
+   Zurueck geht dann zum vorigen Shell-Schritt. Wer einen eigenen
+   Zurueck-Schritt will, meldet subview-open/-close wie oben.
+   ============================================================ */
+const NAV_GEN=Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+let navStack=[{id:0,kind:'root',area:'gate',src:'feed/index.html'}];
+let navIndex=0,navNextId=1,navApplying=false,navResetting=false,
+ navPendingAfterPop=null,navPendingTarget=-1,navStaleSkips=0,
+ navCurrentSrc='feed/index.html',lastShellNavAt=0;
+function navTop(){return navStack[navIndex]}
+function navStateOf(e){return{flv:71,gen:NAV_GEN,id:e.id,kind:e.kind}}
+function navCleanUrl(){return location.pathname+location.search}
+function navPush(entry,opts){
+ entry=entry||{};entry.id=navNextId++;
+ if(!entry.src)entry.src=navCurrentSrc;
+ if(entry.immersive==null)
+  entry.immersive=document.body.classList.contains('immersive-live');
+ navStack.length=navIndex+1;navStack.push(entry);navIndex++;
+ try{if(opts&&opts.reuseEntry)
+   history.replaceState(navStateOf(entry),'',navCleanUrl());
+  else history.pushState(navStateOf(entry),'',navCleanUrl())}catch(e){}
+ return entry}
+function navReplace(entry){
+ entry=entry||{};entry.id=navTop().id;
+ if(!entry.src)entry.src=navCurrentSrc;
+ navStack[navIndex]=entry;
+ try{history.replaceState(navStateOf(entry),'',navCleanUrl())}catch(e){}
+ return entry}
+function navPopTo(index,after){
+ if(index>=navIndex){if(after)after();return}
+ navPendingAfterPop=after||null;navPendingTarget=index;
+ try{history.go(index-navIndex)}catch(e){
+  navPendingAfterPop=null;navPendingTarget=-1;if(after)after()}}
+/* Verlauf auf den Root zuruecksetzen (Anmelden/Session-Ende/
+   Abmelden): Eintraege darueber werden durch das Traversieren
+   zum Root plus spaeteres pushState abgeschnitten und sind per
+   Zurueck nicht mehr erreichbar. Promise loest auch bei Zeit-
+   ueberschreitung, damit der Start nie haengt. */
+function navResetToRoot(){
+ return new Promise(resolve=>{
+  if(navIndex===0){navStack.length=1;resolve();return}
+  let done=false;const finish=()=>{if(!done){done=true;
+   navResetting=false;
+   /* Vorwaerts-Eintraege (Formulare/alte Reiter) aus dem
+      Spiegel nehmen: Vorwaerts darauf wird als veraltet
+      uebersprungen statt das Formular wieder zu zeigen. */
+   navStack.length=1;resolve()}};
+  navResetting=true;
+  setTimeout(finish,900);
+  navPopTo(0,finish)})}
+try{history.replaceState(navStateOf(navStack[0]),'',navCleanUrl())}catch(e){}
 // Snapshot 50 (KI9): Menue bleibt ordentlich, auch wenn der Admin-Knopf
 // sichtbar ist (dann ungerade Knopfzahl im Konto-Raster): Abmelden
 // nimmt die letzte Reihe ganz, statt halb leer zu stehen.
@@ -594,10 +714,15 @@ function focusAppStart(){const a=document.activeElement;
  const b=document.querySelector('#nav button.on')||$('#menuBtn');
  if(b)b.focus({preventScroll:true})}
 function showApp(){$('#gate').style.display='none';$('#app').style.display='flex';
+ /* 71: Root ehrlich als Home-Root fuehren, sobald die App steht
+    (nach Anmelden ist der Verlauf schon auf den Root gesetzt). */
+ if(navTop().kind==='root'&&navTop().area!=='app')
+  navReplace({kind:'root',area:'app',src:navCurrentSrc});
  /* 69 (2307): Erster Home-Load nennt ehrlich „Flivanto – Home“
     als iframe-Titel und markiert den Reiter, statt bis zum
     load-Ereignis nur „Flivanto“ zu heissen. */
- if(!$('#frame').getAttribute('src')){
+ let frameHref='';try{frameHref=$('#frame').contentWindow.location.href}catch(e){}
+ if(!frameHref||frameHref==='about:blank'){
   setNavActive('home','feed/index.html');navLoad('feed/index.html')}}
 function setImmersive(on){if(on)ytMiniStop('live');document.body.classList.toggle('immersive-live',!!on)}
 /* Snapshot 65 (1942, KI5): Nach jedem Reiterwechsel bekommt der neue
@@ -608,10 +733,31 @@ $('#frame').addEventListener('load',()=>{setImmersive(false);frameBarDone();fram
     noch, schliesst sich genau diese Meldung wieder, statt falsch
     „konnte nicht geladen werden“ ueber der geladenen Seite zu
     stehen. Ein inzwischen anderes Sheet bleibt unangetastet. */
- if(frameErrorSeq&&!sheetStale(frameErrorSeq))closeSheet();
+ if(frameErrorSeq&&!sheetStale(frameErrorSeq)){
+  /* 71: Ladefehler-Sheet ist ein Verlaufsschritt – spaetes Laden
+     nimmt genau diesen Schritt weg statt ihn als toten Zurueck-
+     Schritt stehen zu lassen. */
+  if(navTop().kind==='sheet'&&navTop().sheetKind==='frame-error')
+   requestCloseSheet();else closeSheet()}
  frameErrorSeq=0;
  try{ytMiniBroadcast()}catch(e){}});
+/* 71: Start ohne Formular (Root): beide Formulare zu, nur die
+   zwei Startknoepfe. Zurueck von hier darf beenden. */
+function showFormNone(){
+ document.querySelectorAll('#gate input[type=password]').forEach(x=>x.value='');
+ document.querySelectorAll('#gate input[name=human]').forEach(x=>x.checked=false);
+ $('#fReg').classList.remove('on');$('#fLogin').classList.remove('on');
+ $('#bReg').setAttribute('aria-expanded','false');
+ $('#bLogin').setAttribute('aria-expanded','false');
+ $('#bReg').classList.remove('primary');$('#bReg').classList.add('ghost');
+ $('#bLogin').classList.remove('primary');$('#bLogin').classList.add('ghost')}
 function showForm(which,focus=true){$('#msg').textContent='';
+ /* 71: Jedes Formular-Oeffnen/-Wechseln ist genau ein Zurueck-
+    Schritt (auch das automatisch gezeigte Anmelde-Formular:
+    Zurueck -> Start mit beiden Knoepfen, dann erst beenden).
+    Gleiches Formular erneut = kein Doppel-Eintrag. */
+ if(!navApplying&&!(navTop().kind==='form'&&navTop().form===which))
+  navPush({kind:'form',area:'gate',form:which});
  // Passwoerter beim Wechsel Reg<->Login nicht stehen lassen.
  document.querySelectorAll('#gate input[type=password]').forEach(x=>x.value='');
  /* 66 (2002): „Ich bin kein Roboter“ nie gesetzt stehen lassen –
@@ -659,7 +805,11 @@ $('#fReg').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);
   showForm('login',false);$('#fLogin [name=login]').value=email;
   $('#msg').textContent='Fast geschafft! Bitte bestätige den Link in deiner E-Mail – dann kommst du direkt in die App.';
   $('#msg').focus({preventScroll:true});
- }catch(err){e.target.querySelector('[name=human]').checked=false;$('#msg').textContent=err.message;
+ }catch(err){e.target.querySelector('[name=human]').checked=false;
+  /* 71: Waehrend des Absendens per Zurueck zum Start gegangen –
+     Fehler ehrlich im wieder geoeffneten Formular zeigen. */
+  if(!e.target.classList.contains('on'))showForm('reg',false);
+  $('#msg').textContent=err.message;
   /* 68 (2202): busy() sperrt den fokussierten Knopf -> Fokus faellt
      auf body. Fehler-Meldung fokussieren statt Fokus zu verlieren. */
   $('#msg').focus({preventScroll:true})}finally{busy(e.target,false)}};
@@ -670,7 +820,9 @@ $('#fLogin').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target
   e.target.querySelector('[name=password]').value='';
   // Erst jetzt eingeloggt: nur Ladebalken, dann Willkommensnachricht.
   await boot(true,d&&d.user?d.user:null);
- }catch(err){e.target.querySelector('[name=password]').value='';e.target.querySelector('[name=human]').checked=false;$('#msg').textContent=err.message;
+ }catch(err){e.target.querySelector('[name=password]').value='';e.target.querySelector('[name=human]').checked=false;
+  if(!e.target.classList.contains('on'))showForm('login',false); /* 71 */
+  $('#msg').textContent=err.message;
   $('#msg').focus({preventScroll:true})}finally{busy(e.target,false)}};
 // Passwort vergessen / Bestaetigung erneut: E-Mail aus dem Login-Feld.
 async function mailHelp(path,okText){
@@ -718,10 +870,18 @@ addEventListener('message',e=>{
   /* 67 (2109): Lade-Timer des Bereichs mit abraeumen, sonst meldet
      er 15 s spaeter „Seite lädt nicht“ ueber der Anmeldung. */
   frameBarDone();frameFailed=false;frameErrorSeq=0;
-  $('#frame').removeAttribute('src');setNavActive('home','feed/index.html');
-  showForm('login',false);
-  $('#msg').textContent='Anmeldung abgelaufen. Bitte melde dich erneut an.';
-  $('#bLogin').focus({preventScroll:true});return}
+  $('#frame').removeAttribute('src');$('#frame').removeAttribute('data-loaded');setNavActive('home','feed/index.html');
+  navCurrentSrc='feed/index.html';
+  /* 71: Alte Reiter/Overlays sind per Zurueck nicht mehr
+     erreichbar – Verlauf auf den Start-Root setzen, Anmeldung
+     ist dann genau ein Schritt darueber. */
+  navResetToRoot().then(()=>{
+   if(currentUser)return; /* inzwischen neu angemeldet */
+   navReplace({kind:'root',area:'gate',src:'feed/index.html'});
+   showForm('login',false);
+   $('#msg').textContent='Anmeldung abgelaufen. Bitte melde dich erneut an.';
+   $('#bLogin').focus({preventScroll:true})});
+  return}
  // Snapshot 49 (KI1): YT-Schnittstelle. create sendet nach bestandener
  // Pruefung {type:'flivanto:yt-play',videoId,title[,start]} und bettet
  // selbst KEIN Video mehr ein (sonst doppelter Ton). {type:'flivanto:yt-stop'}
@@ -753,7 +913,33 @@ addEventListener('message',e=>{
  // News-Sheet direkt in der Shell (Home bleibt dahinter stehen).
  if(e.data==='flivanto:open-news'){
   if($('#authAnim').classList.contains('on')){pendingNews=true;return}
-  closeDrawer();openNews();return}
+  openNews();return}
+ /* 71: Unteransicht-Protokoll (siehe Verlauf-Kommentar oben).
+    Bei offenem Shell-Overlay wird nichts angelegt (Bereich ist
+    inert; ein Schritt unter dem Overlay waere ein Doppel). */
+ if(e.data&&e.data.type==='flivanto:subview-open'){
+  const id=String(e.data.id||'').slice(0,80);
+  if(!id||$('#drawer').classList.contains('on')
+   ||$('#sheet').classList.contains('on'))return;
+  if(navTop().kind==='sub'&&navTop().subId===id)return;
+  navPush({kind:'sub',area:'app',subId:id,
+   label:String(e.data.label||'').slice(0,80)});return}
+ if(e.data&&e.data.type==='flivanto:subview-close'){
+  const id=String(e.data.id||'');
+  if(navTop().kind==='sub'&&navTop().subId===id)history.back();
+  else{
+   /* Unter einem Overlay geschlossen: Schritt aus dem Spiegel
+      nehmen, der Browser-Eintrag wird beim Traversieren als
+      veraltet uebersprungen statt leer zu stehen. */
+   const i=navStack.findIndex(x=>x.kind==='sub'&&x.subId===id);
+   if(i>=0&&i<navIndex){navStack.splice(i,1);navIndex--}}
+  return}
+ if(e.data&&e.data.type==='flivanto:subview-closed')return;
+ if(e.data&&e.data.type==='flivanto:open-src'){
+  const src=String(e.data.src||'');
+  if(/^(feed|games|live|create|chat|profile)\/index\.html([?#][^\s]*)?$/.test(src))
+   go(src);
+  return}
  if(e.data==='flivanto:open-live')go('live/index.html#live');
  if(e.data==='flivanto:open-games')go('games/index.html');
  const view=e.data&&e.data.type==='flivanto:open-profile'?e.data.view:null;
@@ -862,7 +1048,13 @@ async function boot(afterLogin,loginUser){
    // („Trotzdem weiter“) – Dating-Menü/Profilbild ehrlich nachladen,
    // statt Dating versteckt und Avatar leer stehen zu lassen.
    if(!bootProfile)refreshDatingMenu();
-   authAnim.welcome(user);showApp();
+   authAnim.welcome(user);
+   /* 71: Anmelde-Formulare aus dem Verlauf nehmen – Home ist
+      der Root, Zurueck dort darf beenden statt zur Anmeldung
+      zurueckzufuehren. Laeuft unter dem Willkommen. */
+   await navResetToRoot();navCurrentSrc='feed/index.html';
+   if(currentUser!==user)return;
+   showApp();
    if(unseenWarning||suspended)
     setTimeout(()=>{if(currentUser===user)openMod()},1600);
    await new Promise(r=>setTimeout(r,1400));authAnim.stop();
@@ -874,11 +1066,7 @@ async function boot(afterLogin,loginUser){
       neuen Verwarnung/Sperre (die hat Vorrang, Onboarding
       kommt dann beim naechsten Start, nichts wird markiert). */
    if(!(unseenWarning||suspended)&&openNewsAfterBoot())return;
-   if(unseenWarning||suspended){pendingNews=false; /* Verwarnung hat Vorrang */
-    /* 68 (2205): #news-Anker mit abraeumen, sonst oeffnet ein
-       spaeteres Neuladen ueberraschend die News statt der App. */
-    if(location.hash==='#news')try{history.replaceState(null,'',
-     location.pathname+location.search)}catch(e){}}
+   if(unseenWarning||suspended)pendingNews=false; /* Verwarnung hat Vorrang, 71: Anker ist schon aus der URL */
    if(!(unseenWarning||suspended)&&maybeShowOnboarding(user))return;
    focusAppStart()};
   if(errors&&!suspended){
@@ -895,7 +1083,10 @@ async function boot(afterLogin,loginUser){
    $('#bootNext').onclick=async()=>{if(finishing)return;finishing=true;
     $('#bootNext').disabled=true;$('#bootRetry').disabled=true;currentUser=user;
     setAdminMenu(user);setShellUser(user,null);refreshDatingMenu();
-    authAnim.welcome(user);showApp();
+    authAnim.welcome(user);
+    await navResetToRoot();navCurrentSrc='feed/index.html'; /* 71 */
+    if(currentUser!==user)return;
+    showApp();
     await new Promise(r=>setTimeout(r,1400));authAnim.stop();
     if(currentUser!==user)return; /* 69 (2301): Session weg */
     if(openNewsAfterBoot())return;
@@ -962,7 +1153,8 @@ function maybeShowFrameError(){
   ||$('#drawer').classList.contains('on'))return;
  frameErrorPending=false;
  frameErrorSeq=sheet('⚠️ Seite lädt nicht','<p>Der Bereich konnte gerade nicht geladen werden. '+
-  'Bitte tippe unten noch einmal auf den Bereich oder prüfe deine Verbindung.</p>')}
+  'Bitte tippe unten noch einmal auf den Bereich oder prüfe deine Verbindung.</p>',
+  {kind:'frame-error'})}
 function frameBarStart(src){const b=$('#frameBar');clearTimeout(frameBarTimer);
  framePending=true;framePendingSrc=src||null;frameFailed=false;
  frameErrorPending=false;
@@ -979,13 +1171,40 @@ function frameBarDone(){const b=$('#frameBar');clearTimeout(frameBarTimer);
  b.classList.remove('on');b.classList.add('done');
  $('#frame').removeAttribute('aria-busy');
  setTimeout(()=>b.classList.remove('done'),350)}
-function navLoad(src){frameBarStart(src);$('#frame').src=src}
+function navLoad(src){frameBarStart(src);lastShellNavAt=Date.now();
+ /* 71: iframe per location.replace laden – der Verlaufseintrag
+    gehoert der Shell, das iframe legt keinen eigenen an (sonst
+    Doppel-Schritt beim Zurueck). Erster Load (noch kein src)
+    setzt das Attribut wie bisher. */
+ const f=$('#frame');
+ if(f.contentWindow){
+  try{f.contentWindow.location.replace(new URL(src,location.href).href);
+   if(!f.getAttribute('src'))f.setAttribute('data-loaded','1');
+   return}catch(e){}}
+ f.src=src}
 /* Snapshot 57 (KI5, 1141-1150): ytLiveActive = wirklich in einem
    Live (anschauen/selbst starten, Meldung aus dem Live-Bereich
    oder Vollbild). Blosser Reiterwechsel in die Live-Lobby stoppt
    den Mini-Player NICHT; erst Anschauen/Starten stoppt ihn. */
 let ytLiveActive=false;
-function go(src){if(!ytMiniIsLiveSrc(src))ytLiveActive=false;setImmersive(false);
+function go(src,opts){opts=opts||{};
+ /* 71: Offenes Sheet (News/Onboarding/…) plus Programm-Navigation
+    aus einem Bereich: erst genau die Overlay-Schritte wegnehmen,
+    dann als ein Schritt navigieren – der neue Bereich laedt nie
+    unsichtbar hinter einem Sheet, Zurueck landet nicht im Sheet.
+    Onboarding-Aktionen markieren vorher selbst als gesehen. */
+ if(navTop().kind==='sheet'){
+  const wasOnboarding=navTop().sheetKind==='onboarding';
+  if(wasOnboarding)onboardingOpen=false;
+  navPopTo(navIndex-1,()=>go(src,Object.assign({},opts,{afterOverlay:true})));
+  return}
+ /* 71: Menue offen, aber Navigation kommt nicht aus dem Menue
+    (postMessage): Menue-Schritt wegnehmen, dann navigieren.
+    Menue-Ziele selbst ersetzen den Menue-Eintrag (unten). */
+ if(navTop().kind==='drawer'&&!opts.fromDrawer&&!opts.afterOverlay){
+  navPopTo(navIndex-1,()=>go(src,Object.assign({},opts,{afterOverlay:true})));
+  return}
+ if(!ytMiniIsLiveSrc(src))ytLiveActive=false;setImmersive(false);
  /* 70 (2403): Neue Navigation entscheidet selbst – ein alter
     zurueckgehaltener Ladefehler darf danach nicht auftauchen. */
  frameErrorPending=false;frameErrorSeq=0;
@@ -999,16 +1218,14 @@ function go(src){if(!ytMiniIsLiveSrc(src))ytLiveActive=false;setImmersive(false)
  const restoreFocus=()=>{if(!overlayFocus)return;
   const b=document.querySelector('#nav button.on')||$('#menuBtn');
   if(b)b.focus({preventScroll:true})};
- /* 65: Echte Navigation schliesst ein offenes Sheet (z. B. News),
-    statt den neuen Bereich unsichtbar dahinter zu laden. */
- closeSheet();closeDrawer(false);
- setNavActive(navKey(src),src);
+ const fromDrawer=navTop().kind==='drawer';
  /* 69 (2303): Derselbe Bereich laedt schon – erneutes Tippen
-    startet ihn nicht neu und setzt den 15-s-Ladefehler-Timer
-    nicht zurueck (sonst liess sich die Fehlermeldung durch
-    Tippen endlos hinausschieben). Nach Ladefehler ist
-    framePending aus, dann laedt der Tipp wirklich neu. */
- if(framePending&&framePendingSrc===src){restoreFocus();return}
+    startet ihn nicht neu, setzt den 15-s-Ladefehler-Timer nicht
+    zurueck und legt keinen zweiten Verlaufsschritt an. Aus dem
+    Menue schliesst der Tipp dann nur das Menue (ein Schritt). */
+ if(framePending&&framePendingSrc===src){
+  if(fromDrawer){closeDrawer(false);history.back()}
+  restoreFocus();return}
  const f=$('#frame'),target=new URL(src,location.href);
  let cur=null;try{cur=new URL(f.contentWindow.location.href)}catch(e){}
  /* 67 (2103): „Gleiche Seite“ nur, wenn sie wirklich fertig geladen
@@ -1017,17 +1234,40 @@ function go(src){if(!ytMiniIsLiveSrc(src))ytLiveActive=false;setImmersive(false)
     tat nichts, waehrend der Bereich danach trotzdem wechselte.
     Nach Ladefehler (frameFailed) muss derselbe Reiter neu laden,
     wie es die Fehlermeldung verspricht. */
- if(!framePending&&!frameFailed&&cur&&cur.origin===target.origin
-    &&cur.pathname===target.pathname&&cur.search===target.search){
-  // Gleiche Seite: nur Anker wechseln, kein Neuladen (Live/Chat bleibt).
-  // Ziel ohne Anker, aktuell mit Anker (z. B. Videochat/Raum): leerer
-  // Anker wuerde die alte Ansicht stehen lassen -> ehrlich neu laden.
-  if(cur.hash&&!target.hash){navLoad(src);restoreFocus();return}
-  if(cur.hash!==target.hash){try{f.contentWindow.location.hash=target.hash}catch(e){navLoad(src)}}
+ const samePage=!framePending&&!frameFailed&&cur
+  &&cur.origin===target.origin&&cur.pathname===target.pathname
+  &&cur.search===target.search;
+ if(samePage&&cur.hash===target.hash){
+  /* 71: Gleicher Reiter erneut = kein neuer Schritt. Offene
+     Unteransicht im Bereich schliesst sich (ein Schritt zurueck),
+     Menue schliesst sich, Home frischt sich auf. */
+  if(navTop().kind==='sub'){history.back();return}
+  closeSheet();closeDrawer(false);
+  if(fromDrawer)history.back();
   else if(/^feed\//.test(src)){
    /* 1210: Home erneut antippen = oben + echter Stand frisch,
       statt gar nichts zu tun. */
    try{f.contentWindow.postMessage('flivanto:refresh-home',location.origin)}catch(e){}}
+  restoreFocus();return}
+ /* 71: Genau ein Verlaufsschritt fuer diesen Wechsel. Aus dem
+    Menue ersetzt das Ziel den Menue-Eintrag (Zurueck = Bereich
+    vor dem Menue); sonst neuer Eintrag ueber dem aktuellen. */
+ if(fromDrawer)navReplace({kind:'tab',area:'app',src:src});
+ else navPush({kind:'tab',area:'app',src:src});
+ navCurrentSrc=src;lastShellNavAt=Date.now();
+ closeSheet();closeDrawer(false);
+ setNavActive(navKey(src),src);
+ if(samePage&&target.hash){
+  /* Gleiche Seite, nur Anker (Live <-> Videochat, Kamera <->
+     YouTube): kein Neuladen, kein iframe-Eintrag – Anker per
+     replaceState im Bereich setzen und hashchange ehrlich
+     ausloesen, damit der Bereich seine Ansicht wechselt.
+     Ziel ohne Anker bei aktuellem Anker laedt ehrlich neu. */
+  try{const old=f.contentWindow.location.href;
+   f.contentWindow.history.replaceState(null,'',target.hash);
+   f.contentWindow.dispatchEvent(new f.contentWindow.HashChangeEvent(
+    'hashchange',{oldURL:old,newURL:f.contentWindow.location.href}))}
+  catch(e){navLoad(src)}
   restoreFocus();return}
  navLoad(src);restoreFocus();}
 function syncNavFromFrame(){
@@ -1038,6 +1278,13 @@ function syncNavFromFrame(){
   const m=u.pathname.match(/(?:^|\/)(feed|games|live|create|chat|profile)\/([^/]*)$/);
   if(!m)return;
   const rel=m[1]+'/'+m[2]+u.search+u.hash;
+  /* 71: Veralteter Load eines Zwischen-Reiters (schnell Zurueck
+     gedrueckt) darf die Markierung des Ziel-Reiters nicht wieder
+     ueberschreiben. Bereichs-interne Wechsel ohne Shell-Navigation
+     synchronisieren weiter wie bisher. */
+  if(Date.now()-lastShellNavAt<3000
+   &&rel.split('/')[0]!==navCurrentSrc.split('/')[0]
+   &&(navTop().kind==='tab'||navTop().kind==='root'))return;
   if(!/^live\//.test(rel))ytLiveActive=false; // Lobby allein: Mini laeuft weiter (57)
   setNavActive(navKey(rel),rel)}catch(e){}}
 /* Snapshot 49 (KI1, 301-310) YT-Mini-Player Start.
@@ -1193,111 +1440,235 @@ function syncOverlayInert(){const on=$('#drawer').classList.contains('on')
  $('#app').inert=on;if(!on&&$('#authAnim').classList.contains('on'))
   $('#app').inert=true;
  $('#gate').inert=on||$('#authAnim').classList.contains('on')}
-/* Snapshot 65 (1901-1910, KI1): Zurueck-Taste/Geste schliesst
-   zuerst das offene Menue bzw. Sheet (News, Erste Schritte,
-   Konto-Status), statt die App zu verlassen. Dafuer steht genau
-   ein eigener Verlaufseintrag, solange ein Overlay offen ist.
-   Wechsel Menue -> Sheet im selben Tipp wird zusammengelegt
-   (Microtask), damit kein Verlaufseintrag verloren geht oder
-   doppelt entsteht. Schliessen per Knopf/Escape raeumt den
-   Eintrag wieder weg; ist inzwischen der Bereichs-iframe der
-   oberste Eintrag, bleibt er unangetastet (kein falsches
-   Zurueck im Bereich). */
-let overlayHistoryPushed=false,overlaySyncQueued=false,
- suppressOverlayPopUntil=0;
-function syncOverlayHistory(){
- if(overlaySyncQueued)return;overlaySyncQueued=true;
- queueMicrotask(()=>{overlaySyncQueued=false;
-  const want=$('#drawer').classList.contains('on')
-   ||$('#sheet').classList.contains('on');
-  if(want&&!overlayHistoryPushed){
-   /* Eigenes history.back() vom Schliessen ist noch unterwegs:
-      erst danach eintragen, sonst frisst es den neuen Eintrag. */
-   if(Date.now()<suppressOverlayPopUntil){
-    setTimeout(syncOverlayHistory,60);return}
-   try{history.pushState({flvOverlay:1},'');
-    overlayHistoryPushed=true}catch(e){}}
-  else if(!want&&overlayHistoryPushed){
-   overlayHistoryPushed=false;
-   if(history.state&&history.state.flvOverlay){
-    suppressOverlayPopUntil=Date.now()+1000;history.back()}}})}
-addEventListener('popstate',()=>{
- if(Date.now()<suppressOverlayPopUntil){
-  suppressOverlayPopUntil=0;return}
- if(!$('#sheet').classList.contains('on')
-  &&!$('#drawer').classList.contains('on'))return;
- overlayHistoryPushed=false; /* Eintrag ist schon weg */
- if($('#sheet').classList.contains('on'))closeSheet();
- else closeDrawer();
- syncOverlayHistory()});
-function openDrawer(){refreshDatingMenu();lastFocus=document.activeElement;
+/* Snapshot 71 (2501-2510, KI1): Menue/Sheet sind je ein eigener
+   Verlaufsschritt (Snapshot 65 hatte nur einen gemeinsamen
+   Overlay-Eintrag: Menue -> News -> Zurueck schloss alles statt
+   nur die News). UI-Funktionen (openDrawerUI/closeDrawer/
+   sheetUI/closeSheet) aendern nur die Anzeige; den Verlauf
+   aendern openDrawer/sheet/openNews/go/showForm und popstate.
+   Schliessen per Knopf/Escape/Hintergrund geht ueber
+   history.back(), damit Anzeige und Verlauf nie auseinander-
+   laufen (kein toter Zurueck-Schritt danach). */
+function openDrawerUI(){refreshDatingMenu();
  const d=$('#drawer');d.classList.add('on');d.setAttribute('aria-hidden','false');
- $('#menuBtn').setAttribute('aria-expanded','true');syncOverlayInert();syncOverlayHistory();
+ $('#menuBtn').setAttribute('aria-expanded','true');syncOverlayInert();
  d.querySelector('.panel').scrollTop=0; /* 1206: Menue immer oben */
  const first=d.querySelector('button');if(first)first.focus({preventScroll:true})}
+function openDrawer(){
+ if($('#drawer').classList.contains('on'))return;
+ lastFocus=document.activeElement;
+ navPush({kind:'drawer',area:'app',returnFocus:lastFocus});
+ openDrawerUI()}
 function closeDrawer(restoreFocus=true){const d=$('#drawer');
  if(!d.classList.contains('on'))return;
  const hadFocus=d.contains(document.activeElement);
  d.classList.remove('on');d.setAttribute('aria-hidden','true');
- $('#menuBtn').setAttribute('aria-expanded','false');syncOverlayInert();syncOverlayHistory();
+ $('#menuBtn').setAttribute('aria-expanded','false');syncOverlayInert();
  /* 1208: Beim Weiter-Navigieren (go) Fokus nicht auf den
     Menue-Knopf stehlen; nur beim reinen Schliessen zurueck. */
  if(hadFocus&&restoreFocus)$('#menuBtn').focus({preventScroll:true});
  maybeShowFrameError() /* 70 (2403) */}
+function requestCloseDrawer(){
+ if(navTop().kind==='drawer')history.back();else closeDrawer()}
 $('#menuBtn').onclick=openDrawer;
 $('#brandBtn').onclick=()=>go('feed/index.html');
 $('#avatarBtn').onclick=()=>go('profile/index.html?view=profile');
-$('#drawerUser').onclick=()=>go('profile/index.html?view=profile');
-$('#drawerClose').onclick=closeDrawer;
-$('#drawer').onclick=e=>{if(e.target.id==='drawer')closeDrawer()};
-document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>go(b.dataset.go));
+$('#drawerUser').onclick=()=>go('profile/index.html?view=profile',{fromDrawer:true});
+$('#drawerClose').onclick=requestCloseDrawer;
+$('#drawer').onclick=e=>{if(e.target.id==='drawer')requestCloseDrawer()};
+document.querySelectorAll('[data-go]').forEach(b=>
+ b.onclick=()=>go(b.dataset.go,{fromDrawer:true}));
 let sheetSeq=0;
-function sheet(title,html){
- // Beim Aktualisieren eines offenen Sheets (z. B. "Lädt …" -> Inhalt)
- // Ruecksprung-Fokus und aktuellen Fokus nicht ueberschreiben.
- // Rueckgabe = Marke: asynchrone Ergebnisse duerfen nur schreiben,
- // wenn ihre Marke noch gilt (Sheet nicht geschlossen/ersetzt).
+function sheetUI(title,html){
  const wasOn=$('#sheet').classList.contains('on');
- /* 66 (2010): Ersetzt ein fremdes Sheet (z. B. Ladefehler,
-    Konto-Status) die Ersten Schritte, ist das kein Ueberspringen
-    durch die Person – nicht als gesehen markieren, es kommt beim
-    naechsten Start wieder (Menue oeffnet es jederzeit manuell). */
- if(onboardingOpen&&!onboardingRendering)onboardingOpen=false;
- /* 70 (2403): Ersetzt ein anderes Sheet (News, Konto-Status …)
-    die Ladefehler-Meldung, wird sie danach erneut gezeigt,
-    statt still zu verschwinden. */
- if(wasOn&&frameErrorSeq&&frameErrorSeq===sheetSeq&&frameFailed){
-  frameErrorPending=true;frameErrorSeq=0}
  if(!wasOn)lastFocus=document.activeElement;
  $('#sheetTitle').textContent=title;$('#sheetBody').innerHTML=html;
  const sh=$('#sheet');sh.classList.add('on');sh.setAttribute('aria-hidden','false');
- syncOverlayInert();syncOverlayHistory();
+ syncOverlayInert();
  $('#sheetBody').scrollTop=0; /* 1206: News immer bei der neuesten */
- /* 70 (2405/2409): Beim Sheet-Wechsel (z. B. Onboarding ->
-    News) wurde der fokussierte Knopf entfernt und der Fokus
-    fiel auf body. Dann ehrlich auf „Schliessen“ statt ins
-    Leere; steht der Fokus noch im Sheet, bleibt er. */
+ /* 70 (2405/2409): Beim Sheet-Wechsel wurde der fokussierte
+    Knopf entfernt und der Fokus fiel auf body. Dann ehrlich
+    auf „Schliessen“ statt ins Leere; steht der Fokus noch im
+    Sheet, bleibt er. */
  if(!wasOn||!sh.contains(document.activeElement))
   $('#sheetClose').focus({preventScroll:true});
  return ++sheetSeq}
+/* sheet(title,html,opts): opts.kind = 'news'|'onboarding'|
+   'frame-error'|'generic', opts.push = neuen Schritt anlegen
+   auch wenn schon ein Sheet offen ist (News ueber Ladefehler),
+   sonst aktualisiert ein offenes Sheet seinen Schritt
+   („Lädt …“ -> Inhalt ist kein neuer Zurueck-Schritt). */
+function sheet(title,html,opts){opts=opts||{};
+ const wasOn=$('#sheet').classList.contains('on');
+ /* 66 (2010): Ersetzt ein fremdes Sheet die Ersten Schritte,
+    ist das kein Ueberspringen – nicht als gesehen markieren. */
+ if(onboardingOpen&&!onboardingRendering
+  &&opts.kind!=='onboarding')onboardingOpen=false;
+ /* 70 (2403): Ersetzt ein anderes Sheet die Ladefehler-Meldung,
+    wird sie danach erneut gezeigt statt still zu verschwinden.
+    Liegt die News als eigener Schritt ueber dem Fehler, raeumt
+    das Zurueck zum Fehler-Schritt den Merker wieder ab. */
+ if(wasOn&&frameErrorSeq&&frameErrorSeq===sheetSeq&&frameFailed
+  &&opts.kind!=='frame-error'){
+  frameErrorPending=true;frameErrorSeq=0}
+ if(!navApplying){
+  /* Aufrufer hat den Schritt schon angelegt (Onboarding-Schritt,
+     News per #news-Hash): Eintrag nur mit Inhalt fuellen, keinen
+     zweiten Schritt daneben legen. */
+  const freshTop=navTop().kind==='sheet'&&opts.kind
+   &&navTop().sheetKind===opts.kind&&!navTop().title;
+  if(freshTop||(wasOn&&navTop().kind==='sheet'&&!opts.push)){
+   navTop().sheetKind=opts.kind||navTop().sheetKind||'generic';
+   navTop().title=title;navTop().html=html;
+   if(opts.kind==='onboarding')navTop().step=onboardingStep;
+  }else if(!(wasOn&&navTop().kind==='sheet'
+    &&navTop().sheetKind===opts.kind&&opts.kind)){
+   navPush({kind:'sheet',area:'app',
+    sheetKind:opts.kind||'generic',title:title,html:html,
+    step:opts.kind==='onboarding'?onboardingStep:null,
+    underDrawer:$('#drawer').classList.contains('on'),
+    returnFocus:document.activeElement})}
+ }
+ return sheetUI(title,html)}
 function sheetStale(seq){return seq!==sheetSeq||!$('#sheet').classList.contains('on')}
 function closeSheet(){const sh=$('#sheet');
  if(!sh.classList.contains('on'))return;
  /* 64: Onboarding per Schliessen/Escape/Hintergrund weg = ueber-
-    sprungen, wird nicht wieder gezeigt (Menue oeffnet es manuell). */
- if(onboardingOpen)markOnboardingSeen('skip');
+    sprungen, wird nicht wieder gezeigt (Menue oeffnet es manuell).
+    Beim Schritt-Zurueck im Onboarding bleibt es offen (apply). */
+ if(onboardingOpen&&!navApplying)markOnboardingSeen('skip');
  sheetSeq++; // spaete Async-Ergebnisse oeffnen das Sheet nicht wieder
- sh.classList.remove('on');sh.setAttribute('aria-hidden','true');syncOverlayInert();syncOverlayHistory();
+ sh.classList.remove('on');sh.setAttribute('aria-hidden','true');syncOverlayInert();
  // Fokus nur auf ein noch sichtbares Element zurueck, sonst Menue-Knopf.
  const back=lastFocus&&lastFocus.isConnected&&lastFocus.getClientRects().length
-  ?lastFocus:($('#app').style.display==='flex'?$('#menuBtn'):null);
+  &&!sh.contains(lastFocus)&&!$('#drawer').contains(lastFocus)
+  ?lastFocus:($('#app').style.display==='flex'
+   &&!$('#drawer').classList.contains('on')?$('#menuBtn'):null);
  if(back&&back.focus)back.focus({preventScroll:true});
  maybeShowFrameError() /* 70 (2403) */}
-$('#sheetClose').onclick=closeSheet;
-$('#sheet').onclick=e=>{if(e.target.id==='sheet')closeSheet()};
+/* Schliessen-Wunsch der Person: genau die Sheet-Schritte weg.
+   Onboarding ist ein Block aus Schritt-Eintraegen: Schliessen
+   nimmt den ganzen Block in einem Zug (Zurueck danach geht zum
+   Bereich/Menue davor, nicht zu Schritt 5). */
+function requestCloseSheet(){
+ const top=navTop();
+ if(top.kind!=='sheet'){closeSheet();return}
+ if(top.sheetKind==='onboarding'){
+  if(onboardingOpen)markOnboardingSeen('skip');
+  let i=navIndex;
+  while(i>0&&navStack[i].kind==='sheet'
+   &&navStack[i].sheetKind==='onboarding')i--;
+  navPopTo(i);return}
+ history.back()}
+$('#sheetClose').onclick=requestCloseSheet;
+$('#sheet').onclick=e=>{if(e.target.id==='sheet')requestCloseSheet()};
+/* 71: Verlaufsziel anzeigen. prev = Eintrag, von dem wir kommen,
+   dir = 'back'|'forward'. Der Browser stellt die iframe-URL des
+   Zieleintrags selbst wieder her; hier nur Shell-Anzeige. */
+function navApply(prev,dir){
+ const entry=navTop();navApplying=true;
+ try{
+  if(prev&&prev.kind==='sheet'&&prev.sheetKind==='onboarding'
+   &&!(entry.kind==='sheet'&&entry.sheetKind==='onboarding')
+   &&onboardingOpen)markOnboardingSeen('skip');
+  if(prev&&prev.kind==='sub'&&dir==='back'){
+   try{$('#frame').contentWindow.postMessage(
+    {type:'flivanto:back',id:prev.subId},location.origin)}catch(e){}}
+  if(entry.area==='gate'){
+   closeSheet();closeDrawer(false);setImmersive(false);
+   $('#app').style.display='none';$('#gate').style.display='';
+   syncOverlayInert();
+   if(entry.kind==='form')showForm(entry.form,false);
+   else{showFormNone();
+    const b=prev&&prev.kind==='form'
+     ?(prev.form==='reg'?$('#bReg'):$('#bLogin')):null;
+    if(b)b.focus({preventScroll:true})}
+   return}
+  $('#gate').style.display='none';$('#app').style.display='flex';
+  navCurrentSrc=entry.src||navCurrentSrc;
+  lastShellNavAt=Date.now();
+  setImmersive(!!entry.immersive&&entry.kind!=='tab'
+   &&entry.kind!=='root');
+  setNavActive(navKey(navCurrentSrc),navCurrentSrc);
+  const wantDrawer=entry.kind==='drawer'
+   ||(entry.kind==='sheet'&&entry.underDrawer);
+  if(entry.kind==='sheet'){
+   if(wantDrawer&&!$('#drawer').classList.contains('on'))openDrawerUI();
+   if(!wantDrawer)closeDrawer(false);
+   if(entry.sheetKind==='news')renderNews();
+   else if(entry.sheetKind==='onboarding'){
+    onboardingStep=entry.step||0;renderOnboarding()}
+   else{
+    const seq=sheetUI(entry.title||'',entry.html||'');
+    if(entry.sheetKind==='frame-error'){
+     /* Fehler-Schritt wieder oben: Merker abraeumen, sonst
+        oeffnet das Schliessen die Meldung gleich wieder. Ist
+        der Bereich inzwischen geladen, ist der Schritt obsolet
+        und wird in einem Zug uebersprungen statt leer zu stehen. */
+     frameErrorPending=false;frameErrorSeq=seq;
+     if(!frameFailed){navApplying=false;history.back();return}}}
+  }else{
+   closeSheet();
+   if(entry.kind==='drawer'){
+    if(!$('#drawer').classList.contains('on'))openDrawerUI();
+    else syncOverlayInert();
+   }else closeDrawer(false);
+   if(entry.kind==='sub'&&dir==='forward'){
+    try{$('#frame').contentWindow.postMessage(
+     {type:'flivanto:subview-reopen',id:entry.subId},
+     location.origin)}catch(e){}}
+   /* iframe steht noch auf about:blank (Start/Reset/Session):
+      Bereich ehrlich laden. Sonst stellt der Browser die URL
+      des Eintrags wieder her, Load synchronisiert den Reiter. */
+   const f=$('#frame');let href='';
+   try{href=f.contentWindow.location.href}catch(e){}
+   if(!f.getAttribute('src')||href==='about:blank'||!href)
+    navLoad(navCurrentSrc);
+   else if(framePending&&framePendingSrc
+    &&framePendingSrc.split('/')[0]
+     !==navCurrentSrc.split('/')[0])frameBarDone();
+   const ae=document.activeElement;
+   if((entry.kind==='tab'||entry.kind==='root')
+    &&ae&&($('#drawer').contains(ae)||$('#sheet').contains(ae))){
+    const b=document.querySelector('#nav button.on')||$('#menuBtn');
+    if(b)b.focus({preventScroll:true})}
+  }
+ }finally{navApplying=false}
+ if(!$('#sheet').classList.contains('on')
+  &&!$('#drawer').classList.contains('on'))maybeShowFrameError()}
+addEventListener('popstate',e=>{
+ const st=e.state;
+ /* Eintrag von vor einem Reload / fremder Eintrag: nie wieder
+    zeigen. In einem Zug bis zum eigenen Root abraeumen, dann
+    beendet das naechste Zurueck ehrlich (kein Trap, kein
+    wiederbelebter alter Reiter). */
+ if(!st||st.flv!==71||st.gen!==NAV_GEN){
+  if(navStaleSkips<100){navStaleSkips++;history.back()}
+  return}
+ navStaleSkips=0;
+ const target=navStack.findIndex(x=>x.id===st.id);
+ if(target<0){if(navStaleSkips<100){navStaleSkips++;history.back()}return}
+ /* Gleicher Eintrag: Bereichs-iframe hat selbst einen Eintrag
+    gelegt/genommen (eigenes pushState/Hash) oder ein Hash-
+    Eintrag wurde entfernt – der Bereich hat den Schritt schon
+    gemacht, Shell macht nichts obendrauf (kein Doppel-Sprung). */
+ if(target===navIndex)return;
+ const prev=navTop(),dir=target<navIndex?'back':'forward';
+ navIndex=target;
+ if(!navResetting)navApply(prev,dir);
+ if(navPendingAfterPop&&navIndex===navPendingTarget){
+  const after=navPendingAfterPop;
+  navPendingAfterPop=null;navPendingTarget=-1;after()}});
+addEventListener('pageshow',e=>{
+ /* BFCache-Rueckkehr: Anzeige zum aktuellen Eintrag frisch
+    stellen, Verlauf bleibt derselbe (kein neuer Schritt). */
+ if(e.persisted)navApply(navTop(),'back')});
 addEventListener('keydown',e=>{
- if(e.key==='Escape'){ // nur die oberste Ebene schliessen
-  if($('#sheet').classList.contains('on'))closeSheet();else closeDrawer();return}
+ if(e.key==='Escape'){ // nur die oberste Ebene schliessen, ein Schritt
+  if($('#sheet').classList.contains('on'))requestCloseSheet();
+  else if($('#drawer').classList.contains('on'))requestCloseDrawer();
+  else if(navTop().kind==='sub')history.back();
+  return}
  if(e.key!=='Tab')return;
  // Fokus bleibt im offenen Menue/Sheet (aria-modal), statt dahinter zu laufen.
  const box=$('#sheet').classList.contains('on')?$('#sheet')
@@ -1315,16 +1686,19 @@ addEventListener('keydown',e=>{
    Fokus auf den Menue-Knopf und go() sah keinen Overlay-Fokus mehr;
    Wallet/Einstellungen/Konto-Status/Admin aus dem Menue landeten
    fokussiert auf „Menue“ statt auf dem Profil-Reiter (2203). */
-function goSection(sec){closeDrawer(false);
- go('profile/index.html?view=profile&section='+sec)}
+function goSection(sec,fromDrawer){
+ /* 71: Aus dem Menue ersetzt die Sektion den Menue-Eintrag,
+    aus der Kopfleiste ist sie ein eigener Schritt. */
+ go('profile/index.html?view=profile&section='+sec,
+  {fromDrawer:!!fromDrawer})}
 $('#walletBtn').onclick=()=>goSection('wallet');
-$('#mWallet').onclick=()=>goSection('wallet');
-$('#mSettings').onclick=()=>goSection('settings');
+$('#mWallet').onclick=()=>goSection('wallet',true);
+$('#mSettings').onclick=()=>goSection('settings',true);
 let modLoading=false;
 async function openMod(){
  /* Nur noch Auto-Popup bei neuer Verwarnung; Verwaltung steht im Profil. */
  if(modLoading)return;modLoading=true;
- const seq=sheet('⚠️ Konto-Status','<p>Lädt …</p>');
+ const seq=sheet('⚠️ Konto-Status','<p>Lädt …</p>',{push:true}); /* 71: eigener Schritt */
  try{const d=await api('/api/me/moderation');
    if(sheetStale(seq))return;
    const unseen=(d.warnings||[]).filter(w=>!w.seen_at&&w.status==='active');
@@ -1345,8 +1719,8 @@ async function openMod(){
     catch(err){alert(err.message)}finally{b.disabled=false}};
  }catch(e){if(!sheetStale(seq))sheet('⚠️ Konto-Status','<p>'+esc(e.message)+'</p>')}
  finally{modLoading=false}}
-$('#mMod').onclick=()=>goSection('mod');
-$('#mAdminMod').onclick=()=>goSection('admin');
+$('#mMod').onclick=()=>goSection('mod',true);
+$('#mAdminMod').onclick=()=>goSection('admin',true);
 let updateChecking=false;
 async function checkUpdate(){
  if(updateChecking)return;updateChecking=true;
@@ -1391,6 +1765,10 @@ async function checkUpdate(){
 // Snapshot 41: News-Feed mit echten Updates, neueste zuerst.
 // Snapshot 45: Aufgaben 51-100, fuenf KIs.
 const NEWS=[
+ {date:'31.12.2026',version:'2026.12.31-67',title:'Aufgaben 2501–2600, Handy-Zurück geht eins zurück',
+  removed:['Kein neues Spiel – weiter genau 8 Spiele, erst laufen alle fehlerfrei','Handy-Zurück beendet die App nicht mehr sofort','Doppelte Buchungen und Aktionen bei Zurück oder Neuladen entfernt'],
+  added:['Handy-Zurück geht in der App genau einen Schritt zurück: erst Overlay, dann Unteransicht, dann Bereich, erst am Anfang beendet es die App','Neue Android-App 1.3 mit richtigem Zurück-Verhalten'],
+  fixed:['Alle 8 Spiele komplett durchgespielt: Mensch, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory, Quiz – Bot Tim/Lisa normal, Spieler kann Bot-Platz übernehmen, Spielfeld genau angepasst, Bildschirm bleibt beim Ziehen fest','Live, Spiele, YouTube, Chat und Profil: Zurück schließt immer nur eine Ebene, kein leerer Druck, kein Doppel-Sprung','YouTube bleibt in Flivanto, läuft beim Reiterwechsel weiter ohne Doppelton, Live stoppt es, Suche ehrlich ohne Schlüssel','Chat/Dating: Block gilt überall, Dating nur eigenes Profil und Stadt, Koordinaten nie gezeigt, Bilder ohne Standort-Daten','Profil/Wallet: Erfolg nur mit echtem Server-Echo, Guthaben wird nie gesenkt, Geschenke nur im Live, Admin nur MrFlammenfurz','Backend/Moderation: Hass, Gewalt und Anbahnung erkannt, Doku, Nachrichten, Gesundheit und Hardtekk frei, CSAM sofort permanent, Haupt-Admin nie gesperrt','Nur Ich bin kein Roboter, keine Beispiel-Videos, kein Upload']},
  {date:'31.12.2026',version:'2026.12.31-66',title:'Aufgaben 2401–2500, alle 8 Spiele fehlerfrei, kein neues Spiel',
   removed:['Kein neues Spiel – weiter genau 8 Spiele, erst laufen alle fehlerfrei','Tote Sudoku-Reste im Live entfernt','Quiz-Lösung der laufenden Runde kann nicht mehr aus altem Verlauf verraten werden'],
   added:['Mensch-Mitte bleibt App-Logo 🔥 mit Farbseiten passend zu Häusern und Zielreihen','Würfeln erst, wenn der Zug beendet ist'],
@@ -1529,13 +1907,35 @@ function newsHtml(){const sec=(t,a)=>a&&a.length?'<h4>'+t+'</h4><ul>'+a.map(x=>'
    (Titel, Version, Entfernt/Hinzugefuegt/Repariert), ehrlicher
    Trefferzahl und „Keine News gefunden“ statt leerer Liste.
    Leere Suche zeigt wieder alle, neueste zuerst wie bisher. */
-function openNews(){
+function openNews(opts){opts=opts||{};
+ /* 71: News schon offen = kein zweiter Schritt. Aus dem
+    Onboarding ersetzt die News den ganzen Onboarding-Block
+    (Zurueck geht zum Bereich/Menue davor, nicht zu Schritt 6). */
+ if(navTop().kind==='sheet'&&navTop().sheetKind==='news')return;
+ if(navTop().kind==='sheet'&&navTop().sheetKind==='onboarding'
+  &&!opts.afterOverlay){
+  onboardingOpen=false;
+  let i=navIndex;
+  while(i>0&&navStack[i].kind==='sheet'
+   &&navStack[i].sheetKind==='onboarding')i--;
+  navPopTo(i,()=>openNews({afterOverlay:true}));
+  return}
+ if(opts.fromHash){
+  /* Der Hash-Wechsel hat den Browser-Eintrag schon gelegt:
+     ihn als News-Schritt uebernehmen statt noch einen zu
+     legen (sonst toter Zurueck-Schritt auf denselben Reiter). */
+  navPush({kind:'sheet',area:'app',sheetKind:'news',
+   underDrawer:$('#drawer').classList.contains('on'),
+   returnFocus:document.activeElement},{reuseEntry:true});
+  renderNews();return}
+ renderNews()}
+function renderNews(){
  sheet('📰 News – was ist neu?',
   '<input id="newsSearch" type="search" autocomplete="off" '+
   'placeholder="News durchsuchen (z. B. Quiz oder Version)" '+
   'aria-label="News durchsuchen">'+
   '<p id="newsCount" role="status" aria-live="polite"></p>'+
-  '<div id="newsList">'+newsHtml()+'</div>');
+  '<div id="newsList">'+newsHtml()+'</div>',{kind:'news',push:true});
  const input=$('#newsSearch'),count=$('#newsCount');
  if(!input||!count)return;
  /* 70 (2405): Suche findet auch ohne Umlaute („argere“,
@@ -1547,6 +1947,10 @@ function openNews(){
  const articles=[...document.querySelectorAll('#newsList .news')];
  const texts=articles.map(a=>norm(a.textContent));
  input.oninput=()=>{
+  /* 71: Suchbegriff im Verlaufsschritt merken – Zurueck/Vor
+     stellt die gefilterte Liste wieder her statt leer. */
+  if(navTop().kind==='sheet'&&navTop().sheetKind==='news')
+   navTop().newsQuery=input.value;
   const terms=norm(input.value).split(/\s+/).filter(Boolean);
   let shown=0;
   articles.forEach((a,i)=>{
@@ -1555,20 +1959,27 @@ function openNews(){
   count.textContent=!terms.length?'':shown
    ?shown+(shown===1?' Treffer':' Treffer')
    :'Keine News gefunden.';
-  $('#sheetBody').scrollTop=0}}
-$('#mNews').onclick=()=>{closeDrawer();openNews()};
+  $('#sheetBody').scrollTop=0};
+ const saved=navTop().kind==='sheet'&&navTop().sheetKind==='news'
+  ?navTop().newsQuery:'';
+ if(saved){input.value=saved;input.oninput()}}
+/* 71: News als eigener Schritt ueber dem Menue – Zurueck zeigt wieder das Menue. */
+$('#mNews').onclick=()=>openNews();
 /* 66 (2005): #news auch dann oeffnen, wenn der Anker erst bei
-   schon offener App gesetzt wird (Lesezeichen/Link) – vorher ging
-   nur der Deep-Link beim allerersten Laden. Waehrend des Starts
-   wird der Wunsch wie bei Home gemerkt (pendingNews); am Gate
-   bleibt der Anker fuer den Boot nach dem Anmelden stehen. */
+   schon offener App gesetzt wird (Lesezeichen/Link). */
 addEventListener('hashchange',()=>{
  if(location.hash!=='#news')return;
- if($('#authAnim').classList.contains('on')){pendingNews=true;return}
- if($('#app').style.display!=='flex')return;
- closeDrawer(false);
- try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}
- openNews()});
+ /* 71: Der Hash-Wechsel selbst hat einen Browser-Eintrag
+    gelegt. Am Gate/waehrend des Starts wird er gleich wieder
+    genommen und der Wunsch gemerkt (News nach dem Anmelden als
+    eigener Schritt); in der App wird genau dieser Eintrag der
+    News-Schritt. So bleibt kein toter Zwischenschritt. */
+ if($('#authAnim').classList.contains('on')
+  ||$('#app').style.display!=='flex'){
+  pendingNews=true;history.back();return}
+ if(navTop().kind==='sheet'&&navTop().sheetKind==='news'){
+  history.back();return}
+ openNews({fromHash:true})});
 /* Snapshot 64 (1801-1810, KI1): Erststart-Willkommen/Onboarding.
    Nach Registrierung (Bestaetigungs-Link) bzw. Login und nach dem
    Willkommen zeigt boot() einmalig 6 Schritte: Willkommen,
@@ -1600,8 +2011,14 @@ function maybeShowOnboarding(user){
  if(!user||!user.username||onboardingSeen(user))return false;
  return showOnboarding(user)}
 function showOnboarding(user){
- onboardingUser=user;onboardingStep=0;renderOnboarding();return true}
-function onboardingGo(src){markOnboardingSeen('action');closeSheet();go(src)}
+ onboardingUser=user;onboardingStep=0;
+ /* 71: Schritt 1 ist ein eigener Verlaufsschritt (ueber Home
+    bzw. ueber dem Menue), jeder weitere Schritt ebenso. */
+ navPush({kind:'sheet',area:'app',sheetKind:'onboarding',step:0,
+  underDrawer:$('#drawer').classList.contains('on'),
+  returnFocus:document.activeElement});
+ renderOnboarding();return true}
+function onboardingGo(src){markOnboardingSeen('action');go(src)} /* 71: go klappt die Onboarding-Schritte weg */
 async function onboardingShareInvite(){
  const status=$('#obStatus'),u=onboardingUser||currentUser||{};
  const handle=u.username?'@'+u.username:'';
@@ -1725,7 +2142,7 @@ function renderOnboarding(){
   (last?'🎉 Los geht’s':'Weiter →')+'</button>'+
   (onboardingStep>0
    ?'<button type="button" class="ghost wide" id="obSkip">Überspringen</button>'
-   :'')+'</div>');
+   :'')+'</div>',{kind:'onboarding'});
  onboardingRendering=false;
  /* 69 (2309): Kaputtes Profilbild im Onboarding nicht als
     kaputtes Bild-Symbol stehen lassen (wie paintAvatar in der
@@ -1734,20 +2151,32 @@ function renderOnboarding(){
  if(obAvatar)obAvatar.onerror=()=>obAvatar.remove();
  step.actions.forEach(a=>{const b=$('#'+a.id);if(b)b.onclick=a.run});
  const back=$('#obBack');
- if(back)back.onclick=()=>{onboardingStep--;renderOnboarding()};
- $('#obSkip').onclick=()=>{markOnboardingSeen('skip');closeSheet();
-  focusAppStart()};
+ if(back)back.onclick=()=>history.back(); /* 71: ein Schritt zurueck */
+ $('#obSkip').onclick=()=>{markOnboardingSeen('skip');
+  requestCloseSheet()}; /* 71: ganzer Block weg, ein Zug */
  $('#obNext').onclick=()=>{
-  if(last){markOnboardingSeen('finish');closeSheet();focusAppStart();return}
-  onboardingStep++;renderOnboarding()};
+  if(last){markOnboardingSeen('finish');requestCloseSheet();return}
+  onboardingStep++;
+  navPush({kind:'sheet',area:'app',sheetKind:'onboarding',
+   step:onboardingStep,
+   underDrawer:$('#drawer').classList.contains('on'),
+   returnFocus:document.activeElement});
+  renderOnboarding()};
  $('#obNext').focus({preventScroll:true})}
-$('#mOnboarding').onclick=()=>{closeDrawer(false);
+$('#mOnboarding').onclick=()=>{
+ /* 71: Erste Schritte ueber dem Menue – Zurueck/Schliessen
+    zeigt wieder das Menue. */
  if(currentUser)showOnboarding(currentUser)};
-$('#mUpdate').onclick=()=>{closeDrawer();checkUpdate()};
+$('#mUpdate').onclick=()=>checkUpdate(); /* 71: Sheet ueber dem Menue */
 $('#mLogout').onclick=async e=>{const b=e.currentTarget;if(b.disabled)return;
  b.disabled=true;const label=b.textContent;b.textContent='🚪 Abmelden …';
- try{await api('/api/logout',{});location.reload()}
- catch(err){b.disabled=false;b.textContent=label;closeDrawer();
+ try{await api('/api/logout',{});
+  /* 71: Verlauf vor dem Neuladen auf den Start-Root setzen,
+     damit Zurueck nach dem Abmelden keine alten Reiter zeigt. */
+  await navResetToRoot();
+  navReplace({kind:'root',area:'gate',src:'feed/index.html'});
+  location.reload()}
+ catch(err){b.disabled=false;b.textContent=label; /* 71: Sheet ueber dem Menue */
   // Ehrlich: bei Netz-/Zeitfehler ist unbekannt, ob der Server schon
   // abgemeldet hat – nicht behaupten "du bist noch angemeldet".
   sheet('🚪 Abmelden','<p>Abmelden konnte nicht bestätigt werden: '+esc(err.message)+
