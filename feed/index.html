@@ -163,8 +163,8 @@ body.anim-off .card .ico,body.anim-off .card .btn,body.anim-off .card .btn::afte
 <button type="button" class="card yt" id="cYt" aria-describedby="ytMeta" aria-label="YouTube in Flivanto öffnen: suchen, Link einfügen und Videos merken">
  <span class="ico" aria-hidden="true"><svg class="ytmark" viewBox="0 0 28 20" focusable="false"><rect width="28" height="20" rx="5" fill="#f00"/><path d="M11 5.5v9l8-4.5z" fill="#fff"/></svg></span>
  <span class="h">YouTube</span>
- <span class="p">Suchen, Link einfügen und Videos merken – direkt in Flivanto, ohne App-Wechsel.</span><span class="meta" id="ytMeta"></span>
- <span class="btn">▶ In Flivanto ansehen →</span></button>
+ <span class="p">Suchen, Link einfügen und Videos merken – direkt in Flivanto, ohne App-Wechsel. Läuft beim Reiterwechsel weiter, Live stoppt es.</span><span class="meta" id="ytMeta"></span>
+ <span class="btn" id="ytBtn">▶ In Flivanto ansehen →</span></button>
 <button type="button" class="card chat" id="cChat" aria-describedby="chatMeta" aria-label="Chaträume öffnen">
  <span class="ico" aria-hidden="true">💬</span><span class="h">Chaträume</span>
  <span class="p">Sprich mit anderen in Räumen – öffentlich oder privat, in Echtzeit.</span><span class="meta" id="chatMeta"></span>
@@ -218,6 +218,47 @@ function newsFromHash(){if(location.hash!=='#news'||newsHashDone)return;
  newsHashDone=true;openNews()}
 addEventListener('hashchange',()=>{if(location.hash!=='#news')newsHashDone=false;newsFromHash()});
 newsFromHash();
+/* Snapshot 65 (1941/1943/1946-1949, KI5): Die YouTube-Karte zeigt
+   ehrlich, was gerade in Flivanto laeuft/pausiert/zu Ende ist
+   (Titel von der Shell), die Merk-Zahl bleibt daneben stehen.
+   Zustand nur von der Shell (gleiche Herkunft, Absender=Parent),
+   abgefragt bei Start/Rueckkehr/Refresh; Live-Stopp, Schliessen
+   und Session-Ende raeumen die Anzeige ab. Tipp oeffnet immer
+   den YT-Reiter in Flivanto, nie extern. */
+let ytSavedMeta='',ytNow=null;
+function renderYtMeta(){
+ const btn=document.getElementById('ytBtn'),card=document.getElementById('cYt');
+ if(ytNow){
+  const label=ytNow.ended?'⏹ Zu Ende: '
+   :(ytNow.playing?'▶ Läuft gerade: ':'⏸ Pausiert: ');
+  meta('ytMeta',label+ytNow.title
+   +(ytSavedMeta?' · '+ytSavedMeta:'')
+   +(ytNow.ended?' · rotes Play-Zeichen im YT-Reiter startet wieder'
+     :' · Reiterwechsel geht, Live stoppt'));
+  if(btn)btn.textContent=ytNow.ended?'▶ Nochmal ansehen →':'▶ Zum Video →';
+  if(card)card.setAttribute('aria-label','YouTube in Flivanto öffnen: '
+   +(ytNow.ended?'zu Ende: ':ytNow.playing?'läuft gerade: ':'pausiert: ')
+   +ytNow.title)}
+ else{
+  meta('ytMeta',ytSavedMeta);
+  if(btn)btn.textContent='▶ In Flivanto ansehen →';
+  if(card)card.setAttribute('aria-label',
+   'YouTube in Flivanto öffnen: suchen, Link einfügen und Videos merken')}}
+function setYtSavedMeta(text){ytSavedMeta=text||'';renderYtMeta()}
+function askYtState(){if(parent!==window)
+ try{parent.postMessage({type:'flivanto:yt-query'},location.origin)}catch(e){}}
+addEventListener('message',e=>{
+ if(e.origin!==location.origin||e.source!==parent||parent===window)return;
+ const d=e.data;if(!d||typeof d!=='object')return;
+ if(d.type==='flivanto:yt-state'
+  &&/^[A-Za-z0-9_-]{11}$/.test(d.videoId||'')){
+  ytNow={id:d.videoId,
+   title:(typeof d.title==='string'&&d.title.trim()
+    ?d.title.trim().slice(0,200):'YouTube-Video'),
+   playing:d.playing===true,ended:d.ended===true};
+  renderYtMeta()}
+ else if(d.type==='flivanto:yt-stopped'){ytNow=null;renderYtMeta()}});
+askYtState();
 document.getElementById('cLive').onclick=()=>go('flivanto:open-live','../live/index.html#live');
 document.getElementById('cYt').onclick=()=>go('flivanto:open-youtube','../create/index.html#youtube');
 document.getElementById('cChat').onclick=()=>go('flivanto:open-chat','../chat/index.html');
@@ -334,7 +375,7 @@ async function loadStand(manual){
   // 54 (810): offline keine alten Freunde-Zahlen/Avatare, Dating-Karte
   // ohne frischen Beleg verstecken statt alten Stand zu zeigen.
   setPeopleStack('friendStack',[]);$('cDating').hidden=true;meta('datingMeta','');
-  meta('liveMeta','Live-Stand offline nicht ladbar');meta('ytMeta','Gemerkt-Stand offline nicht ladbar');
+  meta('liveMeta','Live-Stand offline nicht ladbar');setYtSavedMeta('Gemerkt-Stand offline nicht ladbar');
   meta('chatMeta','Chat-Stand offline nicht ladbar');meta('freundeMeta','Freunde-Stand offline nicht ladbar');
   meta('profilMeta','Profil-Stand offline nicht ladbar');
   if(announce)$('homeStatus').setAttribute('aria-live','polite');else $('homeStatus').removeAttribute('aria-live');
@@ -428,11 +469,11 @@ async function loadStand(manual){
      .forEach(x=>{if(x&&x.localOnly&&/^[A-Za-z0-9_-]{11}$/.test(x.id||'')
        &&!pend.has(x.id)&&!ids.has(x.id)){ids.add(x.id);localOnly++}})}catch(e){}
    const n=ids.size;
-   meta('ytMeta',n?(n===1?'1 Video gemerkt'
+   setYtSavedMeta(n?(n===1?'1 Video gemerkt'
      :(d.saved.length>=200?'Mindestens ':'')+n+' Videos gemerkt')
      +(localOnly?' · davon '+localOnly+' nur auf diesem Gerät':'')
      :'Noch nichts gemerkt');ok++;
-  }).catch(e=>{note401(e);fail++;meta('ytMeta','Gemerkt-Stand gerade nicht ladbar')}),
+  }).catch(e=>{note401(e);fail++;setYtSavedMeta('Gemerkt-Stand gerade nicht ladbar')}),
   // Snapshot 48 (201/202): Server deckelt die Raumliste auf 100
   // (chatrooms.js clampLimit max 100) – „mindestens“ also ab 100,
   // nicht erst ab 200. Liste enthaelt auch private Raeume, darum
@@ -462,7 +503,7 @@ async function loadStand(manual){
   // Badge, Zahlen, Avatare) – wie offline, nur die Meldung erklaert.
   const bb=$('liveBadge');bb.hidden=true;bb.textContent='';
   $('liveBtn').textContent='Jetzt live gehen →';
-  ['liveMeta','ytMeta','chatMeta','freundeMeta','profilMeta'].forEach(id=>meta(id,''));
+  ['liveMeta','chatMeta','freundeMeta','profilMeta'].forEach(id=>meta(id,''));setYtSavedMeta('');ytNow=null;renderYtMeta();
   setPeopleStack('friendStack',[]);$('cDating').hidden=true;meta('datingMeta',''); // 54 (810)
   if(!wasBlocked||announce)$('homeStatus').setAttribute('aria-live','polite');else $('homeStatus').removeAttribute('aria-live');
   $('homeStatus').textContent='Dein Konto ist gesperrt. Einspruch geht im Profil unter Konto-Status.';
@@ -485,12 +526,13 @@ $('retryStand').onclick=()=>{const b=$('retryStand');if(b.disabled)return;b.disa
 loadStand();
 setInterval(()=>{if(!document.hidden)loadStand()},60000);
 document.addEventListener('visibilitychange',()=>{
- if(!document.hidden&&Date.now()-standAt>15000)loadStand()});
+ if(!document.hidden){askYtState(); // 65 (1943): Mini-Zustand frisch
+  if(Date.now()-standAt>15000)loadStand()}});
 // Snapshot 48 (207): Rueckkehr aus dem Browser-Cache (pageshow) und
 // wiederhergestellte Verbindung laden den Stand frisch statt bis zu
 // einer Minute alten Stand zu zeigen. pageshow gibt auch die Karten
 // nach einem Bereichswechsel wieder frei (205).
-addEventListener('pageshow',()=>{setLeaving(false);
+addEventListener('pageshow',()=>{setLeaving(false);askYtState();
  if(Date.now()-standAt>15000)loadStand()});
 addEventListener('online',()=>{
  if(!document.hidden&&(wasOffline||Date.now()-standAt>3000))loadStand(wasOffline)});
@@ -500,7 +542,7 @@ addEventListener('online',()=>{
 addEventListener('message',e=>{
  if(e.origin!==location.origin||e.source!==parent||parent===window)return;
  if(e.data!=='flivanto:refresh-home')return;
- setLeaving(false);
+ setLeaving(false);askYtState();
  scrollTo({top:0,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
  if(!sessionGone)loadStand()});
 
