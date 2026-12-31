@@ -349,6 +349,12 @@ nav .ico img{width:24px;height:24px;border:0;border-radius:50%;
 .ob-status{min-height:22px;color:#ffd166;font-size:14px;margin:10px 0 0;
  overflow-wrap:anywhere}
 @media(max-width:360px){.ob-body{font-size:15px}.ob-avatar{width:72px;height:72px}}
+/* Snapshot 69 (2305, KI1): News durchsuchbar – lange Liste (alle
+   Versionen) filterbar statt nur scrollen. Flaechen ohne Umrandung. */
+#newsSearch{margin-bottom:4px}
+#newsCount{margin:6px 2px;font-size:13px;opacity:.8}
+#newsCount:empty{display:none}
+#sheet .news[hidden]{display:none}
 </style></head><body>
 <section id="gate" inert>
  <div class="logo">🔥 Fli<b>vanto</b></div>
@@ -359,19 +365,19 @@ nav .ico img{width:24px;height:24px;border:0;border-radius:50%;
    <button type="button" class="ghost" id="bLogin" aria-expanded="false" aria-controls="fLogin">Anmeldung</button>
   </div>
   <form id="fReg" aria-label="Registrierung" aria-describedby="msg">
-   <input name="display_name" placeholder="Name" autocomplete="name" maxlength="50" required>
-   <input name="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Benutzername (3–30 Zeichen: Buchstaben, Zahlen, . _ -)" autocomplete="username" minlength="3" maxlength="30" pattern="[A-Za-z0-9._-]{3,30}" title="3–30 Zeichen: Buchstaben, Zahlen, Punkt, Unterstrich, Bindestrich" required>
-   <input name="email" type="email" inputmode="email" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="E-Mail" autocomplete="email" required>
+   <input name="display_name" placeholder="Name" aria-label="Name" autocomplete="name" maxlength="50" required>
+   <input name="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Benutzername (3–30 Zeichen: Buchstaben, Zahlen, . _ -)" aria-label="Benutzername, 3 bis 30 Zeichen: Buchstaben, Zahlen, Punkt, Unterstrich, Bindestrich" autocomplete="username" minlength="3" maxlength="30" pattern="[A-Za-z0-9._-]{3,30}" title="3–30 Zeichen: Buchstaben, Zahlen, Punkt, Unterstrich, Bindestrich" required>
+   <input name="email" type="email" inputmode="email" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="E-Mail" aria-label="E-Mail" autocomplete="email" required>
    <label for="birthdate">Geburtstag (nur 18 bis 120 Jahre)</label>
    <input name="birthdate" id="birthdate" type="date" aria-label="Geburtstag" required>
    <input value="Stadt wird automatisch ermittelt" readonly tabindex="-1" aria-label="Stadt wird automatisch ermittelt">
-   <input name="password" type="password" placeholder="Passwort (mind. 8 Zeichen)" autocomplete="new-password" minlength="8" maxlength="200" required>
+   <input name="password" type="password" placeholder="Passwort (mind. 8 Zeichen)" aria-label="Passwort, mindestens 8 Zeichen" autocomplete="new-password" minlength="8" maxlength="200" required>
    <label><input type="checkbox" name="human" required> Ich bin kein Roboter</label>
    <button class="primary">Registrierung abschließen</button>
   </form>
   <form id="fLogin" aria-label="Anmeldung" aria-describedby="msg">
-   <input name="login" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Benutzername oder E-Mail" autocomplete="username" required>
-   <input name="password" type="password" placeholder="Passwort" autocomplete="current-password" required>
+   <input name="login" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Benutzername oder E-Mail" aria-label="Benutzername oder E-Mail" autocomplete="username" required>
+   <input name="password" type="password" placeholder="Passwort" aria-label="Passwort" autocomplete="current-password" required>
    <label><input type="checkbox" name="human" required> Ich bin kein Roboter</label>
    <button class="primary">Anmelden</button>
    <button type="button" class="ghost" id="bForgot">Passwort vergessen?</button>
@@ -430,7 +436,7 @@ nav .ico img{width:24px;height:24px;border:0;border-radius:50%;
 <div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" aria-hidden="true"><div class="card"><h2 id="sheetTitle"></h2><div id="sheetBody"></div>
 <div class="actions"><button type="button" class="primary" id="sheetClose">Schließen</button></div></div></div>
 <script>
-const VERSION='2026.12.31-64';
+const VERSION='2026.12.31-65';
 const $=s=>document.querySelector(s);
 async function api(path,body){
  // Snapshot 47 (151): nie endlos haengen (Formular bliebe fuer immer
@@ -498,7 +504,7 @@ function openNewsAfterBoot(){
  if(!pendingNews&&location.hash!=='#news')return false;
  pendingNews=false;
  try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}
- sheet('📰 News – was ist neu?',newsHtml());return true}
+ openNews();return true}
 // Snapshot 50 (KI9): Menue bleibt ordentlich, auch wenn der Admin-Knopf
 // sichtbar ist (dann ungerade Knopfzahl im Konto-Raster): Abmelden
 // nimmt die letzte Reihe ganz, statt halb leer zu stehen.
@@ -580,7 +586,11 @@ function focusAppStart(){const a=document.activeElement;
  const b=document.querySelector('#nav button.on')||$('#menuBtn');
  if(b)b.focus({preventScroll:true})}
 function showApp(){$('#gate').style.display='none';$('#app').style.display='flex';
- if(!$('#frame').getAttribute('src'))navLoad('feed/index.html');}
+ /* 69 (2307): Erster Home-Load nennt ehrlich „Flivanto – Home“
+    als iframe-Titel und markiert den Reiter, statt bis zum
+    load-Ereignis nur „Flivanto“ zu heissen. */
+ if(!$('#frame').getAttribute('src')){
+  setNavActive('home','feed/index.html');navLoad('feed/index.html')}}
 function setImmersive(on){if(on)ytMiniStop('live');document.body.classList.toggle('immersive-live',!!on)}
 /* Snapshot 65 (1942, KI5): Nach jedem Reiterwechsel bekommt der neue
    Bereich den echten Mini-Zustand (Home-Karte/Stopp-Knopf stimmen),
@@ -687,6 +697,11 @@ addEventListener('message',e=>{
   // zur Anmeldung statt App mit toten Bereichen stehen zu lassen.
   if($('#app').style.display!=='flex')return;
   currentUser=null;pendingNews=false;setAdminMenu(null);setDatingMenu(false);setShellUser(null,null);ytMiniStop('session');setImmersive(false);closeDrawer();onboardingOpen=false;closeSheet();
+  /* 69 (2301): Session kann schon waehrend des Willkommens enden
+     (Home laedt dahinter und meldet 401) – Start-Overlay sofort
+     weg statt Willkommen ueber der Anmeldung stehen zu lassen.
+     boot()-Fortsetzung prueft unten, ob das Konto noch gilt. */
+  authAnim.stop();
   $('#app').style.display='none';$('#gate').style.display='';
   /* 67 (2109): Lade-Timer des Bereichs mit abraeumen, sonst meldet
      er 15 s spaeter „Seite lädt nicht“ ueber der Anmeldung. */
@@ -726,7 +741,7 @@ addEventListener('message',e=>{
  // News-Sheet direkt in der Shell (Home bleibt dahinter stehen).
  if(e.data==='flivanto:open-news'){
   if($('#authAnim').classList.contains('on')){pendingNews=true;return}
-  closeDrawer();sheet('📰 News – was ist neu?',newsHtml());return}
+  closeDrawer();openNews();return}
  if(e.data==='flivanto:open-live')go('live/index.html#live');
  if(e.data==='flivanto:open-games')go('games/index.html');
  const view=e.data&&e.data.type==='flivanto:open-profile'?e.data.view:null;
@@ -836,8 +851,13 @@ async function boot(afterLogin,loginUser){
    // statt Dating versteckt und Avatar leer stehen zu lassen.
    if(!bootProfile)refreshDatingMenu();
    authAnim.welcome(user);showApp();
-   if(unseenWarning||suspended)setTimeout(()=>openMod(),1600);
+   if(unseenWarning||suspended)
+    setTimeout(()=>{if(currentUser===user)openMod()},1600);
    await new Promise(r=>setTimeout(r,1400));authAnim.stop();
+   /* 69 (2301): Endete die Session waehrend des Willkommens,
+      stehen wir schon an der Anmeldung – dann keine News, kein
+      Onboarding und kein Fokus in die versteckte App. */
+   if(currentUser!==user)return;
    /* 64: Erststart-Willkommen nur einmalig und nie vor einer
       neuen Verwarnung/Sperre (die hat Vorrang, Onboarding
       kommt dann beim naechsten Start, nichts wird markiert). */
@@ -865,10 +885,14 @@ async function boot(afterLogin,loginUser){
     setAdminMenu(user);setShellUser(user,null);refreshDatingMenu();
     authAnim.welcome(user);showApp();
     await new Promise(r=>setTimeout(r,1400));authAnim.stop();
+    if(currentUser!==user)return; /* 69 (2301): Session weg */
     if(openNewsAfterBoot())return;
     if(maybeShowOnboarding(user))return;
     focusAppStart()};
    $('#bootRetry').onclick=()=>boot(true,user);
+   /* 69 (2302): Wie im Haupt-Fehlerpfad Fokus auf „Erneut
+      versuchen“ statt auf body (Gate war inert/gesperrt). */
+   $('#bootRetry').focus({preventScroll:true});
   }else{currentUser=null;authAnim.stop();showForm('login',false);
    $('#msg').textContent='Gerade keine Verbindung. Bitte erneut versuchen.';
    $('#bLogin').focus({preventScroll:true})}
@@ -910,9 +934,10 @@ function setNavActive(key,src){
  const b=document.querySelector('#nav button.on');
  $('#frame').title='Flivanto – '+(label||(b?b.getAttribute('aria-label'):'App'));
  ytMiniResize(key);}
-let frameBarTimer=null,framePending=false,frameErrorSeq=0,frameFailed=false;
-function frameBarStart(){const b=$('#frameBar');clearTimeout(frameBarTimer);
- framePending=true;frameFailed=false;
+let frameBarTimer=null,framePending=false,framePendingSrc=null,
+ frameErrorSeq=0,frameFailed=false;
+function frameBarStart(src){const b=$('#frameBar');clearTimeout(frameBarTimer);
+ framePending=true;framePendingSrc=src||null;frameFailed=false;
  b.classList.remove('done');b.classList.add('on');
  $('#frame').setAttribute('aria-busy','true');
  frameBarTimer=setTimeout(()=>{if(!framePending)return;frameBarDone();
@@ -925,11 +950,12 @@ function frameBarStart(){const b=$('#frameBar');clearTimeout(frameBarTimer);
   if($('#sheet').classList.contains('on')||$('#drawer').classList.contains('on'))return;
   frameErrorSeq=sheet('⚠️ Seite lädt nicht','<p>Der Bereich konnte gerade nicht geladen werden. '+
    'Bitte tippe unten noch einmal auf den Bereich oder prüfe deine Verbindung.</p>')},15000)}
-function frameBarDone(){const b=$('#frameBar');clearTimeout(frameBarTimer);framePending=false;
+function frameBarDone(){const b=$('#frameBar');clearTimeout(frameBarTimer);
+ framePending=false;framePendingSrc=null;
  b.classList.remove('on');b.classList.add('done');
  $('#frame').removeAttribute('aria-busy');
  setTimeout(()=>b.classList.remove('done'),350)}
-function navLoad(src){frameBarStart();$('#frame').src=src}
+function navLoad(src){frameBarStart(src);$('#frame').src=src}
 /* Snapshot 57 (KI5, 1141-1150): ytLiveActive = wirklich in einem
    Live (anschauen/selbst starten, Meldung aus dem Live-Bereich
    oder Vollbild). Blosser Reiterwechsel in die Live-Lobby stoppt
@@ -950,6 +976,12 @@ function go(src){if(!ytMiniIsLiveSrc(src))ytLiveActive=false;setImmersive(false)
     statt den neuen Bereich unsichtbar dahinter zu laden. */
  closeSheet();closeDrawer(false);
  setNavActive(navKey(src),src);
+ /* 69 (2303): Derselbe Bereich laedt schon – erneutes Tippen
+    startet ihn nicht neu und setzt den 15-s-Ladefehler-Timer
+    nicht zurueck (sonst liess sich die Fehlermeldung durch
+    Tippen endlos hinausschieben). Nach Ladefehler ist
+    framePending aus, dann laedt der Tipp wirklich neu. */
+ if(framePending&&framePendingSrc===src){restoreFocus();return}
  const f=$('#frame'),target=new URL(src,location.href);
  let cur=null;try{cur=new URL(f.contentWindow.location.href)}catch(e){}
  /* 67 (2103): „Gleiche Seite“ nur, wenn sie wirklich fertig geladen
@@ -1235,7 +1267,12 @@ addEventListener('keydown',e=>{
  else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}
  else if(!box.contains(document.activeElement)){e.preventDefault();first.focus()}});
 /* Snapshot 37: Wallet/Einstellungen nur noch im Profil (keine doppelten Sheets). */
-function goSection(sec){closeDrawer();go('profile/index.html?view=profile&section='+sec)}
+/* 69 (2304): closeDrawer(false) – sonst setzte das Schliessen den
+   Fokus auf den Menue-Knopf und go() sah keinen Overlay-Fokus mehr;
+   Wallet/Einstellungen/Konto-Status/Admin aus dem Menue landeten
+   fokussiert auf „Menue“ statt auf dem Profil-Reiter (2203). */
+function goSection(sec){closeDrawer(false);
+ go('profile/index.html?view=profile&section='+sec)}
 $('#walletBtn').onclick=()=>goSection('wallet');
 $('#mWallet').onclick=()=>goSection('wallet');
 $('#mSettings').onclick=()=>goSection('settings');
@@ -1310,6 +1347,10 @@ async function checkUpdate(){
 // Snapshot 41: News-Feed mit echten Updates, neueste zuerst.
 // Snapshot 45: Aufgaben 51-100, fuenf KIs.
 const NEWS=[
+ {date:'31.12.2026',version:'2026.12.31-65',title:'Aufgaben 2301–2400, Mensch-Mitte mit App-Logo, Würfeln erst nach Zugende',
+  removed:['Kein neues Spiel – weiter genau 8 Spiele, erst laufen alle fehlerfrei','Falsche Farben in der Mensch-Mitte und altes Haus-Symbol entfernt','Vorzeitiges Würfeln entfernt: erst wenn der Zug beendet ist, darf der nächste würfeln'],
+  added:['Mensch-Mitte jetzt App-Logo 🔥 Flivanto mit Farbseiten passend zu Häusern und Zielreihen, im Spiele-Raum und im Live','Würfel-Knopf wartet sichtbar, bis Figur gezogen und Animation fertig ist, auch nach einer 6','Bildschirm bleibt beim Ziehen fest, kein Pull-to-Refresh im Spiel'],
+  fixed:['Alle 8 Spiele komplett durchgespielt: Mensch, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory, Quiz – Bot Tim/Lisa normal, Spieler kann Bot-Platz übernehmen','Kniffel-Würfel rollen jetzt sichtbar mit Sperre bis zum Ende','Live: Gäste bis 20, 71 Geschenke nur im Live, Filter nur Symbole, YouTube stoppt bei Live','YouTube bleibt in Flivanto, läuft beim Reiterwechsel weiter ohne Doppelton, Suche ehrlich','Chat/Dating: Block und Raum-Bann gelten echt, Dating nur mit eigenem Profil und Stadt, Koordinaten nie gezeigt, Bilder ohne Standort-Daten','Profil/Wallet: Erfolg nur mit echtem Server-Echo, Guthaben wird nie gesenkt, Admin nur MrFlammenfurz','Backend/Moderation: Hass, Gewalt und Anbahnung erkannt, Doku, Nachrichten und Hardtekk frei, CSAM sofort permanent, Haupt-Admin nie gesperrt','Nur Ich bin kein Roboter, keine Beispiel-Videos, kein Upload']},
  {date:'31.12.2026',version:'2026.12.31-64',title:'Aufgaben 2201–2300, alle 8 Spiele fehlerfrei, kein neues Spiel',
   removed:['Kein neues Spiel – weiter genau 8 Spiele, erst laufen alle fehlerfrei','Warteraum-Knöpfe und Listen bleiben im laufenden Spiel nicht mehr über dem Spielfeld','Fake-Erfolge bei Folgen, Blockieren, Shop und Admin entfernt'],
   added:['Spielfeld passt genau aufs Handy, auch Kniffel-Blatt ohne seitwärts Wischen','Gast ohne Kamera kann im Live jetzt trotzdem mitspielen','Block gilt jetzt auch im Live: Blockierte fliegen aus dem Raum'],
@@ -1435,7 +1476,30 @@ function newsHtml(){const sec=(t,a)=>a&&a.length?'<h4>'+t+'</h4><ul>'+a.map(x=>'
  const iso=d=>{const m=/^(\d{2})\.(\d{2})\.(\d{4})$/.exec(d||'');return m?m[3]+'-'+m[2]+'-'+m[1]:''};
  return NEWS.map(n=>'<article class="news"><div class="meta"><time datetime="'+esc(iso(n.date))+'">'+esc(n.date)+'</time> · Version '+esc(n.version)+'</div><h3>'+esc(n.title)+'</h3>'
  +sec('Entfernt',n.removed)+sec('Hinzugefügt',n.added)+sec('Repariert',n.fixed)+'</article>').join('')}
-$('#mNews').onclick=()=>{closeDrawer();sheet('📰 News – was ist neu?',newsHtml())};
+/* 69 (2305): Ein News-Oeffnungsweg fuer Menue, Home-Knopf, #news,
+   Start-Wunsch und Onboarding – mit Suche ueber alle Eintraege
+   (Titel, Version, Entfernt/Hinzugefuegt/Repariert), ehrlicher
+   Trefferzahl und „Keine News gefunden“ statt leerer Liste.
+   Leere Suche zeigt wieder alle, neueste zuerst wie bisher. */
+function openNews(){
+ sheet('📰 News – was ist neu?',
+  '<input id="newsSearch" type="search" autocomplete="off" '+
+  'placeholder="News durchsuchen (z. B. Quiz oder Version)" '+
+  'aria-label="News durchsuchen">'+
+  '<p id="newsCount" role="status" aria-live="polite"></p>'+
+  '<div id="newsList">'+newsHtml()+'</div>');
+ const input=$('#newsSearch'),count=$('#newsCount');
+ if(!input||!count)return;
+ input.oninput=()=>{
+  const q=input.value.trim().toLowerCase();let shown=0;
+  document.querySelectorAll('#newsList .news').forEach(a=>{
+   const hit=!q||a.textContent.toLowerCase().includes(q);
+   a.hidden=!hit;if(hit)shown++});
+  count.textContent=!q?'':shown
+   ?shown+(shown===1?' Treffer':' Treffer')
+   :'Keine News gefunden.';
+  $('#sheetBody').scrollTop=0}}
+$('#mNews').onclick=()=>{closeDrawer();openNews()};
 /* 66 (2005): #news auch dann oeffnen, wenn der Anker erst bei
    schon offener App gesetzt wird (Lesezeichen/Link) – vorher ging
    nur der Deep-Link beim allerersten Laden. Waehrend des Starts
@@ -1447,7 +1511,7 @@ addEventListener('hashchange',()=>{
  if($('#app').style.display!=='flex')return;
  closeDrawer(false);
  try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}
- sheet('📰 News – was ist neu?',newsHtml())});
+ openNews()});
 /* Snapshot 64 (1801-1810, KI1): Erststart-Willkommen/Onboarding.
    Nach Registrierung (Bestaetigungs-Link) bzw. Login und nach dem
    Willkommen zeigt boot() einmalig 6 Schritte: Willkommen,
@@ -1577,8 +1641,7 @@ function onboardingSteps(){
     '<p>Alle Updates stehen jederzeit im Menü unter „News“.</p>'
    :'<p>Alle Updates stehen jederzeit im Menü unter „News“.</p>',
   actions:[{id:'obNews',label:'📰 Alle News ansehen',run:()=>{
-   markOnboardingSeen('action');
-   sheet('📰 News – was ist neu?',newsHtml())}}]}
+   markOnboardingSeen('action');openNews()}}]}
  ]}
 function renderOnboarding(){
  const steps=onboardingSteps();
@@ -1607,6 +1670,11 @@ function renderOnboarding(){
    ?'<button type="button" class="ghost wide" id="obSkip">Überspringen</button>'
    :'')+'</div>');
  onboardingRendering=false;
+ /* 69 (2309): Kaputtes Profilbild im Onboarding nicht als
+    kaputtes Bild-Symbol stehen lassen (wie paintAvatar in der
+    Shell) – Text und Knopf bleiben ehrlich. */
+ const obAvatar=document.querySelector('.ob-avatar');
+ if(obAvatar)obAvatar.onerror=()=>obAvatar.remove();
  step.actions.forEach(a=>{const b=$('#'+a.id);if(b)b.onclick=a.run});
  const back=$('#obBack');
  if(back)back.onclick=()=>{onboardingStep--;renderOnboarding()};
