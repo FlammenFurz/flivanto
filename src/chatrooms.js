@@ -1,3 +1,6 @@
+// Flivanto Snapshot 84 / KI6 (3859/3860): Bilder ohne PNG-PLTE
+// hinter bKGD/hIST/tRNS (3859) und ohne WebP-VP8 mit leerer
+// bzw. alles verzehrender erster Partition (3860).
 // Flivanto Snapshot 83 / KI6 (3759/3760): Bilder ohne spec-
 // widrige JPEG-DQT/DHT-Werte (Quant 0, leere/übervolle/
 // doppelte Huffman-Tabellen, Sampling-Summe >10) und ohne
@@ -650,6 +653,7 @@ function imageDimensionsAndMetadata(mime, bin) {
     // beliebigen Text (GPS), den kein Decoder je anzeigt.
     let bitDepth = 0, colorType = -1, plteEntries = 0;
     const seenChunks = new Set();
+    let seenPaletteDependents = false; // 3859
     const idatHead = []; // 3660: erste 2 IDAT-Bytes = Zlib-Kopf
     let idatBytes = 0; // 3760: Zlib-Strom braucht Kopf+Deflate+Adler
     while (off + 12 <= bin.length) {
@@ -664,6 +668,12 @@ function imageDimensionsAndMetadata(mime, bin) {
       if (type === 'PLTE' && (len < 3 || len % 3 !== 0 || len > 768)) hasMetadata = true;
       if (seenIdat && type !== 'IDAT' && type !== 'IEND')
         hasMetadata = true; // Zusatz-Chunks gehoeren vor IDAT (2954)
+      // Snapshot 84 (3859): PLTE muss vor bKGD/hIST/tRNS stehen
+      // (PNG-Spec) – eine spaete Palette dahinter ist spec-widrig
+      // und ihre Eintraege freier Versteck-Platz.
+      if (type === 'PLTE' && seenPaletteDependents) hasMetadata = true;
+      if (['bKGD', 'hIST', 'tRNS'].includes(type))
+        seenPaletteDependents = true;
       // Snapshot 78 (3257): gAMA/cHRM/sRGB/sBIT gehören spec-
       // gemäß vor PLTE – dahinter sind sie freie Versteck-Bytes,
       // die kein Decoder anwendet.
@@ -1052,8 +1062,12 @@ function imageDimensionsAndMetadata(mime, bin) {
         // und erste Partition passt in den Chunk (show_frame=0
         // wird toleriert: Browser zeigen solche Stills an).
         const frameTag = u8(data) | (u8(data + 1) << 8) | (u8(data + 2) << 16);
+        // Snapshot 84 (3860): Erste Partition braucht echte
+        // Bytes und darf nicht alles verzehren – dahinter muss
+        // mindestens ein Token-Partitions-Byte stehen.
         if (((frameTag >> 1) & 7) > 3 ||
-            (frameTag >> 5) > len - 10) hasMetadata = true;
+            (frameTag >> 5) < 1 ||
+            (frameTag >> 5) >= len - 10) hasMetadata = true;
         if (u8(data + 3) !== 0x9d || u8(data + 4) !== 0x01 || u8(data + 5) !== 0x2a)
           return null;
         // Snapshot 79 (3357): Scale-Bits (oberste 2 je Maß) sind

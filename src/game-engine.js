@@ -39,6 +39,25 @@
 // Getter/Proxies im State lassen keinen Export mehr werfen
 // (normalizeState faengt ab, quizAdvance-Gate ebenso).
 //
+// Snapshot 84 (KI4) Reparaturen: Ende-Zustaende (Leave-Ende in
+// normalizeState, Host-Finish, gameInit mit ungueltiger Zahl)
+// behielten offene Zug-Felder und Geheimnisse im gespeicherten
+// Zustand: legal_columns/legal_cells bei Vier/Tic-Tac-Toe,
+// after_draw/drawn_card/pending_draw bei Mau-Mau, quiz_secret/
+// quiz_answers/quiz_bot_plan beim Quiz, can_roll/can_flip/
+// can_draw bei Kniffel/Memory/Mau-Mau - erst das naechste
+// Normalisieren raeumte auf (nicht idempotent, Geheimnis lag
+// im beendeten Zustand in der DB). clearEndedOpenMove raeumt
+// jetzt an jedem dieser Ende-Pfade sofort auf. winning_line
+// (Vier/Tic-Tac-Toe) wird beim Normalisieren immer frisch aus
+// dem Brett abgeleitet statt Alt-Zellen zu vertrauen (kaputte
+// Zellen wurden erst spaeter zu null, echte Linie kam erst
+// beim zweiten Normalisieren; Draw zeigte Alt-Linie). Quiz:
+// last_reveal-Fallback aus der History nur fuer die aktuelle
+// Runde (Vorrunden-Aufloesung tauchte sonst nach Leave-Ende
+// in der Ende-View auf), Frage wird auch bei game_over mit
+// phase 'question' sauber neu gebaut und behaelt ihre Runde.
+//
 // Snapshot 80 (KI4) Reparaturen: Gleichstand ehrlich in tied_seats
 // auch bei Vier gewinnt/Tic-Tac-Toe (volles Brett) und Kniffel
 // (Spielzug + Altbestand-Normalisierung; vorher draw=true aber
@@ -549,6 +568,39 @@ const isQuiz = (st) => st?.type === 'quiz';
 // (boneyard) und Eroeffnungsstein (liegt noch auf fremder Hand).
 const SECRET_KEYS = ['secret', 'solution', 'hands', 'deck', 'discard_pile', 'ships', 'cards', 'seen', 'q_index', 'bot_last', 'invited', 'last_tick', 'drawn_card', 'boneyard', 'stock', 'opening_tile', 'memory_cards', 'memory_seen', 'quiz_secret', 'quiz_answers', 'quiz_bot_plan', 'quiz_used', 'pending_awards'];
 function stripSecrets(st) { for (const k of SECRET_KEYS) delete st[k]; }
+// Snapshot 84 (KI4): Beendetes Spiel hat keinen offenen Zug mehr.
+// Leave-Ende (normalizeState), Host-Finish und gameInit-Abbruch
+// liessen legal_*/movable/can_*/after_draw stehen und bei Mau-Mau
+// die gezogene Karte bzw. beim Quiz Antwort/Antworten/Bot-Plan
+// als Geheimnis im gespeicherten Ende-Zustand liegen; erst das
+// naechste Normalisieren raeumte auf (nicht idempotent). Nur
+// vorhandene Felder anfassen, damit kein Spiel fremde Felder
+// bekommt; pending_awards (Kniffel) bleibt unberuehrt.
+function clearEndedOpenMove(st) {
+  if (!st.game_over) return;
+  if (Array.isArray(st.legal_columns)) st.legal_columns = [];
+  if (Array.isArray(st.legal_cells)) st.legal_cells = [];
+  if (Array.isArray(st.movable)) st.movable = [];
+  for (const k of ['can_roll', 'can_score', 'can_draw', 'can_pass',
+    'can_flip', 'can_move', 'awaiting_move']) {
+    if (k in st) st[k] = false;
+  }
+  if (isMau(st)) {
+    st.after_draw = false; st.drawn_card = null; st.pending_draw = 0;
+  }
+  if (isQuiz(st)) {
+    delete st.quiz_secret;
+    st.quiz_answers = seatMap(); st.quiz_bot_plan = seatMap();
+    st.reveal_until = null;
+    // Ohne Aufloesung gibt es keine geantworteten Sitze mehr
+    // (quizSync wuerde sie beim naechsten Normalisieren sonst
+    // erst dann loeschen = nicht idempotent).
+    if (!st.last_reveal && st.answered && typeof st.answered === 'object') {
+      for (const k of Object.keys(st.answered)) st.answered[k] = false;
+      st.answer_count = 0; st.answered_count = 0;
+    }
+  }
+}
 
 export function ludoAbsolute(playerIdx, pos) {
   // Snapshot 75 (KI4): Nicht-Integer lieferten NaN/negative Felder.
@@ -885,7 +937,10 @@ function kniffelNormalize(st) {
   st.turn = Number.isInteger(st.turn) && st.turn >= 0 && st.turn < Math.max(1, st.players.length) ? st.turn : 0;
   // Snapshot 63: Wuerfel gehoeren dem Wuerfler; geht er, beginnt
   // der naechste frisch statt fremde Wuerfel zu erben.
-  if (!st.game_over && st.dice_seat && st.players[st.turn]
+  // Snapshot 84 (KI4): dice_seat 0 ist ein echter (fremder) Sitz,
+  // kein "fehlt" - Truthiness liess die Wuerfel stehen und erst
+  // das naechste Normalisieren (dice_seat dann "0") warf sie weg.
+  if (!st.game_over && st.dice_seat != null && st.players[st.turn]
       && String(st.dice_seat) !== String(st.players[st.turn].seat)
       && st.roll_number > 0) {
     st.dice = [null, null, null, null, null];
@@ -2101,8 +2156,13 @@ function quizNormalize(st) {
       st.last_reveal = null;
     }
   }
+  // Snapshot 84 (KI4): History-Fallback nur fuer die Aufloesung
+  // der aktuellen Runde - sonst tauchte nach Leave-Ende mitten in
+  // einer Frage (last_reveal ehrlich null) beim naechsten Laden
+  // die Vorrunden-Aufloesung als last_reveal in der Ende-View auf.
+  const historyLast = st.history[st.history.length - 1] || null;
   st.last_reveal = quizSanitizeReveal(st.last_reveal, seats)
-    || st.history[st.history.length - 1] || null;
+    || (historyLast && historyLast.round === st.round ? historyLast : null);
   st.quiz_used = (Array.isArray(st.quiz_used) ? st.quiz_used : [])
     .filter((id) => QUIZ_QUESTIONS.some((q) => q.id === id));
   // Snapshot 64 (KI9): kaputte Frage (Altbestand) nie in die View
@@ -2121,18 +2181,34 @@ function quizNormalize(st) {
   if (!qShapeOk && (st.phase !== 'question' || st.game_over)) { // Snapshot 78: auch beendetes Quiz mit kaputter Frage warf in der View
     st.question = st.last_reveal ? {
       text: st.last_reveal.question, question: st.last_reveal.question,
-      category: st.last_reveal.category, difficulty: st.last_reveal.difficulty,
+      // Snapshot 84 (KI4): gleiche Defaults wie der Neu-Bau unten -
+      // category/difficulty null aus der Reveal-Bereinigung sprangen
+      // sonst beim zweiten Normalisieren auf Allgemein/mittel um.
+      category: typeof st.last_reveal.category === 'string'
+        ? st.last_reveal.category : 'Allgemein',
+      difficulty: ['leicht', 'mittel', 'schwer'].includes(st.last_reveal.difficulty)
+        ? st.last_reveal.difficulty : 'mittel',
       options: [...st.last_reveal.options], round: st.last_reveal.round,
       total_rounds: QUIZ.rounds,
     } : null;
-  } else if (qShapeOk && st.phase !== 'question') {
+  } else if (qShapeOk && (st.phase !== 'question' || st.game_over)) {
     // Snapshot 79 (KI4): Frage auch in Aufloesung/Ende sauber neu
     // bauen - Extra-Felder des Alt-Objekts standen in der View.
+    // Snapshot 84 (KI4): auch bei game_over mit phase 'question'
+    // (Leave-Ende/Altbestand) - vorher blieb die rohe Frage mit
+    // Extra-Feldern stehen und wurde erst beim zweiten
+    // Normalisieren sauber. Gueltige question.round erhalten
+    // (Rekonstruktion aus last_reveal setzt sie auf dessen Runde;
+    // mit st.round sprang sie beim zweiten Normalisieren um).
     st.question = { text: st.question.text.slice(0, 300), question: st.question.text.slice(0, 300),
       category: typeof st.question.category === 'string' ? st.question.category.slice(0, 40) : 'Allgemein',
       difficulty: ['leicht', 'mittel', 'schwer'].includes(st.question.difficulty)
         ? st.question.difficulty : 'mittel',
-      options: st.question.options.map((o) => o.slice(0, 120)), round: st.round,
+      options: st.question.options.map((o) => o.slice(0, 120)),
+      round: Number.isInteger(st.question.round)
+        ? Math.max(1, Math.min(QUIZ.rounds, st.question.round))
+        : (st.phase === 'reveal' && st.last_reveal
+          ? st.last_reveal.round : st.round),
       total_rounds: QUIZ.rounds }; // Snapshot 80: Riesen-Strings kappen
   }
   if (st.game_over) {
@@ -2569,10 +2645,12 @@ function normalizeStateInner(st) {
       }
     }
     st.draw = !!st.draw && !!st.game_over && !st.winner_seat;
-    if (st.game_over && st.winner_seat && !Array.isArray(st.winning_line)) {
-      st.winning_line = vierFindLine(st.board, st.winner_seat);
-    }
-    if (!st.game_over) st.winning_line = null;
+    // Snapshot 84 (KI4): Linie immer frisch aus dem Brett - kaputte
+    // Alt-Zellen wurden erst im Final-Filter zu null und die echte
+    // Linie tauchte erst beim zweiten Normalisieren auf; ohne
+    // Sieger (Draw/Host-Ende) gibt es keine Linie.
+    st.winning_line = st.game_over && st.winner_seat
+      ? vierFindLine(st.board, st.winner_seat) : null;
     st.phase = st.game_over ? 'ended' : 'drop';
     st.legal_columns = st.game_over ? [] : vierLegalColumns(st.board);
   }
@@ -2608,10 +2686,9 @@ function normalizeStateInner(st) {
       }
     }
     st.draw = !!st.draw && !!st.game_over && !st.winner_seat;
-    if (st.game_over && st.winner_seat && !Array.isArray(st.winning_line)) {
-      st.winning_line = tttWinningLine(st.board, st.winner_seat);
-    }
-    if (!st.game_over) st.winning_line = null;
+    // Snapshot 84 (KI4): Linie immer frisch aus dem Brett (s. Vier).
+    st.winning_line = st.game_over && st.winner_seat
+      ? tttWinningLine(st.board, st.winner_seat) : null;
     st.phase = st.game_over ? 'ended' : 'place';
     st.legal_cells = st.game_over ? [] : tttLegalCells(st.board);
   }
@@ -2805,6 +2882,7 @@ function normalizeStateInner(st) {
       }
     }
   }
+  clearEndedOpenMove(st); // Snapshot 84 (KI4): kein offener Zug/Geheimnis im Ende-Zustand
   scrubMessage(st); // Snapshot 77 (KI4): kein Geheimnis in der Meldung
   return st;
 }
@@ -2864,6 +2942,7 @@ export function gameInit(st) {
   if (!isActive(st)) { // deaktiviert/geloescht: ehrlich nicht startbar
     stripSecrets(st);
     st.disabled = true; st.game_over = true; st.movable = [];
+    clearEndedOpenMove(st); // Snapshot 84 (KI4)
     st.message = GAME_REBUILDING_MESSAGE;
     return st;
   }
@@ -2881,6 +2960,7 @@ export function gameInit(st) {
   if (st.players.length < meta.min || st.players.length > meta.max) {
     st.game_over = true; st.phase = 'ended';
     st.movable = []; st.legal_columns = []; st.legal_cells = [];
+    clearEndedOpenMove(st); // Snapshot 84 (KI4): kein can_*/Geheimnis im Abbruch-Zustand
     st.message = `${meta.title} braucht ${meta.min} bis ${meta.max} Spieler.`;
     return st;
   }
@@ -3134,6 +3214,7 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
     if (action === 'finish' && isHost) { // alten Raum ehrlich schliessen, kein Gewinner/Punkte
       stripSecrets(st);
       st.game_over = true; st.winner_seat = null; st.message = GAME_REBUILDING_MESSAGE;
+      clearEndedOpenMove(st); // Snapshot 84 (KI4)
       return { ok: true, status: 'ended' };
     }
     return fail(GAME_REBUILDING_MESSAGE, 410, 'game_rebuilding');
@@ -3173,6 +3254,7 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
       || st.players.length > GAMES[st.type].max) {
       st.game_over = true; st.phase = 'ended';
       st.winner_seat = null; st.draw = false; st.tied_seats = [];
+      clearEndedOpenMove(st); // Snapshot 84 (KI4)
       st.message = 'Spiel beendet';
       return { ok: true, status: 'ended', winner_seat: null, draw: false, tied_seats: [] };
     }
@@ -3225,6 +3307,7 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
       else if (tieQ) for (const seatId of st.tied_seats) awards.push([seatId, 5, false]);
       st.game_over = true; st.phase = 'ended'; st.reveal_until = null;
       quizSync(st);
+      clearEndedOpenMove(st); // Snapshot 84 (KI4)
       return { ok: true, status: 'ended', winner_seat: st.winner_seat,
         draw: !!st.draw, tied_seats: [...st.tied_seats] };
     }
@@ -3253,6 +3336,7 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
     if (isMau(st)) mauSync(st);
     if (isDomino(st)) dominoSync(st);
     if (isMemory(st)) memorySync(st);
+    clearEndedOpenMove(st); // Snapshot 84 (KI4): after_draw/drawn_card nicht im Ende-Zustand
     return { ok: true, status: 'ended' };
   }
   if (isQuiz(st)) {

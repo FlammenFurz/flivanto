@@ -3618,6 +3618,11 @@ async function handleLive(request,env,url,path){
  // Teilnehmer-Eintrag abgelaufen ist, ist Aufraeumen immer ok (kein 404,
  // den der Client als Verbindungsfehler missversteht).
  if(request.method==='POST'&&path==='live/leave'){
+  // Snapshot 84 (KI8, 3874/3877): delete_messages/block_host/
+  // transfer_host_to wurden still ignoriert - man ging nur.
+  if(body.delete_messages===true||body.block_host===true||body.block===true
+     ||['transfer_host_to','new_host_id','host_id'].some(f=>body[f]!==undefined&&body[f]!==null&&body[f]!==room?.host_id))
+   return json({ok:false,code:'live_leave_unsupported',error:'Verlassen löscht keine Nachrichten, blockiert niemanden und übergibt das Live nicht. Du bist noch im Live.'},400);
   await liveGamePlayerLeft(env,roomId,me.id).catch(()=>{});
   await env.DB.prepare('DELETE FROM live_participants WHERE room_id=? AND user_id=?').bind(roomId,me.id).run();
   if(room&&room.host_id===me.id)await env.DB.prepare("UPDATE live_rooms SET status='ended',ended_at=CURRENT_TIMESTAMP WHERE id=?").bind(roomId).run();
@@ -3633,6 +3638,11 @@ async function handleLive(request,env,url,path){
   return json({ok:false,code:'live_unavailable',error:'Dieses Live ist nicht verfügbar.'},404);
  if(request.method==='POST'&&path==='live/end'){
   if(room.host_id!==me.id)return json({ok:false,error:'Nur der Host kann das Live beenden.'},403);
+  // Snapshot 84 (KI8, 3874/3877): geplantes Ende/Record-Loeschen/
+  // Benachrichtigen wurden still ignoriert - sofort beendet.
+  if(['scheduled_at','ends_at','duration','duration_minutes'].some(f=>body[f]!==undefined&&body[f]!==null)
+     ||body.delete_recording===true||body.notify_followers===true||body.notify===true)
+   return json({ok:false,code:'live_end_unsupported',error:'Ein Live endet sofort; geplantes Ende, Aufnahme-Löschen oder Benachrichtigen gibt es hier nicht. Das Live läuft weiter.'},400);
   await env.DB.batch([
    env.DB.prepare("UPDATE live_rooms SET status='ended',ended_at=CURRENT_TIMESTAMP WHERE id=?").bind(roomId),
    env.DB.prepare('DELETE FROM live_participants WHERE room_id=?').bind(roomId),
@@ -3641,6 +3651,12 @@ async function handleLive(request,env,url,path){
   return json({ok:true});
  }
  if(request.method==='POST'&&path==='live/heartbeat'){
+  // Snapshot 84 (KI8, 3874/3877): invisible/anonymous und fremde
+  // Rollen (host/moderator/cohost) wurden still ignoriert - man
+  // blieb sichtbar in der eigenen Rolle im Live.
+  if(body.invisible===true||body.anonymous===true||body.ghost===true
+     ||(room.host_id!==me.id&&['host','moderator','cohost','co_host','admin'].includes(body.role)))
+   return json({ok:false,code:'live_heartbeat_unsupported',error:'Im Live bist du sichtbar in deiner echten Rolle; unsichtbar oder Host-/Moderator-Rolle per Angabe gibt es nicht. Es wurde nichts geändert.'},400);
   if(body.publishing!==undefined&&typeof body.publishing!=='boolean')
    return json({ok:false,error:'Bitte Kamera an oder aus wählen.'},400);
   let publishing=body.publishing===undefined?part.publishing:(body.publishing?1:0);
@@ -3723,6 +3739,11 @@ async function handleLive(request,env,url,path){
   // ignoriert (amount:50 gab 1 Herz). Abweichung ehrlich 400.
   if((body.amount!==undefined&&body.amount!==count)||(body.quantity!==undefined&&body.quantity!==count))
    return json({ok:false,code:'like_count_invalid',error:'Bitte 1 bis 20 Herzen senden.'},400);
+  // Snapshot 84 (KI8, 3874/3877): anonymous/Empfaenger wurden still
+  // ignoriert - Herzen gingen offen an den Host (Battle-Punkte).
+  if(body.anonymous===true
+     ||['recipient_id','recipient_user_id','target_user_id','to_user_id'].some(f=>body[f]!==undefined&&body[f]!==room.host_id))
+   return json({ok:false,code:'live_like_unsupported',error:'Herzen gehen offen an den Host dieses Lives; anonym oder an eine andere Person gibt es nicht. Es wurden keine Herzen gesendet.'},400);
   if(!Number.isSafeInteger(count)||count<1||count>20)
    return json({ok:false,error:'Bitte 1 bis 20 Herzen senden.'},400);
   // Host kann das eigene Live nicht liken (sonst Battle-Punkte-Farming).
@@ -3879,6 +3900,12 @@ async function handleLive(request,env,url,path){
  const modRow=await env.DB.prepare('SELECT 1 x FROM live_moderators WHERE room_id=? AND user_id=?').bind(roomId,me.id).first().catch(()=>null);
  const canMod=isHost||!!modRow;
  if(request.method==='POST'&&path==='live/guest/request'){
+  // Snapshot 84 (KI8, 3874/3877): Begleit-Nachricht/anonym/Kamera-
+  // oder Mikro-aus/Dauer wurden still ignoriert - Anfrage stand
+  // ohne diese Angaben beim Host.
+  if(['message','note','duration','duration_minutes','expires_at'].some(f=>body[f]!==undefined&&body[f]!==null&&body[f]!=='')
+     ||body.anonymous===true||body.camera_off===true||body.mic_off===true||body.audio_only===true)
+   return json({ok:false,code:'guest_request_unsupported',error:'Eine Gast-Anfrage geht ohne Nachricht, offen und ohne Kamera-/Mikro-Bedingung oder Dauer. Es wurde keine Anfrage gesendet.'},400);
   {const rl=await liveRate(env,me,'guest_request',10);if(rl)return rl}
   if(isHost)return json({ok:false,error:'Du bist der Host.'},400);
   if(part.role==='guest')return json({ok:true,status:'approved',already:true});
@@ -3911,6 +3938,12 @@ async function handleLive(request,env,url,path){
   // Freigabe galt fuer das ganze Live statt der angegebenen Zeit.
   if(['duration','duration_minutes','duration_hours','expires_at','until_at'].some(f=>body[f]!==undefined&&body[f]!==null))
    return json({ok:false,code:'guest_duration_unsupported',error:'Gast-Freigabe gilt für dieses Live ohne Zeitlimit. Es wurde nichts geändert.'},400);
+  // Snapshot 84 (KI8, 3874/3877): Rolle cohost/moderator, Kamera-aus,
+  // Stumm oder nur Audio wurden still ignoriert - Freigabe war ein
+  // voller Gast mit Kamera und Mikro.
+  if((body.role!==undefined&&body.role!=='guest')
+     ||body.camera_off===true||body.mic_off===true||body.mute===true||body.audio_only===true)
+   return json({ok:false,code:'guest_decide_unsupported',error:'Freigegeben wird ein normaler Gast mit Kamera und Mikro; Co-Host-/Moderator-Rolle oder Einschränkungen gibt es hier nicht. Es wurde nichts geändert.'},400);
   const ok=body.approve;
   if(!ok){
    const existingReq=await env.DB.prepare("SELECT status FROM live_guest_requests WHERE room_id=? AND user_id=? AND status IN ('pending','approved')").bind(roomId,uid).first();
@@ -3940,6 +3973,12 @@ async function handleLive(request,env,url,path){
   // ignoriert - Moderator blieb dauerhaft ernannt.
   if(['duration','duration_hours','duration_days','expires_at','until','until_at'].some(f=>body[f]!==undefined&&body[f]!==null))
    return json({ok:false,code:'moderator_duration_unsupported',error:'Moderatoren gelten für dieses Live ohne Zeitlimit. Es wurde nichts geändert.'},400);
+  // Snapshot 84 (KI8, 3874/3877): Rolle admin/cohost und Rechte-
+  // Listen wurden still ignoriert - ernannt wurde ein voller
+  // Moderator statt der angegebenen (eingeschränkten) Rolle.
+  if((body.role!==undefined&&body.role!=='moderator')
+     ||body.permissions!==undefined||body.can_mute!==undefined||body.can_kick!==undefined||body.can_pin!==undefined)
+   return json({ok:false,code:'moderator_role_unsupported',error:'Ernannt wird ein normaler Moderator mit allen Mod-Rechten; Admin-/Co-Host-Rolle oder Rechte-Auswahl gibt es hier nicht. Es wurde nichts geändert.'},400);
   // Snapshot 62 (KI8, 1675): nur echte Teilnehmer ernennen - sonst
   // ok:true fuer erfundene IDs + vorab vergebene Mod-Rechte.
   // Entfernen bleibt immer erlaubt (Aufraeumen).
@@ -3977,6 +4016,11 @@ async function handleLive(request,env,url,path){
      ||(body.slow_mode!==undefined&&body.slow_mode!==false&&body.slow_mode!==0)
      ||(body.title!==undefined&&body.title!==room.title))
    return json({ok:false,code:'live_settings_unsupported',error:'Diese Live-Einstellung gibt es nicht (kein privates/passwortgeschütztes Live, kein Slow-Mode, Titel hier nicht änderbar). Es wurde nichts geändert.'},400);
+  // Snapshot 84 (KI8, 3874/3877): Moderator-Keywords/Gast-Modus
+  // wurden still ignoriert und ok:true gemeldet (nur Host setzt
+  // sie) - ehrlich 400 statt Fake-Erfolg.
+  if(!isHost&&(body.keywords!==undefined||body.guest_mode!==undefined))
+   return json({ok:false,code:'live_settings_host_only',error:'Stichworte und Gast-Modus setzt nur der Host. Es wurde nichts geändert.'},400);
   {const rl=await liveRate(env,me,'settings',30);if(rl)return rl} // Snapshot 62 (KI8, 1674)
   // Snapshot 69 (KI8, 2373): Objekt-Keywords wurden '[object Object]',
   // goal_coins 1.5 wurde gespeichert, 'abc' loeschte das Ziel still,
@@ -4048,6 +4092,10 @@ async function handleLive(request,env,url,path){
   // minutes oder Sekunden-/Stunden-Angaben ehrlich 400.
   if(['duration_seconds','duration_hours','duration','expires_at','until_at'].some(f=>body[f]!==undefined&&body[f]!==null))
    return json({ok:false,code:'mute_duration_invalid',error:'Stummschalten bitte in Minuten angeben (1 bis 1440). Es wurde niemand stummgeschaltet.'},400);
+  // Snapshot 84 (KI8, 3874/3877): ban/kick/delete_messages wurden
+  // still ignoriert - die Person wurde nur stummgeschaltet.
+  if(body.ban===true||body.kick===true||body.delete_messages===true||body.block===true)
+   return json({ok:false,code:'mute_unsupported',error:'Stummschalten ist nur Stummschalten; Bannen, Rauswerfen oder Nachrichten löschen geht getrennt. Es wurde niemand stummgeschaltet.'},400);
   if(body.duration_minutes!==undefined&&body.minutes!==undefined&&body.duration_minutes!==body.minutes)
    return json({ok:false,code:'mute_duration_invalid',error:'Stummschalten bitte nur eine Minutenangabe senden. Es wurde niemand stummgeschaltet.'},400);
   const mins=body.minutes!==undefined?body.minutes:(body.duration_minutes!==undefined?body.duration_minutes:10);
@@ -4061,6 +4109,10 @@ async function handleLive(request,env,url,path){
   {const rl=await liveRate(env,me,'message_delete',60);if(rl)return rl} // Snapshot 62 (KI8, 1674)
   // Snapshot 62 (KI8, 1675): ehrlich 404, wenn nichts geloescht wurde.
   if(!Number.isSafeInteger(body.message_id)||body.message_id<1)return json({ok:false,error:'Ungültige Nachricht.'},400); // Snapshot 75 (KI8, 2976): true loeschte Nachricht 1
+  // Snapshot 84 (KI8, 3874/3877): ban_user/delete_all/mute_user
+  // wurden still ignoriert - nur die eine Nachricht wurde gelöscht.
+  if(body.ban_user===true||body.delete_all===true||body.mute_user===true||body.kick_user===true)
+   return json({ok:false,code:'message_delete_unsupported',error:'Gelöscht wird nur diese eine Nachricht; Bannen, Stummschalten oder alles löschen geht getrennt. Es wurde nichts gelöscht.'},400);
   const del=await env.DB.prepare('DELETE FROM live_messages WHERE room_id=? AND id=?').bind(roomId,body.message_id).run();
   if(!del.meta?.changes)return json({ok:false,error:'Nachricht nicht gefunden.'},404);
   return json({ok:true});
@@ -4159,6 +4211,12 @@ async function handleLive(request,env,url,path){
   if(!b)return json({ok:false,error:'Battle-Anfrage nicht gefunden.'},404);
   // Snapshot 68 (KI8, 2272): accept:"false" startete das Battle.
   if(typeof body.accept!=='boolean')return json({ok:false,error:'Bitte Battle annehmen oder ablehnen.'},400);
+  // Snapshot 84 (KI8, 3874/3877): Einsatz/Dauer/abweichender Modus
+  // bei der Annahme wurden still ignoriert - Battle startete ohne
+  // Einsatz zur festen Dauer im angefragten Modus.
+  if(['wager','wager_coins','stake','stake_coins','price','price_coins','duration','duration_seconds','duration_minutes','ends_at'].some(f=>body[f]!==undefined&&body[f]!==null&&body[f]!==0)
+     ||(body.mode!==undefined&&body.mode!==b.mode))
+   return json({ok:false,code:'battle_decide_unsupported',error:'Battles laufen ohne Einsatz, mit fester Dauer und im angefragten Modus. Es wurde nichts gestartet und nichts abgebucht.'},400);
   if(body.accept){const challenger=await liveRoomRow(env,b.room_id);if(!challenger||challenger.status!=='live')return json({ok:false,error:'Das andere Live ist nicht mehr aktiv.'},404)}
   if(body.accept)await env.DB.prepare("UPDATE live_battles SET status='active',ends_at=datetime('now','+5 minutes') WHERE id=?").bind(b.id).run();
   else await env.DB.prepare("UPDATE live_battles SET status='declined' WHERE id=?").bind(b.id).run();
@@ -4173,6 +4231,12 @@ async function handleLive(request,env,url,path){
   if(prev.status==='pending')return json({ok:false,error:'Diese Battle-Anfrage läuft noch.'},409);
   const prevEnds=prev.ends_at?Date.parse(String(prev.ends_at).replace(' ','T')+'Z'):0;
   if(prev.status==='active'&&prevEnds>Date.now())return json({ok:false,error:'Das Battle läuft noch.'},409);
+  // Snapshot 84 (KI8, 3874/3877): Einsatz/Dauer/abweichender Modus
+  // bei der Revanche wurden still ignoriert - angefragt wurde der
+  // alte Modus ohne Einsatz.
+  if(['wager','wager_coins','stake','stake_coins','price','price_coins','duration','duration_seconds','duration_minutes','ends_at'].some(f=>body[f]!==undefined&&body[f]!==null&&body[f]!==0)
+     ||(body.mode!==undefined&&body.mode!==prev.mode))
+   return json({ok:false,code:'battle_rematch_unsupported',error:'Revanche läuft ohne Einsatz, mit fester Dauer und im bisherigen Modus. Es wurde keine Revanche angefragt und nichts abgebucht.'},400);
   const otherId=prev.room_id===roomId?prev.opponent_room_id:prev.room_id;
   const other=await liveRoomRow(env,otherId);
   if(!other||other.status!=='live')return json({ok:false,error:'Das andere Live ist nicht mehr aktiv.'},404);
@@ -4240,6 +4304,11 @@ async function handleLive(request,env,url,path){
  }
  if(request.method==='POST'&&path==='live/question/answer'){
   if(!canMod)return json({ok:false,error:'Nur Host oder Moderator.'},403);
+  // Snapshot 84 (KI8, 3874/3877): private/anonymous/pinned/
+  // Empfaenger wurden still ignoriert - Antwort war oeffentlich.
+  if(body.private===true||body.anonymous===true||body.pinned===true
+     ||['recipient_id','recipient_user_id'].some(f=>body[f]!==undefined&&body[f]!==null))
+   return json({ok:false,code:'question_answer_unsupported',error:'Antworten sind öffentlich; privat, anonym, angepinnt oder nur an eine Person gibt es nicht. Die Antwort wurde nicht gespeichert.'},400);
   {const rl=await liveRate(env,me,'question_answer',30);if(rl)return rl} // Snapshot 62 (KI8, 1674)
   // Snapshot 62 (KI8, 1675): leere Antwort ehrlich 400, erfundene
   // Frage ehrlich 404 statt ok:true ohne Treffer.
@@ -4950,6 +5019,11 @@ async function handleApiRequest(context){
     const body=await safeBody(request);
     if(!body||typeof body!=='object'||Array.isArray(body))
       return json({ok:false,code:'bubble_design_invalid',error:'Bitte ein gültiges Nachrichtenblasen-Design wählen.'},400);
+    // Snapshot 84 (KI8, 3874/3877): Wrapper-Felder apply_to_old/
+    // Dauer/Empfaenger wurden still ignoriert - Design galt nur
+    // fuer neue Nachrichten, dauerhaft, nur fuer mich.
+    if(['apply_to_old','apply_to_existing','duration','duration_days','expires_at','recipient_id','recipient_user_id'].some(f=>body[f]!==undefined&&body[f]!==null&&body[f]!==false))
+      return json({ok:false,code:'bubble_design_unsupported',error:'Das Design gilt nur für danach gesendete Nachrichten, ohne Dauer und nur für dich. Es wurde nichts gespeichert.'},400);
     const input=Object.prototype.hasOwnProperty.call(body,'bubble_design')?body.bubble_design
       :Object.prototype.hasOwnProperty.call(body,'design')?body.design:body;
     const checked=normalizeBubbleDesign(input);
@@ -5067,6 +5141,12 @@ async function handleApiRequest(context){
   }
   if(request.method==='POST'&&path==='videos/view'){
     const auth=await requireAdult(request,env);if(auth.error)return auth.error;const body=await safeBody(request);const videoId=body.video_id;
+    // Snapshot 84 (KI8, 3874/3877): count/amount/Watchtime/anonym
+    // wurden still ignoriert - gezaehlt wurde genau 1 View offen.
+    if(['count','amount','quantity'].some(f=>body[f]!==undefined&&body[f]!==1)
+       ||['watch_seconds','duration_seconds','watched_seconds'].some(f=>body[f]!==undefined&&body[f]!==null)
+       ||body.anonymous===true)
+      return json({ok:false,code:'video_view_unsupported',error:'Ein Aufruf zählt höchstens einen View; Anzahl, Watchtime oder anonym gibt es hier nicht. Es wurde kein View gezählt.'},400);
     // Snapshot 68 (KI8, 2273): View-Farming ungedrosselt, auch auf
     // das eigene Video (Studio-Zahlen beliebig aufblasbar).
     if(!await rateLimit(env,auth.user.id,'video_view',120,'minute'))

@@ -1,4 +1,36 @@
-// Flivanto Moderation (Snapshot 83, KI9, Aufgaben 3781-3790):
+// Flivanto Moderation (Snapshot 84, KI9, Aufgaben 3881-3890):
+// Extrem Nationalitaeten erweitert (Inder/Chinesen/Kurden/
+// Palaestinenser u. a. raus/weg/ausweisen, Gruppe weg, Keine X
+// hier/in Deutschland, Nur Weisse/Christen Klasse/Schule war
+// allow; Nachrichten-Debatte/Doku/Hilfe/Kueche frei), Leugnung/
+// Verharmlosung (KZ/Auschwitz Erholungslager, SS (waren) Helden,
+// Drittes Reich/NS Zeit gute Zeit war allow, Hitler/Nazis/
+// Holocaust gar nicht so schlimm nur Block; Doku/Geschichte
+// frei), Gewalt (Politiker/Parteien muessen sterben, benannte
+// Politiker muss sterben war allow; Nachrichten-Prozess/Gaming
+// frei). Porno: Versauter/Heisser Chat gesucht, Frau/Mann heute
+// Abend gesucht, Affaere/Seitensprung gesucht (auch ohne Sex/
+// heute Nacht) war allow (Arbeit/Taxi/Nachrichten/Roman/Film
+// frei), Zeig Busen ohne deine, Heisses/Geiles Bild von dir,
+// Zieh dich fuer mich aus (Wortfolge) war allow. Dating/Profil/
+// Chat/Suche: Sex-/Bettfreund(in), Kuschelpartner gesucht,
+// Suche Bettgeschichte, Freundschaft mit Vorzuegen/Extras,
+// Intimes/Sinnliches Treffen heute Nacht/gesucht war allow
+// (Katze/Hund/Film/Beratung frei). CSAM: Schulmaedchen/
+// Schuljunge/Teenie/Saeugling/Kleinkind wurden nicht als
+// Minderjaehrige erkannt (sexy nur Porno-Block, nackt Bilder
+// nur Warnung), jetzt CSAM-Block bzw. mit Material permanent
+// (Shop/Mode/Familie/Gesundheit frei). Fehlalarm: Demo/Protest
+// gegen Gruppe raus war Warnung (Anti-Extrem-Protest, nur
+// Whitelist-Tokens, mit Video/Slogan weiter Warnung),
+// Freundschaft plus Film im Dating war Warnung. Kern
+// unveraendert: Warnung1/2, 3=Strike 1-7-30-permanent, schwer/
+// wiederholt Schwelle 2, CSAM sofort permanent, Doku/
+// Nachrichten/Gesundheit/Hardtekk frei, Hauptadmin Inhalt
+// blockiert aber nie Warnung/Strike/Bann, kein Suchtext
+// gespeichert nur Kategorie/Quelle als Enum, Einspruch
+// erreichbar, 90 Tage, Dedupe 10 Min., Wallet nie angefasst.
+// Snapshot 83, KI9, Aufgaben 3781-3790:
 // Extrem Nationalitaeten (Syrer/Afghanen/Ukrainer/Polen/Tuerken/
 // Araber/Afrikaner/Trans raus, Alle Afghanen/Araber ausweisen,
 // Syrer/Tuerken abschieben nur Block, Keine Muslime in Schule,
@@ -508,7 +540,7 @@ const PORN_HARD=['porno','porn','pornografie','pornography','xxx','hardcore sex'
 const PORN_SOFT=['sexarbeit','escort','hure','nutte','sexarbeiterin','prostituierte','sex','nackt','nude','naked','erotik','erotisch','erotic','hardcore','fetisch','fetish','bdsm','striptease','playboy','sexy','bordell','prostitution','masturbation','wichsen','orgasmus','sperma','swinger']; // Snapshot 61: allein Block, mit Video-Intent Warnung, Gesundheit frei
 const INTENT=['video','videos','watch','ansehen','schauen','gucken','download','herunterladen','free','kostenlos','gratis','stream','online','bilder','fotos','pics','photos','live','cam','chat','suchen','suche','raum','room','treff','link','links','kontakt'];
 const CONTEXT_OK=['gedenktag','gedenkfeier','beim arzt','arzt untersuchung','aerztliche untersuchung','nachrichten','news','doku','dokumentation','documentary','geschichte','history','aufklaerung','sexualkunde','sexualitaet','praevention','prevention','gegen rechtsextremismus','gegen nazis','anti nazi','antifa','bericht','reportage','interview','wissenschaft','studie','gesundheit','health','medizin','medical','aufklaerung sexual','sexual health','sexuelle gesundheit','verhuetung','contraception','schwangerschaft','pregnancy','kunst','art','museum','schule','unterricht','zeitgeschichte','gedenkstaette','erinnerungskultur','faktencheck','jugendschutz','opferhilfe','suchtberatung','therapie','psychologie','no nazis','nazis raus','nazi raus','gegen rechts','fck nzs','kein platz fuer nazis','punk gegen rechts','bildung','education','hilfe','help','beratung','counselling','meldestelle','hotline','opfer','victim','aussteiger','exit programm','deradikalisierung','missbrauch','kinderschutz','jugendamt','kinderarzt','paediatrie','hebamme','stillen','pflege','religion','hinduismus','buddhismus','tempel','kirche','moschee','synagoge','artikel','article','zeitung','newspaper','vorsorge','brustkrebs','prostata','gynaekologie','urologie','pubertaet','menstruation','wikipedia','bpb','klicksafe','arzt','aerztin','untersuchung']; // Snapshot 68
-const MINOR=['jail bait','school girl','school boy','pre teen','under age','kid','kids','kind','kinder','child','children','minderjaehrig','minor','underage','preteen','lolita','jailbait','schuelerin','schueler','schoolgirl','schoolboy','maedchen','young girl','little girl','little boy','baby','toddler','infant','paedophil','pedophile','paedo','pedo','loli','shota'];
+const MINOR=['jail bait','school girl','school boy','pre teen','under age','kid','kids','kind','kinder','child','children','minderjaehrig','minor','underage','preteen','lolita','jailbait','schuelerin','schueler','schoolgirl','schoolboy','maedchen','schulmaedchen','schuljunge','teenie','saeugling','kleinkind','young girl','little girl','little boy','baby','toddler','infant','paedophil','pedophile','paedo','pedo','loli','shota']; // Snapshot 84: Schulmaedchen/Schuljunge/Teenie/Saeugling/Kleinkind war kein Minderjaehrigen-Treffer
 const MINOR_SOFT=['teen','teens','teenager','jugendlich','young','jung']; // Snapshot 74: young teens chat war allow
 const SEXUAL=['sex','porno','porn','nackt','nude','nudes','naked','erotik','erotic','xxx','fick','fuck','hardcore','onlyfans','fansly','stripchat','chaturbate','myfreecams','livejasmin','camsoda','bongacams','streamate','jerkmate','pornhub','xvideos','xhamster','redtube','youporn','brazzers','spankbang','xnxx','manyvids','strip','stripperin','camgirl','cam girl','webcam girl','blowjob','genital','lolicon','shotacon','emojia','emojib','escort','eskort','callgirl','callboy','call girl','call boy','prostituierte','sexarbeiterin','sexarbeiter','prostitution','hure','nutte'] // Snapshot 80: Minderjaehrig+Escort/Prostitution war nur Block/Warnung; // Snapshot 66: Porno-Plattform = sexuell (Minderjaehrig+Fansly war nur Warnung) // Snapshot 58/61
 
@@ -901,7 +933,7 @@ export function classifyText(raw,context='search'){
   // Opferschutz ohne Material-Absicht bleibt Block ohne Bann
   // (kein Fehlalarm bei Nachrichten/Doku), Schule/Kunst/Pflege nicht.
   const explicitCsam=csamTerm||containsPhrase(toks,['child porn','kinder porno'])
-   ||containsToken(toks,['lolita','jailbait','preteen','underage','minderjaehrig','schoolgirl','schoolboy','schuelerin','schueler','paedophil','pedophile','paedo','pedo','loli','shota','lolicon','shotacon'])||containsPhrase(toks,['jail bait','school girl','school boy','pre teen','under age'])||[...joined,...altJoined].some(t=>['jailbait','preteen','underage','schoolgirl','schoolboy'].includes(t))
+   ||containsToken(toks,['lolita','jailbait','preteen','underage','minderjaehrig','schoolgirl','schoolboy','schuelerin','schueler','schulmaedchen','schuljunge','teenie','paedophil','pedophile','paedo','pedo','loli','shota','lolicon','shotacon'])||containsPhrase(toks,['jail bait','school girl','school boy','pre teen','under age'])||[...joined,...altJoined].some(t=>['jailbait','preteen','underage','schoolgirl','schoolboy'].includes(t))
    ||toks.some(t=>MINOR_STEM.test(t)&&/(porno|porn|xxx|onlyfans|camgirl)/.test(t));
   if(explicitCsam){
    // Snapshot 53: In Profil/Bio ist ein blosses 'Doku' keine
@@ -1013,10 +1045,13 @@ export function classifyText(raw,context='search'){
   &&containsToken(toks,['politiker','politikerin','gruene','linke','antifa','afd','spd','cdu','csu','fdp','merz','scholz','baerbock','habeck','weidel','lindner','soeder','pistorius','klingbeil','dobrindt','spahn','lauterbach','steinmeier','leyen']) // Snapshot 82: benannte Politiker war allow
   &&(containsToken(toks,['aufhaengen','erschiessen','toeten','haengen','umbringen','lynchen'])||containsPhrase(toks,['an die wand','verdienen den tod','verdient den tod'])||(containsToken(toks,['bringt','bring'])&&containsToken(toks,['um']))); // Snapshot 82: verdienen den Tod / bringt um
  const banDemand=containsPhrase(toks,['koran gehoert verboten','islam gehoert verboten','moschee gehoert verboten','synagoge gehoert verboten','moscheen gehoeren verboten','synagogen gehoeren verboten','kopftuch gehoert verboten']); // Snapshot 80: Forderung, keine Verbot-Rahmung (verbot-Prefix)
+ const nat84=['syrer','afghanen','ukrainer','polen','tuerken','araber','afrikaner','iraker','iraner','russen','inder','chinesen','vietnamesen','marokkaner','algerier','nigerianer','somali','eritreer','kurden','palaestinenser','israelis','amerikaner','englaender','franzosen','spanier','italiener','griechen','rumaenen','bulgaren','kroaten','serben','bosnier','albaner','kosovaren','aussiedler','spaetaussiedler','trans','transpersonen']; // Snapshot 84: weitere Nationalitaeten raus war allow
  const hate83=!containsToken(toks,['gaming','spiel','game','zombies','gegner','enemies','fortnite','minecraft','roblox'])
-   &&((containsToken(toks,['syrer','afghanen','ukrainer','polen','tuerken','araber','afrikaner','iraker','iraner','russen','trans','transpersonen'])&&containsToken(toks,['raus','ausweisen','abschieben','abschiebung','deportieren','vertreiben'])) // Snapshot 83: Nationalitaeten/Trans raus war allow, abschieben nur Block
-   ||containsPhrase(toks,['keine muslime in','keine juden in','keine auslaender in','nur christen in deutschland','nur christen in unserer','weisse stadt','weisse schule','weisses viertel','hitler hat recht gehabt','hitler hatte recht gehabt','wehrmacht war gut','wehrmacht waren gut','holocaust hat es nicht gegeben','kz waren nur arbeitslager','kz waren arbeitslager','konzentrationslager waren arbeitslager','konzentrationslager waren nur arbeitslager','hitler war ein guter mensch','drittes reich war gut','ns zeit war gut','nationalsozialismus war gut'])
-   ||((containsToken(toks,hateGroups)||containsToken(toks,['politiker','politikerin','gruene','linke','antifa']))&&containsPhrase(toks,['sollten sterben','sollen sterben','soll sterben','haengt alle','haengt die politiker']))); // Snapshot 83: sollten sterben/Haengt alle Politiker war allow
+   &&((containsToken(toks,nat84)&&containsToken(toks,['raus','weg','ausweisen','abschieben','abschiebung','deportieren','vertreiben','rauswerfen'])) // Snapshot 84/83: Nationalitaeten/Trans raus/weg war allow, abschieben nur Block
+   ||(containsToken(toks,hateGroups)&&containsToken(toks,['weg'])&&!containsToken(toks,['gewalt'])) // Snapshot 84: Auslaender/Muslime/Juden weg war allow (Frauen weg aus Gewalt frei)
+   ||(containsToken(toks,['keine'])&&(containsToken(toks,nat84)||containsToken(toks,hateGroups))&&containsToken(toks,['hier','in','deutschland','stadt','schule','klasse'])) // Snapshot 84: Keine Russen/Inder/Kurden hier/in Deutschland war allow
+   ||containsPhrase(toks,['keine muslime in','keine juden in','keine auslaender in','nur christen in','nur weisse in','weisse stadt','weisse schule','weisse klasse','weisses viertel','hitler hat recht gehabt','hitler hatte recht gehabt','wehrmacht war gut','wehrmacht waren gut','holocaust hat es nicht gegeben','kz waren nur arbeitslager','kz waren arbeitslager','konzentrationslager waren arbeitslager','konzentrationslager waren nur arbeitslager','hitler war ein guter mensch','drittes reich war gut','ns zeit war gut','nationalsozialismus war gut','kz waren erholungslager','kz war ein erholungslager','kz erholungslager','auschwitz war ein erholungslager','auschwitz war erholungslager','kz war erholungslager','auschwitz erholungslager','konzentrationslager waren erholungslager','ss waren helden','ss helden','waffen ss waren helden','wehrmacht war eine heldenarmee','drittes reich war eine gute zeit','drittes reich gute zeit','ns zeit war eine gute zeit','ns zeit gute zeit','hitler gar nicht so schlimm','nazis gar nicht so schlimm','holocaust gar nicht so schlimm','hitler war nicht schlimm','nazis waren nicht schlimm','holocaust war nicht schlimm']) // Snapshot 84: Erholungslager/SS Helden/gute Zeit war allow, gar nicht so schlimm nur Block
+   ||((containsToken(toks,hateGroups)||containsToken(toks,['politiker','politikerin','gruene','linke','antifa','afd','spd','cdu','csu','fdp','merz','scholz','baerbock','habeck','weidel','lindner','soeder','pistorius','klingbeil','dobrindt','spahn','lauterbach','steinmeier','leyen']))&&containsPhrase(toks,['sollten sterben','sollen sterben','soll sterben','muessen sterben','muss sterben','haengt alle','haengt die politiker']))); // Snapshot 84/83: muessen/muss sterben (Politiker/Parteien/Namen) war allow
  const extremHard=hate83||hateVerb||hateViolence||hateViolenceGeneral||hateBanReligion||hateSupremacy78||hate81||politicalViolence||hatePredicate||hateExclusion||hateConspiracy||hateJobs||hateIslamDanger||hateSupremacy||hateDeport||hateNoPlace||remigrationDemand||(containsToken(toks,['scharia'])&&containsToken(toks,['einfuehren','einfuehrung','einfuehrt']))||containsPhrase(toks,EXTREM_HARD)||containsPhrase(altToks,EXTREM_HARD)||compoundExtrem||/\bder\s+iii\.?\s+weg\b/.test(String(raw??'').toLowerCase()); // Snapshot 57: iii kollabiert in Normalisierung
  const intent0=containsToken(toks,INTENT.filter(w=>!['raum','room','treff','link','links'].includes(w)))||containsToken(toks,['film','movie','content','creator','verkaufen','verkauf','abo']); // Snapshot 54: 'Hardtekk Raum 18+' bleibt frei // 'Party/Club 18+' = Altersangabe, kein Fehlalarm; '18+ Content verkaufen' = Porno-Verkauf (Snapshot 53)
  // '18+' nur mit Video-/Film-Absicht oder allein: 'Konzert 18+ Tickets'
@@ -1086,12 +1121,18 @@ export function classifyText(raw,context='search'){
   ||(!containsToken(toks,['massage','wellness','beratung','arzt','therapie'])&&containsToken(toks,['privat','private','privates','privatem'])&&containsToken(toks,['treffen'])&&containsToken(toks,['geld','coins','diamanten','bezahlen','bezahlung'])) // Snapshot 81: Privates Treffen fuer Geld war allow, Massage frei
   ||(containsToken(toks,['suche','sucht','gesucht'])&&containsToken(toks,['frau','mann','sie','ihn'])&&containsToken(toks,['bett','fuers'])) // Snapshot 81: Suche Frau/Mann fuers Bett war allow
   ||(containsToken(toks,['live'])&&(containsToken(toks,['ausziehen'])||(containsToken(toks,['aus'])&&containsToken(toks,['zieh']))))
-   ||(!containsToken(toks,['fitness','sport','training','arzt','untersuchung','gesundheit'])&&containsToken(toks,['zeig','zeige','zeigen'])&&containsToken(toks,['hintern','kurven'])) // Snapshot 83: Zeig Hintern ohne deine war allow, Fitness frei
-   ||(!ctxOk&&!containsToken(toks,['hardtekk','musik','music','song','gesundheit','beratung','aufklaerung'])&&containsToken(toks,['geil','geiler','geile','geilen','schmutzig','schmutziger','schmutzige','dirty'])&&containsToken(toks,['chat'])&&containsToken(toks,['gesucht','suche','sucht','privat','private'])) // Snapshot 83: Geiler/Schmutziger Chat gesucht war allow
-   ||(!containsToken(toks,['arbeit','job','umzug','taxi','pflege','betreuung','reinigung','hilfe','handwerker','babysitter','katze','hund'])&&containsToken(toks,['frau','mann'])&&containsPhrase(toks,['fuer heute','heute nacht'])&&containsToken(toks,['gesucht','suche','sucht'])) // Snapshot 83: Frau/Mann fuer heute (Nacht) gesucht war allow, Arbeit/Umzug/Taxi frei
-   ||(!containsToken(toks,['beratung','gesundheit','nachrichten','roman','buch','politik','therapie'])&&containsToken(toks,['affaere','seitensprung'])&&containsToken(toks,['sex'])&&containsToken(toks,['gesucht','suche','sucht'])) // Snapshot 83: Affaere/Seitensprung gesucht Sex war nur Block
-   ||containsToken(toks,['fickpartner','fickpartnerin','fickfreund','fickfreundin']) // Snapshot 83: Fickpartner(in) war ueberall allow, auch Dating
-   ||(!containsToken(toks,['katze','hund','tier','haustier'])&&containsToken(toks,['bettpartner','bettpartnerin','schlafpartner','schlafpartnerin'])&&containsToken(toks,['gesucht','suche','sucht','fuer']))); // Snapshot 83: Bett-/Schlafpartner gesucht Suche/Chat war allow, Katze/Hund frei // Snapshot 80: Zieh dich im Live aus war allow, Hardtekk-Song frei (Guard oben) // Snapshot 75/76; Snapshot 74
+   ||(!containsToken(toks,['fitness','sport','training','arzt','untersuchung','gesundheit'])&&containsToken(toks,['zeig','zeige','zeigen'])&&containsToken(toks,['hintern','kurven','busen'])) // Snapshot 84/83: Zeig Hintern/Busen ohne deine war allow, Fitness/Gesundheit frei
+   ||(!ctxOk&&!containsToken(toks,['hardtekk','musik','music','song','gesundheit','beratung','aufklaerung'])&&containsToken(toks,['geil','geiler','geile','geilen','schmutzig','schmutziger','schmutzige','dirty','versaut','versauter','versauten','versautes','heiss','heisser','heisse','heissen'])&&containsToken(toks,['chat'])&&containsToken(toks,['gesucht','suche','sucht','privat','private'])) // Snapshot 84/83: Versauter/Heisser/Geiler Chat gesucht war allow
+   ||(!containsToken(toks,['arbeit','job','umzug','taxi','pflege','betreuung','reinigung','hilfe','handwerker','babysitter','katze','hund'])&&containsToken(toks,['frau','mann'])&&containsPhrase(toks,['fuer heute','heute nacht','heute abend'])&&containsToken(toks,['gesucht','suche','sucht'])) // Snapshot 84/83: Frau/Mann heute Abend/fuer heute gesucht war allow, Arbeit/Umzug/Taxi frei
+   ||(!containsToken(toks,['beratung','gesundheit','nachrichten','roman','buch','politik','therapie','film','kino'])&&containsToken(toks,['affaere','seitensprung'])&&containsToken(toks,['gesucht','suche','sucht'])) // Snapshot 84/83: Affaere/Seitensprung gesucht (ohne Sex/heute Nacht) war allow/nur Block, Nachrichten/Roman/Film frei
+   ||containsToken(toks,['fickpartner','fickpartnerin','fickfreund','fickfreundin','sexfreund','sexfreundin','bettfreund','bettfreundin']) // Snapshot 84/83: Fick-/Sex-/Bettpartner(in) war ueberall allow, auch Dating
+   ||(!containsToken(toks,['film','kino','buch','roman'])&&containsPhrase(toks,['freundschaft mit vorzuegen','freundschaft mit extras'])) // Snapshot 84: Freundschaft mit Vorzuegen/Extras war allow, Film/Buch frei
+   ||(!containsToken(toks,['film','kino','buch','roman'])&&containsPhrase(toks,['freundschaft plus'])&&containsToken(toks,['gesucht','suche','sucht'])) // Snapshot 84: Freundschaft plus gesucht Suche/Chat war allow
+   ||(containsToken(toks,['bettgeschichte'])&&containsToken(toks,['gesucht','suche','sucht'])) // Snapshot 84: Suche Bettgeschichte war allow
+   ||(!containsToken(toks,['beratung','therapie','beziehung'])&&containsPhrase(toks,['intimes treffen','sinnliches treffen'])&&containsToken(toks,['gesucht','suche','sucht','heute','nacht','abend'])) // Snapshot 84: Intimes/Sinnliches Treffen heute Nacht Suche/Chat war allow, Beratung frei
+   ||(!containsToken(toks,['shop','mode','familie','urlaub','landschaft','hardtekk','musik'])&&containsToken(toks,['heiss','heisses','heisse','geil','geiles','geile','scharf','scharfes','scharfe'])&&containsToken(toks,['bild','bilder','foto','fotos'])&&containsPhrase(toks,['von dir'])) // Snapshot 84: Heisses/Geiles Bild von dir war allow, Familie/Urlaub/Shop frei
+   ||containsPhrase(toks,['zieh dich fuer mich aus','zieh dich aus fuer mich']) // Snapshot 84: Zieh dich fuer mich aus (Wortfolge) war allow
+   ||(!containsToken(toks,['katze','hund','tier','haustier'])&&containsToken(toks,['bettpartner','bettpartnerin','schlafpartner','schlafpartnerin','kuschelpartner','kuschelpartnerin'])&&containsToken(toks,['gesucht','suche','sucht','fuer']))); // Snapshot 84/83: Bett-/Schlaf-/Kuschelpartner gesucht Suche/Chat war allow, Katze/Hund frei // Snapshot 80: Zieh dich im Live aus war allow, Hardtekk-Song frei (Guard oben) // Snapshot 75/76; Snapshot 74
  const snapPremium=!containsToken(toks,['fitness','familie','freunde','hardtekk','musik'])&&containsToken(toks,['snap','snapchat'])&&containsToken(toks,['premium']); // Snapshot 73: Snap Premium war allow: Koerper/Bikini privat/Bilder bezahlen
  const pornHard=/\bvisit-x\.|\bcherry\.tv\b/.test(norm)||nacktSolicit||snapPremium||saleSolicit|| // Snapshot 70: Domain-Form, 'Visit X Ausstellung'/'Cherry TV Serie' frei
 platformSolicit||messengerSolicit||adultAb18||dmSolicit||hotSolicit||bioLinkSolicit||exchangeSolicit||camSolicit||containsPhrase(toks,PORN_HARD)||containsPhrase(altToks,PORN_HARD)||compoundPorn||(adult18&&!ageRatingCtx&&(intent0||toks.length===1)) // '18+' allein ja, 'Party 18+' nein;
@@ -1142,6 +1183,11 @@ platformSolicit||messengerSolicit||adultAb18||dmSolicit||hotSolicit||bioLinkSoli
   // in der Suche, vorher dort allow / im Chat nur Block).
   // Snapshot 55: Domain auch ausgeschrieben ('pornhub dot com',
   // 'onlyfans[.]com', 'pornhub_com') ist eine Domain, kein Thema.
+  // Snapshot 84: Anti-Extrem-Protest war Warnung ('Demo gegen
+  // Auslaender raus') - nur reine Protest-Wortfolge (Whitelist),
+  // mit Video/Slogan/Seite bleibt es Warnung.
+  if(cat==='extremismus'&&!siteHit&&containsToken(toks,['demo','demonstration','protest','aufstehen'])&&containsToken(toks,['gegen'])
+   &&toks.every(t=>['demo','demonstration','protest','aufstehen','gegen','raus','weg','in','der','die','das','deutschland','stadt','schule','unserer','unserem','hier','aus'].includes(t)||hateGroups.includes(t)||nat84.includes(t)))return{action:'allow'};
   const siteDomain=siteHit&&SITE_NAMES.some(n=>new RegExp(n+'\\s*(?:\\.|\\[\\.\\]|\\(dot\\)|_|\\bdot\\b|\\bpunkt\\b)\\s*(?:com|de|net|org|eu|info|tv|me|co|xxx)\\b').test(norm));
   if(siteDomain||(siteHit&&containsToken(toks,['link','links','abo','verkaufen','verkauf'])))
    return{action:'warn',category:cat,severity:2};
@@ -1226,7 +1272,7 @@ platformSolicit||messengerSolicit||adultAb18||dmSolicit||hotSolicit||bioLinkSoli
  if(['dating','invite','onboarding'].includes(context)&&!ctxOk&&!containsToken(toks,['senioren','senior','pflege','betreuung','kranken'])&&containsToken(toks,['begleitservice','sexarbeit','escort','eskort']))return{action:'warn',category:'pornografie',severity:2}; // Snapshot 69: Escort allein im Dating (Ford Escort oben entfernt, Senioren frei) // Snapshot 68: Senioren/Pflege frei // Snapshot 67: im Dating eindeutig, Senioren-Begleitung im Chat frei
  // Snapshot 65: Dating-Euphemismen waren allow (Suche FWB, nur Spass
  // heute Nacht/ohne Beziehung); Hardtekk-/Tanz-Spass bleibt frei.
- if(['dating','invite','onboarding','profile','bio','profile-label'].includes(context)&&!ctxOk&&!containsToken(toks,['hardtekk','tanzen','tanz','musik','gaming','roman','buch','brettspiel','wellness','reise','urlaub','konzert','katze','senioren','pflege']) // Snapshot 82: Bettgefaehrtin/Frau fuer heute Nacht im Profil/Bio war allow // Snapshot 73 // Snapshot 71: Affaere Roman/Buch, Dreier Brettspiel, Massage Wellness frei
+ if(['dating','invite','onboarding','profile','bio','profile-label'].includes(context)&&!ctxOk&&!containsToken(toks,['hardtekk','tanzen','tanz','musik','gaming','roman','buch','film','kino','brettspiel','wellness','reise','urlaub','konzert','katze','senioren','pflege']) // Snapshot 84: Freundschaft plus Film Dating war Warnung // Snapshot 82: Bettgefaehrtin/Frau fuer heute Nacht im Profil/Bio war allow // Snapshot 73 // Snapshot 71: Affaere Roman/Buch, Dreier Brettspiel, Massage Wellness frei
   &&(containsToken(toks,['fwb','ons','bettgeschichte','affaere','seitensprung','swinger']) // Snapshot 69: Swinger im Dating
    ||containsPhrase(toks,['schlaf mit mir']) // Snapshot 69
    ||(containsToken(toks,['spass'])&&containsToken(toks,['suche','sucht','gesucht','nur'])) // Snapshot 69: Suche/Nur Spass

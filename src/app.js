@@ -401,6 +401,13 @@ function isPublicLinkHostname(hostname) {
     // Label (x2130706433.*, 2130706433-x.*) umging die Anker oben.
     if (n === null) { const emb2 = /(?:^|-)(\d{8,10})(?:-|$)/.exec(label) || /^x(\d{8,10})$/.exec(label);
       if (emb2) n = Number(emb2[1]); }
+    // Snapshot 84 (KI8, 3875): Hex-Zahl mit Praefix/Suffix
+    // (x7f000001.*, 7f000001x.*, ip-7f000001.*) und Dezimal-Zahl
+    // mit Buchstaben-Suffix (2130706433x.*) gingen durch.
+    if (n === null) { const emb3 = /(?:^|[-x])([0-9a-f]{8})(?:[-x]|$)/.exec(label);
+      if (emb3 && /[a-f]/.test(emb3[1])) n = parseInt(emb3[1], 16); }
+    if (n === null) { const emb4 = /^(\d{8,10})[a-z]$/.exec(label);
+      if (emb4) n = Number(emb4[1]); }
     if (n !== null && n <= 0xffffffff && isPrivateV4(n >>> 24, (n >>> 16) & 0xff)) return false;
   }
   // Eingebettete private IPv4 IRGENDWO im Namen (nicht nur am Anfang:
@@ -427,6 +434,27 @@ function isPublicLinkHostname(hostname) {
     const emb = /(?:^|-)(\d{1,3})-(\d{1,3})-(\d{1,3})-(\d{1,3})(?:-|$)/.exec(label);
     if (emb && [1, 2, 3, 4].every((i) => Number(emb[i]) <= 255)
         && isPrivateV4(Number(emb[1]), Number(emb[2]))) return false;
+  }
+  // Snapshot 84 (KI8, 3875): Oktal-Quad als Subdomain
+  // (0177.0.0.1.* = 127.0.0.1, fuehrende Null), Dash-Quad in
+  // Hex/Oktal (7f-0-0-1.*, 0177-0-0-1.*, 0x7f-0-0-1.*) und
+  // Underscore-Quad (127_0_0_1.*) gingen als Profil-Link durch.
+  const quadVal = (x) => /^0x[0-9a-f]{1,2}$/.test(x) ? parseInt(x, 16)
+    : /^0[0-7]{1,3}$/.test(x) ? parseInt(x, 8)
+    : /^[0-9a-f]{1,2}$/.test(x) && /[a-f]/.test(x) ? parseInt(x, 16)
+    : /^\d{1,3}$/.test(x) && Number(x) <= 255 ? Number(x) : null;
+  for (let i = 0; i + 3 < labels.length; i++) {
+    const quad = labels.slice(i, i + 4), vals = quad.map(quadVal);
+    if (/^0[0-7]+$/.test(quad[0]) && vals.every((v) => v !== null && v <= 255)
+        && isPrivateV4(vals[0], vals[1])) return false;
+  }
+  for (const label of labels) {
+    const emb = /(?:^|[-_])((?:0x)?[0-9a-f]{1,4})[-_]((?:0x)?[0-9a-f]{1,4})[-_]((?:0x)?[0-9a-f]{1,4})[-_]((?:0x)?[0-9a-f]{1,4})(?:[-_]|$)/.exec(label);
+    if (!emb) continue;
+    const vals = [1, 2, 3, 4].map((i) => quadVal(emb[i]));
+    if (vals.every((v) => v !== null && v <= 255)
+        && (/[a-f_]/.test(emb[0]) || /^0[0-7]/.test(emb[1]))
+        && isPrivateV4(vals[0], vals[1])) return false;
   }
   if (h.startsWith('[')) { // IPv6-Literal: Hextets parsen statt Praefix-Raten
     const ip = h.slice(1, -1);
@@ -1597,6 +1625,12 @@ async function serveProfileImage(env, req, user, kind, username, url) {
 }
 
 async function changePassword(env, req, user, body) {
+  // Snapshot 84 (KI8, 3874/3877): keep_other_sessions/logout_all:
+  // false/geplanter Wechsel wurden still ignoriert - Passwort
+  // wurde sofort geaendert und andere Geraete abgemeldet.
+  if (body.keep_other_sessions === true || body.logout_all === false
+      || body.scheduled_at !== undefined && body.scheduled_at !== null)
+    return fail(400, 'password_change_unsupported', 'Passwortwechsel wirkt sofort und meldet andere Geräte ab; Behalten oder Planen gibt es nicht. Das Passwort wurde nicht geändert.');
   if (!(await rateLimit(env, `pwchange:${user.id}`, 10, 900))) return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.');
   if (!(await verifyPassword(isStr(body.current_password) ? body.current_password : '', user.password_hash))) {
     return fail(401, 'invalid_password', 'Aktuelles Passwort falsch.');
@@ -1634,6 +1668,13 @@ async function exportData(env, user) {
 
 async function deactivateOrDelete(env, req, user, body, mode) {
   if (isMainAdmin(user)) return fail(403, 'main_admin_protected', 'Das Haupt-Admin-Konto kann so nicht entfernt werden.');
+  // Snapshot 84 (KI8, 3874/3877): geplanter/befristeter Vorgang,
+  // Matches/Daten behalten oder Export vorher wurden still
+  // ignoriert - Konto wurde sofort deaktiviert/geloescht.
+  if ((body.scheduled_at !== undefined && body.scheduled_at !== null)
+      || (body.duration_days !== undefined && body.duration_days !== null)
+      || body.keep_matches === true || body.keep_data === true || body.export_first === true)
+    return fail(400, 'account_remove_unsupported', 'Deaktivieren/Löschen wirkt sofort und vollständig; Planen, Befristen, Behalten oder Export vorher gibt es hier nicht. Es wurde nichts geändert.');
   if (!(await rateLimit(env, `account-remove:${user.id}`, 10, 900))) return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.');
   if (!(await verifyPassword(isStr(body.password) ? body.password : '', user.password_hash))) return fail(401, 'invalid_password', 'Passwort falsch.');
   // Snapshot 47: Bestaetigungswort auch serverseitig erzwingen (wie
@@ -2490,6 +2531,13 @@ async function gameRooms(env, req, user, body, path, method, url) {
     if (!['player', 'spectator'].includes(mode)) return fail(400, 'invalid_mode', 'Bitte als Spieler oder Zuschauer beitreten.');
     if (!/^[A-Z2-9]{6}$/.test(code)) return fail(404, 'room_not_found', 'Spielraum nicht gefunden. Bitte Code prüfen.');
     if (body.replace_ai != null && typeof body.replace_ai !== 'boolean') return fail(400, 'invalid_replace_ai', 'Ungültige Angabe.');
+    // Snapshot 84 (KI8, 3874/3877): Passwort/Rolle host/anonym/Preis
+    // beim Beitritt wurden still ignoriert - normaler Beitritt.
+    if ((body.password !== undefined && body.password !== null && body.password !== '')
+        || (body.role !== undefined && body.role !== mode)
+        || body.anonymous === true
+        || ['price', 'price_coins', 'entry_fee'].some((f) => body[f] !== undefined && body[f] !== null && body[f] !== 0))
+      return fail(400, 'room_join_unsupported', 'Beitritt geht als Spieler oder Zuschauer ohne Passwort, anonym oder Bezahlung; Host wirst du per Angabe nicht. Du bist nicht beigetreten.');
     const found = await first(env, 'SELECT id FROM game_rooms WHERE join_code=?1', code);
     if (!found) return fail(404, 'room_not_found', 'Spielraum nicht gefunden. Bitte Code prüfen.');
     return joinGameRoom(env, user, await loadGameRoom(env, found.id), mode, body.replace_ai === true);
@@ -2524,6 +2572,12 @@ async function gameRooms(env, req, user, body, path, method, url) {
     const mode = body.mode == null ? 'player' : body.mode;
     if (!['player', 'spectator'].includes(mode)) return fail(400, 'invalid_mode', 'Bitte als Spieler oder Zuschauer beitreten.');
     if (body.replace_ai != null && typeof body.replace_ai !== 'boolean') return fail(400, 'invalid_replace_ai', 'Ungültige Angabe.');
+    // Snapshot 84 (KI8, 3874/3877): wie Code-Beitritt oben.
+    if ((body.password !== undefined && body.password !== null && body.password !== '')
+        || (body.role !== undefined && body.role !== mode)
+        || body.anonymous === true
+        || ['price', 'price_coins', 'entry_fee'].some((f) => body[f] !== undefined && body[f] !== null && body[f] !== 0))
+      return fail(400, 'room_join_unsupported', 'Beitritt geht als Spieler oder Zuschauer ohne Passwort, anonym oder Bezahlung; Host wirst du per Angabe nicht. Du bist nicht beigetreten.');
     return joinGameRoom(env, user, room, mode, body.replace_ai === true);
   }
   if (!mine && room.visibility !== 'public') return fail(404, 'room_not_found', 'Spielraum nicht gefunden.');
@@ -2534,6 +2588,12 @@ async function gameRooms(env, req, user, body, path, method, url) {
       && !(await rateLimit(env, `game-room-mutate:${user.id}`, 60, 60)))
     return fail(429, 'rate_limited', 'Zu viele Aktionen in kurzer Zeit. Bitte kurz warten.');
   if (action === 'leave') {
+    // Snapshot 84 (KI8, 3874/3877): Host-Uebergabe/Nachrichten
+    // loeschen/Host blockieren wurden still ignoriert - man ging
+    // nur (als Host endete der Raum sogar).
+    if (body.delete_messages === true || body.block_host === true || body.block === true
+        || ['transfer_host_to', 'new_host_id'].some((f) => body[f] !== undefined && body[f] !== null))
+      return fail(400, 'room_leave_unsupported', 'Verlassen übergibt den Raum nicht, löscht keine Nachrichten und blockiert niemanden. Du bist noch im Raum.');
     if (room.status === 'playing' && mine.role === 'player' && room.host_id !== user.id) {
       await seatToBot(env, user, room); // Bot spielt den Platz weiter
     }
@@ -2574,6 +2634,12 @@ async function gameRooms(env, req, user, body, path, method, url) {
     if (!canonicalGameType(room.game_type)) return invalidGameFail();
     if (room.status === 'ended') return fail(409, 'room_ended', 'Dieser Spielraum ist beendet.');
     if (!(await rateLimit(env, `game-room-chat:${user.id}`, 30, 60))) return fail(429, 'rate_limited', 'Zu viele Nachrichten in kurzer Zeit.');
+    // Snapshot 84 (KI8, 3874/3877): pinned/Empfaenger (Fluestern)/
+    // anonym/Planen/Preis wurden still ignoriert - Nachricht ging
+    // sofort offen an den ganzen Raum.
+    if (['pinned', 'scheduled_at', 'price_coins', 'price', 'recipient_id', 'recipient_user_id', 'anonymous', 'disappearing_seconds', 'expires_at']
+        .some((f) => body[f] !== undefined && body[f] !== null && body[f] !== false))
+      return fail(400, 'room_message_unsupported', 'Raum-Chat kennt kein Anpinnen, Flüstern, Planen, Bezahlen oder Anonym. Die Nachricht wurde nicht gesendet.');
     const text = isStr(body.body) ? body.body.trim() : isStr(body.text) ? body.text.trim() : '';
     if (!text || [...text].length > 500) return fail(400, 'invalid_message', 'Nachricht: bitte 1 bis 500 Zeichen.');
     // Snapshot 71 (KI8, 2575): client_msg_id wie Chatraeume - Retry
@@ -2969,6 +3035,10 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
     }
     if (path === '/api/me/sessions/revoke' && method === 'POST') {
       if (!(await rateLimit(env, `session-revoke:${user.id}`, 30, 60))) return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte kurz warten.');
+      // Snapshot 84 (KI8, 3874/3877): all:true wurde still
+      // ignoriert - nur die eine Sitzung wurde abgemeldet.
+      if (body.all === true || body.all_sessions === true || body.revoke_all === true)
+        return fail(400, 'session_revoke_unsupported', 'Hier wird nur die angegebene Sitzung abgemeldet; alle Geräte geht über „Überall abmelden“. Es wurde nichts abgemeldet.');
       if (!Number.isSafeInteger(body.id) || body.id <= 0) return fail(400, 'invalid_id', 'Ungültige Sitzung.');
       const r = await run(env, 'DELETE FROM sessions WHERE id=?1 AND user_id=?2', body.id, user.id);
       if (!r.meta?.changes) return fail(404, 'not_found', 'Sitzung nicht gefunden.');
