@@ -28,12 +28,26 @@ CREATE TABLE IF NOT EXISTS users (
   -- brauchen ggf. eine eigene Migration (Server-Regel gilt unabhaengig).
   city TEXT NOT NULL CHECK(length(trim(city)) BETWEEN 1 AND 80),
   email_verified_at TEXT,
-  is_admin INTEGER NOT NULL DEFAULT 0,
-  is_banned INTEGER NOT NULL DEFAULT 0,
+  is_admin INTEGER NOT NULL DEFAULT 0 CHECK(is_admin IN (0,1)),
+  -- Rang: user < moderator < admin < superadmin. is_admin ist nur
+  -- Kompatibilitaets-Flag fuer admin/superadmin und wird synchron gehalten.
+  role TEXT NOT NULL DEFAULT 'user' CHECK(role IN ('user','moderator','admin','superadmin')),
+  is_banned INTEGER NOT NULL DEFAULT 0 CHECK(is_banned IN (0,1)),
+  deactivated_at TEXT,
+  is_main_admin INTEGER NOT NULL DEFAULT 0,
+  show_city INTEGER NOT NULL DEFAULT 0,
+  show_distance INTEGER NOT NULL DEFAULT 0,
+  visibility TEXT NOT NULL DEFAULT 'public' CHECK(visibility IN ('public','followers','private')),
+  ban_reason TEXT,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
--- Dating-Profil: Opt-in (dating_visible, Standard AUS), nur Grob-Standort
+-- Dating-Profil (Runde 28): entsteht erst durch den ausdruecklichen
+-- Erstellen-Schritt des Nutzers (dating_profile_created_at gesetzt),
+-- nie automatisch bei Registrierung. Ohne erstelltes Dating-Profil ist
+-- Dating komplett gesperrt (Server-Gate 403 dating_profile_required).
+-- Opt-in (dating_visible, Standard AUS), nur Grob-Standort
 -- (0,05-Grad-Raster). Exakte Koordinaten werden nicht gespeichert.
 CREATE TABLE IF NOT EXISTS profiles (
   user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
@@ -56,7 +70,12 @@ CREATE TABLE IF NOT EXISTS profiles (
   coarse_lat REAL,
   coarse_lon REAL,
   last_active_at TEXT,
-  location_updated_at TEXT
+  location_updated_at TEXT,
+  -- NULL = kein Dating-Profil erstellt (Dating gesperrt). Gesetzt nur
+  -- durch PUT /dating/profile mit vollstaendigen Pflichtfeldern.
+  dating_profile_created_at TEXT,
+  dating_bio TEXT,
+  dating_photos TEXT
 );
 
 CREATE TABLE IF NOT EXISTS videos (
@@ -71,7 +90,9 @@ CREATE TABLE IF NOT EXISTS videos (
   -- Video-Sichtbarkeit (Runde 17): public/followers/friends (=gegenseitig
   -- folgen)/private (=nur Creator). Default public.
   visibility TEXT NOT NULL DEFAULT 'public'
-    CHECK(visibility IN ('public','followers','friends','private'))
+    CHECK(visibility IN ('public','followers','friends','private')),
+  moderation_status TEXT NOT NULL DEFAULT 'visible'
+    CHECK(moderation_status IN ('visible','hidden'))
 );
 
 CREATE TABLE IF NOT EXISTS comments (
@@ -80,6 +101,8 @@ CREATE TABLE IF NOT EXISTS comments (
   live_session_id INTEGER,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   body TEXT NOT NULL,
+  moderation_status TEXT NOT NULL DEFAULT 'visible'
+    CHECK(moderation_status IN ('visible','hidden')),
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 -- Kommentar-Polling fragt immer ein echtes Video ab (neueste zuerst).
@@ -128,7 +151,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_msg_client
   ON messages(sender_id, client_msg_id) WHERE client_msg_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_messages_match ON messages(match_id, id);
 CREATE INDEX IF NOT EXISTS idx_swipes_to ON swipes(to_user_id, liked);
-CREATE INDEX IF NOT EXISTS idx_profiles_dating ON profiles(dating_visible, dating_suspended);
+CREATE INDEX IF NOT EXISTS idx_profiles_dating ON profiles(dating_profile_created_at, dating_visible, dating_suspended);
 
 CREATE TABLE IF NOT EXISTS dating_preferences (
   user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
@@ -163,9 +186,14 @@ CREATE TABLE IF NOT EXISTS reports (
   status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open','reviewing','actioned','dismissed')),
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   resolved_at TEXT,
-  resolved_by INTEGER REFERENCES users(id)
+  resolved_by INTEGER REFERENCES users(id),
+  target_user_id INTEGER,
+  target_type TEXT NOT NULL DEFAULT 'user',
+  target_id TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_reports_status ON reports(status, created_at);
+CREATE INDEX IF NOT EXISTS idx_reports_pair_status ON reports(reporter_id, reported_id, status);
+CREATE INDEX IF NOT EXISTS idx_reports_reported_reason ON reports(reported_id, reason, status, created_at);
 
 CREATE TABLE IF NOT EXISTS rate_limit_counters (
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -186,9 +214,9 @@ CREATE TABLE IF NOT EXISTS live_sessions (
   ended_at TEXT
 );
 
--- Runde 19: keine gifts-/Zahlungs-Tabellen. Shop/Geschenke/Auszahlungen sind
--- deaktiviert und der Code dafuer wurde entfernt (kein Flag). wallets bleibt
--- nur als ehrlicher 0-Stand (Default 0, keine Kauf-/Gift-Routen).
+-- Runde 22: Shop-Kauf nur mit vorhandenem Coins-/Diamanten-Guthaben
+-- (shop_purchases/user_entitlements unten). Echtgeld-Aufladung und
+-- Auszahlungen bleiben deaktiviert, bis PayPal/Stripe echt verbunden sind.
 
 -- Keine Testpersonen: nur echte registrierte Nutzer.
 
@@ -198,6 +226,8 @@ CREATE TABLE IF NOT EXISTS sessions (
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   token_hash TEXT NOT NULL UNIQUE,
   expires_at TEXT NOT NULL,
+  user_agent TEXT NOT NULL DEFAULT '',
+  last_seen_at TEXT,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id);
@@ -208,22 +238,33 @@ CREATE TABLE IF NOT EXISTS admin_audit_log (
   admin_user_id INTEGER NOT NULL,
   action TEXT NOT NULL,
   target_user_id INTEGER,
+  details TEXT,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+CREATE INDEX IF NOT EXISTS idx_admin_audit_created ON admin_audit_log(created_at DESC,id DESC);
+CREATE INDEX IF NOT EXISTS idx_videos_moderation ON videos(moderation_status,created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_comments_moderation ON comments(moderation_status,created_at DESC);
 
--- Runde 7: fehlende Tabellen fuer frische DB (Registrierung/E-Mail/Geraet/Wallet/Follow/Like/Login-Schutz)
+-- Runde 7: fehlende Tabellen fuer frische DB (Registrierung/E-Mail/Wallet/Follow/Like/Login-Schutz)
+-- device_accounts ist Altbestand (2026-12-31: 1 Geraet pro Account entfernt,
+-- Mehrgeraete-Anmeldung erlaubt). Tabelle bleibt nur fuer Bestands-DBs
+-- bestehen und wird nicht mehr gelesen/geschrieben; keine Migration noetig.
 CREATE TABLE IF NOT EXISTS email_verification_tokens (id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,token_hash TEXT NOT NULL,expires_at TEXT NOT NULL,used_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_email_verification_token_hash ON email_verification_tokens(token_hash);
 CREATE TABLE IF NOT EXISTS device_accounts (device_hash TEXT PRIMARY KEY,user_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,last_seen_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS registration_attempts (id INTEGER PRIMARY KEY AUTOINCREMENT,ip_hash TEXT,email TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS login_attempts (id INTEGER PRIMARY KEY AUTOINCREMENT,ip_hash TEXT,login_hash TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+-- Guthaben-Floor Haupt-Admin (Runde 24): Coins mind. 6711409396
+-- (100 Mio. EUR), Diamanten mind. 55500000000 (555 Mio. EUR), gesamt
+-- 655 Mio. EUR, nie senken. Durchgesetzt in API (Shop/Wallet-Adjust)
+-- und migration-round24-main-admin-wallet-floor.sql (nur MAX, kein Seed).
 CREATE TABLE IF NOT EXISTS wallets (user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,coins INTEGER NOT NULL DEFAULT 0 CHECK(coins>=0),diamonds REAL NOT NULL DEFAULT 0 CHECK(diamonds>=0),updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS follows (follower_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,following_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(follower_id,following_id),CHECK(follower_id<>following_id));
 CREATE TABLE IF NOT EXISTS video_likes (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(user_id,video_id));
 
--- Runde 14: Geraetewechsel per E-Mail (Einmal-Token nur als SHA-256-Hash,
--- 30 Min. gueltig, Zielgeraet nur als Hash; Laufzeit legt die Tabelle per
--- ensureDeviceChangeTable auch in Bestands-DBs an, keine Migration noetig).
+-- Altbestand Runde 14: Geraetewechsel-Token. Seit 2026-12-31 nicht mehr
+-- benutzt (keine Geraetewechsel-E-Mail); Tabelle bleibt fuer Bestands-DBs,
+-- alte Links sind harmlos und widerrufen keine Sessions.
 CREATE TABLE IF NOT EXISTS device_change_tokens (id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,new_device_hash TEXT NOT NULL,token_hash TEXT NOT NULL UNIQUE,expires_at TEXT NOT NULL,used_at TEXT,attempts INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
 CREATE INDEX IF NOT EXISTS idx_device_change_user_created ON device_change_tokens(user_id,created_at);
 
@@ -255,6 +296,134 @@ CREATE INDEX IF NOT EXISTS idx_video_likes_video ON video_likes(video_id);
 
 -- Shop / Konto-Guthaben: Kauf nur mit Coins/Diamanten vom Server-Wallet.
 -- Echtgeld-Aufladung erst nach echter PayPal/Stripe-Anbindung + Webhooks.
-CREATE TABLE IF NOT EXISTS shop_purchases (id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,item_id TEXT NOT NULL,category TEXT NOT NULL,pay_currency TEXT NOT NULL CHECK(pay_currency IN ('coins','diamonds')),price_amount REAL NOT NULL CHECK(price_amount>0),grant_type TEXT NOT NULL,grant_amount REAL NOT NULL CHECK(grant_amount>0),idempotency_key TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(user_id,idempotency_key));
+CREATE TABLE IF NOT EXISTS shop_purchases (id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,item_id TEXT NOT NULL,category TEXT NOT NULL,pay_currency TEXT NOT NULL CHECK(pay_currency IN ('coins','diamonds')),price_amount REAL NOT NULL CHECK(price_amount>0),grant_type TEXT NOT NULL,grant_amount REAL NOT NULL CHECK(grant_amount>0),idempotency_key TEXT NOT NULL,applied INTEGER NOT NULL DEFAULT 0 CHECK(applied IN (0,1)),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(user_id,idempotency_key));
 CREATE INDEX IF NOT EXISTS idx_shop_purchases_user_created ON shop_purchases(user_id,created_at);
 CREATE TABLE IF NOT EXISTS user_entitlements (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,item_id TEXT NOT NULL,category TEXT NOT NULL,quantity INTEGER NOT NULL DEFAULT 0 CHECK(quantity>=0),expires_at TEXT,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(user_id,item_id));
+-- Runde 25: echter Geschenke-Versand (Verbrauch aus user_entitlements,
+-- idempotent ueber applied). Kein Waehrungs-Transfer/Auszahlung.
+CREATE TABLE IF NOT EXISTS gift_events (id INTEGER PRIMARY KEY AUTOINCREMENT,sender_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,receiver_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,item_id TEXT NOT NULL,idempotency_key TEXT NOT NULL,applied INTEGER NOT NULL DEFAULT 0 CHECK(applied IN (0,1)),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(sender_id,idempotency_key),CHECK(sender_id<>receiver_id));
+CREATE INDEX IF NOT EXISTS idx_gift_events_receiver_created ON gift_events(receiver_id,created_at DESC,id DESC);
+CREATE INDEX IF NOT EXISTS idx_user_entitlements_expiry ON user_entitlements(expires_at);
+
+-- Runde 27: Follow-Anfragen (Backend hinter Flag AUS, Routen antworten
+-- 503 visibility_not_activated, bis UI/Teaser/Listen/Tests stehen).
+-- Block loescht Anfragen beider Richtungen, Unfollow zieht eigene zurueck.
+CREATE TABLE IF NOT EXISTS follow_requests (requester_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,target_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','declined')),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,decided_at TEXT,PRIMARY KEY(requester_id,target_id),CHECK(requester_id<>target_id));
+CREATE INDEX IF NOT EXISTS idx_follow_requests_target ON follow_requests(target_id,status,created_at);
+
+-- Echtes Multi-User-Live: WebRTC-Mesh, D1 nur Signaling/Praesenz/Chat.
+CREATE TABLE IF NOT EXISTS live_rooms (id TEXT PRIMARY KEY,host_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,title TEXT NOT NULL DEFAULT 'Flivanto Live',status TEXT NOT NULL DEFAULT 'live' CHECK(status IN ('live','ended')),likes_count INTEGER NOT NULL DEFAULT 0,gift_coins INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,heartbeat_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,ended_at TEXT);
+CREATE TABLE IF NOT EXISTS live_participants (room_id TEXT NOT NULL REFERENCES live_rooms(id) ON DELETE CASCADE,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,role TEXT NOT NULL DEFAULT 'viewer' CHECK(role IN ('host','guest','viewer')),publishing INTEGER NOT NULL DEFAULT 0,joined_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,last_seen_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(room_id,user_id));
+CREATE TABLE IF NOT EXISTS live_signals (id INTEGER PRIMARY KEY AUTOINCREMENT,room_id TEXT NOT NULL REFERENCES live_rooms(id) ON DELETE CASCADE,sender_id INTEGER NOT NULL,recipient_id INTEGER NOT NULL,kind TEXT NOT NULL CHECK(kind IN ('offer','answer','ice')),payload TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS live_messages (id INTEGER PRIMARY KEY AUTOINCREMENT,room_id TEXT NOT NULL REFERENCES live_rooms(id) ON DELETE CASCADE,user_id INTEGER NOT NULL,kind TEXT NOT NULL DEFAULT 'chat' CHECK(kind IN ('chat','like','gift','join')),body TEXT,gift_name TEXT,coins INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS live_gift_events (id INTEGER PRIMARY KEY AUTOINCREMENT,room_id TEXT NOT NULL,sender_id INTEGER NOT NULL,host_id INTEGER NOT NULL,gift_name TEXT NOT NULL,coins INTEGER NOT NULL,diamonds REAL NOT NULL,idempotency_key TEXT NOT NULL,applied INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(sender_id,idempotency_key));
+CREATE INDEX IF NOT EXISTS idx_live_rooms_status ON live_rooms(status,heartbeat_at);
+CREATE INDEX IF NOT EXISTS idx_live_participants_seen ON live_participants(room_id,last_seen_at);
+CREATE INDEX IF NOT EXISTS idx_live_signals_recipient ON live_signals(room_id,recipient_id,id);
+CREATE INDEX IF NOT EXISTS idx_live_messages_room ON live_messages(room_id,id);
+
+CREATE TABLE IF NOT EXISTS live_room_settings (room_id TEXT PRIMARY KEY,goal_label TEXT NOT NULL DEFAULT 'Creator-Ziel',goal_coins INTEGER NOT NULL DEFAULT 500,keywords TEXT NOT NULL DEFAULT '',pinned_message_id INTEGER,guest_mode TEXT NOT NULL DEFAULT 'request');
+CREATE TABLE IF NOT EXISTS live_moderators (room_id TEXT NOT NULL,user_id INTEGER NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(room_id,user_id));
+CREATE TABLE IF NOT EXISTS live_mutes (room_id TEXT NOT NULL,user_id INTEGER NOT NULL,until_at TEXT NOT NULL,PRIMARY KEY(room_id,user_id));
+CREATE TABLE IF NOT EXISTS live_guest_requests (room_id TEXT NOT NULL,user_id INTEGER NOT NULL,status TEXT NOT NULL DEFAULT 'pending',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(room_id,user_id));
+CREATE TABLE IF NOT EXISTS live_battles (id INTEGER PRIMARY KEY AUTOINCREMENT,room_id TEXT NOT NULL,opponent_room_id TEXT NOT NULL,mode TEXT NOT NULL DEFAULT 'solo',status TEXT NOT NULL DEFAULT 'pending',ends_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS live_polls (id INTEGER PRIMARY KEY AUTOINCREMENT,room_id TEXT NOT NULL,question TEXT NOT NULL,options TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'open',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS live_poll_votes (poll_id INTEGER NOT NULL,user_id INTEGER NOT NULL,choice INTEGER NOT NULL,PRIMARY KEY(poll_id,user_id));
+CREATE TABLE IF NOT EXISTS live_questions (id INTEGER PRIMARY KEY AUTOINCREMENT,room_id TEXT NOT NULL,user_id INTEGER NOT NULL,body TEXT NOT NULL,answer TEXT,status TEXT NOT NULL DEFAULT 'open',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS live_events (id INTEGER PRIMARY KEY AUTOINCREMENT,host_id INTEGER NOT NULL,title TEXT NOT NULL,starts_at TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS live_event_reminders (event_id INTEGER NOT NULL,user_id INTEGER NOT NULL,PRIMARY KEY(event_id,user_id));
+CREATE TABLE IF NOT EXISTS live_memberships (host_id INTEGER NOT NULL,user_id INTEGER NOT NULL,kind TEXT NOT NULL,expires_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,cancelled_at TEXT,payment_token TEXT,PRIMARY KEY(host_id,user_id,kind));
+CREATE TABLE IF NOT EXISTS live_games (id INTEGER PRIMARY KEY AUTOINCREMENT,room_id TEXT NOT NULL,host_id INTEGER NOT NULL,type TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'lobby' CHECK(status IN ('lobby','active','ended')),state TEXT NOT NULL,version INTEGER NOT NULL DEFAULT 1,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS live_game_scores (room_id TEXT NOT NULL,user_id INTEGER NOT NULL,points INTEGER NOT NULL DEFAULT 0,wins INTEGER NOT NULL DEFAULT 0,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(room_id,user_id));
+CREATE INDEX IF NOT EXISTS idx_live_games_room ON live_games(room_id,status,id);
+CREATE TABLE IF NOT EXISTS live_reports (id INTEGER PRIMARY KEY AUTOINCREMENT,room_id TEXT NOT NULL,reporter_id INTEGER NOT NULL,reported_user_id INTEGER,reason TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+
+-- Flivanto Studio: echte 7-Tage-Analyse und Teilnahme/Interesse.
+CREATE TABLE IF NOT EXISTS video_view_events (id INTEGER PRIMARY KEY AUTOINCREMENT,video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,viewer_id INTEGER NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE INDEX IF NOT EXISTS idx_video_view_events_video_created ON video_view_events(video_id,created_at);
+CREATE TABLE IF NOT EXISTS follow_events (id INTEGER PRIMARY KEY AUTOINCREMENT,follower_id INTEGER NOT NULL,following_id INTEGER NOT NULL,delta INTEGER NOT NULL CHECK(delta IN (-1,1)),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE INDEX IF NOT EXISTS idx_follow_events_following_created ON follow_events(following_id,created_at);
+CREATE TABLE IF NOT EXISTS studio_interests (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,kind TEXT NOT NULL CHECK(kind IN ('creator_shop','marketplace','start_week','friendly_community')),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(user_id,kind));
+CREATE TRIGGER IF NOT EXISTS trg_follow_event_insert AFTER INSERT ON follows BEGIN INSERT INTO follow_events (follower_id,following_id,delta) VALUES (NEW.follower_id,NEW.following_id,1); END;
+CREATE TRIGGER IF NOT EXISTS trg_follow_event_delete AFTER DELETE ON follows BEGIN INSERT INTO follow_events (follower_id,following_id,delta) VALUES (OLD.follower_id,OLD.following_id,-1); END;
+
+-- Live-Extras/Battle: Punkte, Team-Battle, Alerts, Schatztruhe.
+CREATE TABLE IF NOT EXISTS live_room_extras (room_id TEXT PRIMARY KEY,state TEXT NOT NULL DEFAULT '{}',updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS live_battle_scores (battle_id INTEGER NOT NULL,room_id TEXT NOT NULL,user_id INTEGER NOT NULL,points INTEGER NOT NULL DEFAULT 0,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(battle_id,room_id,user_id));
+CREATE TABLE IF NOT EXISTS live_team_members (room_id TEXT NOT NULL,user_id INTEGER NOT NULL,team TEXT NOT NULL CHECK(team IN ('A','B')),PRIMARY KEY(room_id,user_id));
+CREATE TABLE IF NOT EXISTS live_alerts (id INTEGER PRIMARY KEY AUTOINCREMENT,room_id TEXT NOT NULL,kind TEXT NOT NULL,body TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE INDEX IF NOT EXISTS idx_live_alerts_room ON live_alerts(room_id,id);
+CREATE TABLE IF NOT EXISTS live_treasure_claims (room_id TEXT NOT NULL,treasure_id TEXT NOT NULL,user_id INTEGER NOT NULL,coins INTEGER NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,applied INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(room_id,treasure_id,user_id));
+-- Flivanto Suche-Bau (2026-12-31): fehlende P0/P1-Funktionen.
+-- Idempotent: Tabellen/Indizes mit IF NOT EXISTS.
+-- Zusatzspalten (videos.pinned_at, users.deactivated_at,
+-- profiles.activity_read_at, sessions.user_agent/last_seen_at,
+-- live_memberships.cancelled_at) legt die API idempotent selbst an
+-- (ensureSearchBuildTables / ensureLiveTables), weil SQLite kein
+-- "ADD COLUMN IF NOT EXISTS" kennt. Diese Datei darf mehrfach laufen.
+
+CREATE TABLE IF NOT EXISTS video_saves (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY(user_id, video_id)
+);
+
+CREATE TABLE IF NOT EXISTS video_reposts (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY(user_id, video_id)
+);
+
+CREATE TABLE IF NOT EXISTS video_shares (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_video_shares_video ON video_shares(video_id);
+
+-- "Nicht interessiert" (30 Tage, je Creator) / Creator ausblenden (bis Ruecknahme).
+CREATE TABLE IF NOT EXISTS feed_feedback (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  creator_id INTEGER NOT NULL,
+  video_id INTEGER NOT NULL DEFAULT 0,
+  kind TEXT NOT NULL CHECK(kind IN ('not_interested','hide_creator')),
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY(user_id, kind, creator_id, video_id)
+);
+
+-- Zuschauer-Wuensche im Live: Punkte nur aus echten Geschenken.
+CREATE TABLE IF NOT EXISTS live_wishes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  room_id TEXT NOT NULL,
+  host_id INTEGER NOT NULL,
+  label TEXT NOT NULL,
+  gift_name TEXT NOT NULL,
+  points INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open','fulfilled','closed')),
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  fulfilled_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_live_wishes_room ON live_wishes(room_id, status, id);
+
+-- Play-Together-Warteliste: Zuschauer melden sich, Host holt sie als Gast.
+CREATE TABLE IF NOT EXISTS live_play_queue (
+  room_id TEXT NOT NULL,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  status TEXT NOT NULL DEFAULT 'waiting' CHECK(status IN ('waiting','invited','declined','left')),
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY(room_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_live_play_queue_room ON live_play_queue(room_id, status, created_at);
+
+-- Neue Konto-API (Snapshot 14): E-Mail-Tokens, Rate-Limits, Wallet-Buchungen, Admin-Audit.
+CREATE TABLE IF NOT EXISTS email_tokens (id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,purpose TEXT NOT NULL CHECK(purpose IN ('verify','password_reset')),token_hash TEXT NOT NULL UNIQUE,expires_at TEXT NOT NULL,used_at TEXT,created_at TEXT NOT NULL DEFAULT (datetime('now')));
+CREATE INDEX IF NOT EXISTS idx_email_tokens_user ON email_tokens(user_id,purpose);
+CREATE TABLE IF NOT EXISTS rate_limits (bucket TEXT NOT NULL,window_start INTEGER NOT NULL,count INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(bucket,window_start));
+CREATE TABLE IF NOT EXISTS wallet_transactions (id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,kind TEXT NOT NULL,coins_delta INTEGER NOT NULL DEFAULT 0,diamonds_delta INTEGER NOT NULL DEFAULT 0,coins_after INTEGER,diamonds_after INTEGER,idempotency_key TEXT,meta TEXT NOT NULL DEFAULT '{}',created_at TEXT NOT NULL DEFAULT (datetime('now')));
+CREATE UNIQUE INDEX IF NOT EXISTS idx_wallet_tx_idem ON wallet_transactions(user_id,idempotency_key) WHERE idempotency_key IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_wallet_tx_user ON wallet_transactions(user_id,id DESC);
+CREATE TABLE IF NOT EXISTS admin_audit (id INTEGER PRIMARY KEY AUTOINCREMENT,actor_id INTEGER REFERENCES users(id) ON DELETE SET NULL,action TEXT NOT NULL,target_user_id INTEGER,details TEXT NOT NULL DEFAULT '{}',created_at TEXT NOT NULL DEFAULT (datetime('now')));
+CREATE INDEX IF NOT EXISTS idx_admin_audit_id ON admin_audit(id DESC);
