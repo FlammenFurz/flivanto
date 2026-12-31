@@ -162,16 +162,34 @@ nav button{min-height:52px}
 @keyframes flvFill{0%{width:4%}55%{width:68%}100%{width:92%}}
 @keyframes flvPop{0%{transform:scale(1)}55%{transform:scale(1.28)}100%{transform:scale(1)}}
 @media (prefers-reduced-motion:reduce){#authAnim .flame,#authAnim .bar i{animation:none}}
+/* Snapshot 36 (KI1): Start-Pruefung ehrlich + Navigation-Detail.
+   Flammen-Animation NUR mit .anim (erst nach bestaetigter Anmeldung);
+   vorher ruhige Pruefung mit echtem Ladebalken, keine Willkommens-Show. */
+#authAnim .flame{animation:none;opacity:.92}
+#authAnim.anim .flame{animation:flvPulse .9s ease-in-out infinite alternate}
+#authAnim.done .flame{animation:flvPop .45s ease-out}
+@media (prefers-reduced-motion:reduce){#authAnim.anim .flame,#authAnim.done .flame{animation:none}}
+#bootActions{display:none;gap:10px;margin-top:18px}
+#bootActions.on{display:grid}
+#bootActions button{width:100%;min-height:50px}
+#bootNext{display:block;margin-top:0}
+#bootSteps div .detail{opacity:.75;font-weight:400;font-size:13px}
+#frameBar{height:3px;background:transparent;overflow:hidden;flex:0 0 auto}
+#frameBar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#ff2e88,#22c8ff);transition:width .25s ease,opacity .25s}
+#frameBar.on i{width:72%}
+#frameBar.done i{width:100%;opacity:0}
+nav button:focus-visible,#topbar button:focus-visible{outline:2px solid #22c8ff;outline-offset:-2px}
+.two button[aria-expanded="true"]{box-shadow:inset 0 0 0 2px #ffffff88}
 </style></head><body>
 <section id="gate">
  <div class="logo">🔥 Fli<b>vanto</b></div>
  <div class="sub">Spiele. Live. Videochat.</div>
  <div class="card">
   <div class="two">
-   <button class="primary" id="bReg">Registrierung</button>
-   <button class="ghost" id="bLogin">Anmeldung</button>
+   <button type="button" class="primary" id="bReg" aria-expanded="false" aria-controls="fReg">Registrierung</button>
+   <button type="button" class="ghost" id="bLogin" aria-expanded="false" aria-controls="fLogin">Anmeldung</button>
   </div>
-  <form id="fReg">
+  <form id="fReg" aria-label="Registrierung">
    <input name="display_name" placeholder="Name" autocomplete="name" required>
    <input name="username" placeholder="Benutzername (3–30 Zeichen: Buchstaben, Zahlen, . _ -)" autocomplete="username" required>
    <input name="email" type="email" placeholder="E-Mail" autocomplete="email" required>
@@ -182,7 +200,7 @@ nav button{min-height:52px}
    <label><input type="checkbox" name="human" required> Ich bin kein Roboter</label>
    <button class="primary">Registrierung abschließen</button>
   </form>
-  <form id="fLogin">
+  <form id="fLogin" aria-label="Anmeldung">
    <input name="login" placeholder="Benutzername oder E-Mail" autocomplete="username" required>
    <input name="password" type="password" placeholder="Passwort" autocomplete="current-password" required>
    <label><input type="checkbox" name="human" required> Ich bin kein Roboter</label>
@@ -190,21 +208,22 @@ nav button{min-height:52px}
    <button type="button" class="ghost" id="bForgot">Passwort vergessen?</button>
    <button type="button" class="ghost" id="bResend">Bestätigungs-E-Mail erneut senden</button>
   </form>
-  <div id="msg" role="status"></div>
+  <div id="msg" role="status" aria-live="polite"></div>
  </div>
 </section>
 <div id="authAnim" class="on" role="status" aria-live="polite" aria-hidden="false"><div class="box">
- <div class="flame" id="authIcon">🔥</div>
+ <div class="flame" id="authIcon" aria-hidden="true">🔥</div>
  <div class="brand">Fli<b>vanto</b></div>
- <div class="status" id="authStatus">Flivanto startet …</div>
- <div class="hint" id="authHint">Alles wird geprüft, einen Moment bitte</div>
+ <div class="status" id="authStatus">Flivanto wird geprüft …</div>
+ <div class="hint" id="authHint">Verbindung und Anmeldung werden echt geprüft</div>
  <div class="bar"><i id="bootBar"></i></div>
  <div id="bootPct">0 %</div>
  <div id="bootSteps"></div>
- <button class="primary" id="bootNext" type="button">Weiter</button>
+ <div id="bootActions"><button class="primary" id="bootNext" type="button">Trotzdem weiter</button><button class="ghost" id="bootRetry" type="button">Erneut prüfen</button></div>
 </div></div>
 <main id="app">
- <header id="topbar"><button class="ghost" id="menuBtn" aria-label="Menü öffnen">☰ Menü</button><div class="brand">🔥 Fli<b>vanto</b></div><button class="ghost" id="walletBtn">🪙 Wallet</button></header>
+ <header id="topbar"><button type="button" class="ghost" id="menuBtn" aria-label="Menü öffnen" aria-expanded="false" aria-controls="drawer">☰ Menü</button><div class="brand">🔥 Fli<b>vanto</b></div><button type="button" class="ghost" id="walletBtn">🪙 Wallet</button></header>
+ <div id="frameBar" aria-hidden="true"><i></i></div>
  <iframe id="frame" title="Flivanto" allow="camera;microphone;display-capture;autoplay;fullscreen"></iframe>
  <nav id="nav" aria-label="Hauptnavigation">
   <button type="button" data-nav="home" data-src="feed/index.html" class="on" aria-label="Home" aria-current="page"><span class="ico" aria-hidden="true">🏠</span><span class="lbl">Home</span></button>
@@ -214,7 +233,7 @@ nav button{min-height:52px}
   <button type="button" data-nav="profil" data-src="profile/index.html?view=profile" aria-label="Profil"><span class="ico" aria-hidden="true">👤</span><span class="lbl">Profil</span></button>
  </nav>
 </main>
-<div id="drawer" role="dialog" aria-label="Gesamtmenü"><div class="panel">
+<div id="drawer" role="dialog" aria-modal="true" aria-label="Gesamtmenü" aria-hidden="true"><div class="panel">
 <h2>🔥 Flivanto Menü</h2>
 <!-- Snapshot 32 (KI1): Menue aufgeraeumt – jedes Ziel nur einmal,
      keine Videos/Upload/Entwuerfe in der Navigation. -->
@@ -232,10 +251,10 @@ nav button{min-height:52px}
 <button id="mUpdate">🔄 Update prüfen</button><button id="mLogout">🚪 Abmelden</button></div>
 <p style="opacity:.7;font-size:13px">Version <span id="ver"></span></p>
 </div></div>
-<div id="sheet" role="dialog"><div class="card"><h2 id="sheetTitle"></h2><div id="sheetBody"></div>
+<div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" aria-hidden="true"><div class="card"><h2 id="sheetTitle"></h2><div id="sheetBody"></div>
 <div class="actions"><button class="primary" id="sheetClose">Schließen</button></div></div></div>
 <script>
-const VERSION='2026.12.31-31';
+const VERSION='2026.12.31-32';
 const $=s=>document.querySelector(s);
 async function api(path,body){
  const r=await fetch(path,{method:body?'POST':'GET',credentials:'same-origin',
@@ -246,42 +265,53 @@ async function api(path,body){
  return d;
 }
 
+const esc=v=>String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const authAnim={el:$('#authAnim'),icon:$('#authIcon'),status:$('#authStatus'),hint:$('#authHint'),timer:null,startedAt:performance.now(),
- start(status,hint){clearTimeout(this.timer);this.startedAt=performance.now();
-  $('#bootBar').style.width='0%';$('#bootPct').textContent='';$('#bootSteps').innerHTML='';$('#bootNext').classList.remove('on');
-  this.el.classList.remove('done');this.el.classList.add('on');
-  this.el.setAttribute('aria-hidden','false');this.icon.textContent='🔥';
+ start(status,hint,animate){clearTimeout(this.timer);this.startedAt=performance.now();
+  $('#bootBar').style.width='0%';$('#bootPct').textContent='0 %';$('#bootSteps').innerHTML='';
+  $('#bootActions').classList.remove('on');
+  this.el.classList.remove('done');this.el.classList.toggle('anim',!!animate);
+  this.el.classList.add('on');this.el.setAttribute('aria-hidden','false');
   this.status.textContent=status;this.hint.textContent=hint||'Einen Moment bitte';},
- stop(){clearTimeout(this.timer);this.el.classList.remove('on','done');this.el.setAttribute('aria-hidden','true')},
- waitMin(){const left=Math.max(0,1800-(performance.now()-this.startedAt));
-  return new Promise(r=>{this.timer=setTimeout(r,left)})},
- async done(status,hint){$('#bootBar').style.width='100%';this.icon.textContent='🔥';this.status.textContent=status;this.hint.textContent=hint||'';
-  this.el.classList.add('done');await this.waitMin();this.stop()},
- async hide(){await this.waitMin();this.stop()}};
+ stop(){clearTimeout(this.timer);this.el.classList.remove('on','done','anim');
+  this.el.setAttribute('aria-hidden','true');$('#bootActions').classList.remove('on')}};
+let currentUser=null;
 function showApp(){$('#gate').style.display='none';$('#app').style.display='flex';
- if(!$('#frame').src)$('#frame').src='feed/index.html';}
+ if(!$('#frame').getAttribute('src'))navLoad('feed/index.html');}
 function setImmersive(on){document.body.classList.toggle('immersive-live',!!on)}
-$('#frame').addEventListener('load',()=>setImmersive(false));
-$('#bReg').onclick=()=>{$('#msg').textContent='';$('#fReg').classList.add('on');$('#fLogin').classList.remove('on')};
-$('#bLogin').onclick=()=>{$('#msg').textContent='';$('#fLogin').classList.add('on');$('#fReg').classList.remove('on')};
-// Geburtstag: nur 18-120 (Server prueft verbindlich nach Europe/Berlin).
-(()=>{const b=$('#birthdate'),t=new Date(),iso=d=>d.toISOString().slice(0,10);
+$('#frame').addEventListener('load',()=>{setImmersive(false);frameBarDone();syncNavFromFrame()});
+function showForm(which){$('#msg').textContent='';
+ const reg=which==='reg';
+ $('#fReg').classList.toggle('on',reg);$('#fLogin').classList.toggle('on',!reg);
+ $('#bReg').setAttribute('aria-expanded',String(reg));
+ $('#bLogin').setAttribute('aria-expanded',String(!reg));
+ const first=$(reg?'#fReg input':'#fLogin input');if(first)first.focus({preventScroll:true});}
+$('#bReg').onclick=()=>showForm('reg');
+$('#bLogin').onclick=()=>showForm('login');
+// Geburtstag: nur 18-120 (Server prueft verbindlich). Lokales Datum,
+// kein UTC-Versatz durch toISOString() um Mitternacht.
+(()=>{const b=$('#birthdate'),t=new Date(),
+ iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
  b.max=iso(new Date(t.getFullYear()-18,t.getMonth(),t.getDate()));
  b.min=iso(new Date(t.getFullYear()-120,t.getMonth(),t.getDate()));})();
-function busy(form,on){form.querySelectorAll('button').forEach(x=>x.disabled=on)}
+function busy(form,on){form.querySelectorAll('button,input').forEach(x=>x.disabled=on);
+ form.setAttribute('aria-busy',String(on))}
 $('#fReg').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);busy(e.target,true);
  $('#msg').textContent='Registrierung läuft …';
- try{await api('/api/register',{display_name:f.get('display_name'),username:f.get('username'),
-  email:f.get('email'),birthdate:f.get('birthdate'),password:f.get('password'),human:true});
+ try{await api('/api/register',{display_name:String(f.get('display_name')||'').trim(),
+  username:String(f.get('username')||'').trim(),email:String(f.get('email')||'').trim(),
+  birthdate:f.get('birthdate'),password:f.get('password'),human:f.get('human')==='on'});
+  e.target.querySelector('[name=password]').value='';
   $('#msg').textContent='Fast geschafft! Bitte bestätige den Link in deiner E-Mail – dann kommst du direkt in die App.';
  }catch(err){$('#msg').textContent=err.message}finally{busy(e.target,false)}};
 $('#fLogin').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);busy(e.target,true);
  $('#msg').textContent='Anmelden …';
- try{await api('/api/login',{login:f.get('login'),password:f.get('password'),human:true});
-  // Animation erst jetzt: Nutzer ist erfolgreich angemeldet.
-  authAnim.start('Willkommen zurück!','Schön, dass du da bist');
-  showApp();await authAnim.done('Willkommen zurück!','Schön, dass du da bist')}
- catch(err){$('#msg').textContent=err.message}finally{busy(e.target,false)}};
+ try{const d=await api('/api/login',{login:String(f.get('login')||'').trim(),
+   password:f.get('password'),human:f.get('human')==='on'});
+  e.target.querySelector('[name=password]').value='';
+  // Erst jetzt angemeldet: Animation + echte Start-Pruefung aller Bereiche.
+  await boot(true,d&&d.user?d.user:null);
+ }catch(err){$('#msg').textContent=err.message}finally{busy(e.target,false)}};
 // Passwort vergessen / Bestaetigung erneut: E-Mail aus dem Login-Feld.
 async function mailHelp(path,okText){
  const email=$('#fLogin [name=login]').value.trim();
@@ -298,77 +328,130 @@ document.querySelectorAll('#nav button').forEach(b=>b.onclick=()=>go(b.dataset.s
 addEventListener('message',e=>{
  if(e.origin!==location.origin||e.source!==$('#frame').contentWindow)return;
  if(e.data&&e.data.type==='flivanto:live-immersive'){setImmersive(e.data.on);return;}
- if(e.data==='flivanto:open-live')document.querySelector('[data-src="live/index.html"]').click();
+ if(e.data==='flivanto:open-live')go('live/index.html');
  const view=e.data&&e.data.type==='flivanto:open-profile'?e.data.view:null;
  if(['profile','friends','inbox','dating'].includes(view))go(`profile/index.html?view=${view}`);
  if(e.data==='flivanto:open-create'||e.data==='flivanto:open-youtube')go('create/index.html#youtube');
  if(e.data==='flivanto:open-feed'||e.data==='flivanto:close-create')go('feed/index.html');
  if(e.data==='flivanto:open-chat')go('chat/index.html');
  if(e.data==='flivanto:open-profile')go('profile/index.html?view=profile');});
-// Snapshot 35: Start-Pruefung mit Ladebalken sofort beim Oeffnen.
-// Echte API-Checks, ehrlicher Fortschritt, maximal 20 Sekunden.
+// Snapshot 36 (KI1): Start-Pruefung mit Ladebalken, maximal 20 Sekunden.
+// Echte API-Checks mit Antwort-Pruefung (kein ✅ fuer leere/kaputte Daten).
+// Verbindung+Anmeldung zuerst parallel, danach alle Bereiche parallel –
+// so bleibt es schnell und der Balken zaehlt nur wirklich fertige Checks.
+// Flammen-Animation erst, wenn /api/me die Anmeldung bestaetigt hat.
 const BOOT_DEADLINE=20000;
-function bootFetch(path,ms){
+let bootRunning=false;
+function bootFetch(path,deadline){
  return new Promise((resolve,reject)=>{
-  const c=new AbortController(),t=setTimeout(()=>{c.abort();reject(new Error('Zeitüberschreitung'))},ms);
-  fetch(path,{credentials:'same-origin',headers:{'x-flivanto-csrf':'1'},signal:c.signal})
+  const left=deadline-performance.now();
+  if(left<=0){reject(new Error('Zeitüberschreitung (20 Sekunden)'));return}
+  const c=new AbortController();
+  const t=setTimeout(()=>{c.abort();reject(new Error('Zeitüberschreitung'))},
+   Math.min(8000,left));
+  fetch(path,{credentials:'same-origin',cache:'no-store',
+   headers:{'x-flivanto-csrf':'1'},signal:c.signal})
    .then(async r=>{clearTimeout(t);let d={};try{d=await r.json()}catch(e){}
     if(r.status===401){const e=new Error('Nicht angemeldet');e.code=401;throw e}
-    if(!r.ok)throw new Error(d.error||('Fehler '+r.status));resolve(d)})
-   .catch(e=>{clearTimeout(t);reject(e)})})}
-async function boot(){
- const t0=performance.now(),stepsEl=$('#bootSteps'),bar=$('#bootBar'),pct=$('#bootPct');
- const steps=[['Verbindung prüfen','/api/health'],['Anmeldung prüfen','/api/me'],
-  ['Konto-Status prüfen','/api/me/moderation'],['Wallet laden','/api/wallet'],
-  ['Live laden','/api/live'],['YouTube laden','/api/youtube/saved'],
-  ['Chat laden','/api/chat-rooms'],['Profil laden','/api/me/profile']];
- const rows=steps.map(([label])=>{const d=document.createElement('div');
-  d.innerHTML='<span class="st">⏳</span><span></span>';d.lastChild.textContent=label;
-  stepsEl.appendChild(d);return d});
- let done=0,errors=[],user=null,loggedIn=false;
- const progress=()=>{const p=Math.round(done/steps.length*100);
+    if(!r.ok)throw new Error(d.error||('Fehler '+r.status));
+    if(d&&d.ok===false)throw new Error(d.error||'Antwort nicht in Ordnung');
+    resolve(d)})
+   .catch(e=>{clearTimeout(t);
+    reject(e&&e.name==='AbortError'?new Error('Zeitüberschreitung'):e)})})}
+async function boot(afterLogin,loginUser){
+ if(bootRunning)return;bootRunning=true;
+ const deadline=performance.now()+BOOT_DEADLINE;
+ authAnim.start('Flivanto wird geprüft …',
+  'Verbindung und Anmeldung werden echt geprüft',!!afterLogin);
+ const stepsEl=$('#bootSteps'),bar=$('#bootBar'),pct=$('#bootPct');
+ // key, Label, Pfad, Antwort-Pruefung, Detail-Text aus echter Antwort
+ const defs=[
+  ['health','Verbindung prüfen','/api/health',
+   d=>d&&d.db===true?null:'Datenbank nicht erreichbar',()=>''],
+  ['me','Anmeldung prüfen','/api/me',
+   d=>d&&d.user&&d.user.username?null:'Konto-Antwort unvollständig',
+   d=>'@'+d.user.username],
+  ['mod','Konto-Status prüfen','/api/me/moderation',
+   d=>Array.isArray(d.warnings)?null:'Status-Antwort unvollständig',
+   d=>d.suspension?'Sperre aktiv':(d.active_warnings?d.active_warnings+' Verwarnung(en)':'alles in Ordnung')],
+  ['wallet','Wallet laden','/api/wallet',
+   d=>d.wallet&&Number.isFinite(Number(d.wallet.coins))&&Number.isFinite(Number(d.wallet.diamonds))?null:'Wallet-Antwort unvollständig',
+   d=>Number(d.wallet.coins).toLocaleString('de-DE')+' Coins · '+Number(d.wallet.diamonds).toLocaleString('de-DE')+' Diamanten'],
+  ['live','Live laden','/api/live',
+   d=>Array.isArray(d.live)?null:'Live-Antwort unvollständig',
+   d=>d.live.length?d.live.length+' Live(s) gerade aktiv':'gerade kein Live'],
+  ['yt','YouTube laden','/api/youtube/saved',
+   d=>Array.isArray(d.saved)?null:'YouTube-Antwort unvollständig',
+   d=>d.saved.length?d.saved.length+' gemerkt':'noch nichts gemerkt'],
+  ['chat','Chat laden','/api/chat-rooms',
+   d=>Array.isArray(d.rooms)?null:'Chat-Antwort unvollständig',
+   d=>d.rooms.length?d.rooms.length+' Raum/Räume':'noch keine Räume'],
+  ['profile','Profil laden','/api/me/profile',
+   d=>d.profile&&typeof d.profile==='object'?null:'Profil-Antwort unvollständig',()=>'']];
+ const rows={};
+ for(const [key,label] of defs){const d=document.createElement('div');
+  d.innerHTML='<span class="st">⏳</span><span></span>';
+  d.lastChild.textContent=label;stepsEl.appendChild(d);rows[key]=d}
+ let done=0;const errors=[];let user=loginUser||null;
+ let authState=afterLogin?'in':'unknown'; // in | out | unknown (Netzfehler)
+ const progress=()=>{const p=Math.round(done/defs.length*100);
   bar.style.width=p+'%';pct.textContent=p+' %'};
  progress();
- for(let i=0;i<steps.length;i++){
-  const [label,path]=steps[i],row=rows[i];
-  if(i>1&&!loggedIn){row.querySelector('.st').textContent='–';
-   row.lastChild.textContent=label+' (erst nach Anmeldung)';done++;progress();continue}
-  row.classList.add('run');row.querySelector('.st').textContent='🔄';
-  $('#authStatus').textContent=label+' …';
-  const left=BOOT_DEADLINE-(performance.now()-t0);
+ const setRow=(key,cls,icon,text)=>{const row=rows[key];
+  row.classList.remove('run');if(cls)row.classList.add(cls);
+  row.querySelector('.st').textContent=icon;row.lastChild.textContent=text};
+ const runStep=async([key,label,path,check,detail])=>{
+  rows[key].classList.add('run');rows[key].querySelector('.st').textContent='🔄';
   try{
-   if(left<=0)throw new Error('Zeitüberschreitung (20 Sekunden)');
-   const d=await bootFetch(path,Math.min(6000,left));
-   if(path==='/api/me'){user=d.user||d;loggedIn=true}
-   row.classList.remove('run');row.classList.add('ok');
-   row.querySelector('.st').textContent='✅';
-   if(path==='/api/me/moderation'&&(d.warnings||[]).some(w=>!w.seen_at&&w.status==='active'))
-    setTimeout(()=>openMod(false),600);
+   const d=await bootFetch(path,deadline);
+   const bad=check(d);if(bad)throw new Error(bad);
+   if(key==='me'){user=d.user;authState='in';
+    authAnim.el.classList.add('anim'); // Animation erst ab hier
+    $('#authStatus').textContent='Willkommen zurück!';
+    $('#authHint').textContent='@'+user.username+' · Bereiche werden geprüft';}
+   const det=detail(d);
+   setRow(key,'ok','✅',label.replace(/ (prüfen|laden)$/,'')+(det?' – '+det:''));
+   if(key==='mod'&&(d.warnings||[]).some(w=>!w.seen_at&&w.status==='active'))
+    setTimeout(()=>openMod(false),700);
+   return d;
   }catch(e){
-   row.classList.remove('run');
-   if(path==='/api/me'&&e.code===401){loggedIn=false;
-    row.classList.add('ok');row.querySelector('.st').textContent='👤';
-    row.lastChild.textContent='Nicht angemeldet'}
-   else{row.classList.add('err');row.querySelector('.st').textContent='⚠️';
-    row.lastChild.textContent=label+': '+e.message;errors.push(label)}
-  }
-  done++;progress();
- }
- bar.style.width='100%';pct.textContent='100 %';
+   if(key==='me'&&e.code===401){authState='out';
+    setRow(key,'ok','👤','Nicht angemeldet');return null}
+   setRow(key,'err','⚠️',label+': '+e.message);errors.push(label);return null;
+  }finally{done++;progress()}
+ };
+ // Phase 1: Verbindung + Anmeldung parallel.
+ await Promise.all([runStep(defs[0]),runStep(defs[1])]);
+ // Phase 2: Bereiche nur mit bestaetigter Anmeldung, sonst ehrlich ueberspringen.
+ if(authState==='in')await Promise.all(defs.slice(2).map(runStep));
+ else for(const [key,label] of defs.slice(2)){
+  setRow(key,'','–',label+(authState==='out'
+   ?' (erst nach Anmeldung)':' (nicht geprüft – Anmeldung unklar)'));
+  done++;progress()}
+ bar.style.width='100%';pct.textContent='100 %';bootRunning=false;
  const finish=async()=>{
-  $('#bootNext').classList.remove('on');
-  if(loggedIn&&user){const hint=user.username?('@'+user.username+' · Schön, dass du da bist'):'Schön, dass du da bist';
-   $('#authStatus').textContent='Willkommen zurück!';$('#authHint').textContent=hint;
-   $('#authAnim').classList.add('done');showApp();
-   if(user.can_admin)$('#mAdminMod').hidden=false;
-   await new Promise(r=>setTimeout(r,900));authAnim.stop()}
-  else authAnim.stop()};
- if(errors.length){$('#authStatus').textContent='Prüfung fertig, mit Hinweisen';
-  $('#authHint').textContent='Nicht alles ging: '+errors.join(', ')+'. Du kannst trotzdem weiter.';
-  const b=$('#bootNext');b.classList.add('on');b.onclick=finish}
- else await finish();
+  $('#bootActions').classList.remove('on');
+  if((authState==='in'||afterLogin)&&user){currentUser=user;
+   $('#mAdminMod').hidden=!user.can_admin;
+   $('#authStatus').textContent='Willkommen zurück!';
+   $('#authHint').textContent='@'+user.username+' · Schön, dass du da bist';
+   authAnim.el.classList.add('done');showApp();
+   await new Promise(r=>setTimeout(r,800));authAnim.stop()}
+  else{currentUser=null;authAnim.stop();showForm('login');
+   if(authState==='unknown')
+    $('#msg').textContent='Anmeldung konnte gerade nicht geprüft werden (Verbindung?). Bitte erneut versuchen.'}};
+ if(errors.length){
+  $('#authStatus').textContent=authState==='in'
+   ?'Prüfung fertig, mit Hinweisen':'Prüfung nicht vollständig';
+  $('#authHint').textContent='Nicht alles ging: '+errors.join(', ')+'.';
+  const actions=$('#bootActions');actions.classList.add('on');
+  $('#bootNext').textContent=(authState==='in'||afterLogin)?'Trotzdem in die App':'Zur Anmeldung';
+  $('#bootNext').onclick=finish;
+  $('#bootRetry').onclick=()=>boot(afterLogin,loginUser);
+  $('#bootRetry').focus({preventScroll:true});
+ }else await finish();
 }
-boot();
+boot(false,null);
 
 // Gesamtmenü
 $('#ver').textContent=VERSION;
@@ -379,45 +462,80 @@ function navKey(src){
  if(/^chat\//.test(src))return'chat';
  if(/^profile\//.test(src))return/(friends|inbox|dating)/.test(src)?null:'profil';
  return null;}
-function go(src){setImmersive(false);$('#drawer').classList.remove('on');
- const key=navKey(src);
+function setNavActive(key){
  document.querySelectorAll('#nav button').forEach(x=>{const on=x.dataset.nav===key;
   x.classList.toggle('on',on);
   if(on)x.setAttribute('aria-current','page');else x.removeAttribute('aria-current')});
- const f=$('#frame'),target=new URL(src,location.href).href;
- let cur='';try{cur=f.contentWindow.location.href}catch(e){}
- if(cur!==target){f.src=src;
-  const b=document.querySelector('#nav button.on');
-  f.title=b?'Flivanto – '+b.getAttribute('aria-label'):'Flivanto';}}
-$('#menuBtn').onclick=()=>$('#drawer').classList.add('on');
-$('#drawer').onclick=e=>{if(e.target.id==='drawer')e.target.classList.remove('on')};
+ const b=document.querySelector('#nav button.on');
+ $('#frame').title=b?'Flivanto – '+b.getAttribute('aria-label'):'Flivanto';}
+let frameBarTimer=null;
+function frameBarStart(){const b=$('#frameBar');clearTimeout(frameBarTimer);
+ b.classList.remove('done');b.classList.add('on');
+ $('#frame').setAttribute('aria-busy','true');
+ frameBarTimer=setTimeout(frameBarDone,15000)}
+function frameBarDone(){const b=$('#frameBar');clearTimeout(frameBarTimer);
+ b.classList.remove('on');b.classList.add('done');
+ $('#frame').removeAttribute('aria-busy');
+ setTimeout(()=>b.classList.remove('done'),350)}
+function navLoad(src){frameBarStart();$('#frame').src=src}
+function go(src){setImmersive(false);closeDrawer();
+ setNavActive(navKey(src));
+ const f=$('#frame'),target=new URL(src,location.href);
+ let cur=null;try{cur=new URL(f.contentWindow.location.href)}catch(e){}
+ if(cur&&cur.origin===target.origin&&cur.pathname===target.pathname
+    &&cur.search===target.search){
+  // Gleiche Seite: nur Anker wechseln, kein Neuladen (Live/Chat bleibt).
+  if(cur.hash!==target.hash){try{f.contentWindow.location.hash=target.hash}catch(e){navLoad(src)}}
+  return}
+ navLoad(src);}
+function syncNavFromFrame(){
+ try{const u=new URL($('#frame').contentWindow.location.href);
+  const rel=u.pathname.replace(/^\//,'')+u.search+u.hash;
+  const key=navKey(rel);if(key)setNavActive(key)}catch(e){}}
+let lastFocus=null;
+function openDrawer(){lastFocus=document.activeElement;
+ const d=$('#drawer');d.classList.add('on');d.setAttribute('aria-hidden','false');
+ $('#menuBtn').setAttribute('aria-expanded','true');
+ const first=d.querySelector('button');if(first)first.focus({preventScroll:true})}
+function closeDrawer(){const d=$('#drawer');
+ if(!d.classList.contains('on'))return;
+ d.classList.remove('on');d.setAttribute('aria-hidden','true');
+ $('#menuBtn').setAttribute('aria-expanded','false')}
+$('#menuBtn').onclick=openDrawer;
+$('#drawer').onclick=e=>{if(e.target.id==='drawer')closeDrawer()};
 document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>go(b.dataset.go));
-function sheet(title,html){$('#sheetTitle').textContent=title;$('#sheetBody').innerHTML=html;$('#sheet').classList.add('on')}
-$('#sheetClose').onclick=()=>$('#sheet').classList.remove('on');
-$('#sheet').onclick=e=>{if(e.target.id==='sheet')e.target.classList.remove('on')};
-addEventListener('keydown',e=>{if(e.key==='Escape'){
- $('#sheet').classList.remove('on');$('#drawer').classList.remove('on')}});
+function sheet(title,html){lastFocus=document.activeElement;
+ $('#sheetTitle').textContent=title;$('#sheetBody').innerHTML=html;
+ const sh=$('#sheet');sh.classList.add('on');sh.setAttribute('aria-hidden','false');
+ $('#sheetClose').focus({preventScroll:true})}
+function closeSheet(){const sh=$('#sheet');
+ if(!sh.classList.contains('on'))return;
+ sh.classList.remove('on');sh.setAttribute('aria-hidden','true');
+ if(lastFocus&&lastFocus.focus)lastFocus.focus({preventScroll:true})}
+$('#sheetClose').onclick=closeSheet;
+$('#sheet').onclick=e=>{if(e.target.id==='sheet')closeSheet()};
+addEventListener('keydown',e=>{if(e.key==='Escape'){closeSheet();closeDrawer()}});
 async function openWallet(){sheet('🪙 Wallet','<p>Lädt …</p>');
  try{const d=await api('/api/wallet'),w=d.wallet||{};
   sheet('🪙 Wallet',`<div class="row"><span>🪙 Coins</span><b>${Number(w.coins||0).toLocaleString('de-DE')}</b></div>
   <div class="row"><span>💎 Diamanten</span><b>${Number(w.diamonds||0).toLocaleString('de-DE')}</b></div>
   <div class="row"><span>Guthaben</span><b>${Number(w.total_eur||w.eur||0).toLocaleString('de-DE',{style:'currency',currency:'EUR'})}</b></div>
   <p style="opacity:.8">Geschenke gibt es nur im Live. Echtgeld-Aufladung ist noch nicht aktiviert.</p>`);
- }catch(e){sheet('🪙 Wallet','<p>'+e.message+'</p>')}}
-$('#walletBtn').onclick=openWallet;$('#mWallet').onclick=()=>{$('#drawer').classList.remove('on');openWallet()};
-$('#mSettings').onclick=()=>{$('#drawer').classList.remove('on');
+ }catch(e){sheet('🪙 Wallet','<p>'+esc(e.message)+'</p>')}}
+$('#walletBtn').onclick=openWallet;$('#mWallet').onclick=()=>{closeDrawer();openWallet()};
+$('#mSettings').onclick=()=>{closeDrawer();
  sheet('⚙️ Einstellungen',`<div class="row"><span>Version</span><b>${VERSION}</b></div>
  <div class="row"><span>Selbst-Update</span><b>beim Start aktiv</b></div>
  <p style="opacity:.8">Profil, Stadt-Anzeige und Dating stellst du im Profil ein.</p>
  <div class="actions"><button class="ghost" id="sProfile">👤 Zum Profil</button></div>`);
- $('#sProfile').onclick=()=>{$('#sheet').classList.remove('on');go('profile/index.html?view=profile')}};
+ $('#sProfile').onclick=()=>{closeSheet();go('profile/index.html?view=profile')}};
 async function openMod(admin){
  sheet(admin?'🛡️ Verwarnungen':'⚠️ Konto-Status','<p>Lädt …</p>');
  try{const d=await api(admin?'/api/admin/moderation':'/api/me/moderation');
   if(admin){
-   const rows=(d.warnings||[]).map(w=>`<div class="row"><span>@${w.username} · ${w.category} · ${w.status}</span><button class="ghost" data-revoke="${w.user_id}">Aufheben</button></div>`).join('');
-   const strikes=(d.strikes||[]).map(x=>`<div class="row"><span>🚫 @${x.username} · ${x.permanent?'dauerhaft':x.days+' Tage'}${x.revoked_at?' · aufgehoben':''}</span>${x.revoked_at?'':`<button class="ghost" data-revoke="${x.user_id}">Aufheben</button>`}</div>`).join('');
-   const appeals=(d.appeals||[]).map(a=>`<div class="row"><span>✉️ @${a.username}: ${String(a.text).replace(/</g,'&lt;')}</span><button class="ghost" data-revoke="${a.user_id}">Stattgeben</button></div>`).join('');
+   const rows=(d.warnings||[]).map(w=>`<div class="row"><span>@${esc(w.username)} · ${esc(w.category)} · ${esc(w.status)}</span><button class="ghost" data-revoke="${w.user_id}">Aufheben</button></div>`).join('');
+   const strikes=(d.strikes||[]).map(x=>`<div class="row"><span>🚫 @${esc(x.username)} · ${x.permanent?'dauerhaft':x.days+' Tage'}${x.revoked_at?' · aufgehoben':''}</span>${x.revoked_at?'':`<button class="ghost" data-revoke="${x.user_id}">Aufheben</button>`}</div>`).join('');
+   const appeals=(d.appeals||[]).map(a=>`<div class="row"><span>✉️ @${esc(a.username)}: ${esc(a.text)}</span><button class="ghost" data-revoke="${a.user_id}">Stattgeben</button></div>`).join('');
    sheet('🛡️ Verwarnungen',(rows||'<p>Keine Verwarnungen.</p>')+strikes+appeals);
    document.querySelectorAll('[data-revoke]').forEach(b=>b.onclick=async()=>{if(!confirm('Verwarnungen/Sperre wirklich aufheben?'))return;
     try{await api('/api/admin/moderation/revoke',{user_id:Number(b.dataset.revoke)});openMod(true)}catch(e){alert(e.message)}});
@@ -425,19 +543,19 @@ async function openMod(admin){
    const unseen=(d.warnings||[]).filter(w=>!w.seen_at&&w.status==='active');
    sheet('⚠️ Konto-Status',`<div class="row"><span>Verwarnungen</span><b>${d.active_warnings||0} / 3</b></div>`+
     (d.suspension?`<p>🚫 Gesperrt${d.suspension.permanent?' dauerhaft':' bis '+new Date(d.suspension.until).toLocaleString('de-DE')}.</p>`:'<p>Keine Sperre.</p>')+
-    (unseen.length?`<p>⚠️ Neue Verwarnung: ${unseen[0].category}. Rechtsextreme und pornografische Sachen sind verboten. Bei 3 Verwarnungen gibt es eine Sperre (1 Tag bis dauerhaft).</p>`:'')+
+    (unseen.length?`<p>⚠️ Neue Verwarnung: ${esc(unseen[0].category)}. Rechtsextreme und pornografische Sachen sind verboten. Bei 3 Verwarnungen gibt es eine Sperre (1 Tag bis dauerhaft).</p>`:'')+
     `<p style="opacity:.8">Einspruch: kurz begründen, ein Admin prüft.</p><input id="appealText" placeholder="Einspruch …"><div class="actions"><button class="ghost" id="appealBtn">Einspruch senden</button></div>`);
    api('/api/me/moderation/ack',{}).catch(()=>{});
    $('#appealBtn').onclick=async()=>{try{const r=await api('/api/me/moderation/appeal',{text:$('#appealText').value});alert(r.message||'Gesendet.')}catch(e){alert(e.message)}};
   }
- }catch(e){sheet('⚠️ Konto-Status','<p>'+e.message+'</p>')}}
-$('#mMod').onclick=()=>{$('#drawer').classList.remove('on');openMod(false)};
-$('#mAdminMod').onclick=()=>{$('#drawer').classList.remove('on');openMod(true)};
+ }catch(e){sheet('⚠️ Konto-Status','<p>'+esc(e.message)+'</p>')}}
+$('#mMod').onclick=()=>{closeDrawer();openMod(false)};
+$('#mAdminMod').onclick=()=>{closeDrawer();openMod(true)};
 async function checkUpdate(){sheet('🔄 Update','<p>Prüfe …</p>');
  try{if('serviceWorker' in navigator){const r=await navigator.serviceWorker.getRegistration();if(r)await r.update();}
   sheet('🔄 Update','<p>Du hast Version <b>'+VERSION+'</b>. Neue Versionen werden beim Start automatisch geladen.</p>');
  }catch(e){sheet('🔄 Update','<p>Prüfung gerade nicht möglich.</p>')}}
-$('#mUpdate').onclick=()=>{$('#drawer').classList.remove('on');checkUpdate()};
+$('#mUpdate').onclick=()=>{closeDrawer();checkUpdate()};
 $('#mLogout').onclick=async()=>{try{await api('/api/logout',{})}catch(e){}location.reload()};
 if('serviceWorker' in navigator){
  let reloaded=false;
