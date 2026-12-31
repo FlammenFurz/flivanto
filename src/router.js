@@ -2,6 +2,7 @@
 import { handleRequest as handleNew } from './app.js';
 import { onRequest as handleLegacy } from './legacy.js';
 import { handleChatRooms } from './chatrooms.js';
+import { handleModeration, suspensionGate } from './moderation.js';
 const LEGACY_EXACT=new Set(['live','friends','inbox','messages','messages/read','follow','follow-requests','search','block','unmatch','report','nearby','profiles','feed','comments','like','location','location-info','me/profile','me/stats','me/videos','me/activity','me/activity/read','me/blocks','me/blocks/unblock','me/visibility','me/bubble-design','me/message-bubble-design','me/subscriptions','me/subscriptions/cancel','gifts/received','dating/preferences']);
 const LEGACY_PREFIX=['live/','youtube/','dating/','videos/','shop/','studio','auth/social/'];
 let compatReady=false;
@@ -38,6 +39,8 @@ async function ensureCompat(env){
 export async function handleRequest(request,env){
   await ensureCompat(env);
   const path=new URL(request.url).pathname.replace(/^\/api\/?/,'').replace(/\/+$/,'');
+  const gate=await suspensionGate(request,env,path); if(gate) return gate;
+  if(path.startsWith('youtube/')||path.startsWith('admin/moderation')||path.startsWith('me/moderation')||path==='moderation/check-text') return handleModeration(request,env,path);
   if(path==='chat-rooms'||path.startsWith('chat-rooms/')) return handleChatRooms(request,env,path);
   if(LEGACY_EXACT.has(path)||LEGACY_PREFIX.some(p=>path.startsWith(p))) return handleLegacy({request,env});
   return handleNew(request,env);
