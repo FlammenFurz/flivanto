@@ -1,4 +1,20 @@
-/* Snapshot 90 / KI5 (4441–4450) – Alles Sprachnachricht ausser
+/* Snapshot 91 / KI5 (4541–4550) – Freunde-Voice direkt:
+   nur gegenseitige Freunde oeffnen den 1:1-Chat (4541), eigene
+   Ansicht ohne Textfeld/Emoji/Bild-Senden, Alt-Text nur Verlauf
+   (4542), Recorder als drittes Ziel 'friend' mit frischem
+   Mutual-/Block-Gate bei Aufnahme+Senden (4543), Vertrag
+   GET/POST /chat-rooms/friend-voice(?user_id=|{user_id,
+   client_msg_id,audio:{mime,data_base64,duration_ms}}),
+   Audio/DELETE /chat-rooms/friend-voice/<id>[/audio],
+   POST /chat-rooms/friend-voice/read {user_id} (4544), Verlauf
+   strikt Absender ich/Freund + kanonische Audio-URL (4545),
+   Melden/Blockieren fremd, Loeschen eigen (4546), Stadt/grobe
+   Entfernung nur noch Swipe-Karten, nicht Profil-Sheet (4547),
+   kein Bild-Upload/EXIF in Chat (4548), Freunde-Ungelesen nur
+   aus echtem Server-Feld (4549), Zurueck genau ein Schritt
+   Freunde-Chat -> Freunde (4550). Erfolg nur Server-Antwort;
+   fehlt das Backend, ehrlicher Fehler statt Fake-Erfolg.
+   Vorher Snapshot 90 / KI5 (4441–4450) – Alles Sprachnachricht ausser
    Live/Spiele: Freunde ohne Text-Chat (Voice nur Raum/Match,
    4441), Kommentare in Aktivitaeten nur als Voice (4442),
    fremde Voice-Bubble mit Melden+Blockieren (4443), Meldung
@@ -336,7 +352,19 @@
     voicePreview: $('flvc-voice-preview'),
     voicePreviewAudio: $('flvc-voice-preview-audio'),
     voicePreviewInfo: $('flvc-voice-preview-info'),
-    voiceSend: $('flvc-voice-send'), voiceDiscard: $('flvc-voice-discard')
+    voiceSend: $('flvc-voice-send'), voiceDiscard: $('flvc-voice-discard'),
+    friendView: $('flvc-friend-view'), friendName: $('flvc-friend-name'),
+    friendMeta: $('flvc-friend-meta'), friendStatus: $('flvc-friend-status'),
+    friendMessages: $('flvc-friend-messages'), friendJump: $('flvc-friend-jump'),
+    friendAva: $('flvc-friend-ava'),
+    friendVoiceRecord: $('flvc-friend-voice-record'),
+    friendVoiceTimer: $('flvc-friend-voice-timer'),
+    friendVoiceCancel: $('flvc-friend-voice-cancel'),
+    friendVoicePreview: $('flvc-friend-voice-preview'),
+    friendVoicePreviewAudio: $('flvc-friend-voice-preview-audio'),
+    friendVoicePreviewInfo: $('flvc-friend-voice-preview-info'),
+    friendVoiceSend: $('flvc-friend-voice-send'),
+    friendVoiceDiscard: $('flvc-friend-voice-discard')
   };
 
   var state = {
@@ -366,6 +394,10 @@
     roomsHasMore: false, adminReportStatus: 'open',
     datingGateError: null, swipedIds: {},
     match: null, matchMessages: [], matchPollTimer: null,
+    friend: null, friendMessages: [], friendPollTimer: null,
+    friendPolling: false, friendNearBottom: true, friendReadSentId: 0,
+    friendThreads: null, friendThreadsError: null, friendUnread: 0,
+    friendBadgePlus: false, friendThreadsSeq: 0,
     matchPolling: false, matchNearBottom: true, matchHasOlder: true,
     messagesPendingInitial: false, matchPendingInitial: null,
     membersError: null, friendsErrors: null, datingSeq: 0,
@@ -375,7 +407,7 @@
     matchReadSentId: 0, voiceReadSentId: 0,
     voiceRecorder: null, voiceStream: null, voiceChunks: [],
     voiceStartedAt: 0, voiceTimerInt: null, voicePreviewData: null,
-    voiceRecordingTarget: null, // {kind:'room'|'match', id}
+    voiceRecordingTarget: null, // {kind:'room'|'match'|'friend', id}
     voicePending: false, voiceGen: 0, /* 4445: kein Doppelstart */
     matchNotice: null, matchNoticeId: null, badgesSeq: 0,
     /* Snapshot 50: Pagination fuer Meldungen/Sperren, Idempotenz-
@@ -1302,7 +1334,8 @@
       nameOf(p) + (isTrue(p.premium) ? ' ⭐' : '')));
     var meta = [];
     if (usernameLabel(p.username)) meta.push(usernameLabel(p.username));
-    if (!blockedProfile && cityVisible(p)) meta.push('📍 ' + cityVisible(p));
+    /* 4547: Stadt/grobe Entfernung nur auf Swipe-Karten (Dating),
+       nie im Profil-Sheet aus Freunde/Raeumen/Postfach. */
     if (p.account_visibility === 'private') meta.push('privates Konto');
     else if (p.account_visibility === 'followers') {
       meta.push('nur für Follower sichtbar');
@@ -2147,6 +2180,9 @@
     }
     if (state.match && !els.matchView.hidden) {
       loadMatchMessages(false).catch(function () {});
+    }
+    if (state.friend && els.friendView && !els.friendView.hidden) {
+      loadFriendMessages(false).catch(function () {});
     }
   });
 
@@ -3143,7 +3179,8 @@
     }, 2000);
   }
   function backUiState() {
-    var view = !els.matchView.hidden ? 'match'
+    var view = els.friendView && !els.friendView.hidden ? 'friend'
+      : !els.matchView.hidden ? 'match'
       : !els.chatView.hidden ? 'roomchat'
       : !els.friendsView.hidden ? 'friends'
       : !els.datingView.hidden ? 'dating'
@@ -3155,13 +3192,14 @@
     };
   }
   function backDepth(ui) {
-    var base = ui.view === 'match' ? 2
+    var base = ui.view === 'match' || ui.view === 'friend' ? 2
       : ui.view === 'rooms' ? 0 : 1;
     return base + (ui.sheet ? 1 : 0) + (ui.img ? 1 : 0);
   }
   function backTopAction(ui) {
     if (ui.img) return 'img';
     if (ui.sheet) return 'sheet';
+    if (ui.view === 'friend') return 'friend';
     if (ui.view === 'match') return 'match';
     if (ui.view === 'roomchat') return 'roomchat';
     if (ui.view !== 'rooms') return 'tab';
@@ -3170,6 +3208,7 @@
   function performBackAction(action) {
     if (action === 'img') closeImageViewer();
     else if (action === 'sheet') closeSheets();
+    else if (action === 'friend') { closeFriendVoice(); showTab('friends'); }
     else if (action === 'match') { closeMatch(); showTab('inbox'); }
     else if (action === 'roomchat') { showList(); loadRooms(); }
     else if (action === 'tab') showTab('rooms');
@@ -3255,7 +3294,7 @@
   if (typeof MutationObserver !== 'undefined') {
     var backObserver = new MutationObserver(queueBackSync);
     [els.listView, els.chatView, els.friendsView, els.datingView,
-     els.inboxView, els.matchView,
+     els.inboxView, els.matchView, els.friendView,
      $('flvc-imgview')].concat(
       sheets.map(function (s) { return $('flvc-' + s + '-sheet'); })
     ).forEach(function (n) {
@@ -3589,7 +3628,8 @@
     state.reportCtx = ctx;
     $('flvc-report-who').textContent = ctx.voiceId != null
       ? 'Du meldest eine Sprachnachricht von „' + ctx.name + '“.' +
-        (ctx.kind === 'match' ? ' (Match-Chat)' : ' (Chatraum)')
+        (ctx.kind === 'match' ? ' (Match-Chat)'
+          : ctx.kind === 'friend' ? ' (Freunde-Chat)' : ' (Chatraum)')
       : ctx.kind === 'message'
       ? 'Du meldest eine Nachricht von „' + ctx.name + '“ in diesem Raum.'
       : ctx.kind === 'room'
@@ -3656,7 +3696,9 @@
             body: {
               target_user_id: ctx.userId,
               context: ctx.kind === 'dating' ? 'dating'
-                : ctx.kind === 'match' ? 'chat' : 'profile',
+                : ctx.kind === 'match' ||
+                  (ctx.kind === 'friend' && ctx.voiceId != null)
+                  ? 'chat' : 'profile',
               message_id: ctx.messageId != null ? ctx.messageId : null,
               reason: reason, details: note || null
             }
@@ -3856,6 +3898,17 @@
     if ($('flvc-dating-cards')) renderDatingCards();
     if (state.match && state.match.user &&
         String(state.match.user.id) === uid) closeMatch(true);
+    if (state.friend && state.friend.user &&
+        String(state.friend.user.id) === uid) closeFriendVoice();
+    if (Array.isArray(state.friendThreads)) {
+      state.friendThreads = state.friendThreads.filter(function (t) {
+        return String(t.user.id) !== uid;
+      });
+      state.friendUnread = state.friendThreads.reduce(function (s, t) {
+        return s + (count(t.unread_count) || 0);
+      }, 0);
+      updateInboxBadge();
+    }
     /* Snapshot 59: Raum-Badge echt nachzählen – Ungelesene der
        blockierten Person stehen sonst weiter in unread_count/Badge
        (loadBadges zählt Räume nicht). Bei aktiver Suche ist der
@@ -4634,7 +4687,8 @@
   /* ================= Bereiche (Snapshot 36) ================= */
   var VIEW_ELS = {
     rooms: els.listView, friends: els.friendsView, dating: els.datingView,
-    inbox: els.inboxView, roomchat: els.chatView, match: els.matchView
+    inbox: els.inboxView, roomchat: els.chatView, match: els.matchView,
+    friend: els.friendView
   };
   function setView(name) {
     Object.keys(VIEW_ELS).forEach(function (k) {
@@ -4705,12 +4759,13 @@
       return;
     }
     var sum = (count(state.inboxUnread) || 0) +
-      (count(state.activityUnread) || 0);
+      (count(state.activityUnread) || 0) +
+      (count(state.friendUnread) || 0); /* 4549 */
     /* Gekappte Quellen (100 Match-Chats / 30 Aktivitäten je Typ)
        koennen weitere Ungelesene verbergen: '+' statt falscher
        exakter Zahl, auch wenn die sichtbare Summe klein ist. */
-    setTabBadge('inbox', (state.inboxBadgePlus || state.activityBadgePlus)
-      ? sum + '+' : sum);
+    setTabBadge('inbox', (state.inboxBadgePlus || state.activityBadgePlus ||
+      state.friendBadgePlus) ? sum + '+' : sum);
   }
   function clearMatchBadge() {
     state.inboxUnread = 0;
@@ -4726,7 +4781,7 @@
       toast('Dating erscheint erst, wenn du dein Dating-Profil in deinem Profil erstellt hast.');
       name = 'rooms';
     }
-    stopMatchPolling();
+    stopMatchPolling(); stopFriendPolling();
     if (name !== 'rooms') stopPolling();
     setView(name);
     window.scrollTo(0, 0);
@@ -4899,8 +4954,12 @@
         var wasInMatch = !!(state.match && state.match.user &&
           String(state.match.user.id) === String(ctx.userId) &&
           !els.matchView.hidden);
+        var wasInFriend = !!(state.friend && state.friend.user &&
+          String(state.friend.user.id) === String(ctx.userId) &&
+          els.friendView && !els.friendView.hidden);
         applyBlockEverywhere(ctx.userId, ctx.name);
-        if (wasInMatch) showTab('inbox');
+        if (wasInFriend) showTab('friends');
+        else if (wasInMatch) showTab('inbox');
         else if (state.tab === 'friends') loadFriends();
         else if (state.tab === 'inbox') loadInbox();
         /* Suchtreffer duerfen die Blockierte nicht weiter mit Folgen-Knopf zeigen. */
@@ -5235,7 +5294,8 @@
     return Promise.all([
       api('/friends').catch(function (e) { return { loadError: e.message }; }),
       api('/follow-requests').catch(function (e) { return { loadError: e.message }; }),
-      api('/chat-rooms/blocks').catch(function (e) { return { loadError: e.message }; })
+      api('/chat-rooms/blocks').catch(function (e) { return { loadError: e.message }; }),
+      api('/chat-rooms/friend-voice').catch(function (e) { return { loadError: e.message }; })
     ]).then(function (all) {
       if (seq !== state.friendsSeq) return; /* veraltete Antwort */
       /* Teilfehler ehrlich zeigen statt „keine Anfragen/niemand
@@ -5301,6 +5361,18 @@
       }
       /* Block gilt überall: blockierte Personen stehen in keiner
          Freunde-/Anfragen-Liste und zählen in keiner Badge. */
+      /* 4549: Ungelesen je Freund nur aus echten Threads. */
+      if (all[3] && !all[3].loadError) {
+        applyFriendThreads(all[3]);
+        var unreadByFriend = Object.create(null);
+        (state.friendThreads || []).forEach(function (t) {
+          unreadByFriend[String(t.user.id)] = t.unread_count;
+        });
+        state.friends.friends.forEach(function (x) {
+          if (unreadByFriend[String(x.user_id)] != null)
+            x.voice_unread_count = unreadByFriend[String(x.user_id)];
+        });
+      }
       var blockedFriends = blockedIdSet();
       ['friends', 'following', 'followers'].forEach(function (k) {
         state.friends[k] = state.friends[k].filter(function (x) {
@@ -5464,8 +5536,20 @@
         });
         if (blocked[String(p.user_id)]) {
           buttons.push(el('span', 'flvc-role', '⛔ Blockiert'));
-        } else if (isTrue(p.mutual)) {
-          buttons.push(el('span', 'flvc-role', '🤝 Freunde'));
+        } else if (state.friendsFilter === 'friends' || isTrue(p.mutual)) {
+          /* 4541: Direkt-Voice nur fuer gegenseitige Freunde.
+             4549: Ungelesen nur, wenn der Server es echt liefert. */
+          var voiceUnread = count(p.voice_unread_count != null
+            ? p.voice_unread_count
+            : p.unread_voice_count != null ? p.unread_voice_count
+            : p.voice_unread);
+          var voiceBtn = smallBtn('🎙️ Voice' +
+            (voiceUnread > 0 ? ' (' + (voiceUnread > 99 ? '99+' : voiceUnread) + ')' : ''),
+            'primary', function () { openFriendVoice(p); });
+          voiceBtn.setAttribute('aria-label',
+            'Sprachnachrichten mit ' + nameOf(p) + ' öffnen' +
+            (voiceUnread > 0 ? ', ' + voiceUnread + ' ungelesen' : ''));
+          buttons.push(voiceBtn);
         } else if (state.friendsFilter === 'followers' && !following) {
           buttons.push(smallBtn('Zurückfolgen', 'primary', function (b) {
             followAction(p.user_id, 'follow', b, function (data) {
@@ -6903,6 +6987,7 @@
     return (!filtered && total != null) ? total : sum;
   }
   function loadInbox() {
+    loadFriendThreads(); /* 4549: Freunde-Voice ohne Dating-Gate */
     var seq = ++state.inboxSeq;
     state.inboxLoaded = false;
     syncInboxControls();
@@ -7016,6 +7101,7 @@
       card.appendChild(go);
     }
     body.appendChild(card);
+    renderFriendThreads(body);
   }
   function renderInbox() {
     syncInboxControls();
@@ -7029,6 +7115,7 @@
       }
       return;
     }
+    renderFriendThreads(body);
     var q = normalizeSearchQuery(els.inboxSearch.value).toLowerCase();
     var unreadOnly = els.inboxUnreadOnly.checked;
     var list = (state.inbox || []).filter(function (c) {
@@ -7959,6 +8046,473 @@
     els.matchJump.hidden = true;
     markMatchRead();
   });
+
+  /* ================= Freunde-Voice (4541–4550) =================
+     1:1 nur zwischen gegenseitigen Freunden, nur Sprachnachricht.
+     Kein Textfeld/Emoji/Bild-Senden; Alt-Text nur als Verlauf.
+     Vertrag: GET /chat-rooms/friend-voice?user_id=<id>
+       -> {voice_messages:[{id,sender_id,receiver_id,duration_ms,
+           audio_url:/api/chat-rooms/friend-voice/<id>/audio,
+           created_at,read_at,mine}]}
+     POST /chat-rooms/friend-voice {user_id,client_msg_id,
+       audio:{mime,data_base64,duration_ms}} -> {voice_message}
+     DELETE /chat-rooms/friend-voice/<id> (nur eigene)
+     POST /chat-rooms/friend-voice/read {user_id}
+     Server muss Mutual/Block/Bann/18+ selbst pruefen; Frontend
+     prueft frisch und zeigt Fehler ehrlich (kein Fake-Erfolg). */
+
+  /* 4549: Freunde-Threads (Postfach + Ungelesen) nur vom Server.
+     Kein Stadt-/Standort-Feld, blockierte/selbst raus, Erfolg
+     nur bei echter threads-Liste. */
+  function applyFriendThreads(data) {
+    var blocked = blockedIdSet();
+    var seen = Object.create(null);
+    state.friendThreads = (Array.isArray(data.threads)
+      ? data.threads : []).filter(function (t) {
+      var uid = t && t.user ? validId(t.user.id != null
+        ? t.user.id : t.user.user_id) : null;
+      if (uid == null || seen[String(uid)] || blocked[String(uid)] ||
+          (state.myId != null && String(uid) === String(state.myId)) ||
+          explicitlyIneligible(t.user) || ageOutOfRange(t.user))
+        return false;
+      seen[String(uid)] = true;
+      t.user = Object.assign({}, t.user, { id: uid, user_id: uid });
+      t.unread_count = count(t.unread_count) || 0;
+      return true;
+    });
+    state.friendBadgePlus = isTrue(data.has_more);
+    state.friendUnread = state.friendThreads.reduce(function (s, t) {
+      return s + (count(t.unread_count) || 0);
+    }, 0);
+    state.friendThreadsError = null;
+    updateInboxBadge();
+  }
+  function loadFriendThreads() {
+    var seq = ++state.friendThreadsSeq;
+    return api('/chat-rooms/friend-voice').then(function (data) {
+      if (seq !== state.friendThreadsSeq) return;
+      if (!Array.isArray(data.threads)) throw new Error(
+        'Freunde-Chats konnten nicht geladen werden (unerwartete Server-Antwort).');
+      applyFriendThreads(data);
+      if (state.tab === 'inbox' && els.inboxView &&
+          !els.inboxView.hidden) {
+        if (state.inboxLoaded) renderInbox();
+        else if (state.datingProfile !== undefined &&
+            !datingActive(state.datingProfile))
+          renderInboxLocked(state.datingProfile);
+      }
+    }).catch(function (e) {
+      if (seq !== state.friendThreadsSeq) return;
+      state.friendThreadsError = e.message;
+      if (state.friendThreads == null) state.friendThreads = [];
+    });
+  }
+  function renderFriendThreads(body) {
+    var threads = state.friendThreads || [];
+    if (!threads.length && !state.friendThreadsError) return;
+    body.appendChild(sectionHead('🎙️ Freunde-Chats'));
+    if (state.friendThreadsError && !threads.length) {
+      body.appendChild(errorBox(
+        'Freunde-Chats konnten nicht geladen werden: ' +
+        state.friendThreadsError, loadFriendThreads));
+      return;
+    }
+    var q = els.inboxSearch
+      ? normalizeSearchQuery(els.inboxSearch.value).toLowerCase() : '';
+    var unreadOnly = !!(els.inboxUnreadOnly && els.inboxUnreadOnly.checked);
+    var shown = threads.filter(function (t) {
+      if (unreadOnly && !(count(t.unread_count) > 0)) return false;
+      if (!q) return true;
+      return nameOf(t.user).toLowerCase().indexOf(q) !== -1 ||
+        usernameLabel(t.user.username).toLowerCase().indexOf(q) !== -1;
+    });
+    if (!shown.length) {
+      body.appendChild(el('p', 'flvc-note',
+        'Kein Freunde-Chat passt zu deiner Suche.'));
+      return;
+    }
+    shown.forEach(function (t) {
+      var unread = count(t.unread_count) || 0;
+      var row = el('button', 'flvc-inbox-row');
+      row.type = 'button';
+      row.appendChild(avatar(t.user));
+      var main = el('div', 'flvc-inbox-main');
+      main.appendChild(el('div', 'flvc-inbox-name', nameOf(t.user)));
+      main.appendChild(el('div',
+        'flvc-inbox-preview' + (unread ? ' unread' : ''),
+        '🎙️ Sprachnachricht'));
+      row.appendChild(main);
+      var side = el('div', 'flvc-inbox-side');
+      side.appendChild(el('div', null, relativeLabel(t.last_at)));
+      if (unread) side.appendChild(el('span', 'flvc-unread-dot',
+        unread > 99 ? '99+' : String(unread)));
+      row.appendChild(side);
+      row.setAttribute('aria-label', 'Freunde-Chat mit ' +
+        nameOf(t.user) + (unread ? ', ' + unread + ' ungelesen' : ''));
+      row.addEventListener('click', function () {
+        openFriendVoice(t.user, { serverThread: true });
+      });
+      body.appendChild(row);
+    });
+    if (state.friendBadgePlus) {
+      body.appendChild(el('p', 'flvc-note',
+        'Zeigt höchstens deine 100 neuesten Freunde-Chats.'));
+    }
+  }
+  function isMutualFriend(userId) {
+    return !!(state.friends && Array.isArray(state.friends.friends) &&
+      state.friends.friends.some(function (x) {
+        return String(x.user_id != null ? x.user_id : x.id) ===
+          String(userId) && !nestedOptOut(x, 'mutual');
+      }));
+  }
+  function openFriendVoice(person, opts) {
+    var pid = validId(person &&
+      (person.user_id != null ? person.user_id : person.id));
+    if (pid == null || (state.myId != null &&
+        String(pid) === String(state.myId))) {
+      toast('Dieser Freunde-Chat konnte nicht sicher geöffnet werden.');
+      return;
+    }
+    if (blockedIdSet()[String(pid)]) {
+      toast('Diese Person ist blockiert. Der Freunde-Chat ist geschlossen.');
+      loadFriends(); return;
+    }
+    if (!isMutualFriend(pid) && !(opts && opts.serverThread)) {
+      toast('Sprachnachrichten gehen nur mit gegenseitigen Freunden. Ihr müsst euch gegenseitig folgen.');
+      loadFriends(); return;
+    }
+    stopVoiceRecording(true, 'friend'); discardVoicePreview('friend');
+    state.friend = { serverThread: !!(opts && opts.serverThread),
+      user: Object.assign({}, person, { id: pid, user_id: pid }) };
+    state.friendMessages = []; state.friendNearBottom = true;
+    state.friendReadSentId = 0;
+    els.friendName.textContent = nameOf(person);
+    if (els.friendAva) els.friendAva.replaceChildren(avatar(person, true));
+    els.friendMeta.textContent = 'Ihr seid Freunde 🤝' +
+      (usernameLabel(person.username)
+        ? ' · ' + usernameLabel(person.username) : '');
+    els.friendMessages.replaceChildren(
+      loadingBox('Sprachnachrichten werden geladen …'));
+    setStatus(els.friendStatus, '');
+    els.friendJump.hidden = true;
+    syncVoiceUi();
+    setView('friend');
+    window.scrollTo(0, 0);
+    loadFriendMessages(true).then(startFriendPolling, startFriendPolling);
+  }
+  function closeFriendVoice() {
+    stopVoiceRecording(true, 'friend'); discardVoicePreview('friend');
+    stopFriendPolling();
+    if (els.friendAva) els.friendAva.replaceChildren();
+    state.friend = null; state.friendMessages = [];
+    if (els.friendJump) els.friendJump.hidden = true;
+    if (els.friendStatus) setStatus(els.friendStatus, '');
+    syncVoiceUi();
+  }
+  function friendGone(message) {
+    toast(message ||
+      'Dieser Freunde-Chat ist nicht mehr verfügbar (keine gegenseitigen Freunde mehr oder blockiert).');
+    closeFriendVoice();
+    showTab('friends');
+  }
+  function startFriendPolling() {
+    stopFriendPolling();
+    state.friendPollTimer = setInterval(function () {
+      if (document.visibilityState !== 'visible') return;
+      if (!state.friend || !els.friendView || els.friendView.hidden) return;
+      loadFriendMessages(false).catch(function () {});
+    }, 4000);
+  }
+  function stopFriendPolling() {
+    if (state.friendPollTimer) {
+      clearInterval(state.friendPollTimer);
+      state.friendPollTimer = null;
+    }
+  }
+  function mergeFriendMessages(list) {
+    var byId = Object.create(null);
+    state.friendMessages.forEach(function (m) { byId[String(m.id)] = m; });
+    var changed = false;
+    var friendId = state.friend && state.friend.user
+      ? state.friend.user.id : null;
+    list.forEach(function (m) {
+      if (!m || validId(m.id) == null) return;
+      var rawSenderIds = senderIdCandidates(m);
+      if (conflictingIds(rawSenderIds)) return;
+      var senderIds = rawSenderIds
+        .map(function (v) { return v == null ? null : validId(v); })
+        .filter(function (v) { return v != null; });
+      var senderId = senderIds.length ? senderIds[0] : null;
+      if (rawSenderIds.some(function (v) { return v != null; })) {
+        if (senderId == null) return;
+        var fromMe = state.myId != null &&
+          String(senderId) === String(state.myId);
+        var fromFriend = friendId != null &&
+          String(senderId) === String(friendId);
+        if (!fromMe && !fromFriend) return; /* kein Dritter */
+        if (state.myId != null)
+          m = Object.assign({}, m, { mine: fromMe });
+      } else if (!isTrue(m.mine) && m.mine !== false) return;
+      if (!isTrue(m.mine) &&
+          (explicitlyIneligible(m) || ageOutOfRange(m))) return;
+      if (m.read_at != null && !parseDate(m.read_at))
+        m = Object.assign({}, m, { read_at: null });
+      var isVoice = m.kind === 'voice' || !!m.voice ||
+        m.duration_ms != null || m.audio_url != null;
+      if (isVoice) {
+        var vid = validId(m.voice_id != null ? m.voice_id : m.id);
+        var dur = count(m.duration_ms);
+        if (vid == null || dur == null || dur < 500 || dur > 120000 ||
+            str(m.audio_url) !==
+              '/api/chat-rooms/friend-voice/' + vid + '/audio') return;
+        m = Object.assign({}, m, { kind: 'voice', voice_id: vid,
+          id: 'v' + vid, body: '' });
+      }
+      if ((!isVoice && !str(m.body).trim()) ||
+          isTrue(m.deleted) || isTrue(m.moderated)) {
+        if (byId[String(m.id)]) {
+          delete byId[String(m.id)];
+          state.friendMessages = state.friendMessages.filter(
+            function (x) { return String(x.id) !== String(m.id); });
+          changed = true;
+        }
+        return;
+      }
+      var old = byId[String(m.id)];
+      if (old) {
+        if (!!old.read_at !== !!m.read_at ||
+            str(old.body) !== str(m.body) ||
+            isTrue(old.mine) !== isTrue(m.mine) || old.kind !== m.kind) {
+          Object.assign(old, m); changed = true;
+        }
+      } else {
+        byId[String(m.id)] = m;
+        state.friendMessages.push(m);
+        changed = true;
+      }
+    });
+    var seen = Object.create(null);
+    state.friendMessages = state.friendMessages.filter(function (m) {
+      if (seen[String(m.id)]) return false;
+      seen[String(m.id)] = true; return true;
+    });
+    state.friendMessages.sort(function (a, b) {
+      var da = parseDate(a.created_at), db = parseDate(b.created_at);
+      if (da && db && da.getTime() !== db.getTime())
+        return da.getTime() - db.getTime();
+      return String(a.id) < String(b.id) ? -1 : 1;
+    });
+    return changed;
+  }
+  function markFriendRead() {
+    if (!state.friend || !state.friendNearBottom) return;
+    var latest = 0;
+    state.friendMessages.forEach(function (m) {
+      if (m.kind === 'voice' && !isTrue(m.mine) && !m.read_at &&
+          num(m.voice_id) > latest) latest = num(m.voice_id);
+    });
+    if (!latest || latest <= state.friendReadSentId) return;
+    state.friendReadSentId = latest;
+    var fid = state.friend.user.id;
+    api('/chat-rooms/friend-voice/read', { method: 'POST',
+      body: { user_id: fid } }).then(function () {
+      /* Lokalen Ungelesen-Stand nur nach Server-Erfolg senken. */
+      (state.friendThreads || []).forEach(function (t) {
+        if (String(t.user.id) === String(fid)) t.unread_count = 0;
+      });
+      state.friendUnread = (state.friendThreads || []).reduce(
+        function (s, t) { return s + (count(t.unread_count) || 0); }, 0);
+      updateInboxBadge();
+      if (state.friends) {
+        state.friends.friends.forEach(function (x) {
+          if (String(x.user_id) === String(fid)) {
+            x.voice_unread_count = 0; x.unread_voice_count = 0;
+            x.voice_unread = 0;
+          }
+        });
+      }
+    }).catch(function () {
+      if (state.friend && String(state.friend.user.id) === String(fid))
+        state.friendReadSentId = 0;
+    });
+  }
+  function loadFriendMessages(initial) {
+    if (!state.friend) return Promise.resolve();
+    var fid = state.friend.user.id;
+    if (blockedIdSet()[String(fid)] ||
+        (!isMutualFriend(fid) && !state.friend.serverThread)) {
+      friendGone();
+      return Promise.resolve();
+    }
+    if (state.friendPolling) return Promise.resolve();
+    state.friendPolling = true;
+    return api('/chat-rooms/friend-voice?user_id=' +
+      encodeURIComponent(fid)).then(function (data) {
+      if (!state.friend || String(state.friend.user.id) !== String(fid))
+        return;
+      var list = Array.isArray(data.voice_messages)
+        ? data.voice_messages
+        : Array.isArray(data.voice) ? data.voice
+        : Array.isArray(data.messages) ? data.messages : null;
+      if (!list) throw new Error(
+        'Sprachnachrichten konnten nicht geladen werden (unerwartete Server-Antwort).');
+      var changed = mergeFriendMessages(list);
+      setStatus(els.friendStatus, '');
+      if (initial || changed) renderFriendMessages(initial);
+      if (initial || state.friendNearBottom) markFriendRead();
+    }).catch(function (e) {
+      if (!state.friend || String(state.friend.user.id) !== String(fid))
+        return;
+      if (e.status === 403 || e.status === 404) {
+        /* Ehrlich: kein Backend / keine Freundschaft = kein Chat,
+           keine erfundenen Nachrichten, keine Fake-Erfolge. */
+        friendGone(e.message ||
+          'Freunde-Sprachnachrichten sind gerade nicht verfügbar.');
+        return;
+      }
+      if (initial) {
+        els.friendMessages.replaceChildren(errorBox(e.message,
+          function () {
+            els.friendMessages.replaceChildren(
+              loadingBox('Sprachnachrichten werden geladen …'));
+            loadFriendMessages(true).catch(function () {});
+          }));
+      } else setStatus(els.friendStatus, e.message, true);
+      throw e;
+    }).then(function () { state.friendPolling = false; },
+      function (e) { state.friendPolling = false; throw e; });
+  }
+  function renderFriendMessages(forceScroll) {
+    var box = els.friendMessages;
+    var wasNear = forceScroll || state.friendNearBottom ||
+      box.scrollHeight - box.scrollTop - box.clientHeight < 90;
+    var prevCount = box.querySelectorAll('.flvc-msg-row').length;
+    box.replaceChildren();
+    if (!state.friendMessages.length) {
+      var empty = el('div', 'flvc-chat-empty');
+      empty.appendChild(el('span', 'big', '🎙️'));
+      empty.appendChild(el('div', null,
+        'Noch keine Sprachnachricht – nimm die erste auf. Text geht hier nicht.'));
+      box.appendChild(empty);
+      return;
+    }
+    var lastMineId = null;
+    state.friendMessages.forEach(function (m) {
+      if (isTrue(m.mine)) lastMineId = m.id;
+    });
+    var lastDay = '';
+    state.friendMessages.forEach(function (m) {
+      var day = dayLabel(m.created_at);
+      if (day && day !== lastDay) {
+        lastDay = day;
+        box.appendChild(el('div', 'flvc-day', day));
+      }
+      var row = el('div', 'flvc-msg-row' + (isTrue(m.mine) ? ' mine' : ''));
+      row.appendChild(avatar(isTrue(m.mine)
+        ? (state.myPerson || { display_name: 'Du' })
+        : state.friend.user, !isTrue(m.mine)));
+      var wrap = el('div', 'flvc-msg-wrap');
+      wrap.appendChild(el('p', 'flvc-msg-who',
+        isTrue(m.mine) ? 'Du' : nameOf(state.friend.user)));
+      if (m.kind === 'voice') {
+        var voiceBox = el('div', 'flvc-msg flvc-msg-voice');
+        voiceBox.appendChild(el('span', 'flvc-voice-meta',
+          '🎙️ Sprachnachricht · ' + voiceDurationLabel(m.duration_ms)));
+        var audio = document.createElement('audio');
+        audio.controls = true; audio.preload = 'none';
+        bindVoiceAudio(audio);
+        audio.src = m.audio_url;
+        audio.setAttribute('aria-label',
+          'Sprachnachricht abspielen, Dauer ' +
+          voiceDurationLabel(m.duration_ms));
+        audio.addEventListener('error', function () {
+          setStatus(els.friendStatus,
+            'Sprachnachricht konnte nicht abgespielt werden. Bitte erneut laden.', true);
+        });
+        voiceBox.appendChild(audio);
+        var vActions = el('div', 'flvc-voice-actions');
+        if (isTrue(m.mine)) {
+          vActions.appendChild(smallBtn('🗑️ Löschen', 'ghost',
+            function (b) { deleteFriendVoiceMessage(m, b); }));
+        } else {
+          vActions.appendChild(smallBtn('🚩 Melden', 'ghost',
+            function () {
+              openReport({ kind: 'friend',
+                userId: state.friend.user.id,
+                name: nameOf(state.friend.user), voiceId: m.voice_id });
+            }));
+          vActions.appendChild(smallBtn('⛔ Blockieren', 'ghost',
+            function () {
+              var conv = state.friend;
+              confirmAction('Person blockieren?',
+                '„' + nameOf(conv.user) + '“ wird blockiert. Folgen und dieser Freunde-Chat werden beendet. Aufheben kannst du das später bei Freunde → Blockiert.',
+                'Ja, blockieren', function () {
+                  return blockPerson({ kind: 'friend',
+                    userId: conv.user.id, name: nameOf(conv.user) });
+                });
+            }));
+        }
+        voiceBox.appendChild(vActions);
+        wrap.appendChild(voiceBox);
+      } else {
+        /* Alt-Text nur Verlauf, neu geht nur Voice. */
+        wrap.appendChild(el('div', 'flvc-msg', cleanMessageText(m.body)));
+      }
+      var time = el('p', 'flvc-msg-time', timeLabel(m.created_at));
+      if (isTrue(m.mine) && String(m.id) === String(lastMineId)) {
+        time.appendChild(document.createTextNode(' · '));
+        var readAtValid = !!parseDate(m.read_at);
+        time.appendChild(el('span', readAtValid ? 'flvc-read-state' : '',
+          readAtValid ? '✓✓ Gelesen' : '✓ Gesendet'));
+      }
+      wrap.appendChild(time);
+      row.appendChild(wrap);
+      box.appendChild(row);
+    });
+    if (wasNear) {
+      box.scrollTop = box.scrollHeight;
+      state.friendNearBottom = true;
+      els.friendJump.hidden = true;
+    } else if (state.friendMessages.length > prevCount && !forceScroll) {
+      els.friendJump.hidden = false;
+    }
+  }
+  function deleteFriendVoiceMessage(m, btn) {
+    confirmAction('Sprachnachricht löschen?',
+      'Diese Sprachnachricht wird für beide entfernt.',
+      'Ja, löschen', function () {
+        return api('/chat-rooms/friend-voice/' +
+          encodeURIComponent(m.voice_id), { method: 'DELETE' })
+          .then(function (data) {
+            if (!actionIdMatches(data, ['deleted_voice_id'], m.voice_id))
+              throw actionMismatchError();
+            state.friendMessages = state.friendMessages.filter(
+              function (x) { return String(x.id) !== String(m.id); });
+            renderFriendMessages(false);
+            toast(isTrue(data.already_deleted)
+              ? 'Sprachnachricht war schon gelöscht.'
+              : 'Sprachnachricht gelöscht.');
+          });
+      });
+  }
+  if (els.friendMessages) {
+    els.friendMessages.addEventListener('scroll', function () {
+      var box = els.friendMessages;
+      state.friendNearBottom =
+        box.scrollHeight - box.scrollTop - box.clientHeight < 90;
+      if (state.friendNearBottom) els.friendJump.hidden = true;
+    });
+  }
+  if (els.friendJump) {
+    els.friendJump.addEventListener('click', function () {
+      els.friendMessages.scrollTop = els.friendMessages.scrollHeight;
+      state.friendNearBottom = true;
+      els.friendJump.hidden = true;
+      markFriendRead();
+    });
+  }
+
   /* Dating nur Sprachnachricht: Aufnahme (MediaRecorder),
      Vorschau, Senden nur mit Server-Bestätigung. Kein Textpfad. */
   /* 4446: Nur ein Audio gleichzeitig (Voice-Bubbles + Vorschau). */
@@ -7980,7 +8534,13 @@
      voiceRecordingTarget/voicePreviewData.kind – Aufnahme oder
      Vorschau wechselt nie den Chat. */
   function voiceUi(kind) {
-    return kind === 'room' ? {
+    return kind === 'friend' ? {
+      record: els.friendVoiceRecord, timer: els.friendVoiceTimer,
+      cancel: els.friendVoiceCancel, preview: els.friendVoicePreview,
+      previewAudio: els.friendVoicePreviewAudio,
+      previewInfo: els.friendVoicePreviewInfo,
+      send: els.friendVoiceSend, discard: els.friendVoiceDiscard
+    } : kind === 'room' ? {
       record: els.roomVoiceRecord, timer: els.roomVoiceTimer,
       cancel: els.roomVoiceCancel, preview: els.roomVoicePreview,
       previewAudio: els.roomVoicePreviewAudio,
@@ -8002,6 +8562,13 @@
       return !!(state.room && String(state.room.id) === String(id) &&
         isTrue(state.room.joined) && !isTrue(state.room.room_banned));
     }
+    if (kind === 'friend') {
+      /* 4543: frisch Mutual + nicht blockiert, sonst kein Voice. */
+      return !!(state.friend && state.friend.user &&
+        String(state.friend.user.id) === String(id) &&
+        (isMutualFriend(id) || state.friend.serverThread) &&
+        !blockedIdSet()[String(id)]);
+    }
     return !!(state.match && String(state.match.match_id) === String(id) &&
       datingActive(state.datingProfile) &&
       !(state.match.user &&
@@ -8013,7 +8580,7 @@
       }));
   }
   function syncVoiceUi() {
-    ['room', 'match'].forEach(function (kind) {
+    ['room', 'match', 'friend'].forEach(function (kind) {
       var ui = voiceUi(kind);
       var recording = !!(state.voiceRecorder &&
         state.voiceRecordingTarget &&
@@ -8023,6 +8590,10 @@
       var roomBlocked = kind === 'room'
         ? !(state.room && isTrue(state.room.joined) &&
             !isTrue(state.room.room_banned))
+        : kind === 'friend'
+        ? !!(state.voicePending ||
+            (state.friend && !voiceTargetCurrent('friend',
+              state.friend.user.id)))
         : !!(state.voicePending ||
             (state.match && !voiceTargetCurrent('match',
               state.match.match_id)));
@@ -8075,7 +8646,7 @@
     if (state.voicePreviewData && state.voicePreviewData.previewUrl)
       URL.revokeObjectURL(state.voicePreviewData.previewUrl);
     state.voicePreviewData = null;
-    ['room', 'match'].forEach(function (k) {
+    ['room', 'match', 'friend'].forEach(function (k) {
       var audio = voiceUi(k).previewAudio;
       if (audio) { audio.pause(); audio.removeAttribute('src'); }
     });
@@ -8090,6 +8661,14 @@
         return;
       }
       targetId = state.room.id;
+    } else if (kind === 'friend') {
+      if (!state.friend || !voiceTargetCurrent('friend',
+          state.friend.user.id)) {
+        toast('Sprachnachrichten gehen nur mit gegenseitigen Freunden und nicht an blockierte Personen. Es wurde nichts aufgenommen.');
+        if (state.friend) friendGone();
+        return;
+      }
+      targetId = state.friend.user.id;
     } else {
       if (!state.match || !datingActive(state.datingProfile)) {
         toast('Match-Chats sind geschlossen – Dating ist nicht aktiv (Profil + Stadt nötig). Es wurde nichts aufgenommen.');
@@ -8110,6 +8689,8 @@
         typeof MediaRecorder === 'undefined') {
       toast(kind === 'room'
         ? 'Dein Gerät/Browser kann keine Sprachnachricht aufnehmen. In Chaträumen geht nur Sprachnachricht – Text ist deaktiviert.'
+        : kind === 'friend'
+        ? 'Dein Gerät/Browser kann keine Sprachnachricht aufnehmen. Mit Freunden geht nur Sprachnachricht – Text ist deaktiviert.'
         : 'Dein Gerät/Browser kann keine Sprachnachricht aufnehmen. Im Dating geht nur Sprachnachricht – Text ist deaktiviert.');
       return;
     }
@@ -8209,6 +8790,8 @@
         state.voicePending = false; syncVoiceUi();
         toast(kind === 'room'
           ? 'Mikrofon wurde abgelehnt oder ist nicht verfügbar. Ohne Sprachnachricht geht im Chatraum nichts – Text ist deaktiviert.'
+          : kind === 'friend'
+          ? 'Mikrofon wurde abgelehnt oder ist nicht verfügbar. Ohne Sprachnachricht geht mit Freunden nichts – Text ist deaktiviert.'
           : 'Mikrofon wurde abgelehnt oder ist nicht verfügbar. Ohne Sprachnachricht geht im Dating nichts – Text ist deaktiviert.');
       });
   }
@@ -8228,6 +8811,8 @@
       /* 4447: Block/Bann/Match-Ende – nichts senden, ehrlich sagen. */
       toast(kind === 'room'
         ? 'In diesem Raum kannst du gerade keine Sprachnachricht senden (kein Teilnehmer oder gesperrt). Es wurde nichts gesendet.'
+        : kind === 'friend'
+        ? 'Dieser Freunde-Chat ist nicht mehr verfügbar (keine gegenseitigen Freunde mehr oder blockiert). Es wurde nichts gesendet.'
         : 'Dieser Match-Chat ist nicht mehr verfügbar. Es wurde nichts gesendet.');
       return;
     }
@@ -8240,7 +8825,12 @@
       return blobToBase64(preview.blob).then(function (b64) {
         /* 4348: Raum flach {audio_base64,mime,duration_ms,
            client_msg_id}, Match wie bisher verschachtelt. */
-        return kind === 'room'
+        return kind === 'friend'
+          ? api('/chat-rooms/friend-voice', { method: 'POST', body: {
+              user_id: targetId, client_msg_id: preview.clientMsgId,
+              audio: { mime: preview.mime, data_base64: b64,
+                       duration_ms: preview.durationMs } } })
+          : kind === 'room'
           ? api('/chat-rooms/' + encodeURIComponent(targetId) + '/voice',
               { method: 'POST', body: {
                 audio_base64: b64, mime: preview.mime,
@@ -8276,6 +8866,28 @@
           renderMessages(true);
           return loadMessages(false).catch(function () {});
         }
+        if (kind === 'friend') {
+          if (!vm && isTrue(data.deleted) &&
+              validId(data.id) != null) {
+            discardVoicePreview('friend');
+            toast('Diese Sprachnachricht war schon gesendet und wurde gelöscht.');
+            return loadFriendMessages(false).catch(function () {});
+          }
+          var recvId = vm && (vm.receiver_id != null ? vm.receiver_id
+            : vm.user_id != null ? vm.user_id : vm.target_user_id);
+          if (!vm || validId(vm.id) == null ||
+              conflictingIds([data && data.id, data && data.voice_id,
+                vm.id, vm.voice_id]) ||
+              (recvId != null && String(recvId) !== String(targetId)) ||
+              (data.id != null && String(data.id) !== String(vm.id)))
+            throw actionMismatchError();
+          discardVoicePreview('friend');
+          toast(isTrue(data.duplicate)
+            ? 'Sprachnachricht war schon gesendet.'
+            : '🎙️ Sprachnachricht gesendet.');
+          state.friendNearBottom = true;
+          return loadFriendMessages(false).catch(function () {});
+        }
         if (!vm || validId(vm.id) == null ||
             String(vm.match_id) !== String(targetId) ||
             (data.id != null && String(data.id) !== String(vm.id)))
@@ -8290,7 +8902,9 @@
     }).then(syncVoiceUi, function (e) {
       syncVoiceUi();
       /* Vorschau bleibt für Retry (gleiche client_msg_id). */
-      if (kind === 'match' && (e.status === 403 || e.status === 404))
+      if (kind === 'friend' && (e.status === 403 || e.status === 404))
+        friendGone(e.message);
+      else if (kind === 'match' && (e.status === 403 || e.status === 404))
         matchGone(e.message);
       else if (kind === 'room' &&
           (e.code === 'not_member' || e.code === 'room_banned' ||
@@ -8347,7 +8961,7 @@
       });
   }
   /* 4350: Voice-Leisten Raum + Dating gleich verdrahtet. */
-  ['room', 'match'].forEach(function (kind) {
+  ['room', 'match', 'friend'].forEach(function (kind) {
     var ui = voiceUi(kind);
     bindVoiceAudio(ui.previewAudio); /* 4446 */
     if (ui.record) ui.record.addEventListener('click', function () {
@@ -8366,6 +8980,33 @@
     if (ui.send) ui.send.addEventListener('click', function () {
       sendVoiceMessage(kind);
     });
+  });
+  $('flvc-friend-back').addEventListener('click', function () {
+    closeFriendVoice();
+    showTab('friends');
+  });
+  $('flvc-friend-menu-open').addEventListener('click', function () {
+    if (!state.friend || !state.friend.user) return;
+    var conv = state.friend;
+    var list = $('flvc-action-list');
+    list.replaceChildren();
+    $('flvc-action-title').textContent = nameOf(conv.user);
+    list.appendChild(actionButton('🚩 Melden',
+      'Geht an die Flivanto-Moderation / den Admin.', false, function () {
+      openReport({ kind: 'friend', userId: conv.user.id,
+        name: nameOf(conv.user) });
+    }));
+    list.appendChild(actionButton('⛔ Blockieren',
+      'Beendet Folgen und diesen Freunde-Chat.', true, function () {
+      closeSheets();
+      confirmAction('Person blockieren?',
+        '„' + nameOf(conv.user) + '“ wird blockiert. Folgen und dieser Freunde-Chat werden beendet.',
+        'Ja, blockieren', function () {
+          return blockPerson({ kind: 'friend',
+            userId: conv.user.id, name: nameOf(conv.user) });
+        });
+    }));
+    openSheet('action');
   });
   $('flvc-match-back').addEventListener('click', function () {
     closeMatch();
@@ -8527,6 +9168,12 @@
         closeMatch(true);
         if (matchWasOpen) showTab('inbox');
       }
+      if (state.friend && state.friend.user &&
+          syncedBlocked[String(state.friend.user.id)]) {
+        var friendWasOpen = els.friendView && !els.friendView.hidden;
+        closeFriendVoice();
+        if (friendWasOpen) showTab('friends');
+      }
     }).catch(function () {
       /* Blockliste nicht ladbar: mit lokalem Stand weiterzählen. */
     }).then(function () {
@@ -8571,6 +9218,7 @@
           updateInboxBadge();
         }
       });
+      loadFriendThreads(); /* 4549: Badge inkl. Freunde-Voice */
       var matchReadSeqAtBadges = state.matchReadSeq;
       loadDatingProfile().then(function (p) {
         if (!fresh() || inboxSeq !== state.inboxSeq) return;

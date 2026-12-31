@@ -9,7 +9,13 @@
 </head>
 <body>
 <!--
-  Flivanto Snapshot 90 / KI5 (4441–4450): Alles Sprachnachricht
+  Flivanto Snapshot 91 / KI5 (4541–4550): Freunde direkt nur
+  Sprachnachricht (4541-4546, Vertrag /chat-rooms/friend-voice*),
+  Stadt/grobe Entfernung nur Swipe-Karten (4547), kein Bild-/
+  EXIF-Upload in Chat/Freunde/Dating/Postfach (4548), Freunde-
+  Ungelesen nur aus Server-Feld (4549), Zurück Freunde-Chat
+  genau ein Schritt zu Freunde (4550). Alt-Text nur Verlauf.
+  Vorher Snapshot 90 / KI5 (4441–4450): Alles Sprachnachricht
   ausser Live/Spiele – Chatraeume/Freunde/Dating/Kommentare nur
   Voice, kein Textfeld wo Voice-only, Dating nur eigenes Profil
   + Stadt + grober Standort im Swipe, Koordinaten nie, Block/
@@ -127,7 +133,7 @@
     <header class="flvc-top">
       <div class="flvc-logo">🔥 Flivanto</div>
       <h1 class="flvc-h1">Freunde</h1>
-      <p class="flvc-sub">Freunde sind Personen, denen ihr gegenseitig folgt. Mit Freunden geht nur Sprachnachricht – in Chaträumen oder nach einem Dating-Match. Einen Text-Chat mit Freunden gibt es nicht.</p>
+      <p class="flvc-sub">Freunde sind Personen, denen ihr gegenseitig folgt. Mit Freunden geht direkt nur Sprachnachricht – tippe bei einem Freund auf 🎙️ Voice. Einen Text-Chat, Emoji- oder Bild-Senden gibt es nicht.</p>
       <!-- Snapshot 64 (1821): Freunde leicht einladen. Der Link führt
            nur zur Flivanto-Startseite (Registrierung/Anmeldung) –
            kein Referral-Code, keine Belohnung, kein automatischer
@@ -173,7 +179,7 @@
     <header class="flvc-top">
       <div class="flvc-logo">🔥 Flivanto</div>
       <h1 class="flvc-h1">Postfach</h1>
-      <p class="flvc-sub">Deine Match-Chats (nur Sprachnachricht) und Aktivitäten inkl. Sprachnachricht-Kommentare. Ohne aktives Dating-Profil mit Stadt bleibt der Nachrichtenbereich ehrlich geschlossen.</p>
+      <p class="flvc-sub">Deine Freunde- und Match-Chats (nur Sprachnachricht) und Aktivitäten inkl. Sprachnachricht-Kommentare. Ohne aktives Dating-Profil mit Stadt bleiben nur Match-Chats ehrlich geschlossen – Freunde-Voice geht unabhängig davon.</p>
       <label class="flvc-sr" for="flvc-inbox-search">Chats suchen</label>
       <div class="flvc-search-wrap">
         <input id="flvc-inbox-search" class="flvc-search" type="search" enterkeyhint="search"
@@ -221,6 +227,41 @@
         <span id="flvc-voice-preview-info" class="flvc-voice-timer"></span>
         <button type="button" id="flvc-voice-send" class="flvc-btn primary">Senden</button>
         <button type="button" id="flvc-voice-discard" class="flvc-btn ghost">Löschen</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== Freunde-Chat (1:1, nur gegenseitige Freunde, nur Voice) ===== -->
+  <section id="flvc-friend-view" class="flvc-view flvc-chatview" aria-label="Freunde-Chat" hidden>
+    <header class="flvc-chat-head">
+      <button type="button" id="flvc-friend-back" class="flvc-icon" aria-label="Zurück zu Freunde">‹</button>
+      <span id="flvc-friend-ava" class="flvc-match-ava"></span>
+      <div class="flvc-chat-title">
+        <h2 id="flvc-friend-name">Freund</h2>
+        <p id="flvc-friend-meta">Ihr seid Freunde 🤝</p>
+      </div>
+      <button type="button" id="flvc-friend-menu-open" class="flvc-icon" aria-haspopup="dialog"
+              aria-controls="flvc-action-sheet" aria-label="Chat-Menü öffnen">⋯</button>
+    </header>
+    <p id="flvc-friend-status" class="flvc-status" role="status" aria-live="polite" hidden></p>
+    <div id="flvc-friend-messages" class="flvc-messages" role="log" aria-live="polite"
+         aria-label="Sprachnachrichten mit deinem Freund"></div>
+    <button type="button" id="flvc-friend-jump" class="flvc-jump" hidden>↓ Neue Nachrichten</button>
+    <!-- Freunde nur Sprachnachricht: kein Textfeld, kein Emoji, kein Bild. -->
+    <div class="flvc-voice-bar" aria-label="Sprachnachricht aufnehmen">
+      <p class="flvc-voice-note">🎙️ Mit Freunden geht nur Sprachnachricht – kein Text, kein Emoji, kein Bild.</p>
+      <div class="flvc-voice-row">
+        <button type="button" id="flvc-friend-voice-record" class="flvc-btn primary">🎙️ Aufnehmen</button>
+        <span id="flvc-friend-voice-timer" class="flvc-voice-timer" role="timer"
+              aria-live="polite" hidden>0:00 / 2:00</span>
+        <button type="button" id="flvc-friend-voice-cancel" class="flvc-btn ghost" hidden>Verwerfen</button>
+      </div>
+      <div id="flvc-friend-voice-preview" class="flvc-voice-preview" hidden>
+        <audio id="flvc-friend-voice-preview-audio" controls preload="metadata"
+               aria-label="Aufgenommene Sprachnachricht anhören"></audio>
+        <span id="flvc-friend-voice-preview-info" class="flvc-voice-timer"></span>
+        <button type="button" id="flvc-friend-voice-send" class="flvc-btn primary">Senden</button>
+        <button type="button" id="flvc-friend-voice-discard" class="flvc-btn ghost">Löschen</button>
       </div>
     </div>
   </section>
