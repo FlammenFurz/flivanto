@@ -656,10 +656,26 @@ async function listDrafts(){show('draftsView');
    (auch keine Reste/Routen/Cache-Hinweise), kein Upload/
    keine Beispielvideos, kein Text-Kommentar-Senden hier
    (ausserhalb Live/Spiele nur Sprachnachricht), toter Code
-   entfernt (ytParseStart, openArea). Regeln unveraendert. */
+   entfernt (ytParseStart, openArea). Regeln unveraendert.
+   Snapshot 90 (4491-4500, KI10): keine Vorlagen/Filter/Effekte/
+   Gesichtsfilter bei YouTube (Kamera-Edit-Regler wirken nur auf
+   die eigene Aufnahme), kein Upload/keine Beispielvideos (auch
+   Datei-Einfuegen geblockt), Links in jeder Schreibweise intern
+   (Vollbreite/ideografischer Punkt, Bare-Host mit Port,
+   watch;v=, App-Schema youtube://ID bzw. vnd.youtube:ID,
+   Deep-Link genauso), Mini-Player ohne Doppelton (Ack-Fallback
+   fragt erst die Shell, statt blind lokal daneben zu starten;
+   ein Start in einem anderen Browser-Tab stoppt hier),
+   Suche ohne YOUTUBE_API_KEY ehrlich (Link/Merken geht),
+   Kommentare nur per Sprachnachricht (kein Text-Kommentar
+   unter YouTube-Videos). Regeln unveraendert. */
 const YT_CATS=[['🎵 Musik','Musik Hits'],['🔥 Hardtekk','Hardtekk Mix'],['🎮 Gaming','Gaming'],['🔴 Live','Live-Streams'],['😄 Comedy','Comedy'],['🎙 Podcasts','Podcasts'],['📰 Nachrichten','Nachrichten heute'],['🎬 Doku','Dokumentation']];
 let ytCurrent=null,ytShowAll=false,ytSearchSeq=0,ytLoadSeq=0,ytLoadPending=false,ytPlayingId=null,ytPlayingStart=null,ytMiniActive=false,ytMiniPaused=false,ytMiniUnknown=false,ytAckTimer=null,ytMiniTitle='',ytLocalReady=false,ytExplicitJump=null; // 69/70: Ready, Sprung, unbekannter Mini-Zustand
 let ytStopGen=0; // 82 (3644): Stopp/Live seit dem Einfuegen = kein Auto-Start mehr
+let ytAckOtherId=null; // 90 (4495): Shell meldete waehrend der Uebernahme ein anderes laufendes Mini-Video
+const ytTabId=Math.random().toString(36).slice(2)+Date.now().toString(36); // 90 (4496)
+function ytAnnounceTabPlay(id){try{localStorage.setItem('flivantoYoutubeTabPlay',
+ JSON.stringify({tab:ytTabId,id:id,at:Date.now()}))}catch(e){}}
 // Snapshot 53 (KI6): ytCurrentChecked nur nach Server-Pruefung true.
 // Ein aus localStorage wiederhergestelltes Video ist ungeprueft und
 // wird vor dem Abspielen erneut geprueft (fail-closed, Moderation
@@ -924,7 +940,11 @@ function ytMiniStateFromShell(d){const id=d&&d.videoId;
  // die Shell aber genau das gerade gestartete Video, ist das die
  // Bestaetigung - vorher wurde sie ignoriert und der Ack-Timer
  // legte 700 ms spaeter einen lokalen Embed daneben (Doppelton).
- if(ytAckTimer&&!(id&&id===ytPlayingId))return; // 83 (3746): auch Ende desselben Videos gilt
+ if(ytAckTimer&&!(id&&id===ytPlayingId)){
+  /* 90 (4495): laeuft in der Shell ein anderes Video, darf der
+     Ack-Fallback kein lokales Embed daneben starten (Doppelton). */
+  if(/^[A-Za-z0-9_-]{11}$/.test(id||'')&&!d.ended&&d.error!==true)ytAckOtherId=id;
+  return} // 83 (3746): auch Ende desselben Videos gilt
  /* 84 (3843): Shell meldet ein hier schon gesperrtes Video
     (Mini war dieser Seite noch unbekannt, als die Sperre
     kam) - nicht uebernehmen/startbereit machen, gezielt
@@ -1144,6 +1164,17 @@ function ytParseStartInfo(u){
  let raw=h[1];try{raw=decodeURIComponent(h[1])}catch(e){}
  if(ytStartExplicit(raw))explicit=true;
  return{start:ytStartValue(raw),explicit}}
+/* 90 (4493/4499): eine Normalisierung fuer jede Link-
+   Schreibweise, von Link-/Suchfeld, Ergebnisse-/Ablehnungs-
+   Erkennung und Deep-Link gemeinsam benutzt: Vollbreite
+   (NFKC: ｙｏｕｔｕｂｅ．ｃｏｍ／…), ideografischer Punkt
+   (youtube。com) und Backslash statt Schraegstrich. Nur die
+   Schreibweise wird gleichgezogen, Host/ID pruefen die
+   Aufrufer danach unveraendert streng. */
+function ytLinkNorm(v){return String(v||'').normalize('NFKC')
+ .replace(/[\u3002\uff61\u2024]/g,'.')
+ .replace(/((?:[A-Za-z0-9-]+\.)*(?:youtube(?:-nocookie)?\.com|youtubekids\.com|youtu\.be))\.?\\/gi,'$1/')
+ .replace(/(https?:)\\\\/gi,'$1//')}
 function ytParseLink(raw,depth){if(!raw||depth>4)return null;
  // Snapshot 58 (1247): aus HTML kopierte Links (&amp;) wieder lesbar.
  // 86 (4091-4093): jede Schreibweise - www./Subdomain vor youtu.be,
@@ -1152,15 +1183,23 @@ function ytParseLink(raw,depth){if(!raw||depth>4)return null;
  // (Google/Facebook-Redirect mit kodiertem YouTube-Ziel). Nur die
  // Video-ID wird in Flivanto geoeffnet, nie auf den Wrapper/Host
  // navigiert; Fremd-Domains fallen weiter durch die Host-Pruefung.
- const t=String(raw).trim().slice(0,4000).replace(/&amp;/gi,'&')
-  .replace(/[\u200b-\u200f\ufeff\u2060]/g,'')
-  .replace(/((?:[A-Za-z0-9-]+\.)*(?:youtube(?:-nocookie)?\.com|youtubekids\.com|youtu\.be))\.?\\/gi,'$1/')
-  .replace(/(https?:)\\\\/gi,'$1//');if(!t)return null; // 85 (3944): Zero-Width
+ const t=ytLinkNorm(String(raw).trim().slice(0,4000).replace(/&amp;/gi,'&')
+  .replace(/[\u200b-\u200f\ufeff\u2060]/g,''));if(!t)return null; // 85 (3944): Zero-Width
  if(/^[A-Za-z0-9_-]{11}$/.test(t))return{id:t,start:0};
+ /* 90 (4493): App-Schema aus geteilten Links (youtube://ID,
+    youtube://watch?v=ID, vnd.youtube:ID) oeffnet intern -
+    nur die ID wird geprueft/eingebettet, nie die App geoeffnet.
+    youtube://www.youtube.com/… faellt hier durch (keine ID
+    direkt hinter dem Schema) und geht den normalen Weg. */
+ const app=t.match(/(?:^|[\s(<\[])(?:vnd\.)?youtube:(?:\/\/)?(?:watch\?v=|watch\/|shorts\/|live\/|embed\/)?([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])/i);
+ if(app){const rest=t.slice(app.index+app[0].length);
+  const tm=rest.match(/^[?&#;](?:t|start)=([^&\s#;]+)/i);
+  let rawT=tm?tm[1]:'';try{rawT=decodeURIComponent(rawT)}catch(e){}
+  return{id:app[1],start:ytStartValue(rawT),explicitStart:ytStartExplicit(rawT)}}
  const found=[];let m;
  const urlRe=/https?:\/\/[^\s<>"'()\[\]]+/gi;
  while((m=urlRe.exec(t)))found.push([m.index,m[0]]);
- const bareRe=/(?<![A-Za-z0-9.-])(?:(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com|youtubekids\.com|youtu\.be))\.?\/[^\s<>"'()\[\]]+/gi;
+ const bareRe=/(?<![A-Za-z0-9.-])(?:(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com|youtubekids\.com|youtu\.be))\.?(?::\d{1,5})?\/[^\s<>"'()\[\]]+/gi; // 90 (4493): Bare-Host mit Port
  while((m=bareRe.exec(t)))found.push([m.index,m[0]]);
  found.sort((a,b)=>a[0]-b[0]);
  const candidates=found.map(x=>x[1]);
@@ -1178,13 +1217,18 @@ function ytParseLink(raw,depth){if(!raw||depth>4)return null;
  const segId=(segs,i)=>segs[i]!=null?idPrefix(decSeg(segs[i])):null;
  for(let cand of candidates){
   cand=cand.replace(/[)\].,!?…}»]+$/,'');
-  if(/^((?:[A-Za-z0-9-]+\.)*(youtube\.com|youtube-nocookie\.com|youtubekids\.com|youtu\.be))\.?\//i.test(cand))cand='https://'+cand;
+  if(/^((?:[A-Za-z0-9-]+\.)*(youtube\.com|youtube-nocookie\.com|youtubekids\.com|youtu\.be))\.?(?::\d{1,5})?\//i.test(cand))cand='https://'+cand; // 90 (4493)
   let u;try{u=new URL(cand)}catch(e){continue}
   const host=u.hostname.toLowerCase().replace(/\.$/,'');let id=null;
   const path=u.pathname.toLowerCase();
   const segs=u.pathname.split('/').filter(Boolean);
   const seg0=(segs[0]||'').toLowerCase();
-  if(/(^|\.)youtu\.be$/.test(host)){
+  /* 90 (4493): watch;v=ID (Semikolon-Schreibweise) - ID aus dem
+     Original-Segment (Gross-/Kleinschreibung zaehlt). */
+  const semiV=(segs[0]||'').match(/^watch;[\w-]*v=([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])/i);
+  if(semiV&&(/(^|\.)youtu\.be$/.test(host)||/(^|\.)youtube\.com$/.test(host)
+   ||/(^|\.)youtube-nocookie\.com$/.test(host)||/(^|\.)youtubekids\.com$/.test(host)))id=semiV[1];
+  else if(/(^|\.)youtu\.be$/.test(host)){
    id=segId(segs,0);if(id==='videoseries'||id==='live_stream')id=null;
    if(!id&&['shorts','live','embed','v','e','watch','video','videos'].includes(seg0))
     id=segId(segs,1);
@@ -1234,11 +1278,10 @@ function ytCanonical(id,start){const s=Math.min(Math.max(0,Math.floor(+start||0)
 // sind etwas anderes und brauchen einen anderen naechsten Schritt).
 // 69 (2341): Ergebnisse-Link -> Suchbegriff fuer die Suche IN
 // Flivanto (Link- und Suchfeld), nie extern oeffnen.
-function ytResultsQuery(raw,depth){let t=String(raw||'');
+function ytResultsQuery(raw,depth){let t=ytLinkNorm(raw); // 90 (4493/4499)
  /* 86 (4095): Ergebnisse-Link auch kodiert/Wrapper/Backslash -
     Begriff wird in Flivanto gesucht, nie extern geoeffnet. */
- t=t.replace(/((?:[A-Za-z0-9-]+\.)*(?:youtube(?:-nocookie)?\.com|youtubekids\.com|youtu\.be))\.?\\/gi,'$1/');
- if(!/(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com|youtubekids\.com)\.?\/results[?#]/i.test(t)){
+ if(!/(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com|youtubekids\.com)\.?(?::\d{1,5})?\/results[?#]/i.test(t)){
   if((depth||0)<3&&/%(?:2f|3a|3f|3d|25)/i.test(t)){
    try{const dec=decodeURIComponent(t);
     if(dec!==t)return ytResultsQuery(dec,(depth||0)+1)}catch(e){}}
@@ -1248,8 +1291,7 @@ function ytResultsQuery(raw,depth){let t=String(raw||'');
  // Teil des Suchbegriffs (sonst Suche nach „hardtekk)“).
  let q=qm[1].replace(/[)\]}»]+$/,'').replace(/\+/g,' ');try{q=decodeURIComponent(q)}catch(e){}
  q=ytSlice(ytCleanMeta(q,120),120);return q||null} // 84 (3848) + 85 (3943/3944)
-function ytRejectLink(raw){const t=String(raw||'')
- .replace(/((?:[A-Za-z0-9-]+\.)*(?:youtube(?:-nocookie)?\.com|youtubekids\.com|youtu\.be))\.?\\/gi,'$1/'); // 86 (4095)
+function ytRejectLink(raw){const t=ytLinkNorm(raw); // 86 (4095) + 90 (4499)
  const msg=/(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com|youtubekids\.com)\.?\/(?:clip|post)\//i.test(t)
   ?'Das ist ein Clip-/Beitrag-Link ohne einzelnes Video – bitte den Link zu einem einzelnen Video einfügen (youtu.be/… oder youtube.com/watch?v=…).'
   :/(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com|youtubekids\.com)\.?\/(?:(?:@[^/\s]+|channel\/[^/\s]+|c\/[^/\s]+|user\/[^/\s]+)\/live|embed\/live_stream)(?:[/?#.]|$)/i.test(t) // 75 (2941) + 82 (3646): auch /user//c/
@@ -1264,7 +1306,7 @@ function ytRejectLink(raw){const t=String(raw||'')
   ?'Die Video-ID in diesem Link ist ungültig (11 Zeichen) – bitte den Link zu einem einzelnen Video einfügen (youtu.be/… oder youtube.com/watch?v=…).'
   :/(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com|youtubekids\.com)\.?\/(?:playlist(?:[/?#]|$)|embed\/videoseries(?:[/?#]|$)|watch\?[^\s]*\blist=)/i.test(t) // 75 (2941)
   ?'Das ist ein Playlist-Link – bitte einen einzelnen Video-Link einfügen (youtu.be/… oder youtube.com/watch?v=…).'
-  :/(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com|youtubekids\.com)\.?\/(?:results\?|feed\/|trending|subscriptions|history|library)/i.test(t)
+  :/(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com|youtubekids\.com)\.?\/(?:results\?|feed\/|trending|subscriptions|history|library|hashtag\/)/i.test(t) // 90 (4493): Hashtag-Seite ehrlich als Uebersicht
   ?'Das ist eine YouTube-Übersichts-/Suchseite – Suchbegriff unten in Flivanto eingeben oder einen einzelnen Video-Link einfügen.'
   :/(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com|youtubekids\.com)\.?\/(?:live|shorts)(?:[/?#.]|$)/i.test(t)
   ?'Das ist eine Live-/Shorts-Übersicht ohne einzelnes Video – bitte den Link zu einem einzelnen Video einfügen.'
@@ -1298,12 +1340,14 @@ function ytDeepVideoFromUrl(u){
  const segs=u.pathname.split('/').filter(Boolean);
  const host=u.hostname.toLowerCase().replace(/\.+$/,''); // 88 (4282)
  const seg0=(segs[0]||'').toLowerCase(),path=u.pathname.toLowerCase();
+ const semiV=(segs[0]||'').match(/^watch;[\w-]*v=([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])/i); // 90 (4494)
  const hashV=(()=>{for(let part of String(u.hash||'').replace(/^#/,'').split(/[&;]/)){
   if(part.includes('?'))part=part.slice(part.lastIndexOf('?')+1); /* 87 (4183) */
   const eq=part.indexOf('=');if(eq>0&&part.slice(0,eq).toLowerCase()==='v')
    return decSeg(part.slice(eq+1))}return null})();
- let id=null;
- if(/(^|\.)youtu\.be$/.test(host)){
+ let id=semiV?semiV[1]:null;
+ if(id){}
+ else if(/(^|\.)youtu\.be$/.test(host)){
   id=idOk(decSeg(segs[0]));
   if(!id&&['shorts','live','embed','v','e','watch','video','videos'].includes(seg0))
    id=idOk(decSeg(segs[1]));
@@ -1342,6 +1386,7 @@ function ytParseDeepLink(h){
  if(!p)return ytDeepInvalid();
  if(p[1].toLowerCase()==='v'){
   let vid=p[2];try{vid=decodeURIComponent(vid)}catch(e){}
+  vid=ytLinkNorm(vid); // 90 (4494): Vollbreite-ID
   return /^[A-Za-z0-9_-]{11}$/.test(vid)
    ?{kind:'video',id:vid,start:startOverride?startOverride.start:0,
      explicitStart:!!startOverride}
@@ -1350,17 +1395,23 @@ function ytParseDeepLink(h){
  for(let i=0;i<3;i++){let d;try{d=decodeURIComponent(decoded)}catch(e){break}
   if(d===decoded)break;decoded=d;
   if(/^https?:\/\//i.test(decoded)||/^(?:[A-Za-z0-9-]+\.)*(?:youtube(?:-nocookie)?\.com|youtubekids\.com|youtu\.be)\.?[\\/]/i.test(decoded))break}
- decoded=decoded.trim()
-  .replace(/((?:[A-Za-z0-9-]+\.)*(?:youtube(?:-nocookie)?\.com|youtubekids\.com|youtu\.be))\.?\\/gi,'$1/');
+ decoded=ytLinkNorm(decoded.trim()); // 90 (4494/4499)
  if(/^[A-Za-z0-9_-]{11}$/.test(decoded))
   return{kind:'video',id:decoded,start:startOverride?startOverride.start:0,
    explicitStart:!!startOverride};
+ /* 90 (4494): App-Schema aus dem Profil oeffnet intern statt
+    „kein echter Link“ - nur die ID, nach Server-Pruefung. */
+ const appDeep=decoded.match(/^(?:vnd\.)?youtube:(?:\/\/)?(?:watch\?v=|watch\/|shorts\/|live\/|embed\/)?([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])(?:[?&#;](?:t|start)=([^&\s#;]+))?$/i);
+ if(appDeep){let rawT=appDeep[2]||'';try{rawT=decodeURIComponent(rawT)}catch(e){}
+  return{kind:'video',id:appDeep[1],
+   start:startOverride?startOverride.start:ytStartValue(rawT),
+   explicitStart:!!startOverride||ytStartExplicit(rawT)}}
  if(!decoded||decoded.length>2048||/[\s\u0000-\u001f\u007f]/.test(decoded))
   return ytDeepInvalid();
  if(/^\/\/(?:[A-Za-z0-9-]+\.)*(?:youtube(?:-nocookie)?\.com|youtubekids\.com|youtu\.be)\.?\//i.test(decoded))
   decoded='https:'+decoded; /* 87 (4185): //youtube.com/… aus Profil */
- else if(/^(?:[A-Za-z0-9-]+\.)*(?:youtube(?:-nocookie)?\.com|youtubekids\.com|youtu\.be)\.?\//i.test(decoded))
-  decoded='https://'+decoded;
+ else if(/^(?:[A-Za-z0-9-]+\.)*(?:youtube(?:-nocookie)?\.com|youtubekids\.com|youtu\.be)\.?(?::\d{1,5})?\//i.test(decoded))
+  decoded='https://'+decoded; // 90 (4494): Bare-Host mit Port
  let u;try{u=new URL(decoded)}catch(e){return ytDeepInvalid()}
  if(!/^https?:$/.test(u.protocol)||u.username||u.password||u.port
   ||!ytDeepHostOk(u.hostname))
@@ -1731,6 +1782,18 @@ addEventListener('message',e=>{
   toast('Video zu Ende – rotes Play-Zeichen startet wieder.')}
  else if(st===2){ytMiniPaused=true;ytMiniUnknown=false;ytSyncPlayUi()}
  else if(st===1){ytMiniPaused=false;ytMiniUnknown=false;ytSyncPlayUi()}});
+/* 90 (4496): Start in einem anderen Browser-Tab stoppt hier
+   (Mini-Player/lokaler Embed), sonst Doppelton aus zwei Tabs.
+   Nur ein echter Start meldet sich; der Stopp meldet nichts
+   zurueck (keine Schleife). Reiterwechsel in derselben App
+   ist kein Tab-Wechsel und laeuft weiter wie bisher. */
+addEventListener('storage',e=>{
+ if(!e||e.key!=='flivantoYoutubeTabPlay'||!e.newValue)return;
+ let d;try{d=JSON.parse(e.newValue)}catch(err){return}
+ if(!d||d.tab===ytTabId||!/^[A-Za-z0-9_-]{11}$/.test(d.id||''))return;
+ if(ytPlayingId||ytAckTimer||$('#ytPlayer iframe')){
+  stopYoutube('stop');
+  toast('YouTube läuft in einem anderen Tab – hier gestoppt, kein Doppelton.')}});
 function ytPlay(){
  /* 78 (3243): Kein YT-Start in Aufnahme/Entwurf-Wiedergabe
     hinein (Pruefung kann fertig werden, nachdem der Nutzer
@@ -1740,6 +1803,11 @@ function ytPlay(){
  if(ownBusy){const msg=ownBusy+' läuft – YouTube startet erst danach. '
    +'Rotes Play-Zeichen danach tippen, kein Doppelton.';
   ytNotice(msg,'info');toast(msg);return}
+ /* 90 (4496): auch „laeuft schon“-Tipp meldet sich an andere
+    Tabs - lief dort inzwischen ein anderes Video, stoppt es
+    dort statt Doppelton aus zwei Tabs. */
+ if(ytPlayingId&&(ytMiniActive||ytAckTimer||$('#ytPlayer iframe')))
+  ytAnnounceTabPlay(ytPlayingId);
  // 69 (2350): pausierter Mini ohne geladenes Video startet hier
  // weiter (gleiches Video an die Shell, Position bleibt) statt
  // nur auf den Mini-Knopf unten zu verweisen.
@@ -1747,7 +1815,7 @@ function ytPlay(){
   const resumeId=ytPlayingId;
   try{parent.postMessage({type:'flivanto:yt-play',videoId:resumeId,
    title:ytCleanMeta(ytMiniTitle,200)||'YouTube-Video',start:0},location.origin)}catch(e){} // 84 (3848) + 85 (3943)
-  ytMiniPaused=false;ytMiniUnknown=false;ytSyncPlayUi();
+  ytMiniPaused=false;ytMiniUnknown=false;ytSyncPlayUi();ytAnnounceTabPlay(resumeId); // 90 (4496)
   // 70 (2450): ohne Shell-Ack nicht ewig „laeuft“ behaupten -
   // Zustand ehrlich unbekannt + frisch bei der Shell abfragen.
   clearTimeout(ytAckTimer);
@@ -1797,6 +1865,7 @@ function ytPlay(){
    :(ytMiniPaused?'Pausiert hier in Flivanto – ins Video tippen zum Weiterlaufen.'
     :'Läuft schon hier in Flivanto.'));
  ytPlayingId=playId;ytPlayingStart=ytCurrent.start||0;ytMiniPaused=false;ytMiniUnknown=false;ytMiniActive=false;ytMiniTitle=ytCurrent.title||'';ytPersist();
+ ytAckOtherId=null;ytAnnounceTabPlay(playId); // 90 (4495/4496)
  if(parent===window){ytMiniActive=false;ytEmbedLocal();ytSyncPlayUi();return}
  // In der App spielt der Mini-Player der Shell (bleibt beim
  // Reiterwechsel bestehen). Hier kein zweites Embed = kein
@@ -1804,9 +1873,19 @@ function ytPlay(){
  ytShowThumb();ytNotifyPlay();ytSyncPlayUi();
  const noticeGen=ytNotice.gen||0; // 83 (3742): neueren Hinweis nicht ueberschreiben
  clearTimeout(ytAckTimer);
- ytAckTimer=setTimeout(()=>{ytAckTimer=null;
+ /* 90 (4495): Ack-Fallback zweistufig - erst die Shell fragen,
+    ob sie doch uebernommen hat (Ack nur verloren/verzoegert),
+    statt nach 700 ms blind ein lokales Embed neben den
+    laufenden Mini-Player zu setzen (Doppelton). Antwortet die
+    Shell mit diesem Video, raeumt ytMiniStateFromShell den
+    Timer ab; antwortet sie „kein Mini“, startet Stufe 2 hier;
+    laeuft ein anderes Mini-Video, startet hier nichts. */
+ ytAckTimer=setTimeout(()=>{
+  if(ytPlayingId!==playId||ytMiniActive){ytAckTimer=null;return}
+  try{parent.postMessage({type:'flivanto:yt-query'},location.origin)}catch(e){}
+  ytAckTimer=setTimeout(()=>{ytAckTimer=null;
   if(ytPlayingId!==playId||ytMiniActive)return;
-  if(ytCurrent&&ytCurrent.id===playId&&currentView==='hubView'&&!document.hidden){
+  if(ytCurrent&&ytCurrent.id===playId&&currentView==='hubView'&&!document.hidden&&!ytAckOtherId){
    // Shell hat nicht uebernommen (alte Version/kein Mini-Player):
    // ehrlich hier abspielen statt stumm stehen zu bleiben.
    // 79 (3347): aber nie unsichtbar hinter Kamera-/Edit-Ansicht
@@ -1823,7 +1902,7 @@ function ytPlay(){
      erreichbar. Kein unsichtbarer Embed (79 bleibt). */
    ytMiniUnknown=true;ytMiniPaused=false;ytSyncPlayUi();
    try{parent.postMessage({type:'flivanto:yt-query'},location.origin)}catch(e){}
-   ytNoticeFresh(noticeGen,'Mini-Player nicht verfügbar – Bestätigung fehlt noch. Rotes Play-Zeichen startet hier in Flivanto, Stopp beendet.','info')}},700)}
+   ytNoticeFresh(noticeGen,'Mini-Player nicht verfügbar – Bestätigung fehlt noch. Rotes Play-Zeichen startet hier in Flivanto, Stopp beendet.','info')}},700)},700)}
 function stopYoutube(reason){
  // Nur ausdruecklicher Stopp oder Live (anschauen/selbst starten
  // meldet die Shell bzw. openLive). Reiterwechsel, Kamera-/
@@ -2073,16 +2152,17 @@ async function ytOpenSearch(q){
  // Nur echter Link im Suchfeld oeffnet ein Video; ein 11-Zeichen-
  // Suchwort (z. B. 'hardtekkmix') bleibt eine Suche. Bare Video-ID
  // geht im Link-Feld oben.
- const asLink=(/youtube|youtu\.be/i.test(raw))?ytParseLink(raw):null;
+ const rawNorm=ytLinkNorm(raw); // 90 (4493): Vollbreite/App-Schema auch im Suchfeld
+ const asLink=(/youtube|youtu\.be/i.test(rawNorm))?ytParseLink(rawNorm):null;
  // 68 (2244): YouTube-Ergebnisse-Link sucht den Begriff ehrlich
  // in Flivanto (durch die Server-Moderation) statt ihn als
  // Kanal-/Playlist-Link abzuweisen.
- const resultsQ=!asLink?ytResultsQuery(raw):null; // 69: gemeinsamer Helfer
+ const resultsQ=!asLink?ytResultsQuery(rawNorm):null; // 69: gemeinsamer Helfer
  if(resultsQ){$('#ytSearchInput').value=resultsQ;return ytOpenSearch(resultsQ)}
- if(!asLink&&/(^|[\s/])((?:[A-Za-z0-9-]+\.)*(youtube\.com|youtube-nocookie\.com|youtubekids\.com|youtu\.be))[\\/]/i.test(raw)){ // 70 + 86 (4095)
+ if(!asLink&&/(^|[\s/])((?:[A-Za-z0-9-]+\.)*(youtube\.com|youtube-nocookie\.com|youtubekids\.com|youtu\.be))[\\/]/i.test(rawNorm)){ // 70 + 86 (4095)
   ytSyncPills(null);
   // 68: alte Treffer nicht unter dem abgelehnten Link stehen lassen
-  ytSearchSeq++;$('#ytSearchBtn').disabled=false;closeResLayer();$('#ytResults').innerHTML='';ytRejectLink(raw);
+  ytSearchSeq++;$('#ytSearchBtn').disabled=false;closeResLayer();$('#ytResults').innerHTML='';ytRejectLink(rawNorm);
   return} // Snapshot 59: kein Fokus-Klau (Tastatur sprang auf)
  if(asLink){ytSyncPills(null);ytSearchSeq++;$('#ytSearchBtn').disabled=false;$('#ytLinkInput').value=ytCanonical(asLink.id,asLink.start);closeResLayer();$('#ytResults').innerHTML='';
   ytLoadChecked(asLink.id,'','',true,asLink.start,!!asLink.explicitStart); // 69 + 80 (3441)
@@ -2154,7 +2234,8 @@ async function ytOpenSearch(q){
      ||'Konto gesperrt – YouTube ist gestoppt.','err')}
    return}
   if(!ytRespOk(r,j)){box.innerHTML='';
-   const noKey=j.code==='youtube_key_missing'||j.code==='youtube_key_invalid';
+   const noKey=['youtube_key_missing','youtube_key_invalid',
+    'youtube_not_configured','youtube_search_not_configured'].includes(j.code); // 90 (4497)
    ytNoticeFresh(flight.noticeGen,noKey
      ?(j.code==='youtube_key_invalid'
        ?'YouTube-Suche in Flivanto ist noch nicht freigeschaltet (Schlüssel wird geprüft). Link oben einfügen, ansehen und ♥ Merken geht schon.'
@@ -2564,6 +2645,12 @@ addEventListener('dragover',e=>{
   e.preventDefault();e.dataTransfer.dropEffect='none'}});
 addEventListener('drop',e=>{
  if(e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files.length){
+  e.preventDefault();
+  toast('Kein Upload in Flivanto – YouTube-Link oben einfügen, er öffnet sich hier.')}});
+/* 90 (4492): auch eine eingefuegte Datei (Strg+V) laedt nichts
+   hoch und oeffnet nichts - Text-/Link-Einfuegen bleibt. */
+addEventListener('paste',e=>{
+ if(e.clipboardData&&e.clipboardData.files&&e.clipboardData.files.length){
   e.preventDefault();
   toast('Kein Upload in Flivanto – YouTube-Link oben einfügen, er öffnet sich hier.')}});
 $('#soundBtn').onclick=()=>{const i=document.createElement('input');i.type='file';
