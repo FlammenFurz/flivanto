@@ -624,11 +624,14 @@ async function audit(env, actor, action, targetId, details = {}) {
   await run(env, 'INSERT INTO admin_audit(actor_id, action, target_user_id, details) VALUES(?1,?2,?3,?4)',
     actor.id, action, targetId ?? null, JSON.stringify(details));
 }
-function adminUserView(u) {
+function adminUserView(u, actor) {
   // Admin list: no email/city/birthdate/wallet sums of others by default.
+  // Snapshot 26: is_main_admin only for superadmins (like legacy), so a
+  // plain admin cannot single out the main admin from the user list.
   return {
     id: u.id, username: u.username, display_name: u.display_name, role: roleOf(u),
-    is_main_admin: isMainAdmin(u), is_banned: !!u.is_banned,
+    ...(actor && roleOf(actor) === 'superadmin' ? { is_main_admin: isMainAdmin(u) } : {}),
+    is_banned: !!u.is_banned,
     email_verified: !!u.email_verified_at, created_at: u.created_at,
   };
 }
@@ -801,10 +804,11 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
         return json(200, { ok: true, stats, email_verification: emailConfigured(env), real_money_topup_enabled: false });
       }
       if (path === '/api/admin/users' && method === 'GET') {
-        const q = `%${norm(url.searchParams.get('q') || '')}%`;
+        // Escape LIKE wildcards: q is a literal search, not a pattern.
+        const q = `%${norm(url.searchParams.get('q') || '').replace(/[%_\\]/g, '\\$&')}%`;
         const rows = await all(env,
-          `SELECT * FROM users WHERE username LIKE ?1 OR display_name LIKE ?1 ORDER BY id DESC LIMIT 100`, q);
-        return json(200, { ok: true, users: rows.map(adminUserView) });
+          `SELECT * FROM users WHERE username LIKE ?1 ESCAPE '\\' OR display_name LIKE ?1 ESCAPE '\\' ORDER BY id DESC LIMIT 100`, q);
+        return json(200, { ok: true, users: rows.map((u) => adminUserView(u, user)) });
       }
       if (path === '/api/admin/audit' && method === 'GET') {
         const rows = await all(env, 'SELECT * FROM admin_audit ORDER BY id DESC LIMIT 200');
@@ -850,7 +854,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
         }
         await audit(env, user, action, target.id, action === 'role' ? { role: body.role } : {});
         const fresh = await first(env, 'SELECT * FROM users WHERE id=?1', target.id);
-        return json(200, { ok: true, user: adminUserView(fresh) });
+        return json(200, { ok: true, user: adminUserView(fresh, user) });
       }
       return fail(404, 'not_found', 'Nicht gefunden.');
     }
