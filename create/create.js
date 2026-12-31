@@ -272,10 +272,18 @@ function ytNotice(msg,kind){const n=$('#ytNotice');if(!n)return;
  if(!msg){n.hidden=true;return}
  n.className='ytNotice'+(kind?' '+kind:'');$('#ytNoticeText').textContent=msg;n.hidden=false}
 function ytParseStart(u){const t=u.searchParams.get('t')||u.searchParams.get('start')||'';
+ // Snapshot 47: auch 't=1:30' / 't=1:02:03' (so schreiben Menschen
+ // Startzeiten oft) und absurd grosse Werte kappen statt sie als
+ // Start ans Embed zu geben (Video wuerde sonst nie starten).
+ const cap=v=>Number.isFinite(v)&&v>0?Math.min(Math.floor(v),12*3600):0;
+ const colon=String(t).match(/^(?:(\d{1,3}):)?([0-5]?\d):([0-5]\d)$/);
+ if(colon)return cap((+colon[1]||0)*3600+(+colon[2])*60+(+colon[3]));
  const m=String(t).match(/^(?:(\d+)h)?(?:(\d+)m)?(\d+)?s?$/);
- if(m&&(m[1]||m[2]||m[3]))return(+m[1]||0)*3600+(+m[2]||0)*60+(+m[3]||0);
- const h=String(u.hash||'').match(/t=(?:(\d+)h)?(?:(\d+)m)?(\d+)?s?/);
- return h?((+h[1]||0)*3600+(+h[2]||0)*60+(+h[3]||0)):0}
+ if(m&&(m[1]||m[2]||m[3]))return cap((+m[1]||0)*3600+(+m[2]||0)*60+(+m[3]||0));
+ const h=String(u.hash||'').match(/t=(?:(\d{1,3}):)?([0-5]?\d):([0-5]\d)|t=(?:(\d+)h)?(?:(\d+)m)?(\d+)?s?/);
+ if(!h)return 0;
+ return h[2]!==undefined?cap((+h[1]||0)*3600+(+h[2])*60+(+h[3]))
+  :cap((+h[4]||0)*3600+(+h[5]||0)*60+(+h[6]||0))}
 function ytParseLink(raw){if(!raw)return null;const t=String(raw).trim();if(!t)return null;
  if(/^[A-Za-z0-9_-]{11}$/.test(t))return{id:t,start:0};
  // Geteilter Text ("Schau mal: https://youtu.be/...") geht auch.
@@ -306,7 +314,16 @@ function ytParseLink(raw){if(!raw)return null;const t=String(raw).trim();if(!t)r
 function ytIdFromLink(raw){const p=ytParseLink(raw);return p?p.id:null}
 function ytCanonical(id){return 'https://youtu.be/'+id}
 function ytSaved(){try{const l=JSON.parse(localStorage.getItem('flivantoYoutubeSaved')||'[]');
- return Array.isArray(l)?l.filter(x=>x&&/^[A-Za-z0-9_-]{11}$/.test(x.id)):[]}catch(e){return[]}}
+ if(!Array.isArray(l))return[];
+ // Snapshot 47: doppelte IDs (z. B. alter/fehlerhafter Local-Stand)
+ // nur einmal zeigen und zaehlen, Titel/Kanal begrenzen, max. 200
+ // wie im Konto - sonst stimmt der Zaehler nicht und ein Tipp auf
+ // 'Gemerkt' wirkt wie ein zweites Video.
+ const seen=new Set(),out=[];
+ for(const x of l){if(!x||!/^[A-Za-z0-9_-]{11}$/.test(x.id)||seen.has(x.id))continue;
+  seen.add(x.id);out.push({...x,title:String(x.title||'').slice(0,200),
+   author:String(x.author||'').slice(0,120)});if(out.length>=200)break}
+ return out}catch(e){return[]}}
 function ytStore(l){try{localStorage.setItem('flivantoYoutubeSaved',JSON.stringify(l.slice(0,200)))}catch(e){}}
 function ytIsSaved(id){return ytSaved().some(x=>x.id===id)}
 function ytShowMeta(){const t=$('#ytTitle'),c=$('#ytChannel');
