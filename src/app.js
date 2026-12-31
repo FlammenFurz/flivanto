@@ -456,6 +456,16 @@ function safeBio(u) {
   return ['warn', 'permanent'].includes(classifyText(bio, 'profile').action) ? '' : bio;
 }
 
+// Snapshot 67 (KI8, 2177): Wallet-Verlauf-Details (Geschenk-Name/
+// Artikel/Action aus Altbestand) nicht roh - Bidi/Verbotenes raus.
+function safeTxDetail(v) {
+  const d = [...String(v ?? '')
+    .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g, '')
+    .trim()].slice(0, 80).join('').trim();
+  if (!d) return d;
+  return ['warn', 'permanent'].includes(classifyText(d, 'gift').action) ? 'Geschenk' : d;
+}
+
 // Public payload: never role / is_main_admin / email / birthdate / exact city.
 function publicUser(u, { self = false, canSee = null } = {}) {
   // Kanonisch ist profiles.account_visibility/show_city (Einstellungen
@@ -2684,7 +2694,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
       if (kind) rows = rows.filter(r => r.kind === kind);
       // Snapshot 46: Abschneiden ehrlich melden statt still kappen.
       const truncated = sourceTruncated || rows.length > 200;
-      rows = rows.slice(0, 200);
+      rows = rows.slice(0, 200).map((r) => (r.detail ? { ...r, detail: safeTxDetail(r.detail) } : r));
       return json(200, { ok: true, transactions: rows, truncated });
     }
     if (path === '/api/wallet/exchange' && method === 'POST') return walletExchange(env, req, user, body);

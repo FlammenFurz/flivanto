@@ -478,6 +478,29 @@ function safeProfileBio(bio){
   const v=[...String(bio??'').replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g,'').trim()].slice(0,200).join('').trim();
   return ['warn','permanent'].includes(classifyText(v,'profile').action)?'':v;
 }
+// Snapshot 67 (KI8, 2171-2173): Altbestand-Texte ausserhalb von
+// Name/Bio (Video-/Live-Titel, Fragen, Nachrichten, Geschenk-Namen)
+// gingen roh raus - Bidi/Zero-Width + aktuell Verbotenes verstecken,
+// ohne Verwarnung beim Lesen (wie safeProfileName, Chatraeume).
+function stripInvisible(v){
+  return String(v??'').replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g,'');
+}
+function safePublicText(v,max=200,fallback='',context='chat'){
+  const t=[...stripInvisible(v).trim()].slice(0,max).join('').trim();
+  if(!t)return fallback;
+  return ['warn','permanent'].includes(classifyText(t,context).action)?fallback:t;
+}
+// Video-URL darf https (Abspielen ist Nutzeraktion, visibleVideoWhere
+// erlaubt es), aber keine Zugangsdaten/lokalen Ziele; das Thumbnail
+// laedt automatisch im Feed -> nur eigener Media-Pfad (kein Tracker).
+function safeVideoUrl(v){
+  if(isSafeMediaPath(v))return v;
+  if(typeof v!=='string'||v.length>500)return null;
+  try{const u=new URL(v);
+    return u.protocol==='https:'&&!u.username&&!u.password&&isPublicLinkHostname(u.hostname)?u.href:null;
+  }catch(e){return null}
+}
+function safeThumbnailUrl(v){return isSafeMediaPath(v)?v:null}
 function parseStoredProfileLinks(v){
   // Links schreibt app.js (profile_links.links_json, nur https).
   // Altbestand/Handedit wird beim Lesen erneut geprueft, nie roh raus.
@@ -855,8 +878,8 @@ function datingCard(row,myProfile){
   const km=(isOptIn(row.show_distance)&&myProfile)?distanceKm(myProfile.coarse_lat,myProfile.coarse_lon,row.coarse_lat,row.coarse_lon):null;
   return {id:row.id,username:row.username,display_name:safeProfileName(row.display_name,row.username),age:ageFromBirthdate(row.birthdate),
     avatar_url:safeStoredAvatarUrl(row.avatar_url,row.username),
-    bio:safeProfileBio(row.dating_bio||row.bio||'')||null,photos:parseDatingPhotos(row.dating_photos),city:isOptIn(row.show_city)?(row.city||null):null,gender:row.gender||null,
-    looking_for:row.looking_for||null,interests:row.interests||null,
+    bio:safeProfileBio(row.dating_bio||row.bio||'')||null,photos:parseDatingPhotos(row.dating_photos),city:isOptIn(row.show_city)?(row.city||null):null,gender:['female','male','diverse'].includes(row.gender)?row.gender:null,
+    looking_for:safePublicText(row.looking_for,60,null,'dating'),interests:safePublicText(row.interests,200,null,'dating'),
     distance_label:distanceBucket(km),email_verified:true,
     premium:!!row.premium,profile_effects:row.profile_effects||[],_km:km,_boost:!!row._boost};
 }
@@ -2057,7 +2080,7 @@ async function loadWalletTransactions(env,userId){
  // LIMIT+1-Probe: exakt am Limit ist NICHT gekuerzt.
  const sourceTruncated=shop.length>100||liveIn.length>30||liveOut.length>30||giftIn.length>30||giftOut.length>30||ledger.length>200||extras.length>100||treasure.length>100;
  shop=shop.slice(0,100);liveIn=liveIn.slice(0,30);liveOut=liveOut.slice(0,30);giftIn=giftIn.slice(0,30);giftOut=giftOut.slice(0,30);ledger=ledger.slice(0,200);extras=extras.slice(0,100);treasure=treasure.slice(0,100);
- const itemName=id=>(SHOP_CATALOG.find(x=>x.id===id)||{}).name||String(id||'Artikel');
+ const itemName=id=>(SHOP_CATALOG.find(x=>x.id===id)||{}).name||safePublicText(id,60,'Artikel','gift');
  const transactions=[];
  for(const r of shop){
   const t={id:'shop-'+r.id,kind:'shop',kind_group:(r.category==='premium'?'abo':r.category==='boosts'?'boost':'shop'),title:'Shop: '+itemName(r.item_id),detail:'Kauf im Flivanto Shop',coins_delta:0,diamonds_delta:0,created_at:r.created_at};
@@ -2067,13 +2090,13 @@ async function loadWalletTransactions(env,userId){
   transactions.push(t);
  }
  let receivedDiamonds=0;
- for(const r of liveIn){receivedDiamonds+=Number(r.diamonds||0);transactions.push({id:'live-'+r.id,kind:'live_reward',kind_group:'live',title:'LIVE-Belohnung: '+String(r.gift_name||'Geschenk'),detail:'Geschenk im Live'+(r.from_username?' von @'+r.from_username:''),coins_delta:0,diamonds_delta:Number(r.diamonds||0),created_at:r.created_at})}
- for(const r of liveOut)transactions.push({id:'live-'+r.id,kind:'live_gift_sent',kind_group:'live',title:'Geschenk im Live gesendet: '+String(r.gift_name||'Geschenk'),detail:'Nur im Live'+(r.to_username?' an @'+r.to_username:''),coins_delta:-Number(r.coins||0),diamonds_delta:0,created_at:r.created_at});
+ for(const r of liveIn){receivedDiamonds+=Number(r.diamonds||0);transactions.push({id:'live-'+r.id,kind:'live_reward',kind_group:'live',title:'LIVE-Belohnung: '+safePublicText(r.gift_name,60,'Geschenk','gift'),detail:'Geschenk im Live'+(r.from_username?' von @'+r.from_username:''),coins_delta:0,diamonds_delta:Number(r.diamonds||0),created_at:r.created_at})}
+ for(const r of liveOut)transactions.push({id:'live-'+r.id,kind:'live_gift_sent',kind_group:'live',title:'Geschenk im Live gesendet: '+safePublicText(r.gift_name,60,'Geschenk','gift'),detail:'Nur im Live'+(r.to_username?' an @'+r.to_username:''),coins_delta:-Number(r.coins||0),diamonds_delta:0,created_at:r.created_at});
  for(const r of giftIn)transactions.push({id:'gift-'+r.id,kind:'gift_received',kind_group:'live',title:'Geschenk erhalten: '+itemName(r.item_id),detail:r.from_username?'Von @'+r.from_username:'',coins_delta:0,diamonds_delta:0,created_at:r.created_at});
  for(const r of giftOut)transactions.push({id:'gift-'+r.id,kind:'gift_sent',kind_group:'live',title:'Geschenk gesendet: '+itemName(r.item_id),detail:r.to_username?'An @'+r.to_username:'',coins_delta:0,diamonds_delta:0,created_at:r.created_at});
  const ledgerTitle={exchange:'Tausch Coins/Diamanten',admin_adjust:'Admin-Anpassung',live_treasure_create:'Schatztruhe im Live erstellt',live_treasure_refund:'Schatztruhe-Rest zurück',live_subscription_received:'Live-Abo erhalten'};
  for(const r of ledger)transactions.push({id:'ledger-'+r.id,kind:r.kind,kind_group:'wallet',title:ledgerTitle[r.kind]||'Wallet-Buchung',detail:'',coins_delta:Number(r.coins_delta||0),diamonds_delta:Number(r.diamonds_delta||0),created_at:r.created_at});
- for(const r of extras)transactions.push({id:'extra-'+r.id,kind:'live_extra',kind_group:'live',title:'Live-Extra: '+String(r.action||''),detail:'',coins_delta:-Number(r.coins||0),diamonds_delta:0,created_at:r.created_at});
+ for(const r of extras)transactions.push({id:'extra-'+r.id,kind:'live_extra',kind_group:'live',title:'Live-Extra: '+safePublicText(r.action,60,'','gift'),detail:'',coins_delta:-Number(r.coins||0),diamonds_delta:0,created_at:r.created_at});
  for(const r of treasure)transactions.push({id:'treasure-'+r.created_at+'-'+r.coins,kind:'live_treasure',kind_group:'live',title:'Schatztruhe im Live',detail:'',coins_delta:Number(r.coins||0),diamonds_delta:0,created_at:r.created_at});
  // Zeitformate normalisieren (ISO-T vs. Leerzeichen), sonst falsche Ordnung.
  transactions.sort((x,y)=>String(y.created_at||'').replace(' ','T').localeCompare(String(x.created_at||'').replace(' ','T')));
@@ -2267,14 +2290,18 @@ async function handleGiftsReceived(env,user){
      AND NOT EXISTS (SELECT 1 FROM blocks bl WHERE (bl.blocker_id=? AND bl.blocked_id=u.id) OR (bl.blocker_id=u.id AND bl.blocked_id=?))
    ORDER BY g.id DESC LIMIT 51`).bind(user.id,user.id,user.id).all();
  const gifts=(rows.results||[]).map(g=>{const item=SHOP_CATALOG.find(x=>x.id===g.item_id);
-   return {id:g.id,item_id:g.item_id,name:item?item.name:g.item_id,icon:item?item.icon:'🎁',
+   return {id:g.id,item_id:g.item_id,name:item?item.name:safePublicText(g.item_id,60,'Geschenk','gift'),icon:item?item.icon:'🎁',
      from:{id:g.sender_id,username:g.username,display_name:safeProfileName(g.display_name,g.username)},created_at:g.created_at}});
  // Snapshot 37: echte Live-Geschenke mit anzeigen (vorher nur Inventar).
  try{await ensureLiveTables(env);
+  // Snapshot 67 (KI8, 2176): Live-Geschenke wie Inventar-Geschenke
+  // oben - Blockierte/Unberechtigte nicht anzeigen, Name gesaeubert.
   const live=await env.DB.prepare(`SELECT g.id,g.gift_name,g.coins,g.diamonds,g.created_at,u.id AS sender_id,u.username,u.display_name
     FROM live_gift_events g JOIN users u ON u.id=g.sender_id
-    WHERE g.host_id=? AND g.applied=1 ORDER BY g.id DESC LIMIT 51`).bind(user.id).all();
-  for(const g of (live.results||[]))gifts.push({id:'live-'+g.id,item_id:'live_gift',name:g.gift_name,icon:'🎁',
+    WHERE g.host_id=? AND g.applied=1 AND ${eligibleTarget()}
+      AND NOT EXISTS (SELECT 1 FROM blocks bl WHERE (bl.blocker_id=? AND bl.blocked_id=u.id) OR (bl.blocker_id=u.id AND bl.blocked_id=?))
+    ORDER BY g.id DESC LIMIT 51`).bind(user.id,user.id,user.id).all();
+  for(const g of (live.results||[]))gifts.push({id:'live-'+g.id,item_id:'live_gift',name:safePublicText(g.gift_name,60,'Geschenk','gift'),icon:'🎁',
     coins:g.coins,diamonds:g.diamonds,
     from:{id:g.sender_id,username:g.username,display_name:safeProfileName(g.display_name,g.username)},created_at:g.created_at});
   gifts.sort((a,b)=>String(b.created_at||'').replace(' ','T').localeCompare(String(a.created_at||'').replace(' ','T')));
@@ -2511,8 +2538,12 @@ async function moderateLiveFields(env,me,fields,source='live-gift',suffix='Es wu
 function liveGiftEffectView(row){
  if(!row)return null;
  let payload={};try{payload=JSON.parse(row.payload||'{}')}catch(e){}
+ if(payload&&typeof payload==='object'&&!Array.isArray(payload)){
+   for(const k of ['title','label','question','text','message'])
+     if(typeof payload[k]==='string')payload[k]=safePublicText(payload[k],200,'','live-gift');
+ }else payload={};
  return {id:row.id,gift_event_id:row.gift_event_id,room_id:row.room_id,
-  sender_id:row.sender_id,host_id:row.host_id,gift_name:row.gift_name,
+  sender_id:row.sender_id,host_id:row.host_id,gift_name:safePublicText(row.gift_name,60,'Geschenk','gift'),
   effect_type:row.effect_type,type:row.effect_type,status:row.status,payload,
   poll_id:row.poll_id||null,question_id:row.question_id||null,
   ref_id:row.poll_id||row.question_id||null,
@@ -2633,10 +2664,10 @@ async function liveRoomView(env,room,meId){
  const extras=await liveExtras(env,room.id);
  const battle=await env.DB.prepare(`SELECT * FROM live_battles WHERE (room_id=? OR opponent_room_id=?) AND status IN ('pending','active') ORDER BY id DESC LIMIT 1`).bind(room.id,room.id).first().catch(()=>null);
  let battleView=null;
- if(battle){const otherId=battle.room_id===room.id?battle.opponent_room_id:battle.room_id;const other=await env.DB.prepare('SELECT r.gift_coins,r.likes_count,u.username,u.display_name FROM live_rooms r JOIN users u ON u.id=r.host_id WHERE r.id=?').bind(otherId).first().catch(()=>null);const sc=await env.DB.prepare('SELECT room_id,COALESCE(SUM(points),0) points FROM live_battle_scores WHERE battle_id=? GROUP BY room_id').bind(battle.id).all().catch(()=>({results:[]}));const scoreFor=id=>Number((sc.results||[]).find(x=>x.room_id===id)?.points||0);const fog=extras.fog_until&&Date.parse(extras.fog_until)>Date.now();const endsMs=battle.ends_at?Date.parse(String(battle.ends_at).replace(' ','T')+'Z'):null;const phase=battle.status==='pending'?'pending':(endsMs&&endsMs<=Date.now()?(endsMs+180000>Date.now()?'victory':'ended'):'active');const myPts=scoreFor(room.id),oppPts=scoreFor(otherId);const winner=phase==='victory'||phase==='ended'?(myPts>oppPts?'me':oppPts>myPts?'opponent':'tie'):null;const otherExtras=await liveExtras(env,otherId);battleView={id:battle.id,mode:battle.mode,status:battle.status,phase,ends_at:battle.ends_at,victory_ends_at:endsMs?new Date(endsMs+180000).toISOString():null,winner,my_score:fog&&phase==='active'?null:myPts,opponent_score:fog&&phase==='active'?null:oppPts,fog:!!fog&&phase==='active',multiplier:liveMultiplier(extras),speed_until:extras.speed_until||null,speed_phase:extras.speed_phase||0,boost_until:extras.boost_until||null,team_scores:extras.team_scores||{A:0,B:0},opponent:other?{username:other.username,display_name:safeProfileName(other.display_name,other.username)}:null,is_challenger:battle.room_id===room.id,victory_task:extras.victory_task||otherExtras.victory_task||null,victory_task_response:extras.victory_task_response||otherExtras.victory_task_response||null,can_rematch:phase==='victory'||phase==='ended'}}
+ if(battle){const otherId=battle.room_id===room.id?battle.opponent_room_id:battle.room_id;const other=await env.DB.prepare('SELECT r.gift_coins,r.likes_count,u.username,u.display_name FROM live_rooms r JOIN users u ON u.id=r.host_id WHERE r.id=?').bind(otherId).first().catch(()=>null);const sc=await env.DB.prepare('SELECT room_id,COALESCE(SUM(points),0) points FROM live_battle_scores WHERE battle_id=? GROUP BY room_id').bind(battle.id).all().catch(()=>({results:[]}));const scoreFor=id=>Number((sc.results||[]).find(x=>x.room_id===id)?.points||0);const fog=extras.fog_until&&Date.parse(extras.fog_until)>Date.now();const endsMs=battle.ends_at?Date.parse(String(battle.ends_at).replace(' ','T')+'Z'):null;const phase=battle.status==='pending'?'pending':(endsMs&&endsMs<=Date.now()?(endsMs+180000>Date.now()?'victory':'ended'):'active');const myPts=scoreFor(room.id),oppPts=scoreFor(otherId);const winner=phase==='victory'||phase==='ended'?(myPts>oppPts?'me':oppPts>myPts?'opponent':'tie'):null;const otherExtras=await liveExtras(env,otherId);battleView={id:battle.id,mode:battle.mode,status:battle.status,phase,ends_at:battle.ends_at,victory_ends_at:endsMs?new Date(endsMs+180000).toISOString():null,winner,my_score:fog&&phase==='active'?null:myPts,opponent_score:fog&&phase==='active'?null:oppPts,fog:!!fog&&phase==='active',multiplier:liveMultiplier(extras),speed_until:extras.speed_until||null,speed_phase:extras.speed_phase||0,boost_until:extras.boost_until||null,team_scores:extras.team_scores||{A:0,B:0},opponent:other?{username:other.username,display_name:safeProfileName(other.display_name,other.username)}:null,is_challenger:battle.room_id===room.id,victory_task:safePublicText(extras.victory_task||otherExtras.victory_task,200,null,'live-gift'),victory_task_response:safePublicText(extras.victory_task_response||otherExtras.victory_task_response,200,null,'live-gift'),can_rematch:phase==='victory'||phase==='ended'}}
  const poll=await env.DB.prepare("SELECT * FROM live_polls WHERE room_id=? AND status='open' ORDER BY id DESC LIMIT 1").bind(room.id).first().catch(()=>null);
  let pollView=null;
- if(poll){let opts=[];try{opts=JSON.parse(poll.options)}catch(e){}const votes=await env.DB.prepare('SELECT choice,COUNT(*) c FROM live_poll_votes WHERE poll_id=? GROUP BY choice').bind(poll.id).all().catch(()=>({results:[]}));pollView={id:poll.id,question:poll.question,options:opts,kind:poll.kind||'poll',counts:opts.map((_,i)=>Number((votes.results||[]).find(v=>v.choice===i)?.c||0))};if(pollView.kind==='gift'){const gc=await env.DB.prepare('SELECT gift_name,COALESCE(SUM(coins),0) c FROM live_gift_events WHERE room_id=? AND applied=1 AND created_at>=? GROUP BY gift_name').bind(room.id,poll.created_at).all().catch(()=>({results:[]}));pollView.counts=opts.map(o=>Number((gc.results||[]).find(v=>v.gift_name===o)?.c||0))}}
+ if(poll){let opts=[];try{opts=JSON.parse(poll.options)}catch(e){}const votes=await env.DB.prepare('SELECT choice,COUNT(*) c FROM live_poll_votes WHERE poll_id=? GROUP BY choice').bind(poll.id).all().catch(()=>({results:[]}));pollView={id:poll.id,question:safePublicText(poll.question,200,'Umfrage','poll'),options:opts.map(o=>safePublicText(o,60,'','poll')),kind:poll.kind||'poll',counts:opts.map((_,i)=>Number((votes.results||[]).find(v=>v.choice===i)?.c||0))};if(pollView.kind==='gift'){const gc=await env.DB.prepare('SELECT gift_name,COALESCE(SUM(coins),0) c FROM live_gift_events WHERE room_id=? AND applied=1 AND created_at>=? GROUP BY gift_name').bind(room.id,poll.created_at).all().catch(()=>({results:[]}));pollView.counts=opts.map(o=>Number((gc.results||[]).find(v=>v.gift_name===o)?.c||0))}}
  const qs=await env.DB.prepare(`SELECT q.id,q.body,q.answer,q.status,u.username,u.display_name FROM live_questions q JOIN users u ON u.id=q.user_id WHERE q.room_id=? ORDER BY q.id DESC LIMIT 20`).bind(room.id).all().catch(()=>({results:[]}));
  const pinned=set?.pinned_message_id?await env.DB.prepare(`SELECT m.body,m.bubble_design,u.username,u.display_name FROM live_messages m JOIN users u ON u.id=m.user_id WHERE m.id=? AND m.room_id=?`).bind(set.pinned_message_id,room.id).first().catch(()=>null):null;
  const topComments=await env.DB.prepare(`SELECT m.user_id,u.username,u.display_name,COUNT(*) comments FROM live_messages m JOIN users u ON u.id=m.user_id WHERE m.room_id=? AND m.kind='chat' GROUP BY m.user_id ORDER BY comments DESC LIMIT 5`).bind(room.id).all().catch(()=>({results:[]}));
@@ -2651,7 +2682,7 @@ async function liveRoomView(env,room,meId){
  const myTeam=await env.DB.prepare('SELECT team FROM live_team_members WHERE room_id=? AND user_id=?').bind(room.id,meId).first().catch(()=>null);
  await ensureSearchBuildTables(env);
  const wishRows=await env.DB.prepare("SELECT id,label,gift_name,points,status,created_at,fulfilled_at FROM live_wishes WHERE room_id=? AND status IN ('open','fulfilled') ORDER BY CASE status WHEN 'open' THEN 0 ELSE 1 END,points DESC,id LIMIT 12").bind(room.id).all().catch(()=>({results:[]}));
- const wishes=(wishRows.results||[]).map(w=>({id:w.id,label:w.label,gift_name:w.gift_name,gift_coins:LIVE_GIFT_PRICES[w.gift_name]||null,points:Number(w.points||0),status:w.status,fulfilled_at:w.fulfilled_at||null}));
+ const wishes=(wishRows.results||[]).map(w=>({id:w.id,label:safePublicText(w.label,120,'','live-gift'),gift_name:safePublicText(w.gift_name,60,'Geschenk','gift'),gift_coins:LIVE_GIFT_PRICES[w.gift_name]||null,points:Number(w.points||0),status:w.status,fulfilled_at:w.fulfilled_at||null}));
  const queueRows=await env.DB.prepare(`SELECT q.user_id,q.status,q.created_at,u.username,u.display_name,COALESCE((SELECT SUM(g.coins) FROM live_gift_events g WHERE g.room_id=q.room_id AND g.sender_id=q.user_id AND g.applied=1),0) AS contribution FROM live_play_queue q JOIN users u ON u.id=q.user_id WHERE q.room_id=? AND q.status IN ('waiting','invited') AND ${eligibleTarget('u')} ORDER BY q.created_at LIMIT 50`).bind(room.id).all().catch(()=>({results:[]}));
  const isHostOrMod=room.host_id===meId||(mods.results||[]).some(x=>x.user_id===meId);
  const playQueueAll=(queueRows.results||[]).map((q,i)=>({position:i+1,user_id:q.user_id,username:q.username,display_name:safeProfileName(q.display_name,q.username),status:q.status,created_at:q.created_at,contribution:Number(q.contribution||0),is_me:q.user_id===meId}));
@@ -2663,10 +2694,10 @@ async function liveRoomView(env,room,meId){
  const giftEffects=await loadLiveGiftEffects(env,room.id,20);
  const songQueue=giftEffects.filter(e=>(e.effect_type==='song'||e.effect_type==='music_request')&&e.status==='queued').reverse();
  const goalLabel=String(set?.goal_label||'').trim(),goalCoins=Number(set?.goal_coins||0);
- const goalView=goalLabel&&goalCoins>0?{label:goalLabel,coins:goalCoins,progress:Number(room.gift_coins||0)}:null;
+ const goalView=goalLabel&&goalCoins>0?{label:safePublicText(goalLabel,120,'Ziel','live-title'),coins:goalCoins,progress:Number(room.gift_coins||0)}:null;
  const extraView={multiplier:liveMultiplier(extras),speed_until:extras.speed_until||null,speed_phase:extras.speed_phase||0,boost_until:extras.boost_until||null,fog_until:extras.fog_until||null,hammer_until:extras.hammer_until||null,team_scores:extras.team_scores||{A:0,B:0},my_team:myTeam?.team||null,guess:null /* Snapshot 56: Ratespiel entfernt */,treasure:extras.treasure?{id:extras.treasure.id,coins:extras.treasure.coins,remaining:extras.treasure.remaining,opens_at:extras.treasure.opens_at,claimed:extras.treasure.claimed||0}:null};
- return {id:room.id,host_id:room.host_id,wishes,gift_effects:giftEffects,song_queue:songQueue,play_queue:playQueue,play_queue_count:playQueueAll.filter(q=>q.status==='waiting').length,extras:extraView,gift_gallery:(gallery.results||[]).map(g=>({gift_name:g.gift_name,count:Number(g.count),coins:Number(g.coins)})),alerts:(alerts.results||[]).reverse(),host_live_effects:(hostEffects.get(room.host_id)||{}).live_effects||[],host_username:room.host_username,host_display_name:safeProfileName(room.host_display_name,room.host_username),host_avatar_url:safeStoredAvatarUrl(room.host_avatar_url,room.host_username),host_following_by_me:room.host_id===meId?null:!!hostFollowingRow,title:room.title,status:room.status,likes_count:Number(room.likes_count||0),gift_coins:Number(room.gift_coins||0),viewer_count:participants.filter(p=>p.role==='viewer').length,participant_count:participants.length,my_guest_status:(await env.DB.prepare('SELECT status FROM live_guest_requests WHERE room_id=? AND user_id=?').bind(room.id,meId).first().catch(()=>null))?.status||null,participants,ranking,created_at:room.created_at,
-  goal:goalView,guest_mode:set?.guest_mode||'request',keywords:room.host_id===meId?(set?.keywords||''):'',moderator_ids:(mods.results||[]).map(x=>x.user_id),is_moderator:(mods.results||[]).some(x=>x.user_id===meId),guest_requests:room.host_id===meId?(reqs.results||[]):[],battle:battleView,poll:pollView,questions:qs.results||[],pinned:pinned?{body:pinned.body,username:pinned.username,display_name:safeProfileName(pinned.display_name,pinned.username),bubble_design:parseBubbleDesign(pinned.bubble_design)}:null,membership_counts:Object.fromEntries((members.results||[]).map(x=>[x.kind,Number(x.c)])),my_memberships:(mine.results||[]).map(x=>x.kind),top_commenters:(topComments.results||[]).map(x=>({user_id:x.user_id,username:x.username,display_name:safeProfileName(x.display_name,x.username),comments:Number(x.comments||0)})),reward_tier:Number(room.gift_coins||0)>=1000?'gold':Number(room.gift_coins||0)>=500?'silver':Number(room.gift_coins||0)>=100?'bronze':'start',voice_seats:20,max_people:20,max_guests:19,
+ return {id:room.id,host_id:room.host_id,wishes,gift_effects:giftEffects,song_queue:songQueue,play_queue:playQueue,play_queue_count:playQueueAll.filter(q=>q.status==='waiting').length,extras:extraView,gift_gallery:(gallery.results||[]).map(g=>({gift_name:safePublicText(g.gift_name,60,'Geschenk','gift'),count:Number(g.count),coins:Number(g.coins)})),alerts:(alerts.results||[]).reverse().map(a=>({...a,body:safePublicText(a.body,200,'','live-chat')})),host_live_effects:(hostEffects.get(room.host_id)||{}).live_effects||[],host_username:room.host_username,host_display_name:safeProfileName(room.host_display_name,room.host_username),host_avatar_url:safeStoredAvatarUrl(room.host_avatar_url,room.host_username),host_following_by_me:room.host_id===meId?null:!!hostFollowingRow,title:safePublicText(room.title,80,'Flivanto Live','live-title'),status:room.status,likes_count:Number(room.likes_count||0),gift_coins:Number(room.gift_coins||0),viewer_count:participants.filter(p=>p.role==='viewer').length,participant_count:participants.length,my_guest_status:(await env.DB.prepare('SELECT status FROM live_guest_requests WHERE room_id=? AND user_id=?').bind(room.id,meId).first().catch(()=>null))?.status||null,participants,ranking,created_at:room.created_at,
+  goal:goalView,guest_mode:set?.guest_mode||'request',keywords:room.host_id===meId?(set?.keywords||''):'',moderator_ids:(mods.results||[]).map(x=>x.user_id),is_moderator:(mods.results||[]).some(x=>x.user_id===meId),guest_requests:room.host_id===meId?(reqs.results||[]).map(x=>({...x,display_name:safeProfileName(x.display_name,x.username)})):[],battle:battleView,poll:pollView,questions:(qs.results||[]).map(q=>({id:q.id,body:safePublicText(q.body,300,'','live-chat'),answer:q.answer?safePublicText(q.answer,300,'','live-chat'):null,status:q.status,username:q.username,display_name:safeProfileName(q.display_name,q.username)})),pinned:pinned?{body:safePublicText(pinned.body,300,'','live-chat'),username:pinned.username,display_name:safeProfileName(pinned.display_name,pinned.username),bubble_design:parseBubbleDesign(pinned.bubble_design)}:null,membership_counts:Object.fromEntries((members.results||[]).map(x=>[x.kind,Number(x.c)])),my_memberships:(mine.results||[]).map(x=>x.kind),top_commenters:(topComments.results||[]).map(x=>({user_id:x.user_id,username:x.username,display_name:safeProfileName(x.display_name,x.username),comments:Number(x.comments||0)})),reward_tier:Number(room.gift_coins||0)>=1000?'gold':Number(room.gift_coins||0)>=500?'silver':Number(room.gift_coins||0)>=100?'bronze':'start',voice_seats:20,max_people:20,max_guests:19,
   game:liveGameView(gameRow,meId),game_ranking:(gameRanking.results||[]).map(x=>({user_id:x.user_id,username:x.username,display_name:safeProfileName(x.display_name,x.username),points:Number(x.points||0),wins:Number(x.wins||0)})),
   league:{points:leaguePoints,wins:Number(leagueRow?.wins||0),label:leaguePoints>=500?'Liga Gold':leaguePoints>=200?'Liga Silber':leaguePoints>=50?'Liga Bronze':'Liga Start'},
   creator_rank:Number(room.gift_coins||0)>=1000?'Creator-Rang Gold':Number(room.gift_coins||0)>=500?'Creator-Rang Silber':Number(room.gift_coins||0)>=100?'Creator-Rang Bronze':'Creator-Rang Start'};
@@ -2848,7 +2879,7 @@ async function videoCardRows(env,meId,whereSql,binds,orderSql){
  const rows=await env.DB.prepare(`SELECT v.id,v.title,v.description,v.video_url,v.thumbnail_url,v.views,v.created_at,v.visibility,v.pinned_at,u.id AS user_id,u.username,u.display_name,CASE WHEN u.id=? OR COALESCE(p.show_city,0)=1 THEN u.city ELSE NULL END AS city,(SELECT COUNT(*) FROM video_likes vl JOIN users lu ON lu.id=vl.user_id WHERE vl.video_id=v.id AND ${eligibleTarget('lu')}) AS likes_count,(SELECT COUNT(*) FROM comments c JOIN users cu ON cu.id=c.user_id WHERE c.video_id=v.id AND ${eligibleTarget('cu')}) AS comments_count,(SELECT COUNT(*) FROM video_shares vs WHERE vs.video_id=v.id) AS shares_count,(SELECT COUNT(*) FROM video_saves vv WHERE vv.video_id=v.id) AS saves_count,EXISTS(SELECT 1 FROM video_likes mine WHERE mine.video_id=v.id AND mine.user_id=?) AS liked_by_me,EXISTS(SELECT 1 FROM follows f WHERE f.follower_id=? AND f.following_id=v.user_id) AS following_by_me,EXISTS(SELECT 1 FROM video_saves ms WHERE ms.video_id=v.id AND ms.user_id=?) AS saved_by_me,EXISTS(SELECT 1 FROM video_reposts mr WHERE mr.video_id=v.id AND mr.user_id=?) AS reposted_by_me FROM videos v JOIN users u ON u.id=v.user_id LEFT JOIN profiles p ON p.user_id=u.id WHERE ${whereSql} ORDER BY ${orderSql} LIMIT 100`)
   .bind(meId,meId,meId,meId,meId,...binds).all();
  const effects=await activeEffectsFor(env,(rows.results||[]).map(v=>v.user_id));
- return (rows.results||[]).map(v=>({id:v.id,title:v.title,description:v.description,video_url:v.video_url,thumbnail_url:v.thumbnail_url,views:v.views,created_at:v.created_at,visibility:v.visibility,pinned:!!v.pinned_at,pinned_at:v.pinned_at||null,user_id:v.user_id,username:v.username,display_name:safeProfileName(v.display_name,v.username),city:v.city||null,likes_count:v.likes_count,comments_count:v.comments_count,shares_count:v.shares_count,saves_count:v.saves_count,liked_by_me:!!v.liked_by_me,following_by_me:!!v.following_by_me,saved_by_me:!!v.saved_by_me,reposted_by_me:!!v.reposted_by_me,...effectView(effects.get(v.user_id))}));
+ return (rows.results||[]).map(v=>({id:v.id,title:safePublicText(v.title,120,'Video','video-title'),description:safePublicText(v.description,500,'','video-title'),video_url:safeVideoUrl(v.video_url),thumbnail_url:safeThumbnailUrl(v.thumbnail_url),views:v.views,created_at:v.created_at,visibility:v.visibility,pinned:!!v.pinned_at,pinned_at:v.pinned_at||null,user_id:v.user_id,username:v.username,display_name:safeProfileName(v.display_name,v.username),city:v.city||null,likes_count:v.likes_count,comments_count:v.comments_count,shares_count:v.shares_count,saves_count:v.saves_count,liked_by_me:!!v.liked_by_me,following_by_me:!!v.following_by_me,saved_by_me:!!v.saved_by_me,reposted_by_me:!!v.reposted_by_me,...effectView(effects.get(v.user_id))}));
 }
 async function profileVideosFor(env,meId,ownerId,tab,isSelf){
  const visible=`${visibleVideoWhere()} AND COALESCE(v.moderation_status,'visible')='visible'`;
@@ -2929,7 +2960,7 @@ async function handleSearchBuild(request,env,url,path){
  if(request.method==='GET'&&path==='me/blocks'){
   await ensureDatingTables(env);
   const rows=await env.DB.prepare(`SELECT b.blocked_id AS user_id,u.username,u.display_name,b.created_at FROM blocks b JOIN users u ON u.id=b.blocked_id WHERE b.blocker_id=? ORDER BY b.created_at DESC LIMIT 201`).bind(me.id).all();
-  const blocks=rows.results||[];
+  const blocks=(rows.results||[]).map(x=>({...x,display_name:safeProfileName(x.display_name,x.username)}));
   return json({ok:true,blocks:blocks.slice(0,200),truncated:blocks.length>200});
  }
  if(request.method==='POST'&&path==='me/blocks/unblock'){
@@ -3205,7 +3236,7 @@ async function handleLive(request,env,url,path){
  }
  if(request.method==='POST'&&path==='live/start'){
   {const rl=await liveRate(env,me,'start',10);if(rl)return rl}
-  const title=String(body.title||'Flivanto Live').trim().slice(0,80)||'Flivanto Live';
+  const title=stripInvisible(String(body.title||'Flivanto Live')).trim().slice(0,80)||'Flivanto Live';
   {const modErr=await moderateLiveText(env,me,title,'live-title','Das Live wurde nicht gestartet.');if(modErr)return modErr}
   const existing=await env.DB.prepare("SELECT id FROM live_rooms WHERE host_id=? AND status='live' ORDER BY created_at DESC LIMIT 1").bind(me.id).first().catch(()=>null);
   if(existing&&body.force_new!==true){const er=await liveRoomRow(env,existing.id);return json({ok:false,code:'already_live',error:'Du hast schon ein Live laufen.',room:er?await liveRoomView(env,er,me.id):null},409)}
@@ -3224,11 +3255,11 @@ async function handleLive(request,env,url,path){
   const rows=await env.DB.prepare(`SELECT e.*,u.username,u.display_name,(SELECT COUNT(*) FROM live_event_reminders r WHERE r.event_id=e.id) reminders,
    EXISTS(SELECT 1 FROM live_event_reminders r WHERE r.event_id=e.id AND r.user_id=?) reminded
    FROM live_events e JOIN users u ON u.id=e.host_id WHERE e.starts_at>datetime('now','-1 hour') ORDER BY e.starts_at LIMIT 30`).bind(me.id).all().catch(()=>({results:[]}));
-  return json({ok:true,events:rows.results||[]});
+  return json({ok:true,events:(rows.results||[]).map(e=>({...e,title:safePublicText(e.title,80,'Flivanto Live Event','live-title'),display_name:safeProfileName(e.display_name,e.username)}))});
  }
  if(request.method==='POST'&&path==='live/events/create'){
   {const rl=await liveRate(env,me,'event_create',10);if(rl)return rl} // Snapshot 62 (KI8, 1674)
-  const title=String(body.title||'Flivanto Live Event').trim().slice(0,80),starts=String(body.starts_at||'').slice(0,30);
+  const title=stripInvisible(String(body.title||'Flivanto Live Event')).trim().slice(0,80),starts=String(body.starts_at||'').slice(0,30);
   if(!title||!starts||Number.isNaN(Date.parse(starts)))return json({ok:false,error:'Titel und Startzeit nötig.'},400);
   {const modErr=await moderateLiveText(env,me,title,'live-title','Das Event wurde nicht erstellt.');if(modErr)return modErr}
   const r=await env.DB.prepare('INSERT INTO live_events (host_id,title,starts_at) VALUES (?,?,?)').bind(me.id,title,new Date(starts).toISOString()).run();
@@ -3256,7 +3287,7 @@ async function handleLive(request,env,url,path){
   const afterMessage=Math.max(0,Number(url.searchParams.get('after_message')||0));
   const signals=await env.DB.prepare('SELECT id,sender_id,kind,payload,created_at FROM live_signals WHERE room_id=? AND recipient_id=? AND id>? ORDER BY id LIMIT 100').bind(roomId,me.id,afterSignal).all();
   const messages=await env.DB.prepare(`SELECT m.id,m.user_id,m.kind,m.body,m.gift_name,m.coins,m.created_at,m.bubble_design,u.username,u.display_name,u.avatar_url FROM live_messages m JOIN users u ON u.id=m.user_id WHERE m.room_id=? AND m.id>? AND m.kind<>'like' ORDER BY m.id LIMIT 100`).bind(roomId,afterMessage).all();
-  return json({ok:true,room:await liveRoomView(env,room,me.id),signals:signals.results||[],messages:(messages.results||[]).map(m=>({...m,display_name:safeProfileName(m.display_name,m.username),avatar_url:safeStoredAvatarUrl(m.avatar_url,m.username),bubble_design:m.kind==='chat'?parseBubbleDesign(m.bubble_design):null})),...liveIceServers(env)});
+  return json({ok:true,room:await liveRoomView(env,room,me.id),signals:signals.results||[],messages:(messages.results||[]).map(m=>({...m,body:m.body?safePublicText(m.body,300,'','live-chat'):m.body,gift_name:m.gift_name?safePublicText(m.gift_name,60,'Geschenk','gift'):m.gift_name,display_name:safeProfileName(m.display_name,m.username),avatar_url:safeStoredAvatarUrl(m.avatar_url,m.username),bubble_design:m.kind==='chat'?parseBubbleDesign(m.bubble_design):null})),...liveIceServers(env)});
  }
  // Alle folgenden Aktionen brauchen einen aktiven Raum.
  const room=roomId?await liveRoomRow(env,roomId):null;
@@ -3339,7 +3370,7 @@ async function handleLive(request,env,url,path){
  }
  if(request.method==='POST'&&path==='live/chat'){
   {const rl=await liveRate(env,me,'chat',30);if(rl)return rl}
-  const text=String(body.body||'').trim().slice(0,300);
+  const text=stripInvisible(String(body.body||'')).trim().slice(0,300);
   if(!text)return json({ok:false,error:'Nachricht ist leer.'},400);
   const mute=await env.DB.prepare("SELECT 1 x FROM live_mutes WHERE room_id=? AND user_id=? AND until_at>datetime('now')").bind(roomId,me.id).first().catch(()=>null);
   if(mute&&room.host_id!==me.id)return json({ok:false,code:'live_muted',error:'Du bist in diesem Live stummgeschaltet.'},403);
@@ -3656,7 +3687,7 @@ async function handleLive(request,env,url,path){
  }
  if(request.method==='POST'&&path==='live/question'){
   {const rl=await liveRate(env,me,'question',20);if(rl)return rl}
-  const text=String(body.body||'').trim().slice(0,300);if(!text)return json({ok:false,error:'Frage ist leer.'},400);
+  const text=stripInvisible(String(body.body||'')).trim().slice(0,300);if(!text)return json({ok:false,error:'Frage ist leer.'},400);
   const modErr=await moderateLiveText(env,me,text,'live-gift','Die Frage wurde nicht gesendet.');if(modErr)return modErr;
   const r=await env.DB.prepare('INSERT INTO live_questions (room_id,user_id,body) VALUES (?,?,?)').bind(roomId,me.id,text).run();
   return json({ok:true,id:r.meta?.last_row_id});
@@ -4265,7 +4296,9 @@ async function handleApiRequest(context){
     if(!['public','followers','private'].includes(v))return json({ok:false,error:'Bitte öffentlich, nur Follower oder privat wählen.'},400);
     await env.DB.prepare(`INSERT INTO profiles (user_id,account_visibility,last_active_at) VALUES (?,?,CURRENT_TIMESTAMP) ON CONFLICT(user_id) DO UPDATE SET account_visibility=excluded.account_visibility,last_active_at=CURRENT_TIMESTAMP`).bind(me,v).run();
     try{await env.DB.prepare('UPDATE users SET visibility=? WHERE id=?').bind(v,me).run()}catch(e){}
-    if(v==='public'){const reqs=await env.DB.prepare("SELECT requester_id FROM follow_requests WHERE target_id=? AND status='pending'").bind(me).all();for(const r of reqs.results||[])await env.DB.prepare('INSERT OR IGNORE INTO follows (follower_id,following_id) VALUES (?,?)').bind(r.requester_id,me).run();await env.DB.prepare('DELETE FROM follow_requests WHERE target_id=?').bind(me).run()}
+    if(v==='public'){// Snapshot 67 (KI8, 2174): Auto-Accept nicht fuer Blockierte
+    // (Chatraum-Block loescht Anfragen nicht) / Unberechtigte.
+    const reqs=await env.DB.prepare(`SELECT fr.requester_id FROM follow_requests fr JOIN users u ON u.id=fr.requester_id WHERE fr.target_id=? AND fr.status='pending' AND ${eligibleTarget('u')} AND ${NO_BLOCK_WITH_ME.replaceAll('u.id','fr.requester_id')}`).bind(me,me,me).all();for(const r of reqs.results||[])await env.DB.prepare('INSERT OR IGNORE INTO follows (follower_id,following_id) VALUES (?,?)').bind(r.requester_id,me).run();await env.DB.prepare('DELETE FROM follow_requests WHERE target_id=?').bind(me).run()}
     return json({ok:true,account_visibility:v,visibility_requests_enabled:true});
   }
   if(path==='follow-requests'||path.startsWith('follow-requests/')){
@@ -4273,7 +4306,7 @@ async function handleApiRequest(context){
     await ensureVisibilityColumns(env);const me=auth.user.id;
     if(request.method==='GET'){
       const incoming=await env.DB.prepare(`SELECT fr.requester_id AS user_id,u.username,u.display_name,u.avatar_url,fr.created_at FROM follow_requests fr JOIN users u ON u.id=fr.requester_id WHERE fr.target_id=? AND fr.status='pending' AND ${eligibleTarget('u')} AND ${NO_BLOCK_WITH_ME.replaceAll('u.id','fr.requester_id')} ORDER BY fr.created_at DESC LIMIT 100`).bind(me,me,me).all();
-      const outgoing=await env.DB.prepare(`SELECT fr.target_id AS user_id,u.username,u.display_name,u.avatar_url,fr.created_at FROM follow_requests fr JOIN users u ON u.id=fr.target_id WHERE fr.requester_id=? AND fr.status='pending' AND ${eligibleTarget('u')} ORDER BY fr.created_at DESC LIMIT 100`).bind(me).all();
+      const outgoing=await env.DB.prepare(`SELECT fr.target_id AS user_id,u.username,u.display_name,u.avatar_url,fr.created_at FROM follow_requests fr JOIN users u ON u.id=fr.target_id WHERE fr.requester_id=? AND fr.status='pending' AND ${eligibleTarget('u')} AND ${NO_BLOCK_WITH_ME.replaceAll('u.id','fr.target_id')} ORDER BY fr.created_at DESC LIMIT 100`).bind(me,me,me).all();
       const reqMap=rows=>(rows.results||[]).map(x=>({...x,display_name:safeProfileName(x.display_name,x.username),avatar_url:safeStoredAvatarUrl(x.avatar_url,x.username)}));
       return json({ok:true,incoming:reqMap(incoming),outgoing:reqMap(outgoing)});
     }
@@ -4287,31 +4320,39 @@ async function handleApiRequest(context){
     if(action==='cancel'){await env.DB.prepare('DELETE FROM follow_requests WHERE requester_id=? AND target_id=?').bind(me,other).run();return json({ok:true,cancelled:true})}
     const req=await env.DB.prepare("SELECT requester_id FROM follow_requests WHERE requester_id=? AND target_id=? AND status='pending'").bind(other,me).first();
     if(!req)return json({ok:false,error:'Follow-Anfrage nicht gefunden.'},404);
+    // Snapshot 67 (KI8, 2174): Annehmen trotz Block (Chatraum-Block
+    // loescht die Anfrage nicht, Liste blendet sie nur aus) erzeugte
+    // ein Follow des Blockierten. Blockiert/Unberechtigt = weg damit.
+    if(action==='accept'){
+      const okReq=await env.DB.prepare(`SELECT u.id FROM users u WHERE u.id=? AND ${eligibleTarget('u')} AND ${NO_BLOCK_WITH_ME}`).bind(other,me,me).first();
+      if(!okReq){await env.DB.prepare('DELETE FROM follow_requests WHERE requester_id=? AND target_id=?').bind(other,me).run();
+        return json({ok:false,error:'Follow-Anfrage nicht gefunden.'},404)}
+    }
     if(action==='accept')await env.DB.batch([env.DB.prepare('INSERT OR IGNORE INTO follows (follower_id,following_id) VALUES (?,?)').bind(other,me),env.DB.prepare('DELETE FROM follow_requests WHERE requester_id=? AND target_id=?').bind(other,me)]);
     else await env.DB.prepare("UPDATE follow_requests SET status='declined',decided_at=CURRENT_TIMESTAMP WHERE requester_id=? AND target_id=?").bind(other,me).run();
     return json({ok:true,action});
   }
   if(request.method==='GET'&&path==='friends'){
     const auth=await requireAdult(request,env);if(auth.error)return auth.error;await ensureVisibilityColumns(env);const me=auth.user.id;
-    const following=await env.DB.prepare(`SELECT u.id AS user_id,u.username,u.display_name,u.avatar_url,EXISTS(SELECT 1 FROM follows b WHERE b.follower_id=u.id AND b.following_id=?) AS mutual FROM follows f JOIN users u ON u.id=f.following_id WHERE f.follower_id=? AND ${eligibleTarget('u')} ORDER BY u.display_name LIMIT 200`).bind(me,me).all();
-    const followers=await env.DB.prepare(`SELECT u.id AS user_id,u.username,u.display_name,u.avatar_url,EXISTS(SELECT 1 FROM follows b WHERE b.follower_id=? AND b.following_id=u.id) AS mutual FROM follows f JOIN users u ON u.id=f.follower_id WHERE f.following_id=? AND ${eligibleTarget('u')} ORDER BY u.display_name LIMIT 200`).bind(me,me).all();
+    const following=await env.DB.prepare(`SELECT u.id AS user_id,u.username,u.display_name,u.avatar_url,EXISTS(SELECT 1 FROM follows b WHERE b.follower_id=u.id AND b.following_id=?) AS mutual FROM follows f JOIN users u ON u.id=f.following_id WHERE f.follower_id=? AND ${eligibleTarget('u')} AND ${NO_BLOCK_WITH_ME} ORDER BY u.display_name LIMIT 200`).bind(me,me,me,me).all();
+    const followers=await env.DB.prepare(`SELECT u.id AS user_id,u.username,u.display_name,u.avatar_url,EXISTS(SELECT 1 FROM follows b WHERE b.follower_id=? AND b.following_id=u.id) AS mutual FROM follows f JOIN users u ON u.id=f.follower_id WHERE f.following_id=? AND ${eligibleTarget('u')} AND ${NO_BLOCK_WITH_ME} ORDER BY u.display_name LIMIT 200`).bind(me,me,me,me).all();
     const map=rows=>(rows.results||[]).map(x=>({...x,display_name:safeProfileName(x.display_name,x.username),avatar_url:safeStoredAvatarUrl(x.avatar_url,x.username),mutual:!!x.mutual}));
     return json({ok:true,following:map(following),followers:map(followers),friends:map(following).filter(x=>x.mutual)});
   }
   if(request.method==='GET'&&path==='me/activity'){
     const auth=await requireAdult(request,env);if(auth.error)return auth.error;await ensureVisibilityColumns(env);await ensureShopTables(env);await ensureSearchBuildTables(env);const me=auth.user.id;const items=[];
     const typeFilter=String(url.searchParams.get('type')||'all');
-    const follows=await env.DB.prepare(`SELECT u.id AS user_id,u.username,u.display_name,u.avatar_url,f.created_at FROM follows f JOIN users u ON u.id=f.follower_id WHERE f.following_id=? AND ${eligibleTarget('u')} ORDER BY f.created_at DESC LIMIT 30`).bind(me).all();
+    const follows=await env.DB.prepare(`SELECT u.id AS user_id,u.username,u.display_name,u.avatar_url,f.created_at FROM follows f JOIN users u ON u.id=f.follower_id WHERE f.following_id=? AND ${eligibleTarget('u')} AND ${NO_BLOCK_WITH_ME} ORDER BY f.created_at DESC LIMIT 30`).bind(me,me,me).all();
     for(const x of follows.results||[])items.push({type:'follow',user_id:x.user_id,username:x.username,display_name:safeProfileName(x.display_name,x.username),avatar_url:safeStoredAvatarUrl(x.avatar_url,x.username),text:(safeProfileName(x.display_name,x.username)||x.username)+' folgt dir jetzt.',created_at:x.created_at});
-    const likes=await env.DB.prepare(`SELECT u.id AS user_id,u.username,u.display_name,u.avatar_url,v.id AS video_id,v.title,vl.created_at FROM video_likes vl JOIN videos v ON v.id=vl.video_id JOIN users u ON u.id=vl.user_id WHERE v.user_id=? AND vl.user_id<>? AND ${eligibleTarget('u')} ORDER BY vl.created_at DESC LIMIT 30`).bind(me,me).all().catch(()=>({results:[]}));
+    const likes=await env.DB.prepare(`SELECT u.id AS user_id,u.username,u.display_name,u.avatar_url,v.id AS video_id,v.title,vl.created_at FROM video_likes vl JOIN videos v ON v.id=vl.video_id JOIN users u ON u.id=vl.user_id WHERE v.user_id=? AND vl.user_id<>? AND ${eligibleTarget('u')} AND ${NO_BLOCK_WITH_ME} ORDER BY vl.created_at DESC LIMIT 30`).bind(me,me,me,me).all().catch(()=>({results:[]}));
     for(const x of likes.results||[])items.push({type:'like',user_id:x.user_id,username:x.username,display_name:safeProfileName(x.display_name,x.username),avatar_url:safeStoredAvatarUrl(x.avatar_url,x.username),video_id:x.video_id,text:(safeProfileName(x.display_name,x.username)||x.username)+' hat dein Video gelikt.',created_at:x.created_at});
-    const comments=await env.DB.prepare(`SELECT u.id AS user_id,u.username,u.display_name,u.avatar_url,v.id AS video_id,c.body,c.created_at FROM comments c JOIN videos v ON v.id=c.video_id JOIN users u ON u.id=c.user_id WHERE v.user_id=? AND c.user_id<>? AND ${eligibleTarget('u')} ORDER BY c.created_at DESC LIMIT 30`).bind(me,me).all().catch(()=>({results:[]}));
-    for(const x of comments.results||[])items.push({type:'comment',user_id:x.user_id,username:x.username,display_name:safeProfileName(x.display_name,x.username),avatar_url:safeStoredAvatarUrl(x.avatar_url,x.username),video_id:x.video_id,text:(safeProfileName(x.display_name,x.username)||x.username)+' hat kommentiert: '+String(x.body||'').slice(0,120),created_at:x.created_at});
-    const gifts=await env.DB.prepare(`SELECT u.id AS user_id,u.username,u.display_name,u.avatar_url,g.item_id,g.created_at FROM gift_events g JOIN users u ON u.id=g.sender_id WHERE g.receiver_id=? AND g.applied=1 AND ${eligibleTarget('u')} ORDER BY g.created_at DESC LIMIT 30`).bind(me).all().catch(()=>({results:[]}));
+    const comments=await env.DB.prepare(`SELECT u.id AS user_id,u.username,u.display_name,u.avatar_url,v.id AS video_id,c.body,c.created_at FROM comments c JOIN videos v ON v.id=c.video_id JOIN users u ON u.id=c.user_id WHERE v.user_id=? AND c.user_id<>? AND ${eligibleTarget('u')} AND ${NO_BLOCK_WITH_ME} ORDER BY c.created_at DESC LIMIT 30`).bind(me,me,me,me).all().catch(()=>({results:[]}));
+    for(const x of comments.results||[])items.push({type:'comment',user_id:x.user_id,username:x.username,display_name:safeProfileName(x.display_name,x.username),avatar_url:safeStoredAvatarUrl(x.avatar_url,x.username),video_id:x.video_id,text:(safeProfileName(x.display_name,x.username)||x.username)+' hat kommentiert: '+safePublicText(x.body,120,'','comment'),created_at:x.created_at});
+    const gifts=await env.DB.prepare(`SELECT u.id AS user_id,u.username,u.display_name,u.avatar_url,g.item_id,g.created_at FROM gift_events g JOIN users u ON u.id=g.sender_id WHERE g.receiver_id=? AND g.applied=1 AND ${eligibleTarget('u')} AND ${NO_BLOCK_WITH_ME} ORDER BY g.created_at DESC LIMIT 30`).bind(me,me,me).all().catch(()=>({results:[]}));
     for(const x of gifts.results||[])items.push({type:'gift',user_id:x.user_id,username:x.username,display_name:safeProfileName(x.display_name,x.username),avatar_url:safeStoredAvatarUrl(x.avatar_url,x.username),text:(safeProfileName(x.display_name,x.username)||x.username)+' hat dir ein Geschenk im Live gesendet.',created_at:x.created_at});
-    const reposts=await env.DB.prepare(`SELECT u.id AS user_id,u.username,u.display_name,u.avatar_url,v.id AS video_id,rp.created_at FROM video_reposts rp JOIN videos v ON v.id=rp.video_id JOIN users u ON u.id=rp.user_id WHERE v.user_id=? AND rp.user_id<>? AND ${eligibleTarget('u')} ORDER BY rp.created_at DESC LIMIT 30`).bind(me,me).all().catch(()=>({results:[]}));
+    const reposts=await env.DB.prepare(`SELECT u.id AS user_id,u.username,u.display_name,u.avatar_url,v.id AS video_id,rp.created_at FROM video_reposts rp JOIN videos v ON v.id=rp.video_id JOIN users u ON u.id=rp.user_id WHERE v.user_id=? AND rp.user_id<>? AND ${eligibleTarget('u')} AND ${NO_BLOCK_WITH_ME} ORDER BY rp.created_at DESC LIMIT 30`).bind(me,me,me,me).all().catch(()=>({results:[]}));
     for(const x of reposts.results||[])items.push({type:'repost',user_id:x.user_id,username:x.username,display_name:safeProfileName(x.display_name,x.username),avatar_url:safeStoredAvatarUrl(x.avatar_url,x.username),video_id:x.video_id,text:(safeProfileName(x.display_name,x.username)||x.username)+' hat dein Video empfohlen.',created_at:x.created_at});
-    const reqs=await env.DB.prepare(`SELECT u.id AS user_id,u.username,u.display_name,u.avatar_url,fr.created_at FROM follow_requests fr JOIN users u ON u.id=fr.requester_id WHERE fr.target_id=? AND fr.status='pending' AND ${eligibleTarget('u')} ORDER BY fr.created_at DESC LIMIT 30`).bind(me).all().catch(()=>({results:[]}));
+    const reqs=await env.DB.prepare(`SELECT u.id AS user_id,u.username,u.display_name,u.avatar_url,fr.created_at FROM follow_requests fr JOIN users u ON u.id=fr.requester_id WHERE fr.target_id=? AND fr.status='pending' AND ${eligibleTarget('u')} AND ${NO_BLOCK_WITH_ME} ORDER BY fr.created_at DESC LIMIT 30`).bind(me,me,me).all().catch(()=>({results:[]}));
     for(const x of reqs.results||[])items.push({type:'follow_request',user_id:x.user_id,username:x.username,display_name:safeProfileName(x.display_name,x.username),avatar_url:safeStoredAvatarUrl(x.avatar_url,x.username),text:(safeProfileName(x.display_name,x.username)||x.username)+' möchte dir folgen.',created_at:x.created_at});
     items.sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||'')));
     const readRow=await env.DB.prepare('SELECT activity_read_at FROM profiles WHERE user_id=?').bind(me).first().catch(()=>null);
@@ -4345,7 +4386,10 @@ async function handleApiRequest(context){
     const users=await env.DB.prepare(`SELECT u.id AS user_id,u.username,u.display_name,u.avatar_url,COALESCE(p.account_visibility,'public') AS account_visibility,EXISTS(SELECT 1 FROM follows f WHERE f.follower_id=? AND f.following_id=u.id) AS following_by_me,EXISTS(SELECT 1 FROM follow_requests fr WHERE fr.requester_id=? AND fr.target_id=u.id AND fr.status='pending') AS requested_by_me FROM users u LEFT JOIN profiles p ON p.user_id=u.id WHERE u.id<>? AND ${eligibleTarget('u')} AND COALESCE(p.dating_suspended,0)=0 AND ${NO_BLOCK_WITH_ME} AND (lower(u.username) LIKE ? ESCAPE '\\' OR lower(u.display_name) LIKE ? ESCAPE '\\') ORDER BY u.display_name LIMIT 30`).bind(me,me,me,me,me,like,like).all();
     const videos=await env.DB.prepare(`SELECT v.id,v.title,v.description,v.video_url,v.thumbnail_url,v.views,v.created_at,u.id AS user_id,u.username,u.display_name FROM videos v JOIN users u ON u.id=v.user_id LEFT JOIN profiles p ON p.user_id=u.id WHERE ${visibleVideoWhere()} AND COALESCE(v.moderation_status,'visible')='visible' AND (lower(COALESCE(v.title,'')) LIKE ? ESCAPE '\\' OR lower(COALESCE(v.description,'')) LIKE ? ESCAPE '\\' OR lower(u.username) LIKE ? ESCAPE '\\') ORDER BY v.created_at DESC LIMIT 30`).bind(me,me,me,me,me,me,me,like,like,like).all();
     const userList=(users.results||[]).map(x=>({...x,display_name:safeProfileName(x.display_name,x.username),avatar_url:safeStoredAvatarUrl(x.avatar_url,x.username),following_by_me:!!x.following_by_me,requested_by_me:!!x.requested_by_me}));
-    return json({ok:true,users:userList,videos:videos.results||[],results:[...userList,...(videos.results||[])],empty_reason:(userList.length||videos.results?.length)?null:'no_results'});
+    // Snapshot 67 (KI8, 2171): Such-Videos waren roh (Titel/Beschreibung/
+    // Name/Thumbnail-Tracker), Feed-Karten sind es nicht mehr.
+    const videoList=(videos.results||[]).map(v=>({id:v.id,title:safePublicText(v.title,120,'Video','video-title'),description:safePublicText(v.description,500,'','video-title'),video_url:safeVideoUrl(v.video_url),thumbnail_url:safeThumbnailUrl(v.thumbnail_url),views:v.views,created_at:v.created_at,user_id:v.user_id,username:v.username,display_name:safeProfileName(v.display_name,v.username)}));
+    return json({ok:true,users:userList,videos:videoList,results:[...userList,...videoList],empty_reason:(userList.length||videoList.length)?null:'no_results'});
   }
   if(request.method==='GET'&&path==='wallet'){
     const auth=await requireAdult(request,env);if(auth.error)return auth.error;
@@ -4687,14 +4731,18 @@ async function handleApiRequest(context){
     if(!await visibleRealVideo(env,auth.user.id,videoId))return json({ok:false,error:'Video nicht gefunden'},404);
     const rows=await env.DB.prepare(`SELECT comments.id,comments.body,comments.created_at,users.id AS user_id,users.username,users.display_name FROM comments JOIN users ON users.id=comments.user_id WHERE comments.video_id=? AND COALESCE(comments.moderation_status,'visible')='visible' AND ${eligibleTarget('users')} AND NOT EXISTS (SELECT 1 FROM blocks bl WHERE (bl.blocker_id=? AND bl.blocked_id=users.id) OR (bl.blocker_id=users.id AND bl.blocked_id=?)) ORDER BY comments.id DESC LIMIT 100`).bind(videoId,auth.user.id,auth.user.id).all();
     const commentEffects=await activeEffectsFor(env,(rows.results||[]).map(c=>c.user_id));
-    return json({ok:true,comments:(rows.results||[]).map(c=>({id:c.id,body:c.body,created_at:c.created_at,user_id:c.user_id,username:c.username,display_name:safeProfileName(c.display_name,c.username),...effectView(commentEffects.get(c.user_id))}))});
+    return json({ok:true,comments:(rows.results||[]).map(c=>({id:c.id,body:safePublicText(c.body,500,'🚫 Entfernter Kommentar','comment'),created_at:c.created_at,user_id:c.user_id,username:c.username,display_name:safeProfileName(c.display_name,c.username),...effectView(commentEffects.get(c.user_id))}))});
   }
   if(request.method==='POST'&&path==='comments'){
     const auth=await requireAdult(request,env);if(auth.error)return auth.error;
     const body=await safeBody(request);const videoId=Number(body.video_id);
     if(!Number.isInteger(videoId)||videoId<1)return json({ok:false,error:'Ungültiges Video'},400);
-    const text=typeof body.body==='string'?body.body.trim().slice(0,500):'';
-    if(!text)return json({ok:false,error:'Kommentar fehlt'},400);
+    // Snapshot 67 (KI8, 2178): Kommentar-Schreiben war ungedrosselt,
+    // kappte still auf 500 und speicherte Bidi. Ehrlich ablehnen.
+    if(!await rateLimit(env,auth.user.id,'comment',30,'minute'))
+      return json({ok:false,code:'rate_limited',error:'Bitte kurz warten'},429);
+    const text=typeof body.body==='string'?stripInvisible(body.body).trim():'';
+    if(!text||[...text].length>500)return json({ok:false,error:'Kommentar: bitte 1 bis 500 Zeichen'},400);
     if(!await visibleRealVideo(env,auth.user.id,videoId))return json({ok:false,error:'Video nicht gefunden'},404);
     {const modErr=await moderateLiveText(env,auth.user,text,'comment','Der Kommentar wurde nicht gesendet.');if(modErr)return modErr}
     const result=await env.DB.prepare('INSERT INTO comments (video_id,user_id,body) VALUES (?,?,?)').bind(videoId,auth.user.id,text).run();return json({ok:true,id:result.meta.last_row_id});
@@ -5073,7 +5121,7 @@ async function handleApiRequest(context){
       const conversations=results.map(r=>({match_id:r.match_id,matched_at:r.matched_at,
         user:{id:r.id,username:r.username,display_name:safeProfileName(r.display_name,r.username),
           avatar_url:safeStoredAvatarUrl(r.avatar_url,r.username),...effectView(inboxEffects.get(r.id))},
-        last_body:r.last_body,last_at:r.last_at,last_sender_id:r.last_sender_id??null,last_bubble_design:parseBubbleDesign(r.last_bubble_design),unread:r.unread}));
+        last_body:r.last_body?safePublicText(r.last_body,200,'','chat'):r.last_body,last_at:r.last_at,last_sender_id:r.last_sender_id??null,last_bubble_design:parseBubbleDesign(r.last_bubble_design),unread:r.unread}));
       return json({ok:true,conversations,unread_total:conversations.reduce((n,c)=>n+c.unread,0)});
     }
     if(request.method==='GET'&&path==='messages'){
@@ -5085,7 +5133,7 @@ async function handleApiRequest(context){
       const {results}=await env.DB.prepare(`SELECT id,sender_id,body,created_at,read_at,bubble_design FROM messages
         WHERE match_id=? AND (? IS NULL OR id<?) ORDER BY id DESC LIMIT 50`)
         .bind(matchId,beforeId,beforeId).all();
-      const messages=results.reverse().map(m=>({id:m.id,body:m.body,created_at:m.created_at,
+      const messages=results.reverse().map(m=>({id:m.id,body:safePublicText(m.body,1000,'🚫 Entfernte Nachricht','chat'),created_at:m.created_at,
         read_at:m.read_at,mine:m.sender_id===me.id,sender_id:m.sender_id,
         bubble_design:parseBubbleDesign(m.bubble_design)}));
       return json({ok:true,messages,other_user_id:match.other_id});
@@ -5096,7 +5144,7 @@ async function handleApiRequest(context){
       const matchId=Number(body.match_id);
       if(!Number.isInteger(matchId)||matchId<1)return json({ok:false,error:'Match fehlt. Chat ist nur nach einem Match möglich.'},400);
       const raw=typeof body.body==='string'?body.body:'';
-      const text=raw.replace(/[\u0000-\u0008\u000B-\u001F\u007F]/g,'').trim();
+      const text=stripInvisible(raw).trim(); // Snapshot 67 (2173): kein Bidi in neuen Nachrichten
       if(!text||text.length>1000)return json({ok:false,error:'Nachricht ungültig (1 bis 1000 Zeichen)'},400);
       const clientMsgId=cleanText(body.client_msg_id,64)||null;
       if(clientMsgId){
