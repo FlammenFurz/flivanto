@@ -1,4 +1,15 @@
-/* Flivanto Snapshot 66 / KI6 (2051–2060) – Chaträume/Freunde/
+/* Flivanto Snapshot 67 / KI6 (2151–2160) – Chaträume/Freunde/
+   Dating/Postfach. 2151 Ersteller-Fallback + Einladungs-Antwort
+   identitäts-/flag-sicher, 2152 gelöscht/moderiert/eigen/blockiert
+   nur bei echtem Wahr, 2153 Label-Maps prototype-sicher
+   („constructor“ ist kein Geschlecht/Icon), 2154 Profil-Links nie
+   auf localhost./Intranet/reservierte Netze, 2155 Personen-IDs
+   gültig + id-Fallback (Freunde), 2156 Dating-Alter/Präferenzen
+   streng dezimal, 2157 Postfach-Identität normalisiert,
+   2158 Datum streng (kein 31.02., keine Arrays/Epoch-0),
+   2159 @Nutzername nur echt gültig angezeigt/genutzt,
+   2160 Anzeigetexte ohne Bidi/Steuerzeichen, Namen/Tags gekappt.
+   Vorher Snapshot 66 / KI6 (2051–2060) – Chaträume/Freunde/
    Dating/Postfach. 2051 Dating-Gate strikt (kein "false"-String als
    aktiv), 2052 Match/Premium/Folgen/Senden nur bei echtem Wahr,
    2053 kaputte Textfelder nie als [object Object], 2054 Suche
@@ -268,20 +279,68 @@
      @ (auch mehrere, z. B. @@name) und mehrfache Leerzeichen/Tab
      dürfen echte Treffer nicht verstecken (Personen, Einladen,
      Raum-Ersteller, Postfach). */
+  /* Snapshot 67 (2153): Label-Maps nur mit eigenen Schlüsseln –
+     „constructor“/„toString“ aus kaputten Antworten sind keine
+     Labels (sonst landet Funktions-Code als Text in der UI). */
+  function ownLabel(map, key) {
+    return (typeof key === 'string' &&
+      Object.prototype.hasOwnProperty.call(map, key)) ? map[key] : '';
+  }
+  /* Snapshot 67 (2155): IDs nur als endliche Zahl oder nichtleerer
+     Text – Objekte/Arrays/Booleans würden als „[object Object]“
+     dedupliziert und als Aktion an die API geschickt. */
+  function validId(v) {
+    if (typeof v === 'number') return isFinite(v) ? v : null;
+    if (typeof v === 'string' && v.trim() && v.trim().length <= 64) {
+      return v.trim();
+    }
+    return null;
+  }
+  /* Snapshot 67 (2160): Anzeigetexte ohne Bidi-Overrides/
+     Steuerzeichen (Namens-Spoofing) und graphem-sicher gekappt. */
+  function cleanDisplayText(v, max) {
+    var clean = str(v).replace(
+      /[\u0000-\u001f\u007f\u200b\u200e\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g,
+      ' ').replace(/\s+/g, ' ').trim();
+    if (max && Array.from(clean).length > max) {
+      clean = Array.from(clean).slice(0, max).join('').trim() + '…';
+    }
+    return clean;
+  }
+  /* Snapshot 67 (2159): @Name nur, wenn er wie ein echter
+     Nutzername aussieht (Unicode-Buchstaben/Zahlen/._-, kein
+     „@@ name“, keine Zeilenumbrüche) – sonst ehrlich weglassen
+     statt einen gefälschten @Namen zu zeigen/zu fetchen. */
+  function usernameOf(v) {
+    var raw = str(v).trim().replace(/^@+\s*/, '');
+    if (raw.length < 2 || raw.length > 40) return '';
+    if (!/^[\p{L}\p{N}](?:[\p{L}\p{N}._-]*[\p{L}\p{N}])?$/u.test(raw)) {
+      return '';
+    }
+    if (/[._-]{2}/.test(raw)) return '';
+    return raw;
+  }
+  function usernameLabel(v) {
+    var u = usernameOf(v);
+    return u ? '@' + u : '';
+  }
   function normalizeSearchQuery(v) {
     return str(v).trim().replace(/^(?:@+\s*)+/, '').replace(/\s+/g, ' ').trim();
   }
   /* Snapshot 65 (1956): Textfelder ehrlich – Objekte/Arrays aus
      einer kaputten Antwort nie als „[object Object]“ zeigen. */
   function textField(v) {
-    if (typeof v === 'string') return v.trim();
+    /* Snapshot 67 (2160): Bio/Sucht-Text ohne Bidi/Steuerzeichen. */
+    if (typeof v === 'string') return cleanDisplayText(v, 600);
     if (typeof v === 'number' && isFinite(v)) return String(v);
     return '';
   }
   function interestTags(v) {
     var raw = Array.isArray(v) ? v : str(v).split(',');
-    var seen = {};
-    return raw.map(function (t) { return textField(t); })
+    /* Snapshot 67 (2153/2160): „constructor“ ist ein echtes Tag,
+       Riesen-Tags sprengen kein Layout. */
+    var seen = Object.create(null);
+    return raw.map(function (t) { return cleanDisplayText(textField(t), 40); })
       .filter(function (t) {
         var k = t.toLowerCase();
         if (!t || seen[k]) return false;
@@ -368,16 +427,20 @@
       'über 50 km': 'über 50 km',
       'in deiner nähe': 'In deiner Nähe'
     };
-    return buckets[label] || '';
+    return ownLabel(buckets, label); /* 2153 */
   }
   function nameOf(u) {
     var p = personLike(u);
     if (!p) return 'Unbekannt';
-    return str(p.display_name).trim() || str(p.username).trim() || 'Unbekannt';
+    /* Snapshot 67 (2159/2160): Name ohne Bidi-Spoofing/Riesenlänge,
+       Fallback nur ein echt gültiger Nutzername. */
+    return cleanDisplayText(p.display_name, 80) ||
+      usernameOf(p.username) || 'Unbekannt';
   }
   function personIdOf(u) {
     var p = personLike(u);
-    return p ? (p.user_id != null ? p.user_id : p.id) : null;
+    /* Snapshot 67 (2155): kaputte ID (Objekt/Bool) ist keine ID. */
+    return p ? validId(p.user_id != null ? p.user_id : p.id) : null;
   }
   function isSelfPerson(u) {
     var id = personIdOf(u);
@@ -389,7 +452,7 @@
   function rememberMe(p) {
     var person = personLike(p);
     if (!person) return;
-    if (!str(person.display_name).trim() && !str(person.username).trim() &&
+    if (!str(person.display_name).trim() && !usernameOf(person.username) &&
         !person.avatar_url) return;
     state.myPerson = Object.assign({}, state.myPerson || {}, person);
     /* Snapshot 57: Explizit geliefertes avatar_url:null heißt
@@ -579,7 +642,7 @@
   function avatar(user, clickable) {
     var person = personLike(user) || {};
     var canOpen = !!clickable && (personIdOf(person) != null ||
-      str(person.username).trim());
+      usernameOf(person.username));
     var box = el(canOpen ? 'button' : 'div',
       'flvc-ava' + (canOpen ? ' flvc-ava-btn' : ''));
     if (canOpen) {
@@ -612,7 +675,7 @@
   }
   function nameButton(person, text) {
     var p = personLike(person) || {};
-    if (personIdOf(p) == null && !str(p.username).trim()) {
+    if (personIdOf(p) == null && !usernameOf(p.username)) {
       return el('b', null, text);
     }
     var b = el('button', 'flvc-name-btn', text);
@@ -657,23 +720,32 @@
       /* Snapshot 66 (2057): Profil-Link darf nicht ins lokale Netz
          zeigen (localhost/private IPs/.local) – Antippen würde sonst
          fremde Geräte/Dienste im eigenen Netz öffnen. */
-      var hostLower = u.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+      /* Snapshot 67 (2154): „localhost.“/„router.local.“/
+         „sub.localhost“ und Intranet-Namen ohne Punkt („router“)
+         zeigen genauso ins lokale Netz wie „localhost“. */
+      var hostLower = u.hostname.toLowerCase()
+        .replace(/^\[|\]$/g, '').replace(/\.+$/, '');
       var ipParts = hostLower.split('.').map(Number);
       var isIpv4 = ipParts.length === 4 && ipParts.every(function (n) {
         return Number.isInteger(n) && n >= 0 && n <= 255;
       });
-      if (hostLower === 'localhost' || /\.(local|internal|lan|home)$/.test(hostLower) ||
+      if (hostLower === 'localhost' ||
+          hostLower.slice(-10) === '.localhost' ||
+          hostLower.indexOf('.') === -1 ||
+          /\.(local|internal|lan|home|intranet|corp)$/.test(hostLower) ||
           hostLower.indexOf(':') !== -1 ||
           (isIpv4 && (ipParts[0] === 10 || ipParts[0] === 127 ||
             ipParts[0] === 0 || (ipParts[0] === 172 && ipParts[1] >= 16 && ipParts[1] <= 31) ||
             (ipParts[0] === 192 && ipParts[1] === 168) ||
             (ipParts[0] === 169 && ipParts[1] === 254) ||
+            (ipParts[0] === 198 && (ipParts[1] === 18 || ipParts[1] === 19)) ||
+            ipParts[0] >= 240 ||
             (ipParts[0] === 100 && ipParts[1] >= 64 && ipParts[1] <= 127)))) return;
       if (seen[u.href]) return;
       seen[u.href] = true;
       var host = u.hostname.replace(/^www\./, '');
       var label = (l && typeof l === 'object' &&
-        Array.from(str(l.label || l.title).trim()).slice(0, 40).join('')) || host;
+        cleanDisplayText(l.label || l.title, 40)) || host;
       out.push({ label: label, host: host, url: u.href });
     });
     return out;
@@ -719,7 +791,7 @@
     titleBox.appendChild(el('h3', 'flvc-person-name',
       nameOf(p) + (isTrue(p.premium) ? ' ⭐' : '')));
     var meta = [];
-    if (p.username) meta.push('@' + str(p.username));
+    if (usernameLabel(p.username)) meta.push(usernameLabel(p.username));
     if (!blockedProfile && safeCity(p.city)) meta.push('📍 ' + safeCity(p.city));
     if (p.account_visibility === 'private') meta.push('privates Konto');
     else if (p.account_visibility === 'followers') {
@@ -781,13 +853,13 @@
     var openPid = personIdOf(p);
     var openBlocked = !!(openPid != null && !isSelfPerson(p) &&
       blockedIdSet()[String(openPid)]);
-    renderPersonProfile(p, !openBlocked && str(p.username).trim()
+    renderPersonProfile(p, !openBlocked && usernameOf(p.username)
       ? 'Profil wird aktualisiert …' : null);
     openSheet('person');
     /* Snapshot 59: Blockierte Profile gar nicht erst nachladen
        (Server lehnt ab, Altstand-Details bleiben ausgeblendet). */
     if (openBlocked) return;
-    var username = str(p.username).trim().replace(/^@+\s*/, '');
+    var username = usernameOf(p.username); /* 2159 */
     if (!username) return;
     api('/users/' + encodeURIComponent(username)).then(function (data) {
       if (seq !== state.personProfileSeq) return;
@@ -796,7 +868,7 @@
          sonst würden fremde Details/Aktionen (Blockieren!) unter
          diesem Namen erscheinen. */
       var freshId = personIdOf(fresh);
-      var freshName = str(fresh.username).trim().replace(/^@+/, '').toLowerCase();
+      var freshName = usernameOf(fresh.username).toLowerCase();
       if ((openPid != null && freshId != null &&
             String(freshId) !== String(openPid)) ||
           (freshName && freshName !== username.toLowerCase())) {
@@ -832,16 +904,33 @@
 
   /* ---------- Zeit ---------- */
   function parseDate(ts) {
-    if (!ts && ts !== 0) return null;
-    /* Epoch (Sekunden oder Millisekunden) ehrlich parsen statt
-       als kaputtes Datum zu verwerfen. */
-    if (typeof ts === 'number' || /^\d{10,13}$/.test(String(ts).trim())) {
+    /* Snapshot 67 (2158): Nur echte Zahlen/Text-Daten – Arrays/
+       Booleans/Objekte, Epoch 0 und absurde Jahre sind kein Datum,
+       und „2026-02-31“ darf nicht still zum 03.03. werden. */
+    if (typeof ts === 'number' ||
+        (typeof ts === 'string' && /^\d{10,13}$/.test(ts.trim()))) {
       var epoch = Number(ts);
+      if (!isFinite(epoch) || epoch <= 0) return null;
       var ed = new Date(epoch < 1e12 ? epoch * 1000 : epoch);
-      return isNaN(ed) ? null : ed;
+      return (!isNaN(ed) && ed.getFullYear() >= 2000 &&
+        ed.getFullYear() <= 2100) ? ed : null;
     }
-    var s = String(ts);
-    var d = new Date(s.replace(' ', 'T') + (/Z|[+-]\d\d(:?\d\d)?$/.test(s) ? '' : 'Z'));
+    if (typeof ts !== 'string') return null;
+    var s = ts.trim();
+    var m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,6})?)?\s*(Z|[+-]\d{2}(?::?\d{2})?)?)?$/
+      .exec(s);
+    if (!m) return null;
+    var y = +m[1], mo = +m[2], dnum = +m[3];
+    var hh = m[4] ? +m[4] : 0, mm = m[5] ? +m[5] : 0, ss = m[6] ? +m[6] : 0;
+    if (y < 2000 || y > 2100 || mo < 1 || mo > 12 || dnum < 1 ||
+        dnum > 31 || hh > 23 || mm > 59 || ss > 59) return null;
+    var probe = new Date(Date.UTC(y, mo - 1, dnum));
+    if (probe.getUTCFullYear() !== y || probe.getUTCMonth() !== mo - 1 ||
+        probe.getUTCDate() !== dnum) return null;
+    var iso = s.replace(' ', 'T').replace(/([+-]\d{2})$/, '$1:00');
+    if (!m[4]) iso += 'T00:00:00Z';
+    else if (!m[7]) iso += 'Z';
+    var d = new Date(iso);
     return isNaN(d) ? null : d;
   }
   function timeLabel(ts) {
@@ -1037,7 +1126,7 @@
       card.appendChild(ava);
 
       var main = el('div', 'flvc-room-main');
-      var title = el('h2', 'flvc-room-name', str(room.name).trim() || 'Chatraum');
+      var title = el('h2', 'flvc-room-name', cleanDisplayText(room.name, 80) || 'Chatraum');
       if (room.is_creator) title.appendChild(el('span', 'flvc-badge own', 'Dein Raum'));
       if (room.is_private) title.appendChild(el('span', 'flvc-badge', '🔒 Privat'));
       var maxMembers = count(room.max_members);
@@ -1053,7 +1142,7 @@
       }
       main.appendChild(title);
       if (str(room.description).trim()) {
-        main.appendChild(el('p', 'flvc-room-desc', str(room.description)));
+        main.appendChild(el('p', 'flvc-room-desc', cleanDisplayText(room.description, 200)));
       }
       var meta = el('p', 'flvc-room-meta');
       var parts = [];
@@ -1070,7 +1159,7 @@
       meta.textContent = parts.join(' · ');
       var creator = room.creator || (str(room.owner_name).trim()
         ? { id: room.owner_id, display_name: room.owner_name } : null);
-      var creatorId = creator && creator.id != null ? creator.id : room.owner_id;
+      var creatorId = validId(creator && creator.id != null ? creator.id : room.owner_id);
       /* Snapshot 58: Block gilt auch in der Raumliste – Ersteller-
          Chip (Bild/Name/Profil) einer blockierten Person nicht
          zeigen, Beitritt/Einladung/Anfrage lehnt der Server ohnehin
@@ -1181,9 +1270,19 @@
           seenRoom[String(r.id)] = true; return true;
         }).map(function(r){
           /* Snapshot 66 (2052): Raum-Flags strikt normalisieren –
-             "false" ist kein Beitritt, keine Einladung (Badge). */
-          return Object.assign({}, r, { owner_id: r.creator && r.creator.id,
-            owner_name: r.creator && (r.creator.display_name || r.creator.username),
+             "false" ist kein Beitritt, keine Einladung (Badge).
+             Snapshot 67 (2151): Liefert die API nur owner_id/
+             owner_name (kein creator-Objekt), dürfen sie nicht
+             überschrieben werden – sonst fehlt der Block-Check
+             am Ersteller und der Chip zeigt niemanden. */
+          var creator = (r.creator && typeof r.creator === 'object')
+            ? r.creator : null;
+          return Object.assign({}, r, {
+            owner_id: validId(creator && creator.id != null
+              ? creator.id : r.owner_id),
+            owner_name: cleanDisplayText(
+              (creator && (creator.display_name || usernameOf(creator.username))) ||
+              r.owner_name, 80),
             joined: isTrue(r.joined), is_private: isTrue(r.is_private),
             is_creator: isTrue(r.is_creator), my_invite: isTrue(r.my_invite),
             my_join_request: isTrue(r.my_join_request) });
@@ -1276,9 +1375,19 @@
         { method: 'POST', body: {} }).then(function (data) {
           /* Teil-Antwort darf ID/Name des Raums nicht verlieren. */
           adjustRoomsBadge(-1); /* Einladung ist keine offene mehr */
-          var joined = Object.assign({}, room, data.room || {},
-            { joined: true, my_invite: false });
-          if (joined.id == null) joined.id = room.id;
+          /* Snapshot 67 (2151): Antwort-Raum muss derselbe Raum
+             sein (kein fremder Raum öffnen), Flags strikt. */
+          var respRoom = (data.room && typeof data.room === 'object' &&
+            (data.room.id == null ||
+             String(data.room.id) === String(room.id))) ? data.room : {};
+          var joined = Object.assign({}, room, respRoom,
+            { joined: true, my_invite: false,
+              is_private: isTrue(respRoom.is_private != null
+                ? respRoom.is_private : room.is_private),
+              is_creator: isTrue(respRoom.is_creator != null
+                ? respRoom.is_creator : room.is_creator),
+              my_join_request: false });
+          joined.id = room.id;
           toast('Du bist dem Raum „' + str(joined.name || room.name) + '“ beigetreten.');
           loadRooms();
           if (state.tab === 'rooms' && !els.listView.hidden) openRoom(joined);
@@ -1370,8 +1479,8 @@
     state.hasMoreOlder = false; state.lastReadSent = 0;
     state.oldestFetchedId = null;
     syncSendForm();
-    els.roomName.textContent = str(room.name).trim() || 'Chatraum';
-    els.roomMeta.textContent = str(room.description).trim();
+    els.roomName.textContent = cleanDisplayText(room.name, 80) || 'Chatraum';
+    els.roomMeta.textContent = cleanDisplayText(room.description, 200);
     syncInputCount();
     els.messages.replaceChildren(el('div', 'flvc-load', 'Nachrichten werden geladen …'));
     setStatus(els.chatStatus, '');
@@ -1411,6 +1520,9 @@
     var avatarUrl = 'avatar_url' in sender ? sender.avatar_url
       : m.avatar_url;
     return Object.assign({}, m, {
+      /* Snapshot 67 (2152): "false"-String löscht/moderiert nichts. */
+      deleted: isTrue(m.deleted), moderated: isTrue(m.moderated),
+      mine: isTrue(m.mine),
       user_id: sender.id != null ? sender.id : m.user_id,
       username: sender.username || m.username,
       display_name: sender.display_name || m.display_name,
@@ -1456,8 +1568,8 @@
       incoming[String(m.id)] = true;
       var old = byId[String(m.id)];
       if (old) {
-        if (!!old.deleted !== !!m.deleted || str(old.body) !== str(m.body) ||
-            !!old.image !== !!m.image || !!old.moderated !== !!m.moderated ||
+        if (isTrue(old.deleted) !== isTrue(m.deleted) || str(old.body) !== str(m.body) ||
+            !!old.image !== !!m.image || isTrue(old.moderated) !== isTrue(m.moderated) ||
             str(old.display_name) !== str(m.display_name) ||
             str(old.username) !== str(m.username) ||
             str(old.created_at) !== str(m.created_at) ||
@@ -1520,7 +1632,7 @@
           String(gate.roomId) === String(state.room.id)) {
         accounted = state.messages.filter(function (m) {
           var idn = num(m.id);
-          return !m.mine && !m.deleted && !m.moderated &&
+          return !isTrue(m.mine) && !isTrue(m.deleted) && !isTrue(m.moderated) &&
             idn != null && idn <= gate.maxId;
         }).length;
       }
@@ -1880,9 +1992,9 @@
       var who = nameOf(m) + (mine ? ' (du)' : '');
       wrap.appendChild(el('p', 'flvc-msg-who', who));
       var bubble = el('div', 'flvc-msg');
-      if (m.deleted) {
+      if (isTrue(m.deleted)) {
         bubble.textContent = 'Nachricht gelöscht';
-      } else if (m.moderated) {
+      } else if (isTrue(m.moderated)) {
         /* Alt-Nachricht mit verbotenem Text: Server liefert body=null,
            moderated=true – nicht als „ohne Inhalt“ verkaufen. */
         bubble.textContent = 'Nachricht von der Moderation entfernt';
@@ -1925,7 +2037,7 @@
       if (t) wrap.appendChild(el('p', 'flvc-msg-time', t));
       row.appendChild(wrap);
 
-      if (!m.deleted && !m.moderated) {
+      if (!isTrue(m.deleted) && !isTrue(m.moderated)) {
         var menu = el('button', 'flvc-msg-menu', '⋯');
         menu.type = 'button';
         menu.setAttribute('aria-label', 'Aktionen zur Nachricht von ' + nameOf(m));
@@ -2272,7 +2384,7 @@
         /* Server antwortet {id,duplicate,created_at,image}, nicht mit
            der ganzen Nachricht – aus echter Antwort + eigenem
            Teilnehmer-Eintrag zusammensetzen statt auf Polling warten. */
-        if (data && data.deleted) {
+        if (data && isTrue(data.deleted)) { /* 2152 */
           toast('Diese Nachricht war schon gesendet und wurde gelöscht.');
           return loadMessages(false).catch(function () {});
         }
@@ -2517,15 +2629,15 @@
       els.members.appendChild(retryMembers);
       return;
     }
-    var order = { owner: 0, moderator: 1, member: 2 };
+    var order = { owner: 0, moderator: 1, member: 2 }; /* 2153: ownLabel unten */
     var q = state.membersQuery.trim().toLowerCase();
     var sorted = state.members.filter(function (m) {
       if (!q) return true;
       return nameOf(m).toLowerCase().indexOf(q) !== -1 ||
         str(m.username).toLowerCase().indexOf(q) !== -1;
     }).sort(function (a, b) {
-      return (order[a.role] != null ? order[a.role] : 3) -
-             (order[b.role] != null ? order[b.role] : 3) ||
+      return (ownLabel(order, a.role) !== '' ? ownLabel(order, a.role) : 3) -
+             (ownLabel(order, b.role) !== '' ? ownLabel(order, b.role) : 3) ||
         nameOf(a).localeCompare(nameOf(b), 'de');
     });
     /* Snapshot 60: Auch bei Suche ehrlich sagen, dass nur die
@@ -2549,9 +2661,9 @@
       var mine = !!(state.me && String(member.user_id) === String(state.me.id));
       who.appendChild(nameButton(member, nameOf(member) + (mine ? ' (du)' : '')));
       var sub = [];
-      if (member.username) sub.push('@' + str(member.username));
+      if (usernameLabel(member.username)) sub.push(usernameLabel(member.username));
       if (member.joined_at) sub.push('dabei seit ' + dayLabel(member.joined_at));
-      if (member.blocked_by_me) sub.push('von dir blockiert');
+      if (isTrue(member.blocked_by_me)) sub.push('von dir blockiert');
       if (sub.length) who.appendChild(el('span', null, sub.join(' · ')));
       row.appendChild(who);
       var label = roleLabel(member.role);
@@ -3099,7 +3211,7 @@
     row.appendChild(avatar(person, true));
     var who = el('div', 'flvc-member-who');
     who.appendChild(nameButton(person, nameOf(person)));
-    if (person.username) who.appendChild(el('span', null, '@' + str(person.username)));
+    if (usernameLabel(person.username)) who.appendChild(el('span', null, usernameLabel(person.username)));
     row.appendChild(who);
     (buttons || []).forEach(function (b) { row.appendChild(b); });
     return row;
@@ -3521,7 +3633,7 @@
         card.appendChild(adminHead);
       }
       card.appendChild(el('p', null,
-        '🚩 ' + (REASON_LABELS[r.reason] || 'Sonstiges') +
+        '🚩 ' + (ownLabel(REASON_LABELS, r.reason) || 'Sonstiges') +
         ' · Raum „' + (str(r.room && r.room.name).trim() || 'Chatraum') + '“' +
         (r.room && r.room.visibility === 'private' ? ' (privat)' : '')));
       card.appendChild(el('p', 'meta',
@@ -3529,10 +3641,10 @@
         (r.reported_user ? ' · Gemeldet: ' + nameOf(r.reported_user) : ' · Raum-Meldung') +
         (r.created_at ? ' · ' + dayLabel(r.created_at) + ' ' + timeLabel(r.created_at) : '')));
       if (r.message) {
-        card.appendChild(el('p', null, r.message.deleted
+        card.appendChild(el('p', null, isTrue(r.message.deleted)
           ? 'Nachricht bereits gelöscht.'
           : 'Nachricht: ' + (str(r.message.body) || '(nur Bild)') +
-            (r.message.has_image ? ' [mit Bild]' : '')));
+            (isTrue(r.message.has_image) ? ' [mit Bild]' : '')));
       }
       if (str(r.details).trim()) card.appendChild(el('p', null, 'Ergänzung: ' + str(r.details)));
       var actions = el('div', 'flvc-admin-actions');
@@ -3924,13 +4036,14 @@
     var who = el('div', 'flvc-member-who');
     who.appendChild(nameButton(person, nameOf(person)));
     var parts = [];
-    if (person.username) parts.push('@' + str(person.username));
+    if (usernameLabel(person.username)) parts.push(usernameLabel(person.username));
     if (sub) parts.push(sub);
     if (parts.length) who.appendChild(el('span', null, parts.join(' · ')));
     row.appendChild(who);
     (buttons || []).forEach(function (b) { row.appendChild(b); });
     row.appendChild(personMenuBtn({
-      kind: ctxKind || 'friend', userId: person.user_id,
+      kind: ctxKind || 'friend',
+      userId: validId(person.user_id != null ? person.user_id : person.id),
       name: nameOf(person), following: !!following
     }));
     return row;
@@ -3950,9 +4063,7 @@
     } catch (e) { return ''; }
   }
   function friendInviteUsername() {
-    var raw = state.myPerson ? str(state.myPerson.username).trim() : '';
-    raw = raw.replace(/^@/, '');
-    return /^[A-Za-z0-9_.-]{2,40}$/.test(raw) ? raw : '';
+    return state.myPerson ? usernameOf(state.myPerson.username) : '';
   }
   function friendInviteText(includeLink) {
     var link = friendInviteLink();
@@ -4080,9 +4191,15 @@
   /* Snapshot 47: Personenlisten ohne Doppelgaenger und ohne mich
      selbst - Zaehler an den Filtern muessen stimmen. */
   function dedupePeople(list) {
-    var seen = {};
-    return (Array.isArray(list) ? list : []).filter(function (p) {
-      if (!p || p.user_id == null) return false;
+    /* Snapshot 67 (2155): id-Fallback wie überall sonst, kaputte
+       IDs raus, „__proto__“ dedupliziert nicht alles weg. */
+    var seen = Object.create(null);
+    return (Array.isArray(list) ? list : []).map(function (p) {
+      if (!p || typeof p !== 'object') return null;
+      var pid = validId(p.user_id != null ? p.user_id : p.id);
+      return pid == null ? null : Object.assign({}, p, { user_id: pid });
+    }).filter(function (p) {
+      if (!p) return false;
       if (state.myId != null && String(p.user_id) === String(state.myId)) return false;
       if (seen[String(p.user_id)]) return false;
       seen[String(p.user_id)] = true;
@@ -4387,7 +4504,7 @@
         var who = el('div', 'flvc-member-who');
         who.appendChild(nameButton(person, nameOf(person)));
         var sub = [];
-        if (person.username) sub.push('@' + str(person.username));
+        if (usernameLabel(person.username)) sub.push(usernameLabel(person.username));
         if (p.blocked_at) sub.push('blockiert ' + relativeLabel(p.blocked_at));
         if (sub.length) who.appendChild(el('span', null, sub.join(' · ')));
         row.appendChild(who);
@@ -4749,6 +4866,14 @@
      Präferenzen an – hier wie bei Entdecken nachfiltern. Bereits
      in dieser Sitzung entschiedene Personen nicht erneut zeigen
      (Nearby schließt Swipes serverseitig nicht aus). */
+  function strictAge(v) {
+    if (typeof v === 'string') {
+      if (!/^\d{1,3}$/.test(v.trim())) return null;
+      v = Number(v.trim());
+    }
+    return (typeof v === 'number' && isFinite(v) && v % 1 === 0 &&
+      v >= 18 && v <= 120) ? v : null;
+  }
   function datingCardVisible(card, mode) {
     if (!card || card.id == null || state.swipedIds[String(card.id)]) return false;
     /* Snapshot 47: nie die eigene Karte zeigen (Serverfehler/Altstand
@@ -4756,14 +4881,17 @@
     if (state.myId != null && String(card.id) === String(state.myId)) return false;
     if (blockedIdSet()[String(card.id)]) return false; /* Block gilt ueberall */
     if (!safeCity(card.city)) return false;
-    var age = num(card.age);
-    if (age == null || age % 1 !== 0 || age < 18 || age > 120) return false;
+    /* Snapshot 67 (2156): Alter streng dezimal – „0x12“/true/[]
+       sind kein Alter, Präferenzen nur gültige Werte. */
+    var age = strictAge(card.age);
+    if (age == null) return false;
     if (mode === 'nearby') {
       var prefs = (state.datingProfile && state.datingProfile.preferences) || {};
-      if (prefs.looking_for_gender && prefs.looking_for_gender !== 'all' &&
+      if (['female', 'male', 'diverse'].indexOf(prefs.looking_for_gender) !== -1 &&
           card.gender !== prefs.looking_for_gender) return false;
-      if (prefs.age_min != null && age < prefs.age_min) return false;
-      if (prefs.age_max != null && age > prefs.age_max) return false;
+      var ageMin = strictAge(prefs.age_min), ageMax = strictAge(prefs.age_max);
+      if (ageMin != null && age < ageMin) return false;
+      if (ageMax != null && age > ageMax) return false;
     }
     return true;
   }
@@ -4878,18 +5006,18 @@
     head.appendChild(avatar(card, true));
     var titleBox = el('div');
     var name = nameOf(card);
-    var age = num(card.age);
+    var age = strictAge(card.age);
     var datingTitle = el('h2', 'flvc-dating-name');
     datingTitle.appendChild(nameButton(card,
       name + (age != null ? ', ' + age : '') + (isTrue(card.premium) ? ' ⭐' : '')));
     titleBox.appendChild(datingTitle);
     var meta = [];
-    if (card.username) meta.push('@' + str(card.username));
+    if (usernameLabel(card.username)) meta.push(usernameLabel(card.username));
     if (safeCity(card.city)) meta.push('📍 ' + safeCity(card.city));
     if (coarseDistanceLabel(card.distance_label)) {
       meta.push(coarseDistanceLabel(card.distance_label));
     }
-    if (card.gender && GENDER_LABELS[card.gender]) meta.push(GENDER_LABELS[card.gender]);
+    if (ownLabel(GENDER_LABELS, card.gender)) meta.push(ownLabel(GENDER_LABELS, card.gender));
     if (meta.length) titleBox.appendChild(el('p', 'flvc-dating-meta', meta.join(' · ')));
     head.appendChild(titleBox);
     var menu = personMenuBtn({ kind: 'dating', userId: card.id, name: name });
@@ -5342,17 +5470,29 @@
   /* Snapshot 55: Badge aus deduplizierter Liste, wenn die rohe
      Antwort Doppel/ich-selbst enthielt – sonst Server-Summe
      (kann Chats jenseits der 100er-Seite enthalten). */
+  function inboxConvIds(c) {
+    /* Snapshot 67 (2157): Match-/Personen-ID normalisiert
+       (match_id|id, user.id|user.user_id), kaputte IDs raus. */
+    if (!c || typeof c !== 'object') return null;
+    var matchId = validId(c.match_id != null ? c.match_id : c.id);
+    var user = (c.user && typeof c.user === 'object') ? c.user : null;
+    var userId = user ? validId(user.id != null ? user.id : user.user_id)
+      : null;
+    return (matchId == null || userId == null)
+      ? null : { matchId: matchId, userId: userId, user: user };
+  }
   function inboxUnreadTotal(data) {
     var raw = Array.isArray(data && data.conversations)
       ? data.conversations : [];
-    var seen = {}, sum = 0, filtered = false;
+    var seen = Object.create(null), sum = 0, filtered = false;
     raw.forEach(function (c) {
-      if (!c || c.match_id == null || !c.user || c.user.id == null ||
-          seen[String(c.match_id)] || blockedIdSet()[String(c.user.id)] ||
-          (state.myId != null && String(c.user.id) === String(state.myId))) {
+      var ids = inboxConvIds(c);
+      if (!ids || seen[String(ids.matchId)] ||
+          blockedIdSet()[String(ids.userId)] ||
+          (state.myId != null && String(ids.userId) === String(state.myId))) {
         filtered = true; return;
       }
-      seen[String(c.match_id)] = true;
+      seen[String(ids.matchId)] = true;
       sum += count(c.unread) || 0;
     });
     var total = count(data && data.unread_total);
@@ -5379,10 +5519,16 @@
         if (seq !== state.inboxSeq) return;
         /* Snapshot 47: doppelte Match-Zeilen nur einmal, Ungelesen
            nie negativ - Badge und Liste muessen stimmen. */
-        var seenMatch = {}; /* gleiche Person, zwei Matches: keines verstecken */
+        var seenMatch = Object.create(null); /* gleiche Person, zwei Matches */
         state.inbox = (Array.isArray(data.conversations) ? data.conversations : [])
+          .map(function (c) {
+            var ids = inboxConvIds(c); /* 2157 */
+            if (!ids) return null;
+            return Object.assign({}, c, { match_id: ids.matchId,
+              user: Object.assign({}, ids.user, { id: ids.userId }) });
+          })
           .filter(function (c) {
-            if (!c || c.match_id == null || !c.user || c.user.id == null) return false;
+            if (!c) return false;
             if (blockedIdSet()[String(c.user.id)]) return false;
             if (state.myId != null && String(c.user.id) === String(state.myId)) return false;
             if (seenMatch[String(c.match_id)]) return false;
@@ -5474,8 +5620,8 @@
       if (unreadOnly && unread === 0) return false;
       if (!q) return true;
       return nameOf(c.user).toLowerCase().indexOf(q) !== -1 ||
-        str(c.user && c.user.username).toLowerCase().indexOf(q) !== -1 ||
-        ('@' + str(c.user && c.user.username)).toLowerCase().indexOf(q) !== -1 ||
+        usernameOf(c.user && c.user.username).toLowerCase().indexOf(q) !== -1 ||
+        usernameLabel(c.user && c.user.username).toLowerCase().indexOf(q) !== -1 ||
         str(c.last_body).toLowerCase().indexOf(q) !== -1;
     });
     /* Snapshot 62: Kappung auch bei leerer/gefilterter Liste sagen.
@@ -5512,7 +5658,7 @@
       if (str(conv.last_body).trim()) {
         preview = (state.myId != null &&
           String(conv.last_sender_id) === String(state.myId) ? 'Du: ' : '') +
-          str(conv.last_body);
+          cleanDisplayText(conv.last_body, 160); /* 2160 */
       } else {
         preview = '💘 Match! Noch keine Nachricht – schreib die erste.';
       }
@@ -5749,7 +5895,7 @@
           str(item.username).trim())
         ? avatar(item, true)
         : el('span', 'flvc-activity-icon',
-            ACTIVITY_ICONS[item.type] || '🔔'));
+            ownLabel(ACTIVITY_ICONS, item.type) || '🔔'));
       var main = el('div');
       main.appendChild(el('span', 'txt', str(item.text)));
       main.appendChild(el('span', 'when', relativeLabel(item.created_at) +
@@ -5814,7 +5960,8 @@
     els.matchName.textContent = nameOf(conv.user);
     if (els.matchAva) els.matchAva.replaceChildren(avatar(conv.user, true));
     els.matchMeta.textContent = 'Ihr habt ein Match 💘' +
-      (conv.user && conv.user.username ? ' · @' + str(conv.user.username) : '');
+      (conv.user && usernameLabel(conv.user.username)
+        ? ' · ' + usernameLabel(conv.user.username) : '');
     els.matchMessages.replaceChildren(loadingBox('Nachrichten werden geladen …'));
     setStatus(els.matchStatus, '');
     els.matchJump.hidden = true;
@@ -5876,7 +6023,7 @@
           midn < state.matchOldestFetchedId)) {
         state.matchOldestFetchedId = midn;
       }
-      if (!str(m.body).trim() || m.deleted || m.moderated) {
+      if (!str(m.body).trim() || isTrue(m.deleted) || isTrue(m.moderated)) {
         /* Gelöschte/moderierte Nachricht nicht als Altstand zeigen. */
         if (byId[String(m.id)]) {
           delete byId[String(m.id)];
@@ -5890,7 +6037,7 @@
       var old = byId[String(m.id)];
       if (old) {
         if (!!old.read_at !== !!m.read_at || str(old.body) !== str(m.body) ||
-            !!old.mine !== !!m.mine) {
+            isTrue(old.mine) !== isTrue(m.mine)) {
           Object.assign(old, m); changed = true;
         }
       } else {
@@ -5917,7 +6064,7 @@
     var latestIncoming = 0;
     state.matchMessages.forEach(function (m) {
       var idn = num(m.id);
-      if (!m.mine && idn != null && idn > latestIncoming) latestIncoming = idn;
+      if (!isTrue(m.mine) && idn != null && idn > latestIncoming) latestIncoming = idn;
     });
     if (!latestIncoming && !(count(conv.unread) > 0)) return;
     /* Snapshot 62/65 (1952): /messages/read markiert serverseitig
@@ -5933,7 +6080,7 @@
         String(gate.matchId) === String(conv.match_id)) {
       accounted = state.matchMessages.filter(function (m) {
         var idn = num(m.id);
-        return !m.mine && idn != null && idn <= gate.maxId;
+        return !isTrue(m.mine) && idn != null && idn <= gate.maxId;
       }).length;
     }
     if (state.matchHasOlder &&
@@ -6149,7 +6296,7 @@
       return;
     }
     var lastMineId = null;
-    state.matchMessages.forEach(function (m) { if (m.mine) lastMineId = m.id; });
+    state.matchMessages.forEach(function (m) { if (isTrue(m.mine)) lastMineId = m.id; });
     var lastDay = '';
     state.matchMessages.forEach(function (m) {
       var day = dayLabel(m.created_at);
@@ -6157,16 +6304,16 @@
         lastDay = day;
         box.appendChild(el('div', 'flvc-day', day));
       }
-      var row = el('div', 'flvc-msg-row' + (m.mine ? ' mine' : ''));
-      row.appendChild(avatar(m.mine
+      var row = el('div', 'flvc-msg-row' + (isTrue(m.mine) ? ' mine' : ''));
+      row.appendChild(avatar(isTrue(m.mine)
         ? (state.myPerson || { display_name: 'Du' })
-        : state.match.user, !m.mine));
+        : state.match.user, !isTrue(m.mine)));
       var wrap = el('div', 'flvc-msg-wrap');
       wrap.appendChild(el('p', 'flvc-msg-who',
-        m.mine ? 'Du' : nameOf(state.match.user)));
+        isTrue(m.mine) ? 'Du' : nameOf(state.match.user)));
       wrap.appendChild(el('div', 'flvc-msg', str(m.body)));
       var time = el('p', 'flvc-msg-time', timeLabel(m.created_at));
-      if (m.mine && String(m.id) === String(lastMineId)) {
+      if (isTrue(m.mine) && String(m.id) === String(lastMineId)) {
         time.appendChild(document.createTextNode(' · '));
         time.appendChild(el('span', m.read_at ? 'flvc-read-state' : '',
           m.read_at ? '✓✓ Gelesen' : '✓ Gesendet'));
