@@ -658,12 +658,17 @@
      payload-Wrapper samt Unterobjekten) - Erfolg nur, wenn
      jede vorhandene Quelle denselben eigenen Wert meldet. */
   function echoSources(data) {
+    /* Snapshot 81 (3562): owner/konto sind Echo-Quellen wie
+       user/me/account - ein widersprechendes Bild-/Links-Echo
+       darin ist kein Erfolgsbeweis. */
     var out = [data, data && data.profile, data && data.user,
-      data && data.me, data && data.account];
+      data && data.me, data && data.account,
+      data && data.owner, data && data.konto];
     [data && data.data, data && data.result, data && data.response,
      data && data.payload].forEach(function (w) {
       if (w && typeof w === 'object') {
-        out.push(w, w.profile, w.user, w.me, w.account);
+        out.push(w, w.profile, w.user, w.me, w.account,
+          w.owner, w.konto);
       }
     });
     return out.filter(function (o) {
@@ -774,7 +779,10 @@
        Offiziell-Rang vortaeuschen - Admins sind oeffentlich nie
        erkennbar, fremde Konten duerfen sich nicht so ausgeben.
        Dann steht ehrlich nur die Ziel-Domain da. */
-    if (/\b(admin|administrator|superadmin|hauptadmin|moderator|support|offiziell|official)\b/i.test(label) ||
+    /* Snapshot 81 (3561): auch Plural/Feminin/Unterstrich-Formen
+       (Admins, Administratorin, flivanto_official) sind Imitation -
+       \b scheiterte am Unterstrich und an Endungen. */
+    if (/(^|[^a-zäöüß])(admins?|administrator(in|en)?|super[\s_-]*admins?|haupt[\s_-]*admins?|moderator(in|en)?|support|offiziell(e|er|es|em|en)?|officials?)([^a-zäöüß]|$)/i.test(label) ||
         /flivanto[\s_-]*team|team[\s_-]*flivanto/i.test(label)) {
       label = '';
     }
@@ -2051,6 +2059,11 @@
     editInitial = null;
     slot.innerHTML = '';
     navRemove('editor');
+    /* Snapshot 81 (3570): Editor per Knopf schliessen, waehrend
+       der Zuschnitt offen ist, liess die tote Crop-Ebene im
+       Verlauf - ein Zurueck-Druck schloss dann unsichtbar nur
+       sie. Tote Ebenen gleich mitraeumen (genau eins zurueck). */
+    navPrune();
     var eb = $('#flv-edit-btn'); if (eb) eb.focus();
     return true;
   }
@@ -2556,25 +2569,28 @@
        Wrapper (data/result/response/payload samt Unterobjekten
        und deren Coins/Diamanten oben) muessen denselben Stand
        melden - ein niedrigeres Zweit-Echo senkt nie den Floor. */
-    var srcs = [r.wallet, r.user && r.user.wallet,
-      r.me && r.me.wallet, r.account && r.account.wallet,
-      r.profile && r.profile.wallet, r.owner && r.owner.wallet,
-      r.konto && r.konto.wallet]
-      .filter(function (w) { return w !== undefined && w !== null; });
-    if ('coins' in r || 'diamonds' in r) {
-      srcs.push({ coins: r.coins, diamonds: r.diamonds });
-    }
-    [r.data, r.result, r.response, r.payload].forEach(function (w) {
-      if (!w || typeof w !== 'object') return;
-      [w.wallet, w.user && w.user.wallet, w.me && w.me.wallet,
-       w.account && w.account.wallet,
-       w.profile && w.profile.wallet].forEach(function (x) {
-        if (x !== undefined && x !== null) srcs.push(x);
-      });
-      if ('coins' in w || 'diamonds' in w) {
-        srcs.push({ coins: w.coins, diamonds: w.diamonds });
+    /* Snapshot 81 (3565): auch Coins/Diamanten direkt in
+       user/me/account/profile/owner/konto und deren Wallet in
+       Wrappern muessen denselben Stand melden - ein niedrigeres
+       Zweit-Echo (user.coins=0) ist kein Buchungsbeweis und
+       senkt den Floor nie. */
+    var srcs = [];
+    var addSrc = function (o) {
+      if (!o || typeof o !== 'object') return;
+      if (o.wallet !== undefined && o.wallet !== null) {
+        srcs.push(o.wallet);
+        addSrc(o.wallet);
       }
-    });
+      if ('coins' in o || 'diamonds' in o) {
+        srcs.push({ coins: o.coins, diamonds: o.diamonds });
+      }
+    };
+    [r, r.data, r.result, r.response, r.payload]
+      .forEach(function (c) {
+        if (!c || typeof c !== 'object') return;
+        [c, c.user, c.me, c.account, c.profile, c.owner, c.konto]
+          .forEach(addSrc);
+      });
     var seen = {};
     return srcs.every(function (w) {
       if (!walletObj(w)) return false;
@@ -3282,7 +3298,9 @@
     if (/paypal|stripe|klarna|echtgeld|paysafecard|skrill|neteller|trustly|lastschrift|kreditkarte/.test(compact)) {
       return true;
     }
-    return /pay\s*-?\s*pal|stripe|echtgeld|bankkarte|abbuchung|(ueber|über)weisung|ratenkauf|finanzierung|barzahlung|bargeld|nachnahme|geld\s*(senden|ueberweisen|überweisen)|kredit\s*-?\s*karte|debit\s*-?\s*karte|ec\s*-?\s*karte|girokarte|maestro|unionpay|diners|apple\s*pay|google\s*pay|samsung\s*pay|wechat\s*pay|kakao\s*pay|sepa|lastschrift|klarna|giropay|paydirekt|twint|wero|skrill|neteller|trustly|bancontact|paysafecard|mobilepay|swish|vipps|bizum|tikkie|sofort\s*(ueber|über)weisung|bank\s*(ueber|über)weisung|bankverbindung|\biban\b|vorkasse|rechnungskauf|ratenzahlung|handyrechnung|telefonrechnung|sms\s*-?\s*zahlung|prepaid|guthabenkarte|geschenkkarte|in\s*-?\s*app\s*-?\s*kauf|app\s*store|play\s*store|checkout|jetzt\s*bezahlen|bezahlung|zahlungspflichtig|kostenpflichtig|visa|mastercard|amex|american\s*express|alipay|venmo|bitcoin|krypto|crypto|\$|€|£|¥|₹|₽|₩|₺|฿|₴|₸|₦|₱|₫|₡|₲|₨|\b(euro|eur|usd|dollar|gbp|chf|pfund|franken|jpy|cny|inr|rub|try|pln|czk|huf|dkk|sek|nok|ron|bgn|aud|cad|nzd|hkd|sgd|krw|brl|mxn|zar|aed|cent|yen|yuan|rubel|lira|zloty|forint|uah|kzt|ngn|php|vnd)\b/i
+    /* Snapshot 81 (3568): auch 'mit Geld kaufen' verspricht
+       Echtgeld - 'bezahlt mit Diamanten' bleibt erlaubt. */
+    return /pay\s*-?\s*pal|stripe|echtgeld|\bgeld\b|bankkarte|abbuchung|(ueber|über)weisung|ratenkauf|finanzierung|barzahlung|bargeld|nachnahme|geld\s*(senden|ueberweisen|überweisen)|kredit\s*-?\s*karte|debit\s*-?\s*karte|ec\s*-?\s*karte|girokarte|maestro|unionpay|diners|apple\s*pay|google\s*pay|samsung\s*pay|wechat\s*pay|kakao\s*pay|sepa|lastschrift|klarna|giropay|paydirekt|twint|wero|skrill|neteller|trustly|bancontact|paysafecard|mobilepay|swish|vipps|bizum|tikkie|sofort\s*(ueber|über)weisung|bank\s*(ueber|über)weisung|bankverbindung|\biban\b|vorkasse|rechnungskauf|ratenzahlung|handyrechnung|telefonrechnung|sms\s*-?\s*zahlung|prepaid|guthabenkarte|geschenkkarte|in\s*-?\s*app\s*-?\s*kauf|app\s*store|play\s*store|checkout|jetzt\s*bezahlen|bezahlung|zahlungspflichtig|kostenpflichtig|visa|mastercard|amex|american\s*express|alipay|venmo|bitcoin|krypto|crypto|\$|€|£|¥|₹|₽|₩|₺|฿|₴|₸|₦|₱|₫|₡|₲|₨|\b(euro|eur|usd|dollar|gbp|chf|pfund|franken|jpy|cny|inr|rub|try|pln|czk|huf|dkk|sek|nok|ron|bgn|aud|cad|nzd|hkd|sgd|krw|brl|mxn|zar|aed|cent|yen|yuan|rubel|lira|zloty|forint|uah|kzt|ngn|php|vnd)\b/i
       .test(t);
   }
   /* Snapshot 78 (3268): Icon ist ein Zeichen, kein Server-Text -
@@ -3566,7 +3584,12 @@
       i && i.delivery, i && i.fulfillment,
       i && i.redeem_type, i && i.grant].map(norm);
     var flagOn = function (v) {
-      return flagTrue(v) || v === 'true' || v === '1';
+      /* Snapshot 81 (3567): Geschenk-Flag auch als 'yes'/'ja'/
+         'on'/Zahl > 0 - sonst waere ein Live-Geschenk mit
+         is_gift:'yes' doch im Shop kaufbar. */
+      return flagTrue(v) || (typeof v === 'number' && v > 0) ||
+        (typeof v === 'string' &&
+         /^(true|1|yes|ja|on)$/i.test(v.trim()));
     };
     if (i && (flagOn(i.is_gift) || flagOn(i.gift) ||
         flagOn(i.live_only) || flagOn(i.send_in_live) ||
@@ -3593,7 +3616,11 @@
            Herzgeschenk) und livegift/giftbox sind Geschenke,
            nie Shop-Kauf - 'giftig' bleibt aussen vor. */
         /geschenk/.test(f) || /live_?gift/.test(f) ||
-        /(^|_)gift(box|pack|set|item)/.test(f);
+        /(^|_)gift(box|pack|set|item)/.test(f) ||
+        /* Snapshot 81 (3567): 'nur im Live schenkbar'/
+           giftable/sendable in Typ/Beschreibung ist live-only. */
+        /(^|_)(live_only|only_in_live|nur_im_live|live_exklusiv|exklusiv_im_live|giftable|sendable|schenkbar|verschenkbar)(_|$)/.test(f) ||
+        /schenkbar|verschenk/.test(f);
     });
     return giftField ||
       /^(gift|gifts|geschenk|live_gift|live_gifts)([-_]|\d|$)/i
@@ -4076,8 +4103,12 @@
                 e.code === 'idempotency_key_invalid') {
               delete shopState.buyKeys[sig];
             }
-            /* Fehler-Wallet nur zeigen, wenn kein neuerer Stand kam. */
+            /* Fehler-Wallet nur zeigen, wenn kein neuerer Stand kam.
+               Snapshot 81 (3566): fremdes/widersprechendes Echo
+               in der Fehlerantwort ist kein eigener Stand. */
             if (e.data && walletObj(e.data.wallet) &&
+                !echoForeignAccount(e.data) &&
+                walletEchoConsistent(e.data) &&
                 buyWalletSeq === walletState.seq) {
               renderWallet(e.data.wallet);
             }
@@ -4117,7 +4148,10 @@
       }
       r._owner = owner;
       shopState.catalog = r;
-      if (walletObj(r.wallet) && seq === walletState.seq) renderWallet(r.wallet);
+      /* Snapshot 81 (3566): Katalog-Wallet nur bei widerspruchs-
+         freiem Echo als Stand zeigen (wie loadWallet). */
+      if (walletObj(r.wallet) && walletEchoConsistent(r) &&
+          seq === walletState.seq) renderWallet(r.wallet);
       renderShop(body);
     }).catch(function (e) { if (!accStale(body, aseq)) accFail(body, e); });
   }
