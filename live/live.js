@@ -396,8 +396,8 @@
     state.localStream?.getVideoTracks().forEach(t=>t.enabled = state.cameraOn && state.cameraAvailable);
     els.micBtn.classList.toggle('off',!state.micOn || !state.micAvailable);
     els.cameraBtn.classList.toggle('off',!state.cameraOn || !state.cameraAvailable);
-    els.micBtn.querySelector('span').textContent = state.micOn && state.micAvailable ? 'Mikro' : 'Mikro aus';
-    els.cameraBtn.querySelector('span').textContent = state.cameraOn && state.cameraAvailable ? 'Kamera' : 'Kamera aus';
+    els.micBtn.setAttribute('aria-pressed', String(!(state.micOn && state.micAvailable)));
+    els.cameraBtn.setAttribute('aria-pressed', String(!(state.cameraOn && state.cameraAvailable)));
     els.micBtn.setAttribute('aria-label', !state.micAvailable ? 'Mikrofon neu starten' : state.micOn ? 'Mikrofon ausschalten' : 'Mikrofon einschalten');
     els.cameraBtn.setAttribute('aria-label', !state.cameraAvailable ? 'Kamera neu starten' : state.cameraOn ? 'Kamera ausschalten' : 'Kamera einschalten');
     els.micBtn.title = els.micBtn.getAttribute('aria-label');
