@@ -18,6 +18,11 @@
 //   deleted via API and his wallet floor is never lowered.
 // - No fake money: real-money top-up is not implemented here and the
 //   API says so honestly (503) until a payment provider is connected.
+// Snapshot 91 (KI7, 4568-4570): Alt-Text-Flags ('0'/'false')
+// machen Stadt/Distanz/Verifiziert/Bann nie wahr (strictFlag),
+// Admin-Modus wird aus der DB zurueckgelesen statt Fake-Echo,
+// Spiele-Text lehnt Audio/Bild ehrlich ab (Voice eigene Route,
+// Text+Voice-Wahl in Spielen bleibt), Health meldet Voice-only.
 // Snapshot 50 (KI7): Spielraeume ohne Live (Warteraum/Code/Chat/
 // Zuschauer/KI-Fueller klar als KI markiert, Staerke Standard
 // "normal" = normales Spielerniveau, keine ueberstarke KI).
@@ -662,10 +667,12 @@ function publicUser(u, { self = false, canSee = null } = {}) {
   const visibility = ['public', 'followers', 'private'].includes(u.account_visibility)
     ? u.account_visibility
     : (['public', 'followers', 'private'].includes(u.visibility) ? u.visibility : 'public');
-  const showCity = u.profile_show_city != null ? u.profile_show_city === 1 || u.profile_show_city === true
-    : !!u.show_city;
+  // 91/4568: strictFlag - Alt-Text '0'/'false' ist truthy und
+  // zeigte die Stadt trotz Opt-out (Standort nur Dating grob).
+  const showCity = u.profile_show_city != null
+    ? strictFlag(u.profile_show_city) : strictFlag(u.show_city);
   const showDistance = u.profile_show_distance != null
-    ? u.profile_show_distance === 1 || u.profile_show_distance === true : !!u.show_distance;
+    ? strictFlag(u.profile_show_distance) : strictFlag(u.show_distance);
   const visible = self || (canSee != null ? canSee : visibility === 'public');
   // Avatar = Identitaet (wie in Suche/Freunden/Live auch bei privatem
   // Profil sichtbar); Banner + Links = Profilinhalt, nur wenn sichtbar.
@@ -692,7 +699,9 @@ function publicUser(u, { self = false, canSee = null } = {}) {
     const role = roleOf(u), rank = ROLES[role], modeOn = adminModeOn(u);
     Object.assign(base, {
       email: u.email, birthdate: u.birthdate,
-      email_verified: !!u.email_verified_at,
+      email_verified: typeof u.email_verified_at === 'string'
+        ? !['', '0', 'false', 'null'].includes(u.email_verified_at.trim().toLowerCase())
+        : !!u.email_verified_at && u.email_verified_at !== 0,
       can_moderate: rank >= ROLES.moderator && (rank < ROLES.admin || modeOn), // 89: Modus-Aus sperrt nur Haupt-Admin, nicht Moderatoren
       can_admin: rank >= ROLES.admin && modeOn, // Snapshot 88: Admin aus DB + Modus an
       admin_mode: isMainAdmin(u) ? modeOn : false, // 89: Schalter nur Haupt-Admin, nur eigenes Konto
@@ -2093,10 +2102,15 @@ function adminUserView(u, actor) {
   // Snapshot 26: is_main_admin only for superadmins (like legacy), so a
   // plain admin cannot single out the main admin from the user list.
   return {
-    id: u.id, username: u.username, display_name: safeDisplayName(u), role: roleOf(u),
+    id: u.id, username: safeAltUsername(u.username) || 'entfernter-nutzer',
+    display_name: safeDisplayName(u), role: roleOf(u),
     ...(actor && roleOf(actor) === 'superadmin' ? { is_main_admin: isMainAdmin(u) } : {}),
-    is_banned: !!u.is_banned,
-    email_verified: !!u.email_verified_at, created_at: u.created_at,
+    // 91/4568: '0'/'false' ist weder Bann noch Verifiziert.
+    is_banned: strictFlag(u.is_banned),
+    email_verified: typeof u.email_verified_at === 'string'
+      ? !['', '0', 'false', 'null'].includes(u.email_verified_at.trim().toLowerCase())
+      : !!u.email_verified_at && u.email_verified_at !== 0,
+    created_at: u.created_at,
   };
 }
 async function adminTarget(env, actor, id) {
@@ -2796,6 +2810,14 @@ async function gameRooms(env, req, user, body, path, method, url) {
     if (['pinned', 'scheduled_at', 'price_coins', 'price', 'recipient_id', 'recipient_user_id', 'anonymous', 'disappearing_seconds', 'expires_at']
         .some((f) => body[f] !== undefined && body[f] !== null && body[f] !== false))
       return fail(400, 'room_message_unsupported', 'Raum-Chat kennt kein Anpinnen, Flüstern, Planen, Bezahlen oder Anonym. Die Nachricht wurde nicht gesendet.');
+    // 91/4570: Spiele bleiben Text ODER Voice - aber Audio/Bild
+    // an der Text-Route wurde still verworfen und nur der Text
+    // gesendet. Ehrlich ablehnen, Voice hat seine eigene Route.
+    if (['audio', 'audio_base64', 'image', 'sticker', 'file', 'attachment']
+          .some((f) => body[f] !== undefined && body[f] !== null && body[f] !== false)
+        || (body.kind !== undefined && body.kind !== null &&
+            !['chat', 'text'].includes(String(body.kind).trim().toLowerCase())))
+      return fail(400, 'room_message_unsupported', 'Hier geht Text. Für Sprachnachrichten bitte die Voice-Funktion im Spielraum nutzen. Es wurde nichts gesendet.');
     const text = isStr(body.body) ? body.body.trim() : isStr(body.text) ? body.text.trim() : '';
     if (!text || [...text].length > 500) return fail(400, 'invalid_message', 'Nachricht: bitte 1 bis 500 Zeichen.');
     // Snapshot 71 (KI8, 2575): client_msg_id wie Chatraeume - Retry
@@ -3073,6 +3095,10 @@ export async function handleRequest(req, env) {
         premium_extras_only: true, premium_required_for_basic: false,
         upload_enabled: false, // ehrlich: kein Video-Upload (YouTube-Bereich statt Upload)
         captcha: false, human_checkbox_only: true,
+        // 91/4570: ehrliche Kommunikations-Regel (Backend-Stand).
+        voice_only: { friends: true, chat_rooms: true, dating: true },
+        text_or_voice: { live: true, games: true },
+        location_dating_only_coarse: true,
       });
     }
     if (path === '/api/verify-email' && method === 'GET') {
@@ -3214,8 +3240,16 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
       // 90/4469: 0 Zeilen (Konto weg) ist kein Fake-"Modus gesetzt".
       if (!upd.meta?.changes)
         return fail(409, 'account_gone', 'Konto nicht mehr vorhanden. Es wurde nichts geändert.');
+      // 91/4569: Zustand aus der DB zuruecklesen (Admin-Eintrag
+      // + Modus), Echo nie aus dem Request. Rang/Flag weg oder
+      // Modus anders = ehrlich 409 statt Fake-"Admin-Modus an".
+      const fresh = await first(env,
+        'SELECT username, role, is_admin, is_main_admin, admin_mode FROM users WHERE id=?1',
+        user.id).catch(() => null);
+      if (!fresh || !isMainAdmin(fresh) || adminModeOn(fresh) !== enabled)
+        return fail(409, 'admin_mode_not_saved', 'Admin-Modus konnte nicht bestätigt werden. Bitte erneut versuchen.');
       try { await audit(env, user, enabled ? 'admin_mode_on' : 'admin_mode_off', user.id, {}); } catch (e) {}
-      return json(200, { ok: true, admin_mode: enabled, can_admin: enabled,
+      return json(200, { ok: true, admin_mode: adminModeOn(fresh), can_admin: adminModeOn(fresh),
         message: enabled ? 'Admin-Modus ist an.' : 'Admin-Modus ist aus. Admin-Bereich ist versteckt, dein Guthaben und Schutz bleiben unverändert.' });
     }
     // Snapshot 53 (KI2): Profilbild/Banner/Links (Session+CSRF oben,

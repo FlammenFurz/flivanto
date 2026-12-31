@@ -1,4 +1,11 @@
 // Router: neue Konto-API + übernommene Live/Freunde/Posteingang/Dating-Routen.
+// Snapshot 91 / KI10 (4591-4600): Gesamt-Audit - Upload ehrlich
+// 503 upload_disabled auch ohne DB (vor der DB-Pruefung, sonst
+// generisch temporarily_unavailable). Geprueft: 8 Spiele, 71
+// Geschenke nur Live, keine Doppel-IDs/Secrets/Fake-Erfolge,
+// DB-Fehler ehrlich, Zurueck eins zurueck, nur Ich-bin-kein-
+// Roboter, Wallet-Floor nur MAX, Admin nur MrFlammenfurz
+// versteckt, Voice-only ausser Live/Spiele.
 // Snapshot 90 / KI8 (4471-4480): Voice-only ausser Live/Spiele
 // (Text ODER Voice dort), Standort nur Dating/Swipe (allgemeine
 // location/location-info zu), Koordinaten nie in JSON-Antworten
@@ -109,7 +116,7 @@ async function ensureCompatOnce(env){
 // Snapshot 90 (4475): Koordinaten nie in Antworten - explizite
 // Schluessel rekursiv raus, Koordinatenpaare in Texten redigiert
 // (Stadt/grobe Entfernung bleiben). Exportiert fuer Mock-Tests.
-const COORD_KEYS=new Set(['latitude','longitude','lat','lon','lng','coarse_lat','coarse_lon','exact_lat','exact_lon','exact_latitude','exact_longitude','gps_lat','gps_lon','gps_latitude','gps_longitude','coords','coordinates']);
+const COORD_KEYS=new Set(['latitude','longitude','lat','lon','lng','latlng','lat_lon','coarse_lat','coarse_lon','exact_lat','exact_lon','exact_latitude','exact_longitude','gps_lat','gps_lon','gps_latitude','gps_longitude','coords','coordinates']); // 91: latlng/lat_lon ergaenzt
 const COORD_PAIR=/-?\d{1,3}[.,]\d{2,}\s*[,;/]\s*-?\d{1,3}[.,]\d{2,}/g;
 export function scrubCoordinates(value){
  if(Array.isArray(value))return value.map(scrubCoordinates);
@@ -157,13 +164,15 @@ export async function handleRequest(request,env){
   // Unter-Handlern. Health antwortet selbst ehrlich (db:false, 503).
   // Snapshot 52 (KI7): Health + location-info brauchen keine DB
   // (Legacy: nur eigene Cloudflare-Stadt) - ehrlich antworten statt 503.
-  if(!env.DB&&path!=='health'&&path!=='location'&&path!=='location-info') return errJson(503,'temporarily_unavailable','Gerade nicht möglich. Bitte gleich noch einmal versuchen.'); // 88/4262: kein DB-Wortlaut an Nutzer, Health=Diagnose
   // Snapshot 50: Upload ehrlich deaktiviert, direkt im Router -
   // vorher fiel GET /api/upload bzw. POST /api/media/* ins Legacy
   // und antwortete generisch 404 statt 503 upload_disabled.
   // (GET media/* bleibt Legacy-404, videos/*-Aktionen bleiben echt.)
+  // Snapshot 91 (KI10, 4595): vor der DB-Pruefung - ohne DB kam
+  // sonst generisch temporarily_unavailable statt upload_disabled.
   if(path==='upload'||(path.startsWith('media/')&&!['GET','HEAD'].includes(request.method.toUpperCase())))
     return errJson(503,'upload_disabled','Video-Upload wurde entfernt. Nutze den YouTube-Bereich (YT) zum Ansehen und Merken von YouTube-Videos.');
+  if(!env.DB&&path!=='health'&&path!=='location'&&path!=='location-info') return errJson(503,'temporarily_unavailable','Gerade nicht möglich. Bitte gleich noch einmal versuchen.'); // 88/4262: kein DB-Wortlaut an Nutzer, Health=Diagnose
   // Snapshot 90 (4473): Automatischer/allgemeiner Standort nur
   // fuer Dating-Swipe (dating/location, dating/discover, nearby
   // mit Dating-Gate im Legacy) - nicht fuer alle Nutzer/Konten.

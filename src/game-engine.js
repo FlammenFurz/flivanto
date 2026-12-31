@@ -22,6 +22,20 @@
 // Uebernimmt ein Mensch einen Bot-Platz (oder umgekehrt), bleibt der
 // komplette Sitz-Zustand (Figuren/Punkte/Zug/Wuerfel) unveraendert.
 //
+// Snapshot 91 (KI4, Aufgaben 4531-4540): Normalize-Stabilitaet
+// aller 8 Spiele Schritt fuer Schritt geprueft (Bot/Bot, Mensch/
+// Bot, leicht/normal, JSON-Rundreise) - vier Diffs repariert:
+// attempts loeschte normalizeState ausser bei Memory wieder
+// (gameInit setzte 0, View meldete undefined, erster Fehlerzug
+// mutierte den frischen Zustand), Quiz-Message-Scrubber ersetzte
+// die legitime Fragen-/Antwort-Meldung, wenn die richtige Antwort
+// als Zahl in ihr stand ("Runde 3 von 10", Antwort "10"),
+// Kniffel rolls_left sprang am Spielende per Normalize von 0
+// zurueck auf 3-roll_number, und Vier-gewinnt-winning_line
+// wechselte bei 5 in einer Reihe per Normalize auf ein anderes
+// Vierer-Fenster als das des gelegten Steins (Animation flackerte
+// beim Pollen). Gueltige gespeicherte Linien bleiben jetzt stehen.
+//
 // Snapshot 70 (KI4) Reparaturen: Quiz-History aus Altbestand darf
 // die laufende Antwort nicht verraten, Quiz-Pool mit Antworten ist
 // nicht mehr exportiert, View bietet bei ended/lobby/waiting keine
@@ -279,8 +293,8 @@
 // in eine noch freie Kategorie ein (body {category:'ones'|...}).
 // st.dice = [5 Werte 1..6 oder null vor dem 1. Wurf des Zuges],
 // st.held = [bool x5], st.roll_number = 0..3 (gemachte Wuerfe),
-// st.rolls_left = 3-roll_number, st.phase = 'roll' (noch wuerfeln
-// erlaubt) | 'score' (3 Wuerfe verbraucht, nur eintragen) | 'ended'.
+// st.rolls_left = 3-roll_number (am Spielende 0),
+// st.phase = 'roll' | 'score' (3 Wuerfe verbraucht) | 'ended'.
 // st.sheets[seat] = {kategorie: Punkte|null} (13 Kategorien, s.
 // KNIFFEL_CATEGORIES), st.totals[seat] = {upper, upper_bonus, lower,
 // total, filled}; scores[seat] = totals.total (Wertungsblock-Summe,
@@ -752,6 +766,9 @@ function clearEndedOpenMove(st) {
   if (isMau(st)) {
     st.after_draw = false; st.drawn_card = null; st.pending_draw = 0;
   }
+  // Snapshot 91 (KI4): Kniffel-Ende hat keine Wuerfe mehr uebrig
+  // (wie Score-Ende/Normalize, sonst Diff beim naechsten Poll).
+  if (isKniffel(st)) st.rolls_left = 0;
   if (isQuiz(st)) {
     delete st.quiz_secret;
     st.quiz_answers = seatMap(); st.quiz_bot_plan = seatMap();
@@ -880,6 +897,33 @@ export function vierFindLine(board, seat) {
     if (line) return line;
   }
   return null;
+}
+// Snapshot 91 (KI4): Gespeicherte Gewinnlinie nur behalten, wenn
+// sie echt ist (connect Zellen, gerade Linie Schritt fuer
+// Schritt, alle Steine/Zeichen gehoeren dem Sieger). Bei 5 in
+// einer Reihe (Vier gewinnt) oder zwei Linien (Tic-Tac-Toe)
+// lieferte das frische Ableiten sonst ein anderes Fenster als
+// der gelegte Stein - die Linie wechselte beim Pollen. Kaputte
+// Alt-Linien fallen weiter auf das frische Ableiten zurueck.
+function storedWinningLine(board, line, seat, connect, rows, cols, withCell) {
+  if (!seat || !Array.isArray(line) || line.length !== connect) return null;
+  const cells = [];
+  for (const c of line) {
+    if (!c || !Number.isInteger(c.row) || !Number.isInteger(c.column)
+      || c.row < 0 || c.row >= rows || c.column < 0 || c.column >= cols
+      || board?.[c.row]?.[c.column] !== seat) return null;
+    cells.push({ row: c.row, column: c.column });
+  }
+  const dr = cells[1].row - cells[0].row;
+  const dc = cells[1].column - cells[0].column;
+  if (!dr && !dc || Math.abs(dr) > 1 || Math.abs(dc) > 1) return null;
+  for (let i = 1; i < cells.length; i++) {
+    if (cells[i].row - cells[i - 1].row !== dr
+      || cells[i].column - cells[i - 1].column !== dc) return null;
+  }
+  return withCell
+    ? cells.map((c) => ({ ...c, cell: c.row * cols + c.column }))
+    : cells;
 }
 // Brett bereinigen: nur seat-IDs der beiden Spieler, Schwerkraft
 // wiederherstellen (Steine je Spalte nach unten kompaktieren).
@@ -1150,6 +1194,10 @@ function kniffelNormalize(st) {
   }
   const activeFilled = st.players.filter((p) => !p.left).map((p) => st.totals[p.seat].filled);
   st.round = Math.min(KNIFFEL.rounds, (activeFilled.length ? Math.min(...activeFilled) : 0) + 1);
+  // Snapshot 91 (KI4): Am Spielende gibt es keine Wuerfe mehr -
+  // der Score-Ende-Pfad setzte rolls_left=0, Normalize rechnete
+  // es hier auf 3-roll_number zurueck (View sprang beim Pollen).
+  if (st.game_over) st.rolls_left = 0;
   st.phase = st.game_over ? 'ended' : (st.rolls_left > 0 ? 'roll' : 'score');
   st.can_roll = !st.game_over && st.rolls_left > 0;
   st.can_score = !st.game_over && st.roll_number > 0;
@@ -2972,6 +3020,7 @@ function normalizeStateInner(st) {
     if (st.players[0]) st.players[0].color = 'rot';
     if (st.players[1]) st.players[1].color = 'gelb';
     vierNormalizeBoard(st);
+    const vierStoredLine = st.winning_line; // Snapshot 91: s. unten
     st.turn = Number.isInteger(st.turn) && st.turn >= 0 && st.turn < Math.max(1, Math.min(2, st.players.length))
       ? st.turn : st.move_count % 2;
     // Snapshot 77 (KI4): Rot beginnt und es wird abwechselnd gelegt,
@@ -3002,12 +3051,16 @@ function normalizeStateInner(st) {
       }
     }
     st.draw = !!st.draw && !!st.game_over && !st.winner_seat;
-    // Snapshot 84 (KI4): Linie immer frisch aus dem Brett - kaputte
+    // Snapshot 84 (KI4): Linie aus dem Brett ableiten - kaputte
     // Alt-Zellen wurden erst im Final-Filter zu null und die echte
     // Linie tauchte erst beim zweiten Normalisieren auf; ohne
-    // Sieger (Draw/Host-Ende) gibt es keine Linie.
+    // Sieger (Draw/Host-Ende) gibt es keine Linie. Snapshot 91:
+    // Eine gueltige gespeicherte Linie (Fenster des gelegten
+    // Steins bei 5 in einer Reihe) bleibt stehen statt zu wechseln.
     st.winning_line = st.game_over && st.winner_seat
-      ? vierFindLine(st.board, st.winner_seat) : null;
+      ? (storedWinningLine(st.board, vierStoredLine, st.winner_seat,
+          VIER.connect, VIER.rows, VIER.cols, false)
+        || vierFindLine(st.board, st.winner_seat)) : null;
     st.phase = st.game_over ? 'ended' : 'drop';
     st.legal_columns = st.game_over ? [] : vierLegalColumns(st.board);
   }
@@ -3016,6 +3069,7 @@ function normalizeStateInner(st) {
     if (st.players[0]) st.players[0].symbol = 'X';
     if (st.players[1]) st.players[1].symbol = 'O';
     tttNormalizeBoard(st);
+    const tttStoredLine = st.winning_line; // Snapshot 91: s. Vier
     st.turn = Number.isInteger(st.turn) && st.turn >= 0 && st.turn < Math.max(1, Math.min(2, st.players.length))
       ? st.turn : st.move_count % 2;
     // Snapshot 77 (KI4): X beginnt, abwechselnd - Zug aus der
@@ -3043,9 +3097,12 @@ function normalizeStateInner(st) {
       }
     }
     st.draw = !!st.draw && !!st.game_over && !st.winner_seat;
-    // Snapshot 84 (KI4): Linie immer frisch aus dem Brett (s. Vier).
+    // Snapshot 84/91 (KI4): Linie aus dem Brett, gueltige
+    // gespeicherte Linie bleibt stehen (s. Vier).
     st.winning_line = st.game_over && st.winner_seat
-      ? tttWinningLine(st.board, st.winner_seat) : null;
+      ? (storedWinningLine(st.board, tttStoredLine, st.winner_seat,
+          TTT.connect, TTT.size, TTT.size, true)
+        || tttWinningLine(st.board, st.winner_seat)) : null;
     st.phase = st.game_over ? 'ended' : 'place';
     st.legal_cells = st.game_over ? [] : tttLegalCells(st.board);
   }
@@ -3106,7 +3163,13 @@ function normalizeStateInner(st) {
     delete st.pairs_found; delete st.pair_counts; delete st.total_pairs;
     delete st.found_pairs; delete st.remaining_pairs;
     if (!isQuiz(st)) delete st.last_reveal; // Quiz-Aufloesung bleibt
-    delete st.can_flip; delete st.attempts;
+    delete st.can_flip;
+    // Snapshot 91 (KI4): attempts ist der generische Zaehler der
+    // View (Memory zaehlt Versuche, alle anderen ehrlich 0) -
+    // Loeschen liess gameInit (attempts=0) und View (undefined)
+    // widersprechen und mutierte den frischen Zustand beim
+    // ersten Fehlerzug/runBots-Kappe-0.
+    st.attempts = 0;
   }
   if (isQuiz(st)) quizNormalize(st);
   else { // Quiz-Geheimnisse/Felder nie in andere Spiele mitschleppen
@@ -3275,8 +3338,25 @@ function scrubMessage(st) {
     }
   } else if (isQuiz(st) && st.phase === 'question' && st.quiz_secret && st.question) {
     const answer = st.question.options?.[st.quiz_secret.correct_index];
-    if ((answer && msg.includes(answer)) || msg.includes('Richtige Antwort')) {
-      st.message = `❓ Runde ${st.round} von ${QUIZ.rounds} – schnell antworten gibt mehr Punkte!`;
+    // Snapshot 91 (KI4): Eigene Engine-Meldungen sind kein Leak,
+    // auch wenn die richtige Antwort als Zahl in ihnen steht
+    // ("Runde 3 von 10" bei Antwort "10", "20 Sekunden" bei "20",
+    // "(2 von 4)" bei "2") - der Scrubber ersetzte sie sonst bei
+    // jedem Poll generisch (Kategorie/Antwortstand flackerten
+    // weg). Nur exakt die Meldungen, die die Engine fuer diesen
+    // Zustand selbst erzeugt, bleiben stehen; alles andere mit
+    // Antwort-Text wird weiter generisch ersetzt.
+    const standard = `❓ Runde ${st.round} von ${QUIZ.rounds} (${st.question.category}) – `
+      + `${QUIZ.time_limit_ms / 1000} Sekunden, schnell antworten gibt mehr Punkte!`;
+    const generic = `❓ Runde ${st.round} von ${QUIZ.rounds} – schnell antworten gibt mehr Punkte!`;
+    const activeCount = st.players.filter((p) => !p.left).length;
+    const own = msg === standard || msg === generic
+      || msg === `❓ Quiz wurde neu gestartet – ${standard}`
+      || st.players.some((p) => msg === `✍️ ${playerName(p)} hat geantwortet `
+        + `(${st.answer_count} von ${activeCount}) – Auflösung, wenn alle `
+        + 'geantwortet haben oder die Zeit um ist');
+    if (!own && ((answer && msg.includes(answer)) || msg.includes('Richtige Antwort'))) {
+      st.message = generic;
     }
   }
 }

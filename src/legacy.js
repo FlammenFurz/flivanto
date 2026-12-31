@@ -1,4 +1,11 @@
 // Legacy Live/Freunde/Posteingang/Dating API, übernommen aus der bisherigen Flivanto-API.
+// Snapshot 91 (KI10, 4591-4600): Gesamt-Audit - Wallet-Floor wie
+// app.js (Snapshot 90) auch bei NULL/Text-Altbestand nur MAX-
+// anhebend repariert statt MAX(NULL/Text,Floor)=NULL/Text unter
+// dem Floor; fehlende/kaputte Wallet ehrlich wallet_unavailable
+// statt Fake-0. Sonst geprueft: 8 Spiele, 71 Geschenke FE=BE nur
+// Live, keine Doppel-IDs/Secrets/Fake-Erfolge, Admin nur
+// MrFlammenfurz versteckt, Voice-only ausser Live/Spiele.
 // Snapshot 90 (KI9, 4481-4490): Voice-Meldungen echt (Kommentar-/
 // Dating-/Live-Voice per report-Route + POST comments/voice/<id>/
 // report, Ziel/Autor/Empfaenger bzw. Live-Teilnahme serverseitig
@@ -2424,10 +2431,18 @@ async function loadWallet(env,userId,user){
  // Floor auch ohne Migration durchsetzen (Runde 27): Haupt-Admin-Wallet
  // wird nur angehoben (MAX), nie gesenkt. Name allein reicht nicht:
  // isMainAdmin verlangt zusaetzlich Admin-Flag oder Admin-Rang aus der DB.
+ // Snapshot 91 (KI10, 4599): wie app.js - MAX(NULL,Floor) ist NULL und
+ // MAX('text',Floor) der Text (SQLite-Typordnung), kaputter Altbestand
+ // blieb so unter dem Floor. Numerisch exakt MAX, NULL/Text wird auf
+ // mindestens den Floor repariert, nie darunter.
  if(isMainAdmin(user)&&user.id===userId)
-   await env.DB.prepare('UPDATE wallets SET coins=MAX(coins,?),diamonds=MAX(diamonds,?),updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND (coins<? OR diamonds<?)')
-     .bind(MAIN_ADMIN_WALLET_FLOOR.coins,MAIN_ADMIN_WALLET_FLOOR.diamonds,userId,MAIN_ADMIN_WALLET_FLOOR.coins,MAIN_ADMIN_WALLET_FLOOR.diamonds).run();
+   await env.DB.prepare(`UPDATE wallets SET coins=CASE WHEN typeof(coins) IN ('integer','real') THEN MAX(coins,?) ELSE MAX(COALESCE(CAST(coins AS INTEGER),0),?) END,diamonds=CASE WHEN typeof(diamonds) IN ('integer','real') THEN MAX(diamonds,?) ELSE MAX(COALESCE(CAST(diamonds AS INTEGER),0),?) END,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND (typeof(coins) NOT IN ('integer','real') OR coins<? OR typeof(diamonds) NOT IN ('integer','real') OR diamonds<?)`)
+     .bind(MAIN_ADMIN_WALLET_FLOOR.coins,MAIN_ADMIN_WALLET_FLOOR.coins,MAIN_ADMIN_WALLET_FLOOR.diamonds,MAIN_ADMIN_WALLET_FLOOR.diamonds,userId,MAIN_ADMIN_WALLET_FLOOR.coins,MAIN_ADMIN_WALLET_FLOOR.diamonds).run();
  const w=await env.DB.prepare('SELECT coins,diamonds FROM wallets WHERE user_id=?').bind(userId).first();
+ // Snapshot 91 (KI10): fehlende/kaputte Wallet nie als 0-Guthaben
+ // melden (Fake-Senkung) - ehrlich Fehler wie app.js wallet_unavailable.
+ if(!w||w.coins==null||w.diamonds==null||w.coins===''||w.diamonds===''||!Number.isFinite(Number(w.coins))||!Number.isFinite(Number(w.diamonds)))
+   throw new Error('wallet_unavailable');
  return walletView(w);
 }
 // Wallet-Transaktionen/Belohnungen: nur echte, angewandte Buchungen

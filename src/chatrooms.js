@@ -1,3 +1,10 @@
+// Snapshot 91 / KI7 (4561-4570): Freunde-Voice-Backend neu
+// (chat-rooms/friend-voice*: senden/liste/threads/gelesen/audio/
+// eigene loeschen, nur gegenseitige Freunde = Follow beidseitig,
+// kein Block, andere Person berechtigt 18-120; KEIN Dating-Profil/
+// Standort noetig, Koordinaten nie, Text ehrlich voice_only).
+// Dazu voiceOnlyViolation haerter (kind/type/Sticker/Datei/Ort)
+// und effectiveRole strikt (fremde Admin-Flags max. Moderator).
 // Snapshot 90 / KI8 (4471-4480): Voice-only ausser Live/Spiele
 // (dort Text ODER Voice, fremde Handler), alles ueber DB:
 // Dating-Gate jetzt Match+beide Profil+Stadt (users.city echt,
@@ -544,8 +551,12 @@ function effectiveRole(u) {
   const role = u && ROLES.includes(u.role) ? u.role : 'user';
   // Snapshot 89 Integrator: Admin nur MrFlammenfurz, fremdes
   // DB-admin/superadmin/is_admin zaehlt hoechstens als Moderator.
+  // 91/4567: strictFlag wie app.js - Alt-Text '1'/'true' an
+  // is_admin/is_main_admin zaehlt gleich (max. Moderator, nie
+  // Admin), '0'/'false' gibt nichts. Admin nur MrFlammenfurz.
   if (role === 'superadmin' || role === 'admin' ||
-      (u && (u.is_admin === 1 || u.is_admin === true))) return 'moderator';
+      (u && (strictFlag(u.is_admin) || strictFlag(u.is_main_admin))))
+    return 'moderator';
   return role;
 }
 const roleRank = role => Math.max(0, ROLES.indexOf(role));
@@ -1427,6 +1438,39 @@ async function ensureChatRoomTablesOnce(env) {
     `CREATE UNIQUE INDEX IF NOT EXISTS idx_chatroom_voice_client
        ON chatroom_voice_messages(room_id,sender_id,client_msg_id)
        WHERE client_msg_id IS NOT NULL`,
+    // Snapshot 91 (4561): Freunde = Follow beidseitig (wie
+    // legacy GET /friends mutual). Tabelle idempotent wie
+    // schema.sql, damit das Gate auch auf Alt-DBs echt prueft
+    // statt 503/Fake-Erfolg.
+    `CREATE TABLE IF NOT EXISTS follows (
+       follower_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+       following_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+       PRIMARY KEY(follower_id,following_id),
+       CHECK(follower_id<>following_id))`,
+    `CREATE INDEX IF NOT EXISTS idx_follows_following
+       ON follows(following_id)`,
+    // Snapshot 91 (4561): Freunde-Sprachnachrichten (nur Voice).
+    `CREATE TABLE IF NOT EXISTS friend_voice_messages (
+       id INTEGER PRIMARY KEY AUTOINCREMENT,
+       sender_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+       receiver_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+       mime TEXT NOT NULL CHECK(mime IN ('audio/webm','audio/ogg','audio/mp4')),
+       data_base64 TEXT NOT NULL DEFAULT '',
+       byte_size INTEGER NOT NULL CHECK(byte_size BETWEEN 0 AND 1000000),
+       duration_ms INTEGER NOT NULL CHECK(duration_ms BETWEEN 500 AND 120000),
+       client_msg_id TEXT CHECK(client_msg_id IS NULL OR length(client_msg_id) BETWEEN 1 AND 64),
+       audio_hash TEXT,
+       read_at TEXT, deleted_at TEXT,
+       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+       CHECK(sender_id<>receiver_id))`,
+    `CREATE INDEX IF NOT EXISTS idx_friend_voice_pair
+       ON friend_voice_messages(sender_id,receiver_id,id)`,
+    `CREATE INDEX IF NOT EXISTS idx_friend_voice_inbox
+       ON friend_voice_messages(receiver_id,read_at,id)`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_friend_voice_client
+       ON friend_voice_messages(sender_id,client_msg_id)
+       WHERE client_msg_id IS NOT NULL`,
     `CREATE TABLE IF NOT EXISTS rate_limits (
        bucket TEXT NOT NULL, window_start INTEGER NOT NULL,
        count INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(bucket,window_start))`,
@@ -1846,6 +1890,48 @@ const voiceView = (r, meId) => ({
   audio_url: `/api/chat-rooms/match-voice/${r.id}/audio`,
 });
 
+// Snapshot 91 (4561): Freunde-Gate. Freund = Follow beidseitig
+// (legacy /friends: mutual), andere Person berechtigt (18-120,
+// verifiziert, nicht gesperrt/deaktiviert/suspendiert), kein
+// Block in beide Richtungen. Bewusst KEIN Dating-Profil, keine
+// Stadt, kein Standort - der ist nur grob im Dating erlaubt.
+// Kein Rang/Badge in der Antwort (Admin nicht erkennbar).
+const FRIEND_GATE_WHERE = `
+   WHERE u.id = ? AND u.id <> ?
+     AND ELIGIBLE_U
+     AND EXISTS (SELECT 1 FROM follows f1
+                  WHERE f1.follower_id=? AND f1.following_id=u.id)
+     AND EXISTS (SELECT 1 FROM follows f2
+                  WHERE f2.follower_id=u.id AND f2.following_id=?)
+     AND NOT EXISTS (SELECT 1 FROM blocks bk
+                      WHERE (bk.blocker_id=? AND bk.blocked_id=u.id)
+                         OR (bk.blocker_id=u.id AND bk.blocked_id=?))`;
+const friendGateBinds = (meId, otherId) =>
+  [otherId, meId, meId, meId, meId, meId];
+async function friendVoiceGate(env, me, otherId) {
+  try {
+    return await env.DB.prepare(
+      `SELECT u.id AS other_id, u.username, u.display_name,
+              u.avatar_url FROM users u` +
+      FRIEND_GATE_WHERE.replace('ELIGIBLE_U', eligibleSql('u')))
+      .bind(...friendGateBinds(me.id, otherId)).first();
+  } catch (e) {
+    return { unavailable: true }; // ehrlich 503, kein Fake-Erfolg
+  }
+}
+const friendVoiceView = (r, meId) => ({
+  id: r.id, kind: 'voice',
+  sender_id: r.sender_id, receiver_id: r.receiver_id,
+  mine: r.sender_id === meId,
+  sender: { id: r.sender_id, username: r.sender_username || null,
+    display_name: safeDisplayName(r.sender_display_name, r.sender_username),
+    avatar_url: safeAvatarUrl(r.sender_avatar_url, r.sender_username) },
+  mime: r.mime, byte_size: r.byte_size, duration_ms: r.duration_ms,
+  created_at: r.created_at, read_at: r.read_at || null,
+  client_msg_id: r.sender_id === meId ? (r.client_msg_id || null) : undefined,
+  audio_url: `/api/chat-rooms/friend-voice/${r.id}/audio`,
+});
+
 // Snapshot 90 (4474/4479): Text/Bild/Begleitfelder und nicht
 // existierende Optionen (Ablauf, stumm, anonym ...) nie still
 // ignorieren und trotzdem Erfolg melden.
@@ -1860,6 +1946,25 @@ function voiceOnlyViolation(body) {
       (nested.image !== undefined && nested.image !== null))
     return fail(400, 'voice_only',
       'Hier geht nur Sprachnachricht. Text/Bild wurde nicht gesendet.');
+  // 91/4566: kind/type='text'/'image'..., Sticker/GIF/Datei/
+  // Anhang und Standortfelder wurden still ignoriert und die
+  // Voice trotzdem als Erfolg gemeldet. Ehrlich ablehnen;
+  // kind/type='voice' bleibt erlaubt. Koordinaten nie senden/
+  // speichern (Standort nur grob im Dating, nicht im Chat).
+  const kindRaw = body.kind !== undefined ? body.kind : body.type;
+  if (kindRaw !== undefined && kindRaw !== null &&
+      String(kindRaw).trim().toLowerCase() !== 'voice')
+    return fail(400, 'voice_only',
+      'Hier geht nur Sprachnachricht. Text/Bild wurde nicht gesendet.');
+  if (['sticker', 'gif', 'file', 'attachment', 'video', 'photo',
+       'location', 'latitude', 'longitude', 'lat', 'lon', 'lng',
+       'coords', 'coordinates', 'place', 'poll', 'link', 'url']
+        .some(f => (body[f] !== undefined && body[f] !== null &&
+                    body[f] !== false && body[f] !== '') ||
+                   (nested[f] !== undefined && nested[f] !== null &&
+                    nested[f] !== false && nested[f] !== '')))
+    return fail(400, 'voice_only',
+      'Hier geht nur Sprachnachricht. Text/Bild/Standort wurde nicht gesendet.');
   if (['expires_at', 'expire_at', 'delete_after', 'delete_after_read',
        'ttl_seconds', 'silent', 'anonymous', 'hide_sender',
        'hide_read_receipt', 'mark_unread'].some(f =>
@@ -1897,6 +2002,279 @@ export async function handleChatRooms(request, env, path) {
   }
   if (auth.error) return auth.error;
   const me = auth.user;
+
+  // ----- Freunde-Sprachnachrichten (nur Voice, 91/4561-4565) -----
+  // POST   friend-voice {user_id,audio|audio_base64,mime,duration_ms,client_msg_id?}
+  // GET    friend-voice?user_id=&after_id=&before_id=&limit=
+  // GET    friend-voice (ohne user_id: Threads + Ungelesen)
+  // POST   friend-voice/read {user_id}
+  // GET    friend-voice/:id/audio   DELETE friend-voice/:id (eigene)
+  // Text-Routen (text/message/messages) ehrlich voice_only.
+  if (seg[0] === 'friend-voice') {
+    const unavailable = () => fail(503, 'voice_unavailable',
+      'Freunde-Sprachnachrichten sind gerade nicht verfügbar. Es wurde nichts gesendet.');
+    const notFriend = () => fail(404, 'friend_not_found',
+      'Freundschaft nicht gefunden. Sprachnachrichten gehen nur an gegenseitige Freunde.');
+    if (method === 'POST' && seg.length === 2 &&
+        ['text', 'message', 'messages', 'image'].includes(seg[1]))
+      return fail(400, 'voice_only',
+        'Hier geht nur Sprachnachricht. Text wurde nicht gesendet.');
+    if (method === 'GET' && seg.length === 1 &&
+        url.searchParams.get('user_id') === null) {
+      const rlT = await rateLimit(env, me.id, 'friend_voice_threads', 120, 60);
+      if (rlT) return rlT;
+      // Nur Threads mit noch bestehender Freundschaft/ohne Block;
+      // kein Stadt-/Standort-/Rang-Feld, Ungelesen ehrlich gezählt.
+      const { results } = await env.DB.prepare(
+        `SELECT u.id AS user_id, u.username, u.display_name, u.avatar_url,
+                MAX(v.id) AS last_voice_id, MAX(v.created_at) AS last_at,
+                SUM(CASE WHEN v.receiver_id=? AND v.read_at IS NULL
+                          AND v.deleted_at IS NULL THEN 1 ELSE 0 END)
+                  AS unread_count
+           FROM friend_voice_messages v
+           JOIN users u ON u.id = CASE WHEN v.sender_id=?
+                                        THEN v.receiver_id ELSE v.sender_id END
+          WHERE (v.sender_id=? OR v.receiver_id=?) AND v.deleted_at IS NULL
+            AND ${eligibleSql('u')}
+            AND EXISTS (SELECT 1 FROM follows f1
+                         WHERE f1.follower_id=? AND f1.following_id=u.id)
+            AND EXISTS (SELECT 1 FROM follows f2
+                         WHERE f2.follower_id=u.id AND f2.following_id=?)
+            AND NOT EXISTS (SELECT 1 FROM blocks bk
+                             WHERE (bk.blocker_id=? AND bk.blocked_id=u.id)
+                                OR (bk.blocker_id=u.id AND bk.blocked_id=?))
+          GROUP BY u.id ORDER BY last_voice_id DESC LIMIT 101`)
+        .bind(me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id).all()
+        .catch(() => null);
+      if (!results) return unavailable();
+      const threads = results.slice(0, 100).map(r => ({
+        user: { id: r.user_id, username: r.username,
+          display_name: safeDisplayName(r.display_name, r.username),
+          avatar_url: safeAvatarUrl(r.avatar_url, r.username) },
+        last_voice_id: r.last_voice_id, last_at: r.last_at,
+        unread_count: Math.max(0, Math.floor(Number(r.unread_count) || 0)),
+      }));
+      return json({ ok: true, threads, has_more: results.length > 100,
+        unread_total: threads.reduce((s, t) => s + t.unread_count, 0) });
+    }
+    if (method === 'GET' && seg.length === 1) {
+      const otherId = posInt(url.searchParams.get('user_id'));
+      if (!otherId || otherId === me.id) return notFriend();
+      const gate = await friendVoiceGate(env, me, otherId);
+      if (gate && gate.unavailable) return unavailable();
+      if (!gate) return notFriend();
+      const rlList = await rateLimit(env, me.id, 'friend_voice_list', 120, 60);
+      if (rlList) return rlList;
+      const afterRaw = url.searchParams.get('after_id');
+      const beforeRaw = url.searchParams.get('before_id');
+      if (afterRaw !== null && beforeRaw !== null)
+        return fail(400, 'invalid_cursor', 'after_id und before_id nicht zusammen senden.');
+      for (const raw of [afterRaw, beforeRaw])
+        if (raw !== null && raw !== '0' && !posInt(raw))
+          return fail(400, 'invalid_cursor', 'Ungültiger Nachrichten-Cursor.');
+      const limit = clampLimit(url.searchParams.get('limit'), 50, 100);
+      const base = `SELECT v.id,v.sender_id,v.receiver_id,v.mime,v.byte_size,
+               v.duration_ms,v.client_msg_id,v.created_at,v.read_at,
+               su.username AS sender_username,
+               su.display_name AS sender_display_name,
+               su.avatar_url AS sender_avatar_url
+          FROM friend_voice_messages v JOIN users su ON su.id=v.sender_id
+         WHERE v.deleted_at IS NULL
+           AND ((v.sender_id=? AND v.receiver_id=?)
+             OR (v.sender_id=? AND v.receiver_id=?))`;
+      const binds = [me.id, otherId, otherId, me.id];
+      let rows;
+      if (afterRaw !== null) {
+        const after = afterRaw === '0' ? 0 : posInt(afterRaw);
+        const { results } = await env.DB.prepare(
+          base + ' AND v.id>? ORDER BY v.id ASC LIMIT ?')
+          .bind(...binds, after, limit + 1).all();
+        rows = results || [];
+        const page = rows.slice(0, limit);
+        return json({ ok: true, has_more: rows.length > limit,
+          next_after_id: page.length ? page[page.length - 1].id : after,
+          voice_messages: page.map(r => friendVoiceView(r, me.id)) });
+      }
+      const before = beforeRaw === null || beforeRaw === '0'
+        ? null : posInt(beforeRaw);
+      const { results } = await env.DB.prepare(
+        base + (before !== null ? ' AND v.id<?' : '') +
+        ' ORDER BY v.id DESC LIMIT ?')
+        .bind(...binds, ...(before !== null ? [before] : []), limit + 1).all();
+      rows = (results || []).reverse();
+      const page = rows.length > limit ? rows.slice(rows.length - limit) : rows;
+      return json({ ok: true, has_more: rows.length > limit,
+        voice_messages: page.map(r => friendVoiceView(r, me.id)) });
+    }
+    if (method === 'POST' && seg.length === 1) {
+      const { body, error } = await readBody(request, 1450000);
+      if (error) return error;
+      const violation = voiceOnlyViolation(body);
+      if (violation) return violation;
+      const otherId = posInt(body.user_id ?? body.receiver_id ??
+        body.friend_id);
+      if (!otherId || otherId === me.id) return notFriend();
+      const nested = body.audio && typeof body.audio === 'object' &&
+        !Array.isArray(body.audio) ? body.audio : {};
+      const v = validateVoiceAudio({
+        mime: body.mime !== undefined ? body.mime : nested.mime,
+        data_base64: body.audio_base64 !== undefined ? body.audio_base64
+          : (nested.data_base64 !== undefined ? nested.data_base64
+             : nested.audio_base64),
+        duration_ms: body.duration_ms !== undefined ? body.duration_ms
+          : nested.duration_ms,
+      });
+      if (v.error) return v.error;
+      let clientMsgId = null;
+      const rawClient = body.client_msg_id !== undefined
+        ? body.client_msg_id : nested.client_msg_id;
+      if (rawClient !== undefined && rawClient !== null && rawClient !== '') {
+        if (typeof rawClient !== 'string' ||
+            !/^[A-Za-z0-9._:-]{1,64}$/.test(rawClient))
+          return fail(400, 'invalid_client_msg_id', 'Ungültige client_msg_id.');
+        clientMsgId = rawClient;
+      }
+      const gate = await friendVoiceGate(env, me, otherId);
+      if (gate && gate.unavailable) return unavailable();
+      if (!gate) return notFriend();
+      const audioHash = await sha256(v.audio.data_base64);
+      const duplicateResponse = async () => {
+        if (!clientMsgId) return null;
+        const dup = await env.DB.prepare(
+          `SELECT v.id,v.sender_id,v.receiver_id,v.mime,v.byte_size,
+                  v.duration_ms,v.client_msg_id,v.created_at,v.read_at,
+                  v.audio_hash,v.deleted_at,su.username AS sender_username,
+                  su.display_name AS sender_display_name,
+                  su.avatar_url AS sender_avatar_url
+             FROM friend_voice_messages v JOIN users su ON su.id=v.sender_id
+            WHERE v.sender_id=? AND v.client_msg_id=?`)
+          .bind(me.id, clientMsgId).first();
+        if (!dup) return null;
+        if (dup.receiver_id !== otherId || dup.audio_hash !== audioHash ||
+            dup.mime !== v.audio.mime || dup.duration_ms !== v.audio.duration_ms)
+          return fail(409, 'client_msg_conflict',
+            'Diese Sprachnachricht wurde mit anderem Inhalt schon gesendet. Bitte erneut aufnehmen.');
+        const view = dup.deleted_at ? null : friendVoiceView(dup, me.id);
+        return json({ ok: true, id: dup.id, duplicate: true,
+          deleted: !!dup.deleted_at, voice_message: view, message: view });
+      };
+      const dupRes = await duplicateResponse();
+      if (dupRes) return dupRes;
+      const rl = (await rateLimit(env, me.id, 'friend_voice', 10, 60)) ||
+                 (await rateLimit(env, me.id, 'friend_voice_day', 200, 86400));
+      if (rl) return rl;
+      // Insert nur mit noch bestehendem Gate (Entfolgen/Block
+      // zwischen Prüfung und Insert schliesst den Chat atomar).
+      let inserted;
+      try {
+        inserted = await env.DB.prepare(
+          `INSERT OR IGNORE INTO friend_voice_messages
+             (sender_id,receiver_id,mime,data_base64,byte_size,
+              duration_ms,client_msg_id,audio_hash)
+           SELECT ?,?,?,?,?,?,?,?
+            WHERE EXISTS (SELECT 1 FROM users u` +
+            FRIEND_GATE_WHERE.replace('ELIGIBLE_U', eligibleSql('u')) + ')')
+          .bind(me.id, otherId, v.audio.mime, v.audio.data_base64,
+                v.audio.byte_size, v.audio.duration_ms, clientMsgId,
+                audioHash, ...friendGateBinds(me.id, otherId)).run();
+      } catch (e) { return unavailable(); }
+      if (!(inserted.meta && inserted.meta.changes)) {
+        const dup2 = await duplicateResponse();
+        if (dup2) return dup2;
+        return notFriend();
+      }
+      const saved = await env.DB.prepare(
+        `SELECT v.id,v.sender_id,v.receiver_id,v.mime,v.byte_size,
+                v.duration_ms,v.client_msg_id,v.created_at,v.read_at,
+                su.username AS sender_username,
+                su.display_name AS sender_display_name,
+                su.avatar_url AS sender_avatar_url
+           FROM friend_voice_messages v JOIN users su ON su.id=v.sender_id
+          WHERE v.id=?`).bind(inserted.meta.last_row_id).first();
+      if (!saved) return unavailable();
+      const view = friendVoiceView(saved, me.id);
+      return json({ ok: true, id: saved.id, duplicate: false,
+        voice_message: view, message: view }, 201);
+    }
+    if (method === 'POST' && seg.length === 2 && seg[1] === 'read') {
+      const { body, error } = await readBody(request);
+      if (error) return error;
+      if (['hide_read_receipt', 'delete_after_read', 'mark_unread', 'silent']
+            .some(f => body[f] === true))
+        return fail(400, 'voice_option_unsupported',
+          'Lesen wird offen als gelesen markiert. Es wurde nichts geändert.');
+      const otherId = posInt(body.user_id ?? body.friend_id);
+      if (!otherId || otherId === me.id) return notFriend();
+      const gate = await friendVoiceGate(env, me, otherId);
+      if (gate && gate.unavailable) return unavailable();
+      if (!gate) return notFriend();
+      const rl = await rateLimit(env, me.id, 'friend_voice_read', 120, 60);
+      if (rl) return rl;
+      const upd = await env.DB.prepare(
+        `UPDATE friend_voice_messages SET read_at=CURRENT_TIMESTAMP
+          WHERE sender_id=? AND receiver_id=? AND read_at IS NULL
+            AND deleted_at IS NULL`).bind(otherId, me.id).run();
+      return json({ ok: true, marked_read: (upd.meta && upd.meta.changes) || 0 });
+    }
+    if (method === 'GET' && seg.length === 3 && seg[2] === 'audio') {
+      const voiceId = posInt(seg[1]);
+      if (!voiceId) return fail(404, 'voice_not_found', 'Sprachnachricht nicht gefunden');
+      const row = await env.DB.prepare(
+        `SELECT id,sender_id,receiver_id,mime,data_base64,byte_size,duration_ms
+           FROM friend_voice_messages
+          WHERE id=? AND deleted_at IS NULL
+            AND (sender_id=? OR receiver_id=?)`)
+        .bind(voiceId, me.id, me.id).first();
+      if (!row) return fail(404, 'voice_not_found', 'Sprachnachricht nicht gefunden');
+      const otherId = row.sender_id === me.id ? row.receiver_id : row.sender_id;
+      const gate = await friendVoiceGate(env, me, otherId);
+      if (gate && gate.unavailable) return unavailable();
+      if (!gate) return fail(404, 'voice_not_found', 'Sprachnachricht nicht gefunden');
+      const rlAudio = await rateLimit(env, me.id, 'friend_voice_audio', 180, 60);
+      if (rlAudio) return rlAudio;
+      const recheck = validateVoiceAudio({ mime: row.mime,
+        data_base64: row.data_base64, duration_ms: row.duration_ms });
+      if (recheck.error || recheck.audio.byte_size !== row.byte_size)
+        return fail(404, 'voice_not_found', 'Sprachnachricht nicht gefunden');
+      let bin;
+      try { bin = atob(row.data_base64); } catch (e) {
+        return fail(500, 'voice_corrupt', 'Sprachnachricht ist beschädigt.');
+      }
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return new Response(bytes, { status: 200, headers: {
+        'content-type': row.mime,
+        'content-length': String(bytes.length),
+        'cache-control': 'private, no-store',
+        'x-content-type-options': 'nosniff',
+        'content-security-policy': "default-src 'none'; sandbox",
+        'content-disposition': 'inline',
+      } });
+    }
+    if (method === 'DELETE' && seg.length === 2) {
+      const voiceId = posInt(seg[1]);
+      if (!voiceId) return fail(400, 'invalid_voice', 'Ungültige Sprachnachricht.');
+      const row = await env.DB.prepare(
+        'SELECT id,sender_id,deleted_at FROM friend_voice_messages WHERE id=?')
+        .bind(voiceId).first();
+      if (!row || row.sender_id !== me.id)
+        return fail(404, 'voice_not_found', 'Sprachnachricht nicht gefunden');
+      if (row.deleted_at)
+        return json({ ok: true, deleted_voice_id: voiceId, already_deleted: true });
+      const rl = await rateLimit(env, me.id, 'friend_voice_delete', 30, 60);
+      if (rl) return rl;
+      // Eigene echt löschen (Audio weg), auch nach Entfolgen/Block.
+      const upd = await env.DB.prepare(
+        `UPDATE friend_voice_messages
+            SET deleted_at=CURRENT_TIMESTAMP,data_base64='',byte_size=0
+          WHERE id=? AND sender_id=? AND deleted_at IS NULL`)
+        .bind(voiceId, me.id).run();
+      if (!(upd.meta && upd.meta.changes))
+        return json({ ok: true, deleted_voice_id: voiceId, already_deleted: true });
+      return json({ ok: true, deleted_voice_id: voiceId, already_deleted: false });
+    }
+    return fail(404, 'not_found', 'Route nicht gefunden');
+  }
 
   // ----- Dating-Sprachnachrichten (nur Voice nach Match) -----
   if (seg[0] === 'match-voice') {
