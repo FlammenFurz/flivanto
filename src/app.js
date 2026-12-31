@@ -1780,6 +1780,13 @@ async function walletExchange(env, req, user, body) {
   }
   if (body.rate !== undefined || body.exchange_rate !== undefined)
     return fail(400, 'exchange_rate_invalid', 'Der Kurs wird vom Server festgelegt. Es wurde nichts getauscht.');
+  // Snapshot 81 (KI8, 3574/3577): Empfaenger-Felder wurden still
+  // ignoriert und ins EIGENE Wallet getauscht (recipient_id=B
+  // meldete ok, B bekam nichts). Tausch geht nur ins eigene Wallet.
+  for (const f of ['recipient_id', 'recipient_user_id', 'gift_to_user_id', 'to_user_id', 'user_id']) {
+    if (body[f] !== undefined && body[f] !== user.id)
+      return fail(400, 'exchange_recipient_invalid', 'Tauschen geht nur ins eigene Wallet. Es wurde nichts getauscht.');
+  }
   if (!(await rateLimit(env, `wallet-exchange:${user.id}`, 30, 60))) return fail(429, 'rate_limited', 'Zu viele Tausche in kurzer Zeit. Bitte kurz warten.');
   const result = await applyWalletDelta(env, user, coinsDelta, diamondsDelta, 'exchange', key, { direction });
   if (result?.conflict) return fail(409, 'idempotency_conflict', 'Dieser Tausch wurde bereits anders gestartet.');
@@ -2919,8 +2926,9 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
          WHERE u.username=?1 AND u.email_verified_at IS NOT NULL
          AND trim(CAST(u.email_verified_at AS TEXT)) NOT IN ('','0','false','FALSE','null','NULL')
          AND (COALESCE(u.is_banned,0)=0 OR (lower(u.username)='mrflammenfurz' AND (COALESCE(u.is_main_admin,0)=1 OR COALESCE(u.is_admin,0)=1 OR u.role IN ('admin','superadmin'))))
-         AND (u.suspended_until IS NULL OR u.suspended_until=''
-           OR replace(substr(u.suspended_until,1,19),'T',' ')<=datetime('now')
+         AND (u.suspended_until IS NULL
+           OR lower(trim(CAST(u.suspended_until AS TEXT))) IN ('','0','false','null')
+           OR (julianday(u.suspended_until) IS NOT NULL AND julianday(u.suspended_until)<=julianday('now'))
            OR (lower(u.username)='mrflammenfurz' AND (COALESCE(u.is_main_admin,0)=1 OR COALESCE(u.is_admin,0)=1 OR u.role IN ('admin','superadmin'))))
          AND (u.deactivated_at IS NULL OR u.deactivated_at='')`, userMatch[1]);
       if (!target || !adultOk(target.birthdate)) return fail(404, 'not_found', 'Profil nicht gefunden.');

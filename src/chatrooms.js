@@ -1,3 +1,7 @@
+// Flivanto Snapshot 81 / KI6 (3559/3560): Bilder ohne WebP-ALPH-
+// Kompressions-Reserviertbits und ohne VP8X-Alpha-Flag-Widerspruch
+// zu ALPH/VP8L (3559), JPEG-Restart-Marker nur mit DRI-Intervall
+// und in RST0..7-Sequenz je Scan (3560). Rest Frontend (chat.js).
 // Flivanto Snapshot 79 / KI6 (3351–3360): Chaträume/Freunde/
 // Dating/Postfach – Suspendierung mit Zeitzonen-Offset für andere
 // wie für sich selbst (3351), Block löscht auch Swipes/Einladungen/
@@ -737,6 +741,7 @@ function imageDimensionsAndMetadata(mime, bin) {
     let off = 2, width = 0, height = 0, hasMetadata = false, seenSos = false;
     let seenSof = false, seenApp0 = false, seenAdobe = false; // 2855
     let sofMarker = 0, seenDri = false; // 3257
+    let driInterval = 0; // 3560: Restart-Intervall aus DRI
     const sofCompIds = new Set(); // 3357
     const dqtIds = new Set(), dhtIds = new Set(); // 2955
     const allowed = [0xc0, 0xc1, 0xc2, 0xc4, 0xdb, 0xdd, 0xda, 0xe0, 0xee];
@@ -786,7 +791,8 @@ function imageDimensionsAndMetadata(mime, bin) {
           (u8(off + 11) !== 0 || u8(off + 12) !== 0 ||
            u8(off + 13) !== 0 || u8(off + 14) !== 0 || u8(off + 15) > 2))
         hasMetadata = true;
-      if (marker === 0xdd) { if (seenDri) hasMetadata = true; seenDri = true; }
+      if (marker === 0xdd) { if (seenDri) hasMetadata = true; seenDri = true;
+        if (len === 4) driInterval = u16be(off + 4); } // 3560
       if (seenSos && sofMarker !== 0xc2 && marker !== 0xd9)
         hasMetadata = true; // Baseline: nach dem Scan nur EOI
       // Snapshot 74 (2855): DQT/DHT waren laengenoffen (GPS-Text als
@@ -873,10 +879,20 @@ function imageDimensionsAndMetadata(mime, bin) {
       if (marker === 0xda) { // SOS: Entropie-Daten bis EOI/Segment
         seenSos = true;
         let i = off;
+        // Snapshot 81 (3560): Restart-Marker nur mit DRI-Intervall
+        // >0 und strikt RST0..RST7 im Kreis je Scan – sonst sind
+        // ihre Nummern ein freier Versteck-Kanal im Scan.
+        let expectedRst = 0;
         while (i < bin.length) {
           if (u8(i) !== 0xff) { i++; continue; }
           const m2 = i + 1 < bin.length ? u8(i + 1) : 0;
-          if (m2 === 0x00 || (m2 >= 0xd0 && m2 <= 0xd7)) { i += 2; continue; }
+          if (m2 >= 0xd0 && m2 <= 0xd7) {
+            if (!driInterval || m2 - 0xd0 !== expectedRst)
+              hasMetadata = true;
+            expectedRst = (expectedRst + 1) % 8;
+            i += 2; continue;
+          }
+          if (m2 === 0x00) { i += 2; continue; }
           if (m2 === 0xff) { i++; continue; }
           break; // echtes Segment/EOI ab i (Progressive: weitere Scans)
         }
@@ -897,6 +913,7 @@ function imageDimensionsAndMetadata(mime, bin) {
     // nur ein Bild-Chunk, ALPH nur mit VP8X-Alpha-Flag (sonst
     // freier Text-Chunk), Pad-Byte muss 0 sein.
     let seenVp8x = false, seenAlph = false, vp8xFlags = 0;
+    let vp8lAlpha = false; // 3559: VP8L alpha_used-Bit
     let imageType = null; // 2956: ALPH gehoert nur vor VP8
     let canvasW = 0, canvasH = 0;
     while (off < bin.length) {
@@ -917,8 +934,9 @@ function imageDimensionsAndMetadata(mime, bin) {
         // Snapshot 79 (3357): ALPH braucht Kopf+Alpha-Daten;
         // Preprocessing-Bits nur 0/1 (2/3 reserviert).
         if (len < 2) hasMetadata = true;
-        if (len >= 1 && ((u8(data) & 0xc0) || (u8(data) & 0x30) > 0x10))
-          hasMetadata = true; // reserviert
+        if (len >= 1 && ((u8(data) & 0xc0) || (u8(data) & 0x30) > 0x10 ||
+            (u8(data) & 0x03) > 1))
+          hasMetadata = true; // reserviert (3559: auch Kompression)
         seenAlph = true;
       }
       if (type === 'VP8 ' || type === 'VP8L') {
@@ -940,6 +958,7 @@ function imageDimensionsAndMetadata(mime, bin) {
       } else if (type === 'VP8L' && len >= 5) {
         if (u8(data) !== 0x2f) return null;
         const bits = u32le(data + 1);
+        vp8lAlpha = !!((bits >>> 28) & 1); // 3559
         if (bits >>> 29) hasMetadata = true; // Version fest 0 (2956)
         width = (bits & 0x3fff) + 1; height = ((bits >> 14) & 0x3fff) + 1;
       } else if (type === 'VP8 ' && len < 10) {
@@ -969,6 +988,13 @@ function imageDimensionsAndMetadata(mime, bin) {
     if (seenAlph && imageType !== 'VP8 ') hasMetadata = true;
     if (seenVp8x && (width !== canvasW || height !== canvasH))
       hasMetadata = true; // Leinwand != echtes Bild
+    // Snapshot 81 (3559): VP8X-Alpha-Flag muss zur echten Alpha-
+    // Quelle passen – Flag ohne ALPH (VP8) bzw. Widerspruch zum
+    // VP8L-alpha_used-Bit ist ein freies Versteck-Bit.
+    if (seenVp8x && imageType === 'VP8 ' &&
+        !!(vp8xFlags & 0x10) !== seenAlph) hasMetadata = true;
+    if (seenVp8x && imageType === 'VP8L' &&
+        !!(vp8xFlags & 0x10) !== vp8lAlpha) hasMetadata = true;
     return width && height ? { width, height, hasMetadata } : null;
   }
   return null;

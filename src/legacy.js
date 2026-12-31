@@ -2251,6 +2251,11 @@ async function handleShopPurchase(request,env,user){
   return json({ok:false,code:'shop_quantity_invalid',error:'Artikel werden einzeln gekauft. Es wurde nichts abgebucht.'},400);
  if(body.currency!==undefined&&body.currency!==body.pay_currency)
   return json({ok:false,code:'shop_currency_invalid',error:'Bitte mit Coins oder Diamanten bezahlen. Es wurde nichts abgebucht.'},400);
+ // Snapshot 81 (KI8, 3574/3577): Geschenk-/Empfaenger-/Dauer-Felder
+ // wurden still ignoriert und fuer einen selbst zum Katalog-Standard
+ // gekauft (gift_to_user_id=B meldete ok, B bekam nichts).
+ if(['gift_to_user_id','recipient_id','recipient_user_id','to_user_id','duration_days','duration','expires_at'].some(f=>body[f]!==undefined&&body[f]!==null))
+  return json({ok:false,code:'shop_recipient_unsupported',error:'Shop-Artikel gehen nur ans eigene Konto und haben ihre feste Laufzeit. Es wurde nichts abgebucht.'},400);
  if(typeof body.item_id!=='string')return json({ok:false,code:'shop_item_invalid',error:'Ungültiger Artikel.'},400); // Snapshot 74 (KI8, 2879)
  const item=SHOP_CATALOG.find(x=>x.id===body.item_id);
  const currency=body.pay_currency;
@@ -3633,6 +3638,11 @@ async function handleLive(request,env,url,path){
   return json({ok:true,id:r.meta?.last_row_id||null});
  }
  if(request.method==='POST'&&path==='live/chat'){
+  // Snapshot 81 (KI8, 3574/3577): pinned/reply/scheduled/Preis/
+  // Empfaenger (Fluestern!) wurden still ignoriert und die Nachricht
+  // sofort oeffentlich fuer alle gesendet. Ehrlich 400, nichts senden.
+  if(['pinned','reply_to_id','scheduled_at','price_coins','price','recipient_id','recipient_user_id','anonymous','disappearing_seconds','expires_at'].some(f=>body[f]!==undefined&&body[f]!==null&&body[f]!==false))
+   return json({ok:false,code:'live_chat_unsupported',error:'Live-Chat kennt kein Anpinnen, Antworten, Planen, Flüstern oder Bezahlen. Die Nachricht wurde nicht gesendet.'},400);
   {const rl=await liveRate(env,me,'chat',30);if(rl)return rl}
   // Snapshot 68 (KI8, 2279): Objekt-Body wurde "[object Object]".
   const text=typeof body.body==='string'?stripInvisible(body.body).trim():'';
@@ -3659,6 +3669,10 @@ async function handleLive(request,env,url,path){
  if(request.method==='POST'&&path==='live/like'){
   {const rl=await liveRate(env,me,'like',120);if(rl)return rl}
   const count=body.count===undefined?1:body.count;
+  // Snapshot 81 (KI8, 3574): amount/quantity-Synonyme wurden still
+  // ignoriert (amount:50 gab 1 Herz). Abweichung ehrlich 400.
+  if((body.amount!==undefined&&body.amount!==count)||(body.quantity!==undefined&&body.quantity!==count))
+   return json({ok:false,code:'like_count_invalid',error:'Bitte 1 bis 20 Herzen senden.'},400);
   if(!Number.isSafeInteger(count)||count<1||count>20)
    return json({ok:false,error:'Bitte 1 bis 20 Herzen senden.'},400);
   // Host kann das eigene Live nicht liken (sonst Battle-Punkte-Farming).
@@ -3954,7 +3968,14 @@ async function handleLive(request,env,url,path){
   // Snapshot 62 (KI8, 1675): nur echte Teilnehmer stummschalten.
   if(!(await liveParticipant(env,roomId,uid)))
    return json({ok:false,error:'Diese Person ist nicht in diesem Live.'},404);
-  const mins=body.minutes===undefined?10:body.minutes;
+  // Snapshot 81 (KI8, 3574): duration_minutes wurde still ignoriert
+  // (5 gewuenscht, 10 verhaengt). Synonym jetzt geehrt; Konflikt mit
+  // minutes oder Sekunden-/Stunden-Angaben ehrlich 400.
+  if(['duration_seconds','duration_hours','duration','expires_at','until_at'].some(f=>body[f]!==undefined&&body[f]!==null))
+   return json({ok:false,code:'mute_duration_invalid',error:'Stummschalten bitte in Minuten angeben (1 bis 1440). Es wurde niemand stummgeschaltet.'},400);
+  if(body.duration_minutes!==undefined&&body.minutes!==undefined&&body.duration_minutes!==body.minutes)
+   return json({ok:false,code:'mute_duration_invalid',error:'Stummschalten bitte nur eine Minutenangabe senden. Es wurde niemand stummgeschaltet.'},400);
+  const mins=body.minutes!==undefined?body.minutes:(body.duration_minutes!==undefined?body.duration_minutes:10);
   if(!Number.isSafeInteger(mins)||mins<1||mins>1440)
    return json({ok:false,error:'Stummschalten bitte 1 bis 1440 Minuten.'},400);
   await env.DB.prepare("INSERT INTO live_mutes (room_id,user_id,until_at) VALUES (?,?,datetime('now',?)) ON CONFLICT(room_id,user_id) DO UPDATE SET until_at=excluded.until_at").bind(roomId,uid,'+'+mins+' minutes').run();
@@ -4108,6 +4129,10 @@ async function handleLive(request,env,url,path){
   return json({ok:true,poll_id:poll.id,choice});
  }
  if(request.method==='POST'&&path==='live/question'){
+  // Snapshot 81 (KI8, 3574/3577): price_coins & Co. wurden still
+  // ignoriert und die Frage kostenlos/oeffentlich gestellt.
+  if(['price_coins','price','pinned','anonymous','scheduled_at','recipient_id'].some(f=>body[f]!==undefined&&body[f]!==null&&body[f]!==false))
+   return json({ok:false,code:'question_unsupported',error:'Live-Fragen sind kostenlos und öffentlich; Bezahlen, Anpinnen oder Planen gibt es nicht. Die Frage wurde nicht gesendet.'},400);
   {const rl=await liveRate(env,me,'question',20);if(rl)return rl}
   const text=typeof body.body==='string'?stripInvisible(body.body).trim():'';if(!text||[...text].length>300)return json({ok:false,error:'Frage bitte 1 bis 300 Zeichen.'},400);
   const modErr=await moderateLiveText(env,me,text,'live-gift','Die Frage wurde nicht gesendet.');if(modErr)return modErr;
@@ -4262,6 +4287,11 @@ async function handleLive(request,env,url,path){
    // den Retry fuer idempotent, gebucht wurde erneut. Explizites
    // amount wird ebenso nicht still ignoriert.
    if(body.amount!==undefined)return json({ok:false,code:'extra_amount_invalid',error:'Der Preis steht fest. Es wurde nichts abgebucht.'},400);
+   // Snapshot 81 (KI8, 3574/3577): quantity:5/duration_seconds:600
+   // wurden still ignoriert und 1x zur Standarddauer gebucht.
+   if((body.quantity!==undefined&&body.quantity!==1)||(body.count!==undefined&&body.count!==1)
+      ||['duration_seconds','duration_minutes','duration','expires_at'].some(f=>body[f]!==undefined&&body[f]!==null))
+    return json({ok:false,code:'extra_quantity_invalid',error:'Live-Funktionen werden einzeln zur festen Dauer gebucht. Es wurde nichts abgebucht.'},400);
    if(body.idempotency_key!==undefined&&typeof body.idempotency_key!=='string')return json({ok:false,code:'idempotency_key_invalid',error:'Aktion konnte nicht sicher gestartet werden. Bitte erneut versuchen.'},400);
    const clientKey=typeof body.idempotency_key==='string'?body.idempotency_key.trim():'';
    if(clientKey&&!/^[A-Za-z0-9_-]{8,100}$/.test(clientKey))return json({ok:false,code:'idempotency_key_invalid',error:'Aktion konnte nicht sicher gestartet werden. Bitte erneut versuchen.'},400);
@@ -5662,6 +5692,10 @@ async function handleApiRequest(context){
       // Snapshot 68 (KI8, 2272): liked:"false" zaehlte als Like.
       if(typeof body.liked!=='boolean'||(body.super_like!==undefined&&typeof body.super_like!=='boolean'))
         return json({ok:false,error:'Bitte Like oder Nein wählen.'},400);
+      // Snapshot 81 (KI8, 3574/3577): price_coins wurde still
+      // ignoriert (Super-Herz kostenlos trotz Preisangabe).
+      if(['price_coins','price','amount'].some(f=>body[f]!==undefined&&body[f]!==null))
+        return json({ok:false,code:'swipe_price_unsupported',error:'Swipes kosten keine Coins. Es wurde nichts gespeichert und nichts abgebucht.'},400);
       const liked=body.liked?1:0,superLike=liked&&body.super_like?1:0;
       if(!Number.isSafeInteger(toId)||toId<1||toId===me.id)return json({ok:false,error:'Ungültiges Profil'},400);
       const prev=await env.DB.prepare('SELECT liked,super_like FROM swipes WHERE from_user_id=? AND to_user_id=?').bind(me.id,toId).first();
@@ -5844,6 +5878,11 @@ async function handleApiRequest(context){
       const body=await safeBody(request);
       const matchId=body.match_id; // Snapshot 74 (KI8, 2878): strikt
       if(!Number.isSafeInteger(matchId)||matchId<1)return json({ok:false,error:'Match fehlt. Chat ist nur nach einem Match möglich.'},400);
+      // Snapshot 81 (KI8, 3574/3577): scheduled_at/price_coins/
+      // disappearing/reply/pinned/anonymous wurden still ignoriert
+      // und die Nachricht sofort normal zugestellt.
+      if(['scheduled_at','price_coins','price','disappearing_seconds','expires_at','reply_to_id','pinned','anonymous'].some(f=>body[f]!==undefined&&body[f]!==null&&body[f]!==false))
+        return json({ok:false,code:'message_unsupported',error:'Nachrichten werden sofort und kostenlos zugestellt; Planen, Bezahlen, Verschwinden, Antworten, Anpinnen oder Anonym gibt es nicht. Die Nachricht wurde nicht gesendet.'},400);
       const raw=typeof body.body==='string'?body.body:'';
       const text=stripInvisible(raw).trim(); // Snapshot 67 (2173): kein Bidi in neuen Nachrichten
       if(!text||text.length>1000)return json({ok:false,error:'Nachricht ungültig (1 bis 1000 Zeichen)'},400);
@@ -5905,6 +5944,10 @@ async function handleApiRequest(context){
       // still dauerhaft statt 1 Tag.
       if(['duration','duration_days','duration_hours','expires_at','until','until_at'].some(f=>body[f]!==undefined&&body[f]!==null))
        return json({ok:false,code:'block_duration_unsupported',error:'Blockieren gilt dauerhaft, bis du es selbst aufhebst; eine Dauer gibt es nicht. Es wurde niemand blockiert.'},400);
+      // Snapshot 81 (KI8, 3574/3577): mute_only:true blockierte still
+      // komplett (inkl. Match-/Follow-Loeschung) statt nur stumm.
+      if(body.mute_only===true||body.mute===true||body.only_mute===true)
+       return json({ok:false,code:'block_mute_unsupported',error:'Nur stummschalten gibt es hier nicht; Blockieren trennt komplett. Es wurde niemand blockiert.'},400);
       const target=await env.DB.prepare('SELECT id FROM users WHERE id=?').bind(targetId).first();
       if(!target)return json({ok:false,error:'Nutzer nicht gefunden'},404);
       const a=Math.min(me.id,targetId),b=Math.max(me.id,targetId);
