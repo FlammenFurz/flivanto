@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#07071a">
+<title>Flivanto – Chaträume</title>
+<link rel="stylesheet" href="chat.css">
+</head>
+<body>
+<!--
+  Flivanto Snapshot 27 / KI2: Chaträume (eigenständige Seite).
+  Einbinden: index.html + chat.css + chat.js z. B. unter /chat/ ausliefern.
+  API-Basis Standard /api, änderbar über data-api-base am Root.
+  Auth: bestehende Flivanto-Session (Cookie, same-origin) + x-flivanto-csrf.
+-->
+<main id="flv-chat-root" class="flvc" data-api-base="/api">
+
+  <!-- ===== Raumliste ===== -->
+  <section id="flvc-list-view" class="flvc-view" aria-label="Chaträume">
+    <header class="flvc-top">
+      <div class="flvc-logo">🔥 Flivanto</div>
+      <h1 class="flvc-h1">Chaträume</h1>
+      <p class="flvc-sub">Triff andere in öffentlichen Räumen – oder erstelle deinen eigenen.</p>
+      <div class="flvc-top-actions">
+        <button type="button" id="flvc-create-open" class="flvc-btn primary">＋ Raum erstellen</button>
+        <button type="button" id="flvc-refresh" class="flvc-btn ghost" aria-label="Raumliste aktualisieren">↻ Aktualisieren</button>
+      </div>
+      <label class="flvc-sr" for="flvc-search">Chaträume suchen</label>
+      <input id="flvc-search" class="flvc-search" type="search" placeholder="Raum suchen …"
+             autocomplete="off" enterkeyhint="search">
+    </header>
+
+    <p id="flvc-list-status" class="flvc-status" role="status" aria-live="polite" hidden></p>
+    <div id="flvc-rooms" class="flvc-rooms" aria-live="polite"></div>
+  </section>
+
+  <!-- ===== Chatansicht ===== -->
+  <section id="flvc-chat-view" class="flvc-view flvc-chatview" aria-label="Chat" hidden>
+    <header class="flvc-chat-head">
+      <button type="button" id="flvc-back" class="flvc-icon" aria-label="Zurück zur Raumliste">‹</button>
+      <div class="flvc-chat-title">
+        <h2 id="flvc-room-name">Chatraum</h2>
+        <p id="flvc-room-meta"></p>
+      </div>
+      <button type="button" id="flvc-members-open" class="flvc-icon wide" aria-haspopup="dialog"
+              aria-controls="flvc-members-sheet" aria-label="Teilnehmer anzeigen">👥</button>
+      <button type="button" id="flvc-room-menu-open" class="flvc-icon" aria-haspopup="dialog"
+              aria-controls="flvc-action-sheet" aria-label="Raum-Menü öffnen">⋯</button>
+    </header>
+
+    <p id="flvc-chat-status" class="flvc-status" role="status" aria-live="polite" hidden></p>
+
+    <div id="flvc-messages" class="flvc-messages" role="log" aria-live="polite"
+         aria-label="Nachrichten im Chatraum"></div>
+
+    <button type="button" id="flvc-jump-new" class="flvc-jump" hidden>↓ Neue Nachrichten</button>
+
+    <form id="flvc-send-form" class="flvc-send">
+      <label class="flvc-sr" for="flvc-input">Nachricht schreiben</label>
+      <textarea id="flvc-input" rows="1" maxlength="2000" placeholder="Nachricht schreiben …"
+                autocomplete="off" enterkeyhint="send"></textarea>
+      <button type="submit" id="flvc-send" class="flvc-btn primary" disabled>Senden</button>
+    </form>
+  </section>
+
+  <!-- ===== Raum erstellen (Sheet) ===== -->
+  <div id="flvc-create-backdrop" class="flvc-backdrop" hidden></div>
+  <section id="flvc-create-sheet" class="flvc-sheet" role="dialog" aria-modal="true"
+           aria-labelledby="flvc-create-title" hidden>
+    <div class="flvc-sheet-grip" aria-hidden="true"></div>
+    <header class="flvc-sheet-head">
+      <h2 id="flvc-create-title">Chatraum erstellen</h2>
+      <button type="button" id="flvc-create-close" class="flvc-icon" aria-label="Schließen">✕</button>
+    </header>
+    <form id="flvc-create-form" novalidate>
+      <label class="flvc-label" for="flvc-create-name">Name des Raums *</label>
+      <input id="flvc-create-name" class="flvc-input" maxlength="60" required
+             placeholder="z. B. Musik &amp; Live" autocomplete="off">
+      <label class="flvc-label" for="flvc-create-desc">Beschreibung</label>
+      <textarea id="flvc-create-desc" class="flvc-input" maxlength="240" rows="3"
+                placeholder="Worum geht es in diesem Raum? (optional)"></textarea>
+      <p id="flvc-create-error" class="flvc-error" role="alert" hidden></p>
+      <button type="submit" id="flvc-create-submit" class="flvc-btn primary block">Raum erstellen</button>
+    </form>
+  </section>
+
+  <!-- ===== Teilnehmer (Sheet) ===== -->
+  <div id="flvc-members-backdrop" class="flvc-backdrop" hidden></div>
+  <section id="flvc-members-sheet" class="flvc-sheet" role="dialog" aria-modal="true"
+           aria-labelledby="flvc-members-title" hidden>
+    <div class="flvc-sheet-grip" aria-hidden="true"></div>
+    <header class="flvc-sheet-head">
+      <h2 id="flvc-members-title">Teilnehmer</h2>
+      <button type="button" id="flvc-members-close" class="flvc-icon" aria-label="Schließen">✕</button>
+    </header>
+    <div id="flvc-members" class="flvc-members"></div>
+  </section>
+
+  <!-- ===== Aktions-Menü (Sheet): Melden / Blockieren / Entfernen / Raum ===== -->
+  <div id="flvc-action-backdrop" class="flvc-backdrop" hidden></div>
+  <section id="flvc-action-sheet" class="flvc-sheet" role="dialog" aria-modal="true"
+           aria-labelledby="flvc-action-title" hidden>
+    <div class="flvc-sheet-grip" aria-hidden="true"></div>
+    <header class="flvc-sheet-head">
+      <h2 id="flvc-action-title">Aktionen</h2>
+      <button type="button" id="flvc-action-close" class="flvc-icon" aria-label="Schließen">✕</button>
+    </header>
+    <div id="flvc-action-list" class="flvc-action-list"></div>
+  </section>
+
+  <!-- ===== Melden (Sheet) ===== -->
+  <div id="flvc-report-backdrop" class="flvc-backdrop" hidden></div>
+  <section id="flvc-report-sheet" class="flvc-sheet" role="dialog" aria-modal="true"
+           aria-labelledby="flvc-report-title" hidden>
+    <div class="flvc-sheet-grip" aria-hidden="true"></div>
+    <header class="flvc-sheet-head">
+      <h2 id="flvc-report-title">Melden</h2>
+      <button type="button" id="flvc-report-close" class="flvc-icon" aria-label="Schließen">✕</button>
+    </header>
+    <form id="flvc-report-form" novalidate>
+      <p id="flvc-report-who" class="flvc-note"></p>
+      <label class="flvc-label" for="flvc-report-reason">Grund *</label>
+      <select id="flvc-report-reason" class="flvc-input" required>
+        <option value="">Bitte auswählen …</option>
+        <option value="harassment">Beleidigung oder Hassrede</option>
+        <option value="harassment">Belästigung</option>
+        <option value="spam">Spam oder Werbung</option>
+        <option value="sexual_content">Unangemessener Inhalt</option>
+        <option value="scam">Betrug oder Täuschung</option>
+        <option value="other">Sonstiges</option>
+      </select>
+      <label class="flvc-label" for="flvc-report-note">Ergänzung (optional)</label>
+      <textarea id="flvc-report-note" class="flvc-input" maxlength="300" rows="2"
+                placeholder="Was ist passiert?"></textarea>
+      <p id="flvc-report-error" class="flvc-error" role="alert" hidden></p>
+      <button type="submit" id="flvc-report-submit" class="flvc-btn primary block">Meldung senden</button>
+    </form>
+  </section>
+
+  <!-- ===== Bestätigen (Sheet) ===== -->
+  <div id="flvc-confirm-backdrop" class="flvc-backdrop" hidden></div>
+  <section id="flvc-confirm-sheet" class="flvc-sheet" role="dialog" aria-modal="true"
+           aria-labelledby="flvc-confirm-title" hidden>
+    <div class="flvc-sheet-grip" aria-hidden="true"></div>
+    <h2 id="flvc-confirm-title" class="flvc-confirm-title">Bist du sicher?</h2>
+    <p id="flvc-confirm-text" class="flvc-note"></p>
+    <div class="flvc-confirm-actions">
+      <button type="button" id="flvc-confirm-cancel" class="flvc-btn ghost">Abbrechen</button>
+      <button type="button" id="flvc-confirm-ok" class="flvc-btn danger-solid">Ja, weiter</button>
+    </div>
+  </section>
+
+  <div id="flvc-toast" class="flvc-toast" role="status" aria-live="polite" hidden></div>
+</main>
+<script src="chat.js" defer></script>
+</body>
+</html>
