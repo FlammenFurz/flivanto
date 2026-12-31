@@ -332,7 +332,17 @@ async function listDrafts(){show('draftsView');
    auf das lokal laufende Lied startet es nicht neu; veraltete
    Shell-Zustands-/Stopp-Meldungen waehrend einer Play-Uebernahme
    stoppen das neue Lied nicht mehr; lokaler Embed versteht beide
-   Zustands-Formate der YouTube-API; Server-Texte typgeprueft. */
+   Zustands-Formate der YouTube-API; Server-Texte typgeprueft.
+   Snapshot 60 (KI5, Aufgaben 1441-1450) geprueft/ergaenzt: YT
+   bleibt in Flivanto, Reiterwechsel Mini-Player ohne Doppelton,
+   Live anschauen/starten stoppt, Suche ohne YOUTUBE_API_KEY
+   ehrlich, Link + ♥ Merken geht, kein Upload/keine Beispiel-
+   videos, rotes Play-Zeichen. Neu: Such-Dedupe als Token (eine
+   veraltete Suche loescht die Markierung der neuen nicht mehr,
+   nach Stopp/Link ist dieselbe Suche kein toter Tipp mehr),
+   Konto-Abgleich loescht kein frisch wieder Gemerktes per altem
+   Pending-Delete, Ergebnis-Zaehler stimmt auch nach einem
+   403-Entfernen, „Video laeuft“ nur wenn es wirklich laeuft. */
 const YT_CATS=[['🎵 Musik','Musik Hits'],['🔥 Hardtekk','Hardtekk Mix'],['🎮 Gaming','Gaming'],['🔴 Live','Live-Streams'],['😄 Comedy','Comedy'],['🎙 Podcasts','Podcasts'],['📰 Nachrichten','Nachrichten heute'],['🎬 Doku','Dokumentation']];
 let ytCurrent=null,ytShowAll=false,ytSearchSeq=0,ytLoadSeq=0,ytLoadPending=false,ytPlayingId=null,ytMiniActive=false,ytMiniPaused=false,ytAckTimer=null;
 // Snapshot 53 (KI6): ytCurrentChecked nur nach Server-Pruefung true.
@@ -557,6 +567,11 @@ function ytBlocked(id){ytCheckedIds.delete(id);
  ytStore(ytSaved().filter(x=>x.id!==id));
  $$('[data-yt-save="'+id+'"]').forEach(b=>{
   const card=b.closest('.ytCardItem');if(card)card.remove()});
+ // Snapshot 60 (1448): Ergebnis-Zaehler ehrlich nachziehen, sonst
+ // steht da weiter "(5)", obwohl die gesperrte Karte weg ist.
+ const rHead=$('#ytResults .ytResultsHead b');
+ if(rHead&&typeof rHead.textContent==='string'){const n=$$('#ytResults .ytCardItem').length;
+  rHead.textContent=rHead.textContent.replace(/ \(\d+\)$/,n?' ('+n+')':'')}
  ytRenderSaved();
  const wasPlaying=ytPlayingId===id;
  if(wasPlaying)ytNotifyStop('blocked');
@@ -868,10 +883,18 @@ async function ytOpenSearch(q){const raw=String(q||'').trim().slice(0,4000);
  // einfuegen, ansehen und ♥ Merken geht trotzdem).
  // Snapshot 59 (1352): dieselbe Suche laeuft schon (Doppel-Tipp) -
  // nicht noch einmal senden (keine doppelte Verwarnung).
- if(ytSearchInFlight===t)return;
- ytSearchInFlight=t;
+ // Snapshot 60 (1444): Markierung als Token mit Sequenz. Wurde die
+ // laufende Suche inzwischen ueberholt (Stopp, Link im Suchfeld),
+ // ist ihr Ergebnis verworfen - dieselbe Suche erneut zu tippen
+ // darf dann kein toter Tipp sein. Und die alte Anfrage darf im
+ // finally die Markierung der neuen nicht loeschen (sonst ginge
+ // ein weiterer Doppel-Tipp doch als zweite Anfrage raus).
+ if(ytSearchInFlight&&ytSearchInFlight.q===t
+  &&ytSearchInFlight.seq===ytSearchSeq)
+  return toast('Suche läuft schon in Flivanto …');
  ytSyncPills(t);
  const seq=++ytSearchSeq,box=$('#ytResults'),btn=$('#ytSearchBtn');
+ const flight={q:t,seq};ytSearchInFlight=flight;
  btn.disabled=true;box.innerHTML='<p class="hint">Suche in Flivanto …</p>';
  try{const r=await ytFetch('/api/youtube/search',{method:'POST',credentials:'same-origin',
    headers:{'content-type':'application/json','x-flivanto-csrf':'1'},
@@ -918,7 +941,7 @@ async function ytOpenSearch(q){const raw=String(q||'').trim().slice(0,4000);
   box.appendChild(grid);
  }catch(e){if(seq===ytSearchSeq){box.innerHTML='';
    ytNotice('Suche gerade nicht möglich (keine Verbindung). Link einfügen und Merken geht weiter.','info')}}
- finally{if(ytSearchInFlight===t)ytSearchInFlight=null;
+ finally{if(ytSearchInFlight===flight)ytSearchInFlight=null;
   if(seq===ytSearchSeq)btn.disabled=false}}
 // Alle Merken-Knoepfe (Ergebnisse + Gemerkte) auf denselben Stand:
 // sonst zeigt eine Karte noch "Merken", obwohl schon gemerkt ist,
@@ -939,7 +962,10 @@ function ytRenderSaved(){const list=ytSaved(),box=$('#ytSavedList');box.innerHTM
 function ytWatchFromInput(){const p=ytParseLink($('#ytLinkInput').value);
  if(!p)return ytRejectLink($('#ytLinkInput').value);
  ytLoadChecked(p.id,'','',true,p.start).then(ok=>{
-  if(ok)toast('Video läuft in Flivanto – Reiterwechsel geht, Live stoppt.')} )}
+  // Snapshot 60 (1449): nur behaupten, wenn es wirklich laeuft -
+  // ein pausierter lokaler Embed bleibt pausiert (Tipp ins Video).
+  if(ok&&ytPlayingId===p.id&&!ytMiniPaused)
+   toast('Video läuft in Flivanto – Reiterwechsel geht, Live stoppt.')} )}
 function ytInit(){
  // Snapshot 58 (1242): im Konto bestaetigt gemerkte Videos waren
  // schon geprueft (offline wieder merken geht), localOnly nicht.
@@ -1034,7 +1060,14 @@ async function ytSyncSaved(retry){
  if(!d||!Array.isArray(d.saved))return;
  if(gen!==ytSaveGen||ytSaveBusy.size){setTimeout(()=>ytSyncSaved(true),600);return}
  const pending=new Set(ytPendingDeletes());
- for(const id of pending){try{const r=await ytFetch('/api/youtube/saved?video_id='+id,
+ for(const id of pending){
+  // Snapshot 60 (1445): Wurde waehrend des Abgleichs etwas
+  // gemerkt/entfernt (z. B. genau dieses Video frisch wieder
+  // gemerkt), kein altes Pending-Delete mehr ausfuehren - es
+  // wuerde das frisch Gemerkte im Konto loeschen und der naechste
+  // Abgleich naehme es auch hier weg. Stattdessen neu abgleichen.
+  if(gen!==ytSaveGen||ytSaveBusy.size){setTimeout(()=>ytSyncSaved(true),600);return}
+  try{const r=await ytFetch('/api/youtube/saved?video_id='+id,
    {method:'DELETE',credentials:'same-origin',headers:{'x-flivanto-csrf':'1'}});
   if(r.ok)ytSetPendingDelete(id,false)}catch(e){}}
  // Snapshot 55 (KI5): lokal gemerkte Startzeit (t=) beim Abgleich
