@@ -228,13 +228,21 @@
   function empty(icon, text) {
     return '<div class="flv-card flv-empty"><span class="big">' + icon + '</span>' + esc(text) + '</div>';
   }
-  function loading(el) { el.innerHTML = '<div class="flv-load">Lädt …</div>'; }
+  function loading(el) {
+    el.innerHTML = '<div class="flv-load">Lädt …</div>';
+    /* Snapshot 82 (3670): Ansicht ersetzt = Editor/Zuschnitt/
+       Akkordeon darin sind tot - Ebene gleich abraeumen, sonst
+       schliesst ein Zurueck-Druck unsichtbar nur die tote Ebene
+       statt sichtbar genau einen Schritt zu gehen. */
+    navPrune();
+  }
   function fail(el, e, view) {
     el.innerHTML = empty('⚠️', e && e.status === 401
       ? 'Bitte melde dich an, um das zu sehen.'
       : (e && e.message) || 'Das hat nicht geklappt.') +
       (view ? '<div class="flv-row"><button class="flv-btn" data-retry="' + view +
         '">Erneut versuchen</button></div>' : '');
+    navPrune(); /* 3670: Fehleransicht ersetzt tote Ebenen */
     var b = el.querySelector('[data-retry]');
     if (b) b.addEventListener('click', function () { refresh(view); });
   }
@@ -613,19 +621,21 @@
     /* Snapshot 80 (3462): auch result/response/payload-Wrapper
        und camelCase-Felder (userId/userName) sind Echo-Quellen -
        ein fremdes Konto darin ist nie ein Erfolgsbeweis. */
-    var wraps = [data && data.data, data && data.result,
-      data && data.response, data && data.payload].filter(
-      function (o) { return o && typeof o === 'object'; });
-    var objs = [data, data && data.profile, data && data.user,
-      data && data.wallet, data && data.me, data && data.account,
-      data && data.owner, data && data.konto];
-    var idObjs = [data && data.user, data && data.me,
-      data && data.account, data && data.owner, data && data.konto];
-    wraps.forEach(function (w) {
-      objs.push(w, w.profile, w.user, w.wallet, w.me, w.account,
-        w.owner, w.konto);
-      idObjs.push(w.user, w.me, w.account, w.owner, w.konto);
-    });
+    /* Snapshot 82 (3662): auch verschachtelte Container
+       (profile.user, user.profile, data.user.profile) sind
+       Echo-Quellen - ein fremdes Konto darin ist nie Beweis. */
+    var objs = [], idObjs = [];
+    var collect = function (o, depth, isIdObj) {
+      if (!o || typeof o !== 'object' || depth > 3 ||
+          objs.indexOf(o) >= 0) return;
+      objs.push(o);
+      if (isIdObj) idObjs.push(o);
+      ['data', 'result', 'response', 'payload', 'profile',
+       'wallet'].forEach(function (k) { collect(o[k], depth + 1, false); });
+      ['user', 'me', 'account', 'owner', 'konto'].forEach(
+        function (k) { collect(o[k], depth + 1, true); });
+    };
+    collect(data, 0, false);
     var idFields = ['user_id', 'owner_id', 'account_id',
       'userId', 'ownerId', 'accountId'];
     var idBad = objs.some(function (o) {
@@ -661,19 +671,20 @@
     /* Snapshot 81 (3562): owner/konto sind Echo-Quellen wie
        user/me/account - ein widersprechendes Bild-/Links-Echo
        darin ist kein Erfolgsbeweis. */
-    var out = [data, data && data.profile, data && data.user,
-      data && data.me, data && data.account,
-      data && data.owner, data && data.konto];
-    [data && data.data, data && data.result, data && data.response,
-     data && data.payload].forEach(function (w) {
-      if (w && typeof w === 'object') {
-        out.push(w, w.profile, w.user, w.me, w.account,
-          w.owner, w.konto);
-      }
-    });
-    return out.filter(function (o) {
-      return o && typeof o === 'object';
-    });
+    /* Snapshot 82 (3662): verschachtelte Container
+       (profile.user/user.profile/Wrapper darin) ebenso -
+       Widerspruch dort ist kein Erfolgsbeweis. */
+    var out = [];
+    var collect = function (o, depth) {
+      if (!o || typeof o !== 'object' || depth > 3 ||
+          out.indexOf(o) >= 0) return;
+      out.push(o);
+      ['data', 'result', 'response', 'payload', 'profile',
+       'user', 'me', 'account', 'owner', 'konto', 'wallet']
+        .forEach(function (k) { collect(o[k], depth + 1); });
+    };
+    collect(data, 0);
+    return out;
   }
   /* Snapshot 78 (3261): Stadt/Entfernung nur bei ausdruecklichem
      Opt-in und ohne Widerspruch - ein ausdrueckliches Aus
@@ -705,7 +716,10 @@
     if (!t || t.length > 60 || /\d/.test(t) ||
         /[@,;\/\\]/.test(t) || /\S\.\S/.test(t) ||
         !/^[\p{L}][\p{L}\s.'’()\-]*$/u.test(t) ||
-        /^(am|an der|im|in der|bei|hinter|vor dem|unter den)\s/i.test(t) ||
+        /* Snapshot 82 (3663): auch Auf dem/An den/Vor der/
+           Unter der/Zum/Zur/Gegenueber sind Adressformen,
+           keine Stadt - genaue Daten nie zeigen. */
+        /^(am|an der|an den|an dem|im|in der|bei|hinter|vor dem|vor der|vor den|unter den|unter der|unter dem|auf dem|auf der|auf den|zum|zur|gegenüber|neben dem|neben der)\s/i.test(t) ||
         /\b(str\.|hausnummer|postfach|etage|wohnung|adresse)\b/i.test(t) ||
         /(^|\s)\S*(straße|strasse|chaussee|allee|gasse|weg|platz|damm|ufer|steig|pfad|zeile)(\s|$)/i.test(t)) {
       return '';
@@ -782,8 +796,23 @@
     /* Snapshot 81 (3561): auch Plural/Feminin/Unterstrich-Formen
        (Admins, Administratorin, flivanto_official) sind Imitation -
        \b scheiterte am Unterstrich und an Endungen. */
-    if (/(^|[^a-zäöüß])(admins?|administrator(in|en)?|super[\s_-]*admins?|haupt[\s_-]*admins?|moderator(in|en)?|support|offiziell(e|er|es|em|en)?|officials?)([^a-zäöüß]|$)/i.test(label) ||
-        /flivanto[\s_-]*team|team[\s_-]*flivanto/i.test(label)) {
+    /* Snapshot 82 (3661/3664): auch Mod/Mods/Moderation,
+       Admin-/Moderatoren-Team, Supporterin, Verified/
+       Verifiziert und nur 'Flivanto' taeuschen Rang/Offiziell
+       vor; Homoglyphen (kyrillisches a, Vollbreite) ebenso -
+       geprueft wird eine normalisierte Kopie, angezeigt
+       bleibt sonst das echte Label ('Modellbau' bleibt). */
+    var checkLabel = label.normalize('NFKD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[аА]/g, 'a').replace(/[еЕ]/g, 'e')
+      .replace(/[оО]/g, 'o').replace(/[рР]/g, 'p')
+      .replace(/[сС]/g, 'c').replace(/[хХ]/g, 'x')
+      .replace(/[уУ]/g, 'y').replace(/[іІ]/g, 'i')
+      .replace(/ı/g, 'i');
+    if (/(^|[^a-zäöüß])(admins?|administrator(in|en)?|super[\s_-]*admins?|haupt[\s_-]*admins?|moderator(in|en)?|moderation|mods?|support(er(in|en)?)?|offiziell(e|er|es|em|en)?|officials?|verified|verifiziert(e|er|es|em|en)?)([^a-zäöüß]|$)/i.test(checkLabel) ||
+        /(admin|moderator(en)?|support|moderation)[\s_-]*team/i.test(checkLabel) ||
+        /flivanto[\s_-]*team|team[\s_-]*flivanto/i.test(checkLabel) ||
+        checkLabel.toLowerCase() === 'flivanto') {
       label = '';
     }
     return label || String(hostname || '').replace(/^www\./, '').slice(0, 40);
@@ -2348,7 +2377,10 @@
                   s.url === l.url && s.label === l.label &&
                   /* 3363: href/title-Widerspruch ist kein Echo */
                   (s.href === undefined || s.href === l.url) &&
-                  (s.title === undefined || s.title === l.label);
+                  (s.title === undefined || s.title === l.label) &&
+                  /* Snapshot 82 (3664): name-Alias-Widerspruch
+                     ist ebenso kein Links-Echo. */
+                  (s.name === undefined || s.name === l.label);
               });
           });
           if (!same) {
@@ -2574,23 +2606,34 @@
        Wrappern muessen denselben Stand melden - ein niedrigeres
        Zweit-Echo (user.coins=0) ist kein Buchungsbeweis und
        senkt den Floor nie. */
-    var srcs = [];
-    var addSrc = function (o) {
-      if (!o || typeof o !== 'object') return;
+    /* Snapshot 82 (3665): auch verschachtelte Container
+       (user.profile.wallet) und Alias-Staende
+       (coins_balance/diamonds_balance u. a.) muessen
+       denselben Stand melden - ein niedrigeres Zweit-Echo
+       senkt den Floor nie und ist kein Buchungsbeweis. */
+    var srcs = [], seenObj = [];
+    var addSrc = function (o, depth) {
+      if (!o || typeof o !== 'object' || depth > 4 ||
+          seenObj.indexOf(o) >= 0) return;
+      seenObj.push(o);
       if (o.wallet !== undefined && o.wallet !== null) {
         srcs.push(o.wallet);
-        addSrc(o.wallet);
+        addSrc(o.wallet, depth + 1);
       }
-      if ('coins' in o || 'diamonds' in o) {
-        srcs.push({ coins: o.coins, diamonds: o.diamonds });
-      }
-    };
-    [r, r.data, r.result, r.response, r.payload]
-      .forEach(function (c) {
-        if (!c || typeof c !== 'object') return;
-        [c, c.user, c.me, c.account, c.profile, c.owner, c.konto]
-          .forEach(addSrc);
+      var alias = { coins: ['coins', 'coins_balance',
+          'coin_balance', 'balance_coins'],
+        diamonds: ['diamonds', 'diamonds_balance',
+          'diamond_balance', 'balance_diamonds'] };
+      ['coins', 'diamonds'].forEach(function (cur) {
+        alias[cur].forEach(function (f) {
+          if (f in o) { var one = {}; one[cur] = o[f]; srcs.push(one); }
+        });
       });
+      ['data', 'result', 'response', 'payload', 'user', 'me',
+       'account', 'profile', 'owner', 'konto'].forEach(
+        function (k) { addSrc(o[k], depth + 1); });
+    };
+    addSrc(r, 0);
     var seen = {};
     return srcs.every(function (w) {
       if (!walletObj(w)) return false;
@@ -2635,9 +2678,15 @@
        das Namens-Gate (nur MrFlammenfurz) bleibt unveraendert,
        oeffentlich wird kein Rang gezeigt. */
     if (r.length > 4 && r.slice(-4) === 'role') r = r.slice(0, -4);
-    if (r === 'administrator' || r === 'admins') return 'admin';
-    if (r === 'superadministrator' || r === 'hauptadmin' ||
-        r === 'hauptadministrator' || r === 'chiefadmin' ||
+    /* Snapshot 82 (3669): Plural-/Chief-Administrator-Formen
+       sind derselbe Rang (Namens-Gate bleibt: nur
+       MrFlammenfurz, oeffentlich kein Rang erkennbar). */
+    if (r === 'administrator' || r === 'administrators' ||
+        r === 'admins') return 'admin';
+    if (r === 'superadministrator' || r === 'superadministrators' ||
+        r === 'superadmins' || r === 'hauptadmin' ||
+        r === 'hauptadmins' || r === 'hauptadministrator' ||
+        r === 'chiefadmin' || r === 'chiefadministrator' ||
         r === 'systemadmin' || r === 'sysadmin' ||
         r === 'owner' || r === 'founder' || r === 'root') {
       return 'superadmin';
@@ -3188,7 +3237,25 @@
               (sentDir === 'coins_to_diamonds' ? -sentAmt : sentGot) &&
             intVal(r.diamonds_delta) ===
               (sentDir === 'coins_to_diamonds' ? sentGot : -sentAmt);
-          if (echoForeignAccount(r) || !exEchoOk ||
+          /* Snapshot 82 (3666): widersprechendes Tausch-Echo
+             in data/result/response/payload ist kein Erfolg. */
+          var exWrapOk = [r && r.data, r && r.result,
+            r && r.response, r && r.payload].every(function (w) {
+              return !w || typeof w !== 'object' ||
+                ((w.direction === undefined ||
+                  w.direction === sentDir) &&
+                 (w.amount === undefined ||
+                  intVal(w.amount) === sentAmt) &&
+                 (w.coins_delta === undefined ||
+                  intVal(w.coins_delta) ===
+                    (sentDir === 'coins_to_diamonds'
+                      ? -sentAmt : sentGot)) &&
+                 (w.diamonds_delta === undefined ||
+                  intVal(w.diamonds_delta) ===
+                    (sentDir === 'coins_to_diamonds'
+                      ? sentGot : -sentAmt)));
+            });
+          if (echoForeignAccount(r) || !exEchoOk || !exWrapOk ||
               !walletEchoOk(r.wallet) || !walletEchoConsistent(r) ||
               (isMainAdminName() && !walletFloorOk(r.wallet))) {
             dir.disabled = false; amt.disabled = false;
@@ -3300,7 +3367,11 @@
     }
     /* Snapshot 81 (3568): auch 'mit Geld kaufen' verspricht
        Echtgeld - 'bezahlt mit Diamanten' bleibt erlaubt. */
-    return /pay\s*-?\s*pal|stripe|echtgeld|\bgeld\b|bankkarte|abbuchung|(ueber|über)weisung|ratenkauf|finanzierung|barzahlung|bargeld|nachnahme|geld\s*(senden|ueberweisen|überweisen)|kredit\s*-?\s*karte|debit\s*-?\s*karte|ec\s*-?\s*karte|girokarte|maestro|unionpay|diners|apple\s*pay|google\s*pay|samsung\s*pay|wechat\s*pay|kakao\s*pay|sepa|lastschrift|klarna|giropay|paydirekt|twint|wero|skrill|neteller|trustly|bancontact|paysafecard|mobilepay|swish|vipps|bizum|tikkie|sofort\s*(ueber|über)weisung|bank\s*(ueber|über)weisung|bankverbindung|\biban\b|vorkasse|rechnungskauf|ratenzahlung|handyrechnung|telefonrechnung|sms\s*-?\s*zahlung|prepaid|guthabenkarte|geschenkkarte|in\s*-?\s*app\s*-?\s*kauf|app\s*store|play\s*store|checkout|jetzt\s*bezahlen|bezahlung|zahlungspflichtig|kostenpflichtig|visa|mastercard|amex|american\s*express|alipay|venmo|bitcoin|krypto|crypto|\$|€|£|¥|₹|₽|₩|₺|฿|₴|₸|₦|₱|₫|₡|₲|₨|\b(euro|eur|usd|dollar|gbp|chf|pfund|franken|jpy|cny|inr|rub|try|pln|czk|huf|dkk|sek|nok|ron|bgn|aud|cad|nzd|hkd|sgd|krw|brl|mxn|zar|aed|cent|yen|yuan|rubel|lira|zloty|forint|uah|kzt|ngn|php|vnd)\b/i
+    /* Snapshot 82 (3668): auch Kartenzahlung, Kauf auf
+       Rechnung/Kredit, Bankkonto, Geldkarte,
+       Einzugsermaechtigung, bar zahlen versprechen
+       Echtgeld - 'bezahlt mit Diamanten' bleibt erlaubt. */
+    return /pay\s*-?\s*pal|stripe|echtgeld|\bgeld\b|kartenzahlung|(auf|per|mit)\s+rechnung|auf\s+kredit|bankkonto|geldkarte|einzugserm(ä|ae)chtigung|bar\s+zahlen|\bbezahlen\b|bankkarte|abbuchung|(ueber|über)weisung|ratenkauf|finanzierung|barzahlung|bargeld|nachnahme|geld\s*(senden|ueberweisen|überweisen)|kredit\s*-?\s*karte|debit\s*-?\s*karte|ec\s*-?\s*karte|girokarte|maestro|unionpay|diners|apple\s*pay|google\s*pay|samsung\s*pay|wechat\s*pay|kakao\s*pay|sepa|lastschrift|klarna|giropay|paydirekt|twint|wero|skrill|neteller|trustly|bancontact|paysafecard|mobilepay|swish|vipps|bizum|tikkie|sofort\s*(ueber|über)weisung|bank\s*(ueber|über)weisung|bankverbindung|\biban\b|vorkasse|rechnungskauf|ratenzahlung|handyrechnung|telefonrechnung|sms\s*-?\s*zahlung|prepaid|guthabenkarte|geschenkkarte|in\s*-?\s*app\s*-?\s*kauf|app\s*store|play\s*store|checkout|jetzt\s*bezahlen|bezahlung|zahlungspflichtig|kostenpflichtig|visa|mastercard|amex|american\s*express|alipay|venmo|bitcoin|krypto|crypto|\$|€|£|¥|₹|₽|₩|₺|฿|₴|₸|₦|₱|₫|₡|₲|₨|\b(euro|eur|usd|dollar|gbp|chf|pfund|franken|jpy|cny|inr|rub|try|pln|czk|huf|dkk|sek|nok|ron|bgn|aud|cad|nzd|hkd|sgd|krw|brl|mxn|zar|aed|cent|yen|yuan|rubel|lira|zloty|forint|uah|kzt|ngn|php|vnd)\b/i
       .test(t);
   }
   /* Snapshot 78 (3268): Icon ist ein Zeichen, kein Server-Text -
@@ -3597,6 +3668,10 @@
         flagOn(i.gift_only) || flagOn(i.is_live_gift) ||
         flagOn(i.live_gift_only) || flagOn(i.in_live_only) ||
         flagOn(i.send_only_in_live) ||
+        /* Snapshot 82 (3667): giftable/can_gift/present-Flags
+           sind live-only Geschenke, nie Shop-Kauf. */
+        flagOn(i.giftable) || flagOn(i.can_gift) ||
+        flagOn(i.is_present) || flagOn(i.present) ||
         flagOn(i.sendable_in_live))) return true;
     var tagList = [];
     [i && i.tags, i && i.keywords].forEach(function (t) {
@@ -3619,7 +3694,11 @@
         /(^|_)gift(box|pack|set|item)/.test(f) ||
         /* Snapshot 81 (3567): 'nur im Live schenkbar'/
            giftable/sendable in Typ/Beschreibung ist live-only. */
-        /(^|_)(live_only|only_in_live|nur_im_live|live_exklusiv|exklusiv_im_live|giftable|sendable|schenkbar|verschenkbar)(_|$)/.test(f) ||
+        /(^|_)(live_only|only_in_live|nur_im_live|live_exklusiv|exklusiv_im_live|giftable|sendable|schenkbar|verschenkbar|present|presents)(_|$)/.test(f) ||
+        /* 3667: 'im Live senden'/'send in live' ist ein
+           Live-Geschenk - Live-Effekte ('Effekt in deinem
+           echten Live') bleiben kaufbar. */
+        /(im|in)_live_(senden|schicken)|send_(this|it|in)_|send_in_live/.test(f) ||
         /schenkbar|verschenk/.test(f);
     });
     return giftField ||
@@ -4037,9 +4116,11 @@
                (r.item.grant_amount === undefined ||
                 intVal(r.item.grant_amount) ===
                   intVal(item.grant_amount)));
-            var invOk = Array.isArray(r.inventory) && ((item.grant_type === 'coins' ||
-                item.grant_type === 'diamonds') ||
-              r.inventory.some(function (x) {
+            var invListOk = function (list) {
+              return Array.isArray(list) &&
+                ((item.grant_type === 'coins' ||
+                  item.grant_type === 'diamonds') ||
+                list.some(function (x) {
                 if (!x || String(x.item_id) !== String(item.id)) {
                   return false;
                 }
@@ -4056,10 +4137,27 @@
                   .replace(' ', 'T') +
                   (/Z|[+-]\d\d:?\d\d$/.test(x.expires_at) ? '' : 'Z'));
                 return isFinite(expT) && expT > Date.now();
-              }));
+                }));
+            };
+            var invOk = invListOk(r.inventory);
+            /* Snapshot 82 (3666): widersprechendes Kauf-Echo
+               (Artikel/Paid/Besitz) in einem Wrapper ist
+               kein Kaufbeweis, Key bleibt bestehen. */
+            var shopWrapOk = [r.data, r.result, r.response,
+              r.payload].every(function (w) {
+                return !w || typeof w !== 'object' ||
+                  ((w.item === undefined ||
+                    (w.item && typeof w.item === 'object' &&
+                     String(w.item.id) === String(item.id))) &&
+                   (w.paid === undefined ||
+                    (w.paid && w.paid.currency === cur &&
+                     intVal(w.paid.amount) === intVal(price))) &&
+                   (w.inventory === undefined ||
+                    invListOk(w.inventory)));
+              });
             if (echoForeignAccount(r) || !walletEchoOk(r.wallet) ||
                 !walletEchoConsistent(r) ||
-                !itemEchoOk || !paidOk ||
+                !itemEchoOk || !paidOk || !shopWrapOk ||
                 !grantOk || !invOk ||
                 (isMainAdminName() && !walletFloorOk(r.wallet))) {
               toast('⚠️ Server hat den Kauf nicht bestätigt – bitte Shop/Guthaben neu laden und prüfen.');
@@ -4197,10 +4295,11 @@
             if (!r2 || echoForeignAccount(r2) ||
                 r2.account_visibility !== wantVis ||
                 /* 3363: verschachtelter Widerspruch = kein Erfolg */
-                [r2.profile, r2.user, r2.me, r2.account].some(
+                /* Snapshot 82 (3662): Widerspruch auch in
+                   owner/konto/Wrappern = kein Erfolg. */
+                echoSources(r2).some(
                   function (o) {
-                    return o && typeof o === 'object' &&
-                      'account_visibility' in o &&
+                    return 'account_visibility' in o &&
                       o.account_visibility !== wantVis;
                   })) {
               visSel.value = visSaved;
@@ -4512,11 +4611,11 @@
              (true/1 bzw. false/0) - fehlend/null/'false' ist
              kein Erfolg, Schalter springt ehrlich zurueck. */
           /* Snapshot 69: alle Echo-Quellen muessen passen. */
-          var cityEchoes = [r, r && r.profile, r && r.user,
-            r && r.me, r && r.account]
-            .filter(function (x) {
-              return x && typeof x === 'object' && 'show_city' in x;
-            }).map(function (x) { return x.show_city; });
+          /* Snapshot 82 (3662): Stadt-Echo aus allen Quellen
+             inkl. owner/konto/Wrapper/verschachtelt. */
+          var cityEchoes = echoSources(r)
+            .filter(function (x) { return 'show_city' in x; })
+            .map(function (x) { return x.show_city; });
           var savedBool = cityEchoes.length && cityEchoes.every(
               function (v) { return v === true || v === 1; }) ? true
             : cityEchoes.length && cityEchoes.every(
@@ -5041,7 +5140,33 @@
                      : act === 'unban'
                      ? (r.user.is_banned === false || r.user.is_banned === 0)
                      : normRole(r.user.role) === payload.role));
-            if (!echoOk) {
+            /* Snapshot 82 (3666): widersprechendes Ziel-/
+               Delta-Echo in einem Wrapper ist kein Erfolg
+               (Haupt-Admin-Schutz/Floor unveraendert). */
+            var adminWrapOk = [r && r.data, r && r.result,
+              r && r.response, r && r.payload].every(function (w) {
+                if (!w || typeof w !== 'object') return true;
+                if (w.user !== undefined &&
+                    !(w.user && typeof w.user === 'object' &&
+                      validId(w.user.id) &&
+                      intVal(w.user.id) === id &&
+                      (act === 'ban'
+                        ? (w.user.is_banned === true ||
+                           w.user.is_banned === 1)
+                        : act === 'unban'
+                        ? (w.user.is_banned === false ||
+                           w.user.is_banned === 0)
+                        : act === 'role'
+                        ? normRole(w.user.role) === payload.role
+                        : true))) return false;
+                return act !== 'wallet-adjust' ||
+                  ((w.coins_delta === undefined ||
+                    intVal(w.coins_delta) === payload.coins_delta) &&
+                   (w.diamonds_delta === undefined ||
+                    intVal(w.diamonds_delta) ===
+                      payload.diamonds_delta));
+              });
+            if (!echoOk || !adminWrapOk) {
               toast('⚠️ Server hat die Änderung nicht bestätigt – Liste wird neu geladen.');
               if (act === 'wallet-adjust' && id === Number(me.id)) loadWallet();
               loadAdminOverview(); reload();
@@ -5292,13 +5417,20 @@
     var sensKey = /(^|[^a-z])(lat|lon|lng|coord|latitude|longitude|pin|otp|cvv|cvc|ip|auth|gps|geo|ua)([^a-z]|$)|standort|wohnort|stadt|city|adresse|address|anschrift|strasse|straße|hausnummer|plz|postal|zip|location|position|heimat|e-?mail|mailadresse|passwor|passwort|token|secret|geheim|api[-_]?key|session|cookie|authorization|telefon|phone|handy|mobil|whatsapp|geburt|birth|iban|bank|konto|kreditkarte|card[-_]?(number|id)|ausweis|passport|steuer|fingerprint|user[-_ ]?agent|device[-_]?(id|name)/i;
     var scrub = function (t) {
       return String(t)
+        /* 3669: IBAN (auch klein) vor der Telefon-Regel,
+           sonst frisst diese die Mitte und Anfang bleibt. */
+        .replace(/\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){3,7}(?:[ ]?[A-Z0-9]{1,3})?\b/gi, '•••')
         /* 3468: Koordinaten auch mit 2 Nachkommastellen,
            Strasse+Hausnummer, PLZ+Ort, Telefon und IPv6 im
            Freitext (unverdaechtiger Schluessel) redigieren. */
         .replace(/-?\d{1,3}[.,]\d{2,}\s*[,;/ ]\s*-?\d{1,3}[.,]\d{2,}/g,
           '•••')
-        .replace(/\b\S*(straße|strasse|chaussee|allee|gasse|weg|platz|damm|ufer|steig)\s+\d+[a-z]?\b/gi,
+        /* Snapshot 82 (3669): Strasse auch ohne Hausnummer,
+           Geburtsdatum und PLZ mit Label sind privat. */
+        .replace(/\b\S*(straße|strasse|chaussee|allee|gasse|weg|platz|damm|ufer|steig)(\s+\d+[a-z]?)?\b/gi,
           '•••')
+        .replace(/\b\d{2}\.\d{2}\.\d{4}\b/g, '•••')
+        .replace(/\b(plz|postleitzahl)\s*:?\s*\d{5}\b/gi, '•••')
         .replace(/\b\d{5}\s+[A-ZÄÖÜ][a-zäöüß]+/g, '•••')
         .replace(/(?:(?:\+\d{1,3}|00\d{1,3})[\s/-]?\d{2,4}|\(0\d+\)|0\d{2,4})[\s/-]?\d[\d\s/-]{4,}\d/g,
           '•••')
@@ -5307,7 +5439,7 @@
             return /[a-f]|::/i.test(m) ? '•••' : m;
           })
         .replace(/[^\s@]+@[^\s@]+\.[^\s@]+/g, '•••')
-        .replace(/\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){3,7}\b/g, '•••')
+        .replace(/\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){3,7}(?:[ ]?[A-Z0-9]{1,3})?\b/gi, '•••')
         .replace(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g, '•••')
         .replace(/\b[A-Za-z0-9_-]{40,}\b/g, '•••');
     };
