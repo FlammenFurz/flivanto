@@ -77,10 +77,22 @@
   }
   function openSheet(sel){
     const el=$(sel); if(!el) return null;
+    if(els.toolsMenu) els.toolsMenu.hidden = true;
+    els.toolsBtn?.setAttribute('aria-expanded','false');
+    const ep = $('#emojiPicker'); if(ep) ep.hidden = true;
     const was=el.classList.contains('sheet-open');
     $$('.panel.sheet-open').forEach(el2=>el2.classList.remove('sheet-open'));
     if(!was) el.classList.add('sheet-open');
     return was?null:el;
+  }
+  function syncKeyboardInset(){
+    // Manche Android-WebViews verkleinern das Fenster bei Tastatur nicht;
+    // dann wuerde die Eingabezeile unter der Tastatur liegen. --kb hebt
+    // Chat, Symbol-Spalte und Sheets an. Schrumpft das Fenster selbst
+    // (interactive-widget=resizes-content), bleibt --kb 0 (kein Doppelhub).
+    const vv = window.visualViewport;
+    const kb = vv ? Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)) : 0;
+    document.documentElement.style.setProperty('--kb', (kb > 80 ? kb : 0) + 'px');
   }
   function loadLayoutPrefs(){
     try{
@@ -1479,8 +1491,24 @@
       if(!els.toolsMenu.hidden && !e.target.closest('.control-dock')) setTools(false);
     });
     document.addEventListener('keydown',e => {
-      if(e.key === 'Escape' && !els.toolsMenu.hidden){ setTools(false); els.toolsBtn.focus(); }
+      if(e.key !== 'Escape') return;
+      if(!els.toolsMenu.hidden){ setTools(false); els.toolsBtn.focus(); return; }
+      if(!emojiPicker.hidden){ emojiPicker.hidden = true; emojiBtn.setAttribute('aria-expanded','false'); return; }
+      const open = $('.panel.sheet-open');
+      if(open) open.classList.remove('sheet-open');
     });
+    $$('[data-sheet-close]').forEach(b=>b.onclick=()=>{
+      b.closest('.panel')?.classList.remove('sheet-open');
+    });
+    els.chatInput.addEventListener('focus',()=>{
+      setTimeout(()=>{ els.chatList.scrollTop = els.chatList.scrollHeight; syncKeyboardInset(); },80);
+    });
+    els.chatInput.addEventListener('blur',()=>setTimeout(syncKeyboardInset,80));
+    if(window.visualViewport){
+      window.visualViewport.addEventListener('resize',syncKeyboardInset);
+      window.visualViewport.addEventListener('scroll',syncKeyboardInset);
+    }
+    syncKeyboardInset();
     $$('[data-layout-btn]').forEach(b=>b.onclick=()=>setLayout(b.dataset.layoutBtn));
     $('#arrangeBtn').onclick = () => setArrangeMode(!state.arrangeMode);
     els.stage.addEventListener('pointerdown',e=>{
