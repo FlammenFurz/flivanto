@@ -2080,7 +2080,7 @@ async function liveCleanup(env){
 }
 async function liveRoomRow(env,roomId){
  await liveCleanup(env);
- return env.DB.prepare(`SELECT r.*,u.username AS host_username,u.display_name AS host_display_name
+ return env.DB.prepare(`SELECT r.*,u.username AS host_username,u.display_name AS host_display_name,u.avatar_url AS host_avatar_url
   FROM live_rooms r JOIN users u ON u.id=r.host_id WHERE r.id=? AND ${eligibleTarget('u')}`).bind(roomId).first();
 }
 
@@ -2098,12 +2098,13 @@ async function addBattlePoints(env,roomId,userId,base){
 }
 async function debitLiveCoins(env,me,price){await ensureShopTables(env);await loadWallet(env,me.id,me);const floor=walletFloorFor(me).coins;const r=await env.DB.prepare('UPDATE wallets SET coins=coins-?,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND coins-?>=?').bind(price,me.id,price,floor).run();return !!r.meta?.changes}
 async function liveRoomView(env,room,meId){
- const parts=await env.DB.prepare(`SELECT p.user_id,p.role,p.publishing,u.username,u.display_name,
+ const parts=await env.DB.prepare(`SELECT p.user_id,p.role,p.publishing,u.username,u.display_name,u.avatar_url,
   COALESCE((SELECT SUM(g.coins) FROM live_gift_events g WHERE g.room_id=p.room_id AND g.sender_id=p.user_id AND g.applied=1),0) AS gift_coins
   FROM live_participants p JOIN users u ON u.id=p.user_id
   WHERE p.room_id=? AND p.last_seen_at>datetime('now','-45 seconds') AND ${eligibleTarget('u')}
   ORDER BY CASE p.role WHEN 'host' THEN 0 WHEN 'guest' THEN 1 ELSE 2 END,p.joined_at`).bind(room.id).all();
- const participants=(parts.results||[]).map(p=>({user_id:p.user_id,username:p.username,display_name:p.display_name,role:p.role,publishing:!!p.publishing,gift_coins:Number(p.gift_coins||0),is_me:p.user_id===meId}));
+ const participants=(parts.results||[]).map(p=>({user_id:p.user_id,username:p.username,display_name:p.display_name,avatar_url:safeStoredAvatarUrl(p.avatar_url),role:p.role,publishing:!!p.publishing,gift_coins:Number(p.gift_coins||0),is_me:p.user_id===meId}));
+ const hostFollowingRow=room.host_id===meId?null:await env.DB.prepare('SELECT 1 x FROM follows WHERE follower_id=? AND following_id=?').bind(meId,room.host_id).first().catch(()=>null);
  const ranking=[...participants].filter(p=>p.gift_coins>0).sort((a,b)=>b.gift_coins-a.gift_coins).slice(0,10);
  const hostEffects=await activeEffectsFor(env,[room.host_id]);
  const set=await env.DB.prepare('SELECT * FROM live_room_settings WHERE room_id=?').bind(room.id).first().catch(()=>null);
@@ -2136,7 +2137,7 @@ async function liveRoomView(env,room,meId){
  const playQueueAll=(queueRows.results||[]).map((q,i)=>({position:i+1,user_id:q.user_id,username:q.username,display_name:q.display_name,status:q.status,created_at:q.created_at,contribution:Number(q.contribution||0),is_me:q.user_id===meId}));
  const playQueue=isHostOrMod?playQueueAll:playQueueAll.filter(q=>q.is_me);
  const extraView={multiplier:liveMultiplier(extras),speed_until:extras.speed_until||null,speed_phase:extras.speed_phase||0,boost_until:extras.boost_until||null,fog_until:extras.fog_until||null,hammer_until:extras.hammer_until||null,team_scores:extras.team_scores||{A:0,B:0},my_team:myTeam?.team||null,guess:extras.guess?{question:extras.guess.question,winner:extras.guess.winner||null,guesses:extras.guess.guesses||0,open:!extras.guess.winner}:null,treasure:extras.treasure?{id:extras.treasure.id,coins:extras.treasure.coins,remaining:extras.treasure.remaining,opens_at:extras.treasure.opens_at,claimed:extras.treasure.claimed||0}:null};
- return {id:room.id,host_id:room.host_id,wishes,play_queue:playQueue,play_queue_count:playQueueAll.filter(q=>q.status==='waiting').length,extras:extraView,gift_gallery:(gallery.results||[]).map(g=>({gift_name:g.gift_name,count:Number(g.count),coins:Number(g.coins)})),alerts:(alerts.results||[]).reverse(),host_live_effects:(hostEffects.get(room.host_id)||{}).live_effects||[],host_username:room.host_username,host_display_name:room.host_display_name,title:room.title,status:room.status,likes_count:Number(room.likes_count||0),gift_coins:Number(room.gift_coins||0),viewer_count:participants.length,participants,ranking,created_at:room.created_at,
+ return {id:room.id,host_id:room.host_id,wishes,play_queue:playQueue,play_queue_count:playQueueAll.filter(q=>q.status==='waiting').length,extras:extraView,gift_gallery:(gallery.results||[]).map(g=>({gift_name:g.gift_name,count:Number(g.count),coins:Number(g.coins)})),alerts:(alerts.results||[]).reverse(),host_live_effects:(hostEffects.get(room.host_id)||{}).live_effects||[],host_username:room.host_username,host_display_name:room.host_display_name,host_avatar_url:safeStoredAvatarUrl(room.host_avatar_url),host_following_by_me:room.host_id===meId?null:!!hostFollowingRow,title:room.title,status:room.status,likes_count:Number(room.likes_count||0),gift_coins:Number(room.gift_coins||0),viewer_count:participants.length,participants,ranking,created_at:room.created_at,
   goal:{label:set?.goal_label||'Creator-Ziel',coins:Number(set?.goal_coins||500),progress:Number(room.gift_coins||0)},guest_mode:set?.guest_mode||'request',keywords:room.host_id===meId?(set?.keywords||''):'',moderator_ids:(mods.results||[]).map(x=>x.user_id),is_moderator:(mods.results||[]).some(x=>x.user_id===meId),guest_requests:room.host_id===meId?(reqs.results||[]):[],battle:battleView,poll:pollView,questions:qs.results||[],pinned,membership_counts:Object.fromEntries((members.results||[]).map(x=>[x.kind,Number(x.c)])),my_memberships:(mine.results||[]).map(x=>x.kind),top_commenters:(topComments.results||[]).map(x=>({user_id:x.user_id,username:x.username,display_name:x.display_name,comments:Number(x.comments||0)})),reward_tier:Number(room.gift_coins||0)>=1000?'gold':Number(room.gift_coins||0)>=500?'silver':Number(room.gift_coins||0)>=100?'bronze':'start',voice_seats:20,max_people:20,max_guests:19,
   game:liveGameView(gameRow,meId),game_ranking:(gameRanking.results||[]).map(x=>({user_id:x.user_id,username:x.username,display_name:x.display_name,points:Number(x.points||0),wins:Number(x.wins||0)})),
   league:{points:leaguePoints,wins:Number(leagueRow?.wins||0),label:leaguePoints>=500?'Liga Gold':leaguePoints>=200?'Liga Silber':leaguePoints>=50?'Liga Bronze':'Liga Start'},
@@ -3030,7 +3031,7 @@ async function handleLive(request,env,url,path){
  const auth=await requireAdult(request,env);if(auth.error)return auth.error;
  const me=auth.user;await liveCleanup(env);
  if(request.method==='GET'&&path==='live'){
-  const rows=await env.DB.prepare(`SELECT r.*,u.username AS host_username,u.display_name AS host_display_name FROM live_rooms r JOIN users u ON u.id=r.host_id WHERE r.status='live' AND ${eligibleTarget('u')} ORDER BY r.created_at DESC LIMIT 30`).all();
+  const rows=await env.DB.prepare(`SELECT r.*,u.username AS host_username,u.display_name AS host_display_name,u.avatar_url AS host_avatar_url FROM live_rooms r JOIN users u ON u.id=r.host_id WHERE r.status='live' AND ${eligibleTarget('u')} ORDER BY r.created_at DESC LIMIT 30`).all();
   const live=[];for(const room of rows.results||[]){if(!(await liveBlocked(env,me.id,room.host_id)))live.push(await liveRoomView(env,room,me.id))}
   const mine=live.find(r=>r.participants.some(p=>p.is_me))||null;
   return json({ok:true,live,current_live:mine,live_enabled:true,preview_only:false,likes_enabled:true,gift_sending_enabled:true,transport:'webrtc-mesh',...liveIceServers(env),empty_reason:live.length?null:'no_live'});
@@ -3077,8 +3078,8 @@ async function handleLive(request,env,url,path){
   const afterSignal=Math.max(0,Number(url.searchParams.get('after_signal')||0));
   const afterMessage=Math.max(0,Number(url.searchParams.get('after_message')||0));
   const signals=await env.DB.prepare('SELECT id,sender_id,kind,payload,created_at FROM live_signals WHERE room_id=? AND recipient_id=? AND id>? ORDER BY id LIMIT 100').bind(roomId,me.id,afterSignal).all();
-  const messages=await env.DB.prepare(`SELECT m.id,m.user_id,m.kind,m.body,m.gift_name,m.coins,m.created_at,u.username,u.display_name FROM live_messages m JOIN users u ON u.id=m.user_id WHERE m.room_id=? AND m.id>? AND m.kind<>'like' ORDER BY m.id LIMIT 100`).bind(roomId,afterMessage).all();
-  return json({ok:true,room:await liveRoomView(env,room,me.id),signals:signals.results||[],messages:messages.results||[],...liveIceServers(env)});
+  const messages=await env.DB.prepare(`SELECT m.id,m.user_id,m.kind,m.body,m.gift_name,m.coins,m.created_at,u.username,u.display_name,u.avatar_url FROM live_messages m JOIN users u ON u.id=m.user_id WHERE m.room_id=? AND m.id>? AND m.kind<>'like' ORDER BY m.id LIMIT 100`).bind(roomId,afterMessage).all();
+  return json({ok:true,room:await liveRoomView(env,room,me.id),signals:signals.results||[],messages:(messages.results||[]).map(m=>({...m,avatar_url:safeStoredAvatarUrl(m.avatar_url)})),...liveIceServers(env)});
  }
  // Alle folgenden Aktionen brauchen einen aktiven Raum.
  const room=roomId?await liveRoomRow(env,roomId):null;
