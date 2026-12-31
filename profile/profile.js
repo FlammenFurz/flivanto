@@ -62,10 +62,14 @@
     return '<div class="flv-card flv-empty"><span class="big">' + icon + '</span>' + esc(text) + '</div>';
   }
   function loading(el) { el.innerHTML = '<div class="flv-load">Lädt …</div>'; }
-  function fail(el, e) {
+  function fail(el, e, view) {
     el.innerHTML = empty('⚠️', e && e.status === 401
       ? 'Bitte melde dich an, um das zu sehen.'
-      : (e && e.message) || 'Das hat nicht geklappt.');
+      : (e && e.message) || 'Das hat nicht geklappt.') +
+      (view ? '<div class="flv-row"><button class="flv-btn" data-retry="' + view +
+        '">Erneut versuchen</button></div>' : '');
+    var b = el.querySelector('[data-retry]');
+    if (b) b.addEventListener('click', function () { refresh(view); });
   }
 
   /* ---------- Nachrichtenblasen-Designs (Snapshot 22) ----------
@@ -228,7 +232,6 @@
     });
     flivoOnView(view); /* Flivo-Einstieg nur im Posteingang */
     if (!state.loaded[view]) { state.loaded[view] = true; load(view); }
-    if (view === 'inbox') markActivityRead();
   }
   root.querySelectorAll('.flv-tabs button').forEach(function (b) {
     b.addEventListener('click', function () { show(b.getAttribute('data-view')); });
@@ -281,8 +284,9 @@
            : videos.length ? '<div class="flv-grid">' + videos.map(function (v) {
                var thumb = v.thumbnail_url && /^(https:\/\/|\/)/.test(v.thumbnail_url)
                  ? '<img alt="" src="' + esc(v.thumbnail_url) + '">' : '🎬';
-               return '<figure>' + thumb + '<figcaption>▶ ' +
-                 Number(v.views || 0).toLocaleString('de-DE') +
+               return '<figure data-own-video="' + Number(v.id) + '" tabindex="0" role="button" ' +
+                 'title="Video ansehen" aria-label="Video ansehen">' + thumb + '<figcaption>▶ ' +
+                 (v.views == null ? '–' : Number(v.views).toLocaleString('de-DE')) +
                  (v.pinned ? ' 📌' : '') + '</figcaption></figure>';
              }).join('') + '</div>'
            : '<div class="flv-empty"><span class="big">🎬</span>Noch keine Videos.</div>') +
@@ -303,7 +307,16 @@
         editForm(me, p);
       });
       $('#flv-dating-btn').addEventListener('click', function () { show('dating'); });
-    }).catch(function (e) { fail(el, e); });
+      el.querySelectorAll('[data-own-video]').forEach(function (f) {
+        var open = function () {
+          location.href = '../feed/index.html#video=' + f.getAttribute('data-own-video');
+        };
+        f.addEventListener('click', open);
+        f.addEventListener('keydown', function (ev) {
+          if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); open(); }
+        });
+      });
+    }).catch(function (e) { fail(el, e, 'profile'); });
   }
   function editForm(me, p) {
     var slot = $('#flv-edit-slot');
@@ -321,6 +334,9 @@
       '<button class="flv-btn alt" id="flv-f-cancel">Abbrechen</button></div>';
     $('#flv-f-cancel').addEventListener('click', function () { slot.innerHTML = ''; });
     $('#flv-f-save').addEventListener('click', function (ev) {
+      if (!$('#flv-f-name').value.trim()) return toast('Anzeigename darf nicht leer sein.');
+      if (p.dating_visible && p.show_city && !$('#flv-f-city').checked &&
+          !confirm('Stadt ausblenden schaltet Dating aus und beendet deine Matches und Chats. Trotzdem speichern?')) return;
       ev.target.disabled = true;
       api('/me/profile', { method: 'PATCH', body: {
         display_name: $('#flv-f-name').value.trim(),
@@ -334,32 +350,36 @@
 
   /* ---------- Freunde ---------- */
   function personRow(u, following) {
-    var requested = following === 'requested';
-    var on = !!following;
+    var st = following === 'requested' ? 'requested' : following ? 'following' : 'none';
     return '<div class="flv-person">' + avatar(u, true) +
       '<div class="who"><b>' + esc(u.display_name || u.username) + '</b>' +
       '<span>@' + esc(u.username) + (u.mutual ? ' · Freunde' : '') + '</span></div>' +
-      '<button class="flv-btn sm ' + (on ? 'alt' : '') + '" data-follow="' + Number(u.user_id || u.id) +
-      '" data-state="' + (on ? '1' : '0') + '">' +
-      (requested ? 'Angefragt' : on ? 'Folge ich' : 'Folgen') + '</button></div>';
+      '<button class="flv-btn sm ' + (st !== 'none' ? 'alt' : '') + '" data-follow="' +
+      Number(u.user_id || u.id) + '" data-state="' + st + '">' +
+      (st === 'requested' ? 'Angefragt' : st === 'following' ? 'Folge ich' : 'Folgen') +
+      '</button></div>';
   }
   function bindFollow(el, after) {
     el.querySelectorAll('[data-follow]').forEach(function (b) {
       b.addEventListener('click', function () {
-        var following = b.getAttribute('data-state') === '1';
+        var cur = b.getAttribute('data-state');
+        var unfollow = cur !== 'none';
         b.disabled = true;
         api('/follow', { method: 'POST', body: {
           following_id: Number(b.getAttribute('data-follow')),
-          action: following ? 'unfollow' : 'follow' } })
+          action: unfollow ? 'unfollow' : 'follow' } })
           .then(function (r) {
-            toast(r.requested ? 'Follow-Anfrage gesendet.' : following ? 'Entfolgt.' : 'Du folgst jetzt.');
+            toast(r.requested ? 'Follow-Anfrage gesendet.'
+              : cur === 'requested' ? 'Anfrage zurückgezogen.'
+              : unfollow ? 'Entfolgt.' : 'Du folgst jetzt.');
             if (after === 'inplace') {
               /* Suchergebnisse stehen lassen, nur den Knopf umschalten. */
-              var on = !following;
+              var st = unfollow ? 'none' : r.requested ? 'requested' : 'following';
               b.disabled = false;
-              b.setAttribute('data-state', on ? '1' : '0');
-              b.classList.toggle('alt', on);
-              b.textContent = r.requested ? 'Angefragt' : on ? 'Folge ich' : 'Folgen';
+              b.setAttribute('data-state', st);
+              b.classList.toggle('alt', st !== 'none');
+              b.textContent = st === 'requested' ? 'Angefragt'
+                : st === 'following' ? 'Folge ich' : 'Folgen';
             } else if (after) after(); else refresh('friends');
           }).catch(function (e) { b.disabled = false; toast(e.message); });
       });
@@ -375,7 +395,7 @@
       var seg = [['friends', 'Freunde'], ['followers', 'Follower'], ['following', 'Gefolgt']]
         .map(function (t) {
           return '<button data-ftab="' + t[0] + '" class="' + (tab === t[0] ? 'on' : '') + '">' +
-            t[1] + ' (' + lists[t[0]].length + ')</button>';
+            t[1] + ' (' + lists[t[0]].length + (lists[t[0]].length >= 200 ? '+' : '') + ')</button>';
         }).join('');
       el.innerHTML =
         '<input class="flv-search" id="flv-f-search" type="search" placeholder="🔎 Leute suchen …" autocomplete="off">' +
@@ -393,13 +413,15 @@
         });
       });
       bindFollow(el);
-      var input = $('#flv-f-search'), timer = null;
+      var input = $('#flv-f-search'), timer = null, searchSeq = 0;
       input.addEventListener('input', function () {
         clearTimeout(timer);
         var q = input.value.trim();
+        var seq = ++searchSeq;
         if (q.length < 2) { $('#flv-f-results').innerHTML = ''; return; }
         timer = setTimeout(function () {
           api('/search?q=' + encodeURIComponent(q)).then(function (r2) {
+            if (seq !== searchSeq) return;
             var users = r2.users || [];
             var box = $('#flv-f-results');
             box.innerHTML = '<div class="flv-card"><b>Suche</b>' + (users.length
@@ -409,10 +431,10 @@
                 }).join('')
               : '<div class="flv-empty">Niemand gefunden.</div>') + '</div>';
             bindFollow(box, 'inplace');
-          }).catch(function (e) { toast(e.message); });
+          }).catch(function (e) { if (seq === searchSeq) toast(e.message); });
         }, 350);
       });
-    }).catch(function (e) { fail(el, e); });
+    }).catch(function (e) { fail(el, e, 'friends'); });
   }
 
   /* ---------- Posteingang ---------- */
@@ -422,9 +444,11 @@
     var b = $('#flv-unread');
     b.hidden = !n; b.textContent = n > 99 ? '99+' : String(n || '');
   }
-  function markActivityRead() {
+  function markActivityRead(chatUnread) {
+    /* Nur Aktivitaet als gelesen markieren; ungelesene Match-Nachrichten
+       bleiben im Badge stehen. */
     api('/me/activity/read', { method: 'POST', body: {} })
-      .then(function () { setUnread(0); }).catch(function () {});
+      .then(function () { setUnread(chatUnread || 0); }).catch(function () {});
   }
   function loadInbox() {
     var el = $('#flv-view-inbox');
@@ -435,9 +459,14 @@
       api('/inbox').catch(function (e) { return { error: e, conversations: [] }; })
     ]).then(function (r) {
       var act = r[0], inbox = r[1];
-      if (act.error && inbox.error) return fail(el, act.error);
-      setUnread((act.unread || 0) + (inbox.unread_total || 0));
+      if (act.error && inbox.error) return fail(el, act.error, 'inbox');
       var tab = state.inboxTab;
+      if (tab === 'activity' && !act.error) {
+        setUnread(inbox.unread_total || 0);
+        markActivityRead(inbox.unread_total || 0);
+      } else {
+        setUnread((act.unread || 0) + (inbox.unread_total || 0));
+      }
       var seg = '<div class="flv-seg">' +
         '<button data-itab="activity" class="' + (tab === 'activity' ? 'on' : '') + '">Aktivität</button>' +
         '<button data-itab="chats" class="' + (tab === 'chats' ? 'on' : '') + '">Nachrichten</button></div>';
@@ -478,11 +507,16 @@
       });
       el.querySelectorAll('[data-req]').forEach(function (b) {
         b.addEventListener('click', function () {
-          b.disabled = true;
+          el.querySelectorAll('[data-req][data-uid="' + b.getAttribute('data-uid') + '"]')
+            .forEach(function (x) { x.disabled = true; });
           api('/follow-requests', { method: 'POST', body: {
             user_id: Number(b.getAttribute('data-uid')), action: b.getAttribute('data-req') } })
             .then(function () { toast('Erledigt.'); refresh('inbox'); refresh('friends'); })
-            .catch(function (e) { b.disabled = false; toast(e.message); });
+            .catch(function (e) {
+              el.querySelectorAll('[data-req][data-uid="' + b.getAttribute('data-uid') + '"]')
+                .forEach(function (x) { x.disabled = false; });
+              toast(e.message);
+            });
         });
       });
       el.querySelectorAll('[data-chat]').forEach(function (row) {
@@ -494,6 +528,10 @@
         });
       });
     });
+  }
+  function chatMsgHtml(m) {
+    return '<div class="flv-msg' + (m.mine ? ' me' : '') + '" data-bubble-design="' +
+      bubbleId(m.bubble_design) + '" data-bubble-explicit="1">' + esc(m.body) + '</div>';
   }
   function loadChat(el, conv) {
     loading(el);
@@ -515,12 +553,11 @@
         '<button class="flv-btn sm alt" id="flv-chat-block" title="Blockieren" aria-label="Blockieren">🚫</button>' +
         '<button class="flv-btn sm alt" id="flv-chat-menu" title="Match aufheben" aria-label="Match aufheben">•••</button></div>' +
         bubblePickerHtml(design) +
-        '<div class="flv-chat">' + (msgs.length ? msgs.map(function (m) {
-          var own = bubbleId(m.bubble_design);
-          return '<div class="flv-msg' + (m.mine ? ' me' : '') + '" data-bubble-design="' +
-            own + '" data-bubble-explicit="1">' +
-            esc(m.body) + '</div>';
-        }).join('') : '<div class="flv-empty">Noch keine Nachrichten. Sag Hallo!</div>') + '</div>' +
+        (msgs.length >= 50
+          ? '<div class="flv-row"><button class="flv-btn alt" id="flv-chat-older">Ältere Nachrichten laden</button></div>'
+          : '') +
+        '<div class="flv-chat" id="flv-chat-list">' + (msgs.length ? msgs.map(chatMsgHtml).join('')
+          : '<div class="flv-empty">Noch keine Nachrichten. Sag Hallo!</div>') + '</div>' +
         '<form class="flv-send" id="flv-send"><input id="flv-send-input" maxlength="1000" ' +
         'placeholder="Nachricht …" autocomplete="off"><button type="submit">Senden</button></form></div>';
       window.scrollTo(0, document.body.scrollHeight);
@@ -529,6 +566,27 @@
       bindBubblePicker(Number(conv.match_id));
       api('/messages/read', { method: 'POST', body: { match_id: Number(conv.match_id) } })
         .catch(function () {});
+      var olderBtn = $('#flv-chat-older');
+      if (olderBtn) olderBtn.addEventListener('click', function () {
+        if (olderBtn.disabled || !msgs.length) return;
+        olderBtn.disabled = true; olderBtn.textContent = 'Lädt …';
+        api('/messages?match_id=' + Number(conv.match_id) +
+            '&before_id=' + Number(msgs[0].id))
+          .then(function (r2) {
+            var older = r2.messages || [];
+            if (!older.length) { olderBtn.remove(); return; }
+            msgs = older.concat(msgs);
+            var list = $('#flv-chat-list');
+            var y = window.scrollY, h = document.body.scrollHeight;
+            list.insertAdjacentHTML('afterbegin', older.map(chatMsgHtml).join(''));
+            window.scrollTo(0, y + (document.body.scrollHeight - h));
+            if (older.length < 50) olderBtn.remove();
+            else { olderBtn.disabled = false; olderBtn.textContent = 'Ältere Nachrichten laden'; }
+          }).catch(function (e) {
+            olderBtn.disabled = false; olderBtn.textContent = 'Ältere Nachrichten laden';
+            toast(e.message);
+          });
+      });
       $('#flv-chat-back').addEventListener('click', function () {
         state.chat = null; refresh('inbox');
       });
@@ -560,15 +618,21 @@
       $('#flv-send').addEventListener('submit', function (ev) {
         ev.preventDefault();
         var input = $('#flv-send-input'), text = input.value.trim();
-        if (!text) return;
+        var sendBtn = ev.target.querySelector('button[type=submit]');
+        if (!text || (sendBtn && sendBtn.disabled)) return;
+        if (sendBtn) sendBtn.disabled = true;
         input.value = '';
         api('/messages', { method: 'POST', body: {
           match_id: Number(conv.match_id), body: text,
           client_msg_id: 'c' + Date.now() + Math.random().toString(36).slice(2, 9) } })
           .then(function () { loadChat(el, conv); })
-          .catch(function (e) { input.value = text; toast(e.message); });
+          .catch(function (e) {
+            input.value = text;
+            if (sendBtn) sendBtn.disabled = false;
+            toast(e.message);
+          });
       });
-    }).catch(function (e) { state.chat = null; fail(el, e); });
+    }).catch(function (e) { state.chat = null; fail(el, e, 'inbox'); });
   }
 
   /* ---------- Dating ---------- */
@@ -583,7 +647,7 @@
       if (!state.dating.profile_created) return datingCreate(el, false);
       if (!datingActive(state.dating)) return datingCreate(el, true);
       datingDiscover(el);
-    }).catch(function (e) { fail(el, e); });
+    }).catch(function (e) { fail(el, e, 'dating'); });
   }
   function datingCreate(el, exists) {
     var p = state.dating || {};
@@ -650,17 +714,30 @@
         return toast('Alter bitte von 18 bis 120 Jahren angeben (von ≤ bis).');
       if (!$('#flv-d-city').checked) return toast('Für Dating musst du deine Stadt zeigen.');
       if (!$('#flv-d-loc').checked) return toast('Für Dating musst du den groben Standort aktivieren.');
-      if (!navigator.geolocation) return toast('Standort geht auf diesem Gerät nicht.');
       var btn = ev.target, label = btn.textContent, stage = 0;
+      var fields = {
+        gender: gender, bio: bio, interests: interests, looking_for: looking,
+        looking_for_gender: $('#flv-d-seek').value,
+        age_min: ageMin, age_max: ageMax,
+        max_distance_km: Number($('#flv-d-dist').value),
+        show_city: true, show_distance: true };
+      if (p.has_location) {
+        /* Grober Standort ist schon gespeichert: ein Schritt, kein GPS. */
+        btn.disabled = true; btn.textContent = 'Wird gespeichert …';
+        fields.dating_visible = true;
+        api('/dating/profile', { method: 'POST', body: fields })
+          .then(function () { toast('Dating ist an.'); refresh('dating'); })
+          .catch(function (e) {
+            toast(e.message); btn.disabled = false; btn.textContent = label;
+          });
+        return;
+      }
+      if (!navigator.geolocation) return toast('Standort geht auf diesem Gerät nicht.');
       btn.disabled = true; btn.textContent = 'Standort wird ermittelt …';
       navigator.geolocation.getCurrentPosition(function (pos) {
         btn.textContent = 'Wird gespeichert …';
-        api('/dating/profile', { method: 'POST', body: {
-          gender: gender, bio: bio, interests: interests, looking_for: looking,
-          looking_for_gender: $('#flv-d-seek').value,
-          age_min: ageMin, age_max: ageMax,
-          max_distance_km: Number($('#flv-d-dist').value),
-          show_city: true, show_distance: true, dating_visible: false } })
+        fields.dating_visible = false;
+        api('/dating/profile', { method: 'POST', body: fields })
           .then(function () {
             stage = 1;
             return api('/dating/location', { method: 'POST', body: {
@@ -699,7 +776,7 @@
     }).catch(function (e) {
       if (e.code === 'dating_profile_required' || e.code === 'dating_not_active' ||
           e.code === 'dating_location_required') { refresh('dating'); return; }
-      fail(el, e);
+      fail(el, e, 'dating');
     });
   }
   function renderCard(el) {
@@ -707,7 +784,9 @@
     var off = '<div class="flv-row"><button class="flv-btn alt" id="flv-d-off">Dating ausschalten</button></div>';
     if (!c) {
       el.innerHTML = empty('💘', 'Gerade keine weiteren Profile in deiner Nähe.') +
-        '<div class="flv-card">' + off + '</div>';
+        '<div class="flv-card"><div class="flv-row">' +
+        '<button class="flv-btn" id="flv-d-reload">Neu laden</button></div>' + off + '</div>';
+      $('#flv-d-reload', el).addEventListener('click', function () { refresh('dating'); });
       return bindDatingOff(el);
     }
     var photo = (c.photos && c.photos[0]) || c.avatar_url;
@@ -721,6 +800,7 @@
       '<div class="flv-dbody"><div class="flv-name">' + esc(c.display_name || c.username) + '</div>' +
       '<p class="flv-user">@' + esc(c.username) + (meta ? ' · ' + esc(meta) : '') + '</p>' +
       (c.dating_bio || c.bio ? '<p class="flv-bio">' + esc(c.dating_bio || c.bio) + '</p>' : '') +
+      (c.looking_for ? '<p class="flv-note">Sucht: ' + esc(c.looking_for) + '</p>' : '') +
       (c.interests ? '<div class="flv-chips">' + String(c.interests).split(',').map(function (i) {
         return i.trim() ? '<span>' + esc(i.trim()) + '</span>' : ''; }).join('') + '</div>' : '') +
       '<div class="flv-swipe"><button id="flv-sw-no" aria-label="Nein">✕</button>' +
@@ -742,6 +822,10 @@
           }
           state.cardIdx++; renderCard(el);
         }).catch(function (e) {
+          if (e.code === 'dating_profile_required' || e.code === 'dating_not_active' ||
+              e.code === 'dating_location_required') {
+            toast('Dating ist gerade nicht aktiv.'); refresh('dating'); return;
+          }
           ['#flv-sw-no', '#flv-sw-super', '#flv-sw-yes'].forEach(function (id) {
             var b = $(id, el); if (b) b.disabled = false;
           });
