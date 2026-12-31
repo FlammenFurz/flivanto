@@ -43,6 +43,11 @@ footer .fi{font-size:23px}.plus{width:52px;height:38px;border-radius:12px;backgr
 .sheet{position:absolute;z-index:25;left:0;right:0;bottom:0;max-height:62%;background:#0d1230;border-radius:22px 22px 0 0;padding:16px;transform:translateY(105%);transition:.3s}
 .sheet.on{transform:none}.sheet h3{margin:0 0 10px}.sheet .x{float:right;font-size:20px}
 .cmt{padding:10px 0;border-bottom:1px solid #ffffff14}.cmt b{color:#bfe9ff}
+.progress{position:absolute;left:0;right:0;bottom:78px;height:3px;background:#ffffff33;z-index:8}.progress i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--pink),var(--blue))}
+.mute{position:absolute;left:14px;top:76px;z-index:7}.followlabel{font-size:11px}.avatar.following:after{content:"✓";background:#18c964}
+.composer{display:flex;gap:8px;margin-top:12px}.composer input{flex:1;background:#141a38;border:1px solid #ffffff22;border-radius:99px;padding:12px;color:#fff}.composer button{background:linear-gradient(90deg,var(--pink),var(--violet));border-radius:99px;padding:0 16px;font-weight:900}
+.sheet .row{display:flex;gap:10px;flex-wrap:wrap}.sheet .row button{background:#141a38;border-radius:14px;padding:12px 14px;font-weight:800}
+.searchtabs{display:flex;gap:8px;margin-top:12px}.searchtabs button{padding:8px 12px;border-radius:99px;background:#141a38;font-weight:800}.searchtabs button.on{background:linear-gradient(90deg,var(--pink),var(--blue))}
 </style></head><body><div id="app">
 <header><div class="logo">🔥<b>Flivanto</b></div>
 <nav class="tabs" aria-label="Feed">
@@ -52,7 +57,7 @@ footer .fi{font-size:23px}.plus{width:52px;height:38px;border-radius:12px;backgr
 <main id="feed" aria-live="polite"></main>
 
 <section id="discover"><label class="search">⌕<input id="q" placeholder="Videos, Themen, Leute suchen"></label>
-<div class="chips" id="chips"></div><div class="grid" id="grid"></div>
+<div class="searchtabs" id="searchTabs"><button data-st="videos" class="on">Videos</button><button data-st="people">Leute</button><button data-st="tags">Hashtags</button><button data-st="sounds">Sounds</button></div><div class="chips" id="chips"></div><div class="grid" id="grid"></div>
 <p style="opacity:.65;text-align:center">Nur echte, registrierte Leute und ihre Videos erscheinen hier.</p></section>
 
 <div class="sheet" id="sheet"><button class="x" id="sheetX">✕</button><h3 id="sheetTitle">Kommentare</h3><div id="sheetBody"></div></div>
@@ -61,6 +66,7 @@ footer .fi{font-size:23px}.plus{width:52px;height:38px;border-radius:12px;backgr
 <footer>
 <button class="on" data-nav="home"><span class="fi">⌂</span>Start</button>
 <button data-nav="friends"><span class="fi">👥</span>Freunde</button>
+<button data-nav="dating"><span class="fi">💘</span>Dating</button>
 <button data-nav="create"><span class="plus">+</span></button>
 <button data-nav="inbox"><span class="fi">✉️</span>Posteingang</button>
 <button data-nav="profile"><span class="fi">👤</span>Profil</button>
@@ -73,7 +79,7 @@ const EXAMPLES=[
  {id:'ex3',src:'media/beispiel-coins-diamanten-v2.mp4',poster:'media/beispiel-coins-diamanten-v2.jpg',title:'Coins & Diamanten',desc:'Beispielvideo – Geschenke gibt es nur im Live.',tags:'#Coins #Geschenke',cat:'Live'},
  {id:'ex4',src:'media/beispiel-community-v2.mp4',poster:'media/beispiel-community-v2.jpg',title:'Community',desc:'Beispielvideo – keine Testpersonen, nur echte Leute.',tags:'#Community #Flivanto',cat:'Spiele'}];
 const feed=document.getElementById('feed'),toast=document.getElementById('toast');
-let tab='foryou',liked=new Set(JSON.parse(localStorage.flivantoLiked||'[]')),saved=new Set(JSON.parse(localStorage.flivantoSaved||'[]')),following=new Set();
+let tab='foryou',followingInit=JSON.parse(localStorage.flivantoFollowing||'[]'),liked=new Set(JSON.parse(localStorage.flivantoLiked||'[]')),saved=new Set(JSON.parse(localStorage.flivantoSaved||'[]')),following=new Set(followingInit);
 function say(t){toast.textContent=t;toast.classList.add('show');clearTimeout(say.t);say.t=setTimeout(()=>toast.classList.remove('show'),2200)}
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function card(v){
@@ -81,14 +87,14 @@ function card(v){
  el.innerHTML=`<video src="${v.src}" poster="${v.poster}" loop muted playsinline preload="metadata"></video><div class="shade"></div>
  <div class="meta"><span class="badge">Beispiel</span><h2>@Flivanto Beispiel</h2><p>${esc(v.title)} – ${esc(v.desc)}</p><p class="tags">${esc(v.tags)}</p><p>🎵 Flivanto Original-Sound</p></div>
  <div class="rail">
-  <button data-a="follow"><span class="avatar">🔥</span></button>
+  <button data-a="follow"><span class="avatar ${following.has(v.id)?'following':''}">🔥</span><span class="followlabel">${following.has(v.id)?'Gefolgt':'Folgen'}</span></button>
   <button data-a="like" class="${liked.has(v.id)?'liked':''}"><span class="r">❤️</span><span>Herz</span></button>
   <button data-a="comment"><span class="r">💬</span><span>Kommentare</span></button>
   <button data-a="save"><span class="r">${saved.has(v.id)?'🔖':'🏷️'}</span><span>Merken</span></button>
   <button data-a="share"><span class="r">↗️</span><span>Teilen</span></button>
-  <button data-a="sound"><span class="r disc">💿</span></button>
- </div><div class="heart">❤️</div>`;
- const video=el.querySelector('video');let lastTap=0;
+  <button data-a="sound"><span class="r disc">💿</span><span>Sound</span></button>
+ </div><button class="icon mute" data-a="mute" aria-label="Ton an oder aus">🔇</button><div class="progress"><i></i></div><div class="heart">❤️</div>`;
+ const video=el.querySelector('video');let lastTap=0;video.addEventListener('timeupdate',()=>{const bar=el.querySelector('.progress i');if(bar&&video.duration)bar.style.width=(video.currentTime/video.duration*100)+'%'});
  el.addEventListener('click',e=>{
    if(e.target.closest('button'))return;
    const now=Date.now();
@@ -101,10 +107,11 @@ function like(v,el){liked.add(v.id);localStorage.flivantoLiked=JSON.stringify([.
 function act(a,v,el,b){
  if(a==='like'){liked.has(v.id)?liked.delete(v.id):liked.add(v.id);localStorage.flivantoLiked=JSON.stringify([...liked]);b.classList.toggle('liked',liked.has(v.id))}
  if(a==='save'){saved.has(v.id)?saved.delete(v.id):saved.add(v.id);localStorage.flivantoSaved=JSON.stringify([...saved]);say(saved.has(v.id)?'Gemerkt':'Nicht mehr gemerkt');render(false)}
- if(a==='follow')say('Folgen geht bei echten, registrierten Leuten');
- if(a==='share'){const data={title:'Flivanto',text:v.title,url:location.href};navigator.share?navigator.share(data).catch(()=>{}):navigator.clipboard?.writeText(location.href).then(()=>say('Link kopiert'))}
- if(a==='sound')say('Flivanto Original-Sound');
- if(a==='comment')openSheet('Kommentare','<p style="opacity:.75">Noch keine Kommentare. Kommentare kommen von echten, registrierten Leuten.</p>')}
+ if(a==='follow'){following.has(v.id)?following.delete(v.id):following.add(v.id);localStorage.flivantoFollowing=JSON.stringify([...following]);say(following.has(v.id)?'Du folgst jetzt':'Nicht mehr gefolgt');render(false)}
+ if(a==='share')openSheet('Teilen',`<div class="row"><button id="shareNow">↗️ Teilen</button><button id="copyLink">🔗 Link kopieren</button><button id="repost">🔁 Empfehlen</button></div>`),document.getElementById('shareNow').onclick=()=>{const data={title:'Flivanto',text:v.title,url:location.href};navigator.share?navigator.share(data).catch(()=>{}):say('Teilen nicht verfügbar')},document.getElementById('copyLink').onclick=()=>navigator.clipboard?.writeText(location.href).then(()=>say('Link kopiert')),document.getElementById('repost').onclick=()=>say('Empfohlen')
+ if(a==='sound')openSheet('Sound','<p>🎵 <b>Flivanto Original-Sound</b></p><div class="row"><button onclick="document.getElementById(\'sheet\').classList.remove(\'on\')">Videos mit diesem Sound</button><button>Sound merken</button></div>');
+ if(a==='mute'){const vid=el.querySelector('video');vid.muted=!vid.muted;b.textContent=vid.muted?'🔇':'🔊';say(vid.muted?'Ton aus':'Ton an')}
+ if(a==='comment'){const key='flivantoComments:'+v.id;const list=JSON.parse(localStorage[key]||'[]');openSheet('Kommentare',(list.length?list.map(c=>'<div class="cmt"><b>@Du</b> '+esc(c)+'</div>').join(''):'<p style="opacity:.75">Noch keine Kommentare.</p>')+'<div class="composer"><input id="commentInput" placeholder="Kommentar schreiben"><button id="commentSend">Senden</button></div>');document.getElementById('commentSend').onclick=()=>{const input=document.getElementById('commentInput');if(!input.value.trim())return;list.push(input.value.trim());localStorage[key]=JSON.stringify(list);act('comment',v,el,b)}}}
 function openSheet(t,html){document.getElementById('sheetTitle').textContent=t;document.getElementById('sheetBody').innerHTML=html;document.getElementById('sheet').classList.add('on')}
 document.getElementById('sheetX').onclick=()=>document.getElementById('sheet').classList.remove('on');
 let observer;
@@ -116,10 +123,14 @@ function render(scrollTop=true){
  if(tab==='following'&&!following.size){
    feed.innerHTML=`<section class="empty"><div><div class="big">👥</div><h2>Noch niemand gefolgt</h2><p>Hier erscheinen Videos von Leuten, denen du folgst.<br>Keine Testpersonen.</p><button class="cta" id="goDiscover">Leute entdecken</button></div></section>`;
    document.getElementById('goDiscover').onclick=()=>setTab('discover');return}
- EXAMPLES.forEach(v=>feed.appendChild(card(v)));watch();
+ (tab==='following'?EXAMPLES.filter(v=>following.has(v.id)):EXAMPLES).forEach(v=>feed.appendChild(card(v)));watch();
  if(scrollTop)feed.scrollTop=0}
 function setTab(t){tab=t;document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('on',b.dataset.tab===t));render()}
 document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>setTab(b.dataset.tab));
+function applyHash(){const h=location.hash.slice(1);
+ if(h==='search'){setTab('discover');const q=document.getElementById('q');if(q)q.focus()}
+ else if(['following','foryou','discover'].includes(h))setTab(h)}
+addEventListener('hashchange',applyHash);
 document.getElementById('searchBtn').onclick=()=>{setTab('discover');document.getElementById('q').focus()};
 const cats=['Alle','Live','Spiele','Dating','Musik','Comedy'];let cat='Alle';
 const chips=document.getElementById('chips'),grid=document.getElementById('grid'),q=document.getElementById('q');
@@ -131,10 +142,18 @@ function renderDiscover(){
  grid.innerHTML=list.length?list.map(v=>`<figure data-id="${v.id}"><img src="${v.poster}" alt=""><figcaption>▶ Beispiel<br>${esc(v.title)}</figcaption></figure>`).join('')
   :'<p style="grid-column:1/-1;text-align:center;opacity:.75;padding:30px">Nichts gefunden.</p>';
  grid.querySelectorAll('figure').forEach(f=>f.onclick=()=>{setTab('foryou');const i=EXAMPLES.findIndex(v=>v.id===f.dataset.id);feed.children[i]?.scrollIntoView()})}
-q.oninput=renderDiscover;renderDiscover();render();
+q.oninput=renderDiscover;document.querySelectorAll('[data-st]').forEach(b=>b.onclick=()=>{document.querySelectorAll('[data-st]').forEach(x=>x.classList.toggle('on',x===b));q.placeholder={videos:'Videos suchen',people:'Leute suchen',tags:'Hashtags suchen',sounds:'Sounds suchen'}[b.dataset.st];renderDiscover()});renderDiscover();render();
 document.querySelectorAll('[data-nav]').forEach(b=>b.onclick=()=>{
  document.querySelectorAll('[data-nav]').forEach(x=>x.classList.toggle('on',x===b));
- if(b.dataset.nav==='home')setTab('foryou');
- else say({friends:'Freunde',create:'Erstellen',inbox:'Posteingang',profile:'Profil'}[b.dataset.nav]+' kommt im nächsten Bereich')});
+ const view=b.dataset.nav;
+ if(view==='home')setTab('foryou');
+ else if(view==='create'){
+   if(parent!==window)parent.postMessage('flivanto:open-create','*');
+   else location.href='../create/index.html';
+ }else{
+   if(parent!==window)parent.postMessage({type:'flivanto:open-profile',view},'*');
+   else location.href='../profile/index.html?view='+view;
+ }});
 document.addEventListener('visibilitychange',()=>{if(document.hidden)feed.querySelectorAll('video').forEach(v=>v.pause())});
+applyHash();
 </script></body></html>
