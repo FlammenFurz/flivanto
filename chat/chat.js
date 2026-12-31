@@ -1,4 +1,17 @@
-/* Flivanto Snapshot 57 / KI6 (1151–1160) – Chaträume + Freunde + Dating + Postfach.
+/* Flivanto Snapshot 58 / KI6 (1251–1260) – Chaträume + Freunde + Dating + Postfach.
+   1251 Sheet-Schließen (Backdrop/X/Abbrechen) geht wieder, 1252 Raum
+   eines blockierten Erstellers ohne Beitreten/Einladung/Anfrage und
+   ohne Ersteller-Chip, 1253 Zugang verwalten: blockierte Anfrage
+   nicht freigebbar, 1254 Entblocken im Personen-Menü/-Profil statt
+   erneut Blockieren, 1255 Block-Sync-Races (frisch Blockierte bleiben
+   in der Liste, frisch Entblockte werden nicht re-blockiert),
+   1256 veraltete Dating-Profil-Antwort wirft niemanden aus Dating/
+   Postfach, 1257 Gate-Ansicht räumt sich nach erfolgreichem Laden
+   weg, 1258 identische echte Aktivitäten ohne ID nicht verstecken,
+   1259 Koordinaten schon auf dem Gerät grob runden (exakt verlässt
+   es nie), 1260 Dating-Erfolg (Pausieren/Löschen/Standort/Speichern)
+   bleibt Erfolg, auch wenn das Nachladen danach fehlschlägt.
+   Vorher Snapshot 57 / KI6 (1151–1160) – Chaträume + Freunde + Dating + Postfach.
    1151 Kappungs-Hinweise aus Rohzeilen (Einladen/Suche), 1152 Freunde-
    Zähler '+' aus Rohseiten, 1153 Dating-Fotos auch als eigenes
    Profilbild-/Banner-Media, 1154 entferntes Profilbild/ausgeblendete
@@ -132,7 +145,12 @@
     /* Snapshot 57: Kappung ('+') aus den rohen Server-Seiten merken –
        nach Dedupe/Block-Filter ist die sichtbare Länge kleiner und
        die Zahl sähe falsch exakt aus. */
-    friendsCapped: {}, friendsBadgePlus: false, inboxRawCapped: false
+    friendsCapped: {}, friendsBadgePlus: false, inboxRawCapped: false,
+    /* Snapshot 58: Block-Sync-Races – Name frisch Blockierter (Liste
+       darf sie nicht verlieren, wenn die Server-Liste älter ist) und
+       Zeitpunkt frisch Entblockter (ältere Server-Liste darf sie
+       nicht wieder blockieren). */
+    blockedLocalNames: {}, unblockedLocal: {}
   };
 
   /* ---------- kleine Helfer ---------- */
@@ -536,7 +554,15 @@
     if (note) body.appendChild(el('p', 'flvc-note', note));
     var pid = personIdOf(p);
     if (pid != null && !isSelfPerson(p)) {
-      var actions = el('button', 'flvc-btn ghost block', '⋯ Melden / Blockieren');
+      /* Snapshot 58: Blockierte Person ehrlich als blockiert zeigen
+         und Entblocken anbieten statt erneut Blockieren. */
+      var personBlocked = !!blockedIdSet()[String(pid)];
+      if (personBlocked) {
+        body.appendChild(el('p', 'flvc-note',
+          '⛔ Diese Person ist von dir blockiert.'));
+      }
+      var actions = el('button', 'flvc-btn ghost block',
+        personBlocked ? '⋯ Melden / Entblocken' : '⋯ Melden / Blockieren');
       actions.type = 'button';
       actions.addEventListener('click', function () {
         openPersonMenu({ kind: 'profile', userId: pid, name: nameOf(p) });
@@ -774,6 +800,7 @@
       return;
     }
 
+    var blockedCreators = blockedIdSet();
     rooms.forEach(function (room) {
       var card = el('article', 'flvc-room');
       /* Erstes Zeichen graphem-sicher (Emoji-Raumname nicht zerreißen). */
@@ -816,7 +843,19 @@
       meta.textContent = parts.join(' · ');
       var creator = room.creator || (str(room.owner_name).trim()
         ? { id: room.owner_id, display_name: room.owner_name } : null);
-      if (creator && nameOf(creator) !== 'Unbekannt') {
+      var creatorId = creator && creator.id != null ? creator.id : room.owner_id;
+      /* Snapshot 58: Block gilt auch in der Raumliste – Ersteller-
+         Chip (Bild/Name/Profil) einer blockierten Person nicht
+         zeigen, Beitritt/Einladung/Anfrage lehnt der Server ohnehin
+         ab. Mitgliedern bleibt Öffnen (Nachrichten der Person sind
+         serverseitig ausgeblendet), Moderation bleibt möglich. */
+      var creatorBlocked = !!(creatorId != null &&
+        blockedCreators[String(creatorId)] &&
+        !(state.myId != null && String(creatorId) === String(state.myId)));
+      if (creatorBlocked) {
+        if (parts.length) meta.appendChild(document.createTextNode(' · '));
+        meta.appendChild(el('span', 'pending', '⛔ Ersteller blockiert'));
+      } else if (creator && nameOf(creator) !== 'Unbekannt') {
         if (parts.length) meta.appendChild(document.createTextNode(' · von '));
         else meta.appendChild(document.createTextNode('von '));
         var chip = el('span', 'flvc-creator-chip');
@@ -844,6 +883,16 @@
       }
       if (room.joined) {
         roomBtn('Öffnen', 'primary', function () { openRoom(room); });
+      } else if (creatorBlocked) {
+        /* Nur noch ehrlich ablehn-/zurückziehbar, kein toter Beitritt. */
+        if (room.my_invite) {
+          roomBtn('Ablehnen', 'ghost', function (b) { declineInvite(room, b); });
+        } else if (room.my_join_request) {
+          roomBtn('Anfrage zurückziehen', 'ghost', function (b) { withdrawRequest(room, b); });
+        } else {
+          var blockedBtn = roomBtn('⛔ Ersteller blockiert', 'ghost', function () {});
+          blockedBtn.disabled = true;
+        }
       } else if (room.my_invite && roomFull) {
         var fullInvite = roomBtn('Raum voll', 'ghost', function () {});
         fullInvite.disabled = true;
@@ -1901,6 +1950,10 @@
     if (focusable) setTimeout(function () { focusable.focus(); }, 30);
   }
   function closeSheets(onlyName, sheetToken) {
+    /* Snapshot 58: Als Event-Handler aufgerufen kam das Klick-Event
+       als onlyName an und Backdrop/X/Abbrechen schlossen nie. Nur
+       ein echter Sheet-Name (String) darf das Schließen einschränken. */
+    if (typeof onlyName !== 'string') onlyName = null;
     /* Spaete async-Antwort darf kein inzwischen geoeffnetes
        anderes (auch gleichnamiges) Sheet schliessen. */
     if (onlyName && state.openSheet !== onlyName) return;
@@ -1916,10 +1969,14 @@
         !state.lastFocus.closest('[hidden]')) state.lastFocus.focus();
   }
   sheets.forEach(function (s) {
-    $('flvc-' + s + '-backdrop').addEventListener('click', closeSheets);
+    $('flvc-' + s + '-backdrop').addEventListener('click', function () {
+      closeSheets();
+    });
   });
   ['create', 'members', 'action', 'report', 'manage', 'admin', 'dating-profile', 'person'].forEach(function (s) {
-    $('flvc-' + s + '-close').addEventListener('click', closeSheets);
+    $('flvc-' + s + '-close').addEventListener('click', function () {
+      closeSheets();
+    });
   });
   /* Bildansicht in der App (Snapshot 44): Chat- und Dating-Bilder
      oeffnen hier statt in neuem Tab/externer App. */
@@ -2362,7 +2419,9 @@
     state.confirmFn = fn;
     openSheet('confirm');
   }
-  $('flvc-confirm-cancel').addEventListener('click', closeSheets);
+  $('flvc-confirm-cancel').addEventListener('click', function () {
+    closeSheets();
+  });
   $('flvc-confirm-ok').addEventListener('click', function () {
     var fn = state.confirmFn;
     if (!fn) { closeSheets(); return; }
@@ -2401,6 +2460,8 @@
   function applyBlockEverywhere(userId, name) {
     var uid = String(userId);
     state.blockedIdsLocal[uid] = Date.now();
+    if (name) state.blockedLocalNames[uid] = name;
+    delete state.unblockedLocal[uid]; /* frischer Block schlägt Entblock-Marke */
     if (Array.isArray(state.blocks) &&
         !state.blocks.some(function (b) {
           return String(b.user_id != null ? b.user_id : b.id) === uid;
@@ -2492,6 +2553,9 @@
     if (inviteSearch && inviteSearch.value.trim().length >= 2)
       inviteSearch.dispatchEvent(new Event('input'));
     if (state.room) { updateRoomMeta(); renderMembers(); renderMessages(false); }
+    /* Snapshot 58: Raumliste sofort mitziehen (Ersteller-Chip und
+       Beitritts-Knöpfe der blockierten Person verschwinden). */
+    if (state.roomsLoaded && !state.roomsError) renderRooms();
     if ($('flvc-dating-cards')) renderDatingCards();
     if (state.match && state.match.user &&
         String(state.match.user.id) === uid) closeMatch(true);
@@ -2643,8 +2707,15 @@
       }
       if (invitesRawCapped) inviteBox.appendChild(el('p', 'flvc-note',
         'Zeigt höchstens die ersten 200 offenen Einladungen – weitere können fehlen.'));
+      var blockedInvites = blockedIdSet();
       invites.forEach(function (person) {
-        inviteBox.appendChild(personRow(person, [
+        var inviteButtons = [];
+        /* Snapshot 58: Blockierte Eingeladene ehrlich markieren –
+           Zurückziehen bleibt die richtige Aktion. */
+        if (blockedInvites[String(person.user_id)]) {
+          inviteButtons.push(el('span', 'flvc-role', '⛔ Blockiert'));
+        }
+        inviteButtons.push(
           smallBtn('Zurückziehen', 'ghost', function (btn) {
             withBusy('invite-del-' + person.user_id, btn, '…', function () {
               return api('/chat-rooms/' + encodeURIComponent(roomId) + '/invites/' +
@@ -2654,8 +2725,8 @@
                   loadManageLists();
                 });
             }).catch(function (e) { toast(e.message); loadManageLists(); });
-          })
-        ]));
+          }));
+        inviteBox.appendChild(personRow(person, inviteButtons));
       });
     }).catch(function (e) {
       if (seq !== state.manageSeq || !state.room || String(state.room.id) !== String(roomId)) return;
@@ -2674,15 +2745,20 @@
       }
       if (requestsRawCapped) requestBox.appendChild(el('p', 'flvc-note',
         'Zeigt höchstens die ersten 200 offenen Beitrittsanfragen – weitere können fehlen.'));
+      var blockedRequests = blockedIdSet();
       requests.forEach(function (person) {
-        requestBox.appendChild(personRow(person, [
-          smallBtn('Freigeben', 'primary', function (btn) {
-            decideRequest(roomId, person, 'approve', btn);
-          }),
-          smallBtn('Ablehnen', 'ghost', function (btn) {
-            decideRequest(roomId, person, 'reject', btn);
-          })
-        ]));
+        /* Snapshot 58: Freigabe einer blockierten Person lehnt der
+           Server ab (Block mit Ersteller/Moderation) – keinen toten
+           Freigeben-Knopf zeigen, Ablehnen bleibt möglich. */
+        var requestButtons = blockedRequests[String(person.user_id)]
+          ? [el('span', 'flvc-role', '⛔ Blockiert')]
+          : [smallBtn('Freigeben', 'primary', function (btn) {
+              decideRequest(roomId, person, 'approve', btn);
+            })];
+        requestButtons.push(smallBtn('Ablehnen', 'ghost', function (btn) {
+          decideRequest(roomId, person, 'reject', btn);
+        }));
+        requestBox.appendChild(personRow(person, requestButtons));
       });
     }).catch(function (e) {
       if (seq !== state.manageSeq || !state.room || String(state.room.id) !== String(roomId)) return;
@@ -3213,7 +3289,8 @@
     var list = $('flvc-action-list');
     list.replaceChildren();
     $('flvc-action-title').textContent = ctx.name;
-    if (ctx.following) {
+    var ctxBlocked = !!blockedIdSet()[String(ctx.userId)];
+    if (ctx.following && !ctxBlocked) {
       list.appendChild(actionButton('➖ Nicht mehr folgen', null, false, function (b) {
         followAction(ctx.userId, 'unfollow', b, function () {
           closeSheets(); toast('Du folgst „' + ctx.name + '“ nicht mehr.');
@@ -3225,15 +3302,59 @@
       'Geht an die Flivanto-Moderation / den Admin.', false, function () {
       openReport(ctx);
     }));
-    list.appendChild(actionButton('⛔ Blockieren',
-      'Beendet ein mögliches Match, entfernt Folgen in beide Richtungen und diese Person kann dich nicht mehr erreichen.',
-      true, function () {
-        closeSheets();
-        confirmAction('Person blockieren?',
-          '„' + ctx.name + '“ wird blockiert. Ein Match und Folgen werden beendet. Aufheben kannst du das später bei Freunde → Blockiert.',
-          'Ja, blockieren', function () { return blockPerson(ctx); });
-      }));
+    if (ctxBlocked) {
+      /* Snapshot 58: Schon blockiert – Entblocken statt erneut
+         Blockieren (Folgen/Matches kommen nicht automatisch zurück). */
+      list.appendChild(actionButton('✅ Entblocken',
+        'Diese Person kann dich danach wieder erreichen. Folgen und Matches werden nicht automatisch wiederhergestellt.',
+        false, function (b) {
+          unblockPerson(ctx.userId, ctx.name, b, function () {
+            closeSheets();
+          });
+        }));
+    } else {
+      list.appendChild(actionButton('⛔ Blockieren',
+        'Beendet ein mögliches Match, entfernt Folgen in beide Richtungen und diese Person kann dich nicht mehr erreichen.',
+        true, function () {
+          closeSheets();
+          confirmAction('Person blockieren?',
+            '„' + ctx.name + '“ wird blockiert. Ein Match und Folgen werden beendet. Aufheben kannst du das später bei Freunde → Blockiert.',
+            'Ja, blockieren', function () { return blockPerson(ctx); });
+        }));
+    }
     openSheet('action');
+  }
+  /* Entblocken an einer Stelle (Freunde-Liste, Personen-Menü/-Profil):
+     lokaler Stand + Badges + sichtbare Listen ehrlich nachziehen. */
+  function unblockPerson(userId, name, btn, after) {
+    return withBusy('unblock-' + userId, btn, '…', function () {
+      return api('/chat-rooms/blocks/' + encodeURIComponent(userId),
+        { method: 'DELETE' }).then(function (data) {
+          delete state.blockedIdsLocal[String(userId)];
+          delete state.blockedLocalNames[String(userId)];
+          /* Snapshot 58: Marke gegen ältere Blocklisten-Antworten,
+             die sonst gleich wieder blockieren würden. */
+          state.unblockedLocal[String(userId)] = Date.now();
+          if (Array.isArray(state.blocks)) {
+            state.blocks = state.blocks.filter(function (b) {
+              return String(b.user_id != null ? b.user_id : b.id) !==
+                String(userId);
+            });
+          }
+          toast(data && data.was_blocked === false
+            ? '„' + name + '“ war schon entblockt.'
+            : '„' + name + '“ entblockt. Folgen und Matches werden nicht automatisch wiederhergestellt.');
+          if (after) after();
+          if (state.tab === 'friends') loadFriends();
+          else if (state.tab === 'inbox') { loadInbox(); loadActivity(); }
+          else if (state.tab === 'dating' && datingActive(state.datingProfile)) {
+            loadDatingCards();
+          }
+          if (state.roomsLoaded && !state.roomsError) renderRooms();
+          /* Aktivitäten der Person können wieder zählen. */
+          loadBadges();
+        });
+    }).catch(function (e) { toast(e.message); });
   }
   function blockPerson(ctx) {
     return api('/block', { method: 'POST', body: { target_user_id: ctx.userId } })
@@ -3315,17 +3436,24 @@
      dem Block geholt) bleiben 60 s geschützt. */
   function syncBlocksFromServer(rawBlocks) {
     var raw = Array.isArray(rawBlocks) ? rawBlocks : [];
+    var now = Date.now();
+    /* Snapshot 58: Frisch Entblockte (60 s) darf eine ältere, noch
+       unterwegs gewesene Blocklisten-Antwort nicht wieder blockieren. */
+    Object.keys(state.unblockedLocal).forEach(function (id) {
+      if (now - (Number(state.unblockedLocal[id]) || 0) > 60000) {
+        delete state.unblockedLocal[id];
+      }
+    });
     var seen = {}, list = [];
     raw.forEach(function (b) {
       var bid = b && (b.id != null ? b.id : b.user_id);
       if (bid == null || seen[String(bid)]) return;
       if (state.myId != null && String(bid) === String(state.myId)) return;
+      if (state.unblockedLocal[String(bid)]) return;
       seen[String(bid)] = true;
       list.push(Object.assign({}, b,
         { user_id: b.id != null ? b.id : b.user_id }));
     });
-    state.blocks = list;
-    var now = Date.now();
     Object.keys(seen).forEach(function (id) {
       if (!state.blockedIdsLocal[id]) state.blockedIdsLocal[id] = now;
     });
@@ -3334,9 +3462,24 @@
         var stamp = Number(state.blockedIdsLocal[id]) || 0;
         if (!seen[id] && now - stamp > 60000) {
           delete state.blockedIdsLocal[id];
+          delete state.blockedLocalNames[id];
         }
       });
     }
+    /* Snapshot 58: Gerade erst selbst Blockierte, die in dieser
+       (älteren) Server-Liste noch fehlen, bleiben auch in der
+       sichtbaren Blockliste – mit dem echten Namen vom Blockieren,
+       nicht nur unsichtbar in blockedIdsLocal. */
+    Object.keys(state.blockedIdsLocal).forEach(function (id) {
+      if (seen[id]) return;
+      var stamp = Number(state.blockedIdsLocal[id]) || 0;
+      if (now - stamp <= 60000 && state.blockedLocalNames[id]) {
+        list.push({ user_id: isNaN(Number(id)) ? id : Number(id),
+          display_name: state.blockedLocalNames[id] });
+        seen[id] = true;
+      }
+    });
+    state.blocks = list;
     return list;
   }
   function loadFriends() {
@@ -3550,24 +3693,7 @@
         if (sub.length) who.appendChild(el('span', null, sub.join(' · ')));
         row.appendChild(who);
         row.appendChild(smallBtn('Entblocken', 'ghost', function (btn) {
-          withBusy('unblock-' + person.user_id, btn, '…', function () {
-            return api('/chat-rooms/blocks/' + encodeURIComponent(person.user_id),
-              { method: 'DELETE' }).then(function (data) {
-                delete state.blockedIdsLocal[String(person.user_id)];
-                if (Array.isArray(state.blocks)) {
-                  state.blocks = state.blocks.filter(function (b) {
-                    return String(b.user_id != null ? b.user_id : b.id) !==
-                      String(person.user_id);
-                  });
-                }
-                toast(data && data.was_blocked === false
-                  ? '„' + nameOf(person) + '“ war schon entblockt.'
-                  : '„' + nameOf(person) + '“ entblockt. Folgen und Matches werden nicht automatisch wiederhergestellt.');
-                loadFriends();
-                /* Aktivitäten der Person können wieder zählen. */
-                loadBadges();
-              });
-          }).catch(function (e) { toast(e.message); });
+          unblockPerson(person.user_id, nameOf(person), btn);
         }));
         body.appendChild(row);
       });
@@ -3664,11 +3790,16 @@
   function loadDatingProfile() {
     var seq = ++state.profileSeq;
     return api('/dating/profile').then(function (data) {
+      var fetched = data.profile || { profile_created: false };
       /* Veraltete Antwort darf einen neueren Stand (z. B. pausiert
          auf einem anderen Geraet / gerade gespeichert) nicht
-         wieder als aktiv zeigen. */
-      if (seq !== state.profileSeq) return state.datingProfile;
-      state.datingProfile = data.profile || { profile_created: false };
+         wieder als aktiv zeigen – sie überschreibt den State nicht.
+         Snapshot 58: Der Aufrufer bekommt aber sein echt geladenes
+         Profil statt eines leeren Altstands; sonst warf ein
+         paralleler Badge-Lauf Nutzer fälschlich aus Dating/Postfach
+         („kein Profil“), obwohl ihr Profil existiert. */
+      if (seq !== state.profileSeq) return fetched;
+      state.datingProfile = fetched;
       rememberMe(state.datingProfile);
       syncDatingTab();
       return state.datingProfile;
@@ -3696,7 +3827,17 @@
             invalidateDatingViews();
             state.datingGateError = null;
             clearMatchBadge();
-            return loadDatingProfile().then(renderDating);
+            /* Snapshot 58: Pausieren ist serverseitig schon Erfolg –
+               schlägt nur das Nachladen fehl, dürfen keine Karten
+               stehen bleiben und kein Fehler den Erfolg verdecken. */
+            return loadDatingProfile().then(renderDating, function () {
+              if (state.datingProfile) {
+                state.datingProfile = Object.assign({},
+                  state.datingProfile, { dating_visible: false });
+              }
+              renderDating();
+              toast('Dating pausiert. Du bist nicht mehr sichtbar. Der aktuelle Stand konnte nur nicht neu geladen werden.');
+            });
           });
       });
   }
@@ -3911,7 +4052,13 @@
          aus) darf keine Karten mehr zeigen. */
       if (seq !== state.datingSeq || mode !== state.datingMode ||
           !datingActive(state.datingProfile)) return;
+      /* Snapshot 58: Gate war gesetzt (z. B. privates Konto) und der
+         Nutzer lädt über Modus-/Radiuswechsel neu – Erfolg muss die
+         Gate-Ansicht wegräumen, sonst hängt er trotz aktivem Dating
+         im Schloss, weil es keinen Karten-Bereich zum Rendern gibt. */
+      var hadGateError = !!state.datingGateError;
       state.datingGateError = null;
+      if (hadGateError) renderDating();
       /* Doppelte IDs nur einmal: sonst bliebe nach dem Swipe eine
          zweite Karte derselben Person stehen und liefe in 409. */
       var seenCard = {};
@@ -4199,9 +4346,21 @@
               invalidateDatingViews();
               state.datingGateError = null;
               clearMatchBadge();
+              /* Snapshot 58: Erfolg bleibt Erfolg, auch wenn das
+                 Nachladen fehlschlägt (lokal ehrlich aus zeigen). */
               return loadDatingProfile().then(function () {
                 renderDpLocationBox(); renderDating();
                 openSheet('dating-profile'); /* Formular nicht verlieren */
+              }, function () {
+                if (state.datingProfile) {
+                  state.datingProfile = Object.assign({},
+                    state.datingProfile,
+                    { has_location: false, dating_visible: false,
+                      show_city: false, show_distance: false });
+                }
+                renderDpLocationBox(); renderDating();
+                openSheet('dating-profile');
+                toast('Standort entfernt. Dating ist aus. Der aktuelle Stand konnte nur nicht neu geladen werden.');
               });
             });
           });
@@ -4229,6 +4388,13 @@
       dpField('flvc-dp-visible').checked = false;
     }
   }
+  /* Snapshot 58: Wie das Backend auf ein 0,05°-Raster runden, aber
+     schon hier – die genaue Koordinate verlässt das Gerät nie und
+     steht in keiner Anfrage/keinem Log. Gespeichert wird serverseitig
+     exakt derselbe grobe Wert wie bisher. */
+  function coarseCoordClient(v) {
+    return Number((Math.round(v / 0.05) * 0.05).toFixed(2));
+  }
   function activateLocation(btn) {
     if (!navigator.geolocation) {
       toast('Dein Gerät/Browser gibt keinen Standort her. Dating bleibt ohne groben Standort aus.');
@@ -4239,8 +4405,15 @@
         navigator.geolocation.getCurrentPosition(resolve, reject,
           { timeout: 15000, maximumAge: 60000, enableHighAccuracy: false });
       }).then(function (pos) {
+        var lat = pos && pos.coords ? Number(pos.coords.latitude) : NaN;
+        var lon = pos && pos.coords ? Number(pos.coords.longitude) : NaN;
+        if (!isFinite(lat) || !isFinite(lon) ||
+            lat < -90 || lat > 90 || lon < -180 || lon > 180) {
+          throw new Error('Standort gerade nicht verfügbar. Bitte versuche es draußen oder später erneut.');
+        }
         return api('/dating/location', { method: 'POST', body: {
-          latitude: pos.coords.latitude, longitude: pos.coords.longitude
+          latitude: coarseCoordClient(lat),
+          longitude: coarseCoordClient(lon)
         } });
       }).then(function () {
         return loadDatingProfile().then(function (p) {
@@ -4249,6 +4422,16 @@
             : 'Grober Standort aktiviert, aber deine Stadt fehlt noch – ohne Stadt bleibt Dating aus.');
           renderDpLocationBox();
           renderDating(); /* Schritte dahinter ehrlich aktualisieren */
+        }, function () {
+          /* Snapshot 58: Aktiviert ist aktiviert – Reload-Fehler
+             nicht als Standort-Fehler verkaufen. */
+          if (state.datingProfile) {
+            state.datingProfile = Object.assign({},
+              state.datingProfile, { has_location: true });
+          }
+          renderDpLocationBox();
+          renderDating();
+          toast('Grober Standort aktiviert. Der aktuelle Stand (inkl. Stadt) konnte nur nicht neu geladen werden – bitte Formular erneut öffnen.');
         });
       });
     }).catch(function (e) {
@@ -4339,6 +4522,41 @@
               ? 'Gespeichert. Dating ist aus, Matches wurden beendet.'
               : 'Dating-Profil gespeichert.');
           }
+        }, function () {
+          /* Snapshot 58: Gespeichert ist gespeichert – Reload-Fehler
+             nicht als Formularfehler zeigen (sonst speichert man
+             doppelt / denkt, es ging nicht). Lokaler Stand aus den
+             gerade bestätigten Angaben, Stadt/Standort wie vorher. */
+          var oldProfile = state.datingProfile || {};
+          state.datingProfile = Object.assign({}, oldProfile, {
+            profile_created: true, gender: gender, bio: bio,
+            interests: interests, looking_for: looking,
+            show_city: showCity,
+            show_distance: dpField('flvc-dp-show-distance').checked,
+            dating_visible: visible,
+            preferences: {
+              looking_for_gender: lookingGender,
+              age_min: ageMin, age_max: ageMax,
+              max_distance_km: dpField('flvc-dp-distance').value === ''
+                ? 50 : num(dpField('flvc-dp-distance').value)
+            }
+          });
+          state.datingGateError = null;
+          if (!datingActive(state.datingProfile)) {
+            clearMatchBadge();
+            if (wasCreated) invalidateDatingViews();
+          }
+          syncDatingTab();
+          renderDating();
+          renderDpLocationBox();
+          $('flvc-dating-profile-title').textContent = 'Dating-Profil bearbeiten';
+          $('flvc-dp-submit').textContent = 'Dating-Profil speichern';
+          $('flvc-dp-delete').hidden = false;
+          toast('Dating-Profil gespeichert. Der aktuelle Stand konnte nur nicht neu geladen werden.');
+          if (datingActive(state.datingProfile)) {
+            closeSheets('dating-profile', dpSheetToken);
+            loadDatingCards();
+          }
         });
       });
         });
@@ -4358,7 +4576,16 @@
           state.datingGateError = null;
           state.swipedIds = {};
           clearMatchBadge();
-          return loadDatingProfile().then(renderDating);
+          /* Snapshot 58: Gelöscht bleibt gelöscht, auch wenn das
+             Nachladen fehlschlägt – Tab/Ansicht ehrlich aus. */
+          return loadDatingProfile().then(renderDating, function () {
+            state.datingProfile = { profile_created: false,
+              dating_visible: false, show_city: false,
+              show_distance: false, has_location: false, photos: [] };
+            syncDatingTab();
+            renderDating();
+            toast('Dating-Profil gelöscht. Dating ist komplett aus. Der aktuelle Stand konnte nur nicht neu geladen werden.');
+          });
         });
       });
   });
@@ -4619,9 +4846,13 @@
               if (!it || !str(it.text).trim()) return false;
               var actUid = it.user_id != null ? it.user_id : it.actor_id;
               if (actUid != null && blockedIdSet()[String(actUid)]) return false;
-              /* Ohne ID: identische Ereignisse nicht doppelt zeigen. */
-              var key = it.id != null ? 'id:' + it.id
-                : [it.type, it.user_id, it.created_at, it.text].join('|');
+              /* Snapshot 58: Nur echte IDs deduplizieren. Der Server
+                 liefert keine IDs – zwei Likes/Geschenke derselben
+                 Person in derselben Sekunde sehen identisch aus, sind
+                 aber zwei echte Ereignisse und dürfen nicht zu einem
+                 versteckt werden. */
+              if (it.id == null) return true;
+              var key = 'id:' + it.id;
               if (seenAct[key]) return false;
               seenAct[key] = true; return true;
             }),
