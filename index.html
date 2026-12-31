@@ -24,7 +24,6 @@ label input{width:auto}
 nav{display:flex;background:#0b0620f2;border-top:1px solid #ffffff22;padding-bottom:env(safe-area-inset-bottom)}
 nav button{flex:1;min-width:0;background:none;color:#cfc8ff;border-radius:0;padding:9px 1px;font-size:11px;white-space:nowrap}
 nav button.on{color:#fff;text-shadow:0 0 12px #ff2e88}
-nav .plus{font-size:24px;line-height:1}
 #topbar{display:flex;align-items:center;gap:10px;padding:10px 12px;background:#0b0620f2;border-bottom:1px solid #ffffff22}
 #topbar .brand{font-weight:900;font-size:20px;flex:1}#topbar .brand b{color:#ff2e88}
 #topbar button{padding:9px 14px;font-size:14px}
@@ -86,15 +85,16 @@ form .primary,form .ghost{min-height:50px;padding:12px 10px;font-size:15px}
 #topbar{gap:8px;padding:calc(7px + env(safe-area-inset-top)) 10px 7px}
 #topbar .brand{font-size:18px;text-align:center}
 #topbar button{min-height:40px;padding:7px 12px;font-size:13px;white-space:nowrap}
-/* Hauptnavigation: 7 gleiche Spalten, aktive Markierung oben */
+/* Hauptnavigation: 5 gleiche Spalten (Home/Live/YT/Chat/Profil), aktive Markierung oben */
 nav{display:grid;grid-template-columns:repeat(5,minmax(0,1fr))}
 nav .ytmark{width:26px;height:19px;vertical-align:-3px}
+nav .ico{display:block;font-size:20px;line-height:1.15}
+nav .lbl{display:block}
 nav button{position:relative;padding:7px 0 6px;font-size:10px;line-height:1.35;letter-spacing:-.01em;color:#a79fd6}
 nav button.on{color:#fff}
 nav button.on:before{content:"";position:absolute;top:0;left:28%;right:28%;height:3px;
  border-radius:0 0 4px 4px;background:linear-gradient(90deg,#ff2e88,#22c8ff);
  box-shadow:0 0 10px #ff2e88aa}
-nav .plus{font-size:21px;line-height:1.5;padding-top:5px}
 /* Gesamtmenue + Sheet */
 #drawer{background:#03020cb8;backdrop-filter:blur(3px)}
 #drawer .panel{padding:calc(14px + env(safe-area-inset-top)) 14px calc(16px + env(safe-area-inset-bottom))}
@@ -112,11 +112,8 @@ nav .plus{font-size:21px;line-height:1.5;padding-top:5px}
 @media(max-width:480px){#walletBtn{display:none}}
 @media (prefers-reduced-motion:reduce){button{transition:none}button:active{transform:none}}
 
-/* Snapshot 27 (KI4): Handy 320-430px – nichts abgeschnitten/ueberlappt.
-   Nav-Beschriftung unten ist "Post" (aria-label Posteingang), weil
-   "Posteingang" in 7 Spalten bei 320-390px immer abgeschnitten war. */
+/* Snapshot 27 (KI4): Handy 320-430px – nichts abgeschnitten/ueberlappt. */
 nav button{min-height:52px}
-nav .plus{font-size:20px;line-height:1.35;padding-top:2px}
 #drawer .grid button{white-space:normal;overflow:visible;text-overflow:clip}
 #sheet .row{flex-wrap:wrap}
 @media(max-width:430px){
@@ -196,16 +193,16 @@ nav .plus{font-size:20px;line-height:1.35;padding-top:2px}
  <header id="topbar"><button class="ghost" id="menuBtn" aria-label="Menü öffnen">☰ Menü</button><div class="brand">🔥 Fli<b>vanto</b></div><button class="ghost" id="walletBtn">🪙 Wallet</button></header>
  <iframe id="frame" title="Flivanto" allow="camera;microphone;display-capture;autoplay"></iframe>
  <nav id="nav" aria-label="Hauptnavigation">
-  <button data-src="feed/index.html" class="on">🏠<br>Home</button>
-  <button data-src="live/index.html">🔴<br>Live</button>
-  <button data-src="create/index.html#youtube" aria-label="YouTube"><svg class="ytmark" viewBox="0 0 28 20" aria-hidden="true"><rect width="28" height="20" rx="5" fill="#f00"/><path d="M11 5.5v9l8-4.5z" fill="#fff"/></svg><br>YT</button>
-  <button data-src="chat/index.html">💬<br>Chat</button>
-  <button data-src="profile/index.html?view=profile">👤<br>Profil</button>
+  <button type="button" data-nav="home" data-src="feed/index.html" class="on" aria-label="Home" aria-current="page"><span class="ico" aria-hidden="true">🏠</span><span class="lbl">Home</span></button>
+  <button type="button" data-nav="live" data-src="live/index.html" aria-label="Live"><span class="ico" aria-hidden="true">🔴</span><span class="lbl">Live</span></button>
+  <button type="button" data-nav="yt" data-src="create/index.html#youtube" aria-label="YouTube"><span class="ico"><svg class="ytmark" viewBox="0 0 28 20" aria-hidden="true" focusable="false"><rect width="28" height="20" rx="5" fill="#f00"/><path d="M11 5.5v9l8-4.5z" fill="#fff"/></svg></span><span class="lbl">YT</span></button>
+  <button type="button" data-nav="chat" data-src="chat/index.html" aria-label="Chat"><span class="ico" aria-hidden="true">💬</span><span class="lbl">Chat</span></button>
+  <button type="button" data-nav="profil" data-src="profile/index.html?view=profile" aria-label="Profil"><span class="ico" aria-hidden="true">👤</span><span class="lbl">Profil</span></button>
  </nav>
 </main>
 <div id="drawer" role="dialog" aria-label="Gesamtmenü"><div class="panel">
 <h2>🔥 Flivanto Menü</h2>
-<h3>Start</h3><div class="grid">
+<h3>Hauptbereiche</h3><div class="grid">
 <button data-go="feed/index.html">🏠 Home</button><button data-go="create/index.html#youtube">▶️ YouTube</button></div>
 <h3>Live &amp; Spiele</h3><div class="grid">
 <button data-go="live/index.html#live">🔴 Live</button><button data-go="live/index.html#games">🎮 Spiele</button>
@@ -225,7 +222,7 @@ nav .plus{font-size:20px;line-height:1.35;padding-top:2px}
 <div id="sheet" role="dialog"><div class="card"><h2 id="sheetTitle"></h2><div id="sheetBody"></div>
 <div class="actions"><button class="primary" id="sheetClose">Schließen</button></div></div></div>
 <script>
-const VERSION='2026.12.31-26';
+const VERSION='2026.12.31-27';
 const $=s=>document.querySelector(s);
 async function api(path,body){
  const r=await fetch(path,{method:body?'POST':'GET',credentials:'same-origin',
@@ -279,9 +276,7 @@ $('#bForgot').onclick=()=>mailHelp('/api/password-reset/request',
  'Wenn ein Konto existiert, wurde ein Link zum Zurücksetzen gesendet.');
 $('#bResend').onclick=()=>mailHelp('/api/resend-verification',
  'Wenn ein Konto existiert, wurde ein neuer Bestätigungs-Link gesendet.');
-document.querySelectorAll('#nav button').forEach(b=>b.onclick=()=>{setImmersive(false);
- document.querySelectorAll('#nav button').forEach(x=>x.classList.remove('on'));
- b.classList.add('on');$('#frame').src=b.dataset.src;});
+document.querySelectorAll('#nav button').forEach(b=>b.onclick=()=>go(b.dataset.src));
 addEventListener('message',e=>{
  if(e.origin!==location.origin||e.source!==$('#frame').contentWindow)return;
  if(e.data&&e.data.type==='flivanto:live-immersive'){setImmersive(e.data.on);return;}
@@ -296,11 +291,23 @@ api('/api/me').then(d=>{showApp();const u=d.user||d;if(u.can_admin)$('#mAdminMod
 
 // Gesamtmenü
 $('#ver').textContent=VERSION;
-function go(src){setImmersive(false);$('#drawer').classList.remove('on');$('#frame').src=src;
- const base=src.split(/[?#]/)[0],view=(src.match(/[?#](?:view=)?(profile|friends|inbox|dating)/)||[])[1];
- document.querySelectorAll('#nav button').forEach(x=>{
-  const xb=x.dataset.src.split(/[?#]/)[0],xv=(x.dataset.src.match(/view=(\w+)/)||[])[1];
-  x.classList.toggle('on',xb===base&&(!xv||xv===view));});}
+function navKey(src){
+ if(/^feed\//.test(src))return'home';
+ if(/^live\//.test(src))return'live';
+ if(/^create\//.test(src))return/#youtube/.test(src)?'yt':null;
+ if(/^chat\//.test(src))return'chat';
+ if(/^profile\//.test(src))return/(friends|inbox|dating)/.test(src)?null:'profil';
+ return null;}
+function go(src){setImmersive(false);$('#drawer').classList.remove('on');
+ const key=navKey(src);
+ document.querySelectorAll('#nav button').forEach(x=>{const on=x.dataset.nav===key;
+  x.classList.toggle('on',on);
+  if(on)x.setAttribute('aria-current','page');else x.removeAttribute('aria-current')});
+ const f=$('#frame'),target=new URL(src,location.href).href;
+ let cur='';try{cur=f.contentWindow.location.href}catch(e){}
+ if(cur!==target){f.src=src;
+  const b=document.querySelector('#nav button.on');
+  f.title=b?'Flivanto – '+b.getAttribute('aria-label'):'Flivanto';}}
 $('#menuBtn').onclick=()=>$('#drawer').classList.add('on');
 $('#drawer').onclick=e=>{if(e.target.id==='drawer')e.target.classList.remove('on')};
 document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>go(b.dataset.go));
