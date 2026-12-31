@@ -7,6 +7,11 @@
 // Haupt-Admin: Inhalt blockiert, aber nie Verwarnung/Strike/Sperre.
 // Wallet wird nie angefasst. Kein Suchtext wird gespeichert (nur Kategorie).
 const enc=new TextEncoder();
+// check-text prueft den GANZEN Text (frueher still bei 500 Zeichen
+// abgeschnitten: Verbotenes dahinter ging durch, lange legitime
+// Texte wie Match-Nachrichten bis 1000 wurden nur halb geprueft).
+// 4000 = 4x laengster legitimer Text (1000), classifyText bleibt schnell.
+export const CHECK_TEXT_MAX=4000;
 const nowIso=()=>new Date().toISOString();
 const json=(s,o)=>new Response(JSON.stringify(o),{status:s,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'}});
 async function sha256hex(t){const b=await crypto.subtle.digest('SHA-256',enc.encode(t));return[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
@@ -335,7 +340,8 @@ export async function handleModeration(request,env,path){
  if(!user)return json(401,{ok:false,error:'Bitte anmelden.'});
  if(('email_verified_at' in user&&!user.email_verified_at)||user.deactivated_at)return json(401,{ok:false,error:'Bitte anmelden.'});
  if(request.method!=='GET'&&!csrfOk(request,env))return json(403,{ok:false,code:'csrf',error:'Anfrage abgelehnt. Bitte App neu laden.'});
- if(Number(request.headers.get('content-length')||0)>16384)return json(413,{ok:false,error:'Anfrage zu groß.'});
+ const bodyCap=path==='moderation/check-text'?65536:16384;
+ if(Number(request.headers.get('content-length')||0)>bodyCap)return json(413,{ok:false,code:'body_too_large',error:'Anfrage zu groß.'});
  let body={};if(request.method==='POST'){try{body=await request.json()}catch(e){}}
  // Haupt-Admin wird nie gesperrt; gesperrte Admins koennen sich NICHT
  // ueber admin/moderation selbst entsperren (nur Einspruch geht).
@@ -345,9 +351,13 @@ export async function handleModeration(request,env,path){
 
  if(path==='moderation/check-text'&&request.method==='POST'){
   const ctx=['chat','live-title','profile','dating','comment'].includes(body.context)?body.context:'chat';
-  const r=await moderate(env,user,String(body.text||'').slice(0,500),ctx);
+  if(body.text!=null&&typeof body.text!=='string')return json(400,{ok:false,code:'text_invalid',error:'Text fehlt oder ist ungültig.'});
+  const text=body.text||'';
+  // Nie still abschneiden: zu lang = ehrlich ablehnen statt halb pruefen.
+  if(text.length>CHECK_TEXT_MAX)return json(413,{ok:false,code:'text_too_long',max_length:CHECK_TEXT_MAX,error:`Text zu lang: maximal ${CHECK_TEXT_MAX} Zeichen pro Prüfung.`});
+  const r=await moderate(env,user,text,ctx);
   if(!r.allowed)return json(403,{ok:false,...modError(r)});
-  return json(200,{ok:true,allowed:true});
+  return json(200,{ok:true,allowed:true,checked_length:text.length,max_length:CHECK_TEXT_MAX});
  }
  if(path==='youtube/search'&&request.method==='POST'){
   const q=String(body.q||'').trim().slice(0,120);

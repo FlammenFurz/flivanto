@@ -62,6 +62,7 @@
 //   POST   chat-rooms/:id/members/:userId/ban {reason?}
 //                                                     Sperren (auch ohne Mitgliedschaft)
 //   POST   chat-rooms/:id/members/:userId/unban       Entsperren
+//   GET    chat-rooms/:id/bans                        Raumgesperrte (Ersteller/Raum-Mod/Mod/Admin)
 //   POST   chat-rooms/:id/moderators/:userId          Raum-Moderator ernennen (Ersteller/Admin)
 //   DELETE chat-rooms/:id/moderators/:userId          Raum-Moderator absetzen (Ersteller/Admin)
 //   POST   chat-rooms/:id/report {reason,details?,message_id?,reported_user_id?}
@@ -226,12 +227,16 @@ function sessionClearCookie(url) {
   const secure = url.protocol === 'https:' ? '; Secure' : '';
   return `${name}=; HttpOnly${secure}; SameSite=Lax; Path=/; Max-Age=0`;
 }
+// Wie legacy.js/app.js/moderation.js: is_main_admin ODER (MrFlammenfurz
+// UND Admin-Flag/Rang); das Legacy-Flag is_admin zählt als mindestens
+// 'admin', auch wenn role noch auf 'user'/'moderator' steht.
 const isMainAdmin = u => !!u && (u.is_main_admin === 1 || u.is_main_admin === true ||
-  (typeof u.username === 'string' && u.username.toLowerCase() === 'mrflammenfurz' && !!u.is_admin));
+  (typeof u.username === 'string' && u.username.toLowerCase() === 'mrflammenfurz' &&
+    (!!u.is_admin || u.role === 'admin' || u.role === 'superadmin')));
 function effectiveRole(u) {
   if (isMainAdmin(u)) return 'superadmin';
-  if (u && ROLES.includes(u.role)) return u.role;
-  return u && u.is_admin ? 'admin' : 'user';
+  const role = u && ROLES.includes(u.role) ? u.role : 'user';
+  return u && u.is_admin && ROLES.indexOf(role) < ROLES.indexOf('admin') ? 'admin' : role;
 }
 const roleRank = role => Math.max(0, ROLES.indexOf(role));
 
@@ -765,8 +770,13 @@ export async function handleChatRooms(request, env, path) {
       if (like) binds.push(like, like);
       binds.push(limit, offset);
       const { results } = await env.DB.prepare(sql).bind(...binds).all();
+      // Eigenes Recht an den eigenen Client (wie can_moderate_global):
+      // is_admin folgt der effektiven Rolle (Admin/Superadmin), damit
+      // die UI Zugang/Sichtbarkeit/Löschen/Raum-Mod für globale Admins
+      // auch in fremden Räumen zeigt. Fremde Rollen stehen nie drin.
       return json({ ok: true, rooms: (results || []).map(r => roomView(r, me.id)),
         me: { id: me.id,
+              is_admin: roleRank(effectiveRole(me)) >= roleRank('admin'),
               can_moderate_global: roleRank(effectiveRole(me)) >= roleRank('moderator') } });
     }
     if (method === 'POST') {
@@ -1276,6 +1286,29 @@ export async function handleChatRooms(request, env, path) {
         WHERE room_id=? AND user_id=?`).bind(lastRead, roomId, roomId, me.id).run();
     const updated = await myMembership(env, roomId, me.id);
     return json({ ok: true, last_read_message_id: updated ? updated.last_read_message_id : lastRead });
+  }
+
+  // ----- Raumgesperrte auflisten (für Entsperren in der UI) -----
+  // Gleicher Personenkreis wie unban: Ersteller, Raum-Moderator,
+  // globaler Moderator/Admin. banned_by wird bewusst nicht ausgeliefert
+  // (Admins bleiben unkenntlich), der Sperrgrund schon (Entscheidungshilfe).
+  if (method === 'GET' && action === 'bans' && seg.length === 2) {
+    if (!power.canModerate)
+      return fail(403, 'forbidden', 'Nur Ersteller, Moderatoren oder Admins können gesperrte Personen sehen.');
+    const limit = clampLimit(url.searchParams.get('limit'), 100, 200);
+    const offset = clampOffset(url.searchParams.get('offset'));
+    const { results } = await env.DB.prepare(
+      `SELECT u.id AS user_id,u.username,u.display_name,u.avatar_url,
+              bn.reason,bn.created_at AS banned_at
+         FROM chat_room_bans bn JOIN users u ON u.id=bn.user_id
+        WHERE bn.room_id=? AND ${eligibleSql('u')}
+        ORDER BY bn.created_at DESC, u.id ASC
+        LIMIT ? OFFSET ?`).bind(roomId, limit, offset).all();
+    return json({ ok: true, bans: (results || []).map(b => ({
+      user_id: b.user_id, username: b.username, display_name: b.display_name,
+      avatar_url: b.avatar_url || null, reason: b.reason || null,
+      banned_at: b.banned_at,
+    })) });
   }
 
   // ----- Moderation: entfernen / sperren / entsperren -----
