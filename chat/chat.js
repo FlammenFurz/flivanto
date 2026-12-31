@@ -1,4 +1,19 @@
-/* Flivanto Snapshot 79 / KI6 (3351–3360) – Chaträume/Freunde/
+/* Flivanto Snapshot 80 / KI6 (3451–3460) – Chaträume/Freunde/
+   Dating/Postfach: Identitäts-Konflikte auch bei Dating-Karte/
+   Postfach-Top-Level/Aktivitäts-Akteur/Raum-Ersteller (3451/3457),
+   explizit unverifizierte/deaktivierte/suspendierte Personen raus
+   (3452), Einladungslink nie auf localhost/private Hosts (3453),
+   Freunde-Kappung aus Server-Flag + kein Freund ohne mutual
+   (3454), Postfach-Suche ohne Dritt-Absender-Text (3455), Dating-
+   Foto nur vom Karteninhaber (3456), kein Raum mit kaputter/
+   widersprüchlicher ID öffnen (3458), fremde Raum-Detailantwort
+   übernimmt den Chat nicht (3459), Dating-Aus schließt offenen
+   Match-Chat (3460). Alle übrigen Regeln unverändert (nur
+   registrierte verifizierte 18–120, Dating nur eigenes Profil +
+   aktivierte Stadt sonst unsichtbar, Chat nur Match, Koordinaten
+   nie, Block/Bann überall, Bilder ohne EXIF/GPS, Ungelesene
+   ehrlich, keine Fake-Freunde/-Nachrichten, Zurück genau eins).
+   Vorher Snapshot 79 / KI6 (3351–3360) – Chaträume/Freunde/
    Dating/Postfach: Dating-Tab/-Karten nur mit gültigem Alter und
    nicht explizit unsichtbarem/pausiertem/fehlendem Dating-Profil
    (3352), Identitäts-Konflikte (user_id vs. id, sender_id vs.
@@ -371,6 +386,63 @@
       return v.trim();
     }
     return null;
+  }
+  /* Snapshot 80 (3451): Mehrere gelieferte IDs derselben Person/
+     Sache müssen übereinstimmen – ein Konflikt (oder eine kaputte
+     Zusatz-ID) ist Fake und darf Block/Match nicht umgehen. */
+  function conflictingIds(values) {
+    var seen = Object.create(null), countIds = 0;
+    for (var i = 0; i < values.length; i++) {
+      if (values[i] == null) continue;
+      var id = validId(values[i]);
+      if (id == null) return true;
+      if (!seen[String(id)]) { seen[String(id)] = true; countIds++; }
+    }
+    return countIds > 1;
+  }
+  function nestedIdConflict(person, topId) {
+    if (!person || typeof person !== 'object') return false;
+    return ['profile', 'user', 'actor'].some(function (key) {
+      var n = person[key];
+      return !!(n && typeof n === 'object' && !Array.isArray(n) &&
+        conflictingIds([topId, n.id, n.user_id]));
+    });
+  }
+  /* Snapshot 80 (3452): Explizit unverifiziert/deaktiviert/noch
+     suspendiert/gebannt gehört in keine Freunde-/Dating-/Postfach-
+     Liste (fehlende Felder: Server-Garantie wie bisher). Haupt-
+     Admin-Ausnahme beim Bann wie im Backend. */
+  function explicitlyIneligible(person) {
+    if (!person || typeof person !== 'object') return false;
+    var falsey = function (v) {
+      return v === false || v === 0 ||
+        (typeof v === 'string' &&
+          ['0', 'false', 'null', ''].indexOf(v.trim().toLowerCase()) !== -1);
+    };
+    if (['email_verified', 'is_verified', 'verified'].some(function (k) {
+      return k in person && person[k] != null && falsey(person[k]);
+    })) return true;
+    if ('email_verified_at' in person &&
+        (person.email_verified_at == null ||
+         falsey(person.email_verified_at))) {
+      return true;
+    }
+    if ('deactivated_at' in person && person.deactivated_at != null &&
+        !falsey(person.deactivated_at)) return true;
+    if (person.suspended_until != null) {
+      var until = parseDate(person.suspended_until);
+      if (until && until.getTime() > Date.now()) return true;
+      /* parseDate lehnt Jahre >2100 als Anzeige-Datum ab – als
+         Suspendierungs-Ende ist das trotzdem eindeutig Zukunft. */
+      var farYear = /^(\d{4})-\d{2}-\d{2}/.exec(
+        str(person.suspended_until).trim());
+      if (farYear && Number(farYear[1]) > 2100) return true;
+    }
+    if ((isTrue(person.is_banned) || isTrue(person.banned)) &&
+        usernameOf(person.username).toLowerCase() !== 'mrflammenfurz') {
+      return true;
+    }
+    return false;
   }
   /* Snapshot 67 (2160): Anzeigetexte ohne Bidi-Overrides/
      Steuerzeichen (Namens-Spoofing) und graphem-sicher gekappt. */
@@ -816,6 +888,29 @@
   }
   /* Profil-Links: nur http/https ohne Zugangsdaten, max. 5, ohne
      Dubletten; Ziel-Host immer sichtbar (kein irrefuehrendes Label). */
+  /* Snapshot 80 (3453): Lokale/private/reservierte Hosts – für
+     Profil-Links und den Freunde-Einladungslink gleichermaßen. */
+  function isPrivateHost(hostname) {
+    var hostLower = str(hostname).toLowerCase()
+      .replace(/^\[|\]$/g, '').replace(/\.+$/, '');
+    if (!hostLower) return true;
+    var ipParts = hostLower.split('.').map(Number);
+    var isIpv4 = ipParts.length === 4 && ipParts.every(function (n) {
+      return Number.isInteger(n) && n >= 0 && n <= 255;
+    });
+    return hostLower === 'localhost' ||
+      hostLower.slice(-10) === '.localhost' ||
+      hostLower.indexOf('.') === -1 ||
+      /\.(local|internal|lan|home|intranet|corp)$/.test(hostLower) ||
+      hostLower.indexOf(':') !== -1 ||
+      (isIpv4 && (ipParts[0] === 10 || ipParts[0] === 127 ||
+        ipParts[0] === 0 || (ipParts[0] === 172 && ipParts[1] >= 16 && ipParts[1] <= 31) ||
+        (ipParts[0] === 192 && ipParts[1] === 168) ||
+        (ipParts[0] === 169 && ipParts[1] === 254) ||
+        (ipParts[0] === 198 && (ipParts[1] === 18 || ipParts[1] === 19)) ||
+        ipParts[0] >= 240 ||
+        (ipParts[0] === 100 && ipParts[1] >= 64 && ipParts[1] <= 127)));
+  }
   function profileLinksOf(person) {
     var p = personLike(person) || {};
     var raw = Array.isArray(p.links) ? p.links
@@ -835,24 +930,7 @@
       /* Snapshot 67 (2154): „localhost.“/„router.local.“/
          „sub.localhost“ und Intranet-Namen ohne Punkt („router“)
          zeigen genauso ins lokale Netz wie „localhost“. */
-      var hostLower = u.hostname.toLowerCase()
-        .replace(/^\[|\]$/g, '').replace(/\.+$/, '');
-      var ipParts = hostLower.split('.').map(Number);
-      var isIpv4 = ipParts.length === 4 && ipParts.every(function (n) {
-        return Number.isInteger(n) && n >= 0 && n <= 255;
-      });
-      if (hostLower === 'localhost' ||
-          hostLower.slice(-10) === '.localhost' ||
-          hostLower.indexOf('.') === -1 ||
-          /\.(local|internal|lan|home|intranet|corp)$/.test(hostLower) ||
-          hostLower.indexOf(':') !== -1 ||
-          (isIpv4 && (ipParts[0] === 10 || ipParts[0] === 127 ||
-            ipParts[0] === 0 || (ipParts[0] === 172 && ipParts[1] >= 16 && ipParts[1] <= 31) ||
-            (ipParts[0] === 192 && ipParts[1] === 168) ||
-            (ipParts[0] === 169 && ipParts[1] === 254) ||
-            (ipParts[0] === 198 && (ipParts[1] === 18 || ipParts[1] === 19)) ||
-            ipParts[0] >= 240 ||
-            (ipParts[0] === 100 && ipParts[1] >= 64 && ipParts[1] <= 127)))) return;
+      if (isPrivateHost(u.hostname)) return; /* 3453 */
       if (seen[u.href]) return;
       seen[u.href] = true;
       var host = u.hostname.replace(/^www\./, '');
@@ -1355,9 +1433,16 @@
          zeigen, Beitritt/Einladung/Anfrage lehnt der Server ohnehin
          ab. Mitgliedern bleibt Öffnen (Nachrichten der Person sind
          serverseitig ausgeblendet), Moderation bleibt möglich. */
-      var creatorBlocked = !!(creatorId != null &&
+      /* 3457: Bei Ersteller-ID-Konflikt zählt jeder Kandidat für
+         den Block-Check, aber keiner für Chip/„Dein Raum“. */
+      var creatorBlocked = !!((creatorId != null &&
         blockedCreators[String(creatorId)] &&
-        !(state.myId != null && String(creatorId) === String(state.myId)));
+        !(state.myId != null && String(creatorId) === String(state.myId))) ||
+        (Array.isArray(room.creator_blocked_ids) &&
+          room.creator_blocked_ids.some(function (cid) {
+            return blockedCreators[String(cid)] &&
+              !(state.myId != null && String(cid) === String(state.myId));
+          })));
       if (creatorBlocked) {
         if (parts.length) meta.appendChild(document.createTextNode(' · '));
         meta.appendChild(el('span', 'pending', '⛔ Ersteller blockiert'));
@@ -1457,8 +1542,11 @@
         if (data.me && validId(data.me.id) != null) state.myId = validId(data.me.id);
         var seenRoom = Object.create(null);
         var mapped = raw.filter(function (r) {
-          /* Snapshot 78 (3259): Keine Fake-Räume mit kaputter ID. */
-          if (!r || validId(r.id) == null || seenRoom[String(r.id)]) return false;
+          /* Snapshot 78 (3259): Keine Fake-Räume mit kaputter ID.
+             Snapshot 80 (3457): id/room_id-Konflikt ist Fake. */
+          if (!r || validId(r.id) == null ||
+              conflictingIds([r.id, r.room_id]) ||
+              seenRoom[String(r.id)]) return false;
           seenRoom[String(r.id)] = true; return true;
         }).map(function(r){
           /* Snapshot 66 (2052): Raum-Flags strikt normalisieren –
@@ -1467,12 +1555,24 @@
              owner_name (kein creator-Objekt), dürfen sie nicht
              überschrieben werden – sonst fehlt der Block-Check
              am Ersteller und der Chip zeigt niemanden. */
-          var creator = (r.creator && typeof r.creator === 'object')
-            ? r.creator : null;
+          var creator = (r.creator && typeof r.creator === 'object' &&
+            !Array.isArray(r.creator)) ? r.creator : null;
+          /* 3457: Ersteller-ID-Konflikt (creator vs. owner_id/
+             creator_id) – Ersteller unbekannt statt falscher
+             Person für Block-Check/Chip/„Dein Raum“. */
+          var creatorCandidates = [creator && creator.id,
+            creator && creator.user_id, r.owner_id, r.creator_id];
+          var creatorConflict = conflictingIds(creatorCandidates);
           return Object.assign({}, r, {
-            owner_id: validId(creator && creator.id != null
-              ? creator.id : r.owner_id),
-            owner_name: cleanDisplayText(
+            creator: creatorConflict ? null : creator,
+            creator_blocked_ids: creatorConflict
+              ? creatorCandidates.map(validId).filter(function (v) {
+                  return v != null;
+                }) : [],
+            owner_id: creatorConflict ? null
+              : validId(creator && creator.id != null
+                ? creator.id : (r.owner_id != null ? r.owner_id : r.creator_id)),
+            owner_name: creatorConflict ? '' : cleanDisplayText(
               (creator && (creator.display_name || usernameOf(creator.username))) ||
               r.owner_name, 80),
             /* Snapshot 79 (3354): visibility/my_role/Ersteller-ID
@@ -1481,9 +1581,9 @@
             joined: isTrue(r.joined) ||
               ['creator', 'moderator', 'member'].indexOf(r.my_role) !== -1,
             is_private: isTrue(r.is_private) || r.visibility === 'private',
-            is_creator: isTrue(r.is_creator) ||
+            is_creator: !creatorConflict && (isTrue(r.is_creator) ||
               (state.myId != null && creator &&
-               String(validId(creator.id)) === String(state.myId)),
+               String(validId(creator.id)) === String(state.myId))),
             my_invite: isTrue(r.my_invite),
             my_join_request: isTrue(r.my_join_request) });
         });
@@ -1651,6 +1751,14 @@
   }
 
   function openRoom(room) {
+    /* Snapshot 80 (3458): Kein Raum mit kaputter/widersprüchlicher
+       ID (z. B. aus einer kaputten Erstell-Antwort) öffnen. */
+    if (!room || validId(room.id) == null ||
+        conflictingIds([room.id, room.room_id])) {
+      toast('Dieser Chatraum konnte nicht sicher geöffnet werden. Bitte aktualisiere die Raumliste.');
+      loadRooms();
+      return;
+    }
     /* Entwurf gehoert zu genau einem Raum: nie versehentlich in
        einem anderen Raum senden, im selben Raum bleibt er erhalten. */
     /* Snapshot 65 (1960): Entwurf je Raum – Wechsel und Rückkehr
@@ -2001,11 +2109,15 @@
       if (all[1] && count(all[1].member_count) != null && state.room) {
         state.room.member_count = count(all[1].member_count);
       }
-      if (initial && all[2] && all[2].room) {
+      if (initial && all[2] && all[2].room &&
+          /* Snapshot 80 (3459): Detail-Antwort eines ANDEREN Raums
+             (id/room_id-Konflikt) übernimmt den offenen Chat nicht. */
+          !conflictingIds([roomId, all[2].room.id, all[2].room.room_id])) {
         /* Snapshot 79 (3354): Detail-Antwort darf normalisierte
            Flags nicht roh überschreiben ("false" wäre wahr). */
         var detailRoom = all[2].room;
         state.room = Object.assign({}, state.room, detailRoom, {
+          id: state.room.id,
           joined: isTrue(detailRoom.joined) ||
             ['creator', 'moderator', 'member'].indexOf(detailRoom.my_role) !== -1 ||
             isTrue(state.room.joined),
@@ -3040,8 +3152,10 @@
             ? 'Chatraum „' + str(room.name || name) + '“ war schon erstellt.'
             : 'Chatraum „' + str(room.name || name) + '“ erstellt.');
           loadRooms();
-          if (room.id != null && state.tab === 'rooms' &&
-              !els.listView.hidden) openRoom(room);
+          /* 3458: Nur mit echter, widerspruchsfreier ID öffnen. */
+          if (validId(room.id) != null &&
+              !conflictingIds([room.id, room.room_id]) &&
+              state.tab === 'rooms' && !els.listView.hidden) openRoom(room);
         });
       });
     }).catch(function (err) {
@@ -4551,6 +4665,9 @@
     try {
       var u = new URL(window.location.href);
       if (u.protocol !== 'https:' && u.protocol !== 'http:') return '';
+      /* 3453: localhost/Intranet-Adresse ist kein echter
+         Einladungslink und verrät nur das eigene Netz. */
+      if (isPrivateHost(u.hostname)) return '';
       return u.origin + '/';
     } catch (e) { return ''; }
   }
@@ -4695,7 +4812,11 @@
       if (p.user_id != null && p.id != null &&
           String(validId(p.user_id)) !== String(validId(p.id))) return null;
       if (p.age != null && strictAge(p.age) == null) return null;
+      /* Snapshot 80 (3451/3452): Verschachtelte Fremd-Identität
+         oder explizit unverifiziert/deaktiviert/suspendiert raus. */
+      if (explicitlyIneligible(p)) return null;
       var pid = validId(p.user_id != null ? p.user_id : p.id);
+      if (pid != null && nestedIdConflict(p, pid)) return null;
       return pid == null ? null : Object.assign({}, p, { user_id: pid });
     }).filter(function (p) {
       if (!p) return false;
@@ -4776,7 +4897,11 @@
         blocks: all[2] && all[2].loadError ? all[2].loadError : null
       };
       state.friends = {
-        friends: dedupePeople(all[0] && all[0].friends),
+        /* Snapshot 80 (3454): Freund nur bei gegenseitigem Folgen –
+           explizit mutual=false ist kein Freund (fehlend: Server). */
+        friends: dedupePeople(all[0] && all[0].friends).filter(function (x) {
+          return !('mutual' in x) || x.mutual == null || isTrue(x.mutual);
+        }),
         following: dedupePeople(all[0] && all[0].following),
         followers: dedupePeople(all[0] && all[0].followers)
       };
@@ -4788,10 +4913,21 @@
          Filter verkleinern die sichtbare Liste). Freunde leitet der
          Server aus „Folge ich“ (max. 200) ab. */
       function rawLen(v) { return Array.isArray(v) ? v.length : 0; }
+      /* 3454: Server-truncated schlägt die 200er-Raterei (genau
+         200 sind komplett, wenn der Server das sagt). Das Flag gilt
+         für beide Listen zusammen – eine Liste unter 200 ist
+         trotzdem sicher komplett. */
+      var friendsTrunc = all[0] && typeof all[0].truncated === 'boolean'
+        ? all[0].truncated : null;
+      var cappedList = function (raw) {
+        return friendsTrunc != null
+          ? friendsTrunc && rawLen(raw) >= 200
+          : rawLen(raw) >= 200;
+      };
       state.friendsCapped = {
-        friends: rawLen(all[0] && all[0].following) >= 200,
-        following: rawLen(all[0] && all[0].following) >= 200,
-        followers: rawLen(all[0] && all[0].followers) >= 200,
+        friends: cappedList(all[0] && all[0].following),
+        following: cappedList(all[0] && all[0].following),
+        followers: cappedList(all[0] && all[0].followers),
         /* Snapshot 78 (3259): Server-Flags statt 100er-Raterei. */
         incoming: typeof (all[1] && all[1].incoming_truncated) === 'boolean'
           ? all[1].incoming_truncated
@@ -5162,6 +5298,15 @@
       state.datingProfile = fetched;
       rememberMe(state.datingProfile);
       syncDatingTab();
+      /* Snapshot 80 (3460): Dating inzwischen aus (anderes Gerät/
+         Pause/Alter) – offener Match-Chat wird sofort geschlossen,
+         statt Nachrichten weiter lesbar zu lassen. */
+      if (!datingActive(fetched) && state.match &&
+          els.matchView && !els.matchView.hidden) {
+        closeMatch(true);
+        clearMatchBadge();
+        showTab('inbox');
+      }
       return state.datingProfile;
     });
   }
@@ -5396,6 +5541,12 @@
   }
   function datingCardVisible(card, mode) {
     if (!card || validId(card.id) == null || state.swipedIds[String(card.id)]) return false; /* 2357 */
+    /* Snapshot 80 (3451/3452): ID-Konflikt (id/user_id/verschachtelt)
+       oder explizit unverifiziert/deaktiviert/suspendiert: keine Karte,
+       kein Swipe an eine andere Person als die gezeigte. */
+    if (conflictingIds([card.id, card.user_id]) ||
+        nestedIdConflict(card, card.id) ||
+        explicitlyIneligible(card)) return false;
     /* Snapshot 47: nie die eigene Karte zeigen (Serverfehler/Altstand
        duerfen kein Selbst-Like anbieten). */
     if (state.myId != null && String(card.id) === String(state.myId)) return false;
@@ -5564,6 +5715,14 @@
        nicht nur /api/media/ – dieselbe Prüfung wie Profilbilder,
        sonst fehlen echte Fotos auf der Karte. */
     (Array.isArray(card.photos) ? card.photos : []).map(function (photo) {
+      /* Snapshot 80 (3456): Objekt-Foto mit fremder user_id/
+         username ist nicht das Foto dieser Karte. */
+      if (photo && typeof photo === 'object') {
+        if (conflictingIds([card.id, photo.user_id, photo.owner_id]) ||
+            (photo.username != null &&
+             usernameOf(photo.username).toLowerCase() !==
+               usernameOf(card.username).toLowerCase())) return null;
+      }
       return safeImgUrl(typeof photo === 'string' ? photo
         : photo && typeof photo === 'object'
           ? textField(photo.url || photo.href) : '', card.username); /* 2458 */
@@ -6019,6 +6178,12 @@
         String(validId(user.id)) !== String(validId(user.user_id))) return null;
     var userId = user ? validId(user.id != null ? user.id : user.user_id)
       : null;
+    /* Snapshot 80 (3451/3452): Top-Level-Personen-ID muss zur
+       user-Zeile passen; explizit Unberechtigte sind kein Match. */
+    if (userId != null && (conflictingIds(
+          [userId, c.user_id, c.other_user_id]) ||
+        nestedIdConflict(user, userId) ||
+        explicitlyIneligible(user))) return null;
     return (matchId == null || userId == null)
       ? null : { matchId: matchId, userId: userId, user: user };
   }
@@ -6184,10 +6349,17 @@
       var unread = count(c.unread) || 0;
       if (unreadOnly && unread === 0) return false;
       if (!q) return true;
+      /* Snapshot 80 (3455): Dritt-Absender-Text ist auch per Suche
+         nicht auffindbar (wie in der Vorschau versteckt, 3356). */
+      var searchSenderKnown = c.last_sender_id == null ||
+        (state.myId != null &&
+          String(c.last_sender_id) === String(state.myId)) ||
+        (c.user && String(c.last_sender_id) === String(c.user.id));
       return nameOf(c.user).toLowerCase().indexOf(q) !== -1 ||
         usernameOf(c.user && c.user.username).toLowerCase().indexOf(q) !== -1 ||
         usernameLabel(c.user && c.user.username).toLowerCase().indexOf(q) !== -1 ||
-        str(c.last_body).toLowerCase().indexOf(q) !== -1;
+        (searchSenderKnown &&
+          str(c.last_body).toLowerCase().indexOf(q) !== -1);
     });
     /* Snapshot 62: Kappung auch bei leerer/gefilterter Liste sagen.
        War die rohe Seite voll (100) und alles davon blockiert/
@@ -6298,9 +6470,16 @@
      widerspruchsfreier ID; Konflikt = kein echter Eintrag. */
   function activityActorId(it) {
     if (!it || typeof it !== 'object') return null;
-    if (it.user_id != null && it.actor_id != null &&
-        String(validId(it.user_id)) !== String(validId(it.actor_id))) return -1;
+    /* Snapshot 80 (3451): Auch verschachtelter Akteur (actor/user)
+       muss dieselbe Person sein, sonst kein echter Eintrag. */
+    var actor = (it.actor && typeof it.actor === 'object') ? it.actor : null;
+    var user = (it.user && typeof it.user === 'object') ? it.user : null;
+    if (conflictingIds([it.user_id, it.actor_id,
+        actor && actor.id, actor && actor.user_id,
+        user && user.id, user && user.user_id])) return -1;
     var aid = it.user_id != null ? it.user_id : it.actor_id;
+    if (aid == null && actor) aid = actor.id != null ? actor.id : actor.user_id;
+    if (aid == null && user) aid = user.id != null ? user.id : user.user_id;
     return aid == null ? null : validId(aid);
   }
   function activityUnreadExcludingBlocked(data) {
