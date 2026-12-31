@@ -207,3 +207,8 @@ input[type=range]{min-height:36px;accent-color:#ff2e7e}
 #ytSaveBtn.saved{border-color:#ff2e88;background:rgba(255,46,136,.22)}
 .ytCardTitle{display:block;width:100%;text-align:left;border:0;background:transparent;color:#fff;padding:0;cursor:pointer;font:inherit}
 @media(max-width:380px){.ytBigPlay{width:66px;height:47px}.ytGhostBtn{padding:12px 10px}}
+
+/* Snapshot 41 (KI3): Play-Dreieck als SVG statt Textzeichen,
+   damit es ueberall weiss auf Rot bleibt (kein Emoji). */
+.ytBigPlay svg{width:30px;height:30px;margin-left:4px;display:block}
+.ytCardPlay svg{width:14px;height:14px;margin-left:2px;display:block}

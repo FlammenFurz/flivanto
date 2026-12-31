@@ -266,7 +266,7 @@ async function listDrafts(){show('draftsView');
    Ohne YOUTUBE_API_KEY ehrliche Meldung im Hinweis-Bereich, Link
    einfuegen und Merken geht trotzdem. Keine erfundenen Zahlen. */
 const YT_CATS=[['🎵 Musik','Musik Hits'],['🔥 Hardtekk','Hardtekk Mix'],['🎮 Gaming','Gaming'],['🔴 Live','Live-Streams'],['😄 Comedy','Comedy'],['🎙 Podcasts','Podcasts'],['📰 Nachrichten','Nachrichten heute'],['🎬 Doku','Dokumentation']];
-let ytCurrent=null,ytShowAll=false,ytSearchSeq=0,ytBusy=false;
+let ytCurrent=null,ytShowAll=false,ytSearchSeq=0,ytLoadSeq=0;
 function ytNotice(msg,kind){const n=$('#ytNotice');if(!n)return;
  if(!msg){n.hidden=true;return}
  n.className='ytNotice'+(kind?' '+kind:'');$('#ytNoticeText').textContent=msg;n.hidden=false}
@@ -278,7 +278,7 @@ function ytParseStart(u){const t=u.searchParams.get('t')||u.searchParams.get('st
 function ytParseLink(raw){if(!raw)return null;let t=String(raw).trim();if(!t)return null;
  if(/^[A-Za-z0-9_-]{11}$/.test(t))return{id:t,start:0};
  // Geteilter Text ("Schau mal: https://youtu.be/...") geht auch.
- const found=t.match(/https?:\/\/[^\s<>"']+/i);
+ const found=t.match(/https?:\/\/[^\s<>"']+/i)||t.match(/(?:www\.|m\.|music\.)?(?:youtube\.com|youtube-nocookie\.com|youtu\.be)\/[^\s<>"']+/i);
  if(found)t=found[0].replace(/[)\].,!?]+$/,'');
  if(/^(www\.|m\.|music\.)?(youtube\.com|youtube-nocookie\.com|youtu\.be)\//i.test(t))t='https://'+t;
  let u;try{u=new URL(t)}catch(e){return null}
@@ -323,7 +323,9 @@ async function ytCheck(id){let r,j;
   return{ok:false}}
  return{ok:true,title:j.title||'',author:j.author||''}}
 async function ytLoadChecked(id,title,author,play,start){
+ const seq=++ytLoadSeq;
  const chk=await ytCheck(id);
+ if(seq!==ytLoadSeq)return false; // neueres Video wurde schon gewaehlt
  if(!chk.ok){ytClearStage();return false}
  ytNotice('');ytLoad(id,chk.title||title,chk.author||author,start);
  if(play)ytPlay();return true}
@@ -353,11 +355,21 @@ async function ytShare(id,title){const url=ytCanonical(id);
   toast('Link steht oben – bitte kopieren.')}}
 /* Merken / Entfernen (Konto + dieses Geraet). Offline nur Geraet,
    als localOnly markiert, damit der Konto-Abgleich es nicht loescht. */
+const ytSaveBusy=new Set();
+function ytPendingDeletes(){try{const l=JSON.parse(localStorage.getItem('flivantoYoutubePendingDelete')||'[]');
+ return Array.isArray(l)?l.filter(x=>/^[A-Za-z0-9_-]{11}$/.test(x)):[]}catch(e){return[]}}
+function ytSetPendingDelete(id,on){const l=ytPendingDeletes().filter(x=>x!==id);if(on)l.push(id);
+ try{localStorage.setItem('flivantoYoutubePendingDelete',JSON.stringify(l.slice(0,50)))}catch(e){}}
 async function ytToggleSave(it){
+ if(ytSaveBusy.has(it.id))return;ytSaveBusy.add(it.id);
+ try{await ytToggleSaveInner(it)}finally{ytSaveBusy.delete(it.id)}}
+async function ytToggleSaveInner(it){
  if(ytIsSaved(it.id)){
   ytStore(ytSaved().filter(x=>x.id!==it.id));ytRenderSaved();ytSyncSaveBtn();
-  fetch('/api/youtube/saved?video_id='+it.id,{method:'DELETE',credentials:'same-origin',headers:{'x-flivanto-csrf':'1'}}).catch(()=>{});
+  try{const r=await fetch('/api/youtube/saved?video_id='+it.id,{method:'DELETE',credentials:'same-origin',headers:{'x-flivanto-csrf':'1'}});
+   ytSetPendingDelete(it.id,!r.ok)}catch(e){ytSetPendingDelete(it.id,true)}
   toast('Video nicht mehr gemerkt.');return}
+ ytSetPendingDelete(it.id,false);
  let r,j;try{r=await fetch('/api/youtube/saved',{method:'POST',credentials:'same-origin',
    headers:{'content-type':'application/json','x-flivanto-csrf':'1'},
    body:JSON.stringify({video_id:it.id})});j=await r.json().catch(()=>({}))}
@@ -376,7 +388,7 @@ function ytCard(it,opts){opts=opts||{};
  const img=document.createElement('img');img.loading='lazy';img.alt='';
  img.src=it.thumb||('https://i.ytimg.com/vi/'+it.id+'/hqdefault.jpg');
  img.onerror=()=>{img.remove()};
- const play=document.createElement('span');play.className='ytCardPlay';play.textContent='▶';
+ const play=document.createElement('span');play.className='ytCardPlay';play.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4 L20 12 L7 20 Z" fill="#fff"/></svg>';
  play.setAttribute('aria-hidden','true');
  thumb.append(img,play);
  const open=()=>{$('#ytLinkInput').value=ytCanonical(it.id);
@@ -413,7 +425,10 @@ function ytRenderRecent(){const box=$('#ytRecent');if(!box)return;const l=ytRece
  box.appendChild(clr)}
 async function ytOpenSearch(q){const t=String(q||'').trim().slice(0,120);
  if(!t)return toast('Erst einen Suchbegriff eingeben.');
- if(ytBusy)return;ytBusy=true;
+ const asLink=/youtube|youtu\.be/i.test(t)?ytParseLink(t):null;
+ if(asLink){$('#ytLinkInput').value=ytCanonical(asLink.id);$('#ytResults').innerHTML='';
+  ytLoadChecked(asLink.id,'','',true,asLink.start);
+  $('#youtubeSection').scrollIntoView({behavior:'smooth',block:'start'});return}
  const seq=++ytSearchSeq,box=$('#ytResults'),btn=$('#ytSearchBtn');
  btn.disabled=true;box.innerHTML='<p class="hint">Suche in Flivanto …</p>';
  try{const r=await fetch('/api/youtube/search',{method:'POST',credentials:'same-origin',
@@ -441,7 +456,7 @@ async function ytOpenSearch(q){const t=String(q||'').trim().slice(0,120);
   box.appendChild(grid);
  }catch(e){if(seq===ytSearchSeq){box.innerHTML='';
    ytNotice('Suche gerade nicht möglich (keine Verbindung). Link einfügen und Merken geht weiter.','info')}}
- finally{ytBusy=false;btn.disabled=false}}
+ finally{if(seq===ytSearchSeq)btn.disabled=false}}
 function ytRenderSaved(){const list=ytSaved(),box=$('#ytSavedList');box.innerHTML='';
  const cnt=$('#ytSavedCount');if(cnt)cnt.textContent=list.length?'('+list.length+')':'';
  const all=$('#ytAllBtn');all.hidden=list.length<=4;
@@ -479,14 +494,33 @@ function ytInit(){const cats=$('#ytCats');
   $$('.ytPill').forEach(x=>x.classList.toggle('active',x.dataset.q===e.target.value.trim()))});
  $('#ytAllBtn').onclick=()=>{ytShowAll=!ytShowAll;ytRenderSaved()};
  ytRenderSaved();ytRenderRecent();
- // Konto-Abgleich: Server ist Wahrheit (anderes Geraet/Moderation),
- // nur offline gemerkte (localOnly) bleiben erhalten.
- fetch('/api/youtube/saved',{credentials:'same-origin'}).then(r=>r.ok?r.json():null).then(d=>{
-  if(!d||!Array.isArray(d.saved))return;
-  const server=d.saved.map(x=>({id:x.video_id,title:x.title||'',author:x.author||'',at:x.created_at}));
-  const serverIds=new Set(server.map(x=>x.id));
-  const localOnly=ytSaved().filter(x=>x.localOnly&&!serverIds.has(x.id));
-  ytStore([...localOnly,...server]);ytRenderSaved();ytSyncSaveBtn()}).catch(()=>{})}
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)stopYoutube()});
+ ytSyncSaved()}
+async function ytSyncSaved(){
+ // Konto-Abgleich: Server ist Wahrheit (anderes Geraet/Moderation).
+ // Offline geloeschte Videos werden nachtraeglich im Konto entfernt
+ // (sonst kaemen sie beim Abgleich wieder), offline gemerkte
+ // (localOnly) werden ins Konto hochgeladen statt nur lokal zu bleiben.
+ let d;try{const r=await fetch('/api/youtube/saved',{credentials:'same-origin'});
+  if(!r.ok)return;d=await r.json()}catch(e){return}
+ if(!d||!Array.isArray(d.saved))return;
+ const pending=new Set(ytPendingDeletes());
+ for(const id of pending){try{const r=await fetch('/api/youtube/saved?video_id='+id,
+   {method:'DELETE',credentials:'same-origin',headers:{'x-flivanto-csrf':'1'}});
+  if(r.ok)ytSetPendingDelete(id,false)}catch(e){}}
+ const server=d.saved.map(x=>({id:x.video_id,title:x.title||'',author:x.author||'',at:x.created_at}))
+  .filter(x=>!pending.has(x.id));
+ const serverIds=new Set(server.map(x=>x.id));
+ const localOnly=[];
+ for(const x of ytSaved().filter(v=>v.localOnly&&!serverIds.has(v.id)&&!pending.has(v.id))){
+  try{const r=await fetch('/api/youtube/saved',{method:'POST',credentials:'same-origin',
+    headers:{'content-type':'application/json','x-flivanto-csrf':'1'},
+    body:JSON.stringify({video_id:x.id})});
+   if(r.ok){const j=await r.json().catch(()=>({}));
+    server.unshift({id:x.id,title:j.title||x.title||'',author:j.author||x.author||'',at:x.at||new Date().toISOString()})}
+   else if(r.status!==403)localOnly.push(x); // 403 = moderiert, faellt raus
+  }catch(e){localOnly.push(x)}}
+ ytStore([...localOnly,...server]);ytRenderSaved();ytSyncSaveBtn()}
 
 /* ---------- Verdrahtung ---------- */
 function openLive(){stopYoutube();stopCamera(true);document.dispatchEvent(new CustomEvent('flivanto:open-live'));
