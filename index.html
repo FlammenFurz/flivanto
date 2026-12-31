@@ -146,8 +146,17 @@ nav button{min-height:52px}
 #authAnim .hint{opacity:.8;margin-top:4px;font-size:14px;min-height:19px}
 #authAnim .bar{height:12px;border-radius:99px;background:#ffffff22;overflow:hidden;margin-top:22px}
 #authAnim .bar i{display:block;height:100%;width:42%;border-radius:99px;
- background:linear-gradient(90deg,#ff2e88,#7b2bff,#22c8ff);animation:flvFill 1.8s ease-out forwards}
-#authAnim.done .bar i{width:100%;animation:none;transition:width .25s}
+ background:linear-gradient(90deg,#ff2e88,#7b2bff,#22c8ff);width:0;transition:width .35s ease}
+#authAnim.done .bar i{width:100%}
+#bootSteps{text-align:left;margin:18px auto 0;width:min(300px,100%);display:grid;gap:7px;font-size:15px}
+#bootSteps div{display:flex;gap:9px;align-items:center;opacity:.55}
+#bootSteps div.run{opacity:1;font-weight:700}
+#bootSteps div.ok{opacity:1}
+#bootSteps div.err{opacity:1;color:#ffd166}
+#bootSteps .st{width:22px;text-align:center;flex:0 0 auto}
+#bootPct{margin-top:8px;font-size:14px;opacity:.85}
+#bootNext{display:none;margin-top:18px;width:100%}
+#bootNext.on{display:block}
 #authAnim.done .flame{animation:flvPop .45s ease-out}
 @keyframes flvPulse{from{transform:scale(1) rotate(-3deg)}to{transform:scale(1.14) rotate(3deg)}}
 @keyframes flvFill{0%{width:4%}55%{width:68%}100%{width:92%}}
@@ -184,12 +193,15 @@ nav button{min-height:52px}
   <div id="msg" role="status"></div>
  </div>
 </section>
-<div id="authAnim" role="status" aria-live="polite" aria-hidden="true"><div class="box">
+<div id="authAnim" class="on" role="status" aria-live="polite" aria-hidden="false"><div class="box">
  <div class="flame" id="authIcon">🔥</div>
  <div class="brand">Fli<b>vanto</b></div>
- <div class="status" id="authStatus">Willkommen zurück!</div>
- <div class="hint" id="authHint">Einen Moment bitte</div>
- <div class="bar"><i></i></div>
+ <div class="status" id="authStatus">Flivanto startet …</div>
+ <div class="hint" id="authHint">Alles wird geprüft, einen Moment bitte</div>
+ <div class="bar"><i id="bootBar"></i></div>
+ <div id="bootPct">0 %</div>
+ <div id="bootSteps"></div>
+ <button class="primary" id="bootNext" type="button">Weiter</button>
 </div></div>
 <main id="app">
  <header id="topbar"><button class="ghost" id="menuBtn" aria-label="Menü öffnen">☰ Menü</button><div class="brand">🔥 Fli<b>vanto</b></div><button class="ghost" id="walletBtn">🪙 Wallet</button></header>
@@ -223,7 +235,7 @@ nav button{min-height:52px}
 <div id="sheet" role="dialog"><div class="card"><h2 id="sheetTitle"></h2><div id="sheetBody"></div>
 <div class="actions"><button class="primary" id="sheetClose">Schließen</button></div></div></div>
 <script>
-const VERSION='2026.12.31-30';
+const VERSION='2026.12.31-31';
 const $=s=>document.querySelector(s);
 async function api(path,body){
  const r=await fetch(path,{method:body?'POST':'GET',credentials:'same-origin',
@@ -236,14 +248,14 @@ async function api(path,body){
 
 const authAnim={el:$('#authAnim'),icon:$('#authIcon'),status:$('#authStatus'),hint:$('#authHint'),timer:null,startedAt:performance.now(),
  start(status,hint){clearTimeout(this.timer);this.startedAt=performance.now();
-  const bar=this.el.querySelector('.bar i');bar.style.animation='none';void bar.offsetWidth;bar.style.animation='';
+  $('#bootBar').style.width='0%';$('#bootPct').textContent='';$('#bootSteps').innerHTML='';$('#bootNext').classList.remove('on');
   this.el.classList.remove('done');this.el.classList.add('on');
   this.el.setAttribute('aria-hidden','false');this.icon.textContent='🔥';
   this.status.textContent=status;this.hint.textContent=hint||'Einen Moment bitte';},
  stop(){clearTimeout(this.timer);this.el.classList.remove('on','done');this.el.setAttribute('aria-hidden','true')},
  waitMin(){const left=Math.max(0,1800-(performance.now()-this.startedAt));
   return new Promise(r=>{this.timer=setTimeout(r,left)})},
- async done(status,hint){this.icon.textContent='🔥';this.status.textContent=status;this.hint.textContent=hint||'';
+ async done(status,hint){$('#bootBar').style.width='100%';this.icon.textContent='🔥';this.status.textContent=status;this.hint.textContent=hint||'';
   this.el.classList.add('done');await this.waitMin();this.stop()},
  async hide(){await this.waitMin();this.stop()}};
 function showApp(){$('#gate').style.display='none';$('#app').style.display='flex';
@@ -293,15 +305,70 @@ addEventListener('message',e=>{
  if(e.data==='flivanto:open-feed'||e.data==='flivanto:close-create')go('feed/index.html');
  if(e.data==='flivanto:open-chat')go('chat/index.html');
  if(e.data==='flivanto:open-profile')go('profile/index.html?view=profile');});
-api('/api/me').then(async d=>{const u=d.user||d;
- // Schon angemeldet (Session da): Animation mit Ladebalken zeigen.
- const hint=u.username?('@'+u.username+' · Schön, dass du da bist'):'Schön, dass du da bist';
- authAnim.start('Willkommen zurück!',hint);
- showApp();await authAnim.done('Willkommen zurück!',hint);
- if(u.can_admin)$('#mAdminMod').hidden=false;
- api('/api/me/moderation').then(m=>{if((m.warnings||[]).some(w=>!w.seen_at&&w.status==='active'))openMod(false)}).catch(()=>{})})
- // Nicht angemeldet: keine Animation, direkt Anmeldung (Gate ist schon sichtbar).
- .catch(()=>{authAnim.stop()});
+// Snapshot 35: Start-Pruefung mit Ladebalken sofort beim Oeffnen.
+// Echte API-Checks, ehrlicher Fortschritt, maximal 20 Sekunden.
+const BOOT_DEADLINE=20000;
+function bootFetch(path,ms){
+ return new Promise((resolve,reject)=>{
+  const c=new AbortController(),t=setTimeout(()=>{c.abort();reject(new Error('Zeitüberschreitung'))},ms);
+  fetch(path,{credentials:'same-origin',headers:{'x-flivanto-csrf':'1'},signal:c.signal})
+   .then(async r=>{clearTimeout(t);let d={};try{d=await r.json()}catch(e){}
+    if(r.status===401){const e=new Error('Nicht angemeldet');e.code=401;throw e}
+    if(!r.ok)throw new Error(d.error||('Fehler '+r.status));resolve(d)})
+   .catch(e=>{clearTimeout(t);reject(e)})})}
+async function boot(){
+ const t0=performance.now(),stepsEl=$('#bootSteps'),bar=$('#bootBar'),pct=$('#bootPct');
+ const steps=[['Verbindung prüfen','/api/health'],['Anmeldung prüfen','/api/me'],
+  ['Konto-Status prüfen','/api/me/moderation'],['Wallet laden','/api/wallet'],
+  ['Live laden','/api/live'],['YouTube laden','/api/youtube/saved'],
+  ['Chat laden','/api/chat-rooms'],['Profil laden','/api/me/profile']];
+ const rows=steps.map(([label])=>{const d=document.createElement('div');
+  d.innerHTML='<span class="st">⏳</span><span></span>';d.lastChild.textContent=label;
+  stepsEl.appendChild(d);return d});
+ let done=0,errors=[],user=null,loggedIn=false;
+ const progress=()=>{const p=Math.round(done/steps.length*100);
+  bar.style.width=p+'%';pct.textContent=p+' %'};
+ progress();
+ for(let i=0;i<steps.length;i++){
+  const [label,path]=steps[i],row=rows[i];
+  if(i>1&&!loggedIn){row.querySelector('.st').textContent='–';
+   row.lastChild.textContent=label+' (erst nach Anmeldung)';done++;progress();continue}
+  row.classList.add('run');row.querySelector('.st').textContent='🔄';
+  $('#authStatus').textContent=label+' …';
+  const left=BOOT_DEADLINE-(performance.now()-t0);
+  try{
+   if(left<=0)throw new Error('Zeitüberschreitung (20 Sekunden)');
+   const d=await bootFetch(path,Math.min(6000,left));
+   if(path==='/api/me'){user=d.user||d;loggedIn=true}
+   row.classList.remove('run');row.classList.add('ok');
+   row.querySelector('.st').textContent='✅';
+   if(path==='/api/me/moderation'&&(d.warnings||[]).some(w=>!w.seen_at&&w.status==='active'))
+    setTimeout(()=>openMod(false),600);
+  }catch(e){
+   row.classList.remove('run');
+   if(path==='/api/me'&&e.code===401){loggedIn=false;
+    row.classList.add('ok');row.querySelector('.st').textContent='👤';
+    row.lastChild.textContent='Nicht angemeldet'}
+   else{row.classList.add('err');row.querySelector('.st').textContent='⚠️';
+    row.lastChild.textContent=label+': '+e.message;errors.push(label)}
+  }
+  done++;progress();
+ }
+ bar.style.width='100%';pct.textContent='100 %';
+ const finish=async()=>{
+  $('#bootNext').classList.remove('on');
+  if(loggedIn&&user){const hint=user.username?('@'+user.username+' · Schön, dass du da bist'):'Schön, dass du da bist';
+   $('#authStatus').textContent='Willkommen zurück!';$('#authHint').textContent=hint;
+   $('#authAnim').classList.add('done');showApp();
+   if(user.can_admin)$('#mAdminMod').hidden=false;
+   await new Promise(r=>setTimeout(r,900));authAnim.stop()}
+  else authAnim.stop()};
+ if(errors.length){$('#authStatus').textContent='Prüfung fertig, mit Hinweisen';
+  $('#authHint').textContent='Nicht alles ging: '+errors.join(', ')+'. Du kannst trotzdem weiter.';
+  const b=$('#bootNext');b.classList.add('on');b.onclick=finish}
+ else await finish();
+}
+boot();
 
 // Gesamtmenü
 $('#ver').textContent=VERSION;
