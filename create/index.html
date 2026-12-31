@@ -1,5 +1,18 @@
 <!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Flivanto Erstellen</title><link rel="stylesheet" href="create.css"></head><body>
+<title>Flivanto Erstellen</title><link rel="stylesheet" href="create.css">
+<style>
+/* Snapshot 86 (4096-4098): Karten ohne Rand, nur Glow;
+   Hintergrund statisch/stabil (feste lvh-Hoehe, keine Animation).
+   Fokus = starker Glow statt Outline-Linie. */
+body::before{height:100vh;height:100lvh;animation:none;transform:none;will-change:auto}
+.ytCard,.tool,.tpl,.filter,.chip,.ghost,.draft,.notice,.iconbtn,.smallBtn,
+.ytStage,.ytCardThumb,.ytSearchRow,.ytPill,.ytNotice,.ytMiniHint{border:0}
+.tool,.tpl,.filter,.chip,.ghost,.draft{box-shadow:0 0 18px rgba(124,58,237,.22)}
+.filter.active,.chip.active{border:0;box-shadow:0 0 20px rgba(255,46,126,.55)}
+.ytCard{box-shadow:0 0 30px rgba(255,46,136,.28)}
+.ytCardThumb{box-shadow:0 0 18px rgba(124,58,237,.35)}
+:focus-visible{outline:none;box-shadow:0 0 34px 6px rgba(0,207,255,.65)}
+</style></head><body>
 <div class="create-app">
 <header><span class="iconbtn spacer" aria-hidden="true"></span><h1><b>YouTube &amp; Kamera</b></h1><button class="iconbtn" id="draftsBtn" aria-label="Entwürfe">▦</button></header>
 <main>
@@ -41,7 +54,7 @@
   <div id="ytResults" aria-live="polite"></div>
   <div class="ytCardsHead"><h3 id="ytSavedHead" tabindex="-1">Deine gemerkten Videos <span class="ytCount" id="ytSavedCount"></span></h3><button id="ytAllBtn" hidden>Alle ansehen ›</button></div>
   <div class="ytGrid" id="ytSavedList"></div>
-  <p class="hint">Suche und Ansehen bleiben in Flivanto – nichts öffnet sich außen. Auch ein YouTube-Link aus einem Profil öffnet sich hier in Flivanto (Video wird erst geprüft, dann hier abgespielt; Kanal-/Playlist-/Clip-Links sagen ehrlich, dass ein einzelner Video-Link nötig ist). Ist die Suche noch nicht freigeschaltet (kein YouTube-Schlüssel), sagt Flivanto das ehrlich – Link einfügen, ansehen und ♥ Merken geht trotzdem. Zurück geht immer genau einen Schritt zurück (erst Suchergebnisse/„Alle“ schließen, dann YT-Start, erst dort weiter im Verlauf) und stoppt das Video nicht. Wechselst du den Reiter, läuft das Video im Mini-Player in Flivanto weiter; es stoppt nur, wenn du ein Live anschaust oder selbst ein Live startest (oder mit Stopp). Offiziell eingebettet (youtube-nocookie), nichts wird heruntergeladen. Rechtsextreme und pornografische Sachen sind gesperrt und geben eine Verwarnung; bei 3 Verwarnungen gibt es eine Sperre (1 Tag, dann 7, dann 30, dann dauerhaft). Sexuelle Inhalte mit Kindern führen sofort zur dauerhaften Sperre. Nachrichten, Doku, Gesundheit, Aufklärung und Hardtekk geben keine Verwarnung.</p>
+  <p class="hint">Suche und Ansehen bleiben in Flivanto – nichts öffnet sich außen. YouTube-Links in jeder Schreibweise (youtu.be, Shorts, Live, Music, mit/ohne https, kodiert oder als Weiterleitungs-Link) öffnen sich hier in Flivanto. Kein Upload, keine Beispielvideos – nur echte Videos, die du einfügst, suchst oder gemerkt hast. Auch ein YouTube-Link aus einem Profil öffnet sich hier in Flivanto (Video wird erst geprüft, dann hier abgespielt; Kanal-/Playlist-/Clip-Links sagen ehrlich, dass ein einzelner Video-Link nötig ist). Ist die Suche noch nicht freigeschaltet (kein YouTube-Schlüssel), sagt Flivanto das ehrlich – Link einfügen, ansehen und ♥ Merken geht trotzdem. Zurück geht immer genau einen Schritt zurück (erst Suchergebnisse/„Alle“ schließen, dann YT-Start, erst dort weiter im Verlauf) und stoppt das Video nicht. Wechselst du den Reiter, läuft das Video im Mini-Player in Flivanto weiter; es stoppt nur, wenn du ein Live anschaust oder selbst ein Live startest (oder mit Stopp). Offiziell eingebettet (youtube-nocookie), nichts wird heruntergeladen. Rechtsextreme und pornografische Sachen sind gesperrt und geben eine Verwarnung; bei 3 Verwarnungen gibt es eine Sperre (1 Tag, dann 7, dann 30, dann dauerhaft). Sexuelle Inhalte mit Kindern führen sofort zur dauerhaften Sperre. Nachrichten, Doku, Gesundheit, Aufklärung und Hardtekk geben keine Verwarnung.</p>
  </section>
  <h2>Vorlagen</h2>
  <div class="templates">

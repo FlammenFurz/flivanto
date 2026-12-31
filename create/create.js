@@ -47,7 +47,8 @@ function rawShow(id){currentView=id;
    erst Live stoppt ihn. */
 let backReady=false,backStack=[],backIdx=0,applyingBack=false,
  suppressPop=false,suppressHashUntil=0,ytResOpen=false,backInitialHash=null,
- backConsumePending=false; /* 73 (2709): ein Verbrauch zur Zeit */
+ backConsumePending=false,backConsumeAt=0,backConsumeTarget=-1,
+ backReplaceNext=false; /* 73 (2709) + 86 (4099): ein Verbrauch zur Zeit */
 const backDescEq=(a,b)=>!!a&&!!b&&a.view===b.view&&!!a.res===!!b.res&&!!a.all===!!b.all;
 function backUrl(d){return d.view==='cameraView'?'#camera'
  :d.view==='draftsView'?'#drafts':d.view==='editView'?'#edit'
@@ -61,7 +62,12 @@ function backPush(d){
  if(backDescEq(cur,d)){cur.q=d.q||cur.q||'';
   try{history.replaceState({flvBack:backIdx,flvDesc:cur},'')}catch(e){}return}
  backStack=backStack.slice(0,backIdx+1);backStack.push(d);backIdx++;
- try{history.pushState({flvBack:backIdx,flvDesc:d},'',backUrl(d))}catch(e){}}
+ /* 86 (4099): #camera/#drafts per Hashchange hat schon einen
+    Verlaufseintrag gelegt - den ersetzen statt einen zweiten
+    darueberzulegen, sonst ist der erste Zurueck-Druck tot. */
+ try{if(backReplaceNext){backReplaceNext=false;
+   history.replaceState({flvBack:backIdx,flvDesc:d},'',backUrl(d))}
+  else history.pushState({flvBack:backIdx,flvDesc:d},'',backUrl(d))}catch(e){}}
 function backVisualKey(){const box=$('#ytResults'),n=$('#ytNotice');
  return currentView+'|'+ytResOpen+'|'+(typeof ytShowAll!=='undefined'&&ytShowAll)
   +'|'+(box?box.children.length:0)+'|'+(n?n.hidden:'')}
@@ -96,8 +102,12 @@ function backConsumeTo(n){
     schliessen statt unsere Ebene (2549). */
  try{if(history.state&&history.state.flvBack===old){
   backConsumePending=true;suppressPop=true;
+  backConsumeAt=Date.now();backConsumeTarget=n;
   suppressHashUntil=Date.now()+400;history.back();
-  setTimeout(()=>{backConsumePending=false},1000)}}catch(e){
+  /* 86 (4099): kommt der eigene Popstate nie (Overlay/Standalone),
+     darf suppressPop nicht den naechsten echten Zurueck-Druck
+     schlucken; ein spaeter eigener Popstate wird unten erkannt. */
+  setTimeout(()=>{backConsumePending=false;suppressPop=false},1000)}}catch(e){
   backConsumePending=false}
  return true}
 function backOne(fallback){
@@ -121,6 +131,12 @@ function closeAllLayer(){
  else{backMarkClosed('all');ytShowAll=false;ytRenderSaved()}}
 addEventListener('popstate',e=>{
  if(suppressPop){suppressPop=false;backConsumePending=false;return}
+ /* 86 (4099): spaeter eigener Popstate nach Knopf-Schliessen
+    (Ziel = schon gezeigte Ebene) ist kein neuer Zurueck-Druck. */
+ if(e.state&&typeof e.state.flvBack==='number'
+  &&e.state.flvBack===backConsumeTarget&&e.state.flvBack===backIdx
+  &&Date.now()-backConsumeAt<2500){backConsumeAt=0;return}
+ backConsumeAt=0;
  if(!backReady)return;
  const st=e.state;
  /* Fremder Eintrag (Shell-Overlay/anderer Bereich): nicht unserer,
@@ -144,10 +160,11 @@ function backInit(){
     einem Unteransicht-Eintrag: Inhalt ist weg, Eintrag wird
     ehrlich zur Basis statt toter Druck. */
  const h=location.hash.slice(1);backInitialHash=h; // applyHash braucht ihn noch, URL wird normalisiert
+ const hLow=h.toLowerCase(); // 86 (4099): #Camera/#DRAFTS wie #camera/#drafts
  const base={view:'hubView',res:false,all:false,q:''};
  backStack=[base];backIdx=0;backReady=true;
  try{history.replaceState({flvBack:0,flvDesc:base},'',
-  (h==='camera'||h==='drafts'||h==='edit')
+  (hLow==='camera'||hLow==='drafts'||hLow==='edit')
    ?location.pathname+location.search:location.href)}catch(e){}}
 function show(id){
  const prev=currentView;rawShow(id);
@@ -1171,86 +1188,88 @@ function ytParseStartInfo(u){
   const raw=u.searchParams.get(k);
   if(raw!=null&&ytStartExplicit(raw))explicit=true;
   const v=ytStartValue(raw||'');if(v)return{start:v,explicit:true}}
- const h=String(u.hash||'').match(/(?:^|[&#])t=([^&]+)/);
+ /* 86 (4092): ;t=90 (alte Schreibweise) zaehlt auch. */
+ const semi=String(u.search||'').match(/[;](?:t|start|time_continue)=([^&#;]+)/i);
+ if(semi){let raw=semi[1];try{raw=decodeURIComponent(raw)}catch(e){}
+  if(ytStartExplicit(raw))explicit=true;
+  const v=ytStartValue(raw);if(v)return{start:v,explicit:true}}
+ const h=String(u.hash||'').match(/(?:^|[&#;])t=([^&#;]+)/);
  if(!h)return{start:0,explicit};
  let raw=h[1];try{raw=decodeURIComponent(h[1])}catch(e){}
  if(ytStartExplicit(raw))explicit=true;
  return{start:ytStartValue(raw),explicit}}
 function ytParseStart(u){return ytParseStartInfo(u).start}
-function ytParseLink(raw,depth){if(!raw||depth>2)return null;
+function ytParseLink(raw,depth){if(!raw||depth>4)return null;
  // Snapshot 58 (1247): aus HTML kopierte Links (&amp;) wieder lesbar.
+ // 86 (4091-4093): jede Schreibweise - www./Subdomain vor youtu.be,
+ // youtu.be/shorts|live|embed|watch, watch#v=, kodierte ID im Pfad,
+ // Backslash statt /, doppelt kodiert und Wrapper-Links
+ // (Google/Facebook-Redirect mit kodiertem YouTube-Ziel). Nur die
+ // Video-ID wird in Flivanto geoeffnet, nie auf den Wrapper/Host
+ // navigiert; Fremd-Domains fallen weiter durch die Host-Pruefung.
  const t=String(raw).trim().slice(0,4000).replace(/&amp;/gi,'&')
-  .replace(/[\u200b-\u200f\ufeff\u2060]/g,'');if(!t)return null; // 85 (3944): Zero-Width im kopierten Link
+  .replace(/[\u200b-\u200f\ufeff\u2060]/g,'')
+  .replace(/((?:[A-Za-z0-9-]+\.)*(?:youtube(?:-nocookie)?\.com|youtu\.be))\\/gi,'$1/')
+  .replace(/(https?:)\\\\/gi,'$1//');if(!t)return null; // 85 (3944): Zero-Width
  if(/^[A-Za-z0-9_-]{11}$/.test(t))return{id:t,start:0};
- // Geteilter Text ("Schau mal: https://youtu.be/...") geht auch.
- // Alle Kandidaten pruefen: ein Fremd-Link davor darf den echten
- // YouTube-Link dahinter nicht verdecken, Fremd-Domains (auch
- // evil-youtube.com als Teilstring) fallen durch Host-Grenze +
- // (youtube.com.evil.com) fallen durch die Host-Pruefung raus.
  const found=[];let m;
- const urlRe=/https?:\/\/[^\s<>"'()\[\]]+/gi; // 68: Markdown [Text](Link) nicht als ein Kandidat
+ const urlRe=/https?:\/\/[^\s<>"'()\[\]]+/gi;
  while((m=urlRe.exec(t)))found.push([m.index,m[0]]);
- const bareRe=/(?<![A-Za-z0-9.-])(?:(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com)|youtu\.be)\/[^\s<>"'()\[\]]+/gi; // 70 (2441): auch tv./gaming.-Subdomains ohne https
+ const bareRe=/(?<![A-Za-z0-9.-])(?:(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com|youtu\.be))\/[^\s<>"'()\[\]]+/gi;
  while((m=bareRe.exec(t)))found.push([m.index,m[0]]);
- // Snapshot 58 (1247): erster Link im geteilten Text gewinnt,
- // nicht der erste mit https:// (Bare-Link davor wurde uebergangen).
  found.sort((a,b)=>a[0]-b[0]);
  const candidates=found.map(x=>x[1]);
- // 70 (2441): komplett kodierter Link (https%3A%2F%2Fyoutu.be%2F…)
- // aus geteiltem Text - einmal dekodieren und in Flivanto pruefen,
- // Fremd-Ziele fallen in der Rekursion weiter raus.
- if(!candidates.length&&/%2f/i.test(t)&&(depth||0)<2){
-  try{const dec=decodeURIComponent(t);
-   if(dec!==t&&/youtube|youtu\.be/i.test(dec)){
-    const sub=ytParseLink(dec,(depth||0)+1);if(sub)return sub}}catch(e){}}
  if(!candidates.length)candidates.push(t);
  const idOk=id=>/^[A-Za-z0-9_-]{11}$/.test(id||'')?id:null;
- // 68 (2241): Emoji/Semikolon direkt hinter der ID (geteilter Text
- // ohne Leerzeichen) ist kein Teil der ID; ein 12. ID-Zeichen
- // bleibt dagegen eine andere/ungueltige ID und wird abgelehnt.
  const idPrefix=v=>{const mm=String(v||'').match(/^([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])/);
   return mm?mm[1]:null};
+ const decSeg=v=>{try{return decodeURIComponent(v)}catch(e){return v}};
+ const hashParam=(u,k)=>{const h=String(u.hash||'').replace(/^#/,'');
+  for(const part of h.split(/[&;]/)){const eq=part.indexOf('=');
+   if(eq>0&&part.slice(0,eq).toLowerCase()===k){
+    let v=part.slice(eq+1);try{v=decodeURIComponent(v)}catch(e){}return v}}return null};
+ const segId=(segs,i)=>segs[i]!=null?idPrefix(decSeg(segs[i])):null;
  for(let cand of candidates){
   cand=cand.replace(/[)\].,!?…}»]+$/,'');
-  if(/^((?:[A-Za-z0-9-]+\.)*(youtube\.com|youtube-nocookie\.com)|youtu\.be)\//i.test(cand))cand='https://'+cand; // 70 (2441)
+  if(/^((?:[A-Za-z0-9-]+\.)*(youtube\.com|youtube-nocookie\.com|youtu\.be))\//i.test(cand))cand='https://'+cand;
   let u;try{u=new URL(cand)}catch(e){continue}
-  const host=u.hostname.toLowerCase().replace(/\.$/,'');let id=null; // 70 (2441): youtube.com. mit Punkt am Ende
-  const path=u.pathname.toLowerCase(); // 85 (3942): Pfad-Schreibweise egal, ID bleibt exakt
-  if(host==='youtu.be')id=idPrefix(u.pathname.split('/')[1]);
+  const host=u.hostname.toLowerCase().replace(/\.$/,'');let id=null;
+  const path=u.pathname.toLowerCase();
+  const segs=u.pathname.split('/').filter(Boolean);
+  const seg0=(segs[0]||'').toLowerCase();
+  if(/(^|\.)youtu\.be$/.test(host)){
+   id=segId(segs,0);if(id==='videoseries'||id==='live_stream')id=null;
+   if(!id&&['shorts','live','embed','v','e','watch','video','videos'].includes(seg0))
+    id=segId(segs,1);
+   if(!id)id=idPrefix(u.searchParams.get('v')||u.searchParams.get('V')
+    ||hashParam(u,'v')||'')}
   else if(/(^|\.)youtube\.com$/.test(host)||/(^|\.)youtube-nocookie\.com$/.test(host)){
-   if(path==='/watch')id=idPrefix(u.searchParams.get('v')||u.searchParams.get('V'));
-   // (?![A-Za-z0-9_-]): 12 Zeichen sind KEIN gueltiges Video -
-   // vorher wurde auf 11 abgeschnitten und ein anderes geladen.
-   else if(path==='/attribution_link'){const inner=u.searchParams.get('u')||u.searchParams.get('U')||''; // 85 (3942)
+   if(path==='/watch'||path==='/watch/')
+    id=idPrefix(u.searchParams.get('v')||u.searchParams.get('V')
+     ||hashParam(u,'v')||'');
+   else if(path==='/attribution_link'){const inner=u.searchParams.get('u')||u.searchParams.get('U')||'';
     if(/^\/(?!\/)/.test(inner)){const sub=ytParseLink('https://www.youtube.com'+inner,(depth||0)+1);
      if(sub)return sub}}
-   // 69 (2341): geteilter Redirect-Link (aus Video-Beschreibung)
-   // zeigt aufs echte Video - nur wenn das Ziel selbst ein
-   // YouTube-Video ist, Fremd-Ziele fallen weiter raus.
-   else if(path==='/redirect'){const q=u.searchParams.get('q')||u.searchParams.get('Q')||''; // 85 (3942)
-    // 69 (2341): Ziel kann auch relativ sein (/watch?v=...) -
-    // wie beim attribution_link nur auf youtube.com selbst.
+   else if(path==='/redirect'){const q=u.searchParams.get('q')||u.searchParams.get('Q')||'';
     if(q){const sub=ytParseLink(/^\/(?!\/)/.test(q)?'https://www.youtube.com'+q:q,(depth||0)+1);if(sub)return sub}}
-   // 75 (2943): oEmbed-Link traegt das echte Video in url= -
-   // in Flivanto aufloesen (Rekursion prueft Host/ID, Fremd-
-   // Ziele fallen raus, Server-Check/Moderation wie sonst).
-   else if(path==='/oembed'){const inner=u.searchParams.get('url')||u.searchParams.get('URL')||''; // 85 (3942)
+   else if(path==='/oembed'){const inner=u.searchParams.get('url')||u.searchParams.get('URL')||'';
     if(inner){const sub=ytParseLink(inner,(depth||0)+1);
      if(sub){const si=ytParseStartInfo(u);
       return{id:sub.id,start:sub.start||si.start,
        explicitStart:!!sub.explicitStart||si.explicit}}}}
-   // 74 (2843): alter Einbett-Link /e/<id> ist auch ein einzelnes
-   // Video - geht in Flivanto weiter statt ehrlich falsch als
-   // „kein Video-Link“ abgelehnt zu werden (Host/ID/Check wie sonst).
-   // 75 (2941): Embed-Playlist (videoseries?list=) und
-   // Embed-Kanal-Live (live_stream?channel=) sind Schluessel-
-   // woerter mit zufaellig 11 Zeichen, keine Video-IDs - vorher
-   // ging „videoseries“ als erfundenes Video in die Server-
-   // Pruefung statt ehrlich als Playlist/Live-Uebersicht raus.
-   else{const mm=u.pathname.match(/^\/(shorts|live|embed|v|e)\/([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])/i); // 85 (3942)
-    id=mm&&mm[2]!=='videoseries'&&mm[2]!=='live_stream'?idOk(mm[2]):null}}
+   else if(['shorts','live','embed','v','e','watch','video','videos'].includes(seg0)){
+    const candId=segId(segs,1);
+    id=candId&&candId!=='videoseries'&&candId!=='live_stream'?candId:null}}
   if(id){const si=ytParseStartInfo(u);
    return{id,start:si.start,explicitStart:si.explicit}}}
+ /* 86 (4093): kodiert/Wrapper - einmal dekodieren und erneut
+    pruefen (Rekursion prueft Host/ID, Fremd-Ziele fallen raus).
+    Deckt doppelt kodierte Links, google.com/url?q=…,
+    l.facebook.com/l.php?u=… und watch%3Fv%3D… ab. */
+ if((depth||0)<4&&/%(?:2f|3a|3f|3d|25)/i.test(t)){
+  try{const dec=decodeURIComponent(t);
+   if(dec!==t&&/youtube|youtu\.be/i.test(dec)){
+    const sub=ytParseLink(dec,(depth||0)+1);if(sub)return sub}}catch(e){}}
  return null}
 function ytIdFromLink(raw){const p=ytParseLink(raw);return p?p.id:null}
 // Snapshot 55 (KI5): Startzeit im kanonischen Link behalten, sonst
@@ -1267,14 +1286,22 @@ function ytCanonical(id,start){const s=Math.min(Math.max(0,Math.floor(+start||0)
 // sind etwas anderes und brauchen einen anderen naechsten Schritt).
 // 69 (2341): Ergebnisse-Link -> Suchbegriff fuer die Suche IN
 // Flivanto (Link- und Suchfeld), nie extern oeffnen.
-function ytResultsQuery(raw){const t=String(raw||'');
- if(!/(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com)\/results\?/i.test(t))return null;
- const qm=t.match(/[?&]search_query=([^&\s]+)/i);if(!qm)return null; // 85 (3942)
+function ytResultsQuery(raw,depth){let t=String(raw||'');
+ /* 86 (4095): Ergebnisse-Link auch kodiert/Wrapper/Backslash -
+    Begriff wird in Flivanto gesucht, nie extern geoeffnet. */
+ t=t.replace(/((?:[A-Za-z0-9-]+\.)*(?:youtube(?:-nocookie)?\.com|youtu\.be))\\/gi,'$1/');
+ if(!/(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com)\/results[?#]/i.test(t)){
+  if((depth||0)<3&&/%(?:2f|3a|3f|3d|25)/i.test(t)){
+   try{const dec=decodeURIComponent(t);
+    if(dec!==t)return ytResultsQuery(dec,(depth||0)+1)}catch(e){}}
+  return null}
+ const qm=t.match(/[?&#;]search_query=([^&\s#;]+)/i);if(!qm)return null; // 85 (3942) + 86
  // 69 (2341): Markdown-/Satz-Klammer hinter dem Link ist kein
  // Teil des Suchbegriffs (sonst Suche nach „hardtekk)“).
  let q=qm[1].replace(/[)\]}»]+$/,'').replace(/\+/g,' ');try{q=decodeURIComponent(q)}catch(e){}
  q=ytSlice(ytCleanMeta(q,120),120);return q||null} // 84 (3848) + 85 (3943/3944)
-function ytRejectLink(raw){const t=String(raw||'');
+function ytRejectLink(raw){const t=String(raw||'')
+ .replace(/((?:[A-Za-z0-9-]+\.)*(?:youtube(?:-nocookie)?\.com|youtu\.be))\\/gi,'$1/'); // 86 (4095)
  const msg=/(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com)\/(?:clip|post)\//i.test(t)
   ?'Das ist ein Clip-/Beitrag-Link ohne einzelnes Video – bitte den Link zu einem einzelnen Video einfügen (youtu.be/… oder youtube.com/watch?v=…).'
   :/(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com)\/(?:(?:@[^/\s]+|channel\/[^/\s]+|c\/[^/\s]+|user\/[^/\s]+)\/live|embed\/live_stream)(?:[/?#.]|$)/i.test(t) // 75 (2941) + 82 (3646): auch /user//c/
@@ -1285,7 +1312,7 @@ function ytRejectLink(raw){const t=String(raw||'');
      Playlist/Uebersicht - sonst sucht der Nutzer den Fehler
      an der falschen Stelle. Nur hier (Parse fand kein Video). */
   :/(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com)\/(?:watch\?[^\s]*\bv=|(?:shorts|live|v|e)\/[^/?#\s]+|embed\/(?!videoseries(?:[/?#]|$)|live_stream(?:[/?#]|$))[^/?#\s]+)/i.test(t)
-   ||/(?<![A-Za-z0-9.-])youtu\.be\/[^/?#\s]+/i.test(t)
+   ||/(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)*youtu\.be\/[^/?#\s]+/i.test(t) // 86 (4091): www.youtu.be
   ?'Die Video-ID in diesem Link ist ungültig (11 Zeichen) – bitte den Link zu einem einzelnen Video einfügen (youtu.be/… oder youtube.com/watch?v=…).'
   :/(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com)\/(?:playlist(?:[/?#]|$)|embed\/videoseries(?:[/?#]|$)|watch\?[^\s]*\blist=)/i.test(t) // 75 (2941)
   ?'Das ist ein Playlist-Link – bitte einen einzelnen Video-Link einfügen (youtu.be/… oder youtube.com/watch?v=…).'
@@ -1310,83 +1337,105 @@ function ytRejectLink(raw){const t=String(raw||'');
    Text, Bare-Domains, Redirect/oEmbed-Aufloesung) wird hier
    bewusst NICHT benutzt: der Deep-Link muss selbst eine echte
    YouTube-URL sein, kein Text mit einem Link darin. */
-const ytDeepHostOk=h=>h==='youtu.be'||/(^|\.)youtube\.com$/.test(h)||/(^|\.)youtube-nocookie\.com$/.test(h);
-/* 83 (3741): Inneres Ziel eines oEmbed-/Attribution-Links
-   genauso streng wie der Deep-Link selbst (https, echter
-   YouTube-Host, kein Userinfo/Port/Redirect) - nur die
-   Video-ID wird in Flivanto abgespielt, nie navigiert. */
-function ytDeepInnerVideo(raw){
- let u;try{u=new URL(String(raw||''))}catch(e){return null}
- if(u.protocol!=='https:'||u.username||u.password||u.port
-  ||!ytDeepHostOk(u.hostname)||u.pathname.toLowerCase()==='/redirect'
-  ||u.pathname.toLowerCase().startsWith('/redirect/'))return null; // 85 (3942)
- const idOk=v=>/^[A-Za-z0-9_-]{11}$/.test(v||'')?v:null;let id=null;
- const path=u.pathname.toLowerCase(); // 85 (3942): wie beim Einfuegen
- if(u.hostname==='youtu.be'){
-  const mm=u.pathname.match(/^\/([A-Za-z0-9_-]{11})\/?$/);id=mm?mm[1]:null}
- else if(path==='/watch')id=idOk(u.searchParams.get('v')||u.searchParams.get('V'));
- else{const mm=u.pathname.match(/^\/(shorts|live|embed|v|e)\/([A-Za-z0-9_-]{11})\/?$/i);
-  if(mm&&mm[2]!=='videoseries'&&mm[2]!=='live_stream')id=mm[2]}
+const ytDeepHostOk=h=>/(^|\.)youtu\.be$/.test(h)||/(^|\.)youtube\.com$/.test(h)||/(^|\.)youtube-nocookie\.com$/.test(h); // 86 (4094): www.youtu.be
+/* 86 (4094): Deep-Link in jeder Schreibweise oeffnet in Flivanto:
+   http/https, ohne Schema, unkodiert/einfach/doppelt kodiert,
+   www.youtu.be, youtu.be/shorts|watch, watch#v=, kodierte ID,
+   &t= daneben. Streng bleibt: echter YouTube-Host, kein
+   Userinfo/Port, kein /redirect, nur ein einzelnes Video -
+   nur die ID wird nach Server-Pruefung eingebettet. */
+function ytDeepVideoFromUrl(u){
+ const idOk=v=>/^[A-Za-z0-9_-]{11}$/.test(v||'')?v:null;
+ const decSeg=v=>{try{return decodeURIComponent(v||'')}catch(e){return v||''}};
+ const segs=u.pathname.split('/').filter(Boolean);
+ const seg0=(segs[0]||'').toLowerCase(),path=u.pathname.toLowerCase();
+ const hashV=(()=>{for(const part of String(u.hash||'').replace(/^#/,'').split(/[&;]/)){
+  const eq=part.indexOf('=');if(eq>0&&part.slice(0,eq).toLowerCase()==='v')
+   return decSeg(part.slice(eq+1))}return null})();
+ let id=null;
+ if(/(^|\.)youtu\.be$/.test(u.hostname)){
+  id=idOk(decSeg(segs[0]));
+  if(!id&&['shorts','live','embed','v','e','watch','video','videos'].includes(seg0))
+   id=idOk(decSeg(segs[1]));
+  if(!id)id=idOk(u.searchParams.get('v')||u.searchParams.get('V')||hashV)}
+ else if(path==='/watch'||path==='/watch/')
+  id=idOk(u.searchParams.get('v')||u.searchParams.get('V')||hashV);
+ else if(['shorts','live','embed','v','e','watch','video','videos'].includes(seg0))
+  id=idOk(decSeg(segs[1]));
+ if(id==='videoseries'||id==='live_stream')id=null;
  if(!id)return null;
  const si=ytParseStartInfo(u);
  return{id,start:si.start,explicitStart:si.explicit}}
+function ytDeepInnerVideo(raw){
+ let u;try{u=new URL(String(raw||''))}catch(e){return null}
+ if(!/^https?:$/.test(u.protocol)||u.username||u.password||u.port
+  ||!ytDeepHostOk(u.hostname)||u.pathname.toLowerCase()==='/redirect'
+  ||u.pathname.toLowerCase().startsWith('/redirect/'))return null;
+ return ytDeepVideoFromUrl(u)}
 function ytDeepInvalid(msg){return{kind:'invalid',msg:msg
  ||'Dieser YouTube-Link aus dem Profil ist ungültig – nichts öffnet sich außen. Bitte einen einzelnen Video-Link oben einfügen (youtu.be/… oder youtube.com/watch?v=…).'}}
 function ytParseDeepLink(h){
  const s=String(h||'');
- if(/^youtube$/i.test(s))return{kind:'youtube'}; // 84 (3841): Schreibweise egal
- if(!/^youtube(?![A-Za-z0-9])/i.test(s))return null; // kein YT-Hash
+ if(/^youtube$/i.test(s))return{kind:'youtube'};
+ if(!/^youtube(?![A-Za-z0-9])/i.test(s))return null;
  const m=s.match(/^youtube&(.+)$/i);if(!m)return ytDeepInvalid();
- const p=m[1].match(/^(v|link)=([^&]+)$/i); // genau ein Parameter
+ let rest=m[1],startOverride=null;
+ const tm=rest.match(/^(.*?)&(t|start)=([^&]+)$/i);
+ /* &t= nur abtrennen, wenn davor v=/link= steht und das t nicht
+    schon Teil eines unkodierten watch-Links mit eigenem v ist -
+    in dem Fall ist es dieselbe Startzeit, Abtrennen ist ok. */
+ if(tm&&/^(v|link)=/i.test(tm[1])){rest=tm[1];
+  let tv=tm[3];try{tv=decodeURIComponent(tv)}catch(e){}
+  if(ytStartExplicit(tv))startOverride={start:ytStartValue(tv),explicit:true}}
+ const p=rest.match(/^(v|link)=(.+)$/i);
  if(!p)return ytDeepInvalid();
- if(p[1].toLowerCase()==='v')return /^[A-Za-z0-9_-]{11}$/.test(p[2])
-  ?{kind:'video',id:p[2],start:0,explicitStart:false}
-  :ytDeepInvalid('Dieser YouTube-Link aus dem Profil hat keine gültige Video-ID (11 Zeichen) – nichts öffnet sich außen. Bitte einen einzelnen Video-Link oben einfügen.');
- let decoded;try{decoded=decodeURIComponent(p[2])}catch(e){return ytDeepInvalid()}
- if(!decoded||decoded.length>2048||/[\s\u0000-\u001f\u007f\\]/.test(decoded))
+ if(p[1].toLowerCase()==='v'){
+  let vid=p[2];try{vid=decodeURIComponent(vid)}catch(e){}
+  return /^[A-Za-z0-9_-]{11}$/.test(vid)
+   ?{kind:'video',id:vid,start:startOverride?startOverride.start:0,
+     explicitStart:!!startOverride}
+   :ytDeepInvalid('Dieser YouTube-Link aus dem Profil hat keine gültige Video-ID (11 Zeichen) – nichts öffnet sich außen. Bitte einen einzelnen Video-Link oben einfügen.')}
+ let decoded=p[2];
+ for(let i=0;i<3;i++){let d;try{d=decodeURIComponent(decoded)}catch(e){break}
+  if(d===decoded)break;decoded=d;
+  if(/^https?:\/\//i.test(decoded)||/^(?:[A-Za-z0-9-]+\.)*(?:youtube(?:-nocookie)?\.com|youtu\.be)[\\/]/i.test(decoded))break}
+ decoded=decoded.trim()
+  .replace(/((?:[A-Za-z0-9-]+\.)*(?:youtube(?:-nocookie)?\.com|youtu\.be))\\/gi,'$1/');
+ if(/^[A-Za-z0-9_-]{11}$/.test(decoded))
+  return{kind:'video',id:decoded,start:startOverride?startOverride.start:0,
+   explicitStart:!!startOverride};
+ if(!decoded||decoded.length>2048||/[\s\u0000-\u001f\u007f]/.test(decoded))
   return ytDeepInvalid();
+ if(/^(?:[A-Za-z0-9-]+\.)*(?:youtube(?:-nocookie)?\.com|youtu\.be)\//i.test(decoded))
+  decoded='https://'+decoded;
  let u;try{u=new URL(decoded)}catch(e){return ytDeepInvalid()}
- if(u.protocol!=='https:'||u.username||u.password||u.port
+ if(!/^https?:$/.test(u.protocol)||u.username||u.password||u.port
   ||!ytDeepHostOk(u.hostname))
   return ytDeepInvalid('Das ist kein echter YouTube-Link (nur youtube.com oder youtu.be) – nichts öffnet sich außen. Bitte einen einzelnen Video-Link oben einfügen.');
- if(encodeURIComponent(u.href)!==p[2])return ytDeepInvalid();
- const path=u.pathname.toLowerCase(); // 85 (3942): Profil-Link in jeder Schreibweise
+ const path=u.pathname.toLowerCase();
  if(path==='/redirect'||path.startsWith('/redirect/'))
   return ytDeepInvalid();
- const idOk=v=>/^[A-Za-z0-9_-]{11}$/.test(v||'')?v:null;let id=null;
- if(u.hostname==='youtu.be'){
-  const mm=u.pathname.match(/^\/([A-Za-z0-9_-]{11})\/?$/);id=mm?mm[1]:null} // 83 (3741): / am Ende ist kein kaputter Link
- else if(path==='/watch'){
-  const v=u.searchParams.get('v')||u.searchParams.get('V');
-  if(v&&!idOk(v))return ytDeepInvalid('Dieser YouTube-Link aus dem Profil hat keine gültige Video-ID (11 Zeichen) – nichts öffnet sich außen. Bitte einen einzelnen Video-Link oben einfügen.');
-  id=idOk(v)} // watch?list= ohne v = Playlist (unten ehrlich)
- else{
-  const mm=u.pathname.match(/^\/(shorts|live|embed|v|e)\/([A-Za-z0-9_-]{11})\/?$/i); // 83 (3741) + 85 (3942)
-  if(mm&&mm[2]!=='videoseries'&&mm[2]!=='live_stream')id=mm[2];
-  else if(/^\/(shorts|live|embed|v|e)\/.+/i.test(u.pathname)
-   &&!/^\/embed\/(videoseries|live_stream)$/i.test(u.pathname))
-   return ytDeepInvalid('Dieser YouTube-Link aus dem Profil hat keine gültige Video-ID (11 Zeichen) – nichts öffnet sich außen. Bitte einen einzelnen Video-Link oben einfügen.')}
- if(id){const si=ytParseStartInfo(u); // 80 (3441): t=0 ist ausdruecklich
-  return{kind:'video',id,start:si.start,explicitStart:si.explicit,link:u.href}}
- /* 83 (3741): Wie beim Einfuegen - Ergebnisse-Link sucht
-    den Begriff in Flivanto, oEmbed-/Attribution-Link loest
-    aufs echte Video auf statt ehrlich falsch als
-    Uebersicht/kein Video-Link abgelehnt zu werden. */
- if(path==='/results'){ // 85 (3942)
+ const vid=ytDeepVideoFromUrl(u);
+ if(vid)return{kind:'video',id:vid.id,
+  start:startOverride?startOverride.start:vid.start,
+  explicitStart:!!startOverride||vid.explicitStart,link:u.href};
+ if(/^\/(shorts|live|embed|v|e|watch|video|videos)\/.+/i.test(u.pathname)
+  &&!/^\/embed\/(videoseries|live_stream)$/i.test(u.pathname)
+  &&!(/(^|\.)youtu\.be$/.test(u.hostname)&&u.pathname.split('/').filter(Boolean).length===1))
+  return ytDeepInvalid('Dieser YouTube-Link aus dem Profil hat keine gültige Video-ID (11 Zeichen) – nichts öffnet sich außen. Bitte einen einzelnen Video-Link oben einfügen.');
+ if(path==='/results'){
   const q=ytCleanMeta(u.searchParams.get('search_query')
    ||u.searchParams.get('SEARCH_QUERY')||'',120);
   if(q)return{kind:'search',q,link:u.href}}
- if(path==='/oembed'||path==='/attribution_link'){ // 85 (3942)
+ if(path==='/oembed'||path==='/attribution_link'){
   const inner=path==='/oembed'?(u.searchParams.get('url')||u.searchParams.get('URL'))
    :(()=>{const v=u.searchParams.get('u')||u.searchParams.get('U')||'';
      return /^\/(?!\/)/.test(v)?'https://www.youtube.com'+v:v})();
   const sub=inner?ytDeepInnerVideo(inner):null;
   if(sub){const si=ytParseStartInfo(u);
-   return{kind:'video',id:sub.id,start:sub.start||si.start,
-    explicitStart:!!sub.explicitStart||si.explicit,link:u.href}}}
- // Echte YouTube-URL, aber kein einzelnes Video (Kanal/
- // Playlist/Clip/Uebersicht): ehrliche Meldung im YT-Bereich
- // ueber ytRejectLink, nie extern oeffnen.
+   return{kind:'video',id:sub.id,
+    start:startOverride?startOverride.start:(sub.start||si.start),
+    explicitStart:!!startOverride||!!sub.explicitStart||si.explicit,link:u.href}}}
  return{kind:'reject',link:u.href}}
 /* YT-Bereich zeigen (YT-Start, keine Unteransicht). Kein
    Verlaufseintrag: das Oeffnen ist der eine Shell-Schritt,
@@ -2077,7 +2126,7 @@ async function ytOpenSearch(q){
  // Kanal-/Playlist-Link abzuweisen.
  const resultsQ=!asLink?ytResultsQuery(raw):null; // 69: gemeinsamer Helfer
  if(resultsQ){$('#ytSearchInput').value=resultsQ;return ytOpenSearch(resultsQ)}
- if(!asLink&&/(^|[\s/])((?:[A-Za-z0-9-]+\.)*(youtube\.com|youtube-nocookie\.com)|youtu\.be)\//i.test(raw)){ // 70 (2441/2444)
+ if(!asLink&&/(^|[\s/])((?:[A-Za-z0-9-]+\.)*(youtube\.com|youtube-nocookie\.com|youtu\.be))[\\/]/i.test(raw)){ // 70 + 86 (4095)
   ytSyncPills(null);
   // 68: alte Treffer nicht unter dem abgelehnten Link stehen lassen
   ytSearchSeq++;$('#ytSearchBtn').disabled=false;closeResLayer();$('#ytResults').innerHTML='';ytRejectLink(raw);
@@ -2539,7 +2588,19 @@ $('#flashBtn').onclick=async()=>{if(!state.stream)return toast('Erst Kamera star
 $('#timerBtn').onclick=()=>{state.timer=state.timer===0?3:state.timer===3?10:0;toast(state.timer?'Timer: '+state.timer+' Sek.':'Timer aus')};
 $('#speedBtn').onclick=e=>{state.speed=state.speed>=2?.5:state.speed*2;e.currentTarget.textContent=state.speed+'×';
  const v=$('#editVideo');if(v)v.playbackRate=state.speed;toast('Geschwindigkeit '+state.speed+'× (Wiedergabe/Schnitt)')};
-$('#soundBtn').onclick=()=>{const i=document.createElement('input');i.type='file';i.accept='audio/*';
+/* 86 (4096): Kein Upload, keine Beispielvideos - eine ins Fenster
+   gezogene Datei oeffnet/laedt nichts (Browser wuerde sonst zur
+   Datei navigieren); Text-/Link-Drop ins Feld bleibt moeglich.
+   Sound fuer die eigene Aufnahme bleibt lokal auf dem Geraet. */
+addEventListener('dragover',e=>{
+ if(e.dataTransfer&&[...(e.dataTransfer.types||[])].includes('Files')){
+  e.preventDefault();e.dataTransfer.dropEffect='none'}});
+addEventListener('drop',e=>{
+ if(e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files.length){
+  e.preventDefault();
+  toast('Kein Upload in Flivanto – YouTube-Link oben einfügen, er öffnet sich hier.')}});
+$('#soundBtn').onclick=()=>{const i=document.createElement('input');i.type='file';
+ i.accept='audio/*,.mp3,.m4a,.aac,.ogg,.oga,.wav,.flac,.opus,.weba';
  i.onchange=()=>{const f=i.files[0]||null;
   // Kein Video-Upload: auch Dateien ohne MIME-Typ (manche Geraete)
   // nur mit echter Sound-Endung annehmen, sonst ehrlich ablehnen.
@@ -2587,9 +2648,17 @@ window.FlivantoCreate={startCamera,stopCamera,show,FILTERS,EFFECTS,faceFilters:f
 function applyHash(fromHashChange){let h=location.hash.slice(1);
  if(backInitialHash!==null){h=backInitialHash;backInitialHash=null}
  if(!h&&!fromHashChange){try{h=localStorage.getItem('flivantoCreateIntent')||'';localStorage.removeItem('flivantoCreateIntent')}catch(e){}}
- if(h==='camera')startCamera();else if(h==='drafts')listDrafts();
- else if(h==='live')openLive();
- else if(h==='youtube'){
+ const hLow=h.toLowerCase(); // 86 (4099): Schreibweise egal
+ /* 86 (4099): Hashchange legt selbst einen Eintrag - Kamera/
+    Entwuerfe ersetzen ihn (backReplaceNext), sonst waere der
+    erste Zurueck-Druck tot und der zweite ginge zu weit. */
+ if(hLow==='camera'){if(fromHashChange)backReplaceNext=true;startCamera();
+  backReplaceNext=false}
+ else if(hLow==='drafts'){if(fromHashChange)backReplaceNext=true;listDrafts();
+  backReplaceNext=false}
+ else if(hLow==='edit'&&(state.blob||state.kind))openEdit();
+ else if(hLow==='live')openLive();
+ else if(hLow==='youtube'){
   /* 71 (2548): YT-Reiter aus einer Unteransicht = zum YT-Start.
      Der Anker-Eintrag der Shell wird zur Basis; darunter liegende
      eigene Eintraege bleiben ehrlich im Verlauf (Zurueck geht
