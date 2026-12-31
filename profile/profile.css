@@ -10,9 +10,8 @@
 .flv *{box-sizing:border-box}
 .flv-top{position:sticky;top:0;z-index:5;padding:14px 0 10px;
  background:linear-gradient(180deg,rgba(7,7,26,.96),rgba(7,7,26,.82));backdrop-filter:blur(8px)}
-.flv-logo{font-size:22px;font-weight:900;letter-spacing:.2px;
- background:linear-gradient(90deg,var(--pink),var(--vio),var(--blue));
- -webkit-background-clip:text;background-clip:text;color:transparent}
+.flv-logo{font-size:22px;font-weight:900;letter-spacing:.2px;color:#fff}
+.flv-logo b{color:var(--pink)}
 .flv-tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:12px}
 .flv-tabs::-webkit-scrollbar{display:none}
 .flv-tabs button{min-width:0;border:1px solid var(--line);background:var(--card);
