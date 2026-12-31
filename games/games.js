@@ -1,3 +1,13 @@
+// Snapshot 80 (KI3, Aufgaben 3421-3430): alle 8 Spiele erneut
+// komplett durchgespielt + repariert. Wuerfel-Ziehen scrollte
+// den Bildschirm (touch-action:none fehlte, CSS). Figur-/
+// Wuerfel-Zieh-Anker lag in der Closure des Morph-Knotens -
+// Raumwechsel raeumte ihn nicht, Loslassen im neuen Raum war
+// Geist-Zug/Geist-Wurf (Anker jetzt am Knoten, wird geraeumt,
+// currentLudoRoll/currentMoveToken mit weg). Altes Vorlesen-
+// onend setzte speaking=false fuer das neue Spiel (Stopp-Knopf
+// startete zweite Stimme) - Generations-Zaehler. KI-Staerke-
+// Select waehrend Busy still verworfen - jetzt gesperrt.
 // Snapshot 78 (KI3, Aufgaben 3221-3230): alle 8 Spiele erneut
 // komplett durchgespielt + repariert. Chat-Senden aus altem
 // Raum sperrte Senden/Schnellnachrichten im neuen Raum fuer
@@ -3201,12 +3211,16 @@
   });
 
   // Regeln vorlesen, nur wenn das Gerät es wirklich kann.
-  var speaking = false;
+  var speaking = false, speakGen80 = 0;
   function canSpeak() {
     return typeof window !== 'undefined' && 'speechSynthesis' in window &&
       typeof SpeechSynthesisUtterance !== 'undefined';
   }
   function stopSpeak() {
+    // Snapshot 80: Generation erhoehen - das spaete onend der
+    // abgebrochenen Stimme darf ein neues Vorlesen nicht als
+    // beendet markieren (Stopp-Knopf startete sonst Stimme 2).
+    speakGen80++;
     if (speaking && canSpeak()) { try { window.speechSynthesis.cancel(); } catch (e) {} }
     speaking = false;
   }
@@ -3300,7 +3314,9 @@
         (NOTES[g.type] ? ' ' + NOTES[g.type] : '') +
         ' Gespielt wird im Live oder im Raum ohne Live, auf Wunsch mit Bots wie Bot Tim, deren Platz du übernehmen kannst.');
       u.lang = 'de-DE';
+      var mySpeakGen80 = ++speakGen80;
       u.onend = u.onerror = function () {
+        if (mySpeakGen80 !== speakGen80) return; // alte Stimme (80)
         speaking = false;
         if (currentDetail === g.type) btn.textContent = '🔊 Regeln vorlesen';
       };
@@ -3666,11 +3682,11 @@
     // unabhaengig vom Spielzug (chatBusy70 in sendChat).
     ['roomCreate', 'roomJoin', 'roomStart', 'roomLeave', 'roomEnd',
      'roomRoleSwitch', 'roomReopen', 'botPlus',
-     'botMinus', 'roomRematch'].forEach(function (id) {
+     'botMinus', 'roomRematch', 'hostAiStrength'].forEach(function (id) {
       var el = $(id); if (!el) return;
       el.setAttribute('aria-busy', b ? 'true' : 'false');
       if (b) el.disabled = true;
-      else if (['roomCreate', 'roomJoin', 'roomReopen', 'roomLeave', 'roomRematch'].indexOf(id) >= 0)
+      else if (['roomCreate', 'roomJoin', 'roomReopen', 'roomLeave', 'roomRematch', 'hostAiStrength'].indexOf(id) >= 0)
         el.disabled = false;
     });
     if (!b && currentRoom) renderRoom();
@@ -3841,10 +3857,22 @@
       });
       document.querySelectorAll('.ludo-token').forEach(function (tok) {
         tok._dragged58 = false;
+        // Snapshot 80: Zieh-Anker am Knoten mit raeumen (lag in
+        // der Closure, s. Verdrahtung) - sonst Geist-Zug, wenn
+        // der erste Finger im neuen Raum loslaesst.
+        tok._tokDrag80 = null;
         if (tok.classList) tok.classList.remove('dragging');
         if (tok.style) tok.style.transform = '';
       });
+      document.querySelectorAll('[data-dice-roll]').forEach(function (d) {
+        d._diceDrag80 = null; d._dragRolled66 = false;
+      });
     }
+    // Snapshot 80: alte Zug-/Wurf-Closure gehoert zum alten Raum,
+    // sie darf keinen Zug in den neuen Raum senden. Der neue
+    // Raum verdrahtet beim Rendern frisch (Mensch) bzw. gar nicht.
+    if (typeof currentLudoRoll !== 'undefined') currentLudoRoll = null;
+    if (typeof currentMoveToken !== 'undefined') currentMoveToken = null;
   }
   function setRoom(d, keepChat) {
     pollSeq68++; // frischer Stand: laufender Poll ist veraltet
@@ -4039,6 +4067,10 @@
       $('botMinus').disabled = bots.length <= 0;
       $('botPlus').disabled = seated.length >= room.maxPlayers;
       $('hostAiStrength').value = room.aiStrength === 'leicht' ? 'leicht' : 'normal';
+      // Snapshot 80: waehrend Busy gesperrt wie botPlus/botMinus -
+      // eine Aenderung wurde sonst von setBots still verworfen
+      // und hier zurueckgesetzt (Anzeige leicht, Bot normal).
+      $('hostAiStrength').disabled = roomBusy;
     }
     var startBtn = $('roomStart');
     startBtn.disabled = !isKnownGameType(room.gameType) || room.status !== 'waiting' || !isHost || seated.length < 2;
@@ -7799,26 +7831,30 @@
           e.preventDefault(); if (currentLudoRoll) currentLudoRoll();
         }
       });
-      var sx = null, sxId75 = null;
+      // Snapshot 80: Anker am Knoten statt Closure, damit der
+      // Raumwechsel ihn raeumen kann (Geist-Wurf im neuen Raum).
       d.addEventListener('pointerdown', function (e) {
-        if (sx != null) return; // 75: zweiter Finger kein neuer Anker
-        e.preventDefault(); sx = e.clientX + e.clientY; sxId75 = e.pointerId;
+        if (d._diceDrag80) return; // 75: zweiter Finger kein neuer Anker
+        e.preventDefault();
+        d._diceDrag80 = { sum: e.clientX + e.clientY, id: e.pointerId };
         // Snapshot 66: Capture wie bei Karte/Figur, sonst ging
         // das Ziehen verloren, sobald der Finger den Wuerfel
         // verlaesst (pointerup kam nie am Wuerfel an).
         try { d.setPointerCapture(e.pointerId); } catch (err) {}
       });
       d.addEventListener('pointerup', function (e) {
-        if (e.pointerId !== sxId75) return;
-        if (sx != null && Math.abs(e.clientX + e.clientY - sx) > 24 &&
+        var drag80 = d._diceDrag80;
+        if (!drag80 || e.pointerId !== drag80.id) return;
+        d._diceDrag80 = null;
+        if (Math.abs(e.clientX + e.clientY - drag80.sum) > 24 &&
             currentLudoRoll) {
           d._dragRolled66 = true; // Click danach nicht doppelt wuerfeln
           currentLudoRoll();
         }
-        sx = null; sxId75 = null;
       });
       d.addEventListener('pointercancel', function (e) {
-        if (e.pointerId === sxId75) { sx = null; sxId75 = null; }
+        if (d._diceDrag80 && e.pointerId === d._diceDrag80.id)
+          d._diceDrag80 = null;
       });
     });
     // Neuer echter Wurf (auch Bot): genau dieser Spieler-Wuerfel
@@ -7852,15 +7888,17 @@
       };
       if (wiredTokens && wiredTokens.has(tok)) return;
       if (wiredTokens) wiredTokens.add(tok);
-      var start = null;
+      // Snapshot 80: Anker am Knoten statt Closure, damit der
+      // Raumwechsel ihn raeumen kann (Geist-Zug im neuen Raum).
       tok.addEventListener('pointerdown', function (e) {
-        if (start) return; // 75: zweiter Finger kein neuer Anker
+        if (tok._tokDrag80) return; // 75: zweiter Finger kein neuer Anker
         e.preventDefault(); // Bildschirm bleibt fest, nur Figur bewegt sich
         try { tok.setPointerCapture(e.pointerId); } catch (err) {}
-        start = { id: e.pointerId, x: e.clientX, y: e.clientY };
+        tok._tokDrag80 = { id: e.pointerId, x: e.clientX, y: e.clientY };
         tok._dragged58 = false;
       });
       tok.addEventListener('pointermove', function (e) {
+        var start = tok._tokDrag80;
         if (!start || e.pointerId !== start.id || reducedMotion() ||
             !tok.classList.contains('movable')) return;
         var dx = e.clientX - start.x, dy = e.clientY - start.y;
@@ -7872,9 +7910,10 @@
         }
       });
       tok.addEventListener('pointerup', function (e) {
+        var start = tok._tokDrag80;
         if (!start || e.pointerId !== start.id) return;
         var moved = Math.hypot(e.clientX - start.x, e.clientY - start.y) > 28;
-        start = null;
+        tok._tokDrag80 = null;
         tok.classList.remove('dragging'); tok.style.transform = '';
         if (moved && currentMoveToken) {
           tok._dragged58 = true;
@@ -7882,8 +7921,8 @@
         } else tok._dragged58 = false;
       });
       tok.addEventListener('pointercancel', function (e) {
-        if (!start || e.pointerId !== start.id) return;
-        start = null; tok._dragged58 = false;
+        if (!tok._tokDrag80 || e.pointerId !== tok._tokDrag80.id) return;
+        tok._tokDrag80 = null; tok._dragged58 = false;
         tok.classList.remove('dragging'); tok.style.transform = '';
       });
     });

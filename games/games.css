@@ -1762,3 +1762,11 @@ body.chat-closed71 #chatCount{display:none!important}
    Reparaturen in games.js: Raumwechsel raeumt Timer/Sperren/
    Fokus/Konfetti/Ziehen, Brett nur bekannter Pointer, Teilen-
    Code festgehalten, Detail-Teilen ohne Fremd-Schreiben. 8. */
+
+/* Snapshot 80 (KI3, 3421-3430): alle 8 Spiele erneut komplett
+   durchgespielt. Wuerfel ziehen scrollte den Bildschirm mit
+   (can-roll ohne touch-action:none, Browser nahm senkrechtes
+   Ziehen als Scroll + pointercancel) - jetzt fest wie Figur/
+   Karte/Brett. Feld genau Handy, kein Flackern, 3D/2D oben,
+   Wuerfel Spielerfarbe, Mitte App-Logo Farbseiten. Genau 8. */
+.dice-scene.can-roll{touch-action:none;-webkit-user-select:none;user-select:none}
