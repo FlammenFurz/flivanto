@@ -1020,7 +1020,10 @@
       clearPick('Verworfen – nichts wurde geändert.');
     });
     saveBtn.addEventListener('click', function () {
-      if (!img || busy || imgOpBusy) return;
+      if (!img || busy) return;
+      /* Snapshot 67 (2161): kein stilles Verwerfen, wenn parallel
+         ein Bild entfernt/gespeichert wird. */
+      if (imgOpBusy) return toast('Bitte kurz warten – ein Bild wird gerade gespeichert/entfernt.');
       busy = true; imgOpBusy = true;
       saveBtn.disabled = true; cancelBtn.disabled = true; file.disabled = true;
       if (camFile) camFile.disabled = true;
@@ -1158,8 +1161,13 @@
     btn.disabled = true;
     /* Snapshot 66 (2062): Speichern/Links parallel zum Entfernen
        sperren, sonst laufen Refresh und PATCH gegeneinander. */
+    /* Snapshot 67 (2162): auch Bild-Auswahl/Zuschnitt sperren -
+       sonst geht eine parallel gewaehlte Datei beim Refresh nach
+       dem Entfernen still verloren. */
     var rmLocked = Array.prototype.slice.call(root.querySelectorAll(
       '#flv-f-save,#flv-f-cancel,#flv-links-save,#flv-link-add,' +
+      '#flv-img-avatar input,#flv-img-avatar button,' +
+      '#flv-img-banner input,#flv-img-banner button,' +
       (kind === 'avatar' ? '#flv-banner-remove' : '#flv-avatar-remove')))
       .filter(function (x) { return !x.disabled; });
     rmLocked.forEach(function (x) { x.disabled = true; });
@@ -1700,8 +1708,12 @@
       /* Snapshot 66 (2063): Profil-Speichern/Abbrechen/Bild-
          Entfernen parallel zum Links-Speichern sperren (Race/
          Refresh wuerde Eingaben verwerfen). */
+      /* Snapshot 67 (2163): Bild-Auswahl parallel zum Links-
+         Speichern sperren (Refresh wuerde Zuschnitt verwerfen). */
       var linkLocked = Array.prototype.slice.call(root.querySelectorAll(
-        '#flv-f-save,#flv-f-cancel,#flv-avatar-remove,#flv-banner-remove'))
+        '#flv-f-save,#flv-f-cancel,#flv-avatar-remove,#flv-banner-remove,' +
+        '#flv-img-avatar input,#flv-img-avatar button,' +
+        '#flv-img-banner input,#flv-img-banner button'))
         .filter(function (x) { return !x.disabled; });
       linkLocked.forEach(function (x) { x.disabled = true; });
       linksStatus.textContent = 'Speichert …';
@@ -2127,7 +2139,7 @@
     /* Snapshot 61 (1565): Floor nur fuer MrFlammenfurz selbst -
        ein is_main_admin-Flag an einem anderen Namen zeigt kein
        fremdes Mindestguthaben als eigenes. */
-    return strVal(me.username).toLowerCase() === 'mrflammenfurz' &&
+    return strVal(me.username).trim().toLowerCase() === 'mrflammenfurz' &&
       (flagTrue(me.is_main_admin) || flagTrue(me.is_admin) || canAdmin(me));
   }
   /* Snapshot 50 (452): Ausgebbar ist nur, was ueber dem Floor liegt.
@@ -2267,6 +2279,10 @@
       '<div class="flv-row"><button class="flv-btn" id="flv-ex-btn" disabled>Tauschen</button></div>';
     var wr = $('#flv-wallet-refresh');
     if (wr) wr.addEventListener('click', function () {
+      /* Snapshot 67 (2165): waehrend eines Tauschs kein Neuzeichnen
+         der Wallet - sonst bleibt der neue Tausch-Knopf nach einem
+         Fehler gesperrt stehen. */
+      if (walletState.exchanging) return;
       wr.disabled = true; loadWallet(); refreshAcc('flv-tx-acc');
     });
     var dir = $('#flv-ex-dir'), amt = $('#flv-ex-amount');
@@ -2346,6 +2362,15 @@
       preview();
     });
     if (keepAmt) preview(true); /* Vorschau zum erhaltenen Betrag zeigen */
+    /* Snapshot 67 (2165): wurde die Wallet waehrend eines Tauschs
+       neu gezeichnet (z. B. Shop-Kauf/Admin), bleibt das neue
+       Formular gesperrt, bis der Tausch fertig ist. */
+    if (walletState.exchanging) {
+      dir.disabled = true; amt.disabled = true;
+      if (wr) wr.disabled = true;
+      body.querySelectorAll('[data-ex-quick],#flv-ex-swap')
+        .forEach(function (x) { x.disabled = true; });
+    }
     $('#flv-ex-btn').addEventListener('click', function (ev) {
       var n = /^\d+$/.test(amt.value.trim()) ? Number(amt.value.trim()) : NaN, got = preview(true);
       if (got == null) return toast('Bitte einen gültigen Betrag eingeben.');
@@ -2390,10 +2415,23 @@
         })
         .catch(function (e) {
           walletState.exchanging = false;
+          /* Snapshot 67 (2166): Konflikt/ungueltiger Key ist tot -
+             mit demselben Key wuerde jeder Retry wieder scheitern,
+             naechster Versuch bekommt einen neuen Key. Bei Netz-/
+             Guthaben-Fehlern bleibt der Key (duplicate-sicher). */
+          if (e.code === 'idempotency_conflict' ||
+              e.code === 'idempotency_key_invalid') {
+            walletState.exchangeKey = null; walletState.exchangeSig = '';
+          }
           dir.disabled = false; amt.disabled = false;
           body.querySelectorAll('[data-ex-quick],#flv-ex-swap')
             .forEach(function (x) { x.disabled = false; });
           preview(true);
+          /* 2165: Formular wurde parallel neu gezeichnet -> das
+             aktuelle Formular entsperren statt des abgetrennten. */
+          if (!document.contains(amt) && walletState.wallet) {
+            renderWallet(walletState.wallet);
+          }
           toast(e.message); /* Guthaben-Anzeige bleibt unverändert */
         });
     });
@@ -2983,7 +3021,10 @@
                Katalog/Guthaben ehrlich neu laden. */
             if (!walletEchoOk(r.wallet)) {
               toast('⚠️ Server hat den Kauf nicht bestätigt – bitte Shop/Guthaben neu laden und prüfen.');
-              loadWallet(); loadShop(body); refreshAcc('flv-tx-acc');
+              var curBody1 = document.querySelector(
+                '#flv-shop-acc .flv-acc-body');
+              loadWallet(); loadShop(curBody1 || body);
+              refreshAcc('flv-tx-acc');
               return;
             }
             delete shopState.buyKeys[sig];
@@ -2995,12 +3036,25 @@
                veralteten Besitz zu zeigen (Buchung bleibt Serverstand). */
             /* Snapshot 61 (1566): kaputtes Inventar-Echo loescht
                keinen Besitz - Katalog ehrlich neu laden. */
+            var curBody2 = document.querySelector(
+              '#flv-shop-acc .flv-acc-body');
             if (Array.isArray(r.inventory)) {
-              shopState.catalog.inventory = r.inventory; renderShop(body);
-            } else loadShop(body);
+              shopState.catalog.inventory = r.inventory;
+              renderShop(curBody2 || body);
+            } else loadShop(curBody2 || body);
           })
           .catch(function (e) {
             shopState.buying = false;
+            /* Snapshot 67 (2167): purchase_incomplete/Konflikt -
+               der Key ist serverseitig verbraucht/blockiert, mit
+               ihm ginge dieser Kauf nie wieder. Neuer Versuch =
+               neuer Key (Server bucht den alten nicht erneut).
+               Bei Netz-/Guthaben-Fehlern bleibt der Key. */
+            if (e.code === 'purchase_incomplete' ||
+                e.code === 'idempotency_conflict' ||
+                e.code === 'idempotency_key_invalid') {
+              delete shopState.buyKeys[sig];
+            }
             /* Fehler-Wallet nur zeigen, wenn kein neuerer Stand kam. */
             if (e.data && walletObj(e.data.wallet) &&
                 buyWalletSeq === walletState.seq) {
@@ -3010,7 +3064,12 @@
                Kaufs zeichnet neue (gesperrte) Knoepfe - nach Fehler
                Shop neu zeichnen statt alte, abgetrennte Knoepfe
                freizugeben und die neuen gesperrt zu lassen. */
-            if (shopState.catalog) renderShop(body);
+            /* Snapshot 67 (2167): Profil-Refresh waehrend des Kaufs
+               ersetzt den Shop-Koerper - aktuellen zeichnen, sonst
+               bleiben die neuen Kauf-Knoepfe gesperrt. */
+            var curShopBody = document.querySelector(
+              '#flv-shop-acc .flv-acc-body');
+            if (shopState.catalog) renderShop(curShopBody || body);
             else wasEnabled.forEach(function (x) { x.disabled = false; });
             toast(e.message);
           });
@@ -3831,6 +3890,14 @@
             reload();
           })
           .catch(function (e) {
+            /* Snapshot 67 (2170): toter Adjust-Key (Konflikt/
+               unvollstaendig) wird ersetzt, sonst scheitert jede
+               Wiederholung derselben Aenderung fuer immer. */
+            if (b._adjustSig && (e.code === 'idempotency_conflict' ||
+                e.code === 'adjustment_incomplete' ||
+                e.code === 'idempotency_key_invalid')) {
+              delete adminState.adjustKeys[b._adjustSig];
+            }
             rowWas.forEach(function (x) { x.disabled = false; });
             toast(e.message);
           });
