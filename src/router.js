@@ -114,6 +114,23 @@ export async function handleRequest(request,env){
   try{gate=await suspensionGate(request,env,path);}catch(e){console.error('router gate',e&&e.message);
     return errJson(503,'db_unavailable','Datenbank ist gerade nicht erreichbar. Bitte später erneut versuchen.');}
   if(gate) return gate;
+  // Snapshot 77 (KI8, 3174): youtube/check|saved video_id strikt Text.
+  // moderation.js idOk() testet per Regex - ['dQw4w9WgXcQ'] wurde per
+  // Array->String-Koerzierung akzeptiert und endete beim Binden in
+  // youtube_saved mit 500 statt ehrlich 400. Guard hier im Router
+  // (Defense in Depth, Body nur als Clone lesen, Original bleibt fuer
+  // moderation.js; kaputtes/fehlendes JSON meldet moderation.js selbst).
+  if(request.method.toUpperCase()==='POST'&&(path==='youtube/check'||path==='youtube/saved')){
+    try{
+      const raw=await request.clone().text();
+      if(raw.trim()&&raw.length<=16384){
+        const parsed=JSON.parse(raw);
+        if(parsed&&typeof parsed==='object'&&!Array.isArray(parsed)
+           &&'video_id' in parsed&&typeof parsed.video_id!=='string')
+          return errJson(400,'video_invalid','Kein gültiges YouTube-Video.');
+      }
+    }catch(e){/* moderation.js meldet invalid_json/413 selbst */}
+  }
   let response;
   if(path==='youtube'||path.startsWith('youtube/')||path.startsWith('admin/moderation')||path.startsWith('me/moderation')||path==='moderation/check-text') response=await handleModeration(request,env,path);
   else if(path==='chat-rooms'||path.startsWith('chat-rooms/')) response=await handleChatRooms(request,env,path);

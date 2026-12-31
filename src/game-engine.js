@@ -31,6 +31,21 @@
 // runBots-Kappe 0 gilt auch im Quiz, Host-Finish-Bonus ist nur
 // Wallet-Award (kein Score-Sprung), Quiz-Bot-Plan nie nach Deadline.
 //
+// Snapshot 77 (KI4) Reparaturen: Host-Finish ohne Punkte ist kein
+// Unentschieden mehr (vorher +5 Award fuer alle direkt nach dem
+// Start / bei Mau-Mau+Domino+Vier+Tic-Tac-Toe immer 0:0 = Award-
+// Farming), pending_awards nur noch als echte Kniffel-End-Awards
+// (gefälschter Altbestand mintete +30 je Sitz in jedem Spiel),
+// Mau-Mau ohne Ablage / Domino ohne Haende aus Altbestand dead-
+// lockte Bots+Menschen (ehrlich neu austeilen bzw. Unentschieden),
+// Vier/Tic-Tac-Toe Zug folgt der Stein-/Zeichenzahl (Altbestand
+// liess denselben Spieler zweimal ziehen), Quiz-History/Ergebnisse
+// aus Altbestand werden auf echte Werte gekappt (keine Zukunfts-
+// Runden, keine 99999 Punkte, correct nur bei echter Wahl),
+// message mit Geheimnis (fremde Karte/Stein, Quiz-Antwort vor der
+// Aufloesung) wird generisch ersetzt, gameInit setzt Punkte bei
+// allen 8 Spielen auf 0 (Mensch/Vier/Tic-Tac-Toe erbten sie).
+//
 // Snapshot 73 (KI4) Reparaturen: Bot-Identitaet (user_id/username
 // null) wird auch in normalizeState erzwungen (Altbestand zeigte
 // sonst Fake-Menschen im Ranking), Quiz-Kappe zaehlt die
@@ -897,6 +912,46 @@ function mauNormalize(st) {
   st.discard_pile = clean(st.discard_pile);
   st.deck = clean(st.deck);
   for (const p of st.players) st.scores[p.seat] = Number(st.scores[p.seat] || 0);
+  // Snapshot 77 (KI4): Gestartetes Spiel ohne Ablage dead-lockte
+  // (keine Karte legal, can_draw false, Bot-Zug wurde mit
+  // not_started abgelehnt = 0 Moves fuer immer), alle Haende leer
+  // ebenso (Ziehen/Passen im Kreis ohne Sieger). Ehrlich reparieren:
+  // Startkarte aus dem Stapel, sonst neu austeilen; zu wenige
+  // Karten ueberhaupt = Unentschieden ohne Awards. Lobby bleibt leer.
+  if (!st.game_over && st.players.length >= 2
+    && st.phase !== 'waiting' && st.phase !== 'lobby'
+    && (st.discard_pile.length || st.deck.length
+      || st.players.some((p) => st.hands[p.seat].length))) {
+    const allEmpty = st.players.every((p) => !st.hands[p.seat].length);
+    if (allEmpty || (!st.discard_pile.length && !st.deck.length)) {
+      let pool = mauShuffle([...st.deck, ...st.discard_pile,
+        ...st.players.flatMap((p) => st.hands[p.seat])]);
+      // Karten aus Altbestand verloren: frisches Deck statt
+      // Sackgasse (wie Domino-Neuausteilen / Memory-Neumischen).
+      if (pool.length < st.players.length * MAU_MAU.hand_size + 1) {
+        pool = mauShuffle(mauDeck());
+      }
+      if (pool.length >= st.players.length * MAU_MAU.hand_size + 1) {
+        for (const p of st.players) { st.hands[p.seat] = []; st.scores[p.seat] = 0; }
+        for (let i = 0; i < MAU_MAU.hand_size; i++) {
+          for (const p of st.players) st.hands[p.seat].push(pool.pop());
+        }
+        st.discard_pile = [pool.pop()];
+        st.deck = pool;
+        st.turn = Math.max(0, st.players.findIndex((p) => !p.left));
+        st.after_draw = false; st.drawn_card = null; st.pending_draw = 0;
+        st.move_count = 0; st.last_move = null;
+        st.message = '🃏 Mau-Mau wurde ehrlich neu ausgeteilt – Karte legen oder ziehen';
+      } else {
+        st.game_over = true; st.winner_seat = null; st.draw = true;
+        st.tied_seats = st.players.filter((p) => !p.left).map((p) => p.seat);
+        st.message = '🤝 Unentschieden – zu wenige Karten übrig.';
+      }
+    } else if (!st.discard_pile.length) {
+      st.discard_pile = [st.deck.pop()]; // Startkarte offen, ohne Sonderwirkung
+      st.pending_draw = 0;
+    }
+  }
   st.turn = Number.isInteger(st.turn) && st.turn >= 0 && st.turn < Math.max(1, st.players.length)
     ? st.turn : 0;
   if (!st.game_over && st.players[st.turn]?.left && st.players.some((p) => !p.left)) {
@@ -1188,6 +1243,36 @@ function dominoNormalize(st) {
   for (const p of st.players) st.hands[p.seat] = clean(rawHands[p.seat]);
   st.boneyard = [...dropped, ...clean(st.boneyard)];
   for (const p of st.players) st.scores[p.seat] = Number(st.scores[p.seat] || 0);
+  // Snapshot 77 (KI4): Gestartetes Spiel mit leeren Haenden dead-
+  // lockte (gamePlay not_started, Bot null = 0 Moves fuer immer);
+  // leere Hand bei leerer Kette ist kein Sieg (noch kein Stein
+  // gelegt), der leere Sitz waere nach dem ersten Stein faelschlich
+  // Sieger geworden. Leer+Kette = blockiertes Unentschieden ohne
+  // Awards, sonst ehrlich neu austeilen. Lobby bleibt leer.
+  if (!st.game_over && st.players.length >= 2
+    && st.phase !== 'waiting' && st.phase !== 'lobby'
+    && (chain.length || st.boneyard.length
+      || st.players.some((p) => st.hands[p.seat].length))) {
+    const allEmpty = st.players.every((p) => !st.hands[p.seat].length);
+    const someEmpty = st.players.some((p) => !p.left && !st.hands[p.seat].length);
+    if (allEmpty && chain.length) {
+      st.game_over = true; st.blocked = true; st.winner_seat = null;
+      st.draw = true;
+      st.tied_seats = st.players.filter((p) => !p.left).map((p) => p.seat);
+      st.hand_points = Object.fromEntries(st.players.map((p) => [p.seat, 0]));
+      st.message = '🤝 Blockiert – Unentschieden, keine Steine mehr auf den Händen.';
+    } else if (!chain.length && someEmpty) {
+      const set = mauShuffle(dominoSet());
+      const handSize = dominoHandSize(st.players.length) || 5;
+      for (const p of st.players) { st.hands[p.seat] = []; st.scores[p.seat] = 0; }
+      for (let i = 0; i < handSize; i++) {
+        for (const p of st.players) st.hands[p.seat].push(set.pop());
+      }
+      st.boneyard = set;
+      st.move_count = 0; st.consecutive_passes = 0; st.last_move = null;
+      st.message = '🁢 Domino wurde ehrlich neu ausgeteilt – höchster Pasch beginnt';
+    }
+  }
   st.turn = Number.isInteger(st.turn) && st.turn >= 0 && st.turn < Math.max(1, st.players.length)
     ? st.turn : 0;
   st.move_count = Number.isInteger(st.move_count) && st.move_count >= 0 ? Math.min(st.move_count, 100000) : 0;
@@ -1791,16 +1876,28 @@ function quizSanitizeReveal(raw, seats) {
     || typeof raw.question !== 'string') return null;
   const results = (Array.isArray(raw.results) ? raw.results : [])
     .filter((r) => r && seats.has(String(r.seat)))
-    .map((r) => ({ seat: String(r.seat),
-      name: typeof r.name === 'string' ? r.name : null,
-      is_ai: !!r.is_ai, answered: !!r.answered,
-      choice: Number.isInteger(r.choice) && r.choice >= 0
-        && r.choice < QUIZ.options ? r.choice : null,
-      correct: !!r.correct,
-      points: Number.isInteger(r.points) && r.points >= 0 ? r.points : 0,
-      elapsed_ms: Number.isInteger(r.elapsed_ms) ? r.elapsed_ms : null,
-      score: Number.isInteger(r.score) && r.score >= 0 ? r.score : 0 }));
-  return { round: Number.isInteger(raw.round) ? raw.round : 1,
+    .map((r) => {
+      // Snapshot 77 (KI4): Ergebnis-Zeilen aus Altbestand ehrlich
+      // machen - correct nur bei echter Wahl der richtigen Antwort,
+      // Punkte nur dann und hoechstens das Quiz-Maximum, keine
+      // 99999-Fake-Punkte/-Scores in der View.
+      const answered = !!r.answered && Number.isInteger(r.choice)
+        && r.choice >= 0 && r.choice < QUIZ.options;
+      const correct = answered && r.choice === raw.correct_index;
+      return { seat: String(r.seat),
+        name: typeof r.name === 'string' ? r.name.slice(0, 80) : null,
+        is_ai: !!r.is_ai, answered,
+        choice: answered ? r.choice : null,
+        correct,
+        points: correct && Number.isInteger(r.points)
+          ? Math.max(0, Math.min(QUIZ.max_points, r.points)) : 0,
+        elapsed_ms: answered && Number.isInteger(r.elapsed_ms)
+          ? Math.max(0, Math.min(QUIZ.time_limit_ms, r.elapsed_ms)) : null,
+        score: Number.isInteger(r.score)
+          ? Math.max(0, Math.min(QUIZ.rounds * QUIZ.max_points, r.score)) : 0 };
+    });
+  return { round: Number.isInteger(raw.round)
+      ? Math.max(1, Math.min(QUIZ.rounds, raw.round)) : 1,
     total_rounds: QUIZ.rounds, question: raw.question,
     category: typeof raw.category === 'string' ? raw.category : null,
     difficulty: typeof raw.difficulty === 'string' ? raw.difficulty : null,
@@ -1833,6 +1930,20 @@ function quizNormalize(st) {
   st.history = (Array.isArray(st.history) ? st.history : [])
     .map((h) => quizSanitizeReveal(h, seats)).filter(Boolean)
     .slice(-QUIZ.rounds);
+  // Snapshot 77 (KI4): Keine Aufloesungen aus Zukunfts-Runden in
+  // der View (Altbestand in reveal/ended zeigte Runde 9 bei Runde
+  // 2, in question war das schon Snapshot 70) und je Runde nur
+  // eine History-Zeile (letzte gewinnt).
+  {
+    const maxRound = st.phase === 'question' ? st.round - 1 : st.round;
+    const byRound = new Map();
+    for (const h of st.history) if (h.round <= maxRound) byRound.set(h.round, h);
+    st.history = [...byRound.values()].sort((a, b) => a.round - b.round);
+    if (st.last_reveal && st.phase !== 'question'
+      && quizSanitizeReveal(st.last_reveal, seats)?.round > st.round) {
+      st.last_reveal = null;
+    }
+  }
   st.last_reveal = quizSanitizeReveal(st.last_reveal, seats)
     || st.history[st.history.length - 1] || null;
   st.quiz_used = (Array.isArray(st.quiz_used) ? st.quiz_used : [])
@@ -2181,6 +2292,13 @@ export function normalizeState(st) {
     vierNormalizeBoard(st);
     st.turn = Number.isInteger(st.turn) && st.turn >= 0 && st.turn < Math.max(1, Math.min(2, st.players.length))
       ? st.turn : st.move_count % 2;
+    // Snapshot 77 (KI4): Rot beginnt und es wird abwechselnd gelegt,
+    // der Zug folgt also der Steinzahl - Altbestand mit falschem
+    // turn liess denselben Spieler zweimal ziehen / Gelb beginnen.
+    if (!st.game_over && st.players.length >= 2
+      && !st.players[0].left && !st.players[1].left) {
+      st.turn = st.move_count % 2;
+    }
     // Wer gegangen ist, blockiert den Zug nicht (Live): Gegner zieht weiter.
     if (!st.game_over && st.players[st.turn]?.left && st.players[1 - st.turn] && !st.players[1 - st.turn].left) {
       st.turn = 1 - st.turn;
@@ -2215,6 +2333,12 @@ export function normalizeState(st) {
     tttNormalizeBoard(st);
     st.turn = Number.isInteger(st.turn) && st.turn >= 0 && st.turn < Math.max(1, Math.min(2, st.players.length))
       ? st.turn : st.move_count % 2;
+    // Snapshot 77 (KI4): X beginnt, abwechselnd - Zug aus der
+    // Zeichenzahl, nicht aus vertrautem Altbestand-turn (s. Vier).
+    if (!st.game_over && st.players.length >= 2
+      && !st.players[0].left && !st.players[1].left) {
+      st.turn = st.move_count % 2;
+    }
     if (!st.game_over && st.players[st.turn]?.left && st.players[1 - st.turn] && !st.players[1 - st.turn].left) {
       st.turn = 1 - st.turn; // gegangen: Gegner zieht weiter (Live)
     }
@@ -2269,7 +2393,24 @@ export function normalizeState(st) {
     }
     st.draw = !!st.draw && !!st.game_over && !st.winner_seat;
     if (st.game_over) { st.phase = 'ended'; st.can_roll = false; st.can_score = false; }
+    // Snapshot 77 (KI4): pending_awards ist nur der echte Kniffel-
+    // End-Award (volle Bloecke der Aktiven, +30 Sieger / je +5 bei
+    // Gleichstand). Gefaelschter Altbestand wurde sonst 1:1 als
+    // Wallet-Award ausgeliefert; ehrlich auf den echten Wert
+    // setzen bzw. loeschen. Ausgelieferte Awards (pending weg)
+    // werden hier nie neu erzeugt.
+    if (Array.isArray(st.pending_awards) && st.pending_awards.length) {
+      const act = st.players.filter((p) => !p.left);
+      if (st.game_over && act.length
+        && act.every((p) => st.totals[p.seat].filled >= KNIFFEL.rounds)) {
+        const best = Math.max(...act.map((p) => st.totals[p.seat].total));
+        const top = act.filter((p) => st.totals[p.seat].total === best);
+        st.pending_awards = top.length === 1
+          ? [[top[0].seat, 30, true]] : top.map((p) => [p.seat, 5, false]);
+      } else delete st.pending_awards;
+    }
   }
+  if (!isKniffel(st)) delete st.pending_awards; // Snapshot 77: nur Kniffel
   if (isMau(st)) mauNormalize(st);
   if (isDomino(st)) dominoNormalize(st);
   if (isMemory(st)) memoryNormalize(st);
@@ -2340,7 +2481,45 @@ export function normalizeState(st) {
       if (isMemory(st)) memorySync(st);
     }
   }
+  scrubMessage(st); // Snapshot 77 (KI4): kein Geheimnis in der Meldung
   return st;
+}
+// Snapshot 77 (KI4): message steht in jeder View inkl. Zuschauer.
+// Engine-Meldungen sind oeffentlich, aber Altbestand konnte ein
+// Geheimnis hineinschreiben (fremde Mau-Karte/Domino-Stein als ID
+// oder Label, Quiz-Antwort vor der Aufloesung, Memory-Motiv einer
+// verdeckten Karte) - dann generisch ersetzen statt leaken.
+function scrubMessage(st) {
+  if (!st.message) return;
+  const msg = st.message;
+  if (isMau(st)) {
+    const open = new Set(st.discard_pile || []);
+    const secret = [...Object.values(st.hands || {}).flat(), ...(st.deck || [])]
+      .filter((c) => !open.has(c));
+    if (secret.some((c) => msg.includes(c) || msg.includes(mauCardLabel(c)))) {
+      st.message = '🃏 Mau-Mau läuft – Karte legen oder ziehen';
+    }
+  } else if (isDomino(st)) {
+    const open = new Set((st.chain || []).map((e) => e.tile));
+    const secret = [...Object.values(st.hands || {}).flat(), ...(st.boneyard || [])]
+      .filter((t) => !open.has(t));
+    if (secret.some((t) => msg.includes(t) || msg.includes(dominoTileLabel(t)))) {
+      st.message = '🁢 Domino läuft – Stein anlegen, ziehen oder passen';
+    }
+  } else if (isMemory(st) && Array.isArray(st.memory_cards)) {
+    const pub = new Set();
+    for (const i of st.flipped || []) pub.add(st.memory_cards[i]);
+    for (const pair of st.matched_pairs || []) pub.add(pair.symbol);
+    for (const c of st.last_reveal?.cards || []) pub.add(c.symbol);
+    if (MEMORY_SYMBOLS.some((sym) => !pub.has(sym) && msg.includes(sym))) {
+      st.message = '🧠 Memory läuft – zwei gleiche Karten finden';
+    }
+  } else if (isQuiz(st) && st.phase === 'question' && st.quiz_secret && st.question) {
+    const answer = st.question.options?.[st.quiz_secret.correct_index];
+    if ((answer && msg.includes(answer)) || msg.includes('Richtige Antwort')) {
+      st.message = `❓ Runde ${st.round} von ${QUIZ.rounds} – schnell antworten gibt mehr Punkte!`;
+    }
+  }
 }
 export function parseState(raw) {
   try { return normalizeState(JSON.parse(raw)); } catch { return { players: [], scores: {} }; }
@@ -2375,7 +2554,10 @@ export function gameInit(st) {
     return st;
   }
   st.disabled = false; st.game_over = false; st.draw = false;
-  st.players.forEach((p) => { st.scores[p.seat] = Number(st.scores[p.seat] || 0); });
+  // Snapshot 77 (KI4): Neues Spiel = Punkte 0 bei allen 8 Spielen
+  // (Mensch/Vier/Tic-Tac-Toe erbten Alt-Punkte, Host-Finish direkt
+  // nach dem Start erklaerte dann den Alt-Sieger erneut).
+  st.players.forEach((p) => { st.scores[p.seat] = 0; });
   if (!isMau(st)) { // Karten-Geheimnisse anderer Spiele nie mitschleppen
     if (!isDomino(st)) delete st.hands;
     delete st.deck; delete st.discard_pile; delete st.drawn_card;
@@ -2692,14 +2874,18 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
       const sortedQ = (contendersQ.length ? contendersQ : st.players)
         .map((pl) => [pl.seat, Number(st.scores[pl.seat] || 0)])
         .sort((a, b) => b[1] - a[1]);
-      const tieQ = sortedQ.length > 1 && sortedQ[0][1] === sortedQ[1][1];
-      st.winner_seat = sortedQ[0] && !tieQ ? sortedQ[0][0] : null;
+      // Snapshot 77 (KI4): 0:0 ist kein Unentschieden (Award-
+      // Farming per Start+Finish), erst echte Punkte zaehlen.
+      const tieQ = sortedQ.length > 1 && sortedQ[0][1] > 0
+        && sortedQ[0][1] === sortedQ[1][1];
+      st.winner_seat = sortedQ[0] && sortedQ[0][1] > 0 && !tieQ ? sortedQ[0][0] : null;
       st.draw = !!tieQ;
       st.tied_seats = tieQ
         ? sortedQ.filter((x) => x[1] === sortedQ[0][1]).map((x) => x[0]) : [];
       st.message = st.winner_seat
         ? `🏆 ${playerName(st.players.find((pl) => pl.seat === st.winner_seat))} gewinnt das Quiz mit ${sortedQ[0][1]} Punkten`
-        : 'Quiz beendet';
+        : (tieQ ? '🤝 Unentschieden beim Quiz – Spiel beendet'
+          : 'Quiz beendet – noch keine Punkte, kein Sieger');
       if (st.winner_seat) awards.push([st.winner_seat, 5, true]);
       else if (tieQ) for (const seatId of st.tied_seats) awards.push([seatId, 5, false]);
       st.game_over = true; st.phase = 'ended'; st.reveal_until = null;
@@ -2710,13 +2896,18 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
     const contenders = st.players.filter((p) => !p.left);
     const sorted = (contenders.length ? contenders : st.players)
       .map((p) => [p.seat, Number(st.scores[p.seat] || 0)]).sort((a, b) => b[1] - a[1]);
-    const tie = sorted.length > 1 && sorted[0][1] === sorted[1][1];
-    st.winner_seat = sorted[0] && !tie ? sorted[0][0] : null;
+    // Snapshot 77 (KI4): 0:0 ist kein Unentschieden - bei Mau-Mau/
+    // Domino/Vier/Tic-Tac-Toe steht es bis zum echten Ende immer
+    // 0:0, Host-Finish gab sonst allen +5 fuers Nichtspielen.
+    const tie = sorted.length > 1 && sorted[0][1] > 0
+      && sorted[0][1] === sorted[1][1];
+    st.winner_seat = sorted[0] && sorted[0][1] > 0 && !tie ? sorted[0][0] : null;
     st.draw = !!tie;
     st.tied_seats = tie ? sorted.filter((x) => x[1] === sorted[0][1]).map((x) => x[0]) : [];
     st.message = st.winner_seat
       ? `🏆 ${playerName(st.players.find((p) => p.seat === st.winner_seat))} gewinnt mit ${sorted[0][1]} Punkten`
-      : (tie ? '🤝 Unentschieden – Spiel beendet' : 'Spiel beendet');
+      : (tie ? '🤝 Unentschieden – Spiel beendet'
+        : 'Spiel beendet – noch keine Punkte, kein Sieger');
     // Snapshot 70 (KI4): Host-Bonus ist nur Wallet-Award, kein
     // Spielstand - vorher stand der Sieger mit +5 im Score, aber
     // Nachricht/Unentschieden/Quiz ohne, Ranking widersprach sich.

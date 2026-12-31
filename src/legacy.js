@@ -549,7 +549,7 @@ function safeVideoUrl(v){
   if(isSafeMediaPath(v))return v;
   if(typeof v!=='string'||v.length>500)return null;
   try{const u=new URL(v);
-    return u.protocol==='https:'&&!u.username&&!u.password&&isPublicLinkHostname(u.hostname)?u.href:null;
+    return u.protocol==='https:'&&u.port!=='0'&&!u.username&&!u.password&&isPublicLinkHostname(u.hostname)?u.href:null; // Snapshot 77 (KI8, 3175): Port 0 kein Ziel
   }catch(e){return null}
 }
 function safeThumbnailUrl(v){return isSafeMediaPath(v)?v:null}
@@ -574,7 +574,7 @@ function parseStoredProfileLinks(v){
       const raw=item&&typeof item==='object'?item.url:null;
       if(typeof raw!=='string'||raw.length>300)continue;
       let u;try{u=new URL(raw)}catch(e){continue}
-      if(u.protocol!=='https:'||u.username||u.password||!isPublicLinkHostname(u.hostname)||seen.has(u.href))continue;
+      if(u.protocol!=='https:'||u.port==='0'||u.username||u.password||!isPublicLinkHostname(u.hostname)||seen.has(u.href))continue; // Snapshot 77 (KI8, 3175)
       seen.add(u.href);
       const label=cleanText(typeof item.label==='string'?item.label:'',40).replace(/\s+/g,' ')||u.hostname.replace(/^www\./,'');
       if(!BIDI_OR_INVISIBLE.test(label))out.push({label,url:u.href});
@@ -2233,6 +2233,10 @@ function shopItemView(item){
 }
 async function handleShopPurchase(request,env,user){
  const body=await safeBody(request);
+ // Snapshot 77 (KI8, 3174/3177): explizite Menge != 1 nicht still als
+ // Einzelkauf buchen (quantity:5/'5' kaufte 1x und meldete ok).
+ // Frontend sendet keine Menge; quantity:1 bleibt erlaubt.
+ if(body.quantity!==undefined&&body.quantity!==1)return json({ok:false,code:'shop_quantity_invalid',error:'Artikel werden einzeln gekauft. Es wurde nichts abgebucht.'},400);
  if(typeof body.item_id!=='string')return json({ok:false,code:'shop_item_invalid',error:'Ungültiger Artikel.'},400); // Snapshot 74 (KI8, 2879)
  const item=SHOP_CATALOG.find(x=>x.id===body.item_id);
  const currency=body.pay_currency;
@@ -3633,6 +3637,9 @@ async function handleLive(request,env,url,path){
   // senden, Block = 404. Ausserhalb (gifts/send) bleibt es 403/404.
   // Snapshot 75 (KI8, 2974): gift_name/idempotency_key strikt Text -
   // ['Rose']/['key'] buchten echt ab.
+  // Snapshot 77 (KI8, 3174/3177): explizites count != 1 nicht still als
+  // 1 Geschenk buchen (count:99 sandte 1 Rose und meldete ok).
+  if(body.count!==undefined&&body.count!==1)return json({ok:false,code:'gift_count_invalid',error:'Geschenke werden einzeln gesendet. Es wurde nichts abgebucht.'},400);
   const giftName=typeof body.gift_name==='string'?body.gift_name:typeof body.gift==='string'?body.gift:'';
   const price=Object.prototype.hasOwnProperty.call(LIVE_GIFT_PRICES,giftName)?LIVE_GIFT_PRICES[giftName]:undefined;
   const idem=typeof body.idempotency_key==='string'?body.idempotency_key.slice(0,100):'';

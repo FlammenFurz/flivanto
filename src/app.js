@@ -446,7 +446,7 @@ function parseProfileLinks(jsonText) {
     if (!item || typeof item !== 'object' || typeof item.url !== 'string') continue;
     let url;
     try { url = new URL(item.url.trim()); } catch { continue; }
-    if (url.protocol !== 'https:' || url.username || url.password || !isPublicLinkHostname(url.hostname)) continue;
+    if (url.protocol !== 'https:' || url.port === '0' || url.username || url.password || !isPublicLinkHostname(url.hostname)) continue; // Snapshot 77 (KI8, 3175): Port 0 auch aus Altbestand nie raus
     if (seen.has(url.href)) continue;
     const label = cleanLinkLabel(item.label, url.hostname);
     if (classifyText(`${label} ${url.href}`, 'profile').action !== 'allow') continue;
@@ -1462,7 +1462,9 @@ async function putProfileLinks(env, user, body) {
     let url;
     try { url = new URL(raw); } catch { return fail(400, 'invalid_link_url', 'Bitte gültige https-Links eingeben.'); }
     if (url.protocol !== 'https:') return fail(400, 'invalid_link_url', 'Nur https-Links sind erlaubt.');
-    if (url.username || url.password || !isPublicLinkHostname(url.hostname)) {
+    // Snapshot 77 (KI8, 3175): Port 0 ist kein gueltiges Ziel (URL-Parser
+    // laesst https://example.com:0/ durch, Browser koennen nicht verbinden).
+    if (url.port === '0' || url.username || url.password || !isPublicLinkHostname(url.hostname)) {
       return fail(400, 'invalid_link_url', 'Bitte gültige öffentliche https-Links ohne Zugangsdaten eingeben (keine lokalen/internen Adressen).');
     }
     if (seen.has(url.href)) continue; // Duplikate still zusammenfuehren
