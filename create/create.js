@@ -650,7 +650,13 @@ async function listDrafts(){show('draftsView');
    bei Hinweis-/Embed-/Dating-Abraeumen bedienbar, leere
    Ergebnis-Ebene nach Sperre ehrlich benannt, Zwischen-
    ablage-Fehler klaut keinen Fokus, YT-Logo wie Home.
-   Regeln unveraendert. */
+   Regeln unveraendert.
+   Snapshot 89 (4381-4390, KI9): geprueft - YT bleibt in
+   Flivanto, keine Vorlagen/Filter/Effekte/Gesichtsfilter
+   (auch keine Reste/Routen/Cache-Hinweise), kein Upload/
+   keine Beispielvideos, kein Text-Kommentar-Senden hier
+   (ausserhalb Live/Spiele nur Sprachnachricht), toter Code
+   entfernt (ytParseStart, openArea). Regeln unveraendert. */
 const YT_CATS=[['🎵 Musik','Musik Hits'],['🔥 Hardtekk','Hardtekk Mix'],['🎮 Gaming','Gaming'],['🔴 Live','Live-Streams'],['😄 Comedy','Comedy'],['🎙 Podcasts','Podcasts'],['📰 Nachrichten','Nachrichten heute'],['🎬 Doku','Dokumentation']];
 let ytCurrent=null,ytShowAll=false,ytSearchSeq=0,ytLoadSeq=0,ytLoadPending=false,ytPlayingId=null,ytPlayingStart=null,ytMiniActive=false,ytMiniPaused=false,ytMiniUnknown=false,ytAckTimer=null,ytMiniTitle='',ytLocalReady=false,ytExplicitJump=null; // 69/70: Ready, Sprung, unbekannter Mini-Zustand
 let ytStopGen=0; // 82 (3644): Stopp/Live seit dem Einfuegen = kein Auto-Start mehr
@@ -1138,7 +1144,6 @@ function ytParseStartInfo(u){
  let raw=h[1];try{raw=decodeURIComponent(h[1])}catch(e){}
  if(ytStartExplicit(raw))explicit=true;
  return{start:ytStartValue(raw),explicit}}
-function ytParseStart(u){return ytParseStartInfo(u).start}
 function ytParseLink(raw,depth){if(!raw||depth>4)return null;
  // Snapshot 58 (1247): aus HTML kopierte Links (&amp;) wieder lesbar.
  // 86 (4091-4093): jede Schreibweise - www./Subdomain vor youtu.be,
@@ -2591,12 +2596,6 @@ $('#downloadBtn').onclick=()=>{if(!state.blob)return toast('Text-Entwurf: nichts
  const a=document.createElement('a');a.href=state.blobUrl;a.download=String(state.fileName||'flivanto').split(/[\\/]/).pop();a.click()};
 $('#backHubBtn').onclick=()=>backOne(()=>show('hubView'));$('#draftsBtn').onclick=listDrafts;
 $('#draftsBackBtn').onclick=()=>backOne(()=>show('hubView')); // 71 (2543): genau eine Ebene zurueck
-/* Untere Symbolleiste (Hats): Home/Live/YT/Chat/Profil, jedes ein
-   eigener Button. Shell-Navigation integriert der Koordinator ueber
-   die flivanto:open-*-Events; standalone geht es direkt weiter. */
-function openArea(name,path){stopCamera(true); // 57: Bereichswechsel allein stoppt YT nicht
- const ev='flivanto:open-'+name;document.dispatchEvent(new CustomEvent(ev));
- if(parent!==window)parent.postMessage(ev,location.origin);else location.href=path}
 ytInit();
 window.FlivantoCreate={startCamera,stopCamera,show,
  back:{one:backOne,idx:()=>backIdx,stack:()=>backStack.map(d=>({...d})),view:()=>currentView},
