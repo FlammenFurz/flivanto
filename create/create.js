@@ -60,6 +60,7 @@ const faceCtrl=window.FlivantoFaceFilters?window.FlivantoFaceFilters.create({
  onChange:(id,f)=>toast(id==='none'?'Gesichtsfilter aus.':'Gesichtsfilter: '+f.name)
 }):null;
 if(faceCtrl){faceCtrl.buildPicker($('#faceFilterPickerHub'));faceCtrl.buildPicker($('#faceFilterPickerCam'))}
+else $('#faceBtn').hidden=true; // ohne Modul kein toter Knopf
 $('#faceBtn').onclick=()=>{const el=$('#faceFilterPickerCam');el.hidden=!el.hidden;
  $('#faceBtn').classList.toggle('active',!el.hidden);
  $('#faceBtn').setAttribute('aria-expanded',String(!el.hidden));
@@ -266,7 +267,7 @@ async function listDrafts(){show('draftsView');
    Ohne YOUTUBE_API_KEY ehrliche Meldung im Hinweis-Bereich, Link
    einfuegen und Merken geht trotzdem. Keine erfundenen Zahlen. */
 const YT_CATS=[['🎵 Musik','Musik Hits'],['🔥 Hardtekk','Hardtekk Mix'],['🎮 Gaming','Gaming'],['🔴 Live','Live-Streams'],['😄 Comedy','Comedy'],['🎙 Podcasts','Podcasts'],['📰 Nachrichten','Nachrichten heute'],['🎬 Doku','Dokumentation']];
-let ytCurrent=null,ytShowAll=false,ytSearchSeq=0,ytLoadSeq=0;
+let ytCurrent=null,ytShowAll=false,ytSearchSeq=0,ytLoadSeq=0,ytLoadPending=false;
 function ytNotice(msg,kind){const n=$('#ytNotice');if(!n)return;
  if(!msg){n.hidden=true;return}
  n.className='ytNotice'+(kind?' '+kind:'');$('#ytNoticeText').textContent=msg;n.hidden=false}
@@ -275,21 +276,32 @@ function ytParseStart(u){const t=u.searchParams.get('t')||u.searchParams.get('st
  if(m&&(m[1]||m[2]||m[3]))return(+m[1]||0)*3600+(+m[2]||0)*60+(+m[3]||0);
  const h=String(u.hash||'').match(/t=(?:(\d+)h)?(?:(\d+)m)?(\d+)?s?/);
  return h?((+h[1]||0)*3600+(+h[2]||0)*60+(+h[3]||0)):0}
-function ytParseLink(raw){if(!raw)return null;let t=String(raw).trim();if(!t)return null;
+function ytParseLink(raw){if(!raw)return null;const t=String(raw).trim();if(!t)return null;
  if(/^[A-Za-z0-9_-]{11}$/.test(t))return{id:t,start:0};
  // Geteilter Text ("Schau mal: https://youtu.be/...") geht auch.
- const found=t.match(/https?:\/\/[^\s<>"']+/i)||t.match(/(?:www\.|m\.|music\.)?(?:youtube\.com|youtube-nocookie\.com|youtu\.be)\/[^\s<>"']+/i);
- if(found)t=found[0].replace(/[)\].,!?]+$/,'');
- if(/^(www\.|m\.|music\.)?(youtube\.com|youtube-nocookie\.com|youtu\.be)\//i.test(t))t='https://'+t;
- let u;try{u=new URL(t)}catch(e){return null}
- const host=u.hostname.toLowerCase();
+ // Alle Kandidaten pruefen: ein Fremd-Link davor darf den echten
+ // YouTube-Link dahinter nicht verdecken, Fremd-Domains
+ // (youtube.com.evil.com) fallen durch die Host-Pruefung raus.
+ const candidates=[];let m;
+ const urlRe=/https?:\/\/[^\s<>"']+/gi;
+ while((m=urlRe.exec(t)))candidates.push(m[0]);
+ const bareRe=/(?:www\.|m\.|music\.)?(?:youtube\.com|youtube-nocookie\.com|youtu\.be)\/[^\s<>"']+/gi;
+ while((m=bareRe.exec(t)))candidates.push(m[0]);
+ if(!candidates.length)candidates.push(t);
  const idOk=id=>/^[A-Za-z0-9_-]{11}$/.test(id||'')?id:null;
- let id=null;
- if(host==='youtu.be')id=idOk(u.pathname.split('/')[1]);
- else if(/(^|\.)youtube\.com$/.test(host)||/(^|\.)youtube-nocookie\.com$/.test(host)){
-  if(u.pathname==='/watch')id=idOk(u.searchParams.get('v'));
-  else{const m=u.pathname.match(/^\/(shorts|live|embed|v)\/([A-Za-z0-9_-]{11})/);id=m?idOk(m[2]):null}}
- return id?{id,start:ytParseStart(u)}:null}
+ for(let cand of candidates){
+  cand=cand.replace(/[)\].,!?…]+$/,'');
+  if(/^(www\.|m\.|music\.)?(youtube\.com|youtube-nocookie\.com|youtu\.be)\//i.test(cand))cand='https://'+cand;
+  let u;try{u=new URL(cand)}catch(e){continue}
+  const host=u.hostname.toLowerCase();let id=null;
+  if(host==='youtu.be')id=idOk(u.pathname.split('/')[1]);
+  else if(/(^|\.)youtube\.com$/.test(host)||/(^|\.)youtube-nocookie\.com$/.test(host)){
+   if(u.pathname==='/watch')id=idOk(u.searchParams.get('v'));
+   // (?![A-Za-z0-9_-]): 12 Zeichen sind KEIN gueltiges Video -
+   // vorher wurde auf 11 abgeschnitten und ein anderes geladen.
+   else{const mm=u.pathname.match(/^\/(shorts|live|embed|v)\/([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])/);id=mm?idOk(mm[2]):null}}
+  if(id)return{id,start:ytParseStart(u)}}
+ return null}
 function ytIdFromLink(raw){const p=ytParseLink(raw);return p?p.id:null}
 function ytCanonical(id){return 'https://youtu.be/'+id}
 function ytSaved(){try{const l=JSON.parse(localStorage.getItem('flivantoYoutubeSaved')||'[]');
@@ -323,9 +335,10 @@ async function ytCheck(id){let r,j;
   return{ok:false}}
  return{ok:true,title:j.title||'',author:j.author||''}}
 async function ytLoadChecked(id,title,author,play,start){
- const seq=++ytLoadSeq;
+ const seq=++ytLoadSeq;ytLoadPending=true;
  const chk=await ytCheck(id);
- if(seq!==ytLoadSeq)return false; // neueres Video wurde schon gewaehlt
+ if(seq!==ytLoadSeq)return false; // neueres Video/Ansichtwechsel/Hintergrund
+ ytLoadPending=false;
  if(!chk.ok){ytClearStage();return false}
  ytNotice('');ytLoad(id,chk.title||title,chk.author||author,start);
  if(play)ytPlay();return true}
@@ -341,10 +354,20 @@ function ytPlay(){if(!ytCurrent)return toast('Erst einen YouTube-Link einfügen.
  const f=document.createElement('iframe');
  f.src='https://www.youtube-nocookie.com/embed/'+ytCurrent.id+'?rel=0&playsinline=1&autoplay=1'+(ytCurrent.start?'&start='+ytCurrent.start:'');
  f.title=ytCurrent.title||'YouTube-Video';f.loading='lazy';
- f.allow='accelerometer; autoplay; encrypted-media; picture-in-picture; web-share';
+ f.allow='accelerometer; autoplay; encrypted-media; picture-in-picture';
  f.allowFullscreen=true;f.referrerPolicy='strict-origin-when-cross-origin';
  pl.appendChild(f);$('#ytBigPlay').hidden=true;$('#ytStageHint').hidden=true}
-function stopYoutube(){const pl=$('#ytPlayer');if(pl)pl.innerHTML='';
+function stopYoutube(){
+ // Laufende Pruefung/Suche entwerten: sonst startet ein Video
+ // (mit Ton) erst NACH dem Verlassen der Ansicht bzw. im
+ // Hintergrund, und eine spaete Suche stiehlt den Fokus.
+ ytLoadSeq++;ytSearchSeq++;
+ const btn=$('#ytSearchBtn');if(btn)btn.disabled=false;
+ const box=$('#ytResults');
+ if(box&&box.textContent.includes('Suche in Flivanto'))box.innerHTML='';
+ if(ytLoadPending){ytLoadPending=false;
+  ytNotice('Video-Laden abgebrochen. Link steht oben – „Ansehen“ tippen zum erneuten Prüfen.','info')}
+ const pl=$('#ytPlayer');if(pl)pl.innerHTML='';
  if(ytCurrent)ytShowThumb();
  else{const bp=$('#ytBigPlay');if(bp)bp.hidden=true;
   const h=$('#ytStageHint');if(h)h.hidden=false}}
@@ -403,7 +426,7 @@ function ytCard(it,opts){opts=opts||{};
   it.published_at?'vom '+new Date(it.published_at).toLocaleDateString('de-DE'):'',
   opts.saved&&it.at?'gemerkt '+new Date(it.at).toLocaleDateString('de-DE'):''].filter(Boolean).join(' · ');
  const row=document.createElement('div');row.className='ytCardBtns';
- const save=document.createElement('button');
+ const save=document.createElement('button');save.dataset.ytSave=it.id;
  const sync=()=>{const s=ytIsSaved(it.id);save.textContent=s?'♥ Gemerkt':'♥ Merken';
   save.classList.toggle('saved',s);save.setAttribute('aria-pressed',String(s))};
  sync();save.onclick=async()=>{await ytToggleSave(it);sync()};
@@ -425,7 +448,7 @@ function ytRenderRecent(){const box=$('#ytRecent');if(!box)return;const l=ytRece
  box.appendChild(clr)}
 async function ytOpenSearch(q){const t=String(q||'').trim().slice(0,120);
  if(!t)return toast('Erst einen Suchbegriff eingeben.');
- const asLink=/youtube|youtu\.be/i.test(t)?ytParseLink(t):null;
+ const asLink=(/youtube|youtu\.be/i.test(t)||/^[A-Za-z0-9_-]{11}$/.test(t))?ytParseLink(t):null;
  if(asLink){$('#ytLinkInput').value=ytCanonical(asLink.id);$('#ytResults').innerHTML='';
   ytLoadChecked(asLink.id,'','',true,asLink.start);
   $('#youtubeSection').scrollIntoView({behavior:'smooth',block:'start'});return}
@@ -457,16 +480,24 @@ async function ytOpenSearch(q){const t=String(q||'').trim().slice(0,120);
  }catch(e){if(seq===ytSearchSeq){box.innerHTML='';
    ytNotice('Suche gerade nicht möglich (keine Verbindung). Link einfügen und Merken geht weiter.','info')}}
  finally{if(seq===ytSearchSeq)btn.disabled=false}}
+// Alle Merken-Knoepfe (Ergebnisse + Gemerkte) auf denselben Stand:
+// sonst zeigt eine Karte noch "Merken", obwohl schon gemerkt ist,
+// und der Tipp wuerde unerwartet wieder entfernen.
+function ytSyncAllSaveBtns(){$$('[data-yt-save]').forEach(b=>{
+ const s=ytIsSaved(b.dataset.ytSave);
+ b.textContent=s?'♥ Gemerkt':'♥ Merken';
+ b.classList.toggle('saved',s);b.setAttribute('aria-pressed',String(s))})}
 function ytRenderSaved(){const list=ytSaved(),box=$('#ytSavedList');box.innerHTML='';
  const cnt=$('#ytSavedCount');if(cnt)cnt.textContent=list.length?'('+list.length+')':'';
  const all=$('#ytAllBtn');all.hidden=list.length<=4;
  all.textContent=ytShowAll?'Weniger anzeigen ‹':'Alle ansehen ›';
- if(!list.length){box.innerHTML='<p class="hint ytEmpty">Noch keine gemerkten Videos. Link oben einfügen, ansehen und ♥ Merken tippen.</p>';return}
- (ytShowAll?list:list.slice(0,4)).forEach(it=>box.appendChild(ytCard(it,{saved:true})))}
+ if(!list.length){box.innerHTML='<p class="hint ytEmpty">Noch keine gemerkten Videos. Link oben einfügen, ansehen und ♥ Merken tippen.</p>';ytSyncAllSaveBtns();return}
+ (ytShowAll?list:list.slice(0,4)).forEach(it=>box.appendChild(ytCard(it,{saved:true})));
+ ytSyncAllSaveBtns()}
 function ytWatchFromInput(){const p=ytParseLink($('#ytLinkInput').value);
  if(!p)return toast('Das ist kein YouTube-Video-Link. Beispiel: youtu.be/… oder youtube.com/watch?v=…');
  ytLoadChecked(p.id,'','',false,p.start).then(ok=>{
-  if(ok)toast('Video bereit – Tipp auf ▶ zum Abspielen.')})}
+  if(ok)toast('Video bereit – Tipp aufs rote Play-Zeichen zum Abspielen.')})}
 function ytInit(){const cats=$('#ytCats');
  YT_CATS.forEach(([label,q])=>{const b=document.createElement('button');
   b.className='ytPill';b.textContent=label;b.dataset.q=q;
@@ -518,6 +549,8 @@ async function ytSyncSaved(){
     body:JSON.stringify({video_id:x.id})});
    if(r.ok){const j=await r.json().catch(()=>({}));
     server.unshift({id:x.id,title:j.title||x.title||'',author:j.author||x.author||'',at:x.at||new Date().toISOString()})}
+   else if(r.status===409){localOnly.push(x);
+    ytNotice('Merkliste im Konto ist voll (200). Offline gemerktes Video bleibt auf diesem Gerät – bitte erst eins entfernen.','info')}
    else if(r.status!==403)localOnly.push(x); // 403 = moderiert, faellt raus
   }catch(e){localOnly.push(x)}}
  ytStore([...localOnly,...server]);ytRenderSaved();ytSyncSaveBtn()}
