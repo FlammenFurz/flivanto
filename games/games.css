@@ -392,3 +392,37 @@ body{padding-top:calc(18px + env(safe-area-inset-top))}
  .confetti{display:none}
 }
 @media print{.boardctl,.dice-btn{display:none!important}.board3d{transform:none!important;filter:none}}
+
+/* Snapshot 53 (KI4, 731-740): Profilbilder + 3D-Reparaturen */
+.person{display:inline-flex;align-items:center;gap:8px;min-width:0}
+.person.inline{vertical-align:middle}
+.avatar{flex:0 0 auto;width:36px;height:36px;border-radius:50%;overflow:hidden;
+ display:inline-flex;align-items:center;justify-content:center;
+ background:linear-gradient(140deg,#ff2e88,#7b2bff,#2255ff);color:#fff;
+ font-weight:900;font-size:16px;border:2px solid #ffffff55}
+.avatar.sm{width:26px;height:26px;font-size:12px;border-width:1px}
+.avatar img{width:100%;height:100%;object-fit:cover;display:block}
+.avatar.bot{background:linear-gradient(140deg,#3a2b6b,#17102e);border-color:#7b2bff}
+.avatar.system{background:#ffffff1c}
+.chatmsg{display:flex;gap:8px;align-items:flex-start}
+.chatmsg>span{min-width:0}
+.gameranking li{list-style:none}
+.gamewinner.person{display:flex}
+.board-cell.no-anim,.hand-card.no-anim{animation:none}
+.board-cell.matched{outline:3px solid #2ee66b;outline-offset:-3px}
+.board-cell.given{background:#e8dcc8;color:#111;font-weight:900}
+.board-cell.sea{background:#0b3d91}
+.board-cell.shot-hit{background:#ff2e5533}
+.board-cell.shot-miss{background:#0b3d9166}
+.dice-scene{position:relative}
+.dice-scene.unknown .dice-face{color:#a79fd6}
+.dice-scene.kept{outline:3px solid #2ee66b;outline-offset:3px;border-radius:16px}
+.dice-kept{position:absolute;right:-7px;top:-9px;width:22px;height:22px;border-radius:50%;
+ background:#2ee66b;color:#07031a;font-weight:900;display:flex;align-items:center;
+ justify-content:center;font-size:14px;z-index:2}
+@keyframes diceRoll{0%{transform:rotateX(0) rotateY(0) translateY(0)}
+ 35%{transform:rotateX(340deg) rotateY(260deg) translateY(-34px)}
+ 70%{transform:rotateX(610deg) rotateY(520deg) translateY(-8px)}
+ 100%{transform:var(--dice-end,rotateX(720deg) rotateY(720deg)) translateY(0)}}
+@media(max-width:430px){.avatar{width:32px;height:32px}.avatar.sm{width:24px;height:24px}}
+@media print{.avatar{border-color:#999}}
