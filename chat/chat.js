@@ -923,9 +923,12 @@
             var note = el('span', null, 'Bild konnte nicht geladen werden.');
             img.replaceWith(note);
           });
+          img.title = 'Bild groß ansehen (in Flivanto)';
           img.addEventListener('click', function () {
-            window.open(API + '/chat-rooms/' + encodeURIComponent(state.room.id) +
-              '/messages/' + encodeURIComponent(m.id) + '/image', '_blank', 'noopener');
+            /* Snapshot 44: Bild bleibt in der App, kein neuer Tab. */
+            openImageViewer(API + '/chat-rooms/' +
+              encodeURIComponent(state.room.id) + '/messages/' +
+              encodeURIComponent(m.id) + '/image', img.alt);
           });
           // Same-origin: Session-Cookie geht mit, Server prüft Mitgliedschaft.
           img.src = API + '/chat-rooms/' + encodeURIComponent(state.room.id) +
@@ -1218,8 +1221,34 @@
   ['create', 'members', 'action', 'report', 'manage', 'admin', 'dating-profile'].forEach(function (s) {
     $('flvc-' + s + '-close').addEventListener('click', closeSheets);
   });
+  /* Bildansicht in der App (Snapshot 44): Chat- und Dating-Bilder
+     oeffnen hier statt in neuem Tab/externer App. */
+  var imgViewReturnFocus = null;
+  function openImageViewer(src, alt) {
+    var view = $('flvc-imgview'), img = $('flvc-imgview-img');
+    if (!view || !img || !src) return;
+    imgViewReturnFocus = document.activeElement;
+    img.alt = alt || 'Bild';
+    img.src = src;
+    view.hidden = false;
+    $('flvc-imgview-close').focus();
+  }
+  function closeImageViewer() {
+    var view = $('flvc-imgview');
+    if (!view || view.hidden) return false;
+    view.hidden = true;
+    $('flvc-imgview-img').removeAttribute('src');
+    if (imgViewReturnFocus && imgViewReturnFocus.isConnected) {
+      imgViewReturnFocus.focus();
+    }
+    return true;
+  }
+  $('flvc-imgview-close').addEventListener('click', closeImageViewer);
+  $('flvc-imgview').addEventListener('click', function (e) {
+    if (e.target === e.currentTarget) closeImageViewer();
+  });
   document.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape') closeSheets();
+    if (e.key === 'Escape' && !closeImageViewer()) closeSheets();
   });
 
   /* ================= Raum erstellen ================= */
@@ -2619,6 +2648,10 @@
       img.loading = 'lazy';
       img.style.marginTop = '14px';
       img.addEventListener('error', function () { img.remove(); });
+      img.title = 'Foto groß ansehen (in Flivanto)';
+      img.addEventListener('click', function () {
+        openImageViewer(String(photo), img.alt);
+      });
       img.src = String(photo);
       wrap.appendChild(img);
     });

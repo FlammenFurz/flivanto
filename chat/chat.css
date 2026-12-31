@@ -311,3 +311,10 @@ textarea.flvc-input{resize:vertical;line-height:1.45}
  .flvc-swipe-actions{grid-template-columns:1fr 1fr}
  .flvc-swipe-actions .super{grid-column:1/-1}
 }
+
+/* Snapshot 44: Bildansicht in der App statt externem Tab */
+.flvc-imgview{position:fixed;inset:0;z-index:40;background:rgba(2,2,12,.94);
+ display:grid;place-items:center;padding:56px 14px calc(20px + env(safe-area-inset-bottom))}
+.flvc-imgview[hidden]{display:none!important}
+.flvc-imgview img{max-width:100%;max-height:100%;object-fit:contain;border-radius:16px}
+.flvc-imgview-close{position:absolute;top:calc(10px + env(safe-area-inset-top));right:14px}
