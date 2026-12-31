@@ -296,8 +296,14 @@
      Text – Objekte/Arrays/Booleans würden als „[object Object]“
      dedupliziert und als Aktion an die API geschickt. */
   function validId(v) {
-    if (typeof v === 'number') return isFinite(v) ? v : null;
-    if (typeof v === 'string' && v.trim() && v.trim().length <= 64) {
+    /* Snapshot 69 (2357): IDs sind positive Ganzzahlen – -3, 1.5,
+       „0x10“, „__proto__“ oder „012“ sind keine IDs und dürfen
+       nicht an Aktionen/Swipes/Blocklisten gehen oder Dedupe-Maps
+       vergiften. Dezimaler String bleibt gültig (API-Varianten). */
+    if (typeof v === 'number') {
+      return Number.isSafeInteger(v) && v >= 1 ? v : null;
+    }
+    if (typeof v === 'string' && /^[1-9]\d{0,15}$/.test(v.trim())) {
       return v.trim();
     }
     return null;
@@ -1127,7 +1133,7 @@
       var card = el('article', 'flvc-room');
       /* Erstes Zeichen graphem-sicher (Emoji-Raumname nicht zerreißen). */
       var ava = el('div', 'flvc-room-ava',
-        (Array.from(str(room.name).trim())[0] || '#').toUpperCase());
+        (Array.from(cleanDisplayText(room.name, 80))[0] || '#').toUpperCase()); /* 2358 */
       ava.setAttribute('aria-hidden', 'true');
       card.appendChild(ava);
 
@@ -1270,7 +1276,7 @@
         /* Server-Offset zaehlt rohe Zeilen, nicht deduplizierte -
            sonst laedt "Mehr" dieselbe Seite endlos erneut. */
         state.roomsOffset = offset + raw.length;
-        var seenRoom = {};
+        var seenRoom = Object.create(null);
         var mapped = raw.filter(function (r) {
           if (!r || r.id == null || seenRoom[String(r.id)]) return false;
           seenRoom[String(r.id)] = true; return true;
@@ -1294,7 +1300,7 @@
             my_join_request: isTrue(r.my_join_request) });
         });
         if (append) {
-          var known = {};
+          var known = Object.create(null);
           state.rooms.forEach(function (r) { known[String(r.id)] = true; });
           var freshRooms = mapped.filter(function (r) {
             return !known[String(r.id)];
@@ -1543,9 +1549,9 @@
      Blockieren) – eigene Nachrichten bleiben immer. */
   function mergeMessages(list, latest) {
     var changed = false;
-    var byId = {};
+    var byId = Object.create(null);
     state.messages.forEach(function (m) { byId[String(m.id)] = m; });
-    var incoming = {};
+    var incoming = Object.create(null);
     var blockedNow = blockedIdSet();
     list.forEach(function (raw) {
       if (!raw || raw.id == null) return;
@@ -1613,7 +1619,7 @@
     }
     /* Sicherheitsnetz: gleiche ID nie zweimal rendern, auch wenn
        eine Antwort sie doppelt enthielt. */
-    var seenMsg = {};
+    var seenMsg = Object.create(null);
     state.messages = state.messages.filter(function (m) {
       if (seenMsg[String(m.id)]) return false;
       seenMsg[String(m.id)] = true; return true;
@@ -1727,7 +1733,7 @@
       if (!state.room || String(state.room.id) !== String(roomId)) return;
       if (all[1] && Array.isArray(all[1].members)) {
         state.membersError = null;
-        var seenMember = {};
+        var seenMember = Object.create(null);
         state.members = all[1].members.filter(function (m) {
           if (!m || m.user_id == null || seenMember[String(m.user_id)]) return false;
           seenMember[String(m.user_id)] = true; return true;
@@ -1745,7 +1751,7 @@
       }
       if (initial && all[2] && all[2].room) {
         state.room = Object.assign({}, state.room, all[2].room);
-        els.roomName.textContent = str(state.room.name) || 'Chatraum';
+        els.roomName.textContent = cleanDisplayText(state.room.name, 80) || 'Chatraum'; /* 2358 */
       }
       /* Eigene Rolle: aus der Teilnehmerliste; globale Moderation ohne
          Mitgliedschaft (Meldungs-Ansicht) bekommt Moderator-Rechte in
@@ -1927,7 +1933,7 @@
       state.room ? (count(state.room.member_count) || 0) : 0);
     if (total) bits.push(total === 1 ? '1 Teilnehmer' : total + ' Teilnehmer');
     if (state.room && state.room.is_private) bits.push('🔒 Privat');
-    if (state.room && str(state.room.description).trim()) bits.push(str(state.room.description));
+    if (state.room && cleanDisplayText(state.room.description, 200)) bits.push(cleanDisplayText(state.room.description, 200)); /* 2358 */
     els.roomMeta.textContent = bits.join(' · ');
     els.membersOpen.textContent = total ? '👥 ' + total : '👥';
   }
@@ -2711,7 +2717,7 @@
     var list = $('flvc-action-list');
     list.replaceChildren();
     $('flvc-action-title').textContent =
-      ctx.kind === 'room' ? str(state.room && state.room.name) || 'Raum' : ctx.name;
+      ctx.kind === 'room' ? cleanDisplayText(state.room && state.room.name, 80) || 'Raum' : ctx.name;
 
     if (ctx.kind === 'room') {
       list.appendChild(actionButton('👥 Teilnehmer anzeigen', null, false, function () {
@@ -2741,8 +2747,8 @@
             closeSheets();
             confirmAction(toPrivate ? 'Raum privat machen?' : 'Raum öffentlich machen?',
               toPrivate
-                ? '„' + str(state.room.name) + '“ wird privat. Bestehende Mitglieder bleiben im Raum.'
-                : '„' + str(state.room.name) + '“ wird öffentlich, jeder kann beitreten.',
+                ? '„' + cleanDisplayText(state.room.name, 80) + '“ wird privat. Bestehende Mitglieder bleiben im Raum.'
+                : '„' + cleanDisplayText(state.room.name, 80) + '“ wird öffentlich, jeder kann beitreten.',
               toPrivate ? 'Ja, privat' : 'Ja, öffentlich',
               function () { return setVisibility(toPrivate ? 'private' : 'public'); });
           }));
@@ -2750,7 +2756,7 @@
       if (!isOwner()) {
         list.appendChild(actionButton('🚩 Raum melden',
           'Geht an die Flivanto-Moderation / den Admin.', false, function () {
-          openReport({ kind: 'room', userId: null, name: str(state.room.name), messageId: null });
+          openReport({ kind: 'room', userId: null, name: cleanDisplayText(state.room.name, 80), messageId: null });
         }));
       }
       /* Inhaber kann nicht verlassen (nur loeschen), Nicht-Teilnehmer
@@ -2762,7 +2768,7 @@
             : 'Du kannst später wieder beitreten.', false, function () {
             closeSheets();
             confirmAction('Raum verlassen?',
-              'Du verlässt „' + str(state.room.name) + '“. Deine bisherigen Nachrichten bleiben im Raum.',
+              'Du verlässt „' + cleanDisplayText(state.room.name, 80) + '“. Deine bisherigen Nachrichten bleiben im Raum.',
               'Ja, verlassen', leaveRoom);
           }));
       }
@@ -2771,7 +2777,7 @@
           'Der Raum und alle Nachrichten werden endgültig gelöscht.', true, function () {
             closeSheets();
             confirmAction('Raum endgültig löschen?',
-              '„' + str(state.room.name) + '“ und alle Nachrichten darin werden endgültig gelöscht. Das kann nicht rückgängig gemacht werden.',
+              '„' + cleanDisplayText(state.room.name, 80) + '“ und alle Nachrichten darin werden endgültig gelöscht. Das kann nicht rückgängig gemacht werden.',
               'Ja, löschen', deleteRoom);
           }));
       }
@@ -2850,14 +2856,14 @@
           'Die Person wird aus diesem Chatraum entfernt.', true, function () {
           closeSheets();
           confirmAction('Aus dem Raum entfernen?',
-            '„' + ctx.name + '“ wird aus „' + str(state.room.name) + '“ entfernt.',
+            '„' + ctx.name + '“ wird aus „' + cleanDisplayText(state.room.name, 80) + '“ entfernt.',
             'Ja, entfernen', function () { return removeUser(ctx); });
         }));
         list.appendChild(actionButton('⛔ Entfernen und sperren',
           'Die Person kann diesem Raum nicht wieder beitreten.', true, function () {
           closeSheets();
           confirmAction('Entfernen und sperren?',
-            '„' + ctx.name + '“ wird aus „' + str(state.room.name) + '“ entfernt und für diesen Raum gesperrt.',
+            '„' + ctx.name + '“ wird aus „' + cleanDisplayText(state.room.name, 80) + '“ entfernt und für diesen Raum gesperrt.',
             'Ja, sperren', function (reason) { return removeUser(ctx, true, reason); },
             { reason: true });
         }));
@@ -2895,6 +2901,12 @@
     var reason = $('flvc-report-reason').value;
     var note = $('flvc-report-note').value.trim();
     var errBox = $('flvc-report-error');
+    if (codePointLen(note) > 500) { /* 2360: nicht still kürzen */
+      errBox.textContent = 'Ergänzung: maximal 500 Zeichen.';
+      errBox.hidden = false;
+      $('flvc-report-note').focus();
+      return;
+    }
     if (!reason) {
       errBox.textContent = 'Bitte wähle einen Grund aus.';
       errBox.hidden = false;
@@ -2969,7 +2981,12 @@
     if (!fn) { closeSheets(); return; }
     var reasonInput = $('flvc-confirm-reason');
     var reason = reasonInput && !$('flvc-confirm-reason-wrap').hidden
-      ? Array.from(reasonInput.value.trim()).slice(0, 200).join('') : '';
+      ? reasonInput.value.trim() : '';
+    if (codePointLen(reason) > 200) { /* 2360: nicht still kürzen */
+      toast('Sperrgrund: maximal 200 Zeichen.');
+      if (reasonInput) reasonInput.focus();
+      return;
+    }
     var confirmSheetToken = state.sheetSeq;
     withBusy('confirm', $('flvc-confirm-ok'), 'Bitte warten …', function () {
       return Promise.resolve(fn(reason)).then(function () {
@@ -3094,7 +3111,7 @@
     /* Offene Suchtreffer (Personen/Einladen) dürfen die blockierte
        Person nicht weiter mit Folgen-/Einladen-Knopf zeigen. */
     if (els.peopleSearch &&
-        normalizeSearchQuery(els.peopleSearch.value).length >= 2)
+        codePointLen(normalizeSearchQuery(els.peopleSearch.value)) >= 2)
       refreshPeopleSearch();
     else if (els.peopleResults) els.peopleResults.replaceChildren();
     refreshInviteSearch();
@@ -3235,13 +3252,13 @@
      laden, statt veraltete Folgen-/Einladen-Knöpfe stehen zu lassen. */
   function refreshPeopleSearch() {
     if (els.peopleSearch &&
-        normalizeSearchQuery(els.peopleSearch.value).length >= 2)
+        codePointLen(normalizeSearchQuery(els.peopleSearch.value)) >= 2)
       els.peopleSearch.dispatchEvent(new Event('input'));
   }
   function refreshInviteSearch() {
     if (state.openSheet !== 'manage') return; /* Sheet-Öffnen leert die Suche */
     var s = $('flvc-invite-search');
-    if (s && normalizeSearchQuery(s.value).length >= 2)
+    if (s && codePointLen(normalizeSearchQuery(s.value)) >= 2)
       s.dispatchEvent(new Event('input'));
   }
   function openManage() {
@@ -3263,7 +3280,7 @@
     loadManageLists();
   }
   function dedupeByUserId(list) {
-    var seen = {};
+    var seen = Object.create(null);
     return (Array.isArray(list) ? list : []).filter(function (x) {
       if (!x || x.user_id == null || seen[String(x.user_id)]) return false;
       seen[String(x.user_id)] = true; return true;
@@ -3380,7 +3397,7 @@
             String(state.room.id) !== String(roomId)) return;
         var raw = Array.isArray(data.bans) ? data.bans : [];
         state.bansOffset = offset + raw.length;
-        var known = {};
+        var known = Object.create(null);
         state.bansLoaded.forEach(function (b) { known[String(b.user_id)] = true; });
         var freshBans = dedupeByUserId(raw).filter(function (b) {
           return !known[String(b.user_id)];
@@ -3460,7 +3477,7 @@
     var q = normalizeSearchQuery($('flvc-invite-search').value);
     var box = $('flvc-invite-results');
     var seq = ++state.inviteSeq;
-    if (q.length < 2) {
+    if (codePointLen(q) < 2) { /* 2359 */
       box.replaceChildren(el('p', 'flvc-note', 'Tippe mindestens 2 Zeichen – gesucht wird am Anfang von Name oder Benutzername.'));
       return;
     }
@@ -3493,7 +3510,7 @@
             'Hinweis: Teilnehmer- oder Sperrliste ist nicht vollständig geladen – ob jemand schon dabei oder gesperrt ist, prüft der Server beim Einladen endgültig.'));
         }
         var blockedIds = blockedIdSet();
-        var bannedIds = {};
+        var bannedIds = Object.create(null);
         (state.bansLoaded || []).forEach(function (b) {
           bannedIds[String(b.user_id)] = true;
         });
@@ -3569,7 +3586,7 @@
           if (seq !== state.adminSeq || status !== state.adminReportStatus) return;
           var raw = Array.isArray(data.reports) ? data.reports : [];
           state.adminReportsOffset = offset + raw.length;
-          var known = {};
+          var known = Object.create(null);
           state.adminReports.forEach(function (r) { known[String(r.id)] = true; });
           var freshReports = raw.filter(function (r) {
             /* Snapshot 60: Doppel-ID auch innerhalb derselben
@@ -3643,7 +3660,7 @@
       }
       card.appendChild(el('p', null,
         '🚩 ' + (ownLabel(REASON_LABELS, r.reason) || 'Sonstiges') +
-        ' · Raum „' + (str(r.room && r.room.name).trim() || 'Chatraum') + '“' +
+        ' · Raum „' + (cleanDisplayText(r.room && r.room.name, 80) || 'Chatraum') + '“' +
         (r.room && r.room.visibility === 'private' ? ' (privat)' : '')));
       card.appendChild(el('p', 'meta',
         'Gemeldet von ' + nameOf(r.reporter) +
@@ -3692,7 +3709,7 @@
           var who = nameOf(r.reported_user);
           closeSheets();
           confirmAction('Person für Raum sperren?',
-            '„' + who + '“ wird aus „' + (str(r.room.name).trim() || 'Chatraum') +
+            '„' + who + '“ wird aus „' + (cleanDisplayText(r.room.name, 80) || 'Chatraum') +
             '“ entfernt und kann diesem Raum nicht wieder beitreten. ' +
             'Entsperren geht später über Zugang verwalten → Gesperrte Personen.',
             'Ja, sperren', function (reason) {
@@ -3807,7 +3824,7 @@
   /* Server liefert je Aktivitaets-Typ nur die 30 neuesten; ist ein
      Typ voll, koennen aeltere Ungelesene fehlen (Mindestwert). */
   function activityCapped(items) {
-    var perType = {};
+    var perType = Object.create(null);
     (Array.isArray(items) ? items : []).forEach(function (it) {
       if (it && it.type) perType[it.type] = (perType[it.type] || 0) + 1;
     });
@@ -4232,13 +4249,12 @@
     });
     var seen = {}, list = [];
     raw.forEach(function (b) {
-      var bid = b && (b.id != null ? b.id : b.user_id);
+      var bid = b && validId(b.id != null ? b.id : b.user_id); /* 2357 */
       if (bid == null || seen[String(bid)]) return;
       if (state.myId != null && String(bid) === String(state.myId)) return;
       if (state.unblockedLocal[String(bid)]) return;
       seen[String(bid)] = true;
-      list.push(Object.assign({}, b,
-        { user_id: b.id != null ? b.id : b.user_id }));
+      list.push(Object.assign({}, b, { user_id: bid }));
     });
     Object.keys(seen).forEach(function (id) {
       if (!state.blockedIdsLocal[id]) state.blockedIdsLocal[id] = now;
@@ -4357,12 +4373,13 @@
     }).catch(function (e) { toast(e.message); loadFriends(); });
   }
   function blockedIdSet() {
-    var set = {};
+    var set = Object.create(null); /* 2357: „__proto__“ vergiftet nichts */
     (state.blocks || []).forEach(function (b) {
-      set[String(b.user_id != null ? b.user_id : b.id)] = true;
+      var bid = b && validId(b.user_id != null ? b.user_id : b.id);
+      if (bid != null) set[String(bid)] = true;
     });
     Object.keys(state.blockedIdsLocal || {}).forEach(function (id) {
-      set[id] = true;
+      if (validId(id) != null) set[id] = true;
     });
     return set;
   }
@@ -4370,7 +4387,7 @@
      Raumliste/Badge zählen Ungelesene serverseitig ohne Blockierte,
      ein alter Listenstand stimmt dann nicht mehr. */
   function blockedSetChanged(before, after) {
-    var keys = {};
+    var keys = Object.create(null);
     Object.keys(before || {}).forEach(function (k) { keys[k] = true; });
     Object.keys(after || {}).forEach(function (k) { keys[k] = true; });
     return Object.keys(keys).some(function (k) {
@@ -4542,9 +4559,9 @@
       if (els.peopleSearchClear) {
         els.peopleSearchClear.hidden = !els.peopleSearch.value;
       }
-      if (q.length < 2) {
+      if (codePointLen(q) < 2) { /* 2359: ein Emoji = 1 Zeichen */
         els.peopleResults.replaceChildren();
-        if (q.length === 1) {
+        if (codePointLen(q) === 1) {
           els.peopleResults.appendChild(el('p', 'flvc-note',
             'Mindestens 2 Zeichen eingeben – gesucht werden nur echt registrierte Personen.'));
         }
@@ -4884,7 +4901,7 @@
       v >= 18 && v <= 120) ? v : null;
   }
   function datingCardVisible(card, mode) {
-    if (!card || card.id == null || state.swipedIds[String(card.id)]) return false;
+    if (!card || validId(card.id) == null || state.swipedIds[String(card.id)]) return false; /* 2357 */
     /* Snapshot 47: nie die eigene Karte zeigen (Serverfehler/Altstand
        duerfen kein Selbst-Like anbieten). */
     if (state.myId != null && String(card.id) === String(state.myId)) return false;
@@ -4926,7 +4943,7 @@
       if (hadGateError) renderDating();
       /* Doppelte IDs nur einmal: sonst bliebe nach dem Swipe eine
          zweite Karte derselben Person stehen und liefe in 409. */
-      var seenCard = {};
+      var seenCard = Object.create(null);
       var rawCards = Array.isArray(data.profiles) ? data.profiles
         : Array.isArray(data.people) ? data.people : [];
       /* Snapshot 62: Volle Server-Seite (Entdecken 20/50, Nähe 50),
@@ -5034,7 +5051,7 @@
     head.appendChild(menu);
     wrap.appendChild(head);
 
-    var seenPhoto = {};
+    var seenPhoto = Object.create(null);
     /* Erst gueltige Fotos filtern, dann max. 6 - sonst verdecken
        kaputte/doppelte Eintraege echte Fotos dahinter. */
     /* Snapshot 57: Backend erlaubt als Dating-Foto auch eigene
@@ -5787,7 +5804,7 @@
     return api('/me/activity?type=' + encodeURIComponent(state.activityFilter))
       .then(function (data) {
         if (seq !== state.activitySeq) return;
-        var seenAct = {};
+        var seenAct = Object.create(null);
         state.activity = {
           items: (Array.isArray(data.activity) ? data.activity : [])
             .filter(function (it) {
@@ -6021,7 +6038,7 @@
     }
   }
   function mergeMatchMessages(list) {
-    var byId = {};
+    var byId = Object.create(null);
     state.matchMessages.forEach(function (m) { byId[String(m.id)] = m; });
     var changed = false;
     list.forEach(function (m) {
@@ -6055,7 +6072,7 @@
         changed = true;
       }
     });
-    var seenMatchMsg = {};
+    var seenMatchMsg = Object.create(null);
     state.matchMessages = state.matchMessages.filter(function (m) {
       if (seenMatchMsg[String(m.id)]) return false;
       seenMatchMsg[String(m.id)] = true; return true;
