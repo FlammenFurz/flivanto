@@ -54,7 +54,9 @@ async function ensureCompatOnce(env){
 export async function handleRequest(request,env){
  const errJson=(status,code,error)=>new Response(JSON.stringify({ok:false,code,error}),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer'}});
  try{
-  const path=new URL(request.url).pathname.replace(/^\/api\/?/,'').replace(/\/+$/,'');
+  // Snapshot 49: doppelte Slashes normalisieren (/api//live war 404,
+  // obwohl /api/live geht); Legacy normalisiert seinen Pfad gleich.
+  const path=new URL(request.url).pathname.replace(/^\/api\/?/,'').replace(/\/{2,}/g,'/').replace(/^\/+|\/+$/g,'');
   // Snapshot 48: ohne DB ehrlich 503 statt 500/401-Raten in den
   // Unter-Handlern. Health antwortet selbst ehrlich (db:false, 503).
   if(!env.DB&&path!=='health') return errJson(503,'db_not_configured','Datenbank ist noch nicht verbunden. Bitte später erneut versuchen.');

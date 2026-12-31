@@ -119,6 +119,7 @@ function json(data, status = 200, extraHeaders = {}) {
     'content-type': 'application/json; charset=utf-8',
     'cache-control': 'no-store',
     'x-content-type-options': 'nosniff',
+    'referrer-policy': 'no-referrer',
   });
   for (const [k, v] of Object.entries(extraHeaders)) headers.set(k, v);
   return new Response(JSON.stringify(data), { status, headers });
@@ -240,10 +241,12 @@ function sessionToken(request) {
   // Cookie für die Parent-Domain setzen). Plain-Name nur lokales HTTP-Dev.
   let url;
   try { url = new URL(request.url); } catch (e) { return null; }
-  if (url.protocol === 'https:') return cookieValue(request, SESSION_COOKIE);
-  if (url.protocol === 'http:' && (url.hostname === 'localhost' || url.hostname === '127.0.0.1' || url.hostname === '[::1]'))
-    return cookieValue(request, 'flivanto_session');
-  return null;
+  const token = url.protocol === 'https:' ? cookieValue(request, SESSION_COOKIE)
+    : (url.protocol === 'http:' && (url.hostname === 'localhost' || url.hostname === '127.0.0.1' || url.hostname === '[::1]')
+      ? cookieValue(request, 'flivanto_session') : null);
+  // Snapshot 49: Token-Format wie app.js/legacy pruefen statt
+  // beliebige Cookie-Riesen zu hashen.
+  return token && /^[A-Za-z0-9_-]{20,100}$/.test(token) ? token : null;
 }
 function sessionClearCookie(url) {
   const name = url.protocol === 'https:' ? SESSION_COOKIE : 'flivanto_session';
@@ -273,7 +276,7 @@ async function getSessionUser(request, env) {
       `SELECT u.id,u.username,u.display_name,u.avatar_url,u.is_admin,u.is_banned,
               u.email_verified_at,u.birthdate,u.role,u.is_main_admin,u.deactivated_at,u.suspended_until
          FROM sessions s JOIN users u ON u.id=s.user_id
-        WHERE s.token_hash=? AND s.expires_at>datetime('now')`).bind(tokenHash).first();
+        WHERE s.token_hash=? AND replace(s.expires_at,'T',' ')>datetime('now')`).bind(tokenHash).first();
   } catch (e) {
     // Altbestand ohne role/is_main_admin/deactivated_at-Spalten.
     try {
@@ -281,13 +284,13 @@ async function getSessionUser(request, env) {
         `SELECT u.id,u.username,u.display_name,u.avatar_url,u.is_admin,u.is_banned,
                 u.email_verified_at,u.birthdate,NULL AS role,NULL AS is_main_admin,NULL AS deactivated_at,NULL AS suspended_until
            FROM sessions s JOIN users u ON u.id=s.user_id
-          WHERE s.token_hash=? AND s.expires_at>datetime('now')`).bind(tokenHash).first();
+          WHERE s.token_hash=? AND replace(s.expires_at,'T',' ')>datetime('now')`).bind(tokenHash).first();
     } catch (e2) {
       user = await env.DB.prepare(
         `SELECT u.id,u.username,u.display_name,u.avatar_url,u.is_admin,u.is_banned,
                 u.email_verified_at,NULL AS birthdate,NULL AS role,NULL AS is_main_admin,NULL AS deactivated_at,NULL AS suspended_until
            FROM sessions s JOIN users u ON u.id=s.user_id
-          WHERE s.token_hash=? AND s.expires_at>datetime('now')`).bind(tokenHash).first();
+          WHERE s.token_hash=? AND replace(s.expires_at,'T',' ')>datetime('now')`).bind(tokenHash).first();
     }
   }
   if (!user) return null;
@@ -304,8 +307,11 @@ async function requireAdult(request, env) {
   if (user.is_banned && !isMainAdmin(user)) return { error: fail(403, 'account_banned', 'Dieses Konto ist gesperrt') };
   // Strike-Sperre (1/7/30 Tage) gilt auch in Chatraeumen, nicht nur
   // ueber das Router-Gate - sonst waere die Sperre per Direkt-API offen.
+  // Snapshot 49: suspended_until kann "YYYY-MM-DD HH:MM:SS" sein -
+  // roh gegen ISO verglichen endete die Sperre am Ablauftag um
+  // Mitternacht statt zur echten Uhrzeit (Leerzeichen < 'T').
   if (!isMainAdmin(user) && user.suspended_until &&
-      user.suspended_until > new Date().toISOString())
+      String(user.suspended_until).replace(' ', 'T') > new Date().toISOString())
     return { error: fail(403, 'suspended',
       `🚫 Konto gesperrt bis ${new Date(user.suspended_until).toLocaleString('de-DE')}.`) };
   if (!user.email_verified_at)
@@ -343,8 +349,12 @@ async function readBody(request, maxBytes = MAX_BODY_BYTES) {
   const len = Number(request.headers.get('content-length') || 0);
   if (len > maxBytes) return { error: fail(413, 'body_too_large', 'Anfrage zu groß.') };
   const text = await request.text();
-  if (text.length > maxBytes) return { error: fail(413, 'body_too_large', 'Anfrage zu groß.') };
+  // Snapshot 49: Bytes statt Zeichen (Unicode umging die Kappe) und
+  // ehrlich 415 bei Nicht-JSON wie app.js (leerer Body bleibt ok).
+  if (new TextEncoder().encode(text).length > maxBytes) return { error: fail(413, 'body_too_large', 'Anfrage zu groß.') };
   if (!text) return { body: {} };
+  const ctype = (request.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+  if (ctype !== 'application/json') return { error: fail(415, 'unsupported_media_type', 'Bitte JSON senden.') };
   try {
     const body = JSON.parse(text);
     if (!body || typeof body !== 'object' || Array.isArray(body))
@@ -380,7 +390,8 @@ function validateImage(img) {
     (mime === 'image/webp' && bin.slice(0, 4) === 'RIFF' && bin.slice(8, 12) === 'WEBP');
   if (!magicOk)
     return { error: fail(400, 'invalid_image_type', 'Die Datei ist kein gültiges Bild dieses Typs.') };
-  const width = Number(img.width), height = Number(img.height);
+  const width = typeof img.width === 'number' ? img.width : NaN;
+  const height = typeof img.height === 'number' ? img.height : NaN;
   if (!Number.isInteger(width) || !Number.isInteger(height) ||
       width < 1 || height < 1 || width > 4096 || height > 4096)
     return { error: fail(400, 'invalid_image', 'Ungültige Bildgröße.') };
@@ -388,9 +399,16 @@ function validateImage(img) {
 }
 
 // ---------- Tabellen (idempotent, wie Migration/Schema-Snippet) ----------
-let tablesReady = false;
+let tablesReady = false, tablesPromise = null;
 async function ensureChatRoomTables(env) {
   if (tablesReady) return;
+  // Snapshot 49: parallele Erst-Requests teilen sich einen DDL-Lauf
+  // (wie Router-Compat), Fehler verwirft die Promise = Retry.
+  if (tablesPromise) return tablesPromise;
+  tablesPromise = ensureChatRoomTablesOnce(env).catch(e => { tablesPromise = null; throw e; });
+  return tablesPromise;
+}
+async function ensureChatRoomTablesOnce(env) {
   const stmts = [
     `CREATE TABLE IF NOT EXISTS chat_rooms (
        id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -839,7 +857,7 @@ export async function handleChatRooms(request, env, path) {
       }
       let maxMembers = MAX_MEMBERS_CAP;
       if (body.max_members !== undefined && body.max_members !== null) {
-        maxMembers = Number(body.max_members);
+        maxMembers = typeof body.max_members === 'number' ? body.max_members : NaN;
         if (!Number.isInteger(maxMembers) || maxMembers < MAX_MEMBERS_MIN || maxMembers > MAX_MEMBERS_CAP)
           return fail(400, 'invalid_max_members', `Maximal ${MAX_MEMBERS_CAP} Mitglieder (mindestens ${MAX_MEMBERS_MIN}).`);
       }
@@ -1332,7 +1350,7 @@ export async function handleChatRooms(request, env, path) {
     if (!membership) return fail(403, 'not_member', 'Nur Teilnehmer können den Lesestand setzen.');
     const { body, error } = await readBody(request);
     if (error) return error;
-    const lastRead = Number(body.last_read_message_id);
+    const lastRead = typeof body.last_read_message_id === 'number' ? body.last_read_message_id : NaN;
     if (!Number.isSafeInteger(lastRead) || lastRead < 0)
       return fail(400, 'invalid_last_read', 'Ungültige last_read_message_id.');
     // Nur vorwärts, nie über die neueste Nachricht des Raums hinaus.

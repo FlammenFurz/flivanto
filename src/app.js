@@ -299,15 +299,20 @@ const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', 
 
 async function issueEmailToken(env, user, purpose) {
   const token = randomToken();
-  await run(env, 'DELETE FROM email_tokens WHERE user_id=?1 AND purpose=?2 AND used_at IS NULL', user.id, purpose);
-  await run(env,
+  const res = await run(env,
     'INSERT INTO email_tokens(user_id, purpose, token_hash, expires_at) VALUES(?1,?2,?3,?4)',
     user.id, purpose, await sha256hex(token), addMs(TOKEN_HOURS * 3600e3));
-  return token;
+  return { token, id: res.meta?.last_row_id };
 }
 async function mailTokenLink(env, user, purpose) {
-  const token = await issueEmailToken(env, user, purpose);
-  if (env.DEV_MODE === '1' && !emailConfigured(env)) return token; // local dev: no mail sent
+  // Snapshot 49: alten Link erst nach erfolgreichem Versand entwerten.
+  // Vorher loeschte issueEmailToken ihn sofort - schlug der Versand
+  // fehl, war der alte Link tot und der neue nie angekommen.
+  const { token, id } = await issueEmailToken(env, user, purpose);
+  const dropOthers = () => run(env,
+    'DELETE FROM email_tokens WHERE user_id=?1 AND purpose=?2 AND used_at IS NULL AND id<>?3',
+    user.id, purpose, id);
+  if (env.DEV_MODE === '1' && !emailConfigured(env)) { await dropOthers(); return token; } // local dev: no mail sent
   const origin = (env.APP_ORIGIN || '').replace(/\/$/, '');
   const path = purpose === 'verify' ? '/api/verify-email' : '/api/password-reset/confirm-page';
   const link = `${origin}${path}?token=${encodeURIComponent(token)}`;
@@ -318,8 +323,15 @@ async function mailTokenLink(env, user, purpose) {
     ? 'Bestätige deine E-Mail-Adresse, danach bist du direkt in der App angemeldet:'
     : 'Setze dein Passwort zurück:';
   // No postal address in outgoing mail (owner privacy rule).
-  await sendEmail(env, user.email, subject,
-    `<p>Hallo ${escapeHtml(user.display_name)},</p><p>${text}</p><p><a href="${link}">${link}</a></p><p>Der Link gilt ${TOKEN_HOURS} Stunden.</p>`);
+  try {
+    await sendEmail(env, user.email, subject,
+      `<p>Hallo ${escapeHtml(user.display_name)},</p><p>${text}</p><p><a href="${link}">${link}</a></p><p>Der Link gilt ${TOKEN_HOURS} Stunden.</p>`);
+  } catch (e) {
+    // Neuer Token ist nie angekommen: weg damit, alter Link bleibt.
+    try { await run(env, 'DELETE FROM email_tokens WHERE id=?1', id); } catch { /* egal */ }
+    throw e;
+  }
+  await dropOthers();
   return token;
 }
 
@@ -348,6 +360,9 @@ function csrfOk(req, env) {
   // Mutations need a custom header (simple cross-site forms cannot set it)
   // and, when an Origin is present, it must match APP_ORIGIN / own origin.
   if (req.headers.get('x-flivanto-csrf') !== '1') return false;
+  // Snapshot 49: wie legacy/chatrooms - cross-site Fetch-Metadata
+  // ablehnen, auch wenn ein Origin-Header fehlt/uneindeutig ist.
+  if (req.headers.get('sec-fetch-site') === 'cross-site') return false;
   const origin = req.headers.get('origin');
   if (!origin) return true;
   const allowed = new Set([new URL(req.url).origin]);
@@ -446,6 +461,10 @@ async function consumeEmailToken(env, row) {
 }
 
 async function verifyEmail(env, req, body) {
+  // Snapshot 49: Token-Endpunkte waren ungedrosselt (Token-Raten/
+  // Session-Erzeugung per Direkt-API). Grosszuegig pro IP, echte
+  // Mail-Klicks treffen das nie.
+  if (!(await limitBy(env, req, 'verify-email', '', 30, 3600))) return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.');
   const row = await peekEmailToken(env, body.token, 'verify');
   if (!row) return fail(400, 'invalid_token', 'Link ungültig oder abgelaufen.');
   if (row.is_banned || row.deactivated_at || !adultOk(row.birthdate)) return fail(403, 'not_eligible', 'Konto kann nicht aktiviert werden.');
@@ -490,8 +509,15 @@ async function login(env, req, body) {
   if (!user.email_verified_at) return fail(403, 'email_not_verified', 'Bitte zuerst deine E-Mail-Adresse bestätigen.');
   if (user.is_banned) return fail(403, 'banned', '🚫 Dieses Konto ist dauerhaft gesperrt.');
   if (user.suspended_until && String(user.suspended_until).replace(' ', 'T') > nowIso()) return fail(403, 'suspended', '🚫 Konto gesperrt bis ' + new Date(user.suspended_until).toLocaleString('de-DE') + '.');
-  if (user.deactivated_at) return fail(403, 'deactivated', 'Dieses Konto ist deaktiviert.');
   if (!adultOk(user.birthdate)) return fail(403, 'age_not_eligible', 'Flivanto ist nur ab 18 Jahren.');
+  // Snapshot 49: Deaktivieren verspricht "durch erneute Anmeldung
+  // wieder aktiviert" (legacy createSession tut das), der App-Login
+  // blockierte aber fuer immer. Nach Passwort+allen Checks oben
+  // reaktivieren; Dating bleibt aus, Matches bleiben beendet.
+  if (user.deactivated_at) {
+    await run(env, 'UPDATE users SET deactivated_at=NULL, updated_at=?1 WHERE id=?2', nowIso(), user.id);
+    user.deactivated_at = null;
+  }
   const token = await createSession(env, req, user.id); // multi-device: old sessions stay valid
   return json(200, { ok: true, user: publicUser(user, { self: true }) },
     { 'set-cookie': sessionCookie(req, token, SESSION_DAYS * 86400) });
@@ -507,6 +533,7 @@ async function passwordResetRequest(env, req, body) {
   return generic;
 }
 async function passwordResetConfirm(env, req, body) {
+  if (!(await limitBy(env, req, 'pwreset-confirm', '', 30, 3600))) return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.');
   const password = isStr(body.password) ? body.password : '';
   if (password.length < 8 || password.length > 200) return fail(400, 'weak_password', 'Passwort mindestens 8 Zeichen.');
   const row = await peekEmailToken(env, body.token, 'password_reset');
@@ -837,7 +864,8 @@ async function adminTarget(env, actor, id) {
 export async function handleRequest(req, env) {
   try {
     const url = new URL(req.url);
-    const path = url.pathname.replace(/\/+$/, '') || '/';
+    // Snapshot 49: doppelte Slashes wie Router/Legacy normalisieren.
+    const path = url.pathname.replace(/\/{2,}/g, '/').replace(/\/+$/, '') || '/';
     const method = req.method.toUpperCase();
 
     if (path === '/api/health' && method === 'GET') {

@@ -5,7 +5,7 @@
 // hier, also kein Zyklus.
 import { moderate, ensureModeration } from './moderation.js';
 function responseHeaders(base,extraHeaders={}){const headers=new Headers(base);if(extraHeaders instanceof Headers){for(const [k,v] of extraHeaders.entries())headers.append(k,v)}else{for(const [k,v] of Object.entries(extraHeaders))headers.set(k,v)}return headers}
-function json(data,status=200,extraHeaders={}){return new Response(JSON.stringify(data),{status,headers:responseHeaders({'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'},extraHeaders)})}
+function json(data,status=200,extraHeaders={}){return new Response(JSON.stringify(data),{status,headers:responseHeaders({'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer'},extraHeaders)})}
 function html(body,status=200,extraHeaders={}){return new Response(body,{status,headers:responseHeaders({'content-type':'text/html; charset=utf-8','cache-control':'no-store','referrer-policy':'no-referrer','x-content-type-options':'nosniff'},extraHeaders)})}
 async function sha256(text){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
 function randomToken(){const a=new Uint8Array(32);crypto.getRandomValues(a);return [...a].map(x=>x.toString(16).padStart(2,'0')).join('')}
@@ -30,9 +30,11 @@ function sessionToken(request){
   // Parent-Domain setzen (Session-Fixation). Plain-Name nur noch fuer
   // lokales HTTP-Dev auf localhost, nie in Produktion.
   let url;try{url=new URL(request.url)}catch(e){return null}
-  if(url.protocol==='https:')return cookieValue(request,SESSION_COOKIE);
-  if(url.protocol==='http:'&&isLocalhostUrl(url))return cookieValue(request,'flivanto_session');
-  return null;
+  const token=url.protocol==='https:'?cookieValue(request,SESSION_COOKIE)
+    :(url.protocol==='http:'&&isLocalhostUrl(url)?cookieValue(request,'flivanto_session'):null);
+  // Snapshot 49: echtes Token ist 43 (app.js) oder 64 (legacy) Zeichen
+  // - Riesen-/Fremd-Cookies gar nicht erst hashen (wie app.js).
+  return token&&/^[A-Za-z0-9_-]{20,100}$/.test(token)?token:null;
 }
 async function createSession(env,userId,request){
   // Defense-in-Depth (Runde 21, P1-8): createSession prueft selbst,
@@ -60,8 +62,8 @@ async function getSessionUser(request,env){
   await ensureSessionsTable(env);
   const tokenHash=await sha256(token);
   let user=null;
-  try{user=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.email,u.city,u.is_admin,u.is_banned,u.email_verified_at,u.birthdate,u.role,u.is_main_admin,u.deactivated_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>datetime('now')`).bind(tokenHash).first()}
-  catch(e){try{user=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.email,u.city,u.is_admin,u.is_banned,u.email_verified_at,u.birthdate,NULL AS role,NULL AS is_main_admin,NULL AS deactivated_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>datetime('now')`).bind(tokenHash).first()}catch(e2){user=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.email,u.city,u.is_admin,u.is_banned,u.email_verified_at,NULL AS birthdate,NULL AS role,NULL AS is_main_admin,NULL AS deactivated_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>datetime('now')`).bind(tokenHash).first()}}
+  try{user=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.email,u.city,u.is_admin,u.is_banned,u.email_verified_at,u.birthdate,u.role,u.is_main_admin,u.deactivated_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND replace(s.expires_at,'T',' ')>datetime('now')`).bind(tokenHash).first()}
+  catch(e){try{user=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.email,u.city,u.is_admin,u.is_banned,u.email_verified_at,u.birthdate,NULL AS role,NULL AS is_main_admin,NULL AS deactivated_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND replace(s.expires_at,'T',' ')>datetime('now')`).bind(tokenHash).first()}catch(e2){user=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.email,u.city,u.is_admin,u.is_banned,u.email_verified_at,NULL AS birthdate,NULL AS role,NULL AS is_main_admin,NULL AS deactivated_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND replace(s.expires_at,'T',' ')>datetime('now')`).bind(tokenHash).first()}}
   if(!user)return null;
   if(user.is_banned||!user.email_verified_at||user.deactivated_at)await env.DB.prepare('DELETE FROM sessions WHERE token_hash=?').bind(tokenHash).run();
   else{try{await ensureSearchBuildTables(env);await env.DB.prepare("UPDATE sessions SET last_seen_at=CURRENT_TIMESTAMP WHERE token_hash=? AND (last_seen_at IS NULL OR last_seen_at<=datetime('now','-5 minutes'))").bind(tokenHash).run()}catch(e){}}
@@ -486,7 +488,7 @@ function validateProfilePatch(body,current,requestUrl){
 async function readProfileJson(request){
   // Strikt statt safeBody: kaputtes JSON ist kein leeres Update.
   const text=await request.text();
-  if(text.length>8192)return profileError('body_too_large','Anfrage zu groß. Es wurde nichts gespeichert.',413);
+  if(new TextEncoder().encode(text).length>8192)return profileError('body_too_large','Anfrage zu groß. Es wurde nichts gespeichert.',413);
   try{return {body:JSON.parse(text||'{}')}}
   catch(e){return profileError('body_invalid','Ungültige Daten. Es wurde nichts gespeichert.')}
 }
@@ -520,7 +522,21 @@ function serverCity(request){
   const city=cleanText(raw,80).replace(/\s+/g,' ');
   return city||null;
 }
-async function safeBody(request){try{const b=await request.json();return b&&typeof b==='object'?b:{}}catch(e){return {}}}
+// Snapshot 49: Body war unbegrenzt (request.json() ohne Limit =
+// Speicher-DoS per Direkt-API) und Arrays galten als Body. Kappe in
+// Bytes; ehrliches 413 gibt es im Router-Teil unten per
+// Content-Length, hier faellt Uebergrosses auf {} (Validierung lehnt ab).
+const MAX_BODY_BYTES=262144;
+async function safeBody(request){
+  try{
+    const len=Number(request.headers.get('content-length')||0);
+    if(len>MAX_BODY_BYTES)return {};
+    const text=await request.text();
+    if(!text||new TextEncoder().encode(text).length>MAX_BODY_BYTES)return {};
+    const b=JSON.parse(text);
+    return b&&typeof b==='object'&&!Array.isArray(b)?b:{};
+  }catch(e){return {}}
+}
 async function rateLimit(env,userId,action,limit,windowKind){
   const start=windowKind==='day'?new Date().toISOString().slice(0,10):new Date().toISOString().slice(0,16);
   const row=await env.DB.prepare(`INSERT INTO rate_limit_counters (user_id,action,window_start,count) VALUES (?,?,?,1)
@@ -2152,7 +2168,7 @@ async function adminOverview(env,actor){
     (SELECT COALESCE(SUM(diamonds),0) FROM wallets) AS diamonds_total,
     (SELECT COALESCE(SUM(w.coins),0) FROM wallets w JOIN users u ON u.id=w.user_id WHERE NOT (COALESCE(u.is_main_admin,0)=1 OR (lower(u.username)=? AND (u.is_admin=1 OR u.role IN ('admin','superadmin'))))) AS coins_total_excluding_main_admin,
     (SELECT COALESCE(SUM(w.diamonds),0) FROM wallets w JOIN users u ON u.id=w.user_id WHERE NOT (COALESCE(u.is_main_admin,0)=1 OR (lower(u.username)=? AND (u.is_admin=1 OR u.role IN ('admin','superadmin'))))) AS diamonds_total_excluding_main_admin,
-    (SELECT COUNT(*) FROM sessions WHERE expires_at>datetime('now')) AS sessions_active,
+    (SELECT COUNT(*) FROM sessions WHERE replace(expires_at,'T',' ')>datetime('now')) AS sessions_active,
     (SELECT COUNT(*) FROM users WHERE COALESCE(is_main_admin,0)=1 OR (lower(username)=? AND (is_admin=1 OR role IN ('admin','superadmin')))) AS main_admin_present`).bind(MAIN_ADMIN_USERNAME,MAIN_ADMIN_USERNAME,MAIN_ADMIN_USERNAME).first();
   const stats={};
   for(const [k,v] of Object.entries(row||{}))stats[k]=Number(v||0);
@@ -3081,7 +3097,7 @@ async function handleSearchBuild(request,env,url,path){
  if(request.method==='GET'&&path==='me/sessions'){
   await ensureSessionsTable(env);
   const token=sessionToken(request);const currentHash=token?await sha256(token):'';
-  const rows=await env.DB.prepare(`SELECT id,created_at,expires_at,last_seen_at,user_agent,(token_hash=?) AS is_current FROM sessions WHERE user_id=? AND expires_at>datetime('now') ORDER BY is_current DESC,created_at DESC`).bind(currentHash,me.id).all();
+  const rows=await env.DB.prepare(`SELECT id,created_at,expires_at,last_seen_at,user_agent,(token_hash=?) AS is_current FROM sessions WHERE user_id=? AND replace(expires_at,'T',' ')>datetime('now') ORDER BY is_current DESC,created_at DESC`).bind(currentHash,me.id).all();
   return json({ok:true,sessions:(rows.results||[]).map(s=>({id:s.id,device:deviceLabelFromUa(s.user_agent),created_at:s.created_at,last_seen_at:s.last_seen_at||s.created_at,expires_at:s.expires_at,is_current:!!s.is_current}))});
  }
  if(request.method==='POST'&&path==='me/sessions/revoke'){
@@ -3148,7 +3164,7 @@ async function handleSearchBuild(request,env,url,path){
    inventar:await loadInventory(env,me.id),
    sitzungen:await safe(env.DB.prepare('SELECT id,created_at,expires_at,last_seen_at FROM sessions WHERE user_id=?').bind(me.id).all())
   };
-  return new Response(JSON.stringify(data,null,2),{status:200,headers:{'content-type':'application/json; charset=utf-8','content-disposition':'attachment; filename="flivanto-meine-daten.json"','cache-control':'no-store','x-content-type-options':'nosniff'}});
+  return new Response(JSON.stringify(data,null,2),{status:200,headers:{'content-type':'application/json; charset=utf-8','content-disposition':'attachment; filename="flivanto-meine-daten.json"','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer'}});
  }
  if(request.method==='POST'&&(path==='me/deactivate'||path==='me/delete')){
   const isDelete=path==='me/delete';
@@ -3302,7 +3318,7 @@ async function handleSearchBuild(request,env,url,path){
    const esc=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
    const lines=[['Beleg','Datum','Art','Titel','Details','Coins','Diamanten'].join(';')];
    for(const t of txs)lines.push([t.id||'',t.created_at||'',t.kind_group||t.kind||'',t.title||'',t.detail||'',t.coins_delta||0,t.diamonds_delta||0].map(esc).join(';'));
-   return new Response('\ufeff'+lines.join('\n'),{status:200,headers:{'content-type':'text/csv; charset=utf-8','content-disposition':'attachment; filename="flivanto-transaktionen.csv"','cache-control':'no-store','x-content-type-options':'nosniff'}});
+   return new Response('\ufeff'+lines.join('\n'),{status:200,headers:{'content-type':'text/csv; charset=utf-8','content-disposition':'attachment; filename="flivanto-transaktionen.csv"','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer'}});
   }
   return json({ok:true,filter,transactions:txs,rewards:data.rewards});
  }
@@ -4253,7 +4269,15 @@ async function handleLive(request,env,url,path){
 }
 
 async function handleApiRequest(context){
- const {request,env}=context;const url=new URL(request.url);const path=url.pathname.replace(/^\/api\/?/,'');
+ const {request,env}=context;const url=new URL(request.url);
+ // Snapshot 49: doppelte Slashes/Trailing-Slash wie im Router
+ // normalisieren, sonst 404 fuer /api//live bzw. /api/live/.
+ const path=url.pathname.replace(/^\/api\/?/,'').replace(/\/{2,}/g,'/').replace(/^\/+|\/+$/g,'');
+ // Snapshot 49: ehrlich 413 statt still {} bei Riesen-Body (Apple-
+ // Callback ist ein Formular des Anbieters, kein JSON von uns).
+ if(request.method!=='GET'&&!(request.method==='POST'&&path==='auth/social/callback/apple')
+    &&Number(request.headers.get('content-length')||0)>MAX_BODY_BYTES)
+   return json({ok:false,code:'body_too_large',error:'Anfrage zu groß.'},413);
  // Alte Echtgeld-/Payout-Routen bleiben blockiert. Der neue Shop verkauft
  // nur mit vorhandenem Coins-/Diamanten-Guthaben ueber /shop/purchase;
  // Echtgeld-Aufladung ist bis PayPal/Stripe-Webhooks ehrlich deaktiviert.
