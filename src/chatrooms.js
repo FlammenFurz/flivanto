@@ -140,8 +140,9 @@ async function moderationBlock(env, me, text, source) {
     `🚫 Konto dauerhaft gesperrt: ${cat} sind in Flivanto verboten. Einspruch ist in der App möglich.`);
   if (r.strike) return fail(403, 'strike',
     `🚫 Strike ${r.strike}: Konto gesperrt${r.days ? ` für ${r.days} Tag${r.days > 1 ? 'e' : ''}` : ' dauerhaft'} – 3 Verwarnungen wegen ${cat}. Einspruch ist in der App möglich.`);
-  if (r.warned) return fail(403, 'warning',
-    `⚠️ Verwarnung ${r.warnings}/3: ${cat} sind in Flivanto verboten. Bei 3 Verwarnungen gibt es eine Sperre (1 Tag, dann 7, dann 30, dann dauerhaft).`);
+  if (r.warned) return fail(403, 'warning', r.deduped
+    ? `⚠️ Blockiert: ${cat} sind in Flivanto verboten. Deine Verwarnung ${r.warnings}/3 gilt weiter – bei 3 Verwarnungen gibt es eine Sperre (1 Tag, dann 7, dann 30, dann dauerhaft).`
+    : `⚠️ Verwarnung ${r.warnings}/3: ${cat} sind in Flivanto verboten. Bei 3 Verwarnungen gibt es eine Sperre (1 Tag, dann 7, dann 30, dann dauerhaft).`);
   return fail(403, 'blocked', `🚫 Blockiert: ${cat} sind in Flivanto verboten.`);
 }
 
@@ -1055,6 +1056,8 @@ export async function handleChatRooms(request, env, path) {
     if (membership) return json({ ok: true, already_member: true, room: roomView(room, me.id) });
     if (await isRoomBanned(env, roomId, me.id))
       return fail(403, 'room_banned', 'Du bist in diesem Raum gesperrt.');
+    if (await blockedEither(env, me.id, room.creator_id))
+      return fail(403, 'blocked', 'Beitrittsanfrage nicht möglich: Zwischen dir und dem Ersteller besteht eine Blockierung.');
     const rl = await rateLimit(env, me.id, 'join_request', 10, 60);
     if (rl) return rl;
     const r = await env.DB.prepare(
@@ -1276,10 +1279,12 @@ export async function handleChatRooms(request, env, path) {
         `SELECT im.mime,im.data_base64
            FROM chat_room_messages msg
            JOIN chat_room_message_images im ON im.message_id=msg.id
+           JOIN users su ON su.id=msg.sender_id
           WHERE msg.id=? AND msg.room_id=? AND msg.deleted_at IS NULL
+            AND (${eligibleSql('su')} OR msg.sender_id=?)
             AND NOT EXISTS (SELECT 1 FROM blocks b
                              WHERE b.blocker_id=? AND b.blocked_id=msg.sender_id)`)
-        .bind(messageId, roomId, me.id).first();
+        .bind(messageId, roomId, me.id, me.id).first();
       if (!row) return fail(404, 'image_not_found', 'Bild nicht gefunden');
       let bin;
       try { bin = atob(row.data_base64); } catch (e) {

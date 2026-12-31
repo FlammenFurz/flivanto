@@ -42,6 +42,10 @@ function roleOf(u) {
 const SESSION_DAYS = 30;
 const TOKEN_HOURS = 24;
 const PBKDF2_ITER = 120000;
+// Snapshot 48: Dummy-Hash, damit Login bei unbekanntem Konto dieselbe
+// PBKDF2-Zeit kostet wie bei falschem Passwort (keine Timing-Enumeration).
+const DUMMY_PASSWORD_HASH = `pbkdf2$${PBKDF2_ITER}$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA`;
+const isStr = (v) => typeof v === 'string';
 const MAX_BODY = 32768;
 
 // ---------- small helpers ----------
@@ -146,11 +150,22 @@ async function rateLimit(env, bucket, limit, windowSec) {
     `INSERT INTO rate_limits(bucket, window_start, count) VALUES(?1,?2,1)
      ON CONFLICT(bucket, window_start) DO UPDATE SET count = count + 1`, key, windowStart);
   const row = await first(env, 'SELECT count FROM rate_limits WHERE bucket=?1 AND window_start=?2', key, windowStart);
+  // Snapshot 48: alte Sekunden-Fenster (>2 Tage) weg, sonst waechst die
+  // Tabelle mit jedem IP-/E-Mail-Hash ewig. window_start>1e9 schont die
+  // Minuten-Fenster der Moderation (gleiche Tabelle, andere Einheit).
+  try {
+    await run(env, 'DELETE FROM rate_limits WHERE window_start>?1 AND window_start<?2',
+      1e9, Math.floor(Date.now() / 1000) - 2 * 86400);
+  } catch { /* Aufraeumen darf nie den Request kippen */ }
   return (row?.count ?? 0) <= limit;
 }
-const ipOf = (req) => req.headers.get('cf-connecting-ip') || req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'local';
+// Snapshot 48: X-Forwarded-For ist faelschbar - nur Cloudflares
+// cf-connecting-ip zaehlt, XFF nur lokal im Dev-Modus.
+const ipOf = (env, req) => req.headers.get('cf-connecting-ip')
+  || (env.DEV_MODE === '1' ? req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() : '')
+  || 'local';
 async function limitBy(env, req, name, subject, limit, windowSec) {
-  const h = await sha256hex(`${name}:${ipOf(req)}:${subject}`);
+  const h = await sha256hex(`${name}:${ipOf(env, req)}:${subject}`);
   return rateLimit(env, `${name}:${h}`, limit, windowSec);
 }
 
@@ -172,11 +187,18 @@ function readCookie(req) {
   const raw = req.headers.get('cookie') || '';
   for (const part of raw.split(';')) {
     const [k, ...v] = part.trim().split('=');
-    if (k === wanted) return v.join('=');
+    if (k === wanted) {
+      const token = v.join('=');
+      // Snapshot 48: echtes Token ist 43 Zeichen base64url - alles
+      // andere gar nicht erst hashen/vergleichen.
+      return /^[A-Za-z0-9_-]{20,100}$/.test(token) ? token : null;
+    }
   }
   return null;
 }
 async function createSession(env, req, userId) {
+  // Snapshot 48: abgelaufene Sitzungen des Kontos gleich mit raeumen.
+  try { await run(env, "DELETE FROM sessions WHERE user_id=?1 AND replace(expires_at,' ','T')<=?2", userId, nowIso()); } catch { /* egal */ }
   const token = randomToken();
   await run(env,
     'INSERT INTO sessions(user_id, token_hash, user_agent, expires_at, last_seen_at) VALUES(?1,?2,?3,?4,?5)',
@@ -188,15 +210,22 @@ async function currentUser(env, req) {
   const token = readCookie(req);
   if (!token) return null;
   const row = await first(env,
-    `SELECT u.*, s.id AS session_id, p.account_visibility AS account_visibility,
+    `SELECT u.*, s.id AS session_id, s.last_seen_at AS session_last_seen_at, p.account_visibility AS account_visibility,
             p.show_city AS profile_show_city, p.show_distance AS profile_show_distance
      FROM sessions s JOIN users u ON u.id = s.user_id
      LEFT JOIN profiles p ON p.user_id = u.id
-     WHERE s.token_hash = ?1 AND s.expires_at > ?2`, await sha256hex(token), nowIso());
+     WHERE s.token_hash = ?1 AND replace(s.expires_at,' ','T') > ?2`, await sha256hex(token), nowIso());
   if (!row) return null;
   if (row.is_banned || row.deactivated_at || !row.email_verified_at || !adultOk(row.birthdate)) {
     await run(env, 'DELETE FROM sessions WHERE id=?1', row.session_id);
     return null;
+  }
+  // Snapshot 48: last_seen_at ehrlich fortschreiben (gedrosselt auf
+  // 1x/Stunde), sonst zeigte die Geraete-Liste immer die Anmeldezeit.
+  const seenRaw = String(row.session_last_seen_at || '').replace(' ', 'T');
+  const seenMs = seenRaw ? Date.parse(/(Z|[+-]\d{2}:?\d{2})$/.test(seenRaw) ? seenRaw : seenRaw + 'Z') : 0;
+  if (!seenMs || Date.now() - seenMs > 3600e3) {
+    try { await run(env, 'UPDATE sessions SET last_seen_at=?1 WHERE id=?2', nowIso(), row.session_id); } catch { /* egal */ }
   }
   return row;
 }
@@ -299,8 +328,12 @@ async function readBody(req) {
   const len = Number(req.headers.get('content-length') || 0);
   if (len > MAX_BODY) return { error: fail(413, 'body_too_large', 'Anfrage zu groß.') };
   const text = await req.text();
-  if (text.length > MAX_BODY) return { error: fail(413, 'body_too_large', 'Anfrage zu groß.') };
+  if (enc.encode(text).length > MAX_BODY) return { error: fail(413, 'body_too_large', 'Anfrage zu groß.') };
   if (!text) return { body: {} };
+  // Snapshot 48: Body muss ehrlich JSON sein (leerer Body bleibt ok,
+  // z. B. Logout ohne Payload).
+  const ctype = (req.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+  if (ctype !== 'application/json') return { error: fail(415, 'unsupported_media_type', 'Bitte JSON senden.') };
   try {
     const body = JSON.parse(text);
     // Snapshot 45: null/Array/Zahl sind kein gueltiger Body - ehrlich
@@ -326,12 +359,19 @@ const humanOk = (body) => body.human === true && !body.website; // checkbox + ho
 // ---------- auth ----------
 async function register(env, req, body) {
   if (!humanOk(body)) return fail(403, 'human_required', 'Bitte bestätige: Ich bin kein Roboter.');
+  // Snapshot 48: strikt wie Profil-PATCH - keine Typ-Coercion
+  // ({} wurde "[object Object]", Zahl-Passwort wurde Text) und kein
+  // stilles Abschneiden ueberlanger Namen.
+  if (!isStr(body.username) || !isStr(body.email) || !isStr(body.password)
+      || (body.display_name != null && !isStr(body.display_name)) || !isStr(body.birthdate)) {
+    return fail(400, 'invalid_fields', 'Bitte alle Felder als Text eingeben.');
+  }
   const username = norm(body.username), email = norm(body.email);
-  const displayName = String(body.display_name || body.username || '').trim().slice(0, 50);
-  const password = String(body.password || '');
+  const displayName = (body.display_name || body.username).trim();
+  const password = body.password;
   if (!isUsername(username)) return fail(400, 'invalid_username', 'Benutzername: 3-30 Zeichen, Buchstaben/Zahlen/._-');
   if (!isEmail(email)) return fail(400, 'invalid_email', 'Bitte gültige E-Mail-Adresse eingeben.');
-  if (!displayName) return fail(400, 'invalid_name', 'Bitte Namen eingeben.');
+  if (!displayName || [...displayName].length > 50) return fail(400, 'invalid_name', 'Name: bitte 1 bis 50 Zeichen.');
   if (password.length < 8 || password.length > 200) return fail(400, 'weak_password', 'Passwort mindestens 8 Zeichen.');
   const age = ageFromBirthdate(body.birthdate);
   if (age === null) return fail(400, 'invalid_birthdate', 'Bitte gültiges Geburtsdatum eingeben.');
@@ -384,28 +424,32 @@ body:JSON.stringify({token:${JSON.stringify(token)}})})
 else document.getElementById('s').innerHTML=(d.error||'Link ungültig oder abgelaufen.')+'<br><br><a href="/" style="color:#ff8fbf">Zur Anmeldung – dort kannst du eine neue Bestätigungs-E-Mail anfordern</a>'; })
 .catch(()=>document.getElementById('s').textContent='Fehler. Bitte Link erneut öffnen.');
 </script></body></html>`;
-  return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } });
+  return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'content-security-policy': "frame-ancestors 'none'" } });
 }
 
-async function consumeEmailToken(env, token, purpose) {
+// Snapshot 48: erst ansehen + Berechtigung pruefen, dann verbrauchen -
+// sonst verbrannte ein gesperrtes/deaktiviertes Konto seinen Link und
+// kam nach Entsperrung/Reaktivierung nie mehr rein.
+async function peekEmailToken(env, token, purpose) {
   if (!token || typeof token !== 'string' || token.length > 200) return null;
   const hash = await sha256hex(token);
-  const row = await first(env,
-    `SELECT t.*, u.is_banned, u.birthdate, u.deactivated_at FROM email_tokens t
+  return first(env,
+    `SELECT t.*, u.is_banned, u.birthdate, u.deactivated_at, u.email_verified_at FROM email_tokens t
      JOIN users u ON u.id=t.user_id
-     WHERE t.token_hash=?1 AND t.purpose=?2 AND t.used_at IS NULL AND t.expires_at>?3`,
+     WHERE t.token_hash=?1 AND t.purpose=?2 AND t.used_at IS NULL AND replace(t.expires_at,' ','T')>?3`,
     hash, purpose, nowIso());
-  if (!row) return null;
+}
+async function consumeEmailToken(env, row) {
   // Atomic single use: only the request that flips used_at wins.
   const res = await run(env, 'UPDATE email_tokens SET used_at=?1 WHERE id=?2 AND used_at IS NULL', nowIso(), row.id);
-  if (!res.meta?.changes) return null;
-  return row;
+  return !!res.meta?.changes;
 }
 
 async function verifyEmail(env, req, body) {
-  const row = await consumeEmailToken(env, body.token, 'verify');
+  const row = await peekEmailToken(env, body.token, 'verify');
   if (!row) return fail(400, 'invalid_token', 'Link ungültig oder abgelaufen.');
   if (row.is_banned || row.deactivated_at || !adultOk(row.birthdate)) return fail(403, 'not_eligible', 'Konto kann nicht aktiviert werden.');
+  if (!(await consumeEmailToken(env, row))) return fail(400, 'invalid_token', 'Link ungültig oder abgelaufen.');
   await run(env, `UPDATE users SET email_verified_at=COALESCE(email_verified_at,?1), updated_at=?1 WHERE id=?2`, nowIso(), row.user_id);
   const user = await first(env, 'SELECT * FROM users WHERE id=?1', row.user_id);
   const token = await createSession(env, req, user.id); // straight into the app, signed in
@@ -425,8 +469,10 @@ async function resendVerification(env, req, body) {
 
 async function login(env, req, body) {
   if (!humanOk(body)) return fail(403, 'human_required', 'Bitte bestätige: Ich bin kein Roboter.');
-  const loginId = norm(body.login || body.email || body.username);
-  const password = String(body.password || '');
+  const loginRaw = body.login ?? body.email ?? body.username;
+  if (!isStr(loginRaw) || !isStr(body.password)) return fail(400, 'missing_fields', 'Bitte Login und Passwort eingeben.');
+  const loginId = norm(loginRaw);
+  const password = body.password;
   if (!loginId || !password) return fail(400, 'missing_fields', 'Bitte Login und Passwort eingeben.');
   if (!(await limitBy(env, req, 'login-ip', '', 50, 900))) {
     return json(429, { ok: false, code: 'rate_limited', error: 'Zu viele Anmeldeversuche. Bitte 15 Minuten warten.' }, { 'retry-after': '900' });
@@ -435,13 +481,15 @@ async function login(env, req, body) {
     return json(429, { ok: false, code: 'rate_limited', error: 'Zu viele Anmeldeversuche. Bitte 15 Minuten warten.' }, { 'retry-after': '900' });
   }
   const user = await first(env, 'SELECT * FROM users WHERE username=?1 OR email=?1', loginId);
-  // Same answer for unknown user / wrong password (no enumeration).
-  if (!user || !(await verifyPassword(password, user.password_hash))) {
+  // Same answer AND same PBKDF2 time for unknown user / wrong
+  // password (no enumeration, also not via timing).
+  const passwordOk = await verifyPassword(password, user ? user.password_hash : DUMMY_PASSWORD_HASH);
+  if (!user || !passwordOk) {
     return fail(401, 'invalid_login', 'Login oder Passwort falsch.');
   }
   if (!user.email_verified_at) return fail(403, 'email_not_verified', 'Bitte zuerst deine E-Mail-Adresse bestätigen.');
   if (user.is_banned) return fail(403, 'banned', '🚫 Dieses Konto ist dauerhaft gesperrt.');
-  if (user.suspended_until && user.suspended_until > nowIso()) return fail(403, 'suspended', '🚫 Konto gesperrt bis ' + new Date(user.suspended_until).toLocaleString('de-DE') + '.');
+  if (user.suspended_until && String(user.suspended_until).replace(' ', 'T') > nowIso()) return fail(403, 'suspended', '🚫 Konto gesperrt bis ' + new Date(user.suspended_until).toLocaleString('de-DE') + '.');
   if (user.deactivated_at) return fail(403, 'deactivated', 'Dieses Konto ist deaktiviert.');
   if (!adultOk(user.birthdate)) return fail(403, 'age_not_eligible', 'Flivanto ist nur ab 18 Jahren.');
   const token = await createSession(env, req, user.id); // multi-device: old sessions stay valid
@@ -459,10 +507,17 @@ async function passwordResetRequest(env, req, body) {
   return generic;
 }
 async function passwordResetConfirm(env, req, body) {
-  const password = String(body.password || '');
+  const password = isStr(body.password) ? body.password : '';
   if (password.length < 8 || password.length > 200) return fail(400, 'weak_password', 'Passwort mindestens 8 Zeichen.');
-  const row = await consumeEmailToken(env, body.token, 'password_reset');
+  const row = await peekEmailToken(env, body.token, 'password_reset');
   if (!row) return fail(400, 'invalid_token', 'Link ungültig oder abgelaufen.');
+  // Snapshot 48: Reset nur fuer verifizierte, erwachsene, aktive Konten
+  // (vorher wechselte auch ein gesperrtes/deaktiviertes Konto sein
+  // Passwort) - und der Link bleibt bei Ablehnung gueltig.
+  if (!row.email_verified_at || row.is_banned || row.deactivated_at || !adultOk(row.birthdate)) {
+    return fail(403, 'not_eligible', 'Konto kann so nicht wiederhergestellt werden.');
+  }
+  if (!(await consumeEmailToken(env, row))) return fail(400, 'invalid_token', 'Link ungültig oder abgelaufen.');
   await run(env, 'UPDATE users SET password_hash=?1, updated_at=?2 WHERE id=?3', await hashPassword(password), nowIso(), row.user_id);
   await run(env, 'DELETE FROM sessions WHERE user_id=?1', row.user_id);
   return json(200, { ok: true, message: 'Passwort geändert. Bitte neu anmelden.' });
@@ -521,10 +576,10 @@ async function patchProfile(env, req, user, body) {
 
 async function changePassword(env, req, user, body) {
   if (!(await rateLimit(env, `pwchange:${user.id}`, 10, 900))) return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.');
-  if (!(await verifyPassword(String(body.current_password || ''), user.password_hash))) {
+  if (!(await verifyPassword(isStr(body.current_password) ? body.current_password : '', user.password_hash))) {
     return fail(401, 'invalid_password', 'Aktuelles Passwort falsch.');
   }
-  const password = String(body.new_password || '');
+  const password = isStr(body.new_password) ? body.new_password : '';
   if (password.length < 8 || password.length > 200) return fail(400, 'weak_password', 'Passwort mindestens 8 Zeichen.');
   await run(env, 'UPDATE users SET password_hash=?1, updated_at=?2 WHERE id=?3', await hashPassword(password), nowIso(), user.id);
   await run(env, 'DELETE FROM sessions WHERE user_id=?1 AND id<>?2', user.id, user.session_id);
@@ -546,11 +601,11 @@ async function exportData(env, user) {
 async function deactivateOrDelete(env, req, user, body, mode) {
   if (isMainAdmin(user)) return fail(403, 'main_admin_protected', 'Das Haupt-Admin-Konto kann so nicht entfernt werden.');
   if (!(await rateLimit(env, `account-remove:${user.id}`, 10, 900))) return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.');
-  if (!(await verifyPassword(String(body.password || ''), user.password_hash))) return fail(401, 'invalid_password', 'Passwort falsch.');
+  if (!(await verifyPassword(isStr(body.password) ? body.password : '', user.password_hash))) return fail(401, 'invalid_password', 'Passwort falsch.');
   // Snapshot 47: Bestaetigungswort auch serverseitig erzwingen (wie
   // Legacy-Pfad), nicht nur im Profil-Formular.
   const word = mode === 'deactivate' ? 'DEAKTIVIEREN' : 'LÖSCHEN';
-  if (String(body.confirm || '').trim().toUpperCase() !== word) {
+  if ((isStr(body.confirm) ? body.confirm : '').trim().toUpperCase() !== word) {
     return fail(400, 'confirm_required', `Bitte zur Bestätigung ${word} eingeben.`);
   }
   if (mode === 'deactivate') {
@@ -682,7 +737,8 @@ async function applyWalletDelta(env, user, coinsDelta, diamondsDelta, kind, idem
 }
 
 async function walletExchange(env, req, user, body) {
-  const direction = body.direction, amount = Number(body.amount);
+  // Snapshot 48: Betrag strikt als Zahl ("100"/true/[100] sind kein Betrag).
+  const direction = body.direction, amount = typeof body.amount === 'number' ? body.amount : NaN;
   if (!['coins_to_diamonds', 'diamonds_to_coins'].includes(direction)) return fail(400, 'invalid_direction', 'Ungültige Richtung.');
   if (!Number.isSafeInteger(amount) || amount <= 0 || amount > 1e12) return fail(400, 'invalid_amount', 'Ungültiger Betrag.');
   const key = typeof body.idempotency_key === 'string' ? body.idempotency_key.trim() : '';
@@ -711,8 +767,25 @@ async function walletExchange(env, req, user, body) {
 
 // ---------- reports / moderation / admin ----------
 async function createReport(env, req, user, body) {
-  const reason = String(body.reason || '').trim().slice(0, 60);
+  // Snapshot 48: strikt statt Coercion/Kappen ({} wurde "[object Object]"
+  // als Meldungsgrund, target_type war freier Text in der Admin-Liste).
+  if (!isStr(body.reason) || (body.details != null && !isStr(body.details))
+      || (body.target_username != null && !isStr(body.target_username))) {
+    return fail(400, 'invalid_report', 'Bitte Meldung als Text eingeben.');
+  }
+  const reason = body.reason.trim();
   if (!reason) return fail(400, 'reason_required', 'Bitte Grund angeben.');
+  if ([...reason].length > 60) return fail(400, 'reason_too_long', 'Grund: bitte höchstens 60 Zeichen.');
+  const details = (body.details || '').trim();
+  if ([...details].length > 1000) return fail(400, 'details_too_long', 'Details: bitte höchstens 1000 Zeichen.');
+  const targetType = body.target_type == null ? 'user' : body.target_type;
+  if (!isStr(targetType) || !/^[a-z_]{1,30}$/.test(targetType)) return fail(400, 'invalid_target_type', 'Ungültiges Meldeziel.');
+  if (body.target_id != null && !isStr(body.target_id) && !Number.isSafeInteger(body.target_id)) {
+    return fail(400, 'invalid_target', 'Ungültiges Meldeziel.');
+  }
+  const context = body.context == null ? 'profile' : body.context;
+  if (!['dating', 'chat', 'profile'].includes(context)) return fail(400, 'invalid_context', 'Ungültiger Melde-Kontext.');
+  if (!body.target_username) return fail(400, 'target_required', 'Bitte gemeldeten Nutzer angeben.');
   if (!(await limitBy(env, req, 'report', String(user.id), 20, 3600))) return fail(429, 'rate_limited', 'Zu viele Meldungen.');
   let targetId = null;
   if (body.target_username) {
@@ -721,12 +794,14 @@ async function createReport(env, req, user, body) {
     targetId = t.id;
   }
   try {
+    // Snapshot 48: reported_id/context sind NOT NULL im Schema - ohne
+    // sie endete jede Meldung hier mit 500 statt 202.
     await run(env,
-      `INSERT INTO reports(reporter_id, target_user_id, target_type, target_id, reason, details)
-       VALUES(?1,?2,?3,?4,?5,?6)`,
-      user.id, targetId, String(body.target_type || 'user').slice(0, 30),
+      `INSERT INTO reports(reporter_id, reported_id, context, target_user_id, target_type, target_id, reason, details)
+       VALUES(?1,?2,?3,?2,?4,?5,?6,?7)`,
+      user.id, targetId, context, targetType,
       body.target_id != null ? String(body.target_id).slice(0, 100) : null,
-      reason, String(body.details || '').slice(0, 1000));
+      reason, details);
   } catch (e) {
     if (!String(e?.message || '').includes('UNIQUE')) throw e; // duplicate open report: silently ok
   }
@@ -769,7 +844,8 @@ export async function handleRequest(req, env) {
       let db = false;
       try { await first(env, 'SELECT 1 AS c FROM users LIMIT 1'); db = true; } catch { /* db false */ }
       // Snapshot 47: keine Nutzerzahl oeffentlich (Health ist ohne Login).
-      return json(200, {
+      // Snapshot 48: DB-Ausfall ehrlich 503 statt 200 mit ok:false.
+      return json(db ? 200 : 503, {
         ok: db, app: 'Flivanto', db,
         email_verification: emailConfigured(env),
         real_money_topup_enabled: false,
@@ -811,9 +887,34 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
   else s.innerHTML=(d.error||'Link ungültig oder abgelaufen.')+'<br><br><a href="/" style="color:#ff8fbf">Zur Anmeldung – dort kannst du einen neuen Link anfordern</a>';
  }catch(err){s.textContent='Fehler. Bitte Link erneut öffnen.'}};
 </script></body></html>`;
-      return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } });
+      return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'content-security-policy': "frame-ancestors 'none'" } });
     }
     if (!path.startsWith('/api/')) return fail(404, 'not_found', 'Nicht gefunden.');
+
+    // Snapshot 48: bekannter Pfad + falsche Methode ehrlich 405 mit
+    // Allow statt irrefuehrend 401/404. Admin/Moderation bewusst NICHT
+    // hier: ohne Rang bleibt der Bereich unsichtbar (404).
+    const ROUTE_METHODS = {
+      '/api/health': ['GET'], '/api/verify-email': ['GET', 'POST'],
+      '/api/password-reset/confirm-page': ['GET'],
+      '/api/register': ['POST'], '/api/login': ['POST'],
+      '/api/resend-verification': ['POST'],
+      '/api/password-reset/request': ['POST'], '/api/password-reset/confirm': ['POST'],
+      '/api/wallet/topup': ['POST'], '/api/me': ['GET'],
+      '/api/me/profile': ['PATCH'], '/api/me/password': ['POST'],
+      '/api/me/export': ['GET'], '/api/me/deactivate': ['POST'],
+      '/api/me/delete': ['POST'], '/api/logout': ['POST'],
+      '/api/logout-all': ['POST'], '/api/me/sessions': ['GET'],
+      '/api/me/sessions/revoke': ['POST'], '/api/wallet': ['GET'],
+      '/api/wallet/transactions': ['GET'], '/api/wallet/exchange': ['POST'],
+      '/api/report': ['POST'],
+    };
+    const allowedMethods = ROUTE_METHODS[path]
+      || (/^\/api\/users\/[a-z0-9._-]+$/.test(path) ? ['GET'] : null);
+    if (allowedMethods && !allowedMethods.includes(method)) {
+      return json(405, { ok: false, code: 'method_not_allowed', error: 'Methode nicht erlaubt.' },
+        { allow: allowedMethods.join(', ') });
+    }
 
     let body = {};
     if (method !== 'GET') {
@@ -854,13 +955,14 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
     }
     if (path === '/api/me/sessions' && method === 'GET') {
       const rows = await all(env,
-        'SELECT id, user_agent, created_at, last_seen_at, expires_at FROM sessions WHERE user_id=?1 AND expires_at>?2 ORDER BY CASE WHEN id=?3 THEN 0 ELSE 1 END, id DESC LIMIT 101', user.id, nowIso(), user.session_id);
+        "SELECT id, user_agent, created_at, last_seen_at, expires_at FROM sessions WHERE user_id=?1 AND replace(expires_at,' ','T')>?2 ORDER BY CASE WHEN id=?3 THEN 0 ELSE 1 END, id DESC LIMIT 101", user.id, nowIso(), user.session_id);
       // Snapshot 47: begrenzt + ehrlich, aktuelles Geraet steht vorn.
       return json(200, { ok: true, truncated: rows.length > 100,
         sessions: rows.slice(0, 100).map((s) => ({ ...s, last_seen_at: s.last_seen_at || s.created_at, current: s.id === user.session_id })) });
     }
     if (path === '/api/me/sessions/revoke' && method === 'POST') {
-      const r = await run(env, 'DELETE FROM sessions WHERE id=?1 AND user_id=?2', Number(body.id), user.id);
+      if (!Number.isSafeInteger(body.id) || body.id <= 0) return fail(400, 'invalid_id', 'Ungültige Sitzung.');
+      const r = await run(env, 'DELETE FROM sessions WHERE id=?1 AND user_id=?2', body.id, user.id);
       if (!r.meta?.changes) return fail(404, 'not_found', 'Sitzung nicht gefunden.');
       return json(200, { ok: true });
     }
@@ -972,9 +1074,13 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
       }
       const reportMatch = /^\/api\/moderation\/reports\/(\d+)\/resolve$/.exec(path);
       if (reportMatch && method === 'POST') {
-        // Schema-CHECK kennt nur open/reviewing/actioned/dismissed:
-        // 'resolved' wuerde als CHECK-Fehler mit 500 enden (Erledigt-Button).
-        const status = body.status === 'dismissed' ? 'dismissed' : 'actioned';
+        // Schema-CHECK kennt nur open/reviewing/actioned/dismissed.
+        // Snapshot 48: ungueltiger Status ehrlich 400 statt still als
+        // 'actioned' zu schliessen (Tippfehler = falsche Entscheidung).
+        if (!['actioned', 'dismissed'].includes(body.status)) {
+          return fail(400, 'invalid_status', 'Bitte erledigt oder verworfen wählen.');
+        }
+        const status = body.status;
         const r = await run(env, 'UPDATE reports SET status=?1, resolved_at=?2, resolved_by=?3 WHERE id=?4 AND status=\'open\'',
           status, nowIso(), user.id, Number(reportMatch[1]));
         if (!r.meta?.changes) return fail(409, 'already_closed', 'Diese Meldung ist schon geschlossen.');
@@ -989,7 +1095,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
                   (SELECT COUNT(*) FROM users WHERE email_verified_at IS NOT NULL) AS verified,
                   (SELECT COUNT(*) FROM users WHERE is_banned=1) AS banned,
                   (SELECT COUNT(*) FROM reports WHERE status='open') AS open_reports,
-                  (SELECT COUNT(*) FROM sessions WHERE expires_at>?1) AS active_sessions`, nowIso());
+                  (SELECT COUNT(*) FROM sessions WHERE replace(expires_at,' ','T')>?1) AS active_sessions`, nowIso());
         return json(200, { ok: true, stats, email_verification: emailConfigured(env), real_money_topup_enabled: false });
       }
       if (path === '/api/admin/users' && method === 'GET') {
@@ -1014,12 +1120,12 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
         const action = actionMatch[2];
         if (action === 'ban') {
           if (target.id === user.id) return fail(403, 'self_ban', 'Du kannst dich nicht selbst sperren.');
-          await run(env, 'UPDATE users SET is_banned=1, ban_reason=?1 WHERE id=?2', String(body.reason || '').slice(0, 200), target.id);
+          await run(env, 'UPDATE users SET is_banned=1, ban_reason=?1 WHERE id=?2', (isStr(body.reason) ? body.reason : '').slice(0, 200), target.id);
           await run(env, 'DELETE FROM sessions WHERE user_id=?1', target.id);
         } else if (action === 'unban') {
           await run(env, 'UPDATE users SET is_banned=0, ban_reason=NULL WHERE id=?1', target.id);
         } else if (action === 'role') {
-          const role = String(body.role || '');
+          const role = isStr(body.role) ? body.role : '';
           if (!(role in ROLES)) return fail(400, 'invalid_role', 'Ungültiger Rang.');
           if (isMainAdmin(target)) return fail(403, 'main_admin_protected', 'Haupt-Admin ist geschützt.');
           // Kein Gleichrang per API: auch ein Superadmin macht per API
@@ -1030,7 +1136,8 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
           // im Legacy-Backend ueber das Flag weiter Admin.
           await run(env, 'UPDATE users SET role=?1, is_admin=?2 WHERE id=?3', role, ROLES[role] >= ROLES.admin ? 1 : 0, target.id);
         } else if (action === 'wallet-adjust') {
-          const coinsDelta = Number(body.coins_delta || 0), diamondsDelta = Number(body.diamonds_delta || 0);
+          const coinsDelta = typeof body.coins_delta === 'number' ? body.coins_delta : (body.coins_delta == null ? 0 : NaN);
+          const diamondsDelta = typeof body.diamonds_delta === 'number' ? body.diamonds_delta : (body.diamonds_delta == null ? 0 : NaN);
           if (!Number.isSafeInteger(coinsDelta) || !Number.isSafeInteger(diamondsDelta) || (!coinsDelta && !diamondsDelta)
               || Math.abs(coinsDelta) > 1e12 || Math.abs(diamondsDelta) > 1e12) {
             return fail(400, 'invalid_amount', 'Ungültiger Betrag.');
@@ -1047,7 +1154,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
         }
         await audit(env, user, action, target.id,
           action === 'role' ? { role: body.role }
-            : action === 'ban' ? { reason: String(body.reason || '').slice(0, 200) } : {});
+            : action === 'ban' ? { reason: (isStr(body.reason) ? body.reason : '').slice(0, 200) } : {});
         const fresh = await first(env, 'SELECT * FROM users WHERE id=?1', target.id);
         return json(200, { ok: true, user: adminUserView(fresh, user) });
       }

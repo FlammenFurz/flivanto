@@ -10,13 +10,20 @@ const LEGACY_EXACT=new Set(['live','friends','inbox','messages','messages/read',
 // antwortete der Router generisch 404 statt ehrlich 503
 // upload_disabled (Video-Upload entfernt, kein Frontend ruft ihn).
 const LEGACY_PREFIX=['live/','dating/','shop/','auth/social/','videos/','media/'];
-let compatReady=false;
+let compatReady=false,compatPromise=null;
 async function addColumn(env,table,name,def){
   const cols=await env.DB.prepare(`PRAGMA table_info(${table})`).all();
   if(!(cols.results||[]).some(c=>c.name===name)) await env.DB.prepare(`ALTER TABLE ${table} ADD COLUMN ${name} ${def}`).run();
 }
 async function ensureCompat(env){
   if(compatReady||!env.DB) return;
+  // Snapshot 48: parallele Erst-Requests teilen sich EINEN DDL-Lauf
+  // statt zu racen; bei Fehler wird die Promise verworfen (Retry).
+  if(compatPromise) return compatPromise;
+  compatPromise=ensureCompatOnce(env).catch(e=>{compatPromise=null;throw e});
+  return compatPromise;
+}
+async function ensureCompatOnce(env){
   const stmts=[
    `CREATE TABLE IF NOT EXISTS email_tokens(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,purpose TEXT NOT NULL CHECK(purpose IN ('verify','password_reset')),token_hash TEXT NOT NULL UNIQUE,expires_at TEXT NOT NULL,used_at TEXT,created_at TEXT NOT NULL DEFAULT (datetime('now')))`,
    `CREATE INDEX IF NOT EXISTS idx_email_tokens_user ON email_tokens(user_id,purpose)`,
@@ -45,14 +52,18 @@ async function ensureCompat(env){
   compatReady=true;
 }
 export async function handleRequest(request,env){
+ const errJson=(status,code,error)=>new Response(JSON.stringify({ok:false,code,error}),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer'}});
  try{
-  await ensureCompat(env);
   const path=new URL(request.url).pathname.replace(/^\/api\/?/,'').replace(/\/+$/,'');
+  // Snapshot 48: ohne DB ehrlich 503 statt 500/401-Raten in den
+  // Unter-Handlern. Health antwortet selbst ehrlich (db:false, 503).
+  if(!env.DB&&path!=='health') return errJson(503,'db_not_configured','Datenbank ist noch nicht verbunden. Bitte später erneut versuchen.');
+  await ensureCompat(env);
   const gate=await suspensionGate(request,env,path); if(gate) return gate;
   if(path==='youtube'||path.startsWith('youtube/')||path.startsWith('admin/moderation')||path.startsWith('me/moderation')||path==='moderation/check-text') return handleModeration(request,env,path);
   if(path==='chat-rooms'||path.startsWith('chat-rooms/')) return handleChatRooms(request,env,path);
   if(LEGACY_EXACT.has(path)||LEGACY_PREFIX.some(p=>path.startsWith(p))) return handleLegacy({request,env});
   return await handleNew(request,env);
  }catch(e){console.error('router',e&&e.message);
-  return new Response(JSON.stringify({ok:false,code:'internal_error',error:'Gerade ist etwas schiefgelaufen. Bitte erneut versuchen.'}),{status:500,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store'}});}
+  return errJson(500,'internal_error','Gerade ist etwas schiefgelaufen. Bitte erneut versuchen.');}
 }
