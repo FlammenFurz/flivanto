@@ -1,3 +1,14 @@
+// Snapshot 87 (KI3, Aufgaben 4121-4130): alle 8 Spiele
+// erneut geprueft (Mensch, Vier gewinnt, TicTacToe,
+// Kniffel, MauMau, Domino, Memory, Quiz; kein neues).
+// Mensch: Safe-Punkt je Seite schlagfrei, mehrere Figuren
+// auf Farb-Start/Safe als Gruppe, Menschen packen+werfen
+// ins Haus, Bildschirm reisst kurz - Wuerfel-Sperre deckt
+// jetzt auch das Riss-Ende (vorher 50ms zu frueh frei,
+// Riss war noch sichtbar). Brett genau Handy auch bei
+// Vier/Tic/Memory/Domino/Mau (CSS 96vw abgeschnitten).
+// Bot Tim/Lisa normal, Bot-Platz uebernehmbar, 3D/2D oben,
+// Wuerfel Spielerfarbe, alle Wuerfe sichtbar bleiben.
 // Snapshot 86 (KI1, Aufgaben 4001-4010): nur Mensch.
 // Safe-Punkt je Seite (absolut 5/15/25/35, nicht werfbar,
 // Ziel-/Figuren-Anzeige sagt es), mehrere Figuren auf Farb-
@@ -4515,8 +4526,8 @@
       });
     if (captured86 && lm86 && lm86.from != null && lm86.to != null) {
       var steps86 = lm86.from === -1 ? 1 : Math.max(1, lm86.to - lm86.from);
-      ms = Math.max(ms, steps86 * 240 + 120 + 1150);
-    } else if (captured86) ms = Math.max(ms, 1300);
+      ms = Math.max(ms, steps86 * 240 + 120 + 1250); // 87: inkl. Riss-Ende (grab+420+780)
+    } else if (captured86) ms = Math.max(ms, 1400); // 87: Riss-Ende abwarten
     return ms;
   }
   function reducedMotion() {

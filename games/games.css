@@ -1931,3 +1931,40 @@ body.playing-room [data-view-kind="ludo"]{
 @media (prefers-reduced-motion:reduce){
  .ludo-field.safe85{animation:none}
  .screen-crack86{display:none}}
+
+/* Snapshot 87 (KI3, 4121-4130): alle 8 Spiele erneut
+   geprueft. Brett genau Handy: Snapshot 86 hatte das nur
+   fuer Mensch repariert - Vier gewinnt/TicTacToe (.board3d
+   generisch), Memory, Domino und Mau waren weiter 96vw
+   breit, der Container ist aber schmaler (Body+Panel+
+   Warteraum-Raender), die Feldraender wurden abgeschnitten.
+   Jetzt max. Containerbreite wie Mensch, Hoehen-Deckel und
+   vh-Fallback bleiben. Ziehen scrollt nicht (touch-action
+   oben), kein Flackern, 3D/2D oben. Genau 8 Spiele. */
+body.playing-room .board3d{
+ width:min(100%,54dvh,560px);max-width:min(100%,54dvh,560px)}
+body.playing-room .memory-table{
+ width:min(100%,54dvh);max-width:min(100%,54dvh)}
+body.playing-room .domino-table{
+ width:min(100%,560px);max-width:min(100%,560px)}
+body.playing-room .mau-table{max-width:min(100%,560px)}
+body.playing-room .c4-board,body.playing-room .ttt-board,
+body.playing-room .memory-scene{max-width:min(100%,58dvh)}
+@media(max-height:700px){
+ body.playing-room .board3d{
+  width:min(100%,46dvh,560px);max-width:min(100%,46dvh,560px)}
+ body.playing-room .memory-table{
+  width:min(100%,46dvh);max-width:min(100%,46dvh)}}
+@media(max-height:520px){
+ body.playing-room .board3d{
+  width:min(100%,40dvh,560px);max-width:min(100%,40dvh,560px)}
+ body.playing-room .memory-table{
+  width:min(100%,40dvh);max-width:min(100%,40dvh)}}
+@supports not (height:1dvh){
+ body.playing-room .board3d{
+  width:min(100%,54vh,560px);max-width:min(100%,54vh,560px)}
+ body.playing-room .memory-table{
+  width:min(100%,54vh);max-width:min(100%,54vh)}
+ body.playing-room .c4-board,body.playing-room .ttt-board,
+ body.playing-room .memory-scene,body.playing-room .domino-table,
+ body.playing-room .mau-table{max-width:min(100%,58vh)}}
