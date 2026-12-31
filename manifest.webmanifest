@@ -18,23 +18,23 @@
   "social"
  ],
  "background_color": "#040110",
- "theme_color": "#0b0620",
+ "theme_color": "#0c0624",
  "prefer_related_applications": false,
  "icons": [
   {
-   "src": "/icon.svg?v=85",
+   "src": "/icon.svg?v=86",
    "sizes": "any",
    "type": "image/svg+xml",
    "purpose": "any"
   },
   {
-   "src": "/icon-maskable.svg?v=85",
+   "src": "/icon-maskable.svg?v=86",
    "sizes": "any",
    "type": "image/svg+xml",
    "purpose": "maskable"
   },
   {
-   "src": "/logo.svg?v=85",
+   "src": "/logo.svg?v=86",
    "sizes": "any",
    "type": "image/svg+xml",
    "purpose": "any"
