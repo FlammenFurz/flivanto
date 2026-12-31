@@ -167,7 +167,7 @@
   }
   /* Snapshot 49 (KI3): Live anschauen ODER selbst starten stoppt
      YouTube. Die Shell (Elternfenster) haelt das YouTube-Video und
-     bekommt {type:'flivanto:yt-stop'}; hier laeuft kein YouTube.
+     bekommt {type:'flivanto:yt-stop',reason:'live'}; hier laeuft kein YouTube.
      Gemeldet wird frueh beim eigenen Start (vor Kamera/Mikro, damit
      kein YouTube-Ton ins Live geraet), beim Betreten jedes Lives
      (enterRoom: Beitreten/Rejoin/Hash-Link/Start-Erfolg) und bei
@@ -181,7 +181,7 @@
     // Stoppen ist idempotent. Ein Fenster koennte dagegen einen echten
     // zweiten Start/Beitritt verschlucken, wenn YouTube in der Shell
     // inzwischen wieder lief.
-    try{ window.parent.postMessage({type:'flivanto:yt-stop'},location.origin); }catch(e){}
+    try{ window.parent.postMessage({type:'flivanto:yt-stop',reason:'live'},location.origin); }catch(e){}
   }
   function openSheet(sel){
     const el=$(sel); if(!el) return null;
@@ -2508,7 +2508,7 @@
         <small>2 Spieler · nur Multiplayer · Stein in Spalte werfen</small>
       </button>
       <button class="game-card game-card-tictactoe" type="button" data-game="tic-tac-toe" ${isHost() ? '' : 'disabled'}>
-        <span class="icon">❌⭕</span><strong>Tic-Tac-Toe</strong>
+        <span class="icon">❌</span><strong>Tic-Tac-Toe</strong>
         <small>2 Spieler · nur Multiplayer · X beginnt, drei in einer Reihe</small>
       </button>
       <button class="game-card game-card-kniffel" type="button" data-game="kniffel" ${isHost() ? '' : 'disabled'}>
@@ -4300,6 +4300,10 @@
     if(game.status !== 'ended'){
       if(game.is_player && !isHost()) actions.push(gameButton('Spiel verlassen','leave'));
       if(isHost() && game.status === 'lobby') actions.push(gameButton('Lobby schließen','end'));
+    }else if(isHost()){
+      // Snapshot 63: Gewinner bleibt sichtbar, Revanche/Schliessen.
+      actions.push(gameButton('🔁 Revanche','rematch',{},true));
+      actions.push(gameButton('Schließen','close'));
     }
     const winnerPlayer = (game.players || []).find(p=>
       (game.winner_seat != null && String(p.seat) === String(game.winner_seat))

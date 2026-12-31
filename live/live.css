@@ -1305,3 +1305,11 @@ button.mau-draw-pile:not(:disabled):hover .mau-back-card,button.mau-draw-pile:no
   .quiz-score.just-scored,.quiz-question.is-new,.quiz-option.just-revealed{animation:none!important}
   .quiz-option,.quiz-progress i{transition:none}
 }
+
+/* Snapshot 63 (Hats): Figur ziehen bewegt nicht den Bildschirm,
+   Spielfeld genau aufs Handy angepasst. */
+.ludo-token,button.ludo-token,[data-board],[data-c4-column],[data-ttt-cell],
+[data-mau],[data-domino],[data-memory]{touch-action:none;-webkit-user-select:none;user-select:none}
+#activeGame .board-wrap,#activeGame .ludo-board,#activeGame .c4-board,
+#activeGame .ttt-board,#activeGame .memory-board{max-width:min(94vw,52dvh);margin-left:auto;margin-right:auto}
+body.in-room .panel{overscroll-behavior:contain}
