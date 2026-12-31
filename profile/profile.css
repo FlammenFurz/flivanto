@@ -578,3 +578,20 @@ html.embedded .flv-tabs{margin-top:0}
  .flv-admin-user .flv-btn.sm{flex:1 1 40%}
  .flv-kv{gap:10px}
 }
+
+/* Snapshot 49 (370): Wallet/Shop/Einstellungen - lange Guthaben,
+   lange E-Mails/Namen und Shop-Koepfe duerfen auf 320px nichts
+   ueberlappen; Tippflaechen mind. 44px; gesperrte Felder erkennbar. */
+.flv-kv b{flex:0 1 auto;min-width:0}
+.flv-kv span{flex:1 1 auto}
+.flv-chip-btn{min-height:44px}
+.flv-shop-head{flex-wrap:wrap}
+.flv-shop-head>span{min-width:0;overflow-wrap:anywhere}
+.flv-acc summary{overflow-wrap:anywhere;line-height:1.35}
+.flv-acc summary:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+.flv-input:disabled,.flv-select:disabled,.flv-textarea:disabled{opacity:.5}
+.flv-person>.flv-btn.sm{min-height:44px}
+@media(max-width:360px){
+ .flv-kv{gap:8px}
+ .flv-shop-item .flv-btn.sm{flex:1 1 40%}
+}
