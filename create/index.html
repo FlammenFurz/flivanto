@@ -1,0 +1,76 @@
+<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Flivanto Erstellen</title><link rel="stylesheet" href="create.css"></head><body>
+<div class="create-app">
+<header><button class="iconbtn" id="closeBtn" aria-label="Schließen">×</button><h1><b>ERSTELLEN</b></h1><button class="iconbtn" id="draftsBtn" aria-label="Entwürfe">▦</button></header>
+<main>
+<section id="hubView">
+ <div class="tools">
+  <button class="tool" data-tool="photo"><span>🖼️</span>Fotoeditor</button>
+  <button class="tool" data-tool="autocut"><span>✂️</span>AutoCut</button>
+  <button class="tool" data-tool="subs"><span>💬</span>Untertitel</button>
+  <button class="tool" data-tool="crop"><span>▭</span>Ausschnitt</button>
+ </div>
+ <button class="primary" id="newVideoBtn">＋ Neues Video</button>
+ <button class="ghost" id="uploadBtn">⬆ Video oder Foto hochladen</button>
+ <input type="file" id="fileInput" accept="video/*,image/*" hidden>
+ <h2>Vorlagen</h2>
+ <div class="templates">
+  <button class="tpl" data-t="fire">🔥 Feuer-Text</button>
+  <button class="tpl" data-t="heart">💗 Herz-Text</button>
+  <button class="tpl" data-t="evening">🌇 Abendlicht</button>
+  <button class="tpl" data-t="music">🎵 Musik wählen</button>
+ </div>
+ <h2>Filter</h2><div class="filters" id="filterBar"></div>
+ <p class="hint">Nur eigene Vorlagen. Ein Bild oder eine Karte gibt es nur, wenn die Funktion wirklich arbeitet.</p>
+</section>
+
+<section id="cameraView" hidden>
+ <div class="stage">
+  <video id="camVideo" autoplay muted playsinline></video>
+  <img id="previewImg" hidden alt="Bild"><video id="previewVideo" hidden controls playsinline loop></video>
+  <div class="meta" id="metaInfo">Kamera aus</div><div class="overlayText" id="overlayText"></div>
+  <div class="sideTools">
+   <button id="flipBtn" title="Kamera wechseln">⟳</button>
+   <button id="flashBtn" title="Blitz/Taschenlampe">⚡</button>
+   <button id="timerBtn" title="Timer">⏱</button>
+   <button id="speedBtn" title="Geschwindigkeit">1×</button>
+   <button id="soundBtn" title="Sound hinzufügen">🎵</button>
+  </div>
+ </div>
+ <div class="chips" id="durationChips">
+  <button class="chip" data-dur="600">10 Min.</button><button class="chip" data-dur="180">3 Min.</button>
+  <button class="chip active" data-dur="60">60 Sek.</button><button class="chip" data-dur="15">15 Sek.</button>
+  <button class="chip" data-dur="photo">Foto</button><button class="chip" data-dur="text">Text</button>
+ </div>
+ <div class="filters" id="filterBarCam"></div>
+ <div class="recordRow">
+  <button class="smallBtn" id="galleryBtn" title="Galerie">▦</button>
+  <button id="recordBtn" aria-label="Aufnehmen"></button>
+  <button class="smallBtn" id="stopCamBtn" title="Kamera stoppen">■</button>
+ </div>
+ <p class="hint" id="camHint">Kamera startet mit der höchsten Auflösung, die dein Gerät hergibt. Sound maximal wie das Gerät.</p>
+</section>
+
+<section id="editView" hidden>
+ <div class="stage"><video id="editVideo" controls playsinline loop></video><img id="editImg" hidden alt="Bearbeiten"><div class="overlayText" id="editOverlay"></div></div>
+ <label>Text auf dem Video</label><input type="text" id="textInput" maxlength="80" placeholder="Dein Text …">
+ <label>Untertitel</label><textarea id="subsInput" rows="2" placeholder="Untertitel hier eintragen …"></textarea>
+ <div class="row"><div><label>Start (Sek.)</label><input type="text" inputmode="decimal" id="trimStart" value="0"></div>
+ <div><label>Ende (Sek., leer = Schluss)</label><input type="text" inputmode="decimal" id="trimEnd" placeholder="—"></div></div>
+ <label>Helligkeit</label><input type="range" id="brightRange" min="50" max="150" value="100">
+ <label>Kontrast</label><input type="range" id="contrastRange" min="50" max="150" value="100">
+ <label>Sättigung</label><input type="range" id="satRange" min="0" max="200" value="100">
+ <div class="filters" id="filterBarEdit"></div>
+ <label>Beschreibung</label><textarea id="descInput" rows="3" maxlength="500" placeholder="Beschreibung und #Hashtags …"></textarea>
+ <label>Sichtbarkeit</label><select id="visibility"><option value="public">Öffentlich</option><option value="followers">Nur Follower</option><option value="private">Privat</option></select>
+ <p></p><div class="notice" id="publishNotice">Veröffentlichen braucht Video-Speicher auf dem Server. Ohne Speicher wird nichts hochgeladen – dein Entwurf bleibt sicher auf diesem Gerät.</div>
+ <button class="primary" id="publishBtn">Veröffentlichen</button>
+ <div class="row"><button class="ghost" id="saveDraftBtn">Entwurf speichern</button><button class="ghost" id="downloadBtn">Offline speichern</button></div>
+ <p></p><button class="ghost" id="backHubBtn">← Zurück</button>
+</section>
+
+<section id="draftsView" hidden><h2>Entwürfe auf diesem Gerät</h2><div id="draftList"></div><button class="ghost" id="draftsBackBtn">← Zurück</button></section>
+</main>
+<nav class="bottomNav"><button data-nav="camera">KAMERA</button><button data-nav="create" class="active">ERSTELLEN</button><button data-nav="live">LIVE</button></nav>
+</div><div class="toast" id="toast" hidden></div>
+<script src="create.js"></script></body></html>
