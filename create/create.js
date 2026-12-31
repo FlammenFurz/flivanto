@@ -26,7 +26,6 @@ let state={effect:localStorage.getItem('flivantoEffect')||'none',filter:localSto
  recorder:null,chunks:[],blob:null,blobUrl:null,kind:null,draftId:null,fileName:'flivanto-video.webm',recStarted:0,recTimer:null,soundFile:null,timerIv:null,discardRec:false,afterSound:null,camGen:0,camStarting:false};
 function toast(m){const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(t._h);t._h=setTimeout(()=>t.hidden=true,3400)}
 function show(id){['hubView','cameraView','editView','draftsView'].forEach(v=>$('#'+v).hidden=v!==id);
- if(id!=='hubView'&&typeof stopYoutube==='function')stopYoutube();
  if(id!=='editView'){const ev=$('#editVideo');if(ev)ev.pause()}
  }
 function filterCss(){return (FILTERS.find(f=>f[0]===state.filter)||FILTERS[0])[2]}
@@ -257,7 +256,7 @@ async function listDrafts(){show('draftsView');
    tx.objectStore('drafts').delete(it.id);tx.oncomplete=res;tx.onerror=res});if(state.draftId===it.id)state.draftId=null;listDrafts()};
   row.append(open,del);list.appendChild(row)})}
 
-/* ---------- YouTube (Snapshot 36, KI3) ----------
+/* ---------- YouTube (Snapshot 50, KI4, Aufgaben 431-440) ----------
    Suche und Ansehen bleiben IN Flivanto, nichts oeffnet sich aussen.
    Nur offiziell einbetten (youtube-nocookie), nichts herunterladen,
    rotes Play-Zeichen. Jedes Video wird VOR dem Anzeigen serverseitig
@@ -266,32 +265,52 @@ async function listDrafts(){show('draftsView');
    geladen (fail-closed, kein Umgehen ueber lokale Titel-Abfrage).
    Ohne YOUTUBE_API_KEY ehrliche Meldung im Hinweis-Bereich, Link
    einfuegen und Merken geht trotzdem. Keine erfundenen Zahlen.
-   Snapshot 49 (KI2, Aufgaben 311-320): Video-Start meldet sich per
-   postMessage an die Shell ({type:'flivanto:yt-play',videoId,title}),
-   damit deren Mini-Player beim Reiterwechsel weiterlaufen kann
-   (diese Seite wird dann entladen, der lokale Player endet damit).
-   Uebernimmt die Shell, pausiert der lokale Player (Meldung
-   'flivanto:yt-pause'/'flivanto:yt-mini' von der Shell) statt doppelt
-   Ton zu machen. Wird hier gestoppt/gewechselt/moderiert, meldet
-   'flivanto:yt-stop' der Shell, dass kein Mini-Player starten darf. */
+   Snapshot 50 (KI4): In der App spielt NUR der Mini-Player der
+   Shell ({type:'flivanto:yt-play',videoId,title,start}); hier wird
+   nichts zweites eingebettet (kein doppelter Ton/Neustart). Das
+   Lied laeuft beim Reiterwechsel weiter und stoppt nur bei Live
+   (anschauen = Shell, selbst starten = openLive), ausdruecklichem
+   Stopp oder wenn genau das laufende Video moderiert wird
+   ({type:'flivanto:yt-stop',videoId,reason}). Shell-Ack:
+   'flivanto:yt-pause', Stopp-Meldung: 'flivanto:yt-stopped',
+   Zustand: 'flivanto:yt-state'. Standalone wird lokal eingebettet;
+   bestaetigt die Shell nicht, Fallback lokal mit ehrlichem Hinweis. */
 const YT_CATS=[['🎵 Musik','Musik Hits'],['🔥 Hardtekk','Hardtekk Mix'],['🎮 Gaming','Gaming'],['🔴 Live','Live-Streams'],['😄 Comedy','Comedy'],['🎙 Podcasts','Podcasts'],['📰 Nachrichten','Nachrichten heute'],['🎬 Doku','Dokumentation']];
-let ytCurrent=null,ytShowAll=false,ytSearchSeq=0,ytLoadSeq=0,ytLoadPending=false,ytPlayingId=null;
+let ytCurrent=null,ytShowAll=false,ytSearchSeq=0,ytLoadSeq=0,ytLoadPending=false,ytPlayingId=null,ytMiniActive=false,ytAckTimer=null;
+function ytPersist(){try{if(ytCurrent)localStorage.setItem('flivantoYoutubeCurrent',
+ JSON.stringify({id:ytCurrent.id,title:ytCurrent.title,author:ytCurrent.author,start:ytCurrent.start||0}));
+ else localStorage.removeItem('flivantoYoutubeCurrent')}catch(e){}}
+function ytSyncPlayUi(){const b=$('#ytStopBtn');if(b)b.hidden=!ytPlayingId;
+ ytSetMiniHint(!!ytPlayingId&&ytMiniActive)}
 function ytSetMiniHint(on){const h=$('#ytMiniHint');if(h)h.hidden=!on}
 // Start an die Shell melden (Mini-Player-Uebernahme beim
 // Reiterwechsel). Nur in der Shell (iframe), standalone nichts.
 function ytNotifyPlay(){if(parent===window||!ytCurrent)return;
  try{parent.postMessage({type:'flivanto:yt-play',videoId:ytCurrent.id,
-  title:String(ytCurrent.title||'YouTube-Video').slice(0,200)},location.origin)}catch(e){}}
-// Hier gestoppt/gewechselt/blockiert: Shell darf keinen (alten)
-// Mini-Player mehr starten. NICHT beim Entladen der Seite senden -
-// genau dann soll der Mini-Player ja uebernehmen.
-function ytNotifyStop(){if(!ytPlayingId)return;ytPlayingId=null;ytSetMiniHint(false);
+  title:String(ytCurrent.title||'YouTube-Video').slice(0,200),
+  start:ytCurrent.start||0},location.origin)}catch(e){}}
+// Ausdruecklicher Stopp (Stopp-Knopf, Live starten, aktuell
+// laufendes Video wird moderiert). NICHT bei Reiter-/Ansichts-
+// wechsel, Hintergrund oder blossem Laden eines anderen Videos -
+// dann laeuft das Lied im Mini-Player der Shell weiter (Hats).
+function ytNotifyStop(reason){clearTimeout(ytAckTimer);ytAckTimer=null;
+ if(!ytPlayingId){ytMiniActive=false;ytSyncPlayUi();return}
+ const id=ytPlayingId;ytPlayingId=null;ytMiniActive=false;ytSyncPlayUi();
  if(parent===window)return;
- try{parent.postMessage({type:'flivanto:yt-stop'},location.origin)}catch(e){}}
-// Shell-Mini-Player hat uebernommen: lokaler Player pausiert
-// (Iframe raus = kein Ton mehr), Video bleibt hier bereit.
-function ytPauseLocal(){if(!ytCurrent||!ytPlayingId)return;
- ytPlayingId=null;ytShowThumb();ytSetMiniHint(true)}
+ try{parent.postMessage({type:'flivanto:yt-stop',videoId:id,reason:reason||'stop'},location.origin)}catch(e){}}
+// Shell-Mini-Player hat uebernommen (Ack auf yt-play): hier wird
+// NICHTS eingebettet (kein doppelter Ton, keine Position verloren),
+// die Buehne zeigt Vorschaubild + rotes Play-Zeichen.
+function ytMiniAck(id){if(!ytPlayingId||(id&&id!==ytPlayingId))return;
+ clearTimeout(ytAckTimer);ytAckTimer=null;ytMiniActive=true;
+ if(ytCurrent&&ytCurrent.id===ytPlayingId)ytShowThumb();
+ ytSyncPlayUi()}
+// Shell meldet Stopp (Mini geschlossen, Live, Session-Ende) oder
+// Ende: Hinweis ehrlich aus, Video bleibt hier startbereit.
+function ytMiniStopped(id){if(id&&ytPlayingId&&id!==ytPlayingId)return;
+ clearTimeout(ytAckTimer);ytAckTimer=null;ytPlayingId=null;ytMiniActive=false;
+ if(ytCurrent)ytShowThumb();ytSyncPlayUi()}
+function ytPauseLocal(){ytMiniAck(ytPlayingId)}
 function ytNotice(msg,kind){const n=$('#ytNotice');if(!n)return;
  if(!msg){n.hidden=true;return}
  n.className='ytNotice'+(kind?' '+kind:'');$('#ytNoticeText').textContent=msg;n.hidden=false}
@@ -360,8 +379,9 @@ function ytSyncSaveBtn(){const b=$('#ytSaveBtn');if(!b||!ytCurrent)return;
  b.textContent=saved?'♥ Gemerkt':'♥ Merken';
  b.classList.toggle('saved',saved);b.setAttribute('aria-pressed',String(saved));
  b.title=saved?'Tippen zum Entfernen':'Video merken'}
-function ytClearStage(){ytNotifyStop();ytCurrent=null;$('#ytPlayer').innerHTML='';
- $('#ytBigPlay').hidden=true;$('#ytStageHint').hidden=false;ytShowMeta()}
+function ytClearStage(id){if(ytPlayingId&&(id===ytPlayingId||(!id&&ytCurrent&&ytCurrent.id===ytPlayingId)))ytNotifyStop('blocked');
+ ytCurrent=null;ytPersist();$('#ytPlayer').innerHTML='';
+ $('#ytBigPlay').hidden=true;$('#ytStageHint').hidden=false;ytShowMeta();ytSyncPlayUi()}
 // Server-Pruefung: liefert {ok,title,author} oder zeigt den Grund
 // (Verwarnung/Sperre/nicht erreichbar) als bleibenden Hinweis.
 async function ytCheck(id){let r,j;
@@ -384,15 +404,15 @@ async function ytLoadChecked(id,title,author,play,start){
  const chk=await ytCheck(id);
  if(seq!==ytLoadSeq)return false; // neueres Video/Ansichtwechsel/Hintergrund
  ytSetLoadPending(false);
- if(!chk.ok){ytClearStage();return false}
+ if(!chk.ok){if(ytCurrent&&ytCurrent.id!==id){ytShowThumb();ytShowMeta();ytSyncPlayUi()}
+  else ytClearStage(id);return false}
  ytNotice('');ytLoad(id,chk.title||title,chk.author||author,start);
  if(play)ytPlay();return true}
 function ytLoad(id,title,author,start){
- // Neues Video ersetzt ein laufendes: altes darf nicht als
- // Mini-Player weiterlaufen (bei play=true meldet ytPlay danach neu).
- ytNotifyStop();
+ // Anderes Video nur laden/ansehen stoppt das laufende Lied NICHT;
+ // erst Abspielen ersetzt es (Shell tauscht dann das Mini-Video).
  ytCurrent={id,title:title||'',author:author||'',start:start||0};
- ytShowThumb();ytShowMeta()}
+ ytPersist();ytShowThumb();ytShowMeta();ytSyncPlayUi()}
 function ytShowThumb(){if(!ytCurrent)return;const pl=$('#ytPlayer');pl.innerHTML='';
  const img=document.createElement('img');img.className='ytThumb';
  img.src='https://i.ytimg.com/vi/'+ytCurrent.id+'/hqdefault.jpg';img.alt='';
@@ -400,24 +420,32 @@ function ytShowThumb(){if(!ytCurrent)return;const pl=$('#ytPlayer');pl.innerHTML
  const bp=$('#ytBigPlay');bp.hidden=false;
  bp.setAttribute('aria-label','Abspielen: '+(ytCurrent.title||'YouTube-Video'));
  $('#ytStageHint').hidden=true}
-function ytPlay(){if(!ytCurrent)return toast('Erst einen YouTube-Link einfügen.');
- const pl=$('#ytPlayer');pl.innerHTML='';
+function ytEmbedLocal(){const pl=$('#ytPlayer');pl.innerHTML='';
  const f=document.createElement('iframe');
  f.src='https://www.youtube-nocookie.com/embed/'+ytCurrent.id+'?rel=0&playsinline=1&autoplay=1'+(ytCurrent.start?'&start='+ytCurrent.start:'');
  f.title=ytCurrent.title||'YouTube-Video';f.loading='lazy';
  f.allow='accelerometer; autoplay; encrypted-media; picture-in-picture';
  f.allowFullscreen=true;f.referrerPolicy='strict-origin-when-cross-origin';
- pl.appendChild(f);$('#ytBigPlay').hidden=true;$('#ytStageHint').hidden=true;
- ytPlayingId=ytCurrent.id;ytSetMiniHint(false);ytNotifyPlay()}
-function stopYoutube(){
- // Bewusst gestoppt (Ansichtwechsel in der Seite, Hintergrund,
- // Live/Kamera): Shell-Mini-Player darf nicht (wieder) starten.
- // Beim Reiterwechsel der Shell wird diese Seite dagegen einfach
- // entladen, ohne stopYoutube - dann uebernimmt der Mini-Player.
- ytNotifyStop();
- // Laufende Pruefung/Suche entwerten: sonst startet ein Video
- // (mit Ton) erst NACH dem Verlassen der Ansicht bzw. im
- // Hintergrund, und eine spaete Suche stiehlt den Fokus.
+ pl.appendChild(f);$('#ytBigPlay').hidden=true;$('#ytStageHint').hidden=true}
+function ytPlay(){if(!ytCurrent)return toast('Erst einen YouTube-Link einfügen.');
+ ytPlayingId=ytCurrent.id;ytPersist();
+ if(parent===window){ytMiniActive=false;ytEmbedLocal();ytSyncPlayUi();return}
+ // In der App spielt der Mini-Player der Shell (bleibt beim
+ // Reiterwechsel bestehen). Hier kein zweites Embed = kein
+ // doppelter Ton und kein Neustart von vorn.
+ ytShowThumb();ytNotifyPlay();ytSyncPlayUi();
+ clearTimeout(ytAckTimer);
+ ytAckTimer=setTimeout(()=>{ytAckTimer=null;
+  if(ytPlayingId===ytCurrent.id&&!ytMiniActive){
+   // Shell hat nicht uebernommen (alte Version/kein Mini-Player):
+   // ehrlich hier abspielen statt stumm stehen zu bleiben.
+   ytEmbedLocal();ytSyncPlayUi();
+   ytNotice('Mini-Player nicht verfügbar – das Video läuft hier in Flivanto.','info')}},700)}
+function stopYoutube(reason){
+ // Nur ausdruecklicher Stopp oder Live (anschauen/selbst starten
+ // meldet die Shell bzw. openLive). Reiterwechsel, Kamera-/
+ // Edit-Ansicht und Hintergrund rufen das NICHT mehr auf.
+ ytNotifyStop(reason||'stop');
  ytLoadSeq++;ytSearchSeq++;
  const btn=$('#ytSearchBtn');if(btn)btn.disabled=false;
  const box=$('#ytResults');
@@ -427,7 +455,8 @@ function stopYoutube(){
  const pl=$('#ytPlayer');if(pl)pl.innerHTML='';
  if(ytCurrent)ytShowThumb();
  else{const bp=$('#ytBigPlay');if(bp)bp.hidden=true;
-  const h=$('#ytStageHint');if(h)h.hidden=false}}
+  const h=$('#ytStageHint');if(h)h.hidden=false}
+ ytSyncPlayUi()}
 async function ytShare(id,title){const url=ytCanonical(id);
  // Snapshot 44: kein Teilen-Menue (oeffnet externe Apps) - nur
  // Link kopieren, YouTube bleibt komplett in Flivanto.
@@ -460,7 +489,7 @@ async function ytToggleSaveInner(it){
   l.unshift({id:it.id,title:j.title||it.title||'',author:j.author||it.author||'',at:new Date().toISOString()});
   ytStore(l);ytRenderSaved();ytSyncSaveBtn();toast('Video in deinem Konto gemerkt.')}
  else{if(r.status===403){ytStore(ytSaved().filter(x=>x.id!==it.id));ytRenderSaved();
-   if(ytCurrent&&ytCurrent.id===it.id)ytClearStage()}
+   if(ytCurrent&&ytCurrent.id===it.id)ytClearStage(it.id)}
   ytNotice(j.error||'Merken gerade nicht möglich.',r.status===403?'err':'')}}
 function ytCard(it,opts){opts=opts||{};
  const card=document.createElement('article');card.className='ytCardItem';
@@ -594,16 +623,27 @@ function ytInit(){const cats=$('#ytCats');
   $$('.ytPill').forEach(x=>x.classList.toggle('active',x.dataset.q===e.target.value.trim()))});
  $('#ytAllBtn').onclick=()=>{ytShowAll=!ytShowAll;ytRenderSaved()};
  ytRenderSaved();ytRenderRecent();
- document.addEventListener('visibilitychange',()=>{if(document.hidden)ytPauseLocal()}); // Mini-Player der Shell laeuft weiter, kein yt-stop
+ try{const last=JSON.parse(localStorage.getItem('flivantoYoutubeCurrent')||'null');
+  if(last&&/^[A-Za-z0-9_-]{11}$/.test(last.id||'')){
+   ytCurrent={id:last.id,title:String(last.title||'').slice(0,200),
+    author:String(last.author||'').slice(0,120),
+    start:Number.isFinite(last.start)?Math.min(Math.max(0,last.start),43200):0};
+   $('#ytLinkInput').value=ytCanonical(last.id);ytShowThumb();ytShowMeta()}}catch(e){}
+ ytSyncPlayUi();
  // Shell hat mit dem Mini-Player uebernommen (Reiterwechsel, Seite
  // bleibt geladen): lokaler Player pausiert, kein doppelter Ton.
  // Nur echte Shell-Nachrichten (gleiche Herkunft, Absender=Parent).
  addEventListener('message',e=>{
   if(parent===window||e.origin!==location.origin||e.source!==parent)return;
-  const type=e.data&&e.data.type;
+  const type=e.data&&e.data.type,id=e.data&&e.data.videoId;
   if(type==='flivanto:yt-pause'||type==='flivanto:yt-mini'||type==='flivanto:yt-takeover')
-   ytPauseLocal();
-  else if(type==='flivanto:yt-mini-closed')ytSetMiniHint(false)});
+   ytMiniAck(id);
+  else if(type==='flivanto:yt-stopped'||type==='flivanto:yt-mini-closed')
+   ytMiniStopped(id);
+  else if(type==='flivanto:yt-state'){
+   if(e.data.ended)ytMiniStopped(id);else ytMiniAck(id)}});
+ const stopBtn=$('#ytStopBtn');
+ if(stopBtn)stopBtn.onclick=()=>{stopYoutube('stop');toast('YouTube gestoppt. Rotes Play-Zeichen startet wieder.')};
  ytSyncSaved()}
 async function ytSyncSaved(){
  // Konto-Abgleich: Server ist Wahrheit (anderes Geraet/Moderation).
@@ -634,7 +674,7 @@ async function ytSyncSaved(){
  ytStore([...localOnly,...server]);ytRenderSaved();ytSyncSaveBtn()}
 
 /* ---------- Verdrahtung ---------- */
-function openLive(){stopYoutube();stopCamera(true);document.dispatchEvent(new CustomEvent('flivanto:open-live'));
+function openLive(){stopYoutube('live');stopCamera(true);document.dispatchEvent(new CustomEvent('flivanto:open-live'));
  if(parent!==window)parent.postMessage('flivanto:open-live',location.origin);else location.href='../live/index.html'}
 $('#liveBigBtn').onclick=openLive;
 $('#newVideoBtn').onclick=startCamera;
@@ -680,7 +720,7 @@ $('#draftsBackBtn').onclick=()=>show('hubView');
 /* Untere Symbolleiste (Hats): Home/Live/YT/Chat/Profil, jedes ein
    eigener Button. Shell-Navigation integriert der Koordinator ueber
    die flivanto:open-*-Events; standalone geht es direkt weiter. */
-function openArea(name,path){stopYoutube();stopCamera(true);
+function openArea(name,path){if(name==='live')stopYoutube('live');stopCamera(true);
  const ev='flivanto:open-'+name;document.dispatchEvent(new CustomEvent(ev));
  if(parent!==window)parent.postMessage(ev,location.origin);else location.href=path}
 buildFilters();buildEffects();ytInit();
