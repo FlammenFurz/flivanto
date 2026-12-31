@@ -639,9 +639,13 @@
       }
       objs.push(o);
       if (isIdObj) idObjs.push(o);
+      /* Snapshot 84 (3862): auch body/content-Wrapper und
+         member-Objekt sind Echo-Quellen - fremdes Konto
+         darin ist nie ein Erfolgsbeweis. */
       ['data', 'result', 'response', 'payload', 'profile',
-       'wallet'].forEach(function (k) { collect(o[k], depth + 1, false); });
-      ['user', 'me', 'account', 'owner', 'konto'].forEach(
+       'wallet', 'body', 'content'].forEach(
+        function (k) { collect(o[k], depth + 1, false); });
+      ['user', 'me', 'account', 'owner', 'konto', 'member'].forEach(
         function (k) { collect(o[k], depth + 1, true); });
     };
     collect(data, 0, false);
@@ -662,7 +666,10 @@
     if (idBad) return true;
     var nameFields = ['username', 'user_name', 'owner_username',
       'userName', 'ownerUsername', 'account_username', 'handle',
-      'user_handle', 'login'];
+      'user_handle', 'login',
+      /* 3862: screen/account/member-Name ist dasselbe Konto. */
+      'screen_name', 'account_name', 'member_name',
+      'member_username'];
     return objs.some(
       function (o) {
         if (!o || typeof o !== 'object') return false;
@@ -696,7 +703,8 @@
       }
       out.push(o);
       ['data', 'result', 'response', 'payload', 'profile',
-       'user', 'me', 'account', 'owner', 'konto', 'wallet']
+       'user', 'me', 'account', 'owner', 'konto', 'wallet',
+       'body', 'content', 'member'] /* 3862 */
         .forEach(function (k) { collect(o[k], depth + 1); });
     };
     collect(data, 0);
@@ -706,13 +714,22 @@
      ausdrueckliches Aus (false/0/'false') zu einem der Felder
      in irgendeiner Echo-Quelle schlaegt ein ok:true oben. */
   function echoNoContradiction(data, fields) {
+    /* Snapshot 84 (3866): auch success:false, error:true,
+       'failed'/'disabled' und -1 widersprechen einem ok:true
+       oben - dann ist es kein Erfolgsbeweis. */
+    var all = (fields || []).concat(['success']);
     return !echoSources(data).some(function (o) {
-      return fields.some(function (f) {
+      if (o.error === true ||
+          (typeof o.error === 'string' && o.error.trim())) {
+        return true;
+      }
+      return all.some(function (f) {
         if (!(f in o)) return false;
         var v = o[f];
-        return v === false || v === 0 ||
+        return v === false || v === 0 || v === -1 ||
           (typeof v === 'string' &&
-           /^(false|0|no|nein|off)$/i.test(v.trim()));
+           /^(false|0|-1|no|nein|off|failed|failure|error|disabled|denied|rejected)$/i
+             .test(v.trim()));
       });
     });
   }
@@ -753,6 +770,12 @@
            Oberhalb/Ausserhalb/Mitten/Naehe/Richtung und
            Stadtteil/Ortsteil/Vorort sind keine Stadt. */
         /^(am|an der|an den|an dem|im|in der|bei|hinter|vor dem|vor der|vor den|unter den|unter der|unter dem|auf dem|auf der|auf den|zum|zur|gegenüber|neben dem|neben der|zwischen den|zwischen der|zwischen dem|links vom|links von der|rechts vom|rechts von der|oberhalb|unterhalb|außerhalb|ausserhalb|innerhalb|mitten in|nähe|naehe|richtung|stadtteil|ortsteil|vorort|wohngebiet)\s/i.test(t) ||
+        /* Snapshot 84 (3863): Umgebung/Zentrum/Innenstadt/
+           Altstadt/Bahnhof sind genaue Lage, Grossraum/Region
+           und Platzhalter (Zuhause/Unbekannt) keine Stadt. */
+        /^(großraum|grossraum|region|um|altstadt|innenstadt|zentrum|bahnhof)\s/i.test(t) ||
+        /\s(umgebung|zentrum|innenstadt|altstadt|bahnhof|city|downtown)$/i.test(t) ||
+        /^(zuhause|daheim|hier|überall|ueberall|irgendwo|geheim|privat|unbekannt|nicht angegeben|keine angabe)$/i.test(t) ||
         /\s(nord|süd|sued|ost|west|mitte)$/i.test(t) ||
         /\b(str\.|hausnummer|postfach|etage|wohnung|adresse)\b/i.test(t) ||
         /(^|\s)\S*(straße|strasse|chaussee|allee|gasse|weg|platz|damm|ufer|steig|pfad|zeile)(\s|$)/i.test(t)) {
@@ -780,7 +803,10 @@
       var seg = v.split(/[?#]/)[0].split('/');
       var badSeg = seg.some(function (x) {
         var d = x.toLowerCase();
-        return d === '.' || d === '..' || d.indexOf('%2e') >= 0 ||
+        /* Snapshot 84 (3870): '..;' normalisieren manche
+           Server wie '..' - anderes Bild als gespeichert. */
+        return d === '.' || d === '..' || d.indexOf('..;') === 0 ||
+          d.indexOf('%2e') >= 0 ||
           d.indexOf('%2f') >= 0 || d.indexOf('%5c') >= 0;
       });
       return badSeg ? null : v;
@@ -794,8 +820,13 @@
       var iHostOk = iLabels.length >= 2 && iLabels.every(function (l) {
         return /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(l);
       }) && /^([a-z]{2,}|xn--[a-z0-9-]+)$/.test(iLabels[iLabels.length - 1]) &&
-        !/\.(local|internal|localhost|invalid|test|example|onion|alt|corp|home|lan|intranet|localdomain)$/
+        !/\.(local|internal|localhost|invalid|test|example|onion|alt|corp|home|lan|intranet|localdomain|arpa)$/
           .test(iu.hostname.toLowerCase()) &&
+        /* 3870: Wildcard-DNS/Metadaten-Hosts loesen auf
+           lokale Ziele auf - kein Bild-Probe-Abruf. */
+        !/(^|\.)(lvh\.me|localtest\.me|vcap\.me|local\.gd|nip\.io|sslip\.io|xip\.io|traefik\.me|localho\.st|localhost\.direct)$/
+          .test(iu.hostname.toLowerCase()) &&
+        iu.hostname.toLowerCase() !== 'metadata.google.com' &&
         !/\.home\.arpa$/.test(iu.hostname.toLowerCase());
       /* Snapshot 78 (3270): Fremd-Port ist ein Probe-Abruf. */
       return iu.protocol === 'https:' && iHostOk && !iu.port &&
@@ -857,12 +888,24 @@
     /* 3761: auch Staff, FlivantoOfficial/OfficialFlivanto
        und 'Flivanto✓' taeuschen Offiziell vor ('Flivanto
        Fan'/'Mein Team' bleiben ehrliche Labels). */
+    /* Snapshot 84 (3861): Leet-Schreibweise (Adm1n, Supp0rt,
+       M0derator, 4dmin) ist dieselbe Imitation - geprueft
+       wird die zurueckgelesene Form, 'Modellbau' bleibt. */
+    checkLabel = checkLabel.replace(/1/g, 'i').replace(/0/g, 'o')
+      .replace(/4/g, 'a').replace(/3/g, 'e').replace(/5/g, 's')
+      .replace(/7/g, 't').replace(/@/g, 'a');
     var compactLabel = checkLabel.toLowerCase()
       .replace(/[^a-zäöüß0-9]/g, '');
     if (/(^|[^a-zäöüß])(admins?|administrator(in|en)?|super[\s_-]*admins?|haupt[\s_-]*admins?|moderator(in|en)?|moderation|mods?|support(er(in|en)?)?|staff|offiziell(e|er|es|em|en)?|officials?|verified|verifiziert(e|er|es|em|en)?)([^a-zäöüß]|$)/i.test(checkLabel) ||
         /(admin|moderator(en)?|support|moderation)[\s_-]*team/i.test(checkLabel) ||
+        /* 3861: Kundenservice/-dienst, Service-/Hilfe-/
+           Safety-Team und Flivanto Service/Crew/System
+           taeuschen Betreiber vor ('Mein Service' bleibt). */
+        /(^|[^a-zäöüß])(kundenservice|kundendienst)([^a-zäöüß]|$)/i.test(checkLabel) ||
+        /(service|hilfe|safety|community)[\s_-]*team/i.test(checkLabel) ||
+        /trust[\s_-]*(and|&)[\s_-]*safety/i.test(checkLabel) ||
         /flivanto[\s_-]*team|team[\s_-]*flivanto/i.test(checkLabel) ||
-        /(official|offiziell|staff|support|admin|moderator|team|hilfe|bot)flivanto|flivanto(official|offiziell|staff|support|admin|moderator|team|hilfe|bot)/.test(compactLabel) ||
+        /(official|offiziell|staff|support|admin|moderator|team|hilfe|bot|service|crew|system|kundenservice)flivanto|flivanto(official|offiziell|staff|support|admin|moderator|team|hilfe|bot|service|crew|system|kundenservice)/.test(compactLabel) ||
         compactLabel === 'flivanto') {
       label = '';
     }
@@ -908,7 +951,12 @@
           /* Snapshot 69 (2363): .example/.home.arpa lehnt das
              Backend ab - Vorschau darf kein ✓ zeigen, das beim
              Speichern die ganze Liste scheitern laesst. */
-          /\.(local|internal|localhost|invalid|test|example|onion|alt|corp|home|lan|intranet|localdomain)$/.test(host) ||
+          /\.(local|internal|localhost|invalid|test|example|onion|alt|corp|home|lan|intranet|localdomain|arpa)$/.test(host) ||
+          /* Snapshot 84 (3864): Wildcard-DNS/Metadaten-Hosts
+             (lvh.me, nip.io, metadata.google.com u. a.) lehnt
+             das Backend ab - Vorschau darf kein ✓ zeigen. */
+          /(^|\.)(lvh\.me|localtest\.me|vcap\.me|local\.gd|nip\.io|sslip\.io|xip\.io|traefik\.me|localho\.st|localhost\.direct)$/.test(host) ||
+          host === 'metadata.google.com' ||
           host === 'home.arpa' || /\.home\.arpa$/.test(host)) return null;
       /* Snapshot 70 (2463): normalisierte href (Punycode/%-Kodierung)
          darf die Eingabe-Grenze nicht sprengen - das Backend lehnt
@@ -2682,7 +2730,12 @@
       /* Snapshot 83 (3765): auch balances/balance/funds-
          Container, camelCase-/Total-Aliase und Array-
          Wrapper melden denselben Stand oder kein Beweis. */
-      ['wallet', 'balances', 'balance', 'funds'].forEach(
+      /* Snapshot 84 (3865): auch guthaben/saldo/credits-
+         und wallet_balance-Container melden denselben
+         Stand oder es ist kein Beweis (Floor nie senken). */
+      ['wallet', 'balances', 'balance', 'funds', 'guthaben',
+       'saldo', 'credits', 'wallet_balance', 'account_balance',
+       'walletBalance', 'accountBalance'].forEach(
         function (k) {
           if (o[k] !== undefined && o[k] !== null) {
             srcs.push(o[k]);
@@ -2692,12 +2745,20 @@
       var alias = { coins: ['coins', 'coins_balance',
           'coin_balance', 'balance_coins', 'coinsBalance',
           'coinBalance', 'balanceCoins', 'total_coins',
-          'totalCoins', 'wallet_coins', 'walletCoins'],
+          'totalCoins', 'wallet_coins', 'walletCoins',
+          /* 3865: Singular/Total-/Verfuegbar-Aliase ebenso. */
+          'coin', 'coins_total', 'available_coins',
+          'current_coins', 'remaining_coins', 'coins_amount',
+          'coin_amount', 'new_coins', 'coins_after'],
         diamonds: ['diamonds', 'diamonds_balance',
           'diamond_balance', 'balance_diamonds',
           'diamondsBalance', 'diamondBalance',
           'balanceDiamonds', 'total_diamonds', 'totalDiamonds',
-          'wallet_diamonds', 'walletDiamonds'] };
+          'wallet_diamonds', 'walletDiamonds',
+          'diamond', 'diamonds_total', 'available_diamonds',
+          'current_diamonds', 'remaining_diamonds',
+          'diamonds_amount', 'diamond_amount', 'new_diamonds',
+          'diamonds_after'] };
       ['coins', 'diamonds'].forEach(function (cur) {
         alias[cur].forEach(function (f) {
           if (f in o) { var one = {}; one[cur] = o[f]; srcs.push(one); }
@@ -2761,6 +2822,12 @@
        das Namens-Gate (nur MrFlammenfurz) bleibt unveraendert,
        oeffentlich wird kein Rang gezeigt. */
     if (r.length > 4 && r.slice(-4) === 'role') r = r.slice(0, -4);
+    /* Snapshot 84 (3869): admin_account/admin_level/
+       level_admin sind derselbe Rang (Namens-Gate bleibt,
+       oeffentlich kein Rang erkennbar). */
+    if (r.length > 7 && r.slice(-7) === 'account') r = r.slice(0, -7);
+    if (r.length > 5 && r.slice(-5) === 'level') r = r.slice(0, -5);
+    if (r.length > 5 && r.slice(0, 5) === 'level') r = r.slice(5);
     /* Snapshot 82 (3669): Plural-/Chief-Administrator-Formen
        sind derselbe Rang (Namens-Gate bleibt: nur
        MrFlammenfurz, oeffentlich kein Rang erkennbar). */
@@ -3468,7 +3535,10 @@
        Rechnung/Kredit, Bankkonto, Geldkarte,
        Einzugsermaechtigung, bar zahlen versprechen
        Echtgeld - 'bezahlt mit Diamanten' bleibt erlaubt. */
-    return /pay\s*-?\s*pal|stripe|echtgeld|\bgeld\b|kartenzahlung|(auf|per|mit)\s+rechnung|auf\s+kredit|bankkonto|geldkarte|einzugserm(ä|ae)chtigung|bar\s+zahlen|\bbezahlen\b|bankkarte|abbuchung|(ueber|über)weisung|ratenkauf|finanzierung|barzahlung|bargeld|nachnahme|geld\s*(senden|ueberweisen|überweisen)|kredit\s*-?\s*karte|debit\s*-?\s*karte|ec\s*-?\s*karte|girokarte|maestro|unionpay|diners|apple\s*pay|google\s*pay|samsung\s*pay|wechat\s*pay|kakao\s*pay|sepa|lastschrift|klarna|giropay|paydirekt|twint|wero|skrill|neteller|trustly|bancontact|paysafecard|mobilepay|swish|vipps|bizum|tikkie|sofort\s*(ueber|über)weisung|bank\s*(ueber|über)weisung|bankverbindung|\biban\b|vorkasse|rechnungskauf|ratenzahlung|handyrechnung|telefonrechnung|sms\s*-?\s*zahlung|prepaid|guthabenkarte|geschenkkarte|in\s*-?\s*app\s*-?\s*kauf|app\s*store|play\s*store|checkout|jetzt\s*bezahlen|bezahlung|zahlungspflichtig|kostenpflichtig|kredit\s+kaufen|in\s+raten|(mit|per)\s+karte|\beinzug\b|\bcash\b|credit\s*card|debit\s*card|bank\s*transfer|wire\s*transfer|pay\s+with|visa|mastercard|amex|american\s*express|alipay|venmo|bitcoin|krypto|crypto|\$|€|£|¥|₹|₽|₩|₺|฿|₴|₸|₦|₱|₫|₡|₲|₨|\b(euro|eur|usd|dollar|gbp|chf|pfund|franken|jpy|cny|inr|rub|try|pln|czk|huf|dkk|sek|nok|ron|bgn|aud|cad|nzd|hkd|sgd|krw|brl|mxn|zar|aed|cent|yen|yuan|rubel|lira|zloty|forint|uah|kzt|ngn|php|vnd)\b/i
+    /* Snapshot 84 (3868): Teil-/Sofort-/Vor-/Anzahlung,
+       Monatsrate, card payment/bank account/direct debit/
+       invoice/BNPL versprechen Echtgeld wie PayPal. */
+    return /teilzahlung|monatsrate|sofortzahlung|vorauszahlung|anzahlung|card\s*payment|bank\s*account|direct\s*debit|\binvoice\b|buy\s*now\s*pay\s*later|\bbnpl\b|pay\s*by\s*card|\bg\s*pay\b|pay\s*-?\s*pal|stripe|echtgeld|\bgeld\b|kartenzahlung|(auf|per|mit)\s+rechnung|auf\s+kredit|bankkonto|geldkarte|einzugserm(ä|ae)chtigung|bar\s+zahlen|\bbezahlen\b|bankkarte|abbuchung|(ueber|über)weisung|ratenkauf|finanzierung|barzahlung|bargeld|nachnahme|geld\s*(senden|ueberweisen|überweisen)|kredit\s*-?\s*karte|debit\s*-?\s*karte|ec\s*-?\s*karte|girokarte|maestro|unionpay|diners|apple\s*pay|google\s*pay|samsung\s*pay|wechat\s*pay|kakao\s*pay|sepa|lastschrift|klarna|giropay|paydirekt|twint|wero|skrill|neteller|trustly|bancontact|paysafecard|mobilepay|swish|vipps|bizum|tikkie|sofort\s*(ueber|über)weisung|bank\s*(ueber|über)weisung|bankverbindung|\biban\b|vorkasse|rechnungskauf|ratenzahlung|handyrechnung|telefonrechnung|sms\s*-?\s*zahlung|prepaid|guthabenkarte|geschenkkarte|in\s*-?\s*app\s*-?\s*kauf|app\s*store|play\s*store|checkout|jetzt\s*bezahlen|bezahlung|zahlungspflichtig|kostenpflichtig|kredit\s+kaufen|in\s+raten|(mit|per)\s+karte|\beinzug\b|\bcash\b|credit\s*card|debit\s*card|bank\s*transfer|wire\s*transfer|pay\s+with|visa|mastercard|amex|american\s*express|alipay|venmo|bitcoin|krypto|crypto|\$|€|£|¥|₹|₽|₩|₺|฿|₴|₸|₦|₱|₫|₡|₲|₨|\b(euro|eur|usd|dollar|gbp|chf|pfund|franken|jpy|cny|inr|rub|try|pln|czk|huf|dkk|sek|nok|ron|bgn|aud|cad|nzd|hkd|sgd|krw|brl|mxn|zar|aed|cent|yen|yuan|rubel|lira|zloty|forint|uah|kzt|ngn|php|vnd)\b/i
       .test(t);
   }
   /* Snapshot 78 (3268): Icon ist ein Zeichen, kein Server-Text -
@@ -3773,7 +3843,11 @@
            donatable-Flags sind live-only Geschenke. */
         flagOn(i.is_giftable) || flagOn(i.can_send_gift) ||
         flagOn(i.send_gift) || flagOn(i.gift_item) ||
-        flagOn(i.donatable) || flagOn(i.sendable_in_live))) return true;
+        flagOn(i.donatable) || flagOn(i.sendable_in_live) ||
+        /* Snapshot 84 (3867): giftable_in_live/can_be_gifted/
+           is_tip-Flags sind live-only Geschenke. */
+        flagOn(i.giftable_in_live) || flagOn(i.can_be_gifted) ||
+        flagOn(i.is_tip) || flagOn(i.tippable))) return true;
     var tagList = [];
     [i && i.tags, i && i.keywords].forEach(function (t) {
       if (Array.isArray(t)) tagList = tagList.concat(t);
@@ -3803,12 +3877,17 @@
         /* 3767: 'Schenke sie im Live', Donations/Tips-
            Kategorien und Giftshop sind live-only. */
         /(schenke|schenken|gift|donate|spende).*(_im_|_in_)?live|live.*(schenke|schenken|donate)/.test(f) ||
+        /* 3867: 'im Stream sendbar/senden/schenken' ist
+           dasselbe Live-Geschenk (Live-Effekt bleibt). */
+        /(im|in)_stream_(senden|schicken|sendbar|schenkbar|schenken)|sendbar.*stream|stream.*sendbar|sende.*(_im_|_in_)?stream/.test(f) ||
         /(^|_)(donation|donations|donate|tip|tips|tipping|giftshop)(_|$)/.test(f) ||
         /schenkbar|verschenk/.test(f);
     });
     return giftField ||
       /^(gift|gifts|geschenk|live_gift|live_gifts|present|presents|donation|donations|tip|tips)([-_]|\d|$)/i
         .test(strVal(i && i.id).trim()) ||
+      /* 3867: stream_gift/streamgift-ID ebenso live-only. */
+      /^stream[-_]?gift/i.test(strVal(i && i.id).trim()) ||
       /^livegift/i.test(strVal(i && i.id).trim());
   }
   function shopItemHtml(item) {
@@ -5550,6 +5629,12 @@
         .replace(/\b\S*(straße|strasse|chaussee|allee|gasse|weg|platz|damm|ufer|steig)(\s+\d+[a-z]?)?\b/gi,
           '•••')
         .replace(/\b\d{2}\.\d{2}\.\d{4}\b/g, '•••')
+        /* Snapshot 84 (3869): Geburtsdatum ohne fuehrende
+           Null, 'Hauptstr. 5' und Token-Wert im Freitext
+           sind privat wie die langen Formen. */
+        .replace(/\b\d{1,2}\.\d{1,2}\.\d{4}\b/g, '•••')
+        .replace(/\b\S*str\.\s*\d+[a-z]?\b/gi, '•••')
+        .replace(/\b(token|passwort|password|secret|pin|otp)\s*:\s*\S+/gi, '•••')
         /* 3769: ISO-Geburtsdatum, Karten-Nr., BIC mit Label,
            Grad-Koordinaten und 'Am Markt 3' im Freitext. */
         .replace(/\b\d{4}-\d{2}-\d{2}\b/g, '•••')
