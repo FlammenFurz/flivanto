@@ -3,7 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#07071a">
+<meta name="color-scheme" content="dark">
 <title>Flivanto – Profil</title>
+<script>if(parent!==window)document.documentElement.classList.add('embedded')</script>
 <link rel="stylesheet" href="profile.css">
 </head>
 <body>
@@ -20,15 +23,15 @@
   <header class="flv-top">
     <div class="flv-logo">🔥 Flivanto</div>
     <nav class="flv-tabs" role="tablist" aria-label="Bereiche">
-      <button role="tab" data-view="profile" class="on">👤 Profil</button>
-      <button role="tab" data-view="friends">👥 Freunde</button>
-      <button role="tab" data-view="inbox" title="Posteingang">📥 Post <span id="flv-unread" class="flv-badge" hidden></span></button>
-      <button role="tab" data-view="dating" id="flv-dating-tab">💘 Dating</button>
+      <button type="button" role="tab" id="flv-tab-profile" aria-controls="flv-view-profile" data-view="profile" class="on">👤 Profil</button>
+      <button type="button" role="tab" id="flv-tab-friends" aria-controls="flv-view-friends" data-view="friends">👥 Freunde</button>
+      <button type="button" role="tab" id="flv-tab-inbox" aria-controls="flv-view-inbox" data-view="inbox" title="Posteingang">📥 Post <span id="flv-unread" class="flv-badge" hidden></span></button>
+      <button type="button" role="tab" aria-controls="flv-view-dating" data-view="dating" id="flv-dating-tab">💘 Dating</button>
     </nav>
   </header>
 
-  <section id="flv-view-profile" class="flv-view"></section>
-  <section id="flv-view-friends" class="flv-view" hidden></section>
+  <section id="flv-view-profile" class="flv-view" role="tabpanel" aria-labelledby="flv-tab-profile"></section>
+  <section id="flv-view-friends" class="flv-view" role="tabpanel" aria-labelledby="flv-tab-friends" hidden></section>
 
   <!-- Flivo, der Flivanto-Assistent: fest im Posteingang verankert
        (sichtbar nur bei view=inbox, von profile.js umgeschaltet), damit
@@ -67,8 +70,8 @@
     </button>
   </div>
 
-  <section id="flv-view-inbox" class="flv-view" hidden></section>
-  <section id="flv-view-dating" class="flv-view" hidden></section>
+  <section id="flv-view-inbox" class="flv-view" role="tabpanel" aria-labelledby="flv-tab-inbox" hidden></section>
+  <section id="flv-view-dating" class="flv-view" role="tabpanel" aria-labelledby="flv-dating-tab" hidden></section>
 
   <!-- Flivo-Chat: kompaktes Bottom-Sheet, Oeffnen/Schliessen/Senden in profile.js -->
   <div id="flv-flivo-backdrop" class="flv-flivo-backdrop" hidden></div>
