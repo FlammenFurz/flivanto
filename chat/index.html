@@ -272,14 +272,18 @@
       <h2 id="flvc-manage-title">Zugang verwalten</h2>
       <button type="button" id="flvc-manage-close" class="flvc-icon" aria-label="Schließen">✕</button>
     </header>
-    <label class="flvc-label" for="flvc-invite-search">Person einladen (Nutzername oder Name)</label>
-    <input id="flvc-invite-search" class="flvc-input" type="search" placeholder="Mindestens 2 Zeichen …"
-           autocomplete="off" enterkeyhint="search">
-    <div id="flvc-invite-results" class="flvc-members"></div>
-    <h3 class="flvc-subhead">Offene Einladungen</h3>
+    <div id="flvc-manage-invite-block">
+      <label class="flvc-label" for="flvc-invite-search">Person einladen (Nutzername oder Name)</label>
+      <input id="flvc-invite-search" class="flvc-input" type="search" placeholder="Mindestens 2 Zeichen …"
+             autocomplete="off" enterkeyhint="search">
+      <div id="flvc-invite-results" class="flvc-members"></div>
+    </div>
+    <h3 class="flvc-subhead" id="flvc-invite-head">Offene Einladungen</h3>
     <div id="flvc-invite-list" class="flvc-members"></div>
-    <h3 class="flvc-subhead">Beitrittsanfragen</h3>
+    <h3 class="flvc-subhead" id="flvc-request-head">Beitrittsanfragen</h3>
     <div id="flvc-request-list" class="flvc-members"></div>
+    <h3 class="flvc-subhead">⛔ Gesperrte Personen</h3>
+    <div id="flvc-ban-list" class="flvc-members"></div>
   </section>
 
   <!-- ===== Admin/Moderation: Meldungen (Sheet) ===== -->

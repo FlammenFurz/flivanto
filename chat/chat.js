@@ -67,6 +67,7 @@
     roomsPending: false, // Suche waehrend laufendem Laden erneut ausfuehren
     inviteSeq: 0,        // Race-Schutz fuer die Einladungs-Suche
     canModerateGlobal: false, // nur eigenes Recht (Admin-Sheet), nie fremde Rollen
+    isAdminGlobal: false,     // eigenes is_admin aus der Raumliste (me.is_admin)
     pendingImage: null,  // {mime,data_base64,width,height,byte_size,previewUrl}
     reportCtx: null, confirmFn: null, lastFocus: null,
     tab: 'rooms', roomSort: 'recommended', membersQuery: '',
@@ -109,6 +110,15 @@
       state.me.role === 'moderator')) || state.canModerateGlobal);
   }
   function isOwner() { return !!(state.me && state.me.role === 'owner'); }
+  /* Globaler Admin (Backend: Ersteller ODER Admin darf Zugang/Sicht-
+     barkeit/Löschen/Raum-Mod; globaler Moderator allein darf das nicht). */
+  function isAdmin() { return !!state.isAdminGlobal; }
+  /* Wie Backend canManageAccess: Ersteller, Raum-Mod oder Admin
+     (globaler Moderator allein verwaltet keinen Zugang). */
+  function canManageAccess() {
+    return isOwner() || isAdmin() ||
+      !!(state.me && state.me.role === 'moderator' && !state.me.global);
+  }
 
   var toastTimer = null;
   function toast(msg) {
@@ -163,24 +173,15 @@
     });
   }
 
-  /* Moderations-Check: der Server prüft pro Aufruf nur die ersten
-     500 Zeichen – lange Texte (Match bis 1000) deshalb in
-     überlappenden Fenstern prüfen, sonst bliebe der Rest ungeprüft.
-     Verwarnungen dedupliziert der Server selbst (2 Min./Kategorie). */
+  /* Moderations-Check: der Server prüft den ganzen Text in einem
+     Aufruf (bis 4000 Zeichen; längster legitimer Text hier ist die
+     Match-Nachricht mit 1000). Kein Chunking mehr nötig – zu lange
+     Texte lehnt der Server ehrlich mit 413 ab statt halb zu prüfen. */
   function checkTextModeration(text, context) {
     var clean = str(text);
     if (!clean.trim()) return Promise.resolve();
-    var chunks = [];
-    for (var start = 0; start < clean.length; start += 400) {
-      chunks.push(clean.slice(start, start + 500));
-      if (start + 500 >= clean.length) break;
-    }
-    return chunks.reduce(function (chain, chunk) {
-      return chain.then(function () {
-        return api('/moderation/check-text',
-          { method: 'POST', body: { text: chunk, context: context || 'chat' } });
-      });
-    }, Promise.resolve());
+    return api('/moderation/check-text',
+      { method: 'POST', body: { text: clean, context: context || 'chat' } });
   }
 
   /* Busy-Schutz: gleiche Aktion nicht doppelt ausführen, Button sperren. */
@@ -452,8 +453,13 @@
       } else {
         roomBtn('Beitreten', 'ghost', function (b) { joinRoom(room, b); });
       }
+      /* Globaler Admin darf jeden Raum zur Verwaltung öffnen, ohne
+         beitreten zu müssen (Moderations-Ansicht, Senden bleibt aus). */
+      if (state.isAdminGlobal && !room.joined) {
+        roomBtn('Öffnen', 'primary', function () { openRoom(room); });
+      }
       card.appendChild(actions);
-      if (room.joined) {
+      if (room.joined || state.isAdminGlobal) {
         card.classList.add('openable');
         card.title = 'Raum öffnen';
         card.addEventListener('click', function (ev) {
@@ -494,6 +500,7 @@
         state.roomsLoaded = true;
         if (data.me && data.me.id != null) state.myId = data.me.id;
         state.canModerateGlobal = !!(data.me && data.me.can_moderate_global);
+        state.isAdminGlobal = !!(data.me && data.me.is_admin);
         els.adminOpen.hidden = !state.canModerateGlobal;
         setStatus(els.listStatus, '');
         renderRooms();
@@ -1349,14 +1356,20 @@
       list.appendChild(actionButton('👥 Teilnehmer anzeigen', null, false, function () {
         renderMembers(); openSheet('members');
       }));
-      if (isOwner() || (state.me && state.me.role === 'moderator' &&
-          !state.me.global)) {
+      if (canManageAccess()) {
         list.appendChild(actionButton('✉️ Zugang verwalten',
-          'Personen einladen, Einladungen und Beitrittsanfragen sehen.', false, function () {
+          'Personen einladen, Anfragen und gesperrte Personen sehen.', false, function () {
+          openManage();
+        }));
+      } else if (canModerate()) {
+        /* Globaler Moderator: kein Zugang verwalten, aber gesperrte
+           Personen sehen/entsperren darf er (Backend canModerate). */
+        list.appendChild(actionButton('⛔ Gesperrte Personen',
+          'Für diesen Raum gesperrte Personen sehen und entsperren.', false, function () {
           openManage();
         }));
       }
-      if (isOwner()) {
+      if (isOwner() || isAdmin()) {
         var toPrivate = !(state.room && state.room.is_private);
         list.appendChild(actionButton(
           toPrivate ? '🔒 Raum privat machen' : '🌍 Raum öffentlich machen',
@@ -1392,7 +1405,7 @@
               'Ja, verlassen', leaveRoom);
           }));
       }
-      if (isOwner()) {
+      if (isOwner() || isAdmin()) {
         list.appendChild(actionButton('🗑️ Raum löschen',
           'Der Raum und alle Nachrichten werden endgültig gelöscht.', true, function () {
             closeSheets();
@@ -1433,10 +1446,11 @@
         }));
       }
       // Entfernen nur für Inhaber/Moderator, nie den Inhaber selbst,
-      // Moderatoren entfernen nur normale Teilnehmer.
+      // Moderatoren entfernen nur normale Teilnehmer (Inhaber/Admin
+      // dürfen auch Raum-Moderatoren entfernen, wie im Backend).
       var mayRemove = canModerate() && ctx.role !== 'owner' &&
-        (isOwner() || ctx.role !== 'moderator');
-      if (isOwner() && ctx.kind === 'member' && ctx.role !== 'owner') {
+        (isOwner() || isAdmin() || ctx.role !== 'moderator');
+      if ((isOwner() || isAdmin()) && ctx.kind === 'member' && ctx.role !== 'owner') {
         var makeMod = ctx.role !== 'moderator';
         list.appendChild(actionButton(
           makeMod ? '🛡️ Zum Raum-Moderator machen' : '🛡️ Moderator-Rechte entfernen',
@@ -1653,6 +1667,16 @@
   }
   function openManage() {
     if (!state.room) return;
+    /* Globaler Moderator sieht hier nur die gesperrten Personen;
+       Einladen/Anfragen bleiben Ersteller/Raum-Mod/Admin. */
+    var manageAccess = canManageAccess();
+    $('flvc-manage-title').textContent =
+      manageAccess ? 'Zugang verwalten' : '⛔ Gesperrte Personen';
+    ['flvc-manage-invite-block', 'flvc-invite-head', 'flvc-invite-list',
+     'flvc-request-head', 'flvc-request-list'].forEach(function (id) {
+      var node = $(id);
+      if (node) node.hidden = !manageAccess;
+    });
     $('flvc-invite-search').value = '';
     $('flvc-invite-results').replaceChildren(
       el('p', 'flvc-note', 'Tippe mindestens 2 Zeichen, um eine Person zu finden.'));
@@ -1664,9 +1688,11 @@
     var roomId = state.room.id;
     var inviteBox = $('flvc-invite-list');
     var requestBox = $('flvc-request-list');
+    var banBox = $('flvc-ban-list');
     inviteBox.replaceChildren(el('p', 'flvc-note', 'Wird geladen …'));
     requestBox.replaceChildren(el('p', 'flvc-note', 'Wird geladen …'));
-    api('/chat-rooms/' + encodeURIComponent(roomId) + '/invites').then(function (data) {
+    if (banBox) banBox.replaceChildren(el('p', 'flvc-note', 'Wird geladen …'));
+    if (canManageAccess()) api('/chat-rooms/' + encodeURIComponent(roomId) + '/invites').then(function (data) {
       if (!state.room || String(state.room.id) !== String(roomId)) return;
       inviteBox.replaceChildren();
       var invites = Array.isArray(data.invites) ? data.invites : [];
@@ -1691,7 +1717,7 @@
     }).catch(function (e) {
       inviteBox.replaceChildren(el('p', 'flvc-note', e.message));
     });
-    api('/chat-rooms/' + encodeURIComponent(roomId) + '/join-requests').then(function (data) {
+    if (canManageAccess()) api('/chat-rooms/' + encodeURIComponent(roomId) + '/join-requests').then(function (data) {
       if (!state.room || String(state.room.id) !== String(roomId)) return;
       requestBox.replaceChildren();
       var requests = Array.isArray(data.join_requests) ? data.join_requests : [];
@@ -1711,6 +1737,39 @@
       });
     }).catch(function (e) {
       requestBox.replaceChildren(el('p', 'flvc-note', e.message));
+    });
+    if (banBox) api('/chat-rooms/' + encodeURIComponent(roomId) + '/bans').then(function (data) {
+      if (!state.room || String(state.room.id) !== String(roomId)) return;
+      banBox.replaceChildren();
+      var bans = Array.isArray(data.bans) ? data.bans : [];
+      if (!bans.length) {
+        banBox.appendChild(el('p', 'flvc-note',
+          'Keine gesperrten Personen in diesem Raum.'));
+        return;
+      }
+      bans.forEach(function (person) {
+        var row = personRow(person, [
+          smallBtn('Entsperren', 'primary', function (btn) {
+            withBusy('unban-' + person.user_id, btn, '…', function () {
+              return api('/chat-rooms/' + encodeURIComponent(roomId) + '/members/' +
+                encodeURIComponent(person.user_id) + '/unban',
+                { method: 'POST', body: {} })
+                .then(function () {
+                  toast('„' + nameOf(person) + '“ wurde für diesen Raum entsperrt.');
+                  loadManageLists();
+                });
+            }).catch(function (e) { toast(e.message); });
+          })
+        ]);
+        var sub = el('span', null, 'Gesperrt' +
+          (person.banned_at ? ' seit ' + dayLabel(person.banned_at) : '') +
+          (str(person.reason).trim() ? ' · Grund: ' + str(person.reason) : ''));
+        sub.style.display = 'block';
+        row.querySelector('.flvc-member-who').appendChild(sub);
+        banBox.appendChild(row);
+      });
+    }).catch(function (e) {
+      banBox.replaceChildren(el('p', 'flvc-note', e.message));
     });
   }
   function decideRequest(roomId, person, verb, btn) {
@@ -3029,7 +3088,8 @@
       var unread = !state.activity.readAt ||
         str(item.created_at) > str(state.activity.readAt);
       var row = el('div', 'flvc-activity' + (unread ? ' unread' : ''));
-      row.appendChild(el('span', null, ACTIVITY_ICONS[item.type] || '🔔'));
+      row.appendChild(item.avatar_url ? avatar(item)
+        : el('span', null, ACTIVITY_ICONS[item.type] || '🔔'));
       var main = el('div');
       main.appendChild(el('span', 'txt', str(item.text)));
       main.appendChild(el('span', 'when', relativeLabel(item.created_at) +
