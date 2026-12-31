@@ -431,11 +431,38 @@ function isSafeMediaPath(v){
     &&/^\/api\/media\/[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(v)
     &&!v.includes('//')&&!v.split('/').includes('..')&&!v.endsWith('/');
 }
-function safeStoredAvatarUrl(v){
+function safeStoredAvatarUrl(v,username){
   if(isSafeMediaPath(v))return v;
   // Eigener Profilbild-/Banner-Pfad aus app.js (Snapshot 53), strikt
   // Username + optionaler Hex-ETag, keine fremden URLs/Query-Tricks.
-  return typeof v==='string'&&/^\/api\/profile\/(?:avatar|banner)\/[A-Za-z0-9._-]+(?:\?v=[0-9a-f]{8,64})?$/.test(v)?v:null;
+  // Snapshot 65 (KI8, 1972): Pfad nur mit eigenem Namen (Imitation).
+  const m=typeof v==='string'&&/^\/api\/profile\/(?:avatar|banner)\/([A-Za-z0-9._-]+)(?:\?v=[0-9a-f]{8,64})?$/.exec(v);
+  return m&&(!username||m[1]===username)?v:null;
+}
+// Snapshot 65 (KI8, 1971/1973): wie app.js - keine privaten/internen
+// Link-Ziele und kein roher Altbestand-Name/Bio in Fremdansichten.
+function isPublicLinkHostname(hostname){
+  const h=String(hostname||'').toLowerCase().replace(/\.$/,'');
+  if(!h||h==='localhost'||h.endsWith('.localhost')||h.endsWith('.local')||h.endsWith('.internal')
+    ||h.endsWith('.home.arpa')||h.endsWith('.invalid')||h.endsWith('.test')||h.endsWith('.example'))return false;
+  if(h.startsWith('[')){const ip=h.slice(1,-1);
+    return !(ip==='::1'||ip==='::'||/^fe[89ab]/.test(ip)||ip.startsWith('fc')||ip.startsWith('fd')||ip.startsWith('ff')||ip.startsWith('::ffff:'))}
+  const m=/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
+  if(m){const a=Number(m[1]),b=Number(m[2]);
+    if([a,b,Number(m[3]),Number(m[4])].some(x=>x>255))return false;
+    if(a===0||a===10||a===127||a>=224||(a===100&&b>=64&&b<=127)||(a===169&&b===254)
+      ||(a===172&&b>=16&&b<=31)||(a===192&&(b===168||b===0||b===88))
+      ||(a===198&&(b===18||b===19||b===51))||(a===203&&b===0))return false;
+    return true}
+  return h.includes('.');
+}
+function safeProfileName(name,username){
+  const v=[...String(name??'').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g,'').replace(/\s+/g,' ').trim()].slice(0,50).join('').trim()||username||'';
+  return ['warn','permanent'].includes(classifyText(v,'profile').action)?(username||'🚫 Entfernter Name'):v;
+}
+function safeProfileBio(bio){
+  const v=[...String(bio??'').replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g,'').trim()].slice(0,200).join('').trim();
+  return ['warn','permanent'].includes(classifyText(v,'profile').action)?'':v;
 }
 function parseStoredProfileLinks(v){
   // Links schreibt app.js (profile_links.links_json, nur https).
@@ -446,7 +473,7 @@ function parseStoredProfileLinks(v){
       const raw=item&&typeof item==='object'?item.url:null;
       if(typeof raw!=='string'||raw.length>300)continue;
       let u;try{u=new URL(raw)}catch(e){continue}
-      if(u.protocol!=='https:'||u.username||u.password||seen.has(u.href))continue;
+      if(u.protocol!=='https:'||u.username||u.password||!isPublicLinkHostname(u.hostname)||seen.has(u.href))continue;
       seen.add(u.href);
       const label=cleanText(typeof item.label==='string'?item.label:'',40).replace(/\s+/g,' ')||u.hostname.replace(/^www\./,'');
       if(!BIDI_OR_INVISIBLE.test(label))out.push({label,url:u.href});
@@ -579,7 +606,7 @@ function profileEditView(u,p){
     show_city:isOptIn(p.show_city),show_distance:isOptIn(p.show_distance),account_visibility:['public','followers','private'].includes(p.account_visibility)?p.account_visibility:'public',
     city:u.city||null,city_editable:false,birthdate_editable:false,
     username_editable:false,email_editable:false,
-    avatar_url:safeStoredAvatarUrl(u.avatar_url),avatar_upload_enabled:true,
+    avatar_url:safeStoredAvatarUrl(u.avatar_url,u.username),avatar_upload_enabled:true,
     banner_url:p.banner_url||null,banner_upload_enabled:true,
     links:p.links||[],profile_links:p.links||[],links_enabled:true};
 }
@@ -812,9 +839,9 @@ function distanceBucket(km){
 }
 function datingCard(row,myProfile){
   const km=(isOptIn(row.show_distance)&&myProfile)?distanceKm(myProfile.coarse_lat,myProfile.coarse_lon,row.coarse_lat,row.coarse_lon):null;
-  return {id:row.id,username:row.username,display_name:row.display_name,age:ageFromBirthdate(row.birthdate),
-    avatar_url:safeStoredAvatarUrl(row.avatar_url),
-    bio:row.dating_bio||row.bio||null,photos:parseDatingPhotos(row.dating_photos),city:isOptIn(row.show_city)?(row.city||null):null,gender:row.gender||null,
+  return {id:row.id,username:row.username,display_name:safeProfileName(row.display_name,row.username),age:ageFromBirthdate(row.birthdate),
+    avatar_url:safeStoredAvatarUrl(row.avatar_url,row.username),
+    bio:safeProfileBio(row.dating_bio||row.bio||'')||null,photos:parseDatingPhotos(row.dating_photos),city:isOptIn(row.show_city)?(row.city||null):null,gender:row.gender||null,
     looking_for:row.looking_for||null,interests:row.interests||null,
     distance_label:distanceBucket(km),email_verified:true,
     premium:!!row.premium,profile_effects:row.profile_effects||[],_km:km,_boost:!!row._boost};
@@ -2577,7 +2604,7 @@ async function liveRoomView(env,room,meId){
   FROM live_participants p JOIN users u ON u.id=p.user_id
   WHERE p.room_id=? AND p.last_seen_at>datetime('now','-45 seconds') AND ${eligibleTarget('u')}
   ORDER BY CASE p.role WHEN 'host' THEN 0 WHEN 'guest' THEN 1 ELSE 2 END,p.joined_at`).bind(room.id).all();
- const participants=(parts.results||[]).map(p=>({user_id:p.user_id,username:p.username,display_name:p.display_name,avatar_url:safeStoredAvatarUrl(p.avatar_url),role:p.role,publishing:!!p.publishing,gift_coins:Number(p.gift_coins||0),is_me:p.user_id===meId}));
+ const participants=(parts.results||[]).map(p=>({user_id:p.user_id,username:p.username,display_name:p.display_name,avatar_url:safeStoredAvatarUrl(p.avatar_url,p.username),role:p.role,publishing:!!p.publishing,gift_coins:Number(p.gift_coins||0),is_me:p.user_id===meId}));
  const hostFollowingRow=room.host_id===meId?null:await env.DB.prepare('SELECT 1 x FROM follows WHERE follower_id=? AND following_id=?').bind(meId,room.host_id).first().catch(()=>null);
  const ranking=[...participants].filter(p=>p.gift_coins>0).sort((a,b)=>b.gift_coins-a.gift_coins).slice(0,10);
  const hostEffects=await activeEffectsFor(env,[room.host_id]);
@@ -2619,7 +2646,7 @@ async function liveRoomView(env,room,meId){
  const goalLabel=String(set?.goal_label||'').trim(),goalCoins=Number(set?.goal_coins||0);
  const goalView=goalLabel&&goalCoins>0?{label:goalLabel,coins:goalCoins,progress:Number(room.gift_coins||0)}:null;
  const extraView={multiplier:liveMultiplier(extras),speed_until:extras.speed_until||null,speed_phase:extras.speed_phase||0,boost_until:extras.boost_until||null,fog_until:extras.fog_until||null,hammer_until:extras.hammer_until||null,team_scores:extras.team_scores||{A:0,B:0},my_team:myTeam?.team||null,guess:null /* Snapshot 56: Ratespiel entfernt */,treasure:extras.treasure?{id:extras.treasure.id,coins:extras.treasure.coins,remaining:extras.treasure.remaining,opens_at:extras.treasure.opens_at,claimed:extras.treasure.claimed||0}:null};
- return {id:room.id,host_id:room.host_id,wishes,gift_effects:giftEffects,song_queue:songQueue,play_queue:playQueue,play_queue_count:playQueueAll.filter(q=>q.status==='waiting').length,extras:extraView,gift_gallery:(gallery.results||[]).map(g=>({gift_name:g.gift_name,count:Number(g.count),coins:Number(g.coins)})),alerts:(alerts.results||[]).reverse(),host_live_effects:(hostEffects.get(room.host_id)||{}).live_effects||[],host_username:room.host_username,host_display_name:room.host_display_name,host_avatar_url:safeStoredAvatarUrl(room.host_avatar_url),host_following_by_me:room.host_id===meId?null:!!hostFollowingRow,title:room.title,status:room.status,likes_count:Number(room.likes_count||0),gift_coins:Number(room.gift_coins||0),viewer_count:participants.filter(p=>p.role==='viewer').length,participant_count:participants.length,my_guest_status:(await env.DB.prepare('SELECT status FROM live_guest_requests WHERE room_id=? AND user_id=?').bind(room.id,meId).first().catch(()=>null))?.status||null,participants,ranking,created_at:room.created_at,
+ return {id:room.id,host_id:room.host_id,wishes,gift_effects:giftEffects,song_queue:songQueue,play_queue:playQueue,play_queue_count:playQueueAll.filter(q=>q.status==='waiting').length,extras:extraView,gift_gallery:(gallery.results||[]).map(g=>({gift_name:g.gift_name,count:Number(g.count),coins:Number(g.coins)})),alerts:(alerts.results||[]).reverse(),host_live_effects:(hostEffects.get(room.host_id)||{}).live_effects||[],host_username:room.host_username,host_display_name:room.host_display_name,host_avatar_url:safeStoredAvatarUrl(room.host_avatar_url,room.host_username),host_following_by_me:room.host_id===meId?null:!!hostFollowingRow,title:room.title,status:room.status,likes_count:Number(room.likes_count||0),gift_coins:Number(room.gift_coins||0),viewer_count:participants.filter(p=>p.role==='viewer').length,participant_count:participants.length,my_guest_status:(await env.DB.prepare('SELECT status FROM live_guest_requests WHERE room_id=? AND user_id=?').bind(room.id,meId).first().catch(()=>null))?.status||null,participants,ranking,created_at:room.created_at,
   goal:goalView,guest_mode:set?.guest_mode||'request',keywords:room.host_id===meId?(set?.keywords||''):'',moderator_ids:(mods.results||[]).map(x=>x.user_id),is_moderator:(mods.results||[]).some(x=>x.user_id===meId),guest_requests:room.host_id===meId?(reqs.results||[]):[],battle:battleView,poll:pollView,questions:qs.results||[],pinned:pinned?{body:pinned.body,username:pinned.username,display_name:pinned.display_name,bubble_design:parseBubbleDesign(pinned.bubble_design)}:null,membership_counts:Object.fromEntries((members.results||[]).map(x=>[x.kind,Number(x.c)])),my_memberships:(mine.results||[]).map(x=>x.kind),top_commenters:(topComments.results||[]).map(x=>({user_id:x.user_id,username:x.username,display_name:x.display_name,comments:Number(x.comments||0)})),reward_tier:Number(room.gift_coins||0)>=1000?'gold':Number(room.gift_coins||0)>=500?'silver':Number(room.gift_coins||0)>=100?'bronze':'start',voice_seats:20,max_people:20,max_guests:19,
   game:liveGameView(gameRow,meId),game_ranking:(gameRanking.results||[]).map(x=>({user_id:x.user_id,username:x.username,display_name:x.display_name,points:Number(x.points||0),wins:Number(x.wins||0)})),
   league:{points:leaguePoints,wins:Number(leagueRow?.wins||0),label:leaguePoints>=500?'Liga Gold':leaguePoints>=200?'Liga Silber':leaguePoints>=50?'Liga Bronze':'Liga Start'},
@@ -2668,6 +2695,7 @@ async function liveCurrentGame(env,roomId){
  for(const row of rows.results||[]){try{if(!JSON.parse(row.state||'{}').closed)return row}catch(e){return row}}
  return null;
 }
+// Snapshot 65 (KI4): Gewinner-Name aus display_name (vorher .name = undefined in der Meldung).
 function liveGameCleanLeave(st,playerIdx){
  const pl=st.players[playerIdx];if(!pl||pl.left)return 'active';
  pl.left=true;
@@ -2682,7 +2710,7 @@ function liveGameCleanLeave(st,playerIdx){
  if(active.length<2&&!st.game_over){
   st.game_over=true;st.phase='ended';
   st.winner_seat=active.length===1?active[0].seat:null;st.draw=active.length!==1;
-  st.message=active.length===1?'🏆 '+active[0].name+' bleibt übrig – Spiel beendet (Mitspieler gegangen)':'Spiel beendet – zu wenige Mitspieler';
+  st.message=active.length===1?'🏆 '+(active[0].display_name||active[0].username||'Spieler')+' bleibt übrig – Spiel beendet (Mitspieler gegangen)':'Spiel beendet – zu wenige Mitspieler';
   return 'ended';
  }
  return 'active';
@@ -3128,7 +3156,7 @@ async function handleSearchBuild(request,env,url,path){
   const counts=canSee?await env.DB.prepare(`SELECT (SELECT COUNT(*) FROM follows f JOIN users fu ON fu.id=f.following_id WHERE f.follower_id=? AND ${eligibleTarget('fu')}) AS following,(SELECT COUNT(*) FROM follows f JOIN users fu ON fu.id=f.follower_id WHERE f.following_id=? AND ${eligibleTarget('fu')}) AS followers,(SELECT COUNT(*) FROM video_likes vl JOIN videos v ON v.id=vl.video_id JOIN users lu ON lu.id=vl.user_id WHERE v.user_id=? AND ${eligibleTarget('lu')}) AS likes_received`).bind(target.id,target.id,target.id).first():null;
   const media=canSee?await loadProfileMediaView(env,target.id,target.username):{banner_url:null,links:[]};
   const effects=await activeEffectsFor(env,[target.id]);
-  return json({ok:true,profile:{user_id:target.id,username:target.username,display_name:target.display_name,bio:canSee?(target.bio||''):null,interests:canSee?(target.interests||''):null,avatar_url:safeStoredAvatarUrl(target.avatar_url),banner_url:media.banner_url,links:media.links,profile_links:media.links,city:(isSelf||isOptIn(target.show_city))?target.city:null,account_visibility:target.account_visibility,is_self:isSelf,following_by_me:following,requested_by_me:requested,restricted:!canSee,stats:counts?{following:counts.following||0,followers:counts.followers||0,likes_received:counts.likes_received||0}:null,...effectView(effects.get(target.id))}});
+  return json({ok:true,profile:{user_id:target.id,username:target.username,display_name:safeProfileName(target.display_name,target.username),bio:canSee?safeProfileBio(target.bio||''):null,interests:canSee?safeProfileBio(target.interests||''):null,avatar_url:safeStoredAvatarUrl(target.avatar_url,target.username),banner_url:media.banner_url,links:media.links,profile_links:media.links,city:(isSelf||isOptIn(target.show_city))?target.city:null,account_visibility:target.account_visibility,is_self:isSelf,following_by_me:following,requested_by_me:requested,restricted:!canSee,stats:counts?{following:counts.following||0,followers:counts.followers||0,likes_received:counts.likes_received||0}:null,...effectView(effects.get(target.id))}});
  }
  return json({ok:false,error:'Route nicht gefunden'},404);
 }
@@ -3205,7 +3233,7 @@ async function handleLive(request,env,url,path){
   const afterMessage=Math.max(0,Number(url.searchParams.get('after_message')||0));
   const signals=await env.DB.prepare('SELECT id,sender_id,kind,payload,created_at FROM live_signals WHERE room_id=? AND recipient_id=? AND id>? ORDER BY id LIMIT 100').bind(roomId,me.id,afterSignal).all();
   const messages=await env.DB.prepare(`SELECT m.id,m.user_id,m.kind,m.body,m.gift_name,m.coins,m.created_at,m.bubble_design,u.username,u.display_name,u.avatar_url FROM live_messages m JOIN users u ON u.id=m.user_id WHERE m.room_id=? AND m.id>? AND m.kind<>'like' ORDER BY m.id LIMIT 100`).bind(roomId,afterMessage).all();
-  return json({ok:true,room:await liveRoomView(env,room,me.id),signals:signals.results||[],messages:(messages.results||[]).map(m=>({...m,avatar_url:safeStoredAvatarUrl(m.avatar_url),bubble_design:m.kind==='chat'?parseBubbleDesign(m.bubble_design):null})),...liveIceServers(env)});
+  return json({ok:true,room:await liveRoomView(env,room,me.id),signals:signals.results||[],messages:(messages.results||[]).map(m=>({...m,avatar_url:safeStoredAvatarUrl(m.avatar_url,m.username),bubble_design:m.kind==='chat'?parseBubbleDesign(m.bubble_design):null})),...liveIceServers(env)});
  }
  // Alle folgenden Aktionen brauchen einen aktiven Raum.
  const room=roomId?await liveRoomRow(env,roomId):null;
@@ -3806,7 +3834,7 @@ async function handleLive(request,env,url,path){
   }
   if(action==='extend'){if(!isHost)return json({ok:false,error:'Nur der Host verlängert.'},403);if(!battle)return json({ok:false,error:'Kein aktives Battle.'},409);await env.DB.prepare("UPDATE live_battles SET ends_at=datetime(COALESCE(ends_at,datetime('now')),'+30 seconds') WHERE id=?").bind(battle.id).run();await liveAlert(env,roomId,'time','⏳ Countdown um 30 Sekunden verlängert!');return json({ok:true})}
   if(action==='team'){const team=body.team==='B'?'B':'A';await env.DB.prepare('INSERT INTO live_team_members (room_id,user_id,team) VALUES (?,?,?) ON CONFLICT(room_id,user_id) DO UPDATE SET team=excluded.team').bind(roomId,me.id,team).run();return json({ok:true,team})}
-  if(action==='guess_start'||action==='guess'){return json({ok:false,error:'Ratespiel entfernt – Spiele sind Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe und Kniffel.'},410)}
+  if(action==='guess_start'||action==='guess'){return json({ok:false,error:'Ratespiel entfernt – Spiele sind Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz.'},410)}
     if(action==='treasure_create'||action==='treasure_refund'){
    if(!isHost)return json({ok:false,error:'Nur der Host erstellt eine Schatztruhe.'},403);
    await ensureShopTables(env);await loadWallet(env,me.id,me);
@@ -4130,7 +4158,7 @@ async function handleApiRequest(context){
       dating_visible:hasDatingProfile(loaded.p)&&hasDatingLocation(loaded.p)&&!!loaded.p.dating_visible,dating_profile_created:hasDatingProfile(loaded.p),has_dating_location:hasDatingLocation(loaded.p),
       show_city:isOptIn(loaded.p.show_city),
       show_distance:isOptIn(loaded.p.show_distance),
-      avatar_url:safeStoredAvatarUrl(loaded.u.avatar_url),
+      avatar_url:safeStoredAvatarUrl(loaded.u.avatar_url,loaded.u.username),
       dating_suspended:!!loaded.p.dating_suspended},url);
     if(checked.error)return checked.error; // atomar: bei Fehler wird NICHTS gespeichert
     const n=checked.next;
@@ -4221,7 +4249,7 @@ async function handleApiRequest(context){
     if(request.method==='GET'){
       const incoming=await env.DB.prepare(`SELECT fr.requester_id AS user_id,u.username,u.display_name,u.avatar_url,fr.created_at FROM follow_requests fr JOIN users u ON u.id=fr.requester_id WHERE fr.target_id=? AND fr.status='pending' AND ${eligibleTarget('u')} AND ${NO_BLOCK_WITH_ME.replaceAll('u.id','fr.requester_id')} ORDER BY fr.created_at DESC LIMIT 100`).bind(me,me,me).all();
       const outgoing=await env.DB.prepare(`SELECT fr.target_id AS user_id,u.username,u.display_name,u.avatar_url,fr.created_at FROM follow_requests fr JOIN users u ON u.id=fr.target_id WHERE fr.requester_id=? AND fr.status='pending' AND ${eligibleTarget('u')} ORDER BY fr.created_at DESC LIMIT 100`).bind(me).all();
-      const reqMap=rows=>(rows.results||[]).map(x=>({...x,avatar_url:safeStoredAvatarUrl(x.avatar_url)}));
+      const reqMap=rows=>(rows.results||[]).map(x=>({...x,avatar_url:safeStoredAvatarUrl(x.avatar_url,x.username)}));
       return json({ok:true,incoming:reqMap(incoming),outgoing:reqMap(outgoing)});
     }
     if(request.method!=='POST')return json({ok:false,error:'Methode nicht erlaubt'},405);
@@ -4242,24 +4270,24 @@ async function handleApiRequest(context){
     const auth=await requireAdult(request,env);if(auth.error)return auth.error;await ensureVisibilityColumns(env);const me=auth.user.id;
     const following=await env.DB.prepare(`SELECT u.id AS user_id,u.username,u.display_name,u.avatar_url,EXISTS(SELECT 1 FROM follows b WHERE b.follower_id=u.id AND b.following_id=?) AS mutual FROM follows f JOIN users u ON u.id=f.following_id WHERE f.follower_id=? AND ${eligibleTarget('u')} ORDER BY u.display_name LIMIT 200`).bind(me,me).all();
     const followers=await env.DB.prepare(`SELECT u.id AS user_id,u.username,u.display_name,u.avatar_url,EXISTS(SELECT 1 FROM follows b WHERE b.follower_id=? AND b.following_id=u.id) AS mutual FROM follows f JOIN users u ON u.id=f.follower_id WHERE f.following_id=? AND ${eligibleTarget('u')} ORDER BY u.display_name LIMIT 200`).bind(me,me).all();
-    const map=rows=>(rows.results||[]).map(x=>({...x,avatar_url:safeStoredAvatarUrl(x.avatar_url),mutual:!!x.mutual}));
+    const map=rows=>(rows.results||[]).map(x=>({...x,avatar_url:safeStoredAvatarUrl(x.avatar_url,x.username),mutual:!!x.mutual}));
     return json({ok:true,following:map(following),followers:map(followers),friends:map(following).filter(x=>x.mutual)});
   }
   if(request.method==='GET'&&path==='me/activity'){
     const auth=await requireAdult(request,env);if(auth.error)return auth.error;await ensureVisibilityColumns(env);await ensureShopTables(env);await ensureSearchBuildTables(env);const me=auth.user.id;const items=[];
     const typeFilter=String(url.searchParams.get('type')||'all');
     const follows=await env.DB.prepare(`SELECT u.id AS user_id,u.username,u.display_name,u.avatar_url,f.created_at FROM follows f JOIN users u ON u.id=f.follower_id WHERE f.following_id=? AND ${eligibleTarget('u')} ORDER BY f.created_at DESC LIMIT 30`).bind(me).all();
-    for(const x of follows.results||[])items.push({type:'follow',user_id:x.user_id,username:x.username,display_name:x.display_name,avatar_url:safeStoredAvatarUrl(x.avatar_url),text:(x.display_name||x.username)+' folgt dir jetzt.',created_at:x.created_at});
+    for(const x of follows.results||[])items.push({type:'follow',user_id:x.user_id,username:x.username,display_name:x.display_name,avatar_url:safeStoredAvatarUrl(x.avatar_url,x.username),text:(x.display_name||x.username)+' folgt dir jetzt.',created_at:x.created_at});
     const likes=await env.DB.prepare(`SELECT u.id AS user_id,u.username,u.display_name,u.avatar_url,v.id AS video_id,v.title,vl.created_at FROM video_likes vl JOIN videos v ON v.id=vl.video_id JOIN users u ON u.id=vl.user_id WHERE v.user_id=? AND vl.user_id<>? AND ${eligibleTarget('u')} ORDER BY vl.created_at DESC LIMIT 30`).bind(me,me).all().catch(()=>({results:[]}));
-    for(const x of likes.results||[])items.push({type:'like',user_id:x.user_id,username:x.username,display_name:x.display_name,avatar_url:safeStoredAvatarUrl(x.avatar_url),video_id:x.video_id,text:(x.display_name||x.username)+' hat dein Video gelikt.',created_at:x.created_at});
+    for(const x of likes.results||[])items.push({type:'like',user_id:x.user_id,username:x.username,display_name:x.display_name,avatar_url:safeStoredAvatarUrl(x.avatar_url,x.username),video_id:x.video_id,text:(x.display_name||x.username)+' hat dein Video gelikt.',created_at:x.created_at});
     const comments=await env.DB.prepare(`SELECT u.id AS user_id,u.username,u.display_name,u.avatar_url,v.id AS video_id,c.body,c.created_at FROM comments c JOIN videos v ON v.id=c.video_id JOIN users u ON u.id=c.user_id WHERE v.user_id=? AND c.user_id<>? AND ${eligibleTarget('u')} ORDER BY c.created_at DESC LIMIT 30`).bind(me,me).all().catch(()=>({results:[]}));
-    for(const x of comments.results||[])items.push({type:'comment',user_id:x.user_id,username:x.username,display_name:x.display_name,avatar_url:safeStoredAvatarUrl(x.avatar_url),video_id:x.video_id,text:(x.display_name||x.username)+' hat kommentiert: '+String(x.body||'').slice(0,120),created_at:x.created_at});
+    for(const x of comments.results||[])items.push({type:'comment',user_id:x.user_id,username:x.username,display_name:x.display_name,avatar_url:safeStoredAvatarUrl(x.avatar_url,x.username),video_id:x.video_id,text:(x.display_name||x.username)+' hat kommentiert: '+String(x.body||'').slice(0,120),created_at:x.created_at});
     const gifts=await env.DB.prepare(`SELECT u.id AS user_id,u.username,u.display_name,u.avatar_url,g.item_id,g.created_at FROM gift_events g JOIN users u ON u.id=g.sender_id WHERE g.receiver_id=? AND g.applied=1 AND ${eligibleTarget('u')} ORDER BY g.created_at DESC LIMIT 30`).bind(me).all().catch(()=>({results:[]}));
-    for(const x of gifts.results||[])items.push({type:'gift',user_id:x.user_id,username:x.username,display_name:x.display_name,avatar_url:safeStoredAvatarUrl(x.avatar_url),text:(x.display_name||x.username)+' hat dir ein Geschenk im Live gesendet.',created_at:x.created_at});
+    for(const x of gifts.results||[])items.push({type:'gift',user_id:x.user_id,username:x.username,display_name:x.display_name,avatar_url:safeStoredAvatarUrl(x.avatar_url,x.username),text:(x.display_name||x.username)+' hat dir ein Geschenk im Live gesendet.',created_at:x.created_at});
     const reposts=await env.DB.prepare(`SELECT u.id AS user_id,u.username,u.display_name,u.avatar_url,v.id AS video_id,rp.created_at FROM video_reposts rp JOIN videos v ON v.id=rp.video_id JOIN users u ON u.id=rp.user_id WHERE v.user_id=? AND rp.user_id<>? AND ${eligibleTarget('u')} ORDER BY rp.created_at DESC LIMIT 30`).bind(me,me).all().catch(()=>({results:[]}));
-    for(const x of reposts.results||[])items.push({type:'repost',user_id:x.user_id,username:x.username,display_name:x.display_name,avatar_url:safeStoredAvatarUrl(x.avatar_url),video_id:x.video_id,text:(x.display_name||x.username)+' hat dein Video empfohlen.',created_at:x.created_at});
+    for(const x of reposts.results||[])items.push({type:'repost',user_id:x.user_id,username:x.username,display_name:x.display_name,avatar_url:safeStoredAvatarUrl(x.avatar_url,x.username),video_id:x.video_id,text:(x.display_name||x.username)+' hat dein Video empfohlen.',created_at:x.created_at});
     const reqs=await env.DB.prepare(`SELECT u.id AS user_id,u.username,u.display_name,u.avatar_url,fr.created_at FROM follow_requests fr JOIN users u ON u.id=fr.requester_id WHERE fr.target_id=? AND fr.status='pending' AND ${eligibleTarget('u')} ORDER BY fr.created_at DESC LIMIT 30`).bind(me).all().catch(()=>({results:[]}));
-    for(const x of reqs.results||[])items.push({type:'follow_request',user_id:x.user_id,username:x.username,display_name:x.display_name,avatar_url:safeStoredAvatarUrl(x.avatar_url),text:(x.display_name||x.username)+' möchte dir folgen.',created_at:x.created_at});
+    for(const x of reqs.results||[])items.push({type:'follow_request',user_id:x.user_id,username:x.username,display_name:x.display_name,avatar_url:safeStoredAvatarUrl(x.avatar_url,x.username),text:(x.display_name||x.username)+' möchte dir folgen.',created_at:x.created_at});
     items.sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||'')));
     const readRow=await env.DB.prepare('SELECT activity_read_at FROM profiles WHERE user_id=?').bind(me).first().catch(()=>null);
     const readAt=readRow?.activity_read_at||null;
@@ -4291,7 +4319,7 @@ async function handleApiRequest(context){
     const like='%'+q.replace(/[%_\\]/g,'\\$&').toLowerCase()+'%';
     const users=await env.DB.prepare(`SELECT u.id AS user_id,u.username,u.display_name,u.avatar_url,COALESCE(p.account_visibility,'public') AS account_visibility,EXISTS(SELECT 1 FROM follows f WHERE f.follower_id=? AND f.following_id=u.id) AS following_by_me,EXISTS(SELECT 1 FROM follow_requests fr WHERE fr.requester_id=? AND fr.target_id=u.id AND fr.status='pending') AS requested_by_me FROM users u LEFT JOIN profiles p ON p.user_id=u.id WHERE u.id<>? AND ${eligibleTarget('u')} AND COALESCE(p.dating_suspended,0)=0 AND ${NO_BLOCK_WITH_ME} AND (lower(u.username) LIKE ? ESCAPE '\\' OR lower(u.display_name) LIKE ? ESCAPE '\\') ORDER BY u.display_name LIMIT 30`).bind(me,me,me,me,me,like,like).all();
     const videos=await env.DB.prepare(`SELECT v.id,v.title,v.description,v.video_url,v.thumbnail_url,v.views,v.created_at,u.id AS user_id,u.username,u.display_name FROM videos v JOIN users u ON u.id=v.user_id LEFT JOIN profiles p ON p.user_id=u.id WHERE ${visibleVideoWhere()} AND COALESCE(v.moderation_status,'visible')='visible' AND (lower(COALESCE(v.title,'')) LIKE ? ESCAPE '\\' OR lower(COALESCE(v.description,'')) LIKE ? ESCAPE '\\' OR lower(u.username) LIKE ? ESCAPE '\\') ORDER BY v.created_at DESC LIMIT 30`).bind(me,me,me,me,me,me,me,like,like,like).all();
-    const userList=(users.results||[]).map(x=>({...x,avatar_url:safeStoredAvatarUrl(x.avatar_url),following_by_me:!!x.following_by_me,requested_by_me:!!x.requested_by_me}));
+    const userList=(users.results||[]).map(x=>({...x,avatar_url:safeStoredAvatarUrl(x.avatar_url,x.username),following_by_me:!!x.following_by_me,requested_by_me:!!x.requested_by_me}));
     return json({ok:true,users:userList,videos:videos.results||[],results:[...userList,...(videos.results||[])],empty_reason:(userList.length||videos.results?.length)?null:'no_results'});
   }
   if(request.method==='GET'&&path==='wallet'){
@@ -5019,7 +5047,7 @@ async function handleApiRequest(context){
       const inboxEffects=await activeEffectsFor(env,results.map(r=>r.id));
       const conversations=results.map(r=>({match_id:r.match_id,matched_at:r.matched_at,
         user:{id:r.id,username:r.username,display_name:r.display_name,
-          avatar_url:safeStoredAvatarUrl(r.avatar_url),...effectView(inboxEffects.get(r.id))},
+          avatar_url:safeStoredAvatarUrl(r.avatar_url,r.username),...effectView(inboxEffects.get(r.id))},
         last_body:r.last_body,last_at:r.last_at,last_sender_id:r.last_sender_id??null,last_bubble_design:parseBubbleDesign(r.last_bubble_design),unread:r.unread}));
       return json({ok:true,conversations,unread_total:conversations.reduce((n,c)=>n+c.unread,0)});
     }

@@ -325,6 +325,39 @@ function cleanLinkLabel(raw, hostname) {
   const label = [...v].slice(0, 40).join('').trim();
   return label || String(hostname || '').replace(/^www\./, '').slice(0, 40);
 }
+// Snapshot 65 (KI8, 1971): Profil-Links nur auf oeffentliche Ziele.
+// Vorher gingen https://127.0.0.1, 192.168.x.x, 10.x, 169.254.169.254
+// (Cloud-Metadaten) und *.local/*.internal als Profil-Link durch und
+// wurden jedem Besucher als klickbares Ziel angeboten (internes Netz
+// des Besuchers, Router-/Intranet-Seiten). URL-Parser normalisiert
+// Dezimal-/Hex-IPs schon auf Dotted-Quad, hier zaehlt der Bereich.
+function isPublicLinkHostname(hostname) {
+  const h = String(hostname || '').toLowerCase().replace(/\.$/, '');
+  if (!h || h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local')
+      || h.endsWith('.internal') || h.endsWith('.home.arpa') || h.endsWith('.invalid')
+      || h.endsWith('.test') || h.endsWith('.example')) return false;
+  if (h.startsWith('[')) { // IPv6-Literal: nur global unicast grob
+    const ip = h.slice(1, -1);
+    if (ip === '::1' || ip === '::' || ip.startsWith('fe8') || ip.startsWith('fe9')
+        || ip.startsWith('fea') || ip.startsWith('feb') || ip.startsWith('fc')
+        || ip.startsWith('fd') || ip.startsWith('ff') || ip.startsWith('::ffff:')) return false;
+    return h.includes('.') || ip.includes(':');
+  }
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
+  if (m) {
+    const [a, b] = [Number(m[1]), Number(m[2])];
+    if ([a, b, Number(m[3]), Number(m[4])].some((x) => x > 255)) return false;
+    if (a === 0 || a === 10 || a === 127 || a >= 224) return false;
+    if (a === 100 && b >= 64 && b <= 127) return false; // CGNAT
+    if (a === 169 && b === 254) return false; // link-local/Metadaten
+    if (a === 172 && b >= 16 && b <= 31) return false;
+    if (a === 192 && (b === 168 || b === 0 || b === 88)) return false;
+    if (a === 198 && (b === 18 || b === 19 || b === 51)) return false;
+    if (a === 203 && b === 0) return false; // TEST-NET-3
+    return true;
+  }
+  return h.includes('.');
+}
 function parseProfileLinks(jsonText) {
   // Ausgabe immer neu validieren (Alt-/Hand-Daten in der DB duerfen
   // nie ungeprueft raus): nur https ohne Zugangsdaten, max. 5,
@@ -339,7 +372,7 @@ function parseProfileLinks(jsonText) {
     if (!item || typeof item !== 'object' || typeof item.url !== 'string') continue;
     let url;
     try { url = new URL(item.url.trim()); } catch { continue; }
-    if (url.protocol !== 'https:' || url.username || url.password || !url.hostname.includes('.')) continue;
+    if (url.protocol !== 'https:' || url.username || url.password || !isPublicLinkHostname(url.hostname)) continue;
     if (seen.has(url.href)) continue;
     const label = cleanLinkLabel(item.label, url.hostname);
     if (classifyText(`${label} ${url.href}`, 'profile').action !== 'allow') continue;
@@ -351,9 +384,33 @@ function parseProfileLinks(jsonText) {
 function safeOwnAvatarUrl(u) {
   // Alt-Bestand aus users.avatar_url nur als eigener Pfad (Legacy-
   // Regel: keine fremden URLs/Tracking, kein data:).
+  // Snapshot 65 (KI8, 1972): /api/profile/avatar/<fremder-name> ist
+  // Identitaets-Imitation (Alt-/Hand-Daten) - nur der eigene Name.
   const v = typeof u.avatar_url === 'string' ? u.avatar_url : '';
-  return /^\/api\/(media|profile\/avatar)\/[A-Za-z0-9][A-Za-z0-9._/-]*(\?v=[a-f0-9]{8,64})?$/.test(v)
-    && !v.includes('//') && !v.split('/').includes('..') ? v : null;
+  if (!/^\/api\/(media|profile\/avatar)\/[A-Za-z0-9][A-Za-z0-9._/-]*(\?v=[a-f0-9]{8,64})?$/.test(v)
+      || v.includes('//') || v.split('/').includes('..')) return null;
+  const own = /^\/api\/profile\/avatar\/([A-Za-z0-9._-]+)(\?v=[a-f0-9]{8,64})?$/.exec(v);
+  if (v.startsWith('/api/profile/avatar/') && (!own || own[1] !== u.username)) return null;
+  return v;
+}
+// Snapshot 65 (KI8, 1973): Altbestand-Anzeigename/Bio (vor der
+// Moderation gesetzt) nicht roh ausgeben - Steuer-/Bidi-/Zero-Width
+// raus, Laenge kappen, aktuell Verbotenes verstecken (keine
+// Verwarnung beim Lesen). Schreiben moderiert schon seit Snapshot 51.
+function safeDisplayName(u) {
+  const v = String(u?.display_name ?? '')
+    .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g, '')
+    .replace(/\s+/g, ' ').trim();
+  const name = [...v].slice(0, 50).join('').trim() || u?.username || '';
+  return ['warn', 'permanent'].includes(classifyText(name, 'profile').action)
+    ? (u?.username || '🚫 Entfernter Name') : name;
+}
+function safeBio(u) {
+  const v = String(u?.bio ?? '')
+    .replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g, '')
+    .trim();
+  const bio = [...v].slice(0, 200).join('').trim();
+  return ['warn', 'permanent'].includes(classifyText(bio, 'profile').action) ? '' : bio;
 }
 
 // Public payload: never role / is_main_admin / email / birthdate / exact city.
@@ -373,8 +430,8 @@ function publicUser(u, { self = false, canSee = null } = {}) {
     ? `/api/profile/avatar/${u.username}?v=${u._avatar_version}`
     : safeOwnAvatarUrl(u);
   const base = {
-    id: u.id, username: u.username, display_name: u.display_name,
-    bio: visible ? u.bio : '',
+    id: u.id, username: u.username, display_name: safeDisplayName(u),
+    bio: visible ? safeBio(u) : '',
     avatar_url: avatarUrl,
     banner_url: visible && u._banner_version
       ? `/api/profile/banner/${u.username}?v=${u._banner_version}` : null,
@@ -1141,15 +1198,20 @@ async function deleteProfileImage(env, user, kind) {
   if (!(await rateLimit(env, `profile-${kind}-delete:${user.id}`, 30, 3600))) {
     return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.');
   }
-  await run(env, 'DELETE FROM profile_media WHERE user_id=?1 AND kind=?2', user.id, kind);
+  const del = await run(env, 'DELETE FROM profile_media WHERE user_id=?1 AND kind=?2', user.id, kind);
+  let clearedLegacy = 0;
   if (kind === 'avatar') {
     // Nur den eigenen Pfad raeumen, einen evtl. Legacy-/api/media/-
     // Eintrag nicht ungefragt mitloeschen.
     try {
-      await run(env, "UPDATE users SET avatar_url=NULL WHERE id=?1 AND avatar_url LIKE '/api/profile/avatar/%'", user.id);
+      const upd = await run(env, "UPDATE users SET avatar_url=NULL WHERE id=?1 AND avatar_url LIKE '/api/profile/avatar/%'", user.id);
+      clearedLegacy = upd.meta?.changes || 0;
       if (String(user.avatar_url || '').startsWith('/api/profile/avatar/')) user.avatar_url = null;
     } catch { /* egal */ }
   }
+  // Snapshot 65 (KI8, 1974): kein Fake-Erfolg ohne vorhandenes Bild.
+  if (!(del.meta?.changes) && !clearedLegacy)
+    return fail(404, 'image_not_found', kind === 'avatar' ? 'Kein Profilbild vorhanden.' : 'Kein Banner vorhanden.');
   await attachProfileMedia(env, user);
   const view = publicUser(user, { self: true });
   return json(200, { ok: true, avatar_url: view.avatar_url, banner_url: view.banner_url,
@@ -1183,8 +1245,8 @@ async function putProfileLinks(env, user, body) {
     let url;
     try { url = new URL(raw); } catch { return fail(400, 'invalid_link_url', 'Bitte gültige https-Links eingeben.'); }
     if (url.protocol !== 'https:') return fail(400, 'invalid_link_url', 'Nur https-Links sind erlaubt.');
-    if (url.username || url.password || !url.hostname.includes('.')) {
-      return fail(400, 'invalid_link_url', 'Bitte gültige https-Links ohne Zugangsdaten eingeben.');
+    if (url.username || url.password || !isPublicLinkHostname(url.hostname)) {
+      return fail(400, 'invalid_link_url', 'Bitte gültige öffentliche https-Links ohne Zugangsdaten eingeben (keine lokalen/internen Adressen).');
     }
     if (seen.has(url.href)) continue; // Duplikate still zusammenfuehren
     seen.add(url.href);
@@ -1242,13 +1304,16 @@ async function serveProfileImage(env, req, user, kind, username, url) {
   // Snapshot 64 (KI7, 1865): Altbestand mit EXIF/GPS nie ausliefern
   // (auch kein 304) - ehrlich 404 wie ein nicht vorhandenes Bild,
   // bis ein sauberes Bild hochgeladen wird.
-  try {
-    const raw = atob(row.data_base64);
-    if (profileImageHasMetadata(row.mime, Uint8Array.from(raw, (c) => c.charCodeAt(0))))
-      return fail(404, 'image_not_found', 'Bild nicht gefunden.');
-  } catch { return fail(500, 'image_corrupt', 'Bild ist beschädigt.'); }
-  const etag = `"${row.etag}"`;
-  const versioned = url.searchParams.get('v') === row.etag;
+  // Snapshot 65 (KI8, 1975): Altbestand voll validieren wie Upload
+  // (MIME/Magic/Trailer/Groesse/Masse/Metadaten) - vorher wurden
+  // Skript-/HTML-Bytes mit image/png-MIME als 200 ausgeliefert.
+  // ETag wird aus den Bytes neu berechnet: ein falscher Alt-ETag
+  // darf keinen immutable-Cache auf fremden Inhalt festnageln.
+  const checked = validateProfileImage(kind, `data:${row.mime};base64,${row.data_base64}`);
+  if (checked.error) return fail(404, 'image_not_found', 'Bild nicht gefunden.');
+  const freshEtag = (await sha256hex(row.data_base64)).slice(0, 32);
+  const etag = `"${freshEtag}"`;
+  const versioned = url.searchParams.get('v') === freshEtag;
   const headers = {
     'content-type': row.mime,
     etag,
@@ -1530,7 +1595,7 @@ function adminUserView(u, actor) {
   // Snapshot 26: is_main_admin only for superadmins (like legacy), so a
   // plain admin cannot single out the main admin from the user list.
   return {
-    id: u.id, username: u.username, display_name: u.display_name, role: roleOf(u),
+    id: u.id, username: u.username, display_name: safeDisplayName(u), role: roleOf(u),
     ...(actor && roleOf(actor) === 'superadmin' ? { is_main_admin: isMainAdmin(u) } : {}),
     is_banned: !!u.is_banned,
     email_verified: !!u.email_verified_at, created_at: u.created_at,
@@ -1778,14 +1843,14 @@ async function gameRoomView(env, room, viewer) {
     max_players: room.max_players, players, spectators: members.length - players,
     ai_fillers: room.ai_fillers, ai_strength: room.ai_strength,
     host_id: room.host_id, is_host: room.host_id === viewer.id,
-    host_avatar_url: (members.find((m) => m.user_id === room.host_id) || {}).avatar_url || null,
+    host_avatar_url: safeOwnAvatarUrl(members.find((m) => m.user_id === room.host_id) || {}), // Snapshot 65: kein rohes Alt-avatar_url (Tracking/Imitation)
     my_role: mine ? mine.role : null, my_user_id: viewer.id,
     // Code nur fuer Mitglieder (zum Weitergeben), nie in Listen/oeffentlich.
     ...(mine ? { join_code: room.join_code } : {}),
     members: members.map((m) => {
       const seat = st ? seatOfUser(st, m.user_id) : null;
       return {
-        user_id: m.user_id, username: m.username, display_name: m.display_name, avatar_url: m.avatar_url || null,
+        user_id: m.user_id, username: m.username, display_name: safeDisplayName(m), avatar_url: safeOwnAvatarUrl(m),
         role: m.role, is_ai: false, is_host: m.user_id === room.host_id,
         ai_slot: m.ai_slot ?? null, joined_at: m.joined_at,
         seat: seat?.seat ?? null, score: seat ? Number(st.scores?.[seat.seat] || 0) : null,
@@ -2084,7 +2149,7 @@ async function gameRooms(env, req, user, body, path, method, url) {
     return json(200, { ok: true, truncated: rows.length > 100,
       messages: rows.slice(0, 100).map((r) => r.kind === 'system'
         ? { ...r, username: null, display_name: 'Flivanto', role: null, is_ai: false, is_system: true }
-        : { ...r, is_ai: false, is_system: false }) });
+        : { ...r, display_name: safeDisplayName(r), is_ai: false, is_system: false }) });
   }
   if (action === 'messages' && method === 'POST') {
     if (!canonicalGameType(room.game_type)) return invalidGameFail();
@@ -2097,7 +2162,7 @@ async function gameRooms(env, req, user, body, path, method, url) {
     const mod = await moderate(env, user, text, 'chat');
     if (!mod.allowed) return moderationFail(mod);
     const res = await run(env, 'INSERT INTO game_room_messages(room_id,user_id,body) VALUES(?1,?2,?3)', room.id, user.id, text);
-    return json(201, { ok: true, message: { id: res.meta?.last_row_id, body: text, kind: 'chat', username: user.username, display_name: user.display_name, role: mine.role, is_ai: false, is_system: false, created_at: nowIso() } });
+    return json(201, { ok: true, message: { id: res.meta?.last_row_id, body: text, kind: 'chat', username: user.username, display_name: safeDisplayName(user), role: mine.role, is_ai: false, is_system: false, created_at: nowIso() } });
   }
   if (action === 'takeover') {
     if (!canonicalGameType(room.game_type)) return invalidGameFail();
@@ -2272,7 +2337,21 @@ export async function handleRequest(req, env) {
           `SELECT name FROM sqlite_master WHERE type='table'
            AND name IN ('users','sessions','profiles','wallets','email_tokens','rate_limits')`);
         for (const r of rows) if (r.name in checks) checks[r.name] = true;
-        if (checks.users) await first(env, 'SELECT 1 AS c FROM users LIMIT 1');
+        // Snapshot 65 (KI8, 1976): Tabelle da != Schema brauchbar.
+        // Kern-Spalten proben, sonst meldete Health ok, waehrend
+        // Registrierung/Login/Wallet an fehlenden Spalten scheitern.
+        const probes = {
+          users: 'SELECT id,username,email,password_hash,birthdate,email_verified_at FROM users LIMIT 0',
+          sessions: 'SELECT id,user_id,token_hash,expires_at FROM sessions LIMIT 0',
+          profiles: 'SELECT user_id,account_visibility,show_city,show_distance FROM profiles LIMIT 0',
+          wallets: 'SELECT user_id,coins,diamonds FROM wallets LIMIT 0',
+          email_tokens: 'SELECT id,user_id,purpose,token_hash,expires_at,used_at FROM email_tokens LIMIT 0',
+          rate_limits: 'SELECT bucket,window_start,count FROM rate_limits LIMIT 0',
+        };
+        for (const [t, sql] of Object.entries(probes)) {
+          if (!checks[t]) continue;
+          try { await all(env, sql); } catch { checks[t] = false; }
+        }
       } catch { for (const k of Object.keys(checks)) checks[k] = false; }
       const db = Object.values(checks).every(Boolean);
       // Snapshot 47: keine Nutzerzahl oeffentlich (Health ist ohne Login).
