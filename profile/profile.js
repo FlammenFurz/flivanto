@@ -288,9 +288,9 @@
       var pv = p || {};
       var st = (r[2] && r[2].stats) || null;
       var num = function (v) { return st && v != null && isFinite(Number(v)) ? Number(v).toLocaleString('de-DE') : '–'; };
-      var city = pv.show_city && (pv.city || me.city) ? ' · 📍 ' + esc(pv.city || me.city) : '';
+      var city = (pv.show_city || me.show_city) && (pv.city || me.city) ? ' · 📍 ' + esc(pv.city || me.city) : '';
       el.innerHTML =
-        '<div class="flv-card flv-hero">' + avatar({ display_name: me.display_name, username: me.username, avatar_url: pv.avatar_url }) +
+        '<div class="flv-card flv-hero">' + avatar({ display_name: me.display_name, username: me.username, avatar_url: pv.avatar_url || me.avatar_url }) +
           '<div class="flv-name">' + esc(me.display_name || me.username || '') + '</div>' +
           '<p class="flv-user">@' + esc(me.username || '') + city + '</p>' +
           (me.bio || pv.bio ? '<p class="flv-bio">' + esc(me.bio || pv.bio) + '</p>' : '') +
@@ -339,9 +339,12 @@
       /* Snapshot 37: Deep-Link aus der Shell (?section=wallet|settings|admin|mod) */
       var sec = new URLSearchParams(location.search).get('section');
       var secMap = { wallet: 'flv-wallet-card', settings: 'flv-settings-card',
+        shop: 'flv-wallet-card', transactions: 'flv-wallet-card',
         admin: 'flv-admin-card', mod: 'flv-settings-card' };
       if (sec && secMap[sec]) {
         if (sec === 'mod') { var ma = $('#flv-mod-acc'); if (ma) ma.open = true; }
+        if (sec === 'shop') { var sa = $('#flv-shop-acc'); if (sa) sa.open = true; }
+        if (sec === 'transactions') { var ta = $('#flv-tx-acc'); if (ta) ta.open = true; }
         var target = document.getElementById(secMap[sec]);
         if (target) setTimeout(function () {
           target.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 60);
@@ -351,11 +354,11 @@
   function editForm(me, p) {
     var slot = $('#flv-edit-slot');
     slot.innerHTML =
-      '<label class="flv-label">Anzeigename <span class="flv-count" data-count-for="flv-f-name"></span></label>' +
+      '<label class="flv-label" for="flv-f-name">Anzeigename <span class="flv-count" data-count-for="flv-f-name"></span></label>' +
       '<input class="flv-input" id="flv-f-name" maxlength="50" value="' + esc(me.display_name || '') + '">' +
-      '<label class="flv-label">Bio <span class="flv-count" data-count-for="flv-f-bio"></span></label>' +
+      '<label class="flv-label" for="flv-f-bio">Bio <span class="flv-count" data-count-for="flv-f-bio"></span></label>' +
       '<textarea class="flv-textarea" id="flv-f-bio" maxlength="200">' + esc(me.bio || p.bio || '') + '</textarea>' +
-      '<label class="flv-label">Interessen (mit Komma trennen) <span class="flv-count" data-count-for="flv-f-interests"></span></label>' +
+      '<label class="flv-label" for="flv-f-interests">Interessen (mit Komma trennen) <span class="flv-count" data-count-for="flv-f-interests"></span></label>' +
       '<input class="flv-input" id="flv-f-interests" maxlength="200" value="' + esc(p.interests || '') + '">' +
       '<label class="flv-check"><input type="checkbox" id="flv-f-city"' + (p.show_city ? ' checked' : '') +
       '> Meine Stadt anderen zeigen (sonst bleibt sie versteckt)</label>' +
@@ -453,6 +456,12 @@
     });
     else if (b) b.disabled = true;
   }
+  /* Snapshot 48: aeltere parallele Antworten duerfen neuere Listen
+     (Buchungen/Shop/Einstellungen/Admin) nicht ueberschreiben. */
+  function accSeq(body) {
+    body._flvSeq = (body._flvSeq || 0) + 1; return body._flvSeq;
+  }
+  function accStale(body, seq) { return seq !== body._flvSeq; }
   function reloadTop() {
     try {
       if (window.top && window.top !== window) { window.top.location.reload(); return; }
@@ -496,11 +505,11 @@
       '<div class="flv-acc-body"><p class="flv-note">Lädt …</p></div></details>' +
       '<details class="flv-acc"><summary>🔑 Passwort ändern</summary>' +
       '<div class="flv-acc-body">' +
-      '<label class="flv-label">Aktuelles Passwort</label>' +
+      '<label class="flv-label" for="flv-pw-cur">Aktuelles Passwort</label>' +
       '<input class="flv-input" type="password" id="flv-pw-cur" autocomplete="current-password">' +
-      '<label class="flv-label">Neues Passwort (mind. 8 Zeichen)</label>' +
+      '<label class="flv-label" for="flv-pw-new">Neues Passwort (mind. 8 Zeichen)</label>' +
       '<input class="flv-input" type="password" id="flv-pw-new" autocomplete="new-password">' +
-      '<label class="flv-label">Neues Passwort wiederholen</label>' +
+      '<label class="flv-label" for="flv-pw-new2">Neues Passwort wiederholen</label>' +
       '<input class="flv-input" type="password" id="flv-pw-new2" autocomplete="new-password">' +
       '<p class="flv-note">Andere Geräte werden dabei abgemeldet.</p>' +
       '<div class="flv-row"><button class="flv-btn" id="flv-pw-save">Passwort ändern</button></div>' +
@@ -513,9 +522,9 @@
       '<p class="flv-note">Deaktivieren versteckt dein Profil und beendet Matches/Chats. ' +
       'Löschen entfernt Konto und Daten endgültig. Beides braucht dein Passwort. ' +
       'Das Haupt-Admin-Konto ist geschützt und kann so nicht entfernt werden.</p>' +
-      '<label class="flv-label">Passwort</label>' +
+      '<label class="flv-label" for="flv-danger-pw">Passwort</label>' +
       '<input class="flv-input" type="password" id="flv-danger-pw" autocomplete="current-password">' +
-      '<label class="flv-label">Zum Deaktivieren DEAKTIVIEREN, zum Löschen LÖSCHEN eingeben</label>' +
+      '<label class="flv-label" for="flv-danger-confirm">Zum Deaktivieren DEAKTIVIEREN, zum Löschen LÖSCHEN eingeben</label>' +
       '<input class="flv-input" id="flv-danger-confirm" autocomplete="off">' +
       '<div class="flv-row"><button class="flv-btn alt" id="flv-deactivate-btn">Deaktivieren</button>' +
       '<button class="flv-btn danger" id="flv-delete-btn">Endgültig löschen</button></div>' +
@@ -539,7 +548,27 @@
 
   /* --- Wallet --- */
   var walletState = { wallet: null, exchangeKey: null, exchangeSig: '', seq: 0 };
+  /* Snapshot 48: Haupt-Admin-Floor auch in der Anzeige nur MAX-anhebend
+     (Server setzt ihn per MAX durch; hier reine Schutzanzeige, keine
+     lokale Senkung). Andere Konten: exakt der Serverstand. */
+  var WALLET_FLOOR = { coins: 6711409396, diamonds: 55500000000 };
+  function isMainAdminMe() {
+    var me = state.me || {};
+    return me.is_main_admin === true || me.is_main_admin === 1 ||
+      (String(me.username || '').toLowerCase() === 'mrflammenfurz' &&
+       me.can_admin === true);
+  }
   function renderWallet(w) {
+    if (w && isMainAdminMe()) {
+      var c = Number(w.coins), d = Number(w.diamonds);
+      if (isFinite(c) && isFinite(d) &&
+          (c < WALLET_FLOOR.coins || d < WALLET_FLOOR.diamonds)) {
+        w = Object.assign({}, w, {
+          coins: Math.max(c, WALLET_FLOOR.coins),
+          diamonds: Math.max(d, WALLET_FLOOR.diamonds) });
+        w.total_eur = Math.round((w.coins * 0.0149 + w.diamonds * 0.01) * 100) / 100;
+      }
+    }
     walletState.wallet = w;
     var body = $('#flv-wallet-body'); if (!body) return;
     body.innerHTML =
@@ -551,11 +580,11 @@
           'es wird nichts abgebucht. Kaufen geht mit Coins/Diamanten im Shop unten, ' +
           'Geschenke gibt es nur im Live.</p>' : '') +
       '<h3>🔁 Coins ⇄ Diamanten tauschen</h3>' +
-      '<label class="flv-label">Richtung</label>' +
+      '<label class="flv-label" for="flv-ex-dir">Richtung</label>' +
       '<select class="flv-select" id="flv-ex-dir">' +
       '<option value="coins_to_diamonds">Coins → Diamanten</option>' +
       '<option value="diamonds_to_coins">Diamanten → Coins</option></select>' +
-      '<label class="flv-label">Betrag (ganze Zahl)</label>' +
+      '<label class="flv-label" for="flv-ex-amount">Betrag (ganze Zahl)</label>' +
       '<input class="flv-input" id="flv-ex-amount" type="number" min="1" step="1" inputmode="numeric">' +
       '<p class="flv-note" id="flv-ex-preview">Betrag eingeben – du siehst vorher genau, was du bekommst.</p>' +
       '<div class="flv-row"><button class="flv-btn" id="flv-ex-btn">Tauschen</button></div>';
@@ -575,6 +604,10 @@
       var got = dir.value === 'coins_to_diamonds'
         ? Math.floor(n * (0.0149 / 0.01) * 0.9)
         : Math.floor(n * (0.01 / 0.0149) * 0.9);
+      if (got <= 0) {
+        out.textContent = 'Betrag zu klein – dafür bekämst du 0. Bitte mehr eingeben.';
+        return got;
+      }
       out.textContent = 'Du gibst ' + fmtNum(n) + ' ' +
         (dir.value === 'coins_to_diamonds' ? 'Coins' : 'Diamanten') +
         ' und bekommst ' + fmtNum(got) + ' ' +
@@ -615,7 +648,7 @@
     });
   }
   function loadWallet() {
-    var seq = walletState.seq;
+    var seq = ++walletState.seq; /* neuester Ladevorgang gewinnt */
     api('/wallet').then(function (r) {
       if (seq !== walletState.seq) return; /* neuerer Stand gewinnt */
       if (r.wallet) renderWallet(r.wallet);
@@ -651,7 +684,9 @@
     return '🧾 ' + (s ? s.charAt(0).toUpperCase() + s.slice(1) : 'Buchung');
   }
   function loadTransactions(body) {
+    var seq = accSeq(body);
     api('/wallet/transactions').then(function (r) {
+      if (accStale(body, seq)) return;
       var txs = r.transactions || [];
       body.innerHTML = (txs.length ? txs.map(function (t) {
         var parts = [];
@@ -667,14 +702,16 @@
           esc(txLabel(t.kind) + (t.detail
             ? ' · ' + String(t.detail).replace(/_/g, ' ') : '')) +
           (meta.length ? '<br><small>' + esc(meta.join(' · ')) + '</small>' : '') +
-          '</span><b>' + esc(parts.join(' · ') || '0') + '</b></div>';
+          '</span><b>' + esc(parts.join(' · ') || (t.coins_delta != null && t.diamonds_delta != null ? '0' : '–')) + '</b></div>';
       }).join('') + (r.truncated
         ? '<p class="flv-note">Es werden nur die neuesten 200 Buchungen gezeigt.</p>' : '')
         : '<p class="flv-note">Noch keine Wallet-Buchungen.</p>');
-    }).catch(function (e) { accFail(body, e); });
+    }).catch(function (e) { if (!accStale(body, seq)) accFail(body, e); });
   }
   function loadGifts(body) {
+    var seq = accSeq(body);
     api('/gifts/received').then(function (r) {
+      if (accStale(body, seq)) return;
       var gifts = r.gifts || [];
       body.innerHTML = (gifts.length ? gifts.map(function (g) {
         var from = (g.from || {}).username;
@@ -688,16 +725,16 @@
       }).join('') + (r.truncated
         ? '<p class="flv-note">Es werden nur die neuesten 50 Geschenke gezeigt.</p>' : '')
         : '<p class="flv-note">Noch keine Geschenke erhalten. Geschenke gibt es nur im Live.</p>');
-    }).catch(function (e) { accFail(body, e); });
+    }).catch(function (e) { if (!accStale(body, seq)) accFail(body, e); });
   }
 
   /* --- Shop (Kauf nur mit Coins/Diamanten, kein Echtgeld) --- */
   var shopState = { catalog: null, category: 'all', buyKeys: {} };
   function shopItemHtml(item) {
     var btns = '';
-    if (item.price_coins != null) btns += '<button class="flv-btn sm" data-buy="' +
+    if (item.price_coins != null && isFinite(Number(item.price_coins)) && Number(item.price_coins) >= 0) btns += '<button class="flv-btn sm" data-buy="' +
       esc(item.id) + '" data-cur="coins">🪙 ' + fmtNum(item.price_coins) + '</button>';
-    if (item.price_diamonds != null) btns += '<button class="flv-btn sm alt" data-buy="' +
+    if (item.price_diamonds != null && isFinite(Number(item.price_diamonds)) && Number(item.price_diamonds) >= 0) btns += '<button class="flv-btn sm alt" data-buy="' +
       esc(item.id) + '" data-cur="diamonds">💎 ' + fmtNum(item.price_diamonds) + '</button>';
     return '<div class="flv-shop-item"><div class="flv-shop-head"><span>' +
       esc(item.icon || '🛒') + ' <b>' + esc(item.name || item.id) + '</b></span>' +
@@ -722,7 +759,7 @@
     var invExpired = (data.inventory || []).filter(function (i) { return !i.active; });
     var nameOf = function (id) {
       var it = (data.items || []).filter(function (i) { return i.id === id; })[0];
-      return it ? (it.icon || '') + ' ' + it.name : id;
+      return it ? ((it.icon || '') + ' ' + (it.name || it.id)).trim() : id;
     };
     body.innerHTML =
       (data.topup && data.topup.enabled === false
@@ -773,9 +810,12 @@
             toast(r.already_purchased ? 'Kauf war schon gebucht – nicht doppelt.'
               : 'Gekauft: ' + (item.name || item.id));
             if (r.wallet) renderWallet(r.wallet); else loadWallet();
-            if (r.inventory) shopState.catalog.inventory = r.inventory;
             refreshAcc('flv-tx-acc');
-            renderShop(body);
+            /* Ohne Inventar in der Antwort Katalog neu laden statt
+               veralteten Besitz zu zeigen (Buchung bleibt Serverstand). */
+            if (r.inventory) {
+              shopState.catalog.inventory = r.inventory; renderShop(body);
+            } else loadShop(body);
           })
           .catch(function (e) {
             b.disabled = false;
@@ -786,20 +826,24 @@
     });
   }
   function loadShop(body) {
-    var seq = walletState.seq;
+    var seq = walletState.seq, aseq = accSeq(body);
     api('/shop/catalog').then(function (r) {
+      if (accStale(body, aseq)) return;
       shopState.catalog = r;
       if (r.wallet && seq === walletState.seq) renderWallet(r.wallet);
       renderShop(body);
-    }).catch(function (e) { accFail(body, e); });
+    }).catch(function (e) { if (!accStale(body, aseq)) accFail(body, e); });
   }
 
   /* --- Einstellungen --- */
   function loadVisibility(body) {
+    var seq = accSeq(body);
     api('/me/visibility').then(function (r) {
-      var cur = r.account_visibility || 'public';
+      if (accStale(body, seq)) return;
+      var cur = ['public', 'followers', 'private'].indexOf(r.account_visibility) >= 0
+        ? r.account_visibility : 'public';
       body.innerHTML =
-        '<label class="flv-label">Wer darf mein Konto sehen?</label>' +
+        '<label class="flv-label" for="flv-vis-sel">Wer darf mein Konto sehen?</label>' +
         '<select class="flv-select" id="flv-vis-sel">' +
         [['public', '🌍 Öffentlich'], ['followers', '👥 Nur Follower'],
          ['private', '🔒 Privat']].map(function (o) {
@@ -816,10 +860,12 @@
           .then(function () { toast('Sichtbarkeit gespeichert.'); ev.target.disabled = false; })
           .catch(function (e) { ev.target.disabled = false; toast(e.message); });
       });
-    }).catch(function (e) { accFail(body, e); });
+    }).catch(function (e) { if (!accStale(body, seq)) accFail(body, e); });
   }
   function loadModStatus(body) {
+    var seq = accSeq(body);
     api('/me/moderation').then(function (r) {
+      if (accStale(body, seq)) return;
       var warnings = (r.warnings || []).filter(function (w) {
         /* Wie Server-Zaehlung: abgelaufene aktive Zeilen nicht zeigen. */
         return w.status === 'active' &&
@@ -838,7 +884,7 @@
         }).join('') : '<p class="flv-note">Keine aktiven Verwarnungen. 👍</p>') +
         (r.appeal_open
           ? '<p class="flv-note">✉️ Dein Einspruch ist gesendet und wird geprüft.</p>'
-          : '<label class="flv-label">Einspruch (kurz begründen)</label>' +
+          : '<label class="flv-label" for="flv-appeal-text">Einspruch (kurz begründen)</label>' +
             '<textarea class="flv-textarea" id="flv-appeal-text" maxlength="1000" ' +
             'placeholder="Warum sollte das geprüft werden?"></textarea>' +
             '<div class="flv-row"><button class="flv-btn alt" id="flv-appeal-btn">Einspruch senden</button></div>');
@@ -855,17 +901,20 @@
           })
           .catch(function (e) { ev.target.disabled = false; toast(e.message); });
       });
-    }).catch(function (e) { accFail(body, e); });
+    }).catch(function (e) { if (!accStale(body, seq)) accFail(body, e); });
   }
   function loadBlocks(body) {
+    var seq = accSeq(body);
     api('/me/blocks').then(function (r) {
+      if (accStale(body, seq)) return;
       var blocks = r.blocks || [];
       body.innerHTML = (blocks.length ? blocks.map(function (u) {
         return '<div class="flv-person">' + avatar(u, true) +
           '<div class="who"><b>' + esc(u.display_name || u.username) +
           '</b><span>@' + esc(u.username) + '</span></div>' +
-          '<button class="flv-btn sm alt" data-unblock="' + Number(u.user_id) +
-          '">Entblocken</button></div>';
+          '<button class="flv-btn sm alt" data-unblock="' + Number(u.user_id) + '"' +
+          (Number.isFinite(Number(u.user_id)) && u.user_id != null ? '' : ' disabled') +
+          '>Entblocken</button></div>';
       }).join('') + (r.truncated
         ? '<p class="flv-note">Es werden nur die neuesten 200 Blockierungen gezeigt.</p>' : '')
         : '<p class="flv-note">Du hast niemanden blockiert.</p>');
@@ -879,10 +928,12 @@
             .catch(function (e) { b.disabled = false; toast(e.message); });
         });
       });
-    }).catch(function (e) { accFail(body, e); });
+    }).catch(function (e) { if (!accStale(body, seq)) accFail(body, e); });
   }
   function loadSubs(body) {
+    var seq = accSeq(body);
     api('/me/subscriptions').then(function (r) {
+      if (accStale(body, seq)) return;
       var premium = r.premium || [], mems = r.memberships || [];
       var html = '';
       premium.forEach(function (p) {
@@ -927,19 +978,22 @@
             .catch(function (e) { b.disabled = false; toast(e.message); });
         });
       });
-    }).catch(function (e) { accFail(body, e); });
+    }).catch(function (e) { if (!accStale(body, seq)) accFail(body, e); });
   }
   function loadSessions(body) {
+    var seq = accSeq(body);
     api('/me/sessions').then(function (r) {
+      if (accStale(body, seq)) return;
       var sessions = r.sessions || [];
       body.innerHTML = (sessions.length ? sessions.map(function (s) {
         return '<div class="flv-person"><div class="who"><b>' +
           (s.current ? '📱 Dieses Gerät' : '📱 Gerät') + '</b><span>' +
-          esc(String(s.user_agent || '').slice(0, 80)) +
+          esc(String(s.user_agent || 'Gerät ohne Kennung').slice(0, 80)) +
           (s.last_seen_at ? '<br>Zuletzt: ' + esc(fmtDate(s.last_seen_at)) : '') +
           '</span></div>' +
-          '<button class="flv-btn sm alt" data-revoke-session="' + Number(s.id) +
-          '" data-current="' + (s.current ? '1' : '') + '">Abmelden</button></div>';
+          '<button class="flv-btn sm alt" data-revoke-session="' + Number(s.id) + '"' +
+          (s.id != null && Number.isFinite(Number(s.id)) ? '' : ' disabled') +
+          ' data-current="' + (s.current ? '1' : '') + '">Abmelden</button></div>';
       }).join('') : '<p class="flv-note">Keine Sitzungen gefunden.</p>') +
         (r.truncated
           ? '<p class="flv-note">Es werden nur 100 Sitzungen gezeigt (dieses Gerät steht oben).</p>' : '') +
@@ -958,7 +1012,7 @@
             .catch(function (e) { b.disabled = false; toast(e.message); });
         });
       });
-    }).catch(function (e) { accFail(body, e); });
+    }).catch(function (e) { if (!accStale(body, seq)) accFail(body, e); });
   }
   function bindSettings(me) {
     lazyDetails('flv-shop-acc', 'Shop', loadShop);
@@ -1079,7 +1133,8 @@
     var targetRank = RANK[u.role] != null ? RANK[u.role] : 0;
     var locked = isSelf || (!isSelf && targetRank >= myRank);
     var walletLocked = !isSelf && targetRank >= myRank;
-    return '<div class="flv-admin-user" data-admin-user="' + Number(u.id) + '">' +
+    return '<div class="flv-admin-user" data-admin-user="' + Number(u.id) + '"' +
+      (isMain ? ' data-main-admin="1"' : '') + '>' +
       '<div class="flv-person"><div class="who"><b>' +
       esc(u.display_name || u.username) + '</b><span>@' + esc(u.username) +
       ' · ' + esc(u.role || 'user') +
@@ -1166,6 +1221,9 @@
         } else if (act === 'wallet-adjust') {
           var c = Number(wrap.querySelector('[data-adjust="coins"]').value || 0);
           var d = Number(wrap.querySelector('[data-adjust="diamonds"]').value || 0);
+          if (wrap.getAttribute('data-main-admin') === '1' && (c < 0 || d < 0)) {
+            return toast('Haupt-Admin-Guthaben wird nie gesenkt – nur erhöhen ist erlaubt.');
+          }
           if (!Number.isSafeInteger(c) || !Number.isSafeInteger(d) || (!c && !d) ||
               Math.abs(c) > 1e12 || Math.abs(d) > 1e12) {
             return toast('Bitte ganze Beträge eingeben (mind. einer ≠ 0, max. 1.000.000.000.000).');
@@ -1200,7 +1258,9 @@
     });
   }
   function loadAdminReports(body) {
+    var seq = accSeq(body);
     api('/moderation/reports').then(function (r) {
+      if (accStale(body, seq)) return;
       var reports = r.reports || [];
       body.innerHTML = reports.length ? reports.map(function (rep) {
         return '<div class="flv-admin-user"><p class="flv-note" style="margin-top:0">🚩 <b>' +
@@ -1233,10 +1293,12 @@
             .catch(function (e) { b.disabled = false; toast(e.message); });
         });
       });
-    }).catch(function (e) { accFail(body, e); });
+    }).catch(function (e) { if (!accStale(body, seq)) accFail(body, e); });
   }
   function loadAdminMod(body) {
+    var seq = accSeq(body);
     api('/admin/moderation').then(function (r) {
+      if (accStale(body, seq)) return;
       var warnings = r.warnings || [], strikes = r.strikes || [],
           appeals = r.appeals || [];
       var seen = {}, revokeBtn = function (uid) {
@@ -1278,10 +1340,12 @@
             .catch(function (e) { b.disabled = false; toast(e.message); });
         });
       });
-    }).catch(function (e) { accFail(body, e); });
+    }).catch(function (e) { if (!accStale(body, seq)) accFail(body, e); });
   }
   function loadAdminAudit(body) {
+    var seq = accSeq(body);
     api('/admin/audit').then(function (r) {
+      if (accStale(body, seq)) return;
       var rows = r.audit || [];
       body.innerHTML = (rows.length ? rows.map(function (a) {
         var details = '';
@@ -1298,7 +1362,7 @@
       }).join('') + (r.truncated
         ? '<p class="flv-note">Es werden nur die neuesten 200 Einträge gezeigt.</p>' : '')
         : '<p class="flv-note">Noch keine Admin-Aktionen protokolliert.</p>');
-    }).catch(function (e) { accFail(body, e); });
+    }).catch(function (e) { if (!accStale(body, seq)) accFail(body, e); });
   }
   function bindAccountSections(me) {
     loadWallet();
