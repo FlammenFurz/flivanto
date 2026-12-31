@@ -233,7 +233,10 @@ addEventListener('hashchange',()=>{
  if(location.hash==='#news'){newsFromHash(true);return}
  newsHashDone=false});
 newsFromHash();
-/* Snapshot 74 (2841-2850, KI5): Live-/Session-Stopp raeumt die
+/* Snapshot 75 (2941-2950, KI5): Mini-Schliessen/Konto-Sperre
+   raeumen die Anzeige auch bei abweichender Video-ID ab (wie
+   Live/Session in 74). Regeln unveraendert.
+   Snapshot 74 (2841-2850, KI5): Live-/Session-Stopp raeumt die
    Anzeige auch bei abweichender Video-ID ab, Konto-Sperre aus
    jedem Stand-Job stoppt den Mini-Player (nicht nur Anzeige weg).
    Regeln unveraendert: YT bleibt in Flivanto, Mini-Player laeuft
@@ -306,8 +309,13 @@ addEventListener('message',e=>{
   // Mini-Videos mit; wich die Home-Anzeige davon ab (veralteter
   // Zustand), blieb „laeuft gerade“ stehen, obwohl Live den
   // Mini-Player beendet hatte.
+  // 75 (2942): Mini-Schliessen (close) und Konto-Sperre
+  // (account) genauso - die Home-Anzeige ist reiner Mini-
+  // Zustand, ist der Mini-Player weg, darf kein „laeuft
+  // gerade“ stehen bleiben, auch bei veralteter Anzeige-ID.
   if(d.videoId&&ytNow&&d.videoId!==ytNow.id
-   &&d.reason!=='live'&&d.reason!=='session')return;
+   &&d.reason!=='live'&&d.reason!=='session'
+   &&d.reason!=='close'&&d.reason!=='account')return;
   ytNow=null;renderYtMeta()}});
 askYtState();
 document.getElementById('cLive').onclick=()=>go('flivanto:open-live','../live/index.html#live');
