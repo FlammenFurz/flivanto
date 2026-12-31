@@ -196,6 +196,13 @@ nav button:focus-visible,#topbar button:focus-visible{outline:2px solid #22c8ff;
 #authAnim.checking .status,#authAnim.checking .hint,
 #authAnim.checking #bootActions{display:none}
 #authAnim.problem .bar{display:none}
+/* Snapshot 42 (KI1): Sheet (v. a. lange News-Liste) – nur der Inhalt
+   scrollt, Titel + Schliessen-Button bleiben immer sichtbar/erreichbar,
+   statt erst am Listenende. */
+#sheet .card{display:flex;flex-direction:column;overflow:hidden}
+#sheetTitle{flex:0 0 auto}
+#sheetBody{overflow:auto;min-height:0;-webkit-overflow-scrolling:touch}
+#sheet .actions{flex:0 0 auto}
 </style></head><body>
 <section id="gate">
  <div class="logo">🔥 Fli<b>vanto</b></div>
@@ -268,7 +275,7 @@ nav button:focus-visible,#topbar button:focus-visible{outline:2px solid #22c8ff;
 <div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" aria-hidden="true"><div class="card"><h2 id="sheetTitle"></h2><div id="sheetBody"></div>
 <div class="actions"><button class="primary" id="sheetClose">Schließen</button></div></div></div>
 <script>
-const VERSION='2026.12.31-37';
+const VERSION='2026.12.31-38';
 const $=s=>document.querySelector(s);
 async function api(path,body){
  const r=await fetch(path,{method:body?'POST':'GET',credentials:'same-origin',
@@ -430,11 +437,14 @@ async function boot(afterLogin,loginUser){
      &&(d.warnings||[]).some(w=>!w.seen_at&&w.status==='active'))
      unseenWarning=true;
    }catch(e){
-    if(path==='/api/me'&&e.code===401)authLost=true;else errors++;
+    // 401 von irgendeiner Pruefung = Session weg: ehrlich zur Anmeldung,
+    // nicht per "Trotzdem weiter" in eine tote Session.
+    if(e.code===401)authLost=true;else errors++;
    }finally{done++;progress()}
   }));
   bootRunning=false;
-  if(authLost||!user){currentUser=null;authAnim.stop();showForm('login',false);return}
+  if(authLost||!user){currentUser=null;authAnim.stop();showForm('login',false);
+   $('#msg').textContent='Bitte melde dich erneut an.';return}
   const finish=async()=>{
    currentUser=user;$('#mAdminMod').hidden=!user.can_admin;
    authAnim.welcome(user);showApp();
@@ -563,7 +573,11 @@ async function checkUpdate(){sheet('🔄 Update','<p>Prüfe …</p>');
 
 // Snapshot 41: News-Feed mit echten Updates, neueste zuerst.
 const NEWS=[
- {date:'31.12.2026',version:'2026.12.31-37',title:'Alles funktionsfähig geprüft',
+ {date:'31.12.2026',version:'2026.12.31-38',title:'Ganze App weiter repariert',
+  removed:['Fake-Creator-Ziel im Live','Glücksrad-Knopf für Gäste, Rohdaten in Spielen','Wirkungsloser Premium-Kündigungs-Knopf'],
+  added:['Alle 71 Geschenke im Live, Geschenke-Dialog erreichbar','Filter-Symbole schon in der Live-Lobby','Spiel-Anzeigen: Karten, Ergebnisse, Schach/Dame/Mühle mit Symbolen','Mehr Räume laden, echte Badges in Chat/Freunde/Postfach'],
+  fixed:['YouTube: CSAM-Schutz und Link-Prüfung strenger, keine Fehlalarme','Dating-Gate hängt nicht mehr, Karten nur mit Stadt und 18+','Wallet-Buchungen komplett, Haupt-Admin-Guthaben geschützt','News-Schließen immer erreichbar, ehrliche Session-Meldung']},
+ {date:'31.12.2026',version:'2026.12.31-38',title:'Alles funktionsfähig geprüft',
   removed:['Filter-Regler und Namen in der Kamera-Ansicht','Live-Bereichs-Tabs ohne echte Funktion'],
   added:['📰 News-Bereich im Menü mit allen Updates','Fremde Raum-Nachrichten für Moderatoren löschbar'],
   fixed:['Start ohne Splash für Nicht-Eingeloggte, ehrliche Abmelde-/Update-Meldungen','Live-Vorschau antippbar, Dating-Gate mit echter Stadt','YouTube-Moderation: weniger Fehlalarme, Umgehungen erkannt','Profil-Deep-Links, Admin-Rang, private Profile, Buchungen']},
