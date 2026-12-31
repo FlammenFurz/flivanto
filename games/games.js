@@ -1,3 +1,9 @@
+// Snapshot 49 (KI5): Spiele-Raum, Aufgaben 341-350 (auf 48 aufgebaut).
+// 341 Suche Satzzeichen + Synonyme, 342 Relevanz bei Suche,
+// 343 genaue Spielerzahl „Wir sind …“, 344 Favoriten zuerst,
+// 345 alle Favoriten löschen (zwei Tipps), 346 vier neue Vorschauen,
+// 347 ähnliche Spiele im Detail, 348 Hash-Wechsel + aria-expanded,
+// 349 Regeln vorlesen (nur wenn das Gerät es kann), 350 Mobil/Druck.
 // Snapshot 48 (KI3): Spiele-Raum, Aufgaben 221-230 (auf 47 aufgebaut).
 // 221 Katalog streng validiert, 222 Suche Umlaut-Schreibweisen +
 // Einschränkungen, 223 Favoriten ohne Duplikate, 224 Deep-Link
@@ -105,6 +111,44 @@
     snake: 'Ehrlich: Button-Steuerung ohne Spielfeld-Grafik im Live, die Position steht als Feldnummer da.',
     labyrinth: 'Ehrlich: Button-Steuerung, die Position steht im Live als Feldnummer da.',
     racing: 'Ehrlich: Die Strecke steht im Live als Zahl da, es gibt keine Renn-Grafik.'
+  };
+
+  // 341: Synonyme für die Suche (nur durchsuchbar, werden nicht als
+  // Spielname angezeigt): Wer „Tetris“ oder „Mensch ärgere dich
+  // nicht“ sucht, meint das Flivanto-Spiel daneben.
+  var ALIASES = {
+    ludo: 'mensch aergere dich nicht',
+    blocks: 'tetris',
+    connect4: 'vier in einer reihe',
+    tictactoe: 'drei gewinnt kreuz kreis',
+    stack: 'uno stapel',
+    rps: 'schnick schnack schnuck',
+    wheel: 'rad drehen',
+    slot: 'spielautomat einarmiger bandit',
+    snake: 'schlange',
+    flappy: 'fliegen vogel',
+    labyrinth: 'maze irrgarten',
+    fishing: 'angeln fisch',
+    billiard: 'pool',
+    bowling: 'kegeln pins',
+    darts: 'pfeile scheibe',
+    minigolf: 'golf',
+    racing: 'auto rennen',
+    basketball: 'korb werfen',
+    hangman: 'galgenmaennchen wort raten',
+    sudoku: 'zahlenraetsel',
+    crossword: 'raetsel woerter',
+    memory: 'paare karten merken',
+    guess: 'zahl raten',
+    heart: 'herzen tippen',
+    dice: 'wuerfel',
+    kniffel: 'wuerfel',
+    penalty: 'elfmeter fussball',
+    footballquiz: 'fussball',
+    citycountry: 'stadt land fluss',
+    battleship: 'flotte schiffe',
+    mill: 'muehle',
+    chess: 'schachbrett koenig'
   };
 
   // Vorschauen (74-76, Domino/Kniffel): reine Anzeige, kein Spielstand.
@@ -266,6 +310,29 @@
         '<circle cx="150" cy="70" r="13" fill="#fff"/><circle cx="150" cy="70" r="5" fill="#07031a"/>' +
         '<circle cx="52" cy="34" r="9" fill="none" stroke="#ffd60a" stroke-width="4"/></svg>' +
         '<p class="pv-cap">Beispiel: Eine Ecke wählen (gelb markiert) und den Elfmeter verwandeln.</p>';
+    },
+    // 346: Weitere Vorschauen (reine Beispiele, kein Spielstand).
+    ludo: function () {
+      return '<div class="pv-row" aria-hidden="true"><span class="pv-die">⚅</span>' +
+        '<span class="pv-figure red">♟</span><span class="pv-figure blue">♟</span>' +
+        '<span class="pv-figure green">♟</span><span class="pv-figure yellow">♟</span>' +
+        '<span class="pv-tile">🏠 Ziel</span></div>' +
+        '<p class="pv-cap">Beispiel: Mit einer 6 darf eine Figur raus – alle eigenen Figuren ins Ziel bringen gewinnt.</p>';
+    },
+    rps: function () {
+      return '<div class="pv-row" aria-hidden="true"><span class="pv-tile">✊ Stein</span>' +
+        '<span class="pv-tile">✌️ Schere</span><span class="pv-tile">✋ Papier</span></div>' +
+        '<p class="pv-cap">Beispiel: Stein schlägt Schere, Schere schlägt Papier, Papier schlägt Stein.</p>';
+    },
+    wheel: function () {
+      return '<div class="pv-wheel" aria-hidden="true"><span>🎡</span></div>' +
+        '<p class="pv-cap">Beispiel: Nur der Host dreht das Glücksrad im Live, das Ergebnis gibt Punkte.</p>';
+    },
+    guess: function () {
+      return '<div class="pv-row" aria-hidden="true"><span class="pv-tile">1</span>' +
+        '<span class="pv-tile">25</span><span class="pv-tile">?</span>' +
+        '<span class="pv-tile">75</span><span class="pv-tile">100</span></div>' +
+        '<p class="pv-cap">Beispiel: Eine Zahl von 1 bis 100 raten – die Hinweise im Live helfen, sie einzugrenzen.</p>';
     }
   };
 
@@ -288,6 +355,7 @@
   }
   var catalogOk = validateCatalog(games);
   var cat = 'all', size = 'all', sortMode = 'catalog', favOnly = false;
+  var players = 0; // 343: genaue Spielerzahl, 0 = egal
   var currentList = [], currentDetail = null;
 
   // 173: Spielerzahl-Filter nach echter Maximalzahl aus dem Katalog.
@@ -310,7 +378,10 @@
     return String(v || '').toLowerCase()
       .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue')
       .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-      .replace(/ß/g, 'ss').replace(/ae/g, 'a').replace(/oe/g, 'o').replace(/ue/g, 'u');
+      .replace(/ß/g, 'ss').replace(/ae/g, 'a').replace(/oe/g, 'o').replace(/ue/g, 'u')
+      // 341: Satzzeichen sind egal („Schach,“ oder „Stadt-Land-Fluss“
+      // findet dasselbe wie ohne Zeichen), Wörter bleiben getrennt.
+      .replace(/[^a-z0-9]+/g, ' ');
   }
   // 171: Mehrwort-Suche – jedes Wort muss vorkommen, Reihenfolge egal
   // (vorher musste die ganze Phrase exakt im Text stehen).
@@ -325,9 +396,12 @@
     var out = list.filter(function (g) {
       // 222: Auch ehrliche Einschränkung + ID durchsuchbar
       // (z. B. „schach rochade“ oder „kniffel behalten“).
+      // 341: Dazu Synonyme („Tetris“ findet Flivanto-Blöcke).
       var hay = g.title + ' ' + g.type + ' ' + (CAT_LABEL[g.category] || '') + ' ' +
-        (RULES[g.type] || '') + ' ' + (NOTES[g.type] || '');
+        (RULES[g.type] || '') + ' ' + (NOTES[g.type] || '') + ' ' + (ALIASES[g.type] || '');
       return (opt.cat === 'all' || g.category === opt.cat) && sizeFn(g) &&
+        // 343: „Wir sind N“ – nur Spiele, die mit N Spielern gehen.
+        (!opt.players || (g.min <= opt.players && opt.players <= g.max)) &&
         (!opt.favOnly || opt.favs.indexOf(g.type) >= 0) &&
         matchesQuery(hay, opt.q || '');
     });
@@ -338,6 +412,28 @@
         var d = opt.sort === 'maxdesc' ? b.max - a.max : a.max - b.max;
         return d || a.title.localeCompare(b.title, 'de');
       });
+    else if (opt.sort === 'favfirst')
+      // 344: Favoriten zuerst, darin bleibt die Katalog-Reihenfolge.
+      out.sort(function (a, b) {
+        return (opt.favs.indexOf(b.type) >= 0) - (opt.favs.indexOf(a.type) >= 0);
+      });
+    else if (opt.q && norm(opt.q).trim()) {
+      // 342: Bei aktiver Suche (und Katalog-Sortierung) stehen die
+      // besten Treffer oben: Titel-Treffer vor Regel-Treffern.
+      var tokens = norm(opt.q).split(/\s+/).filter(Boolean);
+      var score = function (g) {
+        var title = norm(g.title), rule = norm((RULES[g.type] || '') + ' ' + (NOTES[g.type] || ''));
+        var s = 0;
+        tokens.forEach(function (t) {
+          if (title.indexOf(t) === 0) s += 15;
+          else if (title.includes(t)) s += 10;
+          else if (norm(CAT_LABEL[g.category] || '').includes(t)) s += 3;
+          else if (rule.includes(t)) s += 1;
+        });
+        return s;
+      };
+      out.sort(function (a, b) { return score(b) - score(a); });
+    }
     return out;
   }
   window.FLIVANTO_GAMES_ROOM = { norm: norm, matchesQuery: matchesQuery, filterGames: filterGames };
@@ -366,6 +462,8 @@
   }
   window.FLIVANTO_GAMES_ROOM.validateCatalog = validateCatalog;
   window.FLIVANTO_GAMES_ROOM.parseGameHash = parseGameHash;
+  window.FLIVANTO_GAMES_ROOM.aliases = ALIASES;
+  window.FLIVANTO_GAMES_ROOM.previewTypes = Object.keys(PREVIEWS);
 
   // 174: Favoriten nur auf diesem Gerät (localStorage, ehrlich gesagt).
   var FAV_KEY = 'flivanto-games-favorites';
@@ -383,13 +481,20 @@
   function saveFavs() {
     try { localStorage.setItem(FAV_KEY, JSON.stringify(favs)); } catch (e) {}
   }
+  var clearArm = false; // 345: Löschen erst nach zweitem Tipp
   function syncFavToggle() {
     var b = $('favToggle');
     b.textContent = (favOnly ? '⭐' : '☆') + ' Favoriten (' + favs.length + ')';
     b.setAttribute('aria-pressed', String(favOnly));
     b.classList.toggle('on', favOnly);
+    var c = $('clearFavs');
+    c.hidden = !favs.length;
+    c.textContent = clearArm
+      ? '⚠️ Wirklich alle ' + favs.length + ' Favoriten löschen? Nochmal tippen'
+      : '🗑 Alle Favoriten löschen';
   }
   function toggleFav(type) {
+    clearArm = false;
     if (isFav(type)) favs = favs.filter(function (t) { return t !== type; });
     else favs.push(type);
     saveFavs();
@@ -409,7 +514,9 @@
   function resetFilters(focusSearch) {
     $('gameSearch').value = '';
     cat = 'all'; size = 'all'; sortMode = 'catalog'; favOnly = false;
+    players = 0; clearArm = false;
     $('gameSort').value = 'catalog';
+    $('playerCount').value = '0';
     syncChips(); syncSizeChips(); syncFavToggle();
     closeDetail(false);
     render();
@@ -425,7 +532,31 @@
   };
   $('favToggle').onclick = function () {
     favOnly = !favOnly;
+    clearArm = false;
     syncFavToggle();
+    closeDetail(false);
+    render();
+  };
+  // 345: Alle Favoriten löschen – erster Tipp fragt ehrlich nach,
+  // zweiter löscht wirklich (nur lokal, kein Konto betroffen).
+  $('clearFavs').onclick = function () {
+    if (!clearArm) { clearArm = true; syncFavToggle(); return; }
+    clearArm = false;
+    favs = [];
+    favOnly = false;
+    saveFavs();
+    syncFavToggle();
+    closeDetail(false);
+    render();
+  };
+  // 343: Genaue Spielerzahl 2–20 (0 = egal).
+  var playerSel = $('playerCount');
+  playerSel.innerHTML = '<option value="0">egal</option>' +
+    Array.from({ length: 19 }, function (_, i) {
+      return '<option value="' + (i + 2) + '">' + (i + 2) + ' Spieler</option>';
+    }).join('');
+  playerSel.onchange = function () {
+    players = Number(playerSel.value) || 0;
     closeDetail(false);
     render();
   };
@@ -474,14 +605,34 @@
     b.onclick = function () { size = b.dataset.size; syncSizeChips(); closeDetail(false); render(); };
   });
 
+  // 349: Regeln vorlesen, nur wenn das Gerät es wirklich kann.
+  var speaking = false;
+  function canSpeak() {
+    return typeof window !== 'undefined' && 'speechSynthesis' in window &&
+      typeof SpeechSynthesisUtterance !== 'undefined';
+  }
+  function stopSpeak() {
+    if (speaking && canSpeak()) { try { window.speechSynthesis.cancel(); } catch (e) {} }
+    speaking = false;
+  }
+  // 348: „Regeln“-Knöpfe ehrlich als offen/zu markieren.
+  function syncDetailButtons() {
+    if (!document.querySelectorAll) return;
+    document.querySelectorAll('[data-detail]').forEach(function (b) {
+      b.setAttribute('aria-expanded', String(b.dataset.detail === currentDetail));
+    });
+  }
+
   // 175: Detail schließen (optional Fokus zurück zur Karte).
   function closeDetail(returnFocus) {
+    stopSpeak();
     var el = $('gameDetail');
-    if (el.hidden) { currentDetail = null; return; }
+    if (el.hidden) { currentDetail = null; syncDetailButtons(); return; }
     var type = currentDetail;
     el.hidden = true;
     el.innerHTML = '';
     currentDetail = null;
+    syncDetailButtons(); // 348
     setGameHash(null); // 224: Kein Deep-Link auf geschlossenes Detail
     if (returnFocus && type) {
       var card = document.querySelector('[data-detail="' + type + '"]');
@@ -493,6 +644,7 @@
   // Host/Gäste, ehrliche Punkte-Info, 175 Navigation, 180 Kopieren).
   // Kein Spielstand, keine Punkte.
   function openDetail(g, focusId, noScroll) {
+    stopSpeak(); // 349: Kein Weiterlesen des vorigen Spiels
     var el = $('gameDetail');
     currentDetail = g.type;
     setGameHash(g.type); // 224
@@ -501,6 +653,10 @@
     var idx = currentList.findIndex(function (x) { return x.type === g.type; });
     var prev = idx > 0 ? currentList[idx - 1] : null;
     var next = idx >= 0 && idx < currentList.length - 1 ? currentList[idx + 1] : null;
+    // 347: Ähnliche Spiele = gleiche Kategorie, Katalog-Reihenfolge.
+    var similar = games.filter(function (x) {
+      return x.category === g.category && x.type !== g.type;
+    }).slice(0, 4);
     el.innerHTML =
       '<button type="button" class="back" id="detailClose">✕ Schließen</button>' +
       '<p class="detail-ico" aria-hidden="true">' + esc(g.icon) + '</p>' +
@@ -521,6 +677,18 @@
       (isFav(g.type) ? '⭐ Favorit' : '☆ Als Favorit merken') + '</button>' +
       '<button type="button" class="detailbtn" id="detailNext"' + (next ? '' : ' disabled') +
       ' aria-label="' + (next ? 'Nächstes Spiel: ' + esc(next.title) : 'Kein nächstes Spiel') + '">Nächstes →</button></div>' +
+      (similar.length
+        ? '<p class="similar-label">Ähnliche Spiele (' + esc(CAT_LABEL[g.category] || g.category) + '):</p>' +
+          '<div class="similar">' + similar.map(function (x) {
+            return '<button type="button" class="detailbtn" data-similar="' + esc(x.type) + '"' +
+              ' aria-label="Regeln und Details zu ' + esc(x.title) + '">' +
+              esc(x.icon) + ' ' + esc(x.title) + (isFav(x.type) ? ' ⭐' : '') + '</button>';
+          }).join('') + '</div>'
+        : '') +
+      // 349: Vorlesen nur anbieten, wenn das Gerät es kann.
+      '<button type="button" class="detailbtn copybtn" id="detailSpeak"' +
+      (canSpeak() ? '' : ' disabled') + '>' +
+      (canSpeak() ? '🔊 Regeln vorlesen' : '🔊 Vorlesen geht auf diesem Gerät nicht') + '</button>' +
       '<button type="button" class="detailbtn copybtn" id="detailCopy">📋 Regeln kopieren / teilen</button>' +
       '<p class="copymsg" id="detailCopyMsg" role="status" aria-live="polite"></p>' +
       '<button type="button" class="livebtn" id="detailLive" aria-label="' + esc(g.title) +
@@ -531,6 +699,31 @@
     if (next) $('detailNext').onclick = function () { openDetail(next, 'detailNext'); };
     $('detailFav').onclick = function () { toggleFav(g.type); };
     $('detailLive').onclick = goLive;
+    el.querySelectorAll('[data-similar]').forEach(function (b) {
+      b.onclick = function () {
+        var x = games.find(function (y) { return y.type === b.dataset.similar; });
+        if (x) openDetail(x);
+      };
+    });
+    syncDetailButtons(); // 348
+    // 349: Vorlesen starten/stoppen, deutscher Text aus Regel+Note.
+    $('detailSpeak').onclick = function () {
+      var btn = $('detailSpeak');
+      if (speaking) { stopSpeak(); btn.textContent = '🔊 Regeln vorlesen'; return; }
+      if (!canSpeak()) return;
+      var u = new SpeechSynthesisUtterance(
+        g.title + '. So geht’s: ' + (RULES[g.type] || '') +
+        (NOTES[g.type] ? ' ' + NOTES[g.type] : '') +
+        ' Gespielt wird nur im Live: Host startet, Gäste spielen mit.');
+      u.lang = 'de-DE';
+      u.onend = u.onerror = function () {
+        speaking = false;
+        if (currentDetail === g.type) btn.textContent = '🔊 Regeln vorlesen';
+      };
+      speaking = true;
+      btn.textContent = '⏹ Vorlesen stoppen';
+      window.speechSynthesis.speak(u);
+    };
     // 180+227: Regeln kopieren/teilen – Erfolg nur melden, wenn er
     // echt war. Teilen-Fehler (kein Abbruch) fällt auf Kopieren
     // zurück, fehlende Clipboard-API auf ein Textfeld.
@@ -584,6 +777,7 @@
     if (e.key === 'Escape') { closeDetail(true); return; }
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
     var idx = currentList.findIndex(function (x) { return x.type === currentDetail; });
+    if (idx < 0) return; // 348: Detail außerhalb der Liste (ähnliche Spiele)
     var target = currentList[idx + (e.key === 'ArrowRight' ? 1 : -1)];
     if (target) openDetail(target, e.key === 'ArrowRight' ? 'detailNext' : 'detailPrev');
   });
@@ -592,7 +786,8 @@
     var q = $('gameSearch').value.trim();
     $('clearSearch').hidden = !q;
     currentList = filterGames(games, {
-      q: q, cat: cat, size: size, sort: sortMode, favOnly: favOnly, favs: favs
+      q: q, cat: cat, size: size, sort: sortMode, favOnly: favOnly, favs: favs,
+      players: players
     });
     var list = currentList;
     $('gameCount').textContent = catalogOk
@@ -601,7 +796,7 @@
     // 226: Aktive Filter ehrlich zählen + Reset direkt in den Tools
     // (vorher gab es Reset nur im Leerzustand).
     var active = (q ? 1 : 0) + (cat !== 'all' ? 1 : 0) + (size !== 'all' ? 1 : 0) +
-      (sortMode !== 'catalog' ? 1 : 0) + (favOnly ? 1 : 0);
+      (sortMode !== 'catalog' ? 1 : 0) + (favOnly ? 1 : 0) + (players ? 1 : 0);
     $('activeFilters').textContent = catalogOk && active
       ? active + (active === 1 ? ' Filter aktiv' : ' Filter aktiv') + ' – ' + list.length + ' von 57 Spielen sichtbar.'
       : '';
@@ -629,7 +824,8 @@
         '<span class="rule">' + esc(RULES[g.type] || '') + '</span>' +
         '<span class="cardbtns">' +
         '<button type="button" class="detailbtn" data-detail="' + esc(g.type) + '"' +
-        ' aria-controls="gameDetail" aria-label="Regeln und Details zu ' + esc(g.title) + '">Regeln</button>' +
+        ' aria-controls="gameDetail" aria-expanded="' + (currentDetail === g.type) +
+        '" aria-label="Regeln und Details zu ' + esc(g.title) + '">Regeln</button>' +
         '<button type="button" class="playbtn" data-game="' + esc(g.type) + '"' +
         ' aria-label="' + esc(g.title) + ' im Live spielen: ' + g.min + ' bis ' + g.max + ' Spieler, nur Host und Gäste">' +
         'Im Live spielen →</button></span></article>';
@@ -661,6 +857,8 @@
     $('gameSearch').disabled = true;
     $('gameSort').disabled = true;
     $('favToggle').disabled = true;
+    $('playerCount').disabled = true;
+    $('clearFavs').disabled = true;
   }
   syncFavToggle();
   render();
@@ -671,6 +869,15 @@
       var startGame = games.find(function (g) { return g.type === startType; });
       if (startGame) openDetail(startGame, 'detailClose', true);
     }
+    // 348: Hash-Wechsel (Zurück/Vor, Link antippen) öffnet/schließt
+    // das Detail passend, statt den alten Stand stehen zu lassen.
+    if (window.addEventListener) window.addEventListener('hashchange', function () {
+      var type = parseGameHash(location.hash);
+      if (type && type !== currentDetail) {
+        var g = games.find(function (x) { return x.type === type; });
+        if (g) openDetail(g, 'detailClose', true);
+      } else if (!location.hash && currentDetail) closeDetail(false);
+    });
   }
 
   // 176: Echter Live-Stand aus der API (wie auf Home) – keine

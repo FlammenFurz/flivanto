@@ -165,11 +165,32 @@ body{padding-top:calc(18px + env(safe-area-inset-top))}
  background:#ffffff14;border-bottom:4px solid #22c8ff;border-radius:8px 8px 0 0;
  font-size:22px;font-weight:900;color:#fff}
 @media(max-width:380px){.pv-letter{width:29px;height:40px;font-size:19px}.pv-sea-cell{font-size:13px}}
+/* Snapshot 49 (KI5, 341-350): Spielerzahl, Favoriten löschen,
+   neue Vorschauen, ähnliche Spiele, Vorlesen, Mobil/Druck */
+#playerCount{min-height:44px;border-radius:999px;border:1px solid #ffffff33;background:#12082ecc;
+ color:#fff;font-size:14px;font-family:inherit;padding:8px 14px;max-width:100%}
+#playerCount:focus-visible,#clearFavs:focus-visible{outline:2px solid #22c8ff;outline-offset:2px}
+#clearFavs{margin-left:6px}
+.pv-figure{font-size:40px;line-height:1;background:#fff;border-radius:12px;padding:4px 8px}
+.pv-figure.red{color:#ff2e55}.pv-figure.blue{color:#2255ff}
+.pv-figure.green{color:#128a4d}.pv-figure.yellow{color:#d9a400}
+.pv-wheel{width:min(190px,100%);aspect-ratio:1;border-radius:50%;display:flex;
+ align-items:center;justify-content:center;font-size:44px;border:4px solid #ffffff55;
+ background:conic-gradient(#ff2e88 0 45deg,#ffd60a 45deg 90deg,#2ee66b 90deg 135deg,
+ #22c8ff 135deg 180deg,#7b2bff 180deg 225deg,#ff8a00 225deg 270deg,
+ #2255ff 270deg 315deg,#ff2e55 315deg 360deg)}
+.similar-label{color:#b9b3d9;font-size:13px;font-weight:700;margin:0 0 6px}
+.similar{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 10px}
+@media(max-width:380px){
+ .pv-figure{font-size:32px;padding:3px 6px}
+ .pv-wheel{width:min(160px,100%);font-size:36px}
+ #clearFavs{margin:6px 0 0}
+}
 /* 230: Druckansicht – nur Regeln/Details, keine Knöpfe/Filter */
 @media print{
  body{background:#fff;color:#000;padding:0}
  body::before{display:none}
- .back,.tools,.statusrow,.cardbtns,.favbtn,.detailnav,.copybtn,.livebtn{display:none!important}
+ .back,.tools,.statusrow,.cardbtns,.favbtn,.detailnav,.copybtn,.livebtn,.similar,.similar-label{display:none!important}
  .sub,.hint,.count,.game .meta,.game .rule,.detail .meta,.detail .note,.pv-cap{color:#222}
  .game,.detail{background:#fff;color:#000;box-shadow:none;border:1px solid #999;break-inside:avoid}
  .hint,.detail .note{background:#fff;border-color:#999}

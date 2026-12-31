@@ -17,7 +17,12 @@
      findet Umlaut-Schreibweisen + Einschränkungen, Favoriten ohne
      Duplikate, Deep-Link #spiel=<id>, Detail-Position + Pfeiltasten,
      aktive Filter sichtbar + Reset, Kopieren mit Fallback, neue
-     Vorschauen, Live-Fehler behält letzten echten Stand, Druck. -->
+     Vorschauen, Live-Fehler behält letzten echten Stand, Druck.
+     Snapshot 49 (KI5, 341-350): Suche mit Satzzeichen + Synonymen
+     und Relevanz, genaue Spielerzahl „Wir sind …“, Favoriten
+     zuerst + alle löschen (zwei Tipps), 4 neue Vorschauen,
+     ähnliche Spiele, Deep-Link reagiert auf Hash-Wechsel,
+     Regeln vorlesen (wenn das Gerät es kann), Mobil/Druck. -->
 <main>
  <button type="button" class="back" id="backHome">← Home</button>
  <p class="hello">🎮 Spiele-Raum</p>
@@ -40,10 +45,14 @@
     <option value="name">Name A–Z</option>
     <option value="maxdesc">Meiste Spieler zuerst</option>
     <option value="maxasc">Wenigste Spieler zuerst</option>
+    <option value="favfirst">Favoriten zuerst</option>
    </select>
+   <label for="playerCount">Wir sind</label>
+   <select id="playerCount" aria-label="Genaue Spielerzahl: nur Spiele, die mit so vielen Spielern gehen"></select>
    <button type="button" class="chip" id="favToggle" aria-pressed="false">☆ Favoriten (0)</button>
   </div>
-  <p class="favhint">⭐ Favoriten werden nur auf diesem Gerät gespeichert – kein Konto, keine Punkte.</p>
+  <p class="favhint">⭐ Favoriten werden nur auf diesem Gerät gespeichert – kein Konto, keine Punkte.
+   <button type="button" class="chip" id="clearFavs" hidden>🗑 Alle Favoriten löschen</button></p>
   <p class="filterrow"><span id="activeFilters" role="status" aria-live="polite"></span>
    <button type="button" class="chip" id="resetFilters" hidden>✕ Filter zurücksetzen</button></p>
  </div>
