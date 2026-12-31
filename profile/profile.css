@@ -738,3 +738,32 @@ html.embedded .flv-tabs{margin-top:0}
 .flv-crop canvas:active{cursor:grabbing}
 .flv-cam-btn{display:inline-flex;align-items:center;justify-content:center;
  min-height:44px;cursor:pointer;text-align:center}
+
+/* Snapshot 65 (1961-1970): Profil Maximum/Wallet/Shop/Admin.
+   Banner ist Knopf mit CTA-Pille, Link-Vorschau, Schnellbetraege,
+   Shop-Werkzeuge, Admin-Filter, Deep-Link-Hervorhebung. */
+#flv-hero-banner-btn{position:relative;display:block;width:calc(100% + 32px);
+ padding:0;border:0;cursor:pointer;font:inherit;text-align:left}
+#flv-hero-banner-btn:focus-visible{outline:3px solid var(--blue);outline-offset:-3px}
+.flv-banner-cta{position:absolute;right:10px;bottom:10px;border-radius:999px;
+ padding:7px 12px;font-size:13px;font-weight:800;color:#fff;
+ background:rgba(7,7,26,.72);border:1px solid rgba(255,255,255,.45);
+ backdrop-filter:blur(4px)}
+.flv-banner-empty .flv-banner-cta{right:50%;transform:translateX(50%)}
+.flv-links a small{color:var(--mut);font-weight:600}
+.flv-strength-chips{justify-content:center}
+.flv-link-preview{flex:1 1 100%;order:3;font-size:13px;color:var(--ok);min-height:18px}
+.flv-link-preview:empty{min-height:0}
+.flv-link-preview.bad{color:var(--bad)}
+.flv-link-preview a{color:var(--blue);font-weight:700}
+.flv-ex-quick{margin-top:10px}
+.flv-shop-tools{align-items:stretch}
+.flv-shop-tools .flv-select{flex:1 1 55%;width:auto}
+.flv-shop-aff{flex:1 1 40%;margin-top:0;align-items:center}
+.flv-admin-filter{margin-top:10px}
+.flv-acc.flv-setup-focus,.flv-card.flv-setup-focus{outline:3px solid var(--blue);
+ outline-offset:3px}
+@media(max-width:400px){#flv-hero-banner-btn{width:calc(100% + 24px)}}
+@media(max-width:360px){#flv-hero-banner-btn{width:calc(100% + 22px)}
+ .flv-shop-tools{flex-direction:column}.flv-shop-aff{flex:1 1 auto}}
+@media(prefers-reduced-motion:reduce){.flv-banner-cta{backdrop-filter:none}}

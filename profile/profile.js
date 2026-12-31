@@ -253,6 +253,55 @@
      Bei Ladefehler/401 bleibt er stehen, damit "Erneut versuchen"
      bzw. Anmelden + Neuladen noch ans Ziel fuehrt. */
   var pendingSetup = null;
+  var pendingSection = null;
+  /* Snapshot 65 (1968): Wallet/Shop/Admin & Co. per Deep-Link
+     (#wallet/#shop/#admin/#buchungen/#geschenke/#einstellungen,
+     ?section=..., FlivantoProfile.setup('wallet')) direkt oeffnen -
+     Akkordeon auf, hinscrollen, kurz hervorheben, Link danach weg. */
+  function sectionTarget(raw) {
+    var v = String(raw || '').trim().toLowerCase().replace(/^#/, '');
+    var map = { wallet: 'wallet', guthaben: 'wallet', shop: 'shop',
+      transactions: 'transactions', buchungen: 'transactions',
+      gifts: 'gifts', geschenke: 'gifts', admin: 'admin',
+      settings: 'settings', einstellungen: 'settings',
+      mod: 'mod', visibility: 'visibility', sichtbarkeit: 'visibility',
+      blocks: 'blocks', subscriptions: 'subscriptions', abos: 'subscriptions',
+      sessions: 'sessions', geraete: 'sessions', password: 'password',
+      passwort: 'password', posts: 'posts', beitraege: 'posts',
+      highlights: 'posts' };
+    return map[v] || null;
+  }
+  function openSection(kind) {
+    var secCard = { wallet: 'flv-wallet-card', settings: 'flv-settings-card',
+      shop: 'flv-wallet-card', transactions: 'flv-wallet-card',
+      gifts: 'flv-wallet-card', admin: 'flv-admin-card',
+      mod: 'flv-settings-card', visibility: 'flv-settings-card',
+      blocks: 'flv-settings-card', subscriptions: 'flv-settings-card',
+      sessions: 'flv-settings-card', password: 'flv-settings-card',
+      posts: 'flv-posts-card' };
+    var secAcc = { mod: 'flv-mod-acc', shop: 'flv-shop-acc',
+      transactions: 'flv-tx-acc', gifts: 'flv-gifts-acc',
+      visibility: 'flv-vis-acc', blocks: 'flv-blocks-acc',
+      subscriptions: 'flv-subs-acc', sessions: 'flv-sessions-acc',
+      password: 'flv-password-acc' };
+    if (!secCard[kind]) return false;
+    var acc = secAcc[kind] && document.getElementById(secAcc[kind]);
+    if (acc) acc.open = true;
+    var target = acc || document.getElementById(secCard[kind]);
+    if (!target) {
+      if (kind === 'admin') toast('Admin-Bereich gibt es nur mit Admin-Rang im eigenen Profil.');
+      return false;
+    }
+    target.classList.add('flv-setup-focus');
+    setTimeout(function () { target.classList.remove('flv-setup-focus'); }, 2600);
+    var reduced = window.matchMedia &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    setTimeout(function () {
+      target.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth',
+        block: 'start' });
+    }, 60);
+    return true;
+  }
   var editDraftRestore = null;
   var imgOpBusy = false;
   function setupTarget(raw) {
@@ -273,13 +322,21 @@
   function cleanSetupUrl() {
     try {
       var qs = new URLSearchParams(location.search);
-      if (setupTarget(qs.get('section'))) qs.delete('section');
+      if (setupTarget(qs.get('section')) ||
+          sectionTarget(qs.get('section'))) qs.delete('section');
       qs.delete('setup');
       history.replaceState(null, '', location.pathname + '?' +
         qs.toString());
     } catch (e) {}
   }
   pendingSetup = parseSetupLink();
+  if (!pendingSetup) {
+    try {
+      var qs0 = new URLSearchParams(location.search);
+      pendingSection = sectionTarget(location.hash) ||
+        sectionTarget(qs0.get('section')) || sectionTarget(qs0.get('setup'));
+    } catch (e) { pendingSection = sectionTarget(location.hash); }
+  }
 
   /* ---------- Navigation ---------- */
   function show(view) {
@@ -304,8 +361,9 @@
   }
   root.querySelectorAll('.flv-tabs button').forEach(function (b) {
     b.addEventListener('click', function () {
-      if (b.getAttribute('data-view') !== 'profile' && pendingSetup) {
-        pendingSetup = null; cleanSetupUrl();
+      if (b.getAttribute('data-view') !== 'profile' &&
+          (pendingSetup || pendingSection)) {
+        pendingSetup = null; pendingSection = null; cleanSetupUrl();
       }
       show(b.getAttribute('data-view'));
     });
@@ -313,10 +371,14 @@
   /* 1811: Deep-Link auch, wenn die Profilseite schon offen ist. */
   window.addEventListener('hashchange', function () {
     var t = setupTarget(location.hash);
-    if (!t) return;
-    pendingSetup = t;
+    var sec = t ? null : sectionTarget(location.hash);
+    if (!t && !sec) return;
+    pendingSetup = t; pendingSection = sec;
     show('profile');
-    if (state.loaded.profile && state.me) consumePendingSetup();
+    if (state.loaded.profile && state.me) {
+      if (t) consumePendingSetup();
+      else if (openSection(sec)) { pendingSection = null; cleanSetupUrl(); }
+    }
   });
   /* Snapshot 32: Tabs auch mit Pfeiltasten/Home/End bedienbar. */
   var tabBar = root.querySelector('.flv-tabs');
@@ -431,6 +493,17 @@
           /\.(local|internal|localhost|invalid|test)$/.test(host)) return null;
       return u.href;
     } catch (e) { return null; }
+  }
+  /* Snapshot 65 (1963): 'tiktok.com/@name' oder 'www.example.de'
+     wird zu https:// ergaenzt statt abgelehnt - gespeichert wird
+     weiter nur die gepruefte https-Adresse (safeProfileLink). */
+  function normalizeLinkInput(v) {
+    var t = String(v == null ? '' : v).trim();
+    if (/^[a-z][a-z0-9+.-]*:/i.test(t) || /\s/.test(t)) return t;
+    if (/^(www\.)?[a-z0-9-]+(\.[a-z0-9-]+)+(\/|\?|#|$)/i.test(t)) {
+      return 'https://' + t;
+    }
+    return t;
   }
   function profileLinks(pv, me) {
     /* Snapshot 60 (1469): erste echte Liste gewinnt - ein kaputter
@@ -1150,9 +1223,13 @@
       var strength = p ? profileStrength(me, pv, interestList, links) : null;
       el.innerHTML =
         '<div class="flv-card flv-hero">' +
-          '<div class="flv-banner' + (banner ? '' : ' flv-banner-empty') + '">' +
+          '<button type="button" id="flv-hero-banner-btn" class="flv-banner' +
+          (banner ? '' : ' flv-banner-empty') +
+          '" aria-label="Banner ' + (banner ? 'ändern' : 'einrichten') + '">' +
           (banner ? '<img alt="" data-hero-img="banner" src="' +
-            esc(bustUrl(banner)) + '">' : '') + '</div>' +
+            esc(bustUrl(banner)) + '">' : '') +
+          '<span class="flv-banner-cta">🌄 Banner ' +
+          (banner ? 'ändern' : 'einrichten') + '</span></button>' +
           '<button type="button" id="flv-hero-avatar-btn" ' +
           'aria-label="Profilbild ' +
           ((safeImgUrl(pv.avatar_url) || safeImgUrl(me.avatar_url))
@@ -1168,7 +1245,10 @@
               return '<span>' + esc(i) + '</span>'; }).join('') + '</div>' : '') +
           (links.length ? '<div class="flv-links">' + links.map(function (l) {
               return '<a href="' + esc(l.url) + '" target="_blank" ' +
-                'rel="noopener noreferrer nofollow">🔗 ' + esc(l.label) + '</a>';
+                'rel="noopener noreferrer nofollow" title="' + esc(l.url) +
+                '">🔗 ' + esc(l.label) + ' <small>' +
+                esc(new URL(l.url).hostname.replace(/^www\./, '')) +
+                '</small></a>';
             }).join('') + '</div>' : '') +
           '<div class="flv-stats">' +
             '<div><button type="button" class="flv-stat-btn" data-goto-friends="following"><b>' + num(st && st.following) + '</b><span>Gefolgt</span></button></div>' +
@@ -1211,8 +1291,15 @@
             'aria-valuemax="100" aria-valuenow="' + strength.pct + '">' +
             '<i style="width:' + strength.pct + '%"></i></div>' +
             (strength.missing.length
-              ? '<p class="flv-note">Noch offen: ' +
-                esc(strength.missing.join(', ')) + '</p>'
+              ? '<p class="flv-note">Noch offen – antippen zum Einrichten:</p>' +
+                '<div class="flv-chips flv-strength-chips">' +
+                strength.missing.map(function (m) {
+                  var goto = { Profilbild: 'avatar', Banner: 'banner',
+                    Bio: 'bio', Links: 'links' }[m] || 'edit';
+                  return '<button type="button" class="flv-chip-btn" ' +
+                    'data-strength-goto="' + goto + '">+ ' + esc(m) +
+                    '</button>';
+                }).join('') + '</div>'
               : '<p class="flv-note">✅ Profil komplett.</p>') + '</div>' : '') +
           '<div id="flv-edit-slot"></div>' +
         '</div>' +
@@ -1237,6 +1324,15 @@
       $('#flv-avatar-btn').addEventListener('click', function () {
         openProfileSetup('avatar');
       });
+      var heroBan = $('#flv-hero-banner-btn');
+      if (heroBan) heroBan.addEventListener('click', function () {
+        openProfileSetup('banner');
+      });
+      el.querySelectorAll('[data-strength-goto]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          openProfileSetup(b.getAttribute('data-strength-goto'));
+        });
+      });
       var heroAva = $('#flv-hero-avatar-btn');
       if (heroAva) heroAva.addEventListener('click', function () {
         openProfileSetup('avatar');
@@ -1254,6 +1350,9 @@
         im.addEventListener('error', function () {
           if (im.getAttribute('data-hero-img') === 'banner') {
             im.parentNode.classList.add('flv-banner-empty');
+            var cta = im.parentNode.querySelector('.flv-banner-cta');
+            if (cta) cta.textContent = '🌄 Banner einrichten';
+            im.parentNode.setAttribute('aria-label', 'Banner einrichten');
             im.remove();
           } else {
             var ava = im.parentNode;
@@ -1272,32 +1371,11 @@
         return;
       }
       if (pendingSetup && consumePendingSetup()) return;
-      /* Snapshot 37: Deep-Link aus der Shell (?section=wallet|settings|admin|mod) */
-      var sec = new URLSearchParams(location.search).get('section');
-      /* Snapshot 49 (369): Deep-Links auch fuer Geschenke und die
-         einzelnen Einstellungs-Bereiche; Reduced Motion respektieren. */
-      var secMap = { wallet: 'flv-wallet-card', settings: 'flv-settings-card',
-        shop: 'flv-wallet-card', transactions: 'flv-wallet-card',
-        gifts: 'flv-wallet-card', admin: 'flv-admin-card',
-        mod: 'flv-settings-card', visibility: 'flv-settings-card',
-        blocks: 'flv-settings-card', subscriptions: 'flv-settings-card',
-        sessions: 'flv-settings-card', password: 'flv-settings-card', posts: 'flv-posts-card',
-        highlights: 'flv-posts-card' };
-      var secAcc = { mod: 'flv-mod-acc', shop: 'flv-shop-acc',
-        transactions: 'flv-tx-acc', gifts: 'flv-gifts-acc',
-        visibility: 'flv-vis-acc', blocks: 'flv-blocks-acc',
-        subscriptions: 'flv-subs-acc', sessions: 'flv-sessions-acc',
-        password: 'flv-password-acc' };
-      if (sec && secMap[sec]) {
-        var acc = secAcc[sec] && document.getElementById(secAcc[sec]);
-        if (acc) acc.open = true;
-        var target = acc || document.getElementById(secMap[sec]);
-        if (target) setTimeout(function () {
-          var reduced = window.matchMedia &&
-            window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-          target.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth',
-            block: 'start' });
-        }, 60);
+      /* Snapshot 65 (1968): Deep-Link Wallet/Shop/Admin & Co. */
+      var sec = pendingSection ||
+        sectionTarget(new URLSearchParams(location.search).get('section'));
+      if (sec && openSection(sec)) {
+        pendingSection = null; cleanSetupUrl();
       }
     }).catch(function (e) { fail(el, e, 'profile'); });
   }
@@ -1384,6 +1462,8 @@
         '<input class="flv-input" data-link-url maxlength="300" ' +
         'aria-label="Link-Adresse (https)" inputmode="url" ' +
         'placeholder="https://…" value="' + esc(l ? l.url : '') + '">' +
+        '<span class="flv-link-preview" data-link-preview ' +
+        'role="status" aria-live="polite"></span>' +
         '<span class="flv-link-tools">' +
         '<button type="button" class="flv-btn sm alt" data-link-up ' +
         'aria-label="Link nach oben" title="Nach oben">↑</button>' +
@@ -1425,7 +1505,8 @@
       '<input class="flv-input" id="flv-f-interests" maxlength="200" value="' + esc(strVal(p.interests)) + '">' +
       '<label class="flv-label">🔗 Links <span class="flv-count" ' +
       'id="flv-links-count"></span></label>' +
-      '<p class="flv-note">Max. 5 Links, nur https://-Adressen. Sie stehen ' +
+      '<p class="flv-note">Max. 5 Links, nur https://-Adressen ' +
+      '(Domain ohne https:// geht auch, wird ergänzt). Sie stehen ' +
       'in deinem Profil und öffnen in einem neuen Tab.</p>' +
       '<div id="flv-link-rows">' +
       (curLinks.length ? curLinks.map(linkRowHtml).join('') : linkRowHtml(null)) +
@@ -1494,6 +1575,18 @@
       $('#flv-links-count').textContent = filled + '/5';
       addBtn.disabled = rows.length >= 5;
       rows.forEach(function (row, i) {
+        /* 1963: Live-Vorschau je Zeile - echte Zieladresse + Testen. */
+        var pvEl = row.querySelector('[data-link-preview]');
+        var rawUrl = row.querySelector('[data-link-url]').value.trim();
+        var safeUrl = rawUrl ? safeProfileLink(normalizeLinkInput(rawUrl)) : null;
+        if (pvEl) {
+          pvEl.innerHTML = !rawUrl ? ''
+            : safeUrl ? '✓ <a href="' + esc(safeUrl) + '" target="_blank" ' +
+              'rel="noopener noreferrer nofollow">Testen: ' +
+              esc(new URL(safeUrl).hostname.replace(/^www\./, '')) + '</a>'
+            : '⚠️ Keine gültige https-Adresse.';
+          pvEl.classList.toggle('bad', !!rawUrl && !safeUrl);
+        }
         row.querySelector('[data-link-up]').disabled = i === 0;
         row.querySelector('[data-link-down]').disabled =
           i === rows.length - 1;
@@ -1540,7 +1633,7 @@
         urlInput.removeAttribute('aria-invalid');
         var v = urlInput.value.trim();
         if (!v && !labelInput.value.trim()) return;
-        var safe = v ? safeProfileLink(v) : null;
+        var safe = v ? safeProfileLink(normalizeLinkInput(v)) : null;
         if (!safe) { if (!badRow) badRow = urlInput; return; }
         if (seen[safe]) { dup = true; if (!badRow) badRow = urlInput; return; }
         seen[safe] = true;
@@ -2000,8 +2093,21 @@
           : null;
       }
     }
-    /* Snapshot 60 (1470): kaputte/negative/krume Staende ehrlich
-       als unbekannt zeigen statt als Guthaben/Wert. */
+    /* Snapshot 65 (1961): Wallet nie senken (MAX) - ein kaputtes/
+       fehlendes Echo loescht keinen bestaetigten Stand auf '–',
+       der letzte echte Serverstand bleibt stehen (ehrlich als
+       solcher markiert). Floor oben bleibt per MAX angehoben. */
+    var prevWallet = walletState.wallet || {};
+    var staleCur = [];
+    ['coins', 'diamonds'].forEach(function (cur) {
+      if (balVal(w[cur]) == null && balVal(prevWallet[cur]) != null) {
+        w = Object.assign({}, w);
+        w[cur] = balVal(prevWallet[cur]);
+        staleCur.push(cur === 'coins' ? 'Coins' : 'Diamanten');
+      }
+    });
+    /* Snapshot 60 (1470): ohne bestaetigten Vorstand bleibt ein
+       kaputter Stand ehrlich unbekannt statt erfunden. */
     if (balVal(w.coins) == null) w = Object.assign({}, w, { coins: null });
     if (balVal(w.diamonds) == null) w = Object.assign({}, w, { diamonds: null });
     /* Snapshot 62 (1664): Gesamtwert immer aus beiden echten
@@ -2015,6 +2121,7 @@
             balVal(w.diamonds) * 0.01) * 100) / 100
         : null });
     walletState.wallet = w;
+    var staleNote = walletState.loadError; walletState.loadError = '';
     /* Snapshot 51 (574): Shop darf keinen aelteren Katalog-Stand nutzen. */
     if (typeof shopState !== 'undefined' && shopState.catalog) {
       shopState.catalog.wallet = w;
@@ -2051,6 +2158,14 @@
       'id="flv-wallet-refresh">🔄 Guthaben neu laden</button></div>' +
       '<p class="flv-note">Angezeigt wird nur der echte Serverstand – ' +
       'nichts wird lokal geschätzt oder optimistisch abgezogen.</p>' +
+      (staleCur.length
+        ? '<p class="flv-note">⚠️ ' + esc(staleCur.join(' und ')) +
+          ': neue Antwort war unvollständig – letzter bestätigter ' +
+          'Stand bleibt stehen und wird nie gesenkt. ' +
+          '„Guthaben neu laden“ versucht es erneut.</p>' : '') +
+      (staleNote
+        ? '<p class="flv-note">⚠️ ' + esc(staleNote) +
+          ' Letzter bestätigter Stand bleibt stehen.</p>' : '') +
       '<p class="flv-note">' + (flagTrue(w.real_money_topup_enabled)
         ? 'Echtgeld-Kauf ist in dieser Ansicht nicht verfügbar – ' +
           'hier wird nichts abgebucht.'
@@ -2065,6 +2180,17 @@
       '<option value="diamonds_to_coins">Diamanten → Coins</option></select>' +
       '<label class="flv-label" for="flv-ex-amount">Betrag (ganze Zahl)</label>' +
       '<input class="flv-input" id="flv-ex-amount" type="number" min="1" step="1" inputmode="numeric">' +
+      /* Snapshot 65 (1965): Schnellbetraege + Richtung tauschen.
+         'Max' = nur Ausgebbares, Floor bleibt immer stehen. */
+      '<div class="flv-chips flv-ex-quick">' +
+      [10, 100, 1000].map(function (q) {
+        return '<button type="button" class="flv-chip-btn" ' +
+          'data-ex-quick="' + q + '">' + fmtNum(q) + '</button>';
+      }).join('') +
+      '<button type="button" class="flv-chip-btn" data-ex-quick="max">' +
+      'Max (ausgebbar)</button>' +
+      '<button type="button" class="flv-chip-btn" id="flv-ex-swap">' +
+      '⇄ Richtung tauschen</button></div>' +
       '<p class="flv-note" id="flv-ex-preview">Betrag eingeben – du siehst vorher genau, was du bekommst.</p>' +
       '<div class="flv-row"><button class="flv-btn" id="flv-ex-btn" disabled>Tauschen</button></div>';
     var wr = $('#flv-wallet-refresh');
@@ -2123,6 +2249,30 @@
     };
     dir.addEventListener('change', preview);
     amt.addEventListener('input', preview);
+    body.querySelectorAll('[data-ex-quick]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        if (walletState.exchanging) return;
+        var q = b.getAttribute('data-ex-quick');
+        if (q === 'max') {
+          var cur2 = dir.value === 'coins_to_diamonds' ? 'coins' : 'diamonds';
+          var have2 = spendable(cur2);
+          if (have2 == null) return toast('Guthaben gerade unbekannt – bitte neu laden.');
+          if (have2 <= 0) return toast(isMainAdminMe()
+            ? 'Nichts ausgebbar – dein geschütztes Mindestguthaben bleibt stehen.'
+            : 'Kein Guthaben zum Tauschen.');
+          amt.value = String(Math.min(have2, 1e12));
+        } else amt.value = q;
+        preview();
+        amt.focus();
+      });
+    });
+    var swapBtn = $('#flv-ex-swap');
+    if (swapBtn) swapBtn.addEventListener('click', function () {
+      if (walletState.exchanging) return;
+      dir.value = dir.value === 'coins_to_diamonds'
+        ? 'diamonds_to_coins' : 'coins_to_diamonds';
+      preview();
+    });
     if (keepAmt) preview(true); /* Vorschau zum erhaltenen Betrag zeigen */
     $('#flv-ex-btn').addEventListener('click', function (ev) {
       var n = /^\d+$/.test(amt.value.trim()) ? Number(amt.value.trim()) : NaN, got = preview(true);
@@ -2140,6 +2290,8 @@
       ev.target.disabled = true;
       walletState.exchanging = true;
       dir.disabled = true; amt.disabled = true;
+      body.querySelectorAll('[data-ex-quick],#flv-ex-swap')
+        .forEach(function (x) { x.disabled = true; });
       api('/wallet/exchange', { method: 'POST', body: {
         direction: dir.value, amount: n,
         idempotency_key: walletState.exchangeKey } })
@@ -2156,6 +2308,8 @@
         .catch(function (e) {
           walletState.exchanging = false;
           dir.disabled = false; amt.disabled = false;
+          body.querySelectorAll('[data-ex-quick],#flv-ex-swap')
+            .forEach(function (x) { x.disabled = false; });
           preview(true);
           toast(e.message); /* Guthaben-Anzeige bleibt unverändert */
         });
@@ -2169,6 +2323,15 @@
       else throw new Error('Wallet konnte nicht geladen werden.');
     }).catch(function (e) {
       if (seq !== walletState.seq) return;
+      /* 1961: Ladefehler senkt/loescht keinen bestaetigten Stand. */
+      if (walletState.wallet &&
+          (balVal(walletState.wallet.coins) != null ||
+           balVal(walletState.wallet.diamonds) != null)) {
+        walletState.loadError = 'Guthaben konnte nicht neu geladen werden.';
+        renderWallet(walletState.wallet);
+        toast('Guthaben nicht neu geladen – letzter Stand bleibt.');
+        return;
+      }
       var body = $('#flv-wallet-body');
       if (body) body.innerHTML = '<p class="flv-note">⚠️ ' + esc(e.message) +
         '</p><div class="flv-row"><button class="flv-btn alt" id="flv-wallet-retry">' +
@@ -2248,7 +2411,13 @@
         if (cn == null || dn == null) sumKnown = false;
         else { sumC += cn; sumD += dn; }
       });
-      var txTools = '<div class="flv-row"><button type="button" class="flv-btn alt" ' +
+      var txTools = (txs.length > 3
+        ? '<input class="flv-search" id="flv-tx-q" type="search" ' +
+          'placeholder="🔎 Buchungen durchsuchen (Text, Art, Datum) …" ' +
+          'autocomplete="off" aria-label="Buchungen durchsuchen">' +
+          '<p class="flv-note" id="flv-tx-q-count" role="status" ' +
+          'aria-live="polite"></p>' : '') +
+        '<div class="flv-row"><button type="button" class="flv-btn alt" ' +
         'id="flv-tx-csv">⬇️ Buchungen als CSV</button></div>' +
         (txs.length && sumKnown
           ? kvRow('Summe der gezeigten Buchungen',
@@ -2267,7 +2436,11 @@
         if (tid2) meta.push('Nr. ' + (strVal(t.source) ? t.source + '-' : '') + tid2);
         if (balVal(t.coins_after) != null) meta.push('Coins danach: ' + fmtNum(balVal(t.coins_after)));
         if (balVal(t.diamonds_after) != null) meta.push('Diamanten danach: ' + fmtNum(balVal(t.diamonds_after)));
-        return '<div class="flv-kv"><span>' +
+        return '<div class="flv-kv" data-tx-row data-search="' +
+          esc(((strVal(t.title) || txLabel(t.kind)) + ' ' +
+            strVal(t.kind) + ' ' + strVal(t.detail) + ' ' +
+            strVal(t.created_at) + ' ' + tid2).toLowerCase()) +
+          '"><span>' +
           esc((strVal(t.title) ? t.title : txLabel(t.kind)) + (strVal(t.detail) &&
             t.detail !== strVal(t.title)
             ? ' · ' + t.detail.replace(/_/g, ' ') : '')) +
@@ -2320,6 +2493,19 @@
         toast('Buchungen als CSV heruntergeladen' +
           (isTrunc(r) ? ' (neueste 200).' : '.'));
       });
+      var txQ = body.querySelector('#flv-tx-q');
+      if (txQ) txQ.addEventListener('input', function () {
+        var q = txQ.value.trim().toLowerCase(), shown = 0;
+        body.querySelectorAll('[data-tx-row]').forEach(function (row) {
+          var hit = !q || row.getAttribute('data-search').indexOf(q) >= 0;
+          row.style.display = hit ? '' : 'none';
+          if (hit) shown++;
+        });
+        var cnt = body.querySelector('#flv-tx-q-count');
+        if (cnt) cnt.textContent = q
+          ? shown + ' von ' + txs.length + ' Buchungen (CSV enthält alle gezeigten).'
+          : '';
+      });
       var sel = body.querySelector('#flv-tx-kind');
       if (sel) sel.addEventListener('change', function () {
         txKind = sel.value;
@@ -2359,7 +2545,8 @@
   }
 
   /* --- Shop (Kauf nur mit Coins/Diamanten, kein Echtgeld) --- */
-  var shopState = { catalog: null, category: 'all', buyKeys: {}, buying: false };
+  var shopState = { catalog: null, category: 'all', buyKeys: {}, buying: false,
+    q: '', sort: 'default', affordable: false }; /* 65 (1966) */
   function shopSpendable(cur) {
     var w = walletState.wallet ||
       (shopState.catalog && shopState.catalog.wallet) || {};
@@ -2452,11 +2639,42 @@
     if (!cats.some(function (c) { return String(c.id) === String(shopState.category); })) {
       shopState.category = 'all';
     }
-    var items = allItems.filter(function (i) {
+    var itemsInCat = allItems.filter(function (i) {
       return buyable(i) &&
         (shopState.category === 'all' ||
          String(i.category) === String(shopState.category));
     });
+    /* Snapshot 65 (1966): Suche/Sortierung/'nur bezahlbare'.
+       Bezahlbar = Preis <= ausgebbar (Floor bleibt stehen);
+       unbekanntes Guthaben beweist nichts und wird ausgeblendet. */
+    var minPrice = function (i) {
+      var ps = [i.price_coins, i.price_diamonds].filter(validPrice)
+        .map(function (v) { return intVal(v); });
+      return ps.length ? Math.min.apply(null, ps) : Infinity;
+    };
+    var items = itemsInCat.filter(function (i) {
+      var q = shopState.q.trim().toLowerCase();
+      if (q && (strVal(i.name) + ' ' + strVal(i.description) + ' ' +
+          strVal(i.category) + ' ' + String(i.id)).toLowerCase()
+          .indexOf(q) < 0) return false;
+      if (shopState.affordable) {
+        var okAff = [['coins', i.price_coins], ['diamonds', i.price_diamonds]]
+          .some(function (o) {
+            var can = shopSpendable(o[0]);
+            return validPrice(o[1]) && can != null && intVal(o[1]) <= can;
+          });
+        if (!okAff) return false;
+      }
+      return true;
+    });
+    if (shopState.sort === 'price-asc') {
+      items = items.slice().sort(function (a, b) { return minPrice(a) - minPrice(b); });
+    } else if (shopState.sort === 'price-desc') {
+      items = items.slice().sort(function (a, b) { return minPrice(b) - minPrice(a); });
+    } else if (shopState.sort === 'name') {
+      items = items.slice().sort(function (a, b) {
+        return strVal(a.name).localeCompare(strVal(b.name), 'de'); });
+    }
     /* Snapshot 57 (1168): active nur als echtes true/1 - ein String
        'false' ist kein aktiver Artikel. */
     /* Snapshot 59 (1379): aktiv nur mit echtem true/1 UND nicht
@@ -2548,6 +2766,25 @@
           '</span><b>' + esc(fmtEur(eurVal(pk.price_eur))) + ' · deaktiviert</b></div>';
       }).join('') : '');
     body.innerHTML = topupHtml +
+      '<input class="flv-search" id="flv-shop-q" type="search" ' +
+      'placeholder="🔎 Shop durchsuchen …" autocomplete="off" ' +
+      'aria-label="Shop durchsuchen" value="' + esc(shopState.q) + '">' +
+      '<div class="flv-row flv-shop-tools">' +
+      '<select class="flv-select" id="flv-shop-sort" aria-label="Sortieren">' +
+      [['default', 'Sortierung: Standard'], ['price-asc', 'Preis: günstig zuerst'],
+       ['price-desc', 'Preis: teuer zuerst'], ['name', 'Name A–Z']]
+        .map(function (o) {
+          return '<option value="' + o[0] + '"' +
+            (shopState.sort === o[0] ? ' selected' : '') + '>' + o[1] + '</option>';
+        }).join('') + '</select>' +
+      '<label class="flv-check flv-shop-aff"><input type="checkbox" ' +
+      'id="flv-shop-affordable"' + (shopState.affordable ? ' checked' : '') +
+      '> Nur bezahlbare</label></div>' +
+      '<p class="flv-note" role="status" aria-live="polite">' +
+      items.length + ' von ' + itemsInCat.length + ' Artikeln' +
+      (shopState.affordable
+        ? ' (bezahlbar mit ausgebbarem Guthaben, Mindestguthaben bleibt)' : '') +
+      '.</p>' +
       '<div class="flv-chips">' + cats.map(function (c) {
         return '<button type="button" class="flv-chip-btn' +
           (String(shopState.category) === String(c.id) ? ' on' : '') +
@@ -2577,8 +2814,37 @@
       }).join('') + '<p class="flv-note">Nicht mehr aktive Artikel wirken nicht mehr – ' +
         'erneut kaufen verlängert sie ab Kaufdatum.</p>' : '') +
       (items.length ? items.map(shopItemHtml).join('')
-        : '<p class="flv-note">In dieser Kategorie gibt es gerade nichts Kaufbares.</p>') +
+        : '<p class="flv-note">' + (itemsInCat.length
+            ? 'Nichts gefunden – Suche/Filter anpassen.'
+            : 'In dieser Kategorie gibt es gerade nichts Kaufbares.') +
+          '</p>' + (itemsInCat.length
+            ? '<div class="flv-row"><button type="button" ' +
+              'class="flv-btn alt" id="flv-shop-reset">' +
+              'Suche &amp; Filter zurücksetzen</button></div>' : '')) +
       '<p class="flv-note">🎁 Geschenke kaufst du nicht als Inventar – sie werden nur im Live gesendet.</p>';
+    var shopQ = body.querySelector('#flv-shop-q');
+    if (shopQ) shopQ.addEventListener('input', function () {
+      shopState.q = shopQ.value;
+      var pos = shopQ.selectionStart;
+      renderShop(body);
+      var nq = body.querySelector('#flv-shop-q');
+      if (nq) { nq.focus();
+        try { nq.setSelectionRange(pos, pos); } catch (e) {} }
+    });
+    var shopSort = body.querySelector('#flv-shop-sort');
+    if (shopSort) shopSort.addEventListener('change', function () {
+      shopState.sort = shopSort.value; renderShop(body);
+    });
+    var shopAff = body.querySelector('#flv-shop-affordable');
+    if (shopAff) shopAff.addEventListener('change', function () {
+      shopState.affordable = shopAff.checked; renderShop(body);
+    });
+    var shopReset = body.querySelector('#flv-shop-reset');
+    if (shopReset) shopReset.addEventListener('click', function () {
+      shopState.q = ''; shopState.sort = 'default';
+      shopState.affordable = false; shopState.category = 'all';
+      renderShop(body);
+    });
     body.querySelectorAll('[data-shop-cat]').forEach(function (b) {
       b.addEventListener('click', function () {
         shopState.category = b.getAttribute('data-shop-cat');
@@ -3229,7 +3495,10 @@
       (!isSelf && targetRank >= myRank);
     return '<div class="flv-admin-user" data-admin-user="' +
       (intVal(u.id) != null ? intVal(u.id) : '') + '"' +
-      (showMain ? ' data-main-admin="1"' : '') + ' data-role="' + esc(uRole) + '">' +
+      (showMain ? ' data-main-admin="1"' : '') + ' data-role="' + esc(uRole) +
+      '" data-banned="' + ((u.is_banned === true || u.is_banned === 1) ? '1' : '0') +
+      '" data-search="' + esc((strVal(u.display_name) + ' ' +
+        strVal(u.username) + ' ' + uRole).toLowerCase()) + '">' +
       '<div class="flv-person"><div class="who"><b>' +
       esc(strVal(u.display_name) || strVal(u.username) || 'Nutzer') +
       '</b><span>@' + esc(strVal(u.username)) +
@@ -3277,9 +3546,57 @@
     body.innerHTML =
       '<input class="flv-search" id="flv-admin-q" type="search" ' +
       'placeholder="🔎 Nutzer suchen …" autocomplete="off">' +
+      /* Snapshot 65 (1967): Schnellfilter auf die geladene Liste
+         (max. 100, Suche bleibt der Weg fuer alle anderen). */
+      '<div class="flv-chips flv-admin-filter">' +
+      [['all', 'Alle'], ['banned', '🚫 Gesperrt'],
+       ['team', '🛡️ Team (Mod/Admin)'], ['open-mail', '✉️ E-Mail offen']]
+        .map(function (o) {
+          return '<button type="button" class="flv-chip-btn' +
+            (o[0] === 'all' ? ' on' : '') + '" data-admin-filter="' +
+            o[0] + '">' + o[1] + '</button>';
+        }).join('') + '</div>' +
+      '<p class="flv-note" id="flv-admin-count" role="status" ' +
+      'aria-live="polite"></p>' +
       '<div id="flv-admin-user-list"><p class="flv-note">Lädt …</p></div>';
     var list = body.querySelector('#flv-admin-user-list');
-    var timer = null, seq = 0;
+    var timer = null, seq = 0, adminFilter = 'all';
+    var applyAdminFilter = function () {
+      var rows = list.querySelectorAll('[data-admin-user]'), shown = 0;
+      rows.forEach(function (row) {
+        var role = row.getAttribute('data-role');
+        var hit = adminFilter === 'all' ||
+          (adminFilter === 'banned' &&
+            row.getAttribute('data-banned') === '1') ||
+          (adminFilter === 'team' &&
+            ['moderator', 'admin', 'superadmin'].indexOf(role) >= 0) ||
+          (adminFilter === 'open-mail' &&
+            row.textContent.indexOf('E-Mail offen') >= 0);
+        row.style.display = hit ? '' : 'none';
+        if (hit) shown++;
+      });
+      var cnt = body.querySelector('#flv-admin-count');
+      if (cnt) cnt.textContent = rows.length
+        ? shown + ' von ' + rows.length + ' geladenen Nutzern' +
+          (adminFilter !== 'all' ? ' (Filter aktiv)' : '') + '.'
+        : '';
+      var empty = list.querySelector('#flv-admin-filter-empty');
+      if (rows.length && !shown && !empty) {
+        var d = document.createElement('p');
+        d.className = 'flv-note'; d.id = 'flv-admin-filter-empty';
+        d.textContent = 'Niemand in dieser Auswahl – Filter oder Suche anpassen.';
+        list.appendChild(d);
+      } else if (empty) empty.hidden = shown > 0;
+    };
+    body.querySelectorAll('[data-admin-filter]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        adminFilter = b.getAttribute('data-admin-filter');
+        body.querySelectorAll('[data-admin-filter]').forEach(function (x) {
+          x.classList.toggle('on', x === b);
+        });
+        applyAdminFilter();
+      });
+    });
     var fetchUsers = function (q) {
       var mySeq = ++seq;
       api('/admin/users' + (q ? '?q=' + encodeURIComponent(q) : ''))
@@ -3301,6 +3618,7 @@
           bindAdminUsers(list, me, function () {
             fetchUsers(body.querySelector('#flv-admin-q').value.trim());
           });
+          applyAdminFilter();
         })
         .catch(function (e) { if (mySeq === seq) accFail(body, e); });
     };
@@ -4541,16 +4859,28 @@
     /* 1811: Shell/Onboarding kann Einrichtung direkt oeffnen:
        FlivantoProfile.setup('avatar'|'banner'|'edit'|'bio'|'links') */
     setup: function (kind) {
+      var sec = sectionTarget(kind);
+      if (sec) {
+        pendingSection = sec; pendingSetup = null; show('profile');
+        if (state.loaded.profile && state.me && openSection(sec)) {
+          pendingSection = null; cleanSetupUrl();
+        }
+        return true;
+      }
       var t = setupTarget(kind) || 'avatar';
       pendingSetup = t; show('profile');
       if (state.loaded.profile && state.me) consumePendingSetup();
       return true;
     },
+    openSection: function (kind) {
+      var sec = sectionTarget(kind);
+      return sec ? this.setup(sec) : false;
+    },
     flivo: window.FlivantoFlivo,
     setBubbleDesign: setBubbleDesign, getBubbleDesign: getBubbleDesign,
     BUBBLE_DESIGNS: BUBBLE_DESIGNS.slice() };
   window.setBubbleDesign = setBubbleDesign;
-  var startView = pendingSetup ? 'profile'
+  var startView = (pendingSetup || pendingSection) ? 'profile'
     : new URLSearchParams(location.search).get('view') ||
       location.hash.replace('#', '') || 'profile';
   show(startView);
