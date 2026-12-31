@@ -319,7 +319,7 @@
     try {
       var u = new URL(v.trim());
       if (u.protocol !== 'https:' ||
-          u.username || u.password || !u.hostname) return null;
+          u.username || u.password || u.hostname.indexOf('.') < 0) return null; /* Snapshot 56 (1073): wie Backend, kein https://localhost */
       return u.href;
     } catch (e) { return null; }
   }
@@ -736,8 +736,12 @@
     return api('/profile/' + kind, { method: 'POST',
       body: { data_url: dataUrl } }).then(function (data) {
         var url = safeImgUrl(data && data[key]) ||
-          safeImgUrl(data && data.profile && data.profile[key]);
-        if (!url) {
+          safeImgUrl(data && data.profile && data.profile[key]) ||
+          safeImgUrl(data && data.user && data.user[key]);
+        /* Snapshot 56 (1071/1072): Echo muss zum Bildtyp gehoeren -
+           eine Banner-URL ist kein gespeichertes Profilbild. */
+        if (!url || (url.indexOf('/profile/' + kind + '/') < 0 &&
+            url.indexOf('data:image/') !== 0)) {
           throw new Error('Server hat keine neue Bild-URL zurückgegeben.');
         }
         imgBust = Date.now();
@@ -751,9 +755,17 @@
     api('/profile/' + kind, { method: 'DELETE' })
       .then(function (data) {
         var imgKey = kind === 'avatar' ? 'avatar_url' : 'banner_url';
-        var still = data && (safeImgUrl(data[imgKey]) ||
-          safeImgUrl(data.profile && data.profile[imgKey]));
-        if (still) throw new Error('Server meldet das Bild noch als gespeichert.');
+        /* Snapshot 56 (1071/1072): ohne Echo-Feld kein Erfolgs-Toast. */
+        var echoed = data && (imgKey in data ? data[imgKey]
+          : data.profile && imgKey in data.profile ? data.profile[imgKey]
+          : data.user && imgKey in data.user ? data.user[imgKey]
+          : undefined);
+        if (echoed === undefined) {
+          throw new Error('Server hat das Entfernen nicht bestätigt.');
+        }
+        if (safeImgUrl(echoed)) {
+          throw new Error('Server meldet das Bild noch als gespeichert.');
+        }
         imgBust = Date.now();
         toast(label + ' entfernt.');
         refresh('profile');
@@ -1100,18 +1112,19 @@
           var saved = data && (data.profile_links || data.links ||
             (data.profile && (data.profile.profile_links ||
               data.profile.links)));
-          if (saved !== undefined && !Array.isArray(saved)) {
-            throw new Error('Server-Antwort zu den Links nicht lesbar.');
+          /* Snapshot 56 (1073): Echo ist Pflicht (URL + Label),
+             fehlendes Echo = kein Fake-Erfolg. */
+          if (!Array.isArray(saved)) {
+            throw new Error('Server hat die Links nicht bestätigt.');
           }
-          /* Snapshot 55 (KI7): Echo muss die gesendeten Links enthalten,
-             sonst kein Erfolgs-Toast (kein Fake-Erfolg). */
-          if (Array.isArray(saved)) {
-            var echoed = profileLinks({ profile_links: saved }, null);
-            var same = echoed.length === out.length && out.every(
-              function (l, i) { return echoed[i].url === l.url; });
-            if (!same) {
-              throw new Error('Server meldet andere Links als gesendet.');
-            }
+          var echoed = profileLinks({ profile_links: saved }, null);
+          var same = echoed.length === out.length && out.every(
+            function (l, i) {
+              return echoed[i].url === l.url &&
+                echoed[i].label === l.label;
+            });
+          if (!same) {
+            throw new Error('Server meldet andere Links als gesendet.');
           }
           toast(out.length ? '✅ Links gespeichert.'
             : '✅ Links entfernt.');
@@ -1135,13 +1148,46 @@
           !confirm('Stadt ausblenden schaltet Dating aus und beendet deine Matches und Chats. Trotzdem speichern?')) return;
       ev.target.disabled = true;
       var cancelBtn = $('#flv-f-cancel'); if (cancelBtn) cancelBtn.disabled = true;
-      api('/me/profile', { method: 'PATCH', body: {
+      var sentProfile = {
         display_name: $('#flv-f-name').value.trim(),
         bio: $('#flv-f-bio').value.replace(/\r\n?/g, '\n').replace(/\n{3,}/g, '\n\n').trim() || null,
         interests: $('#flv-f-interests').value.trim() || null,
         show_city: $('#flv-f-city').checked,
         show_distance: $('#flv-f-distance').checked
-      }}).then(function () { toast('Profil gespeichert.'); refresh('profile'); })
+      };
+      api('/me/profile', { method: 'PATCH', body: sentProfile
+      }).then(function (r) {
+        /* Snapshot 56 (1074): Erfolg nur mit Server-Echo der
+           gespeicherten Werte (Bio leer = null/''), kein Fake-Toast. */
+        var got = r && (r.profile || r.user);
+        var normBio = function (v) {
+          return v == null ? '' : String(v).replace(/\r\n?/g, '\n')
+            .replace(/\n{3,}/g, '\n\n').trim();
+        };
+        var normList = function (v) {
+          var seen = {}, out = [];
+          String(v || '').split(',').forEach(function (x) {
+            var k = x.trim().replace(/\s+/g, ' ').toLowerCase();
+            if (k && !seen[k]) { seen[k] = true; out.push(k); }
+          });
+          return out.join(',');
+        };
+        var normName = function (v) {
+          return String(v || '').trim().replace(/\s+/g, ' ');
+        };
+        if (!got || normName(got.display_name) !==
+              normName(sentProfile.display_name) ||
+            normBio(got.bio) !== normBio(sentProfile.bio) ||
+            normList(got.interests) !== normList(sentProfile.interests) ||
+            (got.show_city === true || got.show_city === 1) !==
+              sentProfile.show_city ||
+            (got.show_distance === true || got.show_distance === 1) !==
+              sentProfile.show_distance) {
+          throw new Error('Server hat die Profilwerte nicht bestätigt. ' +
+            'Bitte neu laden und prüfen.');
+        }
+        toast('Profil gespeichert.'); refresh('profile');
+      })
         .catch(function (e) {
           ev.target.disabled = false;
           if (cancelBtn) cancelBtn.disabled = false;
@@ -1368,9 +1414,10 @@
   var WALLET_FLOOR = { coins: 6711409396, diamonds: 55500000000 };
   function isMainAdminMe() {
     var me = state.me || {};
+    /* Snapshot 56 (1080): eigenes Haupt-Admin-Konto bleibt auch bei
+       fehlendem can_admin-Flag geschuetzt (nur eigene Ansicht). */
     return me.is_main_admin === true || me.is_main_admin === 1 ||
-      (String(me.username || '').toLowerCase() === 'mrflammenfurz' &&
-       me.can_admin === true);
+      String(me.username || '').toLowerCase() === 'mrflammenfurz';
   }
   /* Snapshot 50 (452): Ausgebbar ist nur, was ueber dem Floor liegt.
      Anzeige bleibt Serverstand (per MAX angehoben), Tausch/Shop duerfen
@@ -1578,7 +1625,7 @@
   var txKind = '';
   function loadTransactions(body) {
     var seq = accSeq(body);
-    api('/wallet/transactions' + (txKind ? '?filter=' + encodeURIComponent(txKind) : ''))
+    api('/wallet/transactions' + (txKind ? '?kind=' + encodeURIComponent(txKind) : '')) /* Snapshot 56 (1076): Backend liest kind=, filter= wurde ignoriert */
       .then(function (r) {
       if (accStale(body, seq)) return;
       if (!Array.isArray(r.transactions)) {
@@ -1596,7 +1643,9 @@
          ['gift_received', '🎁 Geschenk erhalten'],
          ['live_subscription_received', '⭐ Live-Abo erhalten'],
          ['live_gift_received', '🎁 Live-Geschenk erhalten'],
-         ['topup', '💳 Aufladung'], ['refund', '↩️ Rückbuchung'],
+         ['gift', '🎁 Geschenk'], ['purchase', '🛒 Kauf'],
+         ['subscription', '⭐ Abo'], ['bonus', '🎉 Bonus'],
+         ['reward', '🎉 Belohnung'], ['topup', '💳 Aufladung'], ['refund', '↩️ Rückbuchung'],
          ['payout', '💸 Auszahlung'], ['subscription', '⭐ Abo'],
          ['admin_adjust', '🛡️ Admin-Anpassung']].map(function (o) {
           return '<option value="' + o[0] + '"' + (txKind === o[0] ? ' selected' : '') +
@@ -1635,34 +1684,39 @@
       }).join('') + (r.truncated
         ? '<p class="flv-note">Es werden nur die neuesten 200 Buchungen gezeigt.</p>' : '')
         : '<p class="flv-note">' + (txKind
-          ? 'Keine Buchungen dieser Art.' : 'Noch keine Wallet-Buchungen.') + '</p>');
+          ? 'Keine Buchungen dieser Art.' : 'Noch keine Wallet-Buchungen.') + '</p>') +
+        (r.truncated && !txs.length
+          ? '<p class="flv-note">Es werden nur die neuesten 200 Buchungen gezeigt.</p>' : '');
       var csvBtn = body.querySelector('#flv-tx-csv');
       if (csvBtn) csvBtn.addEventListener('click', function () {
-        csvBtn.disabled = true;
-        fetch(API + '/wallet/transactions?format=csv' +
-            (txKind ? '&filter=' + encodeURIComponent(txKind) : ''),
-          { credentials: 'same-origin', headers: { 'x-flivanto-csrf': '1' } })
-          .then(function (r) {
-            if (!r.ok) throw new Error('CSV konnte nicht erstellt werden (' + r.status + ').');
-            /* Snapshot 55 (KI7): JSON-Fehlerkoerper (auch mit 200) ist
-               keine CSV - nicht als Erfolg herunterladen. */
-            var ct = (r.headers.get('content-type') || '').toLowerCase();
-            if (ct.indexOf('json') >= 0 || ct.indexOf('text/html') >= 0) {
-              throw new Error('CSV konnte nicht erstellt werden (Server-Antwort war keine CSV).');
-            }
-            return r.blob();
-          }).then(function (blob) {
-            if (!blob || !blob.size) {
-              throw new Error('CSV war leer – nichts heruntergeladen.');
-            }
-            var a = document.createElement('a');
-            a.href = URL.createObjectURL(blob);
-            a.download = 'flivanto-buchungen.csv';
-            document.body.appendChild(a); a.click(); a.remove();
-            setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
-            toast('Buchungen als CSV heruntergeladen.');
-          }).catch(function (e) { toast('⚠️ ' + e.message); })
-          .then(function () { csvBtn.disabled = false; });
+        /* Snapshot 56 (1076): CSV aus den echt geladenen Buchungen
+           bauen - der Server kennt kein format=csv (JSON = kein CSV). */
+        if (!txs.length) return toast('Keine Buchungen zum Herunterladen.');
+        var q = function (v) {
+          return '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+        };
+        var lines = [['Beleg', 'Datum', 'Art', 'Titel', 'Details',
+          'Coins', 'Diamanten', 'Coins danach', 'Diamanten danach']
+          .join(';')];
+        txs.forEach(function (t) {
+          lines.push([(t.source ? t.source + '-' : '') + (t.id || ''),
+            t.created_at || '', t.kind || '',
+            t.title || txLabel(t.kind), t.detail || '',
+            numVal(t.coins_delta) == null ? '' : t.coins_delta,
+            numVal(t.diamonds_delta) == null ? '' : t.diamonds_delta,
+            t.coins_after == null ? '' : t.coins_after,
+            t.diamonds_after == null ? '' : t.diamonds_after]
+            .map(q).join(';'));
+        });
+        var blob = new Blob(['\ufeff' + lines.join('\n')],
+          { type: 'text/csv; charset=utf-8' });
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'flivanto-buchungen.csv';
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
+        toast('Buchungen als CSV heruntergeladen' +
+          (r.truncated ? ' (neueste 200).' : '.'));
       });
       var sel = body.querySelector('#flv-tx-kind');
       if (sel) sel.addEventListener('change', function () {
@@ -1775,7 +1829,9 @@
     };
     var topup = (data.topup && typeof data.topup === 'object') ? data.topup : {};
     var packs = arrOf(topup.packs).filter(function (pk) {
-      return numVal(pk.price_eur) != null && (numVal(pk.coins) != null || numVal(pk.diamonds) != null);
+      /* Snapshot 56 (1077): keine 0-EUR-/Negativ-Fake-Pakete. */
+      return numVal(pk.price_eur) > 0 &&
+        (numVal(pk.coins) > 0 || numVal(pk.diamonds) > 0);
     });
     var providers = arrOf(topup.providers);
     /* Snapshot 54 (866): Echtgeld bleibt deaktiviert, bis Zahlung echt
@@ -2384,6 +2440,7 @@
   function adminUserHtml(u, me) {
     var isSelf = Number(u.id) === Number(me.id);
     var isMain = u.is_main_admin === true || u.is_main_admin === 1 ||
+      String(u.username || '').toLowerCase() === 'mrflammenfurz' ||
       (isSelf && isMainAdminMe()); /* nur im Admin-Bereich sichtbar */
     /* Snapshot 42: eigener Rang aus /me (nur eigenes Konto). Gleich-/
        Höherrang-Ziele sperrt der Server - Buttons gleich ehrlich sperren.
@@ -2741,7 +2798,11 @@
       var dedupe = function (arr) {
         var seen = {};
         return arrOf(arr).filter(function (u) {
-          var k = personId(u) || ('@' + String(u.username || ''));
+          /* Snapshot 56 (1075): Eintraege ohne echten Benutzernamen
+             sind keine echten Follower - nicht als Leerzeile zeigen. */
+          var uname = String(u.username || '').trim().toLowerCase();
+          if (!uname) return false;
+          var k = personId(u) || ('@' + uname);
           if (seen[k]) return false;
           seen[k] = true; return true;
         });
@@ -2777,6 +2838,8 @@
           : '<div class="flv-empty"><span class="big">👥</span>' +
             (tab === 'friends' ? 'Noch keine Freunde. Freunde sind Leute, die sich gegenseitig folgen.'
              : tab === 'followers' ? 'Noch keine Follower.' : 'Du folgst noch niemandem.') + '</div>') +
+        (lists[tab].length >= 200
+          ? '<p class="flv-note">Es werden nur die ersten 200 gezeigt.</p>' : '') +
         '</div>';
       el.querySelectorAll('[data-ftab]').forEach(function (b) {
         b.addEventListener('click', function () {
