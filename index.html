@@ -203,6 +203,12 @@ nav button:focus-visible,#topbar button:focus-visible{outline:2px solid #22c8ff;
 #sheetTitle{flex:0 0 auto}
 #sheetBody{overflow:auto;min-height:0;-webkit-overflow-scrolling:touch}
 #sheet .actions{flex:0 0 auto}
+/* Snapshot 46 (KI1): Menue ordentlich – sichtbarer Schliessen-Knopf,
+   einzelner Button in einer Reihe nimmt die ganze Breite. */
+#drawer .head{display:flex;align-items:center;gap:10px}
+#drawer .head h2{flex:1;min-width:0;margin:0}
+#drawer .head button{flex:0 0 auto;min-height:44px;padding:9px 14px;font-size:14px}
+#drawer .grid button.wide{grid-column:1/-1}
 </style></head><body>
 <section id="gate">
  <div class="logo">🔥 Fli<b>vanto</b></div>
@@ -242,6 +248,7 @@ nav button:focus-visible,#topbar button:focus-visible{outline:2px solid #22c8ff;
  <div class="bar"><i id="bootBar"></i></div>
  <div id="bootActions"><button class="primary" id="bootNext" type="button">Trotzdem weiter</button><button class="ghost" id="bootRetry" type="button">Erneut versuchen</button></div>
 </div></div>
+<noscript><style>#authAnim{display:none!important}</style><p style="padding:16px;text-align:center">Bitte JavaScript aktivieren – sonst geht Flivanto hier nicht.</p></noscript>
 <main id="app">
  <header id="topbar"><button type="button" class="ghost" id="menuBtn" aria-label="Menü öffnen" aria-expanded="false" aria-controls="drawer">☰ Menü</button><div class="brand">🔥 Fli<b>vanto</b></div><button type="button" class="ghost" id="walletBtn">🪙 Wallet</button></header>
  <div id="frameBar" aria-hidden="true"><i></i></div>
@@ -255,7 +262,7 @@ nav button:focus-visible,#topbar button:focus-visible{outline:2px solid #22c8ff;
  </nav>
 </main>
 <div id="drawer" role="dialog" aria-modal="true" aria-label="Gesamtmenü" aria-hidden="true"><div class="panel">
-<h2>🔥 Flivanto Menü</h2>
+<div class="head"><h2>🔥 Flivanto Menü</h2><button type="button" class="ghost" id="drawerClose" aria-label="Menü schließen">✕ Schließen</button></div>
 <!-- Snapshot 32 (KI1): Menue aufgeraeumt – jedes Ziel nur einmal,
      keine Videos/Upload/Entwuerfe in der Navigation. -->
 <h3>Hauptbereiche</h3><div class="grid">
@@ -263,7 +270,7 @@ nav button:focus-visible,#topbar button:focus-visible{outline:2px solid #22c8ff;
 <button data-go="create/index.html#youtube">▶️ YouTube</button><button data-go="chat/index.html">💬 Chaträume</button></div>
 <h3>Mehr</h3><div class="grid">
 <button data-go="games/index.html">🎮 Spiele-Raum</button><button data-go="live/index.html#videochat">🎥 Videochat</button>
-<button data-go="create/index.html#camera">📷 Kamera &amp; Filter</button></div>
+<button class="wide" data-go="create/index.html#camera">📷 Kamera &amp; Filter</button></div>
 <h3>Leute</h3><div class="grid">
 <button data-go="profile/index.html?view=profile">👤 Profil</button><button data-go="profile/index.html?view=friends">👥 Freunde</button>
 <button data-go="profile/index.html?view=inbox">📥 Posteingang</button><button data-go="profile/index.html?view=dating">💘 Dating</button></div>
@@ -275,7 +282,7 @@ nav button:focus-visible,#topbar button:focus-visible{outline:2px solid #22c8ff;
 <div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" aria-hidden="true"><div class="card"><h2 id="sheetTitle"></h2><div id="sheetBody"></div>
 <div class="actions"><button class="primary" id="sheetClose">Schließen</button></div></div></div>
 <script>
-const VERSION='2026.12.31-41';
+const VERSION='2026.12.31-42';
 const $=s=>document.querySelector(s);
 async function api(path,body){
  const r=await fetch(path,{method:body?'POST':'GET',credentials:'same-origin',
@@ -298,8 +305,9 @@ const authAnim={el:$('#authAnim'),status:$('#authStatus'),hint:$('#authHint'),
   $('#bootActions').classList.remove('on')},
  welcome(user){$('#bootBar').style.width='100%';
   this.el.className='on welcome done anim';this.el.setAttribute('aria-hidden','false');
-  this.status.textContent='Willkommen zurück!';
-  this.hint.textContent='@'+user.username+' · Schön, dass du da bist';
+  // Auch beim allerersten Login ehrlich; kein "@undefined" ohne Username.
+  this.status.textContent='Willkommen!';
+  this.hint.textContent=(user&&user.username?'@'+user.username+' · ':'')+'Schön, dass du da bist';
   $('#bootActions').classList.remove('on')},
  problem(){this.el.className='on problem';this.el.setAttribute('aria-hidden','false');
   this.status.textContent='Etwas ging nicht.';
@@ -526,9 +534,13 @@ function closeDrawer(){const d=$('#drawer');
  $('#menuBtn').setAttribute('aria-expanded','false');
  if(hadFocus)$('#menuBtn').focus({preventScroll:true})}
 $('#menuBtn').onclick=openDrawer;
+$('#drawerClose').onclick=closeDrawer;
 $('#drawer').onclick=e=>{if(e.target.id==='drawer')closeDrawer()};
 document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>go(b.dataset.go));
-function sheet(title,html){lastFocus=document.activeElement;
+function sheet(title,html){
+ // Beim Aktualisieren eines offenen Sheets (z. B. "Lädt …" -> Inhalt)
+ // den Ruecksprung-Fokus nicht auf den Schliessen-Knopf ueberschreiben.
+ if(!$('#sheet').classList.contains('on'))lastFocus=document.activeElement;
  $('#sheetTitle').textContent=title;$('#sheetBody').innerHTML=html;
  const sh=$('#sheet');sh.classList.add('on');sh.setAttribute('aria-hidden','false');
  $('#sheetClose').focus({preventScroll:true})}
@@ -538,7 +550,20 @@ function closeSheet(){const sh=$('#sheet');
  if(lastFocus&&lastFocus.focus)lastFocus.focus({preventScroll:true})}
 $('#sheetClose').onclick=closeSheet;
 $('#sheet').onclick=e=>{if(e.target.id==='sheet')closeSheet()};
-addEventListener('keydown',e=>{if(e.key==='Escape'){closeSheet();closeDrawer()}});
+addEventListener('keydown',e=>{
+ if(e.key==='Escape'){closeSheet();closeDrawer();return}
+ if(e.key!=='Tab')return;
+ // Fokus bleibt im offenen Menue/Sheet (aria-modal), statt dahinter zu laufen.
+ const box=$('#sheet').classList.contains('on')?$('#sheet')
+  :$('#drawer').classList.contains('on')?$('#drawer'):null;
+ if(!box)return;
+ const els=[...box.querySelectorAll('button,input,[href]')]
+  .filter(x=>!x.disabled&&!x.hidden&&x.getClientRects().length);
+ if(!els.length)return;
+ const first=els[0],last=els[els.length-1];
+ if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}
+ else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}
+ else if(!box.contains(document.activeElement)){e.preventDefault();first.focus()}});
 /* Snapshot 37: Wallet/Einstellungen nur noch im Profil (keine doppelten Sheets). */
 function goSection(sec){closeDrawer();go('profile/index.html?view=profile&section='+sec)}
 $('#walletBtn').onclick=()=>goSection('wallet');
@@ -565,16 +590,37 @@ async function checkUpdate(){sheet('🔄 Update','<p>Prüfe …</p>');
   const r=await navigator.serviceWorker.getRegistration();
   if(!r)throw new Error('Update-Prüfung ist hier noch nicht bereit. Bitte App neu starten.');
   await r.update();
-  if(r.waiting||r.installing)
-   sheet('🔄 Update','<p>Eine neue Version wurde gefunden und wird geladen. '+
-    'Die App startet danach von selbst neu. Aktuell läuft Version <b>'+VERSION+'</b>.</p>');
+  // Ehrlich warten, bis eine gefundene Version wirklich installiert ist
+  // (oder fehlschlaegt), statt sofort Erfolg zu melden.
+  let worker=r.installing||r.waiting;
+  if(worker&&worker.state!=='installed'&&worker.state!=='activated'){
+   const state=await new Promise(resolve=>{
+    const t=setTimeout(()=>resolve('timeout'),15000);
+    const done=()=>{if(['installed','activated','redundant'].includes(worker.state)){
+      clearTimeout(t);resolve(worker.state)}};
+    worker.addEventListener('statechange',done);done()});
+   if(state==='redundant')throw new Error('Die neue Version konnte nicht geladen werden. Bitte erneut versuchen.');
+   if(state==='timeout')
+    throw new Error('Die neue Version lädt noch. Bitte gleich noch einmal prüfen.');
+   worker=r.waiting||worker;
+  }
+  if(worker)
+   sheet('🔄 Update','<p>Eine neue Version wurde gefunden und ist bereit. '+
+    'Die App startet gleich von selbst neu. Aktuell läuft Version <b>'+VERSION+'</b>.</p>');
   else
    sheet('🔄 Update','<p>Keine neue Version gefunden. Du hast Version <b>'+VERSION+'</b>.</p>');
  }catch(e){sheet('🔄 Update','<p>'+esc(e.message||'Prüfung gerade nicht möglich.')+'</p>')}}
 
 // Snapshot 41: News-Feed mit echten Updates, neueste zuerst.
 // Snapshot 45: Aufgaben 51-100, fuenf KIs.
+// Snapshot 46 (KI1, Aufgaben 101-110): Eintrag -42 vorbereitet.
+// VERSION bleibt bis zur Integration -41 (Koordinator erhoeht sie und
+// ergaenzt hier die echten Punkte der anderen KIs vor dem Release).
 const NEWS=[
+ {date:'31.12.2026',version:'2026.12.31-42',title:'Aufgaben 101–150, ganze App geprüft',
+  removed:['Überflüssiger App-Neustart bei der allerersten Installation','Menü ohne sichtbaren Schließen-Knopf','Veraltete Kniffel-Notiz im Spiele-Raum','Toter Abbuchungs-Code ohne Buchung'],
+  added:['Sichtbarer ✕-Schließen-Knopf im Menü','Update-Prüfung auch beim Zurückkehren in die lange offene App','Spiele-Punkte-Rangliste im Live','Ehrliche Hinweise, wenn Listen gekürzt sind'],
+  fixed:['Willkommensnachricht auch beim allerersten Login ehrlich','Home-Hintergrund fest ohne Überlauf, Karten ohne Umrandung und immer sichtbar','Live: Gäste-Raster bis 20, Chat ohne verlorene Nachrichten, Geschenke ehrlich','Spiele: alle 57 getestet, Angelspiel-Bisszeit bleibt geheim','YouTube/Chat: Moderation auch serverseitig, Haupt-Admin geschützt, weniger Fehlalarme','Profil/Wallet: Buchungen komplett, Upload ehrlich deaktiviert']},
  {date:'31.12.2026',version:'2026.12.31-41',title:'Aufgaben 51–100, Spiele besser',
   removed:['Falsche YouTube-Links von fremden Seiten werden abgelehnt','Technikname beim YouTube-Schlüssel-Hinweis'],
   added:['Kniffel: Würfel antippen und behalten','Spiele-Raum: Regeln, Vorschauen und ehrliche Hinweise für alle 57 Spiele','Domino links und rechts anlegen erklärt und getestet'],
@@ -619,11 +665,21 @@ $('#mLogout').onclick=async e=>{const b=e.currentTarget;b.disabled=true;
   sheet('🚪 Abmelden','<p>Abmelden ging gerade nicht: '+esc(err.message)+
    '</p><p>Du bist noch angemeldet. Bitte versuch es noch einmal.</p>')}};
 if('serviceWorker' in navigator){
- let reloaded=false;
+ // Nur neu laden, wenn eine ALTE Version ersetzt wird. Bei der allerersten
+ // Installation gab es vorher keinen Controller – ein Neustart wuerde nur
+ // z. B. eine halb ausgefuellte Anmeldung loeschen.
+ const hadController=!!navigator.serviceWorker.controller;
+ let reloaded=false,lastUpdateCheck=0;
  navigator.serviceWorker.addEventListener('controllerchange',()=>{
-  if(reloaded||!sessionStorage.getItem('flv-sw'))return;
+  if(reloaded||!hadController)return;
   reloaded=true;location.reload();});
  navigator.serviceWorker.register('/sw.js',{updateViaCache:'none'}).then(r=>{
-  sessionStorage.setItem('flv-sw','1');r.update();}).catch(()=>{});
+  lastUpdateCheck=Date.now();r.update().catch(()=>{});
+  // Lange offene App: beim Zurueckkehren erneut auf Updates pruefen
+  // (hoechstens einmal pro Minute), Selbst-Update wie oben.
+  document.addEventListener('visibilitychange',()=>{
+   if(document.hidden||Date.now()-lastUpdateCheck<60000)return;
+   lastUpdateCheck=Date.now();r.update().catch(()=>{})});
+ }).catch(()=>{});
 }
 </script></body></html>

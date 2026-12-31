@@ -1,5 +1,5 @@
 // Flivanto Selbst-Aktualisierung: Version bei jedem Release erhöhen.
-const VERSION='2026.12.31-41';
+const VERSION='2026.12.31-42';
 const CACHE='flivanto-'+VERSION;
 const CORE=['/','/index.html','/manifest.webmanifest'];
 self.addEventListener('install',e=>{
@@ -17,8 +17,22 @@ self.addEventListener('fetch',e=>{
   if(e.request.method!=='GET'||u.pathname.startsWith('/api/')||
      u.pathname.endsWith('.apk')||u.pathname==='/app-version.json')return;
   e.respondWith(fetch(e.request).then(r=>{
-    if(r.ok&&r.status===200){const c=r.clone();
+    // Nur eigene, vollstaendige Antworten cachen (keine fremden Seiten,
+    // keine Teilantworten bei Range-Anfragen).
+    if(r.ok&&r.status===200&&u.origin===self.location.origin&&
+       !e.request.headers.has('range')){const c=r.clone();
       caches.open(CACHE).then(cache=>cache.put(e.request,c)).catch(()=>{});}
     return r;
-  }).catch(()=>caches.match(e.request)));
+  }).catch(async()=>{
+    const hit=await caches.match(e.request);
+    if(hit)return hit;
+    // Offline ohne Cache: nur die Shell selbst aus dem Cache, keine
+    // Shell in einem Unterbereich verschachteln; sonst ehrlich 503.
+    if(e.request.mode==='navigate'&&(u.pathname==='/'||u.pathname==='/index.html')){
+      const shell=await caches.match('/index.html')||await caches.match('/');
+      if(shell)return shell;
+    }
+    return new Response('Offline – diese Seite ist noch nicht gespeichert.',
+      {status:503,headers:{'content-type':'text/plain; charset=utf-8'}});
+  }));
 });
