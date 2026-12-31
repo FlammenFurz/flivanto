@@ -873,7 +873,11 @@
     attachPreview(); renderTiles();
   }
   async function flipCamera(){
-    if(state.flipBusy) return;
+    // Snapshot 82 (KI2, 3611-3620): Kein Kamerawechsel waehrend
+    // Start/Beitritt/Verlassen - er stoppte sonst den Video-Track,
+    // den enableMedia gerade fuer den Start aufbaut (kein Bild im
+    // neuen Live oder zwei Video-Tracks).
+    if(state.flipBusy || state.busy || state.leaving) return;
     state.flipBusy = true;
     setBusy($('#flipBtn'),true); setBusy($('#flipCameraBtn'),true);
     try{ await flipCameraInner(); }
@@ -909,7 +913,7 @@
     }
   }
   async function toggleScreen(){
-    if(state.screenBusy) return;
+    if(state.screenBusy || state.busy || state.leaving) return; // Snapshot 82: s. flipCamera
     state.screenBusy = true; setBusy($('#screenBtn'),true);
     try{ await toggleScreenInner(); }
     finally{ state.screenBusy = false; setBusy($('#screenBtn'),false); }
@@ -952,7 +956,10 @@
       const data = await api('/live'); rememberIce(data); state.rooms = data.live || [];
       // Rennen: Hash-Link/Beitritt kann inzwischen im Raum sein –
       // dann Lobby-Status/Rejoin nicht ueber den Raum schreiben.
-      if(!state.room) setConnection(true,'Verbunden');
+      // Snapshot 82 (KI2, 3611-3620): Liste darf waehrend Start/
+      // Beitritt laden, aber Status/Meldung der Lobby nicht ueber
+      // den laufenden Vorgang schreiben ("Live wird geoeffnet …").
+      if(!state.room && !state.busy) setConnection(true,'Verbunden');
       renderRooms();
       state.currentLive = data.current_live || null;
       if(els.rejoinBtn){
@@ -961,7 +968,7 @@
         if(show) els.rejoinBtn.textContent = state.currentLive.host_id && (state.currentLive.participants || []).some(x=>x.is_me && x.role==='host')
           ? '↩️ Zurück in mein Live' : '↩️ Zurück ins Live';
       }
-      if(state.currentLive && !state.room) els.lobbyMessage.textContent = 'Du bist bereits in einem Live. Tippe auf „Zurück ins Live“.';
+      if(state.currentLive && !state.room && !state.busy) els.lobbyMessage.textContent = 'Du bist bereits in einem Live. Tippe auf „Zurück ins Live“.'; // Snapshot 82: s. oben
     }catch(e){
       const authError = e.status === 401 || e.status === 403;
       if(authError){
@@ -971,7 +978,7 @@
       // Netzfehler: letzte echte Liste/Rejoin behalten statt ehrlich
       // bekannte Lives als "niemand live" zu loeschen; Stand ist alt.
       renderRooms();
-      if(!state.room){
+      if(!state.room && !state.busy){ // Snapshot 82: Fehler der Liste ueberschreibt keinen laufenden Start/Beitritt
         setConnection(false,'Nicht verbunden');
         els.lobbyMessage.textContent = authError
           ? 'Bitte zuerst registrieren oder anmelden. Live ist ab 18.'
@@ -1119,6 +1126,7 @@
     stopYoutubeInShell(); // Jeder Start-Tipp: YouTube aus, auch bei busy/schon im Live
     if(state.busy) return;
     if(state.room){ toast('Du bist schon in einem Live.'); return; }
+    if(state.flipBusy){ toast('Einen Moment, die Kamera wechselt gerade. Dann erneut auf „Live starten“ tippen.'); return; } // Snapshot 82: Start nicht in den Kamerawechsel hinein
     const ownLiveRunning = state.currentLive
       && (state.currentLive.participants || []).some(x=>x.is_me && x.role === 'host');
     if(ownLiveRunning && Date.now() - state.startArmAt > 4000){
@@ -1130,6 +1138,11 @@
     state.busy = true;
     const hadMedia = !!state.localStream?.active;
     $$('[data-join]',els.roomList).forEach(b=>setBusy(b,true));
+    // Snapshot 82 (KI2, 3611-3620): Rejoin + Kamerawechsel in der
+    // Lobby sofort sperren, nicht erst wenn renderRooms zufaellig
+    // neu zeichnet - sonst aktiv wirkende Knoepfe, Tipp stumm im
+    // busy-Guard bzw. Kamerawechsel in den Start hinein.
+    setBusy(els.rejoinBtn,true); setBusy($('#flipCameraBtn'),true);
     const btn = $('#startLiveBtn');
     const oldText = btn?.textContent;
     if(btn){ btn.disabled = true; btn.classList.add('is-busy'); btn.setAttribute('aria-busy','true'); btn.textContent = '⏳ Live startet …'; }
@@ -1159,7 +1172,7 @@
       if(e.code === 'network' || e.code === 'already_live' || e.status === 409) loadRooms();
     }
     finally{ state.busy = false; $$('[data-join]',els.roomList).forEach(b=>setBusy(b,false));
-      setBusy(els.rejoinBtn,false); // Snapshot 81: Rejoin-Sperre aus renderRooms loesen
+      setBusy(els.rejoinBtn,false); setBusy($('#flipCameraBtn'),false); // Snapshot 81/82: Sperren loesen
       if(btn){ btn.disabled = false; btn.classList.remove('is-busy'); btn.removeAttribute('aria-busy'); btn.textContent = oldText; } }
   }
   async function joinRoom(roomId){
@@ -1167,10 +1180,12 @@
     if(roomId) stopYoutubeInShell(); // Anschauen beginnt mit dem Tipp, auch bei busy/Rejoin
     if(state.busy || !roomId) return;
     if(sameRoomId(state.room?.id,roomId)){ toast('Du bist schon in diesem Live.'); return; }
+    if(state.flipBusy){ toast('Einen Moment, die Kamera wechselt gerade. Dann erneut beitreten.'); return; } // Snapshot 82
     state.busy = true;
     const btn = $$('[data-join]',els.roomList).find(b=>b.dataset.join === String(roomId));
     $$('[data-join]',els.roomList).forEach(b=>setBusy(b,true));
     setBusy($('#startLiveBtn'),true);
+    setBusy(els.rejoinBtn,true); setBusy($('#flipCameraBtn'),true); // Snapshot 82: s. startLive
     if(btn) btn.textContent = 'Beitritt …';
     try{
       if(state.room && !(await leaveRoom(false,false))) return; // Host: erst bestaetigen, eigenes Live endet sonst still
@@ -1190,7 +1205,7 @@
     finally{
       state.busy = false;
       $$('[data-join]',els.roomList).forEach(b=>{ setBusy(b,false); b.textContent = 'Beitreten'; });
-      setBusy(els.rejoinBtn,false); // Snapshot 81: Rejoin-Sperre aus renderRooms loesen
+      setBusy(els.rejoinBtn,false); setBusy($('#flipCameraBtn'),false); // Snapshot 81/82: Sperren loesen
       setBusy($('#startLiveBtn'),false);
     }
   }
@@ -1200,6 +1215,15 @@
     state.playersSig = ''; state.rankingSig = ''; // giftPending bleibt: Retry-Key gegen Doppelabbuchung
     state.decideBusy.clear(); state.decideApproving.clear(); state.gameInvited.clear(); state.gameInvitedKey=''; state.chatSending = false; state.guestBusy = false;
     state.giftSending = false; state.gameBusy = ''; state.battleBusy = false; state.followBusy = false; // 2814-2818: alte Vorgaenge sperren den neuen Raum nicht
+    // Snapshot 82 (KI2, 3611-3620): Auch Teilen/Reconnect/Chat-
+    // Senden-Knopf zuruecksetzen. chatSending war schon false,
+    // aber der Knopf blieb aus dem alten Live deaktiviert (dessen
+    // finally fasst den neuen Raum bewusst nicht an) - Tippen
+    // zeigte einen toten Senden-Knopf. Alte finallys sind unten
+    // raumfest, damit sie eine neue Sperre nicht loesen.
+    state.shareBusy = false; state.reconnectBusy = false;
+    setBusy($('#shareBtn'),false); setBusy($('#overlayShareBtn'),false);
+    setBusy($('#reconnectBtn'),false); setBusy($('#overlaySendBtn'),false);
     state.room = room; state.afterSignal = 0; state.afterMessage = 0; state.guestRequested = false;
     state.leaving = false; state.leaveArmAt = 0; state.likeQueue = 0; state.likeSince = 0; clearTimeout(state.likeTimer);
     state.tapInFlight = 0; state.polling = false; state.pollGen = (state.pollGen || 0) + 1; // 2913/2914 alte Vorgaenge blockieren neuen Raum nicht
@@ -1406,6 +1430,7 @@
     }
     const beforePublishing = isPublisher();
     const beforeRole = state.me?.role || '';
+    const beforeHost = isHost(); // Snapshot 82: Host-Wechsel im selben Raum, s. renderGifts unten
     state.room = room;
     // 2811: eigene Doppelzeile – hoechste Rolle gewinnt, sonst
     // schaltete eine alte Viewer-Zeile Gast/Host stumm.
@@ -1490,7 +1515,13 @@
         ? '⏳ Anfrage läuft · Warten abbrechen'
         : (guestsFull ? '🙋 Alle 19 Gästeplätze belegt' : '🙋 Gast werden');
     }
-    els.guestCount.textContent = players(room).length + '/20'; renderTiles(); renderPlayers(); renderRanking(); renderBattle(); renderGame(); renderInteractive(); syncPeers();
+    els.guestCount.textContent = players(room).length + '/20';
+    // Snapshot 82 (KI2, 3611-3620): Host-Status wechselt im selben
+    // Raum (Poll) - Geschenk-Karten/-Notiz folgten dem nicht und
+    // blieben deaktiviert (Ex-Host) bzw. aktiv (neuer Host, Tipp
+    // nur Fehler). renderGifts baut per Signatur nur dann neu.
+    if(beforeHost !== isHost()) renderGifts();
+    renderTiles(); renderPlayers(); renderRanking(); renderBattle(); renderGame(); renderInteractive(); syncPeers();
     // Snapshot 80 (KI2, 3411-3420): Rollenverlust zaehlt, nicht nur
     // publishing. Ein Gast mit publishing=false (Kamera aus/ohne
     // Kamera), der entfernt wurde, behielt vorher Kamera/Mikro an
@@ -1755,6 +1786,7 @@
     let peer = state.peers.get(peerId);
     if(peer){ peer.incoming = peer.incoming || incoming; return peer; }
     const pc = new RTCPeerConnection({iceServers:state.iceServers,bundlePolicy:'max-bundle'});
+    const peerRoomId = state.room?.id; // Snapshot 82: Signale gehoeren zu genau diesem Raum, s. sendSignal
     peer = {pc,stream:null,pendingIce:[],incoming,makingOffer:false,ignoreOffer:false,polite:Number(state.me?.user_id || 0) > peerId};
     state.peers.set(peerId,peer);
     if(canSendMedia() && state.localStream){ // Snapshot 69: 20er-Cap auch fuer Sender-Tracks
@@ -1781,7 +1813,7 @@
       renderTiles();
     };
     pc.onicecandidate = event => {
-      if(event.candidate) sendSignal(peerId,'ice',event.candidate.toJSON()).catch(()=>{});
+      if(event.candidate) sendSignal(peerId,'ice',event.candidate.toJSON(),peerRoomId).catch(()=>{}); // Snapshot 82
     };
     pc.onconnectionstatechange = () => {
       if(['failed','disconnected'].includes(pc.connectionState)){
@@ -1795,7 +1827,7 @@
       try{
         peer.makingOffer = true;
         await pc.setLocalDescription();
-        await sendSignal(peerId,'offer',pc.localDescription);
+        await sendSignal(peerId,'offer',pc.localDescription,peerRoomId); // Snapshot 82
       }catch(e){}finally{ peer.makingOffer = false; }
     };
     adaptBitrate(peer);
@@ -1816,8 +1848,14 @@
     // (1,5 s) fuer bis 20 Peers – setParameters nur bei echter
     // Aenderung der Stufe, nicht als Dauerfeuer.
     if(peer.bitrate === maxBitrate) return;
+    const videoSenders = peer.pc.getSenders().filter(s=>s.track?.kind === 'video');
+    // Snapshot 82 (KI2, 3611-3620): Stufe erst merken, wenn sie
+    // wirklich auf einem Sender liegt. Ohne Video-Sender (recvonly/
+    // Kamera aus) galt die Stufe sonst als gesetzt und wurde nach
+    // dem Kamera-Start nie mehr angewendet (Bitrate ungedeckelt).
+    if(!videoSenders.length) return;
     peer.bitrate = maxBitrate;
-    peer.pc.getSenders().filter(s=>s.track?.kind === 'video').forEach(sender=>{
+    videoSenders.forEach(sender=>{
       const params = sender.getParameters();
       params.encodings = params.encodings?.length ? params.encodings : [{}];
       params.encodings[0].maxBitrate = maxBitrate;
@@ -1864,9 +1902,15 @@
     if(old){ old.pc.close(); state.peers.delete(peerId); }
     if((state.room?.participants || []).some(p=>Number(p.user_id) === peerId)) syncPeers();
   }
-  async function sendSignal(recipientId,kind,payload){
-    if(!state.room) return;
-    await api('/live/signal',{method:'POST',body:{room_id:state.room.id,recipient_id:Number(recipientId),kind,payload:JSON.stringify(payload)}});
+  async function sendSignal(recipientId,kind,payload,roomId){
+    // Snapshot 82 (KI2, 3611-3620): Raum festhalten statt den
+    // aktuellen zu nehmen - ein ICE/Offer/Answer aus dem alten
+    // Live (Callback nach Raumwechsel) ging sonst mit der neuen
+    // room_id an eine Person aus dem alten Live. Nach dem Wechsel
+    // wird das Signal ehrlich verworfen.
+    const targetRoomId = roomId ?? state.room?.id;
+    if(!targetRoomId || !sameRoomId(state.room?.id,targetRoomId)) return;
+    await api('/live/signal',{method:'POST',body:{room_id:targetRoomId,recipient_id:Number(recipientId),kind,payload:JSON.stringify(payload)}});
   }
   async function handleSignal(signal,roomId){
     if(roomId && !sameRoomId(state.room?.id,roomId)) return;
@@ -1892,7 +1936,7 @@
         await pc.setRemoteDescription(payload);
         for(const c of peer.pendingIce.splice(0)) await pc.addIceCandidate(c).catch(()=>{});
         await pc.setLocalDescription();
-        await sendSignal(senderId,'answer',pc.localDescription);
+        await sendSignal(senderId,'answer',pc.localDescription,roomId); // Snapshot 82: Answer nur in den Raum des Offers
       }else if(signal.kind === 'answer'){
         if(pc.signalingState !== 'stable') await pc.setRemoteDescription(payload);
         for(const c of peer.pendingIce.splice(0)) await pc.addIceCandidate(c).catch(()=>{});
@@ -5369,13 +5413,14 @@
       // sperren, sonst wirkten sie aktiv und der Tipp lief stumm
       // in den shareBusy-Guard.
       setBusy($('#shareBtn'),true); setBusy($('#overlayShareBtn'),true);
+      const shareRoomId = state.room.id; // Snapshot 82: altes Teilen loest keine neue Sperre
       const url = location.origin + location.pathname + '#live/' + encodeURIComponent(state.room.id);
       try{
         if(navigator.share) await navigator.share({title:'Flivanto Live',url});
         else if(navigator.clipboard?.writeText){ await navigator.clipboard.writeText(url); toast('Live-Link kopiert.'); }
         else toast('Live-Link: ' + url);
       }catch(e){ if(e?.name !== 'AbortError') toast('Live-Link: ' + url); }
-      finally{ state.shareBusy = false; setBusy($('#shareBtn'),false); setBusy($('#overlayShareBtn'),false); }
+      finally{ if(!state.room || sameRoomId(state.room.id,shareRoomId)){ state.shareBusy = false; setBusy($('#shareBtn'),false); setBusy($('#overlayShareBtn'),false); } } // Snapshot 82
     }
     $('#shareBtn').onclick = shareLive;
     $('#overlayShareBtn').onclick = shareLive;
@@ -5390,11 +5435,12 @@
     const reconnectBtn = $('#reconnectBtn');
     if(reconnectBtn) reconnectBtn.onclick = async () => {
       if(state.reconnectBusy || !state.room) return;
+      const reconnectRoomId = state.room.id; // Snapshot 82: s. shareLive
       state.reconnectBusy = true; setBusy(reconnectBtn,true);
       try{
         await heartbeat(); await pollRoom();
-        if(state.pollFails) toast('Immer noch keine Verbindung. Internet prüfen, wir versuchen es weiter.');
-      }finally{ state.reconnectBusy = false; setBusy(reconnectBtn,false); }
+        if(state.pollFails && sameRoomId(state.room?.id,reconnectRoomId)) toast('Immer noch keine Verbindung. Internet prüfen, wir versuchen es weiter.');
+      }finally{ if(!state.room || sameRoomId(state.room.id,reconnectRoomId)){ state.reconnectBusy = false; setBusy(reconnectBtn,false); } }
     };
     els.guestReqChip.onclick = () => goFeature('guests');
     if(els.interactiveChip) els.interactiveChip.onclick = () => goFeature('interactive');
@@ -5481,7 +5527,15 @@
       // per Escape nativ zu (cancel-Handler oben) - Ebenen dahinter
       // (Panel/Menue) nicht zusaetzlich schliessen, sonst waeren es
       // zwei Ebenen auf einen Druck statt genau eins zurueck.
-      if(els.giftDialog?.open) return;
+      // Snapshot 82 (KI2, 3611-3620): Mit offenem Aktionsformular
+      // ist das Formular die oberste Ebene (wie Handy-Zurueck) -
+      // Escape schloss sonst Formular UND Dialog auf einen Druck.
+      if(els.giftDialog?.open){
+        if(state.interactive.formGift && !state.giftSending){
+          e.preventDefault(); closeGiftActionForm();
+        }
+        return;
+      }
       if(!els.toolsMenu.hidden){ setTools(false); els.toolsBtn.focus(); return; }
       // Snapshot 79 (KI2, 3311-3320): Sichtbare Ebene zuerst - das
       // Panel (z30) liegt ueber dem Emoji-Picker (Chat-Overlay z7),
@@ -5525,7 +5579,10 @@
         if(tile && !e.target.closest('button,input,select,a,.live-chat-overlay,.stage-top')) arrangeTap(tile);
         return;
       }
-      if(e.target.closest('button,input,select,a,.live-chat-overlay,.stage-top,.guest-req-bar')) return;
+      // Snapshot 82 (KI2, 3611-3620): Reconnect-Leiste wie Gast-
+      // Anfragen ausnehmen - Tipp auf "Erneut verbinden" zaehlte
+      // sonst per pointerdown zusaetzlich ein Herz.
+      if(e.target.closest('button,input,select,a,.live-chat-overlay,.stage-top,.guest-req-bar,.reconnect-bar')) return;
       if(els.stageHint) els.stageHint.hidden = true;
       const r = els.stage.getBoundingClientRect();
       flyHeart(e.clientX-r.left,e.clientY-r.top); queueLike();
