@@ -1704,3 +1704,13 @@ body.playing-room .dice-btn:disabled{opacity:.55}
    bleibt moeglich, die Seite federt aber nicht mehr. */
 html:has(body.playing-room){overscroll-behavior:none}
 body.playing-room{overscroll-behavior:none}
+/* Snapshot 71 (Hats): Handy-Zurueck schliesst erst den
+   Spiel-Chat (Overlay-Ebene), dann Spiel -> Raumliste.
+   Geschlossener Chat gibt dem Spielfeld Hoehe zurueck,
+   Oeffnen-Knopf bleibt eine kompakte Zeile. */
+body.chat-closed71 #chatLog,body.chat-closed71 .quickrow,
+body.chat-closed71 .chatrow,body.chat-closed71 #chatHint,
+body.chat-closed71 .waiting>h4{display:none!important}
+.chat-open71{margin:6px 0}
+body.playing-room .chat-open71{margin:4px 0;min-height:40px}
+#chatClose71{flex:0 0 auto;min-width:44px}

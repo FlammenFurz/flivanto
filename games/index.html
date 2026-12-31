@@ -3,7 +3,17 @@
 <title>Flivanto Spiele-Raum</title>
 <link rel="stylesheet" href="games.css">
 </head><body>
-<!-- Snapshot 70 (KI3, 2421-2430): alle 8 Spiele erneut
+<!-- Snapshot 71 (KI3, 2521-2530): Handy-Zurück geht genau
+     eine Ebene zurück, nie direkt aus der App: im Spiel erst
+     Overlay (Wunschfarbe) bzw. Spiel-Chat schließen (Chat
+     hat eigenen Schließen/Öffnen-Knopf), dann Spiel ->
+     Raumliste (Raum läuft weiter, wieder öffnenbar), dann
+     Shell/Home; auf der Liste erst Regeln/Hinweise zu, dann
+     Shell. Alle 8 Spiele erneut durchgespielt, Mensch-Mitte
+     App-Logo Farbseiten, Würfeln erst nach Zugende, eigener
+     Würfel Spielerfarbe, Feld angepasst, Bildschirm fest
+     beim Ziehen, Bot Tim/Lisa normal, Bot-Platz übernehmen.
+     Snapshot 70 (KI3, 2421-2430): alle 8 Spiele erneut
      durchgespielt. Memory-Aufdeckung dreht jetzt immer
      zurueck (Timer auch beim Einstieg mitten in der
      Aufdeckung), verdeckte Motive bleiben nicht im DOM,
@@ -119,7 +129,7 @@
  </section>
  <section class="roompanel" id="roomPanel" aria-label="Spiele-Raum ohne Live">
   <h2>🎮 Raum ohne Live</h2>
-  <p class="roomhint">Raum erstellen und den Code teilen – oder einem öffentlichen Raum / per Code beitreten. Zuschauer-Modus: zusehen und chatten, nicht mitspielen. Echte Räume laufen über den Server und brauchen eine Anmeldung; geht etwas nicht, steht der echte Grund hier. </p>
+  <p class="roomhint">Raum erstellen und den Code teilen – oder einem öffentlichen Raum / per Code beitreten. Zuschauer-Modus: zusehen und chatten, nicht mitspielen. Echte Räume laufen über den Server und brauchen eine Anmeldung; geht etwas nicht, steht der echte Grund hier. <strong>Handy-Zurück geht immer nur eine Ebene zurück:</strong> im Spiel erst Chat/Overlay schließen, dann zurück zur Raumliste (der Raum läuft weiter), dann erst Home – nie direkt aus der App.</p>
   <div class="roomgrid">
    <label>Spiel
     <select id="roomGame" aria-label="Spiel für den Raum"></select>
@@ -197,6 +207,7 @@
     <button type="button" class="detailbtn" id="roomLeave">Raum verlassen</button>
    </div>
    <div class="gameactions" id="gameActions" aria-label="Spiel-Aktionen"></div>
+   <button type="button" class="detailbtn chat-open71" id="chatOpen71" hidden aria-expanded="false" aria-controls="chatLog">💬 Spiel-Chat öffnen</button>
    <h4>💬 Spiel-Chat</h4>
    <p class="roomhint" id="chatHint">Spieler und Zuschauer können schreiben. Bots schreiben hier nicht als Menschen mit.</p>
    <div class="chatlog" id="chatLog" aria-live="polite" aria-label="Spiel-Chat Verlauf"></div>
@@ -210,13 +221,14 @@
    <div class="chatrow">
     <input id="chatInput" type="text" placeholder="Nachricht schreiben …" aria-label="Chat-Nachricht" maxlength="500" enterkeyhint="send">
     <button type="button" class="playbtn" id="chatSend">Senden</button>
+    <button type="button" class="detailbtn" id="chatClose71" aria-label="Spiel-Chat schließen (Handy-Zurück schließt ihn auch)" aria-expanded="true">▾</button>
    </div>
    <p class="roomhint" id="chatCount" role="status"></p>
   </div>
  </section>
  <p class="statusrow"><span class="statusline" id="liveStatus" role="status" aria-live="polite">Echter Live-Stand wird geladen …</span>
   <button type="button" class="chip" id="refreshLive">↻ Live-Stand aktualisieren</button></p>
- <details class="allhints">
+ <details class="allhints" id="allHints">
   <summary>📖 Alle Spiele ausführlich erklärt (antippen zum Aufklappen)</summary>
  <p class="hint">🔴🟡 <strong>Vier gewinnt – echtes Brett 7 × 6:</strong> Spalte antippen, dein roter oder gelber Stein fällt mit Animation in die Spalte und landet auf dem tiefsten freien Platz. Vier in einer Reihe (waagerecht, senkrecht oder schräg) gewinnt – die Gewinnlinie leuchtet. Volle Spalten gehen nicht, volles Brett ohne Vierer ist unentschieden. Rot beginnt, Zug-Anzeige zeigt immer, wer dran ist (Bot Tim/Bot Lisa wirft sichtbar selbst ein). Oben umschaltbar: <strong>🧊 3D von oben</strong> (geneigt) oder <strong>⬜ 2D von oben</strong> (flach) – deine Auswahl wird gemerkt, Brett ziehen ändert die Neigung, der Bildschirm scrollt dabei nicht.</p>
  <p class="hint">❌⭕ <strong>Tic-Tac-Toe – echtes Brett 3 × 3:</strong> Freies Feld antippen, dein X oder O wird mit Animation gezeichnet (X beginnt). Drei eigene Zeichen in einer Reihe (waagerecht, senkrecht oder schräg) gewinnen – die Gewinn-Linie wird durch die drei Zeichen gezogen und leuchtet. Besetzte Felder gehen nicht, volles Brett ohne Dreier ist unentschieden. Zug-Anzeige zeigt immer, wer dran ist (Bot Tim/Bot Lisa setzt sichtbar selbst). Oben umschaltbar: <strong>🧊 3D von oben</strong> (geneigt) oder <strong>⬜ 2D von oben</strong> (flach) – deine Auswahl wird gemerkt, Brett ziehen ändert die Neigung, der Bildschirm scrollt dabei nicht.</p>

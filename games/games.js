@@ -1,3 +1,15 @@
+// Snapshot 71 (KI3, Aufgaben 2521-2530): Handy-Zurueck geht
+// genau eine Ebene zurueck, nie direkt aus der App: Overlay
+// (Regeln/Wunschfarbe/Hinweise) bzw. Spiel-Chat schliessen,
+// dann Spiel -> Raumliste (Raum laeuft weiter, wieder
+// oeffnenbar), dann Shell (Home). Eigener Verlauf-Stapel mit
+// Basis+Listen-Wache; manuelles Schliessen raeumt seinen
+// Eintrag weg, veraltete Eintraege werden beim Zurueck
+// uebersprungen (kein leerer Zurueck-Druck), Vor oeffnet die
+// Ebene wieder. Alle 8 Spiele erneut durchgespielt, Mensch-
+// Mitte App-Logo Farbseiten, Wuerfeln erst nach Zugende,
+// eigener Wuerfel Spielerfarbe, Feld angepasst, Bildschirm
+// fest beim Ziehen, Bot Tim/Lisa normal, Bot-Platz uebernehmen.
 // Snapshot 70 (KI3, Aufgaben 2421-2430): alle 8 Spiele erneut
 // komplett durchgespielt. Repariert: Memory-Fehlversuch blieb
 // beim Einstieg mitten in der Aufdeckung (und bei verlaengerter
@@ -2620,9 +2632,454 @@
   function setGameHash(type) {
     try {
       var base = location.href.split('#')[0];
-      history.replaceState(null, '', type ? base + '#spiel=' + type : base);
+      // Snapshot 71: Verlaufszustand (Zurueck-Stapel) erhalten,
+      // sonst loescht der Hash-Wechsel die Ebene des Eintrags.
+      history.replaceState(history.state || null, '',
+        type ? base + '#spiel=' + type : base);
     } catch (e) {}
   }
+
+  // ---- Snapshot 71 (2521-2530): Handy-Zurueck = eins zurueck ----
+  // Hats: Einmal Zurueck geht genau eine Ebene zurueck, nicht
+  // aus der App; erst am Anfang (Shell/Home) endet Zurueck.
+  // Im Spiel: erst Overlay (Mau-Wunschfarbe) bzw. Spiel-Chat
+  // schliessen, dann Spiel -> Raumliste, dann Shell. Auf der
+  // Liste: erst Regeln-Detail/Hinweise schliessen, dann Shell.
+  // In der Shell besitzt die Shell den Verlauf (Snapshot 71,
+  // KI1-Protokoll): jede Ebene wird per subview-open/-close
+  // gemeldet (stabile IDs spiele-detail/-room/-chat/-wish/
+  // -hints), Handy-Zurueck kommt als flivanto:back, Vor als
+  // subview-reopen. Hier wird dann KEIN eigener history-
+  // Eintrag gelegt (sonst Doppel-Schritt / Shell-Eintrag
+  // kaputt). Nur direkt/standalone (ohne Shell) gilt der
+  // eigene Stapel: Basis (Tiefe 0 = Shell/Home) + Listen-
+  // Wache (Tiefe 1) + je Ebene ein Eintrag. Manuelles
+  // Schliessen raeumt seinen Eintrag weg (Shell: subview-
+  // close, nacheinander mit Bestaetigung; standalone:
+  // unterdruecktes history.go), damit kein leerer Zurueck-
+  // Druck entsteht; veraltete Eintraege (Ebene schon anders
+  // geschlossen) werden in einem Druck uebersprungen. Vor
+  // oeffnet die Ebene wieder, Raum ueber den echten Wieder-
+  // Oeffnen-Weg (Server-Stand, kein Fake).
+  // Zurueck aus dem Spiel verlaesst den Raum NICHT auf dem
+  // Server (Host-Raum wird nicht fuer alle beendet): Ansicht
+  // zur Raumliste, Raum laeuft weiter, "Letzten Raum wieder
+  // oeffnen" / Vor bringt zurueck. Echtes Verlassen bleibt der
+  // Knopf "Raum verlassen" mit seiner Host-Warnung.
+  var backStack71 = [], backForward71 = [], backDepth71 = 1;
+  var backSuppressDepth71 = null, backApplying71 = false;
+  var backStaleOnly71 = false, backShellSent71 = false;
+  var chatOpen71 = true;
+  var shellCloseQueue71 = [], shellOpenQueue71 = [];
+  var shellAwaitClose71 = null, shellSkipApply71 = false;
+  var shellAwaitTimer71 = null, backHashSuppressUntil71 = 0;
+  function backKind71(level) { return String(level || '').split(':')[0]; }
+  function inShell71() { return parent !== window; }
+  function shellId71(level) { return 'spiele-' + backKind71(level); }
+  function shellLabel71(level) {
+    return { detail: 'Spiel-Regeln', room: 'Spiele-Raum',
+      chat: 'Spiel-Chat', wish: 'Wunschfarbe',
+      hints: 'Spiele-Hinweise' }[backKind71(level)] || 'Spiele';
+  }
+  function shellSend71(msg) {
+    try { parent.postMessage(msg, location.origin); } catch (e) {}
+  }
+  function shellSendOpen71(level) {
+    shellSend71({ type: 'flivanto:subview-open',
+      id: shellId71(level), label: shellLabel71(level) });
+  }
+  function flushShellOpens71() {
+    if (shellAwaitClose71 || shellCloseQueue71.length) return;
+    while (shellOpenQueue71.length)
+      shellSendOpen71(shellOpenQueue71.shift());
+  }
+  function pumpShellClose71() {
+    if (shellAwaitClose71 || !shellCloseQueue71.length) return;
+    shellAwaitClose71 = shellCloseQueue71.shift();
+    shellSend71({ type: 'flivanto:subview-close',
+      id: shellAwaitClose71 });
+    // Bestaetigung (flivanto:back) darf nie ewig fehlen, sonst
+    // haengen spaetere Oeffnen-Meldungen in der Warteschlange.
+    if (shellAwaitTimer71) clearTimeout(shellAwaitTimer71);
+    var awaitId = shellAwaitClose71;
+    shellAwaitTimer71 = setTimeout(function () {
+      if (shellAwaitClose71 !== awaitId) return;
+      shellAwaitClose71 = null; shellSkipApply71 = false;
+      pumpShellClose71(); flushShellOpens71();
+    }, 1500);
+  }
+  function backState71(depth, level) {
+    return { flvGames71: 1, depth: depth, level: level };
+  }
+  function backPush71(level, replaceCurrent) {
+    if (backApplying71 || !level) return;
+    var top = backStack71[backStack71.length - 1];
+    if (top && top.level === level) return;
+    var kind = backKind71(level);
+    if (top && backKind71(top.level) === kind &&
+        (kind === 'detail' || kind === 'room' || kind === 'wish')) {
+      top.level = level; backForward71 = [];
+      if (inShell71()) {
+        // Stabile ID: Shell legt keinen zweiten Schritt an.
+        if (shellAwaitClose71 || shellCloseQueue71.length)
+          shellOpenQueue71.push(level);
+        else shellSendOpen71(level);
+      } else {
+        try {
+          history.replaceState(backState71(top.depth, level), '');
+        } catch (e) {}
+      }
+      return;
+    }
+    backDepth71++;
+    backStack71.push({ level: level, depth: backDepth71 });
+    backForward71 = []; backShellSent71 = false;
+    if (inShell71()) {
+      // Oeffnen erst nach bestaetigtem Schliessen melden,
+      // sonst ueberholt es den Schliessen-Schritt der Shell.
+      if (shellAwaitClose71 || shellCloseQueue71.length)
+        shellOpenQueue71.push(level);
+      else shellSendOpen71(level);
+      return;
+    }
+    try {
+      if (replaceCurrent)
+        history.replaceState(backState71(backDepth71, level), '');
+      else history.pushState(backState71(backDepth71, level), '');
+    } catch (e) {}
+  }
+  // Ebene(n) aus dem Stapel nehmen. Stehen sie oben, wird ihr
+  // Verlaufseintrag gleich mit weggeraeumt (unterdruecktes go,
+  // UI ist vom Aufrufer schon geschlossen). Begrabene Ebenen
+  // bleiben als veralteter Eintrag liegen und werden beim
+  // Zurueck uebersprungen. staleOnly: gar kein history.go
+  // (z. B. Auto-Schliessen beim Poll, Raum-Einstieg).
+  function backRemove71(kinds, staleOnly) {
+    if (backApplying71) return;
+    kinds = Array.isArray(kinds) ? kinds : [kinds];
+    var removedTop = [];
+    if (!staleOnly && !backStaleOnly71) {
+      while (backStack71.length &&
+          kinds.indexOf(backKind71(
+            backStack71[backStack71.length - 1].level)) >= 0)
+        removedTop.unshift(backStack71.pop());
+    }
+    backStack71 = backStack71.filter(function (it) {
+      return kinds.indexOf(backKind71(it.level)) < 0;
+    });
+    if (removedTop.length) {
+      backForward71 = removedTop.concat(backForward71);
+      backDepth71 -= removedTop.length;
+      if (inShell71()) {
+        // Shell nimmt je subview-close genau den obersten
+        // Schritt weg: von oben nach unten nacheinander,
+        // jede Bestaetigung loest den naechsten aus.
+        removedTop.slice().reverse().forEach(function (it) {
+          shellCloseQueue71.push(shellId71(it.level));
+        });
+        pumpShellClose71();
+        return;
+      }
+      backSuppressDepth71 = backDepth71;
+      try { history.go(-removedTop.length); }
+      catch (e) { backSuppressDepth71 = null; }
+    }
+  }
+  function setChatOpen71(open) {
+    chatOpen71 = !!open;
+    var inRoom = typeof currentRoom !== 'undefined' && !!currentRoom;
+    if (document.body && document.body.classList)
+      document.body.classList.toggle('chat-closed71',
+        inRoom && !chatOpen71);
+    var openBtn = $('chatOpen71'), closeBtn = $('chatClose71');
+    if (openBtn) {
+      openBtn.hidden = !(inRoom && !chatOpen71);
+      if (openBtn.setAttribute)
+        openBtn.setAttribute('aria-expanded', String(chatOpen71));
+    }
+    if (closeBtn) {
+      closeBtn.hidden = !(inRoom && chatOpen71);
+      if (closeBtn.setAttribute)
+        closeBtn.setAttribute('aria-expanded', String(chatOpen71));
+    }
+    if (!chatOpen71) {
+      var ae = document.activeElement;
+      if (ae && (ae.id === 'chatInput' || ae.id === 'chatSend') &&
+          ae.blur) ae.blur();
+    }
+  }
+  function backExitRoom71(item) {
+    var id = (typeof currentRoom !== 'undefined' && currentRoom &&
+      currentRoom.id) ||
+      (item && item.level.split(':').slice(1).join(':')) || null;
+    if (typeof currentRoom !== 'undefined' && currentRoom &&
+        typeof clearRoom === 'function') clearRoom();
+    setChatOpen71(true); // naechster Raum startet mit offenem Chat
+    if (id) {
+      try { sessionStorage.setItem('flivanto-game-room', String(id)); }
+      catch (e) {}
+    }
+    if (typeof updateReopenBtn === 'function') updateReopenBtn();
+    if (typeof roomMsg === 'function')
+      roomMsg('↩ Zurück zur Raumliste – der Raum läuft weiter. ' +
+        '„Letzten Raum wieder öffnen“ bringt dich zurück ins Spiel.');
+    var panel = $('roomPanel');
+    if (panel && panel.scrollIntoView)
+      panel.scrollIntoView({ block: 'start' });
+    var reopen = $('roomReopen');
+    if (reopen && !reopen.hidden && reopen.focus)
+      reopen.focus({ preventScroll: true });
+  }
+  function backCloseItem71(item) {
+    var kind = backKind71(item.level);
+    if (kind === 'detail') {
+      // Hash-Wechsel aus dem Verlauf darf das Detail nicht
+      // gleich wieder oeffnen (Rennen Nachricht/Hash).
+      backHashSuppressUntil71 = Date.now() + 1000;
+      closeDetail(false);
+    }
+    else if (kind === 'hints') {
+      var h = $('allHints'); if (h) h.open = false;
+    } else if (kind === 'chat') {
+      var ae = document.activeElement;
+      var inChat = ae && (ae.id === 'chatInput' ||
+        ae.id === 'chatSend' || ae.id === 'chatClose71');
+      setChatOpen71(false);
+      var openBtn = $('chatOpen71');
+      if (inChat && openBtn && !openBtn.hidden && openBtn.focus)
+        openBtn.focus({ preventScroll: true });
+    } else if (kind === 'wish') {
+      if (typeof mauLocal !== 'undefined' && mauLocal)
+        mauLocal.wishCard = null;
+      if (typeof currentRoom !== 'undefined' && currentRoom &&
+          typeof renderRoom === 'function') renderRoom();
+    } else if (kind === 'room') backExitRoom71(item);
+  }
+  function backOpenItem71(item) {
+    var kind = backKind71(item.level);
+    var arg = item.level.split(':').slice(1).join(':');
+    if (kind === 'detail') {
+      var g = games.find(function (x) { return x.type === arg; });
+      if (g) openDetail(g, 'detailClose', true);
+    } else if (kind === 'hints') {
+      var h = $('allHints'); if (h) h.open = true;
+    } else if (kind === 'chat') setChatOpen71(true);
+    else if (kind === 'wish') {
+      if (typeof mauLocal !== 'undefined' && mauLocal)
+        mauLocal.wishCard = arg || null;
+      if (typeof currentRoom !== 'undefined' && currentRoom &&
+          typeof renderRoom === 'function') renderRoom();
+    } else if (kind === 'room') {
+      if (typeof currentRoom !== 'undefined' && currentRoom &&
+          String(currentRoom.id) === String(arg)) {
+        setChatOpen71(chatOpen71); return;
+      }
+      // Chat ist die naechste Ebene: erst zu, Vor oeffnet ihn.
+      setChatOpen71(false);
+      if (arg) {
+        try {
+          sessionStorage.setItem('flivanto-game-room', String(arg));
+        } catch (e) {}
+      }
+      if (typeof updateReopenBtn === 'function') updateReopenBtn();
+      var reopen = $('roomReopen');
+      if (reopen && reopen.onclick) reopen.onclick();
+    }
+  }
+  function backPop71(e) {
+    if (inShell71()) return; // Shell meldet flivanto:back
+    var st = e && e.state;
+    if (!st || !st.flvGames71 || typeof st.depth !== 'number')
+      return; // fremder Eintrag (z. B. Shell-Menue/Sheet)
+    if (backSuppressDepth71 != null &&
+        st.depth === backSuppressDepth71) {
+      backSuppressDepth71 = null; backDepth71 = st.depth; return;
+    }
+    var from = backDepth71;
+    if (st.depth === from) return;
+    backDepth71 = st.depth;
+    var hasAt = backStack71.some(function (it) {
+      return it.depth === st.depth;
+    });
+    var hasAbove = backStack71.some(function (it) {
+      return it.depth > st.depth;
+    });
+    // Veralteter Eintrag zwischen zwei echten Ebenen: in
+    // derselben Richtung weiter, kein leerer Druck.
+    if (st.depth > 1 && !hasAt && hasAbove && st.depth < from) {
+      try { history.back(); } catch (err) {}
+      return;
+    }
+    if (st.depth > 1 && !hasAt && st.depth > from &&
+        backForward71.some(function (it) {
+          return it.depth > st.depth;
+        }) && !backForward71.some(function (it) {
+          return it.depth === st.depth;
+        })) {
+      try { history.forward(); } catch (err) {}
+      return;
+    }
+    backApplying71 = true;
+    try {
+      if (st.depth < from) {
+        while (backStack71.length &&
+            backStack71[backStack71.length - 1].depth > st.depth) {
+          var item = backStack71.pop();
+          backForward71.unshift(item);
+          backCloseItem71(item);
+        }
+        if (st.depth === 1) {
+          // Raumliste: keine Ebene darf offen stehen bleiben.
+          if (currentDetail) closeDetail(false);
+          var h = $('allHints'); if (h && h.open) h.open = false;
+        } else if (st.depth > 1 && !hasAt && !hasAbove) {
+          // Eintrag aus Reload: Ebene aus dem Zustand anwenden.
+          var it = { level: st.level, depth: st.depth };
+          backStack71.push(it); backOpenItem71(it);
+        }
+        if (st.depth === 0 && !backShellSent71) {
+          backShellSent71 = true; goHome(); // dann Shell
+        }
+      } else {
+        var restored = false;
+        while (backForward71.length &&
+            backForward71[0].depth <= st.depth) {
+          var fi = backForward71.shift();
+          backStack71.push(fi); backOpenItem71(fi);
+          restored = true;
+        }
+        if (!restored && st.depth > 1 && !hasAt) {
+          var it2 = { level: st.level, depth: st.depth };
+          backStack71.push(it2); backOpenItem71(it2);
+        }
+        if (st.depth >= 1) backShellSent71 = false;
+      }
+    } finally { backApplying71 = false; }
+  }
+  // Shell-Protokoll: Handy-Zurueck hat genau einen Schritt
+  // genommen, hier genau diese eine Ebene schliessen. Ist die
+  // Ebene lokal schon zu (veralteter Eintrag), wird im selben
+  // Druck die naechste echte Ebene mitgenommen (kein Leer-
+  // Druck). Vor meldet subview-reopen fuer genau eine Ebene.
+  function applyShellBack71(id) {
+    var idx = -1;
+    backStack71.forEach(function (it, i) {
+      if (shellId71(it.level) === id) idx = i;
+    });
+    if (idx < 0) {
+      if (!backStack71.length) return;
+      shellSkipApply71 = true;
+      shellCloseQueue71.unshift(
+        shellId71(backStack71[backStack71.length - 1].level));
+      pumpShellClose71();
+      return;
+    }
+    backApplying71 = true;
+    try {
+      while (backStack71.length > idx) {
+        var item = backStack71.pop();
+        backForward71.unshift(item);
+        backCloseItem71(item);
+      }
+    } finally { backApplying71 = false; }
+    backDepth71 = backStack71.length + 1;
+  }
+  function applyShellReopen71(id) {
+    var idx = -1;
+    backForward71.forEach(function (it, i) {
+      if (idx < 0 && shellId71(it.level) === id) idx = i;
+    });
+    backApplying71 = true;
+    try {
+      if (idx >= 0) {
+        for (var i = 0; i <= idx; i++) {
+          var fi = backForward71.shift();
+          backStack71.push(fi); backOpenItem71(fi);
+        }
+      } else {
+        var kind = id.replace(/^spiele-/, '');
+        var arg = '';
+        if (kind === 'detail') arg = parseGameHash(location.hash) || '';
+        if (kind === 'room') {
+          try { arg = sessionStorage.getItem('flivanto-game-room') || ''; }
+          catch (e) {}
+        }
+        if (kind === 'wish' && !arg) return;
+        if (['detail', 'room', 'chat', 'wish', 'hints']
+            .indexOf(kind) < 0) return;
+        var it = { level: kind + (arg ? ':' + arg : ''),
+          depth: backStack71.length + 2 };
+        backStack71.push(it); backOpenItem71(it);
+      }
+    } finally { backApplying71 = false; }
+    backDepth71 = backStack71.length + 1;
+  }
+  function backShellMessage71(e) {
+    if (!e || e.origin !== location.origin || e.source !== parent)
+      return;
+    var d = e.data;
+    if (!d || typeof d !== 'object') return;
+    if (d.type === 'flivanto:back') {
+      var id = String(d.id || '');
+      backHashSuppressUntil71 = Date.now() + 1000;
+      if (shellAwaitClose71 && id === shellAwaitClose71) {
+        shellAwaitClose71 = null;
+        if (shellAwaitTimer71) clearTimeout(shellAwaitTimer71);
+        if (shellSkipApply71) {
+          shellSkipApply71 = false;
+          applyShellBack71(id);
+        }
+        pumpShellClose71(); flushShellOpens71();
+        return;
+      }
+      applyShellBack71(id);
+    } else if (d.type === 'flivanto:subview-reopen') {
+      applyShellReopen71(String(d.id || ''));
+    }
+  }
+  function backInit71() {
+    backStack71 = []; backForward71 = []; backDepth71 = 1;
+    backSuppressDepth71 = null; backShellSent71 = false;
+    shellCloseQueue71 = []; shellOpenQueue71 = [];
+    shellAwaitClose71 = null; shellSkipApply71 = false;
+    chatOpen71 = true;
+    if (inShell71()) return; // Verlauf gehoert der Shell
+    try { history.replaceState(backState71(0, 'shell'), ''); }
+    catch (e) {}
+    try { history.pushState(backState71(1, 'list'), ''); }
+    catch (e) {}
+  }
+  backInit71();
+  if (window.addEventListener) {
+    window.addEventListener('popstate', backPop71);
+    window.addEventListener('message', backShellMessage71);
+  }
+  // Chat von Hand schliessen/oeffnen = dieselbe Ebene wie
+  // Handy-Zurueck (Knopf raeumt seinen Eintrag weg bzw. legt
+  // ihn an, Vor oeffnet wieder).
+  (function wireChatToggle71() {
+    var closeBtn = $('chatClose71'), openBtn = $('chatOpen71');
+    if (closeBtn) closeBtn.onclick = function () {
+      setChatOpen71(false);
+      backRemove71(['chat']);
+      if (openBtn && !openBtn.hidden && openBtn.focus)
+        openBtn.focus({ preventScroll: true });
+    };
+    if (openBtn) openBtn.onclick = function () {
+      setChatOpen71(true);
+      backPush71('chat');
+      var input = $('chatInput');
+      if (input && !input.disabled && input.focus)
+        input.focus({ preventScroll: true });
+    };
+    var hints = $('allHints');
+    if (hints && hints.addEventListener)
+      hints.addEventListener('toggle', function () {
+        if (backApplying71) return;
+        if (hints.open) backPush71('hints');
+        else backRemove71(['hints']);
+      });
+  })();
   window.FLIVANTO_GAMES_ROOM.validateCatalog = validateCatalog;
   window.FLIVANTO_GAMES_ROOM.parseGameHash = parseGameHash;
   window.FLIVANTO_GAMES_ROOM.aliases = ALIASES;
@@ -2692,8 +3149,24 @@
   }
 
   // 175: Detail schließen (optional Fokus zurück zur Karte).
-  function closeDetail(returnFocus) {
+  // Snapshot 71: Schliessen raeumt die Detail-Ebene aus dem
+  // Zurueck-Stapel (Knopf/Escape/Suche/Kategorie), Handy-
+  // Zurueck schliesst sie ueber backPop71 (applying = kein
+  // zweites Raeumen). fromHash: Hash-Wechsel hat den Eintrag
+  // schon angelegt, nur Stapel angleichen statt history.go.
+  function closeDetail(returnFocus, fromHash) {
     stopSpeak();
+    if (fromHash) {
+      backStack71 = backStack71.filter(function (it) {
+        return backKind71(it.level) !== 'detail';
+      });
+      var top71 = backStack71[backStack71.length - 1];
+      backDepth71 = top71 ? top71.depth : 1;
+      try {
+        history.replaceState(backState71(backDepth71,
+          top71 ? top71.level : 'list'), '');
+      } catch (e) {}
+    } else backRemove71(['detail']);
     var el = $('gameDetail');
     if (el.hidden) { currentDetail = null; syncDetailButtons(); return; }
     var type = currentDetail;
@@ -2711,10 +3184,15 @@
   // Detail-Ansicht je Spiel (Regel, Vorschau, Einschränkung, Ablauf
   // Host/Gäste, ehrliche Punkte-Info, 175 Navigation, 180 Kopieren).
   // Kein Spielstand, keine Punkte.
-  function openDetail(g, focusId, noScroll) {
+  function openDetail(g, focusId, noScroll, fromHash) {
     stopSpeak(); // 349: Kein Weiterlesen des vorigen Spiels
     var el = $('gameDetail');
     currentDetail = g.type;
+    // Snapshot 71: erst Ebene anlegen (Listen-Eintrag bleibt
+    // ohne Hash), dann Hash nur auf den Detail-Eintrag setzen -
+    // sonst oeffnet der Hash-Wechsel beim Zurueck das Detail
+    // gleich wieder.
+    backPush71('detail:' + g.type, !!fromHash);
     setGameHash(g.type); // 224
     el.setAttribute('aria-label', 'Details zu ' + g.title);
     var preview = PREVIEWS[g.type] ? PREVIEWS[g.type]() : '';
@@ -2925,14 +3403,23 @@
       var startGame = games.find(function (g) { return g.type === startType; });
       if (startGame) openDetail(startGame, 'detailClose', true);
     }
-    // 348: Hash-Wechsel (Zurück/Vor, Link antippen) öffnet/schließt
-    // das Detail passend, statt den alten Stand stehen zu lassen.
+    // 348: Hash-Wechsel (Link antippen) öffnet/schließt das
+    // Detail passend. Snapshot 71: Zurück/Vor laeuft ueber den
+    // Ebenen-Stapel (popstate), Hash ist nur noch Deep-Link;
+    // im Raum oeffnet kein Detail unsichtbar ueber dem Spiel.
     if (window.addEventListener) window.addEventListener('hashchange', function () {
       var type = parseGameHash(location.hash);
-      if (type && type !== currentDetail) {
+      // Snapshot 71: Hash aus dem Verlauf direkt nach einem
+      // Zurueck-Schliessen oeffnet das Detail nicht wieder.
+      if (type && Date.now() < backHashSuppressUntil71) {
+        setGameHash(null); return;
+      }
+      var inRoom71 = typeof currentRoom !== 'undefined' && !!currentRoom;
+      if (type && type !== currentDetail && !inRoom71) {
         var g = games.find(function (x) { return x.type === type; });
-        if (g) openDetail(g, 'detailClose', true);
-      } else if (!location.hash && currentDetail) closeDetail(false);
+        if (g) openDetail(g, 'detailClose', true, true);
+      } else if (!location.hash && currentDetail && !inRoom71)
+        closeDetail(false, true);
     });
   }
 
@@ -3161,6 +3648,62 @@
     try { id = sessionStorage.getItem('flivanto-game-room'); } catch (e) {}
     $('roomReopen').hidden = !id || !!currentRoom;
   }
+  // Snapshot 71: Raum-Einstieg = Ebenen Spiel + Chat (Chat
+  // startet offen, erstes Zurueck schliesst ihn, zweites geht
+  // zur Raumliste). Gleicher Raum (Zug/Poll-Aktion) legt keine
+  // neue Ebene an und oeffnet einen geschlossenen Chat nicht
+  // wieder. Regeln-Detail/Hinweise werden beim Einstieg
+  // geschlossen (veralteter Eintrag wird uebersprungen), damit
+  // Spiel -> Raumliste direkt die Liste zeigt.
+  function backRoomEntered71() {
+    if (!currentRoom) { backRemove71(['wish', 'chat', 'room']); return; }
+    var roomLevel = 'room:' + currentRoom.id;
+    var hasRoom = backStack71.some(function (it) {
+      return it.level === roomLevel;
+    });
+    if (hasRoom) { setChatOpen71(chatOpen71); return; }
+    var switching = backStack71.some(function (it) {
+      return backKind71(it.level) === 'room';
+    });
+    if (inShell71()) {
+      // Detail/Hinweise erst als Shell-Schritt schliessen
+      // (Bestaetigung abwarten), Raum/Chat melden sich danach
+      // aus der Warteschlange - sonst steht ein veralteter
+      // Detail-Schritt unter dem Spiel und frisst einen Druck.
+      var hints71 = $('allHints');
+      if (hints71 && hints71.open) {
+        backRemove71(['hints']);
+        hints71.open = false;
+      }
+      closeDetail(false);
+      backRemove71(['wish'], true);
+    } else {
+      backStaleOnly71 = true;
+      try {
+        closeDetail(false);
+        var hints = $('allHints');
+        if (hints && hints.open) hints.open = false;
+        backRemove71(['detail', 'hints', 'wish'], true);
+      } finally { backStaleOnly71 = false; }
+    }
+    var hadChat = backStack71.some(function (it) {
+      return backKind71(it.level) === 'chat';
+    });
+    if (switching) {
+      // Direkt Raum -> Raum: Raum-Ebene an Ort und Stelle
+      // ersetzen, Chat-Ebene darueber bleibt eine Ebene.
+      var roomItem = backStack71.find(function (it) {
+        return backKind71(it.level) === 'room';
+      });
+      if (roomItem) roomItem.level = roomLevel;
+      setChatOpen71(true);
+      if (!hadChat) backPush71('chat');
+      return;
+    }
+    backPush71(roomLevel);
+    setChatOpen71(true);
+    backPush71('chat');
+  }
   function setRoom(d, keepChat) {
     pollSeq68++; // frischer Stand: laufender Poll ist veraltet
     var prevId = currentRoom && currentRoom.id;
@@ -3170,11 +3713,16 @@
     if (!keepChat || !currentRoom || currentRoom.id !== prevId) { chatMsgs = []; chatAfter = 0; }
     pollFails = 0;
     renderRoom(); rememberRoom();
+    backRoomEntered71(); // Snapshot 71: Spiel+Chat-Ebenen
     if (roomPoll) clearInterval(roomPoll);
     if (currentRoom && currentRoom.status !== 'finished') roomPoll = setInterval(pollRoom, 3000);
     if (currentRoom) pollChat();
   }
   function clearRoom() {
+    // Snapshot 71: Echtes Verlassen raeumt Spiel/Chat/Overlay-
+    // Ebenen weg (kein leerer Zurueck-Druck danach). Beim
+    // Handy-Zurueck selbst ist backApplying71 gesetzt.
+    backRemove71(['wish', 'chat', 'room']);
     pollSeq68++;
     // Snapshot 69: Quiz-Timer beim Verlassen mit stoppen.
     if (typeof ludoRollLockTimer !== 'undefined' && ludoRollLockTimer) {
@@ -3241,7 +3789,7 @@
     if (focusKey) pendingFocusKey70 = focusKey;
     else if (ae && ae !== document.body) pendingFocusKey70 = null;
     var room = currentRoom, box = $('waitingRoom');
-    if (!room) { pendingFocusKey70 = null; box.hidden = true; document.body.classList.remove('playing-room'); updateReopenBtn(); return; }
+    if (!room) { pendingFocusKey70 = null; box.hidden = true; document.body.classList.remove('playing-room'); setChatOpen71(true); updateReopenBtn(); return; }
     box.hidden = false;
     // Snapshot 63 (Hats): Spielfeld genau aufs Handy angepasst -
     // im laufenden Spiel alles andere weg, kein Scrollen noetig.
@@ -3357,6 +3905,7 @@
       : 'Spieler und Zuschauer können schreiben. Bots schreiben hier nicht als Menschen mit.');
     renderChat();
     updateChatCount();
+    setChatOpen71(chatOpen71); // Snapshot 71: Chat-Ebene anzeigen
     // Snapshot 70: Auch wenn der Knopf beim Deaktivieren den
     // Fokus verloren hat (focusKey dann leer, pending gemerkt),
     // bekommt er ihn bei Freigabe zurueck - aber nur, solange
@@ -5009,10 +5558,18 @@
     var myCount = hand ? hand.length
       : myIdx >= 0 ? m.counts[players[myIdx].seat] : null;
     // Wunsch-Auswahl nur fuer eine wirklich spielbare Buben-Karte.
-    if (mauLocal.room !== String(room.id)) mauLocal = { room: String(room.id), wishCard: null };
+    // Snapshot 71: Auto-Schliessen (Zugwechsel/Poll) entfernt die
+    // Overlay-Ebene nur aus dem Stapel, kein history.go beim Poll;
+    // der veraltete Eintrag wird beim Zurueck uebersprungen.
+    if (mauLocal.room !== String(room.id)) {
+      if (mauLocal.wishCard) backRemove71(['wish'], true);
+      mauLocal = { room: String(room.id), wishCard: null };
+    }
     if (mauLocal.wishCard && (!myTurn || !legalSet[mauLocal.wishCard] ||
-        !(hand || []).some(function (c) { return c.id === mauLocal.wishCard; })))
+        !(hand || []).some(function (c) { return c.id === mauLocal.wishCard; }))) {
       mauLocal.wishCard = null;
+      backRemove71(['wish'], true);
+    }
     // Animations-Fenster aus dem echten Stand-Wechsel.
     var now = Date.now(), reduced = reducedMotion();
     var discardKey = m.discardTop
@@ -5275,18 +5832,21 @@
       var c = mauParseCard(cardId);
       if (c && c.rank === 'bube' && !wish) {
         mauLocal.wishCard = cardId;
+        backPush71('wish:' + cardId); // Overlay-Ebene (71)
         renderRoom();
         var first = box.querySelector('[data-mau-wish]');
         if (first) first.focus({ preventScroll: true });
         return;
       }
       mauLocal.wishCard = null;
+      backRemove71(['wish']);
       if (hand && hand.length === 2) roomMsg('🗣️ Mau! Nur noch eine Karte!');
       sendGameAction(mauActionFor(actions, 'play', cardId, wish || null));
     }
     function drawCards() {
       if (!canDraw || roomBusy) return;
       mauLocal.wishCard = null;
+      backRemove71(['wish']);
       sendGameAction(mauActionFor(actions, 'draw'));
     }
     wireTableView(box, 'mau', 'Tisch geneigt wie echt, Stapel mit Tiefe');
@@ -5333,6 +5893,7 @@
     if (passBtn) passBtn.onclick = function () {
       if (!canPass || roomBusy) return;
       mauLocal.wishCard = null;
+      backRemove71(['wish']);
       sendGameAction(mauActionFor(actions, 'pass'));
     };
     box.querySelectorAll('[data-mau-wish]').forEach(function (b) {
@@ -5342,7 +5903,9 @@
     });
     var wishCancel = box.querySelector('[data-mau-wish-cancel]');
     if (wishCancel) wishCancel.onclick = function () {
-      mauLocal.wishCard = null; renderRoom();
+      mauLocal.wishCard = null;
+      backRemove71(['wish']);
+      renderRoom();
     };
     box.querySelectorAll('[data-mau-action]').forEach(function (b) {
       b.onclick = function () { return sendGameAction(actions[Number(b.dataset.mauAction)]); };
@@ -7234,16 +7797,29 @@
     var id = null;
     try { id = sessionStorage.getItem('flivanto-game-room'); } catch (e) {}
     if (!id || roomBusy) return;
+    // Snapshot 71: Wer waehrend des Oeffnens Zurueck drueckt
+    // (Ebene sinkt), landet nicht doch noch im Raum.
+    var depthAtStart71 = backDepth71;
     setRoomBusy(true); roomMsg('Letzter Raum wird geöffnet …');
     try {
       var d = await roomApi('/' + id, 'GET');
+      if (backDepth71 < depthAtStart71) {
+        try { sessionStorage.setItem('flivanto-game-room', String(id)); }
+        catch (e3) {}
+        updateReopenBtn();
+        roomMsg('↩ Zurück zur Raumliste – der Raum läuft weiter.');
+        return;
+      }
       setRoom(d);
       roomMsg(currentRoom.myRole
         ? '✓ Raum wieder offen – du bist noch Mitglied.'
         : 'Raum wieder offen, aber du bist kein Mitglied (mehr) – unten kannst du beitreten.');
     } catch (e) {
-      try { sessionStorage.removeItem('flivanto-game-room'); } catch (e2) {}
-      updateReopenBtn(); roomError(e, 'Letzten Raum öffnen');
+      if (backDepth71 >= depthAtStart71) {
+        try { sessionStorage.removeItem('flivanto-game-room'); } catch (e2) {}
+        roomError(e, 'Letzten Raum öffnen');
+      }
+      updateReopenBtn();
     } finally { setRoomBusy(false); }
   };
   var roomMaxByGame = {};
@@ -7894,7 +8470,25 @@
     extractCode: extractCode, normalizeRoom: normalizeRoom,
     takeoverSeat: takeoverSeat, sendGameAction: sendGameAction,
     roomErrorText: roomErrorText, loadPublicRooms: loadPublicRooms,
+    setRoom: setRoom, clearRoom: clearRoom,
     state: function () { return { room: currentRoom, meId: roomMeId, chatAfter: chatAfter, chat: chatMsgs }; }
+  };
+  // Snapshot 71 Test-Haken: Zurueck-Stapel (Ebenen, Tiefe,
+  // Chat offen/zu) und dieselben Wege wie Handy-Zurueck.
+  window.FLIVANTO_GAMES_ROOM.back71 = {
+    stack: function () {
+      return backStack71.map(function (it) { return it.level; });
+    },
+    depth: function () { return backDepth71; },
+    chatOpen: function () { return chatOpen71; },
+    push: backPush71, remove: backRemove71, pop: backPop71,
+    shellMessage: backShellMessage71, inShell: inShell71,
+    init: backInit71, setChatOpen: setChatOpen71,
+    openDetail: function (type) {
+      var g = games.find(function (x) { return x.type === type; });
+      if (g) openDetail(g, 'detailClose', true);
+    },
+    closeDetail: function () { closeDetail(false); }
   };
   window.FLIVANTO_GAMES_ROOM.connect4 = { cols: C4_COLS, rows: C4_ROWS,
     colors: C4_COLORS, names: C4_NAMES, emptyBoard: c4EmptyBoard,
