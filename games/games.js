@@ -1,3 +1,18 @@
+// Snapshot 77 (KI3, Aufgaben 3121-3130): alle 8 Spiele erneut
+// komplett durchgespielt + repariert. Revanche verlaesst die
+// Endstand-Ansicht (Formular/Erstellen-Knopf waren per
+// playing-room-CSS versteckt, Text zeigte auf unsichtbaren
+// Knopf). Beitritt/Rollenwechsel/Code/Erstellen ziehen nach
+// Handy-Zurueck nicht mehr ungefragt in den Raum (wie Zug 76,
+// Raum bleibt wieder oeffnenbar). Oeffentliche Liste laedt mit
+// eigenem Busy statt roomBusy (sperrte Start/Zug bis 12 s).
+// Verlassen raeumt Spielstand/Chat (Geheimnisse) aus dem DOM,
+// Rangliste Mensch/Kniffel erst im Endstand wie die anderen 6,
+// Live-Stand ohne AbortController haengt nicht mehr.
+// Snapshot 76 (KI3, 3021-3030): Zug-/Takeover-/Start-/Bot-/
+// Ende-Antwort nach Zurueck zieht nicht wieder in den Raum,
+// Pinch-Zoom <=100% ohne Geist-Versatz, Quiz-Timer 0 sperrt
+// Antworten + pollt die Aufloesung.
 // Snapshot 75 (KI3, Aufgaben 2921-2930): alle 8 Spiele erneut
 // komplett durchgespielt. Repariert: zweiter Finger ueberschrieb
 // den Zieh-Anker (Mau-Karte/Figur/Wuerfel/Domino-/Memory-Tisch:
@@ -3614,6 +3629,11 @@
   }
   function roomError(e, what) { roomMsg(roomErrorText(e, what)); }
   var publicRefreshQueued = false;
+  // Snapshot 77: Oeffentliche Liste hat ihr eigenes Busy. Vorher
+  // setzte sie roomBusy und sperrte damit Start/Bots/Verlassen/
+  // Spielzug, solange die Liste lud (bis 12 s Timeout) - z. B.
+  // direkt nach Raum-Erstellung, wenn die Liste nachgeladen wird.
+  var publicBusy77 = false;
   function setRoomBusy(b) {
     roomBusy = b;
     // 624: Knoepfe echt deaktivieren (nicht nur aria-busy), sonst
@@ -3622,19 +3642,15 @@
     // Snapshot 70: chatSend nicht mehr hier - Chat laeuft
     // unabhaengig vom Spielzug (chatBusy70 in sendChat).
     ['roomCreate', 'roomJoin', 'roomStart', 'roomLeave', 'roomEnd',
-     'roomRoleSwitch', 'publicRoomsRefresh', 'roomReopen', 'botPlus',
+     'roomRoleSwitch', 'roomReopen', 'botPlus',
      'botMinus', 'roomRematch'].forEach(function (id) {
       var el = $(id); if (!el) return;
       el.setAttribute('aria-busy', b ? 'true' : 'false');
       if (b) el.disabled = true;
-      else if (['roomCreate', 'roomJoin', 'publicRoomsRefresh', 'roomReopen', 'roomLeave', 'roomRematch'].indexOf(id) >= 0)
+      else if (['roomCreate', 'roomJoin', 'roomReopen', 'roomLeave', 'roomRematch'].indexOf(id) >= 0)
         el.disabled = false;
     });
     if (!b && currentRoom) renderRoom();
-    // 624: Refresh, der waehrend „busy“ angefordert wurde (z. B.
-    // direkt nach Erstellen/Verlassen), wird nachgeholt statt
-    // still verworfen zu werden.
-    if (!b && publicRefreshQueued) { publicRefreshQueued = false; loadPublicRooms(); }
   }
   function meInRoom() {
     return currentRoom && (currentRoom.players || []).find(function (p) { return p.id === roomMeId; });
@@ -3834,7 +3850,21 @@
     if (focusKey) pendingFocusKey70 = focusKey;
     else if (ae && ae !== document.body) pendingFocusKey70 = null;
     var room = currentRoom, box = $('waitingRoom');
-    if (!room) { pendingFocusKey70 = null; box.hidden = true; document.body.classList.remove('playing-room'); setChatOpen71(true); updateReopenBtn(); return; }
+    if (!room) {
+      pendingFocusKey70 = null; box.hidden = true;
+      document.body.classList.remove('playing-room');
+      // Snapshot 77: Spielstand/Chat aus dem DOM raeumen statt
+      // nur zu verstecken - eigene Mau-/Domino-Hand, Memory-
+      // Motive und Chat-Verlauf standen sonst weiter im
+      // (versteckten) DOM, Geheimnisse inklusive.
+      setHtml($('gameActions'), ''); setHtml($('chatLog'), '');
+      setHtml($('playerList'), ''); setHtml($('spectatorList'), '');
+      if (document.querySelectorAll)
+        document.querySelectorAll('.confetti').forEach(function (c) {
+          if (c.remove) c.remove();
+        });
+      setChatOpen71(true); updateReopenBtn(); return;
+    }
     box.hidden = false;
     // Snapshot 63 (Hats): Spielfeld genau aufs Handy angepasst -
     // im laufenden Spiel alles andere weg, kein Scrollen noetig.
@@ -5464,7 +5494,10 @@
     else if (room.status === 'finished')
       html += '<p class="gamewinner">🏁 Spiel beendet.</p>';
     var ranking = room.ranking || st.ranking;
-    if (ranking && ranking.length)
+    // Snapshot 77: Rangliste erst im Endstand wie die anderen
+    // 6 Spiele (Engine liefert sie immer; mitten im Spiel nahm
+    // sie dem Feld Hoehe und zeigte Zwischen-Punkte als Rang).
+    if (ranking && ranking.length && room.status === 'finished')
       html += '<ol class="gameranking" aria-label="Rangliste">' + ranking.map(function (r) {
         return '<li' + (r.rank === 1 ? ' class="rank-gold"' : '') + '><span class="person">' +
           avatarHtml(seatPerson(room, r.seat, r), true) +
@@ -7598,7 +7631,10 @@
     else if (room.status === 'finished')
       html += '<p class="gamewinner">🏁 Spiel beendet.</p>';
     var ranking = room.ranking || st.ranking;
-    if (ranking && ranking.length)
+    // Snapshot 77: Rangliste erst im Endstand wie die anderen
+    // 6 Spiele (Engine liefert sie immer; mitten im Spiel nahm
+    // sie dem Feld Hoehe und zeigte Zwischen-Punkte als Rang).
+    if (ranking && ranking.length && room.status === 'finished')
       html += '<ol class="gameranking" aria-label="Rangliste">' + ranking.map(function (r) {
         return '<li' + (r.rank === 1 ? ' class="rank-gold"' : '') + '><span class="person">' +
           avatarHtml(seatPerson(room, r.seat, r), true) +
@@ -7946,26 +7982,60 @@
     }
     finally { setRoomBusy(false); }
   }
+  // Snapshot 77: Beitritt/Rollenwechsel/Code/Erstellen wie der
+  // Zug (76): Wer waehrend des Sendens per Handy-Zurueck raus
+  // geht (Chat -> Raumliste bzw. Liste -> Shell), wird von der
+  // Antwort nicht ungefragt wieder in den Raum gezogen. Der
+  // Raum bleibt ueber „Letzten Raum wieder öffnen“ erreichbar.
+  function entryStale77(prevRoomId, depthAtStart) {
+    return prevRoomId
+      ? !currentRoom || String(currentRoom.id) !== String(prevRoomId)
+      : backDepth71 < depthAtStart;
+  }
+  function entryStaleMsg77(roomId) {
+    if (roomId) {
+      try { sessionStorage.setItem('flivanto-game-room', String(roomId)); }
+      catch (e) {}
+    }
+    updateReopenBtn();
+    roomMsg('↩ Zurück zur Raumliste – der Raum läuft weiter. ' +
+      '„Letzten Raum wieder öffnen“ bringt dich ins Spiel.');
+  }
   async function joinRoomById(id, mode) {
     if (roomBusy) return;
+    var prevRoom77 = currentRoom && currentRoom.id;
+    var depth77 = backDepth71;
     setRoomBusy(true); roomMsg('Beitreten …');
     try {
       var d = await roomApi('/' + id + '/join', 'POST',
         { mode: mode, replace_ai: false });
+      if (entryStale77(prevRoom77, depth77)) {
+        entryStaleMsg77(d.room && d.room.id); return;
+      }
       setRoom(d);
       roomMsg(mode === 'spectator'
         ? '✓ Als Zuschauer drin: zusehen + Chat. Einen Bot-Platz kannst du unten übernehmen.'
         : d.replaced_ai ? '✓ Du hast einen Bot-Platz übernommen – der Bot ist raus, das Spiel läuft weiter.'
         : '✓ Du bist im Raum. Viel Spaß!');
       $('waitingTitle').scrollIntoView && $('waitingRoom').scrollIntoView({ block: 'start' });
-    } catch (e) { roomError(e, 'Beitreten'); }
+    } catch (e) {
+      if (!entryStale77(prevRoom77, depth77)) roomError(e, 'Beitreten');
+    }
     finally { setRoomBusy(false); }
   }
   // 521: Oeffentliche Raeume – nur echte Server-Liste, kein Code
   // in der Liste, Beitritt als Spieler oder Zuschauer.
   async function loadPublicRooms() {
-    if (roomBusy) { publicRefreshQueued = true; return; }
-    setRoomBusy(true);
+    // Snapshot 77: eigenes Busy (publicBusy77), kein roomBusy -
+    // Liste laden sperrt weder Start noch Zug. Zweiter Refresh
+    // waehrend des Ladens wird danach einmal nachgeholt.
+    if (publicBusy77) { publicRefreshQueued = true; return; }
+    publicBusy77 = true;
+    var refreshBtn77 = $('publicRoomsRefresh');
+    if (refreshBtn77) {
+      refreshBtn77.disabled = true;
+      refreshBtn77.setAttribute('aria-busy', 'true');
+    }
     setText($('publicRoomsHint'), 'Öffentliche Räume werden geladen …');
     try {
       var d = await roomApi('', 'GET');
@@ -8011,7 +8081,16 @@
     } catch (e) {
       setText($('publicRoomsHint'), roomErrorText(e, 'Öffentliche Räume laden'));
       if (!publicRoomsLoaded) setHtml($('publicRooms'), '');
-    } finally { setRoomBusy(false); }
+    } finally {
+      publicBusy77 = false;
+      if (refreshBtn77) {
+        refreshBtn77.disabled = false;
+        refreshBtn77.setAttribute('aria-busy', 'false');
+      }
+      if (publicRefreshQueued) {
+        publicRefreshQueued = false; loadPublicRooms();
+      }
+    }
   }
   $('publicRoomsRefresh').onclick = loadPublicRooms;
   $('roomReopen').onclick = async function () {
@@ -8081,6 +8160,8 @@
   $('roomCreate').onclick = async function () {
     if (!catalogOk) { roomMsg('⚠️ Spiele-Katalog unvollständig – bitte Seite neu laden.'); return; }
     if (roomBusy) return;
+    var prevRoom77 = currentRoom && currentRoom.id;
+    var depth77 = backDepth71;
     setRoomBusy(true); roomMsg('Raum wird erstellt …');
     try {
       var gg = games.find(function (x) { return x.type === $('roomGame').value; });
@@ -8095,14 +8176,25 @@
         ai_fillers: $('roomAi').value === 'fill' ? Math.max(0, Math.min(maxP - 1, (gg ? gg.min : 2) - 1)) : 0,
         ai_strength: aiStrength()
       });
+      if (entryStale77(prevRoom77, depth77)) {
+        entryStaleMsg77(d.room && d.room.id);
+        if (publicRoomsLoaded) loadPublicRooms();
+        return;
+      }
       if ($('roomSpectator').checked && d.room) {
         try {
           d = await roomApi('/' + d.room.id + '/join', 'POST', { mode: 'spectator', replace_ai: false });
         } catch (e2) {
+          if (entryStale77(prevRoom77, depth77)) {
+            entryStaleMsg77(d.room && d.room.id); return;
+          }
           setRoom(d);
           roomMsg('✓ Raum erstellt (Code ' + currentRoom.code + '), aber Zuschauer-Wechsel ging nicht: ' +
             (e2.message || 'Fehler') + ' – du bist gerade Spieler/Host im Raum.');
           return;
+        }
+        if (entryStale77(prevRoom77, depth77)) {
+          entryStaleMsg77(d.room && d.room.id); return;
         }
       }
       setRoom(d);
@@ -8111,7 +8203,9 @@
         ' teilen, dann können andere beitreten' +
         (currentRoom.aiFill ? ' – fehlende Plätze füllt die KI (Bot Tim …, Stärke ' + aiStrength() + ').' : '.'));
       if (publicRoomsLoaded) loadPublicRooms();
-    } catch (e) { roomError(e, 'Raum erstellen'); }
+    } catch (e) {
+      if (!entryStale77(prevRoom77, depth77)) roomError(e, 'Raum erstellen');
+    }
     finally { setRoomBusy(false); }
   };
   $('roomJoin').onclick = async function () {
@@ -8122,16 +8216,23 @@
       $('roomCode').focus(); return;
     }
     $('roomCode').value = code;
+    var prevRoom77 = currentRoom && currentRoom.id;
+    var depth77 = backDepth71;
     setRoomBusy(true); roomMsg('Beitreten …');
     try {
       var mode = $('roomSpectator').checked ? 'spectator' : 'player';
       var d = await roomApi('/join', 'POST', { code: code, mode: mode, replace_ai: false });
+      if (entryStale77(prevRoom77, depth77)) {
+        entryStaleMsg77(d.room && d.room.id); return;
+      }
       setRoom(d);
       roomMsg(mode === 'spectator'
         ? '✓ Als Zuschauer drin: zusehen + Chat. Einen Bot-Platz kannst du unten übernehmen.'
         : d.replaced_ai ? '✓ Du hast einen Bot-Platz übernommen – der Bot ist raus, das Spiel läuft weiter.'
         : '✓ Du bist im Raum. Viel Spaß!');
-    } catch (e) { roomError(e, 'Beitreten'); }
+    } catch (e) {
+      if (!entryStale77(prevRoom77, depth77)) roomError(e, 'Beitreten');
+    }
     finally { setRoomBusy(false); }
   };
   $('roomCode').addEventListener('keydown', function (e) {
@@ -8239,16 +8340,25 @@
   // ehrlich mit neuem Code (alter Raum bleibt beendet).
   var rematchBtn = $('roomRematch');
   if (rematchBtn) rematchBtn.onclick = function () {
-    if (!currentRoom) return;
-    $('roomGame').value = currentRoom.gameType;
+    if (!currentRoom || roomBusy) return;
+    // Snapshot 77: Endstand-Ansicht erst verlassen (nur Ansicht,
+    // Raum ist beendet). Vorher blieben Formular + Erstellen-
+    // Knopf per playing-room-CSS versteckt und der Hinweis
+    // zeigte auf einen Knopf, den man nicht sehen konnte.
+    var old77 = { gameType: currentRoom.gameType,
+      maxPlayers: currentRoom.maxPlayers,
+      visibility: currentRoom.visibility, title: currentRoom.title,
+      aiFill: currentRoom.aiFill, aiStrength: currentRoom.aiStrength };
+    clearRoom();
+    $('roomGame').value = old77.gameType;
     fillRoomMax();
-    $('roomMax').value = String(Math.min(Number($('roomMax').max || currentRoom.maxPlayers),
-      currentRoom.maxPlayers));
+    $('roomMax').value = String(Math.min(Number($('roomMax').max || old77.maxPlayers),
+      old77.maxPlayers));
     if (!$('roomMax').value) $('roomMax').selectedIndex = $('roomMax').options.length - 1;
-    $('roomVisibility').value = currentRoom.visibility === 'public' ? 'public' : 'code';
-    $('roomTitle').value = currentRoom.title || '';
-    $('roomAi').value = currentRoom.aiFill ? 'fill' : 'off';
-    $('roomAiStrength').value = currentRoom.aiStrength === 'leicht' ? 'leicht' : 'normal';
+    $('roomVisibility').value = old77.visibility === 'public' ? 'public' : 'code';
+    $('roomTitle').value = old77.title || '';
+    $('roomAi').value = old77.aiFill ? 'fill' : 'off';
+    $('roomAiStrength').value = old77.aiStrength === 'leicht' ? 'leicht' : 'normal';
     roomMsg('🔁 Revanche vorbereitet: Einstellungen übernommen – „Raum erstellen“ tippen, ' +
       'dann den neuen Code teilen. Der alte Raum bleibt beendet.');
     var panel = $('roomPanel');
@@ -8837,11 +8947,17 @@
     var el = $('liveStatus'), btn = $('refreshLive');
     btn.disabled = true;
     btn.setAttribute('aria-busy', 'true');
-    var c = new AbortController(), t = setTimeout(function () { c.abort(); }, 6000);
+    // Snapshot 77: wie roomApi - alte WebViews ohne
+    // AbortController warfen hier vor dem try, Knopf blieb
+    // fuer immer deaktiviert und liveInFlight haengte.
+    var c = typeof AbortController !== 'undefined'
+      ? new AbortController() : null;
+    var t = c ? setTimeout(function () { c.abort(); }, 6000) : null;
     try {
       var r = await fetch('/api/live', {
         credentials: 'same-origin', cache: 'no-store',
-        headers: { 'x-flivanto-csrf': '1' }, signal: c.signal
+        headers: { 'x-flivanto-csrf': '1' },
+        signal: c ? c.signal : undefined
       });
       var d = {}; try { d = await r.json(); } catch (e) {}
       if (!r.ok || d.ok === false || !Array.isArray(d.live)) throw new Error('unvollständig');
