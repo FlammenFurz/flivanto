@@ -430,7 +430,7 @@ nav .ico img{width:24px;height:24px;border:0;border-radius:50%;
 <div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" aria-hidden="true"><div class="card"><h2 id="sheetTitle"></h2><div id="sheetBody"></div>
 <div class="actions"><button type="button" class="primary" id="sheetClose">Schließen</button></div></div></div>
 <script>
-const VERSION='2026.12.31-63';
+const VERSION='2026.12.31-64';
 const $=s=>document.querySelector(s);
 async function api(path,body){
  // Snapshot 47 (151): nie endlos haengen (Formular bliebe fuer immer
@@ -525,9 +525,19 @@ function paintAvatar(el,user,url,fallback){
  if(!url){el.textContent=letter;return}
  const img=document.createElement('img');
  img.alt='';img.src=url;
- img.onerror=()=>{el.textContent=letter};
+ /* 68 (2204): Ein spaeter Fehler eines alten Bildes darf ein
+    inzwischen neu gesetztes Profilbild nicht wieder loeschen. */
+ img.onerror=()=>{if(img.parentNode===el)el.textContent=letter};
  el.appendChild(img)}
 function setShellUser(user,profile){
+ /* 68 (2209): Kontowechsel ohne neue Bild-Quelle (Profil-Pruefung
+    fehlgeschlagen, „Trotzdem weiter“) darf nie das Profilbild des
+    vorherigen Kontos stehen lassen. */
+ if(user&&shellUser&&((user.id!=null&&shellUser.id!=null)
+   ?String(user.id)!==String(shellUser.id)
+   :user.username!==shellUser.username)
+  &&!(profile&&'avatar_url' in profile)
+  &&!('avatar_url' in user))shellAvatarUrl=null;
  if(user)shellUser=user;
  if(profile&&'avatar_url' in profile)
   shellAvatarUrl=safeAvatarUrl(profile.avatar_url);
@@ -549,12 +559,21 @@ function setShellUser(user,profile){
   '#nav button[data-nav="profil"] .ico'),u,shellAvatarUrl,'👤')}
 let datingMenuLoading=false;
 async function refreshDatingMenu(){if(!currentUser||datingMenuLoading)return;
+ /* 68 (2209): Antwort gehoert zu dem Konto, das sie angefragt hat.
+    Endet die Sitzung (oder meldet sich ein anderes Konto an),
+    waehrend die Profil-Anfrage laeuft, schrieb die alte Antwort
+    sonst Profilbild/Dating des alten Kontos ins Menue zurueck.
+    Veraltete Antwort verwerfen und fuer das neue Konto neu laden. */
+ const who=currentUser;let stale=false;
  datingMenuLoading=true;
  try{const d=await api('/api/me/profile');
+  if(currentUser!==who){stale=true;return}
   setShellUser(currentUser,d.profile||null);
   setDatingMenu(!!(d.profile&&d.profile.dating_profile_created))}
- catch(e){/* letzter bekannter Stand bleibt stehen */}
- finally{datingMenuLoading=false}}
+ catch(e){if(currentUser!==who)stale=true
+  /* sonst: letzter bekannter Stand bleibt stehen */}
+ finally{datingMenuLoading=false;
+  if(stale&&currentUser)refreshDatingMenu()}}
 function focusAppStart(){const a=document.activeElement;
  if(a&&a!==document.body&&!$('#gate').contains(a)
   &&!$('#authAnim').contains(a))return;
@@ -618,7 +637,10 @@ $('#fReg').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);
   showForm('login',false);$('#fLogin [name=login]').value=email;
   $('#msg').textContent='Fast geschafft! Bitte bestätige den Link in deiner E-Mail – dann kommst du direkt in die App.';
   $('#msg').focus({preventScroll:true});
- }catch(err){e.target.querySelector('[name=human]').checked=false;$('#msg').textContent=err.message}finally{busy(e.target,false)}};
+ }catch(err){e.target.querySelector('[name=human]').checked=false;$('#msg').textContent=err.message;
+  /* 68 (2202): busy() sperrt den fokussierten Knopf -> Fokus faellt
+     auf body. Fehler-Meldung fokussieren statt Fokus zu verlieren. */
+  $('#msg').focus({preventScroll:true})}finally{busy(e.target,false)}};
 $('#fLogin').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);busy(e.target,true);
  $('#msg').textContent='Anmelden …';
  try{const d=await api('/api/login',{login:String(f.get('login')||'').trim(),
@@ -626,7 +648,8 @@ $('#fLogin').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target
   e.target.querySelector('[name=password]').value='';
   // Erst jetzt eingeloggt: nur Ladebalken, dann Willkommensnachricht.
   await boot(true,d&&d.user?d.user:null);
- }catch(err){e.target.querySelector('[name=password]').value='';e.target.querySelector('[name=human]').checked=false;$('#msg').textContent=err.message}finally{busy(e.target,false)}};
+ }catch(err){e.target.querySelector('[name=password]').value='';e.target.querySelector('[name=human]').checked=false;$('#msg').textContent=err.message;
+  $('#msg').focus({preventScroll:true})}finally{busy(e.target,false)}};
 // Passwort vergessen / Bestaetigung erneut: E-Mail aus dem Login-Feld.
 async function mailHelp(path,okText){
  // Snapshot 52 (KI9): Auch Passwort-/Bestaetigungs-Mail nur mit
@@ -638,10 +661,12 @@ async function mailHelp(path,okText){
   human.focus({preventScroll:true});return}
  const email=$('#fLogin [name=login]').value.trim();
  if(!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)){
-  $('#msg').textContent='Bitte trage oben deine E-Mail-Adresse ein und tippe dann erneut.';return}
+  $('#msg').textContent='Bitte trage oben deine E-Mail-Adresse ein und tippe dann erneut.';
+  $('#fLogin [name=login]').focus({preventScroll:true});return}
  busy($('#fLogin'),true);
- try{const d=await api(path,{email,human:true});$('#msg').textContent=d.message||okText}
- catch(err){$('#msg').textContent=err.message}
+ try{const d=await api(path,{email,human:true});$('#msg').textContent=d.message||okText;
+  $('#msg').focus({preventScroll:true})}
+ catch(err){$('#msg').textContent=err.message;$('#msg').focus({preventScroll:true})}
  finally{human.checked=false;busy($('#fLogin'),false)}}
 $('#bForgot').onclick=()=>mailHelp('/api/password-reset/request',
  'Wenn ein Konto existiert, wurde ein Link zum Zurücksetzen gesendet.');
@@ -753,6 +778,9 @@ async function boot(afterLogin,loginUser){
     bootRunning=false;currentUser=null;authAnim.stop();showForm('login',false);
     if(e.code!==401)
      $('#msg').textContent='Gerade keine Verbindung. Bitte erneut versuchen.';
+    /* 68 (2201): Fokus stand auf body (Gate war inert) – wie beim
+       Session-Ende auf den Anmeldung-Knopf, kein Keyboard-Popup. */
+    $('#bLogin').focus({preventScroll:true});
     return;
    }
   }
@@ -795,7 +823,8 @@ async function boot(afterLogin,loginUser){
   }));
   bootRunning=false;
   if(authLost||!user){currentUser=null;authAnim.stop();showForm('login',false);
-   $('#msg').textContent='Bitte melde dich erneut an.';return}
+   $('#msg').textContent='Bitte melde dich erneut an.';
+   $('#bLogin').focus({preventScroll:true});return}
   let finishing=false;
   const finish=async()=>{
    if(finishing)return;finishing=true;
@@ -813,7 +842,11 @@ async function boot(afterLogin,loginUser){
       neuen Verwarnung/Sperre (die hat Vorrang, Onboarding
       kommt dann beim naechsten Start, nichts wird markiert). */
    if(!(unseenWarning||suspended)&&openNewsAfterBoot())return;
-   if(unseenWarning||suspended)pendingNews=false; /* Verwarnung hat Vorrang */
+   if(unseenWarning||suspended){pendingNews=false; /* Verwarnung hat Vorrang */
+    /* 68 (2205): #news-Anker mit abraeumen, sonst oeffnet ein
+       spaeteres Neuladen ueberraschend die News statt der App. */
+    if(location.hash==='#news')try{history.replaceState(null,'',
+     location.pathname+location.search)}catch(e){}}
    if(!(unseenWarning||suspended)&&maybeShowOnboarding(user))return;
    focusAppStart()};
   if(errors&&!suspended){
@@ -837,7 +870,8 @@ async function boot(afterLogin,loginUser){
     focusAppStart()};
    $('#bootRetry').onclick=()=>boot(true,user);
   }else{currentUser=null;authAnim.stop();showForm('login',false);
-   $('#msg').textContent='Gerade keine Verbindung. Bitte erneut versuchen.'}
+   $('#msg').textContent='Gerade keine Verbindung. Bitte erneut versuchen.';
+   $('#bLogin').focus({preventScroll:true})}
  }
 }
 boot(false,null);
@@ -902,6 +936,16 @@ function navLoad(src){frameBarStart();$('#frame').src=src}
    den Mini-Player NICHT; erst Anschauen/Starten stoppt ihn. */
 let ytLiveActive=false;
 function go(src){if(!ytMiniIsLiveSrc(src))ytLiveActive=false;setImmersive(false);
+ /* 68 (2203): Navigation aus Menue/Sheet schliesst das Overlay, in
+    dem der Fokus stand – er fiel auf body (Tastatur/Screenreader
+    verloren die Stelle). Danach steht der Fokus auf dem aktiven
+    Reiter (Unterseite ohne Reiter: Menue-Knopf). Navigation aus
+    dem Bereich selbst (postMessage) stiehlt keinen Fokus. */
+ const overlayFocus=$('#drawer').contains(document.activeElement)
+  ||$('#sheet').contains(document.activeElement);
+ const restoreFocus=()=>{if(!overlayFocus)return;
+  const b=document.querySelector('#nav button.on')||$('#menuBtn');
+  if(b)b.focus({preventScroll:true})};
  /* 65: Echte Navigation schliesst ein offenes Sheet (z. B. News),
     statt den neuen Bereich unsichtbar dahinter zu laden. */
  closeSheet();closeDrawer(false);
@@ -919,14 +963,14 @@ function go(src){if(!ytMiniIsLiveSrc(src))ytLiveActive=false;setImmersive(false)
   // Gleiche Seite: nur Anker wechseln, kein Neuladen (Live/Chat bleibt).
   // Ziel ohne Anker, aktuell mit Anker (z. B. Videochat/Raum): leerer
   // Anker wuerde die alte Ansicht stehen lassen -> ehrlich neu laden.
-  if(cur.hash&&!target.hash){navLoad(src);return}
+  if(cur.hash&&!target.hash){navLoad(src);restoreFocus();return}
   if(cur.hash!==target.hash){try{f.contentWindow.location.hash=target.hash}catch(e){navLoad(src)}}
   else if(/^feed\//.test(src)){
    /* 1210: Home erneut antippen = oben + echter Stand frisch,
       statt gar nichts zu tun. */
    try{f.contentWindow.postMessage('flivanto:refresh-home',location.origin)}catch(e){}}
-  return}
- navLoad(src);}
+  restoreFocus();return}
+ navLoad(src);restoreFocus();}
 function syncNavFromFrame(){
  try{const u=new URL($('#frame').contentWindow.location.href);
   /* 66 (2003): Bereich auch erkennen, wenn die App unter einem
@@ -1208,7 +1252,16 @@ async function openMod(){
     (unseen.length?`<p>⚠️ Neue Verwarnung: ${esc(unseen[0].category)}. Rechtsextreme und pornografische Sachen sind verboten. Bei 3 Verwarnungen gibt es eine Sperre (1 Tag bis dauerhaft).</p>`:'')+
     `<p style="opacity:.8">Einspruch: kurz begründen, ein Admin prüft.</p><input id="appealText" placeholder="Einspruch …"><div class="actions"><button class="ghost" id="appealBtn">Einspruch senden</button></div>`);
    api('/api/me/moderation/ack',{}).catch(()=>{});
-   $('#appealBtn').onclick=async()=>{try{const r=await api('/api/me/moderation/appeal',{text:$('#appealText').value});alert(r.message||'Gesendet.')}catch(e){alert(e.message)}};
+   /* 68 (2209): Einspruch nicht leer und nicht doppelt senden
+      (Doppel-Tipp schickte denselben Einspruch zweimal). */
+   $('#appealBtn').onclick=async e=>{const b=e.currentTarget;
+    if(b.disabled)return;
+    const input=$('#appealText'),text=input.value.trim();
+    if(!text){alert('Bitte kurz begründen.');input.focus();return}
+    b.disabled=true;
+    try{const r=await api('/api/me/moderation/appeal',{text});
+     if(input.isConnected)input.value='';alert(r.message||'Gesendet.')}
+    catch(err){alert(err.message)}finally{b.disabled=false}};
  }catch(e){if(!sheetStale(seq))sheet('⚠️ Konto-Status','<p>'+esc(e.message)+'</p>')}
  finally{modLoading=false}}
 $('#mMod').onclick=()=>goSection('mod');
@@ -1257,6 +1310,10 @@ async function checkUpdate(){
 // Snapshot 41: News-Feed mit echten Updates, neueste zuerst.
 // Snapshot 45: Aufgaben 51-100, fuenf KIs.
 const NEWS=[
+ {date:'31.12.2026',version:'2026.12.31-64',title:'Aufgaben 2201–2300, alle 8 Spiele fehlerfrei, kein neues Spiel',
+  removed:['Kein neues Spiel – weiter genau 8 Spiele, erst laufen alle fehlerfrei','Warteraum-Knöpfe und Listen bleiben im laufenden Spiel nicht mehr über dem Spielfeld','Fake-Erfolge bei Folgen, Blockieren, Shop und Admin entfernt'],
+  added:['Spielfeld passt genau aufs Handy, auch Kniffel-Blatt ohne seitwärts Wischen','Gast ohne Kamera kann im Live jetzt trotzdem mitspielen','Block gilt jetzt auch im Live: Blockierte fliegen aus dem Raum'],
+  fixed:['Alle 8 Spiele komplett durchgespielt: Mensch, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory, Quiz – Bot Tim/Lisa normal, Spieler kann Bot-Platz übernehmen, kein Flackern und kein Bildschirm-Scrollen beim Ziehen','Quiz hängt in der letzten Runde nicht mehr, Kniffel-Punkte gehen beim Gehen nicht verloren','Live: 71 Geschenke nur im Live, keine Doppelabbuchung, Gäste bis 20, Filter nur Symbole, YouTube stoppt bei Live','YouTube bleibt in Flivanto, läuft beim Reiterwechsel weiter ohne Doppelton, Merken und Suche ehrlich','Chat/Dating: Block gilt beidseitig, Dating nur mit eigenem Profil und Stadt, Koordinaten nie gezeigt, Bilder ohne Standort-Daten','Profil/Wallet: Erfolg nur mit echtem Server-Echo, Guthaben wird nie gesenkt, Echtgeld ehrlich aus','Backend/Moderation: Hass, Gewaltaufrufe und Anbahnung erkannt, Doku, Nachrichten und Hardtekk frei, CSAM sofort permanent, Haupt-Admin nie gesperrt','Nur Ich bin kein Roboter, keine Beispiel-Videos, kein Upload']},
  {date:'31.12.2026',version:'2026.12.31-63',title:'Aufgaben 2101–2200, alle 8 Spiele fehlerfrei, kein neues Spiel',
   removed:['Kein neues Spiel – weiter genau 8 Spiele, erst laufen alle fehlerfrei','Flackern und Bildschirm-Scrollen beim Ziehen von Figuren, Karten und Steinen entfernt','Fake-Zustände in Chat/Dating und alte unsichere Texte in Live, Dating und Wallet-Verlauf entfernt'],
   added:['Spielfeld genau angepasst, 3D/2D von oben bei allen Spielen, jeder eigener Würfel in Spielerfarbe','Live-Bereiche zeigen aktiv auch für Screenreader, Gäste-Buttons bleiben sicher gesperrt'],
