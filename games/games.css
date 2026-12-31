@@ -426,3 +426,56 @@ body{padding-top:calc(18px + env(safe-area-inset-top))}
  100%{transform:var(--dice-end,rotateX(720deg) rotateY(720deg)) translateY(0)}}
 @media(max-width:430px){.avatar{width:32px;height:32px}.avatar.sm{width:24px;height:24px}}
 @media print{.avatar{border-color:#999}}
+
+/* Snapshot 54 (KI3, 821-830): echtes Muehle-Brett, Ziehen,
+   Zug-Banner, 3D-Presets, Karten-Faecher, Podium */
+.boardpresets{display:inline-flex;flex-wrap:wrap;gap:6px}
+.board3d{box-shadow:0 18px 0 -6px #1a0b38,0 26px 28px #000c;border-radius:18px}
+.mill-board{position:relative;aspect-ratio:1;max-width:460px;margin:0 auto;
+ background:linear-gradient(140deg,#3a1c5e,#170a36);border:3px solid #ffffff44;border-radius:18px}
+.mill-board svg{position:absolute;inset:0;width:100%;height:100%}
+.mill-board line{stroke:#e8dcc8;stroke-width:1.1;opacity:.85}
+.mill-point{position:absolute;width:11%;aspect-ratio:1;transform:translate(-50%,-50%) translateZ(18px);
+ border:2px solid #ffffff88;border-radius:50%;background:#2b0640;color:#fff;
+ font-size:clamp(15px,4.6vw,24px);cursor:pointer;font-family:inherit;padding:0;line-height:1;
+ box-shadow:0 6px 8px #0009,inset 0 -4px 6px #0006}
+.mill-point small{position:absolute;right:1px;bottom:0;font-size:8px;opacity:.65}
+.mill-point.empty{color:#b9b3d9;background:#ffffff14}
+.mill-point.piece-w{background:radial-gradient(circle at 35% 30%,#fff,#cfc8ff);color:#fff}
+.mill-point.piece-b{background:radial-gradient(circle at 35% 30%,#4a4468,#0d0a1f);color:#14101f}
+.mill-point.selected{outline:3px solid #2ee66b;outline-offset:2px}
+.mill-point:disabled{cursor:default;opacity:1}
+.board-cell.last-move,.mill-point.last-move{outline:3px solid #ffd60a;outline-offset:-3px}
+.board-cell.dragging,.mill-point.dragging{z-index:6;box-shadow:0 16px 22px #000b;cursor:grabbing}
+.board-cell.capture-pop{animation:capturePop .55s ease}
+@keyframes capturePop{35%{transform:translateZ(46px) scale(1.35) rotate(-8deg)}}
+.board-cell.mark-in{animation:markIn .45s ease}
+@keyframes markIn{from{opacity:0;transform:translateZ(30px) scale(1.8) rotate(-14deg)}}
+.board-cell.col-hover{filter:brightness(1.35)}
+.board-cell.col-landing{outline:3px dashed #2ee66b;outline-offset:-3px}
+.board-cell.disc-r,.board-cell.disc-y{animation:discDrop2 .5s ease}
+@keyframes discDrop2{from{transform:translateY(calc(var(--drop,1)*-105%))}to{transform:translateY(0)}}
+.ludo-cell.lane{border:1px solid #ffffff66}
+.turnbanner{display:flex;align-items:center;gap:8px;margin:2px 0 6px;padding:8px 12px;
+ background:#ffffff12;border:1px solid #ffffff2a;border-radius:999px;font-size:14px}
+.turnbanner.mine{background:#2ee66b26;border-color:#2ee66b88;font-weight:700}
+.thinkdots i{font-style:normal;animation:thinkBlink 1s infinite}
+.thinkdots i:nth-child(2){animation-delay:.2s}.thinkdots i:nth-child(3){animation-delay:.4s}
+@keyframes thinkBlink{0%,100%{opacity:.25}50%{opacity:1}}
+.hand-card{transform:rotate(var(--fan,0deg)) translateZ(18px);transform-origin:50% 120%}
+.hand-card:not(:disabled):hover,.hand-card:not(:disabled):focus-visible{
+ transform:rotate(0deg) translateZ(34px) translateY(-10px)}
+.quickrow{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}
+.quickrow .detailbtn{min-height:40px;padding:7px 11px}
+.chatmsg.mine{background:#2ee66b1c;border-radius:10px;padding:4px 6px}
+.winner-pop{animation:winnerPop .7s ease;align-items:center;gap:8px;font-size:17px}
+.winner-pop .trophy{font-size:34px;display:inline-block;animation:trophyBounce 1s ease infinite alternate}
+@keyframes winnerPop{from{opacity:0;transform:scale(.8) translateY(14px)}}
+@keyframes trophyBounce{from{transform:translateY(0) rotate(-6deg)}to{transform:translateY(-8px) rotate(6deg)}}
+.gameranking li.rank-gold{background:#ffd60a26;border:1px solid #ffd60a88;border-radius:10px;padding:4px 8px}
+@media(max-width:430px){.turnbanner{border-radius:16px}.mill-point{width:12.5%}}
+@media(prefers-reduced-motion:reduce){
+ .board-cell.capture-pop,.board-cell.mark-in,.board-cell.disc-r,.board-cell.disc-y,
+ .winner-pop,.winner-pop .trophy,.thinkdots i{animation:none}
+ .hand-card{transform:none}}
+@media print{.quickrow,.turnbanner{display:none!important}}

@@ -1,3 +1,15 @@
+// Snapshot 54 (KI3): Aufgaben 821-830 Spiele-Raum + 3D-Brett.
+// 821 echtes Muehle-Brett (24 Punkte in Server-Reihenfolge statt
+// 6er-Raster), 822 Schach/Dame Figuren ziehen + letzter Zug +
+// Schlagen-Pop + Koordinaten, 823 Vier-gewinnt-Spaltenvorschau +
+// Tic-Tac-Toe-Zeichen-Animation, 824 Ludo Farb-Basen/Zielgeraden
+// + Schritt-/Schlagen-Flug, 825 eigener Wurf rollt sofort sichtbar
+// (Ergebnis weiter vom Server) + Zug-Banner Bot wuerfelt/zieht
+// selbst, 826 3D-Presets/Pinch/Doppeltipp + Brett-Tiefe, 827 Karten
+// hochziehen zum Legen + Faecher, 828 Chat-Schnellnachrichten +
+// eigene Nachricht markiert, 829 Selbsttest aller 57 (Katalog/
+// Regeln/Raum-Auswahl, ehrlich nur auf diesem Geraet), 830
+// Gewinner-Podium + Mobil/reduced-motion.
 // Snapshot 53 (KI4): Aufgaben 731-740 Spiele/3D-Bretter.
 // Profilbilder (avatar_url, nur eigener /api/media/-Pfad) bei
 // Spielern/Zuschauern/Rangliste/Gewinner/Chat/Host; Bots immer
@@ -124,7 +136,7 @@
     kniffel: 'Würfel behalten geht im Live: Nach dem ersten Wurf Würfel antippen („✓ behalten“), dann wieder „Würfeln“ – nur die nicht behaltenen Würfel rollen neu. Maximal 3 Würfe, dann Kategorie wählen.',
     chess: 'Vorschau unten = Startaufstellung. Im Live tippst du erst die Figur, dann das Zielfeld. Vereinfachte Regeln: keine Rochade, keine Schach-Ansage.',
     checkers: 'Vorschau unten = Startaufstellung (Weiß unten). Im Live: Stein antippen, dann Zielfeld. Schlagen = über den Gegnerstein springen, danach darfst du nochmal.',
-    mill: 'Vorschau unten = echter Mühle-Plan mit allen 24 Punkten. Im Live wird das Brett aktuell als Raster gezeigt – die Punkte liegen dort in derselben Reihenfolge wie auf dem Plan.',
+    mill: 'Vorschau unten = echter Mühle-Plan mit allen 24 Punkten. Im Raum ohne Live ist das Brett genauso aufgebaut: drei Quadrate, Punkte antippen oder Stein ziehen.',
     billiard: 'Steuerung im Live: drei Stoß-Knöpfe (links/gerade/rechts), keine freie Ziel-Linie und keine Animation. Die Vorschau zeigt nur, wie der Tisch aussieht.',
     bowling: 'Steuerung im Live: drei Wurf-Knöpfe (links/mitte/rechts), keine freie Steuerung und keine Animation. Die Vorschau zeigt nur die Pins.',
     darts: 'Steuerung im Live: drei Wurf-Knöpfe (links/mitte/rechts) mit Streuung – Mitte ist nicht immer 50. Keine freie Zielwahl, keine Animation.',
@@ -1249,7 +1261,8 @@
         });
         if (member) who = { name: m.name, avatar_url: member.avatar_url };
       }
-      return '<p class="chatmsg' + (m.is_system ? ' system' : '') + '">' +
+      return '<p class="chatmsg' + (m.is_system ? ' system' : '') +
+        (roomMeId != null && m.user_id === roomMeId ? ' mine' : '') + '">' +
         avatarHtml(who, true) + '<span><strong>' + esc(displayName(m)) +
         (m.role === 'spectator' ? ' 👁' : '') + ':</strong> ' + esc(m.text) + time + '</span></p>';
     }).join('') || '<p class="chatmsg system">Noch keine Nachrichten. Schreib die erste!</p>';
@@ -1315,7 +1328,7 @@
       seatHtml += '<li class="freeseat"><span>○ Freier Platz – Code teilen oder Bot hinzufügen</span></li>';
     $('playerList').innerHTML = seatHtml || '<li>Noch keine Spieler im Raum.</li>';
     $('spectatorList').innerHTML = spectators.map(function (p) {
-      return '<li><span class="person">' + avatarHtml(p) + '<span>' +
+      return '<li' + (r.rank === 1 ? ' class="rank-gold"' : '') + '><span class="person">' + avatarHtml(p) + '<span>' +
         esc(displayName(p)) + ' 👁 Zuschauer' +
         (p.id === roomMeId ? ' (du)' : '') + '</span></span></li>';
     }).join('') || '<li>Noch keine Zuschauer.</li>';
@@ -1407,7 +1420,12 @@
       '<label>Neigung <input type="range" min="0" max="62" step="1" value="' + boardView.tilt + '" data-board="tilt" data-focus-key="board-tilt" aria-label="Brett-Neigung"></label>' +
       '<label>Drehen <input type="range" min="-70" max="70" step="1" value="' + boardView.spin + '" data-board="spin" data-focus-key="board-spin" aria-label="Brett drehen"></label>' +
       '<label>Zoom <input type="range" min="70" max="140" step="5" value="' + Math.round(boardView.zoom * 100) + '" data-board="zoom" data-focus-key="board-zoom" aria-label="Brett-Zoom"></label>' +
-      '<button type="button" class="detailbtn" data-board-reset="1" data-focus-key="board-reset">Ansicht zurück</button></div>';
+      '<button type="button" class="detailbtn" data-board-reset="1" data-focus-key="board-reset">Ansicht zurück</button>' +
+      '<span class="boardpresets" role="group" aria-label="3D-Ansicht-Vorlagen">' +
+      '<button type="button" class="detailbtn" data-board-preset="0,0,1" data-focus-key="board-top">⬆ Von oben</button>' +
+      '<button type="button" class="detailbtn" data-board-preset="34,0,1" data-focus-key="board-iso">🧊 Schräg 3D</button>' +
+      '<button type="button" class="detailbtn" data-board-preset="55,-25,1.05" data-focus-key="board-side">↗ Von der Seite</button></span>' +
+      '<span>Zwei Finger = zoomen, Doppeltipp aufs Brett = Ansicht zurück</span></div>';
   }
   function boardWrap(inner, label) {
     return boardControls(label) +
@@ -1477,14 +1495,28 @@
     return path[abs];
   }
   function ludoBoard(room, st, canMoveTokens) {
-    var cells = '', pathSet = {}, i, x, y;
+    var cells = '', pathSet = {}, laneSet = {}, i, x, y, pi2, pos2;
     for (i = 0; i < 40; i++) { var xy = ludoXY(0, i, 0); pathSet[xy[0] + ',' + xy[1]] = i; }
+    // 824: Zielgerade + Startfeld in der Farbe des Spielers.
+    for (pi2 = 0; pi2 < 4; pi2++) for (pos2 = 40; pos2 <= 43; pos2++) {
+      var lxy = ludoXY(pi2, pos2, 0); laneSet[lxy[0] + ',' + lxy[1]] = pi2;
+    }
     for (y = 0; y < 11; y++) for (x = 0; x < 11; x++) {
-      var cls = 'ludo-cell';
-      if (pathSet[x + ',' + y] != null) cls += ' track' + ([0, 10, 20, 30].indexOf(pathSet[x + ',' + y]) >= 0 ? ' start' : '');
+      var cls = 'ludo-cell', style = '';
+      if (pathSet[x + ',' + y] != null) {
+        cls += ' track';
+        var startPi = [0, 10, 20, 30].indexOf(pathSet[x + ',' + y]);
+        if (startPi >= 0) { cls += ' start'; style = 'background:' + PLAYER_COLORS[startPi]; }
+      }
+      if (laneSet[x + ',' + y] != null) {
+        cls += ' lane'; style = 'background:' + PLAYER_COLORS[laneSet[x + ',' + y]] + '88';
+      }
       if (x === 5 && y === 5) cls += ' home';
-      if ((x < 3 && y < 3) || (x > 7 && y < 3) || (x > 7 && y > 7) || (x < 3 && y > 7)) cls += ' base';
-      cells += '<span class="' + cls + '">' + (x === 5 && y === 5 ? '🏠' : '') + '</span>';
+      var basePi = (x < 3 && y < 3) ? 0 : (x > 7 && y < 3) ? 1 :
+        (x > 7 && y > 7) ? 2 : (x < 3 && y > 7) ? 3 : -1;
+      if (basePi >= 0) { cls += ' base'; style = 'background:' + PLAYER_COLORS[basePi] + '55'; }
+      cells += '<span class="' + cls + '"' + (style ? ' style="' + style + '"' : '') +
+        '>' + (x === 5 && y === 5 ? '🏠' : '') + '</span>';
     }
     var tokens = '', occupied = {};
     (st.players || []).forEach(function (p, pi) {
@@ -1523,6 +1555,57 @@
   }
   var CHESS_GLYPH = { K: '♚', Q: '♛', R: '♜', B: '♝', N: '♞', P: '♟' };
   var prevBoardKey = '', prevHandKey = '';
+  // 822: Letzter Zug aus dem echten Stand-Wechsel (Diff zum vorigen
+  // Server-Stand), keine erfundene Zug-Historie.
+  function boardDiff(room, t, board) {
+    var key = room.id + ':' + t + ':' + board.join('|');
+    var sameRoom = prevBoardKey.indexOf(room.id + ':' + t + ':') === 0;
+    var prev = sameRoom ? prevBoardKey.split(':').slice(2).join(':').split('|') : [];
+    var changed = [];
+    if (sameRoom && prevBoardKey !== key)
+      board.forEach(function (v, i) { if (String(prev[i] || '') !== String(v || '')) changed.push(i); });
+    prevBoardKey = key;
+    return { changed: changed, prev: prev, fresh: sameRoom && prevBoardKey === key && changed.length > 0 };
+  }
+  // 821: Echtes Muehle-Brett: drei Quadrate + Verbindungslinien,
+  // 24 Punkte in exakt der Server-Reihenfolge (wie millPlan).
+  var MILL_PTS = [[10,10],[100,10],[190,10],[40,40],[100,40],[160,40],[70,70],[100,70],[130,70],
+    [10,100],[40,100],[70,100],[130,100],[160,100],[190,100],[70,130],[100,130],[130,130],
+    [40,160],[100,160],[160,160],[10,190],[100,190],[190,190]];
+  var MILL_LINES = [[0,2],[3,5],[6,8],[9,11],[12,14],[15,17],[18,20],[21,23],
+    [0,21],[3,18],[6,15],[1,7],[16,22],[8,17],[5,20],[2,23]];
+  function millBoard(room, st, actions) {
+    var board = st.board || [];
+    if (!Array.isArray(board) || board.length !== 24) return '';
+    var canTap = actions.some(function (a) { return ['move', 'remove'].indexOf(a.id) >= 0; });
+    var diff = boardDiff(room, 'mill', board);
+    var myIdx = (st.players || []).findIndex(function (p) { return p.seat === room.mySeat; });
+    var myColor = myIdx === 0 ? 'w' : 'b';
+    var lines = MILL_LINES.map(function (l) {
+      return '<line x1="' + MILL_PTS[l[0]][0] / 2 + '" y1="' + MILL_PTS[l[0]][1] / 2 +
+        '" x2="' + MILL_PTS[l[1]][0] / 2 + '" y2="' + MILL_PTS[l[1]][1] / 2 + '"/>';
+    }).join('');
+    var pts = board.map(function (v, i) {
+      var cls = 'mill-point' + (v ? (v === 'w' ? ' piece-w' : ' piece-b') : ' empty') +
+        (selectedCell === i ? ' selected' : '') +
+        (diff.changed.indexOf(i) >= 0 ? ' last-move' : '');
+      var own = canTap && v === myColor && st.phase !== 'remove' && st.phase !== 'place';
+      return '<button type="button" class="' + cls + '" data-cell="' + i +
+        '" data-focus-key="cell-' + i + '"' + (own ? ' data-draggable="1"' : '') +
+        ' style="left:' + MILL_PTS[i][0] / 2 + '%;top:' + MILL_PTS[i][1] / 2 + '%"' +
+        (canTap ? '' : ' disabled') + ' aria-label="Mühle-Punkt ' + (i + 1) +
+        (v ? ': ' + (v === 'w' ? 'weißer' : 'schwarzer') + ' Stein' : ' frei') + '">' +
+        (v ? '●' : '·') + '<small>' + (i + 1) + '</small></button>';
+    }).join('');
+    var hint = !canTap ? '' : st.phase === 'place'
+      ? 'Freien Punkt antippen zum Setzen (ein Tipp genügt).'
+      : st.phase === 'remove' ? '◎ Mühle! Gegnerstein antippen zum Entfernen.'
+      : selectedCell == null ? 'Eigenen Stein antippen oder ziehen, dann Zielpunkt.'
+      : 'Stein auf Punkt ' + (selectedCell + 1) + ' gewählt – jetzt Zielpunkt antippen.';
+    return '<div class="mill-board"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">' +
+      lines + '</svg>' + pts + '</div>' +
+      (hint ? '<p class="roomhint">' + hint + '</p>' : '');
+  }
   function gridBoard(room, st, actions) {
     var t = room.gameType, board = st.board, cols = 8;
     if (t === 'tictactoe') cols = 3;
@@ -1540,13 +1623,13 @@
     }
     if (!Array.isArray(board) || !board.length) return '';
     var canTap = actions.some(function (a) { return ['move', 'flip', 'remove'].indexOf(a.id) >= 0; });
-    // Fall-Animation nur fuer den wirklich neuen Stein, nicht
-    // bei jedem 3-s-Poll fuer alle Steine neu.
-    var boardKey = room.id + ':' + t + ':' + board.join('|');
-    var boardChanged = prevBoardKey.indexOf(room.id + ':' + t + ':') === 0 &&
-      prevBoardKey !== boardKey;
-    var prevCells = prevBoardKey.split(':').slice(2).join(':').split('|');
-    prevBoardKey = boardKey;
+    // Fall-/Zug-Animation nur fuer den wirklich neuen Stein, nicht
+    // bei jedem 3-s-Poll fuer alle Steine neu (822/823).
+    var diff = boardDiff(room, t, board);
+    var boardChanged = diff.changed.length > 0;
+    var prevCells = diff.prev;
+    var myIdxG = (st.players || []).findIndex(function (p) { return p.seat === room.mySeat; });
+    var myColorG = myIdxG === 0 ? 'w' : 'b';
     var cells = board.map(function (v, i) {
       var label = v, cls = 'board-cell', cellTap = canTap;
       if ((t === 'chess' || t === 'checkers') && (Math.floor(i / 8) + i % 8) % 2 === 0) cls += ' light';
@@ -1579,11 +1662,25 @@
       }
       if (t === 'sudoku' && (st.puzzle || [])[i]) { cls += ' given'; cellTap = false; }
       if (selectedCell === i) cls += ' selected';
+      var isNew = diff.changed.indexOf(i) >= 0;
+      if (isNew && (t === 'chess' || t === 'checkers' || t === 'tictactoe')) cls += ' last-move';
+      // Schlagen: Feld war besetzt und ist jetzt anders besetzt.
+      if (isNew && prevCells[i] && v && String(prevCells[i]) !== String(v) &&
+          (t === 'chess' || t === 'checkers')) cls += ' capture-pop';
+      if (isNew && t === 'tictactoe' && v) cls += ' mark-in';
+      var ownPieceG = canTap && v && (t === 'chess'
+        ? String(v)[0] === myColorG
+        : t === 'checkers' ? String(v).toLowerCase() === myColorG : false);
+      var coord = (t === 'chess' || t === 'checkers')
+        ? 'abcdefgh'[i % 8] + (8 - Math.floor(i / 8)) : String(i + 1);
+      var dropStyle = (t === 'connect4' && v && isNew)
+        ? ' style="--drop:' + (Math.floor(i / 7) + 1) + '"' : '';
       return '<button type="button" class="' + cls + '" data-cell="' + i +
-        '" data-focus-key="cell-' + i + '"' +
-        (cellTap ? '' : ' disabled') + ' aria-label="Feld ' + (i + 1) +
+        '" data-col="' + (i % cols) + '" data-focus-key="cell-' + i + '"' +
+        (ownPieceG ? ' data-draggable="1"' : '') + dropStyle +
+        (cellTap ? '' : ' disabled') + ' aria-label="Feld ' + coord +
         (label ? ': ' + esc(label) : ' leer') + '">' + esc(label || '') +
-        '<small>' + (i + 1) + '</small></button>';
+        '<small>' + coord + '</small></button>';
     }).join('');
     var hint = '';
     if (canTap && t === 'mill' && st.phase === 'place')
@@ -1592,7 +1689,7 @@
       hint = 'Gegnerstein antippen zum Entfernen.';
     else if (canTap && (t === 'chess' || t === 'checkers' || t === 'mill'))
       hint = selectedCell == null
-        ? 'Eigene Figur antippen, dann Zielfeld antippen.'
+        ? 'Eigene Figur antippen oder ziehen, dann Zielfeld antippen.'
         : 'Figur auf Feld ' + (selectedCell + 1) + ' gewählt – jetzt Zielfeld antippen (erneut tippen = abwählen).';
     else if (canTap && t === 'battleship')
       hint = 'Feld antippen zum Schießen. 💥 = Treffer, 🌊 = Wasser.';
@@ -1622,12 +1719,13 @@
       return '<button type="button" class="playcard hand-card' +
         (dealAnim || firstHand ? '' : ' no-anim') + '" data-hand="' + i +
         '" data-focus-key="hand-' + i + '"' +
-        ' style="animation-delay:' + (i * 60) + 'ms"' + (canPlay ? '' : ' disabled') +
+        ' style="animation-delay:' + (i * 60) + 'ms;--fan:' +
+        ((i - (hand.length - 1) / 2) * 4) + 'deg"' + (canPlay ? '' : ' disabled') +
         ' aria-label="Karte ' + (i + 1) + ': ' + esc(cardLabel(c)) + (canPlay ? ' – antippen zum Legen' : '') +
         '">' + esc(cardLabel(c)) + '<small>' + (i + 1) + '</small></button>';
     }).join('');
     return '<div class="card-table">' + center +
-      (hand.length ? '<p class="roomhint">Deine Hand' + (canPlay ? ' – Karte antippen zum Legen:' : ':') +
+      (hand.length ? '<p class="roomhint">Deine Hand' + (canPlay ? ' – Karte antippen oder hochziehen zum Legen:' : ':') +
         '</p><div class="hand-row">' + cards + '</div>' : '') + '</div>';
   }
   function stateLines(room, st) {
@@ -1732,6 +1830,18 @@
     }
     var html = '<div class="gamestate" aria-live="polite">';
     html += '<p class="gamemsg">' + esc(st.message || 'Spiel läuft.') + '</p>';
+    // 825: Zug-Banner mit Avatar – Bot wuerfelt/zieht sichtbar selbst.
+    if (room.status === 'playing' && st.turn_seat) {
+      var turnPerson = seatPerson(room, st.turn_seat);
+      var turnBot = !!(turnPerson && (turnPerson.kind === 'ai' || turnPerson.is_ai));
+      var diceGame = ['ludo', 'kniffel', 'dice'].indexOf(room.gameType) >= 0;
+      html += '<p class="turnbanner' + (st.your_turn ? ' mine' : '') + '">' +
+        avatarHtml(turnPerson, true) + '<span>' + (st.your_turn
+          ? '<strong>👉 Du bist dran</strong>' + (diceGame ? ' – du würfelst selbst!' : ' – dein Zug!')
+          : esc(seatLabel(room, st.turn_seat)) + (turnBot
+            ? (diceGame ? ' würfelt selbst' : ' zieht selbst') + '<span class="thinkdots" aria-hidden="true"><i>.</i><i>.</i><i>.</i></span>'
+            : ' ist dran …')) + '</span></p>';
+    }
     html += '<p class="roomhint">Runde ' + esc(st.round == null ? (room.round || 1) : st.round) +
       (st.your_turn ? ' · <strong>👉 Du bist dran!</strong>'
         : (st.waiting_for && st.waiting_for.length
@@ -1771,7 +1881,9 @@
               : 'Warten aufs Würfeln …') + '</p>' +
         (canRoll ? '<button type="button" class="playbtn dice-btn" data-roll-btn="1" data-focus-key="roll-btn">🎲 Selbst würfeln</button>' : '') +
         '</div></div>';
-    } else if (['chess', 'checkers', 'mill', 'connect4', 'tictactoe', 'memory', 'sudoku', 'battleship'].indexOf(room.gameType) >= 0) {
+    } else if (room.gameType === 'mill') {
+      html += boardWrap(millBoard(room, st, isPlayer && room.status === 'playing' ? actions : []), 'Mühle-Brett');
+    } else if (['chess', 'checkers', 'connect4', 'tictactoe', 'memory', 'sudoku', 'battleship'].indexOf(room.gameType) >= 0) {
       html += boardWrap(gridBoard(room, st, isPlayer && room.status === 'playing' ? actions : []),
         { chess: 'Schachbrett', checkers: 'Dame-Brett', mill: 'Mühle-Brett', connect4: 'Vier-gewinnt-Brett',
           tictactoe: 'Tic-Tac-Toe', memory: 'Memory-Tisch', sudoku: 'Sudoku',
@@ -1825,9 +1937,11 @@
         ' ([ ] = schon gezogen)</p>';
     var winner = room.winner || st.winner;
     if (winner)
-      html += '<p class="gamewinner person">' +
+      html += '<p class="gamewinner person winner-pop">' +
+        '<span class="trophy" aria-hidden="true">✨</span>' +
         avatarHtml(seatPerson(room, winner.seat, winner)) +
-        '<span>🏆 Gewinner: ' + esc(seatLabel(room, winner.seat)) + '</span></p>';
+        '<span>🏆 Gewinner: ' + esc(seatLabel(room, winner.seat)) +
+        ' – Revanche geht unten mit einem Tipp 🔁</span></p>';
     else if (room.status === 'finished')
       html += '<p class="gamewinner">🏁 Spiel beendet – kein Gewinner (z. B. Gleichstand/Abstimmung).</p>';
     var ranking = room.ranking || st.ranking;
@@ -1870,18 +1984,40 @@
     if (reset) reset.onclick = function () {
       boardView = { tilt: 34, spin: 0, zoom: 1 }; applyBoardView(box);
     };
+    box.querySelectorAll('[data-board-preset]').forEach(function (b) {
+      b.onclick = function () {
+        var v = b.dataset.boardPreset.split(',').map(Number);
+        boardView = { tilt: v[0], spin: v[1], zoom: v[2] }; applyBoardView(box);
+      };
+    });
     var scene = box.querySelector('.board3d-scene');
     if (scene) {
       // Ziehen geht auch ab Figur/Feld (die bedecken das Brett);
       // erst ab 10 px ist es Drehen statt Tippen, der Klick danach
       // wird unterdrueckt, damit kein Zug ausgeloest wird.
-      var drag = null, dragged = false;
+      var drag = null, dragged = false, pinch = null;
+      var pointers = {};
       scene.addEventListener('pointerdown', function (e) {
-        if (e.target.closest('input')) return;
+        // Figuren/Karten ziehen statt Brett drehen (822/824/827).
+        if (e.target.closest('input,[data-draggable],.ludo-token.movable,.hand-card:not(:disabled)')) return;
+        pointers[e.pointerId] = { x: e.clientX, y: e.clientY };
+        var ids = Object.keys(pointers);
+        if (ids.length === 2) {
+          var a = pointers[ids[0]], b2 = pointers[ids[1]];
+          pinch = { d: Math.hypot(a.x - b2.x, a.y - b2.y), zoom: boardView.zoom };
+          drag = null; dragged = true; return;
+        }
         drag = { x: e.clientX, y: e.clientY, spin: boardView.spin, tilt: boardView.tilt };
         dragged = false;
       });
       scene.addEventListener('pointermove', function (e) {
+        if (pointers[e.pointerId]) pointers[e.pointerId] = { x: e.clientX, y: e.clientY };
+        if (pinch && Object.keys(pointers).length === 2) {
+          var ids = Object.keys(pointers), a = pointers[ids[0]], b2 = pointers[ids[1]];
+          var d = Math.hypot(a.x - b2.x, a.y - b2.y);
+          if (pinch.d > 0) boardView.zoom = Math.max(0.7, Math.min(1.4, pinch.zoom * d / pinch.d));
+          applyBoardView(box); return;
+        }
         if (!drag) return;
         if (!dragged && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 10) return;
         dragged = true;
@@ -1890,7 +2026,14 @@
         applyBoardView(box);
       });
       ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (ev) {
-        scene.addEventListener(ev, function () { drag = null; });
+        scene.addEventListener(ev, function (e) {
+          delete pointers[e.pointerId];
+          if (Object.keys(pointers).length < 2) pinch = null;
+          drag = null;
+        });
+      });
+      scene.addEventListener('dblclick', function () {
+        boardView = { tilt: 34, spin: 0, zoom: 1 }; applyBoardView(box);
       });
       scene.addEventListener('click', function (e) {
         if (dragged) { e.preventDefault(); e.stopPropagation(); dragged = false; }
@@ -1898,7 +2041,15 @@
     }
     // Wuerfeln: nur Spieler am Zug, selbst tippen/ziehen.
     // Kniffel: Wuerfel-Tipp = Behalten waehlen, Knopf wuerfelt.
-    function doRoll() { if (rollAction && canRoll && !roomBusy) sendGameAction(rollAction); }
+    function doRoll() {
+      if (!rollAction || !canRoll || roomBusy) return;
+      // Wuerfel rollt sofort sichtbar; die Zahl kommt vom Server,
+      // hier wird kein Ergebnis vorgetaeuscht.
+      if (!reducedMotion()) box.querySelectorAll('.dice-scene:not(.kept) .dice3d')
+        .forEach(function (d) { d.classList.add('rolling'); });
+      roomMsg('🎲 Würfel rollt – Ergebnis kommt vom Server …');
+      sendGameAction(rollAction);
+    }
     var rollBtn = box.querySelector('[data-roll-btn]');
     if (rollBtn) rollBtn.onclick = doRoll;
     box.querySelectorAll('[data-dice-roll]').forEach(function (d) {
@@ -1972,10 +2123,21 @@
         if (before != null && before !== now) {
           var pi = (st.players || []).findIndex(function (p) { return p.seat === tok.dataset.seat; });
           var steps = [], p;
-          if (now === -1 && before >= 0) { tok.classList.add('captured'); }
+          if (now === -1 && before >= 0) {
+            tok.classList.add('captured');
+            // Geschlagene Figur fliegt sichtbar zurueck ins Haus.
+            if (tok.animate) {
+              var fromXY = ludoXY(pi, before, Number(tok.dataset.token));
+              var toXY = ludoXY(pi, -1, Number(tok.dataset.token));
+              tok.animate([
+                { left: (fromXY[0] * 9.09 + 4.5) + '%', top: (fromXY[1] * 9.09 + 4.5) + '%', transform: 'translate(-50%,-50%) translateZ(80px) scale(1.3)' },
+                { left: (toXY[0] * 9.09 + 4.5) + '%', top: (toXY[1] * 9.09 + 4.5) + '%', transform: 'translate(-50%,-50%) translateZ(26px) scale(1)' }
+              ], { duration: 750, easing: 'ease-in-out' });
+            }
+          }
           else if (before === -1) steps = [0];
           else for (p = before + 1; p <= now; p++) steps.push(p);
-          if (steps.length > 1) {
+          if (steps.length >= 1 && now !== -1) {
             var idx = 0;
             var startXY = ludoXY(pi, before, Number(tok.dataset.token));
             tok.style.left = (startXY[0] * 9.09 + 4.5) + '%';
@@ -2051,12 +2213,94 @@
         if (mv) sendGameAction(mv, { from: from, to: i });
       };
     });
+    // 822: Figur ziehen (Schach/Dame/Muehle) = Auswahl + Ziel in
+    // einem Zug; Tippen geht weiter wie bisher.
+    var suppressClickUntil = 0;
+    box.querySelectorAll('[data-draggable]').forEach(function (cell) {
+      var start = null;
+      cell.addEventListener('pointerdown', function (e) {
+        start = { x: e.clientX, y: e.clientY };
+      });
+      cell.addEventListener('pointermove', function (e) {
+        if (!start || reducedMotion()) return;
+        var dx = e.clientX - start.x, dy = e.clientY - start.y;
+        if (Math.hypot(dx, dy) > 8) {
+          cell.classList.add('dragging');
+          cell.style.transform = 'translate(' + dx + 'px,' + dy + 'px) translateZ(40px) scale(1.12)';
+        }
+      });
+      cell.addEventListener('pointerup', function (e) {
+        if (!start) return;
+        var moved = Math.hypot(e.clientX - start.x, e.clientY - start.y) > 18;
+        start = null; cell.classList.remove('dragging'); cell.style.transform = '';
+        if (!moved) return;
+        suppressClickUntil = Date.now() + 400;
+        cell.style.pointerEvents = 'none';
+        var under = document.elementFromPoint(e.clientX, e.clientY);
+        cell.style.pointerEvents = '';
+        var target = under && under.closest ? under.closest('[data-cell]') : null;
+        if (target && target !== cell) {
+          selectedCell = Number(cell.dataset.cell);
+          suppressClickUntil = 0; target.click();
+          suppressClickUntil = Date.now() + 400;
+        }
+      });
+      cell.addEventListener('pointercancel', function () {
+        start = null; cell.classList.remove('dragging'); cell.style.transform = '';
+      });
+    });
+    box.querySelectorAll('[data-cell]').forEach(function (cell) {
+      var orig = cell.onclick;
+      if (orig) cell.onclick = function (e) {
+        if (Date.now() < suppressClickUntil) return;
+        return orig(e);
+      };
+    });
+    // 823: Vier gewinnt – Spalte leuchtet, Geisterstein zeigt die
+    // echte Landezeile (unterste freie Zelle der Spalte).
+    if (room.gameType === 'connect4') {
+      box.querySelectorAll('[data-cell]').forEach(function (cell) {
+        function mark() {
+          var col = cell.dataset.col, landing = -1;
+          for (var r = 5; r >= 0; r--) if (!(st.board || [])[r * 7 + Number(col)]) { landing = r * 7 + Number(col); break; }
+          box.querySelectorAll('[data-cell]').forEach(function (c) {
+            c.classList.toggle('col-hover', c.dataset.col === col);
+            c.classList.toggle('col-landing', Number(c.dataset.cell) === landing);
+          });
+        }
+        cell.addEventListener('pointerover', mark);
+        cell.addEventListener('focus', mark);
+      });
+    }
     // Karten antippen zum Legen.
     box.querySelectorAll('[data-hand]').forEach(function (card) {
+      var cardStart = null, cardDragged = false;
       card.onclick = function () {
+        if (cardDragged) { cardDragged = false; return; }
         var play = actions.find(function (a) { return a.id === 'play'; });
         if (play) sendGameAction(play, { index: Number(card.dataset.hand) });
       };
+      card.addEventListener('pointerdown', function (e) {
+        cardStart = { x: e.clientX, y: e.clientY }; cardDragged = false;
+      });
+      card.addEventListener('pointermove', function (e) {
+        if (!cardStart || card.disabled) return;
+        var dy = e.clientY - cardStart.y;
+        if (dy < -12) card.style.transform = 'translateY(' + Math.max(dy, -90) + 'px) translateZ(40px) rotate(0deg)';
+      });
+      card.addEventListener('pointerup', function (e) {
+        if (!cardStart) return;
+        var dy = e.clientY - cardStart.y; cardStart = null;
+        card.style.transform = '';
+        if (dy < -45 && !card.disabled) {
+          cardDragged = true;
+          var play2 = actions.find(function (a) { return a.id === 'play'; });
+          if (play2) sendGameAction(play2, { index: Number(card.dataset.hand) });
+        }
+      });
+      card.addEventListener('pointercancel', function () {
+        cardStart = null; card.style.transform = '';
+      });
     });
     // Geraeusche-Quiz: Ton lokal abspielen (Frequenzen vom Server).
     var soundBtn = box.querySelector('[data-sound]');
@@ -2611,6 +2855,18 @@
     finally { setRoomBusy(false); renderRoom(); }
   }
   $('chatSend').onclick = sendChat;
+  // 828: Schnellnachrichten = echte Chat-Nachrichten von dir,
+  // nur wenn du Mitglied bist (sendChat prueft das wie gehabt).
+  document.querySelectorAll('[data-quick]').forEach(function (b) {
+    b.onclick = function () {
+      if (!currentRoom || !meInRoom()) {
+        roomMsg('Erst einem Raum beitreten, dann geht der Spiel-Chat.');
+        return;
+      }
+      $('chatInput').value = b.dataset.quick;
+      sendChat();
+    };
+  });
   $('chatInput').addEventListener('keydown', function (e) {
     if (e.key === 'Enter') sendChat();
   });
@@ -2630,6 +2886,41 @@
   document.addEventListener('visibilitychange', function () {
     if (!document.hidden && currentRoom) pollRoom();
   });
+  // 829: Selbsttest aller 57 auf diesem Geraet: Katalog, Regeln,
+  // Raum-Auswahl und Spielerzahlen. Kein Server-Test, kein Fake –
+  // das Ergebnis sagt genau das.
+  function selfTest57() {
+    var types = games.map(function (g) { return g.type; });
+    var unique = types.filter(function (t, i) { return types.indexOf(t) === i; });
+    var roomSel = $('roomGame');
+    var roomOpts = Array.from(roomSel.options || []).map(function (o) { return o.value; });
+    if (!roomOpts.length && roomSel.innerHTML)
+      roomOpts = Array.from(roomSel.innerHTML.matchAll(/value="([^"]+)"/g)).map(function (m) { return m[1]; });
+    var missingRules = types.filter(function (t) { return !RULES[t]; });
+    var missingRoom = types.filter(function (t) { return roomOpts.indexOf(t) < 0; });
+    var badSizes = games.filter(function (g) {
+      return !(g.min >= 1 && g.max >= g.min && g.max <= 20);
+    }).map(function (g) { return g.type; });
+    var ok = catalogOk && games.length === 57 && unique.length === 57 &&
+      !missingRules.length && !missingRoom.length && !badSizes.length;
+    return { ok: ok, count: games.length, unique: unique.length,
+      previews: Object.keys(PREVIEWS).length,
+      missingRules: missingRules, missingRoom: missingRoom, badSizes: badSizes };
+  }
+  window.FLIVANTO_GAMES_ROOM.selfTest57 = selfTest57;
+  var selfBtn = $('selfTest57');
+  if (selfBtn) selfBtn.onclick = function () {
+    var r = selfTest57(), out = $('selfTestResult');
+    if (!out) return;
+    out.textContent = r.ok
+      ? '✅ Selbsttest auf diesem Gerät: ' + r.count + '/57 Spiele im Katalog, alle mit Regeln, alle im Raum ohne Live wählbar, Spielerzahlen ok (' +
+        r.previews + ' mit Vorschau). Echte Räume/Bots prüft erst der Server beim Erstellen.'
+      : '⚠️ Selbsttest: ' + r.count + ' Spiele, ' + r.unique + ' eindeutig' +
+        (r.missingRules.length ? ', Regeln fehlen: ' + r.missingRules.join(', ') : '') +
+        (r.missingRoom.length ? ', im Raum fehlen: ' + r.missingRoom.join(', ') : '') +
+        (r.badSizes.length ? ', Spielerzahl kaputt: ' + r.badSizes.join(', ') : '') +
+        ' – bitte Seite neu laden.';
+  };
   if (!catalogOk) { $('roomCreate').disabled = true; $('roomJoin').disabled = true; }
   renderRoom(); // Warteraum erst zeigen, wenn der Server einen Raum bestaetigt
   updateReopenBtn();
@@ -2801,7 +3092,7 @@
     state: function () { return { room: currentRoom, meId: roomMeId, chatAfter: chatAfter, chat: chatMsgs }; }
   };
   window.FLIVANTO_GAMES_ROOM.board = { ludoXY: ludoXY, dice3d: dice3d,
-    gridBoard: gridBoard, cardsTable: cardsTable, ludoBoard: ludoBoard,
+    gridBoard: gridBoard, millBoard: millBoard, cardsTable: cardsTable, ludoBoard: ludoBoard,
     stateLines: stateLines, actionBody: actionBody, renderGameState: renderGameState, view: function () { return boardView; } };
   window.FLIVANTO_GAMES_ROOM.avatar = { safeAvatarUrl: safeAvatarUrl,
     avatarHtml: avatarHtml, seatPerson: seatPerson, botName: botName };

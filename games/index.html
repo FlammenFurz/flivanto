@@ -51,13 +51,20 @@
      Snapshot 53 (KI4, 731-740): Profilbilder bei Spielern,
      Zuschauern, Rangliste, Gewinner und Chat (Bots immer
      Roboter-Zeichen statt Foto, klar Bot Tim/Lisa + (KI)),
-     3D-Bretter/Wuerfel geprueft und repariert. -->
+     3D-Bretter/Wuerfel geprueft und repariert.
+     Snapshot 54 (KI3, 821-830): echtes Muehle-Brett (drei
+     Quadrate), Schach/Dame/Muehle Figuren ziehen, letzter Zug
+     + Schlagen-Animation, Vier-gewinnt-Spaltenvorschau, Ludo
+     Farb-Basen/Zielgeraden + Schlagen-Flug, eigener Wurf rollt
+     sofort (Zahl vom Server), Zug-Banner (Bot wuerfelt/zieht
+     selbst), 3D-Presets/Pinch/Doppeltipp, Karten hochziehen,
+     Chat-Schnellnachrichten, Selbsttest aller 57, Podium. -->
 <main>
  <button type="button" class="back" id="backHome">← Home</button>
  <p class="hello">🎮 Spiele-Raum</p>
  <h1>57 Spiele für dein <span class="grad">Live</span></h1>
  <p class="sub">Alle 57 Spiele gehen im Live <strong>oder ohne Stream im Raum</strong>: Raum erstellen, Code teilen, andere treten bei – mit Spiel-Chat. Fehlen Mitspieler, füllt auf Wunsch die KI auf. Tippe auf „Regeln“ für die Kurz-Erklärung.</p>
- <p class="hint">🧊 <strong>Echte Spielbretter in 3D:</strong> Ludo, Schach, Dame, Mühle, Vier gewinnt, Tic-Tac-Toe, Memory und Sudoku als Brett, Karten als Tisch, Würfel als 3D-Würfel. Brett ziehen oder Slider = drehen/neigen/zoomen. Figuren antippen oder ziehen, mögliche Felder leuchten. <strong>Jeder würfelt selbst, wenn er dran ist</strong> – Würfel antippen/ziehen; Bot Tim/Bot Lisa würfelt bei seinem Zug selbst sichtbar mit Animation. Ergebnis und Züge kommen immer vom Server, kein Fake.</p>
+ <p class="hint">🧊 <strong>Echte Spielbretter in 3D:</strong> Ludo, Schach, Dame, Mühle, Vier gewinnt, Tic-Tac-Toe, Memory und Sudoku als Brett, Karten als Tisch, Würfel als 3D-Würfel. Brett ziehen oder Slider = drehen/neigen/zoomen. Figuren antippen oder ziehen (Schach/Dame/Mühle/Ludo), Karten hochziehen, mögliche Felder und letzter Zug leuchten. Ansicht: Presets, zwei Finger zoomen, Doppeltipp setzt zurück. <strong>Jeder würfelt selbst, wenn er dran ist</strong> – Würfel antippen/ziehen; Bot Tim/Bot Lisa würfelt bei seinem Zug selbst sichtbar mit Animation. Ergebnis und Züge kommen immer vom Server, kein Fake.</p>
  <p class="hint">👥 Echte Menschen erkennst du am Namen, KI-Mitspieler heißen immer 🤖 z. B. „Bot Tim“ oder „Bot Lisa“ – keine Fake-Menschen. Kommst du in einen Raum, kannst du den Platz eines Bots übernehmen (Knopf am Platz), Punkte und Spielstand des Platzes bleiben und das Spiel läuft weiter. KI-Stärke ist Standard <strong>normal</strong> wie ein normaler Spieler (leicht wählbar, Standard normal, keine überstarke KI). 🏆 Punkte und Rangliste gibt es nur echt im laufenden Spiel. Echte Spieler zeigen ihr Profilbild (wenn sie eins haben), Zuschauer auch – Bots haben nie ein Foto, sondern immer das Roboter-Zeichen 🤖.</p>
  <noscript><p class="hint">⚠️ Bitte JavaScript aktivieren – sonst gehen Spiele-Raum, Suche und Regeln hier nicht.</p></noscript>
  <section class="roompanel" id="roomPanel" aria-label="Spiele-Raum ohne Live">
@@ -143,6 +150,13 @@
    <h4>💬 Spiel-Chat</h4>
    <p class="roomhint" id="chatHint">Spieler und Zuschauer können schreiben. Bots schreiben hier nicht als Menschen mit.</p>
    <div class="chatlog" id="chatLog" aria-live="polite" aria-label="Spiel-Chat Verlauf"></div>
+   <div class="quickrow" aria-label="Schnellnachrichten für den Spiel-Chat">
+    <button type="button" class="detailbtn" data-quick="👍 Guter Zug!">👍 Guter Zug!</button>
+    <button type="button" class="detailbtn" data-quick="😅 Knapp!">😅 Knapp!</button>
+    <button type="button" class="detailbtn" data-quick="🎲 Viel Glück!">🎲 Viel Glück!</button>
+    <button type="button" class="detailbtn" data-quick="🔁 Revanche?">🔁 Revanche?</button>
+    <button type="button" class="detailbtn" data-quick="👏 Stark!">👏 Stark!</button>
+   </div>
    <div class="chatrow">
     <input id="chatInput" type="text" placeholder="Nachricht schreiben …" aria-label="Chat-Nachricht" maxlength="500" enterkeyhint="send">
     <button type="button" class="playbtn" id="chatSend">Senden</button>
@@ -194,6 +208,8 @@
    <button type="button" class="chip" id="resetFilters" hidden>✕ Filter zurücksetzen</button></p>
  </div>
  <p class="count" id="gameCount" role="status" aria-live="polite"></p>
+ <p class="filterrow"><button type="button" class="chip" id="selfTest57">🧪 Alle 57 Spiele prüfen (auf diesem Gerät)</button>
+  <span id="selfTestResult" role="status" aria-live="polite"></span></p>
  <section class="detail" id="gameDetail" hidden role="region" aria-label="Spiel-Details"></section>
  <div class="grid" id="gameGrid"></div>
  <p class="empty" id="gameEmpty" hidden><span id="emptyText">Kein Spiel gefunden. Suche oder Kategorie ändern.</span><br>
