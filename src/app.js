@@ -75,13 +75,38 @@ const enc = new TextEncoder();
 const nowIso = () => new Date().toISOString();
 const addMs = (ms) => new Date(Date.now() + ms).toISOString();
 const norm = (s) => String(s ?? '').trim().toLowerCase();
-const isEmail = (s) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(s) && s.length <= 254;
-const isUsername = (s) => /^[a-z0-9._-]{3,30}$/.test(s);
+// Snapshot 66 (KI8, 2077): 'a@b..de'/'a..b@x.de' und '.name'/'name.'/
+// 'na..me' gingen durch (unzustellbar bzw. Identitaets-Verwechslung).
+const isEmail = (s) => s.length <= 254
+  && /^[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\.[a-z]{2,}$/.test(s);
+const isUsername = (s) => /^[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?$/.test(s)
+  && s.length >= 3 && s.length <= 30 && !/[._-]{2}/.test(s);
 // Snapshot 58 (KI8, 1274): reservierte Namen gegen Amts-/Haupt-Admin-
 // Imitation - 'admin'/'flivanto'/'mrflammenfurz' darf sich niemand neu
 // registrieren (bestehende Konten unberuehrt, Login bleibt moeglich).
 const RESERVED_USERNAMES = new Set(['admin', 'administrator', 'flivanto',
   'support', 'system', 'moderator', 'superadmin', 'mrflammenfurz']);
+// Snapshot 66 (KI8, 2071): Reservierung galt nur exakt - 'admin.',
+// '_admin', 'a.d.m.i.n', 'support1', 'flivanto-support' und der
+// Anzeigename 'MrFlammenfurz'/'Flivanto Support' gingen als
+// Imitation durch. Normalisiert (NFKC, Lookalikes, ohne Trenner)
+// pruefen; legitime Namen wie 'Admin Fan'/'Supporter' bleiben frei.
+const IDENTITY_LOOKALIKES = { '\u0430':'a','\u0435':'e','\u043e':'o','\u0440':'p','\u0441':'c','\u0445':'x','\u0443':'y','\u0456':'i','\u0458':'j','\u0455':'s','\u04bb':'h','\u03b1':'a','\u03b5':'e','\u03bf':'o','\u03c1':'p','\u03c4':'t','\u03bd':'v','\u03ba':'k','\u03c7':'x','\u03b9':'i' };
+const identityNorm = (v) => String(v ?? '').normalize('NFKC').toLowerCase()
+  .replace(/[\u0430\u0435\u043e\u0440\u0441\u0445\u0443\u0456\u0458\u0455\u04bb\u03b1\u03b5\u03bf\u03c1\u03c4\u03bd\u03ba\u03c7\u03b9]/g, (c) => IDENTITY_LOOKALIKES[c] || c)
+  .replace(/[^a-z0-9]/g, '');
+const RESERVED_IDENTITY_NAMES = new Set([...RESERVED_USERNAMES,
+  'flivantosupport','flivantoteam','flivantoofficial','flivantoadmin',
+  'flivantomoderator','officialflivanto','teamflivanto','supportflivanto',
+  'adminteam','supportteam','moderationsteam','flivantomoderation']);
+function isImpersonatingName(name, username) {
+  const n = identityNorm(name);
+  if (!n) return false;
+  if (n === MAIN_ADMIN_USERNAME
+      && String(username || '').toLowerCase() === MAIN_ADMIN_USERNAME) return false;
+  return RESERVED_IDENTITY_NAMES.has(n)
+    || /^(admin|support|moderator|superadmin|administrator|system|flivanto|mrflammenfurz)\d+$/.test(n);
+}
 // Snapshot 52 (KI7): keine Steuer-/Bidi-/Zero-Width-Zeichen in Namen,
 // Bio und Raumtiteln (Spoofing/unsichtbare Zeichen in Listen/Chats).
 const hasControlChars = (s) => /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/.test(s);
@@ -124,6 +149,13 @@ async function pbkdf2Bits(password, saltBytes, iterations) {
     { name: 'PBKDF2', hash: 'SHA-256', salt: saltBytes, iterations }, key, 256);
 }
 async function verifyPassword(password, stored) {
+  // Snapshot 66 (KI8, 2076): Passwoerter sind max. 200 Zeichen -
+  // ein 30-KB-Passwort im Login darf keine PBKDF2-Arbeit mit
+  // Riesen-Eingabe ausloesen; Dummy-Runde haelt die Zeit gleich.
+  if (typeof password !== 'string' || password.length > 200) {
+    try { await pbkdf2Bits('x', new Uint8Array(16), PBKDF2_ITER); } catch { /* egal */ }
+    return false;
+  }
   // Snapshot 55 (KI8): Alt-Hashes aus legacy.js (salt:hex, 100k
   // Iterationen, Salt als Text) muessen hier auch gelten - sonst
   // kaeme ein aelteres Konto ueber den Router-Login nie herein und
@@ -402,8 +434,19 @@ function safeDisplayName(u) {
     .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g, '')
     .replace(/\s+/g, ' ').trim();
   const name = [...v].slice(0, 50).join('').trim() || u?.username || '';
+  // Snapshot 66 (KI8, 2071): Altbestand-Imitation ('MrFlammenfurz'
+  // als Anzeigename eines fremden Kontos) nicht weiter anzeigen.
+  if (isImpersonatingName(name, u?.username)) return u?.username || '🚫 Entfernter Name';
   return ['warn', 'permanent'].includes(classifyText(name, 'profile').action)
     ? (u?.username || '🚫 Entfernter Name') : name;
+}
+// Snapshot 66 (KI8, 2074): Altbestand-Raumtitel (Bidi/Verbotenes)
+// nicht roh in Liste/Ansicht - wie safeDisplayName, ohne Verwarnung.
+function safeRoomTitle(title) {
+  const v = [...String(title ?? '')
+    .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g, '')
+    .replace(/\s+/g, ' ').trim()].slice(0, 80).join('').trim();
+  return ['warn', 'permanent'].includes(classifyText(v, 'room').action) ? '' : v;
 }
 function safeBio(u) {
   const v = String(u?.bio ?? '')
@@ -638,7 +681,7 @@ async function register(env, req, body) {
   const displayName = (body.display_name || body.username).trim();
   const password = body.password;
   if (!isUsername(username)) return fail(400, 'invalid_username', 'Benutzername: 3-30 Zeichen, Buchstaben/Zahlen/._-');
-  if (RESERVED_USERNAMES.has(username)) return fail(400, 'username_reserved', 'Dieser Benutzername ist reserviert. Bitte wähle einen anderen.');
+  if (isImpersonatingName(username) || isImpersonatingName(displayName, username)) return fail(400, 'username_reserved', 'Dieser Name ist reserviert. Bitte wähle einen anderen.');
   if (!isEmail(email)) return fail(400, 'invalid_email', 'Bitte gültige E-Mail-Adresse eingeben.');
   if (!displayName || [...displayName].length > 50 || hasControlChars(displayName)) return fail(400, 'invalid_name', 'Name: bitte 1 bis 50 Zeichen.');
   // Snapshot 51: kein rechtsextremer/pornografischer/CSAM-Name bei der
@@ -892,6 +935,7 @@ async function patchProfile(env, req, user, body) {
     if (typeof body.display_name !== 'string') return fail(400, 'invalid_name', 'Bitte Namen eingeben.');
     const v = body.display_name.trim();
     if (!v || [...v].length > 50 || hasControlChars(v)) return fail(400, 'invalid_name', 'Anzeigename: bitte 1 bis 50 Zeichen.');
+    if (isImpersonatingName(v, user.username) && !isMainAdmin(user)) return fail(400, 'name_reserved', 'Dieser Name ist reserviert. Bitte wähle einen anderen.');
     sets.push(`display_name=?${i++}`); vals.push(v);
   }
   if ('bio' in body) {
@@ -1837,7 +1881,7 @@ async function gameRoomView(env, room, viewer) {
         seat: `ai-${i + 1}`, score: null,
       }));
   return {
-    id: room.id, game_type: room.game_type, title: room.title,
+    id: room.id, game_type: room.game_type, title: safeRoomTitle(room.title),
     visibility: room.visibility, status: room.status,
     waiting_room: room.status === 'waiting',
     max_players: room.max_players, players, spectators: members.length - players,
@@ -1944,7 +1988,20 @@ async function seatToBot(env, user, room) {
   }
   return out;
 }
+// Snapshot 66 (KI8, 2073): Block galt in Live/Chat/Dating, aber
+// nicht in Spielraeumen - Blockierte konnten dem Host beitreten,
+// zusehen und chatten. Wie Chatraeume: Block mit dem Host sperrt.
+async function blockedWithHost(env, userId, hostId) {
+  if (!userId || !hostId || userId === hostId) return false;
+  try {
+    return !!(await first(env,
+      `SELECT 1 AS x FROM blocks WHERE (blocker_id=?1 AND blocked_id=?2)
+        OR (blocker_id=?2 AND blocked_id=?1)`, userId, hostId));
+  } catch { return false; }
+}
 async function joinGameRoom(env, user, room, mode, replaceAi = false) {
+  if (await blockedWithHost(env, user.id, room.host_id))
+    return fail(403, 'blocked', 'Beitritt nicht möglich: Zwischen dir und dem Host besteht eine Blockierung.');
   if (room.status === 'ended') return fail(409, 'room_ended', 'Dieser Spielraum ist beendet.');
   // Alt-Raeume nicht erlaubter Spiele: kein Beitritt mehr (Host
   // kann sie noch beenden, Mitglieder koennen gehen).
@@ -2028,10 +2085,22 @@ async function gameRooms(env, req, user, body, path, method, url) {
        FROM game_rooms r JOIN users u ON u.id=r.host_id
        WHERE r.visibility='public' AND r.status IN ('waiting','playing')
          AND r.game_type IN ('ludo','vier-gewinnt','tic-tac-toe','tictactoe','kniffel','mau-mau','domino','memory','quiz')
-       ORDER BY r.id DESC LIMIT 51`);
+         AND NOT EXISTS (SELECT 1 FROM blocks bl WHERE (bl.blocker_id=?1 AND bl.blocked_id=r.host_id)
+           OR (bl.blocker_id=r.host_id AND bl.blocked_id=?1))
+       ORDER BY r.id DESC LIMIT 51`, user.id).catch(async () => all(env,
+      `SELECT r.*,u.username AS host_username,u.avatar_url AS host_avatar_url,
+        (SELECT COUNT(*) FROM game_room_members m WHERE m.room_id=r.id AND m.role='player') AS players,
+        (SELECT COUNT(*) FROM game_room_members m WHERE m.room_id=r.id AND m.role='spectator') AS spectators
+       FROM game_rooms r JOIN users u ON u.id=r.host_id
+       WHERE r.visibility='public' AND r.status IN ('waiting','playing')
+         AND r.game_type IN ('ludo','vier-gewinnt','tic-tac-toe','tictactoe','kniffel','mau-mau','domino','memory','quiz')
+       ORDER BY r.id DESC LIMIT 51`));
     return json(200, { ok: true, truncated: rows.length > 50, rooms: rows.slice(0, 50).map((r) => ({
-      id: r.id, game_type: r.game_type, title: r.title, status: r.status,
-      waiting_room: r.status === 'waiting', host_username: r.host_username, host_avatar_url: r.host_avatar_url || null,
+      id: r.id, game_type: r.game_type, title: safeRoomTitle(r.title), status: r.status,
+      // Snapshot 66 (KI8, 2074): Liste gab host_avatar_url roh aus
+      // (Tracking/fremder Pfad aus Altbestand) und den Titel ungeprueft.
+      waiting_room: r.status === 'waiting', host_username: r.host_username,
+      host_avatar_url: safeOwnAvatarUrl({ username: r.host_username, avatar_url: r.host_avatar_url }),
       max_players: r.max_players, players: r.players, spectators: r.spectators,
       ai_fillers: r.ai_fillers, ai_strength: r.ai_strength, created_at: r.created_at,
     })) }); // kein join_code in der Liste
@@ -2100,6 +2169,10 @@ async function gameRooms(env, req, user, body, path, method, url) {
   if (!allowed.includes(method)) return json(405, { ok: false, code: 'method_not_allowed', error: 'Methode nicht erlaubt.' }, { allow: allowed.join(', ') });
   if (!room) return fail(404, 'room_not_found', 'Spielraum nicht gefunden.');
   const mine = await first(env, 'SELECT role FROM game_room_members WHERE room_id=?1 AND user_id=?2', room.id, user.id);
+  // Snapshot 66 (KI8, 2073): Block mit dem Host sperrt auch Ansicht,
+  // Chat und Spielzuege (Leave bleibt zum Aufraeumen offen).
+  if (action !== 'leave' && await blockedWithHost(env, user.id, room.host_id))
+    return fail(403, 'blocked', 'Zwischen dir und dem Host besteht eine Blockierung.');
   if (!action && method === 'GET') {
     if (!mine && room.visibility !== 'public') return fail(404, 'room_not_found', 'Spielraum nicht gefunden.');
     // Faellige Bot-Zuege (Zeit-/Gleichzeitig-Spiele) beim Pollen

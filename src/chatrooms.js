@@ -217,8 +217,22 @@ async function moderationBlock(env, me, text, source) {
 // verbotenem Text nicht weiter anzeigen - wie Raumname/Nachricht.
 // Nur warn/permanent, Doku-/Gesundheits-Namen bleiben, keine
 // Verwarnung beim Lesen. Benutzername bleibt (Identitaet/Meldung).
-function safeDisplayName(name) {
+// Snapshot 66 (KI8, 2071): Altbestand-Imitation wie app.js/legacy.js
+// beim Lesen verstecken (Schreiben blocken Register/Profil-PATCH).
+const IDENTITY_LOOKALIKES = { '\u0430':'a','\u0435':'e','\u043e':'o','\u0440':'p','\u0441':'c','\u0445':'x','\u0443':'y','\u0456':'i','\u0458':'j','\u0455':'s','\u04bb':'h','\u03b1':'a','\u03b5':'e','\u03bf':'o','\u03c1':'p','\u03c4':'t','\u03bd':'v','\u03ba':'k','\u03c7':'x','\u03b9':'i' };
+const RESERVED_IDENTITY_NAMES = new Set(['admin','administrator','flivanto','support','system','moderator','superadmin','mrflammenfurz','flivantosupport','flivantoteam','flivantoofficial','flivantoadmin','flivantomoderator','officialflivanto','teamflivanto','supportflivanto','adminteam','supportteam','moderationsteam','flivantomoderation']);
+function isImpersonatingName(name, username) {
+  const n = String(name ?? '').normalize('NFKC').toLowerCase()
+    .replace(/[\u0430\u0435\u043e\u0440\u0441\u0445\u0443\u0456\u0458\u0455\u04bb\u03b1\u03b5\u03bf\u03c1\u03c4\u03bd\u03ba\u03c7\u03b9]/g, (c) => IDENTITY_LOOKALIKES[c] || c)
+    .replace(/[^a-z0-9]/g, '');
+  if (!n) return false;
+  if (n === 'mrflammenfurz' && String(username || '').toLowerCase() === 'mrflammenfurz') return false;
+  return RESERVED_IDENTITY_NAMES.has(n)
+    || /^(admin|support|moderator|superadmin|administrator|system|flivanto|mrflammenfurz)\d+$/.test(n);
+}
+function safeDisplayName(name, username) {
   if (!name) return name || null;
+  if (isImpersonatingName(name, username)) return username || '🚫 Entfernter Name';
   // Snapshot 65 (KI8, 1973): Steuer-/Bidi-/Zero-Width raus, kappen.
   const v = [...String(name)
     .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g, '')
@@ -792,7 +806,7 @@ function roomView(r, meId) {
     my_invite: !!r.my_invite,
     my_join_request: !!r.my_join_request,
     member_count: Number(r.member_count || 0),
-    creator: { id: r.creator_id, username: r.creator_username, display_name: safeDisplayName(r.creator_display_name), avatar_url: safeAvatarUrl(r.creator_avatar_url, r.creator_username) }, // Snapshot 53: avatar_url auch beim Ersteller
+    creator: { id: r.creator_id, username: r.creator_username, display_name: safeDisplayName(r.creator_display_name, r.creator_username), avatar_url: safeAvatarUrl(r.creator_avatar_url, r.creator_username) }, // Snapshot 53: avatar_url auch beim Ersteller
     is_creator: r.creator_id === meId,
     joined: !!r.my_role,
     my_role: r.my_role || null,
@@ -962,7 +976,7 @@ export async function handleChatRooms(request, env, path) {
       if (!room) continue;
       invites.push({
         room: roomView(room, me.id), invited_at: iv.invited_at,
-        invited_by: { username: iv.inviter_username, display_name: safeDisplayName(iv.inviter_display_name), avatar_url: safeAvatarUrl(iv.inviter_avatar_url, iv.inviter_username) },
+        invited_by: { username: iv.inviter_username, display_name: safeDisplayName(iv.inviter_display_name, iv.inviter_username), avatar_url: safeAvatarUrl(iv.inviter_avatar_url, iv.inviter_username) },
       });
     }
     return json({ ok: true, invites });
@@ -990,7 +1004,7 @@ export async function handleChatRooms(request, env, path) {
       .bind(me.id, like, like, me.id, me.id).all();
     return json({ ok: true, users: (results || []).map(u => ({
       user_id: u.user_id, username: u.username,
-      display_name: safeDisplayName(u.display_name), avatar_url: safeAvatarUrl(u.avatar_url, u.username),
+      display_name: safeDisplayName(u.display_name, u.username), avatar_url: safeAvatarUrl(u.avatar_url, u.username),
     })) });
   }
   if (seg[0] === 'admin' && seg[1] === 'reports') {
@@ -1021,9 +1035,9 @@ export async function handleChatRooms(request, env, path) {
         id: r.id, reason: r.reason, details: r.details, status: r.status,
         created_at: r.created_at, central_report_id: r.central_report_id || null,
         room: { id: r.room_id, name: r.room_name, visibility: r.room_visibility },
-        reporter: { id: r.reporter_id, username: r.reporter_username, display_name: safeDisplayName(r.reporter_name) },
+        reporter: { id: r.reporter_id, username: r.reporter_username, display_name: safeDisplayName(r.reporter_name, r.reporter_username) },
         reported_user: r.reported_user_id ? {
-          id: r.reported_user_id, username: r.reported_username, display_name: safeDisplayName(r.reported_name),
+          id: r.reported_user_id, username: r.reported_username, display_name: safeDisplayName(r.reported_name, r.reported_username),
         } : null,
         message: r.message_id ? {
           id: r.message_id,
@@ -1073,7 +1087,7 @@ export async function handleChatRooms(request, env, path) {
            FROM blocks b JOIN users u ON u.id=b.blocked_id
           WHERE b.blocker_id=?
           ORDER BY b.created_at DESC LIMIT 200`).bind(me.id).all();
-      return json({ ok: true, blocks: (results || []).map(u => ({ ...u, display_name: safeDisplayName(u.display_name), avatar_url: safeAvatarUrl(u.avatar_url, u.username) })) }); // Snapshot 58/64
+      return json({ ok: true, blocks: (results || []).map(u => ({ ...u, display_name: safeDisplayName(u.display_name, u.username), avatar_url: safeAvatarUrl(u.avatar_url, u.username) })) }); // Snapshot 58/64
     }
     if (method === 'POST' && seg.length === 1) {
       const rl = await rateLimit(env, me.id, 'block', 20, 60);
@@ -1389,7 +1403,7 @@ export async function handleChatRooms(request, env, path) {
           WHERE iv.room_id=? AND ${eligibleSql('u')}
           ORDER BY iv.created_at ASC LIMIT 200`).bind(roomId).all();
       return json({ ok: true, invites: (results || []).map(u => ({
-        user_id: u.user_id, username: u.username, display_name: safeDisplayName(u.display_name),
+        user_id: u.user_id, username: u.username, display_name: safeDisplayName(u.display_name, u.username),
         avatar_url: safeAvatarUrl(u.avatar_url, u.username), invited_at: u.invited_at,
       })) });
     }
@@ -1471,7 +1485,7 @@ export async function handleChatRooms(request, env, path) {
           WHERE jr.room_id=? AND ${eligibleSql('u')}
           ORDER BY jr.created_at ASC LIMIT 200`).bind(roomId).all();
       return json({ ok: true, join_requests: (results || []).map(u => ({
-        user_id: u.user_id, username: u.username, display_name: safeDisplayName(u.display_name),
+        user_id: u.user_id, username: u.username, display_name: safeDisplayName(u.display_name, u.username),
         avatar_url: safeAvatarUrl(u.avatar_url, u.username), requested_at: u.requested_at,
       })) });
     }
@@ -1522,7 +1536,7 @@ export async function handleChatRooms(request, env, path) {
                  m.joined_at ASC, u.id ASC
         LIMIT ? OFFSET ?`).bind(me.id, roomId, me.id, limit, offset).all();
     const members = (results || []).map(m => ({
-      id: m.user_id, user_id: m.user_id, username: m.username, display_name: safeDisplayName(m.display_name),
+      id: m.user_id, user_id: m.user_id, username: m.username, display_name: safeDisplayName(m.display_name, m.username),
       avatar_url: safeAvatarUrl(m.avatar_url, m.username), role: m.role, joined_at: m.joined_at,
       is_me: m.user_id === me.id, blocked_by_me: !!m.blocked_by_me,
     }));
@@ -1575,7 +1589,7 @@ export async function handleChatRooms(request, env, path) {
         id: m.id, sender_id: m.sender_id, avatar_url: safeAvatarUrl(m.sender_avatar_url, m.sender_username),
         sender: {
           id: m.sender_id, username: m.sender_username,
-          display_name: safeDisplayName(m.sender_display_name), avatar_url: safeAvatarUrl(m.sender_avatar_url, m.sender_username),
+          display_name: safeDisplayName(m.sender_display_name, m.sender_username), avatar_url: safeAvatarUrl(m.sender_avatar_url, m.sender_username),
         },
         mine: m.sender_id === me.id,
         // Bild ohne Bildunterschrift wird als body=' ' gespeichert
@@ -1642,7 +1656,7 @@ export async function handleChatRooms(request, env, path) {
           deleted: !!dup.deleted_at, created_at: dup.created_at,
           sender_id: me.id, avatar_url: safeAvatarUrl(me.avatar_url, me.username),
           sender: { id: me.id, username: me.username,
-                    display_name: safeDisplayName(me.display_name), avatar_url: safeAvatarUrl(me.avatar_url, me.username) },
+                    display_name: safeDisplayName(me.display_name, me.username), avatar_url: safeAvatarUrl(me.avatar_url, me.username) },
           image: (!dup.deleted_at && dup.image_mime) ? {
             mime: dup.image_mime, width: dup.image_width,
             height: dup.image_height, byte_size: dup.image_byte_size,
@@ -1709,7 +1723,7 @@ export async function handleChatRooms(request, env, path) {
       return json({ ok: true, id, duplicate: false,
                     sender_id: me.id, avatar_url: safeAvatarUrl(me.avatar_url, me.username),
                     sender: { id: me.id, username: me.username,
-                              display_name: safeDisplayName(me.display_name), avatar_url: safeAvatarUrl(me.avatar_url, me.username) },
+                              display_name: safeDisplayName(me.display_name, me.username), avatar_url: safeAvatarUrl(me.avatar_url, me.username) },
                     created_at: saved ? saved.created_at : null,
                     image: image ? { mime: image.mime, width: image.width,
                       height: image.height, byte_size: image.byte_size,
@@ -1814,7 +1828,7 @@ export async function handleChatRooms(request, env, path) {
         ORDER BY bn.created_at DESC, u.id ASC
         LIMIT ? OFFSET ?`).bind(roomId, limit, offset).all();
     return json({ ok: true, bans: (results || []).map(b => ({
-      user_id: b.user_id, username: b.username, display_name: safeDisplayName(b.display_name),
+      user_id: b.user_id, username: b.username, display_name: safeDisplayName(b.display_name, b.username),
       avatar_url: safeAvatarUrl(b.avatar_url, b.username),
       // Snapshot 58: Alt-Sperrgrund mit verbotenem Text verstecken.
       reason: (b.reason && ['warn', 'permanent'].includes(classifyText(b.reason, 'chat').action)) ? null : (b.reason || null),

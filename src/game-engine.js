@@ -779,7 +779,15 @@ function mauNormalize(st) {
   if (top?.rank !== '7') st.pending_draw = 0; // Strafkarten nur auf einer 7
   st.after_draw = !!st.after_draw && !st.game_over;
   const turnSeat = st.players[st.turn]?.seat;
-  if (!st.after_draw || !turnSeat || !st.hands[turnSeat]?.includes(st.drawn_card)) {
+  // Snapshot 66 (KI4): Ziehen bei leerem Stapel und nur der obersten
+  // Ablagekarte gibt keine Karte (alle Karten in Haenden) - dann ist
+  // after_draw mit drawn_card null der ehrliche "muss passen"-Zustand
+  // und muss die Normalisierung ueberleben, sonst ist Passen fuer
+  // immer verboten und Mensch/Bot ziehen endlos ins Leere (Deadlock).
+  const drewNothing = st.after_draw && !st.drawn_card
+    && !st.deck.length && st.discard_pile.length <= 1;
+  if (!st.after_draw || !turnSeat
+    || (!drewNothing && !st.hands[turnSeat]?.includes(st.drawn_card))) {
     st.drawn_card = null; st.after_draw = false; // Snapshot 63: kein Erbe nach Leave
   }
   st.move_count = Number.isInteger(st.move_count) && st.move_count >= 0 ? st.move_count : 0;
