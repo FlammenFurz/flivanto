@@ -3,13 +3,23 @@
  "short_name": "Flivanto",
  "description": "Spiele, Live, YouTube, Chat und Profil in einer App.",
  "lang": "de",
+ "dir": "ltr",
  "id": "/",
  "start_url": "/",
  "scope": "/",
  "display": "standalone",
- "categories": ["entertainment", "social"],
- "background_color": "#07031a",
+ "display_override": [
+  "standalone",
+  "minimal-ui"
+ ],
+ "orientation": "portrait",
+ "categories": [
+  "entertainment",
+  "social"
+ ],
+ "background_color": "#050214",
  "theme_color": "#0b0620",
+ "prefer_related_applications": false,
  "icons": [
   {
    "src": "/icon.svg",
@@ -22,6 +32,12 @@
    "sizes": "any",
    "type": "image/svg+xml",
    "purpose": "maskable"
+  },
+  {
+   "src": "/logo.svg",
+   "sizes": "any",
+   "type": "image/svg+xml",
+   "purpose": "any"
   }
  ]
 }
