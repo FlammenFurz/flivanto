@@ -12,7 +12,12 @@
      Snapshot 47 (KI3, 171-180): Mehrwort-Suche mit Lösch-Knopf,
      Sortierung, Spielerzahl-Filter, Favoriten nur auf diesem Gerät,
      Detail-Navigation, Live-Stand aktualisierbar, ehrlicher
-     Katalog-Fehlerzustand statt toter Knöpfe. -->
+     Katalog-Fehlerzustand statt toter Knöpfe.
+     Snapshot 48 (KI3, 221-230): Katalog streng validiert, Suche
+     findet Umlaut-Schreibweisen + Einschränkungen, Favoriten ohne
+     Duplikate, Deep-Link #spiel=<id>, Detail-Position + Pfeiltasten,
+     aktive Filter sichtbar + Reset, Kopieren mit Fallback, neue
+     Vorschauen, Live-Fehler behält letzten echten Stand, Druck. -->
 <main>
  <button type="button" class="back" id="backHome">← Home</button>
  <p class="hello">🎮 Spiele-Raum</p>
@@ -39,6 +44,8 @@
    <button type="button" class="chip" id="favToggle" aria-pressed="false">☆ Favoriten (0)</button>
   </div>
   <p class="favhint">⭐ Favoriten werden nur auf diesem Gerät gespeichert – kein Konto, keine Punkte.</p>
+  <p class="filterrow"><span id="activeFilters" role="status" aria-live="polite"></span>
+   <button type="button" class="chip" id="resetFilters" hidden>✕ Filter zurücksetzen</button></p>
  </div>
  <p class="count" id="gameCount" role="status" aria-live="polite"></p>
  <section class="detail" id="gameDetail" hidden role="region" aria-label="Spiel-Details"></section>

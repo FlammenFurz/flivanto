@@ -1,8 +1,10 @@
-// Snapshot 47 (KI3): Spiele-Raum, Aufgaben 171-180 (auf 46 aufgebaut).
-// 171 Mehrwort-Suche+Löschen, 172 Sortierung, 173 Spielerzahl-Filter,
-// 174 Favoriten nur lokal, 175 Detail-Navigation/Escape, 176 Live-Stand
-// aktualisierbar, 177 Katalog-Fehlerzustand, 178 neue Vorschauen,
-// 179 Mobil/A11y, 180 Regeln kopieren/teilen + Live-Link #games.
+// Snapshot 48 (KI3): Spiele-Raum, Aufgaben 221-230 (auf 47 aufgebaut).
+// 221 Katalog streng validiert, 222 Suche Umlaut-Schreibweisen +
+// Einschränkungen, 223 Favoriten ohne Duplikate, 224 Deep-Link
+// #spiel=<id>, 225 Detail-Position + Pfeiltasten, 226 aktive Filter
+// sichtbar + Reset in den Tools, 227 Kopieren/Teilen mit Fallback,
+// 228 vier neue Vorschauen, 229 Live-Fehler behält letzten echten
+// Stand, 230 Druckansicht + neue Vorschau-Styles.
 // Katalog = window.FLIVANTO_LIVE_GAMES aus ../live/games.js (dieselbe
 // Quelle wie im Live, exakt gleiche Namen/IDs). Hier wird nichts
 // gespielt und nichts erfunden: Karten zeigen Kurzregel + ehrliche
@@ -228,11 +230,63 @@
       return '<div class="pv-bingo" aria-hidden="true">' + nums.map(function (n, i) {
         return '<span class="pv-bingo-cell' + (marked[i] ? ' marked' : '') + '">' + n + '</span>';
       }).join('') + '</div><p class="pv-cap">Beispielkarte: Volle Reihe markiert (hier diagonal) = Bingo rufen.</p>';
+    },
+    // 228: Weitere Vorschauen (reine Beispiele, kein Spielstand).
+    battleship: function () {
+      var hits = { 12: '💥', 13: '💥', 14: '🚢', 27: '•', 41: '•', 55: '🚢', 63: '•' };
+      var cells = '';
+      for (var i = 0; i < 64; i++)
+        cells += '<span class="pv-sea-cell">' + (hits[i] || '') + '</span>';
+      return '<div class="pv-sea" aria-hidden="true">' + cells + '</div>' +
+        '<p class="pv-cap">Beispiel: 💥 = Treffer, • = daneben. Alle gegnerischen Schiffe versenken gewinnt.</p>';
+    },
+    sudoku: function () {
+      var rows = ['530070000', '600195000', '098000060', '800060003', '400803001',
+        '700020006', '060000280', '000419005', '000080079'];
+      var cells = '';
+      rows.forEach(function (row, r) {
+        row.split('').forEach(function (ch, c) {
+          var edge = (c % 3 === 2 && c < 8 ? ' vr' : '') + (r % 3 === 2 && r < 8 ? ' hb' : '');
+          cells += '<span class="pv-sudoku-cell' + edge + '">' + (ch === '0' ? '' : ch) + '</span>';
+        });
+      });
+      return '<div class="pv-sudoku" aria-hidden="true">' + cells + '</div>' +
+        '<p class="pv-cap">Beispiel-Rätsel: Jede Zahl 1–9 kommt in Reihe, Spalte und 3×3-Block nur einmal vor.</p>';
+    },
+    hangman: function () {
+      return '<div class="pv-row" aria-hidden="true">' +
+        ['F', 'L', '_', 'V', '_', 'N', 'T', 'O'].map(function (ch) {
+          return '<span class="pv-letter">' + ch + '</span>';
+        }).join('') + '</div><p class="pv-cap">Beispiel: Buchstaben raten, bis das Wort komplett ist – hier fehlen noch zwei.</p>';
+    },
+    penalty: function () {
+      return '<svg class="pv-svg wide" viewBox="0 0 300 150" aria-hidden="true">' +
+        '<rect x="30" y="18" width="240" height="104" fill="none" stroke="#fff" stroke-width="5"/>' +
+        '<path d="M30 50 H270 M30 88 H270 M110 18 V122 M190 18 V122" stroke="#ffffff55" stroke-width="2"/>' +
+        '<circle cx="150" cy="70" r="13" fill="#fff"/><circle cx="150" cy="70" r="5" fill="#07031a"/>' +
+        '<circle cx="52" cy="34" r="9" fill="none" stroke="#ffd60a" stroke-width="4"/></svg>' +
+        '<p class="pv-cap">Beispiel: Eine Ecke wählen (gelb markiert) und den Elfmeter verwandeln.</p>';
     }
   };
 
   var games = Array.isArray(window.FLIVANTO_LIVE_GAMES) ? window.FLIVANTO_LIVE_GAMES : [];
-  var catalogOk = games.length === 57;
+  // 221: Nicht nur zählen – Duplikate, fehlende Regeln, kaputte
+  // Spielerzahlen oder unbekannte Kategorien sind auch ein kaputter
+  // Katalog und zeigen den ehrlichen Fehlerzustand statt kaputter Karten.
+  function validateCatalog(list) {
+    if (!Array.isArray(list) || list.length !== 57) return false;
+    var seen = {};
+    return list.every(function (g) {
+      if (!g || typeof g.type !== 'string' || !g.type || seen[g.type]) return false;
+      seen[g.type] = true;
+      return typeof g.title === 'string' && !!g.title &&
+        typeof g.icon === 'string' && !!g.icon &&
+        Number.isInteger(g.min) && Number.isInteger(g.max) &&
+        g.min >= 2 && g.max >= g.min && g.max <= 20 &&
+        !!CAT_LABEL[g.category] && !!RULES[g.type];
+    });
+  }
+  var catalogOk = validateCatalog(games);
   var cat = 'all', size = 'all', sortMode = 'catalog', favOnly = false;
   var currentList = [], currentDetail = null;
 
@@ -251,8 +305,12 @@
     });
   }
   function norm(v) {
-    return String(v || '').toLowerCase().normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss');
+    // 222: Mühle = Muehle = Muhle. Umlaute erst ausschreiben, dann
+    // ae/oe/ue auf a/o/u falten, damit alle Schreibweisen gleich sind.
+    return String(v || '').toLowerCase()
+      .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue')
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/ß/g, 'ss').replace(/ae/g, 'a').replace(/oe/g, 'o').replace(/ue/g, 'u');
   }
   // 171: Mehrwort-Suche – jedes Wort muss vorkommen, Reihenfolge egal
   // (vorher musste die ganze Phrase exakt im Text stehen).
@@ -265,7 +323,10 @@
   function filterGames(list, opt) {
     var sizeFn = (SIZES.find(function (s) { return s[0] === opt.size; }) || SIZES[0])[2];
     var out = list.filter(function (g) {
-      var hay = g.title + ' ' + (CAT_LABEL[g.category] || '') + ' ' + (RULES[g.type] || '');
+      // 222: Auch ehrliche Einschränkung + ID durchsuchbar
+      // (z. B. „schach rochade“ oder „kniffel behalten“).
+      var hay = g.title + ' ' + g.type + ' ' + (CAT_LABEL[g.category] || '') + ' ' +
+        (RULES[g.type] || '') + ' ' + (NOTES[g.type] || '');
       return (opt.cat === 'all' || g.category === opt.cat) && sizeFn(g) &&
         (!opt.favOnly || opt.favs.indexOf(g.type) >= 0) &&
         matchesQuery(hay, opt.q || '');
@@ -291,14 +352,31 @@
   function goLive() { go('flivanto:open-live', '../live/index.html#games'); }
   function goHome() { go('flivanto:open-feed', '../feed/index.html'); }
 
+  // 224: Deep-Link #spiel=<id> öffnet direkt die Detail-Ansicht und
+  // steht im kopierten Text. Ungültige IDs werden ehrlich ignoriert.
+  function parseGameHash(hash) {
+    var m = /^#spiel=([a-z0-9]+)$/.exec(String(hash || ''));
+    return m && games.some(function (g) { return g.type === m[1]; }) ? m[1] : null;
+  }
+  function setGameHash(type) {
+    try {
+      var base = location.href.split('#')[0];
+      history.replaceState(null, '', type ? base + '#spiel=' + type : base);
+    } catch (e) {}
+  }
+  window.FLIVANTO_GAMES_ROOM.validateCatalog = validateCatalog;
+  window.FLIVANTO_GAMES_ROOM.parseGameHash = parseGameHash;
+
   // 174: Favoriten nur auf diesem Gerät (localStorage, ehrlich gesagt).
   var FAV_KEY = 'flivanto-games-favorites';
   var favs = [];
   try {
     var stored = JSON.parse(localStorage.getItem(FAV_KEY) || '[]');
     if (Array.isArray(stored))
-      favs = stored.filter(function (t) {
-        return games.some(function (g) { return g.type === t; });
+      // 223: Duplikate im Speicher zählen nicht doppelt.
+      favs = stored.filter(function (t, i) {
+        return stored.indexOf(t) === i &&
+          games.some(function (g) { return g.type === t; });
       });
   } catch (e) { favs = []; }
   function isFav(type) { return favs.indexOf(type) >= 0; }
@@ -327,15 +405,18 @@
   $('backHome').onclick = goHome;
   $('backHome2').onclick = goHome;
   $('reloadCatalog').onclick = function () { location.reload(); };
-  $('resetSearch').onclick = function () {
+  // 226: Ein Reset für Leerzustand und Tools-Zeile.
+  function resetFilters(focusSearch) {
     $('gameSearch').value = '';
     cat = 'all'; size = 'all'; sortMode = 'catalog'; favOnly = false;
     $('gameSort').value = 'catalog';
     syncChips(); syncSizeChips(); syncFavToggle();
     closeDetail(false);
     render();
-    $('gameSearch').focus();
-  };
+    if (focusSearch) $('gameSearch').focus();
+  }
+  $('resetSearch').onclick = function () { resetFilters(true); };
+  $('resetFilters').onclick = function () { resetFilters(false); };
   $('clearSearch').onclick = function () {
     $('gameSearch').value = '';
     closeDetail(false);
@@ -401,6 +482,7 @@
     el.hidden = true;
     el.innerHTML = '';
     currentDetail = null;
+    setGameHash(null); // 224: Kein Deep-Link auf geschlossenes Detail
     if (returnFocus && type) {
       var card = document.querySelector('[data-detail="' + type + '"]');
       if (card) card.focus();
@@ -413,6 +495,7 @@
   function openDetail(g, focusId, noScroll) {
     var el = $('gameDetail');
     currentDetail = g.type;
+    setGameHash(g.type); // 224
     el.setAttribute('aria-label', 'Details zu ' + g.title);
     var preview = PREVIEWS[g.type] ? PREVIEWS[g.type]() : '';
     var idx = currentList.findIndex(function (x) { return x.type === g.type; });
@@ -422,7 +505,9 @@
       '<button type="button" class="back" id="detailClose">✕ Schließen</button>' +
       '<p class="detail-ico" aria-hidden="true">' + esc(g.icon) + '</p>' +
       '<h2>' + esc(g.title) + '</h2>' +
-      '<p class="meta">' + g.min + '–' + g.max + ' Spieler · ' + esc(CAT_LABEL[g.category] || g.category) + ' · nur Multiplayer im Live</p>' +
+      '<p class="meta">' + g.min + '–' + g.max + ' Spieler · ' + esc(CAT_LABEL[g.category] || g.category) + ' · nur Multiplayer im Live' +
+      // 225: Echte Position in der aktuell gefilterten Liste.
+      (idx >= 0 ? ' · Spiel ' + (idx + 1) + ' von ' + currentList.length + ' in dieser Liste' : '') + '</p>' +
       '<p class="rule"><strong>So geht’s:</strong> ' + esc(RULES[g.type] || 'Regel wird im Live erklärt.') + '</p>' +
       (preview ? '<div class="preview">' + preview + '</div>' : '') +
       (NOTES[g.type] ? '<p class="note">ℹ️ ' + esc(NOTES[g.type]) + '</p>' : '') +
@@ -446,21 +531,40 @@
     if (next) $('detailNext').onclick = function () { openDetail(next, 'detailNext'); };
     $('detailFav').onclick = function () { toggleFav(g.type); };
     $('detailLive').onclick = goLive;
-    // 180: Regeln kopieren/teilen – Erfolg nur melden, wenn er echt war.
+    // 180+227: Regeln kopieren/teilen – Erfolg nur melden, wenn er
+    // echt war. Teilen-Fehler (kein Abbruch) fällt auf Kopieren
+    // zurück, fehlende Clipboard-API auf ein Textfeld.
     $('detailCopy').onclick = async function () {
       var btn = $('detailCopy'), msg = $('detailCopyMsg');
+      var link = location.href && location.href.indexOf('http') === 0
+        ? '\n' + location.href.split('#')[0] + '#spiel=' + g.type : '';
       var text = g.icon + ' ' + g.title + ' (' + g.min + '–' + g.max + ' Spieler, nur Multiplayer im Live)\n' +
         'So geht’s: ' + (RULES[g.type] || '') +
         (NOTES[g.type] ? '\n' + NOTES[g.type] : '') +
-        '\nGespielt wird im Live bei Flivanto: Host startet, Gäste spielen mit, Zuschauer sehen zu.';
+        '\nGespielt wird im Live bei Flivanto: Host startet, Gäste spielen mit, Zuschauer sehen zu.' + link;
+      async function copyText() {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(text); return true;
+        }
+        var ta = document.createElement('textarea');
+        ta.value = text; ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed'; ta.style.opacity = '0';
+        document.body.appendChild(ta); ta.select();
+        var ok = false;
+        try { ok = document.execCommand('copy'); } catch (e) {}
+        ta.remove();
+        return ok;
+      }
       try {
-        if (navigator.share) { await navigator.share({ title: g.title, text: text }); return; }
-        await navigator.clipboard.writeText(text);
+        if (navigator.share) {
+          try { await navigator.share({ title: g.title, text: text }); return; }
+          catch (e) { if (e && e.name === 'AbortError') return; /* sonst kopieren */ }
+        }
+        if (!(await copyText())) throw new Error('copy failed');
         btn.textContent = '✓ Kopiert';
         msg.textContent = '';
         setTimeout(function () { btn.textContent = '📋 Regeln kopieren / teilen'; }, 2000);
       } catch (e) {
-        if (e && e.name === 'AbortError') return; // Teilen abgebrochen, kein Fehler
         msg.textContent = 'Kopieren ging auf diesem Gerät nicht – die Regel steht oben und kann markiert werden.';
       }
     };
@@ -472,12 +576,16 @@
     if (focusEl && focusEl.disabled) focusEl = $('detailClose');
     if (focusEl) focusEl.focus({ preventScroll: true });
   }
-  // 175: Escape schließt die Detail-Ansicht (außer beim Tippen).
+  // 175+225: Escape schließt, ←/→ blättert im Detail (außer beim Tippen).
   document.addEventListener('keydown', function (e) {
-    if (e.key !== 'Escape' || $('gameDetail').hidden) return;
+    if ($('gameDetail').hidden) return;
     var t = e.target;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA')) return;
-    closeDetail(true);
+    if (e.key === 'Escape') { closeDetail(true); return; }
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    var idx = currentList.findIndex(function (x) { return x.type === currentDetail; });
+    var target = currentList[idx + (e.key === 'ArrowRight' ? 1 : -1)];
+    if (target) openDetail(target, e.key === 'ArrowRight' ? 'detailNext' : 'detailPrev');
   });
 
   function render() {
@@ -490,6 +598,14 @@
     $('gameCount').textContent = catalogOk
       ? list.length + ' von 57 Spielen · alle nur Multiplayer im Live (Host + Gäste)'
       : '⚠️ Spiele-Katalog unvollständig geladen (' + games.length + ' von 57) – Seite neu laden.';
+    // 226: Aktive Filter ehrlich zählen + Reset direkt in den Tools
+    // (vorher gab es Reset nur im Leerzustand).
+    var active = (q ? 1 : 0) + (cat !== 'all' ? 1 : 0) + (size !== 'all' ? 1 : 0) +
+      (sortMode !== 'catalog' ? 1 : 0) + (favOnly ? 1 : 0);
+    $('activeFilters').textContent = catalogOk && active
+      ? active + (active === 1 ? ' Filter aktiv' : ' Filter aktiv') + ' – ' + list.length + ' von 57 Spielen sichtbar.'
+      : '';
+    $('resetFilters').hidden = !catalogOk || !active;
     $('gameEmpty').hidden = list.length > 0;
     // 177: Bei kaputtem Katalog ehrlich neu laden anbieten statt
     // eines Reset-Knopfs, der nichts reparieren kann.
@@ -548,37 +664,50 @@
   }
   syncFavToggle();
   render();
+  // 224: Mit #spiel=<id> direkt in die Detail-Ansicht (nur gültige ID).
+  if (catalogOk) {
+    var startType = parseGameHash(location.hash);
+    if (startType) {
+      var startGame = games.find(function (g) { return g.type === startType; });
+      if (startGame) openDetail(startGame, 'detailClose', true);
+    }
+  }
 
   // 176: Echter Live-Stand aus der API (wie auf Home) – keine
   // Fake-Zahlen. Aktualisierbar per Knopf und alle 60 s, solange
   // die Seite sichtbar ist; Fehler ehrlich mit Stand-Zeit.
-  var liveInFlight = false, liveLoadedAt = 0;
+  var liveInFlight = false, liveLoadedAt = 0, lastLiveText = '';
   async function loadLiveStatus() {
     if (liveInFlight) return;
     liveInFlight = true;
     var el = $('liveStatus'), btn = $('refreshLive');
     btn.disabled = true;
     btn.setAttribute('aria-busy', 'true');
+    var c = new AbortController(), t = setTimeout(function () { c.abort(); }, 6000);
     try {
-      var c = new AbortController(), t = setTimeout(function () { c.abort(); }, 6000);
       var r = await fetch('/api/live', {
         credentials: 'same-origin', cache: 'no-store',
         headers: { 'x-flivanto-csrf': '1' }, signal: c.signal
       });
-      clearTimeout(t);
       var d = {}; try { d = await r.json(); } catch (e) {}
       if (!r.ok || d.ok === false || !Array.isArray(d.live)) throw new Error('unvollständig');
       var n = d.live.length;
       liveLoadedAt = Date.now();
       var time = new Date(liveLoadedAt).toLocaleTimeString('de-DE');
-      el.textContent = (n
+      lastLiveText = (n
         ? '🔴 ' + (n >= 30 ? 'Mindestens ' : '') + n + (n === 1 ? ' echtes Live läuft' : ' echte Lives laufen') +
           ' gerade – oder starte selbst eins und spiele als Host.'
         : 'Gerade kein Live – starte selbst eins und spiele als Host mit deinen Gästen.') +
         ' (Stand ' + time + ')';
+      el.textContent = lastLiveText;
     } catch (e) {
-      el.textContent = 'Live-Stand gerade nicht ladbar. Alle Spiele bleiben über Live erreichbar – einfach nochmal aktualisieren.';
+      // 229: Letzten echten Stand mit Zeit behalten statt ihn zu
+      // löschen; ohne je geladenen Stand ehrlich „nicht ladbar“.
+      el.textContent = lastLiveText
+        ? lastLiveText + ' Aktualisierung gerade fehlgeschlagen – das ist der letzte echte Stand.'
+        : 'Live-Stand gerade nicht ladbar. Alle Spiele bleiben über Live erreichbar – einfach nochmal aktualisieren.';
     } finally {
+      clearTimeout(t);
       liveInFlight = false;
       btn.disabled = false;
       btn.removeAttribute('aria-busy');
