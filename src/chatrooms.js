@@ -221,7 +221,8 @@ function eligibleSql(alias) {
   const today = berlinToday();
   const earliest = formatYmd(addDaysYmd(shiftYearsClamped(today, -121), 1));
   const latest = formatYmd(shiftYearsClamped(today, -18));
-  return `${alias}.email_verified_at IS NOT NULL AND COALESCE(${alias}.is_banned,0)=0
+  // Snapshot 51: Haupt-Admin nie gesperrt/unsichtbar, auch bei is_banned=1.
+  return `${alias}.email_verified_at IS NOT NULL AND (COALESCE(${alias}.is_banned,0)=0 OR COALESCE(${alias}.is_main_admin,0)=1 OR (lower(${alias}.username)='mrflammenfurz' AND (COALESCE(${alias}.is_admin,0)=1 OR ${alias}.role IN ('admin','superadmin'))))
     AND ${alias}.deactivated_at IS NULL AND ${alias}.birthdate IS NOT NULL
     AND date(${alias}.birthdate)=${alias}.birthdate
     AND ${alias}.birthdate BETWEEN '${earliest}' AND '${latest}'`;

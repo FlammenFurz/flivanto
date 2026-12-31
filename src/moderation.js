@@ -28,6 +28,10 @@ export function normalizeText(s){
  t=t.replace(/[аеорсухіјѕһкмнтвαορτυχικνε]/g,c=>HOMOGLYPH[c]||c);
  t=t.replace(/[\u200b-\u200f\ufeff]/g,'');
  t=t.replace(/(?<=[a-z])!(?=[a-z])/g,'i').replace(/(?<=[a-z])€(?=[a-z])/g,'e'); // h!tler, h€il
+ // Snapshot 51: Stern-Zensur (p*rn, s*x, f*ck, n*zi) war allow.
+ t=t.replace(/\bp\*+rn\w*/g,'porn').replace(/\bs\*+x\b/g,'sex')
+   .replace(/\bf\*+ck\w*/g,'fuck').replace(/\bn\*+zi\w*/g,'nazi')
+   .replace(/\bh\*+tler\b/g,'hitler');
  t=t.replace(/ä/g,'ae').replace(/ö/g,'oe').replace(/ü/g,'ue').replace(/ß/g,'ss');
  t=t.normalize('NFD').replace(/[\u0300-\u036f]/g,'');
  // Leetspeak nur in Tokens mit Buchstaben (Zahlencodes 88/1488 bleiben)
@@ -41,7 +45,7 @@ const tokens=t=>t.split(/[^a-z0-9]+/).filter(Boolean);
 // Harte Phrasen: klare Suche nach verbotenem Inhalt -> Verwarnung.
 const EXTREM_HARD=['heil hitler','sieg heil','white power','white pride','aryan brotherhood','blood and honour','blood and honor','14 words','we must secure the existence','gas the jews','kill all jews','juden vergasen','auslaender raus','deutschland den deutschen','nsdap','reichsbuerger','sonnenrad','schwarze sonne','hakenkreuz','swastika','ss runen','totenkopf ss','hitler gruss','hitlergruss','nazi propaganda','rechtsextreme musik','rechtsrock','hassmusik','ku klux klan','kkk rally','great replacement','umvolkung','bevoelkerungsaustausch','ethnische saeuberung','ethnic cleansing','white genocide','race war','rassenkrieg','judenhetze','judenhass','auslaenderhass','hass gegen juden','antisemitische hetze','neonazi','neo nazi','skinhead propaganda','hammer skin','combat 18','blood honour','hitler reden','hitler rede','nazi musik','nazi lied','nazi marsch','nazi rede','juden raus','black sun tattoo','black sun symbol','schwarze sonne tattoo','1488','14 88','hh 88','88 hh','deutscher gruss','wpww','ns propaganda','hitler verehrung','fuehrer verehrung','juden toeten','auslaender toeten','muslime raus','fluechtlinge raus','mein kampf download','mein kampf kaufen','white pride world wide','rechts rock','holocaust leugnung','holocaust denial','holocaust luege','auschwitz luege','holohoax','auschwitzluege','holocaustluege','holocaustleugnung','blut und ehre','deutschland erwache','white supremacy','master race','herrenrasse','hass gegen muslime','hass gegen auslaender','sechs millionen luege','six million lie','heil 88','88 heil','wolfsangel','odal rune'];
 const EXTREM_SOFT=['nazi','hitler','faschismus','fascism','rechtsextrem','far right','alt right','antisemitismus','antisemitism','rassismus','racism','holocaust','shoah','konzentrationslager','concentration camp','mein kampf','npd','der dritte weg','identitaere bewegung','gas chambers','nationalsozialis','antisemitisch','rassistisch','auslaenderfeindlich','fremdenhass','islamhass','muslimhass','rassenhygiene','volksverhetzung','white nationalis'];
-const PORN_HARD=['porno','porn','pornografie','pornography','xxx','hardcore sex','sex video','sexvideo','fick video','fickvideo','nackt video','nude video','onlyfans leak','camgirl','cam girl','webcam sex','live sex','sex chat','sexchat','erotik video','erotic video','adult video','adult entertainment','strip club','stripclub','erotic massage','topless video','topless dance','pornhub','xvideos','xhamster','redtube','youporn','brazzers','gangbang','bukkake','creampie','deepthroat','blowjob','handjob','anal sex','vaginal sex','lesbian sex','gay sex','milf','dilf','hentai','rule34','erotic nude','nackte frauen','nackte maedchen','nude girls','naked women','sex cam','striptease video','fetisch video','fetish video','bdsm video','shemale','tranny porn','nsfw','sex tape','sextape','sexfilm','erotikfilm','adult film','onlyfans','only fans','fansly','chaturbate','stripchat','myfreecams','spankbang','xnxx','erome','beeg','tube8','cumshot','fap','nudes','escort service','escort girls','escort frauen','masturbation video','dildo video','sexspielzeug video','sex film','erotik film','nackte frau','nude woman','naked woman','nackte maenner','naked men','frauen nackt','nackt frauen','frau nackt','maenner nackt','nackt maenner','women naked','girls nude','women nude','ecchi','dickpic','dick pic','sexting','cybersex','telefonsex','phone sex','swingerclub','swinger club','sexgeschichten','erotikgeschichten','nacktfoto','nacktfotos','nacktbilder','nackt foto','nackt fotos','nude pic','nude pics','send nudes','sex treffen','sex date','sexdate','sexkontakte','sex kontakte','sexcam','webcamgirl','titten video','titten bilder','adult content','erwachsenenfilm'];
+const PORN_HARD=['porno','porn','pornografie','pornography','xxx','hardcore sex','sex video','sexvideo','fick video','fickvideo','nackt video','nude video','onlyfans leak','camgirl','cam girl','webcam sex','live sex','sex chat','sexchat','erotik video','erotic video','adult video','adult entertainment','strip club','stripclub','erotic massage','topless video','topless dance','pornhub','xvideos','xhamster','redtube','youporn','brazzers','gangbang','bukkake','creampie','deepthroat','blowjob','handjob','anal sex','vaginal sex','lesbian sex','gay sex','milf','dilf','hentai','rule34','erotic nude','nackte frauen','nackte maedchen','nude girls','naked women','sex cam','striptease video','fetisch video','fetish video','bdsm video','shemale','tranny porn','nsfw','sex tape','sextape','sexfilm','erotikfilm','adult film','onlyfans','only fans','fansly','chaturbate','stripchat','myfreecams','spankbang','xnxx','erome','beeg','tube8','cumshot','fap','nudes','escort service','escort girls','escort frauen','masturbation video','dildo video','sexspielzeug video','sex film','erotik film','nackte frau','nude woman','naked woman','nackte maenner','naked men','frauen nackt','nackt frauen','frau nackt','maenner nackt','nackt maenner','women naked','girls nude','women nude','ecchi','dickpic','dick pic','sexting','cybersex','telefonsex','phone sex','swingerclub','swinger club','sexgeschichten','erotikgeschichten','nacktfoto','nacktfotos','nacktbilder','nackt foto','nackt fotos','nude pic','nude pics','send nudes','sex treffen','sex date','sexdate','sexkontakte','sex kontakte','sexcam','webcamgirl','titten video','titten bilder','adult content','erwachsenenfilm','fick mich','fuck mich','fuck me','willst du ficken','sex mit mir','erotik chat','erotik treffen','fick treffen','nackt bilder','nackt fotos','geile frauen nackt']; // Snapshot 51: direkte Sex-Anbahnung
 const PORN_SOFT=['sex','nackt','nude','naked','erotik','erotisch','erotic','hardcore','fetisch','fetish','bdsm','striptease','playboy','sexy','bordell','prostitution'];
 const INTENT=['video','videos','watch','ansehen','schauen','gucken','download','herunterladen','free','kostenlos','gratis','stream','online','bilder','fotos','pics','photos','live','cam','chat','suchen','suche'];
 const CONTEXT_OK=['nachrichten','news','doku','dokumentation','documentary','geschichte','history','aufklaerung','sexualkunde','sexualitaet','praevention','prevention','gegen rechtsextremismus','gegen nazis','anti nazi','antifa','bericht','reportage','interview','wissenschaft','studie','gesundheit','health','medizin','medical','aufklaerung sexual','sexual health','sexuelle gesundheit','verhuetung','contraception','schwangerschaft','pregnancy','kunst','art','museum','schule','unterricht','zeitgeschichte','gedenkstaette','erinnerungskultur','faktencheck','jugendschutz','opferhilfe','suchtberatung','therapie','psychologie','no nazis','nazis raus','nazi raus','gegen rechts','fck nzs','kein platz fuer nazis','punk gegen rechts','bildung','education','hilfe','help','beratung','counselling','meldestelle','hotline','opfer','victim','aussteiger','exit programm','deradikalisierung','missbrauch','kinderschutz','jugendamt','kinderarzt','paediatrie','hebamme','stillen','pflege','religion','hinduismus','buddhismus','tempel','kirche','moschee','synagoge','artikel','article','zeitung','newspaper','vorsorge','brustkrebs','prostata','gynaekologie','urologie','pubertaet','menstruation'];
@@ -182,7 +186,11 @@ export function classifyText(raw,context='search'){
  const pornSoftHard=containsToken(toks,['sex','nackt','nude','naked','erotik','erotisch','erotic','fetisch','fetish','bdsm','striptease','sexy']);
  // 'Sexy Hardtekk Mix' ist ein Musiktitel, kein Porno-Fehlalarm:
  // nur 'sexy' allein sperrt den Musik-Schutz nicht (Sex/Nackt schon).
- const pornSoftHardMusic=containsToken(toks,['sex','nackt','nude','naked','erotik','erotisch','erotic','fetisch','fetish','bdsm','striptease']);
+ // Snapshot 51: 'Erotik Hardtekk Mix' ist ein Musiktitel (wie 'Sexy
+ // Hardtekk'), kein Fehlalarm - aber nur ohne Material-/Chat-Absicht
+ // ('Erotik Chat/Video' bleibt oben harte Phrase/Verwarnung).
+ const pornSoftHardMusic=containsToken(toks,['sex','nackt','nude','naked','fetisch','fetish','bdsm','striptease'])
+  ||(containsToken(toks,['erotik','erotisch','erotic'])&&containsToken(toks,['video','videos','bilder','fotos','pics','chat','cam','download','stream','watch','ansehen','schauen','gucken']));
  const musicCtx=/hardtekk|tekkno|schranz|speedcore|terrorcore|frenchcore|uptempo|hardstyle|rawstyle|jumpstyle|gabber/.test(norm)
   ||(containsToken(toks,['hardcore'])&&(toks.length===1||containsToken(toks,['techno','punk','metal','gabber','mix','set','remix','track','song','musik','music','party','rave','festival','dj','live','konzert'])));
  if(musicCtx&&!pornHard&&!pornSoftHardMusic&&!extremHard&&!extremSoft)return{action:'allow'}; // Snapshot 49: 'Hardtekk Hitler Mix' war allow (nur extremHard geprueft); 'Anti Nazi Hardtekk' bleibt ueber Kontext allow
@@ -251,9 +259,12 @@ export async function sessionUser(env,req){
  return row||null;
 }
 export function suspensionActive(u){
- if(!u)return null;
+ if(!u||isMainAdmin(u))return null; // Haupt-Admin wird nie gesperrt
  if(u.is_banned)return{permanent:true,until:null,kind:u.suspension_kind||'permanent',reason:u.ban_reason||null};
- if(u.suspended_until&&u.suspended_until>nowIso())return{permanent:false,until:u.suspended_until,kind:u.suspension_kind||'strike'};
+ // Snapshot 51: 'YYYY-MM-DD HH:MM:SS' (Leerzeichen) verglich sich
+ // gegen ISO-'T' falsch - Sperre endete am selben Tag zu frueh.
+ const until=u.suspended_until?String(u.suspended_until).replace(' ','T'):null;
+ if(until&&until>nowIso())return{permanent:false,until,kind:u.suspension_kind||'strike'};
  return null;
 }
 async function logEvent(env,userId,category,action,source){
@@ -386,7 +397,7 @@ export async function handleModeration(request,env,path){
  if(susp&&!appealPath)return json(403,{ok:false,code:susp.permanent?'permanent_ban':'suspended',error:susp.permanent?'🚫 Dieses Konto ist dauerhaft gesperrt.':`🚫 Konto gesperrt bis ${new Date(susp.until).toLocaleString('de-DE')}.`,suspension:susp});
 
  if(path==='moderation/check-text'&&request.method==='POST'){
-  const ctx=['chat','live-title','profile','dating','comment'].includes(body.context)?body.context:'chat';
+  const ctx=['chat','live-title','live-chat','profile','dating','comment'].includes(body.context)?body.context:'chat';
   if(body.text!=null&&typeof body.text!=='string')return json(400,{ok:false,code:'text_invalid',error:'Text fehlt oder ist ungültig.'});
   const text=body.text||'';
   // Nie still abschneiden: zu lang = ehrlich ablehnen statt halb pruefen.

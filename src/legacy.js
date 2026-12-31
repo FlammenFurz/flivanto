@@ -3,7 +3,10 @@
 // Kontext 'dating') statt nur per Client-check-text - direkter API-Aufruf
 // darf die Moderation nicht umgehen. moderation.js importiert nichts von
 // hier, also kein Zyklus.
-import { moderate, ensureModeration } from './moderation.js';
+import { moderate, ensureModeration, classifyText } from './moderation.js';
+// Snapshot 51 (KI4): Spiel-Engine in game-engine.js, geteilt mit den
+// Spiele-Raeumen ohne Stream (app.js). Sitz-ID im Live = user_id.
+import { GAMES as LIVE_GAMES, gameRandom as liveRandom, gamePlayer, gameInit as liveGameInit, gamePlay, gameView, parseState } from './game-engine.js';
 function responseHeaders(base,extraHeaders={}){const headers=new Headers(base);if(extraHeaders instanceof Headers){for(const [k,v] of extraHeaders.entries())headers.append(k,v)}else{for(const [k,v] of Object.entries(extraHeaders))headers.set(k,v)}return headers}
 function json(data,status=200,extraHeaders={}){return new Response(JSON.stringify(data),{status,headers:responseHeaders({'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer'},extraHeaders)})}
 function html(body,status=200,extraHeaders={}){return new Response(body,{status,headers:responseHeaders({'content-type':'text/html; charset=utf-8','cache-control':'no-store','referrer-policy':'no-referrer','x-content-type-options':'nosniff'},extraHeaders)})}
@@ -43,10 +46,11 @@ async function createSession(env,userId,request){
   // gueltiges Geburtsdatum) bekommt keine Session - auch nicht ueber
   // einen kuenftigen Aufrufer ohne eigene Pruefung.
   let user=null;
-  try{user=await env.DB.prepare('SELECT is_banned,email_verified_at,birthdate,deactivated_at FROM users WHERE id=?').bind(userId).first()}
+  try{user=await env.DB.prepare('SELECT username,is_admin,role,is_main_admin,is_banned,email_verified_at,birthdate,deactivated_at FROM users WHERE id=?').bind(userId).first()}
   catch(e){user=await env.DB.prepare('SELECT is_banned,email_verified_at,NULL AS birthdate FROM users WHERE id=?').bind(userId).first()}
   const age=user?ageFromBirthdate(user.birthdate):null;
-  if(!user||user.is_banned||!user.email_verified_at||age===null||age<18){
+  // Snapshot 51: Haupt-Admin wird nie gesperrt (auch bei is_banned=1).
+  if(!user||(user.is_banned&&!isMainAdmin(user))||!user.email_verified_at||age===null||age<18){
     const err=new Error('session_not_eligible');err.code='session_not_eligible';throw err;
   }
   await ensureSessionsTable(env);await ensureSearchBuildTables(env);
@@ -72,7 +76,7 @@ async function getSessionUser(request,env){
 async function requireUser(request,env){
   const user=await getSessionUser(request,env);
   if(!user)return {error:json({ok:false,error:'Bitte zuerst anmelden'},401)};
-  if(user.is_banned)return {error:json({ok:false,code:'account_banned',error:'Dieses Konto ist gesperrt'},403)};
+  if(user.is_banned&&!isMainAdmin(user))return {error:json({ok:false,code:'account_banned',error:'Dieses Konto ist gesperrt'},403)}; // Haupt-Admin nie gesperrt
   if(!user.email_verified_at)return {error:json({ok:false,code:'email_not_verified',error:'Bitte bestätige zuerst deine E-Mail-Adresse.'},403)};
   if(user.deactivated_at)return {error:json({ok:false,code:'deactivated',error:'Dieses Konto ist deaktiviert.'},403)};
   return {user};
@@ -302,7 +306,8 @@ function eligibleTarget(alias='u',now=new Date()){
   const {earliest,latest}=birthdateRangeBerlin(now);
   if(!/^\d{4}-\d{2}-\d{2}$/.test(earliest)||!/^\d{4}-\d{2}-\d{2}$/.test(latest))
     throw new Error('eligibleTarget: ungueltiges Datumsfenster');
-  return `${alias}.email_verified_at IS NOT NULL AND COALESCE(${alias}.is_banned,0)=0 AND ${alias}.deactivated_at IS NULL
+  // Snapshot 51: Haupt-Admin nie gesperrt/unsichtbar, auch bei is_banned=1.
+  return `${alias}.email_verified_at IS NOT NULL AND (COALESCE(${alias}.is_banned,0)=0 OR COALESCE(${alias}.is_main_admin,0)=1 OR (lower(${alias}.username)='mrflammenfurz' AND (COALESCE(${alias}.is_admin,0)=1 OR ${alias}.role IN ('admin','superadmin')))) AND ${alias}.deactivated_at IS NULL
   AND ${alias}.birthdate IS NOT NULL AND date(${alias}.birthdate)=${alias}.birthdate
   AND ${alias}.birthdate BETWEEN '${earliest}' AND '${latest}'`;
 }
@@ -342,19 +347,19 @@ async function requireDatingOptIn(request,env){
 // Pruefung allein ist umgehbar). Rueckgabe null = erlaubt, sonst fertige
 // 403-Antwort im selben Format wie check-text ({error,code,moderation}).
 // Haupt-Admin: Inhalt blockiert, nie Verwarnung/Strike (moderation.js).
-async function moderateDatingBio(env,user,bio){
+async function moderateDatingBio(env,user,bio,label='Die Dating-Bio'){
   await ensureModeration(env);
   const r=await moderate(env,user,bio,'dating');
   if(r.allowed)return null;
   const cat=r.cls&&r.cls.category==='extremismus'?'rechtsextreme Inhalte'
     :r.cls&&r.cls.category==='csam'?'schwer verbotene Inhalte':'pornografische Inhalte';
-  let code='blocked',error=`🚫 Blockiert: ${cat} sind in Flivanto verboten. Die Dating-Bio wurde nicht gespeichert.`;
-  if(r.main_admin)error=`🚫 Blockiert: ${cat} sind in Flivanto verboten. Die Dating-Bio wurde nicht gespeichert. (Haupt-Admin: keine Verwarnung, keine Sperre.)`;
+  let code='blocked',error=`🚫 Blockiert: ${cat} sind in Flivanto verboten. ${label} wurde nicht gespeichert.`;
+  if(r.main_admin)error=`🚫 Blockiert: ${cat} sind in Flivanto verboten. ${label} wurde nicht gespeichert. (Haupt-Admin: keine Verwarnung, keine Sperre.)`;
   else if(r.permanent){code='permanent_ban';error=`🚫 Konto dauerhaft gesperrt: ${cat} sind in Flivanto verboten. Einspruch ist in der App möglich.`}
   else if(r.strike){code='strike';error=`🚫 Strike ${r.strike}: Konto gesperrt${r.days?` für ${r.days} Tag${r.days>1?'e':''}`:' dauerhaft'}${r.until?` (bis ${new Date(r.until).toLocaleString('de-DE')})`:''} – 3 Verwarnungen wegen ${cat}. Einspruch ist in der App möglich.`}
   else if(r.warned){code='warning';error=r.deduped
-    ?`⚠️ Blockiert: ${cat} sind in Flivanto verboten. Die Dating-Bio wurde nicht gespeichert. Deine Verwarnung ${r.warnings}/3 gilt weiter – bei 3 Verwarnungen gibt es eine Sperre (1 Tag, dann 7, dann 30, dann dauerhaft).`
-    :`⚠️ Verwarnung ${r.warnings}/3: ${cat} sind in Flivanto verboten. Die Dating-Bio wurde nicht gespeichert. Bei 3 Verwarnungen gibt es eine Sperre (1 Tag, dann 7, dann 30, dann dauerhaft).`}
+    ?`⚠️ Blockiert: ${cat} sind in Flivanto verboten. ${label} wurde nicht gespeichert. Deine Verwarnung ${r.warnings}/3 gilt weiter – bei 3 Verwarnungen gibt es eine Sperre (1 Tag, dann 7, dann 30, dann dauerhaft).`
+    :`⚠️ Verwarnung ${r.warnings}/3: ${cat} sind in Flivanto verboten. ${label} wurde nicht gespeichert. Bei 3 Verwarnungen gibt es eine Sperre (1 Tag, dann 7, dann 30, dann dauerhaft).`}
   return json({ok:false,error,code,moderation:r},403);
 }
 function cleanText(v,max){
@@ -1511,9 +1516,9 @@ async function handleSocialComplete(request,env,url){
   }
   await cleanupSocialArtifacts(env);
   if(pending.existing_user_id){
-    const user=await env.DB.prepare('SELECT id,username,display_name,email,city,birthdate,email_verified_at,is_admin,is_banned,role FROM users WHERE id=?').bind(pending.existing_user_id).first();
+    const user=await env.DB.prepare('SELECT id,username,display_name,email,city,birthdate,email_verified_at,is_admin,is_banned,role,is_main_admin FROM users WHERE id=?').bind(pending.existing_user_id).first();
     if(!user){await claimPending();return pendingGone()}
-    if(user.is_banned){await claimPending();return json({ok:false,error:'Dieses Konto ist gesperrt'},403,{'set-cookie':socialClearCookie(url,'pending',pending.provider)})}
+    if(user.is_banned&&!isMainAdmin(user)){await claimPending();return json({ok:false,error:'Dieses Konto ist gesperrt'},403,{'set-cookie':socialClearCookie(url,'pending',pending.provider)})}
     // P0-2: Berechtigung neu ableiten statt existing_user_id zu
     // vertrauen. Entweder die Identitaet gehoert genau diesem Konto,
     // oder die anbieter-bestaetigte E-Mail passt zur verifizierten
@@ -1614,6 +1619,8 @@ async function handleSocialComplete(request,env,url){
   if(!isValidUsername(username))return json({ok:false,code:'username_invalid',error:'Benutzername: bitte 3 bis 30 Zeichen, nur Buchstaben, Zahlen, Punkt, Unterstrich oder Bindestrich (keine Leerzeichen).'},400);
   if(!isValidEmail(email))return json({ok:false,code:'email_invalid',error:'Bitte eine gültige E-Mail-Adresse eingeben.'},400);
   if(displayName.length>50)return json({ok:false,code:'display_name_invalid',error:'Anzeigename: bitte höchstens 50 Zeichen.'},400);
+  if(classifyText(username+' '+displayName,'profile').action!=='allow')
+    return json({ok:false,code:'name_not_allowed',error:'Dieser Name ist in Flivanto nicht erlaubt. Bitte wähle einen anderen Namen.'},400);
   const city=serverCity(request);
   if(!city)return json({ok:false,error:CITY_UNDETECTED_ERROR,code:'city_not_detected'},503);
   const orphanIdentity=await env.DB.prepare('SELECT user_id FROM social_identities WHERE provider=? AND provider_user_id=?').bind(pending.provider,pending.provider_user_id).first();
@@ -2270,18 +2277,27 @@ function liveGiftEffectAlert(spec,me){
  if(spec.type==='song')return '🎵 Song in der Warteschlange: '+spec.payload.title+' (von '+name+')';
  return '🎶 Musikwunsch von '+name+': '+spec.payload.wish;
 }
-async function moderateLiveText(env,me,text){
- // Freitext aus Geschenken/Umfragen/Fragen geht durch dieselbe
- // Moderation wie Dating-Bio (CSAM/Extremismus/Pornografie, Haupt-
- // Admin wird blockiert aber nie verwarnt/gesperrt). Vor jeder
- // Buchung aufrufen: Block = nichts abgebucht, kein Effekt.
- if(!text)return null;
+async function moderateLiveText(env,me,text,source='live-gift',suffix='Es wurde nichts abgebucht und nichts gestartet.'){
+ // Snapshot 51 (KI9): Freitext (Geschenke/Umfragen/Fragen, Live-Titel/
+ // -Chat/-Event, Kommentare, Direktnachrichten) geht serverseitig
+ // durch dieselbe Moderation wie Dating-Bio - Direkt-API darf sie
+ // nicht umgehen (vorher nur Frontend-check-text bei Live-Titel/DM,
+ // Live-Chat/Kommentare gar nicht). Haupt-Admin wird blockiert aber
+ // nie verwarnt/gesperrt. Ehrliche Verwarnungs-/Strike-Zahl statt
+ // pauschal 'blocked'. Vor Buchung/Speichern aufrufen.
+ if(!text||!String(text).trim())return null;
  await ensureModeration(env);
- const r=await moderate(env,me,text,'live-gift');
+ const r=await moderate(env,me,text,source);
  if(r.allowed)return null;
  const cat=r.cls&&r.cls.category==='extremismus'?'rechtsextreme Inhalte'
   :r.cls&&r.cls.category==='csam'?'schwer verbotene Inhalte':'pornografische Inhalte';
- return json({ok:false,code:'blocked',error:`🚫 Blockiert: ${cat} sind in Flivanto verboten. Es wurde nichts abgebucht und nichts gestartet.`,moderation:r},403);
+ if(r.main_admin)return json({ok:false,code:'blocked',error:`🚫 Blockiert: ${cat} sind in Flivanto verboten. ${suffix} (Haupt-Admin: keine Verwarnung, keine Sperre.)`,moderation:r},403);
+ if(r.permanent)return json({ok:false,code:'permanent_ban',error:`🚫 Konto dauerhaft gesperrt: ${cat} sind in Flivanto verboten. Einspruch ist in der App möglich.`,moderation:r},403);
+ if(r.strike)return json({ok:false,code:'strike',error:`🚫 Strike ${r.strike}: Konto gesperrt${r.days?` für ${r.days} Tag${r.days>1?'e':''}`:' dauerhaft'}${r.until?` (bis ${new Date(r.until).toLocaleString('de-DE')})`:''} – 3 Verwarnungen wegen ${cat}. Einspruch ist in der App möglich.`,moderation:r},403);
+ if(r.warned)return json({ok:false,code:'warning',error:r.deduped
+  ?`⚠️ Blockiert: ${cat} sind in Flivanto verboten. ${suffix} Deine Verwarnung ${r.warnings}/3 gilt weiter – bei 3 Verwarnungen gibt es eine Sperre (1 Tag, dann 7, dann 30, dann dauerhaft).`
+  :`⚠️ Verwarnung ${r.warnings}/3: ${cat} sind in Flivanto verboten. ${suffix} Bei 3 Verwarnungen gibt es eine Sperre (1 Tag, dann 7, dann 30, dann dauerhaft).`,moderation:r},403);
+ return json({ok:false,code:'blocked',error:`🚫 Blockiert: ${cat} sind in Flivanto verboten. ${suffix}`,moderation:r},403);
 }
 function liveGiftEffectView(row){
  if(!row)return null;
@@ -2470,60 +2486,16 @@ async function liveBlocked(env,a,b){
  try{const r=await env.DB.prepare('SELECT 1 AS x FROM blocks WHERE (blocker_id=? AND blocked_id=?) OR (blocker_id=? AND blocked_id=?) LIMIT 1').bind(a,b,b,a).first();return !!r}catch(e){return false}
 }
 
-// --- Live-Spiele: servergeführter, synchroner Spielstand (eigener Stil) ---
-// Snapshot 44 (KI6): Definitionen exakt wie Frontend-Katalog
-// (live/games.js): gleiche Namen/IDs/Icons/Spielerzahlen, max. 20
-// wie im Live-Raum (Host + Gaeste). Spiele-Raum: games/index.html.
-const LIVE_GAMES={
-ludo:{title:'Ludo',icon:'🎲',min:2,max:4},wheel:{title:'Glücksrad',icon:'🎡',min:2,max:20},quiz:{title:'Quiz',icon:'🧠',min:2,max:20},vote:{title:'Abstimmung',icon:'🗳️',min:2,max:20},heart:{title:'Herz-Challenge',icon:'💖',min:2,max:20},countdown:{title:'Countdown-Party',icon:'⏱️',min:2,max:20},dice:{title:'Würfel-Duell',icon:'🎲',min:2,max:20},rps:{title:'Stein-Schere-Papier',icon:'✊',min:2,max:20},guess:{title:'Zahlen raten',icon:'🔢',min:2,max:20},
-bingo:{title:'Bingo',icon:'🎱',min:2,max:20},memory:{title:'Memory',icon:'🃏',min:2,max:4},reaction:{title:'Reaktionsspiel',icon:'⚡',min:2,max:20},word:{title:'Wortspiel',icon:'🔤',min:2,max:20},truefalse:{title:'Wahr oder Falsch',icon:'✅',min:2,max:20},emoji:{title:'Emoji raten',icon:'😀',min:2,max:20},music:{title:'Musik-Quiz',icon:'🎵',min:2,max:20},
-tictactoe:{title:'Tic-Tac-Toe',icon:'❌',min:2,max:2},connect4:{title:'Vier gewinnt',icon:'🔴',min:2,max:2},battleship:{title:'Schiffe versenken',icon:'🚢',min:2,max:2},hangman:{title:'Hangman',icon:'🪢',min:2,max:20},citycountry:{title:'Stadt-Land-Fluss',icon:'🏙️',min:2,max:20},card:{title:'Karten höher/tiefer',icon:'🂡',min:2,max:20},coin:{title:'Münzwurf',icon:'🪙',min:2,max:20},slot:{title:'Slot-Glück',icon:'🎰',min:2,max:20},typing:{title:'Tipp-Rennen',icon:'⌨️',min:2,max:20},color:{title:'Farb-Challenge',icon:'🎨',min:2,max:20},songtitle:{title:'Song-Titel raten',icon:'🎤',min:2,max:20},filmemoji:{title:'Film-Emoji',icon:'🎬',min:2,max:20},math:{title:'Mathe-Duell',icon:'➗',min:2,max:20},general:{title:'Allgemeinwissen',icon:'🌍',min:2,max:20},battlepoints:{title:'Battle-Punkte',icon:'⚔️',min:2,max:20},
-chess:{title:'Schach',icon:'♟️',min:2,max:2},checkers:{title:'Dame',icon:'⚫',min:2,max:2},mill:{title:'Mühle',icon:'◎',min:2,max:2},kniffel:{title:'Kniffel',icon:'🎲',min:2,max:6},maumau:{title:'Mau-Mau',icon:'🃏',min:2,max:6},stack:{title:'Flivanto-Stapel',icon:'🌈',min:2,max:8},domino:{title:'Domino',icon:'🁣',min:2,max:4},sudoku:{title:'Sudoku-Duell',icon:'🔢',min:2,max:20},crossword:{title:'Kreuzwort',icon:'✏️',min:2,max:20},picture:{title:'Bilder raten',icon:'🖼️',min:2,max:20},sound:{title:'Geräusche raten',icon:'🔊',min:2,max:20},country:{title:'Länder-Quiz',icon:'🗺️',min:2,max:20},footballquiz:{title:'Fußball-Quiz',icon:'⚽',min:2,max:20},filmquiz:{title:'Film-Quiz',icon:'🍿',min:2,max:20},
-billiard:{title:'Billard',icon:'🎱',min:2,max:4},bowling:{title:'Bowling',icon:'🎳',min:2,max:8},darts:{title:'Darts',icon:'🎯',min:2,max:8},minigolf:{title:'Minigolf',icon:'⛳',min:2,max:8},racing:{title:'Autorennen',icon:'🏎️',min:2,max:20},snake:{title:'Snake Arena',icon:'🐍',min:2,max:8},blocks:{title:'Flivanto-Blöcke',icon:'🧱',min:2,max:8},flappy:{title:'Flammen-Flug',icon:'🔥',min:2,max:20},labyrinth:{title:'Flivanto-Labyrinth',icon:'👾',min:2,max:8},penalty:{title:'Fußball-Elfmeter',icon:'⚽',min:2,max:20},basketball:{title:'Basketball-Wurf',icon:'🏀',min:2,max:20},fishing:{title:'Angelspiel',icon:'🎣',min:2,max:20}};
-const LIVE_QUIZ=[{q:'Wie viele Minuten hat ein Tag?',o:['720','1.440','2.400','600'],a:1},{q:'Welche Farbe entsteht aus Blau und Gelb?',o:['Orange','Lila','Grün','Braun'],a:2},{q:'Wie viele Beine hat eine Spinne?',o:['6','8','10','4'],a:1},{q:'Was ist 15 + 27?',o:['32','42','52','41'],a:1},{q:'Welcher Planet ist der Sonne am nächsten?',o:['Venus','Mars','Merkur','Erde'],a:2},{q:'Wie viele Sekunden hat eine Stunde?',o:['600','3.600','360','6.000'],a:1}];
-const LIVE_QUIZ_SETS={
-truefalse:[{q:'Wahr oder falsch: Die Erde ist eine Scheibe.',o:['Wahr','Falsch'],a:1},{q:'Wahr oder falsch: Wasser gefriert bei 0 °C.',o:['Wahr','Falsch'],a:0},{q:'Wahr oder falsch: Ein Dreieck hat vier Seiten.',o:['Wahr','Falsch'],a:1},{q:'Wahr oder falsch: Berlin ist die Hauptstadt von Deutschland.',o:['Wahr','Falsch'],a:0}],
-emoji:[{q:'😀 Was bedeutet dieses Emoji?',o:['Lachen','Schlafen','Weinen','Wütend'],a:0},{q:'🚀 Was ist das?',o:['Auto','Rakete','Schiff','Zug'],a:1},{q:'🍕 Was ist das?',o:['Kuchen','Pizza','Burger','Salat'],a:1},{q:'❄️ Was bedeutet das?',o:['Sonne','Regen','Schnee','Wind'],a:2}],
-music:[{q:'Wie viele Saiten hat eine klassische Gitarre?',o:['4','5','6','7'],a:2},{q:'Welches Instrument hat Tasten und Saiten?',o:['Klavier','Trompete','Flöte','Trommel'],a:0},{q:'Was bedeutet „Tempo“ in der Musik?',o:['Lautstärke','Geschwindigkeit','Tonhöhe','Pause'],a:1},{q:'Wie heißt der tiefe Schlüssel oft?',o:['Violinschlüssel','Bassschlüssel','Altschlüssel','Notenschlüssel'],a:1}],
-songtitle:[{q:'🎵 „Alle meine …“ – welches Wort fehlt?',o:['Entchen','Hunde','Autos','Freunde'],a:0},{q:'🎵 „Fuchs, du hast die … gestohlen“',o:['Gans','Kuh','Katze','Maus'],a:0},{q:'🎵 „Hänschen …“',o:['groß','klein','schnell','laut'],a:1},{q:'🎵 „Backe, backe …“',o:['Brot','Kuchen','Pizza','Keks'],a:1}],
-filmemoji:[{q:'🦁👑 Welcher Film ist gemeint?',o:['König der Löwen','Findet Nemo','Oben','Cars'],a:0},{q:'🚢🧊 Welcher Film ist gemeint?',o:['Titanic','Avatar','Jaws','Rocky'],a:0},{q:'🕷️🧑 Welcher Held ist gemeint?',o:['Batman','Spider-Man','Superman','Hulk'],a:1},{q:'🧙‍♂️💍 Welcher Film ist gemeint?',o:['Herr der Ringe','Star Wars','Matrix','Shrek'],a:0}],
-math:[{q:'Was ist 7 × 8?',o:['54','56','63','48'],a:1},{q:'Was ist 100 − 37?',o:['63','67','73','57'],a:0},{q:'Was ist 12 × 5?',o:['50','55','60','65'],a:2},{q:'Was ist 81 ÷ 9?',o:['7','8','9','11'],a:2}],
-general:[{q:'Welche Farbe hat ein Smaragd?',o:['Rot','Grün','Blau','Gelb'],a:1},{q:'Wie viele Kontinente gibt es meist gezählt?',o:['5','6','7','8'],a:2},{q:'Welches Tier ist das größte Landsäugetier?',o:['Nilpferd','Giraffe','Afrikanischer Elefant',' Nashorn'],a:2},{q:'Wie heißt die Währung in Japan?',o:['Won','Yuan','Yen','Ringgit'],a:2}],
-picture:[{q:'🖼️ 🌴🏖️☀️ Welcher Ort ist gemeint?',o:['Strand','Berg','Wüste','Stadt'],a:0},{q:'🖼️ 🎂🎈🎁 Was wird gefeiert?',o:['Hochzeit','Geburtstag','Silvester','Karneval'],a:1},{q:'🖼️ 🚑🏥 Was ist gemeint?',o:['Schule','Krankenhaus','Bahnhof','Hotel'],a:1},{q:'🖼️ ⚽🏟️👏 Was ist gemeint?',o:['Konzert','Fußballspiel','Kino','Markt'],a:1}],
-sound:[{q:'🔊 Höre den Ton: Welches Geräusch ist es?',o:['Glocke','Alarm','Trommel','Hupe'],a:0,sound:[880,880,660]},{q:'🔊 Höre den Ton: Welches Geräusch ist es?',o:['Vogel','Alarm','Klavier','Regen'],a:1,sound:[440,880,440,880]},{q:'🔊 Höre den Ton: Welches Geräusch ist es?',o:['Hupe','Glocke','Trommel','Flöte'],a:2,sound:[120,90,120,90]},{q:'🔊 Höre den Ton: Welches Geräusch ist es?',o:['Alarm','Vogel','Hupe','Glocke'],a:1,sound:[1200,1600,1300,1800]}],
-country:[{q:'Was ist die Hauptstadt von Frankreich?',o:['Rom','Paris','Madrid','Berlin'],a:1},{q:'Welches Land hat die Stadt Sydney?',o:['Kanada','Australien','Neuseeland','Südafrika'],a:1},{q:'Durch welches Land fließt der Nil hauptsächlich?',o:['Ägypten','Marokko','Algerien','Tunesien'],a:0},{q:'Was ist die Hauptstadt von Italien?',o:['Mailand','Venedig','Rom','Neapel'],a:2}],
-footballquiz:[{q:'Wie viele Spieler einer Mannschaft stehen beim Fußball auf dem Feld?',o:['9','10','11','12'],a:2},{q:'Wie lange dauert ein normales Fußballspiel ohne Verlängerung?',o:['80 Minuten','90 Minuten','100 Minuten','120 Minuten'],a:1},{q:'Was bekommt ein Spieler für grobes Foul oft?',o:['Gelbe oder rote Karte','Ecke','Einwurf','Elfmeter für sich'],a:0},{q:'Von wo wird ein Elfmeter geschossen?',o:['5 Meter','9 Meter','11 Meter','16 Meter'],a:2}],
-filmquiz:[{q:'Wer spielt oft den Zauberlehrling mit Blitznarbe?',o:['Harry Potter','Frodo','Luke','Shrek'],a:0},{q:'Welcher Film spielt auf einem sinkenden Schiff?',o:['Avatar','Titanic','Rocky','Cars'],a:1},{q:'Welche Farbe hat Shrek?',o:['Blau','Grün','Rot','Gelb'],a:1},{q:'Wer ist der Cowboy in Toy Story?',o:['Buzz','Woody','Rex','Slinky'],a:1}]};
-const LIVE_QUIZ_TYPES=['quiz',...Object.keys(LIVE_QUIZ_SETS)];
-function liveRandom(max){const a=new Uint32Array(1);crypto.getRandomValues(a);return a[0]%max}
-function liveShuffle(a){a=[...a];for(let i=a.length-1;i>0;i--){const j=liveRandom(i+1);[a[i],a[j]]=[a[j],a[i]]}return a}
-function liveNorm(t){return String(t||'').trim().toLowerCase().replace(/ä/g,'ae').replace(/ö/g,'oe').replace(/ü/g,'ue').replace(/ß/g,'ss').replace(/[^a-z0-9]/g,'')}
-function liveGamePlayer(u,i){return {user_id:u.id,username:u.username,display_name:u.display_name,color:['rot','blau','grün','gelb'][i%4]}}
-function liveGameState(row){try{return JSON.parse(row.state)}catch(e){return {players:[],scores:{}}}}
+// --- Live-Spiele: Engine in game-engine.js (Snapshot 51, KI4) ---
+// Gleiche Engine wie Spiele-Raeume ohne Stream; hier nur DB-Anbindung
+// (live_games/live_game_scores) und Live-Ansicht. Sitz = user_id.
+function liveGamePlayer(u,i){return gamePlayer({seat:String(u.id),user_id:u.id,username:u.username,display_name:u.display_name},i)}
+function liveGameState(row){return parseState(row.state)}
 function liveGameView(row,meId){
- if(!row)return null;const st=liveGameState(row);const view=JSON.parse(JSON.stringify(st));
- if(view.type==='guess'&&row.status!=='ended')delete view.secret;
- if(LIVE_QUIZ_TYPES.includes(view.type)&&view.question&&!view.revealed){view.question={q:view.question.q,o:view.question.o,sound:view.question.sound};view.answers=Object.fromEntries(Object.keys(view.answers||{}).map(k=>[k,null]))}
- if(view.type==='rps'&&!view.revealed){view.chosen=Object.keys(view.choices||{}).map(Number);view.choices={}}
- if(view.type==='word'&&row.status!=='ended')delete view.secret;
- if(view.type==='hangman'){view.masked=(view.secret||'').split('').map(c=>(view.guessed||[]).includes(c)?c:'_').join(' ');if(row.status!=='ended')delete view.secret}
- if(view.type==='memory')view.board=(view.board||[]).map((v,i)=>(view.flipped||[]).includes(i)||(view.matched||[]).includes(i)?v:'');
- if(view.type==='battleship'){view.my_ships=(view.ships||{})[meId]||[];delete view.ships}
- if(view.type==='citycountry'&&!view.revealed){view.submitted=Object.keys(view.answers||{}).map(Number);view.answers={}}
- if(view.type==='coin'&&!view.revealed){view.chosen=Object.keys(view.choices||{}).map(Number);view.choices={}}
- if(view.type==='penalty'&&!view.revealed){view.chosen=Object.keys(view.choices||{}).map(Number);view.choices={}}
- if(view.type==='reaction'&&!view.revealed){view.tapped=Object.keys(view.times||{}).map(Number);view.times={}}
- if(['maumau','stack','domino'].includes(view.type)){view.my_hand=(view.hands||{})[meId]||[];view.hand_counts=Object.fromEntries(Object.entries(view.hands||{}).map(([k,v])=>[k,v.length]));delete view.hands;delete view.deck;view.deck_count=st.deck?st.deck.length:0}
- if(view.type==='sudoku')delete view.solution;
- if(view.type==='fishing')view.casts=Object.fromEntries(Object.entries(view.casts||{}).map(([k,v])=>[k,{spot:v.spot}]));
- delete view.q_index;
- if(view.type==='bingo'){view.my_card=(view.cards||{})[meId]||[];delete view.cards}
- if(view.type==='reaction'){view.go=!!view.go_at&&Date.now()>=Date.parse(view.go_at);delete view.go_at}
- if(view.type==='color'&&!view.revealed){delete view.ink_name;view.answered=Object.keys(view.answers||{}).map(Number);view.answers={}}
- if(view.type==='dice'&&!view.revealed){view.rolled=Object.keys(view.rolls||{}).map(Number);view.my_roll=(view.rolls||{})[meId]??null;view.rolls={}}
- if(view.type==='crossword')view.clues=(view.clues||[]).map((c,i)=>({clue:c.clue,len:c.answer.length,solved_by:(view.solved||{})[i]||null,answer:(view.solved||{})[i]?c.answer:undefined}));
- view.id=row.id;view.room_id=row.room_id;view.host_id=row.host_id;view.status=row.status;view.version=row.version;
- view.is_player=(view.players||[]).some(p=>p.user_id===meId);view.is_invited=(view.invited||[]).includes(meId);
+ if(!row)return null;const st=liveGameState(row);
+ const view=gameView(st,String(meId),row.status,row.host_id===meId);
+ view.id=row.id;view.room_id=row.room_id;view.host_id=row.host_id;view.version=row.version;
+ view.is_invited=(st.invited||[]).includes(meId);
  return view;
 }
 async function liveCurrentGame(env,roomId){return env.DB.prepare("SELECT * FROM live_games WHERE room_id=? AND status IN ('lobby','active') ORDER BY id DESC LIMIT 1").bind(roomId).first().catch(()=>null)}
@@ -2535,439 +2507,6 @@ async function liveAwardGame(env,roomId,userId,points,win){
  if(!userId||(!points&&!win))return;
  await env.DB.prepare(`INSERT INTO live_game_scores (room_id,user_id,points,wins) VALUES (?,?,?,?)
   ON CONFLICT(room_id,user_id) DO UPDATE SET points=points+excluded.points,wins=wins+excluded.wins,updated_at=CURRENT_TIMESTAMP`).bind(roomId,userId,points||0,win?1:0).run();
-}
-function ludoMovable(st,idx,dice){
- const p=st.players[idx];if(!p)return[];const out=[];
- (st.tokens[p.user_id]||[]).forEach((pos,t)=>{if(pos===-1){if(dice===6)out.push(t)}else if(pos<43&&pos+dice<=43)out.push(t)});
- return out;
-}
-function liveGameInit(st){
- st.scores=st.scores||{};st.winner_id=null;st.message='Spiel läuft';st.round=1;st.turn=0;
- const ids=st.players.map(p=>p.user_id);
- if(st.type==='ludo'){st.tokens={};st.players.forEach(p=>st.tokens[p.user_id]=[-1,-1,-1,-1]);st.phase='roll';st.dice=null;st.movable=[];st.message=st.players[0].display_name||st.players[0].username}
- if(st.type==='wheel'){st.result=null;st.spins=0}
- if(LIVE_QUIZ_TYPES.includes(st.type)){const set=st.type==='quiz'?LIVE_QUIZ:LIVE_QUIZ_SETS[st.type];st.q_index=liveRandom(set.length);st.question=set[st.q_index];st.answers={};st.revealed=false}
- if(st.type==='vote'){st.options=['❤️ Herz','🔥 Feuer','✨ Sterne','🎉 Party'];st.votes={}}
- if(st.type==='heart'||st.type==='countdown'||st.type==='battlepoints'){st.taps={};st.ends_at=new Date(Date.now()+(st.type==='heart'?30000:st.type==='battlepoints'?30000:15000)).toISOString();if(st.type==='battlepoints')st.teams=Object.fromEntries(ids.map((id,i)=>[id,i%2]))}
- if(st.type==='dice'){st.rolls={};st.revealed=false}
- if(st.type==='rps'){st.choices={};st.revealed=false}
- if(st.type==='guess'){st.secret=1+liveRandom(100);st.guesses=[]}
- if(st.type==='bingo'){st.cards={};ids.forEach(id=>{st.cards[id]=liveShuffle(Array.from({length:75},(_,i)=>i+1)).slice(0,25)});st.drawn=[];st.message='Host zieht Zahlen – Reihe voll? Bingo rufen!'}
- if(st.type==='memory'){const icons=['🔥','❤️','⭐','🎲','🍀','🎵','🚀','🐶'];st.board=liveShuffle([...icons,...icons]);st.flipped=[];st.matched=[];st.message='Zwei Karten aufdecken'}
- if(st.type==='reaction'){st.go_at=new Date(Date.now()+2000+liveRandom(4000)).toISOString();st.times={};st.revealed=false;st.message='Warte auf GO …'}
- if(st.type==='word'){const words=['FLIVANTO','CAMERA','FREUNDSCHAFT','LIVESTREAM','SCHMETTERLING','ABENTEUER'];st.secret=words[liveRandom(words.length)];st.scrambled=liveShuffle(st.secret.split('')).join('');st.guesses=[];st.message='Bringe die Buchstaben in die richtige Reihenfolge'}
- if(st.type==='hangman'){const words=['FLIVANTO','FREUNDSCHAFT','ABENTEUER','SCHMETTERLING','LIVESTREAM','GLUECK'];st.secret=words[liveRandom(words.length)];st.guessed=[];st.wrong=0;st.message='Rate Buchstaben, 8 Fehler sind erlaubt'}
- if(st.type==='citycountry'){st.letter='ABCDEFGHIJKLMNOPRSTW'[liveRandom(19)];st.categories=['Stadt','Land','Fluss','Tier','Beruf'];st.answers={};st.revealed=false;st.message='Alles mit '+st.letter}
- if(st.type==='tictactoe'){st.board=Array(9).fill('');st.message='X beginnt'}
- if(st.type==='connect4'){st.board=Array(42).fill('');st.message='Rot beginnt'}
- if(st.type==='battleship'){st.ships={};st.shots={};ids.forEach(id=>{const cells=new Set();while(cells.size<8)cells.add(liveRandom(64));st.ships[id]=[...cells];st.shots[id]=[]});st.message='Triff alle 8 Schiffsfelder des Gegners'}
- if(st.type==='card'){st.current=2+liveRandom(13);st.streaks={};st.last=null;st.message='Ist die nächste Karte höher oder tiefer?'}
- if(st.type==='coin'){st.choices={};st.revealed=false;st.result=null;st.message='Kopf oder Zahl?'}
- if(st.type==='slot'){st.symbols=['🍒','🔥','⭐','💎','🍀','🎲'];st.result=['❔','❔','❔'];st.spins={};st.message='Nur Punkte, kein Echtgeld'}
- if(st.type==='typing'){const phrases=['Flivanto macht Spaß','Wir spielen zusammen live','Schnell tippen gewinnt','Gute Laune im Live'];st.phrase=phrases[liveRandom(phrases.length)];st.started_at=Date.now();st.submissions={};st.message='Tippe den Satz genau ab'}
- if(st.type==='color'){const cols=[['Rot','#ef4444'],['Blau','#3b82f6'],['Grün','#22c55e'],['Gelb','#eab308'],['Lila','#a855f7']];const a=cols[liveRandom(cols.length)];let b=cols[liveRandom(cols.length)];if(b[0]===a[0])b=cols[(cols.indexOf(b)+1)%cols.length];st.word=a[0];st.ink=b[1];st.ink_name=b[0];st.options=liveShuffle(cols.map(c=>c[0]));st.answers={};st.revealed=false;st.message='Welche Farbe hat die Schrift?'}
- if(st.type==='chess'){st.board=Array(64).fill('');const back=['R','N','B','Q','K','B','N','R'];back.forEach((p,i)=>{st.board[i]='b'+p;st.board[8+i]='bP';st.board[48+i]='wP';st.board[56+i]='w'+p});st.message='Weiß beginnt · vereinfacht ohne Schach-Regeln wie Rochade'}
- if(st.type==='checkers'){st.board=Array(64).fill('');for(let r=0;r<8;r++)for(let c=0;c<8;c++){if((r+c)%2===1&&r<3)st.board[r*8+c]='b';if((r+c)%2===1&&r>4)st.board[r*8+c]='w'}st.message='Weiß beginnt'}
- if(st.type==='mill'){st.board=Array(24).fill('');st.placed={};ids.forEach(id=>st.placed[id]=0);st.phase='place';st.message='Abwechselnd 9 Steine setzen'}
- if(st.type==='kniffel'){st.dice=[1,1,1,1,1];st.kept=[false,false,false,false,false];st.rolls_left=3;st.scorecards={};ids.forEach(id=>st.scorecards[id]={});st.message='Bis zu 3-mal würfeln, dann Kategorie wählen'}
- if(st.type==='maumau'){const suits=['♠','♥','♦','♣'],ranks=['7','8','9','10','B','D','K','A'];let deck=liveShuffle(suits.flatMap(s=>ranks.map(r=>({s,r}))));st.hands={};ids.forEach(id=>st.hands[id]=deck.splice(0,5));st.discard=deck.pop();st.deck=deck;st.wish=null;st.message='Passende Farbe oder Zahl legen'}
- if(st.type==='stack'){const cols=['Rot','Blau','Grün','Gelb'];let deck=[];cols.forEach(c=>{for(let n=0;n<=9;n++)deck.push({c,n:String(n)});deck.push({c,n:'Aussetzen'},{c,n:'Richtung'},{c,n:'+2'})});deck.push({c:'Wild',n:'Farbwahl'},{c:'Wild',n:'+4'});deck=liveShuffle(deck);st.hands={};ids.forEach(id=>st.hands[id]=deck.splice(0,7));st.discard=deck.find(x=>x.c!=='Wild')||deck[0];deck=deck.filter(x=>x!==st.discard);st.deck=deck;st.direction=1;st.wish=null;st.message='Flivanto-Stapel: Farbe oder Zahl passen'}
- if(st.type==='domino'){let tiles=[];for(let a=0;a<=6;a++)for(let b=a;b<=6;b++)tiles.push([a,b]);tiles=liveShuffle(tiles);st.hands={};ids.forEach(id=>st.hands[id]=tiles.splice(0,7));st.chain=[tiles.pop()];st.deck=tiles;st.passes=0;st.message='Passenden Stein links oder rechts anlegen'}
- if(st.type==='sudoku'){const base=[1,2,3,4,5,6,7,8,9];const shift=liveRandom(9);st.solution=Array.from({length:81},(_,i)=>{const r=Math.floor(i/9),c=i%9;return base[(c+3*(r%3)+Math.floor(r/3)+shift)%9]});const blanks=new Set();while(blanks.size<36)blanks.add(liveRandom(81));st.puzzle=st.solution.map((v,i)=>blanks.has(i)?0:v);st.filled={};st.mistakes={};st.message='Gemeinsames Sudoku – richtige Zahl gibt Punkte'}
- if(st.type==='crossword'){const all=[{clue:'Hauptstadt von Deutschland',answer:'BERLIN'},{clue:'Tier mit Rüssel',answer:'ELEFANT'},{clue:'Farbe des Himmels',answer:'BLAU'},{clue:'Gerät zum Telefonieren',answer:'HANDY'},{clue:'Jahreszeit mit Schnee',answer:'WINTER'}];st.clues=liveShuffle(all).slice(0,4);st.solved={};st.message='Löse die Hinweise'}
- if(st.type==='billiard'){st.balls=[{x:70,y:50,n:1,pocket:false},{x:76,y:44,n:2,pocket:false},{x:76,y:56,n:3,pocket:false},{x:82,y:50,n:8,pocket:false}];st.cue={x:20,y:50};st.shots={};st.message='Winkel und Kraft wählen, Kugel versenken'}
- if(st.type==='bowling'){st.pins=Array(10).fill(true);st.throws={};st.message='Zielen und werfen – 5 Würfe pro Spieler'}
- if(st.type==='darts'){st.throws={};st.last=null;st.message='Zielpunkt wählen – Mitte gibt 50 Punkte, 5 Würfe'}
- if(st.type==='minigolf'){st.ball={x:10,y:50};st.hole={x:88,y:20+liveRandom(60)};st.strokes={};st.message='Winkel und Kraft – Ball ins Loch'}
- if(st.type==='racing'){st.distance={};st.lanes={};ids.forEach(id=>{st.distance[id]=0;st.lanes[id]=1});st.obstacle_lane=liveRandom(3);st.finish=50;st.message='Tippen zum Fahren, Spur wechseln, Hindernis ausweichen'}
- if(st.type==='snake'){st.snakes={};st.dirs={};ids.forEach((id,i)=>{st.snakes[id]=[i*2,10+i*2];st.dirs[id]='right'});st.apple=55;st.message='Richtung wählen – Apfel fressen gibt Punkte'}
- if(st.type==='blocks'){st.boards={};st.pieces={};ids.forEach(id=>{st.boards[id]=Array(160).fill('');st.pieces[id]={x:4,shape:liveRandom(4)}});st.message='Flivanto-Blöcke: bewegen, drehen, fallen lassen'}
- if(st.type==='flappy'){st.birds={};ids.forEach(id=>st.birds[id]={y:50,score:0,alive:true});st.obstacle={x:90,gap:30+liveRandom(40)};st.message='Flammen-Flug: flattern und durch die Lücke'}
- if(st.type==='labyrinth'){st.pos={};ids.forEach((id,i)=>st.pos[id]=i);st.pellets=Array.from({length:100},(_,i)=>i).filter(i=>i%3===0);st.ghosts=[55,66];st.message='Punkte fressen, Geistern ausweichen'}
- if(st.type==='penalty'){st.choices={};st.revealed=false;st.shooter=0;st.message='Schütze und Torwart wählen heimlich eine Ecke'}
- if(st.type==='basketball'){st.throws={};st.last=null;st.message='Winkel und Kraft – 5 Würfe pro Spieler'}
- if(st.type==='fishing'){st.casts={};st.catches={};st.message='Auswerfen, auf Biss warten, rechtzeitig einholen'}
- return st;
-}
-
-function liveGamePlay(st,me,idx,isHost,action,body,awards){
- const fail=(m,c=400)=>({error:json({ok:false,error:m},c)});
- const ids=st.players.filter(p=>!p.left).map(p=>p.user_id);
- const add=(uid,pts,win)=>{if(pts)st.scores[uid]=(st.scores[uid]||0)+pts;awards.push([uid,pts||0,!!win])};
- const nextTurn=(step=1)=>{st.turn=(st.turn+step)%st.players.length;let guard=0;while(st.players[st.turn]?.left&&guard++<10)st.turn=(st.turn+1)%st.players.length};
- const winGame=(uid,msg,pts=15)=>{st.winner_id=uid;st.message=msg;add(uid,pts,true);return {ok:true,status:'ended'}};
- const myTurn=()=>st.turn===idx;
- // Quiz-like
- if(LIVE_QUIZ_TYPES.includes(st.type)){
-  if(action==='answer'){if(st.revealed)return fail('Schon aufgelöst.',409);if(st.answers[me.id]!==undefined)return fail('Schon geantwortet.',409);st.answers[me.id]=Math.max(0,Math.min(st.question.o.length-1,Number(body.choice)||0));
-   if(Object.keys(st.answers).length>=ids.length){st.revealed=true;st.players.forEach(p=>{if(st.answers[p.user_id]===st.question.a)add(p.user_id,10)});st.message='Aufgelöst'}return {ok:true}}
-  if(action==='next'){if(!isHost)return fail('Nur Host.',403);if(!st.revealed){st.revealed=true;st.players.forEach(p=>{if(st.answers[p.user_id]===st.question.a)add(p.user_id,10)});return {ok:true}}
-   const set=st.type==='quiz'?LIVE_QUIZ:LIVE_QUIZ_SETS[st.type];st.round++;st.q_index=(st.q_index+1+liveRandom(set.length-1))%set.length;st.question=set[st.q_index];st.answers={};st.revealed=false;st.message='Neue Frage';return {ok:true}}
- }
- if(st.type==='bingo'){
-  if(action==='draw'){if(!isHost)return fail('Nur Host zieht.',403);let n;do{n=1+liveRandom(75)}while(st.drawn.includes(n));st.drawn.push(n);st.message='🎱 Zahl '+n;return {ok:true,number:n}}
-  if(action==='claim'){const card=st.cards[me.id]||[],marked=card.map(n=>st.drawn.includes(n));let bingo=false;
-   for(let r=0;r<5;r++)if([0,1,2,3,4].every(c=>marked[r*5+c]))bingo=true;
-   for(let c=0;c<5;c++)if([0,1,2,3,4].every(r=>marked[r*5+c]))bingo=true;
-   if([0,6,12,18,24].every(i=>marked[i])||[4,8,12,16,20].every(i=>marked[i]))bingo=true;
-   if(!bingo)return fail('Noch keine volle Reihe.',409);return winGame(me.id,'🏆 BINGO! '+(me.display_name||me.username),20)}
- }
- if(st.type==='memory'&&action==='flip'){
-  if(!myTurn())return fail('Nicht dein Zug.',409);const i=Number(body.cell);
-  if(!(i>=0&&i<16)||st.matched.includes(i)||st.flipped.includes(i))return fail('Karte geht nicht.',409);
-  st.flipped.push(i);
-  if(st.flipped.length===2){const [a,b]=st.flipped;
-   if(st.board[a]===st.board[b]){st.matched.push(a,b);add(me.id,5);st.message='✅ Paar gefunden!';if(st.matched.length===16){const best=Object.entries(st.scores).sort((x,y)=>y[1]-x[1])[0];return winGame(Number(best[0]),'🏆 Memory beendet',10)}}
-   else{st.message='❌ Kein Paar';nextTurn()}
-   st.flipped=[]}
-  return {ok:true};
- }
- if(st.type==='reaction'){
-  if(action==='tap'){if(st.times[me.id]!==undefined)return fail('Schon getippt.',409);const ms=Date.now()-Date.parse(st.go_at);st.times[me.id]=ms;
-   if(Object.keys(st.times).length>=ids.length){st.revealed=true;const valid=Object.entries(st.times).filter(([,v])=>v>=0).sort((a,b)=>a[1]-b[1]);if(valid[0]){add(Number(valid[0][0]),10,true);st.winner_id=Number(valid[0][0]);st.message='⚡ Schnellste Reaktion: '+valid[0][1]+' ms'}else st.message='Alle zu früh!'}return {ok:true}}
-  if(action==='next'){if(!isHost)return fail('Nur Host.',403);st.round++;st.go_at=new Date(Date.now()+2000+liveRandom(4000)).toISOString();st.times={};st.revealed=false;st.message='Warte auf GO …';return {ok:true}}
- }
- if(st.type==='word'&&action==='guess'){
-  const g=liveNorm(body.text);st.guesses.push({name:me.display_name||me.username,text:String(body.text||'').slice(0,40)});
-  if(g===liveNorm(st.secret))return winGame(me.id,'🏆 Wort erraten: '+st.secret,15);
-  st.message='Nicht richtig – weiter raten';return {ok:true};
- }
- if(st.type==='hangman'&&action==='guess'){
-  const letter=String(body.text||'').trim().toUpperCase().slice(0,1);if(!/[A-ZÄÖÜ]/.test(letter))return fail('Ein Buchstabe.');
-  if(st.guessed.includes(letter))return fail('Buchstabe war schon.',409);st.guessed.push(letter);
-  if(!st.secret.includes(letter)){st.wrong++;if(st.wrong>=8){st.message='💀 Verloren – Wort war '+st.secret;return {ok:true,status:'ended'}}}
-  else add(me.id,2);
-  if(st.secret.split('').every(c=>st.guessed.includes(c)))return winGame(me.id,'🏆 Wort gelöst: '+st.secret,10);
-  st.message='Buchstabe '+letter+' · Fehler '+st.wrong+'/8';return {ok:true};
- }
- if(st.type==='citycountry'){
-  if(action==='submit'){const ans=Array.isArray(body.answers)?body.answers:[];st.answers[me.id]=st.categories.map((_,i)=>String(ans[i]||'').trim().slice(0,40));st.message='Antworten abgegeben: '+Object.keys(st.answers).length+'/'+ids.length;return {ok:true}}
-  if(action==='next'){if(!isHost)return fail('Nur Host.',403);
-   if(!st.revealed){st.revealed=true;st.categories.forEach((_,ci)=>{const vals={};Object.entries(st.answers).forEach(([uid,ans])=>{const v=liveNorm(ans[ci]);if(v&&liveNorm(ans[ci]).startsWith(liveNorm(st.letter)))vals[v]=(vals[v]||0)+1});
-    Object.entries(st.answers).forEach(([uid,ans])=>{const v=liveNorm(ans[ci]);if(v&&v.startsWith(liveNorm(st.letter)))add(Number(uid),vals[v]===1?10:5)})});st.message='Aufgelöst – Punkte vergeben';return {ok:true}}
-   st.round++;st.letter='ABCDEFGHIJKLMNOPRSTW'[liveRandom(19)];st.answers={};st.revealed=false;st.message='Alles mit '+st.letter;return {ok:true}}
- }
- if(st.type==='tictactoe'&&action==='move'){
-  if(!myTurn())return fail('Nicht dein Zug.',409);const i=Number(body.cell);if(!(i>=0&&i<9)||st.board[i])return fail('Feld belegt.',409);
-  const mark=idx===0?'X':'O';st.board[i]=mark;const lines=[[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
-  if(lines.some(l=>l.every(x=>st.board[x]===mark)))return winGame(me.id,'🏆 '+mark+' gewinnt!',15);
-  if(st.board.every(Boolean)){st.message='Unentschieden';return {ok:true,status:'ended'}}nextTurn();return {ok:true};
- }
- if(st.type==='connect4'&&action==='move'){
-  if(!myTurn())return fail('Nicht dein Zug.',409);const c=Number(body.column);if(!(c>=0&&c<7))return fail('Spalte 1–7.');
-  let row=-1;for(let r=5;r>=0;r--)if(!st.board[r*7+c]){row=r;break}if(row<0)return fail('Spalte voll.',409);
-  const mark=idx===0?'🔴':'🟡';st.board[row*7+c]=mark;
-  const dirs=[[1,0],[0,1],[1,1],[1,-1]];let won=false;
-  for(const [dc,dr] of dirs)for(let k=-3;k<=0;k++){let ok=true;for(let j=0;j<4;j++){const cc=c+dc*(k+j),rr=row+dr*(k+j);if(cc<0||cc>6||rr<0||rr>5||st.board[rr*7+cc]!==mark)ok=false}if(ok)won=true}
-  if(won)return winGame(me.id,'🏆 Vier gewinnt!',20);
-  if(st.board.every(Boolean)){st.message='Unentschieden';return {ok:true,status:'ended'}}nextTurn();return {ok:true};
- }
- if(st.type==='battleship'&&action==='move'){
-  if(!myTurn())return fail('Nicht dein Zug.',409);const cell=Number(body.cell);if(!(cell>=0&&cell<64))return fail('Feld wählen.');
-  const opp=st.players[1-idx];if(!opp)return fail('Gegner fehlt.',409);
-  if(st.shots[me.id].some(s=>s.cell===cell))return fail('Schon geschossen.',409);
-  const hit=st.ships[opp.user_id].includes(cell);st.shots[me.id].push({cell,hit});
-  if(hit){add(me.id,3);st.message='💥 Treffer! Nochmal schießen';
-   if(st.ships[opp.user_id].every(c=>st.shots[me.id].some(s=>s.cell===c&&s.hit)))return winGame(me.id,'🏆 Alle Schiffe versenkt!',25)}
-  else{st.message='🌊 Wasser';nextTurn()}return {ok:true,hit};
- }
- if(st.type==='card'&&action==='choose'){
-  const guess=String(body.choice||'');if(!['higher','lower'].includes(guess))return fail('Höher oder tiefer wählen.');
-  let next=2+liveRandom(13);if(next===st.current)next=next===14?13:next+1;
-  const correct=(guess==='higher'&&next>st.current)||(guess==='lower'&&next<st.current);
-  st.last={from:st.current,to:next,correct,name:me.display_name||me.username};st.current=next;
-  if(correct){st.streaks[me.id]=(st.streaks[me.id]||0)+1;add(me.id,3);st.message='✅ Richtig! Serie '+st.streaks[me.id]}else{st.streaks[me.id]=0;st.message='❌ Falsch – neue Karte '+next}
-  return {ok:true,correct};
- }
- if(st.type==='coin'){
-  if(action==='choose'){if(st.revealed)return fail('Schon aufgelöst.',409);const c=String(body.choice||'');if(!['kopf','zahl'].includes(c))return fail('Kopf oder Zahl.');st.choices[me.id]=c;
-   if(Object.keys(st.choices).length>=ids.length){st.revealed=true;st.result=liveRandom(2)?'kopf':'zahl';st.players.forEach(p=>{if(st.choices[p.user_id]===st.result)add(p.user_id,5)});st.message='🪙 Ergebnis: '+st.result}return {ok:true}}
-  if(action==='next'){if(!isHost)return fail('Nur Host.',403);st.round++;st.choices={};st.revealed=false;st.result=null;st.message='Kopf oder Zahl?';return {ok:true}}
- }
- if(st.type==='slot'&&action==='spin'){
-  st.result=[0,1,2].map(()=>st.symbols[liveRandom(st.symbols.length)]);st.spins[me.id]=(st.spins[me.id]||0)+1;
-  let pts=0;if(st.result[0]===st.result[1]&&st.result[1]===st.result[2])pts=25;else if(st.result[0]===st.result[1]||st.result[1]===st.result[2]||st.result[0]===st.result[2])pts=5;
-  if(pts)add(me.id,pts);st.message='🎰 '+st.result.join(' ')+(pts?' +'+pts+' Punkte':' – kein Treffer');return {ok:true,points:pts};
- }
- if(st.type==='typing'&&action==='submit'){
-  if(st.submissions[me.id])return fail('Schon abgegeben.',409);
-  if(liveNorm(body.text)!==liveNorm(st.phrase))return fail('Satz stimmt noch nicht genau.',409);
-  const ms=Date.now()-st.started_at;st.submissions[me.id]=ms;
-  if(Object.keys(st.submissions).length===1){add(me.id,15,true);st.winner_id=me.id;st.message='⌨️ Schnellster: '+(me.display_name||me.username)+' in '+(ms/1000).toFixed(1)+' s'}
-  else add(me.id,5);
-  return {ok:true,ms};
- }
- if(st.type==='color'){
-  if(action==='answer'){if(st.revealed)return fail('Schon aufgelöst.',409);if(st.answers[me.id]!==undefined)return fail('Schon geantwortet.',409);st.answers[me.id]=st.options[Number(body.choice)]||'';
-   if(Object.keys(st.answers).length>=ids.length){st.revealed=true;st.players.forEach(p=>{if(st.answers[p.user_id]===st.ink_name)add(p.user_id,10)});st.message='Schriftfarbe war '+st.ink_name}return {ok:true}}
-  if(action==='next'){if(!isHost)return fail('Nur Host.',403);const cols=[['Rot','#ef4444'],['Blau','#3b82f6'],['Grün','#22c55e'],['Gelb','#eab308'],['Lila','#a855f7']];const a=cols[liveRandom(5)];let b=cols[liveRandom(5)];if(b[0]===a[0])b=cols[(cols.indexOf(b)+1)%5];st.word=a[0];st.ink=b[1];st.ink_name=b[0];st.options=liveShuffle(cols.map(c=>c[0]));st.answers={};st.revealed=false;st.round++;st.message='Welche Farbe hat die Schrift?';return {ok:true}}
- }
- if(st.type==='battlepoints'&&action==='tap'){
-  if(Date.now()>Date.parse(st.ends_at)){const team=[0,0];Object.entries(st.taps).forEach(([uid,n])=>team[st.teams[uid]]+=n);const winTeam=team[0]===team[1]?-1:team[0]>team[1]?0:1;
-   st.message='⚔️ Team Rot '+team[0]+' : '+team[1]+' Team Blau';if(winTeam>=0)st.players.forEach(p=>{if(st.teams[p.user_id]===winTeam)add(p.user_id,10,true)});return {ok:true,status:'ended'}}
-  st.taps[me.id]=(st.taps[me.id]||0)+1;return {ok:true,taps:st.taps[me.id]};
- }
- // Schach / Dame / Mühle
- if(st.type==='chess'&&action==='move'){
-  if(!myTurn())return fail('Nicht dein Zug.',409);const from=Number(body.from),to=Number(body.to);
-  if(!(from>=0&&from<64&&to>=0&&to<64))return fail('Felder wählen.');
-  const piece=st.board[from],color=idx===0?'w':'b';if(!piece||piece[0]!==color)return fail('Eigene Figur wählen.',409);
-  const target=st.board[to];if(target&&target[0]===color)return fail('Eigenes Feld.',409);
-  const fr=Math.floor(from/8),fc=from%8,tr=Math.floor(to/8),tc=to%8,dr=tr-fr,dc=tc-fc,type=piece[1];
-  const clear=()=>{const sr=Math.sign(dr),sc=Math.sign(dc);let r=fr+sr,c=fc+sc;while(r!==tr||c!==tc){if(st.board[r*8+c])return false;r+=sr;c+=sc}return true};
-  let ok=false;
-  if(type==='P'){const dir=color==='w'?-1:1,start=color==='w'?6:1;ok=(dc===0&&dr===dir&&!target)||(dc===0&&dr===2*dir&&fr===start&&!target&&!st.board[(fr+dir)*8+fc])||(Math.abs(dc)===1&&dr===dir&&!!target)}
-  if(type==='N')ok=(Math.abs(dr)===2&&Math.abs(dc)===1)||(Math.abs(dr)===1&&Math.abs(dc)===2);
-  if(type==='B')ok=Math.abs(dr)===Math.abs(dc)&&dr!==0&&clear();
-  if(type==='R')ok=(dr===0||dc===0)&&(dr||dc)&&clear();
-  if(type==='Q')ok=((Math.abs(dr)===Math.abs(dc))||dr===0||dc===0)&&(dr||dc)&&clear();
-  if(type==='K')ok=Math.max(Math.abs(dr),Math.abs(dc))===1;
-  if(!ok)return fail('Zug geht so nicht (vereinfachte Regeln).',409);
-  st.board[to]=type==='P'&&(tr===0||tr===7)?color+'Q':piece;st.board[from]='';
-  if(target&&target[1]==='K')return winGame(me.id,'🏆 König geschlagen – Schach gewonnen!',25);
-  if(target)add(me.id,2);nextTurn();st.message=(idx===0?'Schwarz':'Weiß')+' ist am Zug';return {ok:true};
- }
- if(st.type==='checkers'&&action==='move'){
-  if(!myTurn())return fail('Nicht dein Zug.',409);const from=Number(body.from),to=Number(body.to);
-  const piece=st.board[from],color=idx===0?'w':'b';if(!piece||piece.toLowerCase()!==color)return fail('Eigenen Stein wählen.',409);
-  if(st.board[to])return fail('Feld belegt.',409);
-  const fr=Math.floor(from/8),fc=from%8,tr=Math.floor(to/8),tc=to%8,dr=tr-fr,dc=tc-fc,king=piece===piece.toUpperCase();
-  let captured=false;
-  if(Math.abs(dr)===1&&Math.abs(dc)===1&&(king||dr===(color==='w'?-1:1))){}
-  else if(Math.abs(dr)===2&&Math.abs(dc)===2){const mid=((fr+tr)/2)*8+(fc+tc)/2;const mp=st.board[mid];if(!mp||mp.toLowerCase()===color)return fail('Kein Stein zum Schlagen.',409);st.board[mid]='';captured=true;add(me.id,3)}
-  else return fail('Diagonal ziehen oder schlagen.',409);
-  st.board[to]=(tr===0||tr===7)?color.toUpperCase():piece;st.board[from]='';
-  const opp=st.players[1-idx];if(!st.board.some(p=>p&&p.toLowerCase()===(idx===0?'b':'w')))return winGame(me.id,'🏆 Dame gewonnen!',25);
-  if(!captured)nextTurn();else st.message='💥 Geschlagen – nochmal ziehen';
-  return {ok:true};
- }
- if(st.type==='mill'){
-  const adj=[[1,9],[0,2,4],[1,14],[4,10],[1,3,5,7],[4,13],[7,11],[4,6,8],[7,12],[0,10,21],[3,9,11,18],[6,10,15],[8,13,17],[5,12,14,20],[2,13,23],[11,16],[15,17,19],[12,16],[10,19,21],[16,18,20,22],[13,19],[9,18,22],[19,21,23],[14,22]];
-  const mills=[[0,1,2],[3,4,5],[6,7,8],[9,10,11],[12,13,14],[15,16,17],[18,19,20],[21,22,23],[0,9,21],[3,10,18],[6,11,15],[1,4,7],[16,19,22],[8,12,17],[5,13,20],[2,14,23]];
-  const color=idx===0?'w':'b';
-  if(action==='remove'){if(st.phase!=='remove'||!myTurn())return fail('Gerade nichts zu entfernen.',409);const cell=Number(body.cell);
-   if(st.board[cell]!==(color==='w'?'b':'w'))return fail('Gegnerstein wählen.',409);st.board[cell]='';add(me.id,5);st.phase=st.players.every(p=>(st.placed[p.user_id]||0)>=9)?'move':'place';nextTurn();
-   const oppCount=st.board.filter(x=>x===(color==='w'?'b':'w')).length;
-   if(st.players.every(p=>(st.placed[p.user_id]||0)>=9)&&oppCount<3)return winGame(me.id,'🏆 Mühle gewonnen!',25);
-   st.message='Stein entfernt';return {ok:true}}
-  if(action==='move'){if(!myTurn())return fail('Nicht dein Zug.',409);const to=Number(body.to),from=body.from===undefined?null:Number(body.from);
-   if(st.phase==='place'){if(!(to>=0&&to<24)||st.board[to])return fail('Freien Punkt wählen.',409);st.board[to]=color;st.placed[me.id]++}
-   else if(st.phase==='move'){if(from===null||st.board[from]!==color||st.board[to]||!adj[from]?.includes(to))return fail('Eigenen Stein auf Nachbarpunkt ziehen.',409);st.board[from]='';st.board[to]=color}
-   else return fail('Erst gegnerischen Stein entfernen.',409);
-   if(mills.some(m=>m.includes(to)&&m.every(i=>st.board[i]===color))){st.phase='remove';st.message='◎ Mühle! Entferne einen Gegnerstein';return {ok:true}}
-   if(st.players.every(p=>(st.placed[p.user_id]||0)>=9))st.phase='move';
-   nextTurn();st.message=st.phase==='place'?'Stein setzen':'Stein ziehen';return {ok:true}}
- }
- if(st.type==='kniffel'){
-  if(!myTurn())return fail('Nicht dein Zug.',409);
-  if(action==='roll'){if(st.rolls_left<=0)return fail('Keine Würfe mehr – Kategorie wählen.',409);
-   const keep=Array.isArray(body.kept)?body.kept:st.kept;st.kept=keep.map(Boolean);
-   st.dice=st.dice.map((d,i)=>st.kept[i]&&st.rolls_left<3?d:1+liveRandom(6));st.rolls_left--;st.message='🎲 '+st.dice.join(' ')+' · Würfe übrig '+st.rolls_left;return {ok:true,dice:st.dice}}
-  if(action==='score'){if(st.rolls_left===3)return fail('Erst würfeln.',409);const cat=String(body.category||'');
-   const cats=['Einer','Zweier','Dreier','Vierer','Fünfer','Sechser','Dreierpasch','Viererpasch','Full House','Kleine Straße','Große Straße','Kniffel','Chance'];
-   if(!cats.includes(cat))return fail('Kategorie wählen.');
-   if(st.scorecards[me.id][cat]!==undefined)return fail('Kategorie schon benutzt.',409);
-   const counts=[0,0,0,0,0,0,0];st.dice.forEach(d=>counts[d]++);const sum=st.dice.reduce((a,b)=>a+b,0);let pts=0;
-   const num=cats.indexOf(cat)+1;
-   if(num>=1&&num<=6)pts=counts[num]*num;
-   else if(cat==='Dreierpasch')pts=counts.some(c=>c>=3)?sum:0;
-   else if(cat==='Viererpasch')pts=counts.some(c=>c>=4)?sum:0;
-   else if(cat==='Full House')pts=counts.includes(3)&&counts.includes(2)?25:0;
-   else if(cat==='Kleine Straße'){const u=[...new Set(st.dice)].sort().join('');pts=['1234','2345','3456'].some(x=>u.includes(x))?30:0}
-   else if(cat==='Große Straße'){const u=[...new Set(st.dice)].sort().join('');pts=(u==='12345'||u==='23456')?40:0}
-   else if(cat==='Kniffel')pts=counts.includes(5)?50:0;
-   else if(cat==='Chance')pts=sum;
-   st.scorecards[me.id][cat]=pts;st.scores[me.id]=Object.values(st.scorecards[me.id]).reduce((a,b)=>a+b,0);
-   st.dice=[1,1,1,1,1];st.kept=[false,false,false,false,false];st.rolls_left=3;nextTurn();
-   if(st.players.every(p=>Object.keys(st.scorecards[p.user_id]).length>=13)){const best=Object.entries(st.scores).sort((a,b)=>b[1]-a[1])[0];return winGame(Number(best[0]),'🏆 Kniffel beendet',15)}
-   st.message=cat+': '+pts+' Punkte';return {ok:true,points:pts}}
- }
- if(st.type==='maumau'||st.type==='stack'){
-  if(!myTurn())return fail('Nicht dein Zug.',409);
-  const hand=st.hands[me.id];
-  if(action==='draw'){const n=st.draw_penalty||1;for(let i=0;i<n;i++){if(!st.deck.length)break;hand.push(st.deck.pop())}st.draw_penalty=0;nextTurn();st.message='Karte gezogen';return {ok:true}}
-  if(action==='play'){const i=Number(body.index),card=hand[i];if(!card)return fail('Karte wählen.');
-   let ok=false;
-   if(st.type==='maumau')ok=card.r==='B'||card.s===(st.wish||st.discard.s)||card.r===st.discard.r;
-   else ok=card.c==='Wild'||card.c===(st.wish||st.discard.c)||card.n===st.discard.n;
-   if(!ok)return fail('Karte passt nicht.',409);
-   hand.splice(i,1);st.discard=card;st.wish=null;
-   if(!hand.length)return winGame(me.id,'🏆 Keine Karten mehr – gewonnen!',25);
-   let step=1;
-   if(st.type==='maumau'){
-    if(card.r==='B'){const wish=String(body.wish||'♥');st.wish=['♠','♥','♦','♣'].includes(wish)?wish:'♥'}
-    if(card.r==='7')st.draw_penalty=2;
-    if(card.r==='8'||card.r==='A')step=2;
-   }else{
-    if(card.c==='Wild')st.wish=['Rot','Blau','Grün','Gelb'].includes(body.wish)?body.wish:'Rot';
-    if(card.n==='+2')st.draw_penalty=2;
-    if(card.n==='+4')st.draw_penalty=4;
-    if(card.n==='Aussetzen')step=2;
-    if(card.n==='Richtung')st.direction*=-1;
-    step*=st.direction;
-   }
-   nextTurn(step);st.message='Karte gelegt: '+(card.s?card.s+card.r:card.c+' '+card.n);return {ok:true}}
- }
- if(st.type==='domino'){
-  if(!myTurn())return fail('Nicht dein Zug.',409);const hand=st.hands[me.id];
-  if(action==='draw'){if(st.deck.length)hand.push(st.deck.pop());else{st.passes++;if(st.passes>=st.players.length){const best=st.players.map(p=>[p.user_id,hand.length]).sort((a,b)=>a[1]-b[1])[0];return winGame(best[0],'🏆 Domino beendet',15)}}
-   nextTurn();st.message='Stein gezogen / gepasst';return {ok:true}}
-  if(action==='play'){const i=Number(body.index),tile=hand[i],side=body.side==='left'?'left':'right';if(!tile)return fail('Stein wählen.');
-   const end=side==='left'?st.chain[0][0]:st.chain[st.chain.length-1][1];
-   if(tile[0]!==end&&tile[1]!==end)return fail('Stein passt nicht an diese Seite.',409);
-   const oriented=side==='left'?(tile[1]===end?tile:[tile[1],tile[0]]):(tile[0]===end?tile:[tile[1],tile[0]]);
-   hand.splice(i,1);if(side==='left')st.chain.unshift(oriented);else st.chain.push(oriented);st.passes=0;
-   if(!hand.length)return winGame(me.id,'🏆 Domino gewonnen!',25);
-   nextTurn();st.message='Stein angelegt';return {ok:true}}
- }
- if(st.type==='sudoku'&&action==='move'){
-  const cell=Number(body.cell),val=Number(body.value);
-  if(!(cell>=0&&cell<81&&val>=1&&val<=9))return fail('Feld und Zahl 1–9 wählen.');
-  if(st.puzzle[cell]||st.filled[cell])return fail('Feld ist schon gefüllt.',409);
-  if(st.solution[cell]===val){st.filled[cell]=val;add(me.id,2);st.message='✅ Richtige Zahl';
-   if(Object.keys(st.filled).length>=36){const best=Object.entries(st.scores).sort((a,b)=>b[1]-a[1])[0];return winGame(Number(best[0]),'🏆 Sudoku gelöst',15)}}
-  else{st.mistakes[me.id]=(st.mistakes[me.id]||0)+1;st.message='❌ Zahl passt nicht'}
-  return {ok:true};
- }
- if(st.type==='crossword'&&action==='submit'){
-  const i=Number(body.index);if(!st.clues[i])return fail('Hinweis wählen.');
-  if(st.solved[i])return fail('Schon gelöst.',409);
-  if(liveNorm(body.text)!==liveNorm(st.clues[i].answer))return fail('Wort stimmt nicht.',409);
-  st.solved[i]=me.id;add(me.id,10);st.message='✅ '+st.clues[i].answer+' gelöst';
-  if(Object.keys(st.solved).length>=st.clues.length){const best=Object.entries(st.scores).sort((a,b)=>b[1]-a[1])[0];return winGame(Number(best[0]),'🏆 Kreuzwort beendet',10)}
-  return {ok:true};
- }
- // Arcade Multiplayer
- if(st.type==='billiard'&&action==='play'){
-  if(!myTurn())return fail('Nicht dein Stoß.',409);
-  const angle=Number(body.angle)||0,power=Math.max(10,Math.min(100,Number(body.power)||50));
-  const rad=angle*Math.PI/180,dx=Math.cos(rad),dy=Math.sin(rad);
-  let hit=null,best=999;
-  st.balls.filter(b=>!b.pocket).forEach(b=>{const vx=b.x-st.cue.x,vy=b.y-st.cue.y;const along=vx*dx+vy*dy;const perp=Math.abs(vx*dy-vy*dx);if(along>0&&perp<5&&along<best){best=along;hit=b}});
-  let pocket=false;
-  if(hit&&power>=best){hit.x+=dx*power*0.7;hit.y+=dy*power*0.7;
-   const pockets=[[0,0],[50,0],[100,0],[0,100],[50,100],[100,100]];
-   if(pockets.some(([x,y])=>Math.hypot(hit.x-x,hit.y-y)<14)||hit.x<0||hit.x>100||hit.y<0||hit.y>100){hit.pocket=true;pocket=true;add(me.id,hit.n===8?15:10)}
-   hit.x=Math.max(3,Math.min(97,hit.x));hit.y=Math.max(3,Math.min(97,hit.y));st.cue.x=Math.max(3,Math.min(97,hit.x-dx*5));st.cue.y=Math.max(3,Math.min(97,hit.y-dy*5))}
-  else{st.cue.x=Math.max(3,Math.min(97,st.cue.x+dx*power*0.6));st.cue.y=Math.max(3,Math.min(97,st.cue.y+dy*power*0.6))}
-  st.shots[me.id]=(st.shots[me.id]||0)+1;
-  if(st.balls.every(b=>b.pocket)){const bestScore=Object.entries(st.scores).sort((a,b)=>b[1]-a[1])[0];return winGame(Number(bestScore[0]),'🏆 Billard beendet',10)}
-  if(!pocket)nextTurn();st.message=pocket?'🎱 Versenkt! Nochmal stoßen':hit?'Kugel getroffen':'Daneben';return {ok:true,pocket};
- }
- if(st.type==='bowling'&&action==='play'){
-  if(!myTurn())return fail('Nicht dein Wurf.',409);
-  if((st.throws[me.id]||0)>=5)return fail('5 Würfe sind vorbei.',409);
-  const aim=Math.max(-10,Math.min(10,Number(body.angle)||0)),power=Math.max(10,Math.min(100,Number(body.power)||50));
-  const accuracy=Math.max(0,10-Math.abs(aim)-Math.abs(power-75)/8);
-  const knocked=Math.max(0,Math.min(10,Math.round(accuracy+liveRandom(3)-1)));
-  st.pins=Array.from({length:10},(_,i)=>i>=knocked);st.throws[me.id]=(st.throws[me.id]||0)+1;add(me.id,knocked);
-  st.message='🎳 '+knocked+' Pins umgeworfen';
-  if(st.players.every(p=>(st.throws[p.user_id]||0)>=5)){const best=Object.entries(st.scores).sort((a,b)=>b[1]-a[1])[0];return winGame(Number(best[0]),'🏆 Bowling beendet',10)}
-  nextTurn();return {ok:true,knocked};
- }
- if(st.type==='darts'&&action==='play'){
-  if(!myTurn())return fail('Nicht dein Wurf.',409);
-  if((st.throws[me.id]||0)>=5)return fail('5 Würfe vorbei.',409);
-  const x=Math.max(-100,Math.min(100,(Number(body.x)||0)+liveRandom(61)-30)),y=Math.max(-100,Math.min(100,(Number(body.y)||0)+liveRandom(61)-30));// Snapshot 44 (KI6): Streuung, sonst waere Mitte immer 50 Punkte
-  const dist=Math.hypot(x,y);const pts=dist<8?50:dist<20?25:dist<40?15:dist<65?10:dist<90?5:0;
-  st.last={x,y,pts,name:me.display_name||me.username};st.throws[me.id]=(st.throws[me.id]||0)+1;add(me.id,pts);
-  st.message='🎯 '+pts+' Punkte';
-  if(st.players.every(p=>(st.throws[p.user_id]||0)>=5)){const best=Object.entries(st.scores).sort((a,b)=>b[1]-a[1])[0];return winGame(Number(best[0]),'🏆 Darts beendet',10)}
-  nextTurn();return {ok:true,points:pts};
- }
- if(st.type==='minigolf'&&action==='play'){
-  if(!myTurn())return fail('Nicht dein Schlag.',409);
-  const angle=Number(body.angle)||0,power=Math.max(5,Math.min(100,Number(body.power)||50));
-  st.ball.x+=Math.cos(angle*Math.PI/180)*power*0.7;st.ball.y+=Math.sin(angle*Math.PI/180)*power*0.7;
-  st.ball.x=Math.max(2,Math.min(98,st.ball.x));st.ball.y=Math.max(2,Math.min(98,st.ball.y));
-  st.strokes[me.id]=(st.strokes[me.id]||0)+1;
-  if(Math.hypot(st.ball.x-st.hole.x,st.ball.y-st.hole.y)<6){add(me.id,20,true);st.winner_id=me.id;st.message='⛳ Eingelocht in '+st.strokes[me.id]+' Schlägen!';return {ok:true,status:'ended'}}
-  st.message='⛳ Schlag '+st.strokes[me.id];nextTurn();return {ok:true};
- }
- if(st.type==='racing'){
-  if(action==='steer'){st.lanes[me.id]=Math.max(0,Math.min(2,Number(body.lane)||0));return {ok:true}}
-  if(action==='tap'){if(st.lanes[me.id]===st.obstacle_lane){st.message='💥 Hindernis getroffen – Spur wechseln!';st.obstacle_lane=liveRandom(3);return {ok:true,crash:true}}
-   st.distance[me.id]=(st.distance[me.id]||0)+1+liveRandom(3);
-   if(st.distance[me.id]>=st.finish)return winGame(me.id,'🏎️ Ziel erreicht!',20);
-   if(liveRandom(4)===0)st.obstacle_lane=liveRandom(3);
-   st.message='🏎️ Rennen läuft';return {ok:true,distance:st.distance[me.id]}}
- }
- if(st.type==='snake'&&action==='move'){
-  const dir=String(body.direction||'');if(!['up','down','left','right'].includes(dir))return fail('Richtung wählen.');
-  st.dirs[me.id]=dir;const snake=st.snakes[me.id];let head=snake[snake.length-1];let r=Math.floor(head/10),c=head%10;
-  if(dir==='up')r=(r+9)%10;if(dir==='down')r=(r+1)%10;if(dir==='left')c=(c+9)%10;if(dir==='right')c=(c+1)%10;
-  head=r*10+c;
-  if(snake.includes(head)){st.snakes[me.id]=[head];st.message='🐍 In dich selbst gebissen – Neustart';return {ok:true}}
-  snake.push(head);
-  if(head===st.apple){add(me.id,5);st.apple=liveRandom(100);st.message='🍎 Apfel gefressen +5'}else snake.shift();
-  return {ok:true};
- }
- if(st.type==='blocks'){
-  const shapes=[[[0,0],[1,0],[2,0],[3,0]],[[0,0],[1,0],[0,1],[1,1]],[[0,0],[1,0],[2,0],[1,1]],[[0,0],[0,1],[1,1],[2,1]]];
-  const piece=st.pieces[me.id];
-  if(action==='move'){piece.x=Math.max(0,Math.min(7,piece.x+(Number(body.dx)||0)));return {ok:true}}
-  if(action==='rotate'){piece.shape=(piece.shape+1)%4;return {ok:true}}
-  if(action==='drop'){const board=st.boards[me.id],cells=shapes[piece.shape];
-   let baseY=15;cells.forEach(([dx,dy])=>{let y=15;while(y>=0&&board[y*10+piece.x+dx])y--;baseY=Math.min(baseY,y-dy)});
-   if(baseY<0){st.message='🧱 Stapel voll – Brett geleert';st.boards[me.id]=Array(160).fill('');return {ok:true}}
-   cells.forEach(([dx,dy])=>board[(baseY+dy)*10+piece.x+dx]='■');
-   let lines=0;for(let r=15;r>=0;r--){if(board.slice(r*10,r*10+10).every(Boolean)){board.splice(r*10,10);board.unshift(...Array(10).fill(''));lines++;r++}}
-   if(lines)add(me.id,lines*10);st.pieces[me.id]={x:4,shape:liveRandom(4)};
-   st.message=lines?'🧱 '+lines+' Reihe(n) gelöscht!':'Block gesetzt';return {ok:true,lines}}
- }
- if(st.type==='flappy'){
-  if(action==='tap'){const bird=st.birds[me.id];if(!bird.alive)return fail('Abgestürzt – Host startet neu.',409);bird.y=Math.max(0,bird.y-14);return {ok:true}}
-  if(action==='tick'){st.obstacle.x-=8;let scored=false;
-   if(st.obstacle.x<10){st.obstacle={x:90,gap:25+liveRandom(50)};scored=true}
-   Object.entries(st.birds).forEach(([uid,bird])=>{if(!bird.alive)return;bird.y+=7;
-    if(bird.y>100||bird.y<0)bird.alive=false;
-    if(st.obstacle.x<25&&st.obstacle.x>5&&Math.abs(bird.y-st.obstacle.gap)>18)bird.alive=false;
-    if(scored&&bird.alive){bird.score++;add(Number(uid),2)}});
-   if(Object.values(st.birds).every(b=>!b.alive)){const best=Object.entries(st.birds).sort((a,b)=>b[1].score-a[1].score)[0];return winGame(Number(best[0]),'🔥 Flammen-Flug beendet',10)}
-   st.message='🔥 Fliegen!';return {ok:true}}
-  if(action==='next'){if(!isHost)return fail('Nur Host.',403);Object.values(st.birds).forEach(b=>{b.y=50;b.alive=true});st.obstacle={x:90,gap:30+liveRandom(40)};return {ok:true}}
- }
- if(st.type==='labyrinth'&&action==='move'){
-  const dir=String(body.direction||'');let pos=st.pos[me.id],r=Math.floor(pos/10),c=pos%10;
-  if(dir==='up')r=Math.max(0,r-1);else if(dir==='down')r=Math.min(9,r+1);else if(dir==='left')c=Math.max(0,c-1);else if(dir==='right')c=Math.min(9,c+1);else return fail('Richtung wählen.');
-  pos=r*10+c;st.pos[me.id]=pos;
-  const pi=st.pellets.indexOf(pos);if(pi>=0){st.pellets.splice(pi,1);add(me.id,1)}
-  st.ghosts=st.ghosts.map(g=>{let gr=Math.floor(g/10),gc=g%10;if(gr<r)gr++;else if(gr>r)gr--;else if(gc<c)gc++;else if(gc>c)gc--;return gr*10+gc});
-  if(st.ghosts.includes(pos)){st.pos[me.id]=0;st.message='👾 Geist erwischt dich – zurück zum Start';return {ok:true}}
-  if(!st.pellets.length){const best=Object.entries(st.scores).sort((a,b)=>b[1]-a[1])[0];return winGame(Number(best[0]),'🏆 Labyrinth leer gefressen',15)}
-  st.message='👾 Punkte fressen, Geistern ausweichen';return {ok:true};
- }
- if(st.type==='penalty'){
-  if(action==='choose'){if(st.revealed)return fail('Schon aufgelöst.',409);const corner=Number(body.choice);if(!(corner>=0&&corner<6))return fail('Ecke wählen.');
-   st.choices[me.id]=corner;
-   const shooter=st.players[st.shooter%st.players.length],keeper=st.players[(st.shooter+1)%st.players.length];
-   if(st.choices[shooter.user_id]!==undefined&&st.choices[keeper.user_id]!==undefined){st.revealed=true;
-    if(st.choices[shooter.user_id]!==st.choices[keeper.user_id]){add(shooter.user_id,10);st.message='⚽ TOR!'}else{add(keeper.user_id,10);st.message='🧤 Gehalten!'}}
-   return {ok:true}}
-  if(action==='next'){if(!isHost)return fail('Nur Host.',403);st.round++;st.shooter++;st.choices={};st.revealed=false;st.message='Nächster Elfmeter';return {ok:true}}
- }
- if(st.type==='basketball'&&action==='play'){
-  if(!myTurn())return fail('Nicht dein Wurf.',409);
-  if((st.throws[me.id]||0)>=5)return fail('5 Würfe vorbei.',409);
-  const angle=Math.max(0,Math.min(90,Number(body.angle)||45)),power=Math.max(10,Math.min(100,Number(body.power)||60));
-  const error=Math.abs(angle-52)+Math.abs(power-68)/2+liveRandom(12);
-  const pts=error<8?3:error<18?2:error<30?1:0;
-  st.last={pts,name:me.display_name||me.username};st.throws[me.id]=(st.throws[me.id]||0)+1;add(me.id,pts);
-  st.message=pts?'🏀 Treffer +'+pts:'🏀 Daneben';
-  if(st.players.every(p=>(st.throws[p.user_id]||0)>=5)){const best=Object.entries(st.scores).sort((a,b)=>b[1]-a[1])[0];return winGame(Number(best[0]),'🏆 Basketball beendet',10)}
-  nextTurn();return {ok:true,points:pts};
- }
- if(st.type==='fishing'){
-  if(action==='cast'){if(st.casts[me.id])return fail('Schnur ist schon im Wasser.',409);
-   st.casts[me.id]={bite_at:Date.now()+1500+liveRandom(4000),spot:Number(body.spot)||0};st.message='🎣 Ausgeworfen – warte auf den Biss';return {ok:true}}
-  if(action==='reel'){const cast=st.casts[me.id];if(!cast)return fail('Erst auswerfen.',409);
-   const diff=Date.now()-cast.bite_at;delete st.casts[me.id];
-   if(diff<0){st.message='🎣 Zu früh eingeholt';return {ok:true,caught:false}}
-   if(diff>2500){st.message='🎣 Fisch ist weg';return {ok:true,caught:false}}
-   const weight=1+liveRandom(20);st.catches[me.id]=(st.catches[me.id]||0)+1;add(me.id,weight);
-   st.message='🐟 Fisch gefangen: '+weight+' kg (+'+weight+' Punkte)';return {ok:true,caught:true,weight}}
- }
- return fail('Spiel-Aktion nicht gefunden.',404);
 }
 
 async function ensureStudioTables(env){
@@ -3371,6 +2910,7 @@ async function handleLive(request,env,url,path){
  if(request.method==='POST'&&path==='live/start'){
   {const rl=await liveRate(env,me,'start',10);if(rl)return rl}
   const title=String(body.title||'Flivanto Live').trim().slice(0,80)||'Flivanto Live';
+  {const modErr=await moderateLiveText(env,me,title,'live-title','Das Live wurde nicht gestartet.');if(modErr)return modErr}
   const existing=await env.DB.prepare("SELECT id FROM live_rooms WHERE host_id=? AND status='live' ORDER BY created_at DESC LIMIT 1").bind(me.id).first().catch(()=>null);
   if(existing&&body.force_new!==true){const er=await liveRoomRow(env,existing.id);return json({ok:false,code:'already_live',error:'Du hast schon ein Live laufen.',room:er?await liveRoomView(env,er,me.id):null},409)}
   await env.DB.prepare("UPDATE live_rooms SET status='ended',ended_at=CURRENT_TIMESTAMP WHERE host_id=? AND status='live'").bind(me.id).run();
@@ -3393,6 +2933,7 @@ async function handleLive(request,env,url,path){
  if(request.method==='POST'&&path==='live/events/create'){
   const title=String(body.title||'Flivanto Live Event').trim().slice(0,80),starts=String(body.starts_at||'').slice(0,30);
   if(!title||!starts||Number.isNaN(Date.parse(starts)))return json({ok:false,error:'Titel und Startzeit nötig.'},400);
+  {const modErr=await moderateLiveText(env,me,title,'live-title','Das Event wurde nicht erstellt.');if(modErr)return modErr}
   const r=await env.DB.prepare('INSERT INTO live_events (host_id,title,starts_at) VALUES (?,?,?)').bind(me.id,title,new Date(starts).toISOString()).run();
   return json({ok:true,event_id:r.meta?.last_row_id});
  }
@@ -3500,6 +3041,7 @@ async function handleLive(request,env,url,path){
   const set=await env.DB.prepare('SELECT keywords FROM live_room_settings WHERE room_id=?').bind(roomId).first().catch(()=>null);
   const words=String(set?.keywords||'').split(',').map(x=>x.trim().toLowerCase()).filter(Boolean);
   if(room.host_id!==me.id&&words.some(w=>text.toLowerCase().includes(w)))return json({ok:false,code:'live_keyword',error:'Diese Nachricht wurde durch einen Stichwort-Filter gestoppt.'},403);
+  {const modErr=await moderateLiveText(env,me,text,'chat','Die Nachricht wurde nicht gesendet.');if(modErr)return modErr}
   const cmid=/^[A-Za-z0-9_-]{8,80}$/.test(String(body.client_msg_id||''))?String(body.client_msg_id):null;
   if(cmid){const dup=await env.DB.prepare('SELECT id,bubble_design FROM live_messages WHERE room_id=? AND user_id=? AND client_msg_id=?').bind(roomId,me.id,cmid).first().catch(()=>null);
    if(dup)return json({ok:true,duplicate:true,id:dup.id,bubble_design:parseBubbleDesign(dup.bubble_design)})}
@@ -3687,6 +3229,7 @@ async function handleLive(request,env,url,path){
   const goalLabel=clearGoal?'':hasGoalInput?(String(body.goal_label||'Creator-Ziel').slice(0,60).trim()||'Creator-Ziel'):String(currentSet?.goal_label||'');
   const goalCoins=clearGoal?0:hasGoalInput?Math.max(1,Math.min(1000000,Number(body.goal_coins||500)||500)):Number(currentSet?.goal_coins||0);
   const guestMode=isHost&&['request','open','followers','off'].includes(body.guest_mode)?body.guest_mode:(currentSet?.guest_mode||'request');
+  if(hasGoalInput&&goalLabel){const modErr=await moderateLiveText(env,me,goalLabel,'live-title','Das Ziel wurde nicht gespeichert.');if(modErr)return modErr}
   await env.DB.prepare(`INSERT INTO live_room_settings (room_id,goal_label,goal_coins,keywords,guest_mode) VALUES (?,?,?,?,?)
    ON CONFLICT(room_id) DO UPDATE SET goal_label=excluded.goal_label,goal_coins=excluded.goal_coins,keywords=COALESCE(?,live_room_settings.keywords),guest_mode=excluded.guest_mode`)
    .bind(roomId,goalLabel,goalCoins,keywords||'',guestMode,keywords).run();
@@ -3768,7 +3311,7 @@ async function handleLive(request,env,url,path){
   if(!isHost)return json({ok:false,error:'Nur der Host startet eine Umfrage.'},403);
   const q=String(body.question||'').trim().slice(0,120),opts=(Array.isArray(body.options)?body.options:[]).map(x=>String(x).slice(0,40)).filter(Boolean).slice(0,4);
   if(!q||opts.length<2)return json({ok:false,error:'Frage und mindestens 2 Antworten nötig.'},400);
-  const modErr=await moderateLiveText(env,me,q+' '+opts.join(' '));if(modErr)return modErr;
+  const modErr=await moderateLiveText(env,me,q+' '+opts.join(' '),'live-gift','Die Umfrage wurde nicht gestartet.');if(modErr)return modErr;
   await env.DB.prepare("UPDATE live_polls SET status='closed' WHERE room_id=? AND status='open'").bind(roomId).run();
   const r=await env.DB.prepare('INSERT INTO live_polls (room_id,question,options) VALUES (?,?,?)').bind(roomId,q,JSON.stringify(opts)).run();
   return json({ok:true,poll_id:r.meta?.last_row_id});
@@ -3787,12 +3330,13 @@ async function handleLive(request,env,url,path){
  if(request.method==='POST'&&path==='live/question'){
   {const rl=await liveRate(env,me,'question',20);if(rl)return rl}
   const text=String(body.body||'').trim().slice(0,300);if(!text)return json({ok:false,error:'Frage ist leer.'},400);
-  const modErr=await moderateLiveText(env,me,text);if(modErr)return modErr;
+  const modErr=await moderateLiveText(env,me,text,'live-gift','Die Frage wurde nicht gesendet.');if(modErr)return modErr;
   const r=await env.DB.prepare('INSERT INTO live_questions (room_id,user_id,body) VALUES (?,?,?)').bind(roomId,me.id,text).run();
   return json({ok:true,id:r.meta?.last_row_id});
  }
  if(request.method==='POST'&&path==='live/question/answer'){
   if(!canMod)return json({ok:false,error:'Nur Host oder Moderator.'},403);
+  {const modErr=await moderateLiveText(env,me,String(body.answer||'').slice(0,300),'chat','Die Antwort wurde nicht gespeichert.');if(modErr)return modErr}
   await env.DB.prepare("UPDATE live_questions SET answer=?,status='answered' WHERE room_id=? AND id=?").bind(String(body.answer||'').slice(0,300),roomId,Number(body.question_id)).run();
   return json({ok:true});
  }
@@ -3805,7 +3349,7 @@ async function handleLive(request,env,url,path){
    if(!isHost)return json({ok:false,error:'Nur der Host startet ein Spiel.'},403);
    const type=String(body.type||'');if(!LIVE_GAMES[type])return json({ok:false,error:'Spiel nicht gefunden.'},400);
    await env.DB.prepare("UPDATE live_games SET status='ended',updated_at=CURRENT_TIMESTAMP WHERE room_id=? AND status IN ('lobby','active')").bind(roomId).run();
-   const st={type,title:LIVE_GAMES[type].title,players:[liveGamePlayer(me,0)],invited:[],scores:{},winner_id:null,message:'Warte auf Mitspieler – Einladen oder Beitreten'};
+   const st={type,title:LIVE_GAMES[type].title,players:[liveGamePlayer(me,0)],invited:[],scores:{},winner_seat:null,message:'Warte auf Mitspieler – Einladen oder Beitreten'};
    const r=await env.DB.prepare("INSERT INTO live_games (room_id,host_id,type,status,state) VALUES (?,?,?,'lobby',?)").bind(roomId,me.id,type,JSON.stringify(st)).run();
    await env.DB.prepare("INSERT INTO live_messages (room_id,user_id,kind,body) VALUES (?,?,'chat',?)").bind(roomId,me.id,'🎲 Spiel gestartet: '+st.title+' – tritt bei!').run();
    const row=await env.DB.prepare('SELECT * FROM live_games WHERE id=?').bind(r.meta?.last_row_id).first();
@@ -3851,78 +3395,16 @@ async function handleLive(request,env,url,path){
     result=fail('Spiel ist noch nicht gestartet.',409);
    }else if(!isPlayer&&action!=='finish'){
     result=fail('Tritt erst dem Spiel bei.',403);
-   }else if(action==='finish'){
-    // Generisch fuer alle 57 Spiele (vorher nur fuer wenige Typen
-    // erreichbar, sonst 404 aus liveGamePlay).
-    if(!isHost)result=fail('Nur der Host beendet das Spiel.',403);
-    else{status='ended';const pool=['heart','countdown','battlepoints'].includes(st.type)?st.taps:st.scores;const sorted=Object.entries(pool||{}).sort((a,b)=>b[1]-a[1]);st.winner_id=sorted[0]?Number(sorted[0][0]):null;st.message='Spiel beendet';if(st.winner_id)awards.push([st.winner_id,5,true]);result={ok:true}}
-   }else if(st.type==='ludo'&&action==='roll'){
-    if(st.turn!==playerIdx||st.phase!=='roll')result=fail('Du bist nicht am Würfeln.',409);
-    else{st.dice=1+liveRandom(6);st.movable=ludoMovable(st,playerIdx,st.dice);
-     if(!st.movable.length){st.message='🎲 '+st.dice+' – keine Figur kann ziehen';if(st.dice!==6)st.turn=(st.turn+1)%st.players.length;st.phase='roll'}
-     else{st.phase='move';st.message='🎲 '+st.dice+' – wähle eine Figur'}result={ok:true,dice:st.dice}}
-   }else if(st.type==='ludo'&&action==='move'){
-    const t=Number(body.token);
-    if(st.turn!==playerIdx||st.phase!=='move'||!st.movable.includes(t))result=fail('Diese Figur kann nicht ziehen.',409);
-    else{const tokens=st.tokens[me.id];let pos=tokens[t]===-1?0:tokens[t]+st.dice;tokens[t]=pos;let extra=st.dice===6||pos===43;let captured=false;
-     if(pos<40){const abs=(playerIdx*10+pos)%40;
-      if(![0,10,20,30].includes(abs))st.players.forEach((p,pi)=>{if(pi===playerIdx)return;(st.tokens[p.user_id]||[]).forEach((op,ot)=>{if(op>=0&&op<40&&(pi*10+op)%40===abs){st.tokens[p.user_id][ot]=-1;captured=true}})});
-     }
-     if(captured)extra=true;
-     if(tokens.every(x=>x===43)){status='ended';st.winner_id=me.id;st.message='🏆 '+(me.display_name||me.username)+' gewinnt Ludo!';awards.push([me.id,25,true])}
-     else{st.message=(captured?'💥 Figur geschlagen! ':'')+(extra?'Nochmal würfeln':'Nächster Spieler');if(!extra)st.turn=(st.turn+1)%st.players.length;st.phase='roll';st.dice=null;st.movable=[]}
-     result={ok:true}}
-   }else if(st.type==='wheel'&&action==='spin'){
-    if(!isHost)result=fail('Nur der Host dreht das Glücksrad.',403);
-    else{const winner=st.players[liveRandom(st.players.length)];st.spins=(st.spins||0)+1;st.result={user_id:winner.user_id,name:winner.display_name||winner.username,segment:liveRandom(8)};st.scores[winner.user_id]=(st.scores[winner.user_id]||0)+5;st.winner_id=winner.user_id;st.message='🎡 Glücksrad: '+st.result.name+' +5 Punkte';awards.push([winner.user_id,5,false]);result={ok:true,result:st.result}}
-   }else if(LIVE_QUIZ_TYPES.includes(st.type)&&(action==='answer'||action==='next')){result=liveGamePlay(st,me,playerIdx,isHost,action,body,awards);if(result?.status)status=result.status}
-   else if(false&&st.type==='quiz'&&action==='answer'){
-    if(st.revealed)result=fail('Antwort ist schon aufgelöst.',409);
-    else if(st.answers[me.id]!==undefined)result=fail('Du hast schon geantwortet.',409);
-    else{st.answers[me.id]=Math.max(0,Math.min(3,Number(body.choice)||0));
-     if(Object.keys(st.answers).length>=st.players.filter(p=>!p.left).length){st.revealed=true;st.players.forEach(p=>{if(st.answers[p.user_id]===st.question.a){st.scores[p.user_id]=(st.scores[p.user_id]||0)+10;awards.push([p.user_id,10,false])}});st.message='Quiz aufgelöst'}
-     result={ok:true}}
-   }else if(st.type==='quiz'&&action==='next'){
-    if(!isHost)result=fail('Nur der Host macht weiter.',403);
-    else if(!st.revealed){st.revealed=true;st.players.forEach(p=>{if(st.answers[p.user_id]===st.question.a){st.scores[p.user_id]=(st.scores[p.user_id]||0)+10;awards.push([p.user_id,10,false])}});st.message='Quiz aufgelöst';result={ok:true}}
-    else{st.round=(st.round||1)+1;st.q_index=(st.q_index+1+liveRandom(LIVE_QUIZ.length-1))%LIVE_QUIZ.length;st.question=LIVE_QUIZ[st.q_index];st.answers={};st.revealed=false;st.message='Neue Quizfrage';result={ok:true}}
-   }else if(st.type==='vote'&&action==='vote'){
-    st.votes[me.id]=Math.max(0,Math.min(3,Number(body.choice)||0));st.message='Abstimmung läuft';result={ok:true};
-   }else if((st.type==='heart'||st.type==='countdown')&&action==='tap'){
-    if(Date.now()>Date.parse(st.ends_at)){status='ended';const sorted=Object.entries(st.taps||{}).sort((a,b)=>b[1]-a[1]);const win=sorted[0];st.winner_id=win?Number(win[0]):null;st.message=win?'🏆 Gewinner mit '+win[1]+' Tipps':'Spiel beendet';if(win)awards.push([Number(win[0]),10,true]);result={ok:true,ended:true}}
-    else{st.taps[me.id]=(st.taps[me.id]||0)+1;result={ok:true,taps:st.taps[me.id]}}
-   }else if(st.type==='dice'&&action==='roll'){
-    if(st.revealed)result=fail('Runde ist aufgelöst – Host startet die nächste.',409);
-    else if(st.rolls[me.id])result=fail('Du hast schon gewürfelt.',409);
-    else{st.rolls[me.id]=1+liveRandom(6);
-     if(Object.keys(st.rolls).length>=st.players.filter(p=>!p.left).length){st.revealed=true;const best=Math.max(...Object.values(st.rolls));st.players.forEach(p=>{if(st.rolls[p.user_id]===best){st.scores[p.user_id]=(st.scores[p.user_id]||0)+5;awards.push([p.user_id,5,false])}});st.message='🎲 Höchste Zahl: '+best}
-     result={ok:true,roll:st.rolls[me.id]}}
-   }else if(st.type==='dice'&&action==='next'){
-    if(!isHost)result=fail('Nur der Host macht weiter.',403);
-    else{st.round=(st.round||1)+1;st.rolls={};st.revealed=false;st.message='Neue Würfel-Runde';result={ok:true}}
-   }else if(st.type==='rps'&&action==='choose'){
-    const choice=String(body.choice||'');if(!['stein','schere','papier'].includes(choice))result=fail('Wähle Stein, Schere oder Papier.');
-    else if(st.revealed)result=fail('Runde ist aufgelöst.',409);
-    else{st.choices[me.id]=choice;
-     if(Object.keys(st.choices).length>=st.players.filter(p=>!p.left).length){st.revealed=true;const beats={stein:'schere',schere:'papier',papier:'stein'};
-      st.players.forEach(p=>{let pts=0;st.players.forEach(o=>{if(o.user_id!==p.user_id&&beats[st.choices[p.user_id]]===st.choices[o.user_id])pts+=3});if(pts){st.scores[p.user_id]=(st.scores[p.user_id]||0)+pts;awards.push([p.user_id,pts,false])}});st.message='✊ Aufgelöst'}
-     result={ok:true}}
-   }else if(st.type==='rps'&&action==='next'){
-    if(!isHost)result=fail('Nur der Host macht weiter.',403);
-    else{st.round=(st.round||1)+1;st.choices={};st.revealed=false;st.message='Neue Runde';result={ok:true}}
-   }else if(st.type==='guess'&&action==='guess'){
-    const n=Math.floor(Number(body.number));if(!(n>=1&&n<=100))result=fail('Zahl von 1 bis 100.');
-    else{const hint=n===st.secret?'richtig':n<st.secret?'höher':'niedriger';st.guesses.push({user_id:me.id,name:me.display_name||me.username,number:n,hint});
-     if(n===st.secret){status='ended';st.winner_id=me.id;st.message='🏆 '+(me.display_name||me.username)+' hat die '+n+' erraten!';awards.push([me.id,15,true])}else st.message='🔢 '+n+' – '+hint;
-     result={ok:true,hint}}
-   }else if(!['ludo','wheel','vote','heart','countdown','dice','rps','guess'].includes(st.type)){result=liveGamePlay(st,me,playerIdx,isHost,action,body,awards);if(result?.status)status=result.status}
-   else if(action==='finish'){
-    if(!isHost)result=fail('Nur der Host beendet das Spiel.',403);
-    else{status='ended';const pool=['heart','countdown','battlepoints'].includes(st.type)?st.taps:st.scores;const sorted=Object.entries(pool||{}).sort((a,b)=>b[1]-a[1]);st.winner_id=sorted[0]?Number(sorted[0][0]):null;st.message='Spiel beendet';if(st.winner_id)awards.push([st.winner_id,5,true]);result={ok:true}}
-   }else result=fail('Spiel-Aktion nicht gefunden.',404);
+   }else{
+    // Alle Spielzuege (inkl. finish/Ludo/Wuerfel/RPS/...) laufen ueber
+    // die gemeinsame Engine (game-engine.js), wie in den Spiele-Raeumen.
+    result=gamePlay(st,playerIdx>=0?st.players[playerIdx].seat:String(me.id),isHost,action,body,awards);
+    if(result?.status)status=result.status;
+    if(result?.error)result={error:json({ok:false,error:result.error.error,code:result.error.code},result.error.status)};
+   }
    if(result?.error)return result.error;
    if(await liveSaveGame(env,row,st,status)){
-    for(const [uid,pts,win] of awards)await liveAwardGame(env,roomId,uid,pts,win);
+    for(const [seat,pts,win] of awards){const uid=Number(seat);if(uid>0)await liveAwardGame(env,roomId,uid,pts,win)}
     const fresh=await env.DB.prepare('SELECT * FROM live_games WHERE id=?').bind(row.id).first();
     return json({...result,game:liveGameView(fresh,me.id)});
    }
@@ -4130,13 +3612,14 @@ async function handleLive(request,env,url,path){
    }
    return json({ok:false,error:'Schatztruhe gerade stark gefragt – bitte nochmal tippen.'},409);
   }
-  if(action==='gift_poll'){if(!isHost)return json({ok:false,error:'Nur der Host startet die Geschenk-Abstimmung.'},403);const opts=(Array.isArray(body.options)?body.options:[]).map(x=>String(x).slice(0,60)).filter(x=>LIVE_GIFT_PRICES[x]).slice(0,4);if(opts.length<2)return json({ok:false,error:'Mindestens 2 echte Live-Geschenke wählen.'},400);await env.DB.prepare("UPDATE live_polls SET status='closed' WHERE room_id=? AND status='open'").bind(roomId).run();const r=await env.DB.prepare("INSERT INTO live_polls (room_id,question,options,kind) VALUES (?,?,?,'gift')").bind(roomId,String(body.question||'Welches Geschenk gewinnt?').slice(0,120),JSON.stringify(opts)).run();await liveAlert(env,roomId,'poll','🎁 Geschenk-Abstimmung läuft: '+opts.join(' gegen '));return json({ok:true,poll_id:r.meta?.last_row_id})}
+  if(action==='gift_poll'){if(!isHost)return json({ok:false,error:'Nur der Host startet die Geschenk-Abstimmung.'},403);const opts=(Array.isArray(body.options)?body.options:[]).map(x=>String(x).slice(0,60)).filter(x=>LIVE_GIFT_PRICES[x]).slice(0,4);if(opts.length<2)return json({ok:false,error:'Mindestens 2 echte Live-Geschenke wählen.'},400);{const modErr=await moderateLiveText(env,me,String(body.question||'Welches Geschenk gewinnt?').slice(0,120),'live-gift','Die Abstimmung wurde nicht gestartet.');if(modErr)return modErr}await env.DB.prepare("UPDATE live_polls SET status='closed' WHERE room_id=? AND status='open'").bind(roomId).run();const r=await env.DB.prepare("INSERT INTO live_polls (room_id,question,options,kind) VALUES (?,?,?,'gift')").bind(roomId,String(body.question||'Welches Geschenk gewinnt?').slice(0,120),JSON.stringify(opts)).run();await liveAlert(env,roomId,'poll','🎁 Geschenk-Abstimmung läuft: '+opts.join(' gegen '));return json({ok:true,poll_id:r.meta?.last_row_id})}
   if(action==='wish_create'||action==='wish_fulfill'||action==='wish_close'||action==='play_join'||action==='play_leave'||action==='play_invite'||action==='play_decline'||action==='victory_task'||action==='victory_task_response'){
    await ensureSearchBuildTables(env);
    if(action==='wish_create'){
     if(!isHost)return json({ok:false,error:'Nur der Host legt Zuschauer-Wünsche an.'},403);
     const label=cleanText(body.label,80),giftName=String(body.gift_name||'');
     if(!label||!LIVE_GIFT_PRICES[giftName])return json({ok:false,error:'Bitte Wunsch und ein echtes Live-Geschenk wählen.'},400);
+    {const modErr=await moderateLiveText(env,me,label,'live-title','Der Wunsch wurde nicht angelegt.');if(modErr)return modErr}
     const c=await env.DB.prepare("SELECT COUNT(*) AS c FROM live_wishes WHERE room_id=? AND status='open'").bind(roomId).first();
     if(Number(c?.c||0)>=6)return json({ok:false,error:'Höchstens 6 offene Wünsche gleichzeitig. Erfülle oder schließe zuerst einen.'},409);
     const r=await env.DB.prepare('INSERT INTO live_wishes (room_id,host_id,label,gift_name) VALUES (?,?,?,?)').bind(roomId,me.id,label,giftName).run();
@@ -4337,6 +3820,9 @@ async function handleApiRequest(context){
       dating_suspended:!!loaded.p.dating_suspended},url);
     if(checked.error)return checked.error; // atomar: bei Fehler wird NICHTS gespeichert
     const n=checked.next;
+    // Snapshot 51: Name/Bio/Interessen serverseitig moderieren.
+    {const modText=[('display_name' in parsed.body?n.display_name:''),('bio' in parsed.body?(n.bio||''):''),('interests' in parsed.body?(n.interests||''):'' )].filter(Boolean).join(' ');
+     const modErr=await moderateLiveText(env,auth.user,modText,'profile','Das Profil wurde nicht gespeichert.');if(modErr)return modErr}
     const batchResults=await env.DB.batch([
       env.DB.prepare('UPDATE users SET display_name=?,bio=?,avatar_url=? WHERE id=?')
         .bind(n.display_name,n.bio,n.avatar_url,me),
@@ -4594,6 +4080,9 @@ async function handleApiRequest(context){
     if(!isValidEmail(email))return json({ok:false,code:'email_invalid',error:'Bitte eine gültige E-Mail-Adresse eingeben.'},400);
     if(typeof body.display_name==='string'&&body.display_name.trim().length>50)return json({ok:false,code:'display_name_invalid',error:'Anzeigename: bitte höchstens 50 Zeichen.'},400);
     if(typeof body.password!=='string'||body.password.length<8)return json({ok:false,error:'Passwort muss mindestens 8 Zeichen haben'},400);
+    // Snapshot 51: kein rechtsextremer/pornografischer/CSAM-Name/Bio.
+    if(classifyText(username+' '+displayName+' '+cleanText(body.bio,200),'profile').action!=='allow')
+      return json({ok:false,code:'name_not_allowed',error:'Dieser Name ist in Flivanto nicht erlaubt. Bitte wähle einen anderen Namen.'},400);
     if(body.website)return json({ok:false,error:'Registrierung abgelehnt'},400);
     if(!body.form_started_at||Date.now()-body.form_started_at<3000)return json({ok:false,error:'Bitte kurz warten und erneut versuchen'},429);
     if(!body.human_check)return json({ok:false,error:'Bitte „Ich bin kein Roboter“ anhaken'},403);
@@ -4690,13 +4179,13 @@ async function handleApiRequest(context){
       // die Spalte in einer Uralt-DB, ist birthdate NULL und der Check
       // lehnt fail-closed ab statt mit 500 zu enden (wie getSessionUser).
       let found=null;
-      try{found=await env.DB.prepare('SELECT id,username,display_name,email,city,password_hash,email_verified_at,is_admin,is_banned,birthdate,role FROM users WHERE lower(username)=? OR lower(email)=?').bind(candidate,candidate).first()}
+      try{found=await env.DB.prepare('SELECT id,username,display_name,email,city,password_hash,email_verified_at,is_admin,is_banned,birthdate,role,is_main_admin FROM users WHERE lower(username)=? OR lower(email)=?').bind(candidate,candidate).first()}
       catch(e){found=await env.DB.prepare('SELECT id,username,display_name,email,city,password_hash,email_verified_at,is_admin,is_banned,NULL AS birthdate FROM users WHERE lower(username)=? OR lower(email)=?').bind(candidate,candidate).first()}
       if(found&&await checkPassword(body.password||'',found.password_hash)){user=found;break}
       if(found&&!user)user=found;
     }
     if(!user||!(await checkPassword(body.password||'',user.password_hash)))return json({ok:false,error:'Login oder Passwort falsch'},401);
-    if(user.is_banned)return json({ok:false,code:'account_banned',error:'Dieses Konto ist gesperrt'},403);
+    if(user.is_banned&&!isMainAdmin(user))return json({ok:false,code:'account_banned',error:'Dieses Konto ist gesperrt'},403); // Haupt-Admin nie gesperrt
     if(!user.email_verified_at)return json({ok:false,code:'email_not_verified',error:'Bitte bestätige zuerst deine E-Mail-Adresse. Keine Mail bekommen? Lasse dir unten eine neue Bestätigungs-E-Mail senden.'},403);
     // Altbestand (Runde 20): ohne gueltiges Geburtsdatum mit Alter 18-120
     // nach Europe/Berlin (fehlend/ungueltig/<18/>120/Zukunft) keine
@@ -4807,6 +4296,7 @@ async function handleApiRequest(context){
     const text=typeof body.body==='string'?body.body.trim().slice(0,500):'';
     if(!text)return json({ok:false,error:'Kommentar fehlt'},400);
     if(!await visibleRealVideo(env,auth.user.id,videoId))return json({ok:false,error:'Video nicht gefunden'},404);
+    {const modErr=await moderateLiveText(env,auth.user,text,'comment','Der Kommentar wurde nicht gesendet.');if(modErr)return modErr}
     const result=await env.DB.prepare('INSERT INTO comments (video_id,user_id,body) VALUES (?,?,?)').bind(videoId,auth.user.id,text).run();return json({ok:true,id:result.meta.last_row_id});
   }
   if(request.method==='POST'&&path==='location'){return json({ok:false,error:'Bitte den groben Dating-Standort verwenden'},410)}
@@ -4917,10 +4407,11 @@ async function handleApiRequest(context){
       // (Erstellen/Bearbeiten/Formular-Speichern), nicht beim blossen
       // Ein-/Ausschalten ohne Bio - Deaktivieren geht immer. Bei Block/
       // Verwarnung wird NICHTS gespeichert (kein Teil-Update).
-      if(body.bio!==undefined&&bio){
-        const bioError=await moderateDatingBio(env,me,bio);
+      {const modText=[(body.bio!==undefined&&bio?bio:''),(body.interests!==undefined?(interests||''):''),(body.looking_for!==undefined?(lookingFor||''):'' )].filter(Boolean).join(' ');
+       if(modText){
+        const bioError=await moderateDatingBio(env,me,modText,body.bio!==undefined?'Die Dating-Bio':'Das Dating-Profil');
         if(bioError)return bioError;
-      }
+       }}
       const batchResults=await env.DB.batch([
         env.DB.prepare(`UPDATE profiles SET gender=?,looking_for=?,dating_bio=?,dating_photos=?,interests=?,dating_visible=?,
           show_city=?,show_distance=?,dating_profile_created_at=COALESCE(dating_profile_created_at,CURRENT_TIMESTAMP),
@@ -5188,6 +4679,7 @@ async function handleApiRequest(context){
       }
       if(!await rateLimit(env,me.id,'message',30,'minute')||!await rateLimit(env,me.id,'message_day',500,'day'))
         return json({ok:false,error:'Bitte kurz warten'},429);
+      {const modErr=await moderateLiveText(env,me,text,'chat','Die Nachricht wurde nicht gesendet.');if(modErr)return modErr}
       const r=await env.DB.prepare(`INSERT OR IGNORE INTO messages (match_id,sender_id,receiver_id,body,client_msg_id,bubble_design)
         SELECT m.id,?,CASE WHEN m.user_a_id=? THEN m.user_b_id ELSE m.user_a_id END,?,?,(SELECT bubble_design FROM users WHERE id=?)
         FROM matches m

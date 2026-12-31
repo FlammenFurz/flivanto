@@ -21,7 +21,10 @@
 // Snapshot 50 (KI7): Spielraeume ohne Live (Warteraum/Code/Chat/
 // Zuschauer/KI-Fueller klar als KI markiert, Staerke Standard
 // "normal" = normales Spielerniveau, keine ueberstarke KI).
-import { moderate } from './moderation.js';
+import { moderate, classifyText } from './moderation.js';
+// Snapshot 51 (KI4): Spiel-Engine (57 Spiele) an Spiele-Raeume ohne
+// Stream angebunden - gleiche Engine wie im Live (legacy.js).
+import { GAMES as ENGINE_GAMES, BOT_NAMES, gamePlayer, gameInit, gamePlay, gameView, runBots, parseState } from './game-engine.js';
 
 export const WALLET_FLOOR = { coins: 6711409396, diamonds: 55500000000 }; // main admin only
 const ROLES = { user: 0, moderator: 1, admin: 2, superadmin: 3 };
@@ -50,6 +53,20 @@ const PBKDF2_ITER = 120000;
 // PBKDF2-Zeit kostet wie bei falschem Passwort (keine Timing-Enumeration).
 const DUMMY_PASSWORD_HASH = `pbkdf2$${PBKDF2_ITER}$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA`;
 const isStr = (v) => typeof v === 'string';
+// Snapshot 51 (KI9): einheitliche Moderations-Antwort mit ehrlicher
+// Verwarnungs-/Strike-Zahl statt pauschal 'blocked' (Spielraeume,
+// Profil). Haupt-Admin: Inhalt blockiert, nie Verwarnung/Sperre.
+function moderationFail(mod) {
+  const cat = mod.cls?.category === 'extremismus' ? 'rechtsextreme Inhalte'
+    : mod.cls?.category === 'csam' ? 'schwer verbotene Inhalte' : 'pornografische Inhalte';
+  if (mod.main_admin) return fail(403, 'blocked', `🚫 Blockiert: ${cat} sind in Flivanto verboten. (Haupt-Admin: keine Verwarnung, keine Sperre.)`);
+  if (mod.permanent) return fail(403, 'permanent_ban', `🚫 Konto dauerhaft gesperrt: ${cat} sind in Flivanto verboten. Einspruch ist in der App möglich.`);
+  if (mod.strike) return fail(403, 'strike', `🚫 Strike ${mod.strike}: Konto gesperrt${mod.days ? ` für ${mod.days} Tag${mod.days > 1 ? 'e' : ''}` : ' dauerhaft'}${mod.until ? ` (bis ${new Date(mod.until).toLocaleString('de-DE')})` : ''} – 3 Verwarnungen wegen ${cat}. Einspruch ist in der App möglich.`);
+  if (mod.warned) return fail(403, 'warning', mod.deduped
+    ? `⚠️ Blockiert: ${cat} sind in Flivanto verboten. Deine Verwarnung ${mod.warnings}/3 gilt weiter – bei 3 Verwarnungen gibt es eine Sperre (1 Tag, dann 7, dann 30, dann dauerhaft).`
+    : `⚠️ Verwarnung ${mod.warnings}/3: ${cat} sind in Flivanto verboten. Bei 3 Verwarnungen gibt es eine Sperre (1 Tag, dann 7, dann 30, dann dauerhaft).`);
+  return fail(403, 'blocked', `🚫 Blockiert: ${cat} sind in Flivanto verboten.`);
+}
 const MAX_BODY = 32768;
 
 // ---------- small helpers ----------
@@ -226,8 +243,13 @@ async function currentUser(env, req) {
      LEFT JOIN profiles p ON p.user_id = u.id
      WHERE s.token_hash = ?1 AND replace(s.expires_at,' ','T') > ?2`, await sha256hex(token), nowIso());
   if (!row) return null;
-  if (row.is_banned || row.deactivated_at || !row.email_verified_at || !adultOk(row.birthdate)) {
-    await run(env, 'DELETE FROM sessions WHERE id=?1', row.session_id);
+  // Snapshot 51: Haupt-Admin wird nie gesperrt (auch bei gesetztem
+  // is_banned/suspended_until). Gesperrte behalten ihre Sitzung fuer
+  // den Einspruch (Snapshot 50) - sie hier zu loeschen machte den
+  // Einspruch unerreichbar, sobald irgendeine App-Route lief.
+  if ((row.is_banned && !isMainAdmin(row)) || row.deactivated_at || !row.email_verified_at || !adultOk(row.birthdate)) {
+    if (!row.is_banned || row.deactivated_at || !row.email_verified_at || !adultOk(row.birthdate))
+      await run(env, 'DELETE FROM sessions WHERE id=?1', row.session_id);
     return null;
   }
   // Snapshot 48: last_seen_at ehrlich fortschreiben (gedrosselt auf
@@ -409,6 +431,10 @@ async function register(env, req, body) {
   if (!isUsername(username)) return fail(400, 'invalid_username', 'Benutzername: 3-30 Zeichen, Buchstaben/Zahlen/._-');
   if (!isEmail(email)) return fail(400, 'invalid_email', 'Bitte gültige E-Mail-Adresse eingeben.');
   if (!displayName || [...displayName].length > 50) return fail(400, 'invalid_name', 'Name: bitte 1 bis 50 Zeichen.');
+  // Snapshot 51: kein rechtsextremer/pornografischer/CSAM-Name bei der
+  // Registrierung (nur ablehnen - noch kein Konto, keine Verwarnung).
+  if (classifyText(username + ' ' + displayName, 'profile').action !== 'allow')
+    return fail(400, 'name_not_allowed', 'Dieser Name ist in Flivanto nicht erlaubt. Bitte wähle einen anderen Namen.');
   if (password.length < 8 || password.length > 200) return fail(400, 'weak_password', 'Passwort mindestens 8 Zeichen.');
   const age = ageFromBirthdate(body.birthdate);
   if (age === null) return fail(400, 'invalid_birthdate', 'Bitte gültiges Geburtsdatum eingeben.');
@@ -536,8 +562,8 @@ async function login(env, req, body) {
     return fail(401, 'invalid_login', 'Login oder Passwort falsch.');
   }
   if (!user.email_verified_at) return fail(403, 'email_not_verified', 'Bitte zuerst deine E-Mail-Adresse bestätigen.');
-  if (user.is_banned) return fail(403, 'banned', '🚫 Dieses Konto ist dauerhaft gesperrt.');
-  if (user.suspended_until && String(user.suspended_until).replace(' ', 'T') > nowIso()) return fail(403, 'suspended', '🚫 Konto gesperrt bis ' + new Date(user.suspended_until).toLocaleString('de-DE') + '.');
+  if (user.is_banned && !isMainAdmin(user)) return fail(403, 'banned', '🚫 Dieses Konto ist dauerhaft gesperrt.'); // Haupt-Admin nie gesperrt
+  if (!isMainAdmin(user) && user.suspended_until && String(user.suspended_until).replace(' ', 'T') > nowIso()) return fail(403, 'suspended', '🚫 Konto gesperrt bis ' + new Date(user.suspended_until).toLocaleString('de-DE') + '.');
   if (!adultOk(user.birthdate)) return fail(403, 'age_not_eligible', 'Flivanto ist nur ab 18 Jahren.');
   // Snapshot 49: Deaktivieren verspricht "durch erneute Anmeldung
   // wieder aktiviert" (legacy createSession tut das), der App-Login
@@ -617,6 +643,15 @@ async function patchProfile(env, req, user, body) {
     sets.push(`visibility=?${i++}`); vals.push(body.visibility);
   }
   if (!sets.length) return fail(400, 'nothing_to_change', 'Nichts zu ändern.');
+  // Snapshot 51: Anzeigename/Bio serverseitig moderieren (Direkt-API
+  // ging vorher ungeprueft durch). Nur mitgesendete Felder, bei Block
+  // wird nichts gespeichert; Verwarnung/Strike wie ueberall.
+  const modText = [('display_name' in body ? body.display_name.trim() : ''),
+    ('bio' in body && body.bio ? body.bio.trim() : '')].filter(Boolean).join(' ');
+  if (modText) {
+    const mod = await moderate(env, user, modText, 'profile');
+    if (!mod.allowed) return moderationFail(mod);
+  }
   sets.push(`updated_at=?${i++}`); vals.push(nowIso(), user.id);
   await run(env, `UPDATE users SET ${sets.join(',')} WHERE id=?${i}`, ...vals);
   // Kanonisch ist profiles.* (Einstellungen/legacy schreiben dorthin):
@@ -900,11 +935,13 @@ async function adminTarget(env, actor, id) {
 }
 
 
-// ---------- Spielraeume ohne Live (Snapshot 50, KI7) ----------
+// ---------- Spielraeume ohne Live (Snapshot 50 KI7 + 51 KI4) ----------
 // Warteraum + Beitritt per Raum/Code + Zuschauer + Spiel-Chat +
-// KI-Fueller. Ehrliche Grenze: Das ist Raum-/Lobby-Backend, KEINE
-// Spiel-Engine - Zuege/Punkte je Spiel laufen weiter nur im Live,
-// bis das Frontend die 57 Spiele an diese Raeume anbindet.
+// KI-Fueller + Spiel-Engine (game-engine.js, alle 57 Spiele):
+// Spielzuege/Punkte/Runden/Gewinner serverseitig, Bots Tim/Lisa
+// (Standard normal = normaler Spieler) ziehen selbst, ein Mensch
+// kann einen Bot-Platz mitten im Spiel uebernehmen (Sitz-Zustand
+// inkl. Punkte/Hand/Zug bleibt), Chat + Spiel-Texte moderiert.
 // KI-Fueller sind KEINE Fake-Menschen: keine user_id, kein Profil,
 // in jeder Antwort is_ai:true + "Bot Tim (Computer)" usw.
 // Kommt ein Mensch dazu, ersetzt er einen KI-Platz (auch mitten im
@@ -915,17 +952,50 @@ async function adminTarget(env, actor, id) {
 // KI-Staerke: Standard "normal" = normales Spielerniveau wie jeder
 // andere Spieler; erlaubt nur leicht|normal, keine ueberstarke KI.
 const AI_STRENGTHS = ['leicht', 'normal'];
+// Snapshot 51 (KI5, 541-550): Katalog-Grenzen auch serverseitig.
+// Vorher nahm die API jedes game_type-Muster an (z. B. "gibtsnicht")
+// und z. B. Schach mit max_players=20/19 Bots, obwohl das Spiel nur
+// zu zweit geht. Quelle der Zahlen: live/games.js (57 Spiele).
+const GAME_ROOM_CATALOG = {
+  ludo:[2,4],wheel:[2,20],quiz:[2,20],vote:[2,20],heart:[2,20],countdown:[2,20],dice:[2,20],rps:[2,20],guess:[2,20],
+  bingo:[2,20],memory:[2,4],reaction:[2,20],word:[2,20],truefalse:[2,20],emoji:[2,20],music:[2,20],tictactoe:[2,2],
+  connect4:[2,2],battleship:[2,2],hangman:[2,20],citycountry:[2,20],card:[2,20],coin:[2,20],slot:[2,20],typing:[2,20],
+  color:[2,20],songtitle:[2,20],filmemoji:[2,20],math:[2,20],general:[2,20],battlepoints:[2,20],chess:[2,2],
+  checkers:[2,2],mill:[2,2],kniffel:[2,6],maumau:[2,6],stack:[2,8],domino:[2,4],sudoku:[2,20],crossword:[2,20],
+  picture:[2,20],sound:[2,20],country:[2,20],footballquiz:[2,20],filmquiz:[2,20],billiard:[2,4],bowling:[2,8],
+  darts:[2,8],minigolf:[2,8],racing:[2,20],snake:[2,8],blocks:[2,8],flappy:[2,20],labyrinth:[2,8],penalty:[2,20],
+  basketball:[2,20],fishing:[2,20],
+};
 const GAME_ROOM_DDL = [
   `CREATE TABLE IF NOT EXISTS game_rooms(id INTEGER PRIMARY KEY AUTOINCREMENT,host_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,game_type TEXT NOT NULL,title TEXT NOT NULL DEFAULT '',visibility TEXT NOT NULL DEFAULT 'code' CHECK(visibility IN ('public','code')),join_code TEXT NOT NULL UNIQUE,status TEXT NOT NULL DEFAULT 'waiting' CHECK(status IN ('waiting','playing','ended')),max_players INTEGER NOT NULL DEFAULT 4,ai_fillers INTEGER NOT NULL DEFAULT 0,ai_strength TEXT NOT NULL DEFAULT 'normal' CHECK(ai_strength IN ('leicht','normal')),created_at TEXT NOT NULL DEFAULT (datetime('now')),updated_at TEXT NOT NULL DEFAULT (datetime('now')),started_at TEXT,ended_at TEXT)`,
   `CREATE TABLE IF NOT EXISTS game_room_members(room_id INTEGER NOT NULL REFERENCES game_rooms(id) ON DELETE CASCADE,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,role TEXT NOT NULL DEFAULT 'player' CHECK(role IN ('player','spectator')),ai_slot INTEGER,joined_at TEXT NOT NULL DEFAULT (datetime('now')),PRIMARY KEY(room_id,user_id))`,
-  `CREATE TABLE IF NOT EXISTS game_room_messages(id INTEGER PRIMARY KEY AUTOINCREMENT,room_id INTEGER NOT NULL REFERENCES game_rooms(id) ON DELETE CASCADE,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,body TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT (datetime('now')))`,
+  `CREATE TABLE IF NOT EXISTS game_room_messages(id INTEGER PRIMARY KEY AUTOINCREMENT,room_id INTEGER NOT NULL REFERENCES game_rooms(id) ON DELETE CASCADE,user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,kind TEXT NOT NULL DEFAULT 'chat' CHECK(kind IN ('chat','system')),body TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT (datetime('now')))`,
   `CREATE INDEX IF NOT EXISTS idx_game_room_messages_room ON game_room_messages(room_id,id)`,
   `CREATE INDEX IF NOT EXISTS idx_game_rooms_status ON game_rooms(status,visibility,id)`,
+  // Snapshot 51: Engine-Zustand je Raum (Sitze/Punkte/Runde/Gewinner),
+  // version fuer optimistisches Sperren bei gleichzeitigen Zuegen.
+  `CREATE TABLE IF NOT EXISTS game_room_state(room_id INTEGER PRIMARY KEY REFERENCES game_rooms(id) ON DELETE CASCADE,state TEXT NOT NULL,version INTEGER NOT NULL DEFAULT 1,updated_at TEXT NOT NULL DEFAULT (datetime('now')))`,
 ];
 let gameTablesReady = null;
 function ensureGameTables(env) {
   if (!gameTablesReady) {
-    gameTablesReady = (async () => { for (const sql of GAME_ROOM_DDL) await run(env, sql); })()
+    gameTablesReady = (async () => {
+      for (const sql of GAME_ROOM_DDL) await run(env, sql);
+      // Altbestand: game_room_messages.user_id war NOT NULL und ohne
+      // kind - fuer System-Nachrichten (user_id NULL) einmal umbauen.
+      const cols = await all(env, 'PRAGMA table_info(game_room_messages)');
+      const uid = cols.find((c) => c.name === 'user_id');
+      if (uid && uid.notnull) {
+        await run(env, 'ALTER TABLE game_room_messages RENAME TO game_room_messages_old51');
+        await run(env, `CREATE TABLE game_room_messages(id INTEGER PRIMARY KEY AUTOINCREMENT,room_id INTEGER NOT NULL REFERENCES game_rooms(id) ON DELETE CASCADE,user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,kind TEXT NOT NULL DEFAULT 'chat' CHECK(kind IN ('chat','system')),body TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT (datetime('now')))`);
+        await run(env, `INSERT INTO game_room_messages(id,room_id,user_id,kind,body,created_at)
+          SELECT id,room_id,user_id,'chat',body,created_at FROM game_room_messages_old51`);
+        await run(env, 'DROP TABLE game_room_messages_old51');
+        await run(env, 'CREATE INDEX IF NOT EXISTS idx_game_room_messages_room ON game_room_messages(room_id,id)');
+      } else if (!cols.some((c) => c.name === 'kind')) {
+        await run(env, `ALTER TABLE game_room_messages ADD COLUMN kind TEXT NOT NULL DEFAULT 'chat'`);
+      }
+    })()
       .catch((e) => { gameTablesReady = null; throw e; });
   }
   return gameTablesReady;
@@ -938,6 +1008,69 @@ function aiStrengthOf(body, fallback = 'normal') {
   const v = body.ai_strength == null ? fallback : body.ai_strength;
   return AI_STRENGTHS.includes(v) ? v : null; // 'stark' ehrlich abgelehnt
 }
+
+// ----- Engine-Anbindung (Snapshot 51, KI4) -----
+async function loadGameState(env, roomId) {
+  const row = await first(env, 'SELECT state,version FROM game_room_state WHERE room_id=?1', roomId);
+  return row ? { st: parseState(row.state), version: row.version } : null;
+}
+async function systemMessage(env, roomId, body) {
+  try {
+    await run(env, `INSERT INTO game_room_messages(room_id,user_id,kind,body) VALUES(?1,NULL,'system',?2)`, roomId, body);
+  } catch { /* System-Nachricht darf nie einen Zug kippen */ }
+}
+const seatOfUser = (st, userId) => st?.players.find((x) => !x.is_ai && x.user_id === userId) || null;
+// Host darf Runden weiterklicken; ist der Host kein Spieler (Zuschauer),
+// darf es ein sitzender Mensch, damit das Spiel nicht haengt.
+function canAdvance(room, st, user) {
+  if (room.host_id === user.id) return true;
+  return !!seatOfUser(st, user.id) && !st.players.some((x) => !x.is_ai && x.user_id === room.host_id);
+}
+// Zustand versioniert speichern; Raumstatus bei Spielende mitziehen.
+// Gibt false bei Versionskonflikt (Aufrufer laedt neu und versucht es).
+async function saveGameState(env, room, st, version, ended) {
+  const res = await run(env,
+    `UPDATE game_room_state SET state=?1,version=version+1,updated_at=?2 WHERE room_id=?3 AND version=?4`,
+    JSON.stringify(st), nowIso(), room.id, version);
+  if (!res.meta?.changes) return false;
+  const bots = st.players.filter((x) => x.is_ai && !x.left).length;
+  if (ended) {
+    await run(env, `UPDATE game_rooms SET status='ended',ended_at=?1,updated_at=?1,ai_fillers=?2 WHERE id=?3 AND status='playing'`,
+      nowIso(), bots, room.id);
+    const w = st.players.find((x) => x.seat === st.winner_seat);
+    await systemMessage(env, room.id, w
+      ? `🏆 Spiel beendet – Gewinner: ${w.display_name || w.username}${w.is_ai ? ' (KI)' : ''} mit ${st.scores?.[w.seat] || 0} Punkten.`
+      : '🏁 Spiel beendet.');
+  } else {
+    await run(env, 'UPDATE game_rooms SET ai_fillers=?1,updated_at=?2 WHERE id=?3', bots, nowIso(), room.id);
+  }
+  return true;
+}
+// Mutation mit Retry: laden -> fn(st) -> Bots ziehen -> versioniert
+// speichern. fn gibt {error:{status,code,error}} oder {result,ended}.
+async function mutateGameState(env, room, fn) {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const loaded = await loadGameState(env, room.id);
+    if (!loaded) return { error: { status: 409, code: 'game_not_started', error: 'Das Spiel wurde noch nicht gestartet.' } };
+    const out = fn(loaded.st);
+    if (out?.error) return out;
+    let ended = out?.ended || out?.result?.status === 'ended';
+    let botMoves = [];
+    if (!ended) {
+      const bots = runBots(loaded.st, room.ai_strength || 'normal');
+      botMoves = bots.moves;
+      if (bots.status === 'ended') ended = true;
+    }
+    if (out?.tickOnly && !botMoves.length && !ended) {
+      return { ...out, ended, bot_moves: botMoves, st: loaded.st }; // kein Schreiben ohne Bot-Zug
+    }
+    if (await saveGameState(env, room, loaded.st, loaded.version, ended)) {
+      return { ...out, ended, bot_moves: botMoves, st: loaded.st };
+    }
+  }
+  return { error: { status: 409, code: 'state_conflict', error: 'Spielstand hat sich geändert – bitte nochmal tippen.' } };
+}
+
 async function gameRoomView(env, room, viewer) {
   const members = await all(env,
     `SELECT m.user_id,m.role,m.ai_slot,m.joined_at,u.username,u.display_name
@@ -946,11 +1079,23 @@ async function gameRoomView(env, room, viewer) {
     room.id);
   const mine = members.find((m) => m.user_id === viewer.id) || null;
   const players = members.filter((m) => m.role === 'player').length;
-  const BOT_NAMES = ['Bot Tim', 'Bot Lisa', 'Bot Max', 'Bot Mia', 'Bot Ben', 'Bot Emma', 'Bot Paul', 'Bot Lena', 'Bot Finn', 'Bot Sara', 'Bot Leon', 'Bot Anna', 'Bot Jonas', 'Bot Marie', 'Bot Luca', 'Bot Sophie', 'Bot Noah', 'Bot Laura', 'Bot Elias', 'Bot Nina'];
-  const ai = Array.from({ length: room.ai_fillers }, (_, i) => ({
-    user_id: null, username: null, display_name: `${BOT_NAMES[i] || `Bot ${i + 1}`} (Computer)`,
-    role: 'player', is_ai: true, ai_strength: room.ai_strength, is_host: false,
-  }));
+  const loaded = room.status === 'waiting' ? null : await loadGameState(env, room.id);
+  const st = loaded?.st || null;
+  const mySeat = st ? seatOfUser(st, viewer.id) : null;
+  const stateView = st ? gameView(st, mySeat?.seat ?? '', room.status, canAdvance(room, st, viewer)) : null;
+  // Bots: im Spiel echte Sitze aus dem Engine-Zustand (Punkte inklusive),
+  // im Warteraum die geplanten KI-Fueller (Bot Tim, Bot Lisa, ...).
+  const ai = st
+    ? st.players.filter((x) => x.is_ai).map((x) => ({
+        user_id: null, username: null, display_name: `${x.display_name} (Computer)`,
+        role: 'player', is_ai: true, ai_strength: room.ai_strength, is_host: false,
+        seat: x.seat, score: Number(st.scores?.[x.seat] || 0), left: !!x.left,
+      }))
+    : Array.from({ length: room.ai_fillers }, (_, i) => ({
+        user_id: null, username: null, display_name: `${BOT_NAMES[i] || `Bot ${i + 1}`} (Computer)`,
+        role: 'player', is_ai: true, ai_strength: room.ai_strength, is_host: false,
+        seat: `ai-${i + 1}`, score: null,
+      }));
   return {
     id: room.id, game_type: room.game_type, title: room.title,
     visibility: room.visibility, status: room.status,
@@ -961,11 +1106,24 @@ async function gameRoomView(env, room, viewer) {
     my_role: mine ? mine.role : null, my_user_id: viewer.id,
     // Code nur fuer Mitglieder (zum Weitergeben), nie in Listen/oeffentlich.
     ...(mine ? { join_code: room.join_code } : {}),
-    members: members.map((m) => ({
-      user_id: m.user_id, username: m.username, display_name: m.display_name,
-      role: m.role, is_ai: false, is_host: m.user_id === room.host_id,
-      ai_slot: m.ai_slot ?? null, joined_at: m.joined_at,
-    })).concat(ai),
+    members: members.map((m) => {
+      const seat = st ? seatOfUser(st, m.user_id) : null;
+      return {
+        user_id: m.user_id, username: m.username, display_name: m.display_name,
+        role: m.role, is_ai: false, is_host: m.user_id === room.host_id,
+        ai_slot: m.ai_slot ?? null, joined_at: m.joined_at,
+        seat: seat?.seat ?? null, score: seat ? Number(st.scores?.[seat.seat] || 0) : null,
+      };
+    }).concat(ai),
+    // Engine-Stand: Zuege (actions), Punkte, Runde, Gewinner, Rangliste.
+    game: ENGINE_GAMES[room.game_type]
+      ? { type: room.game_type, ...ENGINE_GAMES[room.game_type] } : { type: room.game_type },
+    state: stateView,
+    round: stateView?.round ?? null,
+    scores: stateView?.scores ?? null,
+    ranking: stateView?.ranking ?? null,
+    winner: stateView?.winner ?? null,
+    my_seat: mySeat?.seat ?? null,
     created_at: room.created_at, started_at: room.started_at, ended_at: room.ended_at,
   };
 }
@@ -979,30 +1137,83 @@ async function loadGameRoom(env, id) {
   } catch { /* egal */ }
   return first(env, 'SELECT * FROM game_rooms WHERE id=?1', id);
 }
+// Mensch ersetzt einen Bot-Platz mitten im Spiel: Der Sitz (Punkte,
+// Hand, Zugreihenfolge, Spielstand) bleibt, nur die Identitaet
+// wechselt von Bot zu Mensch. seat=null nimmt den ersten Bot-Platz.
+async function takeoverBotSeat(env, user, room, seat) {
+  let taken = null;
+  const out = await mutateGameState(env, room, (st) => {
+    if (seatOfUser(st, user.id)) return { error: { status: 409, code: 'already_seated', error: 'Du hast schon einen Spielplatz.' } };
+    const target = seat
+      ? st.players.find((x) => x.seat === seat)
+      : st.players.find((x) => x.is_ai && !x.left);
+    if (!target || !target.is_ai || target.left) {
+      return { error: { status: 409, code: 'seat_taken', error: 'Dieser Bot-Platz ist nicht (mehr) frei.' } };
+    }
+    taken = { seat: target.seat, botName: target.display_name };
+    target.is_ai = false;
+    target.user_id = user.id;
+    target.username = user.username;
+    target.display_name = user.display_name;
+    st.message = `${user.display_name || user.username} hat den Platz von ${taken.botName} übernommen`;
+    return { result: { ok: true } };
+  });
+  if (out.error) return out;
+  const slot = Number(String(taken.seat).replace('seat-', '')) + 1;
+  await run(env, `INSERT INTO game_room_members(room_id,user_id,role,ai_slot) VALUES(?1,?2,'player',?3)
+    ON CONFLICT(room_id,user_id) DO UPDATE SET role='player',ai_slot=excluded.ai_slot`,
+    room.id, user.id, Number.isSafeInteger(slot) ? slot : null);
+  await systemMessage(env, room.id,
+    `🙋 ${user.display_name || user.username} hat den Platz von ${taken.botName} (KI) übernommen – Punkte und Spielstand bleiben.`);
+  return { ok: true, seat: taken.seat, replaced_bot: taken.botName, bot_moves: out.bot_moves };
+}
+// Sitz eines gehenden Menschen wird Bot-Platz, Spiel laeuft weiter.
+async function seatToBot(env, user, room) {
+  let botName = null;
+  const out = await mutateGameState(env, room, (st) => {
+    const seat = seatOfUser(st, user.id);
+    if (!seat) return { result: { ok: true } };
+    const used = new Set(st.players.filter((x) => x.is_ai).map((x) => x.display_name));
+    botName = BOT_NAMES.find((n) => !used.has(n)) || 'Bot Tim';
+    seat.is_ai = true; seat.user_id = null; seat.username = null;
+    seat.display_name = botName; seat.left = false;
+    st.message = `${botName} (KI) spielt für ${user.display_name || user.username} weiter`;
+    return { result: { ok: true } };
+  });
+  if (!out.error && botName) {
+    await systemMessage(env, room.id, `🤖 ${botName} (KI) hat den Platz von ${user.display_name || user.username} übernommen.`);
+  }
+  return out;
+}
 async function joinGameRoom(env, user, room, mode, replaceAi = false) {
   if (room.status === 'ended') return fail(409, 'room_ended', 'Dieser Spielraum ist beendet.');
   const mine = await first(env, 'SELECT role,ai_slot FROM game_room_members WHERE room_id=?1 AND user_id=?2', room.id, user.id);
+  // Mitten im Spiel als Spieler rein: nur ueber einen Bot-Platz.
+  if (mode === 'player' && room.status === 'playing' && mine?.role !== 'player') {
+    const out = await takeoverBotSeat(env, user, room, null);
+    if (out.error) return fail(out.error.status, out.error.code, out.error.error);
+    return json(200, { ok: true, replaced_ai: true, seat: out.seat, ai_slot: Number(String(out.seat).replace('seat-','')) + 1, replaced_bot: out.replaced_bot,
+      room: await gameRoomView(env, await loadGameRoom(env, room.id), user) });
+  }
+  // Spieler wird Zuschauer mitten im Spiel: Sitz geht an einen Bot.
+  if (mode === 'spectator' && room.status === 'playing' && mine?.role === 'player') {
+    await seatToBot(env, user, room);
+    await run(env, `UPDATE game_room_members SET role='spectator',ai_slot=NULL WHERE room_id=?1 AND user_id=?2`, room.id, user.id);
+    return json(200, { ok: true, replaced_ai: false, room: await gameRoomView(env, await loadGameRoom(env, room.id), user) });
+  }
   let replacedAiSlot = mine?.ai_slot ?? null;
   if (mode === 'player' && (!mine || mine.role !== 'player')) {
     const row = await first(env, `SELECT COUNT(*) AS c FROM game_room_members WHERE room_id=?1 AND role='player'`, room.id);
     const humans = row?.c ?? 0;
     if (humans >= room.max_players) return fail(409, 'room_full', 'Dieser Spielraum ist voll.');
-    // Mitten im Spiel nur ueber einen KI-Platz rein; im Warteraum
-    // ersetzt ein Mensch die KI, wenn der Raum sonst voll waere
-    // oder replace_ai ausdruecklich gesetzt ist. Spiel laeuft
-    // weiter: Status, Chat und Mitglieder bleiben unveraendert.
-    const mustReplace = room.status === 'playing' || humans + room.ai_fillers >= room.max_players;
+    const mustReplace = humans + room.ai_fillers >= room.max_players;
     if (mustReplace || replaceAi) {
-      if (room.ai_fillers <= 0) {
-        return room.status === 'playing'
-          ? fail(409, 'game_already_started', 'Das Spiel läuft schon und kein KI-Platz ist frei – du kannst als Zuschauer beitreten.')
-          : fail(409, 'room_full', 'Dieser Spielraum ist voll.');
-      }
+      if (room.ai_fillers <= 0) return fail(409, 'room_full', 'Dieser Spielraum ist voll.');
       const dec = await run(env,
         'UPDATE game_rooms SET ai_fillers=ai_fillers-1,updated_at=?1 WHERE id=?2 AND ai_fillers>0',
         nowIso(), room.id);
       if (!dec.meta?.changes) return fail(409, 'room_full', 'Dieser Spielraum ist voll.');
-      replacedAiSlot = room.ai_fillers; // uebernommener KI-Platz (1-basiert)
+      replacedAiSlot = room.ai_fillers;
       room = await loadGameRoom(env, room.id);
     }
   } else if (mode === 'spectator' && !mine) {
@@ -1036,20 +1247,21 @@ async function gameRooms(env, req, user, body, path, method, url) {
   }
   if (path === '/api/game-rooms' && method === 'POST') {
     if (!(await rateLimit(env, `game-room-create:${user.id}`, 10, 3600))) return fail(429, 'rate_limited', 'Zu viele Spielräume in kurzer Zeit.');
-    if (!isStr(body.game_type) || !/^[a-z0-9_-]{2,40}$/.test(body.game_type)) return fail(400, 'invalid_game', 'Ungültiges Spiel.');
+    if (!isStr(body.game_type) || !GAME_ROOM_CATALOG[body.game_type]) return fail(400, 'invalid_game', 'Ungültiges Spiel. Bitte eines der 57 Spiele wählen.');
+    const [gameMin, gameMax] = GAME_ROOM_CATALOG[body.game_type];
     const title = body.title == null ? '' : (isStr(body.title) ? body.title.trim() : null);
     if (title === null || [...title].length > 80) return fail(400, 'invalid_title', 'Titel: bitte höchstens 80 Zeichen.');
     const visibility = body.visibility == null ? 'code' : body.visibility;
     if (!['public', 'code'].includes(visibility)) return fail(400, 'invalid_visibility', 'Ungültige Sichtbarkeit.');
-    const maxPlayers = body.max_players == null ? 4 : body.max_players;
-    if (!Number.isSafeInteger(maxPlayers) || maxPlayers < 2 || maxPlayers > 20) return fail(400, 'invalid_max_players', 'Spielerzahl: 2 bis 20.');
+    const maxPlayers = body.max_players == null ? gameMax : body.max_players;
+    if (!Number.isSafeInteger(maxPlayers) || maxPlayers < gameMin || maxPlayers > gameMax) return fail(400, 'invalid_max_players', `Spielerzahl für dieses Spiel: ${gameMin} bis ${gameMax}.`);
     const aiFillers = body.ai_fillers == null ? 0 : body.ai_fillers;
     if (!Number.isSafeInteger(aiFillers) || aiFillers < 0 || aiFillers > maxPlayers - 1) return fail(400, 'invalid_ai_fillers', 'KI-Mitspieler: 0 bis Spielerzahl minus 1.');
     const aiStrength = aiStrengthOf(body);
     if (!aiStrength) return fail(400, 'ai_strength_not_allowed', 'KI-Stärke nur leicht oder normal (normales Spielerniveau) – keine überstarke KI.');
     if (title) {
       const mod = await moderate(env, user, title, 'chat');
-      if (!mod.allowed) return fail(403, 'blocked', '🚫 Dieser Titel ist in Flivanto verboten.');
+      if (!mod.allowed) return moderationFail(mod);
     }
     let room = null;
     for (let attempt = 0; attempt < 5 && !room; attempt++) {
@@ -1065,6 +1277,9 @@ async function gameRooms(env, req, user, body, path, method, url) {
     await run(env, `INSERT INTO game_room_members(room_id,user_id,role) VALUES(?1,?2,'player')`, room.id, user.id);
     return json(201, { ok: true, room: await gameRoomView(env, room, user) });
   }
+  if (path === '/api/game-rooms/catalog' && method === 'GET') {
+    return json(200, { ok: true, games: Object.entries(ENGINE_GAMES).map(([type, g]) => ({ type, ...g })) });
+  }
   if (path === '/api/game-rooms/join' && method === 'POST') {
     // Code-Raten drosseln (pro Konto + IP), Antwort ohne Code-Leak.
     if (!(await rateLimit(env, `game-room-join:${user.id}`, 20, 3600))) return fail(429, 'rate_limited', 'Zu viele Beitrittsversuche. Bitte später erneut.');
@@ -1078,9 +1293,9 @@ async function gameRooms(env, req, user, body, path, method, url) {
     if (!found) return fail(404, 'room_not_found', 'Spielraum nicht gefunden. Bitte Code prüfen.');
     return joinGameRoom(env, user, await loadGameRoom(env, found.id), mode, body.replace_ai === true);
   }
-  const m = /^\/api\/game-rooms\/(\d+)(?:\/(join|leave|start|end|ai|messages))?$/.exec(path);
+  const m = /^\/api\/game-rooms\/(\d+)(?:\/(join|leave|start|end|ai|messages|action|takeover))?$/.exec(path);
   if (!m) return fail(404, 'not_found', 'Nicht gefunden.');
-  const room = await loadGameRoom(env, Number(m[1]));
+  let room = await loadGameRoom(env, Number(m[1]));
   const action = m[2] || null;
   const allowed = !action ? ['GET'] : action === 'messages' ? ['GET', 'POST'] : ['POST'];
   if (!allowed.includes(method)) return json(405, { ok: false, code: 'method_not_allowed', error: 'Methode nicht erlaubt.' }, { allow: allowed.join(', ') });
@@ -1088,6 +1303,12 @@ async function gameRooms(env, req, user, body, path, method, url) {
   const mine = await first(env, 'SELECT role FROM game_room_members WHERE room_id=?1 AND user_id=?2', room.id, user.id);
   if (!action && method === 'GET') {
     if (!mine && room.visibility !== 'public') return fail(404, 'room_not_found', 'Spielraum nicht gefunden.');
+    // Faellige Bot-Zuege (Zeit-/Gleichzeitig-Spiele) beim Pollen
+    // ausfuehren, damit Bot-Spiele auch fuer Zuschauer weiterlaufen.
+    if (mine && room.status === 'playing') {
+      await mutateGameState(env, room, () => ({ result: { ok: true, tick: true }, tickOnly: true }));
+      room = await loadGameRoom(env, room.id);
+    }
     return json(200, { ok: true, room: await gameRoomView(env, room, user) });
   }
   if (action === 'join') {
@@ -1099,6 +1320,9 @@ async function gameRooms(env, req, user, body, path, method, url) {
   }
   if (!mine) return fail(403, 'not_a_member', 'Bitte zuerst dem Spielraum beitreten.');
   if (action === 'leave') {
+    if (room.status === 'playing' && mine.role === 'player' && room.host_id !== user.id) {
+      await seatToBot(env, user, room); // Bot spielt den Platz weiter
+    }
     await run(env, 'DELETE FROM game_room_members WHERE room_id=?1 AND user_id=?2', room.id, user.id);
     if (room.host_id === user.id && room.status !== 'ended') {
       await run(env, `UPDATE game_rooms SET status='ended',ended_at=?1,updated_at=?1 WHERE id=?2`, nowIso(), room.id);
@@ -1110,29 +1334,74 @@ async function gameRooms(env, req, user, body, path, method, url) {
     const after = Number(url.searchParams.get('after') || 0);
     if (!Number.isSafeInteger(after) || after < 0) return fail(400, 'invalid_after', 'Ungültige Nachrichten-Position.');
     const rows = await all(env,
-      `SELECT g.id,g.body,g.created_at,u.username,u.display_name,m.role
-       FROM game_room_messages g JOIN users u ON u.id=g.user_id
+      `SELECT g.id,g.body,g.kind,g.created_at,u.username,u.display_name,m.role
+       FROM game_room_messages g LEFT JOIN users u ON u.id=g.user_id
        LEFT JOIN game_room_members m ON m.room_id=g.room_id AND m.user_id=g.user_id
        WHERE g.room_id=?1 AND g.id>?2 ORDER BY g.id ASC LIMIT 101`, room.id, after);
     return json(200, { ok: true, truncated: rows.length > 100,
-      messages: rows.slice(0, 100).map((r) => ({ ...r, is_ai: false })) });
+      messages: rows.slice(0, 100).map((r) => r.kind === 'system'
+        ? { ...r, username: null, display_name: 'Flivanto', role: null, is_ai: false, is_system: true }
+        : { ...r, is_ai: false, is_system: false }) });
   }
   if (action === 'messages' && method === 'POST') {
     if (room.status === 'ended') return fail(409, 'room_ended', 'Dieser Spielraum ist beendet.');
     if (!(await rateLimit(env, `game-room-chat:${user.id}`, 30, 60))) return fail(429, 'rate_limited', 'Zu viele Nachrichten in kurzer Zeit.');
-    const text = isStr(body.body) ? body.body.trim() : '';
+    const text = isStr(body.body) ? body.body.trim() : isStr(body.text) ? body.text.trim() : '';
     if (!text || [...text].length > 500) return fail(400, 'invalid_message', 'Nachricht: bitte 1 bis 500 Zeichen.');
     // Gleiche Moderation wie Chatraeume (Verwarnung/Strike, Haupt-
     // Admin nur blockiert). KI schreibt hier nie als Mensch mit.
     const mod = await moderate(env, user, text, 'chat');
-    if (!mod.allowed) {
-      const cat = mod.cls?.category === 'extremismus' ? 'rechtsextreme Inhalte'
-        : mod.cls?.category === 'csam' ? 'schwer verbotene Inhalte' : 'pornografische Inhalte';
-      return fail(403, mod.permanent ? 'permanent_ban' : mod.strike ? 'strike' : mod.warned ? 'warning' : 'blocked',
-        `🚫 Blockiert: ${cat} sind in Flivanto verboten.`);
-    }
+    if (!mod.allowed) return moderationFail(mod);
     const res = await run(env, 'INSERT INTO game_room_messages(room_id,user_id,body) VALUES(?1,?2,?3)', room.id, user.id, text);
-    return json(201, { ok: true, message: { id: res.meta?.last_row_id, body: text, username: user.username, display_name: user.display_name, role: mine.role, is_ai: false, created_at: nowIso() } });
+    return json(201, { ok: true, message: { id: res.meta?.last_row_id, body: text, kind: 'chat', username: user.username, display_name: user.display_name, role: mine.role, is_ai: false, is_system: false, created_at: nowIso() } });
+  }
+  if (action === 'takeover') {
+    if (room.status === 'ended') return fail(409, 'room_ended', 'Dieser Spielraum ist beendet.');
+    if (mine.role === 'player') return fail(409, 'already_seated', 'Du hast schon einen Spielplatz.');
+    const seat = isStr(body.seat) ? body.seat : isStr(body.seatId) ? body.seatId : null;
+    if (room.status === 'waiting') {
+      // Warteraum: Bot-Fueller-Platz uebernehmen = als Spieler rein, ein Bot weniger.
+      return joinGameRoom(env, user, room, 'player', true);
+    }
+    const out = await takeoverBotSeat(env, user, room, seat);
+    if (out.error) return fail(out.error.status, out.error.code, out.error.error);
+    return json(200, { ok: true, replaced_ai: true, seat: out.seat, ai_slot: Number(String(out.seat).replace('seat-','')) + 1, replaced_bot: out.replaced_bot,
+      room: await gameRoomView(env, await loadGameRoom(env, room.id), user) });
+  }
+  if (action === 'action') {
+    if (room.status === 'ended') return fail(409, 'room_ended', 'Dieser Spielraum ist beendet.');
+    if (room.status !== 'playing') return fail(409, 'game_not_started', 'Das Spiel wurde noch nicht gestartet.');
+    if (!(await rateLimit(env, `game-room-action:${user.id}`, 300, 60))) return fail(429, 'rate_limited', 'Zu viele Spielzüge in kurzer Zeit.');
+    const move = isStr(body.action) ? body.action : '';
+    if (!/^[a-z]{2,12}$/.test(move)) return fail(400, 'invalid_action', 'Ungültiger Spielzug.');
+    const params = (body.body && typeof body.body === 'object' && !Array.isArray(body.body)) ? body.body
+      : (body.params && typeof body.params === 'object' && !Array.isArray(body.params)) ? body.params : body;
+    // Text-Spielzuege (Wort/Stadt-Land-Fluss/Tippen) serverseitig
+    // moderieren wie den Chat - direkter API-Aufruf umgeht nichts.
+    const texts = [params.text, ...(Array.isArray(params.answers) ? params.answers : [])]
+      .filter((x) => isStr(x) && x.trim());
+    for (const text of texts) {
+      const mod = await moderate(env, user, text.slice(0, 500), 'chat');
+      if (!mod.allowed) return moderationFail(mod);
+    }
+    if (move === 'tick') {
+      // Nur faellige Bot-Zuege ausloesen (auch Zuschauer duerfen das).
+      const out = await mutateGameState(env, room, () => ({ result: { ok: true, tick: true }, tickOnly: true }));
+      if (out.error) return fail(out.error.status, out.error.code, out.error.error);
+      return json(200, { ok: true, bot_moves: out.bot_moves, ended: !!out.ended,
+        room: await gameRoomView(env, await loadGameRoom(env, room.id), user) });
+    }
+    if (mine.role !== 'player') return fail(403, 'spectator_cannot_play', 'Zuschauer können zusehen und chatten, aber nicht spielen. Übernimm einen Bot-Platz, um mitzuspielen.');
+    const out = await mutateGameState(env, room, (st) => {
+      const seat = seatOfUser(st, user.id);
+      if (!seat) return { error: { status: 403, code: 'not_a_player', error: 'Du hast keinen Spielplatz in diesem Spiel.' } };
+      const result = gamePlay(st, seat.seat, canAdvance(room, st, user), move, params, []);
+      return result?.error ? { error: result.error } : { result };
+    });
+    if (out.error) return fail(out.error.status, out.error.code, out.error.error);
+    const { status: _s, ...result } = out.result || {};
+    return json(200, { ok: true, result, bot_moves: out.bot_moves, ended: !!out.ended,
+      room: await gameRoomView(env, await loadGameRoom(env, room.id), user) });
   }
   // Ab hier nur Host: Start/Ende/KI-Fueller einstellen.
   if (room.host_id !== user.id) return fail(403, 'host_only', 'Nur der Host kann das.');
@@ -1140,7 +1409,8 @@ async function gameRooms(env, req, user, body, path, method, url) {
     if (room.status !== 'waiting') return fail(409, 'game_already_started', 'KI-Mitspieler nur im Warteraum änderbar.');
     const aiFillers = body.ai_fillers == null ? room.ai_fillers : body.ai_fillers;
     const playersRow = await first(env, `SELECT COUNT(*) AS c FROM game_room_members WHERE room_id=?1 AND role='player'`, room.id);
-    if (!Number.isSafeInteger(aiFillers) || aiFillers < 0 || (playersRow?.c ?? 0) + aiFillers > room.max_players) {
+    const roomCap = Math.min(room.max_players, GAME_ROOM_CATALOG[room.game_type]?.[1] ?? room.max_players);
+    if (!Number.isSafeInteger(aiFillers) || aiFillers < 0 || (playersRow?.c ?? 0) + aiFillers > roomCap) {
       return fail(400, 'invalid_ai_fillers', 'KI-Mitspieler passen nicht in diesen Raum.');
     }
     const aiStrength = aiStrengthOf(body, room.ai_strength);
@@ -1150,14 +1420,58 @@ async function gameRooms(env, req, user, body, path, method, url) {
   }
   if (action === 'start') {
     if (room.status !== 'waiting') return fail(409, 'not_waiting', 'Dieser Spielraum wartet nicht mehr.');
-    const playersRow = await first(env, `SELECT COUNT(*) AS c FROM game_room_members WHERE room_id=?1 AND role='player'`, room.id);
-    if ((playersRow?.c ?? 0) + room.ai_fillers < 2) return fail(409, 'not_enough_players', 'Mindestens 2 Spieler nötig – oder KI-Mitspieler als Füller hinzufügen.');
-    await run(env, `UPDATE game_rooms SET status='playing',started_at=?1,updated_at=?1 WHERE id=?2 AND status='waiting'`, nowIso(), room.id);
-    return json(200, { ok: true, room: await gameRoomView(env, await loadGameRoom(env, room.id), user) });
+    const meta = ENGINE_GAMES[room.game_type];
+    if (!meta) return fail(400, 'invalid_game', 'Ungültiges Spiel.');
+    const humans = await all(env,
+      `SELECT m.user_id,u.username,u.display_name FROM game_room_members m JOIN users u ON u.id=m.user_id
+       WHERE m.room_id=?1 AND m.role='player'
+       ORDER BY CASE WHEN m.user_id=?2 THEN 0 ELSE 1 END, m.joined_at, m.user_id`, room.id, room.host_id);
+    const seated = humans.length + room.ai_fillers;
+    if (seated < meta.min) return fail(409, 'not_enough_players', `Mindestens ${meta.min} Spieler nötig – oder KI-Mitspieler als Füller hinzufügen.`);
+    if (seated > meta.max) return fail(409, 'too_many_players', `Dieses Spiel geht mit höchstens ${meta.max} Spielern.`);
+    // Sitze: Menschen zuerst (Host zuerst), dann Bots Tim/Lisa/...
+    const players = humans.map((h, i) => gamePlayer(
+      { seat: `seat-${i}`, user_id: h.user_id, username: h.username, display_name: h.display_name }, i));
+    for (let i = 0; i < room.ai_fillers; i++) {
+      players.push(gamePlayer(
+        { seat: `seat-${players.length}`, user_id: null, username: null, display_name: BOT_NAMES[i] || `Bot ${i + 1}`, is_ai: true },
+        players.length));
+    }
+    const st = { type: room.game_type, title: meta.title, players, scores: {}, winner_seat: null, message: 'Spiel läuft' };
+    gameInit(st);
+    const bots = runBots(st, room.ai_strength || 'normal'); // Bots duerfen anfangen/mitziehen
+    const ins = await run(env,
+      `INSERT INTO game_room_state(room_id,state,version) VALUES(?1,?2,1)
+       ON CONFLICT(room_id) DO NOTHING`, room.id, JSON.stringify(st));
+    if (!ins.meta?.changes) return fail(409, 'already_started', 'Das Spiel läuft schon.');
+    const upd = await run(env, `UPDATE game_rooms SET status='playing',started_at=?1,updated_at=?1 WHERE id=?2 AND status='waiting'`, nowIso(), room.id);
+    if (!upd.meta?.changes) {
+      await run(env, 'DELETE FROM game_room_state WHERE room_id=?1', room.id);
+      return fail(409, 'already_started', 'Das Spiel läuft schon.');
+    }
+    if (bots.status === 'ended') {
+      await saveGameState(env, { ...room, status: 'playing' }, st, 1, true);
+    }
+    const botNames = players.filter((x) => x.is_ai).map((x) => x.display_name);
+    await systemMessage(env, room.id,
+      `🎮 Spiel gestartet: ${meta.icon} ${meta.title}` +
+      (botNames.length ? ` – mit ${botNames.join(', ')} (KI, Stärke ${room.ai_strength}, wie ein normaler Spieler). Ihren Platz kannst du übernehmen.` : '.'));
+    return json(200, { ok: true, bot_moves: bots.moves,
+      room: await gameRoomView(env, await loadGameRoom(env, room.id), user) });
   }
   if (action === 'end') {
     if (room.status === 'ended') return fail(409, 'room_ended', 'Dieser Spielraum ist schon beendet.');
-    await run(env, `UPDATE game_rooms SET status='ended',ended_at=?1,updated_at=?1 WHERE id=?2`, nowIso(), room.id);
+    if (room.status === 'playing') {
+      // Gewinner ehrlich nach Punkten bestimmen statt einfach abbrechen.
+      const out = await mutateGameState(env, room, (st) => {
+        const seat = seatOfUser(st, user.id);
+        const result = gamePlay(st, seat?.seat ?? '', true, 'finish', {}, []);
+        return result?.error ? { error: result.error } : { result, ended: true };
+      });
+      if (out.error) return fail(out.error.status, out.error.code, out.error.error);
+    } else {
+      await run(env, `UPDATE game_rooms SET status='ended',ended_at=?1,updated_at=?1 WHERE id=?2`, nowIso(), room.id);
+    }
     return json(200, { ok: true, room: await gameRoomView(env, await loadGameRoom(env, room.id), user) });
   }
   return fail(404, 'not_found', 'Nicht gefunden.');
@@ -1240,7 +1554,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
       '/api/me/sessions/revoke': ['POST'], '/api/wallet': ['GET'],
       '/api/wallet/transactions': ['GET'], '/api/wallet/exchange': ['POST'],
       '/api/report': ['POST'],
-      '/api/game-rooms': ['GET', 'POST'], '/api/game-rooms/join': ['POST'],
+      '/api/game-rooms': ['GET', 'POST'], '/api/game-rooms/join': ['POST'], '/api/game-rooms/catalog': ['GET'],
     };
     const allowedMethods = ROUTE_METHODS[path]
       || (/^\/api\/users\/[a-z0-9._-]+$/.test(path) ? ['GET'] : null);
@@ -1307,7 +1621,8 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
                 p.show_city AS profile_show_city, p.show_distance AS profile_show_distance
          FROM users u LEFT JOIN profiles p ON p.user_id = u.id
          WHERE u.username=?1 AND u.email_verified_at IS NOT NULL
-         AND u.is_banned=0 AND u.deactivated_at IS NULL`, userMatch[1]);
+         AND (u.is_banned=0 OR COALESCE(u.is_main_admin,0)=1 OR (lower(u.username)='mrflammenfurz' AND (COALESCE(u.is_admin,0)=1 OR u.role IN ('admin','superadmin'))))
+         AND u.deactivated_at IS NULL`, userMatch[1]);
       if (!target || !adultOk(target.birthdate)) return fail(404, 'not_found', 'Profil nicht gefunden.');
       let canSee = target.id === user.id || (target.account_visibility || 'public') === 'public';
       if (!canSee && target.account_visibility === 'followers') {
