@@ -18,6 +18,9 @@
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
   }
+  /* Snapshot 61 (1562): Server-Text nur als echter String - ein
+     Objekt darf nie als '[object Object]' im Profil stehen. */
+  function strVal(v) { return typeof v === 'string' ? v : ''; }
   function toast(msg) {
     var t = $('#flv-toast'); t.textContent = msg; t.hidden = false;
     clearTimeout(t._h); t._h = setTimeout(function () { t.hidden = true; }, 3400);
@@ -52,7 +55,7 @@
   }
   function initial(name) { return esc((String(name || '?').trim()[0] || '?').toUpperCase()); }
   function avatar(u, sm) {
-    var name = u.display_name || u.username || '?';
+    var name = strVal(u.display_name) || strVal(u.username) || '?';
     var url = safeImgUrl(u.avatar_url);
     return '<div class="flv-ava' + (sm ? ' sm' : '') + '">' +
       (url ? '<img alt="" src="' + esc(url) + '">' : initial(name)) + '</div>';
@@ -302,8 +305,16 @@
     if (/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(v)) {
       return v.length <= 3000000 ? v : null;
     }
-    return /^(https:\/\/|\/(?!\/))/.test(v) &&
-      !/[\s"'<>]/.test(v) ? v : null;
+    /* Snapshot 61 (1561): Backslash/Steuerzeichen wuerden aus
+       '/\\fremd.example' im Browser eine fremde Adresse machen;
+       https nur mit echtem Host und ohne Zugangsdaten. */
+    if (/[\s"'<>\\\u0000-\u001f\u007f]/.test(v)) return null;
+    if (/^\/(?!\/)/.test(v)) return v;
+    try {
+      var iu = new URL(v);
+      return iu.protocol === 'https:' && iu.hostname &&
+        !iu.username && !iu.password ? v : null;
+    } catch (e) { return null; }
   }
   /* Nach Upload/Entfernen kann die URL gleich bleiben (fester Pfad):
      Cache-Buster nur fuer die eigene Anzeige, damit kein altes Bild
@@ -312,13 +323,17 @@
   function bustUrl(url) {
     if (!url || !imgBust || url.indexOf('data:') === 0 ||
         url.indexOf('/') !== 0) return url;
-    return url + (url.indexOf('?') >= 0 ? '&' : '?') + 'v=' + imgBust;
+    /* Cache-Buster vor ein #Fragment, sonst bustet er nichts. */
+    var hash = url.indexOf('#');
+    var base = hash >= 0 ? url.slice(0, hash) : url;
+    return base + (base.indexOf('?') >= 0 ? '&' : '?') + 'v=' + imgBust +
+      (hash >= 0 ? url.slice(hash) : '');
   }
   /* Snapshot 57 (1162): Label exakt wie Backend saeubern (Steuer-/
      Bidi-/Zero-Width raus, Whitespace kollabieren, 40 Zeichen), sonst
      meldet das Echo-Vergleichen gespeicherte Links als 'andere'. */
   function cleanLinkLabel(raw, hostname) {
-    var v = String(raw == null ? '' : raw)
+    var v = strVal(raw) /* 1562: Objekt-Label ist kein Label */
       .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g, '')
       .replace(/\s+/g, ' ').trim();
     var label = Array.from(v).slice(0, 40).join('').trim();
@@ -382,7 +397,7 @@
      kein Mangel). */
   function profileStrength(me, pv, interestList, links) {
     var items = [
-      ['Anzeigename', !!String(me.display_name || '').trim()],
+      ['Anzeigename', !!strVal(me.display_name).trim()],
       ['Profilbild', !!(safeImgUrl(pv.avatar_url) || safeImgUrl(me.avatar_url))],
       ['Bio', !!bioText(me, pv)],
       ['Interessen', interestList.length > 0]
@@ -399,11 +414,17 @@
      Dich nicht / Vier gewinnt / Tic-Tac-Toe und nur aus echten
      Server-Zahlen (/me/stats: game_stats|games). Andere Spiele und
      kaputte/fehlende Werte werden nie gezeigt, nichts erfunden;
-     ohne echte Daten bleibt die Karte weg. */
+     ohne echte Daten bleibt die Karte weg.
+     Snapshot 61 (KI10, 1594): alle genau 7 Spiele (Kniffel,
+     Mau-Mau, Domino, Memory dazu), sonst fehlt ihre Statistik. */
   var GAME_STATS = [
     ['ludo', '🎲 Mensch ärgere Dich nicht'],
     ['vier-gewinnt', '🔴 Vier gewinnt'],
-    ['tic-tac-toe', '⭕ Tic-Tac-Toe']
+    ['tic-tac-toe', '⭕ Tic-Tac-Toe'],
+    ['kniffel', '🎲 Kniffel'],
+    ['mau-mau', '🃏 Mau-Mau'],
+    ['domino', '🁢 Domino'],
+    ['memory', '🧠 Memory']
   ];
   function gameStatsHtml(st) {
     var raw = st && (st.game_stats || st.games);
@@ -414,6 +435,7 @@
         if (t === 'tictactoe' || t === 'tic_tac_toe') t = 'tic-tac-toe';
         if (t === 'mensch' || t === 'mensch-aergere-dich-nicht') t = 'ludo';
         if (t === 'connect4' || t === 'connect-four') t = 'vier-gewinnt';
+        if (t === 'maumau' || t === 'mau_mau') t = 'mau-mau';
         if (!byType[t]) byType[t] = g;
       }
     });
@@ -809,9 +831,13 @@
     var key = kind === 'avatar' ? 'avatar_url' : 'banner_url';
     return api('/profile/' + kind, { method: 'POST',
       body: { data_url: dataUrl } }).then(function (data) {
-        var url = safeImgUrl(data && data[key]) ||
-          safeImgUrl(data && data.profile && data.profile[key]) ||
-          safeImgUrl(data && data.user && data.user[key]);
+        /* Snapshot 61 (1561): alle Echo-Quellen pruefen - eine
+           fremde/kaputte Erstquelle darf das eigene gueltige Echo
+           aus profile/user nicht verdecken. */
+        var echoUrls = [data && data[key],
+          data && data.profile && data.profile[key],
+          data && data.user && data.user[key]]
+          .map(safeImgUrl).filter(Boolean);
         /* Snapshot 57 (1161): Echo muss der eigene Server-Pfad zum
            Bildtyp sein (/api/profile/avatar|banner/<name>) - eine
            fremde https-URL mit /profile/avatar/ darin oder ein
@@ -820,12 +846,16 @@
            exakt wie registriert - Grossbuchstaben (MrFlammenfurz)
            duerfen den Erfolg nicht verwerfen; dafuer muss es der
            EIGENE Name sein (fremdes Bild = kein Erfolg), kein '..'. */
-        var ownName = String((state.me && state.me.username) || '');
+        var ownName = strVal(state.me && state.me.username);
         var ownPath = new RegExp('^/(api/)?profile/' + kind +
           '/([A-Za-z0-9][A-Za-z0-9._-]*)(\\?v=[0-9a-f]{8,64})?$');
-        var mEcho = url && ownPath.exec(url);
-        if (!mEcho || mEcho[2] === '.' || mEcho[2] === '..' ||
-            (ownName && mEcho[2] !== ownName)) {
+        var url = null;
+        echoUrls.forEach(function (cand) {
+          var m = ownPath.exec(cand);
+          if (!url && m && ownName && m[2] === ownName) url = cand;
+        });
+        /* Ohne bekannten eigenen Namen ist kein Echo beweisbar. */
+        if (!url) {
           throw new Error('Server hat keine neue Bild-URL zurückgegeben.');
         }
         imgBust = Date.now();
@@ -871,7 +901,7 @@
       api('/me/stats').catch(function () { return null; })
     ]).then(function (r) {
       var me = r[0].user || {};
-      if (!me.username) throw new Error('Profil konnte nicht geladen werden. Bitte erneut versuchen.');
+      if (!strVal(me.username).trim()) throw new Error('Profil konnte nicht geladen werden. Bitte erneut versuchen.');
       var p = (r[1] && r[1].profile) || null; /* null = Laden fehlgeschlagen */
       var pv = p || {};
       /* Snapshot 55 (KI7): erst nach pv-Zuweisung merken, sonst bleibt
@@ -882,11 +912,12 @@
       var num = function (v) { var n = st ? numVal(v) : null; return n != null && n >= 0 ? Math.floor(n).toLocaleString('de-DE') : '–'; };
       var showCity = pv.show_city === true || pv.show_city === 1 ||
         me.show_city === true || me.show_city === 1;
-      var city = showCity && (pv.city || me.city) ? ' · 📍 ' + esc(pv.city || me.city) : '';
+      var cityName = strVal(pv.city) || strVal(me.city);
+      var city = showCity && cityName ? ' · 📍 ' + esc(cityName) : '';
       /* Snapshot 49 (361): Leerzeichen-Name ist kein Name; Interessen
          ohne Dubletten (Gross-/Kleinschreibung egal) anzeigen. */
-      var heroName = String(me.display_name || '').trim() || me.username || '';
-      var seenInterest = {}, interestList = String(pv.interests || '').split(',')
+      var heroName = strVal(me.display_name).trim() || me.username || '';
+      var seenInterest = {}, interestList = strVal(pv.interests).split(',')
         .map(function (i) { return i.trim(); })
         .filter(function (i) {
           var k = i.toLowerCase();
@@ -928,7 +959,7 @@
           ((safeImgUrl(pv.avatar_url) || safeImgUrl(me.avatar_url)) ? 'ändern / entfernen' : 'hinzufügen') +
           '</button></div>' +
           '<div class="flv-row"><button class="flv-btn blue" id="flv-dating-btn">💘 ' +
-          ((state.dating && state.dating.profile_created) || pv.dating_profile_created ? 'Dating öffnen' : 'Dating-Profil erstellen') +
+          ((state.dating && flagTrue(state.dating.profile_created)) || flagTrue(pv.dating_profile_created) ? 'Dating öffnen' : 'Dating-Profil erstellen') +
           '</button></div>' +
           (p && (!bio || !interestList.length)
             ? '<p class="flv-note flv-hint">💡 ' +
@@ -937,7 +968,7 @@
               ' – über „Profil bearbeiten“ ergänzen.</p>' : '') +
           '<p class="flv-note">' +
           (!p ? '⚠️ Profil-Details konnten nicht geladen werden – Dating-Status unbekannt, bitte Seite neu laden.'
-            : pv.dating_profile_created
+            : flagTrue(pv.dating_profile_created)
             ? '💘 Dating-Profil vorhanden – ob Dating an ist, siehst du im Dating-Bereich.'
             : '💘 Noch kein Dating-Profil. Dating geht nur mit eigenem Profil, gezeigter Stadt und grobem Standort.') +
           '</p>' +
@@ -1064,12 +1095,12 @@
         ? '<div class="flv-row"><button type="button" class="flv-btn danger" ' +
           'id="flv-banner-remove">Banner entfernen</button></div>' : '') +
       '<label class="flv-label" for="flv-f-name">Anzeigename <span class="flv-count" data-count-for="flv-f-name"></span></label>' +
-      '<input class="flv-input" id="flv-f-name" maxlength="50" value="' + esc(me.display_name || '') + '">' +
+      '<input class="flv-input" id="flv-f-name" maxlength="50" value="' + esc(strVal(me.display_name)) + '">' +
       '<label class="flv-label" for="flv-f-bio">Bio <span class="flv-count" data-count-for="flv-f-bio"></span></label>' +
       '<textarea class="flv-textarea" id="flv-f-bio" maxlength="200">' + esc(bioText(me, p)) + '</textarea>' +
       '<p class="flv-note">Max. 200 Zeichen, Zeilenumbrüche bleiben. Leer speichern entfernt die Bio.</p>' +
       '<label class="flv-label" for="flv-f-interests">Interessen (mit Komma trennen) <span class="flv-count" data-count-for="flv-f-interests"></span></label>' +
-      '<input class="flv-input" id="flv-f-interests" maxlength="200" value="' + esc(p.interests || '') + '">' +
+      '<input class="flv-input" id="flv-f-interests" maxlength="200" value="' + esc(strVal(p.interests)) + '">' +
       '<label class="flv-label">🔗 Links <span class="flv-count" ' +
       'id="flv-links-count"></span></label>' +
       '<p class="flv-note">Max. 5 Links, nur https://-Adressen. Sie stehen ' +
@@ -1085,7 +1116,7 @@
       '<label class="flv-check"><input type="checkbox" id="flv-f-city"' +
       ((p.show_city === true || p.show_city === 1 ||
         me.show_city === true || me.show_city === 1) ? ' checked' : '') +
-      '> Meine Stadt' + ((p.city || me.city) ? ' (' + esc(p.city || me.city) + ')' : '') + ' anderen zeigen (sonst bleibt sie versteckt)</label>' +
+      '> Meine Stadt' + ((strVal(p.city) || strVal(me.city)) ? ' (' + esc(strVal(p.city) || strVal(me.city)) + ')' : '') + ' anderen zeigen (sonst bleibt sie versteckt)</label>' +
       '<label class="flv-check"><input type="checkbox" id="flv-f-distance"' +
       ((p.show_distance === true || p.show_distance === 1) ? ' checked' : '') +
       '> Grobe Entfernung anderen zeigen (sonst versteckt)</label>' +
@@ -1194,6 +1225,11 @@
       }
       ev.target.disabled = true;
       addBtn.disabled = true;
+      /* Snapshot 61 (1562): waehrend des Speicherns nicht weiter
+         editieren - sonst wuerde der Erfolg neue Eingaben still
+         verwerfen (Refresh zeigt den gespeicherten Stand). */
+      var linkFields = rowsBox.querySelectorAll('input, button');
+      linkFields.forEach(function (x) { x.disabled = true; });
       linksStatus.textContent = 'Speichert …';
       api('/profile/links', { method: 'PUT', body: { links: out } })
         .then(function (data) {
@@ -1225,6 +1261,7 @@
             ' Links wurden NICHT gespeichert.';
         }).then(function () {
           ev.target.disabled = false;
+          linkFields.forEach(function (x) { x.disabled = false; });
           syncLinkTools();
         });
     });
@@ -1338,16 +1375,27 @@
      String 'false' ist nie aktiv/offen/aktuell/gekuerzt. */
   function flagTrue(v) { return v === true || v === 1; }
   function isTrunc(r) { return !!r && flagTrue(r.truncated); }
+  /* Snapshot 61 (1565): ganze Betraege nur als Zahl oder reine
+     Ziffernfolge - '1e3'/'0x10' ist kein Guthaben/Preis/Zaehler. */
+  function intVal(v) {
+    if (typeof v === 'string') {
+      if (!/^[+-]?\d+$/.test(v.trim())) return null;
+      v = Number(v.trim());
+    }
+    return typeof v === 'number' && Number.isSafeInteger(v) ? v : null;
+  }
   function fmtCount(v) {
-    var n = numVal(v);
-    return n != null && Number.isSafeInteger(n) && n >= 0
-      ? fmtNum(n) : '–';
+    var n = intVal(v);
+    return n != null && n >= 0 ? fmtNum(n) : '–';
   }
   /* Snapshot 60 (1470): Coins/Diamanten sind ganze, nicht-negative
      Betraege - negativ/krumm ist unbekannt ('–'), nie Guthaben. */
   function balVal(v) {
-    var n = numVal(v);
-    return n != null && Number.isSafeInteger(n) && n >= 0 ? n : null;
+    var n = intVal(v);
+    return n != null && n >= 0 ? n : null;
+  }
+  function walletObj(v) {
+    return v && typeof v === 'object' && !Array.isArray(v) ? v : null;
   }
   function normRole(v) {
     return typeof v === 'string' ? v.trim().toLowerCase() : '';
@@ -1410,7 +1458,9 @@
     }) : [];
   }
   function validId(v) {
-    return v != null && Number.isFinite(Number(v)) && Number(v) > 0;
+    /* Snapshot 61 (1569): true/1.5/'1e3' ist keine Nutzer-ID. */
+    var n = intVal(v);
+    return n != null && n > 0;
   }
   function reloadTop() {
     try {
@@ -1440,7 +1490,7 @@
     pv = pv || {};
     var info = '';
     if (me.username) info += kvRow('Benutzername', '@' + me.username);
-    if (me.email) info += kvRow('E-Mail', me.email +
+    if (strVal(me.email)) info += kvRow('E-Mail', me.email +
       (me.email_verified === true || me.email_verified === 1
         ? ' ✓ bestätigt' : ' (nicht bestätigt)'));
     if (me.birthdate) {
@@ -1457,8 +1507,8 @@
     }
     var cityShown = pv.show_city === true || pv.show_city === 1 ||
       me.show_city === true || me.show_city === 1;
-    if (me.city || pv.city) info += kvRow('Stadt (automatisch, fest)',
-      (pv.city || me.city) + (cityShown ? ' · wird anderen gezeigt' : ' · versteckt'));
+    if (strVal(pv.city) || strVal(me.city)) info += kvRow('Stadt (automatisch, fest)',
+      (strVal(pv.city) || strVal(me.city)) + (cityShown ? ' · wird anderen gezeigt' : ' · versteckt'));
     var cityToggle = '<label class="flv-check"><input type="checkbox" ' +
       'id="flv-city-toggle"' + (cityShown ? ' checked' : '') +
       (profileLoaded ? '' : ' disabled') +
@@ -1548,11 +1598,12 @@
     var me = state.me || {};
     /* Snapshot 58 (1265): wie Backend - der Name allein vergibt
        nichts. Sonst wuerde ein gleichnamiges Nicht-Admin-Konto den
-       Floor als Fake-Guthaben angezeigt bekommen. Haupt-Admin =
-       is_main_admin ODER (MrFlammenfurz UND Admin-Flag/Rang). */
-    if (me.is_main_admin === true || me.is_main_admin === 1) return true;
-    return String(me.username || '').toLowerCase() === 'mrflammenfurz' &&
-      (me.is_admin === true || me.is_admin === 1 || canAdmin(me));
+       Floor als Fake-Guthaben angezeigt bekommen. */
+    /* Snapshot 61 (1565): Floor nur fuer MrFlammenfurz selbst -
+       ein is_main_admin-Flag an einem anderen Namen zeigt kein
+       fremdes Mindestguthaben als eigenes. */
+    return strVal(me.username).toLowerCase() === 'mrflammenfurz' &&
+      (flagTrue(me.is_main_admin) || flagTrue(me.is_admin) || canAdmin(me));
   }
   /* Snapshot 50 (452): Ausgebbar ist nur, was ueber dem Floor liegt.
      Anzeige bleibt Serverstand (per MAX angehoben), Tausch/Shop duerfen
@@ -1633,7 +1684,7 @@
       'id="flv-wallet-refresh">🔄 Guthaben neu laden</button></div>' +
       '<p class="flv-note">Angezeigt wird nur der echte Serverstand – ' +
       'nichts wird lokal geschätzt oder optimistisch abgezogen.</p>' +
-      '<p class="flv-note">' + (w.real_money_topup_enabled === true
+      '<p class="flv-note">' + (flagTrue(w.real_money_topup_enabled)
         ? 'Echtgeld-Kauf ist in dieser Ansicht nicht verfügbar – ' +
           'hier wird nichts abgebucht.'
         : 'Echtgeld-Aufladung ist noch nicht aktiviert – ' +
@@ -1658,7 +1709,7 @@
     if (keepAmt) amt.value = keepAmt;
     var preview = function (keepKey) {
       if (!keepKey) walletState.exchangeKey = null; /* neue Eingabe = neuer Versuch */
-      var n = Number(amt.value);
+      var n = /^\d+$/.test(amt.value.trim()) ? Number(amt.value.trim()) : NaN;
       var out = $('#flv-ex-preview');
       var exBtn = $('#flv-ex-btn');
       if (!Number.isSafeInteger(n) || n <= 0 || n > 1e12) {
@@ -1707,7 +1758,7 @@
     amt.addEventListener('input', preview);
     if (keepAmt) preview(true); /* Vorschau zum erhaltenen Betrag zeigen */
     $('#flv-ex-btn').addEventListener('click', function (ev) {
-      var n = Number(amt.value), got = preview(true);
+      var n = /^\d+$/.test(amt.value.trim()) ? Number(amt.value.trim()) : NaN, got = preview(true);
       if (got == null) return toast('Bitte einen gültigen Betrag eingeben.');
       if (got <= 0) return toast('Betrag zu klein für einen Tausch.');
       var from = dir.value === 'coins_to_diamonds' ? 'Coins' : 'Diamanten';
@@ -1730,9 +1781,9 @@
           walletState.clearExchange = true; /* Erfolg: Betrag nicht stehen lassen */
           walletState.exchangeKey = null; walletState.exchangeSig = '';
           walletState.seq++; /* aeltere parallele Antworten verwerfen */
-          toast(r.duplicate ? 'Tausch war schon gebucht – nicht doppelt.'
+          toast(flagTrue(r.duplicate) ? 'Tausch war schon gebucht – nicht doppelt.'
             : 'Tausch erledigt.');
-          if (r.wallet) renderWallet(r.wallet); else loadWallet();
+          if (walletObj(r.wallet)) renderWallet(r.wallet); else loadWallet();
           refreshAcc('flv-tx-acc');
         })
         .catch(function (e) {
@@ -1747,7 +1798,7 @@
     var seq = ++walletState.seq; /* neuester Ladevorgang gewinnt */
     api('/wallet').then(function (r) {
       if (seq !== walletState.seq) return; /* neuerer Stand gewinnt */
-      if (r.wallet) renderWallet(r.wallet);
+      if (walletObj(r.wallet)) renderWallet(r.wallet);
       else throw new Error('Wallet konnte nicht geladen werden.');
     }).catch(function (e) {
       if (seq !== walletState.seq) return;
@@ -1777,7 +1828,7 @@
     gift_sent: '🎁 Geschenk gesendet', gift_received: '🎁 Geschenk erhalten' };
   function txLabel(kind) {
     if (TX_LABEL[kind]) return TX_LABEL[kind];
-    var s = String(kind || 'Buchung').replace(/_/g, ' ').trim();
+    var s = strVal(kind).replace(/_/g, ' ').trim();
     return '🧾 ' + (s ? s.charAt(0).toUpperCase() + s.slice(1) : 'Buchung');
   }
   var txKind = '';
@@ -1789,7 +1840,17 @@
       if (!Array.isArray(r.transactions)) {
         throw new Error('Buchungen konnten nicht geladen werden.');
       }
-      var txs = arrOf(r.transactions);
+      /* Snapshot 61 (1563): dieselbe Buchung (Quelle+Nr.) nur
+         einmal zeigen/zaehlen/exportieren, keine Doppel-Summe. */
+      var seenTx = {};
+      var txs = arrOf(r.transactions).filter(function (t) {
+        var tid = intVal(t.id) != null ? String(intVal(t.id))
+          : strVal(t.id).trim();
+        if (!tid) return true;
+        var k = strVal(t.source) + '|' + tid;
+        if (seenTx[k]) return false;
+        seenTx[k] = true; return true;
+      });
       var filterHtml = '<label class="flv-label" for="flv-tx-kind">Art filtern</label>' +
         '<select class="flv-select" id="flv-tx-kind">' +
         [['', 'Alle Buchungen'], ['exchange', '🔁 Tausch'], ['shop', '🛒 Shop'],
@@ -1811,7 +1872,7 @@
         }).join('') + '</select>';
       var sumC = 0, sumD = 0, sumKnown = txs.length > 0;
       txs.forEach(function (t) {
-        var cn = numVal(t.coins_delta), dn = numVal(t.diamonds_delta);
+        var cn = intVal(t.coins_delta), dn = intVal(t.diamonds_delta);
         if (cn == null || dn == null) sumKnown = false;
         else { sumC += cn; sumD += dn; }
       });
@@ -1823,22 +1884,23 @@
           : '');
       body.innerHTML = filterHtml + txTools + (txs.length ? txs.map(function (t) {
         var parts = [], seenLabel = {};
-        var c = signed(t.coins_delta), d = signed(t.diamonds_delta);
+        var c = signed(intVal(t.coins_delta)), d = signed(intVal(t.diamonds_delta));
         if (c) parts.push(c + ' 🪙');
-        else if (numVal(t.coins_delta) != null) parts.push('0 🪙');
+        else if (intVal(t.coins_delta) != null) parts.push('0 🪙');
         if (d) parts.push(d + ' 💎');
-        else if (numVal(t.diamonds_delta) != null) parts.push('0 💎');
+        else if (intVal(t.diamonds_delta) != null) parts.push('0 💎');
         var meta = [];
-        if (t.created_at) meta.push(fmtDate(t.created_at));
-        if (t.id != null) meta.push('Nr. ' + (t.source ? t.source + '-' : '') + t.id);
-        if (numVal(t.coins_after) != null) meta.push('Coins danach: ' + fmtNum(t.coins_after));
-        if (numVal(t.diamonds_after) != null) meta.push('Diamanten danach: ' + fmtNum(t.diamonds_after));
+        if (strVal(t.created_at) && fmtDate(t.created_at)) meta.push(fmtDate(t.created_at));
+        var tid2 = intVal(t.id) != null ? String(intVal(t.id)) : strVal(t.id).trim();
+        if (tid2) meta.push('Nr. ' + (strVal(t.source) ? t.source + '-' : '') + tid2);
+        if (balVal(t.coins_after) != null) meta.push('Coins danach: ' + fmtNum(balVal(t.coins_after)));
+        if (balVal(t.diamonds_after) != null) meta.push('Diamanten danach: ' + fmtNum(balVal(t.diamonds_after)));
         return '<div class="flv-kv"><span>' +
-          esc((t.title ? String(t.title) : txLabel(t.kind)) + (t.detail &&
-            String(t.detail) !== String(t.title || '')
-            ? ' · ' + String(t.detail).replace(/_/g, ' ') : '')) +
+          esc((strVal(t.title) ? t.title : txLabel(t.kind)) + (strVal(t.detail) &&
+            t.detail !== strVal(t.title)
+            ? ' · ' + t.detail.replace(/_/g, ' ') : '')) +
           (meta.length ? '<br><small>' + esc(meta.join(' · ')) + '</small>' : '') +
-          '</span><b>' + esc(parts.join(' · ') || (numVal(t.coins_delta) != null && numVal(t.diamonds_delta) != null ? '0' : '–')) + '</b></div>';
+          '</span><b>' + esc(parts.join(' · ') || (intVal(t.coins_delta) != null && intVal(t.diamonds_delta) != null ? '0' : '–')) + '</b></div>';
       }).join('') + (isTrunc(r)
         ? '<p class="flv-note">Es werden nur die neuesten 200 Buchungen gezeigt.</p>' : '')
         : '<p class="flv-note">' + (txKind
@@ -1851,25 +1913,31 @@
            bauen - der Server kennt kein format=csv (JSON = kein CSV). */
         if (!txs.length) return toast('Keine Buchungen zum Herunterladen.');
         var q = function (v) {
-          var s = String(v == null ? '' : v);
+          var s = strVal(v);
           /* Snapshot 58 (1269): CSV-Formel-Injection - Titel/Details
              aus Serverdaten duerfen in Excel/Sheets keine Formel
-             werden (=, +, -, @, Tab/CR am Anfang entschaerfen). */
-          if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+             werden. Snapshot 61 (1564): auch nach Leerzeichen;
+             echte Zahlen laufen ueber qn und bleiben Zahlen
+             (-50 wurde vorher als Text "'-50" exportiert). */
+          if (/^\s*[=+\-@\t\r]/.test(s)) s = "'" + s;
           return '"' + s.replace(/"/g, '""') + '"';
+        };
+        var qn = function (v) {
+          var n = intVal(v);
+          return n == null ? '""' : '"' + n + '"';
         };
         var lines = [['Beleg', 'Datum', 'Art', 'Titel', 'Details',
           'Coins', 'Diamanten', 'Coins danach', 'Diamanten danach']
           .join(';')];
         txs.forEach(function (t) {
-          lines.push([(t.source ? t.source + '-' : '') + (t.id || ''),
-            t.created_at || '', t.kind || '',
-            t.title || txLabel(t.kind), t.detail || '',
-            numVal(t.coins_delta) == null ? '' : t.coins_delta,
-            numVal(t.diamonds_delta) == null ? '' : t.diamonds_delta,
-            t.coins_after == null ? '' : t.coins_after,
-            t.diamonds_after == null ? '' : t.diamonds_after]
-            .map(q).join(';'));
+          var tid3 = intVal(t.id) != null ? String(intVal(t.id))
+            : strVal(t.id).trim();
+          lines.push([q((strVal(t.source) ? t.source + '-' : '') + tid3),
+            q(strVal(t.created_at)), q(strVal(t.kind)),
+            q(strVal(t.title) || txLabel(t.kind)), q(strVal(t.detail)),
+            qn(t.coins_delta), qn(t.diamonds_delta),
+            qn(balVal(t.coins_after)), qn(balVal(t.diamonds_after))]
+            .join(';'));
         });
         var blob = new Blob(['\ufeff' + lines.join('\n')],
           { type: 'text/csv; charset=utf-8' });
@@ -1896,12 +1964,13 @@
       if (!Array.isArray(r.gifts)) throw new Error('Geschenke konnten nicht geladen werden.');
       var gifts = arrOf(r.gifts);
       body.innerHTML = (gifts.length ? gifts.map(function (g) {
-        var from = (g.from || {}).username;
-        /* Snapshot 59 (1380): nur echte Zahl - true/'' ist kein +1 💎. */
-        var val = numVal(g.diamonds) > 0
-          ? ' · +' + fmtNum(g.diamonds) + ' 💎' : '';
-        return '<div class="flv-kv"><span>' + esc(g.icon || '🎁') + ' ' +
-          esc(g.name || 'Geschenk') + (from ? ' von @' + esc(from) : '') +
+        var from = strVal((g.from && typeof g.from === 'object'
+          ? g.from : {}).username);
+        /* Snapshot 61 (1566): Diamanten nur ganze positive Zahl. */
+        var val = validPrice(g.diamonds)
+          ? ' · +' + fmtNum(intVal(g.diamonds)) + ' 💎' : '';
+        return '<div class="flv-kv"><span>' + esc(strVal(g.icon) || '🎁') + ' ' +
+          esc(strVal(g.name) || 'Geschenk') + (from ? ' von @' + esc(from) : '') +
           esc(val) +
           '</span><b>' + esc(fmtDate(g.created_at).split(',')[0] || '–') +
           '</b></div>';
@@ -1937,12 +2006,13 @@
     if (tooDear) btns += '<p class="flv-note">Nicht genug ausgebbares Guthaben' +
       (isMainAdminMe() ? ' – dein geschütztes Mindestguthaben bleibt stehen.' : '.') + '</p>';
     return '<div class="flv-shop-item"><div class="flv-shop-head"><span>' +
-      esc(item.icon || '🛒') + ' <b>' + esc(item.name || item.id) + '</b></span>' +
+      esc(strVal(item.icon) || '🛒') + ' <b>' +
+      esc(strVal(item.name) || String(item.id)) + '</b></span>' +
       /* Snapshot 58 (1268): Dauer/Gutschrift nur als echte positive
          ganze Zahl - 'false'/negativ/kaputt ist keine Angabe. */
       (validPrice(item.duration_days) ? '<span class="flv-note">' +
         fmtNum(item.duration_days) + ' Tage</span>' : '') + '</div>' +
-      (item.description ? '<p class="flv-note">' + esc(item.description) + '</p>' : '') +
+      (strVal(item.description) ? '<p class="flv-note">' + esc(item.description) + '</p>' : '') +
       ((item.grant_type === 'coins' || item.grant_type === 'diamonds') &&
         validPrice(item.grant_amount)
         ? '<p class="flv-note">Du erhältst: ' + fmtNum(item.grant_amount) + ' ' +
@@ -1950,8 +2020,18 @@
       '<div class="flv-row">' + btns + '</div></div>';
   }
   function validPrice(v) {
-    var n = numVal(v); /* true/'' sind kein Preis von 1/0 */
-    return n != null && Number.isSafeInteger(n) && n > 0;
+    var n = intVal(v); /* true/''/'1e3' sind kein Preis */
+    return n != null && n > 0;
+  }
+  /* Snapshot 61 (1567): Euro-Paketpreis nur echte Cent-Betraege
+     ab 0,01 - 0,001 wuerde als 0,00 EUR-Paket gezeigt. */
+  function eurVal(v) {
+    if (typeof v === 'string' && !/^\d+(\.\d{1,2})?$/.test(v.trim())) {
+      return null;
+    }
+    var n = numVal(v);
+    return n != null && n >= 0.01 && n <= 100000 &&
+      Math.abs(n * 100 - Math.round(n * 100)) < 1e-9 ? n : null;
   }
   function renderShop(body) {
     var data = shopState.catalog || {};
@@ -1973,7 +2053,8 @@
          angegeben - 'false'/0 ist kein kaufbarer Artikel (Geschenke
          bleiben Live-only und tauchen nicht als Kauf auf). */
       return (i.purchasable === undefined || i.purchasable === true ||
-        i.purchasable === 1) && i.id != null && String(i.id) !== '' &&
+        i.purchasable === 1) &&
+        (strVal(i.id).trim() !== '' || intVal(i.id) != null) &&
         (validPrice(i.price_coins) || validPrice(i.price_diamonds));
     };
     var cats = [{ id: 'all', label: 'Alle', icon: '🛒' }]
@@ -2013,13 +2094,15 @@
       return !isActive(i); });
     var nameOf = function (id) {
       var it = allItems.filter(function (i) { return String(i.id) === String(id); })[0];
-      return it ? ((it.icon || '') + ' ' + (it.name || it.id)).trim() : id;
+      return it ? ((strVal(it.icon) + ' ' +
+        (strVal(it.name) || String(it.id))).trim())
+        : (strVal(id) || (intVal(id) != null ? String(intVal(id)) : 'Artikel'));
     };
     var topup = (data.topup && typeof data.topup === 'object') ? data.topup : {};
     var packs = arrOf(topup.packs).filter(function (pk) {
       /* Snapshot 56 (1077): keine 0-EUR-/Negativ-Fake-Pakete.
          Snapshot 60 (1470): Waehrung nur ganze positive Betraege. */
-      return numVal(pk.price_eur) > 0 &&
+      return eurVal(pk.price_eur) != null &&
         (validPrice(pk.coins) || validPrice(pk.diamonds));
     });
     var providers = arrOf(topup.providers).filter(function (pr) {
@@ -2029,10 +2112,12 @@
     });
     /* Snapshot 54 (866): Echtgeld bleibt deaktiviert, bis Zahlung echt
        steht - Pakete nur als deaktivierte Vorschau, kein Kauf-Knopf. */
-    var topupEnabled = topup.enabled === true ||
-      topup.real_money_topup_enabled === true ||
+    /* Snapshot 61 (1567): enabled=1 ehrlich als 'laut Server
+       aktiv, Kauf hier nicht verfuegbar' - nie als Kaufweg. */
+    var topupEnabled = flagTrue(topup.enabled) ||
+      flagTrue(topup.real_money_topup_enabled) ||
       (walletState.wallet &&
-       walletState.wallet.real_money_topup_enabled === true);
+       flagTrue(walletState.wallet.real_money_topup_enabled));
     var topupHtml = '<h3>💳 Coins/Diamanten mit echtem Geld</h3>' +
       '<p class="flv-note">🚫 ' + (topupEnabled
         ? 'Echtgeld-Kauf ist in dieser Ansicht noch nicht verfügbar – ' +
@@ -2040,21 +2125,22 @@
         : 'Noch nicht aktiviert – es wird nichts abgebucht ' +
           'und nichts gutgeschrieben.') +
       ' Hier kaufst du nur mit Coins/Diamanten.' +
-      (topup.message ? ' ' + esc(topup.message) : '') + '</p>' +
+      (strVal(topup.message) ? ' ' + esc(topup.message) : '') + '</p>' +
       (providers.length ? '<p class="flv-note">Geplante Zahlung: ' +
         esc(providers.map(function (pr) {
           /* Auch ein 'enabled'-Anbieter ist hier kein Kaufweg. */
-          return (pr.label || pr.id) + (pr.enabled === true
+          return (strVal(pr.label).trim() || strVal(pr.id).trim()) +
+            (flagTrue(pr.enabled)
             ? ' (Kauf hier noch nicht verfügbar)' : ' (noch nicht aktiv)');
         }).join(' · ')) + '</p>' : '') +
       (packs.length ? packs.map(function (pk) {
         /* Snapshot 58 (1268): positive Waehrung nennen, nicht 0 Coins
            bei einem Diamanten-Paket. */
         var pkCoins = validPrice(pk.coins);
-        return '<div class="flv-kv"><span>' + esc(pk.name ||
+        return '<div class="flv-kv"><span>' + esc(strVal(pk.name) ||
           (fmtNum(pkCoins ? pk.coins : pk.diamonds) + ' ' +
            (pkCoins ? 'Coins' : 'Diamanten'))) +
-          '</span><b>' + esc(fmtEur(pk.price_eur)) + ' · deaktiviert</b></div>';
+          '</span><b>' + esc(fmtEur(eurVal(pk.price_eur))) + ' · deaktiviert</b></div>';
       }).join('') : '');
     body.innerHTML = topupHtml +
       '<div class="flv-chips">' + cats.map(function (c) {
@@ -2062,7 +2148,8 @@
           (String(shopState.category) === String(c.id) ? ' on' : '') +
           '" data-shop-cat="' + esc(c.id) + '"' +
           (shopState.buying ? ' disabled' : '') + '>' +
-          esc(c.icon || '') + ' ' + esc(c.label || c.id) +
+          esc(strVal(c.icon)) + ' ' +
+          esc(strVal(c.label) || String(c.id)) +
           '</button>';
       }).join('') + '</div>' +
       (inv.length ? '<h3>Deine aktiven Artikel</h3>' + inv.map(function (i) {
@@ -2109,7 +2196,7 @@
             (isMainAdminMe()
               ? ' – dein geschütztes Mindestguthaben bleibt stehen.' : '.'));
         }
-        if (!confirm((item.name || item.id) + ' für ' + fmtNum(price) + ' ' +
+        if (!confirm((strVal(item.name) || String(item.id)) + ' für ' + fmtNum(intVal(price)) + ' ' +
             (cur === 'coins' ? 'Coins' : 'Diamanten') + ' kaufen?')) return;
         var sig = item.id + ':' + cur;
         if (!shopState.buyKeys[sig]) shopState.buyKeys[sig] = idemKey('shop');
@@ -2131,25 +2218,31 @@
             shopState.buying = false;
             delete shopState.buyKeys[sig];
             walletState.seq++;
-            toast(r.already_purchased ? 'Kauf war schon gebucht – nicht doppelt.'
-              : 'Gekauft: ' + (item.name || item.id));
-            if (r.wallet) renderWallet(r.wallet); else loadWallet();
+            toast(flagTrue(r.already_purchased) ? 'Kauf war schon gebucht – nicht doppelt.'
+              : 'Gekauft: ' + (strVal(item.name) || String(item.id)));
+            if (walletObj(r.wallet)) renderWallet(r.wallet); else loadWallet();
             refreshAcc('flv-tx-acc');
             /* Ohne Inventar in der Antwort Katalog neu laden statt
                veralteten Besitz zu zeigen (Buchung bleibt Serverstand). */
-            if (r.inventory) {
+            /* Snapshot 61 (1566): kaputtes Inventar-Echo loescht
+               keinen Besitz - Katalog ehrlich neu laden. */
+            if (Array.isArray(r.inventory)) {
               shopState.catalog.inventory = r.inventory; renderShop(body);
             } else loadShop(body);
           })
           .catch(function (e) {
             shopState.buying = false;
-            wasEnabled.forEach(function (x) { x.disabled = false; });
-            body.querySelectorAll('[data-shop-cat]').forEach(function (x) {
-              x.disabled = false; });
             /* Fehler-Wallet nur zeigen, wenn kein neuerer Stand kam. */
-            if (e.data && e.data.wallet && buyWalletSeq === walletState.seq) {
+            if (e.data && walletObj(e.data.wallet) &&
+                buyWalletSeq === walletState.seq) {
               renderWallet(e.data.wallet);
             }
+            /* Snapshot 61 (1568): Kategorie-Wechsel waehrend des
+               Kaufs zeichnet neue (gesperrte) Knoepfe - nach Fehler
+               Shop neu zeichnen statt alte, abgetrennte Knoepfe
+               freizugeben und die neuen gesperrt zu lassen. */
+            if (shopState.catalog) renderShop(body);
+            else wasEnabled.forEach(function (x) { x.disabled = false; });
             toast(e.message);
           });
       });
@@ -2163,7 +2256,7 @@
         throw new Error('Shop konnte nicht geladen werden.');
       }
       shopState.catalog = r;
-      if (r.wallet && seq === walletState.seq) renderWallet(r.wallet);
+      if (walletObj(r.wallet) && seq === walletState.seq) renderWallet(r.wallet);
       renderShop(body);
     }).catch(function (e) { if (!accStale(body, aseq)) accFail(body, e); });
   }
@@ -2648,7 +2741,10 @@
   }
 
   /* --- Admin (nur can_admin, Server prüft jeden Aufruf erneut) --- */
-  var adminState = { adjustKeys: {}, overviewSeq: 0 };
+  /* mainIds nur im Speicher, nie im DOM: einfacher Admin soll den
+     Haupt-Admin nicht erkennen, Senkung/Sperre wird trotzdem
+     schon hier generisch gestoppt (Server schuetzt zusaetzlich). */
+  var adminState = { adjustKeys: {}, overviewSeq: 0, mainIds: {} };
   function loadAdminOverview() {
     var el = $('#flv-admin-overview'); if (!el) return;
     var seq = ++adminState.overviewSeq;
@@ -2663,9 +2759,10 @@
         kvRow('Aktive Sitzungen', fmtCount(s.active_sessions)) +
         /* Snapshot 58 (1270): fehlendes Feld = unbekannt ('–'),
            nicht ehrlich als 'nicht aktiviert' behauptet. */
-        kvRow('Echtgeld-Aufladung', r.real_money_topup_enabled === true
+        kvRow('Echtgeld-Aufladung', flagTrue(r.real_money_topup_enabled)
           ? 'laut Server aktiv – Kauf hier nicht verfügbar'
-          : r.real_money_topup_enabled === false
+          : (r.real_money_topup_enabled === false ||
+             r.real_money_topup_enabled === 0)
           ? 'nicht aktiviert' : '–');
     }).catch(function (e) {
       if (seq !== adminState.overviewSeq) return;
@@ -2697,6 +2794,7 @@
        kenntlich machen - einfacher Admin sieht weder Marke noch
        Attribut (Sperren bleiben trotzdem zu, Server schuetzt). */
     var showMain = isMain && (isSelf || myRank >= 3);
+    if (isMain && validId(u.id)) adminState.mainIds[intVal(u.id)] = true;
     /* Snapshot 52 (654): Unbekannter Rang ist kein 'user' - nicht
        versehentlich per Vorauswahl herabstufen/entsperren. */
     var locked = !validId(u.id) || isSelf || isMain || !knownRole ||
@@ -2707,10 +2805,12 @@
       (!isMain && !isSelf && targetRank >= myRank);
     var walletLocked = !validId(u.id) || !knownRole ||
       (!isSelf && targetRank >= myRank);
-    return '<div class="flv-admin-user" data-admin-user="' + Number(u.id) + '"' +
+    return '<div class="flv-admin-user" data-admin-user="' +
+      (intVal(u.id) != null ? intVal(u.id) : '') + '"' +
       (showMain ? ' data-main-admin="1"' : '') + ' data-role="' + esc(uRole) + '">' +
       '<div class="flv-person"><div class="who"><b>' +
-      esc(u.display_name || u.username) + '</b><span>@' + esc(u.username) +
+      esc(strVal(u.display_name) || strVal(u.username) || 'Nutzer') +
+      '</b><span>@' + esc(strVal(u.username)) +
       /* Snapshot 59 (1380): fehlender Rang ist unbekannt, kein 'user'. */
       ' · ' + esc(knownRole ? uRole : 'Rang unbekannt') +
       /* Snapshot 58 (1270): Flags nur als echtes true/1 - ein
@@ -2762,7 +2862,13 @@
         .then(function (r) {
           if (mySeq !== seq) return;
           if (!Array.isArray(r.users)) throw new Error('Nutzer konnten nicht geladen werden.');
-          var users = arrOf(r.users);
+          var seenUser = {};
+          var users = arrOf(r.users).filter(function (u) {
+            if (!validId(u.id)) return true;
+            var k = String(intVal(u.id));
+            if (seenUser[k]) return false;
+            seenUser[k] = true; return true;
+          });
           list.innerHTML = users.length
             ? users.map(function (u) { return adminUserHtml(u, me); }).join('') +
               (isTrunc(r)
@@ -2787,9 +2893,12 @@
         var wrap = b.closest('[data-admin-user]');
         var id = Number(wrap.getAttribute('data-admin-user'));
         var act = b.getAttribute('data-admin-act');
-        if (wrap.getAttribute('data-main-admin') === '1' &&
-            (act === 'ban' || act === 'role')) {
-          return toast('Haupt-Admin ist gegen Sperre und Rangwechsel geschützt.');
+        var targetMain = wrap.getAttribute('data-main-admin') === '1' ||
+          !!adminState.mainIds[id];
+        if (targetMain && (act === 'ban' || act === 'role')) {
+          return toast(wrap.getAttribute('data-main-admin') === '1'
+            ? 'Haupt-Admin ist gegen Sperre und Rangwechsel geschützt.'
+            : 'Diese Änderung ist für dieses Konto gesperrt.');
         }
         var payload = {}, confirmText = '';
         if (act === 'ban') {
@@ -2816,8 +2925,10 @@
             return toast('Bitte ganze Beträge eingeben (z. B. 100 oder -50).');
           }
           var c = Number(cRaw || 0), d = Number(dRaw || 0);
-          if (wrap.getAttribute('data-main-admin') === '1' && (c < 0 || d < 0)) {
-            return toast('Haupt-Admin-Guthaben wird nie gesenkt – nur erhöhen ist erlaubt.');
+          if (targetMain && (c < 0 || d < 0)) {
+            return toast(wrap.getAttribute('data-main-admin') === '1'
+              ? 'Haupt-Admin-Guthaben wird nie gesenkt – nur erhöhen ist erlaubt.'
+              : 'Dieses Guthaben wird nicht gesenkt – nur erhöhen ist erlaubt.');
           }
           if (!Number.isSafeInteger(c) || !Number.isSafeInteger(d) || (!c && !d) ||
               Math.abs(c) > 1e12 || Math.abs(d) > 1e12) {
@@ -2846,10 +2957,10 @@
         api('/admin/users/' + id + '/' + act, { method: 'POST', body: payload })
           .then(function (r) {
             if (b._adjustSig) delete adminState.adjustKeys[b._adjustSig];
-            toast(r.duplicate ? 'War schon gebucht – nicht doppelt.' : 'Erledigt.');
+            toast(flagTrue(r.duplicate) ? 'War schon gebucht – nicht doppelt.' : 'Erledigt.');
             if (act === 'wallet-adjust' && id === Number(me.id)) {
               walletState.seq++;
-              if (r.wallet) renderWallet(r.wallet); else loadWallet();
+              if (walletObj(r.wallet)) renderWallet(r.wallet); else loadWallet();
               refreshAcc('flv-tx-acc');
             }
             loadAdminOverview();
@@ -2870,14 +2981,15 @@
       var reports = arrOf(r.reports);
       body.innerHTML = reports.length ? reports.map(function (rep) {
         return '<div class="flv-admin-user"><p class="flv-note" style="margin-top:0">🚩 <b>' +
-          esc(rep.reason || 'Meldung') + '</b>' +
-          (rep.context ? ' (' + esc({ dating: 'Dating', chat: 'Chat',
+          esc(strVal(rep.reason) || 'Meldung') + '</b>' +
+          (strVal(rep.context) ? ' (' + esc({ dating: 'Dating', chat: 'Chat',
             profile: 'Profil' }[rep.context] || rep.context) + ')' : '') + ' · ' +
-          esc(rep.target ? '@' + rep.target
-            : (rep.target_type || 'Inhalt') + (rep.target_id ? ' #' + rep.target_id : '')) +
-          ' gemeldet von @' + esc(rep.reporter || '?') + ' · ' +
-          esc(fmtDate(rep.created_at)) + '</p>' +
-          (rep.details ? '<p class="flv-note">' + esc(rep.details) + '</p>' : '') +
+          esc(strVal(rep.target) ? '@' + rep.target
+            : (strVal(rep.target_type) || 'Inhalt') +
+              (intVal(rep.target_id) != null ? ' #' + intVal(rep.target_id) : '')) +
+          ' gemeldet von @' + esc(strVal(rep.reporter) || '?') + ' · ' +
+          esc(fmtDate(strVal(rep.created_at))) + '</p>' +
+          (strVal(rep.details) ? '<p class="flv-note">' + esc(rep.details) + '</p>' : '') +
           '<div class="flv-row">' +
           '<button class="flv-btn sm" data-report-resolve="' + Number(rep.id) +
           '" data-status="actioned"' + (validId(rep.id) ? '' : ' disabled') +
@@ -2928,25 +3040,30 @@
       var html = '<h3>Einsprüche (' + appeals.length + ')</h3>' +
         (appeals.length ? appeals.map(function (a) {
           return '<div class="flv-admin-user"><p class="flv-note" style="margin-top:0">✉️ @' +
-            esc(a.username || '') + ': ' + esc(a.text || '') + '</p>' +
+            esc(strVal(a.username)) + ': ' + esc(strVal(a.text)) + '</p>' +
             '<div class="flv-row">' + revokeBtn(a.user_id) +
             '<button class="flv-btn sm danger" data-mod-reject="' +
             Number(a.user_id) + '"' + (validId(a.user_id) ? '' : ' disabled') +
             '>Einspruch ablehnen</button></div></div>';
         }).join('') : '<p class="flv-note">Keine offenen Einsprüche.</p>');
       html += '<h3>Verwarnungen</h3>' + (warnings.length ? warnings.map(function (w) {
-        return '<div class="flv-kv"><span>@' + esc(w.username || '') + ' · ' +
-          esc(w.category || '') + ' · ' + esc(w.status || '') + '</span><b>' +
-          esc(fmtDate(w.created_at).split(',')[0]) + '</b></div>' +
+        return '<div class="flv-kv"><span>@' + esc(strVal(w.username)) + ' · ' +
+          esc(strVal(w.category)) + ' · ' + esc(strVal(w.status)) + '</span><b>' +
+          esc(fmtDate(strVal(w.created_at)).split(',')[0]) + '</b></div>' +
           (w.status === 'active'
             ? '<div class="flv-row">' + revokeBtn(w.user_id) + '</div>' : '');
       }).join('') : '<p class="flv-note">Keine Verwarnungen.</p>');
       html += '<h3>Sperren</h3>' + (strikes.length ? strikes.map(function (s) {
-        return '<div class="flv-kv"><span>🚫 @' + esc(s.username || '') + ' · ' +
-          (s.permanent ? 'dauerhaft' : fmtNum(s.days) + ' Tage') +
-          (s.revoked_at ? ' · aufgehoben' : '') + '</span><b>' +
-          esc(fmtDate(s.created_at).split(',')[0]) + '</b></div>' +
-          (!s.revoked_at
+        /* Snapshot 61 (1570): 'false' ist weder dauerhaft noch
+           aufgehoben; Tage nur ganze positive Zahl. */
+        var revoked = !!strVal(s.revoked_at).trim() &&
+          s.revoked_at !== 'false' && !!fmtDate(s.revoked_at);
+        return '<div class="flv-kv"><span>🚫 @' + esc(strVal(s.username)) + ' · ' +
+          (flagTrue(s.permanent) ? 'dauerhaft'
+            : validPrice(s.days) ? fmtNum(intVal(s.days)) + ' Tage' : '–') +
+          (revoked ? ' · aufgehoben' : '') + '</span><b>' +
+          esc(fmtDate(strVal(s.created_at)).split(',')[0]) + '</b></div>' +
+          (!revoked
             ? '<div class="flv-row">' + revokeBtn(s.user_id) + '</div>' : '');
       }).join('') : '<p class="flv-note">Keine Sperren.</p>');
       body.innerHTML = html;
@@ -2983,18 +3100,23 @@
       body.innerHTML = (rows.length ? rows.map(function (a) {
         var details = '';
         try {
-          var parsed = JSON.parse(a.details || '{}');
+          /* Snapshot 61 (1570): Details duerfen Objekt oder
+             JSON-Text sein - Objekt wurde '[object Object]'. */
+          var parsed = a.details && typeof a.details === 'object'
+            ? a.details : JSON.parse(strVal(a.details) || '{}');
+          if (!parsed || typeof parsed !== 'object') parsed = {};
           details = Object.keys(parsed).map(function (k) {
             var v = parsed[k];
             return k + ': ' + (v && typeof v === 'object'
               ? JSON.stringify(v) : String(v));
           }).join(', ');
-        } catch (e) { details = String(a.details || ''); }
-        return '<div class="flv-kv"><span>' + esc(a.action || '') +
-          (a.actor_username ? ' von @' + esc(a.actor_username) : '') +
-          (a.target_user_id ? ' → Nutzer #' + Number(a.target_user_id) : '') +
+        } catch (e) { details = strVal(a.details); }
+        return '<div class="flv-kv"><span>' + esc(strVal(a.action)) +
+          (strVal(a.actor_username) ? ' von @' + esc(a.actor_username) : '') +
+          (intVal(a.target_user_id) != null
+            ? ' → Nutzer #' + intVal(a.target_user_id) : '') +
           (details ? '<br><small>' + esc(details) + '</small>' : '') +
-          '</span><b>' + esc(fmtDate(a.created_at)) + '</b></div>';
+          '</span><b>' + esc(fmtDate(strVal(a.created_at))) + '</b></div>';
       }).join('') + (isTrunc(r)
         ? '<p class="flv-note">Es werden nur die neuesten 200 Einträge gezeigt.</p>' : '')
         : '<p class="flv-note">Noch keine Admin-Aktionen protokolliert.</p>');
