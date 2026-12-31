@@ -3331,6 +3331,7 @@
     }
     async function shareOrCopy(btn, label, text, url) {
       var msg = $('detailCopyMsg');
+      var shareType79 = g.type; // Snapshot 79: s. unten
       try {
         if (navigator.share) {
           try {
@@ -3341,10 +3342,16 @@
         }
         if (!(await copyValue(url && text === url ? url : text + (url ? '\n' + url : ''))))
           throw new Error('copy failed');
+        // Snapshot 79: Detail inzwischen gewechselt/geschlossen -
+        // Erfolg/Fehler nicht ins naechste Spiel schreiben.
+        if (currentDetail !== shareType79) return;
         btn.textContent = '✓ Kopiert';
         msg.textContent = '';
-        setTimeout(function () { btn.textContent = label; }, 2000);
+        setTimeout(function () {
+          if (currentDetail === shareType79) btn.textContent = label;
+        }, 2000);
       } catch (e) {
+        if (currentDetail !== shareType79) return;
         msg.textContent = 'Kopieren ging auf diesem Gerät nicht – Text oben markieren oder Link aus der Adresszeile nehmen.';
       }
     }
@@ -3781,10 +3788,72 @@
     setChatOpen71(true);
     backPush71('chat');
   }
+  // Snapshot 79: Timer/Sperren/Zieh-Reste gehoeren zu genau
+  // einem Raum. Verlassen raeumte sie schon (Snapshot 69/70),
+  // der direkte Wechsel Raum -> Raum aber nicht: Quiz-Timer
+  // tickte im fremden Spiel weiter, die Mensch-Zug-Sperre
+  // (Animation Raum A) sperrte Wuerfeln in Raum B, Fokus-/
+  // Konfetti-/Zieh-Reste wanderten mit.
+  function stopRoomTimers79() {
+    if (typeof ludoRollLockTimer !== 'undefined' && ludoRollLockTimer) {
+      clearTimeout(ludoRollLockTimer); ludoRollLockTimer = null;
+    }
+    if (typeof ludoRollLockUntil !== 'undefined') ludoRollLockUntil = 0;
+    if (typeof quizTimer !== 'undefined' && quizTimer) {
+      if (quizTimer.interval) clearInterval(quizTimer.interval);
+      quizTimer.interval = null; quizTimer.endsAt = 0;
+      quizTimer.key = ''; quizTimer.polled76 = false;
+    }
+    if (typeof kniffelPrev !== 'undefined' && kniffelPrev &&
+        kniffelPrev.rollLockTimer) {
+      clearTimeout(kniffelPrev.rollLockTimer);
+      kniffelPrev.rollLockTimer = null; kniffelPrev.rollLockUntil = 0;
+    }
+    if (typeof memoryPrev !== 'undefined' && memoryPrev) {
+      if (memoryPrev.revealTimer) clearTimeout(memoryPrev.revealTimer);
+      if (memoryPrev.stripTimer) clearTimeout(memoryPrev.stripTimer);
+      memoryPrev.revealTimer = null; memoryPrev.stripTimer = null;
+      memoryPrev.revealUntil = 0;
+    }
+    pendingFocusKey70 = null;
+    if (document.querySelectorAll) {
+      document.querySelectorAll('.confetti').forEach(function (c) {
+        if (c.remove) c.remove();
+      });
+      // Zieh-Zustand am Morph-Knoten nicht in den neuen Raum
+      // mitnehmen (zweiter Finger tippt Beitreten, erster
+      // laesst im neuen Raum los = Geist-Zug/versetzte Karte).
+      document.querySelectorAll(
+        '.board3d-scene,[data-view-kind="domino"],' +
+        '[data-view-kind="memory"]').forEach(function (scene) {
+        if (scene._view58) {
+          scene._view58.drag = null; scene._view58.pinch = null;
+          scene._view58.pointers = {}; scene._view58.dragged = false;
+        }
+        if (scene._pan74) {
+          scene._pan74.drag = null; scene._pan74.dragged = false;
+        }
+      });
+      document.querySelectorAll('[data-mau-card]').forEach(function (b) {
+        b._mauDrag74 = null; b._mauDragged74 = false;
+        if (b.classList) b.classList.remove('dragging');
+        if (b.style) { b.style.transform = ''; b.style.zIndex = ''; }
+      });
+      document.querySelectorAll('.ludo-token').forEach(function (tok) {
+        tok._dragged58 = false;
+        if (tok.classList) tok.classList.remove('dragging');
+        if (tok.style) tok.style.transform = '';
+      });
+    }
+  }
   function setRoom(d, keepChat) {
     pollSeq68++; // frischer Stand: laufender Poll ist veraltet
     var prevId = currentRoom && currentRoom.id;
     currentRoom = normalizeRoom(d.room);
+    // Snapshot 79: direkter Raumwechsel raeumt wie Verlassen
+    // (Timer/Sperren/Fokus/Konfetti/Ziehen des alten Raums).
+    if (currentRoom && String(currentRoom.id) !== String(prevId || ''))
+      stopRoomTimers79();
     // Snapshot 78: Entwurf des alten Raums sichern, Feld fuer
     // den neuen Raum leer bzw. mit dessen eigenem Entwurf.
     if (currentRoom && String(currentRoom.id) !== String(prevId || '')) {
@@ -3815,29 +3884,7 @@
     // Handy-Zurueck selbst ist backApplying71 gesetzt.
     backRemove71(['wish', 'chat', 'room']);
     pollSeq68++;
-    // Snapshot 69: Quiz-Timer beim Verlassen mit stoppen.
-    if (typeof ludoRollLockTimer !== 'undefined' && ludoRollLockTimer) {
-      clearTimeout(ludoRollLockTimer); ludoRollLockTimer = null;
-    }
-    if (typeof ludoRollLockUntil !== 'undefined') ludoRollLockUntil = 0;
-    if (typeof quizTimer !== 'undefined' && quizTimer) {
-      if (quizTimer.interval) clearInterval(quizTimer.interval);
-      quizTimer.interval = null; quizTimer.endsAt = 0;
-    }
-    // Snapshot 70: auch Kniffel-/Memory-Sperr-Timer stoppen,
-    // sonst rendern sie nach dem Verlassen in den naechsten Raum.
-    if (typeof kniffelPrev !== 'undefined' && kniffelPrev &&
-        kniffelPrev.rollLockTimer) {
-      clearTimeout(kniffelPrev.rollLockTimer);
-      kniffelPrev.rollLockTimer = null; kniffelPrev.rollLockUntil = 0;
-    }
-    if (typeof memoryPrev !== 'undefined' && memoryPrev) {
-      if (memoryPrev.revealTimer) clearTimeout(memoryPrev.revealTimer);
-      if (memoryPrev.stripTimer) clearTimeout(memoryPrev.stripTimer);
-      memoryPrev.revealTimer = null; memoryPrev.stripTimer = null;
-      memoryPrev.revealUntil = 0;
-    }
-    pendingFocusKey70 = null;
+    stopRoomTimers79(); // Snapshot 69/70/79: Timer/Sperren stoppen
     var hadRoom78 = currentRoom && currentRoom.id;
     if (hadRoom78) {
       var draftIn78b = $('chatInput');
@@ -4490,7 +4537,10 @@
       st8.dragged = false;
     });
     scene.addEventListener('pointermove', function (e) {
-      if (st8.pointers[e.pointerId]) st8.pointers[e.pointerId] = { x: e.clientX, y: e.clientY };
+      // Snapshot 79: fremder Finger (auf Figur/Knopf begonnen
+      // oder dritter Finger) uebernimmt den Zieh-Anker nicht.
+      if (!st8.pointers[e.pointerId]) return;
+      st8.pointers[e.pointerId] = { x: e.clientX, y: e.clientY };
       if (st8.pinch && Object.keys(st8.pointers).length === 2) {
         var ids = Object.keys(st8.pointers), a = st8.pointers[ids[0]], b2 = st8.pointers[ids[1]];
         var d = Math.hypot(a.x - b2.x, a.y - b2.y);
@@ -4527,6 +4577,9 @@
     });
     ['pointerup', 'pointercancel'].forEach(function (ev) {
       scene.addEventListener(ev, function (e) {
+        // Snapshot 79: Loslassen eines fremden Fingers bricht
+        // das laufende Ziehen/Pinchen nicht ab.
+        if (!st8.pointers[e.pointerId]) return;
         delete st8.pointers[e.pointerId];
         if (Object.keys(st8.pointers).length < 2) st8.pinch = null;
         st8.drag = null;
@@ -8367,9 +8420,12 @@
   };
   $('roomShare').onclick = async function () {
     if (!currentRoom || !currentRoom.code) return;
+    // Snapshot 79: Code festhalten - bei Raumwechsel waehrend
+    // Teilen/Kopieren darf der Fehler nicht den neuen Code zeigen.
+    var shareCode79 = currentRoom.code;
     var link = location.href && location.href.indexOf('http') === 0
-      ? location.href.split('#')[0] + '#raum=' + currentRoom.code : '';
-    var text = '🎮 Spiel mit mir bei Flivanto! Raum-Code: ' + currentRoom.code +
+      ? location.href.split('#')[0] + '#raum=' + shareCode79 : '';
+    var text = '🎮 Spiel mit mir bei Flivanto! Raum-Code: ' + shareCode79 +
       (link ? '\n' + link : '');
     try {
       if (navigator.share) { await navigator.share({ title: 'Flivanto Spiele-Raum', text: text, url: link || undefined }); return; }
@@ -8380,7 +8436,7 @@
         await navigator.clipboard.writeText(text);
         roomMsg('✓ Einladung kopiert – einfach an deine Mitspieler schicken.');
       } catch (e2) {
-        roomMsg('Code zum Weitergeben: ' + currentRoom.code);
+        roomMsg('Code zum Weitergeben: ' + shareCode79);
       }
     }
   };

@@ -1755,3 +1755,10 @@ body.chat-closed71 #chatCount{display:none!important}
    Reparaturen in games.js: Chat-Sperre nach Raumwechsel,
    Code/Entwurf aus verstecktem DOM, oeffentliche Liste bei
    Raumwechsel neu, Quiz-Timer-0-Poll 1x je Frage. Genau 8. */
+
+/* Snapshot 79 (KI3, 3321-3330): alle 8 Spiele erneut komplett
+   durchgespielt, keine CSS-Aenderung noetig (Feld genau Handy,
+   Ziehen scrollt nicht, kein Flackern, 3D/2D oben bleiben).
+   Reparaturen in games.js: Raumwechsel raeumt Timer/Sperren/
+   Fokus/Konfetti/Ziehen, Brett nur bekannter Pointer, Teilen-
+   Code festgehalten, Detail-Teilen ohne Fremd-Schreiben. 8. */
