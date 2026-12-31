@@ -18,6 +18,10 @@
 //   deleted via API and his wallet floor is never lowered.
 // - No fake money: real-money top-up is not implemented here and the
 //   API says so honestly (503) until a payment provider is connected.
+// Snapshot 92 (KI7, 4661-4670): DB-Textvarianten (Rang/Flags/
+// Modus/Zeitstempel '0'/'false'/'off') ehrlich normalisieren,
+// Feld-Allowlists statt still ignorierter Angaben, Wallet-
+// Ueberschuss ausweisbar, Koordinaten-Scrubber (Router) breiter.
 // Snapshot 91 (KI7, 4568-4570): Alt-Text-Flags ('0'/'false')
 // machen Stadt/Distanz/Verifiziert/Bann nie wahr (strictFlag),
 // Admin-Modus wird aus der DB zurueckgelesen statt Fake-Echo,
@@ -42,15 +46,36 @@ const MAIN_ADMIN_USERNAME = 'mrflammenfurz';
 // Snapshot 90 (KI7, 4461): DB-Flags wie in chatrooms.js lesen -
 // Alt-Text '1'/'true' zaehlt als gesetzt, alles andere nicht
 // (kein !!-Coercion: '0'/'false' darf nie Admin machen).
-const strictFlag = (v) => v === 1 || v === true || v === '1'
-  || (typeof v === 'string' && v.trim().toLowerCase() === 'true');
+const flagText = (v) => (typeof v === 'string' ? v.trim().toLowerCase() : null);
+// 92/4661: ' 1 '/'TRUE' ist gesetzt, '0'/'false' nie (kein !!).
+const strictFlag = (v) => v === 1 || v === true
+  || ['1', 'true'].includes(flagText(v));
+// 92/4661: Rang aus der DB auch als ' Admin '/'SUPERADMIN' lesen,
+// sonst verlor MrFlammenfurz Schutz/Floor an einer Schreibweise.
+const roleNorm = (u) => {
+  const r = flagText(u?.role);
+  return r && r in ROLES ? r : null;
+};
 function isMainAdmin(u) {
   // Snapshot 72 (KI7): Admin nur MrFlammenfurz - Flag an fremdem Namen
   // gibt weder Admin noch Wallet-Floor (Guthaben wird nie gesenkt).
   if (!u || typeof u.username !== 'string') return false;
-  return u.username.toLowerCase() === MAIN_ADMIN_USERNAME
+  return u.username.trim().toLowerCase() === MAIN_ADMIN_USERNAME
     && (strictFlag(u.is_main_admin) || strictFlag(u.is_admin)
-      || ROLES[u.role] >= ROLES.admin);
+      || ROLES[roleNorm(u)] >= ROLES.admin);
+}
+// 92/4662: Alt-Text-Zeitstempel '0'/'false'/'null'/'' sind KEIN
+// Zeitpunkt (vorher galt email_verified_at='0' als bestaetigt und
+// suspended_until='false' lexikografisch als Sperre fuer immer).
+const presentTs = (v) => (typeof v === 'string'
+  ? !['', '0', 'false', 'null'].includes(v.trim().toLowerCase())
+  : !!v && v !== 0);
+const verifiedAt = (u) => presentTs(u?.email_verified_at);
+function activeSuspensionUntil(u) {
+  if (!presentTs(u?.suspended_until)) return null;
+  const raw = String(u.suspended_until).trim().replace(' ', 'T');
+  const ms = Date.parse(/(Z|[+-]\d{2}:?\d{2})$/.test(raw) ? raw : raw + 'Z');
+  return Number.isFinite(ms) && ms > Date.now() ? new Date(ms).toISOString() : null;
 }
 /* Snapshot 88: Admin-Modus-Schalter nur MrFlammenfurz. Standard AN
    (fehlend/NULL = an, Altbestand). AUS sperrt Admin-Bereich und
@@ -60,9 +85,9 @@ function isMainAdmin(u) {
    chatrooms.js - vorher blieb der Modus in app.js faelschlich AN. */
 function adminModeOn(u) {
   if (!u) return true;
+  // 92/4661: 'off'/'aus'/'0.0' in der DB ist AUS, nicht AN.
   return !(u.admin_mode === 0 || u.admin_mode === false
-    || (typeof u.admin_mode === 'string'
-      && ['0', 'false'].includes(u.admin_mode.trim().toLowerCase())));
+    || ['0', '0.0', 'false', 'off', 'aus', 'no', 'nein'].includes(flagText(u.admin_mode)));
 }
 function roleOf(u) {
   if (isMainAdmin(u)) return 'superadmin';
@@ -71,7 +96,7 @@ function roleOf(u) {
   // Haupt-Admin MrFlammenfurz - ein fremdes DB-'admin'/'superadmin'
   // oder is_admin/is_main_admin-Flag wird wie in chatrooms.js und
   // schema.sql auf hoechstens Moderator gedeckelt, nie Admin.
-  if (u && (u.role === 'moderator' || ROLES[u.role] >= ROLES.admin
+  if (u && (ROLES[roleNorm(u)] >= ROLES.moderator
       || strictFlag(u.is_admin) || strictFlag(u.is_main_admin))) return 'moderator';
   return 'user';
 }
@@ -347,7 +372,7 @@ async function currentUser(env, req) {
   // geben statt null (vorher 401 auf /api/me, Einspruch-Anzeige tot);
   // das Banned-Gate im Router-Handler unten blockiert alles ausser
   // /api/me, Logout und Profilbild-GET ehrlich mit 403.
-  if ((row.deactivated_at && !row.is_banned && !(row.suspended_until && String(row.suspended_until).replace(' ', 'T') > nowIso())) || !row.email_verified_at || !adultOk(row.birthdate)) { // Snapshot 59: Einspruch-Sitzung nicht loeschen
+  if ((presentTs(row.deactivated_at) && !strictFlag(row.is_banned) && !activeSuspensionUntil(row)) || !verifiedAt(row) || !adultOk(row.birthdate)) { // Snapshot 59: Einspruch-Sitzung nicht loeschen
     await run(env, 'DELETE FROM sessions WHERE id=?1', row.session_id);
     return null;
   }
@@ -360,10 +385,6 @@ async function currentUser(env, req) {
   }
   return row;
 }
-const requireUser = async (env, req) => {
-  const user = await currentUser(env, req);
-  return user || null;
-};
 function requireRole(user, minRole) {
   return user && ROLES[roleOf(user)] >= ROLES[minRole];
 }
@@ -699,9 +720,7 @@ function publicUser(u, { self = false, canSee = null } = {}) {
     const role = roleOf(u), rank = ROLES[role], modeOn = adminModeOn(u);
     Object.assign(base, {
       email: u.email, birthdate: u.birthdate,
-      email_verified: typeof u.email_verified_at === 'string'
-        ? !['', '0', 'false', 'null'].includes(u.email_verified_at.trim().toLowerCase())
-        : !!u.email_verified_at && u.email_verified_at !== 0,
+      email_verified: verifiedAt(u), // 92/4662
       can_moderate: rank >= ROLES.moderator && (rank < ROLES.admin || modeOn), // 89: Modus-Aus sperrt nur Haupt-Admin, nicht Moderatoren
       can_admin: rank >= ROLES.admin && modeOn, // Snapshot 88: Admin aus DB + Modus an
       admin_mode: isMainAdmin(u) ? modeOn : false, // 89: Schalter nur Haupt-Admin, nur eigenes Konto
@@ -892,12 +911,14 @@ async function register(env, req, body) {
   // Snapshot 90 (KI7, 4464): Premium/Admin-Modus ebenso - Premium
   // ist nur ein gekauftes Extra, nie Registrierungs-Angabe, und die
   // Basis bleibt gratis; still ignoriert waere ein Fake-Erfolg.
-  if (['city', 'latitude', 'longitude', 'role', 'is_admin', 'is_main_admin',
-    'admin_mode', 'is_moderator', 'coins', 'diamonds', 'balance', 'wallet',
-    'premium', 'is_premium', 'premium_until', 'verified', 'is_verified',
-    'email_verified', 'email_verified_at']
-    .some((f) => body[f] !== undefined && body[f] !== null))
-    return fail(400, 'register_field_unsupported', 'Stadt wird automatisch ermittelt; Rang, Admin, Premium und Guthaben kann man bei der Registrierung nicht setzen. Es wurde kein Konto angelegt.');
+  // 92/4663: Allowlist statt Denylist - JEDE nicht vorgesehene
+  // Angabe (admin/superadmin/premium_plan/plan/lat/lon/gps/age/
+  // captcha_token/...) ehrlich ablehnen statt still zu ignorieren
+  // und das Konto trotzdem anzulegen (Fake-Erfolg fuer die Angabe).
+  // Nur "Ich bin kein Roboter" (human) + Honeypot, kein Captcha.
+  if (Object.keys(body).some((k) => !['username', 'email', 'password',
+    'display_name', 'birthdate', 'human', 'website'].includes(k)))
+    return fail(400, 'register_field_unsupported', 'Stadt wird automatisch ermittelt; Rang, Admin, Premium, Standort und Guthaben kann man bei der Registrierung nicht setzen. Es wurde kein Konto angelegt.');
   // Snapshot 48: strikt wie Profil-PATCH - keine Typ-Coercion
   // ({} wurde "[object Object]", Zahl-Passwort wurde Text) und kein
   // stilles Abschneiden ueberlanger Namen.
@@ -1056,7 +1077,7 @@ async function verifyEmail(env, req, body) {
   if (!row) {
     const legacyRow = await peekLegacyVerifyToken(env, body.token);
     if (legacyRow) {
-      if ((legacyRow.is_banned && !isMainAdmin(legacyRow)) || legacyRow.deactivated_at || !adultOk(legacyRow.birthdate))
+      if ((strictFlag(legacyRow.is_banned) && !isMainAdmin(legacyRow)) || presentTs(legacyRow.deactivated_at) || !adultOk(legacyRow.birthdate))
         return fail(403, 'not_eligible', 'Konto kann nicht aktiviert werden.'); // Haupt-Admin nie gesperrt, Token bleibt
       const usedAt = nowIso().replace('T', ' ').slice(0, 19);
       const claim = await run(env,
@@ -1064,7 +1085,7 @@ async function verifyEmail(env, req, body) {
         usedAt, legacyRow.id).catch(() => null);
       if (!claim?.meta?.changes) return fail(400, 'invalid_token', 'Link ungültig oder abgelaufen.');
       try {
-        await run(env, `UPDATE users SET email_verified_at=COALESCE(email_verified_at,?1), updated_at=?1 WHERE id=?2`, nowIso(), legacyRow.user_id);
+        await run(env, `UPDATE users SET email_verified_at=CASE WHEN email_verified_at IS NULL OR lower(trim(CAST(email_verified_at AS TEXT))) IN ('','0','false','null') THEN ?1 ELSE email_verified_at END, updated_at=?1 WHERE id=?2`, nowIso(), legacyRow.user_id);
         const user = await first(env, 'SELECT * FROM users WHERE id=?1', legacyRow.user_id);
         if (!user) throw new Error('user_missing_after_verify');
         const token = await createSession(env, req, user.id); // straight into the app, signed in
@@ -1092,18 +1113,18 @@ async function verifyEmail(env, req, body) {
           'SELECT user_id FROM email_verification_tokens WHERE token_hash=?1 AND used_at IS NOT NULL',
           tokenHash).catch(() => null);
       const me = used ? await currentUser(env, req).catch(() => null) : null;
-      if (used && me && me.id === used.user_id && me.email_verified_at) {
+      if (used && me && me.id === used.user_id && verifiedAt(me)) {
         await attachProfileMedia(env, me);
         return json(200, { ok: true, duplicate: true, user: publicUser(me, { self: true }) });
       }
     }
     return fail(400, 'invalid_token', 'Link ungültig oder abgelaufen.');
   }
-  if ((row.is_banned && !isMainAdmin(row)) || row.deactivated_at || !adultOk(row.birthdate)) return fail(403, 'not_eligible', 'Konto kann nicht aktiviert werden.'); // Haupt-Admin nie gesperrt
+  if ((strictFlag(row.is_banned) && !isMainAdmin(row)) || presentTs(row.deactivated_at) || !adultOk(row.birthdate)) return fail(403, 'not_eligible', 'Konto kann nicht aktiviert werden.'); // Haupt-Admin nie gesperrt
   const usedAt = await consumeEmailToken(env, row);
   if (!usedAt) return fail(400, 'invalid_token', 'Link ungültig oder abgelaufen.');
   try {
-    await run(env, `UPDATE users SET email_verified_at=COALESCE(email_verified_at,?1), updated_at=?1 WHERE id=?2`, nowIso(), row.user_id);
+    await run(env, `UPDATE users SET email_verified_at=CASE WHEN email_verified_at IS NULL OR lower(trim(CAST(email_verified_at AS TEXT))) IN ('','0','false','null') THEN ?1 ELSE email_verified_at END, updated_at=?1 WHERE id=?2`, nowIso(), row.user_id);
     const user = await first(env, 'SELECT * FROM users WHERE id=?1', row.user_id);
     if (!user) throw new Error('user_missing_after_verify');
     const token = await createSession(env, req, user.id); // straight into the app, signed in
@@ -1130,8 +1151,8 @@ async function resendVerification(env, req, body) {
   // Brevo-Kontingent per Direkt-API (Antwort bleibt generisch).
   if (!(await limitBy(env, req, 'resend-ip', '', 10, 3600))) return generic;
   if (!(await limitBy(env, req, 'resend', email, 3, 3600))) return generic;
-  const user = await first(env, 'SELECT * FROM users WHERE email=?1 AND email_verified_at IS NULL', email);
-  if (user && (!user.is_banned || isMainAdmin(user)) && emailConfigured(env)) { try { await mailTokenLink(env, user, 'verify'); } catch { /* generic answer */ } }
+  const user = await first(env, 'SELECT * FROM users WHERE email=?1', email);
+  if (user && !verifiedAt(user) && (!strictFlag(user.is_banned) || isMainAdmin(user)) && emailConfigured(env)) { try { await mailTokenLink(env, user, 'verify'); } catch { /* generic answer */ } }
   return generic;
 }
 
@@ -1152,6 +1173,11 @@ async function login(env, req, body) {
       || ['otp', 'totp', 'two_factor_code', 'mfa_code']
         .some((f) => body[f] !== undefined && body[f] !== null && body[f] !== ''))
     return fail(400, 'login_field_unsupported', 'Bitte nur einen Login angeben; einen Zwei-Faktor-Code gibt es hier nicht. Du wurdest nicht angemeldet.');
+  // 92/4664: unbekannte Angaben (captcha_token/device_id/plan/...)
+  // ehrlich ablehnen statt still zu ignorieren; nur Checkbox.
+  if (Object.keys(body).some((k) => !['login', 'email', 'username',
+    'password', 'human', 'website'].includes(k)))
+    return fail(400, 'login_field_unsupported', 'Diese Angabe gibt es bei der Anmeldung nicht (kein Captcha, nur „Ich bin kein Roboter“). Du wurdest nicht angemeldet.');
   const loginRaw = body.login ?? body.email ?? body.username;
   if (!isStr(loginRaw) || !isStr(body.password)) return fail(400, 'missing_fields', 'Bitte Login und Passwort eingeben.');
   const loginId = norm(loginRaw);
@@ -1170,23 +1196,21 @@ async function login(env, req, body) {
   if (!user || !passwordOk) {
     return fail(401, 'invalid_login', 'Login oder Passwort falsch.');
   }
-  if (!user.email_verified_at) return fail(403, 'email_not_verified', 'Bitte zuerst deine E-Mail-Adresse bestätigen.');
+  if (!verifiedAt(user)) return fail(403, 'email_not_verified', 'Bitte zuerst deine E-Mail-Adresse bestätigen.');
   // Snapshot 59 (KI9, 1383): Gesperrte (Strike/permanent) bekommen
   // eine Einspruch-Sitzung statt 403 ohne Session - Strike loescht
   // alle Sessions, danach war der Einspruch unerreichbar. Das
   // Router-Gate + Handler-Gate lassen damit nur /api/me, Logout
   // und me/moderation(/appeal) zu, alles andere bleibt 403.
   // Haupt-Admin wird nie gesperrt (appealOnly bleibt false).
-  const suspendedUntil = !isMainAdmin(user) && user.suspended_until
-    && String(user.suspended_until).replace(' ', 'T') > nowIso()
-    ? String(user.suspended_until).replace(' ', 'T') : null;
-  const appealOnly = !isMainAdmin(user) && (!!user.is_banned || !!suspendedUntil);
+  const suspendedUntil = !isMainAdmin(user) ? activeSuspensionUntil(user) : null; // 92/4662
+  const appealOnly = !isMainAdmin(user) && (strictFlag(user.is_banned) || !!suspendedUntil);
   if (!adultOk(user.birthdate)) return fail(403, 'age_not_eligible', 'Flivanto ist nur für Personen von 18 bis 120 Jahren.'); // 90/4467: ehrlich auch die Obergrenze
   // Snapshot 49: Deaktivieren verspricht "durch erneute Anmeldung
   // wieder aktiviert" (legacy createSession tut das), der App-Login
   // blockierte aber fuer immer. Nach Passwort+allen Checks oben
   // reaktivieren; Dating bleibt aus, Matches bleiben beendet.
-  if (user.deactivated_at && !appealOnly) { // Snapshot 59: Sperre reaktiviert nichts
+  if (presentTs(user.deactivated_at) && !appealOnly) { // Snapshot 59: Sperre reaktiviert nichts
     await run(env, 'UPDATE users SET deactivated_at=NULL, updated_at=?1 WHERE id=?2', nowIso(), user.id);
     user.deactivated_at = null;
   }
@@ -1203,8 +1227,8 @@ async function login(env, req, body) {
   await attachProfileMedia(env, user);
   return json(200, { ok: true, user: publicUser(user, { self: true }),
     ...(appealOnly ? { appeal_only: true,
-      suspension: { permanent: !!user.is_banned, until: user.is_banned ? null : suspendedUntil },
-      message: user.is_banned
+      suspension: { permanent: strictFlag(user.is_banned), until: strictFlag(user.is_banned) ? null : suspendedUntil },
+      message: strictFlag(user.is_banned)
         ? '🚫 Dieses Konto ist dauerhaft gesperrt. Du kannst in der App Einspruch einlegen.'
         : `🚫 Konto gesperrt bis ${new Date(suspendedUntil).toLocaleString('de-DE')}. Du kannst in der App Einspruch einlegen.` } : {}) },
     { 'set-cookie': sessionCookie(req, token, SESSION_DAYS * 86400) });
@@ -1221,8 +1245,8 @@ async function passwordResetRequest(env, req, body) {
   if (!isEmail(email)) return generic;
   if (!(await limitBy(env, req, 'pwreset-ip', '', 10, 3600))) return generic;
   if (!(await limitBy(env, req, 'pwreset', email, 3, 3600))) return generic;
-  const user = await first(env, 'SELECT * FROM users WHERE email=?1 AND email_verified_at IS NOT NULL', email);
-  if (user && emailConfigured(env)) { try { await mailTokenLink(env, user, 'password_reset'); } catch { /* generic */ } } // Snapshot 59: auch Gesperrte (Einspruch nach Reset+Login)
+  const user = await first(env, 'SELECT * FROM users WHERE email=?1', email);
+  if (user && verifiedAt(user) && emailConfigured(env)) { try { await mailTokenLink(env, user, 'password_reset'); } catch { /* generic */ } } // Snapshot 59: auch Gesperrte (Einspruch nach Reset+Login)
   return generic;
 }
 async function passwordResetConfirm(env, req, body) {
@@ -1242,7 +1266,7 @@ async function passwordResetConfirm(env, req, body) {
   // Snapshot 48: Reset nur fuer verifizierte, erwachsene, aktive Konten
   // (vorher wechselte auch ein gesperrtes/deaktiviertes Konto sein
   // Passwort) - und der Link bleibt bei Ablehnung gueltig.
-  if (!row.email_verified_at || !adultOk(row.birthdate)) { // Snapshot 59: Sperre/Deaktivierung blockiert Reset nicht (Login danach nur Einspruch)
+  if (!verifiedAt(row) || !adultOk(row.birthdate)) { // Snapshot 59: Sperre/Deaktivierung blockiert Reset nicht (Login danach nur Einspruch)
     return fail(403, 'not_eligible', 'Konto kann so nicht wiederhergestellt werden.');
   }
   const usedAt = await consumeEmailToken(env, row);
@@ -1677,8 +1701,8 @@ async function serveProfileImage(env, req, user, kind, username, url) {
      WHERE u.username = ?1`, username, kind);
   // Nur echte, verifizierte, erwachsene, aktive Konten (Haupt-Admin
   // nie gesperrt) - sonst 404 wie ein nicht existierendes Profil.
-  if (!row || !row.email_verified_at || row.deactivated_at || !adultOk(row.birthdate)
-      || (row.is_banned && !isMainAdmin(row))) {
+  if (!row || !verifiedAt(row) || presentTs(row.deactivated_at) || !adultOk(row.birthdate)
+      || (strictFlag(row.is_banned) && !isMainAdmin(row))) {
     return fail(404, 'image_not_found', 'Bild nicht gefunden.');
   }
   // Snapshot 70 (KI8, 2479): Block umging die Bild-Sichtbarkeit -
@@ -1869,14 +1893,24 @@ async function deactivateOrDelete(env, req, user, body, mode) {
 
 // ---------- wallet ----------
 const COIN_EUR = 0.0149, DIAMOND_EUR = 0.01; // 100 coins = 1.49 EUR, 100 diamonds = 1 EUR
-function walletView(w) {
+function walletView(w, user) {
   const coinsEur = w.coins * COIN_EUR, diamondsEur = w.diamonds * DIAMOND_EUR;
+  // 92/4666: ausgebbar ist nur der Ueberschuss ueber dem Floor
+  // (Haupt-Admin) bzw. der Stand (andere) - ehrlich ausweisen,
+  // damit kein Frontend den geschuetzten Teil als ausgebbar zeigt.
+  const main = isMainAdmin(user);
+  const floorCoins = main ? WALLET_FLOOR.coins : 0;
+  const floorDiamonds = main ? WALLET_FLOOR.diamonds : 0;
   return {
     coins: w.coins, diamonds: w.diamonds,
+    spendable_coins: Math.max(0, Math.floor(w.coins - floorCoins)),
+    spendable_diamonds: Math.max(0, Math.floor(w.diamonds - floorDiamonds)),
+    protected_coins: floorCoins, protected_diamonds: floorDiamonds,
     coins_eur: Math.round(coinsEur * 100) / 100,
     diamonds_eur: Math.round(diamondsEur * 100) / 100,
     total_eur: Math.round((coinsEur + diamondsEur) * 100) / 100,
     real_money_topup_enabled: false, // honest until PayPal/Stripe connected
+    premium_extras_only: true, premium_required_for_basic: false, // 92/4667
   };
 }
 async function getWallet(env, user) {
@@ -1907,6 +1941,12 @@ async function getWallet(env, user) {
       || !Number.isFinite(Number(wallet.coins)) || !Number.isFinite(Number(wallet.diamonds)))
     throw new Error('wallet_unavailable');
   wallet.coins = Number(wallet.coins); wallet.diamonds = Number(wallet.diamonds);
+  // 92/4666: negativer/unsicherer Altstand nie als Guthaben melden
+  // (Haupt-Admin ist oben schon per MAX auf den Floor repariert).
+  if (wallet.coins < 0 || wallet.diamonds < 0
+      || wallet.coins > Number.MAX_SAFE_INTEGER
+      || wallet.diamonds > Number.MAX_SAFE_INTEGER)
+    throw new Error('wallet_unavailable');
   return wallet;
 }
 const idemKeyOk = (k) => typeof k === 'string' && /^[A-Za-z0-9_-]{8,100}$/.test(k);
@@ -2029,6 +2069,14 @@ async function walletExchange(env, req, user, body) {
       || (body.amount_eur !== undefined && body.amount_eur !== null)
       || (body.eur_amount !== undefined && body.eur_amount !== null))
     return fail(400, 'exchange_amount_invalid', 'Bitte einen festen Betrag in Coins oder Diamanten angeben; Alles-oder-Euro-Tausch gibt es nicht. Es wurde nichts getauscht.');
+  // 92/4668: jede weitere Angabe (bonus/premium/gift/...) ehrlich
+  // ablehnen statt still zum Serverkurs zu tauschen.
+  if (Object.keys(body).some((k) => !['direction', 'amount',
+    'idempotency_key', 'currency', 'from_currency', 'to_currency',
+    'from', 'to', 'to_amount', 'expected_amount', 'expected_coins',
+    'expected_diamonds', 'receive_amount', 'recipient_id',
+    'recipient_user_id', 'gift_to_user_id', 'to_user_id', 'user_id'].includes(k)))
+    return fail(400, 'exchange_field_unsupported', 'Diese Angabe gibt es beim Tauschen nicht. Es wurde nichts getauscht.');
   if (!(await rateLimit(env, `wallet-exchange:${user.id}`, 30, 60))) return fail(429, 'rate_limited', 'Zu viele Tausche in kurzer Zeit. Bitte kurz warten.');
   const result = await applyWalletDelta(env, user, coinsDelta, diamondsDelta, 'exchange', key, { direction });
   if (result?.conflict) return fail(409, 'idempotency_conflict', 'Dieser Tausch wurde bereits anders gestartet.');
@@ -2037,7 +2085,7 @@ async function walletExchange(env, req, user, body) {
       ? fail(402, 'wallet_floor_protected', 'Guthaben darf nicht unter die geschützte Grenze fallen.')
       : fail(402, 'insufficient_balance', 'Nicht genug Guthaben.');
   }
-  return json(200, { ok: true, duplicate: result.duplicate, direction, amount, coins_delta: coinsDelta, diamonds_delta: diamondsDelta, wallet: walletView(result.wallet) }); // Snapshot 72: volles Echo
+  return json(200, { ok: true, duplicate: result.duplicate, direction, amount, coins_delta: coinsDelta, diamonds_delta: diamondsDelta, wallet: walletView(result.wallet, user) }); // Snapshot 72: volles Echo
 }
 
 // ---------- reports / moderation / admin ----------
@@ -2107,13 +2155,13 @@ function adminUserView(u, actor) {
     ...(actor && roleOf(actor) === 'superadmin' ? { is_main_admin: isMainAdmin(u) } : {}),
     // 91/4568: '0'/'false' ist weder Bann noch Verifiziert.
     is_banned: strictFlag(u.is_banned),
-    email_verified: typeof u.email_verified_at === 'string'
-      ? !['', '0', 'false', 'null'].includes(u.email_verified_at.trim().toLowerCase())
-      : !!u.email_verified_at && u.email_verified_at !== 0,
+    email_verified: verifiedAt(u),
     created_at: u.created_at,
   };
 }
 async function adminTarget(env, actor, id) {
+  if (!Number.isSafeInteger(Number(id)) || Number(id) <= 0)
+    return { error: fail(404, 'not_found', 'Nutzer nicht gefunden.') };
   const target = await first(env, 'SELECT * FROM users WHERE id=?1', Number(id));
   if (!target) return { error: fail(404, 'not_found', 'Nutzer nicht gefunden.') };
   if (isMainAdmin(target) && actor.id !== target.id) return { error: fail(403, 'main_admin_protected', 'Haupt-Admin ist geschützt.') };
@@ -3150,6 +3198,8 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
       '/api/resend-verification': ['POST'],
       '/api/password-reset/request': ['POST'], '/api/password-reset/confirm': ['POST'],
       '/api/wallet/topup': ['POST'], '/api/me': ['GET'],
+      '/api/premium': ['POST'], '/api/premium/subscribe': ['POST'],
+      '/api/premium/buy': ['POST'],
       '/api/me/admin-mode': ['POST'],
       '/api/me/profile': ['PATCH'], '/api/me/password': ['POST'],
       '/api/me/export': ['GET'], '/api/me/deactivate': ['POST'],
@@ -3191,9 +3241,14 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
     if (path === '/api/wallet/topup' && method === 'POST') {
       return fail(503, 'topup_not_enabled', 'Echtgeld-Aufladung ist noch nicht aktiviert. Es wurde nichts abgebucht.');
     }
+    // 92/4667: Premium ist nur Extra, Basis bleibt gratis; ein
+    // Echtgeld-Premium-Kauf ist ehrlich aus (kein Fake-Abo).
+    if (['/api/premium', '/api/premium/subscribe', '/api/premium/buy'].includes(path) && method === 'POST') {
+      return fail(503, 'premium_not_enabled', 'Premium ist nur ein Extra und per Echtgeld noch nicht kaufbar. Die Basis bleibt gratis, es wurde nichts abgebucht oder aktiviert.');
+    }
 
     // everything below needs a verified adult session
-    const user = await requireUser(env, req);
+    const user = await currentUser(env, req);
     if (!user) return fail(401, 'login_required', 'Bitte anmelden.');
     // Snapshot 52 (KI7): Strike-Sperre auch hier (Defense in Depth zum
     // Router-Gate) - bestehende Sitzung darf nicht weiter alles nutzen.
@@ -3204,14 +3259,12 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
     // Depth zum Router-Gate wie bei Strike-Sperre) - die fuer den
     // Einspruch behaltene Sitzung darf nicht Wallet/Profil/Spiele
     // nutzen, falls ein Pfad am Gate vorbeilaeuft. Haupt-Admin nie.
-    if (!isMainAdmin(user) && user.is_banned && !gateOpen) {
+    if (!isMainAdmin(user) && strictFlag(user.is_banned) && !gateOpen) {
       return fail(403, 'permanent_ban', '🚫 Dieses Konto ist dauerhaft gesperrt. Einspruch ist in der App möglich.');
     }
-    if (!isMainAdmin(user) && user.suspended_until
-        && String(user.suspended_until).replace(' ', 'T') > nowIso()
-        && !gateOpen) {
-      const until = new Date(String(user.suspended_until).replace(' ', 'T'));
-      return fail(403, 'suspended', '🚫 Konto gesperrt' + (Number.isNaN(until.getTime()) ? '.' : ' bis ' + until.toLocaleString('de-DE') + '.'));
+    const suspUntil = !isMainAdmin(user) ? activeSuspensionUntil(user) : null; // 92/4662
+    if (suspUntil && !gateOpen) {
+      return fail(403, 'suspended', '🚫 Konto gesperrt bis ' + new Date(suspUntil).toLocaleString('de-DE') + '.');
     }
 
     if (path === '/api/me' && method === 'GET') {
@@ -3309,12 +3362,12 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
          FROM users u LEFT JOIN profiles p ON p.user_id = u.id
          WHERE u.username=?1 AND u.email_verified_at IS NOT NULL
          AND trim(CAST(u.email_verified_at AS TEXT)) NOT IN ('','0','false','FALSE','null','NULL')
-         AND (COALESCE(u.is_banned,0)=0 OR (lower(u.username)='mrflammenfurz' AND (COALESCE(u.is_main_admin,0)=1 OR COALESCE(u.is_admin,0)=1 OR u.role IN ('admin','superadmin'))))
+         AND (lower(trim(CAST(COALESCE(u.is_banned,0) AS TEXT))) NOT IN ('1','true') OR (lower(trim(u.username))='mrflammenfurz' AND (lower(trim(CAST(COALESCE(u.is_main_admin,0) AS TEXT))) IN ('1','true') OR lower(trim(CAST(COALESCE(u.is_admin,0) AS TEXT))) IN ('1','true') OR lower(trim(COALESCE(u.role,''))) IN ('admin','superadmin'))))
          AND (u.suspended_until IS NULL
            OR lower(trim(CAST(u.suspended_until AS TEXT))) IN ('','0','false','null')
            OR (julianday(u.suspended_until) IS NOT NULL AND julianday(u.suspended_until)<=julianday('now'))
-           OR (lower(u.username)='mrflammenfurz' AND (COALESCE(u.is_main_admin,0)=1 OR COALESCE(u.is_admin,0)=1 OR u.role IN ('admin','superadmin'))))
-         AND (u.deactivated_at IS NULL OR u.deactivated_at='')`, userMatch[1]);
+           OR (lower(trim(u.username))='mrflammenfurz' AND (lower(trim(CAST(COALESCE(u.is_main_admin,0) AS TEXT))) IN ('1','true') OR lower(trim(CAST(COALESCE(u.is_admin,0) AS TEXT))) IN ('1','true') OR lower(trim(COALESCE(u.role,''))) IN ('admin','superadmin'))))
+         AND (u.deactivated_at IS NULL OR lower(trim(CAST(u.deactivated_at AS TEXT))) IN ('','0','false','null'))`, userMatch[1]);
       if (!target || !adultOk(target.birthdate)) return fail(404, 'not_found', 'Profil nicht gefunden.');
       let canSee = target.id === user.id || (target.account_visibility || 'public') === 'public';
       if (!canSee && target.account_visibility === 'followers') {
@@ -3328,7 +3381,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
     }
 
     if (path === '/api/wallet' && method === 'GET') {
-      return json(200, { ok: true, wallet: walletView(await getWallet(env, user)) });
+      return json(200, { ok: true, wallet: walletView(await getWallet(env, user), user) });
     }
     if (path === '/api/wallet/transactions' && method === 'GET') {
       // Snapshot 62 (KI8, 1676): schwerer Mehrquellen-Verlauf war
@@ -3412,7 +3465,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
     if (path === '/api/wallet/exchange' && method === 'POST') return walletExchange(env, req, user, body);
     if (path === '/api/report' && method === 'POST') return createReport(env, req, user, body);
     // Spielraeume ohne Live: nur registrierte, verifizierte 18+ Nutzer
-    // (requireUser oben + Sperr-Gate im Router).
+    // (Session oben + Sperr-Gate im Router).
     if (path === '/api/game-rooms' || path.startsWith('/api/game-rooms/')) return gameRooms(env, req, user, body, path, method, url);
 
     // moderation (moderator+) and admin (admin+); invisible to everyone else
@@ -3461,6 +3514,8 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
             || body.warn_user === true || body.warn === true || body.notify_user === true)
           return fail(400, 'report_resolve_unsupported', 'Hier wird nur die Meldung geschlossen; Sperren, Löschen oder Verwarnen geht getrennt über die Nutzerverwaltung. Die Meldung bleibt offen.');
         const status = body.status;
+        if (!Number.isSafeInteger(Number(reportMatch[1])))
+          return fail(409, 'already_closed', 'Diese Meldung ist schon geschlossen.');
         const r = await run(env, 'UPDATE reports SET status=?1, resolved_at=?2, resolved_by=?3 WHERE id=?4 AND status=\'open\'',
           status, nowIso(), user.id, Number(reportMatch[1]));
         if (!r.meta?.changes) return fail(409, 'already_closed', 'Diese Meldung ist schon geschlossen.');
@@ -3474,8 +3529,8 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
           return fail(429, 'rate_limited', 'Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.');
         const stats = await first(env,
           `SELECT (SELECT COUNT(*) FROM users) AS users,
-                  (SELECT COUNT(*) FROM users WHERE email_verified_at IS NOT NULL) AS verified,
-                  (SELECT COUNT(*) FROM users WHERE is_banned=1) AS banned,
+                  (SELECT COUNT(*) FROM users WHERE email_verified_at IS NOT NULL AND lower(trim(CAST(email_verified_at AS TEXT))) NOT IN ('','0','false','null')) AS verified,
+                  (SELECT COUNT(*) FROM users WHERE lower(trim(CAST(COALESCE(is_banned,0) AS TEXT))) IN ('1','true')) AS banned,
                   (SELECT COUNT(*) FROM reports WHERE status='open') AS open_reports,
                   (SELECT COUNT(*) FROM sessions WHERE replace(expires_at,' ','T')>?1) AS active_sessions`, nowIso());
         // Snapshot 55 (KI8): wie Health emailReady statt nur
@@ -3530,11 +3585,21 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
             || (action === 'unban' && (body.clear_strikes === true || body.clear_warnings === true || body.reset_warnings === true))
             || (action === 'role' && (body.notify_user === true || body.notify === true)))
           return fail(400, 'admin_action_unsupported', 'Sperren meldet immer alle Geräte ab, Entsperren löscht keine Verwarnungen und Rangwechsel benachrichtigt niemanden. Es wurde nichts geändert.');
+        // 92/4668: unbekannte Angaben (is_admin/premium/wallet/...)
+        // ehrlich ablehnen statt still zu ignorieren (Fake-Erfolg).
+        const ACTION_FIELDS = {
+          ban: ['reason'], unban: [], role: ['role'],
+          'wallet-adjust': ['coins_delta', 'diamonds_delta', 'idempotency_key', 'reason',
+            'coins', 'diamonds', 'set_coins', 'set_diamonds', 'balance',
+            'target_coins', 'target_diamonds', 'notify_user', 'notify'], // spezifische Ablehnung unten
+        };
+        if (Object.keys(body).some((k) => !ACTION_FIELDS[action].includes(k)))
+          return fail(400, 'admin_field_unsupported', 'Diese Angabe gibt es bei dieser Aktion nicht. Es wurde nichts geändert.');
         if (action === 'ban') {
           if (target.id === user.id) return fail(403, 'self_ban', 'Du kannst dich nicht selbst sperren.');
           // Snapshot 69 (KI8, 2376): erneutes Sperren war Fake-Erfolg,
           // ueberschrieb den Sperrgrund (mit leer) und auditierte erneut.
-          if (target.is_banned) return fail(409, 'already_banned', 'Dieses Konto ist schon gesperrt.');
+          if (strictFlag(target.is_banned)) return fail(409, 'already_banned', 'Dieses Konto ist schon gesperrt.');
           // Snapshot 79 (KI8, 3374): reason:123 sperrte still ohne
           // Grund statt ehrlich abzulehnen (strikte Typen).
           if (body.reason !== undefined && body.reason !== null && !isStr(body.reason))
@@ -3544,7 +3609,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
           if (!banUpd.meta?.changes) return fail(409, 'account_gone', 'Konto nicht mehr vorhanden. Es wurde nichts gesperrt.'); // 90/4469
           await run(env, 'DELETE FROM sessions WHERE user_id=?1', target.id);
         } else if (action === 'unban') {
-          if (!target.is_banned && !target.suspended_until)
+          if (!strictFlag(target.is_banned) && !presentTs(target.suspended_until))
             return fail(409, 'not_banned', 'Dieses Konto ist nicht gesperrt.');
           const unbanUpd = await run(env, 'UPDATE users SET is_banned=0, ban_reason=NULL WHERE id=?1', target.id);
           if (!unbanUpd.meta?.changes) return fail(409, 'account_gone', 'Konto nicht mehr vorhanden. Es wurde nichts geändert.'); // 90/4469
@@ -3612,7 +3677,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
           if (result?.conflict) return fail(409, 'idempotency_conflict', 'Diese Änderung wurde bereits anders gestartet.');
           if (!result) return fail(402, 'wallet_floor_protected', 'Guthaben darf nicht unter die geschützte Grenze fallen.');
           if (!result.duplicate) await audit(env, user, 'wallet_adjust', target.id, { coinsDelta, diamondsDelta });
-          return json(200, { ok: true, duplicate: result.duplicate, user: { id: target.id, username: target.username }, coins_delta: coinsDelta, diamonds_delta: diamondsDelta, wallet: walletView(result.wallet) }); // Snapshot 72: Ziel-Echo
+          return json(200, { ok: true, duplicate: result.duplicate, user: { id: target.id, username: target.username }, coins_delta: coinsDelta, diamonds_delta: diamondsDelta, wallet: walletView(result.wallet, target) }); // Snapshot 72: Ziel-Echo
         }
         await audit(env, user, action, target.id,
           action === 'role' ? { role: body.role }

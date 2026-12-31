@@ -36,6 +36,20 @@
 // Vierer-Fenster als das des gelegten Steins (Animation flackerte
 // beim Pollen). Gueltige gespeicherte Linien bleiben jetzt stehen.
 //
+// Snapshot 92 (KI4, Aufgaben 4631-4640): Zug-Bodies ehrlich
+// validiert (validateMoveBody): ignorierte Override-Felder
+// (Wuerfel/Punkte/Sieger/Richtigkeit/fremder Sitz), wider-
+// spruechliche Aliase und veraltete Quiz-question_index werden
+// ohne Mutation abgelehnt; Vertragsfelder beider Frontends
+// (inkl. room_id/expected_version/verschachtelte Live-Aktion)
+// bleiben erlaubt, Quiz option_index/answer_id und Kniffel
+// kept beim Behalten werden jetzt wirklich verwendet statt
+// ignoriert. Spiele-Chat-Voice: unbekannte/widerspruechliche
+// POST-Felder, ungueltiges limit und after+before zugleich
+// ehrlich abgelehnt. Tote Aliase/Helfer entfernt
+// (VIER_GEWINNT/TIC_TAC_TOE/MAU/dominoLegalTiles/
+// dominoIsLegal/memoryIsLegal, nirgends verwendet).
+//
 // Snapshot 70 (KI4) Reparaturen: Quiz-History aus Altbestand darf
 // die laufende Antwort nicht verraten, Quiz-Pool mit Antworten ist
 // nicht mehr exportiert, View bietet bei ended/lobby/waiting keine
@@ -436,10 +450,8 @@ export function ludoIsSafeField(absolute) {
 }
 // Vier gewinnt: 7 Spalten (0..6) x 6 Reihen. Brett-Kodierung s. unten.
 export const VIER = { cols: 7, rows: 6, connect: 4 };
-export const VIER_GEWINNT = VIER;
 // Tic-Tac-Toe: 3x3, X beginnt, O zieht danach abwechselnd.
 export const TTT = { size: 3, connect: 3, symbols: ['X', 'O'] };
-export const TIC_TAC_TOE = TTT;
 // Kniffel: 5 Wuerfel, bis 3 Wuerfe pro Zug, 13 Kategorien, 13 Runden.
 export const KNIFFEL = { dice: 5, rolls_per_turn: 3, rounds: 13, upper_bonus_threshold: 63, upper_bonus: 35 };
 export const KNIFFEL_CATEGORIES = [
@@ -472,7 +484,6 @@ export const MAU_RANKS = [
 ];
 export const MAU_MAU = { suits: MAU_SUITS.map((x) => x.id), ranks: MAU_RANKS.map((x) => x.id),
   hand_size: 5, deck_size: 32 };
-export const MAU = MAU_MAU;
 // Domino: Doppel-6-Set (28 Steine), 2 Spieler je 7, 3-4 je 5.
 export const DOMINO = { max_pip: 6, tile_count: 28,
   hand_size: { 2: 7, 3: 5, 4: 5 } };
@@ -1541,15 +1552,6 @@ export function dominoLegalMoves(st, seat) {
   }
   return out;
 }
-export function dominoLegalTiles(st, seat) {
-  return [...new Set(dominoLegalMoves(st, seat).map((m) => m.tile))];
-}
-export function dominoIsLegal(st, seat, tile, end) {
-  const p = dominoTileParts(tile);
-  if (!p) return false;
-  return dominoLegalMoves(st, seat).some((m) => m.tile === p.tile
-    && (end == null || m.end === end));
-}
 // Eroeffnung aus den Haenden der aktiven Spieler: hoechster Pasch,
 // sonst hoechster Stein (Summe, dann hoechste Seite). {seat, tile}.
 export function dominoOpening(st) {
@@ -1813,9 +1815,6 @@ export function memoryLegalCards(st) {
   const flipped = new Set(Array.isArray(st.flipped) ? st.flipped : []);
   return st.memory_cards.map((_, i) => i)
     .filter((i) => !matched.has(i) && !flipped.has(i));
-}
-export function memoryIsLegal(st, index) {
-  return Number.isInteger(index) && memoryLegalCards(st).includes(index);
 }
 // Oeffentliche Ableitungen frisch setzen (nie verdeckte Werte).
 // can_flip/legal_* beschreiben den Spieler am Zug; die View gibt
@@ -3557,6 +3556,235 @@ function takePendingAwards(st, awards) {
   return true;
 }
 
+// Snapshot 92 (KI4, Aufgaben 4631-4640): Keine stillen Fake-
+// Erfolge mehr - Felder, die ein Zug nicht verwendet (Wuerfel-/
+// Punkte-/Sieger-Override, fremder Sitz, Symbol, Reihe bei Vier
+// gewinnt, Karte beim Ziehen, ...), widerspruechliche Aliase
+// (cell=0 aber row/column=2/2, choice=0 aber answer_index=1,
+// end=left aber side=right) und veraltete Quiz-Fragen
+// (question_index einer alten Runde beantwortete sonst die neue
+// Frage) werden ehrlich mit 400/409 abgelehnt, ohne Mutation.
+// Erlaubt bleiben die echten Vertragsfelder je Spiel/Aktion
+// (inkl. Aliase der beiden Frontends: Spiele-Raum sendet
+// {action,body}, Live sendet {...extra,room_id} und verschachtelt
+// {action:'move',body.action:'play_card'}; expected_version ist
+// Transportfeld des Raums). Server entscheidet weiter alles:
+// Wuerfel, Punkte, Richtigkeit, Sieger stehen nie im Body.
+const MOVE_TRANSPORT = ['action', 'room_id', 'expected_version'];
+const MOVE_FIELDS = {
+  ludo: { roll: [], move: ['token'], finish: [] },
+  'vier-gewinnt': { drop: ['column', 'col', 'spalte'], finish: [] },
+  'tic-tac-toe': { place: ['row', 'reihe', 'column', 'col', 'spalte',
+    'cell', 'index', 'feld'], finish: [] },
+  kniffel: { roll: ['held', 'kept'],
+    hold: ['index', 'die', 'wuerfel', 'held', 'kept', 'indices', 'keep'],
+    score: ['category', 'kategorie'], finish: [] },
+  'mau-mau': { play_card: ['card', 'card_id', 'wish', 'wished_suit', 'suit'],
+    draw_card: [], pass: [], finish: [] },
+  domino: { play_tile: ['tile', 'tile_id', 'domino', 'stone', 'a', 'b',
+      'left', 'right', 'low', 'high', 'end', 'side', 'position', 'ende'],
+    draw_tile: [], pass: [], finish: [] },
+  memory: { flip_card: ['index', 'card_index', 'position', 'cell', 'card',
+      'karte', 'pos', 'row', 'reihe', 'column', 'col', 'spalte'], finish: [] },
+  quiz: { answer: ['choice', 'answer_index', 'index', 'option',
+      'option_index', 'antwort_index', 'answer', 'antwort', 'text',
+      'answer_id', 'question_index'],
+    next: [], tick: [], finish: [] },
+};
+const MOVE_ALIASES = {
+  ludo: { roll: 'roll', move: 'move', finish: 'finish' },
+  'vier-gewinnt': { drop: 'drop', move: 'drop', finish: 'finish' },
+  'tic-tac-toe': { place: 'place', move: 'place', mark: 'place', finish: 'finish' },
+  kniffel: { roll: 'roll', hold: 'hold', toggle_hold: 'hold', keep: 'hold',
+    score: 'score', enter: 'score', choose_category: 'score', finish: 'finish' },
+  'mau-mau': { play_card: 'play_card', play: 'play_card',
+    draw_card: 'draw_card', draw: 'draw_card', pass: 'pass', finish: 'finish' },
+  domino: { play_tile: 'play_tile', play: 'play_tile', place: 'play_tile',
+    place_tile: 'play_tile', lay: 'play_tile', draw_tile: 'draw_tile',
+    draw: 'draw_tile', draw_stone: 'draw_tile', pass: 'pass', finish: 'finish' },
+  memory: { flip_card: 'flip_card', flip: 'flip_card', turn_card: 'flip_card',
+    reveal: 'flip_card', open_card: 'flip_card', open: 'flip_card',
+    card: 'flip_card', move: 'flip_card', finish: 'finish' },
+  quiz: { answer: 'answer', quiz_answer: 'answer', antwort: 'answer',
+    choose: 'answer', select_answer: 'answer', pick: 'answer',
+    answer_question: 'answer', choose_answer: 'answer',
+    submit_answer: 'answer', pick_answer: 'answer', next: 'next',
+    next_question: 'next', advance: 'next', weiter: 'next',
+    tick: 'tick', finish: 'finish' },
+};
+function validateMoveBody(st, action, body, fail) {
+  try {
+    const aliases = MOVE_ALIASES[st.type];
+    const canonical = aliases && typeof action === 'string'
+      && Object.prototype.hasOwnProperty.call(aliases, action)
+      ? aliases[action] : (action === 'finish' ? 'finish' : null);
+    if (!canonical) return null; // unbekannt: Zweig meldet 404/410
+    const bad = (field) => fail(
+      `Feld „${String(field).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40) || 'unbekannt'}“ `
+      + 'wird bei diesem Zug nicht verwendet und nicht still ignoriert. '
+      + 'Es wurde nichts geändert.', 400, 'unsupported_field');
+    const conflict = (what) => fail(
+      `Widersprüchliche Angaben (${what}) – bitte nur eine Angabe senden. `
+      + 'Es wurde nichts geändert.', 400, 'conflicting_fields');
+    if (Array.isArray(body)) return bad('body');
+    // body.action ist Transport (Raum-Fallback) oder die
+    // verschachtelte Live-Aktion (schon in action uebernommen);
+    // ein abweichender Wert waere ein zweiter, ignorierter Zug.
+    if (body.action !== undefined && body.action !== action) return conflict('action');
+    const allowed = new Set([...MOVE_TRANSPORT,
+      ...(MOVE_FIELDS[st.type]?.[canonical] || [])]);
+    for (const key of Object.keys(body)) {
+      if (body[key] === undefined) continue;
+      if (!allowed.has(key)) return bad(key);
+    }
+    const intOf = (v) => typeof v === 'number' ? v
+      : (typeof v === 'string' && /^-?\d+$/.test(v.trim()) ? Number(v.trim()) : NaN);
+    const present = (fields) => fields.filter((f) => body[f] !== undefined && body[f] !== null);
+    // Mehrere Integer-Aliase muessen dieselbe Zahl meinen.
+    const aliasInts = (fields, what) => {
+      const vals = present(fields).map((f) => intOf(body[f]));
+      if (vals.length > 1 && (vals.some((v) => !Number.isInteger(v))
+        || new Set(vals).size > 1)) return conflict(what);
+      return null;
+    };
+    if (isVier(st)) return aliasInts(['column', 'col', 'spalte'], 'Spalte');
+    if (isTtt(st) && canonical === 'place') {
+      const e = aliasInts(['cell', 'index', 'feld'], 'Feld')
+        || aliasInts(['row', 'reihe'], 'Reihe')
+        || aliasInts(['column', 'col', 'spalte'], 'Spalte');
+      if (e) return e;
+      const cell = intOf(body.cell ?? body.index ?? body.feld);
+      const row = intOf(body.row ?? body.reihe);
+      const col = intOf(body.column ?? body.col ?? body.spalte);
+      const hasCell = present(['cell', 'index', 'feld']).length > 0;
+      const hasRow = present(['row', 'reihe']).length > 0;
+      const hasCol = present(['column', 'col', 'spalte']).length > 0;
+      if (hasRow !== hasCol) return conflict('Reihe/Spalte');
+      if (hasCell && hasRow && Number.isInteger(cell)
+        && cell !== row * TTT.size + col) return conflict('Feld/Reihe/Spalte');
+      return null;
+    }
+    if (isMemory(st)) {
+      const e = aliasInts(['index', 'card_index', 'position', 'cell',
+        'card', 'karte', 'pos'], 'Karte')
+        || aliasInts(['row', 'reihe'], 'Reihe')
+        || aliasInts(['column', 'col', 'spalte'], 'Spalte');
+      if (e) return e;
+      const index = intOf(body.index ?? body.card_index ?? body.position
+        ?? body.cell ?? body.card ?? body.karte ?? body.pos);
+      const row = intOf(body.row ?? body.reihe);
+      const col = intOf(body.column ?? body.col ?? body.spalte);
+      const hasIndex = present(['index', 'card_index', 'position', 'cell',
+        'card', 'karte', 'pos']).length > 0;
+      const hasRow = present(['row', 'reihe']).length > 0;
+      const hasCol = present(['column', 'col', 'spalte']).length > 0;
+      if (hasRow !== hasCol) return conflict('Reihe/Spalte');
+      if (hasIndex && hasRow && Number.isInteger(index)
+        && index !== row * MEMORY.cols + col) return conflict('Karte/Reihe/Spalte');
+      return null;
+    }
+    if (isQuiz(st) && canonical === 'answer') {
+      const e = aliasInts(['choice', 'answer_index', 'index', 'option',
+        'option_index', 'antwort_index', 'answer_id'], 'Antwort');
+      if (e) return e;
+      const choice = intOf(body.choice ?? body.answer_index ?? body.index
+        ?? body.option ?? body.option_index ?? body.antwort_index
+        ?? body.answer_id);
+      for (const f of ['answer', 'antwort', 'text']) {
+        if (body[f] === undefined || body[f] === null) continue;
+        if (typeof body[f] === 'number' || /^-?\d+$/.test(String(body[f]).trim())) {
+          if (Number.isInteger(choice) && intOf(body[f]) !== choice) return conflict('Antwort');
+        } else if (typeof body[f] === 'string' && Number.isInteger(choice)
+          && st.question?.options?.[choice] !== body[f].trim()) {
+          return conflict('Antwort');
+        }
+      }
+      if (body.question_index !== undefined && body.question_index !== null) {
+        const qi = intOf(body.question_index);
+        if (!Number.isInteger(qi)) return bad('question_index');
+        if (qi !== (st.round || 1) - 1) {
+          return fail('Diese Antwort gehört zu einer alten Frage und wurde '
+            + 'nicht für die neue Frage gewertet.', 409, 'stale_question');
+        }
+      }
+      return null;
+    }
+    if (isMau(st) && canonical === 'play_card') {
+      if (body.card !== undefined && body.card_id !== undefined
+        && body.card !== null && body.card_id !== null
+        && String(body.card) !== String(body.card_id)) return conflict('Karte');
+      const wishes = present(['wish', 'wished_suit', 'suit'])
+        .map((f) => String(body[f]));
+      if (new Set(wishes).size > 1) return conflict('Wunschfarbe');
+      const parts = mauCardParts(body.card ?? body.card_id);
+      if (parts && parts.rank !== 'bube' && wishes.length) return bad('wish');
+      return null;
+    }
+    if (isDomino(st) && canonical === 'play_tile') {
+      const tileForms = [];
+      for (const f of ['tile', 'tile_id', 'domino', 'stone']) {
+        if (body[f] !== undefined && body[f] !== null) {
+          tileForms.push(dominoTileParts(body[f])?.tile ?? null);
+        }
+      }
+      if (present(['a', 'b', 'left', 'right', 'low', 'high']).length) {
+        tileForms.push(dominoTileParts(body)?.tile ?? null);
+      }
+      if (tileForms.length > 1 && new Set(tileForms).size > 1) return conflict('Stein');
+      const endMap = { left: 'left', links: 'left', right: 'right',
+        rechts: 'right', start: 'start', center: 'start', centre: 'start',
+        middle: 'start', mitte: 'start' };
+      const ends = present(['end', 'side', 'position', 'ende'])
+        .map((f) => endMap[String(body[f]).trim().toLowerCase()] ?? null);
+      if (ends.length > 1 && new Set(ends).size > 1) return conflict('Ende');
+      return null;
+    }
+    if (isKniffel(st)) {
+      const normHeld = (v, indicesOk) => {
+        if (!Array.isArray(v)) return undefined;
+        if (v.length === KNIFFEL.dice
+          && v.every((x) => typeof x === 'boolean' || x === 0 || x === 1)) {
+          return v.map((x) => !!x);
+        }
+        if (indicesOk && v.every((x) => Number.isInteger(intOf(x))
+          && intOf(x) >= 0 && intOf(x) < KNIFFEL.dice)) {
+          return [0, 1, 2, 3, 4].map((i) => v.map(intOf).includes(i));
+        }
+        return null;
+      };
+      if (canonical === 'roll' || canonical === 'hold') {
+        const held = body.held === undefined ? undefined : normHeld(body.held, false);
+        const kept = body.kept === undefined ? undefined : normHeld(body.kept, true);
+        if (held === null) return bad('held');
+        if (kept === null) return bad('kept');
+        if (held && kept && held.some((h, i) => h !== kept[i])) return conflict('held/kept');
+        if (canonical === 'roll' && (st.roll_number || 0) < 1
+          && (held || kept)?.some(Boolean)) {
+          return fail('Erst würfeln, dann Würfel behalten – es wurde nichts gewürfelt.',
+            409, 'not_rolled_yet');
+        }
+      }
+      if (canonical === 'hold') {
+        const forms = [(body.held !== undefined || body.kept !== undefined),
+          (body.indices !== undefined || body.keep !== undefined),
+          present(['index', 'die', 'wuerfel']).length > 0]
+          .filter(Boolean).length;
+        if (forms > 1) return conflict('Behalten-Angabe');
+        return aliasInts(['index', 'die', 'wuerfel'], 'Würfel');
+      }
+      if (canonical === 'score'
+        && body.category !== undefined && body.kategorie !== undefined
+        && kniffelCategory(body.category) !== kniffelCategory(body.kategorie)) {
+        return conflict('Kategorie');
+      }
+    }
+    return null;
+  } catch {
+    return fail('Ungültiger Spielzug. Es wurde nichts geändert.',
+      400, 'invalid_move');
+  }
+}
+
 // awards: [seat, punkte, sieg] fuer die Handler (Wallet/Punkte).
 export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
   st = normalizeState(st); // Snapshot 70: kaputter State wirft nie
@@ -3566,6 +3794,8 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
     && (isMemory(st) || isMau(st) || isDomino(st) || isQuiz(st))) action = body.action;
   const fail = (m, c = 400, code) => ({ error: { status: c, code: code || (c === 403 ? 'forbidden' : 'invalid_move'), error: m } });
   const idx = st.players.findIndex((p) => p.seat === seatKey(seat));
+  const bodyError = validateMoveBody(st, action, body, fail); // Snapshot 92
+  if (bodyError) return bodyError;
   if (!isActive(st)) {
     if (action === 'finish' && isHost) { // alten Raum ehrlich schliessen, kein Gewinner/Punkte
       stripSecrets(st);
@@ -3776,7 +4006,8 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
     const intOf = (v) => typeof v === 'number' ? v
       : (typeof v === 'string' && /^-?\d+$/.test(v.trim()) ? Number(v.trim()) : NaN);
     let choice = intOf(body.choice ?? body.answer_index ?? body.index
-      ?? body.option ?? body.antwort_index);
+      ?? body.option ?? body.option_index ?? body.antwort_index
+      ?? body.answer_id);
     if (!Number.isInteger(choice)) {
       const text = body.answer ?? body.antwort ?? body.text;
       if (typeof text === 'string') choice = st.question.options.indexOf(text.trim());
@@ -4231,9 +4462,15 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
       if (st.rolls_left <= 0) return fail('Alle 3 Würfe verbraucht – bitte eintragen.', 409, 'no_rolls_left');
       const intOf = (v) => typeof v === 'number' ? v
         : (typeof v === 'string' && /^-?\d+$/.test(v.trim()) ? Number(v.trim()) : NaN);
-      if (Array.isArray(body.held)) {
-        if (body.held.length !== KNIFFEL.dice) return fail('held bitte 5 Werte (true/false).', 400, 'invalid_held');
-        st.held = body.held.map((h) => !!h);
+      if (Array.isArray(body.held) || Array.isArray(body.kept)) {
+        const heldBody = Array.isArray(body.held) ? body.held : body.kept;
+        if (heldBody.length === KNIFFEL.dice
+          && heldBody.every((h) => typeof h === 'boolean' || h === 0 || h === 1)) {
+          st.held = heldBody.map((h) => !!h);
+        } else { // kept als Index-Liste (Validator hat geprueft)
+          const idxs = heldBody.map(intOf);
+          st.held = [0, 1, 2, 3, 4].map((i) => idxs.includes(i));
+        }
       } else if (Array.isArray(body.indices) || Array.isArray(body.keep)) {
         const list = (body.indices || body.keep).map(intOf);
         if (list.some((i) => !Number.isInteger(i) || i < 0 || i >= KNIFFEL.dice)) {
@@ -6161,9 +6398,18 @@ export async function handleGameVoice(request, env, path, options = {}) {
         if (raw !== null && raw !== '' && !/^[1-9]\d{0,15}$/.test(raw))
           return gvFail(400, 'invalid_cursor', 'Ungültiger Nachrichten-Cursor.');
       }
-      const limitRaw = Number(url.searchParams.get('limit'));
-      const limit = Number.isFinite(limitRaw) && limitRaw >= 1
-        ? Math.min(Math.floor(limitRaw), 100) : 50;
+      // Snapshot 92 (KI4): limit=abc/0/-1 wurde still zu 50 und
+      // after+before ignorierte before - ehrlich ablehnen.
+      if (afterRaw && beforeRaw)
+        return gvFail(400, 'invalid_cursor',
+          'Bitte nur after_id oder before_id senden, nicht beides.');
+      const limitParam = url.searchParams.get('limit');
+      if (limitParam !== null && limitParam !== ''
+          && !/^[1-9]\d*$/.test(limitParam))
+        return gvFail(400, 'invalid_limit',
+          'limit bitte als positive Zahl (max. 100).');
+      const limit = limitParam
+        ? Math.min(Number(limitParam), 100) : 50;
       // Blockierte/gesperrte Absender ausblenden (eigene bleiben).
       const visible = `v.room_id=? AND v.deleted_at IS NULL
         AND (v.sender_id=? OR NOT EXISTS (
@@ -6221,6 +6467,27 @@ export async function handleGameVoice(request, env, path, options = {}) {
           body[f] !== undefined && body[f] !== null && body[f] !== false))
       return gvFail(400, 'voice_unsupported',
         'Sprachnachrichten im Spiel gehen offen an den ganzen Raum – kein Flüstern/Anpinnen/Planen/Bezahlen. Es wurde nichts gesendet.');
+    // Snapshot 92 (KI4): Unbekannte Felder (sender_id, room_id
+    // eines anderen Raums, id, created_at, ...) wurden still
+    // ignoriert - ehrlich ablehnen, nichts senden. Erlaubt ist
+    // nur der Vertrag {audio_base64,mime,duration_ms,
+    // client_msg_id} plus Aliase data_base64/audio{...}.
+    const voiceAllowed = new Set(['audio_base64', 'data_base64', 'mime',
+      'duration_ms', 'client_msg_id', 'audio']);
+    const voiceUnknown = Object.keys(body)
+      .filter((f) => body[f] !== undefined && !voiceAllowed.has(f));
+    if (voiceUnknown.length)
+      return gvFail(400, 'voice_unsupported_field',
+        `Feld \u201e${voiceUnknown[0].replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40)}\u201c `
+        + 'wird bei Sprachnachrichten nicht verwendet und nicht still '
+        + 'ignoriert. Es wurde nichts gesendet.');
+    if (body.audio !== undefined && body.audio !== null
+        && (typeof body.audio !== 'object' || Array.isArray(body.audio)
+          || Object.keys(body.audio).some((f) => !['audio_base64',
+            'data_base64', 'mime', 'duration_ms'].includes(f))))
+      return gvFail(400, 'voice_unsupported_field',
+        'audio darf nur audio_base64, mime und duration_ms enthalten. '
+        + 'Es wurde nichts gesendet.');
     if (access.status === 'ended')
       return gvFail(409, 'room_ended', 'Dieser Spielraum ist beendet.');
     let clientMsgId = null;
@@ -6233,6 +6500,16 @@ export async function handleGameVoice(request, env, path, options = {}) {
     }
     const nested = body.audio && typeof body.audio === 'object'
       && !Array.isArray(body.audio) ? body.audio : {};
+    const aliasVals = (vals) => vals.filter((v) => v !== undefined && v !== null);
+    const aliasConflict = [aliasVals([body.audio_base64, body.data_base64,
+        nested.audio_base64, nested.data_base64]),
+      aliasVals([body.mime, nested.mime]),
+      aliasVals([body.duration_ms, nested.duration_ms])]
+      .some((vals) => new Set(vals.map(String)).size > 1);
+    if (aliasConflict)
+      return gvFail(400, 'voice_conflicting_fields',
+        'Widersprüchliche Angaben zur Sprachnachricht – bitte nur eine '
+        + 'Angabe je Wert senden. Es wurde nichts gesendet.');
     const v = validateGameVoiceAudio({
       audio_base64: body.audio_base64 ?? body.data_base64
         ?? nested.audio_base64 ?? nested.data_base64,

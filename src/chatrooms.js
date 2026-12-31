@@ -1,3 +1,16 @@
+// Snapshot 92 / KI8 (4671-4680): Voice melden/blockieren in allen
+// drei Kontexten (Raum/Dating/Freunde, POST .../voice/:id/report|
+// block bzw. match-/friend-voice/:id/report|block, block:true im
+// Report), Admin-Voice-Meldungen (admin/voice-reports: Liste/
+// Aktion/Audio nur Mod/Admin, sonst 404) mit Audit-Tabelle
+// (Aktion + Audio-Zugriff, wer/wann/alt/neu), Spiegel in reports.
+// Text-Routen match-voice/text|comment und Raum-comments ehrlich
+// voice_only, Transkript/Untertitel-Felder ebenso. Standort-
+// Helfer exportiert: snapCoarseCoordinate (0,05-Raster) +
+// coarseDistanceBucket (nur ca.-Label, Nicht-Raster = null, nie
+// Koordinaten in Antworten; Stadt/Bucket nur Swipe/Dating-Opt-in
+// in legacy). Dating-Gate Opt-in-Schreibweisen strikt wie
+// strictFlag ('1'/'true'), Suspendiert-'false' kein Fehlschluss.
 // Snapshot 91 / KI7 (4561-4570): Freunde-Voice-Backend neu
 // (chat-rooms/friend-voice*: senden/liste/threads/gelesen/audio/
 // eigene loeschen, nur gegenseitige Freunde = Follow beidseitig,
@@ -1471,6 +1484,37 @@ async function ensureChatRoomTablesOnce(env) {
     `CREATE UNIQUE INDEX IF NOT EXISTS idx_friend_voice_client
        ON friend_voice_messages(sender_id,client_msg_id)
        WHERE client_msg_id IS NOT NULL`,
+    // Snapshot 92 (4671): Voice-Meldungen aller Kontexte + Audit.
+    `CREATE TABLE IF NOT EXISTS voice_reports (
+       id INTEGER PRIMARY KEY AUTOINCREMENT,
+       reporter_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+       reported_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+       context TEXT NOT NULL CHECK(context IN ('room','dating','friend')),
+       voice_id INTEGER NOT NULL,
+       room_id INTEGER REFERENCES chat_rooms(id) ON DELETE SET NULL,
+       match_id INTEGER,
+       reason TEXT NOT NULL CHECK(reason IN ('spam','harassment','fake_profile','underage_suspected','sexual_content','scam','other')),
+       details TEXT CHECK(details IS NULL OR length(details)<=500),
+       status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open','reviewing','actioned','dismissed')),
+       central_report_id INTEGER,
+       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+       resolved_at TEXT,
+       resolved_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+       CHECK(reporter_id<>reported_user_id))`,
+    `CREATE INDEX IF NOT EXISTS idx_voice_reports_status
+       ON voice_reports(status,created_at,id)`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_voice_reports_open_dedupe
+       ON voice_reports(reporter_id,context,voice_id)
+       WHERE status IN ('open','reviewing')`,
+    `CREATE TABLE IF NOT EXISTS voice_report_audit (
+       id INTEGER PRIMARY KEY AUTOINCREMENT,
+       report_id INTEGER NOT NULL REFERENCES voice_reports(id) ON DELETE CASCADE,
+       actor_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+       action TEXT NOT NULL CHECK(action IN ('created','dismiss','reviewing','actioned','audio_access','blocked_sender')),
+       old_status TEXT, new_status TEXT,
+       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
+    `CREATE INDEX IF NOT EXISTS idx_voice_report_audit_report
+       ON voice_report_audit(report_id,id)`,
     `CREATE TABLE IF NOT EXISTS rate_limits (
        bucket TEXT NOT NULL, window_start INTEGER NOT NULL,
        count INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(bucket,window_start))`,
@@ -1828,6 +1872,39 @@ export function validateVoiceAudio(audio) { // exportiert für Tests
 // beide Dating-Profil selbst erstellt + Stadt aktiviert + grober
 // Standort + sichtbar + nicht suspendiert/privat, andere Person
 // berechtigt (18-120 verifiziert), kein Block in beide Richtungen.
+// Snapshot 92 (4675): Standort nur grob. Exakte Koordinate wird
+// hier nur aufs 0,05-Raster gerundet (Geraet/Client) und nie
+// zurueckgegeben/gespeichert; Bucket nimmt nur Rasterwerte an
+// (Nicht-Raster = null statt exakte Distanz zu verraten) und
+// gibt nur ein ca.-Label. Stadt+Bucket sehen nur Swipe-Leute
+// mit show_city/show_distance-Opt-in (legacy datingCard).
+export function snapCoarseCoordinate(v, isLat) {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return null;
+  const lim = isLat ? 90 : 180;
+  if (v < -lim || v > lim) return null;
+  return Math.round(v * 20) / 20;
+}
+export function coarseDistanceBucket(aLat, aLon, bLat, bLon) {
+  const vals = [aLat, aLon, bLat, bLon];
+  if (vals.some(v => typeof v !== 'number' || !Number.isFinite(v) ||
+      Math.abs(v * 20 - Math.round(v * 20)) >= 0.001)) return null;
+  if (Math.abs(aLat) > 90 || Math.abs(bLat) > 90 ||
+      Math.abs(aLon) > 180 || Math.abs(bLon) > 180) return null;
+  const rad = d => d * Math.PI / 180;
+  const h = Math.sin(rad(bLat - aLat) / 2) ** 2 +
+    Math.cos(rad(aLat)) * Math.cos(rad(bLat)) *
+    Math.sin(rad(bLon - aLon) / 2) ** 2;
+  const km = 12742 * Math.asin(Math.min(1, Math.sqrt(h)));
+  if (km < 7) return 'Weniger als ca. 10 km';
+  if (km < 17) return 'ca. 10 km';
+  if (km < 37) return 'ca. 25 km';
+  if (km < 75) return 'ca. 50 km';
+  return 'über 50 km';
+}
+const optInSql = col =>
+  `(COALESCE(${col},0) IN (1,'1') OR lower(trim(CAST(COALESCE(${col},'') AS TEXT)))='true')`;
+const notSuspendedSql = col =>
+  `(COALESCE(${col},0) IN (0,'0') OR lower(trim(CAST(COALESCE(${col},'') AS TEXT))) IN ('false',''))`;
 const VOICE_GATE_FROM = `
   FROM matches m
   JOIN users u ON u.id = CASE WHEN m.user_a_id=? THEN m.user_b_id ELSE m.user_a_id END
@@ -1839,7 +1916,7 @@ const VOICE_GATE_FROM = `
    AND ELIGIBLE_U
    AND op.dating_profile_created_at IS NOT NULL
    AND mp.dating_profile_created_at IS NOT NULL
-   AND COALESCE(op.show_city,0)=1 AND COALESCE(mp.show_city,0)=1
+   AND ${'OPTIN_OP_CITY'} AND ${'OPTIN_MP_CITY'}
    AND u.city IS NOT NULL AND trim(u.city)<>''
    AND mu.city IS NOT NULL AND trim(mu.city)<>''
    AND op.coarse_lat BETWEEN -90 AND 90 AND op.coarse_lon BETWEEN -180 AND 180
@@ -1848,16 +1925,21 @@ const VOICE_GATE_FROM = `
    AND abs(op.coarse_lon*20-round(op.coarse_lon*20))<0.001
    AND abs(mp.coarse_lat*20-round(mp.coarse_lat*20))<0.001
    AND abs(mp.coarse_lon*20-round(mp.coarse_lon*20))<0.001
-   AND COALESCE(op.dating_visible,0)=1 AND COALESCE(mp.dating_visible,0)=1
-   AND COALESCE(op.dating_suspended,0) IN (0,'0')
-   AND COALESCE(mp.dating_suspended,0) IN (0,'0')
+   AND ${'OPTIN_OP_VIS'} AND ${'OPTIN_MP_VIS'}
+   AND ${'NOTSUSP_OP'} AND ${'NOTSUSP_MP'}
    AND COALESCE(op.account_visibility,'public') IN ('public','followers')
    AND COALESCE(mp.account_visibility,'public') IN ('public','followers')
    AND NOT EXISTS (SELECT 1 FROM blocks bk
      WHERE (bk.blocker_id=? AND bk.blocked_id=u.id)
         OR (bk.blocker_id=u.id AND bk.blocked_id=?))`;
 const voiceGateSql = (select) =>
-  `SELECT ${select}` + VOICE_GATE_FROM.replace('ELIGIBLE_U', eligibleSql('u'));
+  `SELECT ${select}` + VOICE_GATE_FROM.replace('ELIGIBLE_U', eligibleSql('u'))
+    .replace('OPTIN_OP_CITY', optInSql('op.show_city'))
+    .replace('OPTIN_MP_CITY', optInSql('mp.show_city'))
+    .replace('OPTIN_OP_VIS', optInSql('op.dating_visible'))
+    .replace('OPTIN_MP_VIS', optInSql('mp.dating_visible'))
+    .replace('NOTSUSP_OP', notSuspendedSql('op.dating_suspended'))
+    .replace('NOTSUSP_MP', notSuspendedSql('mp.dating_suspended'));
 const voiceGateBinds = (meId, matchId) =>
   [meId, meId, meId, matchId, meId, meId, meId, meId];
 async function datingVoiceGate(env, me, matchId) {
@@ -1940,7 +2022,8 @@ function voiceOnlyViolation(body) {
     !Array.isArray(body.audio) ? body.audio : {};
   const has = (o, f) => o[f] !== undefined && o[f] !== null &&
     String(o[f]).trim() !== '';
-  if (['body', 'text', 'message', 'caption', 'comment', 'content']
+  if (['body', 'text', 'message', 'caption', 'comment', 'content',
+       'transcript', 'transcription', 'subtitle', 'subtitles']
         .some(f => has(body, f) || has(nested, f)) ||
       (body.image !== undefined && body.image !== null) ||
       (nested.image !== undefined && nested.image !== null))
@@ -1951,7 +2034,9 @@ function voiceOnlyViolation(body) {
   // Voice trotzdem als Erfolg gemeldet. Ehrlich ablehnen;
   // kind/type='voice' bleibt erlaubt. Koordinaten nie senden/
   // speichern (Standort nur grob im Dating, nicht im Chat).
-  const kindRaw = body.kind !== undefined ? body.kind : body.type;
+  const kindRaw = body.kind !== undefined ? body.kind
+    : body.type !== undefined ? body.type
+    : nested.kind !== undefined ? nested.kind : nested.type;
   if (kindRaw !== undefined && kindRaw !== null &&
       String(kindRaw).trim().toLowerCase() !== 'voice')
     return fail(400, 'voice_only',
@@ -1972,6 +2057,108 @@ function voiceOnlyViolation(body) {
     return fail(400, 'voice_option_unsupported',
       'Diese Option gibt es bei Sprachnachrichten nicht. Es wurde nichts gesendet.');
   return null;
+}
+
+
+// Snapshot 92 (4671/4672): Blockieren + Voice-Melden zentral.
+// Block beendet Match/Follow/Swipes/Einladungen (wie blocks-POST,
+// best-effort je Tabelle). Kein Fake: Erfolg erst nach DB-Insert.
+async function blockUser(env, meId, targetId) {
+  const r = await env.DB.prepare(
+    'INSERT OR IGNORE INTO blocks (blocker_id,blocked_id) VALUES (?,?)')
+    .bind(meId, targetId).run();
+  const a = Math.min(meId, targetId), b = Math.max(meId, targetId);
+  for (const [sql, binds] of [
+    ['UPDATE matches SET unmatched_at=CURRENT_TIMESTAMP,unmatched_by=? WHERE user_a_id=? AND user_b_id=? AND unmatched_at IS NULL', [meId, a, b]],
+    ['DELETE FROM follows WHERE (follower_id=? AND following_id=?) OR (follower_id=? AND following_id=?)', [meId, targetId, targetId, meId]],
+    ['DELETE FROM follow_requests WHERE (requester_id=? AND target_id=?) OR (requester_id=? AND target_id=?)', [meId, targetId, targetId, meId]],
+    ['DELETE FROM swipes WHERE (from_user_id=? AND to_user_id=?) OR (from_user_id=? AND to_user_id=?)', [meId, targetId, targetId, meId]],
+    ['DELETE FROM chat_room_invites WHERE (user_id=? AND invited_by=?) OR (user_id=? AND invited_by=?)', [meId, targetId, targetId, meId]],
+    [`DELETE FROM chat_room_join_requests WHERE (user_id=? AND room_id IN (SELECT id FROM chat_rooms WHERE creator_id=?))
+        OR (user_id=? AND room_id IN (SELECT id FROM chat_rooms WHERE creator_id=?))`,
+      [meId, targetId, targetId, meId]],
+  ]) {
+    try { await env.DB.prepare(sql).bind(...binds).run(); }
+    catch (e) { /* Tabelle fehlt in Alt-DB */ }
+  }
+  return !!(r.meta && r.meta.changes);
+}
+async function auditVoiceReport(env, reportId, actorId, action, oldS, newS) {
+  await env.DB.prepare(
+    `INSERT INTO voice_report_audit
+       (report_id,actor_id,action,old_status,new_status) VALUES (?,?,?,?,?)`)
+    .bind(reportId, actorId, action, oldS || null, newS || null).run()
+    .catch(() => {});
+}
+// target: {context, voiceId, senderId, roomId?, matchId?} bereits
+// berechtigt geprueft (Teilnehmer/Mitglied, nicht eigene Voice).
+async function reportVoice(env, me, request, target) {
+  const rl = (await rateLimit(env, me.id, 'report', 3, 60)) ||
+             (await rateLimit(env, me.id, 'report_day', 10, 86400));
+  if (rl) return rl;
+  const { body, error } = await readBody(request);
+  if (error) return error;
+  const reason = REPORT_REASONS.includes(body.reason) ? body.reason : null;
+  if (!reason) return fail(400, 'invalid_reason', 'Ungültiger Meldegrund.');
+  const detailsRaw = body.details === undefined || body.details === null
+    ? null : rawClean(body.details);
+  if (detailsRaw === null && body.details !== undefined && body.details !== null)
+    return fail(400, 'invalid_details', 'Ungültige Ergänzung.');
+  if (detailsRaw !== null && textLen(detailsRaw) > 500)
+    return fail(400, 'invalid_details', 'Ergänzung: maximal 500 Zeichen.');
+  if (body.block !== undefined && typeof body.block !== 'boolean')
+    return fail(400, 'invalid_block', 'block muss true oder false sein.');
+  const details = detailsRaw ? redactCoordinatesText(detailsRaw) : null;
+  const r = await env.DB.prepare(
+    `INSERT OR IGNORE INTO voice_reports
+       (reporter_id,reported_user_id,context,voice_id,room_id,match_id,reason,details)
+     VALUES (?,?,?,?,?,?,?,?)`)
+    .bind(me.id, target.senderId, target.context, target.voiceId,
+          target.roomId || null, target.matchId || null, reason, details).run();
+  const inserted = !!(r.meta && r.meta.changes);
+  let reportId = inserted ? r.meta.last_row_id : null;
+  if (!inserted) {
+    const dup = await env.DB.prepare(
+      `SELECT id FROM voice_reports WHERE reporter_id=? AND context=?
+         AND voice_id=? AND status IN ('open','reviewing') LIMIT 1`)
+      .bind(me.id, target.context, target.voiceId).first().catch(() => null);
+    reportId = dup ? dup.id : null;
+  }
+  let centralReportId = null;
+  if (inserted && reportId) {
+    await auditVoiceReport(env, reportId, me.id, 'created', null, 'open');
+    try {
+      const cr = await env.DB.prepare(
+        `INSERT INTO reports (reporter_id,reported_id,context,reason,details)
+         VALUES (?,?,?,?,?) RETURNING id`)
+        .bind(me.id, target.senderId,
+              target.context === 'dating' ? 'dating' : 'chat', reason,
+              (`[Sprachnachricht ${target.context} #${target.voiceId}]` +
+               (details ? ' ' + details : '')).slice(0, 1000)).first();
+      centralReportId = cr ? cr.id : null;
+      if (centralReportId)
+        await env.DB.prepare(
+          'UPDATE voice_reports SET central_report_id=? WHERE id=?')
+          .bind(centralReportId, reportId).run().catch(() => {});
+    } catch (e) { centralReportId = null; /* Admin-Queue bleibt echt */ }
+  }
+  let blocked = false;
+  if (body.block === true) {
+    blocked = await blockUser(env, me.id, target.senderId);
+    if (reportId) await auditVoiceReport(env, reportId, me.id,
+      'blocked_sender', null, null);
+  }
+  return json({ ok: true, reported: true, duplicate: !inserted,
+    report_id: reportId, admin_queue: true,
+    central_report_id: centralReportId,
+    blocked_sender: body.block === true, block_duplicate: body.block === true && !blocked },
+    inserted ? 201 : 200);
+}
+async function blockVoiceSender(env, me, senderId) {
+  const rl = await rateLimit(env, me.id, 'block', 20, 60);
+  if (rl) return rl;
+  const inserted = await blockUser(env, me.id, senderId);
+  return json({ ok: true, blocked_user_id: senderId, duplicate: !inserted });
 }
 
 // ---------- Handler ----------
@@ -2016,7 +2203,7 @@ export async function handleChatRooms(request, env, path) {
     const notFriend = () => fail(404, 'friend_not_found',
       'Freundschaft nicht gefunden. Sprachnachrichten gehen nur an gegenseitige Freunde.');
     if (method === 'POST' && seg.length === 2 &&
-        ['text', 'message', 'messages', 'image'].includes(seg[1]))
+        ['text', 'message', 'messages', 'image', 'comment', 'comments'].includes(seg[1]))
       return fail(400, 'voice_only',
         'Hier geht nur Sprachnachricht. Text wurde nicht gesendet.');
     if (method === 'GET' && seg.length === 1 &&
@@ -2251,6 +2438,23 @@ export async function handleChatRooms(request, env, path) {
         'content-disposition': 'inline',
       } });
     }
+    if (method === 'POST' && seg.length === 3 &&
+        ['report', 'block'].includes(seg[2])) {
+      const voiceId = posInt(seg[1]);
+      if (!voiceId) return fail(404, 'voice_not_found', 'Sprachnachricht nicht gefunden');
+      const row = await env.DB.prepare(
+        `SELECT id,sender_id,receiver_id FROM friend_voice_messages
+          WHERE id=? AND deleted_at IS NULL AND (sender_id=? OR receiver_id=?)`)
+        .bind(voiceId, me.id, me.id).first();
+      if (!row || row.sender_id === me.id)
+        return fail(404, 'voice_not_found', 'Sprachnachricht nicht gefunden');
+      // Melden/Blockieren auch nach Entfolgen/Block (Beweis), aber
+      // nur Teilnehmer der Voice, nie Fremde per Direkt-ID.
+      return seg[2] === 'block'
+        ? blockVoiceSender(env, me, row.sender_id)
+        : reportVoice(env, me, request,
+            { context: 'friend', voiceId, senderId: row.sender_id });
+    }
     if (method === 'DELETE' && seg.length === 2) {
       const voiceId = posInt(seg[1]);
       if (!voiceId) return fail(400, 'invalid_voice', 'Ungültige Sprachnachricht.');
@@ -2280,6 +2484,26 @@ export async function handleChatRooms(request, env, path) {
   if (seg[0] === 'match-voice') {
     const voiceUnavailable = () => fail(503, 'voice_unavailable',
       'Dating-Sprachnachrichten sind gerade nicht verfügbar. Es wurde nichts gesendet.');
+    if (method === 'POST' && seg.length === 2 &&
+        ['text', 'message', 'messages', 'image', 'comment', 'comments'].includes(seg[1]))
+      return fail(400, 'voice_only',
+        'Hier geht nur Sprachnachricht. Text wurde nicht gesendet.');
+    if (method === 'POST' && seg.length === 3 &&
+        ['report', 'block'].includes(seg[2])) {
+      const voiceId = posInt(seg[1]);
+      if (!voiceId) return fail(404, 'voice_not_found', 'Sprachnachricht nicht gefunden');
+      const row = await env.DB.prepare(
+        `SELECT id,match_id,sender_id,receiver_id FROM dating_voice_messages
+          WHERE id=? AND deleted_at IS NULL AND (sender_id=? OR receiver_id=?)`)
+        .bind(voiceId, me.id, me.id).first();
+      if (!row || row.sender_id === me.id)
+        return fail(404, 'voice_not_found', 'Sprachnachricht nicht gefunden');
+      return seg[2] === 'block'
+        ? blockVoiceSender(env, me, row.sender_id)
+        : reportVoice(env, me, request,
+            { context: 'dating', voiceId, senderId: row.sender_id,
+              matchId: row.match_id });
+    }
     if (method === 'GET' && seg.length === 1) {
       const matchId = posInt(url.searchParams.get('match_id'));
       if (!matchId) return fail(400, 'invalid_match', 'Match fehlt. Chat ist nur nach einem Match möglich.');
@@ -2354,7 +2578,7 @@ export async function handleChatRooms(request, env, path) {
              (match_id,sender_id,receiver_id,mime,data_base64,byte_size,
               duration_ms,client_msg_id,audio_hash)
            SELECT m.id, ?, u.id, ?, ?, ?, ?, ?, ?` +
-           VOICE_GATE_FROM.replace('ELIGIBLE_U', eligibleSql('u')))
+           voiceGateSql('').slice('SELECT '.length))
           .bind(me.id, v.audio.mime, v.audio.data_base64,
                 v.audio.byte_size, v.audio.duration_ms, clientMsgId,
                 audioHash, ...voiceGateBinds(me.id, matchId)).run();
@@ -2477,6 +2701,29 @@ export async function handleChatRooms(request, env, path) {
           WHERE id=? AND sender_id=? AND deleted_at IS NULL`)
         .bind(me.id, voiceId, me.id).run();
       return json({ ok: true, deleted_voice_id: voiceId, already_deleted: false });
+    }
+    if (method === 'POST' && seg.length === 3 &&
+        ['report', 'block'].includes(seg[2])) {
+      if (!voiceId) return fail(404, 'voice_not_found', 'Sprachnachricht nicht gefunden');
+      const row = await env.DB.prepare(
+        `SELECT v.id,v.room_id,v.sender_id,r.creator_id,r.visibility
+           FROM chatroom_voice_messages v JOIN chat_rooms r ON r.id=v.room_id
+          WHERE v.id=? AND v.deleted_at IS NULL`).bind(voiceId).first();
+      if (!row || row.sender_id === me.id)
+        return fail(404, 'voice_not_found', 'Sprachnachricht nicht gefunden');
+      const membership = await myMembership(env, row.room_id, me.id);
+      const power = actorPower(me, { id: row.room_id,
+        creator_id: row.creator_id, visibility: row.visibility }, membership);
+      if (!membership && !power.isGlobalMod)
+        return fail(404, 'voice_not_found', 'Sprachnachricht nicht gefunden');
+      if (row.creator_id !== me.id && !power.isGlobalMod &&
+          await isRoomBanned(env, row.room_id, me.id))
+        return fail(404, 'voice_not_found', 'Sprachnachricht nicht gefunden');
+      return seg[2] === 'block'
+        ? blockVoiceSender(env, me, row.sender_id)
+        : reportVoice(env, me, request,
+            { context: 'room', voiceId, senderId: row.sender_id,
+              roomId: row.room_id });
     }
     if (method === 'GET' && seg.length === 3 && seg[2] === 'audio') {
       if (!voiceId) return fail(404, 'voice_not_found', 'Sprachnachricht nicht gefunden');
@@ -2746,6 +2993,126 @@ export async function handleChatRooms(request, env, path) {
     return fail(404, 'not_found', 'Route nicht gefunden');
   }
 
+
+  // ----- Admin: Voice-Meldungen + Audit (92/4672) -----
+  if (seg[0] === 'admin' && seg[1] === 'voice-reports') {
+    if (roleRank(effectiveRole(me)) < roleRank('moderator'))
+      return fail(404, 'not_found', 'Route nicht gefunden');
+    if (method === 'GET' && seg.length === 2) {
+      const status = ['open', 'reviewing', 'actioned', 'dismissed']
+        .includes(url.searchParams.get('status')) ? url.searchParams.get('status') : 'open';
+      const limit = clampLimit(url.searchParams.get('limit'), 100, 200);
+      const offset = clampOffset(url.searchParams.get('offset'));
+      const { results } = await env.DB.prepare(
+        `SELECT vr.id,vr.context,vr.voice_id,vr.room_id,vr.match_id,
+                vr.reason,vr.details,vr.status,vr.created_at,
+                vr.central_report_id,vr.resolved_at,vr.resolved_by,
+                vr.reporter_id,ru.username AS reporter_username,
+                vr.reported_user_id,tu.username AS reported_username
+           FROM voice_reports vr
+           JOIN users ru ON ru.id=vr.reporter_id
+           JOIN users tu ON tu.id=vr.reported_user_id
+          WHERE vr.status=? ORDER BY vr.created_at ASC,vr.id ASC
+          LIMIT ? OFFSET ?`).bind(status, limit + 1, offset).all();
+      const hasMore = (results || []).length > limit;
+      return json({ ok: true, has_more: hasMore, truncated: hasMore,
+        voice_reports: (results || []).slice(0, limit).map(r => ({
+          id: r.id, context: r.context, voice_id: r.voice_id,
+          room_id: r.room_id, match_id: r.match_id, reason: r.reason,
+          details: r.details ? redactCoordinatesText(r.details) : null,
+          status: r.status, created_at: r.created_at,
+          central_report_id: r.central_report_id || null,
+          reporter: { id: r.reporter_id, username: r.reporter_username },
+          reported_user: { id: r.reported_user_id, username: r.reported_username },
+          audio_url: `/api/chat-rooms/admin/voice-reports/${r.id}/audio`,
+          audit_url: `/api/chat-rooms/admin/voice-reports/${r.id}/audit`,
+        })) });
+    }
+    const reportId = posInt(seg[2]);
+    if (!reportId) return fail(404, 'report_not_found', 'Meldung nicht gefunden');
+    const report = await env.DB.prepare(
+      'SELECT * FROM voice_reports WHERE id=?').bind(reportId).first();
+    if (!report) return fail(404, 'report_not_found', 'Meldung nicht gefunden');
+    if (method === 'GET' && seg.length === 4 && seg[3] === 'audit') {
+      const { results } = await env.DB.prepare(
+        `SELECT a.id,a.action,a.old_status,a.new_status,a.created_at,
+                a.actor_id,u.username AS actor_username
+           FROM voice_report_audit a JOIN users u ON u.id=a.actor_id
+          WHERE a.report_id=? ORDER BY a.id ASC LIMIT 201`)
+        .bind(reportId).all();
+      return json({ ok: true, report_id: reportId,
+        truncated: (results || []).length > 200,
+        audit: (results || []).slice(0, 200) });
+    }
+    if (method === 'GET' && seg.length === 4 && seg[3] === 'audio') {
+      const rl = await rateLimit(env, me.id, 'admin_voice_audio', 60, 60);
+      if (rl) return rl;
+      const table = { room: 'chatroom_voice_messages',
+        dating: 'dating_voice_messages',
+        friend: 'friend_voice_messages' }[report.context];
+      const row = await env.DB.prepare(
+        `SELECT mime,data_base64,byte_size,duration_ms FROM ${table}
+          WHERE id=? AND deleted_at IS NULL`).bind(report.voice_id).first()
+        .catch(() => null);
+      if (!row) return fail(404, 'voice_not_found',
+        'Sprachnachricht nicht mehr vorhanden (gelöscht).');
+      const recheck = validateVoiceAudio({ mime: row.mime,
+        data_base64: row.data_base64, duration_ms: row.duration_ms });
+      if (recheck.error || recheck.audio.byte_size !== row.byte_size)
+        return fail(404, 'voice_not_found', 'Sprachnachricht nicht gefunden');
+      await auditVoiceReport(env, reportId, me.id, 'audio_access',
+        report.status, report.status);
+      const bin = atob(row.data_base64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return new Response(bytes, { status: 200, headers: {
+        'content-type': row.mime, 'content-length': String(bytes.length),
+        'cache-control': 'private, no-store',
+        'x-content-type-options': 'nosniff',
+        'content-security-policy': "default-src 'none'; sandbox",
+        'content-disposition': 'inline' } });
+    }
+    if (method === 'POST' && seg.length === 4 && seg[3] === 'action') {
+      const { body, error } = await readBody(request);
+      if (error) return error;
+      const action = ['dismiss', 'reviewing', 'actioned'].includes(body.action)
+        ? body.action : null;
+      if (!action) return fail(400, 'invalid_action', 'Ungültige Aktion.');
+      const newStatus = action === 'dismiss' ? 'dismissed' : action;
+      if (report.status === newStatus)
+        return json({ ok: true, duplicate: true, report_id: reportId, status: newStatus });
+      if (['actioned', 'dismissed'].includes(report.status) && newStatus !== 'reviewing')
+        return fail(409, 'report_already_closed',
+          'Diese Meldung ist schon abgeschlossen. Zum Ändern erst wieder in Prüfung nehmen.');
+      if (newStatus === 'reviewing' &&
+          !['open', 'reviewing'].includes(report.status)) {
+        const dupOpen = await env.DB.prepare(
+          `SELECT id FROM voice_reports WHERE id<>? AND reporter_id=?
+             AND context=? AND voice_id=? AND status IN ('open','reviewing')
+            LIMIT 1`).bind(reportId, report.reporter_id, report.context,
+            report.voice_id).first();
+        if (dupOpen) return fail(409, 'duplicate_open_report',
+          'Zu dieser Meldung liegt bereits eine neuere offene Meldung vor.');
+      }
+      const rl = await rateLimit(env, me.id, 'admin_report_action', 30, 60);
+      if (rl) return rl;
+      await env.DB.prepare(
+        `UPDATE voice_reports SET status=?,resolved_by=?,
+           resolved_at=CASE WHEN ?='reviewing' THEN NULL ELSE CURRENT_TIMESTAMP END
+          WHERE id=?`).bind(newStatus, me.id, newStatus, reportId).run();
+      if (report.central_report_id)
+        await env.DB.prepare(
+          `UPDATE reports SET status=?,resolved_by=?,
+             resolved_at=CASE WHEN ?='reviewing' THEN NULL ELSE CURRENT_TIMESTAMP END
+            WHERE id=?`).bind(newStatus, me.id, newStatus,
+            report.central_report_id).run().catch(() => {});
+      await auditVoiceReport(env, reportId, me.id, action,
+        report.status, newStatus);
+      return json({ ok: true, report_id: reportId, status: newStatus });
+    }
+    return fail(404, 'not_found', 'Route nicht gefunden');
+  }
+
   // ----- Blockliste (vor :id-Routen, 'blocks' ist keine Zahl) -----
   if (seg[0] === 'blocks') {
     if (method === 'GET' && seg.length === 1) {
@@ -2780,35 +3147,9 @@ export async function handleChatRooms(request, env, path) {
       const target = await env.DB.prepare(
         'SELECT id FROM users WHERE id=?').bind(targetId).first();
       if (!target) return fail(404, 'user_not_found', 'Nutzer nicht gefunden');
-      // Snapshot 72 (KI6): Block beendet Match/Follow wie /block, sonst
-      // belebt Entblocken beides wieder. Tabellen koennen fehlen -> try.
-      const a = Math.min(me.id, targetId), b = Math.max(me.id, targetId);
-      // Snapshot 78 (3255): Aufräumen je Tabelle best-effort –
-      // fehlte in einer Alt-DB eine Tabelle (z. B. video_likes),
-      // kippte das ganze Batch und nur der Block blieb; Match/
-      // Follow überlebten und kamen beim Entblocken zurück.
-      const r = await env.DB.prepare('INSERT OR IGNORE INTO blocks (blocker_id,blocked_id) VALUES (?,?)')
-        .bind(me.id, targetId).run();
-      for (const [sql, binds] of [
-        ['UPDATE matches SET unmatched_at=CURRENT_TIMESTAMP,unmatched_by=? WHERE user_a_id=? AND user_b_id=? AND unmatched_at IS NULL', [me.id, a, b]],
-        ['DELETE FROM follows WHERE (follower_id=? AND following_id=?) OR (follower_id=? AND following_id=?)', [me.id, targetId, targetId, me.id]],
-        ['DELETE FROM follow_requests WHERE (requester_id=? AND target_id=?) OR (requester_id=? AND target_id=?)', [me.id, targetId, targetId, me.id]],
-        ['DELETE FROM video_likes WHERE (user_id=? AND video_id IN (SELECT id FROM videos WHERE user_id=?)) OR (user_id=? AND video_id IN (SELECT id FROM videos WHERE user_id=?))', [me.id, targetId, targetId, me.id]],
-        // Snapshot 79 (3353): Auch Swipes, Raum-Einladungen und
-        // Beitrittsanfragen (an Räume des jeweils anderen) enden
-        // mit dem Block – sonst lebten sie nach dem Entblocken
-        // wieder auf (alte Einladung annehmbar, Like zählt weiter).
-        ['DELETE FROM swipes WHERE (from_user_id=? AND to_user_id=?) OR (from_user_id=? AND to_user_id=?)', [me.id, targetId, targetId, me.id]],
-        ['DELETE FROM chat_room_invites WHERE (user_id=? AND invited_by=?) OR (user_id=? AND invited_by=?)', [me.id, targetId, targetId, me.id]],
-        [`DELETE FROM chat_room_join_requests WHERE (user_id=? AND room_id IN (SELECT id FROM chat_rooms WHERE creator_id=?))
-            OR (user_id=? AND room_id IN (SELECT id FROM chat_rooms WHERE creator_id=?))`,
-          [me.id, targetId, targetId, me.id]],
-      ]) {
-        try { await env.DB.prepare(sql).bind(...binds).run(); }
-        catch (e) { /* Tabelle fehlt in Alt-DB */ }
-      }
+      const inserted = await blockUser(env, me.id, targetId);
       return json({ ok: true, blocked_user_id: targetId,
-                    duplicate: !(r.meta && r.meta.changes) });
+                    duplicate: !inserted });
     }
     if (method === 'DELETE' && seg.length === 2) {
       const targetId = posInt(seg[1]);
@@ -3041,6 +3382,11 @@ export async function handleChatRooms(request, env, path) {
       await blockedEither(env, me.id, room.creator_id))
     return fail(403, 'blocked',
       'Zwischen dir und dem Ersteller besteht eine Blockierung. Dieser private Raum ist für dich geschlossen.');
+
+  if (method === 'POST' && seg.length === 2 &&
+      ['comments', 'comment', 'text'].includes(action))
+    return fail(400, 'voice_only',
+      'Hier geht nur Sprachnachricht. Text/Kommentar wurde nicht gesendet.');
 
   // ----- Beitreten / Verlassen -----
   if (method === 'POST' && action === 'join' && seg.length === 2) {
@@ -3985,6 +4331,38 @@ export async function handleChatRooms(request, env, path) {
     if (detailsRaw !== null && textLen(detailsRaw) > 500)
       return fail(400, 'invalid_details', 'Ergänzung: maximal 500 Zeichen.');
     const details = detailsRaw || null;
+    if (body.voice_id !== undefined && body.voice_id !== null) {
+      const voiceId = posInt(body.voice_id);
+      if (!voiceId) return fail(400, 'invalid_voice', 'Ungültige Sprachnachricht.');
+      const vrow = await env.DB.prepare(
+        `SELECT sender_id FROM chatroom_voice_messages
+          WHERE id=? AND room_id=? AND deleted_at IS NULL`)
+        .bind(voiceId, roomId).first();
+      if (!vrow || vrow.sender_id === me.id)
+        return fail(404, 'voice_not_found', 'Sprachnachricht nicht gefunden');
+      // reportVoice liest Body/Rate-Limit selbst - hier schon
+      // verbraucht; daher direkt ueber denselben Kern ohne Re-Read:
+      const details2 = details ? redactCoordinatesText(details) : null;
+      const rr = await env.DB.prepare(
+        `INSERT OR IGNORE INTO voice_reports
+           (reporter_id,reported_user_id,context,voice_id,room_id,reason,details)
+         VALUES (?,?, 'room', ?,?,?,?)`)
+        .bind(me.id, vrow.sender_id, voiceId, roomId, reason, details2).run();
+      const ins = !!(rr.meta && rr.meta.changes);
+      if (ins) await auditVoiceReport(env, rr.meta.last_row_id, me.id,
+        'created', null, 'open');
+      let blockedSender = false;
+      if (body.block === true) {
+        blockedSender = await blockUser(env, me.id, vrow.sender_id);
+        if (ins) await auditVoiceReport(env, rr.meta.last_row_id, me.id,
+          'blocked_sender', null, null);
+      }
+      return json({ ok: true, reported: true, duplicate: !ins,
+        report_id: ins ? rr.meta.last_row_id : null, admin_queue: true,
+        blocked_sender: body.block === true,
+        block_duplicate: body.block === true && !blockedSender },
+        ins ? 201 : 200);
+    }
     let messageId = null, reportedId = null;
     if (body.message_id !== undefined && body.message_id !== null) {
       messageId = posInt(body.message_id);

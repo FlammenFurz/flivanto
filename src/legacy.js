@@ -1,4 +1,14 @@
 // Legacy Live/Freunde/Posteingang/Dating API, übernommen aus der bisherigen Flivanto-API.
+// Snapshot 92 (KI9, 4681-4690): Admin-Entbannung (update-user
+// is_banned=false) loescht jetzt auch suspended_until/
+// suspension_kind/ban_reason - vorher meldete sie Erfolg, die
+// Strike-/Permanent-Sperre blieb aber aktiv (Fake-Erfolg).
+// Alte Spielstaende bereinigt (beendete Live-Spiele >30 Tage,
+// Lobby/Aktiv >7 Tage ohne Update), abgelaufene Abo-payment_token
+// (Claim-Geheimnis) genullt. Audit: keine toten Funktionen/
+// Doppel-Definitionen, keine Fake-Erfolge/Secrets gefunden;
+// Admin-Modus AUS sperrt Admin-/Moderations-Routen (requireAdmin/
+// requireModerator), Wallet nie gesenkt.
 // Snapshot 91 (KI10, 4591-4600): Gesamt-Audit - Wallet-Floor wie
 // app.js (Snapshot 90) auch bei NULL/Text-Altbestand nur MAX-
 // anhebend repariert statt MAX(NULL/Text,Floor)=NULL/Text unter
@@ -3034,6 +3044,15 @@ async function ensureLiveTables(env){
  const bc=await env.DB.prepare('PRAGMA table_info(live_messages)').all().catch(()=>({results:[]}));if((bc.results||[]).length&&!(bc.results||[]).some(c=>c.name==='bubble_design'))await env.DB.prepare('ALTER TABLE live_messages ADD COLUMN bubble_design TEXT').run().catch(()=>{});
  if((bc.results||[]).length&&!(bc.results||[]).some(c=>c.name==='voice_id'))await env.DB.prepare('ALTER TABLE live_messages ADD COLUMN voice_id INTEGER').run().catch(()=>{});
  if((bc.results||[]).length&&!(bc.results||[]).some(c=>c.name==='voice_duration_ms'))await env.DB.prepare('ALTER TABLE live_messages ADD COLUMN voice_duration_ms INTEGER').run().catch(()=>{});
+ // Snapshot 92: alte Spielstaende/Claim-Geheimnisse nicht ewig
+ // liegen lassen. Beendetes Spiel bleibt 30 Tage sichtbar
+ // (Gewinner/Revanche), verwaiste Lobby/Aktiv nach 7 Tagen weg,
+ // abgelaufenes Abo-payment_token wird genullt (kein Geheimnis
+ // im Altbestand; laufendes Abo behaelt seinen Token).
+ try{
+  await env.DB.prepare("DELETE FROM live_games WHERE (status='ended' AND (updated_at IS NULL OR updated_at<datetime('now','-30 days'))) OR (status IN ('lobby','active') AND updated_at<datetime('now','-7 days'))").run();
+  await env.DB.prepare("UPDATE live_memberships SET payment_token=NULL WHERE payment_token IS NOT NULL AND expires_at IS NOT NULL AND expires_at<=datetime('now')").run();
+ }catch(e){/* Aufraeumen darf Live nicht blockieren */}
  liveTablesReady=true;
 }
 function liveIceServers(env){
@@ -6764,6 +6783,12 @@ async function handleApiRequest(context){
       const stmts=[env.DB.prepare('UPDATE users SET display_name=COALESCE(?,display_name),role=?,is_admin=?,is_banned=COALESCE(?,is_banned) WHERE id=?')
         .bind(displayName,nextRole,nextRank>=2?1:0,isBanned,targetId)];
       if(isBanned===1){stmts.push(env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(targetId));stmts.push(...await revokeAccountArtifacts(env,targetId,false))}
+      // Snapshot 92: Entbannung muss die Sperre echt aufheben -
+      // sonst blieb suspended_until/suspension_kind aktiv und das
+      // Konto war trotz ok:true weiter gesperrt (Fake-Erfolg).
+      // Nur Haupt-Admin/Superadmin kommt hierher (requireAdmin),
+      // permanente Sperre hebt damit nur Superadmin auf.
+      if(isBanned===0){await ensureModeration(env);stmts.push(env.DB.prepare('UPDATE users SET suspended_until=NULL,suspension_kind=NULL,ban_reason=NULL WHERE id=?').bind(targetId))}
       await env.DB.batch(stmts);
       await audit('update-user',targetId,{from_role:targetRole,to_role:nextRole,is_banned:isBanned,display_name_changed:!!displayName});
       return json({ok:true,user:{id:targetId,username:target.username,role:nextRole,is_admin:nextRank>=2,is_banned:isBanned===null?!!target.is_banned:!!isBanned}});

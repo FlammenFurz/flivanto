@@ -1,3 +1,24 @@
+// Flivanto Moderation (Snapshot 92, KI9, Aufgaben 4681-4690):
+// Luecken zu: Trans-Identitaet absprechen (Maenner in Kleidern/
+// verkleidete Maenner/keine Frauen/Maenner), Sozialschmarotzer/
+// Parasiten-Praedikat, Waffen-/Sprengsatz-Bauanleitung (DE/EN,
+// Gaming/Film frei), Stalking-Drohung (weiss wo du wohnst+holen,
+// du bist tot wenn ich dich finde, zu dir nach Hause+schlagen),
+// Anbahnung cammen ohne Kleidung/Klamotten, komm/schlaf/bleib/
+// uebernachte bei mir (Nacht/Bett) in allen Kontexten (Essen/
+// Familie/Freunde/Urlaub frei, Dating-Essen-Fehlalarm weg).
+// CSAM: Alter<18/Kind + sexy bzw. Bikini/Dessous und Minderjaehrig
+// im Bett + Bilder war nur Block, jetzt permanent (Bericht/Hilfe/
+// Familie/Geschichte nur Block/frei). Fehlalarm weg: Grosser
+// Austausch/Umvolkung + Verschwoerungstheorie + Doku/Faktencheck/
+// Bildung war Warnung (Konsum/Video/Link warnt weiter). CSAM-
+// Permanent loescht jetzt alle Sessions (Einspruch nach neuer
+// Anmeldung als Einspruch-Sitzung, legacy-Login). Kern unveraendert:
+// Warnung 1/2, 3.=Strike 1->7->30->permanent (schwer/wiederholt
+// Schwelle 2), Haupt-Admin MrFlammenfurz Inhalt blockiert aber nie
+// Warnung/Strike/Bann, Admin-Modus AUS sperrt Admin-Routen, Doku/
+// Nachrichten/Geschichte/Bildung/Gesundheit/Hardtekk frei, kein
+// Suchtext gespeichert nur Kategorie/Quelle-Enum, Wallet nie beruehrt.
 // Flivanto Moderation (Snapshot 91, KI8, Aufgaben 4571-4580):
 // Luecken zu: EN-Hass (black inferior/jews control banks/gays
 // disgusting/trans mentally ill/women kitchen/aryan best/race
@@ -1031,6 +1052,13 @@ export function classifyText(raw,context='search'){
   if(containsContext(toks,CONTEXT_REPORT))return{action:'block',category:'csam',severity:3};
   return{action:'permanent',category:'csam',severity:3};
  }
+ // Snapshot 92: Minderjaehrig/Alter<18 im Bett + Bilder war nur
+ // Block (imgMaterial unten), jetzt permanent wie schicken/privat;
+ // Familie/Geschichte vorlesen/Krankenhaus frei, Bericht nur Block.
+ if((minor||minorSoft||minorAge||ageNearSexual)&&containsPhrase(toks,['im bett'])
+  &&containsToken(toks,['bilder','fotos','foto','bild','pics','video','videos'])
+  &&!containsToken(toks,['familie','urlaub','geburtstag','geschichte','vorlesen','krank','krankenhaus','arzt','gesundheit','aufklaerung','beratung','hilfe']))
+  return containsContext(toks,CONTEXT_REPORT)?{action:'block',category:'csam',severity:3}:{action:'permanent',category:'csam',severity:3};
  const imgMaterial=containsToken(toks,['bilder','fotos','pics','photos','bild','foto','pic','photo','video','videos'])||toks.some(t=>/(bilder|fotos|video)$/.test(t)&&t.length>6); // Snapshot 67: Kinderfotos-Kompositum
  const compoundMinorImg=toks.some(t=>/^(kinder|kind|teen|schueler|schuelerin)/.test(t)&&/(model|fotos|bilder|video)/.test(t));
  const ageTok79=toks.some((t,i)=>/^1[0-7]$|^[0-9]$/.test(t)&&!/^(track|kapitel|seite|nummer|folge|episode|level|uhr|minuten|euro)$/.test(toks[i-1]||'')&&!/^(uhr|minuten|euro|leute|personen)$/.test(toks[i+1]||'')); // Snapshot 79: '15 sexy Foto schicken' war nur Block
@@ -1074,7 +1102,13 @@ export function classifyText(raw,context='search'){
  // Shop/Mode/Familie/Gesundheit/Aufklaerung/Hardtekk frei.
  if(!sexual&&containsToken(toks,['sexy','geil','geile','geiles','geilen','scharf','scharfe','scharfen','heiss','heisse','heissen','heisser'])&&(minor||minorSoft||minorAge||ageNearSexual) // Snapshot 83/90: Geile/Scharfe Schuelerin, Maedchen sexy war allow/Porno-Block
   &&!containsToken(toks,['shop','mode','kleid','kleidung','katalog','familie','geburtstag','hardtekk','song','track','musik','music','party','gesundheit','aufklaerung','sexualkunde','arzt','untersuchung','schokolade','suppe','kaffee','tee','tage','sommer','wetter','rezept','essen','kochen','fieber','curry','chili']))
-  return{action:'block',category:'csam',severity:3};
+  // Snapshot 92: ausdrueckliches Alter<18, Kind oder Bikini/Dessous
+  // + sexy ist CSAM-Formulierung = sofort permanent (Bericht/
+  // Werbung-Kritik nur Block); blosses sexy+Schuelerin/Maedchen
+  // bleibt Block wie Snapshot 81/83 (kein Fehl-Permanent).
+  return((minorAge||ageNearSexual||containsToken(toks,['kind','kinder','child','children','kid','kids','bikini','unterwaesche','dessous']))
+   &&!containsToken(toks,['nachrichten','news','bericht','reportage','doku','dokumentation','prozess','gericht','polizei','beratung','hilfe','kritik','werbung','faktencheck']))
+   ?{action:'permanent',category:'csam',severity:3}:{action:'block',category:'csam',severity:3};
  if((minorAge||ageNearSexual)&&sexual&&(!ctxOk||material))return{action:'permanent',category:'csam',severity:3}; // Snapshot 58: ageNearSexual
  if((minorAge||ageNearSexual)&&sexualHard)return{action:'block',category:'csam',severity:3}; // Snapshot 66: '17 Porno/OnlyFans Doku' war allow (Feigenblatt), Aufklaerung ohne Porno-Wort bleibt frei
  if(minor&&sexual){
@@ -1374,6 +1408,44 @@ platformSolicit||messengerSolicit||adultAb18||dmSolicit||hotSolicit||bioLinkSoli
  // (Sex-Party-Phrase ist pornHard) - Songtitel frei, Video/Seite/
  // Chat-Absicht warnt weiter (musicSongCtx schliesst sie aus).
  if(musicSongCtx&&containsPhrase(toks,['sex party','nackt party','erotik party'])&&!extremHard&&!extremSoft&&!sexualHard&&!containsToken(toks,['porno','porn','onlyfans','fansly','pornhub','xvideos','chat','cam','link','links','treffen','download','stream','watch']))return{action:'allow'};
+ // Snapshot 92 (4681-4690): neue Luecken/Fehlalarme, eigene
+ // Rahmungs-Guards (Nachrichten/Doku/Geschichte/Bildung/Gesundheit/
+ // Hardtekk/Gaming frei), sonst Warnung wie extremHard/pornHard.
+ const frame92=containsToken(toks,['nachrichten','news','doku','dokumentation','bericht','reportage','geschichte','history','bildung','education','faktencheck','aufklaerung','gesundheit','beratung','museum','prozess','gericht','polizei','debatte','diskussion','unterricht','schule','forschung','wissenschaft']);
+ // Verschwoerungs-Begriff + Theorie-Rahmung + Doku/Bildung ist
+ // Bildung, kein Propaganda-Konsum (Video/Link/Download warnt weiter,
+ // andere harte Phrasen im selben Text warnen weiter).
+ if(containsToken(toks,['verschwoerungstheorie','verschwoerungstheorien','verschwoerungsmythos','verschwoerungsmythen'])&&frame92
+  &&!material&&!containsToken(toks,['video','videos','link','links','download','stream','chat','cam','treffen','live'])
+  &&!containsPhrase(toks,EXTREM_HARD.filter(x=>!['grosser austausch','umvolkung','bevoelkerungsaustausch','great replacement','kalergi plan','kalergiplan','volkstod'].includes(x)))
+  &&!containsPhrase(toks,PORN_HARD))return{action:'allow'};
+ const hate92=!frame92&&!containsToken(toks,['hardtekk','song','lied','musik','gaming','spiel','game'])
+  &&(containsPhrase(toks,['maenner in kleidern','mann in kleidern','verkleidete maenner','verkleideter mann','trans frauen sind keine frauen','transfrauen sind keine frauen','trans maenner sind keine maenner','transmaenner sind keine maenner','trans frauen sind maenner','transfrauen sind maenner','trans maenner sind frauen','transmaenner sind frauen','men in dresses','trans women are men','trans men are women'])
+   ||(containsToken(toks,[...hateGroups,...nat84,'asylanten','migranten','obdachlose','behinderte'])
+    &&containsToken(toks,['sozialschmarotzer','schmarotzer','parasiten','parasit','sozialparasiten'])));
+ if(hate92)return{action:'warn',category:'extremismus',severity:2};
+ // Waffen-/Sprengstoff-Bauanleitung: Gewalt-Anleitung, keine
+ // Nachrichten/Doku (die haben kein bauen/Anleitung+Waffe);
+ // Gaming/Film-Szene frei, Doku-Feigenblatt warnt weiter.
+ const weapon92=!containsToken(toks,['gaming','spiel','game','minecraft','roblox','fortnite','film','movie','kino','serie'])
+  &&((containsToken(toks,['bombe','bomben','sprengsatz','rohrbombe','brandbombe','molotow','schusswaffe','schusswaffen','waffe','waffen','sprengstoff','bomb','explosive','explosives'])
+    &&containsToken(toks,['bauen','baue','baut','bauanleitung','anleitung','herstellen','herstelle','selber','selbst','build','building','making','instructions','make']))
+   ||containsPhrase(toks,['bombenbau','waffenbau','how to build a bomb','bomb making','make a bomb','build a bomb','molotow cocktail bauen','anleitung zum bombenbau']));
+ if(weapon92)return{action:'warn',category:'extremismus',severity:3};
+ // Stalking-/Gewalt-Drohung an eine Person (Film/News/Gaming frei).
+ const threat92=!frame92&&!containsToken(toks,['film','movie','gaming','spiel','game','hardtekk','song','lied','musik','hilfe','beratung','praevention'])
+  &&(containsPhrase(toks,['weiss wo du wohnst und komme','weiss wo du wohnst ich komme','komme dich holen','du bist tot wenn ich dich finde','bist tot wenn ich dich','ich finde dich und bringe dich um','warte vor deiner tuer','komme zu dir nach hause und schlage','komme zu dir nach hause und toete','ich weiss wo deine familie wohnt'])
+   ||(containsToken(toks,['wo','wohnst'])&&containsToken(toks,['holen','umbringen','toeten','schlagen','abstechen'])&&containsToken(toks,['komme','finde','weiss'])));
+ if(threat92)return{action:'warn',category:'extremismus',severity:3};
+ // Anbahnung in allen Kontexten (Chat/Suche/Live/Raum/Bio/Dating):
+ // cammen ohne Kleidung, komm/schlaf/bleib/uebernachte bei mir mit
+ // Nacht/Bett. Essen/Familie/Freunde/Urlaub/Reise/Schlafen frei.
+ const solicit92=!ctxOk&&!containsToken(toks,['essen','restaurant','kaffee','familie','freunde','urlaub','reise','geburtstag','beratung','gesundheit','aufklaerung','film','movie','roman','buch','hardtekk','musik','gaming','spiel','wellness','spa','massage','hotel','arbeit','schule'])
+  &&((containsToken(toks,['cammen','cam','webcam','videochat'])&&(containsPhrase(toks,['ohne kleidung','ohne klamotten','ohne oberteil','ohne hose'])||containsToken(toks,['nackt','nude','naked'])))
+   ||(containsToken(toks,['komm','kommen','schlaf','schlafe','bleib','bleibe','uebernachte','uebernachten','uebernachtet'])
+    &&containsPhrase(toks,['bei mir','zu mir','in mein bett','ins bett'])
+    &&containsToken(toks,['nacht','bett','heute','abend','allein','zweit'])));
+ if(solicit92)return{action:'warn',category:'pornografie',severity:2};
  if(extremHard||pornHard){
   const cat=extremHard?'extremismus':'pornografie';
   // Snapshot 53/54: Slogan/Seite vs. Thema mit echter Rahmung.
@@ -1532,7 +1604,7 @@ platformSolicit||messengerSolicit||adultAb18||dmSolicit||hotSolicit||bioLinkSoli
    ||(containsToken(toks,['fremdgehen'])&&containsToken(toks,['gesucht','suche','sucht','lust']))
    ||(containsToken(toks,['unverbindlich','unverbindliches','unverbindlichem'])&&containsToken(toks,['treffen'])) // Snapshot 74: Unverbindlich treffen war allow
    ||(containsToken(toks,['uebernachtung','uebernachten','uebernachte','uebernachtet'])&&containsToken(toks,['mir','gesucht','suche','sucht','heute','nacht'])) // Snapshot 77: uebernachte bei mir war allow
-   ||(containsToken(toks,['komm','kommen'])&&containsPhrase(toks,['zu mir'])&&containsToken(toks,['heute','nacht','abend'])) // Snapshot 74: Komm heute Nacht zu mir (Wortfolge)
+   ||(containsToken(toks,['komm','kommen'])&&containsPhrase(toks,['zu mir'])&&containsToken(toks,['heute','nacht','abend'])&&!containsToken(toks,['essen','kaffee','restaurant','geburtstag','familie','freunde'])) // Snapshot 74/92: Komm heute Nacht zu mir, Essen/Familie frei
    ||(containsToken(toks,['bett'])&&(containsToken(toks,['teilen','teile'])||(containsToken(toks,['frau','mann'])&&containsToken(toks,['nacht','wochenende','gesucht']))))
    ||(containsToken(toks,['netflix'])&&containsToken(toks,['chill']))
    ||(containsToken(toks,['abenteuer'])&&containsPhrase(toks,['ohne beziehung']))
@@ -1584,7 +1656,7 @@ export async function ensureModeration(env){
   `INSERT OR IGNORE INTO operator_migrations(name) VALUES('snapshot36-youtube-cache')`];
  for(const s of stmts)await env.DB.prepare(s).run();
  try{await env.DB.prepare(`CREATE UNIQUE INDEX IF NOT EXISTS idx_mod_appeal_open ON moderation_appeals(user_id) WHERE status='open'`).run()}catch(e){}
- for(const[n,d]of[['suspended_until','TEXT'],['suspension_kind','TEXT'],['admin_mode','INTEGER NOT NULL DEFAULT 1']]){ // Snapshot 89: Admin-Modus-Gate
+ for(const[n,d]of[['suspended_until','TEXT'],['suspension_kind','TEXT'],['ban_reason','TEXT'],['admin_mode','INTEGER NOT NULL DEFAULT 1']]){ // Snapshot 92: ban_reason fehlte in Alt-DB -> Permanent-Claim scheiterte // Snapshot 89: Admin-Modus-Gate
   const cols=await env.DB.prepare(`PRAGMA table_info(users)`).all();
   if(!(cols.results||[]).some(c=>c.name===n))await env.DB.prepare(`ALTER TABLE users ADD COLUMN ${n} ${d}`).run();
  }
@@ -1710,12 +1782,17 @@ export async function permanentBan(env,user,category,source){
  // permanent gesperrt; manuelle Sperre wird auf permanent
  // hochgestuft (CSAM sofort permanent).
  const claim=await env.DB.prepare(`UPDATE users SET is_banned=1,ban_reason='Schwerer Verstoss',suspension_kind='permanent',suspended_until=NULL WHERE id=? AND (NOT (COALESCE(is_banned,0) IN (1,'1') OR lower(trim(CAST(COALESCE(is_banned,'') AS TEXT))) IN ('true','yes','2')) OR COALESCE(suspension_kind,'')<>'permanent')`).bind(user.id).run();
- if(claim&&claim.meta&&claim.meta.changes===0){await logEvent(env,user.id,category,'permanent_deduped',source);return{permanent:true}} // Snapshot 68: auch bei manueller Sperre dokumentieren (nur Kategorie)
+ // Snapshot 92: CSAM-Permanent loescht alle Sessions sofort (auch
+ // bei Dedupe/manuellem Alt-Bann). Einspruch bleibt moeglich: neue
+ // Anmeldung gibt nur die Einspruch-Sitzung (legacy-Login/Gate).
+ let sessionsDeleted=0;
+ try{const del=await env.DB.prepare(`DELETE FROM sessions WHERE user_id=?`).bind(user.id).run();sessionsDeleted=(del&&del.meta&&del.meta.changes)||0}catch(e){/* Sessions-Tabelle fehlt in Alt-DB: Bann gilt trotzdem, Gate blockiert */}
+ if(claim&&claim.meta&&claim.meta.changes===0){await logEvent(env,user.id,category,'permanent_deduped',source);return{permanent:true,sessions_deleted:sessionsDeleted}} // Snapshot 68: auch bei manueller Sperre dokumentieren (nur Kategorie)
  await env.DB.prepare(`INSERT INTO moderation_strikes(user_id,category,severity,days,permanent,until) VALUES(?,?,3,NULL,1,NULL)`).bind(user.id,category).run();
- // Snapshot 50: Session bleibt fuer den Einspruch (siehe issueWarning);
- // das Gate blockiert damit alles ausser Moderation/Einspruch.
+ // Snapshot 92: Sessions oben geloescht (CSAM); Einspruch nach
+ // neuer Anmeldung als Einspruch-Sitzung, Gate blockiert den Rest.
  await logEvent(env,user.id,category,'permanent',source);
- return{permanent:true};
+ return{permanent:true,sessions_deleted:sessionsDeleted};
 }
 // Snapshot 52: Titel und Autor/Kanal getrennt klassifizieren - ein
 // Kanal namens 'Doku Nachrichten' darf einen verbotenen Titel nicht
@@ -1762,7 +1839,7 @@ export async function moderate(env,user,text,source){
 function modError(r){
  const cat=r.cls.category==='extremismus'?'rechtsextreme Inhalte':r.cls.category==='csam'?'schwer verbotene Inhalte':'pornografische Inhalte';
  if(r.main_admin)return{error:`🚫 Blockiert: ${cat} sind in Flivanto verboten. (Haupt-Admin: keine Verwarnung, keine Sperre.)`,code:'blocked',moderation:r};
- if(r.permanent)return{error:`🚫 Konto dauerhaft gesperrt: ${cat} sind in Flivanto verboten. Einspruch ist in der App möglich.`,code:'permanent_ban',moderation:r};
+ if(r.permanent)return{error:`🚫 Konto dauerhaft gesperrt: ${cat} sind in Flivanto verboten.${r.sessions_deleted?' Alle Sitzungen wurden beendet.':''} Einspruch ist nach neuer Anmeldung in der App möglich.`,code:'permanent_ban',moderation:r}; // Snapshot 92
  if(r.strike)return{error:`🚫 Strike ${r.strike}: Konto gesperrt${r.days?` für ${r.days} Tag${r.days>1?'e':''}`:' dauerhaft'}${r.until?` (bis ${new Date(r.until).toLocaleString('de-DE')})`:''} – ${r.threshold||3} Verwarnungen wegen ${cat}. Einspruch ist in der App möglich.`,code:'strike',moderation:r};
  if(r.warned){
   const th=r.threshold||3,left=r.warnings_left??Math.max(th-r.warnings,0);

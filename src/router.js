@@ -1,4 +1,10 @@
 // Router: neue Konto-API + übernommene Live/Freunde/Posteingang/Dating-Routen.
+// Snapshot 92 / KI7 (4661-4670): DB-Textvarianten (Rang/Flags/
+// admin_mode 'off') in der DB normalisieren, Haupt-Admin-Wallet-
+// Floor nur MAX, Kern-Schema-Probe (fehlend = ehrlich 503 statt
+// 500), Koordinaten-Scrubber auch CamelCase/Token-Schluessel,
+// Paare mit Leerzeichen und beschriftete Einzelwerte, allgemeiner
+// Standort auch unter me/profile/users/location nur Dating.
 // Snapshot 91 / KI10 (4591-4600): Gesamt-Audit - Upload ehrlich
 // 503 upload_disabled auch ohne DB (vor der DB-Pruefung, sonst
 // generisch temporarily_unavailable). Geprueft: 8 Spiele, 71
@@ -83,7 +89,11 @@ async function ensureCompatOnce(env){
    `CREATE UNIQUE INDEX IF NOT EXISTS idx_comment_voice_client ON comment_voice_messages(user_id,client_msg_id) WHERE client_msg_id IS NOT NULL`,
    // Snapshot 90: Block-Tabelle fuer Dating-/Chat-Gates auch auf
    // Alt-DBs (sonst 503 statt echtem Block).
-   `CREATE TABLE IF NOT EXISTS blocks(blocker_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,blocked_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(blocker_id,blocked_id),CHECK(blocker_id<>blocked_id))`];
+   `CREATE TABLE IF NOT EXISTS blocks(blocker_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,blocked_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(blocker_id,blocked_id),CHECK(blocker_id<>blocked_id))`,
+   // 92/4669: Wallet/Sessions fehlten im Compat - Registrierung/
+   // Login scheiterten dann mit 500 statt zu laufen/ehrlich 503.
+   `CREATE TABLE IF NOT EXISTS wallets(user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,coins INTEGER NOT NULL DEFAULT 0 CHECK(coins>=0),diamonds REAL NOT NULL DEFAULT 0 CHECK(diamonds>=0),updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
+   `CREATE TABLE IF NOT EXISTS sessions(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,token_hash TEXT NOT NULL UNIQUE,expires_at TEXT NOT NULL,user_agent TEXT NOT NULL DEFAULT '',last_seen_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`];
   // Snapshot 86: Einzelnes DDL (z.B. Index bei Alt-Duplikaten oder
   // parallele Isolates) darf nicht die ganze App als 'Datenbank
   // nicht erreichbar' melden, wenn Health/DB ok ist (Hats-Screenshot).
@@ -108,24 +118,58 @@ async function ensureCompatOnce(env){
     ['profiles','dating_visible','INTEGER NOT NULL DEFAULT 0'],
     ['profiles','dating_suspended','INTEGER NOT NULL DEFAULT 0'],
     ['profiles','coarse_lat','REAL'],['profiles','coarse_lon','REAL'],
-    ['profiles','location_updated_at','TEXT']]) { try{await addColumn(env,t,n,d)}catch(e){} }
+    ['profiles','location_updated_at','TEXT'],
+    ['wallets','updated_at',"TEXT NOT NULL DEFAULT (datetime('now'))"]]) { try{await addColumn(env,t,n,d)}catch(e){} }
+  // 92/4661: Alt-Text in der DB einmal normalisieren, damit ALLE
+  // Backends denselben Stand lesen (admin_mode 'off' war in
+  // Legacy/Moderation sonst AN, Rolle ' Admin ' nirgends Admin).
+  // Nur Schreibweisen angleichen, nie Rang/Modus inhaltlich drehen.
+  for(const sql of [
+   `UPDATE users SET role=lower(trim(role)) WHERE role IS NOT NULL AND role<>lower(trim(role)) AND lower(trim(role)) IN ('user','moderator','admin','superadmin')`,
+   `UPDATE users SET is_admin=CASE WHEN lower(trim(CAST(is_admin AS TEXT))) IN ('1','true') THEN 1 ELSE 0 END WHERE typeof(is_admin)<>'integer' OR is_admin NOT IN (0,1)`,
+   `UPDATE users SET is_main_admin=CASE WHEN lower(trim(CAST(is_main_admin AS TEXT))) IN ('1','true') THEN 1 ELSE 0 END WHERE typeof(is_main_admin)<>'integer' OR is_main_admin NOT IN (0,1)`,
+   `UPDATE users SET is_banned=CASE WHEN lower(trim(CAST(is_banned AS TEXT))) IN ('1','true') THEN 1 ELSE 0 END WHERE typeof(is_banned)<>'integer' OR is_banned NOT IN (0,1)`,
+   `UPDATE users SET admin_mode=CASE WHEN lower(trim(CAST(admin_mode AS TEXT))) IN ('0','0.0','false','off','aus','no','nein') THEN 0 WHEN lower(trim(CAST(admin_mode AS TEXT))) IN ('1','true','on','an','yes','ja') THEN 1 ELSE admin_mode END WHERE typeof(admin_mode)<>'integer' OR admin_mode NOT IN (0,1)`,
+   // 92/4666: Haupt-Admin-Floor nur MAX-anhebend, nie senkend.
+   `UPDATE wallets SET coins=MAX(CASE WHEN typeof(coins) IN ('integer','real') THEN coins ELSE COALESCE(CAST(coins AS INTEGER),0) END,6711409396),diamonds=MAX(CASE WHEN typeof(diamonds) IN ('integer','real') THEN diamonds ELSE COALESCE(CAST(diamonds AS INTEGER),0) END,55500000000),updated_at=datetime('now') WHERE user_id IN (SELECT id FROM users WHERE lower(trim(username))='mrflammenfurz' AND (is_main_admin=1 OR is_admin=1 OR role IN ('admin','superadmin'))) AND (typeof(coins) NOT IN ('integer','real') OR coins<6711409396 OR typeof(diamonds) NOT IN ('integer','real') OR diamonds<55500000000)`,
+  ]){try{await env.DB.prepare(sql).run()}catch(e){console.error('router compat normalize',e&&e.message)}}
   // Snapshot 86: Echte DB-Probe - nur wenn sie scheitert, ist die
   // Datenbank wirklich nicht erreichbar (ehrlich 503 oben).
   await env.DB.prepare('SELECT 1 AS ok').first();
+  // 92/4669: Kern-Schema wirklich proben - fehlende users-Tabelle/
+  // Spalten endeten sonst je Handler mit 500 statt ehrlich 503.
+  // Gesunde DB bleibt unveraendert ok (kein falscher DB-Fehler).
+  await env.DB.prepare('SELECT id,username,email,password_hash,birthdate,email_verified_at,role,is_admin,is_main_admin,admin_mode FROM users LIMIT 0').first();
+  await env.DB.prepare('SELECT id,user_id,token_hash,expires_at FROM sessions LIMIT 0').first();
+  await env.DB.prepare('SELECT user_id,coins,diamonds FROM wallets LIMIT 0').first();
+  await env.DB.prepare('SELECT user_id,account_visibility,show_city,show_distance FROM profiles LIMIT 0').first();
 }
 // Snapshot 90 (4475): Koordinaten nie in Antworten - explizite
 // Schluessel rekursiv raus, Koordinatenpaare in Texten redigiert
 // (Stadt/grobe Entfernung bleiben). Exportiert fuer Mock-Tests.
 const COORD_KEYS=new Set(['latitude','longitude','lat','lon','lng','latlng','lat_lon','coarse_lat','coarse_lon','exact_lat','exact_lon','exact_latitude','exact_longitude','gps_lat','gps_lon','gps_latitude','gps_longitude','coords','coordinates']); // 91: latlng/lat_lon ergaenzt
-const COORD_PAIR=/-?\d{1,3}[.,]\d{2,}\s*[,;/]\s*-?\d{1,3}[.,]\d{2,}/g;
+// 92/4670: Token-Schluessel (center_lat, exactLatitude, gps,
+// geolocation) statt nur exakter Namen; 'platform'/'relation'
+// bleiben (Token, kein Teilstring). Paare auch mit Leerzeichen,
+// beschriftete Einzelwerte (lat: 52.52) ebenfalls raus.
+const COORD_TOKENS=new Set(['lat','latitude','lon','lng','longitude','coords','coordinate','coordinates','gps','geolocation','latlng']);
+const isCoordKey=(k)=>COORD_KEYS.has(k.toLowerCase())
+  ||k.replace(/([a-z0-9])([A-Z])/g,'$1_$2').toLowerCase().split(/[^a-z0-9]+/)
+    .some(t=>COORD_TOKENS.has(t));
+const isCoordArray=(v)=>Array.isArray(v)&&v.length===2
+  &&v.every(x=>typeof x==='number'&&Number.isFinite(x))
+  &&Math.abs(v[0])<=90&&Math.abs(v[1])<=180;
+const COORD_PAIR=/-?\d{1,3}[.,]\d{2,}(?:\s*[,;/]\s*|\s+)-?\d{1,3}[.,]\d{2,}/g;
+const COORD_LABELED=/\b(?:lat|latitude|lon|lng|longitude|gps)\b\s*[:=]?\s*-?\d{1,3}[.,]\d{2,}/gi;
 export function scrubCoordinates(value){
  if(Array.isArray(value))return value.map(scrubCoordinates);
  if(value&&typeof value==='object'){
    const out={};
    for(const [k,v] of Object.entries(value))
-     if(!COORD_KEYS.has(k.toLowerCase()))out[k]=scrubCoordinates(v);
+     if(!isCoordKey(k)&&!(['location','center','point','geo'].includes(k.toLowerCase())&&isCoordArray(v)))
+       out[k]=scrubCoordinates(v);
    return out;}
- if(typeof value==='string')return value.replace(COORD_PAIR,'[Standort entfernt]');
+ if(typeof value==='string')return value.replace(COORD_LABELED,'[Standort entfernt]').replace(COORD_PAIR,'[Standort entfernt]');
  return value;}
 async function scrubJsonResponse(response){
  const type=(response.headers.get('content-type')||'').toLowerCase();
@@ -172,11 +216,12 @@ export async function handleRequest(request,env){
   // sonst generisch temporarily_unavailable statt upload_disabled.
   if(path==='upload'||(path.startsWith('media/')&&!['GET','HEAD'].includes(request.method.toUpperCase())))
     return errJson(503,'upload_disabled','Video-Upload wurde entfernt. Nutze den YouTube-Bereich (YT) zum Ansehen und Merken von YouTube-Videos.');
-  if(!env.DB&&path!=='health'&&path!=='location'&&path!=='location-info') return errJson(503,'temporarily_unavailable','Gerade nicht möglich. Bitte gleich noch einmal versuchen.'); // 88/4262: kein DB-Wortlaut an Nutzer, Health=Diagnose
+  const GENERAL_LOCATION=new Set(['location','location-info','me/location','me/location-info','profile/location','users/location','location/update']); // 92/4670
+  if(!env.DB&&path!=='health'&&!GENERAL_LOCATION.has(path)) return errJson(503,'temporarily_unavailable','Gerade nicht möglich. Bitte gleich noch einmal versuchen.'); // 88/4262: kein DB-Wortlaut an Nutzer, Health=Diagnose
   // Snapshot 90 (4473): Automatischer/allgemeiner Standort nur
   // fuer Dating-Swipe (dating/location, dating/discover, nearby
   // mit Dating-Gate im Legacy) - nicht fuer alle Nutzer/Konten.
-  if(path==='location'||path==='location-info')
+  if(GENERAL_LOCATION.has(path))
     return errJson(410,'dating_location_only','Standort gibt es nur grob im Dating (Swipe), nicht allgemein. Es wurde nichts gespeichert oder gezeigt.');
   // Health bleibt auch bei kaputtem DDL/DB ehrlich (db:false, 503),
   // statt vorher im Compat-Lauf mit 500 zu enden.
