@@ -48,3 +48,6 @@ main{max-width:100%;overflow-x:hidden}
 .bottomNav{grid-template-columns:repeat(3,minmax(0,1fr));max-width:100%}
 .bottomNav button{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @media(max-width:640px){main{padding-inline:10px}.stage{width:min(100%,calc(62dvh * 9 / 16))}}
+
+/* Snapshot 21: LIVE in Erstellen deutlich sichtbar (wenige Tipper bis Live) */
+.bottomNav button.live-nav{background:linear-gradient(90deg,#ff2e88,#7c3aed);color:#fff;box-shadow:0 0 18px rgba(255,46,136,.45)}
