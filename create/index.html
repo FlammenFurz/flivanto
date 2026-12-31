@@ -1,19 +1,41 @@
 <!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Flivanto Erstellen</title><link rel="stylesheet" href="create.css"></head><body>
 <div class="create-app">
-<header><button class="iconbtn" id="closeBtn" aria-label="Schließen">×</button><h1><b>ERSTELLEN</b></h1><button class="iconbtn" id="draftsBtn" aria-label="Entwürfe">▦</button></header>
+<header><span class="iconbtn spacer" aria-hidden="true"></span><h1><b>ERSTELLEN</b></h1><button class="iconbtn" id="draftsBtn" aria-label="Entwürfe">▦</button></header>
 <main>
 <section id="hubView">
  <div class="tools">
-  <button class="tool" data-tool="photo"><span>🖼️</span>Fotoeditor</button>
+  <button class="tool" data-tool="photo"><span>📸</span>Foto</button>
   <button class="tool" data-tool="autocut"><span>✂️</span>AutoCut</button>
   <button class="tool" data-tool="subs"><span>💬</span>Untertitel</button>
   <button class="tool" data-tool="text"><span>✍️</span>Text</button>
  </div>
  <button class="liveBig" id="liveBigBtn">🔴 LIVE starten</button>
  <button class="primary" id="newVideoBtn">＋ Neues Video</button>
- <button class="ghost" id="uploadBtn">⬆ Video oder Foto hochladen</button>
- <input type="file" id="fileInput" accept="video/*,image/*" hidden>
+ <section class="ytCard" id="youtubeSection" aria-label="YouTube">
+  <h2 class="ytHead"><svg class="ytLogo" viewBox="0 0 28 20" aria-hidden="true" focusable="false"><rect x="1" y="1" width="26" height="18" rx="5" fill="#ff0033"/><path d="M11 5.5 L19 10 L11 14.5 Z" fill="#fff"/></svg> YouTube</h2>
+  <div class="ytStage" id="ytStage">
+   <div class="ytPlayer" id="ytPlayer"></div>
+   <button class="ytBigPlay" id="ytBigPlay" aria-label="YouTube-Video abspielen"><span>▶</span></button>
+   <p class="ytStageHint" id="ytStageHint">YouTube-Link unten einfügen und hier ansehen</p>
+  </div>
+  <p class="ytTitle" id="ytTitle" hidden></p>
+  <p class="ytChannel" id="ytChannel" hidden></p>
+  <div class="ytRow" id="ytActions" hidden>
+   <button class="ghost" id="ytSaveBtn">♥ Merken</button>
+   <button class="ghost" id="ytShareBtn">Teilen / Link kopieren</button>
+   <button class="ghost" id="ytOpenBtn">Auf YouTube öffnen ↗</button>
+  </div>
+  <div class="ytRow"><input type="url" id="ytLinkInput" inputmode="url" autocomplete="off" placeholder="YouTube-Link einfügen …" aria-label="YouTube-Link">
+  <button class="ytBtn" id="ytWatchBtn">Ansehen</button></div>
+  <div class="ytSearchRow"><span class="ytSearchIco" aria-hidden="true">⌕</span>
+   <input type="search" id="ytSearchInput" placeholder="YouTube durchsuchen …" aria-label="YouTube durchsuchen">
+   <button class="ytFilterBtn" id="ytSearchBtn" aria-label="Suche auf YouTube öffnen" title="Suche auf YouTube öffnen ↗">⚙</button></div>
+  <div class="ytCats" id="ytCats"></div>
+  <div class="ytCardsHead"><h3>Deine gemerkten Videos</h3><button id="ytAllBtn" hidden>Alle ansehen ›</button></div>
+  <div class="ytGrid" id="ytSavedList"></div>
+  <p class="hint">Offiziell eingebettet (youtube-nocookie), nichts wird heruntergeladen. Der Player lädt erst nach deinem Tipp auf Play. Ohne YouTube-API-Schlüssel öffnen Suche und Kategorien ehrlich YouTube in einem neuen Tab – gefundenen Link oben einfügen. Gemerkt wird nur auf diesem Gerät.</p>
+ </section>
  <h2>Vorlagen</h2>
  <div class="templates">
   <button class="tpl" data-t="fire">🔥 Feuer-Text</button>
@@ -24,16 +46,14 @@
  <h2>Filter</h2><div class="filters" id="filterBar"></div>
  <h2>Effekte</h2><div class="filters" id="effectBar"></div>
  <h2>Gesichtsfilter</h2><div id="faceFilterPickerHub"></div>
- <p class="hint">Eigene Flivanto-Filter. Sie wirken in der Kamera und werden in Aufnahme und Foto eingebaut – nur auf diesem Gerät.</p>
- <button class="ghost" id="draftsBtn2">▦ Entwürfe ansehen</button>
- <p class="hint">Nur eigene Vorlagen. Veröffentlichen geht erst mit Server-Video-Speicher – Entwürfe bleiben bis dahin auf diesem Gerät.</p>
+ <p class="hint">Eigene Flivanto-Filter. Sie folgen deinem Kopf (Position, Größe, Neigung) und werden in Aufnahme und Foto eingebaut. Erkennung nur auf diesem Gerät – keine Gesichtsdaten werden hochgeladen oder gespeichert.</p>
+ <p class="hint">Nur eigene Vorlagen. Deine Aufnahmen und Entwürfe bleiben auf diesem Gerät.</p>
 </section>
 
 <section id="cameraView" hidden>
  <div class="stage">
   <video id="camVideo" autoplay muted playsinline></video>
-  <img id="previewImg" hidden alt="Bild"><video id="previewVideo" hidden controls playsinline loop></video>
-  <div class="meta" id="metaInfo">Kamera aus</div><div class="fxLayer" id="fxLayer"></div><div class="overlayText" id="overlayText"></div>
+  <div class="meta" id="metaInfo" aria-live="polite">Kamera aus</div><div class="fxLayer" id="fxLayer"></div><div class="overlayText" id="overlayText"></div>
   <div class="sideTools">
    <button id="flipBtn" title="Kamera wechseln">⟳</button>
    <button id="flashBtn" title="Blitz/Taschenlampe">⚡</button>
@@ -51,11 +71,11 @@
  <div class="filters" id="filterBarCam"></div><div class="filters" id="effectBarCam"></div>
  <div id="faceFilterPickerCam" hidden></div>
  <div class="recordRow">
-  <button class="smallBtn" id="galleryBtn" title="Galerie">▦</button>
+  <button class="smallBtn" id="draftsCamBtn" title="Entwürfe auf diesem Gerät">▦</button>
   <button id="recordBtn" aria-label="Aufnehmen" aria-pressed="false"></button>
   <button class="smallBtn" id="stopCamBtn" title="Kamera stoppen">■</button>
  </div>
- <p class="hint" id="camHint">Kamera startet mit der höchsten Auflösung, die dein Gerät hergibt. Sound maximal wie das Gerät.</p>
+ <p class="hint" id="camHint">Kamera maximal wie dein Gerät kann, ganzes Bild ohne Crop-Zoom. Frontkamera-Vorschau ist gespiegelt wie ein Spiegel, Aufnahme und Foto sind ungespiegelt. Sound maximal wie das Gerät.</p>
 </section>
 
 <section id="editView" hidden>
@@ -69,15 +89,20 @@
  <label>Sättigung</label><input type="range" id="satRange" min="0" max="200" value="100">
  <label>Filter</label><div class="filters" id="filterBarEdit"></div><label>Effekte</label><div class="filters" id="effectBarEdit"></div>
  <label>Beschreibung</label><textarea id="descInput" rows="3" maxlength="500" placeholder="Beschreibung und #Hashtags …"></textarea>
- <label>Sichtbarkeit</label><select id="visibility"><option value="public">Öffentlich</option><option value="followers">Nur Follower</option><option value="private">Privat</option></select>
- <p class="hint">Schnitt, Untertitel, Effekt und Sound werden mit dem Entwurf gespeichert. Der Offline-Download ist die ungeschnittene Aufnahme.</p><div class="notice" id="publishNotice">Veröffentlichen braucht Video-Speicher auf dem Server. Ohne Speicher wird nichts hochgeladen – dein Entwurf bleibt sicher auf diesem Gerät.</div>
- <button class="primary" id="publishBtn">Veröffentlichen</button>
- <div class="row"><button class="ghost" id="saveDraftBtn">Entwurf speichern</button><button class="ghost" id="downloadBtn">Offline speichern</button></div>
+ <p class="hint">Schnitt, Untertitel, Effekt und Sound werden mit dem Entwurf gespeichert. Der Offline-Download ist deine ungeschnittene Aufnahme.</p>
+ <div class="notice">Deine Aufnahme bleibt auf diesem Gerät – als Entwurf oder Offline-Datei. YouTube-Videos findest du im Erstellen-Bereich unter ▶ YouTube.</div>
+ <button class="primary" id="saveDraftBtn">Entwurf auf diesem Gerät speichern</button>
+ <button class="ghost" id="downloadBtn">Offline speichern</button>
  <p></p><button class="ghost" id="backHubBtn">← Zurück</button>
 </section>
 
-<section id="draftsView" hidden><h2>Entwürfe auf diesem Gerät</h2><div id="draftList"></div><button class="ghost" id="draftsBackBtn">← Zurück</button></section>
+<section id="draftsView" hidden><h2>Entwürfe auf diesem Gerät</h2><p class="hint">Entwürfe liegen nur hier im Geräte-Speicher. Löschen entfernt sie endgültig von diesem Gerät.</p><div id="draftList"></div><button class="ghost" id="draftsBackBtn">← Zurück</button></section>
 </main>
-<nav class="bottomNav"><button data-nav="camera">KAMERA</button><button data-nav="create" class="active">ERSTELLEN</button><button data-nav="live" class="live-nav" aria-label="Live starten">🔴 LIVE</button></nav>
-</div><div class="toast" id="toast" hidden></div>
+<nav class="bottomNav" aria-label="Hauptnavigation">
+<button data-nav="home"><span aria-hidden="true">🏠</span>Home</button>
+<button data-nav="live" aria-label="Live starten"><span aria-hidden="true">🔴</span>Live</button>
+<button data-nav="yt" class="active" aria-label="YouTube"><svg class="ytLogo" viewBox="0 0 28 20" aria-hidden="true" focusable="false"><rect x="1" y="1" width="26" height="18" rx="5" fill="#ff0033"/><path d="M11 5.5 L19 10 L11 14.5 Z" fill="#fff"/></svg>YT</button>
+<button data-nav="chat"><span aria-hidden="true">💬</span>Chat</button>
+<button data-nav="profile"><span aria-hidden="true">👤</span>Profil</button></nav>
+</div><div class="toast" id="toast" hidden role="status" aria-live="polite"></div>
 <script src="face-filters.js"></script><script src="create.js"></script></body></html>
