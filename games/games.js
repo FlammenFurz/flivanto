@@ -1,3 +1,12 @@
+// Snapshot 84 (KI3, Aufgaben 3821-3830): alle 8 Spiele erneut
+// komplett durchgespielt + repariert. Raum-/Detail-Teilen war
+// nicht gesperrt: Doppel-Tipp startete ein zweites Teilen, das
+// warf und fiel auf Kopieren+"Kopiert" zurueck, waehrend das
+// Teilen-Blatt offen war; Teilen-Fehler nach Verlassen schrieb
+// den Raum-Code wieder in die Meldung. Einladungs-Hash im Raum
+// ueberschrieb Code/Meldung (Formular versteckt) und eine
+// gemerkte Einladung wurde auch nach Hash-Entfernung gezeigt -
+// jetzt gemerkt bis Verlassen bzw. Hash weg = Einladung weg.
 // Snapshot 83 (KI3, Aufgaben 3721-3730): alle 8 Spiele erneut
 // komplett durchgespielt + repariert. Mitspielen/Zuschauen in
 // der oeffentlichen Liste blieben waehrend Busy aktiv (Tipp
@@ -3239,6 +3248,9 @@
 
   // Regeln vorlesen, nur wenn das Gerät es wirklich kann.
   var speaking = false, speakGen80 = 0;
+  // Snapshot 84: Detail-Teilen/Kopieren hat eigenes Busy (s.
+  // shareOrCopy) - Doppel-Tipp startete sonst Teilen Nummer 2.
+  var detailShareBusy84 = false;
   function canSpeak() {
     return typeof window !== 'undefined' && 'speechSynthesis' in window &&
       typeof SpeechSynthesisUtterance !== 'undefined';
@@ -3322,8 +3334,13 @@
       '<button type="button" class="detailbtn copybtn" id="detailSpeak"' +
       (canSpeak() ? '' : ' disabled') + '>' +
       (canSpeak() ? '🔊 Regeln vorlesen' : '🔊 Vorlesen geht auf diesem Gerät nicht') + '</button>' +
-      '<button type="button" class="detailbtn copybtn" id="detailCopy">📋 Regeln kopieren / teilen</button>' +
-      '<button type="button" class="detailbtn copybtn" id="detailLink">🔗 Link zu diesem Spiel teilen</button>' +
+      // Snapshot 84: auch neu geoeffnetes Detail waehrend
+      // haengendem Teilen gesperrt zeigen (Guard allein
+      // verwarf den Tipp still).
+      '<button type="button" class="detailbtn copybtn" id="detailCopy"' +
+      (detailShareBusy84 ? ' disabled' : '') + '>📋 Regeln kopieren / teilen</button>' +
+      '<button type="button" class="detailbtn copybtn" id="detailLink"' +
+      (detailShareBusy84 ? ' disabled' : '') + '>🔗 Link zu diesem Spiel teilen</button>' +
       // Snapshot 83: waehrend Busy gesperrt wie das Formular -
       // setupRoomFor stellte sonst Spiel/Plaetze um, waehrend
       // gerade ein Raum erstellt/beitreten wird.
@@ -3377,7 +3394,15 @@
       return ok;
     }
     async function shareOrCopy(btn, label, text, url) {
-      var msg = $('detailCopyMsg');
+      // Snapshot 84: Doppel-Tipp (auch Kopieren+Link zusammen)
+      // startete ein zweites navigator.share, das warf und auf
+      // Kopieren+"Kopiert" zurueckfiel, waehrend das Blatt offen
+      // war. Beide Knoepfe sperren, Guard fuer jeden Weg.
+      if (detailShareBusy84) return;
+      detailShareBusy84 = true;
+      ['detailCopy', 'detailLink'].forEach(function (id84) {
+        var b84 = $(id84); if (b84) b84.disabled = true;
+      });
       var shareType79 = g.type; // Snapshot 79: s. unten
       try {
         if (navigator.share) {
@@ -3392,14 +3417,27 @@
         // Snapshot 79: Detail inzwischen gewechselt/geschlossen -
         // Erfolg/Fehler nicht ins naechste Spiel schreiben.
         if (currentDetail !== shareType79) return;
-        btn.textContent = '✓ Kopiert';
-        msg.textContent = '';
+        // Snapshot 84: Knoten frisch holen - Detail kann
+        // geschlossen+gleich wieder geoeffnet worden sein, der
+        // alte Knopf haengt dann nicht mehr im DOM.
+        var liveBtn84 = (btn.id && $(btn.id)) || btn;
+        liveBtn84.textContent = '✓ Kopiert';
+        var liveMsg84 = $('detailCopyMsg');
+        if (liveMsg84) liveMsg84.textContent = '';
         setTimeout(function () {
-          if (currentDetail === shareType79) btn.textContent = label;
+          if (currentDetail === shareType79 &&
+              liveBtn84.textContent === '✓ Kopiert')
+            liveBtn84.textContent = label;
         }, 2000);
       } catch (e) {
         if (currentDetail !== shareType79) return;
-        msg.textContent = 'Kopieren ging auf diesem Gerät nicht – Text oben markieren oder Link aus der Adresszeile nehmen.';
+        var errMsg84 = $('detailCopyMsg');
+        if (errMsg84) errMsg84.textContent = 'Kopieren ging auf diesem Gerät nicht – Text oben markieren oder Link aus der Adresszeile nehmen.';
+      } finally {
+        detailShareBusy84 = false;
+        ['detailCopy', 'detailLink'].forEach(function (id84) {
+          var b84 = $(id84); if (b84) b84.disabled = false;
+        });
       }
     }
     $('detailCopy').onclick = function () {
@@ -3713,6 +3751,20 @@
   // aus dem Hash waehrend Busy merken statt Formular/Meldung
   // zu ueberschreiben.
   var publicRoomsCache83 = null, pendingInvite83 = '';
+  // Snapshot 84: Raum-Teilen eigenes Busy (Doppel-Tipp s. o.).
+  var roomShareBusy84 = false;
+  function showInvite84(code) {
+    $('roomCode').value = code;
+    roomMsg('Einladung zu Raum ' + code +
+      ': Zuschauer-Häkchen prüfen, dann „Per Code beitreten“ tippen.');
+  }
+  // Gemerkte Einladung nur zeigen, wenn kein Raum offen ist
+  // und nicht gerade gesendet wird (Busy zeigt sie danach).
+  function showPendingInvite84() {
+    if (!pendingInvite83 || currentRoom || roomBusy) return;
+    var invite84 = pendingInvite83; pendingInvite83 = '';
+    showInvite84(invite84);
+  }
   function setRoomBusy(b) {
     roomBusy = b;
     // 624: Knoepfe echt deaktivieren (nicht nur aria-busy), sonst
@@ -3721,7 +3773,7 @@
     // Snapshot 70: chatSend nicht mehr hier - Chat laeuft
     // unabhaengig vom Spielzug (chatBusy70 in sendChat).
     ['roomCreate', 'roomJoin', 'roomStart', 'roomLeave', 'roomEnd',
-     'roomRoleSwitch', 'roomReopen', 'botPlus',
+     'roomRoleSwitch', 'roomReopen', 'roomShare', 'botPlus',
      'botMinus', 'roomRematch', 'hostAiStrength',
      // Snapshot 82: Formularfelder wie die Knoepfe sperren -
      // waehrend Erstellen/Beitreten liessen sich Spiel/Titel/
@@ -3755,16 +3807,11 @@
     if (publicRoomsCache83) renderPublicRooms83();
     if (!b) {
       if (currentRoom) renderRoom();
-      // Gemerkte Einladung erst jetzt zeigen, und nur wenn man
-      // nicht schon in einem Raum gelandet ist (Erfolg bleibt).
-      if (pendingInvite83) {
-        var invite83 = pendingInvite83; pendingInvite83 = '';
-        if (!currentRoom) {
-          $('roomCode').value = invite83;
-          roomMsg('Einladung zu Raum ' + invite83 +
-            ': Zuschauer-Häkchen prüfen, dann „Per Code beitreten“ tippen.');
-        }
-      }
+      // Snapshot 84: gemerkte Einladung erst zeigen, wenn kein
+      // Raum offen ist - im Raum bleibt sie gemerkt (Hash steht
+      // noch in der Adresse) und kommt nach dem Verlassen,
+      // statt Erfolg/Code zu ueberschreiben (Snapshot 83).
+      showPendingInvite84();
     }
   }
   function meInRoom() {
@@ -3971,6 +4018,9 @@
     if (currentRoom && d.room.my_user_id) roomMeId = d.room.my_user_id;
     if (!keepChat || !currentRoom || currentRoom.id !== prevId) { chatMsgs = []; chatAfter = 0; }
     pollFails = 0;
+    // Snapshot 84: Einladung genau zu diesem Raum ist erledigt.
+    if (pendingInvite83 && currentRoom &&
+        pendingInvite83 === currentRoom.code) pendingInvite83 = '';
     renderRoom(); rememberRoom();
     backRoomEntered71(); // Snapshot 71: Spiel+Chat-Ebenen
     if (roomPoll) clearInterval(roomPoll);
@@ -3999,6 +4049,7 @@
     lastRoomSig = '';
     if (roomPoll) clearInterval(roomPoll);
     renderRoom(); rememberRoom();
+    showPendingInvite84(); // Snapshot 84: Einladung nach Verlassen
     // Snapshot 78: Liste darf den verlassenen Raum nicht weiter
     // als "Du bist drin" (deaktiviert) zeigen.
     if (hadRoom78 && publicRoomsLoaded) loadPublicRooms();
@@ -4075,7 +4126,10 @@
     setText($('waitingTitle'), (g ? g.icon + ' ' + g.title : 'Entferntes Spiel') +
       (room.title ? ' · ' + room.title : '') + ' – ' + status);
     setText($('waitingCode'), room.code || '(nur für Mitglieder sichtbar)');
-    $('roomShare').disabled = !room.code || room.status === 'finished';
+    // Snapshot 84: Render (Poll/Chat) darf Teilen-Sperre nicht
+    // aufheben, solange geteilt/gesendet wird.
+    $('roomShare').disabled = !room.code ||
+      room.status === 'finished' || roomBusy || roomShareBusy84;
     var players = room.players || [];
     var seated = players.filter(function (p) { return !p.spectator; });
     var spectators = players.filter(function (p) { return p.spectator; });
@@ -8502,9 +8556,13 @@
         !confirm('Du bist Host: Verlassen beendet den Raum für alle. Wirklich verlassen?')) return;
     setRoomBusy(true);
     try {
+      var inviteLeave84 = pendingInvite83;
       var d = await roomApi('/' + currentRoom.id + '/leave', 'POST', {});
       clearRoom(); // laedt oeffentliche Liste neu (Snapshot 78)
       roomMsg(d.room_ended ? 'Raum verlassen und für alle beendet (du warst Host).' : 'Raum verlassen.');
+      // Snapshot 84: gemerkte Einladung steht danach im Formular
+      // (clearRoom zeigte sie schon, Verlassen-Meldung dazwischen).
+      if (inviteLeave84) showInvite84(inviteLeave84);
     } catch (e) { roomError(e, 'Raum verlassen'); } // ehrlich: noch drin
     finally { setRoomBusy(false); }
   };
@@ -8573,7 +8631,13 @@
     finally { setRoomBusy(false); }
   };
   $('roomShare').onclick = async function () {
-    if (!currentRoom || !currentRoom.code) return;
+    // Snapshot 84: Doppel-Tipp startete Teilen Nummer 2 (warf,
+    // Clipboard-Fallback+"kopiert" bei offenem Blatt); waehrend
+    // Busy (Verlassen/Zug) war der Knopf als einziger aktiv.
+    if (!currentRoom || !currentRoom.code || roomBusy ||
+        roomShareBusy84) return;
+    roomShareBusy84 = true;
+    $('roomShare').disabled = true;
     // Snapshot 79: Code festhalten - bei Raumwechsel waehrend
     // Teilen/Kopieren darf der Fehler nicht den neuen Code zeigen.
     var shareCode79 = currentRoom.code;
@@ -8588,10 +8652,18 @@
       if (e && e.name === 'AbortError') return;
       try {
         await navigator.clipboard.writeText(text);
-        roomMsg('✓ Einladung kopiert – einfach an deine Mitspieler schicken.');
+        // Snapshot 84: nach Verlassen keine Geist-Meldung (und
+        // kein Code, s. unten); im anderen Raum bleibt der alte
+        // Code erlaubt (Snapshot 79).
+        if (currentRoom)
+          roomMsg('✓ Einladung kopiert – einfach an deine Mitspieler schicken.');
       } catch (e2) {
-        roomMsg('Code zum Weitergeben: ' + shareCode79);
+        if (currentRoom) roomMsg('Code zum Weitergeben: ' + shareCode79);
       }
+    } finally {
+      roomShareBusy84 = false;
+      if (currentRoom) renderRoom();
+      else $('roomShare').disabled = true;
     }
   };
   // 627: Revanche = neuer Raum gleiches Spiel/Einstellungen,
@@ -8715,14 +8787,16 @@
   function applyRoomHash() {
     var code = extractCode(location.hash || '');
     if (code && /^#raum=/.test(location.hash || '')) {
-      // Snapshot 83: waehrend Busy nicht Code/Meldung im
-      // gesperrten Formular ueberschreiben - merken, zeigt
-      // setRoomBusy(false), wenn man nicht im Raum gelandet ist.
-      if (roomBusy) { pendingInvite83 = code; return; }
+      // Snapshot 83/84: waehrend Busy oder schon in einem Raum
+      // nicht Code/Meldung im (versteckten/gesperrten) Formular
+      // ueberschreiben - merken, zeigen nach Busy/Verlassen.
+      if (roomBusy || currentRoom) { pendingInvite83 = code; return; }
       pendingInvite83 = '';
-      $('roomCode').value = code;
-      roomMsg('Einladung zu Raum ' + code +
-        ': Zuschauer-Häkchen prüfen, dann „Per Code beitreten“ tippen.');
+      showInvite84(code);
+    } else {
+      // Snapshot 84: Hash weg/anders = gemerkte Einladung weg,
+      // sonst wurde sie spaeter veraltet doch noch gezeigt.
+      pendingInvite83 = '';
     }
   }
   applyRoomHash();

@@ -1789,3 +1789,10 @@ body.chat-closed71 #chatCount{display:none!important}
    Reparaturen in games.js: Busy-Sperren Public-Beitritt/
    Karten-/Detail-Raum-Knoepfe, Einladungs-Hash gemerkt.
    Genau 8 Spiele. */
+
+/* Snapshot 84 (KI3, 3821-3830): alle 8 Spiele erneut komplett
+   durchgespielt, keine CSS-Aenderung noetig (Feld genau Handy,
+   Ziehen scrollt nicht, kein Flackern, 3D/2D oben bleiben).
+   Reparaturen in games.js: Teilen-Busy Raum/Detail, kein Code
+   nach Verlassen, Einladungs-Hash im Raum gemerkt.
+   Genau 8 Spiele. */
