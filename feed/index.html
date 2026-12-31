@@ -67,9 +67,19 @@ h1 .grad{background:linear-gradient(90deg,#ff2e88,#7b2bff,#22c8ff,#ff2e88);-webk
 .meta{margin:-6px 0 14px;color:#9fd8ff;font-size:13.5px;line-height:1.35;min-height:18px;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
 /* Snapshot 47 (160): Platz fuer die Stand-Zeile ist immer reserviert,
    Karten/Buttons springen nicht, wenn der echte Stand nachlaedt. */
-.news{display:flex;gap:10px;align-items:center;border:0;border-radius:18px;padding:13px 15px;margin:0 0 14px;background:linear-gradient(120deg,#2b0640,#12082e 65%);box-shadow:0 0 20px #7b2bff40;color:#e6e1ff;font-size:14px;line-height:1.4;overflow-wrap:anywhere}
-.js-anim .news{animation:headIn .65s ease-out .3s backwards}
+.news{display:flex;flex-wrap:wrap;gap:10px;align-items:center;border:0;border-radius:18px;padding:13px 15px;margin:0 0 14px;background:linear-gradient(120deg,#2b0640,#12082e 65%);box-shadow:0 0 20px #7b2bff40;color:#e6e1ff;font-size:14px;line-height:1.4;overflow-wrap:anywhere}
+/* 64 (1851/1854): News leicht findbar – Glow pulsiert wie bei den
+   Karten, Symbol schwebt, sichtbare „News ansehen“-Pille. Keine
+   Umrandung, Hintergrund bleibt fest; Pause bei verstecktem Tab
+   (body.anim-off) und Reduced Motion (unten) wie bei den Karten. */
+.js-anim .news{animation:headIn .65s ease-out .3s backwards,newsGlow 4.6s ease-in-out 1s infinite alternate}
+@keyframes newsGlow{from{box-shadow:0 0 16px #7b2bff40}to{box-shadow:0 0 34px #7b2bff70}}
+.js-anim .news .nico{animation:iconFloat 3.8s ease-in-out 1s infinite}
+body.anim-off .news{animation-play-state:running,paused!important}
+body.anim-off .news .nico{animation-play-state:paused!important}
 .news .nico{font-size:22px;flex:0 0 auto}.news b{color:#fff}
+.news .newsText{flex:1 1 180px;min-width:0}
+.news .newsGo{flex:0 0 auto;margin-left:auto;border:0;border-radius:999px;padding:9px 14px;font-weight:800;font-size:13.5px;color:#fff;background:linear-gradient(90deg,#c2185b,#6a1bff,#1a3fd6);text-shadow:0 1px 2px #0009}
 /* Snapshot 56 (1001-1010, KI1): News-Hinweis ist ein echter Knopf
    (öffnet die News in der Shell direkt), keine Umrandung, 44px+. */
 button.news{width:100%;min-height:44px;font:inherit;text-align:left;cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
@@ -112,7 +122,11 @@ body.anim-off .card .ico,body.anim-off .card .btn,body.anim-off .card .btn::afte
  .card .btn::after{display:none}
 }
 </style><noscript><style>.js-anim .card{opacity:1}#homeStatus{display:none}</style></noscript></head><body>
-<!-- Snapshot 54 (801-810, KI1): Home-Karten Live/YouTube/Chatraeume/
+<!-- Snapshot 64 (1851-1860, KI6): News leicht findbar (Pille, Glow,
+     #news-Deep-Link oeffnet direkt), Home ehrlich 8 Spiele, Karten
+     animiert ohne Umrandung, Hintergrund fest. Version/News-Eintrag
+     macht der Koordinator, hier nichts davon.
+     Snapshot 54 (801-810, KI1): Home-Karten Live/YouTube/Chatraeume/
      Freunde/Dating/Spiele/Profil animiert, Hintergrund fest, Karten
      ohne Umrandung nur Glow, ehrliche Zahlen (Freunde aus /api/friends,
      Dating nur mit selbst erstelltem Dating-Profil sichtbar, sonst
@@ -140,7 +154,7 @@ body.anim-off .card .ico,body.anim-off .card .btn,body.anim-off .card .btn::afte
 <p class="sub">Tippe auf einen Bereich – oder unten in der Leiste.</p>
 <p class="statusline" id="homeStatus" role="status" aria-live="polite">Echter Stand wird geladen …</p>
 <button type="button" id="retryStand" hidden>Stand erneut laden</button>
-<button type="button" class="news" id="newsHint" aria-label="News öffnen: was ist neu?"><span class="nico" aria-hidden="true">📰</span><span><b>Neuigkeiten:</b> Tippe hier – dort steht, was sich geändert hat (auch oben im <b>☰ Menü</b> unter <b>📰 News</b>).</span></button>
+<button type="button" class="news" id="newsHint" aria-haspopup="dialog" aria-label="News öffnen: was ist neu?"><span class="nico" aria-hidden="true">📰</span><span class="newsText"><b>Neuigkeiten:</b> Was ist neu in Flivanto? (auch oben im <b>☰ Menü</b> unter <b>📰 News</b>)</span><span class="newsGo" aria-hidden="true">📰 News ansehen →</span></button>
 <noscript><p class="statusline">Bitte JavaScript aktivieren – sonst gehen die Bereiche hier nicht.</p></noscript>
 <button type="button" class="card live" id="cLive" aria-describedby="liveMeta" aria-label="Live öffnen: live gehen oder echte Lives ansehen"><span class="badge" id="liveBadge" hidden></span>
  <span class="ico" aria-hidden="true">🎥</span><span class="h">Live</span>
@@ -186,13 +200,24 @@ function go(msg,path){if(leaving)return;setLeaving(true);
  leavingTimer=setTimeout(()=>setLeaving(false),2500);
  if(parent!==window)parent.postMessage(msg,location.origin);else location.href=path}
 if(parent===window){document.querySelector('.sub').textContent='Tippe auf einen Bereich.';
- document.getElementById('newsHint').innerHTML='<span class="nico" aria-hidden="true">📰</span><span><b>Neuigkeiten:</b> Tippe hier zur Startseite – dort steht alles oben im <b>☰ Menü</b> unter <b>📰 News</b>.</span>'}
+ document.getElementById('newsHint').innerHTML='<span class="nico" aria-hidden="true">📰</span><span class="newsText"><b>Neuigkeiten:</b> Tippe hier zur Startseite – dort steht alles oben im <b>☰ Menü</b> unter <b>📰 News</b>.</span><span class="newsGo" aria-hidden="true">📰 News ansehen →</span>'}
 // Snapshot 56 (1001-1010, KI1): News direkt aus Home öffnen (Shell
 // zeigt das News-Sheet), ohne Karten-Sperre – Home bleibt dahinter.
 // Allein geöffnet führt der Knopf ehrlich zur Startseite.
-document.getElementById('newsHint').onclick=()=>{
+// Snapshot 64 (1851/1852, KI6): News leicht find-/anzeigbar –
+// #news an dieser Seite (Deep-Link/Lesezeichen) öffnet die News
+// einmal direkt (in der Shell per bekannter Nachricht, allein über
+// die Startseite mit #news, damit die Shell sie dort zeigen kann).
+// Kein Versions-/News-Eintrag hier (Koordinator), kein Fake-„neu“.
+function openNews(){
  if(parent!==window)parent.postMessage('flivanto:open-news',location.origin);
- else location.href='../index.html'};
+ else location.href='../index.html#news'}
+document.getElementById('newsHint').onclick=openNews;
+let newsHashDone=false;
+function newsFromHash(){if(location.hash!=='#news'||newsHashDone)return;
+ newsHashDone=true;openNews()}
+addEventListener('hashchange',()=>{if(location.hash!=='#news')newsHashDone=false;newsFromHash()});
+newsFromHash();
 document.getElementById('cLive').onclick=()=>go('flivanto:open-live','../live/index.html#live');
 document.getElementById('cYt').onclick=()=>go('flivanto:open-youtube','../create/index.html#youtube');
 document.getElementById('cChat').onclick=()=>go('flivanto:open-chat','../chat/index.html');
