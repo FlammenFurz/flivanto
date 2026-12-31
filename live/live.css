@@ -915,8 +915,24 @@ button.ludo-token{pointer-events:auto;cursor:pointer}
 .ludo-cell.is-goal{background:radial-gradient(circle at 50% 35%,#fff 0 14%,var(--cell) 34% 80%,rgba(0,0,0,.38))}
 .ludo-center{position:absolute;left:50%;top:50%;width:12.5%;height:12.5%;transform:translate(-50%,-50%) rotate(45deg);
  display:grid;place-items:center;font-size:clamp(17px,4.6vw,27px);border-radius:22%;
- background:conic-gradient(#ef4444 0 25%,#3b82f6 0 50%,#22c55e 0 75%,#eab308 0);
+ /* Snapshot 69 (Hats): Farbseiten passend zu den Zielreihen des
+    Live-Bretts (Rot von oben, Blau von rechts, Gruen von unten,
+    Gelb von links). Element ist 45deg gedreht, conic lokal:
+    Rot 270-360 -> global oben/Norden, Blau 0-90 -> rechts/Osten,
+    Gruen 90-180 -> unten/Sueden, Gelb 180-270 -> links/Westen.
+    Vorher stand Gelb oben, Rot rechts, Gruen links, Blau unten. */
+ background:conic-gradient(from 270deg,#ef4444 0deg 90deg,#3b82f6 90deg 180deg,#22c55e 180deg 270deg,#eab308 270deg 360deg);
  border:3px solid #5b3a1e;box-shadow:0 6px 14px rgba(0,0,0,.5);text-shadow:0 2px 3px rgba(0,0,0,.6)}
+/* Snapshot 69 (Hats): App-Logo in der Mitte wie Home
+   (🔥 Fli<b>vanto</b>, vanto pink) auf weissem Rundschild,
+   gegen die Raute zurueckgedreht, damit es gerade steht. */
+.ludo-center-badge{transform:rotate(-45deg);background:#fff;width:86%;aspect-ratio:1;
+ border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;
+ gap:0;line-height:1;box-shadow:0 2px 6px rgba(0,0,0,.4)}
+.ludo-center-flame{font-size:clamp(13px,4vw,22px);line-height:1}
+.ludo-center-name{font-size:clamp(6px,1.8vw,9.5px);font-weight:900;color:#17102e;
+ letter-spacing:.2px;line-height:1.15}
+.ludo-center-name b{color:#ff2e88}
 .ludo-dest{position:absolute;z-index:2;width:8.6%;height:8.6%;transform:translate(-50%,-50%);border-radius:50%;
  border:3px dashed #16a34a;box-shadow:0 0 16px #4ade80,inset 0 0 10px rgba(74,222,128,.65);
  animation:targetPulse .9s ease-in-out infinite;pointer-events:none}

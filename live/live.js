@@ -37,7 +37,7 @@
     room: null, me: null, rooms: [], localStream: null, screenStream: null,
     facingMode: 'user', micOn: true, cameraOn: true, pollTimer: null, heartbeatTimer: null,
     afterSignal: 0, afterMessage: 0, peers: new Map(), iceServers: [{urls:'stun:stun.l.google.com:19302'}],
-    guestRequested: false, hostFollow: null, layout: 'host-right', tileOrder: [], arrangeMode: false, arrangePick: null, guestCheckAt: 0, mediaPromise: null, mediaRestarting: false, videoWatchdog: null, micAvailable: false, cameraAvailable: false, mediaNotice: '', likeQueue: 0, likeTimer: null, boardView:{mode:'3d',tilt:true,zoom:1,rot:0}, prevBoard:null, prevBoardType:'', kniffelKept:[false,false,false,false,false], mauWishCard:null, prevMau:null, dominoPick:null, prevDomino:null, prevMemory:null, prevQuiz:null, quizAnswered:null, lastDice:{key:'',bySeat:{}}, diceAnimKey:'', giftSig:'', busy: false, catalogSig:'', gameSig:'', battleSig:'', battleRooms:[], battleRoomsAt:0,
+    guestRequested: false, hostFollow: null, layout: 'host-right', tileOrder: [], arrangeMode: false, arrangePick: null, guestCheckAt: 0, mediaPromise: null, mediaRestarting: false, videoWatchdog: null, micAvailable: false, cameraAvailable: false, mediaNotice: '', likeQueue: 0, likeTimer: null, boardView:{mode:'3d',tilt:true,zoom:1,rot:0}, prevBoard:null, prevBoardType:'', kniffelKept:[false,false,false,false,false], mauWishCard:null, prevMau:null, dominoPick:null, prevDomino:null, prevMemory:null, prevQuiz:null, quizAnswered:null, lastDice:{key:'',bySeat:{}}, diceAnimKey:'', ludoRollLockUntil:0, ludoRollLockTimer:null, giftSig:'', busy: false, catalogSig:'', gameSig:'', battleSig:'', battleRooms:[], battleRoomsAt:0,
     leaving:false, rejoining:false, giftSending:false, chatSending:false, gameBusy:'', likeErrorAt:0, leaveArmAt:0, roomsLoading:false,
     roomGen:0, mediaGen:0, followBusy:false, guestBusy:false, decideBusy:new Set(), flipBusy:false,
     screenBusy:false, shareBusy:false, battleBusy:false, giftPending:{}, likeSince:0, leavePromise:null,
@@ -103,10 +103,9 @@
       // Snapshot 68 (KI2, 2214): Im Live nur Symbole (Picker + Toast),
       // kein Filter-Name als Text ueber dem Stream. In der Lobby darf
       // der Name als Hilfe stehen, dort laeuft noch kein Live.
-      if(state.room) toast(id === 'none' ? '🚫' : (f.icon || '🎭'));
-      else toast(id === 'none' ? 'Gesichtsfilter aus.'
-        : 'Gesichtsfilter: ' + f.name + (!state.localStream?.active
-          ? ' – folgt automatisch deinem Gesicht, sobald die Kamera an ist.' : ''));
+      // Snapshot 69 (KI2, 2314): Filter nur Symbole – auch Lobby-Toast
+      // ohne Filter-Namen als Text.
+      toast(id === 'none' ? '🚫' : (f.icon || '🎭'));
       syncFaceComposite();
     }
   }) : null;
@@ -298,7 +297,21 @@
     try{ data = await res.json(); }catch(e){}
     if(!res.ok || data.ok === false){
       const err = new Error(data.error || 'Aktion gerade nicht möglich. Bitte erneut tippen.');
-      err.status = res.status; err.code = data.code; err.data = data; throw err;
+      err.status = res.status; err.code = data.code; err.data = data;
+      // Snapshot 69 (KI2, 2319): Block gilt im Live. Meldet der Server
+      // eine Blockierung (Code/Text), sofort raus aus dem Raum
+      // (Kamera/Mikro/Peers aus) statt Chat/Geschenke/Spiele weiter
+      // anzubieten oder per recoverRoom wieder beizutreten.
+      const blocked = /block/i.test(String(data.code || ''))
+        || (res.status === 403 && /blockiert|blocked/i.test(String(data.error || '')));
+      if(blocked && state.room && !/^\/live\/(leave|end)$/.test(path)){
+        const roomId = state.room.id;
+        setTimeout(()=>{ if(sameRoomId(state.room?.id,roomId)){
+          toast('Du bist in diesem Live blockiert und wurdest entfernt.');
+          leaveRoom(false,true);
+        } },0);
+      }
+      throw err;
     }
     return data;
   }
@@ -373,7 +386,7 @@
       const sender = peer.pc.getSenders().find(x=>x.track?.kind === 'audio')
         || peer.pc.getTransceivers?.().find(x=>x.sender && x.receiver?.track?.kind === 'audio')?.sender;
       if(sender) await sender.replaceTrack(track).catch(()=>{});
-      else if(track && state.localStream && isPublisher()) peer.pc.addTrack(track, state.localStream);
+      else if(track && state.localStream && canSendMedia()) peer.pc.addTrack(track, state.localStream);
     }
   }
   async function tryAudioTrack(){
@@ -643,7 +656,7 @@
       // Aeltere WebView ohne captureStream: Filter bleibt ehrlich nur
       // lokal sichtbar statt mit Fehler abzubrechen.
       if(!state.faceSendWarned){ state.faceSendWarned = true;
-        toast('Gesichtsfilter ist hier nur bei dir sichtbar – dieses Gerät kann ihn nicht mitsenden.'); }
+        toast('🎭'); } // Snapshot 69: nur Symbol, kein Filter-Text im Live
       video.srcObject = null; video.remove(); return null;
     }
     faceFx.canvas = canvas; faceFx.ctx = canvas.getContext('2d');
@@ -655,7 +668,7 @@
       // statt ein eingefrorenes Canvas-Bild an Zuschauer zu senden.
       stopFaceComposite();
       if(!state.faceSendWarned){ state.faceSendWarned = true;
-        toast('Gesichtsfilter ist hier nur bei dir sichtbar – dieses Gerät kann ihn nicht mitsenden.'); }
+        toast('🎭'); } // Snapshot 69: nur Symbol, kein Filter-Text im Live
       return null;
     }
     const compositeTrack = faceFx.track;
@@ -714,7 +727,7 @@
       if(sender) await sender.replaceTrack(track).catch(()=>{});
       // Zuschauer senden nie Kamera/Mikro/Bildschirm: ohne Sender-Track
       // darf hier kein Track an die PeerConnection gehaengt werden.
-      else if(track && state.localStream && isPublisher()) peer.pc.addTrack(track, state.localStream);
+      else if(track && state.localStream && canSendMedia()) peer.pc.addTrack(track, state.localStream);
     }
     attachPreview(); renderTiles();
   }
@@ -854,8 +867,25 @@
     $$('[data-join]',els.roomList).forEach(b=>b.onclick=()=>joinRoom(b.dataset.join));
   }
   function uniquePeople(list){
+    // Snapshot 69 (KI2, 2311): IDs numerisch normalisieren – '05' und 5
+    // sind dieselbe Person, 0/negativ/Text zaehlt nicht als Gast und
+    // darf keinen der 19 Gaesteplaetze belegen.
     const seen = new Set();
-    return list.filter(p=>{ const id = String(p?.user_id ?? ''); if(!id || seen.has(id)) return false; seen.add(id); return true; });
+    return list.filter(p=>{ const id = Number(p?.user_id);
+      if(!(id > 0) || seen.has(id)) return false; seen.add(id); return true; });
+  }
+  function cappedPublisherIds(){
+    return new Set(players().map(p=>Number(p.user_id)));
+  }
+  function canSendMedia(){
+    // Nur Host + erste 19 Gaeste senden; ein 20. Gast (kaputter/
+    // alter Server-Stand) bleibt Zuschauer-artig ohne Sender-Tracks.
+    if(!isPublisher()) return false;
+    const parts = state.room?.participants || [];
+    // Fehlt die eigene Zeile in der Liste, ist die Liste unvollstaendig
+    // und darf den Host/Gast nicht stumm schalten.
+    if(parts.length && !parts.some(x=>Number(x.user_id) === Number(state.me?.user_id))) return true;
+    return cappedPublisherIds().has(Number(state.me?.user_id));
   }
   function publishers(room = state.room){
     // Host zuerst, damit er bei >20 Zeilen nie aus dem Raster faellt;
@@ -989,7 +1019,7 @@
     state.room = room; state.afterSignal = 0; state.afterMessage = 0; state.guestRequested = false;
     state.leaving = false; state.leaveArmAt = 0; state.likeQueue = 0; clearTimeout(state.likeTimer);
     state.battleRooms = []; state.battleRoomsAt = 0; state.gameSig = ''; state.catalogSig = '';
-    state.prevBoard = null; state.prevBoardType = ''; state.mauWishCard = null; state.prevMau = null; state.dominoPick = null; state.prevDomino = null; state.prevMemory = null; state.prevQuiz = null; state.quizAnswered = null; els.giftMessage.textContent = ''; state.giftArm = {name:'',at:0}; clearTimeout(state.giftArmTimer);
+    state.prevBoard = null; state.prevBoardType = ''; state.ludoRollLockUntil = 0; clearTimeout(state.ludoRollLockTimer); state.ludoRollLockTimer = null; state.kniffelKept = [false,false,false,false,false]; state.mauWishCard = null; state.prevMau = null; state.dominoPick = null; state.prevDomino = null; state.prevMemory = null; state.prevQuiz = null; state.quizAnswered = null; els.giftMessage.textContent = ''; state.giftArm = {name:'',at:0}; clearTimeout(state.giftArmTimer);
     state.likesShown = 0; state.pollFails = 0; state.hostHeartHint = false;
     state.guestRequestedAt = 0; state.guestStatusSeen = ''; state.guestWaitCancelledFor = null; state.guestWaitTimedOutFor = null;
     state.me = null; // Rolle aus dem alten Raum darf hier nichts ausloesen
@@ -1049,7 +1079,7 @@
     if(els.toolsMenu) els.toolsMenu.hidden = true;
     $$('.panel.sheet-open').forEach(el=>el.classList.remove('sheet-open'));
     state.room = null; state.me = null; state.guestRequested = false; state.leaveArmAt = 0;
-    state.prevBoard = null; state.prevBoardType = ''; state.gameSig = ''; state.catalogSig = '';
+    state.prevBoard = null; state.prevBoardType = ''; state.ludoRollLockUntil = 0; clearTimeout(state.ludoRollLockTimer); state.ludoRollLockTimer = null; state.kniffelKept = [false,false,false,false,false]; state.gameSig = ''; state.catalogSig = '';
     state.interactive.ready = false; state.interactive.lastEffect = null; closeGiftActionForm();
     state.playersSig = ''; state.rankingSig = ''; // giftPending bleibt fuer sicheren Retry
     els.roomView.hidden = true; els.lobby.hidden = false;
@@ -1075,12 +1105,13 @@
     // Teilnehmer-Eintrag kann ablaufen (Handy im Hintergrund, Timer
     // gedrosselt). Statt fuer immer "Verbindung pruefen": einmal neu
     // beitreten, Host/Gast-Rolle stellt der Server wieder her.
-    if(state.rejoining || state.leaving || state.room?.id !== roomId) return false;
+    if(state.rejoining || state.leaving || !sameRoomId(state.room?.id,roomId)) return false;
+    stopYoutubeInShell(); // Snapshot 69 (2315): Auto-Rejoin ins Live = YouTube aus
     state.rejoining = true;
     try{
       const role = state.me?.role === 'guest' ? 'guest' : 'viewer';
       const data = await api('/live/join',{method:'POST',body:{room_id:roomId,role}});
-      if(state.room?.id !== roomId || !data.room) return false;
+      if(!sameRoomId(state.room?.id,roomId) || !data.room) return false;
       rememberIce(data); closeAllPeers(); updateRoom(data.room);
       if(isPublisher() && !state.localStream?.active)
         await enableMedia().then(()=>{ closeAllPeers(); syncPeers(); renderTiles(); }).catch(e=>toast(e.message));
@@ -1101,9 +1132,9 @@
     state.mediaAutoRetryAt = Date.now();
     const roomId = state.room.id;
     enableMedia().then(()=>{
-      if(state.room?.id !== roomId){ if(!state.room || !isPublisher()) stopMedia(); return; }
+      if(!sameRoomId(state.room?.id,roomId)){ if(!state.room || !isPublisher()) stopMedia(); return; }
       closeAllPeers(); syncPeers(); renderTiles();
-    }).catch(e=>{ if(state.room?.id === roomId) toast(e.message); });
+    }).catch(e=>{ if(sameRoomId(state.room?.id,roomId)) toast(e.message); });
   }
   function startPolling(){
     stopPolling();
@@ -1116,9 +1147,9 @@
     if(!roomId || state.leaving) return;
     try{
       const data = await api('/live/heartbeat',{method:'POST',body:{room_id:roomId,publishing:isPublisher()}});
-      if(data.room && state.room?.id === roomId && !state.leaving) updateRoom(data.room);
+      if(data.room && sameRoomId(state.room?.id,roomId) && !state.leaving) updateRoom(data.room);
     }catch(e){
-      if(state.room?.id !== roomId || state.leaving) return;
+      if(!sameRoomId(state.room?.id,roomId) || state.leaving) return;
       if(e.status === 404){ toast('Dieses Live ist beendet.'); leaveRoom(false,true); }
       else if(e.status === 403 && e.code === 'not_in_live') recoverRoom(roomId);
       else if(e.status === 403 && e.code === 'guest_not_approved') pollRoom();
@@ -1137,7 +1168,7 @@
       rememberIce(data);
       // Raumwechsel waehrend des Polls: alte Nachrichten/Signale duerfen
       // nicht im neuen Raum landen und afterMessage nicht verstellen.
-      if(state.room?.id !== roomId || state.leaving) return;
+      if(!sameRoomId(state.room?.id,roomId) || state.leaving) return;
       for(const message of data.messages || []){
         state.afterMessage = Math.max(state.afterMessage,Number(message.id || 0));
         addChat(message);
@@ -1147,7 +1178,7 @@
         // zusaetzlich erzeugt (keine Doppelung).
       }
       if(data.room) updateRoom(data.room);
-      if(state.room?.id !== roomId || state.leaving) return; // Raum beendet/verlassen: nichts mehr verarbeiten
+      if(!sameRoomId(state.room?.id,roomId) || state.leaving) return; // Raum beendet/verlassen: nichts mehr verarbeiten
       state.interactive.ready = true;
       // Signale der Reihe nach, aber nicht im Poll-Weg: ein langsames
       // Offer/Answer darf Chat und Raum-Updates nicht blockieren.
@@ -1159,7 +1190,7 @@
       state.pollFails = 0; showReconnect(false);
       maybeBecomeGuest();
     }catch(e){
-      if(state.room?.id !== roomId || state.leaving) return;
+      if(!sameRoomId(state.room?.id,roomId) || state.leaving) return;
       setConnection(false,'Verbindung prüfen');
       if(e.code === 'network'){
         state.pollFails++;
@@ -1167,7 +1198,7 @@
       }
       if(e.status === 404){ toast('Dieses Live ist beendet.'); leaveRoom(false,true); }
       else if(e.status === 403 && e.code === 'not_in_live'){
-        if(!(await recoverRoom(roomId)) && state.room?.id === roomId){
+        if(!(await recoverRoom(roomId)) && sameRoomId(state.room?.id,roomId)){
           toast('Du bist nicht mehr in diesem Live.');
           leaveRoom(false,true);
         }
@@ -1202,14 +1233,14 @@
     if(guestStatus && guestStatus !== state.guestStatusSeen){
       state.guestStatusSeen = guestStatus;
       if(guestStatus === 'pending' && !isHost() && state.me?.role !== 'guest'
-         && state.guestWaitCancelledFor !== room.id){
+         && !sameRoomId(state.guestWaitCancelledFor,room.id)){
         if(!state.guestRequested){ state.guestRequested = true; state.guestRequestedAt = Date.now(); }
-      }else if(guestStatus === 'declined' && (state.guestRequested || state.guestWaitTimedOutFor === room.id)){
+      }else if(guestStatus === 'declined' && (state.guestRequested || sameRoomId(state.guestWaitTimedOutFor,room.id))){
         state.guestRequested = false; state.guestRequestedAt = 0; state.guestWaitTimedOutFor = null;
         toast('Der Host hat deine Gast-Anfrage abgelehnt. Du kannst erneut anfragen.');
       }else if(guestStatus === 'approved' && state.guestRequested){
         state.guestCheckAt = 0; setTimeout(()=>maybeBecomeGuest(),0);
-      }else if(guestStatus === 'approved' && state.guestWaitTimedOutFor === room.id
+      }else if(guestStatus === 'approved' && sameRoomId(state.guestWaitTimedOutFor,room.id)
                && !isHost() && state.me?.role === 'viewer'){
         // Freigabe kam erst nach dem Warte-Timeout: Kamera NICHT
         // unerwartet starten, aber ehrlich melden statt still verfallen.
@@ -1369,10 +1400,10 @@
     const inviteGame = state.room?.game;
     const inviteType = inviteGame?.type === 'tictactoe' ? 'tic-tac-toe' : inviteGame?.type === 'maumau' ? 'mau-mau' : inviteGame?.type;
     const inviteMax = ['vier-gewinnt','tic-tac-toe'].includes(inviteType) ? 2 : 4;
-    const inviteIds = new Set((inviteGame?.players || []).map(x=>String(x.user_id)));
+    const inviteIds = new Set((inviteGame?.players || []).map(x=>Number(x.user_id))); // Snapshot 69: ID-Typen
     const canInvite = p => isHost() && !p.is_me && p.role === 'guest'
       && inviteGame?.status === 'lobby' && LIVE_GAME_TYPES.includes(inviteType)
-      && inviteIds.size < inviteMax && !inviteIds.has(String(p.user_id));
+      && inviteIds.size < inviteMax && !inviteIds.has(Number(p.user_id));
     els.playerList.innerHTML = list.length ? list.map(p=>`
       <div class="player">
         ${avatarHtml(p)}
@@ -1395,7 +1426,7 @@
         + (viewerCountOf() > Math.min(50,viewerList.length) ? `<p class="empty">+${viewerCountOf() - Math.min(50,viewerList.length)} weitere Zuschauer</p>` : '')
       : '<p class="empty">Gerade keine Zuschauer.</p>';
 
-    const reqs = isHost() ? (state.room.guest_requests || []) : [];
+    const reqs = isHost() ? uniquePeople(state.room.guest_requests || []) : []; // Snapshot 69 (2312): doppelte/kaputte Anfragen zaehlen nicht doppelt
     const approveFull = guestSlotsUsed() >= MAX_PEOPLE - 1;
     els.guestRequests.innerHTML = (isHost() && !reqs.length ? '<p class="empty">Keine Gast-Anfragen. ' + Math.max(0,19 - guestSlotsUsed()) + ' von 19 Gästeplätzen frei. Zuschauer tippen auf „Gast werden“.</p>' : '') + reqs.map(r=>`
       <div class="request">${avatarHtml(withAvatar(r),'player-avatar request-avatar')}<span><strong>${esc(nameOf(r))}</strong> möchte Gast werden</span>
@@ -1403,7 +1434,7 @@
       <button class="mini" data-decline="${r.user_id}" ${state.decideBusy.has(Number(r.user_id)) ? 'disabled aria-busy="true"' : ''}>Ablehnen</button></div>`).join('');
     $$('[data-approve]',els.guestRequests).forEach(b=>b.onclick=()=>decideGuest(Number(b.dataset.approve),true,'approve'));
     $$('[data-decline]',els.guestRequests).forEach(b=>b.onclick=()=>decideGuest(Number(b.dataset.decline),false,'decline'));
-    const reqsAll = isHost() ? (state.room.guest_requests || []) : [];
+    const reqsAll = reqs;
     els.guestReqChip.hidden = !isHost() || !reqsAll.length;
     els.guestReqChip.textContent = '🙋 ' + reqsAll.length;
     els.guestReqBar.hidden = !isHost() || !reqsAll.length;
@@ -1485,7 +1516,7 @@
     const pc = new RTCPeerConnection({iceServers:state.iceServers,bundlePolicy:'max-bundle'});
     peer = {pc,stream:null,pendingIce:[],incoming,makingOffer:false,ignoreOffer:false,polite:Number(state.me?.user_id || 0) > peerId};
     state.peers.set(peerId,peer);
-    if(isPublisher() && state.localStream){
+    if(canSendMedia() && state.localStream){ // Snapshot 69: 20er-Cap auch fuer Sender-Tracks
       state.localStream.getTracks().forEach(track=>pc.addTrack(track,state.localStream));
       if(state.screenStream){
         const sender = pc.getSenders().find(s=>s.track?.kind === 'video');
@@ -1532,7 +1563,7 @@
   function shouldInitiate(peerId){
     // Nur Host/Gaeste senden Offers (Server lehnt Zuschauer-Offers ab).
     // Publisher -> Zuschauer immer, Publisher <-> Publisher die kleinere ID.
-    if(!state.me || !isPublisher()) return false;
+    if(!state.me || !canSendMedia()) return false; // Snapshot 69: jenseits Host+19 keine Offers
     const peer = (state.room?.participants || []).find(p=>Number(p.user_id) === Number(peerId));
     if(!peer || !(peer.publishing && ['host','guest'].includes(peer.role))) return true;
     return Number(state.me.user_id) < Number(peerId);
@@ -1555,8 +1586,11 @@
     // Snapshot 68: kaputte Teilnehmer-Zeilen ohne echte ID duerfen
     // keinen NaN-Peer erzeugen, der nie wieder aufgeraeumt wird.
     const validId = p => Number.isFinite(Number(p?.user_id)) && Number(p.user_id) > 0;
-    const desired = new Set((isPublisher()
-      ? (state.room.participants || [])
+    const capped = cappedPublisherIds();
+    const desired = new Set((canSendMedia()
+      // Snapshot 69 (2311): Zuschauer alle (sie empfangen), Host/Gaeste
+      // nur bis Host+19 – sonst publizierte ein 20. Gast unsichtbar mit.
+      ? (state.room.participants || []).filter(p=>p.role === 'viewer' || capped.has(Number(p.user_id)))
       : publishers()).filter(p=>!p.is_me && validId(p)).map(p=>Number(p.user_id)));
     const participantIds = new Set((state.room.participants || []).filter(validId).map(p=>Number(p.user_id)));
     for(const [id,peer] of [...state.peers]){
@@ -1583,7 +1617,7 @@
     await api('/live/signal',{method:'POST',body:{room_id:state.room.id,recipient_id:Number(recipientId),kind,payload:JSON.stringify(payload)}});
   }
   async function handleSignal(signal,roomId){
-    if(roomId && state.room?.id !== roomId) return;
+    if(roomId && !sameRoomId(state.room?.id,roomId)) return;
     const senderId = Number(signal.sender_id);
     // Keine PeerConnection fuer Fremde/ehemalige Teilnehmer und kein
     // Offer von Zuschauern (nur Host/Gaeste senden Video): sonst
@@ -1593,7 +1627,8 @@
       const sender = parts.find(x=>Number(x.user_id) === senderId);
       if(!sender) return;
       if(signal.kind === 'offer'
-         && !(sender.publishing && ['host','guest'].includes(sender.role))) return;
+         && !(sender.publishing && ['host','guest'].includes(sender.role)
+              && cappedPublisherIds().has(Number(sender.user_id)))) return; // Snapshot 69: kein Offer jenseits Host+19
     }
     let payload; try{ payload = JSON.parse(signal.payload); }catch(e){ return; }
     const peer = createPeer(senderId,true), pc = peer.pc;
@@ -1636,7 +1671,7 @@
           + 'Die Anfrage kann dort noch offen sein – deine Kamera bleibt aus.');
       }finally{
         state.guestBusy = false; setBusy(els.guestBtn,false); setBusy(els.guestRequestBtn,false);
-        if(state.room?.id === cancelRoomId) updateRoom(state.room);
+        if(sameRoomId(state.room?.id,cancelRoomId)) updateRoom(state.room);
       }
       return;
     }
@@ -1658,24 +1693,24 @@
         if(e.code === 'guest_slots_full'){ toast('Alle 19 Gästeplätze sind belegt.'); return; }
         if(e.status !== 403 && e.code !== 'guest_not_approved') throw e;
         await api('/live/guest/request',{method:'POST',body:{room_id:roomId}});
-        if(state.room?.id !== roomId) return;
+        if(!sameRoomId(state.room?.id,roomId)) return;
         state.guestRequested = true; state.guestRequestedAt = Date.now(); state.playersSig = ''; updateRoom(state.room);
         toast('Gast-Anfrage gesendet. Der Host entscheidet. Kamera bleibt bis dahin aus.');
         return;
       }
-      if(state.room?.id !== roomId) return;
+      if(!sameRoomId(state.room?.id,roomId)) return;
       const hadMedia = !!state.localStream?.active;
+      let mediaError = null;
       try{ await enableMedia(); state.cameraOn = state.cameraAvailable; state.micOn = state.micAvailable; applyMediaState(); }
-      catch(e){
-        if(!hadMedia) stopMedia();
-        api('/live/heartbeat',{method:'POST',body:{room_id:roomId,publishing:false}}).catch(()=>{});
-        throw e;
-      }
-      if(state.room?.id !== roomId){ if(!state.room || !isPublisher()) stopMedia(); return; }
+      catch(e){ if(!hadMedia) stopMedia(); mediaError = e; }
+      if(!sameRoomId(state.room?.id,roomId)){ if(!state.room || !isPublisher()) stopMedia(); return; }
+      // Snapshot 69 (KI2, 2316): Gast ohne Kamera/Mikro bleibt Gast
+      // (mitspielen geht ohne Kamera) statt Rolle zurueckzusetzen.
       state.guestRequested = false; closeAllPeers(); updateRoom(data.room);
-      toast(state.mediaNotice || 'Du bist jetzt Gast im Videochat.');
+      toast(mediaError ? 'Du bist Gast ohne Kamera und kannst mitspielen. Kamera/Mikro geht hier gerade nicht.'
+        : (state.mediaNotice || 'Du bist jetzt Gast im Videochat.'));
     }catch(e){
-      if(state.room?.id === roomId) toast(e.code === 'network'
+      if(sameRoomId(state.room?.id,roomId)) toast(e.code === 'network'
         ? 'Nicht sicher, ob die Gast-Anfrage angekommen ist. Tippe erneut auf „Gast werden“ – doppelt anfragen geht nicht.'
         : e.message);
     }
@@ -1696,28 +1731,23 @@
     if(Date.now() - state.guestCheckAt < 5000) return;
     state.guestCheckAt = Date.now();
     const roomId = state.room.id;
-    let approved = false;
     try{
       // Freigabe ohne Kamera pruefen (sonst blinkt die Kamera alle 5 s,
       // waehrend man wartet). Erst nach Freigabe Kamera/Mikro starten.
       const data = await api('/live/heartbeat',{method:'POST',body:{room_id:roomId,publishing:true}});
-      approved = true;
-      if(state.room?.id !== roomId) return;
+      if(!sameRoomId(state.room?.id,roomId)) return;
       const hadMedia = !!state.localStream?.active;
-      try{ await enableMedia(); state.cameraOn = state.cameraAvailable; state.micOn = state.micAvailable; applyMediaState(); }catch(e){ if(!hadMedia) stopMedia(); throw e; }
-      if(state.room?.id !== roomId){ if(!state.room || !isPublisher()) stopMedia(); return; }
+      let mediaError = null;
+      try{ await enableMedia(); state.cameraOn = state.cameraAvailable; state.micOn = state.micAvailable; applyMediaState(); }
+      catch(e){ if(!hadMedia) stopMedia(); mediaError = e; }
+      if(!sameRoomId(state.room?.id,roomId)){ if(!state.room || !isPublisher()) stopMedia(); return; }
+      // Snapshot 69 (2316): Freigabe gilt auch ohne Kamera/Mikro.
       state.guestRequested = false; closeAllPeers(); updateRoom(data.room);
-      toast(state.mediaNotice || 'Der Host hat dich als Gast angenommen.');
+      toast(mediaError ? 'Der Host hat dich als Gast angenommen – ohne Kamera kannst du mitspielen.'
+        : (state.mediaNotice || 'Der Host hat dich als Gast angenommen.'));
     }catch(e){
       if(e.code === 'guest_slots_full'){ state.guestRequested = false; toast('Alle 19 Gästeplätze sind belegt.'); }
       else if(e.status === 403 || e.code === 'guest_not_approved'){ /* noch nicht freigegeben: still weiter warten, Kamera bleibt aus */ }
-      else if(approved){
-        // Freigegeben, aber Kamera/Mikro geht nicht: Gast-Rolle ehrlich
-        // zuruecksetzen statt ohne Bild als Gast im Raum zu stehen.
-        state.guestRequested = false;
-        api('/live/heartbeat',{method:'POST',body:{room_id:roomId,publishing:false}}).catch(()=>{});
-        toast(e.message + ' Tippe erneut auf „Gast werden“.');
-      }
       else if(e.code === 'network'){ /* Netzfehler: weiter warten, naechster Versuch kommt */ }
       else { state.guestRequested = false; toast(e.message); }
     }
@@ -1802,12 +1832,12 @@
     const wait = state.likeQueue >= 20 ? 0 : Math.max(0,Math.min(450,1800-(Date.now()-state.likeSince)));
     state.likeTimer = setTimeout(async()=>{
       const count = state.likeQueue; state.likeQueue = 0; state.likeSince = 0;
-      if(!roomId || state.room?.id !== roomId || !count) return;
+      if(!roomId || !sameRoomId(state.room?.id,roomId) || !count) return;
       try{
         // Bewusst kein Retry bei Netzfehler: ohne serverseitige
         // Batch-Idempotenz koennte ein Retry doppelt zaehlen.
         const data = await api('/live/like',{method:'POST',body:{room_id:roomId,count}});
-        if(state.room?.id !== roomId) return;
+        if(!sameRoomId(state.room?.id,roomId)) return;
         state.likesShown = Math.max(state.likesShown,Number(data.likes_count || 0));
         els.likeCount.textContent = '♥ ' + state.likesShown.toLocaleString('de-DE');
         els.hostHearts.textContent = els.likeCount.textContent;
@@ -1924,7 +1954,7 @@
       sent = data;
       // Raumwechsel waehrend des Sendens: Buchung ist echt (Toast),
       // aber Effekt/Sheet/Message duerfen nicht im neuen Raum landen.
-      const sameRoom = state.room?.id === giftRoomId;
+      const sameRoom = sameRoomId(state.room?.id,giftRoomId);
       if(sameRoom) els.giftMessage.textContent = data.duplicate
         ? `${name} war schon gesendet · ${data.coins} Coins, nicht doppelt abgebucht`
         : `${name} gesendet · ${data.coins} Coins`;
@@ -1953,7 +1983,7 @@
         : e.code === 'gift_in_progress'
           ? 'Dieses Geschenk wird gerade gebucht. Tippe gleich mit denselben Angaben erneut – es wird nicht doppelt abgebucht.'
           : e.message;
-      if(state.room?.id === giftRoomId) els.giftMessage.textContent = msg;
+      if(sameRoomId(state.room?.id,giftRoomId)) els.giftMessage.textContent = msg;
       toast(msg);
     }
     finally{
@@ -2086,6 +2116,7 @@
   }
   function openGiftActionForm(name){
     if(!state.room){ toast('Geschenke gibt es nur im Live.'); return; }
+    if(isHost()){ toast('Im eigenen Live kannst du dir kein Geschenk senden.'); return; } // Snapshot 69 (2313)
     const kind = giftActionKind(name), coins = giftCoins(name).toLocaleString('de-DE');
     state.interactive.formGift = name;
     if(!els.giftDialog.open){ renderGifts(); els.giftDialog.showModal(); }
@@ -2587,10 +2618,18 @@
       state.tapInFlight++;
       try{
         const data = await api('/live/game/tap',{method:'POST',body:{room_id:roomId,...extra}});
-        if(data.game && state.room?.id === roomId){ state.room.game = data.game; renderGame(); }
+        if(data.game && sameRoomId(state.room?.id,roomId)){ state.room.game = data.game; renderGame(); }
         return data;
       }catch(e){ toast(e.message); }
       finally{ state.tapInFlight--; }
+    }
+    // Snapshot 69 (Hats): Mensch-Wuerfeln erst nach Zugende -
+    // auch ein direkt ausgeloester Klick waehrend der Animation
+    // oder bei offenem Zug (awaiting_move) geht nicht raus.
+    if(action === 'roll' && state.room?.game?.type === 'ludo'
+       && !ludoCanRoll(state.room.game)){
+      toast('Warten – der Zug läuft noch. Erst wenn er beendet ist, würfeln.');
+      return;
     }
     if(state.gameBusy) return;
     state.gameBusy = action;
@@ -2599,7 +2638,7 @@
     let rendered = false;
     try{
       const data = await api('/live/game/' + action,{method:'POST',body:{room_id:roomId,...extra}});
-      if(state.room?.id !== roomId) return data;
+      if(!sameRoomId(state.room?.id,roomId)) return data;
       if(data.game){ state.room.game = data.game; if(data.game.type==='kniffel' && kniffelRollsLeft(data.game)===3) state.kniffelKept=[false,false,false,false,false]; renderGame(); rendered = true; state.playersSig = ''; renderPlayers(); }
       pollRoom(); return data;
     }catch(e){ toast(e.message); }
@@ -2609,7 +2648,7 @@
          zeichnen (Wuerfel-/Stein-Animationen starteten sonst doppelt,
          Scroll/Fokus sprangen). Nur bei Fehler/ohne Spielstand neu
          zeichnen, damit die Busy-Sperre ehrlich geloest wird. */
-      if(!rendered && state.room?.id === roomId){ state.gameSig = ''; renderGame(); }
+      if(!rendered && sameRoomId(state.room?.id,roomId)){ state.gameSig = ''; renderGame(); }
       $$('[data-game]',els.gameCatalog).forEach(b=>setBusy(b,!isHost() || ['lobby','active'].includes(state.room?.game?.status))); // Snapshot 68: Busy-Ende darf die Sperre bei laufendem Spiel nicht aufheben
     }
   }
@@ -3081,7 +3120,13 @@
     LUDO_GOAL.forEach((lane,pi)=>lane.forEach(([x,y])=>{
       cells += `<span class="ludo-cell is-goal" style="left:${ludoPct(x)};top:${ludoPct(y)};--cell:${LUDO_COLORS[pi]}" aria-hidden="true"></span>`;
     }));
-    cells += '<span class="ludo-center" aria-hidden="true">🏠</span>';
+    // Snapshot 69 (Hats): Mitte = App-Logo (wie Home: 🔥 Fli<b>vanto</b>,
+    // vanto pink) auf weissem Rundschild, Farbseiten zu den Zielreihen
+    // des Live-Bretts: Rot oben, Blau rechts, Gruen unten, Gelb links
+    // (CSS conic + 45deg-Raute, s. live.css).
+    cells += '<span class="ludo-center" aria-hidden="true"><span class="ludo-center-badge">'
+      + '<span class="ludo-center-flame">🔥</span>'
+      + '<span class="ludo-center-name">Fli<b>vanto</b></span></span></span>';
     // Zielfeld-Markierung fuer jede bewegbare eigene Figur.
     const myIdx = myGameIdx(game);
     if(myIdx >= 0 && movable.length){
@@ -3132,12 +3177,53 @@
     }else if(game.status === 'active' && game.phase === 'roll' && turnPlayer){
       dice = `<div class="dice-row ludo-dice">${dieHtml(null,'',turnColor)}<span>${game.your_turn ? 'Du bist dran – würfle selbst!' : esc(nameOf(turnPlayer)) + ' würfelt selbst …'}${turnColor ? ' (' + esc(turnColor[1]) + 'er Würfel)' : ''}</span></div>`;
     }
-    return boardViewHtml(`<div class="ludo-board board-3d" role="img" aria-label="Mensch ärgere dich nicht Kreuzbrett: 40 Felder, 4 Eck-Häuser, Zielfelder zur Mitte">${cells}${tokens}</div>`,'Mensch ärgere dich nicht Brett') + dice;
+    return boardViewHtml(`<div class="ludo-board board-3d" role="img" aria-label="Mensch ärgere dich nicht Kreuzbrett: 40 Felder, 4 Eck-Häuser, Zielfelder zur Mitte mit Flivanto-Logo, Rot oben, Blau rechts, Grün unten, Gelb links">${cells}${tokens}</div>`,'Mensch ärgere dich nicht Brett') + dice;
   }
   /* Schritt-Animation ziehen/schlagen: Figuren laufen sichtbar
      Feld fuer Feld vom vorigen Server-Stand zum neuen (Web
      Animations, kein Fake-Stand: Endposition = Server). Geschlagene
      Figur fliegt zurueck ins Haus. Reduced Motion = keine Animation. */
+  /* Snapshot 69 (Hats): Erst der Naechste wuerfeln, wenn der Zug
+     beendet ist. Server-Signal (KI4): can_roll nur fuer den Spieler
+     am Zug in phase 'roll', awaiting_move solange ein Zug offen ist
+     (dann can_roll fuer jeden false). Alte Server ohne Signal:
+     Fallback your_turn+phase. Zusaetzlich sperrt die sichtbare
+     Zug-Animation (Figur huepft/fliegt noch) den Wuerfel-Knopf,
+     bis sie zu Ende ist - auch beim Extra-Wurf nach einer 6. */
+  function ludoServerCanRoll(game){
+    if(!game || game.type !== 'ludo') return false;
+    if(game.awaiting_move || game.ludo?.awaiting_move) return false;
+    if(game.can_roll === false || game.ludo?.can_roll === false) return false;
+    return true;
+  }
+  function ludoCanRoll(game){
+    return !!(game && game.type === 'ludo' && game.status === 'active'
+      && game.is_player && game.your_turn && game.phase === 'roll'
+      && ludoServerCanRoll(game) && Date.now() >= state.ludoRollLockUntil);
+  }
+  function ludoRollWaiting(game){
+    return !!(game && game.type === 'ludo' && game.status === 'active'
+      && game.is_player && game.your_turn && game.phase === 'roll'
+      && !ludoCanRoll(game));
+  }
+  /* Dauer wie animateLudoTokens: min(1400, 260 + Schritte*170). */
+  function ludoTurnAnimMs(game,prevTokens){
+    if(!game || game.type !== 'ludo' || !prevTokens) return 0;
+    if(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return 0;
+    let ms = 0;
+    (game.players || []).forEach(p=>{
+      const now = (game.tokens || {})[p.seat] || (game.tokens || {})[p.user_id] || [];
+      const was = prevTokens[p.seat] || prevTokens[p.user_id] || [];
+      now.forEach((pos,ti)=>{
+        const before = was[ti];
+        if(before === undefined || before === pos) return;
+        const steps = (pos < 0 && before >= 0) || before < 0 ? 2
+          : Math.max(2,pos - before + 1);
+        ms = Math.max(ms,Math.min(1400,260 + steps * 170));
+      });
+    });
+    return ms;
+  }
   function animateLudoTokens(game,prevTokens){
     if(!prevTokens || !els.activeGame) return;
     if(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
@@ -4047,12 +4133,19 @@
     /* Snapshot 58 Flackern: Poll alle 1,5 s darf das Spiel nicht neu
        zeichnen, wenn sich nur Zeitstempel o. ae. geaendert haben.
        Signatur ohne fluechtige Felder und mit sortierten Schluesseln. */
+    // Snapshot 69 (KI2, 2317): Behalten-Auswahl gilt nur fuer den
+    // eigenen laufenden Zug; neuer Zug (Wuerfe wieder 3) oder fremder
+    // Zug darf keine alten Indizes in den ersten Wurf uebernehmen.
+    if(game?.type === 'kniffel' && (!game.your_turn || kniffelRollsLeft(game) >= 3)
+       && state.kniffelKept.some(Boolean))
+      state.kniffelKept = [false,false,false,false,false];
     const volatileKeys = new Set(['updated_at','server_time','now','heartbeat_at','last_seen','expires_at']);
     const stable = v => Array.isArray(v) ? v.map(stable)
       : v && typeof v === 'object'
         ? Object.fromEntries(Object.keys(v).sort().filter(k=>!volatileKeys.has(k)).map(k=>[k,stable(v[k])]))
         : v;
-    const sig = JSON.stringify(stable(game || null)) + '|' + isHost() + '|' + state.me?.user_id + '|' + (state.mauWishCard || '') + '|' + (state.dominoPick || '') + '#kept=' + state.kniffelKept.map(x=>x ? '1' : '0').join(''); // Snapshot 68: Marker am Ende, sonst traf das Ersetzen unten nie zu
+    const sig = JSON.stringify(stable(game || null)) + '|' + isHost() + '|' + state.me?.user_id + '|' + (state.me?.role || '') + '|' // Snapshot 69 (2316): Rollenwechsel Zuschauer->Gast muss Beitreten zeigen
+      + (state.mauWishCard || '') + '|' + (state.dominoPick || '') + '#kept=' + state.kniffelKept.map(x=>x ? '1' : '0').join(''); // Snapshot 68: Marker am Ende, sonst traf das Ersetzen unten nie zu
     if(sig === state.gameSig) return; // unveraendert: kein Neuzeichnen, kein Flackern
     state.gameSig = sig;
     els.activeGame.dataset.boardView = state.boardView.mode;
@@ -4097,6 +4190,25 @@
         } });
       });
     }
+    // Snapshot 69 (Hats): Laeuft die Zug-Animation noch, bleibt der
+    // Wuerfel des Naechsten (oder Extra-Wurf nach 6) gesperrt und
+    // wird per Timer automatisch freigegeben (Sig-Reset, sonst
+    // wuerde der Poll-Gleichstand das Neuzeichnen schlucken).
+    if(game.type === 'ludo' && prevLudoTokens){
+      const animMs = ludoTurnAnimMs(game,prevLudoTokens);
+      if(animMs > 0){
+        state.ludoRollLockUntil = Math.max(state.ludoRollLockUntil,Date.now() + animMs);
+        clearTimeout(state.ludoRollLockTimer);
+        const lockRoomId = state.room?.id;
+        state.ludoRollLockTimer = setTimeout(()=>{
+          state.ludoRollLockTimer = null;
+          if(sameRoomId(state.room?.id,lockRoomId)
+             && state.room?.game?.type === 'ludo'){
+            state.gameSig = ''; renderGame();
+          }
+        },Math.max(30,state.ludoRollLockUntil - Date.now() + 30));
+      }
+    }
     state.prevBoard = c4Now ? [...c4Now] : tttNow ? [...tttNow]
       : Array.isArray(game.board) ? [...game.board]
       : game.type === 'ludo' ? JSON.parse(JSON.stringify(game.tokens || {})) : null;
@@ -4122,7 +4234,7 @@
       const turnPlayer = (game.players || []).find(p=>String(p.seat) === String(game.turn_seat));
       const mauPending = game.type === 'mau-mau' ? mauView(game).pending_draw : 0;
       body += game.your_turn
-        ? '<p class="turn-note is-mine">▶ Du bist dran' + (game.type === 'ludo' && game.phase === 'roll' ? ' – würfle selbst!' : game.type === 'vier-gewinnt' ? ' – Spalte antippen!' : game.type === 'tic-tac-toe' ? ' – freies Feld antippen!' : game.type === 'kniffel' ? (kniffelRollsLeft(game) > 0 ? ' – würfle selbst (bis 3-mal), dann Kategorie wählen!' : ' – Kategorie wählen!') : game.type === 'mau-mau' ? (mauPending > 0 ? ' – ' + mauPending + ' Karten ziehen oder passende 7 legen!' : ' – leuchtende Karte legen oder ziehen!') : game.type === 'domino' ? ' – leuchtenden Stein an ein offenes Ende legen oder ziehen!' : game.type === 'memory' ? (memoryView(game).flipped.length ? ' – zweite Karte antippen, finde das Paar!' : ' – verdeckte Karte antippen!') : '') + '</p>'
+        ? '<p class="turn-note is-mine">▶ Du bist dran' + (game.type === 'ludo' && game.phase === 'roll' ? (ludoRollWaiting(game) ? ' – Zug läuft noch, gleich würfeln!' : ' – würfle selbst!') : game.type === 'vier-gewinnt' ? ' – Spalte antippen!' : game.type === 'tic-tac-toe' ? ' – freies Feld antippen!' : game.type === 'kniffel' ? (kniffelRollsLeft(game) > 0 ? ' – würfle selbst (bis 3-mal), dann Kategorie wählen!' : ' – Kategorie wählen!') : game.type === 'mau-mau' ? (mauPending > 0 ? ' – ' + mauPending + ' Karten ziehen oder passende 7 legen!' : ' – leuchtende Karte legen oder ziehen!') : game.type === 'domino' ? ' – leuchtenden Stein an ein offenes Ende legen oder ziehen!' : game.type === 'memory' ? (memoryView(game).flipped.length ? ' – zweite Karte antippen, finde das Paar!' : ' – verdeckte Karte antippen!') : '') + '</p>'
         : turnPlayer ? `<p class="turn-note">⏳ ${esc(nameOf(turnPlayer))} ist dran.</p>` : '';
     }
     if(game.type === 'vier-gewinnt') body += c4Html(game,changedCells);
@@ -4205,12 +4317,13 @@
     }
     if(game.status === 'active' && game.is_player){
       const map = {
-        ludo: game.your_turn && game.phase === 'roll' ? [['🎲 Selbst würfeln','roll']] : []
+        ludo: ludoCanRoll(game) ? [['🎲 Selbst würfeln','roll']]
+          : ludoRollWaiting(game) ? [['🎲 Warten – Zug läuft noch …','roll',{},true]] : []
         /* Vier gewinnt/Tic-Tac-Toe/Kniffel/Mau-Mau/Domino/Memory/Quiz haben ihre
            eigenen Bedienelemente am Brett/Tisch. */
       };
-      (map[game.type] || []).forEach(([label,action,extra])=>actions.push(
-        gameButton(label,action,extra || {}, game.type === 'ludo' && action === 'roll')));
+      (map[game.type] || []).forEach(([label,action,extra,disabled])=>actions.push(
+        gameButton(label,action,extra || {}, game.type === 'ludo' && action === 'roll', !!disabled)));
       if(isHost()) actions.push(gameButton('Spiel beenden','finish'));
     }
     if(game.status !== 'ended'){
@@ -4305,8 +4418,8 @@
       if(sigGame) state.gameSig = state.gameSig.replace(/#kept=[01]{5}$/,'#kept=' + state.kniffelKept.map(x=>x ? '1' : '0').join(''));
     });
     $$('[data-c4-column]',els.activeGame).forEach(b=>{
+      const column = Number(b.dataset.c4Column); // Snapshot 69 (2317): mark() braucht column ausserhalb von onclick (ReferenceError bei Hover/Fokus)
       b.onclick=()=>{
-        const column = Number(b.dataset.c4Column);
         if(!(column >= 0 && column < 7) || b.disabled) return;
         if(c4LegalColumns(game,c4Board(game)).includes(column)) gameAction('move',{column});
         else toast('Spalte voll – andere Spalte tippen.');
@@ -4555,6 +4668,7 @@
     queueLike();
   }
   function goFeature(feature){
+    if(state.room) stopYoutubeInShell(); // Snapshot 69 (2315): Live ansehen = YouTube aus, auch per Tab/Sheet
     if(!state.room){
       const names = {games:'🎮 Spiele',gifts:'🎁 Geschenke',battle:'⚔️ Battle',guests:'🙋 Gäste',chat:'💬 Chat',hearts:'💖 Herzen',interactive:'🗳️ Aktion'};
       toast((names[feature] || 'Funktion') + ': Starte ein Live oder tritt einem Live bei – dort ist alles sichtbar.');
@@ -4843,7 +4957,7 @@
       // ein erneutes Senden nach unsicherem Netzfehler serverseitig als
       // Duplikat erkannt werden kann (Backend-Vorschlag im Bericht).
       const pending = state.chatPending;
-      const clientMsgId = pending && pending.roomId === roomId && pending.text === text
+      const clientMsgId = pending && sameRoomId(pending.roomId,roomId) && pending.text === text
         ? pending.key
         : 'chat-' + Date.now() + '-' + Math.random().toString(36).slice(2,10);
       state.chatPending = {roomId,text,key:clientMsgId};
@@ -4859,7 +4973,7 @@
         toast(err.code === 'network'
           ? 'Nicht sicher, ob die Nachricht angekommen ist. Sie steht wieder im Feld – sende sie erneut.'
           : err.message);
-        if(state.room?.id === roomId && !els.chatInput.value){ els.chatInput.value = text; syncSendBtn(); }
+        if(sameRoomId(state.room?.id,roomId) && !els.chatInput.value){ els.chatInput.value = text; syncSendBtn(); }
       }
       finally{ state.chatSending = false; setBusy(sendBtn,false); syncSendBtn(); }
     };
@@ -4877,7 +4991,7 @@
         // Initialisierung nicht abbrechen – decodeURIComponent wirft
         // sonst und Katalog/Geschenke/Raumliste blieben leer.
         let id; try{ id = decodeURIComponent(m[1]); }catch(e){ return; }
-        if(!sameRoomId(state.room?.id,id)) joinRoom(id);
+        if(!sameRoomId(state.room?.id,id)) joinRoom(id); else stopYoutubeInShell(); // Snapshot 69 (2315): Hash zurueck ins laufende Live
         return;
       }
       const t = $$('.tab').find(x=>x.dataset.view===h); if(t) t.click();
@@ -4913,7 +5027,7 @@
         setImmersive(true); startPolling();
         const roomId = state.room.id;
         recoverRoom(roomId).then(ok=>{
-          if(!ok && state.room?.id === roomId){ heartbeat(); pollRoom(); ensurePublisherMedia(); }
+          if(!ok && sameRoomId(state.room?.id,roomId)){ heartbeat(); pollRoom(); ensurePublisherMedia(); }
         });
       }
     });
@@ -4923,7 +5037,7 @@
   }
 
   bind(); loadLayoutPrefs(); renderGifts(); renderCatalog(); loadRooms();
-  window.FlivantoLive = {loadRooms,startLive,joinRoom,leaveRoom,enableMedia,retryMicrophone,retryCamera,flipCamera,fullMediaRestart,stopYoutubeInShell,state,faceFilters:faceCtrl,liveGameTypes:LIVE_GAME_TYPES,giftCount:gifts.length,tictactoe:{board:tttBoard,winLine:tttWinLine,legalCells:tttLegalCells},kniffel:{diceOf:kniffelDiceOf,rollsLeft:kniffelRollsLeft},maumau:{parseCard:parseMauCard,view:mauView,html:mauHtml,cardLabel:mauCardLabel},domino:{parseTile:parseDominoTile,view:dominoView,html:dominoHtml,tileLabel:dominoTileLabel,sides:dominoSides},memory:{view:memoryView,html:memoryHtml,legal:memoryLegal,columns:memoryColumns},quiz:{view:quizView,html:quizHtml,canAnswer:quizCanAnswer},playerColor,dieHtml,playerDiceHtml,observeDice};
+  window.FlivantoLive = {loadRooms,startLive,joinRoom,leaveRoom,enableMedia,retryMicrophone,retryCamera,flipCamera,fullMediaRestart,stopYoutubeInShell,state,faceFilters:faceCtrl,liveGameTypes:LIVE_GAME_TYPES,giftCount:gifts.length,tictactoe:{board:tttBoard,winLine:tttWinLine,legalCells:tttLegalCells},kniffel:{diceOf:kniffelDiceOf,rollsLeft:kniffelRollsLeft},maumau:{parseCard:parseMauCard,view:mauView,html:mauHtml,cardLabel:mauCardLabel},domino:{parseTile:parseDominoTile,view:dominoView,html:dominoHtml,tileLabel:dominoTileLabel,sides:dominoSides},memory:{view:memoryView,html:memoryHtml,legal:memoryLegal,columns:memoryColumns},quiz:{view:quizView,html:quizHtml,canAnswer:quizCanAnswer},playerColor,dieHtml,playerDiceHtml,observeDice,ludo:{canRoll:ludoCanRoll,rollWaiting:ludoRollWaiting,serverCanRoll:ludoServerCanRoll,turnAnimMs:ludoTurnAnimMs,goal:LUDO_GOAL,colors:LUDO_COLORS}};
 })();
 
 /* Snapshot 37: Logo fuehrt ueber die Shell nach Home, nicht Shell in Shell. */
