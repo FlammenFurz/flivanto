@@ -680,7 +680,14 @@ async function listDrafts(){show('draftsView');
    Regeln unveraendert: YT in Flivanto, Reiterwechsel Mini-
    Player ohne Doppelton, Live stoppt, Suche ohne
    YOUTUBE_API_KEY ehrlich, Link + Merken geht, kein
-   Upload/keine Beispielvideos, Moderation fail-closed. */
+   Upload/keine Beispielvideos, Moderation fail-closed.
+   Snapshot 84 (3841-3850, KI5): Deep-Link-Grossschreibung
+   geht, veralteter Fallback-/Bestaetigungs-Hinweis raeumt
+   bei Stopp/Ende/none ab, gesperrtes Mini wird per Shell-
+   Zustand nicht uebernommen (gezielter Stopp), Kategorie
+   wird durch blosses Tippen nicht aktiv, Titel-/Such-
+   Kuerzung ohne lone Surrogate, Karten-Link-Titel da.
+   Regeln unveraendert. */
 const YT_CATS=[['🎵 Musik','Musik Hits'],['🔥 Hardtekk','Hardtekk Mix'],['🎮 Gaming','Gaming'],['🔴 Live','Live-Streams'],['😄 Comedy','Comedy'],['🎙 Podcasts','Podcasts'],['📰 Nachrichten','Nachrichten heute'],['🎬 Doku','Dokumentation']];
 let ytCurrent=null,ytShowAll=false,ytSearchSeq=0,ytLoadSeq=0,ytLoadPending=false,ytPlayingId=null,ytPlayingStart=null,ytMiniActive=false,ytMiniPaused=false,ytMiniUnknown=false,ytAckTimer=null,ytMiniTitle='',ytLocalReady=false,ytExplicitJump=null; // 69/70: Ready, Sprung, unbekannter Mini-Zustand
 let ytStopGen=0; // 82 (3644): Stopp/Live seit dem Einfuegen = kein Auto-Start mehr
@@ -773,7 +780,7 @@ function ytSearchKey(v){const n=ytNormQuery(v);
 /* 83 (3748): Titel/Kanal nur Leerzeichen ist ehrlich leer -
    sonst stand eine leere Titel-/Kanal-Zeile auf der Buehne
    und „Ansehen:   “ auf der Karte statt YouTube-Video. */
-function ytCleanMeta(v,n){return typeof v==='string'?v.trim().slice(0,n).trimEnd():''}
+function ytCleanMeta(v,n){return typeof v==='string'?ytSlice(v.trim(),n).trimEnd():''} // 84 (3848): kein lone Surrogate
 function ytSlice(v,n){let t=String(v||'').slice(0,n);
  if(t&&/[\ud800-\udbff]$/.test(t))t=t.slice(0,-1);
  // 80 (3444): lone Surrogate auch mitten im Begriff raus -
@@ -883,13 +890,14 @@ function ytSetMiniHint(on){const h=$('#ytMiniHint');if(!h)return;h.hidden=!on;
 // Reiterwechsel). Nur in der Shell (iframe), standalone nichts.
 function ytNotifyPlay(){if(parent===window||!ytCurrent)return;
  try{parent.postMessage({type:'flivanto:yt-play',videoId:ytCurrent.id,
-  title:String(ytCurrent.title||'YouTube-Video').slice(0,200),
+  title:ytSlice(String(ytCurrent.title||'YouTube-Video').trim(),200)||'YouTube-Video', // 84 (3848)
   start:ytCurrent.start||0},location.origin)}catch(e){}}
 // Ausdruecklicher Stopp (Stopp-Knopf, Live starten, aktuell
 // laufendes Video wird moderiert). NICHT bei Reiter-/Ansichts-
 // wechsel, Hintergrund oder blossem Laden eines anderen Videos -
 // dann laeuft das Lied im Mini-Player der Shell weiter (Hats).
 function ytNotifyStop(reason){clearTimeout(ytAckTimer);ytAckTimer=null;ytExplicitJump=null; // 69
+ ytClearFallbackNotice(); // 84 (3842): gestoppt = kein „laeuft hier“-Hinweis mehr
  if(!ytPlayingId){ytMiniActive=false;ytMiniPaused=false;ytMiniUnknown=false;ytMiniTitle='';ytPlayingStart=null;ytSyncPlayUi();
   // Snapshot 51 (KI6): Live-Start stoppt auch dann, wenn diese
   // Seite den Mini-Player (noch) nicht kennt (Rueckkehr in den
@@ -916,6 +924,11 @@ function ytMiniAck(id){
   if(parent!==window)try{parent.postMessage({type:'flivanto:yt-stop',videoId:id,reason:'stop'},location.origin)}catch(e){}
   return}
  if(!ytPlayingId)return;
+ /* 84 (3843): gesperrtes Video nie per Ack uebernehmen. */
+ if(id&&ytBlockedIds.has(id)){
+  if(parent!==window)try{parent.postMessage({type:'flivanto:yt-stop',videoId:id,reason:'stop'},location.origin)}catch(e){}
+  ytMiniStopped(id,'stop');
+  ytNotice('Dieses Video ist in Flivanto nicht erlaubt. Nichts öffnet sich außen – bitte ein anderes Video versuchen.','err');return}
  clearTimeout(ytAckTimer);ytAckTimer=null;ytMiniActive=true;ytMiniPaused=false;ytMiniUnknown=false;
  ytClearFallbackNotice(); // 66: spaete Ack = Hinweis war ueberholt
  if(ytCurrent&&ytCurrent.id===ytPlayingId)ytMiniTitle=ytCurrent.title||'';
@@ -928,7 +941,7 @@ function ytMiniAck(id){
 // sonst fehlten Stopp-Knopf + Hinweis, obwohl der Mini-Player
 // laeuft, und ein Live-Start haette nichts zu stoppen gewusst.
 function ytMiniStateFromShell(d){const id=d&&d.videoId;
- const shellTitle=(typeof d.title==='string'&&d.title.trim())?d.title.trim().slice(0,200):'';
+ const shellTitle=(typeof d.title==='string'&&d.title.trim())?ytSlice(d.title.trim(),200).trimEnd():''; // 84 (3848)
  // Snapshot 59 (1356): Antwort auf ein yt-query von VOR dem letzten
  // Play darf den neuen Zustand nicht ueberschreiben (sonst stoppte
  // das danach eintreffende Ack das neue Lied). 69 (2342): Meldet
@@ -936,6 +949,16 @@ function ytMiniStateFromShell(d){const id=d&&d.videoId;
  // Bestaetigung - vorher wurde sie ignoriert und der Ack-Timer
  // legte 700 ms spaeter einen lokalen Embed daneben (Doppelton).
  if(ytAckTimer&&!(id&&id===ytPlayingId))return; // 83 (3746): auch Ende desselben Videos gilt
+ /* 84 (3843): Shell meldet ein hier schon gesperrtes Video
+    (Mini war dieser Seite noch unbekannt, als die Sperre
+    kam) - nicht uebernehmen/startbereit machen, gezielt
+    in der Shell stoppen. Anderes geladenes Video bleibt. */
+ if(/^[A-Za-z0-9_-]{11}$/.test(id||'')&&ytBlockedIds.has(id)){
+  if(parent!==window)try{parent.postMessage({type:'flivanto:yt-stop',videoId:id,reason:'stop'},location.origin)}catch(e){}
+  if(!ytPlayingId||ytPlayingId===id)ytMiniStopped(id,'stop');
+  if(!ytCurrent||ytCurrent.id===id)
+   ytNotice('Dieses Video ist in Flivanto nicht erlaubt. Nichts öffnet sich außen – bitte ein anderes Video versuchen.','err');
+  return}
  if(d.error===true&&/^[A-Za-z0-9_-]{11}$/.test(id||'')){
   /* 81 (3544): Fehler eines alten Mini-Videos, waehrend hier
      ein anderes Video geladen ist und nichts spielt: keine
@@ -1025,6 +1048,7 @@ function ytMiniStopped(id,reason){
     ytResOpen=false;backMarkClosed('res')}}}
  if(ytCurrent)ytShowThumb();
  else{const pl=$('#ytPlayer');if(pl)pl.innerHTML='';ytLocalReady=false}
+ ytClearFallbackNotice(); // 84 (3842): none/Ende/Stopp = Hinweis ueberholt
  ytSyncPlayUi()}
 // 66 (2050): Pause ehrlich - nur der lokale Embed kann hier
 // pausiert werden. Vorher tat ytMiniAck so, als haette der
@@ -1224,7 +1248,7 @@ function ytResultsQuery(raw){const t=String(raw||'');
  // 69 (2341): Markdown-/Satz-Klammer hinter dem Link ist kein
  // Teil des Suchbegriffs (sonst Suche nach „hardtekk)“).
  let q=qm[1].replace(/[)\]}»]+$/,'').replace(/\+/g,' ');try{q=decodeURIComponent(q)}catch(e){}
- q=q.trim().slice(0,120);return q||null}
+ q=ytSlice(q.trim(),120);return q||null} // 84 (3848): kein lone Surrogate
 function ytRejectLink(raw){const t=String(raw||'');
  const msg=/(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com)\/(?:clip|post)\//i.test(t)
   ?'Das ist ein Clip-/Beitrag-Link ohne einzelnes Video – bitte den Link zu einem einzelnen Video einfügen (youtu.be/… oder youtube.com/watch?v=…).'
@@ -1284,12 +1308,12 @@ function ytDeepInvalid(msg){return{kind:'invalid',msg:msg
  ||'Dieser YouTube-Link aus dem Profil ist ungültig – nichts öffnet sich außen. Bitte einen einzelnen Video-Link oben einfügen (youtu.be/… oder youtube.com/watch?v=…).'}}
 function ytParseDeepLink(h){
  const s=String(h||'');
- if(s==='youtube')return{kind:'youtube'};
+ if(/^youtube$/i.test(s))return{kind:'youtube'}; // 84 (3841): Schreibweise egal
  if(!/^youtube(?![A-Za-z0-9])/i.test(s))return null; // kein YT-Hash
- const m=s.match(/^youtube&(.+)$/);if(!m)return ytDeepInvalid();
- const p=m[1].match(/^(v|link)=([^&]+)$/); // genau ein Parameter
+ const m=s.match(/^youtube&(.+)$/i);if(!m)return ytDeepInvalid();
+ const p=m[1].match(/^(v|link)=([^&]+)$/i); // genau ein Parameter
  if(!p)return ytDeepInvalid();
- if(p[1]==='v')return /^[A-Za-z0-9_-]{11}$/.test(p[2])
+ if(p[1].toLowerCase()==='v')return /^[A-Za-z0-9_-]{11}$/.test(p[2])
   ?{kind:'video',id:p[2],start:0,explicitStart:false}
   :ytDeepInvalid('Dieser YouTube-Link aus dem Profil hat keine gültige Video-ID (11 Zeichen) – nichts öffnet sich außen. Bitte einen einzelnen Video-Link oben einfügen.');
  let decoded;try{decoded=decodeURIComponent(p[2])}catch(e){return ytDeepInvalid()}
@@ -1588,7 +1612,7 @@ function ytLoad(id,title,author,start,explicitStart){ // 69
   &&(ytMiniActive||ytAckTimer||$('#ytPlayer iframe'))) // 80 (3441): auch t=0/lokal
   ?{id,start}:null;
  ytCurrent={id,title:ytCleanMeta(title,200),author:ytCleanMeta(author,120),start};ytCurrentChecked=true; // 83 (3748)
- if(id===ytPlayingId&&ytMiniActive&&title)ytMiniTitle=title; // 70 (2447): Hinweis nennt den geprueften Titel
+ if(id===ytPlayingId&&ytMiniActive&&ytCurrent.title)ytMiniTitle=ytCurrent.title; // 70 (2447) + 84 (3848): gepruefter, getrimmter Titel
  ytPersist();
  if(!keepLocal)ytShowThumb();
  ytShowMeta();ytSyncPlayUi()}
@@ -1655,6 +1679,7 @@ addEventListener('message',e=>{
  const st=d&&typeof d.info==='number'?d.info
   :(d&&d.info&&typeof d.info==='object'?d.info.playerState:null);
  if(st===0){ytPlayingId=null;ytMiniActive=false;ytMiniPaused=false;ytMiniUnknown=false;
+  ytClearFallbackNotice(); // 84 (3842): Ende = kein „laeuft hier“-Hinweis
   if(ytCurrent)ytShowThumb();ytSyncPlayUi();
   toast('Video zu Ende – rotes Play-Zeichen startet wieder.')}
  else if(st===2){ytMiniPaused=true;ytMiniUnknown=false;ytSyncPlayUi()}
@@ -1674,7 +1699,7 @@ function ytPlay(){
  if(!ytCurrent&&ytPlayingId&&ytMiniActive&&ytMiniPaused&&parent!==window){
   const resumeId=ytPlayingId;
   try{parent.postMessage({type:'flivanto:yt-play',videoId:resumeId,
-   title:String(ytMiniTitle||'YouTube-Video').slice(0,200),start:0},location.origin)}catch(e){}
+   title:ytSlice(String(ytMiniTitle||'YouTube-Video').trim(),200)||'YouTube-Video',start:0},location.origin)}catch(e){} // 84 (3848)
   ytMiniPaused=false;ytMiniUnknown=false;ytSyncPlayUi();
   // 70 (2450): ohne Shell-Ack nicht ewig „laeuft“ behaupten -
   // Zustand ehrlich unbekannt + frisch bei der Shell abfragen.
@@ -1757,6 +1782,7 @@ function stopYoutube(reason){
  // meldet die Shell bzw. openLive). Reiterwechsel, Kamera-/
  // Edit-Ansicht und Hintergrund rufen das NICHT mehr auf.
  ytStopGen++; // 82 (3644)
+ ytClearFallbackNotice(); // 84 (3842)
  ytNotifyStop(reason||'stop');
  // Snapshot 62 (1644/1648): laufende Suche NICHT vergessen -
  // sonst ginge dieselbe Suche bei erneutem Tipp ein zweites Mal
@@ -1929,7 +1955,8 @@ function ytCard(it,opts){opts=opts||{};
  const sync=()=>{const s=ytIsSaved(it.id);save.textContent=s?'♥ Gemerkt':'♥ Merken';
   save.classList.toggle('saved',s);save.setAttribute('aria-pressed',String(s))};
  sync();save.onclick=async()=>{await ytToggleSave(it);sync()};
- const sh=document.createElement('button');sh.dataset.ytRole='share';sh.textContent='Link kopieren'; // 82 (3648)sh.title='YouTube-Link kopieren (bleibt in Flivanto)';
+ const sh=document.createElement('button');sh.dataset.ytRole='share';sh.textContent='Link kopieren'; // 82 (3648)
+ sh.title='YouTube-Link kopieren (bleibt in Flivanto)'; // 84 (3849): stand im Kommentar
  sh.onclick=()=>ytShare(it.id,it.title,it.start);
  row.append(save,sh);card.append(thumb,titleBtn,small,row);return card}
 /* Zuletzt gesucht: nur erlaubte, erfolgreiche Suchen, nur Geraet. */
@@ -2246,7 +2273,13 @@ function ytInit(){
  $('#ytSearchBtn').onclick=()=>ytOpenSearch($('#ytSearchInput').value);
  $('#ytSearchInput').addEventListener('keydown',e=>{if(e.key==='Enter')ytOpenSearch(e.target.value)});
  $('#ytSearchInput').addEventListener('input',e=>{
-  ytSyncPills(e.target.value.trim())});
+  /* 84 (3844): Tippen aktiviert keine Kategorie (ohne
+     Suche/Schluessel waere „aktiv“ erfunden) - es nimmt
+     die aktive nur weg, wenn der Text nicht mehr passt. */
+  const key=ytSearchKey(e.target.value.trim());
+  $$('.ytPill').forEach(x=>{if(x.classList.contains('active')
+   &&ytSearchKey(x.dataset.q)!==key){x.classList.remove('active');
+   x.setAttribute('aria-pressed','false')}})});
  $('#ytAllBtn').onclick=()=>{ // 71 (2542): „Alle“ ist eine Ebene, „Weniger“ verbraucht sie
   if(ytShowAll){closeAllLayer();return}
   ytShowAll=true;ytRenderSaved();
