@@ -245,6 +245,21 @@ body.immersive-live #ytMini{display:none!important}
  height:min(56.25vw,42dvh);border-radius:0}
 @media(max-width:360px){#ytMini{grid-template-columns:96px minmax(0,1fr) 44px 44px}
  #ytMini .ytMiniVideo{width:96px;height:54px}#ytMini #ytMiniTitle{font-size:13px}}
+/* Snapshot 50 (KI9, 481-490): Shell/Start/News/Menue/Design.
+   Hintergrund wirklich fest: eigene fixierte Ebene hinter der
+   Anmeldung (background-attachment:fixed allein bewegt sich auf
+   manchen Handys beim Scrollen doch). Keine Umrandungen: auch der
+   ausgewaehlte Registrierung/Anmeldung-Knopf bekommt keinen Ring
+   mehr, er ist stattdessen farbig (JS tauscht primary/ghost).
+   News als Flaechen-Karten ohne Linien, Menue-Version ruhig unten. */
+#gate{position:relative;isolation:isolate;background:#07031a}
+#gate:before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
+ background:radial-gradient(60% 50% at 20% 0,#ff2e88aa,transparent),radial-gradient(60% 50% at 90% 100%,#2255ffaa,transparent),#07031a}
+.two button[aria-expanded="true"]{box-shadow:none}
+#sheet .news{background:#ffffff0d;border-radius:16px;padding:12px 14px;margin:10px 0}
+#sheet .news:first-child{margin-top:2px}
+#drawer .ver{text-align:center;margin:20px 0 2px}
+#drawer .grid button{overflow-wrap:anywhere}
 </style></head><body>
 <section id="gate">
  <div class="logo">🔥 Fli<b>vanto</b></div>
@@ -308,23 +323,23 @@ body.immersive-live #ytMini{display:none!important}
 <!-- Snapshot 32 (KI1): Menue aufgeraeumt – jedes Ziel nur einmal,
      keine Videos/Upload/Entwuerfe in der Navigation. -->
 <h3>Hauptbereiche</h3><div class="grid">
-<button data-go="feed/index.html">🏠 Home</button><button data-go="live/index.html#live">🔴 Live</button>
-<button data-go="create/index.html#youtube">▶️ YouTube</button><button data-go="chat/index.html">💬 Chaträume</button></div>
+<button type="button" data-go="feed/index.html">🏠 Home</button><button type="button" data-go="live/index.html#live">🔴 Live</button>
+<button type="button" data-go="create/index.html#youtube">▶️ YouTube</button><button type="button" data-go="chat/index.html">💬 Chaträume</button></div>
 <h3>Mehr</h3><div class="grid">
-<button data-go="games/index.html">🎮 Spiele-Raum</button><button data-go="live/index.html#videochat">🎥 Videochat</button>
-<button class="wide" data-go="create/index.html#camera">📷 Kamera &amp; Filter</button></div>
+<button type="button" data-go="games/index.html">🎮 Spiele-Raum</button><button type="button" data-go="live/index.html#videochat">🎥 Videochat</button>
+<button type="button" class="wide" data-go="create/index.html#camera">📷 Kamera &amp; Filter</button></div>
 <h3>Leute</h3><div class="grid">
-<button data-go="profile/index.html?view=profile">👤 Profil</button><button data-go="profile/index.html?view=friends">👥 Freunde</button>
-<button data-go="profile/index.html?view=inbox">📥 Posteingang</button><button data-go="profile/index.html?view=dating">💘 Dating</button></div>
+<button type="button" data-go="profile/index.html?view=profile">👤 Profil</button><button type="button" data-go="profile/index.html?view=friends">👥 Freunde</button>
+<button type="button" data-go="profile/index.html?view=inbox">📥 Posteingang</button><button type="button" data-go="profile/index.html?view=dating">💘 Dating</button></div>
 <h3>Konto</h3><div class="grid">
-<button id="mWallet">🪙 Wallet</button><button id="mMod">⚠️ Konto-Status</button><button id="mAdminMod" hidden>🛡️ Verwarnungen (Admin)</button><button id="mSettings">⚙️ Einstellungen</button>
-<button id="mNews">📰 News</button><button id="mUpdate">🔄 Update prüfen</button><button id="mLogout">🚪 Abmelden</button></div>
-<p style="opacity:.7;font-size:13px">Version <span id="ver"></span></p>
+<button type="button" id="mWallet">🪙 Wallet</button><button type="button" id="mMod">⚠️ Konto-Status</button><button type="button" id="mAdminMod" hidden>🛡️ Verwarnungen (Admin)</button><button type="button" id="mSettings">⚙️ Einstellungen</button>
+<button type="button" id="mNews">📰 News</button><button type="button" id="mUpdate">🔄 Update prüfen</button><button type="button" id="mLogout">🚪 Abmelden</button></div>
+<p class="ver" style="opacity:.7;font-size:13px">Version <span id="ver"></span></p>
 </div></div>
 <div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" aria-hidden="true"><div class="card"><h2 id="sheetTitle"></h2><div id="sheetBody"></div>
-<div class="actions"><button class="primary" id="sheetClose">Schließen</button></div></div></div>
+<div class="actions"><button type="button" class="primary" id="sheetClose">Schließen</button></div></div></div>
 <script>
-const VERSION='2026.12.31-45';
+const VERSION='2026.12.31-46';
 const $=s=>document.querySelector(s);
 async function api(path,body){
  // Snapshot 47 (151): nie endlos haengen (Formular bliebe fuer immer
@@ -370,6 +385,11 @@ const authAnim={el:$('#authAnim'),status:$('#authStatus'),hint:$('#authHint'),
  stop(){this.el.className='';this.el.setAttribute('aria-hidden','true');
   $('#bootActions').classList.remove('on')}};
 let currentUser=null;
+// Snapshot 50 (KI9): Menue bleibt ordentlich, auch wenn der Admin-Knopf
+// sichtbar ist (dann ungerade Knopfzahl im Konto-Raster): Abmelden
+// nimmt die letzte Reihe ganz, statt halb leer zu stehen.
+function setAdminMenu(user){const admin=!!(user&&user.can_admin);
+ $('#mAdminMod').hidden=!admin;$('#mLogout').classList.toggle('wide',admin)}
 function showApp(){$('#gate').style.display='none';$('#app').style.display='flex';
  if(!$('#frame').getAttribute('src'))navLoad('feed/index.html');}
 function setImmersive(on){if(on)ytMiniStop('live');document.body.classList.toggle('immersive-live',!!on)}
@@ -381,6 +401,9 @@ function showForm(which,focus=true){$('#msg').textContent='';
  $('#fReg').classList.toggle('on',reg);$('#fLogin').classList.toggle('on',!reg);
  $('#bReg').setAttribute('aria-expanded',String(reg));
  $('#bLogin').setAttribute('aria-expanded',String(!reg));
+ // Snapshot 50 (KI9): offenes Formular farbig statt Umrandungs-Ring.
+ $('#bReg').classList.toggle('primary',reg);$('#bReg').classList.toggle('ghost',!reg);
+ $('#bLogin').classList.toggle('primary',!reg);$('#bLogin').classList.toggle('ghost',reg);
  const first=$(reg?'#fReg input':'#fLogin input');
  if(focus&&first)first.focus({preventScroll:true});}
 $('#bReg').onclick=()=>showForm('reg');
@@ -433,7 +456,7 @@ addEventListener('message',e=>{
   // Snapshot 47 (159): Home meldet abgelaufene Anmeldung (401) – ehrlich
   // zur Anmeldung statt App mit toten Bereichen stehen zu lassen.
   if($('#app').style.display!=='flex')return;
-  currentUser=null;ytMiniStop('session');setImmersive(false);closeDrawer();closeSheet();
+  currentUser=null;setAdminMenu(null);ytMiniStop('session');setImmersive(false);closeDrawer();closeSheet();
   $('#app').style.display='none';$('#gate').style.display='';
   $('#frame').removeAttribute('src');setNavActive('home');
   showForm('login',false);
@@ -538,7 +561,7 @@ async function boot(afterLogin,loginUser){
   const finish=async()=>{
    if(finishing)return;finishing=true;
    $('#bootNext').disabled=true;$('#bootRetry').disabled=true;
-   currentUser=user;$('#mAdminMod').hidden=!user.can_admin;
+   currentUser=user;setAdminMenu(user);
    authAnim.welcome(user);showApp();
    if(unseenWarning)setTimeout(()=>openMod(),1600);
    await new Promise(r=>setTimeout(r,1400));authAnim.stop()};
@@ -555,7 +578,7 @@ async function boot(afterLogin,loginUser){
    let finishing=false;
    $('#bootNext').onclick=async()=>{if(finishing)return;finishing=true;
     $('#bootNext').disabled=true;$('#bootRetry').disabled=true;currentUser=user;
-    $('#mAdminMod').hidden=!user.can_admin;
+    setAdminMenu(user);
     authAnim.welcome(user);showApp();
     await new Promise(r=>setTimeout(r,1400));authAnim.stop()};
    $('#bootRetry').onclick=()=>boot(true,user);
@@ -648,6 +671,13 @@ function ytMiniCommand(func,args){
 function ytMiniPlay(videoId,title,start){
  const id=String(videoId||'');
  if(!/^[A-Za-z0-9_-]{11}$/.test(id))return false; // nur echte Video-IDs
+ // Snapshot 50 (KI9): nie im Live starten – auch nicht per verspaeteter
+ // yt-play-Nachricht, die erst nach dem Wechsel ins Live ankommt
+ // (sonst liefe der Ton unsichtbar im Live weiter).
+ if(document.body.classList.contains('immersive-live')
+  ||document.querySelector('#nav button[data-nav="live"].on')
+  ||ytMiniIsLiveSrc($('#frame').getAttribute('src')||'')){
+  ytMiniStop('live');return false}
  const name=String(title||'YouTube-Video').slice(0,200)||'YouTube-Video';
  const box=$('#ytMini'),host=$('#ytMiniVideo'),titleBtn=$('#ytMiniTitle');
  if(!box||!host||!titleBtn)return false;
@@ -842,6 +872,10 @@ async function checkUpdate(){
 // Snapshot 41: News-Feed mit echten Updates, neueste zuerst.
 // Snapshot 45: Aufgaben 51-100, fuenf KIs.
 const NEWS=[
+ {date:'31.12.2026',version:'2026.12.31-46',title:'Aufgaben 401–500, Spiele ohne Stream',
+  removed:['Umrandungs-Ring am ausgewählten Registrierung/Anmeldung-Knopf','Doppelter Ton und Neustart bei YouTube, falsche Stopps beim Reiterwechsel','Starke KI-Stufe – keine überstarke KI'],
+  added:['Spiele ohne Stream: Raum erstellen, per Code beitreten, Warteraum, Zuschauer-Modus und Spiel-Chat','KI-Mitspieler als Füller: Bot Tim, Bot Lisa usw., klar als Bot erkennbar, Stärke Standard normal wie ein normaler Spieler','Echter Spieler kann den Platz eines Bots übernehmen, Spiel läuft weiter','News als Karten ohne Linien, Menü auch mit Admin-Knopf ordentlich'],
+  fixed:['Start: nur Ladebalken wenn eingeloggt, kein Prüf-Text, dann Willkommen; Prüfung höchstens 20 Sekunden','YouTube läuft beim Reiterwechsel weiter und stoppt bei Live','Live: Zuschauer-Kamera aus, Gästeplätze ehrlich voll, Gast-Anfragen ehrlich','Chat/Dating/Postfach: keine Doppel-Nachrichten, Badges echt, Dating nur mit eigenem Profil und Stadt','Profil/Wallet: Mindeststand geschützt, Buchungen und Shop ehrlich, Admin-Meldungen repariert','Moderation: mehr Rechtsextrem- und Porno-Begriffe, Einspruch auch nach Sperre, Doku und Hardtekk frei','Backend: Sicherheit bei Links, Sitzungen und Meldungen repariert']},
  {date:'31.12.2026',version:'2026.12.31-45',title:'Aufgaben 301–400, YouTube läuft weiter',
   removed:['Doppelter Ton im YouTube-Bereich (lokaler Player pausiert bei Mini-Player-Übernahme)','YouTube-Stopp beim bloßen Reiterwechsel oder Hintergrund'],
   added:['YouTube-Mini-Player: Lied läuft beim Reiterwechsel weiter, klein unten mit Pause und Schließen','Live anschauen oder selbst starten beendet YouTube automatisch','Spiele-Raum: Synonyme in der Suche, Spielerzahl-Filter, ähnliche Spiele, Regeln vorlesen'],
