@@ -1,3 +1,16 @@
+// Snapshot 62 (KI3, Aufgaben 1621-1630): Quiz komplett neu
+// echt als 8. Spiel im Spiele-Raum ohne Stream (Server-Typ
+// "quiz", Engine KI4): alle beantworten dieselbe Frage
+// gleichzeitig, 4 Antworten A-D, Timer vom Server, Punkte,
+// Aufloesung mit richtiger Antwort + wer was waehlte, Bot
+// Tim/Lisa (Standard normal) antwortet sichtbar mit (Wahl
+// erst in der Aufloesung), Bot-Platz uebernehmbar, Chat/
+// Zuschauer wie gehabt. Richtige Antwort vor der Aufloesung
+// nie im DOM. Genau 8 Spiele, keine anderen. Echter Stand
+// Snapshot 61 geprueft: bisherige 7 bleiben Mensch (55),
+// Vier gewinnt (56), Tic-Tac-Toe (57), Kniffel (58),
+// Mau-Mau (59), Domino (60), Memory (61) - ein "Schiffe
+// versenken" gab es im echten Stand nicht, Domino bleibt.
 // Snapshot 61 (KI3, Aufgaben 1521-1530): Memory komplett neu
 // echt als 7. Spiel im Spiele-Raum ohne Stream (Server-Typ
 // "memory", Engine KI4): verdeckte Karten im Raster, zwei
@@ -97,9 +110,10 @@
     ['dice', 'Würfelspiel'],
     ['cards', 'Kartenspiel'],
     ['tiles', 'Legespiel'],
-    ['memory', 'Gedächtnisspiel']
+    ['memory', 'Gedächtnisspiel'],
+    ['quiz', 'Wissensspiel']
   ];
-  var CAT_LABEL = { board: 'Brettspiel', dice: 'Würfelspiel', cards: 'Kartenspiel', tiles: 'Legespiel', memory: 'Gedächtnisspiel' };
+  var CAT_LABEL = { board: 'Brettspiel', dice: 'Würfelspiel', cards: 'Kartenspiel', tiles: 'Legespiel', memory: 'Gedächtnisspiel', quiz: 'Wissensspiel' };
 
   var RULES = {
     'tic-tac-toe': 'Abwechselnd ein freies Feld auf dem 3 × 3-Brett antippen und dein Zeichen setzen: X beginnt, dann O. Wer zuerst 3 eigene Zeichen in einer Reihe hat – waagerecht, senkrecht oder schräg – gewinnt, die Gewinn-Linie leuchtet. Ist das Brett voll und keiner hat drei in einer Reihe, ist es unentschieden. Besetzte Felder gehen nicht mehr.',
@@ -108,6 +122,7 @@
     'mau-mau': 'Jeder bekommt 5 Karten. Karten ablegen, bis deine Hand leer ist: Lege eine Karte in der Farbe oder mit dem Wert der obersten Ablagekarte – leuchtende Karten in deiner Hand passen gerade, antippen oder hochziehen zum Legen. Passt keine, tippe den Ziehstapel an und ziehe eine Karte. Sonderkarten: 7 heißt, der oder die Nächste zieht 2 Karten (mit eigener 7 kann die Strafe wachsen), 8 heißt, der oder die Nächste setzt aus, Ass heißt, du darfst nochmal legen, und mit einem Buben (aber nicht auf einen Buben) wünschst du dir eine Farbe (Kreuz, Pik, Herz oder Karo), die als Nächstes bedient werden muss – auf einen Buben geht nur die Wunschfarbe. Nach dem Ziehen darfst du nur die gezogene Karte legen oder passen. Hast du nur noch eine Karte, heißt es „Mau!“ – wer zuerst keine Karte mehr hat, gewinnt.',
     domino: 'Jeder bekommt Domino-Steine auf die Hand (zu zweit je 7, zu dritt/viert je 5; nur du siehst deine), der Rest liegt verdeckt als Ziehstapel auf dem Tisch. Wer den höchsten Pasch hat, beginnt und legt ihn als ersten Stein. Reihum legst du einen Stein an die Kette in der Mitte: Die Punkte an deinem Stein müssen zu einem der beiden offenen Enden links oder rechts passen – leuchtende Steine in deiner Hand passen gerade, Stein antippen und dann das leuchtende Ende links oder rechts antippen. Ein Pasch (beide Hälften gleich, z. B. 6–6) liegt quer in der Kette. Passt kein Stein, ziehst du einen Stein nach dem anderen vom verdeckten Stapel, bis einer passt oder der Stapel leer ist – dann heißt es passen. Wer zuerst alle Steine los ist, gewinnt; geht nichts mehr, gewinnt, wer die wenigsten Punkte auf der Hand hat.',
     memory: '24 Karten (12 Paare) liegen verdeckt im Raster auf dem Tisch. Wer dran ist, deckt zwei Karten auf: Tippe eine verdeckte Karte an, sie dreht sich um, dann eine zweite. Zeigen beide dasselbe Motiv, ist es ein Paar – die Karten bleiben offen liegen, du bekommst 10 Punkte und darfst gleich nochmal zwei Karten aufdecken. Passen sie nicht zusammen, drehen sie sich wieder um und der oder die Nächste ist dran – merk dir, wo welche Motive lagen! Sind alle Paare gefunden, gewinnt, wer die meisten Paare hat.',
+    quiz: 'Alle beantworten dieselbe Frage gleichzeitig: Du siehst eine Frage mit 4 Antworten (A, B, C, D) und einen Timer. Tippe die Antwort an, die du für richtig hältst, bevor die Zeit abläuft – deine Wahl steht dann fest und kann nicht mehr geändert werden. Richtig gibt Punkte, schnell richtig gibt noch mehr Punkte, falsch oder keine Antwort gibt keine Punkte. Nach jeder Frage zeigt die Auflösung die richtige Antwort und wer was gewählt hat, dann kommt die nächste Frage. Wer nach allen Fragen die meisten Punkte hat, gewinnt.',
     ludo: 'Würfeln und Figuren ziehen: Mit einer 6 kommt eine Figur aus dem Haus aufs farbige Einstiegsfeld, dann geht es im Kreis über die 40 Felder des Kreuzbretts. Wer auf ein Feld mit einer fremden Figur zieht, schlägt sie zurück in ihr Haus (auch auf den farbigen Einstiegsfeldern kann man geschlagen werden). Nach einer vollen Runde biegt die Figur in ihre farbige Zielreihe zur Mitte ab. Wer zuerst alle 4 Figuren im Ziel hat, gewinnt. Nur bei einer 6 darf man nochmal würfeln.'
   };
 
@@ -118,6 +133,7 @@
     'mau-mau': 'Echter Karten-Tisch: deine Hand als Fächer (nur du siehst deine Karten), Gegner nur als Kartenrücken mit Anzahl, Zieh- und Ablagestapel in der Mitte. Spielbare Karten leuchten und stehen höher. Karten und Züge kommen immer vom Server – Bot Tim/Bot Lisa legt sichtbar selbst und ist klar als Bot erkennbar.',
     domino: 'Echter Domino-Tisch: Steine mit Punkten, deine Hand unten (nur du siehst sie), Gegner nur als Stein-Rücken mit Anzahl, die Kette liegt auf dem Tisch und die beiden offenen Enden leuchten, wenn dein gewählter Stein dort passt. Oben umschaltbar: 3D von oben oder 2D von oben, deine Auswahl wird gemerkt. Steine und Züge kommen immer vom Server – Bot Tim/Bot Lisa legt sichtbar selbst und ist klar als Bot erkennbar.',
     memory: 'Echter Memory-Tisch: verdeckte Karten im Raster, antippen dreht sie mit Flip-Animation um. Gefundene Paare bleiben offen und geben Punkte, falsche Paare drehen sich zurück und der Zug wechselt. Oben umschaltbar: 3D von oben oder 2D von oben, deine Auswahl wird gemerkt. Karten und Züge kommen immer vom Server – Bot Tim/Bot Lisa deckt sichtbar selbst auf und ist klar als Bot erkennbar.',
+    quiz: 'Frage-Karte mit 4 farbigen Antworten A–D und sichtbarem Timer-Balken: Antwort antippen, sie leuchtet als deine Wahl, in der Auflösung wird die richtige Antwort grün und du siehst, wer was gewählt hat (auch Bot Tim/Bot Lisa). Fragen, Timer und Punkte kommen immer vom Server – Bot Tim/Bot Lisa antwortet sichtbar selbst und ist klar als Bot erkennbar.',
     ludo: 'Echtes Kreuzbrett wie auf dem Tisch: 4 Häuser in den Ecken, 40 Felder Laufstrecke, 4 Zielreihen zur Mitte. Jeder würfelt selbst, wenn er dran ist – Bot Tim/Bot Lisa würfelt sichtbar selbst. Würfel-Ergebnis und Züge kommen immer vom Server.'
   };
 
@@ -129,6 +145,7 @@
     'mau-mau': 'mau mau maumau kartenspiel karten kreuz pik herz karo bube dame koenig ass wunschfarbe sieben acht',
     domino: 'domino steine legen kette punkte pasch doppel sechs legespiel anlegen links rechts ziehen passen',
     memory: 'memory gedächtnisspiel gedaechtnis karten paare paar finden merken aufdecken umdrehen motiv motive raster',
+    quiz: 'quiz wissensspiel wissen fragen antworten vier antworten timer punkte raten allgemeinwissen',
     ludo: 'ludo mensch aergere dich nicht brettspiel wuerfel figuren haus ziel'
   };
 
@@ -1927,21 +1944,329 @@
       'Kein Paar: zurückdrehen, nächster ist dran. Merk dir die Motive!</p>';
   }
 
+  // ---- Quiz (Snapshot 62): echtes Wissensspiel, 2-4 Spieler ----
+  // Engine macht KI4. Vertrag: alle Spieler beantworten dieselbe
+  // Frage gleichzeitig (Server-Typ "quiz"), 4 Antworten A-D,
+  // Timer vom Server, Punkte (richtig + ggf. Tempo-Bonus),
+  // danach Aufloesung mit richtiger Antwort + wer was gewaehlt
+  // hat. State-View (oben oder im Spiegel st.quiz): question
+  // {id,text,category,answers/options[4]}, question_index/
+  // question_number, total_questions, phase (question/
+  // answering/reveal/finished), scores/correct_counts je Sitz,
+  // answered_seats/player_answers, your_answer, correct_index
+  // (NUR in der Aufloesung), explanation, deadline_at/
+  // seconds_left/time_limit_seconds, last_move. Zug: answer
+  // {answer_index} (POST /:id/action wie gehabt, exakte
+  // Server-Aktionen aus state.actions werden bevorzugt).
+  // WICHTIG Geheimhaltung wie Memory: Die richtige Antwort wird
+  // vor der Aufloesung nie gerendert - die Normalisierung
+  // verwirft correct_index & Co., selbst wenn der Server sie zu
+  // frueh mitschicken sollte. Auch fremde Antworten sieht man
+  // vorher nur als "hat geantwortet", nie welche (Bot Tim/Lisa
+  // antwortet sichtbar mit, seine Wahl zeigt die Aufloesung).
+  var QUIZ_LETTERS = ['A', 'B', 'C', 'D'];
+  var QUIZ_SHAPES = ['▲', '◆', '●', '■'];
+  var QUIZ_COLORS = ['#ff2e55', '#2255ff', '#f5b800', '#1fae4e'];
+  function quizPick() {
+    for (var i = 0; i < arguments.length; i++)
+      if (arguments[i] != null) return arguments[i];
+    return null;
+  }
+  function quizInt(v) {
+    var n = Number(v);
+    return v != null && v !== '' && Number.isInteger(n) ? n : null;
+  }
+  function quizBool(v) { return v === true || v === 1 || v === 'true'; }
+  // Antwort-Index aus Zahl, Buchstabe (A-D) oder Antwort-Text/-ID.
+  function quizAnswerIndex(raw, answers) {
+    if (raw == null || raw === '') return null;
+    if (typeof raw === 'object')
+      return quizAnswerIndex(quizPick(raw.answer_index, raw.index,
+        raw.choice, raw.answer, raw.option, raw.id), answers);
+    var n = quizInt(raw);
+    if (n != null) return n >= 0 && n <= 3 ? n : null;
+    var s = String(raw).trim();
+    var letter = QUIZ_LETTERS.indexOf(s.toUpperCase());
+    if (letter >= 0 && s.length === 1) return letter;
+    if (answers) {
+      for (var i = 0; i < answers.length; i++)
+        if (String(answers[i].id) === s || answers[i].text === s) return i;
+    }
+    return null;
+  }
+  function quizAnswers(rawList) {
+    if (!Array.isArray(rawList)) return null;
+    var out = rawList.slice(0, 4).map(function (raw, i) {
+      if (raw && typeof raw === 'object')
+        return { index: i,
+          id: quizPick(raw.id, raw.key, i),
+          text: String(quizPick(raw.text, raw.label, raw.title,
+            raw.answer, raw.value, '') || '') };
+      return { index: i, id: i, text: String(raw == null ? '' : raw) };
+    });
+    return out.length ? out : null;
+  }
+  // Engine-View -> einheitliche Anzeige-Form. Fehlende Felder
+  // bleiben ehrlich leer/unbekannt (null), nichts wird erfunden.
+  function normalizeQuiz(st, players) {
+    st = st || {};
+    var nest = st.quiz || {};
+    var qRaw = quizPick(st.question, nest.question,
+      typeof st.current_question === 'object' ? st.current_question : null,
+      typeof nest.current_question === 'object' ? nest.current_question : null);
+    var q = qRaw && typeof qRaw === 'object' ? qRaw
+      : (typeof qRaw === 'string' ? { text: qRaw } : {});
+    var answers = quizAnswers(quizPick(q.answers, q.options, q.choices,
+      st.answers, st.options, st.choices,
+      nest.answers, nest.options, nest.choices));
+    var phase = String(quizPick(st.phase, nest.phase, q.phase, '') || '')
+      .toLowerCase();
+    var revealed = quizBool(quizPick(st.revealed, nest.revealed,
+        q.revealed)) ||
+      ['reveal', 'revealed', 'result', 'results', 'answer_reveal',
+       'solution', 'finished', 'done'].indexOf(phase) >= 0;
+    // Richtige Antwort + Erklaerung nur in der Aufloesung.
+    var correctIndex = revealed ? quizAnswerIndex(quizPick(
+      st.correct_index, st.correct_answer_index, nest.correct_index,
+      nest.correct_answer_index, q.correct_index, q.correct_answer_index,
+      st.correct_answer, nest.correct_answer, q.correct_answer,
+      st.solution, nest.solution, q.solution), answers) : null;
+    var qIndex = quizInt(quizPick(st.question_index, nest.question_index,
+      st.current_question_index, nest.current_question_index, q.index));
+    var qNumber = quizInt(quizPick(st.question_number, nest.question_number,
+      q.number, qIndex != null ? qIndex + 1 : null));
+    var total = quizInt(quizPick(st.total_questions, st.questions_total,
+      st.question_count, st.total, nest.total_questions,
+      nest.questions_total, nest.question_count, nest.total));
+    // Punkte / richtige Antworten / Serien je Sitz.
+    function seatValues(rawList, playerFields) {
+      var out = {};
+      (players || []).forEach(function (pl, pi) {
+        var v = null;
+        for (var r = 0; r < rawList.length && v == null; r++) {
+          var raw = rawList[r];
+          if (Array.isArray(raw)) v = raw[pi];
+          else if (raw && typeof raw === 'object')
+            v = raw[pl.seat] != null ? raw[pl.seat] : raw[String(pi)];
+          if (v && typeof v === 'object')
+            v = quizPick(v.score, v.points, v.correct, v.count, v.value);
+        }
+        if (v == null && pl)
+          for (var f = 0; f < playerFields.length && v == null; f++)
+            v = pl[playerFields[f]];
+        out[pl.seat] = quizInt(v);
+      });
+      return out;
+    }
+    var scores = seatValues([st.scores, st.points, nest.scores,
+      nest.points], ['score', 'points']);
+    var correctCounts = seatValues([st.correct_counts, st.correct,
+      nest.correct_counts, nest.correct],
+      ['correct_count', 'correct', 'correct_answers']);
+    var streaks = seatValues([st.streaks, nest.streaks], ['streak']);
+    // Wer hat schon geantwortet (Wahl erst in der Aufloesung zeigen).
+    var answeredRaw = quizPick(st.player_answers, st.answers_by_seat,
+      st.answered, st.answers_given, st.results,
+      nest.player_answers, nest.answers_by_seat, nest.answered,
+      nest.answers_given, nest.results);
+    var answeredSeatsRaw = quizPick(st.answered_seats, nest.answered_seats);
+    var answered = {};
+    (players || []).forEach(function (pl, pi) {
+      var entry = null;
+      if (Array.isArray(answeredRaw))
+        entry = answeredRaw.find(function (e) {
+          return e && typeof e === 'object' &&
+            String(quizPick(e.seat, e.player_seat, '')) === String(pl.seat);
+        }) || answeredRaw[pi];
+      else if (answeredRaw && typeof answeredRaw === 'object')
+        entry = answeredRaw[pl.seat] != null ? answeredRaw[pl.seat]
+          : answeredRaw[String(pi)];
+      var has = false, choice = null, correct = null, gained = null;
+      if (entry != null && entry !== false) {
+        has = true;
+        if (typeof entry === 'object') {
+          choice = quizAnswerIndex(quizPick(entry.answer_index,
+            entry.index, entry.choice, entry.answer, entry.option),
+            answers);
+          if (typeof entry.correct === 'boolean') correct = entry.correct;
+          gained = quizInt(quizPick(entry.points, entry.gained,
+            entry.points_gained, entry.score_gained));
+          if (quizBool(entry.answered) === false &&
+              entry.answered != null && choice == null) has = false;
+        } else choice = quizAnswerIndex(entry, answers);
+      }
+      if (Array.isArray(answeredSeatsRaw) &&
+          answeredSeatsRaw.some(function (s) {
+            return String(s) === String(pl.seat);
+          })) has = true;
+      if (pl && (quizBool(pl.answered) || quizBool(pl.has_answered)))
+        has = true;
+      if (choice == null && pl)
+        choice = quizAnswerIndex(quizPick(pl.answer_index, pl.answer),
+          answers);
+      if (choice != null) has = true;
+      if (correct == null && revealed && choice != null &&
+          correctIndex != null) correct = choice === correctIndex;
+      answered[pl.seat] = { answered: has, choice: choice,
+        correct: correct, gained: gained };
+    });
+    var yourAnswer = quizAnswerIndex(quizPick(st.your_answer,
+      st.my_answer, nest.your_answer, nest.my_answer), answers);
+    // Timer: Deadline (Epoch s/ms oder ISO) oder Restsekunden.
+    var deadlineRaw = quizPick(st.deadline_at, st.ends_at,
+      st.question_ends_at, st.deadline, nest.deadline_at, nest.ends_at,
+      nest.question_ends_at, nest.deadline, q.deadline_at, q.ends_at);
+    var deadline = null;
+    if (typeof deadlineRaw === 'number' && deadlineRaw > 0)
+      deadline = deadlineRaw < 1e12 ? deadlineRaw * 1000 : deadlineRaw;
+    else if (typeof deadlineRaw === 'string' && deadlineRaw) {
+      var parsed = Date.parse(deadlineRaw);
+      if (!isNaN(parsed)) deadline = parsed;
+    }
+    var secondsLeftRaw = quizPick(st.seconds_left, st.time_left,
+      st.time_remaining, st.remaining_seconds, nest.seconds_left,
+      nest.time_left, nest.time_remaining, nest.remaining_seconds);
+    var secondsLeft = secondsLeftRaw == null ? null
+      : Math.max(0, Number(secondsLeftRaw));
+    if (secondsLeft != null && !isFinite(secondsLeft)) secondsLeft = null;
+    var limitRaw = quizPick(st.time_limit_seconds, st.time_limit,
+      st.question_seconds, st.seconds_per_question, st.timer_seconds,
+      nest.time_limit_seconds, nest.time_limit, nest.question_seconds,
+      nest.seconds_per_question, nest.timer_seconds, q.time_limit_seconds);
+    var timeLimit = limitRaw == null ? null : Number(limitRaw);
+    if (timeLimit != null && (!isFinite(timeLimit) || timeLimit <= 0))
+      timeLimit = null;
+    var canAnswerRaw = quizPick(st.can_answer, nest.can_answer);
+    return {
+      questionId: quizPick(q.id, st.question_id, nest.question_id, null),
+      questionText: String(quizPick(q.text, q.question, q.title,
+        q.prompt, st.question_text, nest.question_text, '') || ''),
+      category: String(quizPick(q.category, st.category,
+        nest.category, '') || ''),
+      difficulty: String(quizPick(q.difficulty, st.difficulty,
+        nest.difficulty, '') || ''),
+      answers: answers, phase: phase, revealed: revealed,
+      correctIndex: correctIndex,
+      explanation: revealed ? String(quizPick(st.explanation,
+        nest.explanation, q.explanation, '') || '') : '',
+      questionIndex: qIndex, questionNumber: qNumber, total: total,
+      scores: scores, correctCounts: correctCounts, streaks: streaks,
+      answered: answered, yourAnswer: yourAnswer,
+      deadline: deadline, secondsLeft: secondsLeft, timeLimit: timeLimit,
+      canAnswer: typeof canAnswerRaw === 'boolean' ? canAnswerRaw : null,
+      simultaneous: quizBool(quizPick(st.simultaneous, nest.simultaneous,
+        st.all_answer, nest.all_answer)),
+      pointsPerCorrect: quizInt(quizPick(st.points_per_correct,
+        nest.points_per_correct, st.points_correct)),
+      draw: quizPick(st.draw, nest.draw) === true,
+      tiedSeats: quizPick(st.tied_seats, nest.tied_seats, null),
+      lastMove: quizPick(st.last_move, st.lastMove, nest.last_move,
+        nest.lastMove, null),
+      lastResult: quizPick(st.last_result, nest.last_result, null)
+    };
+  }
+  var QUIZ_ACTION_IDS = ['answer', 'answer_question', 'choose_answer',
+    'select_answer', 'quiz_answer', 'submit_answer', 'pick_answer',
+    'antworten'];
+  // Zug-Aktion bauen: exakte Server-Aktion je Antwort bevorzugen
+  // (Body uebernehmen, fehlende Felder ergaenzen), sonst die
+  // Vertrags-Aktion answer {answer_index}.
+  function quizActionFor(actions, answer) {
+    var idx = answer && typeof answer === 'object' ? answer.index : answer;
+    var list = (Array.isArray(actions) ? actions : []).filter(function (a) {
+      return a && QUIZ_ACTION_IDS.indexOf(String(a.id).toLowerCase()) >= 0;
+    });
+    function bodyIndex(a) {
+      if (!a.body) return null;
+      return quizAnswerIndex(quizPick(a.body.answer_index, a.body.index,
+        a.body.choice, a.body.answer, a.body.option, a.body.answer_id,
+        a.body.id, a.body.value), null) != null
+        ? quizAnswerIndex(quizPick(a.body.answer_index, a.body.index,
+            a.body.choice, a.body.answer, a.body.option), null)
+        : (answer && a.body.answer_id != null &&
+            String(a.body.answer_id) === String(answer.id) ? idx : null);
+    }
+    var exact = list.find(function (a) { return bodyIndex(a) === idx; });
+    var generic = list.find(function (a) { return bodyIndex(a) == null; });
+    var found = exact || generic || null;
+    var body = Object.assign({}, found && found.body ? found.body : {});
+    if (body.answer_index == null && body.index == null &&
+        body.choice == null && body.answer == null &&
+        body.answer_id == null) {
+      body.answer_index = idx; body.index = idx; body.choice = idx;
+      body.answer = idx;
+      if (answer && answer.id != null && String(answer.id) !== String(idx))
+        body.answer_id = answer.id;
+    }
+    return { id: found ? found.id : 'answer', body: body };
+  }
+  function quizIsOwnAction(a) {
+    return !!(a && a.id &&
+      QUIZ_ACTION_IDS.indexOf(String(a.id).toLowerCase()) >= 0);
+  }
+  // Letzten echten Zug erklaeren. Vor der Aufloesung wird die
+  // gewaehlte Antwort nie genannt (nur "hat geantwortet") -
+  // Bot Tim/Lisa antwortet so sichtbar mit, ohne zu verraten.
+  function quizLastMoveText(room, quiz, finished) {
+    var lm = quiz.lastMove;
+    if (!lm || typeof lm !== 'object') return '';
+    var seat = lm.seat != null ? lm.seat
+      : lm.player_seat != null ? lm.player_seat : lm.by;
+    var who = seat != null ? seatLabel(room, seat) : 'Jemand';
+    var type = String(lm.action || lm.type || lm.move || '').toLowerCase();
+    if (type && QUIZ_ACTION_IDS.indexOf(type) < 0 &&
+        type !== 'timeout' && type !== 'time_up') return '';
+    if (type === 'timeout' || type === 'time_up' || lm.timeout === true)
+      return '⏰ Zeit um bei ' + who + ' – keine Antwort, keine Punkte.';
+    var choice = quizAnswerIndex(quizPick(lm.answer_index, lm.index,
+      lm.choice, lm.answer), quiz.answers);
+    var known = quiz.revealed || finished ||
+      typeof lm.correct === 'boolean';
+    if (!known || choice == null)
+      return '❓ ' + who + ' hat geantwortet – Auflösung gleich!';
+    var ans = quiz.answers && quiz.answers[choice];
+    var gained = quizInt(quizPick(lm.points, lm.gained,
+      lm.points_gained));
+    var correct = typeof lm.correct === 'boolean' ? lm.correct
+      : (quiz.correctIndex != null ? choice === quiz.correctIndex : null);
+    return '❓ ' + who + ' hat ' + QUIZ_LETTERS[choice] +
+      (ans ? ' „' + ans.text + '“' : '') + ' gewählt – ' +
+      (correct === true
+        ? 'richtig!' + (gained != null ? ' +' + gained + ' Punkte 🎉' : '')
+        : correct === false ? 'leider falsch.' : 'Auflösung steht oben.');
+  }
+  // Vorschau: Frage-Karte mit 4 Antworten + Timer (reine Anzeige,
+  // kein Spielstand, keine echten Punkte).
+  function quizPreview() {
+    var demo = ['6 Beine', '8 Beine', '4 Beine', '10 Beine'];
+    var html = '<div class="pv-quiz" aria-hidden="true">' +
+      '<p class="pv-quiz-q">❓ Wie viele Beine hat eine Spinne?</p>' +
+      '<div class="pv-quiz-timer"><span></span></div>' +
+      '<div class="pv-quiz-answers">' + demo.map(function (t, i) {
+        return '<span class="pv-quiz-answer" style="--quiz-c:' +
+          QUIZ_COLORS[i] + '"><strong>' + QUIZ_LETTERS[i] + ' ' +
+          QUIZ_SHAPES[i] + '</strong> ' + esc(t) + '</span>';
+      }).join('') + '</div></div>';
+    return html + '<p class="pv-cap">Alle beantworten dieselbe Frage ' +
+      'gleichzeitig: eine von 4 Antworten antippen, bevor der Timer ' +
+      'abläuft. Richtig gibt Punkte, schnell richtig noch mehr – ' +
+      'danach zeigt die Auflösung, wer was gewählt hat.</p>';
+  }
+
   var PREVIEWS = { ludo: ludoPreview, 'vier-gewinnt': c4Preview,
     'tic-tac-toe': tttPreview, kniffel: kniffelPreview,
     'mau-mau': mauPreview, domino: dominoPreview,
-    memory: memoryPreview };
+    memory: memoryPreview, quiz: quizPreview };
 
-  // Snapshot 61: Genau sieben Spiele - Mensch ärgere dich nicht
+  // Snapshot 62: Genau acht Spiele - Mensch ärgere dich nicht
   // (Snapshot 55), Vier gewinnt (56), Tic-Tac-Toe (57), Kniffel
-  // (58), Mau-Mau (59), Domino (60) und Memory (komplett neu,
-  // 2-4 Spieler, Gedächtnisspiel). Alle anderen Spiele bleiben
-  // gelöscht, bis sie einzeln fertig neu gebaut wieder
-  // reinkommen. Alle sieben stehen
-  // fest hier im Spiele-Raum
-  // (games/), damit sie unabhaengig davon da sind, ob die
-  // Live-Quelle sie schon listet; ein Live-Eintrag darf nur das
-  // Symbol liefern, nie ein achtes Spiel einschleusen.
+  // (58), Mau-Mau (59), Domino (60), Memory (61) und Quiz
+  // (komplett neu, 2-4 Spieler, Wissensspiel). Alle anderen
+  // Spiele bleiben gelöscht, bis sie einzeln fertig neu gebaut
+  // wieder reinkommen. Alle acht stehen fest hier im
+  // Spiele-Raum (games/), damit sie unabhaengig davon da sind,
+  // ob die Live-Quelle sie schon listet; ein Live-Eintrag darf
+  // nur das Symbol liefern, nie ein neuntes Spiel einschleusen.
   // Live-kompatibel: dieselben Spiel-IDs und Felder
   // (type/title/icon/min/max/category) wie die Live-Liste.
   var liveGames = Array.isArray(window.FLIVANTO_LIVE_GAMES)
@@ -1964,13 +2289,16 @@
     { type: 'domino', title: 'Domino',
       icon: '🁢', min: 2, max: 4, category: 'tiles' },
     { type: 'memory', title: 'Memory',
-      icon: '🧠', min: 2, max: 4, category: 'memory' }
+      icon: '🧠', min: 2, max: 4, category: 'memory' },
+    { type: 'quiz', title: 'Quiz',
+      icon: '❓', min: 2, max: 4, category: 'quiz' }
   ];
-  // Nur diese sieben Spiele sind im Spiele-Raum erlaubt – alles
+  // Nur diese acht Spiele sind im Spiele-Raum erlaubt – alles
   // andere (alter Raum, fremde Liste) ist ehrlich "entfernt".
-  // "yahtzee" wird als Server-Alias auf Kniffel abgebildet.
+  // "yahtzee"/"wissensquiz" werden als Server-Aliase abgebildet.
   function canonicalGameType(type) {
-    return type === 'yahtzee' ? 'kniffel' : type;
+    return type === 'yahtzee' ? 'kniffel'
+      : type === 'wissensquiz' ? 'quiz' : type;
   }
   function isKnownGameType(type) {
     return games.some(function (g) { return g.type === canonicalGameType(type); });
@@ -1982,10 +2310,11 @@
       : type === 'kniffel' ? 'Wertungsblock'
       : type === 'mau-mau' ? 'Karten'
       : type === 'domino' ? 'Steine'
-      : type === 'memory' ? 'Paare' : 'Figuren';
+      : type === 'memory' ? 'Paare'
+      : type === 'quiz' ? 'Antworten' : 'Figuren';
   }
   function validateCatalog(list) {
-    return Array.isArray(list) && list.length === 7 &&
+    return Array.isArray(list) && list.length === 8 &&
       list[0].type === 'ludo' && !!list[0].title && !!RULES.ludo &&
       list[0].min === 2 && list[0].max === 4 &&
       list[1].type === 'vier-gewinnt' && !!list[1].title &&
@@ -2003,8 +2332,11 @@
       list[6].type === 'memory' && !!list[6].title &&
       !!RULES.memory && list[6].min === 2 && list[6].max === 4 &&
       list[6].category === 'memory' && list[6].icon === '🧠' &&
-      Object.keys(RULES).length === 7 &&
-      Object.keys(PREVIEWS).length === 7;
+      list[7].type === 'quiz' && !!list[7].title &&
+      !!RULES.quiz && list[7].min === 2 && list[7].max === 4 &&
+      list[7].category === 'quiz' && list[7].icon === '❓' &&
+      Object.keys(RULES).length === 8 &&
+      Object.keys(PREVIEWS).length === 8;
   }
   var catalogOk = validateCatalog(games);
   var cat = 'all';
@@ -2027,7 +2359,7 @@
   // angefasst. Gleiches HTML = gar kein DOM-Zugriff. Laufende
   // Animationen (rollender Wuerfel, huepfende Figur) bleiben.
   var morphCache = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
-  var MORPH_KEEP_CLASS = ['rolling', 'hopping', 'dragging', 'captured', 'entering', 'hop', 'cheer', 'tumble', 'just-played', 'just-drawn', 'mau-pulse', 'mau-shout', 'just-placed', 'domino-pulse', 'domino-shout', 'just-matched', 'mem-pulse', 'mem-shout'];
+  var MORPH_KEEP_CLASS = ['rolling', 'hopping', 'dragging', 'captured', 'entering', 'hop', 'cheer', 'tumble', 'just-played', 'just-drawn', 'mau-pulse', 'mau-shout', 'just-placed', 'domino-pulse', 'domino-shout', 'just-matched', 'mem-pulse', 'mem-shout', 'quiz-pulse'];
   function morphKey(node) {
     if (!node || node.nodeType !== 1) return null;
     var d = node.dataset || {};
@@ -2046,6 +2378,8 @@
     if (d.dominoEnd != null) return 'domend:' + d.dominoEnd;
     if (d.memoryCard != null) return 'mem:' + d.memoryCard;
     if (d.memorySeat != null) return 'memseat:' + d.memorySeat;
+    if (d.quizAnswer != null) return 'quizans:' + (d.focusKey || d.quizAnswer);
+    if (d.quizSeat != null) return 'quizseat:' + d.quizSeat;
     if (d.diceSeat != null) return 'dice:' + d.diceSeat;
     if (d.takeoverSeat != null && d.takeoverSeat !== '') return 'to:' + d.takeoverSeat;
     if (d.joinRoom != null) return 'jr:' + d.joinRoom + ':' + (d.joinMode || '');
@@ -2226,7 +2560,7 @@
   window.FLIVANTO_GAMES_ROOM.parseGameHash = parseGameHash;
   window.FLIVANTO_GAMES_ROOM.aliases = ALIASES;
   window.FLIVANTO_GAMES_ROOM.previewTypes = Object.keys(PREVIEWS);
-  // Test-Haken: genau 7 Spiele, Regeln und Katalog-Zustand.
+  // Test-Haken: genau 8 Spiele, Regeln und Katalog-Zustand.
   window.FLIVANTO_GAMES_ROOM.catalogOk = catalogOk;
   window.FLIVANTO_GAMES_ROOM.gameTypes = games.map(function (g) { return g.type; });
   window.FLIVANTO_GAMES_ROOM.ruleTypes = Object.keys(RULES);
@@ -2251,7 +2585,7 @@
     render();
     $('gameSearch').focus();
   };
-  // Kategorie-Chips mit echten Anzahlen (Alle 7, Brettspiel 3, Würfelspiel 1, Kartenspiel 1, Legespiel 1, Gedächtnisspiel 1).
+  // Kategorie-Chips mit echten Anzahlen (Alle 8, Brettspiel 3, Würfelspiel 1, Kartenspiel 1, Legespiel 1, Gedächtnisspiel 1, Wissensspiel 1).
   var chips = $('catChips');
   chips.innerHTML = CATS.map(function (c) {
     var n = c[0] === 'all' ? games.length
@@ -2320,7 +2654,7 @@
       '<button type="button" class="back" id="detailClose">✕ Schließen</button>' +
       '<p class="detail-ico" aria-hidden="true">' + esc(g.icon) + '</p>' +
       '<h2>' + esc(g.title) + '</h2>' +
-      '<p class="meta">' + g.min + '–' + g.max + ' Spieler · ' + esc(CAT_LABEL[g.category] || g.category) + ' · eines von 7 Spielen im Spiele-Raum · im Live oder im Raum ohne Live</p>' +
+      '<p class="meta">' + g.min + '–' + g.max + ' Spieler · ' + esc(CAT_LABEL[g.category] || g.category) + ' · eines von 8 Spielen im Spiele-Raum · im Live oder im Raum ohne Live</p>' +
       '<p class="rule"><strong>So geht’s:</strong> ' + esc(RULES[g.type] || 'Regel wird im Live erklärt.') + '</p>' +
       (preview ? '<div class="preview">' + preview + '</div>' : '') +
       (NOTES[g.type] ? '<p class="note">ℹ️ ' + esc(NOTES[g.type]) + '</p>' : '') +
@@ -2439,7 +2773,7 @@
     currentList = catalogOk ? filterGames(games, { q: q, cat: cat }) : [];
     var list = currentList;
     setText($('gameCount'), catalogOk
-      ? list.length + ' von 7 Spielen · Mensch ärgere dich nicht + Vier gewinnt + Tic-Tac-Toe + Kniffel + Mau-Mau + Domino + Memory · im Live oder Raum ohne Live (Bot Tim/Bot Lisa als KI-Füller möglich, klar gekennzeichnet)'
+      ? list.length + ' von 8 Spielen · Mensch ärgere dich nicht + Vier gewinnt + Tic-Tac-Toe + Kniffel + Mau-Mau + Domino + Memory + Quiz · im Live oder Raum ohne Live (Bot Tim/Bot Lisa als KI-Füller möglich, klar gekennzeichnet)'
       : '⚠️ Spiele konnten nicht geladen werden – Seite neu laden.');
     // 226: Aktive Filter ehrlich zählen + Reset direkt in den Tools
     // (vorher gab es Reset nur im Leerzustand).
@@ -2448,7 +2782,7 @@
     if (cat !== 'all') activeNames.push('Kategorie ' + (CAT_LABEL[cat] || cat));
     var active = activeNames.length;
     setText($('activeFilters'), catalogOk && active
-      ? 'Aktiv: ' + activeNames.join(' · ') + ' – ' + list.length + ' von 7 Spielen sichtbar.'
+      ? 'Aktiv: ' + activeNames.join(' · ') + ' – ' + list.length + ' von 8 Spielen sichtbar.'
       : '');
     $('resetFilters').hidden = !catalogOk || !active;
     $('gameEmpty').hidden = list.length > 0;
@@ -2458,7 +2792,7 @@
     $('resetSearch').hidden = !catalogOk;
     setText($('emptyText'), !catalogOk
       ? 'Spiele konnten nicht geladen werden.'
-      : 'Kein Spiel gefunden. Hier gibt es aktuell nur Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino und Memory – Suche ändern oder Filter zurücksetzen.');
+      : 'Kein Spiel gefunden. Hier gibt es aktuell nur Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz – Suche ändern oder Filter zurücksetzen.');
     setHtml($('gameGrid'), list.map(function (g) {
       return '<article class="game">' +
         '<span class="ico" aria-hidden="true">' + esc(g.icon) + '</span>' +
@@ -2478,6 +2812,8 @@
                   ? '🁢 Domino-Tisch · Kette · links/rechts anlegen · 2–4 Spieler'
                   : g.type === 'memory'
                     ? '🧠 Memory-Tisch · Paare finden · Karten aufdecken · 2–4 Spieler'
+                    : g.type === 'quiz'
+                      ? '❓ Quiz · 4 Antworten · Timer · Punkte · 2–4 Spieler'
                 : '🎲 Echtes Kreuzbrett · 2–4 Spieler') + '</span>' +
         '<span class="cardbtns">' +
         '<button type="button" class="detailbtn" data-detail="' + esc(g.type) + '"' +
@@ -5557,6 +5893,375 @@
     }
   }
 
+  // ---- Snapshot 62: Quiz im Raum ----
+  // Alle beantworten dieselbe Frage gleichzeitig: Frage-Karte
+  // fliegt ein, 4 Antworten A-D poppen gestaffelt, Timer-Balken
+  // laeuft sichtbar runter (nur Timer-Knoten tickt, kein
+  // Neuaufbau/Flackern), eigene Wahl leuchtet, Bot Tim/Lisa
+  // "denkt nach" und hat sichtbar geantwortet (Wahl erst in
+  // der Aufloesung), Aufloesung: richtig gruen + ✓-Pop, falsch
+  // schuettelt, Punkte pulsieren, wer was waehlte steht an den
+  // Antworten. Frage/Antworten/Punkte kommen immer vom Server.
+  var quizPrev = { room: '', qKey: '', scores: {}, pulseUntil: {} };
+  var quizLocal = { room: '', qKey: '', selected: null };
+  var quizTimer = { key: '', endsAt: 0, limit: 0, interval: null };
+  function quizQuestionKey(room, quiz) {
+    return String(room.id) + ':' +
+      (quiz.questionId != null ? quiz.questionId
+        : quiz.questionNumber != null ? quiz.questionNumber
+        : quiz.questionText);
+  }
+  // Timer nur am vorhandenen Knoten ticken lassen (Text + Balken),
+  // damit Polling/Animationen nicht flackern.
+  function quizTickTimer() {
+    if (!document.querySelector) return;
+    var num = document.querySelector('[data-quiz-timer]');
+    var bar = document.querySelector('[data-quiz-timerbar]');
+    if (!num && !bar) return;
+    var left = Math.max(0, (quizTimer.endsAt - Date.now()) / 1000);
+    if (num) setText(num, String(Math.ceil(left)));
+    if (bar && quizTimer.limit > 0)
+      bar.style.width = Math.max(0, Math.min(100,
+        left / quizTimer.limit * 100)) + '%';
+    var wrap = document.querySelector('[data-quiz-timerwrap]');
+    if (wrap && wrap.classList)
+      wrap.classList.toggle('urgent', left <= 5 && left > 0);
+  }
+  function quizArmTimer(room, quiz, qKey) {
+    var now = Date.now(), endsAt = 0;
+    if (!quiz.revealed && room.status === 'playing') {
+      if (quiz.deadline) endsAt = quiz.deadline;
+      else if (quiz.secondsLeft != null) {
+        var computed = (quizTimer.endsAt - now) / 1000;
+        endsAt = quizTimer.key === qKey && quizTimer.endsAt &&
+          Math.abs(computed - quiz.secondsLeft) <= 2.5
+          ? quizTimer.endsAt : now + quiz.secondsLeft * 1000;
+      }
+    }
+    quizTimer.key = qKey;
+    quizTimer.endsAt = endsAt;
+    quizTimer.limit = quiz.timeLimit ||
+      (endsAt ? Math.max(1, (endsAt - now) / 1000) : 0);
+    if (endsAt && !quizTimer.interval &&
+        typeof setInterval === 'function')
+      quizTimer.interval = setInterval(quizTickTimer, 200);
+    return endsAt ? Math.max(0, (endsAt - now) / 1000) : null;
+  }
+  function renderQuizState(room, me) {
+    var box = $('gameActions'), st = room.state || {};
+    var isPlayer = !!(me && !me.spectator);
+    if (room.status === 'waiting') {
+      setHtml(box, '<p class="roomhint">❓ Nach dem Start steht hier das ' +
+        'Quiz: alle beantworten dieselbe Frage gleichzeitig, 4 Antworten ' +
+        'A–D, Timer läuft – richtig gibt Punkte, schnell richtig noch ' +
+        'mehr. Bot Tim/Bot Lisa antwortet sichtbar selbst mit.</p>');
+      return;
+    }
+    if (room.status === 'playing' && !room.state) {
+      setHtml(box, '<p class="roomhint">❓ Frage wird vom Server geladen …</p>');
+      return;
+    }
+    var players = Array.isArray(st.players) && st.players.length
+      ? st.players.slice(0, 4)
+      : (room.players || []).filter(function (x) { return !x.spectator; })
+          .slice(0, 4).map(function (x) { return { seat: x.seat }; });
+    var quiz = normalizeQuiz(st, players);
+    var actions = Array.isArray(st.actions) ? st.actions : [];
+    var myIdx = players.findIndex(function (pl) {
+      return room.mySeat != null && String(pl.seat) === String(room.mySeat);
+    });
+    var winner = room.winner || st.winner ||
+      (st.winner_seat ? { seat: st.winner_seat } : null);
+    var finished = room.status === 'finished' || !!st.game_over || !!winner;
+    var qKey = quizQuestionKey(room, quiz);
+    var qKeySafe = qKey.replace(/[^A-Za-z0-9_-]/g, '-').slice(-40);
+    if (quizLocal.room !== String(room.id) || quizLocal.qKey !== qKey)
+      quizLocal = { room: String(room.id), qKey: qKey, selected: null };
+    var myEntry = myIdx >= 0 ? quiz.answered[players[myIdx].seat] : null;
+    var myAnswer = quiz.yourAnswer != null ? quiz.yourAnswer
+      : myEntry && myEntry.choice != null ? myEntry.choice
+      : quizLocal.selected;
+    var iAnswered = !!(myAnswer != null ||
+      (myEntry && myEntry.answered) || quizLocal.selected != null);
+    var hasAnswerAction = actions.some(quizIsOwnAction);
+    var turnMine = st.turn_seat == null || room.mySeat == null ||
+      String(st.turn_seat) === String(room.mySeat);
+    var canAnswer = !!(isPlayer && myIdx >= 0 &&
+      room.status === 'playing' && !finished && !quiz.revealed &&
+      quiz.answers && quiz.answers.length && !iAnswered && !roomBusy &&
+      quiz.canAnswer !== false &&
+      (hasAnswerAction || quiz.simultaneous || st.your_turn ||
+        (turnMine && !Array.isArray(st.actions))));
+    var secondsLeft = quizArmTimer(room, quiz, qKey);
+    // Animations-Fenster aus echtem Punkte-Wechsel.
+    var now = Date.now(), reduced = reducedMotion();
+    if (quizPrev.room !== String(room.id)) {
+      quizPrev = { room: String(room.id), qKey: qKey,
+        scores: Object.assign({}, quiz.scores), pulseUntil: {} };
+    } else {
+      players.forEach(function (pl) {
+        var b = quizPrev.scores[pl.seat], n2 = quiz.scores[pl.seat];
+        if (!reduced && b != null && n2 != null && n2 !== b)
+          quizPrev.pulseUntil[pl.seat] = now + 1100;
+      });
+      quizPrev.qKey = qKey;
+      quizPrev.scores = Object.assign({}, quiz.scores);
+    }
+    var answeredCount = players.filter(function (pl) {
+      return quiz.answered[pl.seat] && quiz.answered[pl.seat].answered;
+    }).length;
+    var lastText = quizLastMoveText(room, quiz, finished);
+    var html = '<div class="gamestate quiz" aria-live="polite">';
+    html += '<p class="gamemsg">' + esc(st.message ||
+      (finished ? 'Quiz beendet.' : 'Quiz läuft.')) + '</p>';
+    if (room.status === 'playing' && !finished) {
+      html += '<p class="turnbanner' + (canAnswer ? ' mine' : '') + '"><span>' +
+        (quiz.revealed
+          ? '<strong>🔍 Auflösung</strong> – richtige Antwort leuchtet grün, ' +
+            'nächste Frage kommt gleich …'
+          : canAnswer
+            ? '<strong>👉 Deine Antwort zählt!</strong> Eine von 4 Antworten ' +
+              'antippen, bevor der Timer abläuft – schnell richtig gibt mehr Punkte.'
+            : iAnswered && isPlayer
+              ? '<strong>✓ Antwort steht!</strong> Warten auf die anderen ' +
+                'und die Auflösung … (' + answeredCount + ' von ' +
+                players.length + ' haben geantwortet)'
+              : isPlayer
+                ? 'Warten auf die nächste Frage …'
+                : '👁 Zuschauen: Frage, Timer und Auflösung siehst du live mit.') +
+        '</span></p>';
+    }
+    if (lastText) html += '<p class="roomhint quiz-banner">' + esc(lastText) + '</p>';
+    // Alle Spieler mit Punkten, Antwort-Status sichtbar (auch Bot).
+    html += '<div class="quiz-players" aria-label="Spieler und ihre Punkte">' +
+      players.map(function (pl, pi) {
+        var person = seatPerson(room, pl.seat);
+        var isBot = !!(person && (person.kind === 'ai' || person.is_ai));
+        var entry = quiz.answered[pl.seat] || {};
+        var score = quiz.scores[pl.seat];
+        var status;
+        if (quiz.revealed && entry.choice != null)
+          status = QUIZ_LETTERS[entry.choice] + ' gewählt ' +
+            (entry.correct === true ? '✓ richtig' +
+                (entry.gained != null ? ' +' + entry.gained : '')
+              : entry.correct === false ? '✕ falsch' : '') ;
+        else if (quiz.revealed)
+          status = 'keine Antwort ⏰';
+        else if (entry.answered)
+          status = '✓ hat geantwortet';
+        else if (room.status === 'playing' && !finished)
+          status = isBot
+            ? 'denkt nach<span class="thinkdots" aria-hidden="true"><i>.</i><i>.</i><i>.</i></span>'
+            : 'denkt nach …';
+        else status = '';
+        return '<div class="quiz-player' +
+          (entry.answered && !quiz.revealed ? ' answered' : '') +
+          (quiz.revealed && entry.correct === true ? ' right' : '') +
+          (quiz.revealed && entry.correct === false ? ' wrong' : '') +
+          (quizPrev.pulseUntil[pl.seat] > now ? ' quiz-pulse' : '') +
+          '" data-quiz-seat="' + esc(pl.seat) + '" data-focus-key="quiz-player-' +
+          esc(pl.seat) + '" style="--quiz-seat:' + PLAYER_COLORS[pi % 4] + '">' +
+          '<span class="person">' + avatarHtml(person, true) +
+          '<span>' + esc(seatLabel(room, pl.seat)) +
+          (pi === myIdx ? ' (du)' : '') + '</span></span>' +
+          '<span class="quiz-score">⭐ ' + (score == null
+            ? 'Punkte unbekannt' : score + ' Punkte') +
+          (quiz.correctCounts[pl.seat] != null
+            ? ' · ✓ ' + quiz.correctCounts[pl.seat] + ' richtig' : '') +
+          (quiz.streaks[pl.seat] > 1
+            ? ' · 🔥 Serie ' + quiz.streaks[pl.seat] : '') + '</span>' +
+          (status ? '<span class="quiz-status">' + status + '</span>' : '') +
+          '</div>';
+      }).join('') + '</div>';
+    // Fortschritt + Kategorie.
+    if (quiz.questionNumber != null || quiz.category) {
+      var pct = quiz.questionNumber != null && quiz.total
+        ? Math.max(0, Math.min(100, quiz.questionNumber / quiz.total * 100))
+        : null;
+      html += '<p class="quiz-progress" aria-label="Frage-Fortschritt">' +
+        (quiz.questionNumber != null
+          ? '<span>Frage <strong>' + quiz.questionNumber +
+            (quiz.total ? ' von ' + quiz.total : '') + '</strong></span>' : '') +
+        (quiz.category ? '<span>🏷 ' + esc(quiz.category) + '</span>' : '') +
+        (quiz.difficulty ? '<span>' + esc(quiz.difficulty) + '</span>' : '') +
+        (quiz.pointsPerCorrect != null
+          ? '<span>Richtig: <strong>' + quiz.pointsPerCorrect +
+            ' Punkte</strong></span>' : '') +
+        '</p>' + (pct != null
+          ? '<div class="quiz-progressbar" aria-hidden="true"><span style="width:' +
+            pct + '%"></span></div>' : '');
+    }
+    // Timer (Server-Zeit, tickt nur am Knoten).
+    if (secondsLeft != null && !finished)
+      html += '<div class="quiz-timer' + (secondsLeft <= 5 && secondsLeft > 0
+          ? ' urgent' : '') + '" data-quiz-timerwrap="1" role="timer" ' +
+        'aria-label="Restzeit für diese Frage">' +
+        '<span class="quiz-timer-num">⏱ <strong data-quiz-timer="1">' +
+        Math.ceil(secondsLeft) + '</strong> s</span>' +
+        '<span class="quiz-timer-track"><span data-quiz-timerbar="1" style="width:' +
+        (quizTimer.limit > 0
+          ? Math.max(0, Math.min(100, secondsLeft / quizTimer.limit * 100))
+          : 100) + '%"></span></span></div>';
+    else if (room.status === 'playing' && !quiz.revealed && !finished)
+      html += '<p class="roomhint">⏱ Timer kommt vom Server …</p>';
+    // Frage + 4 Antworten.
+    if (!quiz.questionText && !quiz.answers)
+      html += '<p class="roomhint">❓ Nächste Frage wird vom Server geladen …</p>';
+    else {
+      html += '<div class="quiz-card quiz-new" data-focus-key="quiz-q-' +
+        esc(qKeySafe) + '">' +
+        '<p class="quiz-question">' + esc(quiz.questionText ||
+          'Frage läuft …') + '</p>';
+      if (quiz.answers && quiz.answers.length) {
+        html += '<div class="quiz-answers" role="group" ' +
+          'aria-label="Vier Antworten, eine antippen">' +
+          quiz.answers.map(function (ans, i) {
+            var isMine = myAnswer === i;
+            var isCorrect = quiz.revealed && quiz.correctIndex === i;
+            var isWrongMine = quiz.revealed && isMine && !isCorrect &&
+              quiz.correctIndex != null;
+            var choosers = quiz.revealed ? players.filter(function (pl) {
+              var e = quiz.answered[pl.seat];
+              return e && e.choice === i;
+            }) : [];
+            var label = 'Antwort ' + QUIZ_LETTERS[i] + ': ' + ans.text +
+              (isCorrect ? ' – richtige Antwort' : '') +
+              (isMine ? ' – deine Wahl' : '') +
+              (canAnswer ? ' – antippen zum Antworten' : '');
+            return '<button type="button" class="quiz-answer quiz-in' +
+              (isMine ? ' mine' : '') + (isCorrect ? ' correct' : '') +
+              (isWrongMine ? ' wrong' : '') +
+              (quiz.revealed && !isCorrect && !isMine ? ' dim' : '') +
+              (canAnswer ? ' can' : '') +
+              '" data-quiz-answer="' + i + '" data-focus-key="quiz-answer-' +
+              esc(qKeySafe) + '-' + i + '" style="--quiz-c:' +
+              QUIZ_COLORS[i] + ';--quiz-delay:' + (i * 90) + 'ms"' +
+              (canAnswer ? '' : ' disabled') +
+              ' aria-label="' + esc(label) + '">' +
+              '<span class="quiz-letter" aria-hidden="true">' +
+              QUIZ_LETTERS[i] + ' ' + QUIZ_SHAPES[i] + '</span>' +
+              '<span class="quiz-answer-text">' + esc(ans.text) + '</span>' +
+              (isCorrect ? '<span class="quiz-badge ok" aria-hidden="true">✓</span>' : '') +
+              (isWrongMine ? '<span class="quiz-badge no" aria-hidden="true">✕</span>' : '') +
+              (choosers.length
+                ? '<span class="quiz-choosers">' + choosers.map(function (pl) {
+                    return avatarHtml(seatPerson(room, pl.seat), true) +
+                      '<span>' + esc(seatLabel(room, pl.seat)) + '</span>';
+                  }).join(' ') + '</span>' : '') +
+              '</button>';
+          }).join('') + '</div>';
+      }
+      html += '</div>';
+    }
+    // Aufloesung erklaeren.
+    if (quiz.revealed && quiz.correctIndex != null &&
+        quiz.answers && quiz.answers[quiz.correctIndex]) {
+      var myEntry2 = myIdx >= 0 ? quiz.answered[players[myIdx].seat] : null;
+      html += '<p class="quiz-reveal' +
+        (myEntry2 && myEntry2.correct === true ? ' right' : '') + '">' +
+        '🔍 Richtig war <strong>' + QUIZ_LETTERS[quiz.correctIndex] +
+        ' „' + esc(quiz.answers[quiz.correctIndex].text) + '“</strong>' +
+        (isPlayer && myEntry2
+          ? myEntry2.correct === true
+            ? ' – du lagst richtig' +
+              (myEntry2.gained != null
+                ? ', <strong>+' + myEntry2.gained + ' Punkte</strong> 🎉' : ' 🎉')
+            : myEntry2.choice != null ? ' – deine Wahl war leider falsch.'
+            : ' – du hattest keine Antwort gegeben ⏰'
+          : '') +
+        (quiz.explanation ? '<br>' + esc(quiz.explanation) : '') + '</p>';
+    } else if (quiz.revealed)
+      html += '<p class="quiz-reveal">🔍 Auflösung läuft – richtige ' +
+        'Antwort kommt vom Server …</p>';
+    if (room.status === 'playing' && me && me.spectator)
+      html += '<p class="roomhint">👁 Du bist Zuschauer: zusehen + Chat. ' +
+        'Mitspielen geht über „Bot-Platz übernehmen“ an einem Bot-Platz ' +
+        'oben – Punkte und Antworten des Platzes bleiben.</p>';
+    else if (room.status === 'playing' && !me)
+      html += '<p class="roomhint">Du bist noch nicht Mitglied – erst als Zuschauer beitreten, ' +
+        'dann kannst du einen Bot-Platz übernehmen.</p>';
+    if (winner && finished)
+      html += '<p class="gamewinner person winner-pop">' +
+        '<span class="trophy" aria-hidden="true">✨</span>' +
+        avatarHtml(seatPerson(room, winner.seat, winner)) +
+        '<span>🏆 Gewinner: ' + esc(seatLabel(room, winner.seat)) +
+        (room.mySeat != null && String(winner.seat) === String(room.mySeat)
+          ? ' (du)' : '') +
+        ' – Quiz gewonnen, die meisten Punkte! Revanche geht unten mit einem Tipp 🔁</span></p>';
+    else if (finished && quiz.draw)
+      html += '<p class="gamewinner">🤝 Unentschieden – gleich viele Punkte. ' +
+        'Revanche geht unten 🔁</p>';
+    else if (finished)
+      html += '<p class="gamewinner">🏁 Spiel beendet – alle Fragen durch.</p>';
+    var ranking = room.ranking || st.ranking;
+    if (ranking && ranking.length && finished)
+      html += '<ol class="gameranking" aria-label="Rangliste">' + ranking.map(function (r) {
+        return '<li' + (r.rank === 1 ? ' class="rank-gold"' : '') + '><span class="person">' +
+          avatarHtml(seatPerson(room, r.seat, r), true) +
+          '<span>' + esc(r.rank) + '. ' + esc(seatLabel(room, r.seat)) +
+          ' – ' + esc(r.score) + ' Punkte' + (r.seat === room.mySeat ? ' (du)' : '') +
+          '</span></span></li>';
+      }).join('') + '</ol>';
+    if (finished && room.status === 'finished')
+      html += '<div class="roombtns"><button type="button" class="playbtn" ' +
+        'data-quiz-rematch="1" data-focus-key="quiz-rematch">🔁 Revanche: neuen Raum, gleiches Spiel</button></div>';
+    var otherActions = actions.map(function (a, i) { return { a: a, i: i }; })
+      .filter(function (x) { return x.a && x.a.id && !quizIsOwnAction(x.a); });
+    if (room.status === 'playing' && otherActions.length)
+      html += '<div class="roombtns">' + otherActions.map(function (x) {
+        return '<button type="button" class="detailbtn" data-quiz-action="' + x.i +
+          '" data-focus-key="quiz-action-' + esc(x.a.id) + '-' + x.i + '"' +
+          (roomBusy ? ' disabled' : '') + '>' + esc(x.a.label || x.a.id) + '</button>';
+      }).join('') + '</div>';
+    html += '</div>';
+    setHtml(box, html);
+    box.querySelectorAll('[data-quiz-answer]').forEach(function (b) {
+      b.onclick = function () {
+        var idx = Number(b.dataset.quizAnswer);
+        if (!canAnswer || roomBusy || !quiz.answers[idx]) return;
+        quizLocal.selected = idx; // eigene Wahl leuchtet sofort
+        var before = JSON.stringify(room.state || {});
+        sendGameAction(quizActionFor(actions, quiz.answers[idx]))
+          .then(function () {
+            // Sendefehler ohne neuen Server-Stand: Wahl wieder
+            // freigeben statt ehrlich falsch zu sperren.
+            if (currentRoom && String(currentRoom.id) === String(room.id) &&
+                JSON.stringify(currentRoom.state || {}) === before &&
+                quizLocal.qKey === qKey) {
+              quizLocal.selected = null;
+              renderRoom();
+            }
+          });
+        renderRoom();
+      };
+    });
+    box.querySelectorAll('[data-quiz-action]').forEach(function (b) {
+      b.onclick = function () { return sendGameAction(actions[Number(b.dataset.quizAction)]); };
+    });
+    var rematch = box.querySelector('[data-quiz-rematch]');
+    if (rematch) rematch.onclick = function () {
+      var target = $('roomRematch');
+      if (target && !target.hidden) target.click();
+    };
+    if (winner && room.status === 'finished' && !reducedMotion()) {
+      var ckey = 'quiz:' + room.id + ':' + winner.seat;
+      if (confettiKey !== ckey) {
+        confettiKey = ckey;
+        var conf = document.createElement('div');
+        conf.className = 'confetti'; conf.setAttribute('aria-hidden', 'true');
+        for (var ci = 0; ci < 60; ci++) {
+          var piece = document.createElement('span');
+          piece.style.left = Math.random() * 100 + '%';
+          piece.style.background = QUIZ_COLORS[ci % 4];
+          piece.style.animationDelay = (Math.random() * 0.6) + 's';
+          conf.appendChild(piece);
+        }
+        document.body.appendChild(conf);
+        setTimeout(function () { conf.remove(); }, 3600);
+      }
+    }
+  }
+
   function renderGameState(room, me) {
     var box = $('gameActions'), st = room.state;
     if (room.gameType === 'vier-gewinnt') { renderConnect4State(room, me); return; }
@@ -5565,10 +6270,11 @@
     if (room.gameType === 'mau-mau') { renderMauState(room, me); return; }
     if (room.gameType === 'domino') { renderDominoState(room, me); return; }
     if (room.gameType === 'memory') { renderMemoryState(room, me); return; }
+    if (room.gameType === 'quiz') { renderQuizState(room, me); return; }
     if (room.gameType !== 'ludo') {
       setHtml(box, '<p class="roomhint">⚠️ Dieses Spiel ist im Spiele-Raum entfernt. ' +
         'Aktuell gibt es hier nur <strong>Mensch ärgere dich nicht</strong>, ' +
-        '<strong>Vier gewinnt</strong>, <strong>Tic-Tac-Toe</strong>, <strong>Kniffel</strong>, <strong>Mau-Mau</strong>, <strong>Domino</strong> und <strong>Memory</strong> – bitte Raum verlassen ' +
+        '<strong>Vier gewinnt</strong>, <strong>Tic-Tac-Toe</strong>, <strong>Kniffel</strong>, <strong>Mau-Mau</strong>, <strong>Domino</strong>, <strong>Memory</strong> und <strong>Quiz</strong> – bitte Raum verlassen ' +
         'und oben einen neuen Raum erstellen. Andere Spiele kommen erst wieder rein, ' +
         'wenn sie einzeln fertig neu gebaut sind.</p>');
       return;
@@ -6018,8 +6724,8 @@
       });
       setText($('publicRoomsHint'), rooms.length
         ? rooms.length + (rooms.length === 1 ? ' öffentlicher Raum' : ' öffentliche Räume') +
-          ' (echte Räume vom Server: Mensch ärgere dich nicht / Vier gewinnt / Tic-Tac-Toe / Kniffel / Mau-Mau / Domino / Memory' + (d.truncated ? ', Liste gekürzt' : '') + ').'
-        : 'Gerade keine öffentlichen Räume offen (Mensch ärgere dich nicht / Vier gewinnt / Tic-Tac-Toe / Kniffel / Mau-Mau / Domino / Memory). Erstelle einen mit Sichtbarkeit „Öffentlich“ oder tritt per Code bei.');
+          ' (echte Räume vom Server: Mensch ärgere dich nicht / Vier gewinnt / Tic-Tac-Toe / Kniffel / Mau-Mau / Domino / Memory / Quiz' + (d.truncated ? ', Liste gekürzt' : '') + ').'
+        : 'Gerade keine öffentlichen Räume offen (Mensch ärgere dich nicht / Vier gewinnt / Tic-Tac-Toe / Kniffel / Mau-Mau / Domino / Memory / Quiz). Erstelle einen mit Sichtbarkeit „Öffentlich“ oder tritt per Code bei.');
       setHtml($('publicRooms'), rooms.map(function (r) {
         var g = games.find(function (x) { return x.type === canonicalGameType(r.game_type); });
         var bots = r.ai_fillers || 0;
@@ -6084,7 +6790,7 @@
       html += '<option value="' + n + '">' + n + ' Spielerplätze</option>';
     setHtml(sel, html);
     // Vier gewinnt + Tic-Tac-Toe: genau 2 Plätze. Mensch ärgere
-    // dich nicht + Kniffel + Mau-Mau + Domino + Memory: letzte Wahl merken, Standard 4.
+    // dich nicht + Kniffel + Mau-Mau + Domino + Memory + Quiz: letzte Wahl merken, Standard 4.
     sel.value = prev >= g.min && prev <= g.max ? prev
       : Math.min(g.max, Math.max(g.min, 4));
     roomMaxByGame[g.type] = Number(sel.value);
@@ -6324,8 +7030,8 @@
   document.addEventListener('visibilitychange', function () {
     if (!document.hidden && currentRoom) pollRoom();
   });
-  // Selbsttest auf diesem Gerät: genau 7 Spiele (Mensch ärgere
-  // dich nicht + Vier gewinnt + Tic-Tac-Toe + Kniffel + Mau-Mau + Domino + Memory), Raum-Auswahl,
+  // Selbsttest auf diesem Gerät: genau 8 Spiele (Mensch ärgere
+  // dich nicht + Vier gewinnt + Tic-Tac-Toe + Kniffel + Mau-Mau + Domino + Memory + Quiz), Raum-Auswahl,
   // Kreuzbrett-Geometrie (40 Lauf-Felder, 16 Hausplätze, 16
   // Zielfelder), Vier-gewinnt-Logik (7x6, Landereihe,
   // Gewinnlinien, Unentschieden, volle Spalte) und Tic-Tac-Toe-
@@ -6578,17 +7284,63 @@
       memoryCardHtml(memNorm.cards[0]).includes('🦊') &&
       memoryPreview().includes('pv-memory') &&
       (memoryViewMode === '3d' || memoryViewMode === '2d');
-    var ok = catalogOk && games.length === 7 &&
+    // Quiz: 4 Antworten, Geheimhaltung der richtigen Antwort
+    // vor der Aufloesung, Timer, beantwortet-Status, Aktionen.
+    var quizNorm = normalizeQuiz({ quiz: {
+        question: { id: 'q1', text: 'Hauptstadt von Frankreich?',
+          category: 'Geografie',
+          answers: ['London', 'Paris', 'Rom', 'Madrid'],
+          correct_index: 1 },
+        question_index: 2, total_questions: 10, phase: 'answering',
+        scores: { a: 300, b: 100 }, correct_counts: { a: 2, b: 1 },
+        answered_seats: ['b'], seconds_left: 12,
+        time_limit_seconds: 20,
+        last_move: { seat: 'b', action: 'answer', answer_index: 0 } } },
+      [{ seat: 'a' }, { seat: 'b' }]);
+    var quizReveal = normalizeQuiz({ question: {
+          text: 'Hauptstadt von Frankreich?',
+          options: [{ id: 'x', text: 'London' }, { id: 'y', text: 'Paris' },
+            { id: 'z', text: 'Rom' }, { id: 'w', text: 'Madrid' }] },
+        phase: 'reveal', correct_index: 1, explanation: 'Paris.',
+        player_answers: { a: { answer_index: 1, correct: true, points: 180 },
+          b: { answer_index: 0, correct: false, points: 0 } },
+        your_answer: 1 },
+      [{ seat: 'a' }, { seat: 'b' }]);
+    var quizOk = QUIZ_LETTERS.join('') === 'ABCD' &&
+      quizNorm.answers.length === 4 &&
+      quizNorm.answers[1].text === 'Paris' &&
+      quizNorm.questionNumber === 3 && quizNorm.total === 10 &&
+      quizNorm.category === 'Geografie' &&
+      quizNorm.correctIndex === null && !quizNorm.revealed &&
+      quizNorm.scores.a === 300 && quizNorm.correctCounts.b === 1 &&
+      quizNorm.answered.b.answered === true &&
+      quizNorm.answered.a.answered === false &&
+      quizNorm.secondsLeft === 12 && quizNorm.timeLimit === 20 &&
+      quizReveal.revealed && quizReveal.correctIndex === 1 &&
+      quizReveal.explanation === 'Paris.' &&
+      quizReveal.answered.a.correct === true &&
+      quizReveal.answered.a.gained === 180 &&
+      quizReveal.answered.b.correct === false &&
+      quizReveal.yourAnswer === 1 &&
+      quizAnswerIndex('C', quizNorm.answers) === 2 &&
+      quizAnswerIndex('Paris', quizNorm.answers) === 1 &&
+      quizActionFor([{ id: 'answer', body: { answer_index: 2 } }],
+        quizNorm.answers[2]).body.answer_index === 2 &&
+      quizActionFor([], quizNorm.answers[3]).id === 'answer' &&
+      quizActionFor([], quizNorm.answers[3]).body.answer_index === 3 &&
+      quizPreview().includes('pv-quiz-answers');
+    var ok = catalogOk && games.length === 8 &&
       games[0].type === 'ludo' && games[1].type === 'vier-gewinnt' &&
       games[2].type === 'tic-tac-toe' && games[3].type === 'kniffel' &&
       games[4].type === 'mau-mau' && games[5].type === 'domino' &&
-      games[6].type === 'memory' &&
-      roomOpts.length === 7 && roomOpts[0] === 'ludo' &&
+      games[6].type === 'memory' && games[7].type === 'quiz' &&
+      roomOpts.length === 8 && roomOpts[0] === 'ludo' &&
       roomOpts[1] === 'vier-gewinnt' && roomOpts[2] === 'tic-tac-toe' &&
       roomOpts[3] === 'kniffel' && roomOpts[4] === 'mau-mau' &&
       roomOpts[5] === 'domino' && roomOpts[6] === 'memory' &&
+      roomOpts[7] === 'quiz' &&
       trackOk && homeOk && houseOk && c4Ok && tttOk && kniffelOk && mauOk &&
-      dominoOk && memOk;
+      dominoOk && memOk && quizOk;
     return { ok: ok, count: games.length, roomOptions: roomOpts,
       track: LUDO_TRACK.length, home: homeFields.length, house: houseSlots.length,
       trackOk: trackOk, homeOk: homeOk, houseOk: houseOk, c4Ok: c4Ok,
@@ -6597,6 +7349,7 @@
       mauOk: mauOk, mauCards: mauDeck.length,
       dominoOk: dominoOk, dominoTiles: dominoSet.length,
       memoryOk: memOk, memoryMotifs: MEMORY_MOTIFS.length,
+      quizOk: quizOk, quizAnswers: quizNorm.answers.length,
       ludoView: ludoViewMode, dominoView: dominoViewMode,
       memoryView: memoryViewMode };
   }
@@ -6606,7 +7359,7 @@
     var r = selfTest(), out = $('selfTestResult');
     if (!out) return;
     out.textContent = r.ok
-      ? '✅ Selbsttest auf diesem Gerät: 7 Spiele (Mensch ärgere dich nicht + Vier gewinnt + Tic-Tac-Toe + Kniffel + Mau-Mau + Domino + Memory), ' +
+      ? '✅ Selbsttest auf diesem Gerät: 8 Spiele (Mensch ärgere dich nicht + Vier gewinnt + Tic-Tac-Toe + Kniffel + Mau-Mau + Domino + Memory + Quiz), ' +
         'alle im Raum wählbar, Kreuzbrett ok (40 Lauf-Felder, 16 Hausplätze, 16 Zielfelder, ' +
         '3D/2D von oben, eigene farbige Würfel, 3D-Figuren), ' +
         'Vier-gewinnt-Brett ok (7 × 6, Gewinnlinien, Unentschieden), ' +
@@ -6614,7 +7367,8 @@
         'Kniffel ok (5 Würfel, 3 Würfe, 13 Kategorien, Bonus), ' +
         'Mau-Mau ok (32 Karten, Wunschfarbe, 7er-Strafe), ' +
         'Domino ok (28 Steine, Kette, links/rechts anlegen, 2D/3D von oben), ' +
-        'Memory ok (verdeckte Karten, Paare + Punkte, Flip, 2D/3D von oben). ' +
+        'Memory ok (verdeckte Karten, Paare + Punkte, Flip, 2D/3D von oben), ' +
+        'Quiz ok (4 Antworten, Timer, Punkte, Auflösung). ' +
         'Echte Räume/Bots prüft erst der Server beim Erstellen.'
       : '⚠️ Selbsttest: ' + r.count + ' Spiel(e), Raum-Auswahl: ' +
         (r.roomOptions.join(', ') || 'leer') + ', Kreuzbrett: ' + r.track + ' Lauf-Felder, ' +
@@ -6624,7 +7378,8 @@
         (r.kniffelOk ? 'ok' : 'fehlerhaft') + ', Mau-Mau ' +
         (r.mauOk ? 'ok' : 'fehlerhaft') + ', Domino ' +
         (r.dominoOk ? 'ok' : 'fehlerhaft') + ', Memory ' +
-        (r.memoryOk ? 'ok' : 'fehlerhaft') + ' – bitte Seite neu laden.';
+        (r.memoryOk ? 'ok' : 'fehlerhaft') + ', Quiz ' +
+        (r.quizOk ? 'ok' : 'fehlerhaft') + ' – bitte Seite neu laden.';
   };
   if (!catalogOk) { $('roomCreate').disabled = true; $('roomJoin').disabled = true; }
   renderRoom(); // Warteraum erst zeigen, wenn der Server einen Raum bestaetigt
@@ -6703,6 +7458,12 @@
     setView: function (mode, box) {
       setMemoryViewMode(mode, box || $('gameActions'));
     } };
+  window.FLIVANTO_GAMES_ROOM.quiz = { letters: QUIZ_LETTERS,
+    shapes: QUIZ_SHAPES, colors: QUIZ_COLORS,
+    answerIndex: quizAnswerIndex, answers: quizAnswers,
+    normalize: normalizeQuiz, actionFor: quizActionFor,
+    isOwnAction: quizIsOwnAction, lastMoveText: quizLastMoveText,
+    preview: quizPreview, renderState: renderQuizState };
   window.FLIVANTO_GAMES_ROOM.morph = { setHtml: setHtml, setText: setText };
   window.FLIVANTO_GAMES_ROOM.avatar = { safeAvatarUrl: safeAvatarUrl,
     avatarHtml: avatarHtml, seatPerson: seatPerson, botName: botName };
@@ -6740,7 +7501,7 @@
       // löschen; ohne je geladenen Stand ehrlich „nicht ladbar“.
       setText(el, lastLiveText
         ? lastLiveText + ' Aktualisierung gerade fehlgeschlagen – das ist der letzte echte Stand.'
-        : 'Live-Stand gerade nicht ladbar. Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino und Memory bleiben über Live und Raum erreichbar – einfach nochmal aktualisieren.');
+        : 'Live-Stand gerade nicht ladbar. Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz bleiben über Live und Raum erreichbar – einfach nochmal aktualisieren.');
     } finally {
       clearTimeout(t);
       liveInFlight = false;
