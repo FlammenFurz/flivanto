@@ -358,9 +358,23 @@ async function listDrafts(){show('draftsView');
    Uploads (frisch Gemerktes bleibt, frisch Entferntes kommt
    nicht zurueck), paralleles Merken an der 200er-Grenze
    verdraengt nichts still, lokaler Titel/Kanal bleibt beim
-   Abgleich erhalten, wenn der Server keinen liefert. */
+   Abgleich erhalten, wenn der Server keinen liefert.
+   Snapshot 62 (KI5, Aufgaben 1641-1650) geprueft/ergaenzt: YT
+   bleibt in Flivanto, Reiterwechsel Mini-Player ohne Doppelton,
+   Live anschauen/starten stoppt, Suche ohne YOUTUBE_API_KEY
+   ehrlich, Link + ♥ Merken geht, kein Upload/keine Beispiel-
+   videos, rotes Play-Zeichen, Moderation fail-closed. Neu:
+   eine ueberholte, aber noch laufende Suche wird bei erneutem
+   Tipp derselben Suche uebernommen statt ein zweites Mal an
+   den Server zu gehen (keine doppelte Verwarnung, kein toter
+   Tipp, Ergebnis wird gezeigt); ein ausdruecklicher Startzeit-
+   Sprung (t=) auf das schon im Mini-Player laufende Video wird
+   wirklich ausgefuehrt statt ignoriert; Merken prueft die
+   200er-Grenze und „schon gemerkt“ nach der Server-Pruefung
+   noch einmal (anderer Tab/Abgleich kann inzwischen gefuellt
+   haben, sonst verdraengte das Speichern still das aelteste). */
 const YT_CATS=[['🎵 Musik','Musik Hits'],['🔥 Hardtekk','Hardtekk Mix'],['🎮 Gaming','Gaming'],['🔴 Live','Live-Streams'],['😄 Comedy','Comedy'],['🎙 Podcasts','Podcasts'],['📰 Nachrichten','Nachrichten heute'],['🎬 Doku','Dokumentation']];
-let ytCurrent=null,ytShowAll=false,ytSearchSeq=0,ytLoadSeq=0,ytLoadPending=false,ytPlayingId=null,ytMiniActive=false,ytMiniPaused=false,ytAckTimer=null;
+let ytCurrent=null,ytShowAll=false,ytSearchSeq=0,ytLoadSeq=0,ytLoadPending=false,ytPlayingId=null,ytPlayingStart=null,ytMiniActive=false,ytMiniPaused=false,ytAckTimer=null;
 // Snapshot 53 (KI6): ytCurrentChecked nur nach Server-Pruefung true.
 // Ein aus localStorage wiederhergestelltes Video ist ungeprueft und
 // wird vor dem Abspielen erneut geprueft (fail-closed, Moderation
@@ -466,7 +480,7 @@ function ytMiniStateFromShell(d){const id=d&&d.videoId;
  if(!/^[A-Za-z0-9_-]{11}$/.test(id||'')||d.ended){
   if(!id||!ytPlayingId||id===ytPlayingId)ytMiniStopped(id||null);return}
  clearTimeout(ytAckTimer);ytAckTimer=null;
- ytPlayingId=id;ytMiniActive=true;ytMiniPaused=d.playing===false;
+ ytPlayingId=id;ytPlayingStart=null;ytMiniActive=true;ytMiniPaused=d.playing===false; // 62: Shell meldet keine Startzeit, also unbekannt statt geraten
  // Snapshot 58 (1243): Mini laeuft = lokaler Embed muss weg, auch
  // wenn er ein anderes Video zeigt (sonst Doppelton).
  if(ytCurrent)ytShowThumb();else{const pl=$('#ytPlayer');if(pl)pl.innerHTML=''}
@@ -748,13 +762,25 @@ function ytPlay(){if(!ytCurrent)return toast(ytPlayingId&&ytMiniActive
  // Doppelton-Gefahr), statt ihn einfach weiterlaufen zu lassen.
  // 1244: pausierter lokaler Embed wird nicht neu gestartet
  // (Position bliebe verloren), nur Mini-Pause darf weiterlaufen.
+ // Snapshot 62 (1642/1645): ausdruecklicher Startzeit-Sprung
+ // (Karte/Link mit anderem t=) auf das schon im Mini-Player
+ // laufende Video. Die Shell laedt gleiches Video nicht neu und
+ // ignoriert start sonst (nur nach Ende springt sie) - der Tipp
+ // waere wirkungslos gewesen. Gezielt stoppen und mit der neuen
+ // Startzeit neu an die Shell geben; gleicher Start laeuft
+ // weiter wie bisher (kein Neustart, kein Doppelton). Unbekannte
+ // Startzeit (Mini von der Shell uebernommen) wird nicht geraten.
+ if(ytPlayingId===playId&&ytPlayingStart!==null
+  &&(ytCurrent.start||0)!==ytPlayingStart&&(ytMiniActive||ytAckTimer)){
+  ytNotifyStop('stop');
+  toast('Springe zur Startzeit – Video läuft in Flivanto weiter.')}
  if(ytPlayingId===playId&&!(ytMiniPaused&&ytMiniActive)
   &&(ytMiniActive||ytAckTimer||$('#ytPlayer iframe')))
   return toast(ytMiniActive||ytAckTimer
    ?'Läuft schon im Mini-Player – Reiterwechsel geht, Live stoppt.'
    :(ytMiniPaused?'Pausiert hier in Flivanto – ins Video tippen zum Weiterlaufen.'
     :'Läuft schon hier in Flivanto.'));
- ytPlayingId=playId;ytMiniPaused=false;ytMiniActive=false;ytPersist();
+ ytPlayingId=playId;ytPlayingStart=ytCurrent.start||0;ytMiniPaused=false;ytMiniActive=false;ytPersist();
  if(parent===window){ytMiniActive=false;ytEmbedLocal();ytSyncPlayUi();return}
  // In der App spielt der Mini-Player der Shell (bleibt beim
  // Reiterwechsel bestehen). Hier kein zweites Embed = kein
@@ -777,7 +803,11 @@ function stopYoutube(reason){
  // meldet die Shell bzw. openLive). Reiterwechsel, Kamera-/
  // Edit-Ansicht und Hintergrund rufen das NICHT mehr auf.
  ytNotifyStop(reason||'stop');
- ytLoadSeq++;ytSearchSeq++;ytSearchInFlight=null;
+ // Snapshot 62 (1644/1648): laufende Suche NICHT vergessen -
+ // sonst ginge dieselbe Suche bei erneutem Tipp ein zweites Mal
+ // an den Server (doppelte Verwarnungs-Gefahr), waehrend die
+ // erste noch laeuft. ytOpenSearch uebernimmt sie stattdessen.
+ ytLoadSeq++;ytSearchSeq++;
  const btn=$('#ytSearchBtn');if(btn)btn.disabled=false;
  const box=$('#ytResults');
  if(box&&box.textContent.includes('Suche in Flivanto'))box.innerHTML='';
@@ -851,11 +881,24 @@ async function ytToggleSaveInner(it){
    if(chk.title)ytCurrent.title=chk.title;
    if(chk.author)ytCurrent.author=chk.author;
    ytPersist();ytShowMeta()}}
+ // Snapshot 62 (1645): waehrend der Pruefung kann ein anderer
+ // Tab/der Konto-Abgleich die Liste gefuellt oder genau dieses
+ // Video schon gemerkt haben. Dann ehrlich melden statt doppelt
+ // zu posten oder beim Speichern das aelteste Video still zu
+ // verdraengen (ytStore deckelt auf 200).
+ if(ytIsSaved(it.id)){ytRenderSaved();ytSyncSaveBtn();
+  toast('Video ist schon gemerkt.');return}
+ if(ytSaved().length>=200)
+  return ytNotice('Merkliste ist voll (200 Videos). Bitte erst eins entfernen, dann geht Merken wieder.','info');
  ytSetPendingDelete(it.id,false);
  let r,j;try{r=await ytFetch('/api/youtube/saved',{method:'POST',credentials:'same-origin',
    headers:{'content-type':'application/json','x-flivanto-csrf':'1'},
    body:JSON.stringify({video_id:it.id})});j=await r.json().catch(()=>({}))}
- catch(e){const l=ytSaved();l.unshift({id:it.id,title:it.title||'',author:it.author||'',start:it.start||0,at:new Date().toISOString(),localOnly:true});
+ catch(e){const l=ytSaved();
+  // 62: auch offline an der Grenze ehrlich statt still verdraengen.
+  if(l.length>=200&&!l.some(x=>x.id===it.id))
+   return ytNotice('Merkliste ist voll (200 Videos) und das Konto ist gerade nicht erreichbar. Bitte erst eins entfernen, dann geht Merken wieder.','info');
+  if(!l.some(x=>x.id===it.id))l.unshift({id:it.id,title:it.title||'',author:it.author||'',start:it.start||0,at:new Date().toISOString(),localOnly:true});
   ytStore(l);ytRenderSaved();ytSyncSaveBtn();toast('Video auf diesem Gerät gemerkt (Konto gerade nicht erreichbar).');return}
  if(r.ok){const l=ytSaved().filter(x=>x.id!==it.id);
   l.unshift({id:it.id,title:(typeof j.title==='string'&&j.title)||it.title||'',author:(typeof j.author==='string'&&j.author)||it.author||'',start:it.start||0,at:new Date().toISOString()});
@@ -939,26 +982,30 @@ async function ytOpenSearch(q){const raw=String(q||'').trim().slice(0,4000);
  // einfuegen, ansehen und ♥ Merken geht trotzdem).
  // Snapshot 59 (1352): dieselbe Suche laeuft schon (Doppel-Tipp) -
  // nicht noch einmal senden (keine doppelte Verwarnung).
- // Snapshot 60 (1444): Markierung als Token mit Sequenz. Wurde die
- // laufende Suche inzwischen ueberholt (Stopp, Link im Suchfeld),
- // ist ihr Ergebnis verworfen - dieselbe Suche erneut zu tippen
- // darf dann kein toter Tipp sein. Und die alte Anfrage darf im
- // finally die Markierung der neuen nicht loeschen (sonst ginge
- // ein weiterer Doppel-Tipp doch als zweite Anfrage raus).
- if(ytSearchInFlight&&ytSearchInFlight.q===t
-  &&ytSearchInFlight.seq===ytSearchSeq)
-  return toast('Suche läuft schon in Flivanto …');
+ // Snapshot 60 (1444): Markierung als Token mit Sequenz, die alte
+ // Anfrage darf im finally die Markierung der neuen nicht loeschen.
+ // Snapshot 62 (1644/1648): Wurde die laufende Suche ueberholt
+ // (Stopp, Link im Suchfeld) und dieselbe Suche erneut getippt,
+ // ging sie ein zweites Mal an den Server, waehrend die erste
+ // noch lief - doppelte Verwarnungs-Gefahr fuer denselben Tipp.
+ // Jetzt wird die laufende Anfrage uebernommen (Sequenz frisch,
+ // Ergebnis wird gezeigt): eine Anfrage, kein toter Tipp.
+ const box=$('#ytResults'),btn=$('#ytSearchBtn');
+ if(ytSearchInFlight&&ytSearchInFlight.q===t){
+  if(ytSearchInFlight.seq!==ytSearchSeq){
+   ytSearchInFlight.seq=++ytSearchSeq;ytSyncPills(t);
+   btn.disabled=true;box.innerHTML='<p class="hint">Suche in Flivanto …</p>'}
+  return toast('Suche läuft schon in Flivanto …')}
  ytSyncPills(t);
- const seq=++ytSearchSeq,box=$('#ytResults'),btn=$('#ytSearchBtn');
+ const flight={q:t,seq:++ytSearchSeq};ytSearchInFlight=flight;
  const noticeGen=ytNotice.gen||0; // 61: neueren Hinweis nicht ueberschreiben/loeschen
  const noticeStale=()=>(ytNotice.gen||0)!==noticeGen&&!($('#ytNotice')&&$('#ytNotice').hidden);
- const flight={q:t,seq};ytSearchInFlight=flight;
  btn.disabled=true;box.innerHTML='<p class="hint">Suche in Flivanto …</p>';
  try{const r=await ytFetch('/api/youtube/search',{method:'POST',credentials:'same-origin',
    headers:{'content-type':'application/json','x-flivanto-csrf':'1'},
    body:JSON.stringify({q:t})});
   const j=await r.json().catch(()=>({}));
-  if(seq!==ytSearchSeq)return;
+  if(flight.seq!==ytSearchSeq)return;
   if(!r.ok){box.innerHTML='';
    const noKey=j.code==='youtube_key_missing'||j.code==='youtube_key_invalid';
    if(!noticeStale())ytNotice(noKey
@@ -997,10 +1044,10 @@ async function ytOpenSearch(q){const raw=String(q||'').trim().slice(0,4000);
     published_at:typeof it.published_at==='string'?it.published_at:''},
    {play:true}))});
   box.appendChild(grid);
- }catch(e){if(seq===ytSearchSeq){box.innerHTML='';
+ }catch(e){if(flight.seq===ytSearchSeq){box.innerHTML='';
    if(!noticeStale())ytNotice('Suche gerade nicht möglich (keine Verbindung). Link einfügen und Merken geht weiter.','info')}}
  finally{if(ytSearchInFlight===flight)ytSearchInFlight=null;
-  if(seq===ytSearchSeq)btn.disabled=false}}
+  if(flight.seq===ytSearchSeq)btn.disabled=false}}
 // Alle Merken-Knoepfe (Ergebnisse + Gemerkte) auf denselben Stand:
 // sonst zeigt eine Karte noch "Merken", obwohl schon gemerkt ist,
 // und der Tipp wuerde unerwartet wieder entfernen.
