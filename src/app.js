@@ -381,6 +381,21 @@ function isPublicLinkHostname(hostname) {
   if (!h || h === 'localhost'
       || /\.(localhost|local|internal|arpa|invalid|test|example|lan|corp|intranet|onion|localdomain|home)$/.test(h)) return false;
   if (/(^|\.)(lvh\.me|localtest\.me|vcap\.me|local\.gd|nip\.io|sslip\.io|xip\.io)$/.test(h)) return false;
+  // Snapshot 82 (KI8, 3675): metadata.google.com loest auf Cloud-
+  // VMs auf die Metadaten-IP 169.254.169.254 auf, *.traefik.me auf
+  // 127.0.0.1 - beide gingen als Profil-Link durch.
+  if (h === 'metadata.google.com' || /(^|\.)traefik\.me$/.test(h)) return false;
+  // Kodierte IPv4 als EIN Label (2130706433.*, 0x7f000001.*,
+  // 017700000001.*, 7f000001.*): Wildcard-DNS-Dienste lesen die
+  // Ziel-IP aus dem Namen, wie bei der Quad-Form unten.
+  for (const label of h.split('.')) {
+    let n = null;
+    if (/^0x[0-9a-f]{1,8}$/.test(label)) n = parseInt(label, 16);
+    else if (/^0[0-7]{8,11}$/.test(label)) n = parseInt(label, 8);
+    else if (/^\d{8,10}$/.test(label)) n = Number(label);
+    else if (/^[0-9a-f]{8}$/.test(label) && /[a-f]/.test(label)) n = parseInt(label, 16);
+    if (n !== null && n <= 0xffffffff && isPrivateV4(n >>> 24, (n >>> 16) & 0xff)) return false;
+  }
   // Eingebettete private IPv4 IRGENDWO im Namen (nicht nur am Anfang:
   // foo.127.0.0.1.*, x.192.168.1.1.*, foo-192-168-1-1.* loesen auf das
   // private Ziel auf, wenn der DNS-Anbieter die IP aus dem Namen liest).
@@ -1780,6 +1795,14 @@ async function walletExchange(env, req, user, body) {
   }
   if (body.rate !== undefined || body.exchange_rate !== undefined)
     return fail(400, 'exchange_rate_invalid', 'Der Kurs wird vom Server festgelegt. Es wurde nichts getauscht.');
+  // Snapshot 82 (KI8, 3674/3677): from/to widersprachen der
+  // direction und wurden still ignoriert (from:'diamonds' tauschte
+  // trotzdem Coins), fee/discount ebenso (voller Spread gebucht).
+  if ((body.from !== undefined && body.from !== srcCur)
+      || (body.to !== undefined && body.to !== dstCur)
+      || ['fee', 'fee_percent', 'discount', 'discount_percent', 'spread'].some(
+        (f) => body[f] !== undefined && body[f] !== null))
+    return fail(400, 'exchange_currency_invalid', 'Währung passt nicht zur Tauschrichtung; Gebühr/Rabatt gibt es nicht. Es wurde nichts getauscht.');
   // Snapshot 81 (KI8, 3574/3577): Empfaenger-Felder wurden still
   // ignoriert und ins EIGENE Wallet getauscht (recipient_id=B
   // meldete ok, B bekam nichts). Tausch geht nur ins eigene Wallet.
@@ -1800,6 +1823,10 @@ async function walletExchange(env, req, user, body) {
 
 // ---------- reports / moderation / admin ----------
 async function createReport(env, req, user, body) {
+  // Snapshot 82 (KI8, 3674/3677): block_target/anonymous wie im
+  // Legacy-Report ehrlich ablehnen statt still zu ignorieren.
+  if (body.block_target === true || body.block === true || body.anonymous === true)
+    return fail(400, 'report_unsupported', 'Eine Meldung blockiert niemanden und ist nicht anonym gegenüber dem Team. Bitte getrennt blockieren. Es wurde keine Meldung gesendet.');
   // Snapshot 48: strikt statt Coercion/Kappen ({} wurde "[object Object]"
   // als Meldungsgrund, target_type war freier Text in der Admin-Liste).
   if (!isStr(body.reason) || (body.details != null && !isStr(body.details))
@@ -2365,6 +2392,19 @@ async function gameRooms(env, req, user, body, path, method, url) {
     if (!Number.isSafeInteger(aiFillers) || aiFillers < 0 || aiFillers > maxPlayers - 1) return fail(400, 'invalid_ai_fillers', 'KI-Mitspieler: 0 bis Spielerzahl minus 1.');
     const aiStrength = aiStrengthOf(body);
     if (!aiStrength) return fail(400, 'ai_strength_not_allowed', 'KI-Stärke nur leicht oder normal (normales Spielerniveau) – keine überstarke KI.');
+    // Snapshot 82 (KI8, 3674/3677): password/private/Preis/Termin
+    // wurden still ignoriert - Raum entstand sofort, kostenlos und
+    // nur per Code (nicht passwortgeschuetzt). players/bots als
+    // Synonyme fuer max_players/ai_fillers ebenso still ignoriert.
+    if ((body.password !== undefined && body.password !== null && body.password !== '')
+        || (body.private !== undefined && body.private !== false)
+        || (body.is_private !== undefined && body.is_private !== false)
+        || ['price', 'price_coins', 'entry_fee', 'fee', 'scheduled_at', 'starts_at'].some(
+          (f) => body[f] !== undefined && body[f] !== null && body[f] !== 0)
+        || (body.players !== undefined && body.players !== maxPlayers)
+        || (body.bots !== undefined && body.bots !== aiFillers)
+        || (body.ai_players !== undefined && body.ai_players !== aiFillers))
+      return fail(400, 'room_unsupported', 'Spielräume sind kostenlos, starten sofort und sind per Code oder öffentlich zugänglich – Passwort/Preis/Termin gibt es nicht. Es wurde kein Raum erstellt.');
     // Snapshot 71 (KI8, 2573): client_room_id wie Chatraeume -
     // Retry/Zurueck/Reload liefert denselben Raum statt eines
     // Doppels, gleicher Schluessel mit anderen Angaben ist 409,

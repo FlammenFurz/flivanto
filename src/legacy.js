@@ -2256,6 +2256,11 @@ async function handleShopPurchase(request,env,user){
  // gekauft (gift_to_user_id=B meldete ok, B bekam nichts).
  if(['gift_to_user_id','recipient_id','recipient_user_id','to_user_id','duration_days','duration','expires_at'].some(f=>body[f]!==undefined&&body[f]!==null))
   return json({ok:false,code:'shop_recipient_unsupported',error:'Shop-Artikel gehen nur ans eigene Konto und haben ihre feste Laufzeit. Es wurde nichts abgebucht.'},400);
+ // Snapshot 82 (KI8, 3674/3677): price_coins/coins/discount/coupon
+ // wurden still ignoriert und zum vollen Katalogpreis gekauft
+ // (coupon:'FREE'/discount_percent:90 meldeten ok zum Vollpreis).
+ if(['price_coins','price_diamonds','coins','diamonds','discount','discount_percent','coupon','coupon_code','promo_code','voucher'].some(f=>body[f]!==undefined&&body[f]!==null&&body[f]!==''&&body[f]!==0))
+  return json({ok:false,code:'shop_amount_invalid',error:'Der Preis steht im Shop fest; Rabatte oder Gutscheine gibt es nicht. Es wurde nichts abgebucht.'},400);
  if(typeof body.item_id!=='string')return json({ok:false,code:'shop_item_invalid',error:'Ungültiger Artikel.'},400); // Snapshot 74 (KI8, 2879)
  const item=SHOP_CATALOG.find(x=>x.id===body.item_id);
  const currency=body.pay_currency;
@@ -3453,8 +3458,18 @@ async function handleLive(request,env,url,path){
   if((body.visibility!==undefined&&body.visibility!=='public')
      ||(body.is_private!==undefined&&body.is_private!==false)
      ||(body.password!==undefined&&body.password!==null&&body.password!=='')
-     ||(body.access_code!==undefined&&body.access_code!==null&&body.access_code!==''))
-   return json({ok:false,code:'live_visibility_invalid',error:'Private oder passwortgeschützte Lives gibt es in Flivanto nicht. Das Live wurde nicht gestartet.'},400);
+     ||(body.access_code!==undefined&&body.access_code!==null&&body.access_code!=='')
+     // Snapshot 82 (KI8, 3674/3677): private/audience/access/
+     // followers_only/subscribers_only/scheduled_at/Preis/Record/
+     // max_viewers wurden still ignoriert - das Live startete
+     // sofort oeffentlich und kostenlos statt privat/geplant.
+     ||(body.private!==undefined&&body.private!==false)
+     ||(body.audience!==undefined&&body.audience!=='public'&&body.audience!=='all')
+     ||(body.access!==undefined&&body.access!=='public'&&body.access!=='all')
+     ||body.followers_only===true||body.subscribers_only===true
+     ||body.record===true||body.recording===true
+     ||['scheduled_at','starts_at','price','price_coins','ticket_price','max_viewers','viewer_limit'].some(f=>body[f]!==undefined&&body[f]!==null&&body[f]!==0))
+   return json({ok:false,code:'live_visibility_invalid',error:'Private, geplante oder bezahlte Lives gibt es in Flivanto nicht; ein Live startet sofort öffentlich. Das Live wurde nicht gestartet.'},400);
   const title=stripInvisible(typeof body.title==='string'&&body.title?body.title:'Flivanto Live').trim().slice(0,80)||'Flivanto Live';
   {const modErr=await moderateLiveText(env,me,title,'live-title','Das Live wurde nicht gestartet.');if(modErr)return modErr}
   const existing=await env.DB.prepare("SELECT id FROM live_rooms WHERE host_id=? AND status='live' ORDER BY created_at DESC LIMIT 1").bind(me.id).first().catch(()=>null);
@@ -3696,6 +3711,15 @@ async function handleLive(request,env,url,path){
   // 1 Rose an den Host und meldete ok). Frontend sendet keins.
   if(body.amount!==undefined&&body.amount!==1)return json({ok:false,code:'gift_amount_invalid',error:'Geschenke werden einzeln gesendet. Es wurde nichts abgebucht.'},400);
   if(body.receiver_id!==undefined&&body.receiver_id!==room.host_id)return json({ok:false,code:'gift_receiver_invalid',error:'Geschenke im Live gehen an den Host. Es wurde nichts abgebucht.'},400);
+  // Snapshot 82 (KI8, 3674/3677): Empfaenger-Synonyme
+  // (recipient_id/gift_to_user_id/target_user_id/host_id != Host),
+  // anonymous, qty/repeat != 1 und Preis-Angaben wurden still
+  // ignoriert - gebucht wurde 1 Geschenk offen an den Host.
+  if(['recipient_id','recipient_user_id','gift_to_user_id','to_user_id','target_user_id','host_id'].some(f=>body[f]!==undefined&&body[f]!==room.host_id)
+     ||body.anonymous===true
+     ||(body.qty!==undefined&&body.qty!==1)||(body.repeat!==undefined&&body.repeat!==1)
+     ||['price','price_coins','coins','amount_coins'].some(f=>body[f]!==undefined&&body[f]!==null))
+   return json({ok:false,code:'gift_receiver_invalid',error:'Geschenke im Live gehen einzeln, offen und zum festen Preis an den Host. Es wurde nichts abgebucht.'},400);
   const giftName=typeof body.gift_name==='string'?body.gift_name:typeof body.gift==='string'?body.gift:'';
   const price=Object.prototype.hasOwnProperty.call(LIVE_GIFT_PRICES,giftName)?LIVE_GIFT_PRICES[giftName]:undefined;
   const idem=typeof body.idempotency_key==='string'?body.idempotency_key.slice(0,100):'';
@@ -3900,6 +3924,15 @@ async function handleLive(request,env,url,path){
   if((body.visibility!==undefined&&body.visibility!=='public')
      ||(body.is_private!==undefined&&body.is_private!==false)
      ||(body.password!==undefined&&body.password!==''&&body.password!==null)
+     // Snapshot 82 (KI8, 3674/3677): Synonyme wie beim Live-Start
+     // (private/audience/followers_only/record/max_viewers) meldeten
+     // ok:true, das Live blieb oeffentlich/unveraendert.
+     ||(body.private!==undefined&&body.private!==false)
+     ||(body.audience!==undefined&&body.audience!=='public'&&body.audience!=='all')
+     ||(body.access!==undefined&&body.access!=='public'&&body.access!=='all')
+     ||body.followers_only===true||body.subscribers_only===true
+     ||body.record===true||body.recording===true
+     ||['price','price_coins','ticket_price','max_viewers','viewer_limit','scheduled_at'].some(f=>body[f]!==undefined&&body[f]!==null&&body[f]!==0)
      ||body.chat_enabled===false||body.comments_enabled===false
      ||(body.slow_mode_seconds!==undefined&&body.slow_mode_seconds!==0)
      ||(body.slow_mode!==undefined&&body.slow_mode!==false&&body.slow_mode!==0)
@@ -4055,6 +4088,10 @@ async function handleLive(request,env,url,path){
   // startete echt, Tippfehler-Modus wurde still 'solo'.
   if(typeof body.opponent_room_id!=='string'||(body.mode!==undefined&&!['solo','team'].includes(body.mode)))
    return json({ok:false,error:'Gegner-Live oder Battle-Modus ungültig.'},400);
+  // Snapshot 82 (KI8, 3674/3677): Einsatz/Preis/Dauer wurden still
+  // ignoriert - Battle startete ohne Einsatz zur festen Dauer.
+  if(['wager','wager_coins','stake','stake_coins','price','price_coins','duration','duration_seconds','duration_minutes','ends_at'].some(f=>body[f]!==undefined&&body[f]!==null&&body[f]!==0))
+   return json({ok:false,code:'battle_unsupported',error:'Battles laufen ohne Einsatz und mit fester Dauer. Es wurde kein Battle gestartet und nichts abgebucht.'},400);
   const opp=body.opponent_room_id.slice(0,80);
   const other=await liveRoomRow(env,opp);
   if(!other||other.status!=='live'||opp===roomId)return json({ok:false,error:'Gegner-Live nicht gefunden.'},404);
@@ -4122,6 +4159,13 @@ async function handleLive(request,env,url,path){
   if(!poll)return json({ok:false,error:'Umfrage ist geschlossen.'},404);
   if(poll.kind==='gift')return json({ok:false,error:'Abstimmen geht hier nur mit einem Geschenk.'},409); // Snapshot 72 (KI2)
   let pollOpts=[];try{const parsed=JSON.parse(poll.options);pollOpts=Array.isArray(parsed)?parsed:[]}catch(e){}
+  // Snapshot 82 (KI8, 3674/3677): weight/quantity/Preis/anonymous/
+  // choices (Mehrfachwahl) wurden still ignoriert - gezaehlt wurde
+  // 1 offene Stimme, obwohl z. B. 10 bezahlte Stimmen gemeint waren.
+  if(['weight','quantity','count','amount'].some(f=>body[f]!==undefined&&body[f]!==1)
+     ||['price','price_coins','coins'].some(f=>body[f]!==undefined&&body[f]!==null&&body[f]!==0)
+     ||body.anonymous===true||body.choices!==undefined)
+   return json({ok:false,code:'poll_vote_unsupported',error:'Abstimmen geht mit genau einer offenen Stimme pro Person, ohne Bezahlung. Es wurde keine Stimme gezählt.'},400);
   const choice=body.choice;
   if(!Number.isSafeInteger(choice)||choice<0||choice>=Math.max(1,pollOpts.length))
    return json({ok:false,error:'Bitte eine gültige Antwort wählen.'},400);
@@ -4292,6 +4336,10 @@ async function handleLive(request,env,url,path){
    if((body.quantity!==undefined&&body.quantity!==1)||(body.count!==undefined&&body.count!==1)
       ||['duration_seconds','duration_minutes','duration','expires_at'].some(f=>body[f]!==undefined&&body[f]!==null))
     return json({ok:false,code:'extra_quantity_invalid',error:'Live-Funktionen werden einzeln zur festen Dauer gebucht. Es wurde nichts abgebucht.'},400);
+   // Snapshot 82 (KI8, 3674/3677): Empfaenger-Felder wurden still
+   // ignoriert und die Funktion fuer einen selbst gebucht.
+   if(['recipient_id','recipient_user_id','gift_to_user_id','to_user_id','target_user_id'].some(f=>body[f]!==undefined&&body[f]!==me.id))
+    return json({ok:false,code:'extra_recipient_invalid',error:'Live-Funktionen gelten für dich selbst in diesem Live. Es wurde nichts abgebucht.'},400);
    if(body.idempotency_key!==undefined&&typeof body.idempotency_key!=='string')return json({ok:false,code:'idempotency_key_invalid',error:'Aktion konnte nicht sicher gestartet werden. Bitte erneut versuchen.'},400);
    const clientKey=typeof body.idempotency_key==='string'?body.idempotency_key.trim():'';
    if(clientKey&&!/^[A-Za-z0-9_-]{8,100}$/.test(clientKey))return json({ok:false,code:'idempotency_key_invalid',error:'Aktion konnte nicht sicher gestartet werden. Bitte erneut versuchen.'},400);
@@ -4638,6 +4686,10 @@ async function handleLive(request,env,url,path){
      ||(body.currency!==undefined&&body.currency!=='coins')
      ||(body.auto_renew!==undefined&&body.auto_renew!==false))
    return json({ok:false,code:'membership_price_invalid',error:'Der Preis steht fest (500 Coins, keine automatische Verlängerung). Es wurde nichts abgebucht.'},400);
+  // Snapshot 82 (KI8, 3674/3677): Geschenk-Empfaenger wurde still
+  // ignoriert und das Abo fuer einen selbst gebucht (500 Coins).
+  if(['recipient_id','recipient_user_id','gift_to_user_id','to_user_id','target_user_id','host_id'].some(f=>body[f]!==undefined&&body[f]!==room.host_id))
+   return json({ok:false,code:'membership_recipient_invalid',error:'Fanclub/Abo geht nur für dich selbst beim Host dieses Lives. Es wurde nichts abgebucht.'},400);
   const kind=body.kind;
   if(isHost)return json({ok:false,error:'Eigenes Live.'},400);
   await ensureSearchBuildTables(env);
@@ -5987,6 +6039,11 @@ async function handleApiRequest(context){
       if(!await rateLimit(env,me.id,'unmatch',60,'minute'))return json({ok:false,code:'rate_limited',error:'Zu viele Aktionen in kurzer Zeit. Bitte kurz warten.'},429);
       const body=await safeBody(request);const matchId=body.match_id; // Snapshot 74 (KI8, 2877): strikt
       if(!Number.isSafeInteger(matchId)||matchId<1)return json({ok:false,error:'Match fehlt'},400);
+      // Snapshot 82 (KI8, 3674/3677): block/delete_messages wurden
+      // still ignoriert - Match war weg, niemand blockiert, Verlauf
+      // blieb. Ehrlich ablehnen statt halb ausfuehren.
+      if(body.block===true||body.block_target===true||body.delete_messages===true||body.delete_history===true)
+       return json({ok:false,code:'unmatch_unsupported',error:'Match aufheben blockiert niemanden und löscht keinen Verlauf. Bitte getrennt blockieren. Es wurde nichts geändert.'},400);
       const r=await env.DB.prepare(`UPDATE matches SET unmatched_at=CURRENT_TIMESTAMP,unmatched_by=?
         WHERE id=? AND unmatched_at IS NULL AND (user_a_id=? OR user_b_id=?)`)
         .bind(me.id,matchId,me.id,me.id).run();
@@ -5996,6 +6053,11 @@ async function handleApiRequest(context){
     if(request.method==='POST'&&path==='report'){
       const auth=await requireAdult(request,env);if(auth.error)return auth.error;const me=auth.user;
       const body=await safeBody(request);const targetId=body.target_user_id; // Snapshot 74 (KI8, 2877): strikt
+      // Snapshot 82 (KI8, 3674/3677): block_target/anonymous wurden
+      // still ignoriert (202, niemand blockiert). Feld-Pruefung vor
+      // jedem Ziel-Lookup, verratet nichts ueber das Ziel.
+      if(body.block_target===true||body.block===true||body.anonymous===true)
+       return json({ok:false,code:'report_unsupported',error:'Eine Meldung blockiert niemanden und ist nicht anonym gegenüber dem Team. Bitte getrennt blockieren. Es wurde keine Meldung gesendet.'},400);
       const context=['dating','chat','profile'].includes(body.context)?body.context:null;
       const reason=['spam','harassment','fake_profile','underage_suspected','sexual_content','scam','other'].includes(body.reason)?body.reason:null;
       // Rate-Limit VOR jedem Ziel-/Nachrichten-/Dedupe-Lookup: auch

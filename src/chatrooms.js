@@ -1,3 +1,8 @@
+// Flivanto Snapshot 82 / KI6 (3659/3660): Bilder ohne JPEG-Scan
+// mit undefinierten DQT/DHT-Tabellen, unvollstaendigem Baseline-
+// Scan oder leerer Entropie (3659) und ohne PNG-IDAT ohne
+// gueltigen Zlib-Kopf (inkl. FDICT) bzw. spec-widrige gAMA-/
+// cHRM-/pHYs-Werte (3660). Rest Frontend (chat.js).
 // Flivanto Snapshot 81 / KI6 (3559/3560): Bilder ohne WebP-ALPH-
 // Kompressions-Reserviertbits und ohne VP8X-Alpha-Flag-Widerspruch
 // zu ALPH/VP8L (3559), JPEG-Restart-Marker nur mit DRI-Intervall
@@ -640,6 +645,7 @@ function imageDimensionsAndMetadata(mime, bin) {
     // beliebigen Text (GPS), den kein Decoder je anzeigt.
     let bitDepth = 0, colorType = -1, plteEntries = 0;
     const seenChunks = new Set();
+    const idatHead = []; // 3660: erste 2 IDAT-Bytes = Zlib-Kopf
     while (off + 12 <= bin.length) {
       const len = u32be(off), type = bin.slice(off + 4, off + 8);
       if (len > bin.length || off + 12 + len > bin.length) return null;
@@ -661,6 +667,21 @@ function imageDimensionsAndMetadata(mime, bin) {
         hasMetadata = true; // Rendering-Intent nur 0-3
       if (type === 'pHYs' && len === 9 && u8(off + 16) > 1)
         hasMetadata = true; // Einheit nur 0/1
+      // Snapshot 82 (3660): Ancillary-Werte spec-echt – gAMA 0,
+      // cHRM-Koordinaten >1 bzw. x+y>1 und pHYs 0 sind keine
+      // echten Bildwerte, sondern freie Versteck-Bytes.
+      if (type === 'gAMA' && len === 4 && u32be(off + 8) === 0)
+        hasMetadata = true;
+      if (type === 'cHRM' && len === 32) {
+        for (let i = 0; i < 32; i += 8)
+          if (u32be(off + 8 + i) > 100000 ||
+              u32be(off + 12 + i) > 100000 ||
+              u32be(off + 8 + i) + u32be(off + 12 + i) > 100000)
+            hasMetadata = true;
+      }
+      if (type === 'pHYs' && len === 9 &&
+          (u32be(off + 8) === 0 || u32be(off + 12) === 0))
+        hasMetadata = true;
       if (colorType >= 0 && type === 'PLTE') {
         if (colorType === 0 || colorType === 4) hasMetadata = true;
         if (colorType === 3 && len / 3 > 2 ** bitDepth) hasMetadata = true;
@@ -725,7 +746,11 @@ function imageDimensionsAndMetadata(mime, bin) {
         // andere Werte sind freie Versteck-Bytes im Kopf (2954).
         if (u8(off + 18) !== 0 || u8(off + 19) !== 0 || u8(off + 20) > 1)
           hasMetadata = true;
-      } else if (type === 'IDAT') { if (len > 0) seenIdat = true; }
+      } else if (type === 'IDAT') {
+        if (len > 0) seenIdat = true;
+        for (let i = 0; i < len && idatHead.length < 2; i++)
+          idatHead.push(u8(off + 8 + i)); // 3660
+      }
       else if (type === 'IEND') {
         seenIend = true;
         off += 12 + len;
@@ -734,6 +759,14 @@ function imageDimensionsAndMetadata(mime, bin) {
       off += 12 + len;
     }
     if (!seenIend || off !== bin.length || !seenIdat) return null;
+    // Snapshot 82 (3660): IDAT ist ein Zlib-Strom – Kopf muss
+    // CM=8, CINFO<=7, FCHECK gueltig und ohne FDICT (Preset-
+    // Dictionary = externe Daten) sein. Beliebiger Text als
+    // IDAT war sonst ein „Bild“ ohne Bilddaten.
+    if (idatHead.length < 2 || (idatHead[0] & 0x0f) !== 8 ||
+        (idatHead[0] >> 4) > 7 ||
+        ((idatHead[0] << 8) | idatHead[1]) % 31 !== 0 ||
+        (idatHead[1] & 0x20)) hasMetadata = true;
     if (colorType === 3 && !plteEntries) hasMetadata = true; // PLTE Pflicht
     return width && height ? { width, height, hasMetadata } : null;
   }
@@ -743,6 +776,7 @@ function imageDimensionsAndMetadata(mime, bin) {
     let sofMarker = 0, seenDri = false; // 3257
     let driInterval = 0; // 3560: Restart-Intervall aus DRI
     const sofCompIds = new Set(); // 3357
+    const sofCompQuant = new Map(); // 3659: Komponente -> DQT-ID
     const dqtIds = new Set(), dhtIds = new Set(); // 2955
     const allowed = [0xc0, 0xc1, 0xc2, 0xc4, 0xdb, 0xdd, 0xda, 0xe0, 0xee];
     while (off + 2 <= bin.length) { // EOI ist nur 2 Bytes lang
@@ -852,6 +886,7 @@ function imageDimensionsAndMetadata(mime, bin) {
               (samp & 0x0f) < 1 || (samp & 0x0f) > 4 ||
               u8(off + 12 + ci * 3) > 3) hasMetadata = true;
           compIds.add(cid); sofCompIds.add(cid);
+          sofCompQuant.set(cid, u8(off + 12 + ci * 3)); // 3659
         }
       }
       if (marker === 0xda && len >= 6) {
@@ -870,6 +905,22 @@ function imageDimensionsAndMetadata(mime, bin) {
         }
         const ss = u8(off + 2 + len - 3), se = u8(off + 2 + len - 2),
           ahal = u8(off + 2 + len - 1);
+        // Snapshot 82 (3659): Scan darf nur definierte Tabellen
+        // nutzen (DQT der Komponente, DHT DC/AC) – sonst kein
+        // dekodierbares Bild. Baseline-Scan enthaelt alle SOF-
+        // Komponenten; ein Teil-Scan ist spec-widrig.
+        if (sofMarker !== 0xc2 && sofCompIds.size &&
+            scanCount !== sofCompIds.size) hasMetadata = true;
+        for (let ci = 0; ci < scanCount && off + 5 + ci * 2 + 1 < off + 2 + len; ci++) {
+          const cid = u8(off + 5 + ci * 2), tab = u8(off + 6 + ci * 2);
+          if (sofCompQuant.has(cid) && !dqtIds.has(sofCompQuant.get(cid)))
+            hasMetadata = true;
+          if ((sofMarker !== 0xc2 || ss === 0) && !dhtIds.has(tab >> 4))
+            hasMetadata = true; // DC-Tabelle (Klasse 0)
+          if ((sofMarker !== 0xc2 || ss > 0) &&
+              !dhtIds.has(0x10 | (tab & 0x0f)))
+            hasMetadata = true; // AC-Tabelle (Klasse 1)
+        }
         if (sofMarker === 0xc2) {
           if (ss > 63 || se < ss || se > 63 ||
               (ahal >> 4) > 13 || (ahal & 0x0f) > 13) hasMetadata = true;
@@ -882,9 +933,9 @@ function imageDimensionsAndMetadata(mime, bin) {
         // Snapshot 81 (3560): Restart-Marker nur mit DRI-Intervall
         // >0 und strikt RST0..RST7 im Kreis je Scan – sonst sind
         // ihre Nummern ein freier Versteck-Kanal im Scan.
-        let expectedRst = 0;
+        let expectedRst = 0, entropyBytes = 0; // 3659
         while (i < bin.length) {
-          if (u8(i) !== 0xff) { i++; continue; }
+          if (u8(i) !== 0xff) { entropyBytes++; i++; continue; }
           const m2 = i + 1 < bin.length ? u8(i + 1) : 0;
           if (m2 >= 0xd0 && m2 <= 0xd7) {
             if (!driInterval || m2 - 0xd0 !== expectedRst)
@@ -892,10 +943,11 @@ function imageDimensionsAndMetadata(mime, bin) {
             expectedRst = (expectedRst + 1) % 8;
             i += 2; continue;
           }
-          if (m2 === 0x00) { i += 2; continue; }
+          if (m2 === 0x00) { entropyBytes++; i += 2; continue; }
           if (m2 === 0xff) { i++; continue; }
           break; // echtes Segment/EOI ab i (Progressive: weitere Scans)
         }
+        if (!entropyBytes) hasMetadata = true; // 3659 leerer Scan
         off = i;
       }
     }
