@@ -37,7 +37,7 @@
     room: null, me: null, rooms: [], localStream: null, screenStream: null,
     facingMode: 'user', micOn: true, cameraOn: true, pollTimer: null, heartbeatTimer: null,
     afterSignal: 0, afterMessage: 0, peers: new Map(), iceServers: [{urls:'stun:stun.l.google.com:19302'}],
-    guestRequested: false, hostFollow: null, layout: 'host-right', tileOrder: [], arrangeMode: false, arrangePick: null, guestCheckAt: 0, mediaPromise: null, mediaRestarting: false, videoWatchdog: null, micAvailable: false, cameraAvailable: false, mediaNotice: '', likeQueue: 0, likeTimer: null, selectedFrom: null, boardView:{mode:'3d',tilt:true,zoom:1,rot:0}, prevBoard:null, prevBoardType:'', kniffelKept:[false,false,false,false,false], mauWishCard:null, prevMau:null, lastDice:{key:'',bySeat:{}}, diceAnimKey:'', giftSig:'', busy: false, catalogSig:'', gameSig:'', battleSig:'', battleRooms:[], battleRoomsAt:0,
+    guestRequested: false, hostFollow: null, layout: 'host-right', tileOrder: [], arrangeMode: false, arrangePick: null, guestCheckAt: 0, mediaPromise: null, mediaRestarting: false, videoWatchdog: null, micAvailable: false, cameraAvailable: false, mediaNotice: '', likeQueue: 0, likeTimer: null, selectedFrom: null, boardView:{mode:'3d',tilt:true,zoom:1,rot:0}, prevBoard:null, prevBoardType:'', kniffelKept:[false,false,false,false,false], mauWishCard:null, prevMau:null, dominoPick:null, prevDomino:null, lastDice:{key:'',bySeat:{}}, diceAnimKey:'', giftSig:'', busy: false, catalogSig:'', gameSig:'', battleSig:'', battleRooms:[], battleRoomsAt:0,
     leaving:false, rejoining:false, giftSending:false, chatSending:false, gameBusy:'', likeErrorAt:0, leaveArmAt:0, roomsLoading:false,
     roomGen:0, mediaGen:0, followBusy:false, guestBusy:false, decideBusy:new Set(), flipBusy:false,
     screenBusy:false, shareBusy:false, battleBusy:false, giftPending:{}, likeSince:0, leavePromise:null,
@@ -976,7 +976,7 @@
     state.room = room; state.afterSignal = 0; state.afterMessage = 0; state.guestRequested = false;
     state.leaving = false; state.leaveArmAt = 0; state.likeQueue = 0; clearTimeout(state.likeTimer);
     state.battleRooms = []; state.battleRoomsAt = 0; state.gameSig = ''; state.catalogSig = '';
-    state.selectedFrom = null; state.prevBoard = null; state.prevBoardType = ''; state.mauWishCard = null; state.prevMau = null; els.giftMessage.textContent = ''; state.giftArm = {name:'',at:0}; clearTimeout(state.giftArmTimer);
+    state.selectedFrom = null; state.prevBoard = null; state.prevBoardType = ''; state.mauWishCard = null; state.prevMau = null; state.dominoPick = null; state.prevDomino = null; els.giftMessage.textContent = ''; state.giftArm = {name:'',at:0}; clearTimeout(state.giftArmTimer);
     state.likesShown = 0; state.pollFails = 0; state.hostHeartHint = false;
     state.guestRequestedAt = 0; state.guestStatusSeen = ''; state.guestWaitCancelledFor = null; state.guestWaitTimedOutFor = null;
     state.me = null; // Rolle aus dem alten Raum darf hier nichts ausloesen
@@ -2481,16 +2481,17 @@
     }
   }
 
-  /* Snapshot 59 (KI2, 1311-1320): Im Live-Spiele-Menue gibt es
-     genau fuenf Spiele: Mensch aergere dich nicht, Vier gewinnt,
-     Tic-Tac-Toe, Kniffel und NEU Mau-Mau (🃏, 2-4 Spieler).
-     Alle anderen Spiele sind aus Auswahl/Start/Anzeige entfernt,
-     keine Platzhalter, keine Bots (nur Host + Gaeste). Der Filter
-     greift auch, falls eine alte games.js-Liste laedt. */
-  const LIVE_GAME_TYPES = ['ludo','vier-gewinnt','tic-tac-toe','kniffel','mau-mau'];
-  const LIVE_GAME_TITLES = {ludo:'Mensch ärgere dich nicht','vier-gewinnt':'Vier gewinnt','tic-tac-toe':'Tic-Tac-Toe',kniffel:'Kniffel','mau-mau':'Mau-Mau'};
+  /* Snapshot 60 (KI2, 1411-1420): Im Live-Spiele-Menue gibt es
+     genau sechs Spiele: Mensch aergere dich nicht, Vier gewinnt,
+     Tic-Tac-Toe, Kniffel, Mau-Mau und NEU Domino (🁢, 2-4 Spieler,
+     type 'domino' wie in der Engine). Alle anderen Spiele sind aus
+     Auswahl/Start/Anzeige entfernt, keine Platzhalter, keine Bots
+     (nur Host + Gaeste). Der Filter greift auch, falls eine alte
+     games.js-Liste laedt. */
+  const LIVE_GAME_TYPES = ['ludo','vier-gewinnt','tic-tac-toe','kniffel','mau-mau','domino'];
+  const LIVE_GAME_TITLES = {ludo:'Mensch ärgere dich nicht','vier-gewinnt':'Vier gewinnt','tic-tac-toe':'Tic-Tac-Toe',kniffel:'Kniffel','mau-mau':'Mau-Mau',domino:'Domino'};
   function renderCatalog(){
-    const sig = 'ludo-vier-gewinnt-tictactoe-kniffel-mau-mau|' + isHost();
+    const sig = 'ludo-vier-gewinnt-tictactoe-kniffel-mau-mau-domino|' + isHost();
     if(sig === state.catalogSig && els.gameCatalog.children.length) return;
     state.catalogSig = sig;
     if(els.gameHint) els.gameHint.textContent = isHost()
@@ -2516,11 +2517,15 @@
       <button class="game-card game-card-mau-mau" type="button" data-game="mau-mau" ${isHost() ? '' : 'disabled'}>
         <span class="icon">🃏</span><strong>Mau-Mau</strong>
         <small>2–4 Spieler · nur Multiplayer · Karten legen, Bube = Wunschfarbe</small>
+      </button>
+      <button class="game-card game-card-domino" type="button" data-game="domino" ${isHost() ? '' : 'disabled'}>
+        <span class="icon">🁢</span><strong>Domino</strong>
+        <small>2–4 Spieler · nur Multiplayer · Stein an ein offenes Ende legen</small>
       </button>`;
     $$('[data-game]',els.gameCatalog).forEach(b=>b.onclick=()=>startGame(b.dataset.game));
   }
   async function startGame(type){
-    if(!LIVE_GAME_TYPES.includes(type)){ toast('Im Live gibt es nur Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel und Mau-Mau.'); return; }
+    if(!LIVE_GAME_TYPES.includes(type)){ toast('Im Live gibt es nur Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau und Domino.'); return; }
     if(!isHost()){ toast('Nur der Host startet ein Spiel.'); return; }
     await gameAction('start',{type});
   }
@@ -2539,7 +2544,7 @@
     }
     if(state.gameBusy) return;
     state.gameBusy = action;
-    $$('[data-game-action],[data-board],[data-c4-column],[data-ttt-cell],[data-kniffel-keep],[data-mau]',els.activeGame).forEach(b=>setBusy(b,true));
+    $$('[data-game-action],[data-board],[data-c4-column],[data-ttt-cell],[data-kniffel-keep],[data-mau],[data-domino]',els.activeGame).forEach(b=>setBusy(b,true));
     $$('[data-game]',els.gameCatalog).forEach(b=>setBusy(b,true));
     let rendered = false;
     try{
@@ -2604,7 +2609,7 @@
      (game.your_turn / game.movable / game.dice). Moegliche Felder
      leuchten nach denselben vereinfachten Regeln, die der Server
      prueft; gesendet wird erst beim Tippen aufs Zielfeld. */
-  const TURN_GAMES = ['ludo','vier-gewinnt','tic-tac-toe','kniffel','mau-mau']; // Snapshot 59: genau diese fuenf Spiele im Live
+  const TURN_GAMES = ['ludo','vier-gewinnt','tic-tac-toe','kniffel','mau-mau','domino']; // Snapshot 60: genau diese sechs Spiele im Live
   const MILL_ADJ = [[1,9],[0,2,4],[1,14],[4,10],[1,3,5,7],[4,13],[7,11],[4,6,8],[7,12],[0,10,21],[3,9,11,18],[6,10,15],[8,13,17],[5,12,14,20],[2,13,23],[11,16],[15,17,19],[12,16],[10,19,21],[16,18,20,22],[13,19],[9,18,22],[19,21,23],[14,22]];
   const MILL_XY = [[0,0],[3,0],[6,0],[1,1],[3,1],[5,1],[2,2],[3,2],[4,2],[0,3],[1,3],[2,3],[4,3],[5,3],[6,3],[2,4],[3,4],[4,4],[1,5],[3,5],[5,5],[0,6],[3,6],[6,6]];
   function myGameIdx(game){ return (game.players || []).findIndex(p=>Number(p.user_id) === Number(state.me?.user_id)); }
@@ -3444,6 +3449,245 @@
       + wishPicker + handHtml + moveButtons
       + (active && game.is_player && !myTurn ? '<p class="panel-note">⏳ Warte auf deinen Zug – du siehst jeden gelegten und gezogenen Zug hier am Tisch.</p>' : '');
   }
+  /* Snapshot 60 (KI2, 1411-1420): Domino im Live, echt spielbar,
+     sechstes Spiel (type 'domino' wie in der Engine).
+     Vertrag mit der Engine: State-View-Felder hand (nur eigene
+     Steine, z. B. [3,5] oder '3-5'), hand_counts {seat:n},
+     chain (gelegte Steine in Reihenfolge, orientiert),
+     open_ends {left,right} (oder left_end/right_end; sonst aus
+     der Kette abgeleitet), boneyard_count/draw_count,
+     legal_tiles (oder legal_moves [{tile,side}]), can_draw,
+     can_pass, phase 'play'|'ended'|'blocked',
+     last_move {seat,action,tile,side}. Felder direkt am Spielstand
+     oder verschachtelt unter domino. Zuege ueber /live/game/move:
+     {action:'play_tile',tile:[a,b],tile_id:'a-b',side,end}
+     (side/end 'left'|'right'; bei leerer Kette 'right'),
+     {action:'draw_tile'}, {action:'pass'}.
+     Nur Host + Gaeste spielen, keine Bots, Zuschauer sehen nur
+     Stein-Anzahlen, nie fremde Steine. */
+  function parseDominoTile(t){
+    let a = null, b = null;
+    if(Array.isArray(t) && t.length >= 2){ a = Number(t[0]); b = Number(t[1]); }
+    else if(typeof t === 'string'){
+      const m = t.trim().match(/^(\d{1,2})\s*[-|:,]\s*(\d{1,2})$/);
+      if(m){ a = Number(m[1]); b = Number(m[2]); }
+    }else if(t && typeof t === 'object'){
+      if(Array.isArray(t.ends) && t.ends.length >= 2){ a = Number(t.ends[0]); b = Number(t.ends[1]); }
+      else if(t.tile !== undefined) return parseDominoTile(t.tile);
+      else if(t.id !== undefined && typeof t.id === 'string') return parseDominoTile(t.id);
+      else{
+        a = Number(t.a ?? t.left ?? t.x ?? t.first);
+        b = Number(t.b ?? t.right ?? t.y ?? t.second);
+      }
+    }
+    const valid = Number.isInteger(a) && Number.isInteger(b) && a >= 0 && b >= 0 && a <= 12 && b <= 12;
+    return valid ? {a,b,id:a + '-' + b,key:Math.min(a,b) + '-' + Math.max(a,b),valid:true}
+      : {a:null,b:null,id:'',key:'',valid:false};
+  }
+  function dominoTileLabel(t){
+    const p = parseDominoTile(t);
+    return p.valid ? 'Domino ' + p.a + ' zu ' + p.b : 'Domino-Stein';
+  }
+  function dominoView(game){
+    const nest = (game.domino && typeof game.domino === 'object' && !Array.isArray(game.domino)) ? game.domino : null;
+    const pick = k => (nest && nest[k] !== undefined) ? nest[k] : game[k];
+    const tiles = v => Array.isArray(v) ? v.map(parseDominoTile).filter(x=>x.valid) : [];
+    const chainRaw = pick('chain') ?? pick('line') ?? pick('table') ?? pick('placed')
+      ?? pick('played_tiles') ?? pick('tiles_on_table') ?? pick('board');
+    const chain = tiles(chainRaw);
+    let left = null, right = null;
+    const ends = pick('open_ends') ?? pick('ends');
+    if(Array.isArray(ends) && ends.length >= 2){ left = Number(ends[0]); right = Number(ends[1]); }
+    else if(ends && typeof ends === 'object'){ left = Number(ends.left); right = Number(ends.right); }
+    if(!Number.isInteger(left)) left = Number(pick('left_end') ?? pick('end_left') ?? pick('left'));
+    if(!Number.isInteger(right)) right = Number(pick('right_end') ?? pick('end_right') ?? pick('right'));
+    if(!Number.isInteger(left) && chain.length) left = chain[0].a;
+    if(!Number.isInteger(right) && chain.length) right = chain[chain.length - 1].b;
+    const legalRaw = pick('legal_tiles') ?? pick('legal_moves') ?? pick('playable_tiles') ?? pick('playable');
+    const legal = Array.isArray(legalRaw) ? legalRaw.map(e=>{
+      const tile = parseDominoTile(e && typeof e === 'object' && e.tile !== undefined ? e.tile : e);
+      const side = e && typeof e === 'object' ? (e.side || e.end || null) : null;
+      return tile.valid ? {tile,side:['left','right'].includes(side) ? side : null} : null;
+    }).filter(Boolean) : null;
+    const drawCount = pick('boneyard_count') ?? pick('draw_count') ?? pick('stock_count')
+      ?? pick('pile_count') ?? pick('remaining');
+    return {
+      hand:tiles(pick('hand')),
+      hand_counts:pick('hand_counts') || {},
+      chain,
+      left_end:Number.isInteger(left) ? left : null,
+      right_end:Number.isInteger(right) ? right : null,
+      draw_count:drawCount == null ? null : Number(drawCount),
+      legal, legal_provided:Array.isArray(legalRaw),
+      can_draw:pick('can_draw'), can_pass:pick('can_pass'),
+      phase:pick('phase') || (game.status === 'ended' ? 'ended' : 'play'),
+      blocked:!!pick('blocked') || pick('phase') === 'blocked',
+      last_move:pick('last_move') || null
+    };
+  }
+  function dominoSides(view,tile){
+    const p = parseDominoTile(tile);
+    if(!p.valid) return [];
+    if(!view.chain.length) return ['right']; // erster Stein in die Mitte
+    const out = [];
+    if(view.left_end != null && (p.a === view.left_end || p.b === view.left_end)) out.push('left');
+    if(view.right_end != null && (p.a === view.right_end || p.b === view.right_end)) out.push('right');
+    if(view.legal_provided){
+      const mine = view.legal.filter(e=>e.tile.key === p.key);
+      if(!mine.length) return [];
+      const restricted = mine.map(e=>e.side).filter(Boolean);
+      if(restricted.length) return out.filter(side=>restricted.includes(side));
+    }
+    return out;
+  }
+  function dominoLegalKeys(view){
+    if(view.legal_provided) return new Set(view.legal.map(e=>e.tile.key));
+    return new Set(view.hand.filter(t=>dominoSides(view,t).length).map(t=>t.key));
+  }
+  function dominoHalfHtml(n){
+    const pips = {0:[],1:[4],2:[0,8],3:[0,4,8],4:[0,2,6,8],5:[0,2,4,6,8],
+      6:[0,2,3,5,6,8],7:[0,2,3,4,5,6,8],8:[0,1,2,3,5,6,7,8],9:[0,1,2,3,4,5,6,7,8]}[n];
+    if(!pips) return `<span class="domino-half domino-num" aria-hidden="true">${n}</span>`;
+    return `<span class="domino-half" aria-hidden="true">${Array.from({length:9},(_,i)=>
+      `<i${pips.includes(i) ? ' class="pip"' : ''}></i>`).join('')}</span>`;
+  }
+  function dominoTileHtml(tile,extraClass = ''){
+    const p = parseDominoTile(tile);
+    if(!p.valid) return '';
+    return `<span class="domino-face${p.a === p.b ? ' is-double' : ''}${extraClass ? ' ' + extraClass : ''}">${dominoHalfHtml(p.a)}<i class="domino-divider" aria-hidden="true"></i>${dominoHalfHtml(p.b)}</span>`;
+  }
+  function dominoCount(view,p){
+    const n = view.hand_counts?.[p.seat] ?? view.hand_counts?.[p.user_id];
+    return n == null ? null : Number(n);
+  }
+  function dominoHtml(game){
+    const view = dominoView(game);
+    const players = game.players || [];
+    const meIdx = myGameIdx(game);
+    const ended = view.phase === 'ended' || view.blocked || game.status === 'ended';
+    const active = game.status === 'active' && !ended;
+    const myTurn = active && !!game.is_player && !!game.your_turn;
+    const legalKeys = myTurn ? dominoLegalKeys(view) : new Set();
+    const hasLegal = view.hand.some(t=>legalKeys.has(t.key));
+    /* Seiten-Wahl nur fuer einen legalen Stein in der eigenen Hand
+       am eigenen Zug, sonst ehrlich verwerfen. */
+    if(state.dominoPick && !(myTurn && view.hand.some(t=>t.id === state.dominoPick && legalKeys.has(t.key))))
+      state.dominoPick = null;
+    /* Animationen nur bei echtem Wechsel seit dem letzten Server-
+       Stand (kein Neu-Animieren beim Poll/Seiten-Wahl-Oeffnen). */
+    const key = (state.room?.id || '') + '|' + players.map(p=>p.seat ?? p.user_id).join(',');
+    const prev = state.prevDomino && state.prevDomino.key === key ? state.prevDomino : null;
+    const lastMoveKey = JSON.stringify(view.last_move || null);
+    const chainGrew = !!prev && view.chain.length > prev.chainLength;
+    const lastMoveChanged = !!prev && prev.lastMove !== lastMoveKey && !!view.last_move;
+    const newHandIdx = new Set();
+    if(prev){
+      const was = [...prev.hand];
+      view.hand.forEach((t,i)=>{
+        const at = was.indexOf(t.key);
+        if(at >= 0) was.splice(at,1); else newHandIdx.add(i);
+      });
+    }
+    state.prevDomino = {key,chainLength:view.chain.length,hand:view.hand.map(t=>t.key),lastMove:lastMoveKey};
+    const turnSeat = game.turn_seat;
+    const others = players.filter((p,pi)=>pi !== meIdx);
+    const othersHtml = others.map(p=>{
+      const pi = players.indexOf(p), n = dominoCount(view,p);
+      const isTurn = active && String(turnSeat) === String(p.seat);
+      const backs = n == null ? '' : Array.from({length:Math.min(n,7)},(_,i)=>
+        `<i style="--i:${i}" aria-hidden="true"></i>`).join('');
+      const justMoved = lastMoveChanged && String(view.last_move?.seat) === String(p.seat);
+      return `<span class="domino-opponent${isTurn ? ' is-turn' : ''}${justMoved ? ' just-moved' : ''}" style="--player:${playerColor(game,pi)[0]}">
+        <span class="domino-backs" aria-hidden="true">${backs}</span>
+        <small><i class="player-dot" style="background:${playerColor(game,pi)[0]}"></i>${esc(nameOf(p))}${n == null ? '' : ' · ' + n + (n === 1 ? ' Stein – fast leer!' : ' Steine')}${isTurn ? ' · dran' : ''}</small>
+      </span>`;
+    }).join('');
+    const canDraw = myTurn && (view.can_draw !== undefined && view.can_draw !== null
+      ? !!view.can_draw : (!hasLegal && (view.draw_count == null || view.draw_count > 0)));
+    const canPass = myTurn && (view.can_pass !== undefined && view.can_pass !== null
+      ? !!view.can_pass : (!hasLegal && view.draw_count === 0));
+    const boneyard = `<button type="button" class="domino-pile${lastMoveChanged && view.last_move?.action === 'draw_tile' ? ' just-drawn' : ''}" data-domino="1" data-domino-move="draw_tile" ${canDraw ? '' : 'disabled'} aria-label="Stein vom Stapel ziehen${view.draw_count == null ? '' : ', noch ' + view.draw_count + ' Steine'}">
+        <span class="domino-back" aria-hidden="true">🁢</span>
+        <small>Stapel${view.draw_count == null ? '' : ' · ' + view.draw_count}</small>
+      </button>`;
+    const chainHtml = view.chain.length
+      ? view.chain.map((t,i)=>`<span class="domino-tile${t.a === t.b ? ' is-double' : ''}${chainGrew && (i === 0 || i === view.chain.length - 1) ? ' is-played' : ''}" role="img" aria-label="${esc(dominoTileLabel(t))}">${dominoTileHtml(t)}</span>`).join('')
+      : '<span class="domino-empty">Noch kein Stein gelegt – der erste Stein kommt in die Mitte.</span>';
+    const chips = [
+      view.chain.length && view.left_end != null ? `<span class="domino-chip">◀ Links offen: ${view.left_end}</span>` : '',
+      view.chain.length && view.right_end != null ? `<span class="domino-chip">Rechts offen: ${view.right_end} ▶</span>` : '',
+      view.blocked ? '<span class="domino-chip is-blocked">🧱 Blockiert – kein Stein passt mehr</span>' : '',
+      ended && !view.blocked ? '<span class="domino-chip is-ended">🏁 Runde beendet</span>' : ''
+    ].filter(Boolean).join('');
+    let lastText = '';
+    if(view.last_move && (active || ended)){
+      const lm = view.last_move;
+      const who = players.find(p=>String(p.seat) === String(lm.seat));
+      const mine = who && Number(who.user_id) === Number(state.me?.user_id);
+      const name = mine ? 'Du' : who ? esc(nameOf(who)) : 'Ein Spieler';
+      if(lm.action === 'play_tile' && lm.tile)
+        lastText = name + (mine ? ' legtest ' : ' legte ') + esc(dominoTileLabel(lm.tile))
+          + (lm.side === 'left' ? ' links.' : lm.side === 'right' ? ' rechts.' : '.');
+      else if(lm.action === 'draw_tile')
+        lastText = name + (mine ? ' zogst einen Stein.' : ' zog einen Stein.');
+      else if(lm.action === 'pass')
+        lastText = name + (mine ? ' setztest aus.' : ' setzte aus.');
+    }
+    const pickTile = state.dominoPick ? view.hand.find(t=>t.id === state.dominoPick) : null;
+    const sidePicker = pickTile ? `<div class="domino-side" role="group" aria-label="Seite für ${esc(dominoTileLabel(pickTile))} wählen">
+        <strong>🁢 ${esc(dominoTileLabel(pickTile))} legen – an welches Ende?</strong>
+        <div class="domino-side-btns">
+          <button type="button" class="domino-side-btn" data-domino="1" data-domino-side="left" aria-label="Links an die ${view.left_end} legen">◀ Links<small>an die ${view.left_end}</small></button>
+          <button type="button" class="domino-side-btn" data-domino="1" data-domino-side="right" aria-label="Rechts an die ${view.right_end} legen">Rechts ▶<small>an die ${view.right_end}</small></button>
+          <button type="button" class="domino-side-cancel" data-domino-cancel="1">Abbrechen</button>
+        </div>
+      </div>` : '';
+    let handHtml = '';
+    if(game.is_player){
+      if(view.hand.length){
+        const tiles = view.hand.map((t,i)=>{
+          const rot = Math.max(-14,Math.min(14,(i - (view.hand.length - 1) / 2) * 2.5));
+          const isLegal = legalKeys.has(t.key);
+          const cls = 'domino-hand-tile'
+            + (myTurn ? (isLegal ? ' is-legal' : ' is-illegal') : '')
+            + (state.dominoPick === t.id ? ' is-side-pick' : '')
+            + (newHandIdx.has(i) ? ' is-drawn' : '');
+          const label = dominoTileLabel(t)
+            + (myTurn ? (isLegal ? ' – antippen zum Legen' : ' – passt an kein offenes Ende') : '');
+          return `<button type="button" class="${cls}" style="--fan:${rot}deg" data-domino="1" data-domino-tile="${t.id}" aria-label="${esc(label)}" aria-disabled="${myTurn && !isLegal ? 'true' : 'false'}" ${myTurn ? '' : 'disabled'}>${dominoTileHtml(t)}<small>${t.a} | ${t.b}</small></button>`;
+        }).join('');
+        handHtml = `<h4 class="domino-hand-title">Deine Steine (${view.hand.length})${view.hand.length === 1 && active ? ' · Nur noch ein Stein!' : ''}${myTurn ? ' · leuchtende Steine kannst du legen' : ''}</h4>
+          <div class="hand-fan domino-hand" aria-label="Deine Domino-Steine">${tiles}</div>`;
+      }else if(active && !ended){
+        handHtml = '<p class="panel-note">🁢 Keine Steine mehr auf der Hand.</p>';
+      }
+    }else if(active){
+      handHtml = '<p class="panel-note">👁 Du siehst zu: Die Steine der Spieler bleiben verdeckt, sichtbar ist nur die Anzahl.</p>';
+    }
+    const moveButtons = myTurn ? `<div class="game-actions domino-actions">
+        <button type="button" class="primary compact" data-domino="1" data-domino-move="draw_tile" ${canDraw ? '' : 'disabled'}>🁢 Stein ziehen${view.draw_count == null ? '' : ' (' + view.draw_count + ' übrig)'}</button>
+        ${canPass ? '<button type="button" data-domino="1" data-domino-move="pass">⏭️ Aussetzen</button>' : ''}
+      </div>` : '';
+    let endHtml = '';
+    if(ended && game.winner_seat == null && !game.winner && game.winner_id == null){
+      const winner = players.find(p=>dominoCount(view,p) === 0);
+      if(winner) endHtml = `<p class="win-banner"><span aria-hidden="true">🎉🏆🎉</span><strong>Gewinner: ${esc(nameOf(winner))} – keine Steine mehr!</strong></p>`;
+      else if(view.blocked) endHtml = '<p class="win-banner"><span aria-hidden="true">🧱</span><strong>Blockiert – es gewinnt, wer die wenigsten Augen auf der Hand hat.</strong></p>';
+    }
+    const lobbyNote = game.status === 'lobby'
+      ? '<p class="panel-note">🁢 Domino für 2–4 Spieler. Stein an ein offenes Ende legen, sonst ziehen oder aussetzen. Nur Host und Gäste spielen, keine Bots.</p>' : '';
+    return lobbyNote + endHtml
+      + `<div class="card-table domino-table" aria-label="Domino Tisch">
+          ${othersHtml ? `<div class="domino-opponents">${othersHtml}</div>` : ''}
+          <div class="domino-center">${boneyard}
+            <div class="domino-chain" aria-label="Gelegte Domino-Kette">${chainHtml}</div>
+          </div>
+          ${chips ? `<div class="domino-chips">${chips}</div>` : ''}
+          ${lastText ? `<p class="domino-last-move" aria-live="polite">${lastText}</p>` : ''}
+        </div>`
+      + sidePicker + handHtml + moveButtons
+      + (active && game.is_player && !myTurn ? '<p class="panel-note">⏳ Warte auf deinen Zug – du siehst jeden gelegten und gezogenen Stein hier am Tisch.</p>' : '');
+  }
   function renderGame(){
     renderCatalog();
     let game = state.room?.game;
@@ -3457,7 +3701,7 @@
       : v && typeof v === 'object'
         ? Object.fromEntries(Object.keys(v).sort().filter(k=>!volatileKeys.has(k)).map(k=>[k,stable(v[k])]))
         : v;
-    const sig = JSON.stringify(stable(game || null)) + '|' + isHost() + '|' + state.me?.user_id + '|' + state.selectedFrom + '|' + state.kniffelKept.map(x=>x ? '1' : '0').join('') + '|' + (state.mauWishCard || '');
+    const sig = JSON.stringify(stable(game || null)) + '|' + isHost() + '|' + state.me?.user_id + '|' + state.selectedFrom + '|' + state.kniffelKept.map(x=>x ? '1' : '0').join('') + '|' + (state.mauWishCard || '') + '|' + (state.dominoPick || '');
     if(sig === state.gameSig) return; // unveraendert: kein Neuzeichnen, kein Flackern
     state.gameSig = sig;
     els.activeGame.dataset.boardView = state.boardView.mode;
@@ -3513,7 +3757,7 @@
       // Alt-Spiel aus frueherer Version: nicht anzeigen/spielen,
       // Host kann es ehrlich schliessen, dann neu waehlen.
       els.activeGame.innerHTML = `<h3>Spiel wird neu gebaut</h3>
-        <p class="game-message">Im Live gibt es nur Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel und Mau-Mau.</p>
+        <p class="game-message">Im Live gibt es nur Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau und Domino.</p>
         <div class="game-players">${playersHtml}</div>
         <div class="game-actions">${isHost() ? gameButton('Altes Spiel schließen','finish') : ''}</div>`;
       $$('[data-game-action]',els.activeGame).forEach(b=>b.onclick=()=>{
@@ -3528,7 +3772,7 @@
       const turnPlayer = (game.players || []).find(p=>String(p.seat) === String(game.turn_seat));
       const mauPending = game.type === 'mau-mau' ? mauView(game).pending_draw : 0;
       body += game.your_turn
-        ? '<p class="turn-note is-mine">▶ Du bist dran' + (game.type === 'ludo' && game.phase === 'roll' ? ' – würfle selbst!' : game.type === 'vier-gewinnt' ? ' – Spalte antippen!' : game.type === 'tic-tac-toe' ? ' – freies Feld antippen!' : game.type === 'kniffel' ? (kniffelRollsLeft(game) > 0 ? ' – würfle selbst (bis 3-mal), dann Kategorie wählen!' : ' – Kategorie wählen!') : game.type === 'mau-mau' ? (mauPending > 0 ? ' – ' + mauPending + ' Karten ziehen oder passende 7 legen!' : ' – leuchtende Karte legen oder ziehen!') : '') + '</p>'
+        ? '<p class="turn-note is-mine">▶ Du bist dran' + (game.type === 'ludo' && game.phase === 'roll' ? ' – würfle selbst!' : game.type === 'vier-gewinnt' ? ' – Spalte antippen!' : game.type === 'tic-tac-toe' ? ' – freies Feld antippen!' : game.type === 'kniffel' ? (kniffelRollsLeft(game) > 0 ? ' – würfle selbst (bis 3-mal), dann Kategorie wählen!' : ' – Kategorie wählen!') : game.type === 'mau-mau' ? (mauPending > 0 ? ' – ' + mauPending + ' Karten ziehen oder passende 7 legen!' : ' – leuchtende Karte legen oder ziehen!') : game.type === 'domino' ? ' – leuchtenden Stein an ein offenes Ende legen oder ziehen!' : '') + '</p>'
         : turnPlayer ? `<p class="turn-note">⏳ ${esc(nameOf(turnPlayer))} ist dran.</p>` : '';
     }
     if(game.type === 'vier-gewinnt') body += c4Html(game,changedCells);
@@ -3589,10 +3833,11 @@
           }).join('') + '</div>';
     }
     if(game.type === 'mau-mau') body += mauHtml(game);
+    if(game.type === 'domino') body += dominoHtml(game);
 
     const actions = [];
     if(game.status === 'lobby'){
-      const meta = ['ludo','kniffel','mau-mau'].includes(game.type) ? {min:2,max:4} : ['vier-gewinnt','tic-tac-toe'].includes(game.type) ? {min:2,max:2} : null;
+      const meta = ['ludo','kniffel','mau-mau','domino'].includes(game.type) ? {min:2,max:4} : ['vier-gewinnt','tic-tac-toe'].includes(game.type) ? {min:2,max:2} : null;
       const count = (game.players || []).length;
       if(!game.is_player && !isHost() && isPublisher()) actions.push(gameButton(game.is_invited ? 'Einladung annehmen' : 'Spiel beitreten','join',{},true));
       else if(!game.is_player && !isHost()) body += '<p class="panel-note">Zuschauer sehen zu. Tippe auf 🙋 Gast werden – als Gast kannst du mitspielen, wenn der Host dich annimmt.</p>';
@@ -3603,7 +3848,7 @@
     if(game.status === 'active' && game.is_player){
       const map = {
         ludo: game.your_turn && game.phase === 'roll' ? [['🎲 Selbst würfeln','roll']] : []
-        /* Vier gewinnt/Tic-Tac-Toe/Kniffel/Mau-Mau haben ihre
+        /* Vier gewinnt/Tic-Tac-Toe/Kniffel/Mau-Mau/Domino haben ihre
            eigenen Bedienelemente am Brett/Tisch. */
       };
       (map[game.type] || []).forEach(([label,action,extra])=>actions.push(
@@ -3647,12 +3892,12 @@
     // Zuschauer im laufenden Spiel: Steuerung sichtbar, aber ehrlich
     // deaktiviert statt Fehler nach jedem Tippen (Ton bleibt an).
     if(game.status === 'active' && !game.is_player)
-      $$('[data-game-action],[data-board],[data-c4-column],[data-ttt-cell],[data-kniffel-keep],[data-mau]',els.activeGame)
+      $$('[data-game-action],[data-board],[data-c4-column],[data-ttt-cell],[data-kniffel-keep],[data-mau],[data-domino]',els.activeGame)
         .forEach(b=>{ b.disabled = true; });
     // Jeder wuerfelt/zieht nur selbst am eigenen Zug: fremder Zug =
     // Steuerung ehrlich aus (Gegnerzug laeuft sichtbar animiert).
     if(game.status === 'active' && game.is_player && TURN_GAMES.includes(game.type) && !game.your_turn)
-      $$('[data-game-action],[data-board],[data-c4-column],[data-ttt-cell],[data-kniffel-keep],[data-mau]',els.activeGame)
+      $$('[data-game-action],[data-board],[data-c4-column],[data-ttt-cell],[data-kniffel-keep],[data-mau],[data-domino]',els.activeGame)
         .forEach(b=>{ if(!['leave','finish','end'].includes(b.dataset.gameAction)) b.disabled = true; });
     $$('[data-board-view]',els.activeGame).forEach(b=>b.onclick=()=>{
       /* Ansicht-Wechsel ohne Neuzeichnen: nur CSS-Variablen/Klassen,
@@ -3744,6 +3989,43 @@
       const action = b.dataset.mauMove;
       if(action !== 'draw_card' && action !== 'pass') return;
       state.mauWishCard = null;
+      gameAction('move',{action});
+    });
+    $$('[data-domino-tile]',els.activeGame).forEach(b=>b.onclick=()=>{
+      if(b.disabled) return;
+      const view = dominoView(game), tile = parseDominoTile(b.dataset.dominoTile);
+      if(!game.is_player || !game.your_turn){ toast('Nur der Spieler am Zug legt einen Stein.'); return; }
+      if(!tile.valid || !dominoLegalKeys(view).has(tile.key)){
+        toast(view.chain.length
+          ? 'Dieser Stein passt nicht. Offen sind links die ' + view.left_end + ' und rechts die ' + view.right_end + ' – oder ziehe einen Stein.'
+          : 'Dieser Stein kann gerade nicht gelegt werden.');
+        return;
+      }
+      const sides = dominoSides(view,tile);
+      if(sides.length > 1 && view.left_end !== view.right_end){
+        /* Passt an beide Enden: erst antippen, dann Seite waehlen
+           (Picker ueber der Hand); erneutes Antippen bricht ab. */
+        state.dominoPick = state.dominoPick === tile.id ? null : tile.id;
+        state.gameSig = ''; renderGame(); return;
+      }
+      state.dominoPick = null;
+      const side = sides[0] || 'right';
+      gameAction('move',{action:'play_tile',tile:[tile.a,tile.b],tile_id:tile.id,side,end:side});
+    });
+    $$('[data-domino-side]',els.activeGame).forEach(b=>b.onclick=()=>{
+      const tile = parseDominoTile(state.dominoPick || ''), side = b.dataset.dominoSide;
+      if(b.disabled || !tile.valid || !['left','right'].includes(side)) return;
+      state.dominoPick = null;
+      gameAction('move',{action:'play_tile',tile:[tile.a,tile.b],tile_id:tile.id,side,end:side});
+    });
+    $$('[data-domino-cancel]',els.activeGame).forEach(b=>b.onclick=()=>{
+      state.dominoPick = null; state.gameSig = ''; renderGame();
+    });
+    $$('[data-domino-move]',els.activeGame).forEach(b=>b.onclick=()=>{
+      if(b.disabled) return;
+      const action = b.dataset.dominoMove;
+      if(action !== 'draw_tile' && action !== 'pass') return;
+      state.dominoPick = null;
       gameAction('move',{action});
     });
   }
@@ -4215,7 +4497,7 @@
   }
 
   bind(); loadLayoutPrefs(); renderGifts(); renderCatalog(); loadRooms();
-  window.FlivantoLive = {loadRooms,startLive,joinRoom,leaveRoom,enableMedia,retryMicrophone,retryCamera,flipCamera,fullMediaRestart,stopYoutubeInShell,state,faceFilters:faceCtrl,liveGameTypes:LIVE_GAME_TYPES,giftCount:gifts.length,tictactoe:{board:tttBoard,winLine:tttWinLine,legalCells:tttLegalCells},kniffel:{diceOf:kniffelDiceOf,rollsLeft:kniffelRollsLeft},maumau:{parseCard:parseMauCard,view:mauView,html:mauHtml,cardLabel:mauCardLabel},playerColor,dieHtml,playerDiceHtml,observeDice};
+  window.FlivantoLive = {loadRooms,startLive,joinRoom,leaveRoom,enableMedia,retryMicrophone,retryCamera,flipCamera,fullMediaRestart,stopYoutubeInShell,state,faceFilters:faceCtrl,liveGameTypes:LIVE_GAME_TYPES,giftCount:gifts.length,tictactoe:{board:tttBoard,winLine:tttWinLine,legalCells:tttLegalCells},kniffel:{diceOf:kniffelDiceOf,rollsLeft:kniffelRollsLeft},maumau:{parseCard:parseMauCard,view:mauView,html:mauHtml,cardLabel:mauCardLabel},domino:{parseTile:parseDominoTile,view:dominoView,html:dominoHtml,tileLabel:dominoTileLabel,sides:dominoSides},playerColor,dieHtml,playerDiceHtml,observeDice};
 })();
 
 /* Snapshot 37: Logo fuehrt ueber die Shell nach Home, nicht Shell in Shell. */

@@ -1137,3 +1137,73 @@ button.mau-draw-pile:not(:disabled):hover .mau-back-card,button.mau-draw-pile:no
   .mau-hand .mau-hand-card.is-drawn,.mau-wish,.mau-chip.is-pending{animation:none!important}
   .mau-hand .mau-hand-card,.mau-back-card,.mau-wish-btn{transition:none}
 }
+
+/* Snapshot 60 (KI2, 1411-1420): Domino im Live – Tisch mit Kette,
+   offene Enden, Stapel, eigene Hand, Seiten-Wahl, Animationen.
+   Ueberschreibt die alten .domino-chain/.domino-tile-Regeln oben. */
+.game-card-domino{width:100%;min-height:118px}
+.game-card-domino .icon{font-size:38px}
+.game-card-domino strong{font-size:20px}
+.domino-table{display:grid;justify-items:center;gap:14px}
+.domino-opponents{display:flex;flex-wrap:wrap;justify-content:center;gap:12px 22px;width:100%}
+.domino-opponent{display:grid;justify-items:center;gap:5px;padding:8px 12px;border-radius:16px;border:2px solid transparent;color:#dcfce7}
+.domino-opponent.is-turn{border-color:#4ade80;background:rgba(74,222,128,.14);box-shadow:0 0 16px rgba(74,222,128,.45)}
+.domino-opponent.just-moved{animation:mauOpponentPulse .7s ease}
+.domino-opponent small{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:900}
+.domino-backs{position:relative;display:block;width:92px;height:44px}
+.domino-backs i{position:absolute;left:calc(var(--i) * 10px);top:6px;width:30px;height:36px;border-radius:6px;border:2px solid #fff;background:repeating-linear-gradient(45deg,#0f766e 0 6px,#134e4a 6px 12px);box-shadow:0 6px 10px rgba(0,0,0,.4);transform:rotate(calc((var(--i) - 3) * 4deg));transform-origin:50% 110%}
+.domino-center{display:flex;align-items:center;justify-content:center;gap:18px;flex-wrap:wrap;width:100%}
+.domino-pile{display:grid;justify-items:center;gap:7px;color:#dcfce7;font-size:12px;font-weight:900;background:none;border:0;padding:0;cursor:pointer}
+.domino-pile small{font-size:12px}
+.domino-pile:disabled{cursor:not-allowed;opacity:.75}
+.domino-back{display:grid;place-items:center;width:56px;height:84px;border-radius:10px;border:3px solid #fff;background:repeating-linear-gradient(45deg,#0f766e 0 8px,#134e4a 8px 16px);box-shadow:5px 5px 0 rgba(0,0,0,.35),0 10px 16px rgba(0,0,0,.45);font-size:30px;transition:transform .2s ease}
+.domino-pile:not(:disabled) .domino-back{outline:3px solid #4ade80;box-shadow:0 0 18px rgba(74,222,128,.65),5px 5px 0 rgba(0,0,0,.35)}
+.domino-pile:not(:disabled):hover .domino-back,.domino-pile:not(:disabled):focus-visible .domino-back{transform:translateY(-6px) rotate(-3deg)}
+.domino-pile.just-drawn .domino-back{animation:mauDrawPile .6s ease}
+.domino-chain{display:flex;gap:5px;flex-wrap:wrap;justify-content:center;align-items:center;margin:0;max-width:100%}
+.domino-empty{color:#dcfce7;font-weight:900;text-align:center;padding:14px;border:2px dashed rgba(255,255,255,.45);border-radius:14px}
+.domino-tile{display:inline-block;min-width:0;min-height:0;padding:3px;border-radius:10px;background:linear-gradient(155deg,#fff,#d6d3d1);color:#111;box-shadow:0 7px 12px rgba(0,0,0,.42);animation:none}
+.domino-tile.is-double{transform:rotate(0deg)}
+.domino-tile.is-played{animation:dominoPlay .55s cubic-bezier(.2,.8,.3,1)}
+@keyframes dominoPlay{0%{transform:translateY(-40px) rotate(10deg) scale(1.2);opacity:.35}60%{transform:translateY(4px) rotate(-3deg) scale(.97)}100%{transform:none}}
+.domino-face{display:inline-flex;align-items:center;gap:3px}
+.domino-face.is-double{flex-direction:column}
+.domino-half{display:grid;grid-template-columns:repeat(3,7px);grid-template-rows:repeat(3,7px);gap:1px;padding:3px}
+.domino-half i{border-radius:50%}
+.domino-half i.pip{background:radial-gradient(circle at 38% 32%,#57534e,#111 72%);box-shadow:inset 0 1px 2px #000}
+.domino-half.domino-num{display:grid;place-items:center;width:27px;height:27px;font-size:16px;font-weight:1000}
+.domino-divider{width:2px;align-self:stretch;background:rgba(0,0,0,.35);border-radius:2px}
+.domino-face.is-double .domino-divider{width:auto;height:2px}
+.domino-chips{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
+.domino-chip{padding:6px 12px;border-radius:999px;background:rgba(255,255,255,.14);color:#fff;font-size:13px;font-weight:1000}
+.domino-chip.is-blocked{background:rgba(239,68,68,.85);animation:targetPulse 1.2s ease-in-out infinite}
+.domino-chip.is-ended{background:rgba(251,191,36,.85);color:#111}
+.domino-last-move{margin:0;color:#dcfce7;font-weight:900;text-align:center}
+.domino-hand-title{margin:14px 0 0}
+.domino-hand .domino-hand-tile{display:grid;justify-items:center;gap:4px;padding:7px 6px;border-radius:12px;border:1px solid rgba(0,0,0,.28);background:linear-gradient(155deg,#fff,#e7e5e4);color:#111;box-shadow:0 9px 15px rgba(0,0,0,.45);cursor:pointer;margin-inline:-3px;transform:rotate(var(--fan,0deg));transform-origin:50% 115%;transition:transform .22s ease,box-shadow .22s ease}
+.domino-hand .domino-hand-tile small{font-size:11px;font-weight:1000;color:#44403c}
+.domino-hand .domino-hand-tile .domino-half{grid-template-columns:repeat(3,8px);grid-template-rows:repeat(3,8px)}
+.domino-hand .domino-hand-tile.is-legal{outline:3px solid #4ade80;box-shadow:0 0 16px rgba(74,222,128,.7),0 10px 16px rgba(0,0,0,.45);transform:rotate(var(--fan,0deg)) translateY(-10px)}
+.domino-hand .domino-hand-tile.is-legal:hover,.domino-hand .domino-hand-tile.is-legal:focus-visible{transform:rotate(0deg) translateY(-20px) scale(1.08);z-index:4}
+.domino-hand .domino-hand-tile.is-illegal{opacity:.52;filter:saturate(.55)}
+.domino-hand .domino-hand-tile.is-side-pick{outline:4px solid #f472b6;box-shadow:0 0 22px rgba(244,114,182,.85);transform:rotate(0deg) translateY(-20px) scale(1.1);z-index:5}
+.domino-hand .domino-hand-tile.is-drawn{animation:mauCardDrawn .65s cubic-bezier(.2,.8,.3,1)}
+.domino-hand .domino-hand-tile:disabled{opacity:.6;cursor:not-allowed}
+.domino-side{margin:14px 0 4px;padding:14px;border-radius:18px;border:2px solid #f472b6;background:rgba(219,39,119,.14);box-shadow:0 0 18px rgba(244,114,182,.4);animation:winPop .45s ease}
+.domino-side-btns{display:flex;flex-wrap:wrap;gap:10px;margin-top:10px}
+.domino-side-btn{display:grid;justify-items:center;gap:2px;min-width:96px;padding:10px 14px;border-radius:14px;border:1px solid rgba(0,0,0,.25);background:linear-gradient(155deg,#fff,#e7e5e4);color:#111;font-size:17px;font-weight:1000;cursor:pointer;transition:transform .18s ease}
+.domino-side-btn small{font-size:12px}
+.domino-side-btn:hover,.domino-side-btn:focus-visible{transform:translateY(-4px) scale(1.06);outline:3px solid #4ade80}
+.domino-side-cancel{align-self:center;padding:10px 14px;border-radius:999px;border:1px solid var(--line);background:rgba(255,255,255,.08);color:#fff;font-weight:900;cursor:pointer}
+.domino-actions{justify-content:center}
+@media (max-width:430px){
+  .domino-half{grid-template-columns:repeat(3,6px);grid-template-rows:repeat(3,6px)}
+  .domino-hand .domino-hand-tile .domino-half{grid-template-columns:repeat(3,7px);grid-template-rows:repeat(3,7px)}
+  .domino-back{width:48px;height:72px}
+  .domino-center{gap:12px}
+}
+@media (prefers-reduced-motion:reduce){
+  .domino-opponent.just-moved,.domino-pile.just-drawn .domino-back,.domino-tile.is-played,
+  .domino-hand .domino-hand-tile.is-drawn,.domino-side,.domino-chip.is-blocked{animation:none!important}
+  .domino-hand .domino-hand-tile,.domino-back,.domino-side-btn{transition:none}
+}
