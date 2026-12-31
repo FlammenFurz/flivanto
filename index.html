@@ -191,7 +191,7 @@ nav button{min-height:52px}
 </div></div>
 <main id="app">
  <header id="topbar"><button class="ghost" id="menuBtn" aria-label="Menü öffnen">☰ Menü</button><div class="brand">🔥 Fli<b>vanto</b></div><button class="ghost" id="walletBtn">🪙 Wallet</button></header>
- <iframe id="frame" title="Flivanto" allow="camera;microphone;display-capture;autoplay"></iframe>
+ <iframe id="frame" title="Flivanto" allow="camera;microphone;display-capture;autoplay;fullscreen"></iframe>
  <nav id="nav" aria-label="Hauptnavigation">
   <button type="button" data-nav="home" data-src="feed/index.html" class="on" aria-label="Home" aria-current="page"><span class="ico" aria-hidden="true">🏠</span><span class="lbl">Home</span></button>
   <button type="button" data-nav="live" data-src="live/index.html" aria-label="Live"><span class="ico" aria-hidden="true">🔴</span><span class="lbl">Live</span></button>
@@ -202,18 +202,17 @@ nav button{min-height:52px}
 </main>
 <div id="drawer" role="dialog" aria-label="Gesamtmenü"><div class="panel">
 <h2>🔥 Flivanto Menü</h2>
+<!-- Snapshot 32 (KI1): Menue aufgeraeumt – jedes Ziel nur einmal,
+     keine Videos/Upload/Entwuerfe in der Navigation. -->
 <h3>Hauptbereiche</h3><div class="grid">
-<button data-go="feed/index.html">🏠 Home</button><button data-go="create/index.html#youtube">▶️ YouTube</button></div>
-<h3>Live &amp; Spiele</h3><div class="grid">
-<button data-go="live/index.html#live">🔴 Live</button><button data-go="live/index.html#games">🎮 Spiele</button>
-<button data-go="live/index.html#videochat">🎥 Videochat</button><button data-go="live/index.html#live">🎁 Geschenke im Live</button></div>
-<h3>YouTube &amp; Kamera</h3><div class="grid">
-<button data-go="create/index.html#youtube">▶️ YouTube</button><button data-go="create/index.html#camera">📷 Kamera &amp; Filter</button>
-<button data-go="create/index.html#drafts">▦ Entwürfe</button></div>
+<button data-go="feed/index.html">🏠 Home</button><button data-go="live/index.html#live">🔴 Live</button>
+<button data-go="create/index.html#youtube">▶️ YouTube</button><button data-go="chat/index.html">💬 Chaträume</button></div>
+<h3>Mehr</h3><div class="grid">
+<button data-go="live/index.html#games">🎮 Spiele</button><button data-go="live/index.html#videochat">🎥 Videochat</button>
+<button data-go="create/index.html#camera">📷 Kamera &amp; Filter</button></div>
 <h3>Leute</h3><div class="grid">
-<button data-go="profile/index.html#friends">👥 Freunde</button><button data-go="profile/index.html#inbox">📥 Posteingang</button>
-<button data-go="profile/index.html#dating">💘 Dating</button><button data-go="chat/index.html">💬 Chaträume</button>
-<button data-go="profile/index.html#profile">👤 Profil</button></div>
+<button data-go="profile/index.html?view=profile">👤 Profil</button><button data-go="profile/index.html?view=friends">👥 Freunde</button>
+<button data-go="profile/index.html?view=inbox">📥 Posteingang</button><button data-go="profile/index.html?view=dating">💘 Dating</button></div>
 <h3>Konto</h3><div class="grid">
 <button id="mWallet">🪙 Wallet</button><button id="mMod">⚠️ Konto-Status</button><button id="mAdminMod" hidden>🛡️ Verwarnungen (Admin)</button><button id="mSettings">⚙️ Einstellungen</button>
 <button id="mUpdate">🔄 Update prüfen</button><button id="mLogout">🚪 Abmelden</button></div>
@@ -222,7 +221,7 @@ nav button{min-height:52px}
 <div id="sheet" role="dialog"><div class="card"><h2 id="sheetTitle"></h2><div id="sheetBody"></div>
 <div class="actions"><button class="primary" id="sheetClose">Schließen</button></div></div></div>
 <script>
-const VERSION='2026.12.31-27';
+const VERSION='2026.12.31-28';
 const $=s=>document.querySelector(s);
 async function api(path,body){
  const r=await fetch(path,{method:body?'POST':'GET',credentials:'same-origin',
@@ -329,7 +328,7 @@ $('#mSettings').onclick=()=>{$('#drawer').classList.remove('on');
  <div class="row"><span>Selbst-Update</span><b>beim Start aktiv</b></div>
  <p style="opacity:.8">Profil, Stadt-Anzeige und Dating stellst du im Profil ein.</p>
  <div class="actions"><button class="ghost" id="sProfile">👤 Zum Profil</button></div>`);
- $('#sProfile').onclick=()=>{$('#sheet').classList.remove('on');go('profile/index.html#profile')}};
+ $('#sProfile').onclick=()=>{$('#sheet').classList.remove('on');go('profile/index.html?view=profile')}};
 async function openMod(admin){
  sheet(admin?'🛡️ Verwarnungen':'⚠️ Konto-Status','<p>Lädt …</p>');
  try{const d=await api(admin?'/api/admin/moderation':'/api/me/moderation');
