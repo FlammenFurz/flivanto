@@ -1,4 +1,8 @@
-/* Flivanto Snapshot 74 / KI6 (2851–2860) – Chaträume/Freunde/
+/* Flivanto Snapshot 75 / KI6 (2951–2960) – Chaträume/Freunde/
+   Dating/Postfach: Einlade-Suche nutzt Server-truncated statt
+   10er-Raterei, ehrliche Toasts fuer erneuerte Einladung,
+   Sichtbarkeit ohne Wechsel und schon geloeschte Nachricht.
+   Vorher Snapshot 74 / KI6 (2851–2860) – Chaträume/Freunde/
    Dating/Postfach: Kappung überall aus Server-Flags
    (truncated/has_more) statt Längen-Raterei (Manage-Einladungen/
    -Anfragen, Bannliste, Admin-Meldungen, Postfach-Badge in
@@ -3390,7 +3394,10 @@
         else state.room.is_private = visibility === 'private';
         updateRoomMeta();
       }
-      toast(visibility === 'private' ? 'Raum ist jetzt privat. 🔒' : 'Raum ist jetzt öffentlich. 🌍');
+      /* Snapshot 75 (2957): ohne Wechsel ehrlich sagen. */
+      toast(data && data.changed === false
+        ? (visibility === 'private' ? 'Raum war schon privat. 🔒' : 'Raum war schon öffentlich. 🌍')
+        : visibility === 'private' ? 'Raum ist jetzt privat. 🔒' : 'Raum ist jetzt öffentlich. 🌍');
       loadRooms();
     });
   }
@@ -3398,14 +3405,16 @@
     var roomId = state.room.id;
     return api('/chat-rooms/' + encodeURIComponent(roomId) +
       '/messages/' + encodeURIComponent(ctx.messageId), { method: 'DELETE' })
-      .then(function () {
+      .then(function (data) {
         if (!state.room || String(state.room.id) !== String(roomId)) return;
         state.messages = state.messages.map(function (m) {
           return String(m.id) === String(ctx.messageId)
             ? Object.assign({}, m, { deleted: true, body: '', image: null }) : m;
         });
         renderMessages(false);
-        toast('Nachricht gelöscht.');
+        /* Snapshot 75 (2958): schon geloescht ehrlich melden. */
+        toast(data && data.already_deleted
+          ? 'Nachricht war schon gelöscht.' : 'Nachricht gelöscht.');
       });
   }
   function setModerator(ctx, makeMod) {
@@ -3712,9 +3721,12 @@
           box.appendChild(el('p', 'flvc-note', 'Keine Person gefunden. Die Suche findet nur den Anfang von Name oder Benutzername – prüfe die Schreibweise.'));
           return;
         }
-        /* Kappung an Rohzeilen messen: Dedupe/ich-selbst macht die
-           sichtbare Liste kleiner, weitere Treffer fehlen trotzdem. */
-        if (Array.isArray(data.users) && data.users.length >= 10) {
+        /* Snapshot 75 (2952): Kappung aus dem Server-Flag statt
+           10er-Raterei (genau 10 Treffer sind komplett); Fallback
+           auf die alte Heuristik fuer Alt-Antworten ohne Flag. */
+        if (typeof data.truncated === 'boolean'
+            ? data.truncated
+            : Array.isArray(data.users) && data.users.length >= 10) {
           box.appendChild(el('p', 'flvc-note',
             'Zeigt höchstens die ersten 10 Treffer – Suche verfeinern für mehr.'));
         }
@@ -3751,7 +3763,9 @@
                       method: 'POST', body: { user_id: person.user_id }
                     }).then(function (res) {
                       state.invitedLocal[roomId + ':' + person.user_id] = true;
-                      toast(res && res.duplicate
+                      toast(res && res.refreshed
+                        ? 'Einladung an „' + nameOf(person) + '“ erneuert.'
+                        : res && res.duplicate
                         ? '„' + nameOf(person) + '“ ist bereits eingeladen.'
                         : 'Einladung an „' + nameOf(person) + '“ gesendet.');
                       loadManageLists();
