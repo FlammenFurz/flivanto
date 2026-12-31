@@ -240,6 +240,8 @@ body.immersive-live #ytMini{display:none!important}
 #ytMini #ytMiniTitle{font-size:14px;font-weight:700;text-align:left;
  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 #ytMini #ytMiniToggle{background:linear-gradient(90deg,#ff2e88,#7b2bff)}
+/* Snapshot 51 (KI6): pausiert = rotes Play-Zeichen wie ueberall. */
+#ytMini #ytMiniToggle[aria-pressed="false"]{background:#ff0033}
 #ytMini.big{grid-template-columns:minmax(0,1fr) 48px 48px;padding:0 6px 2px}
 #ytMini.big .ytMiniVideo{grid-column:1/-1;width:100%;
  height:min(56.25vw,42dvh);border-radius:0}
@@ -339,7 +341,7 @@ body.immersive-live #ytMini{display:none!important}
 <div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" aria-hidden="true"><div class="card"><h2 id="sheetTitle"></h2><div id="sheetBody"></div>
 <div class="actions"><button type="button" class="primary" id="sheetClose">Schließen</button></div></div></div>
 <script>
-const VERSION='2026.12.31-46';
+const VERSION='2026.12.31-47';
 const $=s=>document.querySelector(s);
 async function api(path,body){
  // Snapshot 47 (151): nie endlos haengen (Formular bliebe fuer immer
@@ -468,7 +470,20 @@ addEventListener('message',e=>{
  // nur bei ausdruecklichem Stopp/gesperrtem Video, NICHT beim
  // Reiter-/Ansichtswechsel (sonst stirbt der Mini-Player).
  if(e.data&&e.data.type==='flivanto:yt-play'){if(ytMiniPlay(e.data.videoId,e.data.title,e.data.start))ytMiniNotify({type:'flivanto:yt-pause',videoId:e.data.videoId});return}
- if(e.data==='flivanto:yt-stop'||(e.data&&e.data.type==='flivanto:yt-stop')){ytMiniStop('create');return}
+ // Snapshot 51 (KI6): YT-Seite fragt nach Rueckkehr in den Reiter
+ // den echten Mini-Zustand ab (Stopp-Knopf/Hinweis stimmen dann).
+ if(e.data&&e.data.type==='flivanto:yt-query'){
+  if(ytMiniState.frame&&ytMiniState.videoId)
+   ytMiniNotify({type:'flivanto:yt-state',videoId:ytMiniState.videoId,
+    playing:ytMiniState.playing,ended:ytMiniState.ended});
+  else ytMiniNotify({type:'flivanto:yt-stopped',reason:'none',videoId:null});
+  return}
+ if(e.data==='flivanto:yt-stop'||(e.data&&e.data.type==='flivanto:yt-stop')){
+  // Veralteter Stopp fuer ein frueheres Video darf das inzwischen
+  // laufende neue Lied nicht killen; ohne ID (Live) stoppt immer.
+  const stopId=e.data&&e.data.videoId;
+  if(stopId&&ytMiniState.videoId&&stopId!==ytMiniState.videoId)return;
+  ytMiniStop('create');return}
  if(e.data==='flivanto:open-live')go('live/index.html#live');
  if(e.data==='flivanto:open-games')go('games/index.html');
  const view=e.data&&e.data.type==='flivanto:open-profile'?e.data.view:null;
@@ -688,7 +703,10 @@ function ytMiniPlay(videoId,title,start){
  box.hidden=false;
  if(ytMiniState.videoId===id&&ytMiniState.frame){
   // Gleiches Lied: iframe NICHT neu laden, nur weiter abspielen.
-  if(ytMiniState.ended){ytMiniCommand('seekTo',[0,true]);ytMiniState.ended=false}
+  // Nach Ende an die (ggf. neue) Startzeit, sonst Position halten.
+  if(ytMiniState.ended){const s=Math.floor(Number(start));
+   ytMiniCommand('seekTo',[Number.isFinite(s)&&s>0&&s<=86400?s:0,true]);
+   ytMiniState.ended=false}
   ytMiniCommand('playVideo');ytMiniState.playing=true;ytMiniSyncBtn();
   return true}
  const sec=Math.floor(Number(start));
@@ -872,6 +890,10 @@ async function checkUpdate(){
 // Snapshot 41: News-Feed mit echten Updates, neueste zuerst.
 // Snapshot 45: Aufgaben 51-100, fuenf KIs.
 const NEWS=[
+ {date:'31.12.2026',version:'2026.12.31-47',title:'Aufgaben 501–600, Spiele-Räume mit Engine',
+  removed:['Toter Bereit-Knopf im Spiele-Raum','Geschenk-Karten ohne Live scheinbar aktiv','Falsche exakte Badges bei gekappten Listen','Doppelte Spiel-Logik – eine Engine für Live und Spiele-Räume'],
+  added:['Spiele ohne Stream jetzt mit Spielzügen: alle 57 Spiele im Raum, Punkte, Runden und Gewinner vom Server','Öffentliche Spiele-Räume, Sichtbarkeit und Spielerplätze beim Erstellen, Bots im Warteraum einstellen','Bot Tim, Bot Lisa usw. ziehen selbst mit, Stärke Standard normal, Bot-Platz mit Punkten übernehmen','Kommentare-Zahl im Profil, mehr Buchungs-Arten im Filter, Einspruch ablehnen für Admins'],
+  fixed:['Home: Doppel-Tipp, Offline und abgelaufene Sitzung ehrlich','Live: YouTube stoppt sofort beim Beitreten, Zuschauer-Kamera aus, Geschenke nur im Live','YouTube-Mini-Player: Rückkehr und Pause ehrlich, Merkliste voll wird gesagt, rotes Play-Zeichen','Chat/Dating/Postfach: keine übersprungenen Nachrichten, Badges ehrlich mit + oder ?','Profil/Wallet/Shop: Mindeststand geschützt, Shop-Knöpfe und Guthaben aktuell, Ladefehler statt leer','Moderation: Stern-Zensur und Direkt-API-Lücken geschlossen, Haupt-Admin wird nie gesperrt','Spiele: unbekanntes Spiel und falsche Spielerzahl werden ehrlich abgelehnt']},
  {date:'31.12.2026',version:'2026.12.31-46',title:'Aufgaben 401–500, Spiele ohne Stream',
   removed:['Umrandungs-Ring am ausgewählten Registrierung/Anmeldung-Knopf','Doppelter Ton und Neustart bei YouTube, falsche Stopps beim Reiterwechsel','Starke KI-Stufe – keine überstarke KI'],
   added:['Spiele ohne Stream: Raum erstellen, per Code beitreten, Warteraum, Zuschauer-Modus und Spiel-Chat','KI-Mitspieler als Füller: Bot Tim, Bot Lisa usw., klar als Bot erkennbar, Stärke Standard normal wie ein normaler Spieler','Echter Spieler kann den Platz eines Bots übernehmen, Spiel läuft weiter','News als Karten ohne Linien, Menü auch mit Admin-Knopf ordentlich'],
