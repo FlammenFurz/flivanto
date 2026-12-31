@@ -63,7 +63,7 @@ h1 .grad{background:linear-gradient(90deg,#ff2e88,#7b2bff,#22c8ff,#ff2e88);-webk
  .card:active,.card:hover{transform:none}
  .card .btn::after{display:none}
 }
-</style></head><body>
+</style><noscript><style>.js-anim .card{opacity:1}</style></noscript></head><body>
 <!-- Snapshot 39: Home-Karten animiert (einfliegen, Glow, Icons,
      Button-Licht), Hintergrund fest/static, Reduced Motion beachtet.
      Snapshot 32 (KI1): Home einfach – kein doppeltes Logo (steht oben in
@@ -129,11 +129,11 @@ function meta(id,text){const el=$(id);if(!el)return;
   }).catch(()=>{fail++;meta('liveMeta','Live-Stand gerade nicht ladbar')}),
   getJson('/api/youtube/saved').then(d=>{
    if(!Array.isArray(d.saved))throw new Error('YouTube-Antwort unvollständig');
-   meta('ytMeta',d.saved.length?d.saved.length+' Video(s) gemerkt':'Noch nichts gemerkt');ok++;
+   meta('ytMeta',d.saved.length?(d.saved.length===1?'1 Video gemerkt':d.saved.length+' Videos gemerkt'):'Noch nichts gemerkt');ok++;
   }).catch(()=>{fail++;meta('ytMeta','Gemerkt-Stand gerade nicht ladbar')}),
   getJson('/api/chat-rooms').then(d=>{
    if(!Array.isArray(d.rooms))throw new Error('Chat-Antwort unvollständig');
-   meta('chatMeta',d.rooms.length?d.rooms.length+' Raum/Räume offen':'Noch keine Räume – erstelle den ersten');ok++;
+   meta('chatMeta',d.rooms.length?(d.rooms.length===1?'1 Raum offen':d.rooms.length+' Räume offen'):'Noch keine Räume – erstelle den ersten');ok++;
   }).catch(()=>{fail++;meta('chatMeta','Chat-Stand gerade nicht ladbar')})];
  await Promise.all(jobs);
  $('homeStatus').textContent=!fail
@@ -149,9 +149,11 @@ function meta(id,text){const el=$(id);if(!el)return;
  const show=el=>el.classList.add('in');
  if(matchMedia('(prefers-reduced-motion: reduce)').matches||!('IntersectionObserver' in window)){
   cards.forEach(show);return}
- const io=new IntersectionObserver(es=>{es.forEach(e=>{
-  if(e.isIntersecting){show(e.target);io.unobserve(e.target)}})},{threshold:.12});
- cards.forEach(c=>io.observe(c));
+ try{
+  const io=new IntersectionObserver(es=>{es.forEach(e=>{
+   if(e.isIntersecting){show(e.target);io.unobserve(e.target)}})},{threshold:.12});
+  cards.forEach(c=>io.observe(c));
+ }catch(e){cards.forEach(show);return}
  setTimeout(()=>cards.forEach(show),2500);
 })();
 </script></body></html>
