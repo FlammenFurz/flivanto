@@ -1,4 +1,14 @@
-/* Flivanto Snapshot 60 / KI6 (1451–1460) – Chaträume + Freunde +
+/* Flivanto Snapshot 61 / KI6 (1551–1560) – Chaträume + Freunde +
+   Dating + Postfach. 1551/1552 Ältere-Nachrichten-Cursor rückt auch
+   über blockierte/leere Seiten vor (keine Endlosschleife), 1553
+   Raum-Badge bei Lesestand-Race ehrlich '?', 1554 Adresswörter
+   (Weg/Platz/Ring/Hauptstr) sind keine Stadt, 1555 Block/Entblocken
+   zieht Profil/Suchen/Zugang sofort nach, 1556 HEIC-Endungen im
+   Datei-Dialog, 1557 entferntes Profilbild bleibt entfernt,
+   1558 Match-Chat nur mit frischer Inbox-Zeile (Match+Person),
+   1559 Aktivitäten-gelesen sofort sichtbar 0, 1560 Folgen/Anfrage/
+   Block/Swipe teilen einen Personen-Busy-Schlüssel.
+   Vorher Snapshot 60 / KI6 (1451–1460) – Chaträume + Freunde +
    Dating + Postfach. 1451 keine widersprüchlichen Doppel-Aktionen
    (Annehmen+Ablehnen u. ä. teilen einen Busy-Schlüssel), 1452
    Freunde-Suche nach Folgen/Anfrage-Entscheid frisch, 1453
@@ -174,7 +184,12 @@
     blockedLocalNames: {}, unblockedLocal: {},
     /* Snapshot 60: offenes Profil (Block-Sync) + schon Eingeladene
        je Raum (Einlade-Suche darf keinen Doppel-Knopf zeigen). */
-    personProfileCurrent: null, invitedLocal: {}
+    personProfileCurrent: null, invitedLocal: {},
+    /* Snapshot 61: Älteste je geladene Nachrichten-ID (auch von
+       blockierten/leeren Seiten) als Cursor für „Ältere laden“ und
+       ehrlich unbekannte Raum-Badge nach Lesestand-Race. */
+    oldestFetchedId: null, matchOldestFetchedId: null,
+    roomsBadgeUnknown: false
   };
 
   /* ---------- kleine Helfer ---------- */
@@ -212,9 +227,14 @@
        keine Stadt („Hauptstraße Eisenach“, „Eisenach, Allee“ ohne
        Komma) und darf weder gezeigt werden noch als Dating-Gate
        zählen. Echte Städtenamen wie Stralsund/Straßburg bleiben. */
+    /* Snapshot 61: Auch Weg/Platz/Ring/Damm-Adressen und „Hauptstr“
+       ohne Punkt sind keine Stadt („Lindenweg Eisenach“,
+       „Marktplatz Eisenach“, „Am Markt“). Echte Namen wie Wegberg,
+       Ringsted oder Frankfurt (Oder) bleiben gültig. */
     var streetWord = city.toLowerCase().split(/[\s-]+/).some(function (w) {
-      return /(straße|strasse|str\.)$/.test(w) ||
-        ['allee', 'gasse', 'chaussee', 'promenade'].indexOf(w) !== -1;
+      return /(straße|strasse|str\.?|weg|platz|ring|damm)$/.test(w) ||
+        ['allee', 'gasse', 'chaussee', 'promenade', 'markt', 'graben',
+         'ufer'].indexOf(w) !== -1;
     });
     if (streetWord) return '';
     return city;
@@ -795,7 +815,11 @@
     }
     /* Echte Badge: ungelesene Nachrichten + offene Einladungen.
        Nicht aus Suchergebnissen rechnen (gefilterte Teilmenge). */
-    if (!state.query.trim() && !state.roomsError) {
+    if (state.roomsBadgeUnknown && !state.roomsError) {
+      /* Snapshot 61: Lesestand-Race – Summe ist unbekannt, kein
+         falsch exakter Stand aus der alten Raumliste. */
+      badgeUnknown('rooms');
+    } else if (!state.query.trim() && !state.roomsError) {
       var badgeSum = state.rooms.reduce(function (sum, r) {
         var u = count(r.unread_count);
         return sum + (r.joined && u != null && u > 0 ? u : 0) +
@@ -1036,6 +1060,7 @@
         state.roomsHasMore = raw.length >= 100 && state.roomsNoNewPages < 3;
         state.roomsLoaded = true;
         state.roomsError = false;
+        if (!append) state.roomsBadgeUnknown = false; /* frischer Stand */
         if (data.me && data.me.id != null) state.myId = data.me.id;
         rememberMe(data.me);
         state.canModerateGlobal = !!(data.me && data.me.can_moderate_global);
@@ -1147,6 +1172,7 @@
     state.room = null; state.me = null; state.members = [];
     state.messages = []; state.seenIds = {}; state.lastId = 0;
     state.hasMoreOlder = false; state.lastReadSent = 0;
+    state.oldestFetchedId = null;
     setView('rooms');
     els.jump.hidden = true;
     setStatus(els.chatStatus, '');
@@ -1170,6 +1196,7 @@
     state.me = null; state.members = []; state.messages = [];
     state.seenIds = {}; state.lastId = 0; state.nearBottom = true;
     state.hasMoreOlder = false; state.lastReadSent = 0;
+    state.oldestFetchedId = null;
     syncSendForm();
     els.roomName.textContent = str(room.name).trim() || 'Chatraum';
     els.roomMeta.textContent = str(room.description).trim();
@@ -1206,11 +1233,16 @@
 
   function normalizeMsg(m) {
     var sender = m.sender || {};
+    /* Snapshot 61: Explizites avatar_url:null im Sender heißt
+       „Profilbild entfernt“ – ein Altstand in m.avatar_url darf das
+       entfernte Bild nicht wieder zeigen. */
+    var avatarUrl = 'avatar_url' in sender ? sender.avatar_url
+      : m.avatar_url;
     return Object.assign({}, m, {
       user_id: sender.id != null ? sender.id : m.user_id,
       username: sender.username || m.username,
       display_name: sender.display_name || m.display_name,
-      avatar_url: sender.avatar_url || m.avatar_url,
+      avatar_url: avatarUrl || null,
       body: str(m.body)
     });
   }
@@ -1227,6 +1259,13 @@
     var blockedNow = blockedIdSet();
     list.forEach(function (raw) {
       if (!raw || raw.id == null) return;
+      /* Snapshot 61: Cursor auch über blockierte Nachrichten –
+         sonst lädt „Ältere“ dieselbe Seite endlos erneut. */
+      var rawIdn = num(raw.id);
+      if (rawIdn != null && (state.oldestFetchedId == null ||
+          rawIdn < state.oldestFetchedId)) {
+        state.oldestFetchedId = rawIdn;
+      }
       var m = normalizeMsg(raw);
       /* Block gilt auch gegen Polling: blockierte Absender nie wieder
          einpflegen (eigene Nachrichten bleiben). */
@@ -1248,6 +1287,10 @@
         if (!!old.deleted !== !!m.deleted || str(old.body) !== str(m.body) ||
             !!old.image !== !!m.image || !!old.moderated !== !!m.moderated ||
             str(old.display_name) !== str(m.display_name) ||
+            str(old.username) !== str(m.username) ||
+            str(old.created_at) !== str(m.created_at) ||
+            str(old.image && old.image.url) !==
+              str(m.image && m.image.url) ||
             str(old.avatar_url) !== str(m.avatar_url)) {
           Object.assign(old, m);
           changed = true;
@@ -1296,9 +1339,19 @@
     api('/chat-rooms/' + encodeURIComponent(readRoomId) + '/read', {
       method: 'POST', body: { last_read_message_id: readUpTo }
     }).then(function () {
-      /* Kamen inzwischen neue Nachrichten, ist Ungelesen unbekannt -
-         nicht falsch auf 0 setzen. */
-      if (state.lastId !== readUpTo) return;
+      /* Snapshot 61: Kamen inzwischen neue Nachrichten, ist die
+         Rest-Ungelesen-Zahl unbekannt – alte volle Zahl stehen zu
+         lassen wäre falsch exakt, 0 wäre gelogen. Ehrlich '?',
+         bis die Raumliste frisch geladen ist. */
+      if (state.lastId !== readUpTo) {
+        state.roomsBadgeUnknown = true;
+        state.rooms.forEach(function (r) {
+          if (String(r.id) === String(readRoomId)) r.unread_count = null;
+        });
+        badgeUnknown('rooms');
+        renderRooms();
+        return;
+      }
       var readRoomKnown = false;
       state.rooms.forEach(function (r) {
         if (String(r.id) === String(readRoomId)) {
@@ -1505,9 +1558,14 @@
       });
   }
   function loadOlder(btn) {
-    if (!state.room || !state.messages.length || state.busy['older']) return;
+    if (!state.room || state.busy['older']) return;
     var roomId = state.room.id;
-    var oldest = state.messages[0].id;
+    /* Snapshot 61: Cursor ist die älteste geladene ID (auch wenn
+       alle sichtbaren Nachrichten blockiert waren und die Liste
+       leer ist), nicht die älteste sichtbare. */
+    var oldest = state.oldestFetchedId != null ? state.oldestFetchedId
+      : state.messages.length ? state.messages[0].id : null;
+    if (oldest == null) return;
     withBusy('older', btn, 'Lädt …', function () {
       return api('/chat-rooms/' + encodeURIComponent(roomId) +
         '/messages?before_id=' + encodeURIComponent(oldest) + '&limit=100')
@@ -1519,7 +1577,10 @@
             var idn = num(m && m.id);
             return idn != null && idn < num(oldest);
           });
-          state.hasMoreOlder = !!data.has_more && progressed;
+          /* Leere Seite ohne Fortschritt: ehrlich Ende statt
+             Endlosschleife mit demselben Cursor. */
+          state.hasMoreOlder = !!data.has_more && progressed &&
+            olderList.length > 0;
           renderMessages('keep');
         });
     }).catch(function (e) { toast(e.message); });
@@ -1559,7 +1620,8 @@
     var prevCount = els.messages.querySelectorAll('.flvc-msg-row').length;
     var prevHeight = els.messages.scrollHeight, prevTop = els.messages.scrollTop;
     els.messages.replaceChildren();
-    if (state.hasMoreOlder && state.messages.length) {
+    if (state.hasMoreOlder &&
+        (state.messages.length || state.oldestFetchedId != null)) {
       var older = el('button', 'flvc-btn ghost flvc-older', 'Ältere Nachrichten laden');
       older.type = 'button';
       older.addEventListener('click', function () { loadOlder(older); });
@@ -1569,7 +1631,9 @@
     if (state.messages.length === 0) {
       var empty = el('div', 'flvc-chat-empty');
       empty.appendChild(el('span', 'big', '💬'));
-      empty.appendChild(el('div', null, 'Noch keine Nachrichten in diesem Raum. Schreib die erste!'));
+      empty.appendChild(el('div', null, state.hasMoreOlder
+        ? 'Hier sind gerade keine Nachrichten sichtbar (z. B. von blockierten Personen). Ältere kannst du oben laden.'
+        : 'Noch keine Nachrichten in diesem Raum. Schreib die erste!'));
       els.messages.appendChild(empty);
       return;
     }
@@ -2654,6 +2718,13 @@
       refreshPeopleSearch();
     else if (els.peopleResults) els.peopleResults.replaceChildren();
     refreshInviteSearch();
+    /* Snapshot 61: Offenes Profil sofort ohne Details, nicht erst
+       wenn der Badge-Lauf die Blockliste erfolgreich nachlädt. */
+    if (state.openSheet === 'person' && state.personProfileCurrent &&
+        String(personIdOf(state.personProfileCurrent)) === uid) {
+      renderPersonProfile(state.personProfileCurrent);
+    }
+    if (state.openSheet === 'manage') loadManageLists();
     if (state.room) { updateRoomMeta(); renderMembers(); renderMessages(false); }
     /* Snapshot 58: Raumliste sofort mitziehen (Ersteller-Chip und
        Beitritts-Knöpfe der blockierten Person verschwinden). */
@@ -2674,6 +2745,17 @@
     loadBadges();
   }
   function blockUser(ctx) {
+    /* Snapshot 61: Block teilt den Personen-Schlüssel mit
+       Folgen/Anfrage/Swipe – keine widersprüchlichen Doppel. */
+    if (state.busy['person-' + ctx.userId]) {
+      toast('Für diese Person läuft schon eine Aktion. Bitte kurz warten.');
+      return Promise.resolve();
+    }
+    return withBusy('person-' + ctx.userId, null, null, function () {
+      return blockUserInner(ctx);
+    });
+  }
+  function blockUserInner(ctx) {
     /* Snapshot 56: Block gilt überall – auch aus einem Raum heraus
        beendet er Match + Folgen (POST /block). Nur falls dieser Weg
        abgelehnt wird (z. B. Erwachsenen-Prüfung), greift der reine
@@ -3472,7 +3554,7 @@
   /* Entblocken an einer Stelle (Freunde-Liste, Personen-Menü/-Profil):
      lokaler Stand + Badges + sichtbare Listen ehrlich nachziehen. */
   function unblockPerson(userId, name, btn, after) {
-    return withBusy('unblock-' + userId, btn, '…', function () {
+    return withBusy('person-' + userId, btn, '…', function () {
       return api('/chat-rooms/blocks/' + encodeURIComponent(userId),
         { method: 'DELETE' }).then(function (data) {
           delete state.blockedIdsLocal[String(userId)];
@@ -3508,12 +3590,33 @@
           }
           if (state.query.trim()) state.roomsBadgeSum = null;
           loadRooms();
+          /* Snapshot 61: Sichtbare Suchen/Zugang/Profil sofort
+             nachziehen – kein veraltetes „Blockiert“ stehen lassen. */
+          refreshPeopleSearch(); refreshInviteSearch();
+          if (state.openSheet === 'manage') loadManageLists();
+          if (state.openSheet === 'members') renderMembers();
+          if (state.openSheet === 'person' &&
+              state.personProfileCurrent &&
+              String(personIdOf(state.personProfileCurrent)) ===
+                String(userId)) {
+            renderPersonProfile(state.personProfileCurrent,
+              'Entblockt – Profil-Details werden beim erneuten Öffnen frisch geladen.');
+          }
           /* Aktivitäten der Person können wieder zählen. */
           loadBadges();
         });
     }).catch(function (e) { toast(e.message); });
   }
   function blockPerson(ctx) {
+    if (state.busy['person-' + ctx.userId]) {
+      toast('Für diese Person läuft schon eine Aktion. Bitte kurz warten.');
+      return Promise.resolve();
+    }
+    return withBusy('person-' + ctx.userId, null, null, function () {
+      return blockPersonInner(ctx);
+    });
+  }
+  function blockPersonInner(ctx) {
     return api('/block', { method: 'POST', body: { target_user_id: ctx.userId } })
       .then(function () {
         toast('„' + ctx.name + '“ wurde blockiert.');
@@ -3533,7 +3636,7 @@
       toast('Diese Person ist blockiert. Entblocken geht bei Freunde → Blockiert.');
       return Promise.resolve();
     }
-    return withBusy('follow-' + userId, btn, '…', function () {
+    return withBusy('person-' + userId, btn, '…', function () {
       return api('/follow', { method: 'POST',
         body: { following_id: userId, action: action } }).then(function (data) {
           if (after) after(data);
@@ -3704,7 +3807,7 @@
     });
   }
   function decideFollowRequest(person, action, btn, after) {
-    withBusy('freq-' + person.user_id, btn, '…', function () {
+    withBusy('person-' + person.user_id, btn, '…', function () {
       return api('/follow-requests', { method: 'POST',
         body: { user_id: person.user_id, action: action } }).then(function () {
           toast(action === 'accept'
@@ -4399,7 +4502,7 @@
       toast('Dating ist nicht aktiv (Profil + Stadt nötig). Es wurde nichts gesendet.');
       renderDating(); return;
     }
-    withBusy('swipe-' + card.id, btn, '…', function () {
+    withBusy('person-' + card.id, btn, '…', function () {
       return api('/dating/swipe', { method: 'POST', body: {
         to_user_id: card.id, liked: liked, super_like: superLike
       } }).then(function (data) {
@@ -5069,6 +5172,14 @@
               /* Server hat bestaetigt: Badge sofort ehrlich auf 0,
                  auch wenn das Neuladen danach fehlschlaegt. */
               state.activityUnread = 0; state.activityBadgePlus = false;
+              /* Snapshot 61: Sichtbarer Zähler + Neu-Markierung
+                 sofort auf demselben Stand wie die Badge, nicht
+                 erst nach erfolgreichem Neuladen. */
+              if (state.activity) {
+                state.activity.unread = 0;
+                state.activity.readAt = new Date().toISOString();
+                renderActivity();
+              }
               updateInboxBadge();
               toast('Aktivitäten als gelesen markiert.'); loadActivity();
             });
@@ -5130,13 +5241,21 @@
       toast('Diese Person ist blockiert. Der Match-Chat ist geschlossen.');
       loadInbox(); return;
     }
-    var stillMatched = Array.isArray(state.inbox) && state.inbox.some(function (c) {
-      return String(c.match_id) === String(conv.match_id);
-    });
-    if (!stillMatched) {
+    /* Snapshot 61: Frische Inbox-Zeile mit Match UND Person muss
+       stimmen – eine Alt-Zeile mit gleicher Match-ID, aber anderer
+       Person darf keinen Chat öffnen. Genutzt wird die frische
+       Zeile (echter Ungelesen-/Profilstand), nicht die alte. */
+    var freshConv = Array.isArray(state.inbox) ? state.inbox.filter(
+      function (c) {
+        return String(c.match_id) === String(conv.match_id) &&
+          c.user && conv.user &&
+          String(c.user.id) === String(conv.user.id);
+      })[0] : null;
+    if (!freshConv) {
       toast('Dieser Match-Chat ist nicht mehr verfügbar.');
       loadInbox(); return;
     }
+    conv = freshConv;
     if (state.matchDraftId == null ||
         String(state.matchDraftId) !== String(conv.match_id)) {
       els.matchInput.value = '';
@@ -5146,6 +5265,7 @@
     state.matchReadSentId = 0;
     state.match = conv;
     state.matchMessages = [];
+    state.matchOldestFetchedId = null;
     state.matchHasOlder = true;
     state.matchNearBottom = true;
     els.matchName.textContent = nameOf(conv.user);
@@ -5167,6 +5287,7 @@
     if (els.matchAva) els.matchAva.replaceChildren();
     state.match = null;
     state.matchMessages = [];
+    state.matchOldestFetchedId = null;
     els.matchEmojiPanel.hidden = true;
     els.matchEmojiOpen.setAttribute('aria-expanded', 'false');
     els.matchJump.hidden = true;
@@ -5197,7 +5318,24 @@
     state.matchMessages.forEach(function (m) { byId[String(m.id)] = m; });
     var changed = false;
     list.forEach(function (m) {
-      if (!m || m.id == null || !str(m.body).trim()) return;
+      if (!m || m.id == null) return;
+      /* Snapshot 61: Cursor auch über leere/gelöschte Seiten. */
+      var midn = num(m.id);
+      if (midn != null && (state.matchOldestFetchedId == null ||
+          midn < state.matchOldestFetchedId)) {
+        state.matchOldestFetchedId = midn;
+      }
+      if (!str(m.body).trim() || m.deleted || m.moderated) {
+        /* Gelöschte/moderierte Nachricht nicht als Altstand zeigen. */
+        if (byId[String(m.id)]) {
+          delete byId[String(m.id)];
+          state.matchMessages = state.matchMessages.filter(function (x) {
+            return String(x.id) !== String(m.id);
+          });
+          changed = true;
+        }
+        return;
+      }
       var old = byId[String(m.id)];
       if (old) {
         if (!!old.read_at !== !!m.read_at || str(old.body) !== str(m.body) ||
@@ -5256,6 +5394,21 @@
   }
   function loadMatchMessages(initial, forcePending) {
     if (!state.match) return Promise.resolve();
+    /* Snapshot 61: Jeder Poll prüft das Gate erneut (Dating aus /
+       blockiert / Match weg auf anderem Gerät) statt weiter
+       Nachrichten zu zeigen, bis der Server ablehnt. */
+    if (!datingActive(state.datingProfile) ||
+        (state.match.user &&
+         blockedIdSet()[String(state.match.user.id)]) ||
+        !(Array.isArray(state.inbox) && state.inbox.some(function (c) {
+          return String(c.match_id) ===
+              String(state.match.match_id) &&
+            c.user && state.match.user &&
+            String(c.user.id) === String(state.match.user.id);
+        }))) {
+      matchGone('Dieser Chat ist nicht mehr verfügbar (Match beendet, blockiert oder Dating aus).');
+      return Promise.resolve();
+    }
     if (state.matchPolling) {
       /* Wechsel/Senden waehrend eines Polls: danach frisch nachladen.
          Normale Poll-Ticks setzen kein Pending (kein Dauer-Reload). */
@@ -5360,9 +5513,12 @@
       });
   }
   function loadOlderMatch(btn) {
-    if (!state.match || !state.matchMessages.length) return;
+    if (!state.match) return;
     var matchId = state.match.match_id;
-    var oldest = state.matchMessages[0].id;
+    var oldest = state.matchOldestFetchedId != null
+      ? state.matchOldestFetchedId
+      : state.matchMessages.length ? state.matchMessages[0].id : null;
+    if (oldest == null) return;
     withBusy('match-older', btn, 'Lädt …', function () {
       return api('/messages?match_id=' + encodeURIComponent(matchId) +
         '&before_id=' + encodeURIComponent(oldest)).then(function (data) {
@@ -5372,7 +5528,8 @@
             var idn = num(m && m.id);
             return idn != null && idn < num(oldest);
           });
-          state.matchHasOlder = list.length >= 50 && progressed;
+          state.matchHasOlder = list.length >= 50 && progressed &&
+            list.length > 0;
           mergeMatchMessages(list);
           renderMatchMessages('keep');
         });
@@ -5386,7 +5543,9 @@
     var prevHeight = box.scrollHeight, prevTop = box.scrollTop;
     var prevCount = box.querySelectorAll('.flvc-msg-row').length;
     box.replaceChildren();
-    if (state.matchHasOlder && state.matchMessages.length) {
+    if (state.matchHasOlder &&
+        (state.matchMessages.length ||
+         state.matchOldestFetchedId != null)) {
       var older = el('button', 'flvc-btn ghost flvc-older', 'Ältere Nachrichten laden');
       older.type = 'button';
       older.addEventListener('click', function () { loadOlderMatch(older); });
@@ -5487,7 +5646,10 @@
        Alt-Zeile nach Block/Unmatch/Dating-Aus. */
     if ((state.match.user && blockedIdSet()[String(state.match.user.id)]) ||
         !(Array.isArray(state.inbox) && state.inbox.some(function (c) {
-          return String(c.match_id) === String(state.match.match_id);
+          return String(c.match_id) ===
+              String(state.match.match_id) &&
+            c.user && state.match.user &&
+            String(c.user.id) === String(state.match.user.id);
         }))) {
       toast('Dieser Match-Chat ist nicht mehr verfügbar. Es wurde nichts gesendet.');
       closeMatch(true); showTab('inbox'); return;
