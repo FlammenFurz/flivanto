@@ -1,31 +1,67 @@
 // Flivanto Selbst-Aktualisierung: Version bei jedem Release erhöhen.
-const VERSION='2026.12.31-70';
+const VERSION='2026.12.31-71';
 const CACHE='flivanto-'+VERSION;
 const CORE=['/','/index.html','/manifest.webmanifest'];
 self.addEventListener('install',e=>{
-  e.waitUntil(caches.open(CACHE).then(c=>Promise.all(CORE.map(u=>
-    fetch(u,{cache:'reload'}).then(r=>{if(r.ok)return c.put(u,r)}).catch(()=>{})
-  ))).then(()=>self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then(async c=>{
+    /* Snapshot 75 (2906): Nur aktivieren, wenn die Shell wirklich
+       im neuen Cache liegt. Sonst wuerde Activate den alten
+       Cache loeschen und Offline stuende ohne App da – die alte
+       Version bleibt dann ehrlich aktiv, bis es klappt. */
+    let shell=false;
+    await Promise.all(CORE.map(u=>
+      fetch(u,{cache:'reload'}).then(async r=>{
+        if(r.ok){await c.put(u,r);
+          if(u==='/'||u==='/index.html')shell=true}
+      }).catch(()=>{})));
+    if(shell)await self.skipWaiting();
+  }));
 });
 self.addEventListener('activate',e=>{
-  e.waitUntil(caches.keys().then(ks=>Promise.all(
-    ks.filter(k=>k!==CACHE).map(k=>caches.delete(k))
-  )).then(()=>self.clients.claim()));
+  e.waitUntil((async()=>{
+    /* 75 (2906): Alte Caches nur loeschen, wenn der neue die
+       Shell hat – sonst bleibt Offline ueber den alten Cache. */
+    const c=await caches.open(CACHE);
+    const shell=await c.match('/index.html')||await c.match('/');
+    if(shell){
+      const ks=await caches.keys();
+      await Promise.all(ks.filter(k=>k!==CACHE)
+        .map(k=>caches.delete(k)));
+    }
+    await self.clients.claim();
+  })());
 });
 self.addEventListener('fetch',e=>{
   const u=new URL(e.request.url);
   if(e.request.method!=='GET'||u.pathname.startsWith('/api/')||
      u.pathname.endsWith('.apk')||u.pathname==='/app-version.json')return;
-  e.respondWith(fetch(e.request).then(r=>{
-    // Nur eigene, vollstaendige Antworten cachen (keine fremden Seiten,
-    // keine Teilantworten bei Range-Anfragen). Snapshot 53: Antworten
-    // mit no-store/private nie cachen; /api/ (inkl. Profilbild unter
-    // /api/media/) geht oben schon immer ans Netz, bleibt also frisch.
+  const net=fetch(e.request);
+  /* 75 (2905): Cache-Put per waitUntil absichern – sonst kann
+     der Browser den Worker nach der Antwort stoppen, bevor
+     der Eintrag gespeichert ist. Nur eigene, vollstaendige
+     Antworten cachen (keine fremden Seiten, keine Teilantworten
+     bei Range-Anfragen, nie no-store/private; /api/ geht oben
+     schon immer ans Netz, bleibt also frisch). */
+  e.waitUntil(net.then(r=>{
     const cc=r.headers.get('cache-control')||'';
     if(r.ok&&r.status===200&&u.origin===self.location.origin&&
        !/no-store|private/i.test(cc)&&
-       !e.request.headers.has('range')){const c=r.clone();
-      caches.open(CACHE).then(cache=>cache.put(e.request,c)).catch(()=>{});}
+       !e.request.headers.has('range')){
+      const copy=r.clone();
+      return caches.open(CACHE)
+        .then(cache=>cache.put(e.request,copy)).catch(()=>{});
+    }
+  }).catch(()=>{}));
+  e.respondWith(net.then(async r=>{
+    /* 75 (2905): Serverfehler bei einer Navigation: gecachte
+       Seite zeigen statt Fehler-Seite, wenn es eine gibt. */
+    if(!r.ok&&e.request.mode==='navigate'
+       &&u.origin===self.location.origin){
+      const hit=await caches.match(e.request)
+        ||await caches.match('/index.html')
+        ||await caches.match('/');
+      if(hit)return hit;
+    }
     return r;
   }).catch(async()=>{
     const hit=await caches.match(e.request);
