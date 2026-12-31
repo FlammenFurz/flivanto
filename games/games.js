@@ -1,3 +1,15 @@
+// Snapshot 73 (KI3, Aufgaben 2721-2730): alle 8 Spiele erneut
+// komplett durchgespielt (Mensch, Vier gewinnt, Tic-Tac-Toe,
+// Kniffel, Mau-Mau, Domino, Memory, Quiz; Bot Tim/Lisa Standard
+// normal, Bot-Platz uebernehmen). Repariert: Zoom-Slider ohne
+// gueltiges touch-action (CSS-Semikolon, Seite scrollte beim
+// Ziehen mit) und doppelte Morph-/Fokus-Schluessel: alle
+// Warteraum-Uebernahme-Knoepfe hiessen takeover-wait, Zusatz-
+// Aktionen (Vier/Tic/Mau/Domino/Memory) ohne Index - der Morph
+// baute sie bei jedem Poll neu (Flackern/Fokusverlust). Jetzt
+// je Knopf eindeutig wie Kniffel/Quiz/Ludo. Brett genau Handy,
+// 3D/2D oben, Wuerfel Spielerfarbe, Mitte App-Logo Farbseiten,
+// Wuerfeln erst nach Zugende bleiben. Genau 8 Spiele.
 // Snapshot 71 (KI3, Aufgaben 2521-2530): Handy-Zurueck geht
 // genau eine Ebene zurueck, nie direkt aus der App: Overlay
 // (Regeln/Wunschfarbe/Hinweise) bzw. Spiel-Chat schliessen,
@@ -3835,7 +3847,7 @@
     // einen Bot-Platz uebernehmen – dann bleibt sie sichtbar.
     if (box.classList) box.classList.toggle('has-takeover',
       !!(canTakeover && bots.length));
-    var seatHtml = seated.map(function (p) {
+    var seatHtml = seated.map(function (p, seatIdx73) {
       return '<li class="' + (p.kind === 'ai' ? 'botseat' : '') + '"><span class="person">' +
         avatarHtml(p) + '<span>' + esc(displayName(p)) +
         (p.kind === 'ai' ? ' <span class="botbadge">Bot – kein Mensch</span>' : '') +
@@ -3848,7 +3860,7 @@
             ? '<button type="button" class="detailbtn" data-takeover-seat="' + esc(p.seat) +
               '" data-focus-key="takeover-' + esc(p.seat) + '" data-takeover-bot="' + esc(botName(p)) + '">Platz von ' + esc(botName(p)) +
               ' übernehmen (Punkte/' + seatKeepWord(room.gameType) + ' bleiben)</button>'
-            : '<button type="button" class="detailbtn" data-focus-key="takeover-wait" data-takeover-seat="" data-takeover-bot="">' +
+            : '<button type="button" class="detailbtn" data-focus-key="takeover-wait-' + seatIdx73 + '" data-takeover-seat="" data-takeover-bot="">' +
               'Bot-Platz übernehmen (ein Bot weniger)</button>') : '') + '</li>';
     }).join('');
     for (var i = 0; i < free; i++)
@@ -4597,7 +4609,7 @@
     if (room.status === 'playing' && otherActions.length)
       html += '<div class="roombtns">' + otherActions.map(function (x) {
         return '<button type="button" class="detailbtn" data-c4-action="' + x.i +
-          '" data-focus-key="c4-action-' + esc(x.a.id) + '"' +
+          '" data-focus-key="c4-action-' + esc(x.a.id) + '-' + x.i + '"' +
           (roomBusy ? ' disabled' : '') + '>' + esc(x.a.label || x.a.id) + '</button>';
       }).join('') + '</div>';
     html += '</div>';
@@ -4845,7 +4857,7 @@
     if (room.status === 'playing' && otherActions.length)
       html += '<div class="roombtns">' + otherActions.map(function (x) {
         return '<button type="button" class="detailbtn" data-ttt-action="' + x.i +
-          '" data-focus-key="ttt-action-' + esc(x.a.id) + '"' +
+          '" data-focus-key="ttt-action-' + esc(x.a.id) + '-' + x.i + '"' +
           (roomBusy ? ' disabled' : '') + '>' + esc(x.a.label || x.a.id) + '</button>';
       }).join('') + '</div>';
     html += '</div>';
@@ -5822,7 +5834,7 @@
     if (room.status === 'playing' && otherActions.length)
       html += '<div class="roombtns">' + otherActions.map(function (x) {
         return '<button type="button" class="detailbtn" data-mau-action="' + x.i +
-          '" data-focus-key="mau-action-' + esc(x.a.id) + '"' +
+          '" data-focus-key="mau-action-' + esc(x.a.id) + '-' + x.i + '"' +
           (roomBusy ? ' disabled' : '') + '>' + esc(x.a.label || x.a.id) + '</button>';
       }).join('') + '</div>';
     html += '</div>';
@@ -6346,7 +6358,7 @@
     if (room.status === 'playing' && otherActions.length)
       html += '<div class="roombtns">' + otherActions.map(function (x) {
         return '<button type="button" class="detailbtn" data-domino-action="' + x.i +
-          '" data-focus-key="domino-action-' + esc(x.a.id) + '"' +
+          '" data-focus-key="domino-action-' + esc(x.a.id) + '-' + x.i + '"' +
           (roomBusy ? ' disabled' : '') + '>' + esc(x.a.label || x.a.id) + '</button>';
       }).join('') + '</div>';
     html += '</div>';
@@ -6814,7 +6826,7 @@
     if (room.status === 'playing' && otherActions.length)
       html += '<div class="roombtns">' + otherActions.map(function (x) {
         return '<button type="button" class="detailbtn" data-memory-action="' + x.i +
-          '" data-focus-key="memory-action-' + esc(x.a.id) + '"' +
+          '" data-focus-key="memory-action-' + esc(x.a.id) + '-' + x.i + '"' +
           (roomBusy ? ' disabled' : '') + '>' + esc(x.a.label || x.a.id) + '</button>';
       }).join('') + '</div>';
     html += '</div>';
