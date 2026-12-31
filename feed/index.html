@@ -50,7 +50,8 @@ h1 .grad{background:linear-gradient(90deg,#ff2e88,#7b2bff,#22c8ff,#ff2e88);-webk
 .js-anim .badge:not(.neutral):not([hidden]){animation:badgePulse 1.8s ease-in-out infinite}
 @keyframes badgePulse{0%,100%{transform:scale(1);box-shadow:0 0 0 0 #ff003366}50%{transform:scale(1.05);box-shadow:0 0 0 7px #ff003300}}
 .meta{display:block;margin:-6px 0 14px;color:#9fd8ff;font-size:13.5px;min-height:18px;overflow-wrap:anywhere}
-.meta[hidden]{display:none}
+/* Snapshot 47 (160): Platz fuer die Stand-Zeile ist immer reserviert,
+   Karten/Buttons springen nicht, wenn der echte Stand nachlaedt. */
 .statusline{color:#b9b3d9;font-size:13px;margin:2px 0 14px;min-height:18px;overflow-wrap:anywhere}
 .games{--d:.12s;--glow:#22c8ff59;background:linear-gradient(120deg,#062a3d,#12082e 65%);box-shadow:0 0 24px #22c8ff44}
 .games .btn{background:linear-gradient(90deg,#7b2bff,#22c8ff)}
@@ -81,9 +82,9 @@ h1 .grad{background:linear-gradient(90deg,#ff2e88,#7b2bff,#22c8ff,#ff2e88);-webk
 <p class="sub">Tippe auf einen Bereich – oder unten in der Leiste.</p>
 <p class="statusline" id="homeStatus" role="status" aria-live="polite">Echter Stand wird geladen …</p>
 <noscript><p class="statusline">Bitte JavaScript aktivieren – sonst gehen die Bereiche hier nicht.</p></noscript>
-<button type="button" class="card live" id="cLive"><span class="badge" id="liveBadge" hidden></span>
+<button type="button" class="card live" id="cLive" aria-label="Live öffnen: live gehen oder echte Lives ansehen"><span class="badge" id="liveBadge" hidden></span>
  <span class="ico" aria-hidden="true">🎥</span><span class="h">Live</span>
- <span class="p">Live gehen oder echte Lives ansehen – mit Spielen und Videochat.</span><span class="meta" id="liveMeta" hidden></span>
+ <span class="p">Live gehen oder echte Lives ansehen – mit Spielen und Videochat.</span><span class="meta" id="liveMeta"></span>
  <span class="btn">Jetzt live gehen →</span></button>
 <button type="button" class="card games" id="cGames" aria-label="Spiele-Raum öffnen: alle 57 Multiplayer-Spiele">
  <span class="ico" aria-hidden="true">🎮</span><span class="h">Spiele-Raum</span>
@@ -92,15 +93,15 @@ h1 .grad{background:linear-gradient(90deg,#ff2e88,#7b2bff,#22c8ff,#ff2e88);-webk
 <button type="button" class="card yt" id="cYt" aria-label="YouTube in Flivanto öffnen: suchen, Link einfügen und Videos merken">
  <span class="ico" aria-hidden="true"><svg class="ytmark" viewBox="0 0 28 20" focusable="false"><rect width="28" height="20" rx="5" fill="#f00"/><path d="M11 5.5v9l8-4.5z" fill="#fff"/></svg></span>
  <span class="h">YouTube</span>
- <span class="p">Suchen, Link einfügen und Videos merken – direkt in Flivanto, ohne App-Wechsel.</span><span class="meta" id="ytMeta" hidden></span>
+ <span class="p">Suchen, Link einfügen und Videos merken – direkt in Flivanto, ohne App-Wechsel.</span><span class="meta" id="ytMeta"></span>
  <span class="btn">▶ In Flivanto ansehen →</span></button>
-<button type="button" class="card chat" id="cChat">
+<button type="button" class="card chat" id="cChat" aria-label="Chaträume öffnen">
  <span class="ico" aria-hidden="true">💬</span><span class="h">Chaträume</span>
- <span class="p">Sprich mit anderen in Räumen – offen und in Echtzeit.</span><span class="meta" id="chatMeta" hidden></span>
+ <span class="p">Sprich mit anderen in Räumen – offen und in Echtzeit.</span><span class="meta" id="chatMeta"></span>
  <span class="btn">Räume entdecken →</span></button>
-<button type="button" class="card profil" id="cProfil">
+<button type="button" class="card profil" id="cProfil" aria-label="Profil öffnen: Profil, Freunde und Posteingang">
  <span class="ico" aria-hidden="true">👤</span><span class="h">Profil</span>
- <span class="p">Dein Profil, Freunde und Posteingang an einem Ort.</span><span class="meta" id="profilMeta" hidden></span>
+ <span class="p">Dein Profil, Freunde und Posteingang an einem Ort.</span><span class="meta" id="profilMeta"></span>
  <span class="btn">Zum Profil →</span></button>
 </main>
 <script>
@@ -119,12 +120,19 @@ async function getJson(path){
  try{const r=await fetch(path,{credentials:'same-origin',cache:'no-store',
    headers:{'x-flivanto-csrf':'1'},signal:c.signal});
   let d={};try{d=await r.json()}catch(e){}
-  if(!r.ok||d.ok===false)throw new Error(d.error||('Fehler '+r.status));
+  if(!r.ok||d.ok===false){const e=new Error(d.error||('Fehler '+r.status));
+   e.code=r.status;throw e}
   return d}catch(e){throw e}finally{clearTimeout(t)}}
 function meta(id,text){const el=$(id);if(!el)return;
- if(text){el.textContent=text;el.hidden=false}else el.hidden=true}
-(async()=>{
+ el.textContent=text||''}
+let standLoading=false,standFirst=true,standAt=0,sessionGone=false;
+async function loadStand(){
+ // Snapshot 47 (158): Stand nicht nur einmal laden – jede Minute und
+ // beim Zurueckkehren frisch, ohne Doppel-Ladung, mit ehrlicher Uhrzeit.
+ if(standLoading||sessionGone)return;standLoading=true;standAt=Date.now();
+ if(!standFirst)$('homeStatus').removeAttribute('aria-live');
  let ok=0,fail=0;
+ const note401=e=>{if(e&&e.code===401)sessionGone=true};
  const jobs=[
   getJson('/api/me').then(d=>{
    const u=d.user||{};
@@ -132,7 +140,7 @@ function meta(id,text){const el=$(id);if(!el)return;
    const name=(u.display_name||u.username||'').trim();
    if(name)$('hello').textContent='Schön, dass du da bist, '+name+' 👋';
    meta('profilMeta','@'+u.username);ok++;
-  }).catch(()=>{fail++;meta('profilMeta','Profil-Stand gerade nicht ladbar')}),
+  }).catch(e=>{note401(e);fail++;meta('profilMeta','Profil-Stand gerade nicht ladbar')}),
   getJson('/api/live').then(d=>{
    if(!Array.isArray(d.live))throw new Error('Live-Antwort unvollständig');
    const b=$('liveBadge'),n=d.live.length;
@@ -140,21 +148,35 @@ function meta(id,text){const el=$(id);if(!el)return;
    b.textContent=n?('● '+(n>=30?'mind. ':'')+n+' LIVE'):'Gerade kein Live';
    meta('liveMeta',n?(n===1?'1 echtes Live läuft gerade':(n>=30?'Mindestens ':'')+n+' echte Lives laufen gerade')
     :'Starte selbst ein Live oder schau gleich wieder rein');ok++;
-  }).catch(()=>{fail++;meta('liveMeta','Live-Stand gerade nicht ladbar')}),
+  }).catch(e=>{note401(e);fail++;meta('liveMeta','Live-Stand gerade nicht ladbar')}),
   getJson('/api/youtube/saved').then(d=>{
    if(!Array.isArray(d.saved))throw new Error('YouTube-Antwort unvollständig');
-   meta('ytMeta',d.saved.length?(d.saved.length===1?'1 Video gemerkt':(d.saved.length>=200?'Mindestens ':'')+d.saved.length+' Videos gemerkt'):'Noch nichts gemerkt');ok++;
-  }).catch(()=>{fail++;meta('ytMeta','Gemerkt-Stand gerade nicht ladbar')}),
+   meta('ytMeta',d.saved.length?(d.saved.length===1?'1 Video gemerkt':(d.saved.length>=100?'Mindestens ':'')+d.saved.length+' Videos gemerkt'):'Noch nichts gemerkt');ok++;
+  }).catch(e=>{note401(e);fail++;meta('ytMeta','Gemerkt-Stand gerade nicht ladbar')}),
   getJson('/api/chat-rooms?limit=200').then(d=>{
    if(!Array.isArray(d.rooms))throw new Error('Chat-Antwort unvollständig');
    meta('chatMeta',d.rooms.length?(d.rooms.length===1?'1 Raum offen':(d.rooms.length>=200?'Mindestens ':'')+d.rooms.length+' Räume offen'):'Noch keine Räume – erstelle den ersten');ok++;
-  }).catch(()=>{fail++;meta('chatMeta','Chat-Stand gerade nicht ladbar')})];
+  }).catch(e=>{note401(e);fail++;meta('chatMeta','Chat-Stand gerade nicht ladbar')})];
  await Promise.all(jobs);
+ standLoading=false;
+ if(sessionGone){
+  // Snapshot 47 (159): abgelaufene Anmeldung ehrlich melden, Shell
+  // bringt zur Anmeldung (allein geoeffnet: zur Shell).
+  $('homeStatus').textContent='Anmeldung abgelaufen – du wirst zur Anmeldung gebracht.';
+  if(parent!==window)parent.postMessage('flivanto:session-expired',location.origin);
+  else location.href='../index.html';
+  return}
+ const time=new Date().toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'});
  $('homeStatus').textContent=!fail
-  ?'Alles geladen – das ist der echte Stand gerade.'
-  :ok?'Stand teilweise geladen – nicht alles ging gerade. Alle Bereiche bleiben nutzbar.'
-      :'Stand konnte gerade nicht geladen werden. Alle Bereiche bleiben nutzbar.';
-})();
+  ?'Echter Stand von '+time+' Uhr – aktualisiert sich jede Minute.'
+  :ok?'Stand von '+time+' Uhr teilweise geladen – nicht alles ging gerade. Alle Bereiche bleiben nutzbar.'
+      :'Stand konnte um '+time+' Uhr nicht geladen werden. Alle Bereiche bleiben nutzbar.';
+ standFirst=false;
+}
+loadStand();
+setInterval(()=>{if(!document.hidden)loadStand()},60000);
+document.addEventListener('visibilitychange',()=>{
+ if(!document.hidden&&Date.now()-standAt>15000)loadStand()});
 
 // Snapshot 38: Karten einfliegen lassen, wenn sie sichtbar werden.
 // Sicherheit: nach 2,5s sind alle Karten sichtbar, auch ohne Observer.
