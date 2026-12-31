@@ -13,10 +13,10 @@
 .flv-logo{font-size:22px;font-weight:900;letter-spacing:.2px;
  background:linear-gradient(90deg,var(--pink),var(--vio),var(--blue));
  -webkit-background-clip:text;background-clip:text;color:transparent}
-.flv-tabs{display:flex;gap:8px;margin-top:12px;overflow-x:auto;scrollbar-width:none}
+.flv-tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:12px}
 .flv-tabs::-webkit-scrollbar{display:none}
-.flv-tabs button{flex:1 0 auto;border:1px solid var(--line);background:var(--card);
- color:var(--mut);border-radius:999px;padding:10px 14px;font-size:15px;font-weight:700;cursor:pointer}
+.flv-tabs button{min-width:0;border:1px solid var(--line);background:var(--card);
+ color:var(--mut);border-radius:999px;padding:10px 4px;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap}
 .flv-tabs button.on{color:#fff;border-color:transparent;
  background:linear-gradient(90deg,var(--pink),var(--vio));
  box-shadow:0 0 18px rgba(255,46,136,.45)}

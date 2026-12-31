@@ -3,7 +3,7 @@
    (Fehler = „–“, echte 0 bleibt 0); Admins nie erkennbar (Rolle wird
    nie angezeigt); Stadt nur bei ausdruecklichem Opt-in; Dating nur
    mit selbst erstelltem Profil + aktivierter Stadt/grobem Standort,
-   sonst ist Dating komplett unsichtbar; Chat nur nach Match. */
+   Dating-Einstieg ist immer sichtbar, Inhalte erst nach selbst erstelltem Profil; Chat nur nach Match. */
 (function () {
   'use strict';
   var root = document.getElementById('flv-profile-root');
@@ -26,7 +26,7 @@
     opts = opts || {};
     return fetch(API + path, {
       method: opts.method || 'GET', credentials: 'same-origin',
-      headers: opts.body ? { 'Content-Type': 'application/json' } : undefined,
+      headers: Object.assign({ 'x-flivanto-csrf': '1' }, opts.body ? { 'Content-Type': 'application/json' } : {}),
       body: opts.body ? JSON.stringify(opts.body) : undefined
     }).then(function (r) {
       return r.text().then(function (txt) {
@@ -70,6 +70,8 @@
 
   /* ---------- Navigation ---------- */
   function show(view) {
+    if (['profile', 'friends', 'inbox', 'dating'].indexOf(view) < 0) view = 'profile';
+    try { history.replaceState(null, '', location.pathname + '?view=' + view); } catch (e) {}
     root.querySelectorAll('.flv-tabs button').forEach(function (b) {
       b.classList.toggle('on', b.getAttribute('data-view') === view);
     });
@@ -369,7 +371,7 @@
     var el = $('#flv-view-dating'); loading(el);
     api('/dating/profile').then(function (r) {
       state.dating = r.profile || {};
-      $('#flv-dating-tab').hidden = false; /* Tab erst nach echter Pruefung */
+      $('#flv-dating-tab').hidden = false; /* Einstieg immer sichtbar */
       if (!state.dating.profile_created) return datingCreate(el, false);
       if (!datingActive(state.dating)) return datingCreate(el, true);
       datingDiscover(el);
@@ -529,14 +531,13 @@
     });
   }
 
-  /* ---------- Start: Dating-Tab nur, wenn Profil existiert ---------- */
+  /* ---------- Start: alle Bereiche immer sichtbar ---------- */
+  $('#flv-dating-tab').hidden = false;
   api('/dating/profile').then(function (r) {
     state.dating = r.profile || {};
-    /* Ohne Dating-Profil: Tab bleibt versteckt, Erstellen geht ueber
-       Profil-Menue der App (show('dating') von aussen). Mit Profil:
-       Tab sichtbar. */
-    $('#flv-dating-tab').hidden = !state.dating.profile_created;
-  }).catch(function () { /* nicht eingeloggt: Tab bleibt versteckt */ });
+  }).catch(function () { /* Einstieg bleibt auch ohne Login sichtbar */ });
   window.FlivantoProfile = { show: show, refresh: refresh };
-  show('profile');
+  var startView = new URLSearchParams(location.search).get('view') ||
+    location.hash.replace('#', '') || 'profile';
+  show(startView);
 })();
