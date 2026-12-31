@@ -55,10 +55,10 @@ async function getSessionUser(request,env){
   await ensureSessionsTable(env);
   const tokenHash=await sha256(token);
   let user=null;
-  try{user=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.email,u.city,u.is_admin,u.is_banned,u.email_verified_at,u.birthdate,u.role FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>datetime('now')`).bind(tokenHash).first()}
-  catch(e){try{user=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.email,u.city,u.is_admin,u.is_banned,u.email_verified_at,u.birthdate,NULL AS role FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>datetime('now')`).bind(tokenHash).first()}catch(e2){user=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.email,u.city,u.is_admin,u.is_banned,u.email_verified_at,NULL AS birthdate,NULL AS role FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>datetime('now')`).bind(tokenHash).first()}}
+  try{user=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.email,u.city,u.is_admin,u.is_banned,u.email_verified_at,u.birthdate,u.role,u.is_main_admin,u.deactivated_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>datetime('now')`).bind(tokenHash).first()}
+  catch(e){try{user=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.email,u.city,u.is_admin,u.is_banned,u.email_verified_at,u.birthdate,NULL AS role,NULL AS is_main_admin,NULL AS deactivated_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>datetime('now')`).bind(tokenHash).first()}catch(e2){user=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.email,u.city,u.is_admin,u.is_banned,u.email_verified_at,NULL AS birthdate,NULL AS role,NULL AS is_main_admin,NULL AS deactivated_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>datetime('now')`).bind(tokenHash).first()}}
   if(!user)return null;
-  if(user.is_banned||!user.email_verified_at)await env.DB.prepare('DELETE FROM sessions WHERE token_hash=?').bind(tokenHash).run();
+  if(user.is_banned||!user.email_verified_at||user.deactivated_at)await env.DB.prepare('DELETE FROM sessions WHERE token_hash=?').bind(tokenHash).run();
   else{try{await ensureSearchBuildTables(env);await env.DB.prepare("UPDATE sessions SET last_seen_at=CURRENT_TIMESTAMP WHERE token_hash=? AND (last_seen_at IS NULL OR last_seen_at<=datetime('now','-5 minutes'))").bind(tokenHash).run()}catch(e){}}
   return user;
 }
@@ -67,6 +67,7 @@ async function requireUser(request,env){
   if(!user)return {error:json({ok:false,error:'Bitte zuerst anmelden'},401)};
   if(user.is_banned)return {error:json({ok:false,code:'account_banned',error:'Dieses Konto ist gesperrt'},403)};
   if(!user.email_verified_at)return {error:json({ok:false,code:'email_not_verified',error:'Bitte bestätige zuerst deine E-Mail-Adresse.'},403)};
+  if(user.deactivated_at)return {error:json({ok:false,code:'deactivated',error:'Dieses Konto ist deaktiviert.'},403)};
   return {user};
 }
 async function requireAdmin(request,env){
@@ -76,13 +77,13 @@ async function requireAdmin(request,env){
   // ungueltigem Geburtstag). Kein Admin-Sonderweg am Alterscheck vorbei.
   const auth=await requireAdult(request,env);
   if(auth.error)return auth;
-  if(roleRank(effectiveRole(auth.user))<roleRank('admin'))return {error:json({ok:false,error:'Kein Admin-Zugriff'},403)};
+  if(roleRank(effectiveRole(auth.user))<roleRank('admin'))return {error:json({ok:false,error:'Route nicht gefunden'},404)};
   return auth;
 }
 async function requireModerator(request,env){
   const auth=await requireAdult(request,env);
   if(auth.error)return auth;
-  if(roleRank(effectiveRole(auth.user))<roleRank('moderator'))return {error:json({ok:false,error:'Kein Moderations-Zugriff'},403)};
+  if(roleRank(effectiveRole(auth.user))<roleRank('moderator'))return {error:json({ok:false,error:'Route nicht gefunden'},404)};
   return auth;
 }
 function csrfOk(request,url){
@@ -95,7 +96,7 @@ function csrfOk(request,url){
 // Migration migration-round22-account-shop.sql, nur fuer das bereits
 // bestehende, E-Mail-bestaetigte Konto). Kein Auto-Admin bei Registrierung.
 const MAIN_ADMIN_USERNAME='mrflammenfurz';
-const isMainAdmin=u=>!!u&&typeof u.username==='string'&&u.username.toLowerCase()===MAIN_ADMIN_USERNAME&&!!u.is_admin;
+const isMainAdmin=u=>!!u&&((u.is_main_admin===1||u.is_main_admin===true)||(typeof u.username==='string'&&u.username.toLowerCase()===MAIN_ADMIN_USERNAME&&!!u.is_admin));
 const ADMIN_ROLES=['user','moderator','admin','superadmin'];
 function effectiveRole(u){
   if(isMainAdmin(u))return 'superadmin';
@@ -607,7 +608,7 @@ function isReportProtectedAdmin(user){
 }
 async function maybeAutoSuspendDatingForUnderageReports(env,targetId){
   let target=null;
-  try{target=await env.DB.prepare('SELECT id,username,role,is_admin FROM users WHERE id=?').bind(targetId).first()}
+  try{target=await env.DB.prepare('SELECT id,username,role,is_admin,is_main_admin FROM users WHERE id=?').bind(targetId).first()}
   catch(e){target=await env.DB.prepare('SELECT id,username,NULL AS role,is_admin FROM users WHERE id=?').bind(targetId).first()}
   if(!target||isReportProtectedAdmin(target))return false;
   const dismissed=await env.DB.prepare(`SELECT 1 AS x FROM reports
@@ -1876,7 +1877,7 @@ async function handleShopPurchase(request,env,user){
    if(!existing.applied)return json({ok:false,code:'purchase_incomplete',error:'Dieser Kauf wurde nicht abgeschlossen. Es wird nichts erneut abgebucht; bitte versuche es mit einem neuen Kauf erneut.'},409);
    return json({ok:true,already_purchased:true,purchase_id:existing.id,item:shopItemView(item),wallet:await loadWallet(env,user.id,user),inventory:await loadInventory(env,user.id)});
  }
- await env.DB.prepare('INSERT OR IGNORE INTO wallets (user_id) VALUES (?)').bind(user.id).run();
+ await loadWallet(env,user.id,user); // Wallet-Zeile + Haupt-Admin-Floor (nur MAX) vor der Pruefung
  // Atomarer Kauf in EINEM D1-Batch (Transaktion): Kaufdatensatz entsteht
  // nur bei genug Server-Guthaben, Abbuchung+Gutschrift/Inventar laufen nur
  // fuer den noch nicht angewendeten (applied=0) Datensatz dieses
@@ -1942,10 +1943,11 @@ async function handleShopPurchase(request,env,user){
 // bestehen, inkl. Sichtbarkeits-Gate: nur oeffentliches Konto oder
 // bestaetigter Follower eines followers-Kontos; private/Junk/Phantom/
 // geblockt identisch 404 (kein Existenz-Oracle, auch nicht fuer Admins).
-const LIVE_GIFT_SENDING_ENABLED=true;
+const LIVE_GIFT_SENDING_ENABLED=false; // Snapshot 24: Geschenke nur im Live, kein Inventar-Versand ausserhalb
 const GIFT_LIVE_ONLY={ok:false,code:'gifts_live_only',
   error:'Geschenke gibt es nur im Flivanto Live. Bitte öffne ein echtes Live und sende dort. Es wurde nichts verbraucht und nichts abgebucht.'};
 async function handleGiftSend(request,env,user){
+ if(!LIVE_GIFT_SENDING_ENABLED)return json(GIFT_LIVE_ONLY,403);
  const body=await safeBody(request);
  const toId=body.to_user_id; // strikt: nur echte Integer, kein Coercion
  const item=SHOP_CATALOG.find(x=>x.id===body.item_id&&x.category==='gifts');
@@ -1961,7 +1963,6 @@ async function handleGiftSend(request,env,user){
    if(existing.applied)return json({ok:true,already_sent:true,gift_event_id:existing.id,item:shopItemView(item),to_user_id:toId,inventory:await loadInventory(env,user.id)});
    return json({ok:false,code:'gift_incomplete',error:'Dieser Versand wurde nicht abgeschlossen. Es wird nichts erneut verbraucht; bitte versuche es erneut.'},409);
  }
- if(!LIVE_GIFT_SENDING_ENABLED)return json(GIFT_LIVE_ONLY,503);
  await ensureVisibilityColumns(env);
  const target=await env.DB.prepare(`SELECT u.id FROM users u LEFT JOIN profiles p ON p.user_id=u.id
    WHERE u.id=? AND ${eligibleTarget()} AND COALESCE(p.dating_suspended,0)=0 AND ${NO_BLOCK_WITH_ME}
@@ -2021,6 +2022,8 @@ async function ensureAdminPanelSchema(env){
   await ensureVisibilityColumns(env);
   await ensureShopTables(env);
   const userCols=await env.DB.prepare('PRAGMA table_info(users)').all();
+  if(!(userCols.results||[]).some(r=>r.name==='is_main_admin'))
+    await env.DB.prepare('ALTER TABLE users ADD COLUMN is_main_admin INTEGER NOT NULL DEFAULT 0').run();
   if(!(userCols.results||[]).some(r=>r.name==='role'))
     await env.DB.prepare("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user' CHECK(role IN ('user','moderator','admin','superadmin'))").run();
   await env.DB.prepare(`CREATE TABLE IF NOT EXISTS admin_audit_log (
@@ -2039,9 +2042,10 @@ async function ensureAdminPanelSchema(env){
   // vorhandene is_admin-Konten werden admin, der bereits gesetzte
   // Haupt-Admin superadmin, veraltete Admin-Rollen ohne Flag fallen auf user.
   await env.DB.batch([
-    env.DB.prepare("UPDATE users SET role='superadmin',is_admin=1 WHERE lower(username)=? AND is_admin=1").bind(MAIN_ADMIN_USERNAME),
+    env.DB.prepare("UPDATE users SET role='superadmin',is_admin=1,is_main_admin=1 WHERE lower(username)=? AND (is_admin=1 OR is_main_admin=1)").bind(MAIN_ADMIN_USERNAME),
+    env.DB.prepare("UPDATE users SET role='superadmin',is_admin=1 WHERE is_main_admin=1"),
     env.DB.prepare("UPDATE users SET role='admin' WHERE is_admin=1 AND COALESCE(role,'user') IN ('user','moderator')"),
-    env.DB.prepare("UPDATE users SET role='user' WHERE COALESCE(is_admin,0)=0 AND role IN ('admin','superadmin')"),
+    env.DB.prepare("UPDATE users SET role='user' WHERE COALESCE(is_admin,0)=0 AND COALESCE(is_main_admin,0)=0 AND role IN ('admin','superadmin')"),
     env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_admin_audit_created ON admin_audit_log(created_at DESC,id DESC)'),
     env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_shop_purchases_created ON shop_purchases(created_at DESC,id DESC)'),
     env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_videos_moderation ON videos(moderation_status,created_at DESC)'),
@@ -2112,7 +2116,7 @@ async function adminOverview(env,actor){
         {id:'stripe',label:'Karte / Apple Pay / Google Pay',enabled:false}]},
       upload_enabled:UPLOAD_ENABLED,
       ...(isSuper?{main_admin_present:stats.main_admin_present>0}:{}),
-      effects_enabled:true,gift_sending_enabled:true,live_effects_enabled:true,video_boost_enabled:true
+      effects_enabled:true,gift_sending_enabled:false,live_effects_enabled:true,video_boost_enabled:true
     },
     shop_enabled:true,topup_enabled:false,upload_enabled:UPLOAD_ENABLED
   };
@@ -2315,7 +2319,8 @@ function liveGameView(row,meId){
  delete view.q_index;
  if(view.type==='bingo'){view.my_card=(view.cards||{})[meId]||[];delete view.cards}
  if(view.type==='reaction'){view.go=!!view.go_at&&Date.now()>=Date.parse(view.go_at);delete view.go_at}
- if(view.type==='color'&&!view.revealed)delete view.ink_name;
+ if(view.type==='color'&&!view.revealed){delete view.ink_name;view.answered=Object.keys(view.answers||{}).map(Number);view.answers={}}
+ if(view.type==='dice'&&!view.revealed){view.rolled=Object.keys(view.rolls||{}).map(Number);view.my_roll=(view.rolls||{})[meId]??null;view.rolls={}}
  if(view.type==='crossword')view.clues=(view.clues||[]).map((c,i)=>({clue:c.clue,len:c.answer.length,solved_by:(view.solved||{})[i]||null,answer:(view.solved||{})[i]?c.answer:undefined}));
  view.id=row.id;view.room_id=row.room_id;view.host_id=row.host_id;view.status=row.status;view.version=row.version;
  view.is_player=(view.players||[]).some(p=>p.user_id===meId);view.is_invited=(view.invited||[]).includes(meId);
@@ -3137,7 +3142,7 @@ async function handleLive(request,env,url,path){
   const rows=await env.DB.prepare(`SELECT r.*,u.username AS host_username,u.display_name AS host_display_name,u.avatar_url AS host_avatar_url FROM live_rooms r JOIN users u ON u.id=r.host_id WHERE r.status='live' AND ${eligibleTarget('u')} ORDER BY r.created_at DESC LIMIT 30`).all();
   const live=[];for(const room of rows.results||[]){if(!(await liveBlocked(env,me.id,room.host_id)))live.push(await liveRoomView(env,room,me.id))}
   const mine=live.find(r=>r.participants.some(p=>p.is_me))||null;
-  return json({ok:true,live,current_live:mine,live_enabled:true,preview_only:false,likes_enabled:true,gift_sending_enabled:true,transport:'webrtc-mesh',...liveIceServers(env),empty_reason:live.length?null:'no_live'});
+  return json({ok:true,live,current_live:mine,live_enabled:true,preview_only:false,likes_enabled:true,gift_sending_enabled:true,live_gift_sending_enabled:true,gifts_live_only:true,transport:'webrtc-mesh',...liveIceServers(env),empty_reason:live.length?null:'no_live'});
  }
  const body=request.method==='POST'?await safeBody(request):{};
  const roomId=String(body.room_id||body.live_session_id||url.searchParams.get('room_id')||'').slice(0,80);
@@ -3224,11 +3229,18 @@ async function handleLive(request,env,url,path){
   let publishing=body.publishing===undefined?part.publishing:(body.publishing?1:0);
   let role=part.role;
   if(room.host_id===me.id){role='host';publishing=1}
-  else if(publishing&&role==='viewer'){
-   if(!(await liveGuestApproved(env,room,me.id)))return json({ok:false,code:'guest_not_approved',error:'Der Host muss dich erst als Gast freigeben.'},403);
+  else if(publishing){
+   // Freigabe wird bei JEDEM Heartbeat serverseitig geprueft: entzogene
+   // Freigabe / guest_mode-Wechsel beendet Publizieren sofort.
+   if(!(await liveGuestApproved(env,room,me.id))){
+    await env.DB.prepare("UPDATE live_participants SET role='viewer',publishing=0,last_seen_at=CURRENT_TIMESTAMP WHERE room_id=? AND user_id=?").bind(roomId,me.id).run();
+    return json({ok:false,code:'guest_not_approved',error:'Der Host muss dich erst als Gast freigeben.'},403);
+   }
+   if(role==='viewer'){
    const guests=await env.DB.prepare("SELECT COUNT(*) AS c FROM live_participants WHERE room_id=? AND role='guest' AND publishing=1 AND last_seen_at>datetime('now','-45 seconds') AND user_id<>?").bind(roomId,me.id).first();
    if(Number(guests?.c||0)>=19)return json({ok:false,code:'guest_slots_full',error:'Alle 19 Gästeplätze sind belegt (maximal 20 Personen mit Host).'},409);
    role='guest';
+   }
   }else if(!publishing&&role==='guest')role='viewer';
   await env.DB.prepare('UPDATE live_participants SET role=?,publishing=?,last_seen_at=CURRENT_TIMESTAMP WHERE room_id=? AND user_id=?').bind(role,publishing,roomId,me.id).run();
   if(room.host_id===me.id)await env.DB.prepare('UPDATE live_rooms SET heartbeat_at=CURRENT_TIMESTAMP WHERE id=?').bind(roomId).run();
@@ -3243,6 +3255,10 @@ async function handleLive(request,env,url,path){
   if(!Number.isInteger(recipientId)||recipientId===me.id||!['offer','answer','ice'].includes(kind)||payload.length>65536||!validPayload)
    return json({ok:false,error:'Ungültiges Live-Signal.'},400);
   if(!(await liveParticipant(env,roomId,recipientId)))return json({ok:false,error:'Empfänger ist nicht mehr im Live.'},404);
+  // Offer = Publizieren: nur Host/freigegebener Gast mit Kamera an.
+  // Zuschauer duerfen nur answer/ice zurueckschicken.
+  if(kind==='offer'&&!(part.publishing&&(part.role==='host'||part.role==='guest')))
+   return json({ok:false,code:'guest_not_approved',error:'Nur Host und freigegebene Gäste können Video senden.'},403);
   const r=await env.DB.prepare('INSERT INTO live_signals (room_id,sender_id,recipient_id,kind,payload) VALUES (?,?,?,?,?)').bind(roomId,me.id,recipientId,kind,payload).run();
   return json({ok:true,id:r.meta?.last_row_id||null});
  }
@@ -3270,7 +3286,7 @@ async function handleLive(request,env,url,path){
   const giftName=String(body.gift_name||body.gift||'');
   const price=LIVE_GIFT_PRICES[giftName];
   const idem=String(body.idempotency_key||'').slice(0,100);
-  if(!price||!idem)return json({ok:false,error:'Geschenk oder Idempotency-Key fehlt.'},400);
+  if(!price||!/^[A-Za-z0-9_-]{8,100}$/.test(idem))return json({ok:false,error:'Geschenk oder Idempotency-Key fehlt.'},400);
   if(room.host_id===me.id)return json({ok:false,error:'Du kannst dir im eigenen Live kein Geschenk senden.'},400);
   if(await liveBlocked(env,me.id,room.host_id))return json({ok:false,error:'Dieses Live ist nicht verfügbar.'},404);
   {const rl=await liveRate(env,me,'gift',60);if(rl)return rl}
@@ -3323,7 +3339,12 @@ async function handleLive(request,env,url,path){
  }
  if(request.method==='POST'&&path==='live/guest/decide'){
   if(!isHost)return json({ok:false,error:'Nur der Host entscheidet über Gäste.'},403);
+  {const rl=await liveRate(env,me,'guest_decide',60);if(rl)return rl}
   const uid=Number(body.user_id),ok=!!body.approve;
+  if(ok){
+   const pending=await env.DB.prepare("SELECT 1 x FROM live_guest_requests WHERE room_id=? AND user_id=? AND status='pending'").bind(roomId,uid).first();
+   if(!pending)return json({ok:false,error:'Keine offene Gast-Anfrage von dieser Person.'},404);
+  }
   await env.DB.prepare('UPDATE live_guest_requests SET status=? WHERE room_id=? AND user_id=?').bind(ok?'approved':'declined',roomId,uid).run();
   if(!ok)await env.DB.prepare("UPDATE live_participants SET role='viewer',publishing=0 WHERE room_id=? AND user_id=?").bind(roomId,uid).run();
   return json({ok:true});
@@ -3339,11 +3360,15 @@ async function handleLive(request,env,url,path){
   if(!canMod)return json({ok:false,error:'Nur Host oder Moderator.'},403);
   const goalLabel=String(body.goal_label||'Creator-Ziel').slice(0,60),goalCoins=Math.max(1,Math.min(1000000,Number(body.goal_coins||500)||500));
   const keywords=isHost?String(body.keywords||'').slice(0,1000):null;
-  const guestMode=['request','open','followers','off'].includes(body.guest_mode)?body.guest_mode:'request';
+  // Gast-Modus entscheidet nur der Host; Moderatoren aendern ihn nicht.
+  const currentSet=await env.DB.prepare('SELECT guest_mode FROM live_room_settings WHERE room_id=?').bind(roomId).first().catch(()=>null);
+  const guestMode=isHost&&['request','open','followers','off'].includes(body.guest_mode)?body.guest_mode:(currentSet?.guest_mode||'request');
   await env.DB.prepare(`INSERT INTO live_room_settings (room_id,goal_label,goal_coins,keywords,guest_mode) VALUES (?,?,?,?,?)
    ON CONFLICT(room_id) DO UPDATE SET goal_label=excluded.goal_label,goal_coins=excluded.goal_coins,keywords=COALESCE(?,live_room_settings.keywords),guest_mode=excluded.guest_mode`)
    .bind(roomId,goalLabel,goalCoins,keywords||'',guestMode,keywords).run();
-  return json({ok:true});
+  if(isHost&&guestMode==='off')
+   await env.DB.prepare("UPDATE live_participants SET role='viewer',publishing=0 WHERE room_id=? AND role='guest'").bind(roomId).run();
+  return json({ok:true,guest_mode:guestMode});
  }
  if(request.method==='POST'&&path==='live/pin'){
   if(!canMod)return json({ok:false,error:'Nur Host oder Moderator.'},403);
@@ -3815,7 +3840,7 @@ async function handleApiRequest(context){
  if(!env.DB)return json({ok:false,error:'Datenbank DB ist noch nicht verbunden'},503);
  try{
   await ensureSearchBuildTables(env);
-  if(request.method==='GET'&&(path===''||path==='health')){return json({ok:true,app:'Flivanto',database:'connected',shop_enabled:true,topup_enabled:false,effects_enabled:true,gift_sending_enabled:true,live_enabled:true,live_gift_sending_enabled:true,gifts_live_only:true,visibility_requests_enabled:VISIBILITY_REQUESTS_ENABLED,live_effects_enabled:true,video_boost_enabled:true,upload_enabled:UPLOAD_ENABLED,media_storage:false,email_verification:emailConfigured(env),social_login:socialConfig(env).filter(p=>p.enabled).map(p=>p.id)})}
+  if(request.method==='GET'&&(path===''||path==='health')){return json({ok:true,app:'Flivanto',database:'connected',shop_enabled:true,topup_enabled:false,effects_enabled:true,gift_sending_enabled:false,live_enabled:true,live_gift_sending_enabled:true,gifts_live_only:true,visibility_requests_enabled:VISIBILITY_REQUESTS_ENABLED,live_effects_enabled:true,video_boost_enabled:true,upload_enabled:UPLOAD_ENABLED,media_storage:false,email_verification:emailConfigured(env),social_login:socialConfig(env).filter(p=>p.enabled).map(p=>p.id)})}
   if(request.method==='GET'&&path==='profiles'){return json({ok:false,error:'Bitte Dating-Entdecken verwenden'},410)}
   if(request.method==='GET'&&path==='me'){
     // Altbestand ohne gueltiges Geburtsdatum ist nicht eingeloggt
@@ -4020,11 +4045,11 @@ async function handleApiRequest(context){
   }
   if(request.method==='GET'&&path==='wallet'){
     const auth=await requireAdult(request,env);if(auth.error)return auth.error;
-    return json({ok:true,...await loadWallet(env,auth.user.id,auth.user),shop_enabled:true,topup_enabled:false,effects_enabled:true,gift_sending_enabled:true,live_effects_enabled:true,video_boost_enabled:true,inventory:await loadInventory(env,auth.user.id),...await loadWalletTransactions(env,auth.user.id)});
+    return json({ok:true,...await loadWallet(env,auth.user.id,auth.user),shop_enabled:true,topup_enabled:false,effects_enabled:true,gift_sending_enabled:false,live_effects_enabled:true,video_boost_enabled:true,inventory:await loadInventory(env,auth.user.id),...await loadWalletTransactions(env,auth.user.id)});
   }
   if(request.method==='GET'&&path==='shop/catalog'){
     const auth=await requireAdult(request,env);if(auth.error)return auth.error;
-    return json({ok:true,effects_enabled:true,gift_sending_enabled:true,live_effects_enabled:true,video_boost_enabled:true,categories:SHOP_CATEGORIES,items:SHOP_CATALOG.map(shopItemView),
+    return json({ok:true,effects_enabled:true,gift_sending_enabled:false,live_effects_enabled:true,video_boost_enabled:true,categories:SHOP_CATEGORIES,items:SHOP_CATALOG.map(shopItemView),
       wallet:await loadWallet(env,auth.user.id,auth.user),inventory:await loadInventory(env,auth.user.id),
       topup:{enabled:false,providers:[{id:'paypal',label:'PayPal',enabled:false},{id:'stripe',label:'Karte / Apple Pay / Google Pay',enabled:false}],
       packs:TOPUP_PACKS,message:'Aufladung mit echtem Geld ist noch nicht aktiviert, bis PayPal/Stripe echt verbunden sind. Kaufen geht jetzt mit Coins oder Diamanten.'}});
@@ -4861,7 +4886,7 @@ async function handleApiRequest(context){
         return json({ok:false,code:'admin_field_not_allowed',error:'Dieses Feld kann ein Admin nicht ändern. Die E-Mail-Bestätigung geht nur über den Bestätigungslink.'},400);
       const targetId=Number(body.target_user_id??body.user_id);
       const target=Number.isInteger(targetId)&&targetId>0
-        ?await env.DB.prepare('SELECT id,username,display_name,role,is_admin,is_banned FROM users WHERE id=?').bind(targetId).first():null;
+        ?await env.DB.prepare('SELECT id,username,display_name,role,is_admin,is_main_admin,is_banned FROM users WHERE id=?').bind(targetId).first():null;
       if(!target)return json({ok:false,error:'Nutzer nicht gefunden'},404);
       const targetRole=effectiveRole(target),targetRank=roleRank(targetRole);
       let nextRole=targetRole;
@@ -4910,15 +4935,16 @@ async function handleApiRequest(context){
       const targetId=Number(body.target_user_id??body.user_id);
       const currency=['coins','diamonds'].includes(body.currency)?body.currency:null;
       const delta=Number(body.delta);
-      if(!Number.isInteger(targetId)||targetId<1||!currency||!Number.isFinite(delta)||delta===0||Math.abs(delta)>1000000000000||(currency==='coins'&&!Number.isInteger(delta)))
+       if(!Number.isInteger(targetId)||targetId<1||!currency||!Number.isSafeInteger(delta)||delta===0||Math.abs(delta)>1000000000000)
         return json({ok:false,error:'Bitte Nutzer, Währung und einen gültigen Betrag angeben'},400);
-      const target=await env.DB.prepare('SELECT id,username,role,is_admin FROM users WHERE id=?').bind(targetId).first();
+      const target=await env.DB.prepare('SELECT id,username,role,is_admin,is_main_admin FROM users WHERE id=?').bind(targetId).first();
       if(!target)return json({ok:false,error:'Nutzer nicht gefunden'},404);
       if(isMainAdmin(target)&&targetId!==admin.id)
         return json({ok:false,code:'main_admin_protected',error:'Das Guthaben des Haupt-Admins kann nur er selbst ändern'},403);
       if(targetId!==admin.id&&roleRank(effectiveRole(target))>=actorRank)
         return json({ok:false,error:'Du kannst das Guthaben nur bei niedrigerem Rang ändern'},403);
-      await env.DB.prepare('INSERT OR IGNORE INTO wallets (user_id) VALUES (?)').bind(targetId).run();
+      if(!await rateLimit(env,admin.id,'admin_wallet_adjust',30,'minute'))return json({ok:false,code:'rate_limited',error:'Zu viele Änderungen in kurzer Zeit.'},429);
+      await loadWallet(env,targetId,target); // Floor nur MAX-anhebend vor Abzug
       const floor=walletFloorFor(target)[currency];
       const result=await env.DB.prepare(`UPDATE wallets SET ${currency}=${currency}+?,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND ${currency}+?>=?`)
         .bind(delta,targetId,delta,floor).run();
@@ -4964,7 +4990,7 @@ async function handleApiRequest(context){
     if(request.method==='POST'&&path==='admin/delete-user'){
       const body=await safeBody(request);const targetId=Number(body.target_user_id??body.user_id);
       if(!Number.isInteger(targetId)||targetId<1||targetId===admin.id)return json({ok:false,error:'Ungültiger Nutzer'},400);
-      const target=await env.DB.prepare('SELECT id,username,role,is_admin FROM users WHERE id=?').bind(targetId).first();
+      const target=await env.DB.prepare('SELECT id,username,role,is_admin,is_main_admin FROM users WHERE id=?').bind(targetId).first();
       if(!target)return json({ok:false,error:'Nutzer nicht gefunden'},404);
       if(isMainAdmin(target))return json({ok:false,code:'main_admin_protected',error:'Der Haupt-Admin kann nicht gelöscht werden'},403);
       if(roleRank(effectiveRole(target))>=actorRank)return json({ok:false,error:'Du kannst nur Nutzer mit niedrigerem Rang löschen'},403);
@@ -5011,7 +5037,7 @@ async function handleApiRequest(context){
       const report=await env.DB.prepare('SELECT id,reported_id,context,reason FROM reports WHERE id=?').bind(reportId).first();
       if(!report)return json({ok:false,error:'Meldung nicht gefunden'},404);
       const targetId=report.reported_id;
-      const target=await env.DB.prepare('SELECT id,username,role,is_admin FROM users WHERE id=?').bind(targetId).first();
+      const target=await env.DB.prepare('SELECT id,username,role,is_admin,is_main_admin FROM users WHERE id=?').bind(targetId).first();
       if((action==='ban'||action==='dating_suspend')&&isMainAdmin(target))
         return actorRank<roleRank('admin')
           ?json({ok:false,code:'action_not_allowed',error:'Diese Aktion ist für dieses Konto nicht möglich.'},403)
