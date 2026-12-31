@@ -9,11 +9,14 @@
 </head>
 <body>
 <!--
-  Flivanto Snapshot 52 / KI5 (641–650): Chaträume + Freunde + Dating + Postfach
+  Flivanto Snapshot 53 / KI5 (741–750): Chaträume + Freunde + Dating + Postfach
   (eigenständige Seite). Nur echte Daten aus der API, ehrlich leer,
   keine Fake-Nachrichten/-Personen. Dating nur nach selbst erstelltem
   Dating-Profil + aktivierter Stadt/grobem Standort, 1:1-Chat nur nach
   gegenseitigem Match. Keine Videos, kein Datei-Upload in Dating/Postfach.
+  Profilbilder (avatar_url) mit Initialen-Fallback in Räumen, Freunden,
+  Dating und Postfach; fremdes Profil per Antippen mit Banner/Links,
+  falls die API sie liefert (sonst ehrlich ohne).
   API-Basis Standard /api, änderbar über data-api-base am Root.
   Auth: bestehende Flivanto-Session (Cookie, same-origin) + x-flivanto-csrf.
 -->
@@ -148,6 +151,7 @@
   <section id="flvc-match-view" class="flvc-view flvc-chatview" aria-label="Match-Chat" hidden>
     <header class="flvc-chat-head">
       <button type="button" id="flvc-match-back" class="flvc-icon" aria-label="Zurück zum Postfach">‹</button>
+      <span id="flvc-match-ava" class="flvc-match-ava"></span>
       <div class="flvc-chat-title">
         <h2 id="flvc-match-name">Match</h2>
         <p id="flvc-match-meta">Ihr habt ein Match 💘</p>
@@ -382,6 +386,18 @@
       <button type="submit" id="flvc-dp-submit" class="flvc-btn primary block">Dating-Profil speichern</button>
       <button type="button" id="flvc-dp-delete" class="flvc-btn danger block" hidden>Dating-Profil löschen</button>
     </form>
+  </section>
+
+  <!-- ===== Fremdes Profil (Sheet): Bild/Banner/Links falls geliefert ===== -->
+  <div id="flvc-person-backdrop" class="flvc-backdrop" hidden></div>
+  <section id="flvc-person-sheet" class="flvc-sheet" role="dialog" aria-modal="true"
+           aria-labelledby="flvc-person-title" hidden>
+    <div class="flvc-sheet-grip" aria-hidden="true"></div>
+    <header class="flvc-sheet-head">
+      <h2 id="flvc-person-title">Profil</h2>
+      <button type="button" id="flvc-person-close" class="flvc-icon" aria-label="Schließen">✕</button>
+    </header>
+    <div id="flvc-person-body"></div>
   </section>
 
   <!-- Bildansicht in der App (kein neuer Tab / keine externe App) -->

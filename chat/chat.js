@@ -1,10 +1,12 @@
-/* Flivanto Snapshot 52 / KI5 (641–650) – Chaträume + Freunde + Dating + Postfach.
+/* Flivanto Snapshot 53 / KI5 (741–750) – Chaträume + Freunde + Dating + Postfach.
    Chaträume privat (Einladung/Anfrage), Emoji, echte kleine Bilder,
    Admin-Meldungen. Freunde = gegenseitiges Folgen (Follow-Anfragen,
    Suche, Blockliste). Dating nur nach selbst erstelltem Dating-Profil
    + Stadt/grobem Standort; 1:1-Chat nur nach gegenseitigem Match.
    Postfach = Match-Chats + Aktivitäten. Keine Fake-Daten, keine Videos,
-   kein Upload in Dating/Postfach.
+   kein Upload in Dating/Postfach. Profilbilder (avatar_url) überall mit
+   Initialen-Fallback; fremdes Profil (Antippen) mit Banner/Links, falls
+   die API sie liefert – sonst ehrlich ohne, nichts erfunden.
    Regeln: nur echte Räume/Nachrichten aus der API (keine Fake-Daten,
    keine erfundenen Zahlen), ehrliche deutsche Fehler, Busy-Schutz,
    XSS-sicher: Nutzerdaten nur per textContent / setAttribute, nie innerHTML.
@@ -49,6 +51,7 @@
     matchStatus: $('flvc-match-status'), matchMessages: $('flvc-match-messages'),
     matchJump: $('flvc-match-jump'), matchInput: $('flvc-match-input'),
     matchSend: $('flvc-match-send'), matchSendForm: $('flvc-match-send-form'),
+    matchAva: $('flvc-match-ava'),
     matchEmojiOpen: $('flvc-match-emoji-open'),
     matchEmojiPanel: $('flvc-match-emoji-panel')
   };
@@ -95,7 +98,8 @@
     activityBadgeUnknown: false, inboxBadgeUnknown: false,
     activityBadgePlus: false, inboxBadgePlus: false, /* Kappung: Summe ist Mindestwert */
     pendingClientMsg: null, /* {scope, body, id} bis Server-Erfolg */
-    sheetSeq: 0, imageSeq: 0, datingLoadSeq: 0 /* Snapshot 52: Race-Schutz */
+    sheetSeq: 0, imageSeq: 0, datingLoadSeq: 0, /* Snapshot 52: Race-Schutz */
+    myPerson: null, personProfileSeq: 0 /* Snapshot 53: eigenes/fremdes Profil */
   };
 
   /* ---------- kleine Helfer ---------- */
@@ -113,8 +117,27 @@
     var n = num(v); return n == null ? null : Math.max(0, Math.floor(n));
   }
   function nameOf(u) {
-    if (!u) return 'Unbekannt';
-    return str(u.display_name).trim() || str(u.username).trim() || 'Unbekannt';
+    var p = personLike(u);
+    if (!p) return 'Unbekannt';
+    return str(p.display_name).trim() || str(p.username).trim() || 'Unbekannt';
+  }
+  function personIdOf(u) {
+    var p = personLike(u);
+    return p ? (p.user_id != null ? p.user_id : p.id) : null;
+  }
+  function isSelfPerson(u) {
+    var id = personIdOf(u);
+    return !!(id != null && state.myId != null &&
+      String(id) === String(state.myId));
+  }
+  /* Eigenen Stand (Name/Bild) merken, wo die API ihn ohnehin liefert –
+     fuer eigene Match-Nachrichten statt generischem „D“. */
+  function rememberMe(p) {
+    var person = personLike(p);
+    if (!person) return;
+    if (!str(person.display_name).trim() && !str(person.username).trim() &&
+        !person.avatar_url) return;
+    state.myPerson = Object.assign({}, state.myPerson || {}, person);
   }
   function roleLabel(role) {
     if (role === 'owner') return 'Inhaber';
@@ -234,26 +257,254 @@
                   function (e) { done(); throw e; });
   }
 
-  /* ---------- Avatar (XSS-sicher) ---------- */
-  function avatar(user) {
-    var box = el('div', 'flvc-ava');
-    var url = user && user.avatar_url ? String(user.avatar_url) : '';
-    if (/^(https:\/\/|\/(?!\/))/.test(url) && !/[\\\s\u0000-\u001f]/.test(url) &&
-        !/%(2e|2f|5c)/i.test(url)) {
+  /* ---------- Profilbild / Banner / Links (XSS-sicher) ----------
+     Snapshot 53: avatar_url in Chatraeumen (Nachrichten, Teilnehmer,
+     Ersteller), Freunden/Suche/Anfragen/Blockierten, Dating-Karten,
+     Postfach (Match-Zeilen, Aktivitaeten, Match-Kopf + Nachrichten)
+     und Meldungen. Fehlt/kaputt das Bild: Initialen statt Emoji/Luecke.
+     Banner/Links nur, wenn die API sie wirklich liefert (banner_url,
+     links/profile_links) – sonst wird nichts erfunden. */
+  function personLike(u) {
+    if (!u || typeof u !== 'object') return null;
+    var out = {};
+    var nested = [u.profile, u.user, u.sender, u.actor];
+    var fields = ['id', 'user_id', 'username', 'display_name', 'avatar_url',
+      'banner_url', 'links', 'profile_links', 'bio', 'interests', 'city',
+      'premium', 'account_visibility', 'restricted', 'stats', 'age',
+      'gender', 'looking_for', 'distance_label'];
+    nested.forEach(function (n) {
+      if (!n || typeof n !== 'object') return;
+      fields.forEach(function (f) {
+        if (out[f] == null && n[f] != null) out[f] = n[f];
+      });
+    });
+    fields.forEach(function (f) { if (u[f] != null) out[f] = u[f]; });
+    return out;
+  }
+  function initialsOf(user) {
+    var name = nameOf(user);
+    if (name === 'Unbekannt') return '?';
+    var words = name.split(/[^A-Za-zÄÖÜäöüß0-9]+/).filter(Boolean);
+    if (!words.length) return '?';
+    if (words.length >= 2) {
+      return (words[0][0] + words[words.length - 1][0]).toUpperCase();
+    }
+    return words[0].slice(0, 2).toUpperCase();
+  }
+  function safeImgUrl(v) {
+    var url = typeof v === 'string' ? v.trim() : '';
+    if (!url || url.length > 2048) return null;
+    if (!/^(https:\/\/|\/(?!\/))/.test(url)) return null;
+    if (/[\\\s\u0000-\u001f"'<>]/.test(url) || /%(2e|2f|5c)/i.test(url)) {
+      return null;
+    }
+    return url;
+  }
+  function avatar(user, clickable) {
+    var person = personLike(user) || {};
+    var canOpen = !!clickable && (personIdOf(person) != null ||
+      str(person.username).trim());
+    var box = el(canOpen ? 'button' : 'div',
+      'flvc-ava' + (canOpen ? ' flvc-ava-btn' : ''));
+    if (canOpen) {
+      box.type = 'button';
+      box.setAttribute('aria-label', 'Profil von ' + nameOf(person) + ' ansehen');
+      box.title = 'Profil von ' + nameOf(person) + ' ansehen';
+      box.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        openPersonProfile(person);
+      });
+    } else {
+      box.setAttribute('aria-hidden', 'true');
+    }
+    var url = safeImgUrl(person.avatar_url);
+    if (url) {
       var img = document.createElement('img');
       img.alt = '';
       img.loading = 'lazy';
       img.referrerPolicy = 'no-referrer';
       img.addEventListener('error', function () {
         img.remove();
-        box.textContent = (nameOf(user).trim()[0] || '?').toUpperCase();
+        box.textContent = initialsOf(person);
       });
       img.src = url;
       box.appendChild(img);
     } else {
-      box.textContent = (nameOf(user).trim()[0] || '?').toUpperCase();
+      box.textContent = initialsOf(person);
     }
     return box;
+  }
+  function nameButton(person, text) {
+    var p = personLike(person) || {};
+    if (personIdOf(p) == null && !str(p.username).trim()) {
+      return el('b', null, text);
+    }
+    var b = el('button', 'flvc-name-btn', text);
+    b.type = 'button';
+    b.setAttribute('aria-label', 'Profil von ' + nameOf(p) + ' ansehen');
+    b.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      openPersonProfile(p);
+    });
+    return b;
+  }
+  function bannerEl(person) {
+    var p = personLike(person) || {};
+    var url = safeImgUrl(p.banner_url);
+    if (!url) return null;
+    var box = el('div', 'flvc-banner');
+    box.setAttribute('aria-hidden', 'true');
+    var img = document.createElement('img');
+    img.alt = '';
+    img.loading = 'lazy';
+    img.referrerPolicy = 'no-referrer';
+    img.addEventListener('error', function () { box.remove(); });
+    img.src = url;
+    box.appendChild(img);
+    return box;
+  }
+  /* Profil-Links: nur http/https ohne Zugangsdaten, max. 5, ohne
+     Dubletten; Ziel-Host immer sichtbar (kein irrefuehrendes Label). */
+  function profileLinksOf(person) {
+    var p = personLike(person) || {};
+    var raw = Array.isArray(p.links) ? p.links
+      : Array.isArray(p.profile_links) ? p.profile_links : [];
+    var seen = {}, out = [];
+    raw.slice(0, 20).forEach(function (l) {
+      if (out.length >= 5) return;
+      var href = typeof l === 'string' ? l : l && (l.url || l.href);
+      if (typeof href !== 'string' || href.trim().length > 300) return;
+      var u;
+      try { u = new URL(href.trim()); } catch (e) { return; }
+      if ((u.protocol !== 'https:' && u.protocol !== 'http:') ||
+          u.username || u.password || !u.hostname) return;
+      if (seen[u.href]) return;
+      seen[u.href] = true;
+      var host = u.hostname.replace(/^www\./, '');
+      var label = (l && typeof l === 'object' &&
+        str(l.label || l.title).trim().slice(0, 40)) || host;
+      out.push({ label: label, host: host, url: u.href });
+    });
+    return out;
+  }
+  function linksEl(person) {
+    var links = profileLinksOf(person);
+    if (!links.length) return null;
+    var nav = el('nav', 'flvc-profile-links');
+    nav.setAttribute('aria-label',
+      'Profil-Links von ' + nameOf(person));
+    links.forEach(function (l) {
+      var a = el('a', 'flvc-profile-link',
+        '🔗 ' + l.label + (l.label !== l.host ? ' · ' + l.host : ''));
+      a.href = l.url;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer nofollow';
+      nav.appendChild(a);
+    });
+    return nav;
+  }
+
+  /* Fremdes Profil als Sheet: sofort mit dem bereits sichtbaren
+     Stand (Bild/Banner/Links, falls geliefert), danach frische
+     Profildaten per Nutzername – Fehler loeschen nichts Sichtbares. */
+  function renderPersonProfile(person, note) {
+    var body = $('flvc-person-body');
+    if (!body) return;
+    var p = personLike(person) || {};
+    $('flvc-person-title').textContent = nameOf(p);
+    body.replaceChildren();
+    var banner = bannerEl(p);
+    if (banner) { banner.classList.add('sheet'); body.appendChild(banner); }
+    var head = el('div', 'flvc-person-head');
+    head.appendChild(avatar(p));
+    var titleBox = el('div');
+    titleBox.appendChild(el('h3', 'flvc-person-name',
+      nameOf(p) + (p.premium ? ' ⭐' : '')));
+    var meta = [];
+    if (p.username) meta.push('@' + str(p.username));
+    if (str(p.city).trim() && !/\d+[.,]\d{3,}/.test(str(p.city))) {
+      meta.push('📍 ' + str(p.city).trim());
+    }
+    if (p.account_visibility === 'private') meta.push('privates Konto');
+    else if (p.account_visibility === 'followers') {
+      meta.push('nur für Follower sichtbar');
+    }
+    if (meta.length) {
+      titleBox.appendChild(el('p', 'flvc-dating-meta', meta.join(' · ')));
+    }
+    head.appendChild(titleBox);
+    body.appendChild(head);
+    if (str(p.bio).trim()) {
+      body.appendChild(el('p', 'flvc-dating-bio', str(p.bio).trim()));
+    }
+    var interestRaw = Array.isArray(p.interests)
+      ? p.interests.join(',') : str(p.interests);
+    var seenTag = {};
+    var tags = interestRaw.split(',').map(function (s) { return s.trim(); })
+      .filter(function (t) {
+        var k = t.toLowerCase();
+        if (!t || seenTag[k]) return false;
+        seenTag[k] = true; return true;
+      }).slice(0, 10);
+    if (tags.length) {
+      var tagBox = el('div', 'flvc-tags');
+      tags.forEach(function (t) { tagBox.appendChild(el('span', 'flvc-tag', t)); });
+      body.appendChild(tagBox);
+    }
+    var links = linksEl(p);
+    if (links) body.appendChild(links);
+    if (p.stats && typeof p.stats === 'object') {
+      var statBits = [];
+      [['following', 'Gefolgt'], ['followers', 'Follower'],
+       ['likes_received', 'Likes']].forEach(function (cfg) {
+        var n = count(p.stats[cfg[0]]);
+        if (n != null) statBits.push(n.toLocaleString('de-DE') + ' ' + cfg[1]);
+      });
+      if (statBits.length) {
+        body.appendChild(el('p', 'flvc-dating-meta', statBits.join(' · ')));
+      }
+    }
+    if (p.restricted) {
+      body.appendChild(el('p', 'flvc-note',
+        'Dieses allgemeine Profil ist eingeschränkt – gezeigt wird nur, was hier bereits sichtbar war.'));
+    }
+    if (note) body.appendChild(el('p', 'flvc-note', note));
+    var pid = personIdOf(p);
+    if (pid != null && !isSelfPerson(p)) {
+      var actions = el('button', 'flvc-btn ghost block', '⋯ Melden / Blockieren');
+      actions.type = 'button';
+      actions.addEventListener('click', function () {
+        openPersonMenu({ kind: 'profile', userId: pid, name: nameOf(p) });
+      });
+      body.appendChild(actions);
+    }
+  }
+  function openPersonProfile(person) {
+    var p = personLike(person) || {};
+    var seq = ++state.personProfileSeq;
+    renderPersonProfile(p, str(p.username).trim()
+      ? 'Profil wird aktualisiert …' : null);
+    openSheet('person');
+    var username = str(p.username).trim().replace(/^@/, '');
+    if (!username) return;
+    api('/users/' + encodeURIComponent(username)).then(function (data) {
+      if (seq !== state.personProfileSeq) return;
+      var fresh = personLike(data && data.profile) || {};
+      /* Leere frische Felder loeschen keinen bereits sichtbaren Stand
+         (z. B. Dating-Bio bei eingeschraenktem Allgemeinprofil). */
+      var merged = Object.assign({}, p);
+      Object.keys(fresh).forEach(function (k) {
+        var v = fresh[k];
+        if (v != null && v !== '' && !(Array.isArray(v) && !v.length)) {
+          merged[k] = v;
+        }
+      });
+      renderPersonProfile(merged);
+    }).catch(function () {
+      if (seq !== state.personProfileSeq) return;
+      renderPersonProfile(p,
+        'Profil-Details konnten nicht geladen werden – gezeigt wird der bereits bekannte Stand.');
+    });
   }
 
   /* ---------- Zeit ---------- */
@@ -464,19 +715,30 @@
           ? memberCount + ' / ' + maxMembers + ' Teilnehmer'
           : (memberCount === 1 ? '1 Teilnehmer' : memberCount + ' Teilnehmer'));
       }
-      if (str(room.owner_name).trim()) parts.push('von ' + str(room.owner_name));
+      /* Ersteller mit Profilbild/Initialen statt nur Name (falls
+         die API creator.avatar_url liefert; sonst ehrlich Initialen). */
       if (room.last_message_at) {
         parts.push('zuletzt aktiv ' + relativeLabel(room.last_message_at));
       }
       meta.textContent = parts.join(' · ');
+      var creator = room.creator || (str(room.owner_name).trim()
+        ? { id: room.owner_id, display_name: room.owner_name } : null);
+      if (creator && nameOf(creator) !== 'Unbekannt') {
+        if (parts.length) meta.appendChild(document.createTextNode(' · von '));
+        else meta.appendChild(document.createTextNode('von '));
+        var chip = el('span', 'flvc-creator-chip');
+        chip.appendChild(avatar(creator, true));
+        chip.appendChild(nameButton(creator, nameOf(creator)));
+        meta.appendChild(chip);
+      }
       if (room.joined) {
-        if (parts.length) meta.appendChild(document.createTextNode(' · '));
+        if (meta.childNodes.length) meta.appendChild(document.createTextNode(' · '));
         meta.appendChild(el('span', 'joined', 'Du bist dabei'));
       } else if (room.my_join_request) {
-        if (parts.length) meta.appendChild(document.createTextNode(' · '));
+        if (meta.childNodes.length) meta.appendChild(document.createTextNode(' · '));
         meta.appendChild(el('span', 'pending', 'Anfrage läuft'));
       }
-      if (meta.textContent) main.appendChild(meta);
+      if (meta.childNodes.length) main.appendChild(meta);
       card.appendChild(main);
 
       var actions = el('div', 'flvc-room-actions');
@@ -564,6 +826,7 @@
         state.roomsLoaded = true;
         state.roomsError = false;
         if (data.me && data.me.id != null) state.myId = data.me.id;
+        rememberMe(data.me);
         state.canModerateGlobal = !!(data.me && data.me.can_moderate_global);
         state.isAdminGlobal = !!(data.me && data.me.is_admin);
         els.adminOpen.hidden = !state.canModerateGlobal;
@@ -784,6 +1047,13 @@
         if (state.messages.length !== before) changed = true;
       }
     }
+    /* Sicherheitsnetz: gleiche ID nie zweimal rendern, auch wenn
+       eine Antwort sie doppelt enthielt. */
+    var seenMsg = {};
+    state.messages = state.messages.filter(function (m) {
+      if (seenMsg[String(m.id)]) return false;
+      seenMsg[String(m.id)] = true; return true;
+    });
     state.messages.sort(function (a, b) { return (num(a.id) || 0) - (num(b.id) || 0); });
     return changed;
   }
@@ -861,6 +1131,7 @@
          Mitgliedschaft (Meldungs-Ansicht) bekommt Moderator-Rechte in
          der UI, ist aber kein Teilnehmer (Senden bleibt gesperrt). */
       var mine = state.members.filter(function(m){ return m.is_me; })[0];
+      if (mine) rememberMe(mine);
       if (mine) {
         state.me = { id: mine.user_id, role: mine.role };
         if (state.room) state.room.joined = true;
@@ -1075,7 +1346,7 @@
       prevMsg = m;
       var row = el('div', 'flvc-msg-row' + (mine ? ' mine' : '') +
         (grouped ? ' grouped' : ''));
-      row.appendChild(avatar(m));
+      row.appendChild(avatar(m, !mine && !grouped));
 
       var wrap = el('div', 'flvc-msg-wrap');
       var who = nameOf(m) + (mine ? ' (du)' : '');
@@ -1436,7 +1707,7 @@
   }
 
   /* ================= Sheets (allgemein) ================= */
-  var sheets = ['create', 'members', 'action', 'report', 'confirm', 'manage', 'admin', 'dating-profile'];
+  var sheets = ['create', 'members', 'action', 'report', 'confirm', 'manage', 'admin', 'dating-profile', 'person'];
   function openSheet(name) {
     state.sheetSeq++; /* jede neue Sheet-Oeffnung entwertet alte Async-Antworten */
     sheets.forEach(function (s) {
@@ -1473,7 +1744,7 @@
   sheets.forEach(function (s) {
     $('flvc-' + s + '-backdrop').addEventListener('click', closeSheets);
   });
-  ['create', 'members', 'action', 'report', 'manage', 'admin', 'dating-profile'].forEach(function (s) {
+  ['create', 'members', 'action', 'report', 'manage', 'admin', 'dating-profile', 'person'].forEach(function (s) {
     $('flvc-' + s + '-close').addEventListener('click', closeSheets);
   });
   /* Bildansicht in der App (Snapshot 44): Chat- und Dating-Bilder
@@ -1618,10 +1889,10 @@
     }
     sorted.forEach(function (member) {
       var row = el('div', 'flvc-member');
-      row.appendChild(avatar(member));
+      row.appendChild(avatar(member, true));
       var who = el('div', 'flvc-member-who');
       var mine = !!(state.me && String(member.user_id) === String(state.me.id));
-      who.appendChild(el('b', null, nameOf(member) + (mine ? ' (du)' : '')));
+      who.appendChild(nameButton(member, nameOf(member) + (mine ? ' (du)' : '')));
       var sub = [];
       if (member.username) sub.push('@' + str(member.username));
       if (member.joined_at) sub.push('dabei seit ' + dayLabel(member.joined_at));
@@ -2029,9 +2300,9 @@
   /* ================= Zugang verwalten (Einladen/Anfragen) ================= */
   function personRow(person, buttons) {
     var row = el('div', 'flvc-member');
-    row.appendChild(avatar(person));
+    row.appendChild(avatar(person, true));
     var who = el('div', 'flvc-member-who');
-    who.appendChild(el('b', null, nameOf(person)));
+    who.appendChild(nameButton(person, nameOf(person)));
     if (person.username) who.appendChild(el('span', null, '@' + str(person.username)));
     row.appendChild(who);
     (buttons || []).forEach(function (b) { row.appendChild(b); });
@@ -2370,6 +2641,15 @@
       (state.adminReportsHasMore ? ' – mehr verfügbar.' : '.')));
     reports.forEach(function (r) {
       var card = el('article', 'flvc-admin-card');
+      var reportedPerson = r.reported_user || r.reporter;
+      if (reportedPerson) {
+        var adminHead = el('div', 'flvc-admin-head');
+        adminHead.appendChild(avatar(reportedPerson, true));
+        adminHead.appendChild(nameButton(reportedPerson,
+          nameOf(reportedPerson) +
+          (r.reported_user ? ' (gemeldet)' : ' (meldet)')));
+        card.appendChild(adminHead);
+      }
       card.appendChild(el('p', null,
         '🚩 ' + (REASON_LABELS[r.reason] || 'Sonstiges') +
         ' · Raum „' + (str(r.room && r.room.name).trim() || 'Chatraum') + '“' +
@@ -2508,11 +2788,18 @@
     badge.textContent = n == null ? ''
       : n > 99 ? '99+' : String(n) + (plus ? '+' : '');
     badge.setAttribute('aria-label', badge.hidden ? ''
-      : badge.textContent + ' neu');
-    badge.removeAttribute('title');
+      : plus ? 'mindestens ' + n + ' neu' : badge.textContent + ' neu');
+    if (plus && !badge.hidden) badge.title = 'mindestens ' + n + ' neu';
+    else badge.removeAttribute('title');
   }
   /* Postfach-Badge = echte ungelesene Match-Nachrichten (nur bei
      aktivem Dating) + echte ungelesene Aktivitäten. */
+  /* Follow-Anfragen kommen serverseitig mit Limit 100: bei voller
+     Seite ist die Badge ein Mindestwert, keine exakte Zahl. */
+  function setFriendsBadge(rawCount) {
+    var n = count(rawCount) || 0;
+    setTabBadge('friends', n >= 100 ? n + '+' : n);
+  }
   function badgeUnknown(tab) {
     var badge = $('flvc-badge-' + tab);
     if (!badge) return;
@@ -2529,6 +2816,7 @@
     (Array.isArray(items) ? items : []).forEach(function (it) {
       if (it && it.type) perType[it.type] = (perType[it.type] || 0) + 1;
     });
+    if ((Array.isArray(items) ? items.length : 0) >= 100) return true;
     return Object.keys(perType).some(function (t) { return perType[t] >= 30; });
   }
   function updateInboxBadge() {
@@ -2673,9 +2961,9 @@
   /* Zeile für Freunde/Suche/Anfragen/Blockierte. person: {user_id,...} */
   function friendRow(person, sub, buttons, ctxKind, following) {
     var row = el('div', 'flvc-member');
-    row.appendChild(avatar(person));
+    row.appendChild(avatar(person, true));
     var who = el('div', 'flvc-member-who');
-    who.appendChild(el('b', null, nameOf(person)));
+    who.appendChild(nameButton(person, nameOf(person)));
     var parts = [];
     if (person.username) parts.push('@' + str(person.username));
     if (sub) parts.push(sub);
@@ -2738,7 +3026,8 @@
           return Object.assign({}, b, { user_id: b.id != null ? b.id : b.user_id });
         });
       if (!state.friendsErrors.requests) {
-        setTabBadge('friends', state.followRequests.incoming.length);
+        setFriendsBadge(Array.isArray(all[1] && all[1].incoming)
+          ? all[1].incoming.length : state.followRequests.incoming.length);
       } else {
         badgeUnknown('friends'); /* alter Zaehler waere falsch exakt */
       }
@@ -2882,9 +3171,9 @@
       state.blocks.forEach(function (p) {
         var person = Object.assign({}, p, { user_id: p.user_id != null ? p.user_id : p.id });
         var row = el('div', 'flvc-member');
-        row.appendChild(avatar(person));
+        row.appendChild(avatar(person, true));
         var who = el('div', 'flvc-member-who');
-        who.appendChild(el('b', null, nameOf(person)));
+        who.appendChild(nameButton(person, nameOf(person)));
         var sub = [];
         if (person.username) sub.push('@' + str(person.username));
         if (p.blocked_at) sub.push('blockiert ' + relativeLabel(p.blocked_at));
@@ -2982,6 +3271,7 @@
          wieder als aktiv zeigen. */
       if (seq !== state.profileSeq) return state.datingProfile;
       state.datingProfile = data.profile || { profile_created: false };
+      rememberMe(state.datingProfile);
       return state.datingProfile;
     });
   }
@@ -3291,13 +3581,18 @@
   }
   function datingCardEl(card) {
     var wrap = el('article', 'flvc-dating-card');
+    /* Fremdes Profil: Banner oben, Links unten – nur falls geliefert. */
+    var banner = bannerEl(card);
+    if (banner) { banner.classList.add('dating'); wrap.appendChild(banner); }
     var head = el('div', 'flvc-dating-head');
-    head.appendChild(avatar(card));
+    head.appendChild(avatar(card, true));
     var titleBox = el('div');
     var name = nameOf(card);
     var age = num(card.age);
-    titleBox.appendChild(el('h2', 'flvc-dating-name',
+    var datingTitle = el('h2', 'flvc-dating-name');
+    datingTitle.appendChild(nameButton(card,
       name + (age != null ? ', ' + age : '') + (card.premium ? ' ⭐' : '')));
+    titleBox.appendChild(datingTitle);
     var meta = [];
     if (card.username) meta.push('@' + str(card.username));
     if (card.city) meta.push('📍 ' + str(card.city));
@@ -3355,6 +3650,8 @@
       interests.forEach(function (t) { tags.appendChild(el('span', 'flvc-tag', t)); });
       wrap.appendChild(tags);
     }
+    var datingLinks = linksEl(card);
+    if (datingLinks) wrap.appendChild(datingLinks);
     var actions = el('div', 'flvc-swipe-actions');
     var pass = el('button', 'flvc-btn ghost', '✕ Weiter');
     pass.type = 'button';
@@ -3846,9 +4143,11 @@
           items: (Array.isArray(data.activity) ? data.activity : [])
             .filter(function (it) {
               if (!it || !str(it.text).trim()) return false;
-              if (it.id == null) return true;
-              if (seenAct[String(it.id)]) return false;
-              seenAct[String(it.id)] = true; return true;
+              /* Ohne ID: identische Ereignisse nicht doppelt zeigen. */
+              var key = it.id != null ? 'id:' + it.id
+                : [it.type, it.user_id, it.created_at, it.text].join('|');
+              if (seenAct[key]) return false;
+              seenAct[key] = true; return true;
             }),
           unread: count(data.unread) || 0,
           readAt: data.read_at || null
@@ -3858,8 +4157,12 @@
           return (db ? db.getTime() : 0) - (da ? da.getTime() : 0);
         });
         state.activityUnread = state.activity.unread;
-        if (state.activityFilter === 'all') {
-          state.activityBadgePlus = activityCapped(state.activity.items);
+        /* Gefilterte Ansicht darf ein '+' nur setzen, nie loeschen:
+           sie sieht nicht alle Typen. Nur „Alle“ kann es aufheben. */
+        if (activityCapped(state.activity.items)) {
+          state.activityBadgePlus = true;
+        } else if (state.activityFilter === 'all') {
+          state.activityBadgePlus = false;
         }
         state.activityBadgeUnknown = false;
         updateInboxBadge();
@@ -3878,7 +4181,9 @@
     if (!state.activity) return;
     if (state.activity.unread > 0) {
       var mark = el('button', 'flvc-btn ghost sm',
-        '✓ Alle als gelesen markieren (' + state.activity.unread + ' neu)');
+        '✓ Alle als gelesen markieren (' +
+        (state.activityBadgePlus ? 'mindestens ' : '') +
+        state.activity.unread + ' neu)');
       mark.type = 'button';
       mark.style.marginTop = '10px';
       mark.addEventListener('click', function () {
@@ -3914,8 +4219,13 @@
       var readAt = parseDate(state.activity.readAt);
       var unread = !readAt || (created && created.getTime() > readAt.getTime());
       var row = el('div', 'flvc-activity' + (unread ? ' unread' : ''));
-      row.appendChild(item.avatar_url ? avatar(item)
-        : el('span', null, ACTIVITY_ICONS[item.type] || '🔔'));
+      /* Person bekannt: Profilbild oder Initialen (nie nur Emoji);
+         ohne Person ehrlich das Typ-Symbol. */
+      row.appendChild((item.avatar_url || str(item.display_name).trim() ||
+          str(item.username).trim())
+        ? avatar(item, true)
+        : el('span', 'flvc-activity-icon',
+            ACTIVITY_ICONS[item.type] || '🔔'));
       var main = el('div');
       main.appendChild(el('span', 'txt', str(item.text)));
       main.appendChild(el('span', 'when', relativeLabel(item.created_at) +
@@ -3949,6 +4259,7 @@
     state.matchHasOlder = true;
     state.matchNearBottom = true;
     els.matchName.textContent = nameOf(conv.user);
+    if (els.matchAva) els.matchAva.replaceChildren(avatar(conv.user, true));
     els.matchMeta.textContent = 'Ihr habt ein Match 💘' +
       (conv.user && conv.user.username ? ' · @' + str(conv.user.username) : '');
     els.matchMessages.replaceChildren(loadingBox('Nachrichten werden geladen …'));
@@ -3963,6 +4274,7 @@
   }
   function closeMatch(clearDraft) {
     stopMatchPolling();
+    if (els.matchAva) els.matchAva.replaceChildren();
     state.match = null;
     state.matchMessages = [];
     els.matchEmojiPanel.hidden = true;
@@ -4007,6 +4319,11 @@
         state.matchMessages.push(m);
         changed = true;
       }
+    });
+    var seenMatchMsg = {};
+    state.matchMessages = state.matchMessages.filter(function (m) {
+      if (seenMatchMsg[String(m.id)]) return false;
+      seenMatchMsg[String(m.id)] = true; return true;
     });
     state.matchMessages.sort(function (a, b) {
       return (num(a.id) || 0) - (num(b.id) || 0);
@@ -4198,7 +4515,9 @@
         box.appendChild(el('div', 'flvc-day', day));
       }
       var row = el('div', 'flvc-msg-row' + (m.mine ? ' mine' : ''));
-      row.appendChild(avatar(m.mine ? { display_name: 'Du' } : state.match.user));
+      row.appendChild(avatar(m.mine
+        ? (state.myPerson || { display_name: 'Du' })
+        : state.match.user, !m.mine));
       var wrap = el('div', 'flvc-msg-wrap');
       wrap.appendChild(el('p', 'flvc-msg-who',
         m.mine ? 'Du' : nameOf(state.match.user)));
@@ -4379,7 +4698,7 @@
     var inboxSeq = state.inboxSeq;
     api('/follow-requests').then(function (data) {
       if (friendsSeq !== state.friendsSeq) return;
-      setTabBadge('friends', dedupePeople(data.incoming).length);
+      setFriendsBadge(Array.isArray(data.incoming) ? data.incoming.length : 0);
     }).catch(function (e) {
       /* Nicht angemeldet (401) ist kein unbekannter Zaehler. */
       if (friendsSeq === state.friendsSeq && e.status !== 401) {
