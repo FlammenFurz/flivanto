@@ -384,7 +384,10 @@
   var tabBar = root.querySelector('.flv-tabs');
   if (tabBar) tabBar.addEventListener('keydown', function (ev) {
     if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].indexOf(ev.key) < 0) return;
-    var tabs = Array.prototype.slice.call(tabBar.querySelectorAll('button'));
+    /* Snapshot 66 (2061): versteckter Dating-Tab ist kein
+       Tastatur-Ziel, solange kein Dating-Profil existiert. */
+    var tabs = Array.prototype.slice.call(tabBar.querySelectorAll('button'))
+      .filter(function (b) { return !b.hidden; });
     var i = tabs.indexOf(document.activeElement);
     if (i < 0) return;
     ev.preventDefault();
@@ -1153,6 +1156,13 @@
     if (!confirm(label + ' wirklich entfernen?')) return;
     imgOpBusy = true;
     btn.disabled = true;
+    /* Snapshot 66 (2062): Speichern/Links parallel zum Entfernen
+       sperren, sonst laufen Refresh und PATCH gegeneinander. */
+    var rmLocked = Array.prototype.slice.call(root.querySelectorAll(
+      '#flv-f-save,#flv-f-cancel,#flv-links-save,#flv-link-add,' +
+      (kind === 'avatar' ? '#flv-banner-remove' : '#flv-avatar-remove')))
+      .filter(function (x) { return !x.disabled; });
+    rmLocked.forEach(function (x) { x.disabled = true; });
     api('/profile/' + kind, { method: 'DELETE' })
       .then(function (data) {
         var imgKey = kind === 'avatar' ? 'avatar_url' : 'banner_url';
@@ -1182,18 +1192,46 @@
       .catch(function (e) {
         btn.disabled = false;
         toast('⚠️ ' + e.message + ' ' + label + ' wurde NICHT entfernt.');
-      }).then(function () { imgOpBusy = false; });
+      }).then(function () {
+        imgOpBusy = false;
+        rmLocked.forEach(function (x) { x.disabled = false; });
+      });
   }
 
   /* ---------- Profil ---------- */
+  var profileSeq = 0;
   function loadProfile() {
     var el = $('#flv-view-profile'); loading(el);
+    /* Snapshot 66 (2065): aeltere parallele Profil-Antwort darf
+       neueren Stand (z. B. nach Bild-/Links-Refresh) nicht
+       ueberschreiben. */
+    var mySeq = ++profileSeq;
     Promise.all([
       api('/me'), api('/me/profile').catch(function () { return null; }),
       api('/me/stats').catch(function () { return null; })
     ]).then(function (r) {
+      if (mySeq !== profileSeq) return;
       var me = r[0].user || {};
       if (!strVal(me.username).trim()) throw new Error('Profil konnte nicht geladen werden. Bitte erneut versuchen.');
+      /* Snapshot 66 (2065): Konto-Wechsel in derselben Ansicht -
+         Wallet/Shop/Admin-Caches des vorigen Kontos duerfen nie
+         als Stand des neuen Kontos stehen bleiben (Floor-Leak/
+         Fake-Guthaben bei kaputtem Echo). */
+      var prevMe = state.me;
+      if (prevMe && (strVal(prevMe.username).toLowerCase() !==
+            strVal(me.username).toLowerCase() ||
+          (validId(prevMe.id) && validId(me.id) &&
+           intVal(prevMe.id) !== intVal(me.id)))) {
+        walletState.wallet = null; walletState.exchangeKey = null;
+        walletState.exchangeSig = ''; walletState.exchanging = false;
+        walletState.seq++; walletState.loadError = '';
+        shopState.catalog = null; shopState.buyKeys = {};
+        shopState.buying = false; shopState.q = '';
+        shopState.category = 'all'; shopState.affordable = false;
+        adminState.adjustKeys = {}; adminState.mainIds = {};
+        adminState.overviewSeq++;
+        txKind = ''; editDraftRestore = null; editInitial = null;
+      }
       var p = (r[1] && r[1].profile) || null; /* null = Laden fehlgeschlagen */
       var pv = p || {};
       /* Snapshot 55 (KI7): erst nach pv-Zuweisung merken, sonst bleibt
@@ -1377,7 +1415,9 @@
       if (sec && openSection(sec)) {
         pendingSection = null; cleanSetupUrl();
       }
-    }).catch(function (e) { fail(el, e, 'profile'); });
+    }).catch(function (e) {
+      if (mySeq === profileSeq) fail(el, e, 'profile');
+    });
   }
   /* Snapshot 64 (1818): Ungespeicherte Editor-Eingaben (Name/Bio/
      Interessen/Schalter/Links) gehen beim Refresh nach Bild-Upload,
@@ -1657,6 +1697,13 @@
          verwerfen (Refresh zeigt den gespeicherten Stand). */
       var linkFields = rowsBox.querySelectorAll('input, button');
       linkFields.forEach(function (x) { x.disabled = true; });
+      /* Snapshot 66 (2063): Profil-Speichern/Abbrechen/Bild-
+         Entfernen parallel zum Links-Speichern sperren (Race/
+         Refresh wuerde Eingaben verwerfen). */
+      var linkLocked = Array.prototype.slice.call(root.querySelectorAll(
+        '#flv-f-save,#flv-f-cancel,#flv-avatar-remove,#flv-banner-remove'))
+        .filter(function (x) { return !x.disabled; });
+      linkLocked.forEach(function (x) { x.disabled = true; });
       linksStatus.textContent = 'Speichert …';
       api('/profile/links', { method: 'PUT', body: { links: out } })
         .then(function (data) {
@@ -1690,6 +1737,7 @@
         }).then(function () {
           ev.target.disabled = false;
           linkFields.forEach(function (x) { x.disabled = false; });
+          linkLocked.forEach(function (x) { x.disabled = false; });
           syncLinkTools();
         });
     });
@@ -1720,6 +1768,13 @@
           !confirm('Stadt ausblenden schaltet Dating aus und beendet deine Matches und Chats. Trotzdem speichern?')) return;
       ev.target.disabled = true;
       var cancelBtn = $('#flv-f-cancel'); if (cancelBtn) cancelBtn.disabled = true;
+      /* Snapshot 66 (2063): waehrend des Speicherns keine weiteren
+         Editor-Eingaben/Aktionen - sonst verwirft der Refresh
+         neue Eingaben still oder Bild/Links laufen dagegen. */
+      var saveLocked = Array.prototype.slice.call(
+        slot.querySelectorAll('input, textarea, button'))
+        .filter(function (x) { return !x.disabled; });
+      saveLocked.forEach(function (x) { x.disabled = true; });
       var sentProfile = {
         display_name: $('#flv-f-name').value.trim(),
         bio: $('#flv-f-bio').value.replace(/\r\n?/g, '\n').replace(/\n{3,}/g, '\n\n').trim() || null,
@@ -1776,6 +1831,7 @@
         .catch(function (e) {
           ev.target.disabled = false;
           if (cancelBtn) cancelBtn.disabled = false;
+          saveLocked.forEach(function (x) { x.disabled = false; });
           toast(e.message);
         });
     });
@@ -1847,6 +1903,14 @@
   }
   function walletObj(v) {
     return v && typeof v === 'object' && !Array.isArray(v) ? v : null;
+  }
+  /* Snapshot 66 (2066/2067/2070): Tausch/Kauf/Admin-Anpassung sind
+     erst mit vollstaendigem Wallet-Echo (beide Staende echt) Erfolg -
+     ein blosses ok ohne Echo loescht keinen Idempotency-Key und
+     wird nie als gebucht behauptet. */
+  function walletEchoOk(v) {
+    var w = walletObj(v);
+    return !!w && balVal(w.coins) != null && balVal(w.diamonds) != null;
   }
   function normRole(v) {
     return typeof v === 'string' ? v.trim().toLowerCase() : '';
@@ -1925,6 +1989,14 @@
      Moderator/User sehen ihn nie; oeffentlich bleibt kein Rang sichtbar. */
   function canAdmin(me) {
     if (!me) return false;
+    /* Snapshot 66 (2069): Nur der Haupt-Admin ist Admin. Panel nur
+       fuer MrFlammenfurz selbst UND nur mit Admin-Rang - ein
+       fremdes Konto mit admin/superadmin/can_admin-Flag sieht
+       hier nichts (Server prueft jeden Aufruf zusaetzlich).
+       Oeffentlich bleibt kein Rang erkennbar. */
+    if (strVal(me.username).trim().toLowerCase() !== 'mrflammenfurz') {
+      return false;
+    }
     /* Snapshot 59 (1371): Admin nur mit Rang. Ist der eigene Rang
        bekannt, entscheidet er allein - ein widersprechendes
        can_admin-Flag (z. B. bei moderator/user) oeffnet nichts.
@@ -2297,12 +2369,23 @@
         idempotency_key: walletState.exchangeKey } })
         .then(function (r) {
           walletState.exchanging = false;
+          walletState.seq++; /* aeltere parallele Antworten verwerfen */
+          /* Snapshot 66 (2066): ohne vollstaendiges Wallet-Echo kein
+             Erfolgs-Toast und Key bleibt (Retry = duplicate-sicher). */
+          if (!walletEchoOk(r.wallet)) {
+            dir.disabled = false; amt.disabled = false;
+            body.querySelectorAll('[data-ex-quick],#flv-ex-swap')
+              .forEach(function (x) { x.disabled = false; });
+            preview(true);
+            toast('⚠️ Server hat den Tausch nicht bestätigt – bitte Guthaben neu laden und prüfen.');
+            loadWallet(); refreshAcc('flv-tx-acc');
+            return;
+          }
           walletState.clearExchange = true; /* Erfolg: Betrag nicht stehen lassen */
           walletState.exchangeKey = null; walletState.exchangeSig = '';
-          walletState.seq++; /* aeltere parallele Antworten verwerfen */
           toast(flagTrue(r.duplicate) ? 'Tausch war schon gebucht – nicht doppelt.'
             : 'Tausch erledigt.');
-          if (walletObj(r.wallet)) renderWallet(r.wallet); else loadWallet();
+          renderWallet(r.wallet);
           refreshAcc('flv-tx-acc');
         })
         .catch(function (e) {
@@ -2894,11 +2977,19 @@
           idempotency_key: shopState.buyKeys[sig] } })
           .then(function (r) {
             shopState.buying = false;
-            delete shopState.buyKeys[sig];
             walletState.seq++;
+            /* Snapshot 66 (2067): ohne vollstaendiges Wallet-Echo
+               kein 'Gekauft' und Key bleibt (Retry duplicate-sicher);
+               Katalog/Guthaben ehrlich neu laden. */
+            if (!walletEchoOk(r.wallet)) {
+              toast('⚠️ Server hat den Kauf nicht bestätigt – bitte Shop/Guthaben neu laden und prüfen.');
+              loadWallet(); loadShop(body); refreshAcc('flv-tx-acc');
+              return;
+            }
+            delete shopState.buyKeys[sig];
             toast(flagTrue(r.already_purchased) ? 'Kauf war schon gebucht – nicht doppelt.'
               : 'Gekauft: ' + (strVal(item.name) || (typeof item.id === 'string' ? item.id : String(intVal(item.id)))));
-            if (walletObj(r.wallet)) renderWallet(r.wallet); else loadWallet();
+            renderWallet(r.wallet);
             refreshAcc('flv-tx-acc');
             /* Ohne Inventar in der Antwort Katalog neu laden statt
                veralteten Besitz zu zeigen (Buchung bleibt Serverstand). */
@@ -3522,12 +3613,21 @@
           (locked ? ' disabled' : '') + '>Sperren</button>') +
       '<select class="flv-select flv-admin-role" aria-label="Rang"' +
       (locked ? ' disabled' : '') + '>' +
-      (locked ? [knownRole ? uRole : 'Rang unbekannt']
-        : ['user', 'moderator', 'admin', 'superadmin'].filter(function (role) {
-            return RANK[role] < myRank; })).map(function (role) {
+      /* Snapshot 66 (2069): Kein zweiter Admin per Rangwahl - nur
+         user/moderator sind setzbar. Ein fremder admin/superadmin
+         steht als gesperrte Ist-Option da (ehrlich, nicht als
+         vorausgewaehltes 'user') und kann nur herabgestuft werden. */
+      (locked ? [{ role: knownRole ? uRole : 'Rang unbekannt', off: false }]
+        : (RANK[uRole] >= 2
+            ? [{ role: uRole, off: true }] : [])
+          .concat(['user', 'moderator']
+            .filter(function (role) { return RANK[role] < myRank; })
+            .map(function (role) { return { role: role, off: false }; }))
+      ).map(function (o) {
         /* Snapshot 57 (1165): Rang aus Serverdaten immer escapen. */
-        return '<option value="' + esc(role) + '"' +
-          (uRole === role ? ' selected' : '') + '>' + esc(role) + '</option>';
+        return '<option value="' + esc(o.role) + '"' +
+          (uRole === o.role ? ' selected' : '') +
+          (o.off ? ' disabled' : '') + '>' + esc(o.role) + '</option>';
       }).join('') + '</select>' +
       '<button class="flv-btn sm alt" data-admin-act="role"' +
       (locked ? ' disabled' : '') + '>Rang setzen</button></div>' +
@@ -3652,6 +3752,11 @@
           confirmText = 'Sperre aufheben?';
         } else if (act === 'role') {
           payload = { role: wrap.querySelector('.flv-admin-role').value };
+          /* Snapshot 66 (2069): admin/superadmin wird hier nie
+             vergeben - nur der Haupt-Admin ist Admin. */
+          if (payload.role !== 'user' && payload.role !== 'moderator') {
+            return toast('Admin-Rang wird nicht vergeben – nur der Haupt-Admin ist Admin.');
+          }
           /* Snapshot 60 (1468): gleicher Rang ist kein Vorgang. */
           if (payload.role === wrap.getAttribute('data-role')) {
             return toast('Rang ist schon „' + payload.role + '“.');
@@ -3698,11 +3803,28 @@
         });
         api('/admin/users/' + id + '/' + act, { method: 'POST', body: payload })
           .then(function (r) {
+            /* Snapshot 66 (2070): Erfolg nur mit passendem Echo -
+               Wallet komplett bzw. Nutzer mit Ziel-Zustand. Sonst
+               kein 'Erledigt', Adjust-Key bleibt, Liste neu laden. */
+            var echoOk = act === 'wallet-adjust' ? walletEchoOk(r.wallet)
+              : !!(r.user && typeof r.user === 'object' &&
+                   validId(r.user.id) && intVal(r.user.id) === id &&
+                   (act === 'ban'
+                     ? (r.user.is_banned === true || r.user.is_banned === 1)
+                     : act === 'unban'
+                     ? (r.user.is_banned === false || r.user.is_banned === 0)
+                     : normRole(r.user.role) === payload.role));
+            if (!echoOk) {
+              toast('⚠️ Server hat die Änderung nicht bestätigt – Liste wird neu geladen.');
+              if (act === 'wallet-adjust' && id === Number(me.id)) loadWallet();
+              loadAdminOverview(); reload();
+              return;
+            }
             if (b._adjustSig) delete adminState.adjustKeys[b._adjustSig];
             toast(flagTrue(r.duplicate) ? 'War schon gebucht – nicht doppelt.' : 'Erledigt.');
             if (act === 'wallet-adjust' && id === Number(me.id)) {
               walletState.seq++;
-              if (walletObj(r.wallet)) renderWallet(r.wallet); else loadWallet();
+              renderWallet(r.wallet);
               refreshAcc('flv-tx-acc');
             }
             loadAdminOverview();
@@ -4686,7 +4808,7 @@
         { label: '👤 Profil / Wallet öffnen', view: 'profile' }],
       [/einstellung|passwort|sichtbarkeit|blockiert|abo|sitzung|gerät|daten export|konto löschen|deaktivieren/, 'Im Profil unter „Einstellungen“ stellst du Sichtbarkeit ein, siehst Konto-Status, Blockierte, Abos und angemeldete Geräte, änderst dein Passwort und kannst deine Daten exportieren.',
         { label: '⚙️ Einstellungen öffnen', view: 'profile' }],
-      [/admin|moderator/, 'Einen Admin-Bereich sehen nur Konten mit Admin-Rang in ihrem eigenen Profil. Öffentlich ist kein Rang erkennbar – es gibt keine Admin-Abzeichen.', null],
+      [/admin|moderator/, 'Einen Admin-Bereich sieht nur das geschützte Haupt-Admin-Konto mit Admin-Rang in seinem eigenen Profil – es gibt nur diesen einen Admin. Öffentlich ist kein Rang erkennbar – es gibt keine Admin-Abzeichen.', null],
       [/profil|bio|stadt zeigen|profilbild|banner|highlight|beitrag/, 'In deinem Profil kannst du über „Profil bearbeiten“ Anzeigename, Bio, Interessen, Stadt-/Entfernungs-Anzeige, Profilbild und Banner (Avatar antippen oder „Profilbild einrichten“, fotografieren oder Bild wählen, Zuschnitt ziehen/zoomen/drehen, hochladen oder entfernen – gespeichert erst nach Server-Bestätigung) sowie bis zu 5 Links (nur https) ändern. Beiträge, Highlights (max. 3 angepinnt), Gelikt/Gemerkt und gemerkte YouTube-Videos stehen unter deinem Profil; Follower/Gefolgt antippen öffnet die echten Listen. Benutzername, Geburtstag und Stadt selbst sind fest.',
         { label: '👤 Profil öffnen', view: 'profile' }],
       [/standort|koordinaten|adresse|entfernung/, 'Deine genaue Adresse und deine Koordinaten werden nie gezeigt. Im Dating sehen andere nur deine Stadt und eine ungefähre Entfernung – und nur, wenn dein Dating aktiv ist.', null],
@@ -4850,10 +4972,12 @@
   /* ---------- Start: Dating nur mit eigenem Dating-Profil sichtbar ---------- */
   $('#flv-dating-tab').hidden = true;
   api('/dating/profile').then(function (r) {
-    state.dating = r.profile || {};
-    $('#flv-dating-tab').hidden = !state.dating.profile_created;
+    state.dating = (r.profile && typeof r.profile === 'object') ? r.profile : {};
+    /* Snapshot 66 (2061): nur echtes true/1 zeigt Dating - ein
+       String 'false' ist kein selbst erstelltes Dating-Profil. */
+    $('#flv-dating-tab').hidden = !flagTrue(state.dating.profile_created);
     var db = $('#flv-dating-btn');
-    if (db && state.dating.profile_created) db.textContent = '💘 Dating öffnen';
+    if (db && flagTrue(state.dating.profile_created)) db.textContent = '💘 Dating öffnen';
   }).catch(function () { /* Dating bleibt ohne Profil unsichtbar */ });
   window.FlivantoProfile = { show: show, refresh: refresh,
     /* 1811: Shell/Onboarding kann Einrichtung direkt oeffnen:

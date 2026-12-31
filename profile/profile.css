@@ -767,3 +767,10 @@ html.embedded .flv-tabs{margin-top:0}
 @media(max-width:360px){#flv-hero-banner-btn{width:calc(100% + 22px)}
  .flv-shop-tools{flex-direction:column}.flv-shop-aff{flex:1 1 auto}}
 @media(prefers-reduced-motion:reduce){.flv-banner-cta{backdrop-filter:none}}
+
+/* Snapshot 66 (2061-2070): Link-Vorschau ist eigene Zeile (Desktop
+   quetschte flex-basis:100% ohne Wrap die Eingaben), gesperrte
+   Ist-Rang-Option und Wallet-Zahlen bleiben lesbar. */
+.flv-link-row{flex-wrap:wrap}
+.flv-admin-role option:disabled{color:var(--mut)}
+.flv-kv b{overflow-wrap:anywhere;text-align:right}
