@@ -1,4 +1,14 @@
-/* Snapshot 91 / KI5 (4541–4550) – Freunde-Voice direkt:
+/* Snapshot 92 / KI5 (4641–4650) – Voice-only gehaertet:
+   4641 Raum-Bann/Block stoppt Aufnahme+Vorschau, 4642 Freunde-
+   Voice nur bestaetigt gegenseitig (Server-Thread allein reicht
+   nicht zum Aufnehmen/Senden), 4643 Premium-Likes: Zeile erst
+   nach Server-Erfolg weg, Zaehler strikt, 4644 Dating-Navigation
+   auch bei unbekanntem Profil zu, 4645 Standort nur mit eigenem
+   Dating-Profil + ausdruecklichem Klick, 4646 Voice-Kommentar in
+   Aktivitaeten mit Melden/Blockieren, 4647 Recorder hart max.
+   120 s (auch bei gedrosseltem Timer), 4648 Sende-Bestaetigung
+   muss von mir sein, 4649 toter Emoji-Kommentar raus, 4650 Tests.
+   Vorher Snapshot 91 / KI5 (4541–4550) – Freunde-Voice direkt:
    nur gegenseitige Freunde oeffnen den 1:1-Chat (4541), eigene
    Ansicht ohne Textfeld/Emoji/Bild-Senden, Alt-Text nur Verlauf
    (4542), Recorder als drittes Ziel 'friend' mit frischem
@@ -3629,7 +3639,8 @@
     $('flvc-report-who').textContent = ctx.voiceId != null
       ? 'Du meldest eine Sprachnachricht von „' + ctx.name + '“.' +
         (ctx.kind === 'match' ? ' (Match-Chat)'
-          : ctx.kind === 'friend' ? ' (Freunde-Chat)' : ' (Chatraum)')
+          : ctx.kind === 'friend' ? ' (Freunde-Chat)'
+          : ctx.kind === 'activity' ? ' (Kommentar)' : ' (Chatraum)')
       : ctx.kind === 'message'
       ? 'Du meldest eine Nachricht von „' + ctx.name + '“ in diesem Raum.'
       : ctx.kind === 'room'
@@ -3697,7 +3708,8 @@
               target_user_id: ctx.userId,
               context: ctx.kind === 'dating' ? 'dating'
                 : ctx.kind === 'match' ||
-                  (ctx.kind === 'friend' && ctx.voiceId != null)
+                  ((ctx.kind === 'friend' || ctx.kind === 'activity') &&
+                   ctx.voiceId != null)
                   ? 'chat' : 'profile',
               message_id: ctx.messageId != null ? ctx.messageId : null,
               reason: reason, details: note || null
@@ -4774,11 +4786,20 @@
     updateInboxBadge();
   }
   function showTab(name) {
-    if (name === 'dating' && state.datingProfile !== undefined &&
+    /* 4644: Auch bei noch unbekanntem Profil-Stand bleibt Dating
+       inkl. Navigation zu – erst der bestaetigte eigene Profil-
+       Stand oeffnet den Bereich (Inhalt dann weiter Stadt+grober
+       Standort-Gate in renderDating/datingActive). */
+    if (name === 'dating' &&
         !(state.datingProfile && isTrue(state.datingProfile.profile_created) &&
+          !nestedOptOut(state.datingProfile, 'profile_created') &&
           !ageOutOfRange(state.datingProfile) && /* 3651/3652 */
           !explicitlyIneligible(state.datingProfile))) {
-      toast('Dating erscheint erst, wenn du dein Dating-Profil in deinem Profil erstellt hast.');
+      toast(state.datingProfile === undefined
+        ? 'Dating wird erst geprüft – ohne selbst erstelltes Dating-Profil bleibt es unsichtbar.'
+        : 'Dating erscheint erst, wenn du dein Dating-Profil in deinem Profil erstellt hast.');
+      if (state.datingProfile === undefined)
+        loadDatingProfile().catch(function () {});
       name = 'rooms';
     }
     stopMatchPolling(); stopFriendPolling();
@@ -6167,15 +6188,24 @@
     btn.type = 'button';
     var list = el('div');
     btn.addEventListener('click', function () {
+      /* 4643: Nur bei aktivem Dating (Profil+Stadt+Standort);
+         Basis/Swipe gratis, nur diese Liste ist Premium. */
+      if (!datingActive(state.datingProfile)) {
+        toast('Dating ist nicht aktiv (Profil + Stadt + grober Standort nötig).');
+        renderDating(); return;
+      }
       btn.disabled = true; btn.textContent = 'Lädt …';
       api('/dating/likes').then(function (r) {
         btn.disabled = false; btn.textContent = '💘 Wer mag mich?';
         list.replaceChildren();
-        var count = Number(r && r.count) || 0;
-        var label = (r && r.truncated) ? '50+' : String(count);
+        if (!datingActive(state.datingProfile)) { renderDating(); return; }
+        var likeCount = count(r && r.count);
+        if (likeCount == null)
+          throw new Error('„Wer mag mich“ konnte nicht sicher geladen werden.');
+        var label = isTrue(r && r.truncated) ? '50+' : String(likeCount);
         if (!isTrue(r && r.premium)) {
-          list.appendChild(el('p', 'flvc-note', '🔒 ' + (count
-            ? label + (count === 1 ? ' Person mag' : ' Personen mögen') +
+          list.appendChild(el('p', 'flvc-note', '🔒 ' + (likeCount
+            ? label + (likeCount === 1 ? ' Person mag' : ' Personen mögen') +
               ' dich. Wer genau, siehst du mit ⭐ Premium (Shop, Coins/Diamanten).'
             : 'Noch mag dich niemand – oder alle sind schon entschieden. Mit ⭐ Premium würdest du hier sehen, wer dich mag.')));
           return;
@@ -6192,8 +6222,11 @@
            Gates wie Karten (eigenes Profil/Stadt/Standort,
            18–120, nicht blockiert/entschieden). Stadt/grobe
            Entfernung sonst nirgends, Koordinaten nie. */
+        var seenLike = Object.create(null);
         var visibleProfiles = profiles.filter(function (c) {
-          return datingCardVisible(c, 'discover');
+          if (!datingCardVisible(c, 'discover') ||
+              seenLike[String(c.id)]) return false;
+          seenLike[String(c.id)] = true; return true;
         });
         if (visibleProfiles.length < profiles.length) {
           list.appendChild(el('p', 'flvc-note',
@@ -6215,12 +6248,17 @@
           yes.type = 'button';
           yes.setAttribute('aria-label', nameOf(c) + ' zurück liken');
           yes.addEventListener('click', function () {
-            swipeCard(c, true, false, yes); row.remove(); });
+            /* 4643: Erst Server-Erfolg entfernt die Zeile. */
+            swipeCard(c, true, false, yes).then(function (ok) {
+              if (ok) row.remove();
+            }); });
           var no = el('button', 'flvc-btn ghost', '✕');
           no.type = 'button';
           no.setAttribute('aria-label', nameOf(c) + ' überspringen');
           no.addEventListener('click', function () {
-            swipeCard(c, false, false, no); row.remove(); });
+            swipeCard(c, false, false, no).then(function (ok) {
+              if (ok) row.remove();
+            }); });
           row.appendChild(yes); row.appendChild(no);
           list.appendChild(row);
         });
@@ -6442,14 +6480,14 @@
       });
       renderDatingCards();
       toast('Diese Person ist blockiert und wurde entfernt.');
-      return;
+      return Promise.resolve(false);
     }
     if (!datingActive(state.datingProfile)) {
       toast('Dating ist nicht aktiv (Profil + Stadt nötig). Es wurde nichts gesendet.');
-      renderDating(); return;
+      renderDating(); return Promise.resolve(false);
     }
-    if (personBusy(card.id)) return; /* 1959: nichts still schlucken */
-    withBusy('person-' + card.id, btn, '…', function () {
+    if (personBusy(card.id)) return Promise.resolve(false);
+    return withBusy('person-' + card.id, btn, '…', function () {
       return api('/dating/swipe', { method: 'POST', body: {
         to_user_id: card.id, liked: liked, super_like: superLike
       } }).then(function (data) {
@@ -6496,7 +6534,8 @@
         renderDatingCards();
       }
       toast(e.message);
-    });
+      return false;
+    }).then(function (v) { return v !== false; });
   }
 
   /* Dating-Profil-Formular */
@@ -6616,6 +6655,15 @@
     return Number((Math.round(v / 0.05) * 0.05).toFixed(2));
   }
   function activateLocation(btn) {
+    /* 4645: Standort automatisch nur fuer Dating und nur nach
+       ausdruecklichem Klick mit selbst erstelltem Profil – nie
+       beim Start, nie fuer alle Nutzer, nie ohne Profil. */
+    if (!(state.datingProfile &&
+        isTrue(state.datingProfile.profile_created) &&
+        !nestedOptOut(state.datingProfile, 'profile_created'))) {
+      toast('Grober Standort geht nur mit selbst erstelltem Dating-Profil. Es wurde kein Standort geholt.');
+      return;
+    }
     if (!navigator.geolocation) {
       toast('Dein Gerät/Browser gibt keinen Standort her. Dating bleibt ohne groben Standort aus.');
       return;
@@ -7502,6 +7550,32 @@
       if (item.type === 'follow_request') {
         row.appendChild(smallBtn('Ansehen', 'ghost', function () { showTab('friends'); }));
       }
+      /* 4646: Voice-Kommentar bleibt Voice (kein Text/Kommentar-
+         feld hier); fremde Person direkt melden/blockieren. */
+      if (item.type === 'comment' || item.type === 'comment_voice') {
+        var commentActor = activityActorId(item);
+        if (commentActor != null && commentActor !== -1 &&
+            !(state.myId != null &&
+              String(commentActor) === String(state.myId)) &&
+            !blockedIdSet()[String(commentActor)]) {
+          var commentName = cleanDisplayText(item.display_name, 80) ||
+            usernameLabel(item.username) || 'Diese Person';
+          var commentVoiceId = validId(item.voice_id != null
+            ? item.voice_id : item.comment_voice_id);
+          row.appendChild(smallBtn('🚩 Melden', 'ghost', function () {
+            openReport({ kind: 'activity', userId: commentActor,
+              name: commentName, voiceId: commentVoiceId });
+          }));
+          row.appendChild(smallBtn('⛔ Blockieren', 'ghost', function () {
+            confirmAction('Person blockieren?',
+              '„' + commentName + '“ wird blockiert – überall.',
+              'Ja, blockieren', function () {
+                return blockPerson({ kind: 'activity',
+                  userId: commentActor, name: commentName });
+              });
+          }));
+        }
+      }
       body.appendChild(row);
     });
   }
@@ -8075,6 +8149,18 @@
           (state.myId != null && String(uid) === String(state.myId)) ||
           explicitlyIneligible(t.user) || ageOutOfRange(t.user))
         return false;
+      /* 4642: Explizit nicht gegenseitig = kein Freunde-Direkt-
+         Voice (Thread/Badge raus), fehlendes Flag bestaetigt
+         erst der erfolgreiche Server-Thread-Ladevorgang. */
+      if (['mutual', 'is_mutual', 'is_friend'].some(function (k) {
+            return (k in t && t[k] != null && !isTrue(t[k])) ||
+              (t.user && k in t.user && t.user[k] != null &&
+               !isTrue(t.user[k]));
+          }) || nestedOptOut(t, 'mutual')) return false;
+      t.mutualConfirmed = ['mutual', 'is_mutual', 'is_friend']
+        .some(function (k) {
+          return isTrue(t[k]) || (t.user && isTrue(t.user[k]));
+        });
       seen[String(uid)] = true;
       t.user = Object.assign({}, t.user, { id: uid, user_id: uid });
       t.unread_count = count(t.unread_count) || 0;
@@ -8150,7 +8236,7 @@
       row.setAttribute('aria-label', 'Freunde-Chat mit ' +
         nameOf(t.user) + (unread ? ', ' + unread + ' ungelesen' : ''));
       row.addEventListener('click', function () {
-        openFriendVoice(t.user, { serverThread: true });
+        openFriendVoice(t.user, { serverThread: true, mutual: !!t.mutualConfirmed });
       });
       body.appendChild(row);
     });
@@ -8178,12 +8264,18 @@
       toast('Diese Person ist blockiert. Der Freunde-Chat ist geschlossen.');
       loadFriends(); return;
     }
-    if (!isMutualFriend(pid) && !(opts && opts.serverThread)) {
+    if (!isMutualFriend(pid) && !(opts && opts.mutual) &&
+        !(opts && opts.serverThread)) {
       toast('Sprachnachrichten gehen nur mit gegenseitigen Freunden. Ihr müsst euch gegenseitig folgen.');
       loadFriends(); return;
     }
     stopVoiceRecording(true, 'friend'); discardVoicePreview('friend');
+    /* 4642: Server-Thread allein oeffnet nur den Ladevorgang;
+       Aufnehmen/Senden erst nach Mutual-Bestaetigung (Freunde-
+       Liste, Thread-Flag oder erfolgreicher Server-Ladevorgang,
+       der Mutual serverseitig prueft). */
     state.friend = { serverThread: !!(opts && opts.serverThread),
+      mutualConfirmed: isMutualFriend(pid) || !!(opts && opts.mutual),
       user: Object.assign({}, person, { id: pid, user_id: pid }) };
     state.friendMessages = []; state.friendNearBottom = true;
     state.friendReadSentId = 0;
@@ -8341,7 +8433,8 @@
     if (!state.friend) return Promise.resolve();
     var fid = state.friend.user.id;
     if (blockedIdSet()[String(fid)] ||
-        (!isMutualFriend(fid) && !state.friend.serverThread)) {
+        (!isMutualFriend(fid) && !state.friend.mutualConfirmed &&
+         !state.friend.serverThread)) {
       friendGone();
       return Promise.resolve();
     }
@@ -8357,8 +8450,12 @@
         : Array.isArray(data.messages) ? data.messages : null;
       if (!list) throw new Error(
         'Sprachnachrichten konnten nicht geladen werden (unerwartete Server-Antwort).');
+      /* 4642: Server hat den Thread geliefert (Mutual-Pruefung
+         serverseitig) – jetzt erst Voice freigeben. */
+      state.friend.mutualConfirmed = true;
       var changed = mergeFriendMessages(list);
       setStatus(els.friendStatus, '');
+      syncVoiceUi();
       if (initial || changed) renderFriendMessages(initial);
       if (initial || state.friendNearBottom) markFriendRead();
     }).catch(function (e) {
@@ -8566,7 +8663,7 @@
       /* 4543: frisch Mutual + nicht blockiert, sonst kein Voice. */
       return !!(state.friend && state.friend.user &&
         String(state.friend.user.id) === String(id) &&
-        (isMutualFriend(id) || state.friend.serverThread) &&
+        (isMutualFriend(id) || state.friend.mutualConfirmed) &&
         !blockedIdSet()[String(id)]);
     }
     return !!(state.match && String(state.match.match_id) === String(id) &&
@@ -8579,7 +8676,25 @@
           String(c.user.id) === String(state.match.user.id);
       }));
   }
+  /* 4641: Gate verloren (Raum-Bann/kein Teilnehmer, Block,
+     Match/Freundschaft weg, Dating aus) stoppt eine laufende
+     Aufnahme und verwirft die Vorschau sofort – nicht erst
+     beim Senden. Kein Fake-Erfolg, nichts wird gesendet. */
+  function dropVoiceIfGateLost() {
+    var recTarget = state.voiceRecordingTarget;
+    if (recTarget && state.voiceRecorder &&
+        !voiceTargetCurrent(recTarget.kind, recTarget.id)) {
+      stopVoiceRecording(true, recTarget.kind);
+      toast('Aufnahme verworfen – Sprachnachrichten sind hier gerade nicht möglich (z. B. gesperrt oder blockiert).');
+    }
+    var preview = state.voicePreviewData;
+    if (preview && !voiceTargetCurrent(preview.kind, preview.targetId)) {
+      discardVoicePreview(preview.kind);
+      toast('Vorschau verworfen – Sprachnachrichten sind hier gerade nicht möglich (z. B. gesperrt oder blockiert). Es wurde nichts gesendet.');
+    }
+  }
   function syncVoiceUi() {
+    dropVoiceIfGateLost();
     ['room', 'match', 'friend'].forEach(function (kind) {
       var ui = voiceUi(kind);
       var recording = !!(state.voiceRecorder &&
@@ -8656,8 +8771,8 @@
     if (state.voicePending || state.voiceRecorder) return; /* 4445 */
     var targetId = null;
     if (kind === 'room') {
-      if (!state.room || !isTrue(state.room.joined)) {
-        toast('Nur Teilnehmer können in diesem Raum Sprachnachrichten senden. Es wurde nichts aufgenommen.');
+      if (!state.room || !voiceTargetCurrent('room', state.room.id)) {
+        toast('Nur Teilnehmer können in diesem Raum Sprachnachrichten senden (gesperrte Personen nicht). Es wurde nichts aufgenommen.');
         return;
       }
       targetId = state.room.id;
@@ -8732,6 +8847,10 @@
         state.voiceStartedAt = Date.now();
         rec.addEventListener('dataavailable', function (ev) {
           if (ev.data && ev.data.size) state.voiceChunks.push(ev.data);
+          /* 4647: Hart max. 120 s auch wenn der Timer im
+             Hintergrund gedrosselt wird. */
+          if (Date.now() - state.voiceStartedAt >= 120000)
+            stopVoiceRecording(false, kind);
         });
         rec.addEventListener('stop', function () {
           if (gen !== state.voiceGen) return; /* 4445: alte Aufnahme */
@@ -8747,6 +8866,10 @@
           }
           if (durationMs < 500) {
             toast('Zu kurz – bitte mindestens eine halbe Sekunde sprechen.');
+            syncVoiceUi(); return;
+          }
+          if (durationMs > 121000) {
+            toast('Zu lang – Sprachnachrichten gehen nur bis 2 Minuten. Es wurde nichts gesendet.');
             syncVoiceUi(); return;
           }
           var type = (rec.mimeType || mime || 'audio/webm')
@@ -8843,6 +8966,15 @@
       }).then(function (data) {
         /* Erfolg nur mit passender Server-Bestätigung. */
         var vm = data && (data.voice_message || data.voice);
+        /* 4648: Gelieferter Absender/mine muss ich sein – eine
+           Bestaetigung fuer eine fremde Nachricht ist kein Erfolg. */
+        if (vm && ((vm.mine != null && !isTrue(vm.mine)) ||
+            (state.myId != null && senderIdCandidates(vm)
+              .some(function (sid) {
+                return sid != null &&
+                  String(sid) !== String(state.myId);
+              }))))
+          throw actionMismatchError();
         if (kind === 'room') {
           if (conflictingIds([data && data.id, data && data.voice_id,
                 vm && vm.id, vm && vm.voice_id]) ||
