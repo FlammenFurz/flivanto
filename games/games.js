@@ -1,3 +1,12 @@
+// Snapshot 81 (KI3, Aufgaben 3521-3530): alle 8 Spiele erneut
+// komplett durchgespielt + repariert. Quiz-last_move mit
+// correct-Flag verriet fremde Wahl vor der Aufloesung. Raum-
+// Erstellen las Zuschauer-Haekchen erst nach dem Request
+// (Umschalten waehrend Senden wechselte die Rolle). Render
+// waehrend Busy machte Bot+/Start wieder bedienbar (Tipp still
+// verworfen), Uebernahme nie gesperrt, Ende/Rollenwechsel
+// blieben nach Busy fuer immer deaktiviert. Kniffel Behalten/
+// Eintragen + Mensch-Figuren blieben waehrend Busy aktiv.
 // Snapshot 80 (KI3, Aufgaben 3421-3430): alle 8 Spiele erneut
 // komplett durchgespielt + repariert. Wuerfel-Ziehen scrollte
 // den Bildschirm (touch-action:none fehlte, CSS). Figur-/
@@ -2371,8 +2380,10 @@
       return '⏰ Zeit um bei ' + who + ' – keine Antwort, keine Punkte.';
     var choice = quizAnswerIndex(quizPick(lm.answer_index, lm.index,
       lm.choice, lm.answer), quiz.answers);
-    var known = quiz.revealed || finished ||
-      typeof lm.correct === 'boolean';
+    // Snapshot 81: correct-Flag allein oeffnet nichts - fremde
+    // Wahl bleibt bis zur Aufloesung geheim, auch wenn der
+    // Server sie im last_move mitschicken sollte.
+    var known = quiz.revealed || finished;
     if (!known || choice == null)
       return '❓ ' + who + ' hat geantwortet – Auflösung gleich!';
     var ans = quiz.answers && quiz.answers[choice];
@@ -4042,9 +4053,11 @@
         (p.kind === 'ai' && canTakeover
           ? (room.status === 'playing' && p.seat
             ? '<button type="button" class="detailbtn" data-takeover-seat="' + esc(p.seat) +
-              '" data-focus-key="takeover-' + esc(p.seat) + '" data-takeover-bot="' + esc(botName(p)) + '">Platz von ' + esc(botName(p)) +
+              '" data-focus-key="takeover-' + esc(p.seat) + '" data-takeover-bot="' + esc(botName(p)) + '"' +
+              (roomBusy ? ' disabled' : '') + '>Platz von ' + esc(botName(p)) +
               ' übernehmen (Punkte/' + seatKeepWord(room.gameType) + ' bleiben)</button>'
-            : '<button type="button" class="detailbtn" data-focus-key="takeover-wait-' + seatIdx73 + '" data-takeover-seat="" data-takeover-bot="">' +
+            : '<button type="button" class="detailbtn" data-focus-key="takeover-wait-' + seatIdx73 + '" data-takeover-seat="" data-takeover-bot=""' +
+              (roomBusy ? ' disabled' : '') + '>' +
               'Bot-Platz übernehmen (ein Bot weniger)</button>') : '') + '</li>';
     }).join('');
     for (var i = 0; i < free; i++)
@@ -4064,8 +4077,10 @@
     if (!hostBots.hidden) {
       setText($('botCount'), bots.length + (bots.length === 1 ? ' Bot' : ' Bots') +
         (bots.length ? ' (' + bots.map(botName).join(', ') + ')' : ''));
-      $('botMinus').disabled = bots.length <= 0;
-      $('botPlus').disabled = seated.length >= room.maxPlayers;
+      // Snapshot 81: Render waehrend Busy (Poll/Chat) darf die
+      // Sperre nicht wieder aufheben (Tipp liefe still ins Leere).
+      $('botMinus').disabled = bots.length <= 0 || roomBusy;
+      $('botPlus').disabled = seated.length >= room.maxPlayers || roomBusy;
       $('hostAiStrength').value = room.aiStrength === 'leicht' ? 'leicht' : 'normal';
       // Snapshot 80: waehrend Busy gesperrt wie botPlus/botMinus -
       // eine Aenderung wurde sonst von setBots still verworfen
@@ -4073,7 +4088,7 @@
       $('hostAiStrength').disabled = roomBusy;
     }
     var startBtn = $('roomStart');
-    startBtn.disabled = !isKnownGameType(room.gameType) || room.status !== 'waiting' || !isHost || seated.length < 2;
+    startBtn.disabled = roomBusy || !isKnownGameType(room.gameType) || room.status !== 'waiting' || !isHost || seated.length < 2;
     setText(startBtn, room.status === 'playing' ? 'Spiel läuft'
       : room.status === 'finished' ? 'Raum beendet'
       : !isHost ? 'Nur der Host startet'
@@ -4088,10 +4103,19 @@
       else if (!me.spectator && !isHost && (room.status === 'waiting' || room.status === 'playing')) swLabel = 'Als Zuschauer zusehen';
     }
     sw.hidden = !swLabel; setText(sw, swLabel);
+    // Snapshot 81: setRoomBusy deaktiviert Ende/Rollenwechsel,
+    // gab sie aber nie frei - nach dem ersten Zug blieben sie
+    // fuer immer aus. Hier je Render frisch: nur Busy sperrt.
+    sw.disabled = roomBusy;
     $('roomEnd').hidden = !(isHost && room.status !== 'finished');
+    $('roomEnd').disabled = roomBusy;
+    $('roomLeave').disabled = roomBusy;
     var rematch = $('roomRematch');
-    if (rematch) rematch.hidden = room.status !== 'finished' ||
-      !isKnownGameType(room.gameType);
+    if (rematch) {
+      rematch.hidden = room.status !== 'finished' ||
+        !isKnownGameType(room.gameType);
+      rematch.disabled = roomBusy;
+    }
     setText($('roomLeave'), isHost && room.status !== 'finished'
       ? 'Raum verlassen (beendet ihn für alle)' : 'Raum verlassen');
     renderGameState(room, me);
@@ -5460,9 +5484,11 @@
       (rollsLeft == null || rollsLeft > 0) &&
       k.phase !== 'score' && k.phase !== 'ended' && k.canRoll !== false &&
       (ka.roll || st.your_turn));
-    var canKeep = !!(myTurn && k.hasDice && !kniffelLocked69 &&
+    // Snapshot 81: wie canRoll + alle anderen Spiele - waehrend
+    // Busy gesperrt statt aktiv aussehen und Tipp verwerfen.
+    var canKeep = !!(myTurn && k.hasDice && !kniffelLocked69 && !roomBusy &&
       (rollsLeft == null || rollsLeft > 0));
-    var canScore = !!(myTurn && k.hasDice && !kniffelLocked69 &&
+    var canScore = !!(myTurn && k.hasDice && !kniffelLocked69 && !roomBusy &&
       k.canScore !== false &&
       (k.rollsUsed == null || k.rollsUsed > 0));
     // Letzter Eintrag: Server-Feld oder ehrlicher Block-Vergleich.
@@ -7683,7 +7709,9 @@
       !rollLocked69 && !roomBusy);
     var diceVal = Array.isArray(st.dice) ? st.dice[0] : st.dice;
     if (st.tokens) {
-      var canMove = isPlayer && room.status === 'playing'
+      // Snapshot 81: waehrend Busy (Zug sendet) keine Figur
+      // ziehbar - sonst Ziehen ohne Wirkung wie bei den anderen.
+      var canMove = isPlayer && room.status === 'playing' && !roomBusy
         ? actions.filter(function (a) { return a.id === 'move' && a.body; })
             .map(function (a) { return a.body.token; }) : [];
       if (selectedLudoToken != null && canMove.indexOf(selectedLudoToken) < 0)
@@ -8303,6 +8331,12 @@
     if (roomBusy) return;
     var prevRoom77 = currentRoom && currentRoom.id;
     var depth77 = backDepth71;
+    // Snapshot 81: Zuschauer-Wahl + KI-Staerke vom Tipp-Zeitpunkt
+    // festhalten - sie wurden erst nach dem Erstellen-Request
+    // gelesen, Umschalten waehrend des Sendens wechselte die
+    // Rolle bzw. die gemeldete Staerke ungefragt.
+    var wantSpectator81 = !!$('roomSpectator').checked;
+    var strength81 = aiStrength();
     setRoomBusy(true); roomMsg('Raum wird erstellt …');
     try {
       var gg = games.find(function (x) { return x.type === $('roomGame').value; });
@@ -8315,14 +8349,14 @@
         // KI fuellt zum Start auf (mind. 2 Plaetze); mehr Bots
         // stellt der Host im Warteraum ein.
         ai_fillers: $('roomAi').value === 'fill' ? Math.max(0, Math.min(maxP - 1, (gg ? gg.min : 2) - 1)) : 0,
-        ai_strength: aiStrength()
+        ai_strength: strength81
       });
       if (entryStale77(prevRoom77, depth77)) {
         entryStaleMsg77(d.room && d.room.id);
         if (publicRoomsLoaded) loadPublicRooms();
         return;
       }
-      if ($('roomSpectator').checked && d.room) {
+      if (wantSpectator81 && d.room) {
         try {
           d = await roomApi('/' + d.room.id + '/join', 'POST', { mode: 'spectator', replace_ai: false });
         } catch (e2) {
@@ -8342,7 +8376,7 @@
       roomMsg('✓ Raum erstellt' + (currentRoom.visibility === 'public'
         ? ' und öffentlich in der Liste sichtbar' : '') + '. Code ' + currentRoom.code +
         ' teilen, dann können andere beitreten' +
-        (currentRoom.aiFill ? ' – fehlende Plätze füllt die KI (Bot Tim …, Stärke ' + aiStrength() + ').' : '.'));
+        (currentRoom.aiFill ? ' – fehlende Plätze füllt die KI (Bot Tim …, Stärke ' + strength81 + ').' : '.'));
       // Oeffentliche Liste laedt setRoom bei Raumwechsel neu (78).
     } catch (e) {
       if (!entryStale77(prevRoom77, depth77)) roomError(e, 'Raum erstellen');

@@ -1770,3 +1770,9 @@ body.chat-closed71 #chatCount{display:none!important}
    Karte/Brett. Feld genau Handy, kein Flackern, 3D/2D oben,
    Wuerfel Spielerfarbe, Mitte App-Logo Farbseiten. Genau 8. */
 .dice-scene.can-roll{touch-action:none;-webkit-user-select:none;user-select:none}
+
+/* Snapshot 81 (KI3, 3521-3530): alle 8 Spiele erneut komplett
+   durchgespielt, keine CSS-Aenderung noetig (Feld genau Handy,
+   Ziehen scrollt nicht, kein Flackern, 3D/2D oben bleiben).
+   Reparaturen in games.js: Quiz-Geheimnis, Erstellen-Formular
+   festgehalten, Busy-Sperren im Render. Genau 8 Spiele. */
