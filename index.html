@@ -430,7 +430,7 @@ nav .ico img{width:24px;height:24px;border:0;border-radius:50%;
 <div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" aria-hidden="true"><div class="card"><h2 id="sheetTitle"></h2><div id="sheetBody"></div>
 <div class="actions"><button type="button" class="primary" id="sheetClose">Schließen</button></div></div></div>
 <script>
-const VERSION='2026.12.31-61';
+const VERSION='2026.12.31-62';
 const $=s=>document.querySelector(s);
 async function api(path,body){
  // Snapshot 47 (151): nie endlos haengen (Formular bliebe fuer immer
@@ -486,7 +486,8 @@ let currentUser=null;
 /* Snapshot 64 (1801-1810, KI1): Onboarding-Zustand frueh, weil
    boot()/closeSheet() ihn nutzen, die Schritte aber erst nach
    NEWS definiert werden (neuester News-Eintrag wird angezeigt). */
-let onboardingOpen=false,onboardingStep=0,onboardingUser=null;
+let onboardingOpen=false,onboardingStep=0,onboardingUser=null,
+ onboardingRendering=false;
 const onboardingSeenMemory=new Set();
 /* Snapshot 65 (1901-1910, KI1): News-Wunsch waehrend des Starts
    (Home meldet ihn, solange das Start-Overlay steht) wird gemerkt
@@ -566,10 +567,21 @@ function setImmersive(on){if(on)ytMiniStop('live');document.body.classList.toggl
    Bereich den echten Mini-Zustand (Home-Karte/Stopp-Knopf stimmen),
    das Mini-iframe selbst wird nicht angefasst = Lied laeuft weiter. */
 $('#frame').addEventListener('load',()=>{setImmersive(false);frameBarDone();syncNavFromFrame();
+ /* 66 (2003): Laedt der Bereich nach der 15-s-Fehlermeldung doch
+    noch, schliesst sich genau diese Meldung wieder, statt falsch
+    „konnte nicht geladen werden“ ueber der geladenen Seite zu
+    stehen. Ein inzwischen anderes Sheet bleibt unangetastet. */
+ if(frameErrorSeq&&!sheetStale(frameErrorSeq))closeSheet();
+ frameErrorSeq=0;
  try{ytMiniBroadcast()}catch(e){}});
 function showForm(which,focus=true){$('#msg').textContent='';
  // Passwoerter beim Wechsel Reg<->Login nicht stehen lassen.
  document.querySelectorAll('#gate input[type=password]').forEach(x=>x.value='');
+ /* 66 (2002): „Ich bin kein Roboter“ nie gesetzt stehen lassen –
+    nach erfolgreicher Registrierung blieb der Haken gesetzt und
+    galt beim Zurueckwechseln ohne neues Tippen weiter. Jeder
+    Formularwechsel verlangt den Haken frisch (kein Captcha). */
+ document.querySelectorAll('#gate input[name=human]').forEach(x=>x.checked=false);
  const reg=which==='reg';
  $('#fReg').classList.toggle('on',reg);$('#fLogin').classList.toggle('on',!reg);
  $('#bReg').setAttribute('aria-expanded',String(reg));
@@ -855,7 +867,7 @@ function setNavActive(key,src){
  const b=document.querySelector('#nav button.on');
  $('#frame').title='Flivanto – '+(label||(b?b.getAttribute('aria-label'):'App'));
  ytMiniResize(key);}
-let frameBarTimer=null,framePending=false;
+let frameBarTimer=null,framePending=false,frameErrorSeq=0;
 function frameBarStart(){const b=$('#frameBar');clearTimeout(frameBarTimer);
  framePending=true;
  b.classList.remove('done');b.classList.add('on');
@@ -863,7 +875,7 @@ function frameBarStart(){const b=$('#frameBar');clearTimeout(frameBarTimer);
  frameBarTimer=setTimeout(()=>{if(!framePending)return;frameBarDone();
   // Offenes Menue/Sheet (z. B. News) nicht ueberschreiben/stehlen.
   if($('#sheet').classList.contains('on')||$('#drawer').classList.contains('on'))return;
-  sheet('⚠️ Seite lädt nicht','<p>Der Bereich konnte gerade nicht geladen werden. '+
+  frameErrorSeq=sheet('⚠️ Seite lädt nicht','<p>Der Bereich konnte gerade nicht geladen werden. '+
    'Bitte tippe unten noch einmal auf den Bereich oder prüfe deine Verbindung.</p>')},15000)}
 function frameBarDone(){const b=$('#frameBar');clearTimeout(frameBarTimer);framePending=false;
  b.classList.remove('on');b.classList.add('done');
@@ -897,9 +909,14 @@ function go(src){if(!ytMiniIsLiveSrc(src))ytLiveActive=false;setImmersive(false)
  navLoad(src);}
 function syncNavFromFrame(){
  try{const u=new URL($('#frame').contentWindow.location.href);
-  const rel=u.pathname.replace(/^\//,'')+u.search+u.hash;
+  /* 66 (2003): Bereich auch erkennen, wenn die App unter einem
+     Unterpfad liegt – vorher stimmten Reiter-Markierung und
+     iframe-Titel nach interner Navigation dann nicht mehr. */
+  const m=u.pathname.match(/(?:^|\/)(feed|games|live|create|chat|profile)\/([^/]*)$/);
+  if(!m)return;
+  const rel=m[1]+'/'+m[2]+u.search+u.hash;
   if(!/^live\//.test(rel))ytLiveActive=false; // Lobby allein: Mini laeuft weiter (57)
-  if(/^(feed|games|live|create|chat|profile)\//.test(rel))setNavActive(navKey(rel),rel)}catch(e){}}
+  setNavActive(navKey(rel),rel)}catch(e){}}
 /* Snapshot 49 (KI1, 301-310) YT-Mini-Player Start.
    Schnittstelle zum YT-Bereich (create), alles per postMessage an
    location.origin:
@@ -1112,6 +1129,11 @@ function sheet(title,html){
  // Rueckgabe = Marke: asynchrone Ergebnisse duerfen nur schreiben,
  // wenn ihre Marke noch gilt (Sheet nicht geschlossen/ersetzt).
  const wasOn=$('#sheet').classList.contains('on');
+ /* 66 (2010): Ersetzt ein fremdes Sheet (z. B. Ladefehler,
+    Konto-Status) die Ersten Schritte, ist das kein Ueberspringen
+    durch die Person – nicht als gesehen markieren, es kommt beim
+    naechsten Start wieder (Menue oeffnet es jederzeit manuell). */
+ if(onboardingOpen&&!onboardingRendering)onboardingOpen=false;
  if(!wasOn)lastFocus=document.activeElement;
  $('#sheetTitle').textContent=title;$('#sheetBody').innerHTML=html;
  const sh=$('#sheet');sh.classList.add('on');sh.setAttribute('aria-hidden','false');
@@ -1207,6 +1229,10 @@ async function checkUpdate(){
 // Snapshot 41: News-Feed mit echten Updates, neueste zuerst.
 // Snapshot 45: Aufgaben 51-100, fuenf KIs.
 const NEWS=[
+ {date:'31.12.2026',version:'2026.12.31-62',title:'Aufgaben 2001–2100, alle 8 Spiele fehlerfrei, kein neues Spiel',
+  removed:['Kein neues Spiel – weiter genau 8 Spiele, erst laufen alle fehlerfrei','Fake-Zustände in Chat/Dating (Match, Premium, Folgen nur bei echtem Wahr)','Admin-Rang kann nicht mehr vergeben werden – Admin nur MrFlammenfurz selbst'],
+  added:['3D/2D von oben jetzt bei allen 8 Spielen, auch Mau-Mau, Kniffel und Quiz','News öffnet auch bei offener App direkt über den Link','Jeder Spieler eigener Würfel in seiner Farbe, alle Würfe sichtbar'],
+  fixed:['Alle 8 Spiele komplett durchgespielt: Mensch, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory, Quiz – Bot Tim/Lisa normal, Spieler kann Bot-Platz übernehmen','Mau-Mau bleibt nicht mehr hängen, wenn der Ziehstapel leer ist','Kaputter Live-Link bricht die Live-Seite nicht mehr ab, Host wird sicher erkannt','Start: Roboter-Haken nach Registrierung frisch, Ladefehler-Meldung schließt sich selbst','YouTube: Startzeit bleibt nach Pause, gesperrtes Video kommt nicht zurück, kein Doppelton, Live stoppt es','Chat/Dating: Dating nur mit eigenem Profil und Stadt, keine privaten Link-Ziele, Bilder ohne Standort-Daten','Profil/Wallet: Erfolg nur mit echtem Server-Echo, Guthaben wird nie gesenkt','Backend: Namens-Imitation von Admin/Support blockiert, Block gilt auch in Spielräumen, private Profile wirklich privat','Moderation: Minderjährige schützen strenger, Hass und Anbahnung erkannt, Doku und Hardtekk frei, CSAM sofort permanent, Haupt-Admin nie gesperrt','Nur Ich bin kein Roboter, keine Beispiel-Videos, kein Upload']},
  {date:'31.12.2026',version:'2026.12.31-61',title:'Aufgaben 1901–2000, alle 8 Spiele fehlerfrei, kein neues Spiel',
   removed:['Kein neues Spiel – weiter genau 8 Spiele, erst laufen alle fehlerfrei','Toter Alt-Code gelöschter Spiele im Live entfernt','Bildschirm-Scrollen beim Ziehen auf Würfeln, Karten und Antworten entfernt'],
   added:['Home zeigt ehrlich, welches YouTube-Lied gerade läuft, pausiert oder zu Ende ist','Profil: Banner direkt antippen zum Ändern, Links mit Vorschau, Shop mit Suche und Sortierung, Buchungen durchsuchbar','Zurück-Taste schließt zuerst Menü oder News statt die App zu verlassen'],
@@ -1321,6 +1347,18 @@ function newsHtml(){const sec=(t,a)=>a&&a.length?'<h4>'+t+'</h4><ul>'+a.map(x=>'
  return NEWS.map(n=>'<article class="news"><div class="meta"><time datetime="'+esc(iso(n.date))+'">'+esc(n.date)+'</time> · Version '+esc(n.version)+'</div><h3>'+esc(n.title)+'</h3>'
  +sec('Entfernt',n.removed)+sec('Hinzugefügt',n.added)+sec('Repariert',n.fixed)+'</article>').join('')}
 $('#mNews').onclick=()=>{closeDrawer();sheet('📰 News – was ist neu?',newsHtml())};
+/* 66 (2005): #news auch dann oeffnen, wenn der Anker erst bei
+   schon offener App gesetzt wird (Lesezeichen/Link) – vorher ging
+   nur der Deep-Link beim allerersten Laden. Waehrend des Starts
+   wird der Wunsch wie bei Home gemerkt (pendingNews); am Gate
+   bleibt der Anker fuer den Boot nach dem Anmelden stehen. */
+addEventListener('hashchange',()=>{
+ if(location.hash!=='#news')return;
+ if($('#authAnim').classList.contains('on')){pendingNews=true;return}
+ if($('#app').style.display!=='flex')return;
+ closeDrawer(false);
+ try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}
+ sheet('📰 News – was ist neu?',newsHtml())});
 /* Snapshot 64 (1801-1810, KI1): Erststart-Willkommen/Onboarding.
    Nach Registrierung (Bestaetigungs-Link) bzw. Login und nach dem
    Willkommen zeigt boot() einmalig 6 Schritte: Willkommen,
@@ -1457,7 +1495,7 @@ function renderOnboarding(){
  const steps=onboardingSteps();
  onboardingStep=Math.min(Math.max(onboardingStep,0),steps.length-1);
  const step=steps[onboardingStep],last=onboardingStep===steps.length-1;
- onboardingOpen=true;
+ onboardingOpen=true;onboardingRendering=true;
  sheet(step.title,
   '<div class="ob-progress" role="progressbar" aria-label="Erste Schritte" '+
   'aria-valuemin="1" aria-valuemax="'+steps.length+'" aria-valuenow="'+
@@ -1479,6 +1517,7 @@ function renderOnboarding(){
   (onboardingStep>0
    ?'<button type="button" class="ghost wide" id="obSkip">Überspringen</button>'
    :'')+'</div>');
+ onboardingRendering=false;
  step.actions.forEach(a=>{const b=$('#'+a.id);if(b)b.onclick=a.run});
  const back=$('#obBack');
  if(back)back.onclick=()=>{onboardingStep--;renderOnboarding()};
