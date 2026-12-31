@@ -99,6 +99,7 @@ async function requireUser(request,env){
   if(user.deactivated_at)return {error:json({ok:false,code:'deactivated',error:'Dieses Konto ist deaktiviert.'},403)};
   return {user};
 }
+const adminModeOn=u=>!(u&&(u.admin_mode===0||u.admin_mode===false)); // Snapshot 88
 async function requireAdmin(request,env){
   // Admin nur mit Admin-Rang UND wie alle anderen: Session, E-Mail
   // bestaetigt, nicht gesperrt und Alter 18-120 nach Europe/Berlin
@@ -107,12 +108,14 @@ async function requireAdmin(request,env){
   const auth=await requireAdult(request,env);
   if(auth.error)return auth;
   if(roleRank(effectiveRole(auth.user))<roleRank('admin'))return {error:json({ok:false,error:'Route nicht gefunden'},404)};
+  if(roleRank(effectiveRole(auth.user))>=roleRank('admin')&&!adminModeOn(auth.user))return {error:json({ok:false,error:'Route nicht gefunden'},404)}; // Snapshot 88 Admin-Modus aus (DB)
   return auth;
 }
 async function requireModerator(request,env){
   const auth=await requireAdult(request,env);
   if(auth.error)return auth;
   if(roleRank(effectiveRole(auth.user))<roleRank('moderator'))return {error:json({ok:false,error:'Route nicht gefunden'},404)};
+  if(roleRank(effectiveRole(auth.user))>=roleRank('admin')&&!adminModeOn(auth.user))return {error:json({ok:false,error:'Route nicht gefunden'},404)}; // Snapshot 88
   return auth;
 }
 function csrfOk(request,url,env){
@@ -148,10 +151,13 @@ const isMainAdmin=u=>!!u&&typeof u.username==='string'&&u.username.toLowerCase()
 const ADMIN_ROLES=['user','moderator','admin','superadmin'];
 function effectiveRole(u){
   if(isMainAdmin(u))return 'superadmin';
+  // Snapshot 88: Alles ueber die Datenbank (role/is_admin).
+  // Admin eintragen darf nur Haupt-Admin MrFlammenfurz; fremdes
+  // DB-'superadmin' zaehlt hoechstens als admin.
   const r=u&&ADMIN_ROLES.includes(u.role)?u.role:'user';
-  // Snapshot 75: Admin nur MrFlammenfurz. Fremde is_admin/role=
-  // admin|superadmin geben hoechstens moderator, nie Admin.
-  return roleRank(r)>roleRank('moderator')?'moderator':r;
+  if(r==='superadmin')return 'admin';
+  if(r==='admin'||(u&&(u.is_admin===1||u.is_admin===true)))return 'admin';
+  return r;
 }
 function roleRank(role){return Math.max(0,ADMIN_ROLES.indexOf(role))}
 function selfUser(u){const rank=roleRank(effectiveRole(u));return {id:u.id,username:u.username,display_name:u.display_name,email:u.email,city:u.city??null,email_verified:true,capabilities:{moderation:rank>=1,admin_panel:rank>=2}}}
@@ -2072,9 +2078,9 @@ const SHOP_CATALOG=[
  {id:'gift_crown',category:'gifts',name:'Stern',icon:'⭐',description:'Altes Geschenk aus früherer Version, nicht mehr versendbar und im Shop nicht kaufbar. Echte Geschenke gibt es nur im Live.',price_coins:100,price_diamonds:149,grant_type:'entitlement',grant_amount:1,purchasable:false,effect_status:'live_only'},
  {id:'gift_rocket',category:'gifts',name:'Rakete',icon:'🚀',description:'Altes Geschenk aus früherer Version, nicht mehr versendbar und im Shop nicht kaufbar. Echte Geschenke gibt es nur im Live.',price_coins:1000,price_diamonds:1490,grant_type:'entitlement',grant_amount:1,purchasable:false,effect_status:'live_only'},
  {id:'gift_castle',category:'gifts',name:'Schloss',icon:'🏰',description:'Altes Geschenk aus früherer Version, nicht mehr versendbar und im Shop nicht kaufbar. Echte Geschenke gibt es nur im Live.',price_coins:5000,price_diamonds:7450,grant_type:'entitlement',grant_amount:1,purchasable:false,effect_status:'live_only'},
- {id:'premium_7d',category:'premium',name:'Premium 7 Tage',icon:'⭐',description:'⭐ Premium-Zeichen am Namen in Feed, Dating und Kommentaren, bis zu 5 Super-Herzen pro Tag statt 1 und bis zu 50 Dating-Profile pro Laden statt 20. Gilt 7 Tage ab Kauf; Wiederkauf verlängert die Premium-Zeit.',price_coins:700,price_diamonds:1043,grant_type:'entitlement',grant_amount:1,duration_days:7},
- {id:'premium_30d',category:'premium',name:'Premium 30 Tage',icon:'⭐',description:'⭐ Premium-Zeichen am Namen in Feed, Dating und Kommentaren, bis zu 5 Super-Herzen pro Tag statt 1 und bis zu 50 Dating-Profile pro Laden statt 20. Gilt 30 Tage ab Kauf; Wiederkauf verlängert die Premium-Zeit.',price_coins:2000,price_diamonds:2980,grant_type:'entitlement',grant_amount:1,duration_days:30},
- {id:'premium_90d',category:'premium',name:'Premium 90 Tage',icon:'⭐',description:'⭐ Premium-Zeichen am Namen in Feed, Dating und Kommentaren, bis zu 5 Super-Herzen pro Tag statt 1 und bis zu 50 Dating-Profile pro Laden statt 20. Gilt 90 Tage ab Kauf; Wiederkauf verlängert die Premium-Zeit.',price_coins:5000,price_diamonds:7450,grant_type:'entitlement',grant_amount:1,duration_days:90},
+ {id:'premium_7d',category:'premium',name:'Premium 7 Tage',icon:'⭐',description:'⭐ Premium-Zeichen am Namen in Feed, Dating und Kommentaren, 6 besondere Premium-Filter im Live, bis zu 5 Super-Herzen pro Tag statt 1 und bis zu 50 Dating-Profile pro Laden statt 20 und im Dating siehst du, wer dich mag (Wer mag mich). Gilt 7 Tage ab Kauf; Wiederkauf verlängert die Premium-Zeit.',price_coins:700,price_diamonds:1043,grant_type:'entitlement',grant_amount:1,duration_days:7},
+ {id:'premium_30d',category:'premium',name:'Premium 30 Tage',icon:'⭐',description:'⭐ Premium-Zeichen am Namen in Feed, Dating und Kommentaren, 6 besondere Premium-Filter im Live, bis zu 5 Super-Herzen pro Tag statt 1 und bis zu 50 Dating-Profile pro Laden statt 20 und im Dating siehst du, wer dich mag (Wer mag mich). Gilt 30 Tage ab Kauf; Wiederkauf verlängert die Premium-Zeit.',price_coins:2000,price_diamonds:2980,grant_type:'entitlement',grant_amount:1,duration_days:30},
+ {id:'premium_90d',category:'premium',name:'Premium 90 Tage',icon:'⭐',description:'⭐ Premium-Zeichen am Namen in Feed, Dating und Kommentaren, 6 besondere Premium-Filter im Live, bis zu 5 Super-Herzen pro Tag statt 1 und bis zu 50 Dating-Profile pro Laden statt 20 und im Dating siehst du, wer dich mag (Wer mag mich). Gilt 90 Tage ab Kauf; Wiederkauf verlängert die Premium-Zeit.',price_coins:5000,price_diamonds:7450,grant_type:'entitlement',grant_amount:1,duration_days:90},
  {id:'boost_profile_24h',category:'boosts',name:'Profil-Boost 24 Stunden',icon:'🚀',description:'24 Stunden: Dein Profil wird in Dating-Entdecken und „In der Nähe“ innerhalb derselben Entfernungsstufe vor Profilen ohne Boost einsortiert.',price_coins:300,price_diamonds:447,grant_type:'entitlement',grant_amount:1,duration_days:1},
  {id:'boost_video_24h',category:'boosts',name:'Video-Boost 24 Stunden',icon:'📈',description:'24 Stunden: Deine sichtbaren Videos werden im Feed vor Videos ohne Boost einsortiert.',price_coins:500,price_diamonds:745,grant_type:'entitlement',grant_amount:1,duration_days:1,effect_status:'active'},
  {id:'boost_dating_7d',category:'boosts',name:'Dating-Boost 7 Tage',icon:'💘',description:'7 Tage: Dein Profil wird in Dating-Entdecken innerhalb derselben Entfernungsstufe vor Profilen ohne Boost einsortiert.',price_coins:800,price_diamonds:1192,grant_type:'entitlement',grant_amount:1,duration_days:7},
@@ -2464,10 +2470,11 @@ async function ensureAdminPanelSchema(env){
   // Haupt-Admin superadmin, Admin-Rollen ohne Flag bekommen das Flag.
   await env.DB.batch([
     env.DB.prepare("UPDATE users SET role='superadmin',is_admin=1,is_main_admin=1 WHERE lower(username)=? AND (is_admin=1 OR is_main_admin=1 OR role IN ('admin','superadmin'))").bind(MAIN_ADMIN_USERNAME),
-    // Snapshot 75: Admin nur MrFlammenfurz - fremde is_main_admin/
-    // is_admin/Admin-Raenge werden auf moderator gedeckelt, nie
-    // Admin geschenkt (Wallet wird dabei nicht angefasst/gesenkt).
-    env.DB.prepare("UPDATE users SET role='moderator',is_admin=0,is_main_admin=0 WHERE lower(username)<>? AND (is_main_admin=1 OR is_admin=1 OR role IN ('admin','superadmin'))").bind(MAIN_ADMIN_USERNAME),
+    // Snapshot 88: Alles ueber die Datenbank - eingetragene Admins
+    // bleiben Admin (role/is_admin synchron), nur is_main_admin
+    // bleibt allein MrFlammenfurz. Wallet nie angefasst/gesenkt.
+    env.DB.prepare("UPDATE users SET is_main_admin=0 WHERE lower(username)<>? AND is_main_admin=1").bind(MAIN_ADMIN_USERNAME),
+    env.DB.prepare("UPDATE users SET role='admin',is_admin=1 WHERE lower(username)<>? AND (is_admin=1 OR role IN ('admin','superadmin'))").bind(MAIN_ADMIN_USERNAME),
     env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_admin_audit_created ON admin_audit_log(created_at DESC,id DESC)'),
     env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_shop_purchases_created ON shop_purchases(created_at DESC,id DESC)'),
     env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_videos_moderation ON videos(moderation_status,created_at DESC)'),
@@ -2720,6 +2727,7 @@ async function ensureLiveTables(env){
   `CREATE TABLE IF NOT EXISTS live_gift_effects (id INTEGER PRIMARY KEY AUTOINCREMENT,gift_event_id INTEGER NOT NULL UNIQUE,room_id TEXT NOT NULL,sender_id INTEGER NOT NULL,host_id INTEGER NOT NULL,gift_name TEXT NOT NULL,effect_type TEXT NOT NULL CHECK(effect_type IN ('poll','vote','question','wheel','song','music_request')),payload TEXT NOT NULL DEFAULT '{}',status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','queued','done','closed')),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
   'CREATE INDEX IF NOT EXISTS idx_live_gift_effects_room ON live_gift_effects(room_id,id DESC)',
   'CREATE INDEX IF NOT EXISTS idx_live_gift_effects_queue ON live_gift_effects(room_id,effect_type,status,id)',
+  `CREATE TABLE IF NOT EXISTS live_voice_messages (id INTEGER PRIMARY KEY AUTOINCREMENT,room_id TEXT NOT NULL,user_id INTEGER NOT NULL,mime TEXT NOT NULL,data_base64 TEXT NOT NULL,byte_size INTEGER NOT NULL,duration_ms INTEGER NOT NULL,client_msg_id TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(room_id,user_id,client_msg_id))`,
   `CREATE TABLE IF NOT EXISTS live_reports (id INTEGER PRIMARY KEY AUTOINCREMENT,room_id TEXT NOT NULL,reporter_id INTEGER NOT NULL,reported_user_id INTEGER,reason TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`
  ];
  for(const sql of creates)await env.DB.prepare(sql).run();
@@ -2732,6 +2740,8 @@ async function ensureLiveTables(env){
  if((mc.results||[]).length&&!(mc.results||[]).some(c=>c.name==='payment_token'))await env.DB.prepare('ALTER TABLE live_memberships ADD COLUMN payment_token TEXT').run().catch(()=>{});
  const tc=await env.DB.prepare('PRAGMA table_info(live_treasure_claims)').all().catch(()=>({results:[]}));if((tc.results||[]).length&&!(tc.results||[]).some(c=>c.name==='applied'))await env.DB.prepare('ALTER TABLE live_treasure_claims ADD COLUMN applied INTEGER NOT NULL DEFAULT 0').run().catch(()=>{});
  const bc=await env.DB.prepare('PRAGMA table_info(live_messages)').all().catch(()=>({results:[]}));if((bc.results||[]).length&&!(bc.results||[]).some(c=>c.name==='bubble_design'))await env.DB.prepare('ALTER TABLE live_messages ADD COLUMN bubble_design TEXT').run().catch(()=>{});
+ if((bc.results||[]).length&&!(bc.results||[]).some(c=>c.name==='voice_id'))await env.DB.prepare('ALTER TABLE live_messages ADD COLUMN voice_id INTEGER').run().catch(()=>{});
+ if((bc.results||[]).length&&!(bc.results||[]).some(c=>c.name==='voice_duration_ms'))await env.DB.prepare('ALTER TABLE live_messages ADD COLUMN voice_duration_ms INTEGER').run().catch(()=>{});
  liveTablesReady=true;
 }
 function liveIceServers(env){
@@ -2805,6 +2815,9 @@ async function liveRoomView(env,room,meId){
  const set=await env.DB.prepare('SELECT * FROM live_room_settings WHERE room_id=?').bind(room.id).first().catch(()=>null);
  const mods=await env.DB.prepare('SELECT user_id FROM live_moderators WHERE room_id=?').bind(room.id).all().catch(()=>({results:[]}));
  const reqs=await env.DB.prepare(`SELECT r.user_id,r.status,u.username,u.display_name FROM live_guest_requests r JOIN users u ON u.id=r.user_id WHERE r.room_id=? AND r.status='pending' AND ${eligibleTarget('u')} ${noBlock} ORDER BY r.created_at LIMIT 20`).bind(room.id,...noBlockBinds).all().catch(()=>({results:[]}));
+ // Snapshot 88 (KI2, 4215): Echtes Premium an Teilnehmern + Gast-Anfragen.
+ const premiumEffects=await activeEffectsFor(env,[...participants.map(p=>p.user_id),...(reqs.results||[]).map(x=>x.user_id)]).catch(()=>new Map());
+ participants.forEach(p=>{p.premium=!!(premiumEffects.get(p.user_id)&&premiumEffects.get(p.user_id).premium)});
  const extras=await liveExtras(env,room.id);
  const battle=await env.DB.prepare(`SELECT * FROM live_battles WHERE (room_id=? OR opponent_room_id=?) AND status IN ('pending','active') ORDER BY id DESC LIMIT 1`).bind(room.id,room.id).first().catch(()=>null);
  let battleView=null;
@@ -2840,8 +2853,8 @@ async function liveRoomView(env,room,meId){
  const goalLabel=String(set?.goal_label||'').trim(),goalCoins=Number(set?.goal_coins||0);
  const goalView=goalLabel&&goalCoins>0?{label:safePublicText(goalLabel,120,'Ziel','live-title'),coins:goalCoins,progress:Number(room.gift_coins||0)}:null;
  const extraView={...safeExtrasView(extras),my_team:['A','B'].includes(myTeam?.team)?myTeam.team:null,guess:null /* Snapshot 56: Ratespiel entfernt */};
- return {id:room.id,host_id:room.host_id,wishes,gift_effects:giftEffects,song_queue:songQueue,play_queue:playQueue,play_queue_count:playQueueAll.filter(q=>q.status==='waiting').length,extras:extraView,gift_gallery:(gallery.results||[]).map(g=>({gift_name:safePublicText(g.gift_name,60,'Geschenk','gift'),count:Number(g.count),coins:Number(g.coins)})),alerts:(alerts.results||[]).reverse().map(a=>({id:a.id,kind:safeUsername(String(a.kind||'')).slice(0,30),created_at:a.created_at,body:safePublicText(a.body,200,'','live-chat')})),host_live_effects:(hostEffects.get(room.host_id)||{}).live_effects||[],host_username:room.host_username,host_display_name:safeProfileName(room.host_display_name,room.host_username),host_avatar_url:safeStoredAvatarUrl(room.host_avatar_url,room.host_username),host_following_by_me:room.host_id===meId?null:!!hostFollowingRow,title:safePublicText(room.title,80,'Flivanto Live','live-title'),status:room.status,likes_count:Number(room.likes_count||0),gift_coins:Number(room.gift_coins||0),viewer_count:participants.filter(p=>p.role==='viewer').length,participant_count:participants.length,my_guest_status:(await env.DB.prepare('SELECT status FROM live_guest_requests WHERE room_id=? AND user_id=?').bind(room.id,meId).first().catch(()=>null))?.status||null,participants,ranking,created_at:room.created_at,
-  goal:goalView,guest_mode:['request','open','followers','off'].includes(set?.guest_mode)?set.guest_mode:'request',keywords:room.host_id===meId?stripInvisible(set?.keywords||'').slice(0,1000):'',moderator_ids:(mods.results||[]).map(x=>x.user_id),is_moderator:(mods.results||[]).some(x=>x.user_id===meId),guest_requests:room.host_id===meId?(reqs.results||[]).map(x=>({...x,username:safeUsername(x.username),display_name:safeProfileName(x.display_name,x.username)})):[],battle:battleView,poll:pollView,questions:(qs.results||[]).map(q=>({id:q.id,body:safePublicText(q.body,300,'','live-chat'),answer:q.answer?safePublicText(q.answer,300,'','live-chat'):null,status:['open','answered'].includes(q.status)?q.status:'open',username:safeUsername(q.username),display_name:safeProfileName(q.display_name,q.username)})),pinned:pinned?{body:safePublicText(pinned.body,300,'','live-chat'),username:safeUsername(pinned.username),display_name:safeProfileName(pinned.display_name,pinned.username),bubble_design:parseBubbleDesign(pinned.bubble_design)}:null,membership_counts:Object.fromEntries((members.results||[]).filter(x=>['fanclub','subscription'].includes(x.kind)).map(x=>[x.kind,Number(x.c)])),my_memberships:(mine.results||[]).map(x=>x.kind).filter(k=>['fanclub','subscription'].includes(k)),top_commenters:(topComments.results||[]).map(x=>({user_id:x.user_id,username:safeUsername(x.username),display_name:safeProfileName(x.display_name,x.username),comments:Number(x.comments||0)})),reward_tier:Number(room.gift_coins||0)>=1000?'gold':Number(room.gift_coins||0)>=500?'silver':Number(room.gift_coins||0)>=100?'bronze':'start',voice_seats:20,max_people:20,max_guests:19,
+ return {id:room.id,host_id:room.host_id,host_premium:!!(hostEffects.get(room.host_id)&&hostEffects.get(room.host_id).premium),wishes,gift_effects:giftEffects,song_queue:songQueue,play_queue:playQueue,play_queue_count:playQueueAll.filter(q=>q.status==='waiting').length,extras:extraView,gift_gallery:(gallery.results||[]).map(g=>({gift_name:safePublicText(g.gift_name,60,'Geschenk','gift'),count:Number(g.count),coins:Number(g.coins)})),alerts:(alerts.results||[]).reverse().map(a=>({id:a.id,kind:safeUsername(String(a.kind||'')).slice(0,30),created_at:a.created_at,body:safePublicText(a.body,200,'','live-chat')})),host_live_effects:(hostEffects.get(room.host_id)||{}).live_effects||[],host_username:room.host_username,host_display_name:safeProfileName(room.host_display_name,room.host_username),host_avatar_url:safeStoredAvatarUrl(room.host_avatar_url,room.host_username),host_following_by_me:room.host_id===meId?null:!!hostFollowingRow,title:safePublicText(room.title,80,'Flivanto Live','live-title'),status:room.status,likes_count:Number(room.likes_count||0),gift_coins:Number(room.gift_coins||0),viewer_count:participants.filter(p=>p.role==='viewer').length,participant_count:participants.length,my_guest_status:(await env.DB.prepare('SELECT status FROM live_guest_requests WHERE room_id=? AND user_id=?').bind(room.id,meId).first().catch(()=>null))?.status||null,participants,ranking,created_at:room.created_at,
+  goal:goalView,guest_mode:['request','open','followers','off'].includes(set?.guest_mode)?set.guest_mode:'request',keywords:room.host_id===meId?stripInvisible(set?.keywords||'').slice(0,1000):'',moderator_ids:(mods.results||[]).map(x=>x.user_id),is_moderator:(mods.results||[]).some(x=>x.user_id===meId),guest_requests:room.host_id===meId?(reqs.results||[]).map(x=>({...x,username:safeUsername(x.username),display_name:safeProfileName(x.display_name,x.username),premium:!!(premiumEffects.get(x.user_id)&&premiumEffects.get(x.user_id).premium)})):[],battle:battleView,poll:pollView,questions:(qs.results||[]).map(q=>({id:q.id,body:safePublicText(q.body,300,'','live-chat'),answer:q.answer?safePublicText(q.answer,300,'','live-chat'):null,status:['open','answered'].includes(q.status)?q.status:'open',username:safeUsername(q.username),display_name:safeProfileName(q.display_name,q.username)})),pinned:pinned?{body:safePublicText(pinned.body,300,'','live-chat'),username:safeUsername(pinned.username),display_name:safeProfileName(pinned.display_name,pinned.username),bubble_design:parseBubbleDesign(pinned.bubble_design)}:null,membership_counts:Object.fromEntries((members.results||[]).filter(x=>['fanclub','subscription'].includes(x.kind)).map(x=>[x.kind,Number(x.c)])),my_memberships:(mine.results||[]).map(x=>x.kind).filter(k=>['fanclub','subscription'].includes(k)),top_commenters:(topComments.results||[]).map(x=>({user_id:x.user_id,username:safeUsername(x.username),display_name:safeProfileName(x.display_name,x.username),comments:Number(x.comments||0)})),reward_tier:Number(room.gift_coins||0)>=1000?'gold':Number(room.gift_coins||0)>=500?'silver':Number(room.gift_coins||0)>=100?'bronze':'start',voice_seats:20,max_people:20,max_guests:19,
   game:liveGameView(gameRow,meId),game_ranking:(gameRanking.results||[]).map(x=>({user_id:x.user_id,username:safeUsername(x.username),display_name:safeProfileName(x.display_name,x.username),points:Number(x.points||0),wins:Number(x.wins||0)})),
   league:{points:leaguePoints,wins:Number(leagueRow?.wins||0),label:leaguePoints>=500?'Liga Gold':leaguePoints>=200?'Liga Silber':leaguePoints>=50?'Liga Bronze':'Liga Start'},
   creator_rank:Number(room.gift_coins||0)>=1000?'Creator-Rang Gold':Number(room.gift_coins||0)>=500?'Creator-Rang Silber':Number(room.gift_coins||0)>=100?'Creator-Rang Bronze':'Creator-Rang Start'};
@@ -3572,6 +3585,20 @@ async function handleLive(request,env,url,path){
   await env.DB.prepare('INSERT OR IGNORE INTO live_event_reminders (event_id,user_id) VALUES (?,?)').bind(eventId,me.id).run();
   return json({ok:true});
  }
+ if(request.method==='GET'&&path==='live/voice-audio'){
+  // Snapshot 88 (Hats): Live Text ODER Sprachnachricht. Audio nur
+  // fuer Teilnehmer dieses Lives, nie oeffentlich.
+  const vid=Number(url.searchParams.get('voice_id'));
+  if(!Number.isSafeInteger(vid)||vid<1||!roomId)return json({ok:false,error:'Sprachnachricht nicht gefunden.'},404);
+  const part=await liveParticipant(env,roomId,me.id).catch(()=>null);
+  if(!part)return json({ok:false,error:'Sprachnachricht nicht gefunden.'},404);
+  const row=await env.DB.prepare('SELECT mime,data_base64,byte_size FROM live_voice_messages WHERE id=? AND room_id=?').bind(vid,roomId).first().catch(()=>null);
+  if(!row||!['audio/webm','audio/ogg','audio/mp4'].includes(row.mime))return json({ok:false,error:'Sprachnachricht nicht gefunden.'},404);
+  let bin;try{bin=atob(row.data_base64)}catch(e){return json({ok:false,error:'Sprachnachricht beschädigt.'},500)}
+  if(bin.length!==row.byte_size)return json({ok:false,error:'Sprachnachricht beschädigt.'},500);
+  const bytes=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
+  return new Response(bytes,{status:200,headers:{'content-type':row.mime,'content-length':String(bytes.length),'cache-control':'private, no-store','x-content-type-options':'nosniff','content-security-policy':"default-src 'none'; sandbox",'content-disposition':'inline'}});
+ }
  if(request.method==='GET'&&path==='live/room'){
   const room=await liveRoomRow(env,roomId);
   if(!room||room.status!=='live')return json({ok:false,code:'live_ended',error:'Dieses Live ist beendet.'},404);
@@ -3584,8 +3611,8 @@ async function handleLive(request,env,url,path){
   const signals=await env.DB.prepare('SELECT id,sender_id,kind,payload,created_at FROM live_signals WHERE room_id=? AND recipient_id=? AND id>? ORDER BY id LIMIT 100').bind(roomId,me.id,afterSignal).all();
   // Snapshot 70 (KI8, 2478): Block galt nur gegen den Host -
   // blockierte Teilnehmer-Nachrichten waren weiter sichtbar.
-  const messages=await env.DB.prepare(`SELECT m.id,m.user_id,m.kind,m.body,m.gift_name,m.coins,m.created_at,m.bubble_design,u.username,u.display_name,u.avatar_url FROM live_messages m JOIN users u ON u.id=m.user_id WHERE m.room_id=? AND m.id>? AND m.kind<>'like' AND (m.user_id=? OR m.user_id=? OR NOT EXISTS (SELECT 1 FROM blocks bl WHERE (bl.blocker_id=? AND bl.blocked_id=m.user_id) OR (bl.blocker_id=m.user_id AND bl.blocked_id=?))) ORDER BY m.id LIMIT 100`).bind(roomId,afterMessage,me.id,room.host_id,me.id,me.id).all().catch(async()=>env.DB.prepare(`SELECT m.id,m.user_id,m.kind,m.body,m.gift_name,m.coins,m.created_at,m.bubble_design,u.username,u.display_name,u.avatar_url FROM live_messages m JOIN users u ON u.id=m.user_id WHERE m.room_id=? AND m.id>? AND m.kind<>'like' ORDER BY m.id LIMIT 100`).bind(roomId,afterMessage).all());
-  return json({ok:true,room:await liveRoomView(env,room,me.id),signals:signals.results||[],messages:(messages.results||[]).map(m=>({...m,username:safeUsername(m.username),kind:['chat','gift','join'].includes(m.kind)?m.kind:'chat',body:m.body?safePublicText(m.body,300,'','live-chat'):m.body,gift_name:m.gift_name?safePublicText(m.gift_name,60,'Geschenk','gift'):m.gift_name,display_name:safeProfileName(m.display_name,m.username),avatar_url:safeStoredAvatarUrl(m.avatar_url,m.username),bubble_design:m.kind==='chat'?parseBubbleDesign(m.bubble_design):null})),...liveIceServers(env)});
+  const messages=await env.DB.prepare(`SELECT m.id,m.user_id,m.kind,m.body,m.gift_name,m.coins,m.created_at,m.bubble_design,m.voice_id,m.voice_duration_ms,u.username,u.display_name,u.avatar_url FROM live_messages m JOIN users u ON u.id=m.user_id WHERE m.room_id=? AND m.id>? AND m.kind<>'like' AND (m.user_id=? OR m.user_id=? OR NOT EXISTS (SELECT 1 FROM blocks bl WHERE (bl.blocker_id=? AND bl.blocked_id=m.user_id) OR (bl.blocker_id=m.user_id AND bl.blocked_id=?))) ORDER BY m.id LIMIT 100`).bind(roomId,afterMessage,me.id,room.host_id,me.id,me.id).all().catch(async()=>env.DB.prepare(`SELECT m.id,m.user_id,m.kind,m.body,m.gift_name,m.coins,m.created_at,m.bubble_design,u.username,u.display_name,u.avatar_url FROM live_messages m JOIN users u ON u.id=m.user_id WHERE m.room_id=? AND m.id>? AND m.kind<>'like' ORDER BY m.id LIMIT 100`).bind(roomId,afterMessage).all());
+  return json({ok:true,room:await liveRoomView(env,room,me.id),signals:signals.results||[],messages:(messages.results||[]).map(m=>({...m,username:safeUsername(m.username),kind:['chat','gift','join'].includes(m.kind)?m.kind:'chat',body:m.body?safePublicText(m.body,300,'','live-chat'):m.body,gift_name:m.gift_name?safePublicText(m.gift_name,60,'Geschenk','gift'):m.gift_name,display_name:safeProfileName(m.display_name,m.username),avatar_url:safeStoredAvatarUrl(m.avatar_url,m.username),bubble_design:m.kind==='chat'?parseBubbleDesign(m.bubble_design):null,voice_id:Number.isSafeInteger(m.voice_id)?m.voice_id:null,voice_duration_ms:Number.isSafeInteger(m.voice_duration_ms)?m.voice_duration_ms:null})),...liveIceServers(env)});
  }
  // Alle folgenden Aktionen brauchen einen aktiven Raum.
  const room=roomId?await liveRoomRow(env,roomId):null;
@@ -3741,6 +3768,33 @@ async function handleLive(request,env,url,path){
   catch(e){r=await env.DB.prepare("INSERT INTO live_messages (room_id,user_id,kind,body,bubble_design) VALUES (?,?,'chat',?,(SELECT bubble_design FROM users WHERE id=?))").bind(roomId,me.id,text,me.id).run()}
   const saved=r.meta?.last_row_id?await env.DB.prepare('SELECT bubble_design FROM live_messages WHERE id=?').bind(r.meta.last_row_id).first().catch(()=>null):null;
   return json({ok:true,id:r.meta?.last_row_id||null,bubble_design:parseBubbleDesign(saved?.bubble_design)});
+ }
+ if(request.method==='POST'&&path==='live/voice'){
+  // Snapshot 88 (Hats): Im Live aussuchen Text oder Sprachnachricht.
+  {const rl=await liveRate(env,me,'voice',10);if(rl)return rl}
+  const mute=await env.DB.prepare("SELECT 1 x FROM live_mutes WHERE room_id=? AND user_id=? AND until_at>datetime('now')").bind(roomId,me.id).first().catch(()=>null);
+  if(mute&&room.host_id!==me.id)return json({ok:false,code:'live_muted',error:'Du bist in diesem Live stummgeschaltet.'},403);
+  const a=body.audio;
+  if(!a||typeof a!=='object'||Array.isArray(a))return json({ok:false,code:'invalid_voice',error:'Ungültige Sprachnachricht.'},400);
+  const mime=typeof a.mime==='string'?a.mime.toLowerCase().split(';')[0].trim():'';
+  if(!['audio/webm','audio/ogg','audio/mp4'].includes(mime))return json({ok:false,code:'invalid_voice_type',error:'Nur Sprachnachrichten (WebM/Ogg/MP4).'},400);
+  const dur=a.duration_ms;
+  if(!Number.isSafeInteger(dur)||dur<500||dur>60000)return json({ok:false,code:'invalid_voice_duration',error:'Sprachnachricht im Live: 0,5 bis 60 Sekunden.'},400);
+  const b64=typeof a.data_base64==='string'?a.data_base64:'';
+  if(!b64||b64.length%4!==0||!/^[A-Za-z0-9+/]+={0,2}$/.test(b64))return json({ok:false,code:'invalid_voice',error:'Ungültige Sprachnachricht.'},400);
+  let bin;try{bin=atob(b64)}catch(e){return json({ok:false,code:'invalid_voice',error:'Ungültige Sprachnachricht.'},400)}
+  if(btoa(bin)!==b64||bin.length<512||bin.length>524288||bin.length>16384+dur*40)return json({ok:false,code:'voice_too_large',error:'Sprachnachricht zu groß. Bitte kürzer aufnehmen.'},413);
+  const magicOk=mime==='audio/webm'?(bin.charCodeAt(0)===0x1a&&bin.charCodeAt(1)===0x45&&bin.slice(0,64).includes('webm')):mime==='audio/ogg'?bin.slice(0,4)==='OggS':bin.slice(4,8)==='ftyp';
+  if(!magicOk)return json({ok:false,code:'invalid_voice_type',error:'Keine gültige Sprachnachricht dieses Typs.'},400);
+  if(body.client_msg_id!==undefined&&body.client_msg_id!==null&&body.client_msg_id!==''&&(typeof body.client_msg_id!=='string'||!/^[A-Za-z0-9_-]{8,80}$/.test(body.client_msg_id)))return json({ok:false,error:'Ungültige Nachrichten-ID.'},400);
+  const cmid=typeof body.client_msg_id==='string'&&body.client_msg_id?body.client_msg_id:null;
+  if(cmid){const dup=await env.DB.prepare('SELECT id FROM live_voice_messages WHERE room_id=? AND user_id=? AND client_msg_id=?').bind(roomId,me.id,cmid).first().catch(()=>null);
+   if(dup)return json({ok:true,duplicate:true,voice_id:dup.id})}
+  const vr=await env.DB.prepare('INSERT INTO live_voice_messages (room_id,user_id,mime,data_base64,byte_size,duration_ms,client_msg_id) VALUES (?,?,?,?,?,?,?)').bind(roomId,me.id,mime,b64,bin.length,dur,cmid).run();
+  const voiceId=vr.meta?.last_row_id;
+  const secs=Math.max(1,Math.round(dur/1000));
+  const mr=await env.DB.prepare("INSERT INTO live_messages (room_id,user_id,kind,body,voice_id,voice_duration_ms) VALUES (?,?,'chat',?,?,?)").bind(roomId,me.id,'🎙️ Sprachnachricht · 0:'+String(secs).padStart(2,'0'),voiceId,dur).run().catch(async()=>env.DB.prepare("INSERT INTO live_messages (room_id,user_id,kind,body) VALUES (?,?,'chat',?)").bind(roomId,me.id,'🎙️ Sprachnachricht').run());
+  return json({ok:true,id:mr.meta?.last_row_id||null,voice_id:voiceId,duration_ms:dur});
  }
  if(request.method==='POST'&&path==='live/like'){
   {const rl=await liveRate(env,me,'like',120);if(rl)return rl}
@@ -4874,7 +4928,10 @@ async function handleLive(request,env,url,path){
    await ensureShopTables(env);await loadWallet(env,me.id,me);
    const price=500,floor=walletFloorFor(me).coins,diamonds=Math.round(price*0.745*100)/100;
    const existing=await env.DB.prepare("SELECT 1 x FROM live_memberships WHERE host_id=? AND user_id=? AND kind='subscription' AND expires_at>datetime('now')").bind(room.host_id,me.id).first();
-   if(existing){await env.DB.prepare('UPDATE live_memberships SET cancelled_at=NULL WHERE host_id=? AND user_id=? AND kind=?').bind(room.host_id,me.id,'subscription').run().catch(()=>{});return json({ok:true,already:true})}
+   if(existing){await env.DB.prepare('UPDATE live_memberships SET cancelled_at=NULL WHERE host_id=? AND user_id=? AND kind=?').bind(room.host_id,me.id,'subscription').run(); // 88/4267: Fehler nicht schlucken
+    const chk=await env.DB.prepare("SELECT cancelled_at FROM live_memberships WHERE host_id=? AND user_id=? AND kind='subscription' AND expires_at>datetime('now')").bind(room.host_id,me.id).first();
+    if(!chk||chk.cancelled_at)return json({ok:false,code:'subscription_state_changed',error:'Abo-Stand hat sich geändert. Bitte erneut versuchen. Es wurde nichts abgebucht.'},409);
+    return json({ok:true,already:true})}
    // Atomar: Mitgliedschaft mit einmaligem Zahlungs-Token nur bei Guthaben
    // und ohne aktives Abo anlegen/verlaengern; Abbuchung, Host-Gutschrift
    // und Kaufbeleg nur mit diesem Token. Parallele Klicks buchen einmal.
@@ -4940,9 +4997,9 @@ async function handleApiRequest(context){
  // location-info braucht keine DB: nur die eigene Cloudflare-Stadt des Aufrufers.
  if(request.method==='GET'&&path==='location-info'){const city=serverCity(request);return json(city?{ok:true,city,city_detected:true}:{ok:true,city:null,city_detected:false,message:CITY_UNDETECTED_ERROR})}
  if(request.method==='GET'&&path==='auth/social/config'){return json({ok:true,providers:socialConfig(env)})}
- if(request.method==='POST'&&path==='auth/social/start'&&!env.DB){const body=await safeBody(request);const provider=socialProvider(body.provider);if(!provider)return json({ok:false,code:'social_provider_unknown',error:'Dieses Netzwerk ist nicht vorgesehen.'},400);if(!socialEnabled(env,body.provider))return json({ok:false,code:'social_not_activated',error:`${provider.label}-Anmeldung ist noch nicht aktiviert. Es fehlen die echten OAuth-Zugangsdaten des Betreibers.`},503);return json({ok:false,code:'db_not_configured',error:'Datenbank ist noch nicht verbunden. Bitte später erneut versuchen.'},503) /* Snapshot 87 (KI10, 4191-4200): gleicher Text+Code wie Router/legacy:4941 statt 'Datenbank DB …' ohne Code */}
- if((request.method==='GET'||request.method==='POST')&&path.startsWith('auth/social/callback/')&&!env.DB){const providerId=path.slice('auth/social/callback/'.length);if(!socialProvider(providerId)||!socialEnabled(env,providerId))return socialRedirect(env,url,'not-activated',providerId);return json({ok:false,code:'db_not_configured',error:'Datenbank ist noch nicht verbunden. Bitte später erneut versuchen.'},503) /* Snapshot 87 (KI10, 4191-4200): gleicher Text+Code wie Router/legacy:4941 statt 'Datenbank DB …' ohne Code */}
- if(!env.DB)return json({ok:false,code:'db_not_configured',error:'Datenbank ist noch nicht verbunden. Bitte später erneut versuchen.'},503);
+ if(request.method==='POST'&&path==='auth/social/start'&&!env.DB){const body=await safeBody(request);const provider=socialProvider(body.provider);if(!provider)return json({ok:false,code:'social_provider_unknown',error:'Dieses Netzwerk ist nicht vorgesehen.'},400);if(!socialEnabled(env,body.provider))return json({ok:false,code:'social_not_activated',error:`${provider.label}-Anmeldung ist noch nicht aktiviert. Es fehlen die echten OAuth-Zugangsdaten des Betreibers.`},503);return json({ok:false,code:'temporarily_unavailable',error:'Gerade nicht möglich. Bitte gleich noch einmal versuchen.' /* 88/4262 */},503) /* Snapshot 87 (KI10, 4191-4200): gleicher Text+Code wie Router/legacy:4941 statt 'Datenbank DB …' ohne Code */}
+ if((request.method==='GET'||request.method==='POST')&&path.startsWith('auth/social/callback/')&&!env.DB){const providerId=path.slice('auth/social/callback/'.length);if(!socialProvider(providerId)||!socialEnabled(env,providerId))return socialRedirect(env,url,'not-activated',providerId);return json({ok:false,code:'temporarily_unavailable',error:'Gerade nicht möglich. Bitte gleich noch einmal versuchen.' /* 88/4262 */},503) /* Snapshot 87 (KI10, 4191-4200): gleicher Text+Code wie Router/legacy:4941 statt 'Datenbank DB …' ohne Code */}
+ if(!env.DB)return json({ok:false,code:'temporarily_unavailable',error:'Gerade nicht möglich. Bitte gleich noch einmal versuchen.' /* 88/4262 */},503);
  try{
   // Snapshot 54 (KI8): Health ehrlich - echte DB-Probe statt hart
   // 'connected', bei DB-Ausfall 503 (Router schickt /api/health an
@@ -5610,6 +5667,9 @@ async function handleApiRequest(context){
   }
   if(request.method==='POST'&&path==='comments'){
     const auth=await requireAdult(request,env);if(auth.error)return auth.error;
+    // Snapshot 88 (Hats): Ausserhalb Live/Spiele alles per
+    // Sprachnachricht - Text-Kommentare ehrlich ablehnen.
+    return json({ok:false,code:'voice_only',error:'Hier geht nur Sprachnachricht. Text-Kommentar wurde nicht gesendet.'},400);
     const body=await safeBody(request);const videoId=body.video_id; // Snapshot 74 (KI8, 2878): strikt, kein "1"/[1]/true
     // Snapshot 83 (KI8, 3774/3777): pinned/reply/Planen/Preis/anonym/
     // Verschwinden wurden still ignoriert - Kommentar ging sofort
@@ -5778,11 +5838,18 @@ async function handleApiRequest(context){
         if(bioError)return bioError;
        }}
       const batchResults=await env.DB.batch([
+        // Snapshot 88 (4248): Standort nur fuer Dating und nur solange
+        // Dating an ist. Aus (oder Stadt aus) loescht den groben
+        // Standort; Wiedereinschalten fragt ihn neu ab (nur Klick).
         env.DB.prepare(`UPDATE profiles SET gender=?,looking_for=?,dating_bio=?,dating_photos=?,interests=?,dating_visible=?,
           show_city=?,show_distance=?,dating_profile_created_at=COALESCE(dating_profile_created_at,CURRENT_TIMESTAMP),
+          coarse_lat=CASE WHEN ?=1 THEN coarse_lat ELSE NULL END,
+          coarse_lon=CASE WHEN ?=1 THEN coarse_lon ELSE NULL END,
+          location_updated_at=CASE WHEN ?=1 THEN location_updated_at ELSE NULL END,
           last_active_at=CURRENT_TIMESTAMP WHERE user_id=?`)
         .bind(gender,lookingFor,bio,JSON.stringify(photos),interests,visible?1:0,
           nextShowCity?1:0,nextShowDistance?1:0,
+          visible?1:0,visible?1:0,visible?1:0,
           me.id),
         env.DB.prepare(`INSERT INTO dating_preferences
           (user_id,looking_for_gender,age_min,age_max,max_distance_km,goal,updated_at)
@@ -5902,6 +5969,37 @@ async function handleApiRequest(context){
           prefText('smoking'),prefText('alcohol'),
           prefText('children')).run();
       return json({ok:true,preferences:{age_min:ageMin,age_max:ageMax}});
+    }
+    if(request.method==='GET'&&path==='dating/likes'){
+      // Snapshot 88 (4241): Premium Dating "Wer mag mich". Ohne Premium
+      // nur die ehrliche Anzahl, keine Namen/Bilder. Mit Premium die
+      // Personen, die mich geliked haben und zu denen ich mich noch
+      // nicht entschieden habe. Nur aktives Dating beidseitig, kein
+      // Block, Stadt/Entfernung nur grob ueber datingCard, nie
+      // Koordinaten. Like zurueck geht ueber dating/swipe (Match).
+      const auth=await requireDatingOptIn(request,env);if(auth.error)return auth.error;
+      const me=auth.user,myProfile=auth.profile;
+      if(!await rateLimit(env,me.id,'dating_likes',60,'minute'))return json({ok:false,error:'Bitte kurz warten'},429);
+      const premium=await hasActivePremium(env,me.id);
+      const {results}=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.bio,CASE WHEN COALESCE(p.show_city,0)=1 THEN u.city ELSE NULL END AS city,u.birthdate,u.avatar_url,
+          p.gender,p.looking_for,p.dating_bio,p.dating_photos,p.interests,p.show_city,p.show_distance,p.coarse_lat AS coarse_lat,p.coarse_lon AS coarse_lon,p.last_active_at,
+          sw.super_like AS liked_super,sw.created_at AS liked_at
+        FROM swipes sw JOIN users u ON u.id=sw.from_user_id JOIN profiles p ON p.user_id=u.id
+        WHERE sw.to_user_id=? AND sw.liked=1 AND u.id<>? AND ${eligibleTarget()}
+          AND p.dating_profile_created_at IS NOT NULL AND COALESCE(p.show_city,0)=1 AND u.city IS NOT NULL AND trim(u.city)<>'' AND p.coarse_lat IS NOT NULL AND p.coarse_lon IS NOT NULL AND p.dating_visible=1 AND COALESCE(p.dating_suspended,0)=0
+          AND COALESCE(p.account_visibility,'public') IN ('public','followers')
+          AND NOT EXISTS (SELECT 1 FROM swipes mine WHERE mine.from_user_id=? AND mine.to_user_id=u.id)
+          AND ${NO_BLOCK_WITH_ME}
+        ORDER BY sw.super_like DESC,sw.created_at DESC,sw.from_user_id DESC LIMIT 51`)
+        .bind(me.id,me.id,me.id,me.id,me.id).all();
+      const rows=(results||[]).filter(r=>{const a=ageFromBirthdate(r.birthdate);return a!==null&&a>=18&&a<=120});
+      if(!premium)return json({ok:true,premium:false,count:rows.length,truncated:rows.length>50,profiles:[]});
+      const effects=await activeEffectsFor(env,rows.map(r=>r.id));
+      const profiles=rows.slice(0,50).map(r=>{const e=effects.get(r.id);
+        r.premium=!!(e&&e.premium);r.profile_effects=(e&&e.profile_effects)||[];r._boost=false;
+        const {_km,_boost,...card}=datingCard(r,myProfile);
+        return {...card,super_like:!!r.liked_super,liked_at:r.liked_at||null}});
+      return json({ok:true,premium:true,count:rows.length,truncated:rows.length>50,profiles});
     }
     if(request.method==='GET'&&path==='dating/discover'){
       const auth=await requireDatingOptIn(request,env);if(auth.error)return auth.error;
@@ -6166,51 +6264,6 @@ async function handleApiRequest(context){
       // Verwarnung. Alt-Verlauf (GET) + gelesen bleiben. Voice laeuft
       // ueber chat-rooms/match-voice (chatrooms.js).
       return json({ok:false,code:'dating_voice_only',error:'Im Dating geht nur Sprachnachricht. Text wurde nicht gesendet.'},400);
-      const body=await safeBody(request);
-      const matchId=body.match_id; // Snapshot 74 (KI8, 2878): strikt
-      if(!Number.isSafeInteger(matchId)||matchId<1)return json({ok:false,error:'Match fehlt. Chat ist nur nach einem Match möglich.'},400);
-      // Snapshot 81 (KI8, 3574/3577): scheduled_at/price_coins/
-      // disappearing/reply/pinned/anonymous wurden still ignoriert
-      // und die Nachricht sofort normal zugestellt.
-      if(['scheduled_at','price_coins','price','disappearing_seconds','expires_at','reply_to_id','pinned','anonymous'].some(f=>body[f]!==undefined&&body[f]!==null&&body[f]!==false))
-        return json({ok:false,code:'message_unsupported',error:'Nachrichten werden sofort und kostenlos zugestellt; Planen, Bezahlen, Verschwinden, Antworten, Anpinnen oder Anonym gibt es nicht. Die Nachricht wurde nicht gesendet.'},400);
-      const raw=typeof body.body==='string'?body.body:'';
-      const text=stripInvisible(raw).trim(); // Snapshot 67 (2173): kein Bidi in neuen Nachrichten
-      if(!text||text.length>1000)return json({ok:false,error:'Nachricht ungültig (1 bis 1000 Zeichen)'},400);
-      // Snapshot 71 (KI8, 2580): client_msg_id strikt + Konflikt -
-      // gleicher Schluessel mit anderem Text/Match wurde still als
-      // "duplicate" verworfen, Objekt-Schluessel still ignoriert.
-      if(body.client_msg_id!==undefined&&body.client_msg_id!==null&&body.client_msg_id!==''
-         &&(typeof body.client_msg_id!=='string'||!/^[A-Za-z0-9._:-]{1,64}$/.test(body.client_msg_id)))
-        return json({ok:false,code:'invalid_client_msg_id',error:'Ungültige client_msg_id.'},400);
-      const clientMsgId=cleanText(body.client_msg_id,64)||null;
-      if(clientMsgId){
-        const dup=await env.DB.prepare('SELECT id,match_id,body,bubble_design FROM messages WHERE sender_id=? AND client_msg_id=?').bind(me.id,clientMsgId).first();
-        if(dup){
-          if(dup.match_id!==matchId||dup.body!==text)
-            return json({ok:false,code:'client_msg_conflict',error:'Diese Nachricht wurde mit anderem Inhalt schon gesendet. Bitte erneut senden.'},409);
-          return json({ok:true,id:dup.id,duplicate:true,bubble_design:parseBubbleDesign(dup.bubble_design)});
-        }
-      }
-      if(!await rateLimit(env,me.id,'message',30,'minute')||!await rateLimit(env,me.id,'message_day',500,'day'))
-        return json({ok:false,error:'Bitte kurz warten'},429);
-      {const modErr=await moderateLiveText(env,me,text,'chat','Die Nachricht wurde nicht gesendet.');if(modErr)return modErr}
-      const r=await env.DB.prepare(`INSERT OR IGNORE INTO messages (match_id,sender_id,receiver_id,body,client_msg_id,bubble_design)
-        SELECT m.id,?,CASE WHEN m.user_a_id=? THEN m.user_b_id ELSE m.user_a_id END,?,?,(SELECT bubble_design FROM users WHERE id=?)
-        FROM matches m
-        JOIN users u ON u.id=CASE WHEN m.user_a_id=? THEN m.user_b_id ELSE m.user_a_id END
-        LEFT JOIN profiles p ON p.user_id=u.id
-        LEFT JOIN profiles mp ON mp.user_id=?
-        WHERE m.id=? AND m.unmatched_at IS NULL AND (m.user_a_id=? OR m.user_b_id=?)
-          AND ${eligibleTarget()} AND COALESCE(p.dating_suspended,0)=0
-          AND p.dating_profile_created_at IS NOT NULL AND mp.dating_profile_created_at IS NOT NULL AND COALESCE(p.show_city,0)=1 AND COALESCE(mp.show_city,0)=1 AND p.coarse_lat IS NOT NULL AND p.coarse_lon IS NOT NULL AND mp.coarse_lat IS NOT NULL AND mp.coarse_lon IS NOT NULL AND COALESCE(p.dating_visible,0)=1 AND COALESCE(mp.dating_visible,0)=1
-          AND COALESCE(p.account_visibility,'public')<>'private' AND COALESCE(mp.account_visibility,'public')<>'private'
-          AND COALESCE(mp.dating_suspended,0)=0
-          AND ${NO_BLOCK_WITH_ME}`)
-        .bind(me.id,me.id,text,clientMsgId,me.id,me.id,me.id,matchId,me.id,me.id,me.id,me.id).run();
-      if(!r.meta.changes)return json({ok:false,error:'Ihr habt kein Match'},403);
-      const saved=await env.DB.prepare('SELECT bubble_design FROM messages WHERE id=?').bind(r.meta.last_row_id).first().catch(()=>null);
-      return json({ok:true,id:r.meta.last_row_id,bubble_design:parseBubbleDesign(saved?.bubble_design)},201);
     }
     if(request.method==='POST'&&path==='messages/read'){
       const auth=await requireDatingOptIn(request,env);if(auth.error)return auth.error;const me=auth.user;
@@ -6411,15 +6464,21 @@ async function handleApiRequest(context){
       const targetRole=effectiveRole(target),targetRank=roleRank(targetRole);
       let nextRole=targetRole;
       if(body.role!==undefined){
-        // Snapshot 75: per API nur user/moderator, Admin nur
-        // MrFlammenfurz (Haupt-Admin-Ziel bleibt unten geschuetzt).
-        if(!['user','moderator'].includes(body.role)&&!(isMainAdmin(target)&&body.role==='superadmin'))return json({ok:false,error:'Ungültiger Rang'},400);
+        // Snapshot 88: Admin in DB eintragen nur Haupt-Admin
+        // MrFlammenfurz; Superadmin per API nie (Haupt-Admin-Ziel
+        // bleibt unten geschuetzt).
+        if(!['user','moderator','admin'].includes(body.role)&&!(isMainAdmin(target)&&body.role==='superadmin'))return json({ok:false,error:'Ungültiger Rang'},400);
+        if((body.role==='admin'||targetRank>=roleRank('admin'))&&!isMainAdmin(admin)&&!isMainAdmin(target))
+          return json({ok:false,code:'admin_grant_main_only',error:'Einen Admin eintragen oder entfernen darf nur Haupt-Admin MrFlammenfurz.'},403);
         nextRole=body.role;
       }else if(body.is_admin!==undefined){
         // Snapshot 73 (KI8): "false" ist kein Admin-Opt-in (truthy!).
         if(typeof body.is_admin!=='boolean')return json({ok:false,error:'Ungültiger Rang'},400);
-        if(body.is_admin&&!isMainAdmin(target))return json({ok:false,error:'Ungültiger Rang'},400); // Snapshot 75: kein zweiter Admin
-        nextRole=body.is_admin?'superadmin':'user';
+        if(body.is_admin&&!isMainAdmin(admin)&&!isMainAdmin(target))
+          return json({ok:false,code:'admin_grant_main_only',error:'Einen Admin eintragen darf nur Haupt-Admin MrFlammenfurz.'},403); // Snapshot 88
+        if(!body.is_admin&&targetRank>=roleRank('admin')&&!isMainAdmin(admin)&&!isMainAdmin(target))
+          return json({ok:false,code:'admin_grant_main_only',error:'Einen Admin entfernen darf nur Haupt-Admin MrFlammenfurz.'},403);
+        nextRole=body.is_admin?(isMainAdmin(target)?'superadmin':'admin'):'user';
       }
       const nextRank=roleRank(nextRole);
       if(body.is_banned!==undefined&&typeof body.is_banned!=='boolean')return json({ok:false,error:'Ungültige Sperr-Angabe'},400); // Snapshot 73 (KI8): "false" sperrte
@@ -6448,8 +6507,8 @@ async function handleApiRequest(context){
         return json({ok:false,error:'Du kannst dich nicht selbst sperren oder degradieren'},400);
       if(targetId!==admin.id&&targetRank>=actorRank)
         return json({ok:false,error:'Du kannst nur Nutzer mit niedrigerem Rang ändern'},403);
-      if(nextRank>actorRank||(nextRank>=roleRank('admin')&&actorRole!=='superadmin'&&targetId!==admin.id))
-        return json({ok:false,error:'Admin- und Superadmin-Ränge kann nur ein Superadmin vergeben'},403);
+      if(nextRank>actorRank||(nextRank>=roleRank('admin')&&!isMainAdmin(admin)&&targetId!==admin.id))
+        return json({ok:false,code:'admin_grant_main_only',error:'Einen Admin eintragen darf nur Haupt-Admin MrFlammenfurz.'},403); // Snapshot 88
       if(targetRole==='superadmin'&&nextRole!=='superadmin'){
         const c=await env.DB.prepare("SELECT COUNT(*) AS count FROM users WHERE role='superadmin' AND COALESCE(is_banned,0)=0").first();
         if(c.count<=1)return json({ok:false,error:'Der letzte Superadmin kann nicht degradiert werden'},400);

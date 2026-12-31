@@ -37,6 +37,24 @@
 // Safe-Markierung + Packen/Werfen-Animation im Frontend.
 // Simulationen aller 8 Spiele (Bot/Bot, Mensch/Bot ueber View-
 // Aktionen, Invarianten, Fuzz) ohne Fehler.
+//
+// Snapshot 88 (KI4, Aufgaben 4231-4240) Reparaturen: Exportierte
+// Konstanten waren mutierbar - ein Import konnte LUDO.safe_fields
+// um Felder erweitern, BOT_NAMES umschreiben oder per GAMES ein
+// neuntes Spiel aktivieren; alle Konstanten sind jetzt tief
+// eingefroren (genau 8 Spiele, Safe-Felder fix). Mensch-Altbestand:
+// null/true/'' als Figur wurde per Number() zu Startfeld/Pos. 1
+// (Fake-Figur auf Safe), unmoegliche eigene Stapel (doppelt auf
+// Nicht-Safe/Ziel) blieben stehen und [43,43,43,43] erfand einen
+// Sieger - jetzt strikt gelesen und deterministisch/idempotent
+// repariert (Ueberschuss zurueck ins Haus, Safe-/Start-Stapel
+// weiter erlaubt; Gegner gemeinsam auf Nicht-Safe bleibt der
+// Mehrfach-Schlagen-Fall des naechsten Zugs). Bot
+// (normal) wertet Mehrfach-Schlagen + Fortschritt des Opfers,
+// verlaesst Safe nicht leichtfertig und fuerchtet keine
+// gegangenen Spieler mehr; runBots-Ludo-Eintraege tragen den
+// Wuerfelwert, Zug-Antworten teilen keine Referenzen mit dem
+// Zustand (movable/last_move/captured_tokens sind Kopien).
 // Snapshot 83 (KI4) Reparaturen: Quiz-'next' nach abgelaufener
 // Aufloesung (reveal_until vorbei) meldete 409 question_running,
 // obwohl quizAdvance die naechste Frage schon gestartet hatte -
@@ -557,6 +575,23 @@ export const QUIZ_QUESTION_POOL = QUIZ_QUESTIONS.map((q) => ({
 }));
 export const QUIZ_QUESTION_COUNT = QUIZ_QUESTIONS.length;
 export const AI_STRENGTHS = ['leicht', 'normal'];
+// Snapshot 88 (KI4): Konstanten tief einfrieren. Sie sind exportiert,
+// waren aber mutierbar: LUDO.safe_fields.push(7) machte Feld 7
+// schlagfrei, GAMES.chess = {...} aktivierte ein neuntes Spiel
+// (isActiveGameType prueft GAMES), BOT_NAMES[0] schrieb Bot Tim um.
+// Die Engine selbst mutiert keine dieser Konstanten (Mischen/
+// Ableiten arbeitet auf Kopien), Frontend liest sie nur.
+const deepFreeze = (value) => {
+  if (value && typeof value === 'object' && !Object.isFrozen(value)) {
+    for (const key of Object.keys(value)) deepFreeze(value[key]);
+    Object.freeze(value);
+  }
+  return value;
+};
+for (const constant of [BOT_NAMES, GAMES, ACTIVE_GAME_TYPES, LUDO,
+  VIER, TTT, KNIFFEL, KNIFFEL_CATEGORIES, MAU_SUITS, MAU_RANKS,
+  MAU_MAU, DOMINO, MEMORY_SYMBOLS, MEMORY, QUIZ, QUIZ_TYPES,
+  QUIZ_QUESTION_POOL, AI_STRENGTHS]) deepFreeze(constant);
 export function normalizeStrength(strength) {
   return strength === 'leicht' ? 'leicht' : 'normal'; // Standard + Obergrenze: normaler Spieler
 }
@@ -703,12 +738,20 @@ function ludoDest(pos, dice) {
 // - Im Ziel kein Ueberspringen eigener Figuren.
 // - Auf der Laufstrecke darf uebersprungen werden; Schlagen s. gamePlay.
 export function ludoMovable(st, idx, dice) {
-  const p = st?.players?.[idx];
+  // Snapshot 88 (KI4): Sitz-Index nur als echte Zahl (kein '0'-
+  // Coercion), Figuren nur Integer -1..43 und nur die ersten 4;
+  // Muell-Positionen (true/'5'/null) machten sonst Figuren ziehbar.
+  if (!Number.isInteger(idx) || idx < 0) return [];
+  const p = Array.isArray(st?.players) ? st.players[idx] : null;
   // Snapshot 75 (KI4): Bruch-Wuerfel (2.5) machte Figuren "ziehbar".
   if (!p || !Number.isInteger(dice) || dice < 1 || dice > 6) return [];
-  const tokens = st.tokens?.[p.seat] || [];
+  const rawTokens = Array.isArray(st.tokens?.[p.seat]) ? st.tokens[p.seat] : [];
+  const tokens = rawTokens.slice(0, LUDO.tokens)
+    .map((pos) => (Number.isInteger(pos) && pos >= LUDO.house
+      && pos <= LUDO.goalEnd ? pos : null));
   const legal = [];
   tokens.forEach((pos, t) => {
+    if (pos === null) return; // Snapshot 88: Muell-Position nie ziehbar
     const dest = ludoDest(pos, dice);
     if (dest === null) return;
     // Eigene Figur blockiert - ausser auf Start-/Safe-Feldern
@@ -2739,8 +2782,35 @@ function normalizeStateInner(st) {
     for (const p of st.players) {
       const list = Array.isArray(st.tokens[p.seat]) ? st.tokens[p.seat] : [];
       st.tokens[p.seat] = [0, 1, 2, 3].map((t) => {
-        const v = Number(list[t]);
-        return Number.isInteger(v) && v >= -1 && v <= LUDO.goalEnd ? v : LUDO.house;
+        // Snapshot 88 (KI4): strikt lesen - Number(null/'') war 0
+        // (Fake-Figur auf dem Safe-Startfeld), Number(true) war 1.
+        // Nur echte Integer und reine Ziffern-Strings aus Altbestand
+        // zaehlen, alles andere geht ehrlich zurueck ins Haus.
+        const raw = list[t];
+        const v = Number.isInteger(raw) ? raw
+          : (typeof raw === 'string' && /^-?\d+$/.test(raw.trim())
+            ? Number(raw.trim()) : null);
+        return v !== null && v >= LUDO.house && v <= LUDO.goalEnd
+          ? v : LUDO.house;
+      });
+    }
+    // Snapshot 88 (KI4): Unmoegliche Stapel aus Altbestand reparieren.
+    // Legal sind eigene Stapel nur im Haus und auf Start-/Safe-
+    // Feldern; eigene Doppelte auf Nicht-Safe/Ziel kann es im
+    // echten Spiel nie geben (Stapel-Verbot) - [43,43,43,43]
+    // erfand unten sogar einen Sieger. Deterministisch +
+    // idempotent (Poll-stabil, View speichert nicht): eigene
+    // Ueberschuss-Figuren gehen zurueck ins Haus. Gegner gemeinsam
+    // auf einem Nicht-Safe-Feld bleiben stehen: das ist der
+    // Mehrfach-Schlagen-Fall (alle fliegen beim naechsten Zug).
+    for (const [pi, p] of st.players.entries()) {
+      const seen = new Set();
+      st.tokens[p.seat] = st.tokens[p.seat].map((pos) => {
+        if (pos === LUDO.house
+          || ludoIsSafeField(ludoAbsolute(pi, pos))) return pos;
+        if (seen.has(pos)) return LUDO.house;
+        seen.add(pos);
+        return pos;
       });
     }
     st.turn = Number.isInteger(st.turn) && st.turn >= 0 && st.turn < st.players.length ? st.turn : 0;
@@ -4274,7 +4344,9 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
     if (st.movable.length) {
       st.phase = 'move';
       st.message = `🎲 ${st.dice} – ${playerName(me)} wählt eine Figur`;
-      return { ok: true, seat: me.seat, dice: st.dice, value: st.dice, movable: st.movable };
+      // Snapshot 88 (KI4): Kopie - die Antwort teilte sonst die
+      // movable-Referenz mit dem gespeicherten Zustand.
+      return { ok: true, seat: me.seat, dice: st.dice, value: st.dice, movable: [...st.movable] };
     }
     // Keine Figur kann ziehen. Bei 6: nochmal wuerfeln. Steht keine
     // eigene Figur auf der Laufstrecke (alle im Haus/Ziel): bis zu
@@ -4325,10 +4397,14 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
       dice: st.dice, safe: ludoIsSafeField(toAbsolute),
       captured_tokens: capturedTokens };
     st.move_count = (Number.isInteger(st.move_count) ? st.move_count : 0) + 1;
+    // Snapshot 88 (KI4): Kopien - Antwort/last_move/captured_tokens
+    // teilten sonst Referenzen mit dem gespeicherten Zustand.
     const moveInfo = { token: t, from, to: dest,
       from_absolute: st.last_move.from_absolute, to_absolute: toAbsolute,
-      safe: st.last_move.safe, captured_tokens: capturedTokens,
-      last_move: st.last_move };
+      safe: st.last_move.safe,
+      captured_tokens: capturedTokens.map((c) => ({ ...c })),
+      last_move: { ...st.last_move,
+        captured_tokens: capturedTokens.map((c) => ({ ...c })) } };
     if (tokens.every((x) => x >= LUDO.goalStart)) { // alle 4 im Ziel
       st.winner_seat = me.seat; st.draw = false; st.tied_seats = [];
       st.message = `🏆 ${playerName(me)} gewinnt Mensch ärgere dich nicht!`;
@@ -5352,7 +5428,9 @@ export function botMove(st, seat, strength = 'normal') {
   if (!movable.length) return null;
   if (strength === 'leicht') return { action: 'move', body: { token: movable[gameRandom(movable.length)] } };
   const tokens = st.tokens[me.seat];
-  const inDanger = (abs) => !ludoIsSafeField(abs) && st.players.some((p, pi) => pi !== idx &&
+  // Snapshot 88 (KI4): Gegangene ziehen nie wieder - ihre Figuren
+  // sind keine Gefahr mehr (vorher wich der Bot vor Geistern aus).
+  const inDanger = (abs) => !ludoIsSafeField(abs) && st.players.some((p, pi) => pi !== idx && !p.left &&
     (st.tokens[p.seat] || []).some((op) => {
       if (op < 0 || op >= LUDO.track) return false;
       const behind = (abs - ludoAbsolute(pi, op) + LUDO.track) % LUDO.track;
@@ -5363,10 +5441,20 @@ export function botMove(st, seat, strength = 'normal') {
     const from = tokens[t], dest = ludoDest(from, st.dice);
     let score = dest * 0.5 + gameRandom(10); // Fortschritt + menschliche Streuung
     if (from === LUDO.house) score += 45; // rauskommen
-    if (ludoCaptured(st, idx, dest).length) score += 60; // schlagen
+    // Snapshot 88 (KI4): Schlagen nach Anzahl + Fortschritt der
+    // Opfer werten (Mehrfach-Wurf und fast-im-Ziel-Opfer zaehlen
+    // mehr als eine frisch rausgekommene Figur).
+    for (const [seatId, ot] of ludoCaptured(st, idx, dest)) {
+      score += 45 + Math.min(25, (st.tokens[seatId]?.[ot] || 0) * 0.6);
+    }
     if (from < LUDO.goalStart && dest >= LUDO.goalStart) score += 40; // ins Ziel
     else if (from >= LUDO.goalStart) score += 25; // im Ziel vorruecken
     if (dest < LUDO.track && ludoIsSafeField(ludoAbsolute(idx, dest))) score += 18; // Safe-Punkt/Start: schlagfrei
+    // Snapshot 88 (KI4): Safe nicht leichtfertig verlassen - eine
+    // geschuetzte Figur gibt ihren Schutz nur fuer einen guten
+    // Grund auf (Schlagen/Ziel-Boni oben wiegen schwerer).
+    if (from >= 0 && from < LUDO.track && ludoIsSafeField(ludoAbsolute(idx, from))
+      && dest < LUDO.track && !ludoIsSafeField(ludoAbsolute(idx, dest))) score -= 14;
     if (from >= 0 && from < LUDO.track && inDanger(ludoAbsolute(idx, from))) score += 18; // Gefahr verlassen
     if (dest < LUDO.track && inDanger(ludoAbsolute(idx, dest))) score -= 12; // nicht in Gefahr stellen
     if (score > bestScore) { bestScore = score; best = t; }
@@ -5425,13 +5513,19 @@ export function runBots(st, strength = 'normal', maxMoves = 60) {
         ? { index: move.body.index, card_index: move.body.index,
             symbol: r.symbol ?? null, matched: !!r.matched,
             pair: r.pair ?? null } : {}),
-      // Mensch: Zug + geworfene Figuren fuer die Wurf-Animation.
+      // Mensch: Wurf + Zug + geworfene Figuren fuer die Animation
+      // (Snapshot 88: dice fehlte im Bot-Wurf-Eintrag komplett).
+      ...(isLudo(st) && move.action === 'roll'
+        ? { dice: r.dice ?? null, value: r.dice ?? null,
+            movable: [...(r.movable || [])] } : {}),
       ...(isLudo(st) && move.action === 'move'
-        ? { token: r.token, from: r.from, to: r.to,
+        ? { token: r.token, from: r.from, to: r.to, dice: st.dice ?? null,
             from_absolute: r.from_absolute, to_absolute: r.to_absolute,
             safe: !!r.safe, captured: r.captured || 0,
-            captured_tokens: r.captured_tokens || [],
-            last_move: r.last_move || null } : {}) });
+            captured_tokens: (r.captured_tokens || []).map((c) => ({ ...c })),
+            last_move: r.last_move ? { ...r.last_move,
+              captured_tokens: (r.last_move.captured_tokens || [])
+                .map((c) => ({ ...c })) } : null } : {}) });
     if (r.status === 'ended' || st.game_over) status = 'ended';
   }
   return { moves, awards, status };

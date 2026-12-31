@@ -67,6 +67,7 @@ async function ensureCompatOnce(env){
   for(const s of stmts){try{await env.DB.prepare(s).run()}catch(e){console.error('router compat stmt',e&&e.message)}}
   for(const [t,n,d] of [
     ['users','is_main_admin','INTEGER NOT NULL DEFAULT 0'],
+    ['users','admin_mode','INTEGER NOT NULL DEFAULT 1'], // Snapshot 88 Admin-Modus-Schalter
     ['users','is_admin','INTEGER NOT NULL DEFAULT 0'],['users','role',"TEXT NOT NULL DEFAULT 'user'"],['users','show_city','INTEGER NOT NULL DEFAULT 0'],
     ['users','show_distance','INTEGER NOT NULL DEFAULT 0'],['users','visibility',"TEXT NOT NULL DEFAULT 'public'"],
     ['users','ban_reason','TEXT'],['users','suspended_until','TEXT'],['users','suspension_kind','TEXT'],['users','updated_at',"TEXT NOT NULL DEFAULT (datetime('now'))"],
@@ -83,24 +84,33 @@ async function ensureCompatOnce(env){
   await env.DB.prepare('SELECT 1 AS ok').first();
 }
 export async function handleRequest(request,env){
- const errJson=(status,code,error)=>new Response(JSON.stringify({ok:false,code,error}),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer'}});
+ const errJson=(status,code,error)=>new Response(JSON.stringify({ok:false,code,error}),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer','x-frame-options':'DENY'}});
  // Snapshot 58 (KI8, 1278): fehlendes env ehrlich 503 statt 500
  // (env.DB auf undefined), und HEAD ehrlich wie GET ohne Body -
  // vorher lief HEAD in Legacy-CSRF-403 bzw. 405-Mix je nach Pfad.
  env=env||{};
- if(request.method.toUpperCase()==='HEAD'){
-   const getRes=await handleRequest(new Request(request,{method:'GET'}),env);
-   return new Response(null,{status:getRes.status,headers:getRes.headers});
- }
  try{
   // Snapshot 49: doppelte Slashes normalisieren (/api//live war 404,
   // obwohl /api/live geht); Legacy normalisiert seinen Pfad gleich.
   const path=new URL(request.url).pathname.replace(/^\/api\/?/,'').replace(/\/{2,}/g,'/').replace(/^\/+|\/+$/g,'');
+  // Snapshot 88 (KI7, 4261): Methoden-Allowlist zentral. OPTIONS/
+  // TRACE u. a. ehrlich 405 ohne CORS-Freigabe (nur Same-Origin-App)
+  // statt je nach Handler 403/404/500-Mix. HEAD nur auf Health:
+  // vorher fuehrte HEAD jeden GET-Handler aus - auch GETs mit
+  // Nebenwirkung (z. B. Merkliste-Aufraeumen) - Erfolg ohne Body.
+  const method=request.method.toUpperCase();
+  if(!['GET','POST','PUT','PATCH','DELETE','HEAD'].includes(method))
+    return errJson(405,'method_not_allowed','Methode nicht erlaubt.');
+  if(method==='HEAD'){
+    if(path!=='health') return errJson(405,'method_not_allowed','Methode nicht erlaubt.');
+    const getRes=await handleRequest(new Request(request,{method:'GET'}),env);
+    return new Response(null,{status:getRes.status,headers:getRes.headers});
+  }
   // Snapshot 48: ohne DB ehrlich 503 statt 500/401-Raten in den
   // Unter-Handlern. Health antwortet selbst ehrlich (db:false, 503).
   // Snapshot 52 (KI7): Health + location-info brauchen keine DB
   // (Legacy: nur eigene Cloudflare-Stadt) - ehrlich antworten statt 503.
-  if(!env.DB&&path!=='health'&&!(path==='location-info'&&request.method.toUpperCase()==='GET')) return errJson(503,'db_not_configured','Datenbank ist noch nicht verbunden. Bitte später erneut versuchen.');
+  if(!env.DB&&path!=='health'&&!(path==='location-info'&&request.method.toUpperCase()==='GET')) return errJson(503,'temporarily_unavailable','Gerade nicht möglich. Bitte gleich noch einmal versuchen.'); // 88/4262: kein DB-Wortlaut an Nutzer, Health=Diagnose
   // Snapshot 50: Upload ehrlich deaktiviert, direkt im Router -
   // vorher fiel GET /api/upload bzw. POST /api/media/* ins Legacy
   // und antwortete generisch 404 statt 503 upload_disabled.
@@ -109,7 +119,13 @@ export async function handleRequest(request,env){
     return errJson(503,'upload_disabled','Video-Upload wurde entfernt. Nutze den YouTube-Bereich (YT) zum Ansehen und Merken von YouTube-Videos.');
   // Health bleibt auch bei kaputtem DDL/DB ehrlich (db:false, 503),
   // statt vorher im Compat-Lauf mit 500 zu enden.
-  if(path==='health') return await handleNew(request,env);
+  if(path==='health'){const hr=await handleNew(request,env); // 88/4270 Header auch Health
+    const hh=new Headers(hr.headers);
+    if(!hh.has('x-content-type-options'))hh.set('x-content-type-options','nosniff');
+    if(!hh.has('referrer-policy'))hh.set('referrer-policy','no-referrer');
+    if(!hh.has('x-frame-options'))hh.set('x-frame-options','DENY');
+    if(!hh.has('cache-control'))hh.set('cache-control','no-store');
+    return new Response(hr.body,{status:hr.status,statusText:hr.statusText,headers:hh});}
   // Snapshot 54 (KI8): DB verbunden, aber DDL/Compat schlaegt fehl
   // (DB down/gesperrt) = ehrlich 503 statt generisch 500.
   try{await ensureCompat(env);}
@@ -154,7 +170,14 @@ export async function handleRequest(request,env){
   else response=await handleNew(request,env);
   if(!(response instanceof Response)){console.error('router: handler returned no Response',path);
     return errJson(500,'internal_error','Gerade ist etwas schiefgelaufen. Bitte erneut versuchen.');}
-  return response;
+  // Snapshot 88 (KI7, 4270): Security-Header zentral fuer JEDE
+  // API-Antwort; vorhandene Werte (Bild-Cache, CSP, Set-Cookie) bleiben.
+  const headers=new Headers(response.headers);
+  if(!headers.has('x-content-type-options'))headers.set('x-content-type-options','nosniff');
+  if(!headers.has('referrer-policy'))headers.set('referrer-policy','no-referrer');
+  if(!headers.has('x-frame-options'))headers.set('x-frame-options','DENY');
+  if(!headers.has('cache-control'))headers.set('cache-control','no-store');
+  return new Response(response.body,{status:response.status,statusText:response.statusText,headers});
  }catch(e){
   // Snapshot 55 (KI8): Body-Fehler aus legacy.js ehrlich durchreichen.
   if(e&&e.code==='body_too_large') return errJson(413,'body_too_large','Anfrage zu groß.');

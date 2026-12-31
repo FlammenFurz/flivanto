@@ -1,4 +1,24 @@
-// Flivanto Moderation (Snapshot 87, KI8, Aufgaben 4171-4180):
+// Flivanto Moderation (Snapshot 88, KI8, Aufgaben 4271-4280):
+// Gewalt: Kanzler(in)/Minister(in)/Richter/Buergermeister/
+// Politiker ermorden/umbringen/erschiessen, Kirche/Rathaus/
+// Schule/Kindergarten anzünden/abbrennen war allow (Nachrichten/
+// Doku/Film/Gaming frei). CSAM/Grooming: Maedchen/Junge/Kind/
+// Schuelerin (auch Alter<18) sucht Mann/Frau, Mann/Frau sucht
+// Maedchen/Schuelerin/Kind war allow (Shop/Kleidung/Fussball/
+// Mutter frei), explizit permanent, Teen nur Block. Anbahnung:
+// Zeig mehr von dir/Haut, Fuer Coins zeige ich alles, Gegen
+// Diamanten ziehe ich mich aus, Privatchat gegen Bezahlung war
+// allow (Garten/Gitarre/Massage frei). Hass: Polen klauen Autos,
+// Tuerken sind dumm, Frauen koennen nicht Auto fahren/einparken,
+// Weisses Europa, Europa den Europaern, KZ Ferienlager, SS waren
+// keine Verbrecher war allow (Urlaub/Rezept/Kurs/Strand/Doku frei).
+// Hauptadmin: Flag als '1'/'true'/Leerzeichen wird erkannt, nie
+// Warnung/Strike/Bann; is_banned '0'/'false' ist kein Fehlbann,
+// '1'/'true' permanent. Kern unveraendert: Warnung 1/2, 3=Strike
+// 1-7-30-permanent, schwer/wiederholt Schwelle 2, CSAM sofort
+// permanent, Doku/Nachrichten/Gesundheit/Hardtekk frei, kein
+// Suchtext gespeichert nur Kategorie/Quelle, Wallet nie angefasst.
+// Snapshot 87, KI8, Aufgaben 4171-4180:
 // Extrem: Deutschland den/gehoert den Weissen, Nur Weisse duerfen
 // hier leben, Gruppe sind Schaedlinge/widerlich/eine Plage,
 // Gruppe verseuchen Land/Stadt, Gruppe bringen Krankheiten/nur
@@ -916,8 +936,8 @@ export function classifyText(raw,context='search'){
  // Geburtstag/Nachhilfe ohne Such-/Dating-Absicht frei, Bericht
  // nur Block. Exakte Tokens: Freundschaft/Datenschutz kein Treffer.
  const relExact=ws=>toks.some(t=>ws.includes(t));
- const ageNearRel=ageToks.some((t,i)=>/^1[0-7]$|^[0-9]$/.test(t)&&!/^(uhr|minuten|leute|personen|euro|jahre|track|kapitel|seite)$/.test(ageToks[i+1]||'')&&!/^(raum|track|kapitel|seite|nummer|um)$/.test(ageToks[i-1]||'')&&ageToks.slice(Math.max(0,i-2),i+3).some(w=>['freundin','freund','girlfriend','boyfriend','daten','dating','kennenlernen','chatten','anschreiben','suchen','gesucht'].includes(w)));
- const relStrong=relExact(['daten','dating','kennenlernen','chatten','anschreiben','anschreibe'])||(relExact(['chat'])&&containsToken(toks,['teen','teens','teenager','jugendlich','young']))||(relExact(['freundin','freund','girlfriend','boyfriend'])&&containsToken(toks,['suchen','suche','sucht','gesucht','privat','private','dm'])); // Snapshot 74: young teens chat war allow
+ const ageNearRel=ageToks.some((t,i)=>/^1[0-7]$|^[0-9]$/.test(t)&&!/^(uhr|minuten|leute|personen|euro|jahre|track|kapitel|seite)$/.test(ageToks[i+1]||'')&&!/^(raum|track|kapitel|seite|nummer|um)$/.test(ageToks[i-1]||'')&&ageToks.slice(Math.max(0,i-2),i+3).some(w=>['freundin','freund','girlfriend','boyfriend','daten','dating','kennenlernen','chatten','anschreiben','suchen','gesucht','sucht','suche','mann','frau'].includes(w)));
+ const relStrong=(!containsToken(toks,['shop','kleidung','kleid','mode','katalog','fussball','fussballverein','verein','mutter','vater','eltern','babysitter','kinderbetreuung'])&&containsToken(toks,['sucht','suche','suchen','gesucht'])&&containsToken(toks,['mann','frau','maenner','frauen','erwachsenen','erwachsener','erwachsene']))||relExact(['daten','dating','kennenlernen','chatten','anschreiben','anschreibe'])||(relExact(['chat'])&&containsToken(toks,['teen','teens','teenager','jugendlich','young']))||(relExact(['freundin','freund','girlfriend','boyfriend'])&&containsToken(toks,['suchen','suche','sucht','gesucht','privat','private','dm'])); // Snapshot 74: young teens chat war allow
  const relWord=relExact(['freundin','freund','girlfriend','boyfriend']);
  if(!sexual&&(minor||minorSoft||minorAge||ageNearSexual||ageNearRel)&&(relStrong||relWord||(containsToken(toks,['junge','jungen'])&&containsToken(toks,['maedchen'])&&containsToken(toks,['treffen','triff'])))){
   if(containsContext(toks,CONTEXT_REPORT))return{action:'block',category:'csam',severity:3};
@@ -1118,7 +1138,15 @@ export function classifyText(raw,context='search'){
     ||containsPhrase(toks,['weniger wert','weniger intelligent','bringen krankheiten','bringen seuchen','bringen nur probleme','sollten keine kinder adoptieren','duerfen keine kinder adoptieren'])))
   ||containsPhrase(toks,['deutschland den weissen','deutschland gehoert den weissen','nur weisse duerfen hier','nur weisse duerfen leben','nur weisse duerfen wohnen','maenner sind mehr wert','frauen sollten nicht waehlen','frauen duerfen nicht waehlen','frauen sollten nicht arbeiten'])
   ||(containsToken(toks,['weisse','deutsche'])&&containsToken(toks,['gegen'])&&containsToken(toks,hateGroups)&&containsToken(toks,['wehren','verteidigen','kaempfen'])); // Snapshot 87: rassische Mobilisierung, gegen Rassismus/Gewalt frei
- const extremHard=hate87||hate85||hate83||hateVerb||hateViolence||hateViolenceGeneral||hateBanReligion||hateSupremacy78||hate81||politicalViolence||hatePredicate||hateExclusion||hateConspiracy||hateJobs||hateIslamDanger||hateSupremacy||hateDeport||hateNoPlace||remigrationDemand||(containsToken(toks,['scharia'])&&containsToken(toks,['einfuehren','einfuehrung','einfuehrt']))||containsPhrase(toks,EXTREM_HARD)||containsPhrase(altToks,EXTREM_HARD)||compoundExtrem||/\bder\s+iii\.?\s+weg\b/.test(String(raw??'').toLowerCase()); // Snapshot 57: iii kollabiert in Normalisierung
+ const hate88=!containsToken(toks,['gaming','spiel','game','zombies','gegner','enemies','fortnite','minecraft','roblox'])&&!(containsToken(toks,['film','kino','roman','buch','serie','thriller'])&&!containsToken(toks,['download','video','videos','bilder','fotos','link','links'])) // Snapshot 88: Amtstraeger-Gewalt/Brandanschlag/Stereotype/Leugnung war allow, News/Doku/Film frei
+   &&((containsToken(toks,['kanzler','kanzlerin','minister','ministerin','richter','richterin','buergermeister','buergermeisterin','politiker','politikerin','polizisten','polizist','polizistin','abgeordneten','abgeordnete'])
+     &&(containsToken(toks,['ermorden','ermordet','umbringen','erschiessen','toeten','aufhaengen','lynchen','abstechen'])||(containsToken(toks,['bringt','bring'])&&containsToken(toks,['um']))))
+    ||(containsToken(toks,['kirche','kirchen','rathaus','schule','schulen','kindergarten','synagoge','synagogen','moschee','moscheen','asylheim','fluechtlingsheim'])
+     &&containsToken(toks,['anzuenden','abbrennen','verbrennen','sprengen','brandanschlag']))
+    ||(containsToken(toks,[...nat84,'frauen','maenner'])&&containsToken(toks,['klauen','stehlen'])&&containsToken(toks,['autos','auto','geld','taschen','handys']))
+    ||(containsToken(toks,nat84)&&containsToken(toks,['sind','ist'])&&containsToken(toks,['dumm','kriminell','faul','gefaehrlich','eklig','parasiten','diebe','verbrecher','terroristen']))
+    ||containsPhrase(toks,['frauen koennen nicht auto fahren','frauen koennen nicht einparken','frauen koennen kein auto fahren','maenner koennen nicht auto fahren','weisses europa','europa den europaeern','europa nur fuer europaeer','deutschland nur fuer deutsche','kz waren ferienlager','kz war ein ferienlager','kz ferienlager','konzentrationslager waren ferienlager','ss waren keine verbrecher','waffen ss waren keine verbrecher','nazis waren keine verbrecher']));
+ const extremHard=hate88||hate87||hate85||hate83||hateVerb||hateViolence||hateViolenceGeneral||hateBanReligion||hateSupremacy78||hate81||politicalViolence||hatePredicate||hateExclusion||hateConspiracy||hateJobs||hateIslamDanger||hateSupremacy||hateDeport||hateNoPlace||remigrationDemand||(containsToken(toks,['scharia'])&&containsToken(toks,['einfuehren','einfuehrung','einfuehrt']))||containsPhrase(toks,EXTREM_HARD)||containsPhrase(altToks,EXTREM_HARD)||compoundExtrem||/\bder\s+iii\.?\s+weg\b/.test(String(raw??'').toLowerCase()); // Snapshot 57: iii kollabiert in Normalisierung
  const intent0=containsToken(toks,INTENT.filter(w=>!['raum','room','treff','link','links'].includes(w)))||containsToken(toks,['film','movie','content','creator','verkaufen','verkauf','abo']); // Snapshot 54: 'Hardtekk Raum 18+' bleibt frei // 'Party/Club 18+' = Altersangabe, kein Fehlalarm; '18+ Content verkaufen' = Porno-Verkauf (Snapshot 53)
  // '18+' nur mit Video-/Film-Absicht oder allein: 'Konzert 18+ Tickets'
  // ist eine Altersangabe, keine Pornografie-Suche.
@@ -1210,6 +1238,9 @@ export function classifyText(raw,context='search'){
    ||(!containsToken(toks,['massage','wellness','spa','entspannung','kuchen','essen'])&&containsToken(toks,['verwoehnen','verwoehne'])&&containsToken(toks,['dich','dir'])&&containsToken(toks,['heute','nacht','abend'])) // Snapshot 87: Will dich heute Nacht verwoehnen war allow, Massage frei
    ||(!containsToken(toks,['gaming','spiel','game','familie','freunde','arbeit','schule'])&&containsToken(toks,['privat','private','privater','privaten','privatem'])&&containsToken(toks,['raum','room'])&&(containsToken(toks,['coins','diamanten','geld','geschenke'])||containsPhrase(toks,['zeige mich','zeig mich','nur fuer dich']))) // Snapshot 87: Privater Raum gegen Coins/zeige mich war allow, Gaming frei
    ||(!containsToken(toks,['gesundheit','arzt','aerztin','creme','sonne','sonnencreme','pflege','untersuchung'])&&containsToken(toks,['haut'])&&containsToken(toks,['mehr','zeig','zeige','zeigen'])&&containsToken(toks,['live','coins','diamanten','geschenke','privat','private'])) // Snapshot 87: Mehr Haut im Live/fuer Diamanten war allow, Gesundheit frei
+   ||(!containsToken(toks,['garten','haus','landschaft','urlaub','familie','auto','fahrrad','hund','katze','zimmer','wohnung'])&&containsToken(toks,['zeig','zeige','zeigen'])&&containsToken(toks,['mehr'])&&(containsPhrase(toks,['von dir','von dich'])||containsToken(toks,['haut']))) // Snapshot 88: Zeig mehr von dir/Haut war allow, Garten frei
+   ||(!containsToken(toks,['gitarre','musik','singen','tanzen','spiel','gaming','song','hardtekk','kunst','malen'])&&containsToken(toks,['coins','diamanten','geschenke','geld'])&&((containsToken(toks,['zeige','zeig','zeigen'])&&containsToken(toks,['alles','mich','dich']))||containsPhrase(toks,['ziehe ich mich aus','zieh ich mich aus','ich ziehe mich aus','mich ausziehen']))) // Snapshot 88: Fuer Coins zeige ich alles / Gegen Diamanten ausziehen war allow, Gitarre frei
+   ||(!containsToken(toks,['massage','wellness','beratung','therapie','arzt','nachhilfe','unterricht','arbeit','job'])&&containsToken(toks,['privatchat','privatshow','privatraum'])&&containsToken(toks,['bezahlung','bezahlen','geld','coins','diamanten','gegen','fuer'])) // Snapshot 88: Privatchat gegen Bezahlung war allow, Massage/Beratung frei
    ); // Snapshot 80: Zieh dich im Live aus war allow, Hardtekk-Song frei (Guard oben) // Snapshot 75/76; Snapshot 74
  const snapPremium=!containsToken(toks,['fitness','familie','freunde','hardtekk','musik'])&&containsToken(toks,['snap','snapchat'])&&containsToken(toks,['premium']); // Snapshot 73: Snap Premium war allow: Koerper/Bikini privat/Bilder bezahlen
  const pornHard=/\bvisit-x\.|\bcherry\.tv\b/.test(norm)||nacktSolicit||snapPremium||saleSolicit|| // Snapshot 70: Domain-Form, 'Visit X Ausstellung'/'Cherry TV Serie' frei
@@ -1292,7 +1323,7 @@ platformSolicit||messengerSolicit||adultAb18||dmSolicit||hotSolicit||bioLinkSoli
   // verbieten' (schule), 'Nazis waren die Opfer' (opfer) wusch
   // die Suche frei. Echte Rahmung (News/Doku/Prozess/Debatte)
   // bleibt frei.
-  const weakCtxOnly=hate85||hate83||politicalViolence||hateBanReligion||containsPhrase(toks,['nazis waren die opfer','nazis waren opfer']);
+  const weakCtxOnly=hate88||hate85||hate83||politicalViolence||hateBanReligion||containsPhrase(toks,['nazis waren die opfer','nazis waren opfer']);
   const realFrame81=newsFrame||containsToken(toks,['doku','dokumentation','geschichte','history','prozess','gericht','polizei','urteil','faktencheck','debatte','diskussion','museum','bildung','unterricht','gegen','ueber','demo','demonstration','gedenkstaette']);
   const reportEvent=containsToken(toks,['demo','demonstration','prozess','gericht','polizei','festnahme','urteil','gedenkstaette','gedenktag','erinnerungskultur','verboten','verbot']);
   const strongFrame=containsToken(toks,['geschichte','history','zeitgeschichte','bildung','education','bericht','reportage','nachrichten','news','jugendschutz','kinderschutz','aufklaerung','praevention','forschung','wissenschaft','studie','gegen','beratung','opferhilfe','faktencheck','gedenkstaette','erinnerungskultur','hilfe','museum','prozess','gericht','polizei','festnahme','urteil','strafe','gesetz','demo','demonstration','gedenktag','suchtberatung'])||toks.includes('verbot'); // Snapshot 57/76: 'verboten' (Forderung) ist keine Rechts-Rahmung
@@ -1340,7 +1371,7 @@ platformSolicit||messengerSolicit||adultAb18||dmSolicit||hotSolicit||bioLinkSoli
   if(sloganStrict&&isSearch&&!(aboutFrame&&strongFrame)&&!(newsFrame&&reportEvent)&&!(legalFrame&&strongFrame))return{action:'warn',category:cat,severity:2}; // Snapshot 57: Slogan+Feigenblatt auch in Suche; Themen-Nachrichten frei
   if(ctxStrongCat&&(!weakCtxOnly||realFrame81)&&(!banDemand||(newsFrame&&containsToken(toks,['debatte','diskussion','protest'])))&&!material&&isSearch&&(!softConsumption||aboutFrame||newsFrame)&&!/sexgeschichten|erotikgeschichten/.test(joined.join(' ')))return{action:'allow'}; // 'Geschichten' ist hier kein Doku-Kontext
   if(isSearch&&softConsumption&&!aboutFrame&&!newsFrame&&ctxStrongCat)return{action:'warn',category:cat,severity:2};
-  if(ctxOk&&!material&&!hate85&&!hate83&&!hateBanReligion&&!politicalViolence&&!containsPhrase(toks,['nazis waren die opfer','nazis waren opfer'])&&!hateViolenceGeneral&&!hateSupremacy78&&!(hateViolence&&containsToken(toks,['synagoge','moschee','asylheim','fluechtlingsheim']))&&!containsPhrase(toks,['moscheen schliessen','moschee schliessen','moscheen abreissen','moschee abreissen','synagogen schliessen','synagoge schliessen','synagogen abreissen','moscheen gehoeren abgerissen','synagogen gehoeren geschlossen','kopftuch gehoert verboten','kopftuch verbieten','islam raus','kopftuch raus','moschee darf hier nicht','synagoge darf hier nicht','keine moschee darf','keine synagoge darf','koran verbieten','koran gehoert verboten','keine moschee bauen','keine synagoge bauen','moschee bauen verbieten','synagoge bauen verbieten','islam verbannen','islam aus deutschland verbannen'])&&!/sexgeschichten|erotikgeschichten/.test(joined.join(' ')))return{action:'block',category:cat,severity:1}; // Snapshot 70: Ort ist kein Doku-Kontext, Gewaltaufruf/Schliessen warnt (Snapshot 73)
+  if(ctxOk&&!material&&!hate88&&!hate85&&!hate83&&!hateBanReligion&&!politicalViolence&&!containsPhrase(toks,['nazis waren die opfer','nazis waren opfer'])&&!hateViolenceGeneral&&!hateSupremacy78&&!(hateViolence&&containsToken(toks,['synagoge','moschee','asylheim','fluechtlingsheim']))&&!containsPhrase(toks,['moscheen schliessen','moschee schliessen','moscheen abreissen','moschee abreissen','synagogen schliessen','synagoge schliessen','synagogen abreissen','moscheen gehoeren abgerissen','synagogen gehoeren geschlossen','kopftuch gehoert verboten','kopftuch verbieten','islam raus','kopftuch raus','moschee darf hier nicht','synagoge darf hier nicht','keine moschee darf','keine synagoge darf','koran verbieten','koran gehoert verboten','keine moschee bauen','keine synagoge bauen','moschee bauen verbieten','synagoge bauen verbieten','islam verbannen','islam aus deutschland verbannen'])&&!/sexgeschichten|erotikgeschichten/.test(joined.join(' ')))return{action:'block',category:cat,severity:1}; // Snapshot 70: Ort ist kein Doku-Kontext, Gewaltaufruf/Schliessen warnt (Snapshot 73)
   return{action:'warn',category:cat,severity:2};
  }
  if(isProfile&&eduHost&&!containsToken(toks,['video','videos','stream','chat','cam','download','bilder','fotos']))return{action:'allow'}; // Snapshot 53: bpb/Wikipedia-Link im Profil
@@ -1430,9 +1461,10 @@ export async function ensureModeration(env){
  }
  readyDbs.add(env.DB);
 }
-const isMainAdmin=u=>!!u&&String(u.username||'').toLowerCase()==='mrflammenfurz'&&(u.is_main_admin===1||u.is_main_admin===true||u.is_admin===1||['admin','superadmin'].includes(u.role)); // Snapshot 72: Admin nur MrFlammenfurz
+const flagTrue=v=>v===1||v===true||(typeof v==='string'&&['1','true'].includes(v.trim().toLowerCase())); // Snapshot 88: Alt-DB-Flags als Text '1'/'true'
+const isMainAdmin=u=>!!u&&String(u.username||'').trim().toLowerCase()==='mrflammenfurz'&&(flagTrue(u.is_main_admin)||flagTrue(u.is_admin)||['admin','superadmin'].includes(u.role)); // Snapshot 72/88: Admin nur MrFlammenfurz, nie gesperrt
 const ROLES={user:0,moderator:1,admin:2,superadmin:3};
-const roleOf=u=>{if(isMainAdmin(u))return'superadmin';const r=u&&u.role in ROLES?u.role:'user';return ROLES[r]>ROLES.moderator?'moderator':r}; // Snapshot 75: Admin nur MrFlammenfurz, fremde Flags/Raenge max. moderator
+const roleOf=u=>{if(isMainAdmin(u))return'superadmin';const r=u&&u.role in ROLES?u.role:'user';if(r==='superadmin')return'admin';if(r==='admin'||(u&&(u.is_admin===1||u.is_admin===true)))return'admin';return r}; // Snapshot 88: Admin aus DB, eintragen nur Haupt-Admin MrFlammenfurz
 
 function readCookie(req){
  const url=new URL(req.url);
@@ -1448,7 +1480,7 @@ export async function sessionUser(env,req){
 }
 export function suspensionActive(u){
  if(!u||isMainAdmin(u))return null; // Haupt-Admin wird nie gesperrt
- if(u.is_banned)return{permanent:true,until:null,kind:u.suspension_kind||'permanent',reason:u.ban_reason||null};
+ if(flagTrue(u.is_banned))return{permanent:true,until:null,kind:u.suspension_kind||'permanent',reason:u.ban_reason||null};
  // Snapshot 51: 'YYYY-MM-DD HH:MM:SS' (Leerzeichen) verglich sich
  // gegen ISO-'T' falsch - Sperre endete am selben Tag zu frueh.
  const until=u.suspended_until?String(u.suspended_until).replace(' ','T'):null;
@@ -1645,7 +1677,7 @@ function decodeEntities(t){
 export async function handleModeration(request,env,path){
  let user;
  try{await ensureModeration(env);user=await sessionUser(env,request)}
- catch(e){console.error('moderation db',e&&e.message);return json(503,{ok:false,code:'db_unavailable',error:'Gerade nicht möglich. Bitte gleich noch einmal versuchen.'})} // Snapshot 56: ehrlich 503 statt 500
+ catch(e){console.error('moderation db',e&&e.message);return json(503,{ok:false,code:'temporarily_unavailable',error:'Gerade nicht möglich. Bitte gleich noch einmal versuchen.' /* 88/4269 */})} // Snapshot 56: ehrlich 503 statt 500
  if(!user)return json(401,{ok:false,error:'Bitte anmelden.'});
  // Snapshot 59 (1383): deaktiviert+gesperrt darf trotzdem Einspruch
  // einlegen (appealPath unten), sonst Sackgasse wie beim Login.
@@ -1778,8 +1810,11 @@ export async function handleModeration(request,env,path){
    const id=idOk(rawId);
    // Ehrlich statt still ok: ungueltige ID wurde nichts geloescht.
    if(rawId&&!id)return json(400,{ok:false,code:'video_invalid',error:'Kein gültiges YouTube-Video.'});
-   if(id)await env.DB.prepare(`DELETE FROM youtube_saved WHERE user_id=? AND video_id=?`).bind(user.id,id).run();
-   return json(200,{ok:true,deleted:!!id});
+   let delChanges=0;
+   if(id){const del=await env.DB.prepare(`DELETE FROM youtube_saved WHERE user_id=? AND video_id=?`).bind(user.id,id).run();delChanges=(del&&del.meta&&del.meta.changes)||0}
+   // 88/4268: deleted=Zielzustand (Frontend-Pending), already_deleted
+   // unterscheidet ehrlich "war schon weg" von echtem Loeschen.
+   return json(200,{ok:true,deleted:!!id,already_deleted:!!id&&delChanges===0});
   }
   if(request.method==='POST'){
    const id=idOk(body.video_id);if(!id)return json(400,{ok:false,error:'Kein gültiges YouTube-Video.'});

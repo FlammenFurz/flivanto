@@ -510,9 +510,12 @@ const isMainAdmin = u => !!u && typeof u.username === 'string'
     || u.role === 'admin' || u.role === 'superadmin');
 function effectiveRole(u) {
   if (isMainAdmin(u)) return 'superadmin';
+  // Snapshot 88: Admin aus der Datenbank (role/is_admin), eintragen
+  // darf nur Haupt-Admin MrFlammenfurz; fremdes superadmin = admin.
   const role = u && ROLES.includes(u.role) ? u.role : 'user';
-  // Snapshot 75: Admin nur MrFlammenfurz, fremde Flags/Raenge max. moderator.
-  return ROLES.indexOf(role) > ROLES.indexOf('moderator') ? 'moderator' : role;
+  if (role === 'superadmin') return 'admin';
+  if (role === 'admin' || (u && (u.is_admin === 1 || u.is_admin === true))) return 'admin';
+  return role;
 }
 const roleRank = role => Math.max(0, ROLES.indexOf(role));
 
@@ -1767,7 +1770,7 @@ const voiceView = (r, meId) => ({
 
 // ---------- Handler ----------
 export async function handleChatRooms(request, env, path) {
-  if (!env || !env.DB) return fail(503, 'db_unavailable', 'Datenbank nicht verfügbar.');
+  if (!env || !env.DB) return fail(503, 'temporarily_unavailable', 'Gerade nicht möglich. Bitte gleich noch einmal versuchen.'); // 88/4269
   const url = new URL(request.url);
   let p = typeof path === 'string' && path ? path : url.pathname;
   p = p.split('?')[0].replace(/^\/+/, '').replace(/^api\//, '').replace(/\/+$/, '');
@@ -1789,7 +1792,7 @@ export async function handleChatRooms(request, env, path) {
     auth = await requireAdult(request, env);
   } catch (e) {
     console.error('chat-rooms db', e && e.message);
-    return fail(503, 'db_unavailable', 'Gerade nicht möglich. Bitte gleich noch einmal versuchen.');
+    return fail(503, 'temporarily_unavailable', 'Gerade nicht möglich. Bitte gleich noch einmal versuchen.'); // 88/4269
   }
   if (auth.error) return auth.error;
   const me = auth.user;
@@ -2912,6 +2915,11 @@ export async function handleChatRooms(request, env, path) {
       if (await roomBanBlocks(env, room, membership, power, me))
         return fail(403, 'room_banned', 'Du bist in diesem Raum gesperrt.');
       if (!membership) return fail(403, 'not_member', 'Nur Teilnehmer können schreiben.');
+      // Snapshot 88 (Hats): Ausserhalb Live/Spiele alles per
+      // Sprachnachricht. Text/Bild im Chatraum ehrlich ablehnen;
+      // Dating-Voice laeuft ueber match-voice.
+      return fail(400, 'voice_only',
+        'Hier geht nur Sprachnachricht. Text wurde nicht gesendet.');
       const { body, error } = await readBody(request, MAX_IMAGE_BODY_BYTES);
       if (error) return error;
       let image = null;
