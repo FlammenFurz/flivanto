@@ -444,7 +444,17 @@
     }
     try {
       var iu = new URL(v);
-      return iu.protocol === 'https:' && iu.hostname &&
+      /* Snapshot 70 (2461/2462): https-Bilder nur von oeffentlichen
+         Hosts - localhost/IP/.local waere ein lokaler Probe-/
+         Tracking-Abruf aus fremden Profil-/Thumbnail-Daten. */
+      var iLabels = iu.hostname.toLowerCase().split('.');
+      var iHostOk = iLabels.length >= 2 && iLabels.every(function (l) {
+        return /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(l);
+      }) && /^([a-z]{2,}|xn--[a-z0-9-]+)$/.test(iLabels[iLabels.length - 1]) &&
+        !/\.(local|internal|localhost|invalid|test|example)$/
+          .test(iu.hostname.toLowerCase()) &&
+        !/\.home\.arpa$/.test(iu.hostname.toLowerCase());
+      return iu.protocol === 'https:' && iHostOk &&
         !iu.username && !iu.password ? v : null;
     } catch (e) { return null; }
   }
@@ -498,7 +508,12 @@
              Speichern die ganze Liste scheitern laesst. */
           /\.(local|internal|localhost|invalid|test|example)$/.test(host) ||
           host === 'home.arpa' || /\.home\.arpa$/.test(host)) return null;
-      return u.href;
+      /* Snapshot 70 (2463): normalisierte href (Punycode/%-Kodierung)
+         darf die Eingabe-Grenze nicht sprengen - das Backend lehnt
+         >300 Zeichen ab, die Vorschau zeigte sonst ✓ fuer eine
+         Liste, die beim Speichern komplett scheitert. Anzeige
+         (maxLen 1000) bleibt laenger erlaubt. */
+      return u.href.length <= (maxLen || 300) ? u.href : null;
     } catch (e) { return null; }
   }
   /* Snapshot 65 (1963): 'tiktok.com/@name' oder 'www.example.de'
@@ -510,6 +525,11 @@
        Schema - https ergaenzen statt faelschlich ablehnen. */
     /* Snapshot 69 (2363): IDN-Domain ohne https (münchen.de)
        geht auch - safeProfileLink prueft die Punycode-Form. */
+    /* Snapshot 70 (2463): protokoll-relativ eingefuegt
+       ('//tiktok.com/@name') wird https statt Ablehnung. */
+    if (/^\/\/[\p{L}\p{N}-]+(\.[\p{L}\p{N}-]+)+/iu.test(t)) {
+      return 'https:' + t;
+    }
     if (/^[\p{L}\p{N}-]+(\.[\p{L}\p{N}-]+)+:\d+(\/|\?|#|$)/iu.test(t)) {
       return 'https://' + t;
     }
@@ -813,14 +833,19 @@
      statt unsichtbarer Datei im Auswahl-Dialog. */
   var IMG_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif',
     'image/heic', 'image/heif'];
-  function imagePickerHtml(kind, label, hint, currentUrl) {
+  function imagePickerHtml(kind, label, hint, currentUrl, altUrl) {
     var cur = safeImgUrl(currentUrl);
+    /* Snapshot 70 (2461/2462): zweite Quelle als Fallback, falls
+       die erste gespeicherte URL gerade nicht laedt. */
+    var alt = safeImgUrl(altUrl);
     return '<div class="flv-imgpick" id="flv-img-' + kind +
       '" tabindex="-1">' +
       '<label class="flv-label" for="flv-img-file-' + kind + '">' + label +
       '</label><p class="flv-note">' + hint + '</p>' +
       (cur ? '<div class="flv-img-current"><img alt="Aktuelles Bild" src="' +
-        esc(bustUrl(cur)) + '"><span>Aktuell gespeichert</span></div>' : '') +
+        esc(bustUrl(cur)) + '"' +
+        (alt && alt !== cur ? ' data-alt-src="' + esc(bustUrl(alt)) + '"' : '') +
+        '><span>Aktuell gespeichert</span></div>' : '') +
       '<input class="flv-input" type="file" id="flv-img-file-' + kind +
       '" accept="image/jpeg,image/png,image/webp,image/gif,' +
       'image/heic,image/heif,.heic,.heif">' +
@@ -955,6 +980,15 @@
     }
     var curImg = wrap.querySelector('.flv-img-current img');
     if (curImg) curImg.addEventListener('error', function () {
+      /* Snapshot 70 (2461/2462): erst die andere Quelle versuchen,
+         bevor 'laedt nicht' behauptet wird. */
+      var altSrc = curImg.getAttribute('data-alt-src');
+      if (altSrc && curImg.getAttribute('src') !== altSrc &&
+          !curImg.getAttribute('data-fallback-tried')) {
+        curImg.setAttribute('data-fallback-tried', '1');
+        curImg.src = altSrc;
+        return;
+      }
       var note = wrap.querySelector('.flv-img-current span');
       if (note) note.textContent = '⚠️ Gespeichertes Bild lädt gerade nicht – ' +
         'du kannst ein neues hochladen oder es entfernen.';
@@ -1270,7 +1304,7 @@
         shopState.sort = 'default'; walletState.clearExchange = false;
         walletState.reloadAfterBusy = false; imgBust = 0;
         adminState.adjustKeys = {}; adminState.mainIds = {};
-        adminState.overviewSeq++;
+        adminState.busyIds = {}; adminState.overviewSeq++;
         txKind = ''; editDraftRestore = null; editInitial = null;
       }
       var p = (r[1] && r[1].profile) || null; /* null = Laden fehlgeschlagen */
@@ -1548,7 +1582,11 @@
     opts = opts || {};
     var slot = $('#flv-edit-slot');
     var curAvatar = safeImgUrl(p.avatar_url) || safeImgUrl(me.avatar_url);
+    var altAvatar = curAvatar === safeImgUrl(p.avatar_url)
+      ? safeImgUrl(me.avatar_url) : safeImgUrl(p.avatar_url);
     var curBanner = bannerUrl(p, me);
+    var altBanner = curBanner === safeImgUrl(p.banner_url)
+      ? safeImgUrl(me.banner_url) : safeImgUrl(p.banner_url);
     var curLinks = profileLinks(p, me);
     function linkRowHtml(l) {
       return '<div class="flv-link-row">' +
@@ -1577,7 +1615,7 @@
         'JPEG/PNG/WebP/GIF/HEIC, max. 15 MB, oder direkt fotografieren. ' +
         'Quadratischer Zuschnitt, lokal ' +
         'auf max. 512×512 px komprimiert (WebP/JPEG), dann hochgeladen.',
-        curAvatar) +
+        curAvatar, altAvatar) +
       (curAvatar
         ? '<div class="flv-row"><button type="button" class="flv-btn danger" ' +
           'id="flv-avatar-remove">Profilbild entfernen</button></div>' : '') +
@@ -1585,7 +1623,7 @@
         'JPEG/PNG/WebP/GIF/HEIC, max. 15 MB, oder direkt fotografieren. ' +
         'Breiter Zuschnitt, lokal auf ' +
         'max. 1280 px Breite komprimiert (WebP/JPEG), dann hochgeladen.',
-        curBanner) +
+        curBanner, altBanner) +
       (curBanner
         ? '<div class="flv-row"><button type="button" class="flv-btn danger" ' +
           'id="flv-banner-remove">Banner entfernen</button></div>' : '') +
@@ -2221,6 +2259,13 @@
     return strVal(me.username).trim().toLowerCase() === 'mrflammenfurz' &&
       (flagTrue(me.is_main_admin) || flagTrue(me.is_admin) || canAdmin(me));
   }
+  /* Snapshot 70 (2464): Floor-Sperre fuer Ausgebbares auch ueber
+     den exakten Namen, wenn Rang/Flag in /me fehlen - Schutz ist
+     keine Anzeige-Gutschrift (MAX-Anhebung bleibt isMainAdminMe),
+     aber Tausch/Shop duerfen den Floor nie als ausgebbar zeigen. */
+  function floorProtected() {
+    return isMainAdminMe() || isMainAdminName();
+  }
   /* Snapshot 50 (452): Ausgebbar ist nur, was ueber dem Floor liegt.
      Anzeige bleibt Serverstand (per MAX angehoben), Tausch/Shop duerfen
      den Floor nie antasten - Vorschau/Knoepfe sperren das vorher. */
@@ -2228,7 +2273,7 @@
     var w = walletState.wallet || {};
     var bal = balVal(cur === 'coins' ? w.coins : w.diamonds);
     if (bal == null) return null;
-    var floor = isMainAdminMe() ? WALLET_FLOOR[cur] : 0;
+    var floor = floorProtected() ? WALLET_FLOOR[cur] : 0;
     return Math.max(0, bal - floor);
   }
   function renderWallet(w) {
@@ -2390,7 +2435,7 @@
       var cur = dir.value === 'coins_to_diamonds' ? 'coins' : 'diamonds';
       var have = spendable(cur);
       if (have != null && n > have) {
-        out.textContent = (isMainAdminMe()
+        out.textContent = (floorProtected()
           ? 'Das würde dein geschütztes Mindestguthaben unterschreiten. Ausgebbar: '
           : 'So viel hast du nicht: dein Guthaben ist ') +
           fmtNum(have) + ' ' +
@@ -2427,7 +2472,7 @@
           var cur2 = dir.value === 'coins_to_diamonds' ? 'coins' : 'diamonds';
           var have2 = spendable(cur2);
           if (have2 == null) return toast('Guthaben gerade unbekannt – bitte neu laden.');
-          if (have2 <= 0) return toast(isMainAdminMe()
+          if (have2 <= 0) return toast(floorProtected()
             ? 'Nichts ausgebbar – dein geschütztes Mindestguthaben bleibt stehen.'
             : 'Kein Guthaben zum Tauschen.');
           amt.value = String(Math.min(have2, 1e12));
@@ -2454,6 +2499,12 @@
         .forEach(function (x) { x.disabled = true; });
     }
     $('#flv-ex-btn').addEventListener('click', function (ev) {
+      /* Snapshot 70 (2465/2466): kein Tausch parallel zum Shop-Kauf -
+         das aeltere Wallet-Echo koennte den neueren Stand danach
+         wieder senken/ueberschreiben. */
+      if (typeof shopState !== 'undefined' && shopState.buying) {
+        return toast('Bitte kurz warten – ein Kauf läuft gerade.');
+      }
       var n = /^\+?\d+$/.test(amt.value.trim()) ? Number(amt.value.trim()) : NaN, got = preview(true);
       if (got == null) return toast('Bitte einen gültigen Betrag eingeben.');
       if (got <= 0) return toast('Betrag zu klein für einen Tausch.');
@@ -2781,8 +2832,18 @@
         : shopState.catalog.wallet.diamonds);
     }
     if (bal == null) return null;
-    var floor = isMainAdminMe() ? WALLET_FLOOR[cur] : 0;
+    var floor = floorProtected() ? WALLET_FLOOR[cur] : 0;
     return Math.max(0, bal - floor);
+  }
+  /* Snapshot 70 (2467): Geschenke nur Live - auch Kategorie-/
+     Effect-Schreibvarianten (live-gifts, live only) und gift_-IDs
+     sind nie Shop-Kauf, selbst wenn purchasable fehlt. */
+  function isLiveGiftItem(i) {
+    var cat = normRole(i && i.category).replace(/[\s-]+/g, '_');
+    var eff = normRole(i && i.effect_status).replace(/[\s-]+/g, '_');
+    return eff === 'live_only' || cat === 'gift' || cat === 'gifts' ||
+      cat === 'live_gift' || cat === 'live_gifts' ||
+      cat === 'geschenke' || /^gift_/i.test(strVal(i && i.id).trim());
   }
   function shopItemHtml(item) {
     var btns = '', tooDear = false;
@@ -2798,7 +2859,7 @@
           '>' + o[2] + ' ' + fmtNum(o[1]) + '</button>';
       });
     if (tooDear) btns += '<p class="flv-note">Nicht genug ausgebbares Guthaben' +
-      (isMainAdminMe() ? ' – dein geschütztes Mindestguthaben bleibt stehen.' : '.') + '</p>';
+      (floorProtected() ? ' – dein geschütztes Mindestguthaben bleibt stehen.' : '.') + '</p>';
     return '<div class="flv-shop-item"><div class="flv-shop-head"><span>' +
       esc(strVal(item.icon) || '🛒') + ' <b>' +
       esc(strVal(item.name) || (typeof item.id === 'string' ? item.id : String(intVal(item.id)))) + '</b></span>' +
@@ -2857,7 +2918,7 @@
       return (i.purchasable === undefined || i.purchasable === true ||
         i.purchasable === 1) &&
         normRole(i.effect_status) !== 'live_only' &&
-        normRole(i.category) !== 'gifts' &&
+        normRole(i.category) !== 'gifts' && !isLiveGiftItem(i) &&
         (strVal(i.id).trim() !== '' || intVal(i.id) != null) &&
         (validPrice(i.price_coins) || validPrice(i.price_diamonds));
     };
@@ -2958,13 +3019,16 @@
       return eurVal(pk.price_eur) != null &&
         (validPrice(pk.coins) || validPrice(pk.diamonds));
     });
+    /* Snapshot 70 (2468): Anbieter nur als feste Allowlist-Labels -
+       Server-Label-Text koennte einen Echtgeld-Kauf versprechen,
+       den es hier nicht gibt. Unbekannte Anbieter fallen weg. */
+    var provLabels = { paypal: 'PayPal',
+      stripe: 'Karte / Apple Pay / Google Pay' };
     var seenProv = {};
     var providers = arrOf(topup.providers).filter(function (pr) {
-      /* Snapshot 60 (1470): nur echter Text als Anbietername.
-         Snapshot 62 (1666): Anbieter nur einmal nennen. */
-      var name = strVal(pr.label).trim() || strVal(pr.id).trim();
-      if (!name || seenProv[name.toLowerCase()]) return false;
-      seenProv[name.toLowerCase()] = true; return true;
+      var pid = normRole(pr.id);
+      if (!provLabels[pid] || seenProv[pid]) return false;
+      seenProv[pid] = true; return true;
     });
     /* Snapshot 54 (866): Echtgeld bleibt deaktiviert, bis Zahlung echt
        steht - Pakete nur als deaktivierte Vorschau, kein Kauf-Knopf. */
@@ -2986,7 +3050,7 @@
       (providers.length ? '<p class="flv-note">Geplante Zahlung: ' +
         esc(providers.map(function (pr) {
           /* Auch ein 'enabled'-Anbieter ist hier kein Kaufweg. */
-          return (strVal(pr.label).trim() || strVal(pr.id).trim()) +
+          return provLabels[normRole(pr.id)] +
             (flagTrue(pr.enabled)
             ? ' (Kauf hier noch nicht verfügbar)' : ' (noch nicht aktiv)');
         }).join(' · ')) + '</p>' : '') +
@@ -3092,6 +3156,11 @@
     });
     body.querySelectorAll('[data-buy]').forEach(function (b) {
       b.addEventListener('click', function () {
+        /* Snapshot 70 (2465/2467): kein Kauf parallel zum Tausch
+           (aelteres Echo darf neueren Wallet-Stand nicht senken). */
+        if (walletState.exchanging) {
+          return toast('Bitte kurz warten – ein Tausch läuft gerade.');
+        }
         var item = (shopState.catalog.items || []).filter(function (i) {
           return String(i.id) === b.getAttribute('data-buy'); })[0];
         if (!item) return;
@@ -3103,16 +3172,14 @@
            Artikel noch kaufbar ist (Katalog kann sich geaendert
            haben) - Geschenke bleiben Live-only. */
         if (!(item.purchasable === undefined || item.purchasable === true ||
-              item.purchasable === 1) ||
-            normRole(item.effect_status) === 'live_only' ||
-            normRole(item.category) === 'gifts') {
+              item.purchasable === 1) || isLiveGiftItem(item)) {
           return toast('Dieser Artikel ist gerade nicht kaufbar.');
         }
         if (!validPrice(price)) return toast('Preis gerade nicht verfügbar.');
         var canNow = shopSpendable(cur);
         if (canNow != null && Number(price) > canNow) {
           return toast('Nicht genug ausgebbares Guthaben' +
-            (isMainAdminMe()
+            (floorProtected()
               ? ' – dein geschütztes Mindestguthaben bleibt stehen.' : '.'));
         }
         if (!confirm((strVal(item.name) || (typeof item.id === 'string' ? item.id : String(intVal(item.id)))) + ' für ' + fmtNum(intVal(price)) + ' ' +
@@ -3800,7 +3867,8 @@
   /* mainIds nur im Speicher, nie im DOM: einfacher Admin soll den
      Haupt-Admin nicht erkennen, Senkung/Sperre wird trotzdem
      schon hier generisch gestoppt (Server schuetzt zusaetzlich). */
-  var adminState = { adjustKeys: {}, overviewSeq: 0, mainIds: {} };
+  var adminState = { adjustKeys: {}, overviewSeq: 0, mainIds: {},
+    busyIds: {} }; /* Snapshot 70 (2469): keine Parallel-Aktion je Nutzer */
   function loadAdminOverview() {
     var el = $('#flv-admin-overview'); if (!el) return;
     var seq = ++adminState.overviewSeq;
@@ -4015,6 +4083,19 @@
         var wrap = b.closest('[data-admin-user]');
         var id = Number(wrap.getAttribute('data-admin-user'));
         var act = b.getAttribute('data-admin-act');
+        /* Snapshot 70 (2469): Suche zeichnet die Liste neu - eine
+           laufende Aktion auf denselben Nutzer darf ueber die neue
+           Zeile nicht parallel ein zweites Mal starten. */
+        if (adminState.busyIds[id]) {
+          return toast('Bitte kurz warten – für diesen Nutzer läuft schon eine Aktion.');
+        }
+        /* Snapshot 70 (2465): eigene Guthaben-Anpassung nicht
+           parallel zu Tausch/Kauf (Echo-Reihenfolge/Wallet-Stand). */
+        if (act === 'wallet-adjust' && validId(me.id) &&
+            intVal(me.id) === id &&
+            (walletState.exchanging || shopState.buying)) {
+          return toast('Bitte kurz warten – Tausch/Kauf läuft gerade.');
+        }
         var targetMain = wrap.getAttribute('data-main-admin') === '1' ||
           !!adminState.mainIds[id];
         if (targetMain && (act === 'ban' || act === 'role')) {
@@ -4081,8 +4162,10 @@
           if (!x.disabled) rowWas.push(x);
           x.disabled = true;
         });
+        adminState.busyIds[id] = true; /* 2469: auch neue Zeile gesperrt */
         api('/admin/users/' + id + '/' + act, { method: 'POST', body: payload })
           .then(function (r) {
+            delete adminState.busyIds[id];
             /* Snapshot 66 (2070): Erfolg nur mit passendem Echo -
                Wallet komplett bzw. Nutzer mit Ziel-Zustand. Sonst
                kein 'Erledigt', Adjust-Key bleibt, Liste neu laden. */
@@ -4113,6 +4196,7 @@
             reload();
           })
           .catch(function (e) {
+            delete adminState.busyIds[id]; /* 2469 */
             /* Snapshot 67 (2170): toter Adjust-Key (Konflikt/
                unvollstaendig) wird ersetzt, sonst scheitert jede
                Wiederholung derselben Aenderung fuer immer. */
@@ -4205,10 +4289,16 @@
       };
       var warnings = dedupeById(r.warnings), strikes = dedupeById(r.strikes),
           appeals = dedupeById(r.appeals);
+      var isMainMod = function (uid, uname) {
+        /* Snapshot 70 (2470): Schutz auch ueber die bekannte
+           Haupt-Admin-ID, falls der Name in der Zeile fehlt. */
+        return strVal(uname).trim().toLowerCase() === 'mrflammenfurz' ||
+          (validId(uid) && !!adminState.mainIds[intVal(uid)]);
+      };
       var seen = {}, revokeBtn = function (uid, uname) {
         /* Snapshot 69 (2370): Haupt-Admin auch in der Mod-Liste
            geschuetzt (Panel sieht nur er selbst). */
-        if (strVal(uname).trim().toLowerCase() === 'mrflammenfurz') {
+        if (isMainMod(uid, uname)) {
           return '<span class="flv-note">🛡️ Haupt-Admin geschützt</span>';
         }
         if (seen[uid]) return '';
@@ -4222,7 +4312,7 @@
           return '<div class="flv-admin-user"><p class="flv-note" style="margin-top:0">✉️ @' +
             esc(strVal(a.username)) + ': ' + esc(strVal(a.text)) + '</p>' +
             '<div class="flv-row">' + revokeBtn(a.user_id, a.username) +
-            (strVal(a.username).trim().toLowerCase() === 'mrflammenfurz'
+            (isMainMod(a.user_id, a.username)
               ? '' : '<button class="flv-btn sm danger" data-mod-reject="' +
             Number(a.user_id) + '"' + (validId(a.user_id) ? '' : ' disabled') +
             '>Einspruch ablehnen</button>') + '</div></div>';
@@ -4907,13 +4997,15 @@
       $('#flv-d-reload', el).addEventListener('click', function () { refresh('dating'); });
       return bindDatingOff(el);
     }
-    var photo = (c.photos && c.photos[0]) || c.avatar_url;
+    /* Snapshot 70 (2461): Dating-Foto nur als gepruefte Bild-URL
+       (kein lokaler/fremder Probe-Abruf ueber photos[0]). */
+    var photo = safeImgUrl((c.photos && c.photos[0]) || c.avatar_url);
     var meta = [c.age ? c.age + ' Jahre' : '', c.city ? '📍 ' + c.city : '',
                 c.distance_label || (c.distance_km != null ? 'ca. ' + c.distance_km + ' km' : '')]
       .filter(Boolean).join(' · ');
     el.innerHTML =
       '<div class="flv-card flv-dcard"><div class="flv-dphoto">' +
-      (photo && /^(https:\/\/|\/(?!\/))/.test(photo)
+      (photo
         ? '<img alt="" src="' + esc(photo) + '">' : initial(c.display_name || c.username)) + '</div>' +
       '<div class="flv-dbody"><div class="flv-name">' + esc(c.display_name || c.username) + '</div>' +
       '<p class="flv-user">@' + esc(c.username) + (meta ? ' · ' + esc(meta) : '') + '</p>' +
