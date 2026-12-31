@@ -30,7 +30,7 @@
           <p class="quick-live">Plus → 🔴 LIVE → <strong>1. Titel</strong> → <strong>2. Start</strong></p>
           <div class="hero-actions">
             <label class="title-field"><span>Live-Titel</span><input id="liveTitle" maxlength="80" value="Spaß haben ab 18+" autocomplete="off" enterkeyhint="go" aria-label="Live-Titel"></label>
-            <button id="startLiveBtn" class="primary" type="button">🔴 Live starten</button>
+            <button id="startLiveBtn" class="primary" type="button" aria-describedby="lobbyMessage">🔴 Live starten</button>
             <button id="refreshRoomsBtn" class="secondary" type="button">Aktualisieren</button>
           </div>
           <p id="lobbyMessage" class="message" role="status"></p>
@@ -165,8 +165,8 @@
                 <button id="arrangeBtn" type="button" class="tool-item" role="menuitem" aria-pressed="false">↔️<span>Gäste anordnen (2 antippen)</span></button>
               </div>
               <div class="controls" aria-label="Live Steuerung">
-                <button id="micBtn" type="button" class="control" aria-label="Mikrofon" title="Mikrofon">🎙️</button>
-                <button id="cameraBtn" type="button" class="control" aria-label="Kamera" title="Kamera">📷</button>
+                <button id="micBtn" type="button" class="control" aria-label="Mikrofon" aria-pressed="false" title="Mikrofon">🎙️</button>
+                <button id="cameraBtn" type="button" class="control" aria-label="Kamera" aria-pressed="false" title="Kamera">📷</button>
                 <button id="flipBtn" type="button" class="control" aria-label="Kamera drehen" title="Kamera drehen">🔄</button>
                 <button id="toolsBtn" type="button" class="control" aria-haspopup="menu" aria-expanded="false" aria-controls="toolsMenu" aria-label="Weitere Funktionen" title="Weitere Funktionen">⋯</button>
                 <button id="endBtn" type="button" class="control danger" aria-label="Live beenden" title="Live beenden" hidden>⏹️</button>
@@ -236,7 +236,7 @@
       <p id="giftMessage" class="message" role="status"></p>
     </dialog>
 
-    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true"></div>
   </div>
   <script src="./games.js"></script>
   <script src="./face-filters.js"></script>
