@@ -1761,7 +1761,13 @@ async function ensureShopTables(env){
   // idempotent (Retry/Race verbraucht nie ein zweites Geschenk).
   `CREATE TABLE IF NOT EXISTS gift_events (id INTEGER PRIMARY KEY AUTOINCREMENT,sender_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,receiver_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,item_id TEXT NOT NULL,idempotency_key TEXT NOT NULL,applied INTEGER NOT NULL DEFAULT 0 CHECK(applied IN (0,1)),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(sender_id,idempotency_key),CHECK(sender_id<>receiver_id))`,
   'CREATE INDEX IF NOT EXISTS idx_gift_events_receiver_created ON gift_events(receiver_id,created_at DESC,id DESC)',
-  'CREATE INDEX IF NOT EXISTS idx_user_entitlements_expiry ON user_entitlements(expires_at)'
+  'CREATE INDEX IF NOT EXISTS idx_user_entitlements_expiry ON user_entitlements(expires_at)',
+  // Snapshot 26: Claim-Tabellen fuer bezahlte Live-Extras und Admin-
+  // Wallet-Adjustments. applied 0->2->1 + claim_token macht Abbuchung
+  // und Wirkung atomar/idempotent (Retry bucht nie doppelt, Wirkung
+  // gibt es nie ohne Abbuchung).
+  `CREATE TABLE IF NOT EXISTS live_extra_charges (id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,room_id TEXT NOT NULL,action TEXT NOT NULL CHECK(action IN ('boost','fog','hammer','time')),coins INTEGER NOT NULL CHECK(coins>0),idempotency_key TEXT NOT NULL,claim_token TEXT NOT NULL,applied INTEGER NOT NULL DEFAULT 0 CHECK(applied IN (0,1,2)),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(user_id,idempotency_key))`,
+  `CREATE TABLE IF NOT EXISTS admin_wallet_adjustments (id INTEGER PRIMARY KEY AUTOINCREMENT,actor_id INTEGER NOT NULL,target_user_id INTEGER NOT NULL,currency TEXT NOT NULL CHECK(currency IN ('coins','diamonds')),delta INTEGER NOT NULL CHECK(delta<>0),idempotency_key TEXT NOT NULL,claim_token TEXT NOT NULL,applied INTEGER NOT NULL DEFAULT 0 CHECK(applied IN (0,1,2)),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(actor_id,idempotency_key))`
  ];
  for(const sql of creates)await env.DB.prepare(sql).run();
  // Bestands-DB: applied-Spalte fuer atomaren Kauf nachruesten.
@@ -3600,15 +3606,54 @@ async function handleLive(request,env,url,path){
    if(action==='time'&&!battle)return json({ok:false,error:'Zeitmacher geht nur im aktiven Battle.'},409);
    await ensureShopTables(env);await loadWallet(env,me.id,me);
    const floor=walletFloorFor(me).coins;
+   // Snapshot 26: Idempotenz-Key optional (Frontend darf ihn senden).
+   // Ohne Key erzeugt der Server einen einmaligen Claim; mit Key ist
+   // ein Retry ein Duplikat (keine zweite Abbuchung/Wirkung), gleicher
+   // Key mit anderer Aktion/Raum ist ein Konflikt.
+   const clientKey=typeof body.idempotency_key==='string'?body.idempotency_key.trim():'';
+   if(clientKey&&!/^[A-Za-z0-9_-]{8,100}$/.test(clientKey))return json({ok:false,code:'idempotency_key_invalid',error:'Aktion konnte nicht sicher gestartet werden. Bitte erneut versuchen.'},400);
+   const idem=clientKey||('srv-'+randomToken().slice(0,32));
+   const claimToken=randomToken();
+   const existingCharge=await env.DB.prepare('SELECT room_id,action,coins,applied FROM live_extra_charges WHERE user_id=? AND idempotency_key=?').bind(me.id,idem).first().catch(()=>null);
+   if(existingCharge){
+    if(existingCharge.room_id!==roomId||existingCharge.action!==action)
+     return json({ok:false,code:'idempotency_conflict',error:'Dieser Idempotency-Key wurde schon für eine andere Aktion benutzt.'},409);
+    if(existingCharge.applied===1)
+     return json({ok:true,duplicate:true,price:existingCharge.coins,multiplier:liveMultiplier(st),wallet:await loadWallet(env,me.id,me)});
+    return json({ok:false,code:'charge_incomplete',error:'Diese Aktion wurde nicht abgeschlossen. Es wird nichts erneut abgebucht.'},409);
+   }
+   // Laufender Effekt wird nicht erneut verkauft: Wiederkauf wuerde
+   // die Restzeit nicht verlaengern (Ende = jetzt+30s/5s), also waere
+   // eine zweite Abbuchung reiner Verlust (Doppel-Tipp/Retry).
+   const untilField=action==='boost'?'boost_until':action==='fog'?'fog_until':action==='hammer'?'hammer_until':null;
+   if(untilField&&Date.parse(st[untilField]||'')>now)
+    return json({ok:true,already_active:true,price:0,multiplier:liveMultiplier(st),wallet:await loadWallet(env,me.id,me)});
    if(action==='time'){
-    const token=randomToken().slice(0,16);
+    // Atomar ueber Claim: Claim entsteht nur bei Guthaben (inkl.
+    // Haupt-Admin-Floor) und aktivem Battle; Abbuchung und
+    // Battle-Verlaengerung laufen nur mit diesem Claim (applied=2).
+    // Vorher verlaengerte das Battle auch bei 402 kostenlos, weil die
+    // zweite Anweisung nur die Existenz der Wallet-Zeile pruefte.
     const batch=await env.DB.batch([
-     env.DB.prepare(`UPDATE wallets SET coins=coins-?,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND coins-?>=?
-       AND EXISTS(SELECT 1 FROM live_battles WHERE id=? AND status='active')`).bind(price,me.id,price,floor,battle.id),
-     env.DB.prepare(`UPDATE live_battles SET ends_at=datetime(COALESCE(ends_at,datetime('now')),'+10 seconds') WHERE id=?
-       AND EXISTS(SELECT 1 FROM wallets WHERE user_id=?)`).bind(battle.id,me.id)
+     env.DB.prepare(`INSERT OR IGNORE INTO live_extra_charges (user_id,room_id,action,coins,idempotency_key,claim_token,applied)
+       SELECT ?,?,?,?,?,?,0 WHERE EXISTS(SELECT 1 FROM wallets WHERE user_id=? AND coins-?>=?)
+         AND EXISTS(SELECT 1 FROM live_battles WHERE id=? AND status='active')`)
+       .bind(me.id,roomId,action,price,idem,claimToken,me.id,price,floor,battle.id),
+     env.DB.prepare('UPDATE live_extra_charges SET applied=2 WHERE user_id=? AND idempotency_key=? AND claim_token=? AND applied=0').bind(me.id,idem,claimToken),
+     env.DB.prepare(`UPDATE wallets SET coins=coins-?,updated_at=CURRENT_TIMESTAMP WHERE user_id=?
+       AND EXISTS(SELECT 1 FROM live_extra_charges WHERE user_id=? AND idempotency_key=? AND claim_token=? AND applied=2)`)
+       .bind(price,me.id,me.id,idem,claimToken),
+     env.DB.prepare(`UPDATE live_battles SET ends_at=datetime(COALESCE(ends_at,datetime('now')),'+10 seconds') WHERE id=? AND status='active'
+       AND EXISTS(SELECT 1 FROM live_extra_charges WHERE user_id=? AND idempotency_key=? AND claim_token=? AND applied=2)`)
+       .bind(battle.id,me.id,idem,claimToken),
+     env.DB.prepare('UPDATE live_extra_charges SET applied=1 WHERE user_id=? AND idempotency_key=? AND claim_token=? AND applied=2').bind(me.id,idem,claimToken)
     ]);
-    if(!batch[0].meta?.changes)return json({ok:false,error:'Nicht genug Coins oder geschütztes Mindestguthaben.'},402);
+    if(!batch[1].meta?.changes){
+     const again=await env.DB.prepare('SELECT room_id,action,applied FROM live_extra_charges WHERE user_id=? AND idempotency_key=?').bind(me.id,idem).first().catch(()=>null);
+     if(again&&again.applied===1&&again.room_id===roomId&&again.action===action)
+      return json({ok:true,duplicate:true,price,multiplier:liveMultiplier(st),wallet:await loadWallet(env,me.id,me)});
+     return json({ok:false,code:'insufficient_coins',error:'Nicht genug Coins oder geschütztes Mindestguthaben. Es wurde nichts abgebucht und nichts verlängert.',wallet:await loadWallet(env,me.id,me)},402);
+    }
     await liveAlert(env,roomId,'time','⏰ Zeitmacher: +10 Sekunden Battle!');
     return json({ok:true,price,multiplier:liveMultiplier(st),wallet:await loadWallet(env,me.id,me)});
    }
@@ -3617,14 +3662,33 @@ async function handleLive(request,env,url,path){
    if(action==='fog')cur.fog_until=new Date(now+30000).toISOString();
    if(action==='hammer')cur.hammer_until=new Date(now+5000).toISOString();
    const newRaw=JSON.stringify(cur);
+   // Atomar: Claim nur bei Guthaben UND unveraendertem State, State-
+   // Wechsel und Abbuchung nur mit Claim. Kein Effekt ohne Abbuchung,
+   // keine Abbuchung ohne Effekt, kein Doppelkauf bei Retry/Race.
    const batch=await env.DB.batch([
     env.DB.prepare("INSERT OR IGNORE INTO live_room_extras (room_id,state) VALUES (?,'{}')").bind(roomId),
+    env.DB.prepare(`INSERT OR IGNORE INTO live_extra_charges (user_id,room_id,action,coins,idempotency_key,claim_token,applied)
+      SELECT ?,?,?,?,?,?,0 WHERE EXISTS(SELECT 1 FROM wallets WHERE user_id=? AND coins-?>=?)
+        AND EXISTS(SELECT 1 FROM live_room_extras WHERE room_id=? AND state=?)`)
+      .bind(me.id,roomId,action,price,idem,claimToken,me.id,price,floor,roomId,oldRaw),
+    env.DB.prepare('UPDATE live_extra_charges SET applied=2 WHERE user_id=? AND idempotency_key=? AND claim_token=? AND applied=0').bind(me.id,idem,claimToken),
     env.DB.prepare(`UPDATE live_room_extras SET state=?,updated_at=CURRENT_TIMESTAMP WHERE room_id=? AND state=?
-      AND EXISTS(SELECT 1 FROM wallets WHERE user_id=? AND coins-?>=?)`).bind(newRaw,roomId,oldRaw,me.id,price,floor),
+      AND EXISTS(SELECT 1 FROM live_extra_charges WHERE user_id=? AND idempotency_key=? AND claim_token=? AND applied=2)`)
+      .bind(newRaw,roomId,oldRaw,me.id,idem,claimToken),
     env.DB.prepare(`UPDATE wallets SET coins=coins-?,updated_at=CURRENT_TIMESTAMP WHERE user_id=?
-      AND EXISTS(SELECT 1 FROM live_room_extras WHERE room_id=? AND state=?)`).bind(price,me.id,roomId,newRaw)
+      AND EXISTS(SELECT 1 FROM live_extra_charges WHERE user_id=? AND idempotency_key=? AND claim_token=? AND applied=2)`)
+      .bind(price,me.id,me.id,idem,claimToken),
+    env.DB.prepare('UPDATE live_extra_charges SET applied=1 WHERE user_id=? AND idempotency_key=? AND claim_token=? AND applied=2').bind(me.id,idem,claimToken)
    ]);
-   if(!batch[1].meta?.changes)return json({ok:false,error:'Nicht genug Coins oder geschütztes Mindestguthaben. Es wurde nichts abgebucht.'},402);
+   if(!batch[2].meta?.changes){
+    const again=await env.DB.prepare('SELECT room_id,action,applied FROM live_extra_charges WHERE user_id=? AND idempotency_key=?').bind(me.id,idem).first().catch(()=>null);
+    if(again&&again.applied===1&&again.room_id===roomId&&again.action===action)
+     return json({ok:true,duplicate:true,price,multiplier:liveMultiplier(cur),wallet:await loadWallet(env,me.id,me)});
+    const wallet=await loadWallet(env,me.id,me);
+    if(Number(wallet.coins||0)-price<floor)
+     return json({ok:false,code:'insufficient_coins',error:'Nicht genug Coins oder geschütztes Mindestguthaben. Es wurde nichts abgebucht.',wallet},402);
+    return json({ok:false,code:'state_changed',error:'Live-Stand hat sich geändert – bitte nochmal tippen. Es wurde nichts abgebucht.',wallet},409);
+   }
    if(action==='boost')await liveAlert(env,roomId,'boost','🧤 Boost-Handschuh: Punkte x2 für 30 Sekunden!');
    if(action==='fog')await liveAlert(env,roomId,'fog','🌫️ Nebel: Battle-Punkte sind 30 Sekunden versteckt!');
    if(action==='hammer')await liveAlert(env,roomId,'hammer','🔨 Hammer-Effekt!');
@@ -3634,27 +3698,56 @@ async function handleLive(request,env,url,path){
   if(action==='team'){const team=body.team==='B'?'B':'A';await env.DB.prepare('INSERT INTO live_team_members (room_id,user_id,team) VALUES (?,?,?) ON CONFLICT(room_id,user_id) DO UPDATE SET team=excluded.team').bind(roomId,me.id,team).run();return json({ok:true,team})}
   if(action==='guess_start'){if(!isHost)return json({ok:false,error:'Nur der Host startet das Ratespiel.'},403);const answer=String(body.answer||'').trim().toLowerCase().slice(0,60);if(!answer)return json({ok:false,error:'Antwort fehlt.'},400);st.guess={question:String(body.question||'Rate die Antwort!').slice(0,120),answer,guesses:0,winner:null};await saveLiveExtras(env,roomId,st);await liveAlert(env,roomId,'guess','🔎 Ratespiel: '+st.guess.question);return json({ok:true})}
   if(action==='guess'){if(!st.guess||st.guess.winner)return json({ok:false,error:'Kein offenes Ratespiel.'},409);st.guess.guesses=(st.guess.guesses||0)+1;const ok=String(body.answer||'').trim().toLowerCase()===st.guess.answer;if(ok){st.guess.winner=me.display_name||me.username;await liveAlert(env,roomId,'guess','🏆 '+(me.display_name||me.username)+' hat richtig geraten!')}await saveLiveExtras(env,roomId,st);return json({ok:true,correct:ok})}
-  if(action==='treasure_create'){
+  if(action==='treasure_create'||action==='treasure_refund'){
    if(!isHost)return json({ok:false,error:'Nur der Host erstellt eine Schatztruhe.'},403);
-   const coins=Math.max(10,Math.min(100000,Math.floor(Number(body.coins)||0)));
    await ensureShopTables(env);await loadWallet(env,me.id,me);
    const oldRaw=await liveExtrasRaw(env,roomId);let cur={};try{cur=JSON.parse(oldRaw)}catch(e){}
-   if(cur.treasure&&Number(cur.treasure.remaining)>0)return json({ok:false,error:'Es ist noch eine Schatztruhe offen.'},409);
+   const floor=walletFloorFor(me).coins;
+   // Snapshot 26: Nicht abgeholte Coins bleiben nicht ewig gesperrt.
+   // 30 Minuten nach dem Oeffnen darf der Host den Rest zurueckholen
+   // (treasure_refund) oder eine neue Truhe erstellen; der Rest wird
+   // dann atomar mit verrechnet (Netto-Abbuchung, Floor gilt netto).
+   const oldTreasure=cur.treasure&&Number(cur.treasure.remaining)>0?cur.treasure:null;
+   const refundable=oldTreasure&&Date.parse(oldTreasure.opens_at||'')<now-30*60000
+     ?Math.floor(Number(oldTreasure.remaining)):0;
+   if(action==='treasure_refund'){
+    if(!oldTreasure)return json({ok:false,error:'Keine Schatztruhe offen.'},409);
+    if(!refundable)return json({ok:false,error:'Die Schatztruhe kann erst 30 Minuten nach dem Öffnen zurückgeholt werden.'},409);
+    // Einmaliges Token im neuen State: parallele Refunds erzeugen
+    // verschiedene newRaw, sonst koennte der Verlierer ueber den
+    // identischen State des Gewinners ein zweites Mal gutschreiben.
+    delete cur.treasure;cur.treasure_refund_token=randomToken().slice(0,16);const newRaw=JSON.stringify(cur);
+    const batch=await env.DB.batch([
+     env.DB.prepare(`UPDATE live_room_extras SET state=?,updated_at=CURRENT_TIMESTAMP WHERE room_id=? AND state=?`).bind(newRaw,roomId,oldRaw),
+     env.DB.prepare(`UPDATE wallets SET coins=coins+?,updated_at=CURRENT_TIMESTAMP WHERE user_id=?
+       AND EXISTS(SELECT 1 FROM live_room_extras WHERE room_id=? AND state=?)`).bind(refundable,me.id,roomId,newRaw),
+     env.DB.prepare(`INSERT INTO live_alerts (room_id,kind,body) SELECT ?,'treasure',?
+       WHERE EXISTS(SELECT 1 FROM live_room_extras WHERE room_id=? AND state=?)`)
+       .bind(roomId,'🧰 Nicht abgeholte '+refundable+' Coins aus der Schatztruhe gehen an den Host zurück.',roomId,newRaw)
+    ]);
+    if(!batch[0].meta?.changes)return json({ok:false,error:'Live-Stand hat sich geändert – bitte nochmal tippen. Es wurde nichts gutgeschrieben.'},409);
+    return json({ok:true,refunded:refundable,wallet:await loadWallet(env,me.id,me)});
+   }
+   const coins=Math.max(10,Math.min(100000,Math.floor(Number(body.coins)||0)));
+   if(oldTreasure&&!refundable)return json({ok:false,error:'Es ist noch eine Schatztruhe offen.'},409);
    cur.treasure={id:Date.now().toString(36)+randomToken().slice(0,6),coins,remaining:coins,claimed:0,opens_at:new Date(now+60000).toISOString()};
-   const newRaw=JSON.stringify(cur),floor=walletFloorFor(me).coins;
-   // Atomar: State-CAS nur bei Guthaben, Abbuchung nur mit neuem State.
+   const newRaw=JSON.stringify(cur),net=coins-refundable;
+   // Atomar: State-CAS nur bei Guthaben fuer die Netto-Abbuchung
+   // (neue Truhe minus Rueckerstattung der alten), Buchung nur mit
+   // neuem State. Retry trifft auf die offene Truhe (409), bucht nie
+   // doppelt.
    const batch=await env.DB.batch([
     env.DB.prepare("INSERT OR IGNORE INTO live_room_extras (room_id,state) VALUES (?,'{}')").bind(roomId),
     env.DB.prepare(`UPDATE live_room_extras SET state=?,updated_at=CURRENT_TIMESTAMP WHERE room_id=? AND state=?
-      AND EXISTS(SELECT 1 FROM wallets WHERE user_id=? AND coins-?>=?)`).bind(newRaw,roomId,oldRaw,me.id,coins,floor),
+      AND EXISTS(SELECT 1 FROM wallets WHERE user_id=? AND coins-?>=?)`).bind(newRaw,roomId,oldRaw,me.id,net,floor),
     env.DB.prepare(`UPDATE wallets SET coins=coins-?,updated_at=CURRENT_TIMESTAMP WHERE user_id=?
-      AND EXISTS(SELECT 1 FROM live_room_extras WHERE room_id=? AND state=?)`).bind(coins,me.id,roomId,newRaw),
+      AND EXISTS(SELECT 1 FROM live_room_extras WHERE room_id=? AND state=?)`).bind(net,me.id,roomId,newRaw),
     env.DB.prepare(`INSERT INTO live_alerts (room_id,kind,body) SELECT ?,'treasure',?
       WHERE EXISTS(SELECT 1 FROM live_room_extras WHERE room_id=? AND state=?)`)
       .bind(roomId,'🧰 Schatztruhe mit '+coins+' Coins vom Host – öffnet in 60 Sekunden!',roomId,newRaw)
    ]);
-   if(!batch[1].meta?.changes)return json({ok:false,error:'Nicht genug Coins oder geschütztes Mindestguthaben. Es wurde nichts abgebucht.'},402);
-   return json({ok:true,treasure:cur.treasure,wallet:await loadWallet(env,me.id,me)});
+   if(!batch[1].meta?.changes)return json({ok:false,error:'Nicht genug Coins oder geschütztes Mindestguthaben. Es wurde nichts abgebucht.',wallet:await loadWallet(env,me.id,me)},402);
+   return json({ok:true,treasure:cur.treasure,refunded:refundable,wallet:await loadWallet(env,me.id,me)});
   }
   if(action==='treasure_claim'){
    await ensureShopTables(env);await loadWallet(env,me.id,me);
@@ -4929,7 +5022,7 @@ async function handleApiRequest(context){
 
     if(request.method==='POST'&&path==='admin/wallet-adjust'){
       const body=await safeBody(request);
-      const fields=new Set(['target_user_id','user_id','currency','delta','reason']);
+      const fields=new Set(['target_user_id','user_id','currency','delta','reason','idempotency_key']);
       if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).some(k=>!fields.has(k)))
         return json({ok:false,error:'Ungültige Guthaben-Änderung'},400);
       const targetId=Number(body.target_user_id??body.user_id);
@@ -4937,6 +5030,11 @@ async function handleApiRequest(context){
       const delta=Number(body.delta);
        if(!Number.isInteger(targetId)||targetId<1||!currency||!Number.isSafeInteger(delta)||delta===0||Math.abs(delta)>1000000000000)
         return json({ok:false,error:'Bitte Nutzer, Währung und einen gültigen Betrag angeben'},400);
+      // Snapshot 26: Idempotency-Key optional, aber wenn gesendet,
+      // bucht ein Retry nie doppelt (vorher fehlte der Schutz hier).
+      const clientKey=typeof body.idempotency_key==='string'?body.idempotency_key.trim():'';
+      if(clientKey&&!/^[A-Za-z0-9_-]{8,100}$/.test(clientKey))
+        return json({ok:false,code:'idempotency_key_invalid',error:'Bitte gültigen Idempotency-Key angeben.'},400);
       const target=await env.DB.prepare('SELECT id,username,role,is_admin,is_main_admin FROM users WHERE id=?').bind(targetId).first();
       if(!target)return json({ok:false,error:'Nutzer nicht gefunden'},404);
       if(isMainAdmin(target)&&targetId!==admin.id)
@@ -4946,14 +5044,40 @@ async function handleApiRequest(context){
       if(!await rateLimit(env,admin.id,'admin_wallet_adjust',30,'minute'))return json({ok:false,code:'rate_limited',error:'Zu viele Änderungen in kurzer Zeit.'},429);
       await loadWallet(env,targetId,target); // Floor nur MAX-anhebend vor Abzug
       const floor=walletFloorFor(target)[currency];
-      const result=await env.DB.prepare(`UPDATE wallets SET ${currency}=${currency}+?,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND ${currency}+?>=?`)
-        .bind(delta,targetId,delta,floor).run();
-      if(!result.meta||result.meta.changes!==1){
+      const idem=clientKey||('srv-'+randomToken().slice(0,32));
+      const claimToken=randomToken();
+      const existingAdj=await env.DB.prepare('SELECT target_user_id,currency,delta,applied FROM admin_wallet_adjustments WHERE actor_id=? AND idempotency_key=?').bind(admin.id,idem).first().catch(()=>null);
+      if(existingAdj){
+        if(existingAdj.target_user_id!==targetId||existingAdj.currency!==currency||Number(existingAdj.delta)!==delta)
+          return json({ok:false,code:'idempotency_conflict',error:'Dieser Idempotency-Key wurde schon für eine andere Änderung benutzt.'},409);
+        if(existingAdj.applied===1)
+          return json({ok:true,duplicate:true,user:{id:targetId,username:target.username},wallet:await loadWallet(env,targetId,target)});
+        return json({ok:false,code:'adjustment_incomplete',error:'Diese Änderung wurde nicht abgeschlossen. Es wird nichts erneut gebucht.'},409);
+      }
+      const auditDetails=JSON.stringify({currency,delta,reason:typeof body.reason==='string'?body.reason.trim().slice(0,200):null}).slice(0,1000);
+      // Atomar: Claim nur, wenn das Ergebnis den Floor nicht
+      // unterschreitet; Buchung und Audit nur mit Claim (applied=2).
+      const batch=await env.DB.batch([
+        env.DB.prepare(`INSERT OR IGNORE INTO admin_wallet_adjustments (actor_id,target_user_id,currency,delta,idempotency_key,claim_token,applied)
+          SELECT ?,?,?,?,?,?,0 WHERE EXISTS(SELECT 1 FROM wallets WHERE user_id=? AND ${currency}+?>=?)`)
+          .bind(admin.id,targetId,currency,delta,idem,claimToken,targetId,delta,floor),
+        env.DB.prepare('UPDATE admin_wallet_adjustments SET applied=2 WHERE actor_id=? AND idempotency_key=? AND claim_token=? AND applied=0').bind(admin.id,idem,claimToken),
+        env.DB.prepare(`UPDATE wallets SET ${currency}=${currency}+?,updated_at=CURRENT_TIMESTAMP WHERE user_id=?
+          AND EXISTS(SELECT 1 FROM admin_wallet_adjustments WHERE actor_id=? AND idempotency_key=? AND claim_token=? AND applied=2)`)
+          .bind(delta,targetId,admin.id,idem,claimToken),
+        env.DB.prepare(`INSERT INTO admin_audit_log (admin_user_id,action,target_user_id,details)
+          SELECT ?,'wallet-adjust',?,? WHERE EXISTS(SELECT 1 FROM admin_wallet_adjustments WHERE actor_id=? AND idempotency_key=? AND claim_token=? AND applied=2)`)
+          .bind(admin.id,targetId,auditDetails,admin.id,idem,claimToken),
+        env.DB.prepare('UPDATE admin_wallet_adjustments SET applied=1 WHERE actor_id=? AND idempotency_key=? AND claim_token=? AND applied=2').bind(admin.id,idem,claimToken)
+      ]);
+      if(!batch[1].meta?.changes){
+        const again=await env.DB.prepare('SELECT target_user_id,currency,delta,applied FROM admin_wallet_adjustments WHERE actor_id=? AND idempotency_key=?').bind(admin.id,idem).first().catch(()=>null);
+        if(again&&again.applied===1&&again.target_user_id===targetId&&again.currency===currency&&Number(again.delta)===delta)
+          return json({ok:true,duplicate:true,user:{id:targetId,username:target.username},wallet:await loadWallet(env,targetId,target)});
         if(floor>0&&delta<0)return json({ok:false,code:'wallet_floor_protected',error:'Das geschützte Mindestguthaben darf nicht unterschritten werden. Es wurde nichts abgebucht.'},403);
         return json({ok:false,code:'insufficient_balance',error:'Nicht genug Guthaben für diese Abziehung',wallet:await loadWallet(env,targetId,target)},402);
       }
       const wallet=await loadWallet(env,targetId,target);
-      await audit('wallet-adjust',targetId,{currency,delta,reason:typeof body.reason==='string'?body.reason.trim().slice(0,200):null});
       return json({ok:true,user:{id:targetId,username:target.username},wallet});
     }
 
