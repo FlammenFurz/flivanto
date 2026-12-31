@@ -417,11 +417,19 @@
       const err = new Error(data.error || 'Aktion gerade nicht möglich. Bitte erneut tippen.');
       err.status = res.status; err.code = data.code; err.data = data;
       // Snapshot 69 (KI2, 2319): Block gilt im Live. Meldet der Server
-      // eine Blockierung (Code/Text), sofort raus aus dem Raum
+      // eine Personen-Blockierung, sofort raus aus dem Raum
       // (Kamera/Mikro/Peers aus) statt Chat/Geschenke/Spiele weiter
       // anzubieten oder per recoverRoom wieder beizutreten.
-      const blocked = /block/i.test(String(data.code || ''))
-        || (res.status === 403 && /blockiert|blocked/i.test(String(data.error || '')));
+      // Snapshot 77 (KI2, 3111-3120): Personen-Block meldet der
+      // Server als 404 'live_unavailable' (kein Existenz-Oracle).
+      // Code 'blocked' + 403 "🚫 Blockiert: ..." ist dagegen die
+      // Content-Moderation (verbotenes Wort im Chat/Titel): die
+      // Nachricht wird nicht gesendet, die Person bleibt im Live.
+      // Vorher warf /block/ auch dafuer raus (Kamera aus, Spiel-
+      // Sitz weg) - und der echte Personen-Block wurde hier gar
+      // nicht erkannt, erst der naechste Poll raeumte den Raum.
+      const blocked = data.code === 'live_unavailable'
+        || /^(user_blocked|blocked_by|person_blocked)/.test(String(data.code || ''));
       if(blocked && state.room && !/^\/live\/(leave|end)$/.test(path)){
         const roomId = state.room.id;
         setTimeout(()=>{ if(sameRoomId(state.room?.id,roomId)){
@@ -1311,7 +1319,8 @@
       if(data.room && sameRoomId(state.room?.id,roomId) && !state.leaving) updateRoom(data.room);
     }catch(e){
       if(!sameRoomId(state.room?.id,roomId) || state.leaving) return;
-      if(e.status === 404){ toast('Dieses Live ist beendet.'); leaveRoom(false,true); }
+      // 77: live_unavailable = Personen-Block, ehrlich melden statt "beendet".
+      if(e.status === 404){ toast(e.code === 'live_unavailable' ? 'Du bist in diesem Live blockiert und wurdest entfernt.' : 'Dieses Live ist beendet.'); leaveRoom(false,true); }
       else if(e.status === 403 && e.code === 'not_in_live') recoverRoom(roomId);
       else if(e.status === 403 && e.code === 'guest_not_approved') pollRoom();
       else if(e.code === 'network'){
@@ -1358,7 +1367,8 @@
         state.pollFails++;
         if(state.pollFails >= 2) showReconnect(true,'Verbindung unterbrochen. Wir versuchen es weiter – Chat und Herzen können gerade ausfallen.');
       }
-      if(e.status === 404){ toast('Dieses Live ist beendet.'); leaveRoom(false,true); }
+      // 77: live_unavailable = Personen-Block, ehrlich melden statt "beendet".
+      if(e.status === 404){ toast(e.code === 'live_unavailable' ? 'Du bist in diesem Live blockiert und wurdest entfernt.' : 'Dieses Live ist beendet.'); leaveRoom(false,true); }
       else if(e.status === 403 && e.code === 'not_in_live'){
         if(!(await recoverRoom(roomId)) && sameRoomId(state.room?.id,roomId)){
           toast('Du bist nicht mehr in diesem Live.');
@@ -5122,8 +5132,18 @@
     // starten (keine Kachel, kein Sender) – ehrlich stattdessen zum
     // Gast-Werden fuehren. Host/Gast (auch mit Kamera-Fehler) duerfen
     // jederzeit neu starten.
-    const viewerMediaBlocked = () => {
+    const viewerMediaBlocked = (allowBecome = false) => {
       if(!state.room || isHost() || state.me?.role === 'guest') return false;
+      // Snapshot 77 (KI2): Freigabe kam erst nach Abbruch/Timeout -
+      // Rolle ist noch Zuschauer, der Toast verspricht aber
+      // "tippe auf 📷 oder 🎙️, Mitspielen geht auch ohne Kamera".
+      // Kamera/Mikro-Tipp startet dann den Gast-Flow (Probe +
+      // Medien, bei Fehler Gast ohne Kamera) statt Zuschauer-Block.
+      // Nicht bei laufender Anfrage (becomeGuest wuerde abbrechen).
+      const approved = (state.room.my_guest_status || state.room.guest_request_status) === 'approved';
+      if(allowBecome && approved && !state.guestRequested && !state.guestBusy){
+        becomeGuest(); return true;
+      }
       toast(state.guestRequested
         ? 'Anfrage läuft. Kamera und Mikrofon starten, sobald der Host dich annimmt.'
         : 'Als Zuschauer ist deine Kamera aus. Tippe auf „Gast werden“, dann sehen und hören dich alle.');
@@ -5138,7 +5158,7 @@
       setBusy(btn,true); return true;
     };
     els.micBtn.onclick = async () => {
-      if(viewerMediaBlocked()) return;
+      if(viewerMediaBlocked(true)) return;
       if(!mediaTapGuard(els.micBtn)) return;
       try{
         if(!state.localStream?.active){ await enableMedia(); toast(state.mediaNotice || 'Mikrofon ist an.'); }
@@ -5149,7 +5169,7 @@
       finally{ setBusy(els.micBtn,false); applyMediaState(); }
     };
     els.cameraBtn.onclick = async () => {
-      if(viewerMediaBlocked()) return;
+      if(viewerMediaBlocked(true)) return;
       if(!mediaTapGuard(els.cameraBtn)) return;
       try{
         if(!state.localStream?.active){ await enableMedia(); toast(state.mediaNotice || 'Kamera ist an.'); }

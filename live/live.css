@@ -1325,6 +1325,21 @@ button.mau-draw-pile:not(:disabled):hover .mau-back-card,button.mau-draw-pile:no
 #activeGame .ttt-board,#activeGame .memory-board{max-width:min(94vw,52dvh);margin-left:auto;margin-right:auto}
 body.in-room .panel{overscroll-behavior:contain}
 
+/* Snapshot 77 (KI2, 3111-3120): Bildschirm scrollt beim Ziehen
+   nicht - auch nicht, wenn der Finger auf der Brettflaeche selbst
+   (nicht nur auf Figur/Karte/Stein) startet, und nicht bei
+   Quiz-Antworten/Kniffel-Wuerfeln/Abbrechen-Knoepfen, die in der
+   Snapshot-63-Liste fehlten. Spielfeld/Tische ans Handy angepasst:
+   nie breiter als der Bildschirm, zentriert. */
+#activeGame .ludo-board,#activeGame .c4-wrap,#activeGame .c4-board,
+#activeGame .ttt-board,#activeGame .memory-grid,#activeGame .kniffel-table,
+#activeGame .board-tilt,[data-quiz],[data-kniffel-keep],
+[data-mau-cancel],[data-domino-cancel],.die-btn{touch-action:none;-webkit-user-select:none;user-select:none}
+#activeGame .card-table,#activeGame .kniffel-table{
+  width:100%;max-width:min(94vw,560px);margin-left:auto;margin-right:auto;box-sizing:border-box}
+#activeGame .mau-table,#activeGame .domino-table,
+#activeGame .memory-table,#activeGame .quiz-table{max-width:min(94vw,560px)}
+
 /* Snapshot 64 (KI5, 1841-1850): Live kurz erklaeren am Lobby-Anfang,
    kompakt, ausblendbar (Lobby bleibt einfach). */
 .live-explainer{width:100%;padding:12px 14px;border-radius:16px;border:1px solid var(--line);background:rgba(255,255,255,.05)}
