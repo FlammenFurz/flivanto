@@ -137,18 +137,18 @@ nav button{min-height:52px}
  padding:24px;background:radial-gradient(60% 50% at 20% 0,#ff2e88aa,transparent),radial-gradient(60% 50% at 90% 100%,#2255ffaa,transparent),#07031af2}
 #authAnim.on{display:flex}
 #authAnim .box{text-align:center;width:min(340px,100%)}
-#authAnim .flame{font-size:76px;line-height:1;display:inline-block;filter:drop-shadow(0 0 22px #ff2e88);
+#authAnim .flame{font-size:128px;line-height:1;display:inline-block;filter:drop-shadow(0 0 22px #ff2e88);
  animation:flvPulse .9s ease-in-out infinite alternate}
-#authAnim .brand{font-size:38px;font-weight:900;margin-top:8px}#authAnim .brand b{color:#ff2e88}
-#authAnim .status{margin-top:10px;font-size:18px;font-weight:700;min-height:24px}
+#authAnim .brand{font-size:46px;font-weight:900;margin-top:8px}#authAnim .brand b{color:#ff2e88}
+#authAnim .status{margin-top:14px;font-size:24px;font-weight:700;min-height:24px}
 #authAnim .hint{opacity:.8;margin-top:4px;font-size:14px;min-height:19px}
-#authAnim .bar{height:8px;border-radius:99px;background:#ffffff22;overflow:hidden;margin-top:22px}
+#authAnim .bar{height:12px;border-radius:99px;background:#ffffff22;overflow:hidden;margin-top:22px}
 #authAnim .bar i{display:block;height:100%;width:42%;border-radius:99px;
- background:linear-gradient(90deg,#ff2e88,#7b2bff,#22c8ff);animation:flvSlide 1.05s ease-in-out infinite}
+ background:linear-gradient(90deg,#ff2e88,#7b2bff,#22c8ff);animation:flvFill 1.8s ease-out forwards}
 #authAnim.done .bar i{width:100%;animation:none;transition:width .25s}
 #authAnim.done .flame{animation:flvPop .45s ease-out}
 @keyframes flvPulse{from{transform:scale(1) rotate(-3deg)}to{transform:scale(1.14) rotate(3deg)}}
-@keyframes flvSlide{0%{transform:translateX(-110%)}100%{transform:translateX(250%)}}
+@keyframes flvFill{0%{width:4%}55%{width:68%}100%{width:92%}}
 @keyframes flvPop{0%{transform:scale(1)}55%{transform:scale(1.28)}100%{transform:scale(1)}}
 @media (prefers-reduced-motion:reduce){#authAnim .flame,#authAnim .bar i{animation:none}}
 </style></head><body>
@@ -182,10 +182,10 @@ nav button{min-height:52px}
   <div id="msg" role="status"></div>
  </div>
 </section>
-<div id="authAnim" role="status" aria-live="polite" aria-hidden="true"><div class="box">
+<div id="authAnim" class="on" role="status" aria-live="polite" aria-hidden="false"><div class="box">
  <div class="flame" id="authIcon">🔥</div>
  <div class="brand">Fli<b>vanto</b></div>
- <div class="status" id="authStatus">Anmelden …</div>
+ <div class="status" id="authStatus">Flivanto startet …</div>
  <div class="hint" id="authHint">Einen Moment bitte</div>
  <div class="bar"><i></i></div>
 </div></div>
@@ -221,7 +221,7 @@ nav button{min-height:52px}
 <div id="sheet" role="dialog"><div class="card"><h2 id="sheetTitle"></h2><div id="sheetBody"></div>
 <div class="actions"><button class="primary" id="sheetClose">Schließen</button></div></div></div>
 <script>
-const VERSION='2026.12.31-28';
+const VERSION='2026.12.31-29';
 const $=s=>document.querySelector(s);
 async function api(path,body){
  const r=await fetch(path,{method:body?'POST':'GET',credentials:'same-origin',
@@ -232,14 +232,18 @@ async function api(path,body){
  return d;
 }
 
-const authAnim={el:$('#authAnim'),icon:$('#authIcon'),status:$('#authStatus'),hint:$('#authHint'),timer:null,
- start(status,hint){clearTimeout(this.timer);this.el.classList.remove('done');this.el.classList.add('on');
+const authAnim={el:$('#authAnim'),icon:$('#authIcon'),status:$('#authStatus'),hint:$('#authHint'),timer:null,startedAt:performance.now(),
+ start(status,hint){clearTimeout(this.timer);this.startedAt=performance.now();
+  const bar=this.el.querySelector('.bar i');bar.style.animation='none';void bar.offsetWidth;bar.style.animation='';
+  this.el.classList.remove('done');this.el.classList.add('on');
   this.el.setAttribute('aria-hidden','false');this.icon.textContent='🔥';
   this.status.textContent=status;this.hint.textContent=hint||'Einen Moment bitte';},
  stop(){clearTimeout(this.timer);this.el.classList.remove('on','done');this.el.setAttribute('aria-hidden','true')},
- done(status,hint){this.icon.textContent='✅';this.status.textContent=status;this.hint.textContent=hint||'';
-  this.el.classList.add('done');
-  return new Promise(r=>{this.timer=setTimeout(()=>{this.stop();r()},matchMedia('(prefers-reduced-motion: reduce)').matches?150:750)})}};
+ waitMin(){const left=Math.max(0,1800-(performance.now()-this.startedAt));
+  return new Promise(r=>{this.timer=setTimeout(r,left)})},
+ async done(status,hint){this.icon.textContent='🔥';this.status.textContent=status;this.hint.textContent=hint||'';
+  this.el.classList.add('done');await this.waitMin();this.stop()},
+ async hide(){await this.waitMin();this.stop()}};
 function showApp(){$('#gate').style.display='none';$('#app').style.display='flex';
  if(!$('#frame').src)$('#frame').src='feed/index.html';}
 function setImmersive(on){document.body.classList.toggle('immersive-live',!!on)}
@@ -286,7 +290,13 @@ addEventListener('message',e=>{
  if(e.data==='flivanto:open-feed'||e.data==='flivanto:close-create')go('feed/index.html');
  if(e.data==='flivanto:open-chat')go('chat/index.html');
  if(e.data==='flivanto:open-profile')go('profile/index.html?view=profile');});
-api('/api/me').then(d=>{showApp();const u=d.user||d;if(u.can_admin)$('#mAdminMod').hidden=false;api('/api/me/moderation').then(m=>{if((m.warnings||[]).some(w=>!w.seen_at&&w.status==='active'))openMod(false)}).catch(()=>{})}).catch(()=>{});
+api('/api/me').then(async d=>{const u=d.user||d;
+ authAnim.status.textContent='Willkommen zurück!';
+ authAnim.hint.textContent=u.username?('@'+u.username+' · Schön, dass du da bist'):'Schön, dass du da bist';
+ showApp();await authAnim.done('Willkommen zurück!',authAnim.hint.textContent);
+ if(u.can_admin)$('#mAdminMod').hidden=false;
+ api('/api/me/moderation').then(m=>{if((m.warnings||[]).some(w=>!w.seen_at&&w.status==='active'))openMod(false)}).catch(()=>{})})
+ .catch(async()=>{await authAnim.hide()});
 
 // Gesamtmenü
 $('#ver').textContent=VERSION;
