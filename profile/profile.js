@@ -11,7 +11,7 @@
   var API = (root.getAttribute('data-api-base') || '/api').replace(/\/$/, '');
   var $ = function (s, el) { return (el || root).querySelector(s); };
   var state = { me: null, dating: null, friendsTab: 'friends', inboxTab: 'activity',
-                chat: null, cards: [], cardIdx: 0, loaded: {} };
+                chat: null, chatPoll: null, cards: [], cardIdx: 0, loaded: {} };
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -39,12 +39,14 @@
         }
         return data;
       });
+    }, function () {
+      throw new Error('Keine Verbindung. Bitte prüfe dein Internet und versuche es erneut.');
     });
   }
   function initial(name) { return esc((String(name || '?').trim()[0] || '?').toUpperCase()); }
   function avatar(u, sm) {
     var name = u.display_name || u.username || '?';
-    var url = u.avatar_url && /^(https:\/\/|\/)/.test(u.avatar_url) ? u.avatar_url : null;
+    var url = u.avatar_url && /^(https:\/\/|\/(?!\/))/.test(u.avatar_url) ? u.avatar_url : null;
     return '<div class="flv-ava' + (sm ? ' sm' : '') + '">' +
       (url ? '<img alt="" src="' + esc(url) + '">' : initial(name)) + '</div>';
   }
@@ -230,6 +232,7 @@
     ['profile', 'friends', 'inbox', 'dating'].forEach(function (v) {
       $('#flv-view-' + v).hidden = v !== view;
     });
+    if (view !== 'inbox') stopChatPoll();
     flivoOnView(view); /* Flivo-Einstieg nur im Posteingang */
     if (!state.loaded[view]) { state.loaded[view] = true; load(view); }
   }
@@ -260,7 +263,7 @@
       var num = function (v) { return st && v != null ? Number(v).toLocaleString('de-DE') : '–'; };
       var city = pv.show_city && (pv.city || me.city) ? ' · 📍 ' + esc(pv.city || me.city) : '';
       el.innerHTML =
-        '<div class="flv-card flv-hero">' + avatar(me) +
+        '<div class="flv-card flv-hero">' + avatar({ display_name: me.display_name, username: me.username, avatar_url: pv.avatar_url }) +
           '<div class="flv-name">' + esc(me.display_name || me.username || '') + '</div>' +
           '<p class="flv-user">@' + esc(me.username || '') + city + '</p>' +
           (me.bio || pv.bio ? '<p class="flv-bio">' + esc(me.bio || pv.bio) + '</p>' : '') +
@@ -275,14 +278,14 @@
           '<div class="flv-row"><button class="flv-btn" id="flv-edit-btn">Profil bearbeiten</button>' +
           '<button class="flv-btn alt" id="flv-share-btn">Profil teilen</button></div>' +
           '<div class="flv-row"><button class="flv-btn blue" id="flv-dating-btn">💘 ' +
-          (state.dating && state.dating.profile_created ? 'Dating öffnen' : 'Dating-Profil erstellen') +
+          ((state.dating && state.dating.profile_created) || pv.dating_profile_created ? 'Dating öffnen' : 'Dating-Profil erstellen') +
           '</button></div>' +
           '<div id="flv-edit-slot"></div>' +
         '</div>' +
         '<div class="flv-card"><b>Meine Videos</b>' +
           (videos === null ? '<p class="flv-note">Videos konnten nicht geladen werden.</p>'
            : videos.length ? '<div class="flv-grid">' + videos.map(function (v) {
-               var thumb = v.thumbnail_url && /^(https:\/\/|\/)/.test(v.thumbnail_url)
+               var thumb = v.thumbnail_url && /^(https:\/\/|\/(?!\/))/.test(v.thumbnail_url)
                  ? '<img alt="" src="' + esc(v.thumbnail_url) + '">' : '🎬';
                return '<figure data-own-video="' + Number(v.id) + '" tabindex="0" role="button" ' +
                  'title="Video ansehen" aria-label="Video ansehen">' + thumb + '<figcaption>▶ ' +
@@ -335,7 +338,7 @@
     $('#flv-f-cancel').addEventListener('click', function () { slot.innerHTML = ''; });
     $('#flv-f-save').addEventListener('click', function (ev) {
       if (!$('#flv-f-name').value.trim()) return toast('Anzeigename darf nicht leer sein.');
-      if (p.dating_visible && p.show_city && !$('#flv-f-city').checked &&
+      if (p.dating_visible && !$('#flv-f-city').checked &&
           !confirm('Stadt ausblenden schaltet Dating aus und beendet deine Matches und Chats. Trotzdem speichern?')) return;
       ev.target.disabled = true;
       api('/me/profile', { method: 'PATCH', body: {
@@ -533,7 +536,11 @@
     return '<div class="flv-msg' + (m.mine ? ' me' : '') + '" data-bubble-design="' +
       bubbleId(m.bubble_design) + '" data-bubble-explicit="1">' + esc(m.body) + '</div>';
   }
+  function stopChatPoll() {
+    if (state.chatPoll) { clearInterval(state.chatPoll); state.chatPoll = null; }
+  }
   function loadChat(el, conv) {
+    stopChatPoll();
     loading(el);
     Promise.all([
       api('/messages?match_id=' + Number(conv.match_id)),
@@ -565,7 +572,34 @@
                                 storeGlobal: false, source: 'load' });
       bindBubblePicker(Number(conv.match_id));
       api('/messages/read', { method: 'POST', body: { match_id: Number(conv.match_id) } })
-        .catch(function () {});
+        .then(function () {
+          var b = $('#flv-unread');
+          var cur = parseInt(b.textContent, 10) || 0;
+          setUnread(Math.max(0, cur - (Number(conv.unread) || 0)));
+          conv.unread = 0;
+        }).catch(function () {});
+      /* Neue Nachrichten des Matches live nachladen (nur anhaengen,
+         Eingabefeld bleibt stehen), nur bei sichtbarer Seite. */
+      state.chatPoll = setInterval(function () {
+        if (document.visibilityState !== 'visible' || !state.chat ||
+            Number(state.chat.match_id) !== Number(conv.match_id)) return;
+        api('/messages?match_id=' + Number(conv.match_id)).then(function (r2) {
+          if (!state.chat || Number(state.chat.match_id) !== Number(conv.match_id)) return;
+          var known = {};
+          msgs.forEach(function (m) { known[String(m.id)] = true; });
+          var fresh = (r2.messages || []).filter(function (m) { return !known[String(m.id)]; });
+          if (!fresh.length) return;
+          msgs = msgs.concat(fresh);
+          var list = $('#flv-chat-list');
+          if (!list) return;
+          var emptyEl = list.querySelector('.flv-empty');
+          if (emptyEl) emptyEl.remove();
+          list.insertAdjacentHTML('beforeend', fresh.map(chatMsgHtml).join(''));
+          window.scrollTo(0, document.body.scrollHeight);
+          api('/messages/read', { method: 'POST', body: { match_id: Number(conv.match_id) } })
+            .catch(function () {});
+        }).catch(function () { /* naechster Poll versucht es erneut */ });
+      }, 5000);
       var olderBtn = $('#flv-chat-older');
       if (olderBtn) olderBtn.addEventListener('click', function () {
         if (olderBtn.disabled || !msgs.length) return;
@@ -588,12 +622,12 @@
           });
       });
       $('#flv-chat-back').addEventListener('click', function () {
-        state.chat = null; refresh('inbox');
+        stopChatPoll(); state.chat = null; refresh('inbox');
       });
       $('#flv-chat-menu').addEventListener('click', function () {
         if (confirm('Match aufheben? Der Chat wird geschlossen.')) {
           api('/unmatch', { method: 'POST', body: { match_id: Number(conv.match_id) } })
-            .then(function () { state.chat = null; toast('Match aufgehoben.'); refresh('inbox'); })
+            .then(function () { stopChatPoll(); state.chat = null; toast('Match aufgehoben.'); refresh('inbox'); })
             .catch(function (e) { toast(e.message); });
         }
       });
@@ -612,7 +646,7 @@
         if (!uid) return toast('Blockieren gerade nicht möglich.');
         if (!confirm('Diese Person blockieren? Match und Chat enden.')) return;
         api('/block', { method: 'POST', body: { target_user_id: uid } })
-          .then(function () { state.chat = null; toast('Blockiert.'); refresh('inbox'); })
+          .then(function () { stopChatPoll(); state.chat = null; toast('Blockiert.'); refresh('inbox'); })
           .catch(function (e) { toast(e.message); });
       });
       $('#flv-send').addEventListener('submit', function (ev) {
@@ -622,9 +656,12 @@
         if (!text || (sendBtn && sendBtn.disabled)) return;
         if (sendBtn) sendBtn.disabled = true;
         input.value = '';
-        api('/messages', { method: 'POST', body: {
+        api('/moderation/check-text', { method: 'POST', body: { text: text, context: 'chat' } })
+        .then(function () {
+          return api('/messages', { method: 'POST', body: {
           match_id: Number(conv.match_id), body: text,
-          client_msg_id: 'c' + Date.now() + Math.random().toString(36).slice(2, 9) } })
+            client_msg_id: 'c' + Date.now() + Math.random().toString(36).slice(2, 9) } });
+        })
           .then(function () { loadChat(el, conv); })
           .catch(function (e) {
             input.value = text;
@@ -632,7 +669,7 @@
             toast(e.message);
           });
       });
-    }).catch(function (e) { state.chat = null; fail(el, e, 'inbox'); });
+    }).catch(function (e) { stopChatPoll(); state.chat = null; fail(el, e, 'inbox'); });
   }
 
   /* ---------- Dating ---------- */
@@ -710,7 +747,7 @@
       if (!bio) return toast('Bitte kurz etwas über dich schreiben (Pflicht).');
       if (!interests) return toast('Bitte Interessen angeben (Pflicht).');
       if (!looking) return toast('Bitte angeben, was du suchst (Pflicht).');
-      if (!(ageMin >= 18 && ageMax <= 120 && ageMax >= ageMin))
+      if (!(Number.isInteger(ageMin) && Number.isInteger(ageMax) && ageMin >= 18 && ageMax <= 120 && ageMax >= ageMin))
         return toast('Alter bitte von 18 bis 120 Jahren angeben (von ≤ bis).');
       if (!$('#flv-d-city').checked) return toast('Für Dating musst du deine Stadt zeigen.');
       if (!$('#flv-d-loc').checked) return toast('Für Dating musst du den groben Standort aktivieren.');
@@ -795,7 +832,7 @@
       .filter(Boolean).join(' · ');
     el.innerHTML =
       '<div class="flv-card flv-dcard"><div class="flv-dphoto">' +
-      (photo && /^(https:\/\/|\/)/.test(photo)
+      (photo && /^(https:\/\/|\/(?!\/))/.test(photo)
         ? '<img alt="" src="' + esc(photo) + '">' : initial(c.display_name || c.username)) + '</div>' +
       '<div class="flv-dbody"><div class="flv-name">' + esc(c.display_name || c.username) + '</div>' +
       '<p class="flv-user">@' + esc(c.username) + (meta ? ' · ' + esc(meta) : '') + '</p>' +
@@ -822,6 +859,10 @@
           }
           state.cardIdx++; renderCard(el);
         }).catch(function (e) {
+          if (e.status === 409) {
+            toast('Deine Entscheidung zu diesem Profil steht schon.');
+            state.cardIdx++; renderCard(el); return;
+          }
           if (e.code === 'dating_profile_required' || e.code === 'dating_not_active' ||
               e.code === 'dating_location_required') {
             toast('Dating ist gerade nicht aktiv.'); refresh('dating'); return;
