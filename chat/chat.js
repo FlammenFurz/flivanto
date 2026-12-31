@@ -1,4 +1,13 @@
-/* Flivanto Snapshot 64 / KI3 (1821–1830) – Freunde einladen/Chat/
+/* Flivanto Snapshot 66 / KI6 (2051–2060) – Chaträume/Freunde/
+   Dating/Postfach. 2051 Dating-Gate strikt (kein "false"-String als
+   aktiv), 2052 Match/Premium/Folgen/Senden nur bei echtem Wahr,
+   2053 kaputte Textfelder nie als [object Object], 2054 Suche
+   "@ name" normalisiert, 2055 Zähler/Badges streng geparst,
+   2056 Serverfehler ohne Koordinaten/Kontaktdaten-Leak, 2057
+   Profil-Links nie auf lokale/private Hosts, 2058 Profil-Refresh
+   nur bei gleicher Person, 2059 Sheet-Fokus-Race behoben,
+   2060 Bilder: Größen-/Typ-Check vor Canvas-Re-Encode (EXIF weg).
+   Vorher Snapshot 64 / KI3 (1821–1830) – Freunde einladen/Chat/
    Dating/Postfach. 1821 Einladungs-Karte oben bei Freunde, 1822
    Link teilen (Web-Share, sonst ehrlich Kopieren), 1823 Link
    kopieren (Clipboard + manuelle Auswahl als Fallback), 1824 Link
@@ -229,19 +238,38 @@
     if (text != null) n.textContent = text;
     return n;
   }
-  function str(v) { return v == null ? '' : String(v); }
+  /* Snapshot 66 (2053): Objekte/Arrays/Booleans aus kaputten
+     Antworten nie als "[object Object]"/"true" anzeigen. */
+  function str(v) {
+    return typeof v === 'string' ? v
+      : (typeof v === 'number' && isFinite(v) ? String(v) : '');
+  }
   function num(v) { var n = Number(v); return isFinite(n) ? n : null; }
   /* Zaehler ehrlich: nie negativ, nie Bruchteile (1.5 neu). */
   function count(v) {
-    if (v == null || v === '' || typeof v === 'boolean') return null;
-    var n = num(v); return n == null ? null : Math.max(0, Math.floor(n));
+    /* Snapshot 66 (2055): " ", [], "1e9", "0x10" sind keine Zähler
+       (Number() machte daraus 0 bzw. Milliarden-Badges). */
+    if (typeof v === 'string') {
+      v = v.trim();
+      if (!/^\d+(\.\d+)?$/.test(v)) return null;
+      v = Number(v);
+    }
+    if (typeof v !== 'number' || !isFinite(v)) return null;
+    return Math.max(0, Math.floor(v));
+  }
+  /* Snapshot 66 (2051/2052): Nur echtes Wahr zählt – der String
+     "false" (oder 2/"ja") darf Dating nicht öffnen, kein Match,
+     Premium, Folgen oder Sende-Recht vortäuschen. D1 liefert 0/1. */
+  function isTrue(v) {
+    return v === true || v === 1 || v === '1' ||
+      (typeof v === 'string' && v.trim().toLowerCase() === 'true');
   }
   /* Snapshot 65 (1954): Suchen einheitlich normalisieren – führende
      @ (auch mehrere, z. B. @@name) und mehrfache Leerzeichen/Tab
      dürfen echte Treffer nicht verstecken (Personen, Einladen,
      Raum-Ersteller, Postfach). */
   function normalizeSearchQuery(v) {
-    return str(v).trim().replace(/^@+/, '').replace(/\s+/g, ' ');
+    return str(v).trim().replace(/^(?:@+\s*)+/, '').replace(/\s+/g, ' ').trim();
   }
   /* Snapshot 65 (1956): Textfelder ehrlich – Objekte/Arrays aus
      einer kaputten Antwort nie als „[object Object]“ zeigen. */
@@ -414,7 +442,12 @@
     // Server-Meldung nur übernehmen, wenn sie wie ein deutscher Satz aussieht
     // (keine technischen Codes/URLs/Objekte an den Nutzer durchreichen).
     if (typeof serverMsg === 'string' && /[ äöüÄÖÜß]/.test(serverMsg) &&
-        serverMsg.length <= 200 && !/[_<>{}\[\]]|:\/\//.test(serverMsg)) {
+        serverMsg.length <= 200 && !/[_<>{}\[\]]|:\/\//.test(serverMsg) &&
+        /* Snapshot 66 (2056): Keine Koordinatenpaare, E-Mails oder
+           lange Nummern (Telefon/Konto) aus Servertexten zeigen. */
+        !/-?\d{1,3}[.,]\d{3,}\s*[,; ]\s*-?\d{1,3}[.,]\d{3,}/.test(serverMsg) &&
+        serverMsg.indexOf('@') === -1 &&
+        !/\+?\d[\d\s/-]{6,}\d/.test(serverMsg)) {
       return serverMsg;
     }
     if (status === 401) return 'Bitte melde dich an, um Flivanto zu nutzen.';
@@ -621,11 +654,26 @@
       try { u = new URL(href.trim()); } catch (e) { return; }
       if ((u.protocol !== 'https:' && u.protocol !== 'http:') ||
           u.username || u.password || !u.hostname) return;
+      /* Snapshot 66 (2057): Profil-Link darf nicht ins lokale Netz
+         zeigen (localhost/private IPs/.local) – Antippen würde sonst
+         fremde Geräte/Dienste im eigenen Netz öffnen. */
+      var hostLower = u.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+      var ipParts = hostLower.split('.').map(Number);
+      var isIpv4 = ipParts.length === 4 && ipParts.every(function (n) {
+        return Number.isInteger(n) && n >= 0 && n <= 255;
+      });
+      if (hostLower === 'localhost' || /\.(local|internal|lan|home)$/.test(hostLower) ||
+          hostLower.indexOf(':') !== -1 ||
+          (isIpv4 && (ipParts[0] === 10 || ipParts[0] === 127 ||
+            ipParts[0] === 0 || (ipParts[0] === 172 && ipParts[1] >= 16 && ipParts[1] <= 31) ||
+            (ipParts[0] === 192 && ipParts[1] === 168) ||
+            (ipParts[0] === 169 && ipParts[1] === 254) ||
+            (ipParts[0] === 100 && ipParts[1] >= 64 && ipParts[1] <= 127)))) return;
       if (seen[u.href]) return;
       seen[u.href] = true;
       var host = u.hostname.replace(/^www\./, '');
       var label = (l && typeof l === 'object' &&
-        str(l.label || l.title).trim().slice(0, 40)) || host;
+        Array.from(str(l.label || l.title).trim()).slice(0, 40).join('')) || host;
       out.push({ label: label, host: host, url: u.href });
     });
     return out;
@@ -669,7 +717,7 @@
     head.appendChild(avatar(p));
     var titleBox = el('div');
     titleBox.appendChild(el('h3', 'flvc-person-name',
-      nameOf(p) + (p.premium ? ' ⭐' : '')));
+      nameOf(p) + (isTrue(p.premium) ? ' ⭐' : '')));
     var meta = [];
     if (p.username) meta.push('@' + str(p.username));
     if (!blockedProfile && safeCity(p.city)) meta.push('📍 ' + safeCity(p.city));
@@ -739,11 +787,23 @@
     /* Snapshot 59: Blockierte Profile gar nicht erst nachladen
        (Server lehnt ab, Altstand-Details bleiben ausgeblendet). */
     if (openBlocked) return;
-    var username = str(p.username).trim().replace(/^@/, '');
+    var username = str(p.username).trim().replace(/^@+\s*/, '');
     if (!username) return;
     api('/users/' + encodeURIComponent(username)).then(function (data) {
       if (seq !== state.personProfileSeq) return;
       var fresh = personLike(data && data.profile) || {};
+      /* Snapshot 66 (2058): Antwort muss dieselbe Person sein –
+         sonst würden fremde Details/Aktionen (Blockieren!) unter
+         diesem Namen erscheinen. */
+      var freshId = personIdOf(fresh);
+      var freshName = str(fresh.username).trim().replace(/^@+/, '').toLowerCase();
+      if ((openPid != null && freshId != null &&
+            String(freshId) !== String(openPid)) ||
+          (freshName && freshName !== username.toLowerCase())) {
+        renderPersonProfile(p,
+          'Profil-Details konnten nicht sicher zugeordnet werden – gezeigt wird der bereits bekannte Stand.');
+        return;
+      }
       /* Leere frische Felder loeschen keinen bereits sichtbaren Stand
          (z. B. Dating-Bio bei eingeschraenktem Allgemeinprofil). */
       var merged = Object.assign({}, p);
@@ -1120,8 +1180,13 @@
           if (!r || r.id == null || seenRoom[String(r.id)]) return false;
           seenRoom[String(r.id)] = true; return true;
         }).map(function(r){
+          /* Snapshot 66 (2052): Raum-Flags strikt normalisieren –
+             "false" ist kein Beitritt, keine Einladung (Badge). */
           return Object.assign({}, r, { owner_id: r.creator && r.creator.id,
-            owner_name: r.creator && (r.creator.display_name || r.creator.username) });
+            owner_name: r.creator && (r.creator.display_name || r.creator.username),
+            joined: isTrue(r.joined), is_private: isTrue(r.is_private),
+            is_creator: isTrue(r.is_creator), my_invite: isTrue(r.my_invite),
+            my_join_request: isTrue(r.my_join_request) });
         });
         if (append) {
           var known = {};
@@ -1156,8 +1221,8 @@
         }
         if (data.me && data.me.id != null) state.myId = data.me.id;
         rememberMe(data.me);
-        state.canModerateGlobal = !!(data.me && data.me.can_moderate_global);
-        state.isAdminGlobal = !!(data.me && data.me.is_admin);
+        state.canModerateGlobal = !!(data.me && isTrue(data.me.can_moderate_global));
+        state.isAdminGlobal = !!(data.me && isTrue(data.me.is_admin));
         els.adminOpen.hidden = !state.canModerateGlobal;
         setStatus(els.listStatus, '');
         renderRooms();
@@ -1567,7 +1632,7 @@
       /* Eigene Rolle: aus der Teilnehmerliste; globale Moderation ohne
          Mitgliedschaft (Meldungs-Ansicht) bekommt Moderator-Rechte in
          der UI, ist aber kein Teilnehmer (Senden bleibt gesperrt). */
-      var mine = state.members.filter(function(m){ return m.is_me; })[0];
+      var mine = state.members.filter(function(m){ return isTrue(m.is_me); })[0];
       if (mine) rememberMe(mine);
       if (mine) {
         state.me = { id: mine.user_id, role: mine.role };
@@ -1928,14 +1993,14 @@
     delete state.pendingClientMsgs[scope + '\u0000' + body];
   }
   function syncSendBtn() {
-    var joined = !state.room || state.room.joined !== false;
+    var joined = !state.room || isTrue(state.room.joined);
     els.send.disabled = !joined ||
       (!els.input.value.trim() && !state.pendingImage) || !!state.busy.send;
   }
   /* Globale Moderation darf mitlesen/moderieren, aber nur Teilnehmer
      schreiben (Server lehnt sonst ab) – ehrlich sperren statt Fehler. */
   function syncSendForm() {
-    var joined = !state.room || state.room.joined !== false;
+    var joined = !state.room || isTrue(state.room.joined);
     els.input.disabled = !joined;
     els.emojiOpen.disabled = !joined;
     if (!joined) {
@@ -2014,7 +2079,7 @@
        JPEG neu kodiert – EXIF/GPS des Originals geht nie mit raus.
        Was kein Bild ist, scheitert ehrlich beim Dekodieren. */
     if (['image/jpeg', 'image/png', 'image/webp', 'image/heic',
-         'image/heif', ''].indexOf(file.type) === -1) {
+         'image/heif', ''].indexOf(str(file.type).toLowerCase()) === -1) {
       toast('Nur JPEG-, PNG-, WebP- oder HEIC-Bilder sind erlaubt.');
       els.imageFile.value = '';
       return;
@@ -2053,6 +2118,14 @@
        die EXIF-Drehinfo wegfaellt; Fallback ist das <img>-Element. */
     return new Promise(function (resolve, reject) {
       function process(source, srcW, srcH, cleanup) {
+        /* Snapshot 66 (2060): Riesenbilder (Dekompressions-Bombe)
+           ehrlich ablehnen statt Handy-Speicher zu sprengen. */
+        if (!(srcW > 0) || !(srcH > 0) || srcW > 16000 || srcH > 16000 ||
+            srcW * srcH > 100000000) {
+          cleanup();
+          reject(new Error('Bild ist zu groß (zu viele Bildpunkte). Bitte ein kleineres Bild wählen.'));
+          return;
+        }
         try {
           var maxSide = 1280;
           var scale = Math.min(1, maxSide / Math.max(srcW, srcH));
@@ -2083,7 +2156,9 @@
             ctx.fillRect(0, 0, canvas.width, canvas.height);
             ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
             canvas.toBlob(function (blob) {
-              if (!blob || blob.size > 180 * 1024) { tryNext(); return; }
+              /* Nur echtes JPEG vom Canvas (EXIF-frei) geht raus. */
+              if (!blob || blob.type !== 'image/jpeg' ||
+                  blob.size > 180 * 1024) { tryNext(); return; }
               var reader = new FileReader();
               reader.onload = function () {
                 var b64 = String(reader.result || '').split(',')[1] || '';
@@ -2203,7 +2278,7 @@
         }
         var m = data && data.message;
         if (!m && data && data.id != null) {
-          var meMember = state.members.filter(function (x) { return x.is_me; })[0] || {};
+          var meMember = state.members.filter(function (x) { return isTrue(x.is_me); })[0] || {};
           m = { id: data.id, body: body, image: data.image || null,
                 created_at: data.created_at || new Date().toISOString(),
                 user_id: state.me ? state.me.id : meMember.user_id,
@@ -2255,7 +2330,15 @@
        Einlade-Suche (Moderator-Ansicht) standen sonst als erstes
        „fokussierbares“ Element da und der Fokus ging ins Leere. */
     var focusable = sheetFocusable(sheet)[0];
-    if (focusable) setTimeout(function () { focusable.focus(); }, 30);
+    var focusSeq = state.sheetSeq;
+    if (focusable) setTimeout(function () {
+      /* Snapshot 66 (2059): Inzwischen geschlossenes/anderes Sheet
+         darf den Fokus nicht mehr stehlen. */
+      if (focusSeq === state.sheetSeq && state.openSheet === name &&
+          focusable.isConnected && !focusable.closest('[hidden]')) {
+        focusable.focus();
+      }
+    }, 30);
   }
   function sheetFocusable(box) {
     return Array.prototype.filter.call(
@@ -2397,7 +2480,7 @@
           $('flvc-create-name').dispatchEvent(new Event('input'));
           $('flvc-create-desc').dispatchEvent(new Event('input'));
           closeSheets('create', createSheetToken);
-          toast(data && data.duplicate
+          toast(data && isTrue(data.duplicate)
             ? 'Chatraum „' + str(room.name || name) + '“ war schon erstellt.'
             : 'Chatraum „' + str(room.name || name) + '“ erstellt.');
           loadRooms();
@@ -2727,7 +2810,7 @@
           state.reportCtx = null;
           closeSheets('report', reportSheetToken);
         }
-        toast(data && data.duplicate
+        toast(data && isTrue(data.duplicate)
           ? 'Diese Meldung liegt der Moderation / dem Admin bereits vor.'
           : 'Danke, deine Meldung wurde an die Moderation / den Admin gesendet.');
       });
@@ -3633,7 +3716,7 @@
   }
   function showTab(name) {
     if (name === 'dating' && state.datingProfile !== undefined &&
-        !(state.datingProfile && state.datingProfile.profile_created)) {
+        !(state.datingProfile && isTrue(state.datingProfile.profile_created))) {
       toast('Dating erscheint erst, wenn du dein Dating-Profil in deinem Profil erstellt hast.');
       name = 'rooms';
     }
@@ -4258,12 +4341,12 @@
         });
         if (blocked[String(p.user_id)]) {
           buttons.push(el('span', 'flvc-role', '⛔ Blockiert'));
-        } else if (p.mutual) {
+        } else if (isTrue(p.mutual)) {
           buttons.push(el('span', 'flvc-role', '🤝 Freunde'));
         } else if (state.friendsFilter === 'followers' && !following) {
           buttons.push(smallBtn('Zurückfolgen', 'primary', function (b) {
             followAction(p.user_id, 'follow', b, function (data) {
-              toast(data && data.requested
+              toast(data && isTrue(data.requested)
                 ? 'Follow-Anfrage an „' + nameOf(p) + '“ gesendet.'
                 : 'Du folgst „' + nameOf(p) + '“ jetzt.');
               loadFriends();
@@ -4366,9 +4449,9 @@
           }
           users.forEach(function (p) {
             var buttons = [];
-            if (p.following_by_me) {
+            if (isTrue(p.following_by_me)) {
               buttons.push(el('span', 'flvc-role', 'Folgst du'));
-            } else if (p.requested_by_me) {
+            } else if (isTrue(p.requested_by_me)) {
               buttons.push(smallBtn('Anfrage zurückziehen', 'ghost', function (b) {
                 decideFollowRequest(p, 'cancel', b, function () {
                   els.peopleSearch.dispatchEvent(new Event('input'));
@@ -4379,7 +4462,7 @@
                 p.account_visibility && p.account_visibility !== 'public'
                   ? 'Anfragen' : 'Folgen', 'primary', function (b) {
                   followAction(p.user_id, 'follow', b, function (res) {
-                    toast(res && res.requested
+                    toast(res && isTrue(res.requested)
                       ? 'Follow-Anfrage an „' + nameOf(p) + '“ gesendet.'
                       : 'Du folgst „' + nameOf(p) + '“ jetzt.');
                     loadFriends();
@@ -4390,7 +4473,7 @@
             els.peopleResults.appendChild(friendRow(p,
               p.account_visibility === 'private' ? 'privates Konto'
                 : p.account_visibility === 'followers' ? 'nur für Follower' : null,
-              buttons, 'friend', !!p.following_by_me));
+              buttons, 'friend', isTrue(p.following_by_me)));
           });
         }).catch(function (e) {
           if (seq !== state.peopleSeq) return;
@@ -4416,7 +4499,7 @@
     var tab = els.tabs.querySelector('[data-tab="dating"]');
     if (!tab) return;
     var created = !!(state.datingProfile &&
-      state.datingProfile.profile_created);
+      isTrue(state.datingProfile.profile_created));
     tab.hidden = !created;
     if (!created && state.tab === 'dating' &&
         els.datingView && !els.datingView.hidden) {
@@ -4458,8 +4541,9 @@
   function datingActive(p) {
     /* Strikt: eigenes Profil + echte Stadt + Stadt anzeigen + grober
        Standort + sichtbar. show_city allein ohne Stadt reicht nicht. */
-    return !!(p && p.profile_created && p.dating_visible && p.show_city &&
-      safeCity(p.city) && p.has_location && !p.dating_suspended);
+    return !!(p && isTrue(p.profile_created) && isTrue(p.dating_visible) &&
+      isTrue(p.show_city) && safeCity(p.city) && isTrue(p.has_location) &&
+      !isTrue(p.dating_suspended));
   }
   function pauseDating() {
     confirmAction('Dating pausieren?',
@@ -4491,7 +4575,7 @@
     els.datingBody.replaceChildren(loadingBox('Dating wird geladen …'));
     loadDatingProfile().then(function (p) {
       if (loadSeq !== state.datingLoadSeq) return; /* neuerer Stand gewinnt */
-      if (!(p && p.profile_created)) {
+      if (!(p && isTrue(p.profile_created))) {
         /* Ohne Profil kein Dating-Bereich (Tab ist schon versteckt). */
         toast('Dating erscheint erst, wenn du dein Dating-Profil in deinem Profil erstellt hast.');
         if (state.tab === 'dating') showTab('rooms');
@@ -4506,19 +4590,19 @@
   }
   function datingSteps(p) {
     var city = p ? safeCity(p.city) : '';
-    var cityDone = !!(p && p.profile_created && p.show_city && city);
+    var cityDone = !!(p && isTrue(p.profile_created) && isTrue(p.show_city) && city);
     var steps = [
-      [!!(p && p.profile_created), 'Dating-Profil selbst erstellt'],
+      [!!(p && isTrue(p.profile_created)), 'Dating-Profil selbst erstellt'],
       [cityDone,
         cityDone
           ? 'Stadt anzeigen aktiviert (deine Stadt: ' + city + ')'
           : city
             ? 'Deine Stadt: ' + city + ' – „Stadt anzeigen“ ist noch aus. Erst im Dating-Profil einschalten, dann geht Dating.'
             : 'Stadt fehlt noch – sie wird automatisch ermittelt und ist hier nicht änderbar. Ohne Stadt bleibt Dating aus.'],
-      [!!(p && p.profile_created && p.has_location),
+      [!!(p && isTrue(p.profile_created) && isTrue(p.has_location)),
         'Grober Standort aktiviert (genaue Koordinaten werden nie gezeigt)'],
-      [!!(p && p.dating_visible && !p.dating_suspended),
-        p && p.dating_suspended
+      [!!(p && isTrue(p.dating_visible) && !isTrue(p.dating_suspended)),
+        p && isTrue(p.dating_suspended)
           ? 'Dating von der Moderation pausiert'
           : 'Dating aktiv und sichtbar']
     ];
@@ -4537,12 +4621,12 @@
     body.replaceChildren();
     if (!p) { body.appendChild(loadingBox('Dating wird geladen …')); return; }
 
-    if (p.dating_suspended) {
+    if (isTrue(p.dating_suspended)) {
       var paused = el('div', 'flvc-card');
       paused.appendChild(el('h2', null, '⏸️ Dating pausiert'));
       paused.appendChild(el('p', null,
         'Dein Dating ist gerade von der Moderation pausiert. Du wirst nicht angezeigt und kannst keine Profile sehen oder schreiben. Bitte wende dich an den Support.'));
-      if (p.profile_created) {
+      if (isTrue(p.profile_created)) {
         var viewProfile = el('button', 'flvc-btn ghost', 'Profil ansehen / löschen');
         viewProfile.type = 'button';
         viewProfile.addEventListener('click', openDatingProfileForm);
@@ -4553,7 +4637,7 @@
       return;
     }
 
-    if (!p.profile_created) {
+    if (!isTrue(p.profile_created)) {
       var intro = el('div', 'flvc-card');
       intro.appendChild(el('h2', null, '💘 Noch kein Dating-Profil'));
       intro.appendChild(el('p', null,
@@ -4797,7 +4881,7 @@
     var age = num(card.age);
     var datingTitle = el('h2', 'flvc-dating-name');
     datingTitle.appendChild(nameButton(card,
-      name + (age != null ? ', ' + age : '') + (card.premium ? ' ⭐' : '')));
+      name + (age != null ? ', ' + age : '') + (isTrue(card.premium) ? ' ⭐' : '')));
     titleBox.appendChild(datingTitle);
     var meta = [];
     if (card.username) meta.push('@' + str(card.username));
@@ -4904,7 +4988,7 @@
           return String(c.id) !== String(card.id);
         });
         renderDatingCards();
-        if (data && data.matched) {
+        if (data && isTrue(data.matched)) {
           state.matchNotice = nameOf(card); state.matchNoticeId = card.id;
           renderDatingCards(); /* Hinweis bleibt auch nach weiteren Swipes */
           toast('💘 Match mit „' + nameOf(card) + '“! Ihr könnt jetzt im Postfach schreiben.');
@@ -4944,7 +5028,7 @@
   function openDatingProfileForm() {
     var p = state.datingProfile || {};
     var prefs = p.preferences || {};
-    $('flvc-dating-profile-title').textContent = p.profile_created
+    $('flvc-dating-profile-title').textContent = isTrue(p.profile_created)
       ? 'Dating-Profil bearbeiten' : 'Dating-Profil erstellen';
     dpField('flvc-dp-gender').value = p.gender || '';
     dpField('flvc-dp-bio').value = p.bio || '';
@@ -4958,12 +5042,12 @@
     dpField('flvc-dp-distance').value =
       [0, 5, 10, 25, 50, 100].indexOf(num(prefs.max_distance_km)) !== -1
         ? String(num(prefs.max_distance_km)) : '50';
-    dpField('flvc-dp-show-city').checked = !!p.show_city;
-    dpField('flvc-dp-show-distance').checked = !!p.show_distance;
-    dpField('flvc-dp-visible').checked = !!p.dating_visible;
-    $('flvc-dp-submit').textContent = p.profile_created
+    dpField('flvc-dp-show-city').checked = isTrue(p.show_city);
+    dpField('flvc-dp-show-distance').checked = isTrue(p.show_distance);
+    dpField('flvc-dp-visible').checked = isTrue(p.dating_visible);
+    $('flvc-dp-submit').textContent = isTrue(p.profile_created)
       ? 'Dating-Profil speichern' : 'Dating-Profil erstellen';
-    $('flvc-dp-delete').hidden = !p.profile_created;
+    $('flvc-dp-delete').hidden = !isTrue(p.profile_created);
     $('flvc-dp-error').hidden = true;
     ['flvc-dp-bio', 'flvc-dp-interests', 'flvc-dp-looking'].forEach(function (id) {
       dpField(id).dispatchEvent(new Event('input'));
@@ -4975,14 +5059,14 @@
     var p = state.datingProfile || {};
     var box = $('flvc-dp-location-box');
     box.replaceChildren();
-    if (!p.profile_created) {
+    if (!isTrue(p.profile_created)) {
       box.appendChild(el('div', null,
         '📍 Schritt 1: Profil erstellen und speichern. Schritt 2: Danach hier den groben Standort aktivieren. Schritt 3: Stadt anzeigen + Dating aktiv einschalten.'));
       dpField('flvc-dp-visible').disabled = true;
       dpField('flvc-dp-visible').checked = false;
       return;
     }
-    if (p.has_location) {
+    if (isTrue(p.has_location)) {
       box.appendChild(el('div', null,
         '📍 Grober Standort ist aktiviert' +
         (safeCity(p.city) ? ' · deine Stadt: ' + safeCity(p.city) : '') +
@@ -5022,13 +5106,13 @@
         box.appendChild(el('div', null,
           '⚠️ Deine Stadt fehlt noch. Sie wird automatisch ermittelt und ist hier nicht änderbar – ohne Stadt bleibt Dating aus, „Dating aktiv“ ist deshalb gesperrt.'));
       }
-      if (p.dating_suspended) {
+      if (isTrue(p.dating_suspended)) {
         box.appendChild(el('div', null,
           '⏸️ Dein Dating ist von der Moderation pausiert – „Dating aktiv“ ist gesperrt.'));
         dpField('flvc-dp-visible').checked = false;
       }
       dpField('flvc-dp-visible').disabled =
-        !!p.dating_suspended || !safeCity(p.city);
+        isTrue(p.dating_suspended) || !safeCity(p.city);
     } else {
       box.appendChild(el('div', null,
         '📍 Für Dating fehlt noch dein grober Standort. Er wird serverseitig gerundet gespeichert; andere sehen nur Stadt und grobe Entfernung, nie genaue Koordinaten.'));
@@ -5132,14 +5216,14 @@
     if (visible && !showCity) {
       return fail('Für aktives Dating musst du „Stadt anzeigen“ einschalten.', 'flvc-dp-show-city');
     }
-    if (visible && !(state.datingProfile && state.datingProfile.has_location)) {
+    if (visible && !(state.datingProfile && isTrue(state.datingProfile.has_location))) {
       return fail('Für aktives Dating fehlt dein grober Standort. Bitte zuerst oben aktivieren.');
     }
     if (visible && !(state.datingProfile && safeCity(state.datingProfile.city))) {
       return fail('Für aktives Dating fehlt deine Stadt. Sie wird automatisch ermittelt und ist hier nicht änderbar – Dating bleibt ohne Stadt aus.');
     }
     errBox.hidden = true;
-    var wasCreated = !!(state.datingProfile && state.datingProfile.profile_created);
+    var wasCreated = !!(state.datingProfile && isTrue(state.datingProfile.profile_created));
     var dpSheetToken = state.sheetSeq;
     withBusy('dating-profile-save', $('flvc-dp-submit'), 'Wird gespeichert …', function () {
       return checkTextModeration(bio + '\n' + interests + '\n' + looking, 'dating')
@@ -5170,7 +5254,7 @@
           } else {
             if (!datingActive(p)) invalidateDatingViews();
             closeSheets('dating-profile', dpSheetToken);
-            toast(data && data.matches_dissolved
+            toast(data && isTrue(data.matches_dissolved)
               ? 'Gespeichert. Dating ist aus, Matches wurden beendet.'
               : 'Dating-Profil gespeichert.');
           }
@@ -5360,10 +5444,10 @@
     card.appendChild(el('h2', null, '🔒 Noch keine Match-Chats'));
     card.appendChild(el('p', null, gateMessage
       ? gateMessage + ' Match-Chats sind deshalb geschlossen.'
-      : !(p && p.profile_created)
+      : !(p && isTrue(p.profile_created))
         ? 'Du hast noch kein Dating-Profil. Erstelle es zuerst in deinem Profil – Match-Chats gibt es erst nach selbst erstelltem Dating-Profil mit Stadt und gegenseitigem Match, vorher ist hier ehrlich nichts.'
         : 'Dein Dating ist nicht aktiv (Profil, Stadt, grober Standort und Sichtbarkeit müssen an sein). Match-Chats sind deshalb geschlossen.'));
-    if (p && p.profile_created) {
+    if (p && isTrue(p.profile_created)) {
       var go = el('button', 'flvc-btn primary', '💘 Zum Dating');
       go.type = 'button';
       go.addEventListener('click', function () { showTab('dating'); });
@@ -5423,7 +5507,7 @@
       row.appendChild(avatar(conv.user));
       var main = el('div', 'flvc-inbox-main');
       main.appendChild(el('div', 'flvc-inbox-name', nameOf(conv.user) +
-        (conv.user && conv.user.premium ? ' ⭐' : '')));
+        (conv.user && isTrue(conv.user.premium) ? ' ⭐' : '')));
       var preview;
       if (str(conv.last_body).trim()) {
         preview = (state.myId != null &&

@@ -9,9 +9,10 @@
 </head>
 <body>
 <!--
-  Flivanto Snapshot 65 / KI6 (1951–1960): Chaträume/Freunde/Dating/Postfach
-  (Lesestand-Gates, Sheet-Fokus, Such-Normalisierung, Kappungs-Hinweise,
-  Entwürfe je Chat). Vorher Snapshot 64 / KI3 (1821–1830): Freunde leicht einladen
+  Flivanto Snapshot 66 / KI6 (2051–2060): Chaträume/Freunde/Dating/Postfach
+  (strikte Wahrheitswerte für Dating/Match/Badges, keine [object Object],
+  Fehler ohne Koordinaten-Leak, Profil-Links nur öffentlich, Bild-Checks).
+  Vorher Snapshot 65 / KI6 (1951–1960), davor Snapshot 64 / KI3 (1821–1830): Freunde leicht einladen
   (Link teilen/kopieren, ehrlich ohne Fake-Freunde/Referral), Freunde
   finden, Chaträume, Dating nur eigenes Profil+Stadt, Block/Badges ehrlich.
   Vorher Snapshot 60 / KI6 (1451–1460): Chaträume + Freunde + Dating + Postfach
@@ -165,7 +166,7 @@
       <p class="flvc-sub">Deine Match-Chats und Aktivitäten. Ohne aktives Dating-Profil mit Stadt bleibt der Nachrichtenbereich ehrlich geschlossen.</p>
       <label class="flvc-sr" for="flvc-inbox-search">Chats suchen</label>
       <div class="flvc-search-wrap">
-        <input id="flvc-inbox-search" class="flvc-search" type="search"
+        <input id="flvc-inbox-search" class="flvc-search" type="search" maxlength="60" enterkeyhint="search"
                placeholder="Chat suchen (Name oder @nutzername) …" autocomplete="off">
         <button type="button" id="flvc-inbox-search-clear" class="flvc-search-clear"
                 aria-label="Chat-Suche löschen" hidden>✕</button>
@@ -251,7 +252,7 @@
       <button type="button" id="flvc-members-close" class="flvc-icon" aria-label="Schließen">✕</button>
     </header>
     <label class="flvc-sr" for="flvc-members-search">Teilnehmer suchen</label>
-    <input id="flvc-members-search" class="flvc-input" type="search"
+    <input id="flvc-members-search" class="flvc-input" type="search" maxlength="60" enterkeyhint="search"
            placeholder="Teilnehmer suchen …" autocomplete="off">
     <div id="flvc-members" class="flvc-members"></div>
   </section>
