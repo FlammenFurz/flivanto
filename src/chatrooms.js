@@ -1,3 +1,8 @@
+// Flivanto Snapshot 55 / KI9 (981–990): Moderation – Verwarnungs-
+// Anzeige mit echter Schwelle (2 bei schwer/wiederholt, sonst 3)
+// statt hartkodiert /3, Haupt-Admin-Hinweis, Raumname/-beschreibung
+// mit Raum-Kontext verstecken, Bild-Strukturende (kein Polyglot-
+// Anhang), exakter Nachrichten-Retry ohne neue Verwarnung.
 // Flivanto Snapshot 54 / KI6 (851–860): Chaträume/Freunde/Dating/
 // Postfach – u. a. Raum-Erstellung idempotent (kein Doppel bei Retry),
 // Suche auch über Ersteller, private Räume ohne veraltete Einladungen
@@ -137,7 +142,7 @@ const fail = (status, code, error, extra = {}) => json({ ok: false, code, error,
 // Snapshot 46 (KI4): Raumnachrichten/Raumnamen serverseitig moderieren.
 // Vorher pruefte nur das Frontend (/moderation/check-text) - per
 // Direkt-API gingen rechtsextreme/pornografische/CSAM-Texte ungeprueft
-// in die DB. moderate() verwarnt/strikt wie bei YouTube (Dedupe 2 Min.
+// in die DB. moderate() verwarnt/strikt wie bei YouTube (Dedupe 10 Min.
 // verhindert Doppel-Verwarnung nach Frontend-Check), Haupt-Admin wird
 // nur blockiert, nie verwarnt/gesperrt. Gibt Fehler-Response oder null.
 // Snapshot 52: Felder getrennt pruefen - Beschreibung 'Doku
@@ -163,13 +168,26 @@ async function moderationBlock(env, me, text, source) {
   if (r.allowed) return null;
   const cat = r.cls.category === 'extremismus' ? 'rechtsextreme Inhalte'
     : r.cls.category === 'csam' ? 'schwer verbotene Inhalte' : 'pornografische Inhalte';
+  if (r.main_admin) return fail(403, 'blocked',
+    `🚫 Blockiert: ${cat} sind in Flivanto verboten. (Haupt-Admin: keine Verwarnung, keine Sperre.)`);
   if (r.permanent) return fail(403, 'permanent_ban',
     `🚫 Konto dauerhaft gesperrt: ${cat} sind in Flivanto verboten. Einspruch ist in der App möglich.`);
+  // Snapshot 55: echte Schwelle anzeigen – schwer (Severity 3) oder
+  // Wiederholung nach Strike ist schon bei der 2. Verwarnung Strike,
+  // vorher stand hier hartkodiert „3 Verwarnungen“ / „/3“.
+  const th = r.threshold || 3;
   if (r.strike) return fail(403, 'strike',
-    `🚫 Strike ${r.strike}: Konto gesperrt${r.days ? ` für ${r.days} Tag${r.days > 1 ? 'e' : ''}` : ' dauerhaft'} – 3 Verwarnungen wegen ${cat}. Einspruch ist in der App möglich.`);
-  if (r.warned) return fail(403, 'warning', r.deduped
-    ? `⚠️ Blockiert: ${cat} sind in Flivanto verboten. Deine Verwarnung ${r.warnings}/3 gilt weiter – bei 3 Verwarnungen gibt es eine Sperre (1 Tag, dann 7, dann 30, dann dauerhaft).`
-    : `⚠️ Verwarnung ${r.warnings}/3: ${cat} sind in Flivanto verboten. Bei 3 Verwarnungen gibt es eine Sperre (1 Tag, dann 7, dann 30, dann dauerhaft).`);
+    `🚫 Strike ${r.strike}: Konto gesperrt${r.days ? ` für ${r.days} Tag${r.days > 1 ? 'e' : ''}` : ' dauerhaft'}${r.until ? ` (bis ${new Date(r.until).toLocaleString('de-DE')})` : ''} – ${th} Verwarnungen wegen ${cat}. Einspruch ist in der App möglich.`);
+  if (r.warned) {
+    const left = r.warnings_left ?? Math.max(th - r.warnings, 0);
+    const next = r.next_days ? `Sperre für ${r.next_days} Tag${r.next_days > 1 ? 'e' : ''}` : 'dauerhafte Sperre';
+    const folge = left > 0
+      ? `Noch ${left} Verwarnung${left > 1 ? 'en' : ''} bis zur Sperre (${next}, danach 7 Tage, 30 Tage, dauerhaft).`
+      : `Die nächste Verwarnung bedeutet: ${next}.`;
+    return fail(403, 'warning', r.deduped
+      ? `⚠️ Blockiert: ${cat} sind in Flivanto verboten. Deine Verwarnung ${r.warnings}/${th} gilt weiter. ${folge}`
+      : `⚠️ Verwarnung ${r.warnings}/${th}: ${cat} sind in Flivanto verboten. ${folge}`);
+  }
   return fail(403, 'blocked', `🚫 Blockiert: ${cat} sind in Flivanto verboten.`);
 }
 
@@ -470,7 +488,8 @@ function imageDimensionsAndMetadata(mime, bin) {
   return null;
 }
 // Gibt {mime,data_base64,width,height,byte_size} oder {error} zurück.
-function validateImage(img) {
+// Exportiert für Tests (Snapshot 55), keine Route.
+export function validateImage(img) {
   if (!img || typeof img !== 'object' || Array.isArray(img))
     return { error: fail(400, 'invalid_image', 'Ungültiges Bild.') };
   const mime = typeof img.mime === 'string' ? img.mime.toLowerCase() : '';
@@ -492,6 +511,21 @@ function validateImage(img) {
       b(4) === 0x0d && b(5) === 0x0a && b(6) === 0x1a && b(7) === 0x0a) ||
     (mime === 'image/webp' && bin.slice(0, 4) === 'RIFF' && bin.slice(8, 12) === 'WEBP');
   if (!magicOk)
+    return { error: fail(400, 'invalid_image_type', 'Die Datei ist kein gültiges Bild dieses Typs.') };
+  // Snapshot 55: Strukturende prüfen – kein Polyglot-Anhang (HTML/
+  // SVG hinter gültigem Bildkopf). PNG endet mit IEND-Chunk, JPEG
+  // mit EOI (FF D9), WebP-RIFF-Größe muss zur Dateilänge passen.
+  const tailOk =
+    (mime === 'image/png' && bin.length >= 12 &&
+      bin.slice(bin.length - 8, bin.length - 4) === 'IEND') ||
+    (mime === 'image/jpeg' && (() => {
+      let end = bin.length;
+      while (end > 2 && [0x0a, 0x0d, 0x20].includes(b(end - 1))) end--;
+      return b(end - 2) === 0xff && b(end - 1) === 0xd9;
+    })()) ||
+    (mime === 'image/webp' &&
+      (b(4) | (b(5) << 8) | (b(6) << 16) | (b(7) << 24)) >>> 0 === bin.length - 8);
+  if (!tailOk)
     return { error: fail(400, 'invalid_image_type', 'Die Datei ist kein gültiges Bild dieses Typs.') };
   const width = typeof img.width === 'number' ? img.width : NaN;
   const height = typeof img.height === 'number' ? img.height : NaN;
@@ -676,8 +710,11 @@ function roomView(r, meId) {
   // warn/permanent wird versteckt, Doku-/Gesundheits-Kontext bleibt.
   // Keine Verwarnung beim Lesen; Admin-Meldungen zeigen den Namen
   // weiter zur Moderation.
-  const nameBad = ['warn', 'permanent'].includes(classifyText(r.name || '', 'chat').action);
-  const descBad = ['warn', 'permanent'].includes(classifyText(r.description || '', 'chat').action);
+  // Snapshot 55: Raum-Kontext (öffentlich), nicht Chat – ein
+  // Feigenblatt-Raumname („Doku Sieg Heil“) war im Chat-Kontext nur
+  // „block“ und wurde weiter angezeigt.
+  const nameBad = ['warn', 'permanent'].includes(classifyText(r.name || '', 'room').action);
+  const descBad = ['warn', 'permanent'].includes(classifyText(r.description || '', 'room').action);
   return {
     id: r.id,
     name: nameBad ? '🚫 Entfernter Raumname' : r.name,
@@ -1473,8 +1510,6 @@ export async function handleChatRooms(request, env, path) {
       if (text === null || text.length > MESSAGE_MAX || (!text && !image))
         return fail(400, 'invalid_message',
           `Nachricht: 1 bis ${MESSAGE_MAX} Zeichen oder ein Bild (mit optionaler Bildunterschrift).`);
-      const modBlock = await moderationBlock(env, me, text, 'chat');
-      if (modBlock) return modBlock;
       let clientMsgId = null;
       // Snapshot 54 (859): Doppel-Antwort mit Bild-Metadaten (Retry
       // nach Timeout zeigt das Bild sofort, nicht erst per Polling).
@@ -1513,9 +1548,21 @@ export async function handleChatRooms(request, env, path) {
             !/^[A-Za-z0-9._:-]{1,64}$/.test(body.client_msg_id))
           return fail(400, 'invalid_client_msg_id', 'Ungültige client_msg_id.');
         clientMsgId = body.client_msg_id;
-        const dupRes = await duplicateResponse();
-        if (dupRes) return dupRes;
       }
+      // Snapshot 55: exakter Retry (gleicher Schlüssel + Inhalt)
+      // ist idempotent und bekommt keine neue Verwarnung/kein
+      // Rate-Limit, auch wenn sich Regeln seit dem Senden geändert
+      // haben. Konflikt (anderer Inhalt) wird erst moderiert –
+      // verbotener neuer Text verwarnt statt nur 409 zu geben.
+      let conflictRes = null;
+      if (clientMsgId) {
+        const dupRes = await duplicateResponse();
+        if (dupRes && dupRes.status !== 409) return dupRes;
+        conflictRes = dupRes;
+      }
+      const modBlock = await moderationBlock(env, me, text, 'chat');
+      if (modBlock) return modBlock;
+      if (conflictRes) return conflictRes;
       const rl = (await rateLimit(env, me.id, 'message', 30, 60)) ||
                  (await rateLimit(env, me.id, 'message_day', 1000, 86400)) ||
                  (image ? (await rateLimit(env, me.id, 'message_image', 10, 60)) ||

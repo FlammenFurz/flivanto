@@ -97,11 +97,25 @@ export async function handleRequest(request,env){
   // (DB down/gesperrt) = ehrlich 503 statt generisch 500.
   try{await ensureCompat(env);}catch(e){console.error('router compat',e&&e.message);
     return errJson(503,'db_unavailable','Datenbank ist gerade nicht erreichbar. Bitte später erneut versuchen.');}
-  const gate=await suspensionGate(request,env,path); if(gate) return gate;
-  if(path==='youtube'||path.startsWith('youtube/')||path.startsWith('admin/moderation')||path.startsWith('me/moderation')||path==='moderation/check-text') return await handleModeration(request,env,path);
-  if(path==='chat-rooms'||path.startsWith('chat-rooms/')) return await handleChatRooms(request,env,path);
-  if(LEGACY_EXACT.has(path)||LEGACY_PREFIX.some(p=>path.startsWith(p))) return await handleLegacy({request,env});
-  return await handleNew(request,env);
- }catch(e){console.error('router',e&&e.message);
+  // Snapshot 55 (KI8): Gate-Fehler (DB weg) ehrlich 503 statt 500;
+  // Unter-Handler muessen eine Response liefern, sonst JSON-500
+  // statt Absturz/leerer Antwort beim Frontend.
+  let gate;
+  try{gate=await suspensionGate(request,env,path);}catch(e){console.error('router gate',e&&e.message);
+    return errJson(503,'db_unavailable','Datenbank ist gerade nicht erreichbar. Bitte später erneut versuchen.');}
+  if(gate) return gate;
+  let response;
+  if(path==='youtube'||path.startsWith('youtube/')||path.startsWith('admin/moderation')||path.startsWith('me/moderation')||path==='moderation/check-text') response=await handleModeration(request,env,path);
+  else if(path==='chat-rooms'||path.startsWith('chat-rooms/')) response=await handleChatRooms(request,env,path);
+  else if(LEGACY_EXACT.has(path)||LEGACY_PREFIX.some(p=>path.startsWith(p))) response=await handleLegacy({request,env});
+  else response=await handleNew(request,env);
+  if(!(response instanceof Response)){console.error('router: handler returned no Response',path);
+    return errJson(500,'internal_error','Gerade ist etwas schiefgelaufen. Bitte erneut versuchen.');}
+  return response;
+ }catch(e){
+  // Snapshot 55 (KI8): Body-Fehler aus legacy.js ehrlich durchreichen.
+  if(e&&e.code==='body_too_large') return errJson(413,'body_too_large','Anfrage zu groß.');
+  if(e&&e.code==='invalid_json') return errJson(400,'invalid_json','Ungültige Anfrage.');
+  console.error('router',e&&e.message);
   return errJson(500,'internal_error','Gerade ist etwas schiefgelaufen. Bitte erneut versuchen.');}
 }

@@ -606,12 +606,19 @@ async function readCappedBytes(request,cap){
   return {ok:true,bytes};
 }
 async function safeBody(request){
-  try{
-    const capped=await readCappedBytes(request,MAX_BODY_BYTES);
-    if(!capped.ok||!capped.bytes.length)return {};
-    const b=JSON.parse(new TextDecoder().decode(capped.bytes));
-    return b&&typeof b==='object'&&!Array.isArray(b)?b:{};
-  }catch(e){return {}}
+  // Snapshot 55 (KI8): ehrlich statt still {} - ein uebergrosser
+  // (chunked, ohne Content-Length) oder kaputter JSON-Body wurde
+  // vorher als leeres Objekt behandelt und konnte Aktionen mit
+  // Standardwerten ausloesen. Leerer Body bleibt {} (z. B. Logout).
+  // Die Fehler-Codes mappt der aeussere Handler auf 413/400 JSON.
+  const capped=await readCappedBytes(request,MAX_BODY_BYTES);
+  if(!capped.ok){const e=new Error('body_too_large');e.code='body_too_large';throw e}
+  if(!capped.bytes.length)return {};
+  let b;
+  try{b=JSON.parse(new TextDecoder().decode(capped.bytes))}
+  catch(e){const err=new Error('invalid_json');err.code='invalid_json';throw err}
+  if(!b||typeof b!=='object'||Array.isArray(b)){const err=new Error('invalid_json');err.code='invalid_json';throw err}
+  return b;
 }
 async function rateLimit(env,userId,action,limit,windowKind){
   const start=windowKind==='day'?new Date().toISOString().slice(0,10):new Date().toISOString().slice(0,16);
@@ -910,7 +917,11 @@ async function eligibleFollowerCount(env,targetId){
 // Strikt: nur {<idField>,action}, echte Integer, Action-Enum. Fremde IDs
 // (user_id/follower_id) werden abgelehnt, nie gelesen. Identitaet=Session.
 async function readActionBody(request,idField,actions){
-  let body;try{body=await request.json()}catch(e){body=null}
+  // Snapshot 55 (KI8): Body-Kappe auch hier (request.json() lud
+  // chunked Bodies unbegrenzt), Fehler ehrlich 413 statt 400/500.
+  const capped=await readCappedBytes(request,MAX_BODY_BYTES);
+  if(!capped.ok)return {error:json({ok:false,code:'body_too_large',error:'Anfrage zu groß.'},413)};
+  let body;try{body=JSON.parse(new TextDecoder().decode(capped.bytes))}catch(e){body=null}
   if(!body||typeof body!=='object'||Array.isArray(body)
      ||Object.keys(body).some(k=>k!==idField&&k!=='action')
      ||!actions.includes(body.action)
@@ -942,8 +953,39 @@ async function getDatingPrefs(env,meId){
   return normalizeAgePrefs(prefs||{looking_for_gender:'all',age_min:18,age_max:120,max_distance_km:50});
 }
 
-async function hashPassword(password,salt=randomToken().slice(0,32)){const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(password),'PBKDF2',false,['deriveBits']);const bits=await crypto.subtle.deriveBits({name:'PBKDF2',salt:new TextEncoder().encode(salt),iterations:100000,hash:'SHA-256'},key,256);const hash=[...new Uint8Array(bits)].map(x=>x.toString(16).padStart(2,'0')).join('');return `${salt}:${hash}`}
-async function checkPassword(password,stored){if(!stored||!stored.includes(':'))return false;const salt=stored.split(':')[0];return await hashPassword(password,salt)===stored}
+// Snapshot 55 (KI8): ein Hash-Format in beiden Backends. Neue Hashes
+// im pbkdf2$-Format von app.js (120k), Alt-Hashes (salt:hex, 100k)
+// bleiben pruefbar - vorher konnte ein hier gesetztes Passwort im
+// Router-Login (app.js) nie stimmen und umgekehrt. Vergleich immer
+// timing-sicher, kaputter Hash kostet eine Dummy-PBKDF2-Runde.
+const PBKDF2_ITER=120000;
+const DUMMY_PASSWORD_HASH=`pbkdf2$${PBKDF2_ITER}$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA`;
+const b64urlBytes=bytes=>{let bin='';for(const b of bytes)bin+=String.fromCharCode(b);return btoa(bin).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')};
+const unb64urlBytes=s=>{s=s.replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';return Uint8Array.from(atob(s),c=>c.charCodeAt(0))};
+async function pbkdf2Bits(password,saltBytes,iterations){const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(password),'PBKDF2',false,['deriveBits']);return crypto.subtle.deriveBits({name:'PBKDF2',salt:saltBytes,iterations,hash:'SHA-256'},key,256)}
+async function hashPassword(password){const salt=crypto.getRandomValues(new Uint8Array(16));const bits=await pbkdf2Bits(password,salt,PBKDF2_ITER);return `pbkdf2$${PBKDF2_ITER}$${b64urlBytes(salt)}$${b64urlBytes(new Uint8Array(bits))}`}
+async function checkPassword(password,stored){
+  const pw=typeof password==='string'?password:'';
+  try{
+    if(typeof stored==='string'&&stored.startsWith('pbkdf2$')){
+      const [,iter,salt,hash]=stored.split('$');const iterations=Number(iter);
+      if(!Number.isSafeInteger(iterations)||iterations<1000||iterations>1000000||!salt||!hash)throw new Error('bad_hash');
+      const bits=await pbkdf2Bits(pw,unb64urlBytes(salt),iterations);
+      return timingSafeEqual(b64urlBytes(new Uint8Array(bits)),hash);
+    }
+    if(typeof stored==='string'&&stored.includes(':')){
+      const [salt,hash]=stored.split(':');
+      if(!/^[A-Za-z0-9_-]{8,64}$/.test(salt||'')||!/^[0-9a-f]{64}$/.test(hash||''))throw new Error('bad_hash');
+      const bits=await pbkdf2Bits(pw,new TextEncoder().encode(salt),100000);
+      const hex=[...new Uint8Array(bits)].map(x=>x.toString(16).padStart(2,'0')).join('');
+      return timingSafeEqual(hex,hash);
+    }
+    throw new Error('bad_hash');
+  }catch(e){
+    try{await pbkdf2Bits(pw,new Uint8Array(16),PBKDF2_ITER)}catch(_e){}
+    return false;
+  }
+}
 function escapeHtml(v){return String(v||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 async function sendEmail(env,email,name,subject,htmlBody){name=escapeHtml(name);
   const from=envValue(env,'EMAIL_FROM');
@@ -1746,7 +1788,7 @@ async function handleSocialUnlink(request,env,url){
   // nur "Ich bin kein Roboter", nie die letzte Anmeldemethode loeschen.
   const auth=await requireAdult(request,env);if(auth.error)return auth.error;
   const body=await safeBody(request);
-  if(!body.human_check)return json({ok:false,error:'Bitte „Ich bin kein Roboter“ anhaken'},403);
+  if(body.human_check!==true)return json({ok:false,code:'human_required',error:'Bitte „Ich bin kein Roboter“ anhaken'},403);
   const providerId=typeof body.provider==='string'?body.provider:'';
   if(!socialProvider(providerId))return json({ok:false,code:'social_provider_unknown',error:'Dieses Netzwerk ist nicht vorgesehen.'},400);
   await ensureSocialTables(env);
@@ -4170,14 +4212,14 @@ async function handleApiRequest(context){
     if(!isValidUsername(username))return json({ok:false,code:'username_invalid',error:'Benutzername: bitte 3 bis 30 Zeichen, nur Buchstaben, Zahlen, Punkt, Unterstrich oder Bindestrich (keine Leerzeichen).'},400);
     if(!isValidEmail(email))return json({ok:false,code:'email_invalid',error:'Bitte eine gültige E-Mail-Adresse eingeben.'},400);
     if(typeof body.display_name==='string'&&body.display_name.trim().length>50)return json({ok:false,code:'display_name_invalid',error:'Anzeigename: bitte höchstens 50 Zeichen.'},400);
-    if(typeof body.password!=='string'||body.password.length<8)return json({ok:false,error:'Passwort muss mindestens 8 Zeichen haben'},400);
+    if(typeof body.password!=='string'||body.password.length<8||body.password.length>200)return json({ok:false,error:'Passwort muss 8 bis 200 Zeichen haben'},400); // Snapshot 55: Kappe wie app.js
     // Snapshot 51: kein rechtsextremer/pornografischer/CSAM-Name/Bio.
     if(classifyText(username+' '+displayName+' '+cleanText(body.bio,200),'profile').action!=='allow')
       return json({ok:false,code:'name_not_allowed',error:'Dieser Name ist in Flivanto nicht erlaubt. Bitte wähle einen anderen Namen.'},400);
     if(body.website)return json({ok:false,error:'Registrierung abgelehnt'},400);
     // Snapshot 54 (KI8): kein Timing-Gate - nur "Ich bin kein Roboter"
     // (+ unsichtbares Honeypot oben), kein Captcha/Turnstile.
-    if(!body.human_check)return json({ok:false,code:'human_required',error:'Bitte „Ich bin kein Roboter“ anhaken'},403);
+    if(body.human_check!==true)return json({ok:false,code:'human_required',error:'Bitte „Ich bin kein Roboter“ anhaken'},403);
     const city=serverCity(request);
     if(!city)return json({ok:false,error:CITY_UNDETECTED_ERROR,code:'city_not_detected'},503);
     const ipHash=await sha256(request.headers.get('CF-Connecting-IP')||'unknown');
@@ -4261,7 +4303,7 @@ async function handleApiRequest(context){
   }
   if(request.method==='POST'&&path==='login'){
     const body=await safeBody(request);
-    if(!body.human_check)return json({ok:false,code:'human_required',error:'Bitte „Ich bin kein Roboter“ anhaken'},403);
+    if(body.human_check!==true)return json({ok:false,code:'human_required',error:'Bitte „Ich bin kein Roboter“ anhaken'},403);
     await env.DB.prepare('CREATE TABLE IF NOT EXISTS login_attempts (id INTEGER PRIMARY KEY AUTOINCREMENT,ip_hash TEXT,login_hash TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)').run();
     const loginIpHash=await sha256(request.headers.get('CF-Connecting-IP')||'unknown');const login=typeof body.login==='string'?body.login.trim().toLowerCase():'';const loginHash=await sha256(login);
     const loginAttempts=await env.DB.prepare("SELECT COUNT(*) AS count FROM login_attempts WHERE (ip_hash=? OR login_hash=?) AND created_at>datetime('now','-15 minutes')").bind(loginIpHash,loginHash).first();
@@ -4272,7 +4314,8 @@ async function handleApiRequest(context){
     // (z. B. Benutzername aus der Registrierung) den Login mit E-Mail
     // nicht blockiert. Passwort entscheidet, welcher Kandidat passt.
     const loginCandidates=[...new Set([login,normalizeUsername(body.username),normalizeEmail(body.email)].filter(Boolean))];
-    let user=null;
+    const loginPassword=typeof body.password==='string'?body.password:'';
+    let user=null,passwordOk=false;
     for(const candidate of loginCandidates){
       // birthdate mitladen fuer den Altbestand-Alterscheck unten; fehlt
       // die Spalte in einer Uralt-DB, ist birthdate NULL und der Check
@@ -4280,10 +4323,18 @@ async function handleApiRequest(context){
       let found=null;
       try{found=await env.DB.prepare('SELECT id,username,display_name,email,city,password_hash,email_verified_at,is_admin,is_banned,birthdate,role,is_main_admin FROM users WHERE lower(username)=? OR lower(email)=?').bind(candidate,candidate).first()}
       catch(e){found=await env.DB.prepare('SELECT id,username,display_name,email,city,password_hash,email_verified_at,is_admin,is_banned,NULL AS birthdate FROM users WHERE lower(username)=? OR lower(email)=?').bind(candidate,candidate).first()}
-      if(found&&await checkPassword(body.password||'',found.password_hash)){user=found;break}
+      if(found&&await checkPassword(loginPassword,found.password_hash)){user=found;passwordOk=true;break}
       if(found&&!user)user=found;
     }
-    if(!user||!(await checkPassword(body.password||'',user.password_hash)))return json({ok:false,error:'Login oder Passwort falsch'},401);
+    // Snapshot 55 (KI8): keine Timing-Enumeration - unbekanntes Konto
+    // kostet dieselbe PBKDF2-Zeit wie ein falsches Passwort (Dummy-
+    // Hash wie app.js), und das Passwort wird nicht doppelt geprueft.
+    if(!user)await checkPassword(loginPassword,DUMMY_PASSWORD_HASH);
+    if(!user||!passwordOk)return json({ok:false,code:'invalid_login',error:'Login oder Passwort falsch'},401);
+    // Alt-Hash nach erfolgreichem Login auf pbkdf2$ anheben.
+    if(!String(user.password_hash||'').startsWith(`pbkdf2$${PBKDF2_ITER}$`)){
+      try{await env.DB.prepare('UPDATE users SET password_hash=? WHERE id=?').bind(await hashPassword(loginPassword),user.id).run()}catch(e){}
+    }
     if(user.is_banned&&!isMainAdmin(user))return json({ok:false,code:'account_banned',error:'Dieses Konto ist gesperrt'},403); // Haupt-Admin nie gesperrt
     if(!user.email_verified_at)return json({ok:false,code:'email_not_verified',error:'Bitte bestätige zuerst deine E-Mail-Adresse. Keine Mail bekommen? Lasse dir unten eine neue Bestätigungs-E-Mail senden.'},403);
     // Altbestand (Runde 20): ohne gueltiges Geburtsdatum mit Alter 18-120
@@ -5173,7 +5224,7 @@ async function handleApiRequest(context){
         const clauses=[],binds=[];
         if(status){clauses.push('v.moderation_status=?');binds.push(status)}
         if(like){clauses.push("(lower(COALESCE(v.title,'')) LIKE ? ESCAPE '\\' OR lower(COALESCE(v.description,'')) LIKE ? ESCAPE '\\' OR lower(u.username) LIKE ? ESCAPE '\\')");binds.push(like,like,like)}
-        rows=await env.DB.prepare(`SELECT v.id,v.user_id,u.username,u.display_name,u.role,u.is_admin,
+        rows=await env.DB.prepare(`SELECT v.id,v.user_id,u.username,u.display_name,u.role,u.is_admin,u.is_main_admin,
             v.title,v.description,v.video_url,v.visibility,v.views,v.moderation_status,v.created_at,
             (SELECT COUNT(*) FROM comments c WHERE c.video_id=v.id) AS comments_count
           FROM videos v JOIN users u ON u.id=v.user_id ${clauses.length?'WHERE '+clauses.join(' AND '):''}
@@ -5182,14 +5233,14 @@ async function handleApiRequest(context){
         const clauses=[],binds=[];
         if(status){clauses.push('c.moderation_status=?');binds.push(status)}
         if(like){clauses.push("(lower(c.body) LIKE ? ESCAPE '\\' OR lower(u.username) LIKE ? ESCAPE '\\')");binds.push(like,like)}
-        rows=await env.DB.prepare(`SELECT c.id,c.video_id,c.live_session_id,c.user_id,u.username,u.display_name,u.role,u.is_admin,
+        rows=await env.DB.prepare(`SELECT c.id,c.video_id,c.live_session_id,c.user_id,u.username,u.display_name,u.role,u.is_admin,u.is_main_admin,
             c.body,c.moderation_status,c.created_at
           FROM comments c JOIN users u ON u.id=c.user_id ${clauses.length?'WHERE '+clauses.join(' AND '):''}
           ORDER BY c.created_at DESC,c.id DESC LIMIT ? OFFSET ?`).bind(...binds,limit,offset).all();
       }
       const canSeeRoles=actorRank>=roleRank('admin');
       const items=(rows.results||[]).map(x=>{
-        const {role,is_admin,...rest}=x;
+        const {role,is_admin,is_main_admin,...rest}=x; // is_main_admin nie ausgeben (nur Superadmin-Flag unten)
         return {...rest,
           ...(canSeeRoles?{owner_role:effectiveRole(x)}:{}),
           ...(actorRole==='superadmin'?{owner_is_main_admin:isMainAdmin(x)}:{})};
@@ -5202,7 +5253,7 @@ async function handleApiRequest(context){
       const type=['videos','comments'].includes(body.type)?body.type:null;
       const id=Number(body.id),action=['hide','restore','delete'].includes(body.action)?body.action:null;
       if(!type||!Number.isInteger(id)||id<1||!action)return json({ok:false,error:'Ungültige Moderationsaktion'},400);
-      const item=await env.DB.prepare(`SELECT x.id,x.user_id,u.username,u.role,u.is_admin
+      const item=await env.DB.prepare(`SELECT x.id,x.user_id,u.username,u.role,u.is_admin,u.is_main_admin
         FROM ${type} x JOIN users u ON u.id=x.user_id WHERE x.id=?`).bind(id).first();
       if(!item)return json({ok:false,error:'Inhalt nicht gefunden'},404);
       if(isMainAdmin(item)&&item.user_id!==admin.id&&action!=='restore')
@@ -5223,7 +5274,12 @@ async function handleApiRequest(context){
   }
   if(request.method==='POST'&&path==='users'){return json({ok:false,error:'Bitte /api/register verwenden'},400)}
   return json({ok:false,error:'Route nicht gefunden'},404);
- }catch(error){if(error&&error.code==='social_schema_invalid')return json({ok:false,code:'social_not_activated',error:'Social-Anmeldung ist noch nicht aktiviert. Die Datenbank muss erst vom Betreiber geprüft werden.'},503);console.error(error);return json({ok:false,error:'Interner Fehler'},500)}
+ }catch(error){
+  // Snapshot 55 (KI8): Body-Fehler ehrlich 413/400 JSON statt 500.
+  if(error&&error.code==='body_too_large')return json({ok:false,code:'body_too_large',error:'Anfrage zu groß.'},413);
+  if(error&&error.code==='invalid_json')return json({ok:false,code:'invalid_json',error:'Ungültige Anfrage.'},400);
+  if(error&&error.code==='social_schema_invalid')return json({ok:false,code:'social_not_activated',error:'Social-Anmeldung ist noch nicht aktiviert. Die Datenbank muss erst vom Betreiber geprüft werden.'},503);
+  console.error(error);return json({ok:false,code:'internal_error',error:'Interner Fehler. Bitte versuche es gleich erneut.'},500)}
 }
 
 // Robuster JSON-Error-Handler: Auch Fehler vor dem inneren try (CSRF,
@@ -5236,6 +5292,8 @@ export async function onRequest(context){
     console.error('API handler returned no Response');
     return json({ok:false,code:'internal_error',error:'Interner Fehler. Bitte versuche es gleich erneut.'},500);
   }catch(error){
+    if(error&&error.code==='body_too_large')return json({ok:false,code:'body_too_large',error:'Anfrage zu groß.'},413);
+    if(error&&error.code==='invalid_json')return json({ok:false,code:'invalid_json',error:'Ungültige Anfrage.'},400);
     if(error&&error.code==='social_schema_invalid')
       return json({ok:false,code:'social_not_activated',error:'Social-Anmeldung ist noch nicht aktiviert. Die Datenbank muss erst vom Betreiber geprüft werden.'},503);
     console.error(error);
