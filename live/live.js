@@ -1171,7 +1171,8 @@
     state.decideBusy.clear(); state.decideApproving.clear(); state.gameInvited.clear(); state.gameInvitedKey=''; state.chatSending = false; state.guestBusy = false;
     state.giftSending = false; state.gameBusy = ''; state.battleBusy = false; state.followBusy = false; // 2814-2818: alte Vorgaenge sperren den neuen Raum nicht
     state.room = room; state.afterSignal = 0; state.afterMessage = 0; state.guestRequested = false;
-    state.leaving = false; state.leaveArmAt = 0; state.likeQueue = 0; clearTimeout(state.likeTimer);
+    state.leaving = false; state.leaveArmAt = 0; state.likeQueue = 0; state.likeSince = 0; clearTimeout(state.likeTimer);
+    state.tapInFlight = 0; state.polling = false; state.pollGen = (state.pollGen || 0) + 1; // 2913/2914 alte Vorgaenge blockieren neuen Raum nicht
     state.battleRooms = []; state.battleRoomsAt = 0; state.gameSig = ''; state.catalogSig = '';
     state.prevBoard = null; state.prevBoardType = ''; state.ludoRollLockUntil = 0; clearTimeout(state.ludoRollLockTimer); state.ludoRollLockTimer = null; state.kniffelKept = [false,false,false,false,false]; state.mauWishCard = null; state.prevMau = null; state.dominoPick = null; state.prevDomino = null; state.prevMemory = null; state.prevQuiz = null; state.quizAnswered = null; els.giftMessage.textContent = ''; state.giftArm = {name:'',at:0}; clearTimeout(state.giftArmTimer);
     state.likesShown = 0; state.pollFails = 0; state.hostHeartHint = false;
@@ -1322,6 +1323,7 @@
   async function pollRoom(){
     const roomId = state.room?.id;
     if(!roomId || state.polling || state.leaving) return; state.polling = true;
+    const pollGen = state.pollGen || 0; // 2914 alter Poll gibt neuen Raum nicht frei/blockiert ihn nicht
     try{
       const q = new URLSearchParams({room_id:roomId,after_signal:state.afterSignal,after_message:state.afterMessage});
       const data = await api('/live/room?' + q);
@@ -1363,7 +1365,7 @@
           leaveRoom(false,true);
         }
       }
-    }finally{ state.polling = false; }
+    }finally{ if((state.pollGen || 0) === pollGen) state.polling = false; }
   }
   function updateRoom(room){
     if(room?.status === 'ended' && state.room && !state.leaving){
@@ -1446,10 +1448,11 @@
       state.guestRequested = false; closeAllPeers(); stopMedia(); renderTiles();
       toast('Du bist kein Gast mehr in diesem Live. Kamera und Mikrofon sind aus.');
     }else if(!beforePublishing && isPublisher()
-             && !(sameRoomId(state.guestWaitCancelledFor,room.id) && !state.guestRequested))
+             && !(sameRoomId(state.guestWaitCancelledFor,room.id) && !state.guestRequested)){
       // Snapshot 70 (KI2, 2412): Nach abgebrochenem Warten kein
       // Auto-Kamerastart bei spaeter Freigabe (siehe oben).
-      enableMedia().then(()=>{ closeAllPeers(); syncPeers(); renderTiles(); }).catch(e=>{ if(state.room) toast(e.message); });
+      const mediaRoomId = room.id; enableMedia().then(()=>{ if(sameRoomId(state.room?.id,mediaRoomId)){ closeAllPeers(); syncPeers(); renderTiles(); } }).catch(e=>{ if(sameRoomId(state.room?.id,mediaRoomId)) toast(e.message); }); // 2919
+    }
   }
 
   function hostPerson(){ return players().find(p => p.role === 'host') || null; }
@@ -1866,8 +1869,11 @@
         toast('Warten hier gestoppt, aber der Server hat das Abbrechen nicht bestätigt. '
           + 'Die Anfrage kann dort noch offen sein – deine Kamera bleibt aus.');
       }finally{
-        state.guestBusy = false; setBusy(els.guestBtn,false); setBusy(els.guestRequestBtn,false);
-        if(sameRoomId(state.room?.id,cancelRoomId)) updateRoom(state.room);
+        // 2919: Abbruch aus altem Live entsperrt keinen Gast-Vorgang im neuen.
+        if(!state.room || sameRoomId(state.room.id,cancelRoomId)){
+          state.guestBusy = false; setBusy(els.guestBtn,false); setBusy(els.guestRequestBtn,false);
+          if(state.room) updateRoom(state.room);
+        }
       }
       return;
     }
@@ -1951,6 +1957,7 @@
       toast(mediaError ? 'Der Host hat dich als Gast angenommen – ohne Kamera kannst du mitspielen.'
         : (state.mediaNotice || 'Der Host hat dich als Gast angenommen.'));
     }catch(e){
+      if(!sameRoomId(state.room?.id,roomId)) return; // 2919 alter Fehler loescht keine neue Anfrage
       if(e.code === 'guest_slots_full'){ state.guestRequested = false; toast('Alle 19 Gästeplätze sind belegt.'); }
       else if(e.status === 403 || e.code === 'guest_not_approved'){ /* noch nicht freigegeben: still weiter warten, Kamera bleibt aus */ }
       else if(e.code === 'network'){ /* Netzfehler: weiter warten, naechster Versuch kommt */ }
@@ -2056,6 +2063,7 @@
         els.likeCount.textContent = '♥ ' + state.likesShown.toLocaleString('de-DE');
         els.hostHearts.textContent = els.likeCount.textContent;
       }catch(e){
+        if(!sameRoomId(state.room?.id,roomId)) return; // 2915 kein Fehler-Toast im neuen Live
         if(Date.now() - state.likeErrorAt > 10000){
           state.likeErrorAt = Date.now();
           toast('Herzen konnten gerade nicht gezählt werden. Verbindung prüfen.');
@@ -2158,14 +2166,17 @@
     }
     const key = pending?.key
       || 'live-' + Date.now() + '-' + Math.random().toString(36).slice(2,10);
-    state.giftPending[pendingKey] = {key,sig:fieldsSig};
+    const pendingObj = {key,sig:fieldsSig}; state.giftPending[pendingKey] = pendingObj; // 2911 Identitaet merken
     state.giftSending = true;
     $$('[data-gift],[data-strip-gift]').forEach(b=>b.disabled = true);
     let sent = false;
     try{
       const data = await api('/live/gifts/send',{method:'POST',
         body:{...effectFields,room_id:giftRoomId,gift_name:name,idempotency_key:key}}); // 2719 feste Felder gewinnen
-      delete state.giftPending[pendingKey];
+      // 2911: Nur eigenen Vorgang loeschen – bei Rejoin ins selbe Live
+      // kann ein zweites Senden denselben Key nutzen; dessen unsicherer
+      // Ausgang braucht den Key weiter gegen Doppelabbuchung (Wallet).
+      if(state.giftPending[pendingKey] === pendingObj) delete state.giftPending[pendingKey];
       sent = data;
       // Raumwechsel waehrend des Sendens: Buchung ist echt (Toast),
       // aber Effekt/Sheet/Message duerfen nicht im neuen Raum landen.
@@ -2195,7 +2206,7 @@
       const unsure = e.code === 'network' || e.code === 'gift_in_progress'
         || e.code === 'idempotency_conflict'
         || ![400,401,402,403,404,422].includes(Number(e.status));
-      if(!unsure) delete state.giftPending[pendingKey];
+      if(!unsure && state.giftPending[pendingKey] === pendingObj) delete state.giftPending[pendingKey]; // 2911
       const msg = (e.code === 'network' || (unsure && e.code !== 'gift_in_progress'))
         ? 'Nicht sicher, ob das Geschenk angekommen ist. Tippe dasselbe Geschenk mit denselben Angaben erneut – es wird nicht doppelt abgebucht.'
         : e.code === 'gift_in_progress'
@@ -2943,7 +2954,7 @@
         if(data.game && sameRoomId(state.room?.id,roomId)){ state.room.game = data.game; renderGame(); }
         return data;
       }catch(e){ if(sameRoomId(state.room?.id,roomId)) toast(e.message); } // Snapshot 70 (2416): kein fremder Toast im neuen Live
-      finally{ state.tapInFlight--; }
+      finally{ state.tapInFlight = Math.max(0,state.tapInFlight - 1); } // 2913 Reset in enterRoom darf nicht negativ werden
     }
     // Snapshot 69 (Hats): Mensch-Wuerfeln erst nach Zugende -
     // auch ein direkt ausgeloester Klick waehrend der Animation
@@ -3021,9 +3032,10 @@
      Rot/Gelb, Tic-Tac-Toe Pink/Blau. */
   const PLAYER_PALETTE = [['#ef4444','Rot'],['#3b82f6','Blau'],['#22c55e','Grün'],['#eab308','Gelb'],['#a855f7','Lila'],['#f97316','Orange']];
   function playerColor(game,pi){
-    if(game?.type === 'vier-gewinnt') return [PLAYER_PALETTE[0],PLAYER_PALETTE[3]][pi % 2];
-    if(game?.type === 'tic-tac-toe') return [['#f472b6','Pink'],['#38bdf8','Blau']][pi % 2];
-    return PLAYER_PALETTE[pi % PLAYER_PALETTE.length];
+    const i = ((Number(pi) || 0) % 6 + 6) % 6; // 2918 negativer Index (nicht gefunden) darf nicht abstuerzen
+    if(game?.type === 'vier-gewinnt') return [PLAYER_PALETTE[0],PLAYER_PALETTE[3]][i % 2];
+    if(game?.type === 'tic-tac-toe') return [['#f472b6','Pink'],['#38bdf8','Blau']][i % 2];
+    return PLAYER_PALETTE[i];
   }
   function dieHtml(value,extraClass = '',color = null){
     const raw = Number(value);
@@ -4678,7 +4690,8 @@
     const savedScroll = gamePanel ? gamePanel.scrollTop : 0;
     const focusKey = document.activeElement && els.activeGame.contains(document.activeElement)
       ? [...document.activeElement.attributes].find(a=>a.name.startsWith('data-')) : null;
-    const focusSel = focusKey ? `[${focusKey.name}="${CSS.escape(focusKey.value)}"]` : '';
+    const focusSel = focusKey && typeof CSS !== 'undefined' && CSS.escape
+      ? `[${focusKey.name}="${CSS.escape(focusKey.value)}"]` : ''; // 2918 alte WebViews ohne CSS.escape
     els.activeGame.innerHTML = `
       <h3>${esc(LIVE_GAME_TITLES[game.type] || 'Spiel')}</h3>
       <p class="game-message">${esc(game.message || (game.status === 'lobby' ? 'Warte auf Mitspieler. Nur Host und Gäste spielen.' : 'Spiel läuft.'))}</p>
@@ -5008,8 +5021,9 @@
   }
   function sendHearts(){
     if(!state.room) return;
+    const heartsRoomId = state.room.id; // 2915 Herzen nicht ins naechste Live fliegen lassen
     const r = els.stage.getBoundingClientRect();
-    for(let i=0;i<5;i++) setTimeout(()=>flyHeart(r.width - 50 - Math.random()*60, r.height - 70 - Math.random()*50), i*110);
+    for(let i=0;i<5;i++) setTimeout(()=>{ if(sameRoomId(state.room?.id,heartsRoomId)) flyHeart(r.width - 50 - Math.random()*60, r.height - 70 - Math.random()*50); }, i*110);
     queueLike();
   }
   function goFeature(feature){
@@ -5282,6 +5296,13 @@
     // (kein pointerdown/Fokuswechsel) – YouTube stoppt, Lobby nicht.
     document.addEventListener('keydown',()=>{ if(state.room) stopYoutubeInShell(); },true);
     document.addEventListener('wheel',()=>{ if(state.room) stopYoutubeInShell(); },{capture:true,passive:true});
+    // 2917: Auch Maus-/Touch-Bewegung im laufenden Live ist Zuschauen
+    // (gedrosselt, kein postMessage-Spam), Lobby stoppt weiterhin nichts.
+    let ytMoveAt = 0;
+    const ytMove = () => { const now = Date.now();
+      if(state.room && now - ytMoveAt > 2000){ ytMoveAt = now; stopYoutubeInShell(); } };
+    document.addEventListener('mousemove',ytMove,{capture:true,passive:true});
+    document.addEventListener('touchmove',ytMove,{capture:true,passive:true});
     document.addEventListener('keydown',e => {
       if(e.key !== 'Escape') return;
       if(!els.toolsMenu.hidden){ setTools(false); els.toolsBtn.focus(); return; }
@@ -5314,6 +5335,7 @@
     $$('[data-layout-btn]').forEach(b=>b.onclick=()=>setLayout(b.dataset.layoutBtn));
     $('#arrangeBtn').onclick = () => setArrangeMode(!state.arrangeMode);
     els.stage.addEventListener('pointerdown',e=>{
+      if(e.button != null && e.button !== 0) return; // 2920 Rechts-/Mittelklick = keine Herzen/kein Tausch
       if(state.arrangeMode){
         const tile = e.target.closest('.video-tile');
         if(tile && !e.target.closest('button,input,select,a,.live-chat-overlay,.stage-top')) arrangeTap(tile);
@@ -5336,16 +5358,18 @@
       const clientMsgId = pending && sameRoomId(pending.roomId,roomId) && pending.text === text
         ? pending.key
         : 'chat-' + Date.now() + '-' + Math.random().toString(36).slice(2,10);
-      state.chatPending = {roomId,text,key:clientMsgId};
+      const chatPendingObj = {roomId,text,key:clientMsgId};
+      state.chatPending = chatPendingObj; // 2912 Identitaet merken
       els.chatInput.value = ''; syncSendBtn(); setBusy(sendBtn,true);
       emojiPicker.hidden = true; emojiBtn.setAttribute('aria-expanded','false'); syncBackStack();
       try{
         const data = await api('/live/chat',{method:'POST',body:{room_id:roomId,body:text,client_msg_id:clientMsgId}});
-        state.chatPending = null;
-        if(data.duplicate) toast('Nachricht war schon gesendet.');
-        pollRoom();
+        if(state.chatPending === chatPendingObj) state.chatPending = null; // 2912 neuer Vorgang bleibt
+        if(data.duplicate && sameRoomId(state.room?.id,roomId)) toast('Nachricht war schon gesendet.');
+        if(sameRoomId(state.room?.id,roomId)) pollRoom();
       }catch(err){
-        if(err.code !== 'network') state.chatPending = null;
+        if(err.code !== 'network' && state.chatPending === chatPendingObj) state.chatPending = null; // 2912
+        if(!sameRoomId(state.room?.id,roomId)) return;
         toast(err.code === 'network'
           ? 'Nicht sicher, ob die Nachricht angekommen ist. Sie steht wieder im Feld – sende sie erneut.'
           : err.message);

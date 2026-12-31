@@ -854,7 +854,7 @@
     '.ff-picker{display:block;max-width:100%}',
     /* Nur kleine Symbole in einer wischbaren Leiste, keine Namen/Texte
        darunter (Name nur in aria-label/title), aktiver Filter mit Ring. */
-    '.ff-row{display:flex;gap:2px;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;padding:7px 6px 5px;scroll-snap-type:x proximity;scrollbar-width:none;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;background:linear-gradient(135deg,rgba(255,46,136,.10),rgba(124,58,237,.10) 55%,rgba(0,207,255,.10));border:1px solid rgba(255,255,255,.14);border-radius:18px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);mask-image:linear-gradient(90deg,transparent,#000 14px,#000 calc(100% - 14px),transparent);-webkit-mask-image:linear-gradient(90deg,transparent,#000 14px,#000 calc(100% - 14px),transparent)}',
+    '.ff-row{position:relative;display:flex;gap:2px;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;padding:7px 6px 5px;scroll-snap-type:x proximity;scrollbar-width:none;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;background:linear-gradient(135deg,rgba(255,46,136,.10),rgba(124,58,237,.10) 55%,rgba(0,207,255,.10));border:1px solid rgba(255,255,255,.14);border-radius:18px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);mask-image:linear-gradient(90deg,transparent,#000 14px,#000 calc(100% - 14px),transparent);-webkit-mask-image:linear-gradient(90deg,transparent,#000 14px,#000 calc(100% - 14px),transparent)}',
     '.ff-row::-webkit-scrollbar{display:none}',
     '.ff-btn{flex:0 0 48px;width:48px;border:0;background:transparent;color:#fff;display:flex;flex-direction:column;align-items:center;gap:2px;cursor:pointer;padding:0;scroll-snap-align:start;-webkit-tap-highlight-color:transparent}',
     '.ff-ico{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;border:2px solid rgba(255,255,255,.22);background:radial-gradient(circle at 35% 28%,rgba(255,255,255,.20),rgba(10,9,28,.66) 74%);box-shadow:inset 0 1px 0 rgba(255,255,255,.18);transition:transform .15s ease,border-color .15s ease,box-shadow .15s ease;overflow:hidden}',
@@ -1142,9 +1142,13 @@
         } catch (e) { detectorVideoOnly = true; src = v; sw = v.videoWidth; sh = v.videoHeight; }
       }
       detecting = true;
+      var detectFilter = filterId, detectVideo = v; // 2916 Stand merken
       detector.detect(src).then(function (faces) {
         detecting = false;
-        if (destroyed || manual) return;
+        // 2916: Filter aus/gewechselt oder Kamera gewechselt waehrend
+        // der Erkennung -> altes Gesicht darf Tracker nicht fuettern.
+        if (destroyed || manual || filterId === 'none' ||
+            filterId !== detectFilter || videoEl() !== detectVideo) return;
         if (faces && faces.length) {
           var prevBox = trackingRecent() ? tracker.sample(Date.now(), null)
             : fallbackBox(pos, v.videoWidth, v.videoHeight);
@@ -1153,6 +1157,7 @@
         }
         if (status() !== statusText) refreshPickers();
       }).catch(function () {
+        if (destroyed || filterId !== detectFilter) { detecting = false; return; } // 2916
         /* Verkleinertes Bild abgelehnt -> einmal aufs volle Video
            zurueck, erst danach eigene lokale Erkennung. */
         if (src !== v && !detectorVideoOnly) { detecting = false; detectorVideoOnly = true; return; }
