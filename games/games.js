@@ -1,3 +1,16 @@
+// Snapshot 85 (KI3, Aufgaben 3921-3930): alle 8 Spiele erneut
+// komplett durchgespielt + repariert. Mensch-Mitte neues
+// eigenes App-Logo: Flammen-F als SVG (kein Emoji) mit
+// Schriftzug, Farbseiten Rot links/Blau oben/Gruen rechts/
+// Gelb unten passend Haeuser/Zielreihen, Vorschau gleich.
+// Vorlesen lief nach Home/Live in der Shell weiter (Geist-
+// Stimme) - go() stoppt es + Knopf zurueck. Wuerfel-Animation
+// hing nach Sendefehler (rolling-Klasse blieb, Morph behaelt
+// sie, naechster Wurf ohne Animation) - Neustart-Helfer
+// Mensch+Kniffel. Einladungs-Hash bei offenem Detail landete
+// unsichtbar unter dem Detail - Detail zu, Hash bleibt.
+// Mensch-Huepf-Intervall lief beim Raumwechsel auf dem per
+// Morph wiederverwendeten Knoten weiter - Timer geraeumt.
 // Snapshot 84 (KI3, Aufgaben 3821-3830): alle 8 Spiele erneut
 // komplett durchgespielt + repariert. Raum-/Detail-Teilen war
 // nicht gesperrt: Doppel-Tipp startete ein zweites Teilen, das
@@ -290,14 +303,14 @@
     domino: 'Jeder bekommt Domino-Steine auf die Hand (zu zweit je 7, zu dritt/viert je 5; nur du siehst deine), der Rest liegt verdeckt als Ziehstapel auf dem Tisch. Wer den höchsten Pasch hat, beginnt und legt ihn als ersten Stein. Reihum legst du einen Stein an die Kette in der Mitte: Die Punkte an deinem Stein müssen zu einem der beiden offenen Enden links oder rechts passen – leuchtende Steine in deiner Hand passen gerade, Stein antippen und dann das leuchtende Ende links oder rechts antippen. Ein Pasch (beide Hälften gleich, z. B. 6–6) liegt quer in der Kette. Passt kein Stein, ziehst du einen Stein nach dem anderen vom verdeckten Stapel, bis einer passt oder der Stapel leer ist – dann heißt es passen. Wer zuerst alle Steine los ist, gewinnt; geht nichts mehr, gewinnt, wer die wenigsten Punkte auf der Hand hat.',
     memory: '24 Karten (12 Paare) liegen verdeckt im Raster auf dem Tisch. Wer dran ist, deckt zwei Karten auf: Tippe eine verdeckte Karte an, sie dreht sich um, dann eine zweite. Zeigen beide dasselbe Motiv, ist es ein Paar – die Karten bleiben offen liegen, du bekommst 10 Punkte und darfst gleich nochmal zwei Karten aufdecken. Passen sie nicht zusammen, drehen sie sich wieder um und der oder die Nächste ist dran – merk dir, wo welche Motive lagen! Sind alle Paare gefunden, gewinnt, wer die meisten Paare hat.',
     quiz: 'Alle beantworten dieselbe Frage gleichzeitig: Du siehst eine Frage mit 4 Antworten (A, B, C, D) und einen Timer. Tippe die Antwort an, die du für richtig hältst, bevor die Zeit abläuft – deine Wahl steht dann fest und kann nicht mehr geändert werden. Richtig gibt Punkte, schnell richtig gibt noch mehr Punkte, falsch oder keine Antwort gibt keine Punkte. Nach jeder Frage zeigt die Auflösung die richtige Antwort und wer was gewählt hat, dann kommt die nächste Frage. Wer nach allen Fragen die meisten Punkte hat, gewinnt.',
-    ludo: 'Würfeln und Figuren ziehen: Mit einer 6 kommt eine Figur aus dem Haus aufs farbige Einstiegsfeld, dann geht es im Kreis über die 40 Felder des Kreuzbretts. Wer auf ein Feld mit einer fremden Figur zieht, schlägt sie zurück in ihr Haus (auch auf den farbigen Einstiegsfeldern kann man geschlagen werden). Nach einer vollen Runde biegt die Figur in ihre farbige Zielreihe zur Mitte ab. Wer zuerst alle 4 Figuren im Ziel hat, gewinnt. Nur bei einer 6 darf man nochmal würfeln.'
+    ludo: 'Würfeln und Figuren ziehen: Mit einer 6 kommt eine Figur aus dem Haus aufs farbige Einstiegsfeld, dann geht es im Kreis über die 40 Felder des Kreuzbretts. Wer auf ein Feld mit einer fremden Figur zieht, packt sie und wirft sie zurück in ihr Haus. Auf jeder Seite gibt es einen Safe-Punkt (Schild): Dort und auf den farbigen Startfeldern wird man nicht geworfen. Mehrere eigene Figuren dürfen zusammen auf dem eigenen Farb-Start stehen. Nach einer vollen Runde biegt die Figur in ihre farbige Zielreihe zur Mitte ab. Wer zuerst alle 4 Figuren im Ziel hat, gewinnt. Nur bei einer 6 darf man nochmal würfeln.'
   };
 
   // Snapshot 64 (1831-1840): Kurzregel je Spiel fuer die
   // Start-Karten (erste Spiele klar zeigen/erklaeren); die
   // ausfuehrliche Regel bleibt in RULES + Detail-Ansicht.
   var SHORT = {
-    ludo: 'Würfeln, mit 6 raus, Figuren ins Ziel bringen – Fremde schlagen erlaubt.',
+    ludo: 'Würfeln, mit 6 raus, Figuren ins Ziel bringen – Fremde packen und ins Haus werfen, Safe-Punkte schützen.',
     'vier-gewinnt': 'Stein in eine Spalte werfen – 4 in einer Reihe gewinnt.',
     'tic-tac-toe': 'X oder O setzen – 3 in einer Reihe gewinnt.',
     kniffel: '5 Würfel, 3 Würfe, Punkte in 13 Kategorien eintragen.',
@@ -344,10 +357,34 @@
   // in Spielerfarbe (--pawn).
   function pawnHtml(colorIdx) {
     var c = PLAYER_COLORS[((colorIdx % 4) + 4) % 4];
-    return '<span class="pawn3d" style="--pawn:' + c + '" aria-hidden="true">' +
-      '<span class="pawn-shadow"></span><span class="pawn-base"></span>' +
-      '<span class="pawn-body"></span><span class="pawn-collar"></span>' +
+    return '<span class="pawn3d person85" style="--pawn:' + c + '" aria-hidden="true">' +
+      '<span class="pawn-shadow"></span><span class="pawn-leg pawn-leg-l"></span>' +
+      '<span class="pawn-leg pawn-leg-r"></span><span class="pawn-base"></span>' +
+      '<span class="pawn-body"></span><span class="pawn-arm pawn-arm-l"></span>' +
+      '<span class="pawn-arm pawn-arm-r"></span><span class="pawn-collar"></span>' +
       '<span class="pawn-head"></span></span>';
+  }
+  // Snapshot 85 (Hats): neues besseres App-Logo fuer die
+  // Mensch-Mitte - eigene Flamme mit F darin, als SVG gebaut
+  // (kein Emoji, keine fremden Assets): Flamme in Flivanto-
+  // Verlauf Gelb->Pink->Lila, weisses F als Negativform,
+  // kleiner Funke. suffix macht die Gradient-ID je Einsatz
+  // eindeutig (Brett + Vorschau stehen gleichzeitig im DOM).
+  function flivantoFlameLogo85(suffix) {
+    var gid = 'flivantoFlame85-' + suffix;
+    return '<svg class="flivanto-logo85" viewBox="0 0 64 64" ' +
+      'aria-hidden="true" focusable="false">' +
+      '<defs><linearGradient id="' + gid + '" x1="0" y1="1" x2="1" y2="0">' +
+      '<stop offset="0" stop-color="#ffb300"/>' +
+      '<stop offset=".55" stop-color="#ff2e55"/>' +
+      '<stop offset="1" stop-color="#7b2bff"/></linearGradient></defs>' +
+      '<path fill="url(#' + gid + ')" d="M33.5 2.5c1.2 7.5 4.6 11.8 8.6 16.2' +
+      'C47 24.2 51 29.4 51 37a18.5 18.5 0 1 1-37 0c0-6.8 3.4-11.6 7.2-16.4' +
+      '2.3-2.9 4.6-5.9 6.1-9.6.7 3.8 2.3 6.7 5 8.9-.4-5.7.1-11.7 1.2-17.4Z"/>' +
+      '<path fill="#fff" d="M25.5 23h17l-2.1 6.2h-7.7v4.6h8.3l-2 6h-6.3v12.4' +
+      'h-7.2Z"/>' +
+      '<circle cx="50.5" cy="12.5" r="3.1" fill="#ffb300"/>' +
+      '<circle cx="13.5" cy="18" r="2.2" fill="#ff2e88"/></svg>';
   }
   // 40 Lauf-Felder im Uhrzeigersinn. Einstiegsfelder:
   // Rot [0,4], Blau [6,0], Grün [10,6], Gelb [4,10] (Index 0/10/20/30).
@@ -385,10 +422,10 @@
       html += '<span class="pv-ludo-house house-' + pi + '" style="background:' +
         PLAYER_COLORS[pi] + '33;border-color:' + PLAYER_COLORS[pi] + '"></span>';
     LUDO_TRACK.forEach(function (xy, i) {
-      var pct = ludoPct(xy), start = i % 10 === 0;
-      html += '<span class="pv-ludo-field' + (start ? ' start' : '') + '" style="left:' +
+      var pct = ludoPct(xy), start = i % 10 === 0, safe = i % 10 === 5;
+      html += '<span class="pv-ludo-field' + (start ? ' start' : '') + (safe ? ' safe85' : '') + '" style="left:' +
         pct[0] + '%;top:' + pct[1] + '%' +
-        (start ? ';background:' + PLAYER_COLORS[i / 10] : '') + '"></span>';
+        (start ? ';background:' + PLAYER_COLORS[i / 10] : '') + '">' + (safe ? '🛡' : '') + '</span>';
     });
     LUDO_HOME.forEach(function (row, pi2) {
       row.forEach(function (xy) {
@@ -402,7 +439,8 @@
       html += '<span class="pv-ludo-token" style="left:' + hp[0] + '%;top:' + hp[1] +
         '%">' + pawnHtml(pj) + '</span>';
     }
-    return html + '<span class="pv-ludo-center"><span class="pv-ludo-logo">🔥</span></span></div>' +
+    return html + '<span class="pv-ludo-center"><span class="pv-ludo-logo">' +
+      flivantoFlameLogo85('pv') + '</span></span></div>' +
       '<p class="pv-cap">Das echte Brett: 4 Häuser in den Ecken, Kreuz-Laufstrecke mit 40 Feldern, ' +
       'farbige Einstiegsfelder und Zielreihen zur Mitte. Mit einer 6 kommt eine Figur raus.</p>';
   }
@@ -2554,7 +2592,7 @@
   // angefasst. Gleiches HTML = gar kein DOM-Zugriff. Laufende
   // Animationen (rollender Wuerfel, huepfende Figur) bleiben.
   var morphCache = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
-  var MORPH_KEEP_CLASS = ['rolling', 'hopping', 'dragging', 'captured', 'entering', 'hop', 'cheer', 'tumble', 'just-played', 'just-drawn', 'mau-pulse', 'mau-shout', 'just-placed', 'domino-pulse', 'domino-shout', 'just-matched', 'mem-pulse', 'mem-shout', 'quiz-pulse'];
+  var MORPH_KEEP_CLASS = ['rolling', 'hopping', 'dragging', 'captured', 'grabbing85', 'entering', 'hop', 'cheer', 'tumble', 'just-played', 'just-drawn', 'mau-pulse', 'mau-shout', 'just-placed', 'domino-pulse', 'domino-shout', 'just-matched', 'mem-pulse', 'mem-shout', 'quiz-pulse'];
   function morphKey(node) {
     if (!node || node.nodeType !== 1) return null;
     var d = node.dataset || {};
@@ -2730,6 +2768,16 @@
   window.FLIVANTO_GAMES_ROOM = { norm: norm, matchesQuery: matchesQuery, filterGames: filterGames };
 
   function go(msg, path) {
+    // Snapshot 85: Vorlesen stoppen, bevor es nach Home/Live
+    // geht - in der Shell bleibt dieses Iframe leben, die
+    // Stimme las sonst dort weiter (Geist-Stimme) und der
+    // Knopf zeigte weiter "stoppen". stopSpeak ist unten
+    // deklariert (Hoisting), speaking dann schon gesetzt.
+    if (typeof stopSpeak === 'function') stopSpeak();
+    var speakBtn85 = document.getElementById &&
+      document.getElementById('detailSpeak');
+    if (speakBtn85 && /stoppen/.test(speakBtn85.textContent || ''))
+      speakBtn85.textContent = '🔊 Regeln vorlesen';
     if (parent !== window) parent.postMessage(msg, location.origin);
     else location.href = path;
   }
@@ -3754,9 +3802,25 @@
   // Snapshot 84: Raum-Teilen eigenes Busy (Doppel-Tipp s. o.).
   var roomShareBusy84 = false;
   function showInvite84(code) {
+    // Snapshot 85: Offenes Detail schliessen - Code/Meldung
+    // stehen im Raum-Formular weit darunter und waren sonst
+    // unsichtbar, die Einladung wirkte wie nichts passiert.
+    // closeDetail loescht den Hash, Einladungs-Hash danach
+    // wieder setzen (Link bleibt gueltig/teilbar).
+    if (typeof currentDetail !== 'undefined' && currentDetail &&
+        typeof closeDetail === 'function') {
+      closeDetail(false);
+      try {
+        history.replaceState(history.state || null, '',
+          location.href.split('#')[0] + '#raum=' + code);
+      } catch (e85) {}
+    }
     $('roomCode').value = code;
     roomMsg('Einladung zu Raum ' + code +
       ': Zuschauer-Häkchen prüfen, dann „Per Code beitreten“ tippen.');
+    var panel85 = $('roomPanel');
+    if (panel85 && panel85.scrollIntoView)
+      panel85.scrollIntoView({ block: 'start' });
   }
   // Gemerkte Einladung nur zeigen, wenn kein Raum offen ist
   // und nicht gerade gesendet wird (Busy zeigt sie danach).
@@ -3934,6 +3998,13 @@
   // (Animation Raum A) sperrte Wuerfeln in Raum B, Fokus-/
   // Konfetti-/Zieh-Reste wanderten mit.
   function stopRoomTimers79() {
+    // Snapshot 85: Figuren-Animationen des alten Raums stoppen.
+    if (typeof ludoAnimTimers85 !== 'undefined' && ludoAnimTimers85) {
+      ludoAnimTimers85.forEach(function (t85) {
+        clearInterval(t85); clearTimeout(t85);
+      });
+      ludoAnimTimers85 = [];
+    }
     if (typeof ludoRollLockTimer !== 'undefined' && ludoRollLockTimer) {
       clearTimeout(ludoRollLockTimer); ludoRollLockTimer = null;
     }
@@ -3979,6 +4050,18 @@
         if (b.style) { b.style.transform = ''; b.style.zIndex = ''; }
       });
       document.querySelectorAll('.ludo-token').forEach(function (tok) {
+        // Snapshot 85: Animations-Klassen des alten Raums weg.
+        if (tok.classList) {
+          tok.classList.remove('hopping');
+          tok.classList.remove('entering');
+          tok.classList.remove('captured');
+        }
+        var pawn85 = tok.querySelector && tok.querySelector('.pawn3d');
+        if (pawn85 && pawn85.classList) {
+          pawn85.classList.remove('hop');
+          pawn85.classList.remove('tumble');
+          pawn85.classList.remove('cheer');
+        }
         tok._dragged58 = false;
         // Snapshot 80: Zieh-Anker am Knoten mit raeumen (lag in
         // der Closure, s. Verdrahtung) - sonst Geist-Zug, wenn
@@ -4342,6 +4425,11 @@
   // rollt noch - der Wuerfel-Knopf/Wuerfel bleibt so lange
   // gesperrt und wird erst nach der Animation freigegeben.
   var ludoRollLockUntil = 0, ludoRollLockTimer = null;
+  // Snapshot 85: Huepf-/Flug-/Jubel-Timer der Figuren, damit
+  // Verlassen/Raumwechsel sie raeumen kann (Knoten wird per
+  // Morph fuer die Figur des neuen Raums wiederverwendet,
+  // altes Intervall setzte sonst left/top auf alte Schritte).
+  var ludoAnimTimers85 = [];
   function ludoTurnAnimMs(st, diceHist) {
     if (!st || !st.tokens || reducedMotion()) return 0;
     var ms = diceHist && diceHist.justRolledSeat ? 950 : 0;
@@ -4485,6 +4573,22 @@
   var DICE_PIPS = { 1: '⚀', 2: '⚁', 3: '⚂', 4: '⚃', 5: '⚄', 6: '⚅' };
   // Snapshot 58: Wuerfel in Spielerfarbe (Rot/Blau/Gruen/Gelb).
   // colorIdx = Spieler-Index; Gelb bekommt dunkle Augen (Kontrast).
+  // Snapshot 85: Wuerfel-Animation echt neu starten + immer
+  // wieder entfernen. Vorher setzten Tipp-Wurf (Mensch/
+  // Kniffel) 'rolling' ohne Entfernen; bei Sendefehler blieb
+  // die Klasse stehen (Morph behaelt sie), und der naechste
+  // Wurf startete keine Animation mehr, weil classList.add
+  // auf einer vorhandenen Klasse nichts neu startet. Auch
+  // das Ergebnis rollt jetzt sichtbar neu statt Rest-Klasse.
+  function restartRolling85(el) {
+    if (!el || !el.classList) return;
+    el.classList.remove('rolling');
+    void el.offsetWidth; // Reflow: Animation wirklich neu
+    el.classList.add('rolling');
+    setTimeout(function () {
+      if (el.classList) el.classList.remove('rolling');
+    }, 950);
+  }
   function dice3d(value, rolling, canRoll, colorIdx, opts) {
     opts = opts || {};
     var known = value >= 1 && value <= 6;
@@ -4539,11 +4643,12 @@
     // 40 Lauf-Felder, Einstiegsfelder farbig mit Richtungs-Pfeil.
     LUDO_TRACK.forEach(function (xy, i) {
       var pct = ludoPct(xy), startPi = i % 10 === 0 ? i / 10 : -1;
-      html += '<span class="ludo-field track' + (startPi >= 0 ? ' start' : '') +
+      var safe85 = i % 10 === 5;
+      html += '<span class="ludo-field track' + (startPi >= 0 ? ' start' : '') + (safe85 ? ' safe85' : '') +
         '" style="left:' + pct[0] + '%;top:' + pct[1] + '%' +
         (startPi >= 0 ? ';background:' + PLAYER_COLORS[startPi] : '') + '"' +
-        (startPi >= 0 ? ' title="Einstiegsfeld ' + LUDO_COLOR_NAMES[startPi] + '"' : '') +
-        ' aria-hidden="true">' + (startPi >= 0 ? arrows[startPi] : '') + '</span>';
+        (startPi >= 0 ? ' title="Startfeld ' + LUDO_COLOR_NAMES[startPi] + ' – nicht werfbar, mehrere eigene Figuren dürfen hier stehen"' : safe85 ? ' title="Safe-Punkt – hier wird man nicht geworfen"' : '') +
+        ' aria-hidden="true">' + (startPi >= 0 ? arrows[startPi] : safe85 ? '🛡' : '') + '</span>';
     });
     // 4 Zielreihen (je 4 Felder) von den Seiten zur Mitte.
     LUDO_HOME.forEach(function (row, pi2) {
@@ -4554,13 +4659,13 @@
           (hi === 3 ? '★' : '') + '</span>';
       });
     });
-    // Snapshot 69 (Hats): Mitte = Flivanto-Logo (🔥 + Schriftzug
-    // wie in der App), Farbseiten zeigen zu den Zielreihen/
-    // Haeusern: Rot links/Westen, Blau oben/Norden, Gruen
-    // rechts/Osten, Gelb unten/Sueden (CSS conic, s. games.css).
+    // Snapshot 85 (Hats): Mitte = neues eigenes App-Logo
+    // (Flammen-F als SVG + Schriftzug), Farbseiten zeigen zu
+    // den Zielreihen/Haeusern: Rot links/Westen, Blau oben/
+    // Norden, Gruen rechts/Osten, Gelb unten/Sueden (CSS).
     html += '<span class="ludo-center" aria-hidden="true">' +
       '<span class="ludo-center-badge">' +
-      '<span class="ludo-center-flame">🔥</span>' +
+      flivantoFlameLogo85('board') +
       '<span class="ludo-center-name">Fli<b>vanto</b></span>' +
       '</span></span>';
     // Weg-Vorschau + Zielfelder der bewegbaren Figuren.
@@ -5802,10 +5907,8 @@
     // Wuerfel-Animation bei neuem echten Server-Wurf (Snapshot
     // 69: auch erster Wurf im Raum; Sperre s. oben, 950 ms).
     if (kniffelJustRolled69)
-      box.querySelectorAll('.kniffel-die-btn:not(.held) .dice3d').forEach(function (d) {
-        d.classList.add('rolling');
-        setTimeout(function () { d.classList.remove('rolling'); }, 950);
-      });
+      box.querySelectorAll('.kniffel-die-btn:not(.held) .dice3d')
+        .forEach(restartRolling85);
     wireTableView(box, 'kniffel',
       'Würfel-Tisch geneigt wie echt, Würfel mit Tiefe');
     box.querySelectorAll('[data-kniffel-die]').forEach(function (b) {
@@ -5826,9 +5929,8 @@
     if (rollBtn) rollBtn.onclick = async function () {
       if (!canRoll || roomBusy) return;
       if (!reducedMotion())
-        box.querySelectorAll('.kniffel-die-btn:not(.held) .dice3d').forEach(function (d) {
-          d.classList.add('rolling');
-        });
+        box.querySelectorAll('.kniffel-die-btn:not(.held) .dice3d')
+          .forEach(restartRolling85);
       roomMsg('🎲 Würfel rollen – Ergebnis kommt vom Server …');
       var heldIdx = held.map(function (h, i) { return h ? i : -1; })
         .filter(function (i) { return i >= 0; });
@@ -7961,7 +8063,7 @@
           Date.now() < ludoRollLockUntil) return;
       if (!reducedMotion()) {
         var myDice = box.querySelector('[data-dice-seat="' + selAttr(room.mySeat) + '"] .dice3d');
-        if (myDice) myDice.classList.add('rolling');
+        if (myDice) restartRolling85(myDice);
       }
       roomMsg('🎲 Dein Würfel rollt – Ergebnis kommt vom Server …');
       sendGameAction(rollAction);
@@ -8012,10 +8114,7 @@
     if (diceHist.justRolledSeat && !reducedMotion()) {
       var rolled = box.querySelector(
         '[data-dice-seat="' + selAttr(diceHist.justRolledSeat) + '"] .dice3d');
-      if (rolled) {
-        rolled.classList.add('rolling');
-        setTimeout(function () { rolled.classList.remove('rolling'); }, 950);
-      }
+      if (rolled) restartRolling85(rolled);
     }
     function moveToken(ti) {
       var act = actions.find(function (a) {
@@ -8090,6 +8189,21 @@
           if (now === -1 && before >= 0) {
             // Geschlagen: Flug mit Ueberschlag zurueck ins Haus.
             tok.classList.add('captured');
+            var lm85 = st.last_move || (st.ludo && st.ludo.last_move);
+            var board85 = tok.closest ? tok.closest('.ludo-board') : null;
+            if (lm85 && lm85.seat != null && lm85.token != null) {
+              var atk85 = box.querySelector('.ludo-token[data-seat="' + selAttr(lm85.seat) + '"][data-token="' + Number(lm85.token) + '"]');
+              if (atk85) { atk85.classList.add('grabbing85');
+                ludoAnimTimers85.push(setTimeout(function(){ atk85.classList.remove('grabbing85'); },950)); }
+            }
+            if (board85 && !board85.querySelector('.screen-crack85')) {
+              board85.classList.add('crack-shake85');
+              var crack85 = document.createElement('span');
+              crack85.className = 'screen-crack85'; crack85.setAttribute('aria-hidden','true');
+              crack85.innerHTML = '<svg viewBox="0 0 100 100" preserveAspectRatio="none"><path d="M50 50 L50 4 M50 50 L86 14 M50 50 L97 48 M50 50 L82 88 M50 50 L48 97 M50 50 L14 84 M50 50 L3 46 M50 50 L18 12 M38 30 L62 28 L70 44 L58 62 L40 64 L30 46 Z M50 50 L64 34 M50 50 L36 68"/></svg>';
+              board85.appendChild(crack85);
+              ludoAnimTimers85.push(setTimeout(function(){ crack85.remove(); board85.classList.remove('crack-shake85'); },750));
+            }
             if (pawn) pawn.classList.add('tumble');
             if (tok.animate) {
               var fp = ludoPct(ludoXY(pi, before, ti2));
@@ -8100,10 +8214,10 @@
                 { left: tp2[0] + '%', top: tp2[1] + '%', transform: 'translate(-50%,-82%) translateZ(26px) scale(1) rotate(360deg)' }
               ], { duration: 820, easing: 'ease-in-out' });
             }
-            setTimeout(function () {
+            ludoAnimTimers85.push(setTimeout(function () {
               tok.classList.remove('captured');
               if (pawn) pawn.classList.remove('tumble');
-            }, 860);
+            }, 860));
           } else {
             if (before === -1) { steps = [0]; tok.classList.add('entering'); }
             else for (pp = before + 1; pp <= now; pp++) steps.push(pp);
@@ -8121,7 +8235,9 @@
                 // Ziel-Jubel: Figur ist in der Zielreihe angekommen.
                 if (before < 40 && now >= 40 && pawn) {
                   pawn.classList.add('cheer');
-                  setTimeout(function () { pawn.classList.remove('cheer'); }, 1500);
+                  ludoAnimTimers85.push(setTimeout(function () {
+                    pawn.classList.remove('cheer');
+                  }, 1500));
                 }
                 return;
               }
@@ -8134,6 +8250,7 @@
                 pawn.classList.add('hop');
               }
             }, 240);
+            ludoAnimTimers85.push(iv);
           }
         }
         prevTokens[key] = now;
@@ -8151,7 +8268,9 @@
         box.querySelectorAll('.ludo-token[data-seat="' + selAttr(winner.seat) + '"] .pawn3d')
           .forEach(function (pawn) {
             pawn.classList.add('cheer');
-            setTimeout(function () { pawn.classList.remove('cheer'); }, 2400);
+            ludoAnimTimers85.push(setTimeout(function () {
+              pawn.classList.remove('cheer');
+            }, 2400));
           });
         var conf = document.createElement('div');
         conf.className = 'confetti'; conf.setAttribute('aria-hidden', 'true');
