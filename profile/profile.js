@@ -302,14 +302,28 @@
   function safeImgUrl(v) {
     if (typeof v !== 'string' || !v) return null;
     /* Backend darf das Bild als Pfad, https-URL oder data_url liefern. */
-    if (/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(v)) {
+    /* Snapshot 62 (1661): GIF ist ein gueltiges Profilbild-Format
+       (Backend-Vertrag); Base64 nur mit korrekter Fuellung. */
+    if (/^data:image\/(jpeg|png|webp|gif);base64,([A-Za-z0-9+/]{4})*([A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(v) &&
+        v.indexOf(',') < v.length - 1) {
       return v.length <= 3000000 ? v : null;
     }
     /* Snapshot 61 (1561): Backslash/Steuerzeichen wuerden aus
        '/\\fremd.example' im Browser eine fremde Adresse machen;
        https nur mit echtem Host und ohne Zugangsdaten. */
     if (/[\s"'<>\\\u0000-\u001f\u007f]/.test(v)) return null;
-    if (/^\/(?!\/)/.test(v)) return v;
+    if (/^\/(?!\/)/.test(v)) {
+      /* Snapshot 62 (1661): '..'/'.' (auch %2e/%2f/%5c-kodiert)
+         wuerde der Browser zu einem anderen Pfad normalisieren -
+         angezeigt wuerde ein anderes Bild als gespeichert. */
+      var seg = v.split(/[?#]/)[0].split('/');
+      var badSeg = seg.some(function (x) {
+        var d = x.toLowerCase();
+        return d === '.' || d === '..' || d.indexOf('%2e') >= 0 ||
+          d.indexOf('%2f') >= 0 || d.indexOf('%5c') >= 0;
+      });
+      return badSeg ? null : v;
+    }
     try {
       var iu = new URL(v);
       return iu.protocol === 'https:' && iu.hostname &&
@@ -339,8 +353,12 @@
     var label = Array.from(v).slice(0, 40).join('').trim();
     return label || String(hostname || '').replace(/^www\./, '').slice(0, 40);
   }
-  function safeProfileLink(v) {
-    if (typeof v !== 'string' || v.trim().length > 300) return null;
+  function safeProfileLink(v, maxLen) {
+    /* Snapshot 62 (1662): Anzeige darf laenger sein als die Eingabe -
+       die normalisierte href (Punycode/%-Kodierung) kann die 300
+       Eingabezeichen ueberschreiten und waere sonst nach dem
+       Speichern unsichtbar. Eingabe bleibt bei 300 (Editor). */
+    if (typeof v !== 'string' || v.trim().length > (maxLen || 300)) return null;
     try {
       var u = new URL(v.trim());
       var host = u.hostname.toLowerCase();
@@ -371,12 +389,17 @@
     var seen = {}, out = [];
     raw.forEach(function (l) {
       if (out.length >= 5) return;
-      var url = safeProfileLink(typeof l === 'string' ? l
-        : l && (l.url || l.href));
+      /* Snapshot 62 (1662): erste echte Zeichenkette gewinnt - ein
+         Objekt in url/label darf href/title nicht verdecken. */
+      var urlRaw = typeof l === 'string' ? l
+        : l && typeof l === 'object'
+          ? (typeof l.url === 'string' && l.url.trim() ? l.url : l.href) : null;
+      var url = safeProfileLink(urlRaw, 1000);
       if (!url || seen[url]) return;
       seen[url] = true;
-      var label = cleanLinkLabel(l && typeof l === 'object'
-        ? (l.label || l.title || '') : '', new URL(url).hostname);
+      var labelRaw = l && typeof l === 'object'
+        ? (typeof l.label === 'string' && l.label.trim() ? l.label : l.title) : '';
+      var label = cleanLinkLabel(labelRaw, new URL(url).hostname);
       out.push({ label: label, url: url });
     });
     return out;
@@ -424,7 +447,8 @@
     ['kniffel', '🎲 Kniffel'],
     ['mau-mau', '🃏 Mau-Mau'],
     ['domino', '🁢 Domino'],
-    ['memory', '🧠 Memory']
+    ['memory', '🧠 Memory'],
+    ['quiz', '❓ Quiz']
   ];
   function gameStatsHtml(st) {
     var raw = st && (st.game_stats || st.games);
@@ -449,10 +473,12 @@
       [['played', 'Spiele'], ['games', 'Spiele'], ['wins', 'Siege'],
        ['losses', 'Niederlagen'], ['draws', 'Unentschieden']]
         .forEach(function (f) {
-          var n = numVal(g[f[0]]);
+          /* Snapshot 62 (1663): Statistiken nur ganze Zahlen -
+             1.5/'1e3' ist keine echte Spielezahl. */
+          var n = intVal(g[f[0]]);
           if (n != null && n >= 0 && !seenLabel[f[1]]) {
             seenLabel[f[1]] = true;
-            parts.push(f[1] + ': ' + Math.floor(n).toLocaleString('de-DE'));
+            parts.push(f[1] + ': ' + n.toLocaleString('de-DE'));
           }
         });
       if (parts.length) rows.push(kvRow(def[1], parts.join(' · ')));
@@ -481,27 +507,30 @@
       '<p class="flv-note">Lädt …</p></div></div>';
   }
   function postNum(v) {
-    var n = numVal(v);
-    return n != null && n >= 0 ? Math.floor(n).toLocaleString('de-DE') : '–';
+    var n = intVal(v); /* Snapshot 62 (1663): nur ganze Zaehler */
+    return n != null && n >= 0 ? n.toLocaleString('de-DE') : '–';
   }
   function videoCardHtml(v, ownTab) {
     var thumb = safeImgUrl(v.thumbnail_url);
-    var id = Number(v.id);
+    /* Snapshot 62 (1663): id true ist nicht Video 1, pinned 'false'
+       ist kein Highlight, Objekt-Titel kein '[object Object]'. */
+    var id = validId(v.id) ? intVal(v.id) : null;
+    var pinned = flagTrue(v.pinned);
     return '<div class="flv-post">' +
       (thumb ? '<img class="flv-post-thumb" alt="" loading="lazy" src="' +
         esc(thumb) + '">' : '<div class="flv-post-thumb flv-post-noimg">🎬</div>') +
-      '<div class="flv-post-tx"><b>' + esc(v.title || 'Ohne Titel') + '</b>' +
-      (v.pinned ? ' <span class="flv-pin-badge">⭐ Highlight</span>' : '') +
+      '<div class="flv-post-tx"><b>' + esc(strVal(v.title) || 'Ohne Titel') + '</b>' +
+      (pinned ? ' <span class="flv-pin-badge">⭐ Highlight</span>' : '') +
       '<span class="flv-post-meta">👁️ ' + postNum(v.views) + ' · ❤️ ' +
       postNum(v.likes_count) + ' · 💬 ' + postNum(v.comments_count) +
-      (v.username ? ' · @' + esc(v.username) : '') + '</span></div>' +
+      (strVal(v.username) ? ' · @' + esc(v.username) : '') + '</span></div>' +
       '<div class="flv-post-act">' +
-      (Number.isSafeInteger(id) && id > 0
+      (id
         ? '<a class="flv-btn sm alt" href="/#video/' + id + '">Ansehen</a>' : '') +
-      (ownTab && Number.isSafeInteger(id) && id > 0
+      (ownTab && id
         ? '<button type="button" class="flv-btn sm" data-pin="' + id +
-          '" data-pinned="' + (v.pinned ? '1' : '0') + '">' +
-          (v.pinned ? 'Highlight lösen' : '⭐ Als Highlight') + '</button>' : '') +
+          '" data-pinned="' + (pinned ? '1' : '0') + '">' +
+          (pinned ? 'Highlight lösen' : '⭐ Als Highlight') + '</button>' : '') +
       '</div></div>';
   }
   function bindPinButtons(body) {
@@ -516,7 +545,7 @@
             loadPosts(postState.tab);
             throw new Error('Server meldet einen anderen Highlight-Stand.');
           }
-          toast((r && r.message) ||
+          toast(strVal(r && r.message) ||
             (pin ? 'Als Highlight angepinnt.' : 'Highlight gelöst.'));
           loadPosts(postState.tab);
         }).catch(function (e) { b.disabled = false; toast(e.message); });
@@ -548,17 +577,21 @@
         if (!r || !Array.isArray(r.saved)) {
           throw new Error('Gemerkt-Liste konnte nicht geladen werden.');
         }
+        var seenYt = {};
         var saved = arrOf(r.saved).filter(function (s) {
-          return /^[A-Za-z0-9_-]{11}$/.test(String(s.video_id || ''));
+          /* Snapshot 62 (1663): dasselbe Video nur einmal zeigen. */
+          if (!/^[A-Za-z0-9_-]{11}$/.test(strVal(s.video_id)) ||
+              seenYt[s.video_id]) return false;
+          seenYt[s.video_id] = true; return true;
         });
         done(saved.length ? saved.map(function (s) {
           return '<div class="flv-post"><img class="flv-post-thumb" alt="" ' +
             'loading="lazy" src="https://i.ytimg.com/vi/' + s.video_id +
             '/hqdefault.jpg"><div class="flv-post-tx"><b>' +
-            esc(s.title || 'YouTube-Video') + '</b><span class="flv-post-meta">' +
-            esc(s.author || '') + '</span></div><div class="flv-post-act">' +
+            esc(strVal(s.title) || 'YouTube-Video') + '</b><span class="flv-post-meta">' +
+            esc(strVal(s.author)) + '</span></div><div class="flv-post-act">' +
             '<button type="button" class="flv-btn sm alt" data-yt-play="' +
-            s.video_id + '" data-yt-title="' + esc(s.title || 'YouTube-Video') +
+            s.video_id + '" data-yt-title="' + esc(strVal(s.title) || 'YouTube-Video') +
             '">Ansehen</button><button type="button" class="flv-btn sm" ' +
             'data-yt-remove="' + s.video_id + '">Entfernen</button></div></div>';
         }).join('')
@@ -597,7 +630,7 @@
       }
       var videos = arrOf(r.videos);
       if (tab === 'highlights') {
-        var pinned = videos.filter(function (v) { return !!v.pinned; });
+        var pinned = videos.filter(function (v) { return flagTrue(v.pinned); });
         done(pinned.length
           ? pinned.map(function (v) { return videoCardHtml(v, true); }).join('')
           : '<div class="flv-empty"><span class="big">⭐</span>Noch keine ' +
@@ -847,12 +880,20 @@
            duerfen den Erfolg nicht verwerfen; dafuer muss es der
            EIGENE Name sein (fremdes Bild = kein Erfolg), kein '..'. */
         var ownName = strVal(state.me && state.me.username);
+        /* Snapshot 62 (1661): Benutzernamen duerfen mit ._- beginnen
+           und Buchstaben ausserhalb A-Z enthalten (Registrierungs-
+           Regel) - entscheidend ist der exakte eigene Name im Pfad
+           (roh oder %-kodiert), nicht ein enges Zeichenraster, das
+           einen echten Upload als 'nicht gespeichert' verwirft. */
         var ownPath = new RegExp('^/(api/)?profile/' + kind +
-          '/([A-Za-z0-9][A-Za-z0-9._-]*)(\\?v=[0-9a-f]{8,64})?$');
+          '/([^/?#]+)(\\?v=[0-9a-f]{8,64})?$');
         var url = null;
         echoUrls.forEach(function (cand) {
           var m = ownPath.exec(cand);
-          if (!url && m && ownName && m[2] === ownName) url = cand;
+          if (url || !m || !ownName) return;
+          var segName = m[2];
+          try { segName = decodeURIComponent(segName); } catch (e) { return; }
+          if (segName === ownName) url = cand;
         });
         /* Ohne bekannten eigenen Namen ist kein Echo beweisbar. */
         if (!url) {
@@ -909,7 +950,7 @@
          Einstellungen (dating_visible) feuert nie. */
       state.me = me; state.profileView = pv;
       var st = (r[2] && r[2].stats) || null;
-      var num = function (v) { var n = st ? numVal(v) : null; return n != null && n >= 0 ? Math.floor(n).toLocaleString('de-DE') : '–'; };
+      var num = function (v) { var n = st ? intVal(v) : null; return n != null && n >= 0 ? n.toLocaleString('de-DE') : '–'; }; /* Snapshot 62 (1663) */
       var showCity = pv.show_city === true || pv.show_city === 1 ||
         me.show_city === true || me.show_city === 1;
       var cityName = strVal(pv.city) || strVal(me.city);
@@ -1288,6 +1329,13 @@
         /* Snapshot 56 (1074): Erfolg nur mit Server-Echo der
            gespeicherten Werte (Bio leer = null/''), kein Fake-Toast. */
         var got = r && (r.profile || r.user);
+        /* Snapshot 62 (1662): Echo-Felder nur Text/null - ein Objekt
+           darf per String() nicht zufällig der gesendete Text werden. */
+        if (got && (typeof got.display_name !== 'string' ||
+            (got.bio != null && typeof got.bio !== 'string') ||
+            (got.interests != null && typeof got.interests !== 'string'))) {
+          got = null;
+        }
         var normBio = function (v) {
           return v == null ? '' : String(v).replace(/\r\n?/g, '\n')
             .replace(/\n{3,}/g, '\n\n').trim();
@@ -1496,12 +1544,14 @@
     if (me.birthdate) {
       /* Snapshot 52 (658): Nur echte Kalenderdaten zeigen,
          kein 45.13.2026 aus kaputten Serverdaten. */
-      var bd = String(me.birthdate).slice(0, 10).split('-');
+      /* Snapshot 62 (1663): nur echtes JJJJ-MM-TT, nicht in Zukunft. */
+      var bdRaw = strVal(me.birthdate).slice(0, 10);
+      var bd = /^\d{4}-\d{2}-\d{2}$/.test(bdRaw) ? bdRaw.split('-') : [];
       var bdDate = bd.length === 3
         ? new Date(Date.UTC(+bd[0], +bd[1] - 1, +bd[2])) : null;
       var bdOk = bdDate && bdDate.getUTCFullYear() === +bd[0] &&
         bdDate.getUTCMonth() === +bd[1] - 1 &&
-        bdDate.getUTCDate() === +bd[2];
+        bdDate.getUTCDate() === +bd[2] && bdDate.getTime() <= Date.now();
       info += kvRow('Geburtstag', bdOk
         ? bd[2] + '.' + bd[1] + '.' + bd[0] : '–');
     }
@@ -1644,9 +1694,16 @@
        als unbekannt zeigen statt als Guthaben/Wert. */
     if (balVal(w.coins) == null) w = Object.assign({}, w, { coins: null });
     if (balVal(w.diamonds) == null) w = Object.assign({}, w, { diamonds: null });
-    if (numVal(w.total_eur) == null || numVal(w.total_eur) < 0) {
-      w = Object.assign({}, w, { total_eur: null });
-    }
+    /* Snapshot 62 (1664): Gesamtwert immer aus beiden echten
+       Staenden (Server-Saetze) - ein widersprechender/'1e3'-Wert
+       vom Server ist kein Guthaben-Wert; fehlt eine Waehrung,
+       ist der Gesamtwert ehrlich unbekannt. Nie senken: Staende
+       oben bleiben per MAX angehoben. */
+    w = Object.assign({}, w, { total_eur:
+      balVal(w.coins) != null && balVal(w.diamonds) != null
+        ? Math.round((balVal(w.coins) * 0.0149 +
+            balVal(w.diamonds) * 0.01) * 100) / 100
+        : null });
     walletState.wallet = w;
     /* Snapshot 51 (574): Shop darf keinen aelteren Katalog-Stand nutzen. */
     if (typeof shopState !== 'undefined' && shopState.catalog) {
@@ -1843,9 +1900,14 @@
       /* Snapshot 61 (1563): dieselbe Buchung (Quelle+Nr.) nur
          einmal zeigen/zaehlen/exportieren, keine Doppel-Summe. */
       var seenTx = {};
+      var txIdOf = function (t) {
+        /* Snapshot 62 (1665): Nr. 0/-5 ist keine Buchungsnummer. */
+        return validId(t.id) ? String(intVal(t.id))
+          : (typeof t.id === 'string' && t.id.trim() &&
+             !/^-?\d+$/.test(t.id.trim()) ? t.id.trim() : '');
+      };
       var txs = arrOf(r.transactions).filter(function (t) {
-        var tid = intVal(t.id) != null ? String(intVal(t.id))
-          : strVal(t.id).trim();
+        var tid = txIdOf(t);
         if (!tid) return true;
         var k = strVal(t.source) + '|' + tid;
         if (seenTx[k]) return false;
@@ -1891,7 +1953,7 @@
         else if (intVal(t.diamonds_delta) != null) parts.push('0 💎');
         var meta = [];
         if (strVal(t.created_at) && fmtDate(t.created_at)) meta.push(fmtDate(t.created_at));
-        var tid2 = intVal(t.id) != null ? String(intVal(t.id)) : strVal(t.id).trim();
+        var tid2 = txIdOf(t);
         if (tid2) meta.push('Nr. ' + (strVal(t.source) ? t.source + '-' : '') + tid2);
         if (balVal(t.coins_after) != null) meta.push('Coins danach: ' + fmtNum(balVal(t.coins_after)));
         if (balVal(t.diamonds_after) != null) meta.push('Diamanten danach: ' + fmtNum(balVal(t.diamonds_after)));
@@ -1930,8 +1992,7 @@
           'Coins', 'Diamanten', 'Coins danach', 'Diamanten danach']
           .join(';')];
         txs.forEach(function (t) {
-          var tid3 = intVal(t.id) != null ? String(intVal(t.id))
-            : strVal(t.id).trim();
+          var tid3 = txIdOf(t);
           lines.push([q((strVal(t.source) ? t.source + '-' : '') + tid3),
             q(strVal(t.created_at)), q(strVal(t.kind)),
             q(strVal(t.title) || txLabel(t.kind)), q(strVal(t.detail)),
@@ -1962,7 +2023,14 @@
     api('/gifts/received').then(function (r) {
       if (accStale(body, seq)) return;
       if (!Array.isArray(r.gifts)) throw new Error('Geschenke konnten nicht geladen werden.');
-      var gifts = arrOf(r.gifts);
+      var seenGift = {};
+      var gifts = arrOf(r.gifts).filter(function (g) {
+        /* Snapshot 62 (1665): dasselbe Geschenk (Nr.) nur einmal. */
+        if (!validId(g.id)) return true;
+        var k = String(intVal(g.id));
+        if (seenGift[k]) return false;
+        seenGift[k] = true; return true;
+      });
       body.innerHTML = (gifts.length ? gifts.map(function (g) {
         var from = strVal((g.from && typeof g.from === 'object'
           ? g.from : {}).username);
@@ -2007,7 +2075,7 @@
       (isMainAdminMe() ? ' – dein geschütztes Mindestguthaben bleibt stehen.' : '.') + '</p>';
     return '<div class="flv-shop-item"><div class="flv-shop-head"><span>' +
       esc(strVal(item.icon) || '🛒') + ' <b>' +
-      esc(strVal(item.name) || String(item.id)) + '</b></span>' +
+      esc(strVal(item.name) || (typeof item.id === 'string' ? item.id : String(intVal(item.id)))) + '</b></span>' +
       /* Snapshot 58 (1268): Dauer/Gutschrift nur als echte positive
          ganze Zahl - 'false'/negativ/kaputt ist keine Angabe. */
       (validPrice(item.duration_days) ? '<span class="flv-note">' +
@@ -2038,14 +2106,20 @@
     /* Snapshot 52 (653): Dubletten im Katalog nur einmal zeigen,
        IDs/Kategorien typ-unabhaengig vergleichen (7 vs. '7'). */
     var seenItem = {}, seenCat = {};
+    /* Snapshot 62 (1666): ID nur Text/ganze Zahl - ein Objekt wurde
+       als '[object Object]' Kategorie/Artikel gezeigt. */
+    var idKey = function (v) {
+      return typeof v === 'string' && v.trim() ? v
+        : intVal(v) != null ? String(intVal(v)) : null;
+    };
     var allItems = arrOf(data.items).filter(function (i) {
-      var k = String(i.id);
-      if (i.id == null || seenItem[k]) return false;
+      var k = idKey(i.id);
+      if (!k || seenItem[k]) return false;
       seenItem[k] = true; return true;
     });
     var allCats = arrOf(data.categories).filter(function (c) {
-      var k = String(c.id);
-      if (c.id == null || seenCat[k]) return false;
+      var k = idKey(c.id);
+      if (!k || seenCat[k]) return false;
       seenCat[k] = true; return true;
     });
     var buyable = function (i) {
@@ -2082,33 +2156,54 @@
     var isActive = function (i) {
       if (!(i.active === true || i.active === 1)) return false;
       /* Snapshot 60 (1467): Menge 0/krumm ist kein Besitz. */
-      if (i.quantity != null && !(Number.isSafeInteger(numVal(i.quantity)) &&
-          numVal(i.quantity) > 0)) return false;
+      if (i.quantity != null && !(intVal(i.quantity) != null &&
+          intVal(i.quantity) > 0)) return false; /* 1666: '1e3' keine Menge */
       if (!i.expires_at) return true;
       var t = Date.parse(String(i.expires_at).replace(' ', 'T') +
         (/Z|[+-]\d\d:?\d\d$/.test(i.expires_at) ? '' : 'Z'));
       return isFinite(t) && t > Date.now();
     };
-    var inv = arrOf(data.inventory).filter(isActive);
-    var invExpired = arrOf(data.inventory).filter(function (i) {
-      return !isActive(i); });
+    /* Snapshot 62 (1666): ein Artikel nur einmal im Besitz -
+       aktive Zeile gewinnt, sonst die erste; nicht aktiv UND
+       abgelaufen zugleich zeigen. */
+    var seenInv = {};
+    var invAll = arrOf(data.inventory).filter(function (i) {
+      return idKey(i.item_id) != null;
+    }).sort(function (a, b) {
+      return (isActive(b) ? 1 : 0) - (isActive(a) ? 1 : 0);
+    }).filter(function (i) {
+      var k = idKey(i.item_id);
+      if (seenInv[k]) return false;
+      seenInv[k] = true; return true;
+    });
+    var inv = invAll.filter(isActive);
+    var invExpired = invAll.filter(function (i) { return !isActive(i); });
     var nameOf = function (id) {
       var it = allItems.filter(function (i) { return String(i.id) === String(id); })[0];
       return it ? ((strVal(it.icon) + ' ' +
-        (strVal(it.name) || String(it.id))).trim())
+        (strVal(it.name) || (typeof it.id === 'string' ? it.id
+          : String(intVal(it.id))))).trim())
         : (strVal(id) || (intVal(id) != null ? String(intVal(id)) : 'Artikel'));
     };
     var topup = (data.topup && typeof data.topup === 'object') ? data.topup : {};
+    var seenPack = {};
     var packs = arrOf(topup.packs).filter(function (pk) {
+      var pkKey = [strVal(pk.name), eurVal(pk.price_eur),
+        intVal(pk.coins), intVal(pk.diamonds)].join('|');
+      if (seenPack[pkKey]) return false; /* 1666: Paket nur einmal */
+      seenPack[pkKey] = true;
       /* Snapshot 56 (1077): keine 0-EUR-/Negativ-Fake-Pakete.
          Snapshot 60 (1470): Waehrung nur ganze positive Betraege. */
       return eurVal(pk.price_eur) != null &&
         (validPrice(pk.coins) || validPrice(pk.diamonds));
     });
+    var seenProv = {};
     var providers = arrOf(topup.providers).filter(function (pr) {
-      /* Snapshot 60 (1470): nur echter Text als Anbietername. */
-      return (typeof pr.label === 'string' && pr.label.trim()) ||
-        (typeof pr.id === 'string' && pr.id.trim());
+      /* Snapshot 60 (1470): nur echter Text als Anbietername.
+         Snapshot 62 (1666): Anbieter nur einmal nennen. */
+      var name = strVal(pr.label).trim() || strVal(pr.id).trim();
+      if (!name || seenProv[name.toLowerCase()]) return false;
+      seenProv[name.toLowerCase()] = true; return true;
     });
     /* Snapshot 54 (866): Echtgeld bleibt deaktiviert, bis Zahlung echt
        steht - Pakete nur als deaktivierte Vorschau, kein Kauf-Knopf. */
@@ -2149,13 +2244,13 @@
           '" data-shop-cat="' + esc(c.id) + '"' +
           (shopState.buying ? ' disabled' : '') + '>' +
           esc(strVal(c.icon)) + ' ' +
-          esc(strVal(c.label) || String(c.id)) +
+          esc(strVal(c.label) || (typeof c.id === 'string' ? c.id
+            : String(intVal(c.id)))) +
           '</button>';
       }).join('') + '</div>' +
       (inv.length ? '<h3>Deine aktiven Artikel</h3>' + inv.map(function (i) {
-        var qtyN = numVal(i.quantity);
-        var qty = qtyN != null && Number.isSafeInteger(qtyN) && qtyN > 1
-          ? ' × ' + fmtNum(qtyN) : '';
+        var qtyN = intVal(i.quantity);
+        var qty = qtyN != null && qtyN > 1 ? ' × ' + fmtNum(qtyN) : '';
         var until = i.expires_at && fmtDate(i.expires_at)
           ? 'bis ' + fmtDate(i.expires_at).split(',')[0] : 'aktiv';
         return kvRow(nameOf(i.item_id) + qty, until);
@@ -2189,6 +2284,13 @@
         var price = cur === 'coins' ? item.price_coins : item.price_diamonds;
         /* Snapshot 55 (KI7): beim Klick erneut pruefen - Guthaben kann
            sich seit dem Rendern geaendert haben, Floor nie antasten. */
+        /* Snapshot 62 (1667): beim Klick erneut pruefen, ob der
+           Artikel noch kaufbar ist (Katalog kann sich geaendert
+           haben) - Geschenke bleiben Live-only. */
+        if (!(item.purchasable === undefined || item.purchasable === true ||
+              item.purchasable === 1)) {
+          return toast('Dieser Artikel ist gerade nicht kaufbar.');
+        }
         if (!validPrice(price)) return toast('Preis gerade nicht verfügbar.');
         var canNow = shopSpendable(cur);
         if (canNow != null && Number(price) > canNow) {
@@ -2196,7 +2298,7 @@
             (isMainAdminMe()
               ? ' – dein geschütztes Mindestguthaben bleibt stehen.' : '.'));
         }
-        if (!confirm((strVal(item.name) || String(item.id)) + ' für ' + fmtNum(intVal(price)) + ' ' +
+        if (!confirm((strVal(item.name) || (typeof item.id === 'string' ? item.id : String(intVal(item.id)))) + ' für ' + fmtNum(intVal(price)) + ' ' +
             (cur === 'coins' ? 'Coins' : 'Diamanten') + ' kaufen?')) return;
         var sig = item.id + ':' + cur;
         if (!shopState.buyKeys[sig]) shopState.buyKeys[sig] = idemKey('shop');
@@ -2219,7 +2321,7 @@
             delete shopState.buyKeys[sig];
             walletState.seq++;
             toast(flagTrue(r.already_purchased) ? 'Kauf war schon gebucht – nicht doppelt.'
-              : 'Gekauft: ' + (strVal(item.name) || String(item.id)));
+              : 'Gekauft: ' + (strVal(item.name) || (typeof item.id === 'string' ? item.id : String(intVal(item.id)))));
             if (walletObj(r.wallet)) renderWallet(r.wallet); else loadWallet();
             refreshAcc('flv-tx-acc');
             /* Ohne Inventar in der Antwort Katalog neu laden statt
@@ -2347,7 +2449,7 @@
             : fmtCount(nextStrike.days) !== '–' && numVal(nextStrike.days) > 0
               ? fmtCount(nextStrike.days) + ' Tage' : '–') : '') +
         (warnings.length ? warnings.map(function (w) {
-          return '<div class="flv-kv"><span>⚠️ ' + esc(w.category || 'Verwarnung') +
+          return '<div class="flv-kv"><span>⚠️ ' + esc(strVal(w.category) || 'Verwarnung') +
             (w.expires_at && fmtDate(w.expires_at)
               ? '<br><small>läuft ab: ' + esc(fmtDate(w.expires_at).split(',')[0]) + '</small>' : '') +
             '</span><b>' + esc(fmtDate(w.created_at).split(',')[0] || '–') + '</b></div>';
@@ -2374,7 +2476,7 @@
         ev.target.disabled = true;
         api('/me/moderation/appeal', { method: 'POST', body: { text: text } })
           .then(function (r2) {
-            toast(r2.message || 'Einspruch gesendet.');
+            toast(strVal(r2.message) || 'Einspruch gesendet.');
             loadModStatus(body); /* zeigt jetzt den offenen Einspruch */
           })
           .catch(function (e) { ev.target.disabled = false; toast(e.message); });
@@ -2394,13 +2496,13 @@
             'type="search" placeholder="🔎 Blockierte durchsuchen …" autocomplete="off">' : '')
         : '') + (blocks.length ? blocks.map(function (u) {
         return '<div class="flv-person" data-block-row data-search="' +
-          esc(((u.display_name || '') + ' ' + (u.username || '')).toLowerCase()) + '">' +
+          esc((strVal(u.display_name) + ' ' + strVal(u.username)).toLowerCase()) + '">' +
           avatar(u, true) +
-          '<div class="who"><b>' + esc(u.display_name || u.username) +
-          '</b><span>@' + esc(u.username) +
+          '<div class="who"><b>' + esc(strVal(u.display_name) || strVal(u.username)) +
+          '</b><span>@' + esc(strVal(u.username)) +
           (u.created_at ? ' · blockiert seit ' + esc(fmtDate(u.created_at).split(',')[0]) : '') +
           '</span></div>' +
-          '<button class="flv-btn sm alt" data-unblock="' + Number(u.user_id) + '"' +
+          '<button class="flv-btn sm alt" data-unblock="' + (validId(u.user_id) ? intVal(u.user_id) : '') + '"' +
           (validId(u.user_id) ? '' : ' disabled') +
           '>Entblocken</button></div>';
       }).join('') + (isTrunc(r)
@@ -2450,7 +2552,8 @@
       var html = '';
       premium.forEach(function (p) {
         html += '<div class="flv-kv"><span>⭐ Premium' +
-          (p.item_id ? ' (' + esc(p.item_id) + ')' : '') + '' +
+          ((strVal(p.item_id) || intVal(p.item_id) != null)
+            ? ' (' + esc(strVal(p.item_id) || String(intVal(p.item_id))) + ')' : '') + '' +
           (subActive(p) ? '' : ' – nicht aktiv') + '</span><b>' +
           esc(subActive(p) && p.expires_at && fmtDate(p.expires_at)
             ? 'bis ' + fmtDate(p.expires_at).split(',')[0]
@@ -2464,18 +2567,21 @@
           'es läuft einfach zum Ablaufdatum aus, ohne Abbuchung.</p>';
       }
       mems.forEach(function (m) {
+        /* Snapshot 62 (1670): Art nur fanclub/subscription (Server-
+           Vertrag), Namen nur Text - kein '[object Object]'-Kündigen. */
+        var kindOk = m.kind === 'fanclub' || m.kind === 'subscription';
         html += '<div class="flv-person"><div class="who"><b>' +
-          esc(m.host_display_name || m.host_username || '') + '</b><span>@' +
-          esc(m.host_username || '') + ' · ' + esc(m.kind || '') +
+          esc(strVal(m.host_display_name) || strVal(m.host_username)) + '</b><span>@' +
+          esc(strVal(m.host_username)) + ' · ' + esc(kindOk ? m.kind : '') +
           (subCancelled(m) ? ' · gekündigt'
             : subActive(m) ? ' · aktiv' : ' · nicht aktiv') +
           (subActive(m) && m.expires_at && fmtDate(m.expires_at)
             ? ' · bis ' + fmtDate(m.expires_at).split(',')[0] : '') +
           '</span></div>' +
           (subActive(m) && !subCancelled(m)
-            ? '<button class="flv-btn sm alt" data-sub-cancel="' + esc(m.kind) +
-              '" data-host="' + Number(m.host_id) + '"' +
-              (validId(m.host_id) && m.kind ? '' : ' disabled') +
+            ? '<button class="flv-btn sm alt" data-sub-cancel="' + esc(kindOk ? m.kind : '') +
+              '" data-host="' + (validId(m.host_id) ? intVal(m.host_id) : '') + '"' +
+              (validId(m.host_id) && kindOk ? '' : ' disabled') +
               '>Kündigen</button>' : '') +
           '</div>';
       });
@@ -2492,7 +2598,7 @@
           api('/me/subscriptions/cancel', { method: 'POST', body: {
             kind: b.getAttribute('data-sub-cancel'),
             host_id: Number(b.getAttribute('data-host')) } })
-            .then(function (r2) { toast(r2.message || 'Gekündigt.'); loadSubs(body); })
+            .then(function (r2) { toast(strVal(r2.message) || 'Gekündigt.'); loadSubs(body); })
             .catch(function (e) { b.disabled = false; toast(e.message); });
         });
       });
@@ -2503,7 +2609,13 @@
     api('/me/sessions').then(function (r) {
       if (accStale(body, seq)) return;
       if (!Array.isArray(r.sessions)) throw new Error('Geräte konnten nicht geladen werden.');
-      var sessions = arrOf(r.sessions);
+      var seenSess = {};
+      var sessions = arrOf(r.sessions).filter(function (x) {
+        if (!validId(x.id)) return true;
+        var k = String(intVal(x.id));
+        if (seenSess[k]) return false;
+        seenSess[k] = true; return true;
+      });
       var others = sessions.filter(function (s) { return !flagTrue(s.current) && validId(s.id); });
       body.innerHTML = '<p class="flv-note">' + sessions.length +
         ' aktive Sitzung(en)' + (isTrunc(r) ? ' (nur 100 gezeigt)' : '') + '.</p>' +
@@ -2513,12 +2625,12 @@
         (sessions.length ? sessions.map(function (s) {
         return '<div class="flv-person"><div class="who"><b>' +
           (flagTrue(s.current) ? '📱 Dieses Gerät (du)' : '📱 Gerät') + '</b><span>' +
-          esc(String(s.user_agent || s.device || 'Gerät ohne Kennung').slice(0, 80)) +
+          esc((strVal(s.user_agent) || strVal(s.device) || 'Gerät ohne Kennung').slice(0, 80)) +
           (s.created_at ? '<br>Angemeldet: ' + esc(fmtDate(s.created_at)) : '') +
           (s.last_seen_at ? '<br>Zuletzt aktiv: ' + esc(fmtDate(s.last_seen_at)) : '') +
           (s.expires_at ? '<br>Läuft ab: ' + esc(fmtDate(s.expires_at)) : '') +
           '</span></div>' +
-          '<button class="flv-btn sm alt" data-revoke-session="' + Number(s.id) + '"' +
+          '<button class="flv-btn sm alt" data-revoke-session="' + (validId(s.id) ? intVal(s.id) : '') + '"' +
           (validId(s.id) ? '' : ' disabled') +
           ' data-current="' + (flagTrue(s.current) ? '1' : '') + '">Abmelden</button></div>';
       }).join('') : '<p class="flv-note">Keine Sitzungen gefunden.</p>') +
@@ -2614,7 +2726,7 @@
       api('/me/password', { method: 'POST', body: {
         current_password: cur, new_password: n1 } })
         .then(function (r) {
-          toast(r.message || 'Passwort geändert.');
+          toast(strVal(r.message) || 'Passwort geändert.');
           $('#flv-pw-cur').value = ''; $('#flv-pw-new').value = '';
           $('#flv-pw-new2').value = ''; pw.disabled = false;
           pwFields.forEach(function (f) { f.disabled = false; });
@@ -2775,7 +2887,7 @@
   }
   var RANK = { user: 0, moderator: 1, admin: 2, superadmin: 3 };
   function adminUserHtml(u, me) {
-    var isSelf = Number(u.id) === Number(me.id);
+    var isSelf = validId(u.id) && validId(me.id) && intVal(u.id) === intVal(me.id); /* Snapshot 62 (1668): id true ist nicht 'du' */
     /* Snapshot 58 (1266): Haupt-Admin NICHT per Benutzername
        markieren - das Backend gibt is_main_admin nur an Superadmins,
        ein einfacher Admin soll ihn nicht heraussuchen koennen.
@@ -2816,8 +2928,10 @@
       /* Snapshot 58 (1270): Flags nur als echtes true/1 - ein
          String 'false' ist weder gesperrt noch bestaetigt. */
       ((u.is_banned === true || u.is_banned === 1) ? ' · 🚫 gesperrt' : '') +
-      ((u.email_verified === true || u.email_verified === 1)
-        ? '' : ' · E-Mail offen') +
+      /* Snapshot 62 (1668): fehlendes Feld ist unbekannt, nicht
+         ehrlich als 'E-Mail offen' behauptet. */
+      ((u.email_verified === false || u.email_verified === 0)
+        ? ' · E-Mail offen' : '') +
       (isSelf ? ' · du' : '') +
       (showMain ? ' · Haupt-Admin (geschützt)' : '') +
       '</span></div></div>' +
@@ -2978,7 +3092,14 @@
     api('/moderation/reports').then(function (r) {
       if (accStale(body, seq)) return;
       if (!Array.isArray(r.reports)) throw new Error('Meldungen konnten nicht geladen werden.');
-      var reports = arrOf(r.reports);
+      var seenRep = {};
+      var reports = arrOf(r.reports).filter(function (rep) {
+        /* Snapshot 62 (1669): dieselbe Meldung nur einmal. */
+        if (!validId(rep.id)) return true;
+        var k = String(intVal(rep.id));
+        if (seenRep[k]) return false;
+        seenRep[k] = true; return true;
+      });
       body.innerHTML = reports.length ? reports.map(function (rep) {
         return '<div class="flv-admin-user"><p class="flv-note" style="margin-top:0">🚩 <b>' +
           esc(strVal(rep.reason) || 'Meldung') + '</b>' +
@@ -2986,15 +3107,15 @@
             profile: 'Profil' }[rep.context] || rep.context) + ')' : '') + ' · ' +
           esc(strVal(rep.target) ? '@' + rep.target
             : (strVal(rep.target_type) || 'Inhalt') +
-              (intVal(rep.target_id) != null ? ' #' + intVal(rep.target_id) : '')) +
+              (validId(rep.target_id) ? ' #' + intVal(rep.target_id) : '')) +
           ' gemeldet von @' + esc(strVal(rep.reporter) || '?') + ' · ' +
           esc(fmtDate(strVal(rep.created_at))) + '</p>' +
           (strVal(rep.details) ? '<p class="flv-note">' + esc(rep.details) + '</p>' : '') +
           '<div class="flv-row">' +
-          '<button class="flv-btn sm" data-report-resolve="' + Number(rep.id) +
+          '<button class="flv-btn sm" data-report-resolve="' + (validId(rep.id) ? intVal(rep.id) : '') +
           '" data-status="actioned"' + (validId(rep.id) ? '' : ' disabled') +
           '>Erledigt</button>' +
-          '<button class="flv-btn sm alt" data-report-resolve="' + Number(rep.id) +
+          '<button class="flv-btn sm alt" data-report-resolve="' + (validId(rep.id) ? intVal(rep.id) : '') +
           '" data-status="dismissed"' + (validId(rep.id) ? '' : ' disabled') +
           '>Verwerfen</button></div></div>';
       }).join('') + (isTrunc(r)
@@ -3028,8 +3149,18 @@
           !Array.isArray(r.appeals)) {
         throw new Error('Moderation konnte nicht geladen werden.');
       }
-      var warnings = arrOf(r.warnings), strikes = arrOf(r.strikes),
-          appeals = arrOf(r.appeals);
+      /* Snapshot 62 (1669): Dubletten (gleiche Nr.) nur einmal. */
+      var dedupeById = function (arr) {
+        var seenIds = {};
+        return arrOf(arr).filter(function (x) {
+          if (!validId(x.id)) return true;
+          var k = String(intVal(x.id));
+          if (seenIds[k]) return false;
+          seenIds[k] = true; return true;
+        });
+      };
+      var warnings = dedupeById(r.warnings), strikes = dedupeById(r.strikes),
+          appeals = dedupeById(r.appeals);
       var seen = {}, revokeBtn = function (uid) {
         if (seen[uid]) return '';
         seen[uid] = true;
@@ -3096,7 +3227,13 @@
     api('/admin/audit').then(function (r) {
       if (accStale(body, seq)) return;
       if (!Array.isArray(r.audit)) throw new Error('Protokoll konnte nicht geladen werden.');
-      var rows = arrOf(r.audit);
+      var seenAudit = {};
+      var rows = arrOf(r.audit).filter(function (a) {
+        if (!validId(a.id)) return true;
+        var k = String(intVal(a.id));
+        if (seenAudit[k]) return false;
+        seenAudit[k] = true; return true;
+      });
       body.innerHTML = (rows.length ? rows.map(function (a) {
         var details = '';
         try {
@@ -3104,7 +3241,8 @@
              JSON-Text sein - Objekt wurde '[object Object]'. */
           var parsed = a.details && typeof a.details === 'object'
             ? a.details : JSON.parse(strVal(a.details) || '{}');
-          if (!parsed || typeof parsed !== 'object') parsed = {};
+          if (!parsed || typeof parsed !== 'object' ||
+              Array.isArray(parsed)) parsed = {}; /* 1669 */
           details = Object.keys(parsed).map(function (k) {
             var v = parsed[k];
             return k + ': ' + (v && typeof v === 'object'
@@ -3113,7 +3251,7 @@
         } catch (e) { details = strVal(a.details); }
         return '<div class="flv-kv"><span>' + esc(strVal(a.action)) +
           (strVal(a.actor_username) ? ' von @' + esc(a.actor_username) : '') +
-          (intVal(a.target_user_id) != null
+          (validId(a.target_user_id)
             ? ' → Nutzer #' + intVal(a.target_user_id) : '') +
           (details ? '<br><small>' + esc(details) + '</small>' : '') +
           '</span><b>' + esc(fmtDate(strVal(a.created_at))) + '</b></div>';
