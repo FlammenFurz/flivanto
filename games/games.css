@@ -1436,3 +1436,22 @@ body.playing-room .quiz-options{display:grid;gap:6px}
  body.playing-room .chatlog{max-height:10dvh}
  body.playing-room #waitingHint{display:none}
 }
+
+/* Snapshot 64 (KI4, 1831-1840): erste Spiele zuerst.
+   Start-Schritte + 8 Karten oben, Details eingeklappt,
+   im laufenden Spiel (playing-room) alles davon weg,
+   damit nur Spielfeld + Chat aufs Handy passen. */
+.steps{list-style:none;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0 0 14px;padding:0}
+.steps li{background:#ffffff14;border:1px solid #ffffff2a;border-radius:16px;padding:10px 12px;font-size:13px;line-height:1.4;color:#d8d2ff}
+.steps strong{display:block;color:#fff;font-size:13.5px;margin-bottom:2px}
+.firstgames>h2{font-size:20px;margin:0 0 10px}
+.firstgames{margin:0 0 14px}
+.allhints{margin:0 0 14px}
+.allhints>summary{cursor:pointer;min-height:44px;display:flex;align-items:center;background:#ffffff14;border:1px solid #ffffff2a;border-radius:16px;padding:10px 13px;font-weight:800;font-size:14px;touch-action:manipulation}
+.allhints .hint{margin-top:10px}
+@media(max-width:380px){.steps{grid-template-columns:1fr}}
+body.playing-room .steps,body.playing-room .firstgames,body.playing-room .allhints{display:none!important}
+/* Ziehen bewegt nie den Bildschirm: alle Spielflaechen. */
+.mau-table,.quiz-card,.kniffel-wrap,.dice-row{touch-action:manipulation;overscroll-behavior:contain}
+[data-mau-card],[data-domino-tile],.ludo-token,.memory-card,.c4-board,.ttt-board{touch-action:none}
+@media print{.steps,.allhints>summary{display:none!important}.allhints .hint{display:block}}

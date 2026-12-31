@@ -126,6 +126,20 @@
     ludo: 'Würfeln und Figuren ziehen: Mit einer 6 kommt eine Figur aus dem Haus aufs farbige Einstiegsfeld, dann geht es im Kreis über die 40 Felder des Kreuzbretts. Wer auf ein Feld mit einer fremden Figur zieht, schlägt sie zurück in ihr Haus (auch auf den farbigen Einstiegsfeldern kann man geschlagen werden). Nach einer vollen Runde biegt die Figur in ihre farbige Zielreihe zur Mitte ab. Wer zuerst alle 4 Figuren im Ziel hat, gewinnt. Nur bei einer 6 darf man nochmal würfeln.'
   };
 
+  // Snapshot 64 (1831-1840): Kurzregel je Spiel fuer die
+  // Start-Karten (erste Spiele klar zeigen/erklaeren); die
+  // ausfuehrliche Regel bleibt in RULES + Detail-Ansicht.
+  var SHORT = {
+    ludo: 'Würfeln, mit 6 raus, Figuren ins Ziel bringen – Fremde schlagen erlaubt.',
+    'vier-gewinnt': 'Stein in eine Spalte werfen – 4 in einer Reihe gewinnt.',
+    'tic-tac-toe': 'X oder O setzen – 3 in einer Reihe gewinnt.',
+    kniffel: '5 Würfel, 3 Würfe, Punkte in 13 Kategorien eintragen.',
+    'mau-mau': 'Passende Karte ablegen (Farbe oder Wert) – wer zuerst leer ist, gewinnt.',
+    domino: 'Stein ans passende Ketten-Ende links oder rechts anlegen.',
+    memory: 'Zwei Karten aufdecken und gleiche Paare finden.',
+    quiz: 'Frage lesen, 1 von 4 Antworten antippen, bevor der Timer endet.'
+  };
+
   var NOTES = {
     'tic-tac-toe': 'Echtes Brett mit 3 × 3 Feldern: freies Feld antippen, dein X oder O wird mit Animation gezeichnet. Die Gewinn-Linie wird durch die drei Zeichen gezogen und leuchtet, Unentschieden wird ehrlich angezeigt. Züge und Ergebnis kommen immer vom Server – Bot Tim/Bot Lisa setzt sichtbar selbst und ist klar als Bot erkennbar.',
     'vier-gewinnt': 'Echtes Brett mit 7 Spalten und 6 Reihen: Spalte antippen, der rote oder gelbe Stein fällt mit Animation in die Spalte. Die Gewinnlinie leuchtet, Unentschieden wird ehrlich angezeigt. Züge und Ergebnis kommen immer vom Server – Bot Tim/Bot Lisa wirft sichtbar selbst ein und ist klar als Bot erkennbar.',
@@ -2340,7 +2354,9 @@
       !!RULES.quiz && list[7].min === 2 && list[7].max === 4 &&
       list[7].category === 'quiz' && list[7].icon === '❓' &&
       Object.keys(RULES).length === 8 &&
-      Object.keys(PREVIEWS).length === 8;
+      Object.keys(PREVIEWS).length === 8 &&
+      Object.keys(SHORT).length === 8 &&
+      list.every(function (g) { return !!SHORT[g.type]; });
   }
   var catalogOk = validateCatalog(games);
   var cat = 'all';
@@ -2568,6 +2584,7 @@
   window.FLIVANTO_GAMES_ROOM.catalogOk = catalogOk;
   window.FLIVANTO_GAMES_ROOM.gameTypes = games.map(function (g) { return g.type; });
   window.FLIVANTO_GAMES_ROOM.ruleTypes = Object.keys(RULES);
+  window.FLIVANTO_GAMES_ROOM.shortTypes = Object.keys(SHORT);
 
   $('backHome').onclick = goHome;
   $('backHome2').onclick = goHome;
@@ -2803,7 +2820,7 @@
         '<span class="h">' + esc(g.title) + '</span>' +
         '<span class="meta">' + g.min + '–' + g.max + ' Spieler · ' +
         esc(CAT_LABEL[g.category] || g.category) + '</span>' +
-        '<span class="rule">' + esc(RULES[g.type] || '') + '</span>' +
+        '<span class="rule">' + esc(SHORT[g.type] || RULES[g.type] || '') + '</span>' +
         '<span class="fit">' + (g.type === 'vier-gewinnt'
           ? '🔴🟡 Echtes Brett 7 × 6 · 2 Spieler'
           : g.type === 'tic-tac-toe'
