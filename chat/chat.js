@@ -1,4 +1,17 @@
-/* Flivanto Snapshot 75 / KI6 (2951–2960) – Chaträume/Freunde/
+/* Flivanto Snapshot 77 / KI6 (3151–3160) – Chaträume/Freunde/
+   Dating/Postfach: YouTube-Profil-Links (auch im fremden Profil-
+   Sheet und auf der Dating-Karte) öffnen in Flivanto YT statt
+   extern: echtes Video (watch/youtu.be/shorts/live/embed, ID
+   exakt 11 Zeichen) per postMessage
+   {type:'flivanto:open-youtube-video',videoId} an parent,
+   Kanal/Playlist/sonstige echte YouTube-Links per
+   {type:'flivanto:open-youtube-link',url} (Origin
+   location.origin). Host strikt (youtube.com/*.youtube.com,
+   youtube-nocookie.com/*.youtube-nocookie.com, youtu.be; kein
+   evil-youtube.com, kein youtube.com.evil.com, kein Fremd-Port).
+   Andere Links wie bisher sicher extern (target=_blank,
+   noopener). Alle übrigen Regeln unverändert.
+   Vorher Snapshot 75 / KI6 (2951–2960) – Chaträume/Freunde/
    Dating/Postfach: Einlade-Suche nutzt Server-truncated statt
    10er-Raterei, ehrliche Toasts fuer erneuerte Einladung,
    Sichtbarkeit ohne Wechsel und schon geloeschte Nachricht.
@@ -821,6 +834,55 @@
     });
     return out;
   }
+  /* Snapshot 77 (3151–3160): YouTube-Profil-Link erkennen –
+     strikt am echten Host, nie am Teilstring. Erlaubt sind nur
+     youtube.com und seine Subdomains (www/m/music/tv/…),
+     youtube-nocookie.com samt Subdomains (Embeds) und exakt
+     youtu.be. evil-youtube.com, notyoutube.com,
+     youtube.com.evil.com, ein Fremd-Port oder Zugangsdaten
+     sind KEIN YouTube und bleiben normale externe Links.
+     Echtes Video nur mit ID aus exakt 11 Zeichen
+     [A-Za-z0-9_-] (watch?v=, youtu.be/<id>, shorts/live/embed/
+     <id>, optionaler Schrägstrich dahinter); 12 Zeichen werden
+     nie auf 11 gekürzt (anderes Video!), und die Embed-
+     Schlüsselwörter videoseries/live_stream (zufällig 11
+     Zeichen) sind Playlist-/Kanal-Live-Übersicht, kein Video.
+     Alles andere auf echtem YouTube-Host (Kanal, Playlist,
+     Suche, Übersicht, kaputte Video-ID) geht als
+     open-youtube-link an die Shell – normalisiert auf https
+     und ohne Punkt am Host-Ende, damit die Shell dieselbe
+     strikte Host-Prüfung anwenden kann. */
+  function youtubeProfileLink(url) {
+    var u;
+    try { u = new URL(url); } catch (e) { return null; }
+    if ((u.protocol !== 'https:' && u.protocol !== 'http:') ||
+        u.username || u.password || u.port) return null;
+    var host = u.hostname.toLowerCase().replace(/\.+$/, '');
+    var isYoutube = host === 'youtu.be' ||
+      host === 'youtube.com' || /\.youtube\.com$/.test(host) ||
+      host === 'youtube-nocookie.com' ||
+      /\.youtube-nocookie\.com$/.test(host);
+    if (!isYoutube) return null;
+    var id = null;
+    if (host === 'youtu.be') {
+      var short = /^\/([A-Za-z0-9_-]{11})\/?$/.exec(u.pathname);
+      if (short) id = short[1];
+    } else if (u.pathname === '/watch') {
+      var v = u.searchParams.get('v');
+      if (v && /^[A-Za-z0-9_-]{11}$/.test(v)) id = v;
+    } else {
+      var seg = /^\/(shorts|live|embed)\/([A-Za-z0-9_-]{11})\/?$/
+        .exec(u.pathname);
+      if (seg && !(seg[1] === 'embed' &&
+          (seg[2] === 'videoseries' || seg[2] === 'live_stream'))) {
+        id = seg[2];
+      }
+    }
+    if (id) return { videoId: id };
+    u.protocol = 'https:';
+    u.hostname = host;
+    return { url: u.href };
+  }
   function linksEl(person) {
     var links = profileLinksOf(person);
     if (!links.length) return null;
@@ -831,8 +893,37 @@
       var a = el('a', 'flvc-profile-link',
         '🔗 ' + l.label + (l.label !== l.host ? ' · ' + l.host : ''));
       a.href = l.url;
-      a.target = '_blank';
       a.rel = 'noopener noreferrer nofollow';
+      /* Snapshot 77: YouTube öffnet in Flivanto YT (Shell =
+         parent), nie extern per target=_blank. Die echte URL
+         bleibt als href sichtbar/kopierbar (Ziel-Host steht im
+         Text), aber Klick UND Mittelklick (auxclick) gehen an
+         die Shell statt in einen neuen externen Tab. Andere
+         Links wie bisher sicher extern. */
+      var yt = youtubeProfileLink(l.url);
+      if (yt) {
+        a.title = 'Öffnet in Flivanto YouTube';
+        var openYoutube = function (ev) {
+          ev.preventDefault();
+          if (window.parent === window) {
+            location.href = '../create/index.html#youtube&' + (yt.videoId
+              ? 'v=' + yt.videoId
+              : 'link=' + encodeURIComponent(yt.url));
+            return;
+          }
+          try {
+            window.parent.postMessage(yt.videoId
+              ? { type: 'flivanto:open-youtube-video',
+                  videoId: yt.videoId }
+              : { type: 'flivanto:open-youtube-link', url: yt.url },
+              location.origin);
+          } catch (e) { /* Shell nicht erreichbar: nichts öffnen */ }
+        };
+        a.addEventListener('click', openYoutube);
+        a.addEventListener('auxclick', openYoutube);
+      } else {
+        a.target = '_blank';
+      }
       nav.appendChild(a);
     });
     return nav;
