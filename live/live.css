@@ -769,8 +769,8 @@ body.rear-camera .video-tile.local .tile-bg{transform:scale(1.18)}
 .board-cell{position:relative;transform-style:preserve-3d}
 .board .cell-light{background:linear-gradient(145deg,#f0d9b5,#e3c491);color:#3a2412}
 .board .cell-dark{background:linear-gradient(145deg,#b58863,#96684a);color:#fff7e8}
-.board-connect4{background:linear-gradient(160deg,#1d4ed8,#172554)!important}
-.board-connect4 .cell-hole{background:radial-gradient(circle at 50% 42%,#0b1026 58%,#1e3a8a 62%);border-radius:50%}
+.board-vier-gewinnt{background:linear-gradient(160deg,#1d4ed8,#172554)!important}
+.board-vier-gewinnt .cell-hole{background:radial-gradient(circle at 50% 42%,#0b1026 58%,#1e3a8a 62%);border-radius:50%}
 .board-tictactoe .board-cell{background:linear-gradient(145deg,#1e1b4b,#11102e);font-size:34px}
 .board-memory .cell-card{background:linear-gradient(145deg,#7c3aed,#db2777)}
 .board-memory .cell-card.is-open{background:linear-gradient(145deg,#fff7ed,#fde68a);color:#431407}
@@ -939,4 +939,61 @@ button.ludo-token{pointer-events:auto;cursor:pointer;min-width:40px;min-height:4
 .ludo-wait-die{font-size:34px;filter:drop-shadow(0 4px 4px rgba(0,0,0,.5))}
 @media (prefers-reduced-motion:reduce){
   .ludo-dest,.ludo-token.just-captured .pawn{animation:none!important}
+}
+
+/* Snapshot 56 (KI2, 1011-1020): Vier gewinnt im Live – echtes
+   7x6-Lochbrett, rote/gelbe Steine fallen animiert in die Spalte,
+   Spalten-Knoepfe oben, Geist-Stein am Landeplatz, Gewinnreihe
+   leuchtet. Daneben bleibt Mensch aergere dich nicht (Kreuzbrett).
+   Nur zwei Spielkarten, keine Suche/Kategorie. */
+.game-catalog{grid-template-columns:repeat(2,minmax(0,1fr));max-height:none;overflow:visible}
+.game-card-ludo,.game-card-vier-gewinnt{width:100%;min-height:118px}
+.game-card-vier-gewinnt .icon{font-size:38px}
+.game-card-vier-gewinnt strong{font-size:20px}
+@media (max-width:420px){.game-catalog{grid-template-columns:1fr}}
+.c4-note{display:flex;align-items:center;gap:8px;font-weight:900;margin:10px 0 4px}
+.c4-dot{flex:0 0 auto;width:20px;height:20px;border-radius:50%;box-shadow:0 3px 5px rgba(0,0,0,.5),inset 0 -3px 5px rgba(0,0,0,.3)}
+.c4-dot.is-red{background:radial-gradient(circle at 35% 28%,#fca5a5,#dc2626 62%,#7f1d1d)}
+.c4-dot.is-yellow{background:radial-gradient(circle at 35% 28%,#fef08a,#eab308 62%,#854d0e)}
+.c4-wrap{width:min(100%,540px);margin:0 auto}
+.c4-drops{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;padding:0 10px;margin-bottom:4px}
+.c4-drop{min-height:44px;border:0;border-radius:12px;background:rgba(255,255,255,.07);color:#fff;
+ font-size:20px;font-weight:1000;cursor:pointer}
+.c4-drop.is-legal{background:linear-gradient(180deg,rgba(74,222,128,.4),rgba(34,211,238,.22));
+ box-shadow:inset 0 0 0 2px rgba(74,222,128,.75);animation:c4DropHint 1.1s ease-in-out infinite}
+.c4-drop.is-full{opacity:.4}
+.c4-drop:disabled{cursor:default}
+.c4-drop.is-legal:active{transform:translateY(2px) scale(.96)}
+@keyframes c4DropHint{50%{transform:translateY(3px);filter:brightness(1.25)}}
+.c4-board{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;padding:10px;
+ background:linear-gradient(160deg,#2563eb,#1e3a8a 55%,#172554);border:5px solid #172554;
+ border-radius:18px}
+.c4-cell{position:relative;aspect-ratio:1;border:0;padding:6%;border-radius:50%;cursor:default;
+ background:radial-gradient(circle at 50% 42%,#0b1026 62%,#1d4ed8 66%,#172554);
+ box-shadow:inset 0 5px 9px rgba(0,0,0,.75),inset 0 -2px 3px rgba(255,255,255,.18);overflow:visible}
+.c4-cell.is-legal{cursor:pointer}
+.c4-cell.is-hover-col{box-shadow:inset 0 5px 9px rgba(0,0,0,.75),inset 0 0 0 3px rgba(74,222,128,.8),0 0 12px rgba(74,222,128,.55)}
+.c4-cell.is-win{box-shadow:inset 0 0 0 4px #fbbf24,0 0 18px rgba(251,191,36,.9)}
+.c4-disc,.c4-ghost{display:block;width:100%;height:100%;border-radius:50%;pointer-events:none}
+.c4-disc.is-red{background:radial-gradient(circle at 35% 28%,#fecaca,#ef4444 45%,#b91c1c 78%,#7f1d1d);
+ box-shadow:inset 0 -5px 8px rgba(0,0,0,.4),0 3px 5px rgba(0,0,0,.5)}
+.c4-disc.is-yellow{background:radial-gradient(circle at 35% 28%,#fef9c3,#facc15 45%,#ca8a04 78%,#854d0e);
+ box-shadow:inset 0 -5px 8px rgba(0,0,0,.35),0 3px 5px rgba(0,0,0,.5)}
+/* Stein faellt sichtbar von oben durch die Spalte auf seinen Platz
+   (Fallhoehe = Reihe, kleiner Aufprall-Bounce am Ende). */
+.c4-disc.is-new{position:relative;z-index:3;animation:c4Fall .62s cubic-bezier(.45,.05,.65,1) both}
+@keyframes c4Fall{
+ 0%{transform:translateY(calc(var(--drop-rows,1) * -108%)) scale(.96)}
+ 68%{transform:translateY(0) scale(1)}
+ 82%{transform:translateY(-9%) scale(1.02)}
+ 100%{transform:translateY(0) scale(1)}
+}
+.c4-disc.is-win{animation:c4WinPulse .8s ease-in-out infinite;filter:brightness(1.3) saturate(1.3)}
+@keyframes c4WinPulse{50%{transform:scale(1.13);filter:brightness(1.65) saturate(1.5)}}
+.c4-ghost{opacity:.32;border:3px dashed rgba(255,255,255,.85);box-sizing:border-box}
+.c4-ghost.is-red{background:#ef4444}
+.c4-ghost.is-yellow{background:#eab308}
+.c4-cell.is-hover-col .c4-ghost{opacity:.75}
+@media (prefers-reduced-motion:reduce){
+ .c4-drop.is-legal,.c4-disc.is-new,.c4-disc.is-win{animation:none!important}
 }
