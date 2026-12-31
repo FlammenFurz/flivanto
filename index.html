@@ -102,7 +102,7 @@ nav .plus{font-size:24px;line-height:1}
 <div id="sheet" role="dialog"><div class="card"><h2 id="sheetTitle"></h2><div id="sheetBody"></div>
 <div class="actions"><button class="primary" id="sheetClose">Schließen</button></div></div></div>
 <script>
-const VERSION='2026.12.31-13';
+const VERSION='2026.12.31-14';
 const $=s=>document.querySelector(s);
 async function api(path,body){
  const r=await fetch(path,{method:body?'POST':'GET',credentials:'same-origin',
