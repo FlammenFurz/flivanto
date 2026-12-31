@@ -148,13 +148,6 @@ nav button{min-height:52px}
 #authAnim .bar i{display:block;height:100%;width:42%;border-radius:99px;
  background:linear-gradient(90deg,#ff2e88,#7b2bff,#22c8ff);width:0;transition:width .35s ease}
 #authAnim.done .bar i{width:100%}
-#bootSteps{text-align:left;margin:18px auto 0;width:min(300px,100%);display:grid;gap:7px;font-size:15px}
-#bootSteps div{display:flex;gap:9px;align-items:center;opacity:.55}
-#bootSteps div.run{opacity:1;font-weight:700}
-#bootSteps div.ok{opacity:1}
-#bootSteps div.err{opacity:1;color:#ffd166}
-#bootSteps .st{width:22px;text-align:center;flex:0 0 auto}
-#bootPct{margin-top:8px;font-size:14px;opacity:.85}
 #bootNext{display:none;margin-top:18px;width:100%}
 #bootNext.on{display:block}
 #authAnim.done .flame{animation:flvPop .45s ease-out}
@@ -173,13 +166,24 @@ nav button{min-height:52px}
 #bootActions.on{display:grid}
 #bootActions button{width:100%;min-height:50px}
 #bootNext{display:block;margin-top:0}
-#bootSteps div .detail{opacity:.75;font-weight:400;font-size:13px}
 #frameBar{height:3px;background:transparent;overflow:hidden;flex:0 0 auto}
 #frameBar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#ff2e88,#22c8ff);transition:width .25s ease,opacity .25s}
 #frameBar.on i{width:72%}
 #frameBar.done i{width:100%;opacity:0}
 nav button:focus-visible,#topbar button:focus-visible{outline:2px solid #22c8ff;outline-offset:-2px}
 .two button[aria-expanded="true"]{box-shadow:inset 0 0 0 2px #ffffff88}
+
+/* Snapshot 40: Start ohne Pruef-Texte. Still abfragen, ob eingeloggt.
+   Nicht eingeloggt: direkt Registrierung/Anmeldung, kein Balken.
+   Eingeloggt: NUR der Ladebalken (keine Schrittliste, kein Text,
+   was geprueft wird), danach Willkommensnachricht. */
+#authAnim .status,#authAnim .hint{display:none}
+#authAnim .bar{display:none}
+#authAnim.checking .flame,#authAnim.checking .brand{display:none}
+#authAnim.checking .bar{display:block;width:min(340px,100%);margin:0 auto}
+#authAnim.welcome .status,#authAnim.welcome .hint,
+#authAnim.problem .status,#authAnim.problem .hint{display:block}
+#authAnim.welcome .bar{display:block}
 </style></head><body>
 <section id="gate">
  <div class="logo">🔥 Fli<b>vanto</b></div>
@@ -214,12 +218,10 @@ nav button:focus-visible,#topbar button:focus-visible{outline:2px solid #22c8ff;
 <div id="authAnim" class="on" role="status" aria-live="polite" aria-hidden="false"><div class="box">
  <div class="flame" id="authIcon" aria-hidden="true">🔥</div>
  <div class="brand">Fli<b>vanto</b></div>
- <div class="status" id="authStatus">Flivanto wird geprüft …</div>
- <div class="hint" id="authHint">Verbindung und Anmeldung werden echt geprüft</div>
+ <div class="status" id="authStatus"></div>
+ <div class="hint" id="authHint"></div>
  <div class="bar"><i id="bootBar"></i></div>
- <div id="bootPct">0 %</div>
- <div id="bootSteps"></div>
- <div id="bootActions"><button class="primary" id="bootNext" type="button">Trotzdem weiter</button><button class="ghost" id="bootRetry" type="button">Erneut prüfen</button></div>
+ <div id="bootActions"><button class="primary" id="bootNext" type="button">Trotzdem weiter</button><button class="ghost" id="bootRetry" type="button">Erneut versuchen</button></div>
 </div></div>
 <main id="app">
  <header id="topbar"><button type="button" class="ghost" id="menuBtn" aria-label="Menü öffnen" aria-expanded="false" aria-controls="drawer">☰ Menü</button><div class="brand">🔥 Fli<b>vanto</b></div><button type="button" class="ghost" id="walletBtn">🪙 Wallet</button></header>
@@ -254,7 +256,7 @@ nav button:focus-visible,#topbar button:focus-visible{outline:2px solid #22c8ff;
 <div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" aria-hidden="true"><div class="card"><h2 id="sheetTitle"></h2><div id="sheetBody"></div>
 <div class="actions"><button class="primary" id="sheetClose">Schließen</button></div></div></div>
 <script>
-const VERSION='2026.12.31-35';
+const VERSION='2026.12.31-36';
 const $=s=>document.querySelector(s);
 async function api(path,body){
  const r=await fetch(path,{method:body?'POST':'GET',credentials:'same-origin',
@@ -266,15 +268,26 @@ async function api(path,body){
 }
 
 const esc=v=>String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const authAnim={el:$('#authAnim'),icon:$('#authIcon'),status:$('#authStatus'),hint:$('#authHint'),timer:null,startedAt:performance.now(),
- start(status,hint,animate){clearTimeout(this.timer);this.startedAt=performance.now();
-  $('#bootBar').style.width='0%';$('#bootPct').textContent='0 %';$('#bootSteps').innerHTML='';
-  $('#bootActions').classList.remove('on');
-  this.el.classList.remove('done');this.el.classList.toggle('anim',!!animate);
-  this.el.classList.add('on');this.el.setAttribute('aria-hidden','false');
-  this.status.textContent=status;this.hint.textContent=hint||'Einen Moment bitte';},
- stop(){clearTimeout(this.timer);this.el.classList.remove('on','done','anim');
-  this.el.setAttribute('aria-hidden','true');$('#bootActions').classList.remove('on')}};
+const authAnim={el:$('#authAnim'),status:$('#authStatus'),hint:$('#authHint'),
+ // Snapshot 40: kein Text, was geprueft wird.
+ splash(){this.el.className='on';this.el.setAttribute('aria-hidden','false');
+  this.status.textContent='';this.hint.textContent='';
+  $('#bootActions').classList.remove('on')},
+ checking(){$('#bootBar').style.width='0%';
+  this.el.className='on checking anim';this.el.setAttribute('aria-hidden','false');
+  this.status.textContent='';this.hint.textContent='';
+  $('#bootActions').classList.remove('on')},
+ welcome(user){$('#bootBar').style.width='100%';
+  this.el.className='on welcome done anim';this.el.setAttribute('aria-hidden','false');
+  this.status.textContent='Willkommen zurück!';
+  this.hint.textContent='@'+user.username+' · Schön, dass du da bist';
+  $('#bootActions').classList.remove('on')},
+ problem(){this.el.className='on problem';this.el.setAttribute('aria-hidden','false');
+  this.status.textContent='Etwas ging nicht.';
+  this.hint.textContent='Bitte versuch es noch einmal.';
+  $('#bootActions').classList.add('on')},
+ stop(){this.el.className='';this.el.setAttribute('aria-hidden','true');
+  $('#bootActions').classList.remove('on')}};
 let currentUser=null;
 function showApp(){$('#gate').style.display='none';$('#app').style.display='flex';
  if(!$('#frame').getAttribute('src'))navLoad('feed/index.html');}
@@ -309,7 +322,7 @@ $('#fLogin').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target
  try{const d=await api('/api/login',{login:String(f.get('login')||'').trim(),
    password:f.get('password'),human:f.get('human')==='on'});
   e.target.querySelector('[name=password]').value='';
-  // Erst jetzt angemeldet: Animation + echte Start-Pruefung aller Bereiche.
+  // Erst jetzt eingeloggt: nur Ladebalken, dann Willkommensnachricht.
   await boot(true,d&&d.user?d.user:null);
  }catch(err){$('#msg').textContent=err.message}finally{busy(e.target,false)}};
 // Passwort vergessen / Bestaetigung erneut: E-Mail aus dem Login-Feld.
@@ -335,17 +348,18 @@ addEventListener('message',e=>{
  if(e.data==='flivanto:open-feed'||e.data==='flivanto:close-create')go('feed/index.html');
  if(e.data==='flivanto:open-chat')go('chat/index.html');
  if(e.data==='flivanto:open-profile')go('profile/index.html?view=profile');});
-// Snapshot 36 (KI1): Start-Pruefung mit Ladebalken, maximal 20 Sekunden.
-// Echte API-Checks mit Antwort-Pruefung (kein ✅ fuer leere/kaputte Daten).
-// Verbindung+Anmeldung zuerst parallel, danach alle Bereiche parallel –
-// so bleibt es schnell und der Balken zaehlt nur wirklich fertige Checks.
-// Flammen-Animation erst, wenn /api/me die Anmeldung bestaetigt hat.
+// Snapshot 40: Start still abfragen, ob die Person eingeloggt ist.
+// Nicht eingeloggt: direkt Registrierung/Anmeldung, KEIN Balken.
+// Eingeloggt: Datenbank/Konto/Funktionen im Hintergrund pruefen,
+// sichtbar ist NUR der Ladebalken (kein Text, was geprueft wird,
+// keine Schrittliste, keine Prozentzahl), maximal 20 Sekunden,
+// danach die Willkommensnachricht.
 const BOOT_DEADLINE=20000;
 let bootRunning=false;
 function bootFetch(path,deadline){
  return new Promise((resolve,reject)=>{
   const left=deadline-performance.now();
-  if(left<=0){reject(new Error('Zeitüberschreitung (20 Sekunden)'));return}
+  if(left<=0){reject(new Error('Zeitüberschreitung'));return}
   const c=new AbortController();
   const t=setTimeout(()=>{c.abort();reject(new Error('Zeitüberschreitung'))},
    Math.min(8000,left));
@@ -361,95 +375,76 @@ function bootFetch(path,deadline){
 async function boot(afterLogin,loginUser){
  if(bootRunning)return;bootRunning=true;
  const deadline=performance.now()+BOOT_DEADLINE;
- authAnim.start('Flivanto wird geprüft …',
-  'Verbindung und Anmeldung werden echt geprüft',!!afterLogin);
- const stepsEl=$('#bootSteps'),bar=$('#bootBar'),pct=$('#bootPct');
- // key, Label, Pfad, Antwort-Pruefung, Detail-Text aus echter Antwort
- const defs=[
-  ['health','Verbindung prüfen','/api/health',
-   d=>d&&d.db===true?null:'Datenbank nicht erreichbar',()=>''],
-  ['me','Anmeldung prüfen','/api/me',
-   d=>d&&d.user&&d.user.username?null:'Konto-Antwort unvollständig',
-   d=>'@'+d.user.username],
-  ['mod','Konto-Status prüfen','/api/me/moderation',
-   d=>Array.isArray(d.warnings)?null:'Status-Antwort unvollständig',
-   d=>d.suspension?'Sperre aktiv':(d.active_warnings?d.active_warnings+' Verwarnung(en)':'alles in Ordnung')],
-  ['wallet','Wallet laden','/api/wallet',
-   d=>d.wallet&&Number.isFinite(Number(d.wallet.coins))&&Number.isFinite(Number(d.wallet.diamonds))?null:'Wallet-Antwort unvollständig',
-   d=>Number(d.wallet.coins).toLocaleString('de-DE')+' Coins · '+Number(d.wallet.diamonds).toLocaleString('de-DE')+' Diamanten'],
-  ['live','Live laden','/api/live',
-   d=>Array.isArray(d.live)?null:'Live-Antwort unvollständig',
-   d=>d.live.length?d.live.length+' Live(s) gerade aktiv':'gerade kein Live'],
-  ['yt','YouTube laden','/api/youtube/saved',
-   d=>Array.isArray(d.saved)?null:'YouTube-Antwort unvollständig',
-   d=>d.saved.length?d.saved.length+' gemerkt':'noch nichts gemerkt'],
-  ['chat','Chat laden','/api/chat-rooms',
-   d=>Array.isArray(d.rooms)?null:'Chat-Antwort unvollständig',
-   d=>d.rooms.length?d.rooms.length+' Raum/Räume':'noch keine Räume'],
-  ['profile','Profil laden','/api/me/profile',
-   d=>d.profile&&typeof d.profile==='object'?null:'Profil-Antwort unvollständig',()=>'']];
- const rows={};
- for(const [key,label] of defs){const d=document.createElement('div');
-  d.innerHTML='<span class="st">⏳</span><span></span>';
-  d.lastChild.textContent=label;stepsEl.appendChild(d);rows[key]=d}
- let done=0;const errors=[];let user=loginUser||null;
- let authState=afterLogin?'in':'unknown'; // in | out | unknown (Netzfehler)
- const progress=()=>{const p=Math.round(done/defs.length*100);
-  bar.style.width=p+'%';pct.textContent=p+' %'};
- progress();
- const setRow=(key,cls,icon,text)=>{const row=rows[key];
-  row.classList.remove('run');if(cls)row.classList.add(cls);
-  row.querySelector('.st').textContent=icon;row.lastChild.textContent=text};
- const runStep=async([key,label,path,check,detail])=>{
-  rows[key].classList.add('run');rows[key].querySelector('.st').textContent='🔄';
-  try{
-   const d=await bootFetch(path,deadline);
-   const bad=check(d);if(bad)throw new Error(bad);
-   if(key==='me'){user=d.user;authState='in';
-    authAnim.el.classList.add('anim'); // Animation erst ab hier
-    $('#authStatus').textContent='Willkommen zurück!';
-    $('#authHint').textContent='@'+user.username+' · Bereiche werden geprüft';}
-   const det=detail(d);
-   setRow(key,'ok','✅',label.replace(/ (prüfen|laden)$/,'')+(det?' – '+det:''));
-   if(key==='mod'&&(d.warnings||[]).some(w=>!w.seen_at&&w.status==='active'))
-    setTimeout(()=>openMod(),700);
-   return d;
-  }catch(e){
-   if(key==='me'&&e.code===401){authState='out';
-    setRow(key,'ok','👤','Nicht angemeldet');return null}
-   setRow(key,'err','⚠️',label+': '+e.message);errors.push(label);return null;
-  }finally{done++;progress()}
- };
- // Phase 1: Verbindung + Anmeldung parallel.
- await Promise.all([runStep(defs[0]),runStep(defs[1])]);
- // Phase 2: Bereiche nur mit bestaetigter Anmeldung, sonst ehrlich ueberspringen.
- if(authState==='in')await Promise.all(defs.slice(2).map(runStep));
- else for(const [key,label] of defs.slice(2)){
-  setRow(key,'','–',label+(authState==='out'
-   ?' (erst nach Anmeldung)':' (nicht geprüft – Anmeldung unklar)'));
-  done++;progress()}
- bar.style.width='100%';pct.textContent='100 %';bootRunning=false;
- const finish=async()=>{
-  $('#bootActions').classList.remove('on');
-  if((authState==='in'||afterLogin)&&user){currentUser=user;
-   $('#mAdminMod').hidden=!user.can_admin;
-   $('#authStatus').textContent='Willkommen zurück!';
-   $('#authHint').textContent='@'+user.username+' · Schön, dass du da bist';
-   authAnim.el.classList.add('done');showApp();
-   await new Promise(r=>setTimeout(r,800));authAnim.stop()}
-  else{currentUser=null;authAnim.stop();showForm('login');
-   if(authState==='unknown')
-    $('#msg').textContent='Anmeldung konnte gerade nicht geprüft werden (Verbindung?). Bitte erneut versuchen.'}};
- if(errors.length){
-  $('#authStatus').textContent=authState==='in'
-   ?'Prüfung fertig, mit Hinweisen':'Prüfung nicht vollständig';
-  $('#authHint').textContent='Nicht alles ging: '+errors.join(', ')+'.';
-  const actions=$('#bootActions');actions.classList.add('on');
-  $('#bootNext').textContent=(authState==='in'||afterLogin)?'Trotzdem in die App':'Zur Anmeldung';
-  $('#bootNext').onclick=finish;
-  $('#bootRetry').onclick=()=>boot(afterLogin,loginUser);
-  $('#bootRetry').focus({preventScroll:true});
- }else await finish();
+ let user=loginUser||null;
+ try{
+  if(!afterLogin){
+   // Still abfragen, ob eingeloggt – noch kein Balken, kein Text.
+   authAnim.splash();
+   try{
+    const d=await bootFetch('/api/me',deadline);
+    if(!d||!d.user||!d.user.username)throw new Error('unvollständig');
+    user=d.user;
+   }catch(e){
+    bootRunning=false;currentUser=null;authAnim.stop();showForm('login');
+    if(e.code!==401)
+     $('#msg').textContent='Gerade keine Verbindung. Bitte erneut versuchen.';
+    return;
+   }
+  }
+  // Ab hier ist die Person eingeloggt: nur der Balken ist sichtbar.
+  authAnim.checking();
+  const bar=$('#bootBar');
+  // Pfad + Antwort-Pruefung, bewusst ohne sichtbare Beschriftung.
+  const defs=[
+   ['/api/health',d=>d&&d.db===true],
+   ['/api/me',d=>d&&d.user&&d.user.username],
+   ['/api/me/moderation',d=>Array.isArray(d.warnings)],
+   ['/api/wallet',d=>d.wallet&&Number.isFinite(Number(d.wallet.coins))
+     &&Number.isFinite(Number(d.wallet.diamonds))],
+   ['/api/live',d=>Array.isArray(d.live)],
+   ['/api/youtube/saved',d=>Array.isArray(d.saved)],
+   ['/api/chat-rooms',d=>Array.isArray(d.rooms)],
+   ['/api/me/profile',d=>d.profile&&typeof d.profile==='object']];
+  let done=0,errors=0,authLost=false,unseenWarning=false;
+  const progress=()=>{bar.style.width=Math.round(done/defs.length*100)+'%'};
+  progress();
+  await Promise.all(defs.map(async([path,check])=>{
+   try{
+    const d=await bootFetch(path,deadline);
+    if(!check(d))throw new Error('unvollständig');
+    if(path==='/api/me')user=d.user;
+    if(path==='/api/me/moderation'
+     &&(d.warnings||[]).some(w=>!w.seen_at&&w.status==='active'))
+     unseenWarning=true;
+   }catch(e){
+    if(path==='/api/me'&&e.code===401)authLost=true;else errors++;
+   }finally{done++;progress()}
+  }));
+  bootRunning=false;
+  if(authLost||!user){currentUser=null;authAnim.stop();showForm('login');return}
+  const finish=async()=>{
+   currentUser=user;$('#mAdminMod').hidden=!user.can_admin;
+   authAnim.welcome(user);showApp();
+   if(unseenWarning)setTimeout(()=>openMod(),1600);
+   await new Promise(r=>setTimeout(r,1400));authAnim.stop()};
+  if(errors){
+   // Ehrlich, aber ohne zu nennen, was geprueft wurde.
+   authAnim.problem();
+   $('#bootNext').onclick=finish;
+   $('#bootRetry').onclick=()=>boot(true,user);
+   $('#bootRetry').focus({preventScroll:true});
+  }else await finish();
+ }catch(e){
+  bootRunning=false;
+  if(user){authAnim.problem();
+   $('#bootNext').onclick=async()=>{currentUser=user;
+    $('#mAdminMod').hidden=!user.can_admin;
+    authAnim.welcome(user);showApp();
+    await new Promise(r=>setTimeout(r,1400));authAnim.stop()};
+   $('#bootRetry').onclick=()=>boot(true,user);
+  }else{currentUser=null;authAnim.stop();showForm('login');
+   $('#msg').textContent='Gerade keine Verbindung. Bitte erneut versuchen.'}
+ }
 }
 boot(false,null);
 
