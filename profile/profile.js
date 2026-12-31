@@ -32,7 +32,13 @@
       return r.text().then(function (txt) {
         var data = null;
         try { data = txt ? JSON.parse(txt) : null; } catch (e) { /* kein JSON */ }
-        if (!data) throw new Error('Server gerade nicht erreichbar. Bitte erneut versuchen.');
+        if (!data || typeof data !== 'object') {
+          var httpErr = new Error(r.status === 401 ? 'Bitte melde dich an, um das zu sehen.'
+            : r.status === 429 ? 'Zu viele Versuche. Bitte kurz warten und erneut versuchen.'
+            : r.status >= 500 ? 'Serverfehler (' + r.status + '). Bitte erneut versuchen.'
+            : 'Server-Antwort nicht lesbar (' + r.status + '). Bitte erneut versuchen.');
+          httpErr.status = r.status; throw httpErr;
+        }
         if (!r.ok || data.ok === false) {
           var err = new Error(data.error || 'Das hat nicht geklappt.');
           err.code = data.code || null; err.status = r.status; err.data = data; throw err;
@@ -283,7 +289,9 @@
       api('/me'), api('/me/profile').catch(function () { return null; }),
       api('/me/stats').catch(function () { return null; })
     ]).then(function (r) {
-      var me = r[0].user || {}; state.me = me;
+      var me = r[0].user || {};
+      if (!me.username) throw new Error('Profil konnte nicht geladen werden. Bitte erneut versuchen.');
+      state.me = me;
       var p = (r[1] && r[1].profile) || null; /* null = Laden fehlgeschlagen */
       var pv = p || {};
       var st = (r[2] && r[2].stats) || null;
@@ -310,7 +318,10 @@
           '<div class="flv-stats">' +
             '<div><b>' + num(st && st.following) + '</b><span>Gefolgt</span></div>' +
             '<div><b>' + num(st && st.followers) + '</b><span>Follower</span></div>' +
+            '<div><b>' + num(st && st.videos_count) + '</b><span>Videos</span></div>' +
+            '<div><b>' + num(st && st.likes_received) + '</b><span>Likes</span></div>' +
           '</div>' +
+          (!st ? '<p class="flv-note">⚠️ Deine Zahlen konnten nicht geladen werden – „–“ heißt unbekannt, nicht 0.</p>' : '') +
           '<div class="flv-row"><button class="flv-btn" id="flv-edit-btn">Profil bearbeiten</button>' +
           '<button class="flv-btn alt" id="flv-share-btn">Profil teilen</button></div>' +
           '<div class="flv-row"><button class="flv-btn blue" id="flv-dating-btn">💘 ' +
@@ -322,7 +333,8 @@
                : !(me.bio || pv.bio) ? 'Eine Bio fehlt noch' : 'Interessen fehlen noch') +
               ' – über „Profil bearbeiten“ ergänzen.</p>' : '') +
           '<p class="flv-note">' +
-          (pv.dating_profile_created
+          (!p ? '⚠️ Profil-Details konnten nicht geladen werden – Dating-Status unbekannt, bitte Seite neu laden.'
+            : pv.dating_profile_created
             ? '💘 Dating-Profil vorhanden – ob Dating an ist, siehst du im Dating-Bereich.'
             : '💘 Noch kein Dating-Profil. Dating geht nur mit eigenem Profil, gezeigter Stadt und grobem Standort.') +
           '</p>' +
@@ -569,6 +581,7 @@
       '<input class="flv-input" id="flv-danger-confirm" autocomplete="off">' +
       '<div class="flv-row"><button class="flv-btn alt" id="flv-deactivate-btn">Deaktivieren</button>' +
       '<button class="flv-btn danger" id="flv-delete-btn">Endgültig löschen</button></div>' +
+      '<p class="flv-note" id="flv-danger-main" hidden>🛡️ Haupt-Admin-Konto: Deaktivieren/Löschen ist gesperrt, damit das geschützte Guthaben erhalten bleibt.</p>' +
       '</div></details></div>' +
 
       (me.can_admin === true
@@ -599,6 +612,16 @@
       (String(me.username || '').toLowerCase() === 'mrflammenfurz' &&
        me.can_admin === true);
   }
+  /* Snapshot 50 (452): Ausgebbar ist nur, was ueber dem Floor liegt.
+     Anzeige bleibt Serverstand (per MAX angehoben), Tausch/Shop duerfen
+     den Floor nie antasten - Vorschau/Knoepfe sperren das vorher. */
+  function spendable(cur) {
+    var w = walletState.wallet || {};
+    var bal = Number(cur === 'coins' ? w.coins : w.diamonds);
+    if (!isFinite(bal)) return null;
+    var floor = isMainAdminMe() ? WALLET_FLOOR[cur] : 0;
+    return Math.max(0, bal - floor);
+  }
   function renderWallet(w) {
     if (!w || typeof w !== 'object') w = {};
     if (isMainAdminMe()) {
@@ -627,6 +650,10 @@
       kvRow('🪙 Coins', fmtNum(w.coins)) +
       kvRow('💎 Diamanten', fmtNum(w.diamonds)) +
       kvRow('Guthaben-Wert', fmtEur(w.total_eur)) +
+      (isMainAdminMe()
+        ? kvRow('Davon ausgebbar (Floor bleibt stehen)',
+            fmtNum(spendable('coins')) + ' 🪙 · ' + fmtNum(spendable('diamonds')) + ' 💎')
+        : '') +
       (w.real_money_topup_enabled === false
         ? '<p class="flv-note">Echtgeld-Aufladung ist noch nicht aktiviert – ' +
           'es wird nichts abgebucht. Kaufen geht mit Coins/Diamanten im Shop unten, ' +
@@ -656,11 +683,12 @@
       /* Snapshot 49 (363): ueber dem bekannten Guthaben gleich ehrlich
          warnen und sperren, statt erst den Server ablehnen zu lassen.
          Unbekanntes Guthaben entscheidet weiter der Server. */
-      var have = Number(dir.value === 'coins_to_diamonds'
-        ? (walletState.wallet || {}).coins
-        : (walletState.wallet || {}).diamonds);
-      if (isFinite(have) && n > have) {
-        out.textContent = 'So viel hast du nicht: dein Guthaben ist ' +
+      var cur = dir.value === 'coins_to_diamonds' ? 'coins' : 'diamonds';
+      var have = spendable(cur);
+      if (have != null && n > have) {
+        out.textContent = (isMainAdminMe()
+          ? 'Das würde dein geschütztes Mindestguthaben unterschreiten. Ausgebbar: '
+          : 'So viel hast du nicht: dein Guthaben ist ') +
           fmtNum(have) + ' ' +
           (dir.value === 'coins_to_diamonds' ? 'Coins' : 'Diamanten') + '.';
         if (exBtn) exBtn.disabled = true;
@@ -752,16 +780,32 @@
     var s = String(kind || 'Buchung').replace(/_/g, ' ').trim();
     return '🧾 ' + (s ? s.charAt(0).toUpperCase() + s.slice(1) : 'Buchung');
   }
+  var txKind = '';
   function loadTransactions(body) {
     var seq = accSeq(body);
-    api('/wallet/transactions').then(function (r) {
+    api('/wallet/transactions' + (txKind ? '?kind=' + encodeURIComponent(txKind) : ''))
+      .then(function (r) {
       if (accStale(body, seq)) return;
+      if (!Array.isArray(r.transactions)) {
+        throw new Error('Buchungen konnten nicht geladen werden.');
+      }
       var txs = arrOf(r.transactions);
-      body.innerHTML = (txs.length ? txs.map(function (t) {
+      var filterHtml = '<label class="flv-label" for="flv-tx-kind">Art filtern</label>' +
+        '<select class="flv-select" id="flv-tx-kind">' +
+        [['', 'Alle Buchungen'], ['exchange', '🔁 Tausch'], ['shop', '🛒 Shop'],
+         ['live_gift_sent', '🎁 Geschenk gesendet'], ['live_gift_received', '🎁 Geschenk erhalten'],
+         ['live_extra', '🔴 Live-Extra'], ['live_treasure', '🧰 Schatztruhe'],
+         ['admin_adjust', '🛡️ Admin-Anpassung']].map(function (o) {
+          return '<option value="' + o[0] + '"' + (txKind === o[0] ? ' selected' : '') +
+            '>' + o[1] + '</option>';
+        }).join('') + '</select>';
+      body.innerHTML = filterHtml + (txs.length ? txs.map(function (t) {
         var parts = [];
         var c = signed(t.coins_delta), d = signed(t.diamonds_delta);
         if (c) parts.push(c + ' 🪙');
+        else if (t.coins_delta != null && isFinite(Number(t.coins_delta))) parts.push('0 🪙');
         if (d) parts.push(d + ' 💎');
+        else if (t.diamonds_delta != null && isFinite(Number(t.diamonds_delta))) parts.push('0 💎');
         var meta = [];
         if (t.created_at) meta.push(fmtDate(t.created_at));
         if (t.id != null) meta.push('Nr. ' + (t.source ? t.source + '-' : '') + t.id);
@@ -774,7 +818,14 @@
           '</span><b>' + esc(parts.join(' · ') || (t.coins_delta != null && t.diamonds_delta != null ? '0' : '–')) + '</b></div>';
       }).join('') + (r.truncated
         ? '<p class="flv-note">Es werden nur die neuesten 200 Buchungen gezeigt.</p>' : '')
-        : '<p class="flv-note">Noch keine Wallet-Buchungen.</p>');
+        : '<p class="flv-note">' + (txKind
+          ? 'Keine Buchungen dieser Art.' : 'Noch keine Wallet-Buchungen.') + '</p>');
+      var sel = body.querySelector('#flv-tx-kind');
+      if (sel) sel.addEventListener('change', function () {
+        txKind = sel.value;
+        body.innerHTML = '<p class="flv-note">Lädt …</p>';
+        loadTransactions(body);
+      });
     }).catch(function (e) { if (!accStale(body, seq)) accFail(body, e); });
   }
   function loadGifts(body) {
@@ -799,12 +850,27 @@
 
   /* --- Shop (Kauf nur mit Coins/Diamanten, kein Echtgeld) --- */
   var shopState = { catalog: null, category: 'all', buyKeys: {} };
+  function shopSpendable(cur) {
+    var w = (shopState.catalog && shopState.catalog.wallet) || walletState.wallet || {};
+    var bal = Number(cur === 'coins' ? w.coins : w.diamonds);
+    if (!isFinite(bal)) return null;
+    var floor = isMainAdminMe() ? WALLET_FLOOR[cur] : 0;
+    return Math.max(0, bal - floor);
+  }
   function shopItemHtml(item) {
-    var btns = '';
-    if (item.price_coins != null && isFinite(Number(item.price_coins)) && Number(item.price_coins) >= 0) btns += '<button class="flv-btn sm" data-buy="' +
-      esc(item.id) + '" data-cur="coins">🪙 ' + fmtNum(item.price_coins) + '</button>';
-    if (item.price_diamonds != null && isFinite(Number(item.price_diamonds)) && Number(item.price_diamonds) >= 0) btns += '<button class="flv-btn sm alt" data-buy="' +
-      esc(item.id) + '" data-cur="diamonds">💎 ' + fmtNum(item.price_diamonds) + '</button>';
+    var btns = '', tooDear = false;
+    [['coins', item.price_coins, '🪙', ''], ['diamonds', item.price_diamonds, '💎', ' alt']]
+      .forEach(function (o) {
+        if (!validPrice(o[1])) return;
+        var can = shopSpendable(o[0]);
+        var off = can != null && Number(o[1]) > can;
+        if (off) tooDear = true;
+        btns += '<button class="flv-btn sm' + o[3] + '" data-buy="' + esc(item.id) +
+          '" data-cur="' + o[0] + '"' + (off ? ' disabled title="Nicht genug ausgebbares Guthaben"' : '') +
+          '>' + o[2] + ' ' + fmtNum(o[1]) + '</button>';
+      });
+    if (tooDear) btns += '<p class="flv-note">Nicht genug ausgebbares Guthaben' +
+      (isMainAdminMe() ? ' – dein geschütztes Mindestguthaben bleibt stehen.' : '.') + '</p>';
     return '<div class="flv-shop-item"><div class="flv-shop-head"><span>' +
       esc(item.icon || '🛒') + ' <b>' + esc(item.name || item.id) + '</b></span>' +
       (item.duration_days ? '<span class="flv-note">' + fmtNum(item.duration_days) +
@@ -819,7 +885,7 @@
     var data = shopState.catalog || {};
     var allItems = arrOf(data.items), allCats = arrOf(data.categories);
     var buyable = function (i) {
-      return i.purchasable !== false &&
+      return i.purchasable !== false && i.id != null && String(i.id) !== '' &&
         (validPrice(i.price_coins) || validPrice(i.price_diamonds));
     };
     var cats = [{ id: 'all', label: 'Alle', icon: '🛒' }]
@@ -844,7 +910,7 @@
       return it ? ((it.icon || '') + ' ' + (it.name || it.id)).trim() : id;
     };
     body.innerHTML =
-      (data.topup && data.topup.enabled === false
+      (!(data.topup && data.topup.enabled === true)
         ? '<p class="flv-note">Echtgeld-Aufladung ist noch nicht aktiviert. ' +
           'Hier kaufst du nur mit deinen Coins/Diamanten.</p>' : '') +
       '<div class="flv-chips">' + cats.map(function (c) {
@@ -926,8 +992,10 @@
     var seq = accSeq(body);
     api('/me/visibility').then(function (r) {
       if (accStale(body, seq)) return;
-      var cur = ['public', 'followers', 'private'].indexOf(r.account_visibility) >= 0
-        ? r.account_visibility : 'public';
+      if (['public', 'followers', 'private'].indexOf(r.account_visibility) < 0) {
+        throw new Error('Sichtbarkeit konnte nicht geladen werden.');
+      }
+      var cur = r.account_visibility;
       body.innerHTML =
         '<label class="flv-label" for="flv-vis-sel">Wer darf mein Konto sehen?</label>' +
         '<select class="flv-select" id="flv-vis-sel">' +
@@ -978,21 +1046,32 @@
             (/Z|[+-]\d\d:?\d\d$/.test(w.expires_at) ? '' : 'Z')) > Date.now());
       });
       var susp = r.suspension;
+      var nextStrike = r.next_strike && typeof r.next_strike === 'object' ? r.next_strike : null;
       body.innerHTML =
-        kvRow('Aktive Verwarnungen', fmtNum(r.active_warnings) + ' / 3') +
+        kvRow('Aktive Verwarnungen',
+          (r.active_warnings == null ? '–' : fmtNum(r.active_warnings)) + ' / 3') +
         kvRow('Sperre', susp
-          ? (susp.permanent ? 'dauerhaft' : 'bis ' + fmtDate(susp.until))
+          ? (susp.permanent ? 'dauerhaft'
+            : fmtDate(susp.until) ? 'bis ' + fmtDate(susp.until)
+            : 'aktiv (Enddatum unbekannt)')
           : 'keine') +
+        (nextStrike ? kvRow('Nächste mögliche Sperre',
+          nextStrike.permanent ? 'dauerhaft'
+            : nextStrike.days != null ? fmtNum(nextStrike.days) + ' Tage' : '–') : '') +
         (warnings.length ? warnings.map(function (w) {
           return '<div class="flv-kv"><span>⚠️ ' + esc(w.category || 'Verwarnung') +
-            '</span><b>' + esc(fmtDate(w.created_at).split(',')[0]) + '</b></div>';
+            (w.expires_at && fmtDate(w.expires_at)
+              ? '<br><small>läuft ab: ' + esc(fmtDate(w.expires_at).split(',')[0]) + '</small>' : '') +
+            '</span><b>' + esc(fmtDate(w.created_at).split(',')[0] || '–') + '</b></div>';
         }).join('') : '<p class="flv-note">Keine aktiven Verwarnungen. 👍</p>') +
         (r.appeal_open
           ? '<p class="flv-note">✉️ Dein Einspruch ist gesendet und wird geprüft.</p>'
-          : '<label class="flv-label" for="flv-appeal-text">Einspruch (kurz begründen)</label>' +
+          : '<label class="flv-label" for="flv-appeal-text">Einspruch (kurz begründen) ' +
+            '<span class="flv-count" data-count-for="flv-appeal-text"></span></label>' +
             '<textarea class="flv-textarea" id="flv-appeal-text" maxlength="1000" ' +
             'placeholder="Warum sollte das geprüft werden?"></textarea>' +
             '<div class="flv-row"><button class="flv-btn alt" id="flv-appeal-btn">Einspruch senden</button></div>');
+      bindCounters(body);
       api('/me/moderation/ack', { method: 'POST', body: {} }).catch(function () {});
       var appealBtn = body.querySelector('#flv-appeal-btn');
       if (appealBtn) appealBtn.addEventListener('click', function (ev) {
@@ -1158,15 +1237,20 @@
     if (ex) ex.addEventListener('click', function () {
       ex.disabled = true;
       api('/me/export').then(function (r) {
-        var blob = new Blob([JSON.stringify(r.export || r, null, 2)],
+        var expData = r.export || r;
+        if (!expData || typeof expData !== 'object' ||
+            !(expData.konto || expData.profile || expData.exportiert_am)) {
+          throw new Error('Export konnte nicht erstellt werden. Bitte erneut versuchen.');
+        }
+        var blob = new Blob([JSON.stringify(expData, null, 2)],
           { type: 'application/json' });
         var a = document.createElement('a');
         a.href = URL.createObjectURL(blob);
         a.download = 'flivanto-meine-daten.json';
         document.body.appendChild(a); a.click(); a.remove();
         setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
-        var exp = r.export || r;
-        toast(exp && ((exp.gekuerzt && exp.gekuerzt.length) || exp.transactions_truncated)
+        var exp = expData;
+        toast(exp && ((Array.isArray(exp.gekuerzt) && exp.gekuerzt.length) || exp.transactions_truncated)
           ? 'Export heruntergeladen – Achtung: Teile sind gekürzt (steht in der Datei).'
           : 'Daten-Export heruntergeladen.');
         ex.disabled = false;
@@ -1201,7 +1285,8 @@
       if (conf !== word) return toast('Bitte zur Bestätigung ' + word + ' eingeben.');
       if (!confirm(mode === 'delete'
           ? 'Konto endgültig löschen? Das geht nicht rückgängig zu machen.'
-          : 'Konto deaktivieren?')) return;
+          : 'Konto deaktivieren? Profil wird versteckt, Matches/Chats enden. ' +
+            'Durch erneute Anmeldung wird es wieder aktiviert.')) return;
       /* Snapshot 49 (367): Deaktivieren UND Loeschen waehrend des
          Vorgangs sperren - kein zweiter Gefahren-Vorgang parallel. */
       var deBtn = $('#flv-deactivate-btn'), delBtn = $('#flv-delete-btn');
@@ -1216,10 +1301,16 @@
           if (deBtn) deBtn.disabled = false;
           if (delBtn) delBtn.disabled = false;
           $('#flv-danger-pw').value = '';
+          $('#flv-danger-confirm').value = '';
           toast(e.message);
         });
     };
     var de = $('#flv-deactivate-btn'), del = $('#flv-delete-btn');
+    if (isMainAdminMe()) {
+      [de, del, $('#flv-danger-pw'), $('#flv-danger-confirm')]
+        .forEach(function (x) { if (x) x.disabled = true; });
+      var dm = $('#flv-danger-main'); if (dm) dm.hidden = false;
+    }
     if (de) de.addEventListener('click', function () {
       danger('deactivate', 'DEAKTIVIEREN', '/me/deactivate', de); });
     if (del) del.addEventListener('click', function () {
@@ -1253,7 +1344,8 @@
   var RANK = { user: 0, moderator: 1, admin: 2, superadmin: 3 };
   function adminUserHtml(u, me) {
     var isSelf = Number(u.id) === Number(me.id);
-    var isMain = u.is_main_admin === true; /* nur Superadmin sieht das */
+    var isMain = u.is_main_admin === true || u.is_main_admin === 1 ||
+      (isSelf && isMainAdminMe()); /* nur im Admin-Bereich sichtbar */
     /* Snapshot 42: eigener Rang aus /me (nur eigenes Konto). Gleich-/
        Höherrang-Ziele sperrt der Server - Buttons gleich ehrlich sperren.
        Eigenes Guthaben darf man ändern (Floor schützt serverseitig). */
@@ -1402,7 +1494,7 @@
           (rep.details ? '<p class="flv-note">' + esc(rep.details) + '</p>' : '') +
           '<div class="flv-row">' +
           '<button class="flv-btn sm" data-report-resolve="' + Number(rep.id) +
-          '" data-status="resolved"' + (validId(rep.id) ? '' : ' disabled') +
+          '" data-status="actioned"' + (validId(rep.id) ? '' : ' disabled') +
           '>Erledigt</button>' +
           '<button class="flv-btn sm alt" data-report-resolve="' + Number(rep.id) +
           '" data-status="dismissed"' + (validId(rep.id) ? '' : ' disabled') +

@@ -595,3 +595,9 @@ html.embedded .flv-tabs{margin-top:0}
  .flv-kv{gap:8px}
  .flv-shop-item .flv-btn.sm{flex:1 1 40%}
 }
+
+/* Snapshot 50 (KI6): 4 Profil-Zahlen + gesperrte Kauf-/Gefahren-Knoepfe */
+.flv-stats{flex-wrap:wrap}
+.flv-stats>div{flex:1 1 20%;min-width:64px}
+.flv-shop-item .flv-btn:disabled{opacity:.45}
+#flv-danger-main{color:var(--bad)}
