@@ -223,6 +223,28 @@ input:focus{border:0}
 #sheet .news li,#sheet .news h3,#authAnim .hint{overflow-wrap:anywhere}
 #sheet .news h4{margin:10px 0 2px;font-size:14px;color:#ff8fbf}
 @media (prefers-reduced-motion:reduce){#authAnim .bar i,#frameBar i{transition:none}}
+/* Snapshot 49 (KI1, 301-310): YouTube-Mini-Player in der Shell.
+   Eigenes iframe ausserhalb des Bereichs-iframes: bleibt beim
+   Reiterwechsel bestehen (Lied laeuft weiter), klein ueber der
+   Hauptnavigation. Im YT-Reiter gross (nur CSS, kein Neuladen).
+   Live anschauen/selbst starten stoppt und entfernt ihn (JS unten). */
+#ytMini{display:grid;grid-template-columns:112px minmax(0,1fr) 48px 48px;
+ align-items:center;gap:4px;flex:0 0 auto;background:#140b33;
+ box-shadow:0 -6px 24px #0009;padding:2px 6px 2px 2px;min-width:0}
+#ytMini[hidden]{display:none!important}
+body.immersive-live #ytMini{display:none!important}
+#ytMini .ytMiniVideo{width:112px;height:63px;background:#000;border-radius:10px;overflow:hidden}
+#ytMini .ytMiniVideo iframe{width:100%;height:100%;border:0;display:block}
+#ytMini button{min-height:48px;min-width:44px;background:none;color:#fff;
+ border-radius:12px;padding:6px;font-size:18px}
+#ytMini #ytMiniTitle{font-size:14px;font-weight:700;text-align:left;
+ white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+#ytMini #ytMiniToggle{background:linear-gradient(90deg,#ff2e88,#7b2bff)}
+#ytMini.big{grid-template-columns:minmax(0,1fr) 48px 48px;padding:0 6px 2px}
+#ytMini.big .ytMiniVideo{grid-column:1/-1;width:100%;
+ height:min(56.25vw,42dvh);border-radius:0}
+@media(max-width:360px){#ytMini{grid-template-columns:96px minmax(0,1fr) 44px 44px}
+ #ytMini .ytMiniVideo{width:96px;height:54px}#ytMini #ytMiniTitle{font-size:13px}}
 </style></head><body>
 <section id="gate">
  <div class="logo">🔥 Fli<b>vanto</b></div>
@@ -267,6 +289,12 @@ input:focus{border:0}
  <header id="topbar"><button type="button" class="ghost" id="menuBtn" aria-haspopup="dialog" aria-label="Menü öffnen" aria-expanded="false" aria-controls="drawer">☰ Menü</button><button type="button" class="brand" id="brandBtn" aria-label="Flivanto – zu Home">🔥 Fli<b>vanto</b></button><button type="button" class="ghost" id="walletBtn">🪙 Wallet</button></header>
  <div id="frameBar" aria-hidden="true"><i></i></div>
  <iframe id="frame" title="Flivanto" allow="camera;microphone;display-capture;autoplay;fullscreen"></iframe>
+ <div id="ytMini" hidden role="region" aria-label="YouTube-Mini-Player">
+  <div class="ytMiniVideo" id="ytMiniVideo"></div>
+  <button type="button" id="ytMiniTitle" aria-label="YouTube öffnen"></button>
+  <button type="button" id="ytMiniToggle" aria-label="Pause" aria-pressed="true">⏸</button>
+  <button type="button" id="ytMiniClose" aria-label="Mini-Player schließen">✕</button>
+ </div>
  <nav id="nav" aria-label="Hauptnavigation">
   <button type="button" data-nav="home" data-src="feed/index.html" class="on" aria-label="Home" aria-current="page"><span class="ico" aria-hidden="true">🏠</span><span class="lbl">Home</span></button>
   <button type="button" data-nav="live" data-src="live/index.html#live" aria-label="Live"><span class="ico" aria-hidden="true">🔴</span><span class="lbl">Live</span></button>
@@ -296,7 +324,7 @@ input:focus{border:0}
 <div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" aria-hidden="true"><div class="card"><h2 id="sheetTitle"></h2><div id="sheetBody"></div>
 <div class="actions"><button class="primary" id="sheetClose">Schließen</button></div></div></div>
 <script>
-const VERSION='2026.12.31-44';
+const VERSION='2026.12.31-45';
 const $=s=>document.querySelector(s);
 async function api(path,body){
  // Snapshot 47 (151): nie endlos haengen (Formular bliebe fuer immer
@@ -344,7 +372,7 @@ const authAnim={el:$('#authAnim'),status:$('#authStatus'),hint:$('#authHint'),
 let currentUser=null;
 function showApp(){$('#gate').style.display='none';$('#app').style.display='flex';
  if(!$('#frame').getAttribute('src'))navLoad('feed/index.html');}
-function setImmersive(on){document.body.classList.toggle('immersive-live',!!on)}
+function setImmersive(on){if(on)ytMiniStop('live');document.body.classList.toggle('immersive-live',!!on)}
 $('#frame').addEventListener('load',()=>{setImmersive(false);frameBarDone();syncNavFromFrame()});
 function showForm(which,focus=true){$('#msg').textContent='';
  // Passwoerter beim Wechsel Reg<->Login nicht stehen lassen.
@@ -405,12 +433,19 @@ addEventListener('message',e=>{
   // Snapshot 47 (159): Home meldet abgelaufene Anmeldung (401) – ehrlich
   // zur Anmeldung statt App mit toten Bereichen stehen zu lassen.
   if($('#app').style.display!=='flex')return;
-  currentUser=null;setImmersive(false);closeDrawer();closeSheet();
+  currentUser=null;ytMiniStop('session');setImmersive(false);closeDrawer();closeSheet();
   $('#app').style.display='none';$('#gate').style.display='';
   $('#frame').removeAttribute('src');setNavActive('home');
   showForm('login',false);
   $('#msg').textContent='Anmeldung abgelaufen. Bitte melde dich erneut an.';
   $('#bLogin').focus({preventScroll:true});return}
+ // Snapshot 49 (KI1): YT-Schnittstelle. create sendet nach bestandener
+ // Pruefung {type:'flivanto:yt-play',videoId,title[,start]} und bettet
+ // selbst KEIN Video mehr ein (sonst doppelter Ton). {type:'flivanto:yt-stop'}
+ // nur bei ausdruecklichem Stopp/gesperrtem Video, NICHT beim
+ // Reiter-/Ansichtswechsel (sonst stirbt der Mini-Player).
+ if(e.data&&e.data.type==='flivanto:yt-play'){if(ytMiniPlay(e.data.videoId,e.data.title,e.data.start))ytMiniNotify({type:'flivanto:yt-pause',videoId:e.data.videoId});return}
+ if(e.data==='flivanto:yt-stop'||(e.data&&e.data.type==='flivanto:yt-stop')){ytMiniStop('create');return}
  if(e.data==='flivanto:open-live')go('live/index.html#live');
  if(e.data==='flivanto:open-games')go('games/index.html');
  const view=e.data&&e.data.type==='flivanto:open-profile'?e.data.view:null;
@@ -544,7 +579,8 @@ function setNavActive(key){
   x.classList.toggle('on',on);
   if(on)x.setAttribute('aria-current','page');else x.removeAttribute('aria-current')});
  const b=document.querySelector('#nav button.on');
- $('#frame').title=b?'Flivanto – '+b.getAttribute('aria-label'):'Flivanto';}
+ $('#frame').title=b?'Flivanto – '+b.getAttribute('aria-label'):'Flivanto';
+ ytMiniResize(key);}
 let frameBarTimer=null,framePending=false;
 function frameBarStart(){const b=$('#frameBar');clearTimeout(frameBarTimer);
  framePending=true;
@@ -560,7 +596,7 @@ function frameBarDone(){const b=$('#frameBar');clearTimeout(frameBarTimer);frame
  $('#frame').removeAttribute('aria-busy');
  setTimeout(()=>b.classList.remove('done'),350)}
 function navLoad(src){frameBarStart();$('#frame').src=src}
-function go(src){setImmersive(false);closeDrawer();
+function go(src){if(ytMiniIsLiveSrc(src))ytMiniStop('live');setImmersive(false);closeDrawer();
  setNavActive(navKey(src));
  const f=$('#frame'),target=new URL(src,location.href);
  let cur=null;try{cur=new URL(f.contentWindow.location.href)}catch(e){}
@@ -576,7 +612,123 @@ function go(src){setImmersive(false);closeDrawer();
 function syncNavFromFrame(){
  try{const u=new URL($('#frame').contentWindow.location.href);
   const rel=u.pathname.replace(/^\//,'')+u.search+u.hash;
+  if(/^live\//.test(rel))ytMiniStop('live');
   if(/^(feed|games|live|create|chat|profile)\//.test(rel))setNavActive(navKey(rel))}catch(e){}}
+/* Snapshot 49 (KI1, 301-310) YT-Mini-Player Start.
+   Schnittstelle zum YT-Bereich (create), alles per postMessage an
+   location.origin:
+   - rein:  {type:'flivanto:yt-play',videoId,title[,start]}
+            {type:'flivanto:yt-stop'} (nur ausdruecklicher Stopp)
+   - raus:  {type:'flivanto:yt-stopped',reason:'close'|'live'|'session',videoId}
+            {type:'flivanto:yt-state',videoId,playing,ended}
+   Das iframe gehoert der Shell, nicht dem Bereichs-iframe: beim
+   Reiterwechsel bleibt es bestehen und spielt weiter. Nur Live
+   (anschauen oder selbst starten, inkl. Videochat/Vollbild),
+   Schliessen, yt-stop und Session-Ende entfernen es wirklich. */
+const YT_MINI_ORIGIN='https://www.youtube-nocookie.com';
+let ytMiniState={videoId:null,title:'',playing:false,ended:false,frame:null};
+function ytMiniIsLiveSrc(src){
+ try{return /(^|\/)live(\/|$)/.test(new URL(src,location.href).pathname)}
+ catch(e){return /^(\.\/|\/)?live\//.test(String(src||''))}}
+function ytMiniResize(key){const m=$('#ytMini');if(m)m.classList.toggle('big',key==='yt')}
+function ytMiniNotify(data){
+ try{const w=$('#frame').contentWindow;if(w)w.postMessage(data,location.origin)}catch(e){}}
+function ytMiniSyncBtn(){
+ const t=$('#ytMiniToggle');if(!t)return;
+ const playing=ytMiniState.playing&&!ytMiniState.ended;
+ t.textContent=playing?'⏸':'▶';
+ t.setAttribute('aria-pressed',String(playing));
+ t.setAttribute('aria-label',(playing?'Pause: ':'Abspielen: ')
+  +(ytMiniState.title||'YouTube-Video'));}
+function ytMiniCommand(func,args){
+ const f=ytMiniState.frame;
+ if(!f||!f.contentWindow)return;
+ try{f.contentWindow.postMessage(
+  JSON.stringify({event:'command',func:func,args:args||[]}),YT_MINI_ORIGIN)}catch(e){}}
+function ytMiniPlay(videoId,title,start){
+ const id=String(videoId||'');
+ if(!/^[A-Za-z0-9_-]{11}$/.test(id))return false; // nur echte Video-IDs
+ const name=String(title||'YouTube-Video').slice(0,200)||'YouTube-Video';
+ const box=$('#ytMini'),host=$('#ytMiniVideo'),titleBtn=$('#ytMiniTitle');
+ if(!box||!host||!titleBtn)return false;
+ ytMiniState.title=name;
+ titleBtn.textContent=name;
+ titleBtn.setAttribute('aria-label','YouTube öffnen: '+name);
+ box.setAttribute('aria-label','YouTube-Mini-Player: '+name);
+ box.hidden=false;
+ if(ytMiniState.videoId===id&&ytMiniState.frame){
+  // Gleiches Lied: iframe NICHT neu laden, nur weiter abspielen.
+  if(ytMiniState.ended){ytMiniCommand('seekTo',[0,true]);ytMiniState.ended=false}
+  ytMiniCommand('playVideo');ytMiniState.playing=true;ytMiniSyncBtn();
+  return true}
+ const sec=Math.floor(Number(start));
+ const src=YT_MINI_ORIGIN+'/embed/'+id+'?rel=0&playsinline=1&autoplay=1'
+  +'&enablejsapi=1&origin='+encodeURIComponent(location.origin)
+  +(Number.isFinite(sec)&&sec>0&&sec<=86400?'&start='+sec:'');
+ let f=ytMiniState.frame;
+ if(!f){
+  f=document.createElement('iframe');
+  f.setAttribute('allow','autoplay; encrypted-media; picture-in-picture; fullscreen');
+  f.setAttribute('allowfullscreen','');
+  f.referrerPolicy='strict-origin-when-cross-origin';
+  f.addEventListener('load',()=>{
+   // YouTube-JS-API: Zustandsmeldungen (Play/Pause/Ende) anfordern.
+   try{f.contentWindow.postMessage(JSON.stringify(
+    {event:'listening',id:'flivanto-yt-mini',channel:'widget'}),YT_MINI_ORIGIN)}catch(e){}});
+  host.appendChild(f);ytMiniState.frame=f}
+ f.title=name;f.src=src;
+ ytMiniState.videoId=id;ytMiniState.playing=true;ytMiniState.ended=false;
+ ytMiniSyncBtn();return true}
+function ytMiniStop(reason){
+ const f=ytMiniState.frame,box=$('#ytMini');
+ if(!f&&(!box||box.hidden))return false;
+ const videoId=ytMiniState.videoId;
+ ytMiniCommand('pauseVideo');ytMiniCommand('stopVideo');
+ if(f){f.removeAttribute('src');if(f.parentNode)f.parentNode.removeChild(f)}
+ ytMiniState={videoId:null,title:'',playing:false,ended:false,frame:null};
+ if(box){box.hidden=true;box.classList.remove('big')}
+ const titleBtn=$('#ytMiniTitle');if(titleBtn)titleBtn.textContent='';
+ ytMiniSyncBtn();
+ // create darf seine Buehne zuruecksetzen; bei yt-stop von create
+ // selbst kein Echo (sonst Schleife).
+ if(reason&&reason!=='create')
+  ytMiniNotify({type:'flivanto:yt-stopped',reason:reason,videoId:videoId});
+ return true}
+function ytMiniToggle(){
+ if(!ytMiniState.frame)return;
+ if(ytMiniState.ended){
+  ytMiniCommand('seekTo',[0,true]);ytMiniCommand('playVideo');
+  ytMiniState.ended=false;ytMiniState.playing=true;
+ }else if(ytMiniState.playing){
+  ytMiniCommand('pauseVideo');ytMiniState.playing=false;
+ }else{
+  ytMiniCommand('playVideo');ytMiniState.playing=true}
+ ytMiniSyncBtn();
+ ytMiniNotify({type:'flivanto:yt-state',videoId:ytMiniState.videoId,
+  playing:ytMiniState.playing,ended:ytMiniState.ended});}
+$('#ytMiniToggle').onclick=ytMiniToggle;
+$('#ytMiniClose').onclick=()=>{
+ const box=$('#ytMini'),hadFocus=box&&box.contains(document.activeElement);
+ ytMiniStop('close');
+ if(hadFocus){const b=document.querySelector('#nav button.on')||$('#menuBtn');
+  if(b)b.focus({preventScroll:true})}};
+$('#ytMiniTitle').onclick=()=>go('create/index.html#youtube');
+addEventListener('message',e=>{
+ // Zustandsmeldungen des YouTube-Embeds (eigene Origin, eigenes iframe).
+ if(e.origin!==YT_MINI_ORIGIN||!ytMiniState.frame
+    ||e.source!==ytMiniState.frame.contentWindow)return;
+ let d=e.data;if(typeof d==='string'){try{d=JSON.parse(d)}catch(err){return}}
+ if(!d||typeof d!=='object')return;
+ if(d.event==='onReady'){ytMiniCommand('addEventListener',['onStateChange']);return}
+ if(d.event!=='onStateChange')return;
+ if(d.info===1){ytMiniState.playing=true;ytMiniState.ended=false}
+ else if(d.info===2){ytMiniState.playing=false}
+ else if(d.info===0){ytMiniState.playing=false;ytMiniState.ended=true}
+ else return;
+ ytMiniSyncBtn();
+ ytMiniNotify({type:'flivanto:yt-state',videoId:ytMiniState.videoId,
+  playing:ytMiniState.playing,ended:ytMiniState.ended});});
+/* Snapshot 49 (KI1) YT-Mini-Player Ende */
 let lastFocus=null;
 function openDrawer(){lastFocus=document.activeElement;
  const d=$('#drawer');d.classList.add('on');d.setAttribute('aria-hidden','false');
@@ -690,6 +842,10 @@ async function checkUpdate(){
 // Snapshot 41: News-Feed mit echten Updates, neueste zuerst.
 // Snapshot 45: Aufgaben 51-100, fuenf KIs.
 const NEWS=[
+ {date:'31.12.2026',version:'2026.12.31-45',title:'Aufgaben 301–400, YouTube läuft weiter',
+  removed:['Doppelter Ton im YouTube-Bereich (lokaler Player pausiert bei Mini-Player-Übernahme)','YouTube-Stopp beim bloßen Reiterwechsel oder Hintergrund'],
+  added:['YouTube-Mini-Player: Lied läuft beim Reiterwechsel weiter, klein unten mit Pause und Schließen','Live anschauen oder selbst starten beendet YouTube automatisch','Spiele-Raum: Synonyme in der Suche, Spielerzahl-Filter, ähnliche Spiele, Regeln vorlesen'],
+  fixed:['Home: Spiele-Zahl echt aus Katalog, Offline ehrlich, Animationen pausieren außer Sicht','Live: Gästeplätze ehrlich voll, Chat im Vollbild, Filter nur Symbole','Chat/Dating/Postfach: Entwürfe im richtigen Raum, Badges ehrlich','Profil/Wallet: Mindeststand je Währung, Tausch warnt über Guthaben, Shop ehrlich','Moderation: mehr Rechtsextrem- und Porno-Begriffe, CSAM sofort permanent, Doku und Hardtekk frei','Backend: Sitzungen und Sperren enden zur richtigen Uhrzeit, Links gehen nicht verloren']},
  {date:'31.12.2026',version:'2026.12.31-44',title:'Aufgaben 201–300, ganze App geprüft',
   removed:['Umrandungen an Karten, Eingabefeldern, Kopf-/Fußleiste, Menü und News in der Shell','Doppelte News-Versionsangabe -38 (alle Punkte zusammengeführt)','Falsche Kamera-Meldung, versteckter Live-Toast und Fake-Nullen in der Live-Lobby','Doppelte Räume, Freunde und Meldungen in Chat-Listen'],
   added:['Ladebalken beim Start auch für Screenreader als Fortschritt erkennbar','Größere Tippflächen in der Kopfleiste','Spiele-Raum: Spiel-Link teilen, Pfeiltasten im Detail, Filter zurücksetzen, neue Vorschauen','Zehn KIs haben Aufgaben 201–300 geprüft: Home, Live, Spiele, YouTube, Chat, Profil, Backend, Moderation, Shell, Gesamtprüfung'],
