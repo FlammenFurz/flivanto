@@ -320,3 +320,9 @@ body::before{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
 /* Snapshot 81 (3545, KI5): Merklisten-Kopf als Fokus-Ziel
    nach Entfernen (statt Link-Feld/Tastatur-Popup). */
 #ytSavedHead:focus-visible{outline:3px solid #fff;outline-offset:2px;border-radius:8px}
+/* Snapshot 82 (3649, KI5): Kanalname/Mini-Hinweis mit langem
+   Wort ohne Leerzeichen wurde auf schmalen Handys abgeschnitten
+   (Titel brach schon um) - jetzt umbrechen wie der Titel. */
+.ytChannel{overflow-wrap:anywhere}
+.ytMiniHint{overflow-wrap:anywhere}
+.ytStageHint{overflow-wrap:anywhere}

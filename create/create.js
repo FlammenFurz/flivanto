@@ -654,9 +654,26 @@ async function listDrafts(){show('draftsView');
    Fehler-Zustand eines alten Mini-Videos meldet kein anderes
    geladenes Video als kaputt; Fokus geht nach Schliessen/
    Entfernen an Knoepfe/Kopf statt in Eingabefelder (kein
-   Tastatur-Popup auf dem Handy, kein Sprung nach oben). */
+   Tastatur-Popup auf dem Handy, kein Sprung nach oben).
+   Snapshot 82 (3641-3650, KI5): Suche-Identitaet auch fuer
+   Stern-Zensur/Symbole/Emoji/c18 wie der Server (U+2060
+   trennt), Satzzeichen-Suchen eigene Identitaet, A-B-A
+   parallel eine Anfrage je Suche; verspaetete verbotene
+   Suche meldet die Verwarnung noch und raeumt Feld/Verlauf
+   ab; YT-Bereich/Deep-Link verwirft laufende Suche statt
+   Treffer-Ebene ueber dem Video; Einfuegen/Zwischenablage
+   startet nicht nach Live-Stopp/Edit/Ansichtswechsel;
+   Startzeit mit Leerzeichen/Plus echt statt Sprung auf 0;
+   Ablehnungs-Grund ehrlich (Kanal-Live auch /user//c/,
+   ungueltige Video-ID); Fokus bleibt auf gemerkter Karte
+   beim Neu-Rendern; lange Kanal-/Mini-Titel umbrechen.
+   Regeln unveraendert: YT in Flivanto, Reiterwechsel Mini-
+   Player ohne Doppelton, Live stoppt, Suche ohne
+   YOUTUBE_API_KEY ehrlich, Link + Merken geht, kein
+   Upload/keine Beispielvideos, Moderation fail-closed. */
 const YT_CATS=[['🎵 Musik','Musik Hits'],['🔥 Hardtekk','Hardtekk Mix'],['🎮 Gaming','Gaming'],['🔴 Live','Live-Streams'],['😄 Comedy','Comedy'],['🎙 Podcasts','Podcasts'],['📰 Nachrichten','Nachrichten heute'],['🎬 Doku','Dokumentation']];
 let ytCurrent=null,ytShowAll=false,ytSearchSeq=0,ytLoadSeq=0,ytLoadPending=false,ytPlayingId=null,ytPlayingStart=null,ytMiniActive=false,ytMiniPaused=false,ytMiniUnknown=false,ytAckTimer=null,ytMiniTitle='',ytLocalReady=false,ytExplicitJump=null; // 69/70: Ready, Sprung, unbekannter Mini-Zustand
+let ytStopGen=0; // 82 (3644): Stopp/Live seit dem Einfuegen = kein Auto-Start mehr
 // Snapshot 53 (KI6): ytCurrentChecked nur nach Server-Pruefung true.
 // Ein aus localStorage wiederhergestelltes Video ist ungeprueft und
 // wird vor dem Abspielen erneut geprueft (fail-closed, Moderation
@@ -665,6 +682,7 @@ let ytCurrentChecked=false;
 // Snapshot 59 (1351): laufende Pruefung/Suche merken, damit ein
 // Doppel-Tipp nicht zwei Verwarnungen fuer dieselbe Aktion gibt.
 const ytCheckInFlight=new Map();let ytSearchInFlight=null;
+const ytSearchFlights=new Map(); // 82 (3647): A-B-A parallel = eine Anfrage je Suche
 // Snapshot 58 (1242): IDs, die der Server in dieser Sitzung schon
 // geprueft hat (Check/Suche/Konto-Liste). Nur die duerfen offline
 // als localOnly gemerkt werden - ein Karten-Objekt mit gleicher ID
@@ -707,18 +725,41 @@ function ytNormQuery(v){let t=String(v||'').normalize('NFKC').toLowerCase();
     (doppelte Verwarnungs-Gefahr, Feld blieb stehen). Nur
     Identitaet (Dedupe/Feld/Verlauf), keine Listen hier. */
  const homo={'а':'a','е':'e','о':'o','р':'p','с':'c','у':'y','х':'x','і':'i','ї':'i','ј':'j','һ':'h','к':'k','м':'m','н':'h','т':'t','в':'b','α':'a','ο':'o','ρ':'p','τ':'t','υ':'u','χ':'x','ι':'i','κ':'k','ν':'v','ε':'e'};
+ /* 82 (3641): auch die Symbol-/Stern-/Emoji-Faltung und c18
+    wie der Server - sonst waren 's*x'/'sex', 'c18'/'combat
+    achtzehn', Symbol/Wort und Emoji/Token parallel je eine
+    zweite Suche (doppelte Verwarnungs-Gefahr, Feld blieb
+    stehen). Nur Identitaet, keine Listen hier. U+2060/Bidi-
+    Zeichen entfernt der Server NICHT (sie trennen Tokens),
+    also hier auch nicht verbinden. */
+ t=t.replace(/[卐卍]/g,' hakenkreuz ')
+  .replace(/ᛋᛋ|⚡⚡/g,' ss runen ')
+  .replace(/ᛟ/g,' odal rune ').replace(/ᛋ/g,' sigrune ');
  t=t.replace(/[аеорсухіјһкмнтвαορτυχικνε]/g,c=>homo[c]||c);
- return t.replace(/[\u200b-\u200f\u202a-\u202e\u2060\ufeff]/g,'')
+ t=t.replace(/[\u200b-\u200f\ufeff]/g,'')
   .replace(/[\u0000-\u001f\u007f]/g,' ')
   .replace(/(?<=[a-z])!(?=[a-z])/g,'i').replace(/(?<=[a-z])€(?=[a-z])/g,'e')
-  .replace(/(?<=[a-z])\*+(?=[a-z])/g,'') // Stern-Zensur im Wort
+  .replace(/p\*+rn/g,'porn').replace(/\bs\*+x\b/g,'sex')
+  .replace(/f\*+ck/g,'fuck').replace(/n\*+zi/g,'nazi')
+  .replace(/h\*+tler/g,'hitler').replace(/h\*+il/g,'heil')
+  .replace(/onlyf\*+ns/g,'onlyfans').replace(/xvid\*+os/g,'xvideos')
+  .replace(/pornh\*+b/g,'pornhub')
+  .replace(/n\*+ckt/g,'nackt').replace(/f\*+cken/g,'ficken')
+  .replace(/🍆/g,' emojia ').replace(/🍑/g,' emojib ')
   .replace(/ä/g,'ae').replace(/ö/g,'oe').replace(/ü/g,'ue').replace(/ß/g,'ss')
   .normalize('NFD').replace(/[\u0300-\u036f]/g,'')
+  .replace(/\bc18\b/g,' combat achtzehn ')
   .replace(/[a-z0-9@$!]+/g,m=>/[a-z]/.test(m)?m.replace(/0/g,'o').replace(/1/g,'i')
    .replace(/3/g,'e').replace(/4/g,'a').replace(/5/g,'s').replace(/7/g,'t')
    .replace(/@/g,'a').replace(/\$/g,'s'):m)
-  .replace(/(.)\1{2,}/g,(m,c)=>c==='x'?'xxx':c==='k'?'kkk':c)
-  .replace(/[^a-z0-9]+/g,' ').trim().replace(/\s+/g,' ')}
+  .replace(/(.)\1{2,}/g,(m,c)=>c==='x'?'xxx':c==='k'?'kkk':c);
+ return t.replace(/[^a-z0-9]+/g,' ').trim().replace(/\s+/g,' ')}
+/* 82 (3647): Satzzeichen-/Symbol-Suchen haben keine Token-
+   Identitaet ('' fuer '!!!' und '???') - sie galten als
+   dieselbe Suche (falsches Dedupe, falsches Feld-Leeren).
+   Rohform als Identitaet, gleiche Suche dedupe weiter. */
+function ytSearchKey(v){const n=ytNormQuery(v);
+ return n||('raw:'+String(v||'').trim().toLowerCase())}
 function ytSlice(v,n){let t=String(v||'').slice(0,n);
  if(t&&/[\ud800-\udbff]$/.test(t))t=t.slice(0,-1);
  // 80 (3444): lone Surrogate auch mitten im Begriff raus -
@@ -950,6 +991,7 @@ function ytMiniStopped(id,reason){
  if(id&&ytPlayingId&&id!==ytPlayingId
   &&reason!=='live'&&reason!=='session'&&reason!=='account'
   &&!(reason==='close'&&ytMiniActive))return;
+ if(reason==='live'||reason==='session'||reason==='account'||reason==='close')ytStopGen++; // 82 (3644)
  const wasPlayingId=ytPlayingId;
  clearTimeout(ytAckTimer);ytAckTimer=null;ytPlayingId=null;ytPlayingStart=null;ytMiniActive=false;ytMiniPaused=false;ytMiniUnknown=false;ytMiniTitle='';ytExplicitJump=null; // 69/70
  /* 78 (3244): Echter Shell-Stopp (Mini geschlossen, Live,
@@ -999,6 +1041,7 @@ function ytOwnMediaBusy(){
  if(ev&&!$('#editView').hidden&&ev.paused===false&&!ev.ended)return'Entwurf-Wiedergabe';
  return null}
 function ytPauseForOwnMedia(){
+ ytStopGen++; // 82 (3644): kein Paste-Auto-Start in Aufnahme/Edit
  if(!ytPlayingId){
   /* 78 (3243): Mini kann dieser Seite noch unbekannt sein
      (Rueckkehr in den Reiter, yt-query offen) und trotzdem
@@ -1033,7 +1076,10 @@ function ytNoticeFresh(gen,msg,kind){const n=$('#ytNotice');
   &&!(kind==='err'&&!String(n.className||'').includes('err')))return false;
  ytNotice(msg,kind);return true}
 function ytStartValue(t){const cap=v=>Number.isFinite(v)&&v>0?Math.min(Math.floor(v),24*3600):0; // 68: 24 Std. wie Shell-Mini
- const str=String(t||'');
+ /* 82 (3645): t=+90 / t=%2090s%20 / t=1m%2030s - Leerzeichen
+    (Plus in der Query) machten aus der Startzeit einen
+    ausdruecklichen Sprung auf 0 statt auf 90. */
+ const str=String(t||'').trim().replace(/\s+/g,'').replace(/^\+/,'');
  // 68 (2241): t=90:00 (langer Mix) und t=1:2 meinen 90 Min. bzw.
  // 1:02 - vorher fiel beides auf 0 und das Lied startete vorn.
  // Mit Stunden muessen Min./Sek. dagegen unter 60 bleiben.
@@ -1051,7 +1097,7 @@ function ytStartValue(t){const cap=v=>Number.isFinite(v)&&v>0?Math.min(Math.floo
 /* 80 (3441): ausdrueckliche Startzeit erkennen, auch t=0 -
    "von vorn" ist ein echter Sprung, kein fehlendes t=. Nur
    gueltige Werte zaehlen (t=abc ist keine Startzeit). */
-function ytStartExplicit(raw){const s=String(raw||'').trim();
+function ytStartExplicit(raw){const s=String(raw||'').trim().replace(/\s+/g,'').replace(/^\+/,''); // 82 (3645)
  return /^(?:\d{1,3}:[0-5]?\d:[0-5]?\d|\d{1,4}:[0-5]?\d|(?:\d+h)?(?:\d+m)?\d*s?)$/.test(s)
   &&/\d/.test(s)}
 function ytParseStartInfo(u){
@@ -1168,10 +1214,16 @@ function ytResultsQuery(raw){const t=String(raw||'');
 function ytRejectLink(raw){const t=String(raw||'');
  const msg=/(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com)\/(?:clip|post)\//i.test(t)
   ?'Das ist ein Clip-/Beitrag-Link ohne einzelnes Video – bitte den Link zu einem einzelnen Video einfügen (youtu.be/… oder youtube.com/watch?v=…).'
-  :/(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com)\/(?:(?:@[^/\s]+|channel\/[^/\s]+)\/live|embed\/live_stream)(?:[/?#.]|$)/i.test(t) // 75 (2941)
+  :/(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com)\/(?:(?:@[^/\s]+|channel\/[^/\s]+|c\/[^/\s]+|user\/[^/\s]+)\/live|embed\/live_stream)(?:[/?#.]|$)/i.test(t) // 75 (2941) + 82 (3646): auch /user//c/
   ?'Das ist eine Live-Übersicht eines Kanals ohne einzelnes Video – bitte den Link zu einem einzelnen Video einfügen.'
   :/(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com)\/(?:channel\/|c\/|user\/|@)/i.test(t)
   ?'Das ist ein Kanal-Link – bitte einen einzelnen Video-Link einfügen (youtu.be/… oder youtube.com/watch?v=…).'
+  /* 82 (3646): kaputte Video-ID ehrlich benennen statt
+     Playlist/Uebersicht - sonst sucht der Nutzer den Fehler
+     an der falschen Stelle. Nur hier (Parse fand kein Video). */
+  :/(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com)\/(?:watch\?[^\s]*\bv=|(?:shorts|live|v|e)\/[^/?#\s]+|embed\/(?!videoseries(?:[/?#]|$)|live_stream(?:[/?#]|$))[^/?#\s]+)/i.test(t)
+   ||/(?<![A-Za-z0-9.-])youtu\.be\/[^/?#\s]+/i.test(t)
+  ?'Die Video-ID in diesem Link ist ungültig (11 Zeichen) – bitte den Link zu einem einzelnen Video einfügen (youtu.be/… oder youtube.com/watch?v=…).'
   :/(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com)\/(?:playlist(?:[/?#]|$)|embed\/videoseries(?:[/?#]|$)|watch\?[^\s]*\blist=)/i.test(t) // 75 (2941)
   ?'Das ist ein Playlist-Link – bitte einen einzelnen Video-Link einfügen (youtu.be/… oder youtube.com/watch?v=…).'
   :/(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com)\/(?:results\?|feed\/|trending|subscriptions|history|library)/i.test(t)
@@ -1255,6 +1307,11 @@ function ytOpenArea(){
  const wasRec=stopCameraForNav();
  if(currentView!=='hubView'||ytResOpen||ytShowAll){
   ytResOpen=false;ytShowAll=false;
+  /* 82 (3643): laufende Suche mit verwerfen - sonst oeffneten
+     spaete Treffer/der Kein-Key-Hinweis eine Ergebnis-Ebene
+     ueber dem Deep-Link-Video, ohne eigenen Zurueck-Schritt.
+     Flug bleibt fuer erneuten gleichen Tipp uebernehmbar. */
+  ytSearchSeq++;const sbtn=$('#ytSearchBtn');if(sbtn)sbtn.disabled=false;
   const box=$('#ytResults');if(box)box.innerHTML='';ytSyncPills(null);
   rawShow('hubView');ytRenderSaved();
   backStack=[{view:'hubView',res:false,all:false,q:''}];backIdx=0;
@@ -1641,6 +1698,7 @@ function stopYoutube(reason){
  // Nur ausdruecklicher Stopp oder Live (anschauen/selbst starten
  // meldet die Shell bzw. openLive). Reiterwechsel, Kamera-/
  // Edit-Ansicht und Hintergrund rufen das NICHT mehr auf.
+ ytStopGen++; // 82 (3644)
  ytNotifyStop(reason||'stop');
  // Snapshot 62 (1644/1648): laufende Suche NICHT vergessen -
  // sonst ginge dieselbe Suche bei erneutem Tipp ein zweites Mal
@@ -1782,8 +1840,8 @@ async function ytToggleSaveInner(it){const noticeGen=ytNotice.gen||0; // 81 (354
   ytStopForAccount(r,j); // 69
   ytNoticeFresh(noticeGen,(!ytRespOk(r,j)&&typeof j.error==='string'&&j.error)||'Merken gerade nicht möglich.',r.status===403?'err':'')}}
 function ytCard(it,opts){opts=opts||{};
- const card=document.createElement('article');card.className='ytCardItem';
- const thumb=document.createElement('button');thumb.className='ytCardThumb';
+ const card=document.createElement('article');card.className='ytCardItem';card.dataset.ytId=it.id; // 82 (3648)
+ const thumb=document.createElement('button');thumb.className='ytCardThumb';thumb.dataset.ytRole='thumb'; // 82 (3648)
  thumb.setAttribute('aria-label','Ansehen: '+(it.title||'YouTube-Video'));
  const img=document.createElement('img');img.loading='lazy';img.alt='';
  img.referrerPolicy='no-referrer';img.decoding='async';
@@ -1800,7 +1858,7 @@ function ytCard(it,opts){opts=opts||{};
   ytLoadChecked(it.id,it.title,it.author,!!opts.play,it.start||0,(it.start||0)>0); // 69: Karten-Startzeit = Sprung
   ytScroll()};
  thumb.onclick=open;
- const titleBtn=document.createElement('button');titleBtn.className='ytCardTitle';
+ const titleBtn=document.createElement('button');titleBtn.className='ytCardTitle';titleBtn.dataset.ytRole='title'; // 82 (3648)
  const title=document.createElement('b');title.textContent=it.title||'YouTube-Video';
  titleBtn.appendChild(title);titleBtn.onclick=open;
  const small=document.createElement('small');
@@ -1809,11 +1867,11 @@ function ytCard(it,opts){opts=opts||{};
  small.textContent=[it.author||'',dlabel(it.published_at,'vom '),
   opts.saved?dlabel(it.at,'gemerkt '):''].filter(Boolean).join(' · ');
  const row=document.createElement('div');row.className='ytCardBtns';
- const save=document.createElement('button');save.dataset.ytSave=it.id;
+ const save=document.createElement('button');save.dataset.ytSave=it.id;save.dataset.ytRole='save'; // 82 (3648)
  const sync=()=>{const s=ytIsSaved(it.id);save.textContent=s?'♥ Gemerkt':'♥ Merken';
   save.classList.toggle('saved',s);save.setAttribute('aria-pressed',String(s))};
  sync();save.onclick=async()=>{await ytToggleSave(it);sync()};
- const sh=document.createElement('button');sh.textContent='Link kopieren';sh.title='YouTube-Link kopieren (bleibt in Flivanto)';
+ const sh=document.createElement('button');sh.dataset.ytRole='share';sh.textContent='Link kopieren'; // 82 (3648)sh.title='YouTube-Link kopieren (bleibt in Flivanto)';
  sh.onclick=()=>ytShare(it.id,it.title,it.start);
  row.append(save,sh);card.append(thumb,titleBtn,small,row);return card}
 /* Zuletzt gesucht: nur erlaubte, erfolgreiche Suchen, nur Geraet. */
@@ -1824,12 +1882,12 @@ function ytRecentList(){try{const l=JSON.parse(localStorage.getItem('flivantoYou
  const seen=new Set(),out=[];
  for(const x of l){if(typeof x!=='string')continue;
   // 80 (3444): Duplikate in Server-Identitaet (Umlaut/Zero-Width)
-  const q=ytSlice(x.trim(),120),key=ytNormQuery(q);
+  const q=ytSlice(x.trim(),120),key=ytSearchKey(q); // 82 (3647)
   if(!q||seen.has(key))continue;
   seen.add(key);out.push(q);if(out.length>=6)break}
  return out}catch(e){return[]}}
-function ytRecentAdd(q){const key=ytNormQuery(q);
- const l=[q,...ytRecentList().filter(x=>ytNormQuery(x)!==key)].slice(0,6);
+function ytRecentAdd(q){const key=ytSearchKey(q); // 82 (3647)
+ const l=[q,...ytRecentList().filter(x=>ytSearchKey(x)!==key)].slice(0,6);
  try{localStorage.setItem('flivantoYoutubeRecent',JSON.stringify(l))}catch(e){}ytRenderRecent()}
 function ytRenderRecent(){const box=$('#ytRecent');if(!box)return;const l=ytRecentList();
  // 80 (3446): Neu-Rendern (Verlauf loeschen, verbotene Suche
@@ -1856,6 +1914,18 @@ function ytRenderRecent(){const box=$('#ytRecent');if(!box)return;const l=ytRece
 // inkl. aria-pressed. null = keine aktive Kategorie.
 function ytSyncPills(q){$$('.ytPill').forEach(x=>{const on=q!=null&&x.dataset.q===q;
  x.classList.toggle('active',on);x.setAttribute('aria-pressed',String(on))})}
+/* Verbotenen Begriff aus Such-/Link-Feld und Verlauf nehmen,
+   sonst gibt ein versehentliches Enter/ein Verlauf-Tipp eine
+   zweite Verwarnung fuer dieselbe Suche (68/78). */
+function ytClearForbiddenSearch(flightKey){
+ const norm=v=>ytSearchKey(ytSlice(String(v||'').trim(),120));
+ const inp=$('#ytSearchInput');
+ if(inp&&norm(inp.value)===flightKey)inp.value='';
+ const linkInp=$('#ytLinkInput');
+ if(linkInp&&norm(ytResultsQuery(linkInp.value))===flightKey)linkInp.value='';
+ const recent=ytRecentList().filter(x=>norm(x)!==flightKey);
+ try{localStorage.setItem('flivantoYoutubeRecent',JSON.stringify(recent))}catch(e){}
+ ytRenderRecent()}
 async function ytOpenSearch(q){const raw=ytSlice(String(q||'').trim(),4000);
  const t=ytSlice(raw,120); // 79 (3344): wie Server, ohne kaputtes Surrogat
  if(!raw)return toast('Erst einen Suchbegriff eingeben.');
@@ -1896,15 +1966,16 @@ async function ytOpenSearch(q){const raw=ytSlice(String(q||'').trim(),4000);
  const btnHadFocus=document.activeElement===btn; // 79 (3348)
  // 69 (2344): gleiche Suche in anderer Schreibweise ist dieselbe
  // Suche - kein zweiter Server-Gang (doppelte Verwarnungs-Gefahr).
- const flightKey=ytNormQuery(t); // 79 (3343): Zero-Width/NFKC = dieselbe Suche
- if(ytSearchInFlight&&ytSearchInFlight.key===flightKey){
-   if(ytSearchInFlight.seq!==ytSearchSeq){
-   ytSearchInFlight.seq=++ytSearchSeq;ytSyncPills(t);
+ const flightKey=ytSearchKey(t); // 82 (3647) // 79 (3343): Zero-Width/NFKC = dieselbe Suche
+ const runningFlight=ytSearchFlights.get(flightKey); // 82 (3647)
+ if(runningFlight){
+   if(runningFlight.seq!==ytSearchSeq){
+   runningFlight.seq=++ytSearchSeq;ytSearchInFlight=runningFlight;ytSyncPills(t);
    btn.disabled=true;box.innerHTML='<p class="hint">Suche in Flivanto …</p>';
    ytResOpen=true;backPush({view:'hubView',res:true,all:!!ytShowAll,q:t})} // 71: Ebene nach Zurueck-Schliessen wieder da
   return toast('Suche läuft schon in Flivanto …')}
  ytSyncPills(t);
- const flight={q:t,key:flightKey,seq:++ytSearchSeq};ytSearchInFlight=flight;
+ const flight={q:t,key:flightKey,seq:++ytSearchSeq};ytSearchInFlight=flight;ytSearchFlights.set(flightKey,flight); // 82 (3647)
  const noticeGen=ytNotice.gen||0; // 61: neueren Hinweis nicht ueberschreiben/loeschen
  const noticeStale=()=>(ytNotice.gen||0)!==noticeGen&&!($('#ytNotice')&&$('#ytNotice').hidden);
  btn.disabled=true;box.innerHTML='<p class="hint">Suche in Flivanto …</p>';
@@ -1919,7 +1990,18 @@ async function ytOpenSearch(q){const raw=ytSlice(String(q||'').trim(),4000);
    headers:{'content-type':'application/json','x-flivanto-csrf':'1'},
    body:JSON.stringify({q:t})});
   const j=await r.json().catch(()=>({}));
-  if(flight.seq!==ytSearchSeq)return;
+  if(flight.seq!==ytSearchSeq){
+   /* 82 (3642): Ueberholte Suche, aber die Verwarnung ist echt
+      passiert - sie darf nicht unsichtbar bleiben, nur weil
+      schon eine neuere Suche lief (sonst steht der verbotene
+      Begriff weiter in Feld/Verlauf und gibt per Enter/Tipp
+      die zweite Verwarnung). Neuerer Fehler bleibt stehen
+      (ytNoticeFresh), neuerer Info-Hinweis weicht. */
+   if(ytModerationBlocked(r,j)){
+    ytNoticeFresh(noticeGen,(typeof j.error==='string'&&j.error)
+     ||'Diese Suche ist in Flivanto nicht erlaubt.','err');
+    ytClearForbiddenSearch(flightKey)}
+   return}
   if(!ytRespOk(r,j)){box.innerHTML='';
    const noKey=j.code==='youtube_key_missing'||j.code==='youtube_key_invalid';
    ytNoticeFresh(noticeGen,noKey
@@ -1936,24 +2018,9 @@ async function ytOpenSearch(q){const raw=ytSlice(String(q||'').trim(),4000);
    // gibt ein versehentliches Enter eine zweite Verwarnung fuer
    // dieselbe Suche (wie 61 beim gesperrten Link). Konto-Sperre
    // (403 ohne Moderation) laesst den unschuldigen Begriff stehen.
-   if(ytModerationBlocked(r,j)){const inp=$('#ytSearchInput');
-    // 69 (2344): auch >120 Zeichen - der Server sah die ersten
-    // 120, ein Enter haette dieselbe verbotene Suche erneut
-    // geschickt (zweite Verwarnung), weil das Feld laenger war.
-    // 70 (2444): auch andere Schreibweise/Leerzeichen ist dieselbe
-    // verbotene Suche - Feld leeren, sonst zweite Verwarnung per Enter.
-    const norm=v=>ytNormQuery(ytSlice(String(v||'').trim(),120)); // 79 (3343)
-    if(inp&&norm(inp.value)===flightKey)inp.value='';
-    /* 78 (3246): Kam die verbotene Suche als Ergebnisse-Link
-       aus dem Link-Feld, stand der Link dort weiter - ein
-       Enter haette dieselbe Suche erneut geschickt (zweite
-       Verwarnung). Und ein alter Verlauf-Eintrag mit dem
-       Begriff haette per Tipp dasselbe getan: beides weg. */
-    const linkInp=$('#ytLinkInput');
-    if(linkInp&&norm(ytResultsQuery(linkInp.value))===flightKey)linkInp.value='';
-    const recent=ytRecentList().filter(x=>norm(x)!==flightKey);
-    try{localStorage.setItem('flivantoYoutubeRecent',JSON.stringify(recent))}catch(e){}
-    ytRenderRecent()}
+   // 69/70/78: Feld/Link-Feld/Verlauf in jeder Schreibweise
+   // und auch >120 Zeichen abraeumen (ytClearForbiddenSearch).
+   if(ytModerationBlocked(r,j))ytClearForbiddenSearch(flightKey);
    return}
   // 69 (2344): ok:true ohne Treffer-Liste ist kein ehrliches
   // „keine Treffer“ und kein Verlauf-Eintrag - Fehler zeigen.
@@ -1988,6 +2055,7 @@ async function ytOpenSearch(q){const raw=ytSlice(String(q||'').trim(),4000);
  }catch(e){if(flight.seq===ytSearchSeq){box.innerHTML='';ytSyncPills(null); // 73: Netzfehler = keine aktive Kategorie
    ytNoticeFresh(noticeGen,'Suche gerade nicht möglich (keine Verbindung). Link einfügen und Merken geht weiter.','info')}}
  finally{if(ytSearchInFlight===flight)ytSearchInFlight=null;
+  if(ytSearchFlights.get(flightKey)===flight)ytSearchFlights.delete(flightKey); // 82 (3647)
   if(flight.seq===ytSearchSeq){btn.disabled=false;
    /* 79 (3348): Deaktivieren warf den Fokus auf body - nach
       der Suche zurueck zum Such-Knopf, wenn er ihn hatte. */
@@ -2002,8 +2070,13 @@ function ytSyncAllSaveBtns(){$$('[data-yt-save]').forEach(b=>{
 function ytRenderSaved(){const list=ytSaved(),box=$('#ytSavedList');
  /* 79 (3346): Neu-Rendern (Abgleich/Entfernen) darf den Fokus
     nicht auf body werfen, wenn ein Merk-Knopf der Liste
-    fokussiert war - gleicher Knopf bekommt ihn zurueck. */
+    fokussiert war - gleicher Knopf bekommt ihn zurueck.
+    82 (3648): auch Bild-/Titel-/Link-Knopf derselben Karte,
+    nicht nur Merken - Abgleich warf den Fokus sonst auf body. */
  const ae=document.activeElement;
+ const focusCard=ae&&box.contains&&box.contains(ae)&&ae.closest?ae.closest('.ytCardItem'):null;
+ const focusId=focusCard&&focusCard.dataset?focusCard.dataset.ytId:null;
+ const focusRole=ae&&ae.dataset?ae.dataset.ytRole:null;
  const focusSaveId=ae&&ae.dataset&&box.contains&&box.contains(ae)?ae.dataset.ytSave:null;
  box.innerHTML='';
  const wasAll=ytShowAll;
@@ -2018,10 +2091,16 @@ function ytRenderSaved(){const list=ytSaved(),box=$('#ytSavedList');
  all.textContent=ytShowAll?'Weniger anzeigen ‹':'Alle ansehen ›';
  all.setAttribute('aria-expanded',String(ytShowAll));
  if(!list.length){box.innerHTML='<p class="hint ytEmpty">Noch keine gemerkten Videos. Link oben einfügen, ansehen und ♥ Merken tippen.</p>';ytSyncAllSaveBtns();
-  if(focusSaveId)$('#ytSavedHead').focus();return} // 79 (3346) + 81 (3545): Kopf statt Link-Feld
+  if(focusSaveId||focusId)$('#ytSavedHead').focus();return} // 79 (3346) + 81 (3545): Kopf statt Link-Feld
  (ytShowAll?list:list.slice(0,4)).forEach(it=>box.appendChild(ytCard(it,{saved:true,play:true}))); // 57: Tipp spielt direkt
  ytSyncAllSaveBtns();
- if(focusSaveId){const nb=$$('[data-yt-save]').find(b=>b.dataset.ytSave===focusSaveId&&box.contains(b));
+ if(focusId&&focusRole){ // 82 (3648): gleicher Knopf derselben Karte
+  const card=[...box.children].find(c=>c.dataset&&c.dataset.ytId===focusId);
+  const nb=card?[...card.querySelectorAll('button')].find(b=>b.dataset&&b.dataset.ytRole===focusRole):null;
+  if(nb)nb.focus();
+  else if(!document.activeElement||document.activeElement===document.body
+   ||document.activeElement===ae)(all&&!all.hidden?all:$('#ytSavedHead')).focus()}
+ else if(focusSaveId){const nb=$$('[data-yt-save]').find(b=>b.dataset.ytSave===focusSaveId&&box.contains(b));
   if(nb)nb.focus();
   else if(!document.activeElement||document.activeElement===document.body
    ||document.activeElement===ae)(all&&!all.hidden?all:$('#ytSavedHead')).focus()}
@@ -2054,14 +2133,33 @@ function ytInit(){
  // vorher konnte alter Feldinhalt + Einfuegen das falsche (alte)
  // Video abspielen, und ein noch zu bearbeitendes Einfuegen wurde
  // sofort als ungueltig abgelehnt. Ungueltig meldet erst Ansehen.
+ /* 82 (3644): Auto-Start nach Einfuegen nur, wenn dazwischen
+    kein Stopp/Live kam, der Nutzer das Feld nicht editiert
+    und die Ansicht nicht gewechselt hat - sonst startete das
+    Video im Live bzw. ueberschrieb den eigenen Text. Der Link
+    steht dann bereit im Feld, „Ansehen“ startet manuell. */
+ let ytPasteSeq=0;
+ $('#ytLinkInput').addEventListener('input',e=>{
+  if(!e||e.inputType!=='insertFromPaste')ytPasteSeq++});
  $('#ytLinkInput').addEventListener('paste',e=>{
   const pasted=((e.clipboardData&&e.clipboardData.getData('text'))||'').trim();
-  if(pasted&&(ytParseLink(pasted)||ytResultsQuery(pasted)))setTimeout(()=>{ // 69
-   $('#ytLinkInput').value=pasted;ytWatchFromInput()},50)});
+  if(pasted&&(ytParseLink(pasted)||ytResultsQuery(pasted))){
+   const gen=ytStopGen,seq=++ytPasteSeq,view=currentView;
+   setTimeout(()=>{if(seq!==ytPasteSeq)return; // editiert/neuer Paste
+    $('#ytLinkInput').value=pasted;
+    if(gen!==ytStopGen||view!==currentView)
+     return toast('Link steht oben – „Ansehen“ tippen zum Starten in Flivanto.');
+    ytWatchFromInput()},50)}}); // 69
  $('#ytPasteBtn').onclick=async()=>{
+  const gen=ytStopGen,view=currentView,before=$('#ytLinkInput').value;
   try{const t=await navigator.clipboard.readText();
    if(!t)return toast('Zwischenablage ist leer.');
-   $('#ytLinkInput').value=t.trim();ytWatchFromInput()}
+   if($('#ytLinkInput').value!==before)
+    return toast('Feld wurde geändert – Zwischenablage nicht eingefügt.');
+   $('#ytLinkInput').value=t.trim();
+   if(gen!==ytStopGen||view!==currentView)
+    return toast('Link steht oben – „Ansehen“ tippen zum Starten in Flivanto.');
+   ytWatchFromInput()}
   catch(e){$('#ytLinkInput').focus();
    toast('Einfügen geht hier nicht automatisch – bitte ins Feld tippen und einfügen.')}};
  $('#ytNoticeClose').onclick=e=>{ // 71 (2546): Suche-Hinweis schliessen verbraucht seine Ebene
