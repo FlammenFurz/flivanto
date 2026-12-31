@@ -37,7 +37,7 @@
     room: null, me: null, rooms: [], localStream: null, screenStream: null,
     facingMode: 'user', micOn: true, cameraOn: true, pollTimer: null, heartbeatTimer: null,
     afterSignal: 0, afterMessage: 0, peers: new Map(), iceServers: [{urls:'stun:stun.l.google.com:19302'}],
-    guestRequested: false, hostFollow: null, layout: 'host-right', tileOrder: [], arrangeMode: false, arrangePick: null, guestCheckAt: 0, mediaPromise: null, mediaRestarting: false, videoWatchdog: null, micAvailable: false, cameraAvailable: false, mediaNotice: '', likeQueue: 0, likeTimer: null, selectedFrom: null, boardView:{tilt:true,zoom:1,rot:0}, prevBoard:null, prevBoardType:'', kniffelKept:[false,false,false,false,false], busy: false, catalogSig:'', gameSig:'', battleSig:'', battleRooms:[], battleRoomsAt:0,
+    guestRequested: false, hostFollow: null, layout: 'host-right', tileOrder: [], arrangeMode: false, arrangePick: null, guestCheckAt: 0, mediaPromise: null, mediaRestarting: false, videoWatchdog: null, micAvailable: false, cameraAvailable: false, mediaNotice: '', likeQueue: 0, likeTimer: null, selectedFrom: null, boardView:{mode:'3d',tilt:true,zoom:1,rot:0}, prevBoard:null, prevBoardType:'', kniffelKept:[false,false,false,false,false], lastDice:{key:'',bySeat:{}}, diceAnimKey:'', giftSig:'', busy: false, catalogSig:'', gameSig:'', battleSig:'', battleRooms:[], battleRoomsAt:0,
     leaving:false, rejoining:false, giftSending:false, chatSending:false, gameBusy:'', likeErrorAt:0, leaveArmAt:0, roomsLoading:false,
     roomGen:0, mediaGen:0, followBusy:false, guestBusy:false, decideBusy:new Set(), flipBusy:false,
     screenBusy:false, shareBusy:false, battleBusy:false, giftPending:{}, likeSince:0, leavePromise:null,
@@ -54,6 +54,9 @@
       formGift:'',busy:'',sig:'',lastEffect:null,lastEffectAt:0}
   };
 
+  try{ const savedView = localStorage.getItem('flivanto-board-view');
+    if(savedView === '2d' || savedView === '3d'){ state.boardView.mode = savedView; state.boardView.tilt = savedView === '3d'; }
+  }catch(e){}
   const els = {
     lobby: $('#lobbyView'), roomView: $('#roomView'), roomList: $('#roomList'), roomCount: $('#roomCount'),
     lobbyMessage: $('#lobbyMessage'), title: $('#liveTitle'), preview: $('#localPreview'), previewBg: $('#localPreviewBg'), previewWrap: $('#previewWrap'), previewEmpty: $('#previewEmpty'), previewEmptyTitle: $('#previewEmptyTitle'), previewEmptyText: $('#previewEmptyText'),
@@ -1810,7 +1813,12 @@
       ? 'Du bist Host: Zuschauer senden dir Geschenke, du kannst dir selbst keins senden.'
       : 'Geschenke geben Battle-Punkte. Herzen zählen im Battle ×3.';
   }
-  function renderGifts(){
+  function renderGifts(force = false){
+    /* 71 Karten nicht bei jedem Oeffnen neu bauen (Flackern/Scroll-
+       Sprung): nur bei Raum-/Host-Wechsel oder erzwungen. */
+    const sig = (state.room?.id || '') + '|' + isHost();
+    if(!force && sig === state.giftSig && els.giftGrid.children.length){ renderGiftLabels(); return; }
+    state.giftSig = sig;
     renderGiftStrip();
     const allBtn = $('#allGiftsBtn'); if(allBtn) allBtn.textContent = 'Alle ' + gifts.length + ' Geschenke';
     const heading = $('#giftDialogHeading'); if(heading) heading.textContent = 'Geschenk senden · ' + gifts.length;
@@ -2473,17 +2481,16 @@
     }
   }
 
-  /* Snapshot 57 (KI2, 1111-1120): Im Live-Spiele-Menue gibt es
-     NUR drei Spiele: Mensch aergere dich nicht (echtes Kreuzbrett),
-     Vier gewinnt (echtes 7x6-Brett unten) und NEU echtes
-     Tic-Tac-Toe (echtes 3x3-Brett unten). Alle anderen Spiele sind
-     aus Auswahl/Start/Anzeige entfernt, keine Platzhalter, keine
-     Suche/Kategorie fuer drei Spiele. Der Filter greift auch,
-     falls eine alte games.js-Liste laedt. */
-  const LIVE_GAME_TYPES = ['ludo','vier-gewinnt','tic-tac-toe'];
-  const LIVE_GAME_TITLES = {ludo:'Mensch ärgere dich nicht','vier-gewinnt':'Vier gewinnt','tic-tac-toe':'Tic-Tac-Toe'};
+  /* Snapshot 58 (KI2, 1211-1220): Im Live-Spiele-Menue gibt es
+     NUR vier Spiele: Mensch aergere dich nicht, Vier gewinnt,
+     Tic-Tac-Toe und NEU Kniffel (5 Wuerfel, Kategorien, 2-4
+     Spieler). Alle anderen Spiele sind aus Auswahl/Start/Anzeige
+     entfernt, keine Platzhalter. Der Filter greift auch, falls
+     eine alte games.js-Liste laedt. */
+  const LIVE_GAME_TYPES = ['ludo','vier-gewinnt','tic-tac-toe','kniffel'];
+  const LIVE_GAME_TITLES = {ludo:'Mensch ärgere dich nicht','vier-gewinnt':'Vier gewinnt','tic-tac-toe':'Tic-Tac-Toe',kniffel:'Kniffel'};
   function renderCatalog(){
-    const sig = 'ludo-vier-gewinnt-tictactoe|' + isHost();
+    const sig = 'ludo-vier-gewinnt-tictactoe-kniffel|' + isHost();
     if(sig === state.catalogSig && els.gameCatalog.children.length) return;
     state.catalogSig = sig;
     if(els.gameHint) els.gameHint.textContent = isHost()
@@ -2501,11 +2508,15 @@
       <button class="game-card game-card-tictactoe" type="button" data-game="tic-tac-toe" ${isHost() ? '' : 'disabled'}>
         <span class="icon">❌⭕</span><strong>Tic-Tac-Toe</strong>
         <small>2 Spieler · nur Multiplayer · X beginnt, drei in einer Reihe</small>
+      </button>
+      <button class="game-card game-card-kniffel" type="button" data-game="kniffel" ${isHost() ? '' : 'disabled'}>
+        <span class="icon">🎲🎲🎲🎲🎲</span><strong>Kniffel</strong>
+        <small>2–4 Spieler · nur Multiplayer · 5 Würfel, jeder in seiner Farbe</small>
       </button>`;
     $$('[data-game]',els.gameCatalog).forEach(b=>b.onclick=()=>startGame(b.dataset.game));
   }
   async function startGame(type){
-    if(!LIVE_GAME_TYPES.includes(type)){ toast('Im Live gibt es nur Mensch ärgere dich nicht, Vier gewinnt und Tic-Tac-Toe.'); return; }
+    if(!LIVE_GAME_TYPES.includes(type)){ toast('Im Live gibt es nur Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe und Kniffel.'); return; }
     if(!isHost()){ toast('Nur der Host startet ein Spiel.'); return; }
     await gameAction('start',{type});
   }
@@ -2524,17 +2535,22 @@
     }
     if(state.gameBusy) return;
     state.gameBusy = action;
-    $$('[data-game-action],[data-board],[data-c4-column],[data-ttt-cell]',els.activeGame).forEach(b=>setBusy(b,true));
+    $$('[data-game-action],[data-board],[data-c4-column],[data-ttt-cell],[data-kniffel-keep]',els.activeGame).forEach(b=>setBusy(b,true));
     $$('[data-game]',els.gameCatalog).forEach(b=>setBusy(b,true));
+    let rendered = false;
     try{
       const data = await api('/live/game/' + action,{method:'POST',body:{room_id:roomId,...extra}});
       if(state.room?.id !== roomId) return data;
-      if(data.game){ state.room.game = data.game; if(data.game.type==='kniffel' && data.game.rolls_left===3) state.kniffelKept=[false,false,false,false,false]; state.gameSig = ''; renderGame(); state.playersSig = ''; renderPlayers(); }
+      if(data.game){ state.room.game = data.game; if(data.game.type==='kniffel' && kniffelRollsLeft(data.game)===3) state.kniffelKept=[false,false,false,false,false]; renderGame(); rendered = true; state.playersSig = ''; renderPlayers(); }
       pollRoom(); return data;
     }catch(e){ toast(e.message); }
     finally{
       if(state.gameBusy === action) state.gameBusy = '';
-      state.gameSig = ''; if(state.room) renderGame();
+      /* Snapshot 58 Flackern: nach Erfolg NICHT nochmal alles neu
+         zeichnen (Wuerfel-/Stein-Animationen starteten sonst doppelt,
+         Scroll/Fokus sprangen). Nur bei Fehler/ohne Spielstand neu
+         zeichnen, damit die Busy-Sperre ehrlich geloest wird. */
+      if(!rendered && state.room?.id === roomId){ state.gameSig = ''; renderGame(); }
       $$('[data-game]',els.gameCatalog).forEach(b=>{ if(isHost()) setBusy(b,false); });
     }
   }
@@ -2584,7 +2600,7 @@
      (game.your_turn / game.movable / game.dice). Moegliche Felder
      leuchten nach denselben vereinfachten Regeln, die der Server
      prueft; gesendet wird erst beim Tippen aufs Zielfeld. */
-  const TURN_GAMES = ['ludo','vier-gewinnt','tic-tac-toe']; // Snapshot 57: keine anderen Spiele im Live
+  const TURN_GAMES = ['ludo','vier-gewinnt','tic-tac-toe','kniffel']; // Snapshot 58: keine anderen Spiele im Live
   const MILL_ADJ = [[1,9],[0,2,4],[1,14],[4,10],[1,3,5,7],[4,13],[7,11],[4,6,8],[7,12],[0,10,21],[3,9,11,18],[6,10,15],[8,13,17],[5,12,14,20],[2,13,23],[11,16],[15,17,19],[12,16],[10,19,21],[16,18,20,22],[13,19],[9,18,22],[19,21,23],[14,22]];
   const MILL_XY = [[0,0],[3,0],[6,0],[1,1],[3,1],[5,1],[2,2],[3,2],[4,2],[0,3],[1,3],[2,3],[4,3],[5,3],[6,3],[2,4],[3,4],[4,4],[1,5],[3,5],[5,5],[0,6],[3,6],[6,6]];
   function myGameIdx(game){ return (game.players || []).findIndex(p=>Number(p.user_id) === Number(state.me?.user_id)); }
@@ -2664,21 +2680,108 @@
     }
     return [];
   }
-  function dieHtml(value,extraClass = ''){
-    const v = Math.max(1,Math.min(6,Number(value) || 1));
-    const pips = {1:[4],2:[0,8],3:[0,4,8],4:[0,2,6,8],5:[0,2,4,6,8],6:[0,2,3,5,6,8]}[v];
-    return `<span class="die3d ${extraClass}" role="img" aria-label="Würfel ${v}">${Array.from({length:9},(_,i)=>`<i class="${pips.includes(i) ? 'pip' : ''}"></i>`).join('')}</span>`;
+  /* Snapshot 58 (Hats): Jeder Spieler hat seine Farbe und seinen
+     eigenen Wuerfel in genau dieser Farbe (Roter Spieler = roter
+     Wuerfel, Blau = blau usw.), mit sichtbarem Ergebnis. Farben
+     wie die Figuren/Punkte: Mensch/Kniffel Rot, Blau, Gruen, Gelb
+     (+ Lila, Orange bei 5-6 Kniffel-Spielern), Vier gewinnt
+     Rot/Gelb, Tic-Tac-Toe Pink/Blau. */
+  const PLAYER_PALETTE = [['#ef4444','Rot'],['#3b82f6','Blau'],['#22c55e','Grün'],['#eab308','Gelb'],['#a855f7','Lila'],['#f97316','Orange']];
+  function playerColor(game,pi){
+    if(game?.type === 'vier-gewinnt') return [PLAYER_PALETTE[0],PLAYER_PALETTE[3]][pi % 2];
+    if(game?.type === 'tic-tac-toe') return [['#f472b6','Pink'],['#38bdf8','Blau']][pi % 2];
+    return PLAYER_PALETTE[pi % PLAYER_PALETTE.length];
   }
+  function dieHtml(value,extraClass = '',color = null){
+    const raw = Number(value);
+    const style = color ? ` style="--die:${color[0]};--die-pip:${['#eab308','#f97316'].includes(color[0]) ? '#431407' : '#fff'}"` : '';
+    if(!(raw >= 1 && raw <= 6))
+      return `<span class="die3d die-empty ${extraClass}"${style} role="img" aria-label="Würfel, noch kein Ergebnis">–</span>`;
+    const v = Math.round(raw);
+    const pips = {1:[4],2:[0,8],3:[0,4,8],4:[0,2,6,8],5:[0,2,4,6,8],6:[0,2,3,5,6,8]}[v];
+    return `<span class="die3d ${extraClass}"${style} role="img" aria-label="${color ? esc(color[1]) + 'er ' : ''}Würfel ${v}">${Array.from({length:9},(_,i)=>`<i class="${pips.includes(i) ? 'pip' : ''}"></i>`).join('')}</span>`;
+  }
+  function kniffelDiceOf(game){
+    const raw = game?.dice ?? game?.dice_values ?? game?.current_dice ?? game?.kniffel?.dice;
+    return Array.isArray(raw) ? raw.map(Number).filter(v=>v >= 1 && v <= 6).slice(0,5) : [];
+  }
+  function kniffelRollsLeft(game){
+    const v = Number(game?.rolls_left ?? game?.rollsLeft ?? game?.rolls_remaining ?? game?.kniffel?.rolls_left ?? 3);
+    return Number.isFinite(v) ? Math.max(0,Math.min(3,v)) : 3;
+  }
+  /* Letztes echtes Wurf-Ergebnis je Spieler merken (nur Server-
+     Staende, die wir gesehen haben, plus serverseitige Pro-Spieler-
+     Felder falls geliefert). Kein erfundenes Ergebnis: wer noch
+     nicht gewuerfelt hat, zeigt ehrlich "noch kein Wurf". */
+  function observeDice(game){
+    const players = game.players || [];
+    const key = (state.room?.id || '') + '|' + game.type + '|' + players.map(p=>p.seat ?? p.user_id).join(',');
+    if(state.lastDice.key !== key) state.lastDice = {key,bySeat:{}};
+    const bySeat = state.lastDice.bySeat;
+    const put = (seat,vals)=>{
+      // Server-Formen: Zahl, Liste oder Objekt {value} / {dice:[...]}
+      let v = vals;
+      if(v && typeof v === 'object' && !Array.isArray(v)) v = v.dice ?? v.value ?? v.values ?? v.roll;
+      const list = (Array.isArray(v) ? v : [v]).map(Number).filter(x=>x >= 1 && x <= 6);
+      if(seat != null && list.length) bySeat[String(seat)] = list; };
+    const maps = [game.dice_by_player,game.kniffel?.dice_by_player,game.ludo?.dice_by_player,
+      game.last_dice,game.last_rolls,game.kniffel?.last_rolls,game.ludo?.last_rolls,game.rolls_by_player];
+    players.forEach(p=>{
+      maps.forEach(m=>{
+        if(Array.isArray(m)){ const e = m.find(x=>x && String(x.seat) === String(p.seat)); if(e) put(p.seat,e); }
+        else if(m && typeof m === 'object') put(p.seat,m[p.seat] ?? m[p.user_id]);
+      });
+      put(p.seat,p.dice ?? p.last_dice ?? p.last_roll ?? p.last_rolls);
+    });
+    const owner = game.dice_owner_seat ?? game.dice_seat ?? game.turn_seat;
+    if(game.type === 'ludo' && game.phase === 'move' && game.dice) put(owner,game.dice);
+    if(game.type === 'kniffel' && kniffelRollsLeft(game) < 3) put(owner,kniffelDiceOf(game));
+    return bySeat;
+  }
+  function playerDiceHtml(game){
+    if(!['ludo','kniffel'].includes(game.type) || !(game.players || []).length) return '';
+    const bySeat = observeDice(game);
+    const count = game.type === 'kniffel' ? 5 : 1;
+    const rows = (game.players || []).map((p,pi)=>{
+      const color = playerColor(game,pi);
+      const vals = bySeat[String(p.seat)] || [];
+      const dice = Array.from({length:count},(_,i)=>dieHtml(vals[i],'die-small',color)).join('');
+      const result = vals.length
+        ? 'Ergebnis: ' + vals.join(' · ') + (game.type === 'kniffel' ? ' = ' + vals.reduce((a,b)=>a+b,0) : '')
+        : 'noch kein Wurf';
+      const turn = String(game.turn_seat) === String(p.seat) && game.status === 'active';
+      return `<div class="player-dice${turn ? ' is-turn' : ''}${Number(p.user_id) === Number(state.me?.user_id) ? ' me' : ''}" style="--player:${color[0]}">
+        <span class="player-dice-name"><i class="player-dot" style="background:${color[0]}"></i>${esc(nameOf(p))} · ${esc(color[1])}${turn ? ' · dran' : ''}</span>
+        <span class="player-dice-set">${dice}</span><small>${result}</small></div>`;
+    }).join('');
+    return `<div class="player-dice-list" aria-label="Eigener Würfel jedes Spielers in seiner Farbe mit Ergebnis">${rows}</div>`;
+  }
+  /* Wuerfel-Animation nur bei wirklich neuem Ergebnis, nicht bei
+     jedem Neuzeichnen (Poll/Behalten/Ansicht-Wechsel = kein Flackern). */
+  function diceAnimClass(game,vals){
+    const key = game.type + '|' + (game.turn_seat ?? '') + '|' + (game.phase || '') + '|' + kniffelRollsLeft(game) + '|' + (vals || []).join(',');
+    if(key === state.diceAnimKey) return '';
+    state.diceAnimKey = key;
+    return 'die-roll';
+  }
+  /* Snapshot 58 (Hats): Umschalter "2D-Ansicht von oben" /
+     "3D-Ansicht von oben" mit Klartext statt nur Symbol. Wechsel
+     nur per CSS-Variablen/Klasse, ohne Neuzeichnen = kein Flackern;
+     Auswahl bleibt auf dem Geraet gespeichert. */
   function boardViewHtml(inner,label){
     const v = state.boardView;
-    return `<div class="board-scene" role="group" aria-label="${esc(label)}">
+    const is3d = v.mode === '3d';
+    return `<div class="board-scene ${is3d ? 'is-3d' : 'is-2d'}" role="group" aria-label="${esc(label)}">
       <div class="board-tools" aria-label="Brett-Ansicht">
+        <span class="board-view-switch" role="group" aria-label="Ansicht von oben">
+          <button type="button" data-board-view="2d" aria-pressed="${!is3d}" title="2D-Ansicht von oben">2D von oben</button>
+          <button type="button" data-board-view="3d" aria-pressed="${is3d}" title="3D-Ansicht von oben">3D von oben</button>
+        </span>
         <button type="button" data-board-view="rot" aria-label="Brett drehen" title="Drehen">↻</button>
-        <button type="button" data-board-view="tilt" aria-label="3D-Ansicht an oder aus" title="3D" aria-pressed="${v.tilt}">◐</button>
         <button type="button" data-board-view="out" aria-label="Brett kleiner" title="Kleiner">−</button>
         <button type="button" data-board-view="in" aria-label="Brett größer" title="Größer">+</button>
       </div>
-      <div class="board-tilt" style="--brot:${v.rot}deg;--bzoom:${v.zoom};--btilt:${v.tilt ? 16 : 0}deg">${inner}</div>
+      <div class="board-tilt" style="--brot:${v.rot}deg;--bzoom:${v.zoom};--btilt:${is3d ? 28 : 0}deg">${inner}</div>
     </div>`;
   }
   function pieceHtml(game,v){
@@ -3088,15 +3191,17 @@
     // Jeder wuerfelt selbst und sichtbar: Wuerfel mit Name des
     // Wuerflers (Zug-Spieler), eigene Wuerfel-Aktion gross unten.
     const turnPlayer = (game.players || []).find(p=>String(p.seat) === String(game.turn_seat));
+    const turnIdx = (game.players || []).indexOf(turnPlayer);
+    const turnColor = turnIdx >= 0 ? playerColor(game,turnIdx) : null;
     let dice = '';
-    if(game.dice){
+    if(game.dice && game.phase !== 'roll'){
       const who = game.phase === 'move' && turnPlayer
         ? (game.your_turn ? 'Du hast' : esc(nameOf(turnPlayer)) + ' hat') + ' ' + game.dice + ' gewürfelt'
           + (game.your_turn ? ' – leuchtende Figur ziehen' : '')
         : 'Gewürfelt: ' + game.dice;
-      dice = `<div class="dice-row ludo-dice">${dieHtml(game.dice,'die-roll')}<span>${who}</span></div>`;
+      dice = `<div class="dice-row ludo-dice">${dieHtml(game.dice,diceAnimClass(game,[game.dice]),turnColor)}<span>${who}${turnColor ? ' · ' + esc(turnColor[1]) + 'er Würfel' : ''}</span></div>`;
     }else if(game.status === 'active' && game.phase === 'roll' && turnPlayer){
-      dice = `<div class="dice-row ludo-dice"><span class="ludo-wait-die" aria-hidden="true">🎲</span><span>${game.your_turn ? 'Du bist dran – würfle selbst!' : esc(nameOf(turnPlayer)) + ' würfelt selbst …'}</span></div>`;
+      dice = `<div class="dice-row ludo-dice">${dieHtml(null,'',turnColor)}<span>${game.your_turn ? 'Du bist dran – würfle selbst!' : esc(nameOf(turnPlayer)) + ' würfelt selbst …'}${turnColor ? ' (' + esc(turnColor[1]) + 'er Würfel)' : ''}</span></div>`;
     }
     return boardViewHtml(`<div class="ludo-board board-3d" role="img" aria-label="Mensch ärgere dich nicht Kreuzbrett: 40 Felder, 4 Eck-Häuser, Zielfelder zur Mitte">${cells}${tokens}</div>`,'Mensch ärgere dich nicht Brett') + dice;
   }
@@ -3154,9 +3259,18 @@
     renderCatalog();
     let game = state.room?.game;
     if(game?.type === 'tictactoe') game = {...game,type:'tic-tac-toe'}; // Alias alter Server-Staende
-    const sig = JSON.stringify(game || null) + '|' + isHost() + '|' + state.me?.user_id + '|' + state.selectedFrom + '|' + state.kniffelKept.join('');
-    if(sig === state.gameSig && els.activeGame.innerHTML) { renderCatalog(); return; }
+    /* Snapshot 58 Flackern: Poll alle 1,5 s darf das Spiel nicht neu
+       zeichnen, wenn sich nur Zeitstempel o. ae. geaendert haben.
+       Signatur ohne fluechtige Felder und mit sortierten Schluesseln. */
+    const volatileKeys = new Set(['updated_at','server_time','now','heartbeat_at','last_seen','expires_at']);
+    const stable = v => Array.isArray(v) ? v.map(stable)
+      : v && typeof v === 'object'
+        ? Object.fromEntries(Object.keys(v).sort().filter(k=>!volatileKeys.has(k)).map(k=>[k,stable(v[k])]))
+        : v;
+    const sig = JSON.stringify(stable(game || null)) + '|' + isHost() + '|' + state.me?.user_id + '|' + state.selectedFrom + '|' + state.kniffelKept.map(x=>x ? '1' : '0').join('');
+    if(sig === state.gameSig) return; // unveraendert: kein Neuzeichnen, kein Flackern
     state.gameSig = sig;
+    els.activeGame.dataset.boardView = state.boardView.mode;
     els.gameStatus.textContent = game ? `${LIVE_GAME_TITLES[game.type] || 'Spiel'} · ${game.status === 'lobby' ? 'Lobby' : game.status === 'active' ? 'läuft' : 'beendet'}` : 'Kein Spiel';
     if(!game){ els.activeGame.hidden = true; els.activeGame.innerHTML = ''; return; }
     els.activeGame.hidden = false;
@@ -3203,13 +3317,13 @@
       : Array.isArray(game.board) ? [...game.board]
       : game.type === 'ludo' ? JSON.parse(JSON.stringify(game.tokens || {})) : null;
     state.prevBoardType = game.type || '';
-    const playersHtml = (game.players || []).map((p,pi)=>`<span class="game-player ${Number(p.user_id) === Number(state.me?.user_id) ? 'me' : ''}${String(game.turn_seat) === String(p.seat) && game.status === 'active' ? ' is-turn' : ''}"><i class="player-dot" style="background:${game.type === 'vier-gewinnt' ? C4_COLORS[pi % 2] : game.type === 'tic-tac-toe' ? TTT_COLORS[pi % 2] : LUDO_COLORS[pi % 4]}"></i>${esc(nameOf(p))}${p.is_ai ? ' 🤖' : ''}${game.scores?.[p.seat] ?? game.scores?.[p.user_id] ? ' · ' + (game.scores?.[p.seat] ?? game.scores?.[p.user_id]) + ' Punkte' : ''}</span>`).join('');
+    const playersHtml = (game.players || []).map((p,pi)=>`<span class="game-player ${Number(p.user_id) === Number(state.me?.user_id) ? 'me' : ''}${String(game.turn_seat) === String(p.seat) && game.status === 'active' ? ' is-turn' : ''}"><i class="player-dot" style="background:${playerColor(game,pi)[0]}"></i>${esc(nameOf(p))}${p.is_ai ? ' 🤖' : ''}${game.scores?.[p.seat] ?? game.scores?.[p.user_id] ? ' · ' + (game.scores?.[p.seat] ?? game.scores?.[p.user_id]) + ' Punkte' : ''}</span>`).join('');
     let body = '';
     if(!LIVE_GAME_TYPES.includes(game.type)){
       // Alt-Spiel aus frueherer Version: nicht anzeigen/spielen,
       // Host kann es ehrlich schliessen, dann neu waehlen.
       els.activeGame.innerHTML = `<h3>Spiel wird neu gebaut</h3>
-        <p class="game-message">Im Live gibt es nur Mensch ärgere dich nicht, Vier gewinnt und Tic-Tac-Toe.</p>
+        <p class="game-message">Im Live gibt es nur Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe und Kniffel.</p>
         <div class="game-players">${playersHtml}</div>
         <div class="game-actions">${isHost() ? gameButton('Altes Spiel schließen','finish') : ''}</div>`;
       $$('[data-game-action]',els.activeGame).forEach(b=>b.onclick=()=>{
@@ -3223,8 +3337,8 @@
     if(game.status === 'active' && TURN_GAMES.includes(game.type)){
       const turnPlayer = (game.players || []).find(p=>String(p.seat) === String(game.turn_seat));
       body += game.your_turn
-        ? '<p class="turn-note is-mine">▶ Du bist dran' + (game.type === 'ludo' && game.phase === 'roll' ? ' – würfle selbst!' : game.type === 'vier-gewinnt' ? ' – Spalte antippen!' : game.type === 'tic-tac-toe' ? ' – freies Feld antippen!' : '') + '</p>'
-        : turnPlayer ? `<p class="turn-note">${turnPlayer.is_ai ? '🤖 ' : '⏳ '}${esc(nameOf(turnPlayer))} ist dran${turnPlayer.is_ai ? (game.type === 'vier-gewinnt' ? ' – Bot wirft selbst ein, du siehst den Stein fallen' : game.type === 'tic-tac-toe' ? ' – Bot setzt selbst, du siehst es hier' : ' – Bot würfelt/zieht selbst, du siehst es hier') : ''}.</p>` : '';
+        ? '<p class="turn-note is-mine">▶ Du bist dran' + (game.type === 'ludo' && game.phase === 'roll' ? ' – würfle selbst!' : game.type === 'vier-gewinnt' ? ' – Spalte antippen!' : game.type === 'tic-tac-toe' ? ' – freies Feld antippen!' : game.type === 'kniffel' ? (kniffelRollsLeft(game) > 0 ? ' – würfle selbst (bis 3-mal), dann Kategorie wählen!' : ' – Kategorie wählen!') : '') + '</p>'
+        : turnPlayer ? `<p class="turn-note">${turnPlayer.is_ai ? '🤖 ' : '⏳ '}${esc(nameOf(turnPlayer))} ist dran${turnPlayer.is_ai ? (game.type === 'vier-gewinnt' ? ' – Bot wirft selbst ein, du siehst den Stein fallen' : game.type === 'tic-tac-toe' ? ' – Bot setzt selbst, du siehst es hier' : game.type === 'kniffel' ? ' – Bot würfelt selbst, du siehst seine Würfel hier' : ' – Bot würfelt/zieht selbst, du siehst es hier') : ''}.</p>` : '';
     }
     if(game.question){
       body += `<h4>${esc(game.question.q || '')}</h4>`;
@@ -3288,6 +3402,7 @@
       body += ludoHtml(game,changedTokens,capturedTokens);
       const myPlayer = (game.players || []).find(p=>Number(p.user_id) === Number(state.me?.user_id));
       const myTokens = (myPlayer && (game.tokens?.[myPlayer.seat] || game.tokens?.[myPlayer.user_id])) || [];
+      body += playerDiceHtml(game);
       if(myTokens.length) body += '<div class="answer-grid">' + myTokens.map((pos,i)=>{
         const can = game.your_turn && game.phase === 'move' && (game.movable || []).includes(i);
         return `<button type="button" class="${can ? 'is-movable-btn' : ''}" data-game-action="move" data-extra='{"token":${i}}' ${can ? '' : 'disabled'}>Figur ${i+1}: ${pos < 0 ? 'Haus' : pos >= 43 ? 'Ziel' : pos >= 40 ? 'Zielfeld ' + (pos - 39) : 'Feld ' + (pos + 1)}${can ? ' ▶ ziehen' : ''}</button>`;
@@ -3302,15 +3417,49 @@
       }).join('') + '</div>';
     }
     if(game.type === 'kniffel'){
-      const rolled = (game.rolls_left ?? 3) < 3;
-      body += `<p>🎲 Würfe übrig: ${game.rolls_left ?? 3}${rolled ? ' · Würfel antippen zum Behalten' : ''}</p>`
-        + '<div class="dice-row kniffel-dice">' + (game.dice || []).map((d,i)=>
-          `<button type="button" class="die-btn${state.kniffelKept[i] ? ' is-kept' : ''}" data-kniffel-keep="${i}" aria-pressed="${!!state.kniffelKept[i]}" aria-label="Würfel ${d}${state.kniffelKept[i] ? ' behalten' : ''}" ${game.your_turn ? '' : 'disabled'}>${dieHtml(d,rolled && !state.kniffelKept[i] ? 'die-roll' : '')}<small>${state.kniffelKept[i] ? '✓ behalten' : 'behalten?'}</small></button>`).join('') + '</div>'
-        + (game.your_turn ? `<div class="game-actions"><button type="button" class="primary compact" data-game-action="roll" data-extra='${esc(JSON.stringify({kept:state.kniffelKept}))}'>🎲 Selbst würfeln</button></div>` : '');
-      const cats = ['Einer','Zweier','Dreier','Vierer','Fünfer','Sechser','Dreierpasch','Viererpasch','Full House','Kleine Straße','Große Straße','Kniffel','Chance'];
-      const mine = game.scorecards?.[state.me?.user_id] || {};
-      body += '<div class="answer-grid">' + cats.filter(c=>mine[c] === undefined).map(c=>
-        `<button type="button" data-game-action="score" data-extra='${esc(JSON.stringify({category:c}))}'>${esc(c)}</button>`).join('') + '</div>';
+      const rollsLeft = kniffelRollsLeft(game);
+      const rolled = rollsLeft < 3;
+      const turnIdx = (game.players || []).findIndex(p=>String(p.seat) === String(game.turn_seat));
+      const turnColor = turnIdx >= 0 ? playerColor(game,turnIdx) : null;
+      const turnPlayer = (game.players || [])[turnIdx];
+      const diceVals = rolled ? kniffelDiceOf(game) : [];
+      const anim = rolled ? diceAnimClass(game,diceVals) : '';
+      const diceInner = '<div class="dice-row kniffel-dice">' + Array.from({length:5},(_,i)=>{
+        const d = diceVals[i];
+        if(!rolled || d === undefined)
+          return `<span class="die-btn is-placeholder">${dieHtml(null,'',turnColor)}<small>noch nicht gewürfelt</small></span>`;
+        return `<button type="button" class="die-btn${state.kniffelKept[i] ? ' is-kept' : ''}" data-kniffel-keep="${i}" aria-pressed="${!!state.kniffelKept[i]}" aria-label="${turnColor ? esc(turnColor[1]) + 'er ' : ''}Würfel ${d}${state.kniffelKept[i] ? ', behalten' : ', antippen zum Behalten'}" ${game.your_turn && rollsLeft > 0 ? '' : 'disabled'}>${dieHtml(d,state.kniffelKept[i] ? '' : anim,turnColor)}<small>${state.kniffelKept[i] ? '✓ behalten' : 'behalten?'}</small></button>`;
+      }).join('') + '</div>';
+      body += `<p>🎲 ${turnPlayer ? esc(nameOf(turnPlayer)) + (turnColor ? ' (' + esc(turnColor[1]) + ')' : '') + ' · ' : ''}Würfe übrig: ${rollsLeft}${rolled && rollsLeft > 0 ? ' · Würfel antippen zum Behalten' : rolled ? ' · jetzt Kategorie wählen' : ' · erst würfeln'}</p>`
+        + boardViewHtml(`<div class="kniffel-table board-3d">${diceInner}</div>`,'Kniffel-Würfel')
+        + playerDiceHtml(game)
+        + (game.your_turn && rollsLeft > 0 ? `<div class="game-actions"><button type="button" class="primary compact" id="kniffelRollBtn" data-game-action="roll" data-extra='${esc(JSON.stringify({kept:state.kniffelKept}))}'>🎲 Selbst würfeln (${rollsLeft} übrig)</button></div>` : '');
+      const catIds = ['ones','twos','threes','fours','fives','sixes','three_of_a_kind','four_of_a_kind','full_house','small_straight','large_straight','kniffel','chance'];
+      const catLabels = ['Einer','Zweier','Dreier','Vierer','Fünfer','Sechser','Dreierpasch','Viererpasch','Full House','Kleine Straße','Große Straße','Kniffel','Chance'];
+      const rawCats = (Array.isArray(game.kniffel?.categories) && game.kniffel.categories.length) ? game.kniffel.categories
+        : (Array.isArray(game.categories) && game.categories.length ? game.categories : null);
+      const cats = catIds.map((id,i)=>{
+        const found = rawCats ? rawCats.find(c=>c && typeof c === 'object' && c.id === id) : null;
+        return {id,label:(found && found.label) || catLabels[i]};
+      });
+      const sheets = game.sheets || game.kniffel?.sheets || game.scorecards || {};
+      const myPlayer = (game.players || []).find(p=>Number(p.user_id) === Number(state.me?.user_id));
+      const mine = sheets[myPlayer?.seat] || sheets[state.me?.user_id] || {};
+      const canScore = game.status === 'active' && game.is_player && game.your_turn && rolled;
+      body += '<h4>Deine Kategorien</h4><div class="answer-grid kniffel-cats">' + cats.map(c=>{
+        const done = mine[c.id] !== undefined && mine[c.id] !== null;
+        return `<button type="button" data-game-action="score" data-extra='${esc(JSON.stringify({category:c.id}))}' ${canScore && !done ? '' : 'disabled'}>${esc(c.label)}${done ? ' · ' + esc(mine[c.id]) + ' Punkte ✓' : ''}</button>`;
+      }).join('') + '</div>'
+        + (!game.is_player && game.status === 'active' ? '<p class="panel-note">👁 Zuschauer sehen alle Würfel und Punkte, spielen aber nicht mit.</p>'
+          : game.is_player && !game.your_turn && game.status === 'active' ? '<p class="panel-note">⏳ Warte auf deinen Zug – die Würfel des Spielers siehst du oben in seiner Farbe.</p>'
+          : game.your_turn && !rolled ? '<p class="panel-note">Erst würfeln, dann eine Kategorie wählen.</p>' : '')
+        + '<div class="kniffel-totals">' + (game.players || []).map((p,pi)=>{
+            const card = sheets[p.seat] || sheets[p.user_id] || {};
+            const filled = cats.filter(c=>card[c.id] !== undefined && card[c.id] !== null).length;
+            const total = game.scores?.[p.seat] ?? game.scores?.[p.user_id]
+              ?? Object.values(card).reduce((a,b)=>a + (Number(b) || 0),0);
+            return `<span><i class="player-dot" style="background:${playerColor(game,pi)[0]}"></i>${esc(nameOf(p))}: ${Number(total).toLocaleString('de-DE')} Punkte · ${filled}/${cats.length} Kategorien</span>`;
+          }).join('') + '</div>';
     }
     if(game.type === 'battleship'){
       const shots = game.shots?.[state.me?.user_id] || [];
@@ -3337,7 +3486,7 @@
 
     const actions = [];
     if(game.status === 'lobby'){
-      const meta = game.type === 'ludo' ? {min:2,max:4} : ['vier-gewinnt','tic-tac-toe'].includes(game.type) ? {min:2,max:2} : null;
+      const meta = game.type === 'ludo' ? {min:2,max:4} : game.type === 'kniffel' ? {min:2,max:4} : ['vier-gewinnt','tic-tac-toe'].includes(game.type) ? {min:2,max:2} : null;
       const count = (game.players || []).length;
       if(!game.is_player && !isHost() && isPublisher()) actions.push(gameButton(game.is_invited ? 'Einladung annehmen' : 'Spiel beitreten','join',{},true));
       else if(!game.is_player && !isHost()) body += '<p class="panel-note">Zuschauer sehen zu. Tippe auf 🙋 Gast werden – als Gast kannst du mitspielen, wenn der Host dich annimmt.</p>';
@@ -3398,12 +3547,22 @@
         || (game.type === 'tic-tac-toe' && tttBoard(game).every(Boolean) && !tttWinLine(game,tttBoard(game)).length))){
       body += `<p class="win-banner"><span aria-hidden="true">🤝</span><strong>Unentschieden – Brett voll, keine ${game.type === 'tic-tac-toe' ? 'Dreierreihe' : 'Viererreihe'}.</strong></p>`;
     }
+    /* Scroll-Position des Spiel-Sheets + Fokus merken und danach
+       wiederherstellen: kein Springen/Flackern beim Wechsel. */
+    const gamePanel = els.activeGame.closest('.panel');
+    const savedScroll = gamePanel ? gamePanel.scrollTop : 0;
+    const focusKey = document.activeElement && els.activeGame.contains(document.activeElement)
+      ? [...document.activeElement.attributes].find(a=>a.name.startsWith('data-')) : null;
+    const focusSel = focusKey ? `[${focusKey.name}="${CSS.escape(focusKey.value)}"]` : '';
     els.activeGame.innerHTML = `
       <h3>${esc(LIVE_GAME_TITLES[game.type] || 'Spiel')}</h3>
       <p class="game-message">${esc(game.message || (game.status === 'lobby' ? 'Warte auf Mitspieler. Nur Host und Gäste spielen.' : 'Spiel läuft.'))}</p>
       <div class="game-players">${playersHtml || '<span class="empty">Noch keine Spieler.</span>'}</div>
       ${body}
       <div class="game-actions">${actions.join('')}</div>`;
+    if(gamePanel) gamePanel.scrollTop = savedScroll;
+    if(focusSel){ const again = els.activeGame.querySelector(focusSel);
+      if(again && !again.disabled) again.focus({preventScroll:true}); }
     if(game.type === 'ludo') animateLudoTokens(game,prevLudoTokens);
     $$('[data-game-sound]',els.activeGame).forEach(b=>b.onclick=()=>
       playGameSound(b.dataset.gameSound.split(',').map(Number)));
@@ -3418,25 +3577,45 @@
       $$('[data-game-action],[data-board],[data-c4-column],[data-ttt-cell],[data-kniffel-keep]',els.activeGame)
         .forEach(b=>{ if(!['leave','finish','end'].includes(b.dataset.gameAction)) b.disabled = true; });
     $$('[data-board-view]',els.activeGame).forEach(b=>b.onclick=()=>{
+      /* Ansicht-Wechsel ohne Neuzeichnen: nur CSS-Variablen/Klassen,
+         dadurch kein Flackern und keine Animations-Neustarts. */
       const v = state.boardView, kind = b.dataset.boardView;
       if(kind === 'rot') v.rot = (v.rot + 90) % 360;
-      if(kind === 'tilt') v.tilt = !v.tilt;
+      if(kind === '2d' || kind === '3d'){ v.mode = kind; v.tilt = kind === '3d';
+        try{ localStorage.setItem('flivanto-board-view',kind); }catch(e){} }
       if(kind === 'in') v.zoom = Math.min(1.35,Math.round((v.zoom + .12)*100)/100);
       if(kind === 'out') v.zoom = Math.max(.72,Math.round((v.zoom - .12)*100)/100);
+      els.activeGame.dataset.boardView = v.mode;
+      $$('.board-scene',els.activeGame).forEach(el=>{
+        el.classList.toggle('is-3d',v.mode === '3d');
+        el.classList.toggle('is-2d',v.mode === '2d');
+      });
       $$('.board-tilt',els.activeGame).forEach(el=>{
         el.style.setProperty('--brot',v.rot + 'deg');
         el.style.setProperty('--bzoom',v.zoom);
-        el.style.setProperty('--btilt',(v.tilt ? 16 : 0) + 'deg');
+        el.style.setProperty('--btilt',(v.mode === '3d' ? 28 : 0) + 'deg');
       });
-      b.setAttribute('aria-pressed',String(v.tilt));
+      $$('[data-board-view="2d"],[data-board-view="3d"]',els.activeGame).forEach(x=>
+        x.setAttribute('aria-pressed',String(x.dataset.boardView === v.mode)));
     });
     $$('[data-game-action]',els.activeGame).forEach(b=>b.onclick=()=>{
       let extra = {}; try{ extra = JSON.parse(b.dataset.extra || '{}'); }catch(e){}
       gameAction(b.dataset.gameAction,extra);
     });
     $$('[data-kniffel-keep]',els.activeGame).forEach(b=>b.onclick=()=>{
+      /* Behalten nur am Knopf selbst umschalten (kein Neuzeichnen =
+         kein Flackern, Wuerfel-Animation startet nicht neu) und den
+         Wurf-Knopf mit der neuen Auswahl fuettern. */
       const i = Number(b.dataset.kniffelKeep);
-      state.kniffelKept[i] = !state.kniffelKept[i]; state.gameSig = ''; renderGame();
+      state.kniffelKept[i] = !state.kniffelKept[i];
+      b.classList.toggle('is-kept',state.kniffelKept[i]);
+      b.setAttribute('aria-pressed',String(state.kniffelKept[i]));
+      const small = b.querySelector('small');
+      if(small) small.textContent = state.kniffelKept[i] ? '✓ behalten' : 'behalten?';
+      const rollBtn = $('#kniffelRollBtn',els.activeGame);
+      if(rollBtn) rollBtn.dataset.extra = JSON.stringify({kept:state.kniffelKept});
+      const sigGame = state.room?.game;
+      if(sigGame) state.gameSig = state.gameSig.replace(/\|[01]{5}$/,'|' + state.kniffelKept.map(x=>x ? '1' : '0').join(''));
     });
     $$('[data-c4-column]',els.activeGame).forEach(b=>{
       b.onclick=()=>{
@@ -3629,7 +3808,7 @@
     // vorher war das Panel nie oeffnbar, seine Knoepfe waren tot.
     if(feature === 'gifts'){ renderGifts(); openSheet('#giftPanel'); return; }
     if(feature === 'chat'){ $$('.panel.sheet-open').forEach(el=>el.classList.remove('sheet-open')); setTimeout(()=>els.chatInput.focus({preventScroll:true}),60); return; }
-    if(feature === 'interactive'){ state.interactive.sig = ''; renderInteractive(); }
+    if(feature === 'interactive'){ renderInteractive(); }
     const target = {games:'#gamePanel',battle:'#battlePanel',guests:'#guestsPanel',ranking:'#rankingPanel',interactive:'#interactivePanel'}[feature];
     if(target) openSheet(target);
   }
@@ -3963,7 +4142,7 @@
   }
 
   bind(); loadLayoutPrefs(); renderGifts(); renderCatalog(); loadRooms();
-  window.FlivantoLive = {loadRooms,startLive,joinRoom,leaveRoom,enableMedia,retryMicrophone,retryCamera,flipCamera,fullMediaRestart,stopYoutubeInShell,state,faceFilters:faceCtrl,liveGameTypes:LIVE_GAME_TYPES,giftCount:gifts.length,tictactoe:{board:tttBoard,winLine:tttWinLine,legalCells:tttLegalCells}};
+  window.FlivantoLive = {loadRooms,startLive,joinRoom,leaveRoom,enableMedia,retryMicrophone,retryCamera,flipCamera,fullMediaRestart,stopYoutubeInShell,state,faceFilters:faceCtrl,liveGameTypes:LIVE_GAME_TYPES,giftCount:gifts.length,tictactoe:{board:tttBoard,winLine:tttWinLine,legalCells:tttLegalCells},kniffel:{diceOf:kniffelDiceOf,rollsLeft:kniffelRollsLeft},playerColor,dieHtml,playerDiceHtml,observeDice};
 })();
 
 /* Snapshot 37: Logo fuehrt ueber die Shell nach Home, nicht Shell in Shell. */

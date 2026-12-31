@@ -1032,3 +1032,40 @@ button.ludo-token{pointer-events:auto;cursor:pointer;min-width:40px;min-height:4
 @media (prefers-reduced-motion:reduce){
  .ttt-piece.is-new,.ttt-piece.is-win{animation:none!important}
 }
+
+/* Snapshot 58 (KI2): 2D/3D-Ansicht von oben, eigener Wuerfel jedes
+   Spielers in seiner Farbe, Kniffel, kein Flackern beim Wechsel. */
+.board-tools{flex-wrap:wrap;justify-content:flex-end;max-width:100%}
+.board-view-switch{display:inline-flex;border:1px solid rgba(255,255,255,.3);border-radius:999px;overflow:hidden;background:rgba(10,9,28,.78);backdrop-filter:blur(6px)}
+.board-view-switch button{width:auto;height:36px;border:0;border-radius:0;background:transparent;padding:0 12px;font-size:13px;white-space:nowrap}
+.board-view-switch button[aria-pressed="true"]{background:linear-gradient(90deg,#db2777,#7c3aed);color:#fff}
+.board-view-switch button[aria-pressed="false"]{opacity:.75}
+.board-scene.is-2d{perspective:none}
+.board-scene.is-2d .board-3d{box-shadow:0 2px 8px rgba(0,0,0,.35),inset 0 0 0 3px rgba(255,255,255,.08)}
+.board-scene.is-2d .piece{transform:none;filter:none}
+.board-scene.is-3d .board-tilt{transform-origin:50% 0}
+.active-game[data-board-view="2d"] .die3d{transform:none;box-shadow:0 3px 8px rgba(0,0,0,.4),inset 0 -3px 0 rgba(0,0,0,.18)}
+/* Wuerfel in Spielerfarbe: --die = Farbe des Spielers (Rot/Blau/...) */
+.die3d{background:linear-gradient(145deg,color-mix(in srgb,var(--die,#e7e5e4) 62%,#fff),var(--die,#d6d3d1) 58%,color-mix(in srgb,var(--die,#a8a29e) 72%,#000));border:2px solid color-mix(in srgb,var(--die,#a8a29e) 65%,#000)}
+.die3d i.pip{background:radial-gradient(circle at 38% 32%,color-mix(in srgb,var(--die-pip,#111) 70%,#888),var(--die-pip,#111) 72%)}
+.die3d.die-empty{display:grid;place-items:center;font-size:26px;font-weight:1000;color:var(--die-pip,#fff);opacity:.55}
+.die3d.die-small{width:38px;height:38px;padding:5px;border-radius:10px}
+.die3d.die-small.die-empty{font-size:18px}
+.player-dice-list{display:grid;gap:8px;margin:14px 0}
+.player-dice{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:9px 12px;border-radius:16px;background:rgba(255,255,255,.06);border:2px solid color-mix(in srgb,var(--player,#888) 55%,transparent)}
+.player-dice.is-turn{box-shadow:0 0 14px color-mix(in srgb,var(--player,#888) 65%,transparent)}
+.player-dice.me{outline:2px solid var(--blue)}
+.player-dice-name{display:inline-flex;align-items:center;gap:7px;font-weight:900;min-width:130px}
+.player-dice-set{display:inline-flex;gap:6px;flex-wrap:wrap}
+.player-dice small{color:var(--muted);font-weight:800}
+.game-card-kniffel{width:100%;min-height:118px}
+.game-card-kniffel .icon{font-size:24px;letter-spacing:2px}
+.game-card-kniffel strong{font-size:20px}
+.kniffel-table{padding:16px 10px 4px;background:radial-gradient(ellipse at 50% 38%,#166534,#14532d 72%);border:5px solid rgba(91,58,30,.9)}
+.kniffel-dice{justify-content:center;margin:6px 0 12px}
+.die-btn.is-placeholder{cursor:default;opacity:.8}
+.kniffel-cats button:disabled{opacity:.55}
+.kniffel-totals{display:flex;flex-wrap:wrap;gap:8px 16px;margin-top:12px;font-weight:800}
+.kniffel-totals span{display:inline-flex;align-items:center;gap:7px}
+@media (prefers-reduced-motion:reduce){.board-tilt{transition:none}}
+@media (max-width:430px){.board-tilt{padding-top:78px}.board-tools{left:2px;right:2px}}
