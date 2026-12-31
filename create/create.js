@@ -297,7 +297,7 @@ function ytLoad(id,title,author){ytCurrent={id,title:title||'',author:author||''
  img.src='https://i.ytimg.com/vi/'+id+'/hqdefault.jpg';img.alt='';
  img.onerror=()=>{img.remove()};pl.appendChild(img);
  $('#ytBigPlay').hidden=false;$('#ytStageHint').hidden=true;ytShowMeta();
- if(!title)ytFetchTitle(id).then(m=>{if(!m||!ytCurrent||ytCurrent.id!==id)return;
+ if(!title)ytFetchTitle(id).then(m=>{if(!m){ytCurrent=null;$('#ytPlayer').innerHTML='';$('#ytBigPlay').hidden=true;ytShowMeta();return}if(!ytCurrent||ytCurrent.id!==id)return;
   ytCurrent.title=m.title;ytCurrent.author=m.author;ytShowMeta();
   const l=ytSaved(),e=l.find(x=>x.id===id);
   if(e&&m.title){e.title=m.title;e.author=m.author;ytStore(l);ytRenderSaved()}})}
@@ -318,9 +318,24 @@ async function ytShare(id,title){const url=ytCanonical(id);
  try{await navigator.clipboard.writeText(url);toast('YouTube-Link kopiert: '+url)}
  catch(e){const i=$('#ytLinkInput');i.value=url;i.focus();i.select();
   toast('Link steht oben – bitte kopieren.')}}
-function ytOpenSearch(q){const t=String(q||'').trim();if(!t)return toast('Erst einen Suchbegriff eingeben.');
- window.open('https://www.youtube.com/results?search_query='+encodeURIComponent(t),'_blank','noopener');
- toast('Suche öffnet auf YouTube – Link danach hier einfügen.')}
+async function ytOpenSearch(q){const t=String(q||'').trim();if(!t)return toast('Erst einen Suchbegriff eingeben.');
+ const box=$('#ytResults');box.innerHTML='<p class="hint">Suche in Flivanto …</p>';
+ try{const r=await fetch('/api/youtube/search',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json','x-flivanto-csrf':'1'},body:JSON.stringify({q:t})});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok){box.innerHTML='';const pp=document.createElement('p');pp.className='hint';pp.textContent=j.error||'Suche gerade nicht möglich.';box.appendChild(pp);toast(j.error||'Suche gerade nicht möglich.');return}
+  box.innerHTML='';
+  if(!j.results||!j.results.length){box.innerHTML='<p class="hint">Keine Treffer.</p>';return}
+  const grid=document.createElement('div');grid.className='ytGrid';
+  j.results.forEach(it=>{const card=document.createElement('article');card.className='ytCardItem';
+   const thumb=document.createElement('button');thumb.className='ytCardThumb';thumb.setAttribute('aria-label','Ansehen: '+(it.title||'YouTube-Video'));
+   const img=document.createElement('img');img.loading='lazy';img.alt='';img.src=it.thumb||('https://i.ytimg.com/vi/'+it.video_id+'/hqdefault.jpg');img.onerror=()=>{img.remove()};
+   const play=document.createElement('span');play.className='ytCardPlay';play.textContent='▶';thumb.append(img,play);
+   thumb.onclick=()=>{$('#ytLinkInput').value=ytCanonical(it.video_id);ytLoad(it.video_id,it.title,it.author);ytPlay();$('#youtubeSection').scrollIntoView({behavior:'smooth',block:'start'})};
+   const title=document.createElement('b');title.textContent=it.title||'YouTube-Video';
+   const small=document.createElement('small');small.textContent=it.author||'';
+   card.append(thumb,title,small);grid.appendChild(card)});
+  box.appendChild(grid);
+ }catch(e){box.innerHTML='<p class="hint">Suche gerade nicht möglich.</p>'}}
 function ytRenderSaved(){const list=ytSaved(),box=$('#ytSavedList');box.innerHTML='';
  $('#ytAllBtn').hidden=list.length<=4||ytShowAll;
  if(!list.length){box.innerHTML='<p class="hint ytEmpty">Noch keine gemerkten Videos. Link oben einfügen, ansehen und ♥ Merken tippen.</p>';return}
@@ -350,7 +365,7 @@ function ytRenderSaved(){const list=ytSaved(),box=$('#ytSavedList');box.innerHTM
 function ytInit(){const cats=$('#ytCats');
  YT_CATS.forEach(([label,q],i)=>{const b=document.createElement('button');
   b.className='ytPill'+(i===0?' active':'');b.textContent=label;
-  b.title='„'+q+'“ auf YouTube suchen ↗';
+  b.title='„'+q+'“ in Flivanto suchen';
   b.onclick=()=>{$$('.ytPill').forEach(x=>x.classList.remove('active'));
    b.classList.add('active');ytOpenSearch(q)};cats.appendChild(b)});
  $('#ytWatchBtn').onclick=()=>{const id=ytIdFromLink($('#ytLinkInput').value);
@@ -362,11 +377,10 @@ function ytInit(){const cats=$('#ytCats');
   const l=ytSaved().filter(x=>x.id!==ytCurrent.id);
   l.unshift({id:ytCurrent.id,title:ytCurrent.title||'',author:ytCurrent.author||'',at:new Date().toISOString()});
   ytStore(l);ytRenderSaved();
-  fetch('/api/youtube/saved',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json','x-flivanto-csrf':'1'},body:JSON.stringify({video_id:ytCurrent.id,title:ytCurrent.title||'',author:ytCurrent.author||''})})
-   .then(r=>toast(r.ok?'Video in deinem Konto gemerkt.':'Video auf diesem Gerät gemerkt.'))
+  fetch('/api/youtube/saved',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json','x-flivanto-csrf':'1'},body:JSON.stringify({video_id:ytCurrent.id})})
+   .then(async r=>{if(r.ok)toast('Video in deinem Konto gemerkt.');else{const j=await r.json().catch(()=>({}));toast(j.error||'Merken gerade nicht möglich.')}})
    .catch(()=>toast('Video auf diesem Gerät gemerkt.'))};
  $('#ytShareBtn').onclick=()=>ytCurrent&&ytShare(ytCurrent.id,ytCurrent.title);
- $('#ytOpenBtn').onclick=()=>ytCurrent&&window.open(ytCanonical(ytCurrent.id),'_blank','noopener');
  $('#ytSearchBtn').onclick=()=>ytOpenSearch($('#ytSearchInput').value);
  $('#ytSearchInput').addEventListener('keydown',e=>{if(e.key==='Enter')ytOpenSearch(e.target.value)});
  $('#ytAllBtn').onclick=()=>{ytShowAll=true;ytRenderSaved()};
