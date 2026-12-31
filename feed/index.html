@@ -29,6 +29,7 @@ h1 .grad{background:linear-gradient(90deg,#ff2e88,#7b2bff,#22c8ff,#ff2e88);-webk
 /* Sicherheitsnetz: auch wenn das Animations-Skript ausfaellt, werden die
    Karten nach 2,6 s sichtbar statt unsichtbar zu bleiben. */
 .js-anim .card{opacity:0;animation:cardSafety .01s linear 2.6s forwards}
+.js-anim .card:focus-visible{opacity:1} /* 52 (608): Fokus nie unsichtbar */
 @keyframes cardSafety{to{opacity:1}}
 .js-anim .card.in{opacity:1;animation:cardIn .7s cubic-bezier(.2,.8,.25,1) backwards,glowPulse 4.6s ease-in-out infinite alternate;animation-delay:var(--d,0s),calc(var(--d,0s) + .7s)}
 @keyframes cardIn{from{opacity:0;transform:translateY(26px) scale(.98)}to{opacity:1;transform:none}}
@@ -38,7 +39,7 @@ h1 .grad{background:linear-gradient(90deg,#ff2e88,#7b2bff,#22c8ff,#ff2e88);-webk
 @keyframes iconFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
 .card .h{display:block;margin:0 0 4px;font-size:24px;font-weight:800}
 .card .p{display:block;margin:0 0 14px;color:#d8d2ff;font-size:14.5px;line-height:1.4;overflow-wrap:anywhere}
-.card .btn{display:inline-block;max-width:100%;overflow-wrap:anywhere;text-align:center;position:relative;overflow:hidden;padding:11px 18px;border-radius:999px;font-weight:800;font-size:15px;background:linear-gradient(90deg,#ff2e88,#7b2bff,#2255ff);color:#fff}
+.card .btn{display:inline-block;max-width:100%;overflow-wrap:anywhere;text-align:center;position:relative;overflow:hidden;padding:11px 18px;border-radius:999px;font-weight:800;font-size:15px;background:linear-gradient(90deg,#c2185b,#6a1bff,#1a3fd6);color:#fff;text-shadow:0 1px 2px #0009}
 /* Lichtstreifen laeuft ueber den Button, Button leuchtet leicht */
 .card .btn::after{content:"";position:absolute;top:0;bottom:0;left:0;width:45%;background:linear-gradient(100deg,transparent,#ffffff59,transparent);transform:translateX(-160%) skewX(-18deg);pointer-events:none}
 .js-anim .card.in .btn{animation:btnGlow 3.8s ease-in-out infinite;animation-delay:calc(var(--d,0s) + .9s)}
@@ -56,24 +57,28 @@ h1 .grad{background:linear-gradient(90deg,#ff2e88,#7b2bff,#22c8ff,#ff2e88);-webk
    Karten/Buttons springen nicht, wenn der echte Stand nachlaedt. */
 .news{display:flex;gap:10px;align-items:center;border:0;border-radius:18px;padding:13px 15px;margin:0 0 14px;background:linear-gradient(120deg,#2b0640,#12082e 65%);box-shadow:0 0 20px #7b2bff40;color:#e6e1ff;font-size:14px;line-height:1.4;overflow-wrap:anywhere}
 .news .nico{font-size:22px;flex:0 0 auto}.news b{color:#fff}
-#retryStand{max-width:100%;overflow-wrap:anywhere;border:0;border-radius:999px;padding:8px 14px;margin:0 0 14px;background:linear-gradient(90deg,#ff2e88,#7b2bff);color:#fff;font:inherit;font-weight:800;cursor:pointer;touch-action:manipulation}
+#retryStand{max-width:100%;overflow-wrap:anywhere;border:0;border-radius:999px;min-height:44px;padding:11px 16px;margin:0 0 14px;background:linear-gradient(90deg,#c2185b,#6a1bff);color:#fff;font:inherit;font-weight:800;cursor:pointer;touch-action:manipulation}
 #retryStand[hidden]{display:none}#retryStand:focus-visible{outline:2px solid #22c8ff;outline-offset:2px}
 #retryStand:disabled{opacity:.55;cursor:default}
 /* 51 (501): Spezifitaet schlaegt .js-anim .card.in, sonst blieb die Abdunklung wirkungslos */
 .js-anim .card.in[aria-disabled="true"],.card[aria-disabled="true"]{opacity:.82;cursor:default}
 .statusline{color:#b9b3d9;font-size:13px;margin:2px 0 14px;min-height:18px;overflow-wrap:anywhere}
+@media (max-width:520px){.statusline{min-height:34px}} /* 52 (609): kein Sprung */
 .games{--d:.12s;--glow:#22c8ff59;background:linear-gradient(120deg,#062a3d,#12082e 65%);box-shadow:0 0 24px #22c8ff44}
-.games .btn{background:linear-gradient(90deg,#7b2bff,#22c8ff)}
+.games .btn{background:linear-gradient(90deg,#6a1bff,#0077b6)}
 .yt{--d:.24s;--glow:#ff003359;background:linear-gradient(120deg,#33060f,#12082e 65%);box-shadow:0 0 24px #ff003344}
-.yt .btn{background:#d60000}
+.yt .btn{background:#c40000}
 .chat{--d:.37s;--glow:#2255ff59;background:linear-gradient(120deg,#06203d,#12082e 65%);box-shadow:0 0 24px #2255ff44}
-.chat .btn{background:linear-gradient(90deg,#2255ff,#22c8ff)}
+.chat .btn{background:linear-gradient(90deg,#1a3fd6,#0077b6)}
 .profil{--d:.5s;--glow:#ff2e8859;background:linear-gradient(120deg,#33063d,#12082e 65%);box-shadow:0 0 24px #ff2e8844}
 .ytmark{width:38px;height:27px;filter:drop-shadow(0 2px 8px #ff003388)}
 /* Snapshot 49 (332): Animationen pausieren, wenn Karte ausserhalb
    des Bildschirms ist oder der Tab versteckt ist (Akku/Ruhe). */
-.card.paused,.card.paused .ico,.card.paused .btn,.card.paused .btn::after,.card.paused .badge{animation-play-state:paused!important}
-body.anim-off .card,body.anim-off .card .ico,body.anim-off .card .btn,body.anim-off .card .btn::after,body.anim-off .badge{animation-play-state:paused!important}
+/* 52 (608): 1. Animation = Einfliegen laeuft zu Ende (sonst unsichtbar eingefroren), 2. = Glow pausiert */
+.card.paused{animation-play-state:running,paused!important}
+.card.paused .ico,.card.paused .btn,.card.paused .btn::after,.card.paused .badge{animation-play-state:paused!important}
+body.anim-off .card{animation-play-state:running,paused!important}
+body.anim-off .card .ico,body.anim-off .card .btn,body.anim-off .card .btn::after,body.anim-off .badge{animation-play-state:paused!important}
 /* Reduced Motion: keine Bewegung, alles sofort sichtbar */
 @media (max-width:360px){body{padding-inline:10px}.card{padding:15px;border-radius:19px}.card .h{font-size:22px}.card .ico{width:50px;height:50px;font-size:26px}.live .badge{top:12px;right:12px}}
 @media (prefers-reduced-motion:reduce){
@@ -83,7 +88,9 @@ body.anim-off .card,body.anim-off .card .ico,body.anim-off .card .btn,body.anim-
  .card .btn::after{display:none}
 }
 </style><noscript><style>.js-anim .card{opacity:1}#homeStatus{display:none}</style></noscript></head><body>
-<!-- Snapshot 51 (501-510): Doppel-Tipp-Timer, Offline-Queue,
+<!-- Snapshot 52 (601-610): Start-Doppel-Ladung, Auth-403 ehrlich,
+     Offline/Retry-Ansagen, Animations-Pause, Spiele-Raum-Text.
+     Snapshot 51 (501-510): Doppel-Tipp-Timer, Offline-Queue,
      Session-Retry, aria-busy, Animations-Pause ab Start.
      Snapshot 50 (401-410): News-Verweis, Offline ohne alte Zahlen,
      Retry, Standalone-Ziele wie Shell, 320px-Feinschliff.
@@ -109,7 +116,7 @@ body.anim-off .card,body.anim-off .card .ico,body.anim-off .card .btn,body.anim-
  <span class="btn" id="liveBtn">Jetzt live gehen →</span></button>
 <button type="button" class="card games" id="cGames" aria-describedby="gamesMeta" aria-label="Spiele-Raum öffnen: alle Multiplayer-Spiele">
  <span class="ico" aria-hidden="true">🎮</span><span class="h">Spiele-Raum</span>
- <span class="p" id="gamesText">Alle Multiplayer-Spiele auf einen Blick – gespielt wird im Live mit Host und Gästen.</span><span class="meta" id="gamesMeta"></span>
+ <span class="p" id="gamesText">Alle Multiplayer-Spiele auf einen Blick – im Live oder ohne Stream im Raum.</span><span class="meta" id="gamesMeta"></span>
  <span class="btn">Spiele entdecken →</span></button>
 <button type="button" class="card yt" id="cYt" aria-describedby="ytMeta" aria-label="YouTube in Flivanto öffnen: suchen, Link einfügen und Videos merken">
  <span class="ico" aria-hidden="true"><svg class="ytmark" viewBox="0 0 28 20" focusable="false"><rect width="28" height="20" rx="5" fill="#f00"/><path d="M11 5.5v9l8-4.5z" fill="#fff"/></svg></span>
@@ -153,12 +160,14 @@ function meta(id,text){const el=$(id);if(el)el.textContent=text||''}
 // Snapshot 49 (331): Spiele-Zahl kommt aus dem echten Katalog
 // (../live/games.js, dieselbe Quelle wie Spiele-Raum), nicht fest
 // verdrahtet. Laedt der Katalog nicht, steht ehrlich keine Zahl da.
-(function(){const g=Array.isArray(window.FLIVANTO_LIVE_GAMES)?window.FLIVANTO_LIVE_GAMES:[];
- const types=new Set(g.map(x=>x&&x.type).filter(Boolean));
+(function(){const raw=Array.isArray(window.FLIVANTO_LIVE_GAMES)?window.FLIVANTO_LIVE_GAMES:[];
+ // 52 (603): nur echte Katalog-Eintraege zaehlen (Typ als Text, keine Doppelten)
+ const seen=new Set(),g=raw.filter(x=>x&&typeof x.type==='string'&&x.type&&!seen.has(x.type)&&seen.add(x.type));
+ const types=new Set(g.map(x=>x.type));
  if(!types.size){meta('gamesMeta','Spiele-Katalog gerade nicht ladbar – Spiele-Raum geht trotzdem');return}
- const cats=new Set(g.map(x=>x&&x.category).filter(Boolean)).size;
- const maxP=Math.max(...g.map(x=>+x.max||0));
- $('gamesText').textContent=(types.size===1?'Das eine Multiplayer-Spiel':'Alle '+types.size+' Multiplayer-Spiele')+' auf einen Blick – gespielt wird im Live mit Host und Gästen.';
+ const cats=new Set(g.map(x=>x.category).filter(c=>typeof c==='string'&&c)).size;
+ const maxP=Math.max(0,...g.map(x=>Number.isFinite(+x.max)?+x.max:0));
+ $('gamesText').textContent=(types.size===1?'Das eine Multiplayer-Spiel':'Alle '+types.size+' Multiplayer-Spiele')+' auf einen Blick – im Live oder ohne Stream im Raum.';
  $('cGames').setAttribute('aria-label','Spiele-Raum öffnen: '+(types.size===1?'das Multiplayer-Spiel':'alle '+types.size+' Multiplayer-Spiele'));
  meta('gamesMeta',(cats===1?'1 Kategorie':cats+' Kategorien')+(maxP?' · bis zu '+(maxP===1?'1 Spieler':maxP+' Spieler')+' je Spiel':''));})();
 async function getJson(path){
@@ -166,35 +175,50 @@ async function getJson(path){
  try{const r=await fetch(path,{credentials:'same-origin',cache:'no-store',
    headers:{'x-flivanto-csrf':'1'},signal:c.signal});
   let d={};try{d=await r.json()}catch(e){}
-  if(!r.ok||d.ok===false){const e=new Error(d.error||('Fehler '+r.status));
-   e.code=r.status;throw e}
+  if(!d||typeof d!=='object'||Array.isArray(d))d={}; // 52 (607): "null"/Text ist kein Stand
+  if(!r.ok||d.ok===false){const e=new Error(typeof d.error==='string'&&d.error?d.error:('Fehler '+r.status));
+   e.code=r.status;e.apiCode=typeof d.code==='string'?d.code:'';throw e}
   return d}catch(e){throw e}finally{clearTimeout(t)}}
-let standLoading=false,standQueued=false,standFirst=true,standAt=0,sessionGone=false,wasOffline=false,helloKnown=false;
-async function loadStand(){
+let standLoading=false,standQueued=false,standFirst=true,standAt=Date.now(),sessionGone=false,wasOffline=false,helloKnown=false,announceStand=false,authBlocked=false,sessionText='Anmeldung abgelaufen – du wirst zur Anmeldung gebracht.';
+// 52 (604): standAt ab Start – das erste pageshow loeste sonst sofort eine zweite Ladung aus.
+async function loadStand(manual){
  // Snapshot 47 (158): Stand nicht nur einmal laden – jede Minute und
  // beim Zurueckkehren frisch, ohne Doppel-Ladung, mit ehrlicher Uhrzeit.
  if(sessionGone)return;
+ if(manual)announceStand=true; // 52 (606): Retry-Ergebnis ansagen
  if(standLoading){standQueued=true;return} // 49 (335): Wunsch nicht verlieren
  standLoading=true;
+ const wasBlocked=authBlocked;authBlocked=false;
+ let announce=announceStand;announceStand=false;
  if(!navigator.onLine){ // 50 (401-410): offline keine alten Zahlen stehen lassen
   // 51 (503): Queue leeren + Zeitstempel setzen, sonst loeste der
   // naechste erfolgreiche Stand sofort einen zweiten aus und
   // visibilitychange feuerte offline immer wieder.
-  standLoading=false;standQueued=false;standAt=Date.now();wasOffline=true;
+  standLoading=false;standQueued=false;standAt=Date.now();
+  if(!wasOffline)announce=true;wasOffline=true;announceStand=false; // 52 (605): nur der Wechsel wird angesagt
   $('homeStatus').removeAttribute('aria-busy');
   const b=$('liveBadge');b.hidden=true;b.textContent='';
   $('liveBtn').textContent='Jetzt live gehen →';
   meta('liveMeta','Live-Stand offline nicht ladbar');meta('ytMeta','Gemerkt-Stand offline nicht ladbar');
   meta('chatMeta','Chat-Stand offline nicht ladbar');meta('profilMeta','Profil-Stand offline nicht ladbar');
-  $('homeStatus').setAttribute('aria-live','polite');
+  if(announce)$('homeStatus').setAttribute('aria-live','polite');else $('homeStatus').removeAttribute('aria-live');
   $('homeStatus').textContent='Du bist gerade offline – der echte Stand lädt, sobald du wieder online bist. Alle Bereiche bleiben antippbar.';
   $('retryStand').hidden=false;
   standFirst=false;return}
+ if(wasOffline)announce=true; // 52 (605): Wieder-online wird angesagt
  wasOffline=false;$('retryStand').hidden=true;
  $('homeStatus').setAttribute('aria-busy','true'); // 51 (504)
- if(!standFirst)$('homeStatus').removeAttribute('aria-live');
+ // 52 (606): aria-live erst unten beim Ergebnis – sonst schluckt das
+ // Entfernen hier die Retry-/Rueckkehr-Ansage.
  let ok=0,fail=0;
- const note401=e=>{if(e&&e.code===401)sessionGone=true};
+ const note401=e=>{if(!e)return;
+  // 52 (607): 401 und sitzungsbeendende 403 (Alter/E-Mail/deaktiviert)
+  // ehrlich zur Anmeldung; gesperrt bleibt fuer den Einspruch erreichbar.
+  if(e.code===401||['age_not_eligible','email_not_verified','deactivated'].includes(e.apiCode)){sessionGone=true;
+   if(e.apiCode==='age_not_eligible')sessionText='Mit diesem Konto ist keine Anmeldung möglich (nur 18 bis 120 Jahre).';
+   else if(e.apiCode==='email_not_verified')sessionText='Bitte bestätige zuerst deine E-Mail-Adresse – du wirst zur Anmeldung gebracht.';
+   else if(e.apiCode==='deactivated')sessionText='Dieses Konto ist deaktiviert.'}
+  else if(e.apiCode==='account_banned')authBlocked=true};
  const jobs=[
   getJson('/api/me').then(d=>{
    // Snapshot 48 (209): nur echte Texte zaehlen; leerer Anzeigename
@@ -203,9 +227,9 @@ async function loadStand(){
    const username=typeof u.username==='string'?u.username.trim():'';
    if(!username)throw new Error('Profil-Antwort unvollständig');
    const display=typeof u.display_name==='string'?u.display_name.trim():'';
-   helloKnown=true;$('hello').textContent='Schön, dass du da bist, '+(display||username)+' 👋';
+   helloKnown=true;$('hello').textContent='Schön, dass du da bist, '+(display||username)+' 👋';$('hello').title=display||username;
    meta('profilMeta','@'+username);ok++;
-  }).catch(e=>{note401(e);fail++;if(!helloKnown)$('hello').textContent='Schön, dass du da bist 👋';meta('profilMeta','Profil-Stand gerade nicht ladbar')}),
+  }).catch(e=>{note401(e);fail++;if(!helloKnown){$('hello').textContent='Schön, dass du da bist 👋';$('hello').removeAttribute('title')}meta('profilMeta','Profil-Stand gerade nicht ladbar')}),
   getJson('/api/live').then(d=>{
    if(!Array.isArray(d.live))throw new Error('Live-Antwort unvollständig');
    const b=$('liveBadge'),n=d.live.length;
@@ -216,7 +240,7 @@ async function loadStand(){
    b.hidden=false;b.classList.toggle('neutral',n===0);
    b.textContent=n?('● '+(n>=30?'mind. ':'')+n+' LIVE'):'Gerade kein Live';
    meta('liveMeta',mine?'Du bist gerade in einem Live dabei – tippe, um zurückzugehen'
-    :n?(n===1?'1 echtes Live läuft gerade':(n>=30?'Mindestens ':'')+n+' echte Lives laufen gerade – für dich sichtbar')
+    :n?(n===1?'1 echtes Live wird dir gezeigt':(n>=30?'Mindestens ':'')+n+' echte Lives werden dir gezeigt')
     :'Starte selbst ein Live oder schau gleich wieder rein');ok++;
   }).catch(e=>{note401(e);fail++;
    // Snapshot 48 (203): kein alter LIVE-Zaehler/„Zurueck“-Knopf stehen
@@ -246,11 +270,18 @@ async function loadStand(){
   $('homeStatus').setAttribute('aria-live','polite');
   $('homeStatus').removeAttribute('aria-busy');
   $('retryStand').hidden=true;setLeaving(true); // 51 (505): kein Retry/Tipp waehrend Weiterleitung
-  $('homeStatus').textContent='Anmeldung abgelaufen – du wirst zur Anmeldung gebracht.';
+  $('homeStatus').textContent=sessionText;
   if(parent!==window)parent.postMessage('flivanto:session-expired',location.origin);
   else location.href='../index.html';
   return}
+ if(authBlocked){ // 52 (607): nicht "alle Bereiche nutzbar" behaupten
+  $('homeStatus').removeAttribute('aria-busy');$('retryStand').hidden=true;standQueued=false;standFirst=false;
+  if(!wasBlocked||announce)$('homeStatus').setAttribute('aria-live','polite');else $('homeStatus').removeAttribute('aria-live');
+  $('homeStatus').textContent='Dein Konto ist gesperrt. Einspruch geht im Profil unter Konto-Status.';
+  return}
+ if(wasBlocked)announce=true; // Sperre aufgehoben: ansagen
  $('homeStatus').removeAttribute('aria-busy');
+ if(announce||standFirst)$('homeStatus').setAttribute('aria-live','polite');else $('homeStatus').removeAttribute('aria-live');
  const time=new Date().toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'});
  $('homeStatus').textContent=!fail
   ?'Echter Stand von '+time+' Uhr – aktualisiert sich jede Minute.'
@@ -258,11 +289,11 @@ async function loadStand(){
       :'Stand konnte um '+time+' Uhr nicht geladen werden. Alle Bereiche bleiben nutzbar.';
  $('retryStand').hidden=!fail;
  standFirst=false;
- if(standQueued){standQueued=false;loadStand()} // 49 (335)
+ if(standQueued){standQueued=false;await loadStand()} // 49 (335), 52 (606): Retry wartet die Queue ab
 }
 $('retryStand').onclick=()=>{const b=$('retryStand');if(b.disabled)return;b.disabled=true;
  $('homeStatus').setAttribute('aria-live','polite');$('homeStatus').textContent='Echter Stand wird geladen …';
- loadStand().finally(()=>{b.disabled=false})};
+ loadStand(true).finally(()=>{b.disabled=false})};
 loadStand();
 setInterval(()=>{if(!document.hidden)loadStand()},60000);
 document.addEventListener('visibilitychange',()=>{
@@ -274,28 +305,34 @@ document.addEventListener('visibilitychange',()=>{
 addEventListener('pageshow',()=>{setLeaving(false);
  if(Date.now()-standAt>15000)loadStand()});
 addEventListener('online',()=>{
- if(!document.hidden&&(wasOffline||Date.now()-standAt>3000))loadStand()});
+ if(!document.hidden&&(wasOffline||Date.now()-standAt>3000))loadStand(wasOffline)});
 
 // Snapshot 38: Karten einfliegen lassen, wenn sie sichtbar werden.
 // Sicherheit: nach 2,5s sind alle Karten sichtbar, auch ohne Observer.
 (function(){
  const cards=[...document.querySelectorAll('.card')];
- const show=el=>el.classList.add('in');
+ const visible=new Set(); // 52 (608): wer ist wirklich im Bild?
+ const show=el=>{el.classList.add('in');
+  el.classList.toggle('paused',!visible.has(el)&&!el.contains(document.activeElement))};
+ document.body.classList.toggle('anim-off',document.hidden); // 51 (506)
+ document.addEventListener('visibilitychange',()=>{
+  document.body.classList.toggle('anim-off',document.hidden)});
  // Snapshot 48 (206): Tastatur-Fokus auf einer noch nicht eingeflogenen
  // (unsichtbaren) Karte zeigt sie sofort statt Fokus im Leeren.
  cards.forEach(c=>c.addEventListener('focus',()=>{
+  visible.add(c);c.classList.remove('paused');
   if(!c.classList.contains('in')){c.style.animationDelay='0s,.7s';show(c)}}));
  if(matchMedia('(prefers-reduced-motion: reduce)').matches||!('IntersectionObserver' in window)){
-  cards.forEach(show);return}
+  cards.forEach(c=>{visible.add(c);show(c)});return}
  try{
   const io=new IntersectionObserver(es=>{es.forEach(e=>{
-   if(e.isIntersecting){show(e.target);e.target.classList.remove('paused')}
-   else if(e.target.classList.contains('in'))e.target.classList.add('paused')})},{threshold:.12});
+   if(e.isIntersecting){visible.add(e.target);show(e.target)}
+   else{visible.delete(e.target);
+    if(e.target.classList.contains('in'))e.target.classList.add('paused')}})},{threshold:.12});
   cards.forEach(c=>io.observe(c));
- }catch(e){cards.forEach(show);return}
- document.body.classList.toggle('anim-off',document.hidden); // 51 (506): auch wenn Seite versteckt startet
- document.addEventListener('visibilitychange',()=>{
-  document.body.classList.toggle('anim-off',document.hidden)});
+ }catch(e){cards.forEach(c=>{visible.add(c);show(c)});return}
+ // 52 (608): Sicherheitsnetz zeigt alles, pausiert aber Offscreen-Karten
+ // (vorher liefen Glow/Icons dort endlos weiter).
  setTimeout(()=>cards.forEach(show),2500);
 })();
 </script></body></html>
