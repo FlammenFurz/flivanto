@@ -105,7 +105,7 @@
       <button type="button" id="flvc-image-open" class="flvc-icon" aria-label="Bild anhängen">📷</button>
       <input id="flvc-image-file" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic,.heif" hidden>
       <label class="flvc-sr" for="flvc-input">Nachricht schreiben</label>
-      <textarea id="flvc-input" rows="1" maxlength="500" placeholder="Nachricht schreiben …"
+      <textarea id="flvc-input" rows="1" placeholder="Nachricht schreiben …"
                 autocomplete="off" enterkeyhint="send"></textarea>
       <span id="flvc-input-count" class="flvc-count send" aria-hidden="true" hidden></span>
       <button type="submit" id="flvc-send" class="flvc-btn primary" disabled>Senden</button>
@@ -218,10 +218,10 @@
     </header>
     <form id="flvc-create-form" novalidate>
       <label class="flvc-label" for="flvc-create-name">Name des Raums * <span class="flvc-count" id="flvc-create-name-count"></span></label>
-      <input id="flvc-create-name" class="flvc-input" maxlength="60" required
+      <input id="flvc-create-name" class="flvc-input" required
              placeholder="z. B. Musik &amp; Live" autocomplete="off">
       <label class="flvc-label" for="flvc-create-desc">Beschreibung <span class="flvc-count" id="flvc-create-desc-count"></span></label>
-      <textarea id="flvc-create-desc" class="flvc-input" maxlength="200" rows="3"
+      <textarea id="flvc-create-desc" class="flvc-input" rows="3"
                 placeholder="Worum geht es in diesem Raum? (optional)"></textarea>
       <fieldset class="flvc-vis">
         <legend class="flvc-label">Sichtbarkeit</legend>

@@ -1,4 +1,10 @@
-/* Flivanto Snapshot 67 / KI6 (2151–2160) – Chaträume/Freunde/
+/* Flivanto Snapshot 68 / KI6 (2251–2260) – Chaträume/Freunde/
+   Dating/Postfach. 2260 Zeichenlängen in Codepoints wie Server/DB
+   (Emoji zählt 1 statt 2: Zähler, Emoji-Einfügen, Senden, Raum
+   erstellen; maxlength zählt UTF-16 und ist raus), Rest Server
+   (src/chatrooms.js): strikte IDs/Flags, Block beidseitig,
+   before_id=0, Freigabe-/Hierarchie-/Bidi-/Bild-Metadaten-Fixes.
+   Vorher Snapshot 67 / KI6 (2151–2160) – Chaträume/Freunde/
    Dating/Postfach. 2151 Ersteller-Fallback + Einladungs-Antwort
    identitäts-/flag-sicher, 2152 gelöscht/moderiert/eigen/blockiert
    nur bei echtem Wahr, 2153 Label-Maps prototype-sicher
@@ -2129,12 +2135,14 @@
      passt es nicht mehr ins Limit (Auswahl wird ersetzt), bleibt der
      Entwurf unverändert und es gibt einen ehrlichen Hinweis statt
      abgeschnittenem Textende oder zerrissenem Surrogatpaar. */
+  /* Snapshot 68 (2260): Codepoints zählen wie Server/DB. */
+  function codePointLen(v) { return Array.from(String(v || '')).length; }
   function insertEmoji(input, emoji, max) {
     if (input.disabled) return; /* Snapshot 59: gesperrtes Senden = kein Emoji */
     var start = input.selectionStart != null ? input.selectionStart : input.value.length;
     var end = input.selectionEnd != null ? input.selectionEnd : start;
     var next = input.value.slice(0, start) + emoji + input.value.slice(end);
-    if (next.length > max) {
+    if (codePointLen(next) > max) {
       toast('Kein Platz mehr für dieses Emoji (max. ' + max + ' Zeichen).');
       input.focus();
       return;
@@ -2324,7 +2332,7 @@
   }
   function syncInputCount() {
     var c = $('flvc-input-count'); if (!c) return;
-    var n = els.input.value.length;
+    var n = codePointLen(els.input.value);
     c.hidden = n < 400;
     c.textContent = n + '/500';
     c.classList.toggle('warn', n >= 500);
@@ -2351,7 +2359,7 @@
     var body = rawInput.trim();
     var image = state.pendingImage;
     if ((!body && !image) || !state.room) return;
-    if (body.length > 500) { toast('Nachricht: maximal 500 Zeichen.'); return; }
+    if (codePointLen(body) > 500) { toast('Nachricht: maximal 500 Zeichen.'); return; }
     var roomId = state.room.id;
     withBusy('send', els.send, 'Senden …', function () {
       return checkTextModeration(body, 'chat').then(function () {
@@ -2556,8 +2564,9 @@
     var name = $('flvc-create-name').value.trim();
     var desc = $('flvc-create-desc').value.trim();
     var errBox = $('flvc-create-error');
-    if (name.length < 3) {
-      errBox.textContent = 'Raumname: mindestens 3 Zeichen.';
+    if (codePointLen(name.replace(/[\u200c\u200d\s]/g, '')) < 3 ||
+        codePointLen(name) > 60 || codePointLen(desc) > 200) {
+      errBox.textContent = 'Raumname: 3 bis 60 sichtbare Zeichen, Beschreibung maximal 200 Zeichen.';
       errBox.hidden = false;
       $('flvc-create-name').focus();
       return;
@@ -2960,7 +2969,7 @@
     if (!fn) { closeSheets(); return; }
     var reasonInput = $('flvc-confirm-reason');
     var reason = reasonInput && !$('flvc-confirm-reason-wrap').hidden
-      ? reasonInput.value.trim().slice(0, 200) : '';
+      ? Array.from(reasonInput.value.trim()).slice(0, 200).join('') : '';
     var confirmSheetToken = state.sheetSeq;
     withBusy('confirm', $('flvc-confirm-ok'), 'Bitte warten …', function () {
       return Promise.resolve(fn(reason)).then(function () {
@@ -3729,12 +3738,12 @@
   els.back.addEventListener('click', function () { showList(); loadRooms(); });
 
   /* Zeichenzähler im Erstellen-Formular (Snapshot 32). */
-  [['flvc-create-name', 'flvc-create-name-count'],
-   ['flvc-create-desc', 'flvc-create-desc-count']].forEach(function (pair) {
+  [['flvc-create-name', 'flvc-create-name-count', 60],
+   ['flvc-create-desc', 'flvc-create-desc-count', 200]].forEach(function (pair) {
     var input = $(pair[0]), out = $(pair[1]);
     if (!input || !out) return;
     var sync = function () {
-      out.textContent = input.value.length + '/' + input.maxLength;
+      out.textContent = codePointLen(input.value) + '/' + pair[2];
     };
     input.addEventListener('input', sync); sync();
   });
