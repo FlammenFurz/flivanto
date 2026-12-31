@@ -1,7 +1,9 @@
 'use strict';
 /* Flivanto Erstellen – neu gebaut. Eigener Stil, keine fremden Marken/Bilder.
-   Veröffentlichen: nur wenn window.FLIVANTO_UPLOAD_ENDPOINT gesetzt ist (Server-Speicher).
-   Sonst ehrlich blockiert, Entwurf bleibt lokal (IndexedDB). */
+   Snapshot 28 (Hats): keine Video-Datei-Auswahl mehr, stattdessen
+   YouTube (Link einfuegen, offiziell per youtube-nocookie einbetten,
+   merken/teilen, Suche/Kategorien ehrlich extern ohne API-Schluessel).
+   Eigene Aufnahmen/Entwuerfe bleiben lokal (IndexedDB). */
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const FILTERS=[
  ['original','Original','none'],['schoenheit','Schönheit','brightness(1.08) contrast(1.03) saturate(1.12)'],
@@ -21,14 +23,14 @@ const FILTERS=[
  ['saettigung','Sättigung','saturate(2)']];
 const EFFECTS=[['none','Ohne',''],['hearts','💗 Herzen','💗'],['stars','⭐ Sterne','⭐'],['confetti','🎉 Konfetti','🎉'],['fire','🔥 Feuer','🔥'],['snow','❄️ Schnee','❄️'],['bubbles','🫧 Blasen','🫧'],['notes','🎵 Musik','🎵']];
 let state={effect:localStorage.getItem('flivantoEffect')||'none',filter:localStorage.getItem('flivantoFilter')||'original',stream:null,facing:'user',duration:60,speed:1,timer:0,
- recorder:null,chunks:[],blob:null,blobUrl:null,kind:null,draftId:null,fileName:'flivanto-video.webm',recStarted:0,recTimer:null,soundFile:null,timerIv:null,discardRec:false,publishing:false,afterSound:null};
+ recorder:null,chunks:[],blob:null,blobUrl:null,kind:null,draftId:null,fileName:'flivanto-video.webm',recStarted:0,recTimer:null,soundFile:null,timerIv:null,discardRec:false,afterSound:null,camGen:0,camStarting:false};
 function toast(m){const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(t._h);t._h=setTimeout(()=>t.hidden=true,3400)}
 function show(id){['hubView','cameraView','editView','draftsView'].forEach(v=>$('#'+v).hidden=v!==id);
+ if(id!=='hubView'&&typeof stopYoutube==='function')stopYoutube();
  if(id!=='editView'){const ev=$('#editVideo');if(ev)ev.pause()}
- if(id!=='cameraView'){const pv=$('#previewVideo');if(pv)pv.pause()}
- $$('.bottomNav button').forEach(b=>b.classList.toggle('active',b.dataset.nav===(id==='cameraView'?'camera':'create')))}
+ $$('.bottomNav button').forEach(b=>b.classList.toggle('active',b.dataset.nav==='yt'&&id==='hubView'))}
 function filterCss(){return (FILTERS.find(f=>f[0]===state.filter)||FILTERS[0])[2]}
-function applyFilter(){const css=filterCss();['#camVideo','#previewImg','#previewVideo','#editVideo','#editImg'].forEach(s=>{const e=$(s);if(e)e.style.filter=css});
+function applyFilter(){const css=filterCss();['#camVideo','#editVideo','#editImg'].forEach(s=>{const e=$(s);if(e)e.style.filter=css});
  $$('.filter').forEach(b=>b.classList.toggle('active',b.dataset.f===state.filter))}
 function applyEffect(){const e=EFFECTS.find(x=>x[0]===state.effect)||EFFECTS[0];
  ['#fxLayer','#fxLayerEdit'].forEach(s=>{const l=$(s);if(!l)return;l.innerHTML='';
@@ -47,10 +49,13 @@ function buildFilters(){['#filterBar','#filterBarCam','#filterBarEdit'].forEach(
    hochladen/speichern. Overlay in der Kamera-Vorschau (object-fit:contain
    wie in create.css – Snapshot 27 KI4: vorher stand hier faelschlich
    'cover', dadurch sass der Filter bei Nicht-9:16-Kameras daneben),
-   in Aufnahme und Foto wird der Filter ins Bild eingebaut. */
+   in Aufnahme und Foto wird der Filter ins Bild eingebaut.
+   Snapshot 28: Frontkamera-Vorschau gespiegelt wie ein Spiegel
+   (mirror folgt der Kamerawahl, Neigung kehrt sich korrekt um),
+   Aufnahme/Foto bleiben ungespiegelt wie andere dich sehen. */
 const faceCtrl=window.FlivantoFaceFilters?window.FlivantoFaceFilters.create({
  video:()=>$('#camVideo'),
- surfaces:[{parent:$('#cameraView .stage'),anchor:$('#cameraView .stage'),fit:'contain',mirror:false,
+ surfaces:[{parent:$('#cameraView .stage'),anchor:$('#cameraView .stage'),fit:'contain',mirror:()=>state.facing==='user',
   visible:()=>!!state.stream&&!$('#cameraView').hidden}],
  onChange:(id,f)=>toast(id==='none'?'Gesichtsfilter aus.':'Gesichtsfilter: '+f.name)
 }):null;
@@ -61,29 +66,63 @@ $('#faceBtn').onclick=()=>{const el=$('#faceFilterPickerCam');el.hidden=!el.hidd
  if(faceCtrl)faceCtrl.refresh()};
 
 /* ---------- Kamera: maximale Auflösung, maximaler Sound ---------- */
+/* Snapshot 28: maximal, aber ohne Crop-Zoom. Frueher 4320x7680
+   gefordert - das kann Geraete in einen zugeschnittenen/zoomenden
+   Modus zwingen. Jetzt: Orientierung des Geraets, hoechste Stufe
+   2160x3840 (bzw. quer), resizeMode 'none' verbietet Zuschneiden,
+   danach Digitalzoom ausdruecklich auf Minimum. object-fit:contain
+   + Stage im echten Video-Seitenverhaeltnis zeigen das ganze Bild. */
+function fitStage(el,maxH){if(!el||!el.videoWidth||!el.videoHeight)return;
+ const stage=el.closest('.stage');if(!stage)return;const r=el.videoWidth/el.videoHeight;
+ stage.style.aspectRatio=String(r);
+ stage.style.width=`min(100%, calc(${maxH||'50dvh'} * ${r}))`;stage.style.maxHeight=maxH||'50dvh'}
+async function noCropZoom(track){try{const caps=track.getCapabilities?track.getCapabilities():{};
+ const adv=[];
+ if(caps.zoom&&Number.isFinite(caps.zoom.min))adv.push({zoom:caps.zoom.min});
+ if(caps.focusMode&&caps.focusMode.includes('continuous'))adv.push({focusMode:'continuous'});
+ if(caps.exposureMode&&caps.exposureMode.includes('continuous'))adv.push({exposureMode:'continuous'});
+ if(caps.whiteBalanceMode&&caps.whiteBalanceMode.includes('continuous'))adv.push({whiteBalanceMode:'continuous'});
+ if(adv.length)await track.applyConstraints({advanced:adv})}catch(e){/* Geraet kann es nicht - Bild bleibt trotzdem ganz (contain) */}}
+function camMeta(){const v=$('#camVideo'),vt=state.stream&&state.stream.getVideoTracks()[0];
+ const at=state.stream&&state.stream.getAudioTracks()[0];if(!vt)return;
+ const vs=vt.getSettings(),as=at?at.getSettings():{};
+ const w=v.videoWidth||vs.width,h=v.videoHeight||vs.height;
+ $('#metaInfo').textContent=`${w||'?'}×${h||'?'} · ${Math.round(vs.frameRate||0)} fps · ganzes Bild`+
+  (as.sampleRate?` · ${(as.sampleRate/1000)} kHz${as.channelCount===2?' Stereo':' Mono'}`:' · ohne Ton')}
 async function startCamera(force){if(state.recorder&&state.recorder.state==='recording')return toast('Aufnahme läuft – erst stoppen.');
+ if(state.camStarting)return toast('Kamera startet schon …');
  if(state.stream&&!force){show('cameraView');if(faceCtrl)faceCtrl.refresh();return}
  stopTracks();show('cameraView');
- const tries=[
-  {video:{facingMode:{ideal:state.facing},width:{ideal:4320},height:{ideal:7680},frameRate:{ideal:60,max:60}},
-   audio:{sampleRate:{ideal:192000},sampleSize:{ideal:24},channelCount:{ideal:2},echoCancellation:true,noiseSuppression:true,autoGainControl:true}},
-  {video:{facingMode:{ideal:state.facing},width:{ideal:1920},height:{ideal:1080}},audio:true},
-  {video:true,audio:true},{video:true,audio:false}];
- let lastErr=null;
- for(const c of tries){
-  try{state.stream=await navigator.mediaDevices.getUserMedia(c);break}
-  catch(e){lastErr=e;if(e.name==='NotAllowedError'||e.name==='SecurityError')break}}
+ const gen=++state.camGen;state.camStarting=true;
+ const portrait=!window.matchMedia||matchMedia('(orientation: portrait)').matches;
+ const sizes=[[2160,3840],[1440,2560],[1080,1920]].map(([a,b])=>portrait?[a,b]:[b,a]);
+ const audioMax={sampleRate:{ideal:192000},sampleSize:{ideal:24},channelCount:{ideal:2},
+  echoCancellation:false,noiseSuppression:false,autoGainControl:false};
+ const tries=[];
+ sizes.forEach(([w,h],i)=>tries.push({video:{facingMode:{ideal:state.facing},width:{ideal:w},height:{ideal:h},
+  frameRate:{ideal:60},resizeMode:{ideal:'none'}},audio:i===0?audioMax:true}));
+ tries.push({video:{facingMode:{ideal:state.facing},resizeMode:{ideal:'none'}},audio:true},
+  {video:true,audio:true},{video:true,audio:false});
+ let lastErr=null,stream=null;
+ try{
+  for(const c of tries){
+   try{stream=await navigator.mediaDevices.getUserMedia(c);break}
+   catch(e){lastErr=e;if(e.name==='NotAllowedError'||e.name==='SecurityError')break}}
+ }finally{if(gen===state.camGen)state.camStarting=false}
+ if(gen!==state.camGen){if(stream)stream.getTracks().forEach(t=>t.stop());return}
+ state.stream=stream;
  if(!state.stream){$('#metaInfo').textContent='Kamera nicht verfügbar';
   return toast(lastErr&&(lastErr.name==='NotAllowedError'||lastErr.name==='SecurityError')
    ?'Kamera/Mikrofon nicht erlaubt. Bitte in den Einstellungen erlauben.'
-   :'Keine Kamera gefunden. Du kannst ein Video hochladen.')}
- const v=$('#camVideo');v.srcObject=state.stream;v.hidden=false;$('#previewImg').hidden=true;$('#previewVideo').hidden=true;
- const vt=state.stream.getVideoTracks()[0],at=state.stream.getAudioTracks()[0],vs=vt.getSettings(),as=at?at.getSettings():{};
- $('#metaInfo').textContent=`${vs.width||'?'}×${vs.height||'?'} · ${Math.round(vs.frameRate||0)} fps`+
-  (as.sampleRate?` · ${(as.sampleRate/1000)} kHz${as.channelCount===2?' Stereo':' Mono'}`:' · ohne Ton');
- applyFilter();if(faceCtrl)faceCtrl.refresh()}
+   :'Keine Kamera gefunden. YouTube geht trotzdem im Erstellen-Bereich.')}
+ const v=$('#camVideo');v.srcObject=state.stream;v.hidden=false;
+ v.classList.toggle('mirror',state.facing==='user');
+ const vt=state.stream.getVideoTracks()[0];if(vt)noCropZoom(vt);
+ v.onloadedmetadata=()=>{fitStage(v);camMeta();if(faceCtrl)faceCtrl.refresh()};
+ fitStage(v);camMeta();applyFilter();if(faceCtrl)faceCtrl.refresh()}
 function stopTracks(){if(state.stream){state.stream.getTracks().forEach(t=>t.stop());state.stream=null}}
-function stopCamera(discard){clearInterval(state.timerIv);state.timerIv=null;
+function stopCamera(discard){state.camGen++;state.camStarting=false;
+ clearInterval(state.timerIv);state.timerIv=null;
  if(discard)state.discardRec=true;
  if(state.recorder&&state.recorder.state!=='inactive')state.recorder.stop();
  else state.discardRec=false;
@@ -100,7 +139,8 @@ function record(){if(state.recorder&&state.recorder.state==='recording')return s
  const begin=()=>{if(!state.stream)return toast('Kamera ist aus – Aufnahme abgebrochen.');
   const v=$('#camVideo'),c=document.createElement('canvas');
   c.width=v.videoWidth||720;c.height=v.videoHeight||1280;const ctx=c.getContext('2d');
-  const draw=()=>{if(!state.recorder||state.recorder.state==='inactive')return;
+  let drawing=true;
+  const draw=()=>{if(!drawing||!state.recorder||state.recorder.state==='inactive')return;
    ctx.filter=filterCss();ctx.drawImage(v,0,0,c.width,c.height);
    ctx.filter='none';if(faceCtrl)faceCtrl.draw(ctx,c.width,c.height);
    const fx=(EFFECTS.find(x=>x[0]===state.effect)||[])[2];
@@ -109,18 +149,29 @@ function record(){if(state.recorder&&state.recorder.state==='recording')return s
      ctx.fillText(fx,x,y)}}
    const txt=$('#overlayText').textContent;if(txt){ctx.filter='none';ctx.fillStyle='#fff';ctx.textAlign='center';
     ctx.font=`900 ${Math.round(c.width/14)}px system-ui`;ctx.shadowColor='#000';ctx.shadowBlur=14;
-    ctx.fillText(txt,c.width/2,c.height-70)}requestAnimationFrame(draw)};
+    ctx.fillText(txt,c.width/2,c.height-70)}
+   if(v.requestVideoFrameCallback)v.requestVideoFrameCallback(draw);else requestAnimationFrame(draw)};
   const tracks=[...c.captureStream(60).getVideoTracks(),...state.stream.getAudioTracks()];
   const mime=['video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm','video/mp4']
    .find(m=>window.MediaRecorder&&MediaRecorder.isTypeSupported(m))||'';
-  state.chunks=[];state.recorder=new MediaRecorder(new MediaStream(tracks),
-   {mimeType:mime||undefined,videoBitsPerSecond:12000000,audioBitsPerSecond:256000});
+  if(!window.MediaRecorder)return toast('Aufnahme kann dieses Gerät hier nicht – Foto geht.');
+  /* Bitrate nach Bildgroesse (4K mit 12 Mbit/s waere Matsch). */
+  const vbps=Math.round(Math.min(45000000,Math.max(8000000,c.width*c.height*4.5)));
+  state.chunks=[];
+  try{state.recorder=new MediaRecorder(new MediaStream(tracks),
+   {mimeType:mime||undefined,videoBitsPerSecond:vbps,audioBitsPerSecond:256000})}
+  catch(e){try{state.recorder=new MediaRecorder(new MediaStream(tracks))}
+   catch(e2){drawing=false;return toast('Aufnahme startet auf diesem Gerät nicht – nichts aufgenommen.')}}
   state.recorder.ondataavailable=e=>e.data.size&&state.chunks.push(e.data);
-  state.recorder.onstop=()=>{const type=(state.recorder&&state.recorder.mimeType)||mime||'video/webm';
+  state.recorder.onerror=()=>toast('Aufnahme-Fehler – bitte noch einmal versuchen.');
+  state.recorder.onstop=()=>{drawing=false;
+   const type=(state.recorder&&state.recorder.mimeType)||mime||'video/webm';
    state.recorder=null;clearInterval(state.recTimer);$('#recordBtn').classList.remove('rec');
    $('#recordBtn').setAttribute('aria-pressed','false');
    if(state.discardRec){state.discardRec=false;state.chunks=[];return}
-   setBlob(new Blob(state.chunks,{type}),'video','flivanto-video.'+(type.includes('mp4')?'mp4':'webm'));openEdit()};
+   const blob=new Blob(state.chunks,{type});state.chunks=[];
+   if(!blob.size)return toast('Aufnahme war leer – nichts gespeichert. Bitte noch einmal.');
+   state.draftId=null;setBlob(blob,'video','flivanto-video.'+(type.includes('mp4')?'mp4':'webm'));openEdit()};
   state.recorder.start(250);draw();state.recStarted=Date.now();$('#recordBtn').classList.add('rec');$('#recordBtn').setAttribute('aria-pressed','true');
   state.recTimer=setInterval(()=>{const s=(Date.now()-state.recStarted)/1000;
    $('#metaInfo').textContent='● Aufnahme '+s.toFixed(0)+' / '+state.duration+' Sek.';
@@ -139,27 +190,12 @@ function takePhoto(){const v=$('#camVideo');if(!state.stream)return startCamera(
 function setBlob(blob,kind,name){state.blob=blob;state.kind=kind;if(name)state.fileName=name;
  if(state.blobUrl)URL.revokeObjectURL(state.blobUrl);state.blobUrl=blob?URL.createObjectURL(blob):null}
 
-/* ---------- Upload / Galerie ---------- */
-function handleFile(file){if(!file)return;
- if(state.recorder&&state.recorder.state==='recording')return toast('Aufnahme läuft – erst stoppen, dann Datei wählen.');
- if(!file.type.startsWith('image/')&&!file.type.startsWith('video/'))return toast('Bitte ein Video oder Foto wählen.');
- if(!file.size)return toast('Diese Datei ist leer.');
- if(file.size>1073741824)return toast('Datei zu groß (über 1 GB) – bitte ein kürzeres Video wählen.');
- const kind=file.type.startsWith('image/')?'image':'video';state.draftId=null;
- setBlob(file,kind,file.name);openEdit();
- if(kind==='video'){const v=$('#editVideo');v.onloadedmetadata=()=>{
-  $('#publishNotice').textContent=`Video: ${v.videoWidth}×${v.videoHeight}, ${Math.round(v.duration)} Sek., ${(file.size/1048576).toFixed(1)} MB. `+
-  (window.FLIVANTO_UPLOAD_ENDPOINT?'Bereit zum Veröffentlichen.':'Ohne Server-Speicher wird nichts hochgeladen – Entwurf bleibt auf diesem Gerät.')}}}
-$('#fileInput').addEventListener('change',e=>{handleFile(e.target.files[0]);e.target.value=''});
-
 /* ---------- Bearbeiten ---------- */
 function openEdit(){stopTracks();const cv=$('#camVideo');if(cv)cv.srcObject=null;
  $('#metaInfo').textContent='Kamera aus';show('editView');const v=$('#editVideo'),img=$('#editImg');
- $('#publishNotice').textContent=window.FLIVANTO_UPLOAD_ENDPOINT
-  ?'Bereit zum Veröffentlichen.'
-  :'Veröffentlichen braucht Video-Speicher auf dem Server. Ohne Speicher wird nichts hochgeladen – dein Entwurf bleibt sicher auf diesem Gerät.';
  v.hidden=state.kind!=='video';img.hidden=state.kind!=='image';
- if(state.kind==='video'&&state.blobUrl){v.src=state.blobUrl;v.playbackRate=state.speed}
+ if(state.kind==='video'&&state.blobUrl){v.src=state.blobUrl;v.playbackRate=state.speed;
+  v.onloadedmetadata=()=>fitStage(v,'62dvh');fitStage(v,'62dvh')}
  if(state.kind==='image'&&state.blobUrl)img.src=state.blobUrl;
  $('#editOverlay').textContent=$('#textInput').value||$('#overlayText').textContent||'';applyFilter();adjust()}
 function adjust(){const b=$('#brightRange').value,c=$('#contrastRange').value,s=$('#satRange').value;
@@ -178,7 +214,7 @@ function validTrim(){const a=parseFloat(String($('#trimStart').value).replace(',
  if(!isFinite(a)||a<0)return toast('Schnitt-Start: bitte eine Zahl ab 0 angeben.'),false;
  if(b!==null&&(!isFinite(b)||b<=a))return toast('Schnitt-Ende muss größer als der Start sein (oder leer = Schluss).'),false;
  return true}
-async function saveDraft(){if(!state.blob&&state.kind!=='text')return toast('Noch nichts aufgenommen oder hochgeladen.'),false;
+async function saveDraft(){if(!state.blob&&state.kind!=='text')return toast('Noch nichts aufgenommen.'),false;
  if(state.kind==='text'&&!$('#textInput').value.trim()&&!$('#descInput').value.trim())
   return toast('Text-Entwurf ist leer – bitte erst etwas schreiben.'),false;
  if(!validTrim())return false;
@@ -189,7 +225,9 @@ async function saveDraft(){if(!state.blob&&state.kind!=='text')return toast('Noc
   trimStart:$('#trimStart').value,trimEnd:$('#trimEnd').value,effect:state.effect,
   soundName:state.soundFile?state.soundFile.name:'',sound:state.soundFile||null,
   filter:state.filter,faceFilter:faceCtrl?faceCtrl.getFilter():'none',
-  visibility:$('#visibility').value,at:new Date().toISOString()};
+  speed:state.speed,
+  bright:$('#brightRange').value,contrast:$('#contrastRange').value,sat:$('#satRange').value,
+  at:new Date().toISOString()};
  await new Promise((res,rej)=>{const tx=d.transaction('drafts','readwrite');tx.objectStore('drafts').put(item);
   tx.oncomplete=res;tx.onerror=()=>rej(tx.error)});toast('Entwurf auf diesem Gerät gespeichert.');return true;
  }catch(e){toast('Entwurf konnte nicht gespeichert werden (Geräte-Speicher voll?).');return false}}
@@ -202,7 +240,7 @@ async function listDrafts(){show('draftsView');
  const list=$('#draftList');list.innerHTML=items.length?'':'<p class="hint">Noch keine Entwürfe.</p>';
  items.forEach(it=>{const url=it.blob?URL.createObjectURL(it.blob):'';if(url)draftUrls.push(url);const row=document.createElement('div');row.className='draft';
   row.innerHTML=(it.kind==='image'?`<img src="${url}">`:it.kind==='video'?`<video src="${url}" muted playsinline></video>`:'<div style="width:44px;text-align:center;font-size:26px">✍️</div>')+
-   `<div><b></b><small>${new Date(it.at).toLocaleString('de-DE')} · ${it.blob?(it.blob.size/1048576).toFixed(1)+' MB':'Text'}</small></div>`;
+   `<div><b></b><small>${new Date(it.at).toLocaleString('de-DE')} · ${it.blob?(it.blob.size/1048576).toFixed(1)+' MB':'Text'} · nur dieses Gerät${it.faceFilter&&it.faceFilter!=='none'?' · Gesichtsfilter':''}</small></div>`;
   row.querySelector('b').textContent=it.desc||it.name;
   const open=document.createElement('button');open.className='ghost';open.style.width='auto';open.textContent='Öffnen';
   open.onclick=()=>{setBlob(it.blob||null,it.kind,it.name);state.draftId=it.id;state.filter=it.filter||'original';
@@ -210,44 +248,145 @@ async function listDrafts(){show('draftsView');
    if(faceCtrl&&it.faceFilter)faceCtrl.setFilter(it.faceFilter);localStorage.setItem('flivantoFilter',state.filter);
    $('#descInput').value=it.desc||'';$('#textInput').value=it.text||'';$('#subsInput').value=it.subs||'';
    $('#trimStart').value=it.trimStart||'0';$('#trimEnd').value=it.trimEnd||'';
-   $('#visibility').value=it.visibility||'public';applyEffect();openEdit()};
+   state.speed=it.speed||1;
+   $('#brightRange').value=it.bright||100;$('#contrastRange').value=it.contrast||100;$('#satRange').value=it.sat||100;
+   applyEffect();openEdit()};
   const del=document.createElement('button');del.className='ghost';del.style.width='auto';del.textContent='Löschen';
   del.onclick=async()=>{if(!confirm('Entwurf wirklich löschen?'))return;const dd=await db();await new Promise(res=>{const tx=dd.transaction('drafts','readwrite');
    tx.objectStore('drafts').delete(it.id);tx.oncomplete=res;tx.onerror=res});if(state.draftId===it.id)state.draftId=null;listDrafts()};
   row.append(open,del);list.appendChild(row)})}
 
-/* ---------- Veröffentlichen: ehrlich ---------- */
-async function publish(){if(state.publishing)return;
- if(!state.blob&&state.kind!=='text')return toast('Noch nichts aufgenommen oder hochgeladen.');
- if(!validTrim())return;
- const ep=window.FLIVANTO_UPLOAD_ENDPOINT;
- if(!ep){if(await saveDraft())toast('Video-Upload ist noch nicht aktiviert. Entwurf wurde auf diesem Gerät gespeichert, nichts veröffentlicht.');return}
- state.publishing=true;
- const fd=new FormData();if(state.blob)fd.append('file',state.blob,state.fileName);
- fd.append('description',$('#descInput').value);fd.append('visibility',$('#visibility').value);
- fd.append('filter',state.filter);fd.append('text',$('#textInput').value);
- fd.append('subtitles',$('#subsInput').value);fd.append('effect',state.effect);
- if(state.soundFile)fd.append('sound',state.soundFile,state.soundFile.name);
- if(!state.blob)fd.append('text_only','1');
- fd.append('trim_start',$('#trimStart').value||'0');fd.append('trim_end',$('#trimEnd').value||'');
- $('#publishBtn').disabled=true;$('#publishBtn').textContent='Wird hochgeladen …';
- try{const r=await fetch(ep,{method:'POST',body:fd,credentials:'include',headers:{'x-flivanto-csrf':'1'}});
-  const j=await r.json().catch(()=>({}));
-  if(!r.ok)throw new Error(j.error||'Upload fehlgeschlagen');
-  toast('Veröffentlicht.');show('hubView');
- }catch(e){if(await saveDraft())toast(e.message+' Entwurf bleibt auf diesem Gerät.')}
- finally{state.publishing=false;$('#publishBtn').disabled=false;$('#publishBtn').textContent='Veröffentlichen'}}
+/* ---------- YouTube (Snapshot 28, statt Video-Datei-Auswahl) ----------
+   Nur offiziell einbetten (youtube-nocookie), nichts herunterladen.
+   Player laedt erst nach Tipp auf Play. Suche/Kategorien ohne
+   API-Schluessel ehrlich extern auf YouTube. Karten nur aus echten
+   gemerkten/eingefuegten Links, keine erfundenen Zahlen/Titel.
+   Backend-Vorschlag steht im KI4-Bericht Snapshot 28. */
+const YT_CATS=[['🎵 Musik','Musik'],['🎮 Gaming','Gaming'],['🔴 Live','Live-Streams'],['😄 Comedy','Comedy'],['🎙 Podcasts','Podcasts']];
+let ytCurrent=null,ytShowAll=false;
+function ytIdFromLink(raw){if(!raw)return null;let t=String(raw).trim();if(!t)return null;
+ if(/^[A-Za-z0-9_-]{11}$/.test(t))return t;
+ if(/^(www\.|m\.|music\.)?(youtube\.com|youtube-nocookie\.com|youtu\.be)\//i.test(t))t='https://'+t;
+ let u;try{u=new URL(t)}catch(e){return null}
+ const host=u.hostname.toLowerCase();
+ const idOk=id=>/^[A-Za-z0-9_-]{11}$/.test(id||'')?id:null;
+ if(host==='youtu.be')return idOk(u.pathname.split('/')[1]);
+ if(!/(^|\.)youtube\.com$/.test(host)&&!/(^|\.)youtube-nocookie\.com$/.test(host))return null;
+ if(u.pathname==='/watch')return idOk(u.searchParams.get('v'));
+ const m=u.pathname.match(/^\/(shorts|live|embed|v)\/([A-Za-z0-9_-]{11})/);
+ return m?idOk(m[2]):null}
+function ytCanonical(id){return 'https://youtu.be/'+id}
+function ytSaved(){try{const l=JSON.parse(localStorage.getItem('flivantoYoutubeSaved')||'[]');
+ return Array.isArray(l)?l.filter(x=>x&&/^[A-Za-z0-9_-]{11}$/.test(x.id)):[]}catch(e){return[]}}
+function ytStore(l){try{localStorage.setItem('flivantoYoutubeSaved',JSON.stringify(l.slice(0,50)))}catch(e){}}
+async function ytFetchTitle(id){try{
+  const ctl=window.AbortController?new AbortController():null;
+  const to=ctl?setTimeout(()=>ctl.abort(),4000):null;
+  const r=await fetch('https://www.youtube.com/oembed?url='+encodeURIComponent(ytCanonical(id))+'&format=json',
+   {signal:ctl?ctl.signal:undefined});
+  if(to)clearTimeout(to);if(!r.ok)return null;const j=await r.json();
+  return {title:j.title||'',author:j.author_name||''}}catch(e){return null}}
+function ytShowMeta(){const t=$('#ytTitle'),c=$('#ytChannel');
+ if(!ytCurrent){t.hidden=c.hidden=true;$('#ytActions').hidden=true;return}
+ t.hidden=false;t.textContent=ytCurrent.title||'YouTube-Video';
+ c.hidden=!ytCurrent.author;c.textContent=ytCurrent.author||'';
+ $('#ytActions').hidden=false}
+function ytLoad(id,title,author){ytCurrent={id,title:title||'',author:author||''};
+ const pl=$('#ytPlayer');pl.innerHTML='';
+ const img=document.createElement('img');img.className='ytThumb';
+ img.src='https://i.ytimg.com/vi/'+id+'/hqdefault.jpg';img.alt='';
+ img.onerror=()=>{img.remove()};pl.appendChild(img);
+ $('#ytBigPlay').hidden=false;$('#ytStageHint').hidden=true;ytShowMeta();
+ if(!title)ytFetchTitle(id).then(m=>{if(!m||!ytCurrent||ytCurrent.id!==id)return;
+  ytCurrent.title=m.title;ytCurrent.author=m.author;ytShowMeta();
+  const l=ytSaved(),e=l.find(x=>x.id===id);
+  if(e&&m.title){e.title=m.title;e.author=m.author;ytStore(l);ytRenderSaved()}})}
+function ytPlay(){if(!ytCurrent)return toast('Erst einen YouTube-Link einfügen.');
+ const pl=$('#ytPlayer');pl.innerHTML='';
+ const f=document.createElement('iframe');
+ f.src='https://www.youtube-nocookie.com/embed/'+ytCurrent.id+'?rel=0&playsinline=1&autoplay=1';
+ f.title=ytCurrent.title||'YouTube-Video';f.loading='lazy';
+ f.allow='accelerometer; autoplay; encrypted-media; picture-in-picture; web-share';
+ f.allowFullscreen=true;f.referrerPolicy='strict-origin-when-cross-origin';
+ pl.appendChild(f);$('#ytBigPlay').hidden=true;$('#ytStageHint').hidden=true}
+function stopYoutube(){const pl=$('#ytPlayer');if(pl)pl.innerHTML='';
+ const bp=$('#ytBigPlay');if(bp)bp.hidden=false;
+ const h=$('#ytStageHint');if(h)h.hidden=!!ytCurrent;
+ if(ytCurrent)ytLoad(ytCurrent.id,ytCurrent.title,ytCurrent.author)}
+async function ytShare(id,title){const url=ytCanonical(id);
+ if(navigator.share){try{await navigator.share({title:title||'YouTube-Video',url});return}catch(e){if(e.name==='AbortError')return}}
+ try{await navigator.clipboard.writeText(url);toast('YouTube-Link kopiert: '+url)}
+ catch(e){const i=$('#ytLinkInput');i.value=url;i.focus();i.select();
+  toast('Link steht oben – bitte kopieren.')}}
+function ytOpenSearch(q){const t=String(q||'').trim();if(!t)return toast('Erst einen Suchbegriff eingeben.');
+ window.open('https://www.youtube.com/results?search_query='+encodeURIComponent(t),'_blank','noopener');
+ toast('Suche öffnet auf YouTube – Link danach hier einfügen.')}
+function ytRenderSaved(){const list=ytSaved(),box=$('#ytSavedList');box.innerHTML='';
+ $('#ytAllBtn').hidden=list.length<=4||ytShowAll;
+ if(!list.length){box.innerHTML='<p class="hint ytEmpty">Noch keine gemerkten Videos. Link oben einfügen, ansehen und ♥ Merken tippen.</p>';return}
+ (ytShowAll?list:list.slice(0,4)).forEach(it=>{
+  const card=document.createElement('article');card.className='ytCardItem';
+  const thumb=document.createElement('button');thumb.className='ytCardThumb';
+  thumb.setAttribute('aria-label','Ansehen: '+(it.title||'YouTube-Video'));
+  const img=document.createElement('img');img.loading='lazy';img.alt='';
+  img.src='https://i.ytimg.com/vi/'+it.id+'/hqdefault.jpg';
+  img.onerror=()=>{img.remove()};
+  const play=document.createElement('span');play.className='ytCardPlay';play.textContent='▶';
+  thumb.append(img,play);
+  thumb.onclick=()=>{$('#ytLinkInput').value=ytCanonical(it.id);
+   ytLoad(it.id,it.title,it.author);
+   $('#youtubeSection').scrollIntoView({behavior:'smooth',block:'start'})};
+  const title=document.createElement('b');title.textContent=it.title||'YouTube-Video';
+  const small=document.createElement('small');
+  small.textContent=(it.author?it.author+' · ':'')+'youtu.be/'+it.id+
+   (it.at?' · gemerkt '+new Date(it.at).toLocaleDateString('de-DE'):'');
+  const row=document.createElement('div');row.className='ytCardBtns';
+  const sh=document.createElement('button');sh.textContent='Teilen';sh.title='Link teilen/kopieren';
+  sh.onclick=()=>ytShare(it.id,it.title);
+  const del=document.createElement('button');del.textContent='✕';del.title='Nicht mehr merken';
+  del.setAttribute('aria-label','Video nicht mehr merken');
+  del.onclick=()=>{ytStore(ytSaved().filter(x=>x.id!==it.id));ytRenderSaved();fetch('/api/youtube/saved?video_id='+it.id,{method:'DELETE',credentials:'same-origin',headers:{'x-flivanto-csrf':'1'}}).catch(()=>{});toast('Video nicht mehr gemerkt.')};
+  row.append(sh,del);card.append(thumb,title,small,row);box.appendChild(card)})}
+function ytInit(){const cats=$('#ytCats');
+ YT_CATS.forEach(([label,q],i)=>{const b=document.createElement('button');
+  b.className='ytPill'+(i===0?' active':'');b.textContent=label;
+  b.title='„'+q+'“ auf YouTube suchen ↗';
+  b.onclick=()=>{$$('.ytPill').forEach(x=>x.classList.remove('active'));
+   b.classList.add('active');ytOpenSearch(q)};cats.appendChild(b)});
+ $('#ytWatchBtn').onclick=()=>{const id=ytIdFromLink($('#ytLinkInput').value);
+  if(!id)return toast('Das ist kein YouTube-Video-Link. Beispiel: youtu.be/… oder youtube.com/watch?v=…');
+  ytLoad(id);toast('Video bereit – Tipp auf ▶ zum Abspielen.')};
+ $('#ytLinkInput').addEventListener('keydown',e=>{if(e.key==='Enter')$('#ytWatchBtn').click()});
+ $('#ytBigPlay').onclick=ytPlay;
+ $('#ytSaveBtn').onclick=()=>{if(!ytCurrent)return toast('Erst einen YouTube-Link ansehen.');
+  const l=ytSaved().filter(x=>x.id!==ytCurrent.id);
+  l.unshift({id:ytCurrent.id,title:ytCurrent.title||'',author:ytCurrent.author||'',at:new Date().toISOString()});
+  ytStore(l);ytRenderSaved();
+  fetch('/api/youtube/saved',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json','x-flivanto-csrf':'1'},body:JSON.stringify({video_id:ytCurrent.id,title:ytCurrent.title||'',author:ytCurrent.author||''})})
+   .then(r=>toast(r.ok?'Video in deinem Konto gemerkt.':'Video auf diesem Gerät gemerkt.'))
+   .catch(()=>toast('Video auf diesem Gerät gemerkt.'))};
+ $('#ytShareBtn').onclick=()=>ytCurrent&&ytShare(ytCurrent.id,ytCurrent.title);
+ $('#ytOpenBtn').onclick=()=>ytCurrent&&window.open(ytCanonical(ytCurrent.id),'_blank','noopener');
+ $('#ytSearchBtn').onclick=()=>ytOpenSearch($('#ytSearchInput').value);
+ $('#ytSearchInput').addEventListener('keydown',e=>{if(e.key==='Enter')ytOpenSearch(e.target.value)});
+ $('#ytAllBtn').onclick=()=>{ytShowAll=true;ytRenderSaved()};
+ ytRenderSaved();
+ fetch('/api/youtube/saved',{credentials:'same-origin'}).then(r=>r.ok?r.json():null).then(d=>{
+  if(!d||!Array.isArray(d.saved)||!d.saved.length)return;
+  const have=new Set(ytSaved().map(x=>x.id)),add=d.saved.filter(x=>!have.has(x.video_id))
+   .map(x=>({id:x.video_id,title:x.title||'',author:x.author||'',at:x.created_at}));
+  if(add.length){ytStore([...ytSaved(),...add]);ytRenderSaved()}}).catch(()=>{})}
 
 /* ---------- Verdrahtung ---------- */
-function openLive(){stopCamera(true);document.dispatchEvent(new CustomEvent('flivanto:open-live'));
+function openLive(){stopYoutube();stopCamera(true);document.dispatchEvent(new CustomEvent('flivanto:open-live'));
  if(parent!==window)parent.postMessage('flivanto:open-live','*');else location.href='../live/index.html'}
 $('#liveBigBtn').onclick=openLive;
 $('#newVideoBtn').onclick=startCamera;
-$('#uploadBtn').onclick=()=>{$('#fileInput').accept='video/*,image/*';$('#fileInput').click()};
-$('#galleryBtn').onclick=()=>{$('#fileInput').accept='video/*,image/*';$('#fileInput').click()};
+$('#draftsCamBtn').onclick=()=>{if(state.recorder&&state.recorder.state==='recording')return toast('Aufnahme läuft – Entwürfe danach.');stopCamera();listDrafts()};
 $('#recordBtn').onclick=record;
 $('#stopCamBtn').onclick=()=>{const wasRec=state.recorder&&state.recorder.state==='recording';stopCamera(true);show('hubView');if(wasRec)toast('Aufnahme verworfen.')};
-$('#flipBtn').onclick=()=>{if(state.recorder&&state.recorder.state==='recording')return toast('Aufnahme läuft – Kamerawechsel geht danach.');
+$('#flipBtn').onclick=()=>{if(state.camStarting)return toast('Kamera startet schon …');
+ if(state.recorder&&state.recorder.state==='recording')return toast('Aufnahme läuft – Kamerawechsel geht danach.');
  state.facing=state.facing==='user'?'environment':'user';startCamera(true)};
 $('#flashBtn').onclick=async()=>{if(!state.stream)return toast('Erst Kamera starten.');
  const t=state.stream.getVideoTracks()[0];
@@ -270,27 +409,39 @@ $$('.tpl').forEach(b=>b.onclick=()=>{const t=b.dataset.t;
  if(t==='music'){state.afterSound=true;$('#soundBtn').click();return}
  localStorage.setItem('flivantoFilter',state.filter);applyFilter();startCamera()});
 $$('.tool').forEach(b=>b.onclick=()=>{const t=b.dataset.tool;
- if(t==='photo'){$('#fileInput').accept='image/*,video/*';$('#fileInput').click()}
+ if(t==='photo'){$$('#durationChips .chip').forEach(x=>x.classList.toggle('active',x.dataset.dur==='photo'));
+  state.duration='photo';startCamera()}
  if(t==='text'){state.draftId=null;setBlob(null,'text');openEdit();$('#textInput').focus()}
- if(t==='autocut'){toast('Schnitt: Video wählen, dann Start/Ende setzen.');$('#fileInput').accept='video/*';$('#fileInput').click()}
- if(t==='subs'){if(state.blob)openEdit();else{$('#fileInput').accept='video/*';$('#fileInput').click();toast('Video wählen, Untertitel danach eintragen.')}}});
-$('#publishBtn').onclick=publish;$('#saveDraftBtn').onclick=saveDraft;
+ if(t==='autocut'){if(state.blob)openEdit();
+  else{toast('Erst ein Video aufnehmen – Schnitt danach hier.');startCamera()}}
+ if(t==='subs'){if(state.blob){openEdit();$('#subsInput').focus()}
+  else{toast('Erst ein Video aufnehmen – Untertitel danach hier.');startCamera()}}});
+$('#saveDraftBtn').onclick=saveDraft;
 $('#downloadBtn').onclick=()=>{if(!state.blob)return toast('Text-Entwurf: nichts zum Herunterladen – Entwurf speichern.');
  const a=document.createElement('a');a.href=state.blobUrl;a.download=String(state.fileName||'flivanto').split(/[\\/]/).pop();a.click()};
-$('#draftsBtn2').onclick=listDrafts;
 $('#backHubBtn').onclick=()=>show('hubView');$('#draftsBtn').onclick=listDrafts;
 $('#draftsBackBtn').onclick=()=>show('hubView');
-$('#closeBtn').onclick=()=>{stopCamera(true);document.dispatchEvent(new CustomEvent('flivanto:close-create'));
- if(parent!==window)parent.postMessage('flivanto:close-create','*');else location.href='../feed/index.html'};
+/* Untere Symbolleiste (Hats): Home/Live/YT/Chat/Profil, jedes ein
+   eigener Button. Shell-Navigation integriert der Koordinator ueber
+   die flivanto:open-*-Events; standalone geht es direkt weiter. */
+function openArea(name,path){stopYoutube();stopCamera(true);
+ const ev='flivanto:open-'+name;document.dispatchEvent(new CustomEvent(ev));
+ if(parent!==window)parent.postMessage(ev,'*');else location.href=path}
 $$('.bottomNav button').forEach(b=>b.onclick=()=>{const n=b.dataset.nav;
- if(n==='camera')startCamera();else if(n==='create'){stopCamera(true);show('hubView')}
- else openLive()});
-buildFilters();buildEffects();
-window.FlivantoCreate={startCamera,stopCamera,show,handleFile,FILTERS,EFFECTS,faceFilters:faceCtrl};
+ if(n==='home')openArea('feed','../feed/index.html');
+ else if(n==='live')openLive();
+ else if(n==='yt'){stopCamera(true);show('hubView');
+  setTimeout(()=>$('#youtubeSection').scrollIntoView({behavior:'smooth'}),50)}
+ else if(n==='chat')openArea('chat','../chat/index.html');
+ else if(n==='profile')openArea('profile','../profile/index.html')});
+buildFilters();buildEffects();ytInit();
+window.FlivantoCreate={startCamera,stopCamera,show,FILTERS,EFFECTS,faceFilters:faceCtrl,
+ youtube:{idFromLink:ytIdFromLink,load:ytLoad,play:ytPlay,stop:stopYoutube,saved:ytSaved}};
 function applyHash(){let h=location.hash.slice(1);
  if(!h){try{h=localStorage.getItem('flivantoCreateIntent')||'';localStorage.removeItem('flivantoCreateIntent')}catch(e){}}
  if(h==='camera')startCamera();else if(h==='drafts')listDrafts();
  else if(h==='live')openLive();
- else if(h==='upload'){stopCamera();show('hubView');toast('Tippe auf „Video oder Foto hochladen“.')}
+ else if(h==='youtube'||h==='upload'){stopCamera();show('hubView');
+  setTimeout(()=>$('#youtubeSection').scrollIntoView({behavior:'smooth'}),50)}
  else{stopCamera();show('hubView')}}
 addEventListener('hashchange',applyHash);applyHash();
