@@ -223,3 +223,32 @@ input[type=range]{min-height:36px;accent-color:#ff2e7e}
 
 /* Snapshot 50 (KI4): Stopp-Knopf nur sichtbar, solange YT laeuft */
 #ytStopBtn{border-color:rgba(255,46,62,.65);background:rgba(255,46,62,.16)}
+
+/* Snapshot 53 (751-760, KI6): Hintergrund fest/static wie auf Home
+   (scrollt nicht mit, kein Driften), YouTube-Bereich ohne
+   Umrandungen (nur Flaeche/Glow/Schatten, Fokus-Ring bleibt),
+   YT-Karten fliegen sanft ein. */
+body{background:#070714}
+body::before{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
+ background:radial-gradient(600px 300px at 20% 0,#ff2e7e33,transparent),radial-gradient(600px 300px at 90% 10%,#00cfff2b,transparent)}
+.create-app{position:relative;z-index:1;background:transparent}
+.ytCard{border:0;box-shadow:0 10px 34px rgba(255,46,136,.16)}
+.ytStage{border:0;box-shadow:0 0 22px rgba(124,58,237,.35)}
+.ytCardThumb{border:0;box-shadow:0 0 14px rgba(124,58,237,.25)}
+.ytSearchRow{border:0;background:rgba(255,255,255,.08)}
+.ytPill{border:0;background:rgba(255,255,255,.08)}
+.ytPill.active{border:0}
+.ytNotice,.ytNotice.err,.ytNotice.info,.ytMiniHint{border:0}
+.ytRow input[type=url]{border:0;background:rgba(255,255,255,.09)}
+.ytGhostBtn{border:0;background:rgba(255,255,255,.09)}
+.ytCardBtns button{border:0;background:rgba(255,255,255,.09)}
+.ytCardBtns button.saved,#ytSaveBtn.saved{border:0}
+.ytResultsHead button,.ytRecent button{border:0;background:rgba(255,255,255,.08)}
+#ytStopBtn{border:0}
+@keyframes ytCardIn{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+.ytCardItem{animation:ytCardIn .45s ease-out backwards}
+.ytGrid .ytCardItem:nth-child(2){animation-delay:.06s}
+.ytGrid .ytCardItem:nth-child(3){animation-delay:.12s}
+.ytGrid .ytCardItem:nth-child(4){animation-delay:.18s}
+@media (prefers-reduced-motion:reduce){.ytCardItem{animation:none}}
+.ytRow .ghost{border:0;background:rgba(255,255,255,.09)}

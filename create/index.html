@@ -33,7 +33,8 @@
   <button class="ytGhostBtn" id="ytPasteBtn" title="Link aus Zwischenablage einfügen">Einfügen</button>
   <button class="ytBtn" id="ytWatchBtn">Ansehen</button></div>
   <div class="ytSearchRow"><span class="ytSearchIco" aria-hidden="true">⌕</span>
-   <input type="search" id="ytSearchInput" maxlength="120" autocomplete="off" enterkeyhint="search" placeholder="YouTube in Flivanto durchsuchen …" aria-label="YouTube in Flivanto durchsuchen">
+   <!-- 53: kein maxlength=120 mehr – ein eingefuegter YouTube-Link wurde sonst abgeschnitten; Suchbegriff kuerzt create.js selbst -->
+   <input type="search" id="ytSearchInput" autocomplete="off" enterkeyhint="search" placeholder="YouTube in Flivanto durchsuchen …" aria-label="YouTube in Flivanto durchsuchen">
    <button class="ytFilterBtn" id="ytSearchBtn" aria-label="In Flivanto suchen" title="In Flivanto suchen">⌕</button></div>
   <div class="ytCats" id="ytCats" role="group" aria-label="YouTube-Kategorien"></div>
   <div class="ytRecent" id="ytRecent" hidden></div>

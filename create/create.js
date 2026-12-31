@@ -277,6 +277,19 @@ async function listDrafts(){show('draftsView');
    bestaetigt die Shell nicht, Fallback lokal mit ehrlichem Hinweis. */
 const YT_CATS=[['🎵 Musik','Musik Hits'],['🔥 Hardtekk','Hardtekk Mix'],['🎮 Gaming','Gaming'],['🔴 Live','Live-Streams'],['😄 Comedy','Comedy'],['🎙 Podcasts','Podcasts'],['📰 Nachrichten','Nachrichten heute'],['🎬 Doku','Dokumentation']];
 let ytCurrent=null,ytShowAll=false,ytSearchSeq=0,ytLoadSeq=0,ytLoadPending=false,ytPlayingId=null,ytMiniActive=false,ytMiniPaused=false,ytAckTimer=null;
+// Snapshot 53 (KI6): ytCurrentChecked nur nach Server-Pruefung true.
+// Ein aus localStorage wiederhergestelltes Video ist ungeprueft und
+// wird vor dem Abspielen erneut geprueft (fail-closed, Moderation
+// kann sich geaendert haben) statt direkt in den Mini-Player zu gehen.
+let ytCurrentChecked=false,ytSearchOffUntil=0;
+// Snapshot 53 (KI6): keine YT-Anfrage haengt ewig (Knopf bliebe
+// deaktiviert, Merken-Busy fuer immer). 12 s, dann ehrlicher Fehler.
+async function ytFetch(url,opts){const c=new AbortController();
+ const t=setTimeout(()=>c.abort(),12000);
+ try{return await fetch(url,{...(opts||{}),signal:c.signal})}
+ finally{clearTimeout(t)}}
+function ytScroll(){const el=$('#youtubeSection');if(!el)return;
+ el.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'})}
 function ytPersist(){try{if(ytCurrent)localStorage.setItem('flivantoYoutubeCurrent',
  JSON.stringify({id:ytCurrent.id,title:ytCurrent.title,author:ytCurrent.author,start:ytCurrent.start||0}));
  else localStorage.removeItem('flivantoYoutubeCurrent')}catch(e){}}
@@ -414,12 +427,12 @@ function ytSyncSaveBtn(){const b=$('#ytSaveBtn');if(!b||!ytCurrent)return;
  b.classList.toggle('saved',saved);b.setAttribute('aria-pressed',String(saved));
  b.title=saved?'Tippen zum Entfernen':'Video merken'}
 function ytClearStage(id){if(ytPlayingId&&(id===ytPlayingId||(!id&&ytCurrent&&ytCurrent.id===ytPlayingId)))ytNotifyStop('blocked');
- ytCurrent=null;ytPersist();$('#ytPlayer').innerHTML='';
+ ytCurrent=null;ytCurrentChecked=false;ytPersist();$('#ytPlayer').innerHTML='';
  $('#ytBigPlay').hidden=true;$('#ytStageHint').hidden=false;ytShowMeta();ytSyncPlayUi()}
 // Server-Pruefung: liefert {ok,title,author} oder zeigt den Grund
 // (Verwarnung/Sperre/nicht erreichbar) als bleibenden Hinweis.
 async function ytCheck(id){let r,j;
- try{r=await fetch('/api/youtube/check',{method:'POST',credentials:'same-origin',
+ try{r=await ytFetch('/api/youtube/check',{method:'POST',credentials:'same-origin',
    headers:{'content-type':'application/json','x-flivanto-csrf':'1'},
    body:JSON.stringify({video_id:id})});
   j=await r.json().catch(()=>({}))}
@@ -452,7 +465,7 @@ function ytLoad(id,title,author,start){
  // Ausnahme standalone/Fallback: das Vorschaubild ersetzt den lokalen
  // Embed wirklich - Zustand dann ehrlich auf gestoppt (Snapshot 52).
  if(id!==ytPlayingId&&$('#ytPlayer iframe')){ytPlayingId=null;ytMiniActive=false;ytMiniPaused=false}
- ytCurrent={id,title:title||'',author:author||'',start:start||0};
+ ytCurrent={id,title:title||'',author:author||'',start:start||0};ytCurrentChecked=true;
  ytPersist();ytShowThumb();ytShowMeta();ytSyncPlayUi()}
 function ytShowThumb(){if(!ytCurrent)return;const pl=$('#ytPlayer');pl.innerHTML='';
  const img=document.createElement('img');img.className='ytThumb';
@@ -469,6 +482,7 @@ function ytEmbedLocal(){const pl=$('#ytPlayer');pl.innerHTML='';
  f.allowFullscreen=true;f.referrerPolicy='strict-origin-when-cross-origin';
  pl.appendChild(f);$('#ytBigPlay').hidden=true;$('#ytStageHint').hidden=true}
 function ytPlay(){if(!ytCurrent)return toast('Erst einen YouTube-Link einfügen.');
+ if(!ytCurrentChecked){ytLoadChecked(ytCurrent.id,ytCurrent.title,ytCurrent.author,true,ytCurrent.start);return}
  const playId=ytCurrent.id;
  ytPlayingId=playId;ytMiniPaused=false;ytMiniActive=false;ytPersist();
  if(parent===window){ytMiniActive=false;ytEmbedLocal();ytSyncPlayUi();return}
@@ -523,7 +537,7 @@ async function ytToggleSave(it){
 async function ytToggleSaveInner(it){
  if(ytIsSaved(it.id)){
   ytStore(ytSaved().filter(x=>x.id!==it.id));ytRenderSaved();ytSyncSaveBtn();
-  try{const r=await fetch('/api/youtube/saved?video_id='+it.id,{method:'DELETE',credentials:'same-origin',headers:{'x-flivanto-csrf':'1'}});
+  try{const r=await ytFetch('/api/youtube/saved?video_id='+it.id,{method:'DELETE',credentials:'same-origin',headers:{'x-flivanto-csrf':'1'}});
    ytSetPendingDelete(it.id,!r.ok)}catch(e){ytSetPendingDelete(it.id,true)}
   toast('Video nicht mehr gemerkt.');return}
  // Snapshot 51 (KI6): 200er-Grenze auch offline ehrlich melden,
@@ -531,7 +545,7 @@ async function ytToggleSaveInner(it){
  if(ytSaved().length>=200)
   return ytNotice('Merkliste ist voll (200 Videos). Bitte erst eins entfernen, dann geht Merken wieder.','info');
  ytSetPendingDelete(it.id,false);
- let r,j;try{r=await fetch('/api/youtube/saved',{method:'POST',credentials:'same-origin',
+ let r,j;try{r=await ytFetch('/api/youtube/saved',{method:'POST',credentials:'same-origin',
    headers:{'content-type':'application/json','x-flivanto-csrf':'1'},
    body:JSON.stringify({video_id:it.id})});j=await r.json().catch(()=>({}))}
  catch(e){const l=ytSaved();l.unshift({id:it.id,title:it.title||'',author:it.author||'',at:new Date().toISOString(),localOnly:true});
@@ -554,7 +568,7 @@ function ytCard(it,opts){opts=opts||{};
  thumb.append(img,play);
  const open=()=>{$('#ytLinkInput').value=ytCanonical(it.id);
   ytLoadChecked(it.id,it.title,it.author,!!opts.play);
-  $('#youtubeSection').scrollIntoView({behavior:'smooth',block:'start'})};
+  ytScroll()};
  thumb.onclick=open;
  const titleBtn=document.createElement('button');titleBtn.className='ytCardTitle';
  const title=document.createElement('b');title.textContent=it.title||'YouTube-Video';
@@ -585,32 +599,40 @@ function ytRenderRecent(){const box=$('#ytRecent');if(!box)return;const l=ytRece
  const clr=document.createElement('button');clr.textContent='✕ Verlauf';clr.title='Suchverlauf auf diesem Gerät löschen';
  clr.onclick=()=>{try{localStorage.removeItem('flivantoYoutubeRecent')}catch(e){}ytRenderRecent()};
  box.appendChild(clr)}
-async function ytOpenSearch(q){const t=String(q||'').trim().slice(0,120);
- if(!t)return toast('Erst einen Suchbegriff eingeben.');
+async function ytOpenSearch(q){const raw=String(q||'').trim().slice(0,4000);
+ const t=raw.slice(0,120); // Suchbegriff wie Server, Link unten ungekürzt
+ if(!raw)return toast('Erst einen Suchbegriff eingeben.');
  // Nur echter Link im Suchfeld oeffnet ein Video; ein 11-Zeichen-
  // Suchwort (z. B. 'hardtekkmix') bleibt eine Suche. Bare Video-ID
  // geht im Link-Feld oben.
- const asLink=(/youtube|youtu\.be/i.test(t))?ytParseLink(t):null;
- if(!asLink&&/(^|[\s/])(www\.|m\.|music\.)?(youtube\.com|youtube-nocookie\.com|youtu\.be)\//i.test(t)){
+ const asLink=(/youtube|youtu\.be/i.test(raw))?ytParseLink(raw):null;
+ if(!asLink&&/(^|[\s/])(www\.|m\.|music\.)?(youtube\.com|youtube-nocookie\.com|youtu\.be)\//i.test(raw)){
   ytSearchSeq++;$('#ytSearchBtn').disabled=false;
   return toast('Das ist kein YouTube-Video-Link (Kanal/Playlist geht nicht). Bitte einen Video-Link einfügen.')}
  if(asLink){ytSearchSeq++;$('#ytSearchBtn').disabled=false;$('#ytLinkInput').value=ytCanonical(asLink.id);$('#ytResults').innerHTML='';
   ytLoadChecked(asLink.id,'','',true,asLink.start);
-  $('#youtubeSection').scrollIntoView({behavior:'smooth',block:'start'});return}
+  ytScroll();return}
+ // Snapshot 53 (KI6): ohne YOUTUBE_API_KEY ehrlich und ohne
+ // Server-Runde bei jedem Tipp – 10 Min. merken, dann neu pruefen
+ // (Schluessel kann inzwischen gesetzt sein). Link/Merken geht.
+ if(Date.now()<ytSearchOffUntil){ytNotice('YouTube-Suche in Flivanto ist noch nicht freigeschaltet (kein YouTube-Schlüssel). Link oben einfügen, ansehen und ♥ Merken geht schon.','info');
+  $('#ytLinkInput').focus();return}
  const seq=++ytSearchSeq,box=$('#ytResults'),btn=$('#ytSearchBtn');
  btn.disabled=true;box.innerHTML='<p class="hint">Suche in Flivanto …</p>';
- try{const r=await fetch('/api/youtube/search',{method:'POST',credentials:'same-origin',
+ try{const r=await ytFetch('/api/youtube/search',{method:'POST',credentials:'same-origin',
    headers:{'content-type':'application/json','x-flivanto-csrf':'1'},
    body:JSON.stringify({q:t})});
   const j=await r.json().catch(()=>({}));
   if(seq!==ytSearchSeq)return;
   if(!r.ok){box.innerHTML='';
-   ytNotice(j.code==='youtube_key_missing'||j.code==='youtube_key_invalid'
-     ?'YouTube-Suche in Flivanto ist noch nicht freigeschaltet. Link oben einfügen, ansehen und ♥ Merken geht schon.'
+   const noKey=j.code==='youtube_key_missing'||j.code==='youtube_key_invalid';
+   if(noKey)ytSearchOffUntil=Date.now()+10*60*1000;
+   ytNotice(noKey
+     ?'YouTube-Suche in Flivanto ist noch nicht freigeschaltet (kein YouTube-Schlüssel). Link oben einfügen, ansehen und ♥ Merken geht schon.'
      :(j.error||'Suche gerade nicht möglich.'),r.status===403?'err':'info');
-   if(j.code==='youtube_key_missing'||j.code==='youtube_key_invalid')$('#ytLinkInput').focus();
+   if(noKey)$('#ytLinkInput').focus();
    return}
-  ytNotice('');ytRecentAdd(t);box.innerHTML='';
+  ytSearchOffUntil=0;ytNotice('');ytRecentAdd(t);box.innerHTML='';
   const seen=new Set(),results=(Array.isArray(j.results)?j.results:[])
    .filter(it=>it&&/^[A-Za-z0-9_-]{11}$/.test(it.video_id||'')&&!seen.has(it.video_id)&&seen.add(it.video_id));
   const head=document.createElement('div');head.className='ytResultsHead';
@@ -656,7 +678,9 @@ function ytInit(){const cats=$('#ytCats');
  $('#ytWatchBtn').onclick=ytWatchFromInput;
  $('#ytLinkInput').addEventListener('keydown',e=>{if(e.key==='Enter')ytWatchFromInput()});
  $('#ytLinkInput').addEventListener('paste',()=>setTimeout(()=>{
-  if(ytParseLink($('#ytLinkInput').value))ytWatchFromInput()},50));
+  const v=$('#ytLinkInput').value;
+  if(ytParseLink(v))ytWatchFromInput();
+  else if(v.trim())toast('Das Eingefügte ist kein YouTube-Video-Link. Beispiel: youtu.be/…')},50));
  $('#ytPasteBtn').onclick=async()=>{
   try{const t=await navigator.clipboard.readText();
    if(!t)return toast('Zwischenablage ist leer.');
@@ -676,6 +700,7 @@ function ytInit(){const cats=$('#ytCats');
  ytRenderSaved();ytRenderRecent();
  try{const last=JSON.parse(localStorage.getItem('flivantoYoutubeCurrent')||'null');
   if(last&&/^[A-Za-z0-9_-]{11}$/.test(last.id||'')){
+   ytCurrentChecked=false; // erst Server-Pruefung, dann Abspielen
    ytCurrent={id:last.id,title:String(last.title||'').slice(0,200),
     author:String(last.author||'').slice(0,120),
     start:Number.isFinite(last.start)?Math.min(Math.max(0,last.start),43200):0};
@@ -708,11 +733,11 @@ async function ytSyncSaved(retry){
  // Offline geloeschte Videos werden nachtraeglich im Konto entfernt
  // (sonst kaemen sie beim Abgleich wieder), offline gemerkte
  // (localOnly) werden ins Konto hochgeladen statt nur lokal zu bleiben.
- let d;try{const r=await fetch('/api/youtube/saved',{credentials:'same-origin',cache:'no-store',headers:{'x-flivanto-csrf':'1'}});
+ let d;try{const r=await ytFetch('/api/youtube/saved',{credentials:'same-origin',cache:'no-store',headers:{'x-flivanto-csrf':'1'}});
   if(!r.ok)return;d=await r.json()}catch(e){return}
  if(!d||!Array.isArray(d.saved))return;
  const pending=new Set(ytPendingDeletes());
- for(const id of pending){try{const r=await fetch('/api/youtube/saved?video_id='+id,
+ for(const id of pending){try{const r=await ytFetch('/api/youtube/saved?video_id='+id,
    {method:'DELETE',credentials:'same-origin',headers:{'x-flivanto-csrf':'1'}});
   if(r.ok)ytSetPendingDelete(id,false)}catch(e){}}
  const server=d.saved.map(x=>({id:x.video_id,title:x.title||'',author:x.author||'',at:x.created_at}))
@@ -720,7 +745,7 @@ async function ytSyncSaved(retry){
  const serverIds=new Set(server.map(x=>x.id));
  const localOnly=[];
  for(const x of ytSaved().filter(v=>v.localOnly&&!serverIds.has(v.id)&&!pending.has(v.id))){
-  try{const r=await fetch('/api/youtube/saved',{method:'POST',credentials:'same-origin',
+  try{const r=await ytFetch('/api/youtube/saved',{method:'POST',credentials:'same-origin',
     headers:{'content-type':'application/json','x-flivanto-csrf':'1'},
     body:JSON.stringify({video_id:x.id})});
    if(r.ok){const j=await r.json().catch(()=>({}));
@@ -794,6 +819,6 @@ function applyHash(){let h=location.hash.slice(1);
  if(h==='camera')startCamera();else if(h==='drafts')listDrafts();
  else if(h==='live')openLive();
  else if(h==='youtube'){stopCamera();show('hubView');
-  setTimeout(()=>$('#youtubeSection').scrollIntoView({behavior:'smooth'}),50)}
+  setTimeout(ytScroll,50)}
  else{stopCamera();show('hubView')}}
 addEventListener('hashchange',applyHash);applyHash();
