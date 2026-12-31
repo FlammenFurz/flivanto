@@ -554,14 +554,18 @@ export function validateImage(img) {
 }
 
 // ---------- Tabellen (idempotent, wie Migration/Schema-Snippet) ----------
-let tablesReady = false, tablesPromise = null;
+// Snapshot 56 (KI9): Ready/Promise pro DB (WeakMap) statt global -
+// eine zweite DB im selben Isolate ueberspraenge sonst das DDL.
+const tablesByDb = new WeakMap();
 async function ensureChatRoomTables(env) {
-  if (tablesReady) return;
-  // Snapshot 49: parallele Erst-Requests teilen sich einen DDL-Lauf
-  // (wie Router-Compat), Fehler verwirft die Promise = Retry.
-  if (tablesPromise) return tablesPromise;
-  tablesPromise = ensureChatRoomTablesOnce(env).catch(e => { tablesPromise = null; throw e; });
-  return tablesPromise;
+  const st = tablesByDb.get(env.DB);
+  if (st?.ready) return;
+  if (st?.promise) return st.promise;
+  const promise = ensureChatRoomTablesOnce(env)
+    .then(() => tablesByDb.set(env.DB, { ready: true }))
+    .catch(e => { tablesByDb.delete(env.DB); throw e; });
+  tablesByDb.set(env.DB, { promise });
+  return promise;
 }
 async function ensureChatRoomTablesOnce(env) {
   const stmts = [
@@ -682,7 +686,6 @@ async function ensureChatRoomTablesOnce(env) {
   await env.DB.prepare(
     `CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_rooms_client
        ON chat_rooms(creator_id,client_room_id) WHERE client_room_id IS NOT NULL`).run();
-  tablesReady = true;
 }
 
 // ---------- Rate-Limits (rate_limits-Tabelle, festes Zeitfenster) ----------
@@ -857,8 +860,15 @@ export async function handleChatRooms(request, env, path) {
   if (method !== 'GET' && !csrfOk(request, env))
     return fail(403, 'csrf', 'Anfrage abgelehnt. Bitte App neu laden.');
 
-  await ensureChatRoomTables(env);
-  const auth = await requireAdult(request, env);
+  // Snapshot 56 (KI9): DB-Fehler ehrlich 503 statt 500 ueber Router.
+  let auth;
+  try {
+    await ensureChatRoomTables(env);
+    auth = await requireAdult(request, env);
+  } catch (e) {
+    console.error('chat-rooms db', e && e.message);
+    return fail(503, 'db_unavailable', 'Datenbank ist gerade nicht erreichbar. Bitte später erneut versuchen.');
+  }
   if (auth.error) return auth.error;
   const me = auth.user;
 

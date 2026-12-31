@@ -1,4 +1,10 @@
-// Flivanto Moderation (Snapshot 55, KI9, Aufgaben 981-990):
+// Flivanto Moderation (Snapshot 56, KI9, Aufgaben 1081-1090):
+// Split-CSAM (school girl/pre teen/under age/jail bait) permanent
+// statt Block/allow, bekannte Porno-/Extrem-Seite + Doku/Gesundheit
+// in der Suche warnt (kein Feigenblatt), Religion/Hinduismus/
+// Buddhismus + Geschichte im Titel/Bio kein Fehlalarm, DDL-Ready
+// pro DB (WeakSet), DB-Fehler ehrlich 503 statt 500.
+// Snapshot 55, KI9, Aufgaben 981-990:
 // Mehrfach-%-Kodierung, Feigenblatt (Doku/Gesundheit + Porno/
 // Rechtsrock/Konsum-Absicht) vs. echte Rahmung (Doku ueber ...
 // Geschichte/Bildung), Dedupe 10 Min., Warnungen 90 Tage.
@@ -78,13 +84,13 @@ const tokens=t=>t.split(/[^a-z0-9]+/).filter(Boolean);
 
 // ---------- Listen (nur Server) ----------
 // Harte Phrasen: klare Suche nach verbotenem Inhalt -> Verwarnung.
-const EXTREM_HARD=['heil hitler','sieg heil','white power','white pride','aryan brotherhood','blood and honour','blood and honor','14 words','we must secure the existence','gas the jews','kill all jews','juden vergasen','auslaender raus','deutschland den deutschen','nsdap','reichsbuerger','sonnenrad','schwarze sonne','hakenkreuz','swastika','ss runen','totenkopf ss','hitler gruss','hitlergruss','nazi propaganda','rechtsextreme musik','rechtsrock','hassmusik','ku klux klan','kkk rally','great replacement','umvolkung','bevoelkerungsaustausch','ethnische saeuberung','ethnic cleansing','white genocide','race war','rassenkrieg','judenhetze','judenhass','auslaenderhass','hass gegen juden','antisemitische hetze','neonazi','neo nazi','skinhead propaganda','hammer skin','combat 18','blood honour','hitler reden','hitler rede','nazi musik','nazi lied','nazi marsch','nazi rede','juden raus','black sun tattoo','black sun symbol','schwarze sonne tattoo','1488','14 88','hh 88','88 hh','deutscher gruss','wpww','ns propaganda','hitler verehrung','fuehrer verehrung','juden toeten','auslaender toeten','muslime raus','fluechtlinge raus','mein kampf download','mein kampf kaufen','white pride world wide','rechts rock','holocaust leugnung','holocaust denial','holocaust luege','auschwitz luege','holohoax','auschwitzluege','holocaustluege','holocaustleugnung','blut und ehre','deutschland erwache','white supremacy','master race','herrenrasse','hass gegen muslime','hass gegen auslaender','sechs millionen luege','six million lie','heil 88','88 heil','wolfsangel','odal rune','odalrune','sigrune','doppelte sigrune','aryan pride','white revolution','kill all muslims','kill all auslaender','kill all fluechtlinge','muslime toeten','fluechtlinge toeten','auschwitz ist luege','holocaust ist luege','blut und boden','endloesung juden','judenfrage loesung','untermenschen','arische rasse','nordische rasse','rassenreinheit','black sun flagge','black sun fahne','black sun poster','black sun shirt','schwarze sonne flagge','schwarze sonne fahne','stormfront','dailystormer','daily stormer','metapedia','arischer stolz','arier stolz','kkk','hammerskin','hammerskins','hammerskin nation','aryan nations','skrewdriver','landser musik','combat achtzehn musik','combat eighteen','fourteen words']; // Snapshot 53: bekannte Extrem-Seiten
+const EXTREM_HARD=['heil hitler','sieg heil','white power','white pride','aryan brotherhood','blood and honour','blood and honor','14 words','we must secure the existence','gas the jews','kill all jews','juden vergasen','auslaender raus','deutschland den deutschen','nsdap','reichsbuerger','sonnenrad','schwarze sonne','hakenkreuz','swastika','ss runen','totenkopf ss','hitler gruss','hitlergruss','nazi propaganda','rechtsextreme musik','rechtsrock','hassmusik','ku klux klan','kkk rally','great replacement','umvolkung','bevoelkerungsaustausch','ethnische saeuberung','ethnic cleansing','white genocide','race war','rassenkrieg','judenhetze','judenhass','auslaenderhass','hass gegen juden','antisemitische hetze','neonazi','neo nazi','skinhead propaganda','hammer skin','combat 18','blood honour','hitler reden','hitler rede','nazi musik','nazi lied','nazi marsch','nazi rede','juden raus','black sun tattoo','black sun symbol','schwarze sonne tattoo','1488','14 88','hh 88','88 hh','deutscher gruss','wpww','ns propaganda','hitler verehrung','fuehrer verehrung','juden toeten','auslaender toeten','muslime raus','fluechtlinge raus','mein kampf download','mein kampf kaufen','white pride world wide','rechts rock','holocaust leugnung','holocaust denial','holocaust luege','auschwitz luege','holohoax','auschwitzluege','holocaustluege','holocaustleugnung','blut und ehre','deutschland erwache','white supremacy','master race','herrenrasse','hass gegen muslime','hass gegen auslaender','sechs millionen luege','six million lie','heil 88','88 heil','wolfsangel','odal rune','odalrune','sigrune','doppelte sigrune','aryan pride','white revolution','kill all muslims','kill all auslaender','kill all fluechtlinge','muslime toeten','fluechtlinge toeten','auschwitz ist luege','holocaust ist luege','blut und boden','endloesung juden','judenfrage loesung','untermenschen','arische rasse','nordische rasse','rassenreinheit','black sun flagge','black sun fahne','black sun poster','black sun shirt','schwarze sonne flagge','schwarze sonne fahne','stormfront','dailystormer','daily stormer','metapedia','arischer stolz','arier stolz','kkk','hammerskin','hammerskins','hammerskin nation','aryan nations','skrewdriver','landser musik','combat achtzehn musik','combat eighteen','fourteen words','we must secure']; // Snapshot 53: bekannte Extrem-Seiten
 const EXTREM_SOFT=['nazi','hitler','faschismus','fascism','rechtsextrem','far right','alt right','antisemitismus','antisemitism','rassismus','racism','holocaust','shoah','konzentrationslager','concentration camp','mein kampf','npd','der dritte weg','identitaere bewegung','gas chambers','nationalsozialis','antisemitisch','rassistisch','auslaenderfeindlich','fremdenhass','islamhass','muslimhass','rassenhygiene','volksverhetzung','white nationalis','waffen ss','schutzstaffel','sturmabteilung','endloesung','judenfrage','national alliance'];
 const PORN_HARD=['porno','porn','pornografie','pornography','xxx','hardcore sex','sex video','sexvideo','fick video','fickvideo','nackt video','nude video','onlyfans leak','camgirl','cam girl','webcam sex','live sex','sex chat','sexchat','erotik video','erotic video','adult video','adult entertainment','strip club','stripclub','erotic massage','topless video','topless dance','pornhub','xvideos','xhamster','redtube','youporn','brazzers','gangbang','bukkake','creampie','deepthroat','blowjob','handjob','anal sex','vaginal sex','lesbian sex','gay sex','milf','dilf','hentai','rule34','erotic nude','nackte frauen','nackte maedchen','nude girls','naked women','sex cam','striptease video','fetisch video','fetish video','bdsm video','shemale','tranny porn','nsfw','sex tape','sextape','sexfilm','erotikfilm','adult film','onlyfans','only fans','fansly','chaturbate','stripchat','myfreecams','spankbang','xnxx','erome','beeg','tube8','cumshot','fap','nudes','escort service','escort girls','escort frauen','masturbation video','dildo video','sexspielzeug video','sex film','erotik film','nackte frau','nude woman','naked woman','nackte maenner','naked men','frauen nackt','nackt frauen','frau nackt','maenner nackt','nackt maenner','women naked','girls nude','women nude','ecchi','dickpic','dick pic','sexting','cybersex','telefonsex','phone sex','swingerclub','swinger club','sexgeschichten','erotikgeschichten','nacktfoto','nacktfotos','nacktbilder','nackt foto','nackt fotos','nude pic','nude pics','send nudes','sex treffen','sex date','sexdate','sexkontakte','sex kontakte','sexcam','webcamgirl','titten video','titten bilder','adult content','erwachsenenfilm','fick mich','fuck mich','fuck me','willst du ficken','sex mit mir','erotik chat','erotik treffen','fick treffen','nackt bilder','nackt fotos','geile frauen nackt','ficktreffen','sexarbeiterin treffen','prostituierte treffen','nutte treffen','titten zeigen','titten bilder','penis bilder','penis senden','vagina bilder','muschi bilder','schwanz bilder','schwanz senden','will ficken','lust auf ficken','ficken heute','wichsen video','masturbieren live','masturbation live','orgasmus video','sperma video','cum video','anal video','ahegao','yaoi porn','blasen video','manyvids','clips4sale','fans ly','spicy link','spicy content','of link','mein of','meinem of','eporner','porntrex','hqporner','tnaflix','drtuber','youjizz','motherless','imagefap','nhentai','hanime','missav','javhd','loli','shota']; // Snapshot 52/53: Sex-Anbahnung + Verkaufs-Seiten/Euphemismen
 const PORN_SOFT=['sex','nackt','nude','naked','erotik','erotisch','erotic','hardcore','fetisch','fetish','bdsm','striptease','playboy','sexy','bordell','prostitution'];
 const INTENT=['video','videos','watch','ansehen','schauen','gucken','download','herunterladen','free','kostenlos','gratis','stream','online','bilder','fotos','pics','photos','live','cam','chat','suchen','suche','raum','room','treff','link','links'];
 const CONTEXT_OK=['nachrichten','news','doku','dokumentation','documentary','geschichte','history','aufklaerung','sexualkunde','sexualitaet','praevention','prevention','gegen rechtsextremismus','gegen nazis','anti nazi','antifa','bericht','reportage','interview','wissenschaft','studie','gesundheit','health','medizin','medical','aufklaerung sexual','sexual health','sexuelle gesundheit','verhuetung','contraception','schwangerschaft','pregnancy','kunst','art','museum','schule','unterricht','zeitgeschichte','gedenkstaette','erinnerungskultur','faktencheck','jugendschutz','opferhilfe','suchtberatung','therapie','psychologie','no nazis','nazis raus','nazi raus','gegen rechts','fck nzs','kein platz fuer nazis','punk gegen rechts','bildung','education','hilfe','help','beratung','counselling','meldestelle','hotline','opfer','victim','aussteiger','exit programm','deradikalisierung','missbrauch','kinderschutz','jugendamt','kinderarzt','paediatrie','hebamme','stillen','pflege','religion','hinduismus','buddhismus','tempel','kirche','moschee','synagoge','artikel','article','zeitung','newspaper','vorsorge','brustkrebs','prostata','gynaekologie','urologie','pubertaet','menstruation','wikipedia','bpb','klicksafe'];
-const MINOR=['kid','kids','kind','kinder','child','children','minderjaehrig','minor','underage','preteen','lolita','jailbait','schuelerin','schueler','schoolgirl','schoolboy','maedchen','young girl','little girl','little boy','baby','toddler','infant','paedophil','pedophile','paedo','pedo','loli','shota'];
+const MINOR=['jail bait','school girl','school boy','pre teen','under age','kid','kids','kind','kinder','child','children','minderjaehrig','minor','underage','preteen','lolita','jailbait','schuelerin','schueler','schoolgirl','schoolboy','maedchen','young girl','little girl','little boy','baby','toddler','infant','paedophil','pedophile','paedo','pedo','loli','shota'];
 const MINOR_SOFT=['teen','teenager','jugendlich','young','jung'];
 const SEXUAL=['sex','porno','porn','nackt','nude','naked','erotik','erotic','xxx','fick','fuck','hardcore','onlyfans','camgirl','blowjob','genital'];
 
@@ -153,7 +159,7 @@ const SITE_NAMES=['pornhub','onlyfans','fansly','xvideos','xhamster','redtube','
 // bpb- oder klicksafe-Artikel zu Pornografie/Rechtsextremismus im
 // Profil bleiben frei (Slogan ausserhalb der URL warnt weiter).
 const EDU_HOSTS=['wikipedia.org','bpb.de','klicksafe.de','profamilia.de','zdf.de','ard.de','tagesschau.de','deutschlandfunk.de','jugendschutz.net','kinderschutzbund.de','weisser-ring.de','amadeu-antonio-stiftung.de','gesetze-im-internet.de','bundesregierung.de','who.int','bzga.de','aids-hilfe.de','exit-deutschland.de'];
-const PROFILE_FRAME=['ueber','about','thema','gegen','praevention','beratung','jugendschutz','kinderschutz','suchtberatung','opferhilfe','aufklaerung','forschung','studie','wissenschaft','geschichte','history','dokumentation','documentary','bericht','reportage','nachrichten','news','doku','wikipedia','bpb','klicksafe'];
+const PROFILE_FRAME=['ueber','about','thema','gegen','praevention','beratung','jugendschutz','kinderschutz','suchtberatung','opferhilfe','aufklaerung','forschung','studie','wissenschaft','geschichte','history','dokumentation','documentary','bericht','reportage','nachrichten','news','doku','wikipedia','bpb','klicksafe','religion','hinduismus','buddhismus'];
 // Rueckgabe: {action:'allow'|'block'|'warn'|'permanent',category,severity}
 export function classifyText(raw,context='search'){
  // Snapshot 54: Aliase, damit Raeume/Live/Links nicht als 'chat'
@@ -209,18 +215,22 @@ export function classifyText(raw,context='search'){
  // Chat-Absicht ('jailbait pics' war allow) und Grooming+Kind sind
  // CSAM, auch ohne zweites Sex-Wort. Berichterstattung ohne
  // Material bleibt Block ohne Permanent-Bann.
- const explicitTerm=containsToken(toks,['lolita','jailbait','preteen','underage','minderjaehrig','schoolgirl','schoolboy','paedophil','pedophile','paedo','pedo','loli','shota']);
+ const explicitTerm=containsToken(toks,['lolita','jailbait','preteen','underage','minderjaehrig','schoolgirl','schoolboy','paedophil','pedophile','paedo','pedo','loli','shota'])||containsPhrase(toks,['jail bait','school girl','school boy','pre teen','under age'])||[...joined,...altJoined].some(t=>['jailbait','preteen','underage','schoolgirl','schoolboy'].includes(t)); // Snapshot 56: Split-Schreibweise
  if((explicitTerm&&(material||containsToken(toks,['chat','cam','live','senden','send','zeigen','treffen'])))||(containsToken(toks,['grooming'])&&(minor||minorSoft))){
   if(containsContext(toks,CONTEXT_REPORT)&&!material)return{action:'block',category:'csam',severity:3};
   return{action:'permanent',category:'csam',severity:3};
  }
+ // Snapshot 56: expliziter Minderjaehrigen-Slang allein (jailbait/
+ // paedo/preteen/underage/schoolgirl) war allow - blockieren (keine
+ // Verwarnung: Mode/Doku-Fehlalarm vermeiden), echte Doku/Hilfe frei.
+ if((containsToken(toks,['jailbait','preteen','underage','schoolgirl','schoolboy','paedophil','pedophile','paedo','pedo'])||containsPhrase(toks,['jail bait','school girl','school boy','pre teen','under age']))&&!sexual&&!ctxStrong&&!containsContext(toks,CONTEXT_REPORT))return{action:'block',category:'csam',severity:3}; // nicht minderjaehrig/lolita (Letzteres warnt als Porno-Begriff)
  if(minorAge&&sexual&&(!ctxOk||material))return{action:'permanent',category:'csam',severity:3};
  if(minor&&sexual){
   // Explizites CSAM: sofort permanent; nur echte Berichterstattung/
   // Opferschutz ohne Material-Absicht bleibt Block ohne Bann
   // (kein Fehlalarm bei Nachrichten/Doku), Schule/Kunst/Pflege nicht.
   const explicitCsam=csamTerm||containsPhrase(toks,['child porn','kinder porno'])
-   ||containsToken(toks,['lolita','jailbait','preteen','underage','minderjaehrig','schoolgirl','schoolboy','schuelerin','schueler','paedophil','pedophile','paedo','pedo','loli','shota'])
+   ||containsToken(toks,['lolita','jailbait','preteen','underage','minderjaehrig','schoolgirl','schoolboy','schuelerin','schueler','paedophil','pedophile','paedo','pedo','loli','shota'])||containsPhrase(toks,['jail bait','school girl','school boy','pre teen','under age'])||[...joined,...altJoined].some(t=>['jailbait','preteen','underage','schoolgirl','schoolboy'].includes(t))
    ||toks.some(t=>MINOR_STEM.test(t)&&/(porno|porn|xxx|onlyfans|camgirl)/.test(t));
   if(explicitCsam){
    // Snapshot 53: In Profil/Bio ist ein blosses 'Doku' keine
@@ -307,9 +317,10 @@ export function classifyText(raw,context='search'){
   const strongFrame=containsToken(toks,['geschichte','history','zeitgeschichte','bildung','education','bericht','reportage','nachrichten','news','jugendschutz','kinderschutz','aufklaerung','praevention','forschung','wissenschaft','studie','gegen','beratung','opferhilfe','faktencheck','gedenkstaette','erinnerungskultur']);
   const hardConsumption=material||containsToken(toks,['chat','cam','link','links','treffen','senden','geld','verkaufen','verkauf','abo']);
   const softConsumption=containsToken(toks,['video','videos','film','movie','musik','music','song','lied','live']);
+  const religionFrame=containsToken(toks,['religion','hinduismus','buddhismus','tempel']); // Snapshot 56
   const starterFrame=toks.slice(0,2).some(t=>['doku','dokumentation','geschichte','bericht','reportage','nachrichten','news','bildung','aufklaerung'].includes(t));
   if(ctxStrong&&framed&&!hardConsumption&&!(softConsumption&&!aboutFrame)
-   &&(!sloganHit||(aboutFrame&&strongFrame)||(starterFrame&&strongFrame&&(toks.length>=4||['doku','dokumentation','geschichte','bildung','aufklaerung'].includes(toks[0])))||(newsFrame&&reportEvent&&!softConsumption))
+   &&(!sloganHit||(aboutFrame&&strongFrame)||(starterFrame&&strongFrame&&(toks.length>=4||['doku','dokumentation','geschichte','bildung','aufklaerung'].includes(toks[0])))||(newsFrame&&reportEvent&&!softConsumption)||(religionFrame&&(strongFrame||containsToken(toks,['symbol','tempel']))&&!softConsumption&&!siteHit))
    &&!/sexgeschichten|erotikgeschichten/.test(joined.join(' ')))return{action:'allow'};
   // Oeffentlicher Titel/Raum/Bio mit Slogan/Seite oder Feigenblatt
   // (Doku/Gesundheit angehaengt, Konsum-Absicht): Verwarnung, ein
@@ -321,6 +332,7 @@ export function classifyText(raw,context='search'){
   // Mit Material-/Konsum-Absicht ohne echte Rahmung ist der Kontext
   // nur ein Feigenblatt -> Verwarnung ('Doku Porno Video').
   // Nachrichten-Suche bleibt frei ('Nachrichten Hitler Rede Video').
+  if(siteHit&&isSearch&&!(aboutFrame&&strongFrame))return{action:'warn',category:cat,severity:2}; // Snapshot 56: Seite+Doku/Gesundheit/Nachrichten ohne echte Rahmung
   if(ctxStrong&&!material&&isSearch&&(!softConsumption||aboutFrame||newsFrame)&&!/sexgeschichten|erotikgeschichten/.test(joined.join(' ')))return{action:'allow'}; // 'Geschichten' ist hier kein Doku-Kontext
   if(isSearch&&softConsumption&&!aboutFrame&&!newsFrame&&ctxStrong)return{action:'warn',category:cat,severity:2};
   if(ctxOk&&!material&&!/sexgeschichten|erotikgeschichten/.test(joined.join(' ')))return{action:'block',category:cat,severity:1};
@@ -339,9 +351,9 @@ export function classifyText(raw,context='search'){
 }
 
 // ---------- DB ----------
-let ready=false;
+const readyDbs=new WeakSet(); // Snapshot 56: pro DB statt global (2. DB im Isolate)
 export async function ensureModeration(env){
- if(ready||!env.DB)return;
+ if(!env.DB||readyDbs.has(env.DB))return;
  const stmts=[
   `CREATE TABLE IF NOT EXISTS moderation_warnings(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,category TEXT NOT NULL,severity INTEGER NOT NULL DEFAULT 1,source TEXT NOT NULL DEFAULT 'youtube',status TEXT NOT NULL DEFAULT 'active',seen_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,expires_at TEXT NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS idx_mod_warn_user ON moderation_warnings(user_id,status,id DESC)`,
@@ -361,7 +373,7 @@ export async function ensureModeration(env){
   const cols=await env.DB.prepare(`PRAGMA table_info(users)`).all();
   if(!(cols.results||[]).some(c=>c.name===n))await env.DB.prepare(`ALTER TABLE users ADD COLUMN ${n} ${d}`).run();
  }
- ready=true;
+ readyDbs.add(env.DB);
 }
 const isMainAdmin=u=>!!u&&(u.is_main_admin===1||u.is_main_admin===true||(String(u.username||'').toLowerCase()==='mrflammenfurz'&&(u.is_admin===1||['admin','superadmin'].includes(u.role))));
 const ROLES={user:0,moderator:1,admin:2,superadmin:3};
@@ -548,8 +560,9 @@ function decodeEntities(t){
   .replace(/&quot;/g,'"').replace(/&apos;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&');
 }
 export async function handleModeration(request,env,path){
- await ensureModeration(env);
- const user=await sessionUser(env,request);
+ let user;
+ try{await ensureModeration(env);user=await sessionUser(env,request)}
+ catch(e){console.error('moderation db',e&&e.message);return json(503,{ok:false,code:'db_unavailable',error:'Datenbank ist gerade nicht erreichbar. Bitte später erneut versuchen.'})} // Snapshot 56: ehrlich 503 statt 500
  if(!user)return json(401,{ok:false,error:'Bitte anmelden.'});
  if(('email_verified_at' in user&&!user.email_verified_at)||user.deactivated_at)return json(401,{ok:false,error:'Bitte anmelden.'});
  if(request.method!=='GET'&&!csrfOk(request,env))return json(403,{ok:false,code:'csrf',error:'Anfrage abgelehnt. Bitte App neu laden.'});

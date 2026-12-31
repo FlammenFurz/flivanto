@@ -22,8 +22,9 @@
 // Zuschauer/KI-Fueller klar als KI markiert, Staerke Standard
 // "normal" = normales Spielerniveau, keine ueberstarke KI).
 import { moderate, classifyText } from './moderation.js';
-// Snapshot 51 (KI4): Spiel-Engine (nur Mensch aergere dich nicht) an Spiele-Raeume ohne
-// Stream angebunden - gleiche Engine wie im Live (legacy.js).
+// Snapshot 51 (KI4): Spiel-Engine an Spiele-Raeume ohne Stream
+// angebunden - gleiche Engine wie im Live (legacy.js). Aktiv nur
+// Mensch aergere dich nicht + Vier gewinnt (Snapshot 56, KI4).
 import { GAMES as ENGINE_GAMES, BOT_NAMES, gamePlayer, gameInit, gamePlay, gameView, runBots, parseState } from './game-engine.js';
 
 export const WALLET_FLOOR = { coins: 6711409396, diamonds: 55500000000 }; // main admin only
@@ -1402,7 +1403,8 @@ async function adminTarget(env, actor, id) {
 
 // ---------- Spielraeume ohne Live (Snapshot 50 KI7 + 51 KI4) ----------
 // Warteraum + Beitritt per Raum/Code + Zuschauer + Spiel-Chat +
-// KI-Fueller + Spiel-Engine (game-engine.js, nur Mensch aergere dich nicht):
+// KI-Fueller + Spiel-Engine (game-engine.js, nur Mensch aergere dich
+// nicht + Vier gewinnt 'vier-gewinnt', 2 Spieler, Zug = Spalte 0-6):
 // Spielzuege/Punkte/Runden/Gewinner serverseitig, Bots Tim/Lisa
 // (Standard normal = normaler Spieler) ziehen selbst, ein Mensch
 // kann einen Bot-Platz mitten im Spiel uebernehmen (Sitz-Zustand
@@ -1420,11 +1422,13 @@ const AI_STRENGTHS = ['leicht', 'normal'];
 // Snapshot 51 (KI5, 541-550): Katalog-Grenzen auch serverseitig.
 // Vorher nahm die API jedes game_type-Muster an (z. B. "gibtsnicht")
 // und z. B. Schach mit max_players=20/19 Bots, obwohl das Spiel nur
-// zu zweit geht. Nur Mensch aergere dich nicht ist aktiv (Snapshot 55).
+// zu zweit geht. Aktiv: Mensch aergere dich nicht (Snapshot 55) und
+// Vier gewinnt (Snapshot 56, KI4, Aufgaben 1031-1040, genau 2 Spieler:
+// Mensch+Mensch oder Mensch+Bot Tim/Lisa, Bot-Platz uebernehmbar).
 const GAME_ROOM_CATALOG = {
-  // Snapshot 55: Spiele-Liste geleert, nur Mensch aergere dich nicht.
   // Andere Spiele kommen erst einzeln neu gebaut wieder rein.
   ludo:[2,4],
+  'vier-gewinnt':[2,2],
 };
 const GAME_ROOM_DDL = [
   `CREATE TABLE IF NOT EXISTS game_rooms(id INTEGER PRIMARY KEY AUTOINCREMENT,host_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,game_type TEXT NOT NULL,title TEXT NOT NULL DEFAULT '',visibility TEXT NOT NULL DEFAULT 'code' CHECK(visibility IN ('public','code')),join_code TEXT NOT NULL UNIQUE,status TEXT NOT NULL DEFAULT 'waiting' CHECK(status IN ('waiting','playing','ended')),max_players INTEGER NOT NULL DEFAULT 4,ai_fillers INTEGER NOT NULL DEFAULT 0,ai_strength TEXT NOT NULL DEFAULT 'normal' CHECK(ai_strength IN ('leicht','normal')),created_at TEXT NOT NULL DEFAULT (datetime('now')),updated_at TEXT NOT NULL DEFAULT (datetime('now')),started_at TEXT,ended_at TEXT)`,

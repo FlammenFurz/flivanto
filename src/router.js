@@ -14,7 +14,7 @@ const LEGACY_EXACT=new Set(['live','friends','inbox','messages','messages/read',
 // Snapshot 46: upload/videos/media auch ans Legacy-Backend, sonst
 // antwortete der Router generisch 404 statt ehrlich 503
 // upload_disabled (Video-Upload entfernt, kein Frontend ruft ihn).
-const LEGACY_PREFIX=['live/','dating/','shop/','auth/social/','videos/','media/'];
+const LEGACY_PREFIX=['live/','dating/','shop/','auth/social/','videos/','media/','users/']; // Snapshot 56: GET users/<name> (Fremdprofil) ans Legacy
 // Snapshot 52 (KI7): Compat-Stand je DB-Objekt (WeakMap) statt global -
 // sonst ueberspraenge eine zweite DB im selben Prozess/Isolate das DDL.
 const compatByDb=new WeakMap();
