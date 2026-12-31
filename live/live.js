@@ -532,7 +532,7 @@
     els.cameraBtn.setAttribute('aria-label', !state.cameraAvailable ? 'Kamera neu starten' : state.cameraOn ? 'Kamera ausschalten' : 'Kamera einschalten');
     els.micBtn.title = els.micBtn.getAttribute('aria-label');
     els.cameraBtn.title = els.cameraBtn.getAttribute('aria-label');
-    if(faceCtrl && faceCtrl.getFilter() !== 'none') syncFaceComposite();
+    syncFaceComposite(); // auch ohne Filter: Kamera aus = kein Bild an Peers
   }
   /* Gesichtsfilter ins gesendete Bild einbauen: Canvas in voller
      Track-Aufloesung, ganzes Bild, kein Zoom/Crop. Nur solange ein
@@ -610,6 +610,7 @@
   async function syncFaceComposite(){
     const desired = state.screenStream
       ? (state.screenStream.getVideoTracks()[0] || null)
+      : !state.cameraOn ? null // aus = Avatar bei anderen, kein Schwarzbild
       : (faceCompositeTrack() || liveTrack('video'));
     if(desired === faceFx.lastDesired) return;
     faceFx.lastDesired = desired;
@@ -618,6 +619,8 @@
       stopFaceComposite();
   }
   async function replaceVideoTrack(track){
+    if(track && track === liveTrack('video') && !state.screenStream && !state.cameraOn)
+      track = null; // Kamera aus: nichts senden statt Schwarzbild
     // Lokalen Kamera-Track bei aktivem Filter durch das Sende-Canvas ersetzen.
     if(track && track === liveTrack('video') && !state.screenStream){
       const composite = faceCompositeTrack();
@@ -751,12 +754,20 @@
   function renderRooms(){
     els.roomCount.textContent = String(state.rooms.length);
     if(!state.rooms.length){ els.roomList.innerHTML = '<p class="empty">Gerade ist niemand live. Starte das erste Live.</p>'; return; }
-    els.roomList.innerHTML = state.rooms.map(room => `
+    els.roomList.innerHTML = state.rooms.map(room => {
+      // Fehlt die Teilnehmerliste, ist die Zahl unbekannt – dann
+      // ehrlich weglassen statt eine erfundene 0 anzuzeigen.
+      const hasParts = Array.isArray(room.participants);
+      const viewersTxt = hasParts || (room.viewer_count != null && Number.isFinite(Number(room.viewer_count)))
+        ? ' · ' + viewerCountOf(room) + ' Zuschauer' : '';
+      const videoTxt = hasParts ? ' · ' + publishers(room).length + '/20 im Videochat' : '';
+      return `
       <article class="room-card">
         <div><h3>${esc(room.title || 'Flivanto Live')}</h3>
-        <p>${esc(room.host_display_name || room.host_username || 'Host')} · ${viewerCountOf(room)} Zuschauer · ${publishers(room).length}/20 im Videochat</p></div>
+        <p>${esc(room.host_display_name || room.host_username || 'Host')}${viewersTxt}${videoTxt}</p></div>
         <button class="primary compact" type="button" data-join="${esc(room.id)}">Beitreten</button>
-      </article>`).join('');
+      </article>`;
+    }).join('');
     $$('[data-join]',els.roomList).forEach(b=>b.onclick=()=>joinRoom(b.dataset.join));
   }
   function uniquePeople(list){
@@ -888,6 +899,9 @@
     if(els.rejoinBtn) els.rejoinBtn.hidden = true;
     if(state.hostFollow && state.hostFollow.hostId !== room.host_id) state.hostFollow = null;
     els.chatInput.value = '';
+    const ep0 = $('#emojiPicker'); if(ep0) ep0.hidden = true;
+    $('#emojiBtn')?.setAttribute('aria-expanded','false');
+    const sb0 = $('#overlaySendBtn'); if(sb0) sb0.hidden = true;
     els.lobby.hidden = true; els.roomView.hidden = false; setImmersive(true); els.chatList.innerHTML = '<p class="empty" id="chatEmpty">💬</p>'; state.battleSig='';
     if(els.stageHint){ els.stageHint.hidden = false;
       clearTimeout(state.hintTimer);
@@ -915,6 +929,11 @@
     stopPolling(); closeAllPeers(); stopMedia();
     clearTimeout(state.likeTimer); state.likeQueue = 0; state.likeSince = 0;
     if(els.giftDialog.open) els.giftDialog.close();
+    // Toast/Dialog koennen im Vollbild in den Raum umgehaengt sein:
+    // zurueck in die App, sonst bleibt der "Live beendet"-Toast im
+    // versteckten Raum unsichtbar, falls fullscreenchange ausbleibt.
+    if(els.toast.parentElement === els.roomView) app.appendChild(els.toast);
+    if(els.giftDialog.parentElement === els.roomView) app.appendChild(els.giftDialog);
     if(els.toolsMenu) els.toolsMenu.hidden = true;
     $$('.panel.sheet-open').forEach(el=>el.classList.remove('sheet-open'));
     state.room = null; state.me = null; state.guestRequested = false; state.leaveArmAt = 0;
@@ -1269,7 +1288,8 @@
   function addChat(m){
     // Nur mit echter ID deduplizieren: ohne ID wuerden alle weiteren
     // Nachrichten als Duplikat von "undefined" verworfen.
-    if(!m || (m.id != null && $(`[data-message-id="${m.id}"]`,els.chatList))) return;
+    if(!m || (m.id != null && [...els.chatList.children]
+      .some(el=>el.dataset.messageId === String(m.id)))) return;
     $('#chatEmpty',els.chatList)?.remove();
     const div = document.createElement('div');
     div.className = 'chat-message' + (m.kind === 'gift' ? ' gift' : m.kind !== 'chat' ? ' system' : '');
@@ -1314,6 +1334,9 @@
       if(state.screenStream){
         const sender = pc.getSenders().find(s=>s.track?.kind === 'video');
         sender?.replaceTrack(state.screenStream.getVideoTracks()[0]).catch(()=>{});
+      }else if(!state.cameraOn){
+        const sender = pc.getSenders().find(s=>s.track?.kind === 'video');
+        sender?.replaceTrack(null).catch(()=>{});
       }else{
         const composite = faceCompositeTrack();
         if(composite){
@@ -1403,6 +1426,16 @@
   async function handleSignal(signal,roomId){
     if(roomId && state.room?.id !== roomId) return;
     const senderId = Number(signal.sender_id);
+    // Keine PeerConnection fuer Fremde/ehemalige Teilnehmer und kein
+    // Offer von Zuschauern (nur Host/Gaeste senden Video): sonst
+    // haengt ein unsichtbarer Peer im Raum und frisst Verbindung.
+    const parts = state.room?.participants;
+    if(Array.isArray(parts)){
+      const sender = parts.find(x=>Number(x.user_id) === senderId);
+      if(!sender) return;
+      if(signal.kind === 'offer'
+         && !(sender.publishing && ['host','guest'].includes(sender.role))) return;
+    }
     let payload; try{ payload = JSON.parse(signal.payload); }catch(e){ return; }
     const peer = createPeer(senderId,true), pc = peer.pc;
     try{
@@ -1435,7 +1468,7 @@
       const cancelRoomId = state.room.id;
       state.guestRequested = false; state.guestRequestedAt = 0;
       state.guestWaitCancelledFor = cancelRoomId;
-      state.guestBusy = true; setBusy(els.guestBtn,true);
+      state.guestBusy = true; setBusy(els.guestBtn,true); setBusy(els.guestRequestBtn,true);
       try{
         await api('/live/guest/cancel',{method:'POST',body:{room_id:cancelRoomId}});
         toast('Gast-Anfrage abgebrochen. Tippe erneut auf „Gast werden“, wenn du wieder anfragen willst.');
@@ -1443,7 +1476,7 @@
         toast('Warten hier gestoppt, aber der Server hat das Abbrechen nicht bestätigt. '
           + 'Die Anfrage kann dort noch offen sein – deine Kamera bleibt aus.');
       }finally{
-        state.guestBusy = false; setBusy(els.guestBtn,false);
+        state.guestBusy = false; setBusy(els.guestBtn,false); setBusy(els.guestRequestBtn,false);
         if(state.room?.id === cancelRoomId) updateRoom(state.room);
       }
       return;
@@ -1451,7 +1484,7 @@
     state.guestWaitCancelledFor = null;
     const roomId = state.room.id;
     state.guestBusy = true;
-    setBusy(els.guestBtn,true);
+    setBusy(els.guestBtn,true); setBusy(els.guestRequestBtn,true);
     const label = els.guestBtn.querySelector('span');
     if(label) label.textContent = 'Einen Moment …';
     try{
@@ -1485,7 +1518,7 @@
         : e.message);
     }
     finally{
-      state.guestBusy = false; setBusy(els.guestBtn,false);
+      state.guestBusy = false; setBusy(els.guestBtn,false); setBusy(els.guestRequestBtn,false);
       if(state.room) updateRoom(state.room);
     }
   }
@@ -1696,7 +1729,8 @@
     const effectFields = (opts.effectFields && typeof opts.effectFields === 'object')
       ? opts.effectFields : {};
     const fieldsSig = JSON.stringify(effectFields);
-    const pendingKey = state.room.id + '|' + name;
+    const giftRoomId = state.room.id;
+    const pendingKey = giftRoomId + '|' + name;
     const pending = state.giftPending[pendingKey];
     if(pending && pending.sig !== fieldsSig){
       // Ausgang des ersten Versuchs ist unsicher (Netzfehler /
@@ -1716,13 +1750,18 @@
     let sent = false;
     try{
       const data = await api('/live/gifts/send',{method:'POST',
-        body:{room_id:state.room.id,gift_name:name,idempotency_key:key,...effectFields}});
+        body:{room_id:giftRoomId,gift_name:name,idempotency_key:key,...effectFields}});
       delete state.giftPending[pendingKey];
       sent = data;
-      els.giftMessage.textContent = data.duplicate
+      // Raumwechsel waehrend des Sendens: Buchung ist echt (Toast),
+      // aber Effekt/Sheet/Message duerfen nicht im neuen Raum landen.
+      const sameRoom = state.room?.id === giftRoomId;
+      if(sameRoom) els.giftMessage.textContent = data.duplicate
         ? `${name} war schon gesendet · ${data.coins} Coins, nicht doppelt abgebucht`
         : `${name} gesendet · ${data.coins} Coins`;
-      toast('🎁 ' + name + ' gesendet'); pollRoom();
+      toast('🎁 ' + name + ' gesendet');
+      if(!sameRoom) return sent;
+      pollRoom();
       // Interaktives Geschenk: Server-Effekt aus der Antwort anzeigen
       // (data.effect). Niemals zusaetzlich per /live/poll/create oder
       // /live/question erzeugen – das waere eine Doppelung.
@@ -1740,7 +1779,8 @@
         : e.code === 'gift_in_progress'
           ? 'Dieses Geschenk wird gerade gebucht. Tippe gleich mit denselben Angaben erneut – es wird nicht doppelt abgebucht.'
           : e.message;
-      els.giftMessage.textContent = msg; toast(msg);
+      if(state.room?.id === giftRoomId) els.giftMessage.textContent = msg;
+      toast(msg);
     }
     finally{
       state.giftSending = false;
@@ -1931,7 +1971,7 @@
       if(q.length < 3 || opts.length < 2){
         els.giftActionError.textContent = 'Frage (mindestens 3 Zeichen) und mindestens 2 Antworten nötig.'; return;
       }
-      if(new Set(opts).size !== opts.length){
+      if(new Set(opts.map(o=>o.toLocaleLowerCase('de-DE'))).size !== opts.length){
         els.giftActionError.textContent = 'Die Antworten müssen verschieden sein.'; return;
       }
       effectFields = {poll_question:q,poll_options:opts};
@@ -2014,6 +2054,7 @@
     const poll = state.room?.poll;
     if(!poll || !state.room || state.interactive.busy) return;
     state.interactive.busy = 'vote';
+    state.interactive.sig = ''; renderInteractive(); // Knöpfe sichtbar deaktiviert statt toter Zweit-Tipps
     try{
       await api('/live/poll/vote',{method:'POST',body:{room_id:state.room.id,poll_id:poll.id,choice}});
       state.interactive.myVotes[poll.id] = choice;
@@ -2242,14 +2283,14 @@
         + '</div>';
     }
     if(isHost()){
-      html += '<details class="interactive-host-form"><summary>📊 Eigene Umfrage starten</summary><form id="hostPollForm">'
+      html += '<details class="interactive-host-form"><summary>📊 Eigene Umfrage starten</summary><div class="host-poll-form" id="hostPollForm">'
         + '<input data-keep="hostPollQ" maxlength="120" placeholder="Umfrage-Frage" aria-label="Umfrage-Frage">'
         + '<input data-keep="hostPoll1" maxlength="40" placeholder="Antwort 1" aria-label="Antwort 1">'
         + '<input data-keep="hostPoll2" maxlength="40" placeholder="Antwort 2" aria-label="Antwort 2">'
         + '<input data-keep="hostPoll3" maxlength="40" placeholder="Antwort 3 (optional)" aria-label="Antwort 3 optional">'
         + '<input data-keep="hostPoll4" maxlength="40" placeholder="Antwort 4 (optional)" aria-label="Antwort 4 optional">'
         + '<button class="primary compact" type="button" data-host-poll-start>📊 Umfrage starten</button>'
-        + '</form></details>'
+        + '</div></details>'
         + '<p class="panel-note">Geschenk-Aktionen starten serverseitig automatisch: '
         + '🗳️📊 landen oben als Abstimmung/Umfrage, ❓ als Frage, 🎡 als Ergebnis, '
         + '🎵 in der Song-Warteschlange. Mit „Erledigt“/„Schließen“ räumst du sie ab.</p>';
@@ -2286,7 +2327,7 @@
       const val = k => (els.interactiveBody.querySelector('[data-keep="' + k + '"]')?.value || '').trim();
       const q = val('hostPollQ'), opts = [val('hostPoll1'),val('hostPoll2'),val('hostPoll3'),val('hostPoll4')].filter(Boolean);
       if(!q || opts.length < 2){ toast('Frage und mindestens 2 Antworten nötig.'); return; }
-      if(new Set(opts).size !== opts.length){ toast('Die Antworten müssen verschieden sein.'); return; }
+      if(new Set(opts.map(o=>o.toLocaleLowerCase('de-DE'))).size !== opts.length){ toast('Die Antworten müssen verschieden sein.'); return; }
       setBusy(btn,true);
       const ok = await createPoll(q,opts);
       setBusy(btn,false);
@@ -2762,7 +2803,13 @@
         if(state.localStream?.active && liveTrack('video')?.muted){
           await retryCamera(); return;
         }
-        await enableMedia(); toast(state.mediaNotice || 'Kamera und Mikrofon an – noch nicht live.');
+        await enableMedia();
+        // Antippen heisst wirklich an: ein vorhandener, aber
+        // ausgeschalteter Track darf nicht als "an" gemeldet werden,
+        // waehrend die Vorschau leer bleibt.
+        state.cameraOn = state.cameraAvailable; state.micOn = state.micAvailable;
+        applyMediaState(); attachPreview();
+        toast(state.mediaNotice || 'Kamera und Mikrofon an – noch nicht live.');
       }
       catch(err){ toast(err.message); els.lobbyMessage.textContent = err.message; }
     };
