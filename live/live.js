@@ -37,7 +37,7 @@
     room: null, me: null, rooms: [], localStream: null, screenStream: null,
     facingMode: 'user', micOn: true, cameraOn: true, pollTimer: null, heartbeatTimer: null,
     afterSignal: 0, afterMessage: 0, peers: new Map(), iceServers: [{urls:'stun:stun.l.google.com:19302'}],
-    guestRequested: false, hostFollow: null, layout: 'host-right', tileOrder: [], arrangeMode: false, arrangePick: null, guestCheckAt: 0, mediaPromise: null, mediaRestarting: false, videoWatchdog: null, micAvailable: false, cameraAvailable: false, mediaNotice: '', likeQueue: 0, likeTimer: null, selectedFrom: null, busy: false, catalogSig:'', gameSig:'', battleSig:'', battleRooms:[], battleRoomsAt:0,
+    guestRequested: false, hostFollow: null, layout: 'host-right', tileOrder: [], arrangeMode: false, arrangePick: null, guestCheckAt: 0, mediaPromise: null, mediaRestarting: false, videoWatchdog: null, micAvailable: false, cameraAvailable: false, mediaNotice: '', likeQueue: 0, likeTimer: null, selectedFrom: null, kniffelKept:[false,false,false,false,false], busy: false, catalogSig:'', gameSig:'', battleSig:'', battleRooms:[], battleRoomsAt:0,
     leaving:false, rejoining:false, giftSending:false, chatSending:false, gameBusy:'', likeErrorAt:0, leaveArmAt:0, roomsLoading:false,
     roomGen:0, mediaGen:0, followBusy:false, guestBusy:false, decideBusy:new Set(), flipBusy:false,
     screenBusy:false, shareBusy:false, battleBusy:false, giftPending:{}, likeSince:0, leavePromise:null,
@@ -98,8 +98,10 @@
     ],
     onChange: (id, f) => {
       toast(id === 'none' ? 'Gesichtsfilter aus.'
-        : 'Gesichtsfilter: ' + f.name + (state.room && !isPublisher()
-          ? ' – sichtbar, sobald deine Kamera im Live ist.' : ''));
+        : 'Gesichtsfilter: ' + f.name + (!state.localStream?.active
+          ? ' – folgt automatisch deinem Gesicht, sobald die Kamera an ist.'
+          : state.room && !isPublisher()
+            ? ' – sichtbar, sobald deine Kamera im Live ist.' : ''));
       syncFaceComposite();
     }
   }) : null;
@@ -111,6 +113,7 @@
     els.toast.textContent = text; els.toast.classList.add('show');
     clearTimeout(toast.t); toast.t = setTimeout(()=>els.toast.classList.remove('show'),3200);
   }
+  function exitFs(){ try{ const r=(document.exitFullscreen||document.webkitExitFullscreen)?.call(document); r?.catch?.(()=>{}); }catch(e){} }
   function setBusy(btn,on){
     if(!btn) return;
     btn.disabled = !!on;
@@ -391,6 +394,7 @@
   async function fullMediaRestart(){
     if(state.mediaRestarting) return state.localStream;
     state.mediaRestarting = true;
+    const gen0 = state.mediaGen;
     const keepMicOn = state.micOn, keepCameraOn = state.cameraOn;
     try{
       // Alle alten Tracks (auch Bildschirm) stoppen und Geraete freigeben
@@ -401,7 +405,9 @@
       state.localStream = null;
       attachPreview(); updateMediaInfo(); applyMediaState(); renderTiles();
       await delay(450);
+      if(gen0 !== state.mediaGen) throw new Error('Live wurde verlassen. Kamera und Mikrofon sind aus.');
       const stream = await startSeparateMedia();
+      if(gen0 !== state.mediaGen){ stream.getTracks().forEach(t=>{try{t.stop();}catch(e){}}); if(state.localStream===stream) state.localStream=null; throw new Error('Live wurde verlassen. Kamera und Mikrofon sind aus.'); }
       state.micOn = keepMicOn && state.micAvailable;
       state.cameraOn = keepCameraOn && state.cameraAvailable;
       await replaceAudioTrack(liveTrack('audio'));
@@ -413,14 +419,15 @@
   async function restartKind(kind){
     if(state.mediaRestarting) return state.localStream;
     state.mediaRestarting = true;
+    const gen0 = state.mediaGen; // vor der Wartezeit: Live-Ende waehrenddessen darf keine Kamera mehr starten
     try{
       if(!state.localStream) state.localStream = new MediaStream();
       stopTracks(kind);               // alte/tote Tracks dieser Art stoppen
       attachPreview(); updateMediaInfo(); applyMediaState(); renderTiles();
       await delay(400);                // Android Zeit zum Freigeben geben
-      const gen = state.mediaGen;
+      if(gen0 !== state.mediaGen) throw new Error('Live wurde verlassen. Kamera und Mikrofon sind aus.');
       const track = kind === 'audio' ? await tryAudioTrack() : await tryVideoTrack();
-      if(gen !== state.mediaGen){ try{track?.stop();}catch(e){} throw new Error('Live wurde verlassen. Kamera und Mikrofon sind aus.'); }
+      if(gen0 !== state.mediaGen){ try{track?.stop();}catch(e){} throw new Error('Live wurde verlassen. Kamera und Mikrofon sind aus.'); }
       if(!track) throw new Error(kind === 'audio' ? 'Mikrofon nicht gefunden.' : 'Kamera nicht gefunden.');
       state.localStream.addTrack(track);
       if(kind === 'audio'){ state.micOn = true; await replaceAudioTrack(track); }
@@ -665,7 +672,8 @@
     detachLocalVideos();
     state.localStream?.getTracks().forEach(t=>{ t.onended=null; t.onmute=null; t.onunmute=null; try{t.stop();}catch(e){} });
     state.screenStream?.getTracks().forEach(t=>t.stop());
-    state.localStream = null; state.screenStream = null; state.micAvailable = false; state.cameraAvailable = false; state.mediaNotice = ''; attachPreview(); updateMediaInfo(); applyMediaState();
+    state.localStream = null; state.screenStream = null; state.micAvailable = false; state.cameraAvailable = false; state.mediaNotice = ''; state.micOn = true; state.cameraOn = true; // naechster Start frisch mit Kamera+Mikro an
+    attachPreview(); updateMediaInfo(); applyMediaState();
   }
 
   async function loadRooms(){
@@ -706,14 +714,27 @@
       </article>`).join('');
     $$('[data-join]',els.roomList).forEach(b=>b.onclick=()=>joinRoom(b.dataset.join));
   }
+  function uniquePeople(list){
+    const seen = new Set();
+    return list.filter(p=>{ const id = String(p?.user_id ?? ''); if(!id || seen.has(id)) return false; seen.add(id); return true; });
+  }
   function publishers(room = state.room){
-    return (room?.participants || []).filter(p=>p.publishing && ['host','guest'].includes(p.role)).slice(0,MAX_PEOPLE);
+    // Host zuerst, damit er bei >20 Zeilen nie aus dem Raster faellt;
+    // doppelte Teilnehmer-Zeilen zaehlen nur einmal (ehrlich).
+    return uniquePeople((room?.participants || []).filter(p=>p.publishing && ['host','guest'].includes(p.role)))
+      .sort((a,b)=>(a.role==='host'?0:1)-(b.role==='host'?0:1)).slice(0,MAX_PEOPLE);
   }
   function players(room = state.room){
-    return (room?.participants || []).filter(p=>['host','guest'].includes(p.role)).slice(0,MAX_PEOPLE);
+    return uniquePeople((room?.participants || []).filter(p=>['host','guest'].includes(p.role)))
+      .sort((a,b)=>(a.role==='host'?0:1)-(b.role==='host'?0:1)).slice(0,MAX_PEOPLE);
+  }
+  function guestSlotsUsed(room = state.room){
+    // Belegt ist ein Platz ab Freigabe (role=guest), auch wenn die
+    // Kamera der Person noch startet (publishing=false).
+    return uniquePeople((room?.participants || []).filter(p=>p.role==='guest')).length;
   }
   function viewers(room = state.room){
-    return (room?.participants || []).filter(p=>p.role === 'viewer');
+    return uniquePeople((room?.participants || []).filter(p=>p.role === 'viewer'));
   }
   function viewerCountOf(room = state.room){
     // Ehrlich zaehlen: Zuschauer sind nur role='viewer' (Host/Gaeste
@@ -751,6 +772,8 @@
     try{
       if(state.leavePromise) await state.leavePromise;
       await enableMedia();
+      state.cameraOn = state.cameraAvailable; state.micOn = state.micAvailable;
+      applyMediaState(); attachPreview();
       els.lobbyMessage.textContent = 'Live wird geöffnet …';
       await api('/moderation/check-text',{method:'POST',body:{text:els.title.value.trim()||'Flivanto Live',context:'live-title'}});
       const data = await api('/live/start',{method:'POST',body:{title:els.title.value.trim() || 'Flivanto Live',force_new:!!ownLiveRunning}});
@@ -843,7 +866,7 @@
     // aus, Peers zu, zurueck in die Lobby. Kein Haengen bei schlechtem Netz.
     setImmersive(false); setArrangeMode(false); showReconnect(false); state.pollFails = 0;
     clearTimeout(state.hintTimer);
-    if(document.fullscreenElement) document.exitFullscreen?.().catch(()=>{});
+    if(document.fullscreenElement || document.webkitFullscreenElement) exitFs();
     stopPolling(); closeAllPeers(); stopMedia();
     clearTimeout(state.likeTimer); state.likeQueue = 0; state.likeSince = 0;
     if(els.giftDialog.open) els.giftDialog.close();
@@ -974,6 +997,10 @@
     }finally{ state.polling = false; }
   }
   function updateRoom(room){
+    if(room?.status === 'ended' && state.room && !state.leaving){
+      toast('Dieses Live ist beendet. Kamera und Mikrofon sind aus.');
+      leaveRoom(false,true); return;
+    }
     const beforePublishing = isPublisher();
     state.room = room;
     const foundMe = (room.participants || []).find(p=>p.is_me);
@@ -1011,7 +1038,7 @@
     els.guestBtn.querySelector('span').textContent = state.guestRequested ? 'Anfrage läuft · abbrechen' : 'Gast werden';
     if(els.guestRequestBtn){
       els.guestRequestBtn.hidden = isHost() || state.me?.role === 'guest';
-      const guestsFull = publishers(room).filter(x=>x.role === 'guest').length >= MAX_PEOPLE - 1;
+      const guestsFull = guestSlotsUsed(room) >= MAX_PEOPLE - 1;
       els.guestRequestBtn.disabled = guestsFull && !state.guestRequested;
       els.guestRequestBtn.textContent = state.guestRequested
         ? '⏳ Anfrage läuft · Warten abbrechen'
@@ -1376,7 +1403,7 @@
       }
       if(state.room?.id !== roomId) return;
       const hadMedia = !!state.localStream?.active;
-      try{ await enableMedia(); }
+      try{ await enableMedia(); state.cameraOn = state.cameraAvailable; state.micOn = state.micAvailable; applyMediaState(); }
       catch(e){
         if(!hadMedia) stopMedia();
         api('/live/heartbeat',{method:'POST',body:{room_id:roomId,publishing:false}}).catch(()=>{});
@@ -1414,7 +1441,7 @@
       approved = true;
       if(state.room?.id !== roomId) return;
       const hadMedia = !!state.localStream?.active;
-      try{ await enableMedia(); }catch(e){ if(!hadMedia) stopMedia(); throw e; }
+      try{ await enableMedia(); state.cameraOn = state.cameraAvailable; state.micOn = state.micAvailable; applyMediaState(); }catch(e){ if(!hadMedia) stopMedia(); throw e; }
       if(state.room?.id !== roomId){ if(!state.room || !isPublisher()) stopMedia(); return; }
       state.guestRequested = false; closeAllPeers(); updateRoom(data.room);
       toast(state.mediaNotice || 'Der Host hat dich als Gast angenommen.');
@@ -1444,7 +1471,7 @@
   }
   async function decideGuest(userId,approve,kind = ''){
     if(!state.room || state.decideBusy.has(userId)) return;
-    if(approve && publishers().filter(x=>x.role === 'guest').length >= MAX_PEOPLE - 1){
+    if(approve && guestSlotsUsed() >= MAX_PEOPLE - 1){
       toast('Alle 19 Gästeplätze sind belegt. Erst einen Gast entfernen, dann annehmen.');
       return;
     }
@@ -1539,6 +1566,8 @@
   }
   function renderGifts(){
     renderGiftStrip();
+    const allBtn = $('#allGiftsBtn'); if(allBtn) allBtn.textContent = 'Alle ' + gifts.length + ' Geschenke';
+    const heading = $('#giftDialogHeading'); if(heading) heading.textContent = 'Geschenk senden · ' + gifts.length;
     els.giftGrid.innerHTML = gifts.map(([name,icon,coins])=>giftCardHtml(name,icon,coins,'gift')).join('');
     $$('[data-gift]',els.giftGrid).forEach(b=>b.onclick=()=>onGiftTap(b.dataset.gift));
   }
@@ -2226,7 +2255,7 @@
     try{
       const data = await api('/live/game/' + action,{method:'POST',body:{room_id:roomId,...extra}});
       if(state.room?.id !== roomId) return data;
-      if(data.game){ state.room.game = data.game; state.gameSig = ''; renderGame(); state.playersSig = ''; renderPlayers(); }
+      if(data.game){ state.room.game = data.game; if(data.game.type==='kniffel' && data.game.rolls_left===3) state.kniffelKept=[false,false,false,false,false]; state.gameSig = ''; renderGame(); state.playersSig = ''; renderPlayers(); }
       pollRoom(); return data;
     }catch(e){ toast(e.message); }
     finally{
@@ -2278,7 +2307,7 @@
   function renderGame(){
     renderCatalog();
     const game = state.room?.game;
-    const sig = JSON.stringify(game || null) + '|' + isHost() + '|' + state.me?.user_id + '|' + state.selectedFrom;
+    const sig = JSON.stringify(game || null) + '|' + isHost() + '|' + state.me?.user_id + '|' + state.selectedFrom + '|' + state.kniffelKept.join('');
     if(sig === state.gameSig && els.activeGame.innerHTML) { renderCatalog(); return; }
     state.gameSig = sig;
     els.gameStatus.textContent = game ? `${game.title || 'Spiel'} · ${game.status === 'lobby' ? 'Lobby' : game.status === 'active' ? 'läuft' : 'beendet'}` : 'Kein Spiel';
@@ -2354,7 +2383,11 @@
       if(game.dice) body += `<p>🎲 Gewürfelt: ${game.dice}</p>`;
     }
     if(game.type === 'kniffel'){
-      body += `<p>🎲 ${(game.dice || []).join(' · ')} · Würfe übrig: ${game.rolls_left ?? 3}</p>`;
+      const rolled = (game.rolls_left ?? 3) < 3;
+      body += `<p>🎲 Würfe übrig: ${game.rolls_left ?? 3}${rolled ? ' · Würfel antippen zum Behalten' : ''}</p>`
+        + '<div class="answer-grid">' + (game.dice || []).map((d,i)=>
+          `<button type="button" data-kniffel-keep="${i}" aria-pressed="${!!state.kniffelKept[i]}"${state.kniffelKept[i] ? ' style="outline:2px solid var(--blue)"' : ''}>🎲 ${d}${state.kniffelKept[i] ? ' ✓ behalten' : ''}</button>`).join('') + '</div>'
+        + `<div class="game-actions"><button type="button" data-game-action="roll" data-extra='${esc(JSON.stringify({kept:state.kniffelKept}))}'>🎲 Würfeln</button></div>`;
       const cats = ['Einer','Zweier','Dreier','Vierer','Fünfer','Sechser','Dreierpasch','Viererpasch','Full House','Kleine Straße','Große Straße','Kniffel','Chance'];
       const mine = game.scorecards?.[state.me?.user_id] || {};
       body += '<div class="answer-grid">' + cats.filter(c=>mine[c] === undefined).map(c=>
@@ -2408,7 +2441,7 @@
         snake:[['⬆','move',{direction:'up'}],['⬇','move',{direction:'down'}],['⬅','move',{direction:'left'}],['➡','move',{direction:'right'}]],
         labyrinth:[['⬆','move',{direction:'up'}],['⬇','move',{direction:'down'}],['⬅','move',{direction:'left'}],['➡','move',{direction:'right'}]],
         blocks:[['◀ Bewegen','move',{dx:-1}],['▶ Bewegen','move',{dx:1}],['🔄 Drehen','rotate'],['⬇ Fallen lassen','drop']],
-        fishing:[['🎣 Auswerfen','cast'],['🐟 Einholen','reel']],billiard:[['🎱 Links stoßen','play',{angle:-18,power:55}],['🎱 Gerade stoßen','play',{angle:0,power:55}],['🎱 Rechts stoßen','play',{angle:18,power:55}]],kniffel:[['🎲 Würfeln','roll']],
+        fishing:[['🎣 Auswerfen','cast'],['🐟 Einholen','reel']],billiard:[['🎱 Links stoßen','play',{angle:-18,power:55}],['🎱 Gerade stoßen','play',{angle:0,power:55}],['🎱 Rechts stoßen','play',{angle:18,power:55}]],
         maumau:[['Karte ziehen','draw']],stack:[['Karte ziehen','draw']],domino:[['Stein ziehen','draw']]
       };
       (map[game.type] || []).forEach(([label,action,extra])=>actions.push(gameButton(label,action,extra || {})));
@@ -2453,6 +2486,10 @@
     $$('[data-game-action]',els.activeGame).forEach(b=>b.onclick=()=>{
       let extra = {}; try{ extra = JSON.parse(b.dataset.extra || '{}'); }catch(e){}
       gameAction(b.dataset.gameAction,extra);
+    });
+    $$('[data-kniffel-keep]',els.activeGame).forEach(b=>b.onclick=()=>{
+      const i = Number(b.dataset.kniffelKeep);
+      state.kniffelKept[i] = !state.kniffelKept[i]; state.gameSig = ''; renderGame();
     });
     $$('[data-board]',els.activeGame).forEach(b=>b.onclick=()=>{
       const cell = Number(b.dataset.board);
@@ -2693,21 +2730,32 @@
     els.guestBtn.onclick = becomeGuest;
     if(els.guestRequestBtn) els.guestRequestBtn.onclick = becomeGuest;
     if(els.fullscreenBtn){
-      const fsOk = !!document.fullscreenEnabled
-        && !!(document.documentElement.requestFullscreen || els.roomView.webkitRequestFullscreen);
+      const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement || null;
+      const fsOk = !!(els.roomView.requestFullscreen || els.roomView.webkitRequestFullscreen)
+        && document.fullscreenEnabled !== false;
       els.fullscreenBtn.hidden = !fsOk;
+      // Toast + Geschenk-Dialog liegen sonst ausserhalb des Vollbild-
+      // Elements und waeren im Vollbild unsichtbar; Chat-Overlay ist
+      // schon in der Buehne. Beim Verlassen zurueck in die App (Lobby-
+      // Toasts brauchen sie ausserhalb des versteckten Raums).
+      const syncFs = () => {
+        const on = !!fsEl();
+        els.fullscreenBtn.setAttribute('aria-pressed',String(on));
+        els.fullscreenBtn.textContent = on ? '🗗' : '⛶';
+        const host = on ? els.roomView : app;
+        if(host && els.toast.parentElement !== host) host.appendChild(els.toast);
+        if(host && els.giftDialog.parentElement !== host && !els.giftDialog.open) host.appendChild(els.giftDialog);
+      };
       if(fsOk){
         els.fullscreenBtn.onclick = async () => {
           try{
-            if(document.fullscreenElement) await document.exitFullscreen();
+            if(fsEl()) exitFs();
             else if(els.roomView.requestFullscreen) await els.roomView.requestFullscreen();
             else els.roomView.webkitRequestFullscreen();
           }catch(e){ toast('Vollbild geht hier nicht. Das Live füllt schon den ganzen Bildschirm.'); }
         };
-        document.addEventListener('fullscreenchange',()=>{
-          els.fullscreenBtn.setAttribute('aria-pressed',String(!!document.fullscreenElement));
-          els.fullscreenBtn.textContent = document.fullscreenElement ? '🗗' : '⛶';
-        });
+        document.addEventListener('fullscreenchange',syncFs);
+        document.addEventListener('webkitfullscreenchange',syncFs);
       }
     }
     $('#gamesBtn').onclick = () => goFeature('games');
@@ -2873,7 +2921,7 @@
     // Beenden/Verlassen laeuft weiter ueber leaveRoom.
     window.addEventListener('pagehide',()=>{
       setImmersive(false);
-      if(document.fullscreenElement) document.exitFullscreen?.().catch(()=>{});
+      if(document.fullscreenElement || document.webkitFullscreenElement) exitFs();
       stopPolling(); closeAllPeers(); stopMedia();
     });
     window.addEventListener('pageshow',e=>{

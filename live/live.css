@@ -724,3 +724,10 @@ body.rear-camera .video-tile.local .tile-bg{transform:scale(1.18)}
 .interactive-host-form{margin-top:6px}
 .interactive-host-form summary{cursor:pointer;font-weight:900;color:var(--muted);padding:6px 0}
 .interactive-host-form form{display:grid;gap:9px;margin-top:8px}
+
+/* Snapshot 45 (KI2): echtes Vollbild = Raum fuellt den Schirm, Chat-
+   Overlay + Steuerung bleiben darueber sichtbar (Toast/Dialog zieht
+   live.js ins Vollbild-Element um). */
+#roomView:fullscreen,#roomView:-webkit-full-screen{width:100%;height:100%;background:#000}
+#roomView:fullscreen .stage,#roomView:-webkit-full-screen .stage{inset:0}
+@media (min-width:900px){#roomView:fullscreen .stage,#roomView:-webkit-full-screen .stage{left:50%;right:auto;width:min(100vw,calc(100dvh * 9 / 16));transform:translateX(-50%)}}
