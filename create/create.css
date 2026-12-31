@@ -317,3 +317,6 @@ body::before{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
    unveraendert. */
 .ytRow input[type=url]{min-height:44px}
 .ytBtn{min-height:44px}
+/* Snapshot 81 (3545, KI5): Merklisten-Kopf als Fokus-Ziel
+   nach Entfernen (statt Link-Feld/Tastatur-Popup). */
+#ytSavedHead:focus-visible{outline:3px solid #fff;outline-offset:2px;border-radius:8px}
