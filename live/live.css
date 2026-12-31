@@ -568,3 +568,13 @@ body.in-room .control.is-busy{outline:2px solid var(--blue);outline-offset:1px}
 .follow-btn.is-busy{opacity:.65}
 .gift-card.is-busy,.game-card.is-busy,.tool-item.is-busy{outline:2px solid var(--blue);outline-offset:-2px}
 @media(prefers-reduced-motion:reduce){button[aria-busy="true"]{animation:none}}
+
+/* Snapshot 27 (KI3): Symbol-Spalte auf breiten Bildschirmen an der
+   zentrierten 9:16-Buehne statt am Fensterrand; Spielbrett-Knoepfe
+   (Schach/Sudoku/Schiffe) laufen nicht aus ihren Zellen. Kleine runde
+   Symbole und Vollbild bleiben unveraendert. */
+.board button{min-width:0;padding:0;overflow:hidden}
+@media(min-width:900px){
+  body.in-room .control-dock{right:calc((100vw - min(100vw,calc(100dvh * 9 / 16))) / 2 + 8px + var(--sar))}
+  body.in-room .tools-menu{max-width:min(300px,calc(100vw - 66px))}
+}
