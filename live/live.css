@@ -1393,3 +1393,15 @@ body.in-room .panel{overscroll-behavior:contain}
 .lobby-face-filters .ff-status,.face-filter-menu .ff-status,
 .lobby-face-filters .ff-sliders,.face-filter-menu .ff-sliders,
 .lobby-face-filters .ff-manual,.face-filter-menu .ff-manual{display:none!important}
+
+/* Snapshot 87 (KI2, 4111-4113): Safe-Punkt sichtbar pulsierend (nur
+   Symbol/Schild, kein Text auf dem Brett), gestapelte Menschen auf
+   Safe/Start bleiben im Feld, Riss mit leichtem Brett-Wackeln. */
+.ludo-cell.is-safe85{animation:safePulse87 1.8s ease-in-out infinite}
+@keyframes safePulse87{50%{box-shadow:0 0 0 3px #2ee66b,0 0 20px #2ee66b}}
+.ludo-token.just-captured{z-index:7}
+.ludo-board:has(.screen-crack85){animation:crackShake87 .45s ease-in-out}
+@keyframes crackShake87{20%{translate:2px -1px}45%{translate:-2px 1px}70%{translate:1px 1px}}
+@media (prefers-reduced-motion:reduce){
+  .ludo-cell.is-safe85,.ludo-board:has(.screen-crack85){animation:none!important}
+}
