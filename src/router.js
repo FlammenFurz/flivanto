@@ -1,7 +1,7 @@
 // Router: neue Konto-API + übernommene Live/Freunde/Posteingang/Dating-Routen.
 import { handleRequest as handleNew } from './app.js';
 import { onRequest as handleLegacy } from './legacy.js';
-const LEGACY_EXACT=new Set(['live','friends','inbox','messages','messages/read','follow','follow-requests','search','block','unmatch','report','nearby','profiles','feed','comments','like','location','location-info','me/stats','me/videos','me/activity','me/activity/read','me/blocks','me/blocks/unblock','me/visibility','me/bubble-design','me/message-bubble-design','me/subscriptions','me/subscriptions/cancel','gifts/received','dating/preferences']);
+const LEGACY_EXACT=new Set(['live','friends','inbox','messages','messages/read','follow','follow-requests','search','block','unmatch','report','nearby','profiles','feed','comments','like','location','location-info','me/profile','me/stats','me/videos','me/activity','me/activity/read','me/blocks','me/blocks/unblock','me/visibility','me/bubble-design','me/message-bubble-design','me/subscriptions','me/subscriptions/cancel','gifts/received','dating/preferences']);
 const LEGACY_PREFIX=['live/','dating/','videos/','shop/','studio','auth/social/'];
 let compatReady=false;
 async function addColumn(env,table,name,def){
@@ -21,7 +21,8 @@ async function ensureCompat(env){
    `CREATE INDEX IF NOT EXISTS idx_admin_audit_id ON admin_audit(id DESC)`];
   for(const s of stmts) await env.DB.prepare(s).run();
   for(const [t,n,d] of [
-    ['users','is_main_admin','INTEGER NOT NULL DEFAULT 0'],['users','show_city','INTEGER NOT NULL DEFAULT 0'],
+    ['users','is_main_admin','INTEGER NOT NULL DEFAULT 0'],
+    ['users','is_admin','INTEGER NOT NULL DEFAULT 0'],['users','role',"TEXT NOT NULL DEFAULT 'user'"],['users','show_city','INTEGER NOT NULL DEFAULT 0'],
     ['users','show_distance','INTEGER NOT NULL DEFAULT 0'],['users','visibility',"TEXT NOT NULL DEFAULT 'public'"],
     ['users','ban_reason','TEXT'],['users','updated_at',"TEXT NOT NULL DEFAULT (datetime('now'))"],
     ['sessions','user_agent',"TEXT NOT NULL DEFAULT ''"],['sessions','last_seen_at','TEXT'],
