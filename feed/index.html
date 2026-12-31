@@ -18,6 +18,11 @@ h1 .grad{background:linear-gradient(90deg,#ff2e88,#7b2bff,#22c8ff);-webkit-backg
 .card .btn{display:inline-block;padding:11px 18px;border-radius:999px;font-weight:800;font-size:15px;background:linear-gradient(90deg,#ff2e88,#7b2bff,#2255ff);color:#fff}
 .live{background:linear-gradient(120deg,#2b0640,#12082e 60%);box-shadow:0 0 24px #ff2e8844}
 .live .badge{position:absolute;top:14px;right:14px;background:#ff0033;padding:5px 12px;border-radius:999px;font-weight:900;font-size:13px}
+.badge[hidden]{display:none}
+.badge.neutral{background:#ffffff26;color:#e6e1ff;font-weight:700}
+.meta{display:block;margin:-6px 0 14px;color:#9fd8ff;font-size:13.5px;min-height:18px}
+.meta[hidden]{display:none}
+.statusline{color:#b9b3d9;font-size:13px;margin:2px 0 14px;min-height:18px}
 .yt{background:linear-gradient(120deg,#33060f,#12082e 65%);box-shadow:0 0 24px #ff003344}
 .yt .btn{background:#d60000}
 .yt:focus-visible{outline:3px solid #fff;outline-offset:2px}
@@ -31,25 +36,26 @@ h1 .grad{background:linear-gradient(90deg,#ff2e88,#7b2bff,#22c8ff);-webkit-backg
      der Shell), 4 Karten = Live/YT/Chat/Profil wie in der unteren Leiste.
      Keine Videos/Upload-Karte. -->
 <main>
-<p class="hello">Schön, dass du da bist 👋</p>
+<p class="hello" id="hello">Schön, dass du da bist 👋</p>
 <h1>Was möchtest du <span class="grad">heute</span> erleben?</h1>
 <p class="sub">Tippe auf einen Bereich – oder unten in der Leiste.</p>
-<button type="button" class="card live" id="cLive"><span class="badge" aria-hidden="true">● LIVE</span>
+<p class="statusline" id="homeStatus" role="status" aria-live="polite">Echter Stand wird geladen …</p>
+<button type="button" class="card live" id="cLive"><span class="badge" id="liveBadge" hidden></span>
  <span class="ico" aria-hidden="true">🎥</span><span class="h">Live</span>
- <span class="p">Live gehen oder echte Lives ansehen – mit Spielen und Videochat.</span>
+ <span class="p">Live gehen oder echte Lives ansehen – mit Spielen und Videochat.</span><span class="meta" id="liveMeta" hidden></span>
  <span class="btn">Jetzt live gehen →</span></button>
 <button type="button" class="card yt" id="cYt" aria-label="YouTube in Flivanto öffnen: suchen, Link einfügen und Videos merken">
  <span class="ico" aria-hidden="true"><svg class="ytmark" viewBox="0 0 28 20" focusable="false"><rect width="28" height="20" rx="5" fill="#f00"/><path d="M11 5.5v9l8-4.5z" fill="#fff"/></svg></span>
  <span class="h">YouTube</span>
- <span class="p">Suchen, Link einfügen und Videos merken – direkt in Flivanto, ohne App-Wechsel.</span>
+ <span class="p">Suchen, Link einfügen und Videos merken – direkt in Flivanto, ohne App-Wechsel.</span><span class="meta" id="ytMeta" hidden></span>
  <span class="btn">▶ In Flivanto ansehen →</span></button>
 <button type="button" class="card chat" id="cChat">
  <span class="ico" aria-hidden="true">💬</span><span class="h">Chaträume</span>
- <span class="p">Sprich mit anderen in Räumen – offen und in Echtzeit.</span>
+ <span class="p">Sprich mit anderen in Räumen – offen und in Echtzeit.</span><span class="meta" id="chatMeta" hidden></span>
  <span class="btn">Räume entdecken →</span></button>
 <button type="button" class="card profil" id="cProfil">
  <span class="ico" aria-hidden="true">👤</span><span class="h">Profil</span>
- <span class="p">Dein Profil, Freunde und Posteingang an einem Ort.</span>
+ <span class="p">Dein Profil, Freunde und Posteingang an einem Ort.</span><span class="meta" id="profilMeta" hidden></span>
  <span class="btn">Zum Profil →</span></button>
 </main>
 <script>
@@ -58,4 +64,46 @@ document.getElementById('cLive').onclick=()=>go('flivanto:open-live','../live/in
 document.getElementById('cYt').onclick=()=>go('flivanto:open-youtube','../create/index.html#youtube');
 document.getElementById('cChat').onclick=()=>go('flivanto:open-chat','../chat/index.html');
 document.getElementById('cProfil').onclick=()=>go('flivanto:open-profile','../profile/index.html?view=profile');
+// Snapshot 36 (KI1): Home zeigt nur echten Stand aus der API –
+// keine Fake-Zahlen, kein LIVE-Badge ohne echtes Live. Karten gehen
+// sofort, der Stand laedt daneben (max. 6s je Anfrage, parallel).
+const $=id=>document.getElementById(id);
+async function getJson(path){
+ const c=new AbortController(),t=setTimeout(()=>c.abort(),6000);
+ try{const r=await fetch(path,{credentials:'same-origin',cache:'no-store',
+   headers:{'x-flivanto-csrf':'1'},signal:c.signal});
+  let d={};try{d=await r.json()}catch(e){}
+  if(!r.ok||d.ok===false)throw new Error(d.error||('Fehler '+r.status));
+  return d}catch(e){throw e}finally{clearTimeout(t)}}
+function meta(id,text){const el=$(id);if(!el)return;
+ if(text){el.textContent=text;el.hidden=false}else el.hidden=true}
+(async()=>{
+ let ok=0,fail=0;
+ const jobs=[
+  getJson('/api/me').then(d=>{
+   const u=d.user||{},name=(u.display_name||u.username||'').trim();
+   if(name)$('hello').textContent='Schön, dass du da bist, '+name+' 👋';
+   if(u.username)meta('profilMeta','@'+u.username);ok++;
+  }).catch(()=>{fail++}),
+  getJson('/api/live').then(d=>{
+   if(!Array.isArray(d.live))throw new Error('Live-Antwort unvollständig');
+   const b=$('liveBadge'),n=d.live.length;
+   b.hidden=false;b.classList.toggle('neutral',n===0);
+   b.textContent=n?('● '+n+' LIVE'):'Gerade kein Live';
+   meta('liveMeta',n?(n===1?'1 echtes Live läuft gerade':'Echte Lives laufen gerade')
+    :'Starte selbst ein Live oder schau gleich wieder rein');ok++;
+  }).catch(()=>{fail++;meta('liveMeta','Live-Stand gerade nicht ladbar')}),
+  getJson('/api/youtube/saved').then(d=>{
+   if(!Array.isArray(d.saved))throw new Error('YouTube-Antwort unvollständig');
+   meta('ytMeta',d.saved.length?d.saved.length+' Video(s) gemerkt':'Noch nichts gemerkt');ok++;
+  }).catch(()=>{fail++;meta('ytMeta','Gemerkt-Stand gerade nicht ladbar')}),
+  getJson('/api/chat-rooms').then(d=>{
+   if(!Array.isArray(d.rooms))throw new Error('Chat-Antwort unvollständig');
+   meta('chatMeta',d.rooms.length?d.rooms.length+' Raum/Räume offen':'Noch keine Räume – erstelle den ersten');ok++;
+  }).catch(()=>{fail++;meta('chatMeta','Chat-Stand gerade nicht ladbar')})];
+ await Promise.all(jobs);
+ $('homeStatus').textContent=fail
+  ?'Stand teilweise geladen – nicht alles ging gerade. Alle Bereiche bleiben nutzbar.'
+  :'Alles geladen – das ist der echte Stand gerade.';
+})();
 </script></body></html>
