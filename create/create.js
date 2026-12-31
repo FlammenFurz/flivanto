@@ -302,14 +302,21 @@ async function listDrafts(){show('draftsView');
    selbst starten stoppt (Shell-Meldung + openLive), Suche ohne
    YOUTUBE_API_KEY ehrlich (keine aktive Kategorie, keine Fake-
    Treffer, Link + ♥ Merken geht), rotes Play-Zeichen, kein
-   Video-Upload, keine Beispielvideos. */
+   Video-Upload, keine Beispielvideos.
+   Snapshot 57 (KI5, Aufgaben 1141-1150) geprueft/ergaenzt:
+   Wechsel in die Live-Lobby stoppt den Mini-Player nicht mehr
+   (erst Live anschauen/selbst starten stoppt, Meldung aus dem
+   Live-Bereich an die Shell); „Ansehen“ und Tipp auf ein
+   gemerktes Video spielen direkt ab statt nur bereitzuliegen;
+   Suche unterscheidet fehlenden und ungueltigen Schluessel
+   ehrlich und zeigt bei keinem Fehler eine aktive Kategorie. */
 const YT_CATS=[['🎵 Musik','Musik Hits'],['🔥 Hardtekk','Hardtekk Mix'],['🎮 Gaming','Gaming'],['🔴 Live','Live-Streams'],['😄 Comedy','Comedy'],['🎙 Podcasts','Podcasts'],['📰 Nachrichten','Nachrichten heute'],['🎬 Doku','Dokumentation']];
 let ytCurrent=null,ytShowAll=false,ytSearchSeq=0,ytLoadSeq=0,ytLoadPending=false,ytPlayingId=null,ytMiniActive=false,ytMiniPaused=false,ytAckTimer=null;
 // Snapshot 53 (KI6): ytCurrentChecked nur nach Server-Pruefung true.
 // Ein aus localStorage wiederhergestelltes Video ist ungeprueft und
 // wird vor dem Abspielen erneut geprueft (fail-closed, Moderation
 // kann sich geaendert haben) statt direkt in den Mini-Player zu gehen.
-let ytCurrentChecked=false,ytSearchOffUntil=0;
+let ytCurrentChecked=false,ytSearchOffUntil=0,ytSearchOffInvalid=false;
 // Snapshot 53 (KI6): keine YT-Anfrage haengt ewig (Knopf bliebe
 // deaktiviert, Merken-Busy fuer immer). 12 s, dann ehrlicher Fehler.
 async function ytFetch(url,opts){const c=new AbortController();
@@ -699,7 +706,9 @@ async function ytOpenSearch(q){const raw=String(q||'').trim().slice(0,4000);
  // Snapshot 53 (KI6): ohne YOUTUBE_API_KEY ehrlich und ohne
  // Server-Runde bei jedem Tipp – 10 Min. merken, dann neu pruefen
  // (Schluessel kann inzwischen gesetzt sein). Link/Merken geht.
- if(Date.now()<ytSearchOffUntil){ytNotice('YouTube-Suche in Flivanto ist noch nicht freigeschaltet (kein YouTube-Schlüssel). Link oben einfügen, ansehen und ♥ Merken geht schon.','info');
+ if(Date.now()<ytSearchOffUntil){ytNotice(ytSearchOffInvalid
+   ?'YouTube-Suche in Flivanto ist noch nicht freigeschaltet (Schlüssel wird geprüft). Link oben einfügen, ansehen und ♥ Merken geht schon.'
+   :'YouTube-Suche in Flivanto ist noch nicht freigeschaltet (kein YouTube-Schlüssel). Link oben einfügen, ansehen und ♥ Merken geht schon.','info');
   // Snapshot 56 (KI6): keine Kategorie als aktiv zeigen, wenn gar
   // keine Suche lief (ehrlich, keine vorgetaeuschten Treffer).
   $$('.ytPill').forEach(x=>x.classList.remove('active'));
@@ -713,14 +722,19 @@ async function ytOpenSearch(q){const raw=String(q||'').trim().slice(0,4000);
   if(seq!==ytSearchSeq)return;
   if(!r.ok){box.innerHTML='';
    const noKey=j.code==='youtube_key_missing'||j.code==='youtube_key_invalid';
-   if(noKey)ytSearchOffUntil=Date.now()+10*60*1000;
+   if(noKey){ytSearchOffUntil=Date.now()+10*60*1000;
+    ytSearchOffInvalid=j.code==='youtube_key_invalid'}
    ytNotice(noKey
-     ?'YouTube-Suche in Flivanto ist noch nicht freigeschaltet (kein YouTube-Schlüssel). Link oben einfügen, ansehen und ♥ Merken geht schon.'
+     ?(ytSearchOffInvalid
+       ?'YouTube-Suche in Flivanto ist noch nicht freigeschaltet (Schlüssel wird geprüft). Link oben einfügen, ansehen und ♥ Merken geht schon.'
+       :'YouTube-Suche in Flivanto ist noch nicht freigeschaltet (kein YouTube-Schlüssel). Link oben einfügen, ansehen und ♥ Merken geht schon.')
      :(j.error||'Suche gerade nicht möglich.'),r.status===403?'err':'info');
-   if(noKey){$$('.ytPill').forEach(x=>x.classList.remove('active'));
-    $('#ytLinkInput').focus()}
+   // Snapshot 57: bei keinem Fehler eine Kategorie als aktiv zeigen,
+   // wenn keine Treffer kamen (keine vorgetaeuschte Suche).
+   $$('.ytPill').forEach(x=>x.classList.remove('active'));
+   if(noKey)$('#ytLinkInput').focus()
    return}
-  ytSearchOffUntil=0;ytNotice('');ytRecentAdd(t);box.innerHTML='';
+  ytSearchOffUntil=0;ytSearchOffInvalid=false;ytNotice('');ytRecentAdd(t);box.innerHTML='';
   const seen=new Set(),results=(Array.isArray(j.results)?j.results:[])
    // Nur echte Treffer mit Titel zeigen - kein titelloser Platzhalter
    // als erfundenes 'YouTube-Video' (Snapshot 54, KI5).
@@ -753,12 +767,12 @@ function ytRenderSaved(){const list=ytSaved(),box=$('#ytSavedList');box.innerHTM
  const all=$('#ytAllBtn');all.hidden=list.length<=4;
  all.textContent=ytShowAll?'Weniger anzeigen ‹':'Alle ansehen ›';
  if(!list.length){box.innerHTML='<p class="hint ytEmpty">Noch keine gemerkten Videos. Link oben einfügen, ansehen und ♥ Merken tippen.</p>';ytSyncAllSaveBtns();return}
- (ytShowAll?list:list.slice(0,4)).forEach(it=>box.appendChild(ytCard(it,{saved:true})));
+ (ytShowAll?list:list.slice(0,4)).forEach(it=>box.appendChild(ytCard(it,{saved:true,play:true}))); // 57: Tipp spielt direkt
  ytSyncAllSaveBtns()}
 function ytWatchFromInput(){const p=ytParseLink($('#ytLinkInput').value);
  if(!p)return ytRejectLink($('#ytLinkInput').value);
- ytLoadChecked(p.id,'','',false,p.start).then(ok=>{
-  if(ok)toast('Video bereit – Tipp aufs rote Play-Zeichen zum Abspielen.')})}
+ ytLoadChecked(p.id,'','',true,p.start).then(ok=>{
+  if(ok)toast('Video läuft in Flivanto – Reiterwechsel geht, Live stoppt.')} )}
 function ytInit(){const cats=$('#ytCats');
  YT_CATS.forEach(([label,q])=>{const b=document.createElement('button');
   b.className='ytPill';b.textContent=label;b.dataset.q=q;
@@ -858,7 +872,10 @@ async function ytSyncSaved(retry){
  ytRenderSaved();ytSyncSaveBtn()}
 
 /* ---------- Verdrahtung ---------- */
-function openLive(){stopYoutube('live');stopCamera(true);document.dispatchEvent(new CustomEvent('flivanto:open-live'));
+function openLive(){/* Snapshot 57: nur in die Live-Lobby wechseln stoppt
+   YouTube nicht; erst Live anschauen/selbst starten meldet den Stopp
+   an die Shell. Standalone endet der lokale Embed durch den Wechsel. */
+ stopCamera(true);document.dispatchEvent(new CustomEvent('flivanto:open-live'));
  if(parent!==window)parent.postMessage('flivanto:open-live',location.origin);else location.href='../live/index.html'}
 $('#liveBigBtn').onclick=openLive;
 $('#newVideoBtn').onclick=startCamera;
@@ -911,7 +928,7 @@ $('#draftsBackBtn').onclick=()=>show('hubView');
 /* Untere Symbolleiste (Hats): Home/Live/YT/Chat/Profil, jedes ein
    eigener Button. Shell-Navigation integriert der Koordinator ueber
    die flivanto:open-*-Events; standalone geht es direkt weiter. */
-function openArea(name,path){if(name==='live')stopYoutube('live');stopCamera(true);
+function openArea(name,path){stopCamera(true); // 57: Bereichswechsel allein stoppt YT nicht
  const ev='flivanto:open-'+name;document.dispatchEvent(new CustomEvent(ev));
  if(parent!==window)parent.postMessage(ev,location.origin);else location.href=path}
 buildFilters();buildEffects();ytInit();
