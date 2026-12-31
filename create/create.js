@@ -25,9 +25,122 @@ const EFFECTS=[['none','Ohne',''],['hearts','💗 Herzen','💗'],['stars','⭐ 
 let state={effect:localStorage.getItem('flivantoEffect')||'none',filter:localStorage.getItem('flivantoFilter')||'original',stream:null,facing:'user',duration:60,speed:1,timer:0,
  recorder:null,chunks:[],blob:null,blobUrl:null,kind:null,draftId:null,fileName:'flivanto-video.webm',recStarted:0,recTimer:null,soundFile:null,timerIv:null,discardRec:false,afterSound:null,camGen:0,camStarting:false};
 function toast(m){const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(t._h);t._h=setTimeout(()=>t.hidden=true,3400)}
-function show(id){['hubView','cameraView','editView','draftsView'].forEach(v=>$('#'+v).hidden=v!==id);
- if(id!=='editView'){const ev=$('#editVideo');if(ev)ev.pause()}
- }
+let currentView='hubView';
+function rawShow(id){currentView=id;
+ ['hubView','cameraView','editView','draftsView'].forEach(v=>$('#'+v).hidden=v!==id);
+ if(id!=='editView'){const ev=$('#editVideo');if(ev)ev.pause()}}
+/* Snapshot 71 (2541-2550, KI5): Zurueck einmal = genau ein Schritt
+   zurueck, nicht App beenden. Erst am Anfang (YT-Start ohne
+   Unteransicht bzw. Home) geht Zurueck in den Shell-Verlauf und
+   kann dort die App beenden. Unteransichten (YT-Suchergebnisse/
+   Suche-Hinweis, gemerkte Videos „Alle“, Kamera, Bearbeiten,
+   Entwuerfe) bekommen je genau einen eigenen Verlaufseintrag
+   (pushState, gleiche Seite); Zurueck schliesst nur diese eine
+   Ebene: YT-Unteransicht -> YT-Start -> Shell-Verlauf.
+   Knoepfe, die eine Ebene schliessen (Weniger anzeigen, ✕,
+   ← Zurueck, Kamera stoppen), verbrauchen ihren Eintrag gleich
+   mit (history.back mit Unterdrueckung) - sonst waere der
+   naechste Zurueck-Druck ein toter Druck ohne sichtbare Aenderung.
+   Eine neue Suche ersetzt die Ergebnis-Ebene statt pro Suche
+   einen Eintrag zu stapeln. Abspielen ist KEINE Ebene: Zurueck
+   vom YT-Start stoppt den Mini-Player nicht (Reiterwechsel-Regel),
+   erst Live stoppt ihn. */
+let backReady=false,backStack=[],backIdx=0,applyingBack=false,
+ suppressPop=false,suppressHashUntil=0,ytResOpen=false,backInitialHash=null;
+const backDescEq=(a,b)=>!!a&&!!b&&a.view===b.view&&!!a.res===!!b.res&&!!a.all===!!b.all;
+function backUrl(d){return d.view==='cameraView'?'#camera'
+ :d.view==='draftsView'?'#drafts':d.view==='editView'?'#edit'
+ :(location.hash==='#youtube'||d.res||d.all)?'#youtube':location.pathname+location.search}
+function backPush(d){
+ if(!backReady||applyingBack)return;
+ const cur=backStack[backIdx];
+ if(backDescEq(cur,d)){cur.q=d.q||cur.q||'';
+  try{history.replaceState({flvBack:backIdx,flvDesc:cur},'')}catch(e){}return}
+ backStack=backStack.slice(0,backIdx+1);backStack.push(d);backIdx++;
+ try{history.pushState({flvBack:backIdx,flvDesc:d},'',backUrl(d))}catch(e){}}
+function backVisualKey(){const box=$('#ytResults'),n=$('#ytNotice');
+ return currentView+'|'+ytResOpen+'|'+(typeof ytShowAll!=='undefined'&&ytShowAll)
+  +'|'+(box?box.children.length:0)+'|'+(n?n.hidden:'')}
+function applyBackDesc(d){
+ if(!d)return;
+ if(d.view!==currentView){
+  if(currentView==='cameraView'){
+   const wasRec=state.recorder&&state.recorder.state==='recording';
+   stopCamera(true);if(wasRec)toast('Aufnahme verworfen.')}
+  if(d.view==='draftsView')listDrafts();
+  else{rawShow(d.view);
+   if(d.view==='cameraView'&&!state.stream)startCamera();
+   if(d.view==='hubView'&&(d.res||d.all))setTimeout(ytScroll,50)}}
+ if(!d.res&&ytResOpen){ytResOpen=false;ytSearchSeq++;
+  const btn=$('#ytSearchBtn');if(btn)btn.disabled=false;
+  const box=$('#ytResults');if(box)box.innerHTML='';
+  ytSyncPills(null);ytNotice('')}
+ else if(d.res)ytResOpen=true;
+ if(typeof ytShowAll!=='undefined'&&!!d.all!==ytShowAll){
+  ytShowAll=!!d.all;ytRenderSaved()}}
+function backConsumeTo(n){
+ const old=backIdx;backIdx=n;applyingBack=true;
+ try{applyBackDesc(backStack[n])}finally{applyingBack=false}
+ /* Eintrag nur verbrauchen, wenn er wirklich oben liegt - liegt
+    ein Shell-Overlay darueber, wuerde history.back() das Overlay
+    schliessen statt unsere Ebene (2549). */
+ try{if(history.state&&history.state.flvBack===old){
+  suppressPop=true;suppressHashUntil=Date.now()+400;history.back()}}catch(e){}}
+function backOne(fallback){
+ if(backReady&&backIdx>0){backConsumeTo(backIdx-1);return true}
+ if(fallback)fallback();return false}
+/* Ebene schliessen, die nicht (mehr) oben liegt: Eintraege im
+   Stapel ehrlich als geschlossen markieren, statt spaeter einen
+   toten Zurueck-Druck zu erzeugen. */
+function backMarkClosed(key){backStack.forEach(d=>{d[key]=false});
+ try{if(history.state&&history.state.flvDesc)
+  history.replaceState({flvBack:backIdx,flvDesc:backStack[backIdx]},'')}catch(e){}}
+function closeResLayer(){
+ if(!ytResOpen)return;ytResOpen=false;
+ const top=backStack[backIdx];
+ if(backReady&&backIdx>0&&top&&top.res&&!backStack[backIdx-1].res&&top.view===currentView)backConsumeTo(backIdx-1);
+ else{backMarkClosed('res');
+  const box=$('#ytResults');if(box)box.innerHTML='';ytSyncPills(null)}}
+function closeAllLayer(){
+ const top=backStack[backIdx];
+ if(backReady&&backIdx>0&&top&&top.all&&!backStack[backIdx-1].all&&top.view===currentView)backConsumeTo(backIdx-1);
+ else{backMarkClosed('all');ytShowAll=false;ytRenderSaved()}}
+addEventListener('popstate',e=>{
+ if(suppressPop){suppressPop=false;return}
+ if(!backReady)return;
+ const st=e.state;
+ /* Fremder Eintrag (Shell-Overlay/anderer Bereich): nicht unserer,
+    nichts anfassen - die Shell schliesst ihr Overlay selbst. */
+ if(!st||typeof st.flvBack!=='number'||!st.flvDesc)return;
+ const target=st.flvBack,old=backIdx,before=backVisualKey();
+ suppressHashUntil=Date.now()+400; // popstate regelt, hashchange danach nicht doppelt
+ backIdx=target;backStack[target]=st.flvDesc;
+ applyingBack=true;
+ try{applyBackDesc(st.flvDesc)}finally{applyingBack=false}
+ /* Toter Eintrag (Ebene war schon per Knopf geschlossen, Eintrag
+    lag unter einem Overlay): ein Druck geht gleich einen echten
+    Schritt weiter statt sichtbar nichts zu tun. Nur rueckwaerts. */
+ if(target<=old&&backVisualKey()===before){ // auch doppelte Basis (Anker-Eintrag) ueberspringen
+  suppressHashUntil=Date.now()+400;try{history.back()}catch(err){}}});
+function backInit(){
+ /* Basis = YT-Start/Hub ohne Unteransicht. Deep-Link #camera/
+    #drafts: Basis-URL ohne Anker, die Unteransicht bekommt
+    danach ihren eigenen Eintrag - Zurueck fuehrt erst zum
+    Hub/YT-Start, dann in den Shell-Verlauf (2548). Reload auf
+    einem Unteransicht-Eintrag: Inhalt ist weg, Eintrag wird
+    ehrlich zur Basis statt toter Druck. */
+ const h=location.hash.slice(1);backInitialHash=h; // applyHash braucht ihn noch, URL wird normalisiert
+ const base={view:'hubView',res:false,all:false,q:''};
+ backStack=[base];backIdx=0;backReady=true;
+ try{history.replaceState({flvBack:0,flvDesc:base},'',
+  (h==='camera'||h==='drafts'||h==='edit')
+   ?location.pathname+location.search:location.href)}catch(e){}}
+function show(id){
+ const prev=currentView;rawShow(id);
+ if(!backReady||applyingBack||id===prev)return;
+ if(backIdx>0&&backStack[backIdx]&&backStack[backIdx].view===prev
+  &&backStack[backIdx-1].view===id){backConsumeTo(backIdx-1);return}
+ backPush({view:id,res:ytResOpen,all:!!ytShowAll,q:''})}
 function filterCss(){return (FILTERS.find(f=>f[0]===state.filter)||FILTERS[0])[2]}
 function applyFilter(){const css=filterCss();['#camVideo','#editVideo','#editImg'].forEach(s=>{const e=$(s);if(e)e.style.filter=css});
  $$('.filter').forEach(b=>b.classList.toggle('active',b.dataset.f===state.filter))}
@@ -1294,9 +1407,9 @@ async function ytOpenSearch(q){const raw=String(q||'').trim().slice(0,4000);
  if(!asLink&&/(^|[\s/])((?:[A-Za-z0-9-]+\.)*(youtube\.com|youtube-nocookie\.com)|youtu\.be)\//i.test(raw)){ // 70 (2441/2444)
   ytSyncPills(null);
   // 68: alte Treffer nicht unter dem abgelehnten Link stehen lassen
-  ytSearchSeq++;$('#ytSearchBtn').disabled=false;$('#ytResults').innerHTML='';ytRejectLink(raw);
+  ytSearchSeq++;$('#ytSearchBtn').disabled=false;closeResLayer();$('#ytResults').innerHTML='';ytRejectLink(raw);
   return} // Snapshot 59: kein Fokus-Klau (Tastatur sprang auf)
- if(asLink){ytSyncPills(null);ytSearchSeq++;$('#ytSearchBtn').disabled=false;$('#ytLinkInput').value=ytCanonical(asLink.id,asLink.start);$('#ytResults').innerHTML='';
+ if(asLink){ytSyncPills(null);ytSearchSeq++;$('#ytSearchBtn').disabled=false;$('#ytLinkInput').value=ytCanonical(asLink.id,asLink.start);closeResLayer();$('#ytResults').innerHTML='';
   ytLoadChecked(asLink.id,'','',true,asLink.start,asLink.start>0); // 69
   ytScroll();return}
  // Snapshot 59 (1351): KEIN No-Key-Cache mehr. Der Server moderiert
@@ -1320,15 +1433,23 @@ async function ytOpenSearch(q){const raw=String(q||'').trim().slice(0,4000);
  // Suche - kein zweiter Server-Gang (doppelte Verwarnungs-Gefahr).
  const flightKey=t.toLowerCase().replace(/\s+/g,' ');
  if(ytSearchInFlight&&ytSearchInFlight.key===flightKey){
-  if(ytSearchInFlight.seq!==ytSearchSeq){
+   if(ytSearchInFlight.seq!==ytSearchSeq){
    ytSearchInFlight.seq=++ytSearchSeq;ytSyncPills(t);
-   btn.disabled=true;box.innerHTML='<p class="hint">Suche in Flivanto …</p>'}
+   btn.disabled=true;box.innerHTML='<p class="hint">Suche in Flivanto …</p>';
+   ytResOpen=true;backPush({view:'hubView',res:true,all:!!ytShowAll,q:t})} // 71: Ebene nach Zurueck-Schliessen wieder da
   return toast('Suche läuft schon in Flivanto …')}
  ytSyncPills(t);
  const flight={q:t,key:flightKey,seq:++ytSearchSeq};ytSearchInFlight=flight;
  const noticeGen=ytNotice.gen||0; // 61: neueren Hinweis nicht ueberschreiben/loeschen
  const noticeStale=()=>(ytNotice.gen||0)!==noticeGen&&!($('#ytNotice')&&$('#ytNotice').hidden);
  btn.disabled=true;box.innerHTML='<p class="hint">Suche in Flivanto …</p>';
+ // 71 (2541/2546): Suche = eine Unteransicht-Ebene (auch Lade-/
+ // Fehler-/Kein-Schluessel-Hinweis). Zurueck bricht sie ab und
+ // geht zum YT-Start; spaete Treffer oeffnen sie nicht neu
+ // (ytSearchSeq wird beim Schliessen erhoeht). Neue Suche
+ // ersetzt dieselbe Ebene statt zu stapeln (2547).
+ ytResOpen=true;
+ backPush({view:'hubView',res:true,all:!!ytShowAll,q:t});
  try{const r=await ytFetch('/api/youtube/search',{method:'POST',credentials:'same-origin',
    headers:{'content-type':'application/json','x-flivanto-csrf':'1'},
    body:JSON.stringify({q:t})});
@@ -1372,7 +1493,7 @@ async function ytOpenSearch(q){const raw=String(q||'').trim().slice(0,4000);
   const hb=document.createElement('b');
   hb.textContent='Ergebnisse für „'+t+'“'+(results.length?' ('+results.length+')':'');
   const clr=document.createElement('button');clr.textContent='✕ Schließen';
-  clr.onclick=()=>{box.innerHTML='';ytSyncPills(null)};
+  clr.onclick=()=>{closeResLayer();box.innerHTML='';ytSyncPills(null)}; // 71 (2547): Eintrag mit verbrauchen
   head.append(hb,clr);box.appendChild(head);
   if(!results.length){const p=document.createElement('p');
    p.className='hint';p.textContent=j.results.length?'Keine erlaubten Treffer in Flivanto. Anderen Begriff versuchen oder Link oben einfügen.':'Keine Treffer in Flivanto. Anderen Begriff versuchen oder Link oben einfügen.'; // 70 (2444)
@@ -1400,7 +1521,13 @@ function ytSyncAllSaveBtns(){$$('[data-yt-save]').forEach(b=>{
  b.textContent=s?'♥ Gemerkt':'♥ Merken';
  b.classList.toggle('saved',s);b.setAttribute('aria-pressed',String(s))})}
 function ytRenderSaved(){const list=ytSaved(),box=$('#ytSavedList');box.innerHTML='';
+ const wasAll=ytShowAll;
  if(list.length<=4)ytShowAll=false; // 59: sonst klappt die Liste spaeter ungefragt auf
+ // 71 (2542): faellt „Alle“ von selbst weg (<=4 gemerkt), darf
+ // kein toter Zurueck-Eintrag fuer die Ebene bleiben.
+ if(wasAll&&!ytShowAll&&backReady&&!applyingBack
+  &&backStack[backIdx]&&backStack[backIdx].all
+  &&currentView==='hubView')setTimeout(closeAllLayer,0);
  const cnt=$('#ytSavedCount');if(cnt)cnt.textContent=list.length?'('+list.length+')':'';
  const all=$('#ytAllBtn');all.hidden=list.length<=4;
  all.textContent=ytShowAll?'Weniger anzeigen ‹':'Alle ansehen ›';
@@ -1444,7 +1571,10 @@ function ytInit(){
    $('#ytLinkInput').value=t.trim();ytWatchFromInput()}
   catch(e){$('#ytLinkInput').focus();
    toast('Einfügen geht hier nicht automatisch – bitte ins Feld tippen und einfügen.')}};
- $('#ytNoticeClose').onclick=()=>ytNotice('');
+ $('#ytNoticeClose').onclick=()=>{ // 71 (2546): Suche-Hinweis schliessen verbraucht seine Ebene
+  const box=$('#ytResults');
+  if(ytResOpen&&box&&!box.children.length)closeResLayer();
+  ytNotice('')};
  $('#ytBigPlay').onclick=ytPlay;
  $('#ytSaveBtn').onclick=()=>{if(!ytCurrent)return toast('Erst einen YouTube-Link ansehen.');
   ytToggleSave(ytCurrent)};
@@ -1453,7 +1583,10 @@ function ytInit(){
  $('#ytSearchInput').addEventListener('keydown',e=>{if(e.key==='Enter')ytOpenSearch(e.target.value)});
  $('#ytSearchInput').addEventListener('input',e=>{
   ytSyncPills(e.target.value.trim())});
- $('#ytAllBtn').onclick=()=>{ytShowAll=!ytShowAll;ytRenderSaved()};
+ $('#ytAllBtn').onclick=()=>{ // 71 (2542): „Alle“ ist eine Ebene, „Weniger“ verbraucht sie
+  if(ytShowAll){closeAllLayer();return}
+  ytShowAll=true;ytRenderSaved();
+  backPush({view:'hubView',res:ytResOpen,all:true,q:''})};
  const ev=$('#editVideo');if(ev)ev.addEventListener('play',ytPauseForOwnMedia); // 68 (2243)
  ytRenderSaved();ytRenderRecent();
  try{const last=JSON.parse(localStorage.getItem('flivantoYoutubeCurrent')||'null');
@@ -1674,8 +1807,8 @@ $$('.tool').forEach(b=>b.onclick=()=>{const t=b.dataset.tool;
 $('#saveDraftBtn').onclick=saveDraft;
 $('#downloadBtn').onclick=()=>{if(!state.blob)return toast('Text-Entwurf: nichts zum Herunterladen – Entwurf speichern.');
  const a=document.createElement('a');a.href=state.blobUrl;a.download=String(state.fileName||'flivanto').split(/[\\/]/).pop();a.click()};
-$('#backHubBtn').onclick=()=>show('hubView');$('#draftsBtn').onclick=listDrafts;
-$('#draftsBackBtn').onclick=()=>show('hubView');
+$('#backHubBtn').onclick=()=>backOne(()=>show('hubView'));$('#draftsBtn').onclick=listDrafts;
+$('#draftsBackBtn').onclick=()=>backOne(()=>show('hubView')); // 71 (2543): genau eine Ebene zurueck
 /* Untere Symbolleiste (Hats): Home/Live/YT/Chat/Profil, jedes ein
    eigener Button. Shell-Navigation integriert der Koordinator ueber
    die flivanto:open-*-Events; standalone geht es direkt weiter. */
@@ -1684,12 +1817,38 @@ function openArea(name,path){stopCamera(true); // 57: Bereichswechsel allein sto
  if(parent!==window)parent.postMessage(ev,location.origin);else location.href=path}
 buildFilters();buildEffects();ytInit();
 window.FlivantoCreate={startCamera,stopCamera,show,FILTERS,EFFECTS,faceFilters:faceCtrl,
+ back:{one:backOne,idx:()=>backIdx,stack:()=>backStack.map(d=>({...d})),view:()=>currentView},
  youtube:{idFromLink:ytIdFromLink,parseLink:ytParseLink,load:ytLoadChecked,play:ytPlay,pause:ytPauseLocal,stop:stopYoutube,saved:ytSaved,search:ytOpenSearch,playingId:()=>ytPlayingId}};
-function applyHash(){let h=location.hash.slice(1);
- if(!h){try{h=localStorage.getItem('flivantoCreateIntent')||'';localStorage.removeItem('flivantoCreateIntent')}catch(e){}}
+function applyHash(fromHashChange){let h=location.hash.slice(1);
+ if(backInitialHash!==null){h=backInitialHash;backInitialHash=null}
+ if(!h&&!fromHashChange){try{h=localStorage.getItem('flivantoCreateIntent')||'';localStorage.removeItem('flivantoCreateIntent')}catch(e){}}
  if(h==='camera')startCamera();else if(h==='drafts')listDrafts();
  else if(h==='live')openLive();
- else if(h==='youtube'){stopCamera();show('hubView');
+ else if(h==='youtube'){
+  /* 71 (2548): YT-Reiter aus einer Unteransicht = zum YT-Start.
+     Der Anker-Eintrag der Shell wird zur Basis; darunter liegende
+     eigene Eintraege bleiben ehrlich im Verlauf (Zurueck geht
+     dann sichtbar dorthin, danach zur Basis, dann Shell). */
+  if(currentView!=='hubView'||ytResOpen||ytShowAll){
+   stopCamera();ytResOpen=false;ytShowAll=false;
+   const box=$('#ytResults');if(box)box.innerHTML='';ytSyncPills(null);
+   rawShow('hubView');ytRenderSaved();
+   backStack=[{view:'hubView',res:false,all:false,q:''}];backIdx=0;
+   try{history.replaceState({flvBack:0,flvDesc:backStack[0]},'')}catch(e){}}
+  else{stopCamera();show('hubView')}
   setTimeout(ytScroll,50)}
+ else if(fromHashChange&&!h){
+  /* 71 (2544): Zurueck ueber den #youtube-Anker-Eintrag am
+     YT-Start ohne Unteransicht: nicht auf dem Hub stehen
+     bleiben (toter Druck), sondern einen echten Schritt in
+     den Shell-Verlauf weiter. Mit Unteransicht schliesst
+     dieser Druck nur sie. Mini-Player laeuft weiter. */
+  if(backIdx>0||currentView!=='hubView'||ytResOpen||ytShowAll)
+   backOne(()=>{stopCamera();rawShow('hubView')});
+  else{stopCamera();suppressHashUntil=Date.now()+400;
+   try{history.back()}catch(e){}}}
  else{stopCamera();show('hubView')}}
-addEventListener('hashchange',applyHash);applyHash();
+addEventListener('hashchange',()=>{
+ if(Date.now()<suppressHashUntil)return; // eigener Eintrag, popstate regelt
+ applyHash(true)});
+backInit();applyHash();
