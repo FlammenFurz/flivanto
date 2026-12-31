@@ -1,9 +1,13 @@
-// Flivanto Spiel-Engine (Snapshot 61, KI4, Aufgaben 1531-1540):
-// Aktiv/angebotbar sind NUR sieben Spiele: "Mensch aergere dich nicht"
+// Flivanto Spiel-Engine (Snapshot 62, KI4, Aufgaben 1631-1640):
+// Aktiv/angebotbar sind NUR acht Spiele: "Mensch aergere dich nicht"
 // (type 'ludo'), "Vier gewinnt" (type 'vier-gewinnt'),
 // "Tic-Tac-Toe" (type 'tic-tac-toe'), "Kniffel" (type 'kniffel'),
-// "Mau-Mau" (type 'mau-mau'), "Domino" (type 'domino') und NEU
-// "Memory" (type 'memory', hier komplett neu echt gebaut).
+// "Mau-Mau" (type 'mau-mau'), "Domino" (type 'domino'),
+// "Memory" (type 'memory') und NEU "Quiz" (type 'quiz', hier
+// komplett neu serverseitig gebaut: deutscher Allgemeinwissen-
+// Pool, richtige Antwort geheim bis zur Aufloesung, Timer und
+// Punkte nach Schnelligkeit nur serverseitig, 10 Runden, alle
+// antworten gleichzeitig statt Zugwechsel).
 // Alle anderen Spiel-IDs sind geloescht/deaktiviert:
 // Sie stehen nicht in GAMES (Katalog/Start in Spiele-Raeumen ohne
 // Stream und im Live laufen ueber GAMES) und jeder Versuch, sie zu
@@ -180,9 +184,10 @@ export const GAMES = {
   'mau-mau': { title: 'Mau-Mau', icon: '🃏', min: 2, max: 4 },
   domino: { title: 'Domino', icon: '🁢', min: 2, max: 4 },
   memory: { title: 'Memory', icon: '🧠', min: 2, max: 4 },
+  quiz: { title: 'Quiz', icon: '❓', min: 2, max: 4 },
 };
-export const ACTIVE_GAME_TYPES = ['ludo', 'vier-gewinnt', 'tic-tac-toe', 'kniffel', 'mau-mau', 'domino', 'memory'];
-export const GAME_REBUILDING_MESSAGE = 'Dieses Spiel wird neu gebaut und ist gerade nicht spielbar. Aktiv sind nur Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino und Memory.';
+export const ACTIVE_GAME_TYPES = ['ludo', 'vier-gewinnt', 'tic-tac-toe', 'kniffel', 'mau-mau', 'domino', 'memory', 'quiz'];
+export const GAME_REBUILDING_MESSAGE = 'Dieses Spiel wird neu gebaut und ist gerade nicht spielbar. Aktiv sind nur Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz.';
 export function isActiveGameType(type) { return Object.prototype.hasOwnProperty.call(GAMES, type); }
 export const LUDO = { house: -1, track: 40, tokens: 4, goalStart: 40, goalEnd: 43, starts: [0, 10, 20, 30] };
 // Vier gewinnt: 7 Spalten (0..6) x 6 Reihen. Brett-Kodierung s. unten.
@@ -238,8 +243,113 @@ export const MEMORY = { pairs: 12, cards: 24, cols: 6, rows: 4,
   points_per_pair: 10, winner_bonus: 25, draw_bonus: 5,
   bot_memory: { normal: { capacity: 10, recall: 85 },
     leicht: { capacity: 5, recall: 55 } } };
-// Kompatibilitaet fuer alte Importe: Es gibt keine Quiz-Spiele mehr.
-export const QUIZ_TYPES = [];
+// Quiz: 10 Runden, 4 Antworten, 20 Sekunden je Frage (Timer nur
+// serverseitig: question_started_at/deadline_at in ms, die View
+// liefert server_now + remaining_ms nur zum Anzeigen). Alle
+// antworten gleichzeitig, eine Antwort je Sitz, nicht aenderbar.
+// Punkte erst bei der Aufloesung (sonst wuerde ein Punkte-Sprung
+// die Richtigkeit verraten): richtig = 500 + bis 500 Tempo-Bonus
+// (linear nach Restzeit), falsch/keine Antwort = 0. Aufloesung,
+// sobald alle aktiven Sitze geantwortet haben oder die Zeit um
+// ist (tick/runBots/next loesen serverseitig aus), danach 6 s
+// Aufloesung, dann naechste Frage (Host darf mit 'next' frueher
+// weiter). Nach Runde 10: meiste Punkte gewinnen (Award +30,
+// Gleichstand Unentschieden je +5; Awards nie negativ).
+// GEHEIM bis zur Aufloesung: st.quiz_secret {question_id,
+// correct_index}, st.quiz_answers (Wahl je Sitz), st.quiz_bot_plan
+// und st.quiz_used stehen NIE in der View (SECRET_KEYS). Die View
+// zeigt Frage + 4 Antworten (Reihenfolge serverseitig gemischt,
+// kein Richtig-Flag, keine Fragen-ID aus dem Pool), wer schon
+// geantwortet hat und die eigene Wahl - fremde Wahlen und die
+// richtige Antwort erst in last_reveal/history nach Aufloesung.
+// Bot Tim/Lisa (Standard normal): Wissens-Chance je Schwierigkeit
+// (normal leicht/mittel/schwer 80/65/45 %, leicht 60/45/30 %)
+// plus Denkzeit (normal 2,5-11 s, leicht 5-16 s) - wie ein
+// normaler Spieler, nicht immer richtig und nie instant. Der Bot
+// antwortet, wenn seine Denkzeit um ist (tick/runBots); haben
+// alle Menschen geantwortet, wird er mit seiner geplanten
+// Denkzeit gewertet und sofort aufgeloest (kein Warten).
+export const QUIZ = { rounds: 10, options: 4, time_limit_ms: 20000,
+  reveal_ms: 6000, base_points: 500, speed_bonus: 500, max_points: 1000,
+  winner_bonus: 30, draw_bonus: 5,
+  bot: { normal: { knowledge: { leicht: 80, mittel: 65, schwer: 45 },
+      min_delay_ms: 2500, max_delay_ms: 11000 },
+    leicht: { knowledge: { leicht: 60, mittel: 45, schwer: 30 },
+      min_delay_ms: 5000, max_delay_ms: 16000 } } };
+export const QUIZ_TYPES = ['quiz'];
+// Deutscher Allgemeinwissen-Pool (nur serverseitig, nie in der
+// View): [Kategorie, Schwierigkeit, Frage, richtig, falsch x3].
+const QUIZ_POOL = [
+  ['Geografie', 'leicht', 'Was ist die Hauptstadt von Frankreich?', 'Paris', 'London', 'Rom', 'Madrid'],
+  ['Geografie', 'leicht', 'Welcher ist der größte Ozean der Erde?', 'Pazifischer Ozean', 'Atlantischer Ozean', 'Indischer Ozean', 'Arktischer Ozean'],
+  ['Geografie', 'leicht', 'Was ist die Hauptstadt von Japan?', 'Tokio', 'Peking', 'Seoul', 'Bangkok'],
+  ['Geografie', 'mittel', 'Was ist die Hauptstadt von Australien?', 'Canberra', 'Sydney', 'Melbourne', 'Perth'],
+  ['Geografie', 'leicht', 'Auf welchem Kontinent liegt die Wüste Sahara?', 'Afrika', 'Asien', 'Australien', 'Südamerika'],
+  ['Geografie', 'mittel', 'Welcher ist der höchste Berg der Welt?', 'Mount Everest', 'K2', 'Kilimandscharo', 'Mont Blanc'],
+  ['Geografie', 'leicht', 'Was ist die Hauptstadt von Italien?', 'Rom', 'Venedig', 'Mailand', 'Neapel'],
+  ['Geografie', 'mittel', 'Was ist die Hauptstadt von Kanada?', 'Ottawa', 'Toronto', 'Vancouver', 'Montreal'],
+  ['Geografie', 'mittel', 'Durch welche Stadt fließt die Themse?', 'London', 'Dublin', 'Paris', 'Amsterdam'],
+  ['Geografie', 'schwer', 'Welcher ist der kleinste Staat der Welt?', 'Vatikanstadt', 'Monaco', 'Liechtenstein', 'Malta'],
+  ['Geografie', 'mittel', 'Welcher ist der längste Fluss Europas?', 'Wolga', 'Donau', 'Rhein', 'Elbe'],
+  ['Geografie', 'schwer', 'Was ist die Hauptstadt von Neuseeland?', 'Wellington', 'Auckland', 'Christchurch', 'Hamilton'],
+  ['Geografie', 'mittel', 'In welchem Land liegt die Atacama-Wüste?', 'Chile', 'Peru', 'Bolivien', 'Argentinien'],
+  ['Geografie', 'leicht', 'Welches ist das größte Land der Welt?', 'Russland', 'Kanada', 'China', 'USA'],
+  ['Geografie', 'leicht', 'Was ist die Hauptstadt von Spanien?', 'Madrid', 'Barcelona', 'Sevilla', 'Valencia'],
+  ['Geografie', 'mittel', 'Welcher Fluss fließt durch Ägypten?', 'Nil', 'Euphrat', 'Jordan', 'Tigris'],
+  ['Geografie', 'schwer', 'Welche Stadt ist die Bundesstadt der Schweiz?', 'Bern', 'Zürich', 'Genf', 'Basel'],
+  ['Geschichte', 'leicht', 'In welchem Jahr fiel die Berliner Mauer?', '1989', '1979', '1991', '1985'],
+  ['Geschichte', 'mittel', 'Wer war der erste Bundeskanzler der Bundesrepublik Deutschland?', 'Konrad Adenauer', 'Willy Brandt', 'Ludwig Erhard', 'Theodor Heuss'],
+  ['Geschichte', 'leicht', 'Wer malte die Mona Lisa?', 'Leonardo da Vinci', 'Michelangelo', 'Rembrandt', 'Pablo Picasso'],
+  ['Geschichte', 'mittel', 'In welchem Jahr landeten die ersten Menschen auf dem Mond?', '1969', '1959', '1975', '1981'],
+  ['Geschichte', 'mittel', 'Wer schrieb das Drama „Faust“?', 'Johann Wolfgang von Goethe', 'Friedrich Schiller', 'Gotthold Ephraim Lessing', 'Heinrich Heine'],
+  ['Geschichte', 'leicht', 'Welches Schiff sank 1912 nach der Kollision mit einem Eisberg?', 'Titanic', 'Lusitania', 'Queen Mary', 'Bismarck'],
+  ['Geschichte', 'schwer', 'In welchem Jahr wurde die Bundesrepublik Deutschland gegründet?', '1949', '1945', '1955', '1961'],
+  ['Geschichte', 'mittel', 'Welche Sprache sprach man im antiken Rom?', 'Latein', 'Griechisch', 'Italienisch', 'Spanisch'],
+  ['Geschichte', 'mittel', 'In welchem Land stehen die Pyramiden von Gizeh?', 'Ägypten', 'Mexiko', 'Peru', 'Sudan'],
+  ['Natur & Wissenschaft', 'leicht', 'Was ist die chemische Formel für Wasser?', 'H2O', 'CO2', 'O2', 'NaCl'],
+  ['Natur & Wissenschaft', 'leicht', 'Welcher Planet ist der Sonne am nächsten?', 'Merkur', 'Venus', 'Mars', 'Erde'],
+  ['Natur & Wissenschaft', 'mittel', 'Wie viele Beine hat eine Spinne?', '8', '6', '10', '4'],
+  ['Natur & Wissenschaft', 'leicht', 'Welches ist das schwerste Landsäugetier der Welt?', 'Afrikanischer Elefant', 'Nilpferd', 'Giraffe', 'Nashorn'],
+  ['Natur & Wissenschaft', 'mittel', 'Welches Organ produziert Insulin?', 'Bauchspeicheldrüse', 'Leber', 'Niere', 'Milz'],
+  ['Natur & Wissenschaft', 'leicht', 'Welches Gas brauchen Menschen zum Atmen?', 'Sauerstoff', 'Stickstoff', 'Kohlenstoffdioxid', 'Helium'],
+  ['Natur & Wissenschaft', 'schwer', 'Was ist das chemische Symbol für Gold?', 'Au', 'Ag', 'Fe', 'Pb'],
+  ['Natur & Wissenschaft', 'mittel', 'Wie viele Knochen hat ein erwachsener Mensch ungefähr?', '206', '186', '226', '256'],
+  ['Natur & Wissenschaft', 'leicht', 'Welcher Vogel kann rückwärts fliegen?', 'Kolibri', 'Schwalbe', 'Specht', 'Albatros'],
+  ['Natur & Wissenschaft', 'mittel', 'Was ist der Hauptbestandteil der Luft?', 'Stickstoff', 'Sauerstoff', 'Argon', 'Kohlenstoffdioxid'],
+  ['Natur & Wissenschaft', 'mittel', 'Was bedeutet das chemische Symbol Fe?', 'Eisen', 'Blei', 'Zinn', 'Zink'],
+  ['Natur & Wissenschaft', 'mittel', 'Wer entwickelte die Relativitätstheorie?', 'Albert Einstein', 'Isaac Newton', 'Niels Bohr', 'Max Planck'],
+  ['Natur & Wissenschaft', 'schwer', 'Was ist das chemische Symbol für Helium?', 'He', 'H', 'Hg', 'Ho'],
+  ['Tiere', 'leicht', 'Wie heißt das Jungtier eines Pferdes?', 'Fohlen', 'Kalb', 'Lamm', 'Welpe'],
+  ['Tiere', 'mittel', 'Welches ist das schnellste Landtier der Welt?', 'Gepard', 'Löwe', 'Gazelle', 'Pferd'],
+  ['Tiere', 'schwer', 'Wie viele Herzen hat ein Oktopus?', '3', '1', '2', '4'],
+  ['Tiere', 'leicht', 'Welches Tier hält Winterschlaf?', 'Murmeltier', 'Reh', 'Fuchs', 'Wolf'],
+  ['Tiere', 'leicht', 'Wie viele Beine hat ein Insekt?', '6', '8', '4', '10'],
+  ['Sport', 'leicht', 'Wie viele Spieler einer Fußballmannschaft stehen gleichzeitig auf dem Feld?', '11', '10', '9', '12'],
+  ['Sport', 'mittel', 'Wie viele Ringe hat das olympische Symbol?', '5', '4', '6', '7'],
+  ['Sport', 'leicht', 'In welcher Sportart gibt es einen Slam Dunk?', 'Basketball', 'Tennis', 'Golf', 'Volleyball'],
+  ['Sport', 'mittel', 'Wie lang ist ein Marathon ungefähr?', '42 Kilometer', '26 Kilometer', '32 Kilometer', '50 Kilometer'],
+  ['Kultur & Alltag', 'leicht', 'Wie viele Minuten hat eine Stunde?', '60', '90', '100', '120'],
+  ['Kultur & Alltag', 'mittel', 'Alle wie viele Jahre ist in der Regel ein Schaltjahr?', '4', '2', '5', '10'],
+  ['Kultur & Alltag', 'leicht', 'Welche Farbe entsteht aus Blau und Gelb?', 'Grün', 'Orange', 'Lila', 'Braun'],
+  ['Kultur & Alltag', 'mittel', 'Wie viele Seiten hat ein Würfel?', '6', '4', '8', '12'],
+  ['Kultur & Alltag', 'schwer', 'Welche Zahl bedeutet die römische Zahl L?', '50', '10', '100', '500'],
+  ['Kultur & Alltag', 'leicht', 'Wie heißt die Währung in Japan?', 'Yen', 'Won', 'Yuan', 'Ringgit'],
+  ['Kultur & Alltag', 'leicht', 'Welches Instrument hat 88 Tasten?', 'Klavier', 'Orgel', 'Akkordeon', 'Cembalo'],
+  ['Kultur & Alltag', 'leicht', 'Wer schrieb die Harry-Potter-Bücher?', 'J. K. Rowling', 'J. R. R. Tolkien', 'Cornelia Funke', 'Astrid Lindgren'],
+  ['Kultur & Alltag', 'mittel', 'Wer komponierte die 9. Sinfonie mit der „Ode an die Freude“?', 'Ludwig van Beethoven', 'Wolfgang Amadeus Mozart', 'Johann Sebastian Bach', 'Georg Friedrich Händel'],
+  ['Kultur & Alltag', 'leicht', 'Welcher Monat hat in einem normalen Jahr nur 28 Tage?', 'Februar', 'April', 'Juni', 'November'],
+  ['Essen & Trinken', 'leicht', 'Was ist die Hauptzutat von Guacamole?', 'Avocado', 'Tomate', 'Paprika', 'Gurke'],
+  ['Essen & Trinken', 'mittel', 'Aus welchem Land stammt Sushi?', 'Japan', 'China', 'Korea', 'Thailand'],
+  ['Essen & Trinken', 'schwer', 'Aus welcher Blüte wird Safran gewonnen?', 'Krokus', 'Tulpe', 'Rose', 'Lilie'],
+  ['Technik', 'leicht', 'Wofür steht WWW?', 'World Wide Web', 'World Web Window', 'Wide World Web', 'Web World Wide'],
+  ['Technik', 'mittel', 'Was ist die Einheit der elektrischen Spannung?', 'Volt', 'Ampere', 'Watt', 'Ohm'],
+  ['Technik', 'schwer', 'Welche Dezimalzahl ist die Binärzahl 1010?', '10', '8', '12', '5'],
+  ['Technik', 'schwer', 'Wer gilt als Erfinder des World Wide Web?', 'Tim Berners-Lee', 'Bill Gates', 'Steve Jobs', 'Alan Turing'],
+];
+export const QUIZ_QUESTIONS = QUIZ_POOL.map((q, i) => ({
+  id: `q${String(i + 1).padStart(2, '0')}`, category: q[0],
+  difficulty: q[1], question: q[2], correct: q[3], wrong: q.slice(4),
+}));
 export const AI_STRENGTHS = ['leicht', 'normal'];
 export function normalizeStrength(strength) {
   return strength === 'leicht' ? 'leicht' : 'normal'; // Standard + Obergrenze: normaler Spieler
@@ -249,7 +359,7 @@ export function gamePlayer(u, i) {
   return { seat: String(u.seat ?? u.id), user_id: u.user_id ?? u.id ?? null, username: u.username ?? null, display_name: u.display_name, is_ai: !!u.is_ai, color: ['rot', 'blau', 'grün', 'gelb'][i % 4] };
 }
 const playerName = (p) => p ? (p.display_name || p.username || (p.is_ai ? 'Bot' : 'Spieler')) : null;
-const isActive = (st) => isActiveGameType(st?.type); // nur die 7 aktiven Spiele
+const isActive = (st) => isActiveGameType(st?.type); // nur die 8 aktiven Spiele
 const isLudo = (st) => st?.type === 'ludo';
 const isVier = (st) => st?.type === 'vier-gewinnt';
 const isTtt = (st) => st?.type === 'tic-tac-toe';
@@ -257,10 +367,11 @@ const isKniffel = (st) => st?.type === 'kniffel';
 const isMau = (st) => st?.type === 'mau-mau';
 const isDomino = (st) => st?.type === 'domino';
 const isMemory = (st) => st?.type === 'memory';
+const isQuiz = (st) => st?.type === 'quiz';
 // Geheimnisse alter, deaktivierter Spielstaende: nie in Views, beim
 // Startversuch aus dem Zustand entfernt. Domino: Haende, Stapel
 // (boneyard) und Eroeffnungsstein (liegt noch auf fremder Hand).
-const SECRET_KEYS = ['secret', 'solution', 'hands', 'deck', 'discard_pile', 'ships', 'cards', 'seen', 'q_index', 'bot_last', 'invited', 'last_tick', 'drawn_card', 'boneyard', 'stock', 'opening_tile', 'memory_cards', 'memory_seen'];
+const SECRET_KEYS = ['secret', 'solution', 'hands', 'deck', 'discard_pile', 'ships', 'cards', 'seen', 'q_index', 'bot_last', 'invited', 'last_tick', 'drawn_card', 'boneyard', 'stock', 'opening_tile', 'memory_cards', 'memory_seen', 'quiz_secret', 'quiz_answers', 'quiz_bot_plan', 'quiz_used'];
 function stripSecrets(st) { for (const k of SECRET_KEYS) delete st[k]; }
 
 export function ludoAbsolute(playerIdx, pos) {
@@ -1205,6 +1316,371 @@ function memoryNormalize(st) {
   memorySync(st);
 }
 
+// ---------- Quiz: Helfer (Fragenpool nur serverseitig) ----------
+// Punkte nach Schnelligkeit, nur serverseitig aus der echten
+// Antwortzeit: richtig 500..1000, falsch/keine Antwort 0.
+export function quizPoints(elapsedMs, timeLimitMs = QUIZ.time_limit_ms) {
+  const limit = Number.isFinite(timeLimitMs) && timeLimitMs > 0
+    ? timeLimitMs : QUIZ.time_limit_ms;
+  const elapsed = Math.max(0, Math.min(limit, Number(elapsedMs) || 0));
+  return QUIZ.base_points
+    + Math.round(QUIZ.speed_bonus * (1 - elapsed / limit));
+}
+const quizActive = (st) => st.players.filter((p) => !p.left);
+function quizSync(st) {
+  st.total_rounds = QUIZ.rounds;
+  st.rounds_total = QUIZ.rounds;
+  st.time_limit_ms = QUIZ.time_limit_ms;
+  if (st.game_over) st.phase = 'ended';
+  st.answered = Object.fromEntries(st.players.map((p) => [
+    p.seat, st.phase !== 'question' && st.last_reveal
+      ? st.last_reveal.results.some((r) => r.seat === p.seat && r.answered)
+      : !!(st.quiz_answers && st.quiz_answers[p.seat])]));
+  st.answer_count = Object.values(st.answered).filter(Boolean).length;
+  st.answered_count = st.answer_count;
+  for (const key of ['correct_counts', 'streaks', 'best_streaks']) {
+    st[key] = st[key] && typeof st[key] === 'object' ? st[key] : {};
+    for (const p of st.players) {
+      const v = Number(st[key][p.seat]);
+      st[key][p.seat] = Number.isInteger(v) && v > 0 ? v : 0;
+    }
+  }
+}
+function quizStartQuestion(st, now) {
+  const used = new Set(Array.isArray(st.quiz_used) ? st.quiz_used : []);
+  let pool = QUIZ_QUESTIONS.filter((q) => !used.has(q.id));
+  if (!pool.length) { st.quiz_used = []; pool = QUIZ_QUESTIONS; }
+  const q = pool[gameRandom(pool.length)];
+  st.quiz_used = [...(Array.isArray(st.quiz_used) ? st.quiz_used : []), q.id];
+  const options = mauShuffle([q.correct, ...q.wrong]);
+  st.question = { text: q.question, question: q.question,
+    category: q.category, difficulty: q.difficulty, options,
+    round: st.round, total_rounds: QUIZ.rounds };
+  // Richtig-Index + Fragen-ID bleiben geheim (SECRET_KEYS).
+  st.quiz_secret = { question_id: q.id,
+    correct_index: options.indexOf(q.correct) };
+  st.quiz_answers = {};
+  st.quiz_bot_plan = {};
+  st.question_started_at = now;
+  st.deadline_at = now + QUIZ.time_limit_ms;
+  st.reveal_until = null;
+  st.phase = 'question';
+  st.last_reveal = null;
+  quizSync(st);
+  st.message = `❓ Runde ${st.round} von ${QUIZ.rounds} (${q.category}) – `
+    + `${QUIZ.time_limit_ms / 1000} Sekunden, schnell antworten gibt mehr Punkte!`;
+}
+function quizStartGame(st, now) {
+  st.players.forEach((p) => { st.scores[p.seat] = 0; });
+  st.correct_counts = {}; st.streaks = {}; st.best_streaks = {};
+  st.history = []; st.quiz_used = [];
+  st.round = 1; st.turn = 0; st.winner_seat = null;
+  st.draw = false; st.tied_seats = []; st.game_over = false;
+  quizStartQuestion(st, now);
+}
+// Bot-Plan je KI-Sitz: Wissens-Chance + Denkzeit, geheim im State.
+// Spaet erstellte Plaene (Bot uebernimmt Platz) antworten erst
+// nach kurzer Denkzeit ab jetzt und werden mit der echten
+// Gesamtzeit gewertet - kein Punkte-Geschenk.
+function quizEnsureBotPlans(st, strength, now) {
+  if (st.phase !== 'question' || !st.quiz_secret) return false;
+  const cfg = QUIZ.bot[normalizeStrength(strength)] || QUIZ.bot.normal;
+  const knowledge = cfg.knowledge[st.question?.difficulty] ?? 65;
+  let changed = false;
+  st.quiz_bot_plan = st.quiz_bot_plan || {};
+  for (const p of quizActive(st)) {
+    if (!p.is_ai || st.quiz_answers?.[p.seat] || st.quiz_bot_plan[p.seat]) continue;
+    const knows = gameRandom(100) < knowledge;
+    let choice = st.quiz_secret.correct_index;
+    if (!knows) {
+      const wrong = [0, 1, 2, 3].filter((i) => i !== choice);
+      choice = wrong[gameRandom(wrong.length)];
+    }
+    const span = cfg.max_delay_ms - cfg.min_delay_ms;
+    let dueAt = st.question_started_at + cfg.min_delay_ms
+      + gameRandom(span + 1);
+    if (dueAt < now + 800) dueAt = now + 800 + gameRandom(1201);
+    st.quiz_bot_plan[p.seat] = { choice, knows, due_at: dueAt,
+      delay_ms: dueAt - st.question_started_at };
+    changed = true;
+  }
+  return changed;
+}
+function quizSubmit(st, seat, choice, elapsedMs, now) {
+  st.quiz_answers = st.quiz_answers || {};
+  st.quiz_answers[seat] = { choice,
+    elapsed_ms: Math.max(0, Math.min(QUIZ.time_limit_ms,
+      Math.round(elapsedMs))),
+    answered_at: now };
+  if (st.quiz_bot_plan) delete st.quiz_bot_plan[seat];
+  quizSync(st);
+  const p = st.players.find((x) => x.seat === seat);
+  const activeCount = quizActive(st).length;
+  st.message = `✍️ ${playerName(p)} hat geantwortet `
+    + `(${st.answer_count} von ${activeCount}) – Auflösung, wenn alle `
+    + 'geantwortet haben oder die Zeit um ist';
+}
+// Aufloesung: erst jetzt Punkte + richtige Antwort oeffentlich.
+function quizReveal(st, now, awards, reason) {
+  const correctIndex = st.quiz_secret.correct_index;
+  const results = st.players.map((p) => {
+    const a = st.quiz_answers?.[p.seat] || null;
+    const correct = !!a && a.choice === correctIndex;
+    const points = correct ? quizPoints(a.elapsed_ms) : 0;
+    if (correct) {
+      st.scores[p.seat] = Number(st.scores[p.seat] || 0) + points;
+      st.correct_counts[p.seat] = (st.correct_counts[p.seat] || 0) + 1;
+      st.streaks[p.seat] = (st.streaks[p.seat] || 0) + 1;
+      st.best_streaks[p.seat] = Math.max(st.best_streaks[p.seat] || 0,
+        st.streaks[p.seat]);
+    } else {
+      st.streaks[p.seat] = 0;
+    }
+    return { seat: p.seat, name: playerName(p), is_ai: !!p.is_ai,
+      answered: !!a, choice: a ? a.choice : null, correct, points,
+      elapsed_ms: a ? a.elapsed_ms : null,
+      score: Number(st.scores[p.seat] || 0) };
+  });
+  const reveal = { round: st.round, total_rounds: QUIZ.rounds,
+    question: st.question.text, category: st.question.category,
+    difficulty: st.question.difficulty,
+    options: [...st.question.options],
+    correct_index: correctIndex,
+    correct_answer: st.question.options[correctIndex],
+    reason, results, revealed_at: now };
+  st.history = [...(Array.isArray(st.history) ? st.history : []), reveal];
+  st.last_reveal = reveal;
+  delete st.quiz_secret; st.quiz_answers = {}; st.quiz_bot_plan = {};
+  const scorers = results.filter((r) => r.correct)
+    .map((r) => `${r.name} +${r.points}`).join(', ');
+  if (st.round >= QUIZ.rounds) {
+    const best = Math.max(0, ...st.players.map((p) => Number(st.scores[p.seat] || 0)));
+    const leaders = st.players.filter((p) => Number(st.scores[p.seat] || 0) === best);
+    st.game_over = true; st.phase = 'ended'; st.reveal_until = null;
+    if (leaders.length === 1) {
+      st.winner_seat = leaders[0].seat; st.draw = false; st.tied_seats = [];
+      awards.push([leaders[0].seat, QUIZ.winner_bonus, true]);
+      st.message = `🏆 ${playerName(leaders[0])} gewinnt das Quiz mit `
+        + `${best} Punkten! Richtige Antwort: ${reveal.correct_answer}`;
+    } else {
+      st.winner_seat = null; st.draw = true;
+      st.tied_seats = leaders.map((p) => p.seat);
+      for (const p of leaders) awards.push([p.seat, QUIZ.draw_bonus, false]);
+      st.message = `🤝 Unentschieden beim Quiz mit je ${best} Punkten! `
+        + `Richtige Antwort: ${reveal.correct_answer}`;
+    }
+  } else {
+    st.phase = 'reveal';
+    st.reveal_until = now + QUIZ.reveal_ms;
+    st.message = `✅ Auflösung Runde ${st.round}: ${reveal.correct_answer}`
+      + (scorers ? ` – ${scorers}` : ' – niemand lag richtig')
+      + '. Nächste Frage gleich …';
+  }
+  quizSync(st);
+  return reveal;
+}
+// Zeit-/Bot-Fortschritt serverseitig ausloesen (tick/runBots/
+// Antwort): faellige Bots antworten, alle geantwortet oder Zeit
+// um = Aufloesung, Aufloesung vorbei = naechste Frage. Ohne
+// aktive Menschen (nur Bots) laeuft das Spiel ehrlich zu Ende.
+export function quizAdvance(st, now = Date.now(), strength = 'normal',
+  awards = []) {
+  const moves = [];
+  let changed = false;
+  if (!isQuiz(st) || st.game_over) return { changed, moves };
+  for (let guard = 0; guard < QUIZ.rounds * 3 + 3; guard++) {
+    if (st.phase === 'reveal') {
+      const noHumans = !quizActive(st).some((p) => !p.is_ai);
+      if (!noHumans && now < (st.reveal_until || 0)) break;
+      st.round = Math.min(QUIZ.rounds, (st.round || 1) + 1);
+      quizStartQuestion(st, now);
+      moves.push({ seat: null, name: null, action: 'next_question',
+        round: st.round });
+      changed = true;
+      continue;
+    }
+    if (st.phase !== 'question' || !st.quiz_secret) break;
+    if (quizEnsureBotPlans(st, strength, now)) changed = true;
+    const active = quizActive(st);
+    const humans = active.filter((p) => !p.is_ai);
+    const allHumansAnswered = humans.every((p) => st.quiz_answers?.[p.seat]);
+    let submitted = false;
+    for (const p of active) {
+      if (!p.is_ai || st.quiz_answers?.[p.seat]) continue;
+      const plan = st.quiz_bot_plan?.[p.seat];
+      if (!plan || plan.due_at > st.deadline_at) continue;
+      // Faellig nach Denkzeit - oder alle Menschen sind fertig,
+      // dann zaehlt die geplante Denkzeit als Antwortzeit.
+      if (plan.due_at <= now || allHumansAnswered) {
+        quizSubmit(st, p.seat, plan.choice, plan.delay_ms, now);
+        // Wahl bleibt bis zur Aufloesung geheim (kein choice hier).
+        moves.push({ seat: p.seat, name: playerName(p),
+          action: 'answer', answered: true, round: st.round });
+        changed = true; submitted = true;
+      }
+    }
+    const allAnswered = active.length > 0
+      && active.every((p) => st.quiz_answers?.[p.seat]);
+    if (allAnswered || now >= st.deadline_at) {
+      const reveal = quizReveal(st, now, awards,
+        allAnswered ? 'all_answered' : 'timeout');
+      moves.push({ seat: null, name: null, action: 'reveal',
+        round: reveal.round, correct_index: reveal.correct_index,
+        correct_answer: reveal.correct_answer,
+        results: reveal.results });
+      changed = true;
+      if (st.game_over) break;
+      continue; // Aufloesung: mit Menschen warten, ohne weiter
+    }
+    if (!submitted) break;
+  }
+  return { changed, moves };
+}
+function quizSanitizeReveal(raw, seats) {
+  if (!raw || typeof raw !== 'object' || !Array.isArray(raw.options)
+    || raw.options.length !== QUIZ.options
+    || !raw.options.every((o) => typeof o === 'string')
+    || !Number.isInteger(raw.correct_index)
+    || raw.correct_index < 0 || raw.correct_index >= QUIZ.options
+    || typeof raw.question !== 'string') return null;
+  const results = (Array.isArray(raw.results) ? raw.results : [])
+    .filter((r) => r && seats.has(String(r.seat)))
+    .map((r) => ({ seat: String(r.seat),
+      name: typeof r.name === 'string' ? r.name : null,
+      is_ai: !!r.is_ai, answered: !!r.answered,
+      choice: Number.isInteger(r.choice) && r.choice >= 0
+        && r.choice < QUIZ.options ? r.choice : null,
+      correct: !!r.correct,
+      points: Number.isInteger(r.points) && r.points >= 0 ? r.points : 0,
+      elapsed_ms: Number.isInteger(r.elapsed_ms) ? r.elapsed_ms : null,
+      score: Number.isInteger(r.score) && r.score >= 0 ? r.score : 0 }));
+  return { round: Number.isInteger(raw.round) ? raw.round : 1,
+    total_rounds: QUIZ.rounds, question: raw.question,
+    category: typeof raw.category === 'string' ? raw.category : null,
+    difficulty: typeof raw.difficulty === 'string' ? raw.difficulty : null,
+    options: [...raw.options], correct_index: raw.correct_index,
+    correct_answer: raw.options[raw.correct_index],
+    reason: typeof raw.reason === 'string' ? raw.reason : null,
+    results,
+    revealed_at: Number.isFinite(raw.revealed_at) ? raw.revealed_at : null };
+}
+// Altbestand bereinigen: Geheimnisse nur gueltig/aktiv behalten,
+// kaputte laufende Frage ehrlich neu starten statt Fake-Antwort.
+function quizNormalize(st) {
+  delete st.board; delete st.cards; delete st.tokens; delete st.hands;
+  delete st.deck; delete st.discard_pile; delete st.boneyard;
+  delete st.chain; delete st.sheets; delete st.totals;
+  delete st.memory_cards; delete st.memory_seen; delete st.flipped;
+  delete st.matched; delete st.matched_pairs; delete st.dice;
+  delete st.held; delete st.movable; delete st.legal_columns;
+  delete st.legal_cells; delete st.winning_line; delete st.last_rolls;
+  delete st.last_roll; delete st.can_flip; delete st.can_roll;
+  delete st.can_score; delete st.can_draw; delete st.can_pass;
+  const seats = new Set(st.players.map((p) => p.seat));
+  for (const p of st.players) {
+    const v = Number(st.scores[p.seat]);
+    st.scores[p.seat] = Number.isInteger(v) && v > 0 ? v : 0;
+  }
+  st.turn = 0;
+  st.round = Number.isInteger(st.round) && st.round >= 1
+    ? Math.min(QUIZ.rounds, st.round) : 1;
+  st.history = (Array.isArray(st.history) ? st.history : [])
+    .map((h) => quizSanitizeReveal(h, seats)).filter(Boolean)
+    .slice(-QUIZ.rounds);
+  st.last_reveal = quizSanitizeReveal(st.last_reveal, seats)
+    || st.history[st.history.length - 1] || null;
+  st.quiz_used = (Array.isArray(st.quiz_used) ? st.quiz_used : [])
+    .filter((id) => QUIZ_QUESTIONS.some((q) => q.id === id));
+  if (st.game_over) {
+    st.phase = 'ended';
+    delete st.quiz_secret; st.quiz_answers = {}; st.quiz_bot_plan = {};
+    st.draw = !!st.draw && !st.winner_seat;
+    if (!Array.isArray(st.tied_seats)) st.tied_seats = [];
+    quizSync(st);
+    return;
+  }
+  const started = !!st.question || !!st.quiz_secret
+    || st.phase === 'question' || st.phase === 'reveal'
+    || st.history.length > 0;
+  if (!started) { // Lobby: noch keine Frage, ehrlich leer
+    st.phase = 'waiting'; st.question = null; st.last_reveal = null;
+    st.question_started_at = null; st.deadline_at = null;
+    st.reveal_until = null; st.quiz_answers = {}; st.quiz_bot_plan = {};
+    delete st.quiz_secret;
+    quizSync(st);
+    return;
+  }
+  if (st.phase === 'reveal') {
+    delete st.quiz_secret; st.quiz_answers = {}; st.quiz_bot_plan = {};
+    if (!st.last_reveal) { // kaputt: ehrlich neu starten
+      quizStartGame(st, Date.now());
+      st.message = '❓ Quiz wurde neu gestartet – ' + st.message;
+      return;
+    }
+    if (!Number.isFinite(st.reveal_until)) {
+      st.reveal_until = Date.now() + QUIZ.reveal_ms;
+    }
+    quizSync(st);
+    return;
+  }
+  const q = st.question;
+  const valid = q && typeof q.text === 'string' && q.text
+    && Array.isArray(q.options) && q.options.length === QUIZ.options
+    && q.options.every((o) => typeof o === 'string' && o)
+    && new Set(q.options).size === QUIZ.options
+    && st.quiz_secret
+    && Number.isInteger(st.quiz_secret.correct_index)
+    && st.quiz_secret.correct_index >= 0
+    && st.quiz_secret.correct_index < QUIZ.options
+    && QUIZ_QUESTIONS.some((x) => x.id === st.quiz_secret.question_id)
+    && Number.isFinite(st.question_started_at)
+    && Number.isFinite(st.deadline_at)
+    && st.deadline_at > st.question_started_at;
+  if (!valid) { // kaputter Altbestand: frisch, keine Fake-Antwort
+    quizStartGame(st, Date.now());
+    st.message = '❓ Quiz wurde neu gestartet – ' + st.message;
+    return;
+  }
+  st.phase = 'question';
+  st.question = { text: q.text, question: q.text,
+    category: typeof q.category === 'string' ? q.category : 'Allgemein',
+    difficulty: ['leicht', 'mittel', 'schwer'].includes(q.difficulty)
+      ? q.difficulty : 'mittel',
+    options: [...q.options], round: st.round,
+    total_rounds: QUIZ.rounds };
+  st.last_reveal = null;
+  const answers = {};
+  for (const p of st.players) {
+    const a = st.quiz_answers?.[p.seat];
+    if (a && Number.isInteger(a.choice) && a.choice >= 0
+      && a.choice < QUIZ.options) {
+      answers[p.seat] = { choice: a.choice,
+        elapsed_ms: Math.max(0, Math.min(QUIZ.time_limit_ms,
+          Number.isInteger(a.elapsed_ms) ? a.elapsed_ms : 0)),
+        answered_at: Number.isFinite(a.answered_at) ? a.answered_at : null };
+    }
+  }
+  st.quiz_answers = answers;
+  // Bot-Plaene nur fuer aktive KI-Sitze ohne Antwort: Uebernimmt
+  // ein Mensch den Platz, faellt der Plan weg (er antwortet selbst,
+  // Punkte/Antwort des Sitzes bleiben). Umgekehrt plant der Bot neu.
+  const plans = {};
+  for (const p of st.players) {
+    const plan = st.quiz_bot_plan?.[p.seat];
+    if (p.is_ai && !p.left && !answers[p.seat] && plan
+      && Number.isInteger(plan.choice) && plan.choice >= 0
+      && plan.choice < QUIZ.options && Number.isFinite(plan.due_at)) {
+      plans[p.seat] = { choice: plan.choice, knows: !!plan.knows,
+        due_at: plan.due_at,
+        delay_ms: Math.max(0, Math.min(QUIZ.time_limit_ms,
+          Number.isFinite(plan.delay_ms) ? plan.delay_ms
+            : plan.due_at - st.question_started_at)) };
+    }
+  }
+  st.quiz_bot_plan = plans;
+  quizSync(st);
+}
+
 // Letzte Wuerfe je Sitz bereinigen (Mensch + Kniffel); Namen immer
 // frisch vom Sitz (Bot-Platz-Uebernahme zeigt den neuen Namen).
 function normalizeLastRolls(st) {
@@ -1382,8 +1858,21 @@ export function normalizeState(st) {
     delete st.memory_cards; delete st.memory_seen; delete st.flipped;
     delete st.matched; delete st.matched_pairs; delete st.pairs;
     delete st.pairs_found; delete st.pair_counts; delete st.total_pairs;
-    delete st.found_pairs; delete st.remaining_pairs; delete st.last_reveal;
+    delete st.found_pairs; delete st.remaining_pairs;
+    if (!isQuiz(st)) delete st.last_reveal; // Quiz-Aufloesung bleibt
     delete st.can_flip; delete st.attempts;
+  }
+  if (isQuiz(st)) quizNormalize(st);
+  else { // Quiz-Geheimnisse/Felder nie in andere Spiele mitschleppen
+    delete st.quiz_secret; delete st.quiz_answers;
+    delete st.quiz_bot_plan; delete st.quiz_used; delete st.question;
+    delete st.question_started_at; delete st.deadline_at;
+    delete st.reveal_until; delete st.total_rounds;
+    delete st.rounds_total; delete st.time_limit_ms;
+    delete st.answered; delete st.answer_count;
+    delete st.answered_count; delete st.correct_counts;
+    delete st.streaks; delete st.best_streaks; delete st.history;
+    if (!isMemory(st)) delete st.last_reveal;
   }
   return st;
 }
@@ -1400,6 +1889,12 @@ export function gameInit(st) {
     st.disabled = true; st.game_over = true; st.movable = [];
     st.message = GAME_REBUILDING_MESSAGE;
     return st;
+  }
+  if (!isQuiz(st)) { // Quiz-Geheimnisse nie in andere Spiele mitschleppen
+    delete st.quiz_secret; delete st.quiz_answers;
+    delete st.quiz_bot_plan; delete st.quiz_used; delete st.question;
+    delete st.history; delete st.correct_counts; delete st.streaks;
+    delete st.best_streaks;
   }
   const meta = GAMES[st.type];
   if (st.players.length < meta.min || st.players.length > meta.max) {
@@ -1428,6 +1923,32 @@ export function gameInit(st) {
     delete st.consecutive_passes; delete st.blocked;
     delete st.hand_points; delete st.tied_seats;
     if (!isMau(st)) { delete st.hands; delete st.hand_counts; }
+  }
+  if (isQuiz(st)) {
+    delete st.tokens; delete st.board; delete st.movable; delete st.roll_tries;
+    delete st.legal_columns; delete st.legal_cells; delete st.winning_line;
+    delete st.sheets; delete st.totals; delete st.held; delete st.roll_number;
+    delete st.rolls_left; delete st.can_roll; delete st.can_score;
+    delete st.last_rolls; delete st.last_roll; delete st.dice;
+    delete st.hands; delete st.deck; delete st.discard_pile; delete st.drawn_card;
+    delete st.after_draw; delete st.current_suit; delete st.wished_suit;
+    delete st.pending_draw; delete st.discard_top; delete st.discard_count;
+    delete st.boneyard; delete st.chain; delete st.opening_seat;
+    delete st.opening_tile; delete st.left_end; delete st.right_end;
+    delete st.open_ends; delete st.ends; delete st.chain_count;
+    delete st.stock_count; delete st.boneyard_count;
+    delete st.consecutive_passes; delete st.blocked; delete st.hand_points;
+    delete st.hand; delete st.hand_tiles; delete st.hand_counts;
+    delete st.can_draw; delete st.can_pass; delete st.cards;
+    delete st.memory_cards; delete st.memory_seen; delete st.flipped;
+    delete st.matched; delete st.matched_pairs; delete st.pairs;
+    delete st.pairs_found; delete st.pair_counts; delete st.total_pairs;
+    delete st.found_pairs; delete st.remaining_pairs; delete st.attempts;
+    delete st.can_flip; delete st.last_move;
+    // Erste Frage serverseitig ziehen, Antwort geheim, Timer laeuft.
+    // Bot-Plaene erstellt runBots mit der Raum-Staerke (Standard normal).
+    quizStartGame(st, Date.now());
+    return st;
   }
   if (isMemory(st)) {
     delete st.tokens; delete st.board; delete st.movable; delete st.roll_tries;
@@ -1596,7 +2117,7 @@ function kniffelNextTurn(st) {
 export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
   normalizeState(st);
   if (action === 'move' && typeof body?.action === 'string'
-    && (isMemory(st) || isMau(st) || isDomino(st))) action = body.action;
+    && (isMemory(st) || isMau(st) || isDomino(st) || isQuiz(st))) action = body.action;
   const fail = (m, c = 400, code) => ({ error: { status: c, code: code || (c === 403 ? 'forbidden' : 'invalid_move'), error: m } });
   const idx = st.players.findIndex((p) => p.seat === String(seat));
   if (!isActive(st)) {
@@ -1607,12 +2128,57 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
     }
     return fail(GAME_REBUILDING_MESSAGE, 410, 'game_rebuilding');
   }
-  if (idx < 0 && !(isHost && action === 'finish')) return fail('Du hast keinen Spielplatz in diesem Spiel.', 403, 'not_a_player');
+  if (idx < 0 && !(isHost && (action === 'finish' || (isQuiz(st) && action === 'tick')))) return fail('Du hast keinen Spielplatz in diesem Spiel.', 403, 'not_a_player');
   if (st.game_over) return fail('Das Spiel ist schon beendet.', 409, 'game_over');
   const me = st.players[idx];
   if (me?.left && action !== 'finish') return fail('Du hast dieses Spiel verlassen.', 403, 'player_left');
   if (action === 'finish') {
     if (!isHost) return fail('Nur der Host beendet das Spiel.', 403);
+    if (isQuiz(st)) {
+      // Laufende Frage wird unbewertet aufgeloest (Antwort zeigen,
+      // keine Punkte fuer die abgebrochene Runde), Gewinner nach
+      // bisherigen Punkten, Award wie sonst beim Host-Ende (+5).
+      const now = Date.now();
+      if (st.phase === 'question' && st.question && st.quiz_secret) {
+        const correctIndex = st.quiz_secret.correct_index;
+        const reveal = { round: st.round, total_rounds: QUIZ.rounds,
+          question: st.question.text, category: st.question.category,
+          difficulty: st.question.difficulty,
+          options: [...st.question.options],
+          correct_index: correctIndex,
+          correct_answer: st.question.options[correctIndex],
+          reason: 'host_finish',
+          results: st.players.map((pl) => {
+            const a = st.quiz_answers?.[pl.seat] || null;
+            return { seat: pl.seat, name: playerName(pl),
+              is_ai: !!pl.is_ai, answered: !!a,
+              choice: a ? a.choice : null,
+              correct: !!a && a.choice === correctIndex, points: 0,
+              elapsed_ms: a ? a.elapsed_ms : null,
+              score: Number(st.scores[pl.seat] || 0) };
+          }), revealed_at: now };
+        st.history = [...(Array.isArray(st.history) ? st.history : []), reveal];
+        st.last_reveal = reveal;
+      }
+      delete st.quiz_secret; st.quiz_answers = {}; st.quiz_bot_plan = {};
+      const sortedQ = st.players
+        .map((pl) => [pl.seat, Number(st.scores[pl.seat] || 0)])
+        .sort((a, b) => b[1] - a[1]);
+      const tieQ = sortedQ.length > 1 && sortedQ[0][1] === sortedQ[1][1];
+      st.winner_seat = sortedQ[0] && !tieQ ? sortedQ[0][0] : null;
+      st.draw = !!tieQ;
+      st.tied_seats = tieQ
+        ? sortedQ.filter((x) => x[1] === sortedQ[0][1]).map((x) => x[0]) : [];
+      st.message = st.winner_seat
+        ? `🏆 ${playerName(st.players.find((pl) => pl.seat === st.winner_seat))} gewinnt das Quiz mit ${sortedQ[0][1]} Punkten`
+        : 'Quiz beendet';
+      if (st.winner_seat) awards.push([st.winner_seat, 5, true]);
+      else if (tieQ) for (const seatId of st.tied_seats) awards.push([seatId, 5, false]);
+      st.game_over = true; st.phase = 'ended'; st.reveal_until = null;
+      quizSync(st);
+      return { ok: true, status: 'ended', winner_seat: st.winner_seat,
+        draw: !!st.draw, tied_seats: [...st.tied_seats] };
+    }
     const sorted = st.players.map((p) => [p.seat, Number(st.scores[p.seat] || 0)]).sort((a, b) => b[1] - a[1]);
     const tie = sorted.length > 1 && sorted[0][1] === sorted[1][1];
     st.winner_seat = sorted[0] && !tie ? sorted[0][0] : null;
@@ -1626,6 +2192,98 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
     if (isDomino(st)) dominoSync(st);
     if (isMemory(st)) memorySync(st);
     return { ok: true, status: 'ended' };
+  }
+  if (isQuiz(st)) {
+    // Alle antworten gleichzeitig (kein Zugwechsel). Aktionen:
+    // 'answer' {choice:0..3} (Aliase unten, Antwort-Text geht auch),
+    // 'next' (nur Host, nach der Aufloesung), 'tick' (Timer/Bots
+    // serverseitig ausloesen). Zuschauer haben keinen Sitz (oben
+    // not_a_player). Client-Zeit/Punkte/Richtigkeit werden ignoriert.
+    const act = { answer: 'answer', quiz_answer: 'answer',
+      antwort: 'answer', choose: 'answer', select_answer: 'answer',
+      pick: 'answer', answer_question: 'answer',
+      choose_answer: 'answer', submit_answer: 'answer',
+      pick_answer: 'answer', next: 'next', next_question: 'next',
+      advance: 'next', weiter: 'next', tick: 'tick' }[action];
+    if (!act) return fail('Spiel-Aktion nicht gefunden.', 404, 'action_not_found');
+    if (st.players.length < 2 || st.players.length > 4) {
+      return fail('Quiz braucht 2 bis 4 Spieler.', 409, 'not_enough_players');
+    }
+    const now = Date.now();
+    if (act === 'tick') {
+      const out = quizAdvance(st, now, 'normal', awards);
+      return { ok: true, action: 'tick', tick: true, phase: st.phase,
+        round: st.round, total_rounds: QUIZ.rounds,
+        answer_count: st.answer_count, moves: out.moves,
+        ...(st.game_over ? { status: 'ended', winner_seat: st.winner_seat,
+          draw: !!st.draw, tied_seats: [...(st.tied_seats || [])] } : {}) };
+    }
+    if (act === 'next') {
+      if (!isHost) return fail('Nur der Host startet die nächste Frage.', 403, 'host_only');
+      quizAdvance(st, now, 'normal', awards); // Zeit um? erst aufloesen
+      if (st.game_over) {
+        return { ok: true, status: 'ended', action: 'next',
+          phase: st.phase, round: st.round,
+          winner_seat: st.winner_seat, draw: !!st.draw };
+      }
+      if (st.phase !== 'reveal') {
+        return fail('Die Frage läuft noch – Auflösung erst, wenn alle geantwortet haben oder die Zeit um ist.',
+          409, 'question_running');
+      }
+      st.round = Math.min(QUIZ.rounds, st.round + 1);
+      quizStartQuestion(st, now);
+      return { ok: true, action: 'next', phase: st.phase,
+        round: st.round, total_rounds: QUIZ.rounds,
+        question: { ...st.question, options: [...st.question.options] },
+        question_started_at: st.question_started_at,
+        deadline_at: st.deadline_at, time_limit_ms: QUIZ.time_limit_ms };
+    }
+    // answer
+    if (st.phase === 'waiting' || !st.question) {
+      return fail('Das Spiel ist noch nicht gestartet.', 409, 'not_started');
+    }
+    if (st.phase !== 'question') {
+      return fail('Die Auflösung läuft schon – nächste Frage gleich.', 409, 'wrong_phase');
+    }
+    if (now > st.deadline_at) {
+      // Ehrlich zu spaet; die Aufloesung loest tick/runBots aus
+      // (Fehler-Antworten speichern keinen Zustand).
+      return fail('Zeit um – die Antwort kam zu spät.', 409, 'answer_too_late');
+    }
+    if (st.quiz_answers?.[me.seat]) {
+      return fail('Du hast schon geantwortet – ändern geht nicht.', 409, 'already_answered');
+    }
+    const intOf = (v) => typeof v === 'number' ? v
+      : (typeof v === 'string' && /^-?\d+$/.test(v.trim()) ? Number(v.trim()) : NaN);
+    let choice = intOf(body.choice ?? body.answer_index ?? body.index
+      ?? body.option ?? body.antwort_index);
+    if (!Number.isInteger(choice)) {
+      const text = body.answer ?? body.antwort ?? body.text;
+      if (typeof text === 'string') choice = st.question.options.indexOf(text.trim());
+    }
+    if (!Number.isInteger(choice) || choice < 0 || choice >= QUIZ.options) {
+      return fail('Antwort bitte choice 0 bis 3.', 400, 'invalid_answer');
+    }
+    const elapsed = now - st.question_started_at;
+    quizSubmit(st, me.seat, choice, elapsed, now);
+    // Faellige Bots / alle geantwortet = sofortige Aufloesung.
+    const out = quizAdvance(st, now, 'normal', awards);
+    const revealed = st.phase !== 'question';
+    const myResult = revealed && st.last_reveal
+      ? st.last_reveal.results.find((r) => r.seat === me.seat) : null;
+    return { ok: true, seat: me.seat, action: 'answer', answered: true,
+      choice, elapsed_ms: Math.round(elapsed), phase: st.phase,
+      round: st.round, total_rounds: QUIZ.rounds,
+      answer_count: st.answer_count, revealed,
+      // Richtigkeit/Punkte erst nach der Aufloesung verraten.
+      ...(revealed && myResult ? { correct: myResult.correct,
+        points: myResult.points, score: myResult.score,
+        correct_index: st.last_reveal.correct_index,
+        correct_answer: st.last_reveal.correct_answer,
+        last_reveal: st.last_reveal } : {}),
+      ...(out.moves.length ? { moves: out.moves } : {}),
+      ...(st.game_over ? { status: 'ended', winner_seat: st.winner_seat,
+        draw: !!st.draw, tied_seats: [...(st.tied_seats || [])] } : {}) };
   }
   if (isMemory(st)) {
     // Zug = eine verdeckte Karte aufdecken. Zuschauer haben keinen
@@ -2277,6 +2935,22 @@ export function gameActions(st, seat, isHost) {
   if (!isActive(st)) return finish; // deaktiviert: nur Host kann alten Raum schliessen
   const idx = st.players.findIndex((p) => p.seat === String(seat));
   if (idx < 0 || st.game_over || st.players[idx].left) return finish;
+  if (isQuiz(st)) {
+    // Gleichzeitig antworten: kein Zugwechsel, jeder aktive Sitz
+    // darf genau einmal antworten (bis zur Server-Deadline).
+    if (st.players.length < 2 || st.players.length > 4) return finish;
+    if (st.phase === 'question' && st.question
+      && !st.quiz_answers?.[st.players[idx].seat]
+      && Date.now() <= (st.deadline_at || 0)) {
+      return [...st.question.options.map((option, choice) =>
+        A('answer', `❓ ${option}`, { choice, answer_index: choice })),
+        ...finish];
+    }
+    if (st.phase === 'reveal' && isHost) {
+      return [A('next', '❓ Nächste Frage'), ...finish];
+    }
+    return finish;
+  }
   if (st.turn !== idx) return finish;
   if (isMemory(st)) {
     if (st.players.length < 2 || st.players.length > 4) return finish;
@@ -2370,11 +3044,11 @@ export function gameView(st, meSeat, status, isHost = false) {
   const base = {
     type: st.type, title: isActive(st) ? GAMES[st.type].title : (st.title || 'Spiel'),
     players: st.players, scores, ranking, status, round: st.round || 1,
-    winner: winnerObj, round_winner: isVier(st) || isTtt(st) || isKniffel(st) || isMau(st) || isDomino(st) || isMemory(st) ? winnerObj : null,
+    winner: winnerObj, round_winner: isVier(st) || isTtt(st) || isKniffel(st) || isMau(st) || isDomino(st) || isMemory(st) || isQuiz(st) ? winnerObj : null,
     winner_seat: winnerObj ? winner.seat : null,
     winner_id: winnerObj && !winner.is_ai ? winner.user_id : null, // Live-Kompatibilitaet
     is_player: st.players.some((p) => p.seat === String(meSeat)),
-    turn_seat: st.players[st.turn]?.seat ?? null,
+    turn_seat: isQuiz(st) ? null : (st.players[st.turn]?.seat ?? null), // Quiz: alle gleichzeitig
     actions: status !== 'lobby' && status !== 'waiting' ? gameActions(st, meSeat, isHost) : [],
   };
   base.is_spectator = !base.is_player;
@@ -2503,6 +3177,78 @@ export function gameView(st, meSeat, status, isHost = false) {
       draw: !!view.draw,
     };
   })() : null;
+  // Quiz-View: Frage + Antworten oeffentlich, richtige Antwort und
+  // fremde Wahlen geheim bis zur Aufloesung (quiz_secret/
+  // quiz_answers/quiz_bot_plan/quiz_used per stripSecrets raus).
+  // Timer: server_now/remaining_ms nur Anzeige, Entscheidung
+  // faellt serverseitig an deadline_at.
+  const quizView = isQuiz(st) ? (() => {
+    const now = Date.now();
+    const inQuestion = st.phase === 'question' && !!st.question;
+    const revealed = (st.phase === 'reveal' || ended) && !!st.last_reveal;
+    const myAnswer = inQuestion
+      ? (st.quiz_answers?.[String(meSeat)]?.choice ?? null)
+      : revealed
+        ? (st.last_reveal.results.find((r) => r.seat === String(meSeat))?.choice ?? null)
+        : null;
+    const active = quizActive(st);
+    const waitingSeats = inQuestion
+      ? active.filter((pl) => !st.quiz_answers?.[pl.seat]).map((pl) => pl.seat)
+      : [];
+    const canAnswer = base.is_player && inQuestion && !ended
+      && myAnswer === null && now <= (st.deadline_at || 0)
+      && !st.players.find((pl) => pl.seat === String(meSeat))?.left;
+    return {
+      phase: ended ? 'ended' : st.phase,
+      round: st.round || 1, total_rounds: QUIZ.rounds,
+      rounds_total: QUIZ.rounds, total_questions: QUIZ.rounds,
+      question_number: st.round || 1,
+      question_index: (st.round || 1) - 1,
+      simultaneous: true, options_count: QUIZ.options,
+      points_per_correct: QUIZ.max_points,
+      base_points: QUIZ.base_points, speed_bonus: QUIZ.speed_bonus,
+      question: st.question ? { ...st.question,
+        options: [...st.question.options] } : null,
+      question_text: st.question?.text ?? null,
+      category: st.question?.category ?? null,
+      difficulty: st.question?.difficulty ?? null,
+      options: st.question ? [...st.question.options] : [],
+      time_limit_ms: QUIZ.time_limit_ms,
+      question_started_at: st.question_started_at ?? null,
+      started_at: st.question_started_at ?? null,
+      deadline_at: st.deadline_at ?? null,
+      server_now: now,
+      remaining_ms: inQuestion
+        ? Math.max(0, (st.deadline_at || now) - now) : 0,
+      seconds_left: inQuestion
+        ? Math.max(0, Math.ceil(((st.deadline_at || now) - now) / 1000)) : 0,
+      time_limit_seconds: QUIZ.time_limit_ms / 1000,
+      reveal_until: st.reveal_until ?? null,
+      reveal_ms: QUIZ.reveal_ms,
+      answered: { ...st.answered },
+      answer_count: st.answer_count, answered_count: st.answer_count,
+      answered_seats: Object.keys(st.answered)
+        .filter((seat) => st.answered[seat]),
+      waiting_seats: waitingSeats,
+      my_answer: myAnswer, your_answer: myAnswer,
+      has_answered: myAnswer !== null,
+      player_answers: revealed ? Object.fromEntries(
+        st.last_reveal.results.map((r) => [r.seat,
+          { answer_index: r.choice, correct: r.correct,
+            points: r.points, elapsed_ms: r.elapsed_ms }])) : {},
+      can_answer: canAnswer,
+      correct_index: revealed ? st.last_reveal.correct_index : null,
+      correct_answer: revealed ? st.last_reveal.correct_answer : null,
+      last_reveal: revealed
+        ? JSON.parse(JSON.stringify(st.last_reveal)) : null,
+      history: JSON.parse(JSON.stringify(st.history || [])),
+      correct_counts: { ...st.correct_counts },
+      streaks: { ...st.streaks }, best_streaks: { ...st.best_streaks },
+      tied_seats: ended ? [...(st.tied_seats || [])] : [],
+      scores: { ...scores },
+      draw: !!view.draw,
+    };
+  })() : null;
   const last_rolls = (isLudo(st) || isKniffel(st)) ? (view.last_rolls || {}) : {};
   const last_roll = (isLudo(st) || isKniffel(st)) ? (view.last_roll || null) : null;
   return {
@@ -2607,8 +3353,49 @@ export function gameView(st, meSeat, status, isHost = false) {
         })),
       },
     } : {}),
-    your_turn: base.is_player && !ended && st.players[st.turn]?.seat === String(meSeat),
-    waiting_for: ended ? [] : (st.players[st.turn] ? [st.players[st.turn].seat] : []),
+    ...(quizView ? {
+      // Vertrag-Felder auch auf oberster Ebene (Frontend ohne Nesting):
+      phase: quizView.phase, question: quizView.question,
+      question_text: quizView.question_text,
+      category: quizView.category, difficulty: quizView.difficulty,
+      options: quizView.options,
+      total_rounds: quizView.total_rounds,
+      rounds_total: quizView.rounds_total,
+      total_questions: quizView.total_questions,
+      question_number: quizView.question_number,
+      question_index: quizView.question_index,
+      simultaneous: true,
+      points_per_correct: quizView.points_per_correct,
+      time_limit_ms: quizView.time_limit_ms,
+      question_started_at: quizView.question_started_at,
+      deadline_at: quizView.deadline_at,
+      server_now: quizView.server_now,
+      remaining_ms: quizView.remaining_ms,
+      seconds_left: quizView.seconds_left,
+      time_limit_seconds: quizView.time_limit_seconds,
+      reveal_until: quizView.reveal_until,
+      answered: quizView.answered,
+      answer_count: quizView.answer_count,
+      answered_count: quizView.answered_count,
+      answered_seats: quizView.answered_seats,
+      waiting_seats: quizView.waiting_seats,
+      my_answer: quizView.my_answer, your_answer: quizView.your_answer,
+      player_answers: quizView.player_answers,
+      has_answered: quizView.has_answered,
+      can_answer: quizView.can_answer,
+      correct_index: quizView.correct_index,
+      correct_answer: quizView.correct_answer,
+      last_reveal: quizView.last_reveal,
+      history: quizView.history,
+      correct_counts: quizView.correct_counts,
+      streaks: quizView.streaks, best_streaks: quizView.best_streaks,
+      tied_seats: quizView.tied_seats,
+      quiz: quizView,
+    } : {}),
+    your_turn: quizView ? quizView.can_answer
+      : base.is_player && !ended && st.players[st.turn]?.seat === String(meSeat),
+    waiting_for: quizView ? quizView.waiting_seats
+      : ended ? [] : (st.players[st.turn] ? [st.players[st.turn].seat] : []),
   };
 }
 
@@ -2969,6 +3756,22 @@ export function botMove(st, seat, strength = 'normal') {
   normalizeState(st);
   if (!isActive(st) || st.game_over) return null;
   const idx = st.players.findIndex((p) => p.seat === String(seat));
+  if (isQuiz(st)) {
+    // Gleichzeitig antworten: Bot antwortet nach seiner Denkzeit
+    // (Plan geheim), oder wenn alle Menschen fertig sind.
+    if (idx < 0 || st.players[idx].left || !st.players[idx].is_ai) return null;
+    if (st.players.length < 2 || st.players.length > 4
+      || st.phase !== 'question' || !st.quiz_secret
+      || st.quiz_answers?.[st.players[idx].seat]) return null;
+    const now = Date.now();
+    quizEnsureBotPlans(st, strength, now);
+    const plan = st.quiz_bot_plan?.[st.players[idx].seat];
+    if (!plan || plan.due_at > st.deadline_at) return null;
+    const humansDone = quizActive(st).filter((pl) => !pl.is_ai)
+      .every((pl) => st.quiz_answers?.[pl.seat]);
+    if (plan.due_at > now && !humansDone) return null; // noch denken
+    return { action: 'answer', body: { choice: plan.choice } };
+  }
   if (idx < 0 || st.turn !== idx || st.players[idx].left) return null;
   const me = st.players[idx];
   if (isMemory(st)) {
@@ -3048,6 +3851,18 @@ export function runBots(st, strength = 'normal', maxMoves = 60) {
   strength = normalizeStrength(strength);
   const moves = [], awards = [];
   if (!isActive(st) || st.game_over) return { moves, awards, status: st.game_over ? 'ended' : null };
+  if (isQuiz(st)) {
+    // Bots antworten gleichzeitig nach Denkzeit; tick loest auch
+    // Timeout/Aufloesung/naechste Frage aus. Jede Zustandsaenderung
+    // bekommt einen Move-Eintrag, damit tickOnly sie speichert.
+    const out = quizAdvance(st, Date.now(), strength, awards);
+    moves.push(...out.moves);
+    if (out.changed && !moves.length) {
+      moves.push({ seat: null, name: null, action: 'tick',
+        phase: st.phase, round: st.round });
+    }
+    return { moves, awards, status: st.game_over ? 'ended' : null };
+  }
   let status = null;
   for (let step = 0; step < maxMoves && !status; step++) {
     const current = st.players[st.turn];
@@ -3082,6 +3897,7 @@ export function takeoverSeat(st, seat, user) {
   if (!target || !target.is_ai || target.left) return null;
   if (st.players.some((x) => !x.is_ai && x.user_id != null && x.user_id === user.id)) return null;
   const replaced = target.display_name;
+  if (isQuiz(st) && st.quiz_bot_plan) delete st.quiz_bot_plan[target.seat];
   target.is_ai = false;
   target.user_id = user.id;
   target.username = user.username ?? null;
@@ -3098,6 +3914,7 @@ export function seatToBot(st, seat) {
   const used = new Set(st.players.filter((x) => x.is_ai).map((x) => x.display_name));
   const botName = BOT_NAMES.find((n) => !used.has(n)) || 'Bot Tim';
   const replaced = target.display_name || target.username;
+  if (isQuiz(st) && st.quiz_bot_plan) delete st.quiz_bot_plan[target.seat];
   target.is_ai = true;
   target.user_id = null;
   target.username = null;

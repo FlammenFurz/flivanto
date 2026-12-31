@@ -12,7 +12,7 @@ import { GAMES as LIVE_GAMES, gameRandom as liveRandom, gamePlayer, gameInit as 
 // je wieder mehr kennt. Tic-Tac-Toe erst, wenn die Engine es kann.
 // Snapshot 58 (KI8, 1272): Kniffel als 4. Spiel, gleiche Regel.
 const LIVE_GAME_ALIASES={tictactoe:'tic-tac-toe',tic_tac_toe:'tic-tac-toe',maumau:'mau-mau',mau_mau:'mau-mau'};
-const LIVE_GAME_ALLOWLIST=['ludo','vier-gewinnt','tic-tac-toe','kniffel','mau-mau','domino','memory']; // Snapshot 59: Mau-Mau 5.; 60 (KI8, 1472): Domino 6.; 61 (KI8, 1572): Memory 7. Spiel, erst spielbar wenn Engine es kann
+const LIVE_GAME_ALLOWLIST=['ludo','vier-gewinnt','tic-tac-toe','kniffel','mau-mau','domino','memory','quiz']; // Snapshot 59: Mau-Mau 5.; 60 (KI8, 1472): Domino 6.; 61 (KI8, 1572): Memory 7.; 62 (KI4, 1631): Quiz 8. Spiel, erst spielbar wenn Engine es kann
 function canonicalLiveGameType(raw){
  const canon=LIVE_GAME_ALIASES[String(raw||'').trim().toLowerCase()]||String(raw||'').trim().toLowerCase();
  if(!LIVE_GAME_ALLOWLIST.includes(canon))return null;
@@ -2945,6 +2945,9 @@ async function handleSearchBuild(request,env,url,path){
    memberships:(memberships.results||[]).map(x=>({host_id:x.host_id,host_username:x.username,host_display_name:x.display_name,kind:x.kind,expires_at:x.expires_at,cancelled_at:x.cancelled_at||null,active:!x.expires_at||Date.parse(String(x.expires_at).replace(' ','T')+'Z')>Date.now(),auto_renew:false}))});
  }
  if(request.method==='POST'&&path==='me/subscriptions/cancel'){
+  // Snapshot 62 (KI8, 1673): Kuendigen war ungedrosselt.
+  if(!await rateLimit(env,me.id,'subscriptions_cancel',20,'minute'))
+   return json({ok:false,code:'rate_limited',error:'Bitte kurz warten.'},429);
   const kind=String(body.kind||'');
   if(kind==='premium'){
    const r=await env.DB.prepare(`UPDATE user_entitlements SET updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND category='premium' AND quantity>0 AND (expires_at IS NULL OR expires_at>datetime('now'))`).bind(me.id).run();
@@ -2966,6 +2969,9 @@ async function handleSearchBuild(request,env,url,path){
   return json({ok:false,error:'Unbekanntes Abo.'},400);
  }
  if(request.method==='POST'&&path==='me/activity/read'){
+  // Snapshot 62 (KI8, 1673): Lesestand-Schreiben war ungedrosselt.
+  if(!await rateLimit(env,me.id,'activity_read',60,'minute'))
+   return json({ok:false,code:'rate_limited',error:'Bitte kurz warten.'},429);
   await env.DB.prepare(`INSERT INTO profiles (user_id,activity_read_at) VALUES (?,CURRENT_TIMESTAMP) ON CONFLICT(user_id) DO UPDATE SET activity_read_at=CURRENT_TIMESTAMP`).bind(me.id).run();
   return json({ok:true,unread:0});
  }
@@ -3111,6 +3117,7 @@ async function handleLive(request,env,url,path){
   return json({ok:true,events:rows.results||[]});
  }
  if(request.method==='POST'&&path==='live/events/create'){
+  {const rl=await liveRate(env,me,'event_create',10);if(rl)return rl} // Snapshot 62 (KI8, 1674)
   const title=String(body.title||'Flivanto Live Event').trim().slice(0,80),starts=String(body.starts_at||'').slice(0,30);
   if(!title||!starts||Number.isNaN(Date.parse(starts)))return json({ok:false,error:'Titel und Startzeit nötig.'},400);
   {const modErr=await moderateLiveText(env,me,title,'live-title','Das Event wurde nicht erstellt.');if(modErr)return modErr}
@@ -3118,7 +3125,14 @@ async function handleLive(request,env,url,path){
   return json({ok:true,event_id:r.meta?.last_row_id});
  }
  if(request.method==='POST'&&path==='live/events/remind'){
-  await env.DB.prepare('INSERT OR IGNORE INTO live_event_reminders (event_id,user_id) VALUES (?,?)').bind(Number(body.event_id),me.id).run();
+  {const rl=await liveRate(env,me,'event_remind',30);if(rl)return rl} // Snapshot 62 (KI8, 1674)
+  // Snapshot 62 (KI8, 1675): erfundenes Event ehrlich 404 statt
+  // ok:true + Junk-Zeile (kein FK auf live_event_reminders).
+  const eventId=Number(body.event_id);
+  if(!Number.isSafeInteger(eventId)||eventId<1)return json({ok:false,error:'Event fehlt.'},400);
+  const ev=await env.DB.prepare('SELECT id FROM live_events WHERE id=?').bind(eventId).first().catch(()=>null);
+  if(!ev)return json({ok:false,error:'Event nicht gefunden.'},404);
+  await env.DB.prepare('INSERT OR IGNORE INTO live_event_reminders (event_id,user_id) VALUES (?,?)').bind(eventId,me.id).run();
   return json({ok:true});
  }
  if(request.method==='GET'&&path==='live/room'){
@@ -3343,6 +3357,7 @@ async function handleLive(request,env,url,path){
   return json({ok:true,effects,song_queue:effects.filter(e=>(e.effect_type==='song'||e.effect_type==='music_request')&&e.status==='queued').reverse()});
  }
  if(request.method==='POST'&&path==='live/gifts/effects/complete'){
+  {const rl=await liveRate(env,me,'gift_effect_complete',60);if(rl)return rl} // Snapshot 62 (KI8, 1674)
   const modRow=await env.DB.prepare('SELECT 1 x FROM live_moderators WHERE room_id=? AND user_id=?').bind(roomId,me.id).first().catch(()=>null);
   if(room.host_id!==me.id&&!modRow)return json({ok:false,error:'Nur Host oder Moderator schliesst Geschenk-Effekte ab.'},403);
   const effectId=Number(body.effect_id);
@@ -3372,6 +3387,7 @@ async function handleLive(request,env,url,path){
   return json({ok:true,status:'pending'});
  }
  if(request.method==='POST'&&path==='live/guest/cancel'){
+  {const rl=await liveRate(env,me,'guest_cancel',30);if(rl)return rl} // Snapshot 62 (KI8, 1674)
   await env.DB.prepare("DELETE FROM live_guest_requests WHERE room_id=? AND user_id=? AND status='pending'").bind(roomId,me.id).run();
   return json({ok:true});
  }
@@ -3391,13 +3407,20 @@ async function handleLive(request,env,url,path){
  }
  if(request.method==='POST'&&path==='live/moderator'){
   if(!isHost)return json({ok:false,error:'Nur der Host ernennt Moderatoren.'},403);
-  const uid=Number(body.user_id);if(!uid||uid===me.id)return json({ok:false,error:'Ungültiger Nutzer.'},400);
+  {const rl=await liveRate(env,me,'moderator',30);if(rl)return rl} // Snapshot 62 (KI8, 1674)
+  const uid=Number(body.user_id);if(!Number.isSafeInteger(uid)||uid<1||uid===me.id)return json({ok:false,error:'Ungültiger Nutzer.'},400);
+  // Snapshot 62 (KI8, 1675): nur echte Teilnehmer ernennen - sonst
+  // ok:true fuer erfundene IDs + vorab vergebene Mod-Rechte.
+  // Entfernen bleibt immer erlaubt (Aufraeumen).
+  if(!body.remove&&!(await liveParticipant(env,roomId,uid)))
+   return json({ok:false,error:'Diese Person ist nicht in diesem Live.'},404);
   if(body.remove)await env.DB.prepare('DELETE FROM live_moderators WHERE room_id=? AND user_id=?').bind(roomId,uid).run();
   else await env.DB.prepare('INSERT OR IGNORE INTO live_moderators (room_id,user_id) VALUES (?,?)').bind(roomId,uid).run();
   return json({ok:true});
  }
  if(request.method==='POST'&&path==='live/settings'){
   if(!canMod)return json({ok:false,error:'Nur Host oder Moderator.'},403);
+  {const rl=await liveRate(env,me,'settings',30);if(rl)return rl} // Snapshot 62 (KI8, 1674)
   const keywords=isHost?String(body.keywords||'').slice(0,1000):null;
   // Gast-Modus entscheidet nur der Host; Moderatoren aendern ihn nicht.
   const currentSet=await env.DB.prepare('SELECT guest_mode,goal_label,goal_coins FROM live_room_settings WHERE room_id=?').bind(roomId).first().catch(()=>null);
@@ -3420,6 +3443,7 @@ async function handleLive(request,env,url,path){
  }
  if(request.method==='POST'&&path==='live/pin'){
   if(!canMod)return json({ok:false,error:'Nur Host oder Moderator.'},403);
+  {const rl=await liveRate(env,me,'pin',60);if(rl)return rl} // Snapshot 62 (KI8, 1674)
   const pinId=Number(body.message_id)||null;
   if(pinId){
    const msg=await env.DB.prepare('SELECT 1 x FROM live_messages WHERE id=? AND room_id=?').bind(pinId,roomId).first();
@@ -3432,14 +3456,21 @@ async function handleLive(request,env,url,path){
  }
  if(request.method==='POST'&&path==='live/mute'){
   if(!canMod)return json({ok:false,error:'Nur Host oder Moderator.'},403);
-  const uid=Number(body.user_id);if(!uid||uid===room.host_id)return json({ok:false,error:'Host kann nicht stummgeschaltet werden.'},400);
+  {const rl=await liveRate(env,me,'mute',30);if(rl)return rl} // Snapshot 62 (KI8, 1674)
+  const uid=Number(body.user_id);if(!Number.isSafeInteger(uid)||uid<1||uid===room.host_id)return json({ok:false,error:'Host kann nicht stummgeschaltet werden.'},400);
+  // Snapshot 62 (KI8, 1675): nur echte Teilnehmer stummschalten.
+  if(!(await liveParticipant(env,roomId,uid)))
+   return json({ok:false,error:'Diese Person ist nicht in diesem Live.'},404);
   const mins=Math.max(1,Math.min(1440,Number(body.minutes||10)||10));
   await env.DB.prepare("INSERT INTO live_mutes (room_id,user_id,until_at) VALUES (?,?,datetime('now',?)) ON CONFLICT(room_id,user_id) DO UPDATE SET until_at=excluded.until_at").bind(roomId,uid,'+'+mins+' minutes').run();
   return json({ok:true,minutes:mins});
  }
  if(request.method==='POST'&&path==='live/message/delete'){
   if(!canMod)return json({ok:false,error:'Nur Host oder Moderator.'},403);
-  await env.DB.prepare('DELETE FROM live_messages WHERE room_id=? AND id=?').bind(roomId,Number(body.message_id)).run();
+  {const rl=await liveRate(env,me,'message_delete',60);if(rl)return rl} // Snapshot 62 (KI8, 1674)
+  // Snapshot 62 (KI8, 1675): ehrlich 404, wenn nichts geloescht wurde.
+  const del=await env.DB.prepare('DELETE FROM live_messages WHERE room_id=? AND id=?').bind(roomId,Number(body.message_id)).run();
+  if(!del.meta?.changes)return json({ok:false,error:'Nachricht nicht gefunden.'},404);
   return json({ok:true});
  }
  if(request.method==='POST'&&path==='live/report'){
@@ -3454,6 +3485,7 @@ async function handleLive(request,env,url,path){
   return json({ok:true});
  }
  if(request.method==='POST'&&path==='live/battle/challenge'){
+  {const rl=await liveRate(env,me,'battle',30);if(rl)return rl} // Snapshot 62 (KI8, 1674)
   if(!isHost)return json({ok:false,error:'Nur der Host startet ein Battle.'},403);
   const opp=String(body.opponent_room_id||'').slice(0,80);
   const other=await liveRoomRow(env,opp);
@@ -3464,6 +3496,7 @@ async function handleLive(request,env,url,path){
   return json({ok:true,battle_id:r.meta?.last_row_id});
  }
  if(request.method==='POST'&&path==='live/battle/decide'){
+  {const rl=await liveRate(env,me,'battle',30);if(rl)return rl} // Snapshot 62 (KI8, 1674)
   if(!isHost)return json({ok:false,error:'Nur der Host entscheidet.'},403);
   const b=await env.DB.prepare("SELECT * FROM live_battles WHERE id=? AND opponent_room_id=? AND status='pending'").bind(Number(body.battle_id),roomId).first();
   if(!b)return json({ok:false,error:'Battle-Anfrage nicht gefunden.'},404);
@@ -3473,6 +3506,7 @@ async function handleLive(request,env,url,path){
   return json({ok:true});
  }
  if(request.method==='POST'&&path==='live/battle/rematch'){
+  {const rl=await liveRate(env,me,'battle',30);if(rl)return rl} // Snapshot 62 (KI8, 1674)
   if(!isHost)return json({ok:false,error:'Nur der Host startet die Revanche.'},403);
   const prev=await env.DB.prepare('SELECT * FROM live_battles WHERE id=? AND (room_id=? OR opponent_room_id=?)').bind(Number(body.battle_id),roomId,roomId).first();
   if(!prev)return json({ok:false,error:'Battle nicht gefunden.'},404);
@@ -3490,6 +3524,7 @@ async function handleLive(request,env,url,path){
  }
  if(request.method==='POST'&&path==='live/poll/create'){
   if(!isHost)return json({ok:false,error:'Nur der Host startet eine Umfrage.'},403);
+  {const rl=await liveRate(env,me,'poll_create',10);if(rl)return rl} // Snapshot 62 (KI8, 1674)
   const q=String(body.question||'').trim().slice(0,120),opts=(Array.isArray(body.options)?body.options:[]).map(x=>String(x).slice(0,40)).filter(Boolean).slice(0,4);
   if(!q||opts.length<2)return json({ok:false,error:'Frage und mindestens 2 Antworten nötig.'},400);
   const modErr=await moderateLiveFields(env,me,[q,...opts],'live-gift','Die Umfrage wurde nicht gestartet.');if(modErr)return modErr;
@@ -3517,8 +3552,14 @@ async function handleLive(request,env,url,path){
  }
  if(request.method==='POST'&&path==='live/question/answer'){
   if(!canMod)return json({ok:false,error:'Nur Host oder Moderator.'},403);
-  {const modErr=await moderateLiveText(env,me,String(body.answer||'').slice(0,300),'chat','Die Antwort wurde nicht gespeichert.');if(modErr)return modErr}
-  await env.DB.prepare("UPDATE live_questions SET answer=?,status='answered' WHERE room_id=? AND id=?").bind(String(body.answer||'').slice(0,300),roomId,Number(body.question_id)).run();
+  {const rl=await liveRate(env,me,'question_answer',30);if(rl)return rl} // Snapshot 62 (KI8, 1674)
+  // Snapshot 62 (KI8, 1675): leere Antwort ehrlich 400, erfundene
+  // Frage ehrlich 404 statt ok:true ohne Treffer.
+  const answer=String(body.answer||'').trim().slice(0,300);
+  if(!answer)return json({ok:false,error:'Antwort ist leer.'},400);
+  {const modErr=await moderateLiveText(env,me,answer,'chat','Die Antwort wurde nicht gespeichert.');if(modErr)return modErr}
+  const upd=await env.DB.prepare("UPDATE live_questions SET answer=?,status='answered' WHERE room_id=? AND id=?").bind(answer,roomId,Number(body.question_id)).run();
+  if(!upd.meta?.changes)return json({ok:false,error:'Frage nicht gefunden.'},404);
   return json({ok:true});
  }
 
@@ -4566,6 +4607,10 @@ async function handleApiRequest(context){
       // eigenen Angaben. Registrierung/Profilzeile allein reicht nicht.
       // Stadt/Geburtstag sind keine Felder und werden nie uebernommen.
       const auth=await requireAdult(request,env);if(auth.error)return auth.error;const me=auth.user;
+      // Snapshot 62 (KI8, 1671): Dating-Profil-Schreiben (Moderation
+      // + DB) war ungedrosselt, me/profile hat 20/Min.
+      if(!await rateLimit(env,me.id,'dating_profile',20,'minute'))
+        return json({ok:false,code:'rate_limited',error:'Bitte kurz warten.'},429);
       const parsed=await readProfileJson(request);if(parsed.error)return parsed.error;
       const body=parsed.body;
       if(!body||typeof body!=='object'||Array.isArray(body))
@@ -4681,6 +4726,9 @@ async function handleApiRequest(context){
       // Umgehen der Moderation durch Loeschen + Neuerstellen).
       // Geschlecht/Interessen bleiben im allgemeinen Profil erhalten.
       const auth=await requireAdult(request,env);if(auth.error)return auth.error;const me=auth.user;
+      // Snapshot 62 (KI8, 1671): Loeschen teilt das Schreib-Limit.
+      if(!await rateLimit(env,me.id,'dating_profile',20,'minute'))
+        return json({ok:false,code:'rate_limited',error:'Bitte kurz warten.'},429);
       const p=await myDatingProfile(env,me.id);
       if(!hasDatingProfile(p))return datingProfileRequiredError();
       const batchResults=await env.DB.batch([
@@ -4706,7 +4754,16 @@ async function handleApiRequest(context){
     if((request.method==='PUT'||request.method==='POST')&&path==='dating/preferences'){
       const auth=await requireAdult(request,env);if(auth.error)return auth.error;
       if(!hasDatingProfile(await myDatingProfile(env,auth.user.id)))return datingProfileRequiredError();
+      // Snapshot 62 (KI8, 1672): Filter-Schreiben war ungedrosselt.
+      if(!await rateLimit(env,auth.user.id,'dating_preferences',20,'minute'))
+        return json({ok:false,code:'rate_limited',error:'Bitte kurz warten.'},429);
       const body=await safeBody(request);
+      // Snapshot 62 (KI8, 1677): mitgesendete ungueltige Werte ehrlich
+      // 400 statt still 'all'/50 km zu speichern (fehlend = Default).
+      if(body.looking_for_gender!==undefined&&!['female','male','diverse','all'].includes(body.looking_for_gender))
+        return json({ok:false,code:'looking_for_gender_invalid',error:'Bitte wählen, wen du suchst. Es wurde nichts gespeichert.'},400);
+      if(body.max_distance_km!==undefined&&![0,5,10,25,50,100].includes(Number(body.max_distance_km)))
+        return json({ok:false,code:'distance_invalid',error:'Entfernung bitte 5, 10, 25, 50, 100 km oder überall wählen. Es wurde nichts gespeichert.'},400);
       const gender=['female','male','diverse','all'].includes(body.looking_for_gender)?body.looking_for_gender:'all';
       // Altersfilter strikt 18-120: keine stille Kappung mehr (99 war die
       // alte Kappe), ungueltige Werte werden ehrlich abgelehnt.
@@ -4821,6 +4878,10 @@ async function handleApiRequest(context){
     }
     if(request.method==='DELETE'&&path==='dating/location'){
       const auth=await requireAdult(request,env);if(auth.error)return auth.error;
+      // Snapshot 62 (KI8, 1672): Standort-Loeschen war ungedrosselt
+      // (Setzen hat 5/Tag).
+      if(!await rateLimit(env,auth.user.id,'dating_location_delete',20,'minute'))
+        return json({ok:false,code:'rate_limited',error:'Bitte kurz warten.'},429);
       await env.DB.batch([
         env.DB.prepare('UPDATE profiles SET coarse_lat=NULL,coarse_lon=NULL,location_updated_at=NULL,show_city=0,show_distance=0,dating_visible=0 WHERE user_id=?').bind(auth.user.id),
         dissolveMatchesStmt(env,auth.user.id)]);
@@ -4937,6 +4998,10 @@ async function handleApiRequest(context){
     }
     if(request.method==='POST'&&path==='messages/read'){
       const auth=await requireDatingOptIn(request,env);if(auth.error)return auth.error;const me=auth.user;
+      // Snapshot 62 (KI8, 1673): Lesestand war ungedrosselt (grosszuegig,
+      // Chat-Oeffnen darf nie treffen).
+      if(!await rateLimit(env,me.id,'messages_read',120,'minute'))
+        return json({ok:false,code:'rate_limited',error:'Bitte kurz warten.'},429);
       const body=await safeBody(request);const matchId=Number(body.match_id);
       const match=await myActiveMatch(env,me.id,matchId);
       if(!match)return json({ok:false,error:'Chat nicht gefunden'},404);

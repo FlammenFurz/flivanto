@@ -1511,6 +1511,11 @@ const GAME_ROOM_CATALOG = {
   // kann (canonicalGameType) - kein Fake-Warteraum ohne Engine.
   // Grenzen kommen aus der Engine (gameBounds), [2,4] nur Fallback.
   memory:[2,4],
+  // Snapshot 62 (KI4, 1631): Quiz als 8. Spiel in der Allowlist.
+  // Gleiche Regel: erst spielbar, wenn ENGINE_GAMES es wirklich
+  // kann (canonicalGameType) - kein Fake-Warteraum ohne Engine.
+  // Grenzen kommen aus der Engine (gameBounds), [2,4] nur Fallback.
+  quiz:[2,4],
 };
 const GAME_TYPE_ALIASES = { tictactoe: 'tic-tac-toe', tic_tac_toe: 'tic-tac-toe',
   maumau: 'mau-mau', mau_mau: 'mau-mau' };
@@ -1869,7 +1874,7 @@ async function gameRooms(env, req, user, body, path, method, url) {
         (SELECT COUNT(*) FROM game_room_members m WHERE m.room_id=r.id AND m.role='spectator') AS spectators
        FROM game_rooms r JOIN users u ON u.id=r.host_id
        WHERE r.visibility='public' AND r.status IN ('waiting','playing')
-         AND r.game_type IN ('ludo','vier-gewinnt','tic-tac-toe','tictactoe','kniffel','mau-mau','domino','memory')
+         AND r.game_type IN ('ludo','vier-gewinnt','tic-tac-toe','tictactoe','kniffel','mau-mau','domino','memory','quiz')
        ORDER BY r.id DESC LIMIT 51`);
     return json(200, { ok: true, truncated: rows.length > 50, rooms: rows.slice(0, 50).map((r) => ({
       id: r.id, game_type: r.game_type, title: r.title, status: r.status,
@@ -2369,6 +2374,10 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
       return json(200, { ok: true, wallet: walletView(await getWallet(env, user)) });
     }
     if (path === '/api/wallet/transactions' && method === 'GET') {
+      // Snapshot 62 (KI8, 1676): schwerer Mehrquellen-Verlauf war
+      // ungedrosselt (9 Abfragen je Aufruf) - grosszuegig 60/Min.
+      if (!(await rateLimit(env, `wallet-transactions:${user.id}`, 60, 60)))
+        return fail(429, 'rate_limited', 'Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.');
       // Snapshot 37: alle Buchungen an einer Stelle (Tausch/Admin, Shop,
       // Live-Geschenke gesendet/erhalten, Live-Extras). Jede Quelle einzeln
       // abgesichert, falls eine Tabelle in der Live-DB noch fehlt.
@@ -2446,6 +2455,10 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
       if (!requireRole(user, isAdminArea ? 'admin' : 'moderator')) return fail(404, 'not_found', 'Nicht gefunden.');
 
       if (path === '/api/moderation/reports' && method === 'GET') {
+        // Snapshot 62 (KI8, 1676): Admin-/Mod-Lesezugriffe waren
+        // ungedrosselt - grosszuegig, Panel laedt mehrere auf einmal.
+        if (!(await rateLimit(env, `admin-read:${user.id}`, 120, 60)))
+          return fail(429, 'rate_limited', 'Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.');
         const rows = await all(env,
           `SELECT r.id,r.reason,r.details,r.context,r.target_type,r.target_id,r.status,r.created_at,
                   rep.username AS reporter, tgt.username AS target
@@ -2474,6 +2487,8 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
       if (!isAdminArea) return fail(404, 'not_found', 'Nicht gefunden.');
 
       if (path === '/api/admin/overview' && method === 'GET') {
+        if (!(await rateLimit(env, `admin-read:${user.id}`, 120, 60)))
+          return fail(429, 'rate_limited', 'Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.');
         const stats = await first(env,
           `SELECT (SELECT COUNT(*) FROM users) AS users,
                   (SELECT COUNT(*) FROM users WHERE email_verified_at IS NOT NULL) AS verified,
@@ -2485,6 +2500,9 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
         return json(200, { ok: true, stats, email_verification: emailReady(env), real_money_topup_enabled: false });
       }
       if (path === '/api/admin/users' && method === 'GET') {
+        // Snapshot 62 (KI8, 1676): LIKE-Vollsuche eigenes Limit.
+        if (!(await rateLimit(env, `admin-users-search:${user.id}`, 60, 60)))
+          return fail(429, 'rate_limited', 'Zu viele Suchen in kurzer Zeit. Bitte kurz warten.');
         // Escape LIKE wildcards: q is a literal search, not a pattern.
         const q = `%${norm(url.searchParams.get('q') || '').slice(0, 80).replace(/[%_\\]/g, '\\$&')}%`;
         const rows = await all(env,
@@ -2493,6 +2511,8 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
           users: rows.slice(0, 100).map((u) => adminUserView(u, user)) });
       }
       if (path === '/api/admin/audit' && method === 'GET') {
+        if (!(await rateLimit(env, `admin-read:${user.id}`, 120, 60)))
+          return fail(429, 'rate_limited', 'Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.');
         // Akteur nur innerhalb des Admin-Panels (nie oeffentlich).
         const rows = await all(env,
           `SELECT a.*, u.username AS actor_username FROM admin_audit a
