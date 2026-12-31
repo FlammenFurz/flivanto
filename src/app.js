@@ -1502,6 +1502,10 @@ const GAME_ROOM_CATALOG = {
   // Spielergrenzen kommen unten aus der Engine (gameBounds), der
   // Katalogwert ist nur Fallback, falls die Engine keine nennt.
   'mau-mau':[2,4],
+  // Snapshot 60 (KI8, 1471): Domino als 6. Spiel in der Allowlist.
+  // Gleiche Regel: erst spielbar, wenn ENGINE_GAMES es wirklich
+  // kann (canonicalGameType) - kein Fake-Warteraum ohne Engine.
+  domino:[2,4],
 };
 const GAME_TYPE_ALIASES = { tictactoe: 'tic-tac-toe', tic_tac_toe: 'tic-tac-toe',
   maumau: 'mau-mau', mau_mau: 'mau-mau' };
@@ -1860,7 +1864,7 @@ async function gameRooms(env, req, user, body, path, method, url) {
         (SELECT COUNT(*) FROM game_room_members m WHERE m.room_id=r.id AND m.role='spectator') AS spectators
        FROM game_rooms r JOIN users u ON u.id=r.host_id
        WHERE r.visibility='public' AND r.status IN ('waiting','playing')
-         AND r.game_type IN ('ludo','vier-gewinnt','tic-tac-toe','tictactoe','kniffel','mau-mau')
+         AND r.game_type IN ('ludo','vier-gewinnt','tic-tac-toe','tictactoe','kniffel','mau-mau','domino')
        ORDER BY r.id DESC LIMIT 51`);
     return json(200, { ok: true, truncated: rows.length > 50, rooms: rows.slice(0, 50).map((r) => ({
       id: r.id, game_type: r.game_type, title: r.title, status: r.status,

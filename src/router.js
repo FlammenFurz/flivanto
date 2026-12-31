@@ -124,6 +124,7 @@ export async function handleRequest(request,env){
   // Snapshot 55 (KI8): Body-Fehler aus legacy.js ehrlich durchreichen.
   if(e&&e.code==='body_too_large') return errJson(413,'body_too_large','Anfrage zu groß.');
   if(e&&e.code==='invalid_json') return errJson(400,'invalid_json','Ungültige Anfrage.');
+  if(e&&e.code==='unsupported_media_type') return errJson(415,'unsupported_media_type','Bitte JSON senden.'); // Snapshot 60 (KI8, 1475)
   console.error('router',e&&e.message);
   return errJson(500,'internal_error','Gerade ist etwas schiefgelaufen. Bitte erneut versuchen.');}
 }

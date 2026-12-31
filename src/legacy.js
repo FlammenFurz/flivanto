@@ -12,7 +12,7 @@ import { GAMES as LIVE_GAMES, gameRandom as liveRandom, gamePlayer, gameInit as 
 // je wieder mehr kennt. Tic-Tac-Toe erst, wenn die Engine es kann.
 // Snapshot 58 (KI8, 1272): Kniffel als 4. Spiel, gleiche Regel.
 const LIVE_GAME_ALIASES={tictactoe:'tic-tac-toe',tic_tac_toe:'tic-tac-toe',maumau:'mau-mau',mau_mau:'mau-mau'};
-const LIVE_GAME_ALLOWLIST=['ludo','vier-gewinnt','tic-tac-toe','kniffel','mau-mau']; // Snapshot 59 (KI9, 1382): Mau-Mau als 5. Spiel
+const LIVE_GAME_ALLOWLIST=['ludo','vier-gewinnt','tic-tac-toe','kniffel','mau-mau','domino']; // Snapshot 59: Mau-Mau 5. Spiel; Snapshot 60 (KI8, 1472): Domino 6. Spiel, erst spielbar wenn Engine es kann
 function canonicalLiveGameType(raw){
  const canon=LIVE_GAME_ALIASES[String(raw||'').trim().toLowerCase()]||String(raw||'').trim().toLowerCase();
  if(!LIVE_GAME_ALLOWLIST.includes(canon))return null;
@@ -564,6 +564,10 @@ async function readProfileJson(request){
   // die Kappe, text() lud erst alles in den Speicher).
   const capped=await readCappedBytes(request,8192);
   if(!capped.ok)return profileError('body_too_large','Anfrage zu groß. Es wurde nichts gespeichert.',413);
+  // Snapshot 60 (KI8, 1475): ehrlich JSON wie app.js/chatrooms.js -
+  // text/plain mit JSON-Inhalt ist kein gueltiger API-Body (415).
+  if(capped.bytes.length&&(request.headers.get('content-type')||'').split(';')[0].trim().toLowerCase()!=='application/json')
+    return profileError('unsupported_media_type','Bitte JSON senden. Es wurde nichts gespeichert.',415);
   const text=new TextDecoder().decode(capped.bytes);
   try{return {body:JSON.parse(text||'{}')}}
   catch(e){return profileError('body_invalid','Ungültige Daten. Es wurde nichts gespeichert.')}
@@ -639,6 +643,11 @@ async function safeBody(request){
   const capped=await readCappedBytes(request,MAX_BODY_BYTES);
   if(!capped.ok){const e=new Error('body_too_large');e.code='body_too_large';throw e}
   if(!capped.bytes.length)return {};
+  // Snapshot 60 (KI8, 1475): ehrlich JSON wie app.js/chatrooms.js
+  // (415 statt text/plain-Junk als Body zu akzeptieren). Leerer
+  // Body bleibt {} (z. B. Logout), Apple-Callback nutzt formData.
+  if((request.headers.get('content-type')||'').split(';')[0].trim().toLowerCase()!=='application/json'){
+    const e=new Error('unsupported_media_type');e.code='unsupported_media_type';throw e}
   let b;
   try{b=JSON.parse(new TextDecoder().decode(capped.bytes))}
   catch(e){const err=new Error('invalid_json');err.code='invalid_json';throw err}
@@ -946,6 +955,8 @@ async function readActionBody(request,idField,actions){
   // chunked Bodies unbegrenzt), Fehler ehrlich 413 statt 400/500.
   const capped=await readCappedBytes(request,MAX_BODY_BYTES);
   if(!capped.ok)return {error:json({ok:false,code:'body_too_large',error:'Anfrage zu groß.'},413)};
+  if(capped.bytes.length&&(request.headers.get('content-type')||'').split(';')[0].trim().toLowerCase()!=='application/json')
+    return {error:json({ok:false,code:'unsupported_media_type',error:'Bitte JSON senden.'},415)}; // Snapshot 60 (KI8, 1475)
   let body;try{body=JSON.parse(new TextDecoder().decode(capped.bytes))}catch(e){body=null}
   if(!body||typeof body!=='object'||Array.isArray(body)
      ||Object.keys(body).some(k=>k!==idField&&k!=='action')
@@ -3927,6 +3938,9 @@ async function handleApiRequest(context){
  // Alte Echtgeld-/Payout-Routen bleiben blockiert. Der neue Shop verkauft
  // nur mit vorhandenem Coins-/Diamanten-Guthaben ueber /shop/purchase;
  // Echtgeld-Aufladung ist bis PayPal/Stripe-Webhooks ehrlich deaktiviert.
+ // Snapshot 60 (KI8, 1477): OPTIONS ehrlich 405 statt 403 csrf
+ // (keine CORS-API, Same-Origin-App; wie app.js/chatrooms.js).
+ if(request.method==='OPTIONS')return json({ok:false,code:'method_not_allowed',error:'Methode nicht erlaubt.'},405);
  const SHOP_ROUTES=new Set(['create-paypal-order','paypal-return','create-checkout-session','stripe-webhook','request-payout','admin/payouts']);
  if(SHOP_ROUTES.has(path))return json({ok:false,code:'topup_not_activated',error:'Echtgeld-Aufladung ist noch nicht aktiviert. Kaufen geht aktuell mit Coins oder Diamanten im Shop.'},410);
  if(request.method!=='GET'&&!(request.method==='POST'&&path==='auth/social/callback/apple')&&!csrfOk(request,url,env))return json({ok:false,code:'csrf',error:'Ungültige Herkunft'},403);
@@ -4068,6 +4082,10 @@ async function handleApiRequest(context){
     await ensureVisibilityColumns(env);const me=auth.user.id;
     if(request.method==='GET'){const r=await env.DB.prepare('SELECT account_visibility FROM profiles WHERE user_id=?').bind(me).first();let v=r?.account_visibility;if(!v){try{const u=await env.DB.prepare('SELECT visibility FROM users WHERE id=?').bind(me).first();if(['public','followers','private'].includes(u?.visibility))v=u.visibility}catch(e){}}return json({ok:true,account_visibility:v||'public',visibility_requests_enabled:true})}
     if(request.method!=='PATCH'&&request.method!=='POST')return json({ok:false,error:'Methode nicht erlaubt'},405);
+    // Snapshot 60 (KI8, 1476): Sichtbarkeits-Wechsel war ungedrosselt
+    // (public loest Auto-Accept aller Follow-Anfragen aus).
+    if(!await rateLimit(env,me,'visibility',20,'minute'))
+      return json({ok:false,code:'rate_limited',error:'Zu viele Änderungen in kurzer Zeit. Bitte kurz warten.'},429);
     const body=await safeBody(request);const v=body.account_visibility;
     if(!['public','followers','private'].includes(v))return json({ok:false,error:'Bitte öffentlich, nur Follower oder privat wählen.'},400);
     await env.DB.prepare(`INSERT INTO profiles (user_id,account_visibility,last_active_at) VALUES (?,?,CURRENT_TIMESTAMP) ON CONFLICT(user_id) DO UPDATE SET account_visibility=excluded.account_visibility,last_active_at=CURRENT_TIMESTAMP`).bind(me,v).run();
@@ -4085,6 +4103,10 @@ async function handleApiRequest(context){
       return json({ok:true,incoming:reqMap(incoming),outgoing:reqMap(outgoing)});
     }
     if(request.method!=='POST')return json({ok:false,error:'Methode nicht erlaubt'},405);
+    // Snapshot 60 (KI8, 1476): Follow-Anfragen entscheiden war als
+    // einzige Follow-Mutation ungedrosselt (follow selbst: 60/Min).
+    if(!await rateLimit(env,me,'follow_requests',60,'minute'))
+      return json({ok:false,code:'rate_limited',error:'Bitte kurz warten'},429);
     const body=await safeBody(request);const other=body.user_id,action=body.action;
     if(!Number.isSafeInteger(other)||other<1||other===me||!['accept','decline','cancel'].includes(action))return json({ok:false,error:'Ungültige Follow-Anfrage.'},400);
     if(action==='cancel'){await env.DB.prepare('DELETE FROM follow_requests WHERE requester_id=? AND target_id=?').bind(me,other).run();return json({ok:true,cancelled:true})}
@@ -5344,6 +5366,7 @@ async function handleApiRequest(context){
   // Snapshot 55 (KI8): Body-Fehler ehrlich 413/400 JSON statt 500.
   if(error&&error.code==='body_too_large')return json({ok:false,code:'body_too_large',error:'Anfrage zu groß.'},413);
   if(error&&error.code==='invalid_json')return json({ok:false,code:'invalid_json',error:'Ungültige Anfrage.'},400);
+  if(error&&error.code==='unsupported_media_type')return json({ok:false,code:'unsupported_media_type',error:'Bitte JSON senden.'},415); // Snapshot 60 (KI8, 1475)
   if(error&&error.code==='social_schema_invalid')return json({ok:false,code:'social_not_activated',error:'Social-Anmeldung ist noch nicht aktiviert. Die Datenbank muss erst vom Betreiber geprüft werden.'},503);
   console.error(error);return json({ok:false,code:'internal_error',error:'Interner Fehler. Bitte versuche es gleich erneut.'},500)}
 }
@@ -5360,6 +5383,7 @@ export async function onRequest(context){
   }catch(error){
     if(error&&error.code==='body_too_large')return json({ok:false,code:'body_too_large',error:'Anfrage zu groß.'},413);
     if(error&&error.code==='invalid_json')return json({ok:false,code:'invalid_json',error:'Ungültige Anfrage.'},400);
+    if(error&&error.code==='unsupported_media_type')return json({ok:false,code:'unsupported_media_type',error:'Bitte JSON senden.'},415); // Snapshot 60 (KI8, 1475)
     if(error&&error.code==='social_schema_invalid')
       return json({ok:false,code:'social_not_activated',error:'Social-Anmeldung ist noch nicht aktiviert. Die Datenbank muss erst vom Betreiber geprüft werden.'},503);
     console.error(error);

@@ -1,8 +1,9 @@
-// Flivanto Spiel-Engine (Snapshot 59, KI4, Aufgaben 1331-1340):
-// Aktiv/angebotbar sind NUR fuenf Spiele: "Mensch aergere dich nicht"
+// Flivanto Spiel-Engine (Snapshot 60, KI4, Aufgaben 1431-1440):
+// Aktiv/angebotbar sind NUR sechs Spiele: "Mensch aergere dich nicht"
 // (type 'ludo'), "Vier gewinnt" (type 'vier-gewinnt'),
-// "Tic-Tac-Toe" (type 'tic-tac-toe'), "Kniffel" (type 'kniffel')
-// und NEU "Mau-Mau" (type 'mau-mau', hier komplett neu echt gebaut).
+// "Tic-Tac-Toe" (type 'tic-tac-toe'), "Kniffel" (type 'kniffel'),
+// "Mau-Mau" (type 'mau-mau') und NEU "Domino" (type 'domino',
+// hier komplett neu echt gebaut).
 // Alle anderen Spiel-IDs sind geloescht/deaktiviert:
 // Sie stehen nicht in GAMES (Katalog/Start in Spiele-Raeumen ohne
 // Stream und im Live laufen ueber GAMES) und jeder Versuch, sie zu
@@ -112,6 +113,34 @@
 // discard_count, draw_count, current_suit, wished_suit, pending_draw,
 // phase 'play'|'ended', legal_cards/can_draw/can_pass (nur eigener
 // Zug), last_move {seat,action,card}.
+// --- Domino (Frontend: eigene Hand + offene Kette) ---
+// 2-4 Spieler, Doppel-6-Set: 28 Steine, Stein-ID kanonisch
+// 'niedrig-hoch' (z.B. '2-6', Pasch '6-6'), Augen 0..6.
+// Austeilen: 2 Spieler je 7 Steine, 3-4 Spieler je 5, Rest ist
+// der verdeckte Stapel (boneyard). Der hoechste Pasch beginnt: Sein
+// Besitzer ist am Zug und muss genau diesen Stein als ersten legen
+// (chain noch leer, end 'start'); hat niemand einen Pasch, beginnt
+// der hoechste Stein (Augensumme, dann hoechste Seite). Danach wird
+// an beiden offenen Enden angelegt (end 'left'|'right', passende
+// Augenzahl muss anliegen, Stein wird serverseitig gedreht).
+// Wer nichts Passendes hat, zieht einzeln vom Stapel, bis ein Stein
+// passt (dann legen) oder der Stapel leer ist (dann passen).
+// Ziehen geht nur ohne passenden Stein, Passen nur ohne passenden
+// Stein und bei leerem Stapel. Sieg: Hand leer. Blockiert: alle
+// aktiven Spieler passen nacheinander (consecutive_passes) -> die
+// wenigsten Restpunkte gewinnen (Gleichstand = Unentschieden).
+// Punkte des Siegers = Summe der Restpunkte aller anderen Haende,
+// nur serverseitig. Zuege: {action:'play_tile',tile,end},
+// {action:'draw_tile'}, {action:'pass'}.
+// GEHEIM: st.hands (alle Haende), st.boneyard (Stapel-Inhalt) und
+// st.opening_tile stehen NIE in der View (SECRET_KEYS). Die View
+// zeigt nur: hand (eigene Stein-IDs) + hand_tiles, hand_counts,
+// chain (orientierte offene Kette), left_end/right_end,
+// stock_count, phase 'play'|'ended', legal_moves/legal_tiles/
+// can_draw/can_pass (nur eigener Zug), opening_seat (wer beginnt),
+// opening_tile nur in der View des Eroeffners, last_move
+// {seat,action,tile,end} (tile nur beim Legen, nie Gezogenes),
+// hand_points erst nach Spielende.
 export const BOT_NAMES = ['Bot Tim', 'Bot Lisa', 'Bot Max', 'Bot Mia', 'Bot Ben', 'Bot Emma', 'Bot Paul', 'Bot Lena', 'Bot Finn', 'Bot Sara', 'Bot Leon', 'Bot Anna', 'Bot Jonas', 'Bot Marie', 'Bot Luca', 'Bot Sophie', 'Bot Noah', 'Bot Laura', 'Bot Elias', 'Bot Nina'];
 export const GAMES = {
   ludo: { title: 'Mensch ärgere dich nicht', icon: '🎲', min: 2, max: 4 },
@@ -119,9 +148,10 @@ export const GAMES = {
   'tic-tac-toe': { title: 'Tic-Tac-Toe', icon: '❌', min: 2, max: 2 },
   kniffel: { title: 'Kniffel', icon: '⚄', min: 2, max: 4 },
   'mau-mau': { title: 'Mau-Mau', icon: '🃏', min: 2, max: 4 },
+  domino: { title: 'Domino', icon: '🁢', min: 2, max: 4 },
 };
-export const ACTIVE_GAME_TYPES = ['ludo', 'vier-gewinnt', 'tic-tac-toe', 'kniffel', 'mau-mau'];
-export const GAME_REBUILDING_MESSAGE = 'Dieses Spiel wird neu gebaut und ist gerade nicht spielbar. Aktiv sind nur Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel und Mau-Mau.';
+export const ACTIVE_GAME_TYPES = ['ludo', 'vier-gewinnt', 'tic-tac-toe', 'kniffel', 'mau-mau', 'domino'];
+export const GAME_REBUILDING_MESSAGE = 'Dieses Spiel wird neu gebaut und ist gerade nicht spielbar. Aktiv sind nur Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau und Domino.';
 export function isActiveGameType(type) { return Object.prototype.hasOwnProperty.call(GAMES, type); }
 export const LUDO = { house: -1, track: 40, tokens: 4, goalStart: 40, goalEnd: 43, starts: [0, 10, 20, 30] };
 // Vier gewinnt: 7 Spalten (0..6) x 6 Reihen. Brett-Kodierung s. unten.
@@ -163,6 +193,12 @@ export const MAU_RANKS = [
 export const MAU_MAU = { suits: MAU_SUITS.map((x) => x.id), ranks: MAU_RANKS.map((x) => x.id),
   hand_size: 5, deck_size: 32 };
 export const MAU = MAU_MAU;
+// Domino: Doppel-6-Set (28 Steine), 2 Spieler je 7, 3-4 je 5.
+export const DOMINO = { max_pip: 6, tile_count: 28,
+  hand_size: { 2: 7, 3: 5, 4: 5 } };
+export function dominoHandSize(players) {
+  return DOMINO.hand_size[players] ?? null;
+}
 // Kompatibilitaet fuer alte Importe: Es gibt keine Quiz-Spiele mehr.
 export const QUIZ_TYPES = [];
 export const AI_STRENGTHS = ['leicht', 'normal'];
@@ -174,15 +210,17 @@ export function gamePlayer(u, i) {
   return { seat: String(u.seat ?? u.id), user_id: u.user_id ?? u.id ?? null, username: u.username ?? null, display_name: u.display_name, is_ai: !!u.is_ai, color: ['rot', 'blau', 'grün', 'gelb'][i % 4] };
 }
 const playerName = (p) => p ? (p.display_name || p.username || (p.is_ai ? 'Bot' : 'Spieler')) : null;
-const isActive = (st) => isActiveGameType(st?.type); // nur die 5 aktiven Spiele
+const isActive = (st) => isActiveGameType(st?.type); // nur die 6 aktiven Spiele
 const isLudo = (st) => st?.type === 'ludo';
 const isVier = (st) => st?.type === 'vier-gewinnt';
 const isTtt = (st) => st?.type === 'tic-tac-toe';
 const isKniffel = (st) => st?.type === 'kniffel';
 const isMau = (st) => st?.type === 'mau-mau';
+const isDomino = (st) => st?.type === 'domino';
 // Geheimnisse alter, deaktivierter Spielstaende: nie in Views, beim
-// Startversuch aus dem Zustand entfernt.
-const SECRET_KEYS = ['secret', 'solution', 'hands', 'deck', 'discard_pile', 'ships', 'cards', 'seen', 'q_index', 'bot_last', 'invited', 'last_tick', 'drawn_card'];
+// Startversuch aus dem Zustand entfernt. Domino: Haende, Stapel
+// (boneyard) und Eroeffnungsstein (liegt noch auf fremder Hand).
+const SECRET_KEYS = ['secret', 'solution', 'hands', 'deck', 'discard_pile', 'ships', 'cards', 'seen', 'q_index', 'bot_last', 'invited', 'last_tick', 'drawn_card', 'boneyard', 'stock', 'opening_tile'];
 function stripSecrets(st) { for (const k of SECRET_KEYS) delete st[k]; }
 
 export function ludoAbsolute(playerIdx, pos) {
@@ -641,6 +679,269 @@ function mauWishForHand(hand) {
   return top[gameRandom(top.length)];
 }
 
+// ---------- Domino: Stein-Helfer (rein, ohne Zustand) ----------
+// Kanonische Stein-ID 'niedrig-hoch' (Augen 0..6), Pasch a === b.
+export function dominoTileId(a, b) {
+  if (!Number.isInteger(a) || !Number.isInteger(b)
+    || a < 0 || b < 0 || a > DOMINO.max_pip || b > DOMINO.max_pip) return null;
+  return a <= b ? `${a}-${b}` : `${b}-${a}`;
+}
+// Eingabe tolerant lesen: '6-2', [6,2], {a,b}, {left,right},
+// {tile:'2-6'} -> {tile:'2-6', a:2, b:6, value:8, is_double:false}.
+export function dominoTileParts(raw) {
+  let a = null, b = null;
+  if (typeof raw === 'string') {
+    const m = raw.trim().match(/^([0-6])\s*[-|:]\s*([0-6])$/);
+    if (!m) return null;
+    a = Number(m[1]); b = Number(m[2]);
+  } else if (Array.isArray(raw) && raw.length === 2) {
+    [a, b] = raw;
+  } else if (raw && typeof raw === 'object') {
+    if (raw.tile != null && raw.a == null && raw.left == null) {
+      return dominoTileParts(raw.tile);
+    }
+    a = raw.a ?? raw.left ?? raw.low;
+    b = raw.b ?? raw.right ?? raw.high;
+  } else return null;
+  const tile = dominoTileId(a, b);
+  if (!tile) return null;
+  const low = Math.min(a, b), high = Math.max(a, b);
+  return { tile, a: low, b: high, value: low + high, is_double: low === high };
+}
+export function dominoSet() {
+  const out = [];
+  for (let a = 0; a <= DOMINO.max_pip; a++) {
+    for (let b = a; b <= DOMINO.max_pip; b++) out.push(`${a}-${b}`);
+  }
+  return out; // 28 Steine
+}
+export function dominoTileValue(tile) {
+  return dominoTileParts(tile)?.value ?? null;
+}
+export function dominoTileLabel(tile) {
+  const p = dominoTileParts(tile);
+  return p ? `[${p.a}|${p.b}]` : 'Stein';
+}
+export function dominoHandPoints(hand) {
+  return (hand || []).reduce((sum, t) => sum + (dominoTileValue(t) || 0), 0);
+}
+// Offene Enden der Kette (null bei leerer Kette).
+export function dominoEnds(st) {
+  const chain = Array.isArray(st?.chain) ? st.chain : [];
+  if (!chain.length) return { left: null, right: null };
+  return { left: chain[0].left, right: chain[chain.length - 1].right };
+}
+// Alle legalen Lege-Zuege eines Sitzes aus seiner eigenen Hand:
+// [{tile, end:'left'|'right'|'start', a, b, value, is_double,
+//   new_left_end, new_right_end}]. Leere Kette: nur der
+// Eroeffnungsstein (hoechster Pasch) darf gelegt werden.
+export function dominoLegalMoves(st, seat) {
+  const hand = st?.hands?.[String(seat)] || [];
+  const chain = Array.isArray(st?.chain) ? st.chain : [];
+  if (!chain.length) {
+    const opening = dominoOpening(st);
+    if (!opening || opening.seat !== String(seat) || !hand.includes(opening.tile)) return [];
+    const p = dominoTileParts(opening.tile);
+    return [{ tile: p.tile, end: 'start', a: p.a, b: p.b, value: p.value,
+      is_double: p.is_double, new_left_end: p.a, new_right_end: p.b }];
+  }
+  const ends = dominoEnds(st);
+  const out = [];
+  for (const tile of hand) {
+    const p = dominoTileParts(tile);
+    if (!p) continue;
+    if (p.a === ends.left || p.b === ends.left) {
+      out.push({ tile: p.tile, end: 'left', a: p.a, b: p.b, value: p.value,
+        is_double: p.is_double,
+        new_left_end: p.a === ends.left ? p.b : p.a, new_right_end: ends.right });
+    }
+    if (p.a === ends.right || p.b === ends.right) {
+      out.push({ tile: p.tile, end: 'right', a: p.a, b: p.b, value: p.value,
+        is_double: p.is_double,
+        new_left_end: ends.left, new_right_end: p.a === ends.right ? p.b : p.a });
+    }
+  }
+  return out;
+}
+export function dominoLegalTiles(st, seat) {
+  return [...new Set(dominoLegalMoves(st, seat).map((m) => m.tile))];
+}
+export function dominoIsLegal(st, seat, tile, end) {
+  const p = dominoTileParts(tile);
+  if (!p) return false;
+  return dominoLegalMoves(st, seat).some((m) => m.tile === p.tile
+    && (end == null || m.end === end));
+}
+// Eroeffnung aus den Haenden der aktiven Spieler: hoechster Pasch,
+// sonst hoechster Stein (Summe, dann hoechste Seite). {seat, tile}.
+export function dominoOpening(st) {
+  let bestDouble = null, bestTile = null;
+  for (const p of st?.players || []) {
+    if (p.left) continue;
+    for (const tile of st.hands?.[p.seat] || []) {
+      const parts = dominoTileParts(tile);
+      if (!parts) continue;
+      if (parts.is_double && (!bestDouble || parts.a > dominoTileParts(bestDouble.tile).a)) {
+        bestDouble = { seat: p.seat, tile: parts.tile };
+      }
+      const cur = bestTile ? dominoTileParts(bestTile.tile) : null;
+      if (!cur || parts.value > cur.value
+        || (parts.value === cur.value && parts.b > cur.b)) {
+        bestTile = { seat: p.seat, tile: parts.tile };
+      }
+    }
+  }
+  return bestDouble || bestTile;
+}
+// Oeffentliche Ableitungen frisch setzen (nie Hand-/Stapel-Inhalte).
+// can_draw/can_pass beschreiben den Spieler am Zug; die View
+// gibt sie nur dem Betrachter am eigenen Zug (sonst false).
+function dominoSync(st) {
+  const ends = dominoEnds(st);
+  st.left_end = ends.left; st.right_end = ends.right;
+  st.open_ends = { ...ends }; st.ends = { ...ends };
+  st.chain_count = Array.isArray(st.chain) ? st.chain.length : 0;
+  st.stock_count = Array.isArray(st.boneyard) ? st.boneyard.length : 0;
+  st.boneyard_count = st.stock_count; st.draw_count = st.stock_count;
+  st.hand_counts = Object.fromEntries(st.players.map((p) => [
+    p.seat, Array.isArray(st.hands?.[p.seat]) ? st.hands[p.seat].length : 0,
+  ]));
+  st.phase = st.game_over ? 'ended' : 'play';
+  const turnSeat = st.players[st.turn]?.seat;
+  const legal = !st.game_over && turnSeat ? dominoLegalMoves(st, turnSeat) : [];
+  st.can_draw = !st.game_over && !legal.length && st.stock_count > 0;
+  st.can_pass = !st.game_over && !legal.length && st.stock_count === 0
+    && st.chain_count > 0;
+  delete st.hand; delete st.hand_tiles; // nur View, je Betrachter
+  delete st.legal_moves; delete st.legal_tiles; delete st.playable_tiles;
+  if (Number.isInteger(st.move_count) && st.players.length) {
+    st.round = Math.floor(st.move_count / st.players.length) + 1;
+  }
+}
+// Haende/Stapel/Kette bereinigen: nur gueltige, einmalige Steine
+// (Kette ist oeffentliche Wahrheit, dann Haende, dann Stapel);
+// Kette orientiert reparieren, kaputte Glieder zurueck in den
+// Stapel. Eroeffnung/Zug bei leerer Kette auf den Besitzer des
+// hoechsten Paschs setzen (Gegangene blockieren nie).
+function dominoNormalize(st) {
+  const seen = new Set();
+  const seats = new Set(st.players.map((p) => p.seat));
+  const rawChain = Array.isArray(st.chain) ? st.chain : [];
+  const chain = [], dropped = [];
+  for (const entry of rawChain) {
+    const parts = dominoTileParts(entry?.tile ?? entry);
+    if (!parts || seen.has(parts.tile)) continue;
+    let left = Number.isInteger(entry?.left) ? entry.left : parts.a;
+    let right = Number.isInteger(entry?.right) ? entry.right : parts.b;
+    if (!((left === parts.a && right === parts.b)
+      || (left === parts.b && right === parts.a))) {
+      left = parts.a; right = parts.b;
+    }
+    const prev = chain[chain.length - 1];
+    if (prev && left !== prev.right) {
+      if (right === prev.right) [left, right] = [right, left];
+      else { dropped.push(parts.tile); seen.add(parts.tile); continue; }
+    }
+    seen.add(parts.tile);
+    chain.push({ tile: parts.tile, a: parts.a, b: parts.b, left, right,
+      is_double: parts.is_double,
+      seat: seats.has(String(entry?.seat)) ? String(entry.seat) : null });
+  }
+  st.chain = chain;
+  const clean = (list) => (Array.isArray(list) ? list : []).filter((raw) => {
+    const parts = dominoTileParts(raw);
+    if (!parts || seen.has(parts.tile)) return false;
+    seen.add(parts.tile); return true;
+  }).map((raw) => dominoTileParts(raw).tile);
+  const rawHands = st.hands && typeof st.hands === 'object' ? st.hands : {};
+  st.hands = {};
+  for (const p of st.players) st.hands[p.seat] = clean(rawHands[p.seat]);
+  st.boneyard = [...dropped, ...clean(st.boneyard)];
+  for (const p of st.players) st.scores[p.seat] = Number(st.scores[p.seat] || 0);
+  st.turn = Number.isInteger(st.turn) && st.turn >= 0 && st.turn < Math.max(1, st.players.length)
+    ? st.turn : 0;
+  st.move_count = Number.isInteger(st.move_count) && st.move_count >= 0 ? st.move_count : 0;
+  st.consecutive_passes = Number.isInteger(st.consecutive_passes)
+    ? Math.max(0, Math.min(st.players.length, st.consecutive_passes)) : 0;
+  st.blocked = !!st.blocked && !!st.game_over;
+  const lm = st.last_move;
+  const lmTile = dominoTileParts(lm?.tile);
+  st.last_move = lm && seats.has(String(lm.seat))
+    && ['play_tile', 'draw_tile', 'pass'].includes(lm.action)
+    ? { seat: String(lm.seat), action: lm.action,
+        tile: lm.action === 'play_tile' && lmTile ? lmTile.tile : null,
+        end: ['left', 'right', 'start'].includes(lm.end) ? lm.end : null }
+    : null;
+  if (!st.game_over && st.players.length >= 2 && chain.length
+    && st.players.some((p) => st.hands[p.seat].length > 0)) {
+    // Leere Hand (Altbestand/kaputt) ehrlich beenden, ohne Punkte
+    // nachzutragen (die vergibt nur der echte Sieg-Zug).
+    const winner = st.players.find((p) => st.hands[p.seat].length === 0);
+    if (winner) {
+      st.winner_seat = winner.seat; st.game_over = true; st.blocked = false;
+      st.message = `🏆 ${playerName(winner)} gewinnt Domino!`;
+    }
+  }
+  if (!st.game_over && !chain.length && st.players.length >= 2
+    && st.players.some((p) => st.hands[p.seat].length > 0)) {
+    // Eroeffnung: Besitzer des hoechsten Paschs ist am Zug und
+    // muss ihn legen (auch wenn der vorige Eroeffner gegangen ist).
+    const opening = dominoOpening(st);
+    if (opening) {
+      st.opening_seat = opening.seat; st.opening_tile = opening.tile;
+      st.turn = st.players.findIndex((p) => p.seat === opening.seat);
+    }
+  } else if (chain.length) {
+    st.opening_tile = null;
+    if (!seats.has(String(st.opening_seat))) st.opening_seat = chain[0].seat;
+  }
+  if (!st.game_over && chain.length && st.players[st.turn]?.left
+    && st.players.some((p) => !p.left)) {
+    let guard = 0;
+    do { st.turn = (st.turn + 1) % st.players.length; }
+    while (st.players[st.turn].left && guard++ < st.players.length);
+  }
+  st.draw = !!st.draw && !!st.game_over && !st.winner_seat;
+  if (!st.game_over) { delete st.hand_points; st.tied_seats = []; }
+  dominoSync(st);
+}
+// Zug an den naechsten aktiven Sitz. Gegangene blockieren nie.
+function dominoAdvance(st) {
+  const n = st.players.length;
+  if (!n || !st.players.some((p) => !p.left)) return;
+  let guard = 0;
+  do { st.turn = (st.turn + 1) % n; } while (st.players[st.turn]?.left && guard++ < n);
+}
+// Spielende auswerten: Punkte = Restpunkte aller anderen Haende.
+// blocked: wenigste Restpunkte der aktiven Spieler gewinnen,
+// Gleichstand an der Spitze = Unentschieden (keine Punkte).
+function dominoFinish(st, winner, awards, blocked) {
+  st.game_over = true; st.blocked = !!blocked;
+  st.hand_points = Object.fromEntries(st.players.map((p) => [
+    p.seat, dominoHandPoints(st.hands[p.seat]),
+  ]));
+  if (!winner) {
+    st.winner_seat = null; st.draw = true;
+    const active = st.players.filter((p) => !p.left);
+    const fewest = Math.min(...active.map((p) => st.hand_points[p.seat]));
+    st.tied_seats = active.filter((p) => st.hand_points[p.seat] === fewest)
+      .map((p) => p.seat);
+    dominoSync(st);
+    st.message = `🤝 Blockiert – Unentschieden mit je ${fewest} Restpunkten.`;
+    return 0;
+  }
+  const points = st.players.filter((p) => p.seat !== winner.seat)
+    .reduce((sum, p) => sum + st.hand_points[p.seat], 0);
+  st.winner_seat = winner.seat; st.draw = false; st.tied_seats = [];
+  st.scores[winner.seat] = Number(st.scores[winner.seat] || 0) + points;
+  awards.push([winner.seat, points, true]);
+  dominoSync(st);
+  st.message = blocked
+    ? `🏆 Blockiert – ${playerName(winner)} gewinnt Domino mit den wenigsten Restpunkten (${st.hand_points[winner.seat]}) und bekommt ${points} Punkte!`
+    : `🏆 ${playerName(winner)} legt den letzten Stein und gewinnt Domino mit ${points} Punkten!`;
+  return points;
+}
+
 // Letzte Wuerfe je Sitz bereinigen (Mensch + Kniffel); Namen immer
 // frisch vom Sitz (Bot-Platz-Uebernahme zeigt den neuen Namen).
 function normalizeLastRolls(st) {
@@ -812,6 +1113,7 @@ export function normalizeState(st) {
     if (st.game_over) { st.phase = 'ended'; st.can_roll = false; st.can_score = false; }
   }
   if (isMau(st)) mauNormalize(st);
+  if (isDomino(st)) dominoNormalize(st);
   return st;
 }
 export function parseState(raw) {
@@ -837,10 +1139,55 @@ export function gameInit(st) {
   st.disabled = false; st.game_over = false; st.draw = false;
   st.players.forEach((p) => { st.scores[p.seat] = Number(st.scores[p.seat] || 0); });
   if (!isMau(st)) { // Karten-Geheimnisse anderer Spiele nie mitschleppen
-    delete st.hands; delete st.deck; delete st.discard_pile; delete st.drawn_card;
+    if (!isDomino(st)) delete st.hands;
+    delete st.deck; delete st.discard_pile; delete st.drawn_card;
     delete st.after_draw; delete st.current_suit; delete st.wished_suit;
-    delete st.pending_draw; delete st.hand_counts; delete st.discard_top;
-    delete st.discard_count; delete st.draw_count; delete st.can_draw; delete st.can_pass;
+    delete st.pending_draw; delete st.discard_top;
+    delete st.discard_count;
+    if (!isDomino(st)) {
+      delete st.hand_counts; delete st.draw_count;
+      delete st.can_draw; delete st.can_pass;
+    }
+  }
+  if (!isDomino(st)) { // Domino-Geheimnisse anderer Spiele nie mitschleppen
+    delete st.boneyard; delete st.chain; delete st.opening_seat;
+    delete st.opening_tile; delete st.left_end; delete st.right_end;
+    delete st.open_ends; delete st.ends; delete st.chain_count;
+    delete st.stock_count; delete st.boneyard_count;
+    delete st.consecutive_passes; delete st.blocked;
+    delete st.hand_points; delete st.tied_seats;
+    if (!isMau(st)) { delete st.hands; delete st.hand_counts; }
+  }
+  if (isDomino(st)) {
+    delete st.tokens; delete st.board; delete st.movable; delete st.roll_tries;
+    delete st.legal_columns; delete st.legal_cells; delete st.winning_line;
+    delete st.sheets; delete st.totals; delete st.held; delete st.roll_number;
+    delete st.rolls_left; delete st.can_roll; delete st.can_score;
+    delete st.last_rolls; delete st.last_roll; delete st.dice;
+    delete st.deck; delete st.discard_pile; delete st.drawn_card;
+    delete st.after_draw; delete st.current_suit; delete st.wished_suit;
+    delete st.pending_draw; delete st.discard_top; delete st.discard_count;
+    const set = mauShuffle(dominoSet()); // Doppel-6, 28 Steine
+    const handSize = dominoHandSize(st.players.length);
+    st.hands = {};
+    st.players.forEach((p) => { st.hands[p.seat] = []; st.scores[p.seat] = 0; });
+    for (let i = 0; i < handSize; i++) {
+      for (const p of st.players) st.hands[p.seat].push(set.pop());
+    }
+    st.boneyard = set; // Rest verdeckt auf dem Stapel
+    st.chain = [];
+    st.last_move = null; st.move_count = 0; st.round = 1;
+    st.consecutive_passes = 0; st.blocked = false; st.tied_seats = [];
+    delete st.hand_points;
+    const opening = dominoOpening(st); // hoechster Pasch beginnt
+    st.opening_seat = opening?.seat ?? st.players[0].seat;
+    st.opening_tile = opening?.tile ?? null;
+    st.turn = Math.max(0, st.players.findIndex((p) => p.seat === st.opening_seat));
+    dominoSync(st);
+    const op = dominoTileParts(opening?.tile) || { is_double: true };
+    st.message = `${playerName(st.players[st.turn])} beginnt mit dem höchsten `
+      + `${op.is_double ? 'Pasch' : 'Stein'} und legt den ersten Stein`;
+    return st;
   }
   if (isMau(st)) {
     delete st.tokens; delete st.board; delete st.movable; delete st.roll_tries;
@@ -975,7 +1322,150 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
     st.game_over = true; st.phase = 'ended'; st.movable = []; st.legal_columns = []; st.legal_cells = [];
     st.can_roll = false; st.can_score = false; st.can_draw = false; st.can_pass = false;
     if (isMau(st)) mauSync(st);
+    if (isDomino(st)) dominoSync(st);
     return { ok: true, status: 'ended' };
+  }
+  if (isDomino(st)) {
+    // Zug = Stein an ein Ende legen / ziehen / passen.
+    // Zuschauer haben keinen Sitz (oben not_a_player abgelehnt).
+    const act = { play_tile: 'play_tile', play: 'play_tile',
+      place: 'play_tile', place_tile: 'play_tile', lay: 'play_tile',
+      draw_tile: 'draw_tile', draw: 'draw_tile',
+      draw_stone: 'draw_tile', pass: 'pass' }[action];
+    if (!act) return fail('Spiel-Aktion nicht gefunden.', 404, 'action_not_found');
+    if (st.players.length < 2 || st.players.length > 4) {
+      return fail('Domino braucht 2 bis 4 Spieler.', 409, 'not_enough_players');
+    }
+    if (st.turn !== idx) return fail('Du bist nicht am Zug.', 409, 'not_your_turn');
+    if (!st.players.some((p) => st.hands[p.seat].length > 0)) {
+      return fail('Das Spiel ist noch nicht gestartet.', 409, 'not_started');
+    }
+    const hand = st.hands[me.seat];
+    const legal = dominoLegalMoves(st, me.seat);
+    if (act === 'play_tile') {
+      const parts = dominoTileParts(body.tile ?? body.tile_id ?? body.domino
+        ?? body.stone ?? body);
+      if (!parts || !hand.includes(parts.tile)) {
+        return fail('Diesen Stein hast du nicht auf der Hand.', 409, 'tile_not_in_hand');
+      }
+      const rawEnd = body.end ?? body.side ?? body.position ?? body.ende;
+      let end = rawEnd == null ? null
+        : { left: 'left', links: 'left', right: 'right', rechts: 'right',
+            start: 'start', center: 'start', centre: 'start',
+            middle: 'start', mitte: 'start' }[String(rawEnd).trim().toLowerCase()];
+      if (rawEnd != null && !end) {
+        return fail('Ende bitte left (links) oder right (rechts).', 400, 'invalid_end');
+      }
+      const options = legal.filter((m) => m.tile === parts.tile);
+      if (!options.length) {
+        return fail(st.chain.length
+          ? `Dieser Stein passt an kein Ende (links ${st.left_end}, rechts ${st.right_end}).`
+          : 'Der höchste Pasch muss als erster Stein gelegt werden.',
+          409, 'illegal_tile');
+      }
+      if (!end) {
+        if (options.length > 1) {
+          return fail('Dieser Stein passt an beide Enden – bitte Ende wählen (left oder right).',
+            400, 'end_required');
+        }
+        end = options[0].end;
+      }
+      const move = options.find((m) => m.end === end)
+        || (options[0].end === 'start' ? options[0] : null); // Eroeffnung: Ende egal
+      if (!move) {
+        return fail(`Dieser Stein passt nicht ans ${end === 'left' ? 'linke' : 'rechte'} Ende.`,
+          409, 'illegal_tile');
+      }
+      hand.splice(hand.indexOf(parts.tile), 1);
+      let placed;
+      if (move.end === 'start') {
+        placed = { tile: parts.tile, a: parts.a, b: parts.b,
+          left: parts.a, right: parts.b, is_double: parts.is_double, seat: me.seat };
+        st.chain = [placed];
+        st.opening_tile = null;
+      } else if (move.end === 'left') {
+        placed = { tile: parts.tile, a: parts.a, b: parts.b,
+          left: move.new_left_end, right: st.left_end,
+          is_double: parts.is_double, seat: me.seat };
+        st.chain.unshift(placed);
+      } else {
+        placed = { tile: parts.tile, a: parts.a, b: parts.b,
+          left: st.right_end, right: move.new_right_end,
+          is_double: parts.is_double, seat: me.seat };
+        st.chain.push(placed);
+      }
+      st.move_count++;
+      st.consecutive_passes = 0;
+      st.last_move = { seat: me.seat, action: 'play_tile', tile: parts.tile, end: move.end };
+      if (!hand.length) { // Sieg: Hand leer, Punkte = Restpunkte der anderen
+        const points = dominoFinish(st, me, awards, false);
+        return { ok: true, status: 'ended', seat: me.seat, action: 'play_tile',
+          tile: parts.tile, end: move.end, points, winner_seat: me.seat,
+          hand_points: { ...st.hand_points }, blocked: false };
+      }
+      dominoAdvance(st);
+      dominoSync(st);
+      st.message = `🁢 ${playerName(me)} legt ${dominoTileLabel(parts.tile)}`
+        + (move.end === 'start' ? ' als ersten Stein'
+          : move.end === 'left' ? ' links an' : ' rechts an')
+        + ` – offene Enden ${st.left_end} und ${st.right_end}, `
+        + `${playerName(st.players[st.turn])} ist am Zug`;
+      return { ok: true, seat: me.seat, action: 'play_tile', tile: parts.tile,
+        end: move.end, left_end: st.left_end, right_end: st.right_end,
+        hand_count: hand.length, chain_count: st.chain_count };
+    }
+    if (act === 'draw_tile') {
+      if (legal.length) {
+        return fail('Du hast einen passenden Stein – bitte legen statt ziehen.',
+          409, 'cannot_draw');
+      }
+      if (!st.boneyard.length) {
+        return fail('Der Stapel ist leer – bitte passen.', 409, 'cannot_draw');
+      }
+      hand.push(st.boneyard.pop()); // gezogener Stein bleibt geheim
+      st.move_count++;
+      st.last_move = { seat: me.seat, action: 'draw_tile', tile: null, end: null };
+      dominoSync(st);
+      const nowLegal = dominoLegalMoves(st, me.seat);
+      st.message = `🁢 ${playerName(me)} zieht einen Stein vom Stapel`
+        + (nowLegal.length ? ' und kann jetzt legen'
+          : st.boneyard.length ? ' und muss weiter ziehen' : ' – Stapel leer, passen');
+      return { ok: true, seat: me.seat, action: 'draw_tile', drawn_count: 1,
+        hand_count: hand.length, stock_count: st.stock_count,
+        can_draw: !nowLegal.length && st.boneyard.length > 0,
+        can_pass: !nowLegal.length && st.boneyard.length === 0,
+        legal_moves: nowLegal };
+    }
+    // pass: nur ohne passenden Stein und bei leerem Stapel.
+    if (legal.length) {
+      return fail('Du hast einen passenden Stein – bitte legen statt passen.',
+        409, 'cannot_pass');
+    }
+    if (st.boneyard.length) {
+      return fail('Bitte erst vom Stapel ziehen, bis ein Stein passt oder der Stapel leer ist.',
+        409, 'cannot_pass');
+    }
+    st.move_count++;
+    st.consecutive_passes++;
+    st.last_move = { seat: me.seat, action: 'pass', tile: null, end: null };
+    const activeCount = st.players.filter((p) => !p.left).length;
+    if (st.consecutive_passes >= activeCount) {
+      // Blockiert: alle aktiven Spieler haben nacheinander gepasst.
+      const active = st.players.filter((p) => !p.left);
+      const pointsOf = (p) => dominoHandPoints(st.hands[p.seat]);
+      const fewest = Math.min(...active.map(pointsOf));
+      const top = active.filter((p) => pointsOf(p) === fewest);
+      const points = dominoFinish(st, top.length === 1 ? top[0] : null, awards, true);
+      return { ok: true, status: 'ended', seat: me.seat, action: 'pass',
+        blocked: true, points, winner_seat: st.winner_seat, draw: !!st.draw,
+        hand_points: { ...st.hand_points } };
+    }
+    dominoAdvance(st);
+    dominoSync(st);
+    st.message = `🁢 ${playerName(me)} kann nicht legen und passt`
+      + ` – ${playerName(st.players[st.turn])} ist am Zug`;
+    return { ok: true, seat: me.seat, action: 'pass', hand_count: hand.length,
+      consecutive_passes: st.consecutive_passes };
   }
   if (isMau(st)) {
     // Zug = Karte legen / ziehen / nach dem Ziehen passen.
@@ -1386,6 +1876,18 @@ export function gameActions(st, seat, isHost) {
   const idx = st.players.findIndex((p) => p.seat === String(seat));
   if (idx < 0 || st.game_over || st.players[idx].left) return finish;
   if (st.turn !== idx) return finish;
+  if (isDomino(st)) {
+    if (st.players.length < 2 || st.players.length > 4) return finish;
+    const seatId = st.players[idx].seat;
+    const out = dominoLegalMoves(st, seatId).map((m) => A('play_tile',
+      `🁢 ${dominoTileLabel(m.tile)} `
+      + (m.end === 'start' ? 'als ersten Stein legen'
+        : m.end === 'left' ? 'links anlegen' : 'rechts anlegen'),
+      { tile: m.tile, end: m.end }));
+    if (st.can_draw) out.push(A('draw_tile', '🁢 Stein vom Stapel ziehen', {}));
+    if (st.can_pass) out.push(A('pass', 'Passen (kein passender Stein)', {}));
+    return [...out, ...finish];
+  }
   if (isMau(st)) {
     if (st.players.length < 2 || st.players.length > 4) return finish;
     const seatId = st.players[idx].seat;
@@ -1459,7 +1961,7 @@ export function gameView(st, meSeat, status, isHost = false) {
   const base = {
     type: st.type, title: isActive(st) ? GAMES[st.type].title : (st.title || 'Spiel'),
     players: st.players, scores, ranking, status, round: st.round || 1,
-    winner: winnerObj, round_winner: isVier(st) || isTtt(st) || isKniffel(st) || isMau(st) ? winnerObj : null,
+    winner: winnerObj, round_winner: isVier(st) || isTtt(st) || isKniffel(st) || isMau(st) || isDomino(st) ? winnerObj : null,
     winner_seat: winnerObj ? winner.seat : null,
     winner_id: winnerObj && !winner.is_ai ? winner.user_id : null, // Live-Kompatibilitaet
     is_player: st.players.some((p) => p.seat === String(meSeat)),
@@ -1492,6 +1994,47 @@ export function gameView(st, meSeat, status, isHost = false) {
       legal_cards: myTurn ? mauLegalCards(st, String(meSeat)) : [],
       can_draw: myTurn && !!st.can_draw, can_pass: myTurn && !!st.can_pass,
       drawn_card: myTurn && st.after_draw ? st.drawn_card : null,
+      last_move: st.last_move,
+      current_seat: st.players[st.turn]?.seat ?? null,
+      draw: !!view.draw,
+    };
+  })() : null;
+  // Domino-View: nur eigene Hand, fremde Haende/Stapel-Inhalt sind
+  // per stripSecrets oben schon raus; legal_moves/can_* nur fuer
+  // den Betrachter am eigenen Zug (sonst ehrlich leer/false), der
+  // Eroeffnungsstein nur in der View des Eroeffners, Restpunkte
+  // (hand_points) erst nach Spielende. Kein Stein-Katalog in der
+  // View (wuerde fremde Hand-IDs als Strings enthalten).
+  const dominoView = isDomino(st) ? (() => {
+    const myTurn = base.is_player && !ended && st.players[st.turn]?.seat === String(meSeat);
+    const hand = base.is_player ? [...(st.hands?.[String(meSeat)] || [])] : [];
+    const legalMoves = myTurn ? dominoLegalMoves(st, String(meSeat)) : [];
+    return {
+      max_pip: DOMINO.max_pip, tile_count: DOMINO.tile_count,
+      hand_size: dominoHandSize(st.players.length),
+      hand,
+      hand_tiles: hand.map((tile) => dominoTileParts(tile)),
+      hand_counts: { ...st.hand_counts },
+      chain: JSON.parse(JSON.stringify(st.chain || [])),
+      chain_count: st.chain_count,
+      left_end: st.left_end, right_end: st.right_end,
+      open_ends: { left: st.left_end, right: st.right_end },
+      ends: { left: st.left_end, right: st.right_end },
+      stock_count: st.stock_count, boneyard_count: st.stock_count,
+      draw_count: st.stock_count,
+      phase: ended ? 'ended' : 'play',
+      legal_moves: legalMoves,
+      legal_tiles: [...new Set(legalMoves.map((m) => m.tile))],
+      playable_tiles: [...new Set(legalMoves.map((m) => m.tile))],
+      can_draw: myTurn && !!st.can_draw, can_pass: myTurn && !!st.can_pass,
+      opening_seat: st.opening_seat ?? null,
+      opening_tile: base.is_player && st.opening_seat === String(meSeat)
+        && !(st.chain || []).length ? st.opening_tile : null,
+      must_play_opening: myTurn && !(st.chain || []).length,
+      consecutive_passes: st.consecutive_passes || 0,
+      blocked: !!st.blocked,
+      hand_points: ended && st.hand_points ? { ...st.hand_points } : null,
+      tied_seats: ended ? [...(st.tied_seats || [])] : [],
       last_move: st.last_move,
       current_seat: st.players[st.turn]?.seat ?? null,
       draw: !!view.draw,
@@ -1541,6 +2084,31 @@ export function gameView(st, meSeat, status, isHost = false) {
       can_draw: mauView.can_draw, can_pass: mauView.can_pass,
       last_move: mauView.last_move,
       mau_mau: mauView, mau: mauView, 'mau-mau': mauView,
+    } : {}),
+    ...(dominoView ? {
+      // Vertrag-Felder auch auf oberster Ebene (Frontend ohne Nesting):
+      hand: dominoView.hand, hand_tiles: dominoView.hand_tiles,
+      hand_counts: dominoView.hand_counts,
+      chain: dominoView.chain, chain_count: dominoView.chain_count,
+      left_end: dominoView.left_end, right_end: dominoView.right_end,
+      open_ends: dominoView.open_ends, ends: dominoView.ends,
+      stock_count: dominoView.stock_count,
+      boneyard_count: dominoView.boneyard_count,
+      draw_count: dominoView.draw_count,
+      phase: dominoView.phase,
+      legal_moves: dominoView.legal_moves,
+      legal_tiles: dominoView.legal_tiles,
+      playable_tiles: dominoView.playable_tiles,
+      can_draw: dominoView.can_draw, can_pass: dominoView.can_pass,
+      opening_seat: dominoView.opening_seat,
+      opening_tile: dominoView.opening_tile,
+      must_play_opening: dominoView.must_play_opening,
+      consecutive_passes: dominoView.consecutive_passes,
+      blocked: dominoView.blocked,
+      hand_points: dominoView.hand_points,
+      tied_seats: dominoView.tied_seats,
+      last_move: dominoView.last_move,
+      domino: dominoView,
     } : {}),
     ...(isTtt(st) ? {
       // Brett-Kodierung fuer das Frontend-Raster (s. Kopf-Kommentar):
@@ -1803,6 +2371,45 @@ function mauBotMove(st, idx, strength) {
   return { action: 'play_card', body: playBody(best) };
 }
 
+// Domino-Bot (nur eigene Hand + offene Kette/Enden, kein Hellsehen
+// in fremde Haende oder den Stapel): normal wirft schwere Steine
+// ab, haelt sich Anschlussmoeglichkeiten offen (Steine der eigenen
+// Resthand, die an die neuen Enden passen), mag Pasche und gleiche
+// Enden zum Blockieren, mit Zufalls-Streuung - nicht ueberstark.
+// leicht legt zufaellig legal. Ohne passenden Stein: ziehen, bis
+// einer passt oder der Stapel leer ist, dann passen.
+function dominoBotMove(st, idx, strength) {
+  const me = st.players[idx];
+  const hand = st.hands[me.seat] || [];
+  const legal = dominoLegalMoves(st, me.seat);
+  if (!legal.length) {
+    return st.boneyard.length
+      ? { action: 'draw_tile', body: {} } : { action: 'pass', body: {} };
+  }
+  if (strength === 'leicht') {
+    const m = legal[gameRandom(legal.length)];
+    return { action: 'play_tile', body: { tile: m.tile, end: m.end } };
+  }
+  let best = legal[0], bestScore = -Infinity;
+  for (const m of legal) {
+    const rest = hand.filter((t) => t !== m.tile);
+    let score = m.value * 2 + gameRandom(7); // schwere Steine abwerfen + Streuung
+    if (!rest.length) score += 100; // letzter Stein: Sieg nehmen
+    if (m.is_double) score += 4; // Pasch loswerden, er passt nur an eine Zahl
+    // Anschluss offen halten: eigene Reststeine an den neuen Enden.
+    for (const t of rest) {
+      const p = dominoTileParts(t);
+      if (p.a === m.new_left_end || p.b === m.new_left_end) score += 3;
+      if (p.a === m.new_right_end || p.b === m.new_right_end) score += 3;
+    }
+    if (m.new_left_end === m.new_right_end) score += 3; // gleiche Enden blockieren
+    // Wenig Restpunkte behalten, falls es blockiert.
+    score -= dominoHandPoints(rest) * 0.15;
+    if (score > bestScore) { bestScore = score; best = m; }
+  }
+  return { action: 'play_tile', body: { tile: best.tile, end: best.end } };
+}
+
 // ---------- Bot Tim/Lisa: Standard normal = normaler Spieler ----------
 // Nur oeffentliche Figuren-Positionen. normal bevorzugt sinnvoll
 // Rauskommen/Schlagen/Ziel und weicht Gefahr aus, aber mit Zufalls-
@@ -1814,6 +2421,11 @@ export function botMove(st, seat, strength = 'normal') {
   const idx = st.players.findIndex((p) => p.seat === String(seat));
   if (idx < 0 || st.turn !== idx || st.players[idx].left) return null;
   const me = st.players[idx];
+  if (isDomino(st)) {
+    if (st.players.length < 2 || st.players.length > 4
+      || !st.players.some((p) => st.hands[p.seat].length > 0)) return null;
+    return dominoBotMove(st, idx, strength);
+  }
   if (isMau(st)) {
     if (st.players.length < 2 || st.players.length > 4 || !st.discard_pile.length) return null;
     return mauBotMove(st, idx, strength);
@@ -1890,7 +2502,9 @@ export function runBots(st, strength = 'normal', maxMoves = 60) {
     const r = gamePlay(st, current.seat, false, move.action, move.body, awards);
     if (r?.error) break;
     moves.push({ seat: current.seat, name: playerName(current), action: move.action,
-      ...(isMau(st) && move.body?.card ? { card: move.body.card } : {}) });
+      ...(isMau(st) && move.body?.card ? { card: move.body.card } : {}),
+      ...(isDomino(st) && move.action === 'play_tile' && move.body?.tile
+        ? { tile: move.body.tile, end: move.body.end } : {}) });
     if (r.status === 'ended' || st.game_over) status = 'ended';
   }
   return { moves, awards, status };
