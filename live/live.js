@@ -108,7 +108,42 @@
 
   function esc(v){return String(v ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
   function nameOf(p){return p?.display_name || p?.username || 'Flivanto'}
-  function initial(p){return nameOf(p).trim().charAt(0).toUpperCase() || 'F'}
+  /* Snapshot 53 (KI3): Profilbilder (avatar_url) ueberall im Live –
+     Host-Pille + Host-/Gast-Kacheln, Gaeste-/Zuschauerliste, Gast-
+     Anfragen, Chat, Geschenke-/Spiele-Rangliste, Lobby-Karten.
+     Kein Fake-Bild: nur echte avatar_url (https oder eigener Pfad,
+     kein protokoll-relatives //), sonst Initialen. Laedt das Bild
+     nicht, ersetzt der Fehler-Handler es durch die Initialen. */
+  function initial(p){
+    const words = nameOf(p).trim().split(/\s+/).filter(Boolean);
+    const letters = words.slice(0,2).map(w=>[...w][0] || '').join('').toUpperCase();
+    return letters || 'F';
+  }
+  function safeAvatarUrl(u){
+    const v = String(u ?? '').trim();
+    return /^(https:\/\/|\/(?!\/))/.test(v) ? v : '';
+  }
+  function avatarUrlOf(p){ return safeAvatarUrl(p?.avatar_url || p?.host_avatar_url); }
+  /* Gast-Anfragen/Spiele-Rangliste liefert der Server ohne avatar_url:
+     echtes Bild dann aus der Teilnehmerliste holen, sonst Initialen. */
+  function withAvatar(p){
+    if(!p || avatarUrlOf(p)) return p;
+    const part = (state.room?.participants || []).find(x=>String(x.user_id) === String(p.user_id));
+    return part && avatarUrlOf(part) ? {...p, avatar_url: part.avatar_url} : p;
+  }
+  function avatarHtml(p, cls = 'player-avatar'){
+    const url = avatarUrlOf(p);
+    return `<div class="${cls}" aria-hidden="true">${url
+      ? `<img src="${esc(url)}" alt="" loading="lazy" data-avatar-img data-initial="${esc(initial(p))}">`
+      : esc(initial(p))}</div>`;
+  }
+  /* Kaputtes/fehlendes Bild -> Initialen statt leerem Kreis oder
+     Broken-Image-Symbol. Capture, weil img-error nicht bubbelt. */
+  document.addEventListener('error', e=>{
+    const img = e.target;
+    if(img?.tagName === 'IMG' && img.hasAttribute('data-avatar-img') && img.parentElement)
+      img.parentElement.textContent = img.dataset.initial || 'F';
+  }, true);
   function toast(text){
     els.toast.textContent = text; els.toast.classList.add('show');
     clearTimeout(toast.t); toast.t = setTimeout(()=>els.toast.classList.remove('show'),3200);
@@ -779,8 +814,12 @@
       const viewersTxt = hasParts || (room.viewer_count != null && Number.isFinite(Number(room.viewer_count)))
         ? ' · ' + viewerCountOf(room) + ' Zuschauer' : '';
       const videoTxt = hasParts ? ' · ' + publishers(room).length + '/20 im Videochat' : '';
+      const hostPerson = {display_name: room.host_display_name, username: room.host_username,
+        avatar_url: room.host_avatar_url
+          || (room.participants || []).find(x=>x.role === 'host')?.avatar_url};
       return `
       <article class="room-card">
+        ${avatarHtml(hostPerson,'player-avatar room-avatar')}
         <div><h3>${esc(room.title || 'Flivanto Live')}</h3>
         <p>${esc(room.host_display_name || room.host_username || 'Host')}${viewersTxt}${videoTxt}</p></div>
         <button class="primary compact" type="button" data-join="${esc(room.id)}">Beitreten</button>
@@ -1171,15 +1210,18 @@
     const name = room.host_display_name || room.host_username || 'Host';
     els.hostName.textContent = name;
     els.hostHearts.textContent = '♥ ' + Math.max(state.likesShown,Number(room.likes_count || 0)).toLocaleString('de-DE');
-    const url = room.host_avatar_url;
-    if(url && /^(https:\/\/|\/)/.test(url)){
+    const hostPart = (room.participants || []).find(x=>x.role === 'host'
+      || String(x.user_id) === String(room.host_id));
+    const url = safeAvatarUrl(room.host_avatar_url) || avatarUrlOf(hostPart);
+    if(url){
       if(els.hostAvatar.dataset.url !== url){
         els.hostAvatar.dataset.url = url;
-        els.hostAvatar.innerHTML = '<img alt="" src="' + esc(url) + '">';
+        els.hostAvatar.innerHTML = '<img alt="" data-avatar-img data-initial="'
+          + esc(initial({display_name:name})) + '" src="' + esc(url) + '">';
       }
     }else{
       delete els.hostAvatar.dataset.url;
-      els.hostAvatar.textContent = name.trim().charAt(0).toUpperCase() || 'F';
+      els.hostAvatar.textContent = initial({display_name:name});
     }
     const local = state.hostFollow?.hostId === room.host_id ? state.hostFollow : null;
     const following = local ? local.following
@@ -1245,7 +1287,15 @@
       const wantIndex = list.indexOf(person);
       if(els.grid.children[wantIndex] !== tile)
         els.grid.insertBefore(tile, els.grid.children[wantIndex] || null);
-      tile.querySelector('.avatar').textContent = initial(person);
+      const tileAvatar = tile.querySelector('.avatar');
+      const tileUrl = avatarUrlOf(person);
+      const tileKey = tileUrl + '|' + initial(person);
+      if(tileAvatar.dataset.key !== tileKey){
+        tileAvatar.dataset.key = tileKey;
+        tileAvatar.innerHTML = tileUrl
+          ? `<img src="${esc(tileUrl)}" alt="" loading="lazy" data-avatar-img data-initial="${esc(initial(person))}">`
+          : esc(initial(person));
+      }
       tile.querySelector('.tile-label').textContent = nameOf(person) + (person.role === 'host' ? ' · Host' : '');
       tile.querySelector('.tile-state').textContent = person.is_me ? 'Du' : person.role === 'host' ? '🔴 Host' : 'Gast';
       const video = tile.querySelector('.tile-video');
@@ -1266,17 +1316,17 @@
     const list = players();
     const viewerList = viewers();
     const sig = JSON.stringify([isHost(),!!state.room?.game,
-      list.map(p=>[p.user_id,p.role,p.publishing,p.gift_coins,nameOf(p)]),
-      viewerList.map(p=>[p.user_id,p.gift_coins,nameOf(p),!!p.is_me]),viewerCountOf(),
+      list.map(p=>[p.user_id,p.role,p.publishing,p.gift_coins,nameOf(p),avatarUrlOf(p)]),
+      viewerList.map(p=>[p.user_id,p.gift_coins,nameOf(p),!!p.is_me,avatarUrlOf(p)]),viewerCountOf(),
       uniquePeople((state.room?.participants || []).filter(p=>['host','guest'].includes(p.role))).length,
       [...state.decideBusy],state.removeArm.id,
-      (state.room?.guest_requests || []).map(r=>[r.user_id,nameOf(r)]),guestSlotsUsed() >= MAX_PEOPLE - 1]);
+      (state.room?.guest_requests || []).map(r=>[r.user_id,nameOf(r),avatarUrlOf(withAvatar(r))]),guestSlotsUsed() >= MAX_PEOPLE - 1]);
     if(sig === state.playersSig && els.playerList.innerHTML) return;
     state.playersSig = sig;
     els.playerCount.textContent = `${list.length}/20`;
     els.playerList.innerHTML = list.length ? list.map(p=>`
       <div class="player">
-        <div class="player-avatar">${esc(initial(p))}</div>
+        ${avatarHtml(p)}
         <div><strong>${esc(nameOf(p))}</strong><small>${p.role === 'host' ? 'Host' : 'Gast'}${p.is_me ? ' · Du' : ''}${p.publishing ? ' · 🎥 im Video' : ' · ohne Kamera'}${Number(p.gift_coins||0) > 0 ? ' · 🎁 ' + Number(p.gift_coins).toLocaleString('de-DE') : ''}</small></div>
         <div class="player-actions">
           ${isHost() && !p.is_me && state.room.game ? `<button class="mini" data-invite-game="${p.user_id}">🎮 Einladen</button>` : ''}
@@ -1291,7 +1341,7 @@
     if(els.viewerCount) els.viewerCount.textContent = String(viewerCountOf());
     if(els.viewerList) els.viewerList.innerHTML = viewerList.length
       ? viewerList.slice(0,50).map(p=>`
-        <div class="viewer-row"><div class="player-avatar">${esc(initial(p))}</div>
+        <div class="viewer-row">${avatarHtml(p)}
         <strong>${esc(nameOf(p))}</strong><small>${p.is_me ? 'Du' : 'Zuschauer'}${Number(p.gift_coins||0) > 0 ? ' · 🎁 ' + Number(p.gift_coins).toLocaleString('de-DE') : ''}</small></div>`).join('')
         + (viewerCountOf() > Math.min(50,viewerList.length) ? `<p class="empty">+${viewerCountOf() - Math.min(50,viewerList.length)} weitere Zuschauer</p>` : '')
       : '<p class="empty">Gerade keine Zuschauer.</p>';
@@ -1299,7 +1349,7 @@
     const reqs = isHost() ? (state.room.guest_requests || []) : [];
     const approveFull = guestSlotsUsed() >= MAX_PEOPLE - 1;
     els.guestRequests.innerHTML = (isHost() && !reqs.length ? '<p class="empty">Keine Gast-Anfragen. ' + Math.max(0,19 - list.filter(x=>x.role === 'guest').length) + ' von 19 Gästeplätzen frei. Zuschauer tippen auf „Gast werden“.</p>' : '') + reqs.map(r=>`
-      <div class="request"><span><strong>${esc(nameOf(r))}</strong> möchte Gast werden</span>
+      <div class="request">${avatarHtml(withAvatar(r),'player-avatar request-avatar')}<span><strong>${esc(nameOf(r))}</strong> möchte Gast werden</span>
       <button class="mini" data-approve="${r.user_id}" ${state.decideBusy.has(r.user_id) ? 'disabled aria-busy="true"' : approveFull ? 'disabled title="Alle 19 Gästeplätze belegt"' : ''}>${approveFull ? 'Plätze voll' : 'Annehmen'}</button>
       <button class="mini" data-decline="${r.user_id}" ${state.decideBusy.has(r.user_id) ? 'disabled aria-busy="true"' : ''}>Ablehnen</button></div>`).join('');
     $$('[data-approve]',els.guestRequests).forEach(b=>b.onclick=()=>decideGuest(Number(b.dataset.approve),true,'approve'));
@@ -1309,7 +1359,7 @@
     els.guestReqChip.textContent = '🙋 ' + reqsAll.length;
     els.guestReqBar.hidden = !isHost() || !reqsAll.length;
     els.guestReqBar.innerHTML = reqsAll.slice(0, 2).map(r => `
-      <div class="request"><span><strong>${esc(nameOf(r))}</strong> möchte Gast werden</span>
+      <div class="request">${avatarHtml(withAvatar(r),'player-avatar request-avatar')}<span><strong>${esc(nameOf(r))}</strong> möchte Gast werden</span>
       <button class="mini" data-approve-bar="${r.user_id}" ${state.decideBusy.has(r.user_id) ? 'disabled aria-busy="true"' : approveFull ? 'disabled title="Alle 19 Gästeplätze belegt"' : ''}>${approveFull ? 'Plätze voll' : 'Annehmen'}</button>
       <button class="mini" data-decline-bar="${r.user_id}" ${state.decideBusy.has(r.user_id) ? 'disabled aria-busy="true"' : ''}>Ablehnen</button></div>`).join('')
       + (reqsAll.length > 2 ? `<p class="guest-req-more">+${reqsAll.length - 2} weitere im Gäste-Bereich</p>` : '');
@@ -1319,14 +1369,14 @@
   function renderRanking(){
     const rows = state.room?.ranking || [];
     const gameRows = state.room?.game_ranking || [];
-    const sig = JSON.stringify([rows.map(p=>[p.user_id,p.gift_coins,nameOf(p)]),gameRows.map(p=>[p.user_id,p.points,p.wins,nameOf(p)]),state.room?.goal || null]);
+    const sig = JSON.stringify([rows.map(p=>[p.user_id,p.gift_coins,nameOf(p),avatarUrlOf(withAvatar(p))]),gameRows.map(p=>[p.user_id,p.points,p.wins,nameOf(p),avatarUrlOf(withAvatar(p))]),state.room?.goal || null]);
     if(sig === state.rankingSig && els.ranking.innerHTML) return;
     state.rankingSig = sig;
     els.ranking.innerHTML = (rows.length
-      ? rows.map(p=>`<li><strong>${esc(nameOf(p))}</strong> · ${Number(p.gift_coins || 0).toLocaleString('de-DE')} Coins</li>`).join('')
+      ? rows.map(p=>`<li class="ranking-row">${avatarHtml(withAvatar(p),'player-avatar ranking-avatar')}<span><strong>${esc(nameOf(p))}</strong> · ${Number(p.gift_coins || 0).toLocaleString('de-DE')} Coins</span></li>`).join('')
       : '<li class="empty">Noch keine Geschenke.</li>')
       + (gameRows.length
-        ? '<li class="empty">🎮 Spiele-Punkte</li>' + gameRows.map(p=>`<li><strong>${esc(nameOf(p))}</strong> · ${Number(p.points || 0).toLocaleString('de-DE')} Punkte · ${Number(p.wins || 0).toLocaleString('de-DE')} Siege</li>`).join('')
+        ? '<li class="empty">🎮 Spiele-Punkte</li>' + gameRows.map(p=>`<li class="ranking-row">${avatarHtml(withAvatar(p),'player-avatar ranking-avatar')}<span><strong>${esc(nameOf(p))}</strong> · ${Number(p.points || 0).toLocaleString('de-DE')} Punkte · ${Number(p.wins || 0).toLocaleString('de-DE')} Siege</span></li>`).join('')
         : '');
     const top = rows[0];
     const goal = state.room?.goal;
@@ -1350,9 +1400,11 @@
     div.className = 'chat-message' + (m.kind === 'gift' ? ' gift' : m.kind !== 'chat' ? ' system' : '');
     if(m.id != null) div.dataset.messageId = m.id;
     const name = m.display_name || m.username || 'Flivanto';
-    const avatar = m.avatar_url && /^(https:\/\/|\/)/.test(m.avatar_url)
-      ? `<img src="${esc(m.avatar_url)}" alt="">`
-      : esc(name.trim().charAt(0).toUpperCase() || 'F');
+    const chatUrl = safeAvatarUrl(m.avatar_url)
+      || avatarUrlOf((state.room?.participants || []).find(x=>String(x.user_id) === String(m.user_id)));
+    const avatar = chatUrl
+      ? `<img src="${esc(chatUrl)}" alt="" loading="lazy" data-avatar-img data-initial="${esc(initial({display_name:name}))}">`
+      : esc(initial({display_name:name}));
     div.innerHTML = `<span class="chat-avatar" aria-hidden="true">${avatar}</span><span class="chat-body"><strong>${esc(name)}</strong>${esc(m.body || '')}</span>`;
     const nearBottom = els.chatList.scrollHeight - els.chatList.scrollTop - els.chatList.clientHeight < 90;
     const own = Number(m.user_id) === Number(state.me?.user_id);

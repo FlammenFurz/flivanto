@@ -862,3 +862,21 @@ button.ludo-token{pointer-events:auto;cursor:pointer}
   .mill-point.is-movable .piece,.board-cell.is-target::after,.mill-point.is-target::after,
   .turn-note.is-mine,.win-banner{animation:none!important}
 }
+
+/* Snapshot 53 (KI3): echte Profilbilder (avatar_url) im Live, sonst
+   Initialen im selben Kreis. Lobby-Karte, Gast-Anfragen und
+   Rangliste bekommen eine Avatar-Spalte; Kachel-Platzhalter zeigt
+   das Bild rund statt nur des Buchstabens. */
+.player-avatar{overflow:hidden;flex:0 0 auto}
+.player-avatar img{width:100%;height:100%;object-fit:cover;display:block}
+.room-card{grid-template-columns:46px minmax(0,1fr) auto}
+.room-avatar{width:46px;height:46px;font-size:17px}
+.request{grid-template-columns:34px minmax(0,1fr) auto auto}
+.request-avatar{width:34px;height:34px;font-size:13px}
+.ranking-list{padding-left:0;list-style:none}
+.ranking-row{display:flex;align-items:center;gap:9px;min-width:0}
+.ranking-row span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ranking-avatar{width:30px;height:30px;font-size:12px}
+.video-tile .avatar img{width:min(42%,190px);aspect-ratio:1;border-radius:50%;object-fit:cover;box-shadow:0 10px 34px rgba(0,0,0,.45)}
+.ranking-list{counter-reset:flv-rank}
+.ranking-row::before{counter-increment:flv-rank;content:counter(flv-rank) ".";flex:0 0 auto;font-weight:900;color:var(--muted)}
