@@ -292,7 +292,17 @@ async function listDrafts(){show('draftsView');
    ohne YOUTUBE_API_KEY ehrlicher Hinweis (Link + ♥ Merken geht),
    mit Schluessel echte Server-Treffer; safeSearch=strict ist
    Server-Sache (hier wird nichts ueberschrieben, kein Schluessel
-   im Frontend). */
+   im Frontend).
+   Snapshot 56 (KI6, Aufgaben 1051-1060) geprueft/ergaenzt: YT
+   bleibt in Flivanto (youtube-nocookie-Embed ohne Popups/
+   Top-Navigation/Picture-in-Picture nach aussen, kein Teilen-
+   Menue, nur Link kopieren), Reiterwechsel laeuft im Shell-
+   Mini-Player weiter, erneutes Play startet auch einen lokalen
+   Fallback-Embed nicht neu (kein Doppelton), Live anschauen/
+   selbst starten stoppt (Shell-Meldung + openLive), Suche ohne
+   YOUTUBE_API_KEY ehrlich (keine aktive Kategorie, keine Fake-
+   Treffer, Link + ♥ Merken geht), rotes Play-Zeichen, kein
+   Video-Upload, keine Beispielvideos. */
 const YT_CATS=[['🎵 Musik','Musik Hits'],['🔥 Hardtekk','Hardtekk Mix'],['🎮 Gaming','Gaming'],['🔴 Live','Live-Streams'],['😄 Comedy','Comedy'],['🎙 Podcasts','Podcasts'],['📰 Nachrichten','Nachrichten heute'],['🎬 Doku','Dokumentation']];
 let ytCurrent=null,ytShowAll=false,ytSearchSeq=0,ytLoadSeq=0,ytLoadPending=false,ytPlayingId=null,ytMiniActive=false,ytMiniPaused=false,ytAckTimer=null;
 // Snapshot 53 (KI6): ytCurrentChecked nur nach Server-Pruefung true.
@@ -522,7 +532,12 @@ function ytEmbedLocal(){const pl=$('#ytPlayer');pl.innerHTML='';
  const f=document.createElement('iframe');
  f.src='https://www.youtube-nocookie.com/embed/'+ytCurrent.id+'?rel=0&playsinline=1&autoplay=1'+(ytCurrent.start?'&start='+ytCurrent.start:'');
  f.title=ytCurrent.title||'YouTube-Video';f.loading='lazy';
- f.allow='accelerometer; autoplay; encrypted-media; picture-in-picture';
+ // Snapshot 56 (KI6): YouTube bleibt in Flivanto - kein Picture-
+ // in-Picture-Fenster ueber anderen Apps und per Sandbox keine
+ // Popups/Top-Navigation aus dem Embed heraus (Logo-/Titel-Tipp
+ // oeffnet keine externe YouTube-App/-Seite). Vollbild bleibt.
+ f.allow='accelerometer; autoplay; encrypted-media; fullscreen';
+ f.setAttribute('sandbox','allow-scripts allow-same-origin allow-presentation');
  f.allowFullscreen=true;f.referrerPolicy='strict-origin-when-cross-origin';
  pl.appendChild(f);$('#ytBigPlay').hidden=true;$('#ytStageHint').hidden=true}
 function ytPlay(){if(!ytCurrent)return toast('Erst einen YouTube-Link einfügen.');
@@ -533,8 +548,12 @@ function ytPlay(){if(!ytCurrent)return toast('Erst einen YouTube-Link einfügen.
  // erneuter Tipp es NICHT neu und erzeugt keinen zweiten Ton - es
  // laeuft einfach weiter. Pausiert im Mini-Player darf der Tipp
  // dagegen weiter abspielen (yt-play an die Shell wie bisher).
+ // Snapshot 56 (KI6): auch der lokale Fallback-Embed IN der Shell
+ // (Mini-Player nicht uebernommen) zaehlt als laufend - vorher
+ // startete erneutes Play ihn ueber die Shell neu (Neustart/
+ // Doppelton-Gefahr), statt ihn einfach weiterlaufen zu lassen.
  if(ytPlayingId===playId&&!ytMiniPaused
-  &&(ytMiniActive||ytAckTimer||(parent===window&&$('#ytPlayer iframe'))))
+  &&(ytMiniActive||ytAckTimer||$('#ytPlayer iframe')))
   return toast(ytMiniActive||ytAckTimer
    ?'Läuft schon im Mini-Player – Reiterwechsel geht, Live stoppt.'
    :'Läuft schon hier in Flivanto.');
@@ -681,6 +700,9 @@ async function ytOpenSearch(q){const raw=String(q||'').trim().slice(0,4000);
  // Server-Runde bei jedem Tipp – 10 Min. merken, dann neu pruefen
  // (Schluessel kann inzwischen gesetzt sein). Link/Merken geht.
  if(Date.now()<ytSearchOffUntil){ytNotice('YouTube-Suche in Flivanto ist noch nicht freigeschaltet (kein YouTube-Schlüssel). Link oben einfügen, ansehen und ♥ Merken geht schon.','info');
+  // Snapshot 56 (KI6): keine Kategorie als aktiv zeigen, wenn gar
+  // keine Suche lief (ehrlich, keine vorgetaeuschten Treffer).
+  $$('.ytPill').forEach(x=>x.classList.remove('active'));
   $('#ytLinkInput').focus();return}
  const seq=++ytSearchSeq,box=$('#ytResults'),btn=$('#ytSearchBtn');
  btn.disabled=true;box.innerHTML='<p class="hint">Suche in Flivanto …</p>';
@@ -695,7 +717,8 @@ async function ytOpenSearch(q){const raw=String(q||'').trim().slice(0,4000);
    ytNotice(noKey
      ?'YouTube-Suche in Flivanto ist noch nicht freigeschaltet (kein YouTube-Schlüssel). Link oben einfügen, ansehen und ♥ Merken geht schon.'
      :(j.error||'Suche gerade nicht möglich.'),r.status===403?'err':'info');
-   if(noKey)$('#ytLinkInput').focus();
+   if(noKey){$$('.ytPill').forEach(x=>x.classList.remove('active'));
+    $('#ytLinkInput').focus()}
    return}
   ytSearchOffUntil=0;ytNotice('');ytRecentAdd(t);box.innerHTML='';
   const seen=new Set(),results=(Array.isArray(j.results)?j.results:[])
