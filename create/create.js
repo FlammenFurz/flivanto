@@ -245,7 +245,7 @@ async function listDrafts(){show('draftsView');
   row.querySelector('b').textContent=it.desc||it.name;
   const open=document.createElement('button');open.className='ghost';open.style.width='auto';open.textContent='Öffnen';
   open.onclick=()=>{setBlob(it.blob||null,it.kind,it.name);state.draftId=it.id;state.filter=it.filter||'original';
-   state.effect=it.effect||'none';state.soundFile=it.sound||null;
+   state.effect=it.effect||'none';state.soundFile=(it.sound&&/^audio\//.test(it.sound.type||'')&&!/\.(mp4|webm|mov|mkv|avi|m4v)$/i.test(it.sound.name||''))?it.sound:null; // 69: kein Video als Sound aus altem Entwurf
    if(faceCtrl&&it.faceFilter)faceCtrl.setFilter(it.faceFilter);localStorage.setItem('flivantoFilter',state.filter);
    $('#descInput').value=it.desc||'';$('#textInput').value=it.text||'';$('#subsInput').value=it.subs||'';
    $('#trimStart').value=it.trimStart||'0';$('#trimEnd').value=it.trimEnd||'';
@@ -423,9 +423,21 @@ async function listDrafts(){show('draftsView');
    YT-Anfragen haengen auch beim Body-Lesen nicht ewig.
    Regeln unveraendert: YT in Flivanto (youtube-nocookie),
    Reiterwechsel Mini-Player, Live stoppt, Suche ohne
-   YOUTUBE_API_KEY ehrlich, kein Upload/keine Beispielvideos. */
+   YOUTUBE_API_KEY ehrlich, kein Upload/keine Beispielvideos.
+   Snapshot 69 (2341-2350, KI5): Redirect-/Ergebnisse-Link geht
+   in Flivanto weiter, Clip ehrlich abgelehnt; yt-state waehrend
+   der Mini-Uebernahme bestaetigt statt Fallback-Doppelton,
+   ausdruecklicher Startzeit-Sprung geht auch bei unbekannter
+   Mini-Startzeit, Mini ohne geladenes Video wird uebernommen;
+   lokaler Embed pausiert nur nach Ready (sonst Stopp statt
+   Ton in Aufnahme/Edit); verbotene Suche >120 Zeichen bleibt
+   nicht im Feld, kaputte Such-/Merk-Antworten sind kein Erfolg/
+   loeschen nichts; wiederhergestelltes Video zeigt Titel/Bild
+   erst nach Server-Pruefung; Konto-Sperre/Session-Ende stoppt
+   auch das laufende Video (Merkliste bleibt); falsche video_id
+   in Check/Merken zaehlt nie als geprueft. Regeln unveraendert. */
 const YT_CATS=[['🎵 Musik','Musik Hits'],['🔥 Hardtekk','Hardtekk Mix'],['🎮 Gaming','Gaming'],['🔴 Live','Live-Streams'],['😄 Comedy','Comedy'],['🎙 Podcasts','Podcasts'],['📰 Nachrichten','Nachrichten heute'],['🎬 Doku','Dokumentation']];
-let ytCurrent=null,ytShowAll=false,ytSearchSeq=0,ytLoadSeq=0,ytLoadPending=false,ytPlayingId=null,ytPlayingStart=null,ytMiniActive=false,ytMiniPaused=false,ytAckTimer=null,ytMiniTitle='';
+let ytCurrent=null,ytShowAll=false,ytSearchSeq=0,ytLoadSeq=0,ytLoadPending=false,ytPlayingId=null,ytPlayingStart=null,ytMiniActive=false,ytMiniPaused=false,ytAckTimer=null,ytMiniTitle='',ytLocalReady=false,ytExplicitJump=null; // 69: Ready + ausdruecklicher Sprung
 // Snapshot 53 (KI6): ytCurrentChecked nur nach Server-Pruefung true.
 // Ein aus localStorage wiederhergestelltes Video ist ungeprueft und
 // wird vor dem Abspielen erneut geprueft (fail-closed, Moderation
@@ -469,6 +481,21 @@ function ytModerationBlocked(r,j){return !!(r&&r.status===403&&j
 // kaputter Body ({}) bei HTTP 200 galt sonst als bestandene
 // Pruefung und das Video waere ungeprueft abgespielt worden.
 function ytRespOk(r,j){return !!(r&&r.ok&&j&&j.ok===true)}
+// 69 (2349): Konto-Sperre/Session-Ende ist kein Video-Fehler,
+// aber YouTube darf dann auch nicht weiterlaufen: ein schon
+// laufendes anderes Video stoppt mit, die Merkliste bleibt
+// (kein Pending-Delete wie bei echter Video-Moderation, 68).
+function ytAccountBlocked(r,j){return !!(r&&(r.status===401
+ ||(r.status===403&&j&&['suspended','permanent_ban','account_banned'].includes(j.code))))}
+function ytStopForAccount(r,j){if(!ytAccountBlocked(r,j))return false;
+ // 69 (2349): Stopp OHNE videoId (wie Live) - mit ID wuerde die
+ // Shell ihn als veraltet ignorieren, wenn ihr Mini-Player schon
+ // ein anderes Video zeigt, und das liefe trotz Sperre weiter.
+ if(ytPlayingId||ytAckTimer||$('#ytPlayer iframe'))stopYoutube('account');
+ // 69: Mini kann dieser Seite noch unbekannt sein (Rueckkehr in
+ // den Reiter, yt-query offen) - Shell stoppt ihn trotzdem.
+ else if(parent!==window)try{parent.postMessage({type:'flivanto:yt-stop',reason:'stop'},location.origin)}catch(e){}
+ return true}
 function ytScroll(){const el=$('#youtubeSection');if(!el)return;
  el.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'})}
 function ytPersist(){try{if(ytCurrent)localStorage.setItem('flivantoYoutubeCurrent',
@@ -486,10 +513,17 @@ function ytSyncPlayUi(){const b=$('#ytStopBtn');if(b)b.hidden=!ytPlayingId;
   if(sv)sv.hidden=!ytCurrent;if(sh)sh.hidden=!ytCurrent}
  const st=$('#ytStage');if(st)st.dataset.empty=String(!ytCurrent);
  const bp=$('#ytBigPlay');
+ // 69 (2342/2350): Mini ohne geladenes Video ehrlich auf der
+ // Buehne benennen statt „Link einfügen“ daneben stehen zu lassen.
+ if(!ytCurrent){const h=$('#ytStageHint');
+  if(h){h.hidden=false;h.textContent=ytPlayingId&&ytMiniActive
+   ?(ytMiniPaused?'Pausiert im Mini-Player – rotes Play-Zeichen startet weiter':'Läuft im Mini-Player – Reiterwechsel geht, Live stoppt')
+   :'YouTube-Link unten einfügen und hier ansehen'}
+  if(bp)bp.hidden=false}
  if(bp)bp.setAttribute('aria-label',ytCurrent
   ?(ytPlayingId===ytCurrent.id&&ytMiniActive
-   ?(ytMiniPaused?'Weiter abspielen: ':'Läuft im Mini-Player: ')+(ytCurrent.title||'YouTube-Video')
-   :'Abspielen: '+(ytCurrent.title||'YouTube-Video'))
+   ?(ytMiniPaused?'Weiter abspielen: ':'Läuft im Mini-Player: ')+(ytCurrentChecked?(ytCurrent.title||'YouTube-Video'):'YouTube-Video')
+   :(ytCurrentChecked?'Abspielen: '+(ytCurrent.title||'YouTube-Video'):'Video prüfen und abspielen'))
   // Snapshot 61 (1542): Mini-Player laeuft ohne geladenes Video
   // (Rueckkehr in den Reiter) - ehrlich benennen statt Link fordern.
   :(ytPlayingId&&ytMiniActive
@@ -513,20 +547,21 @@ function ytNotifyPlay(){if(parent===window||!ytCurrent)return;
 // laufendes Video wird moderiert). NICHT bei Reiter-/Ansichts-
 // wechsel, Hintergrund oder blossem Laden eines anderen Videos -
 // dann laeuft das Lied im Mini-Player der Shell weiter (Hats).
-function ytNotifyStop(reason){clearTimeout(ytAckTimer);ytAckTimer=null;
+function ytNotifyStop(reason){clearTimeout(ytAckTimer);ytAckTimer=null;ytExplicitJump=null; // 69
  if(!ytPlayingId){ytMiniActive=false;ytMiniPaused=false;ytMiniTitle='';ytPlayingStart=null;ytSyncPlayUi();
   // Snapshot 51 (KI6): Live-Start stoppt auch dann, wenn diese
   // Seite den Mini-Player (noch) nicht kennt (Rueckkehr in den
   // YT-Reiter, Antwort auf yt-query steht noch aus).
-  if(reason==='live'&&parent!==window)
-   try{parent.postMessage({type:'flivanto:yt-stop',reason:'live'},location.origin)}catch(e){}
+  if((reason==='live'||reason==='account')&&parent!==window)
+   try{parent.postMessage({type:'flivanto:yt-stop',reason:reason},location.origin)}catch(e){}
   return}
  const id=ytPlayingId;ytPlayingId=null;ytPlayingStart=null;ytMiniActive=false;ytMiniPaused=false;ytMiniTitle='';ytSyncPlayUi();
  if(parent===window)return;
  // Snapshot 52 (KI4): Live stoppt IMMER - ohne videoId senden, sonst
  // ignoriert die Shell den Stopp, wenn ihre Mini-ID von unserer
  // (veralteten) abweicht, und der Ton liefe im Live weiter.
- try{parent.postMessage(reason==='live'?{type:'flivanto:yt-stop',reason:'live'}
+ // 69 (2349): Konto-Sperre/Session-Ende genauso unbedingt.
+ try{parent.postMessage((reason==='live'||reason==='account')?{type:'flivanto:yt-stop',reason:reason}
   :{type:'flivanto:yt-stop',videoId:id,reason:reason||'stop'},location.origin)}catch(e){}}
 // Shell-Mini-Player hat uebernommen (Ack auf yt-play): hier wird
 // NICHTS eingebettet (kein doppelter Ton, keine Position verloren),
@@ -551,13 +586,22 @@ function ytMiniAck(id){
 // sonst fehlten Stopp-Knopf + Hinweis, obwohl der Mini-Player
 // laeuft, und ein Live-Start haette nichts zu stoppen gewusst.
 function ytMiniStateFromShell(d){const id=d&&d.videoId;
+ const shellTitle=(typeof d.title==='string'&&d.title.trim())?d.title.trim().slice(0,200):'';
  // Snapshot 59 (1356): Antwort auf ein yt-query von VOR dem letzten
  // Play darf den neuen Zustand nicht ueberschreiben (sonst stoppte
- // das danach eintreffende Ack das neue Lied). Ack/Stopp-Live der
- // Shell entscheidet; der Ack-Timer faengt den Rest ehrlich ab.
- if(ytAckTimer)return;
+ // das danach eintreffende Ack das neue Lied). 69 (2342): Meldet
+ // die Shell aber genau das gerade gestartete Video, ist das die
+ // Bestaetigung - vorher wurde sie ignoriert und der Ack-Timer
+ // legte 700 ms spaeter einen lokalen Embed daneben (Doppelton).
+ if(ytAckTimer&&!(id&&id===ytPlayingId&&!d.ended))return;
  if(!/^[A-Za-z0-9_-]{11}$/.test(id||'')||d.ended){
-  if(!id||!ytPlayingId||id===ytPlayingId)ytMiniStopped(id||null);return}
+  if(!id||!ytPlayingId||id===ytPlayingId){
+   // 69 (2342): beendetes Mini-Video ohne geladenes Video als
+   // startbereit uebernehmen (ungeprueft: Play prueft erst),
+   // sonst versprach Home „startet wieder“ vor leerer Buehne.
+   if(d.ended&&/^[A-Za-z0-9_-]{11}$/.test(id||'')&&!ytCurrent){
+    ytCurrent={id,title:shellTitle,author:'',start:0};ytCurrentChecked=false;ytPersist();$('#ytLinkInput').value=ytCanonical(id,0)}
+   ytMiniStopped(id||null);if(ytCurrent)ytShowMeta()}return}
  clearTimeout(ytAckTimer);ytAckTimer=null;
  // 66 (2047): Zustand fuer DASSELBE laufende Video (Pause/Play-
  // Broadcast, Reiterwechsel) darf die hier bekannte Startzeit
@@ -568,9 +612,13 @@ function ytMiniStateFromShell(d){const id=d&&d.videoId;
  if(!sameId)ytPlayingStart=null;
  ytPlayingId=id;ytMiniActive=true;ytMiniPaused=d.playing===false;
  ytClearFallbackNotice();
- ytMiniTitle=(typeof d.title==='string'&&d.title)?d.title.slice(0,200)
-  :(sameId?ytMiniTitle
-   :(ytCurrent&&ytCurrent.id===id?(ytCurrent.title||''):'')); // 65/66/68: Titel ehrlich benennen
+ ytMiniTitle=shellTitle||(sameId?ytMiniTitle
+   :(ytCurrent&&ytCurrent.id===id?(ytCurrent.title||''):'')); // 65/66/68/69: Titel ehrlich benennen
+ // 69 (2342): Mini laeuft, aber hier ist kein Video geladen
+ // (z. B. Buehne gerauemt) - uebernehmen statt leerer Buehne
+ // mit laufendem Ton; ungeprueft, Play/Merken prueft erst.
+ if(!ytCurrent){ytCurrent={id,title:ytMiniTitle,author:'',start:0};
+  ytCurrentChecked=false;ytPersist();$('#ytLinkInput').value=ytCanonical(id,0);ytShowMeta()}
  // Snapshot 58 (1243): Mini laeuft = lokaler Embed muss weg, auch
  // wenn er ein anderes Video zeigt (sonst Doppelton).
  if(ytCurrent)ytShowThumb();else{const pl=$('#ytPlayer');if(pl)pl.innerHTML=''}
@@ -588,7 +636,7 @@ function ytMiniStopped(id,reason){
  // fremder ID bleibt dagegen veraltet und wird ignoriert (67).
  if(id&&ytPlayingId&&id!==ytPlayingId
   &&reason!=='live'&&reason!=='session')return;
- clearTimeout(ytAckTimer);ytAckTimer=null;ytPlayingId=null;ytPlayingStart=null;ytMiniActive=false;ytMiniPaused=false;ytMiniTitle='';
+ clearTimeout(ytAckTimer);ytAckTimer=null;ytPlayingId=null;ytPlayingStart=null;ytMiniActive=false;ytMiniPaused=false;ytMiniTitle='';ytExplicitJump=null; // 69
  if(ytCurrent)ytShowThumb();ytSyncPlayUi()}
 // 66 (2050): Pause ehrlich - nur der lokale Embed kann hier
 // pausiert werden. Vorher tat ytMiniAck so, als haette der
@@ -596,7 +644,10 @@ function ytMiniStopped(id,reason){
 // Mini-Player“, Play ein toter Tipp), obwohl gar kein Mini lief.
 // Mini-Pause gehoert der Shell (Knopf unten), hier kein Fake.
 function ytPauseLocal(){const f=$('#ytPlayer iframe');
- if(!ytPlayingId||ytMiniActive||ytAckTimer||!f||!f.contentWindow)return false;
+ // 69 (2343/2350): Pause-Kommando vor Embed-Ready verpufft und
+ // das Autoplay startete danach in Aufnahme/Edit hinein - dann
+ // lieber ehrlich stoppen (ytPauseForOwnMedia) statt Fake-Pause.
+ if(!ytPlayingId||ytMiniActive||ytAckTimer||!ytLocalReady||!f||!f.contentWindow)return false;
  try{f.contentWindow.postMessage(JSON.stringify(
   {event:'command',func:'pauseVideo',args:[]}),
   'https://www.youtube-nocookie.com')}catch(e){return false}
@@ -685,6 +736,13 @@ function ytParseLink(raw,depth){if(!raw||depth>2)return null;
    else if(u.pathname==='/attribution_link'){const inner=u.searchParams.get('u')||'';
     if(/^\/(?!\/)/.test(inner)){const sub=ytParseLink('https://www.youtube.com'+inner,(depth||0)+1);
      if(sub)return sub}}
+   // 69 (2341): geteilter Redirect-Link (aus Video-Beschreibung)
+   // zeigt aufs echte Video - nur wenn das Ziel selbst ein
+   // YouTube-Video ist, Fremd-Ziele fallen weiter raus.
+   else if(u.pathname==='/redirect'){const q=u.searchParams.get('q')||'';
+    // 69 (2341): Ziel kann auch relativ sein (/watch?v=...) -
+    // wie beim attribution_link nur auf youtube.com selbst.
+    if(q){const sub=ytParseLink(/^\/(?!\/)/.test(q)?'https://www.youtube.com'+q:q,(depth||0)+1);if(sub)return sub}}
    else{const mm=u.pathname.match(/^\/(shorts|live|embed|v)\/([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])/);id=mm?idOk(mm[2]):null}}
   if(id)return{id,start:ytParseStart(u)}}
  return null}
@@ -701,14 +759,27 @@ function ytCanonical(id,start){const s=Math.min(Math.max(0,Math.floor(+start||0)
 // 68 (2241): Grund ehrlich benennen statt alles „Kanal/Playlist“
 // zu nennen (Such-/Uebersichtsseiten und Live-/Shorts-Uebersicht
 // sind etwas anderes und brauchen einen anderen naechsten Schritt).
+// 69 (2341): Ergebnisse-Link -> Suchbegriff fuer die Suche IN
+// Flivanto (Link- und Suchfeld), nie extern oeffnen.
+function ytResultsQuery(raw){const t=String(raw||'');
+ if(!/(?<![A-Za-z0-9.-])(?:www\.|m\.|music\.)?(?:youtube\.com|youtube-nocookie\.com)\/results\?/i.test(t))return null;
+ const qm=t.match(/[?&]search_query=([^&\s]+)/);if(!qm)return null;
+ // 69 (2341): Markdown-/Satz-Klammer hinter dem Link ist kein
+ // Teil des Suchbegriffs (sonst Suche nach „hardtekk)“).
+ let q=qm[1].replace(/[)\]}»]+$/,'').replace(/\+/g,' ');try{q=decodeURIComponent(q)}catch(e){}
+ q=q.trim().slice(0,120);return q||null}
 function ytRejectLink(raw){const t=String(raw||'');
- const msg=/(?:youtube\.com|youtube-nocookie\.com)\/(?:channel\/|c\/|user\/|@)/i.test(t)
+ const msg=/(?<![A-Za-z0-9.-])(?:www\.|m\.|music\.)?(?:youtube\.com|youtube-nocookie\.com)\/(?:clip|post)\//i.test(t)
+  ?'Das ist ein Clip-/Beitrag-Link ohne einzelnes Video – bitte den Link zu einem einzelnen Video einfügen (youtu.be/… oder youtube.com/watch?v=…).'
+  :/(?<![A-Za-z0-9.-])(?:www\.|m\.|music\.)?(?:youtube\.com|youtube-nocookie\.com)\/(?:@[^/\s]+|channel\/[^/\s]+)\/live(?:[/?#.]|$)/i.test(t)
+  ?'Das ist eine Live-Übersicht eines Kanals ohne einzelnes Video – bitte den Link zu einem einzelnen Video einfügen.'
+  :/(?<![A-Za-z0-9.-])(?:www\.|m\.|music\.)?(?:youtube\.com|youtube-nocookie\.com)\/(?:channel\/|c\/|user\/|@)/i.test(t)
   ?'Das ist ein Kanal-Link – bitte einen einzelnen Video-Link einfügen (youtu.be/… oder youtube.com/watch?v=…).'
-  :/(?:youtube\.com|youtube-nocookie\.com)\/(?:playlist(?:[/?#]|$)|watch\?[^\s]*\blist=)/i.test(t)
+  :/(?<![A-Za-z0-9.-])(?:www\.|m\.|music\.)?(?:youtube\.com|youtube-nocookie\.com)\/(?:playlist(?:[/?#]|$)|watch\?[^\s]*\blist=)/i.test(t)
   ?'Das ist ein Playlist-Link – bitte einen einzelnen Video-Link einfügen (youtu.be/… oder youtube.com/watch?v=…).'
-  :/(?:youtube\.com|youtube-nocookie\.com)\/(?:results\?|feed\/|trending|subscriptions|history|library)/i.test(t)
+  :/(?<![A-Za-z0-9.-])(?:www\.|m\.|music\.)?(?:youtube\.com|youtube-nocookie\.com)\/(?:results\?|feed\/|trending|subscriptions|history|library)/i.test(t)
   ?'Das ist eine YouTube-Übersichts-/Suchseite – Suchbegriff unten in Flivanto eingeben oder einen einzelnen Video-Link einfügen.'
-  :/(?:youtube\.com|youtube-nocookie\.com)\/(?:live|shorts)(?:[/?#]|$)/i.test(t)
+  :/(?<![A-Za-z0-9.-])(?:www\.|m\.|music\.)?(?:youtube\.com|youtube-nocookie\.com)\/(?:live|shorts)(?:[/?#.]|$)/i.test(t)
   ?'Das ist eine Live-/Shorts-Übersicht ohne einzelnes Video – bitte den Link zu einem einzelnen Video einfügen.'
   :'Das ist kein YouTube-Video-Link. Beispiel: youtu.be/… oder youtube.com/watch?v=…';
  ytNotice(msg,'info');toast(msg)}
@@ -737,6 +808,9 @@ function ytShowMeta(){const t=$('#ytTitle'),c=$('#ytChannel');
  // muss der Stopp-Knopf erreichbar bleiben (ytSyncPlayUi
  // entscheidet, Merken/Link bleiben dann versteckt).
  if(!ytCurrent){t.hidden=c.hidden=true;ytSyncPlayUi();return}
+ // 69 (2349): ungeprueft (wiederhergestellt/uebernommen) keinen
+ // Titel/Kanal zeigen - erst die Server-Pruefung gibt ihn frei.
+ if(!ytCurrentChecked){t.hidden=c.hidden=true;$('#ytActions').hidden=false;ytSyncSaveBtn();return}
  t.hidden=false;t.textContent=ytCurrent.title||'YouTube-Video';
  c.hidden=!ytCurrent.author;c.textContent=ytCurrent.author||'';
  $('#ytActions').hidden=false;ytSyncSaveBtn()}
@@ -800,14 +874,17 @@ async function ytCheckOnce(id){let r,j;
   j=await r.json().catch(()=>({}))}
  catch(e){ytNotice('Prüfung gerade nicht möglich (keine Verbindung) – das Video wird nicht geladen. Bitte gleich noch einmal versuchen.','err');
   return{ok:false,blocked:false}}
- if(!ytRespOk(r,j)){
+ // 69 (2349): ok:true fuer eine ANDERE video_id ist keine
+ // bestandene Pruefung fuer dieses Video (fail-closed).
+ if(!ytRespOk(r,j)||(j.video_id&&j.video_id!==id)){
   // Snapshot 58 (1241): nur Moderation (403) raeumt Video/Merkliste
   // ab. Netz-/Serverfehler (429/5xx/401) sind voruebergehend: nichts
   // wird abgespielt/gemerkt (fail-closed), aber das Video bleibt
   // startbereit stehen statt geloescht zu werden.
   const modBlocked=ytModerationBlocked(r,j); // 68 (2249)
   if(modBlocked)ytBlocked(id);
-  ytNotice((typeof j.error==='string'&&j.error)||(modBlocked?'Dieses Video ist in Flivanto nicht erlaubt.'
+  ytStopForAccount(r,j); // 69: Sperre/Session stoppt auch Laufendes
+  ytNotice((!ytRespOk(r,j)&&typeof j.error==='string'&&j.error)||(modBlocked?'Dieses Video ist in Flivanto nicht erlaubt.'
    :'Prüfung gerade nicht möglich – das Video wird nicht geladen. Bitte gleich noch einmal versuchen.'),
    r.status===403?'err':'info');
   return{ok:false,blocked:modBlocked,status:r.status}}
@@ -817,7 +894,7 @@ async function ytCheckOnce(id){let r,j;
 function ytSetLoadPending(on){ytLoadPending=on;
  const b=$('#ytWatchBtn');if(b)b.disabled=on;
  const st=$('#ytStage');if(st)st.setAttribute('aria-busy',String(on))}
-async function ytLoadChecked(id,title,author,play,start){
+async function ytLoadChecked(id,title,author,play,start,explicitStart){ // 69: ausdruecklicher Sprung
  const seq=++ytLoadSeq;ytSetLoadPending(true);
  const noticeGen=ytNotice.gen||0; // 61: neueren Hinweis nicht loeschen
  const wasChecked=!!(ytCurrent&&ytCurrent.id===id&&ytCurrentChecked);
@@ -835,9 +912,9 @@ async function ytLoadChecked(id,title,author,play,start){
    ytCurrentChecked=false; // wiederhergestellt: rotes Play prueft erneut
   ytShowMeta();ytSyncPlayUi();return false}
  if((ytNotice.gen||0)===noticeGen||($('#ytNotice')&&$('#ytNotice').hidden))ytNotice('');
- ytLoad(id,chk.title||title,chk.author||author,start);
+ ytLoad(id,chk.title||title,chk.author||author,start,explicitStart);
  if(play)ytPlay();return true}
-function ytLoad(id,title,author,start){
+function ytLoad(id,title,author,start,explicitStart){ // 69
  // Anderes Video nur laden/ansehen stoppt das laufende Lied NICHT;
  // erst Abspielen ersetzt es (Shell tauscht dann das Mini-Video).
  // Ausnahme standalone/Fallback: das Vorschaubild ersetzt den lokalen
@@ -853,11 +930,24 @@ function ytLoad(id,title,author,start){
  start=Math.min(Math.max(0,Math.floor(+start||0)),86400);
  const keepLocal=id===ytPlayingId&&!!$('#ytPlayer iframe')
   &&ytCurrent&&ytCurrent.id===id&&start===(ytCurrent.start||0);
+ // 69 (2342): ausdruecklicher Startzeit-Sprung (Link/Karte mit
+ // t=>0) auf das Mini-Video merken - bei unbekannter Mini-
+ // Startzeit (Rueckkehr in den Reiter) sprang er sonst nicht.
+ ytExplicitJump=(explicitStart&&start>0&&id===ytPlayingId&&(ytMiniActive||ytAckTimer))
+  ?{id,start}:null;
  ytCurrent={id,title:title||'',author:author||'',start};ytCurrentChecked=true;
  ytPersist();
  if(!keepLocal)ytShowThumb();
  ytShowMeta();ytSyncPlayUi()}
-function ytShowThumb(){if(!ytCurrent)return;const pl=$('#ytPlayer');pl.innerHTML='';
+function ytShowThumb(){if(!ytCurrent)return;const pl=$('#ytPlayer');pl.innerHTML='';ytLocalReady=false; // 69
+ // 69 (2349): Vorschaubild erst nach Server-Pruefung laden -
+ // ein wiederhergestelltes, inzwischen gesperrtes Video zeigte
+ // sonst Bild+Titel, bevor irgendwer geprueft hatte.
+ if(!ytCurrentChecked){const bp0=$('#ytBigPlay');bp0.hidden=false;
+  const h0=$('#ytStageHint');h0.hidden=false;
+  h0.textContent=(ytPlayingId===ytCurrent.id&&ytMiniActive)
+   ?(ytMiniPaused?'Pausiert im Mini-Player – rotes Play-Zeichen startet weiter':'Läuft im Mini-Player – Reiterwechsel geht, Live stoppt')
+   :'Video bereit – rotes Play-Zeichen prüft und startet in Flivanto.';return}
  const img=document.createElement('img');img.className='ytThumb';
  img.referrerPolicy='no-referrer';img.decoding='async';
  img.src='https://i.ytimg.com/vi/'+ytCurrent.id+'/hqdefault.jpg';img.alt='';
@@ -865,7 +955,7 @@ function ytShowThumb(){if(!ytCurrent)return;const pl=$('#ytPlayer');pl.innerHTML
  const bp=$('#ytBigPlay');bp.hidden=false;
  bp.setAttribute('aria-label','Abspielen: '+(ytCurrent.title||'YouTube-Video'));
  $('#ytStageHint').hidden=true}
-function ytEmbedLocal(){const pl=$('#ytPlayer');pl.innerHTML='';
+function ytEmbedLocal(){const pl=$('#ytPlayer');pl.innerHTML='';ytLocalReady=false; // 69: erst onReady = pausierbar
  const f=document.createElement('iframe');
  // Snapshot 58 (1244): enablejsapi nur fuer Ende/Pause-Meldung des
  // lokalen Embeds (Origin unten geprueft), bleibt youtube-nocookie.
@@ -889,7 +979,8 @@ addEventListener('message',e=>{
  if(e.origin!=='https://www.youtube-nocookie.com')return;
  const f=$('#ytPlayer iframe');if(!f||e.source!==f.contentWindow)return;
  let d=e.data;if(typeof d==='string'){try{d=JSON.parse(d)}catch(err){return}}
- if(d&&d.event==='onReady'){try{f.contentWindow.postMessage(
+ if(d&&d.event==='onReady'){ytLocalReady=true; // 69 (2350)
+  try{f.contentWindow.postMessage(
    JSON.stringify({event:'command',func:'addEventListener',args:['onStateChange']}),
    'https://www.youtube-nocookie.com')}catch(err){}return}
  // Snapshot 59 (1357): YouTube meldet den Zustand je nach Weg als
@@ -902,9 +993,16 @@ addEventListener('message',e=>{
   toast('Video zu Ende – rotes Play-Zeichen startet wieder.')}
  else if(st===2){ytMiniPaused=true;ytSyncPlayUi()}
  else if(st===1){ytMiniPaused=false;ytSyncPlayUi()}});
-function ytPlay(){if(!ytCurrent)return toast(ytPlayingId&&ytMiniActive
-  ?(ytMiniPaused?'Pausiert im Mini-Player unten – ▶ dort startet weiter.'
-   :'Läuft schon im Mini-Player – Reiterwechsel geht, Live stoppt.')
+function ytPlay(){
+ // 69 (2350): pausierter Mini ohne geladenes Video startet hier
+ // weiter (gleiches Video an die Shell, Position bleibt) statt
+ // nur auf den Mini-Knopf unten zu verweisen.
+ if(!ytCurrent&&ytPlayingId&&ytMiniActive&&ytMiniPaused&&parent!==window){
+  try{parent.postMessage({type:'flivanto:yt-play',videoId:ytPlayingId,
+   title:String(ytMiniTitle||'YouTube-Video').slice(0,200),start:0},location.origin)}catch(e){}
+  ytMiniPaused=false;ytSyncPlayUi();return toast('Läuft im Mini-Player weiter.')}
+ if(!ytCurrent)return toast(ytPlayingId&&ytMiniActive
+  ?'Läuft schon im Mini-Player – Reiterwechsel geht, Live stoppt.'
   :'Erst einen YouTube-Link einfügen.');
  if(!ytCurrentChecked){ytLoadChecked(ytCurrent.id,ytCurrent.title,ytCurrent.author,true,ytCurrent.start);return}
  const playId=ytCurrent.id;
@@ -927,8 +1025,11 @@ function ytPlay(){if(!ytCurrent)return toast(ytPlayingId&&ytMiniActive
  // Startzeit neu an die Shell geben; gleicher Start laeuft
  // weiter wie bisher (kein Neustart, kein Doppelton). Unbekannte
  // Startzeit (Mini von der Shell uebernommen) wird nicht geraten.
- if(ytPlayingId===playId&&ytPlayingStart!==null
-  &&(ytCurrent.start||0)!==ytPlayingStart&&(ytMiniActive||ytAckTimer)){
+ const explicitJump=!!(ytExplicitJump&&ytExplicitJump.id===playId
+  &&ytExplicitJump.start===(ytCurrent.start||0));ytExplicitJump=null; // 69
+ if(ytPlayingId===playId&&(ytMiniActive||ytAckTimer)
+  &&((ytPlayingStart!==null&&(ytCurrent.start||0)!==ytPlayingStart)
+   ||(explicitJump&&ytPlayingStart===null))){
   ytNotifyStop('stop');
   toast('Springe zur Startzeit – Video läuft in Flivanto weiter.')}
  if(ytPlayingId===playId&&!(ytMiniPaused&&ytMiniActive)
@@ -970,7 +1071,7 @@ function stopYoutube(reason){
  if(box&&box.textContent.includes('Suche in Flivanto'))box.innerHTML='';
  if(ytLoadPending){ytSetLoadPending(false);
   ytNotice('Video-Laden abgebrochen. Link steht oben – „Ansehen“ tippen zum erneuten Prüfen.','info')}
- const pl=$('#ytPlayer');if(pl)pl.innerHTML='';
+ const pl=$('#ytPlayer');if(pl)pl.innerHTML='';ytLocalReady=false; // 69
  if(ytCurrent)ytShowThumb();
  else{const bp=$('#ytBigPlay');if(bp)bp.hidden=false;
   const h=$('#ytStageHint');if(h)h.hidden=false}
@@ -984,6 +1085,9 @@ async function ytShare(id,title,start){const url=ytCanonical(id,start);
 /* Merken / Entfernen (Konto + dieses Geraet). Offline nur Geraet,
    als localOnly markiert, damit der Konto-Abgleich es nicht loescht. */
 const ytSaveBusy=new Set();
+// 69 (2348): echte Zahl nennen - Sync-Ueberhang kann ueber 200
+// liegen, „voll (200 Videos)“ war dann schlicht falsch.
+function ytFullMsg(){return 'Merkliste ist voll ('+ytSaved().length+' Videos, Grenze 200). Bitte erst gemerkte Videos entfernen, dann geht Merken wieder.'}
 let ytSaveReserved=0; // Snapshot 61 (1545): laufende Merken-Vorgaenge zaehlen an der 200er-Grenze mit
 function ytPendingDeletes(){try{const l=JSON.parse(localStorage.getItem('flivantoYoutubePendingDelete')||'[]');
  // 67 (2148): doppelte/kaputte Eintraege raus, Deckel wie Merkliste
@@ -1004,7 +1108,7 @@ async function ytToggleSave(it){
  const adding=!ytIsSaved(it.id);
  if(adding&&ytSaved().length+ytSaveReserved>=200){
   ytNotice(ytSaved().length>=200
-   ?'Merkliste ist voll (200 Videos). Bitte erst gemerkte Videos entfernen, dann geht Merken wieder.'
+   ?ytFullMsg()
    :'Merkliste wird gerade voll (200 Videos) – bitte kurz warten oder erst gemerkte Videos entfernen.','info');
   ytSyncAllSaveBtns();if(ytCurrent)ytSyncSaveBtn();return}
  if(adding)ytSaveReserved++;
@@ -1020,12 +1124,16 @@ async function ytToggleSaveInner(it){
   ytStore(ytSaved().filter(x=>x.id!==it.id));ytRenderSaved();ytSyncSaveBtn();
   try{const r=await ytFetch('/api/youtube/saved?video_id='+it.id,{method:'DELETE',credentials:'same-origin',headers:{'x-flivanto-csrf':'1'}});
    const j=await r.json().catch(()=>({}));
-   ytSetPendingDelete(it.id,!ytRespOk(r,j))}catch(e){ytSetPendingDelete(it.id,true)}
+   ytSetPendingDelete(it.id,!ytRespOk(r,j));
+   // 69 (2349): Konto-Sperre/Session-Ende auch beim Entfernen -
+   // laufendes Video stoppt, Merkliste/Pending-Delete bleibt.
+   if(ytStopForAccount(r,j))ytNotice((typeof j.error==='string'&&j.error)
+    ||'Konto gesperrt – YouTube ist gestoppt.','err')}catch(e){ytSetPendingDelete(it.id,true)}
   toast('Video nicht mehr gemerkt.');return}
  // Snapshot 51 (KI6): 200er-Grenze auch offline ehrlich melden,
  // statt das aelteste gemerkte Video still zu verdraengen.
  if(ytSaved().length>=200)
-  return ytNotice('Merkliste ist voll (200 Videos). Bitte erst gemerkte Videos entfernen, dann geht Merken wieder.','info');
+  return ytNotice(ytFullMsg(),'info');
  // Snapshot 54 (KI5): Ein aus dem Geraete-Speicher wiederhergestelltes,
  // noch ungeprueftes Video wird vor dem Merken serverseitig geprueft
  // (Moderation, fail-closed). Sonst koennte es offline als localOnly
@@ -1042,7 +1150,8 @@ async function ytToggleSaveInner(it){
   if(ytCurrent&&ytCurrent.id===it.id){ytCurrentChecked=true;
    if(chk.title)ytCurrent.title=chk.title;
    if(chk.author)ytCurrent.author=chk.author;
-   ytPersist();ytShowMeta()}}
+   ytPersist();ytShowMeta();
+   if(!$('#ytPlayer iframe'))ytShowThumb()}} // 69: Bild erst jetzt, nach Pruefung
  // Snapshot 62 (1645): waehrend der Pruefung kann ein anderer
  // Tab/der Konto-Abgleich die Liste gefuellt oder genau dieses
  // Video schon gemerkt haben. Dann ehrlich melden statt doppelt
@@ -1051,7 +1160,7 @@ async function ytToggleSaveInner(it){
  if(ytIsSaved(it.id)){ytRenderSaved();ytSyncSaveBtn();
   toast('Video ist schon gemerkt.');return}
  if(ytSaved().length>=200)
-  return ytNotice('Merkliste ist voll (200 Videos). Bitte erst gemerkte Videos entfernen, dann geht Merken wieder.','info');
+  return ytNotice(ytFullMsg(),'info');
  ytSetPendingDelete(it.id,false);
  let r,j;try{r=await ytFetch('/api/youtube/saved',{method:'POST',credentials:'same-origin',
    headers:{'content-type':'application/json','x-flivanto-csrf':'1'},
@@ -1059,10 +1168,10 @@ async function ytToggleSaveInner(it){
  catch(e){const l=ytSaved();
   // 62: auch offline an der Grenze ehrlich statt still verdraengen.
   if(l.length>=200&&!l.some(x=>x.id===it.id))
-   return ytNotice('Merkliste ist voll (200 Videos) und das Konto ist gerade nicht erreichbar. Bitte erst gemerkte Videos entfernen, dann geht Merken wieder.','info');
+   return ytNotice('Merkliste ist voll ('+l.length+' Videos, Grenze 200) und das Konto ist gerade nicht erreichbar. Bitte erst gemerkte Videos entfernen, dann geht Merken wieder.','info');
   if(!l.some(x=>x.id===it.id))l.unshift({id:it.id,title:it.title||'',author:it.author||'',start:it.start||0,at:new Date().toISOString(),localOnly:true});
   ytStore(l);ytRenderSaved();ytSyncSaveBtn();toast('Video auf diesem Gerät gemerkt (Konto gerade nicht erreichbar).');return}
- if(ytRespOk(r,j)){const l=ytSaved().filter(x=>x.id!==it.id);
+ if(ytRespOk(r,j)&&(!j.video_id||j.video_id===it.id)){const l=ytSaved().filter(x=>x.id!==it.id); // 69: falsche ID = kein Erfolg
   l.unshift({id:it.id,title:(typeof j.title==='string'&&j.title)||it.title||'',author:(typeof j.author==='string'&&j.author)||it.author||'',start:it.start||0,at:new Date().toISOString()});
   ytStore(l);ytRenderSaved();ytSyncSaveBtn();toast('Video in deinem Konto gemerkt.')}
  else if(r.status===409){ // 67 (2148): Konto voll (anderes Geraet) -
@@ -1073,9 +1182,10 @@ async function ytToggleSaveInner(it){
    l.unshift({id:it.id,title:it.title||'',author:it.author||'',start:it.start||0,at:new Date().toISOString(),localOnly:true});
    ytStore(l);ytRenderSaved();ytSyncSaveBtn();
    ytNotice('Merkliste im Konto ist voll (200). Video bleibt nur auf diesem Gerät gemerkt – bitte erst gemerkte Videos entfernen, dann landet es im Konto.','info')}
-  else ytNotice('Merkliste ist voll (200 Videos). Bitte erst gemerkte Videos entfernen, dann geht Merken wieder.','info')}
+  else ytNotice(ytFullMsg(),'info')}
  else{if(ytModerationBlocked(r,j))ytBlocked(it.id); // 68 (2249)
-  ytNotice((typeof j.error==='string'&&j.error)||'Merken gerade nicht möglich.',r.status===403?'err':'')}}
+  ytStopForAccount(r,j); // 69
+  ytNotice((!ytRespOk(r,j)&&typeof j.error==='string'&&j.error)||'Merken gerade nicht möglich.',r.status===403?'err':'')}}
 function ytCard(it,opts){opts=opts||{};
  const card=document.createElement('article');card.className='ytCardItem';
  const thumb=document.createElement('button');thumb.className='ytCardThumb';
@@ -1088,7 +1198,7 @@ function ytCard(it,opts){opts=opts||{};
  play.setAttribute('aria-hidden','true');
  thumb.append(img,play);
  const open=()=>{$('#ytLinkInput').value=ytCanonical(it.id,it.start);
-  ytLoadChecked(it.id,it.title,it.author,!!opts.play,it.start||0);
+  ytLoadChecked(it.id,it.title,it.author,!!opts.play,it.start||0,(it.start||0)>0); // 69: Karten-Startzeit = Sprung
   ytScroll()};
  thumb.onclick=open;
  const titleBtn=document.createElement('button');titleBtn.className='ytCardTitle';
@@ -1141,19 +1251,15 @@ async function ytOpenSearch(q){const raw=String(q||'').trim().slice(0,4000);
  // 68 (2244): YouTube-Ergebnisse-Link sucht den Begriff ehrlich
  // in Flivanto (durch die Server-Moderation) statt ihn als
  // Kanal-/Playlist-Link abzuweisen.
- if(!asLink&&/(?:youtube\.com|youtube-nocookie\.com)\/results\?/i.test(raw)){
-  const qm=raw.match(/[?&]search_query=([^&\s]+)/);
-  if(qm){let q=qm[1].replace(/\+/g,' ');
-   try{q=decodeURIComponent(q)}catch(e){}
-   q=q.trim().slice(0,120);
-   if(q){$('#ytSearchInput').value=q;return ytOpenSearch(q)}}}
+ const resultsQ=!asLink?ytResultsQuery(raw):null; // 69: gemeinsamer Helfer
+ if(resultsQ){$('#ytSearchInput').value=resultsQ;return ytOpenSearch(resultsQ)}
  if(!asLink&&/(^|[\s/])(www\.|m\.|music\.)?(youtube\.com|youtube-nocookie\.com|youtu\.be)\//i.test(raw)){
   ytSyncPills(null);
   // 68: alte Treffer nicht unter dem abgelehnten Link stehen lassen
   ytSearchSeq++;$('#ytSearchBtn').disabled=false;$('#ytResults').innerHTML='';ytRejectLink(raw);
   return} // Snapshot 59: kein Fokus-Klau (Tastatur sprang auf)
  if(asLink){ytSyncPills(null);ytSearchSeq++;$('#ytSearchBtn').disabled=false;$('#ytLinkInput').value=ytCanonical(asLink.id,asLink.start);$('#ytResults').innerHTML='';
-  ytLoadChecked(asLink.id,'','',true,asLink.start);
+  ytLoadChecked(asLink.id,'','',true,asLink.start,asLink.start>0); // 69
   ytScroll();return}
  // Snapshot 59 (1351): KEIN No-Key-Cache mehr. Der Server moderiert
  // jede Suche VOR der Schluessel-Pruefung; ein lokaler 10-Min.-
@@ -1172,13 +1278,16 @@ async function ytOpenSearch(q){const raw=String(q||'').trim().slice(0,4000);
  // Jetzt wird die laufende Anfrage uebernommen (Sequenz frisch,
  // Ergebnis wird gezeigt): eine Anfrage, kein toter Tipp.
  const box=$('#ytResults'),btn=$('#ytSearchBtn');
- if(ytSearchInFlight&&ytSearchInFlight.q===t){
+ // 69 (2344): gleiche Suche in anderer Schreibweise ist dieselbe
+ // Suche - kein zweiter Server-Gang (doppelte Verwarnungs-Gefahr).
+ const flightKey=t.toLowerCase().replace(/\s+/g,' ');
+ if(ytSearchInFlight&&ytSearchInFlight.key===flightKey){
   if(ytSearchInFlight.seq!==ytSearchSeq){
    ytSearchInFlight.seq=++ytSearchSeq;ytSyncPills(t);
    btn.disabled=true;box.innerHTML='<p class="hint">Suche in Flivanto …</p>'}
   return toast('Suche läuft schon in Flivanto …')}
  ytSyncPills(t);
- const flight={q:t,seq:++ytSearchSeq};ytSearchInFlight=flight;
+ const flight={q:t,key:flightKey,seq:++ytSearchSeq};ytSearchInFlight=flight;
  const noticeGen=ytNotice.gen||0; // 61: neueren Hinweis nicht ueberschreiben/loeschen
  const noticeStale=()=>(ytNotice.gen||0)!==noticeGen&&!($('#ytNotice')&&$('#ytNotice').hidden);
  btn.disabled=true;box.innerHTML='<p class="hint">Suche in Flivanto …</p>';
@@ -1198,14 +1307,21 @@ async function ytOpenSearch(q){const raw=String(q||'').trim().slice(0,4000);
    // wenn keine Treffer kamen (keine vorgetaeuschte Suche).
    // Snapshot 59: kein Fokus-Klau ins Link-Feld (Tastatur sprang
    // bei jedem Kategorie-Tipp auf), der Hinweis erklaert es.
-   ytSyncPills(null);
+   ytSyncPills(null);ytStopForAccount(r,j); // 69: Sperre stoppt Laufendes
    // 68 (2249): verbotenen Begriff aus dem Feld nehmen, sonst
    // gibt ein versehentliches Enter eine zweite Verwarnung fuer
    // dieselbe Suche (wie 61 beim gesperrten Link). Konto-Sperre
    // (403 ohne Moderation) laesst den unschuldigen Begriff stehen.
    if(ytModerationBlocked(r,j)){const inp=$('#ytSearchInput');
-    if(inp&&inp.value.trim()===t)inp.value=''}
+    // 69 (2344): auch >120 Zeichen - der Server sah die ersten
+    // 120, ein Enter haette dieselbe verbotene Suche erneut
+    // geschickt (zweite Verwarnung), weil das Feld laenger war.
+    if(inp&&inp.value.trim().slice(0,120)===t)inp.value=''}
    return}
+  // 69 (2344): ok:true ohne Treffer-Liste ist kein ehrliches
+  // „keine Treffer“ und kein Verlauf-Eintrag - Fehler zeigen.
+  if(!Array.isArray(j.results)){box.innerHTML='';ytSyncPills(null);
+   if(!noticeStale())ytNotice('Suche gerade nicht möglich. Link einfügen und Merken geht weiter.','info');return}
   if(!noticeStale())ytNotice('');ytRecentAdd(t);box.innerHTML='';
   const seen=new Set(),results=(Array.isArray(j.results)?j.results:[])
    // Nur echte Treffer mit Titel zeigen - kein titelloser Platzhalter
@@ -1252,8 +1368,10 @@ function ytRenderSaved(){const list=ytSaved(),box=$('#ytSavedList');box.innerHTM
  (ytShowAll?list:list.slice(0,4)).forEach(it=>box.appendChild(ytCard(it,{saved:true,play:true}))); // 57: Tipp spielt direkt
  ytSyncAllSaveBtns()}
 function ytWatchFromInput(){const p=ytParseLink($('#ytLinkInput').value);
- if(!p)return ytRejectLink($('#ytLinkInput').value);
- ytLoadChecked(p.id,'','',true,p.start).then(ok=>{
+ if(!p){const q=ytResultsQuery($('#ytLinkInput').value); // 69 (2341)
+  if(q){$('#ytSearchInput').value=q;ytOpenSearch(q);ytScroll();return}
+  return ytRejectLink($('#ytLinkInput').value)}
+ ytLoadChecked(p.id,'','',true,p.start,p.start>0).then(ok=>{
   // Snapshot 60 (1449): nur behaupten, wenn es wirklich laeuft -
   // ein pausierter lokaler Embed bleibt pausiert (Tipp ins Video).
   if(ok&&ytPlayingId===p.id&&!ytMiniPaused)
@@ -1277,7 +1395,7 @@ function ytInit(){
  // sofort als ungueltig abgelehnt. Ungueltig meldet erst Ansehen.
  $('#ytLinkInput').addEventListener('paste',e=>{
   const pasted=((e.clipboardData&&e.clipboardData.getData('text'))||'').trim();
-  if(pasted&&ytParseLink(pasted))setTimeout(()=>{
+  if(pasted&&(ytParseLink(pasted)||ytResultsQuery(pasted)))setTimeout(()=>{ // 69
    $('#ytLinkInput').value=pasted;ytWatchFromInput()},50)});
  $('#ytPasteBtn').onclick=async()=>{
   try{const t=await navigator.clipboard.readText();
@@ -1363,8 +1481,15 @@ async function ytSyncSavedInner(){
  // (sonst kaemen sie beim Abgleich wieder), offline gemerkte
  // (localOnly) werden ins Konto hochgeladen statt nur lokal zu bleiben.
  let d;try{const r=await ytFetch('/api/youtube/saved',{credentials:'same-origin',cache:'no-store',headers:{'x-flivanto-csrf':'1'}});
-  d=await r.json().catch(()=>null);if(!ytRespOk(r,d))return}catch(e){return}
+  d=await r.json().catch(()=>null);
+  if(!ytRespOk(r,d)){ // 69 (2348/2349): Sperre stoppt Laufendes,
+   if(ytStopForAccount(r,d)){const msg=(d&&typeof d.error==='string'&&d.error)||'Konto gesperrt – YouTube ist gestoppt.';
+    if(!$('#ytNoticeText')||$('#ytNoticeText').textContent!==msg)ytNotice(msg,'err')}
+   return}}catch(e){return}
  if(!d||!Array.isArray(d.saved))return;
+ // 69 (2348): kaputter Eintrag in der Konto-Liste darf die
+ // lokale Merkliste nicht still leeren - Abgleich abbrechen.
+ if(d.saved.some(x=>!x||!/^[A-Za-z0-9_-]{11}$/.test(x.video_id||'')))return;
  if(gen!==ytSaveGen||ytSaveBusy.size){setTimeout(()=>ytSyncSaved(true),600);return}
  const pending=new Set(ytPendingDeletes());
  for(const id of pending){
@@ -1377,6 +1502,10 @@ async function ytSyncSavedInner(){
   try{const r=await ytFetch('/api/youtube/saved?video_id='+id,
    {method:'DELETE',credentials:'same-origin',headers:{'x-flivanto-csrf':'1'}});
   const j=await r.json().catch(()=>({}));
+  // 69 (2349): Sperre mitten im Abgleich - Laufendes stoppt,
+  // Abgleich bricht ab statt mit weiteren Konto-Aufrufen und
+  // altem Stand weiterzumachen (Pending-Delete bleibt stehen).
+  if(ytStopForAccount(r,j))return;
   if(ytRespOk(r,j))ytSetPendingDelete(id,false)}catch(e){}
   // Snapshot 61 (1545): Rennen WAEHREND des Deletes - wurde genau
   // dieses Video frisch wieder gemerkt, waehrend das Delete schon
@@ -1391,8 +1520,9 @@ async function ytSyncSavedInner(){
      headers:{'content-type':'application/json','x-flivanto-csrf':'1'},
      body:JSON.stringify({video_id:id})});
     const j=await r.json().catch(()=>({}));
-    if(ytRespOk(r,j))restored=true;
-    else if(ytModerationBlocked(r,j))ytBlocked(id)}catch(e){} // 68 (2249)
+    if(ytRespOk(r,j)&&(!j.video_id||j.video_id===id))restored=true; // 69
+    else if(ytModerationBlocked(r,j))ytBlocked(id);
+    else ytStopForAccount(r,j)}catch(e){} // 68 (2249), 69 (2349)
    if(!restored&&ytSaved().some(x=>x.id===id)){
     ytStore(ytSaved().map(x=>x.id===id?{...x,localOnly:true}:x));ytRenderSaved()}
    // Wurde es waehrend des Wiederherstellens erneut entfernt,
@@ -1429,16 +1559,16 @@ async function ytSyncSavedInner(){
     headers:{'content-type':'application/json','x-flivanto-csrf':'1'},
     body:JSON.stringify({video_id:x.id})});
    const j=await r.json().catch(()=>({}));
-   if(ytRespOk(r,j)&&!ytSaved().some(v=>v.id===x.id)){
+   if(ytRespOk(r,j)&&(!j.video_id||j.video_id===x.id)&&!ytSaved().some(v=>v.id===x.id)){ // 69
     // Waehrend des Uploads entfernt: Konto-Kopie muss wieder
     // raus (Pending-Delete + Neu-Abgleich), nicht wiederkommen.
     ytSetPendingDelete(x.id,true);setTimeout(()=>ytSyncSaved(true),600);return}
-   if(ytRespOk(r,j)){
+   if(ytRespOk(r,j)&&(!j.video_id||j.video_id===x.id)){
     server.unshift({id:x.id,title:(typeof j.title==='string'&&j.title)||x.title||'',author:(typeof j.author==='string'&&j.author)||x.author||'',start:x.start||0,at:x.at||new Date().toISOString()})}
    else if(r.status===409){localOnly.push(x);
     if((ytNotice.gen||0)===noticeGen)ytNotice('Merkliste im Konto ist voll (200). Offline gemerktes Video bleibt auf diesem Gerät – bitte erst gemerkte Videos entfernen.','info')}
    else if(ytModerationBlocked(r,j))ytBlocked(x.id); // 59/68: nur moderiert = raus + Stopp
-   else localOnly.push(x);
+   else{ytStopForAccount(r,j);localOnly.push(x)} // 69: Sperre stoppt, Video bleibt lokal
   }catch(e){localOnly.push(x)}}
  if(gen!==ytSaveGen||ytSaveBusy.size){setTimeout(()=>ytSyncSaved(true),600);return}
  server.forEach(x=>ytCheckedIds.add(x.id));
@@ -1473,7 +1603,10 @@ $('#soundBtn').onclick=()=>{const i=document.createElement('input');i.type='file
  i.onchange=()=>{const f=i.files[0]||null;
   // Kein Video-Upload: auch Dateien ohne MIME-Typ (manche Geraete)
   // nur mit echter Sound-Endung annehmen, sonst ehrlich ablehnen.
-  const okAudio=f&&((f.type&&f.type.startsWith('audio/'))
+  // 69 (2345): Video-Container-Endung gewinnt auch gegen einen
+  // Audio-MIME-Typ (umbenannte Videodatei) - kein Video-Upload.
+  const okAudio=f&&!/\.(mp4|webm|mov|mkv|avi|m4v)$/i.test(f.name||'')
+   &&((f.type&&f.type.startsWith('audio/'))
    ||(!f.type&&/\.(mp3|m4a|aac|ogg|oga|wav|flac|opus|weba)$/i.test(f.name||'')));
   if(f&&!okAudio){state.soundFile=null;
    toast('Nur Sound geht hier – kein Video-Upload in Flivanto. YouTube-Link im Erstellen-Bereich einfügen.');return}
