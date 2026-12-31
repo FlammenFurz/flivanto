@@ -402,3 +402,8 @@ button.flvc-ava{border:0;padding:0;font:inherit;cursor:pointer}
 .flvc-note,.flvc-status,.flvc-error,.flvc-toast,.flvc-card p,
 .flvc-empty,.flvc-action small,.flvc-steps li,.flvc-confirm-title,
 .flvc-sheet-head h2{overflow-wrap:anywhere}
+
+/* Snapshot 60 (1460): lange Wörter/Tags sprengen kein Layout */
+.flvc-tag{max-width:100%;overflow-wrap:anywhere}
+.flvc-location-box,.flvc-dating-card .flvc-note,
+.flvc-image-preview span{overflow-wrap:anywhere}

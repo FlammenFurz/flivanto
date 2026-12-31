@@ -1,4 +1,15 @@
-/* Flivanto Snapshot 59 / KI7 (1361–1370) – Chaträume + Freunde +
+/* Flivanto Snapshot 60 / KI6 (1451–1460) – Chaträume + Freunde +
+   Dating + Postfach. 1451 keine widersprüchlichen Doppel-Aktionen
+   (Annehmen+Ablehnen u. ä. teilen einen Busy-Schlüssel), 1452
+   Freunde-Suche nach Folgen/Anfrage-Entscheid frisch, 1453
+   Entfernung nur als echte grobe Stufen (kein „ca. 1 km“), 1454
+   Straßenangaben sind keine Stadt, 1455 Aktivitäten-Badge und
+   sichtbarer Gelesen-Zähler stimmen überein, 1456 Block-Sync zieht
+   auch Freunde/Suchen/Profil/Match nach, 1457 HEIC-Fotos per Canvas
+   neu kodiert (EXIF/GPS weg), 1458 Meldungen ohne Doppel in einer
+   Seite, 1459 Teilnehmer-/Einlade-Suche ehrlich bei Kappung, 1460
+   Unicode-Initialen + lange Wörter sprengen kein Layout.
+   Vorher Snapshot 59 / KI7 (1361–1370) – Chaträume + Freunde +
    Dating + Postfach. 1361 echte Städtenamen mit Unicode/Klammern
    (Frankfurt (Oder), São Paulo) zählen als Stadt, Koordinaten nie,
    1362 Raum-Menü: Blockierte entblocken statt erneut blockieren,
@@ -160,7 +171,10 @@
        darf sie nicht verlieren, wenn die Server-Liste älter ist) und
        Zeitpunkt frisch Entblockter (ältere Server-Liste darf sie
        nicht wieder blockieren). */
-    blockedLocalNames: {}, unblockedLocal: {}
+    blockedLocalNames: {}, unblockedLocal: {},
+    /* Snapshot 60: offenes Profil (Block-Sync) + schon Eingeladene
+       je Raum (Einlade-Suche darf keinen Doppel-Knopf zeigen). */
+    personProfileCurrent: null, invitedLocal: {}
   };
 
   /* ---------- kleine Helfer ---------- */
@@ -194,15 +208,32 @@
     if ((city.match(/\(/g) || []).length !==
         (city.match(/\)/g) || []).length) return '';
     if (/\b(lat|lon|lng|latitude|longitude)\b/i.test(city)) return '';
+    /* Snapshot 60: Auch ohne Hausnummer ist eine Straßenangabe
+       keine Stadt („Hauptstraße Eisenach“, „Eisenach, Allee“ ohne
+       Komma) und darf weder gezeigt werden noch als Dating-Gate
+       zählen. Echte Städtenamen wie Stralsund/Straßburg bleiben. */
+    var streetWord = city.toLowerCase().split(/[\s-]+/).some(function (w) {
+      return /(straße|strasse|str\.)$/.test(w) ||
+        ['allee', 'gasse', 'chaussee', 'promenade'].indexOf(w) !== -1;
+    });
+    if (streetWord) return '';
     return city;
   }
   /* Entfernung nur als grobe Stufe zeigen, nie exakt/koordinatenähnlich. */
   function coarseDistanceLabel(v) {
-    var label = str(v).trim();
-    if (/^(weniger als\s+)?ca\.\s*\d+\s*km$/i.test(label)) return label;
-    if (/^über\s+\d+\s*km$/i.test(label)) return label;
-    if (/^in deiner nähe$/i.test(label)) return label;
-    return '';
+    /* Snapshot 60: Nur die echten groben Stufen des Servers zeigen.
+       Ein fehlerhaftes „ca. 1 km“/„über 5 km“ würde Nähe viel zu
+       genau verraten und wird ehrlich weggelassen statt gezeigt. */
+    var label = str(v).trim().replace(/\s+/g, ' ').toLowerCase();
+    var buckets = {
+      'weniger als ca. 10 km': 'Weniger als ca. 10 km',
+      'ca. 10 km': 'ca. 10 km',
+      'ca. 25 km': 'ca. 25 km',
+      'ca. 50 km': 'ca. 50 km',
+      'über 50 km': 'über 50 km',
+      'in deiner nähe': 'In deiner Nähe'
+    };
+    return buckets[label] || '';
   }
   function nameOf(u) {
     var p = personLike(u);
@@ -378,12 +409,15 @@
   function initialsOf(user) {
     var name = nameOf(user);
     if (name === 'Unbekannt') return '?';
-    var words = name.split(/[^A-Za-zÄÖÜäöüß0-9]+/).filter(Boolean);
+    /* Snapshot 60: Unicode-Namen (Łódź, São, Étienne) bekommen
+       echte Initialen statt verstümmelter ASCII-Reste. */
+    var words = name.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
     if (!words.length) return '?';
     if (words.length >= 2) {
-      return (words[0][0] + words[words.length - 1][0]).toUpperCase();
+      return (Array.from(words[0])[0] +
+        Array.from(words[words.length - 1])[0]).toUpperCase();
     }
-    return words[0].slice(0, 2).toUpperCase();
+    return Array.from(words[0]).slice(0, 2).join('').toUpperCase();
   }
   function safeImgUrl(v) {
     var url = typeof v === 'string' ? v.trim() : '';
@@ -512,6 +546,7 @@
     var body = $('flvc-person-body');
     if (!body) return;
     var p = personLike(person) || {};
+    state.personProfileCurrent = p; /* Snapshot 60: Block-Sync */
     $('flvc-person-title').textContent = nameOf(p);
     body.replaceChildren();
     /* Snapshot 59: Block gilt auch im Profil – von einer blockierten
@@ -1036,8 +1071,11 @@
       });
   }
 
+  /* Snapshot 60: Beitreten/Einladung annehmen+ablehnen/Anfrage
+     teilen je Raum einen Busy-Schlüssel – ein schneller Doppel-
+     Klick auf widersprüchliche Knöpfe sendet nur eine Aktion. */
   function joinRoom(room, btn) {
-    return withBusy('join-' + room.id, btn, 'Beitritt …', function () {
+    return withBusy('room-membership-' + room.id, btn, 'Beitritt …', function () {
       return api('/chat-rooms/' + encodeURIComponent(room.id) + '/join', { method: 'POST', body: {} })
         .then(function () {
           room.joined = true;
@@ -1050,7 +1088,7 @@
   }
 
   function acceptInvite(room, btn) {
-    return withBusy('invite-accept-' + room.id, btn, 'Beitritt …', function () {
+    return withBusy('room-membership-' + room.id, btn, 'Beitritt …', function () {
       return api('/chat-rooms/' + encodeURIComponent(room.id) + '/invites/accept',
         { method: 'POST', body: {} }).then(function (data) {
           /* Teil-Antwort darf ID/Name des Raums nicht verlieren. */
@@ -1065,7 +1103,7 @@
     }).catch(function (e) { toast(e.message); loadRooms(); });
   }
   function declineInvite(room, btn) {
-    return withBusy('invite-decline-' + room.id, btn, '…', function () {
+    return withBusy('room-membership-' + room.id, btn, '…', function () {
       return api('/chat-rooms/' + encodeURIComponent(room.id) + '/invites/decline',
         { method: 'POST', body: {} }).then(function () {
           if (room.my_invite) adjustRoomsBadge(-1);
@@ -1076,7 +1114,7 @@
     }).catch(function (e) { toast(e.message); loadRooms(); });
   }
   function requestJoin(room, btn) {
-    return withBusy('join-req-' + room.id, btn, 'Senden …', function () {
+    return withBusy('room-membership-' + room.id, btn, 'Senden …', function () {
       return api('/chat-rooms/' + encodeURIComponent(room.id) + '/join-request',
         { method: 'POST', body: {} }).then(function () {
           room.my_join_request = true;
@@ -1086,7 +1124,7 @@
     }).catch(function (e) { toast(e.message); loadRooms(); });
   }
   function withdrawRequest(room, btn) {
-    return withBusy('join-req-wd-' + room.id, btn, '…', function () {
+    return withBusy('room-membership-' + room.id, btn, '…', function () {
       return api('/chat-rooms/' + encodeURIComponent(room.id) + '/join-request',
         { method: 'DELETE' }).then(function () {
           room.my_join_request = false;
@@ -1756,8 +1794,13 @@
       els.imageFile.value = '';
       return;
     }
-    if (['image/jpeg', 'image/png', 'image/webp'].indexOf(file.type) === -1) {
-      toast('Nur JPEG-, PNG- oder WebP-Bilder sind erlaubt.');
+    /* Snapshot 60: HEIC/HEIF (iPhone-Fotos) und leerer MIME-Typ
+       (manche Android-Galerien) werden dekodiert und per Canvas als
+       JPEG neu kodiert – EXIF/GPS des Originals geht nie mit raus.
+       Was kein Bild ist, scheitert ehrlich beim Dekodieren. */
+    if (['image/jpeg', 'image/png', 'image/webp', 'image/heic',
+         'image/heif', ''].indexOf(file.type) === -1) {
+      toast('Nur JPEG-, PNG-, WebP- oder HEIC-Bilder sind erlaubt.');
       els.imageFile.value = '';
       return;
     }
@@ -1776,6 +1819,7 @@
       els.imagePreviewInfo.textContent =
         'Bild bereit (' + img.width + '×' + img.height + ', ca. ' +
         Math.max(1, Math.round(img.byte_size / 1024)) + ' KB). ' +
+        'Standort-/EXIF-Daten werden nicht mitgesendet. ' +
         'Optional Text dazu schreiben, dann Senden.';
       els.imagePreview.hidden = false;
       syncSendBtn();
@@ -2167,14 +2211,19 @@
              (order[b.role] != null ? order[b.role] : 3) ||
         nameOf(a).localeCompare(nameOf(b), 'de');
     });
+    /* Snapshot 60: Auch bei Suche ehrlich sagen, dass nur die
+       geladenen Teilnehmer durchsucht werden (Liste ist gekappt) –
+       „kein Treffer“ darf keine nicht geladene Person verstecken. */
+    if (memberTotal > state.members.length) {
+      els.members.appendChild(el('p', 'flvc-note', q
+        ? 'Suche nur in den geladenen ' + state.members.length + ' von ' +
+          memberTotal + ' Teilnehmern – weitere können fehlen.'
+        : 'Zeigt ' + state.members.length + ' von ' + memberTotal + ' Teilnehmern.'));
+    }
     if (!sorted.length) {
       els.members.appendChild(el('p', 'flvc-note',
         'Kein Teilnehmer passt zu deiner Suche.'));
       return;
-    }
-    if (!q && memberTotal > state.members.length) {
-      els.members.appendChild(el('p', 'flvc-note',
-        'Zeigt ' + state.members.length + ' von ' + memberTotal + ' Teilnehmern.'));
     }
     sorted.forEach(function (member) {
       var row = el('div', 'flvc-member');
@@ -2602,11 +2651,9 @@
     /* Offene Suchtreffer (Personen/Einladen) dürfen die blockierte
        Person nicht weiter mit Folgen-/Einladen-Knopf zeigen. */
     if (els.peopleSearch && els.peopleSearch.value.trim().length >= 2)
-      els.peopleSearch.dispatchEvent(new Event('input'));
+      refreshPeopleSearch();
     else if (els.peopleResults) els.peopleResults.replaceChildren();
-    var inviteSearch = $('flvc-invite-search');
-    if (inviteSearch && inviteSearch.value.trim().length >= 2)
-      inviteSearch.dispatchEvent(new Event('input'));
+    refreshInviteSearch();
     if (state.room) { updateRoomMeta(); renderMembers(); renderMessages(false); }
     /* Snapshot 58: Raumliste sofort mitziehen (Ersteller-Chip und
        Beitritts-Knöpfe der blockierten Person verschwinden). */
@@ -2722,6 +2769,18 @@
     b.addEventListener('click', function () { fn(b); });
     return b;
   }
+  /* Snapshot 60: Sichtbare Suchtreffer nach einer Aktion frisch
+     laden, statt veraltete Folgen-/Einladen-Knöpfe stehen zu lassen. */
+  function refreshPeopleSearch() {
+    if (els.peopleSearch && els.peopleSearch.value.trim().length >= 2)
+      els.peopleSearch.dispatchEvent(new Event('input'));
+  }
+  function refreshInviteSearch() {
+    if (state.openSheet !== 'manage') return; /* Sheet-Öffnen leert die Suche */
+    var s = $('flvc-invite-search');
+    if (s && s.value.trim().length >= 2)
+      s.dispatchEvent(new Event('input'));
+  }
   function openManage() {
     if (!state.room) return;
     /* Globaler Moderator sieht hier nur die gesperrten Personen;
@@ -2761,6 +2820,14 @@
       if (seq !== state.manageSeq || !state.room || String(state.room.id) !== String(roomId)) return;
       inviteBox.replaceChildren();
       var invites = dedupeByUserId(data.invites);
+      /* Snapshot 60: Eingeladene merken, damit die Einlade-Suche
+         nach einem Neuladen keinen zweiten Einladen-Knopf zeigt. */
+      Object.keys(state.invitedLocal).forEach(function (k) {
+        if (k.indexOf(roomId + ':') === 0) delete state.invitedLocal[k];
+      });
+      invites.forEach(function (person) {
+        state.invitedLocal[roomId + ':' + person.user_id] = true;
+      });
       var invitesRawCapped = Array.isArray(data.invites) && data.invites.length >= 200;
       if (!invites.length) {
         inviteBox.appendChild(el('p', 'flvc-note', 'Keine offenen Einladungen.'));
@@ -2778,12 +2845,13 @@
         }
         inviteButtons.push(
           smallBtn('Zurückziehen', 'ghost', function (btn) {
-            withBusy('invite-del-' + person.user_id, btn, '…', function () {
+            withBusy('invite-' + roomId + '-' + person.user_id, btn, '…', function () {
               return api('/chat-rooms/' + encodeURIComponent(roomId) + '/invites/' +
                 encodeURIComponent(person.user_id), { method: 'DELETE' })
                 .then(function () {
+                  delete state.invitedLocal[roomId + ':' + person.user_id];
                   toast('Einladung an „' + nameOf(person) + '“ zurückgezogen.');
-                  loadManageLists();
+                  loadManageLists(); refreshInviteSearch();
                 });
             }).catch(function (e) { toast(e.message); loadManageLists(); });
           }));
@@ -2887,7 +2955,7 @@
                 toast(data && data.was_banned === false
                   ? '„' + nameOf(person) + '“ war für diesen Raum schon entsperrt.'
                   : '„' + nameOf(person) + '“ wurde für diesen Raum entsperrt.');
-                loadManageLists();
+                loadManageLists(); refreshInviteSearch();
               });
           }).catch(function (e) { toast(e.message); loadManageLists(); });
         })
@@ -2908,14 +2976,14 @@
     }
   }
   function decideRequest(roomId, person, verb, btn) {
-    withBusy('req-' + verb + '-' + person.user_id, btn, '…', function () {
+    withBusy('req-' + roomId + '-' + person.user_id, btn, '…', function () {
       return api('/chat-rooms/' + encodeURIComponent(roomId) + '/join-requests/' +
         encodeURIComponent(person.user_id) + '/' + verb, { method: 'POST', body: {} })
         .then(function () {
           toast(verb === 'approve'
             ? '„' + nameOf(person) + '“ ist jetzt im Raum.'
             : 'Anfrage von „' + nameOf(person) + '“ abgelehnt.');
-          loadManageLists();
+          loadManageLists(); refreshInviteSearch();
           loadMessages(false).catch(function () {});
         });
     }).catch(function (e) {
@@ -2952,6 +3020,15 @@
           box.appendChild(el('p', 'flvc-note',
             'Zeigt höchstens die ersten 10 Treffer – Suche verfeinern für mehr.'));
         }
+        /* Snapshot 60: Teilnehmer-/Sperrliste kann gekappt sein –
+           „Schon dabei“/„Gesperrt“ ist dann nicht für alle Treffer
+           prüfbar und Einladen kann serverseitig noch scheitern. */
+        var memberTotalInvite = Math.max(state.members.length,
+          state.room ? (count(state.room.member_count) || 0) : 0);
+        if (memberTotalInvite > state.members.length || state.bansHasMore) {
+          box.appendChild(el('p', 'flvc-note',
+            'Hinweis: Teilnehmer- oder Sperrliste ist nicht vollständig geladen – ob jemand schon dabei oder gesperrt ist, prüft der Server beim Einladen endgültig.'));
+        }
         var blockedIds = blockedIdSet();
         var bannedIds = {};
         (state.bansLoaded || []).forEach(function (b) {
@@ -2968,11 +3045,14 @@
               ? el('span', 'flvc-role', '⛔ Blockiert')
               : isMember
               ? el('span', 'flvc-role', 'Schon dabei')
+              : state.invitedLocal[roomId + ':' + person.user_id]
+              ? el('span', 'flvc-role', 'Eingeladen')
               : smallBtn('Einladen', 'primary', function (btn) {
-                  withBusy('invite-' + person.user_id, btn, 'Senden …', function () {
+                  withBusy('invite-' + roomId + '-' + person.user_id, btn, 'Senden …', function () {
                     return api('/chat-rooms/' + encodeURIComponent(roomId) + '/invites', {
                       method: 'POST', body: { user_id: person.user_id }
                     }).then(function (res) {
+                      state.invitedLocal[roomId + ':' + person.user_id] = true;
                       toast(res && res.duplicate
                         ? '„' + nameOf(person) + '“ ist bereits eingeladen.'
                         : 'Einladung an „' + nameOf(person) + '“ gesendet.');
@@ -3029,7 +3109,10 @@
           var known = {};
           state.adminReports.forEach(function (r) { known[String(r.id)] = true; });
           var freshReports = raw.filter(function (r) {
-            return r && r.id != null && !known[String(r.id)];
+            /* Snapshot 60: Doppel-ID auch innerhalb derselben
+               Seite nur einmal (known sofort mitführen). */
+            if (!r || r.id == null || known[String(r.id)]) return false;
+            known[String(r.id)] = true; return true;
           });
           state.adminReports = state.adminReports.concat(freshReports);
           state.adminNoNewPages = freshReports.length
@@ -3356,6 +3439,7 @@
         followAction(ctx.userId, 'unfollow', b, function () {
           closeSheets(); toast('Du folgst „' + ctx.name + '“ nicht mehr.');
           if (state.tab === 'friends') loadFriends();
+          refreshPeopleSearch(); /* Snapshot 60: kein veraltetes „Folgst du“ */
         });
       }));
     }
@@ -3441,9 +3525,7 @@
         else if (state.tab === 'friends') loadFriends();
         else if (state.tab === 'inbox') loadInbox();
         /* Suchtreffer duerfen die Blockierte nicht weiter mit Folgen-Knopf zeigen. */
-        if (els.peopleSearch && els.peopleSearch.value.trim().length >= 2) {
-          els.peopleSearch.dispatchEvent(new Event('input'));
-        }
+        refreshPeopleSearch();
       });
   }
   function followAction(userId, action, btn, after) {
@@ -3451,10 +3533,11 @@
       toast('Diese Person ist blockiert. Entblocken geht bei Freunde → Blockiert.');
       return Promise.resolve();
     }
-    return withBusy('follow-' + action + '-' + userId, btn, '…', function () {
+    return withBusy('follow-' + userId, btn, '…', function () {
       return api('/follow', { method: 'POST',
         body: { following_id: userId, action: action } }).then(function (data) {
           if (after) after(data);
+          refreshPeopleSearch(); /* Snapshot 60 */
           return data;
         });
     }).catch(function (e) {
@@ -3621,13 +3704,13 @@
     });
   }
   function decideFollowRequest(person, action, btn, after) {
-    withBusy('freq-' + action + '-' + person.user_id, btn, '…', function () {
+    withBusy('freq-' + person.user_id, btn, '…', function () {
       return api('/follow-requests', { method: 'POST',
         body: { user_id: person.user_id, action: action } }).then(function () {
           toast(action === 'accept'
             ? '„' + nameOf(person) + '“ folgt dir jetzt.'
             : action === 'decline' ? 'Anfrage abgelehnt.' : 'Anfrage zurückgezogen.');
-          loadFriends();
+          loadFriends(); refreshPeopleSearch(); /* Snapshot 60 */
           if (after) after();
         });
     }).catch(function (e) { toast(e.message); loadFriends(); });
@@ -4895,6 +4978,9 @@
      wäre zu klein und die Badge zählte Blockierte weiter mit. */
   function updateActivityBadge(data, canClearPlus) {
     state.activityUnread = activityUnreadExcludingBlocked(data);
+    /* Snapshot 60: Sichtbarer „Alle als gelesen“-Zähler ist
+       derselbe Stand wie die Badge, nicht ein alter Listenstand. */
+    if (state.activity) state.activity.unread = state.activityUnread;
     if (activityCapped(data && data.activity)) {
       state.activityBadgePlus = true;
     } else if (canClearPlus) {
@@ -5556,6 +5642,55 @@
         renderMessages(false);
         renderMembers();
       }
+      /* Snapshot 60: Block-Sync zieht auch die übrigen sichtbaren
+         Stände nach (Block auf anderem Gerät): Freunde/Anfragen
+         raus statt nur markiert, Suchen frisch, offenes Profil ohne
+         Details, Match-Chat mit Blockierter geschlossen,
+         Mitglieder-Markierung und Zugang-Listen aktuell. */
+      if (state.friends) {
+        ['friends', 'following', 'followers'].forEach(function (k) {
+          state.friends[k] = (state.friends[k] || []).filter(function (x) {
+            return !syncedBlocked[String(x.user_id)];
+          });
+        });
+      }
+      if (state.followRequests) {
+        ['incoming', 'outgoing'].forEach(function (k) {
+          state.followRequests[k] = (state.followRequests[k] || [])
+            .filter(function (x) {
+              return !syncedBlocked[String(x.user_id)];
+            });
+        });
+        if (!(state.friendsErrors && state.friendsErrors.requests)) {
+          setFriendsBadge(state.followRequests.incoming.length,
+            state.friendsBadgePlus);
+        }
+      }
+      if (state.friends) renderFriends();
+      refreshPeopleSearch(); refreshInviteSearch();
+      if (state.matchNoticeId != null &&
+          syncedBlocked[String(state.matchNoticeId)]) {
+        state.matchNotice = null; state.matchNoticeId = null;
+        if ($('flvc-dating-cards')) renderDatingCards();
+      }
+      state.members.forEach(function (m) {
+        m.blocked_by_me = !!syncedBlocked[String(m.user_id)];
+      });
+      if (state.openSheet === 'members') renderMembers();
+      if (state.openSheet === 'manage') loadManageLists();
+      if (state.openSheet === 'person' && state.personProfileCurrent) {
+        var curPid = personIdOf(state.personProfileCurrent);
+        if (curPid != null && syncedBlocked[String(curPid)] &&
+            !isSelfPerson(state.personProfileCurrent)) {
+          renderPersonProfile(state.personProfileCurrent);
+        }
+      }
+      if (state.match && state.match.user &&
+          syncedBlocked[String(state.match.user.id)]) {
+        var matchWasOpen = !els.matchView.hidden;
+        closeMatch(true);
+        if (matchWasOpen) showTab('inbox');
+      }
     }).catch(function () {
       /* Blockliste nicht ladbar: mit lokalem Stand weiterzählen. */
     }).then(function () {
@@ -5589,6 +5724,7 @@
       api('/me/activity?type=all').then(function (data) {
         if (!fresh() || activitySeq !== state.activitySeq) return;
         updateActivityBadge(data, true);
+        if (state.activity) renderActivity(); /* Snapshot 60 */
       }).catch(function (e) {
         if (fresh() && activitySeq === state.activitySeq && e.status !== 401) {
           state.activityBadgeUnknown = true;
