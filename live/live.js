@@ -37,7 +37,7 @@
     room: null, me: null, rooms: [], localStream: null, screenStream: null,
     facingMode: 'user', micOn: true, cameraOn: true, pollTimer: null, heartbeatTimer: null,
     afterSignal: 0, afterMessage: 0, peers: new Map(), iceServers: [{urls:'stun:stun.l.google.com:19302'}],
-    guestRequested: false, hostFollow: null, layout: 'host-right', tileOrder: [], arrangeMode: false, arrangePick: null, guestCheckAt: 0, mediaPromise: null, mediaRestarting: false, videoWatchdog: null, micAvailable: false, cameraAvailable: false, mediaNotice: '', likeQueue: 0, likeTimer: null, selectedFrom: null, boardView:{mode:'3d',tilt:true,zoom:1,rot:0}, prevBoard:null, prevBoardType:'', kniffelKept:[false,false,false,false,false], mauWishCard:null, prevMau:null, dominoPick:null, prevDomino:null, prevMemory:null, lastDice:{key:'',bySeat:{}}, diceAnimKey:'', giftSig:'', busy: false, catalogSig:'', gameSig:'', battleSig:'', battleRooms:[], battleRoomsAt:0,
+    guestRequested: false, hostFollow: null, layout: 'host-right', tileOrder: [], arrangeMode: false, arrangePick: null, guestCheckAt: 0, mediaPromise: null, mediaRestarting: false, videoWatchdog: null, micAvailable: false, cameraAvailable: false, mediaNotice: '', likeQueue: 0, likeTimer: null, selectedFrom: null, boardView:{mode:'3d',tilt:true,zoom:1,rot:0}, prevBoard:null, prevBoardType:'', kniffelKept:[false,false,false,false,false], mauWishCard:null, prevMau:null, dominoPick:null, prevDomino:null, prevMemory:null, prevQuiz:null, quizAnswered:null, lastDice:{key:'',bySeat:{}}, diceAnimKey:'', giftSig:'', busy: false, catalogSig:'', gameSig:'', battleSig:'', battleRooms:[], battleRoomsAt:0,
     leaving:false, rejoining:false, giftSending:false, chatSending:false, gameBusy:'', likeErrorAt:0, leaveArmAt:0, roomsLoading:false,
     roomGen:0, mediaGen:0, followBusy:false, guestBusy:false, decideBusy:new Set(), flipBusy:false,
     screenBusy:false, shareBusy:false, battleBusy:false, giftPending:{}, likeSince:0, leavePromise:null,
@@ -976,7 +976,7 @@
     state.room = room; state.afterSignal = 0; state.afterMessage = 0; state.guestRequested = false;
     state.leaving = false; state.leaveArmAt = 0; state.likeQueue = 0; clearTimeout(state.likeTimer);
     state.battleRooms = []; state.battleRoomsAt = 0; state.gameSig = ''; state.catalogSig = '';
-    state.selectedFrom = null; state.prevBoard = null; state.prevBoardType = ''; state.mauWishCard = null; state.prevMau = null; state.dominoPick = null; state.prevDomino = null; state.prevMemory = null; els.giftMessage.textContent = ''; state.giftArm = {name:'',at:0}; clearTimeout(state.giftArmTimer);
+    state.selectedFrom = null; state.prevBoard = null; state.prevBoardType = ''; state.mauWishCard = null; state.prevMau = null; state.dominoPick = null; state.prevDomino = null; state.prevMemory = null; state.prevQuiz = null; state.quizAnswered = null; els.giftMessage.textContent = ''; state.giftArm = {name:'',at:0}; clearTimeout(state.giftArmTimer);
     state.likesShown = 0; state.pollFails = 0; state.hostHeartHint = false;
     state.guestRequestedAt = 0; state.guestStatusSeen = ''; state.guestWaitCancelledFor = null; state.guestWaitTimedOutFor = null;
     state.me = null; // Rolle aus dem alten Raum darf hier nichts ausloesen
@@ -2481,18 +2481,18 @@
     }
   }
 
-  /* Snapshot 61 (KI2, 1511-1520): Im Live-Spiele-Menue gibt es
-     genau sieben Spiele: Mensch aergere dich nicht, Vier gewinnt,
-     Tic-Tac-Toe, Kniffel, Mau-Mau, Domino und NEU Memory (🧠,
-     2-4 Spieler, type 'memory' wie in der Engine, mit KI3/KI4
-     abgestimmt). Alle anderen Spiele sind aus
+  /* Snapshot 62 (KI2, 1611-1620): Im Live-Spiele-Menue gibt es
+     genau acht Spiele: Mensch aergere dich nicht, Vier gewinnt,
+     Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und NEU Quiz
+     (❓, 2-4 Spieler, type 'quiz' wie in der Engine, mit KI3/KI4
+     ueber den Bericht abgestimmt). Alle anderen Spiele sind aus
      Auswahl/Start/Anzeige entfernt, keine Platzhalter, keine Bots
      (nur Host + Gaeste). Der Filter greift auch, falls eine alte
      games.js-Liste laedt. */
-  const LIVE_GAME_TYPES = ['ludo','vier-gewinnt','tic-tac-toe','kniffel','mau-mau','domino','memory'];
-  const LIVE_GAME_TITLES = {ludo:'Mensch ärgere dich nicht','vier-gewinnt':'Vier gewinnt','tic-tac-toe':'Tic-Tac-Toe',kniffel:'Kniffel','mau-mau':'Mau-Mau',domino:'Domino',memory:'Memory'};
+  const LIVE_GAME_TYPES = ['ludo','vier-gewinnt','tic-tac-toe','kniffel','mau-mau','domino','memory','quiz'];
+  const LIVE_GAME_TITLES = {ludo:'Mensch ärgere dich nicht','vier-gewinnt':'Vier gewinnt','tic-tac-toe':'Tic-Tac-Toe',kniffel:'Kniffel','mau-mau':'Mau-Mau',domino:'Domino',memory:'Memory',quiz:'Quiz'};
   function renderCatalog(){
-    const sig = 'ludo-vier-gewinnt-tictactoe-kniffel-mau-mau-domino-memory|' + isHost();
+    const sig = 'ludo-vier-gewinnt-tictactoe-kniffel-mau-mau-domino-memory-quiz|' + isHost();
     if(sig === state.catalogSig && els.gameCatalog.children.length) return;
     state.catalogSig = sig;
     if(els.gameHint) els.gameHint.textContent = isHost()
@@ -2526,11 +2526,15 @@
       <button class="game-card game-card-memory" type="button" data-game="memory" ${isHost() ? '' : 'disabled'}>
         <span class="icon">🧠</span><strong>Memory</strong>
         <small>2–4 Spieler · nur Multiplayer · Paare finden, Paar = nochmal dran</small>
+      </button>
+      <button class="game-card game-card-quiz" type="button" data-game="quiz" ${isHost() ? '' : 'disabled'}>
+        <span class="icon">❓</span><strong>Quiz</strong>
+        <small>2–4 Spieler · nur Multiplayer · alle antworten gleichzeitig, Punkte sammeln</small>
       </button>`;
     $$('[data-game]',els.gameCatalog).forEach(b=>b.onclick=()=>startGame(b.dataset.game));
   }
   async function startGame(type){
-    if(!LIVE_GAME_TYPES.includes(type)){ toast('Im Live gibt es nur Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino und Memory.'); return; }
+    if(!LIVE_GAME_TYPES.includes(type)){ toast('Im Live gibt es nur Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz.'); return; }
     if(!isHost()){ toast('Nur der Host startet ein Spiel.'); return; }
     await gameAction('start',{type});
   }
@@ -2549,7 +2553,7 @@
     }
     if(state.gameBusy) return;
     state.gameBusy = action;
-    $$('[data-game-action],[data-board],[data-c4-column],[data-ttt-cell],[data-kniffel-keep],[data-mau],[data-domino],[data-memory]',els.activeGame).forEach(b=>setBusy(b,true));
+    $$('[data-game-action],[data-board],[data-c4-column],[data-ttt-cell],[data-kniffel-keep],[data-mau],[data-domino],[data-memory],[data-quiz]',els.activeGame).forEach(b=>setBusy(b,true));
     $$('[data-game]',els.gameCatalog).forEach(b=>setBusy(b,true));
     let rendered = false;
     try{
@@ -2614,7 +2618,7 @@
      (game.your_turn / game.movable / game.dice). Moegliche Felder
      leuchten nach denselben vereinfachten Regeln, die der Server
      prueft; gesendet wird erst beim Tippen aufs Zielfeld. */
-  const TURN_GAMES = ['ludo','vier-gewinnt','tic-tac-toe','kniffel','mau-mau','domino','memory']; // Snapshot 61: genau diese sieben Spiele im Live
+  const TURN_GAMES = ['ludo','vier-gewinnt','tic-tac-toe','kniffel','mau-mau','domino','memory']; // Snapshot 62: zugbasiert; Quiz laeuft gleichzeitig fuer Host+Gaeste und sperrt sich selbst (quizCanAnswer)
   const MILL_ADJ = [[1,9],[0,2,4],[1,14],[4,10],[1,3,5,7],[4,13],[7,11],[4,6,8],[7,12],[0,10,21],[3,9,11,18],[6,10,15],[8,13,17],[5,12,14,20],[2,13,23],[11,16],[15,17,19],[12,16],[10,19,21],[16,18,20,22],[13,19],[9,18,22],[19,21,23],[14,22]];
   const MILL_XY = [[0,0],[3,0],[6,0],[1,1],[3,1],[5,1],[2,2],[3,2],[4,2],[0,3],[1,3],[2,3],[4,3],[5,3],[6,3],[2,4],[3,4],[4,4],[1,5],[3,5],[5,5],[0,6],[3,6],[6,6]];
   function myGameIdx(game){ return (game.players || []).findIndex(p=>Number(p.user_id) === Number(state.me?.user_id)); }
@@ -3853,6 +3857,277 @@
         : active && game.is_player && !myTurn
         ? '<p class="panel-note">⏳ Warte auf deinen Zug – jede aufgedeckte Karte siehst du hier am Tisch.</p>' : '');
   }
+  /* Snapshot 62 (KI2, 1611-1620): Quiz im Live, spielbar
+     vorbereitet, achtes Spiel (type 'quiz', mit KI3/KI4 ueber
+     den Bericht abgestimmt). Host + Gaeste (2-4) antworten
+     GLEICHZEITIG auf dieselbe Frage, keine Bots, Zuschauer
+     sehen Frage/Punkte/Aufloesung, koennen aber nicht antworten.
+     Vertrag mit der Engine: State-View-Felder direkt am
+     Spielstand oder verschachtelt unter quiz: question
+     (Text oder {text,category,difficulty,options}), options/
+     answers/choices [Text oder {text,index}], question_index
+     (0-basiert) oder question_number, total_questions,
+     category, difficulty, phase 'question'|'reveal'|'ended',
+     revealed, correct_index + explanation NUR bei Aufloesung,
+     my_answer_index, answered_seats (wer schon geantwortet
+     hat, ohne Wahl), scores {seat:n}, correct_counts {seat:n},
+     can_answer, can_next, seconds_left, last_move.
+     Antwort ueber /live/game/move:
+     {action:'answer',answer_index,index,choice,option_index,
+     question_index}; Host weiter (nur Aufloesung):
+     {action:'next_question'}.
+     ANTI-LEAK wie Memory: Die richtige Antwort (Index/Text/
+     Erklaerung) und die Wahl der anderen werden vor der
+     Aufloesung verworfen und tauchen nirgends auf (DOM/aria/
+     Titel), selbst wenn der Server sie mitschickt. Kuenftige
+     Fragen aus einer questions-Liste werden nie gerendert. */
+  function quizNum(v){
+    if(v == null || v === '' || typeof v === 'boolean') return null;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : null;
+  }
+  function quizSeatMap(raw){
+    const out = {};
+    if(raw && typeof raw === 'object' && !Array.isArray(raw))
+      Object.entries(raw).forEach(([k,v])=>{
+        const n = quizNum(v && typeof v === 'object' ? (v.points ?? v.score ?? v.correct ?? v.count ?? v.value) : v);
+        if(n != null) out[k] = n;
+      });
+    return out;
+  }
+  function quizView(game){
+    const nest = (game.quiz && typeof game.quiz === 'object' && !Array.isArray(game.quiz)) ? game.quiz : null;
+    const pick = k => (nest && nest[k] !== undefined) ? nest[k] : game[k];
+    const players = game.players || [];
+    const qIndexRaw = quizNum(pick('question_index') ?? pick('current_question_index') ?? pick('question_idx'));
+    /* Nur die aktuelle Frage lesen; eine komplette Fragenliste
+       wuerde kuenftige Fragen/Loesungen verraten. */
+    const qList = pick('questions');
+    let qRaw = pick('question') ?? pick('current_question') ?? pick('prompt');
+    if(qRaw == null && Array.isArray(qList) && qIndexRaw != null) qRaw = qList[qIndexRaw];
+    const qObj = (qRaw && typeof qRaw === 'object') ? qRaw : null;
+    const question = String((typeof qRaw === 'string' ? qRaw
+      : qObj?.text ?? qObj?.question ?? qObj?.title ?? qObj?.prompt
+      ?? pick('question_text') ?? pick('current_question_text') ?? '') || '').trim();
+    const optionsRaw = qObj?.options ?? qObj?.answers ?? qObj?.choices
+      ?? pick('options') ?? pick('answers') ?? pick('choices') ?? [];
+    const options = (Array.isArray(optionsRaw) ? optionsRaw : []).map((o,i)=>{
+      if(o && typeof o === 'object'){
+        const idx = quizNum(o.index ?? o.answer_index ?? o.id);
+        return {index:idx != null ? idx : i,
+          text:String(o.text ?? o.label ?? o.title ?? o.value ?? o.name ?? '').trim()};
+      }
+      return {index:i,text:String(o ?? '').trim()};
+    }).filter(o=>o.text);
+    const phase = String(pick('phase') || qObj?.phase
+      || (game.status === 'ended' ? 'ended' : 'question')).toLowerCase();
+    const ended = phase === 'ended' || phase === 'finished' || game.status === 'ended';
+    const revealed = ended || pick('revealed') === true || qObj?.revealed === true
+      || ['reveal','revealed','result','results','solution','answered'].includes(phase);
+    /* Richtige Antwort erst bei Aufloesung uebernehmen. */
+    let correctIndex = null, explanation = '';
+    if(revealed){
+      correctIndex = quizNum(pick('correct_index') ?? pick('correct_answer_index')
+        ?? pick('solution_index') ?? qObj?.correct_index ?? qObj?.correct_answer_index);
+      if(correctIndex == null){
+        const ct = String(pick('correct_answer') ?? qObj?.correct_answer ?? '').trim();
+        const hit = ct ? options.find(o=>o.text === ct) : null;
+        if(hit) correctIndex = hit.index;
+      }
+      explanation = String(pick('explanation') ?? qObj?.explanation ?? '').trim();
+    }
+    const total = quizNum(pick('total_questions') ?? pick('question_count')
+      ?? pick('questions_total') ?? pick('total_rounds') ?? pick('rounds_total'))
+      || (Array.isArray(qList) ? qList.length : null);
+    let number = quizNum(pick('question_number') ?? pick('current_question_number'));
+    if(number == null && qIndexRaw != null)
+      number = (total && qIndexRaw >= total) ? qIndexRaw : qIndexRaw + 1;
+    if(number == null){
+      const r = quizNum(pick('round'));
+      if(r != null && r >= 1 && (!total || r <= total)) number = r;
+    }
+    const me = players.find(p=>Number(p.user_id) === Number(state.me?.user_id));
+    const mySeat = pick('my_seat') ?? pick('your_seat') ?? me?.seat ?? null;
+    const answersRaw = pick('answers_by_seat') ?? pick('player_answers');
+    const answered = new Set();
+    let answeredKnown = false;
+    const addSeat = v => { if(v != null && v !== ''){ answered.add(String(v)); answeredKnown = true; } };
+    const answeredList = pick('answered_seats') ?? pick('answered_players');
+    if(Array.isArray(answeredList)) answeredList.forEach(e=>
+      addSeat(e && typeof e === 'object' ? (e.seat ?? e.user_id) : e));
+    if(answersRaw && typeof answersRaw === 'object' && !Array.isArray(answersRaw))
+      Object.keys(answersRaw).forEach(addSeat);
+    players.forEach(p=>{ if(p.answered === true || p.has_answered === true) addSeat(p.seat); });
+    let myAnswer = quizNum(pick('my_answer_index') ?? pick('your_answer_index')
+      ?? pick('my_choice') ?? pick('answered_index'));
+    if(myAnswer == null){
+      const ma = pick('my_answer') ?? pick('your_answer');
+      myAnswer = quizNum(ma && typeof ma === 'object' ? (ma.index ?? ma.answer_index ?? ma.choice) : ma);
+    }
+    if(myAnswer == null && mySeat != null && answersRaw && typeof answersRaw === 'object'){
+      const mine = answersRaw[mySeat] ?? answersRaw[String(mySeat)];
+      myAnswer = quizNum(mine && typeof mine === 'object' ? (mine.index ?? mine.answer_index ?? mine.choice) : mine);
+    }
+    const key = (state.room?.id || '') + '|' + (number ?? '') + '|' + question;
+    /* Eigene erfolgreich gesendete Antwort merken (kein Fake:
+       nur nach Server-Erfolg gesetzt), falls die View
+       my_answer_index (noch) nicht liefert. Server gewinnt. */
+    if(myAnswer == null && state.quizAnswered && state.quizAnswered.key === key)
+      myAnswer = state.quizAnswered.index;
+    if(myAnswer != null && mySeat != null) addSeat(mySeat);
+    const hasAnswered = myAnswer != null
+      || pick('has_answered') === true || pick('answered') === true
+      || (mySeat != null && answered.has(String(mySeat)));
+    /* Wahl der anderen erst bei Aufloesung zeigen. */
+    const revealedAnswers = {};
+    if(revealed && answersRaw && typeof answersRaw === 'object' && !Array.isArray(answersRaw))
+      Object.entries(answersRaw).forEach(([seat,v])=>{
+        const n = quizNum(v && typeof v === 'object' ? (v.index ?? v.answer_index ?? v.choice) : v);
+        if(n != null) revealedAnswers[seat] = n;
+      });
+    const scores = quizSeatMap(pick('scores') ?? game.scores ?? pick('points'));
+    const correctCounts = quizSeatMap(pick('correct_counts') ?? pick('correct_by_seat'));
+    const streaks = quizSeatMap(pick('streaks') ?? pick('streak_by_seat'));
+    const scoreOf = p => scores[p.seat] ?? scores[p.user_id] ?? 0;
+    const best = players.length ? Math.max(...players.map(scoreOf)) : 0;
+    const leaders = players.filter(p=>scoreOf(p) === best);
+    return {question,options,phase,ended,revealed,correct_index:correctIndex,
+      explanation,number,total,question_index:qIndexRaw,
+      category:String(qObj?.category ?? pick('category') ?? '').trim(),
+      difficulty:String(qObj?.difficulty ?? pick('difficulty') ?? '').trim(),
+      my_seat:mySeat,my_answer:myAnswer,has_answered:hasAnswered,
+      answered,answered_known:answeredKnown,revealed_answers:revealedAnswers,
+      scores,scoreOf,correct_counts:correctCounts,streaks,best,leaders,
+      draw:ended && players.length > 1 && leaders.length > 1,
+      can_answer:pick('can_answer'),can_next:pick('can_next'),
+      seconds_left:quizNum(pick('seconds_left') ?? pick('time_left') ?? pick('time_remaining')),
+      points_gained:revealed ? quizNum(pick('my_points_gained') ?? pick('points_gained')) : null,
+      last_move:pick('last_move') || pick('last_result') || null,key};
+  }
+  function quizCanAnswer(view,game){
+    if(!view || game.status !== 'active' || !game.is_player) return false;
+    if(view.ended || view.revealed || view.has_answered) return false;
+    if(!view.question || view.options.length < 2) return false;
+    if(view.can_answer === false) return false;
+    if(['lobby','waiting','reveal','result','ended'].includes(view.phase)) return false;
+    /* Gleichzeitig ist der Normalfall: can_answer vom Server
+       schlaegt ein your_turn=false. Nur wenn der Server gar
+       kein can_answer liefert und ausdruecklich ein anderer
+       Sitz am Zug ist (Zug-Variante), ehrlich sperren. */
+    if(view.can_answer === undefined && game.your_turn === false
+       && game.turn_seat != null && view.my_seat != null
+       && String(game.turn_seat) !== String(view.my_seat)) return false;
+    return true;
+  }
+  const QUIZ_LETTERS = ['A','B','C','D','E','F'];
+  function quizHtml(game){
+    const view = quizView(game);
+    const players = game.players || [];
+    const active = game.status === 'active' && !view.ended;
+    const canAnswer = quizCanAnswer(view,game);
+    /* Animationen nur bei echtem Wechsel (neue Frage/Aufloesung/
+       Punkte), kein Neu-Animieren beim Poll. */
+    const prev = state.prevQuiz && state.prevQuiz.room === (state.room?.id || '')
+      ? state.prevQuiz : null;
+    const newQuestion = !!prev && prev.key !== view.key && !!view.question;
+    const justRevealed = !!prev && !prev.revealed && view.revealed;
+    state.prevQuiz = {room:state.room?.id || '',key:view.key,revealed:view.revealed,
+      scores:Object.fromEntries(players.map(p=>[String(p.seat),view.scoreOf(p)]))};
+    const scoreHtml = players.length ? `<div class="quiz-scores" aria-label="Quiz-Punkte je Spieler">`
+      + players.map((p,pi)=>{
+        const answered = view.answered.has(String(p.seat));
+        const rev = view.revealed_answers[String(p.seat)];
+        const status = view.revealed && rev != null && view.correct_index != null
+          ? (rev === view.correct_index ? '✓ richtig' : '✗ falsch')
+          : active && view.answered_known
+            ? (answered ? '✓ geantwortet' : '… wartet') : '';
+        const correct = view.correct_counts[p.seat] ?? view.correct_counts[p.user_id];
+        const streak = view.streaks[p.seat] ?? view.streaks[p.user_id];
+        const gained = !!prev && prev.scores[String(p.seat)] !== undefined
+          && view.scoreOf(p) > prev.scores[String(p.seat)];
+        return `<span class="quiz-score${answered && active ? ' has-answered' : ''}${gained ? ' just-scored' : ''}" style="--player:${playerColor(game,pi)[0]}">
+          <i class="player-dot" style="background:${playerColor(game,pi)[0]}"></i>${esc(nameOf(p))}
+          <strong>${view.scoreOf(p).toLocaleString('de-DE')} Punkte</strong>${correct != null ? `<small>${correct} richtig</small>` : ''}${streak > 1 ? `<small>🔥 ${streak}</small>` : ''}${status ? `<small>${status}</small>` : ''}
+        </span>`;
+      }).join('') + '</div>' : '';
+    const chips = [
+      view.number ? `<span class="quiz-chip">❓ Frage ${view.number}${view.total ? ' von ' + view.total : ''}</span>` : '',
+      view.category ? `<span class="quiz-chip">🏷️ ${esc(view.category)}</span>` : '',
+      view.difficulty ? `<span class="quiz-chip">🎚️ ${esc(view.difficulty)}</span>` : '',
+      active && !view.revealed && view.seconds_left != null
+        ? `<span class="quiz-chip is-time">⏱️ ${Math.max(0,Math.ceil(view.seconds_left))} s</span>` : '',
+      view.revealed && !view.ended ? '<span class="quiz-chip is-reveal">💡 Auflösung</span>' : '',
+      view.ended ? '<span class="quiz-chip is-ended">🏁 Quiz beendet</span>' : ''
+    ].filter(Boolean).join('');
+    const progress = view.number && view.total
+      ? `<div class="quiz-progress" role="progressbar" aria-label="Quiz-Fortschritt" aria-valuemin="1" aria-valuemax="${view.total}" aria-valuenow="${Math.min(view.number,view.total)}"><i style="width:${Math.min(100,Math.round(view.number / view.total * 100))}%"></i></div>` : '';
+    let lastText = '';
+    if(view.revealed && view.last_move && view.last_move.seat != null){
+      const who = players.find(p=>String(p.seat) === String(view.last_move.seat));
+      const mine = who && Number(who.user_id) === Number(state.me?.user_id);
+      if(view.last_move.correct === true)
+        lastText = (mine ? 'Du antwortetest' : who ? esc(nameOf(who)) + ' antwortete' : 'Ein Spieler antwortete') + ' richtig! 🎉';
+      else if(view.last_move.correct === false)
+        lastText = (mine ? 'Deine Antwort war' : who ? 'Die Antwort von ' + esc(nameOf(who)) + ' war' : 'Eine Antwort war') + ' leider falsch.';
+    }
+    const questionHtml = view.question
+      ? `<div class="quiz-question${newQuestion ? ' is-new' : ''}"><span aria-hidden="true">❓</span><strong>${esc(view.question)}</strong></div>`
+      : game.status === 'lobby' ? ''
+      : '<p class="panel-note">❓ Die nächste Frage wird geladen …</p>';
+    const optionsHtml = view.options.length
+      ? `<div class="quiz-options" role="group" aria-label="Antworten">`
+        + view.options.map((o,i)=>{
+          const mine = view.my_answer != null && o.index === view.my_answer;
+          const isCorrect = view.revealed && view.correct_index != null && o.index === view.correct_index;
+          const isWrong = view.revealed && mine && view.correct_index != null && o.index !== view.correct_index;
+          const cls = 'quiz-option quiz-option-' + (i % 4)
+            + (mine ? ' is-mine' : '') + (isCorrect ? ' is-correct' : '')
+            + (isWrong ? ' is-wrong' : '') + (view.revealed ? ' is-revealed' : '')
+            + (justRevealed && isCorrect ? ' just-revealed' : '');
+          const label = 'Antwort ' + (QUIZ_LETTERS[i] || i + 1) + ': ' + o.text
+            + (mine ? ' (deine Antwort)' : '')
+            + (isCorrect ? ' (richtig)' : isWrong ? ' (falsch)' : '');
+          return `<button type="button" class="${cls}" data-quiz="1" data-quiz-answer="${o.index}" aria-label="${esc(label)}" aria-pressed="${mine}" ${canAnswer ? '' : 'disabled'}><span class="quiz-letter" aria-hidden="true">${QUIZ_LETTERS[i] || i + 1}</span><span class="quiz-option-text">${esc(o.text)}</span>${isCorrect ? '<span class="quiz-mark" aria-hidden="true">✓</span>' : isWrong ? '<span class="quiz-mark" aria-hidden="true">✗</span>' : mine ? '<span class="quiz-mark" aria-hidden="true">●</span>' : ''}</button>`;
+        }).join('') + '</div>' : '';
+    const myResult = view.revealed && view.my_answer != null && view.correct_index != null
+      ? view.my_answer === view.correct_index
+        ? `<p class="quiz-result is-right">🎉 Richtig!${view.points_gained ? ' +' + view.points_gained.toLocaleString('de-DE') + ' Punkte' : ''}</p>`
+        : '<p class="quiz-result is-wrong">Leider falsch – die richtige Antwort leuchtet grün.</p>'
+      : '';
+    const explanationHtml = view.revealed && view.explanation
+      ? `<p class="quiz-explanation">💡 ${esc(view.explanation)}</p>` : '';
+    const nextHtml = active && view.revealed && isHost() && view.can_next !== false
+      && (!view.total || !view.number || view.number < view.total)
+      ? '<div class="game-actions quiz-actions"><button type="button" class="primary compact" data-quiz="1" data-quiz-next="1">▶ Nächste Frage</button></div>' : '';
+    let endHtml = '';
+    if(view.ended && game.winner_seat == null && !game.winner && game.winner_id == null && !view.draw){
+      const winner = view.leaders.length === 1 ? view.leaders[0] : null;
+      if(winner) endHtml = `<p class="win-banner"><span aria-hidden="true">🎉🏆🎉</span><strong>Gewinner: ${esc(nameOf(winner))} – ${view.best.toLocaleString('de-DE')} Punkte!</strong></p>`;
+    }
+    const lobbyNote = game.status === 'lobby'
+      ? '<p class="panel-note">❓ Quiz für 2–4 Spieler. Host und Gäste antworten gleichzeitig auf dieselbe Frage – wer richtig liegt, sammelt Punkte. Nur Host und Gäste spielen, keine Bots.</p>' : '';
+    const statusNote = !active ? ''
+      : !game.is_player
+        ? '<p class="panel-note">👁 Du siehst zu: Frage, Punkte und Auflösung siehst du hier, antworten können nur Host und Gäste.</p>'
+        : canAnswer ? '<p class="panel-note">▶ Tippe deine Antwort an – nur eine Antwort pro Frage zählt.</p>'
+        : view.has_answered && !view.revealed
+          ? '<p class="panel-note">✓ Deine Antwort ist raus. Warte auf die anderen …</p>'
+          : view.revealed ? '' : '<p class="panel-note">⏳ Warte auf die nächste Frage …</p>';
+    return lobbyNote + endHtml
+      + `<div class="card-table quiz-table" aria-label="Quiz Tisch">
+          ${scoreHtml}
+          ${chips ? `<div class="quiz-chips">${chips}</div>` : ''}
+          ${progress}
+          ${questionHtml}
+          ${optionsHtml}
+          ${myResult}
+          ${explanationHtml}
+          ${lastText ? `<p class="quiz-last-move" aria-live="polite">${lastText}</p>` : ''}
+          ${nextHtml}
+        </div>`
+      + statusNote;
+  }
+
   function renderGame(){
     renderCatalog();
     let game = state.room?.game;
@@ -3922,7 +4197,7 @@
       // Alt-Spiel aus frueherer Version: nicht anzeigen/spielen,
       // Host kann es ehrlich schliessen, dann neu waehlen.
       els.activeGame.innerHTML = `<h3>Spiel wird neu gebaut</h3>
-        <p class="game-message">Im Live gibt es nur Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino und Memory.</p>
+        <p class="game-message">Im Live gibt es nur Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz.</p>
         <div class="game-players">${playersHtml}</div>
         <div class="game-actions">${isHost() ? gameButton('Altes Spiel schließen','finish') : ''}</div>`;
       $$('[data-game-action]',els.activeGame).forEach(b=>b.onclick=()=>{
@@ -4000,10 +4275,11 @@
     if(game.type === 'mau-mau') body += mauHtml(game);
     if(game.type === 'domino') body += dominoHtml(game);
     if(game.type === 'memory') body += memoryHtml(game);
+    if(game.type === 'quiz') body += quizHtml(game);
 
     const actions = [];
     if(game.status === 'lobby'){
-      const meta = ['ludo','kniffel','mau-mau','domino','memory'].includes(game.type) ? {min:2,max:4} : ['vier-gewinnt','tic-tac-toe'].includes(game.type) ? {min:2,max:2} : null;
+      const meta = ['ludo','kniffel','mau-mau','domino','memory','quiz'].includes(game.type) ? {min:2,max:4} : ['vier-gewinnt','tic-tac-toe'].includes(game.type) ? {min:2,max:2} : null;
       const count = (game.players || []).length;
       if(!game.is_player && !isHost() && isPublisher()) actions.push(gameButton(game.is_invited ? 'Einladung annehmen' : 'Spiel beitreten','join',{},true));
       else if(!game.is_player && !isHost()) body += '<p class="panel-note">Zuschauer sehen zu. Tippe auf 🙋 Gast werden – als Gast kannst du mitspielen, wenn der Host dich annimmt.</p>';
@@ -4014,7 +4290,7 @@
     if(game.status === 'active' && game.is_player){
       const map = {
         ludo: game.your_turn && game.phase === 'roll' ? [['🎲 Selbst würfeln','roll']] : []
-        /* Vier gewinnt/Tic-Tac-Toe/Kniffel/Mau-Mau/Domino/Memory haben ihre
+        /* Vier gewinnt/Tic-Tac-Toe/Kniffel/Mau-Mau/Domino/Memory/Quiz haben ihre
            eigenen Bedienelemente am Brett/Tisch. */
       };
       (map[game.type] || []).forEach(([label,action,extra])=>actions.push(
@@ -4034,8 +4310,9 @@
     }else if(game.status === 'ended' && (game.draw
         || (game.type === 'vier-gewinnt' && c4Board(game).every(Boolean) && !c4WinLine(game,c4Board(game)).length)
         || (game.type === 'tic-tac-toe' && tttBoard(game).every(Boolean) && !tttWinLine(game,tttBoard(game)).length)
-        || (game.type === 'memory' && memoryView(game).draw))){
-      body += `<p class="win-banner"><span aria-hidden="true">🤝</span><strong>Unentschieden – Brett voll, ${game.type === 'memory' ? 'gleich viele Paare' : 'keine ' + (game.type === 'tic-tac-toe' ? 'Dreierreihe' : 'Viererreihe')}.</strong></p>`;
+        || (game.type === 'memory' && memoryView(game).draw)
+        || (game.type === 'quiz' && quizView(game).draw))){
+      body += `<p class="win-banner"><span aria-hidden="true">🤝</span><strong>Unentschieden${game.type === 'memory' ? ' – gleich viele Paare' : game.type === 'quiz' ? ' – gleich viele Punkte' : ' – Brett voll, keine ' + (game.type === 'tic-tac-toe' ? 'Dreierreihe' : 'Viererreihe')}.</strong></p>`;
     }
     /* Scroll-Position des Spiel-Sheets + Fokus merken und danach
        wiederherstellen: kein Springen/Flackern beim Wechsel. */
@@ -4059,12 +4336,12 @@
     // Zuschauer im laufenden Spiel: Steuerung sichtbar, aber ehrlich
     // deaktiviert statt Fehler nach jedem Tippen (Ton bleibt an).
     if(game.status === 'active' && !game.is_player)
-      $$('[data-game-action],[data-board],[data-c4-column],[data-ttt-cell],[data-kniffel-keep],[data-mau],[data-domino],[data-memory]',els.activeGame)
+      $$('[data-game-action],[data-board],[data-c4-column],[data-ttt-cell],[data-kniffel-keep],[data-mau],[data-domino],[data-memory],[data-quiz]',els.activeGame)
         .forEach(b=>{ b.disabled = true; });
     // Jeder wuerfelt/zieht nur selbst am eigenen Zug: fremder Zug =
     // Steuerung ehrlich aus (Gegnerzug laeuft sichtbar animiert).
     if(game.status === 'active' && game.is_player && TURN_GAMES.includes(game.type) && !game.your_turn)
-      $$('[data-game-action],[data-board],[data-c4-column],[data-ttt-cell],[data-kniffel-keep],[data-mau],[data-domino],[data-memory]',els.activeGame)
+      $$('[data-game-action],[data-board],[data-c4-column],[data-ttt-cell],[data-kniffel-keep],[data-mau],[data-domino],[data-memory],[data-quiz]',els.activeGame)
         .forEach(b=>{ if(!['leave','finish','end'].includes(b.dataset.gameAction)) b.disabled = true; });
     $$('[data-board-view]',els.activeGame).forEach(b=>b.onclick=()=>{
       /* Ansicht-Wechsel ohne Neuzeichnen: nur CSS-Variablen/Klassen,
@@ -4207,6 +4484,31 @@
           return;
         }
         gameAction('move',{action:'flip_card',index,card_index:index,position:index,cell:index});
+      };
+    });
+
+    $$('[data-quiz-answer]',els.activeGame).forEach(b=>{
+      b.onclick=async ()=>{
+        if(b.disabled) return;
+        const index = Number(b.dataset.quizAnswer), view = quizView(game);
+        if(!game.is_player){ toast('Nur Host und Gäste antworten im Quiz.'); return; }
+        if(view.has_answered){ toast('Deine Antwort ist schon raus – nur eine Antwort pro Frage.'); return; }
+        if(!quizCanAnswer(view,game)){ toast('Gerade kannst du nicht antworten – warte auf die nächste Frage.'); return; }
+        const extra = {action:'answer',answer_index:index,index,choice:index,option_index:index};
+        if(view.question_index != null) extra.question_index = view.question_index;
+        const data = await gameAction('move',extra);
+        if(data){
+          /* Eigene Antwort merken, falls die View sie noch nicht
+             zeigt; der Server-Stand gewinnt immer (quizView). */
+          state.quizAnswered = {key:view.key,index};
+          state.gameSig = ''; renderGame();
+        }
+      };
+    });
+    $$('[data-quiz-next]',els.activeGame).forEach(b=>{
+      b.onclick=()=>{
+        if(b.disabled || !isHost()) return;
+        gameAction('move',{action:'next_question'});
       };
     });
   }
@@ -4678,7 +4980,7 @@
   }
 
   bind(); loadLayoutPrefs(); renderGifts(); renderCatalog(); loadRooms();
-  window.FlivantoLive = {loadRooms,startLive,joinRoom,leaveRoom,enableMedia,retryMicrophone,retryCamera,flipCamera,fullMediaRestart,stopYoutubeInShell,state,faceFilters:faceCtrl,liveGameTypes:LIVE_GAME_TYPES,giftCount:gifts.length,tictactoe:{board:tttBoard,winLine:tttWinLine,legalCells:tttLegalCells},kniffel:{diceOf:kniffelDiceOf,rollsLeft:kniffelRollsLeft},maumau:{parseCard:parseMauCard,view:mauView,html:mauHtml,cardLabel:mauCardLabel},domino:{parseTile:parseDominoTile,view:dominoView,html:dominoHtml,tileLabel:dominoTileLabel,sides:dominoSides},memory:{view:memoryView,html:memoryHtml,legal:memoryLegal,columns:memoryColumns},playerColor,dieHtml,playerDiceHtml,observeDice};
+  window.FlivantoLive = {loadRooms,startLive,joinRoom,leaveRoom,enableMedia,retryMicrophone,retryCamera,flipCamera,fullMediaRestart,stopYoutubeInShell,state,faceFilters:faceCtrl,liveGameTypes:LIVE_GAME_TYPES,giftCount:gifts.length,tictactoe:{board:tttBoard,winLine:tttWinLine,legalCells:tttLegalCells},kniffel:{diceOf:kniffelDiceOf,rollsLeft:kniffelRollsLeft},maumau:{parseCard:parseMauCard,view:mauView,html:mauHtml,cardLabel:mauCardLabel},domino:{parseTile:parseDominoTile,view:dominoView,html:dominoHtml,tileLabel:dominoTileLabel,sides:dominoSides},memory:{view:memoryView,html:memoryHtml,legal:memoryLegal,columns:memoryColumns},quiz:{view:quizView,html:quizHtml,canAnswer:quizCanAnswer},playerColor,dieHtml,playerDiceHtml,observeDice};
 })();
 
 /* Snapshot 37: Logo fuehrt ueber die Shell nach Home, nicht Shell in Shell. */
