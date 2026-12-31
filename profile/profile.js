@@ -3059,8 +3059,10 @@
     if (plan.premium) {
       return '<div class="flv-plan flv-plan-premium">' +
         '<span class="flv-plan-pill">⭐ Premium</span>' +
-        '<span>Extras aktiv: mehr Geschenke, besondere Filter, ' +
-        'Profil hervorgehoben, Dating „Wer mag mich“' +
+        '<span>Extras aktiv: 6 besondere Live-Filter, ' +
+        'Profil hervorgehoben (⭐), Dating „Wer mag mich“. ' +
+        'Große Geschenke ab 500 Coins sind im Live als ⭐ ' +
+        'gekennzeichnet und mit Coins sendbar.' +
         (plan.until ? ' · bis ' +
           esc(fmtDate(new Date(plan.until).toISOString()).split(',')[0])
           : '') + '.</span></div>';
@@ -3068,8 +3070,10 @@
     return '<div class="flv-plan flv-plan-basis">' +
       '<span class="flv-plan-pill">Basis · gratis</span>' +
       '<span>Die Basis bleibt gratis. Premium ist nur Extra: ' +
-      'mehr Geschenke, besondere Filter, Profil hervorheben ' +
-      'und im Dating sehen, wer dich mag. Echtgeld ist aus – ' +
+      '6 besondere Live-Filter, Profil hervorheben (⭐) ' +
+      'und im Dating sehen, wer dich mag. Große Geschenke ' +
+      'ab 500 Coins sind im Live als ⭐ gekennzeichnet. ' +
+      'Echtgeld ist aus – ' +
       'nur Coins/Diamanten.</span>' +
       '<button type="button" class="flv-btn sm" ' +
       'id="flv-plan-premium-btn">⭐ Premium ansehen</button></div>';
@@ -3438,6 +3442,14 @@
           var rr2 = normRole(x);
           return rr2 === 'user' || rr2 === 'moderator';
         })) return false;
+    /* Snapshot 90 (4453): Legacy-/me liefert statt Rolle/can_admin
+       nur capabilities.admin_panel (eigenes Konto, kein Badge) -
+       ohne dieses Fallback bliebe das Panel fuer MrFlammenfurz
+       trotz Admin-Modus AN unsichtbar. Ausdruecklicher Nicht-
+       Admin-Rang oben und Admin-Modus AUS gewinnen weiter. */
+    if (me.capabilities && typeof me.capabilities === 'object' &&
+        (me.capabilities.admin_panel === true ||
+         me.capabilities.admin_panel === 1)) return true;
     return me.can_admin === true || me.can_admin === 1;
   }
   /* Snapshot 88: Schalter nur fuer MrFlammenfurz selbst (Haupt-Admin-
@@ -3449,7 +3461,17 @@
     /* 4352: ausdruecklicher Nicht-Admin-Rang versteckt auch den
        Schalter - Name allein zeigt nichts. */
     if (r === 'user' || r === 'moderator') return false;
+    /* 4454: ausdrueckliche Nicht-Admin-Rangliste versteckt den
+       Schalter auch bei widersprechendem can_admin/capabilities. */
+    if (Array.isArray(me.roles) && me.roles.length &&
+        me.roles.every(function (x) {
+          var rr = normRole(x);
+          return rr === 'user' || rr === 'moderator';
+        })) return false;
     return r === 'admin' || r === 'superadmin' ||
+      (me.capabilities && typeof me.capabilities === 'object' &&
+        (me.capabilities.admin_panel === true ||
+         me.capabilities.admin_panel === 1)) ||
       typeof me.admin_mode === 'boolean' || me.admin_mode === 0 ||
       me.admin_mode === 1 || me.admin_mode === '0' ||
       me.admin_mode === '1' ||
@@ -3720,12 +3742,26 @@
       kvRow('💎 Diamanten gesamt', fmtNum(w.diamonds)) +
       kvRow('Guthaben-Wert', fmtEur(w.total_eur)) +
       (floorProtected()
+        /* 4455: geschuetzt/ausgebbar exakt aus dem gezeigten
+           Gesamtstand (min(Gesamt,Floor) + Ueberschuss), nie aus
+           einem anderen Katalog-Stand - Summe = Gesamt. */
         ? kvRow('Davon geschützt (Mindestguthaben, wird nie gesenkt)',
-            '≥ ' + fmtNum(WALLET_FLOOR.coins) + ' 🪙 · ≥ ' +
-            fmtNum(WALLET_FLOOR.diamonds) + ' 💎') +
+            fmtNum(balVal(w.coins) == null ? null
+              : Math.min(balVal(w.coins), WALLET_FLOOR.coins)) +
+            ' 🪙 · ' +
+            fmtNum(balVal(w.diamonds) == null ? null
+              : Math.min(balVal(w.diamonds), WALLET_FLOOR.diamonds)) +
+            ' 💎') +
           kvRow('Davon ausgebbar (nur Überschuss über dem Floor)',
-            fmtNum(spendable('coins')) + ' 🪙 · ' + fmtNum(spendable('diamonds')) + ' 💎') +
-          (spendable('coins') === 0 && spendable('diamonds') === 0
+            fmtNum(balVal(w.coins) == null ? null
+              : Math.max(0, balVal(w.coins) - WALLET_FLOOR.coins)) +
+            ' 🪙 · ' +
+            fmtNum(balVal(w.diamonds) == null ? null
+              : Math.max(0, balVal(w.diamonds) -
+                  WALLET_FLOOR.diamonds)) + ' 💎') +
+          (balVal(w.coins) != null && balVal(w.diamonds) != null &&
+           balVal(w.coins) <= WALLET_FLOOR.coins &&
+           balVal(w.diamonds) <= WALLET_FLOOR.diamonds
             ? '<p class="flv-note">Gerade kein Überschuss – der ' +
               'geschützte Floor wird nie gesenkt oder ausgegeben.</p>'
             : '')
@@ -4732,9 +4768,11 @@
        klar vor Echtgeld/Kauf, kein Zwang, keine Abbuchung. */
     var planBanner = '<div class="flv-plan-banner">' +
       '<b>🆓 Basis gratis</b><span>Profil, Chat und Live bleiben ' +
-      'in der Basis gratis. <b>⭐ Premium</b> ist nur Extra: mehr ' +
-      'Geschenke, besondere Filter, Profil hervorheben und im ' +
-      'Dating „Wer mag mich“ – optional, hier nur mit ' +
+      'in der Basis gratis. <b>⭐ Premium</b> ist nur Extra: ' +
+      '6 besondere Live-Filter, Profil hervorheben (⭐) und im ' +
+      'Dating „Wer mag mich“. Große Geschenke ab 500 Coins ' +
+      'sind im Live als ⭐ gekennzeichnet (mit Coins sendbar, ' +
+      'nicht Premium-gesperrt) – optional, hier nur mit ' +
       'Coins/Diamanten (Echtgeld ist aus), verlängert sich nie ' +
       'automatisch.</span></div>';
     body.innerHTML = planBanner + topupHtml +
@@ -5254,7 +5292,10 @@
     var seq = accSeq(body);
     api('/me/subscriptions').then(function (r) {
       if (accStale(body, seq)) return;
-      if (!Array.isArray(r.premium) || !Array.isArray(r.memberships)) {
+      /* 4457: Abo-Liste nur mit ok-Echo ohne Fremdkonto/
+         Widerspruch - sonst kein Premium-Stand aus fremden Daten. */
+      if (!echoOk(r) ||
+          !Array.isArray(r.premium) || !Array.isArray(r.memberships)) {
         throw new Error('Abos konnten nicht geladen werden.');
       }
       var premium = arrOf(r.premium), mems = arrOf(r.memberships);
@@ -5314,8 +5355,8 @@
       applyPlanHero(planStateFromSubs(r));
       if (!premium.some(subActive)) {
         html += '<p class="flv-note">🆓 Du nutzt die Basis – sie ' +
-          'bleibt gratis. Premium wäre nur Extra (mehr Geschenke, ' +
-          'besondere Filter, Profil hervorheben, Dating „Wer mag ' +
+          'bleibt gratis. Premium wäre nur Extra (6 besondere ' +
+          'Live-Filter, Profil hervorheben (⭐), Dating „Wer mag ' +
           'mich“), nur mit Coins/Diamanten – Echtgeld ist aus – ' +
           'und verlängert sich nie automatisch.</p>';
       }
@@ -5662,7 +5703,12 @@
     var seq = ++adminState.overviewSeq;
     api('/admin/overview').then(function (r) {
       if (seq !== adminState.overviewSeq) return;
-      var s = r.stats || {};
+      /* 4456: Zahlen nur mit ok-Echo ohne Widerspruch/Fremdkonto,
+         sonst ehrlicher Fehler statt geratener Admin-Statistik. */
+      if (!echoOk(r) || !r.stats || typeof r.stats !== 'object') {
+        throw new Error('Admin-Übersicht konnte nicht geladen werden.');
+      }
+      var s = r.stats;
       el.innerHTML =
         kvRow('Nutzer gesamt', fmtCount(s.users)) +
         kvRow('E-Mail bestätigt', fmtCount(s.verified)) +
@@ -6414,11 +6460,21 @@
         amt.disabled = true;
         api('/me/admin-mode', { method: 'POST', body: { enabled: want } })
           .then(function (r) {
-            if (!echoOk(r) || r.admin_mode !== want || r.can_admin !== want) {
+            /* 4458: Echo exakt admin_mode + (can_admin ODER
+               capabilities.admin_panel) - beide Serverformen. */
+            var capEcho = r.capabilities &&
+              typeof r.capabilities === 'object'
+              ? r.capabilities.admin_panel : undefined;
+            if (!echoOk(r) || r.admin_mode !== want ||
+                (r.can_admin !== want && capEcho !== want)) {
               throw new Error('Server hat den Admin-Modus nicht bestätigt.');
             }
             if (state.me) { state.me.admin_mode = want;
-              state.me.can_admin = want; }
+              state.me.can_admin = want;
+              if (state.me.capabilities &&
+                  typeof state.me.capabilities === 'object') {
+                state.me.capabilities.admin_panel = want;
+              } }
             if (!want) { /* 4353: AUS = Panel/Menue sofort weg */
               var ac = document.getElementById('flv-admin-card');
               if (ac) ac.remove();
@@ -7623,7 +7679,7 @@
   function flivoLocalAnswer(text) {
     var t = ' ' + String(text).toLowerCase() + ' ';
     var rules = [
-      [/premium/, 'Die Basis bleibt gratis (Profil, Chat, Live). ⭐ Premium ist nur Extra: mehr Geschenke, besondere Filter, Profil hervorheben und im Dating unter „Wer mag mich“ sehen, wer dich mag. Premium gibt es im Shop nur mit Coins/Diamanten – Echtgeld ist aus, es wird nichts abgebucht, und es verlängert sich nie automatisch.',
+      [/premium/, 'Die Basis bleibt gratis (Profil, Chat, Live). ⭐ Premium ist nur Extra: 6 besondere Live-Filter, Profil hervorheben (⭐) und im Dating unter „Wer mag mich“ sehen, wer dich mag. Große Geschenke ab 500 Coins sind im Live als ⭐ gekennzeichnet und mit Coins sendbar – sie sind nicht Premium-gesperrt. Premium gibt es im Shop nur mit Coins/Diamanten – Echtgeld ist aus, es wird nichts abgebucht, und es verlängert sich nie automatisch.',
         { label: '👤 Profil / Shop öffnen', view: 'profile' }],
       [/kommentar/, 'Kommentare gehen nur als Sprachnachricht 🎙️ – Text-Kommentare gibt es nicht. Unter deinen Beiträgen im Profil tippst du auf „🎙️ Sprach-Kommentare“, nimmst auf, hörst die Vorschau und sendest erst dann. Gesendet ist es erst nach Server-Bestätigung.',
         { label: '👤 Profil öffnen', view: 'profile' }],

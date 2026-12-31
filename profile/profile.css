@@ -789,3 +789,37 @@ html.embedded .flv-tabs{margin-top:0}
 .flv-vc-slot{padding:0 0 14px}
 .flv-vc-item{display:flex;flex-direction:column;gap:6px;padding:8px 0;border-top:1px solid var(--line)}
 .flv-vc-item audio{width:100%;max-width:320px}
+
+/* Snapshot 90 (4459): Premium/Plan sichtbar - Profil hervorheben
+   ist echt (Gold-Ring + Pille), Basis bleibt schlicht gratis.
+   Kein Admin-Badge: ⭐ ist nur Premium, nie ein Rang-Zeichen. */
+.flv-plan{display:flex;flex-wrap:wrap;gap:8px;align-items:center;
+ justify-content:center;margin:12px auto 0;max-width:480px;
+ padding:10px 12px;border:1px solid var(--line);border-radius:14px;
+ background:rgba(26,26,61,.65);color:var(--mut);font-size:14px;
+ line-height:1.45;text-align:center}
+.flv-plan-pill{flex:0 0 auto;border-radius:999px;padding:4px 10px;
+ font-weight:900;font-size:13px;color:#fff;background:var(--card2);
+ border:1px solid var(--line)}
+.flv-plan-premium{border-color:rgba(251,191,36,.75);
+ box-shadow:0 0 0 1px rgba(251,191,36,.35),0 0 18px rgba(251,191,36,.18)}
+.flv-plan-premium .flv-plan-pill{color:#231a00;border-color:transparent;
+ background:linear-gradient(90deg,#fbbf24,#f59e0b)}
+.flv-hero-premium{border-color:rgba(251,191,36,.8);
+ box-shadow:0 0 0 1px rgba(251,191,36,.4),0 0 26px rgba(251,191,36,.22)}
+.flv-hero-premium .flv-ava{box-shadow:0 0 0 3px var(--bg),
+ 0 0 0 6px #fbbf24,0 0 28px rgba(251,191,36,.55)}
+.flv-plan-banner{display:flex;flex-direction:column;gap:4px;
+ margin:0 0 12px;padding:12px;border:1px solid var(--line);
+ border-radius:14px;background:rgba(26,26,61,.65);
+ color:var(--mut);font-size:14px;line-height:1.45}
+.flv-plan-banner b{color:var(--txt)}
+.flv-tier-badge{display:inline-block;vertical-align:middle;
+ border-radius:999px;padding:2px 8px;font-size:12px;font-weight:800;
+ color:var(--mut);background:var(--card2);border:1px solid var(--line)}
+.flv-tier-premium{color:#231a00;border-color:transparent;
+ background:linear-gradient(90deg,#fbbf24,#f59e0b)}
+.flv-tier-free{color:var(--ok);border-color:rgba(46,230,168,.5)}
+.flv-shop-premium{border-color:rgba(251,191,36,.65)}
+.flv-chip-premium{border-color:rgba(251,191,36,.7)}
+@media(max-width:400px){.flv-plan{font-size:13px;padding:9px}}
