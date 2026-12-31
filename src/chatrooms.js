@@ -1,3 +1,7 @@
+// KI4 (4039): Bilder ohne PNG-Chunks mit falscher CRC
+// (Nicht-IDAT) – die 4 CRC-Bytes je Chunk waren ein freier
+// Metadaten-/GPS-Versteckkanal. IDAT-CRC bleibt toleriert
+// (echte 1x1-PNGs), Canvas-PNGs haben korrekte CRCs.
 // Flivanto Snapshot 85 / KI6 (3959/3960): Bilder ohne spec-
 // widrige JPEG-DHT-Symbole (DC >11, AC-Groesse >10/Lauf ohne
 // Groesse, 3959) und ohne WebP-ALPH roh mit falscher Laenge
@@ -660,10 +664,24 @@ function imageDimensionsAndMetadata(mime, bin) {
     let seenPaletteDependents = false; // 3859
     const idatHead = []; // 3660: erste 2 IDAT-Bytes = Zlib-Kopf
     let idatBytes = 0; // 3760: Zlib-Strom braucht Kopf+Deflate+Adler
+    // KI4 (4039): CRC32 (PNG-Polynom) ueber Typ+Daten.
+    const crcTable = [];
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+      crcTable.push(c >>> 0);
+    }
+    const pngCrc = (start, end) => {
+      let c = 0xffffffff;
+      for (let i = start; i < end; i++) c = crcTable[(c ^ u8(i)) & 0xff] ^ (c >>> 8);
+      return (c ^ 0xffffffff) >>> 0;
+    };
     while (off + 12 <= bin.length) {
       const len = u32be(off), type = bin.slice(off + 4, off + 8);
       if (len > bin.length || off + 12 + len > bin.length) return null;
       if (!allowed.includes(type)) hasMetadata = true;
+      if (type !== 'IDAT' && pngCrc(off + 4, off + 8 + len) !== u32be(off + 8 + len))
+        hasMetadata = true; // falsche CRC = Versteck-Bytes (4039)
       // Snapshot 73 (2755): Feste Chunk-Laengen exakt - Zusatzbytes
       // in gAMA/cHRM/sRGB/pHYs/IEND versteckten beliebige Metadaten.
       const fixedLen = { gAMA: 4, cHRM: 32, sRGB: 1, pHYs: 9, IEND: 0 };

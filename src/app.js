@@ -854,6 +854,13 @@ const humanOk = (body) => body.human === true
 // ---------- auth ----------
 async function register(env, req, body) {
   if (!humanOk(body)) return fail(403, 'human_required', 'Bitte bestätige: Ich bin kein Roboter.');
+  // Snapshot 86 (KI6, 4051): Stadt/Rang/Admin/Wallet/Verifizierung
+  // sind Server-Sache - mitgesendete Werte wurden still ignoriert
+  // und das Konto trotzdem angelegt (Fake-Erfolg fuer die Angabe).
+  if (['city', 'latitude', 'longitude', 'role', 'is_admin', 'is_main_admin',
+    'coins', 'diamonds', 'email_verified', 'email_verified_at']
+    .some((f) => body[f] !== undefined && body[f] !== null))
+    return fail(400, 'register_field_unsupported', 'Stadt wird automatisch ermittelt; Rang, Admin und Guthaben kann man bei der Registrierung nicht setzen. Es wurde kein Konto angelegt.');
   // Snapshot 48: strikt wie Profil-PATCH - keine Typ-Coercion
   // ({} wurde "[object Object]", Zahl-Passwort wurde Text) und kein
   // stilles Abschneiden ueberlanger Namen.
@@ -997,6 +1004,13 @@ async function dropOtherVerifyTokens(env, userId) {
 }
 
 async function verifyEmail(env, req, body) {
+  // Snapshot 86 (KI6, 4053): Passwort setzen / auto_login:false
+  // wurden still ignoriert - bestaetigt UND eingeloggt wurde
+  // trotzdem. Vor dem Token-Verbrauch ablehnen, Link bleibt gueltig.
+  if ((body.password !== undefined && body.password !== null)
+      || (body.new_password !== undefined && body.new_password !== null)
+      || body.auto_login === false || body.login === false)
+    return fail(400, 'verify_field_unsupported', 'Dieser Link bestätigt nur die E-Mail und meldet dich direkt an; ein Passwort wird hier nicht gesetzt. Der Link bleibt gültig.');
   // Snapshot 49: Token-Endpunkte waren ungedrosselt (Token-Raten/
   // Session-Erzeugung per Direkt-API). Grosszuegig pro IP, echte
   // Mail-Klicks treffen das nie.
@@ -1067,6 +1081,11 @@ async function resendVerification(env, req, body) {
   // Snapshot 57 (KI8): Checkbox ist auch hier echt (Frontend sendet
   // human:true), kein Captcha/Turnstile - nur "Ich bin kein Roboter".
   if (!humanOk(body)) return fail(403, 'human_required', 'Bitte bestätige: Ich bin kein Roboter.');
+  // Snapshot 86 (KI6, 4054): nur Benutzername statt E-Mail wurde
+  // mit der generischen Erfolgsmeldung beantwortet, obwohl gar
+  // nichts gesendet werden konnte (Formfehler, kein Konto-Leak).
+  if (!isStr(body.email) && (isStr(body.username) || isStr(body.login)))
+    return fail(400, 'email_required', 'Bitte deine E-Mail-Adresse eingeben; mit dem Benutzernamen allein kann kein Link gesendet werden.');
   const email = isStr(body.email) ? norm(body.email) : ''; // Snapshot 72 (KI8)
   const generic = json(202, { ok: true, message: 'Wenn ein Konto existiert, wurde ein neuer Link gesendet.' });
   if (!isEmail(email)) return generic;
@@ -1087,6 +1106,15 @@ async function login(env, req, body) {
       || (body.session_days !== undefined && body.session_days !== SESSION_DAYS)
       || (body.session_duration_days !== undefined && body.session_duration_days !== SESSION_DAYS))
     return fail(400, 'login_session_unsupported', 'Die Anmeldung gilt immer 30 Tage; kürzer oder ohne Merken gibt es hier nicht. Du wurdest nicht angemeldet.');
+  // Snapshot 86 (KI6, 4052): widerspruechliche Login-Felder wurden
+  // still auf das erste reduziert, ein OTP/2FA-Code still ignoriert
+  // (Anmeldung ohne den behaupteten zweiten Faktor).
+  const loginIds = ['login', 'email', 'username']
+    .filter((f) => isStr(body[f]) && norm(body[f])).map((f) => norm(body[f]));
+  if (new Set(loginIds).size > 1
+      || ['otp', 'totp', 'two_factor_code', 'mfa_code']
+        .some((f) => body[f] !== undefined && body[f] !== null && body[f] !== ''))
+    return fail(400, 'login_field_unsupported', 'Bitte nur einen Login angeben; einen Zwei-Faktor-Code gibt es hier nicht. Du wurdest nicht angemeldet.');
   const loginRaw = body.login ?? body.email ?? body.username;
   if (!isStr(loginRaw) || !isStr(body.password)) return fail(400, 'missing_fields', 'Bitte Login und Passwort eingeben.');
   const loginId = norm(loginRaw);
@@ -1147,6 +1175,10 @@ async function login(env, req, body) {
 
 async function passwordResetRequest(env, req, body) {
   if (!humanOk(body)) return fail(403, 'human_required', 'Bitte bestätige: Ich bin kein Roboter.');
+  // Snapshot 86 (KI6, 4054): wie Resend - Benutzername allein
+  // bekam die generische Meldung, ohne dass etwas gesendet wurde.
+  if (!isStr(body.email) && (isStr(body.username) || isStr(body.login)))
+    return fail(400, 'email_required', 'Bitte deine E-Mail-Adresse eingeben; mit dem Benutzernamen allein kann kein Link gesendet werden.');
   const email = isStr(body.email) ? norm(body.email) : ''; // Snapshot 72 (KI8)
   const generic = json(202, { ok: true, message: 'Wenn ein Konto existiert, wurde ein Link gesendet.' });
   if (!isEmail(email)) return generic;
@@ -1671,6 +1703,12 @@ async function changePassword(env, req, user, body) {
   // Snapshot 84 (KI8, 3874/3877): keep_other_sessions/logout_all:
   // false/geplanter Wechsel wurden still ignoriert - Passwort
   // wurde sofort geaendert und andere Geraete abgemeldet.
+  // Snapshot 86 (KI6, 4055): notify_email:false (Mail ging trotzdem
+  // raus) und logout_current:true (Sitzung blieb, nur rotiert)
+  // wurden still ignoriert.
+  if (body.notify_email === false || body.email_notification === false
+      || body.logout_current === true || body.keep_current === false)
+    return fail(400, 'password_change_unsupported', 'Die Benachrichtigungs-E-Mail kann hier nicht abgeschaltet werden und dieses Gerät bleibt angemeldet. Das Passwort wurde nicht geändert.');
   if (body.keep_other_sessions === true || body.logout_all === false
       || body.scheduled_at !== undefined && body.scheduled_at !== null)
     return fail(400, 'password_change_unsupported', 'Passwortwechsel wirkt sofort und meldet andere Geräte ab; Behalten oder Planen gibt es nicht. Das Passwort wurde nicht geändert.');
@@ -1697,7 +1735,12 @@ async function changePassword(env, req, user, body) {
     rotated.meta?.changes ? { 'set-cookie': sessionCookie(req, freshToken, SESSION_DAYS * 86400) } : {});
 }
 
-async function exportData(env, user) {
+async function exportData(env, user, url) {
+  // Snapshot 86 (KI6, 4056): format=csv/pdf und since/until wurden
+  // still ignoriert und der volle JSON-Export geliefert.
+  const fmt = url?.searchParams.get('format');
+  if ((fmt && fmt !== 'json') || url?.searchParams.has('since') || url?.searchParams.has('until'))
+    return fail(400, 'export_unsupported', 'Der Export ist immer vollständig als JSON; ein anderes Format oder ein Zeitraum gibt es hier nicht.');
   // Snapshot 54 (KI8): Export liest viele Tabellen - 30/Stunde reichen.
   if (!(await rateLimit(env, `export:${user.id}`, 30, 3600))) return fail(429, 'rate_limited', 'Zu viele Exporte. Bitte später erneut.');
   await attachProfileMedia(env, user);
@@ -1918,6 +1961,12 @@ async function walletExchange(env, req, user, body) {
       || body.recurring === true || body.repeat === true
       || (body.interval !== undefined && body.interval !== null))
     return fail(400, 'exchange_schedule_unsupported', 'Tauschen wirkt sofort und einmalig; Planen oder Wiederholen gibt es nicht. Es wurde nichts getauscht.');
+  // Snapshot 86 (KI6, 4058): all_in/use_all_balance und amount_eur
+  // wurden still ignoriert und nur der feste amount getauscht.
+  if (body.all_in === true || body.use_all_balance === true || body.all_balance === true
+      || (body.amount_eur !== undefined && body.amount_eur !== null)
+      || (body.eur_amount !== undefined && body.eur_amount !== null))
+    return fail(400, 'exchange_amount_invalid', 'Bitte einen festen Betrag in Coins oder Diamanten angeben; Alles-oder-Euro-Tausch gibt es nicht. Es wurde nichts getauscht.');
   if (!(await rateLimit(env, `wallet-exchange:${user.id}`, 30, 60))) return fail(429, 'rate_limited', 'Zu viele Tausche in kurzer Zeit. Bitte kurz warten.');
   const result = await applyWalletDelta(env, user, coinsDelta, diamondsDelta, 'exchange', key, { direction });
   if (result?.conflict) return fail(409, 'idempotency_conflict', 'Dieser Tausch wurde bereits anders gestartet.');
@@ -3095,7 +3144,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
     if (mediaMatch && method === 'GET') return serveProfileImage(env, req, user, mediaMatch[1], mediaMatch[2], url);
     if (path === '/api/me/profile' && method === 'PATCH') return patchProfile(env, req, user, body);
     if (path === '/api/me/password' && method === 'POST') return changePassword(env, req, user, body);
-    if (path === '/api/me/export' && method === 'GET') return exportData(env, user);
+    if (path === '/api/me/export' && method === 'GET') return exportData(env, user, url);
     if (path === '/api/me/deactivate' && method === 'POST') return deactivateOrDelete(env, req, user, body, 'deactivate');
     if (path === '/api/me/delete' && method === 'POST') return deactivateOrDelete(env, req, user, body, 'delete');
     if (path === '/api/logout' && method === 'POST') {
@@ -3171,6 +3220,15 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
       // Live-Geschenke gesendet/erhalten, Live-Extras). Jede Quelle einzeln
       // abgesichert, falls eine Tabelle in der Live-DB noch fehlt.
       const kind = url.searchParams.get('kind');
+      // Snapshot 86 (KI6, 4057): unbekanntes kind lieferte eine
+      // leere Liste wie "keine Buchungen", limit/offset/cursor
+      // wurden still ignoriert (feste 200er-Liste).
+      const TX_KINDS = ['exchange', 'admin_adjust', 'shop', 'live_gift_sent',
+        'live_gift_received', 'live_extra', 'live_treasure', 'gift_sent', 'gift_received',
+        'live_treasure_create', 'live_treasure_refund', 'live_subscription_received'];
+      if ((kind && !TX_KINDS.includes(kind))
+          || ['limit', 'offset', 'cursor', 'page'].some((f) => url.searchParams.has(f)))
+        return fail(400, 'transactions_unsupported', 'Unbekannte Buchungsart oder Seitenangabe; die Liste zeigt fest die neuesten 200 Buchungen.');
       const src = async (sql, ...a) => { try { return await all(env, sql, ...a); } catch (e) { return []; } };
       // Snapshot 47: kind-Filter in die Quellen druecken, sonst fallen
       // aeltere Buchungen der gesuchten Art hinter die 201er-Kappung
@@ -3343,6 +3401,14 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
         if (action === 'role' && (['expires_at', 'duration', 'duration_days', 'until_at'].some((f) => body[f] !== undefined && body[f] !== null)
             || body.temporary === true))
           return fail(400, 'admin_role_unsupported', 'Ein Rang gilt ohne Ablauf; befristete Ränge gibt es nicht. Es wurde nichts geändert.');
+        // Snapshot 86 (KI6, 4060): delete_sessions:false (Sitzungen
+        // wurden trotzdem geloescht), clear_strikes/warnings beim
+        // Entsperren (blieben bestehen) und notify beim Rangwechsel
+        // wurden still ignoriert.
+        if ((action === 'ban' && body.delete_sessions === false)
+            || (action === 'unban' && (body.clear_strikes === true || body.clear_warnings === true || body.reset_warnings === true))
+            || (action === 'role' && (body.notify_user === true || body.notify === true)))
+          return fail(400, 'admin_action_unsupported', 'Sperren meldet immer alle Geräte ab, Entsperren löscht keine Verwarnungen und Rangwechsel benachrichtigt niemanden. Es wurde nichts geändert.');
         if (action === 'ban') {
           if (target.id === user.id) return fail(403, 'self_ban', 'Du kannst dich nicht selbst sperren.');
           // Snapshot 69 (KI8, 2376): erneutes Sperren war Fake-Erfolg,
@@ -3382,6 +3448,14 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
               || Math.abs(coinsDelta) > 1e12 || Math.abs(diamondsDelta) > 1e12) {
             return fail(400, 'invalid_amount', 'Ungültiger Betrag.');
           }
+          // Snapshot 86 (KI6, 4059): absolute Zielstaende (coins/
+          // set_coins/balance) wurden still ignoriert und nur das
+          // Delta gebucht - ein "Setzen" (auch unter den Haupt-
+          // Admin-Floor) gibt es nicht, nur Delta mit MAX-Floor.
+          if (['coins', 'diamonds', 'set_coins', 'set_diamonds', 'balance', 'target_coins', 'target_diamonds']
+              .some((f) => body[f] !== undefined && body[f] !== null)
+              || body.notify_user === true || body.notify === true)
+            return fail(400, 'wallet_adjust_unsupported', 'Hier geht nur eine Änderung um einen Betrag, kein Setzen auf einen Zielstand und keine Benachrichtigung. Es wurde nichts gebucht.');
           const adjustKey = typeof body.idempotency_key === 'string' ? body.idempotency_key.trim() : '';
           if (!idemKeyOk(adjustKey)) return fail(400, 'idempotency_key_invalid', 'Bitte Idempotency-Key angeben.');
           // Snapshot 79 (KI8, 3374/3378): reason:123 wurde still

@@ -60,7 +60,11 @@ async function ensureCompatOnce(env){
    `CREATE INDEX IF NOT EXISTS idx_game_rooms_status ON game_rooms(status,visibility,id)`,
    // Snapshot 51: Engine-Zustand der Spiele-Raeume (app.js gameRooms).
    `CREATE TABLE IF NOT EXISTS game_room_state(room_id INTEGER PRIMARY KEY REFERENCES game_rooms(id) ON DELETE CASCADE,state TEXT NOT NULL,version INTEGER NOT NULL DEFAULT 1,updated_at TEXT NOT NULL DEFAULT (datetime('now')))`];
-  for(const s of stmts) await env.DB.prepare(s).run();
+  // Snapshot 86: Einzelnes DDL (z.B. Index bei Alt-Duplikaten oder
+  // parallele Isolates) darf nicht die ganze App als 'Datenbank
+  // nicht erreichbar' melden, wenn Health/DB ok ist (Hats-Screenshot).
+  // Fehler je Statement loggen+weiter; erst die Probe unten entscheidet.
+  for(const s of stmts){try{await env.DB.prepare(s).run()}catch(e){console.error('router compat stmt',e&&e.message)}}
   for(const [t,n,d] of [
     ['users','is_main_admin','INTEGER NOT NULL DEFAULT 0'],
     ['users','is_admin','INTEGER NOT NULL DEFAULT 0'],['users','role',"TEXT NOT NULL DEFAULT 'user'"],['users','show_city','INTEGER NOT NULL DEFAULT 0'],
@@ -74,6 +78,9 @@ async function ensureCompatOnce(env){
     // Nutzer, Snapshot an jeder danach gesendeten Nachricht).
     ['users','bubble_design','TEXT'],['users','bubble_design_valid_from','TEXT'],
     ['messages','bubble_design','TEXT'],['live_messages','bubble_design','TEXT'],['live_messages','client_msg_id','TEXT']]) { try{await addColumn(env,t,n,d)}catch(e){} }
+  // Snapshot 86: Echte DB-Probe - nur wenn sie scheitert, ist die
+  // Datenbank wirklich nicht erreichbar (ehrlich 503 oben).
+  await env.DB.prepare('SELECT 1 AS ok').first();
 }
 export async function handleRequest(request,env){
  const errJson=(status,code,error)=>new Response(JSON.stringify({ok:false,code,error}),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer'}});
@@ -105,14 +112,19 @@ export async function handleRequest(request,env){
   if(path==='health') return await handleNew(request,env);
   // Snapshot 54 (KI8): DB verbunden, aber DDL/Compat schlaegt fehl
   // (DB down/gesperrt) = ehrlich 503 statt generisch 500.
-  try{await ensureCompat(env);}catch(e){console.error('router compat',e&&e.message);
-    return errJson(503,'db_unavailable','Datenbank ist gerade nicht erreichbar. Bitte später erneut versuchen.');}
+  try{await ensureCompat(env);}
+  catch(e){try{await ensureCompat(env);}
+   catch(e2){console.error('router compat',e2&&e2.message);
+    return errJson(503,'db_unavailable','Datenbank ist gerade nicht erreichbar. Bitte später erneut versuchen.');}}
   // Snapshot 55 (KI8): Gate-Fehler (DB weg) ehrlich 503 statt 500;
   // Unter-Handler muessen eine Response liefern, sonst JSON-500
   // statt Absturz/leerer Antwort beim Frontend.
   let gate;
-  try{gate=await suspensionGate(request,env,path);}catch(e){console.error('router gate',e&&e.message);
-    return errJson(503,'db_unavailable','Datenbank ist gerade nicht erreichbar. Bitte später erneut versuchen.');}
+  try{gate=await suspensionGate(request,env,path);}
+  catch(e){ // Snapshot 86: einmal erneut versuchen statt falschem DB-Fehler bei kurzem D1-Aussetzer.
+    try{gate=await suspensionGate(request,env,path);}
+    catch(e2){console.error('router gate',e2&&e2.message);
+    return errJson(503,'db_unavailable','Datenbank ist gerade nicht erreichbar. Bitte später erneut versuchen.');}}
   if(gate) return gate;
   // Snapshot 77 (KI8, 3174): youtube/check|saved video_id strikt Text.
   // moderation.js idOk() testet per Regex - ['dQw4w9WgXcQ'] wurde per
