@@ -988,9 +988,15 @@
     // Snapshot 69 (KI2, 2311): IDs numerisch normalisieren – '05' und 5
     // sind dieselbe Person, 0/negativ/Text zaehlt nicht als Gast und
     // darf keinen der 19 Gaesteplaetze belegen.
-    const seen = new Set();
-    return list.filter(p=>{ const id = Number(p?.user_id);
-      if(!(id > 0) || seen.has(id)) return false; seen.add(id); return true; });
+    // 2811: Doppelzeilen derselben Person: hoechste Rolle gewinnt
+    // (host>guest>viewer), sonst zaehlte ein Gast mit alter
+    // Viewer-Zeile doppelt bzw. der Host erschien als Gast.
+    const rank = r => r === 'host' ? 3 : r === 'guest' ? 2 : r === 'viewer' ? 1 : 0;
+    const byId = new Map();
+    for(const p of list){ const id = Number(p?.user_id); if(!(id > 0)) continue;
+      const old = byId.get(id);
+      if(!old || rank(p.role) > rank(old.role)) byId.set(id,p); }
+    return [...byId.values()];
   }
   function cappedPublisherIds(){
     return new Set(players().map(p=>Number(p.user_id)));
@@ -1008,16 +1014,27 @@
   // Snapshot 73 (KI2, 2711): Host + max. 19 Gaeste gilt auch, wenn
   // die Host-Zeile fehlt oder der Host gerade nicht publiziert –
   // sonst durften 20 Gaeste senden/erscheinen (slice(0,20) ohne Host).
-  function capPeople(list){
-    const host = list.find(p=>p.role==='host');
-    const guests = list.filter(p=>p !== host).slice(0,MAX_PEOPLE - 1);
+  function capPeople(list,room = state.room){
+    // 2812: host_id ist Wahrheit – Host-Zeile mit falscher Rolle
+    // (guest/viewer) ist trotzdem Host, belegt keinen Gaesteplatz
+    // und steht gross vorne statt als tauschbarer Gast.
+    const hostId = Number(room?.host_id);
+    let host = list.find(p=>hostId > 0 && Number(p.user_id) === hostId)
+      || list.find(p=>p.role==='host');
+    if(host && host.role !== 'host') host = {...host,role:'host'};
+    const guests = list.filter(p=>Number(p.user_id) !== Number(host?.user_id))
+      .slice(0,MAX_PEOPLE - 1);
     return host ? [host,...guests] : guests;
   }
   function publishers(room = state.room){
-    return capPeople(uniquePeople((room?.participants || []).filter(p=>p.publishing && ['host','guest'].includes(p.role))));
+    const hostId = Number(room?.host_id);
+    return capPeople(uniquePeople((room?.participants || []).filter(p=>p.publishing
+      && (['host','guest'].includes(p.role) || Number(p.user_id) === hostId))),room);
   }
   function players(room = state.room){
-    return capPeople(uniquePeople((room?.participants || []).filter(p=>['host','guest'].includes(p.role))));
+    const hostId = Number(room?.host_id);
+    return capPeople(uniquePeople((room?.participants || []).filter(p=>
+      ['host','guest'].includes(p.role) || Number(p.user_id) === hostId)),room);
   }
   function guestSlotsUsed(room = state.room){
     // Belegt ab Freigabe (role=guest, auch publishing=false). Der
@@ -1032,7 +1049,12 @@
     return used + reserving;
   }
   function viewers(room = state.room){
-    return uniquePeople((room?.participants || []).filter(p=>p.role === 'viewer'));
+    // 2811: Wer Host/Gast ist, ist kein Zuschauer (Doppelzeile).
+    const inVideo = new Set((room?.participants || [])
+      .filter(p=>['host','guest'].includes(p.role) || Number(p.user_id) === Number(room?.host_id))
+      .map(p=>Number(p.user_id)));
+    return uniquePeople((room?.participants || []).filter(p=>p.role === 'viewer'
+      && !inVideo.has(Number(p.user_id))));
   }
   function viewerCountOf(room = state.room){
     // Ehrlich zaehlen: Zuschauer sind nur role='viewer' (Host/Gaeste
@@ -1147,6 +1169,7 @@
     state.roomGen++; closeAllPeers();
     state.playersSig = ''; state.rankingSig = ''; // giftPending bleibt: Retry-Key gegen Doppelabbuchung
     state.decideBusy.clear(); state.decideApproving.clear(); state.gameInvited.clear(); state.gameInvitedKey=''; state.chatSending = false; state.guestBusy = false;
+    state.giftSending = false; state.gameBusy = ''; state.battleBusy = false; state.followBusy = false; // 2814-2818: alte Vorgaenge sperren den neuen Raum nicht
     state.room = room; state.afterSignal = 0; state.afterMessage = 0; state.guestRequested = false;
     state.leaving = false; state.leaveArmAt = 0; state.likeQueue = 0; clearTimeout(state.likeTimer);
     state.battleRooms = []; state.battleRoomsAt = 0; state.gameSig = ''; state.catalogSig = '';
@@ -1349,8 +1372,12 @@
     }
     const beforePublishing = isPublisher();
     state.room = room;
-    const foundMe = (room.participants || []).find(p=>p.is_me);
-    if(foundMe) state.me = foundMe;
+    // 2811: eigene Doppelzeile – hoechste Rolle gewinnt, sonst
+    // schaltete eine alte Viewer-Zeile Gast/Host stumm.
+    const foundMe = uniquePeople((room.participants || []).filter(p=>p.is_me))[0]
+      || (room.participants || []).find(p=>p.is_me);
+    if(foundMe) state.me = Number(foundMe.user_id) === Number(room.host_id)
+      && foundMe.role !== 'host' ? {...foundMe,role:'host'} : foundMe;
     else if(state.me && Array.isArray(room.participants))
       state.me = {...state.me, role:'viewer', publishing:false}; // nicht mehr gelistet = nicht mehr senden
     els.roomTitle.textContent = room.title || 'Flivanto Live';
@@ -1464,9 +1491,9 @@
         body:{following_id:Number(room.host_id), action:unfollow ? 'unfollow' : 'follow'}});
       state.hostFollow = {hostId:room.host_id, following:!unfollow && !data.requested,
                           requested:!!data.requested};
-      toast(data.requested ? 'Follow-Anfrage gesendet.' : unfollow ? 'Entfolgt.' : 'Du folgst jetzt.');
-    }catch(e){ toast(e.message); }
-    state.followBusy = false;
+      if(sameRoomId(state.room?.id,room.id)) toast(data.requested ? 'Follow-Anfrage gesendet.' : unfollow ? 'Entfolgt.' : 'Du folgst jetzt.');
+    }catch(e){ if(sameRoomId(state.room?.id,room.id)) toast(e.message); }
+    if(!state.room || sameRoomId(state.room.id,room.id)) state.followBusy = false; // 2818
     if(state.room) renderHostPill(state.room);
   }
   function renderTiles(){
@@ -1887,8 +1914,11 @@
         : e.message);
     }
     finally{
-      state.guestBusy = false; setBusy(els.guestBtn,false); setBusy(els.guestRequestBtn,false);
-      if(state.room) updateRoom(state.room);
+      // 2818: Altes Live darf Gast-Vorgang im neuen Live nicht entsperren/ueberschreiben.
+      if(!state.room || sameRoomId(state.room.id,roomId)){
+        state.guestBusy = false; setBusy(els.guestBtn,false); setBusy(els.guestRequestBtn,false);
+        if(state.room) updateRoom(state.room);
+      }
     }
   }
   async function maybeBecomeGuest(){
@@ -1949,12 +1979,15 @@
     decideGuest(userId,false,'remove');
   }
   async function decideGuest(userId,approve,kind = ''){
-    if(!state.room || state.decideBusy.has(userId)) return;
+    // 2813: Nur Host entscheidet, nie ueber sich selbst/den Host
+    // (sonst reservierte eine Host-Annahme einen Gaesteplatz).
+    if(!state.room || !isHost() || Number(userId) === Number(state.room.host_id)
+       || state.decideBusy.has(Number(userId))) return;
     if(approve && guestSlotsUsed() >= MAX_PEOPLE - 1){
       toast('Alle 19 Gästeplätze sind belegt. Erst einen Gast entfernen, dann annehmen.');
       return;
     }
-    state.decideBusy.add(userId);
+    state.decideBusy.add(Number(userId));
     if(approve) state.decideApproving.add(Number(userId)); // 2712 Platz reserviert
     const decideRoomId = state.room.id; // Snapshot 70 (KI2, 2412): Raumwechsel waehrend der Entscheidung
     $$(`[data-approve="${userId}"],[data-decline="${userId}"],[data-approve-bar="${userId}"],[data-decline-bar="${userId}"],[data-remove-guest="${userId}"]`)
@@ -1970,8 +2003,12 @@
         : e.message);
     }
     finally{
-      state.decideBusy.delete(userId); state.decideApproving.delete(Number(userId));
-      state.playersSig = ''; if(state.room) renderPlayers();
+      // 2813: Antwort aus altem Live darf Reservierung/Busy einer
+      // neuen Entscheidung (gleiche Person, neues Live) nicht loeschen.
+      if(!state.room || sameRoomId(state.room.id,decideRoomId)){
+        state.decideBusy.delete(Number(userId)); state.decideApproving.delete(Number(userId));
+        state.playersSig = ''; if(state.room) renderPlayers();
+      }
       if(sameRoomId(state.room?.id,decideRoomId)) pollRoom();
     }
   }
@@ -2168,8 +2205,12 @@
       toast(msg);
     }
     finally{
-      state.giftSending = false;
-      $$('[data-gift],[data-strip-gift]').forEach(b=>b.disabled = isHost() || !state.room);
+      // 2814: Altes Senden darf neue Buchung im neuen Live nicht
+      // entsperren (Doppel-Tipp) und deren Karten nicht freigeben.
+      if(!state.room || sameRoomId(state.room.id,giftRoomId)){
+        state.giftSending = false;
+        $$('[data-gift],[data-strip-gift]').forEach(b=>b.disabled = isHost() || !state.room);
+      }
     }
     return sent;
   }
@@ -2247,6 +2288,7 @@
     return queue;
   }
   function onGiftTap(name){
+    if(state.giftSending){ toast('Geschenk wird schon gesendet …'); return; } // 2814 kein Formular ueber laufender Buchung
     // 2713: Geschenke nur im Live, nur aus dem 71er-Katalog, nie an
     // sich selbst – auch ueber Abstimmungs-/Strip-Knoepfe direkt.
     if(!state.room){ toast('Geschenke gibt es nur im Live.'); return; }
@@ -2375,7 +2417,7 @@
     }else{
       effectFields = {song:name.slice('Song: '.length)};
     }
-    state.interactive.busy = 'gift-action';
+    const ia0 = state.interactive; state.interactive.busy = 'gift-action';
     const submitBtn = els.giftActionForm.querySelector('[type="submit"]');
     const cancelBtn = els.giftActionForm.querySelector('[data-gift-action-cancel]');
     setBusy(submitBtn,true); setBusy(cancelBtn,true);
@@ -2394,9 +2436,11 @@
       // geschlossen und das Aktions-Panel mit dem Server-Effekt
       // geoeffnet. Kein zweiter Aufruf fuer den Inhalt.
     }finally{
-      state.interactive.busy = '';
-      setBusy(submitBtn,false); setBusy(cancelBtn,false);
-      state.interactive.sig = ''; renderInteractive();
+      if(state.interactive === ia0){ // 2814 nicht Busy des neuen Lives loeschen
+        state.interactive.busy = '';
+        setBusy(submitBtn,false); setBusy(cancelBtn,false);
+        state.interactive.sig = ''; renderInteractive();
+      }
     }
   }
   // Nur fuer die eigene Umfrage des Hosts (kein Geschenk): Geschenk-
@@ -2432,7 +2476,7 @@
     }catch(e){
       if(sameRoomId(state.room?.id,roomId)) toast('Konnte nicht erledigt werden: ' + e.message);
     }finally{
-      state.interactive.busy = ''; renderInteractive();
+      if(sameRoomId(state.room?.id,roomId)){ state.interactive.busy = ''; renderInteractive(); }
     }
   }
   function questionKind(q){
@@ -2469,7 +2513,7 @@
         pollRoom();
       }
     }catch(e){ if(sameRoomId(state.room?.id,roomId)) toast('Stimme konnte nicht gezählt werden: ' + e.message); }
-    finally{ state.interactive.busy = ''; renderInteractive(); }
+    finally{ if(sameRoomId(state.room?.id,roomId)){ state.interactive.busy = ''; renderInteractive(); } }
   }
   async function answerQuestion(id,text){
     if(!state.room || !text || !canModerate()) return false; // Snapshot 70 (2418): nur Host/Mod antwortet
@@ -2839,16 +2883,32 @@
        && !['finish','end','close'].includes(action)){
       toast('Im Live gibt es nur die 8 Spiele. Das alte Spiel erst schließen.'); return;
     }
+    if(action === 'start'){
+      // 2815: Auch direkt ausgeloest nur die 8 Spiele, nie eine
+      // laufende Lobby/Runde still ersetzen.
+      const t = extra.type === 'tictactoe' ? 'tic-tac-toe' : extra.type === 'maumau' ? 'mau-mau' : extra.type;
+      if(!LIVE_GAME_TYPES.includes(t)){ toast('Im Live gibt es nur Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz.'); return; }
+      if(['lobby','active'].includes(game?.status)){ toast('Ein Spiel läuft schon. Erst beenden/schließen, dann ein neues wählen.'); return; }
+    }
     if(action === 'join'){
       if(!game || game.status !== 'lobby'){ toast('Beitreten geht nur in der Spiel-Lobby.'); return; }
       if(game.is_player){ toast('Du spielst schon mit.'); return; }
       syncGameInvited(game,gameType);
-      if((game.players || []).length >= gameMax){ toast('Die Spiel-Lobby ist voll (' + gameMax + ' Spieler). Du siehst zu.'); return; }
+      // 2815: Eingeladene Plaetze sind reserviert (ausser mein
+      // eigener), Doppelzeilen zaehlen einmal – sonst stahl ein
+      // uneingeladener Gast den Platz eines Eingeladenen.
+      const playerIds = new Set((game.players || []).map(p=>Number(p.user_id)));
+      const reserved = [...state.gameInvited].filter(id=>id !== Number(state.me?.user_id) && !playerIds.has(id)).length;
+      if(playerIds.size + reserved >= gameMax){ toast('Die Spiel-Lobby ist voll (' + gameMax + ' Spieler). Du siehst zu.'); return; }
+    }
+    if(action === 'begin'){
+      const n = new Set((game?.players || []).map(p=>Number(p.user_id))).size;
+      if(!game || game.status !== 'lobby' || n < 2){ toast('Zum Starten braucht es mindestens 2 Spieler in der Lobby.'); return; }
     }
     if(action === 'invite'){
       syncGameInvited(game,gameType);
       const targetId = Number(extra.user_id);
-      const target = (state.room.participants || []).find(p=>Number(p.user_id) === targetId);
+      const target = uniquePeople((state.room.participants || []).filter(p=>Number(p.user_id) === targetId))[0]; // 2811 hoechste Rolle
       const playerIds = new Set((game?.players || []).map(p=>Number(p.user_id)));
       if(!game || game.status !== 'lobby'){ toast('Einladen geht nur in der Spiel-Lobby.'); return; }
       if(!target || target.role !== 'guest'){ toast('Nur Gäste im Live können eingeladen werden.'); return; }
@@ -2906,13 +2966,15 @@
       pollRoom(); return data;
     }catch(e){ if(sameRoomId(state.room?.id,roomId)) toast(e.message); } // Snapshot 70 (2416)
     finally{
-      if(state.gameBusy === action) state.gameBusy = '';
+      // 2816: Altes Spiel darf Busy derselben Aktion im neuen Live nicht loeschen.
+      if(state.gameBusy === action && (!state.room || sameRoomId(state.room.id,roomId))) state.gameBusy = '';
       /* Snapshot 58 Flackern: nach Erfolg NICHT nochmal alles neu
          zeichnen (Wuerfel-/Stein-Animationen starteten sonst doppelt,
          Scroll/Fokus sprangen). Nur bei Fehler/ohne Spielstand neu
          zeichnen, damit die Busy-Sperre ehrlich geloest wird. */
       if(!rendered && sameRoomId(state.room?.id,roomId)){ state.gameSig = ''; renderGame(); }
-      $$('[data-game]',els.gameCatalog).forEach(b=>setBusy(b,!isHost() || ['lobby','active'].includes(state.room?.game?.status))); // Snapshot 68: Busy-Ende darf die Sperre bei laufendem Spiel nicht aufheben
+      if(!state.room || sameRoomId(state.room.id,roomId))
+        $$('[data-game]',els.gameCatalog).forEach(b=>setBusy(b,!isHost() || ['lobby','active'].includes(state.room?.game?.status))); // Snapshot 68
     }
   }
   function handCardLabel(c){
@@ -4565,7 +4627,7 @@
     const actions = [];
     if(game.status === 'lobby'){
       const meta = ['ludo','kniffel','mau-mau','domino','memory','quiz'].includes(game.type) ? {min:2,max:4} : ['vier-gewinnt','tic-tac-toe'].includes(game.type) ? {min:2,max:2} : null;
-      const count = (game.players || []).length;
+      const count = new Set((game.players || []).map(p=>Number(p.user_id))).size; // 2815 Doppelzeilen zaehlen einmal
       // Snapshot 68 (KI2, 2216): Gast = Rolle, nicht Kamera an.
       // Ein Gast ohne Kamera (publishing=false) spielt trotzdem mit;
       // Zuschauer nie, keine Bots. Volle Lobby ehrlich melden.
@@ -4871,15 +4933,17 @@
       if(modeSel && keepMode) modeSel.value = keepMode;
       const challenge = $('#battleChallengeBtn',els.battleBody);
       if(challenge) challenge.onclick = async () => {
-        if(state.battleBusy) return;
+        if(state.battleBusy || !state.room || !isHost()) return; // 2817 nur Host, auch bei altem Knopf
+        const battleRoomId = state.room.id;
         const opponent = $('#battleOpponent',els.battleBody).value;
         if(!opponent){ toast('Wähle zuerst ein Gegner-Live.'); return; }
+        if(sameRoomId(opponent,battleRoomId)){ toast('Gegen das eigene Live geht kein Battle.'); return; }
         state.battleBusy = true; setBusy(challenge,true);
         try{
-          await api('/live/battle/challenge',{method:'POST',body:{room_id:state.room.id,opponent_room_id:opponent,mode:$('#battleMode',els.battleBody).value}});
-          toast('⚔️ Battle angefragt. Der andere Host entscheidet.'); pollRoom();
-        }catch(e){ toast(e.message); }
-        finally{ state.battleBusy = false; setBusy(challenge,false); }
+          await api('/live/battle/challenge',{method:'POST',body:{room_id:battleRoomId,opponent_room_id:opponent,mode:$('#battleMode',els.battleBody).value}});
+          if(sameRoomId(state.room?.id,battleRoomId)){ toast('⚔️ Battle angefragt. Der andere Host entscheidet.'); pollRoom(); }
+        }catch(e){ if(sameRoomId(state.room?.id,battleRoomId)) toast(e.message); }
+        finally{ if(!state.room || sameRoomId(state.room.id,battleRoomId)){ state.battleBusy = false; setBusy(challenge,false); } }
       };
       const refresh = $('#battleRefreshBtn',els.battleBody);
       if(refresh) refresh.onclick = async () => {
@@ -4901,14 +4965,15 @@
              <button id="battleDeclineBtn" class="secondary compact" type="button">Ablehnen</button>
            </div>` : '<p class="empty">Der Host entscheidet über die Battle-Anfrage.</p>'}`;
       const decide = async accept => {
-        if(state.battleBusy) return;
+        if(state.battleBusy || !state.room || !isHost()) return; // 2817
+        const battleRoomId = state.room.id;
         state.battleBusy = true;
         $$('#battleAcceptBtn,#battleDeclineBtn',els.battleBody).forEach(b=>setBusy(b,true));
         try{
-          await api('/live/battle/decide',{method:'POST',body:{room_id:state.room.id,battle_id:battle.id,accept}});
-          toast(accept ? '⚔️ Battle startet!' : 'Battle abgelehnt.'); pollRoom();
-        }catch(e){ toast(e.message); }
-        finally{ state.battleBusy = false; $$('#battleAcceptBtn,#battleDeclineBtn',els.battleBody).forEach(b=>setBusy(b,false)); }
+          await api('/live/battle/decide',{method:'POST',body:{room_id:battleRoomId,battle_id:battle.id,accept}});
+          if(sameRoomId(state.room?.id,battleRoomId)){ toast(accept ? '⚔️ Battle startet!' : 'Battle abgelehnt.'); pollRoom(); }
+        }catch(e){ if(sameRoomId(state.room?.id,battleRoomId)) toast(e.message); }
+        finally{ if(!state.room || sameRoomId(state.room.id,battleRoomId)){ state.battleBusy = false; $$('#battleAcceptBtn,#battleDeclineBtn',els.battleBody).forEach(b=>setBusy(b,false)); } }
       };
       const acc = $('#battleAcceptBtn',els.battleBody), dec = $('#battleDeclineBtn',els.battleBody);
       if(acc) acc.onclick = () => decide(true);
@@ -4931,13 +4996,14 @@
       ${battle.can_rematch && isHost() ? '<div class="battle-actions"><button id="battleRematchBtn" class="primary compact" type="button">🔁 Revanche anfragen</button></div>' : ''}`;
     const rematch = $('#battleRematchBtn',els.battleBody);
       if(rematch) rematch.onclick = async () => {
-      if(state.battleBusy) return;
+      if(state.battleBusy || !state.room || !isHost()) return; // 2817
+      const battleRoomId = state.room.id;
       state.battleBusy = true; setBusy(rematch,true);
       try{
-        const data = await api('/live/battle/rematch',{method:'POST',body:{room_id:state.room.id,battle_id:battle.id}});
-        toast(data.message || 'Revanche angefragt.'); pollRoom();
-      }catch(e){ toast(e.message); }
-      finally{ state.battleBusy = false; setBusy(rematch,false); }
+        const data = await api('/live/battle/rematch',{method:'POST',body:{room_id:battleRoomId,battle_id:battle.id}});
+        if(sameRoomId(state.room?.id,battleRoomId)){ toast(data.message || 'Revanche angefragt.'); pollRoom(); }
+      }catch(e){ if(sameRoomId(state.room?.id,battleRoomId)) toast(e.message); }
+      finally{ if(!state.room || sameRoomId(state.room.id,battleRoomId)){ state.battleBusy = false; setBusy(rematch,false); } }
     };
   }
   function sendHearts(){
@@ -5212,6 +5278,10 @@
     document.addEventListener('pointerdown',()=>{
       if(state.room) stopYoutubeInShell();
     },true);
+    // 2820: Auch Tastatur/Mausrad im laufenden Live ist Zuschauen
+    // (kein pointerdown/Fokuswechsel) – YouTube stoppt, Lobby nicht.
+    document.addEventListener('keydown',()=>{ if(state.room) stopYoutubeInShell(); },true);
+    document.addEventListener('wheel',()=>{ if(state.room) stopYoutubeInShell(); },{capture:true,passive:true});
     document.addEventListener('keydown',e => {
       if(e.key !== 'Escape') return;
       if(!els.toolsMenu.hidden){ setTools(false); els.toolsBtn.focus(); return; }
@@ -5281,7 +5351,7 @@
           : err.message);
         if(sameRoomId(state.room?.id,roomId) && !els.chatInput.value){ els.chatInput.value = text; syncSendBtn(); }
       }
-      finally{ state.chatSending = false; setBusy(sendBtn,false); syncSendBtn(); }
+      finally{ if(!state.room || sameRoomId(state.room.id,roomId)){ state.chatSending = false; setBusy(sendBtn,false); syncSendBtn(); } } // 2818
     };
     const titleCount = $('#liveTitleCount');
     const syncTitleCount = () => { if(titleCount) titleCount.textContent = els.title.value.length + '/80'; };

@@ -946,6 +946,9 @@
     }
     function buildPicker(el) {
       if (!el) return null;
+      // 2819: Erneutes Bauen ins selbe Element ersetzt den alten
+      // Picker, sonst blieben tote Knoepfe in refresh/scroll.
+      pickers = pickers.filter(function (p) { return p.el !== el; });
       el.innerHTML = '';
       var wrap = document.createElement('div'); wrap.className = 'ff-picker';
       var row = document.createElement('div'); row.className = 'ff-row';
@@ -978,7 +981,7 @@
       });
       wrap.append(row);
       el.appendChild(wrap);
-      var picker = { buttons: buttons, row: row };
+      var picker = { buttons: buttons, row: row, el: el };
       pickers.push(picker); refreshPickers();
       // 2715: Gespeicherter Filter kann weit rechts stehen – aktives
       // Symbol gleich in Sicht scrollen (nur die Leiste, nicht Seite).
@@ -1162,14 +1165,16 @@
       pickers.forEach(function (p) {
         var btn = null;
         p.buttons.forEach(function (b) { if (b.dataset.faceFilter === filterId) btn = b; });
-        if (btn && p.row && p.row.scrollWidth > p.row.clientWidth)
+        if (btn && p.row && p.row.clientWidth > 0 && p.row.scrollWidth > p.row.clientWidth) // 2819 versteckte Leiste nicht scrollen
           p.row.scrollTo({ left: Math.max(0, btn.offsetLeft - p.row.clientWidth / 2 + btn.offsetWidth / 2),
             behavior: (typeof matchMedia === 'function' &&
               matchMedia('(prefers-reduced-motion: reduce)').matches) ? 'auto' : 'smooth' });
       });
     }
     function setFilter(id) {
-      filterId = byId(id).id;
+      var nextId = byId(id).id;
+      if (nextId === filterId) { refreshPickers(); scrollActiveIntoView(); return; } // 2819 gleicher Filter = kein Toast/Neustart
+      filterId = nextId;
       save('flivantoFaceFilter', filterId);
       if (filterId !== 'none') {
         var v = videoEl();
