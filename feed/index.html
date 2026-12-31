@@ -58,6 +58,70 @@ img,video,canvas{max-width:100%}
 .grid{grid-template-columns:repeat(3,minmax(0,1fr))}
 footer{max-width:100%}
 @media(max-width:640px){.rail{right:8px}.meta{left:10px;right:76px}}
+
+/* Snapshot 25 (KI3): UI-Politur Feed – kleine Symbole, Rail/Meta ohne
+   Ueberlappung, Sheet scrollt, Toast bricht um. Nur Style. */
+:root{color-scheme:dark}
+*{-webkit-tap-highlight-color:transparent}
+button{touch-action:manipulation}
+button:active{opacity:.82}
+:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+/* Kopf: Logo + Tabs + Suche passen auch auf 360px nebeneinander */
+header{gap:6px;padding:calc(8px + env(safe-area-inset-top)) 10px 16px}
+.logo{font-size:19px;flex:0 0 auto}
+nav.tabs{gap:14px;min-width:0}
+nav.tabs button{font-size:14.5px;padding:7px 1px;white-space:nowrap}
+.icon{width:37px;height:37px;font-size:17px;flex:0 0 auto;display:grid;place-items:center}
+/* Meta: Text laeuft nicht in Rail oder Kopf, lange Texte gekappt */
+.meta{left:12px;right:72px;bottom:86px}
+.badge{font-size:11px;padding:3px 8px}
+.meta h2{font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.meta p{font-size:14px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.meta p.tags{-webkit-line-clamp:1;white-space:nowrap;text-overflow:ellipsis}
+/* Rail: kleiner + enger, damit alle 6 Aktionen ohne Kopf-Kollision passen */
+.rail{right:8px;bottom:88px;gap:11px}
+.rail button{gap:1px;font-size:10.5px;line-height:1.2}
+.rail .r{width:44px;height:44px;font-size:20px}
+.avatar{width:44px;height:44px;font-size:20px}
+.avatar:after{width:18px;height:18px;font-size:13px;bottom:-8px}
+.mute{left:10px;top:calc(58px + env(safe-area-inset-top))}
+.heart{font-size:72px}
+.progress{bottom:74px}
+/* Fussnavigation: 6 gleiche Spalten, Beschriftung nie abgeschnitten */
+footer{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));align-items:end;
+ padding:10px 4px calc(7px + env(safe-area-inset-bottom))}
+footer button{min-width:0;gap:1px;font-size:10px;line-height:1.25;white-space:nowrap;overflow:hidden}
+footer .fi{font-size:20px;line-height:1.2}
+.plus{width:46px;height:34px;font-size:24px;border-radius:11px}
+.livebadge{top:-11px;font-size:9px;padding:1.5px 6px}
+/* Entdecken / Suche */
+#discover{padding:calc(66px + env(safe-area-inset-top)) 12px 86px}
+.search{align-items:center;padding:4px 14px;min-height:48px}
+.search input{min-width:0;min-height:40px}
+.search input::placeholder{color:#9aa3c7}
+.searchtabs{flex-wrap:wrap}
+.searchtabs button,.chips button{min-height:38px;font-size:13.5px}
+.chips{scrollbar-width:none}
+.chips button{flex:0 0 auto}
+.grid figcaption{right:6px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+/* Sheet (Kommentare/Teilen/Erstellen): scrollt, Composer erreichbar */
+.sheet{max-height:72dvh;overflow-y:auto;overscroll-behavior:contain;
+ padding:14px 16px calc(14px + env(safe-area-inset-bottom))}
+.sheet .x{width:38px;height:38px;border-radius:50%;background:#141a38;font-size:16px}
+.sheet h3{font-size:17px;padding-right:44px}
+.cmt{line-height:1.4;overflow-wrap:anywhere}
+.composer input{min-width:0;min-height:48px;font-size:16px}
+.composer button{min-height:48px;flex:0 0 auto}
+.sheet .biglive,.sheet .opt{min-height:52px;font-size:16px}
+.sheet .row button{min-height:48px}
+/* Toast: lange Meldungen brechen um statt aus dem Bild zu laufen */
+#toast{max-width:min(92%,420px);white-space:normal;text-align:center;line-height:1.35;bottom:100px}
+.empty{padding:80px 24px}
+.empty .big{font-size:52px}
+.cta{min-height:50px}
+@media(max-width:380px){.logo{font-size:17px}nav.tabs{gap:10px}
+ nav.tabs button{font-size:13.5px}.meta{right:66px}}
+@media (prefers-reduced-motion:reduce){.disc{animation:none}.sheet,#toast{transition:none}}
 </style></head><body><div id="app">
 <header><div class="logo">🔥<b>Flivanto</b></div>
 <nav class="tabs" aria-label="Feed">
