@@ -12,8 +12,8 @@ h1 .grad{background:linear-gradient(90deg,#ff2e88,#7b2bff,#22c8ff);-webkit-backg
 .card{display:block;width:100%;text-align:left;border:1px solid #ffffff2a;border-radius:22px;padding:18px;margin:0 0 14px;color:#fff;cursor:pointer;font-family:inherit;position:relative;overflow:hidden}
 .card:active{transform:scale(.985)}
 .card .ico{font-size:30px;width:56px;height:56px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:#ffffff1c;margin-bottom:10px}
-.card h2{margin:0 0 4px;font-size:24px}
-.card p{margin:0 0 14px;color:#d8d2ff;font-size:14.5px;line-height:1.4}
+.card .h{display:block;margin:0 0 4px;font-size:24px;font-weight:800}
+.card .p{display:block;margin:0 0 14px;color:#d8d2ff;font-size:14.5px;line-height:1.4}
 .card .btn{display:inline-block;padding:11px 18px;border-radius:999px;font-weight:800;font-size:15px;background:linear-gradient(90deg,#ff2e88,#7b2bff,#2255ff);color:#fff}
 .live{background:linear-gradient(120deg,#2b0640,#12082e 60%);box-shadow:0 0 24px #ff2e8844}
 .live .badge{position:absolute;top:14px;right:14px;background:#ff0033;padding:5px 12px;border-radius:999px;font-weight:900;font-size:13px}
@@ -28,27 +28,27 @@ h1 .grad{background:linear-gradient(90deg,#ff2e88,#7b2bff,#22c8ff);-webkit-backg
 <p class="hello">Schön, dass du da bist 👋</p>
 <h1>Was möchtest du <span class="grad">heute</span> erleben?</h1>
 <p class="sub">Live, YouTube, Chats und neue Menschen – alles an einem Ort.</p>
-<button class="card live" id="cLive"><span class="badge">● LIVE</span>
- <span class="ico">🎥</span><h2>Live gehen</h2>
- <p>Sei jetzt live und teile deinen Moment mit der Community.</p>
+<button type="button" class="card live" id="cLive"><span class="badge">● LIVE</span>
+ <span class="ico">🎥</span><span class="h">Live gehen</span>
+ <span class="p">Sei jetzt live und teile deinen Moment mit der Community.</span>
  <span class="btn">Jetzt live gehen →</span></button>
-<button class="card yt" id="cYt">
+<button type="button" class="card yt" id="cYt">
  <span class="ico"><svg class="ytmark" viewBox="0 0 28 20" aria-hidden="true"><rect width="28" height="20" rx="5" fill="#f00"/><path d="M11 5.5v9l8-4.5z" fill="#fff"/></svg></span>
- <h2>YouTube ansehen</h2>
- <p>Videos, Clips &amp; Kanäle entdecken – direkt in Flivanto.</p>
+ <span class="h">YouTube ansehen</span>
+ <span class="p">Videos, Clips &amp; Kanäle entdecken – direkt in Flivanto.</span>
  <span class="btn">▶ Auf YouTube ansehen ›</span></button>
-<button class="card chat" id="cChat">
- <span class="ico">💬</span><h2>Chaträume</h2>
- <p>Sprich mit anderen in Räumen – offen und in Echtzeit.</p>
+<button type="button" class="card chat" id="cChat">
+ <span class="ico">💬</span><span class="h">Chaträume</span>
+ <span class="p">Sprich mit anderen in Räumen – offen und in Echtzeit.</span>
  <span class="btn">Räume entdecken →</span></button>
-<button class="card dating" id="cDating">
- <span class="ico">👥</span><h2>Freunde und Dating</h2>
- <p>Neue Leute kennenlernen – für Freundschaft oder mehr.</p>
+<button type="button" class="card dating" id="cDating">
+ <span class="ico">👥</span><span class="h">Freunde und Dating</span>
+ <span class="p">Neue Leute kennenlernen – für Freundschaft oder mehr.</span>
  <span class="btn">Entdecken →</span></button>
 <script>
-function go(msg,path){if(parent!==window)parent.postMessage(msg,'*');else location.href=path}
+function go(msg,path){if(parent!==window)parent.postMessage(msg,location.origin);else location.href=path}
 document.getElementById('cLive').onclick=()=>go('flivanto:open-live','../live/index.html');
 document.getElementById('cYt').onclick=()=>go('flivanto:open-youtube','../create/index.html#youtube');
 document.getElementById('cChat').onclick=()=>go('flivanto:open-chat','../chat/index.html');
-document.getElementById('cDating').onclick=()=>{if(parent!==window)parent.postMessage({type:'flivanto:open-profile',view:'dating'},'*');else location.href='../profile/index.html?view=dating'};
+document.getElementById('cDating').onclick=()=>{if(parent!==window)parent.postMessage({type:'flivanto:open-profile',view:'dating'},location.origin);else location.href='../profile/index.html?view=dating'};
 </script></body></html>
