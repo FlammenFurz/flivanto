@@ -751,3 +751,7 @@ body.rear-camera .video-tile.local .tile-bg{transform:scale(1.18)}
 .lobby-face-filters .ff-sliders,.lobby-face-filters .ff-manual{display:none!important}
 .tool-item:disabled{opacity:.45;cursor:not-allowed}
 #roomView:fullscreen .live-chat-overlay,#roomView:-webkit-full-screen .live-chat-overlay{z-index:12}
+
+/* Snapshot 50 (KI2): deaktivierte Gast-Annahme (19/19 Plätze belegt)
+   sichtbar grau statt scheinbar tippbar; Ablehnen bleibt aktiv. */
+.mini:disabled{opacity:.45;cursor:not-allowed}

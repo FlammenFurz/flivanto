@@ -42,7 +42,7 @@
     roomGen:0, mediaGen:0, followBusy:false, guestBusy:false, decideBusy:new Set(), flipBusy:false,
     screenBusy:false, shareBusy:false, battleBusy:false, giftPending:{}, likeSince:0, leavePromise:null,
     playersSig:'', rankingSig:'', signalChain:Promise.resolve(), tapInFlight:0, mediaToggleAt:0,
-    currentLive:null, startArmAt:0, guestRequestedAt:0, guestStatusSeen:'', guestWaitCancelledFor:null,
+    currentLive:null, startArmAt:0, guestRequestedAt:0, guestStatusSeen:'', guestWaitCancelledFor:null, guestWaitTimedOutFor:null,
     removeArm:{id:0,at:0}, removeArmTimer:null, chatPending:null, likesShown:0, pollFails:0, hostHeartHint:false, reconnectBusy:false,
     mediaAutoRetryAt:0, hintTimer:null, faceSendWarned:false, giftArm:{name:'',at:0}, giftArmTimer:null,
     // Interaktive Geschenke (Snapshot 44): Der Server erzeugt den
@@ -910,7 +910,8 @@
     state.battleRooms = []; state.battleRoomsAt = 0; state.gameSig = ''; state.catalogSig = '';
     state.selectedFrom = null; els.giftMessage.textContent = ''; state.giftArm = {name:'',at:0}; clearTimeout(state.giftArmTimer);
     state.likesShown = 0; state.pollFails = 0; state.hostHeartHint = false;
-    state.guestRequestedAt = 0; state.guestStatusSeen = ''; state.guestWaitCancelledFor = null;
+    state.guestRequestedAt = 0; state.guestStatusSeen = ''; state.guestWaitCancelledFor = null; state.guestWaitTimedOutFor = null;
+    state.me = null; // Rolle aus dem alten Raum darf hier nichts ausloesen
     state.removeArm = {id:0,at:0}; showReconnect(false);
     state.interactive = {ready:false,enterAt:Date.now(),seenPoll:0,seenQuestions:new Set(),
       answeredSeen:new Set(),seenEffects:new Set(),wheelAnimated:new Set(),myVotes:{},
@@ -926,7 +927,14 @@
     if(els.stageHint){ els.stageHint.hidden = false;
       clearTimeout(state.hintTimer);
       state.hintTimer = setTimeout(()=>{ if(els.stageHint) els.stageHint.hidden = true; },4500); }
-    updateRoom(room); startPolling(); pollRoom();
+    updateRoom(room);
+    // Snapshot 50 (KI2): Als Zuschauer nur anschauen = Kamera/Mikro aus.
+    // Eine noch laufende Lobby-Vorschau darf nicht weiterlaufen (sie
+    // wuerde zwar nicht gesendet, aber Kamera/Mikro blieben an).
+    // Host/Gast behalten ihre Medien; Gast-Kamera startet erst nach
+    // Freigabe ueber becomeGuest/maybeBecomeGuest.
+    if(state.me?.role === 'viewer' && (state.localStream || state.screenStream)) stopMedia();
+    startPolling(); pollRoom();
     history.replaceState(null,'','#live/' + encodeURIComponent(room.id));
   }
   async function leaveRoom(end = false, force = false){
@@ -1110,11 +1118,17 @@
       if(guestStatus === 'pending' && !isHost() && state.me?.role !== 'guest'
          && state.guestWaitCancelledFor !== room.id){
         if(!state.guestRequested){ state.guestRequested = true; state.guestRequestedAt = Date.now(); }
-      }else if(guestStatus === 'declined' && state.guestRequested){
-        state.guestRequested = false; state.guestRequestedAt = 0;
+      }else if(guestStatus === 'declined' && (state.guestRequested || state.guestWaitTimedOutFor === room.id)){
+        state.guestRequested = false; state.guestRequestedAt = 0; state.guestWaitTimedOutFor = null;
         toast('Der Host hat deine Gast-Anfrage abgelehnt. Du kannst erneut anfragen.');
       }else if(guestStatus === 'approved' && state.guestRequested){
         state.guestCheckAt = 0; setTimeout(()=>maybeBecomeGuest(),0);
+      }else if(guestStatus === 'approved' && state.guestWaitTimedOutFor === room.id
+               && !isHost() && state.me?.role === 'viewer'){
+        // Freigabe kam erst nach dem Warte-Timeout: Kamera NICHT
+        // unerwartet starten, aber ehrlich melden statt still verfallen.
+        state.guestWaitTimedOutFor = null;
+        toast('Der Host hat dich als Gast angenommen. Tippe auf „Gast werden“, dann starten Kamera und Mikrofon.');
       }
     }
     els.endBtn.hidden = !isHost();
@@ -1247,7 +1261,7 @@
       list.map(p=>[p.user_id,p.role,p.publishing,p.gift_coins,nameOf(p)]),
       viewerList.map(p=>[p.user_id,p.gift_coins,nameOf(p),!!p.is_me]),
       [...state.decideBusy],state.removeArm.id,
-      (state.room?.guest_requests || []).map(r=>[r.user_id,nameOf(r)])]);
+      (state.room?.guest_requests || []).map(r=>[r.user_id,nameOf(r)]),guestSlotsUsed() >= MAX_PEOPLE - 1]);
     if(sig === state.playersSig && els.playerList.innerHTML) return;
     state.playersSig = sig;
     els.playerCount.textContent = `${list.length}/20`;
@@ -1271,9 +1285,10 @@
       : '<p class="empty">Gerade keine Zuschauer.</p>';
 
     const reqs = isHost() ? (state.room.guest_requests || []) : [];
+    const approveFull = guestSlotsUsed() >= MAX_PEOPLE - 1;
     els.guestRequests.innerHTML = (isHost() && !reqs.length ? '<p class="empty">Keine Gast-Anfragen. ' + Math.max(0,19 - list.filter(x=>x.role === 'guest').length) + ' von 19 Gästeplätzen frei. Zuschauer tippen auf „Gast werden“.</p>' : '') + reqs.map(r=>`
       <div class="request"><span><strong>${esc(nameOf(r))}</strong> möchte Gast werden</span>
-      <button class="mini" data-approve="${r.user_id}" ${state.decideBusy.has(r.user_id) ? 'disabled aria-busy="true"' : ''}>Annehmen</button>
+      <button class="mini" data-approve="${r.user_id}" ${state.decideBusy.has(r.user_id) ? 'disabled aria-busy="true"' : approveFull ? 'disabled title="Alle 19 Gästeplätze belegt"' : ''}>${approveFull ? 'Plätze voll' : 'Annehmen'}</button>
       <button class="mini" data-decline="${r.user_id}" ${state.decideBusy.has(r.user_id) ? 'disabled aria-busy="true"' : ''}>Ablehnen</button></div>`).join('');
     $$('[data-approve]',els.guestRequests).forEach(b=>b.onclick=()=>decideGuest(Number(b.dataset.approve),true,'approve'));
     $$('[data-decline]',els.guestRequests).forEach(b=>b.onclick=()=>decideGuest(Number(b.dataset.decline),false,'decline'));
@@ -1283,7 +1298,7 @@
     els.guestReqBar.hidden = !isHost() || !reqsAll.length;
     els.guestReqBar.innerHTML = reqsAll.slice(0, 2).map(r => `
       <div class="request"><span><strong>${esc(nameOf(r))}</strong> möchte Gast werden</span>
-      <button class="mini" data-approve-bar="${r.user_id}" ${state.decideBusy.has(r.user_id) ? 'disabled aria-busy="true"' : ''}>Annehmen</button>
+      <button class="mini" data-approve-bar="${r.user_id}" ${state.decideBusy.has(r.user_id) ? 'disabled aria-busy="true"' : approveFull ? 'disabled title="Alle 19 Gästeplätze belegt"' : ''}>${approveFull ? 'Plätze voll' : 'Annehmen'}</button>
       <button class="mini" data-decline-bar="${r.user_id}" ${state.decideBusy.has(r.user_id) ? 'disabled aria-busy="true"' : ''}>Ablehnen</button></div>`).join('')
       + (reqsAll.length > 2 ? `<p class="guest-req-more">+${reqsAll.length - 2} weitere im Gäste-Bereich</p>` : '');
     $$('[data-approve-bar]', els.guestReqBar).forEach(b => b.onclick = () => decideGuest(Number(b.dataset.approveBar), true, 'approve'));
@@ -1512,7 +1527,7 @@
     if(guestSlotsUsed() >= MAX_PEOPLE - 1){
       toast('Alle 19 Gästeplätze sind belegt.'); return;
     }
-    state.guestWaitCancelledFor = null;
+    state.guestWaitCancelledFor = null; state.guestWaitTimedOutFor = null;
     const roomId = state.room.id;
     state.guestBusy = true;
     setBusy(els.guestBtn,true); setBusy(els.guestRequestBtn,true);
@@ -1557,6 +1572,7 @@
     if(!state.guestRequested || isPublisher() || state.guestBusy) return;
     if(state.guestRequestedAt && Date.now() - state.guestRequestedAt > 120000){
       state.guestRequested = false; state.guestRequestedAt = 0;
+      state.guestWaitTimedOutFor = state.room.id; // spaete Freigabe melden (updateRoom)
       if(state.room) updateRoom(state.room);
       toast('Noch keine Freigabe vom Host. Du kannst erneut auf „Gast werden“ tippen.');
       return;
@@ -3101,7 +3117,13 @@
     }
     addEventListener('hashchange',applyHash);
   $$('.tab').forEach(tab=>tab.onclick=()=>{
-      $$('.tab').forEach(t=>t.classList.toggle('is-active',t===tab));
+      // Snapshot 50 (KI2): Geschenke/Spiele/Battle nur im Live. In der
+      // Lobby ehrlich auf dem Live-Tab bleiben statt einen Bereich als
+      // aktiv zu zeigen, der gar nicht offen ist (goFeature meldet es).
+      const onlyInLive = ['games','battle','gifts'].includes(tab.dataset.view);
+      const active = onlyInLive && !state.room
+        ? $$('.tab').find(t=>t.dataset.view === 'live') : tab;
+      $$('.tab').forEach(t=>t.classList.toggle('is-active',t===active));
       if(tab.dataset.view === 'games') goFeature('games');
       if(tab.dataset.view === 'battle') goFeature('battle');
       if(tab.dataset.view === 'gifts') goFeature('gifts');
