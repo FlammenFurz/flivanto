@@ -10,6 +10,7 @@
   <button class="tool" data-tool="subs"><span>💬</span>Untertitel</button>
   <button class="tool" data-tool="crop"><span>▭</span>Ausschnitt</button>
  </div>
+ <button class="liveBig" id="liveBigBtn">🔴 LIVE starten</button>
  <button class="primary" id="newVideoBtn">＋ Neues Video</button>
  <button class="ghost" id="uploadBtn">⬆ Video oder Foto hochladen</button>
  <input type="file" id="fileInput" accept="video/*,image/*" hidden>
@@ -22,6 +23,8 @@
  </div>
  <h2>Filter</h2><div class="filters" id="filterBar"></div>
  <h2>Effekte</h2><div class="filters" id="effectBar"></div>
+ <h2>Gesichtsfilter</h2><div id="faceFilterPickerHub"></div>
+ <p class="hint">Eigene Flivanto-Filter. Sie wirken in der Kamera und werden in Aufnahme und Foto eingebaut – nur auf diesem Gerät.</p>
  <button class="ghost" id="draftsBtn2">▦ Entwürfe ansehen</button>
  <p class="hint">Nur eigene Vorlagen. Ein Bild oder eine Karte gibt es nur, wenn die Funktion wirklich arbeitet.</p>
 </section>
@@ -37,6 +40,7 @@
    <button id="timerBtn" title="Timer">⏱</button>
    <button id="speedBtn" title="Geschwindigkeit">1×</button>
    <button id="soundBtn" title="Sound hinzufügen">🎵</button>
+   <button id="faceBtn" title="Gesichtsfilter" aria-expanded="false">🎭</button>
   </div>
  </div>
  <div class="chips" id="durationChips">
@@ -45,6 +49,7 @@
   <button class="chip" data-dur="photo">Foto</button><button class="chip" data-dur="text">Text</button>
  </div>
  <div class="filters" id="filterBarCam"></div><div class="filters" id="effectBarCam"></div>
+ <div id="faceFilterPickerCam" hidden></div>
  <div class="recordRow">
   <button class="smallBtn" id="galleryBtn" title="Galerie">▦</button>
   <button id="recordBtn" aria-label="Aufnehmen"></button>
@@ -65,7 +70,7 @@
  <div class="filters" id="filterBarEdit"></div><label>Effekte</label><div class="filters" id="effectBarEdit"></div>
  <label>Beschreibung</label><textarea id="descInput" rows="3" maxlength="500" placeholder="Beschreibung und #Hashtags …"></textarea>
  <label>Sichtbarkeit</label><select id="visibility"><option value="public">Öffentlich</option><option value="followers">Nur Follower</option><option value="private">Privat</option></select>
- <p></p><div class="notice" id="publishNotice">Veröffentlichen braucht Video-Speicher auf dem Server. Ohne Speicher wird nichts hochgeladen – dein Entwurf bleibt sicher auf diesem Gerät.</div>
+ <p class="hint">Schnitt, Untertitel, Effekt und Sound werden mit dem Entwurf gespeichert. Der Offline-Download ist die ungeschnittene Aufnahme.</p><div class="notice" id="publishNotice">Veröffentlichen braucht Video-Speicher auf dem Server. Ohne Speicher wird nichts hochgeladen – dein Entwurf bleibt sicher auf diesem Gerät.</div>
  <button class="primary" id="publishBtn">Veröffentlichen</button>
  <div class="row"><button class="ghost" id="saveDraftBtn">Entwurf speichern</button><button class="ghost" id="downloadBtn">Offline speichern</button></div>
  <p></p><button class="ghost" id="backHubBtn">← Zurück</button>
@@ -75,4 +80,4 @@
 </main>
 <nav class="bottomNav"><button data-nav="camera">KAMERA</button><button data-nav="create" class="active">ERSTELLEN</button><button data-nav="live" class="live-nav" aria-label="Live starten">🔴 LIVE</button></nav>
 </div><div class="toast" id="toast" hidden></div>
-<script src="create.js"></script></body></html>
+<script src="face-filters.js"></script><script src="create.js"></script></body></html>
