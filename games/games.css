@@ -258,3 +258,40 @@ body{padding-top:calc(18px + env(safe-area-inset-top))}
  .pv-snake-cell{font-size:13px}
 }
 @media print{.roompanel{display:none!important}.game .fit{color:#222}}
+
+/* Snapshot 51 (KI3, 521-530): oeffentliche Raeume, Plaetze, Bots */
+.roomgrid input[type="text"]{min-height:44px;border-radius:999px;border:1px solid #ffffff33;
+ background:#12082ecc;color:#fff;font-size:15px;font-family:inherit;padding:9px 14px;max-width:100%;min-width:0}
+.roomgrid input[type="text"]:focus-visible,.hostbots select:focus-visible{outline:2px solid #22c8ff;outline-offset:2px}
+.roompanel h3{margin:12px 0 6px;font-size:16px}
+.playerlist li.botseat{background:#7b2bff2e;border:1px solid #7b2bff66}
+.playerlist li.freeseat{color:#a79fd6;border:1px dashed #ffffff33;background:transparent}
+.botbadge{background:#7b2bff;color:#fff;border-radius:999px;padding:2px 8px;font-size:11.5px;font-weight:800;white-space:nowrap}
+.hostbots{border-top:1px solid #ffffff2a;padding-top:4px;margin-top:6px}
+.hostbots select{min-height:44px;border-radius:999px;border:1px solid #ffffff33;background:#12082ecc;
+ color:#fff;font-size:14px;font-family:inherit;padding:8px 12px;max-width:100%}
+.hostbots label{display:flex;align-items:center;gap:8px;color:#e6e1ff;font-size:13.5px;font-weight:700}
+#botCount{font-weight:800;color:#9fd8ff;min-height:44px;display:flex;align-items:center}
+.chattime{color:#a79fd6;font-size:11.5px}
+#chatCount{min-height:0;margin-top:6px}
+#chatCount:empty{display:none}
+.playbtn:disabled,.detailbtn:disabled{opacity:.45;cursor:default}
+.playbtn:disabled:active,.detailbtn:disabled:active{transform:none}
+#publicRooms li{align-items:flex-start}
+#publicRooms .roombtns{margin:0}
+@media(max-width:380px){
+ #publicRooms .roombtns{width:100%}
+ #publicRooms .roombtns .playbtn,#publicRooms .roombtns .detailbtn{flex:1 1 120px}
+ .hostbots label{flex:1 1 160px}
+}
+/* Snapshot51 Engine im Raum: Stand/Rangliste/Gewinner/Aktionen */
+.gameactions{display:block}
+.gamestate{display:grid;gap:6px}
+.gamemsg{font-weight:800;margin:0}
+.gameq{margin:0;font-size:16px}
+.gamewinner{margin:0;font-weight:900}
+.gameranking,.gameclues{margin:0;padding-left:22px;display:grid;gap:3px}
+.gameboard{display:flex;flex-wrap:wrap;gap:4px;margin:0}
+.gameboard span{min-width:34px;min-height:34px;display:grid;place-items:center;background:#ffffff14;border-radius:8px;padding:2px}
+.gameboard small{font-size:9px;opacity:.7}
+@media (max-width:430px){.gameboard span{min-width:28px;min-height:28px}}

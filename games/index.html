@@ -33,7 +33,16 @@
      Ehrlich: Echte Räume mit anderen Menschen brauchen den
      Server (Endpoints im Bericht); ohne Server-Antwort zeigt
      die Seite das offen und bietet nur den lokalen KI-Test
-     auf diesem Gerät an – keine Fake-Menschen. -->
+     auf diesem Gerät an – keine Fake-Menschen.
+     Snapshot 51 (KI3, 521-530): öffentliche Räume-Liste +
+     Beitritt per Raum, Sichtbarkeit/Titel/Spielerzahl beim
+     Erstellen, Code exakt wie Server (6 Zeichen, Link-Paste),
+     ehrliche Fehler je Server-Code, Warteraum mit freien
+     Plätzen + Host-Bot-Steuerung, Zuschauer-Wechsel, Chat
+     mit Cursor (auch über 100 Nachrichten), Bots immer
+     Bot Tim/Bot Lisa … (KI), Bot-Platz-Übernahme mit
+     ehrlichem Ergebnis, letzter Raum wieder öffenbar,
+     Poll-Fehler als veralteter Stand markiert. -->
 <main>
  <button type="button" class="back" id="backHome">← Home</button>
  <p class="hello">🎮 Spiele-Raum</p>
@@ -43,10 +52,22 @@
  <noscript><p class="hint">⚠️ Bitte JavaScript aktivieren – sonst gehen Spiele-Raum, Suche und Regeln hier nicht.</p></noscript>
  <section class="roompanel" id="roomPanel" aria-label="Spiele-Raum ohne Live">
   <h2>🎮 Raum ohne Live</h2>
-  <p class="roomhint">Spiel wählen, Raum erstellen und den Code teilen – oder mit Code beitreten. Zuschauer-Modus: zusehen und chatten, nicht mitspielen. Echte Räume laufen über den Server; antwortet der Server noch nicht, sagt die Seite das ehrlich und du kannst unten lokal gegen die KI testen.</p>
+  <p class="roomhint">Spiel wählen, Raum erstellen und den Code teilen – oder einem öffentlichen Raum / per Code beitreten. Zuschauer-Modus: zusehen und chatten, nicht mitspielen. Echte Räume laufen über den Server und brauchen eine Anmeldung; geht etwas nicht, steht der echte Grund hier. Unten geht auch ein lokaler KI-Test nur auf diesem Gerät.</p>
   <div class="roomgrid">
    <label>Spiel
     <select id="roomGame" aria-label="Spiel für den Raum"></select>
+   </label>
+   <label>Sichtbarkeit
+    <select id="roomVisibility" aria-label="Sichtbarkeit des Raums">
+     <option value="code" selected>Nur mit Code (privat)</option>
+     <option value="public">Öffentlich (in der Liste unten)</option>
+    </select>
+   </label>
+   <label>Raum-Titel (optional)
+    <input id="roomTitle" type="text" maxlength="80" placeholder="z. B. Runde am Abend" aria-label="Raum-Titel, optional, höchstens 80 Zeichen" autocomplete="off">
+   </label>
+   <label>Spielerplätze
+    <select id="roomMax" aria-label="Spielerplätze im Raum"></select>
    </label>
    <label>KI-Mitspieler als Füller
     <select id="roomAi" aria-label="KI-Mitspieler als Füller">
@@ -65,29 +86,57 @@
   <div class="roombtns">
    <button type="button" class="playbtn" id="roomCreate">Raum erstellen</button>
    <span class="roomjoin">
-    <input id="roomCode" type="text" placeholder="Raum-Code" aria-label="Raum-Code zum Beitreten" autocomplete="off" autocapitalize="characters" maxlength="12" enterkeyhint="go">
-    <button type="button" class="detailbtn" id="roomJoin">Beitreten</button>
+    <input id="roomCode" type="text" placeholder="Raum-Code (6 Zeichen)" aria-label="Raum-Code zum Beitreten, 6 Zeichen, Einladungs-Link geht auch" autocomplete="off" autocapitalize="characters" maxlength="200" enterkeyhint="go">
+    <button type="button" class="detailbtn" id="roomJoin">Per Code beitreten</button>
    </span>
   </div>
   <p class="roommsg" id="roomMsg" role="status" aria-live="polite"></p>
+  <div class="roombtns">
+   <button type="button" class="detailbtn" id="roomReopen" hidden>↩ Letzten Raum wieder öffnen</button>
+   <button type="button" class="detailbtn" id="publicRoomsRefresh">↻ Öffentliche Räume laden</button>
+  </div>
+  <h3>🌍 Öffentliche Räume</h3>
+  <p class="roomhint" id="publicRoomsHint">Noch nicht geladen – tippe auf „Öffentliche Räume laden“. Nur echte Räume vom Server, keine Beispiel-Räume.</p>
+  <ul class="playerlist" id="publicRooms" aria-label="Öffentliche Spiele-Räume"></ul>
   <div class="waiting" id="waitingRoom" hidden>
    <h3 id="waitingTitle">Warteraum</h3>
    <p class="roomcode">Code: <strong id="waitingCode"></strong>
     <button type="button" class="detailbtn" id="roomShare">🔗 Einladungs-Link teilen</button></p>
    <p class="roomhint" id="waitingHint"></p>
-   <ul class="playerlist" id="playerList" aria-label="Spieler im Raum"></ul>
+   <p class="roommsg" id="roomStale" role="status" aria-live="polite"></p>
+   <ul class="playerlist" id="playerList" aria-label="Spielerplätze im Raum"></ul>
+   <h4>👁 Zuschauer</h4>
+   <ul class="playerlist" id="spectatorList" aria-label="Zuschauer im Raum"></ul>
+   <div class="hostbots" id="hostBots" hidden>
+    <h4>🤖 KI-Mitspieler (nur Host, nur im Warteraum)</h4>
+    <p class="roomhint">Bots füllen Plätze und heißen immer Bot Tim, Bot Lisa … mit (KI) dahinter – keine Fake-Menschen. Stärke Standard normal wie ein normaler Spieler.</p>
+    <div class="roombtns">
+     <button type="button" class="detailbtn" id="botMinus" aria-label="Einen Bot weniger">− Bot</button>
+     <span id="botCount" role="status"></span>
+     <button type="button" class="detailbtn" id="botPlus" aria-label="Einen Bot mehr">+ Bot</button>
+     <label>Stärke
+      <select id="hostAiStrength" aria-label="KI-Stärke im Raum">
+       <option value="leicht">Leicht</option>
+       <option value="normal" selected>Normal (Standard)</option>
+      </select>
+     </label>
+    </div>
+   </div>
    <div class="roombtns">
-    <button type="button" class="detailbtn" id="roomReady">✓ Bereit</button>
     <button type="button" class="playbtn" id="roomStart">Spiel starten</button>
+    <button type="button" class="detailbtn" id="roomRoleSwitch" hidden></button>
+    <button type="button" class="detailbtn" id="roomEnd" hidden>Raum beenden (Host)</button>
     <button type="button" class="detailbtn" id="roomLeave">Raum verlassen</button>
    </div>
    <div class="gameactions" id="gameActions" aria-label="Spiel-Aktionen"></div>
    <h4>💬 Spiel-Chat</h4>
+   <p class="roomhint" id="chatHint">Spieler und Zuschauer können schreiben. Bots schreiben hier nicht als Menschen mit.</p>
    <div class="chatlog" id="chatLog" aria-live="polite" aria-label="Spiel-Chat Verlauf"></div>
    <div class="chatrow">
     <input id="chatInput" type="text" placeholder="Nachricht schreiben …" aria-label="Chat-Nachricht" maxlength="500" enterkeyhint="send">
     <button type="button" class="playbtn" id="chatSend">Senden</button>
    </div>
+   <p class="roomhint" id="chatCount" role="status"></p>
   </div>
   <details class="localtest">
    <summary>🤖 Lokal gegen KI testen (nur dieses Gerät)</summary>

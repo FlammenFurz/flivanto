@@ -1,3 +1,5 @@
+// Snapshot 51 (KI3): Spiele-Raeume ohne Stream, Aufgaben 521-530
+// (oeffentliche Raeume, Code, Warteraum, Zuschauer, Chat, Bots).
 // Snapshot 50 (KI3): Spiele-Raum, Aufgaben 421-430 (auf 49 aufgebaut).
 // 421 alle 57 per Skript getestet (Test-Haken unten), 422 aktive
 // Filter mit Namen + Fokus nach Favorit-Entfernen, 423 Regeln aller
@@ -965,30 +967,50 @@
     });
   }
 
-  // ---- Raum ohne Live (Snapshot 50 Zusatz) ----
-  // Erstellen/Beitreten per Code, Warteraum, Zuschauer-Modus,
-  // Spiel-Chat, KI-Füller mit Bot-Namen (z. B. „Bot Tim“, klar
-  // als Bot erkennbar), KI-Stärke Standard normal, Platz eines
-  // Bots übernehmbar (Punkte/Zustand bleiben). Ehrlich: Echte
-  // Räume mit anderen Menschen laufen über den Server
-  // (/api/game-rooms, Snapshot 50 Backend).
-  // Antwortet der Server nicht, wird das offen gezeigt und
-  // nichts vorgetäuscht; lokal geht nur der KI-Test unten.
+  // ---- Raum ohne Stream (Snapshot 50 Zusatz, Snapshot 51 KI3 521-530) ----
+  // 521 oeffentliche Raeume + Beitritt per Raum, 522 Erstellen mit
+  // Sichtbarkeit/Titel/Spielerzahl, 523 Code exakt wie Server,
+  // 524 Warteraum mit freien Plaetzen + Host-Bot-Steuerung,
+  // 525 Zuschauer (chatten ja, spielen nein, Wechsel), 526 Chat
+  // mit Cursor, 527 Bots immer Bot Tim/Bot Lisa ... (KI),
+  // 528 Spieler ersetzt Bot mit ehrlichem Ergebnis, 529 letzter
+  // Raum wieder oeffenbar + veralteter Stand markiert,
+  // 530 Doppel-Tipp-Schutz/A11y. Snapshot 51 Integration: Engine
+  // angebunden – room.state (actions/ranking/winner/your_turn)
+  // wird gerendert, Zuege gehen per POST /:id/action, Bot-Platz
+  // exakt per POST /:id/takeover {seat}; replace_ai nur bei
+  // ausdruecklicher Uebernahme true, sonst false.
   var BOT_NAMES = ['Bot Tim', 'Bot Lisa', 'Bot Max', 'Bot Mia', 'Bot Ben',
-    'Bot Sara', 'Bot Leo', 'Bot Emma', 'Bot Finn', 'Bot Lena'];
-  var currentRoom = null, roomMeId = null, roomPoll = null;
+    'Bot Emma', 'Bot Paul', 'Bot Lena', 'Bot Finn', 'Bot Sara', 'Bot Leon',
+    'Bot Anna', 'Bot Jonas', 'Bot Marie', 'Bot Luca', 'Bot Sophie',
+    'Bot Noah', 'Bot Laura', 'Bot Elias', 'Bot Nina'];
+  var currentRoom = null, roomMeId = null, roomPoll = null, roomBusy = false;
+  var chatMsgs = [], chatAfter = 0, pollFails = 0, publicRoomsLoaded = false;
   function roomMsg(t) { $('roomMsg').textContent = t || ''; }
   function aiStrength() {
     var v = $('roomAiStrength').value;
     return ['leicht', 'normal'].indexOf(v) >= 0 ? v : 'normal'; // Standard normal, keine ueberstarke KI
   }
+  // 527: Ein Bot heisst IMMER Bot <Name> (KI), egal was der Server
+  // als display_name schickt – nie wie ein Mensch, nie 👤.
+  function botName(p) {
+    if (p && BOT_NAMES.indexOf(p.name) >= 0) return p.name;
+    var i = p && Number.isInteger(p.aiIndex) ? p.aiIndex : 0;
+    return BOT_NAMES[i] || 'Bot ' + (i + 1);
+  }
   function displayName(p) {
     if (!p) return '';
-    if (p.kind === 'ai') {
-      var n = p.name && /^Bot /.test(p.name) ? p.name : BOT_NAMES[0];
-      return '🤖 ' + n + ' (KI)';
-    }
-    return '👤 ' + (p.name || 'Spieler');
+    if (p.is_system || p.kind === 'system') return '📣 Flivanto';
+    if (p.kind === 'ai' || p.is_ai) return '🤖 ' + botName(p) + ' (KI)';
+    return '👤 ' + (p.name || p.display_name || p.username || 'Spieler');
+  }
+  // 523: Server-Codes sind genau 6 Zeichen A-Z/2-9. Einladungs-Link,
+  // Leerzeichen und Bindestriche beim Einfuegen sind okay.
+  function extractCode(raw) {
+    var s = String(raw || '').trim();
+    var m = /#raum=([A-Za-z2-9]{6})/.exec(s) || /[?&]raum=([A-Za-z2-9]{6})/.exec(s);
+    var code = (m ? m[1] : s.replace(/[\s-]/g, '')).toUpperCase();
+    return /^[A-Z2-9]{6}$/.test(code) ? code : '';
   }
   async function roomApi(path, method, body) {
     var r = await fetch('/api/game-rooms' + path, {
@@ -999,127 +1021,512 @@
     var d = {}; try { d = await r.json(); } catch (e) {}
     if (!r.ok || d.ok === false) {
       var err = new Error(d.error || ('Server-Antwort ' + r.status));
-      err.status = r.status;
+      err.status = r.status; err.code = d.code || '';
       throw err;
     }
     return d;
   }
-  function roomError(e, what) {
-    roomMsg(e && (e.status === 404 || e.status === 501)
-      ? '⚠️ Server-Räume sind noch nicht freigeschaltet (' + what + ' geht erst, wenn der Server die Raum-Funktion hat). Nichts wurde erstellt. Lokal kannst du unten gegen die KI testen.'
-      : '⚠️ ' + what + ' ging gerade nicht: ' + (e && e.message ? e.message : 'Netzwerkfehler') + ' – bitte nochmal versuchen.');
+  // 523: Ehrliche Fehler je Server-Code statt pauschal
+  // „nicht freigeschaltet“ (falscher Code ist kein Server-Ausfall).
+  function roomErrorText(e, what) {
+    if (e && e.status === 401) return '⚠️ ' + what + ' geht nur angemeldet – bitte erst auf der Startseite anmelden, dann hierher zurück.';
+    if (e && e.code === 'room_not_found') return '⚠️ Raum nicht gefunden – Code prüfen (6 Zeichen) oder der Raum ist schon beendet/gelöscht. Nichts wurde geändert.';
+    if (e && e.status === 429) return '⚠️ Zu viele Versuche in kurzer Zeit – bitte kurz warten und dann nochmal.';
+    if (e && e.status === 404 && !e.code) return '⚠️ Server-Räume sind noch nicht freigeschaltet (' + what + ' geht erst, wenn der Server die Raum-Funktion hat). Nichts wurde erstellt.';
+    return '⚠️ ' + what + ' ging gerade nicht: ' + (e && e.message ? e.message : 'Netzwerkfehler') + ' – bitte nochmal versuchen.';
+  }
+  function roomError(e, what) { roomMsg(roomErrorText(e, what)); }
+  function setRoomBusy(b) {
+    roomBusy = b;
+    ['roomCreate', 'roomJoin', 'roomStart', 'roomLeave', 'roomEnd',
+     'roomRoleSwitch', 'publicRoomsRefresh', 'roomReopen'].forEach(function (id) {
+      var el = $(id); if (el) el.setAttribute('aria-busy', b ? 'true' : 'false');
+    });
   }
   function meInRoom() {
     return currentRoom && (currentRoom.players || []).find(function (p) { return p.id === roomMeId; });
   }
-  function renderRoom() {
-    var room = currentRoom, box = $('waitingRoom');
-    if (!room) { box.hidden = true; return; }
-    box.hidden = false;
-    var g = games.find(function (x) { return x.type === room.gameType; });
-    var status = { waiting: 'Warteraum', playing: 'Spiel läuft', finished: 'Spiel beendet' }[room.status] || room.status;
-    $('waitingTitle').textContent = (g ? g.icon + ' ' + g.title : room.gameType) + ' – ' + status;
-    $('waitingCode').textContent = room.code;
-    var players = room.players || [];
-    var seated = players.filter(function (p) { return !p.spectator; });
-    var humans = seated.filter(function (p) { return p.kind !== 'ai'; }).length;
-    var bots = seated.filter(function (p) { return p.kind === 'ai'; }).length;
-    var me = meInRoom();
-    $('waitingHint').textContent =
-      seated.length + ' Spielerplätze besetzt (' + humans + ' echte Menschen' +
-      (bots ? ', ' + bots + ' Bots' : '') + ')' +
-      (g ? ' · Spiel geht mit ' + g.min + '–' + g.max + ' Spielern' : '') +
-      (room.aiFill ? ' · KI-Füller an (Stärke: ' + (room.aiStrength || 'normal') + ')' : ' · KI-Füller aus') +
-      (me && me.spectator ? ' · Du bist Zuschauer: zusehen + Chat, Bot-Platz kannst du übernehmen.' : '') +
-      (room.status === 'waiting' && g && seated.length < g.min && !room.aiFill
-        ? ' · Noch zu wenige Spieler: Code teilen oder KI-Füller einschalten.' : '');
-    var canTakeover = !me || me.spectator;
-    $('playerList').innerHTML = players.map(function (p) {
-      return '<li><span>' + esc(displayName(p)) +
-        (p.id === room.hostId ? ' 👑 Host' : '') +
-        (p.id === roomMeId ? ' (du)' : '') +
-        (p.spectator ? ' 👁 Zuschauer' : '') +
-        (p.ready ? ' ✓ bereit' : '') +
-        (typeof p.score === 'number' ? ' · ' + p.score + ' Punkte' : '') + '</span>' +
-        (p.kind === 'ai' && !p.spectator && canTakeover
-          ? '<button type="button" class="detailbtn" data-takeover="' + esc(p.id) + '">' +
-            'Platz von ' + esc(p.name && /^Bot /.test(p.name) ? p.name : BOT_NAMES[0]) +
-            ' übernehmen</button>' : '') + '</li>';
-    }).join('') || '<li>Noch keine Spieler im Raum.</li>';
-    box.querySelectorAll('[data-takeover]').forEach(function (b) {
-      b.onclick = function () { takeoverSeat(b.dataset.takeover); };
-    });
-    $('roomStart').disabled = room.status === 'playing' || room.hostId !== roomMeId;
-    $('roomStart').textContent = room.hostId === roomMeId ? 'Spiel starten' : 'Nur der Host startet';
-    $('roomReady').disabled = !me || me.spectator || room.status === 'playing';
-    $('roomReady').textContent = me && me.ready ? '✓ Bereit (tippen zum Zurücknehmen)' : '✓ Bereit';
-    var st = room.state || {};
-    $('gameActions').innerHTML =
-      (st.message ? '<p class="roomhint">' + esc(st.message) + '</p>' : '') +
-      (Array.isArray(st.actions) ? st.actions.map(function (a) {
-        return '<button type="button" class="detailbtn" data-action="' + esc(a.id) + '"' +
-          (me && me.spectator ? ' disabled' : '') + '>' + esc(a.label || a.id) + '</button>';
-      }).join('') : '');
-    box.querySelectorAll('[data-action]').forEach(function (b) {
-      b.onclick = async function () {
-        try {
-          var d = await roomApi('/' + room.id + '/messages', 'POST', { body: 'Spielzug: ' + b.dataset.action });
-          if (d.room) { currentRoom = d.room; renderRoom(); }
-        } catch (e) { roomError(e, 'Spielzug'); }
-      };
-    });
-    $('chatLog').innerHTML = (room.chat || []).map(function (m) {
-      return '<p class="chatmsg' + (m.kind === 'system' ? ' system' : '') + '"><strong>' +
-        esc(m.kind === 'system' ? 'ℹ️' : displayName(m)) + ':</strong> ' + esc(m.text) + '</p>';
-    }).join('') || '<p class="chatmsg system">Noch keine Nachrichten. Schreib die erste!</p>';
-    $('chatLog').scrollTop = $('chatLog').scrollHeight;
-  }
   function normalizeRoom(r) {
     if (!r) return null;
-    var players = (r.members || []).map(function (m, i) {
-      return { id: m.is_ai ? 'ai-' + i : m.user_id,
-        name: (m.display_name || m.username || 'Spieler').replace(/ \(Computer\)$/, ''),
-        kind: m.is_ai ? 'ai' : 'human', spectator: m.role === 'spectator',
-        ready: false, score: null };
+    var aiIdx = 0;
+    var players = (r.members || []).map(function (m) {
+      var ai = !!m.is_ai;
+      var rawBot = ai ? String(m.display_name || '').replace(/ \(Computer\)$/, '') : '';
+      return { id: ai ? 'ai-' + aiIdx : m.user_id,
+        name: ai ? (BOT_NAMES.indexOf(rawBot) >= 0 ? rawBot
+                    : (BOT_NAMES[aiIdx] || 'Bot ' + (aiIdx + 1)))
+                 : (m.display_name || m.username || 'Spieler'),
+        kind: ai ? 'ai' : 'human', aiIndex: ai ? aiIdx++ : null,
+        spectator: m.role === 'spectator', isHost: !!m.is_host,
+        seat: m.seat || null,
+        aiSlot: m.ai_slot == null ? null : m.ai_slot,
+        score: m.score == null ? null : Number(m.score) };
     });
     return { id: r.id, code: r.join_code || '', gameType: r.game_type,
+      title: r.title || '', visibility: r.visibility || 'code',
       status: r.status === 'ended' ? 'finished' : r.status,
       players: players, hostId: r.host_id, aiFill: (r.ai_fillers || 0) > 0,
-      aiStrength: r.ai_strength || 'normal', maxPlayers: r.max_players,
-      myRole: r.my_role, chat: (currentRoom && currentRoom.id === r.id && currentRoom.chat) || [],
-      state: { message: r.status === 'playing'
-        ? 'Spiel läuft im Raum. Spielzüge der 57 Spiele laufen weiter im Live, bis die Spiel-Engine an diese Räume angebunden ist – Chat und Zuschauer gehen hier schon.'
-        : '', actions: [] } };
+      aiFillers: r.ai_fillers || 0, aiStrength: r.ai_strength || 'normal',
+      maxPlayers: r.max_players || 4, myRole: r.my_role || null,
+      state: r.state || null, ranking: r.ranking || (r.state && r.state.ranking) || null,
+      winner: r.winner || (r.state && r.state.winner) || null,
+      round: r.round == null ? (r.state && r.state.round) : r.round,
+      mySeat: r.my_seat || null };
   }
-  function setRoom(d) {
+  function rememberRoom() {
+    try {
+      if (currentRoom) sessionStorage.setItem('flivanto-game-room', String(currentRoom.id));
+      else sessionStorage.removeItem('flivanto-game-room');
+    } catch (e) {}
+    updateReopenBtn();
+  }
+  function updateReopenBtn() {
+    var id = null;
+    try { id = sessionStorage.getItem('flivanto-game-room'); } catch (e) {}
+    $('roomReopen').hidden = !id || !!currentRoom;
+  }
+  function setRoom(d, keepChat) {
+    var prevId = currentRoom && currentRoom.id;
     currentRoom = normalizeRoom(d.room);
     if (currentRoom && d.room.my_user_id) roomMeId = d.room.my_user_id;
-    renderRoom();
+    if (!keepChat || !currentRoom || currentRoom.id !== prevId) { chatMsgs = []; chatAfter = 0; }
+    pollFails = 0;
+    renderRoom(); rememberRoom();
     if (roomPoll) clearInterval(roomPoll);
-    if (currentRoom) roomPoll = setInterval(pollRoom, 3000);
+    if (currentRoom && currentRoom.status !== 'finished') roomPoll = setInterval(pollRoom, 3000);
+    if (currentRoom) pollChat();
+  }
+  function clearRoom() {
+    currentRoom = null; roomMeId = null; chatMsgs = []; chatAfter = 0; pollFails = 0;
+    if (roomPoll) clearInterval(roomPoll);
+    renderRoom(); rememberRoom();
+  }
+  function renderChat() {
+    var log = $('chatLog');
+    var nearBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
+    log.innerHTML = chatMsgs.map(function (m) {
+      var t = m.created_at ? new Date(m.created_at) : null;
+      var time = t && !isNaN(t) ? ' <span class="chattime">' +
+        t.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) + '</span>' : '';
+      return '<p class="chatmsg' + (m.is_system ? ' system' : '') + '"><strong>' + esc(displayName(m)) +
+        (m.role === 'spectator' ? ' 👁' : '') + ':</strong> ' + esc(m.text) + time + '</p>';
+    }).join('') || '<p class="chatmsg system">Noch keine Nachrichten. Schreib die erste!</p>';
+    if (nearBottom) log.scrollTop = log.scrollHeight;
+  }
+  function renderRoom() {
+    var room = currentRoom, box = $('waitingRoom');
+    if (!room) { box.hidden = true; updateReopenBtn(); return; }
+    box.hidden = false;
+    var g = games.find(function (x) { return x.type === room.gameType; });
+    var status = { waiting: 'Warteraum', playing: 'Spiel läuft', finished: 'Raum beendet' }[room.status] || room.status;
+    $('waitingTitle').textContent = (g ? g.icon + ' ' + g.title : room.gameType) +
+      (room.title ? ' · ' + room.title : '') + ' – ' + status;
+    $('waitingCode').textContent = room.code || '(nur für Mitglieder sichtbar)';
+    $('roomShare').disabled = !room.code || room.status === 'finished';
+    var players = room.players || [];
+    var seated = players.filter(function (p) { return !p.spectator; });
+    var spectators = players.filter(function (p) { return p.spectator; });
+    var humans = seated.filter(function (p) { return p.kind !== 'ai'; }).length;
+    var bots = seated.filter(function (p) { return p.kind === 'ai'; });
+    var free = Math.max(0, room.maxPlayers - seated.length);
+    var me = meInRoom(), isHost = room.hostId === roomMeId;
+    $('waitingHint').textContent =
+      seated.length + ' von ' + room.maxPlayers + ' Spielerplätzen besetzt (' + humans +
+      (humans === 1 ? ' echter Mensch' : ' echte Menschen') +
+      (bots.length ? ', ' + bots.length + ' Bots: ' + bots.map(botName).join(', ') : ', keine Bots') +
+      ', ' + free + ' frei) · ' + spectators.length + ' Zuschauer' +
+      (room.visibility === 'public' ? ' · 🌍 öffentlich' : ' · 🔒 nur mit Code') +
+      (room.aiFill ? ' · KI-Stärke: ' + room.aiStrength : '') +
+      (me && me.spectator ? ' · Du bist Zuschauer: zusehen + Chat, nicht mitspielen.' : '') +
+      (!me ? ' · Du bist noch nicht Mitglied dieses Raums.' : '') +
+      (room.status === 'waiting' && seated.length < 2
+        ? ' · Zum Starten fehlen Spieler: Code teilen, öffentlichen Beitritt abwarten oder Bot hinzufügen.' : '') +
+      (room.status === 'finished' ? ' · Dieser Raum ist beendet, Chat und Start sind aus.' : '');
+    $('roomStale').textContent = pollFails >= 2
+      ? '⚠️ Verbindung zum Raum gerade unterbrochen – das ist der letzte echte Stand, wird automatisch neu versucht.' : '';
+    // 524/527/528: Plaetze inkl. freier Plaetze; Bot-Platz nur
+    // fuer Zuschauer/Platzlose uebernehmbar, klar als Bot benannt.
+    // Ehrlich: Uebernahme nur als Mitglied/Zuschauer (Server-Regel);
+    // Nicht-Mitglieder treten erst als Zuschauer bei (Knopf unten).
+    var canTakeover = !!(me && me.spectator) && room.status !== 'finished';
+    var seatHtml = seated.map(function (p) {
+      return '<li class="' + (p.kind === 'ai' ? 'botseat' : '') + '"><span>' + esc(displayName(p)) +
+        (p.kind === 'ai' ? ' <span class="botbadge">Bot – kein Mensch</span>' : '') +
+        (p.isHost ? ' 👑 Host' : '') +
+        (p.id === roomMeId ? ' (du)' : '') +
+        (p.aiSlot != null ? ' · hat Bot-Platz ' + p.aiSlot + ' übernommen' : '') +
+        (p.score != null ? ' · ' + p.score + ' Punkte' : '') + '</span>' +
+        (p.kind === 'ai' && canTakeover
+          ? (room.status === 'playing' && p.seat
+            ? '<button type="button" class="detailbtn" data-takeover-seat="' + esc(p.seat) +
+              '" data-takeover-bot="' + esc(botName(p)) + '">Platz von ' + esc(botName(p)) +
+              ' übernehmen (Punkte/Hand bleiben)</button>'
+            : '<button type="button" class="detailbtn" data-takeover-seat="" data-takeover-bot="">' +
+              'Bot-Platz übernehmen (ein Bot weniger)</button>') : '') + '</li>';
+    }).join('');
+    for (var i = 0; i < free; i++)
+      seatHtml += '<li class="freeseat"><span>○ Freier Platz – Code teilen oder Bot hinzufügen</span></li>';
+    $('playerList').innerHTML = seatHtml || '<li>Noch keine Spieler im Raum.</li>';
+    $('spectatorList').innerHTML = spectators.map(function (p) {
+      return '<li><span>' + esc(displayName(p)) + ' 👁 Zuschauer' +
+        (p.id === roomMeId ? ' (du)' : '') + '</span></li>';
+    }).join('') || '<li>Noch keine Zuschauer.</li>';
+    $('playerList').querySelectorAll('[data-takeover-seat]').forEach(function (b) {
+      b.onclick = function () { return takeoverSeat(b.dataset.takeoverSeat, b.dataset.takeoverBot); };
+    });
+    // 524: Host steuert Bots nur im Warteraum (Server-Regel).
+    var hostBots = $('hostBots');
+    hostBots.hidden = !(isHost && room.status === 'waiting');
+    if (!hostBots.hidden) {
+      $('botCount').textContent = bots.length + (bots.length === 1 ? ' Bot' : ' Bots') +
+        (bots.length ? ' (' + bots.map(botName).join(', ') + ')' : '');
+      $('botMinus').disabled = bots.length <= 0;
+      $('botPlus').disabled = seated.length >= room.maxPlayers;
+      $('hostAiStrength').value = room.aiStrength === 'leicht' ? 'leicht' : 'normal';
+    }
+    var startBtn = $('roomStart');
+    startBtn.disabled = room.status !== 'waiting' || !isHost || seated.length < 2;
+    startBtn.textContent = room.status === 'playing' ? 'Spiel läuft'
+      : room.status === 'finished' ? 'Raum beendet'
+      : !isHost ? 'Nur der Host startet'
+      : seated.length < 2 ? 'Spiel starten (noch zu wenige Spieler)' : 'Spiel starten';
+    // 525: Rollenwechsel ehrlich nach Server-Regeln.
+    var sw = $('roomRoleSwitch'), swLabel = '';
+    if (room.status !== 'finished') {
+      if (!me) swLabel = room.status === 'playing'
+        ? 'Als Zuschauer beitreten (dann Bot-Platz übernehmen)' : 'Als Spieler beitreten';
+      else if (me.spectator && free > 0 && room.status === 'waiting') swLabel = 'Als Spieler mitspielen (freier Platz)';
+      else if (!me.spectator && !isHost && room.status === 'waiting') swLabel = 'Als Zuschauer zusehen';
+    }
+    sw.hidden = !swLabel; sw.textContent = swLabel;
+    $('roomEnd').hidden = !(isHost && room.status !== 'finished');
+    $('roomLeave').textContent = isHost && room.status !== 'finished'
+      ? 'Raum verlassen (beendet ihn für alle)' : 'Raum verlassen';
+    renderGameState(room, me);
+    var chatOff = room.status === 'finished' || !me;
+    $('chatInput').disabled = chatOff; $('chatSend').disabled = chatOff;
+    $('chatHint').textContent = room.status === 'finished'
+      ? 'Raum beendet – Chat ist nur noch lesbar.'
+      : !me ? 'Erst beitreten, dann kannst du im Spiel-Chat schreiben.'
+      : me.spectator ? 'Du bist Zuschauer und darfst mitschreiben, aber nicht mitspielen. Bots schreiben hier nicht als Menschen mit.'
+      : 'Spieler und Zuschauer können schreiben. Bots schreiben hier nicht als Menschen mit.';
+    renderChat();
+    updateChatCount();
+  }
+  // Engine-Anbindung: state.message/actions/ranking/winner/your_turn
+  // echt vom Server; Klick -> POST /api/game-rooms/:id/action.
+  function seatLabel(room, seat) {
+    var p = (room.players || []).find(function (x) { return x.seat === seat; });
+    if (p) return displayName(p);
+    var r = (room.ranking || []).find(function (x) { return x.seat === seat; });
+    return r ? (r.is_ai ? '🤖 ' + (BOT_NAMES.indexOf(r.name) >= 0 ? r.name : 'Bot') + ' (KI)'
+                       : '👤 ' + (r.name || 'Spieler')) : 'Mitspieler';
+  }
+  function renderGameState(room, me) {
+    var box = $('gameActions'), st = room.state;
+    if (room.status === 'waiting') {
+      box.innerHTML = '<p class="roomhint">🎮 Nach dem Start läuft hier das echte Spiel: ' +
+        'Spielzüge, Punkte, Runden und Gewinner kommen vom Server, Bots ziehen selbst mit.</p>';
+      return;
+    }
+    if (!st) {
+      box.innerHTML = '<p class="roomhint">🎮 Spielstand wird vom Server geladen …</p>';
+      return;
+    }
+    var html = '<div class="gamestate" aria-live="polite">';
+    html += '<p class="gamemsg">' + esc(st.message || 'Spiel läuft.') + '</p>';
+    html += '<p class="roomhint">Runde ' + esc(st.round == null ? (room.round || 1) : st.round) +
+      (st.your_turn ? ' · <strong>👉 Du bist dran!</strong>'
+        : (st.waiting_for && st.waiting_for.length
+          ? ' · Warten auf: ' + st.waiting_for.map(function (x) { return esc(seatLabel(room, x)); }).join(', ')
+          : '')) + '</p>';
+    if (st.question && st.question.q) html += '<p class="gameq">' + esc(st.question.q) + '</p>';
+    if (st.phrase) html += '<p class="gameq">Satz: ' + esc(st.phrase) + '</p>';
+    if (st.scrambled) html += '<p class="gameq">Buchstaben: ' + esc(st.scrambled) + '</p>';
+    if (st.masked) html += '<p class="gameq">' + esc(st.masked) +
+      (st.wrong && st.wrong.length ? ' · Falsch: ' + esc(st.wrong.join(', ')) : '') + '</p>';
+    if (st.categories && st.categories.length)
+      html += '<p class="roomhint">Kategorien: ' + esc(st.categories.join(', ')) + '</p>';
+    if (st.clues && st.clues.length)
+      html += '<ol class="gameclues">' + st.clues.map(function (c) {
+        return '<li>' + esc(c.clue) + ' (' + esc(c.len) + ')' +
+          (c.solved_by ? ' ✓ ' + esc(c.answer || '') : '') + '</li>';
+      }).join('') + '</ol>';
+    if (Array.isArray(st.board) && st.board.length && st.board.every(function (v) {
+        return v == null || typeof v !== 'object'; }))
+      html += '<p class="gameboard">' + st.board.map(function (v, i) {
+        return '<span>' + esc(v === '' || v == null ? '·' : v) + '<small>' + (i + 1) + '</small></span>';
+      }).join('') + '</p>';
+    if (st.my_hand && st.my_hand.length)
+      html += '<p class="roomhint">Deine Hand: ' + st.my_hand.map(function (c, i) {
+        return (i + 1) + '. ' + esc(Array.isArray(c) ? c.join('|')
+          : (c && typeof c === 'object' ? ((c.r || '') + (c.s || c.c || '')) : c));
+      }).join(' · ') + '</p>';
+    if (st.my_card && st.my_card.length)
+      html += '<p class="roomhint">Deine Bingo-Karte: ' + esc(st.my_card.join(', ')) + '</p>';
+    if (st.dice && st.dice.length)
+      html += '<p class="roomhint">Würfel: ' + esc(st.dice.join(', ')) + '</p>';
+    var winner = room.winner || st.winner;
+    if (winner)
+      html += '<p class="gamewinner">🏆 Gewinner: ' + esc(seatLabel(room, winner.seat)) + '</p>';
+    else if (room.status === 'finished')
+      html += '<p class="gamewinner">🏁 Spiel beendet – kein Gewinner (z. B. Gleichstand/Abstimmung).</p>';
+    var ranking = room.ranking || st.ranking;
+    if (ranking && ranking.length)
+      html += '<ol class="gameranking" aria-label="Rangliste">' + ranking.map(function (r) {
+        return '<li>' + esc(r.rank) + '. ' + esc(seatLabel(room, r.seat)) +
+          ' – ' + esc(r.score) + ' Punkte' + (r.seat === room.mySeat ? ' (du)' : '') + '</li>';
+      }).join('') + '</ol>';
+    var actions = Array.isArray(st.actions) ? st.actions : [];
+    if (room.status === 'playing' && me && me.spectator)
+      html += '<p class="roomhint">👁 Du bist Zuschauer: zusehen + Chat. Mitspielen geht über ' +
+        '„Bot-Platz übernehmen“ an einem Bot-Platz oben – Punkte und Hand des Platzes bleiben.</p>';
+    else if (room.status === 'playing' && !me)
+      html += '<p class="roomhint">Du bist noch nicht Mitglied – erst als Zuschauer beitreten, ' +
+        'dann kannst du einen Bot-Platz übernehmen.</p>';
+    else if (room.status === 'playing' && actions.length)
+      html += '<div class="roombtns">' + actions.map(function (a, i) {
+        return '<button type="button" class="detailbtn" data-game-action="' + i + '"' +
+          (roomBusy ? ' disabled' : '') + '>' + esc(a.label || a.id) + '</button>';
+      }).join('') + '</div>';
+    else if (room.status === 'playing')
+      html += '<p class="roomhint">Gerade kein Zug für dich – der Stand aktualisiert sich automatisch.</p>';
+    html += '</div>';
+    box.innerHTML = html;
+    box.querySelectorAll('[data-game-action]').forEach(function (b) {
+      b.onclick = function () { return sendGameAction(actions[Number(b.dataset.gameAction)]); };
+    });
+  }
+  function actionBody(room, a) {
+    if (a.body && typeof a.body === 'object') return a.body;
+    var t = room.gameType, ask = function (q) {
+      return typeof prompt === 'function' ? prompt(q) : null;
+    }, v;
+    if (t === 'guess' && a.id === 'guess') {
+      v = ask('Deine Zahl (1–100):'); if (v == null) return null;
+      return { number: Number(v) };
+    }
+    if ((t === 'word' || t === 'hangman' || t === 'typing') &&
+        (a.id === 'guess' || a.id === 'submit')) {
+      v = ask(t === 'hangman' ? 'Ein Buchstabe:' : 'Deine Antwort:');
+      if (v == null || !v.trim()) return null;
+      return { text: v.trim() };
+    }
+    if (t === 'citycountry' && a.id === 'submit') {
+      v = ask('Antworten mit Komma trennen (' +
+        ((room.state.categories || []).join(', ')) + '):');
+      if (v == null) return null;
+      return { answers: v.split(',').map(function (x) { return x.trim(); }) };
+    }
+    if (t === 'crossword' && a.id === 'submit') {
+      var idx = ask('Hinweis-Nummer (1 = erster):'); if (idx == null) return null;
+      v = ask('Dein Wort:'); if (v == null || !v.trim()) return null;
+      return { index: Number(idx) - 1, text: v.trim() };
+    }
+    if (t === 'battleship' && a.id === 'move') {
+      v = ask('Feld-Nummer (0–63):'); if (v == null) return null;
+      return { cell: Number(v) };
+    }
+    if ((t === 'chess' || t === 'checkers') && a.id === 'move') {
+      var from = ask('Von Feld (0–63):'); if (from == null) return null;
+      v = ask('Nach Feld (0–63):'); if (v == null) return null;
+      return { from: Number(from), to: Number(v) };
+    }
+    if (t === 'mill' && a.id === 'remove') {
+      v = ask('Feld des Gegnersteins (0–23):'); if (v == null) return null;
+      return { cell: Number(v) };
+    }
+    if (t === 'mill' && a.id === 'move') {
+      var mf = ask('Von Feld (leer lassen = neu setzen):'); if (mf == null) return null;
+      v = ask('Nach Feld (0–23):'); if (v == null) return null;
+      return mf.trim() === '' ? { to: Number(v) } : { from: Number(mf), to: Number(v) };
+    }
+    if (t === 'kniffel' && a.id === 'score') {
+      v = ask('Kategorie (z. B. Einser, Dreierpasch, Kniffel):');
+      if (v == null || !v.trim()) return null;
+      return { category: v.trim() };
+    }
+    if (['maumau', 'stack', 'domino'].indexOf(t) >= 0 && a.id === 'play') {
+      v = ask('Nummer aus deiner Hand (siehe oben):'); if (v == null) return null;
+      var body = { index: Number(v) - 1 };
+      if (t === 'domino') {
+        var side = ask('Seite: links oder rechts? (leer = rechts)');
+        if (side == null) return null;
+        body.side = /links/i.test(side) ? 'left' : 'right';
+      }
+      return body;
+    }
+    if (t === 'sudoku' && a.id === 'move') {
+      var cell = ask('Feld-Nummer (0–80):'); if (cell == null) return null;
+      v = ask('Zahl (1–9):'); if (v == null) return null;
+      return { cell: Number(cell), value: Number(v) };
+    }
+    if (t === 'racing' && a.id === 'steer') {
+      v = ask('Spur (0, 1 oder 2):'); if (v == null) return null;
+      return { lane: Number(v) };
+    }
+    return {};
+  }
+  async function sendGameAction(a) {
+    if (!currentRoom || !a || roomBusy) return;
+    var body = actionBody(currentRoom, a);
+    if (body == null) return; // abgebrochen, nichts gesendet
+    setRoomBusy(true);
+    try {
+      var d = await roomApi('/' + currentRoom.id + '/action', 'POST',
+        { action: a.id, body: body });
+      if (d.room) setRoom(d, true);
+      if (d.ended) roomMsg('🏁 Spiel beendet – Gewinner und Rangliste stehen im Raum.');
+      else if (d.bot_moves && d.bot_moves.length)
+        roomMsg('✓ Zug gemacht – Bot hat schon geantwortet.');
+    } catch (e) { roomError(e, 'Spielzug'); }
+    finally { setRoomBusy(false); renderRoom(); }
+  }
+  function updateChatCount() {
+    var n = $('chatInput').value.length;
+    $('chatCount').textContent = n ? n + ' / 500 Zeichen' : '';
+  }
+  async function pollChat() {
+    if (!currentRoom) return;
+    var roomId = currentRoom.id;
+    try {
+      for (var page = 0; page < 5; page++) {
+        var md = await roomApi('/' + roomId + '/messages?after=' + chatAfter, 'GET');
+        if (!currentRoom || currentRoom.id !== roomId) return;
+        (md.messages || []).forEach(function (m) {
+          if (m.id > chatAfter) chatAfter = m.id;
+          if (!chatMsgs.some(function (x) { return x.id === m.id; }))
+            chatMsgs.push({ id: m.id, kind: m.is_system ? 'system' : (m.is_ai ? 'ai' : 'human'),
+              is_system: !!m.is_system,
+              name: m.is_ai ? '' : (m.display_name || m.username),
+              role: m.role, text: m.body, created_at: m.created_at });
+        });
+        if (!md.truncated) break;
+      }
+      renderChat();
+    } catch (e) { /* Chat-Fehler zeigt pollRoom als veralteten Stand */ }
   }
   async function pollRoom() {
     if (!currentRoom || document.hidden) return;
     try {
       var d = await roomApi('/' + currentRoom.id, 'GET');
-      if (d.room) { var chat = currentRoom.chat; currentRoom = normalizeRoom(d.room); currentRoom.chat = chat; }
-      try { var md = await roomApi('/' + currentRoom.id + '/messages', 'GET');
-        currentRoom.chat = (md.messages || []).map(function(m){return {kind:'human',name:m.display_name||m.username,text:m.body};}); } catch (e2) {}
+      if (d.room) { currentRoom = normalizeRoom(d.room); pollFails = 0; }
+      await pollChat();
       renderRoom();
-    } catch (e) { /* letzten echten Stand behalten */ }
+      if (currentRoom && currentRoom.status === 'finished' && roomPoll) clearInterval(roomPoll);
+    } catch (e) {
+      pollFails++; renderRoom(); // letzten echten Stand behalten + markieren
+    }
   }
-  async function takeoverSeat(seatId) {
-    if (!currentRoom) return;
+  // 528 + Engine: Exakt diesen Bot-Sitz per takeover {seat}
+  // uebernehmen (Punkte/Hand/Zug bleiben). Im Warteraum gibt es
+  // noch keine Sitze – ehrlich generisch, ein Bot weniger.
+  async function takeoverSeat(seat, botLabel) {
+    if (!currentRoom || roomBusy) return;
+    setRoomBusy(true);
     try {
-      var d = await roomApi('/' + currentRoom.id + '/join', 'POST', { mode: 'player', replace_ai: true });
+      var d = await roomApi('/' + currentRoom.id + '/takeover', 'POST',
+        seat ? { seat: seat } : {});
+      setRoom(d, true);
+      roomMsg('✓ Du hast den Platz von ' + (d.replaced_bot || botLabel || 'einem Bot') +
+        ' übernommen – Punkte, Hand und Spielstand bleiben, das Spiel läuft weiter.');
+    } catch (e) {
+      roomError(e, botLabel ? 'Platz von ' + botLabel + ' übernehmen' : 'Bot-Platz übernehmen');
+      pollRoom(); // ehrlich frischen Stand zeigen (Platz evtl. weg)
+    }
+    finally { setRoomBusy(false); }
+  }
+  async function joinRoomById(id, mode) {
+    if (roomBusy) return;
+    setRoomBusy(true); roomMsg('Beitreten …');
+    try {
+      var d = await roomApi('/' + id + '/join', 'POST',
+        { mode: mode, replace_ai: false });
       setRoom(d);
-      roomMsg('✓ Platz übernommen – Punkte und Spielstand des Platzes bleiben, das Spiel läuft weiter.');
-    } catch (e) { roomError(e, 'Platz übernehmen'); }
+      roomMsg(mode === 'spectator'
+        ? '✓ Als Zuschauer drin: zusehen + Chat. Einen Bot-Platz kannst du unten übernehmen.'
+        : d.replaced_ai ? '✓ Du hast einen Bot-Platz übernommen – der Bot ist raus, das Spiel läuft weiter.'
+        : '✓ Du bist im Raum. Viel Spaß!');
+      $('waitingTitle').scrollIntoView && $('waitingRoom').scrollIntoView({ block: 'start' });
+    } catch (e) { roomError(e, 'Beitreten'); }
+    finally { setRoomBusy(false); }
+  }
+  // 521: Oeffentliche Raeume – nur echte Server-Liste, kein Code
+  // in der Liste, Beitritt als Spieler oder Zuschauer.
+  async function loadPublicRooms() {
+    if (roomBusy) return;
+    setRoomBusy(true);
+    $('publicRoomsHint').textContent = 'Öffentliche Räume werden geladen …';
+    try {
+      var d = await roomApi('', 'GET');
+      publicRoomsLoaded = true;
+      var rooms = d.rooms || [];
+      $('publicRoomsHint').textContent = rooms.length
+        ? rooms.length + (rooms.length === 1 ? ' öffentlicher Raum' : ' öffentliche Räume') +
+          ' (echte Räume vom Server' + (d.truncated ? ', Liste gekürzt' : '') + ').'
+        : 'Gerade keine öffentlichen Räume offen. Erstelle einen mit Sichtbarkeit „Öffentlich“ oder tritt per Code bei.';
+      $('publicRooms').innerHTML = rooms.map(function (r) {
+        var g = games.find(function (x) { return x.type === r.game_type; });
+        var bots = r.ai_fillers || 0;
+        var botTxt = bots ? ' · 🤖 ' + BOT_NAMES.slice(0, bots).join(', ') + ' (KI)' : '';
+        var mine = currentRoom && currentRoom.id === r.id;
+        var full = (r.players || 0) + bots >= (r.max_players || 0);
+        // Laufendes Spiel: Einstieg nur ueber Bot-Platz (Server-Regel).
+        var canPlay = !mine && (r.status === 'playing' ? bots > 0 : (!full || bots > 0));
+        return '<li><span>' + esc(g ? g.icon + ' ' + g.title : r.game_type) +
+          (r.title ? ' · ' + esc(r.title) : '') + '<br>👤 Host: ' + esc(r.host_username || '?') +
+          ' · ' + (r.status === 'playing' ? '🎮 Spiel läuft' : '⏳ Warteraum') +
+          ' · ' + (r.players || 0) + ' Spieler' + botTxt + ' / ' + (r.max_players || '?') +
+          ' Plätze · 👁 ' + (r.spectators || 0) + ' Zuschauer' +
+          (r.status === 'playing' && bots ? ' · Mitspielen übernimmt einen Bot-Platz'
+            : r.status === 'playing' ? ' · läuft ohne Bot, nur Zuschauen'
+            : full && bots ? ' · Mitspielen ersetzt einen Bot' : full ? ' · voll, nur Zuschauen' : '') +
+          '</span><span class="roombtns">' +
+          '<button type="button" class="playbtn" data-join-room="' + r.id + '" data-join-mode="player"' +
+          (canPlay ? '' : ' disabled') + '>' + (mine ? 'Du bist drin' : 'Mitspielen') + '</button>' +
+          '<button type="button" class="detailbtn" data-join-room="' + r.id + '" data-join-mode="spectator"' +
+          (mine ? ' disabled' : '') + '>Zuschauen</button></span></li>';
+      }).join('');
+      $('publicRooms').querySelectorAll('[data-join-room]').forEach(function (b) {
+        b.onclick = function () { return joinRoomById(b.dataset.joinRoom, b.dataset.joinMode); };
+      });
+    } catch (e) {
+      $('publicRoomsHint').textContent = roomErrorText(e, 'Öffentliche Räume laden');
+      if (!publicRoomsLoaded) $('publicRooms').innerHTML = '';
+    } finally { setRoomBusy(false); }
+  }
+  $('publicRoomsRefresh').onclick = loadPublicRooms;
+  $('roomReopen').onclick = async function () {
+    var id = null;
+    try { id = sessionStorage.getItem('flivanto-game-room'); } catch (e) {}
+    if (!id || roomBusy) return;
+    setRoomBusy(true); roomMsg('Letzter Raum wird geöffnet …');
+    try {
+      var d = await roomApi('/' + id, 'GET');
+      setRoom(d);
+      roomMsg(currentRoom.myRole
+        ? '✓ Raum wieder offen – du bist noch Mitglied.'
+        : 'Raum wieder offen, aber du bist kein Mitglied (mehr) – unten kannst du beitreten.');
+    } catch (e) {
+      try { sessionStorage.removeItem('flivanto-game-room'); } catch (e2) {}
+      updateReopenBtn(); roomError(e, 'Letzten Raum öffnen');
+    } finally { setRoomBusy(false); }
+  };
+  function fillRoomMax() {
+    var g = games.find(function (x) { return x.type === $('roomGame').value; });
+    var sel = $('roomMax'), prev = Number(sel.value);
+    if (!g) { sel.innerHTML = ''; return; }
+    var html = '';
+    for (var n = g.min; n <= g.max; n++)
+      html += '<option value="' + n + '">' + n + ' Spielerplätze</option>';
+    sel.innerHTML = html;
+    sel.value = prev >= g.min && prev <= g.max ? prev : Math.min(g.max, Math.max(g.min, 4));
   }
   function setupRoomFor(type) {
     if (games.some(function (g) { return g.type === type; })) $('roomGame').value = type;
+    fillRoomMax();
     var g = games.find(function (x) { return x.type === type; });
-    roomMsg(g ? 'Raum für ' + g.title + ': Einstellungen prüfen, dann „Raum erstellen“ – oder unten Code eingeben und beitreten.' : '');
+    roomMsg(g ? 'Raum für ' + g.title + ': Einstellungen prüfen, dann „Raum erstellen“ – oder unten Code eingeben / öffentlichen Raum wählen.' : '');
     var panel = $('roomPanel');
     if (panel.scrollIntoView) panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
     $('roomCreate').focus({ preventScroll: true });
@@ -1129,76 +1536,131 @@
       ' (' + g.min + '–' + g.max + ' Spieler)') + '</option>';
   }).join('');
   if (games.length) $('roomGame').value = games[0].type;
+  fillRoomMax();
+  $('roomGame').addEventListener('change', fillRoomMax);
   $('roomCreate').onclick = async function () {
     if (!catalogOk) { roomMsg('⚠️ Spiele-Katalog unvollständig – bitte Seite neu laden.'); return; }
-    roomMsg('Raum wird erstellt …');
+    if (roomBusy) return;
+    setRoomBusy(true); roomMsg('Raum wird erstellt …');
     try {
-      var gg = games.find(function(x){return x.type === $('roomGame').value;});
-      var maxP = gg ? gg.max : 4;
+      var gg = games.find(function (x) { return x.type === $('roomGame').value; });
+      var maxP = Number($('roomMax').value) || (gg ? gg.max : 4);
       var d = await roomApi('', 'POST', {
-        game_type: $('roomGame').value, visibility: 'code', max_players: maxP,
-        ai_fillers: $('roomAi').value === 'fill' ? Math.max(0, (gg ? gg.min : 2) - 1) : 0,
+        game_type: $('roomGame').value,
+        title: $('roomTitle').value.trim(),
+        visibility: $('roomVisibility').value === 'public' ? 'public' : 'code',
+        max_players: maxP,
+        // KI fuellt zum Start auf (mind. 2 Plaetze); mehr Bots
+        // stellt der Host im Warteraum ein.
+        ai_fillers: $('roomAi').value === 'fill' ? Math.max(0, Math.min(maxP - 1, (gg ? gg.min : 2) - 1)) : 0,
         ai_strength: aiStrength()
       });
       if ($('roomSpectator').checked && d.room) {
-        d = await roomApi('/' + d.room.id + '/join', 'POST', { mode: 'spectator' });
+        try {
+          d = await roomApi('/' + d.room.id + '/join', 'POST', { mode: 'spectator', replace_ai: false });
+        } catch (e2) {
+          setRoom(d);
+          roomMsg('✓ Raum erstellt (Code ' + currentRoom.code + '), aber Zuschauer-Wechsel ging nicht: ' +
+            (e2.message || 'Fehler') + ' – du bist gerade Spieler/Host im Raum.');
+          return;
+        }
       }
       setRoom(d);
-      roomMsg('✓ Raum erstellt. Code ' + currentRoom.code + ' teilen, dann können andere beitreten' +
-        (currentRoom.aiFill ? ' – fehlende Plätze füllt die KI (Bot-Namen, Stärke ' + aiStrength() + ').' : '.'));
+      roomMsg('✓ Raum erstellt' + (currentRoom.visibility === 'public'
+        ? ' und öffentlich in der Liste sichtbar' : '') + '. Code ' + currentRoom.code +
+        ' teilen, dann können andere beitreten' +
+        (currentRoom.aiFill ? ' – fehlende Plätze füllt die KI (Bot Tim …, Stärke ' + aiStrength() + ').' : '.'));
+      if (publicRoomsLoaded) loadPublicRooms();
     } catch (e) { roomError(e, 'Raum erstellen'); }
+    finally { setRoomBusy(false); }
   };
   $('roomJoin').onclick = async function () {
-    var code = $('roomCode').value.trim().toUpperCase();
-    if (!/^[A-Z0-9-]{4,12}$/.test(code)) {
-      roomMsg('⚠️ Bitte den Raum-Code eingeben (4–12 Zeichen, Buchstaben/Zahlen).');
+    if (roomBusy) return;
+    var code = extractCode($('roomCode').value);
+    if (!code) {
+      roomMsg('⚠️ Bitte den Raum-Code eingeben: genau 6 Zeichen (Buchstaben/Zahlen) – der Einladungs-Link geht auch.');
       $('roomCode').focus(); return;
     }
-    roomMsg('Beitreten …');
+    $('roomCode').value = code;
+    setRoomBusy(true); roomMsg('Beitreten …');
     try {
-      var d = await roomApi('/join', 'POST', {
-        code: code, mode: $('roomSpectator').checked ? 'spectator' : 'player', replace_ai: true
-      });
+      var mode = $('roomSpectator').checked ? 'spectator' : 'player';
+      var d = await roomApi('/join', 'POST', { code: code, mode: mode, replace_ai: false });
       setRoom(d);
-      roomMsg($('roomSpectator').checked
+      roomMsg(mode === 'spectator'
         ? '✓ Als Zuschauer drin: zusehen + Chat. Einen Bot-Platz kannst du unten übernehmen.'
+        : d.replaced_ai ? '✓ Du hast einen Bot-Platz übernommen – der Bot ist raus, das Spiel läuft weiter.'
         : '✓ Du bist im Raum. Viel Spaß!');
     } catch (e) { roomError(e, 'Beitreten'); }
+    finally { setRoomBusy(false); }
   };
   $('roomCode').addEventListener('keydown', function (e) {
     if (e.key === 'Enter') $('roomJoin').onclick();
   });
   $('roomLeave').onclick = async function () {
-    var code = currentRoom && currentRoom.code;
-    try { if (currentRoom) await roomApi('/' + currentRoom.id + '/leave', 'POST', {}); } catch (e) {}
-    currentRoom = null; roomMeId = null;
-    if (roomPoll) clearInterval(roomPoll);
-    renderRoom();
-    roomMsg('Raum verlassen.');
-  };
-  $('roomReady').onclick = async function () {
-    if (!currentRoom) return;
-    var me = meInRoom();
+    if (!currentRoom || roomBusy) return;
+    var isHost = currentRoom.hostId === roomMeId;
+    if (isHost && currentRoom.status !== 'finished' && typeof confirm === 'function' &&
+        !confirm('Du bist Host: Verlassen beendet den Raum für alle. Wirklich verlassen?')) return;
+    setRoomBusy(true);
     try {
-      roomMsg('Bereit-Status gibt es im Server-Raum noch nicht – der Host startet, wenn alle da sind.'); return;
-    } catch (e) { roomError(e, 'Bereit melden'); }
+      var d = await roomApi('/' + currentRoom.id + '/leave', 'POST', {});
+      clearRoom();
+      roomMsg(d.room_ended ? 'Raum verlassen und für alle beendet (du warst Host).' : 'Raum verlassen.');
+      if (publicRoomsLoaded) loadPublicRooms();
+    } catch (e) { roomError(e, 'Raum verlassen'); } // ehrlich: noch drin
+    finally { setRoomBusy(false); }
   };
-  $('roomStart').onclick = async function () {
-    if (!currentRoom) return;
+  $('roomEnd').onclick = async function () {
+    if (!currentRoom || roomBusy) return;
+    if (typeof confirm === 'function' && !confirm('Raum für alle beenden?')) return;
+    setRoomBusy(true);
     try {
-      if ($('roomAi').value === 'fill') {
-        var gg2 = games.find(function(x){return x.type === currentRoom.gameType;});
-        var humans = (currentRoom.players||[]).filter(function(p){return p.kind!=='ai'&&!p.spectator;}).length;
-        var need = Math.max(0, (gg2 ? gg2.min : 2) - humans);
-        try { await roomApi('/' + currentRoom.id + '/ai', 'POST', { ai_fillers: need, ai_strength: aiStrength() }); } catch (e2) {}
-      }
-      var d = await roomApi('/' + currentRoom.id + '/start', 'POST', {});
+      var d = await roomApi('/' + currentRoom.id + '/end', 'POST', {});
       setRoom(d);
-      roomMsg('🎮 Spiel gestartet' + (currentRoom.aiFill ? ' – fehlende Plätze hat die KI übernommen (Bot-Namen in der Liste).' : '.'));
+      roomMsg('Raum beendet. Chat bleibt lesbar, neuer Raum geht oben.');
+      if (publicRoomsLoaded) loadPublicRooms();
+    } catch (e) { roomError(e, 'Raum beenden'); }
+    finally { setRoomBusy(false); }
+  };
+  $('roomRoleSwitch').onclick = async function () {
+    if (!currentRoom || roomBusy) return;
+    var me = meInRoom();
+    var mode = me && !me.spectator ? 'spectator'
+      : (!me && currentRoom.status === 'playing') ? 'spectator' : 'player';
+    await joinRoomById(currentRoom.id, mode);
+  };
+  async function setBots(n, strength) {
+    if (!currentRoom || roomBusy) return;
+    setRoomBusy(true);
+    try {
+      var d = await roomApi('/' + currentRoom.id + '/ai', 'POST',
+        { ai_fillers: n, ai_strength: strength || currentRoom.aiStrength || 'normal' });
+      setRoom(d, true);
+      roomMsg(n ? '🤖 ' + BOT_NAMES.slice(0, n).join(', ') + ' (KI, Stärke ' +
+        currentRoom.aiStrength + ') füllen Plätze – echte Spieler können jeden Bot-Platz übernehmen.'
+        : 'Bots entfernt – nur echte Menschen im Raum.');
+    } catch (e) { roomError(e, 'KI-Mitspieler einstellen'); renderRoom(); }
+    finally { setRoomBusy(false); }
+  }
+  $('botPlus').onclick = function () { if (currentRoom) return setBots(currentRoom.aiFillers + 1); };
+  $('botMinus').onclick = function () { if (currentRoom) return setBots(Math.max(0, currentRoom.aiFillers - 1)); };
+  $('hostAiStrength').addEventListener('change', function () {
+    if (currentRoom) setBots(currentRoom.aiFillers, this.value);
+  });
+  $('roomStart').onclick = async function () {
+    if (!currentRoom || roomBusy) return;
+    setRoomBusy(true);
+    try {
+      var d = await roomApi('/' + currentRoom.id + '/start', 'POST', {});
+      setRoom(d, true);
+      roomMsg('🎮 Spiel gestartet' + (currentRoom.aiFill
+        ? ' – fehlende Plätze hat die KI übernommen (Bot-Namen in der Liste).' : '.'));
     } catch (e) { roomError(e, 'Spiel starten'); }
+    finally { setRoomBusy(false); }
   };
   $('roomShare').onclick = async function () {
-    if (!currentRoom) return;
+    if (!currentRoom || !currentRoom.code) return;
     var link = location.href && location.href.indexOf('http') === 0
       ? location.href.split('#')[0] + '#raum=' + currentRoom.code : '';
     var text = '🎮 Spiel mit mir bei Flivanto! Raum-Code: ' + currentRoom.code +
@@ -1218,27 +1680,49 @@
   };
   async function sendChat() {
     var input = $('chatInput'), text = input.value.trim();
-    if (!currentRoom || !text) return;
+    if (!currentRoom || !text || roomBusy) {
+      if (currentRoom && !text) roomMsg('Bitte erst eine Nachricht schreiben.');
+      return;
+    }
+    setRoomBusy(true); $('chatSend').disabled = true;
     try {
       var d = await roomApi('/' + currentRoom.id + '/messages', 'POST', { body: text });
-      input.value = '';
-      pollRoom();
-    } catch (e) { roomError(e, 'Chat-Nachricht senden'); }
+      input.value = ''; updateChatCount();
+      if (d.message) {
+        if (d.message.id > chatAfter) chatAfter = d.message.id;
+        if (!chatMsgs.some(function (x) { return x.id === d.message.id; }))
+          chatMsgs.push({ id: d.message.id, kind: 'human',
+            name: d.message.display_name || d.message.username,
+            role: d.message.role, text: d.message.body, created_at: d.message.created_at });
+        renderChat();
+      } else pollChat();
+    } catch (e) { roomError(e, 'Chat-Nachricht senden'); } // Entwurf bleibt stehen
+    finally { setRoomBusy(false); renderRoom(); }
   }
   $('chatSend').onclick = sendChat;
   $('chatInput').addEventListener('keydown', function (e) {
     if (e.key === 'Enter') sendChat();
   });
+  $('chatInput').addEventListener('input', updateChatCount);
   // Einladungs-Link #raum=CODE: Code eintragen, Beitreten bleibt
-  // deine Entscheidung (Zuschauer-Wahl vorher möglich).
-  var roomHash = /^#raum=([A-Za-z0-9-]{4,12})$/.exec(location.hash || '');
-  if (roomHash) {
-    $('roomCode').value = roomHash[1].toUpperCase();
-    roomMsg('Einladung zu Raum ' + roomHash[1].toUpperCase() +
-      ': Zuschauer-Häkchen prüfen, dann „Beitreten“ tippen.');
+  // deine Entscheidung (Zuschauer-Wahl vorher moeglich).
+  function applyRoomHash() {
+    var code = extractCode(location.hash || '');
+    if (code && /^#raum=/.test(location.hash || '')) {
+      $('roomCode').value = code;
+      roomMsg('Einladung zu Raum ' + code +
+        ': Zuschauer-Häkchen prüfen, dann „Per Code beitreten“ tippen.');
+    }
   }
+  applyRoomHash();
+  window.addEventListener('hashchange', applyRoomHash);
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden && currentRoom) pollRoom();
+  });
   if (!catalogOk) { $('roomCreate').disabled = true; $('roomJoin').disabled = true; }
-  renderRoom(); // Warteraum erst zeigen, wenn der Server einen Raum bestätigt
+  renderRoom(); // Warteraum erst zeigen, wenn der Server einen Raum bestaetigt
+  updateReopenBtn();
+
 
   // ---- Lokaler KI-Test (nur dieses Gerät, keine Server-Punkte) ----
   var local = null;
@@ -1395,6 +1879,12 @@
   window.FLIVANTO_GAMES_ROOM.botNames = BOT_NAMES;
   window.FLIVANTO_GAMES_ROOM.displayName = displayName;
   window.FLIVANTO_GAMES_ROOM.aiStrength = aiStrength;
+  window.FLIVANTO_GAMES_ROOM.room = {
+    extractCode: extractCode, normalizeRoom: normalizeRoom,
+    takeoverSeat: takeoverSeat, sendGameAction: sendGameAction,
+    roomErrorText: roomErrorText, loadPublicRooms: loadPublicRooms,
+    state: function () { return { room: currentRoom, meId: roomMeId, chatAfter: chatAfter, chat: chatMsgs }; }
+  };
   window.FLIVANTO_GAMES_ROOM.local = {
     start: startLocal, act: localAct,
     state: function () { return local; }
