@@ -111,7 +111,7 @@ button.news:active{transform:scale(.99)}
 .games{--d:.5s;--glow:#22c8ff59;background:linear-gradient(120deg,#062a3d,#12082e 65%);box-shadow:0 0 24px #22c8ff44}
 .games .btn{background:linear-gradient(90deg,#6a1bff,#0077b6)}
 .profil{--d:.59s;--glow:#ff2e8859;background:linear-gradient(120deg,#33063d,#12082e 65%);box-shadow:0 0 24px #ff2e8844}
-.ytmark{width:38px;height:27px;filter:drop-shadow(0 2px 8px #ff003388)}
+.ytmark{width:38px;height:27px} /* 90 (4491): kein Filter/Effekt am YouTube-Zeichen */
 /* Snapshot 49 (332): Animationen pausieren, wenn Karte ausserhalb
    des Bildschirms ist oder der Tab versteckt ist (Akku/Ruhe). */
 /* 52 (608): 1. Animation = Einfliegen laeuft zu Ende (sonst unsichtbar eingefroren), 2. = Glow pausiert */
@@ -169,7 +169,7 @@ body.anim-off .card .ico,body.anim-off .card .btn,body.anim-off .card .btn::afte
 <button type="button" class="card yt" id="cYt" aria-describedby="ytMeta" aria-label="YouTube in Flivanto öffnen: suchen, Link einfügen und Videos merken">
  <span class="ico" aria-hidden="true"><svg class="ytmark" viewBox="0 0 28 20" focusable="false"><rect width="28" height="20" rx="5" fill="#ff0033"/><path d="M11 5.5v9l8-4.5z" fill="#fff"/></svg></span>
  <span class="h">YouTube</span>
- <span class="p">Suchen, YouTube-Link in jeder Schreibweise (auch YouTube Kids/TV) einfügen und Videos merken – direkt in Flivanto, ohne App-Wechsel, kein Upload, keine Beispielvideos. Läuft beim Reiterwechsel weiter, Live stoppt es. Zurück geht dort erst aus der Unteransicht zum YT-Start, dann hierher.</span><span class="meta" id="ytMeta"></span>
+ <span class="p">Suchen, YouTube-Link in jeder Schreibweise (auch YouTube Kids/TV) einfügen und Videos merken – direkt in Flivanto, ohne App-Wechsel, kein Upload, keine Beispielvideos, keine Vorlagen/Filter/Effekte/Gesichtsfilter, Kommentare nur per Sprachnachricht. Ist die Suche noch nicht freigeschaltet (kein YouTube-Schlüssel), sagt Flivanto das ehrlich – Link einfügen und Merken geht trotzdem. Läuft beim Reiterwechsel weiter ohne Doppelton, Live stoppt es. Zurück geht dort erst aus der Unteransicht zum YT-Start, dann hierher.</span><span class="meta" id="ytMeta"></span>
  <span class="btn" id="ytBtn">▶ In Flivanto ansehen →</span></button>
 <button type="button" class="card chat" id="cChat" aria-describedby="chatMeta" aria-label="Chaträume öffnen">
  <span class="ico" aria-hidden="true">💬</span><span class="h">Chaträume</span>
@@ -211,8 +211,12 @@ addEventListener('dragover',e=>{
  if(e.dataTransfer&&[...(e.dataTransfer.types||[])].includes('Files')){
   e.preventDefault();e.dataTransfer.dropEffect='none'}});
 addEventListener('drop',e=>{
- if(e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files.length)
-  e.preventDefault()});
+ if(e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files.length){
+  e.preventDefault();
+  /* 90 (4492): ehrlich sagen statt still nichts tun. */
+  const s=document.getElementById('homeStatus');
+  if(s){s.setAttribute('aria-live','polite');
+   s.textContent='Kein Upload in Flivanto – YouTube-Link im YouTube-Bereich einfügen, er öffnet sich hier.'}}});
 if(parent===window){document.querySelector('.sub').textContent='Tippe auf einen Bereich.';
  document.getElementById('newsHint').innerHTML='<span class="nico" aria-hidden="true">📰</span><span class="newsText"><b>Neuigkeiten:</b> Tippe hier zur Startseite – dort steht alles oben im <b>☰ Menü</b> unter <b>📰 News</b>.</span><span class="newsGo" aria-hidden="true">📰 News ansehen →</span>'}
 // Snapshot 56 (1001-1010, KI1): News direkt aus Home öffnen (Shell
