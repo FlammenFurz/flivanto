@@ -664,3 +664,19 @@ body.rear-camera .video-tile.local .tile-bg{transform:scale(1.18)}
 .preview-wrap{cursor:pointer}
 .preview-wrap:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 .preview-wrap.has-video{cursor:default}
+
+/* Snapshot 42 (KI2): Live/Gaeste/Geschenke/Spiele/Filter repariert.
+   - Host-gross-Raster: bei 8 Personen (7 Gaeste, nur 6 Gast-Zellen)
+     und 14-16 Personen (Host 2x2 + 13-15 Gaeste > 16 Zellen) liefen
+     Kacheln aus dem Raster. Jetzt genug Zeilen, alle 20 passen.
+   - Filter-Symbolleiste auch in der Lobby (nur Symbole).
+   - Geschenke-Sheet erreichbar, deaktivierte Karten ehrlich grau. */
+.stage[data-layout="host-right"][data-count="8"] .video-grid{grid-template-rows:repeat(4,1fr)}
+.stage[data-layout="host-right"][data-count="14"] .video-grid,
+.stage[data-layout="host-right"][data-count="15"] .video-grid,
+.stage[data-layout="host-right"][data-count="16"] .video-grid{grid-template-columns:repeat(4,1fr);grid-template-rows:repeat(5,1fr)}
+.lobby-face-filters{width:100%}
+.lobby-face-filters .ff-row{padding:5px 6px}
+.lobby-face-filters .ff-btn{flex-basis:44px;width:44px;height:44px;justify-content:center}
+.gift-card:disabled{opacity:.45;cursor:not-allowed}
+.board button:disabled,.answer-grid button:disabled{opacity:.5;cursor:not-allowed}

@@ -5,12 +5,33 @@
   const app = $('#liveApp');
   const apiBase = (window.FLIVANTO_API_BASE || app?.dataset.apiBase || '/api').replace(/\/$/, '');
   const MAX_PEOPLE = 20;
+  /* Vollstaendiger Live-Geschenk-Katalog, Preise exakt wie serverseitig
+     (LIVE_GIFT_PRICES) geprueft; "Alle Geschenke" zeigt wirklich alle.
+     Geschenke gibt es nur im Live, Abbuchung atomar auf dem Server. */
   const gifts = [
-    ['Ich liebe dich','❤️',1],['Rose','🌹',1],['Kuss','💋',1],['Applaus','👏',1],['Glücksklee','🍀',3],
-    ['Herzregen','💖',5],['Konfetti','🎉',5],['Weiße Rose','🤍',5],['Rosa','🌸',10],['Luftballons','🎈',10],
-    ['Regenbogen','🌈',15],['Feuerwerk','🎆',20],['Teddybär','🧸',25],['Sternenregen','✨',30],['Disco-Kugel','🪩',50],
-    ['Schmetterling','🦋',88],['Flammenherz','🔥',99],['Raketenstart','🚀',100],['Song: Flivanto Herzbeat','🎵',199],
-    ['Sieger-Podium','🏆',300],['Diamant-Rose','💎',1000],['Goldener Phönix','🐦‍🔥',10000]
+    ['Ich liebe dich','❤️',1],['Rose','🌹',1],['Kuss','💋',1],['Applaus','👏',1],
+    ['2027','🎆',1],['Luftiges Herz','💗',1],['Umarmung','🤗',1],['Daumen hoch','👍',1],
+    ['Glücksklee','🍀',3],['High Five','✋',3],
+    ['Herzregen','💖',5],['Konfetti','🎉',5],['Weiße Rose','🤍',5],['Seifenblasen','🫧',5],['Emoji-Regen','😀',5],
+    ['Rosa','🌸',10],['Luftballons','🎈',10],['Liebesbrief','💌',10],['Abstimmung Herz oder Feuer','🗳️',10],['Frage an den Host','❓',10],
+    ['Regenbogen','🌈',15],['Herz-Challenge','💓',15],
+    ['Feuerwerk','🎆',20],['Morgenblüte','🌺',20],['Tanzlicht','💃',20],['Umfrage starten','📊',20],['Countdown-Party','⏱️',20],
+    ['Teddybär','🧸',25],['Musikwunsch','🎶',25],
+    ['Sternenregen','✨',30],['Glücksrad','🎡',30],['Nebelmaschine','🌫️',40],
+    ['Disco-Kugel','🪩',50],['Geburtstagstorte','🎂',50],['Tanz mit dem Host','🕺',50],
+    ['Laser-Show','🔆',80],['Spotlight für Gast','🔦',80],
+    ['Schmetterling','🦋',88],['Einhorn','🦄',88],['Flammenherz','🔥',99],
+    ['Raketenstart','🚀',100],['Drache','🐉',100],['Phoenix','🐦‍🔥',100],['Galaxie','🌌',100],
+    ['Song: Flivanto Herzbeat','🎵',199],['Song: Neon Nacht','🎵',199],['Song: Flammenherz','🎵',199],
+    ['Song: Tanz im Licht','🎵',199],['Song: Sommerregen','🎵',199],['Song: Mondschein','🎵',199],
+    ['Song: Party Alarm','🎵',199],['Song: Liebe laut','🎵',199],['Song: Bass im Blut','🎵',199],
+    ['Song: Sternenflug','🎵',199],['Song: Gute Nacht','🎵',199],['Song: Live Fest Hymne','🎵',199],
+    ['Song: Rosa Wolken','🎵',199],['Song: Mitternacht','🎵',199],['Song: Herz an Herz','🎵',199],
+    ['Song: Flivanto Beat','🎵',199],
+    ['Duett-Einladung','🎤',200],['Sieger-Podium','🏆',300],['Schatztruhe','💰',500],
+    ['Ewige Rose','🥀',777],['Flammenherz Deluxe','❤️‍🔥',888],['Diamant-Rose','💎',1000],
+    ['Mitternachts-Galaxie','🌠',1500],['Flivanto Live-Fest-Paket','🎁',2027],
+    ['Regenbogen-Drache','🐲',3000],['Sternenschloss','🏰',5000],['Goldener Phönix','👑',10000]
   ];
   const state = {
     room: null, me: null, rooms: [], localStream: null, screenStream: null,
@@ -463,6 +484,9 @@
     const mic = state.micAvailable ? ' · Mikro an' : (track ? ' · ohne Mikro' : '');
     els.mediaInfo.textContent = track ? `${s.width || '–'}×${s.height || '–'}${s.frameRate ? ' · ' + Math.round(s.frameRate) + ' FPS' : ''}${mic}`
       : (state.micAvailable ? 'Nur Mikrofon' : 'Noch aus');
+    // Ehrlich sichtbar, sobald Kamera/Mikro wirklich laufen (vorher
+    // blieb das Badge fuer immer versteckt = tote Anzeige).
+    els.mediaInfo.hidden = !(track || state.micAvailable);
   }
   function applyMediaState(){
     state.localStream?.getAudioTracks().forEach(t=>t.enabled = state.micOn && state.micAvailable);
@@ -1133,10 +1157,14 @@
       : '<li class="empty">Noch keine Geschenke.</li>';
     const top = rows[0];
     const goal = state.room?.goal;
+    // Server liefert immer ein Standard-Ziel (Creator-Ziel 500), auch
+    // wenn keins gesetzt ist: das ist keine echte Zahl und wird nicht
+    // angezeigt. Nur ein eigenes, benanntes Ziel erscheint.
+    const ownGoal = goal && Number(goal.coins) > 0 && goal.label && goal.label !== 'Creator-Ziel';
     els.rankChip.textContent = top
       ? '🏆 ' + nameOf(top) + ' · ' + Number(top.gift_coins || 0).toLocaleString('de-DE') + ' Coins'
-      : goal && Number(goal.coins) > 0
-        ? '🎯 ' + (goal.label || 'Creator-Ziel') + ' ' + Number(goal.progress || 0).toLocaleString('de-DE') + '/' + Number(goal.coins).toLocaleString('de-DE')
+      : ownGoal
+        ? '🎯 ' + goal.label + ' ' + Number(goal.progress || 0).toLocaleString('de-DE') + '/' + Number(goal.coins).toLocaleString('de-DE')
         : '🎁 0';
   }
   function addChat(m){
@@ -1468,21 +1496,33 @@
     },wait);
   }
 
+  function giftCardHtml(name,icon,coins,attr){
+    // Host kann sich selbst nichts senden: Karten ehrlich deaktiviert
+    // statt erst nach dem Tippen mit Fehler zu antworten.
+    const off = isHost() ? ' disabled aria-disabled="true" title="Im eigenen Live kannst du dir kein Geschenk senden"' : '';
+    return `<button class="gift-card" type="button" data-${attr}="${esc(name)}"${off}>
+        <span class="gift-icon">${icon}</span><strong>${esc(name)}</strong><small>${coins.toLocaleString('de-DE')} Coins</small>
+      </button>`;
+  }
   function renderGiftStrip(){
     if(!els.giftStrip) return;
-    els.giftStrip.innerHTML = gifts.slice(0,12).map(([name,icon,coins])=>`
-      <button class="gift-card" type="button" data-strip-gift="${esc(name)}">
-        <span class="gift-icon">${icon}</span><strong>${esc(name)}</strong><small>${coins.toLocaleString('de-DE')} Coins</small>
-      </button>`).join('');
+    els.giftStrip.innerHTML = gifts.slice(0,12).map(([name,icon,coins])=>giftCardHtml(name,icon,coins,'strip-gift')).join('');
     $$('[data-strip-gift]',els.giftStrip).forEach(b=>b.onclick=()=>sendGift(b.dataset.stripGift));
+    const note = $('#giftPanelNote');
+    if(note) note.textContent = isHost()
+      ? 'Du bist Host: Zuschauer senden dir Geschenke, du kannst dir selbst keins senden.'
+      : 'Geschenke geben Battle-Punkte. Herzen zählen im Battle ×3.';
   }
   function renderGifts(){
     renderGiftStrip();
-    els.giftGrid.innerHTML = gifts.map(([name,icon,coins])=>`
-      <button class="gift-card" type="button" data-gift="${esc(name)}">
-        <span class="gift-icon">${icon}</span><strong>${esc(name)}</strong><small>${coins.toLocaleString('de-DE')} Coins</small>
-      </button>`).join('');
+    els.giftGrid.innerHTML = gifts.map(([name,icon,coins])=>giftCardHtml(name,icon,coins,'gift')).join('');
     $$('[data-gift]',els.giftGrid).forEach(b=>b.onclick=()=>sendGift(b.dataset.gift));
+  }
+  function openGiftDialog(){
+    if(!state.room){ toast('Geschenke gibt es nur im Live.'); return; }
+    renderGifts();
+    els.giftMessage.textContent = isHost() ? 'Im eigenen Live kannst du dir kein Geschenk senden. Zuschauer senden dir Geschenke.' : '';
+    if(!els.giftDialog.open) els.giftDialog.showModal();
   }
   function giftCoins(name){ const g = gifts.find(x=>x[0] === name); return g ? g[2] : 0; }
   function disarmGift(){
@@ -1533,7 +1573,7 @@
     }
     finally{
       state.giftSending = false;
-      $$('[data-gift],[data-strip-gift]').forEach(b=>b.disabled = false);
+      $$('[data-gift],[data-strip-gift]').forEach(b=>b.disabled = isHost());
     }
   }
 
@@ -1590,6 +1630,43 @@
       $$('[data-game]',els.gameCatalog).forEach(b=>{ if(isHost()) setBusy(b,false); });
     }
   }
+  function handCardLabel(c){
+    if(c == null) return '';
+    if(typeof c === 'string') return c;
+    if(Array.isArray(c)) return c.join(' | ');            // Domino-Stein
+    if(c.s && c.r) return c.s + ' ' + c.r;                  // Mau-Mau
+    if(c.c && c.n) return c.c + ' ' + c.n;                  // Flivanto-Stapel
+    return '';
+  }
+  function boardCellLabel(type,v){
+    if(!v) return '';
+    if(type === 'chess'){
+      const black = {K:'♚',Q:'♛',R:'♜',B:'♝',N:'♞',P:'♟'};
+      const white = {K:'♔',Q:'♕',R:'♖',B:'♗',N:'♘',P:'♙'};
+      const set = String(v).charAt(0) === 'w' ? white : black;
+      return set[String(v).slice(1)] || v;
+    }
+    if(type === 'checkers') return v === 'b' ? '⚫' : v === 'w' ? '⚪' : v === 'B' ? '♚' : v === 'W' ? '♔' : v;
+    if(type === 'mill') return v === 'b' ? '⚫' : v === 'w' ? '⚪' : v;
+    return v;
+  }
+  function playGameSound(freqs){
+    // Echte Toene per WebAudio (nur nach Antippen, kein Autoplay).
+    try{
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if(!Ctx){ toast('Ton geht auf diesem Gerät nicht.'); return; }
+      const ctx = playGameSound.ctx || (playGameSound.ctx = new Ctx());
+      if(ctx.state === 'suspended') ctx.resume();
+      freqs.slice(0,8).forEach((f,i)=>{
+        const osc = ctx.createOscillator(), gain = ctx.createGain();
+        osc.frequency.value = Math.max(40,Math.min(4000,Number(f) || 440));
+        gain.gain.setValueAtTime(.18,ctx.currentTime + i * .28);
+        gain.gain.exponentialRampToValueAtTime(.001,ctx.currentTime + i * .28 + .24);
+        osc.connect(gain); gain.connect(ctx.destination);
+        osc.start(ctx.currentTime + i * .28); osc.stop(ctx.currentTime + i * .28 + .25);
+      });
+    }catch(e){ toast('Ton konnte nicht abgespielt werden.'); }
+  }
   function gameButton(label,action,extra = {},primary = false){
     return `<button type="button" class="${primary ? 'primary compact' : ''}" data-game-action="${action}" data-extra='${esc(JSON.stringify(extra))}'>${esc(label)}</button>`;
   }
@@ -1604,19 +1681,55 @@
     els.activeGame.hidden = false;
     const playersHtml = (game.players || []).map(p=>`<span class="game-player ${p.user_id === state.me?.user_id ? 'me' : ''}">${esc(nameOf(p))}${game.scores?.[p.user_id] ? ' · ' + game.scores[p.user_id] + ' Punkte' : ''}</span>`).join('');
     let body = '';
+    if(game.status === 'active' && !game.is_player)
+      body += '<p class="panel-note">👁 Zuschauer sehen zu. Nur Host und Gäste spielen mit – tippe auf 🙋 Gast werden, um beim nächsten Spiel dabei zu sein.</p>';
     if(game.question){
-      body += `<h4>${esc(game.question.q || '')}</h4><div class="answer-grid">${(game.question.o || []).map((o,i)=>`<button type="button" data-game-action="answer" data-extra='{"choice":${i}}'>${esc(o)}</button>`).join('')}</div>`;
+      body += `<h4>${esc(game.question.q || '')}</h4>`;
+      // Geraeusche raten: Ton wirklich abspielbar statt nur Text.
+      if(Array.isArray(game.question.sound) && game.question.sound.length)
+        body += `<p><button type="button" data-game-sound="${esc(game.question.sound.join(','))}">🔊 Geräusch anhören</button></p>`;
+      body += `<div class="answer-grid">${(game.question.o || []).map((o,i)=>`<button type="button" data-game-action="answer" data-extra='{"choice":${i}}'>${esc(o)}</button>`).join('')}</div>`;
     }
     if(game.type === 'vote' && game.options){
-      body += `<div class="answer-grid">${game.options.map((o,i)=>`<button type="button" data-game-action="vote" data-extra='{"choice":${i}}'>${esc(o)}</button>`).join('')}</div>`;
+      const votes = Object.values(game.votes || {});
+      body += `<div class="answer-grid">${game.options.map((o,i)=>`<button type="button" data-game-action="vote" data-extra='{"choice":${i}}'>${esc(o)} · ${votes.filter(v=>Number(v)===i).length}</button>`).join('')}</div>`;
+    }
+    if(game.type === 'card' && game.current != null){
+      const label = {11:'Bube',12:'Dame',13:'König',14:'Ass'}[game.current] || game.current;
+      body += `<p style="font-size:28px">🂡 Aktuelle Karte: <strong>${esc(label)}</strong></p>`;
+    }
+    if(game.type === 'slot' && Array.isArray(game.result))
+      body += `<p style="font-size:34px">${game.result.map(esc).join(' ')}</p>`;
+    if(game.type === 'coin' && game.result)
+      body += `<p style="font-size:24px">🪙 ${esc(game.result)}</p>`;
+    if(game.type === 'wheel' && game.result?.name)
+      body += `<p style="font-size:22px">🎡 ${esc(game.result.name)}</p>`;
+    if(game.type === 'guess' && Array.isArray(game.guesses) && game.guesses.length)
+      body += '<p>' + game.guesses.slice(-6).map(g=>`${esc(g.name || '')}: ${esc(g.number)} (${esc(g.hint || '')})`).join('<br>') + '</p>';
+    if(game.discard && ['maumau','stack'].includes(game.type))
+      body += `<p>Oben liegt: <strong>${esc(handCardLabel(game.discard))}</strong></p>`;
+    if(game.type === 'domino' && Array.isArray(game.chain) && game.chain.length)
+      body += `<p>Kette: <strong>${esc(handCardLabel(game.chain[0]))} … ${esc(handCardLabel(game.chain[game.chain.length-1]))}</strong></p>`;
+    if(game.type === 'racing' && game.distance)
+      body += `<p>🏎️ Deine Strecke: ${Number(game.distance[state.me?.user_id] || 0)}/${Number(game.finish || 50)} · deine Spur: ${['links','Mitte','rechts'][game.lanes?.[state.me?.user_id] ?? 1]} · Hindernis: ${['links','Mitte','rechts'][game.obstacle_lane ?? 1]}</p>`;
+    if(game.type === 'snake' && game.snakes)
+      body += `<p>🐍 Dein Kopf: Feld ${esc((game.snakes[state.me?.user_id] || [])[0] ?? '–')} · 🍎 Apfel: Feld ${esc(game.apple ?? '–')}</p>`;
+    if(game.type === 'labyrinth' && game.pos)
+      body += `<p>👾 Deine Position: Feld ${esc(game.pos[state.me?.user_id] ?? '–')} · Punkte übrig: ${(game.pellets || []).length} · Geister: ${(game.ghosts || []).map(esc).join(', ')}</p>`;
+    if(game.type === 'flappy' && game.birds){
+      const bird = game.birds[state.me?.user_id];
+      if(bird) body += `<p>🔥 ${bird.alive ? 'Du fliegst' : 'Abgestürzt'} · Höhe ${esc(bird.y)} · Punkte ${esc(bird.score || 0)}</p>`;
     }
     if(Array.isArray(game.board)){
-      const cols = game.board.length === 9 ? 3 : game.board.length === 42 ? 7 : game.board.length === 64 ? 8 : Math.ceil(Math.sqrt(game.board.length));
-      body += `<div class="board" style="grid-template-columns:repeat(${cols},1fr)">${game.board.map((v,i)=>`<button type="button" data-board="${i}">${esc(v || '')}</button>`).join('')}</div>`;
+      const cols = game.board.length === 9 ? 3 : game.board.length === 42 ? 7 : game.board.length === 64 ? 8 : game.type === 'mill' ? 6 : Math.ceil(Math.sqrt(game.board.length));
+      body += `<div class="board" style="grid-template-columns:repeat(${cols},1fr)">${game.board.map((v,i)=>{
+        const mark = state.selectedFrom === i && ['chess','checkers','mill'].includes(game.type) ? ' style="outline:2px solid var(--blue)"' : '';
+        return `<button type="button" data-board="${i}"${mark}>${esc(boardCellLabel(game.type,v))}</button>`;
+      }).join('')}</div>`;
     }
     if(game.masked) body += `<p style="font-size:28px;letter-spacing:.18em">${esc(game.masked)}</p>`;
     if(game.my_card?.length) body += `<p>Deine Bingo-Karte: ${game.my_card.map(esc).join(' · ')}</p><p>Gezogen: ${(game.drawn || []).map(esc).join(' · ') || 'noch keine Zahl'}</p>`;
-    if(game.my_hand?.length) body += `<div class="answer-grid">${game.my_hand.map((c,i)=>`<button type="button" data-game-action="play" data-extra='{"index":${i}}'>${esc(typeof c === 'string' ? c : JSON.stringify(c))}</button>`).join('')}</div>`;
+    if(game.my_hand?.length) body += `<div class="answer-grid">${game.my_hand.map((c,i)=>`<button type="button" data-game-action="play" data-extra='{"index":${i}}'>${esc(handCardLabel(c))}</button>`).join('')}</div>`;
     if(game.phrase) body += `<p><strong>Tippe:</strong> ${esc(game.phrase)}</p>`;
     if(game.word) body += `<p style="font-size:34px;font-weight:1000;color:${esc(game.ink || '#fff')}">${esc(game.word)}</p>`;
     if(game.options && game.type === 'color') body += `<div class="answer-grid">${game.options.map((o,i)=>`<button type="button" data-game-action="answer" data-extra='{"choice":${i}}'>${esc(o)}</button>`).join('')}</div>`;
@@ -1675,7 +1788,7 @@
     }
     if(game.status === 'active' && game.is_player){
       const map = {
-        ludo:[['Würfeln','roll']],wheel:[['Drehen','spin']],dice:[['Würfeln','roll']],
+        ludo:[['Würfeln','roll']],dice:[['Würfeln','roll']],
         heart:[['💖 Tippen','tap']],countdown:[['⏱️ Tippen','tap']],battlepoints:[['⚔️ Tippen','tap']],
         reaction:[['⚡ Jetzt tippen','tap']],bingo:[['Bingo rufen','claim']],slot:[['🎰 Drehen','spin']],
         card:[['Höher','choose',{choice:'higher'}],['Tiefer','choose',{choice:'lower'}]],
@@ -1692,6 +1805,12 @@
         maumau:[['Karte ziehen','draw']],stack:[['Karte ziehen','draw']],domino:[['Stein ziehen','draw']]
       };
       (map[game.type] || []).forEach(([label,action,extra])=>actions.push(gameButton(label,action,extra || {})));
+      // Gluecksrad dreht serverseitig nur der Host: Gaeste bekommen
+      // keinen toten Knopf, sondern den ehrlichen Hinweis.
+      if(game.type === 'wheel'){
+        if(isHost()) actions.push(gameButton('🎡 Drehen','spin'));
+        else body += '<p class="panel-note">🎡 Der Host dreht das Glücksrad.</p>';
+      }
       if(['guess','word','hangman','typing','crossword','citycountry'].includes(game.type)){
         body += `<form class="game-input-row" id="gameInputForm"><input id="gameInput" maxlength="120" placeholder="Antwort eingeben"><button class="primary compact" type="submit">Senden</button></form>`;
       }
@@ -1717,6 +1836,13 @@
       <div class="game-players">${playersHtml || '<span class="empty">Noch keine Spieler.</span>'}</div>
       ${body}
       <div class="game-actions">${actions.join('')}</div>`;
+    $$('[data-game-sound]',els.activeGame).forEach(b=>b.onclick=()=>
+      playGameSound(b.dataset.gameSound.split(',').map(Number)));
+    // Zuschauer im laufenden Spiel: Steuerung sichtbar, aber ehrlich
+    // deaktiviert statt Fehler nach jedem Tippen (Ton bleibt an).
+    if(game.status === 'active' && !game.is_player)
+      $$('[data-game-action],[data-board],[data-crossword-index],#gameInputForm button,#gameInputForm input',els.activeGame)
+        .forEach(b=>{ b.disabled = true; });
     $$('[data-game-action]',els.activeGame).forEach(b=>b.onclick=()=>{
       let extra = {}; try{ extra = JSON.parse(b.dataset.extra || '{}'); }catch(e){}
       gameAction(b.dataset.gameAction,extra);
@@ -1878,7 +2004,9 @@
       return;
     }
     if(feature === 'hearts'){ sendHearts(); return; }
-    if(feature === 'gifts'){ renderGifts(); els.giftMessage.textContent = isHost() ? 'Im eigenen Live kannst du dir kein Geschenk senden. Zuschauer senden dir Geschenke.' : ''; if(!els.giftDialog.open) els.giftDialog.showModal(); return; }
+    // Geschenke-Sheet (Schnellleiste + "Alle Geschenke" -> Dialog):
+    // vorher war das Panel nie oeffnbar, seine Knoepfe waren tot.
+    if(feature === 'gifts'){ renderGifts(); openSheet('#giftPanel'); return; }
     if(feature === 'chat'){ $$('.panel.sheet-open').forEach(el=>el.classList.remove('sheet-open')); setTimeout(()=>els.chatInput.focus({preventScroll:true}),60); return; }
     const target = {games:'#gamePanel',battle:'#battlePanel',guests:'#guestsPanel',ranking:'#rankingPanel'}[feature];
     if(target) openSheet(target);
@@ -1904,12 +2032,27 @@
     });
     if(faceCtrl){
       faceCtrl.buildPicker($('#faceFilterPicker'));
+      // Filter schon vor dem Live waehlen/abschalten (nur Symbole,
+      // Tracking automatisch) statt erst im Live-Menue.
+      faceCtrl.buildPicker($('#lobbyFaceFilterPicker'));
       // Tippen im Filter-Bereich darf das Mehr-Menue nicht schliessen.
       $('#faceFilterPicker')?.addEventListener('click', e => e.stopPropagation());
     }
     $('#leaveBtn').onclick = () => leaveRoom(false);
     els.endBtn.onclick = () => leaveRoom(true);
     const viewerHint = () => { if(state.room && !isPublisher() && !state.guestRequested) toast('Nur für dich sichtbar. Tippe auf ⋯ → „Gast werden“, damit dich alle sehen.'); };
+    // Zuschauer: Kamera/Mikro/Bildschirm wuerden nur unsichtbar lokal
+    // starten (keine Kachel, kein Sender) – ehrlich stattdessen zum
+    // Gast-Werden fuehren. Host/Gast (auch mit Kamera-Fehler) duerfen
+    // jederzeit neu starten.
+    const viewerMediaBlocked = () => {
+      if(!state.room || isHost() || state.me?.role === 'guest') return false;
+      toast(state.guestRequested
+        ? 'Anfrage läuft. Kamera und Mikrofon starten, sobald der Host dich annimmt.'
+        : 'Als Zuschauer ist deine Kamera aus. Tippe auf „Gast werden“, dann sehen und hören dich alle.');
+      goFeature('guests');
+      return true;
+    };
     const mediaTapGuard = btn => {
       const now = Date.now();
       if(btn.dataset.tapAt && now - Number(btn.dataset.tapAt) < 300) return false;
@@ -1918,6 +2061,7 @@
       setBusy(btn,true); return true;
     };
     els.micBtn.onclick = async () => {
+      if(viewerMediaBlocked()) return;
       if(!mediaTapGuard(els.micBtn)) return;
       try{
         if(!state.localStream?.active){ await enableMedia(); toast(state.mediaNotice || 'Mikrofon ist an.'); }
@@ -1927,6 +2071,7 @@
       finally{ setBusy(els.micBtn,false); applyMediaState(); }
     };
     els.cameraBtn.onclick = async () => {
+      if(viewerMediaBlocked()) return;
       if(!mediaTapGuard(els.cameraBtn)) return;
       try{
         if(!state.localStream?.active){ await enableMedia(); toast(state.mediaNotice || 'Kamera ist an.'); }
@@ -1935,8 +2080,8 @@
       }catch(e){ toast(e.message); }
       finally{ setBusy(els.cameraBtn,false); applyMediaState(); }
     };
-    $('#flipBtn').onclick = flipCamera;
-    $('#screenBtn').onclick = toggleScreen;
+    $('#flipBtn').onclick = () => { if(!viewerMediaBlocked()) flipCamera(); };
+    $('#screenBtn').onclick = () => { if(!viewerMediaBlocked()) toggleScreen(); };
     els.guestBtn.onclick = becomeGuest;
     if(els.guestRequestBtn) els.guestRequestBtn.onclick = becomeGuest;
     if(els.fullscreenBtn){
@@ -1962,7 +2107,7 @@
     $('#battleBtn').onclick = () => goFeature('battle');
     $('#chatBtn').onclick = () => goFeature('chat');
     $('#heartBtn').onclick = sendHearts;
-    $('#allGiftsBtn').onclick = () => goFeature('gifts');
+    $('#allGiftsBtn').onclick = openGiftDialog;
     $$('[data-feature]').forEach(b=>b.onclick=()=>goFeature(b.dataset.feature));
     async function shareLive(){
       if(state.shareBusy) return;
