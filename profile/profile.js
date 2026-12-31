@@ -493,7 +493,11 @@
       }) && /^([a-z]{2,}|xn--[a-z0-9-]+)$/.test(labels[labels.length - 1]);
       if (u.protocol !== 'https:' || u.username || u.password ||
           !hostOk ||
-          /\.(local|internal|localhost|invalid|test)$/.test(host)) return null;
+          /* Snapshot 69 (2363): .example/.home.arpa lehnt das
+             Backend ab - Vorschau darf kein ✓ zeigen, das beim
+             Speichern die ganze Liste scheitern laesst. */
+          /\.(local|internal|localhost|invalid|test|example)$/.test(host) ||
+          host === 'home.arpa' || /\.home\.arpa$/.test(host)) return null;
       return u.href;
     } catch (e) { return null; }
   }
@@ -504,11 +508,13 @@
     var t = String(v == null ? '' : v).trim();
     /* Snapshot 68 (2263): 'example.de:8443/x' ist Host:Port, kein
        Schema - https ergaenzen statt faelschlich ablehnen. */
-    if (/^[a-z0-9-]+(\.[a-z0-9-]+)+:\d+(\/|\?|#|$)/i.test(t)) {
+    /* Snapshot 69 (2363): IDN-Domain ohne https (münchen.de)
+       geht auch - safeProfileLink prueft die Punycode-Form. */
+    if (/^[\p{L}\p{N}-]+(\.[\p{L}\p{N}-]+)+:\d+(\/|\?|#|$)/iu.test(t)) {
       return 'https://' + t;
     }
     if (/^[a-z][a-z0-9+.-]*:/i.test(t) || /\s/.test(t)) return t;
-    if (/^(www\.)?[a-z0-9-]+(\.[a-z0-9-]+)+(\/|\?|#|$)/i.test(t)) {
+    if (/^(www\.)?[\p{L}\p{N}-]+(\.[\p{L}\p{N}-]+)+(\/|\?|#|$)/iu.test(t)) {
       return 'https://' + t;
     }
     return t;
@@ -1261,6 +1267,8 @@
         shopState.catalog = null; shopState.buyKeys = {};
         shopState.buying = false; shopState.q = '';
         shopState.category = 'all'; shopState.affordable = false;
+        shopState.sort = 'default'; walletState.clearExchange = false;
+        walletState.reloadAfterBusy = false; imgBust = 0;
         adminState.adjustKeys = {}; adminState.mainIds = {};
         adminState.overviewSeq++;
         txKind = ''; editDraftRestore = null; editInitial = null;
@@ -1416,14 +1424,29 @@
         });
       });
       bindPosts();
-      /* Kaputte Bild-URL ehrlich als leer zeigen statt kaputtem Icon. */
+      /* Kaputte Bild-URL ehrlich als leer zeigen statt kaputtem Icon.
+         Snapshot 69 (2361/2362): erst die andere Quelle (pv/me)
+         versuchen - ein kaputter Erstwert darf das gueltige Bild
+         nicht verstecken; ohne Fallback ehrlich 'laedt nicht'
+         statt 'einrichten' (gespeichert ist es ja). */
+      var altAvatar = safeImgUrl(me.avatar_url);
+      var altBanner = safeImgUrl(me.banner_url);
       el.querySelectorAll('.flv-hero img').forEach(function (im) {
         im.addEventListener('error', function () {
-          if (im.getAttribute('data-hero-img') === 'banner') {
+          var isBanner = im.getAttribute('data-hero-img') === 'banner';
+          var alt = bustUrl(isBanner ? altBanner : altAvatar);
+          if (alt && im.getAttribute('src') !== alt &&
+              !im.getAttribute('data-fallback-tried')) {
+            im.setAttribute('data-fallback-tried', '1');
+            im.src = alt;
+            return;
+          }
+          if (isBanner) {
             im.parentNode.classList.add('flv-banner-empty');
             var cta = im.parentNode.querySelector('.flv-banner-cta');
-            if (cta) cta.textContent = '🌄 Banner einrichten';
-            im.parentNode.setAttribute('aria-label', 'Banner einrichten');
+            if (cta) cta.textContent = '🌄 Banner ändern (lädt gerade nicht)';
+            im.parentNode.setAttribute('aria-label',
+              'Banner ändern, lädt gerade nicht');
             im.remove();
           } else {
             var ava = im.parentNode;
@@ -1834,14 +1857,12 @@
       }).then(function (r) {
         /* Snapshot 56 (1074): Erfolg nur mit Server-Echo der
            gespeicherten Werte (Bio leer = null/''), kein Fake-Toast. */
-        var got = r && (r.profile || r.user);
-        /* Snapshot 62 (1662): Echo-Felder nur Text/null - ein Objekt
-           darf per String() nicht zufällig der gesendete Text werden. */
-        if (got && (typeof got.display_name !== 'string' ||
-            (got.bio != null && typeof got.bio !== 'string') ||
-            (got.interests != null && typeof got.interests !== 'string'))) {
-          got = null;
-        }
+        /* Snapshot 69 (2363): alle Echo-Quellen pruefen - ein
+           widersprechendes user.-Echo darf kein Erfolg sein,
+           auch wenn profile. passt (und umgekehrt). */
+        var echoSrcs = [r && r.profile, r && r.user].filter(
+          function (x) { return x && typeof x === 'object'; });
+        var got = echoSrcs[0] || null;
         var normBio = function (v) {
           return v == null ? '' : String(v).replace(/\r\n?/g, '\n')
             .replace(/\n{3,}/g, '\n\n').trim();
@@ -1857,20 +1878,28 @@
         var normName = function (v) {
           return String(v || '').trim().replace(/\s+/g, ' ');
         };
-        if (!got || normName(got.display_name) !==
-              normName(sentProfile.display_name) ||
-            normBio(got.bio) !== normBio(sentProfile.bio) ||
-            normList(got.interests) !== normList(sentProfile.interests) ||
-            /* Snapshot 59 (1375): fehlende/kaputte Schalter-Echos
-               sind kein 'aus' - nur true/1 bzw. false/0 zaehlen. */
-            !((got.show_city === true || got.show_city === 1 ||
-               got.show_city === false || got.show_city === 0) &&
-              (got.show_city === true || got.show_city === 1) ===
-                sentProfile.show_city) ||
-            !((got.show_distance === true || got.show_distance === 1 ||
-               got.show_distance === false || got.show_distance === 0) &&
-              (got.show_distance === true || got.show_distance === 1) ===
-                sentProfile.show_distance)) {
+        var echoFieldOk = function (g, field) {
+          if (!(field in g)) return true; /* Quelle ohne Feld: kein Widerspruch */
+          if (field === 'display_name') return typeof g[field] === 'string' &&
+            normName(g[field]) === normName(sentProfile.display_name);
+          if (field === 'bio') return (g[field] == null ||
+            typeof g[field] === 'string') &&
+            normBio(g[field]) === normBio(sentProfile.bio);
+          if (field === 'interests') return (g[field] == null ||
+            typeof g[field] === 'string') &&
+            normList(g[field]) === normList(sentProfile.interests);
+          /* Snapshot 59 (1375): Schalter nur true/1 bzw. false/0. */
+          return (g[field] === true || g[field] === 1 ||
+              g[field] === false || g[field] === 0) &&
+            (g[field] === true || g[field] === 1) === sentProfile[field];
+        };
+        var echoFields = ['display_name', 'bio', 'interests',
+          'show_city', 'show_distance'];
+        if (!got || !echoFields.every(function (f) {
+              return f in got && echoFieldOk(got, f); }) ||
+            !echoSrcs.every(function (g) {
+              return echoFields.every(function (f) {
+                return echoFieldOk(g, f); }); })) {
           throw new Error('Server hat die Profilwerte nicht bestätigt. ' +
             'Bitte neu laden und prüfen.');
         }
@@ -2343,7 +2372,7 @@
          bekaeme derselbe Tausch nach verlorener Antwort + Betrag
          weg/zurueck einen neuen Key und koennte doppelt buchen.
          Neuer Key nur bei anderer Signatur (Klick) / Erfolg / totem Key. */
-      var n = /^\d+$/.test(amt.value.trim()) ? Number(amt.value.trim()) : NaN;
+      var n = /^\+?\d+$/.test(amt.value.trim()) ? Number(amt.value.trim()) : NaN;
       var out = $('#flv-ex-preview');
       var exBtn = $('#flv-ex-btn');
       if (!Number.isSafeInteger(n) || n <= 0 || n > 1e12) {
@@ -2425,7 +2454,7 @@
         .forEach(function (x) { x.disabled = true; });
     }
     $('#flv-ex-btn').addEventListener('click', function (ev) {
-      var n = /^\d+$/.test(amt.value.trim()) ? Number(amt.value.trim()) : NaN, got = preview(true);
+      var n = /^\+?\d+$/.test(amt.value.trim()) ? Number(amt.value.trim()) : NaN, got = preview(true);
       if (got == null) return toast('Bitte einen gültigen Betrag eingeben.');
       if (got <= 0) return toast('Betrag zu klein für einen Tausch.');
       var from = dir.value === 'coins_to_diamonds' ? 'Coins' : 'Diamanten';
@@ -2457,8 +2486,13 @@
               .forEach(function (x) { x.disabled = false; });
             preview(true);
             toast('⚠️ Server hat den Tausch nicht bestätigt – bitte Guthaben neu laden und prüfen.');
+            walletState.reloadAfterBusy = false;
             loadWallet(); refreshAcc('flv-tx-acc');
             return;
+          }
+          if (walletState.reloadAfterBusy) {
+            walletState.reloadAfterBusy = false;
+            setTimeout(loadWallet, 0);
           }
           walletState.clearExchange = true; /* Erfolg: Betrag nicht stehen lassen */
           walletState.exchangeKey = null; walletState.exchangeSig = '';
@@ -2486,14 +2520,28 @@
           if (!document.contains(amt) && walletState.wallet) {
             renderWallet(walletState.wallet);
           }
+          if (walletState.reloadAfterBusy) {
+            walletState.reloadAfterBusy = false; loadWallet();
+          }
           toast(e.message); /* Guthaben-Anzeige bleibt unverändert */
         });
     });
   }
   function loadWallet() {
+    /* Snapshot 69 (2365): waehrend Tausch/Kauf kein paralleles
+       Laden - die Antwort koennte den Stand VOR der Buchung nach
+       dem Erfolgs-Echo zeigen (Anzeige gesenkt). Danach neu laden. */
+    if (walletState.exchanging ||
+        (typeof shopState !== 'undefined' && shopState.buying)) {
+      walletState.reloadAfterBusy = true; return;
+    }
     var seq = ++walletState.seq; /* neuester Ladevorgang gewinnt */
     api('/wallet').then(function (r) {
       if (seq !== walletState.seq) return; /* neuerer Stand gewinnt */
+      if (walletState.exchanging ||
+        (typeof shopState !== 'undefined' && shopState.buying)) {
+        walletState.reloadAfterBusy = true; return;
+      }
       if (walletObj(r.wallet)) renderWallet(r.wallet);
       else throw new Error('Wallet konnte nicht geladen werden.');
     }).catch(function (e) {
@@ -2723,9 +2771,15 @@
   var shopState = { catalog: null, category: 'all', buyKeys: {}, buying: false,
     q: '', sort: 'default', affordable: false }; /* 65 (1966) */
   function shopSpendable(cur) {
-    var w = walletState.wallet ||
-      (shopState.catalog && shopState.catalog.wallet) || {};
+    var w = walletState.wallet || {};
     var bal = balVal(cur === 'coins' ? w.coins : w.diamonds);
+    /* Snapshot 69 (2364): kaputte Waehrung in der Wallet darf den
+       echten Katalog-Stand derselben Waehrung nicht verdecken. */
+    if (bal == null && shopState.catalog && shopState.catalog.wallet) {
+      bal = balVal(cur === 'coins'
+        ? shopState.catalog.wallet.coins
+        : shopState.catalog.wallet.diamonds);
+    }
     if (bal == null) return null;
     var floor = isMainAdminMe() ? WALLET_FLOOR[cur] : 0;
     return Math.max(0, bal - floor);
@@ -2944,10 +2998,10 @@
         if (validPrice(pk.diamonds)) {
           pkParts.push(fmtNum(pk.diamonds) + ' Diamanten');
         }
-        return '<div class="flv-kv"><span>' + esc(strVal(pk.name) ||
-          pkParts.join(' + ')) +
-          (strVal(pk.name) && pkParts.length
-            ? ' (' + esc(pkParts.join(' + ')) + ')' : '') +
+        /* Snapshot 69 (2368): Paketname ist ungepruefter Server-
+           Text und koennte einen Kauf versprechen - nur Betraege. */
+        return '<div class="flv-kv"><span>' +
+          esc(pkParts.join(' + ')) +
           '</span><b>' + esc(fmtEur(eurVal(pk.price_eur))) + ' · deaktiviert</b></div>';
       }).join('') : '');
     body.innerHTML = topupHtml +
@@ -3093,18 +3147,43 @@
             var paidOk = r.paid == null || (r.paid &&
               r.paid.currency === cur &&
               intVal(r.paid.amount) === intVal(price));
+            /* Snapshot 69 (2367): Besitz-Echo muss aktiv sein -
+               eine alte abgelaufene Zeile beweist keinen Kauf;
+               Grant-Echo darf dem Artikel nicht widersprechen. */
+            var grantOk = !r.item ||
+              ((r.item.grant_type === undefined ||
+                r.item.grant_type === item.grant_type) &&
+               (r.item.grant_amount === undefined ||
+                intVal(r.item.grant_amount) ===
+                  intVal(item.grant_amount)));
             var invOk = (item.grant_type === 'coins' ||
                 item.grant_type === 'diamonds' ||
                 !Array.isArray(r.inventory)) ||
               r.inventory.some(function (x) {
-                return x && String(x.item_id) === String(item.id);
+                if (!x || String(x.item_id) !== String(item.id)) {
+                  return false;
+                }
+                if (x.quantity != null &&
+                    !(intVal(x.quantity) > 0)) return false;
+                /* Snapshot 69 (2367, Nachpruefung): active UND
+                   Ablauf muessen stimmen - active:true mit
+                   gestrigem Ablauf ist kein Kaufbeweis. */
+                if (x.active !== undefined && !flagTrue(x.active)) {
+                  return false;
+                }
+                if (!x.expires_at) return true;
+                var expT = Date.parse(String(x.expires_at)
+                  .replace(' ', 'T') +
+                  (/Z|[+-]\d\d:?\d\d$/.test(x.expires_at) ? '' : 'Z'));
+                return isFinite(expT) && expT > Date.now();
               });
             if (!walletEchoOk(r.wallet) || !itemEchoOk || !paidOk ||
-                !invOk ||
+                !grantOk || !invOk ||
                 (isMainAdminName() && !walletFloorOk(r.wallet))) {
               toast('⚠️ Server hat den Kauf nicht bestätigt – bitte Shop/Guthaben neu laden und prüfen.');
               var curBody1 = document.querySelector(
                 '#flv-shop-acc .flv-acc-body');
+              walletState.reloadAfterBusy = false;
               loadWallet(); loadShop(curBody1 || body);
               refreshAcc('flv-tx-acc');
               return;
@@ -3113,6 +3192,10 @@
             toast(flagTrue(r.already_purchased) ? 'Kauf war schon gebucht – nicht doppelt.'
               : 'Gekauft: ' + (strVal(item.name) || (typeof item.id === 'string' ? item.id : String(intVal(item.id)))));
             renderWallet(r.wallet);
+            if (walletState.reloadAfterBusy) {
+              walletState.reloadAfterBusy = false;
+              setTimeout(loadWallet, 0);
+            }
             refreshAcc('flv-tx-acc');
             /* Ohne Inventar in der Antwort Katalog neu laden statt
                veralteten Besitz zu zeigen (Buchung bleibt Serverstand). */
@@ -3149,6 +3232,10 @@
             /* Snapshot 67 (2167): Profil-Refresh waehrend des Kaufs
                ersetzt den Shop-Koerper - aktuellen zeichnen, sonst
                bleiben die neuen Kauf-Knoepfe gesperrt. */
+            if (walletState.reloadAfterBusy) {
+              walletState.reloadAfterBusy = false;
+              setTimeout(loadWallet, 0);
+            }
             var curShopBody = document.querySelector(
               '#flv-shop-acc .flv-acc-body');
             if (shopState.catalog) renderShop(curShopBody || body);
@@ -3202,14 +3289,14 @@
       visSave.addEventListener('click', function (ev) {
         ev.target.disabled = true;
         visSel.disabled = true; /* Antwort darf neue Auswahl nicht ueberschreiben */
+        var wantVis = visSel.value;
         api('/me/visibility', { method: 'PATCH', body: {
-          account_visibility: visSel.value } })
+          account_visibility: wantVis } })
           .then(function (r2) {
-            /* Snapshot 59 (1374): Erfolg nur mit Server-Echo -
-               fehlendes/kaputtes Echo ist kein Fake-'gespeichert',
-               die alte bestaetigte Auswahl bleibt stehen. */
-            if (!r2 || ['public', 'followers', 'private']
-                .indexOf(r2.account_visibility) < 0) {
+            /* Snapshot 59 (1374): Erfolg nur mit Server-Echo.
+               Snapshot 69: Echo muss der gewaehlte Wert sein -
+               ein anderer gueltiger Wert ist kein Erfolg. */
+            if (!r2 || r2.account_visibility !== wantVis) {
               visSel.value = visSaved;
               throw new Error('Server hat die Sichtbarkeit nicht bestätigt.');
             }
@@ -3284,7 +3371,11 @@
         ev.target.disabled = true;
         api('/me/moderation/appeal', { method: 'POST', body: { text: text } })
           .then(function (r2) {
-            toast(strVal(r2.message) || 'Einspruch gesendet.');
+            if (!r2 || r2.ok !== true ||
+                r2.appeal_status !== 'open') {
+              throw new Error('Server hat den Einspruch nicht bestätigt.');
+            }
+            toast('Einspruch gesendet.');
             loadModStatus(body); /* zeigt jetzt den offenen Einspruch */
           })
           .catch(function (e) { ev.target.disabled = false; toast(e.message); });
@@ -3330,7 +3421,12 @@
           b.disabled = true;
           api('/me/blocks/unblock', { method: 'POST', body: {
             target_user_id: Number(b.getAttribute('data-unblock')) } })
-            .then(function () { toast('Entblockt.'); loadBlocks(body); })
+            .then(function (r2) {
+              if (!r2 || r2.ok !== true || r2.unblocked !== true) {
+                throw new Error('Server hat das Entblocken nicht bestätigt.');
+              }
+              toast('Entblockt.'); loadBlocks(body);
+            })
             .catch(function (e) { b.disabled = false; toast(e.message); });
         });
       });
@@ -3406,7 +3502,12 @@
           api('/me/subscriptions/cancel', { method: 'POST', body: {
             kind: b.getAttribute('data-sub-cancel'),
             host_id: Number(b.getAttribute('data-host')) } })
-            .then(function (r2) { toast(strVal(r2.message) || 'Gekündigt.'); loadSubs(body); })
+            .then(function (r2) {
+              if (!r2 || r2.ok !== true) {
+                throw new Error('Server hat die Kündigung nicht bestätigt.');
+              }
+              toast(strVal(r2.message) || 'Gekündigt.'); loadSubs(body);
+            })
             .catch(function (e) { b.disabled = false; toast(e.message); });
         });
       });
@@ -3457,7 +3558,9 @@
             loadSessions(body); return;
           }
           api('/me/sessions/revoke', { method: 'POST', body: { id: Number(others[i].id) } })
-            .then(function () { done++; }, function () { failed++; })
+            .then(function (r2) {
+              if (r2 && r2.ok === true) done++; else failed++;
+            }, function () { failed++; })
             .then(function () { step(i + 1); });
         };
         step(0);
@@ -3469,7 +3572,10 @@
           b.disabled = true;
           api('/me/sessions/revoke', { method: 'POST', body: {
             id: Number(b.getAttribute('data-revoke-session')) } })
-            .then(function () {
+            .then(function (r2) {
+              if (!r2 || r2.ok !== true) {
+                throw new Error('Server hat das Abmelden nicht bestätigt.');
+              }
               if (current) { toast('Abgemeldet.'); reloadTop(); }
               else { toast('Gerät abgemeldet.'); loadSessions(body); }
             })
@@ -3496,9 +3602,16 @@
           /* Snapshot 59 (1373): Echo Pflicht und typstreng
              (true/1 bzw. false/0) - fehlend/null/'false' ist
              kein Erfolg, Schalter springt ehrlich zurueck. */
-          var saved = r && r.profile ? r.profile.show_city : undefined;
-          var savedBool = saved === true || saved === 1 ? true
-            : saved === false || saved === 0 ? false : null;
+          /* Snapshot 69: alle Echo-Quellen muessen passen. */
+          var cityEchoes = [r && r.profile, r && r.user]
+            .filter(function (x) {
+              return x && typeof x === 'object' && 'show_city' in x;
+            }).map(function (x) { return x.show_city; });
+          var savedBool = cityEchoes.length && cityEchoes.every(
+              function (v) { return v === true || v === 1; }) ? true
+            : cityEchoes.length && cityEchoes.every(
+              function (v) { return v === false || v === 0; }) ? false
+            : null;
           if (savedBool === null || savedBool !== want) {
             throw new Error('Server hat die Stadt-Einstellung nicht übernommen.');
           }
@@ -3534,7 +3647,13 @@
       api('/me/password', { method: 'POST', body: {
         current_password: cur, new_password: n1 } })
         .then(function (r) {
-          toast(strVal(r.message) || 'Passwort geändert.');
+          /* Snapshot 69 (2369, Nachpruefung): Erfolg nur mit
+             ok:true-Echo (Backend sendet es), kein Server-Text
+             als Erfolgsbeweis. */
+          if (!r || r.ok !== true) {
+            throw new Error('Server hat die Passwort-Änderung nicht bestätigt.');
+          }
+          toast('Passwort geändert. Andere Geräte wurden abgemeldet.');
           $('#flv-pw-cur').value = ''; $('#flv-pw-new').value = '';
           $('#flv-pw-new2').value = ''; pw.disabled = false;
           pwFields.forEach(function (f) { f.disabled = false; });
@@ -3576,7 +3695,12 @@
       if (!confirm('Abmelden?')) return;
       lo.disabled = true; if (loa) loa.disabled = true;
       api('/logout', { method: 'POST', body: {} })
-        .then(function () { reloadTop(); })
+        .then(function (r) {
+          if (!r || r.ok !== true) {
+            throw new Error('Server hat das Abmelden nicht bestätigt.');
+          }
+          reloadTop();
+        })
         .catch(function (e) {
           lo.disabled = false; if (loa) loa.disabled = false;
           toast(e.message);
@@ -3587,7 +3711,12 @@
       if (!confirm('Auf allen Geräten abmelden?')) return;
       loa.disabled = true; if (lo) lo.disabled = true;
       api('/logout-all', { method: 'POST', body: {} })
-        .then(function () { reloadTop(); })
+        .then(function (r) {
+          if (!r || r.ok !== true) {
+            throw new Error('Server hat das Abmelden nicht bestätigt.');
+          }
+          reloadTop();
+        })
         .catch(function (e) {
           loa.disabled = false; if (lo) lo.disabled = false;
           toast(e.message);
@@ -3617,7 +3746,12 @@
       if (deBtn) deBtn.disabled = true;
       if (delBtn) delBtn.disabled = true;
       api(path, { method: 'POST', body: { password: pwv, confirm: word } })
-        .then(function () {
+        .then(function (r) {
+          /* Snapshot 69 (2370, Nachpruefung): Deaktivieren/
+             Loeschen nur mit ok:true-Echo als Erfolg zeigen. */
+          if (!r || r.ok !== true) {
+            throw new Error('Server hat den Vorgang nicht bestätigt.');
+          }
           toast(mode === 'delete' ? 'Konto gelöscht.' : 'Konto deaktiviert.');
           reloadTop();
         })
@@ -4071,7 +4205,12 @@
       };
       var warnings = dedupeById(r.warnings), strikes = dedupeById(r.strikes),
           appeals = dedupeById(r.appeals);
-      var seen = {}, revokeBtn = function (uid) {
+      var seen = {}, revokeBtn = function (uid, uname) {
+        /* Snapshot 69 (2370): Haupt-Admin auch in der Mod-Liste
+           geschuetzt (Panel sieht nur er selbst). */
+        if (strVal(uname).trim().toLowerCase() === 'mrflammenfurz') {
+          return '<span class="flv-note">🛡️ Haupt-Admin geschützt</span>';
+        }
         if (seen[uid]) return '';
         seen[uid] = true;
         return '<button class="flv-btn sm alt" data-mod-revoke="' + Number(uid) +
@@ -4082,17 +4221,18 @@
         (appeals.length ? appeals.map(function (a) {
           return '<div class="flv-admin-user"><p class="flv-note" style="margin-top:0">✉️ @' +
             esc(strVal(a.username)) + ': ' + esc(strVal(a.text)) + '</p>' +
-            '<div class="flv-row">' + revokeBtn(a.user_id) +
-            '<button class="flv-btn sm danger" data-mod-reject="' +
+            '<div class="flv-row">' + revokeBtn(a.user_id, a.username) +
+            (strVal(a.username).trim().toLowerCase() === 'mrflammenfurz'
+              ? '' : '<button class="flv-btn sm danger" data-mod-reject="' +
             Number(a.user_id) + '"' + (validId(a.user_id) ? '' : ' disabled') +
-            '>Einspruch ablehnen</button></div></div>';
+            '>Einspruch ablehnen</button>') + '</div></div>';
         }).join('') : '<p class="flv-note">Keine offenen Einsprüche.</p>');
       html += '<h3>Verwarnungen</h3>' + (warnings.length ? warnings.map(function (w) {
         return '<div class="flv-kv"><span>@' + esc(strVal(w.username)) + ' · ' +
           esc(strVal(w.category)) + ' · ' + esc(strVal(w.status)) + '</span><b>' +
           esc(fmtDate(strVal(w.created_at)).split(',')[0]) + '</b></div>' +
           (w.status === 'active'
-            ? '<div class="flv-row">' + revokeBtn(w.user_id) + '</div>' : '');
+            ? '<div class="flv-row">' + revokeBtn(w.user_id, w.username) + '</div>' : '');
       }).join('') : '<p class="flv-note">Keine Verwarnungen.</p>');
       html += '<h3>Sperren</h3>' + (strikes.length ? strikes.map(function (s) {
         /* Snapshot 61 (1570): 'false' ist weder dauerhaft noch
@@ -4105,14 +4245,25 @@
           (revoked ? ' · aufgehoben' : '') + '</span><b>' +
           esc(fmtDate(strVal(s.created_at)).split(',')[0]) + '</b></div>' +
           (!revoked
-            ? '<div class="flv-row">' + revokeBtn(s.user_id) + '</div>' : '');
+            ? '<div class="flv-row">' + revokeBtn(s.user_id, s.username) + '</div>' : '');
       }).join('') : '<p class="flv-note">Keine Sperren.</p>');
       body.innerHTML = html;
+      var lockModBtns = function () {
+        /* Snapshot 69 (2369, Nachpruefung): nur vorher freie
+           Knoepfe spaeter wieder freigeben - ein Knopf mit
+           kaputter Nutzer-ID bleibt gesperrt. */
+        var all = Array.prototype.slice.call(body.querySelectorAll(
+          '[data-mod-reject],[data-mod-revoke]'))
+          .filter(function (x) { return !x.disabled; });
+        all.forEach(function (x) { x.disabled = true; });
+        return all;
+      };
       body.querySelectorAll('[data-mod-reject]').forEach(function (b) {
         b.addEventListener('click', function () {
           if (!confirm('Einspruch wirklich ablehnen? Verwarnungen/Sperre ' +
               'bleiben bestehen, der Nutzer kann neu Einspruch einlegen.')) return;
-          b.disabled = true;
+          /* Snapshot 69 (2369): Ablehnen+Aufheben nicht parallel. */
+          var modBtns = lockModBtns();
           api('/admin/moderation/appeal-reject', { method: 'POST', body: {
             user_id: Number(b.getAttribute('data-mod-reject')) } })
             .then(function (r) {
@@ -4121,14 +4272,17 @@
               }
               toast('Einspruch abgelehnt.'); loadAdminMod(body);
             })
-            .catch(function (e) { b.disabled = false; toast(e.message); });
+            .catch(function (e) {
+              modBtns.forEach(function (x) { x.disabled = false; });
+              toast(e.message);
+            });
         });
       });
       body.querySelectorAll('[data-mod-revoke]').forEach(function (b) {
         b.addEventListener('click', function () {
           if (!confirm('Verwarnungen/Sperre für diesen Nutzer aufheben? ' +
               'Der Haupt-Admin ist geschützt.')) return;
-          b.disabled = true;
+          var modBtns2 = lockModBtns();
           api('/admin/moderation/revoke', { method: 'POST', body: {
             user_id: Number(b.getAttribute('data-mod-revoke')) } })
             .then(function (r) {
@@ -4143,7 +4297,10 @@
                 : 'Aufgehoben.');
               loadAdminMod(body);
             })
-            .catch(function (e) { b.disabled = false; toast(e.message); });
+            .catch(function (e) {
+              modBtns2.forEach(function (x) { x.disabled = false; });
+              toast(e.message);
+            });
         });
       });
     }).catch(function (e) { if (!accStale(body, seq)) accFail(body, e); });
