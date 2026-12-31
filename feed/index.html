@@ -233,7 +233,12 @@ addEventListener('hashchange',()=>{
  if(location.hash==='#news'){newsFromHash(true);return}
  newsHashDone=false});
 newsFromHash();
-/* Snapshot 69 (2347, KI5): Konto-Sperre stoppt den Mini-Player
+/* Snapshot 74 (2841-2850, KI5): Live-/Session-Stopp raeumt die
+   Anzeige auch bei abweichender Video-ID ab, Konto-Sperre aus
+   jedem Stand-Job stoppt den Mini-Player (nicht nur Anzeige weg).
+   Regeln unveraendert: YT bleibt in Flivanto, Mini-Player laeuft
+   beim Reiterwechsel weiter, Live stoppt, Link/Merken geht.
+   Snapshot 69 (2347, KI5): Konto-Sperre stoppt den Mini-Player
    und die Karte zeigt danach kein „laeuft“ mehr (Zustands-
    Abfrage holt es nicht zurueck, erst ein erfolgreicher
    Merk-Stand gibt YouTube wieder frei); kaputter Merk-Eintrag
@@ -295,8 +300,14 @@ addEventListener('message',e=>{
   renderYtMeta()}
  else if(d.type==='flivanto:yt-stopped'){
   // 67: Stopp mit fremder Video-ID ist veraltet (neues Lied laeuft
-  // schon) - Anzeige bleibt. Ohne ID (Live/Session) raeumt er ab.
-  if(d.videoId&&ytNow&&d.videoId!==ytNow.id)return;
+  // schon) - Anzeige bleibt. Ohne ID raeumt er ab.
+  // 74 (2841): Live/Session stoppt IMMER (wie in create
+  // ytMiniStopped) - die Shell meldet dabei die ID des gestoppten
+  // Mini-Videos mit; wich die Home-Anzeige davon ab (veralteter
+  // Zustand), blieb „laeuft gerade“ stehen, obwohl Live den
+  // Mini-Player beendet hatte.
+  if(d.videoId&&ytNow&&d.videoId!==ytNow.id
+   &&d.reason!=='live'&&d.reason!=='session')return;
   ytNow=null;renderYtMeta()}});
 askYtState();
 document.getElementById('cLive').onclick=()=>go('flivanto:open-live','../live/index.html#live');
@@ -536,7 +547,7 @@ async function loadStand(manual){
     // Mini-Player schon ein anderes Video zeigt (lief dann
     // trotz Konto-Sperre weiter). Wie Live: unbedingt.
     if(parent!==window)try{parent.postMessage(
-     {type:'flivanto:yt-stop',reason:'stop'},location.origin)}catch(err){}
+     {type:'flivanto:yt-stop',reason:'account'},location.origin)}catch(err){} // 74: Grund ehrlich wie in create (70)
     setYtSavedMeta('YouTube für dein Konto gesperrt')}
    else setYtSavedMeta('Gemerkt-Stand gerade nicht ladbar')}),
   // Snapshot 48 (201/202): Server deckelt die Raumliste auf 100
@@ -570,6 +581,14 @@ async function loadStand(manual){
   const bb=$('liveBadge');bb.hidden=true;bb.textContent='';
   $('liveBtn').textContent='Jetzt live gehen →';
   ['liveMeta','chatMeta','freundeMeta','profilMeta'].forEach(id=>meta(id,''));setYtSavedMeta('');ytNow=null;renderYtMeta();
+  // 74 (2842): Konto-Sperre stoppt den Mini-Player wirklich, auch
+  // wenn sie nur ein anderer Stand-Job gemeldet hat und der
+  // Merk-Stand noch erfolgreich war (sonst lief das Video trotz
+  // Sperre weiter, nur die Anzeige war weg). Wie 69 ohne videoId,
+  // und erst ein erfolgreicher Merk-Stand gibt YT wieder frei.
+  if(!ytAccountBlocked){ytAccountBlocked=true;
+   if(parent!==window)try{parent.postMessage(
+    {type:'flivanto:yt-stop',reason:'account'},location.origin)}catch(e){}}
   setPeopleStack('friendStack',[]);$('cDating').hidden=true;meta('datingMeta',''); // 54 (810)
   if(!wasBlocked||announce)$('homeStatus').setAttribute('aria-live','polite');else $('homeStatus').removeAttribute('aria-live');
   $('homeStatus').textContent='Dein Konto ist gesperrt. Einspruch geht im Profil unter Konto-Status.';
