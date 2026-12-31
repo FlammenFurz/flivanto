@@ -301,8 +301,10 @@ addEventListener('message',e=>{
   // wieder auf die Karte holen - Anzeige bleibt abgeraeumt.
   if(sessionGone||authBlocked||ytAccountBlocked){ytNow=null;renderYtMeta();return}
   ytNow={id:d.videoId,
-   title:(typeof d.title==='string'&&d.title.trim()
-    ?d.title.trim().slice(0,200):'YouTube-Video'),
+   /* 84 (3848): Titel-Kuerzung ohne lone Surrogate. */
+   title:(()=>{let t=typeof d.title==='string'?d.title.trim():'';
+    t=t.slice(0,200);if(/[\ud800-\udbff]$/.test(t))t=t.slice(0,-1);
+    return t.trimEnd()||'YouTube-Video'})(),
    // 69/73: wie in create - nur ausdrueckliches false ist Pause
    // und nur ausdrueckliches true ist „laeuft“; fehlendes
    // playing ist ehrlich unbekannt statt falschem „laeuft“.
