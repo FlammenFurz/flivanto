@@ -232,7 +232,7 @@ textarea.flvc-input{resize:vertical;line-height:1.45}
 .flvc-count.warn{color:#ff8fa3}
 
 /* Snapshot 36: Bereiche Freunde/Dating/Postfach + Details */
-.flvc-tabs{position:sticky;top:0;z-index:8;display:grid;grid-template-columns:repeat(4,1fr);
+.flvc-tabs{position:sticky;top:0;z-index:8;display:grid;grid-template-columns:repeat(auto-fit,minmax(0,1fr)); /* Snapshot 55: ohne Dating-Profil nur 3 Tabs, keine Luecke */
  gap:6px;padding:10px 14px;background:rgba(7,7,26,.94);backdrop-filter:blur(10px);
  border-bottom:1px solid var(--line)}
 .flvc-tab{position:relative;border:1px solid var(--line);background:var(--card);

@@ -9,7 +9,7 @@
 </head>
 <body>
 <!--
-  Flivanto Snapshot 54 / KI6 (851–860): Chaträume + Freunde + Dating + Postfach
+  Flivanto Snapshot 55 / KI6 (951–960): Chaträume + Freunde + Dating + Postfach
   (eigenständige Seite). Nur echte Daten aus der API, ehrlich leer,
   keine Fake-Nachrichten/-Personen. Dating nur nach selbst erstelltem
   Dating-Profil + aktivierter Stadt/grobem Standort, 1:1-Chat nur nach
@@ -26,7 +26,8 @@
   <nav id="flvc-tabs" class="flvc-tabs" aria-label="Bereiche">
     <button type="button" class="flvc-tab on" data-tab="rooms" aria-pressed="true">💬 Räume<span class="flvc-tab-badge" id="flvc-badge-rooms" hidden></span></button>
     <button type="button" class="flvc-tab" data-tab="friends" aria-pressed="false">👥 Freunde<span class="flvc-tab-badge" id="flvc-badge-friends" hidden></span></button>
-    <button type="button" class="flvc-tab" data-tab="dating" aria-pressed="false">💘 Dating</button>
+    <!-- Snapshot 55: Dating-Tab erst sichtbar, wenn ein eigenes Dating-Profil existiert (JS schaltet frei). -->
+    <button type="button" class="flvc-tab" data-tab="dating" aria-pressed="false" hidden>💘 Dating</button>
     <button type="button" class="flvc-tab" data-tab="inbox" aria-pressed="false">📬 Postfach<span class="flvc-tab-badge" id="flvc-badge-inbox" hidden></span></button>
   </nav>
 
