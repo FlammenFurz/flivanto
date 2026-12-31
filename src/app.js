@@ -448,6 +448,13 @@ function safeRoomTitle(title) {
     .replace(/\s+/g, ' ').trim()].slice(0, 80).join('').trim();
   return ['warn', 'permanent'].includes(classifyText(v, 'room').action) ? '' : v;
 }
+function safeCity(v) {
+  const c = [...String(v ?? '')
+    .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g, '')
+    .replace(/\s+/g, ' ').trim()].slice(0, 80).join('').trim();
+  if (!c) return null;
+  return ['warn', 'permanent'].includes(classifyText(c, 'profile').action) ? null : c;
+}
 function safeBio(u) {
   const v = String(u?.bio ?? '')
     .replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g, '')
@@ -490,7 +497,8 @@ function publicUser(u, { self = false, canSee = null } = {}) {
       ? `/api/profile/banner/${u.username}?v=${u._banner_version}` : null,
     profile_links: visible ? parseProfileLinks(u._profile_links_json) : [],
     visibility,
-    city: (self || (visible && showCity)) ? u.city : null,
+    // Snapshot 68 (KI8, 2276): Stadt aus Altbestand nicht roh.
+    city: (self || (visible && showCity)) ? safeCity(u.city) : null,
     show_city: showCity, show_distance: showDistance,
     created_at: u.created_at,
   };
@@ -1395,6 +1403,9 @@ async function changePassword(env, req, user, body) {
   }
   const password = isStr(body.new_password) ? body.new_password : '';
   if (password.length < 8 || password.length > 200) return fail(400, 'weak_password', 'Passwort mindestens 8 Zeichen.');
+  // Snapshot 68 (KI8, 2279): gleiches Passwort wie bisher wurde
+  // "geaendert" (Legacy-Pfad lehnt das laengst ab).
+  if (password === body.current_password) return fail(400, 'same_password', 'Das neue Passwort muss anders sein als das aktuelle.');
   await run(env, 'UPDATE users SET password_hash=?1, updated_at=?2 WHERE id=?3', await hashPassword(password), nowIso(), user.id);
   await run(env, 'DELETE FROM sessions WHERE user_id=?1 AND id<>?2', user.id, user.session_id);
   // Snapshot 50: auch die eigene Sitzung rotieren - ein vorher
@@ -1605,13 +1616,14 @@ async function createReport(env, req, user, body) {
       || (body.target_username != null && !isStr(body.target_username))) {
     return fail(400, 'invalid_report', 'Bitte Meldung als Text eingeben.');
   }
-  const reason = body.reason.trim();
+  const reason = body.reason.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g, '').trim();
   if (!reason) return fail(400, 'reason_required', 'Bitte Grund angeben.');
   if ([...reason].length > 60) return fail(400, 'reason_too_long', 'Grund: bitte höchstens 60 Zeichen.');
-  const details = (body.details || '').trim();
+  const details = (body.details || '').replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g, '').trim();
   if ([...details].length > 1000) return fail(400, 'details_too_long', 'Details: bitte höchstens 1000 Zeichen.');
   const targetType = body.target_type == null ? 'user' : body.target_type;
-  if (!isStr(targetType) || !/^[a-z_]{1,30}$/.test(targetType)) return fail(400, 'invalid_target_type', 'Ungültiges Meldeziel.');
+  // Snapshot 68 (KI8, 2279): freier target_type + Bidi in Grund/Details.
+  if (!['user', 'video', 'comment', 'live', 'profile', 'chat'].includes(targetType)) return fail(400, 'invalid_target_type', 'Ungültiges Meldeziel.');
   if (body.target_id != null && !isStr(body.target_id) && !Number.isSafeInteger(body.target_id)) {
     return fail(400, 'invalid_target', 'Ungültiges Meldeziel.');
   }
@@ -1632,7 +1644,7 @@ async function createReport(env, req, user, body) {
       `INSERT INTO reports(reporter_id, reported_id, context, target_user_id, target_type, target_id, reason, details)
        VALUES(?1,?2,?3,?2,?4,?5,?6,?7)`,
       user.id, targetId, context, targetType,
-      body.target_id != null ? String(body.target_id).slice(0, 100) : null,
+      body.target_id != null ? String(body.target_id).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 100) || null : null,
       reason, details);
   } catch (e) {
     if (!String(e?.message || '').includes('UNIQUE')) throw e; // duplicate open report: silently ok

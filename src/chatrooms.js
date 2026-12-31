@@ -1,3 +1,9 @@
+// Flivanto Snapshot 68 / KI6 (2251–2260): Chaträume/Freunde/Dating/
+// Postfach – strikte IDs/Flags, Block beidseitig bei Nachrichten/
+// Bildern/Ungelesen, before_id=0 ehrlich leer, Beitritts-Freigabe nur
+// für Berechtigte, Lösch-/Entfern-Hierarchie, Bidi-/unsichtbare
+// Raumnamen, Bild-Metadaten (JPEG-APP/WebP-Flags/ICCP), Zeichen-
+// längen in Codepoints wie die DB (Emoji zählt 1, nicht 2).
 // Flivanto Snapshot 58 / KI9 (1281–1290): Moderation – Raumsuche
 // wird wie jede Suche moderiert (Porno/Rechtsextrem = Verwarnung,
 // Doku/Hardtekk frei, Haupt-Admin nur blockiert), Alt-Anzeigenamen
@@ -235,7 +241,7 @@ function safeDisplayName(name, username) {
   if (isImpersonatingName(name, username)) return username || '🚫 Entfernter Name';
   // Snapshot 65 (KI8, 1973): Steuer-/Bidi-/Zero-Width raus, kappen.
   const v = [...String(name)
-    .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g, '')
+    .replace(/[\u0000-\u001f\u007f-\u009f\u200b\u200e\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g, '')
     .replace(/\s+/g, ' ').trim()].slice(0, 50).join('').trim();
   if (!v) return '🚫 Entfernter Name';
   return ['warn', 'permanent'].includes(classifyText(v, 'profile').action)
@@ -245,19 +251,36 @@ async function sha256(text) {
   const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
   return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
 }
+// Snapshot 68 (2258/2260): Bidi-Overrides/Isolates, ZWSP/BOM und
+// Steuerzeichen raus (Namens-Spoofing; ZWNJ/ZWJ für echte Namen und
+// Emoji-Sequenzen bleiben), Längen/Kappung in Codepoints wie
+// SQLite length() – slice() zerriss Surrogatpaare und Emoji zählten 2.
+const INVISIBLE_RE = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u200B\u200E\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/g;
+const textLen = v => [...String(v)].length;
 function cleanText(v, max) {
   if (typeof v !== 'string') return '';
-  return v.replace(/[\u0000-\u0008\u000B-\u001F\u007F]/g, '').trim().slice(0, max);
+  return [...v.replace(INVISIBLE_RE, '').trim()].slice(0, max).join('');
 }
 // Wie cleanText, aber ohne Kürzen: für Längen-Validierung (ablehnen statt abschneiden).
 function rawClean(v) {
   if (typeof v !== 'string') return null;
-  return v.replace(/[\u0000-\u0008\u000B-\u001F\u007F]/g, '').trim();
+  return v.replace(INVISIBLE_RE, '').trim();
 }
+// Snapshot 68 (2251): IDs strikt – Number() machte aus true/[5] die
+// ID 1/5 und aus "0x10"/"1e3" 16/1000; so liess sich per Body z. B.
+// Nutzer 1 blockieren/einladen/melden statt der gemeinten Person.
 const posInt = v => {
-  const n = Number(v);
-  return Number.isSafeInteger(n) && n >= 1 ? n : null;
+  if (typeof v === 'number')
+    return Number.isSafeInteger(v) && v >= 1 ? v : null;
+  if (typeof v === 'string' && /^[1-9]\d{0,15}$/.test(v)) {
+    const n = Number(v);
+    return Number.isSafeInteger(n) ? n : null;
+  }
+  return null;
 };
+// Snapshot 68 (2257): Flags strikt – "false"/"0" (Alt-/Hand-Daten)
+// sind wahrheitswertig und machten Nutzer zu Admins/Gesperrten.
+const strictFlag = v => v === 1 || v === true || v === '1' || v === 'true';
 function clampLimit(v, def, max) {
   const n = Number(v);
   if (!Number.isFinite(n) || n < 1) return def;
@@ -316,7 +339,7 @@ function eligibleSql(alias) {
   const earliest = formatYmd(addDaysYmd(shiftYearsClamped(today, -121), 1));
   const latest = formatYmd(shiftYearsClamped(today, -18));
   // Snapshot 51: Haupt-Admin nie gesperrt/unsichtbar, auch bei is_banned=1.
-  return `${alias}.email_verified_at IS NOT NULL AND (COALESCE(${alias}.is_banned,0)=0 OR COALESCE(${alias}.is_main_admin,0)=1 OR (lower(${alias}.username)='mrflammenfurz' AND (COALESCE(${alias}.is_admin,0)=1 OR ${alias}.role IN ('admin','superadmin'))))
+  return `${alias}.email_verified_at IS NOT NULL AND (COALESCE(${alias}.is_banned,0) IN (0,'0','false') OR COALESCE(${alias}.is_main_admin,0) IN (1,'1','true') OR (lower(${alias}.username)='mrflammenfurz' AND (COALESCE(${alias}.is_admin,0) IN (1,'1','true') OR ${alias}.role IN ('admin','superadmin'))))
     AND ${alias}.deactivated_at IS NULL AND ${alias}.birthdate IS NOT NULL
     AND date(${alias}.birthdate)=${alias}.birthdate
     AND ${alias}.birthdate BETWEEN '${earliest}' AND '${latest}'`;
@@ -351,13 +374,13 @@ function sessionClearCookie(url) {
 // Wie legacy.js/app.js/moderation.js: is_main_admin ODER (MrFlammenfurz
 // UND Admin-Flag/Rang); das Legacy-Flag is_admin zählt als mindestens
 // 'admin', auch wenn role noch auf 'user'/'moderator' steht.
-const isMainAdmin = u => !!u && (u.is_main_admin === 1 || u.is_main_admin === true ||
+const isMainAdmin = u => !!u && (strictFlag(u.is_main_admin) ||
   (typeof u.username === 'string' && u.username.toLowerCase() === 'mrflammenfurz' &&
-    (!!u.is_admin || u.role === 'admin' || u.role === 'superadmin')));
+    (strictFlag(u.is_admin) || u.role === 'admin' || u.role === 'superadmin')));
 function effectiveRole(u) {
   if (isMainAdmin(u)) return 'superadmin';
   const role = u && ROLES.includes(u.role) ? u.role : 'user';
-  return u && u.is_admin && ROLES.indexOf(role) < ROLES.indexOf('admin') ? 'admin' : role;
+  return u && strictFlag(u.is_admin) && ROLES.indexOf(role) < ROLES.indexOf('admin') ? 'admin' : role;
 }
 const roleRank = role => Math.max(0, ROLES.indexOf(role));
 
@@ -402,7 +425,7 @@ async function requireAdult(request, env) {
   const user = await getSessionUser(request, env);
   if (!user) return { error: fail(401, 'login_required', 'Bitte zuerst anmelden') };
   // Haupt-Admin wird nie gesperrt (auch nicht bei gesetztem is_banned).
-  if (user.is_banned && !isMainAdmin(user)) return { error: fail(403, 'account_banned', 'Dieses Konto ist gesperrt') };
+  if (strictFlag(user.is_banned) && !isMainAdmin(user)) return { error: fail(403, 'account_banned', 'Dieses Konto ist gesperrt') };
   // Strike-Sperre (1/7/30 Tage) gilt auch in Chatraeumen, nicht nur
   // ueber das Router-Gate - sonst waere die Sperre per Direkt-API offen.
   // Snapshot 49: suspended_until kann "YYYY-MM-DD HH:MM:SS" sein -
@@ -506,7 +529,7 @@ function imageDimensionsAndMetadata(mime, bin) {
       if (type === 'IHDR') {
         if (len < 13) return null;
         width = u32be(off + 8); height = u32be(off + 12);
-      } else if (type === 'eXIf' || type === 'tEXt' || type === 'iTXt' || type === 'zTXt') {
+      } else if (type === 'eXIf' || type === 'tEXt' || type === 'iTXt' || type === 'zTXt' || type === 'iCCP') {
         hasMetadata = true; // EXIF bzw. Text-Chunks (können GPS enthalten)
       } else if (type === 'IEND') break;
       off += 12 + len;
@@ -524,10 +547,13 @@ function imageDimensionsAndMetadata(mime, bin) {
       if (marker >= 0xd0 && marker <= 0xd7) { off += 2; continue; }
       const len = u16be(off + 2);
       if (len < 2 || off + 2 + len > bin.length) return null;
-      // Snapshot 63: jedes APP1 (Exif UND XMP/GPS), COM-Kommentar
-      // und APP13 (Photoshop) sind Metadaten - Canvas-JPEGs der App
-      // enthalten nichts davon.
-      if (marker === 0xe1 || marker === 0xfe || marker === 0xed)
+      // Snapshot 63/68 (2259): APP1 (Exif/XMP/GPS), COM und APP13
+      // (Photoshop) sind Metadaten – ebenso APP2–APP12/APP15
+      // (ICC/MPF/Hersteller-Tags können Standort/Text tragen).
+      // Nur APP0 (JFIF) und APP14 (Adobe-Farbe) sind harmlos;
+      // Canvas-JPEGs der App enthalten sonst nichts davon.
+      if (marker === 0xfe ||
+          (marker >= 0xe1 && marker <= 0xef && marker !== 0xee))
         hasMetadata = true;
       // SOF0/1/2 (nicht DHT/JPG/DAC): Genauigkeit, Höhe, Breite.
       if ([0xc0, 0xc1, 0xc2].includes(marker)) {
@@ -545,10 +571,10 @@ function imageDimensionsAndMetadata(mime, bin) {
       const type = bin.slice(off, off + 4), len = u32le(off + 4);
       const data = off + 8;
       if (len > bin.length || data + len > bin.length) return null;
-      if (type === 'EXIF' || type === 'XMP ') hasMetadata = true;
+      if (type === 'EXIF' || type === 'XMP ' || type === 'ICCP') hasMetadata = true;
       if (type === 'VP8X' && len >= 10) {
         width = u24le(data + 4) + 1; height = u24le(data + 7) + 1;
-        if (u8(data) & 0x08) hasMetadata = true; // EXIF-Flag im VP8X-Header
+        if (u8(data) & 0x2c) hasMetadata = true; // Snapshot 68: ICC-/EXIF-/XMP-Flag im VP8X-Header, auch ohne Chunk
       } else if (type === 'VP8L' && len >= 5) {
         if (u8(data) !== 0x2f) return null;
         const bits = u32le(data + 1);
@@ -821,7 +847,11 @@ function roomView(r, meId) {
 // zeigt (Absender noch berechtigt, nicht blockiert, nicht gelöscht) –
 // sonst stünde eine Badge über unsichtbaren Nachrichten.
 // Bind-Reihenfolge: my_invite x4, my_join_request x4, my_role,
-// unread (Mitglied, Absender<>ich, Blocker) = 12x me.id.
+// unread (Mitglied, Absender<>ich, Blocker) = 12x me.id, danach
+// Snapshot 68 (2253): globaler Moderator 0/1 – wer mich blockiert
+// hat, dessen Nachrichten sehe ich nicht (Block beidseitig wie bei
+// Kommentaren), also zählen sie auch nicht ungelesen; Raum-/
+// globale Moderation sieht sie weiter zur Moderation.
 const ROOM_SELECT = `
   SELECT r.id,r.creator_id,r.name,r.description,r.max_members,r.visibility,r.last_message_at,r.created_at,
          EXISTS(SELECT 1 FROM chat_room_invites iv WHERE iv.room_id=r.id AND iv.user_id=?
@@ -845,17 +875,22 @@ const ROOM_SELECT = `
              AND msg.sender_id<>? AND msg.deleted_at IS NULL
              AND ${'ELIGIBLE_SU'}
              AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id=? AND b.blocked_id=msg.sender_id)
+             AND (mm.role IN ('creator','moderator') OR ?=1
+                  OR NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id=msg.sender_id AND b.blocked_id=mm.user_id))
          ) AS unread_count
     FROM chat_rooms r JOIN users cu ON cu.id=r.creator_id`;
 const roomSelectSql = () => ROOM_SELECT
   .replace('ELIGIBLE_MU', eligibleSql('mu'))
   .replace('ELIGIBLE_SU', eligibleSql('su'));
 
-async function loadRoom(env, roomId, meId) {
+async function loadRoom(env, roomId, me) {
+  const meId = me && typeof me === 'object' ? me.id : me;
+  const globalMod = me && typeof me === 'object' &&
+    roleRank(effectiveRole(me)) >= roleRank('moderator') ? 1 : 0;
   const sql = roomSelectSql() +
     ` WHERE r.id=? AND (${eligibleSql('cu')} OR r.creator_id=?)`;
   return env.DB.prepare(sql)
-    .bind(...Array(12).fill(meId), roomId, meId).first();
+    .bind(...Array(12).fill(meId), globalMod, roomId, meId).first();
 }
 async function myMembership(env, roomId, userId) {
   return env.DB.prepare('SELECT role,last_read_message_id,joined_at FROM chat_room_members WHERE room_id=? AND user_id=?')
@@ -972,7 +1007,7 @@ export async function handleChatRooms(request, env, path) {
       .bind(me.id, me.id, me.id, me.id).all();
     const invites = [];
     for (const iv of results || []) {
-      const room = await loadRoom(env, iv.room_id, me.id);
+      const room = await loadRoom(env, iv.room_id, me);
       if (!room) continue;
       invites.push({
         room: roomView(room, me.id), invited_at: iv.invited_at,
@@ -1142,7 +1177,8 @@ export async function handleChatRooms(request, env, path) {
                      OR cu.username LIKE ? ESCAPE '\\' OR cu.display_name LIKE ? ESCAPE '\\')` : ''}
         ORDER BY COALESCE(r.last_message_at,r.created_at) DESC, r.id DESC
         LIMIT ? OFFSET ?`;
-      const binds = [...Array(12).fill(me.id), me.id, me.id];
+      const binds = [...Array(12).fill(me.id),
+        roleRank(effectiveRole(me)) >= roleRank('moderator') ? 1 : 0, me.id, me.id];
       if (mine) binds.push(me.id);
       if (like) binds.push(like, like, like, like);
       binds.push(limit, offset);
@@ -1160,11 +1196,14 @@ export async function handleChatRooms(request, env, path) {
       const { body, error } = await readBody(request);
       if (error) return error;
       const name = rawClean(body.name);
-      if (!name || name.length < ROOM_NAME_MIN || name.length > ROOM_NAME_MAX)
+      // Snapshot 68 (2258/2260): mindestens 3 sichtbare Zeichen
+      // (nicht nur ZWJ/Leerzeichen), Länge in Codepoints.
+      if (!name || textLen(name.replace(/[\u200c\u200d\s]/g, '')) < ROOM_NAME_MIN ||
+          textLen(name) > ROOM_NAME_MAX)
         return fail(400, 'invalid_name', `Raumname: ${ROOM_NAME_MIN} bis ${ROOM_NAME_MAX} Zeichen.`);
       const description = body.description === undefined || body.description === null
         ? '' : rawClean(body.description);
-      if (description === null || description.length > ROOM_DESC_MAX)
+      if (description === null || textLen(description) > ROOM_DESC_MAX)
         return fail(400, 'invalid_description', `Beschreibung: maximal ${ROOM_DESC_MAX} Zeichen.`);
       let visibility = 'public';
       if (body.visibility !== undefined && body.visibility !== null) {
@@ -1198,7 +1237,7 @@ export async function handleChatRooms(request, env, path) {
               dup.max_members !== maxMembers || dup.visibility !== visibility)
             return fail(409, 'client_room_conflict',
               'Dieser Raum wurde mit anderen Angaben schon erstellt. Bitte Liste aktualisieren.');
-          const room = await loadRoom(env, dup.id, me.id);
+          const room = await loadRoom(env, dup.id, me);
           return json({ ok: true, duplicate: true, room: roomView(room, me.id) });
         }
       }
@@ -1228,7 +1267,7 @@ export async function handleChatRooms(request, env, path) {
             return fail(409, 'client_room_conflict',
               'Dieser Raum wurde mit anderen Angaben schon erstellt. Bitte Liste aktualisieren.');
           if (dup) {
-            const room = await loadRoom(env, dup.id, me.id);
+            const room = await loadRoom(env, dup.id, me);
             return json({ ok: true, duplicate: true, room: roomView(room, me.id) });
           }
         }
@@ -1242,7 +1281,7 @@ export async function handleChatRooms(request, env, path) {
         await env.DB.prepare('DELETE FROM chat_rooms WHERE id=?').bind(roomIdRow.id).run().catch(() => {});
         throw e;
       }
-      const room = await loadRoom(env, roomIdRow.id, me.id);
+      const room = await loadRoom(env, roomIdRow.id, me);
       return json({ ok: true, duplicate: false, room: roomView(room, me.id) }, 201);
     }
     return fail(404, 'not_found', 'Route nicht gefunden');
@@ -1251,7 +1290,7 @@ export async function handleChatRooms(request, env, path) {
   // ----- Alles ab hier: /chat-rooms/:id/... -----
   const roomId = posInt(seg[0]);
   if (!roomId) return fail(404, 'not_found', 'Route nicht gefunden');
-  const room = await loadRoom(env, roomId, me.id);
+  const room = await loadRoom(env, roomId, me);
   const membership = room ? await myMembership(env, roomId, me.id) : null;
   const power = room ? actorPower(me, room, membership) : null;
 
@@ -1317,10 +1356,10 @@ export async function handleChatRooms(request, env, path) {
       if (await isRoomBanned(env, roomId, me.id))
         return fail(403, 'room_banned', 'Du bist in diesem Raum gesperrt.');
       const again = await myMembership(env, roomId, me.id);
-      if (again) return json({ ok: true, already_member: true, room: roomView(await loadRoom(env, roomId, me.id), me.id) });
+      if (again) return json({ ok: true, already_member: true, room: roomView(await loadRoom(env, roomId, me), me.id) });
       return fail(409, 'room_full', 'Dieser Raum ist voll.');
     }
-    return json({ ok: true, joined: true, room: roomView(await loadRoom(env, roomId, me.id), me.id) });
+    return json({ ok: true, joined: true, room: roomView(await loadRoom(env, roomId, me), me.id) });
   }
   if (method === 'POST' && action === 'leave' && seg.length === 2) {
     if (!membership) return fail(409, 'not_member', 'Du bist nicht in diesem Raum.');
@@ -1357,7 +1396,7 @@ export async function handleChatRooms(request, env, path) {
         env.DB.prepare('DELETE FROM chat_room_join_requests WHERE room_id=?').bind(roomId),
       ]);
     }
-    return json({ ok: true, room: roomView(await loadRoom(env, roomId, me.id), me.id) });
+    return json({ ok: true, room: roomView(await loadRoom(env, roomId, me), me.id) });
   }
 
   // ----- Einladungen (private Räume; in öffentlichen harmlos nutzbar) -----
@@ -1392,7 +1431,7 @@ export async function handleChatRooms(request, env, path) {
       }
       await env.DB.prepare('DELETE FROM chat_room_invites WHERE room_id=? AND user_id=?')
         .bind(roomId, me.id).run().catch(() => {});
-      return json({ ok: true, joined: true, room: roomView(await loadRoom(env, roomId, me.id), me.id) });
+      return json({ ok: true, joined: true, room: roomView(await loadRoom(env, roomId, me), me.id) });
     }
     if (!canManageAccess(power))
       return fail(403, 'forbidden', 'Nur Ersteller oder Raum-Moderatoren können Einladungen verwalten.');
@@ -1504,6 +1543,16 @@ export async function handleChatRooms(request, env, path) {
       if ((await blockedEither(env, targetId, room.creator_id)) ||
           (await blockedEither(env, targetId, me.id)))
         return fail(403, 'blocked', 'Freigabe nicht möglich: Zwischen dieser Person und Ersteller/Moderation besteht eine Blockierung.');
+      // Snapshot 68 (2254): Freigabe holte auch inzwischen
+      // gesperrte/deaktivierte/unverifizierte/minderjährige Konten
+      // als Mitglied hinein (Einladung/Beitritt prüfen das über
+      // requireAdult bzw. eligibleSql, die Freigabe tat es nicht).
+      const eligibleTarget = await env.DB.prepare(
+        `SELECT u.id FROM users u WHERE u.id=? AND ${eligibleSql('u')}`)
+        .bind(targetId).first();
+      if (!eligibleTarget)
+        return fail(403, 'user_not_eligible',
+          'Diese Person ist gerade nicht aktiv und kann nicht freigegeben werden.');
       const inserted = await tryInsertMember(env, roomId, targetId);
       if (!inserted && !(await myMembership(env, roomId, targetId))) {
         if (await isRoomBanned(env, roomId, targetId))
@@ -1557,8 +1606,15 @@ export async function handleChatRooms(request, env, path) {
       // (lieferte sonst das neueste Fenster statt Historie).
       if (url.searchParams.get('before_id') !== null && beforeId === null && url.searchParams.get('before_id') !== '0')
         return fail(400, 'invalid_before_id', 'Ungültige before_id.');
+      // Snapshot 68 (2252): after+before zusammen ist widersprüchlich
+      // (before wurde still ignoriert), before_id=0 heisst ehrlich
+      // „nichts davor“ statt neuestes Fenster.
+      if (url.searchParams.get('after_id') !== null &&
+          url.searchParams.get('before_id') !== null)
+        return fail(400, 'invalid_cursor', 'after_id und before_id nicht zusammen senden.');
       // after_id=0 = von Anfang an (Polling-Start ohne Historie-Fenster).
       const after = url.searchParams.get('after_id') === '0' ? 0 : afterId;
+      const before = url.searchParams.get('before_id') === '0' ? 0 : beforeId;
       const base = `
         SELECT msg.id,msg.sender_id,msg.body,msg.client_msg_id,msg.deleted_at,msg.created_at,
                su.username AS sender_username,su.display_name AS sender_display_name,
@@ -1569,18 +1625,21 @@ export async function handleChatRooms(request, env, path) {
           LEFT JOIN chat_room_message_images im ON im.message_id=msg.id
          WHERE msg.room_id=?
            AND (${eligibleSql('su')} OR msg.sender_id=?)
-           AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id=? AND b.blocked_id=msg.sender_id)`;
+           AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id=? AND b.blocked_id=msg.sender_id)
+           ${power.canModerate ? '' : 'AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id=msg.sender_id AND b.blocked_id=?)'}`;
+      const baseBinds = power.canModerate
+        ? [roomId, me.id, me.id] : [roomId, me.id, me.id, me.id];
       let rows;
       if (after !== null) {
         // Polling: alles Neue nach after_id, aufsteigend.
         const { results } = await env.DB.prepare(base + ' AND msg.id>? ORDER BY msg.id ASC LIMIT ?')
-          .bind(roomId, me.id, me.id, after, limit + 1).all();
+          .bind(...baseBinds, after, limit + 1).all();
         rows = results || [];
       } else {
         // Start/Historie: neuestes Fenster (ggf. vor before_id), dann umdrehen.
         const { results } = await env.DB.prepare(
-          base + (beforeId ? ' AND msg.id<?' : '') + ' ORDER BY msg.id DESC LIMIT ?')
-          .bind(...(beforeId ? [roomId, me.id, me.id, beforeId, limit + 1] : [roomId, me.id, me.id, limit + 1])).all();
+          base + (before !== null ? ' AND msg.id<?' : '') + ' ORDER BY msg.id DESC LIMIT ?')
+          .bind(...baseBinds, ...(before !== null ? [before] : []), limit + 1).all();
         rows = (results || []).reverse();
       }
       const hasMore = rows.length > limit;
@@ -1627,7 +1686,7 @@ export async function handleChatRooms(request, env, path) {
         image = v.image;
       }
       const text = body.body === undefined || body.body === null ? '' : rawClean(body.body);
-      if (text === null || text.length > MESSAGE_MAX || (!text && !image))
+      if (text === null || textLen(text) > MESSAGE_MAX || (!text && !image))
         return fail(400, 'invalid_message',
           `Nachricht: 1 bis ${MESSAGE_MAX} Zeichen oder ein Bild (mit optionaler Bildunterschrift).`);
       let clientMsgId = null;
@@ -1742,8 +1801,10 @@ export async function handleChatRooms(request, env, path) {
           WHERE msg.id=? AND msg.room_id=? AND msg.deleted_at IS NULL
             AND (${eligibleSql('su')} OR msg.sender_id=?)
             AND NOT EXISTS (SELECT 1 FROM blocks b
-                             WHERE b.blocker_id=? AND b.blocked_id=msg.sender_id)`)
-        .bind(messageId, roomId, me.id, me.id).first();
+                             WHERE b.blocker_id=? AND b.blocked_id=msg.sender_id)
+            ${power.canModerate ? '' : 'AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id=msg.sender_id AND b.blocked_id=?)'}`)
+        .bind(messageId, roomId, me.id, me.id,
+              ...(power.canModerate ? [] : [me.id])).first();
       // Snapshot 52: Alt-Nachricht mit verbotener Bildunterschrift
       // liefert auch per Direktlink kein Bild mehr (Liste versteckte
       // es schon, der Bild-Endpunkt pruefte den Text nicht).
@@ -1771,11 +1832,28 @@ export async function handleChatRooms(request, env, path) {
       const messageId = posInt(seg[2]);
       if (!messageId) return fail(404, 'message_not_found', 'Nachricht nicht gefunden');
       const msg = await env.DB.prepare(
-        'SELECT id,sender_id,deleted_at FROM chat_room_messages WHERE id=? AND room_id=?')
+        `SELECT msg.id,msg.sender_id,msg.deleted_at,su.username AS sender_username,
+                su.is_admin AS sender_is_admin,su.role AS sender_role,
+                su.is_main_admin AS sender_is_main_admin,
+                (SELECT m.role FROM chat_room_members m
+                  WHERE m.room_id=msg.room_id AND m.user_id=msg.sender_id) AS sender_room_role
+           FROM chat_room_messages msg JOIN users su ON su.id=msg.sender_id
+          WHERE msg.id=? AND msg.room_id=?`)
         .bind(messageId, roomId).first();
       if (!msg) return fail(404, 'message_not_found', 'Nachricht nicht gefunden');
       if (msg.sender_id !== me.id && !power.canModerate)
         return fail(403, 'forbidden', 'Diese Nachricht darfst du nicht löschen.');
+      // Snapshot 68 (2255): Hierarchie wie Entfernen/Sperren – Raum-/
+      // globale Moderatoren löschen keine Nachrichten von Ersteller,
+      // Raum-Moderatoren oder globaler Moderation/Admins; das bleibt
+      // Ersteller/Admin (eigene Nachrichten immer).
+      if (msg.sender_id !== me.id && !power.isCreator && !power.isAdmin &&
+          (msg.sender_id === room.creator_id ||
+           msg.sender_room_role === 'moderator' || msg.sender_room_role === 'creator' ||
+           roleRank(effectiveRole({ username: msg.sender_username,
+             is_admin: msg.sender_is_admin, role: msg.sender_role,
+             is_main_admin: msg.sender_is_main_admin })) >= roleRank('moderator')))
+        return fail(403, 'forbidden', 'Diese Nachricht kann nur der Ersteller oder ein Admin löschen.');
       if (!msg.deleted_at) {
         // Soft-Delete: Polling-Clients sehen deleted:true und entfernen sie;
         // Meldungen behalten ihren Nachrichten-Bezug.
@@ -1863,11 +1941,13 @@ export async function handleChatRooms(request, env, path) {
         .bind(targetId).first().catch(() => null);
       if (targetUser && isMainAdmin(targetUser))
         return fail(403, 'forbidden', 'Der Haupt-Admin kann nicht entfernt oder gesperrt werden.');
-      // Snapshot 52: Raum-/globale Moderatoren entfernen/sperren
-      // keine globalen Admins (nur Ersteller des Raums oder Admin).
-      if (targetUser && roleRank(effectiveRole(targetUser)) >= roleRank('admin') &&
+      // Snapshot 52/68 (2256): Raum-/globale Moderatoren entfernen/
+      // sperren keine globale Moderation/Admins (vorher nur Admins
+      // geschützt, ein Raum-Mod konnte einen globalen Moderator
+      // aus dem Raum werfen/sperren).
+      if (targetUser && roleRank(effectiveRole(targetUser)) >= roleRank('moderator') &&
           !power.isCreator && !power.isAdmin)
-        return fail(403, 'forbidden', 'Admins kann nur der Ersteller oder ein Admin entfernen.');
+        return fail(403, 'forbidden', 'Moderatoren/Admins kann nur der Ersteller oder ein Admin entfernen.');
     }
     if (verb === 'unban') {
       const r = await env.DB.prepare('DELETE FROM chat_room_bans WHERE room_id=? AND user_id=?')

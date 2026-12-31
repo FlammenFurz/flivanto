@@ -501,6 +501,14 @@ function safeVideoUrl(v){
   }catch(e){return null}
 }
 function safeThumbnailUrl(v){return isSafeMediaPath(v)?v:null}
+// Snapshot 68 (KI8, 2276): Stadt/Username aus Altbestand nicht roh
+// (Bidi/Zero-Width/Verbotenes) in Feed/Dating/Profil/Wallet-Detail.
+function safeCity(v){
+ const c=[...stripInvisible(v).replace(/\s+/g,' ').trim()].slice(0,80).join('').trim();
+ if(!c)return null;
+ return ['warn','permanent'].includes(classifyText(c,'profile').action)?null:c;
+}
+function safeUsername(v){return stripInvisible(v).trim().slice(0,60)}
 function parseStoredProfileLinks(v){
   // Links schreibt app.js (profile_links.links_json, nur https).
   // Altbestand/Handedit wird beim Lesen erneut geprueft, nie roh raus.
@@ -529,11 +537,13 @@ async function loadProfileMediaView(env,userId,username){
       links:parseStoredProfileLinks(row&&row.links_json)};
   }catch(e){return {banner_url:null,links:[]}}
 }
-function normalizeAvatarUrl(v,requestUrl){
+function normalizeAvatarUrl(v,requestUrl,username){
   if(v===null||(typeof v==='string'&&v.trim()===''))return {ok:true,value:null};
   if(typeof v!=='string'||v.trim().length>300)return {ok:false};
   const raw=v.trim();
-  if(isSafeMediaPath(raw)||safeStoredAvatarUrl(raw)===raw)return {ok:true,value:raw};
+  // Snapshot 68 (KI8, 2279): fremder Profilbild-Pfad wurde
+  // gespeichert (Imitation), nur die Anzeige filterte ihn weg.
+  if(isSafeMediaPath(raw)||safeStoredAvatarUrl(raw,username)===raw)return {ok:true,value:raw};
   try{
     const u=new URL(raw);
     // Nur https auf derselben Adresse wie die App, ohne Zugangsdaten,
@@ -606,7 +616,7 @@ function validateProfilePatch(body,current,requestUrl){
     }
   }
   if('avatar_url' in body){
-    const r=normalizeAvatarUrl(body.avatar_url,requestUrl);
+    const r=normalizeAvatarUrl(body.avatar_url,requestUrl,current.username);
     if(!r.ok)return profileError('avatar_url_invalid',
       'Profilbild: Nur ein eigener Flivanto-Media-Pfad (/api/media/…) ist erlaubt, keine fremden Links. Leer lassen für kein Bild.');
     next.avatar_url=r.value;
@@ -878,7 +888,7 @@ function datingCard(row,myProfile){
   const km=(isOptIn(row.show_distance)&&myProfile)?distanceKm(myProfile.coarse_lat,myProfile.coarse_lon,row.coarse_lat,row.coarse_lon):null;
   return {id:row.id,username:row.username,display_name:safeProfileName(row.display_name,row.username),age:ageFromBirthdate(row.birthdate),
     avatar_url:safeStoredAvatarUrl(row.avatar_url,row.username),
-    bio:safeProfileBio(row.dating_bio||row.bio||'')||null,photos:parseDatingPhotos(row.dating_photos),city:isOptIn(row.show_city)?(row.city||null):null,gender:['female','male','diverse'].includes(row.gender)?row.gender:null,
+    bio:safeProfileBio(row.dating_bio||row.bio||'')||null,photos:parseDatingPhotos(row.dating_photos),city:isOptIn(row.show_city)?safeCity(row.city):null,gender:['female','male','diverse'].includes(row.gender)?row.gender:null,
     looking_for:safePublicText(row.looking_for,60,null,'dating'),interests:safePublicText(row.interests,200,null,'dating'),
     distance_label:distanceBucket(km),email_verified:true,
     premium:!!row.premium,profile_effects:row.profile_effects||[],_km:km,_boost:!!row._boost};
@@ -2090,10 +2100,10 @@ async function loadWalletTransactions(env,userId){
   transactions.push(t);
  }
  let receivedDiamonds=0;
- for(const r of liveIn){receivedDiamonds+=Number(r.diamonds||0);transactions.push({id:'live-'+r.id,kind:'live_reward',kind_group:'live',title:'LIVE-Belohnung: '+safePublicText(r.gift_name,60,'Geschenk','gift'),detail:'Geschenk im Live'+(r.from_username?' von @'+r.from_username:''),coins_delta:0,diamonds_delta:Number(r.diamonds||0),created_at:r.created_at})}
- for(const r of liveOut)transactions.push({id:'live-'+r.id,kind:'live_gift_sent',kind_group:'live',title:'Geschenk im Live gesendet: '+safePublicText(r.gift_name,60,'Geschenk','gift'),detail:'Nur im Live'+(r.to_username?' an @'+r.to_username:''),coins_delta:-Number(r.coins||0),diamonds_delta:0,created_at:r.created_at});
- for(const r of giftIn)transactions.push({id:'gift-'+r.id,kind:'gift_received',kind_group:'live',title:'Geschenk erhalten: '+itemName(r.item_id),detail:r.from_username?'Von @'+r.from_username:'',coins_delta:0,diamonds_delta:0,created_at:r.created_at});
- for(const r of giftOut)transactions.push({id:'gift-'+r.id,kind:'gift_sent',kind_group:'live',title:'Geschenk gesendet: '+itemName(r.item_id),detail:r.to_username?'An @'+r.to_username:'',coins_delta:0,diamonds_delta:0,created_at:r.created_at});
+ for(const r of liveIn){receivedDiamonds+=Number(r.diamonds||0);transactions.push({id:'live-'+r.id,kind:'live_reward',kind_group:'live',title:'LIVE-Belohnung: '+safePublicText(r.gift_name,60,'Geschenk','gift'),detail:'Geschenk im Live'+(r.from_username?' von @'+safeUsername(r.from_username):''),coins_delta:0,diamonds_delta:Number(r.diamonds||0),created_at:r.created_at})}
+ for(const r of liveOut)transactions.push({id:'live-'+r.id,kind:'live_gift_sent',kind_group:'live',title:'Geschenk im Live gesendet: '+safePublicText(r.gift_name,60,'Geschenk','gift'),detail:'Nur im Live'+(r.to_username?' an @'+safeUsername(r.to_username):''),coins_delta:-Number(r.coins||0),diamonds_delta:0,created_at:r.created_at});
+ for(const r of giftIn)transactions.push({id:'gift-'+r.id,kind:'gift_received',kind_group:'live',title:'Geschenk erhalten: '+itemName(r.item_id),detail:r.from_username?'Von @'+safeUsername(r.from_username):'',coins_delta:0,diamonds_delta:0,created_at:r.created_at});
+ for(const r of giftOut)transactions.push({id:'gift-'+r.id,kind:'gift_sent',kind_group:'live',title:'Geschenk gesendet: '+itemName(r.item_id),detail:r.to_username?'An @'+safeUsername(r.to_username):'',coins_delta:0,diamonds_delta:0,created_at:r.created_at});
  const ledgerTitle={exchange:'Tausch Coins/Diamanten',admin_adjust:'Admin-Anpassung',live_treasure_create:'Schatztruhe im Live erstellt',live_treasure_refund:'Schatztruhe-Rest zurück',live_subscription_received:'Live-Abo erhalten'};
  for(const r of ledger)transactions.push({id:'ledger-'+r.id,kind:r.kind,kind_group:'wallet',title:ledgerTitle[r.kind]||'Wallet-Buchung',detail:'',coins_delta:Number(r.coins_delta||0),diamonds_delta:Number(r.diamonds_delta||0),created_at:r.created_at});
  for(const r of extras)transactions.push({id:'extra-'+r.id,kind:'live_extra',kind_group:'live',title:'Live-Extra: '+safePublicText(r.action,60,'','gift'),detail:'',coins_delta:-Number(r.coins||0),diamonds_delta:0,created_at:r.created_at});
@@ -2125,12 +2135,15 @@ async function activeEffectsFor(env,userIds){
      AND (expires_at IS NULL OR expires_at>datetime('now'))`).bind(...ids).all();
  for(const r of rows.results||[]){
    const e=out.get(r.user_id);if(!e)continue;
-   if(r.category==='premium')e.premium=true;
-   else if(r.category==='profile_effects')e.profile_effects.push(r.item_id);
+   // Snapshot 68 (KI8, 2276): Effekt-IDs oeffentlich nur aus dem
+   // Katalog - Altbestand-Item-IDs (Bidi/Verbotenes) nie roh raus.
+   const known=SHOP_CATALOG.some(x=>x.id===r.item_id&&x.category===r.category);
+   if(r.category==='premium'&&known)e.premium=true;
+   else if(r.category==='profile_effects'&&known)e.profile_effects.push(r.item_id);
    else if(r.item_id==='boost_profile_24h')e.profile_boost=true;
    else if(r.item_id==='boost_dating_7d')e.dating_boost=true;
    else if(r.item_id==='boost_video_24h')e.video_boost=true;
-   else if(r.category==='live_effects')e.live_effects.push(r.item_id);
+   else if(r.category==='live_effects'&&known)e.live_effects.push(r.item_id);
  }
  return out;
 }
@@ -2638,7 +2651,12 @@ async function liveExtras(env,roomId){await ensureLiveTables(env);const r=await 
 async function liveExtrasRaw(env,roomId){await ensureLiveTables(env);const r=await env.DB.prepare('SELECT state FROM live_room_extras WHERE room_id=?').bind(roomId).first().catch(()=>null);return r?.state||'{}'}
 async function saveLiveExtras(env,roomId,st){await env.DB.prepare("INSERT INTO live_room_extras (room_id,state,updated_at) VALUES (?,?,CURRENT_TIMESTAMP) ON CONFLICT(room_id) DO UPDATE SET state=excluded.state,updated_at=CURRENT_TIMESTAMP").bind(roomId,JSON.stringify(st)).run()}
 async function liveAlert(env,roomId,kind,body){await env.DB.prepare('INSERT INTO live_alerts (room_id,kind,body) VALUES (?,?,?)').bind(roomId,kind,String(body).slice(0,200)).run().catch(()=>{})}
-function liveMultiplier(st){const now=Date.now();let m=1;if(st.speed_until&&Date.parse(st.speed_until)>now)m*=st.speed_phase===3?3:2;if(st.boost_until&&Date.parse(st.boost_until)>now)m*=2;return Math.min(6,m)}
+function liveMultiplier(st){const now=Date.now();let m=1;
+ // Snapshot 68 (KI8, 2277): Altbestand-Extras (speed_until Jahr
+ // 2999, Phase 99) gaben dauerhaft Multiplikator.
+ const active=v=>{const t=Date.parse(v||'');return t>now&&t<now+3600e3};
+ if(active(st?.speed_until)&&[2,3].includes(st.speed_phase))m*=st.speed_phase;
+ if(active(st?.boost_until))m*=2;return Math.min(6,m)}
 async function addBattlePoints(env,roomId,userId,base){
  const b=await env.DB.prepare("SELECT * FROM live_battles WHERE (room_id=? OR opponent_room_id=?) AND status='active' AND (ends_at IS NULL OR ends_at>datetime('now')) ORDER BY id DESC LIMIT 1").bind(roomId,roomId).first().catch(()=>null);
  if(!b)return 0;const st=await liveExtras(env,roomId);const pts=Math.round(base*liveMultiplier(st));
@@ -2648,32 +2666,53 @@ async function addBattlePoints(env,roomId,userId,base){
 }
 // Snapshot 46: toter debitLiveCoins entfernt (keine Caller; eine
 // Abbuchung ohne Buchungszeile darf es nicht geben).
+// Snapshot 68 (KI8, 2277): Live-Extras aus Altbestand nie roh
+// (team_scores/treasure/speed_phase waren beliebige JSON-Werte,
+// Poll-Optionen als String liessen live/room mit 500 crashen).
+function safeExtrasView(extras){
+ const num=v=>Number.isFinite(Number(v))?Math.max(0,Math.floor(Number(v))):0;
+ const until=v=>{const t=typeof v==='string'?Date.parse(v):NaN;return(!Number.isNaN(t)&&t<Date.now()+366*86400e3)?v:null};
+ const ts=extras&&typeof extras.team_scores==='object'&&extras.team_scores?extras.team_scores:{};
+ const t=extras&&extras.treasure&&typeof extras.treasure==='object'?extras.treasure:null;
+ return {multiplier:liveMultiplier(extras||{}),
+  speed_until:until(extras?.speed_until),speed_phase:[2,3].includes(extras?.speed_phase)?extras.speed_phase:0,
+  boost_until:until(extras?.boost_until),fog_until:until(extras?.fog_until),hammer_until:until(extras?.hammer_until),
+  team_scores:{A:num(ts.A),B:num(ts.B)},
+  treasure:t?{id:safeUsername(String(t.id||'')).slice(0,40),coins:num(t.coins),remaining:num(t.remaining),
+   opens_at:until(t.opens_at),claimed:num(t.claimed)}:null};
+}
 async function liveRoomView(env,room,meId){
+ // Blockierte (mit mir oder mit dem Host) tauchen in keiner
+ // Live-Liste mehr auf; ich selbst bleibe immer sichtbar.
+ const noBlock=`AND (u.id=? OR NOT EXISTS (SELECT 1 FROM blocks bl WHERE
+   (bl.blocker_id=? AND bl.blocked_id=u.id) OR (bl.blocker_id=u.id AND bl.blocked_id=?)
+   OR (bl.blocker_id=? AND bl.blocked_id=u.id) OR (bl.blocker_id=u.id AND bl.blocked_id=?)))`;
+ const noBlockBinds=[meId,meId,meId,room.host_id,room.host_id];
  const parts=await env.DB.prepare(`SELECT p.user_id,p.role,p.publishing,u.username,u.display_name,u.avatar_url,
   COALESCE((SELECT SUM(g.coins) FROM live_gift_events g WHERE g.room_id=p.room_id AND g.sender_id=p.user_id AND g.applied=1),0) AS gift_coins
   FROM live_participants p JOIN users u ON u.id=p.user_id
-  WHERE p.room_id=? AND p.last_seen_at>datetime('now','-45 seconds') AND ${eligibleTarget('u')}
-  ORDER BY CASE p.role WHEN 'host' THEN 0 WHEN 'guest' THEN 1 ELSE 2 END,p.joined_at`).bind(room.id).all();
- const participants=(parts.results||[]).map(p=>({user_id:p.user_id,username:p.username,display_name:safeProfileName(p.display_name,p.username),avatar_url:safeStoredAvatarUrl(p.avatar_url,p.username),role:p.role,publishing:!!p.publishing,gift_coins:Number(p.gift_coins||0),is_me:p.user_id===meId}));
+  WHERE p.room_id=? AND p.last_seen_at>datetime('now','-45 seconds') AND ${eligibleTarget('u')} ${noBlock}
+  ORDER BY CASE p.role WHEN 'host' THEN 0 WHEN 'guest' THEN 1 ELSE 2 END,p.joined_at`).bind(room.id,...noBlockBinds).all();
+ const participants=(parts.results||[]).map(p=>({user_id:p.user_id,username:p.username,display_name:safeProfileName(p.display_name,p.username),avatar_url:safeStoredAvatarUrl(p.avatar_url,p.username),role:['host','guest','viewer'].includes(p.role)?p.role:'viewer',publishing:!!p.publishing,gift_coins:Number(p.gift_coins||0),is_me:p.user_id===meId}));
  const hostFollowingRow=room.host_id===meId?null:await env.DB.prepare('SELECT 1 x FROM follows WHERE follower_id=? AND following_id=?').bind(meId,room.host_id).first().catch(()=>null);
  const ranking=[...participants].filter(p=>p.gift_coins>0).sort((a,b)=>b.gift_coins-a.gift_coins).slice(0,10);
  const hostEffects=await activeEffectsFor(env,[room.host_id]);
  const set=await env.DB.prepare('SELECT * FROM live_room_settings WHERE room_id=?').bind(room.id).first().catch(()=>null);
  const mods=await env.DB.prepare('SELECT user_id FROM live_moderators WHERE room_id=?').bind(room.id).all().catch(()=>({results:[]}));
- const reqs=await env.DB.prepare(`SELECT r.user_id,r.status,u.username,u.display_name FROM live_guest_requests r JOIN users u ON u.id=r.user_id WHERE r.room_id=? AND r.status='pending' ORDER BY r.created_at LIMIT 20`).bind(room.id).all().catch(()=>({results:[]}));
+ const reqs=await env.DB.prepare(`SELECT r.user_id,r.status,u.username,u.display_name FROM live_guest_requests r JOIN users u ON u.id=r.user_id WHERE r.room_id=? AND r.status='pending' AND ${eligibleTarget('u')} ${noBlock} ORDER BY r.created_at LIMIT 20`).bind(room.id,...noBlockBinds).all().catch(()=>({results:[]}));
  const extras=await liveExtras(env,room.id);
  const battle=await env.DB.prepare(`SELECT * FROM live_battles WHERE (room_id=? OR opponent_room_id=?) AND status IN ('pending','active') ORDER BY id DESC LIMIT 1`).bind(room.id,room.id).first().catch(()=>null);
  let battleView=null;
- if(battle){const otherId=battle.room_id===room.id?battle.opponent_room_id:battle.room_id;const other=await env.DB.prepare('SELECT r.gift_coins,r.likes_count,u.username,u.display_name FROM live_rooms r JOIN users u ON u.id=r.host_id WHERE r.id=?').bind(otherId).first().catch(()=>null);const sc=await env.DB.prepare('SELECT room_id,COALESCE(SUM(points),0) points FROM live_battle_scores WHERE battle_id=? GROUP BY room_id').bind(battle.id).all().catch(()=>({results:[]}));const scoreFor=id=>Number((sc.results||[]).find(x=>x.room_id===id)?.points||0);const fog=extras.fog_until&&Date.parse(extras.fog_until)>Date.now();const endsMs=battle.ends_at?Date.parse(String(battle.ends_at).replace(' ','T')+'Z'):null;const phase=battle.status==='pending'?'pending':(endsMs&&endsMs<=Date.now()?(endsMs+180000>Date.now()?'victory':'ended'):'active');const myPts=scoreFor(room.id),oppPts=scoreFor(otherId);const winner=phase==='victory'||phase==='ended'?(myPts>oppPts?'me':oppPts>myPts?'opponent':'tie'):null;const otherExtras=await liveExtras(env,otherId);battleView={id:battle.id,mode:battle.mode,status:battle.status,phase,ends_at:battle.ends_at,victory_ends_at:endsMs?new Date(endsMs+180000).toISOString():null,winner,my_score:fog&&phase==='active'?null:myPts,opponent_score:fog&&phase==='active'?null:oppPts,fog:!!fog&&phase==='active',multiplier:liveMultiplier(extras),speed_until:extras.speed_until||null,speed_phase:extras.speed_phase||0,boost_until:extras.boost_until||null,team_scores:extras.team_scores||{A:0,B:0},opponent:other?{username:other.username,display_name:safeProfileName(other.display_name,other.username)}:null,is_challenger:battle.room_id===room.id,victory_task:safePublicText(extras.victory_task||otherExtras.victory_task,200,null,'live-gift'),victory_task_response:safePublicText(extras.victory_task_response||otherExtras.victory_task_response,200,null,'live-gift'),can_rematch:phase==='victory'||phase==='ended'}}
+ if(battle){const otherId=battle.room_id===room.id?battle.opponent_room_id:battle.room_id;const other=await env.DB.prepare('SELECT r.gift_coins,r.likes_count,u.username,u.display_name FROM live_rooms r JOIN users u ON u.id=r.host_id WHERE r.id=?').bind(otherId).first().catch(()=>null);const sc=await env.DB.prepare('SELECT room_id,COALESCE(SUM(points),0) points FROM live_battle_scores WHERE battle_id=? GROUP BY room_id').bind(battle.id).all().catch(()=>({results:[]}));const scoreFor=id=>Number((sc.results||[]).find(x=>x.room_id===id)?.points||0);const fog=extras.fog_until&&Date.parse(extras.fog_until)>Date.now();const endsMs=battle.ends_at?Date.parse(String(battle.ends_at).replace(' ','T')+'Z'):null;const phase=battle.status==='pending'?'pending':(endsMs&&endsMs<=Date.now()?(endsMs+180000>Date.now()?'victory':'ended'):'active');const myPts=scoreFor(room.id),oppPts=scoreFor(otherId);const winner=phase==='victory'||phase==='ended'?(myPts>oppPts?'me':oppPts>myPts?'opponent':'tie'):null;const otherExtras=await liveExtras(env,otherId);battleView={id:battle.id,mode:battle.mode==='team'?'team':'solo',status:['pending','active'].includes(battle.status)?battle.status:'pending',phase,ends_at:battle.ends_at,victory_ends_at:endsMs?new Date(endsMs+180000).toISOString():null,winner,my_score:fog&&phase==='active'?null:myPts,opponent_score:fog&&phase==='active'?null:oppPts,fog:!!fog&&phase==='active',multiplier:liveMultiplier(extras),speed_until:safeExtrasView(extras).speed_until,speed_phase:safeExtrasView(extras).speed_phase,boost_until:safeExtrasView(extras).boost_until,team_scores:safeExtrasView(extras).team_scores,opponent:other?{username:other.username,display_name:safeProfileName(other.display_name,other.username)}:null,is_challenger:battle.room_id===room.id,victory_task:safePublicText(extras.victory_task||otherExtras.victory_task,200,null,'live-gift'),victory_task_response:safePublicText(extras.victory_task_response||otherExtras.victory_task_response,200,null,'live-gift'),can_rematch:phase==='victory'||phase==='ended'}}
  const poll=await env.DB.prepare("SELECT * FROM live_polls WHERE room_id=? AND status='open' ORDER BY id DESC LIMIT 1").bind(room.id).first().catch(()=>null);
  let pollView=null;
- if(poll){let opts=[];try{opts=JSON.parse(poll.options)}catch(e){}const votes=await env.DB.prepare('SELECT choice,COUNT(*) c FROM live_poll_votes WHERE poll_id=? GROUP BY choice').bind(poll.id).all().catch(()=>({results:[]}));pollView={id:poll.id,question:safePublicText(poll.question,200,'Umfrage','poll'),options:opts.map(o=>safePublicText(o,60,'','poll')),kind:poll.kind||'poll',counts:opts.map((_,i)=>Number((votes.results||[]).find(v=>v.choice===i)?.c||0))};if(pollView.kind==='gift'){const gc=await env.DB.prepare('SELECT gift_name,COALESCE(SUM(coins),0) c FROM live_gift_events WHERE room_id=? AND applied=1 AND created_at>=? GROUP BY gift_name').bind(room.id,poll.created_at).all().catch(()=>({results:[]}));pollView.counts=opts.map(o=>Number((gc.results||[]).find(v=>v.gift_name===o)?.c||0))}}
- const qs=await env.DB.prepare(`SELECT q.id,q.body,q.answer,q.status,u.username,u.display_name FROM live_questions q JOIN users u ON u.id=q.user_id WHERE q.room_id=? ORDER BY q.id DESC LIMIT 20`).bind(room.id).all().catch(()=>({results:[]}));
+ if(poll){let opts=[];try{const parsed=JSON.parse(poll.options);opts=Array.isArray(parsed)?parsed.slice(0,4):[]}catch(e){}const votes=await env.DB.prepare('SELECT choice,COUNT(*) c FROM live_poll_votes WHERE poll_id=? GROUP BY choice').bind(poll.id).all().catch(()=>({results:[]}));pollView={id:poll.id,question:safePublicText(poll.question,200,'Umfrage','poll'),options:opts.map(o=>safePublicText(o,60,'','poll')),kind:['poll','gift','vote'].includes(poll.kind)?poll.kind:'poll',counts:opts.map((_,i)=>Number((votes.results||[]).find(v=>v.choice===i)?.c||0))};if(pollView.kind==='gift'){const gc=await env.DB.prepare('SELECT gift_name,COALESCE(SUM(coins),0) c FROM live_gift_events WHERE room_id=? AND applied=1 AND created_at>=? GROUP BY gift_name').bind(room.id,poll.created_at).all().catch(()=>({results:[]}));pollView.counts=opts.map(o=>Number((gc.results||[]).find(v=>v.gift_name===o)?.c||0))}}
+ const qs=await env.DB.prepare(`SELECT q.id,q.body,q.answer,q.status,u.username,u.display_name FROM live_questions q JOIN users u ON u.id=q.user_id WHERE q.room_id=? AND ${eligibleTarget('u')} ${noBlock} ORDER BY q.id DESC LIMIT 20`).bind(room.id,...noBlockBinds).all().catch(()=>({results:[]}));
  const pinned=set?.pinned_message_id?await env.DB.prepare(`SELECT m.body,m.bubble_design,u.username,u.display_name FROM live_messages m JOIN users u ON u.id=m.user_id WHERE m.id=? AND m.room_id=?`).bind(set.pinned_message_id,room.id).first().catch(()=>null):null;
- const topComments=await env.DB.prepare(`SELECT m.user_id,u.username,u.display_name,COUNT(*) comments FROM live_messages m JOIN users u ON u.id=m.user_id WHERE m.room_id=? AND m.kind='chat' GROUP BY m.user_id ORDER BY comments DESC LIMIT 5`).bind(room.id).all().catch(()=>({results:[]}));
+ const topComments=await env.DB.prepare(`SELECT m.user_id,u.username,u.display_name,COUNT(*) comments FROM live_messages m JOIN users u ON u.id=m.user_id WHERE m.room_id=? AND m.kind='chat' AND ${eligibleTarget('u')} ${noBlock} GROUP BY m.user_id ORDER BY comments DESC LIMIT 5`).bind(room.id,...noBlockBinds).all().catch(()=>({results:[]}));
  const members=await env.DB.prepare("SELECT kind,COUNT(*) c FROM live_memberships WHERE host_id=? AND (expires_at IS NULL OR expires_at>datetime('now')) GROUP BY kind").bind(room.host_id).all().catch(()=>({results:[]}));
  let gameRow=await liveCurrentGame(env,room.id);gameRow=await liveGameTick(env,gameRow);
- const gameRanking=await env.DB.prepare(`SELECT s.user_id,s.points,s.wins,u.username,u.display_name FROM live_game_scores s JOIN users u ON u.id=s.user_id WHERE s.room_id=? ORDER BY s.points DESC,s.wins DESC LIMIT 10`).bind(room.id).all().catch(()=>({results:[]}));
+ const gameRanking=await env.DB.prepare(`SELECT s.user_id,s.points,s.wins,u.username,u.display_name FROM live_game_scores s JOIN users u ON u.id=s.user_id WHERE s.room_id=? AND ${eligibleTarget('u')} ${noBlock} ORDER BY s.points DESC,s.wins DESC LIMIT 10`).bind(room.id,...noBlockBinds).all().catch(()=>({results:[]}));
  const leagueRow=await env.DB.prepare('SELECT COALESCE(SUM(points),0) points,COALESCE(SUM(wins),0) wins FROM live_game_scores WHERE user_id=?').bind(room.host_id).first().catch(()=>null);
  const leaguePoints=Number(leagueRow?.points||0);
  const mine=await env.DB.prepare("SELECT kind FROM live_memberships WHERE host_id=? AND user_id=? AND (expires_at IS NULL OR expires_at>datetime('now'))").bind(room.host_id,meId).all().catch(()=>({results:[]}));
@@ -2682,8 +2721,8 @@ async function liveRoomView(env,room,meId){
  const myTeam=await env.DB.prepare('SELECT team FROM live_team_members WHERE room_id=? AND user_id=?').bind(room.id,meId).first().catch(()=>null);
  await ensureSearchBuildTables(env);
  const wishRows=await env.DB.prepare("SELECT id,label,gift_name,points,status,created_at,fulfilled_at FROM live_wishes WHERE room_id=? AND status IN ('open','fulfilled') ORDER BY CASE status WHEN 'open' THEN 0 ELSE 1 END,points DESC,id LIMIT 12").bind(room.id).all().catch(()=>({results:[]}));
- const wishes=(wishRows.results||[]).map(w=>({id:w.id,label:safePublicText(w.label,120,'','live-gift'),gift_name:safePublicText(w.gift_name,60,'Geschenk','gift'),gift_coins:LIVE_GIFT_PRICES[w.gift_name]||null,points:Number(w.points||0),status:w.status,fulfilled_at:w.fulfilled_at||null}));
- const queueRows=await env.DB.prepare(`SELECT q.user_id,q.status,q.created_at,u.username,u.display_name,COALESCE((SELECT SUM(g.coins) FROM live_gift_events g WHERE g.room_id=q.room_id AND g.sender_id=q.user_id AND g.applied=1),0) AS contribution FROM live_play_queue q JOIN users u ON u.id=q.user_id WHERE q.room_id=? AND q.status IN ('waiting','invited') AND ${eligibleTarget('u')} ORDER BY q.created_at LIMIT 50`).bind(room.id).all().catch(()=>({results:[]}));
+ const wishes=(wishRows.results||[]).map(w=>({id:w.id,label:safePublicText(w.label,120,'','live-gift'),gift_name:safePublicText(w.gift_name,60,'Geschenk','gift'),gift_coins:LIVE_GIFT_PRICES[w.gift_name]||null,points:Number(w.points||0),status:['open','fulfilled'].includes(w.status)?w.status:'open',fulfilled_at:w.fulfilled_at||null}));
+ const queueRows=await env.DB.prepare(`SELECT q.user_id,q.status,q.created_at,u.username,u.display_name,COALESCE((SELECT SUM(g.coins) FROM live_gift_events g WHERE g.room_id=q.room_id AND g.sender_id=q.user_id AND g.applied=1),0) AS contribution FROM live_play_queue q JOIN users u ON u.id=q.user_id WHERE q.room_id=? AND q.status IN ('waiting','invited') AND ${eligibleTarget('u')} ${noBlock} ORDER BY q.created_at LIMIT 50`).bind(room.id,...noBlockBinds).all().catch(()=>({results:[]}));
  const isHostOrMod=room.host_id===meId||(mods.results||[]).some(x=>x.user_id===meId);
  const playQueueAll=(queueRows.results||[]).map((q,i)=>({position:i+1,user_id:q.user_id,username:q.username,display_name:safeProfileName(q.display_name,q.username),status:q.status,created_at:q.created_at,contribution:Number(q.contribution||0),is_me:q.user_id===meId}));
  const playQueue=isHostOrMod?playQueueAll:playQueueAll.filter(q=>q.is_me);
@@ -2695,9 +2734,9 @@ async function liveRoomView(env,room,meId){
  const songQueue=giftEffects.filter(e=>(e.effect_type==='song'||e.effect_type==='music_request')&&e.status==='queued').reverse();
  const goalLabel=String(set?.goal_label||'').trim(),goalCoins=Number(set?.goal_coins||0);
  const goalView=goalLabel&&goalCoins>0?{label:safePublicText(goalLabel,120,'Ziel','live-title'),coins:goalCoins,progress:Number(room.gift_coins||0)}:null;
- const extraView={multiplier:liveMultiplier(extras),speed_until:extras.speed_until||null,speed_phase:extras.speed_phase||0,boost_until:extras.boost_until||null,fog_until:extras.fog_until||null,hammer_until:extras.hammer_until||null,team_scores:extras.team_scores||{A:0,B:0},my_team:myTeam?.team||null,guess:null /* Snapshot 56: Ratespiel entfernt */,treasure:extras.treasure?{id:extras.treasure.id,coins:extras.treasure.coins,remaining:extras.treasure.remaining,opens_at:extras.treasure.opens_at,claimed:extras.treasure.claimed||0}:null};
- return {id:room.id,host_id:room.host_id,wishes,gift_effects:giftEffects,song_queue:songQueue,play_queue:playQueue,play_queue_count:playQueueAll.filter(q=>q.status==='waiting').length,extras:extraView,gift_gallery:(gallery.results||[]).map(g=>({gift_name:safePublicText(g.gift_name,60,'Geschenk','gift'),count:Number(g.count),coins:Number(g.coins)})),alerts:(alerts.results||[]).reverse().map(a=>({...a,body:safePublicText(a.body,200,'','live-chat')})),host_live_effects:(hostEffects.get(room.host_id)||{}).live_effects||[],host_username:room.host_username,host_display_name:safeProfileName(room.host_display_name,room.host_username),host_avatar_url:safeStoredAvatarUrl(room.host_avatar_url,room.host_username),host_following_by_me:room.host_id===meId?null:!!hostFollowingRow,title:safePublicText(room.title,80,'Flivanto Live','live-title'),status:room.status,likes_count:Number(room.likes_count||0),gift_coins:Number(room.gift_coins||0),viewer_count:participants.filter(p=>p.role==='viewer').length,participant_count:participants.length,my_guest_status:(await env.DB.prepare('SELECT status FROM live_guest_requests WHERE room_id=? AND user_id=?').bind(room.id,meId).first().catch(()=>null))?.status||null,participants,ranking,created_at:room.created_at,
-  goal:goalView,guest_mode:set?.guest_mode||'request',keywords:room.host_id===meId?(set?.keywords||''):'',moderator_ids:(mods.results||[]).map(x=>x.user_id),is_moderator:(mods.results||[]).some(x=>x.user_id===meId),guest_requests:room.host_id===meId?(reqs.results||[]).map(x=>({...x,display_name:safeProfileName(x.display_name,x.username)})):[],battle:battleView,poll:pollView,questions:(qs.results||[]).map(q=>({id:q.id,body:safePublicText(q.body,300,'','live-chat'),answer:q.answer?safePublicText(q.answer,300,'','live-chat'):null,status:q.status,username:q.username,display_name:safeProfileName(q.display_name,q.username)})),pinned:pinned?{body:safePublicText(pinned.body,300,'','live-chat'),username:pinned.username,display_name:safeProfileName(pinned.display_name,pinned.username),bubble_design:parseBubbleDesign(pinned.bubble_design)}:null,membership_counts:Object.fromEntries((members.results||[]).map(x=>[x.kind,Number(x.c)])),my_memberships:(mine.results||[]).map(x=>x.kind),top_commenters:(topComments.results||[]).map(x=>({user_id:x.user_id,username:x.username,display_name:safeProfileName(x.display_name,x.username),comments:Number(x.comments||0)})),reward_tier:Number(room.gift_coins||0)>=1000?'gold':Number(room.gift_coins||0)>=500?'silver':Number(room.gift_coins||0)>=100?'bronze':'start',voice_seats:20,max_people:20,max_guests:19,
+ const extraView={...safeExtrasView(extras),my_team:['A','B'].includes(myTeam?.team)?myTeam.team:null,guess:null /* Snapshot 56: Ratespiel entfernt */};
+ return {id:room.id,host_id:room.host_id,wishes,gift_effects:giftEffects,song_queue:songQueue,play_queue:playQueue,play_queue_count:playQueueAll.filter(q=>q.status==='waiting').length,extras:extraView,gift_gallery:(gallery.results||[]).map(g=>({gift_name:safePublicText(g.gift_name,60,'Geschenk','gift'),count:Number(g.count),coins:Number(g.coins)})),alerts:(alerts.results||[]).reverse().map(a=>({id:a.id,kind:safeUsername(String(a.kind||'')).slice(0,30),created_at:a.created_at,body:safePublicText(a.body,200,'','live-chat')})),host_live_effects:(hostEffects.get(room.host_id)||{}).live_effects||[],host_username:room.host_username,host_display_name:safeProfileName(room.host_display_name,room.host_username),host_avatar_url:safeStoredAvatarUrl(room.host_avatar_url,room.host_username),host_following_by_me:room.host_id===meId?null:!!hostFollowingRow,title:safePublicText(room.title,80,'Flivanto Live','live-title'),status:room.status,likes_count:Number(room.likes_count||0),gift_coins:Number(room.gift_coins||0),viewer_count:participants.filter(p=>p.role==='viewer').length,participant_count:participants.length,my_guest_status:(await env.DB.prepare('SELECT status FROM live_guest_requests WHERE room_id=? AND user_id=?').bind(room.id,meId).first().catch(()=>null))?.status||null,participants,ranking,created_at:room.created_at,
+  goal:goalView,guest_mode:['request','open','followers','off'].includes(set?.guest_mode)?set.guest_mode:'request',keywords:room.host_id===meId?(set?.keywords||''):'',moderator_ids:(mods.results||[]).map(x=>x.user_id),is_moderator:(mods.results||[]).some(x=>x.user_id===meId),guest_requests:room.host_id===meId?(reqs.results||[]).map(x=>({...x,display_name:safeProfileName(x.display_name,x.username)})):[],battle:battleView,poll:pollView,questions:(qs.results||[]).map(q=>({id:q.id,body:safePublicText(q.body,300,'','live-chat'),answer:q.answer?safePublicText(q.answer,300,'','live-chat'):null,status:['open','answered'].includes(q.status)?q.status:'open',username:q.username,display_name:safeProfileName(q.display_name,q.username)})),pinned:pinned?{body:safePublicText(pinned.body,300,'','live-chat'),username:pinned.username,display_name:safeProfileName(pinned.display_name,pinned.username),bubble_design:parseBubbleDesign(pinned.bubble_design)}:null,membership_counts:Object.fromEntries((members.results||[]).filter(x=>['fanclub','subscription'].includes(x.kind)).map(x=>[x.kind,Number(x.c)])),my_memberships:(mine.results||[]).map(x=>x.kind).filter(k=>['fanclub','subscription'].includes(k)),top_commenters:(topComments.results||[]).map(x=>({user_id:x.user_id,username:x.username,display_name:safeProfileName(x.display_name,x.username),comments:Number(x.comments||0)})),reward_tier:Number(room.gift_coins||0)>=1000?'gold':Number(room.gift_coins||0)>=500?'silver':Number(room.gift_coins||0)>=100?'bronze':'start',voice_seats:20,max_people:20,max_guests:19,
   game:liveGameView(gameRow,meId),game_ranking:(gameRanking.results||[]).map(x=>({user_id:x.user_id,username:x.username,display_name:safeProfileName(x.display_name,x.username),points:Number(x.points||0),wins:Number(x.wins||0)})),
   league:{points:leaguePoints,wins:Number(leagueRow?.wins||0),label:leaguePoints>=500?'Liga Gold':leaguePoints>=200?'Liga Silber':leaguePoints>=50?'Liga Bronze':'Liga Start'},
   creator_rank:Number(room.gift_coins||0)>=1000?'Creator-Rang Gold':Number(room.gift_coins||0)>=500?'Creator-Rang Silber':Number(room.gift_coins||0)>=100?'Creator-Rang Bronze':'Creator-Rang Start'};
@@ -2879,7 +2918,7 @@ async function videoCardRows(env,meId,whereSql,binds,orderSql){
  const rows=await env.DB.prepare(`SELECT v.id,v.title,v.description,v.video_url,v.thumbnail_url,v.views,v.created_at,v.visibility,v.pinned_at,u.id AS user_id,u.username,u.display_name,CASE WHEN u.id=? OR COALESCE(p.show_city,0)=1 THEN u.city ELSE NULL END AS city,(SELECT COUNT(*) FROM video_likes vl JOIN users lu ON lu.id=vl.user_id WHERE vl.video_id=v.id AND ${eligibleTarget('lu')}) AS likes_count,(SELECT COUNT(*) FROM comments c JOIN users cu ON cu.id=c.user_id WHERE c.video_id=v.id AND ${eligibleTarget('cu')}) AS comments_count,(SELECT COUNT(*) FROM video_shares vs WHERE vs.video_id=v.id) AS shares_count,(SELECT COUNT(*) FROM video_saves vv WHERE vv.video_id=v.id) AS saves_count,EXISTS(SELECT 1 FROM video_likes mine WHERE mine.video_id=v.id AND mine.user_id=?) AS liked_by_me,EXISTS(SELECT 1 FROM follows f WHERE f.follower_id=? AND f.following_id=v.user_id) AS following_by_me,EXISTS(SELECT 1 FROM video_saves ms WHERE ms.video_id=v.id AND ms.user_id=?) AS saved_by_me,EXISTS(SELECT 1 FROM video_reposts mr WHERE mr.video_id=v.id AND mr.user_id=?) AS reposted_by_me FROM videos v JOIN users u ON u.id=v.user_id LEFT JOIN profiles p ON p.user_id=u.id WHERE ${whereSql} ORDER BY ${orderSql} LIMIT 100`)
   .bind(meId,meId,meId,meId,meId,...binds).all();
  const effects=await activeEffectsFor(env,(rows.results||[]).map(v=>v.user_id));
- return (rows.results||[]).map(v=>({id:v.id,title:safePublicText(v.title,120,'Video','video-title'),description:safePublicText(v.description,500,'','video-title'),video_url:safeVideoUrl(v.video_url),thumbnail_url:safeThumbnailUrl(v.thumbnail_url),views:v.views,created_at:v.created_at,visibility:v.visibility,pinned:!!v.pinned_at,pinned_at:v.pinned_at||null,user_id:v.user_id,username:v.username,display_name:safeProfileName(v.display_name,v.username),city:v.city||null,likes_count:v.likes_count,comments_count:v.comments_count,shares_count:v.shares_count,saves_count:v.saves_count,liked_by_me:!!v.liked_by_me,following_by_me:!!v.following_by_me,saved_by_me:!!v.saved_by_me,reposted_by_me:!!v.reposted_by_me,...effectView(effects.get(v.user_id))}));
+ return (rows.results||[]).map(v=>({id:v.id,title:safePublicText(v.title,120,'Video','video-title'),description:safePublicText(v.description,500,'','video-title'),video_url:safeVideoUrl(v.video_url),thumbnail_url:safeThumbnailUrl(v.thumbnail_url),views:v.views,created_at:v.created_at,visibility:v.visibility,pinned:!!v.pinned_at,pinned_at:v.pinned_at||null,user_id:v.user_id,username:v.username,display_name:safeProfileName(v.display_name,v.username),city:safeCity(v.city),likes_count:v.likes_count,comments_count:v.comments_count,shares_count:v.shares_count,saves_count:v.saves_count,liked_by_me:!!v.liked_by_me,following_by_me:!!v.following_by_me,saved_by_me:!!v.saved_by_me,reposted_by_me:!!v.reposted_by_me,...effectView(effects.get(v.user_id))}));
 }
 async function profileVideosFor(env,meId,ownerId,tab,isSelf){
  const visible=`${visibleVideoWhere()} AND COALESCE(v.moderation_status,'visible')='visible'`;
@@ -3079,7 +3118,7 @@ async function handleSearchBuild(request,env,url,path){
   const memberships=await env.DB.prepare(`SELECT m.host_id,m.kind,m.expires_at,m.cancelled_at,m.created_at,u.username,u.display_name FROM live_memberships m JOIN users u ON u.id=m.host_id WHERE m.user_id=? ORDER BY m.created_at DESC`).bind(me.id).all().catch(()=>({results:[]}));
   return json({ok:true,
    premium:(premium.results||[]).map(x=>({item_id:x.item_id,expires_at:x.expires_at,active:!!x.active,auto_renew:false})),
-   memberships:(memberships.results||[]).map(x=>({host_id:x.host_id,host_username:x.username,host_display_name:safeProfileName(x.display_name,x.username),kind:x.kind,expires_at:x.expires_at,cancelled_at:x.cancelled_at||null,active:!x.expires_at||Date.parse(String(x.expires_at).replace(' ','T')+'Z')>Date.now(),auto_renew:false}))});
+   memberships:(memberships.results||[]).filter(x=>['fanclub','subscription'].includes(x.kind)).map(x=>({host_id:x.host_id,host_username:x.username,host_display_name:safeProfileName(x.display_name,x.username),kind:x.kind,expires_at:x.expires_at,cancelled_at:x.cancelled_at||null,active:!x.expires_at||Date.parse(String(x.expires_at).replace(' ','T')+'Z')>Date.now(),auto_renew:false}))});
  }
  if(request.method==='POST'&&path==='me/subscriptions/cancel'){
   // Snapshot 62 (KI8, 1673): Kuendigen war ungedrosselt.
@@ -3210,7 +3249,7 @@ async function handleSearchBuild(request,env,url,path){
   const counts=canSee?await env.DB.prepare(`SELECT (SELECT COUNT(*) FROM follows f JOIN users fu ON fu.id=f.following_id WHERE f.follower_id=? AND ${eligibleTarget('fu')}) AS following,(SELECT COUNT(*) FROM follows f JOIN users fu ON fu.id=f.follower_id WHERE f.following_id=? AND ${eligibleTarget('fu')}) AS followers,(SELECT COUNT(*) FROM video_likes vl JOIN videos v ON v.id=vl.video_id JOIN users lu ON lu.id=vl.user_id WHERE v.user_id=? AND ${eligibleTarget('lu')}) AS likes_received`).bind(target.id,target.id,target.id).first():null;
   const media=canSee?await loadProfileMediaView(env,target.id,target.username):{banner_url:null,links:[]};
   const effects=await activeEffectsFor(env,[target.id]);
-  return json({ok:true,profile:{user_id:target.id,username:target.username,display_name:safeProfileName(target.display_name,target.username),bio:canSee?safeProfileBio(target.bio||''):null,interests:canSee?safeProfileBio(target.interests||''):null,avatar_url:safeStoredAvatarUrl(target.avatar_url,target.username),banner_url:media.banner_url,links:media.links,profile_links:media.links,city:(isSelf||(canSee&&isOptIn(target.show_city)))?target.city:null,account_visibility:target.account_visibility,is_self:isSelf,following_by_me:following,requested_by_me:requested,restricted:!canSee,stats:counts?{following:counts.following||0,followers:counts.followers||0,likes_received:counts.likes_received||0}:null,...effectView(effects.get(target.id))}});
+  return json({ok:true,profile:{user_id:target.id,username:target.username,display_name:safeProfileName(target.display_name,target.username),bio:canSee?safeProfileBio(target.bio||''):null,interests:canSee?safeProfileBio(target.interests||''):null,avatar_url:safeStoredAvatarUrl(target.avatar_url,target.username),banner_url:media.banner_url,links:media.links,profile_links:media.links,city:(isSelf||(canSee&&isOptIn(target.show_city)))?safeCity(target.city):null,account_visibility:target.account_visibility,is_self:isSelf,following_by_me:following,requested_by_me:requested,restricted:!canSee,stats:counts?{following:counts.following||0,followers:counts.followers||0,likes_received:counts.likes_received||0}:null,...effectView(effects.get(target.id))}});
  }
  return json({ok:false,error:'Route nicht gefunden'},404);
 }
@@ -3252,15 +3291,24 @@ async function handleLive(request,env,url,path){
  }
 
  if(request.method==='GET'&&path==='live/events'){
-  const rows=await env.DB.prepare(`SELECT e.*,u.username,u.display_name,(SELECT COUNT(*) FROM live_event_reminders r WHERE r.event_id=e.id) reminders,
+  // Snapshot 68 (KI8, 2275): Events blockierter/unberechtigter
+  // Hosts standen in der Liste (Live-Liste filtert laengst).
+  const rows=await env.DB.prepare(`SELECT e.id,e.host_id,e.title,e.starts_at,e.created_at,u.username,u.display_name,(SELECT COUNT(*) FROM live_event_reminders r WHERE r.event_id=e.id) reminders,
    EXISTS(SELECT 1 FROM live_event_reminders r WHERE r.event_id=e.id AND r.user_id=?) reminded
-   FROM live_events e JOIN users u ON u.id=e.host_id WHERE e.starts_at>datetime('now','-1 hour') ORDER BY e.starts_at LIMIT 30`).bind(me.id).all().catch(()=>({results:[]}));
-  return json({ok:true,events:(rows.results||[]).map(e=>({...e,title:safePublicText(e.title,80,'Flivanto Live Event','live-title'),display_name:safeProfileName(e.display_name,e.username)}))});
+   FROM live_events e JOIN users u ON u.id=e.host_id
+   WHERE e.starts_at>datetime('now','-1 hour') AND ${eligibleTarget('u')}
+     AND NOT EXISTS (SELECT 1 FROM blocks bl WHERE (bl.blocker_id=? AND bl.blocked_id=u.id) OR (bl.blocker_id=u.id AND bl.blocked_id=?))
+   ORDER BY e.starts_at LIMIT 30`).bind(me.id,me.id,me.id).all().catch(()=>({results:[]}));
+  return json({ok:true,events:(rows.results||[]).map(e=>({...e,username:safeUsername(e.username),title:safePublicText(e.title,80,'Flivanto Live Event','live-title'),display_name:safeProfileName(e.display_name,e.username),reminded:!!e.reminded}))});
  }
  if(request.method==='POST'&&path==='live/events/create'){
   {const rl=await liveRate(env,me,'event_create',10);if(rl)return rl} // Snapshot 62 (KI8, 1674)
-  const title=stripInvisible(String(body.title||'Flivanto Live Event')).trim().slice(0,80),starts=String(body.starts_at||'').slice(0,30);
-  if(!title||!starts||Number.isNaN(Date.parse(starts)))return json({ok:false,error:'Titel und Startzeit nötig.'},400);
+  const title=typeof body.title==='string'?stripInvisible(body.title).trim():'',starts=typeof body.starts_at==='string'?body.starts_at.slice(0,30):'';
+  const startsMs=Date.parse(starts);
+  // Snapshot 68 (KI8, 2275): Events in der Vergangenheit/Jahr 2999.
+  if(!title||[...title].length>80||!starts||Number.isNaN(startsMs)
+     ||startsMs<Date.now()-5*60000||startsMs>Date.now()+366*86400e3)
+   return json({ok:false,error:'Titel (max. 80 Zeichen) und Startzeit in der Zukunft (max. 1 Jahr) nötig.'},400);
   {const modErr=await moderateLiveText(env,me,title,'live-title','Das Event wurde nicht erstellt.');if(modErr)return modErr}
   const r=await env.DB.prepare('INSERT INTO live_events (host_id,title,starts_at) VALUES (?,?,?)').bind(me.id,title,new Date(starts).toISOString()).run();
   return json({ok:true,event_id:r.meta?.last_row_id});
@@ -3271,7 +3319,10 @@ async function handleLive(request,env,url,path){
   // ok:true + Junk-Zeile (kein FK auf live_event_reminders).
   const eventId=Number(body.event_id);
   if(!Number.isSafeInteger(eventId)||eventId<1)return json({ok:false,error:'Event fehlt.'},400);
-  const ev=await env.DB.prepare('SELECT id FROM live_events WHERE id=?').bind(eventId).first().catch(()=>null);
+  const ev=await env.DB.prepare(`SELECT e.id FROM live_events e JOIN users u ON u.id=e.host_id
+    WHERE e.id=? AND e.starts_at>datetime('now','-1 hour') AND ${eligibleTarget('u')}
+      AND NOT EXISTS (SELECT 1 FROM blocks bl WHERE (bl.blocker_id=? AND bl.blocked_id=u.id) OR (bl.blocker_id=u.id AND bl.blocked_id=?))`)
+    .bind(eventId,me.id,me.id).first().catch(()=>null);
   if(!ev)return json({ok:false,error:'Event nicht gefunden.'},404);
   await env.DB.prepare('INSERT OR IGNORE INTO live_event_reminders (event_id,user_id) VALUES (?,?)').bind(eventId,me.id).run();
   return json({ok:true});
@@ -3322,6 +3373,11 @@ async function handleLive(request,env,url,path){
  if(!room||room.status!=='live')return json({ok:false,code:'live_ended',error:'Dieses Live ist beendet.'},404);
  const part=await liveParticipant(env,roomId,me.id);
  if(!part)return json({ok:false,code:'not_in_live',error:'Du bist nicht in diesem Live.'},403);
+ // Snapshot 68 (KI8, 2271): Block wirkte nur beim Beitreten - wer
+ // schon im Raum war, chattete/likte weiter. Jetzt: Zuschauer mit
+ // Block-Verhaeltnis zum Host keine Aktionen mehr (Leave geht oben).
+ if(room.host_id!==me.id&&await liveBlocked(env,me.id,room.host_id))
+  return json({ok:false,code:'live_unavailable',error:'Dieses Live ist nicht verfügbar.'},404);
  if(request.method==='POST'&&path==='live/end'){
   if(room.host_id!==me.id)return json({ok:false,error:'Nur der Host kann das Live beenden.'},403);
   await env.DB.batch([
@@ -3332,6 +3388,8 @@ async function handleLive(request,env,url,path){
   return json({ok:true});
  }
  if(request.method==='POST'&&path==='live/heartbeat'){
+  if(body.publishing!==undefined&&typeof body.publishing!=='boolean')
+   return json({ok:false,error:'Bitte Kamera an oder aus wählen.'},400);
   let publishing=body.publishing===undefined?part.publishing:(body.publishing?1:0);
   let role=part.role;
   if(room.host_id===me.id){role='host';publishing=1}
@@ -3370,8 +3428,9 @@ async function handleLive(request,env,url,path){
  }
  if(request.method==='POST'&&path==='live/chat'){
   {const rl=await liveRate(env,me,'chat',30);if(rl)return rl}
-  const text=stripInvisible(String(body.body||'')).trim().slice(0,300);
-  if(!text)return json({ok:false,error:'Nachricht ist leer.'},400);
+  // Snapshot 68 (KI8, 2279): Objekt-Body wurde "[object Object]".
+  const text=typeof body.body==='string'?stripInvisible(body.body).trim():'';
+  if(!text||[...text].length>300)return json({ok:false,error:'Nachricht bitte 1 bis 300 Zeichen.'},400);
   const mute=await env.DB.prepare("SELECT 1 x FROM live_mutes WHERE room_id=? AND user_id=? AND until_at>datetime('now')").bind(roomId,me.id).first().catch(()=>null);
   if(mute&&room.host_id!==me.id)return json({ok:false,code:'live_muted',error:'Du bist in diesem Live stummgeschaltet.'},403);
   const set=await env.DB.prepare('SELECT keywords FROM live_room_settings WHERE room_id=?').bind(roomId).first().catch(()=>null);
@@ -3388,7 +3447,9 @@ async function handleLive(request,env,url,path){
  }
  if(request.method==='POST'&&path==='live/like'){
   {const rl=await liveRate(env,me,'like',120);if(rl)return rl}
-  const count=Math.max(1,Math.min(20,Number(body.count||1)||1));
+  const count=body.count===undefined?1:body.count;
+  if(!Number.isSafeInteger(count)||count<1||count>20)
+   return json({ok:false,error:'Bitte 1 bis 20 Herzen senden.'},400);
   // Host kann das eigene Live nicht liken (sonst Battle-Punkte-Farming).
   if(room.host_id!==me.id){await env.DB.prepare('UPDATE live_rooms SET likes_count=likes_count+? WHERE id=?').bind(count,roomId).run();await addBattlePoints(env,roomId,me.id,count*3)}
   const fresh=await liveRoomRow(env,roomId);
@@ -3536,7 +3597,15 @@ async function handleLive(request,env,url,path){
  if(request.method==='POST'&&path==='live/guest/decide'){
   if(!isHost)return json({ok:false,error:'Nur der Host entscheidet über Gäste.'},403);
   {const rl=await liveRate(env,me,'guest_decide',60);if(rl)return rl}
-  const uid=Number(body.user_id),ok=!!body.approve;
+  const uid=body.user_id;
+  // Snapshot 68 (KI8, 2272): approve:"false" genehmigte den Gast.
+  if(!Number.isSafeInteger(uid)||uid<1||typeof body.approve!=='boolean')
+   return json({ok:false,error:'Bitte Gast-Anfrage annehmen oder ablehnen.'},400);
+  const ok=body.approve;
+  if(!ok){
+   const existingReq=await env.DB.prepare("SELECT status FROM live_guest_requests WHERE room_id=? AND user_id=? AND status IN ('pending','approved')").bind(roomId,uid).first();
+   if(!existingReq)return json({ok:false,error:'Keine offene Gast-Anfrage von dieser Person.'},404);
+  }
   if(ok){
    const pending=await env.DB.prepare("SELECT 1 x FROM live_guest_requests WHERE room_id=? AND user_id=? AND status='pending'").bind(roomId,uid).first();
    if(!pending)return json({ok:false,error:'Keine offene Gast-Anfrage von dieser Person.'},404);
@@ -3550,7 +3619,7 @@ async function handleLive(request,env,url,path){
  if(request.method==='POST'&&path==='live/moderator'){
   if(!isHost)return json({ok:false,error:'Nur der Host ernennt Moderatoren.'},403);
   {const rl=await liveRate(env,me,'moderator',30);if(rl)return rl} // Snapshot 62 (KI8, 1674)
-  const uid=Number(body.user_id);if(!Number.isSafeInteger(uid)||uid<1||uid===me.id)return json({ok:false,error:'Ungültiger Nutzer.'},400);
+  const uid=body.user_id;if(!Number.isSafeInteger(uid)||uid<1||uid===me.id||(body.remove!==undefined&&typeof body.remove!=='boolean'))return json({ok:false,error:'Ungültiger Nutzer.'},400);
   // Snapshot 62 (KI8, 1675): nur echte Teilnehmer ernennen - sonst
   // ok:true fuer erfundene IDs + vorab vergebene Mod-Rechte.
   // Entfernen bleibt immer erlaubt (Aufraeumen).
@@ -3603,7 +3672,9 @@ async function handleLive(request,env,url,path){
   // Snapshot 62 (KI8, 1675): nur echte Teilnehmer stummschalten.
   if(!(await liveParticipant(env,roomId,uid)))
    return json({ok:false,error:'Diese Person ist nicht in diesem Live.'},404);
-  const mins=Math.max(1,Math.min(1440,Number(body.minutes||10)||10));
+  const mins=body.minutes===undefined?10:body.minutes;
+  if(!Number.isSafeInteger(mins)||mins<1||mins>1440)
+   return json({ok:false,error:'Stummschalten bitte 1 bis 1440 Minuten.'},400);
   await env.DB.prepare("INSERT INTO live_mutes (room_id,user_id,until_at) VALUES (?,?,datetime('now',?)) ON CONFLICT(room_id,user_id) DO UPDATE SET until_at=excluded.until_at").bind(roomId,uid,'+'+mins+' minutes').run();
   return json({ok:true,minutes:mins});
  }
@@ -3617,13 +3688,42 @@ async function handleLive(request,env,url,path){
  }
  if(request.method==='POST'&&path==='live/report'){
   {const rl=await liveRate(env,me,'report',10);if(rl)return rl}
-  await env.DB.prepare('INSERT INTO live_reports (room_id,reporter_id,reported_user_id,reason) VALUES (?,?,?,?)').bind(roomId,me.id,Number(body.user_id)||room.host_id,String(body.reason||'Live gemeldet').slice(0,300)).run();
+  // Snapshot 68 (KI8, 2271): erfundene IDs/Objekt-Grund erzeugten
+  // Junk-Meldungen ("[object Object]"). Nur echte Teilnehmer/Host.
+  const uid=body.user_id===undefined?room.host_id:body.user_id;
+  if(!Number.isSafeInteger(uid)||uid<1||uid===me.id)
+   return json({ok:false,error:'Ungültiger Nutzer.'},400);
+  if(uid!==room.host_id&&!(await liveParticipant(env,roomId,uid)))
+   return json({ok:false,error:'Diese Person ist nicht in diesem Live.'},404);
+  const reason=typeof body.reason==='string'?stripInvisible(body.reason).trim().slice(0,300):'';
+  await env.DB.prepare('INSERT INTO live_reports (room_id,reporter_id,reported_user_id,reason) VALUES (?,?,?,?)').bind(roomId,me.id,uid,reason||'Live gemeldet').run();
   return json({ok:true});
  }
  if(request.method==='POST'&&path==='live/block'){
   {const rl=await liveRate(env,me,'block',20);if(rl)return rl}
-  const uid=Number(body.user_id)||room.host_id;if(uid===me.id)return json({ok:false,error:'Du kannst dich nicht selbst blockieren.'},400);
-  try{await env.DB.prepare('INSERT OR IGNORE INTO blocks (blocker_id,blocked_id) VALUES (?,?)').bind(me.id,uid).run()}catch(e){}
+  // Snapshot 68 (KI8, 2271): Block im Live war nur eine Zeile -
+  // Blockierter blieb im Raum, Follow/Match blieben bestehen und
+  // erfundene IDs bekamen ok:true. Jetzt wie der normale Block.
+  const uid=body.user_id===undefined?room.host_id:body.user_id;
+  if(!Number.isSafeInteger(uid)||uid<1||uid===me.id)
+   return json({ok:false,error:'Du kannst dich nicht selbst blockieren.'},400);
+  if(uid!==room.host_id&&!(await liveParticipant(env,roomId,uid)))
+   return json({ok:false,error:'Diese Person ist nicht in diesem Live.'},404);
+  const a=Math.min(me.id,uid),b=Math.max(me.id,uid);
+  await ensureVisibilityColumns(env);
+  await env.DB.batch([
+   env.DB.prepare('INSERT OR IGNORE INTO blocks (blocker_id,blocked_id) VALUES (?,?)').bind(me.id,uid),
+   env.DB.prepare('UPDATE matches SET unmatched_at=CURRENT_TIMESTAMP,unmatched_by=? WHERE user_a_id=? AND user_b_id=? AND unmatched_at IS NULL').bind(me.id,a,b),
+   env.DB.prepare('DELETE FROM follows WHERE (follower_id=? AND following_id=?) OR (follower_id=? AND following_id=?)').bind(me.id,uid,uid,me.id),
+   env.DB.prepare('DELETE FROM follow_requests WHERE (requester_id=? AND target_id=?) OR (requester_id=? AND target_id=?)').bind(me.id,uid,uid,me.id),
+   // Blockierter raus aus dem Raum; blockiere ich den Host, gehe ich.
+   env.DB.prepare('DELETE FROM live_participants WHERE room_id=? AND user_id=?').bind(roomId,uid===room.host_id?me.id:uid),
+   env.DB.prepare('DELETE FROM live_guest_requests WHERE room_id=? AND user_id=?').bind(roomId,uid),
+   env.DB.prepare('DELETE FROM live_play_queue WHERE room_id=? AND user_id=?').bind(roomId,uid),
+  ]).catch(async()=>{
+   // Alt-DB ohne einzelne Tabellen: Block selbst muss stehen.
+   await env.DB.prepare('INSERT OR IGNORE INTO blocks (blocker_id,blocked_id) VALUES (?,?)').bind(me.id,uid).run();
+  });
   return json({ok:true});
  }
  if(request.method==='POST'&&path==='live/battle/challenge'){
@@ -3642,6 +3742,8 @@ async function handleLive(request,env,url,path){
   if(!isHost)return json({ok:false,error:'Nur der Host entscheidet.'},403);
   const b=await env.DB.prepare("SELECT * FROM live_battles WHERE id=? AND opponent_room_id=? AND status='pending'").bind(Number(body.battle_id),roomId).first();
   if(!b)return json({ok:false,error:'Battle-Anfrage nicht gefunden.'},404);
+  // Snapshot 68 (KI8, 2272): accept:"false" startete das Battle.
+  if(typeof body.accept!=='boolean')return json({ok:false,error:'Bitte Battle annehmen oder ablehnen.'},400);
   if(body.accept){const challenger=await liveRoomRow(env,b.room_id);if(!challenger||challenger.status!=='live')return json({ok:false,error:'Das andere Live ist nicht mehr aktiv.'},404)}
   if(body.accept)await env.DB.prepare("UPDATE live_battles SET status='active',ends_at=datetime('now','+5 minutes') WHERE id=?").bind(b.id).run();
   else await env.DB.prepare("UPDATE live_battles SET status='declined' WHERE id=?").bind(b.id).run();
@@ -3667,7 +3769,8 @@ async function handleLive(request,env,url,path){
  if(request.method==='POST'&&path==='live/poll/create'){
   if(!isHost)return json({ok:false,error:'Nur der Host startet eine Umfrage.'},403);
   {const rl=await liveRate(env,me,'poll_create',10);if(rl)return rl} // Snapshot 62 (KI8, 1674)
-  const q=String(body.question||'').trim().slice(0,120),opts=(Array.isArray(body.options)?body.options:[]).map(x=>String(x).slice(0,40)).filter(Boolean).slice(0,4);
+  const q=typeof body.question==='string'?stripInvisible(body.question).trim():'',opts=(Array.isArray(body.options)?body.options:[]).map(x=>typeof x==='string'?stripInvisible(x).trim():'').filter(Boolean).slice(0,4);
+  if([...q].length>120||opts.some(o=>[...o].length>40)||new Set(opts.map(o=>o.toLowerCase())).size!==opts.length)return json({ok:false,error:'Frage höchstens 120, Antworten höchstens 40 Zeichen und alle verschieden.'},400);
   if(!q||opts.length<2)return json({ok:false,error:'Frage und mindestens 2 Antworten nötig.'},400);
   const modErr=await moderateLiveFields(env,me,[q,...opts],'live-gift','Die Umfrage wurde nicht gestartet.');if(modErr)return modErr;
   await env.DB.prepare("UPDATE live_polls SET status='closed' WHERE room_id=? AND status='open'").bind(roomId).run();
@@ -3687,7 +3790,7 @@ async function handleLive(request,env,url,path){
  }
  if(request.method==='POST'&&path==='live/question'){
   {const rl=await liveRate(env,me,'question',20);if(rl)return rl}
-  const text=stripInvisible(String(body.body||'')).trim().slice(0,300);if(!text)return json({ok:false,error:'Frage ist leer.'},400);
+  const text=typeof body.body==='string'?stripInvisible(body.body).trim():'';if(!text||[...text].length>300)return json({ok:false,error:'Frage bitte 1 bis 300 Zeichen.'},400);
   const modErr=await moderateLiveText(env,me,text,'live-gift','Die Frage wurde nicht gesendet.');if(modErr)return modErr;
   const r=await env.DB.prepare('INSERT INTO live_questions (room_id,user_id,body) VALUES (?,?,?)').bind(roomId,me.id,text).run();
   return json({ok:true,id:r.meta?.last_row_id});
@@ -3697,8 +3800,8 @@ async function handleLive(request,env,url,path){
   {const rl=await liveRate(env,me,'question_answer',30);if(rl)return rl} // Snapshot 62 (KI8, 1674)
   // Snapshot 62 (KI8, 1675): leere Antwort ehrlich 400, erfundene
   // Frage ehrlich 404 statt ok:true ohne Treffer.
-  const answer=String(body.answer||'').trim().slice(0,300);
-  if(!answer)return json({ok:false,error:'Antwort ist leer.'},400);
+  const answer=typeof body.answer==='string'?stripInvisible(body.answer).trim():'';
+  if(!answer||[...answer].length>300)return json({ok:false,error:'Antwort bitte 1 bis 300 Zeichen.'},400);
   {const modErr=await moderateLiveText(env,me,answer,'chat','Die Antwort wurde nicht gespeichert.');if(modErr)return modErr}
   const upd=await env.DB.prepare("UPDATE live_questions SET answer=?,status='answered' WHERE room_id=? AND id=?").bind(answer,roomId,Number(body.question_id)).run();
   if(!upd.meta?.changes)return json({ok:false,error:'Frage nicht gefunden.'},404);
@@ -3886,7 +3989,10 @@ async function handleLive(request,env,url,path){
    if(action==='hammer')await liveAlert(env,roomId,'hammer','🔨 Hammer-Effekt!');
    return json({ok:true,price,multiplier:liveMultiplier(cur),wallet:await loadWallet(env,me.id,me)});
   }
-  if(action==='extend'){if(!isHost)return json({ok:false,error:'Nur der Host verlängert.'},403);if(!battle)return json({ok:false,error:'Kein aktives Battle.'},409);await env.DB.prepare("UPDATE live_battles SET ends_at=datetime(COALESCE(ends_at,datetime('now')),'+30 seconds') WHERE id=?").bind(battle.id).run();await liveAlert(env,roomId,'time','⏳ Countdown um 30 Sekunden verlängert!');return json({ok:true})}
+  if(action==='extend'){if(!isHost)return json({ok:false,error:'Nur der Host verlängert.'},403);if(!battle)return json({ok:false,error:'Kein aktives Battle.'},409);
+   // Snapshot 68 (KI8, 2280): Verlaengern war endlos (120/Min.).
+   const endsMs=battle.ends_at?Date.parse(String(battle.ends_at).replace(' ','T')+'Z'):0;
+   if(endsMs&&endsMs>now+10*60000)return json({ok:false,error:'Das Battle ist schon maximal verlängert.'},409);await env.DB.prepare("UPDATE live_battles SET ends_at=datetime(COALESCE(ends_at,datetime('now')),'+30 seconds') WHERE id=?").bind(battle.id).run();await liveAlert(env,roomId,'time','⏳ Countdown um 30 Sekunden verlängert!');return json({ok:true})}
   if(action==='team'){const team=body.team==='B'?'B':'A';await env.DB.prepare('INSERT INTO live_team_members (room_id,user_id,team) VALUES (?,?,?) ON CONFLICT(room_id,user_id) DO UPDATE SET team=excluded.team').bind(roomId,me.id,team).run();return json({ok:true,team})}
   if(action==='guess_start'||action==='guess'){return json({ok:false,error:'Ratespiel entfernt – Spiele sind Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz.'},410)}
     if(action==='treasure_create'||action==='treasure_refund'){
@@ -3924,7 +4030,10 @@ async function handleLive(request,env,url,path){
     if(!batch[0].meta?.changes)return json({ok:false,error:'Live-Stand hat sich geändert – bitte nochmal tippen. Es wurde nichts gutgeschrieben.'},409);
     return json({ok:true,refunded:refundable,wallet:await loadWallet(env,me.id,me)});
    }
-   const coins=Math.max(10,Math.min(100000,Math.floor(Number(body.coins)||0)));
+   // Snapshot 68 (KI8, 2280): fehlende Coins buchten still 10 ab.
+   const coins=body.coins;
+   if(!Number.isSafeInteger(coins)||coins<10||coins>100000)
+    return json({ok:false,error:'Schatztruhe bitte 10 bis 100.000 Coins angeben. Es wurde nichts abgebucht.'},400);
    if(oldTreasure&&!refundable)return json({ok:false,error:'Es ist noch eine Schatztruhe offen.'},409);
    cur.treasure={id:Date.now().toString(36)+randomToken().slice(0,6),coins,remaining:coins,claimed:0,opens_at:new Date(now+60000).toISOString()};
    const newRaw=JSON.stringify(cur),net=coins-refundable;
@@ -4005,12 +4114,15 @@ async function handleLive(request,env,url,path){
     if(!isHost)return json({ok:false,error:'Nur der Host entscheidet über Wünsche.'},403);
     const wish=await env.DB.prepare('SELECT * FROM live_wishes WHERE id=? AND room_id=?').bind(Number(body.wish_id),roomId).first();
     if(!wish)return json({ok:false,error:'Wunsch nicht gefunden.'},404);
+    // Snapshot 68 (KI8, 2280): geschlossener Wunsch wurde noch
+    // "erfuellt" (+ Alert), erfuellter erneut geschlossen.
+    if(wish.status!=='open')return json({ok:false,error:'Dieser Wunsch ist schon abgeschlossen.'},409);
     if(action==='wish_fulfill'){
-     await env.DB.prepare("UPDATE live_wishes SET status='fulfilled',fulfilled_at=CURRENT_TIMESTAMP WHERE id=?").bind(wish.id).run();
+     await env.DB.prepare("UPDATE live_wishes SET status='fulfilled',fulfilled_at=CURRENT_TIMESTAMP WHERE id=? AND status='open'").bind(wish.id).run();
      await liveAlert(env,roomId,'wish','✅ Wunsch erfüllt: '+wish.label);
      return json({ok:true,fulfilled:true});
     }
-    await env.DB.prepare("UPDATE live_wishes SET status='closed' WHERE id=?").bind(wish.id).run();
+    await env.DB.prepare("UPDATE live_wishes SET status='closed' WHERE id=? AND status='open'").bind(wish.id).run();
     return json({ok:true,closed:true});
    }
    if(action==='play_join'){
@@ -4060,7 +4172,8 @@ async function handleLive(request,env,url,path){
      return json({ok:true,task});
     }
     if(!isHost||iWon)return json({ok:false,error:'Nur der andere Host antwortet auf die Aufgabe.'},403);
-    const response=body.response==='accept'?'accept':'decline';
+    if(!['accept','decline'].includes(body.response))return json({ok:false,error:'Bitte Aufgabe annehmen oder ablehnen.'},400);
+    const response=body.response;
     st.victory_task_response=response;await saveLiveExtras(env,roomId,st);
     return json({ok:true,response,message:response==='accept'?'Aufgabe angenommen. Viel Spaß!':'Aufgabe abgelehnt – alles gut, sie ist freiwillig.'});
    }
@@ -4069,7 +4182,13 @@ async function handleLive(request,env,url,path){
  }
  if(request.method==='POST'&&path==='live/membership'){
   {const rl=await liveRate(env,me,'membership',20);if(rl)return rl}
-  const kind=body.kind==='subscription'?'subscription':'fanclub';
+  // Snapshot 68 (KI8, 2272): Tippfehler bei kind/action kaufte
+  // still ein Abo bzw. trat dem Fanclub bei statt zu kuendigen.
+  if(!['fanclub','subscription'].includes(body.kind))
+   return json({ok:false,error:'Bitte Fanclub oder Abo wählen.'},400);
+  if(body.action!==undefined&&!['join','cancel'].includes(body.action))
+   return json({ok:false,error:'Bitte beitreten oder kündigen wählen.'},400);
+  const kind=body.kind;
   if(isHost)return json({ok:false,error:'Eigenes Live.'},400);
   await ensureSearchBuildTables(env);
   if(body.action==='cancel'){
@@ -4207,6 +4326,7 @@ async function handleApiRequest(context){
     const loaded=await loadOwnProfile(env,me);
     if(!loaded)return json({ok:false,error:'Profil nicht gefunden'},404);
     const checked=validateProfilePatch(parsed.body,{
+      username:loaded.u.username,
       display_name:loaded.u.display_name,bio:loaded.u.bio||null,
       interests:loaded.p.interests||null,gender:loaded.p.gender||null,
       dating_visible:hasDatingProfile(loaded.p)&&hasDatingLocation(loaded.p)&&!!loaded.p.dating_visible,dating_profile_created:hasDatingProfile(loaded.p),has_dating_location:hasDatingLocation(loaded.p),
@@ -4317,7 +4437,9 @@ async function handleApiRequest(context){
       return json({ok:false,code:'rate_limited',error:'Bitte kurz warten'},429);
     const body=await safeBody(request);const other=body.user_id,action=body.action;
     if(!Number.isSafeInteger(other)||other<1||other===me||!['accept','decline','cancel'].includes(action))return json({ok:false,error:'Ungültige Follow-Anfrage.'},400);
-    if(action==='cancel'){await env.DB.prepare('DELETE FROM follow_requests WHERE requester_id=? AND target_id=?').bind(me,other).run();return json({ok:true,cancelled:true})}
+    if(action==='cancel'){const del=await env.DB.prepare('DELETE FROM follow_requests WHERE requester_id=? AND target_id=?').bind(me,other).run();
+     if(!del.meta?.changes)return json({ok:false,error:'Follow-Anfrage nicht gefunden.'},404);
+     return json({ok:true,cancelled:true})}
     const req=await env.DB.prepare("SELECT requester_id FROM follow_requests WHERE requester_id=? AND target_id=? AND status='pending'").bind(other,me).first();
     if(!req)return json({ok:false,error:'Follow-Anfrage nicht gefunden.'},404);
     // Snapshot 67 (KI8, 2174): Annehmen trotz Block (Chatraum-Block
@@ -4368,9 +4490,21 @@ async function handleApiRequest(context){
   }
   if(request.method==='POST'&&path==='videos/view'){
     const auth=await requireAdult(request,env);if(auth.error)return auth.error;const body=await safeBody(request);const videoId=body.video_id;
-    if(!Number.isSafeInteger(videoId)||videoId<1||!(await visibleRealVideo(env,auth.user.id,videoId)))return json({ok:false,error:'Video nicht gefunden'},404);
-    await ensureStudioTables(env);await env.DB.batch([env.DB.prepare('UPDATE videos SET views=views+1 WHERE id=?').bind(videoId),env.DB.prepare('INSERT INTO video_view_events (video_id,viewer_id) VALUES (?,?)').bind(videoId,auth.user.id)]);
-    const r=await env.DB.prepare('SELECT views FROM videos WHERE id=?').bind(videoId).first();return json({ok:true,views:Number(r?.views||0)});
+    // Snapshot 68 (KI8, 2273): View-Farming ungedrosselt, auch auf
+    // das eigene Video (Studio-Zahlen beliebig aufblasbar).
+    if(!await rateLimit(env,auth.user.id,'video_view',120,'minute'))
+      return json({ok:false,code:'rate_limited',error:'Bitte kurz warten.'},429);
+    const visible=Number.isSafeInteger(videoId)&&videoId>=1?await visibleRealVideo(env,auth.user.id,videoId):null;
+    if(!visible)return json({ok:false,error:'Video nicht gefunden'},404);
+    await ensureStudioTables(env);
+    const current=await env.DB.prepare('SELECT views FROM videos WHERE id=?').bind(videoId).first();
+    if(visible.user_id===auth.user.id)
+      return json({ok:true,views:Number(current?.views||0),counted:false});
+    // Ein Zaehler je Zuschauer und Tag, Wiederholen zaehlt nicht.
+    const seen=await env.DB.prepare("SELECT 1 x FROM video_view_events WHERE video_id=? AND viewer_id=? AND created_at>datetime('now','-1 day') LIMIT 1").bind(videoId,auth.user.id).first().catch(()=>null);
+    if(seen)return json({ok:true,views:Number(current?.views||0),counted:false});
+    await env.DB.batch([env.DB.prepare('UPDATE videos SET views=views+1 WHERE id=?').bind(videoId),env.DB.prepare('INSERT INTO video_view_events (video_id,viewer_id) VALUES (?,?)').bind(videoId,auth.user.id)]);
+    const r=await env.DB.prepare('SELECT views FROM videos WHERE id=?').bind(videoId).first();return json({ok:true,views:Number(r?.views||0),counted:true});
   }
   if(path==='live'||path.startsWith('live/'))return handleLive(request,env,url,path);
   if(request.method==='GET'&&path==='search'){
@@ -4437,11 +4571,11 @@ async function handleApiRequest(context){
     await ensureVisibilityColumns(env);
     const me=auth.user.id;
     const row=await env.DB.prepare(`SELECT
-      (SELECT COUNT(*) FROM follows f JOIN users fu ON fu.id=f.following_id WHERE f.follower_id=? AND ${eligibleTarget('fu')}) AS following,
-      (SELECT COUNT(*) FROM follows f JOIN users fu ON fu.id=f.follower_id WHERE f.following_id=? AND ${eligibleTarget('fu')}) AS followers,
-      (SELECT COUNT(*) FROM video_likes vl JOIN videos v ON v.id=vl.video_id JOIN users lu ON lu.id=vl.user_id WHERE v.user_id=? AND ${eligibleTarget('lu')}) AS likes_received,
-      (SELECT COUNT(*) FROM comments c JOIN videos v ON v.id=c.video_id JOIN users cu ON cu.id=c.user_id WHERE v.user_id=? AND ${eligibleTarget('cu')}) AS comments_received,
-      (SELECT COUNT(*) FROM videos WHERE user_id=?) AS videos_count`).bind(me,me,me,me,me).first();
+      (SELECT COUNT(*) FROM follows f JOIN users fu ON fu.id=f.following_id WHERE f.follower_id=? AND ${eligibleTarget('fu')} AND NOT EXISTS (SELECT 1 FROM blocks bl WHERE (bl.blocker_id=? AND bl.blocked_id=fu.id) OR (bl.blocker_id=fu.id AND bl.blocked_id=?))) AS following,
+      (SELECT COUNT(*) FROM follows f JOIN users fu ON fu.id=f.follower_id WHERE f.following_id=? AND ${eligibleTarget('fu')} AND NOT EXISTS (SELECT 1 FROM blocks bl WHERE (bl.blocker_id=? AND bl.blocked_id=fu.id) OR (bl.blocker_id=fu.id AND bl.blocked_id=?))) AS followers,
+      (SELECT COUNT(*) FROM video_likes vl JOIN videos v ON v.id=vl.video_id JOIN users lu ON lu.id=vl.user_id WHERE v.user_id=? AND ${eligibleTarget('lu')} AND NOT EXISTS (SELECT 1 FROM blocks bl WHERE (bl.blocker_id=? AND bl.blocked_id=lu.id) OR (bl.blocker_id=lu.id AND bl.blocked_id=?))) AS likes_received,
+      (SELECT COUNT(*) FROM comments c JOIN videos v ON v.id=c.video_id JOIN users cu ON cu.id=c.user_id WHERE v.user_id=? AND ${eligibleTarget('cu')} AND NOT EXISTS (SELECT 1 FROM blocks bl WHERE (bl.blocker_id=? AND bl.blocked_id=cu.id) OR (bl.blocker_id=cu.id AND bl.blocked_id=?))) AS comments_received,
+      (SELECT COUNT(*) FROM videos WHERE user_id=?) AS videos_count`).bind(me,me,me,me,me,me,me,me,me,me,me,me,me).first();
     return json({ok:true,stats:{following:row?.following||0,followers:row?.followers||0,
       likes_received:row?.likes_received||0,comments_received:row?.comments_received||0,
       videos_count:row?.videos_count||0}});
@@ -4685,7 +4819,15 @@ async function handleApiRequest(context){
     if(target.account_visibility!=='public'){
       const already=await env.DB.prepare('SELECT 1 AS x FROM follows WHERE follower_id=? AND following_id=?').bind(me.id,targetId).first();
       if(already)return json({ok:true,following:true,requested:false,followers:await eligibleFollowerCount(env,targetId)});
-      await env.DB.prepare(`INSERT INTO follow_requests (requester_id,target_id,status,created_at,decided_at) VALUES (?,?,'pending',CURRENT_TIMESTAMP,NULL) ON CONFLICT(requester_id,target_id) DO UPDATE SET status='pending',created_at=CURRENT_TIMESTAMP,decided_at=NULL WHERE follow_requests.status='declined' AND follow_requests.decided_at<=datetime('now','-7 days')`).bind(me.id,targetId).run();
+      const ins=await env.DB.prepare(`INSERT INTO follow_requests (requester_id,target_id,status,created_at,decided_at) VALUES (?,?,'pending',CURRENT_TIMESTAMP,NULL) ON CONFLICT(requester_id,target_id) DO UPDATE SET status='pending',created_at=CURRENT_TIMESTAMP,decided_at=NULL WHERE follow_requests.status='declined' AND follow_requests.decided_at<=datetime('now','-7 days')`).bind(me.id,targetId).run();
+      // Snapshot 68 (KI8, 2274): kuerzlich abgelehnt = Fake-Erfolg
+      // "Anfrage gesendet", obwohl der Status declined blieb.
+      if(!ins.meta?.changes){
+       const cur=await env.DB.prepare('SELECT status FROM follow_requests WHERE requester_id=? AND target_id=?').bind(me.id,targetId).first();
+       if(cur?.status==='pending')
+        return json({ok:true,following:false,requested:true,followers:null,message:'Follow-Anfrage gesendet.'});
+       return json({ok:false,code:'follow_declined_recently',error:'Diese Follow-Anfrage wurde abgelehnt. Bitte versuche es in ein paar Tagen erneut.'},409);
+      }
       return json({ok:true,following:false,requested:true,followers:null,message:'Follow-Anfrage gesendet.'});
     }
     await env.DB.prepare(`INSERT OR IGNORE INTO follows (follower_id,following_id)
@@ -4994,8 +5136,12 @@ async function handleApiRequest(context){
     if(request.method==='POST'&&path==='dating/swipe'){
       const auth=await requireDatingOptIn(request,env);if(auth.error)return auth.error;const me=auth.user;
       const body=await safeBody(request);
-      const toId=Number(body.to_user_id),liked=body.liked?1:0,superLike=liked&&body.super_like?1:0;
-      if(!Number.isInteger(toId)||toId<1||toId===me.id)return json({ok:false,error:'Ungültiges Profil'},400);
+      const toId=body.to_user_id;
+      // Snapshot 68 (KI8, 2272): liked:"false" zaehlte als Like.
+      if(typeof body.liked!=='boolean'||(body.super_like!==undefined&&typeof body.super_like!=='boolean'))
+        return json({ok:false,error:'Bitte Like oder Nein wählen.'},400);
+      const liked=body.liked?1:0,superLike=liked&&body.super_like?1:0;
+      if(!Number.isSafeInteger(toId)||toId<1||toId===me.id)return json({ok:false,error:'Ungültiges Profil'},400);
       const prev=await env.DB.prepare('SELECT liked FROM swipes WHERE from_user_id=? AND to_user_id=?').bind(me.id,toId).first();
       if(prev&&prev.liked!==liked)return json({ok:false,error:'Deine Entscheidung steht schon'},409);
       if(!prev){
@@ -5039,8 +5185,9 @@ async function handleApiRequest(context){
       const auth=await requireAdult(request,env);if(auth.error)return auth.error;
       if(!hasDatingProfile(await myDatingProfile(env,auth.user.id)))return datingProfileRequiredError();
       const body=await safeBody(request);
-      const lat=Number(body.latitude),lon=Number(body.longitude);
-      if(!Number.isFinite(lat)||!Number.isFinite(lon)||lat<-90||lat>90||lon<-180||lon>180)
+      // Snapshot 68 (KI8, 2278): null/"" wurden 0,0 (Golf von Guinea).
+      const lat=body.latitude,lon=body.longitude;
+      if(typeof lat!=='number'||typeof lon!=='number'||!Number.isFinite(lat)||!Number.isFinite(lon)||lat<-90||lat>90||lon<-180||lon>180)
         return json({ok:false,error:'Ungültiger Standort'},400);
       if(!await rateLimit(env,auth.user.id,'location',5,'day'))
         return json({ok:false,error:'Standort kann heute nicht öfter aktualisiert werden'},429);
@@ -5065,6 +5212,8 @@ async function handleApiRequest(context){
     if(request.method==='GET'&&path==='nearby'){
       const auth=await requireDatingOptIn(request,env);if(auth.error)return auth.error;
       const me=auth.user,myProfile=auth.profile;
+      // Snapshot 68 (KI8, 2278): Nearby ungedrosselt (Discover 60/Min.).
+      if(!await rateLimit(env,me.id,'nearby',60,'minute'))return json({ok:false,error:'Bitte kurz warten'},429);
       const radius=[5,10,25,50,100].includes(Number(url.searchParams.get('radius')))?Number(url.searchParams.get('radius')):50;
       if(myProfile.coarse_lat===null||myProfile.coarse_lat===undefined||myProfile.coarse_lon===null||myProfile.coarse_lon===undefined)
         return json({ok:true,people:[],needs_location:true,hint:'Teile zuerst grob deinen Standort, um Leute in deiner Nähe zu sehen.'});
@@ -5098,6 +5247,7 @@ async function handleApiRequest(context){
     }
     if(request.method==='GET'&&path==='inbox'){
       const auth=await requireDatingOptIn(request,env);if(auth.error)return auth.error;const me=auth.user;
+      if(!await rateLimit(env,me.id,'inbox',120,'minute'))return json({ok:false,error:'Bitte kurz warten'},429);
       const {results}=await env.DB.prepare(`SELECT m.id AS match_id,m.created_at AS matched_at,
           u.id,u.username,u.display_name,u.avatar_url,
           (SELECT body FROM messages WHERE match_id=m.id ORDER BY id DESC LIMIT 1) AS last_body,
@@ -5126,6 +5276,7 @@ async function handleApiRequest(context){
     }
     if(request.method==='GET'&&path==='messages'){
       const auth=await requireDatingOptIn(request,env);if(auth.error)return auth.error;const me=auth.user;
+      if(!await rateLimit(env,me.id,'messages_read_list',120,'minute'))return json({ok:false,error:'Bitte kurz warten'},429);
       const matchId=Number(url.searchParams.get('match_id'));
       const match=await myActiveMatch(env,me.id,matchId);
       if(!match)return json({ok:false,error:'Chat nicht gefunden'},404);
@@ -5205,9 +5356,12 @@ async function handleApiRequest(context){
     if(request.method==='DELETE'&&path==='block'){
       const auth=await requireAdult(request,env);if(auth.error)return auth.error;
       if(!await rateLimit(env,auth.user.id,'block',60,'minute'))return json({ok:false,code:'rate_limited',error:'Zu viele Aktionen in kurzer Zeit. Bitte kurz warten.'},429);
-      const body=await safeBody(request);const targetId=Number(body.target_user_id);
-      if(!Number.isInteger(targetId)||targetId<1)return json({ok:false,error:'Ungültiger Nutzer'},400);
-      await env.DB.prepare('DELETE FROM blocks WHERE blocker_id=? AND blocked_id=?').bind(auth.user.id,targetId).run();
+      const body=await safeBody(request);const targetId=body.target_user_id;
+      if(!Number.isSafeInteger(targetId)||targetId<1)return json({ok:false,error:'Ungültiger Nutzer'},400);
+      const del=await env.DB.prepare('DELETE FROM blocks WHERE blocker_id=? AND blocked_id=?').bind(auth.user.id,targetId).run();
+      // Snapshot 68 (KI8, 2274): Entblocken ohne Block = Fake-Erfolg
+      // (me/blocks/unblock meldet das seit Snapshot 47 ehrlich).
+      if(!del.meta?.changes)return json({ok:false,code:'not_blocked',error:'Diese Person war nicht (mehr) blockiert.'},404);
       return json({ok:true});
     }
     if(request.method==='POST'&&path==='unmatch'){
@@ -5251,7 +5405,7 @@ async function handleApiRequest(context){
             AND status IN ('open','reviewing'))
           AND (? IS NULL OR EXISTS (SELECT 1 FROM messages
             WHERE id=? AND sender_id=? AND receiver_id=?))`)
-        .bind(me.id,targetId,context,reason,cleanText(body.details,500)||null,messageId,
+        .bind(me.id,targetId,context,reason,(typeof body.details==='string'?stripInvisible(body.details).trim().slice(0,500):'')||null,messageId,
           targetId,me.id,targetId,messageId,messageId,targetId,me.id).run();
       if(r.meta&&r.meta.changes){
         // Snapshot 45: Ziel-Felder fuellen, die die Admin-Meldungsliste
