@@ -7,6 +7,18 @@ import { moderate, ensureModeration, classifyText } from './moderation.js';
 // Snapshot 51 (KI4): Spiel-Engine in game-engine.js, geteilt mit den
 // Spiele-Raeumen ohne Stream (app.js). Sitz-ID im Live = user_id.
 import { GAMES as LIVE_GAMES, gameRandom as liveRandom, gamePlayer, gameInit as liveGameInit, gamePlay, gameView, parseState } from './game-engine.js';
+// Snapshot 57 (KI8): Allowlist auch im Live - NUR Mensch aergere
+// dich nicht, Vier gewinnt und Tic-Tac-Toe, selbst wenn die Engine
+// je wieder mehr kennt. Tic-Tac-Toe erst, wenn die Engine es kann.
+const LIVE_GAME_ALIASES={tictactoe:'tic-tac-toe',tic_tac_toe:'tic-tac-toe'};
+function canonicalLiveGameType(raw){
+ const canon=LIVE_GAME_ALIASES[String(raw||'').trim().toLowerCase()]||String(raw||'').trim().toLowerCase();
+ if(!['ludo','vier-gewinnt','tic-tac-toe'].includes(canon))return null;
+ if(LIVE_GAMES[canon])return canon;
+ if(canon==='tic-tac-toe'&&LIVE_GAMES.tictactoe)return 'tictactoe';
+ return null;
+}
+const availableLiveGames=()=>['ludo','vier-gewinnt','tic-tac-toe'].map(t=>canonicalLiveGameType(t)).filter(Boolean);
 function responseHeaders(base,extraHeaders={}){const headers=new Headers(base);if(extraHeaders instanceof Headers){for(const [k,v] of extraHeaders.entries())headers.append(k,v)}else{for(const [k,v] of Object.entries(extraHeaders))headers.set(k,v)}return headers}
 function json(data,status=200,extraHeaders={}){return new Response(JSON.stringify(data),{status,headers:responseHeaders({'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer'},extraHeaders)})}
 function html(body,status=200,extraHeaders={}){return new Response(body,{status,headers:responseHeaders({'content-type':'text/html; charset=utf-8','cache-control':'no-store','referrer-policy':'no-referrer','x-content-type-options':'nosniff'},extraHeaders)})}
@@ -2406,10 +2418,11 @@ async function moderateLiveText(env,me,text,source='live-gift',suffix='Es wurde 
   :r.cls&&r.cls.category==='csam'?'schwer verbotene Inhalte':'pornografische Inhalte';
  if(r.main_admin)return json({ok:false,code:'blocked',error:`🚫 Blockiert: ${cat} sind in Flivanto verboten. ${suffix} (Haupt-Admin: keine Verwarnung, keine Sperre.)`,moderation:r},403);
  if(r.permanent)return json({ok:false,code:'permanent_ban',error:`🚫 Konto dauerhaft gesperrt: ${cat} sind in Flivanto verboten. Einspruch ist in der App möglich.`,moderation:r},403);
- if(r.strike)return json({ok:false,code:'strike',error:`🚫 Strike ${r.strike}: Konto gesperrt${r.days?` für ${r.days} Tag${r.days>1?'e':''}`:' dauerhaft'}${r.until?` (bis ${new Date(r.until).toLocaleString('de-DE')})`:''} – 3 Verwarnungen wegen ${cat}. Einspruch ist in der App möglich.`,moderation:r},403);
+ const th=r.threshold||3,left=r.warnings_left??Math.max(th-(r.warnings||0),0); // Snapshot 57: echte Schwelle (schwer/Wiederholung = 2)
+ if(r.strike)return json({ok:false,code:'strike',error:`🚫 Strike ${r.strike}: Konto gesperrt${r.days?` für ${r.days} Tag${r.days>1?'e':''}`:' dauerhaft'}${r.until?` (bis ${new Date(r.until).toLocaleString('de-DE')})`:''} – ${th} Verwarnungen wegen ${cat}. Einspruch ist in der App möglich.`,moderation:r},403);
  if(r.warned)return json({ok:false,code:'warning',error:r.deduped
-  ?`⚠️ Blockiert: ${cat} sind in Flivanto verboten. ${suffix} Deine Verwarnung ${r.warnings}/3 gilt weiter – bei 3 Verwarnungen gibt es eine Sperre (1 Tag, dann 7, dann 30, dann dauerhaft).`
-  :`⚠️ Verwarnung ${r.warnings}/3: ${cat} sind in Flivanto verboten. ${suffix} Bei 3 Verwarnungen gibt es eine Sperre (1 Tag, dann 7, dann 30, dann dauerhaft).`,moderation:r},403);
+  ?`⚠️ Blockiert: ${cat} sind in Flivanto verboten. ${suffix} Deine Verwarnung ${r.warnings}/${th} gilt weiter – noch ${left} Verwarnung${left===1?'':'en'} bis zur Sperre (1 Tag, dann 7, dann 30, dann dauerhaft).`
+  :`⚠️ Verwarnung ${r.warnings}/${th}: ${cat} sind in Flivanto verboten. ${suffix} Noch ${left} Verwarnung${left===1?'':'en'} bis zur Sperre (1 Tag, dann 7, dann 30, dann dauerhaft).`,moderation:r},403);
  return json({ok:false,code:'blocked',error:`🚫 Blockiert: ${cat} sind in Flivanto verboten. ${suffix}`,moderation:r},403);
 }
 // Snapshot 52: Felder getrennt moderieren (Frage+Optionen/Songtitel):
@@ -3474,7 +3487,7 @@ async function handleLive(request,env,url,path){
   const action=path.slice('live/game/'.length);
   if(action==='start'){
    if(!isHost)return json({ok:false,error:'Nur der Host startet ein Spiel.'},403);
-   const type=String(body.type||'');if(!LIVE_GAMES[type])return json({ok:false,error:'Spiel nicht gefunden.'},400);
+   const type=canonicalLiveGameType(body.type);if(!type)return json({ok:false,code:'game_rebuilding',error:'Dieses Spiel ist gerade nicht spielbar. Aktiv sind nur Mensch ärgere dich nicht, Vier gewinnt und Tic-Tac-Toe.'},410);
    await env.DB.prepare("UPDATE live_games SET status='ended',updated_at=CURRENT_TIMESTAMP WHERE room_id=? AND status IN ('lobby','active')").bind(roomId).run();
    const st={type,title:LIVE_GAMES[type].title,players:[liveGamePlayer(me,0)],invited:[],scores:{},winner_seat:null,message:'Warte auf Mitspieler – Einladen oder Beitreten'};
    const r=await env.DB.prepare("INSERT INTO live_games (room_id,host_id,type,status,state) VALUES (?,?,?,'lobby',?)").bind(roomId,me.id,type,JSON.stringify(st)).run();
@@ -3487,7 +3500,9 @@ async function handleLive(request,env,url,path){
   // Bei gleichzeitigen Aktionen (z. B. Herz-Tippen) kurz erneut versuchen.
   for(let attempt=0;attempt<4;attempt++){
    row=attempt?await liveCurrentGame(env,roomId):row;if(!row)break;
-   const st=liveGameState(row),meta=LIVE_GAMES[st.type];
+   const st=liveGameState(row),meta=LIVE_GAMES[canonicalLiveGameType(st.type)||''];
+   // Alt-Spiel (geloescht): kein Fake-Erfolg, nur Host-Ende/Verlassen.
+   if(!meta&&action!=='end'&&action!=='leave')return json({ok:false,code:'game_rebuilding',error:'Dieses Spiel wird neu gebaut und ist gerade nicht spielbar. Aktiv sind nur Mensch ärgere dich nicht, Vier gewinnt und Tic-Tac-Toe.'},410);
    const playerIdx=st.players.findIndex(p=>p.user_id===me.id),isPlayer=playerIdx>=0;
    let status=row.status,awards=[];
    const fail=(msg,code=400)=>({error:json({ok:false,error:msg},code)});
@@ -3496,7 +3511,7 @@ async function handleLive(request,env,url,path){
     const myPart=await liveParticipant(env,roomId,me.id);
     if(!isHost&&myPart?.role!=='guest')result=fail('Nur Host und Gäste im Live spielen mit. Werde erst Gast.',403);
     else if(isPlayer)result={ok:true,already:true};
-    else if(row.status==='active'&&['ludo','vier-gewinnt'].includes(st.type))result=fail('Spiel läuft schon – beim nächsten Spiel bist du dabei.',409);
+    else if(row.status==='active'&&['ludo','vier-gewinnt','tic-tac-toe'].includes(st.type))result=fail('Spiel läuft schon – beim nächsten Spiel bist du dabei.',409);
     else if(st.players.length>=meta.max)result=fail('Alle Spielplätze sind belegt.',409);
     else{st.players.push(liveGamePlayer(me,st.players.length));st.invited=(st.invited||[]).filter(x=>x!==me.id);st.message=(me.display_name||me.username)+' ist im Spiel';result={ok:true}}
    }else if(action==='invite'){
@@ -3517,7 +3532,7 @@ async function handleLive(request,env,url,path){
    }else if(action==='leave'){
     if(!isPlayer)result={ok:true};
     else if(row.status==='lobby'){st.players.splice(playerIdx,1);result={ok:true}}
-    else{st.players[playerIdx].left=true;if(st.type==='ludo'&&st.turn===playerIdx){st.turn=(st.turn+1)%st.players.length;st.phase='roll';st.dice=null}result={ok:true}}
+    else{st.players[playerIdx].left=true;if(st.type==='ludo'&&st.turn===playerIdx){st.turn=(st.turn+1)%st.players.length;st.phase='roll';st.dice=null}if((st.type==='vier-gewinnt'||st.type==='tic-tac-toe')&&st.turn===playerIdx&&st.players.length===2)st.turn=1-playerIdx;result={ok:true}}
    }else if(row.status!=='active'){
     result=fail('Spiel ist noch nicht gestartet.',409);
    }else if(!isPlayer&&action!=='finish'){
@@ -3639,7 +3654,7 @@ async function handleLive(request,env,url,path){
   }
   if(action==='extend'){if(!isHost)return json({ok:false,error:'Nur der Host verlängert.'},403);if(!battle)return json({ok:false,error:'Kein aktives Battle.'},409);await env.DB.prepare("UPDATE live_battles SET ends_at=datetime(COALESCE(ends_at,datetime('now')),'+30 seconds') WHERE id=?").bind(battle.id).run();await liveAlert(env,roomId,'time','⏳ Countdown um 30 Sekunden verlängert!');return json({ok:true})}
   if(action==='team'){const team=body.team==='B'?'B':'A';await env.DB.prepare('INSERT INTO live_team_members (room_id,user_id,team) VALUES (?,?,?) ON CONFLICT(room_id,user_id) DO UPDATE SET team=excluded.team').bind(roomId,me.id,team).run();return json({ok:true,team})}
-  if(action==='guess_start'||action==='guess'){return json({ok:false,error:'Ratespiel entfernt – Spiele sind Mensch ärgere dich nicht und Vier gewinnt.'},410)}
+  if(action==='guess_start'||action==='guess'){return json({ok:false,error:'Ratespiel entfernt – Spiele sind Mensch ärgere dich nicht, Vier gewinnt und Tic-Tac-Toe.'},410)}
     if(action==='treasure_create'||action==='treasure_refund'){
    if(!isHost)return json({ok:false,error:'Nur der Host erstellt eine Schatztruhe.'},403);
    await ensureShopTables(env);await loadWallet(env,me.id,me);
@@ -3905,8 +3920,17 @@ async function handleApiRequest(context){
   // app.js, dies ist die direkte Legacy-Variante). media_storage
   // ehrlich wie upload_enabled (Video-Upload entfernt).
   if(request.method==='GET'&&(path===''||path==='health')){
-    let db=false;try{await env.DB.prepare('SELECT 1 AS c FROM users LIMIT 1').first();db=true}catch(e){}
-    return json({ok:db,app:'Flivanto',db,database:db?'connected':'unavailable',shop_enabled:true,topup_enabled:false,effects_enabled:true,gift_sending_enabled:false,live_enabled:true,live_gift_sending_enabled:true,gifts_live_only:true,visibility_requests_enabled:VISIBILITY_REQUESTS_ENABLED,live_effects_enabled:true,video_boost_enabled:true,upload_enabled:UPLOAD_ENABLED,media_storage:UPLOAD_ENABLED,profile_image_upload_enabled:true,email_verification:emailConfigured(env),captcha:false,human_checkbox_only:true,age_min:18,age_max:120,multi_device:true,social_login:socialConfig(env).filter(p=>p.enabled).map(p=>p.id)},db?200:503)}
+    // Snapshot 57 (KI8): wie app.js - Kern-Tabellen pruefen und
+    // E-Mail nur melden, wenn sie mit gueltiger APP_ORIGIN (https
+    // oder lokales Dev) wirklich Bestaetigungslinks senden kann.
+    const checks={users:false,sessions:false,profiles:false,wallets:false,email_tokens:false,rate_limits:false};
+    try{const rows=(await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('users','sessions','profiles','wallets','email_tokens','rate_limits')").all()).results||[];
+     for(const r of rows)if(r.name in checks)checks[r.name]=true;
+     if(checks.users)await env.DB.prepare('SELECT 1 AS c FROM users LIMIT 1').first();
+    }catch(e){for(const k of Object.keys(checks))checks[k]=false}
+    const db=Object.values(checks).every(Boolean);
+    let emailReady=false;try{const u=new URL(String(envValue(env,'APP_ORIGIN')||'').replace(/\/$/,''));emailReady=emailConfigured(env)&&(u.protocol==='https:'||u.hostname==='localhost'||u.hostname==='127.0.0.1')}catch(e){}
+    return json({ok:db,app:'Flivanto',db,checks,database:db?'connected':'unavailable',shop_enabled:true,topup_enabled:false,effects_enabled:true,gift_sending_enabled:false,live_enabled:true,live_gift_sending_enabled:true,gifts_live_only:true,visibility_requests_enabled:VISIBILITY_REQUESTS_ENABLED,live_effects_enabled:true,video_boost_enabled:true,upload_enabled:UPLOAD_ENABLED,media_storage:UPLOAD_ENABLED,profile_image_upload_enabled:true,email_verification:emailReady,games:availableLiveGames(),captcha:false,human_checkbox_only:true,age_min:18,age_max:120,multi_device:true,social_login:socialConfig(env).filter(p=>p.enabled).map(p=>p.id)},db?200:503)}
   await ensureSearchBuildTables(env);
   if(request.method==='GET'&&path==='profiles'){return json({ok:false,error:'Bitte Dating-Entdecken verwenden'},410)}
   if(request.method==='GET'&&path==='me'){

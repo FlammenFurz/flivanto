@@ -647,8 +647,15 @@ async function peekEmailToken(env, token, purpose) {
 }
 async function consumeEmailToken(env, row) {
   // Atomic single use: only the request that flips used_at wins.
-  const res = await run(env, 'UPDATE email_tokens SET used_at=?1 WHERE id=?2 AND used_at IS NULL', nowIso(), row.id);
-  return !!res.meta?.changes;
+  // Snapshot 57 (KI8): Zeitstempel zurueckgeben, damit ein Fehler
+  // NACH dem Verbrauch (Session/Update) den Link ehrlich wieder
+  // freigeben kann statt ihn verbrannt zu lassen.
+  const usedAt = nowIso();
+  const res = await run(env, 'UPDATE email_tokens SET used_at=?1 WHERE id=?2 AND used_at IS NULL', usedAt, row.id);
+  return res.meta?.changes ? usedAt : null;
+}
+async function unconsumeEmailToken(env, row, usedAt) {
+  try { await run(env, 'UPDATE email_tokens SET used_at=NULL WHERE id=?1 AND used_at=?2', row.id, usedAt); } catch { /* best effort */ }
 }
 
 async function verifyEmail(env, req, body) {
@@ -659,16 +666,23 @@ async function verifyEmail(env, req, body) {
   const row = await peekEmailToken(env, body.token, 'verify');
   if (!row) return fail(400, 'invalid_token', 'Link ungültig oder abgelaufen.');
   if ((row.is_banned && !isMainAdmin(row)) || row.deactivated_at || !adultOk(row.birthdate)) return fail(403, 'not_eligible', 'Konto kann nicht aktiviert werden.'); // Haupt-Admin nie gesperrt
-  if (!(await consumeEmailToken(env, row))) return fail(400, 'invalid_token', 'Link ungültig oder abgelaufen.');
-  await run(env, `UPDATE users SET email_verified_at=COALESCE(email_verified_at,?1), updated_at=?1 WHERE id=?2`, nowIso(), row.user_id);
-  const user = await first(env, 'SELECT * FROM users WHERE id=?1', row.user_id);
-  const token = await createSession(env, req, user.id); // straight into the app, signed in
-  await attachProfileMedia(env, user);
-  return json(200, { ok: true, user: publicUser(user, { self: true }) },
-    { 'set-cookie': sessionCookie(req, token, SESSION_DAYS * 86400) });
+  const usedAt = await consumeEmailToken(env, row);
+  if (!usedAt) return fail(400, 'invalid_token', 'Link ungültig oder abgelaufen.');
+  try {
+    await run(env, `UPDATE users SET email_verified_at=COALESCE(email_verified_at,?1), updated_at=?1 WHERE id=?2`, nowIso(), row.user_id);
+    const user = await first(env, 'SELECT * FROM users WHERE id=?1', row.user_id);
+    if (!user) throw new Error('user_missing_after_verify');
+    const token = await createSession(env, req, user.id); // straight into the app, signed in
+    await attachProfileMedia(env, user);
+    return json(200, { ok: true, user: publicUser(user, { self: true }) },
+      { 'set-cookie': sessionCookie(req, token, SESSION_DAYS * 86400) });
+  } catch (e) { await unconsumeEmailToken(env, row, usedAt); throw e; }
 }
 
 async function resendVerification(env, req, body) {
+  // Snapshot 57 (KI8): Checkbox ist auch hier echt (Frontend sendet
+  // human:true), kein Captcha/Turnstile - nur "Ich bin kein Roboter".
+  if (!humanOk(body)) return fail(403, 'human_required', 'Bitte bestätige: Ich bin kein Roboter.');
   const email = norm(body.email);
   const generic = json(202, { ok: true, message: 'Wenn ein Konto existiert, wurde ein neuer Link gesendet.' });
   if (!isEmail(email)) return generic;
@@ -729,6 +743,7 @@ async function login(env, req, body) {
 }
 
 async function passwordResetRequest(env, req, body) {
+  if (!humanOk(body)) return fail(403, 'human_required', 'Bitte bestätige: Ich bin kein Roboter.');
   const email = norm(body.email);
   const generic = json(202, { ok: true, message: 'Wenn ein Konto existiert, wurde ein Link gesendet.' });
   if (!isEmail(email)) return generic;
@@ -753,9 +768,12 @@ async function passwordResetConfirm(env, req, body) {
   if (!row.email_verified_at || (row.is_banned && !isMainAdmin(row)) || row.deactivated_at || !adultOk(row.birthdate)) {
     return fail(403, 'not_eligible', 'Konto kann so nicht wiederhergestellt werden.');
   }
-  if (!(await consumeEmailToken(env, row))) return fail(400, 'invalid_token', 'Link ungültig oder abgelaufen.');
-  await run(env, 'UPDATE users SET password_hash=?1, updated_at=?2 WHERE id=?3', await hashPassword(password), nowIso(), row.user_id);
-  await run(env, 'DELETE FROM sessions WHERE user_id=?1', row.user_id);
+  const usedAt = await consumeEmailToken(env, row);
+  if (!usedAt) return fail(400, 'invalid_token', 'Link ungültig oder abgelaufen.');
+  try {
+    await run(env, 'UPDATE users SET password_hash=?1, updated_at=?2 WHERE id=?3', await hashPassword(password), nowIso(), row.user_id);
+    await run(env, 'DELETE FROM sessions WHERE user_id=?1', row.user_id);
+  } catch (e) { await unconsumeEmailToken(env, row, usedAt); throw e; }
   return json(200, { ok: true, message: 'Passwort geändert. Bitte neu anmelden.' });
 }
 
@@ -1404,7 +1422,8 @@ async function adminTarget(env, actor, id) {
 // ---------- Spielraeume ohne Live (Snapshot 50 KI7 + 51 KI4) ----------
 // Warteraum + Beitritt per Raum/Code + Zuschauer + Spiel-Chat +
 // KI-Fueller + Spiel-Engine (game-engine.js, nur Mensch aergere dich
-// nicht + Vier gewinnt 'vier-gewinnt', 2 Spieler, Zug = Spalte 0-6):
+// nicht + Vier gewinnt 'vier-gewinnt' + Tic-Tac-Toe 'tic-tac-toe',
+// je 2 Spieler, Zug = Spalte 0-6 bzw. Feld Reihe/Spalte 0-2):
 // Spielzuege/Punkte/Runden/Gewinner serverseitig, Bots Tim/Lisa
 // (Standard normal = normaler Spieler) ziehen selbst, ein Mensch
 // kann einen Bot-Platz mitten im Spiel uebernehmen (Sitz-Zustand
@@ -1423,13 +1442,35 @@ const AI_STRENGTHS = ['leicht', 'normal'];
 // Vorher nahm die API jedes game_type-Muster an (z. B. "gibtsnicht")
 // und z. B. Schach mit max_players=20/19 Bots, obwohl das Spiel nur
 // zu zweit geht. Aktiv: Mensch aergere dich nicht (Snapshot 55) und
-// Vier gewinnt (Snapshot 56, KI4, Aufgaben 1031-1040, genau 2 Spieler:
-// Mensch+Mensch oder Mensch+Bot Tim/Lisa, Bot-Platz uebernehmbar).
+// Vier gewinnt (Snapshot 56) und Tic-Tac-Toe (Snapshot 57, KI4,
+// Aufgaben 1131-1140, genau 2 Spieler: Mensch+Mensch oder
+// Mensch+Bot Tim/Lisa, Bot-Platz uebernehmbar, Punkte serverseitig).
 const GAME_ROOM_CATALOG = {
-  // Andere Spiele kommen erst einzeln neu gebaut wieder rein.
+  // Snapshot 57 (KI8): Allowlist der Spielraeume - NUR Mensch
+  // aergere dich nicht, Vier gewinnt und Tic-Tac-Toe. Alles andere
+  // (auch wenn die Engine es je wieder kennt) wird ehrlich
+  // abgelehnt. Tic-Tac-Toe geht erst, wenn die Engine es wirklich
+  // kann (canonicalGameType prueft ENGINE_GAMES) - kein Warteraum,
+  // der nie startet.
   ludo:[2,4],
   'vier-gewinnt':[2,2],
+  'tic-tac-toe':[2,2],
 };
+const GAME_TYPE_ALIASES = { tictactoe: 'tic-tac-toe', tic_tac_toe: 'tic-tac-toe' };
+function canonicalGameType(raw) {
+  if (!isStr(raw)) return null;
+  const canon = GAME_TYPE_ALIASES[raw.trim().toLowerCase()] || raw.trim().toLowerCase();
+  if (!GAME_ROOM_CATALOG[canon]) return null;
+  if (ENGINE_GAMES[canon]) return canon;
+  // Engine darf Tic-Tac-Toe auch ohne Bindestriche fuehren.
+  if (canon === 'tic-tac-toe' && ENGINE_GAMES.tictactoe) return 'tictactoe';
+  return null;
+}
+const availableGameTypes = () => Object.keys(GAME_ROOM_CATALOG)
+  .map((t) => canonicalGameType(t)).filter(Boolean);
+const invalidGameFail = () => fail(400, 'invalid_game',
+  'Dieses Spiel ist gerade nicht spielbar. Aktiv sind nur: '
+  + availableGameTypes().map((t) => ENGINE_GAMES[t].title).join(', ') + '.');
 const GAME_ROOM_DDL = [
   `CREATE TABLE IF NOT EXISTS game_rooms(id INTEGER PRIMARY KEY AUTOINCREMENT,host_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,game_type TEXT NOT NULL,title TEXT NOT NULL DEFAULT '',visibility TEXT NOT NULL DEFAULT 'code' CHECK(visibility IN ('public','code')),join_code TEXT NOT NULL UNIQUE,status TEXT NOT NULL DEFAULT 'waiting' CHECK(status IN ('waiting','playing','ended')),max_players INTEGER NOT NULL DEFAULT 4,ai_fillers INTEGER NOT NULL DEFAULT 0,ai_strength TEXT NOT NULL DEFAULT 'normal' CHECK(ai_strength IN ('leicht','normal')),created_at TEXT NOT NULL DEFAULT (datetime('now')),updated_at TEXT NOT NULL DEFAULT (datetime('now')),started_at TEXT,ended_at TEXT)`,
   `CREATE TABLE IF NOT EXISTS game_room_members(room_id INTEGER NOT NULL REFERENCES game_rooms(id) ON DELETE CASCADE,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,role TEXT NOT NULL DEFAULT 'player' CHECK(role IN ('player','spectator')),ai_slot INTEGER,joined_at TEXT NOT NULL DEFAULT (datetime('now')),PRIMARY KEY(room_id,user_id))`,
@@ -1591,8 +1632,9 @@ async function gameRoomView(env, room, viewer) {
       };
     }).concat(ai),
     // Engine-Stand: Zuege (actions), Punkte, Runde, Gewinner, Rangliste.
-    game: ENGINE_GAMES[room.game_type]
-      ? { type: room.game_type, ...ENGINE_GAMES[room.game_type] } : { type: room.game_type },
+    game: canonicalGameType(room.game_type)
+      ? { type: canonicalGameType(room.game_type), ...ENGINE_GAMES[canonicalGameType(room.game_type)] }
+      : { type: room.game_type },
     state: stateView,
     round: stateView?.round ?? null,
     scores: stateView?.scores ?? null,
@@ -1679,6 +1721,9 @@ async function seatToBot(env, user, room) {
 }
 async function joinGameRoom(env, user, room, mode, replaceAi = false) {
   if (room.status === 'ended') return fail(409, 'room_ended', 'Dieser Spielraum ist beendet.');
+  // Alt-Raeume nicht erlaubter Spiele: kein Beitritt mehr (Host
+  // kann sie noch beenden, Mitglieder koennen gehen).
+  if (!canonicalGameType(room.game_type)) return invalidGameFail();
   const mine = await first(env, 'SELECT role,ai_slot FROM game_room_members WHERE room_id=?1 AND user_id=?2', room.id, user.id);
   // Mitten im Spiel als Spieler rein: nur ueber einen Bot-Platz.
   if (mode === 'player' && room.status === 'playing' && mine?.role !== 'player') {
@@ -1757,6 +1802,7 @@ async function gameRooms(env, req, user, body, path, method, url) {
         (SELECT COUNT(*) FROM game_room_members m WHERE m.room_id=r.id AND m.role='spectator') AS spectators
        FROM game_rooms r JOIN users u ON u.id=r.host_id
        WHERE r.visibility='public' AND r.status IN ('waiting','playing')
+         AND r.game_type IN ('ludo','vier-gewinnt','tic-tac-toe','tictactoe')
        ORDER BY r.id DESC LIMIT 51`);
     return json(200, { ok: true, truncated: rows.length > 50, rooms: rows.slice(0, 50).map((r) => ({
       id: r.id, game_type: r.game_type, title: r.title, status: r.status,
@@ -1770,9 +1816,9 @@ async function gameRooms(env, req, user, body, path, method, url) {
     // Snapshot 55 (KI8): nur Spiele erstellen, die die Engine auch
     // wirklich starten kann - sonst entstuende ein Warteraum, der
     // nie spielbar wird (Katalog kennt mehr Typen als die Engine).
-    if (!isStr(body.game_type) || !GAME_ROOM_CATALOG[body.game_type] || !ENGINE_GAMES[body.game_type])
-      return fail(400, 'invalid_game', 'Dieses Spiel ist gerade nicht spielbar. Bitte ein verfügbares Spiel wählen.');
-    const [gameMin, gameMax] = GAME_ROOM_CATALOG[body.game_type];
+    const gameType = canonicalGameType(body.game_type);
+    if (!gameType) return invalidGameFail();
+    const [gameMin, gameMax] = GAME_ROOM_CATALOG[GAME_TYPE_ALIASES[gameType] || gameType];
     const title = body.title == null ? '' : (isStr(body.title) ? body.title.trim() : null);
     if (title === null || [...title].length > 80 || hasControlChars(title)) return fail(400, 'invalid_title', 'Titel: bitte höchstens 80 Zeichen.');
     const visibility = body.visibility == null ? 'code' : body.visibility;
@@ -1784,7 +1830,7 @@ async function gameRooms(env, req, user, body, path, method, url) {
     const aiStrength = aiStrengthOf(body);
     if (!aiStrength) return fail(400, 'ai_strength_not_allowed', 'KI-Stärke nur leicht oder normal (normales Spielerniveau) – keine überstarke KI.');
     if (title) {
-      const mod = await moderate(env, user, title, 'chat');
+      const mod = await moderate(env, user, title, 'room'); // Snapshot 57: oeffentlicher Titel wie Raum, nicht Chat
       if (!mod.allowed) return moderationFail(mod);
     }
     let room = null;
@@ -1793,7 +1839,7 @@ async function gameRooms(env, req, user, body, path, method, url) {
         const res = await run(env,
           `INSERT INTO game_rooms(host_id,game_type,title,visibility,join_code,max_players,ai_fillers,ai_strength)
            VALUES(?1,?2,?3,?4,?5,?6,?7,?8)`,
-          user.id, body.game_type, title, visibility, joinCode(), maxPlayers, aiFillers, aiStrength);
+          user.id, gameType, title, visibility, joinCode(), maxPlayers, aiFillers, aiStrength);
         room = await first(env, 'SELECT * FROM game_rooms WHERE id=?1', res.meta?.last_row_id);
       } catch (e) { if (!String(e?.message || '').includes('UNIQUE')) throw e; }
     }
@@ -1802,7 +1848,11 @@ async function gameRooms(env, req, user, body, path, method, url) {
     return json(201, { ok: true, room: await gameRoomView(env, room, user) });
   }
   if (path === '/api/game-rooms/catalog' && method === 'GET') {
-    return json(200, { ok: true, games: Object.entries(ENGINE_GAMES).map(([type, g]) => ({ type, ...g })) });
+    return json(200, { ok: true, games: availableGameTypes().map((type) => ({
+      type, ...ENGINE_GAMES[type],
+      min: GAME_ROOM_CATALOG[GAME_TYPE_ALIASES[type] || type][0],
+      max: GAME_ROOM_CATALOG[GAME_TYPE_ALIASES[type] || type][1],
+    })) });
   }
   if (path === '/api/game-rooms/join' && method === 'POST') {
     // Code-Raten drosseln (pro Konto + IP), Antwort ohne Code-Leak.
@@ -1836,6 +1886,9 @@ async function gameRooms(env, req, user, body, path, method, url) {
     return json(200, { ok: true, room: await gameRoomView(env, room, user) });
   }
   if (action === 'join') {
+    // Snapshot 57 (KI8): Beitritt per ID war ungedrosselt (nur der
+    // Code-Weg hatte ein Limit) - Raum-IDs durchprobieren/spammen.
+    if (!(await rateLimit(env, `game-room-join-id:${user.id}`, 60, 3600))) return fail(429, 'rate_limited', 'Zu viele Beitrittsversuche. Bitte später erneut.');
     if (!mine && room.visibility !== 'public') return fail(404, 'room_not_found', 'Spielraum nicht gefunden. Bitte Code prüfen.');
     const mode = body.mode == null ? 'player' : body.mode;
     if (!['player', 'spectator'].includes(mode)) return fail(400, 'invalid_mode', 'Bitte als Spieler oder Zuschauer beitreten.');
@@ -1843,6 +1896,11 @@ async function gameRooms(env, req, user, body, path, method, url) {
     return joinGameRoom(env, user, room, mode, body.replace_ai === true);
   }
   if (!mine) return fail(403, 'not_a_member', 'Bitte zuerst dem Spielraum beitreten.');
+  // Snapshot 57 (KI8): leave/start/end/ai/takeover waren
+  // ungedrosselt (System-Nachrichten/DB-Schreiblast per Schleife).
+  if (['leave', 'start', 'end', 'ai', 'takeover'].includes(action)
+      && !(await rateLimit(env, `game-room-mutate:${user.id}`, 60, 60)))
+    return fail(429, 'rate_limited', 'Zu viele Aktionen in kurzer Zeit. Bitte kurz warten.');
   if (action === 'leave') {
     if (room.status === 'playing' && mine.role === 'player' && room.host_id !== user.id) {
       await seatToBot(env, user, room); // Bot spielt den Platz weiter
@@ -1894,6 +1952,7 @@ async function gameRooms(env, req, user, body, path, method, url) {
   }
   if (action === 'action') {
     if (room.status === 'ended') return fail(409, 'room_ended', 'Dieser Spielraum ist beendet.');
+    if (!canonicalGameType(room.game_type)) return invalidGameFail();
     if (room.status !== 'playing') return fail(409, 'game_not_started', 'Das Spiel wurde noch nicht gestartet.');
     if (!(await rateLimit(env, `game-room-action:${user.id}`, 300, 60))) return fail(429, 'rate_limited', 'Zu viele Spielzüge in kurzer Zeit.');
     const move = isStr(body.action) ? body.action : '';
@@ -1937,7 +1996,8 @@ async function gameRooms(env, req, user, body, path, method, url) {
     if (room.status !== 'waiting') return fail(409, 'game_already_started', 'KI-Mitspieler nur im Warteraum änderbar.');
     const aiFillers = body.ai_fillers == null ? room.ai_fillers : body.ai_fillers;
     const playersRow = await first(env, `SELECT COUNT(*) AS c FROM game_room_members WHERE room_id=?1 AND role='player'`, room.id);
-    const roomCap = Math.min(room.max_players, GAME_ROOM_CATALOG[room.game_type]?.[1] ?? room.max_players);
+    const roomCap = Math.min(room.max_players,
+      GAME_ROOM_CATALOG[GAME_TYPE_ALIASES[room.game_type] || room.game_type]?.[1] ?? room.max_players);
     if (!Number.isSafeInteger(aiFillers) || aiFillers < 0 || (playersRow?.c ?? 0) + aiFillers > roomCap) {
       return fail(400, 'invalid_ai_fillers', 'KI-Mitspieler passen nicht in diesen Raum.');
     }
@@ -1951,8 +2011,10 @@ async function gameRooms(env, req, user, body, path, method, url) {
   }
   if (action === 'start') {
     if (room.status !== 'waiting') return fail(409, 'not_waiting', 'Dieser Spielraum wartet nicht mehr.');
-    const meta = ENGINE_GAMES[room.game_type];
-    if (!meta) return fail(400, 'invalid_game', 'Ungültiges Spiel.');
+    const gameType = canonicalGameType(room.game_type);
+    if (!gameType) return invalidGameFail();
+    const meta = ENGINE_GAMES[gameType];
+    const [gameMin, gameMax] = GAME_ROOM_CATALOG[GAME_TYPE_ALIASES[gameType] || gameType];
     // Snapshot 55 (KI8): Status atomar beanspruchen, BEVOR die Sitze
     // gelesen werden. Vorher konnte ein paralleler Beitritt einen
     // Spieler ohne Sitz ins laufende Spiel setzen (oder die Kapazitaet
@@ -1978,8 +2040,8 @@ async function gameRooms(env, req, user, body, path, method, url) {
     } catch (e) { await unclaim(); throw e; }
     room = freshRoom;
     const seated = humans.length + room.ai_fillers;
-    if (seated < meta.min) { await unclaim(); return fail(409, 'not_enough_players', `Mindestens ${meta.min} Spieler nötig – oder KI-Mitspieler als Füller hinzufügen.`); }
-    if (seated > meta.max) { await unclaim(); return fail(409, 'too_many_players', `Dieses Spiel geht mit höchstens ${meta.max} Spielern.`); }
+    if (seated < gameMin) { await unclaim(); return fail(409, 'not_enough_players', `Mindestens ${gameMin} Spieler nötig – oder KI-Mitspieler als Füller hinzufügen.`); }
+    if (seated > gameMax) { await unclaim(); return fail(409, 'too_many_players', `Dieses Spiel geht mit höchstens ${gameMax} Spielern.`); }
     // Sitze: Menschen zuerst (Host zuerst), dann Bots Tim/Lisa/...
     const players = humans.map((h, i) => gamePlayer(
       { seat: `seat-${i}`, user_id: h.user_id, username: h.username, display_name: h.display_name }, i));
@@ -1988,7 +2050,7 @@ async function gameRooms(env, req, user, body, path, method, url) {
         { seat: `seat-${players.length}`, user_id: null, username: null, display_name: BOT_NAMES[i] || `Bot ${i + 1}`, is_ai: true },
         players.length));
     }
-    const st = { type: room.game_type, title: meta.title, players, scores: {}, winner_seat: null, message: 'Spiel läuft' };
+    const st = { type: gameType, title: meta.title, players, scores: {}, winner_seat: null, message: 'Spiel läuft' };
     let bots;
     try {
       gameInit(st);
@@ -2034,15 +2096,29 @@ export async function handleRequest(req, env) {
     const path = url.pathname.replace(/\/{2,}/g, '/').replace(/\/+$/, '') || '/';
     const method = req.method.toUpperCase();
 
-    if (path === '/api/health' && method === 'GET') {
-      let db = false;
-      try { await first(env, 'SELECT 1 AS c FROM users LIMIT 1'); db = true; } catch { /* db false */ }
+    if (path === '/api/health' && (method === 'GET' || method === 'HEAD')) {
+      // Snapshot 57 (KI8): Health ehrlich - nicht nur "users lesbar",
+      // sondern alle Kern-Tabellen, ohne die Registrierung/Login/
+      // Bestaetigung/Wallet wirklich scheitern wuerden. Keine
+      // Nutzerzahlen, nur Ja/Nein je Tabelle.
+      const checks = { users: false, sessions: false, profiles: false,
+        wallets: false, email_tokens: false, rate_limits: false };
+      try {
+        const rows = await all(env,
+          `SELECT name FROM sqlite_master WHERE type='table'
+           AND name IN ('users','sessions','profiles','wallets','email_tokens','rate_limits')`);
+        for (const r of rows) if (r.name in checks) checks[r.name] = true;
+        if (checks.users) await first(env, 'SELECT 1 AS c FROM users LIMIT 1');
+      } catch { for (const k of Object.keys(checks)) checks[k] = false; }
+      const db = Object.values(checks).every(Boolean);
       // Snapshot 47: keine Nutzerzahl oeffentlich (Health ist ohne Login).
       // Snapshot 48: DB-Ausfall ehrlich 503 statt 200 mit ok:false.
       return json(db ? 200 : 503, {
-        ok: db, app: 'Flivanto', db,
+        ok: db, app: 'Flivanto', db, checks,
         email_verification: emailReady(env),
         age_min: 18, age_max: 120, multi_device: true,
+        // Nur wirklich startbare Spiele (Allowlist + Engine).
+        games: availableGameTypes(),
         real_money_topup_enabled: false,
         upload_enabled: false, // ehrlich: kein Video-Upload (YouTube-Bereich statt Upload)
         captcha: false, human_checkbox_only: true,
@@ -2091,7 +2167,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
     // Allow statt irrefuehrend 401/404. Admin/Moderation bewusst NICHT
     // hier: ohne Rang bleibt der Bereich unsichtbar (404).
     const ROUTE_METHODS = {
-      '/api/health': ['GET'], '/api/verify-email': ['GET', 'POST'],
+      '/api/health': ['GET', 'HEAD'], '/api/verify-email': ['GET', 'POST'],
       '/api/password-reset/confirm-page': ['GET'],
       '/api/register': ['POST'], '/api/login': ['POST'],
       '/api/resend-verification': ['POST'],

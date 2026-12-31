@@ -1,7 +1,8 @@
-// Flivanto Spiel-Engine (Snapshot 56, KI4, Aufgaben 1031-1040):
-// Aktiv/angebotbar sind NUR "Mensch aergere dich nicht" (type 'ludo',
-// Snapshot 55) und "Vier gewinnt" (type 'vier-gewinnt', hier komplett
-// neu echt gebaut). Alle anderen Spiele sind geloescht/deaktiviert:
+// Flivanto Spiel-Engine (Snapshot 57, KI4, Aufgaben 1131-1140):
+// Aktiv/angebotbar sind NUR drei Spiele: "Mensch aergere dich nicht"
+// (type 'ludo'), "Vier gewinnt" (type 'vier-gewinnt') und NEU
+// "Tic-Tac-Toe" (type 'tic-tac-toe', hier komplett neu echt gebaut).
+// Alle anderen Spiel-IDs sind geloescht/deaktiviert:
 // Sie stehen nicht in GAMES (Katalog/Start in Spiele-Raeumen ohne
 // Stream und im Live laufen ueber GAMES) und jeder Versuch, sie zu
 // starten/zu spielen, bekommt den ehrlichen Fehler 'game_rebuilding'
@@ -41,17 +42,35 @@
 // (beide haben je einmal gelegt), st.draw = Unentschieden (Brett voll).
 // Sieg: 4 eigene Steine waagerecht/senkrecht/diagonal (+25 Punkte),
 // Unentschieden: je +5 Punkte. Punkte/Runden/Gewinner nur serverseitig.
+//
+// --- Brett-Kodierung Tic-Tac-Toe (Frontend: 3x3-Raster) ---
+// st.board = 3 Reihen x 3 Spalten, board[reihe][spalte] (0 = oben/links),
+// Wert: null (leer) oder seat-ID. Spieler-Index 0 = X (beginnt),
+// Index 1 = O (players[i].symbol = 'X'|'O'). Zug: action 'place'
+// (Aliase 'move'/'mark'), body {row: 0..2, column: 0..2} oder
+// {cell: 0..8} (cell = reihe*3+spalte). Besetztes Feld wird abgelehnt.
+// st.legal_cells = freie Felder [{row, column, cell}], st.last_move =
+// {seat, row, column, cell, symbol} | null, st.winning_line =
+// [{row, column, cell} x3] | null, st.move_count = Zeichen (0..9),
+// st.round = Zug-Runde 1..5, st.draw = Unentschieden (Brett voll).
+// Sieg: 3 eigene Zeichen waagerecht/senkrecht/diagonal (+15 Punkte),
+// Unentschieden: je +5 Punkte. Alles nur serverseitig entschieden.
 export const BOT_NAMES = ['Bot Tim', 'Bot Lisa', 'Bot Max', 'Bot Mia', 'Bot Ben', 'Bot Emma', 'Bot Paul', 'Bot Lena', 'Bot Finn', 'Bot Sara', 'Bot Leon', 'Bot Anna', 'Bot Jonas', 'Bot Marie', 'Bot Luca', 'Bot Sophie', 'Bot Noah', 'Bot Laura', 'Bot Elias', 'Bot Nina'];
 export const GAMES = {
   ludo: { title: 'Mensch ärgere dich nicht', icon: '🎲', min: 2, max: 4 },
   'vier-gewinnt': { title: 'Vier gewinnt', icon: '🔴', min: 2, max: 2 },
+  'tic-tac-toe': { title: 'Tic-Tac-Toe', icon: '❌', min: 2, max: 2 },
 };
-export const ACTIVE_GAME_TYPES = ['ludo', 'vier-gewinnt'];
-export const GAME_REBUILDING_MESSAGE = 'Dieses Spiel wird neu gebaut und ist gerade nicht spielbar. Aktiv sind nur Mensch ärgere dich nicht und Vier gewinnt.';
+export const ACTIVE_GAME_TYPES = ['ludo', 'vier-gewinnt', 'tic-tac-toe'];
+export const GAME_REBUILDING_MESSAGE = 'Dieses Spiel wird neu gebaut und ist gerade nicht spielbar. Aktiv sind nur Mensch ärgere dich nicht, Vier gewinnt und Tic-Tac-Toe.';
+export function isActiveGameType(type) { return Object.prototype.hasOwnProperty.call(GAMES, type); }
 export const LUDO = { house: -1, track: 40, tokens: 4, goalStart: 40, goalEnd: 43, starts: [0, 10, 20, 30] };
 // Vier gewinnt: 7 Spalten (0..6) x 6 Reihen. Brett-Kodierung s. unten.
 export const VIER = { cols: 7, rows: 6, connect: 4 };
 export const VIER_GEWINNT = VIER;
+// Tic-Tac-Toe: 3x3, X beginnt, O zieht danach abwechselnd.
+export const TTT = { size: 3, connect: 3, symbols: ['X', 'O'] };
+export const TIC_TAC_TOE = TTT;
 // Kompatibilitaet fuer alte Importe: Es gibt keine Quiz-Spiele mehr.
 export const QUIZ_TYPES = [];
 export const AI_STRENGTHS = ['leicht', 'normal'];
@@ -63,9 +82,10 @@ export function gamePlayer(u, i) {
   return { seat: String(u.seat ?? u.id), user_id: u.user_id ?? u.id ?? null, username: u.username ?? null, display_name: u.display_name, is_ai: !!u.is_ai, color: ['rot', 'blau', 'grün', 'gelb'][i % 4] };
 }
 const playerName = (p) => p ? (p.display_name || p.username || (p.is_ai ? 'Bot' : 'Spieler')) : null;
-const isActive = (st) => !!GAMES[st?.type]; // nur ludo + vier-gewinnt
+const isActive = (st) => isActiveGameType(st?.type); // nur die 3 aktiven Spiele
 const isLudo = (st) => st?.type === 'ludo';
 const isVier = (st) => st?.type === 'vier-gewinnt';
+const isTtt = (st) => st?.type === 'tic-tac-toe';
 // Geheimnisse alter, deaktivierter Spielstaende: nie in Views, beim
 // Startversuch aus dem Zustand entfernt.
 const SECRET_KEYS = ['secret', 'solution', 'hands', 'deck', 'discard_pile', 'ships', 'cards', 'seen', 'q_index', 'bot_last', 'invited', 'last_tick'];
@@ -193,6 +213,52 @@ function vierNormalizeBoard(st) {
     ? { seat: String(lm.seat), column: lm.column, row: lm.row } : null;
 }
 
+// ---------- Tic-Tac-Toe: Brett-Helfer (rein, ohne Zustand) ----------
+export function tttEmptyBoard() {
+  return Array.from({ length: TTT.size }, () => Array(TTT.size).fill(null));
+}
+export function tttLegalCells(board) {
+  const out = [];
+  for (let row = 0; row < TTT.size; row++) for (let column = 0; column < TTT.size; column++) {
+    if (!board?.[row]?.[column]) out.push({ row, column, cell: row * TTT.size + column });
+  }
+  return out;
+}
+const TTT_LINES = [
+  [[0, 0], [0, 1], [0, 2]], [[1, 0], [1, 1], [1, 2]], [[2, 0], [2, 1], [2, 2]],
+  [[0, 0], [1, 0], [2, 0]], [[0, 1], [1, 1], [2, 1]], [[0, 2], [1, 2], [2, 2]],
+  [[0, 0], [1, 1], [2, 2]], [[0, 2], [1, 1], [2, 0]],
+];
+// Dreier-Linie von seat als [{row, column, cell} x3], sonst null.
+export function tttWinningLine(board, seat) {
+  if (!seat) return null;
+  for (const line of TTT_LINES) {
+    if (line.every(([r, c]) => board?.[r]?.[c] === seat)) {
+      return line.map(([row, column]) => ({ row, column, cell: row * TTT.size + column }));
+    }
+  }
+  return null;
+}
+// Brett bereinigen: nur seat-IDs der beiden Spieler, Rest leer.
+function tttNormalizeBoard(st) {
+  const seats = new Set(st.players.slice(0, 2).map((p) => p.seat));
+  const raw = Array.isArray(st.board) ? st.board : [];
+  st.board = tttEmptyBoard();
+  for (let r = 0; r < TTT.size; r++) for (let c = 0; c < TTT.size; c++) {
+    const v = raw[r]?.[c];
+    if (v != null && seats.has(String(v))) st.board[r][c] = String(v);
+  }
+  st.move_count = st.board.flat().filter(Boolean).length;
+  st.round = Math.min(5, Math.floor(st.move_count / 2) + 1);
+  const lm = st.last_move;
+  st.last_move = lm && seats.has(String(lm.seat)) && Number.isInteger(lm.row) && Number.isInteger(lm.column)
+    && st.board[lm.row]?.[lm.column] === String(lm.seat)
+    ? { seat: String(lm.seat), row: lm.row, column: lm.column, cell: lm.row * TTT.size + lm.column,
+        symbol: TTT.symbols[st.players.findIndex((p) => p.seat === String(lm.seat))] || null }
+    : null;
+  st.legal_cells = st.game_over ? [] : tttLegalCells(st.board);
+}
+
 // Altbestand normalisieren (idempotent): Sitz-IDs, kaputte Ludo-/
 // Vier-gewinnt-Werte reparieren, entschiedene Spiele ehrlich beenden.
 export function normalizeState(st) {
@@ -263,6 +329,37 @@ export function normalizeState(st) {
     st.phase = st.game_over ? 'ended' : 'drop';
     st.legal_columns = st.game_over ? [] : vierLegalColumns(st.board);
   }
+  if (isTtt(st)) {
+    // Feste Zeichen je Sitz: Spieler 1 = X (beginnt), Spieler 2 = O.
+    if (st.players[0]) st.players[0].symbol = 'X';
+    if (st.players[1]) st.players[1].symbol = 'O';
+    tttNormalizeBoard(st);
+    st.turn = Number.isInteger(st.turn) && st.turn >= 0 && st.turn < Math.max(1, Math.min(2, st.players.length))
+      ? st.turn : st.move_count % 2;
+    if (!st.game_over && st.players[st.turn]?.left && st.players[1 - st.turn] && !st.players[1 - st.turn].left) {
+      st.turn = 1 - st.turn; // gegangen: Gegner zieht weiter (Live)
+    }
+    if (!st.game_over && st.players.length >= 2) {
+      // Entschiedenes Brett (Altbestand/kaputt) ehrlich beenden,
+      // ohne Punkte nachzutragen (die vergibt nur der echte Zug).
+      const winner = st.players.slice(0, 2).find((p) => tttWinningLine(st.board, p.seat));
+      if (winner) {
+        st.winner_seat = winner.seat; st.game_over = true; st.draw = false;
+        st.winning_line = tttWinningLine(st.board, winner.seat);
+        st.message = `🏆 ${playerName(winner)} gewinnt Tic-Tac-Toe!`;
+      } else if (st.move_count >= TTT.size * TTT.size) {
+        st.winner_seat = null; st.game_over = true; st.draw = true; st.winning_line = null;
+        st.message = '🤝 Unentschieden – das Brett ist voll.';
+      }
+    }
+    st.draw = !!st.draw && !!st.game_over && !st.winner_seat;
+    if (st.game_over && st.winner_seat && !Array.isArray(st.winning_line)) {
+      st.winning_line = tttWinningLine(st.board, st.winner_seat);
+    }
+    if (!st.game_over) st.winning_line = null;
+    st.phase = st.game_over ? 'ended' : 'place';
+    st.legal_cells = st.game_over ? [] : tttLegalCells(st.board);
+  }
   return st;
 }
 export function parseState(raw) {
@@ -281,14 +378,26 @@ export function gameInit(st) {
   }
   const meta = GAMES[st.type];
   if (st.players.length < meta.min || st.players.length > meta.max) {
-    st.game_over = true; st.movable = []; st.legal_columns = [];
+    st.game_over = true; st.movable = []; st.legal_columns = []; st.legal_cells = [];
     st.message = `${meta.title} braucht ${meta.min} bis ${meta.max} Spieler.`;
     return st;
   }
   st.disabled = false; st.game_over = false;
   st.players.forEach((p) => { st.scores[p.seat] = Number(st.scores[p.seat] || 0); });
+  if (isTtt(st)) {
+    delete st.tokens; delete st.dice; delete st.movable; delete st.roll_tries; delete st.legal_columns;
+    st.players[0].symbol = 'X'; st.players[1].symbol = 'O';
+    st.board = tttEmptyBoard();
+    st.turn = Math.max(0, st.players.findIndex((p) => !p.left));
+    st.phase = 'place'; st.move_count = 0; st.round = 1;
+    st.last_move = null; st.winning_line = null; st.draw = false;
+    st.legal_cells = tttLegalCells(st.board);
+    const first = st.players[st.turn];
+    st.message = `${playerName(first)} beginnt (${first.symbol}) – Feld wählen`;
+    return st;
+  }
   if (isVier(st)) {
-    delete st.tokens; delete st.dice; delete st.movable; delete st.roll_tries;
+    delete st.tokens; delete st.dice; delete st.movable; delete st.roll_tries; delete st.legal_cells;
     st.board = vierEmptyBoard();
     st.turn = Math.max(0, st.players.findIndex((p) => !p.left));
     st.phase = 'drop'; st.move_count = 0; st.round = 1;
@@ -298,7 +407,7 @@ export function gameInit(st) {
     st.message = `${playerName(first)} beginnt (${first.color === 'gelb' ? '🟡 gelb' : '🔴 rot'}) – Spalte wählen`;
     return st;
   }
-  delete st.board; delete st.last_move; delete st.winning_line; delete st.legal_columns;
+  delete st.board; delete st.last_move; delete st.winning_line; delete st.legal_columns; delete st.legal_cells;
   st.tokens = {};
   st.players.forEach((p) => { st.tokens[p.seat] = [-1, -1, -1, -1]; });
   st.turn = Math.max(0, st.players.findIndex((p) => !p.left));
@@ -340,8 +449,62 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
       ? `🏆 ${playerName(st.players.find((p) => p.seat === st.winner_seat))} gewinnt mit ${sorted[0][1]} Punkten`
       : 'Spiel beendet';
     if (st.winner_seat) { st.scores[st.winner_seat] = Number(st.scores[st.winner_seat] || 0) + 5; awards.push([st.winner_seat, 5, true]); }
-    st.game_over = true; st.phase = 'ended'; st.movable = []; st.legal_columns = [];
+    st.game_over = true; st.phase = 'ended'; st.movable = []; st.legal_columns = []; st.legal_cells = [];
     return { ok: true, status: 'ended' };
+  }
+  if (isTtt(st)) {
+    // Zug = Feld ('place', Aliase 'move'/'mark'), body {row, column}
+    // oder {cell: 0..8}. Zuschauer haben keinen Sitz (oben abgelehnt).
+    if (action !== 'place' && action !== 'move' && action !== 'mark') {
+      return fail('Spiel-Aktion nicht gefunden.', 404, 'action_not_found');
+    }
+    if (st.players.length !== 2) return fail('Tic-Tac-Toe braucht genau 2 Spieler.', 409, 'not_enough_players');
+    if (st.turn !== idx) return fail('Du bist nicht am Zug.', 409, 'not_your_turn');
+    const intOf = (v) => typeof v === 'number' ? v
+      : (typeof v === 'string' && /^-?\d+$/.test(v.trim()) ? Number(v.trim()) : NaN);
+    let row = intOf(body.row ?? body.reihe), column = intOf(body.column ?? body.col ?? body.spalte);
+    const cell = intOf(body.cell ?? body.index ?? body.feld);
+    if ((!Number.isInteger(row) || !Number.isInteger(column)) && Number.isInteger(cell)) {
+      row = Math.floor(cell / TTT.size); column = cell % TTT.size;
+    }
+    if (!Number.isInteger(row) || !Number.isInteger(column)
+      || row < 0 || row >= TTT.size || column < 0 || column >= TTT.size) {
+      return fail('Feld bitte Reihe und Spalte 0 bis 2 (oder cell 0 bis 8).', 400, 'invalid_cell');
+    }
+    if (st.board[row][column]) return fail('Dieses Feld ist schon besetzt.', 409, 'cell_taken');
+    const symbol = TTT.symbols[idx];
+    st.board[row][column] = me.seat;
+    st.last_move = { seat: me.seat, row, column, cell: row * TTT.size + column, symbol };
+    st.move_count = (st.move_count || 0) + 1;
+    st.round = Math.min(5, Math.floor(st.move_count / 2) + 1);
+    const line = tttWinningLine(st.board, me.seat);
+    if (line) { // 3 waagerecht/senkrecht/diagonal
+      st.winner_seat = me.seat; st.winning_line = line; st.draw = false;
+      st.scores[me.seat] = Number(st.scores[me.seat] || 0) + 15;
+      awards.push([me.seat, 15, true]);
+      st.game_over = true; st.phase = 'ended'; st.legal_cells = [];
+      st.message = `🏆 ${playerName(me)} gewinnt Tic-Tac-Toe!`;
+      return { ok: true, status: 'ended', seat: me.seat, row, column, cell: row * TTT.size + column,
+        symbol, points: 15, winner_seat: me.seat, winning_line: line };
+    }
+    if (st.move_count >= TTT.size * TTT.size) { // volles Brett: Unentschieden
+      st.winner_seat = null; st.winning_line = null; st.draw = true;
+      for (const p of st.players) {
+        st.scores[p.seat] = Number(st.scores[p.seat] || 0) + 5;
+        awards.push([p.seat, 5, false]);
+      }
+      st.game_over = true; st.phase = 'ended'; st.legal_cells = [];
+      st.message = '🤝 Unentschieden – das Brett ist voll.';
+      return { ok: true, status: 'ended', seat: me.seat, row, column, cell: row * TTT.size + column,
+        symbol, draw: true, points: 5 };
+    }
+    // Gegner ist dran; ist er gegangen (Live), zieht man selbst weiter.
+    st.turn = st.players[1 - idx].left ? idx : 1 - idx;
+    st.phase = 'place';
+    st.legal_cells = tttLegalCells(st.board);
+    const next = st.players[st.turn];
+    st.message = `${playerName(next)} ist am Zug (${next.symbol})`;
+    return { ok: true, seat: me.seat, row, column, cell: row * TTT.size + column, symbol };
   }
   if (isVier(st)) {
     // Zug = Spalte 0..6 ('drop', 'move' als Alias), Stein faellt auf
@@ -461,6 +624,13 @@ export function gameActions(st, seat, isHost) {
   const idx = st.players.findIndex((p) => p.seat === String(seat));
   if (idx < 0 || st.game_over || st.players[idx].left) return finish;
   if (st.turn !== idx) return finish;
+  if (isTtt(st)) {
+    if (st.players.length !== 2) return finish;
+    // Label 1-basiert fuer Menschen, body 0-basiert fuer die API.
+    return [...tttLegalCells(st.board).map((f) => A('place',
+      `Feld Reihe ${f.row + 1}, Spalte ${f.column + 1}`,
+      { row: f.row, column: f.column, cell: f.cell })), ...finish];
+  }
   if (isVier(st)) {
     if (st.players.length !== 2) return finish;
     // Label 1-basiert fuer Menschen, body.column 0-basiert fuer die API.
@@ -486,7 +656,7 @@ export function gameView(st, meSeat, status, isHost = false) {
   const base = {
     type: st.type, title: isActive(st) ? GAMES[st.type].title : (st.title || 'Spiel'),
     players: st.players, scores, ranking, status, round: st.round || 1,
-    winner: winnerObj, round_winner: isVier(st) ? winnerObj : null,
+    winner: winnerObj, round_winner: isVier(st) || isTtt(st) ? winnerObj : null,
     winner_seat: winnerObj ? winner.seat : null,
     winner_id: winnerObj && !winner.is_ai ? winner.user_id : null, // Live-Kompatibilitaet
     is_player: st.players.some((p) => p.seat === String(meSeat)),
@@ -510,6 +680,18 @@ export function gameView(st, meSeat, status, isHost = false) {
         last_move: view.last_move, winning_line: view.winning_line,
         draw: !!view.draw, move_count: view.move_count,
         discs: st.players.slice(0, 2).map((p) => ({ seat: p.seat, color: p.color, name: playerName(p), is_ai: !!p.is_ai })),
+      },
+    } : {}),
+    ...(isTtt(st) ? {
+      // Brett-Kodierung fuer das Frontend-Raster (s. Kopf-Kommentar):
+      // board[0] = obere Reihe, Werte null | seat, Zeichen X/O je Sitz.
+      ttt: {
+        ...TTT, board: view.board, legal_cells: view.legal_cells,
+        last_move: view.last_move, winning_line: view.winning_line,
+        draw: !!view.draw, move_count: view.move_count,
+        symbols: st.players.slice(0, 2).map((p, i) => ({
+          seat: p.seat, symbol: TTT.symbols[i], name: playerName(p), is_ai: !!p.is_ai,
+        })),
       },
     } : {}),
     your_turn: base.is_player && !ended && st.players[st.turn]?.seat === String(meSeat),
@@ -578,6 +760,43 @@ function vierBotColumn(st, idx, strength) {
   return best;
 }
 
+// Tic-Tac-Toe-Bot (nur oeffentliches Brett): normal nimmt den Sieg,
+// blockt eine offene Gegner-Zweierreihe und spielt sonst sinnvoll
+// (Mitte, Ecken, eigene Zweierreihe aufbauen) mit Zufallsanteil -
+// kein Tiefen-Suchlauf, keine Gabel-Abwehr, nicht ueberstark.
+// leicht setzt zufaellig auf ein freies Feld.
+function tttBotCell(st, idx, strength) {
+  const legal = tttLegalCells(st.board);
+  if (!legal.length) return null;
+  const pick = (list) => list[gameRandom(list.length)];
+  if (strength === 'leicht') return pick(legal);
+  const me = st.players[idx].seat, foe = st.players[1 - idx].seat;
+  const winsIn = (seat) => legal.filter((f) => {
+    st.board[f.row][f.column] = seat;
+    const win = !!tttWinningLine(st.board, seat);
+    st.board[f.row][f.column] = null;
+    return win;
+  });
+  const winning = winsIn(me);
+  if (winning.length) return pick(winning); // Sieg nehmen
+  const threats = winsIn(foe);
+  if (threats.length) return pick(threats); // Gegner-Zweierreihe blocken
+  let best = legal[0], bestScore = -Infinity;
+  for (const f of legal) {
+    // Mitte am wertvollsten, dann Ecken, dann Kanten + Streuung.
+    let score = (f.cell === 4 ? 30 : [0, 2, 6, 8].includes(f.cell) ? 18 : 8) + gameRandom(12);
+    st.board[f.row][f.column] = me;
+    // Eigene Zweierreihe mit offenem dritten Feld aufbauen.
+    for (const line of TTT_LINES) {
+      const vals = line.map(([r, c]) => st.board[r][c]);
+      if (vals.filter((v) => v === me).length === 2 && vals.includes(null)) score += 14;
+    }
+    st.board[f.row][f.column] = null;
+    if (score > bestScore) { bestScore = score; best = f; }
+  }
+  return best;
+}
+
 // ---------- Bot Tim/Lisa: Standard normal = normaler Spieler ----------
 // Nur oeffentliche Figuren-Positionen. normal bevorzugt sinnvoll
 // Rauskommen/Schlagen/Ziel und weicht Gefahr aus, aber mit Zufalls-
@@ -589,6 +808,11 @@ export function botMove(st, seat, strength = 'normal') {
   const idx = st.players.findIndex((p) => p.seat === String(seat));
   if (idx < 0 || st.turn !== idx || st.players[idx].left) return null;
   const me = st.players[idx];
+  if (isTtt(st)) {
+    if (st.players.length !== 2) return null;
+    const f = tttBotCell(st, idx, strength);
+    return f === null ? null : { action: 'place', body: { row: f.row, column: f.column, cell: f.cell } };
+  }
   if (isVier(st)) {
     if (st.players.length !== 2) return null;
     const column = vierBotColumn(st, idx, strength);

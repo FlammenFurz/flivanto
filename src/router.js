@@ -88,7 +88,7 @@ export async function handleRequest(request,env){
   // vorher fiel GET /api/upload bzw. POST /api/media/* ins Legacy
   // und antwortete generisch 404 statt 503 upload_disabled.
   // (GET media/* bleibt Legacy-404, videos/*-Aktionen bleiben echt.)
-  if(path==='upload'||(path.startsWith('media/')&&request.method.toUpperCase()!=='GET'))
+  if(path==='upload'||(path.startsWith('media/')&&!['GET','HEAD'].includes(request.method.toUpperCase())))
     return errJson(503,'upload_disabled','Video-Upload wurde entfernt. Nutze den YouTube-Bereich (YT) zum Ansehen und Merken von YouTube-Videos.');
   // Health bleibt auch bei kaputtem DDL/DB ehrlich (db:false, 503),
   // statt vorher im Compat-Lauf mit 500 zu enden.

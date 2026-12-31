@@ -181,8 +181,9 @@ async function moderationBlock(env, me, text, source) {
   if (r.warned) {
     const left = r.warnings_left ?? Math.max(th - r.warnings, 0);
     const next = r.next_days ? `Sperre für ${r.next_days} Tag${r.next_days > 1 ? 'e' : ''}` : 'dauerhafte Sperre';
+    const danach = r.next_days === 1 ? ', danach 7 Tage, 30 Tage, dauerhaft' : r.next_days === 7 ? ', danach 30 Tage, dauerhaft' : r.next_days === 30 ? ', danach dauerhaft' : ''; // Snapshot 57
     const folge = left > 0
-      ? `Noch ${left} Verwarnung${left > 1 ? 'en' : ''} bis zur Sperre (${next}, danach 7 Tage, 30 Tage, dauerhaft).`
+      ? `Noch ${left} Verwarnung${left > 1 ? 'en' : ''} bis zur Sperre (${next}${danach}).`
       : `Die nächste Verwarnung bedeutet: ${next}.`;
     return fail(403, 'warning', r.deduped
       ? `⚠️ Blockiert: ${cat} sind in Flivanto verboten. Deine Verwarnung ${r.warnings}/${th} gilt weiter. ${folge}`
@@ -386,11 +387,18 @@ async function requireAdult(request, env) {
 function csrfOk(request, env) {
   if (request.headers.get('x-flivanto-csrf') !== '1') return false;
   if (request.headers.get('sec-fetch-site') === 'cross-site') return false;
-  const origin = request.headers.get('origin');
-  if (!origin) return true;
   const allowed = new Set([new URL(request.url).origin]);
   if (env.APP_ORIGIN) allowed.add(String(env.APP_ORIGIN).replace(/\/$/, ''));
-  return allowed.has(origin.replace(/\/$/, ''));
+  const origin = request.headers.get('origin');
+  if (origin) return allowed.has(origin.replace(/\/$/, ''));
+  // Snapshot 57 (KI8): ohne Origin zaehlt ein vorhandener Referer
+  // wie in app.js/legacy.js - fremde Herkunft ablehnen statt
+  // ignorieren.
+  const referer = request.headers.get('referer');
+  if (referer) {
+    try { return allowed.has(new URL(referer).origin); } catch { return false; }
+  }
+  return true;
 }
 
 async function readBody(request, maxBytes = MAX_BODY_BYTES) {
