@@ -75,9 +75,24 @@
     return new Error('Kamera konnte nicht gestartet werden. Bitte erneut tippen.');
   }
   function videoConstraints(level = 0){
-    if(level === 0) return {facingMode:{ideal:state.facingMode},width:{ideal:1920},height:{ideal:1080},frameRate:{ideal:30,max:60}};
-    if(level === 1) return {facingMode:{ideal:state.facingMode},width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30}};
-    return {facingMode:{ideal:state.facingMode}};
+    // Hochformat 9:16 anfordern. Die frueheren Querformat-Werte (1920x1080)
+    // wurden in der Hochformat-Buehne per object-fit:cover massiv
+    // zugeschnitten und wirkten dadurch stark gezoomt / zu nah.
+    // resizeMode:'none' verbietet zusaetzliches Crop-and-Scale des Browsers.
+    const base = {facingMode:{ideal:state.facingMode},aspectRatio:{ideal:9/16},resizeMode:{ideal:'none'}};
+    if(level === 0) return {...base,width:{ideal:1080},height:{ideal:1920},frameRate:{ideal:30,max:60}};
+    if(level === 1) return {...base,width:{ideal:720},height:{ideal:1280},frameRate:{ideal:30}};
+    return base;
+  }
+  async function resetCameraZoom(track){
+    // Digitalzoom immer auf den kleinsten Wert zuruecksetzen, damit die
+    // Frontkamera den normalen Abstand zeigt und nicht zu nah wirkt.
+    try{
+      const caps = track?.getCapabilities?.();
+      if(caps?.zoom && Number.isFinite(caps.zoom.min)){
+        await track.applyConstraints({advanced:[{zoom:caps.zoom.min}]});
+      }
+    }catch(e){ /* Zoom-Reset ist optional, Kamera laeuft weiter. */ }
   }
   function audioConstraints(level = 0){
     // Bewusst keine feste Sample-Rate/Kanalzahl: genau das löst auf manchen
@@ -104,13 +119,14 @@
       try{
         const stream = await gum({video:videoConstraints(level),audio:false});
         const track = stream.getVideoTracks()[0];
-        if(track) return track;
+        if(track){ await resetCameraZoom(track); return track; }
       }catch(e){ last = e; if(e?.name === 'NotAllowedError') break; }
     }
     if(last) throw last;
     return null;
   }
   function finishMedia(stream, notice = ''){
+    stream.getVideoTracks().forEach(track=>{ resetCameraZoom(track); });
     state.localStream = stream;
     state.cameraAvailable = stream.getVideoTracks().some(t=>t.readyState === 'live');
     state.micAvailable = stream.getAudioTracks().some(t=>t.readyState === 'live');
