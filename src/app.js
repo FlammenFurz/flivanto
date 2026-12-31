@@ -385,6 +385,9 @@ function isPublicLinkHostname(hostname) {
   // VMs auf die Metadaten-IP 169.254.169.254 auf, *.traefik.me auf
   // 127.0.0.1 - beide gingen als Profil-Link durch.
   if (h === 'metadata.google.com' || /(^|\.)traefik\.me$/.test(h)) return false;
+  // Snapshot 83 (KI8, 3775): localho.st/localhost.direct loesen wie
+  // lvh.me auf 127.0.0.1 auf und gingen als Profil-Link durch.
+  if (/(^|\.)(localho\.st|localhost\.direct)$/.test(h)) return false;
   // Kodierte IPv4 als EIN Label (2130706433.*, 0x7f000001.*,
   // 017700000001.*, 7f000001.*): Wildcard-DNS-Dienste lesen die
   // Ziel-IP aus dem Namen, wie bei der Quad-Form unten.
@@ -394,6 +397,10 @@ function isPublicLinkHostname(hostname) {
     else if (/^0[0-7]{8,11}$/.test(label)) n = parseInt(label, 8);
     else if (/^\d{8,10}$/.test(label)) n = Number(label);
     else if (/^[0-9a-f]{8}$/.test(label) && /[a-f]/.test(label)) n = parseInt(label, 16);
+    // Snapshot 83 (KI8, 3775): kodierte IP mit Praefix/Suffix im
+    // Label (x2130706433.*, 2130706433-x.*) umging die Anker oben.
+    if (n === null) { const emb2 = /(?:^|-)(\d{8,10})(?:-|$)/.exec(label) || /^x(\d{8,10})$/.exec(label);
+      if (emb2) n = Number(emb2[1]); }
     if (n !== null && n <= 0xffffffff && isPrivateV4(n >>> 24, (n >>> 16) & 0xff)) return false;
   }
   // Eingebettete private IPv4 IRGENDWO im Namen (nicht nur am Anfang:
@@ -404,6 +411,17 @@ function isPublicLinkHostname(hostname) {
     const quad = labels.slice(i, i + 4);
     if (quad.every((x) => /^\d{1,3}$/.test(x) && Number(x) <= 255)
         && isPrivateV4(Number(quad[0]), Number(quad[1]))) return false;
+  }
+  // Snapshot 83 (KI8, 3775): Hex-/Null-Oktal-Quad als Subdomain
+  // (7f.0.0.1.*, 0x7f.0.0.1.*) - Wildcard-DNS liest 127.0.0.1 daraus,
+  // der Dezimal-Quad-Check oben sah nur 7 bzw. gar keine Zahl.
+  for (let i = 0; i + 3 < labels.length; i++) {
+    const quad = labels.slice(i, i + 4);
+    const vals = quad.map((x) => /^0x[0-9a-f]{1,2}$/.test(x) ? parseInt(x, 16)
+      : /^[0-9a-f]{1,2}$/.test(x) && /[a-f]/.test(x) ? parseInt(x, 16)
+      : /^\d{1,3}$/.test(x) && Number(x) <= 255 ? Number(x) : null);
+    if (/^(0x)?[0-9a-f]{1,2}$/.test(quad[0]) && /[a-f]/.test(quad[0])
+        && vals.every((v) => v !== null) && isPrivateV4(vals[0], vals[1])) return false;
   }
   for (const label of labels) {
     const emb = /(?:^|-)(\d{1,3})-(\d{1,3})-(\d{1,3})-(\d{1,3})(?:-|$)/.exec(label);

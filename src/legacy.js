@@ -3278,6 +3278,10 @@ async function handleSearchBuild(request,env,url,path){
   return json({ok:false,error:'Unbekanntes Abo.'},400);
  }
  if(request.method==='POST'&&path==='me/activity/read'){
+  // Snapshot 83 (KI8, 3774/3777): delete/clear/mark_unread wurden
+  // still ignoriert - Aktivitaet blieb, nur gelesen markiert.
+  if(body.delete===true||body.clear===true||body.mark_unread===true)
+   return json({ok:false,code:'activity_read_unsupported',error:'Aktivität wird hier nur als gelesen markiert, nicht gelöscht oder ungelesen. Es wurde nichts geändert.'},400);
   // Snapshot 62 (KI8, 1673): Lesestand-Schreiben war ungedrosselt.
   if(!await rateLimit(env,me.id,'activity_read',60,'minute'))
    return json({ok:false,code:'rate_limited',error:'Bitte kurz warten.'},429);
@@ -3297,6 +3301,10 @@ async function handleSearchBuild(request,env,url,path){
    return json({ok:false,code:'rate_limited',error:'Bitte kurz warten.'},429);
   // Snapshot 70 (KI8, 2472): pinned:"false" pinnte, String-ID wurde
   // koerziert, erneutes Pin/Unpin war Fake-Erfolg.
+  // Snapshot 83 (KI8, 3774/3777): duration/position/expires wurden
+  // still ignoriert - Video war dauerhaft an Standardposition gepinnt.
+  if(['duration','duration_days','duration_hours','position','order','expires_at','until_at'].some(f=>body[f]!==undefined&&body[f]!==null))
+   return json({ok:false,code:'video_pin_unsupported',error:'Anpinnen gilt ohne Dauer und ohne feste Position. Es wurde nichts geändert.'},400);
   const videoId=body.video_id,pin=body.pinned===undefined?true:body.pinned;
   if(!Number.isSafeInteger(videoId)||videoId<1||typeof pin!=='boolean')return json({ok:false,error:'Video fehlt.'},400);
   const own=await env.DB.prepare('SELECT id,pinned_at FROM videos WHERE id=? AND user_id=?').bind(videoId,me.id).first();
@@ -3319,6 +3327,16 @@ async function handleSearchBuild(request,env,url,path){
    :path==='feed/feedback'?[undefined,'undo']:[undefined];
   if(!allowedActions.includes(body.action))
    return json({ok:false,error:'Ungültige Aktion.'},400);
+  // Snapshot 83 (KI8, 3774/3777): Sammlung/Zitat/Empfaenger/privat/
+  // Planen/Block/Meldung wurden still ignoriert - gemerkt/empfohlen/
+  // nur gezaehlt bzw. nur Feedback, niemand bekam etwas, kein Block.
+  const unsupported83={
+   'videos/save':['collection','folder','collection_id','remind_at','scheduled_at'],
+   'videos/repost':['comment','quote','private','is_private','scheduled_at','audience'],
+   'videos/share':['recipient_id','recipient_user_id','to_user_id','message','private','is_private','scheduled_at'],
+   'feed/feedback':['block_creator','block','report','hide_all','duration','duration_days','expires_at']}[path]||[];
+  if(unsupported83.some(f=>body[f]!==undefined&&body[f]!==null&&body[f]!==false&&body[f]!==''))
+   return json({ok:false,code:'video_action_unsupported',error:'Diese Angabe gibt es hier nicht (keine Sammlung, kein Zitat, kein Empfänger, kein Planen, kein Blockieren über Feedback). Es wurde nichts geändert.'},400);
   if(!await rateLimit(env,me.id,'video_action',120,'minute'))
    return json({ok:false,code:'rate_limited',error:'Bitte kurz warten.'},429);
   const visible=await visibleRealVideo(env,me.id,videoId);
@@ -3503,7 +3521,13 @@ async function handleLive(request,env,url,path){
   if((body.visibility!==undefined&&body.visibility!=='public')
      ||(body.is_private!==undefined&&body.is_private!==false)
      ||(body.password!==undefined&&body.password!==''&&body.password!==null)
-     ||['price','price_coins','ticket_price','amount','coins'].some(f=>body[f]!==undefined&&body[f]!==0&&body[f]!==null))
+     ||['price','price_coins','ticket_price','amount','coins'].some(f=>body[f]!==undefined&&body[f]!==0&&body[f]!==null)
+     // Snapshot 83 (KI8, 3774/3777): Dauer/Audience/privat/Record/
+     // Zuschauerlimit ebenso still ignoriert (oeffentlich, ohne Dauer).
+     ||(body.private!==undefined&&body.private!==false)
+     ||(body.audience!==undefined&&body.audience!=='public'&&body.audience!=='all')
+     ||body.followers_only===true||body.record===true||body.recording===true
+     ||['duration','duration_minutes','duration_hours','max_viewers','viewer_limit'].some(f=>body[f]!==undefined&&body[f]!==null&&body[f]!==0))
    return json({ok:false,code:'event_unsupported',error:'Events sind öffentlich und kostenlos; Preis/privat gibt es nicht. Es wurde kein Event erstellt.'},400);
   const title=typeof body.title==='string'?stripInvisible(body.title).trim():'',starts=typeof body.starts_at==='string'?body.starts_at.slice(0,30):'';
   const startsMs=Date.parse(starts);
@@ -3524,6 +3548,10 @@ async function handleLive(request,env,url,path){
   {const rl=await liveRate(env,me,'event_remind',30);if(rl)return rl} // Snapshot 62 (KI8, 1674)
   // Snapshot 62 (KI8, 1675): erfundenes Event ehrlich 404 statt
   // ok:true + Junk-Zeile (kein FK auf live_event_reminders).
+  // Snapshot 83 (KI8, 3774/3777): Erinnerungs-Zeitpunkt/Kanal/
+  // Empfaenger wurden still ignoriert - nur ein Flag wurde gesetzt.
+  if(['remind_before_minutes','remind_before','notify_at','remind_at','channel','recipient_id','recipient_user_id'].some(f=>body[f]!==undefined&&body[f]!==null))
+   return json({ok:false,code:'event_remind_unsupported',error:'Erinnerung gibt es nur als Merken für dich selbst, ohne Zeitpunkt oder Kanal. Es wurde nichts gemerkt.'},400);
   const eventId=body.event_id; // Snapshot 75 (KI8, 2972): strikt, kein Number('1'/[1]/true)
   if(!Number.isSafeInteger(eventId)||eventId<1)return json({ok:false,error:'Event fehlt.'},400);
   const ev=await env.DB.prepare(`SELECT e.id FROM live_events e JOIN users u ON u.id=e.host_id
@@ -3555,6 +3583,13 @@ async function handleLive(request,env,url,path){
   {const rl=await liveRate(env,me,'join',30);if(rl)return rl}
   if(!room||room.status!=='live')return json({ok:false,code:'live_ended',error:'Dieses Live ist beendet.'},404);
   if(await liveBlocked(env,me.id,room.host_id))return json({ok:false,code:'live_unavailable',error:'Dieses Live ist nicht verfügbar.'},404);
+  // Snapshot 83 (KI8, 3774/3777): anonymous/invisible/ghost/
+  // password und Rollen moderator/cohost/host (Nicht-Host) wurden
+  // still ignoriert - man war sichtbar als Zuschauer im Live.
+  if(body.anonymous===true||body.invisible===true||body.ghost===true
+     ||(body.password!==undefined&&body.password!==null&&body.password!=='')
+     ||(room.host_id!==me.id&&['moderator','cohost','co_host','host','admin'].includes(body.role)))
+   return json({ok:false,code:'live_join_unsupported',error:'Beitritt ist sichtbar als Zuschauer oder freigegebener Gast; anonym, Passwort oder Moderator-/Co-Host-Rolle gibt es hier nicht. Du bist nicht beigetreten.'},400);
   // Gastrolle entscheidet nur der Server (Host-Freigabe/Gast-Modus), nie der Client.
   let role='viewer';
   if(room.host_id===me.id)role='host';
@@ -3872,6 +3907,10 @@ async function handleLive(request,env,url,path){
   // Snapshot 68 (KI8, 2272): approve:"false" genehmigte den Gast.
   if(!Number.isSafeInteger(uid)||uid<1||typeof body.approve!=='boolean')
    return json({ok:false,error:'Bitte Gast-Anfrage annehmen oder ablehnen.'},400);
+  // Snapshot 83 (KI8, 3774/3777): Gast-Dauer wurde still ignoriert -
+  // Freigabe galt fuer das ganze Live statt der angegebenen Zeit.
+  if(['duration','duration_minutes','duration_hours','expires_at','until_at'].some(f=>body[f]!==undefined&&body[f]!==null))
+   return json({ok:false,code:'guest_duration_unsupported',error:'Gast-Freigabe gilt für dieses Live ohne Zeitlimit. Es wurde nichts geändert.'},400);
   const ok=body.approve;
   if(!ok){
    const existingReq=await env.DB.prepare("SELECT status FROM live_guest_requests WHERE room_id=? AND user_id=? AND status IN ('pending','approved')").bind(roomId,uid).first();
@@ -3980,6 +4019,9 @@ async function handleLive(request,env,url,path){
   // den Pin; Losloesen ohne Pin war Fake-Erfolg.
   if(body.message_id!==null&&body.message_id!==undefined&&(!Number.isSafeInteger(body.message_id)||body.message_id<1))
    return json({ok:false,error:'Ungültige Nachricht.'},400);
+  // Snapshot 83 (KI8, 3774/3777): Pin-Dauer wurde still ignoriert.
+  if(['duration','duration_minutes','duration_hours','expires_at','until_at'].some(f=>body[f]!==undefined&&body[f]!==null))
+   return json({ok:false,code:'live_pin_unsupported',error:'Anpinnen gilt ohne Zeitlimit, bis es gelöst wird. Es wurde nichts geändert.'},400);
   const pinId=body.message_id??null;
   if(!pinId){
    const cur=await env.DB.prepare('SELECT pinned_message_id FROM live_room_settings WHERE room_id=?').bind(roomId).first().catch(()=>null);
@@ -4027,6 +4069,10 @@ async function handleLive(request,env,url,path){
   {const rl=await liveRate(env,me,'report',10);if(rl)return rl}
   // Snapshot 68 (KI8, 2271): erfundene IDs/Objekt-Grund erzeugten
   // Junk-Meldungen ("[object Object]"). Nur echte Teilnehmer/Host.
+  // Snapshot 83 (KI8, 3774/3777): block_target/anonymous wie beim
+  // normalen Report still ignoriert (Meldung ohne Block).
+  if(body.block_target===true||body.block===true||body.anonymous===true)
+   return json({ok:false,code:'live_report_unsupported',error:'Eine Meldung blockiert niemanden und ist nicht anonym gegenüber dem Team. Bitte getrennt blockieren. Es wurde keine Meldung gesendet.'},400);
   const uid=body.user_id===undefined?room.host_id:body.user_id;
   if(!Number.isSafeInteger(uid)||uid<1||uid===me.id)
    return json({ok:false,error:'Ungültiger Nutzer.'},400);
@@ -4049,6 +4095,11 @@ async function handleLive(request,env,url,path){
   // Snapshot 68 (KI8, 2271): Block im Live war nur eine Zeile -
   // Blockierter blieb im Raum, Follow/Match blieben bestehen und
   // erfundene IDs bekamen ok:true. Jetzt wie der normale Block.
+  // Snapshot 83 (KI8, 3774/3777): Dauer/mute_only wie beim normalen
+  // Block still ignoriert - kompletter Dauer-Block statt 1 Tag/stumm.
+  if(['duration','duration_days','duration_hours','expires_at','until','until_at'].some(f=>body[f]!==undefined&&body[f]!==null)
+     ||body.mute_only===true||body.mute===true||body.only_mute===true)
+   return json({ok:false,code:'live_block_unsupported',error:'Blockieren gilt dauerhaft und trennt komplett; Dauer oder nur Stummschalten gibt es hier nicht. Es wurde niemand blockiert.'},400);
   const uid=body.user_id===undefined?room.host_id:body.user_id;
   if(!Number.isSafeInteger(uid)||uid<1||uid===me.id)
    return json({ok:false,error:'Du kannst dich nicht selbst blockieren.'},400);
@@ -4919,6 +4970,10 @@ async function handleApiRequest(context){
     if(!await rateLimit(env,me,'visibility',20,'minute'))
       return json({ok:false,code:'rate_limited',error:'Zu viele Änderungen in kurzer Zeit. Bitte kurz warten.'},429);
     const body=await safeBody(request);const v=body.account_visibility;
+    // Snapshot 83 (KI8, 3774/3777): Sichtbarkeits-Dauer/Termin wurde
+    // still ignoriert - Einstellung galt dauerhaft statt befristet.
+    if(['duration','duration_days','duration_hours','expires_at','until_at','scheduled_at'].some(f=>body[f]!==undefined&&body[f]!==null))
+     return json({ok:false,code:'visibility_duration_unsupported',error:'Sichtbarkeit gilt, bis du sie selbst änderst; eine Dauer gibt es nicht. Es wurde nichts geändert.'},400);
     if(!['public','followers','private'].includes(v))return json({ok:false,error:'Bitte öffentlich, nur Follower oder privat wählen.'},400);
     await env.DB.prepare(`INSERT INTO profiles (user_id,account_visibility,last_active_at) VALUES (?,?,CURRENT_TIMESTAMP) ON CONFLICT(user_id) DO UPDATE SET account_visibility=excluded.account_visibility,last_active_at=CURRENT_TIMESTAMP`).bind(me,v).run();
     try{await env.DB.prepare('UPDATE users SET visibility=? WHERE id=?').bind(v,me).run()}catch(e){}
@@ -4943,6 +4998,10 @@ async function handleApiRequest(context){
     if(!await rateLimit(env,me,'follow_requests',60,'minute'))
       return json({ok:false,code:'rate_limited',error:'Bitte kurz warten'},429);
     const body=await safeBody(request);const other=body.user_id,action=body.action;
+    // Snapshot 83 (KI8, 3774/3777): follow_back/block wurden still
+    // ignoriert - nur einseitig angenommen bzw. nicht blockiert.
+    if(body.follow_back===true||body.block===true||body.block_target===true)
+     return json({ok:false,code:'follow_request_unsupported',error:'Annehmen folgt nicht automatisch zurück und blockiert niemanden. Bitte getrennt folgen/blockieren. Es wurde nichts geändert.'},400);
     if(!Number.isSafeInteger(other)||other<1||other===me||!['accept','decline','cancel'].includes(action))return json({ok:false,error:'Ungültige Follow-Anfrage.'},400);
     if(action==='cancel'){const del=await env.DB.prepare('DELETE FROM follow_requests WHERE requester_id=? AND target_id=?').bind(me,other).run();
      if(!del.meta?.changes)return json({ok:false,error:'Follow-Anfrage nicht gefunden.'},404);
@@ -5422,6 +5481,11 @@ async function handleApiRequest(context){
   if(request.method==='POST'&&path==='comments'){
     const auth=await requireAdult(request,env);if(auth.error)return auth.error;
     const body=await safeBody(request);const videoId=body.video_id; // Snapshot 74 (KI8, 2878): strikt, kein "1"/[1]/true
+    // Snapshot 83 (KI8, 3774/3777): pinned/reply/Planen/Preis/anonym/
+    // Verschwinden wurden still ignoriert - Kommentar ging sofort
+    // oeffentlich als normaler Kommentar raus.
+    if(['pinned','reply_to_id','parent_id','scheduled_at','price_coins','price','anonymous','disappearing_seconds','expires_at'].some(f=>body[f]!==undefined&&body[f]!==null&&body[f]!==false))
+     return json({ok:false,code:'comment_unsupported',error:'Kommentare sind sofort, öffentlich und kostenlos; Anpinnen, Antworten, Planen, Bezahlen oder Anonym gibt es nicht. Der Kommentar wurde nicht gesendet.'},400);
     if(!Number.isSafeInteger(videoId)||videoId<1)return json({ok:false,error:'Ungültiges Video'},400);
     // Snapshot 67 (KI8, 2178): Kommentar-Schreiben war ungedrosselt,
     // kappte still auf 500 und speicherte Bidi. Ehrlich ablehnen.
@@ -5746,6 +5810,11 @@ async function handleApiRequest(context){
         return json({ok:false,error:'Bitte Like oder Nein wählen.'},400);
       // Snapshot 81 (KI8, 3574/3577): price_coins wurde still
       // ignoriert (Super-Herz kostenlos trotz Preisangabe).
+      // Snapshot 83 (KI8, 3774/3777): Begleit-Nachricht wurde still
+      // ignoriert - Like ohne Nachricht, Chat erst nach Match.
+      if((body.message!==undefined&&body.message!==null&&body.message!=='')
+         ||(body.comment!==undefined&&body.comment!==null&&body.comment!==''))
+        return json({ok:false,code:'swipe_message_unsupported',error:'Eine Nachricht geht erst nach einem Match. Es wurde nichts gespeichert.'},400);
       if(['price_coins','price','amount'].some(f=>body[f]!==undefined&&body[f]!==null))
         return json({ok:false,code:'swipe_price_unsupported',error:'Swipes kosten keine Coins. Es wurde nichts gespeichert und nichts abgebucht.'},400);
       const liked=body.liked?1:0,superLike=liked&&body.super_like?1:0;
@@ -5800,6 +5869,11 @@ async function handleApiRequest(context){
       if(!hasDatingProfile(await myDatingProfile(env,auth.user.id)))return datingProfileRequiredError();
       const body=await safeBody(request);
       // Snapshot 68 (KI8, 2278): null/"" wurden 0,0 (Golf von Guinea).
+      // Snapshot 83 (KI8, 3774/3777): share_exact/exact wurde still
+      // ignoriert - gespeichert wurde nur grob, nie exakt geteilt.
+      if(body.share_exact===true||body.exact===true||body.show_exact===true
+         ||(body.precision!==undefined&&body.precision!=='coarse'&&body.precision!=='approx'&&body.precision!==null))
+        return json({ok:false,code:'location_exact_unsupported',error:'Standort wird nur grob gespeichert und nie exakt geteilt. Es wurde nichts gespeichert.'},400);
       const lat=body.latitude,lon=body.longitude;
       if(typeof lat!=='number'||typeof lon!=='number'||!Number.isFinite(lat)||!Number.isFinite(lon)||lat<-90||lat>90||lon<-180||lon>180)
         return json({ok:false,error:'Ungültiger Standort'},400);
@@ -5980,6 +6054,10 @@ async function handleApiRequest(context){
       if(!await rateLimit(env,me.id,'messages_read',120,'minute'))
         return json({ok:false,code:'rate_limited',error:'Bitte kurz warten.'},429);
       const body=await safeBody(request);const matchId=body.match_id; // Snapshot 74 (KI8, 2878): strikt
+      // Snapshot 83 (KI8, 3774/3777): hide_read_receipt/delete_after/
+      // mark_unread wurden still ignoriert - offen als gelesen markiert.
+      if(body.hide_read_receipt===true||body.delete_after_read===true||body.mark_unread===true||body.silent===true)
+        return json({ok:false,code:'messages_read_unsupported',error:'Lesen wird offen als gelesen markiert; versteckte Lesebestätigung oder Löschen danach gibt es nicht. Es wurde nichts geändert.'},400);
       if(!Number.isSafeInteger(matchId)||matchId<1)return json({ok:false,error:'Chat nicht gefunden'},400);
       const match=await myActiveMatch(env,me.id,matchId);
       if(!match)return json({ok:false,error:'Chat nicht gefunden'},404);

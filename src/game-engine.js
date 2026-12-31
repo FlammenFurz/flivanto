@@ -31,6 +31,14 @@
 // runBots-Kappe 0 gilt auch im Quiz, Host-Finish-Bonus ist nur
 // Wallet-Award (kein Score-Sprung), Quiz-Bot-Plan nie nach Deadline.
 //
+// Snapshot 83 (KI4) Reparaturen: Quiz-'next' nach abgelaufener
+// Aufloesung (reveal_until vorbei) meldete 409 question_running,
+// obwohl quizAdvance die naechste Frage schon gestartet hatte -
+// Backend verwirft Fehler-Mutationen, jeder Retry scheiterte
+// gleich; jetzt ehrlich ok mit der gestarteten Frage. Werfende
+// Getter/Proxies im State lassen keinen Export mehr werfen
+// (normalizeState faengt ab, quizAdvance-Gate ebenso).
+//
 // Snapshot 80 (KI4) Reparaturen: Gleichstand ehrlich in tied_seats
 // auch bei Vier gewinnt/Tic-Tac-Toe (volles Brett) und Kniffel
 // (Spielzug + Altbestand-Normalisierung; vorher draw=true aber
@@ -1918,7 +1926,11 @@ export function quizAdvance(st, now = Date.now(), strength = 'normal',
     : (Number.isFinite(budget) ? Math.max(0, Math.floor(budget)) : 0);
   const moves = [];
   let changed = false;
-  if (!isQuiz(st) || budget === 0) return { changed, moves };
+  // Snapshot 83 (KI4): werfender Getter auf st.type warf hier vor
+  // dem Normalisieren - normalizeState unten faengt ihn ehrlich ab.
+  let quizType = false;
+  try { quizType = isQuiz(st); } catch { quizType = true; }
+  if (!quizType || budget === 0) return { changed, moves };
   // Snapshot 74 (KI4): Direktaufruf mit kaputtem State warf
   // (players kein Array/null-Sitze, question null bei der
   // Aufloesung, correct_counts fehlte) - alle anderen Exporte
@@ -2293,6 +2305,16 @@ export function diceByPlayer(st) {
 // Altbestand normalisieren (idempotent): Sitz-IDs, kaputte Ludo-/
 // Vier-gewinnt-Werte reparieren, entschiedene Spiele ehrlich beenden.
 export function normalizeState(st) {
+  // Snapshot 83 (KI4): Werfende Getter/Proxies im State (Direkt-
+  // aufruf, aus JSON/DB unmoeglich) liessen jeden Export werfen -
+  // ehrlich leerer End-Zustand wie bei parseState statt Crash.
+  try { return normalizeStateInner(st); } catch {
+    return { players: [], scores: seatMap(), game_over: true, disabled: true,
+      winner_seat: null, draw: false, tied_seats: [], round: 1,
+      message: GAME_REBUILDING_MESSAGE };
+  }
+}
+function normalizeStateInner(st) {
   // Snapshot 70 (KI4): null/Primitive/Arrays sind kein Zustand.
   // Aufrufer muessen den Rueckgabewert uebernehmen (alle Exporte
   // unten tun das), sonst warfen gameView/gamePlay/runBots.
@@ -3263,11 +3285,26 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
     }
     if (act === 'next') {
       if (!isHost) return fail('Nur der Host startet die nächste Frage.', 403, 'host_only');
+      const roundBefore = st.round;
       quizAdvance(st, now, 'normal', awards); // Zeit um? erst aufloesen
       if (st.game_over) {
         return { ok: true, status: 'ended', action: 'next',
           phase: st.phase, round: st.round,
           winner_seat: st.winner_seat, draw: !!st.draw };
+      }
+      // Snapshot 83 (KI4): War die Aufloesung schon vorbei
+      // (reveal_until abgelaufen), startet quizAdvance die naechste
+      // Frage selbst - 'next' meldete dann 409 question_running,
+      // obwohl der Zustand schon mutiert war. Das Backend verwirft
+      // Mutationen bei Fehlern, also scheiterte jeder Retry gleich
+      // (angebotene Aktion ging nie). Jetzt ehrlich ok mit der
+      // bereits gestarteten Frage.
+      if (st.phase === 'question' && st.round > roundBefore) {
+        return { ok: true, action: 'next', phase: st.phase,
+          round: st.round, total_rounds: QUIZ.rounds,
+          question: { ...st.question, options: [...st.question.options] },
+          question_started_at: st.question_started_at,
+          deadline_at: st.deadline_at, time_limit_ms: QUIZ.time_limit_ms };
       }
       if (st.phase !== 'reveal') {
         return fail('Die Frage läuft noch – Auflösung erst, wenn alle geantwortet haben oder die Zeit um ist.',

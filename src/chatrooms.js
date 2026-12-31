@@ -1,3 +1,8 @@
+// Flivanto Snapshot 83 / KI6 (3759/3760): Bilder ohne spec-
+// widrige JPEG-DQT/DHT-Werte (Quant 0, leere/übervolle/
+// doppelte Huffman-Tabellen, Sampling-Summe >10) und ohne
+// leere WebP-/PNG-Bilddaten (VP8/VP8L nur Kopf, IDAT <8).
+// Rest Frontend (chat.js).
 // Flivanto Snapshot 82 / KI6 (3659/3660): Bilder ohne JPEG-Scan
 // mit undefinierten DQT/DHT-Tabellen, unvollstaendigem Baseline-
 // Scan oder leerer Entropie (3659) und ohne PNG-IDAT ohne
@@ -646,6 +651,7 @@ function imageDimensionsAndMetadata(mime, bin) {
     let bitDepth = 0, colorType = -1, plteEntries = 0;
     const seenChunks = new Set();
     const idatHead = []; // 3660: erste 2 IDAT-Bytes = Zlib-Kopf
+    let idatBytes = 0; // 3760: Zlib-Strom braucht Kopf+Deflate+Adler
     while (off + 12 <= bin.length) {
       const len = u32be(off), type = bin.slice(off + 4, off + 8);
       if (len > bin.length || off + 12 + len > bin.length) return null;
@@ -748,6 +754,7 @@ function imageDimensionsAndMetadata(mime, bin) {
           hasMetadata = true;
       } else if (type === 'IDAT') {
         if (len > 0) seenIdat = true;
+        idatBytes += len; // 3760
         for (let i = 0; i < len && idatHead.length < 2; i++)
           idatHead.push(u8(off + 8 + i)); // 3660
       }
@@ -763,7 +770,7 @@ function imageDimensionsAndMetadata(mime, bin) {
     // CM=8, CINFO<=7, FCHECK gueltig und ohne FDICT (Preset-
     // Dictionary = externe Daten) sein. Beliebiger Text als
     // IDAT war sonst ein „Bild“ ohne Bilddaten.
-    if (idatHead.length < 2 || (idatHead[0] & 0x0f) !== 8 ||
+    if (idatBytes < 8 || idatHead.length < 2 || (idatHead[0] & 0x0f) !== 8 ||
         (idatHead[0] >> 4) > 7 ||
         ((idatHead[0] << 8) | idatHead[1]) % 31 !== 0 ||
         (idatHead[1] & 0x20)) hasMetadata = true;
@@ -848,6 +855,12 @@ function imageDimensionsAndMetadata(mime, bin) {
             hasMetadata = true; break;
           }
           dqtIds.add(tableId);
+          // Snapshot 83 (3759): Quant-Wert 0 ist spec-widrig
+          // (Division durch null) – kein dekodierbares Bild.
+          for (let qi = 0; qi < 64 && p + 1 + qi * (prec ? 2 : 1) < end; qi++) {
+            const qv = prec ? u16be(p + 1 + qi * 2) : u8(p + 1 + qi);
+            if (qv === 0) hasMetadata = true;
+          }
           p += 1 + (prec ? 128 : 64);
         }
         if (p !== end) hasMetadata = true;
@@ -862,9 +875,22 @@ function imageDimensionsAndMetadata(mime, bin) {
             hasMetadata = true; break;
           }
           dhtIds.add(u8(p));
-          let symbols = 0;
-          for (let i = 1; i <= 16; i++) symbols += u8(p + i);
-          if (symbols > 256) { hasMetadata = true; break; }
+          let symbols = 0, kraft = 0;
+          for (let i = 1; i <= 16; i++) {
+            symbols += u8(p + i);
+            kraft += u8(p + i) / 2 ** i;
+          }
+          // Snapshot 83 (3759): Leere Tabelle, Kraft-Summe >1
+          // (kein gültiger Präfix-Code) oder doppelte Symbole
+          // sind keine echte Huffman-Tabelle.
+          if (symbols === 0 || symbols > 256 || kraft > 1) {
+            hasMetadata = true; break;
+          }
+          const seenSymbols = new Set();
+          for (let i = 0; i < symbols && p + 17 + i < end; i++) {
+            if (seenSymbols.has(u8(p + 17 + i))) hasMetadata = true;
+            seenSymbols.add(u8(p + 17 + i));
+          }
           p += 17 + symbols;
         }
         if (p !== end) hasMetadata = true;
@@ -880,14 +906,17 @@ function imageDimensionsAndMetadata(mime, bin) {
         if (![8, 12].includes(u8(off + 4)) || compCount < 1 || compCount > 4)
           hasMetadata = true;
         const compIds = new Set();
+        let samplingSum = 0; // 3759: max. 10 Blöcke je MCU
         for (let ci = 0; ci < compCount && off + 10 + ci * 3 + 2 < off + 2 + len; ci++) {
           const cid = u8(off + 10 + ci * 3), samp = u8(off + 11 + ci * 3);
+          samplingSum += (samp >> 4) * (samp & 0x0f);
           if (!cid || compIds.has(cid) || (samp >> 4) < 1 || (samp >> 4) > 4 ||
               (samp & 0x0f) < 1 || (samp & 0x0f) > 4 ||
               u8(off + 12 + ci * 3) > 3) hasMetadata = true;
           compIds.add(cid); sofCompIds.add(cid);
           sofCompQuant.set(cid, u8(off + 12 + ci * 3)); // 3659
         }
+        if (samplingSum > 10) hasMetadata = true; // 3759
       }
       if (marker === 0xda && len >= 6) {
         // Snapshot 78 (3257): SOS-Komponenten/Tabellen/Ss/Se/AhAl
@@ -1003,9 +1032,11 @@ function imageDimensionsAndMetadata(mime, bin) {
         if (vp8xFlags & 0x2e) hasMetadata = true; // Animation/ICC/EXIF/XMP
         if ((vp8xFlags & 0xc1) || u8(data + 1) || u8(data + 2) || u8(data + 3))
           hasMetadata = true; // reservierte Bytes sind kein Versteck
-      } else if (type === 'VP8L' && len < 5) {
+      } else if (type === 'VP8L' && len <= 5) {
         // Snapshot 79 (3357): Kurzer Bild-Chunk hinter VP8X-
         // Leinwand lieferte Maße ohne echtes Bild (Fake/Versteck).
+        // Snapshot 83 (3760): Nur der 5-Byte-Kopf ohne
+        // Bitstrom ist ebenfalls kein Bild.
         hasMetadata = true;
       } else if (type === 'VP8L' && len >= 5) {
         if (u8(data) !== 0x2f) return null;
@@ -1013,8 +1044,8 @@ function imageDimensionsAndMetadata(mime, bin) {
         vp8lAlpha = !!((bits >>> 28) & 1); // 3559
         if (bits >>> 29) hasMetadata = true; // Version fest 0 (2956)
         width = (bits & 0x3fff) + 1; height = ((bits >> 14) & 0x3fff) + 1;
-      } else if (type === 'VP8 ' && len < 10) {
-        hasMetadata = true; // 3357 wie VP8L
+      } else if (type === 'VP8 ' && len <= 10) {
+        hasMetadata = true; // 3357 wie VP8L, 3760 nur Kopf
       } else if (type === 'VP8 ' && len >= 10) {
         if (u8(data) & 1) hasMetadata = true; // nur Keyframe hat Masse (2956)
         // Snapshot 78 (3257): Frame-Tag spec-echt – Version 0-3
