@@ -568,7 +568,14 @@ async function listDrafts(){show('draftsView');
    abgelehnt, Konto-Stopp meldet reason account, DELETE ohne
    deleted zaehlt nicht als geloescht, Sync nach Fehler nicht
    gedrosselt, ungepruefter Titel wird bei leerer Server-Antwort
-   nicht gezeigt/gespeichert. Regeln unveraendert. */
+   nicht gezeigt/gespeichert. Regeln unveraendert.
+   Snapshot 74 (2841-2850, KI5): alter Einbett-Link /e/<id> geht
+   in Flivanto weiter (Host/ID/Server-Check wie sonst); Home:
+   Live-/Session-Stopp und Konto-Sperre raeumen/stoppen immer.
+   Regeln unveraendert: YT in Flivanto, Reiterwechsel Mini-Player
+   ohne Doppelton, Live stoppt, Suche ohne YOUTUBE_API_KEY
+   ehrlich, Link + ♥ Merken geht, kein Upload/Beispielvideos,
+   Moderation blockt Extrem/Porno fail-closed. */
 const YT_CATS=[['🎵 Musik','Musik Hits'],['🔥 Hardtekk','Hardtekk Mix'],['🎮 Gaming','Gaming'],['🔴 Live','Live-Streams'],['😄 Comedy','Comedy'],['🎙 Podcasts','Podcasts'],['📰 Nachrichten','Nachrichten heute'],['🎬 Doku','Dokumentation']];
 let ytCurrent=null,ytShowAll=false,ytSearchSeq=0,ytLoadSeq=0,ytLoadPending=false,ytPlayingId=null,ytPlayingStart=null,ytMiniActive=false,ytMiniPaused=false,ytMiniUnknown=false,ytAckTimer=null,ytMiniTitle='',ytLocalReady=false,ytExplicitJump=null; // 69/70: Ready, Sprung, unbekannter Mini-Zustand
 // Snapshot 53 (KI6): ytCurrentChecked nur nach Server-Pruefung true.
@@ -886,7 +893,10 @@ function ytParseLink(raw,depth){if(!raw||depth>2)return null;
     // 69 (2341): Ziel kann auch relativ sein (/watch?v=...) -
     // wie beim attribution_link nur auf youtube.com selbst.
     if(q){const sub=ytParseLink(/^\/(?!\/)/.test(q)?'https://www.youtube.com'+q:q,(depth||0)+1);if(sub)return sub}}
-   else{const mm=u.pathname.match(/^\/(shorts|live|embed|v)\/([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])/);id=mm?idOk(mm[2]):null}}
+   // 74 (2843): alter Einbett-Link /e/<id> ist auch ein einzelnes
+   // Video - geht in Flivanto weiter statt ehrlich falsch als
+   // „kein Video-Link“ abgelehnt zu werden (Host/ID/Check wie sonst).
+   else{const mm=u.pathname.match(/^\/(shorts|live|embed|v|e)\/([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])/);id=mm?idOk(mm[2]):null}}
   if(id)return{id,start:ytParseStart(u)}}
  return null}
 function ytIdFromLink(raw){const p=ytParseLink(raw);return p?p.id:null}
