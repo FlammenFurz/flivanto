@@ -40,6 +40,11 @@
     lastId: 0, nearBottom: true, pollTimer: null, polling: false,
     busy: {},            // Busy-Schutz pro Aktion
     actionCtx: null,     // {kind:'message'|'member'|'room', userId, name, messageId, role}
+    myId: null,          // eigene ID aus der Raumliste (me.id)
+    hasMoreOlder: false, // aeltere Historie per before_id nachladbar
+    lastReadSent: 0,     // zuletzt an /read gemeldete Nachrichten-ID
+    roomsPending: false, // Suche waehrend laufendem Laden erneut ausfuehren
+    inviteSeq: 0,        // Race-Schutz fuer die Einladungs-Suche
     canModerateGlobal: false, // nur eigenes Recht (Admin-Sheet), nie fremde Rollen
     pendingImage: null,  // {mime,data_base64,width,height,byte_size,previewUrl}
     reportCtx: null, confirmFn: null, lastFocus: null
@@ -184,15 +189,18 @@
   /* ================= Raumliste ================= */
   function renderRooms() {
     els.rooms.replaceChildren();
-    var q = state.query.trim().toLowerCase();
-    var rooms = state.rooms.filter(function (r) {
-      if (!q) return true;
-      return (str(r.name) + ' ' + str(r.description) + ' ' + str(r.owner_name))
-        .toLowerCase().indexOf(q) !== -1;
-    });
+    /* Suche laeuft serverseitig (?q=), hier wird nichts weggefiltert. */
+    var rooms = state.rooms;
 
     if (!state.roomsLoaded) {
       els.rooms.appendChild(el('div', 'flvc-load', 'Chaträume werden geladen …'));
+      return;
+    }
+    if (state.rooms.length === 0 && state.query.trim()) {
+      var noneQ = el('div', 'flvc-empty');
+      noneQ.appendChild(el('span', 'big', '🔎'));
+      noneQ.appendChild(el('div', null, 'Kein Chatraum passt zu deiner Suche.'));
+      els.rooms.appendChild(noneQ);
       return;
     }
     if (state.rooms.length === 0) {
@@ -224,6 +232,11 @@
       var title = el('h2', 'flvc-room-name', str(room.name) || 'Chatraum');
       if (room.is_private) title.appendChild(el('span', 'flvc-badge', '🔒 Privat'));
       if (room.my_invite && !room.joined) title.appendChild(el('span', 'flvc-badge invite', '✉️ Eingeladen'));
+      var unread = num(room.unread_count);
+      if (room.joined && unread != null && unread > 0) {
+        title.appendChild(el('span', 'flvc-badge unread',
+          (unread > 99 ? '99+' : unread) + ' neu'));
+      }
       main.appendChild(title);
       if (str(room.description).trim()) {
         main.appendChild(el('p', 'flvc-room-desc', str(room.description)));
@@ -270,13 +283,17 @@
   }
 
   function loadRooms(showBusyBtn) {
+    if (state.busy['load-rooms']) { state.roomsPending = true; return Promise.resolve(); }
+    var q = state.query.trim();
+    var url = '/chat-rooms?limit=100' + (q ? '&q=' + encodeURIComponent(q) : '');
     return withBusy('load-rooms', showBusyBtn || null, 'Lädt …', function () {
-      return api('/chat-rooms').then(function (data) {
+      return api(url).then(function (data) {
         state.rooms = (Array.isArray(data.rooms) ? data.rooms : []).map(function(r){
           return Object.assign({}, r, { owner_id: r.creator && r.creator.id,
             owner_name: r.creator && (r.creator.display_name || r.creator.username) });
         });
         state.roomsLoaded = true;
+        if (data.me && data.me.id != null) state.myId = data.me.id;
         state.canModerateGlobal = !!(data.me && data.me.can_moderate_global);
         els.adminOpen.hidden = !state.canModerateGlobal;
         setStatus(els.listStatus, '');
@@ -294,7 +311,10 @@
         els.rooms.replaceChildren(box);
         throw e;
       });
-    }).catch(function () { /* Fehler steht schon ehrlich in der Liste */ });
+    }).catch(function () { /* Fehler steht schon ehrlich in der Liste */ })
+      .then(function () {
+        if (state.roomsPending) { state.roomsPending = false; loadRooms(); }
+      });
   }
 
   function joinRoom(room, btn) {
@@ -364,6 +384,7 @@
     els.emojiPanel.hidden = true;
     state.room = null; state.me = null; state.members = [];
     state.messages = []; state.seenIds = {}; state.lastId = 0;
+    state.hasMoreOlder = false; state.lastReadSent = 0;
     els.chatView.hidden = true;
     els.listView.hidden = false;
     els.jump.hidden = true;
@@ -375,13 +396,17 @@
     state.room = room;
     state.me = null; state.members = []; state.messages = [];
     state.seenIds = {}; state.lastId = 0; state.nearBottom = true;
+    state.hasMoreOlder = false; state.lastReadSent = 0;
+    syncSendForm();
     els.roomName.textContent = str(room.name) || 'Chatraum';
     els.roomMeta.textContent = str(room.description) || '';
     els.messages.replaceChildren(el('div', 'flvc-load', 'Nachrichten werden geladen …'));
     setStatus(els.chatStatus, '');
     els.jump.hidden = true;
     showChat();
-    loadMessages(true).then(startPolling, startPolling);
+    loadMessages(true).then(
+      function () { if (state.room) startPolling(); },
+      function () { if (state.room) startPolling(); });
   }
 
   function startPolling() {
@@ -401,56 +426,137 @@
     }
   });
 
+  function normalizeMsg(m) {
+    var sender = m.sender || {};
+    return Object.assign({}, m, {
+      user_id: sender.id != null ? sender.id : m.user_id,
+      username: sender.username || m.username,
+      display_name: sender.display_name || m.display_name,
+      avatar_url: sender.avatar_url || m.avatar_url,
+      body: m.body || ''
+    });
+  }
+  /* Nachrichten einpflegen: neue anhaengen, bekannte aktualisieren
+     (z. B. von Moderation geloescht). Bei einem frischen Fenster
+     (latest=true) verschwinden lokal gezeigte Nachrichten, die der
+     Server im selben ID-Bereich nicht mehr liefert (z. B. nach
+     Blockieren) – eigene Nachrichten bleiben immer. */
+  function mergeMessages(list, latest) {
+    var changed = false;
+    var byId = {};
+    state.messages.forEach(function (m) { byId[String(m.id)] = m; });
+    var incoming = {};
+    list.forEach(function (raw) {
+      if (!raw || raw.id == null) return;
+      var m = normalizeMsg(raw);
+      incoming[String(m.id)] = true;
+      var old = byId[String(m.id)];
+      if (old) {
+        if (!!old.deleted !== !!m.deleted || str(old.body) !== str(m.body) ||
+            !!old.image !== !!m.image) {
+          Object.assign(old, m);
+          changed = true;
+        }
+      } else {
+        state.seenIds[String(m.id)] = true;
+        state.messages.push(m);
+        changed = true;
+      }
+      var idn = num(m.id);
+      if (idn != null && idn > state.lastId) state.lastId = idn;
+    });
+    if (latest && list.length) {
+      var ids = list.map(function (m) { return num(m.id); })
+        .filter(function (n) { return n != null; });
+      if (ids.length) {
+        var lo = Math.min.apply(null, ids), hi = Math.max.apply(null, ids);
+        var before = state.messages.length;
+        state.messages = state.messages.filter(function (m) {
+          var idn = num(m.id);
+          var mine = state.me && String(m.user_id) === String(state.me.id);
+          var drop = !mine && idn != null && idn >= lo && idn <= hi &&
+                     !incoming[String(m.id)];
+          if (drop) delete state.seenIds[String(m.id)];
+          return !drop;
+        });
+        if (state.messages.length !== before) changed = true;
+      }
+    }
+    state.messages.sort(function (a, b) { return (num(a.id) || 0) - (num(b.id) || 0); });
+    return changed;
+  }
+  function markRead() {
+    if (!state.room || !state.room.joined || !state.lastId) return;
+    if (state.lastId <= state.lastReadSent) return;
+    state.lastReadSent = state.lastId;
+    api('/chat-rooms/' + encodeURIComponent(state.room.id) + '/read', {
+      method: 'POST', body: { last_read_message_id: state.lastId }
+    }).catch(function () { /* Lesestand ist Komfort, kein Fehler fuer den Nutzer */ });
+  }
+
   function loadMessages(initial) {
     if (!state.room || state.polling) return Promise.resolve();
     state.polling = true;
     var roomId = state.room.id;
-    var url = '/chat-rooms/' + encodeURIComponent(roomId) + '/messages' +
-              '?after_id=' + encodeURIComponent(state.lastId || 0) + '&limit=100';
+    var base = '/chat-rooms/' + encodeURIComponent(roomId);
+    /* Start: neuestes Fenster (ohne after_id). Mit after_id=0 kaemen
+       die AELTESTEN 100 Nachrichten statt der neuesten. Polling danach
+       per after_id; parallel ein frisches Fenster, damit Loeschungen
+       und Blockierungen auch ohne Neuoeffnen sichtbar werden. */
+    var url = initial ? base + '/messages?limit=100'
+      : base + '/messages?after_id=' + encodeURIComponent(state.lastId || 0) + '&limit=100';
     return Promise.all([
       api(url),
-      api('/chat-rooms/' + encodeURIComponent(roomId) + '/members?limit=200').catch(function(){return null;}),
-      api('/chat-rooms/' + encodeURIComponent(roomId)).catch(function(){return null;})
+      api(base + '/members?limit=200').catch(function(){return null;}),
+      initial ? api(base).catch(function(){return null;})
+              : api(base + '/messages?limit=100').catch(function(){return null;})
     ]).then(function (all) {
       var data = all[0] || {};
+      if (!state.room || String(state.room.id) !== String(roomId)) return;
       if (all[1] && Array.isArray(all[1].members)) {
-        data.members = all[1].members.map(function(m){
+        state.members = all[1].members.map(function(m){
           return Object.assign({}, m, { role: m.role === 'creator' ? 'owner' : m.role });
         });
-        var mine = data.members.filter(function(m){ return m.is_me; })[0];
-        if (mine) data.me = { id: mine.user_id, role: mine.role };
       }
-      if (all[2] && all[2].room) data.room = all[2].room;
-      data.messages = (Array.isArray(data.messages) ? data.messages : []).map(function(m){
-        var s = m.sender || {};
-        return Object.assign({}, m, {
-          user_id: s.id, username: s.username, display_name: s.display_name,
-          avatar_url: s.avatar_url, body: m.body || ''
-        });
-      });
-      if (!state.room || String(state.room.id) !== String(roomId)) return;
-      if (data.room && typeof data.room === 'object') {
-        state.room = Object.assign({}, state.room, data.room);
+      if (initial && all[2] && all[2].room) {
+        state.room = Object.assign({}, state.room, all[2].room);
         els.roomName.textContent = str(state.room.name) || 'Chatraum';
       }
-      if (data.me && typeof data.me === 'object') state.me = data.me;
-      if (Array.isArray(data.members)) state.members = data.members;
+      /* Eigene Rolle: aus der Teilnehmerliste; globale Moderation ohne
+         Mitgliedschaft (Meldungs-Ansicht) bekommt Moderator-Rechte in
+         der UI, ist aber kein Teilnehmer (Senden bleibt gesperrt). */
+      var mine = state.members.filter(function(m){ return m.is_me; })[0];
+      if (mine) {
+        state.me = { id: mine.user_id, role: mine.role };
+        if (state.room) state.room.joined = true;
+      } else if (state.canModerateGlobal && state.myId != null) {
+        state.me = { id: state.myId, role: 'moderator', global: true };
+      } else if (state.room && state.room.my_role) {
+        state.me = { id: state.myId,
+                     role: state.room.my_role === 'creator' ? 'owner' : state.room.my_role };
+      }
       updateRoomMeta();
-      var fresh = (Array.isArray(data.messages) ? data.messages : []).filter(function (m) {
-        return m && m.id != null && !state.seenIds[String(m.id)];
-      });
-      fresh.sort(function (a, b) { return (num(a.id) || 0) - (num(b.id) || 0); });
-      fresh.forEach(function (m) {
-        state.seenIds[String(m.id)] = true;
-        state.messages.push(m);
-        var idn = num(m.id);
-        if (idn != null && idn > state.lastId) state.lastId = idn;
-      });
+      syncSendForm();
+      var changed = mergeMessages(Array.isArray(data.messages) ? data.messages : [], initial);
+      if (initial) state.hasMoreOlder = !!data.has_more;
+      if (!initial && all[2] && Array.isArray(all[2].messages)) {
+        changed = mergeMessages(all[2].messages, true) || changed;
+      }
       setStatus(els.chatStatus, '');
-      if (initial || fresh.length) renderMessages(initial);
+      if (initial || changed) renderMessages(initial);
+      if (initial || state.nearBottom) markRead();
       if (!$('flvc-members-sheet').hidden) renderMembers();
     }).catch(function (e) {
       if (!state.room || String(state.room.id) !== String(roomId)) return;
+      /* Entfernt/gesperrt/Raum weg: ehrlich zurueck zur Liste statt
+         in einem toten Chat haengen zu bleiben. */
+      if (e.code === 'not_member' || e.code === 'room_banned' ||
+          e.code === 'room_not_found') {
+        toast(e.message);
+        showList();
+        loadRooms();
+        return;
+      }
       if (initial) {
         els.messages.replaceChildren();
         var box = el('div', 'flvc-chat-empty');
@@ -479,14 +585,28 @@
             function (e) { state.polling = false; throw e; });
   }
 
+  function loadOlder(btn) {
+    if (!state.room || !state.messages.length || state.busy['older']) return;
+    var roomId = state.room.id;
+    var oldest = state.messages[0].id;
+    withBusy('older', btn, 'Lädt …', function () {
+      return api('/chat-rooms/' + encodeURIComponent(roomId) +
+        '/messages?before_id=' + encodeURIComponent(oldest) + '&limit=100')
+        .then(function (data) {
+          if (!state.room || String(state.room.id) !== String(roomId)) return;
+          mergeMessages(Array.isArray(data.messages) ? data.messages : [], false);
+          state.hasMoreOlder = !!data.has_more;
+          renderMessages('keep');
+        });
+    }).catch(function (e) { toast(e.message); });
+  }
+
   function updateRoomMeta() {
     var bits = [];
-    if (state.members.length) {
-      bits.push(state.members.length === 1 ? '1 Teilnehmer' : state.members.length + ' Teilnehmer');
-    } else {
-      var count = state.room ? num(state.room.member_count) : null;
-      if (count != null) bits.push(count === 1 ? '1 Teilnehmer' : count + ' Teilnehmer');
-    }
+    /* Teilnehmerliste kann Inaktive ausblenden: groesseren echten Wert zeigen. */
+    var count = Math.max(state.members.length,
+      state.room ? (num(state.room.member_count) || 0) : 0);
+    if (count) bits.push(count === 1 ? '1 Teilnehmer' : count + ' Teilnehmer');
     if (state.room && state.room.is_private) bits.push('🔒 Privat');
     if (state.room && str(state.room.description).trim()) bits.push(str(state.room.description));
     els.roomMeta.textContent = bits.join(' · ');
@@ -506,12 +626,21 @@
     els.messages.scrollTop = els.messages.scrollHeight;
     state.nearBottom = true;
     els.jump.hidden = true;
+    markRead();
   });
 
   function renderMessages(forceScroll) {
-    var wasNear = forceScroll || state.nearBottom || isNearBottom();
+    var keepPos = forceScroll === 'keep';
+    var wasNear = (!keepPos && forceScroll) || state.nearBottom || isNearBottom();
     var prevCount = els.messages.querySelectorAll('.flvc-msg-row').length;
+    var prevHeight = els.messages.scrollHeight, prevTop = els.messages.scrollTop;
     els.messages.replaceChildren();
+    if (state.hasMoreOlder && state.messages.length) {
+      var older = el('button', 'flvc-btn ghost flvc-older', 'Ältere Nachrichten laden');
+      older.type = 'button';
+      older.addEventListener('click', function () { loadOlder(older); });
+      els.messages.appendChild(older);
+    }
 
     if (state.messages.length === 0) {
       var empty = el('div', 'flvc-chat-empty');
@@ -583,7 +712,9 @@
     });
 
     var grew = state.messages.length > prevCount;
-    if (wasNear) {
+    if (keepPos) {
+      els.messages.scrollTop = prevTop + (els.messages.scrollHeight - prevHeight);
+    } else if (wasNear) {
       els.messages.scrollTop = els.messages.scrollHeight;
       state.nearBottom = true;
       els.jump.hidden = true;
@@ -605,7 +736,20 @@
     return 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
   }
   function syncSendBtn() {
-    els.send.disabled = (!els.input.value.trim() && !state.pendingImage) || !!state.busy.send;
+    var joined = !state.room || state.room.joined !== false;
+    els.send.disabled = !joined ||
+      (!els.input.value.trim() && !state.pendingImage) || !!state.busy.send;
+  }
+  /* Globale Moderation darf mitlesen/moderieren, aber nur Teilnehmer
+     schreiben (Server lehnt sonst ab) – ehrlich sperren statt Fehler. */
+  function syncSendForm() {
+    var joined = !state.room || state.room.joined !== false;
+    els.input.disabled = !joined;
+    els.emojiOpen.disabled = !joined;
+    els.imageOpen.disabled = !joined;
+    els.input.placeholder = joined ? 'Nachricht schreiben …'
+      : 'Moderations-Ansicht – nur Teilnehmer können schreiben.';
+    syncSendBtn();
   }
 
   /* Emoji-Picker: normale Unicode-Emoji, werden in den Text eingefügt. */
@@ -769,13 +913,22 @@
         els.input.style.height = 'auto';
         state.nearBottom = true;
         els.jump.hidden = true;
+        /* Server antwortet {id,duplicate,created_at,image}, nicht mit
+           der ganzen Nachricht – aus echter Antwort + eigenem
+           Teilnehmer-Eintrag zusammensetzen statt auf Polling warten. */
         var m = data && data.message;
-        if (m && m.id != null && !state.seenIds[String(m.id)]) {
-          state.seenIds[String(m.id)] = true;
-          state.messages.push(m);
-          var idn = num(m.id);
-          if (idn != null && idn > state.lastId) state.lastId = idn;
+        if (!m && data && data.id != null) {
+          var meMember = state.members.filter(function (x) { return x.is_me; })[0] || {};
+          m = { id: data.id, body: body, image: data.image || null,
+                created_at: data.created_at || new Date().toISOString(),
+                user_id: state.me ? state.me.id : meMember.user_id,
+                username: meMember.username, display_name: meMember.display_name,
+                avatar_url: meMember.avatar_url };
+        }
+        if (m && m.id != null) {
+          mergeMessages([m], false);
           renderMessages(true);
+          markRead();
         } else {
           return loadMessages(false).catch(function () {});
         }
@@ -951,9 +1104,13 @@
           openReport({ kind: 'room', userId: null, name: str(state.room.name), messageId: null });
         }));
       }
-      {
+      /* Inhaber kann nicht verlassen (nur loeschen), Nicht-Teilnehmer
+         (Moderations-Ansicht) ebenfalls nicht. */
+      if (!isOwner() && state.room && state.room.joined) {
         list.appendChild(actionButton('🚪 Raum verlassen',
-          'Du kannst später wieder beitreten.', false, function () {
+          state.room.is_private
+            ? 'Wieder hinein geht es nur per Einladung oder freigegebener Anfrage.'
+            : 'Du kannst später wieder beitreten.', false, function () {
             closeSheets();
             confirmAction('Raum verlassen?',
               'Du verlässt „' + str(state.room.name) + '“. Deine bisherigen Nachrichten bleiben im Raum.',
@@ -1115,7 +1272,14 @@
     return api('/chat-rooms/blocks', { method: 'POST', body: { target_user_id: ctx.userId } })
       .then(function () {
         toast('„' + ctx.name + '“ wurde blockiert.');
-        // Nachrichten/Teilnehmer frisch laden, falls der Server sie ausblendet.
+        /* Server blendet die Person aus: lokal sofort entfernen,
+           Polling wuerde alte Nachrichten sonst stehen lassen. */
+        state.messages = state.messages.filter(function (m) {
+          var drop = String(m.user_id) === String(ctx.userId);
+          if (drop) delete state.seenIds[String(m.id)];
+          return !drop;
+        });
+        renderMessages(false);
         return loadMessages(false).catch(function () {});
       });
   }
@@ -1199,6 +1363,7 @@
     inviteBox.replaceChildren(el('p', 'flvc-note', 'Wird geladen …'));
     requestBox.replaceChildren(el('p', 'flvc-note', 'Wird geladen …'));
     api('/chat-rooms/' + encodeURIComponent(roomId) + '/invites').then(function (data) {
+      if (!state.room || String(state.room.id) !== String(roomId)) return;
       inviteBox.replaceChildren();
       var invites = Array.isArray(data.invites) ? data.invites : [];
       if (!invites.length) {
@@ -1223,6 +1388,7 @@
       inviteBox.replaceChildren(el('p', 'flvc-note', e.message));
     });
     api('/chat-rooms/' + encodeURIComponent(roomId) + '/join-requests').then(function (data) {
+      if (!state.room || String(state.room.id) !== String(roomId)) return;
       requestBox.replaceChildren();
       var requests = Array.isArray(data.join_requests) ? data.join_requests : [];
       if (!requests.length) {
@@ -1261,6 +1427,7 @@
     clearTimeout(inviteSearchTimer);
     var q = $('flvc-invite-search').value.trim();
     var box = $('flvc-invite-results');
+    var seq = ++state.inviteSeq;
     if (q.length < 2) {
       box.replaceChildren(el('p', 'flvc-note', 'Tippe mindestens 2 Zeichen, um eine Person zu finden.'));
       return;
@@ -1270,6 +1437,8 @@
       var roomId = state.room.id;
       box.replaceChildren(el('p', 'flvc-note', 'Suche läuft …'));
       api('/chat-rooms/user-search?q=' + encodeURIComponent(q)).then(function (data) {
+        if (seq !== state.inviteSeq || !state.room ||
+            String(state.room.id) !== String(roomId)) return;
         box.replaceChildren();
         var users = Array.isArray(data.users) ? data.users : [];
         if (!users.length) {
@@ -1298,6 +1467,7 @@
           ]));
         });
       }).catch(function (e) {
+        if (seq !== state.inviteSeq) return;
         box.replaceChildren(el('p', 'flvc-note', e.message));
       });
     }, 300);
@@ -1358,7 +1528,7 @@
         if (r.room && r.room.id != null) {
           actions.appendChild(smallBtn('Raum öffnen', 'ghost', function () {
             closeSheets();
-            openRoom({ id: r.room.id, name: r.room.name, joined: true,
+            openRoom({ id: r.room.id, name: r.room.name, joined: false,
                        is_private: r.room.visibility === 'private' });
           }));
         }
@@ -1376,8 +1546,8 @@
     clearTimeout(searchTimer);
     searchTimer = setTimeout(function () {
       state.query = els.search.value;
-      renderRooms();
-    }, 120);
+      loadRooms();   /* serverseitig suchen, nicht nur die ersten 50 filtern */
+    }, 300);
   });
   els.refresh.addEventListener('click', function () { loadRooms(els.refresh); });
   els.back.addEventListener('click', function () { showList(); loadRooms(); });

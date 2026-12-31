@@ -199,3 +199,9 @@ textarea.flvc-input{resize:vertical;line-height:1.45}
  .flvc-send .flvc-icon{width:40px;height:40px;font-size:18px}
  #flvc-send{padding:12px 12px}
 }
+
+/* Snapshot 31: Ungelesen-Badge, aeltere Historie, gesperrtes Senden */
+.flvc-badge.unread{border-color:var(--pink);color:#fff;background:var(--pink)}
+.flvc-older{align-self:center}
+#flvc-input:disabled{opacity:.55}
+.flvc-icon:disabled{opacity:.45;cursor:default}
