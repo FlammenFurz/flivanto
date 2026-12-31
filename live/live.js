@@ -452,15 +452,11 @@
     els.previewEmpty.hidden = hasVideo;
     if(!hasVideo && els.previewEmptyTitle){
       const audioOnly = !!state.localStream?.getAudioTracks().some(t=>t.readyState === 'live');
-      els.previewEmptyTitle.textContent = audioOnly ? 'Nur Mikrofon aktiv' : 'Deine Bühne wartet';
-      els.previewEmptyText.textContent = audioOnly
-        ? 'Die Kamera ist noch aus. Tippe unten auf Kamera, um sie zu starten.'
-        : 'Aktiviere Kamera und Mikrofon für dein Live.';
+      els.previewEmptyTitle.textContent = audioOnly ? '🎙️' : '📷';
+      els.previewEmptyText.textContent = audioOnly ? 'Nur Mikrofon' : '🔴 Live starten tippen';
     }
-    els.preview.className = filterClass();
     if(hasVideo){ els.preview.play?.().catch(()=>{}); els.previewBg?.play?.().catch(()=>{}); }
   }
-  function filterClass(){ const el = $('#filterSelect'); const v = el ? el.value : 'none'; return v === 'none' ? '' : 'filter-' + v; }
   function updateMediaInfo(){
     const track = state.localStream?.getVideoTracks()[0];
     const s = track?.getSettings?.() || {};
@@ -782,7 +778,7 @@
     if(els.rejoinBtn) els.rejoinBtn.hidden = true;
     if(state.hostFollow && state.hostFollow.hostId !== room.host_id) state.hostFollow = null;
     els.chatInput.value = '';
-    els.lobby.hidden = true; els.roomView.hidden = false; setImmersive(true); els.chatList.innerHTML = '<p class="empty" id="chatEmpty">Noch keine Nachrichten. Schreib die erste!</p>'; state.battleSig='';
+    els.lobby.hidden = true; els.roomView.hidden = false; setImmersive(true); els.chatList.innerHTML = '<p class="empty" id="chatEmpty">💬</p>'; state.battleSig='';
     if(els.stageHint){ els.stageHint.hidden = false;
       clearTimeout(state.hintTimer);
       state.hintTimer = setTimeout(()=>{ if(els.stageHint) els.stageHint.hidden = true; },4500); }
@@ -1113,7 +1109,7 @@
     $$('[data-decline]',els.guestRequests).forEach(b=>b.onclick=()=>decideGuest(Number(b.dataset.decline),false,'decline'));
     const reqsAll = isHost() ? (state.room.guest_requests || []) : [];
     els.guestReqChip.hidden = !isHost() || !reqsAll.length;
-    els.guestReqChip.textContent = '🙋 ' + reqsAll.length + (reqsAll.length === 1 ? ' Gast-Anfrage' : ' Gast-Anfragen');
+    els.guestReqChip.textContent = '🙋 ' + reqsAll.length;
     els.guestReqBar.hidden = !isHost() || !reqsAll.length;
     els.guestReqBar.innerHTML = reqsAll.slice(0, 2).map(r => `
       <div class="request"><span><strong>${esc(nameOf(r))}</strong> möchte Gast werden</span>
@@ -1137,7 +1133,7 @@
       ? '🏆 ' + nameOf(top) + ' · ' + Number(top.gift_coins || 0).toLocaleString('de-DE') + ' Coins'
       : goal && Number(goal.coins) > 0
         ? '🎯 ' + (goal.label || 'Creator-Ziel') + ' ' + Number(goal.progress || 0).toLocaleString('de-DE') + '/' + Number(goal.coins).toLocaleString('de-DE')
-        : '🎁 Noch keine Geschenke';
+        : '🎁 0';
   }
   function addChat(m){
     if(!m || $(`[data-message-id="${m.id}"]`,els.chatList)) return;
@@ -1858,7 +1854,6 @@
   function bind(){
     $('#startLiveBtn').onclick = startLive;
     $('#refreshRoomsBtn').onclick = loadRooms;
-    const enableBtn = $('#enableMediaBtn'); if(enableBtn) enableBtn.onclick = async () => { try{ await enableMedia(); }catch(err){ toast(err.message); } };
     $('#flipCameraBtn').onclick = flipCamera;
     if(faceCtrl){
       faceCtrl.buildPicker($('#faceFilterPicker'));
@@ -1898,13 +1893,15 @@
     els.guestBtn.onclick = becomeGuest;
     if(els.guestRequestBtn) els.guestRequestBtn.onclick = becomeGuest;
     if(els.fullscreenBtn){
-      const fsOk = !!document.fullscreenEnabled && !!document.documentElement.requestFullscreen;
+      const fsOk = !!document.fullscreenEnabled
+        && !!(document.documentElement.requestFullscreen || els.roomView.webkitRequestFullscreen);
       els.fullscreenBtn.hidden = !fsOk;
       if(fsOk){
         els.fullscreenBtn.onclick = async () => {
           try{
             if(document.fullscreenElement) await document.exitFullscreen();
-            else await els.roomView.requestFullscreen();
+            else if(els.roomView.requestFullscreen) await els.roomView.requestFullscreen();
+            else els.roomView.webkitRequestFullscreen();
           }catch(e){ toast('Vollbild geht hier nicht. Das Live füllt schon den ganzen Bildschirm.'); }
         };
         document.addEventListener('fullscreenchange',()=>{
@@ -1969,6 +1966,9 @@
     els.toolsMenu.addEventListener('click',() => setTools(false));
     document.addEventListener('click',e => {
       if(!els.toolsMenu.hidden && !e.target.closest('.control-dock')) setTools(false);
+      if(!emojiPicker.hidden && !e.target.closest('#emojiPicker,#emojiBtn')){
+        emojiPicker.hidden = true; emojiBtn.setAttribute('aria-expanded','false');
+      }
     });
     document.addEventListener('keydown',e => {
       if(e.key !== 'Escape') return;
@@ -2052,7 +2052,7 @@
       if(tab.dataset.view === 'games') goFeature('games');
       if(tab.dataset.view === 'battle') goFeature('battle');
       if(tab.dataset.view === 'gifts') goFeature('gifts');
-      if(tab.dataset.view === 'videochat') (state.room ? els.stage : $('.camera-panel')).scrollIntoView({behavior:'smooth'});
+      if(tab.dataset.view === 'videochat') (state.room ? els.stage : els.previewWrap)?.scrollIntoView({behavior:'smooth'});
       if(tab.dataset.view === 'live') window.scrollTo({top:0,behavior:'smooth'});
     });
     // Seite weg (Reload, App-Wechsel, Bfcache): Kamera/Mikro sofort aus,

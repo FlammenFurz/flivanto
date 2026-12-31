@@ -616,3 +616,28 @@ body.rear-camera .video-tile.local .tile-bg{transform:scale(1.18)}
 .lobby-title{width:100%}
 .lobby-title input{width:100%;font-size:17px;padding:14px}
 .lobby-start{width:100%;min-height:60px;font-size:20px;font-weight:900;border-radius:16px}
+
+
+/* Snapshot 32 (KI2): Live einfach/stabil, nur Symbole.
+   - Filter: nur runde Symbole, keine Namen/Regler-Texte darunter
+     (Name bleibt in aria-label/title; Regler werden von
+     face-filters.js gar nicht mehr ins Live gehaengt).
+   - Werkzeug-Menue kompakter, Vorschau ohne Textblock,
+     Kamera-Drehen erst wenn die Kamera wirklich an ist
+     (vorher startete der Knopf versteckt die Kamera). */
+.face-filter-menu .ff-name{display:none}
+.face-filter-menu .ff-btn{flex-basis:44px;width:44px}
+.face-filter-menu .ff-row{padding:6px}
+.face-filter-menu .ff-status,.face-filter-menu .ff-sliders,
+.face-filter-menu .ff-manual{display:none!important}
+.tools-menu{gap:0;padding:4px}
+.tool-item{min-height:42px;padding:6px 10px;font-size:18px;gap:10px}
+.tool-item span{font-size:14px}
+.tools-sep{padding:6px 10px 2px;font-size:15px;letter-spacing:0;text-transform:none}
+.preview-wrap:not(.has-video) .preview-flip{display:none}
+.preview-empty{gap:6px;padding:16px}
+.preview-empty strong{font-size:44px;line-height:1}
+.preview-empty>span:not(.preview-chips){font-size:14px;font-weight:800;color:#d8d4f5}
+.lobby-simple{gap:10px}
+.stage-hint{padding:5px 9px;font-size:15px}
+.overlay-chat-list .empty{padding:4px 9px;font-size:15px}
