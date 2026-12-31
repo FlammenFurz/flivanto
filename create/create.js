@@ -28,7 +28,7 @@ function toast(m){const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeou
 function show(id){['hubView','cameraView','editView','draftsView'].forEach(v=>$('#'+v).hidden=v!==id);
  if(id!=='hubView'&&typeof stopYoutube==='function')stopYoutube();
  if(id!=='editView'){const ev=$('#editVideo');if(ev)ev.pause()}
- $$('.bottomNav button').forEach(b=>b.classList.toggle('active',b.dataset.nav==='yt'&&id==='hubView'))}
+ }
 function filterCss(){return (FILTERS.find(f=>f[0]===state.filter)||FILTERS[0])[2]}
 function applyFilter(){const css=filterCss();['#camVideo','#editVideo','#editImg'].forEach(s=>{const e=$(s);if(e)e.style.filter=css});
  $$('.filter').forEach(b=>b.classList.toggle('active',b.dataset.f===state.filter))}
@@ -441,13 +441,6 @@ $('#draftsBackBtn').onclick=()=>show('hubView');
 function openArea(name,path){stopYoutube();stopCamera(true);
  const ev='flivanto:open-'+name;document.dispatchEvent(new CustomEvent(ev));
  if(parent!==window)parent.postMessage(ev,'*');else location.href=path}
-$$('.bottomNav button').forEach(b=>b.onclick=()=>{const n=b.dataset.nav;
- if(n==='home')openArea('feed','../feed/index.html');
- else if(n==='live')openLive();
- else if(n==='yt'){stopCamera(true);show('hubView');
-  setTimeout(()=>$('#youtubeSection').scrollIntoView({behavior:'smooth'}),50)}
- else if(n==='chat')openArea('chat','../chat/index.html');
- else if(n==='profile')openArea('profile','../profile/index.html')});
 buildFilters();buildEffects();ytInit();
 window.FlivantoCreate={startCamera,stopCamera,show,FILTERS,EFFECTS,faceFilters:faceCtrl,
  youtube:{idFromLink:ytIdFromLink,load:ytLoad,play:ytPlay,stop:stopYoutube,saved:ytSaved}};

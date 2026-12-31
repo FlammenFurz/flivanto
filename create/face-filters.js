@@ -1046,7 +1046,7 @@
         pos = { cx: .5, cy: .36, size: .46, rot: 0 };
         save('flivantoFacePos', JSON.stringify(pos)); refreshPickers();
       };
-      wrap.append(row, statusEl, sliders, manualBtn, resetBtn);
+      wrap.append(row); statusEl.hidden=true; sliders.hidden=true; manualBtn.hidden=true; resetBtn.hidden=true;
       el.appendChild(wrap);
       var picker = { buttons: buttons, row: row, status: statusEl, sliders: sliders, inputs: inputs, manualBtn: manualBtn, resetBtn: resetBtn };
       pickers.push(picker); refreshPickers();
