@@ -1,3 +1,21 @@
+// Snapshot 61 (KI3, Aufgaben 1521-1530): Memory komplett neu
+// echt als 7. Spiel im Spiele-Raum ohne Stream (Server-Typ
+// "memory", Engine KI4): verdeckte Karten im Raster, zwei
+// aufdecken mit Flip-Animation, Paar bleibt offen + Punkte,
+// kein Paar dreht zurueck + Zugwechsel, Bot Tim/Lisa deckt
+// sichtbar selbst auf, 2D/3D-Ansicht von oben umschaltbar
+// wie beim Domino-Tisch (Auswahl gemerkt, Wechsel ohne
+// Neuaufbau), kein Flackern (Morph, Karten-Knoten bleiben).
+// Vertrag wie Mau-Mau/Domino: State-View cards/board
+// [{index,symbol/pair_id,face_up,matched,owner_seat}],
+// scores/pairs je Sitz, open_cards, legal_cards, phase,
+// pairs_total/pairs_remaining, last_move (oben oder im
+// Spiegel st.memory), Zug flip_card {index} (POST
+// /:id/action wie gehabt, exakte Server-Aktionen aus
+// state.actions werden bevorzugt). Verdeckte Motive werden
+// nie gerendert. Genau 7 Spiele, keine anderen. Bisherige 6
+// bleiben: Mensch (55), Vier gewinnt (56), Tic-Tac-Toe
+// (57), Kniffel (58), Mau-Mau (59), Domino (60).
 // Snapshot 60 (KI3, Aufgaben 1421-1430): Domino komplett neu
 // echt als 6. Spiel im Spiele-Raum ohne Stream (Server-Typ
 // "domino", Engine KI4): echte Steine mit Punkten (Doppel-6,
@@ -78,9 +96,10 @@
     ['board', 'Brettspiel'],
     ['dice', 'Würfelspiel'],
     ['cards', 'Kartenspiel'],
-    ['tiles', 'Legespiel']
+    ['tiles', 'Legespiel'],
+    ['memory', 'Gedächtnisspiel']
   ];
-  var CAT_LABEL = { board: 'Brettspiel', dice: 'Würfelspiel', cards: 'Kartenspiel', tiles: 'Legespiel' };
+  var CAT_LABEL = { board: 'Brettspiel', dice: 'Würfelspiel', cards: 'Kartenspiel', tiles: 'Legespiel', memory: 'Gedächtnisspiel' };
 
   var RULES = {
     'tic-tac-toe': 'Abwechselnd ein freies Feld auf dem 3 × 3-Brett antippen und dein Zeichen setzen: X beginnt, dann O. Wer zuerst 3 eigene Zeichen in einer Reihe hat – waagerecht, senkrecht oder schräg – gewinnt, die Gewinn-Linie leuchtet. Ist das Brett voll und keiner hat drei in einer Reihe, ist es unentschieden. Besetzte Felder gehen nicht mehr.',
@@ -88,6 +107,7 @@
     kniffel: 'Jeder ist reihum dran und hat bis zu 3 Würfe mit 5 Würfeln. Nach jedem Wurf kannst du Würfel antippen, um sie zu behalten – nur die anderen werden neu gewürfelt. Nach dem 3. Wurf (oder früher, wenn du willst) trägst du das Ergebnis in eine freie Kategorie deines Wertungsblocks ein: Einer bis Sechser (Summe dieser Augen, ab 63 Punkten oben gibt es 35 Bonus), Dreierpasch, Viererpasch, Full House (25), Kleine Straße (30), Große Straße (40), Kniffel – fünf gleiche (50) – oder Chance (alle Augen). Jede Kategorie geht nur einmal. Wer am Ende die meisten Punkte hat, gewinnt.',
     'mau-mau': 'Jeder bekommt 5 Karten. Karten ablegen, bis deine Hand leer ist: Lege eine Karte in der Farbe oder mit dem Wert der obersten Ablagekarte – leuchtende Karten in deiner Hand passen gerade, antippen oder hochziehen zum Legen. Passt keine, tippe den Ziehstapel an und ziehe eine Karte. Sonderkarten: 7 heißt, der oder die Nächste zieht 2 Karten (mit eigener 7 kann die Strafe wachsen), 8 heißt, der oder die Nächste setzt aus, Ass heißt, du darfst nochmal legen, und mit einem Buben (aber nicht auf einen Buben) wünschst du dir eine Farbe (Kreuz, Pik, Herz oder Karo), die als Nächstes bedient werden muss – auf einen Buben geht nur die Wunschfarbe. Nach dem Ziehen darfst du nur die gezogene Karte legen oder passen. Hast du nur noch eine Karte, heißt es „Mau!“ – wer zuerst keine Karte mehr hat, gewinnt.',
     domino: 'Jeder bekommt Domino-Steine auf die Hand (zu zweit je 7, zu dritt/viert je 5; nur du siehst deine), der Rest liegt verdeckt als Ziehstapel auf dem Tisch. Wer den höchsten Pasch hat, beginnt und legt ihn als ersten Stein. Reihum legst du einen Stein an die Kette in der Mitte: Die Punkte an deinem Stein müssen zu einem der beiden offenen Enden links oder rechts passen – leuchtende Steine in deiner Hand passen gerade, Stein antippen und dann das leuchtende Ende links oder rechts antippen. Ein Pasch (beide Hälften gleich, z. B. 6–6) liegt quer in der Kette. Passt kein Stein, ziehst du einen Stein nach dem anderen vom verdeckten Stapel, bis einer passt oder der Stapel leer ist – dann heißt es passen. Wer zuerst alle Steine los ist, gewinnt; geht nichts mehr, gewinnt, wer die wenigsten Punkte auf der Hand hat.',
+    memory: '24 Karten (12 Paare) liegen verdeckt im Raster auf dem Tisch. Wer dran ist, deckt zwei Karten auf: Tippe eine verdeckte Karte an, sie dreht sich um, dann eine zweite. Zeigen beide dasselbe Motiv, ist es ein Paar – die Karten bleiben offen liegen, du bekommst 10 Punkte und darfst gleich nochmal zwei Karten aufdecken. Passen sie nicht zusammen, drehen sie sich wieder um und der oder die Nächste ist dran – merk dir, wo welche Motive lagen! Sind alle Paare gefunden, gewinnt, wer die meisten Paare hat.',
     ludo: 'Würfeln und Figuren ziehen: Mit einer 6 kommt eine Figur aus dem Haus aufs farbige Einstiegsfeld, dann geht es im Kreis über die 40 Felder des Kreuzbretts. Wer auf ein Feld mit einer fremden Figur zieht, schlägt sie zurück in ihr Haus (auch auf den farbigen Einstiegsfeldern kann man geschlagen werden). Nach einer vollen Runde biegt die Figur in ihre farbige Zielreihe zur Mitte ab. Wer zuerst alle 4 Figuren im Ziel hat, gewinnt. Nur bei einer 6 darf man nochmal würfeln.'
   };
 
@@ -97,6 +117,7 @@
     kniffel: '5 Würfel in der Farbe des Spielers, der gerade dran ist (Rot, Blau, Grün oder Gelb – auch beim Bot). Würfel antippen = behalten, nochmal antippen = wieder mitwürfeln. Der Wertungsblock zeigt alle Spieler nebeneinander, mögliche Punkte stehen an den freien Kategorien. Würfel-Ergebnisse und Punkte kommen immer vom Server – Bot Tim/Bot Lisa würfelt sichtbar selbst und ist klar als Bot erkennbar.',
     'mau-mau': 'Echter Karten-Tisch: deine Hand als Fächer (nur du siehst deine Karten), Gegner nur als Kartenrücken mit Anzahl, Zieh- und Ablagestapel in der Mitte. Spielbare Karten leuchten und stehen höher. Karten und Züge kommen immer vom Server – Bot Tim/Bot Lisa legt sichtbar selbst und ist klar als Bot erkennbar.',
     domino: 'Echter Domino-Tisch: Steine mit Punkten, deine Hand unten (nur du siehst sie), Gegner nur als Stein-Rücken mit Anzahl, die Kette liegt auf dem Tisch und die beiden offenen Enden leuchten, wenn dein gewählter Stein dort passt. Oben umschaltbar: 3D von oben oder 2D von oben, deine Auswahl wird gemerkt. Steine und Züge kommen immer vom Server – Bot Tim/Bot Lisa legt sichtbar selbst und ist klar als Bot erkennbar.',
+    memory: 'Echter Memory-Tisch: verdeckte Karten im Raster, antippen dreht sie mit Flip-Animation um. Gefundene Paare bleiben offen und geben Punkte, falsche Paare drehen sich zurück und der Zug wechselt. Oben umschaltbar: 3D von oben oder 2D von oben, deine Auswahl wird gemerkt. Karten und Züge kommen immer vom Server – Bot Tim/Bot Lisa deckt sichtbar selbst auf und ist klar als Bot erkennbar.',
     ludo: 'Echtes Kreuzbrett wie auf dem Tisch: 4 Häuser in den Ecken, 40 Felder Laufstrecke, 4 Zielreihen zur Mitte. Jeder würfelt selbst, wenn er dran ist – Bot Tim/Bot Lisa würfelt sichtbar selbst. Würfel-Ergebnis und Züge kommen immer vom Server.'
   };
 
@@ -107,6 +128,7 @@
     kniffel: 'kniffel yahtzee wuerfelspiel wuerfel fuenf pasch full house strasse chance wertungsblock',
     'mau-mau': 'mau mau maumau kartenspiel karten kreuz pik herz karo bube dame koenig ass wunschfarbe sieben acht',
     domino: 'domino steine legen kette punkte pasch doppel sechs legespiel anlegen links rechts ziehen passen',
+    memory: 'memory gedächtnisspiel gedaechtnis karten paare paar finden merken aufdecken umdrehen motiv motive raster',
     ludo: 'ludo mensch aergere dich nicht brettspiel wuerfel figuren haus ziel'
   };
 
@@ -1523,19 +1545,403 @@
       'Stein antippen, dann Ende antippen. Passt nichts: ziehen oder passen.</p>';
   }
 
+  // ---- Memory (Snapshot 61): echtes Paare-Spiel, 2-4 Spieler ----
+  // Engine macht KI4. Vertrag: Karten im Raster, jede Karte
+  // {index, symbol bzw. pair_id, face_up, matched, owner_seat}.
+  // State-View (oben oder im Spiegel st.memory): cards/board,
+  // cols/rows, scores bzw. pairs je Sitz, open_cards (offene,
+  // noch nicht entschiedene Karten), legal_cards, phase
+  // (flip/resolve), pairs_total/pairs_remaining, last_move.
+  // Zug: flip_card {index}. WICHTIG: Das Motiv einer verdeckten
+  // Karte wird nie gerendert (auch nicht versteckt im DOM) -
+  // die Normalisierung verwirft Symbole geschlossener Karten,
+  // selbst wenn der Server sie mitschicken sollte.
+  var MEMORY_MOTIFS = [
+    ['hund', '🐶', 'Hund'], ['katze', '🐱', 'Katze'],
+    ['fuchs', '🦊', 'Fuchs'], ['panda', '🐼', 'Panda'],
+    ['loewe', '🦁', 'Löwe'], ['frosch', '🐸', 'Frosch'],
+    ['schmetterling', '🦋', 'Schmetterling'], ['blume', '🌸', 'Blume'],
+    ['sonne', '☀️', 'Sonne'], ['mond', '🌙', 'Mond'],
+    ['stern', '⭐', 'Stern'], ['herz', '❤️', 'Herz'],
+    ['apfel', '🍎', 'Apfel'], ['banane', '🍌', 'Banane'],
+    ['traube', '🍇', 'Traube'], ['auto', '🚗', 'Auto'],
+    ['flugzeug', '✈️', 'Flugzeug'], ['schiff', '🚢', 'Schiff'],
+    ['ball', '⚽', 'Ball'], ['gitarre', '🎸', 'Gitarre'],
+    ['rakete', '🚀', 'Rakete'], ['regenbogen', '🌈', 'Regenbogen'],
+    ['pilz', '🍄', 'Pilz'], ['eule', '🦉', 'Eule'],
+    ['pinguin', '🐧', 'Pinguin'], ['delfin', '🐬', 'Delfin'],
+    ['erdbeere', '🍓', 'Erdbeere'], ['schluessel', '🔑', 'Schlüssel'],
+    ['krone', '👑', 'Krone'], ['diamant', '💎', 'Diamant'],
+    ['kirsche', '🍒', 'Kirsche'], ['pfirsich', '🍑', 'Pfirsich'],
+    ['ananas', '🍍', 'Ananas'], ['kiwi', '🥝', 'Kiwi'],
+    ['melone', '🍉', 'Melone'], ['zitrone', '🍋', 'Zitrone'],
+    ['birne', '🍐', 'Birne'], ['heidelbeere', '🫐', 'Heidelbeere']
+  ];
+  var MEMORY_MOTIF_ALIASES = {
+    dog: 'hund', cat: 'katze', fox: 'fuchs', lion: 'loewe',
+    frog: 'frosch', butterfly: 'schmetterling', flower: 'blume',
+    sun: 'sonne', moon: 'mond', star: 'stern', heart: 'herz',
+    apple: 'apfel', banana: 'banane', grape: 'traube', grapes: 'traube',
+    car: 'auto', plane: 'flugzeug', ship: 'schiff', boat: 'schiff',
+    guitar: 'gitarre', rocket: 'rakete', rainbow: 'regenbogen',
+    mushroom: 'pilz', owl: 'eule', penguin: 'pinguin',
+    dolphin: 'delfin', strawberry: 'erdbeere', key: 'schluessel',
+    crown: 'krone', diamond: 'diamant', loewe: 'loewe',
+    'löwe': 'loewe', schluessel: 'schluessel', 'schlüssel': 'schluessel'
+  };
+  var MEMORY_COLORS = ['#ff2e55', '#2255ff', '#1fae4e', '#f5b800',
+    '#9d4edd', '#00b4d8', '#fb8500', '#ef476f'];
+  // Roh-Symbol (ID, Zahl oder Emoji) -> {key, icon, label, color}
+  function memoryMotif(raw) {
+    if (raw == null || raw === '') return null;
+    if (typeof raw === 'object') {
+      return memoryMotif(raw.symbol != null ? raw.symbol
+        : raw.icon != null ? raw.icon
+        : raw.emoji != null ? raw.emoji
+        : raw.pair_id != null ? raw.pair_id
+        : raw.pair != null ? raw.pair
+        : raw.motif != null ? raw.motif : raw.value);
+    }
+    var s = String(raw).trim();
+    var num = /^(?:pair[-_ ]?)?(\d+)$/i.exec(s);
+    if (num) {
+      var m = MEMORY_MOTIFS[Number(num[1]) % MEMORY_MOTIFS.length];
+      return { key: m[0], icon: m[1], label: m[2],
+        color: MEMORY_COLORS[Number(num[1]) % MEMORY_COLORS.length] };
+    }
+    var id = s.toLowerCase().replace(/[\s-]+/g, '_');
+    id = MEMORY_MOTIF_ALIASES[id] || id;
+    for (var i = 0; i < MEMORY_MOTIFS.length; i++)
+      if (MEMORY_MOTIFS[i][0] === id)
+        return { key: id, icon: MEMORY_MOTIFS[i][1],
+          label: MEMORY_MOTIFS[i][2],
+          color: MEMORY_COLORS[i % MEMORY_COLORS.length] };
+    for (var k = 0; k < MEMORY_MOTIFS.length; k++)
+      if (MEMORY_MOTIFS[k][1] === s)
+        return { key: MEMORY_MOTIFS[k][0], icon: s,
+          label: MEMORY_MOTIFS[k][2],
+          color: MEMORY_COLORS[k % MEMORY_COLORS.length] };
+    // Emoji direkt vom Server oder unbekannte ID: ehrlich zeigen,
+    // was da ist (kurz), Farbe stabil aus dem Text ableiten.
+    var hash = 0;
+    for (var j = 0; j < s.length; j++) hash = (hash * 31 + s.charCodeAt(j)) >>> 0;
+    var isText = /^[a-zA-ZäöüÄÖÜß0-9 _-]+$/.test(s);
+    return { key: s, icon: isText ? '🃏' : s.slice(0, 4),
+      label: isText ? s : 'Motiv',
+      color: MEMORY_COLORS[hash % MEMORY_COLORS.length] };
+  }
+  function memoryCardBack(cls) {
+    return '<span class="mem-face mem-back' + (cls ? ' ' + cls : '') +
+      '" aria-hidden="true"><span class="mem-back-mark">🧠</span></span>';
+  }
+  // Eine Karte mit Flip-Aufbau: Ruecken + Vorderseite im selben
+  // Knoten, Klasse "open" dreht per CSS (Transition). Das Motiv
+  // steht nur im HTML, wenn die Karte offen ist (oder gerade
+  // sichtbar zurueckdreht, s. renderMemoryState).
+  function memoryCardHtml(card, opts) {
+    opts = opts || {};
+    var open = !!(card.faceUp || card.matched);
+    var motif = open || opts.showMotif ? card.motif : null;
+    return '<span class="mem-inner' + (open ? ' open' : '') +
+      '" aria-hidden="true">' + memoryCardBack() +
+      '<span class="mem-face mem-front"' +
+      (motif ? ' style="--mem-c:' + motif.color + '"' : '') + '>' +
+      (motif ? '<span class="mem-icon">' + esc(motif.icon) + '</span>' +
+        '<span class="mem-label">' + esc(motif.label) + '</span>' : '') +
+      '</span></span>';
+  }
+  function memoryBool(v) { return v === true || v === 1 || v === 'true'; }
+  // Engine-View -> einheitliche Anzeige-Form. Fehlende Felder
+  // bleiben ehrlich leer/unbekannt (null), nichts wird erfunden.
+  function normalizeMemory(st, players) {
+    st = st || {};
+    var nest = st.memory || {};
+    function pick() {
+      for (var i = 0; i < arguments.length; i++)
+        if (arguments[i] != null) return arguments[i];
+      return null;
+    }
+    function intOrNull(v) {
+      var n = Number(v);
+      return v != null && Number.isInteger(n) && n >= 0 ? n : null;
+    }
+    var rawCards = pick(st.cards, st.board, st.grid, st.deck, st.tiles,
+      nest.cards, nest.board, nest.grid, nest.deck, nest.tiles);
+    // Brett darf auch Reihen von Karten sein.
+    if (Array.isArray(rawCards) && rawCards.length &&
+        rawCards.every(function (r) { return Array.isArray(r); }))
+      rawCards = rawCards.reduce(function (a, r) { return a.concat(r); }, []);
+    var openRaw = pick(st.open_cards, st.openCards, st.flipped,
+      st.face_up_cards, nest.open_cards, nest.openCards, nest.flipped,
+      nest.face_up_cards);
+    var openSet = {};
+    if (Array.isArray(openRaw)) openRaw.forEach(function (v) {
+      var idx = v && typeof v === 'object'
+        ? intOrNull(pick(v.index, v.card_index, v.cell, v.id))
+        : intOrNull(v);
+      if (idx != null) openSet[idx] = true;
+    });
+    var matchedRaw = pick(st.matched_cards, st.matchedCards,
+      nest.matched_cards, nest.matchedCards);
+    var matchedSet = {};
+    if (Array.isArray(matchedRaw)) matchedRaw.forEach(function (v) {
+      var idx = v && typeof v === 'object'
+        ? intOrNull(pick(v.index, v.card_index, v.cell, v.id))
+        : intOrNull(v);
+      if (idx != null) matchedSet[idx] = true;
+    });
+    var cards = null;
+    if (Array.isArray(rawCards)) {
+      cards = rawCards.map(function (raw, i) {
+        var c = raw && typeof raw === 'object' ? raw : {};
+        var index = intOrNull(pick(c.index, c.card_index, c.cell,
+          c.position, i));
+        if (index == null) index = i;
+        var matched = memoryBool(pick(c.matched, c.found, c.taken,
+          c.is_matched)) || !!matchedSet[index];
+        var faceUp = matched || memoryBool(pick(c.face_up, c.faceUp,
+          c.open, c.flipped, c.revealed, c.is_open)) || !!openSet[index];
+        var rawSymbol = typeof raw === 'string' || typeof raw === 'number'
+          ? raw
+          : pick(c.symbol, c.icon, c.emoji, c.motif, c.pair_id,
+              c.pairId, c.pair, c.value, c.kind);
+        return {
+          index: index,
+          // Verdecktes Motiv verwerfen: nie anzeigen, nie im DOM.
+          motif: faceUp ? memoryMotif(rawSymbol) : null,
+          faceUp: faceUp, matched: matched,
+          ownerSeat: pick(c.owner_seat, c.ownerSeat, c.matched_by,
+            c.found_by, c.owner, null)
+        };
+      });
+      cards.sort(function (a, b) { return a.index - b.index; });
+    }
+    var cols = intOrNull(pick(st.cols, st.columns, st.width,
+      nest.cols, nest.columns, nest.width));
+    var rows = intOrNull(pick(st.rows, st.height, nest.rows, nest.height));
+    if (!cols && cards && cards.length) {
+      cols = cards.length <= 12 ? 4 : cards.length <= 16 ? 4
+        : cards.length <= 20 ? 5 : 6;
+    }
+    if (!rows && cards && cols) rows = Math.ceil(cards.length / cols);
+    // Punkte/Paare je Sitz: scores-Objekt/Liste oder am Spieler.
+    // Engine: pairs/pair_counts = Paaranzahl, scores = Paare x 10.
+    var scoresRaw = pick(st.pairs, st.pair_counts, nest.pairs,
+      nest.pair_counts, st.scores, st.points, nest.scores, nest.points);
+    var pointsRaw = pick(st.scores, st.points, nest.scores, nest.points);
+    var scores = {}, points = {};
+    (players || []).forEach(function (pl, pi) {
+      var v = null;
+      if (Array.isArray(scoresRaw)) v = scoresRaw[pi];
+      else if (scoresRaw && typeof scoresRaw === 'object')
+        v = scoresRaw[pl.seat] != null ? scoresRaw[pl.seat]
+          : scoresRaw[String(pi)];
+      if (v && typeof v === 'object')
+        v = pick(v.pairs, v.score, v.points, v.count);
+      if (v == null && pl)
+        v = pick(pl.pairs, pl.pair_count, pl.pairs_found, pl.score,
+          pl.points);
+      scores[pl.seat] = intOrNull(v);
+      var pv = null;
+      if (Array.isArray(pointsRaw)) pv = pointsRaw[pi];
+      else if (pointsRaw && typeof pointsRaw === 'object')
+        pv = pointsRaw[pl.seat] != null ? pointsRaw[pl.seat]
+          : pointsRaw[String(pi)];
+      points[pl.seat] = intOrNull(pv);
+    });
+    var legalRaw = pick(st.legal_cards, st.legalCards, st.legal_indices,
+      st.legal_moves, st.legalMoves, st.legal,
+      nest.legal_cards, nest.legalCards, nest.legal_indices,
+      nest.legal_moves, nest.legalMoves, nest.legal);
+    var legal = null;
+    if (Array.isArray(legalRaw)) {
+      legal = [];
+      legalRaw.forEach(function (v) {
+        var idx = v && typeof v === 'object'
+          ? intOrNull(pick(v.index, v.card_index, v.cell, v.card, v.id))
+          : intOrNull(v);
+        if (idx != null && legal.indexOf(idx) < 0) legal.push(idx);
+      });
+    }
+    var phase = String(pick(st.phase, nest.phase, '') || '').toLowerCase();
+    var resolving = memoryBool(pick(st.resolving, nest.resolving)) ||
+      phase === 'resolve' || phase === 'resolving' || phase === 'wait';
+    var matchedCount = cards
+      ? cards.filter(function (c) { return c.matched; }).length : null;
+    var pairsTotal = intOrNull(pick(st.pairs_total, st.total_pairs,
+      st.pair_count, nest.pairs_total, nest.total_pairs, nest.pair_count));
+    if (pairsTotal == null && cards && cards.length && cards.length % 2 === 0)
+      pairsTotal = cards.length / 2;
+    var pairsFound = intOrNull(pick(st.pairs_found, st.found_pairs,
+      nest.pairs_found, nest.found_pairs));
+    if (pairsFound == null && matchedCount != null)
+      pairsFound = matchedCount / 2;
+    var pairsLeft = intOrNull(pick(st.pairs_remaining, st.remaining_pairs,
+      st.pairs_left, nest.pairs_remaining, nest.remaining_pairs,
+      nest.pairs_left));
+    if (pairsLeft == null && pairsTotal != null && pairsFound != null)
+      pairsLeft = Math.max(0, pairsTotal - pairsFound);
+    var revealRaw = pick(st.last_reveal, st.lastReveal,
+      nest.last_reveal, nest.lastReveal, null);
+    var lastReveal = null;
+    if (revealRaw && typeof revealRaw === 'object' &&
+        Array.isArray(revealRaw.cards)) {
+      lastReveal = {
+        seat: pick(revealRaw.seat, revealRaw.player_seat, null),
+        matched: revealRaw.matched === true,
+        cards: revealRaw.cards.map(function (c) {
+          return { index: intOrNull(c && pick(c.index, c.card_index,
+              c.cell, c.id)),
+            motif: memoryMotif(c && pick(c.symbol, c.motif, c.pair_id)) };
+        }).filter(function (c) { return c.index != null && c.motif; })
+      };
+      if (lastReveal.cards.length !== 2) lastReveal = null;
+    }
+    var canFlipRaw = pick(st.can_flip, st.canFlip, nest.can_flip,
+      nest.canFlip);
+    return {
+      cards: cards, cols: cols, rows: rows, scores: scores,
+      points: points,
+      pointsPerPair: intOrNull(pick(st.points_per_pair,
+        nest.points_per_pair)),
+      canFlip: typeof canFlipRaw === 'boolean' ? canFlipRaw : null,
+      moveCount: intOrNull(pick(st.move_count, nest.move_count)),
+      lastReveal: lastReveal,
+      legal: legal, phase: phase, resolving: resolving,
+      pairsTotal: pairsTotal, pairsFound: pairsFound,
+      pairsLeft: pairsLeft,
+      draw: pick(st.draw, nest.draw) === true,
+      tiedSeats: pick(st.tied_seats, nest.tied_seats, null),
+      lastMove: pick(st.last_move, st.lastMove, nest.last_move,
+        nest.lastMove, null)
+    };
+  }
+  // Aufdeckbare Karten: Server-Liste gewinnt immer. Nur wenn sie
+  // ganz fehlt, aus dem echten Brett ableiten (verdeckt, nicht
+  // gefunden, hoechstens 2 offen; Anzeige, Server entscheidet).
+  function memoryLegalCards(mem) {
+    if (mem.legal) return mem.legal;
+    if (!mem.cards || mem.resolving) return [];
+    var open = mem.cards.filter(function (c) {
+      return c.faceUp && !c.matched;
+    }).length;
+    if (open >= 2) return [];
+    return mem.cards.filter(function (c) {
+      return !c.faceUp && !c.matched;
+    }).map(function (c) { return c.index; });
+  }
+  var MEMORY_ACTION_IDS = ['flip_card', 'flip', 'reveal_card', 'reveal',
+    'turn_card', 'open_card', 'pick_card', 'select_card', 'memory_flip',
+    'aufdecken'];
+  // Zug-Aktion bauen: exakte Server-Aktion aus state.actions
+  // bevorzugen (Body uebernehmen, fehlende Felder ergaenzen),
+  // sonst die Vertrags-Aktion flip_card {index}.
+  function memoryActionFor(actions, index) {
+    var list = (Array.isArray(actions) ? actions : []).filter(function (a) {
+      return a && MEMORY_ACTION_IDS.indexOf(String(a.id).toLowerCase()) >= 0;
+    });
+    function bodyIndex(a) {
+      if (!a.body) return null;
+      var v = a.body.index != null ? a.body.index
+        : a.body.card_index != null ? a.body.card_index
+        : a.body.cell != null ? a.body.cell
+        : a.body.card != null ? a.body.card : a.body.id;
+      var n = Number(v);
+      return v != null && Number.isInteger(n) ? n : null;
+    }
+    var exact = list.find(function (a) { return bodyIndex(a) === index; });
+    var generic = list.find(function (a) { return bodyIndex(a) == null; });
+    var found = exact || generic || null;
+    var body = Object.assign({}, found && found.body ? found.body : {});
+    if (body.index == null && body.card_index == null && body.cell == null) {
+      body.index = index; body.card_index = index;
+    }
+    return { id: found ? found.id : 'flip_card', body: body };
+  }
+  function memoryIsOwnAction(a) {
+    return !!(a && a.id &&
+      MEMORY_ACTION_IDS.indexOf(String(a.id).toLowerCase()) >= 0);
+  }
+  // Letzten echten Zug erklaeren (aufgedeckt/Paar/kein Paar).
+  function memoryLastMoveText(room, mem, finished) {
+    var lm = mem.lastMove;
+    if (!lm || typeof lm !== 'object') return '';
+    var seat = lm.seat != null ? lm.seat
+      : lm.player_seat != null ? lm.player_seat : lm.by;
+    var who = seat != null ? seatLabel(room, seat) : 'Jemand';
+    var type = String(lm.action || lm.type || lm.move || '').toLowerCase();
+    var reveal = mem.lastReveal;
+    var motif = memoryMotif(lm.symbol != null ? lm.symbol
+      : lm.motif != null ? lm.motif
+      : lm.pair_id != null ? lm.pair_id : lm.pair) ||
+      (reveal && reveal.cards[0] ? reveal.cards[0].motif : null);
+    var motifTxt = motif ? motif.icon + ' ' + motif.label : 'ein Motiv';
+    var isMatch = lm.match === true || lm.matched === true ||
+      lm.is_pair === true || type === 'pair' || type === 'match';
+    var isMiss = lm.match === false || lm.matched === false ||
+      type === 'miss' || type === 'no_pair' || type === 'mismatch';
+    if (isMatch) {
+      var again = !finished && room.state &&
+        room.state.turn_seat != null && seat != null &&
+        String(room.state.turn_seat) === String(seat);
+      return '🧠 ' + who + ' hat ein Paar gefunden: ' + motifTxt +
+        ' ×2 – +' + (mem.pointsPerPair || 10) +
+        ' Punkte! Karten bleiben offen' +
+        (again ? ', ' + who + ' darf nochmal.' : '.');
+    }
+    if (isMiss) {
+      var m2 = memoryMotif(lm.symbol2 != null ? lm.symbol2
+        : lm.second_symbol != null ? lm.second_symbol : lm.other) ||
+        (reveal && reveal.cards[1] ? reveal.cards[1].motif : null);
+      return '🧠 ' + who + ': ' + motifTxt +
+        (m2 ? ' und ' + m2.icon + ' ' + m2.label : '') +
+        ' – kein Paar, Karten drehen sich zurück.';
+    }
+    if (type && MEMORY_ACTION_IDS.indexOf(type) < 0 &&
+        type !== 'flip_card') return '';
+    return '🧠 ' + who + ' hat ' + motifTxt + ' aufgedeckt.';
+  }
+  // Vorschau: Raster mit offenen Paaren + Ruecken (reine Anzeige).
+  function memoryPreview() {
+    var demo = [
+      { index: 0, motif: memoryMotif('kirsche'), faceUp: true, matched: true },
+      { index: 1, motif: null, faceUp: false, matched: false },
+      { index: 2, motif: memoryMotif('ananas'), faceUp: true, matched: false },
+      { index: 3, motif: null, faceUp: false, matched: false },
+      { index: 4, motif: null, faceUp: false, matched: false },
+      { index: 5, motif: memoryMotif('kirsche'), faceUp: true, matched: true },
+      { index: 6, motif: null, faceUp: false, matched: false },
+      { index: 7, motif: null, faceUp: false, matched: false },
+      { index: 8, motif: null, faceUp: false, matched: false },
+      { index: 9, motif: null, faceUp: false, matched: false },
+      { index: 10, motif: memoryMotif('melone'), faceUp: true, matched: false },
+      { index: 11, motif: null, faceUp: false, matched: false }
+    ];
+    var html = '<div class="pv-memory" aria-hidden="true">' +
+      demo.map(function (c) {
+        return '<span class="pv-mem-card' + (c.matched ? ' matched' : '') +
+          '">' + memoryCardHtml(c) + '</span>';
+      }).join('') + '</div>';
+    return html + '<p class="pv-cap">Verdeckte Karten im Raster: zwei ' +
+      'aufdecken – gleiches Motiv = Paar + Punkt, Karten bleiben offen. ' +
+      'Kein Paar: zurückdrehen, nächster ist dran. Merk dir die Motive!</p>';
+  }
+
   var PREVIEWS = { ludo: ludoPreview, 'vier-gewinnt': c4Preview,
     'tic-tac-toe': tttPreview, kniffel: kniffelPreview,
-    'mau-mau': mauPreview, domino: dominoPreview };
+    'mau-mau': mauPreview, domino: dominoPreview,
+    memory: memoryPreview };
 
-  // Snapshot 60: Genau sechs Spiele - Mensch ärgere dich nicht
+  // Snapshot 61: Genau sieben Spiele - Mensch ärgere dich nicht
   // (Snapshot 55), Vier gewinnt (56), Tic-Tac-Toe (57), Kniffel
-  // (58), Mau-Mau (59) und Domino (komplett neu, 2-4 Spieler,
-  // Legespiel). Alle anderen Spiele bleiben gelöscht, bis sie
-  // einzeln fertig neu gebaut wieder reinkommen. Alle sechs stehen
+  // (58), Mau-Mau (59), Domino (60) und Memory (komplett neu,
+  // 2-4 Spieler, Gedächtnisspiel). Alle anderen Spiele bleiben
+  // gelöscht, bis sie einzeln fertig neu gebaut wieder
+  // reinkommen. Alle sieben stehen
   // fest hier im Spiele-Raum
   // (games/), damit sie unabhaengig davon da sind, ob die
   // Live-Quelle sie schon listet; ein Live-Eintrag darf nur das
-  // Symbol liefern, nie ein siebtes Spiel einschleusen.
+  // Symbol liefern, nie ein achtes Spiel einschleusen.
   // Live-kompatibel: dieselben Spiel-IDs und Felder
   // (type/title/icon/min/max/category) wie die Live-Liste.
   var liveGames = Array.isArray(window.FLIVANTO_LIVE_GAMES)
@@ -1556,9 +1962,11 @@
     { type: 'mau-mau', title: 'Mau-Mau',
       icon: '🃏', min: 2, max: 4, category: 'cards' },
     { type: 'domino', title: 'Domino',
-      icon: '🁢', min: 2, max: 4, category: 'tiles' }
+      icon: '🁢', min: 2, max: 4, category: 'tiles' },
+    { type: 'memory', title: 'Memory',
+      icon: '🧠', min: 2, max: 4, category: 'memory' }
   ];
-  // Nur diese sechs Spiele sind im Spiele-Raum erlaubt – alles
+  // Nur diese sieben Spiele sind im Spiele-Raum erlaubt – alles
   // andere (alter Raum, fremde Liste) ist ehrlich "entfernt".
   // "yahtzee" wird als Server-Alias auf Kniffel abgebildet.
   function canonicalGameType(type) {
@@ -1573,10 +1981,11 @@
       : type === 'tic-tac-toe' ? 'Zeichen (X/O)'
       : type === 'kniffel' ? 'Wertungsblock'
       : type === 'mau-mau' ? 'Karten'
-      : type === 'domino' ? 'Steine' : 'Figuren';
+      : type === 'domino' ? 'Steine'
+      : type === 'memory' ? 'Paare' : 'Figuren';
   }
   function validateCatalog(list) {
-    return Array.isArray(list) && list.length === 6 &&
+    return Array.isArray(list) && list.length === 7 &&
       list[0].type === 'ludo' && !!list[0].title && !!RULES.ludo &&
       list[0].min === 2 && list[0].max === 4 &&
       list[1].type === 'vier-gewinnt' && !!list[1].title &&
@@ -1591,8 +2000,11 @@
       list[5].type === 'domino' && !!list[5].title &&
       !!RULES.domino && list[5].min === 2 && list[5].max === 4 &&
       list[5].category === 'tiles' && list[5].icon === '🁢' &&
-      Object.keys(RULES).length === 6 &&
-      Object.keys(PREVIEWS).length === 6;
+      list[6].type === 'memory' && !!list[6].title &&
+      !!RULES.memory && list[6].min === 2 && list[6].max === 4 &&
+      list[6].category === 'memory' && list[6].icon === '🧠' &&
+      Object.keys(RULES).length === 7 &&
+      Object.keys(PREVIEWS).length === 7;
   }
   var catalogOk = validateCatalog(games);
   var cat = 'all';
@@ -1615,7 +2027,7 @@
   // angefasst. Gleiches HTML = gar kein DOM-Zugriff. Laufende
   // Animationen (rollender Wuerfel, huepfende Figur) bleiben.
   var morphCache = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
-  var MORPH_KEEP_CLASS = ['rolling', 'hopping', 'dragging', 'captured', 'entering', 'hop', 'cheer', 'tumble', 'just-played', 'just-drawn', 'mau-pulse', 'mau-shout', 'just-placed', 'domino-pulse', 'domino-shout'];
+  var MORPH_KEEP_CLASS = ['rolling', 'hopping', 'dragging', 'captured', 'entering', 'hop', 'cheer', 'tumble', 'just-played', 'just-drawn', 'mau-pulse', 'mau-shout', 'just-placed', 'domino-pulse', 'domino-shout', 'just-matched', 'mem-pulse', 'mem-shout'];
   function morphKey(node) {
     if (!node || node.nodeType !== 1) return null;
     var d = node.dataset || {};
@@ -1632,6 +2044,8 @@
     if (d.dominoChain != null) return 'domchain:' + d.dominoChain;
     if (d.dominoSeat != null) return 'domseat:' + d.dominoSeat;
     if (d.dominoEnd != null) return 'domend:' + d.dominoEnd;
+    if (d.memoryCard != null) return 'mem:' + d.memoryCard;
+    if (d.memorySeat != null) return 'memseat:' + d.memorySeat;
     if (d.diceSeat != null) return 'dice:' + d.diceSeat;
     if (d.takeoverSeat != null && d.takeoverSeat !== '') return 'to:' + d.takeoverSeat;
     if (d.joinRoom != null) return 'jr:' + d.joinRoom + ':' + (d.joinMode || '');
@@ -1812,7 +2226,7 @@
   window.FLIVANTO_GAMES_ROOM.parseGameHash = parseGameHash;
   window.FLIVANTO_GAMES_ROOM.aliases = ALIASES;
   window.FLIVANTO_GAMES_ROOM.previewTypes = Object.keys(PREVIEWS);
-  // Test-Haken: genau 6 Spiele, Regeln und Katalog-Zustand.
+  // Test-Haken: genau 7 Spiele, Regeln und Katalog-Zustand.
   window.FLIVANTO_GAMES_ROOM.catalogOk = catalogOk;
   window.FLIVANTO_GAMES_ROOM.gameTypes = games.map(function (g) { return g.type; });
   window.FLIVANTO_GAMES_ROOM.ruleTypes = Object.keys(RULES);
@@ -1837,7 +2251,7 @@
     render();
     $('gameSearch').focus();
   };
-  // Kategorie-Chips mit echten Anzahlen (Alle 6, Brettspiel 3, Würfelspiel 1, Kartenspiel 1, Legespiel 1).
+  // Kategorie-Chips mit echten Anzahlen (Alle 7, Brettspiel 3, Würfelspiel 1, Kartenspiel 1, Legespiel 1, Gedächtnisspiel 1).
   var chips = $('catChips');
   chips.innerHTML = CATS.map(function (c) {
     var n = c[0] === 'all' ? games.length
@@ -1906,7 +2320,7 @@
       '<button type="button" class="back" id="detailClose">✕ Schließen</button>' +
       '<p class="detail-ico" aria-hidden="true">' + esc(g.icon) + '</p>' +
       '<h2>' + esc(g.title) + '</h2>' +
-      '<p class="meta">' + g.min + '–' + g.max + ' Spieler · ' + esc(CAT_LABEL[g.category] || g.category) + ' · eines von 6 Spielen im Spiele-Raum · im Live oder im Raum ohne Live</p>' +
+      '<p class="meta">' + g.min + '–' + g.max + ' Spieler · ' + esc(CAT_LABEL[g.category] || g.category) + ' · eines von 7 Spielen im Spiele-Raum · im Live oder im Raum ohne Live</p>' +
       '<p class="rule"><strong>So geht’s:</strong> ' + esc(RULES[g.type] || 'Regel wird im Live erklärt.') + '</p>' +
       (preview ? '<div class="preview">' + preview + '</div>' : '') +
       (NOTES[g.type] ? '<p class="note">ℹ️ ' + esc(NOTES[g.type]) + '</p>' : '') +
@@ -2025,7 +2439,7 @@
     currentList = catalogOk ? filterGames(games, { q: q, cat: cat }) : [];
     var list = currentList;
     setText($('gameCount'), catalogOk
-      ? list.length + ' von 6 Spielen · Mensch ärgere dich nicht + Vier gewinnt + Tic-Tac-Toe + Kniffel + Mau-Mau + Domino · im Live oder Raum ohne Live (Bot Tim/Bot Lisa als KI-Füller möglich, klar gekennzeichnet)'
+      ? list.length + ' von 7 Spielen · Mensch ärgere dich nicht + Vier gewinnt + Tic-Tac-Toe + Kniffel + Mau-Mau + Domino + Memory · im Live oder Raum ohne Live (Bot Tim/Bot Lisa als KI-Füller möglich, klar gekennzeichnet)'
       : '⚠️ Spiele konnten nicht geladen werden – Seite neu laden.');
     // 226: Aktive Filter ehrlich zählen + Reset direkt in den Tools
     // (vorher gab es Reset nur im Leerzustand).
@@ -2034,7 +2448,7 @@
     if (cat !== 'all') activeNames.push('Kategorie ' + (CAT_LABEL[cat] || cat));
     var active = activeNames.length;
     setText($('activeFilters'), catalogOk && active
-      ? 'Aktiv: ' + activeNames.join(' · ') + ' – ' + list.length + ' von 6 Spielen sichtbar.'
+      ? 'Aktiv: ' + activeNames.join(' · ') + ' – ' + list.length + ' von 7 Spielen sichtbar.'
       : '');
     $('resetFilters').hidden = !catalogOk || !active;
     $('gameEmpty').hidden = list.length > 0;
@@ -2044,7 +2458,7 @@
     $('resetSearch').hidden = !catalogOk;
     setText($('emptyText'), !catalogOk
       ? 'Spiele konnten nicht geladen werden.'
-      : 'Kein Spiel gefunden. Hier gibt es aktuell nur Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau und Domino – Suche ändern oder Filter zurücksetzen.');
+      : 'Kein Spiel gefunden. Hier gibt es aktuell nur Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino und Memory – Suche ändern oder Filter zurücksetzen.');
     setHtml($('gameGrid'), list.map(function (g) {
       return '<article class="game">' +
         '<span class="ico" aria-hidden="true">' + esc(g.icon) + '</span>' +
@@ -2062,6 +2476,8 @@
                 ? '🃏 Karten-Tisch · Hand-Fächer · 2–4 Spieler'
                 : g.type === 'domino'
                   ? '🁢 Domino-Tisch · Kette · links/rechts anlegen · 2–4 Spieler'
+                  : g.type === 'memory'
+                    ? '🧠 Memory-Tisch · Paare finden · Karten aufdecken · 2–4 Spieler'
                 : '🎲 Echtes Kreuzbrett · 2–4 Spieler') + '</span>' +
         '<span class="cardbtns">' +
         '<button type="button" class="detailbtn" data-detail="' + esc(g.type) + '"' +
@@ -4740,6 +5156,407 @@
     }
   }
 
+  // ---- Snapshot 61: Memory im Raum ----
+  // Echter Memory-Tisch: verdeckte Karten im Raster, antippen
+  // dreht sie mit Flip-Animation um (Karten-Knoten bleibt per
+  // Morph erhalten, nur die "open"-Klasse wechselt = Transition
+  // statt Neuaufbau, kein Flackern). Paar bleibt offen + Punkt
+  // (Gold-Glühen), kein Paar dreht sichtbar zurueck, dann
+  // Zugwechsel. Punkte je Spieler oben, aktiver Spieler
+  // leuchtet, Bot Tim/Lisa deckt sichtbar selbst auf. Ansicht
+  // wie beim Domino-Tisch: "3D von oben" / "2D von oben",
+  // Auswahl gemerkt, Wechsel nur Klasse/Transform.
+  var memoryViewMode = '3d', memoryZoom = 1;
+  try {
+    var savedMemoryView = localStorage.getItem('flivanto-memory-view');
+    if (savedMemoryView === '2d' || savedMemoryView === '3d')
+      memoryViewMode = savedMemoryView;
+  } catch (e) {}
+  function memoryTransform() {
+    return memoryViewMode === '3d'
+      ? 'rotateX(22deg) scale(' + memoryZoom + ')'
+      : 'rotateX(0deg) scale(' + memoryZoom + ')';
+  }
+  function memoryViewControls() {
+    return '<div class="boardctl memory-viewctl" aria-label="Ansicht Memory">' +
+      '<span class="viewtoggle" role="group" aria-label="Ansicht wählen: 3D von oben oder 2D von oben">' +
+      '<button type="button" class="detailbtn viewbtn' + (memoryViewMode === '3d' ? ' on' : '') +
+      '" data-memory-view="3d" data-focus-key="memory-view-3d" aria-pressed="' + (memoryViewMode === '3d') +
+      '">🧊 3D von oben</button>' +
+      '<button type="button" class="detailbtn viewbtn' + (memoryViewMode === '2d' ? ' on' : '') +
+      '" data-memory-view="2d" data-focus-key="memory-view-2d" aria-pressed="' + (memoryViewMode === '2d') +
+      '">⬜ 2D von oben</button></span>' +
+      '<label>Zoom <input type="range" min="80" max="130" step="5" value="' +
+      Math.round(memoryZoom * 100) + '" data-memory-zoom="1" data-focus-key="memory-zoom" aria-label="Tisch-Zoom"></label>' +
+      '<span data-memory-viewhint="1">' + (memoryViewMode === '3d'
+        ? 'Tisch geneigt wie echt, Karten mit Tiefe'
+        : 'Flach von oben') + '</span></div>';
+  }
+  // Ansicht am vorhandenen DOM anwenden (kein Neuaufbau).
+  function applyMemoryView(box) {
+    memoryZoom = Math.max(0.8, Math.min(1.3, memoryZoom));
+    var scene = box.querySelector('[data-view-kind="memory"]');
+    var t = box.querySelector('[data-memory-table]');
+    if (scene) {
+      scene.classList.toggle('view-3d', memoryViewMode === '3d');
+      scene.classList.toggle('view-2d', memoryViewMode === '2d');
+    }
+    if (t) {
+      t.classList.toggle('view-3d', memoryViewMode === '3d');
+      t.classList.toggle('view-2d', memoryViewMode === '2d');
+      t.style.transform = memoryTransform();
+    }
+    box.querySelectorAll('[data-memory-view]').forEach(function (btn) {
+      var on = btn.dataset.memoryView === memoryViewMode;
+      btn.classList.toggle('on', on);
+      btn.setAttribute('aria-pressed', String(on));
+    });
+    var z = box.querySelector('[data-memory-zoom]');
+    if (z && document.activeElement !== z) z.value = Math.round(memoryZoom * 100);
+    var hint = box.querySelector('[data-memory-viewhint]');
+    if (hint) setText(hint, memoryViewMode === '3d'
+      ? 'Tisch geneigt wie echt, Karten mit Tiefe'
+      : 'Flach von oben');
+  }
+  function setMemoryViewMode(mode, box) {
+    if (mode !== '3d' && mode !== '2d') return;
+    memoryViewMode = mode;
+    try { localStorage.setItem('flivanto-memory-view', mode); } catch (e) {}
+    if (box) applyMemoryView(box); // nur Klasse/Transform, kein Flackern
+  }
+  // Animations-/Merk-Zustand: welche Karten offen/gefunden waren,
+  // Punkte je Sitz, gesehene Motive nur fuer die Zurueckdreh-
+  // Animation (danach wieder aus dem HTML entfernt).
+  var memoryPrev = { room: '', open: null, matched: null, scores: {},
+    matchedUntil: {}, pulseUntil: {}, seen: {}, closingUntil: {},
+    stripTimer: null, revealKey: '', revealUntil: 0, revealTimer: null };
+  function renderMemoryState(room, me) {
+    var box = $('gameActions'), st = room.state || {};
+    var isPlayer = !!(me && !me.spectator);
+    if (room.status === 'waiting') {
+      setHtml(box, '<p class="roomhint">🧠 Nach dem Start steht hier der ' +
+        'Memory-Tisch: verdeckte Karten im Raster, zwei aufdecken – ' +
+        'gleiches Motiv ist ein Paar und gibt einen Punkt, sonst drehen ' +
+        'sie sich zurück und der Nächste ist dran. ' +
+        'Bot Tim/Bot Lisa deckt selbst mit auf.</p>');
+      return;
+    }
+    if (room.status === 'playing' && !room.state) {
+      setHtml(box, '<p class="roomhint">🧠 Spielstand wird vom Server geladen …</p>');
+      return;
+    }
+    var players = Array.isArray(st.players) && st.players.length
+      ? st.players.slice(0, 4)
+      : (room.players || []).filter(function (x) { return !x.spectator; })
+          .slice(0, 4).map(function (x) { return { seat: x.seat }; });
+    var mem = normalizeMemory(st, players);
+    var actions = Array.isArray(st.actions) ? st.actions : [];
+    var myIdx = players.findIndex(function (pl) {
+      return room.mySeat != null && String(pl.seat) === String(room.mySeat);
+    });
+    var turnIdx = players.findIndex(function (pl) {
+      return st.turn_seat != null && String(pl.seat) === String(st.turn_seat);
+    });
+    var winner = room.winner || st.winner ||
+      (st.winner_seat ? { seat: st.winner_seat } : null);
+    var finished = room.status === 'finished' || !!st.game_over || !!winner;
+    var myTurn = !!(isPlayer && myIdx >= 0 && room.status === 'playing' &&
+      !finished && (st.your_turn ||
+        (st.turn_seat != null && String(st.turn_seat) === String(room.mySeat))));
+    var cards = mem.cards || [];
+    var openCards = cards.filter(function (c) { return c.faceUp && !c.matched; });
+    var legalSet = {};
+    memoryLegalCards(mem).forEach(function (idx) { legalSet[idx] = true; });
+    // Fehlversuch: Engine dreht sofort zurueck + Zugwechsel, gibt
+    // aber last_reveal mit. Die beiden Karten hier kurz offen
+    // zeigen (damit man sie sieht), dann Flip zurueck.
+    var now0 = Date.now();
+    var reveal = mem.lastReveal && !mem.lastReveal.matched &&
+      !finished ? mem.lastReveal : null;
+    var revealKey = reveal
+      ? String(reveal.seat) + ':' + (mem.moveCount == null ? '' : mem.moveCount) +
+        ':' + reveal.cards.map(function (c) {
+          return c.index + '=' + c.motif.key;
+        }).join(',')
+      : '';
+    if (memoryPrev.room !== String(room.id)) {
+      memoryPrev.revealKey = revealKey;
+      memoryPrev.revealUntil = reveal && !reducedMotion()
+        ? now0 + 1500 : 0;
+    } else if (reveal && revealKey !== memoryPrev.revealKey) {
+      memoryPrev.revealKey = revealKey;
+      memoryPrev.revealUntil = reducedMotion() ? 0 : now0 + 1500;
+      if (memoryPrev.revealUntil && !memoryPrev.revealTimer &&
+          typeof setTimeout === 'function') {
+        memoryPrev.revealTimer = setTimeout(function () {
+          memoryPrev.revealTimer = null;
+          if (currentRoom && String(currentRoom.id) === memoryPrev.room)
+            renderRoom();
+        }, 1580);
+      }
+    }
+    var revealOpen = {};
+    if (reveal && memoryPrev.revealUntil > now0)
+      reveal.cards.forEach(function (c) {
+        revealOpen[c.index] = c.motif;
+        memoryPrev.seen[c.index] = c.motif;
+      });
+    var showingReveal = Object.keys(revealOpen).length > 0;
+    var canFlip = !!(myTurn && !roomBusy && !mem.resolving &&
+      !showingReveal && openCards.length < 2 &&
+      mem.canFlip !== false);
+    // Animations-Fenster aus dem echten Stand-Wechsel.
+    var now = Date.now(), reduced = reducedMotion();
+    var openNow = {}, matchedNow = {};
+    cards.forEach(function (c) {
+      if (c.faceUp && !c.matched) openNow[c.index] = true;
+      if (revealOpen[c.index]) openNow[c.index] = true;
+      if (c.matched) matchedNow[c.index] = true;
+      if (c.faceUp && c.motif) memoryPrev.seen[c.index] = c.motif;
+    });
+    if (memoryPrev.room !== String(room.id)) {
+      memoryPrev = { room: String(room.id), open: openNow,
+        matched: matchedNow, scores: Object.assign({}, mem.scores),
+        matchedUntil: {}, pulseUntil: {}, seen: memoryPrev.seen,
+        closingUntil: {}, stripTimer: null,
+        revealKey: memoryPrev.revealKey,
+        revealUntil: memoryPrev.revealUntil, revealTimer: null };
+      // Gesehene Motive gehoeren zum alten Raum: frisch anfangen,
+      // nur die gerade offenen Karten dieses Raums merken.
+      memoryPrev.seen = {};
+      cards.forEach(function (c) {
+        if (c.faceUp && c.motif) memoryPrev.seen[c.index] = c.motif;
+      });
+    } else {
+      if (!reduced && memoryPrev.matched) {
+        cards.forEach(function (c) {
+          if (c.matched && !memoryPrev.matched[c.index])
+            memoryPrev.matchedUntil[c.index] = now + 1100;
+        });
+      }
+      if (!reduced && memoryPrev.open) {
+        // Gerade zugedreht (kein Paar): Motiv fuer die Flip-
+        // Animation kurz stehen lassen, danach aus dem HTML
+        // entfernen (verdeckte Motive gehoeren nicht ins DOM).
+        var closing = false;
+        Object.keys(memoryPrev.open).forEach(function (idx) {
+          if (!openNow[idx] && !matchedNow[idx]) {
+            memoryPrev.closingUntil[idx] = now + 750;
+            closing = true;
+          }
+        });
+        if (closing && !memoryPrev.stripTimer &&
+            typeof setTimeout === 'function') {
+          memoryPrev.stripTimer = setTimeout(function () {
+            memoryPrev.stripTimer = null;
+            if (currentRoom && String(currentRoom.id) === memoryPrev.room)
+              renderRoom();
+          }, 820);
+        }
+      }
+      players.forEach(function (pl) {
+        var b = memoryPrev.scores[pl.seat], n2 = mem.scores[pl.seat];
+        if (!reduced && b != null && n2 != null && n2 !== b)
+          memoryPrev.pulseUntil[pl.seat] = now + 1100;
+      });
+      memoryPrev.open = openNow;
+      memoryPrev.matched = matchedNow;
+      memoryPrev.scores = Object.assign({}, mem.scores);
+    }
+    var lastText = memoryLastMoveText(room, mem, finished);
+    var html = '<div class="gamestate memory" aria-live="polite">';
+    html += '<p class="gamemsg">' + esc(st.message ||
+      (finished ? 'Memory beendet.' : 'Memory läuft.')) + '</p>';
+    if (room.status === 'playing' && st.turn_seat && !finished) {
+      var turnPerson = seatPerson(room, st.turn_seat);
+      var turnBot = !!(turnPerson && (turnPerson.kind === 'ai' || turnPerson.is_ai));
+      var mineHint = showingReveal
+        ? 'Kein Paar – merk dir die beiden Motive, Karten drehen sich zurück …'
+        : mem.resolving || openCards.length >= 2
+        ? 'Kein Paar – Karten drehen sich zurück, dann ist der Nächste dran …'
+        : openCards.length === 1
+          ? 'Noch eine Karte aufdecken – finde das Paar zu ' +
+            (openCards[0].motif
+              ? openCards[0].motif.icon + ' ' + openCards[0].motif.label
+              : 'dem offenen Motiv') + '!'
+          : 'Zwei verdeckte Karten aufdecken – gleiches Motiv = Paar + Punkt!';
+      html += '<p class="turnbanner' + (myTurn ? ' mine' : '') + '">' +
+        avatarHtml(turnPerson, true) + '<span>' + (myTurn
+          ? '<strong>👉 Du bist dran</strong> – ' + esc(mineHint)
+          : esc(seatLabel(room, st.turn_seat)) + (turnBot
+            ? ' deckt selbst auf<span class="thinkdots" aria-hidden="true"><i>.</i><i>.</i><i>.</i></span>'
+            : ' ist dran …')) + '</span></p>';
+    }
+    if (lastText) html += '<p class="roomhint memory-banner">' + esc(lastText) + '</p>';
+    // Alle Spieler mit Punkten (Paaren), aktiver leuchtet.
+    html += '<div class="memory-players" aria-label="Spieler und ihre Paare">' +
+      players.map(function (pl, pi) {
+        var score = mem.scores[pl.seat];
+        return '<div class="memory-player' +
+          (pi === turnIdx && !finished ? ' active' : '') +
+          (memoryPrev.pulseUntil[pl.seat] > now ? ' mem-pulse' : '') +
+          '" data-memory-seat="' + esc(pl.seat) + '" data-focus-key="memory-player-' +
+          esc(pl.seat) + '" style="--mem-seat:' + PLAYER_COLORS[pi % 4] + '">' +
+          '<span class="person">' + avatarHtml(seatPerson(room, pl.seat), true) +
+          '<span>' + esc(seatLabel(room, pl.seat)) +
+          (pi === myIdx ? ' (du)' : '') + '</span></span>' +
+          '<span class="memory-score">🧠 ' + (score == null
+            ? 'Paare unbekannt'
+            : score + (score === 1 ? ' Paar' : ' Paare') +
+              (mem.points[pl.seat] != null
+                ? ' · ' + mem.points[pl.seat] + ' Punkte' : '')) +
+          (pi === turnIdx && !finished ? ' · ist dran' : '') +
+          '</span></div>';
+      }).join('') + '</div>';
+    // Tisch: Ansicht-Umschalter + Karten-Raster.
+    html += memoryViewControls();
+    if (!mem.cards)
+      html += '<p class="roomhint">🧠 Karten werden vom Server geladen …</p>';
+    else if (!cards.length)
+      html += '<p class="roomhint">🧠 Noch keine Karten auf dem Tisch.</p>';
+    else {
+      html += '<div class="memory-scene view-' + memoryViewMode +
+        '" data-view-kind="memory">' +
+        '<div class="memory-table view-' + memoryViewMode +
+        '" data-memory-table="1" style="transform:' + memoryTransform() + '">' +
+        '<div class="memory-grid" style="--mem-cols:' + (mem.cols || 4) +
+        '" aria-label="Memory-Karten, ' + cards.length + ' Karten' +
+        (mem.pairsLeft != null ? ', noch ' + mem.pairsLeft + ' Paare versteckt' : '') +
+        '">' +
+        cards.map(function (c) {
+          var isReveal = !!revealOpen[c.index] && !c.matched;
+          var isOpen = c.faceUp || c.matched || isReveal;
+          var closing = !isOpen && memoryPrev.closingUntil[c.index] > now &&
+            !!memoryPrev.seen[c.index];
+          var shown = isReveal
+            ? { index: c.index, motif: revealOpen[c.index],
+                faceUp: true, matched: false }
+            : isOpen ? c
+            : closing ? { index: c.index, motif: memoryPrev.seen[c.index],
+                faceUp: false, matched: false } : c;
+          var enabled = !!(canFlip && legalSet[c.index] && !isOpen);
+          var ownerIdx = c.ownerSeat != null
+            ? players.findIndex(function (pl) {
+                return String(pl.seat) === String(c.ownerSeat);
+              }) : -1;
+          var label = c.matched
+            ? 'Karte ' + (c.index + 1) + ': Paar gefunden' +
+              (c.motif ? ', ' + c.motif.label : '') +
+              (ownerIdx >= 0 ? ' von ' + seatLabel(room, c.ownerSeat) : '')
+            : isOpen
+              ? 'Karte ' + (c.index + 1) + ': offen' +
+                (shown.motif ? ', ' + shown.motif.label : '')
+              : 'Karte ' + (c.index + 1) + ': verdeckt' +
+                (enabled ? ' – antippen zum Aufdecken'
+                  : myTurn && !finished ? ' – gerade nicht aufdeckbar' : '');
+          return '<button type="button" class="mem-card' +
+            (isOpen ? ' open' : '') + (c.matched ? ' matched' : '') +
+            (enabled ? ' can' : '') +
+            (memoryPrev.matchedUntil[c.index] > now ? ' just-matched' : '') +
+            '" data-memory-card="' + c.index +
+            '" data-focus-key="memory-card-' + c.index + '"' +
+            (enabled ? '' : ' disabled') +
+            ' aria-label="' + esc(label) + '"' +
+            (ownerIdx >= 0
+              ? ' style="--mem-owner:' + PLAYER_COLORS[ownerIdx % 4] + '"'
+              : '') + '>' +
+            memoryCardHtml(shown, { showMotif: closing }) +
+            (c.matched ? '<span class="mem-found" aria-hidden="true">✓</span>' : '') +
+            '</button>';
+        }).join('') +
+        '</div></div></div>';
+      html += '<p class="memory-info" aria-label="Spielstand Paare">' +
+        (mem.pairsTotal != null
+          ? '<span>Paare: <strong>' + (mem.pairsFound == null ? '?' : mem.pairsFound) +
+            ' von ' + mem.pairsTotal + '</strong> gefunden</span>' : '') +
+        (mem.pairsLeft != null
+          ? '<span>Noch versteckt: <strong>' + mem.pairsLeft + '</strong></span>' : '') +
+        '<span>Offen: <strong>' + (showingReveal ? 2 : openCards.length) + ' von 2</strong></span></p>';
+    }
+    if (room.status === 'playing' && me && me.spectator)
+      html += '<p class="roomhint">👁 Du bist Zuschauer: zusehen + Chat. ' +
+        'Mitspielen geht über „Bot-Platz übernehmen“ an einem Bot-Platz ' +
+        'oben – Paare und Punkte des Platzes bleiben.</p>';
+    else if (room.status === 'playing' && !me)
+      html += '<p class="roomhint">Du bist noch nicht Mitglied – erst als Zuschauer beitreten, ' +
+        'dann kannst du einen Bot-Platz übernehmen.</p>';
+    if (winner && finished)
+      html += '<p class="gamewinner person winner-pop">' +
+        '<span class="trophy" aria-hidden="true">✨</span>' +
+        avatarHtml(seatPerson(room, winner.seat, winner)) +
+        '<span>🏆 Gewinner: ' + esc(seatLabel(room, winner.seat)) +
+        (room.mySeat != null && String(winner.seat) === String(room.mySeat)
+          ? ' (du)' : '') +
+        ' – Memory gewonnen, die meisten Paare! Revanche geht unten mit einem Tipp 🔁</span></p>';
+    else if (finished && mem.draw)
+      html += '<p class="gamewinner">🤝 Unentschieden – gleich viele Paare. ' +
+        'Revanche geht unten 🔁</p>';
+    else if (finished)
+      html += '<p class="gamewinner">🏁 Spiel beendet – alle Paare gefunden.</p>';
+    var ranking = room.ranking || st.ranking;
+    if (ranking && ranking.length && finished)
+      html += '<ol class="gameranking" aria-label="Rangliste">' + ranking.map(function (r) {
+        return '<li' + (r.rank === 1 ? ' class="rank-gold"' : '') + '><span class="person">' +
+          avatarHtml(seatPerson(room, r.seat, r), true) +
+          '<span>' + esc(r.rank) + '. ' + esc(seatLabel(room, r.seat)) +
+          ' – ' + esc(r.score) + ' Punkte' + (r.seat === room.mySeat ? ' (du)' : '') +
+          '</span></span></li>';
+      }).join('') + '</ol>';
+    if (finished && room.status === 'finished')
+      html += '<div class="roombtns"><button type="button" class="playbtn" ' +
+        'data-memory-rematch="1" data-focus-key="memory-rematch">🔁 Revanche: neuen Raum, gleiches Spiel</button></div>';
+    var otherActions = actions.map(function (a, i) { return { a: a, i: i }; })
+      .filter(function (x) { return x.a && x.a.id && !memoryIsOwnAction(x.a); });
+    if (room.status === 'playing' && otherActions.length)
+      html += '<div class="roombtns">' + otherActions.map(function (x) {
+        return '<button type="button" class="detailbtn" data-memory-action="' + x.i +
+          '" data-focus-key="memory-action-' + esc(x.a.id) + '"' +
+          (roomBusy ? ' disabled' : '') + '>' + esc(x.a.label || x.a.id) + '</button>';
+      }).join('') + '</div>';
+    html += '</div>';
+    setHtml(box, html);
+    box.querySelectorAll('[data-memory-card]').forEach(function (b) {
+      b.onclick = function () {
+        var idx = Number(b.dataset.memoryCard);
+        if (!canFlip || roomBusy || !legalSet[idx]) return;
+        sendGameAction(memoryActionFor(actions, idx));
+      };
+    });
+    box.querySelectorAll('[data-memory-view]').forEach(function (b) {
+      b.onclick = function () { setMemoryViewMode(b.dataset.memoryView, box); };
+    });
+    var zoom = box.querySelector('[data-memory-zoom]');
+    if (zoom) zoom.oninput = function () {
+      memoryZoom = Number(zoom.value) / 100;
+      applyMemoryView(box);
+    };
+    box.querySelectorAll('[data-memory-action]').forEach(function (b) {
+      b.onclick = function () { return sendGameAction(actions[Number(b.dataset.memoryAction)]); };
+    });
+    var rematch = box.querySelector('[data-memory-rematch]');
+    if (rematch) rematch.onclick = function () {
+      var target = $('roomRematch');
+      if (target && !target.hidden) target.click();
+    };
+    if (winner && room.status === 'finished' && !reducedMotion()) {
+      var ckey = 'memory:' + room.id + ':' + winner.seat;
+      if (confettiKey !== ckey) {
+        confettiKey = ckey;
+        var conf = document.createElement('div');
+        conf.className = 'confetti'; conf.setAttribute('aria-hidden', 'true');
+        for (var ci = 0; ci < 60; ci++) {
+          var piece = document.createElement('span');
+          piece.style.left = Math.random() * 100 + '%';
+          piece.style.background = ['#ff2e55', '#2255ff', '#1fae4e', '#f5b800'][ci % 4];
+          piece.style.animationDelay = (Math.random() * 0.6) + 's';
+          conf.appendChild(piece);
+        }
+        document.body.appendChild(conf);
+        setTimeout(function () { conf.remove(); }, 3600);
+      }
+    }
+  }
+
   function renderGameState(room, me) {
     var box = $('gameActions'), st = room.state;
     if (room.gameType === 'vier-gewinnt') { renderConnect4State(room, me); return; }
@@ -4747,10 +5564,11 @@
     if (room.gameType === 'kniffel') { renderKniffelState(room, me); return; }
     if (room.gameType === 'mau-mau') { renderMauState(room, me); return; }
     if (room.gameType === 'domino') { renderDominoState(room, me); return; }
+    if (room.gameType === 'memory') { renderMemoryState(room, me); return; }
     if (room.gameType !== 'ludo') {
       setHtml(box, '<p class="roomhint">⚠️ Dieses Spiel ist im Spiele-Raum entfernt. ' +
         'Aktuell gibt es hier nur <strong>Mensch ärgere dich nicht</strong>, ' +
-        '<strong>Vier gewinnt</strong>, <strong>Tic-Tac-Toe</strong>, <strong>Kniffel</strong>, <strong>Mau-Mau</strong> und <strong>Domino</strong> – bitte Raum verlassen ' +
+        '<strong>Vier gewinnt</strong>, <strong>Tic-Tac-Toe</strong>, <strong>Kniffel</strong>, <strong>Mau-Mau</strong>, <strong>Domino</strong> und <strong>Memory</strong> – bitte Raum verlassen ' +
         'und oben einen neuen Raum erstellen. Andere Spiele kommen erst wieder rein, ' +
         'wenn sie einzeln fertig neu gebaut sind.</p>');
       return;
@@ -5200,8 +6018,8 @@
       });
       setText($('publicRoomsHint'), rooms.length
         ? rooms.length + (rooms.length === 1 ? ' öffentlicher Raum' : ' öffentliche Räume') +
-          ' (echte Räume vom Server: Mensch ärgere dich nicht / Vier gewinnt / Tic-Tac-Toe / Kniffel / Mau-Mau / Domino' + (d.truncated ? ', Liste gekürzt' : '') + ').'
-        : 'Gerade keine öffentlichen Räume offen (Mensch ärgere dich nicht / Vier gewinnt / Tic-Tac-Toe / Kniffel / Mau-Mau / Domino). Erstelle einen mit Sichtbarkeit „Öffentlich“ oder tritt per Code bei.');
+          ' (echte Räume vom Server: Mensch ärgere dich nicht / Vier gewinnt / Tic-Tac-Toe / Kniffel / Mau-Mau / Domino / Memory' + (d.truncated ? ', Liste gekürzt' : '') + ').'
+        : 'Gerade keine öffentlichen Räume offen (Mensch ärgere dich nicht / Vier gewinnt / Tic-Tac-Toe / Kniffel / Mau-Mau / Domino / Memory). Erstelle einen mit Sichtbarkeit „Öffentlich“ oder tritt per Code bei.');
       setHtml($('publicRooms'), rooms.map(function (r) {
         var g = games.find(function (x) { return x.type === canonicalGameType(r.game_type); });
         var bots = r.ai_fillers || 0;
@@ -5266,7 +6084,7 @@
       html += '<option value="' + n + '">' + n + ' Spielerplätze</option>';
     setHtml(sel, html);
     // Vier gewinnt + Tic-Tac-Toe: genau 2 Plätze. Mensch ärgere
-    // dich nicht + Kniffel + Mau-Mau + Domino: letzte Wahl merken, Standard 4.
+    // dich nicht + Kniffel + Mau-Mau + Domino + Memory: letzte Wahl merken, Standard 4.
     sel.value = prev >= g.min && prev <= g.max ? prev
       : Math.min(g.max, Math.max(g.min, 4));
     roomMaxByGame[g.type] = Number(sel.value);
@@ -5506,8 +6324,8 @@
   document.addEventListener('visibilitychange', function () {
     if (!document.hidden && currentRoom) pollRoom();
   });
-  // Selbsttest auf diesem Gerät: genau 6 Spiele (Mensch ärgere
-  // dich nicht + Vier gewinnt + Tic-Tac-Toe + Kniffel + Mau-Mau + Domino), Raum-Auswahl,
+  // Selbsttest auf diesem Gerät: genau 7 Spiele (Mensch ärgere
+  // dich nicht + Vier gewinnt + Tic-Tac-Toe + Kniffel + Mau-Mau + Domino + Memory), Raum-Auswahl,
   // Kreuzbrett-Geometrie (40 Lauf-Felder, 16 Hausplätze, 16
   // Zielfelder), Vier-gewinnt-Logik (7x6, Landereihe,
   // Gewinnlinien, Unentschieden, volle Spalte) und Tic-Tac-Toe-
@@ -5718,16 +6536,59 @@
       (dominoTileHtml('0-1', 'h').match(/<i style=/g) || []).length === 1 &&
       dominoPreview().includes('pv-domino-chain') &&
       (dominoViewMode === '3d' || dominoViewMode === '2d');
-    var ok = catalogOk && games.length === 6 &&
+    // Memory: Motive, Normalisierung (verdeckte Motive werden
+    // verworfen!), Legal, Aktionen, Flip-Aufbau, Vorschau.
+    var memNorm = normalizeMemory({ memory: {
+        cards: [
+          { index: 0, symbol: 'fuchs', face_up: true },
+          { index: 1, symbol: 'stern', face_up: false },
+          { index: 2, pair_id: 0, matched: true, owner_seat: 'a' },
+          { index: 3, symbol: '🦊', matched: true, owner_seat: 'a' },
+          { index: 4, symbol: 'herz' }, { index: 5, symbol: 'herz' }],
+        cols: 3, scores: { a: 1, b: 0 }, phase: 'flip',
+        legal_cards: [1, 4, 5], pairs_total: 3,
+        last_move: { seat: 'a', action: 'flip_card', symbol: 'fuchs' } } },
+      [{ seat: 'a' }, { seat: 'b' }]);
+    var memDerived = normalizeMemory({ board: [
+        { symbol: 'hund', face_up: true }, { symbol: 'katze' },
+        { symbol: 'hund' }, { symbol: 'katze' }] },
+      [{ seat: 'a' }, { seat: 'b' }]);
+    var memFlip = memoryActionFor(
+      [{ id: 'flip_card', body: { index: 4 } }], 4);
+    var memOk = MEMORY_MOTIFS.length >= 12 &&
+      memoryMotif('fuchs').icon === '🦊' &&
+      memoryMotif('fox').key === 'fuchs' &&
+      memoryMotif(0).key === 'hund' &&
+      memoryMotif('pair-2').key === 'fuchs' &&
+      memNorm.cards.length === 6 && memNorm.cols === 3 &&
+      memNorm.cards[0].motif.key === 'fuchs' &&
+      memNorm.cards[1].motif === null &&
+      memNorm.cards[2].matched && memNorm.cards[2].motif.key === 'hund' &&
+      memNorm.scores.a === 1 && memNorm.scores.b === 0 &&
+      memNorm.pairsTotal === 3 && memNorm.pairsFound === 1 &&
+      memNorm.pairsLeft === 2 &&
+      memoryLegalCards(memNorm).join(',') === '1,4,5' &&
+      memoryLegalCards(memDerived).join(',') === '1,2,3' &&
+      memDerived.cols === 4 && memDerived.pairsTotal === 2 &&
+      memFlip.id === 'flip_card' && memFlip.body.index === 4 &&
+      memoryActionFor([], 7).id === 'flip_card' &&
+      memoryActionFor([], 7).body.index === 7 &&
+      memoryCardHtml(memNorm.cards[1]).indexOf('⭐') < 0 &&
+      memoryCardHtml(memNorm.cards[0]).includes('mem-inner open') &&
+      memoryCardHtml(memNorm.cards[0]).includes('🦊') &&
+      memoryPreview().includes('pv-memory') &&
+      (memoryViewMode === '3d' || memoryViewMode === '2d');
+    var ok = catalogOk && games.length === 7 &&
       games[0].type === 'ludo' && games[1].type === 'vier-gewinnt' &&
       games[2].type === 'tic-tac-toe' && games[3].type === 'kniffel' &&
       games[4].type === 'mau-mau' && games[5].type === 'domino' &&
-      roomOpts.length === 6 && roomOpts[0] === 'ludo' &&
+      games[6].type === 'memory' &&
+      roomOpts.length === 7 && roomOpts[0] === 'ludo' &&
       roomOpts[1] === 'vier-gewinnt' && roomOpts[2] === 'tic-tac-toe' &&
       roomOpts[3] === 'kniffel' && roomOpts[4] === 'mau-mau' &&
-      roomOpts[5] === 'domino' &&
+      roomOpts[5] === 'domino' && roomOpts[6] === 'memory' &&
       trackOk && homeOk && houseOk && c4Ok && tttOk && kniffelOk && mauOk &&
-      dominoOk;
+      dominoOk && memOk;
     return { ok: ok, count: games.length, roomOptions: roomOpts,
       track: LUDO_TRACK.length, home: homeFields.length, house: houseSlots.length,
       trackOk: trackOk, homeOk: homeOk, houseOk: houseOk, c4Ok: c4Ok,
@@ -5735,7 +6596,9 @@
       kniffelOk: kniffelOk, kniffelCats: KNIFFEL_CATS.length,
       mauOk: mauOk, mauCards: mauDeck.length,
       dominoOk: dominoOk, dominoTiles: dominoSet.length,
-      ludoView: ludoViewMode, dominoView: dominoViewMode };
+      memoryOk: memOk, memoryMotifs: MEMORY_MOTIFS.length,
+      ludoView: ludoViewMode, dominoView: dominoViewMode,
+      memoryView: memoryViewMode };
   }
   window.FLIVANTO_GAMES_ROOM.selfTest = selfTest;
   var selfBtn = $('selfTest');
@@ -5743,14 +6606,15 @@
     var r = selfTest(), out = $('selfTestResult');
     if (!out) return;
     out.textContent = r.ok
-      ? '✅ Selbsttest auf diesem Gerät: 6 Spiele (Mensch ärgere dich nicht + Vier gewinnt + Tic-Tac-Toe + Kniffel + Mau-Mau + Domino), ' +
+      ? '✅ Selbsttest auf diesem Gerät: 7 Spiele (Mensch ärgere dich nicht + Vier gewinnt + Tic-Tac-Toe + Kniffel + Mau-Mau + Domino + Memory), ' +
         'alle im Raum wählbar, Kreuzbrett ok (40 Lauf-Felder, 16 Hausplätze, 16 Zielfelder, ' +
         '3D/2D von oben, eigene farbige Würfel, 3D-Figuren), ' +
         'Vier-gewinnt-Brett ok (7 × 6, Gewinnlinien, Unentschieden), ' +
         'Tic-Tac-Toe-Brett ok (3 × 3, X/O, Gewinn-Linien, Unentschieden), ' +
         'Kniffel ok (5 Würfel, 3 Würfe, 13 Kategorien, Bonus), ' +
         'Mau-Mau ok (32 Karten, Wunschfarbe, 7er-Strafe), ' +
-        'Domino ok (28 Steine, Kette, links/rechts anlegen, 2D/3D von oben). ' +
+        'Domino ok (28 Steine, Kette, links/rechts anlegen, 2D/3D von oben), ' +
+        'Memory ok (verdeckte Karten, Paare + Punkte, Flip, 2D/3D von oben). ' +
         'Echte Räume/Bots prüft erst der Server beim Erstellen.'
       : '⚠️ Selbsttest: ' + r.count + ' Spiel(e), Raum-Auswahl: ' +
         (r.roomOptions.join(', ') || 'leer') + ', Kreuzbrett: ' + r.track + ' Lauf-Felder, ' +
@@ -5759,7 +6623,8 @@
         (r.tttOk ? 'ok' : 'fehlerhaft') + ', Kniffel ' +
         (r.kniffelOk ? 'ok' : 'fehlerhaft') + ', Mau-Mau ' +
         (r.mauOk ? 'ok' : 'fehlerhaft') + ', Domino ' +
-        (r.dominoOk ? 'ok' : 'fehlerhaft') + ' – bitte Seite neu laden.';
+        (r.dominoOk ? 'ok' : 'fehlerhaft') + ', Memory ' +
+        (r.memoryOk ? 'ok' : 'fehlerhaft') + ' – bitte Seite neu laden.';
   };
   if (!catalogOk) { $('roomCreate').disabled = true; $('roomJoin').disabled = true; }
   renderRoom(); // Warteraum erst zeigen, wenn der Server einen Raum bestaetigt
@@ -5828,6 +6693,16 @@
     setView: function (mode, box) {
       setDominoViewMode(mode, box || $('gameActions'));
     } };
+  window.FLIVANTO_GAMES_ROOM.memory = { motifs: MEMORY_MOTIFS,
+    motif: memoryMotif, cardHtml: memoryCardHtml, cardBack: memoryCardBack,
+    normalize: normalizeMemory, legalCards: memoryLegalCards,
+    actionFor: memoryActionFor, isOwnAction: memoryIsOwnAction,
+    lastMoveText: memoryLastMoveText, preview: memoryPreview,
+    renderState: renderMemoryState,
+    view: function () { return memoryViewMode; },
+    setView: function (mode, box) {
+      setMemoryViewMode(mode, box || $('gameActions'));
+    } };
   window.FLIVANTO_GAMES_ROOM.morph = { setHtml: setHtml, setText: setText };
   window.FLIVANTO_GAMES_ROOM.avatar = { safeAvatarUrl: safeAvatarUrl,
     avatarHtml: avatarHtml, seatPerson: seatPerson, botName: botName };
@@ -5865,7 +6740,7 @@
       // löschen; ohne je geladenen Stand ehrlich „nicht ladbar“.
       setText(el, lastLiveText
         ? lastLiveText + ' Aktualisierung gerade fehlgeschlagen – das ist der letzte echte Stand.'
-        : 'Live-Stand gerade nicht ladbar. Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau und Domino bleiben über Live und Raum erreichbar – einfach nochmal aktualisieren.');
+        : 'Live-Stand gerade nicht ladbar. Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino und Memory bleiben über Live und Raum erreichbar – einfach nochmal aktualisieren.');
     } finally {
       clearTimeout(t);
       liveInFlight = false;
