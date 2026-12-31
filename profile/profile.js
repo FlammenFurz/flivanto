@@ -797,8 +797,8 @@
   var GAME_STATS = [
     ['ludo', '🎲 Mensch ärgere Dich nicht'],
     ['vier-gewinnt', '🔴 Vier gewinnt'],
-    ['tic-tac-toe', '⭕ Tic-Tac-Toe'],
-    ['kniffel', '🎲 Kniffel'],
+    ['tic-tac-toe', '❌ Tic-Tac-Toe'],
+    ['kniffel', '🎲🎲🎲🎲🎲 Kniffel'],
     ['mau-mau', '🃏 Mau-Mau'],
     ['domino', '🁢 Domino'],
     ['memory', '🧠 Memory'],
@@ -1399,7 +1399,7 @@
            Fremde/abweichende Ziele bleiben Widerspruch. */
         var canonImg = function (u) {
           return u.replace(/^\/api(?=\/profile\/(avatar|banner)\/)/, '')
-            .split(/[?#]/)[0];
+            .split('#')[0];
         };
         if (echoForeign || !echoRaw.length ||
             echoUrls.length !== echoRaw.length ||
@@ -1423,24 +1423,37 @@
            (roh oder %-kodiert), nicht ein enges Zeichenraster, das
            einen echten Upload als 'nicht gespeichert' verwirft. */
         var ownPath = new RegExp('^/(api/)?profile/' + kind +
-          '/([^/?#]+)(\\?v=[0-9a-f]{8,64})?$');
-        var url = null;
+          '/([^/?#]+)\\?v=([0-9a-f]{32})$');
+        var url = null, echoEtag = null;
         echoUrls.forEach(function (cand) {
           var m = ownPath.exec(cand);
           if (url || !m || !ownName) return;
           var segName = m[2];
           try { segName = decodeURIComponent(segName); } catch (e) { return; }
-          if (segName === ownName) url = cand;
+          if (segName === ownName) { url = cand; echoEtag = m[3]; }
         });
         /* Ohne bekannten eigenen Namen ist kein Echo beweisbar. */
         if (!url) {
           throw new Error('Server hat keine neue Bild-URL zurückgegeben.');
         }
-        imgBust = Date.now();
-        return verifyImageLoads(url).then(function () {
-          if (kind === 'avatar') notifyShellAvatar(url);
-          return url;
-        });
+        /* 76: Etag muss zum hochgeladenen Bild gehoeren (Alt-Echo
+           des alten Bilds ist kein Erfolg). */
+        if (!window.crypto || !crypto.subtle || !crypto.subtle.digest) {
+          throw new Error('Server hat das neue Bild nicht bestätigt.');
+        }
+        var b64 = String(dataUrl).split(',')[1] || '';
+        return crypto.subtle.digest('SHA-256',
+          new TextEncoder().encode(b64)).then(function (buf) {
+            var hex = Array.prototype.map.call(new Uint8Array(buf),
+              function (x) { return x.toString(16).padStart(2, '0'); }).join('');
+            if (hex.slice(0, 32) !== echoEtag)
+              throw new Error('Server hat das neue Bild nicht bestätigt.');
+            imgBust = Date.now();
+            return verifyImageLoads(url);
+          }).then(function () {
+            if (kind === 'avatar') notifyShellAvatar(url);
+            return url;
+          });
       });
   }
   function removeProfileImage(kind, btn) {
