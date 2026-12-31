@@ -240,7 +240,8 @@
        sind keine Stadt – bisher zählten nur die Einzelwörter. */
     var streetWord = city.toLowerCase().split(/[\s-]+/).some(function (w) {
       return /(straße|strasse|str\.?|weg|platz|ring|damm|gasse|allee|promenade|chaussee)$/.test(w) ||
-        ['markt', 'graben', 'ufer'].indexOf(w) !== -1;
+        (w.length > 6 && /graben$/.test(w)) || (w.length > 4 && /ufer$/.test(w)) ||
+        ['markt', 'graben', 'ufer', 'kirchhof', 'friedhof'].indexOf(w) !== -1;
     });
     if (streetWord) return '';
     return city;
@@ -1352,6 +1353,19 @@
   }
   function markRead() {
     if (!state.room || !state.room.joined || !state.lastId) return;
+    /* Snapshot 63: Aeltere ungesehene Ungelesene nie als gelesen
+       melden - erst wenn Historie geladen oder alle Ungelesenen
+       sichtbar sind. */
+    if (state.hasMoreOlder) {
+      var visibleUnread = state.messages.filter(function (m) {
+        return !m.mine && !m.read_at;
+      }).length;
+      var roomUnread = null;
+      state.rooms.forEach(function (r) {
+        if (String(r.id) === String(state.room.id)) roomUnread = count(r.unread_count);
+      });
+      if (roomUnread == null || roomUnread > visibleUnread) return;
+    }
     if (state.lastId <= state.lastReadSent) return;
     state.lastReadSent = state.lastId;
     var readRoomId = state.room.id, readUpTo = state.lastId;
@@ -1488,7 +1502,9 @@
       }
       if (initial || changed) renderMessages(initial);
       /* Lesestand erst nach gefuellter Luecke melden, sonst waeren
-         ungesehene Zwischen-Nachrichten als gelesen markiert. */
+         ungesehene Zwischen-Nachrichten als gelesen markiert.
+         hasMoreOlder: markRead meldet nichts, solange aeltere
+         ungesehene Ungelesene existieren koennten. */
       if ((initial || state.nearBottom) && gapFrom == null) markRead();
       if (!$('flvc-members-sheet').hidden) renderMembers();
       if (gapFrom != null && gapFrom > pollPrevLastId) {
@@ -1604,6 +1620,7 @@
              Endlosschleife mit demselben Cursor. */
           state.hasMoreOlder = !!data.has_more && progressed &&
             olderList.length > 0;
+          if (!state.hasMoreOlder) markRead();
           renderMessages('keep');
         });
     }).catch(function (e) { toast(e.message); });
@@ -5474,7 +5491,7 @@
        Nachricht der anderen Person da ist (oder Ungelesen offen). */
     var latestIncoming = 0, visibleIncoming = 0;
     state.matchMessages.forEach(function (m) {
-      if (!m.mine) visibleIncoming++;
+      if (!m.mine && !m.read_at) visibleIncoming++;
       var idn = num(m.id);
       if (!m.mine && idn != null && idn > latestIncoming) latestIncoming = idn;
     });
