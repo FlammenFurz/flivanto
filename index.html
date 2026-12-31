@@ -2,7 +2,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Flivanto – Spiele. Live. Videochat.</title>
 <link rel="manifest" href="/manifest.webmanifest">
-<meta name="description" content="Flivanto – Spiele, Live, YouTube, Chat und Profil in einer App.">
+<meta name="description" content="Flivanto – Mensch ärgere dich nicht, Vier gewinnt, Live, YouTube, Chat und Profil in einer App.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%2307031a'/%3E%3Ctext x='50%25' y='68%25' font-size='320' text-anchor='middle'%3E%F0%9F%94%A5%3C/text%3E%3C/svg%3E">
 <meta name="theme-color" content="#0b0620">
 <style>
@@ -149,7 +149,7 @@ nav button{min-height:52px}
 #authAnim .status{margin-top:14px;font-size:24px;font-weight:700;min-height:24px}
 #authAnim .hint{opacity:.8;margin-top:4px;font-size:14px;min-height:19px}
 #authAnim .bar{height:12px;border-radius:99px;background:#ffffff22;overflow:hidden;margin-top:22px}
-#authAnim .bar i{display:block;height:100%;width:42%;border-radius:99px;
+#authAnim .bar i{display:block;height:100%;border-radius:99px;
  background:linear-gradient(90deg,#ff2e88,#7b2bff,#22c8ff);width:0;transition:width .35s ease}
 #authAnim.done .bar i{width:100%}
 #bootNext{display:none;margin-top:18px;width:100%}
@@ -302,6 +302,13 @@ nav .ico img{width:24px;height:24px;border:0;border-radius:50%;
  *,*::before,*::after{animation:none!important;transition:none!important}
  button:active{transform:none}}
 #msg:focus{outline:2px solid #22c8ff;outline-offset:2px}
+/* Snapshot 56 (1001-1010, KI1): Start-Overlay deckt voll ab – in der
+   stillen Prüfung (blank) und beim Ladebalken (checking) scheint
+   dahinter keine Anmeldung/App durch, sichtbar ist wirklich nur
+   Hintergrund bzw. nur der Balken, danach Willkommen. Menü zeigt
+   ehrlich die 2 Spiele, Karten/Flächen weiter ohne Umrandung. */
+#authAnim{background:radial-gradient(60% 50% at 20% 0,#ff2e88aa,transparent),radial-gradient(60% 50% at 90% 100%,#2255ffaa,transparent),#07031a}
+#drawer .grid button small{display:block;opacity:.75;font-size:13px;margin-top:2px}
 </style></head><body>
 <section id="gate" inert>
  <div class="logo">🔥 Fli<b>vanto</b></div>
@@ -369,7 +376,7 @@ nav .ico img{width:24px;height:24px;border:0;border-radius:50%;
 <button type="button" data-go="feed/index.html">🏠 Home</button><button type="button" data-go="live/index.html#live">🔴 Live</button>
 <button type="button" data-go="create/index.html#youtube">▶️ YouTube</button><button type="button" data-go="chat/index.html">💬 Chaträume</button></div>
 <h3>Mehr</h3><div class="grid">
-<button type="button" data-go="games/index.html">🎮 Spiele-Raum</button><button type="button" data-go="live/index.html#videochat">🎥 Videochat</button>
+<button type="button" data-go="games/index.html" aria-label="Spiele-Raum öffnen: Mensch ärgere dich nicht und Vier gewinnt, 2 Spiele">🎮 Spiele-Raum<small>2 Spiele</small></button><button type="button" data-go="live/index.html#videochat">🎥 Videochat</button>
 <button type="button" class="wide" data-go="create/index.html#camera">📷 Kamera &amp; Filter</button></div>
 <h3>Leute</h3><div class="grid">
 <button type="button" data-go="profile/index.html?view=profile">👤 Profil</button><button type="button" data-go="profile/index.html?view=friends">👥 Freunde</button>
@@ -382,7 +389,7 @@ nav .ico img{width:24px;height:24px;border:0;border-radius:50%;
 <div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" aria-hidden="true"><div class="card"><h2 id="sheetTitle"></h2><div id="sheetBody"></div>
 <div class="actions"><button type="button" class="primary" id="sheetClose">Schließen</button></div></div></div>
 <script>
-const VERSION='2026.12.31-51';
+const VERSION='2026.12.31-52';
 const $=s=>document.querySelector(s);
 async function api(path,body){
  // Snapshot 47 (151): nie endlos haengen (Formular bliebe fuer immer
@@ -594,6 +601,10 @@ addEventListener('message',e=>{
    ||e.data.type==='flivanto:profile-updated')
    &&'avatar_url' in e.data){
   setShellUser(currentUser,{avatar_url:e.data.avatar_url});return}
+ // Snapshot 56 (1001-1010, KI1): News-Knopf auf Home öffnet das
+ // News-Sheet direkt in der Shell (Home bleibt dahinter stehen).
+ if(e.data==='flivanto:open-news'){closeDrawer();
+  sheet('📰 News – was ist neu?',newsHtml());return}
  if(e.data==='flivanto:open-live')go('live/index.html#live');
  if(e.data==='flivanto:open-games')go('games/index.html');
  const view=e.data&&e.data.type==='flivanto:open-profile'?e.data.view:null;
@@ -690,6 +701,10 @@ async function boot(afterLogin,loginUser){
    $('#bootNext').disabled=true;$('#bootRetry').disabled=true;
    currentUser=user;setAdminMenu(user);setDatingMenu(datingCreated);
    setShellUser(user,bootProfile);
+   // Snapshot 56 (1001-1010, KI1): Profil-Prüfung war fehlgeschlagen
+   // („Trotzdem weiter“) – Dating-Menü/Profilbild ehrlich nachladen,
+   // statt Dating versteckt und Avatar leer stehen zu lassen.
+   if(!bootProfile)refreshDatingMenu();
    authAnim.welcome(user);showApp();
    if(unseenWarning)setTimeout(()=>openMod(),1600);
    await new Promise(r=>setTimeout(r,1400));authAnim.stop();focusAppStart()};
@@ -829,7 +844,7 @@ function ytMiniPlay(videoId,title,start){
  let f=ytMiniState.frame;
  if(!f){
   f=document.createElement('iframe');
-  f.setAttribute('allow','autoplay; encrypted-media; picture-in-picture; fullscreen');
+  f.setAttribute('allow','autoplay; encrypted-media; fullscreen');f.setAttribute('sandbox','allow-scripts allow-same-origin allow-presentation');
   f.setAttribute('allowfullscreen','');
   f.referrerPolicy='strict-origin-when-cross-origin';
   f.addEventListener('load',()=>{
@@ -1011,6 +1026,10 @@ async function checkUpdate(){
 // Snapshot 41: News-Feed mit echten Updates, neueste zuerst.
 // Snapshot 45: Aufgaben 51-100, fuenf KIs.
 const NEWS=[
+ {date:'31.12.2026',version:'2026.12.31-52',title:'Aufgaben 1001–1100, Vier gewinnt komplett neu',
+  removed:['Verstecktes Ratespiel im Live – Spiele sind nur Mensch ärgere dich nicht und Vier gewinnt','Alte Spiel-ID connect4 im Live, die der Server nicht kannte'],
+  added:['Vier gewinnt komplett neu echt gebaut: blaues 7×6-Brett, Spalte antippen, Stein fällt animiert, Gewinnlinie leuchtet, Unentschieden und Revanche','Vier gewinnt im Spiele-Raum ohne Stream und im Live, mit Bot Tim und Bot Lisa in Standard-Stärke, Spieler kann den Bot-Platz übernehmen, Spiel-Chat bleibt','Genau 2 Spiele: Mensch ärgere dich nicht und Vier gewinnt – keine anderen Spiele'],
+  fixed:['Vier gewinnt im Live jetzt startbar, gleiche Spiel-ID überall','Fremdprofil aus dem Chat lädt wieder','Home zeigt ehrlich 2 Spiele, Start-Overlay deckt vollständig, News-Hinweis öffnet die News direkt','YouTube bleibt in Flivanto, läuft beim Reiterwechsel weiter, Live beendet es, kein Doppelton','Chat/Dating: Block gilt überall, keine Doppel-Nachrichten, Badges ehrlich','Profil/Wallet: Buchungen, CSV, Profilbild, Banner und Links ehrlich, Guthaben wird nie gesenkt','Moderation: Verwarnung 1 und 2, dann Strike 1, 7, 30 Tage bis permanent, CSAM sofort permanent, Doku und Gesundheit frei, Haupt-Admin wird nie gesperrt']},
  {date:'31.12.2026',version:'2026.12.31-51',title:'Aufgaben 901–1000, Mensch ärgere dich nicht komplett neu',
   removed:['Alle anderen 56 Spiele aus Spiele-Liste, Live-Auswahl und Engine gelöscht – sie kommen erst einzeln neu gebaut wieder rein','Falsches Rechteck-Brett bei Mensch ärgere dich nicht','Dating-Reiter im Profil ohne eigenes Dating-Profil','Externes Öffnen gemerkter YouTube-Videos aus dem Profil'],
   added:['Echtes Mensch-ärgere-dich-nicht-Kreuzbrett: 40 Felder Laufstrecke, 4 Häuser in den Ecken mit je 4 Figuren, Startfelder, 4 Zielreihen zur Mitte','Große bewegbare Figuren: antippen oder ziehen, Zielfeld leuchtet, jeder würfelt selbst, Bot Tim und Bot Lisa würfeln sichtbar selbst','Animationen: Figur zieht Schritt für Schritt, Schlagen fliegt zurück ins Haus, Gewinnen mit Konfetti'],
