@@ -268,7 +268,7 @@ function renderYtMeta(){
    :ytNow.playing?'▶ Läuft gerade: ':'⏸ Pausiert: '); // 73: unbekannt != laeuft
   meta('ytMeta',label+ytNow.title
    +(ytSavedMeta?' · '+ytSavedMeta:'')
-   +(ytNow.ended?' · rotes Play-Zeichen im YT-Reiter startet wieder'
+   +(ytNow.ended?' · Tippen startet es in Flivanto wieder'
      :' · Reiterwechsel geht, Live stoppt'));
   if(btn)btn.textContent=ytNow.ended?'▶ Nochmal ansehen →':'▶ Zum Video →';
   if(card)card.setAttribute('aria-label','YouTube in Flivanto öffnen: '
@@ -319,7 +319,17 @@ addEventListener('message',e=>{
   ytNow=null;renderYtMeta()}});
 askYtState();
 document.getElementById('cLive').onclick=()=>go('flivanto:open-live','../live/index.html#live');
-document.getElementById('cYt').onclick=()=>go('flivanto:open-youtube','../create/index.html#youtube');
+/* Snapshot 78 (3241, KI5): „Zum Video“/„Nochmal ansehen“ oeffnet
+   genau das Mini-Video (Shell-Protokoll open-youtube-video aus
+   77, create prueft + spielt in Flivanto, laufendes Video startet
+   nicht neu). Vorher ging es nur in den YT-Reiter - war dort ein
+   anderes Video geladen, spielte das rote Play-Zeichen das
+   falsche statt des auf Home versprochenen. Ohne Mini wie bisher
+   nur der Reiter. Nie extern. */
+document.getElementById('cYt').onclick=()=>ytNow
+ ?go({type:'flivanto:open-youtube-video',videoId:ytNow.id},
+     '../create/index.html#youtube&v='+ytNow.id)
+ :go('flivanto:open-youtube','../create/index.html#youtube');
 document.getElementById('cChat').onclick=()=>go('flivanto:open-chat','../chat/index.html');
 // 54 (801/802): Freunde/Dating sind echte Profil-Ansichten der Shell
 // ({type:'flivanto:open-profile',view}), allein geoeffnet dieselbe URL.
