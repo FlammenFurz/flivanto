@@ -365,14 +365,18 @@ function cleanLinkLabel(raw, hostname) {
 // Dezimal-/Hex-IPs schon auf Dotted-Quad, hier zaehlt der Bereich.
 function isPublicLinkHostname(hostname) {
   const h = String(hostname || '').toLowerCase().replace(/\.$/, '');
-  if (!h || h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local')
-      || h.endsWith('.internal') || h.endsWith('.home.arpa') || h.endsWith('.invalid')
-      || h.endsWith('.test') || h.endsWith('.example')) return false;
+  // Snapshot 70 (KI8, 2480): .lan/.corp/.intranet/.onion/.localdomain
+  // und IPv6-Doku/NAT64/ORCHID/Discard sind keine oeffentlichen Ziele.
+  if (!h || h === 'localhost'
+      || /\.(localhost|local|internal|home\.arpa|invalid|test|example|lan|corp|intranet|onion|localdomain|home)$/.test(h)) return false;
   if (h.startsWith('[')) { // IPv6-Literal: nur global unicast grob
     const ip = h.slice(1, -1);
     if (ip === '::1' || ip === '::' || ip.startsWith('fe8') || ip.startsWith('fe9')
         || ip.startsWith('fea') || ip.startsWith('feb') || ip.startsWith('fc')
-        || ip.startsWith('fd') || ip.startsWith('ff') || ip.startsWith('::ffff:')) return false;
+        || ip.startsWith('fd') || ip.startsWith('ff') || ip.startsWith('::ffff:')
+        || ip.startsWith('2001:db8:') || ip === '2001:db8::'
+        || ip.startsWith('64:ff9b:') || ip.startsWith('100::')
+        || /^2001:(0|2|1[0-9a-f]):/.test(ip)) return false;
     return h.includes('.') || ip.includes(':');
   }
   const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
@@ -505,7 +509,8 @@ function publicUser(u, { self = false, canSee = null } = {}) {
   // Kanonisch ist profiles.account_visibility/show_city (Einstellungen
   // schreiben dorthin); users.visibility/show_city sind Alt-Felder.
   const visibility = ['public', 'followers', 'private'].includes(u.account_visibility)
-    ? u.account_visibility : (u.visibility || 'public');
+    ? u.account_visibility
+    : (['public', 'followers', 'private'].includes(u.visibility) ? u.visibility : 'public');
   const showCity = u.profile_show_city != null ? u.profile_show_city === 1 || u.profile_show_city === true
     : !!u.show_city;
   const showDistance = u.profile_show_distance != null
@@ -517,7 +522,7 @@ function publicUser(u, { self = false, canSee = null } = {}) {
     ? `/api/profile/avatar/${u.username}?v=${u._avatar_version}`
     : safeOwnAvatarUrl(u);
   const base = {
-    id: u.id, username: u.username, display_name: safeDisplayName(u),
+    id: u.id, username: safeAltUsername(u.username) || 'entfernter-nutzer', display_name: safeDisplayName(u), // Snapshot 70 (2476)
     bio: visible ? safeBio(u) : '',
     avatar_url: avatarUrl,
     banner_url: visible && u._banner_version
@@ -1376,6 +1381,16 @@ async function serveProfileImage(env, req, user, kind, username, url) {
   if (!row || !row.email_verified_at || row.deactivated_at || !adultOk(row.birthdate)
       || (row.is_banned && !isMainAdmin(row))) {
     return fail(404, 'image_not_found', 'Bild nicht gefunden.');
+  }
+  // Snapshot 70 (KI8, 2479): Block umging die Bild-Sichtbarkeit -
+  // blockierte Personen holten Avatar/Banner direkt per URL.
+  if (row.id !== user.id) {
+    try {
+      const blocked = await first(env,
+        `SELECT 1 AS x FROM blocks WHERE (blocker_id=?1 AND blocked_id=?2)
+           OR (blocker_id=?2 AND blocked_id=?1)`, user.id, row.id);
+      if (blocked) return fail(404, 'image_not_found', 'Bild nicht gefunden.');
+    } catch { /* blocks-Tabelle fehlt in Alt-DB: wie bisher */ }
   }
   if (kind === 'banner' && row.id !== user.id) {
     // Banner folgt der Profil-Sichtbarkeit (wie banner_url im JSON).

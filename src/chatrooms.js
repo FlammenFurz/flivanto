@@ -1,3 +1,10 @@
+// Flivanto Snapshot 70 / KI6 (2451–2460): Chaträume/Freunde/Dating/
+// Postfach – Einladung nur von noch verwaltungsberechtigten
+// Einladern (kein Selbst-/Ex-Mod-Invite), gebannte Raum-Mods
+// verwalten nichts, Badges ohne Block/Eigenmitgliedschaft ehrlich,
+// globale Moderation erreicht Räume inaktiver Ersteller, Bilder
+// ohne JFXX-/Adobe-Fremdinhalt und ohne WebP-Animation-Subchunks,
+// Verifiziert-/Flag-Werte konsistent strikt.
 // Flivanto Snapshot 69 / KI6 (2351–2360): Chaträume/Freunde/Dating/
 // Postfach – Strike-Suspendierte auch als Absender/Teilnehmer
 // unsichtbar, Raum-Bann schlägt Alt-Mitgliedschaft, Einladung nur
@@ -287,7 +294,11 @@ const posInt = v => {
 };
 // Snapshot 68 (2257): Flags strikt – "false"/"0" (Alt-/Hand-Daten)
 // sind wahrheitswertig und machten Nutzer zu Admins/Gesperrten.
-const strictFlag = v => v === 1 || v === true || v === '1' || v === 'true';
+// Snapshot 70 (2456): 'TRUE'/'True' aus Alt-/Hand-Daten zählt wie
+// 'true' – sonst war ein Konto für sich selbst aktiv (requireAdult),
+// für alle anderen aber unsichtbar (eligibleSql), oder umgekehrt.
+const strictFlag = v => v === 1 || v === true || v === '1' ||
+  (typeof v === 'string' && v.trim().toLowerCase() === 'true');
 function clampLimit(v, def, max) {
   const n = Number(v);
   if (!Number.isFinite(n) || n < 1) return def;
@@ -351,12 +362,19 @@ function eligibleSql(alias) {
   // Nachrichten ungelesen, sie standen in Suche/Teilnehmerliste und
   // konnten per Freigabe/Einladung in Räume geholt werden, obwohl
   // sie selbst nichts nutzen dürfen. Haupt-Admin bleibt ausgenommen.
-  const mainAdminSql = `(COALESCE(${alias}.is_main_admin,0) IN (1,'1','true') OR (lower(${alias}.username)='mrflammenfurz' AND (COALESCE(${alias}.is_admin,0) IN (1,'1','true') OR ${alias}.role IN ('admin','superadmin'))))`;
-  return `${alias}.email_verified_at IS NOT NULL AND (COALESCE(${alias}.is_banned,0) IN (0,'0','false') OR ${mainAdminSql})
+  // Snapshot 70 (2456): email_verified_at=''/'0'/'false' ist NICHT
+  // verifiziert (IS NOT NULL ließ es durch), deactivated_at='' ist
+  // nicht deaktiviert, Flag-Schreibweisen wie strictFlag.
+  const flagTrue = col => `(COALESCE(${alias}.${col},0) IN (1,'1') OR lower(trim(CAST(COALESCE(${alias}.${col},'') AS TEXT)))='true')`;
+  const mainAdminSql = `(${flagTrue('is_main_admin')} OR (lower(${alias}.username)='mrflammenfurz' AND (${flagTrue('is_admin')} OR ${alias}.role IN ('admin','superadmin'))))`;
+  return `${alias}.email_verified_at IS NOT NULL
+    AND trim(CAST(${alias}.email_verified_at AS TEXT)) NOT IN ('','0','false','FALSE','null','NULL')
+    AND ((COALESCE(${alias}.is_banned,0) IN (0,'0') OR lower(trim(CAST(COALESCE(${alias}.is_banned,'') AS TEXT))) IN ('false','')) OR ${mainAdminSql})
     AND (${alias}.suspended_until IS NULL OR ${alias}.suspended_until=''
       OR replace(substr(${alias}.suspended_until,1,19),'T',' ')<=datetime('now')
       OR ${mainAdminSql})
-    AND ${alias}.deactivated_at IS NULL AND ${alias}.birthdate IS NOT NULL
+    AND (${alias}.deactivated_at IS NULL OR ${alias}.deactivated_at='')
+    AND ${alias}.birthdate IS NOT NULL
     AND date(${alias}.birthdate)=${alias}.birthdate
     AND ${alias}.birthdate BETWEEN '${earliest}' AND '${latest}'`;
 }
@@ -400,6 +418,12 @@ function effectiveRole(u) {
 }
 const roleRank = role => Math.max(0, ROLES.indexOf(role));
 
+// Snapshot 70 (2456): wie eligibleSql – ''/'0'/'false' ist kein
+// Verifiziert-Zeitstempel, '' keine Deaktivierung.
+const isVerifiedAt = v => typeof v === 'string'
+  ? !['', '0', 'false', 'null'].includes(v.trim().toLowerCase())
+  : !!v && v !== 0;
+const isDeactivatedAt = v => typeof v === 'string' ? v.trim() !== '' : !!v;
 async function getSessionUser(request, env) {
   const token = sessionToken(request);
   if (!token) return null;
@@ -431,7 +455,7 @@ async function getSessionUser(request, env) {
   // Snapshot 50: Session Gesperrter nicht loeschen, sonst ist der
   // Einspruch (me/moderation/appeal) unerreichbar; requireAdult und
   // das Router-Gate blockieren damit trotzdem alles andere.
-  if (!user.email_verified_at || user.deactivated_at)
+  if (!isVerifiedAt(user.email_verified_at) || isDeactivatedAt(user.deactivated_at))
     await env.DB.prepare('DELETE FROM sessions WHERE token_hash=?').bind(tokenHash).run().catch(() => {});
   return user;
 }
@@ -451,9 +475,9 @@ async function requireAdult(request, env) {
       String(user.suspended_until).replace(' ', 'T') > new Date().toISOString())
     return { error: fail(403, 'suspended',
       `🚫 Konto gesperrt bis ${new Date(user.suspended_until).toLocaleString('de-DE')}.`) };
-  if (!user.email_verified_at)
+  if (!isVerifiedAt(user.email_verified_at))
     return { error: fail(403, 'email_not_verified', 'Bitte bestätige zuerst deine E-Mail-Adresse.') };
-  if (user.deactivated_at) return { error: fail(403, 'deactivated', 'Dieses Konto ist deaktiviert.') };
+  if (isDeactivatedAt(user.deactivated_at)) return { error: fail(403, 'deactivated', 'Dieses Konto ist deaktiviert.') };
   const age = ageFromBirthdate(user.birthdate);
   if (age === null || age < 18) {
     // Fail-closed wie legacy.js requireAdult: Session widerrufen,
@@ -552,10 +576,12 @@ function imageDimensionsAndMetadata(mime, bin) {
       if (!allowed.includes(type)) hasMetadata = true;
       if (!seenIhdr && type !== 'IHDR') return null;
       if (type === 'IHDR') {
-        if (seenIhdr || len < 13) return null;
+        // Snapshot 70 (2455): IHDR ist exakt 13 Bytes; ein längerer
+        // Kopf versteckte beliebige Zusatzdaten im ersten Chunk.
+        if (seenIhdr || len !== 13) return null;
         seenIhdr = true;
         width = u32be(off + 8); height = u32be(off + 12);
-      } else if (type === 'IDAT') seenIdat = true;
+      } else if (type === 'IDAT') { if (len > 0) seenIdat = true; }
       else if (type === 'IEND') {
         seenIend = true;
         off += 12 + len;
@@ -587,6 +613,13 @@ function imageDimensionsAndMetadata(mime, bin) {
       // und COM sind Metadaten; nur APP0 (JFIF) und APP14 (Adobe)
       // bleiben. Alles andere Unbekannte wird ebenfalls abgelehnt.
       if (!allowed.includes(marker)) hasMetadata = true;
+      // Snapshot 70 (2455): APP0 nur als JFIF-Kopf (JFXX-Erweiterung
+      // trägt ein Thumbnail inkl. möglichem EXIF), APP14 nur als
+      // Adobe-Kopf – Fremdinhalt in erlaubten Segmenten ist Metadaten.
+      if (marker === 0xe0 && !(len >= 7 && bin.slice(off + 4, off + 9) === 'JFIF\0'))
+        hasMetadata = true;
+      if (marker === 0xee && !(len === 14 && bin.slice(off + 4, off + 10) === 'Adobe\0'))
+        hasMetadata = true;
       if ([0xc0, 0xc1, 0xc2].includes(marker)) {
         if (len < 7) return null;
         height = u16be(off + 5); width = u16be(off + 7);
@@ -608,7 +641,11 @@ function imageDimensionsAndMetadata(mime, bin) {
     return null; // kein EOI = kaputt/Polyglot
   }
   if (mime === 'image/webp') {
-    const allowed = ['VP8X', 'VP8 ', 'VP8L', 'ALPH', 'ANIM', 'ANMF'];
+    // Snapshot 70 (2455): ANIM/ANMF nicht mehr erlaubt – im ANMF-
+    // Frame stecken Sub-Chunks, die hier nicht geparst wurden und
+    // beliebige Metadaten (GPS/Text) verstecken konnten. Canvas-
+    // Bilder der App sind statisch (VP8/VP8L).
+    const allowed = ['VP8X', 'VP8 ', 'VP8L', 'ALPH'];
     let off = 12, width = 0, height = 0, hasMetadata = false, seenImage = false;
     while (off < bin.length) {
       if (off + 8 > bin.length) return null; // Anhang hinter den Chunks
@@ -616,10 +653,10 @@ function imageDimensionsAndMetadata(mime, bin) {
       const data = off + 8;
       if (len > bin.length || data + len > bin.length) return null;
       if (!allowed.includes(type)) hasMetadata = true;
-      if (type === 'VP8 ' || type === 'VP8L' || type === 'ANMF') seenImage = true;
+      if (type === 'VP8 ' || type === 'VP8L') seenImage = true;
       if (type === 'VP8X' && len >= 10) {
         width = u24le(data + 4) + 1; height = u24le(data + 7) + 1;
-        if (u8(data) & 0x2c) hasMetadata = true; // ICC-/EXIF-/XMP-Flag
+        if (u8(data) & 0x2e) hasMetadata = true; // Animation/ICC/EXIF/XMP
       } else if (type === 'VP8L' && len >= 5) {
         if (u8(data) !== 0x2f) return null;
         const bits = u32le(data + 1);
@@ -896,8 +933,12 @@ function roomView(r, meId) {
 // Ersteller). Ungelesen zählt nur Nachrichten, die die Liste auch
 // zeigt (Absender noch berechtigt, nicht blockiert, nicht gelöscht) –
 // sonst stünde eine Badge über unsichtbaren Nachrichten.
-// Bind-Reihenfolge: my_invite x4, my_join_request x4, my_role,
-// unread (Mitglied, Absender<>ich, Blocker) = 12x me.id, danach
+// Bind-Reihenfolge: roomSelectBinds() unten (my_invite x5,
+// my_join_request x5, my_role, unread) = 14x me.id + 2x globalMod.
+// Snapshot 70 (2451/2453): Badge nur bei noch verwaltungs-
+// berechtigtem Einlader (Ersteller/Raum-Mod/Admin, nicht selbst,
+// nicht raumgesperrt), ohne Block mit Einlader und nicht schon
+// Mitglied; Anfrage-Badge nur privat und nicht schon Mitglied.
 // Snapshot 68 (2253): globaler Moderator 0/1 – wer mich blockiert
 // hat, dessen Nachrichten sehe ich nicht (Block beidseitig wie bei
 // Kommentaren), also zählen sie auch nicht ungelesen; Raum-/
@@ -906,12 +947,29 @@ const ROOM_SELECT = `
   SELECT r.id,r.creator_id,r.name,r.description,r.max_members,r.visibility,r.last_message_at,r.created_at,
          EXISTS(SELECT 1 FROM chat_room_invites iv JOIN users iu ON iu.id=iv.invited_by
            WHERE iv.room_id=r.id AND iv.user_id=? AND ${'ELIGIBLE_IU'}
+           AND iv.invited_by<>iv.user_id
+           AND (iv.invited_by=r.creator_id
+             OR EXISTS (SELECT 1 FROM chat_room_members im
+                         WHERE im.room_id=r.id AND im.user_id=iv.invited_by
+                           AND im.role IN ('creator','moderator'))
+             OR iu.role IN ('admin','superadmin')
+             OR COALESCE(iu.is_admin,0) IN (1,'1')
+             OR lower(trim(CAST(COALESCE(iu.is_admin,'') AS TEXT)))='true'
+             OR COALESCE(iu.is_main_admin,0) IN (1,'1')
+             OR lower(trim(CAST(COALESCE(iu.is_main_admin,'') AS TEXT)))='true')
            AND NOT EXISTS (SELECT 1 FROM chat_room_bans bn WHERE bn.room_id=r.id AND bn.user_id=?)
+           AND NOT EXISTS (SELECT 1 FROM chat_room_bans bn2 WHERE bn2.room_id=r.id
+                            AND bn2.user_id=iv.invited_by AND iv.invited_by<>r.creator_id)
+           AND NOT EXISTS (SELECT 1 FROM chat_room_members mm2
+                            WHERE mm2.room_id=r.id AND mm2.user_id=?)
            AND NOT EXISTS (SELECT 1 FROM blocks b
-                            WHERE (b.blocker_id=? AND b.blocked_id=r.creator_id)
-                               OR (b.blocker_id=r.creator_id AND b.blocked_id=?))) AS my_invite,
+                            WHERE (b.blocker_id=? AND b.blocked_id IN (r.creator_id,iv.invited_by))
+                               OR (b.blocked_id=? AND b.blocker_id IN (r.creator_id,iv.invited_by)))) AS my_invite,
          EXISTS(SELECT 1 FROM chat_room_join_requests jr WHERE jr.room_id=r.id AND jr.user_id=?
+           AND r.visibility='private'
            AND NOT EXISTS (SELECT 1 FROM chat_room_bans bn WHERE bn.room_id=r.id AND bn.user_id=?)
+           AND NOT EXISTS (SELECT 1 FROM chat_room_members mm3
+                            WHERE mm3.room_id=r.id AND mm3.user_id=?)
            AND NOT EXISTS (SELECT 1 FROM blocks b
                             WHERE (b.blocker_id=? AND b.blocked_id=r.creator_id)
                                OR (b.blocker_id=r.creator_id AND b.blocked_id=?))) AS my_join_request,
@@ -924,12 +982,14 @@ const ROOM_SELECT = `
             JOIN users su ON su.id=msg.sender_id
            WHERE msg.room_id=r.id AND msg.id>mm.last_read_message_id
              AND msg.sender_id<>? AND msg.deleted_at IS NULL
-             AND ${'ELIGIBLE_SU'}
+             AND (${'ELIGIBLE_SU'} OR ?=1)
              AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id=? AND b.blocked_id=msg.sender_id)
              AND (mm.role IN ('creator','moderator') OR ?=1
                   OR NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id=msg.sender_id AND b.blocked_id=mm.user_id))
          ) AS unread_count
     FROM chat_rooms r JOIN users cu ON cu.id=r.creator_id`;
+const roomSelectBinds = (meId, globalMod) =>
+  [...Array(13).fill(meId), globalMod, meId, globalMod];
 const roomSelectSql = () => ROOM_SELECT
   .replace('ELIGIBLE_IU', eligibleSql('iu')) // Snapshot 69 (2353)
   .replace('ELIGIBLE_MU', eligibleSql('mu'))
@@ -939,10 +999,13 @@ async function loadRoom(env, roomId, me) {
   const meId = me && typeof me === 'object' ? me.id : me;
   const globalMod = me && typeof me === 'object' &&
     roleRank(effectiveRole(me)) >= roleRank('moderator') ? 1 : 0;
+  // Snapshot 70 (2454): Globale Moderation/Admin erreicht auch
+  // Räume inzwischen gesperrter/suspendierter Ersteller (löschen/
+  // moderieren) – normale Nutzer sehen sie weiter nicht.
   const sql = roomSelectSql() +
-    ` WHERE r.id=? AND (${eligibleSql('cu')} OR r.creator_id=?)`;
+    ` WHERE r.id=? AND (${eligibleSql('cu')} OR r.creator_id=? OR ?=1)`;
   return env.DB.prepare(sql)
-    .bind(...Array(12).fill(meId), globalMod, roomId, meId).first();
+    .bind(...roomSelectBinds(meId, globalMod), roomId, meId, globalMod).first();
 }
 async function myMembership(env, roomId, userId) {
   return env.DB.prepare('SELECT role,last_read_message_id,joined_at FROM chat_room_members WHERE room_id=? AND user_id=?')
@@ -969,12 +1032,23 @@ async function blockedEither(env, a, b) {
 // einladende Person noch berechtigt ist (verifiziert, 18-120,
 // nicht gesperrt/suspendiert/deaktiviert) – die Einladungsliste
 // filterte das schon, Badge/Annehmen/Beitritt taten es nicht.
-async function inviterEligible(env, invitedBy) {
-  if (!invitedBy) return false;
+async function inviterEligible(env, invitedBy, room, inviteeId) {
+  if (!invitedBy || !room || invitedBy === inviteeId) return false;
+  // Snapshot 70 (2451): Einlader muss noch verwalten dürfen –
+  // Ersteller, Raum-Moderator oder globaler Admin, nicht selbst
+  // raumgesperrt. Eine Alt-Einladung eines inzwischen entfernten/
+  // degradierten Mitglieds (oder Selbst-Einladung) öffnet keinen
+  // privaten Raum mehr.
   const row = await env.DB.prepare(
-    `SELECT u.id FROM users u WHERE u.id=? AND ${eligibleSql('u')}`)
+    `SELECT u.id,u.username,u.is_admin,u.role,u.is_main_admin
+       FROM users u WHERE u.id=? AND ${eligibleSql('u')}`)
     .bind(invitedBy).first().catch(() => null);
-  return !!row;
+  if (!row) return false;
+  if (invitedBy === room.creator_id) return true;
+  if (roleRank(effectiveRole(row)) >= roleRank('admin')) return true;
+  if (await isRoomBanned(env, room.id, invitedBy)) return false;
+  const m = await myMembership(env, room.id, invitedBy);
+  return !!m && (m.role === 'moderator' || m.role === 'creator');
 }
 // Snapshot 69 (2352): Raum-Bann schlägt eine Alt-Mitgliedschaft
 // (Bann + Mitgliedschaft gleichzeitig aus Alt-/Hand-Daten oder
@@ -1070,13 +1144,29 @@ export async function handleChatRooms(request, env, path) {
          JOIN users iu ON iu.id=iv.invited_by
          JOIN chat_rooms r ON r.id=iv.room_id
         WHERE iv.user_id=? AND ${eligibleSql('iu')}
+          AND iv.invited_by<>iv.user_id
+          AND (iv.invited_by=r.creator_id
+            OR EXISTS (SELECT 1 FROM chat_room_members im
+                        WHERE im.room_id=r.id AND im.user_id=iv.invited_by
+                          AND im.role IN ('creator','moderator'))
+            OR iu.role IN ('admin','superadmin')
+            OR COALESCE(iu.is_admin,0) IN (1,'1')
+            OR lower(trim(CAST(COALESCE(iu.is_admin,'') AS TEXT)))='true'
+            OR COALESCE(iu.is_main_admin,0) IN (1,'1')
+            OR lower(trim(CAST(COALESCE(iu.is_main_admin,'') AS TEXT)))='true')
+          AND NOT EXISTS (SELECT 1 FROM chat_room_bans bn2
+                           WHERE bn2.room_id=iv.room_id
+                             AND bn2.user_id=iv.invited_by
+                             AND iv.invited_by<>r.creator_id)
+          AND NOT EXISTS (SELECT 1 FROM chat_room_members mm
+                           WHERE mm.room_id=iv.room_id AND mm.user_id=?)
           AND NOT EXISTS (SELECT 1 FROM chat_room_bans bn
                            WHERE bn.room_id=iv.room_id AND bn.user_id=?)
           AND NOT EXISTS (SELECT 1 FROM blocks b
                            WHERE (b.blocker_id=? AND b.blocked_id IN (r.creator_id,iv.invited_by))
                               OR (b.blocked_id=? AND b.blocker_id IN (r.creator_id,iv.invited_by)))
         ORDER BY iv.created_at DESC LIMIT 100`)
-      .bind(me.id, me.id, me.id, me.id).all();
+      .bind(me.id, me.id, me.id, me.id, me.id).all();
     const invites = [];
     for (const iv of results || []) {
       const room = await loadRoom(env, iv.room_id, me);
@@ -1267,15 +1357,16 @@ export async function handleChatRooms(request, env, path) {
       // Snapshot 54 (851): Suche findet Räume auch über Ersteller-
       // Name/Benutzername, nicht nur Raumname/Beschreibung.
       const sql = roomSelectSql() + `
-        WHERE (${eligibleSql('cu')} OR r.creator_id=?)
-          AND (r.creator_id=? OR NOT EXISTS (SELECT 1 FROM chat_room_bans bn WHERE bn.room_id=r.id AND bn.user_id=?))
+        WHERE (${eligibleSql('cu')} OR r.creator_id=? OR ?=1)
+          AND (r.creator_id=? OR ?=1 OR NOT EXISTS (SELECT 1 FROM chat_room_bans bn WHERE bn.room_id=r.id AND bn.user_id=?))
           ${mine ? 'AND EXISTS (SELECT 1 FROM chat_room_members mm WHERE mm.room_id=r.id AND mm.user_id=?)' : ''}
           ${like ? `AND (r.name LIKE ? ESCAPE '\\' OR r.description LIKE ? ESCAPE '\\'
                      OR cu.username LIKE ? ESCAPE '\\' OR cu.display_name LIKE ? ESCAPE '\\')` : ''}
         ORDER BY COALESCE(r.last_message_at,r.created_at) DESC, r.id DESC
         LIMIT ? OFFSET ?`;
-      const binds = [...Array(12).fill(me.id),
-        roleRank(effectiveRole(me)) >= roleRank('moderator') ? 1 : 0, me.id, me.id, me.id];
+      const globalMod = roleRank(effectiveRole(me)) >= roleRank('moderator') ? 1 : 0;
+      const binds = [...roomSelectBinds(me.id, globalMod),
+        me.id, globalMod, me.id, globalMod, me.id];
       if (mine) binds.push(me.id);
       if (like) binds.push(like, like, like, like);
       binds.push(limit, offset);
@@ -1446,7 +1537,7 @@ export async function handleChatRooms(request, env, path) {
       if (!invited)
         return fail(403, 'private_room',
           'Dieser Raum ist privat. Du brauchst eine Einladung oder eine freigegebene Beitrittsanfrage.');
-      if (!(await inviterEligible(env, iv.invited_by)))
+      if (!(await inviterEligible(env, iv.invited_by, room, me.id)))
         return fail(403, 'invite_not_valid',
           'Diese Einladung ist gerade nicht gültig, weil die einladende Person nicht aktiv ist.');
       if (await blockedEither(env, me.id, room.creator_id))
@@ -1526,7 +1617,7 @@ export async function handleChatRooms(request, env, path) {
           .bind(roomId, me.id).run();
         return json({ ok: true, already_member: true, room: roomView(room, me.id) });
       }
-      if (!(await inviterEligible(env, iv.invited_by)))
+      if (!(await inviterEligible(env, iv.invited_by, room, me.id)))
         return fail(403, 'invite_not_valid',
           'Diese Einladung ist gerade nicht gültig, weil die einladende Person nicht aktiv ist.');
       if (await blockedEither(env, me.id, room.creator_id))
@@ -1545,6 +1636,11 @@ export async function handleChatRooms(request, env, path) {
     }
     if (!canManageAccess(power))
       return fail(403, 'forbidden', 'Nur Ersteller oder Raum-Moderatoren können Einladungen verwalten.');
+    // Snapshot 70 (2452): Gebannter Raum-Mod (Bann+Alt-Mitgliedschaft)
+    // verwaltet nichts mehr – vorher konnte er weiter einladen,
+    // freigeben, entfernen/sperren und Meldungen löschen.
+    if (await roomBanBlocks(env, room, membership, power, me))
+      return fail(403, 'room_banned', 'Du bist in diesem Raum gesperrt.');
     if (method === 'GET' && seg.length === 2) {
       const { results } = await env.DB.prepare(
         `SELECT u.id AS user_id,u.username,u.display_name,u.avatar_url,iv.created_at AS invited_at
@@ -1610,6 +1706,8 @@ export async function handleChatRooms(request, env, path) {
     }
     if (room.visibility !== 'private')
       return fail(409, 'room_public', 'Dieser Raum ist öffentlich – du kannst direkt beitreten.');
+    if (membership && await roomBanBlocks(env, room, membership, power, me)) /* 2452 */
+      return fail(403, 'room_banned', 'Du bist in diesem Raum gesperrt.');
     if (membership) return json({ ok: true, already_member: true, room: roomView(room, me.id) });
     if (await isRoomBanned(env, roomId, me.id))
       return fail(403, 'room_banned', 'Du bist in diesem Raum gesperrt.');
@@ -1627,6 +1725,8 @@ export async function handleChatRooms(request, env, path) {
   if (action === 'join-requests') {
     if (!canManageAccess(power))
       return fail(403, 'forbidden', 'Nur Ersteller oder Raum-Moderatoren können Beitrittsanfragen verwalten.');
+    if (await roomBanBlocks(env, room, membership, power, me)) /* 2452 */
+      return fail(403, 'room_banned', 'Du bist in diesem Raum gesperrt.');
     if (method === 'GET' && seg.length === 2) {
       const { results } = await env.DB.prepare(
         `SELECT u.id AS user_id,u.username,u.display_name,u.avatar_url,jr.created_at AS requested_at
@@ -1692,10 +1792,11 @@ export async function handleChatRooms(request, env, path) {
       `SELECT u.id AS user_id,u.username,u.display_name,u.avatar_url,m.role,m.joined_at,
               EXISTS(SELECT 1 FROM blocks b WHERE b.blocker_id=? AND b.blocked_id=u.id) AS blocked_by_me
          FROM chat_room_members m JOIN users u ON u.id=m.user_id
-        WHERE m.room_id=? AND (${eligibleSql('u')} OR u.id=?)
+        WHERE m.room_id=? AND (${eligibleSql('u')} OR u.id=? OR ?=1)
         ORDER BY CASE m.role WHEN 'creator' THEN 0 WHEN 'moderator' THEN 1 ELSE 2 END,
                  m.joined_at ASC, u.id ASC
-        LIMIT ? OFFSET ?`).bind(me.id, roomId, me.id, limit, offset).all();
+        LIMIT ? OFFSET ?`).bind(me.id, roomId, me.id,
+          power.isGlobalMod ? 1 : 0, limit, offset).all(); /* 2454 */
     const members = (results || []).map(m => ({
       id: m.user_id, user_id: m.user_id, username: m.username, display_name: safeDisplayName(m.display_name, m.username),
       avatar_url: safeAvatarUrl(m.avatar_url, m.username), role: m.role, joined_at: m.joined_at,
@@ -1738,11 +1839,12 @@ export async function handleChatRooms(request, env, path) {
           FROM chat_room_messages msg JOIN users su ON su.id=msg.sender_id
           LEFT JOIN chat_room_message_images im ON im.message_id=msg.id
          WHERE msg.room_id=?
-           AND (${eligibleSql('su')} OR msg.sender_id=?)
+           AND (${eligibleSql('su')} OR msg.sender_id=? OR ?=1)
            AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id=? AND b.blocked_id=msg.sender_id)
            ${power.canModerate ? '' : 'AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id=msg.sender_id AND b.blocked_id=?)'}`;
       const baseBinds = power.canModerate
-        ? [roomId, me.id, me.id] : [roomId, me.id, me.id, me.id];
+        ? [roomId, me.id, power.isGlobalMod ? 1 : 0, me.id]
+        : [roomId, me.id, 0, me.id, me.id]; /* 2454 */
       let rows;
       if (after !== null) {
         // Polling: alles Neue nach after_id, aufsteigend.
@@ -1917,12 +2019,12 @@ export async function handleChatRooms(request, env, path) {
            JOIN chat_room_message_images im ON im.message_id=msg.id
            JOIN users su ON su.id=msg.sender_id
           WHERE msg.id=? AND msg.room_id=? AND msg.deleted_at IS NULL
-            AND (${eligibleSql('su')} OR msg.sender_id=?)
+            AND (${eligibleSql('su')} OR msg.sender_id=? OR ?=1)
             AND NOT EXISTS (SELECT 1 FROM blocks b
                              WHERE b.blocker_id=? AND b.blocked_id=msg.sender_id)
             ${power.canModerate ? '' : 'AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id=msg.sender_id AND b.blocked_id=?)'}`)
-        .bind(messageId, roomId, me.id, me.id,
-              ...(power.canModerate ? [] : [me.id])).first();
+        .bind(messageId, roomId, me.id, power.isGlobalMod ? 1 : 0, me.id,
+              ...(power.canModerate ? [] : [me.id])).first(); /* 2454 */
       // Snapshot 52: Alt-Nachricht mit verbotener Bildunterschrift
       // liefert auch per Direktlink kein Bild mehr (Liste versteckte
       // es schon, der Bild-Endpunkt pruefte den Text nicht).
@@ -1954,6 +2056,8 @@ export async function handleChatRooms(request, env, path) {
       });
     }
     if (method === 'DELETE' && seg.length === 3) {
+      if (await roomBanBlocks(env, room, membership, power, me)) /* 2452 */
+        return fail(403, 'room_banned', 'Du bist in diesem Raum gesperrt.');
       const messageId = posInt(seg[2]);
       if (!messageId) return fail(404, 'message_not_found', 'Nachricht nicht gefunden');
       const msg = await env.DB.prepare(
@@ -2018,6 +2122,8 @@ export async function handleChatRooms(request, env, path) {
   // globaler Moderator/Admin. banned_by wird bewusst nicht ausgeliefert
   // (Admins bleiben unkenntlich), der Sperrgrund schon (Entscheidungshilfe).
   if (method === 'GET' && action === 'bans' && seg.length === 2) {
+    if (await roomBanBlocks(env, room, membership, power, me)) /* 2452 */
+      return fail(403, 'room_banned', 'Du bist in diesem Raum gesperrt.');
     if (!power.canModerate)
       return fail(403, 'forbidden', 'Nur Ersteller, Moderatoren oder Admins können gesperrte Personen sehen.');
     const limit = clampLimit(url.searchParams.get('limit'), 100, 200);
@@ -2048,6 +2154,8 @@ export async function handleChatRooms(request, env, path) {
     if (!targetId) return fail(400, 'invalid_user', 'Ungültiger Nutzer');
     if (!power.canModerate)
       return fail(403, 'forbidden', 'Nur Ersteller oder Moderatoren können Teilnehmer entfernen oder sperren.');
+    if (await roomBanBlocks(env, room, membership, power, me)) /* 2452 */
+      return fail(403, 'room_banned', 'Du bist in diesem Raum gesperrt.');
     if (targetId === me.id)
       return fail(400, 'invalid_user', 'Du kannst dich nicht selbst entfernen oder sperren.');
     if (targetId === room.creator_id)
