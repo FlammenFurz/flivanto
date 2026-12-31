@@ -108,7 +108,31 @@ nav .plus{font-size:21px;line-height:1.5;padding-top:5px}
 #sheet .actions button{min-height:50px;font-size:15px}
 @media(max-width:380px){.logo{font-size:34px}.card{padding:16px 12px}
  #topbar button{padding-inline:9px}nav button{font-size:9.5px}}
+@media(max-width:480px){#walletBtn{display:none}}
 @media (prefers-reduced-motion:reduce){button{transition:none}button:active{transform:none}}
+
+/* Snapshot 27 (KI4): Handy 320-430px – nichts abgeschnitten/ueberlappt.
+   Nav-Beschriftung unten ist "Post" (aria-label Posteingang), weil
+   "Posteingang" in 7 Spalten bei 320-390px immer abgeschnitten war. */
+nav button{min-height:52px}
+nav .plus{font-size:20px;line-height:1.35;padding-top:2px}
+#drawer .grid button{white-space:normal;overflow:visible;text-overflow:clip}
+#sheet .row{flex-wrap:wrap}
+@media(max-width:430px){
+ #topbar{gap:6px;padding-inline:8px}
+ #topbar .brand{font-size:17px}
+ #topbar button{min-height:38px;padding:7px 9px;font-size:12.5px}
+ nav button{font-size:10px;letter-spacing:-.01em}
+}
+@media(max-width:360px){
+ #gate{padding-inline:10px}
+ .card{padding:16px 12px}
+ .two button{font-size:14px;padding-inline:4px}
+ #topbar .brand{font-size:16px}
+ #topbar button{padding-inline:8px}
+ nav button{font-size:9.5px}
+ #drawer .panel{width:min(320px,92vw);padding-inline:12px}
+}
 </style></head><body>
 <section id="gate">
  <div class="logo">🔥 Fli<b>vanto</b></div>
@@ -141,7 +165,7 @@ nav .plus{font-size:21px;line-height:1.5;padding-top:5px}
  </div>
 </section>
 <main id="app">
- <header id="topbar"><button class="ghost" id="menuBtn" aria-label="Menü öffnen">☰ Menü</button><div class="brand">🔥 Fli<b>vanto</b></div><button class="ghost" id="walletBtn">🪙 Wallet</button></header>
+ <header id="topbar"><button class="ghost" id="menuBtn" aria-label="Menü öffnen">☰ Menü</button><div class="brand">🔥 Fli<b>vanto</b></div><button class="ghost" id="chatBtn">💬 Räume</button><button class="ghost" id="walletBtn">🪙 Wallet</button></header>
  <iframe id="frame" title="Flivanto" allow="camera;microphone;display-capture;autoplay"></iframe>
  <nav id="nav">
   <button data-src="feed/index.html" class="on">🏠<br>Start</button>
@@ -149,7 +173,7 @@ nav .plus{font-size:21px;line-height:1.5;padding-top:5px}
   <button data-src="live/index.html">🔴<br>Live</button>
   <button data-src="create/index.html" class="plus" aria-label="Erstellen">＋</button>
   <button data-src="profile/index.html?view=dating">💘<br>Dating</button>
-  <button data-src="profile/index.html?view=inbox">💬<br>Posteingang</button>
+  <button data-src="profile/index.html?view=inbox" aria-label="Posteingang">💬<br>Post</button>
   <button data-src="profile/index.html?view=profile">👤<br>Profil</button>
  </nav>
 </main>
@@ -166,7 +190,8 @@ nav .plus{font-size:21px;line-height:1.5;padding-top:5px}
 <button data-go="create/index.html#upload">⬆ Hochladen</button><button data-go="create/index.html#drafts">▦ Entwürfe</button></div>
 <h3>Leute</h3><div class="grid">
 <button data-go="profile/index.html#friends">👥 Freunde</button><button data-go="profile/index.html#inbox">📥 Posteingang</button>
-<button data-go="profile/index.html#dating">💘 Dating</button><button data-go="profile/index.html#profile">👤 Profil</button></div>
+<button data-go="profile/index.html#dating">💘 Dating</button><button data-go="chat/index.html">💬 Chaträume</button>
+<button data-go="profile/index.html#profile">👤 Profil</button></div>
 <h3>Konto</h3><div class="grid">
 <button id="mWallet">🪙 Wallet</button><button id="mSettings">⚙️ Einstellungen</button>
 <button id="mUpdate">🔄 Update prüfen</button><button id="mLogout">🚪 Abmelden</button></div>
@@ -175,7 +200,7 @@ nav .plus{font-size:21px;line-height:1.5;padding-top:5px}
 <div id="sheet" role="dialog"><div class="card"><h2 id="sheetTitle"></h2><div id="sheetBody"></div>
 <div class="actions"><button class="primary" id="sheetClose">Schließen</button></div></div></div>
 <script>
-const VERSION='2026.12.31-22';
+const VERSION='2026.12.31-23';
 const $=s=>document.querySelector(s);
 async function api(path,body){
  const r=await fetch(path,{method:body?'POST':'GET',credentials:'same-origin',
@@ -252,6 +277,7 @@ async function openWallet(){sheet('🪙 Wallet','<p>Lädt …</p>');
   <div class="row"><span>Guthaben</span><b>${Number(w.total_eur||w.eur||0).toLocaleString('de-DE',{style:'currency',currency:'EUR'})}</b></div>
   <p style="opacity:.8">Geschenke gibt es nur im Live. Echtgeld-Aufladung ist noch nicht aktiviert.</p>`);
  }catch(e){sheet('🪙 Wallet','<p>'+e.message+'</p>')}}
+$('#chatBtn').onclick=()=>go('chat/index.html');
 $('#walletBtn').onclick=openWallet;$('#mWallet').onclick=()=>{$('#drawer').classList.remove('on');openWallet()};
 $('#mSettings').onclick=()=>{$('#drawer').classList.remove('on');
  sheet('⚙️ Einstellungen',`<div class="row"><span>Version</span><b>${VERSION}</b></div>
