@@ -300,3 +300,8 @@ body::before{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
 .ytRecent button,.ytResultsHead button{min-height:44px}
 .ytNotice button{min-width:44px;min-height:44px}
 #ytAllBtn{min-height:44px;padding:8px 4px}
+/* Snapshot 68 (2246, KI5): Karten-Titel war nur ~18px hoch
+   (antippbar, aber kein fingerfreundliches Ziel) - jetzt 44px,
+   rotes Play-Zeichen unveraendert. */
+.ytCardTitle{min-height:44px;display:flex;align-items:center}
+.ytCardTitle b{margin:0}
