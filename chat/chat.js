@@ -1,4 +1,15 @@
-/* Flivanto Snapshot 56 / KI7 (1061–1070) – Chaträume + Freunde + Dating + Postfach.
+/* Flivanto Snapshot 57 / KI6 (1151–1160) – Chaträume + Freunde + Dating + Postfach.
+   1151 Kappungs-Hinweise aus Rohzeilen (Einladen/Suche), 1152 Freunde-
+   Zähler '+' aus Rohseiten, 1153 Dating-Fotos auch als eigenes
+   Profilbild-/Banner-Media, 1154 entferntes Profilbild/ausgeblendete
+   Stadt bleibt nicht als Altstand stehen, 1155 eigenes Profilbild im
+   Match-Chat echt laden, 1156 Aktivitäten-Badge auch in gefilterter
+   Ansicht ohne Blockierte, 1157 Blockliste vor Badge-Zählern laden +
+   Entblocken auf anderem Gerät übernehmen, 1158 Block/Entblocken
+   aktualisiert Badges auch ohne geladene Listen ('+' bleibt),
+   1159 Postfach-Kappungshinweis aus Rohzeilen, 1160 Raum-Badge bei
+   Suche ohne ungefilterten Stand ehrlich '?'.
+   Vorher Snapshot 56 / KI7 (1061–1070) – Chaträume + Freunde + Dating + Postfach.
    1061 keine Doppel-Räume, 1062 keine Doppel-Nachrichten (Idempotenz
    je Chat+Text), 1063 ehrliche Badges, 1064 Bilder ohne EXIF (Canvas-
    Re-Encode), 1065 Dating nur mit eigenem Profil + Stadt, 1066 genaue
@@ -117,7 +128,11 @@
     /* Snapshot 55: ehrliche Raum-Badge auch waehrend Suche, Block
        sofort ueberall, Pagination ohne Endlosschleife. */
     roomsBadgeSum: null, roomsBadgePlus: false, blockedIdsLocal: {},
-    roomsNoNewPages: 0, bansNoNewPages: 0, adminNoNewPages: 0
+    roomsNoNewPages: 0, bansNoNewPages: 0, adminNoNewPages: 0,
+    /* Snapshot 57: Kappung ('+') aus den rohen Server-Seiten merken –
+       nach Dedupe/Block-Filter ist die sichtbare Länge kleiner und
+       die Zahl sähe falsch exakt aus. */
+    friendsCapped: {}, friendsBadgePlus: false, inboxRawCapped: false
   };
 
   /* ---------- kleine Helfer ---------- */
@@ -177,6 +192,12 @@
     if (!str(person.display_name).trim() && !str(person.username).trim() &&
         !person.avatar_url) return;
     state.myPerson = Object.assign({}, state.myPerson || {}, person);
+    /* Snapshot 57: Explizit geliefertes avatar_url:null heißt
+       „Profilbild entfernt“ – der alte Stand darf nicht als
+       angeblich echtes Bild weiterlaufen (personLike verwirft null). */
+    if (p && typeof p === 'object' && 'avatar_url' in p && !p.avatar_url) {
+      delete state.myPerson.avatar_url;
+    }
   }
   function roleLabel(role) {
     if (role === 'owner') return 'Inhaber';
@@ -543,6 +564,15 @@
           merged[k] = v;
         }
       });
+      /* Snapshot 57: Frisch gelieferte Null-Werte für Bild/Banner/
+         Stadt sind eine echte Aussage (entfernt bzw. Stadt
+         ausgeblendet) – der Altstand aus Karte/Liste darf sie nicht
+         weiter zeigen. Bio/Interessen bleiben wie bisher erhalten,
+         sie waren im Ausgangskontext (z. B. Dating-Karte) sichtbar. */
+      var rawProfile = (data && data.profile) || {};
+      ['avatar_url', 'banner_url', 'city'].forEach(function (k) {
+        if (k in rawProfile && !rawProfile[k]) delete merged[k];
+      });
       renderPersonProfile(merged);
     }).catch(function () {
       if (seq !== state.personProfileSeq) return;
@@ -690,6 +720,11 @@
     } else if (state.roomsBadgeSum != null && !state.roomsError) {
       setTabBadge('rooms', state.roomsBadgePlus
         ? state.roomsBadgeSum + '+' : state.roomsBadgeSum);
+    } else if (!state.roomsError && state.roomsLoaded) {
+      /* Snapshot 57: Nur Suchergebnisse geladen (z. B. erster
+         ungefilterter Ladeversuch war fehlgeschlagen) – kein
+         erfundener/veralteter Zähler, ehrlich '?'. */
+      badgeUnknown('rooms');
     }
 
     function appendLoadMore() {
@@ -2365,7 +2400,7 @@
      inkl. Badge und Aktivitaeten. Server blendet zusaetzlich aus. */
   function applyBlockEverywhere(userId, name) {
     var uid = String(userId);
-    state.blockedIdsLocal[uid] = true;
+    state.blockedIdsLocal[uid] = Date.now();
     if (Array.isArray(state.blocks) &&
         !state.blocks.some(function (b) {
           return String(b.user_id != null ? b.user_id : b.id) === uid;
@@ -2412,7 +2447,10 @@
           .filter(function (x) { return String(x.user_id) !== uid; });
       });
       if (!(state.friendsErrors && state.friendsErrors.requests)) {
-        setFriendsBadge(state.followRequests.incoming.length);
+        /* '+' der vollen Server-Seite bleibt: hinter der Kappung
+           können weitere Anfragen stehen. */
+        setFriendsBadge(state.followRequests.incoming.length,
+          state.friendsBadgePlus);
       }
     }
     if (state.friends) renderFriends();
@@ -2457,6 +2495,11 @@
     if ($('flvc-dating-cards')) renderDatingCards();
     if (state.match && state.match.user &&
         String(state.match.user.id) === uid) closeMatch(true);
+    /* Snapshot 57: Badges immer echt nachzählen. Lokale Abzüge
+       sehen nur geladene/sichtbare Einträge – ohne geladenes
+       Postfach/Aktivitäten oder hinter einer Kappung blieben
+       Ungelesene der blockierten Person sonst in der Badge. */
+    loadBadges();
   }
   function blockUser(ctx) {
     /* Snapshot 56: Block gilt überall – auch aus einem Raum heraus
@@ -2593,12 +2636,13 @@
       if (seq !== state.manageSeq || !state.room || String(state.room.id) !== String(roomId)) return;
       inviteBox.replaceChildren();
       var invites = dedupeByUserId(data.invites);
+      var invitesRawCapped = Array.isArray(data.invites) && data.invites.length >= 200;
       if (!invites.length) {
         inviteBox.appendChild(el('p', 'flvc-note', 'Keine offenen Einladungen.'));
         return;
       }
-      if (invites.length >= 200) inviteBox.appendChild(el('p', 'flvc-note',
-        'Zeigt die ersten 200 offenen Einladungen.'));
+      if (invitesRawCapped) inviteBox.appendChild(el('p', 'flvc-note',
+        'Zeigt höchstens die ersten 200 offenen Einladungen – weitere können fehlen.'));
       invites.forEach(function (person) {
         inviteBox.appendChild(personRow(person, [
           smallBtn('Zurückziehen', 'ghost', function (btn) {
@@ -2622,12 +2666,14 @@
       if (seq !== state.manageSeq || !state.room || String(state.room.id) !== String(roomId)) return;
       requestBox.replaceChildren();
       var requests = dedupeByUserId(data.join_requests);
+      var requestsRawCapped = Array.isArray(data.join_requests) &&
+        data.join_requests.length >= 200;
       if (!requests.length) {
         requestBox.appendChild(el('p', 'flvc-note', 'Keine offenen Beitrittsanfragen.'));
         return;
       }
-      if (requests.length >= 200) requestBox.appendChild(el('p', 'flvc-note',
-        'Zeigt die ersten 200 offenen Beitrittsanfragen.'));
+      if (requestsRawCapped) requestBox.appendChild(el('p', 'flvc-note',
+        'Zeigt höchstens die ersten 200 offenen Beitrittsanfragen – weitere können fehlen.'));
       requests.forEach(function (person) {
         requestBox.appendChild(personRow(person, [
           smallBtn('Freigeben', 'primary', function (btn) {
@@ -2763,8 +2809,12 @@
           box.appendChild(el('p', 'flvc-note', 'Keine Person gefunden. Die Suche findet nur den Anfang von Name oder Benutzername – prüfe die Schreibweise.'));
           return;
         }
-        if (users.length >= 10) box.appendChild(el('p', 'flvc-note',
-          'Zeigt die ersten 10 Treffer – Suche verfeinern für mehr.'));
+        /* Kappung an Rohzeilen messen: Dedupe/ich-selbst macht die
+           sichtbare Liste kleiner, weitere Treffer fehlen trotzdem. */
+        if (Array.isArray(data.users) && data.users.length >= 10) {
+          box.appendChild(el('p', 'flvc-note',
+            'Zeigt höchstens die ersten 10 Treffer – Suche verfeinern für mehr.'));
+        }
         var blockedIds = blockedIdSet();
         var bannedIds = {};
         (state.bansLoaded || []).forEach(function (b) {
@@ -3059,6 +3109,7 @@
     /* Snapshot 55: gezaehlt werden deduplizierte Anfragen (Liste);
        '+' nur, wenn die rohe Server-Seite voll war (Limit 100). */
     var capped = rawCapped != null ? !!rawCapped : n >= 100;
+    state.friendsBadgePlus = capped;
     setTabBadge('friends', capped ? n + '+' : n);
   }
   function badgeUnknown(tab) {
@@ -3257,6 +3308,37 @@
       return true;
     });
   }
+  /* Snapshot 57: Blockliste vom Server übernehmen – auch Entblocken
+     auf einem anderen Gerät. Server liefert max. 200: nur bei
+     kürzerer Liste ist sie vollständig und darf lokale Einträge
+     entfernen. Gerade erst selbst Blockierte (Race: Liste wurde vor
+     dem Block geholt) bleiben 60 s geschützt. */
+  function syncBlocksFromServer(rawBlocks) {
+    var raw = Array.isArray(rawBlocks) ? rawBlocks : [];
+    var seen = {}, list = [];
+    raw.forEach(function (b) {
+      var bid = b && (b.id != null ? b.id : b.user_id);
+      if (bid == null || seen[String(bid)]) return;
+      if (state.myId != null && String(bid) === String(state.myId)) return;
+      seen[String(bid)] = true;
+      list.push(Object.assign({}, b,
+        { user_id: b.id != null ? b.id : b.user_id }));
+    });
+    state.blocks = list;
+    var now = Date.now();
+    Object.keys(seen).forEach(function (id) {
+      if (!state.blockedIdsLocal[id]) state.blockedIdsLocal[id] = now;
+    });
+    if (raw.length < 200) {
+      Object.keys(state.blockedIdsLocal).forEach(function (id) {
+        var stamp = Number(state.blockedIdsLocal[id]) || 0;
+        if (!seen[id] && now - stamp > 60000) {
+          delete state.blockedIdsLocal[id];
+        }
+      });
+    }
+    return list;
+  }
   function loadFriends() {
     var seq = ++state.friendsSeq;
     els.friendsBody.replaceChildren(loadingBox('Freunde werden geladen …'));
@@ -3282,16 +3364,23 @@
         incoming: dedupePeople(all[1] && all[1].incoming),
         outgoing: dedupePeople(all[1] && all[1].outgoing)
       };
-      var seenBlock = {};
-      state.blocks = (all[2] && Array.isArray(all[2].blocks) ? all[2].blocks : [])
-        .filter(function (b) {
-          var bid = b && (b.id != null ? b.id : b.user_id);
-          if (bid == null || seenBlock[String(bid)]) return false;
-          if (state.myId != null && String(bid) === String(state.myId)) return false;
-          seenBlock[String(bid)] = true; return true;
-        }).map(function (b) {
-          return Object.assign({}, b, { user_id: b.id != null ? b.id : b.user_id });
-        });
+      /* Snapshot 57: Kappung an Rohseiten messen (Dedupe/Block-
+         Filter verkleinern die sichtbare Liste). Freunde leitet der
+         Server aus „Folge ich“ (max. 200) ab. */
+      function rawLen(v) { return Array.isArray(v) ? v.length : 0; }
+      state.friendsCapped = {
+        friends: rawLen(all[0] && all[0].following) >= 200,
+        following: rawLen(all[0] && all[0].following) >= 200,
+        followers: rawLen(all[0] && all[0].followers) >= 200,
+        incoming: rawLen(all[1] && all[1].incoming) >= 100,
+        outgoing: rawLen(all[1] && all[1].outgoing) >= 100,
+        blocks: rawLen(all[2] && all[2].blocks) >= 200
+      };
+      if (!state.friendsErrors.blocks) {
+        syncBlocksFromServer(all[2] && all[2].blocks);
+      } else if (!Array.isArray(state.blocks)) {
+        state.blocks = [];
+      }
       /* Block gilt überall: blockierte Personen stehen in keiner
          Freunde-/Anfragen-Liste und zählen in keiner Badge. */
       var blockedFriends = blockedIdSet();
@@ -3352,7 +3441,7 @@
 
     if (req.incoming.length) {
       body.appendChild(sectionHead('Follow-Anfragen an dich (' + req.incoming.length +
-        (req.incoming.length >= 100 ? '+' : '') + ')'));
+        (state.friendsCapped.incoming ? '+' : '') + ')'));
       req.incoming.forEach(function (p) {
         body.appendChild(friendRow(p,
           p.created_at ? 'angefragt ' + relativeLabel(p.created_at) : 'möchte dir folgen',
@@ -3364,7 +3453,7 @@
     }
     if (req.outgoing.length) {
       body.appendChild(sectionHead('Deine offenen Anfragen (' + req.outgoing.length +
-        (req.outgoing.length >= 100 ? '+' : '') + ')'));
+        (state.friendsCapped.outgoing ? '+' : '') + ')'));
       req.outgoing.forEach(function (p) {
         body.appendChild(friendRow(p, 'Anfrage läuft',
           [smallBtn('Zurückziehen', 'ghost', function (b) { decideFollowRequest(p, 'cancel', b); })]));
@@ -3389,8 +3478,7 @@
       /* Server liefert max. 200 je Liste: '+' statt falscher Gesamtzahl. */
       /* Freunde werden aus „Folge ich“ (max. 200) abgeleitet: ist
          diese Liste voll, kann die Freunde-Zahl zu klein sein. */
-      var capped = f[2].length >= 200 ||
-        (f[0] === 'friends' && state.friends.following.length >= 200);
+      var capped = !!state.friendsCapped[f[0]];
       var b = el('button', 'flvc-filter' + (state.friendsFilter === f[0] ? ' on' : ''),
         f[1] + ' (' + f[2].length + (capped ? '+' : '') + ')');
       b.type = 'button';
@@ -3432,9 +3520,7 @@
         }
         body.appendChild(friendRow(p, null, buttons, 'friend', following));
       });
-      if (list.length >= 200 ||
-          (state.friendsFilter === 'friends' &&
-           state.friends.following.length >= 200)) {
+      if (state.friendsCapped[state.friendsFilter]) {
         body.appendChild(el('p', 'flvc-note',
           'Zeigt höchstens die ersten 200 Einträge dieser Liste – weitere können fehlen.'));
       }
@@ -3443,7 +3529,7 @@
 
     body.appendChild(sectionHead('⛔ Blockiert' +
       (state.blocks && state.blocks.length
-        ? ' (' + state.blocks.length + (state.blocks.length >= 200 ? '+' : '') + ')'
+        ? ' (' + state.blocks.length + (state.friendsCapped.blocks ? '+' : '') + ')'
         : '')));
     if (state.friendsErrors && state.friendsErrors.blocks) {
       body.appendChild(errorBox(
@@ -3478,6 +3564,8 @@
                   ? '„' + nameOf(person) + '“ war schon entblockt.'
                   : '„' + nameOf(person) + '“ entblockt. Folgen und Matches werden nicht automatisch wiederhergestellt.');
                 loadFriends();
+                /* Aktivitäten der Person können wieder zählen. */
+                loadBadges();
               });
           }).catch(function (e) { toast(e.message); });
         }));
@@ -3510,8 +3598,10 @@
               'Keine Person gefunden. Prüfe die Schreibweise – es gibt keine Fake-Profile.'));
             return;
           }
-          if (users.length >= 30) els.peopleResults.appendChild(
-            el('p', 'flvc-note', 'Zeigt die ersten 30 Treffer – Suche verfeinern für mehr.'));
+          if (Array.isArray(data.users) && data.users.length >= 30) {
+            els.peopleResults.appendChild(el('p', 'flvc-note',
+              'Zeigt höchstens die ersten 30 Treffer – Suche verfeinern für mehr.'));
+          }
           users.forEach(function (p) {
             var buttons = [];
             if (p.following_by_me) {
@@ -3588,6 +3678,7 @@
     state.datingSeq++; state.inboxSeq++; state.datingLoadSeq++;
     state.datingCards = []; state.matchNotice = null; state.matchNoticeId = null;
     state.inbox = null; state.inboxLoaded = false;
+    state.inboxRawCapped = false;
   }
   function datingActive(p) {
     /* Strikt: eigenes Profil + echte Stadt + Stadt anzeigen + grober
@@ -3926,11 +4017,14 @@
     var seenPhoto = {};
     /* Erst gueltige Fotos filtern, dann max. 6 - sonst verdecken
        kaputte/doppelte Eintraege echte Fotos dahinter. */
-    (Array.isArray(card.photos) ? card.photos : []).filter(function (photo) {
-      var src = String(photo);
-      if (src.indexOf(API + '/media/') !== 0 || src.indexOf('..') !== -1 ||
-          /[\\\s\u0000-\u001f]/.test(src) || /%(2e|2f|5c)/i.test(src) ||
-          seenPhoto[src]) return false;
+    /* Snapshot 57: Backend erlaubt als Dating-Foto auch eigene
+       Profilbild-/Banner-Pfade (/api/profile/avatar|banner/…),
+       nicht nur /api/media/ – dieselbe Prüfung wie Profilbilder,
+       sonst fehlen echte Fotos auf der Karte. */
+    (Array.isArray(card.photos) ? card.photos : []).map(function (photo) {
+      return safeImgUrl(typeof photo === 'string' ? photo : '');
+    }).filter(function (src) {
+      if (!src || seenPhoto[src]) return false;
       seenPhoto[src] = true; return true;
     }).slice(0, 6).forEach(function (photo) {
       var img = document.createElement('img');
@@ -4334,9 +4428,12 @@
           });
         state.inboxLoaded = true;
         state.inboxUnread = inboxUnreadTotal(data);
-        /* Server summiert nur die 100 neuesten Chats. */
-        state.inboxBadgePlus =
+        /* Server summiert nur die 100 neuesten Chats. Kappung an
+           Rohzeilen messen: Dedupe/Block-Filter verkleinern die
+           sichtbare Liste, ältere Chats fehlen trotzdem. */
+        state.inboxRawCapped =
           (Array.isArray(data.conversations) ? data.conversations.length : 0) >= 100;
+        state.inboxBadgePlus = state.inboxRawCapped;
         state.inboxBadgeUnknown = false;
         updateInboxBadge();
         renderInbox();
@@ -4412,7 +4509,7 @@
         unreadOnly ? 'Keine ungelesenen Chats.' : 'Kein Chat passt zu deiner Suche.'));
       return;
     }
-    if ((state.inbox || []).length >= 100) {
+    if (state.inboxRawCapped) {
       body.appendChild(el('p', 'flvc-note',
         'Zeigt höchstens deine 100 neuesten Match-Chats. Ältere Chats wären hier gerade nicht erreichbar.'));
     }
@@ -4492,8 +4589,24 @@
       });
     return unread;
   }
+  /* Snapshot 57: Badge-Zähler nur aus der ungefilterten Antwort.
+     In einer gefilterten Ansicht (z. B. nur Likes) fehlen die
+     blockierten Einträge anderer Typen in der Liste, ihr Abzug
+     wäre zu klein und die Badge zählte Blockierte weiter mit. */
+  function updateActivityBadge(data, canClearPlus) {
+    state.activityUnread = activityUnreadExcludingBlocked(data);
+    if (activityCapped(data && data.activity)) {
+      state.activityBadgePlus = true;
+    } else if (canClearPlus) {
+      state.activityBadgePlus = false;
+    }
+    state.activityBadgeUnknown = false;
+    updateInboxBadge();
+    return state.activityUnread;
+  }
   function loadActivity() {
     var seq = ++state.activitySeq;
+    var filterAtStart = state.activityFilter;
     renderActivityFilters();
     els.activityBody.replaceChildren(loadingBox('Aktivitäten werden geladen …'));
     return api('/me/activity?type=' + encodeURIComponent(state.activityFilter))
@@ -4512,24 +4625,34 @@
               if (seenAct[key]) return false;
               seenAct[key] = true; return true;
             }),
-          unread: activityUnreadExcludingBlocked(data),
+          unread: filterAtStart === 'all'
+            ? activityUnreadExcludingBlocked(data)
+            : (count(state.activityUnread) || 0),
           readAt: data.read_at || null
         };
         state.activity.items.sort(function (a, b) {
           var da = parseDate(a.created_at), db = parseDate(b.created_at);
           return (db ? db.getTime() : 0) - (da ? da.getTime() : 0);
         });
-        state.activityUnread = state.activity.unread;
-        /* Gefilterte Ansicht darf ein '+' nur setzen, nie loeschen:
-           sie sieht nicht alle Typen. Nur „Alle“ kann es aufheben. */
-        if (activityCapped(state.activity.items)) {
-          state.activityBadgePlus = true;
-        } else if (state.activityFilter === 'all') {
-          state.activityBadgePlus = false;
+        if (filterAtStart === 'all') {
+          state.activity.unread = updateActivityBadge(data, true);
+          renderActivity();
+        } else {
+          /* Liste ist gefiltert, Zähler kommt ungefiltert nach. */
+          if (activityCapped(state.activity.items)) {
+            state.activityBadgePlus = true;
+          }
+          renderActivity();
+          api('/me/activity?type=all').then(function (allData) {
+            if (seq !== state.activitySeq) return;
+            state.activity.unread = updateActivityBadge(allData, false);
+            renderActivity();
+          }).catch(function () {
+            if (seq !== state.activitySeq) return;
+            state.activityBadgeUnknown = true;
+            updateInboxBadge();
+          });
         }
-        state.activityBadgeUnknown = false;
-        updateInboxBadge();
-        renderActivity();
       }).catch(function (e) {
         if (seq !== state.activitySeq) return;
         state.activityBadgeUnknown = true;
@@ -5088,66 +5211,69 @@
     var activitySeq = state.activitySeq;
     var inboxSeq = state.inboxSeq;
     function fresh() { return badgesSeq === state.badgesSeq; }
-    /* Blockliste früh kennen, damit Postfach/Aktivitäten/Freunde
-       Blockierte auch vor dem ersten Freunde-Laden herausfiltern. */
-    api('/chat-rooms/blocks').then(function (data) {
+    /* Snapshot 57: Blockliste ZUERST laden und erst danach zählen.
+       Parallel gestartet zählten Freunde-/Aktivitäten-/Postfach-
+       Badges Blockierte mit, wenn ihre Antwort vor der Blockliste
+       da war – und niemand rechnete danach neu. */
+    return api('/chat-rooms/blocks').then(function (data) {
+      if (fresh()) syncBlocksFromServer(data.blocks);
+    }).catch(function () {
+      /* Blockliste nicht ladbar: mit lokalem Stand weiterzählen. */
+    }).then(function () {
       if (!fresh()) return;
-      var seenB = {};
-      (Array.isArray(data.blocks) ? data.blocks : []).forEach(function (b) {
-        var bid = b && (b.id != null ? b.id : b.user_id);
-        if (bid != null) seenB[String(bid)] = b;
+      /* Eigenes Profilbild/Name echt laden (Räume liefern kein
+         eigenes Bild) – sonst zeigt der Match-Chat nur Initialen,
+         obwohl ein Profilbild existiert. Fehler: still, Initialen
+         bleiben ehrlich. */
+      api('/me/profile').then(function (data) {
+        if (!fresh() || !data || !data.profile) return;
+        var before = state.myPerson && state.myPerson.avatar_url;
+        rememberMe(data.profile);
+        var after = state.myPerson && state.myPerson.avatar_url;
+        if (before !== after && state.match && !els.matchView.hidden) {
+          renderMatchMessages(false);
+        }
+      }).catch(function () { /* Initialen-Fallback bleibt */ });
+      api('/follow-requests').then(function (data) {
+        if (!fresh() || friendsSeq !== state.friendsSeq) return;
+        var rawIncoming = Array.isArray(data.incoming) ? data.incoming : [];
+        var blockedBadge = blockedIdSet();
+        setFriendsBadge(dedupePeople(rawIncoming).filter(function (x) {
+          return !blockedBadge[String(x.user_id)];
+        }).length, rawIncoming.length >= 100);
+      }).catch(function (e) {
+        /* Nicht angemeldet (401) ist kein unbekannter Zaehler. */
+        if (fresh() && friendsSeq === state.friendsSeq && e.status !== 401) {
+          badgeUnknown('friends');
+        }
       });
-      Object.keys(seenB).forEach(function (id) {
-        state.blockedIdsLocal[id] = true;
+      api('/me/activity?type=all').then(function (data) {
+        if (!fresh() || activitySeq !== state.activitySeq) return;
+        updateActivityBadge(data, true);
+      }).catch(function (e) {
+        if (fresh() && activitySeq === state.activitySeq && e.status !== 401) {
+          state.activityBadgeUnknown = true;
+          updateInboxBadge();
+        }
       });
-      if (!Array.isArray(state.blocks)) {
-        state.blocks = Object.keys(seenB).map(function (id) {
-          return Object.assign({}, seenB[id],
-            { user_id: seenB[id].id != null ? seenB[id].id : seenB[id].user_id });
-        });
-      }
-    }).catch(function () { /* Blockliste ist Zusatz, Badges laufen weiter */ });
-    api('/follow-requests').then(function (data) {
-      if (!fresh() || friendsSeq !== state.friendsSeq) return;
-      var rawIncoming = Array.isArray(data.incoming) ? data.incoming : [];
-      var blockedBadge = blockedIdSet();
-      setFriendsBadge(dedupePeople(rawIncoming).filter(function (x) {
-        return !blockedBadge[String(x.user_id)];
-      }).length, rawIncoming.length >= 100);
-    }).catch(function (e) {
-      /* Nicht angemeldet (401) ist kein unbekannter Zaehler. */
-      if (fresh() && friendsSeq === state.friendsSeq && e.status !== 401) {
-        badgeUnknown('friends');
-      }
-    });
-    api('/me/activity?type=all').then(function (data) {
-      if (!fresh() || activitySeq !== state.activitySeq) return;
-      state.activityUnread = activityUnreadExcludingBlocked(data);
-      state.activityBadgePlus = activityCapped(data.activity);
-      state.activityBadgeUnknown = false;
-      updateInboxBadge();
-    }).catch(function (e) {
-      if (fresh() && activitySeq === state.activitySeq && e.status !== 401) {
-        state.activityBadgeUnknown = true;
-        updateInboxBadge();
-      }
-    });
-    loadDatingProfile().then(function (p) {
-      if (!fresh() || inboxSeq !== state.inboxSeq) return;
-      if (!datingActive(p)) { clearMatchBadge(); return; }
-      return api('/inbox').then(function (data) {
+      loadDatingProfile().then(function (p) {
         if (!fresh() || inboxSeq !== state.inboxSeq) return;
-        state.inboxUnread = inboxUnreadTotal(data);
-        state.inboxBadgePlus =
-          (Array.isArray(data.conversations) ? data.conversations.length : 0) >= 100;
-        state.inboxBadgeUnknown = false;
-        updateInboxBadge();
+        if (!datingActive(p)) { clearMatchBadge(); return; }
+        return api('/inbox').then(function (data) {
+          if (!fresh() || inboxSeq !== state.inboxSeq) return;
+          state.inboxUnread = inboxUnreadTotal(data);
+          state.inboxRawCapped =
+            (Array.isArray(data.conversations) ? data.conversations.length : 0) >= 100;
+          state.inboxBadgePlus = state.inboxRawCapped;
+          state.inboxBadgeUnknown = false;
+          updateInboxBadge();
+        });
+      }).catch(function (e) {
+        if (fresh() && inboxSeq === state.inboxSeq && e.status !== 401) {
+          state.inboxBadgeUnknown = true;
+          updateInboxBadge();
+        }
       });
-    }).catch(function (e) {
-      if (fresh() && inboxSeq === state.inboxSeq && e.status !== 401) {
-        state.inboxBadgeUnknown = true;
-        updateInboxBadge();
-      }
     });
   }
 
