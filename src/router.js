@@ -1,0 +1,37 @@
+// Router: neue Konto-API + übernommene Live/Freunde/Posteingang/Dating-Routen.
+import { handleRequest as handleNew } from './app.js';
+import { onRequest as handleLegacy } from './legacy.js';
+const LEGACY_EXACT=new Set(['live','friends','inbox','messages','messages/read','follow','follow-requests','search','block','unmatch','report','nearby','profiles','feed','comments','like','location','location-info','me/stats','me/videos','me/activity','me/activity/read','me/blocks','me/blocks/unblock','me/visibility','me/subscriptions','me/subscriptions/cancel','gifts/received','dating/preferences']);
+const LEGACY_PREFIX=['live/','dating/','videos/','shop/','studio','auth/social/'];
+let compatReady=false;
+async function addColumn(env,table,name,def){
+  const cols=await env.DB.prepare(`PRAGMA table_info(${table})`).all();
+  if(!(cols.results||[]).some(c=>c.name===name)) await env.DB.prepare(`ALTER TABLE ${table} ADD COLUMN ${name} ${def}`).run();
+}
+async function ensureCompat(env){
+  if(compatReady||!env.DB) return;
+  const stmts=[
+   `CREATE TABLE IF NOT EXISTS email_tokens(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,purpose TEXT NOT NULL CHECK(purpose IN ('verify','password_reset')),token_hash TEXT NOT NULL UNIQUE,expires_at TEXT NOT NULL,used_at TEXT,created_at TEXT NOT NULL DEFAULT (datetime('now')))`,
+   `CREATE INDEX IF NOT EXISTS idx_email_tokens_user ON email_tokens(user_id,purpose)`,
+   `CREATE TABLE IF NOT EXISTS rate_limits(bucket TEXT NOT NULL,window_start INTEGER NOT NULL,count INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(bucket,window_start))`,
+   `CREATE TABLE IF NOT EXISTS wallet_transactions(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,kind TEXT NOT NULL,coins_delta INTEGER NOT NULL DEFAULT 0,diamonds_delta INTEGER NOT NULL DEFAULT 0,coins_after INTEGER,diamonds_after INTEGER,idempotency_key TEXT,meta TEXT NOT NULL DEFAULT '{}',created_at TEXT NOT NULL DEFAULT (datetime('now')))`,
+   `CREATE UNIQUE INDEX IF NOT EXISTS idx_wallet_tx_idem ON wallet_transactions(user_id,idempotency_key) WHERE idempotency_key IS NOT NULL`,
+   `CREATE INDEX IF NOT EXISTS idx_wallet_tx_user ON wallet_transactions(user_id,id DESC)`,
+   `CREATE TABLE IF NOT EXISTS admin_audit(id INTEGER PRIMARY KEY AUTOINCREMENT,actor_id INTEGER REFERENCES users(id) ON DELETE SET NULL,action TEXT NOT NULL,target_user_id INTEGER,details TEXT NOT NULL DEFAULT '{}',created_at TEXT NOT NULL DEFAULT (datetime('now')))`,
+   `CREATE INDEX IF NOT EXISTS idx_admin_audit_id ON admin_audit(id DESC)`];
+  for(const s of stmts) await env.DB.prepare(s).run();
+  for(const [t,n,d] of [
+    ['users','is_main_admin','INTEGER NOT NULL DEFAULT 0'],['users','show_city','INTEGER NOT NULL DEFAULT 0'],
+    ['users','show_distance','INTEGER NOT NULL DEFAULT 0'],['users','visibility',"TEXT NOT NULL DEFAULT 'public'"],
+    ['users','ban_reason','TEXT'],['users','updated_at',"TEXT NOT NULL DEFAULT (datetime('now'))"],
+    ['sessions','user_agent',"TEXT NOT NULL DEFAULT ''"],['sessions','last_seen_at','TEXT'],
+    ['reports','target_user_id','INTEGER'],['reports','target_type',"TEXT NOT NULL DEFAULT 'user'"],['reports','target_id','TEXT'],
+    ['profiles','activity_read_at','TEXT']]) { try{await addColumn(env,t,n,d)}catch(e){} }
+  compatReady=true;
+}
+export async function handleRequest(request,env){
+  await ensureCompat(env);
+  const path=new URL(request.url).pathname.replace(/^\/api\/?/,'').replace(/\/+$/,'');
+  if(LEGACY_EXACT.has(path)||LEGACY_PREFIX.some(p=>path.startsWith(p))) return handleLegacy({request,env});
+  return handleNew(request,env);
+}

@@ -1,0 +1,771 @@
+// Flivanto backend core: registration, login, security, wallet, admin.
+// Runtime-agnostic: Cloudflare Pages Functions + D1 in production,
+// Node dev-server with node:sqlite locally. env.DB must offer the D1
+// interface: prepare(sql).bind(...).first()/.all()/.run(), batch([...]).
+//
+// Rules baked in (owner requirements):
+// - Only "Ich bin kein Roboter" checkbox, no captcha/Turnstile.
+// - Birthday required, age 18-120 (Europe/Berlin calendar date).
+// - City is server-detected only (request.cf.city), never client input,
+//   not changeable, private unless show_city=1 opt-in.
+// - Email confirmation link signs the user straight into the app;
+//   the GET link itself consumes nothing (mail-scanner safe), the
+//   landing page POSTs the token once.
+// - Login by username OR email, multi-device sessions allowed.
+// - Only email-verified, adult, non-banned users are visible/usable.
+// - Admins are publicly unrecognizable (no role/badge in public payloads).
+// - Main admin (is_main_admin, operator-set) cannot be banned/demoted/
+//   deleted via API and his wallet floor is never lowered.
+// - No fake money: real-money top-up is not implemented here and the
+//   API says so honestly (503) until a payment provider is connected.
+
+export const WALLET_FLOOR = { coins: 6711409396, diamonds: 55500000000 }; // main admin only
+const ROLES = { user: 0, moderator: 1, admin: 2, superadmin: 3 };
+const SESSION_DAYS = 30;
+const TOKEN_HOURS = 24;
+const PBKDF2_ITER = 120000;
+const MAX_BODY = 32768;
+
+// ---------- small helpers ----------
+const enc = new TextEncoder();
+const nowIso = () => new Date().toISOString();
+const addMs = (ms) => new Date(Date.now() + ms).toISOString();
+const norm = (s) => String(s ?? '').trim().toLowerCase();
+const isEmail = (s) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(s) && s.length <= 254;
+const isUsername = (s) => /^[a-z0-9._-]{3,30}$/.test(s);
+
+function b64url(bytes) {
+  let bin = '';
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function unb64url(s) {
+  s = s.replace(/-/g, '+').replace(/_/g, '/');
+  while (s.length % 4) s += '=';
+  const bin = atob(s);
+  return Uint8Array.from(bin, (c) => c.charCodeAt(0));
+}
+const randomToken = (n = 32) => b64url(crypto.getRandomValues(new Uint8Array(n)));
+
+async function sha256hex(text) {
+  const buf = await crypto.subtle.digest('SHA-256', enc.encode(text));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+function timingSafeEqual(a, b) {
+  const x = enc.encode(String(a)), y = enc.encode(String(b));
+  if (x.length !== y.length) return false;
+  let diff = 0;
+  for (let i = 0; i < x.length; i++) diff |= x[i] ^ y[i];
+  return diff === 0;
+}
+
+async function hashPassword(password) {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const key = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', hash: 'SHA-256', salt, iterations: PBKDF2_ITER }, key, 256);
+  return `pbkdf2$${PBKDF2_ITER}$${b64url(salt)}$${b64url(new Uint8Array(bits))}`;
+}
+async function verifyPassword(password, stored) {
+  if (!stored || typeof stored !== 'string') return false;
+  const [scheme, iter, salt, hash] = stored.split('$');
+  if (scheme !== 'pbkdf2' || !iter || !salt || !hash) return false;
+  const key = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', hash: 'SHA-256', salt: unb64url(salt), iterations: Number(iter) }, key, 256);
+  return timingSafeEqual(b64url(new Uint8Array(bits)), hash);
+}
+
+// Age by Europe/Berlin calendar date; strict YYYY-MM-DD real date.
+export function berlinToday(date = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(date);
+  const get = (t) => Number(parts.find((p) => p.type === t).value);
+  return { y: get('year'), m: get('month'), d: get('day') };
+}
+export function ageFromBirthdate(birthdate, today = berlinToday()) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(birthdate ?? ''));
+  if (!m) return null;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const probe = new Date(Date.UTC(y, mo - 1, d));
+  if (probe.getUTCFullYear() !== y || probe.getUTCMonth() !== mo - 1 || probe.getUTCDate() !== d) return null;
+  let age = today.y - y;
+  if (today.m < mo || (today.m === mo && today.d < d)) age--;
+  return age;
+}
+const adultOk = (birthdate) => { const a = ageFromBirthdate(birthdate); return a !== null && a >= 18 && a <= 120; };
+
+function json(status, obj, extraHeaders = {}) {
+  return new Response(JSON.stringify(obj), {
+    status,
+    headers: {
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
+      'referrer-policy': 'no-referrer',
+      ...extraHeaders,
+    },
+  });
+}
+const fail = (status, code, error, extra) => json(status, { ok: false, code, error, ...(extra || {}) });
+
+// ---------- DB helpers ----------
+const first = (env, sql, ...bind) => env.DB.prepare(sql).bind(...bind).first();
+const all = async (env, sql, ...bind) => (await env.DB.prepare(sql).bind(...bind).all()).results ?? [];
+const run = (env, sql, ...bind) => env.DB.prepare(sql).bind(...bind).run();
+
+async function rateLimit(env, bucket, limit, windowSec) {
+  const windowStart = Math.floor(Date.now() / 1000 / windowSec) * windowSec;
+  const key = `${bucket}`;
+  await run(env,
+    `INSERT INTO rate_limits(bucket, window_start, count) VALUES(?1,?2,1)
+     ON CONFLICT(bucket, window_start) DO UPDATE SET count = count + 1`, key, windowStart);
+  const row = await first(env, 'SELECT count FROM rate_limits WHERE bucket=?1 AND window_start=?2', key, windowStart);
+  return (row?.count ?? 0) <= limit;
+}
+const ipOf = (req) => req.headers.get('cf-connecting-ip') || req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'local';
+async function limitBy(env, req, name, subject, limit, windowSec) {
+  const h = await sha256hex(`${name}:${ipOf(req)}:${subject}`);
+  return rateLimit(env, `${name}:${h}`, limit, windowSec);
+}
+
+// ---------- sessions ----------
+function cookieName(req) {
+  return new URL(req.url).protocol === 'https:' ? '__Host-flivanto_session' : 'flivanto_session';
+}
+function sessionCookie(req, token, maxAgeSec) {
+  const secure = new URL(req.url).protocol === 'https:' ? '; Secure' : '';
+  return `${cookieName(req)}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSec}${secure}`;
+}
+function readCookie(req) {
+  const raw = req.headers.get('cookie') || '';
+  for (const part of raw.split(';')) {
+    const [k, ...v] = part.trim().split('=');
+    if (k === '__Host-flivanto_session' || k === 'flivanto_session') return v.join('=');
+  }
+  return null;
+}
+async function createSession(env, req, userId) {
+  const token = randomToken();
+  await run(env,
+    'INSERT INTO sessions(user_id, token_hash, user_agent, expires_at) VALUES(?1,?2,?3,?4)',
+    userId, await sha256hex(token), (req.headers.get('user-agent') || '').slice(0, 200),
+    addMs(SESSION_DAYS * 86400e3));
+  return token;
+}
+async function currentUser(env, req) {
+  const token = readCookie(req);
+  if (!token) return null;
+  const row = await first(env,
+    `SELECT u.*, s.id AS session_id FROM sessions s JOIN users u ON u.id = s.user_id
+     WHERE s.token_hash = ?1 AND s.expires_at > ?2`, await sha256hex(token), nowIso());
+  if (!row) return null;
+  if (row.is_banned || row.deactivated_at || !row.email_verified_at || !adultOk(row.birthdate)) {
+    await run(env, 'DELETE FROM sessions WHERE id=?1', row.session_id);
+    return null;
+  }
+  return row;
+}
+const requireUser = async (env, req) => {
+  const user = await currentUser(env, req);
+  return user || null;
+};
+function requireRole(user, minRole) {
+  return user && ROLES[user.role] >= ROLES[minRole];
+}
+
+// Public payload: never role / is_main_admin / email / birthdate / exact city.
+function publicUser(u, { self = false } = {}) {
+  const base = {
+    id: u.id, username: u.username, display_name: u.display_name,
+    bio: u.visibility === 'private' && !self ? '' : u.bio,
+    visibility: u.visibility,
+    city: (self || u.show_city) ? u.city : null,
+    show_city: !!u.show_city, show_distance: !!u.show_distance,
+    created_at: u.created_at,
+  };
+  if (self) Object.assign(base, {
+    email: u.email, birthdate: u.birthdate,
+    email_verified: !!u.email_verified_at,
+    // capability flags only for the owner; nothing public marks an admin
+    can_moderate: ROLES[u.role] >= ROLES.moderator,
+    can_admin: ROLES[u.role] >= ROLES.admin,
+  });
+  return base;
+}
+
+// ---------- email ----------
+function emailConfigured(env) {
+  return !!(env.BREVO_API_KEY || env.RESEND_API_KEY) && !!env.EMAIL_FROM;
+}
+async function sendEmail(env, to, subject, html) {
+  if (env.BREVO_API_KEY) {
+    const r = await fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST',
+      headers: { 'api-key': env.BREVO_API_KEY, 'content-type': 'application/json' },
+      body: JSON.stringify({ sender: { email: env.EMAIL_FROM, name: 'Flivanto' }, to: [{ email: to }], subject, htmlContent: html }),
+    });
+    if (!r.ok) throw new Error('brevo_failed');
+    return;
+  }
+  if (env.RESEND_API_KEY) {
+    const r = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ from: env.EMAIL_FROM, to, subject, html }),
+    });
+    if (!r.ok) throw new Error('resend_failed');
+    return;
+  }
+  throw new Error('email_not_configured');
+}
+const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+async function issueEmailToken(env, user, purpose) {
+  const token = randomToken();
+  await run(env, 'DELETE FROM email_tokens WHERE user_id=?1 AND purpose=?2 AND used_at IS NULL', user.id, purpose);
+  await run(env,
+    'INSERT INTO email_tokens(user_id, purpose, token_hash, expires_at) VALUES(?1,?2,?3,?4)',
+    user.id, purpose, await sha256hex(token), addMs(TOKEN_HOURS * 3600e3));
+  return token;
+}
+async function mailTokenLink(env, user, purpose) {
+  const token = await issueEmailToken(env, user, purpose);
+  if (env.DEV_MODE === '1' && !emailConfigured(env)) return token; // local dev: no mail sent
+  const origin = (env.APP_ORIGIN || '').replace(/\/$/, '');
+  const path = purpose === 'verify' ? '/api/verify-email' : '/api/password-reset/confirm-page';
+  const link = `${origin}${path}?token=${encodeURIComponent(token)}`;
+  const subject = purpose === 'verify'
+    ? 'Flivanto – Bitte bestätige deine E-Mail-Adresse'
+    : 'Flivanto – Passwort zurücksetzen';
+  const text = purpose === 'verify'
+    ? 'Bestätige deine E-Mail-Adresse, danach bist du direkt in der App angemeldet:'
+    : 'Setze dein Passwort zurück:';
+  // No postal address in outgoing mail (owner privacy rule).
+  await sendEmail(env, user.email, subject,
+    `<p>Hallo ${escapeHtml(user.display_name)},</p><p>${text}</p><p><a href="${link}">${link}</a></p><p>Der Link gilt ${TOKEN_HOURS} Stunden.</p>`);
+  return token;
+}
+
+// ---------- request parsing / CSRF ----------
+async function readBody(req) {
+  const len = Number(req.headers.get('content-length') || 0);
+  if (len > MAX_BODY) return { error: fail(413, 'body_too_large', 'Anfrage zu groß.') };
+  const text = await req.text();
+  if (text.length > MAX_BODY) return { error: fail(413, 'body_too_large', 'Anfrage zu groß.') };
+  if (!text) return { body: {} };
+  try { return { body: JSON.parse(text) }; }
+  catch { return { error: fail(400, 'invalid_json', 'Ungültige Anfrage.') }; }
+}
+function csrfOk(req, env) {
+  // Mutations need a custom header (simple cross-site forms cannot set it)
+  // and, when an Origin is present, it must match APP_ORIGIN / own origin.
+  if (req.headers.get('x-flivanto-csrf') !== '1') return false;
+  const origin = req.headers.get('origin');
+  if (!origin) return true;
+  const allowed = new Set([new URL(req.url).origin]);
+  if (env.APP_ORIGIN) allowed.add(env.APP_ORIGIN.replace(/\/$/, ''));
+  return allowed.has(origin.replace(/\/$/, ''));
+}
+const humanOk = (body) => body.human === true && !body.website; // checkbox + honeypot, no captcha
+
+// ---------- auth ----------
+async function register(env, req, body) {
+  if (!humanOk(body)) return fail(403, 'human_required', 'Bitte bestätige: Ich bin kein Roboter.');
+  const username = norm(body.username), email = norm(body.email);
+  const displayName = String(body.display_name || body.username || '').trim().slice(0, 50);
+  const password = String(body.password || '');
+  if (!isUsername(username)) return fail(400, 'invalid_username', 'Benutzername: 3-30 Zeichen, Buchstaben/Zahlen/._-');
+  if (!isEmail(email)) return fail(400, 'invalid_email', 'Bitte gültige E-Mail-Adresse eingeben.');
+  if (!displayName) return fail(400, 'invalid_name', 'Bitte Namen eingeben.');
+  if (password.length < 8 || password.length > 200) return fail(400, 'weak_password', 'Passwort mindestens 8 Zeichen.');
+  const age = ageFromBirthdate(body.birthdate);
+  if (age === null) return fail(400, 'invalid_birthdate', 'Bitte gültiges Geburtsdatum eingeben.');
+  if (age < 18 || age > 120) return fail(403, 'age_not_eligible', 'Flivanto ist nur ab 18 Jahren.');
+  // City: server-side only. Body city is ignored on purpose.
+  const city = String(req.cf?.city || env.DEV_CITY || '').trim();
+  if (!city) return fail(400, 'city_not_detected', 'Deine Stadt konnte nicht automatisch ermittelt werden. Bitte später erneut versuchen.');
+  if (!(await limitBy(env, req, 'register', email, 5, 3600))) return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.');
+  const devMode = env.DEV_MODE === '1';
+  if (!emailConfigured(env) && !devMode) return fail(503, 'email_not_configured', 'E-Mail-Bestätigung ist noch nicht aktiviert.');
+  const existing = await first(env, 'SELECT id FROM users WHERE username=?1 OR email=?2', username, email);
+  if (existing) return fail(409, 'already_registered', 'Benutzername oder E-Mail ist bereits registriert.');
+  const passwordHash = await hashPassword(password);
+  let user;
+  try {
+    const res = await run(env,
+      `INSERT INTO users(username, display_name, email, password_hash, birthdate, city)
+       VALUES(?1,?2,?3,?4,?5,?6)`, username, displayName, email, passwordHash, body.birthdate, city);
+    const id = res.meta?.last_row_id;
+    await run(env, 'INSERT INTO wallets(user_id, coins, diamonds) VALUES(?1,0,0)', id);
+    user = await first(env, 'SELECT * FROM users WHERE id=?1', id);
+  } catch (e) {
+    if (String(e?.message || '').includes('UNIQUE')) return fail(409, 'already_registered', 'Benutzername oder E-Mail ist bereits registriert.');
+    throw e;
+  }
+  let devToken = null;
+  try {
+    const token = await mailTokenLink(env, user, 'verify');
+    if (devMode && !emailConfigured(env)) devToken = token; // local tests only
+  } catch {
+    // Roll back: no orphan unverified account the user can never confirm.
+    await run(env, 'DELETE FROM users WHERE id=?1', user.id);
+    return fail(503, 'email_failed', 'Bestätigungs-E-Mail konnte nicht gesendet werden. Bitte erneut versuchen.');
+  }
+  return json(201, { ok: true, message: 'Bitte bestätige deine E-Mail-Adresse. Der Link meldet dich direkt in der App an.', ...(devToken ? { dev_token: devToken } : {}) });
+}
+
+function verifyLandingPage(token) {
+  // Scanner-safe: GET changes nothing; page POSTs once and lands in the app.
+  const html = `<!doctype html><html lang="de"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Flivanto – E-Mail bestätigen</title>
+<body style="font-family:system-ui;background:#0b0614;color:#fff;text-align:center;padding:3rem 1rem">
+<h1>Flivanto</h1><p id="s">E-Mail wird bestätigt …</p>
+<script>
+fetch('/api/verify-email',{method:'POST',headers:{'content-type':'application/json','x-flivanto-csrf':'1'},
+body:JSON.stringify({token:${JSON.stringify(token)}})})
+.then(r=>r.json()).then(d=>{ if(d.ok){ location.href='/'; }
+else document.getElementById('s').textContent=d.error||'Link ungültig oder abgelaufen.'; })
+.catch(()=>document.getElementById('s').textContent='Fehler. Bitte Link erneut öffnen.');
+</script></body></html>`;
+  return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } });
+}
+
+async function consumeEmailToken(env, token, purpose) {
+  if (!token || typeof token !== 'string' || token.length > 200) return null;
+  const hash = await sha256hex(token);
+  const row = await first(env,
+    `SELECT t.*, u.is_banned, u.birthdate, u.deactivated_at FROM email_tokens t
+     JOIN users u ON u.id=t.user_id
+     WHERE t.token_hash=?1 AND t.purpose=?2 AND t.used_at IS NULL AND t.expires_at>?3`,
+    hash, purpose, nowIso());
+  if (!row) return null;
+  // Atomic single use: only the request that flips used_at wins.
+  const res = await run(env, 'UPDATE email_tokens SET used_at=?1 WHERE id=?2 AND used_at IS NULL', nowIso(), row.id);
+  if (!res.meta?.changes) return null;
+  return row;
+}
+
+async function verifyEmail(env, req, body) {
+  const row = await consumeEmailToken(env, body.token, 'verify');
+  if (!row) return fail(400, 'invalid_token', 'Link ungültig oder abgelaufen.');
+  if (row.is_banned || row.deactivated_at || !adultOk(row.birthdate)) return fail(403, 'not_eligible', 'Konto kann nicht aktiviert werden.');
+  await run(env, `UPDATE users SET email_verified_at=COALESCE(email_verified_at,?1), updated_at=?1 WHERE id=?2`, nowIso(), row.user_id);
+  const user = await first(env, 'SELECT * FROM users WHERE id=?1', row.user_id);
+  const token = await createSession(env, req, user.id); // straight into the app, signed in
+  return json(200, { ok: true, user: publicUser(user, { self: true }) },
+    { 'set-cookie': sessionCookie(req, token, SESSION_DAYS * 86400) });
+}
+
+async function resendVerification(env, req, body) {
+  const email = norm(body.email);
+  const generic = json(202, { ok: true, message: 'Wenn ein Konto existiert, wurde ein neuer Link gesendet.' });
+  if (!isEmail(email)) return generic;
+  if (!(await limitBy(env, req, 'resend', email, 3, 3600))) return generic;
+  const user = await first(env, 'SELECT * FROM users WHERE email=?1 AND email_verified_at IS NULL AND is_banned=0', email);
+  if (user && emailConfigured(env)) { try { await mailTokenLink(env, user, 'verify'); } catch { /* generic answer */ } }
+  return generic;
+}
+
+async function login(env, req, body) {
+  if (!humanOk(body)) return fail(403, 'human_required', 'Bitte bestätige: Ich bin kein Roboter.');
+  const loginId = norm(body.login || body.email || body.username);
+  const password = String(body.password || '');
+  if (!loginId || !password) return fail(400, 'missing_fields', 'Bitte Login und Passwort eingeben.');
+  if (!(await limitBy(env, req, 'login', loginId, 10, 900))) {
+    return json(429, { ok: false, code: 'rate_limited', error: 'Zu viele Anmeldeversuche. Bitte 15 Minuten warten.' }, { 'retry-after': '900' });
+  }
+  const user = await first(env, 'SELECT * FROM users WHERE username=?1 OR email=?1', loginId);
+  // Same answer for unknown user / wrong password (no enumeration).
+  if (!user || !(await verifyPassword(password, user.password_hash))) {
+    return fail(401, 'invalid_login', 'Login oder Passwort falsch.');
+  }
+  if (!user.email_verified_at) return fail(403, 'email_not_verified', 'Bitte zuerst deine E-Mail-Adresse bestätigen.');
+  if (user.is_banned) return fail(403, 'banned', 'Dieses Konto ist gesperrt.');
+  if (user.deactivated_at) return fail(403, 'deactivated', 'Dieses Konto ist deaktiviert.');
+  if (!adultOk(user.birthdate)) return fail(403, 'age_not_eligible', 'Flivanto ist nur ab 18 Jahren.');
+  const token = await createSession(env, req, user.id); // multi-device: old sessions stay valid
+  return json(200, { ok: true, user: publicUser(user, { self: true }) },
+    { 'set-cookie': sessionCookie(req, token, SESSION_DAYS * 86400) });
+}
+
+async function passwordResetRequest(env, req, body) {
+  const email = norm(body.email);
+  const generic = json(202, { ok: true, message: 'Wenn ein Konto existiert, wurde ein Link gesendet.' });
+  if (!isEmail(email)) return generic;
+  if (!(await limitBy(env, req, 'pwreset', email, 3, 3600))) return generic;
+  const user = await first(env, 'SELECT * FROM users WHERE email=?1 AND email_verified_at IS NOT NULL AND is_banned=0', email);
+  if (user && emailConfigured(env)) { try { await mailTokenLink(env, user, 'password_reset'); } catch { /* generic */ } }
+  return generic;
+}
+async function passwordResetConfirm(env, req, body) {
+  const password = String(body.password || '');
+  if (password.length < 8 || password.length > 200) return fail(400, 'weak_password', 'Passwort mindestens 8 Zeichen.');
+  const row = await consumeEmailToken(env, body.token, 'password_reset');
+  if (!row) return fail(400, 'invalid_token', 'Link ungültig oder abgelaufen.');
+  await run(env, 'UPDATE users SET password_hash=?1, updated_at=?2 WHERE id=?3', await hashPassword(password), nowIso(), row.user_id);
+  await run(env, 'DELETE FROM sessions WHERE user_id=?1', row.user_id);
+  return json(200, { ok: true, message: 'Passwort geändert. Bitte neu anmelden.' });
+}
+
+// ---------- account ----------
+async function patchProfile(env, req, user, body) {
+  const allowed = ['display_name', 'bio', 'show_city', 'show_distance', 'visibility'];
+  const keys = Object.keys(body);
+  const foreign = keys.filter((k) => !allowed.includes(k));
+  if (foreign.length) return fail(400, 'field_not_changeable', `Nicht änderbar: ${foreign.join(', ')}`);
+  const sets = [], vals = [];
+  let i = 1;
+  if ('display_name' in body) {
+    const v = String(body.display_name).trim().slice(0, 50);
+    if (!v) return fail(400, 'invalid_name', 'Bitte Namen eingeben.');
+    sets.push(`display_name=?${i++}`); vals.push(v);
+  }
+  if ('bio' in body) { sets.push(`bio=?${i++}`); vals.push(String(body.bio).slice(0, 300)); }
+  if ('show_city' in body) { sets.push(`show_city=?${i++}`); vals.push(body.show_city ? 1 : 0); }
+  if ('show_distance' in body) { sets.push(`show_distance=?${i++}`); vals.push(body.show_distance ? 1 : 0); }
+  if ('visibility' in body) {
+    if (!['public', 'followers', 'private'].includes(body.visibility)) return fail(400, 'invalid_visibility', 'Ungültige Sichtbarkeit.');
+    sets.push(`visibility=?${i++}`); vals.push(body.visibility);
+  }
+  if (!sets.length) return fail(400, 'nothing_to_change', 'Nichts zu ändern.');
+  sets.push(`updated_at=?${i++}`); vals.push(nowIso(), user.id);
+  await run(env, `UPDATE users SET ${sets.join(',')} WHERE id=?${i}`, ...vals);
+  const fresh = await first(env, 'SELECT * FROM users WHERE id=?1', user.id);
+  return json(200, { ok: true, user: publicUser(fresh, { self: true }) });
+}
+
+async function changePassword(env, req, user, body) {
+  if (!(await verifyPassword(String(body.current_password || ''), user.password_hash))) {
+    return fail(401, 'invalid_password', 'Aktuelles Passwort falsch.');
+  }
+  const password = String(body.new_password || '');
+  if (password.length < 8 || password.length > 200) return fail(400, 'weak_password', 'Passwort mindestens 8 Zeichen.');
+  await run(env, 'UPDATE users SET password_hash=?1, updated_at=?2 WHERE id=?3', await hashPassword(password), nowIso(), user.id);
+  await run(env, 'DELETE FROM sessions WHERE user_id=?1 AND id<>?2', user.id, user.session_id);
+  if (emailConfigured(env)) {
+    try { await sendEmail(env, user.email, 'Flivanto – Passwort geändert', '<p>Dein Flivanto-Passwort wurde geändert. Andere Geräte wurden abgemeldet.</p>'); } catch { /* non-fatal */ }
+  }
+  return json(200, { ok: true, message: 'Passwort geändert, andere Geräte abgemeldet.' });
+}
+
+async function exportData(env, user) {
+  const wallet = await first(env, 'SELECT coins, diamonds FROM wallets WHERE user_id=?1', user.id);
+  const tx = await all(env, 'SELECT kind, coins_delta, diamonds_delta, created_at FROM wallet_transactions WHERE user_id=?1 ORDER BY id DESC LIMIT 1000', user.id);
+  return json(200, { ok: true, export: { profile: publicUser(user, { self: true }), wallet, transactions: tx } });
+}
+
+async function deactivateOrDelete(env, req, user, body, mode) {
+  if (user.is_main_admin) return fail(403, 'main_admin_protected', 'Das Haupt-Admin-Konto kann so nicht entfernt werden.');
+  if (!(await verifyPassword(String(body.password || ''), user.password_hash))) return fail(401, 'invalid_password', 'Passwort falsch.');
+  if (mode === 'deactivate') {
+    await run(env, 'UPDATE users SET deactivated_at=?1 WHERE id=?2', nowIso(), user.id);
+    await run(env, 'DELETE FROM sessions WHERE user_id=?1', user.id);
+  } else {
+    await run(env, 'DELETE FROM users WHERE id=?1', user.id); // cascades wallet/sessions/tokens
+  }
+  return json(200, { ok: true }, { 'set-cookie': sessionCookie(req, '', 0) });
+}
+
+// ---------- wallet ----------
+const COIN_EUR = 0.0149, DIAMOND_EUR = 0.01; // 100 coins = 1.49 EUR, 100 diamonds = 1 EUR
+function walletView(w) {
+  const coinsEur = w.coins * COIN_EUR, diamondsEur = w.diamonds * DIAMOND_EUR;
+  return {
+    coins: w.coins, diamonds: w.diamonds,
+    coins_eur: Math.round(coinsEur * 100) / 100,
+    diamonds_eur: Math.round(diamondsEur * 100) / 100,
+    total_eur: Math.round((coinsEur + diamondsEur) * 100) / 100,
+    real_money_topup_enabled: false, // honest until PayPal/Stripe connected
+  };
+}
+async function getWallet(env, user) {
+  let w = await first(env, 'SELECT * FROM wallets WHERE user_id=?1', user.id);
+  if (!w) { await run(env, 'INSERT OR IGNORE INTO wallets(user_id) VALUES(?1)', user.id); w = await first(env, 'SELECT * FROM wallets WHERE user_id=?1', user.id); }
+  return w;
+}
+// Atomic balance change with main-admin floor; returns new wallet or null.
+async function applyWalletDelta(env, user, coinsDelta, diamondsDelta, kind, idempotencyKey, meta = {}) {
+  if (idempotencyKey) {
+    const existing = await first(env,
+      'SELECT * FROM wallet_transactions WHERE user_id=?1 AND idempotency_key=?2', user.id, idempotencyKey);
+    if (existing) return { duplicate: true, tx: existing, wallet: await getWallet(env, user) };
+  }
+  const floorCoins = user.is_main_admin ? WALLET_FLOOR.coins : 0;
+  const floorDiamonds = user.is_main_admin ? WALLET_FLOOR.diamonds : 0;
+  const res = await run(env,
+    `UPDATE wallets SET coins=coins+?1, diamonds=diamonds+?2, updated_at=?3
+     WHERE user_id=?4 AND coins+?1>=?5 AND diamonds+?2>=?6`,
+    coinsDelta, diamondsDelta, nowIso(), user.id, floorCoins, floorDiamonds);
+  if (!res.meta?.changes) return null;
+  const w = await getWallet(env, user);
+  try {
+    await run(env,
+      `INSERT INTO wallet_transactions(user_id, kind, coins_delta, diamonds_delta, coins_after, diamonds_after, idempotency_key, meta)
+       VALUES(?1,?2,?3,?4,?5,?6,?7,?8)`,
+      user.id, kind, coinsDelta, diamondsDelta, w.coins, w.diamonds, idempotencyKey || null, JSON.stringify(meta));
+  } catch (e) {
+    if (String(e?.message || '').includes('UNIQUE')) {
+      // Lost an idempotency race: reverse our delta, report the winner.
+      await run(env, 'UPDATE wallets SET coins=coins-?1, diamonds=diamonds-?2 WHERE user_id=?3', coinsDelta, diamondsDelta, user.id);
+      const tx = await first(env, 'SELECT * FROM wallet_transactions WHERE user_id=?1 AND idempotency_key=?2', user.id, idempotencyKey);
+      return { duplicate: true, tx, wallet: await getWallet(env, user) };
+    }
+    throw e;
+  }
+  return { duplicate: false, wallet: w };
+}
+
+async function walletExchange(env, req, user, body) {
+  const direction = body.direction, amount = Number(body.amount);
+  if (!['coins_to_diamonds', 'diamonds_to_coins'].includes(direction)) return fail(400, 'invalid_direction', 'Ungültige Richtung.');
+  if (!Number.isSafeInteger(amount) || amount <= 0) return fail(400, 'invalid_amount', 'Ungültiger Betrag.');
+  const key = typeof body.idempotency_key === 'string' ? body.idempotency_key.slice(0, 100) : null;
+  // 10% spread both ways: a round trip can never create value.
+  let coinsDelta, diamondsDelta;
+  if (direction === 'coins_to_diamonds') {
+    diamondsDelta = Math.floor(amount * (COIN_EUR / DIAMOND_EUR) * 0.9);
+    coinsDelta = -amount;
+    if (diamondsDelta <= 0) return fail(400, 'amount_too_small', 'Betrag zu klein.');
+  } else {
+    coinsDelta = Math.floor(amount * (DIAMOND_EUR / COIN_EUR) * 0.9);
+    diamondsDelta = -amount;
+    if (coinsDelta <= 0) return fail(400, 'amount_too_small', 'Betrag zu klein.');
+  }
+  const result = await applyWalletDelta(env, user, coinsDelta, diamondsDelta, 'exchange', key, { direction });
+  if (!result) {
+    return user.is_main_admin
+      ? fail(402, 'wallet_floor_protected', 'Guthaben darf nicht unter die geschützte Grenze fallen.')
+      : fail(402, 'insufficient_balance', 'Nicht genug Guthaben.');
+  }
+  return json(200, { ok: true, duplicate: result.duplicate, wallet: walletView(result.wallet) });
+}
+
+// ---------- reports / moderation / admin ----------
+async function createReport(env, req, user, body) {
+  const reason = String(body.reason || '').trim().slice(0, 60);
+  if (!reason) return fail(400, 'reason_required', 'Bitte Grund angeben.');
+  if (!(await limitBy(env, req, 'report', String(user.id), 20, 3600))) return fail(429, 'rate_limited', 'Zu viele Meldungen.');
+  let targetId = null;
+  if (body.target_username) {
+    const t = await first(env, 'SELECT id FROM users WHERE username=?1', norm(body.target_username));
+    if (!t || t.id === user.id) return json(202, { ok: true }); // generic, no leak
+    targetId = t.id;
+  }
+  try {
+    await run(env,
+      `INSERT INTO reports(reporter_id, target_user_id, target_type, target_id, reason, details)
+       VALUES(?1,?2,?3,?4,?5,?6)`,
+      user.id, targetId, String(body.target_type || 'user').slice(0, 30),
+      body.target_id != null ? String(body.target_id).slice(0, 100) : null,
+      reason, String(body.details || '').slice(0, 1000));
+  } catch (e) {
+    if (!String(e?.message || '').includes('UNIQUE')) throw e; // duplicate open report: silently ok
+  }
+  return json(202, { ok: true, message: 'Meldung erhalten.' });
+}
+
+async function audit(env, actor, action, targetId, details = {}) {
+  await run(env, 'INSERT INTO admin_audit(actor_id, action, target_user_id, details) VALUES(?1,?2,?3,?4)',
+    actor.id, action, targetId ?? null, JSON.stringify(details));
+}
+function adminUserView(u) {
+  // Admin list: no email/city/birthdate/wallet sums of others by default.
+  return {
+    id: u.id, username: u.username, display_name: u.display_name, role: u.role,
+    is_main_admin: !!u.is_main_admin, is_banned: !!u.is_banned,
+    email_verified: !!u.email_verified_at, created_at: u.created_at,
+  };
+}
+async function adminTarget(env, actor, id) {
+  const target = await first(env, 'SELECT * FROM users WHERE id=?1', Number(id));
+  if (!target) return { error: fail(404, 'not_found', 'Nutzer nicht gefunden.') };
+  if (target.is_main_admin && actor.id !== target.id) return { error: fail(403, 'main_admin_protected', 'Haupt-Admin ist geschützt.') };
+  if (actor.id !== target.id && ROLES[actor.role] <= ROLES[target.role]) {
+    return { error: fail(403, 'rank_too_low', 'Nur gegen niedrigere Ränge möglich.') };
+  }
+  return { target };
+}
+
+// ---------- router ----------
+export async function handleRequest(req, env) {
+  try {
+    const url = new URL(req.url);
+    const path = url.pathname.replace(/\/+$/, '') || '/';
+    const method = req.method.toUpperCase();
+
+    if (path === '/api/health' && method === 'GET') {
+      let db = false, users = null;
+      try { const r = await first(env, 'SELECT COUNT(*) AS c FROM users'); db = true; users = r.c; } catch { /* db false */ }
+      return json(200, {
+        ok: db, app: 'Flivanto', db, users,
+        email_verification: emailConfigured(env),
+        real_money_topup_enabled: false,
+        captcha: false, human_checkbox_only: true,
+      });
+    }
+    if (path === '/api/verify-email' && method === 'GET') {
+      return verifyLandingPage(url.searchParams.get('token') || '');
+    }
+    if (path === '/api/password-reset/confirm-page' && method === 'GET') {
+      return new Response('<!doctype html><html lang="de"><meta charset="utf-8"><title>Flivanto</title><body style="font-family:system-ui"><p>Bitte neues Passwort in der App setzen.</p></body></html>',
+        { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
+    }
+    if (!path.startsWith('/api/')) return fail(404, 'not_found', 'Nicht gefunden.');
+
+    let body = {};
+    if (method !== 'GET') {
+      if (!csrfOk(req, env)) return fail(403, 'csrf', 'Anfrage abgelehnt. Bitte App neu laden.');
+      const parsed = await readBody(req);
+      if (parsed.error) return parsed.error;
+      body = parsed.body;
+    }
+
+    // public auth
+    if (path === '/api/register' && method === 'POST') return register(env, req, body);
+    if (path === '/api/login' && method === 'POST') return login(env, req, body);
+    if (path === '/api/verify-email' && method === 'POST') return verifyEmail(env, req, body);
+    if (path === '/api/resend-verification' && method === 'POST') return resendVerification(env, req, body);
+    if (path === '/api/password-reset/request' && method === 'POST') return passwordResetRequest(env, req, body);
+    if (path === '/api/password-reset/confirm' && method === 'POST') return passwordResetConfirm(env, req, body);
+    if (path === '/api/wallet/topup' && method === 'POST') {
+      return fail(503, 'topup_not_enabled', 'Echtgeld-Aufladung ist noch nicht aktiviert. Es wurde nichts abgebucht.');
+    }
+
+    // everything below needs a verified adult session
+    const user = await requireUser(env, req);
+    if (!user) return fail(401, 'login_required', 'Bitte anmelden.');
+
+    if (path === '/api/me' && method === 'GET') return json(200, { ok: true, user: publicUser(user, { self: true }) });
+    if (path === '/api/me/profile' && method === 'PATCH') return patchProfile(env, req, user, body);
+    if (path === '/api/me/password' && method === 'POST') return changePassword(env, req, user, body);
+    if (path === '/api/me/export' && method === 'GET') return exportData(env, user);
+    if (path === '/api/me/deactivate' && method === 'POST') return deactivateOrDelete(env, req, user, body, 'deactivate');
+    if (path === '/api/me/delete' && method === 'POST') return deactivateOrDelete(env, req, user, body, 'delete');
+    if (path === '/api/logout' && method === 'POST') {
+      await run(env, 'DELETE FROM sessions WHERE id=?1', user.session_id);
+      return json(200, { ok: true }, { 'set-cookie': sessionCookie(req, '', 0) });
+    }
+    if (path === '/api/logout-all' && method === 'POST') {
+      await run(env, 'DELETE FROM sessions WHERE user_id=?1', user.id);
+      return json(200, { ok: true }, { 'set-cookie': sessionCookie(req, '', 0) });
+    }
+    if (path === '/api/me/sessions' && method === 'GET') {
+      const rows = await all(env,
+        'SELECT id, user_agent, created_at, last_seen_at, expires_at FROM sessions WHERE user_id=?1 ORDER BY id DESC', user.id);
+      return json(200, { ok: true, sessions: rows.map((s) => ({ ...s, current: s.id === user.session_id })) });
+    }
+    if (path === '/api/me/sessions/revoke' && method === 'POST') {
+      await run(env, 'DELETE FROM sessions WHERE id=?1 AND user_id=?2', Number(body.id), user.id);
+      return json(200, { ok: true });
+    }
+
+    const userMatch = /^\/api\/users\/([a-z0-9._-]+)$/.exec(path);
+    if (userMatch && method === 'GET') {
+      const target = await first(env,
+        `SELECT * FROM users WHERE username=?1 AND email_verified_at IS NOT NULL
+         AND is_banned=0 AND deactivated_at IS NULL`, userMatch[1]);
+      if (!target || !adultOk(target.birthdate)) return fail(404, 'not_found', 'Profil nicht gefunden.');
+      return json(200, { ok: true, user: publicUser(target, { self: target.id === user.id }) });
+    }
+
+    if (path === '/api/wallet' && method === 'GET') {
+      return json(200, { ok: true, wallet: walletView(await getWallet(env, user)) });
+    }
+    if (path === '/api/wallet/transactions' && method === 'GET') {
+      const kind = url.searchParams.get('kind');
+      const rows = kind
+        ? await all(env, 'SELECT id,kind,coins_delta,diamonds_delta,coins_after,diamonds_after,created_at FROM wallet_transactions WHERE user_id=?1 AND kind=?2 ORDER BY id DESC LIMIT 200', user.id, kind)
+        : await all(env, 'SELECT id,kind,coins_delta,diamonds_delta,coins_after,diamonds_after,created_at FROM wallet_transactions WHERE user_id=?1 ORDER BY id DESC LIMIT 200', user.id);
+      return json(200, { ok: true, transactions: rows });
+    }
+    if (path === '/api/wallet/exchange' && method === 'POST') return walletExchange(env, req, user, body);
+    if (path === '/api/report' && method === 'POST') return createReport(env, req, user, body);
+
+    // moderation (moderator+) and admin (admin+); invisible to everyone else
+    if (path.startsWith('/api/moderation/') || path.startsWith('/api/admin/')) {
+      const isAdminArea = path.startsWith('/api/admin/');
+      if (!requireRole(user, isAdminArea ? 'admin' : 'moderator')) return fail(404, 'not_found', 'Nicht gefunden.');
+
+      if (path === '/api/moderation/reports' && method === 'GET') {
+        const rows = await all(env,
+          `SELECT r.id,r.reason,r.details,r.target_type,r.target_id,r.status,r.created_at,
+                  rep.username AS reporter, tgt.username AS target
+           FROM reports r JOIN users rep ON rep.id=r.reporter_id
+           LEFT JOIN users tgt ON tgt.id=r.target_user_id
+           WHERE r.status='open' ORDER BY r.id DESC LIMIT 200`);
+        return json(200, { ok: true, reports: rows });
+      }
+      const reportMatch = /^\/api\/moderation\/reports\/(\d+)\/resolve$/.exec(path);
+      if (reportMatch && method === 'POST') {
+        const status = body.status === 'dismissed' ? 'dismissed' : 'resolved';
+        await run(env, 'UPDATE reports SET status=?1, resolved_at=?2, resolved_by=?3 WHERE id=?4 AND status=\'open\'',
+          status, nowIso(), user.id, Number(reportMatch[1]));
+        await audit(env, user, 'report_resolve', null, { report_id: Number(reportMatch[1]), status });
+        return json(200, { ok: true });
+      }
+      if (!isAdminArea) return fail(404, 'not_found', 'Nicht gefunden.');
+
+      if (path === '/api/admin/overview' && method === 'GET') {
+        const stats = await first(env,
+          `SELECT (SELECT COUNT(*) FROM users) AS users,
+                  (SELECT COUNT(*) FROM users WHERE email_verified_at IS NOT NULL) AS verified,
+                  (SELECT COUNT(*) FROM users WHERE is_banned=1) AS banned,
+                  (SELECT COUNT(*) FROM reports WHERE status='open') AS open_reports,
+                  (SELECT COUNT(*) FROM sessions WHERE expires_at>?1) AS active_sessions`, nowIso());
+        return json(200, { ok: true, stats, email_verification: emailConfigured(env), real_money_topup_enabled: false });
+      }
+      if (path === '/api/admin/users' && method === 'GET') {
+        const q = `%${norm(url.searchParams.get('q') || '')}%`;
+        const rows = await all(env,
+          `SELECT * FROM users WHERE username LIKE ?1 OR display_name LIKE ?1 ORDER BY id DESC LIMIT 100`, q);
+        return json(200, { ok: true, users: rows.map(adminUserView) });
+      }
+      if (path === '/api/admin/audit' && method === 'GET') {
+        const rows = await all(env, 'SELECT * FROM admin_audit ORDER BY id DESC LIMIT 200');
+        return json(200, { ok: true, audit: rows });
+      }
+      const actionMatch = /^\/api\/admin\/users\/(\d+)\/(ban|unban|role|wallet-adjust)$/.exec(path);
+      if (actionMatch && method === 'POST') {
+        const { target, error } = await adminTarget(env, user, actionMatch[1]);
+        if (error) return error;
+        const action = actionMatch[2];
+        if (action === 'ban') {
+          if (target.id === user.id) return fail(403, 'self_ban', 'Du kannst dich nicht selbst sperren.');
+          await run(env, 'UPDATE users SET is_banned=1, ban_reason=?1 WHERE id=?2', String(body.reason || '').slice(0, 200), target.id);
+          await run(env, 'DELETE FROM sessions WHERE user_id=?1', target.id);
+        } else if (action === 'unban') {
+          await run(env, 'UPDATE users SET is_banned=0, ban_reason=NULL WHERE id=?1', target.id);
+        } else if (action === 'role') {
+          const role = String(body.role || '');
+          if (!(role in ROLES)) return fail(400, 'invalid_role', 'Ungültiger Rang.');
+          if (target.is_main_admin) return fail(403, 'main_admin_protected', 'Haupt-Admin ist geschützt.');
+          if (ROLES[role] >= ROLES[user.role] && user.role !== 'superadmin') return fail(403, 'rank_too_low', 'Rang zu hoch.');
+          if (target.id === user.id && ROLES[role] < ROLES[user.role]) return fail(403, 'self_demote', 'Du kannst dich nicht selbst herabstufen.');
+          await run(env, 'UPDATE users SET role=?1 WHERE id=?2', role, target.id);
+        } else if (action === 'wallet-adjust') {
+          const coinsDelta = Number(body.coins_delta || 0), diamondsDelta = Number(body.diamonds_delta || 0);
+          if (!Number.isSafeInteger(coinsDelta) || !Number.isSafeInteger(diamondsDelta) || (!coinsDelta && !diamondsDelta)) {
+            return fail(400, 'invalid_amount', 'Ungültiger Betrag.');
+          }
+          const result = await applyWalletDelta(env, target, coinsDelta, diamondsDelta, 'admin_adjust',
+            typeof body.idempotency_key === 'string' ? body.idempotency_key.slice(0, 100) : null, { by: user.username });
+          if (!result) return fail(402, 'wallet_floor_protected', 'Guthaben darf nicht unter die geschützte Grenze fallen.');
+          await audit(env, user, 'wallet_adjust', target.id, { coinsDelta, diamondsDelta });
+          return json(200, { ok: true, wallet: walletView(result.wallet) });
+        }
+        await audit(env, user, action, target.id, action === 'role' ? { role: body.role } : {});
+        const fresh = await first(env, 'SELECT * FROM users WHERE id=?1', target.id);
+        return json(200, { ok: true, user: adminUserView(fresh) });
+      }
+      return fail(404, 'not_found', 'Nicht gefunden.');
+    }
+
+    return fail(404, 'not_found', 'Nicht gefunden.');
+  } catch (e) {
+    // Always JSON, never an empty/HTML error (that broke login once).
+    return json(500, { ok: false, code: 'internal_error', error: 'Interner Fehler. Bitte versuche es gleich erneut.' });
+  }
+}
