@@ -753,66 +753,34 @@ async function sendSocialLinkEmail(env,user,providerLabel){
     `<p>Warst du das nicht? Dann melde dich sofort beim Support und ändere dein Passwort.</p>`);
 }
 async function sendVerificationEmail(env,email,name,link){
-  return sendEmail(env,email,name,'Bitte bestätige deine Flivanto-Registrierung',`<h1>Willkommen bei Flivanto, ${escapeHtml(name)}!</h1><p>Bitte bestätige deine E-Mail-Adresse:</p><p><a href="${link}">E-Mail bestätigen</a></p><p>Öffne den Link am besten auf dem Gerät und im Browser, mit dem du dich registriert hast – dann bist du direkt in der App. Der Link ist 24 Stunden gültig und nur einmal nutzbar.</p><p>Warst du das nicht? Dann ignoriere diese E-Mail.</p>`);
+  return sendEmail(env,email,name,'Bitte bestätige deine Flivanto-Registrierung',`<h1>Willkommen bei Flivanto, ${escapeHtml(name)}!</h1><p>Bitte bestätige deine E-Mail-Adresse:</p><p><a href="${link}">E-Mail bestätigen</a></p><p>Öffne den Link auf einem beliebigen Gerät – danach bist du direkt in der App. Anmeldung ist auf mehreren Geräten erlaubt. Der Link ist 24 Stunden gültig und nur einmal nutzbar.</p><p>Warst du das nicht? Dann ignoriere diese E-Mail.</p>`);
 }
-// --- Geraetewechsel per E-Mail (Runde 14) ---
-// Ein Konto = ein Geraet bleibt. Login mit korrektem Passwort auf einem
-// neuen, freien Geraet erstellt KEINE Session und bindet nichts um,
-// sondern sendet einen Einmal-Link (nur SHA-256-Hash in der DB, 30 Min.)
-// an die verifizierte E-Mail. Erst POST-Bestaetigung mit Passwort +
-// "Ich bin kein Roboter" wechselt die Bindung und widerruft alle Sessions.
-// GET auf den Link aendert nichts (Mail-Scanner/Prefetch-sicher).
-const DEVICE_CHANGE_TOKEN_MINUTES=30;
-const DEVICE_CHANGE_MAX_PER_HOUR=3;
-const DEVICE_CHANGE_MAX_ATTEMPTS=5;
-let deviceChangeTableReady=false;
-async function ensureDeviceChangeTable(env){
-  if(deviceChangeTableReady)return;
-  await env.DB.prepare('CREATE TABLE IF NOT EXISTS device_change_tokens (id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,new_device_hash TEXT NOT NULL,token_hash TEXT NOT NULL UNIQUE,expires_at TEXT NOT NULL,used_at TEXT,attempts INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)').run();
-  await env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_device_change_user_created ON device_change_tokens(user_id,created_at)').run();
-  deviceChangeTableReady=true;
-}
-async function sendDeviceChangeEmail(env,user,link){
-  return sendEmail(env,user.email,user.display_name,'Flivanto: Gerätewechsel bestätigen',
-    `<h1>Gerätewechsel bei Flivanto, ${escapeHtml(user.display_name)}!</h1>`+
-    `<p>Es gab eine Anmeldung mit deinem Passwort auf einem neuen Gerät. Dein Konto ist bisher mit einem anderen Gerät verbunden (pro Konto ist nur ein Gerät erlaubt).</p>`+
-    `<p><strong>Nur wenn du das warst:</strong> Bestätige den Wechsel hier und gib danach dein Passwort ein:</p>`+
-    `<p><a href="${link}">Gerätewechsel bestätigen</a></p>`+
-    `<p>Der Link ist ${DEVICE_CHANGE_TOKEN_MINUTES} Minuten gültig und nur einmal nutzbar. Bis zur Bestätigung bleibt dein bisheriges Gerät verbunden. Nach der Bestätigung werden alle bisherigen Anmeldungen (Sessions) widerrufen und du meldest dich auf dem neuen Gerät neu an.</p>`+
-    `<p>Warst du das nicht? Dann ignoriere diese E-Mail – es wurde nichts geändert – und ändere zur Sicherheit dein Passwort.</p>`);
-}
-async function sendDeviceChangedEmail(env,user){
-  return sendEmail(env,user.email,user.display_name,'Flivanto: Dein Gerät wurde gewechselt',
-    `<h1>Gerät gewechselt, ${escapeHtml(user.display_name)}!</h1>`+
-    `<p>Dein Flivanto-Konto ist jetzt mit dem neuen Gerät verbunden. Alle bisherigen Anmeldungen wurden widerrufen.</p>`+
-    `<p>Warst du das nicht? Dann wende dich sofort an den Support und ändere dein Passwort.</p>`);
-}
-function deviceChangeConfirmPage(token){
-  // Kein DB-Zugriff, keine Aenderung: nur Formular. Token steht nur im
-  // Script dieser Seite (no-store/no-referrer), keine externen Ressourcen.
-  return html(`<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Flivanto Gerätewechsel</title></head><body style="font-family:system-ui,sans-serif;max-width:480px;margin:40px auto;padding:0 16px;line-height:1.5">`+
-  `<h1>Gerätewechsel bestätigen</h1>`+
-  `<p>Nur bestätigen, wenn du dich gerade auf einem neuen Gerät bei Flivanto anmelden wolltest. Danach ist nur noch das neue Gerät mit deinem Konto verbunden und alle bisherigen Anmeldungen werden widerrufen.</p>`+
-  `<p><label>Dein Passwort (falls dein Konto eines hat; bei reiner Social-Anmeldung leer lassen)<br><input id="pw" type="password" autocomplete="current-password" style="width:100%;padding:10px;box-sizing:border-box"></label></p>`+
-  `<p><label><input id="human" type="checkbox"> Ich bin kein Roboter</label></p>`+
-  `<p><button id="btn" style="padding:12px 20px">Gerätewechsel bestätigen</button></p>`+
-  `<p id="msg" aria-live="polite"></p>`+
-  `<script>const token=${JSON.stringify(token)};document.getElementById('btn').onclick=async()=>{const msg=document.getElementById('msg'),btn=document.getElementById('btn');const password=document.getElementById('pw').value;if(!document.getElementById('human').checked){msg.textContent='Bitte „Ich bin kein Roboter“ anhaken.';return}btn.disabled=true;msg.textContent='Bitte warten …';try{const r=await fetch('/api/confirm-device-change',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({token,password,human_check:true})});const d=await r.json().catch(()=>({}));if(r.ok&&d.ok){msg.innerHTML='✅ Gerät gewechselt. Alle bisherigen Anmeldungen wurden widerrufen. <a href="/">Jetzt auf diesem Gerät anmelden</a>';}else{msg.textContent=d.error||'Das hat nicht geklappt. Bitte melde dich auf dem neuen Gerät erneut an, um einen neuen Link zu bekommen.';btn.disabled=false}}catch(e){msg.textContent='Verbindung fehlgeschlagen. Bitte erneut versuchen.';btn.disabled=false}};</script>`+
-  `</body></html>`);
+// --- Mehrere Geraete erlaubt (2026-12-31) ---
+// 1 Geraet pro Account wurde entfernt: Anmeldung auf mehreren Geraeten
+// ist erlaubt, keine Geraetewechsel-E-Mail, device_id ist nirgends
+// Pflicht. Bestehende Sessions bleiben gueltig. Sicherheit bleibt:
+// Session-Token nur als Hash, HttpOnly-Cookie, Login-Rate-Limit,
+// "Ich bin kein Roboter", 18-120 (Europe/Berlin), E-Mail-Bestaetigung.
+// Alte Geraetewechsel-Links aus frueheren E-Mails sind harmlos: Die
+// Seite unten aendert nichts und widerruft keine Sessions.
+function deviceChangeConfirmPage(){
+  return html('<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Flivanto Anmeldung</title></head><body style="font-family:system-ui,sans-serif;max-width:480px;margin:40px auto;padding:0 16px;line-height:1.5">'+
+  '<h1>✅ Kein Gerätewechsel mehr nötig</h1>'+
+  '<p>Du kannst dich bei Flivanto auf mehreren Geräten anmelden. Eine Bestätigung per E-Mail ist dafür nicht mehr nötig, und deine bestehenden Anmeldungen bleiben gültig.</p>'+
+  '<p><a href="/">Jetzt anmelden</a></p></body></html>');
 }
 
-// --- E-Mail-Bestaetigung Auto-Login mit Geraetepruefung (Runde 17) ---
+// --- E-Mail-Bestaetigung Auto-Login ---
 // GET aendert NICHTS (Mail-Scanner/Prefetch): nur Zwischenseite, die
-// automatisch per POST mit der lokalen Geraete-ID bestaetigt (gleicher
-// localStorage-Key wie index.html deviceId()). Kein Extra-Klick, kein
-// Captcha, keine Checkbox (die gab es bei der Registrierung).
+// automatisch per POST bestaetigt. Kein Extra-Klick, kein Captcha,
+// keine Checkbox (die gab es bei der Registrierung), keine Geraete-ID:
+// Bestaetigung und Anmeldung gehen auf jedem Geraet.
 function verifyEmailPage(token){
   return html(`<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Flivanto E-Mail bestätigen</title></head><body style="font-family:system-ui,sans-serif;max-width:480px;margin:40px auto;padding:0 16px;line-height:1.5">`+
   `<h1>E-Mail bestätigen</h1><p id="msg" aria-live="polite">Deine E-Mail-Adresse wird bestätigt …</p>`+
   `<p><button id="btn" style="padding:12px 20px;display:none">E-Mail bestätigen &amp; anmelden</button></p>`+
   `<script>const token=${JSON.stringify(token)};history.replaceState(null,'','/api/verify-email');`+
-  `function deviceId(){let id=localStorage.getItem('flivantoDeviceId');if(!id){id=crypto.randomUUID?crypto.randomUUID():'device-'+Date.now()+'-'+Math.random().toString(16).slice(2);localStorage.setItem('flivantoDeviceId',id)}return id}`+
-  `let done=false;async function go(){if(done)return;done=true;const msg=document.getElementById('msg'),btn=document.getElementById('btn');btn.style.display='none';msg.textContent='Deine E-Mail-Adresse wird bestätigt …';try{const r=await fetch('/api/verify-email',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({token,device_id:deviceId()})});const d=await r.json().catch(()=>({}));if(r.ok&&d.ok&&d.session){location.replace(d.redirect||'/?verified=1');return}msg.textContent=d.error||d.message||'Das hat nicht geklappt. Bitte melde dich an oder lasse dir eine neue Bestätigungs-E-Mail senden.';if(d.redirect){const a=document.createElement('a');a.href=d.redirect;a.textContent=' Jetzt anmelden';msg.appendChild(a)}}catch(e){msg.textContent='Verbindung fehlgeschlagen. Bitte erneut versuchen.';btn.style.display='';done=false}}`+
+  `let done=false;async function go(){if(done)return;done=true;const msg=document.getElementById('msg'),btn=document.getElementById('btn');btn.style.display='none';msg.textContent='Deine E-Mail-Adresse wird bestätigt …';try{const r=await fetch('/api/verify-email',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({token})});const d=await r.json().catch(()=>({}));if(r.ok&&d.ok&&d.session){location.replace(d.redirect||'/?verified=1');return}msg.textContent=d.error||d.message||'Das hat nicht geklappt. Bitte melde dich an oder lasse dir eine neue Bestätigungs-E-Mail senden.';if(d.redirect){const a=document.createElement('a');a.href=d.redirect;a.textContent=' Jetzt anmelden';msg.appendChild(a)}}catch(e){msg.textContent='Verbindung fehlgeschlagen. Bitte erneut versuchen.';btn.style.display='';done=false}}`+
   `document.getElementById('btn').onclick=go;go();</script></body></html>`);
 }
 // --- Social Login / OAuth (vorbereitet, ehrlich deaktiviert ohne Secrets) ---
@@ -822,8 +790,9 @@ function verifyEmailPage(token){
 // Provider-Access-Tokens werden nie ans Frontend gegeben und Provider-
 // Tokens werden nicht gespeichert. Nach dem OAuth-Callback entsteht erst
 // ein kurzlebiger Pending-Schritt: Geburtstag/18-120 (Europe/Berlin),
-// "Ich bin kein Roboter" (kein Captcha), automatische Stadt nur vom
-// Server und ein Konto pro Geraet werden dort serverseitig geprueft,
+// "Ich bin kein Roboter" (kein Captcha) und automatische Stadt nur
+// vom Server werden dort serverseitig geprueft. Ein Konto pro Person
+// (Benutzername/E-Mail eindeutig), Anmeldung auf mehreren Geraeten.
 // bevor ein Konto erstellt oder eine Session ausgegeben wird. Altbestand-
 // Zeilen (State/Pending/Identitaeten) werden nie blind vertraut: Pending-
 // Berechtigung wird im Complete neu abgeleitet (P0-2).
@@ -1190,8 +1159,8 @@ async function socialProfile(env,providerId,tokenData,nonce,appleUserJson){
     const er=await socialFetch('https://api.github.com/user/emails',{headers:{...bearer,'x-github-api-version':'2022-11-28'}});
     if(er.ok){
       const emails=await er.json().catch(()=>[]);
-      // noreply-Adressen sind nicht zustellbar (Geraetewechsel-Mail
-      // kaeme nie an) und zaehlen nicht als Konto-E-Mail.
+      // noreply-Adressen sind nicht zustellbar (Bestaetigungs-Mail kaeme
+      // nie an) und zaehlen nicht als Konto-E-Mail.
       const usable=(Array.isArray(emails)?emails:[]).filter(x=>x&&x.verified
         &&isValidEmail(normalizeEmail(x.email))
         &&!normalizeEmail(x.email).endsWith('@users.noreply.github.com'));
@@ -1229,7 +1198,9 @@ async function handleSocialStart(request,env,url){
   if(body.website)return json({ok:false,error:'Anmeldung abgelehnt'},400);
   if(!body.form_started_at||Date.now()-body.form_started_at<3000)return json({ok:false,error:'Bitte kurz warten und erneut versuchen'},429);
   if(!body.human_check)return json({ok:false,error:'Bitte „Ich bin kein Roboter“ anhaken'},403);
-  if(typeof body.device_id!=='string'||!body.device_id.trim()||body.device_id.trim().length>256)return json({ok:false,code:'device_id_missing',error:'Geräte-ID fehlt. Bitte lade die Seite neu und versuche es erneut.'},400);
+  // device_id ist optional (Mehrgeraete-Anmeldung). Nur wenn der
+  // Client eine mitschickt, wird der Social-Flow an sie gebunden;
+  // ohne sie gilt ein fester Platzhalter-Hash (State-Cookie schuetzt).
   await ensureSocialTables(env);
   await cleanupSocialArtifacts(env);
   const ipHash=await sha256(request.headers.get('CF-Connecting-IP')||'unknown');
@@ -1238,7 +1209,7 @@ async function handleSocialStart(request,env,url){
   const state=randomToken();
   const nonce=provider.oidc?randomToken():null;
   const codeVerifier=provider.pkce?(randomToken()+randomToken()).slice(0,96):null;
-  const deviceHash=await sha256(body.device_id.trim());
+  const deviceHash=await sha256(typeof body.device_id==='string'&&body.device_id.trim()&&body.device_id.trim().length<=256?body.device_id.trim():'flivanto-no-device');
   await env.DB.prepare(`INSERT INTO oauth_states (state_hash,provider,code_verifier,nonce,device_hash,expires_at) VALUES (?,?,?,?,?,datetime('now','+${SOCIAL_STATE_MINUTES} minutes'))`).bind(await sha256(state),providerId,codeVerifier,nonce,deviceHash).run();
   const authUrl=new URL(provider.authUrl(env));
   authUrl.searchParams.set(provider.clientIdParam||'client_id',envValue(env,provider.clientIdEnv));
@@ -1365,31 +1336,22 @@ async function handleSocialPending(request,env,url){
   }
   return json({ok:true,pending:{provider:pending.provider,label:SOCIAL_PROVIDERS[pending.provider].label,existing_account:existingAccount,requires_birthdate:requiresBirthdate,email:pending.email,email_verified:pending.email_verified===1,display_name:pending.display_name,username_hint:pending.username_hint,city}});
 }
-async function sendSocialDeviceChange(env,url,user,deviceHash){
-  await ensureDeviceChangeTable(env);
-  const recent=await env.DB.prepare("SELECT COUNT(*) AS count FROM device_change_tokens WHERE user_id=? AND created_at>datetime('now','-1 hour')").bind(user.id).first();
-  if(recent&&recent.count>=DEVICE_CHANGE_MAX_PER_HOUR)return {ok:false,status:429,code:'device_change_rate_limited',error:'Es wurden schon mehrere Gerätewechsel-E-Mails angefordert. Bitte prüfe dein Postfach (auch Spam) und versuche es später erneut. Es wurde keine Anmeldung erstellt.'};
-  await env.DB.prepare('UPDATE device_change_tokens SET used_at=CURRENT_TIMESTAMP WHERE user_id=? AND used_at IS NULL').bind(user.id).run();
-  const changeToken=randomToken();
-  await env.DB.prepare("INSERT INTO device_change_tokens (user_id,new_device_hash,token_hash,expires_at) VALUES (?,?,?,datetime('now','+"+DEVICE_CHANGE_TOKEN_MINUTES+" minutes'))").bind(user.id,deviceHash,await sha256(changeToken)).run();
-  const sent=await sendDeviceChangeEmail(env,user,`${emailLinkOrigin(env,url)}/api/confirm-device-change?token=${changeToken}`);
-  if(!sent){
-    await env.DB.prepare('UPDATE device_change_tokens SET used_at=CURRENT_TIMESTAMP WHERE token_hash=?').bind(await sha256(changeToken)).run();
-    return {ok:false,status:503,code:'device_change_email_unavailable',error:'Gerätewechsel: Die Bestätigungs-E-Mail konnte gerade nicht gesendet werden. Es wurde nichts geändert und keine Anmeldung erstellt.'};
-  }
-  return {ok:false,status:409,code:'device_change_required',email_sent:true,error:'Gerätewechsel: Dieses Konto ist schon mit einem anderen Gerät verbunden. Wir haben dir eine E-Mail mit einem Bestätigungslink gesendet (30 Minuten gültig, bitte auch Spam prüfen). Erst danach kannst du dich hier anmelden.'};
-}
 async function handleSocialComplete(request,env,url){
   await ensureDatingTables(env); // Profil-Spalten mit show_city/show_distance Default 0
   const body=await safeBody(request);
   if(body.website)return json({ok:false,error:'Anmeldung abgelehnt'},400);
   if(!body.form_started_at||Date.now()-body.form_started_at<3000)return json({ok:false,error:'Bitte kurz warten und erneut versuchen'},429);
   if(!body.human_check)return json({ok:false,error:'Bitte „Ich bin kein Roboter“ anhaken'},403);
-  if(typeof body.device_id!=='string'||!body.device_id.trim()||body.device_id.trim().length>256)return json({ok:false,code:'device_id_missing',error:'Geräte-ID fehlt. Bitte lade die Seite neu und versuche es erneut.'},400);
   const pending=await socialPendingRow(request,env,url);
   if(!pending)return json({ok:false,code:'social_pending_missing',error:'Die Social-Anmeldung ist abgelaufen. Bitte starte sie erneut.'},410);
-  const deviceHash=await sha256(body.device_id.trim());
-  if(!timingSafeEqual(deviceHash,pending.device_hash))return json({ok:false,code:'social_device_mismatch',error:'Diese Social-Anmeldung wurde auf einem anderen Gerät gestartet. Bitte starte sie auf diesem Gerät erneut.'},409);
+  // device_id optional: Nur wenn Start UND Abschluss eine mitschicken,
+  // muessen sie uebereinstimmen (Flow-Schutz). Kein Geraete-Limit.
+  if(typeof body.device_id==='string'&&body.device_id.trim()&&body.device_id.trim().length<=256){
+    const deviceHash=await sha256(body.device_id.trim());
+    const noDeviceHash=await sha256('flivanto-no-device');
+    if(!timingSafeEqual(pending.device_hash,noDeviceHash)&&!timingSafeEqual(deviceHash,pending.device_hash))
+      return json({ok:false,code:'social_device_mismatch',error:'Diese Social-Anmeldung wurde in einem anderen Browser gestartet. Bitte starte sie hier erneut.'},409);
+  }
   // Pending wird beim Beanspruchen geloescht statt mit PII als
   // used_at-Zeile liegen zu bleiben (P1-9). Atomar: genau ein Erfolg.
   const claimPending=async()=>{
@@ -1405,7 +1367,6 @@ async function handleSocialComplete(request,env,url){
     return pendingGone();
   }
   await cleanupSocialArtifacts(env);
-  const boundDevice=await env.DB.prepare('SELECT user_id FROM device_accounts WHERE device_hash=?').bind(deviceHash).first();
   if(pending.existing_user_id){
     const user=await env.DB.prepare('SELECT id,username,display_name,email,city,birthdate,email_verified_at,is_admin,is_banned,role FROM users WHERE id=?').bind(pending.existing_user_id).first();
     if(!user){await claimPending();return pendingGone()}
@@ -1447,7 +1408,7 @@ async function handleSocialComplete(request,env,url){
       if(!check.ok)return json({ok:false,error:check.error,code:check.code},check.status);
       birthdateToFill=check.birthdate;
     }
-    // P1-2: E-Mail-Status VOR Identitaet/Geraet/Geburtstag pruefen.
+    // P1-2: E-Mail-Status VOR Identitaet/Geburtstag pruefen.
     // Unverifiziert -> Bestaetigungs-Mail, aber nichts binden.
     if(!user.email_verified_at){
       if(!(await claimPending()))return pendingGone();
@@ -1458,18 +1419,8 @@ async function handleSocialComplete(request,env,url){
       const sent=await sendVerificationEmail(env,user.email,user.display_name,`${emailLinkOrigin(env,url)}/api/verify-email?token=${verificationValue}`);
       return json({ok:false,code:'email_not_verified',email_sent:sent,error:sent?'Bitte bestätige zuerst deine E-Mail-Adresse. Wir haben dir eine neue Bestätigungs-E-Mail gesendet.':'Bitte bestätige zuerst deine E-Mail-Adresse. Die E-Mail konnte gerade nicht gesendet werden.'},403,{'set-cookie':socialClearCookie(url,'pending',pending.provider)});
     }
-    if(boundDevice&&boundDevice.user_id!==user.id)return json({ok:false,code:'device_bound_to_other_account',error:'Dieses Gerät ist schon mit einem anderen Flivanto-Konto verbunden. Pro Gerät ist nur ein Konto erlaubt, deshalb wurde keine Anmeldung erstellt.'},409);
-    let accountDevice=null;
-    if(!boundDevice){
-      accountDevice=await env.DB.prepare('SELECT device_hash FROM device_accounts WHERE user_id=?').bind(user.id).first();
-      if(accountDevice){
-        if(birthdateToFill)
-          return json({ok:false,code:'birthdate_required_on_registered_device',error:'Bitte schließe die Anmeldung zuerst auf dem Gerät ab, mit dem dein Konto verbunden ist (Geburtstag fehlt noch). Danach ist ein Gerätewechsel per E-Mail möglich.'},409);
-        if(!(await claimPending()))return pendingGone();
-        const change=await sendSocialDeviceChange(env,url,user,deviceHash);
-        return json({ok:false,code:change.code,email_sent:!!change.email_sent,error:change.error},change.status,{'set-cookie':socialClearCookie(url,'pending',pending.provider)});
-      }
-    }
+    // Mehrere Geraete erlaubt: keine Geraetebindung, keine
+    // Geraetewechsel-E-Mail, bestehende Sessions bleiben.
     // Stadt Bestandskonto: fehlende Stadt einmalig serverseitig
     // nachtragen, nie Client-Wert; ohne erkannte Stadt kein Abschluss.
     let cityToFill=null;
@@ -1485,13 +1436,11 @@ async function handleSocialComplete(request,env,url){
     else stmts.push(env.DB.prepare('UPDATE social_identities SET last_login_at=CURRENT_TIMESTAMP WHERE provider=? AND provider_user_id=? AND user_id=?').bind(pending.provider,pending.provider_user_id,user.id));
     stmts.push(env.DB.prepare('INSERT OR IGNORE INTO profiles (user_id,show_city,show_distance) VALUES (?,0,0)').bind(user.id));
     stmts.push(env.DB.prepare('INSERT OR IGNORE INTO wallets (user_id) VALUES (?)').bind(user.id));
-    if(!boundDevice)stmts.push(env.DB.prepare('INSERT INTO device_accounts (device_hash,user_id) VALUES (?,?)').bind(deviceHash,user.id));
-    else stmts.push(env.DB.prepare('UPDATE device_accounts SET last_seen_at=CURRENT_TIMESTAMP WHERE device_hash=?').bind(deviceHash));
     try{
       await env.DB.batch(stmts);
     }catch(e){
       if(e&&/unique|constraint/i.test(String(e.message||e)))
-        return json({ok:false,code:'social_identity_conflict',error:'Diese Social-Anmeldung steht im Konflikt mit einer vorhandenen Verbindung oder Gerätebindung. Es wurde keine Anmeldung erstellt. Bitte starte sie erneut.'},409,{'set-cookie':socialClearCookie(url,'pending',pending.provider)});
+        return json({ok:false,code:'social_identity_conflict',error:'Diese Social-Anmeldung steht im Konflikt mit einer vorhandenen Verbindung. Es wurde keine Anmeldung erstellt. Bitte starte sie erneut.'},409,{'set-cookie':socialClearCookie(url,'pending',pending.provider)});
       throw e;
     }
     if(birthdateToFill)user.birthdate=birthdateToFill;
@@ -1524,7 +1473,6 @@ async function handleSocialComplete(request,env,url){
   if(displayName.length>50)return json({ok:false,code:'display_name_invalid',error:'Anzeigename: bitte höchstens 50 Zeichen.'},400);
   const city=serverCity(request);
   if(!city)return json({ok:false,error:CITY_UNDETECTED_ERROR,code:'city_not_detected'},503);
-  if(boundDevice)return json({ok:false,code:'device_already_registered',error:'Auf diesem Gerät gibt es schon ein Flivanto-Konto. Nur ein Konto pro Gerät ist erlaubt. Bitte melde dich mit dem vorhandenen Konto an.'},409);
   const orphanIdentity=await env.DB.prepare('SELECT user_id FROM social_identities WHERE provider=? AND provider_user_id=?').bind(pending.provider,pending.provider_user_id).first();
   if(orphanIdentity){
     await claimPending();
@@ -1547,15 +1495,14 @@ async function handleSocialComplete(request,env,url){
     await env.DB.batch([
       env.DB.prepare('INSERT INTO social_identities (user_id,provider,provider_user_id,email_at_link,last_login_at) VALUES (?,?,?,?,CURRENT_TIMESTAMP)').bind(userId,pending.provider,pending.provider_user_id,null),
       env.DB.prepare('INSERT OR IGNORE INTO profiles (user_id,show_city,show_distance) VALUES (?,0,0)').bind(userId),
-      env.DB.prepare('INSERT OR IGNORE INTO wallets (user_id) VALUES (?)').bind(userId),
-      env.DB.prepare('INSERT INTO device_accounts (device_hash,user_id) VALUES (?,?)').bind(deviceHash,userId)
+      env.DB.prepare('INSERT OR IGNORE INTO wallets (user_id) VALUES (?)').bind(userId)
     ]);
   }catch(e){
     // Rueckabwicklung: kein Waisen-Konto, das Benutzername/E-Mail
-    // blockiert, wenn Identitaet/Geraet im Rennen verloren ging.
+    // blockiert, wenn die Identitaet im Rennen verloren ging.
     if(userId)try{await env.DB.prepare('DELETE FROM users WHERE id=?').bind(userId).run()}catch(_){}
     if(e&&/unique|constraint/i.test(String(e.message||e)))
-      return json({ok:false,code:'account_exists',error:'Benutzername, E-Mail, Gerät oder Netzwerk-Konto ist schon registriert. Bitte melde dich mit dem vorhandenen Konto an.'},409,{'set-cookie':socialClearCookie(url,'pending',pending.provider)});
+      return json({ok:false,code:'account_exists',error:'Benutzername, E-Mail oder Netzwerk-Konto ist schon registriert. Bitte melde dich mit dem vorhandenen Konto an.'},409,{'set-cookie':socialClearCookie(url,'pending',pending.provider)});
     throw e;
   }
   try{await env.DB.prepare("INSERT INTO social_link_events (user_id,provider,event) VALUES (?,?, 'created')").bind(userId,pending.provider).run()}catch(e){}
@@ -2725,7 +2672,7 @@ async function handleLive(request,env,url,path){
   const afterSignal=Math.max(0,Number(url.searchParams.get('after_signal')||0));
   const afterMessage=Math.max(0,Number(url.searchParams.get('after_message')||0));
   const signals=await env.DB.prepare('SELECT id,sender_id,kind,payload,created_at FROM live_signals WHERE room_id=? AND recipient_id=? AND id>? ORDER BY id LIMIT 100').bind(roomId,me.id,afterSignal).all();
-  const messages=await env.DB.prepare(`SELECT m.id,m.user_id,m.kind,m.body,m.gift_name,m.coins,m.created_at,u.username,u.display_name FROM live_messages m JOIN users u ON u.id=m.user_id WHERE m.room_id=? AND m.id>? ORDER BY m.id LIMIT 100`).bind(roomId,afterMessage).all();
+  const messages=await env.DB.prepare(`SELECT m.id,m.user_id,m.kind,m.body,m.gift_name,m.coins,m.created_at,u.username,u.display_name FROM live_messages m JOIN users u ON u.id=m.user_id WHERE m.room_id=? AND m.id>? AND m.kind<>'like' ORDER BY m.id LIMIT 100`).bind(roomId,afterMessage).all();
   return json({ok:true,room:await liveRoomView(env,room,me.id),signals:signals.results||[],messages:messages.results||[],...liveIceServers(env)});
  }
  // Alle folgenden Aktionen brauchen einen aktiven Raum.
@@ -2798,9 +2745,8 @@ async function handleLive(request,env,url,path){
  if(request.method==='POST'&&path==='live/like'){
   const count=Math.max(1,Math.min(20,Number(body.count||1)||1));
   await env.DB.prepare('UPDATE live_rooms SET likes_count=likes_count+? WHERE id=?').bind(count,roomId).run();
-  const r=await env.DB.prepare("INSERT INTO live_messages (room_id,user_id,kind,body,coins) VALUES (?,?,'like','hat dem LIVE einen Like gegeben',?)").bind(roomId,me.id,count).run();
   const fresh=await liveRoomRow(env,roomId);
-  return json({ok:true,likes_count:Number(fresh.likes_count||0),event_id:r.meta?.last_row_id||null,display_name:me.display_name,username:me.username});
+  return json({ok:true,likes_count:Number(fresh.likes_count||0)});
  }
  if(request.method==='POST'&&(path==='live/gifts/send'||path==='live/send-gift')){
   const giftName=String(body.gift_name||body.gift||'');
@@ -2955,14 +2901,16 @@ async function handleLive(request,env,url,path){
    const fail=(msg,code=400)=>({error:json({ok:false,error:msg},code)});
    let result=null;
    if(action==='join'){
-    if(isPlayer)result={ok:true,already:true};
+    const myPart=await liveParticipant(env,roomId,me.id);
+    if(!isHost&&myPart?.role!=='guest')result=fail('Nur Host und Gäste im Live spielen mit. Werde erst Gast.',403);
+    else if(isPlayer)result={ok:true,already:true};
     else if(row.status==='active'&&['ludo','memory','tictactoe','connect4','battleship','chess','checkers','mill','kniffel','maumau','stack','domino'].includes(st.type))result=fail('Spiel läuft schon – beim nächsten Spiel bist du dabei.',409);
     else if(st.players.length>=meta.max)result=fail('Alle Spielplätze sind belegt.',409);
     else{st.players.push(liveGamePlayer(me,st.players.length));st.invited=(st.invited||[]).filter(x=>x!==me.id);st.message=(me.display_name||me.username)+' ist im Spiel';result={ok:true}}
    }else if(action==='invite'){
     if(!isHost)result=fail('Nur der Host lädt ein.',403);
     else{const uid=Number(body.user_id);const target=await liveParticipant(env,roomId,uid);
-     if(!target||uid===me.id)result=fail('Person ist nicht im Live.',404);
+     if(!target||uid===me.id||target.role!=='guest')result=fail('Nur Gäste im Live können ins Spiel eingeladen werden.',404);
      else if(st.players.some(p=>p.user_id===uid))result={ok:true,already:true};
      else{st.invited=[...new Set([...(st.invited||[]),uid])];st.message='Einladung gesendet';
       await env.DB.prepare("INSERT INTO live_messages (room_id,user_id,kind,body) VALUES (?,?,'chat',?)").bind(roomId,me.id,'🎲 Einladung zum Spiel '+st.title).run();result={ok:true}}}
@@ -3372,7 +3320,6 @@ async function handleApiRequest(context){
     if(!isValidUsername(username))return json({ok:false,code:'username_invalid',error:'Benutzername: bitte 3 bis 30 Zeichen, nur Buchstaben, Zahlen, Punkt, Unterstrich oder Bindestrich (keine Leerzeichen).'},400);
     if(!isValidEmail(email))return json({ok:false,code:'email_invalid',error:'Bitte eine gültige E-Mail-Adresse eingeben.'},400);
     if(typeof body.display_name==='string'&&body.display_name.trim().length>50)return json({ok:false,code:'display_name_invalid',error:'Anzeigename: bitte höchstens 50 Zeichen.'},400);
-    if(typeof body.device_id!=='string'||!body.device_id.trim())return json({ok:false,code:'device_id_missing',error:'Geräte-ID fehlt. Bitte lade die Seite neu und versuche es erneut.'},400);
     if(typeof body.password!=='string'||body.password.length<8)return json({ok:false,error:'Passwort muss mindestens 8 Zeichen haben'},400);
     if(body.website)return json({ok:false,error:'Registrierung abgelehnt'},400);
     if(!body.form_started_at||Date.now()-body.form_started_at<3000)return json({ok:false,error:'Bitte kurz warten und erneut versuchen'},429);
@@ -3383,9 +3330,8 @@ async function handleApiRequest(context){
     const attempts=await env.DB.prepare("SELECT COUNT(*) AS count FROM registration_attempts WHERE (ip_hash=? OR email=?) AND created_at>datetime('now','-1 hour')").bind(ipHash,email).first();
     if(attempts.count>=5)return json({ok:false,error:'Zu viele Versuche. Bitte später erneut versuchen.'},429);
     await env.DB.prepare('INSERT INTO registration_attempts (ip_hash,email) VALUES (?,?)').bind(ipHash,email).run();
-    const deviceHash=await sha256(body.device_id.trim());
-    const existingDevice=await env.DB.prepare('SELECT user_id FROM device_accounts WHERE device_hash=?').bind(deviceHash).first();
-    if(existingDevice)return json({ok:false,code:'device_already_registered',error:'Auf diesem Gerät gibt es schon ein Flivanto-Konto. Nur ein Konto pro Gerät ist erlaubt. Wenn du dich schon registriert hast, melde dich an oder lasse dir unten eine neue Bestätigungs-E-Mail senden.'},409);
+    // Ein Konto pro Person (Benutzername/E-Mail eindeutig), nicht pro
+    // Geraet: Registrierung/Anmeldung auf mehreren Geraeten erlaubt.
     const existingUser=await env.DB.prepare('SELECT id FROM users WHERE lower(username)=? OR lower(email)=?').bind(username,email).first();
     if(existingUser)return json({ok:false,code:'account_exists',error:'Benutzername oder E-Mail ist schon registriert. Bitte melde dich an oder lasse dir unten eine neue Bestätigungs-E-Mail senden.'},409);
     await ensureDatingTables(env); // Profil-Spalten mit show_city/show_distance Default 0
@@ -3399,19 +3345,18 @@ async function handleApiRequest(context){
     }
     const userId=result.meta.last_row_id;const token=randomToken();const tokenHash=await sha256(token);
     try{
-      // Profil, Wallet, Geraetebindung und Token atomar in einem Batch.
-      // Verliert eine parallele Registrierung das Geraete-Rennen, wird
-      // das gerade erstellte, noch unverifizierte Konto unten entfernt,
-      // damit Username/E-Mail nicht durch eine Waise blockiert bleiben.
+      // Profil, Wallet und Token atomar in einem Batch. Schlaegt er
+      // fehl, wird das gerade erstellte, noch unverifizierte Konto
+      // unten entfernt, damit Username/E-Mail nicht durch eine Waise
+      // blockiert bleiben.
       await env.DB.batch([
         env.DB.prepare('INSERT OR IGNORE INTO profiles (user_id,show_city,show_distance) VALUES (?,0,0)').bind(userId),
         env.DB.prepare('INSERT OR IGNORE INTO wallets (user_id) VALUES (?)').bind(userId),
-        env.DB.prepare('INSERT INTO device_accounts (device_hash,user_id) VALUES (?,?)').bind(deviceHash,userId),
         env.DB.prepare("INSERT INTO email_verification_tokens (user_id,token_hash,expires_at) VALUES (?,?,datetime('now','+24 hours'))").bind(userId,tokenHash)
       ]);
     }catch(e){
       try{await env.DB.prepare('DELETE FROM users WHERE id=? AND email_verified_at IS NULL').bind(userId).run()}catch(_e){}
-      if(e&&/unique|constraint/i.test(String(e.message||e)))return json({ok:false,code:'device_already_registered',error:'Auf diesem Gerät gibt es schon ein Flivanto-Konto. Nur ein Konto pro Gerät ist erlaubt. Wenn du dich schon registriert hast, melde dich an oder lasse dir unten eine neue Bestätigungs-E-Mail senden.'},409);
+      if(e&&/unique|constraint/i.test(String(e.message||e)))return json({ok:false,code:'account_exists',error:'Benutzername oder E-Mail ist schon registriert. Bitte melde dich an oder lasse dir unten eine neue Bestätigungs-E-Mail senden.'},409);
       throw e;
     }
     const link=`${emailLinkOrigin(env,url)}/api/verify-email?token=${token}`;
@@ -3420,27 +3365,23 @@ async function handleApiRequest(context){
   }
   if(request.method==='GET'&&path==='verify-email'){
     // Nur Zwischenseite, NICHTS aendern, kein DB-Lookup (Scanner/Prefetch).
-    // Die Seite bestaetigt automatisch per POST mit Geraete-ID.
+    // Die Seite bestaetigt automatisch per POST (jedes Geraet).
     const token=url.searchParams.get('token')||'';
     if(!/^[a-f0-9]{64}$/.test(token))
       return html('<h1>Link ungültig oder abgelaufen</h1><p>Bitte melde dich an oder fordere im Anmeldebereich eine neue Bestätigungs-E-Mail an.</p>',400);
     return verifyEmailPage(token);
   }
   if(request.method==='POST'&&path==='verify-email'){
-    // Auto-Login nur auf dem gebundenen (oder noch freien, ungebundenen)
-    // Geraet. Fremdes Geraet: E-Mail gilt als bestaetigt (Mail-Besitz
-    // bewiesen), aber KEINE Session und keine stille Umbindung - die
-    // Anmeldung mit Passwort startet dann den Geraetewechsel per E-Mail
-    // (Runde 14). Gesperrt/Alter ausserhalb 18-120 (Berlin): Token
-    // verbraucht, keine Verifizierung, keine Session.
+    // Bestaetigung auf jedem Geraet (Mehrgeraete-Anmeldung): Mail-
+    // Besitz ist der Beweis, keine Geraete-ID noetig, keine Bindung.
+    // Gesperrt/Alter ausserhalb 18-120 (Berlin): Token verbraucht,
+    // keine Verifizierung, keine Session. Bestehende Sessions auf
+    // anderen Geraeten bleiben gueltig.
     const body=await safeBody(request);
     const token=typeof body.token==='string'?body.token:'';
     const invalid=()=>json({ok:false,code:'verify_invalid',error:'Dieser Link ist ungültig, abgelaufen oder wurde schon benutzt. Falls du dich schon registriert hast, melde dich einfach an – oder lasse dir im Anmeldebereich eine neue Bestätigungs-E-Mail senden.'},400);
     if(!/^[a-f0-9]{64}$/.test(token))return invalid();
-    if(typeof body.device_id!=='string'||!body.device_id.trim()||body.device_id.trim().length>256)
-      return json({ok:false,code:'device_id_missing',error:'Geräte-ID fehlt. Bitte lade die Seite neu und versuche es erneut.'},400);
     await env.DB.prepare('CREATE TABLE IF NOT EXISTS email_verification_tokens (id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,token_hash TEXT NOT NULL,expires_at TEXT NOT NULL,used_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)').run();
-    await env.DB.prepare('CREATE TABLE IF NOT EXISTS device_accounts (device_hash TEXT PRIMARY KEY,user_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,last_seen_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)').run();
     const row=await env.DB.prepare("SELECT t.id,t.user_id,u.is_banned,u.birthdate FROM email_verification_tokens t JOIN users u ON u.id=t.user_id WHERE t.token_hash=? AND t.used_at IS NULL AND t.expires_at>datetime('now')").bind(await sha256(token)).first();
     if(!row)return invalid();
     // Token atomar beanspruchen: genau ein Erfolg, kein Replay.
@@ -3452,22 +3393,8 @@ async function handleApiRequest(context){
     if(age===null||age<18)
       return json({ok:false,code:'age_not_eligible',error:'Flivanto ist nur für Personen von 18 bis 120 Jahren. Es wurde keine Anmeldung erstellt.'},403);
     await env.DB.prepare("UPDATE users SET email_verified_at=COALESCE(email_verified_at,CURRENT_TIMESTAMP) WHERE id=?").bind(row.user_id).run();
-    const deviceHash=await sha256(body.device_id.trim());
-    const boundDevice=await env.DB.prepare('SELECT user_id FROM device_accounts WHERE device_hash=?').bind(deviceHash).first();
-    if(boundDevice&&boundDevice.user_id!==row.user_id)
-      return json({ok:true,verified:true,session:false,code:'verified_device_other_account',redirect:'/?verified-other=1',message:'✅ E-Mail bestätigt. Aber dieses Gerät ist schon mit einem anderen Flivanto-Konto verbunden – pro Gerät ist nur ein Konto erlaubt, deshalb wurdest du hier nicht angemeldet. Bitte öffne Flivanto auf dem Gerät, mit dem du dich registriert hast, und melde dich dort an.'});
-    const accountDevice=await env.DB.prepare('SELECT device_hash FROM device_accounts WHERE user_id=?').bind(row.user_id).first();
-    if(accountDevice&&accountDevice.device_hash!==deviceHash)
-      return json({ok:true,verified:true,session:false,code:'verified_device_change_needed',redirect:'/?verified-device=1',message:'✅ E-Mail bestätigt. Dieses Gerät ist aber nicht das Gerät, mit dem du dich registriert hast (oder der Link wurde in einer anderen App/einem anderen Browser geöffnet). Melde dich hier mit deinem Passwort an – dann senden wir dir einen Gerätewechsel-Link per E-Mail. Erst nach dessen Bestätigung ist dieses Gerät verbunden.'});
-    if(!accountDevice){
-      try{await env.DB.prepare('INSERT INTO device_accounts (device_hash,user_id) VALUES (?,?)').bind(deviceHash,row.user_id).run()}
-      catch(e){if(e&&/unique|constraint/i.test(String(e.message||e)))return json({ok:true,verified:true,session:false,code:'verified_device_change_needed',redirect:'/?verified-device=1',message:'✅ E-Mail bestätigt. Die Gerätebindung hat sich gerade geändert – bitte melde dich an, dann startet ggf. der Gerätewechsel per E-Mail.'});throw e}
-    }else{
-      await env.DB.prepare('UPDATE device_accounts SET last_seen_at=CURRENT_TIMESTAMP WHERE device_hash=?').bind(deviceHash).run();
-    }
-    // Frische Session, alte Sessions widerrufen (keine Fixation/Alt-Session).
+    // Frische Session fuer dieses Geraet; andere Sessions bleiben.
     await ensureSessionsTable(env);
-    await env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(row.user_id).run();
     const sessionTokenValue=await createSession(env,row.user_id);
     return json({ok:true,verified:true,session:true,redirect:'/?verified=1'},200,{'set-cookie':sessionSetCookie(url,sessionTokenValue)});
   }
@@ -3500,119 +3427,27 @@ async function handleApiRequest(context){
     if(!user.email_verified_at)return json({ok:false,code:'email_not_verified',error:'Bitte bestätige zuerst deine E-Mail-Adresse. Keine Mail bekommen? Lasse dir unten eine neue Bestätigungs-E-Mail senden.'},403);
     // Altbestand (Runde 20): ohne gueltiges Geburtsdatum mit Alter 18-120
     // nach Europe/Berlin (fehlend/ungueltig/<18/>120/Zukunft) keine
-    // Session, keine Geraetebindung, keine Geraetewechsel-E-Mail. Steht
-    // bewusst nach Passwort/Sperre/Verifizierung (falsches Passwort
-    // bleibt generisch 401, keine Enumeration) und vor der Geraete-Logik.
+    // Session. Steht bewusst nach Passwort/Sperre/Verifizierung
+    // (falsches Passwort bleibt generisch 401, keine Enumeration).
     // Ein Geburtsdatum aus dem Request wird nie akzeptiert (nicht
     // aenderbar, keine Selbst-Reparatur); Meldung neutral ohne Grund.
     const loginAge=ageFromBirthdate(user.birthdate);
     if(loginAge===null||loginAge<18)
       return json({ok:false,code:'age_not_eligible',error:'Flivanto ist nur für Personen von 18 bis 120 Jahren. Mit diesem Konto ist keine Anmeldung möglich.'},403);
-    // Geraetewechsel (Runde 14): ein Konto = ein Geraet, device_id ist
-    // auch beim Login Pflicht (sonst waere die Bindung umgehbar).
-    // Reihenfolge wichtig: Passwort/Sperre/Verifizierung sind oben schon
-    // geprueft, Geraete-Infos gehen also nur an den Passwort-Inhaber
-    // (keine Enumeration fuer Unbekannt/falsches Passwort = weiter 401).
-    if(typeof body.device_id!=='string'||!body.device_id.trim()||body.device_id.trim().length>256)
-      return json({ok:false,code:'device_id_missing',error:'Geräte-ID fehlt. Bitte lade die Seite neu und versuche es erneut.'},400);
-    {
-      const deviceHash=await sha256(body.device_id.trim());
-      const existingDevice=await env.DB.prepare('SELECT user_id FROM device_accounts WHERE device_hash=?').bind(deviceHash).first();
-      if(existingDevice&&existingDevice.user_id!==user.id)
-        return json({ok:false,code:'device_bound_to_other_account',error:'Dieses Gerät ist schon mit einem anderen Flivanto-Konto verbunden. Pro Gerät ist nur ein Konto erlaubt, deshalb wurde keine Anmeldung erstellt. Ein Gerätewechsel auf ein Gerät, das schon einem anderen Konto gehört, ist nicht möglich – bitte nutze ein freies Gerät oder wende dich an den Support.'},409);
-      if(!existingDevice){
-        const accountDevice=await env.DB.prepare('SELECT device_hash FROM device_accounts WHERE user_id=?').bind(user.id).first();
-        if(accountDevice){
-          // Neues, freies Geraet + Konto am alten Geraet: keine Session,
-          // keine stille Umbindung. Einmal-Link an die verifizierte
-          // E-Mail; Token nur gehasht, 30 Min., alte Links entwertet,
-          // max. 3 Links/Stunde pro Konto (Login-Limit 10/15 Min. gilt
-          // zusaetzlich). Versandfehler wird ehrlich gemeldet.
-          await ensureDeviceChangeTable(env);
-          const recent=await env.DB.prepare("SELECT COUNT(*) AS count FROM device_change_tokens WHERE user_id=? AND created_at>datetime('now','-1 hour')").bind(user.id).first();
-          if(recent&&recent.count>=DEVICE_CHANGE_MAX_PER_HOUR)
-            return json({ok:false,code:'device_change_rate_limited',error:'Es wurden schon mehrere Gerätewechsel-E-Mails angefordert. Bitte prüfe dein Postfach (auch Spam) und versuche es später erneut. Es wurde keine Anmeldung erstellt.'},429,{'retry-after':'3600'});
-          await env.DB.prepare('UPDATE device_change_tokens SET used_at=CURRENT_TIMESTAMP WHERE user_id=? AND used_at IS NULL').bind(user.id).run();
-          const changeToken=randomToken();
-          await env.DB.prepare("INSERT INTO device_change_tokens (user_id,new_device_hash,token_hash,expires_at) VALUES (?,?,?,datetime('now','+"+DEVICE_CHANGE_TOKEN_MINUTES+" minutes'))").bind(user.id,deviceHash,await sha256(changeToken)).run();
-          const sent=await sendDeviceChangeEmail(env,user,`${emailLinkOrigin(env,url)}/api/confirm-device-change?token=${changeToken}`);
-          if(!sent){
-            await env.DB.prepare('UPDATE device_change_tokens SET used_at=CURRENT_TIMESTAMP WHERE token_hash=?').bind(await sha256(changeToken)).run();
-            return json({ok:false,code:'device_change_email_unavailable',error:'Gerätewechsel: Die Bestätigungs-E-Mail konnte gerade nicht gesendet werden. Es wurde nichts geändert und keine Anmeldung erstellt. Bitte versuche es später erneut oder wende dich an den Support.'},503);
-          }
-          return json({ok:false,code:'device_change_required',email_sent:true,expires_in_minutes:DEVICE_CHANGE_TOKEN_MINUTES,error:'Gerätewechsel: Dieses Konto ist schon mit einem anderen Gerät verbunden. Wir haben dir eine E-Mail mit einem Bestätigungslink gesendet (30 Minuten gültig, bitte auch Spam prüfen). Erst nach der Bestätigung ist dieses Gerät verbunden und alle bisherigen Anmeldungen werden widerrufen. Bis dahin wurde keine Anmeldung erstellt.'},409);
-        }
-      }
-      try{
-        await env.DB.prepare('INSERT INTO device_accounts (device_hash,user_id) VALUES (?,?) ON CONFLICT(device_hash) DO UPDATE SET last_seen_at=CURRENT_TIMESTAMP').bind(deviceHash,user.id).run();
-      }catch(e){
-        if(e&&/unique|constraint/i.test(String(e.message||e)))
-          return json({ok:false,code:'device_change_conflict',error:'Die Gerätebindung hat sich gerade geändert. Es wurde keine Anmeldung erstellt – bitte melde dich erneut an, dann startet der Gerätewechsel per E-Mail.'},409);
-        throw e;
-      }
-    }
+    // Mehrere Geraete erlaubt: keine Geraete-ID, keine Bindung,
+    // keine Geraetewechsel-E-Mail. Jede Anmeldung bekommt eine eigene
+    // Session (HttpOnly-Cookie), bestehende bleiben gueltig.
     const sessionTokenValue=await createSession(env,user.id);
     return json({ok:true,user:selfUser(user),session:{expires_in:SESSION_MAX_AGE}},200,{'set-cookie':sessionSetCookie(url,sessionTokenValue)});
   }
   if(request.method==='GET'&&path==='confirm-device-change'){
-    // Nur Formular anzeigen, NICHTS aendern (Mail-Prefetch/Scanner).
-    // Kein DB-Lookup: Seite verraet nicht, ob der Token existiert.
-    const token=url.searchParams.get('token')||'';
-    if(!/^[a-f0-9]{64}$/.test(token))
-      return html('<h1>Link ungültig oder abgelaufen</h1><p>Bitte melde dich auf dem neuen Gerät erneut an, um einen neuen Gerätewechsel-Link zu bekommen.</p>',400);
-    return deviceChangeConfirmPage(token);
+    // Alt-Link aus frueheren E-Mails: nichts aendern, keine Sessions
+    // widerrufen, nur erklaeren, dass Anmeldung ueberall geht.
+    return deviceChangeConfirmPage();
   }
   if(request.method==='POST'&&path==='confirm-device-change'){
-    const body=await safeBody(request);
-    if(!body.human_check)return json({ok:false,error:'Bitte „Ich bin kein Roboter“ anhaken'},403);
-    // Generisch fuer ungueltig/abgelaufen/verbraucht/falsches Passwort:
-    // keine Auskunft, welcher Teil falsch war.
-    const invalid=()=>json({ok:false,code:'device_change_invalid',error:'Dieser Link ist ungültig oder abgelaufen, oder das Passwort ist falsch. Bitte melde dich auf dem neuen Gerät erneut an, um einen neuen Link zu bekommen.'},400);
-    const token=typeof body.token==='string'?body.token:'';
-    if(!/^[a-f0-9]{64}$/.test(token))return invalid();
-    await ensureDeviceChangeTable(env);
-    let row=null;
-    try{row=await env.DB.prepare("SELECT t.id,t.user_id,t.new_device_hash,t.attempts,u.username,u.display_name,u.email,u.email_verified_at,u.is_banned,u.password_hash,u.birthdate FROM device_change_tokens t JOIN users u ON u.id=t.user_id WHERE t.token_hash=? AND t.used_at IS NULL AND t.expires_at>datetime('now')").bind(await sha256(token)).first()}
-    catch(e){row=await env.DB.prepare("SELECT t.id,t.user_id,t.new_device_hash,t.attempts,u.username,u.display_name,u.email,u.email_verified_at,u.is_banned,u.password_hash,NULL AS birthdate FROM device_change_tokens t JOIN users u ON u.id=t.user_id WHERE t.token_hash=? AND t.used_at IS NULL AND t.expires_at>datetime('now')").bind(await sha256(token)).first()}
-    if(!row)return invalid();
-    // Altbestand (Runde 20): auch kein Geraetewechsel ohne Alter 18-120.
-    // Generisch wie Sperre/Unverifiziert: Token wird verbraucht, keine
-    // Auskunft, welcher Teil falsch war.
-    const rowAge=ageFromBirthdate(row.birthdate);
-    if(row.attempts>=DEVICE_CHANGE_MAX_ATTEMPTS||row.is_banned||!row.email_verified_at||rowAge===null||rowAge<18){
-      await env.DB.prepare('UPDATE device_change_tokens SET used_at=CURRENT_TIMESTAMP WHERE id=?').bind(row.id).run();
-      return invalid();
-    }
-    if(row.password_hash&&!(await checkPassword(typeof body.password==='string'?body.password:'',row.password_hash))){
-      await env.DB.prepare('UPDATE device_change_tokens SET attempts=attempts+1,used_at=CASE WHEN attempts+1>=? THEN CURRENT_TIMESTAMP ELSE used_at END WHERE id=?').bind(DEVICE_CHANGE_MAX_ATTEMPTS,row.id).run();
-      return invalid();
-    }
-    // Zielgeraet koennte inzwischen einem anderen Konto gehoeren:
-    // dann kein Wechsel, fremde Bindung bleibt unangetastet.
-    const bound=await env.DB.prepare('SELECT user_id FROM device_accounts WHERE device_hash=?').bind(row.new_device_hash).first();
-    if(bound&&bound.user_id!==row.user_id){
-      await env.DB.prepare('UPDATE device_change_tokens SET used_at=CURRENT_TIMESTAMP WHERE id=?').bind(row.id).run();
-      return json({ok:false,code:'device_bound_to_other_account',error:'Dieses Gerät ist inzwischen mit einem anderen Flivanto-Konto verbunden. Pro Gerät ist nur ein Konto erlaubt, der Gerätewechsel wurde nicht ausgeführt.'},409);
-    }
-    // Token atomar beanspruchen (genau ein Erfolg, kein Replay).
-    const claim=await env.DB.prepare("UPDATE device_change_tokens SET used_at=CURRENT_TIMESTAMP WHERE id=? AND used_at IS NULL AND expires_at>datetime('now')").bind(row.id).run();
-    if(!claim.meta||!claim.meta.changes)return invalid();
-    try{
-      const upd=await env.DB.prepare('UPDATE device_accounts SET device_hash=?,last_seen_at=CURRENT_TIMESTAMP WHERE user_id=?').bind(row.new_device_hash,row.user_id).run();
-      if(!upd.meta||!upd.meta.changes)
-        await env.DB.prepare('INSERT INTO device_accounts (device_hash,user_id) VALUES (?,?)').bind(row.new_device_hash,row.user_id).run();
-    }catch(e){
-      if(e&&/unique|constraint/i.test(String(e.message||e)))
-        return json({ok:false,code:'device_change_conflict',error:'Der Gerätewechsel konnte nicht ausgeführt werden, weil sich die Gerätebindung gerade geändert hat. Bitte melde dich auf dem neuen Gerät erneut an.'},409);
-      throw e;
-    }
-    // Alle alten Sessions widerrufen, keine neue Session automatisch:
-    // Anmeldung danach normal auf dem neuen Geraet.
-    await ensureSessionsTable(env);
-    await env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(row.user_id).run();
-    await env.DB.prepare('UPDATE device_change_tokens SET used_at=CURRENT_TIMESTAMP WHERE user_id=? AND used_at IS NULL').bind(row.user_id).run();
-    const notified=await sendDeviceChangedEmail(env,row);
-    return json({ok:true,device_changed:true,sessions_revoked:true,notification_email_sent:notified,message:'Gerät gewechselt. Alle bisherigen Anmeldungen wurden widerrufen. Bitte melde dich jetzt auf diesem Gerät neu an.'});
+    // Alt-Clients: ehrlich ok, aber keine Aenderung noetig.
+    return json({ok:true,device_changed:false,sessions_revoked:false,code:'device_change_not_needed',message:'Kein Gerätewechsel mehr nötig: Anmeldung ist auf mehreren Geräten erlaubt, bestehende Anmeldungen bleiben gültig.'});
   }
   // /api/stats (Runde 13 entfernt): lieferte Zaehler fuer beliebige
   // creator_id/video_id und Fake-0 ohne Parameter. Eigene Zahlen gibt
