@@ -618,6 +618,16 @@ async function listDrafts(){show('draftsView');
    Schritt; verbotene Suche raeumt auch Ergebnisse-Link im
    Link-Feld + Verlauf-Eintrag ab (keine zweite Verwarnung);
    Fokus nach Stopp/Hinweis-Schliessen bleibt bedienbar.
+   Snapshot 79 (3341-3350, KI5): Home-Session-Ende stoppt den
+   Mini-Player (feed); moderiertes Video wird in dieser Sitzung
+   nie erneut geprueft (keine zweite Verwarnung per erneutem
+   Einfuegen/Suchfeld-Link/Merken); Suche-Identitaet normalisiert
+   Zero-Width/Steuerzeichen/NFKC wie der Server; Suchbegriff-
+   Kuerzung ohne kaputtes Surrogat; Link-Kopieren-Fallback
+   loescht keinen getippten Link; Fokus bleibt bei Ergebnisse-
+   Schliessen/Merklisten-Rendern/Such-Knopf bedienbar; Ack-
+   Fallback startet keinen unsichtbaren Embed hinter Kamera-/
+   Edit-Ansicht oder im Hintergrund.
    Regeln unveraendert: YT in Flivanto, Reiterwechsel Mini-
    Player ohne Doppelton, Live anschauen/starten stoppt,
    Lobby nicht, Suche ohne YOUTUBE_API_KEY ehrlich, Link +
@@ -642,6 +652,18 @@ const ytCheckedIds=new Set();let ytSaveGen=0,ytSyncAt=0;
 // Ein Konto-Abgleich, der vor dem Block gestartet ist, oder eine
 // spaete Suche darf sie nicht wieder in Merkliste/Treffer holen.
 const ytBlockedIds=new Set();
+/* 79 (3343/3344): Suche-Identitaet wie der Server normalisieren
+   (NFKC, Zero-Width/Steuerzeichen weg) - sonst war dieselbe
+   verbotene Suche mit Zero-Width ein zweiter Server-Gang mit
+   zweiter Verwarnung und das Feld wurde nicht geleert. Und
+   Kuerzen darf kein Surrogat-Paar zerreissen (Emoji an der
+   120er-Grenze = lone surrogate, Server-encodeURIComponent
+   waere geplatzt). */
+function ytNormQuery(v){return String(v||'').normalize('NFKC')
+ .replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2060\ufeff]/g,' ')
+ .trim().toLowerCase().replace(/\s+/g,' ')}
+function ytSlice(v,n){let t=String(v||'').slice(0,n);
+ if(t&&/[\ud800-\udbff]$/.test(t))t=t.slice(0,-1);return t}
 // Snapshot 53 (KI6): keine YT-Anfrage haengt ewig (Knopf bliebe
 // deaktiviert, Merken-Busy fuer immer). 12 s, dann ehrlicher Fehler.
 async function ytFetch(url,opts){const c=new AbortController();
@@ -1237,6 +1259,14 @@ function ytBlocked(id){ytCheckedIds.delete(id);ytBlockedIds.add(id); // 66 (2048
 // Snapshot 59 (1352): gleiche ID gleichzeitig = eine Anfrage,
 // sonst gaebe ein Doppel-Tipp zwei Verwarnungen.
 function ytCheck(id){
+ /* 79 (3342): In dieser Sitzung schon moderiert - nie erneut
+    durch die Pruefung schicken (erneutes Einfuegen/Suchfeld-
+    Link/Merken gab eine zweite Verwarnung fuer denselben,
+    schon erklaerten Fall; Deep-Link hatte den Schutz schon).
+    Fail-closed bleibt: nichts spielt, nichts wird gemerkt. */
+ if(ytBlockedIds.has(id)){
+  ytNotice('Dieses Video ist in Flivanto nicht erlaubt. Nichts öffnet sich außen – bitte ein anderes Video versuchen.','err');
+  return Promise.resolve({ok:false,blocked:true,status:403})}
  const running=ytCheckInFlight.get(id);
  if(running)return running;
  const p=ytCheckOnce(id);ytCheckInFlight.set(id,p);
@@ -1450,15 +1480,17 @@ function ytPlay(){
  clearTimeout(ytAckTimer);
  ytAckTimer=setTimeout(()=>{ytAckTimer=null;
   if(ytPlayingId!==playId||ytMiniActive)return;
-  if(ytCurrent&&ytCurrent.id===playId){
+  if(ytCurrent&&ytCurrent.id===playId&&currentView==='hubView'&&!document.hidden){
    // Shell hat nicht uebernommen (alte Version/kein Mini-Player):
    // ehrlich hier abspielen statt stumm stehen zu bleiben.
+   // 79 (3347): aber nie unsichtbar hinter Kamera-/Edit-Ansicht
+   // oder im Hintergrund (Ton ohne sichtbaren Stopp-Knopf).
    ytEmbedLocal();ytSyncPlayUi();
    ytNotice('Mini-Player nicht verfügbar – das Video läuft hier in Flivanto.','info')}
   else{ // Snapshot 52 (KI4): inzwischen anderes Video geladen/entfernt -
    // kein Embed ueber dessen Buehne, kein haengender Stopp-Knopf.
    ytPlayingId=null;ytSyncPlayUi();
-   ytNotice('Mini-Player nicht verfügbar – Video wurde nicht gestartet. Rotes Play-Zeichen startet hier in Flivanto.','info')}},700)}
+   ytNotice('Mini-Player nicht verfügbar – Video wurde nicht gestartet. Rotes Play-Zeichen im YT-Bereich startet hier in Flivanto.','info')}},700)}
 function stopYoutube(reason){
  // Nur ausdruecklicher Stopp oder Live (anschauen/selbst starten
  // meldet die Shell bzw. openLive). Reiterwechsel, Kamera-/
@@ -1492,8 +1524,14 @@ async function ytShare(id,title,start){const url=ytCanonical(id,start);
  // Snapshot 44: kein Teilen-Menue (oeffnet externe Apps) - nur
  // Link kopieren, YouTube bleibt komplett in Flivanto.
  try{await navigator.clipboard.writeText(url);toast('YouTube-Link kopiert: '+url)}
- catch(e){const i=$('#ytLinkInput');i.value=url;i.focus();i.select();
-  toast('Link steht oben – bitte kopieren.')}}
+ catch(e){const i=$('#ytLinkInput');
+  /* 79 (3345): getippten Link nicht ueberschreiben - nur ein
+     leeres/gleiches Feld bekommt den Link zum Kopieren, sonst
+     steht er ehrlich im Hinweis und der Tipp bleibt stehen. */
+  if(!i.value||i.value===url){i.value=url;i.focus();i.select();
+   toast('Link steht oben – bitte kopieren.')}
+  else{ytNotice('Link kopieren geht hier nicht automatisch – bitte kopieren: '+url,'info');
+   toast('Link steht im Hinweis – bitte kopieren.')}}}
 /* Merken / Entfernen (Konto + dieses Geraet). Offline nur Geraet,
    als localOnly markiert, damit der Konto-Abgleich es nicht loescht. */
 const ytSaveBusy=new Set();
@@ -1656,8 +1694,8 @@ function ytRenderRecent(){const box=$('#ytRecent');if(!box)return;const l=ytRece
 // inkl. aria-pressed. null = keine aktive Kategorie.
 function ytSyncPills(q){$$('.ytPill').forEach(x=>{const on=q!=null&&x.dataset.q===q;
  x.classList.toggle('active',on);x.setAttribute('aria-pressed',String(on))})}
-async function ytOpenSearch(q){const raw=String(q||'').trim().slice(0,4000);
- const t=raw.slice(0,120); // Suchbegriff wie Server, Link unten ungekürzt
+async function ytOpenSearch(q){const raw=ytSlice(String(q||'').trim(),4000);
+ const t=ytSlice(raw,120); // 79 (3344): wie Server, ohne kaputtes Surrogat
  if(!raw)return toast('Erst einen Suchbegriff eingeben.');
  // Nur echter Link im Suchfeld oeffnet ein Video; ein 11-Zeichen-
  // Suchwort (z. B. 'hardtekkmix') bleibt eine Suche. Bare Video-ID
@@ -1693,9 +1731,10 @@ async function ytOpenSearch(q){const raw=String(q||'').trim().slice(0,4000);
  // Jetzt wird die laufende Anfrage uebernommen (Sequenz frisch,
  // Ergebnis wird gezeigt): eine Anfrage, kein toter Tipp.
  const box=$('#ytResults'),btn=$('#ytSearchBtn');
+ const btnHadFocus=document.activeElement===btn; // 79 (3348)
  // 69 (2344): gleiche Suche in anderer Schreibweise ist dieselbe
  // Suche - kein zweiter Server-Gang (doppelte Verwarnungs-Gefahr).
- const flightKey=t.toLowerCase().replace(/\s+/g,' ');
+ const flightKey=ytNormQuery(t); // 79 (3343): Zero-Width/NFKC = dieselbe Suche
  if(ytSearchInFlight&&ytSearchInFlight.key===flightKey){
    if(ytSearchInFlight.seq!==ytSearchSeq){
    ytSearchInFlight.seq=++ytSearchSeq;ytSyncPills(t);
@@ -1741,7 +1780,7 @@ async function ytOpenSearch(q){const raw=String(q||'').trim().slice(0,4000);
     // geschickt (zweite Verwarnung), weil das Feld laenger war.
     // 70 (2444): auch andere Schreibweise/Leerzeichen ist dieselbe
     // verbotene Suche - Feld leeren, sonst zweite Verwarnung per Enter.
-    const norm=v=>String(v||'').trim().slice(0,120).toLowerCase().replace(/\s+/g,' ');
+    const norm=v=>ytNormQuery(ytSlice(String(v||'').trim(),120)); // 79 (3343)
     if(inp&&norm(inp.value)===flightKey)inp.value='';
     /* 78 (3246): Kam die verbotene Suche als Ergebnisse-Link
        aus dem Link-Feld, stand der Link dort weiter - ein
@@ -1767,7 +1806,8 @@ async function ytOpenSearch(q){const raw=String(q||'').trim().slice(0,4000);
   const hb=document.createElement('b');
   hb.textContent='Ergebnisse für „'+t+'“'+(results.length?' ('+results.length+')':'');
   const clr=document.createElement('button');clr.textContent='✕ Schließen';
-  clr.onclick=()=>{closeResLayer();box.innerHTML='';ytSyncPills(null)}; // 71 (2547): Eintrag mit verbrauchen
+  clr.onclick=()=>{const hadFocus=document.activeElement===clr;closeResLayer();box.innerHTML='';ytSyncPills(null);
+   if(hadFocus)$('#ytSearchInput').focus()}; // 71 (2547) + 79 (3346): Fokus nicht auf body
   head.append(hb,clr);box.appendChild(head);
   if(!results.length){const p=document.createElement('p');
    p.className='hint';p.textContent=j.results.length?'Keine erlaubten Treffer in Flivanto. Anderen Begriff versuchen oder Link oben einfügen.':'Keine Treffer in Flivanto. Anderen Begriff versuchen oder Link oben einfügen.'; // 70 (2444)
@@ -1786,7 +1826,10 @@ async function ytOpenSearch(q){const raw=String(q||'').trim().slice(0,4000);
  }catch(e){if(flight.seq===ytSearchSeq){box.innerHTML='';ytSyncPills(null); // 73: Netzfehler = keine aktive Kategorie
    if(!noticeStale())ytNotice('Suche gerade nicht möglich (keine Verbindung). Link einfügen und Merken geht weiter.','info')}}
  finally{if(ytSearchInFlight===flight)ytSearchInFlight=null;
-  if(flight.seq===ytSearchSeq)btn.disabled=false}}
+  if(flight.seq===ytSearchSeq){btn.disabled=false;
+   /* 79 (3348): Deaktivieren warf den Fokus auf body - nach
+      der Suche zurueck zum Such-Knopf, wenn er ihn hatte. */
+   if(btnHadFocus&&(!document.activeElement||document.activeElement===document.body))btn.focus()}}}
 // Alle Merken-Knoepfe (Ergebnisse + Gemerkte) auf denselben Stand:
 // sonst zeigt eine Karte noch "Merken", obwohl schon gemerkt ist,
 // und der Tipp wuerde unerwartet wieder entfernen.
@@ -1794,7 +1837,13 @@ function ytSyncAllSaveBtns(){$$('[data-yt-save]').forEach(b=>{
  const s=ytIsSaved(b.dataset.ytSave);
  b.textContent=s?'♥ Gemerkt':'♥ Merken';
  b.classList.toggle('saved',s);b.setAttribute('aria-pressed',String(s))})}
-function ytRenderSaved(){const list=ytSaved(),box=$('#ytSavedList');box.innerHTML='';
+function ytRenderSaved(){const list=ytSaved(),box=$('#ytSavedList');
+ /* 79 (3346): Neu-Rendern (Abgleich/Entfernen) darf den Fokus
+    nicht auf body werfen, wenn ein Merk-Knopf der Liste
+    fokussiert war - gleicher Knopf bekommt ihn zurueck. */
+ const ae=document.activeElement;
+ const focusSaveId=ae&&ae.dataset&&box.contains&&box.contains(ae)?ae.dataset.ytSave:null;
+ box.innerHTML='';
  const wasAll=ytShowAll;
  if(list.length<=4)ytShowAll=false; // 59: sonst klappt die Liste spaeter ungefragt auf
  // 71 (2542): faellt „Alle“ von selbst weg (<=4 gemerkt), darf
@@ -1806,9 +1855,14 @@ function ytRenderSaved(){const list=ytSaved(),box=$('#ytSavedList');box.innerHTM
  const all=$('#ytAllBtn');all.hidden=list.length<=4;
  all.textContent=ytShowAll?'Weniger anzeigen ‹':'Alle ansehen ›';
  all.setAttribute('aria-expanded',String(ytShowAll));
- if(!list.length){box.innerHTML='<p class="hint ytEmpty">Noch keine gemerkten Videos. Link oben einfügen, ansehen und ♥ Merken tippen.</p>';ytSyncAllSaveBtns();return}
+ if(!list.length){box.innerHTML='<p class="hint ytEmpty">Noch keine gemerkten Videos. Link oben einfügen, ansehen und ♥ Merken tippen.</p>';ytSyncAllSaveBtns();
+  if(focusSaveId)$('#ytLinkInput').focus();return} // 79 (3346)
  (ytShowAll?list:list.slice(0,4)).forEach(it=>box.appendChild(ytCard(it,{saved:true,play:true}))); // 57: Tipp spielt direkt
- ytSyncAllSaveBtns()}
+ ytSyncAllSaveBtns();
+ if(focusSaveId){const nb=$$('[data-yt-save]').find(b=>b.dataset.ytSave===focusSaveId&&box.contains(b));
+  if(nb)nb.focus();
+  else if(!document.activeElement||document.activeElement===document.body
+   ||document.activeElement===ae)$('#ytLinkInput').focus()}}
 function ytWatchFromInput(){const p=ytParseLink($('#ytLinkInput').value);
  if(!p){const q=ytResultsQuery($('#ytLinkInput').value); // 69 (2341)
   if(q){$('#ytSearchInput').value=q;ytOpenSearch(q);ytScroll();return}
