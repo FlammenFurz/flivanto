@@ -31,6 +31,18 @@
 // runBots-Kappe 0 gilt auch im Quiz, Host-Finish-Bonus ist nur
 // Wallet-Award (kein Score-Sprung), Quiz-Bot-Plan nie nach Deadline.
 //
+// Snapshot 78 (KI4) Reparaturen: Sparse-Arrays/Zyklen in kaputtem
+// Altbestand warfen in normalizeState/View (players.map ueberspringt
+// Loecher), verschachtelte Extra-Felder (tokens/sheets/scores/
+// correct_counts/winning_line/tied_seats) leakten trotz View-
+// Whitelist an Zuschauer, beendetes Quiz mit kaputter Frage warf in
+// der View (options nicht iterierbar), Quiz lief per quizAdvance/
+// runBots auch mit 5+ Spielern weiter, View zeigte your_turn/
+// can_roll bei ungueltiger Spielerzahl, Host-Finish vergab bei
+// ungueltiger Spielerzahl Awards aus Alt-Punkten, unbenannte Bots
+// hiessen nach Sitz-Index Bot Max statt Bot Tim/Lisa und doppelte
+// Bot-Namen blieben doppelt.
+//
 // Snapshot 77 (KI4) Reparaturen: Host-Finish ohne Punkte ist kein
 // Unentschieden mehr (vorher +5 Award fuer alle direkt nach dem
 // Start / bei Mau-Mau+Domino+Vier+Tic-Tac-Toe immer 0:0 = Award-
@@ -469,7 +481,7 @@ export function gamePlayer(u, i) {
       : (typeof src.id === 'number' || typeof src.id === 'string' ? src.id : null)),
     username: src.is_ai ? null : name(src.username),
     display_name: name(src.display_name) || name(src.name)
-      || (src.is_ai ? BOT_NAMES[idx % BOT_NAMES.length] : name(src.username) || 'Spieler'),
+      || (src.is_ai ? BOT_NAMES[0] : name(src.username) || 'Spieler'), // Snapshot 78: erster Bot = Bot Tim, normalizeState vergibt Lisa/... an weitere
     is_ai: !!src.is_ai, color: ['rot', 'blau', 'grün', 'gelb'][idx % 4] };
 }
 const playerName = (p) => p ? (p.display_name || p.username || (p.is_ai ? 'Bot' : 'Spieler')) : null;
@@ -1801,6 +1813,12 @@ export function quizAdvance(st, now = Date.now(), strength = 'normal',
       && JSON.stringify(st) !== beforeNormalize) changed = true;
   } catch { changed = true; }
   if (st.game_over) return { changed, moves };
+  // Snapshot 78 (KI4): Quiz ist 2-4 Spieler - quizAdvance/runBots
+  // liessen Altbestand mit 5+ Sitzen weiterlaufen (gamePlay/botMove
+  // lehnten schon ab), Awards waeren fuer eine ungueltige Partie gefallen.
+  if (st.players.length < GAMES.quiz.min || st.players.length > GAMES.quiz.max) {
+    return { changed, moves };
+  }
   for (let guard = 0; guard < QUIZ.rounds * 3 + 3; guard++) {
     if (moves.length >= budget) break;
     if (st.phase === 'reveal') {
@@ -1956,7 +1974,7 @@ function quizNormalize(st) {
     && Array.isArray(st.question.options)
     && st.question.options.length === QUIZ.options
     && st.question.options.every((o) => typeof o === 'string' && o);
-  if (!qShapeOk && st.phase !== 'question') {
+  if (!qShapeOk && (st.phase !== 'question' || st.game_over)) { // Snapshot 78: auch beendetes Quiz mit kaputter Frage warf in der View
     st.question = st.last_reveal ? {
       text: st.last_reveal.question, question: st.last_reveal.question,
       category: st.last_reveal.category, difficulty: st.last_reveal.difficulty,
@@ -2134,6 +2152,37 @@ export function normalizeState(st) {
       winner_seat: null, draw: false, tied_seats: [], round: 1,
       message: GAME_REBUILDING_MESSAGE };
   }
+  // Snapshot 78 (KI4): Sparse-Arrays (Loecher, z. B. players[1]
+  // geloescht) liessen Array.map Sitze ueberspringen - danach warf
+  // jeder Export an p.seat. Zyklen warfen in der View (JSON-Kopie).
+  // Beides ehrlich zu null verdichten, mit Knoten-/Tiefen-Kappe
+  // gegen kaputte Riesen-Strukturen (echte Spielstaende sind klein).
+  {
+    const path = new WeakSet(); let nodes = 0;
+    const walk = (obj, depth) => {
+      if (!obj || typeof obj !== 'object' || depth > 12 || nodes > 50000) return;
+      if (path.has(obj)) return;
+      path.add(obj); nodes++;
+      if (Array.isArray(obj)) {
+        if (obj.length > 20000) obj.length = 20000;
+        for (let i = 0; i < obj.length; i++) {
+          if (!(i in obj)) obj[i] = null;
+          else if (obj[i] && typeof obj[i] === 'object') {
+            if (path.has(obj[i])) obj[i] = null; else walk(obj[i], depth + 1);
+          }
+        }
+      } else {
+        for (const k of Object.keys(obj)) {
+          const v = obj[k];
+          if (v && typeof v === 'object') {
+            if (path.has(v)) obj[k] = null; else walk(v, depth + 1);
+          }
+        }
+      }
+      path.delete(obj); // geteilte Referenzen (last_roll) sind keine Zyklen
+    };
+    walk(st, 0);
+  }
   // Snapshot 64 (KI9): kaputter Altbestand darf nie werfen/haengen.
   // Nicht-Objekt-Sitze sind verloren (left), doppelte Sitz-IDs werden
   // vereindeutigt (sonst kollidieren Haende/Punkte/Antworten und das
@@ -2158,8 +2207,7 @@ export function normalizeState(st) {
       user_id: p.is_ai ? null
         : (typeof p.user_id === 'number' || typeof p.user_id === 'string' ? p.user_id : null),
       username: p.is_ai ? null : name(p.username),
-      display_name: name(p.display_name) || name(p.name)
-        || (p.is_ai ? BOT_NAMES[i % BOT_NAMES.length] : null),
+      display_name: name(p.display_name) || name(p.name), // Snapshot 78: Bot-Name unten nach Bot-Reihenfolge (Tim/Lisa), nicht Sitz-Index
       is_ai: !!p.is_ai,
     };
     if (p.left) clean.left = true;
@@ -2176,6 +2224,21 @@ export function normalizeState(st) {
     }
     seenSeats.add(p.seat);
   });
+  // Snapshot 78 (KI4): Bot Tim/Lisa Standard - unbenannte Bots
+  // bekommen den ersten freien Bot-Namen in Bot-Reihenfolge (vorher
+  // Bot Max, wenn zwei Menschen vor ihm sassen), doppelte Bot-Namen
+  // aus Altbestand werden vereindeutigt (zwei Bot Tim verwirrten
+  // Uebernahme/Anzeige). Eigene Bot-Namen bleiben, wenn einmalig.
+  {
+    const usedBotNames = new Set();
+    for (const p of st.players) {
+      if (!p.is_ai) continue;
+      if (!p.display_name || usedBotNames.has(p.display_name)) {
+        p.display_name = BOT_NAMES.find((n) => !usedBotNames.has(n)) || 'Bot Tim';
+      }
+      usedBotNames.add(p.display_name);
+    }
+  }
   if (st.winner_seat === undefined) st.winner_seat = st.winner_id != null ? String(st.winner_id) : null;
   delete st.winner_id;
   st.scores = seatMap(st.scores);
@@ -2480,6 +2543,40 @@ export function normalizeState(st) {
       if (isDomino(st)) dominoSync(st);
       if (isMemory(st)) memorySync(st);
     }
+  }
+  // Snapshot 78 (KI4): Verschachtelte Extra-Felder aus Altbestand
+  // (tokens.extra, sheets.extra, scores.extra, correct_counts.extra)
+  // standen trotz View-Whitelist in der Zuschauer-View, weil die
+  // Sitz-Maps roh kopiert werden. Alle Sitz-Maps auf echte Sitze
+  // kappen, tied_seats/winner_seat nur echte Sitze, winning_line
+  // nur echte Brett-Zellen (Extra-Objekte darin leakten ebenso).
+  {
+    const seatSet = new Set(st.players.map((p) => p.seat));
+    for (const key of ['scores', 'tokens', 'sheets', 'totals', 'hands',
+      'hand_counts', 'hand_points', 'pairs', 'pairs_found', 'pair_counts',
+      'correct_counts', 'streaks', 'best_streaks', 'answered',
+      'quiz_answers', 'quiz_bot_plan', 'last_rolls', 'bot_last']) {
+      const map = st[key];
+      if (map && typeof map === 'object' && !Array.isArray(map)) {
+        for (const k of Object.keys(map)) if (!seatSet.has(k)) delete map[k];
+      }
+    }
+    st.tied_seats = (Array.isArray(st.tied_seats) ? st.tied_seats : [])
+      .filter((x) => seatSet.has(x));
+    if (st.winner_seat != null && !seatSet.has(String(st.winner_seat))) {
+      st.winner_seat = null; st.draw = !!st.game_over;
+    } else if (st.winner_seat != null) st.winner_seat = String(st.winner_seat);
+    if (Array.isArray(st.winning_line)) {
+      const maxR = isVier(st) ? VIER.rows : TTT.size;
+      const maxC = isVier(st) ? VIER.cols : TTT.size;
+      st.winning_line = st.winning_line
+        .filter((c) => c && Number.isInteger(c.row) && Number.isInteger(c.column)
+          && c.row >= 0 && c.row < maxR && c.column >= 0 && c.column < maxC)
+        .map((c) => (isTtt(st)
+          ? { row: c.row, column: c.column, cell: c.row * TTT.size + c.column }
+          : { row: c.row, column: c.column }));
+      if (!st.winning_line.length) st.winning_line = null;
+    } else if (st.winning_line != null) st.winning_line = null;
   }
   scrubMessage(st); // Snapshot 77 (KI4): kein Geheimnis in der Meldung
   return st;
@@ -2835,7 +2932,11 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
   }
   if (action === 'finish') {
     if (!isHost) return fail('Nur der Host beendet das Spiel.', 403);
-    if (st.phase === 'waiting' || st.phase === 'lobby') {
+    if (st.phase === 'waiting' || st.phase === 'lobby'
+      // Snapshot 78 (KI4): ungueltige Spielerzahl (Altbestand) -
+      // ehrlich schliessen ohne Sieger/Award aus Alt-Punkten.
+      || st.players.length < GAMES[st.type].min
+      || st.players.length > GAMES[st.type].max) {
       st.game_over = true; st.phase = 'ended';
       st.winner_seat = null; st.draw = false; st.tied_seats = [];
       st.message = 'Spiel beendet';
@@ -3820,6 +3921,14 @@ export function gameView(st, meSeat, status, isHost = false) {
   // gar nicht (mehr) laeuft.
   const playable = !ended && status !== 'lobby' && status !== 'waiting'
     && st.phase !== 'waiting' && st.phase !== 'lobby'; // Snapshot 71: Lobby-Zustand auch bei Status playing
+  // Snapshot 78 (KI4): Ungueltige Spielerzahl (Altbestand 1 oder 5+)
+  // bietet keine Zuege an - your_turn/can_roll/legal_* waren true,
+  // obwohl gamePlay/gameActions jeden Zug ablehnten. Host-Finish
+  // bleibt als einzige Aktion (Raum schliessbar).
+  const validCount = isActive(st)
+    && st.players.length >= GAMES[st.type].min
+    && st.players.length <= GAMES[st.type].max;
+  const canPlay = playable && validCount;
   const scores = Object.fromEntries(st.players.map((p) => [p.seat, Number(st.scores?.[p.seat] || 0)]));
   const ranking = st.players.map((p) => ({
     seat: p.seat, user_id: p.user_id ?? null, name: playerName(p), is_ai: !!p.is_ai, score: scores[p.seat],
@@ -3838,7 +3947,7 @@ export function gameView(st, meSeat, status, isHost = false) {
     winner_id: winnerObj && !winner.is_ai ? winner.user_id : null, // Live-Kompatibilitaet
     is_player: st.players.some((p) => p.seat === me),
     turn_seat: isQuiz(st) ? null : (st.players[st.turn]?.seat ?? null), // Quiz: alle gleichzeitig
-    actions: playable ? gameActions(st, meSeat, isHost) : [],
+    actions: playable ? gameActions(st, meSeat, isHost) : [], // gameActions selbst kappt auf Finish bei ungueltiger Zahl
   };
   base.is_spectator = !base.is_player;
   if (!isActive(st)) {
@@ -3851,7 +3960,7 @@ export function gameView(st, meSeat, status, isHost = false) {
   for (const k of Object.keys(view)) if (!allowedKeys.has(k)) delete view[k];
   // Snapshot 70: View-Kopie ans Status-Gate angleichen (State
   // selbst bleibt unveraendert, Stand-Erhalt bei Uebernahme).
-  if (!playable) {
+  if (!canPlay) {
     for (const k of ['can_roll', 'can_score', 'can_move', 'awaiting_move']) {
       if (k in view) view[k] = false;
     }
@@ -3868,7 +3977,7 @@ export function gameView(st, meSeat, status, isHost = false) {
   // sind per stripSecrets oben schon raus; legal_cards/can_* nur fuer
   // den Betrachter am eigenen Zug (sonst ehrlich leer/false).
   const mauView = isMau(st) ? (() => {
-    const myTurn = base.is_player && playable && st.players[st.turn]?.seat === me;
+    const myTurn = base.is_player && canPlay && st.players[st.turn]?.seat === me;
     return {
       suits: MAU_SUITS, ranks: MAU_RANKS, hand_size: MAU_MAU.hand_size,
       hand: base.is_player ? [...(st.hands?.[me] || [])] : [],
@@ -3893,7 +4002,7 @@ export function gameView(st, meSeat, status, isHost = false) {
   // (hand_points) erst nach Spielende. Kein Stein-Katalog in der
   // View (wuerde fremde Hand-IDs als Strings enthalten).
   const dominoView = isDomino(st) ? (() => {
-    const myTurn = base.is_player && playable && st.players[st.turn]?.seat === me;
+    const myTurn = base.is_player && canPlay && st.players[st.turn]?.seat === me;
     const hand = base.is_player ? [...(st.hands?.[me] || [])] : [];
     const legalMoves = myTurn ? dominoLegalMoves(st, me) : [];
     return {
@@ -3932,7 +4041,7 @@ export function gameView(st, meSeat, status, isHost = false) {
   // Deck (memory_cards) und Bot-Gedaechtnis (memory_seen) sind per
   // stripSecrets oben schon raus; kein Symbol-Katalog in der View.
   const memoryView = isMemory(st) ? (() => {
-    const myTurn = base.is_player && playable && st.players[st.turn]?.seat === me;
+    const myTurn = base.is_player && canPlay && st.players[st.turn]?.seat === me;
     const legal = myTurn ? memoryLegalCards(st) : [];
     const legalSet = new Set(legal);
     const flippedSet = new Set(st.flipped || []);
@@ -3999,7 +4108,7 @@ export function gameView(st, meSeat, status, isHost = false) {
     const waitingSeats = inQuestion
       ? active.filter((pl) => !st.quiz_answers?.[pl.seat]).map((pl) => pl.seat)
       : [];
-    const canAnswer = base.is_player && inQuestion && playable
+    const canAnswer = base.is_player && inQuestion && canPlay
       && myAnswer === null && now <= (st.deadline_at || 0)
       && !st.players.find((pl) => pl.seat === me)?.left;
     return {
@@ -4012,11 +4121,11 @@ export function gameView(st, meSeat, status, isHost = false) {
       points_per_correct: QUIZ.max_points,
       base_points: QUIZ.base_points, speed_bonus: QUIZ.speed_bonus,
       question: st.question ? { ...st.question,
-        options: [...st.question.options] } : null,
+        options: Array.isArray(st.question.options) ? [...st.question.options] : [] } : null, // Snapshot 78: kaputte options werfen nie
       question_text: st.question?.text ?? null,
       category: st.question?.category ?? null,
       difficulty: st.question?.difficulty ?? null,
-      options: st.question ? [...st.question.options] : [],
+      options: Array.isArray(st.question?.options) ? [...st.question.options] : [],
       time_limit_ms: QUIZ.time_limit_ms,
       question_started_at: st.question_started_at ?? null,
       started_at: st.question_started_at ?? null,
@@ -4060,7 +4169,7 @@ export function gameView(st, meSeat, status, isHost = false) {
   // 'roll'; solange ein Zug offen ist (awaiting_move), ist can_roll
   // fuer jeden Betrachter false - auch fuer den Naechsten.
   const ludoTurnSeat = isLudo(st) ? (st.players[st.turn]?.seat ?? null) : null;
-  const ludoMine = isLudo(st) && base.is_player && playable && ludoTurnSeat === me
+  const ludoMine = isLudo(st) && base.is_player && canPlay && ludoTurnSeat === me
     && st.players.length >= 2 && st.players.length <= 4
     && !st.players[st.turn]?.left;
   const ludoCanRoll = ludoMine && st.phase === 'roll';
@@ -4069,7 +4178,7 @@ export function gameView(st, meSeat, status, isHost = false) {
   // Snapshot 71 (KI4): Kniffel can_roll/can_score wie bei allen
   // anderen Spielen nur fuer den Betrachter am eigenen Zug -
   // vorher standen sie fuer Zuschauer/Nicht-am-Zug auf true.
-  const kniffelMine = isKniffel(st) && base.is_player && playable
+  const kniffelMine = isKniffel(st) && base.is_player && canPlay
     && st.players[st.turn]?.seat === me && !st.players[st.turn]?.left;
   const kniffelCanRoll = kniffelMine && !!st.can_roll;
   const kniffelCanScore = kniffelMine && !!st.can_score;
@@ -4223,9 +4332,9 @@ export function gameView(st, meSeat, status, isHost = false) {
       quiz: quizView,
     } : {}),
     your_turn: quizView ? quizView.can_answer
-      : base.is_player && playable && st.players[st.turn]?.seat === me,
+      : base.is_player && canPlay && st.players[st.turn]?.seat === me,
     waiting_for: quizView ? quizView.waiting_seats
-      : !playable ? [] : (st.players[st.turn] ? [st.players[st.turn].seat] : []),
+      : !canPlay ? [] : (st.players[st.turn] ? [st.players[st.turn].seat] : []),
   };
 }
 

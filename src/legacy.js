@@ -2059,12 +2059,12 @@ const SHOP_CATALOG=[
  {id:'diamonds_1000',category:'diamonds',name:'1.000 Diamanten',icon:'💎',description:'Diamanten-Paket, bezahlt mit Coins.',price_coins:750,grant_type:'diamonds',grant_amount:1000},
  {id:'diamonds_5000',category:'diamonds',name:'5.000 Diamanten',icon:'💎',description:'Diamanten-Paket, bezahlt mit Coins.',price_coins:3750,grant_type:'diamonds',grant_amount:5000},
  {id:'diamonds_10000',category:'diamonds',name:'10.000 Diamanten',icon:'💎',description:'Diamanten-Paket, bezahlt mit Coins.',price_coins:7500,grant_type:'diamonds',grant_amount:10000},
- {id:'gift_rose',category:'gifts',name:'Rose',icon:'🌹',description:'Nur im echten Flivanto Live mit Coins versendbar (nicht im Feed, Dating oder in der Nähe). Im Shop nicht als Inventar kaufbar; Host erhält Diamanten, keine Auszahlung.',price_coins:1,price_diamonds:2,grant_type:'entitlement',grant_amount:1,purchasable:false,effect_status:'live_only'},
- {id:'gift_heart',category:'gifts',name:'Herz',icon:'❤️',description:'Nur im echten Flivanto Live mit Coins versendbar (nicht im Feed, Dating oder in der Nähe). Im Shop nicht als Inventar kaufbar; Host erhält Diamanten, keine Auszahlung.',price_coins:5,price_diamonds:8,grant_type:'entitlement',grant_amount:1,purchasable:false,effect_status:'live_only'},
- {id:'gift_fire',category:'gifts',name:'Feuer',icon:'🔥',description:'Nur im echten Flivanto Live mit Coins versendbar (nicht im Feed, Dating oder in der Nähe). Im Shop nicht als Inventar kaufbar; Host erhält Diamanten, keine Auszahlung.',price_coins:20,price_diamonds:30,grant_type:'entitlement',grant_amount:1,purchasable:false,effect_status:'live_only'},
- {id:'gift_crown',category:'gifts',name:'Stern',icon:'⭐',description:'Nur im echten Flivanto Live mit Coins versendbar (nicht im Feed, Dating oder in der Nähe). Im Shop nicht als Inventar kaufbar; Host erhält Diamanten, keine Auszahlung.',price_coins:100,price_diamonds:149,grant_type:'entitlement',grant_amount:1,purchasable:false,effect_status:'live_only'},
- {id:'gift_rocket',category:'gifts',name:'Rakete',icon:'🚀',description:'Nur im echten Flivanto Live mit Coins versendbar (nicht im Feed, Dating oder in der Nähe). Im Shop nicht als Inventar kaufbar; Host erhält Diamanten, keine Auszahlung.',price_coins:1000,price_diamonds:1490,grant_type:'entitlement',grant_amount:1,purchasable:false,effect_status:'live_only'},
- {id:'gift_castle',category:'gifts',name:'Schloss',icon:'🏰',description:'Nur im echten Flivanto Live mit Coins versendbar (nicht im Feed, Dating oder in der Nähe). Im Shop nicht als Inventar kaufbar; Host erhält Diamanten, keine Auszahlung.',price_coins:5000,price_diamonds:7450,grant_type:'entitlement',grant_amount:1,purchasable:false,effect_status:'live_only'},
+ {id:'gift_rose',category:'gifts',name:'Rose',icon:'🌹',description:'Altes Geschenk aus früherer Version, nicht mehr versendbar und im Shop nicht kaufbar. Echte Geschenke gibt es nur im Live.',price_coins:1,price_diamonds:2,grant_type:'entitlement',grant_amount:1,purchasable:false,effect_status:'live_only'},
+ {id:'gift_heart',category:'gifts',name:'Herz',icon:'❤️',description:'Altes Geschenk aus früherer Version, nicht mehr versendbar und im Shop nicht kaufbar. Echte Geschenke gibt es nur im Live.',price_coins:5,price_diamonds:8,grant_type:'entitlement',grant_amount:1,purchasable:false,effect_status:'live_only'},
+ {id:'gift_fire',category:'gifts',name:'Feuer',icon:'🔥',description:'Altes Geschenk aus früherer Version, nicht mehr versendbar und im Shop nicht kaufbar. Echte Geschenke gibt es nur im Live.',price_coins:20,price_diamonds:30,grant_type:'entitlement',grant_amount:1,purchasable:false,effect_status:'live_only'},
+ {id:'gift_crown',category:'gifts',name:'Stern',icon:'⭐',description:'Altes Geschenk aus früherer Version, nicht mehr versendbar und im Shop nicht kaufbar. Echte Geschenke gibt es nur im Live.',price_coins:100,price_diamonds:149,grant_type:'entitlement',grant_amount:1,purchasable:false,effect_status:'live_only'},
+ {id:'gift_rocket',category:'gifts',name:'Rakete',icon:'🚀',description:'Altes Geschenk aus früherer Version, nicht mehr versendbar und im Shop nicht kaufbar. Echte Geschenke gibt es nur im Live.',price_coins:1000,price_diamonds:1490,grant_type:'entitlement',grant_amount:1,purchasable:false,effect_status:'live_only'},
+ {id:'gift_castle',category:'gifts',name:'Schloss',icon:'🏰',description:'Altes Geschenk aus früherer Version, nicht mehr versendbar und im Shop nicht kaufbar. Echte Geschenke gibt es nur im Live.',price_coins:5000,price_diamonds:7450,grant_type:'entitlement',grant_amount:1,purchasable:false,effect_status:'live_only'},
  {id:'premium_7d',category:'premium',name:'Premium 7 Tage',icon:'⭐',description:'⭐ Premium-Zeichen am Namen in Feed, Dating und Kommentaren, bis zu 5 Super-Herzen pro Tag statt 1 und bis zu 50 Dating-Profile pro Laden statt 20. Gilt 7 Tage ab Kauf; Wiederkauf verlängert die Premium-Zeit.',price_coins:700,price_diamonds:1043,grant_type:'entitlement',grant_amount:1,duration_days:7},
  {id:'premium_30d',category:'premium',name:'Premium 30 Tage',icon:'⭐',description:'⭐ Premium-Zeichen am Namen in Feed, Dating und Kommentaren, bis zu 5 Super-Herzen pro Tag statt 1 und bis zu 50 Dating-Profile pro Laden statt 20. Gilt 30 Tage ab Kauf; Wiederkauf verlängert die Premium-Zeit.',price_coins:2000,price_diamonds:2980,grant_type:'entitlement',grant_amount:1,duration_days:30},
  {id:'premium_90d',category:'premium',name:'Premium 90 Tage',icon:'⭐',description:'⭐ Premium-Zeichen am Namen in Feed, Dating und Kommentaren, bis zu 5 Super-Herzen pro Tag statt 1 und bis zu 50 Dating-Profile pro Laden statt 20. Gilt 90 Tage ab Kauf; Wiederkauf verlängert die Premium-Zeit.',price_coins:5000,price_diamonds:7450,grant_type:'entitlement',grant_amount:1,duration_days:90},
@@ -2237,6 +2237,10 @@ async function handleShopPurchase(request,env,user){
  // Einzelkauf buchen (quantity:5/'5' kaufte 1x und meldete ok).
  // Frontend sendet keine Menge; quantity:1 bleibt erlaubt.
  if(body.quantity!==undefined&&body.quantity!==1)return json({ok:false,code:'shop_quantity_invalid',error:'Artikel werden einzeln gekauft. Es wurde nichts abgebucht.'},400);
+ // Snapshot 78 (KI8, 3274/3277): explizites amount/price wurde still
+ // ignoriert und zum Serverpreis gekauft (amount:999 kaufte 1 Paket).
+ // Frontend sendet keins; der Preis kommt nur aus dem Katalog.
+ if(body.amount!==undefined||body.price!==undefined)return json({ok:false,code:'shop_amount_invalid',error:'Der Preis steht im Shop fest. Es wurde nichts abgebucht.'},400);
  if(typeof body.item_id!=='string')return json({ok:false,code:'shop_item_invalid',error:'Ungültiger Artikel.'},400); // Snapshot 74 (KI8, 2879)
  const item=SHOP_CATALOG.find(x=>x.id===body.item_id);
  const currency=body.pay_currency;
@@ -3640,6 +3644,11 @@ async function handleLive(request,env,url,path){
   // Snapshot 77 (KI8, 3174/3177): explizites count != 1 nicht still als
   // 1 Geschenk buchen (count:99 sandte 1 Rose und meldete ok).
   if(body.count!==undefined&&body.count!==1)return json({ok:false,code:'gift_count_invalid',error:'Geschenke werden einzeln gesendet. Es wurde nichts abgebucht.'},400);
+  // Snapshot 78 (KI8, 3274/3277): explizites amount != 1 bzw. ein
+  // receiver_id != Host wurde still ignoriert (amount:999 sandte
+  // 1 Rose an den Host und meldete ok). Frontend sendet keins.
+  if(body.amount!==undefined&&body.amount!==1)return json({ok:false,code:'gift_amount_invalid',error:'Geschenke werden einzeln gesendet. Es wurde nichts abgebucht.'},400);
+  if(body.receiver_id!==undefined&&body.receiver_id!==room.host_id)return json({ok:false,code:'gift_receiver_invalid',error:'Geschenke im Live gehen an den Host. Es wurde nichts abgebucht.'},400);
   const giftName=typeof body.gift_name==='string'?body.gift_name:typeof body.gift==='string'?body.gift:'';
   const price=Object.prototype.hasOwnProperty.call(LIVE_GIFT_PRICES,giftName)?LIVE_GIFT_PRICES[giftName]:undefined;
   const idem=typeof body.idempotency_key==='string'?body.idempotency_key.slice(0,100):'';
@@ -3921,6 +3930,10 @@ async function handleLive(request,env,url,path){
    return json({ok:false,error:'Ungültiger Nutzer.'},400);
   if(uid!==room.host_id&&!(await liveParticipant(env,roomId,uid)))
    return json({ok:false,error:'Diese Person ist nicht in diesem Live.'},404);
+  // Snapshot 78 (KI8, 3274): Grund mit falschem Typ wurde still
+  // durch 'Live gemeldet' ersetzt statt ehrlich abgelehnt.
+  if(body.reason!==undefined&&body.reason!==null&&typeof body.reason!=='string')
+   return json({ok:false,error:'Meldegrund bitte als Text.'},400);
   const reason=typeof body.reason==='string'?stripInvisible(body.reason).trim().slice(0,300):'';
   // Snapshot 71 (KI8, 2578): Wiederholung derselben Meldung im
   // selben Live erstellt keine zweite Meldungs-Zeile.
@@ -4182,6 +4195,12 @@ async function handleLive(request,env,url,path){
    // Ohne Key erzeugt der Server einen einmaligen Claim; mit Key ist
    // ein Retry ein Duplikat (keine zweite Abbuchung/Wirkung), gleicher
    // Key mit anderer Aktion/Raum ist ein Konflikt.
+   // Snapshot 78 (KI8, 3274/3278): Key mit falschem Typ (12345678)
+   // wurde still durch einen Server-Key ersetzt - der Client hielt
+   // den Retry fuer idempotent, gebucht wurde erneut. Explizites
+   // amount wird ebenso nicht still ignoriert.
+   if(body.amount!==undefined)return json({ok:false,code:'extra_amount_invalid',error:'Der Preis steht fest. Es wurde nichts abgebucht.'},400);
+   if(body.idempotency_key!==undefined&&typeof body.idempotency_key!=='string')return json({ok:false,code:'idempotency_key_invalid',error:'Aktion konnte nicht sicher gestartet werden. Bitte erneut versuchen.'},400);
    const clientKey=typeof body.idempotency_key==='string'?body.idempotency_key.trim():'';
    if(clientKey&&!/^[A-Za-z0-9_-]{8,100}$/.test(clientKey))return json({ok:false,code:'idempotency_key_invalid',error:'Aktion konnte nicht sicher gestartet werden. Bitte erneut versuchen.'},400);
    const idem=clientKey||('srv-'+randomToken().slice(0,32));
@@ -4509,6 +4528,12 @@ async function handleLive(request,env,url,path){
    return json({ok:false,error:'Bitte Fanclub oder Abo wählen.'},400);
   if(body.action!==undefined&&!['join','cancel'].includes(body.action))
    return json({ok:false,error:'Bitte beitreten oder kündigen wählen.'},400);
+  // Snapshot 78 (KI8, 3274/3277): explizite Laufzeit (months:12 /
+  // duration_days != 30) wurde still ignoriert und nur 30 Tage
+  // gebucht. Frontend sendet keine Laufzeit.
+  if((body.months!==undefined&&body.months!==1)
+     ||(body.duration_days!==undefined&&body.duration_days!==30))
+   return json({ok:false,code:'membership_duration_invalid',error:'Das Abo läuft immer 30 Tage. Es wurde nichts abgebucht.'},400);
   const kind=body.kind;
   if(isHost)return json({ok:false,error:'Eigenes Live.'},400);
   await ensureSearchBuildTables(env);

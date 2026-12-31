@@ -1,3 +1,12 @@
+// Flivanto Snapshot 78 / KI6 (3251–3260): Chaträume/Freunde/
+// Dating/Postfach – Altbestand-Flags/Suspendierung/Session-Ablauf
+// fail-closed und konsistent (3251), Einladungs-Kappung nur aus
+// wirklich auslieferbaren Einladungen (3258/3259), Block-Aufräumen
+// (Match/Follow/Likes) je Tabelle best-effort statt Alles-oder-
+// nichts (3255), Creator-Rolle vor Raum-Mod-Entfernen/Bann
+// geschützt (3256), Bilder ohne spec-widrige PNG-Chunk-Reihenfolge,
+// JPEG-APP0/Adobe/SOF/SOS/DRI/RST- und WebP-VP8-Frame-Verstecke
+// (3257). Rest Frontend (chat/chat.js).
 // Flivanto Snapshot 75 / KI6 (2951–2960): Chaträume/Freunde/
 // Dating/Postfach – erneutes Einladen aktualisiert den Einlader
 // (keine tote Einladung an blockierten/degradierten Einlader),
@@ -383,9 +392,11 @@ function eligibleSql(alias) {
   const mainAdminSql = `(lower(${alias}.username)='mrflammenfurz' AND (${flagTrue('is_main_admin')} OR ${flagTrue('is_admin')} OR ${alias}.role IN ('admin','superadmin')))`;
   return `${alias}.email_verified_at IS NOT NULL
     AND trim(CAST(${alias}.email_verified_at AS TEXT)) NOT IN ('','0','false','FALSE','null','NULL')
-    AND ((COALESCE(${alias}.is_banned,0) IN (0,'0') OR lower(trim(CAST(COALESCE(${alias}.is_banned,'') AS TEXT))) IN ('false','')) OR ${mainAdminSql})
-    AND (${alias}.suspended_until IS NULL OR ${alias}.suspended_until=''
-      OR replace(substr(${alias}.suspended_until,1,19),'T',' ')<=datetime('now')
+    AND ((COALESCE(${alias}.is_banned,0) IN (0,'0') OR lower(trim(CAST(COALESCE(${alias}.is_banned,'') AS TEXT))) IN ('false','','null')) OR ${mainAdminSql})
+    AND (${alias}.suspended_until IS NULL
+      OR lower(trim(CAST(${alias}.suspended_until AS TEXT))) IN ('','0','false','null')
+      OR (datetime(replace(substr(${alias}.suspended_until,1,19),'T',' ')) IS NOT NULL
+        AND replace(substr(${alias}.suspended_until,1,19),'T',' ')<=datetime('now'))
       OR ${mainAdminSql})
     AND (${alias}.deactivated_at IS NULL OR ${alias}.deactivated_at='')
     AND ${alias}.birthdate IS NOT NULL
@@ -450,7 +461,7 @@ async function getSessionUser(request, env) {
       `SELECT u.id,u.username,u.display_name,u.avatar_url,u.is_admin,u.is_banned,
               u.email_verified_at,u.birthdate,u.role,u.is_main_admin,u.deactivated_at,u.suspended_until
          FROM sessions s JOIN users u ON u.id=s.user_id
-        WHERE s.token_hash=? AND replace(s.expires_at,'T',' ')>datetime('now')`).bind(tokenHash).first();
+        WHERE s.token_hash=? AND datetime(replace(s.expires_at,'T',' '))>datetime('now')`).bind(tokenHash).first();
   } catch (e) {
     // Altbestand ohne role/is_main_admin/deactivated_at-Spalten.
     try {
@@ -458,13 +469,13 @@ async function getSessionUser(request, env) {
         `SELECT u.id,u.username,u.display_name,u.avatar_url,u.is_admin,u.is_banned,
                 u.email_verified_at,u.birthdate,NULL AS role,NULL AS is_main_admin,NULL AS deactivated_at,NULL AS suspended_until
            FROM sessions s JOIN users u ON u.id=s.user_id
-          WHERE s.token_hash=? AND replace(s.expires_at,'T',' ')>datetime('now')`).bind(tokenHash).first();
+          WHERE s.token_hash=? AND datetime(replace(s.expires_at,'T',' '))>datetime('now')`).bind(tokenHash).first();
     } catch (e2) {
       user = await env.DB.prepare(
         `SELECT u.id,u.username,u.display_name,u.avatar_url,u.is_admin,u.is_banned,
                 u.email_verified_at,NULL AS birthdate,NULL AS role,NULL AS is_main_admin,NULL AS deactivated_at,NULL AS suspended_until
            FROM sessions s JOIN users u ON u.id=s.user_id
-          WHERE s.token_hash=? AND replace(s.expires_at,'T',' ')>datetime('now')`).bind(tokenHash).first();
+          WHERE s.token_hash=? AND datetime(replace(s.expires_at,'T',' '))>datetime('now')`).bind(tokenHash).first();
     }
   }
   if (!user) return null;
@@ -481,16 +492,36 @@ async function requireAdult(request, env) {
   const user = await getSessionUser(request, env);
   if (!user) return { error: fail(401, 'login_required', 'Bitte zuerst anmelden') };
   // Haupt-Admin wird nie gesperrt (auch nicht bei gesetztem is_banned).
-  if (strictFlag(user.is_banned) && !isMainAdmin(user)) return { error: fail(403, 'account_banned', 'Dieses Konto ist gesperrt') };
+  // Snapshot 78 (3251): Unbekannte is_banned-Werte (2/'yes') sind
+  // fail-closed gesperrt wie in eligibleSql – vorher durfte das
+  // Konto selbst alles, war für alle anderen aber unsichtbar.
+  const bannedFlag = user.is_banned != null && !(user.is_banned === 0 ||
+    user.is_banned === false ||
+    (typeof user.is_banned === 'string' &&
+      ['', '0', 'false', 'null'].includes(user.is_banned.trim().toLowerCase())));
+  if (bannedFlag && !isMainAdmin(user)) return { error: fail(403, 'account_banned', 'Dieses Konto ist gesperrt') };
   // Strike-Sperre (1/7/30 Tage) gilt auch in Chatraeumen, nicht nur
   // ueber das Router-Gate - sonst waere die Sperre per Direkt-API offen.
   // Snapshot 49: suspended_until kann "YYYY-MM-DD HH:MM:SS" sein -
   // roh gegen ISO verglichen endete die Sperre am Ablauftag um
   // Mitternacht statt zur echten Uhrzeit (Leerzeichen < 'T').
-  if (!isMainAdmin(user) && user.suspended_until &&
-      String(user.suspended_until).replace(' ', 'T') > new Date().toISOString())
-    return { error: fail(403, 'suspended',
-      `🚫 Konto gesperrt bis ${new Date(user.suspended_until).toLocaleString('de-DE')}.`) };
+  // Snapshot 78 (3251): Sentinel-Werte ('false'/'0'/'null') sind
+  // keine Suspendierung (wie eligibleSql); ein unlesbares Datum
+  // ist fail-closed gesperrt statt „Invalid Date“ anzuzeigen.
+  const suspRaw = user.suspended_until == null ? ''
+    : String(user.suspended_until).trim();
+  if (!isMainAdmin(user) && suspRaw &&
+      !['0', 'false', 'null'].includes(suspRaw.toLowerCase())) {
+    let suspNorm = suspRaw.replace(' ', 'T');
+    if (/^\d{4}-\d{2}-\d{2}$/.test(suspNorm)) suspNorm += 'T00:00:00Z';
+    else if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(suspNorm))
+      suspNorm += 'Z';
+    const suspUntil = Date.parse(suspNorm);
+    if (!Number.isFinite(suspUntil) || suspUntil > Date.now())
+      return { error: fail(403, 'suspended', Number.isFinite(suspUntil)
+        ? `🚫 Konto gesperrt bis ${new Date(suspUntil).toLocaleString('de-DE')}.`
+        : '🚫 Konto ist gerade gesperrt.') };
+  }
   if (!isVerifiedAt(user.email_verified_at))
     return { error: fail(403, 'email_not_verified', 'Bitte bestätige zuerst deine E-Mail-Adresse.') };
   if (isDeactivatedAt(user.deactivated_at)) return { error: fail(403, 'deactivated', 'Dieses Konto ist deaktiviert.') };
@@ -604,6 +635,11 @@ function imageDimensionsAndMetadata(mime, bin) {
       if (type === 'PLTE' && (len < 3 || len % 3 !== 0 || len > 768)) hasMetadata = true;
       if (seenIdat && type !== 'IDAT' && type !== 'IEND')
         hasMetadata = true; // Zusatz-Chunks gehoeren vor IDAT (2954)
+      // Snapshot 78 (3257): gAMA/cHRM/sRGB/sBIT gehören spec-
+      // gemäß vor PLTE – dahinter sind sie freie Versteck-Bytes,
+      // die kein Decoder anwendet.
+      if (plteEntries && ['gAMA', 'cHRM', 'sRGB', 'sBIT'].includes(type))
+        hasMetadata = true;
       if (type === 'sRGB' && len === 1 && u8(off + 8) > 3)
         hasMetadata = true; // Rendering-Intent nur 0-3
       if (type === 'pHYs' && len === 9 && u8(off + 16) > 1)
@@ -676,6 +712,7 @@ function imageDimensionsAndMetadata(mime, bin) {
   if (mime === 'image/jpeg') {
     let off = 2, width = 0, height = 0, hasMetadata = false, seenSos = false;
     let seenSof = false, seenApp0 = false, seenAdobe = false; // 2855
+    let sofMarker = 0, seenDri = false; // 3257
     const dqtIds = new Set(), dhtIds = new Set(); // 2955
     const allowed = [0xc0, 0xc1, 0xc2, 0xc4, 0xdb, 0xdd, 0xda, 0xe0, 0xee];
     while (off + 2 <= bin.length) { // EOI ist nur 2 Bytes lang
@@ -688,7 +725,9 @@ function imageDimensionsAndMetadata(mime, bin) {
         if (rest !== bin.length || !seenSos) return null;
         return width && height ? { width, height, hasMetadata } : null;
       }
-      if (marker >= 0xd0 && marker <= 0xd7) { off += 2; continue; }
+      // Snapshot 78 (3257): RST-Marker gehören nur in die Scan-
+      // Daten – standalone davor/dazwischen sind sie spec-widrig.
+      if (marker >= 0xd0 && marker <= 0xd7) { hasMetadata = true; off += 2; continue; }
       if (off + 4 > bin.length) return null;
       const len = u16be(off + 2);
       if (len < 2 || off + 2 + len > bin.length) return null;
@@ -708,6 +747,23 @@ function imageDimensionsAndMetadata(mime, bin) {
           len !== 6 + 2 * u8(off + 4)) hasMetadata = true; // SOS-Padding
       if (marker === 0xee && !(len === 14 && bin.slice(off + 4, off + 10) === 'Adobe\0'))
         hasMetadata = true;
+      // Snapshot 78 (3257): Erlaubte Segmente nur spec-echt –
+      // JFIF-Version/Einheit/Dichte/Thumbnail-Maße (ohne
+      // Thumbnail exakt 0), Adobe-Flags/Transform, DRI einmalig,
+      // Baseline genau ein Scan (weitere Scans nur progressiv).
+      if (marker === 0xe0 && len === 16 &&
+          (u8(off + 9) !== 1 || u8(off + 10) > 2 || u8(off + 11) > 2 ||
+           (u8(off + 12) === 0 && u8(off + 13) === 0) ||
+           (u8(off + 14) === 0 && u8(off + 15) === 0) ||
+           u8(off + 16) !== 0 || u8(off + 17) !== 0))
+        hasMetadata = true;
+      if (marker === 0xee && len === 14 &&
+          (u8(off + 11) !== 0 || u8(off + 12) !== 0 ||
+           u8(off + 13) !== 0 || u8(off + 14) !== 0 || u8(off + 15) > 2))
+        hasMetadata = true;
+      if (marker === 0xdd) { if (seenDri) hasMetadata = true; seenDri = true; }
+      if (seenSos && sofMarker !== 0xc2 && marker !== 0xd9)
+        hasMetadata = true; // Baseline: nach dem Scan nur EOI
       // Snapshot 74 (2855): DQT/DHT waren laengenoffen (GPS-Text als
       // Tabellen-Padding), ein zweiter SOF/APP0/Adobe-Kopf ebenso.
       // Tabellen muessen exakt aus echten Eintraegen bestehen.
@@ -751,8 +807,40 @@ function imageDimensionsAndMetadata(mime, bin) {
       if ([0xc0, 0xc1, 0xc2].includes(marker)) {
         if (len < 7) return null;
         if (seenSof) hasMetadata = true; // zweites Bild im Bild
-        seenSof = true;
+        seenSof = true; sofMarker = marker;
         height = u16be(off + 5); width = u16be(off + 7);
+        // Snapshot 78 (3257): Präzision/Komponenten spec-echt
+        // (Sampling 1-4 je Achse, Quant-Tabelle 0-3, IDs einmalig).
+        const compCount = len >= 8 ? u8(off + 9) : 0;
+        if (![8, 12].includes(u8(off + 4)) || compCount < 1 || compCount > 4)
+          hasMetadata = true;
+        const compIds = new Set();
+        for (let ci = 0; ci < compCount && off + 10 + ci * 3 + 2 < off + 2 + len; ci++) {
+          const cid = u8(off + 10 + ci * 3), samp = u8(off + 11 + ci * 3);
+          if (!cid || compIds.has(cid) || (samp >> 4) < 1 || (samp >> 4) > 4 ||
+              (samp & 0x0f) < 1 || (samp & 0x0f) > 4 ||
+              u8(off + 12 + ci * 3) > 3) hasMetadata = true;
+          compIds.add(cid);
+        }
+      }
+      if (marker === 0xda && len >= 6) {
+        // Snapshot 78 (3257): SOS-Komponenten/Tabellen/Ss/Se/AhAl
+        // spec-echt; Baseline exakt Ss=0, Se=63, Ah=Al=0.
+        const scanCount = u8(off + 4);
+        if (scanCount < 1 || scanCount > 4) hasMetadata = true;
+        const scanIds = new Set();
+        for (let ci = 0; ci < scanCount && off + 5 + ci * 2 + 1 < off + 2 + len; ci++) {
+          const cid = u8(off + 5 + ci * 2), tab = u8(off + 6 + ci * 2);
+          if (!cid || scanIds.has(cid) || (tab >> 4) > 3 || (tab & 0x0f) > 3)
+            hasMetadata = true;
+          scanIds.add(cid);
+        }
+        const ss = u8(off + 2 + len - 3), se = u8(off + 2 + len - 2),
+          ahal = u8(off + 2 + len - 1);
+        if (sofMarker === 0xc2) {
+          if (ss > 63 || se < ss || se > 63 ||
+              (ahal >> 4) > 13 || (ahal & 0x0f) > 13) hasMetadata = true;
+        } else if (ss !== 0 || se !== 63 || ahal !== 0) hasMetadata = true;
       }
       off += 2 + len;
       if (marker === 0xda) { // SOS: Entropie-Daten bis EOI/Segment
@@ -821,6 +909,12 @@ function imageDimensionsAndMetadata(mime, bin) {
         width = (bits & 0x3fff) + 1; height = ((bits >> 14) & 0x3fff) + 1;
       } else if (type === 'VP8 ' && len >= 10) {
         if (u8(data) & 1) hasMetadata = true; // nur Keyframe hat Masse (2956)
+        // Snapshot 78 (3257): Frame-Tag spec-echt – Version 0-3
+        // und erste Partition passt in den Chunk (show_frame=0
+        // wird toleriert: Browser zeigen solche Stills an).
+        const frameTag = u8(data) | (u8(data + 1) << 8) | (u8(data + 2) << 16);
+        if (((frameTag >> 1) & 7) > 3 ||
+            (frameTag >> 5) > len - 10) hasMetadata = true;
         if (u8(data + 3) !== 0x9d || u8(data + 4) !== 0x01 || u8(data + 5) !== 0x2a)
           return null;
         width = (u8(data + 6) | (u8(data + 7) << 8)) & 0x3fff;
@@ -1306,7 +1400,9 @@ export async function handleChatRooms(request, env, path) {
          FROM chat_room_invites iv
          JOIN users iu ON iu.id=iv.invited_by
          JOIN chat_rooms r ON r.id=iv.room_id
+         JOIN users cu ON cu.id=r.creator_id
         WHERE iv.user_id=? AND ${eligibleSql('iu')}
+          AND (${eligibleSql('cu')} OR r.creator_id=? OR ?=1)
           AND iv.invited_by<>iv.user_id
           AND (iv.invited_by=r.creator_id
             OR EXISTS (SELECT 1 FROM chat_room_members im
@@ -1329,12 +1425,19 @@ export async function handleChatRooms(request, env, path) {
                            WHERE (b.blocker_id=? AND b.blocked_id IN (r.creator_id,iv.invited_by))
                               OR (b.blocked_id=? AND b.blocker_id IN (r.creator_id,iv.invited_by)))
         ORDER BY iv.created_at DESC LIMIT 101`)
-      .bind(me.id, me.id, me.id, me.id, me.id).all();
+      .bind(me.id, me.id,
+        roleRank(effectiveRole(me)) >= roleRank('moderator') ? 1 : 0,
+        me.id, me.id, me.id, me.id).all();
     // Snapshot 74 (2852): Kappung ehrlich melden (LIMIT+1) statt
     // die 101. Einladung still zu verschlucken.
-    const invitesTruncated = (results || []).length > 100;
+    // Snapshot 78 (3258/3259): Ersteller-Eligibility wie loadRoom
+    // schon in SQL, Kappung nur aus wirklich auslieferbaren
+    // Einladungen – vorher meldete die Liste truncated bei <100
+    // sichtbaren Einladungen und auslieferbare Einladungen hinter
+    // den ersten 101 Rohzeilen waren unerreichbar.
     const invites = [];
-    for (const iv of (results || []).slice(0, 100)) {
+    for (const iv of (results || [])) {
+      if (invites.length > 100) break;
       const room = await loadRoom(env, iv.room_id, me);
       if (!room) continue;
       invites.push({
@@ -1342,7 +1445,8 @@ export async function handleChatRooms(request, env, path) {
         invited_by: { username: iv.inviter_username, display_name: safeDisplayName(iv.inviter_display_name, iv.inviter_username), avatar_url: safeAvatarUrl(iv.inviter_avatar_url, iv.inviter_username) },
       });
     }
-    return json({ ok: true, invites,
+    const invitesTruncated = invites.length > 100;
+    return json({ ok: true, invites: invites.slice(0, 100),
       truncated: invitesTruncated, has_more: invitesTruncated });
   }
   if (seg[0] === 'user-search' && seg.length === 1 && method === 'GET') {
@@ -1512,19 +1616,20 @@ export async function handleChatRooms(request, env, path) {
       // Snapshot 72 (KI6): Block beendet Match/Follow wie /block, sonst
       // belebt Entblocken beides wieder. Tabellen koennen fehlen -> try.
       const a = Math.min(me.id, targetId), b = Math.max(me.id, targetId);
-      let r;
-      try {
-        const batch = await env.DB.batch([
-          env.DB.prepare('INSERT OR IGNORE INTO blocks (blocker_id,blocked_id) VALUES (?,?)').bind(me.id, targetId),
-          env.DB.prepare('UPDATE matches SET unmatched_at=CURRENT_TIMESTAMP,unmatched_by=? WHERE user_a_id=? AND user_b_id=? AND unmatched_at IS NULL').bind(me.id, a, b),
-          env.DB.prepare('DELETE FROM follows WHERE (follower_id=? AND following_id=?) OR (follower_id=? AND following_id=?)').bind(me.id, targetId, targetId, me.id),
-          env.DB.prepare('DELETE FROM follow_requests WHERE (requester_id=? AND target_id=?) OR (requester_id=? AND target_id=?)').bind(me.id, targetId, targetId, me.id),
-          env.DB.prepare('DELETE FROM video_likes WHERE (user_id=? AND video_id IN (SELECT id FROM videos WHERE user_id=?)) OR (user_id=? AND video_id IN (SELECT id FROM videos WHERE user_id=?))').bind(me.id, targetId, targetId, me.id),
-        ]);
-        r = batch[0];
-      } catch {
-        r = await env.DB.prepare('INSERT OR IGNORE INTO blocks (blocker_id,blocked_id) VALUES (?,?)')
-          .bind(me.id, targetId).run();
+      // Snapshot 78 (3255): Aufräumen je Tabelle best-effort –
+      // fehlte in einer Alt-DB eine Tabelle (z. B. video_likes),
+      // kippte das ganze Batch und nur der Block blieb; Match/
+      // Follow überlebten und kamen beim Entblocken zurück.
+      const r = await env.DB.prepare('INSERT OR IGNORE INTO blocks (blocker_id,blocked_id) VALUES (?,?)')
+        .bind(me.id, targetId).run();
+      for (const [sql, binds] of [
+        ['UPDATE matches SET unmatched_at=CURRENT_TIMESTAMP,unmatched_by=? WHERE user_a_id=? AND user_b_id=? AND unmatched_at IS NULL', [me.id, a, b]],
+        ['DELETE FROM follows WHERE (follower_id=? AND following_id=?) OR (follower_id=? AND following_id=?)', [me.id, targetId, targetId, me.id]],
+        ['DELETE FROM follow_requests WHERE (requester_id=? AND target_id=?) OR (requester_id=? AND target_id=?)', [me.id, targetId, targetId, me.id]],
+        ['DELETE FROM video_likes WHERE (user_id=? AND video_id IN (SELECT id FROM videos WHERE user_id=?)) OR (user_id=? AND video_id IN (SELECT id FROM videos WHERE user_id=?))', [me.id, targetId, targetId, me.id]],
+      ]) {
+        try { await env.DB.prepare(sql).bind(...binds).run(); }
+        catch (e) { /* Tabelle fehlt in Alt-DB */ }
       }
       return json({ ok: true, blocked_user_id: targetId,
                     duplicate: !(r.meta && r.meta.changes) });
@@ -1867,10 +1972,13 @@ export async function handleChatRooms(request, env, path) {
     if (await roomBanBlocks(env, room, membership, power, me))
       return fail(403, 'room_banned', 'Du bist in diesem Raum gesperrt.');
     if (method === 'GET' && seg.length === 2) {
+      // Snapshot 78 (3259): Auch Einladungen an inzwischen
+      // inaktive Personen zeigen – sonst sind sie unsichtbar,
+      // nicht zurückziehbar und die Kappung ist unehrlich.
       const { results } = await env.DB.prepare(
         `SELECT u.id AS user_id,u.username,u.display_name,u.avatar_url,iv.created_at AS invited_at
            FROM chat_room_invites iv JOIN users u ON u.id=iv.user_id
-          WHERE iv.room_id=? AND ${eligibleSql('u')}
+          WHERE iv.room_id=?
           ORDER BY iv.created_at ASC LIMIT 201`).bind(roomId).all();
       return json({ ok: true, truncated: (results || []).length > 200,
         invites: (results || []).slice(0, 200).map(u => ({
@@ -1966,10 +2074,12 @@ export async function handleChatRooms(request, env, path) {
     if (await roomBanBlocks(env, room, membership, power, me)) /* 2452 */
       return fail(403, 'room_banned', 'Du bist in diesem Raum gesperrt.');
     if (method === 'GET' && seg.length === 2) {
+      // Snapshot 78 (3259): Wie Einladungen – Anfragen inaktiver
+      // Personen bleiben sichtbar/ablehnbar statt zu verschwinden.
       const { results } = await env.DB.prepare(
         `SELECT u.id AS user_id,u.username,u.display_name,u.avatar_url,jr.created_at AS requested_at
            FROM chat_room_join_requests jr JOIN users u ON u.id=jr.user_id
-          WHERE jr.room_id=? AND ${eligibleSql('u')}
+          WHERE jr.room_id=?
           ORDER BY jr.created_at ASC LIMIT 201`).bind(roomId).all();
       return json({ ok: true, truncated: (results || []).length > 200,
         join_requests: (results || []).slice(0, 200).map(u => ({
@@ -2436,7 +2546,13 @@ export async function handleChatRooms(request, env, path) {
     const targetMember = await myMembership(env, roomId, targetId);
     // Moderatoren (Raum/global) fassen keine Raum-Moderatoren an;
     // das dürfen nur Ersteller/Admin. Entbannen ausgenommen (2851).
-    if (verb !== 'unban' && targetMember && targetMember.role === 'moderator' && !power.canManageMods)
+    // Snapshot 78 (3256): Auch die Creator-Rolle (Altbestand/
+    // zweiter Creator-Eintrag) ist so geschützt – vorher konnte
+    // ein Raum-Mod sie entfernen/sperren, obwohl Nachrichten-
+    // Löschen und Mod-Ernennen sie schon schützten.
+    if (verb !== 'unban' && targetMember &&
+        (targetMember.role === 'moderator' || targetMember.role === 'creator') &&
+        !power.canManageMods)
       return fail(403, 'forbidden', 'Moderatoren kann nur der Ersteller oder ein Admin entfernen.');
     if (verb !== 'unban') {
       const targetUser = await env.DB.prepare(
