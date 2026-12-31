@@ -49,12 +49,14 @@ h1 .grad{background:linear-gradient(90deg,#ff2e88,#7b2bff,#22c8ff,#ff2e88);-webk
 .meta{display:block;margin:-6px 0 14px;color:#9fd8ff;font-size:13.5px;min-height:18px}
 .meta[hidden]{display:none}
 .statusline{color:#b9b3d9;font-size:13px;margin:2px 0 14px;min-height:18px}
-.yt{--d:.18s;--glow:#ff003359;background:linear-gradient(120deg,#33060f,#12082e 65%);box-shadow:0 0 24px #ff003344}
+.games{--d:.12s;--glow:#22c8ff59;background:linear-gradient(120deg,#062a3d,#12082e 65%);box-shadow:0 0 24px #22c8ff44}
+.games .btn{background:linear-gradient(90deg,#7b2bff,#22c8ff)}
+.yt{--d:.24s;--glow:#ff003359;background:linear-gradient(120deg,#33060f,#12082e 65%);box-shadow:0 0 24px #ff003344}
 .yt .btn{background:#d60000}
 .yt:focus-visible{outline:3px solid #fff;outline-offset:2px}
-.chat{--d:.31s;--glow:#2255ff59;background:linear-gradient(120deg,#06203d,#12082e 65%);box-shadow:0 0 24px #2255ff44}
+.chat{--d:.37s;--glow:#2255ff59;background:linear-gradient(120deg,#06203d,#12082e 65%);box-shadow:0 0 24px #2255ff44}
 .chat .btn{background:linear-gradient(90deg,#2255ff,#22c8ff)}
-.profil{--d:.44s;--glow:#ff2e8859;background:linear-gradient(120deg,#33063d,#12082e 65%);box-shadow:0 0 24px #ff2e8844}
+.profil{--d:.5s;--glow:#ff2e8859;background:linear-gradient(120deg,#33063d,#12082e 65%);box-shadow:0 0 24px #ff2e8844}
 .ytmark{width:38px;height:27px;filter:drop-shadow(0 2px 8px #ff003388)}
 /* Reduced Motion: keine Bewegung, alles sofort sichtbar */
 @media (prefers-reduced-motion:reduce){
@@ -67,7 +69,8 @@ h1 .grad{background:linear-gradient(90deg,#ff2e88,#7b2bff,#22c8ff,#ff2e88);-webk
 <!-- Snapshot 39: Home-Karten animiert (einfliegen, Glow, Icons,
      Button-Licht), Hintergrund fest/static, Reduced Motion beachtet.
      Snapshot 32 (KI1): Home einfach – kein doppeltes Logo (steht oben in
-     der Shell), 4 Karten = Live/YT/Chat/Profil wie in der unteren Leiste.
+     der Shell), Karten = Live/Spiele-Raum/YT/Chat/Profil (Snapshot 44: Spiele-Raum extra,
+     untere Leiste bleibt Home/Live/YT/Chat/Profil).
      Keine Videos/Upload-Karte. -->
 <main>
 <p class="hello" id="hello">Schön, dass du da bist 👋</p>
@@ -78,6 +81,10 @@ h1 .grad{background:linear-gradient(90deg,#ff2e88,#7b2bff,#22c8ff,#ff2e88);-webk
  <span class="ico" aria-hidden="true">🎥</span><span class="h">Live</span>
  <span class="p">Live gehen oder echte Lives ansehen – mit Spielen und Videochat.</span><span class="meta" id="liveMeta" hidden></span>
  <span class="btn">Jetzt live gehen →</span></button>
+<button type="button" class="card games" id="cGames" aria-label="Spiele-Raum öffnen: alle 57 Multiplayer-Spiele">
+ <span class="ico" aria-hidden="true">🎮</span><span class="h">Spiele-Raum</span>
+ <span class="p">Alle 57 Multiplayer-Spiele auf einen Blick – gespielt wird im Live mit Host und Gästen.</span>
+ <span class="btn">Spiele entdecken →</span></button>
 <button type="button" class="card yt" id="cYt" aria-label="YouTube in Flivanto öffnen: suchen, Link einfügen und Videos merken">
  <span class="ico" aria-hidden="true"><svg class="ytmark" viewBox="0 0 28 20" focusable="false"><rect width="28" height="20" rx="5" fill="#f00"/><path d="M11 5.5v9l8-4.5z" fill="#fff"/></svg></span>
  <span class="h">YouTube</span>
@@ -95,6 +102,7 @@ h1 .grad{background:linear-gradient(90deg,#ff2e88,#7b2bff,#22c8ff,#ff2e88);-webk
 <script>
 function go(msg,path){if(parent!==window)parent.postMessage(msg,location.origin);else location.href=path}
 document.getElementById('cLive').onclick=()=>go('flivanto:open-live','../live/index.html');
+document.getElementById('cGames').onclick=()=>go('flivanto:open-games','../games/index.html');
 document.getElementById('cYt').onclick=()=>go('flivanto:open-youtube','../create/index.html#youtube');
 document.getElementById('cChat').onclick=()=>go('flivanto:open-chat','../chat/index.html');
 document.getElementById('cProfil').onclick=()=>go('flivanto:open-profile','../profile/index.html?view=profile');
@@ -123,17 +131,17 @@ function meta(id,text){const el=$(id);if(!el)return;
    if(!Array.isArray(d.live))throw new Error('Live-Antwort unvollständig');
    const b=$('liveBadge'),n=d.live.length;
    b.hidden=false;b.classList.toggle('neutral',n===0);
-   b.textContent=n?('● '+n+' LIVE'):'Gerade kein Live';
-   meta('liveMeta',n?(n===1?'1 echtes Live läuft gerade':n+' echte Lives laufen gerade')
+   b.textContent=n?('● '+(n>=30?'mind. ':'')+n+' LIVE'):'Gerade kein Live';
+   meta('liveMeta',n?(n===1?'1 echtes Live läuft gerade':(n>=30?'Mindestens ':'')+n+' echte Lives laufen gerade')
     :'Starte selbst ein Live oder schau gleich wieder rein');ok++;
   }).catch(()=>{fail++;meta('liveMeta','Live-Stand gerade nicht ladbar')}),
   getJson('/api/youtube/saved').then(d=>{
    if(!Array.isArray(d.saved))throw new Error('YouTube-Antwort unvollständig');
    meta('ytMeta',d.saved.length?(d.saved.length===1?'1 Video gemerkt':d.saved.length+' Videos gemerkt'):'Noch nichts gemerkt');ok++;
   }).catch(()=>{fail++;meta('ytMeta','Gemerkt-Stand gerade nicht ladbar')}),
-  getJson('/api/chat-rooms').then(d=>{
+  getJson('/api/chat-rooms?limit=200').then(d=>{
    if(!Array.isArray(d.rooms))throw new Error('Chat-Antwort unvollständig');
-   meta('chatMeta',d.rooms.length?(d.rooms.length===1?'1 Raum offen':d.rooms.length+' Räume offen'):'Noch keine Räume – erstelle den ersten');ok++;
+   meta('chatMeta',d.rooms.length?(d.rooms.length===1?'1 Raum offen':(d.rooms.length>=200?'Mindestens ':'')+d.rooms.length+' Räume offen'):'Noch keine Räume – erstelle den ersten');ok++;
   }).catch(()=>{fail++;meta('chatMeta','Chat-Stand gerade nicht ladbar')})];
  await Promise.all(jobs);
  $('homeStatus').textContent=!fail
