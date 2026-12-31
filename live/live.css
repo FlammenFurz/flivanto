@@ -1383,3 +1383,13 @@ body.in-room .panel{overscroll-behavior:contain}
 .screen-crack85 path{fill:none;stroke:#fff;stroke-width:.55;filter:drop-shadow(0 0 2px #000)}
 @keyframes crackFade85{0%{opacity:0}18%{opacity:1}70%{opacity:.95}100%{opacity:0}}
 @media (prefers-reduced-motion:reduce){.screen-crack85{display:none}.pawn.person85.grabbing85{animation:none!important}}
+
+/* Snapshot 86 (4023): Filter nur Symbole in beiden Pickern (Lobby +
+   Werkzeug-Menue) - auch Textknoten/kuenftige Namens-Elemente von
+   face-filters.js duerfen nie als Text ueber/neben dem Symbol stehen.
+   Name bleibt nur in aria-label fuer Screenreader. */
+.lobby-face-filters .ff-btn,.face-filter-menu .ff-btn{font-size:0}
+.lobby-face-filters .ff-name,.face-filter-menu .ff-name,
+.lobby-face-filters .ff-status,.face-filter-menu .ff-status,
+.lobby-face-filters .ff-sliders,.face-filter-menu .ff-sliders,
+.lobby-face-filters .ff-manual,.face-filter-menu .ff-manual{display:none!important}

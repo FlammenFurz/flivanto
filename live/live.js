@@ -176,8 +176,14 @@
      Shell, nie an sich selbst (direkt geoeffnete Live-Seite), und
      mit 1,5-s-Dedupe, damit Start + enterRoom nicht doppelt senden.
      Die Lobby allein (nur Liste ansehen) stoppt YouTube nicht. */
-  function stopYoutubeInShell(){
+  let ytStopAt = 0;
+  function stopYoutubeInShell(throttled = false){
     if(window.parent === window) return;
+    // Snapshot 86 (4024): Poll meldet periodisch (gedrosselt), falls
+    // YouTube in der Shell waehrend des Lives wieder gestartet wurde
+    // und niemand tippt/bewegt. Explizite Tipps melden immer sofort.
+    if(throttled && Date.now() - ytStopAt < 5000) return;
+    ytStopAt = Date.now();
     // Kein Dedupe-Fenster: Start-Tipp + enterRoom senden doppelt, das
     // Stoppen ist idempotent. Ein Fenster koennte dagegen einen echten
     // zweiten Start/Beitritt verschlucken, wenn YouTube in der Shell
@@ -284,7 +290,7 @@
       /* Oberste Ebene(n) bis zur Ziel-Tiefe schliessen, Raum zuletzt. */
       for(let i = ui.length - 1; i >= Math.max(toDepth,1); i--){
         const level = ui[i];
-        if(level === 'dialog' && state.giftSending){
+        if((level === 'dialog' || level === 'giftform') && state.giftSending){ // 4027 Formular waehrend Buchung wie Dialog halten
           /* Wie Esc/X: waehrend der Buchung nicht schliessen, Ebene
              wieder eintragen, naechster Druck schliesst danach. */
           toast('Geschenk wird gerade gesendet – einen Moment bitte.');
@@ -1138,12 +1144,14 @@
     // Belegt ab Freigabe (role=guest, auch publishing=false). Der
     // Host belegt nie einen Gaesteplatz, auch bei kaputter Doppelzeile.
     const hostId = Number(room?.host_id);
-    const used = uniquePeople((room?.participants || []).filter(p=>p.role==='guest' && Number(p.user_id) !== hostId)).length;
+    // 4021: Erst deduplizieren (hoechste Rolle gewinnt) - eine alte
+    // Gast-Doppelzeile des Hosts darf keinen der 19 Plaetze belegen.
+    const used = uniquePeople(room?.participants || []).filter(p=>p.role==='guest' && Number(p.user_id) !== hostId).length;
     // 2712: Laufende Annehmen-Klicks reservieren ihren Platz sofort,
     // sonst ueberbucht schnelles Antippen mehrerer Anfragen die 19,
     // weil guestSlotsUsed bis zum naechsten Poll den alten Stand sieht.
     const reserving = room === state.room
-      ? [...state.decideApproving].filter(id=>!(room?.participants || []).some(p=>p.role==='guest' && Number(p.user_id) === id)).length : 0;
+      ? [...state.decideApproving].filter(id=>!uniquePeople(room?.participants || []).some(p=>p.role==='guest' && Number(p.user_id) === id)).length : 0;
     return used + reserving;
   }
   function viewers(room = state.room){
@@ -1301,6 +1309,7 @@
     state.prevBoard = null; state.prevBoardType = ''; state.ludoRollLockUntil = 0; clearTimeout(state.ludoRollLockTimer); state.ludoRollLockTimer = null; state.kniffelKept = [false,false,false,false,false]; state.mauWishCard = null; state.prevMau = null; state.dominoPick = null; state.prevDomino = null; state.prevMemory = null; state.prevQuiz = null; state.quizAnswered = null; els.giftMessage.textContent = ''; state.giftArm = {name:'',at:0}; clearTimeout(state.giftArmTimer);
     state.likesShown = 0; state.pollFails = 0; state.hostHeartHint = false;
     state.guestRequestedAt = 0; state.guestStatusSeen = ''; state.guestWaitCancelledFor = null; state.guestWaitTimedOutFor = null;
+    state.guestCheckAt = 0; state.mediaAutoRetryAt = 0; // 4025 alte Cooldowns blockieren neue Sitzung nicht
     state.me = null; // Rolle aus dem alten Raum darf hier nichts ausloesen
     state.removeArm = {id:0,at:0}; clearTimeout(state.removeArmTimer); state.removeArmTimer = null; // Snapshot 85: Alt-Timer loescht keine neue Bestaetigung
     state.arrangeMode = false; state.arrangePick = null; els.stage.classList.remove('arrange-mode');
@@ -1448,9 +1457,12 @@
     // neueren Poll-Stand ueberschreiben (Gast/Spiel/Rolle rueckwaerts)
     // und pollFails doppelt zaehlen. Gleicher Raum teilt denselben
     // laufenden Heartbeat, neuer Raum startet seinen eigenen.
-    if(state.heartbeatPromise && sameRoomId(state.heartbeatRoomId,roomId))
-      return state.heartbeatPromise;
     const gen = state.roomGen, seq = ++roomFetchSeq; // Snapshot 84: s. pollRoom
+    // 4025: Dedupe nur in derselben Sitzung - Rejoin ins selbe Live
+    // darf keinen Alt-Heartbeat teilen (neue Sitzung bliebe stumm).
+    if(state.heartbeatPromise && sameRoomId(state.heartbeatRoomId,roomId)
+       && state.heartbeatGen === gen)
+      return state.heartbeatPromise;
     const run = (async () => {
     try{
       const data = await api('/live/heartbeat',{method:'POST',body:{room_id:roomId,publishing:isPublisher()}});
@@ -1469,9 +1481,9 @@
       }
     }
     })();
-    state.heartbeatPromise = run; state.heartbeatRoomId = roomId;
+    state.heartbeatPromise = run; state.heartbeatRoomId = roomId; state.heartbeatGen = gen;
     try{ await run; }
-    finally{ if(state.heartbeatPromise === run){ state.heartbeatPromise = null; state.heartbeatRoomId = null; } }
+    finally{ if(state.heartbeatPromise === run){ state.heartbeatPromise = null; state.heartbeatRoomId = null; state.heartbeatGen = null; } }
   }
   async function pollRoom(){
     const roomId = state.room?.id;
@@ -1484,6 +1496,7 @@
     // Polls bleiben gueltig (IDs wachsen), nur updateRoom faellt weg.
     // Session-Guard: Rejoin ins selbe Live ist eine neue Sitzung.
     const gen = state.roomGen, seq = ++roomFetchSeq;
+    stopYoutubeInShell(true); // 4024: im Live bleibt YouTube aus, auch bei Netzfehler/ohne Tipp
     try{
       const q = new URLSearchParams({room_id:roomId,after_signal:state.afterSignal,after_message:state.afterMessage});
       const data = await api('/live/room?' + q);
@@ -1570,7 +1583,9 @@
         state.guestRequested = false; state.guestRequestedAt = 0; state.guestWaitTimedOutFor = null;
         toast('Der Host hat deine Gast-Anfrage abgelehnt. Du kannst erneut anfragen.');
       }else if(guestStatus === 'approved' && state.guestRequested){
-        state.guestCheckAt = 0; setTimeout(()=>maybeBecomeGuest(),0);
+        state.guestCheckAt = 0;
+        const apprRoomId = room.id, apprGen = state.roomGen; // 4026
+        setTimeout(()=>{ if(sameSession(apprRoomId,apprGen)) maybeBecomeGuest(); },0);
       }else if(guestStatus === 'approved' && sameRoomId(state.guestWaitTimedOutFor,room.id)
                && !isHost() && state.me?.role === 'viewer'){
         // Freigabe kam erst nach dem Warte-Timeout: Kamera NICHT
@@ -1793,8 +1808,10 @@
           ${isHost() && !p.is_me && p.role === 'guest' ? `<button class="mini" data-remove-guest="${p.user_id}" ${state.decideBusy.has(Number(p.user_id)) ? 'disabled aria-busy="true"' : ''}>${state.removeArm.id === Number(p.user_id) ? 'Wirklich entfernen?' : 'Entfernen'}</button>` : ''}
         </div>
       </div>`).join('')
-      + (()=>{ const total = uniquePeople((state.room?.participants || []).filter(p=>['host','guest'].includes(p.role))).length;
-          return total > MAX_PEOPLE ? `<p class="empty">+${total - MAX_PEOPLE} weitere im Video (Anzeige zeigt die ersten 20).</p>` : ''; })()
+      + (()=>{ const total = uniquePeople(state.room?.participants || []).filter(p=>['host','guest'].includes(p.role) || Number(p.user_id) === Number(state.room?.host_id)).length;
+          // 4021: Fehlt die Host-Zeile, zeigt die Liste Host-Platz + 19
+          // Gaeste - ein 20. Gast ist versteckt, auch wenn total=20 ist.
+          return total > list.length ? `<p class="empty">+${total - list.length} weitere im Video (Anzeige zeigt Host + 19 Gäste).</p>` : ''; })()
       : '<p class="empty">Noch keine Spieler im Live.</p>';
     $$('[data-invite-game]',els.playerList).forEach(b=>b.onclick=()=>gameAction('invite',{user_id:Number(b.dataset.inviteGame)}));
     $$('[data-remove-guest]',els.playerList).forEach(b=>b.onclick=()=>removeGuest(Number(b.dataset.removeGuest),b));
@@ -1870,7 +1887,8 @@
     const own = Number(m.user_id) === Number(state.me?.user_id);
     els.chatList.appendChild(div);
     while(els.chatList.children.length > 120) els.chatList.firstChild.remove();
-    if(nearBottom || own) requestAnimationFrame(()=>{ els.chatList.scrollTop = els.chatList.scrollHeight; });
+    if(nearBottom || own){ const chatRoomId = state.room?.id, chatGen = state.roomGen; // 4029
+      requestAnimationFrame(()=>{ if(sameSession(chatRoomId,chatGen)) els.chatList.scrollTop = els.chatList.scrollHeight; }); }
   }
   function insertEmoji(emoji){
     const input = els.chatInput;
@@ -1948,7 +1966,7 @@
     // Nur Host/Gaeste senden Offers (Server lehnt Zuschauer-Offers ab).
     // Publisher -> Zuschauer immer, Publisher <-> Publisher die kleinere ID.
     if(!state.me || !canSendMedia()) return false; // Snapshot 69: jenseits Host+19 keine Offers
-    const peer = (state.room?.participants || []).find(p=>Number(p.user_id) === Number(peerId));
+    const peer = uniquePeople(state.room?.participants || []).find(p=>Number(p.user_id) === Number(peerId)); // 4021 Doppelzeile: hoechste Rolle
     if(!peer || !(peer.publishing && ['host','guest'].includes(peer.role))) return true;
     return Number(state.me.user_id) < Number(peerId);
   }
@@ -1993,7 +2011,9 @@
     const desired = new Set((canSendMedia()
       // Snapshot 69 (2311): Zuschauer alle (sie empfangen), Host/Gaeste
       // nur bis Host+19 – sonst publizierte ein 20. Gast unsichtbar mit.
-      ? (state.room.participants || []).filter(p=>p.role === 'viewer' || capped.has(Number(p.user_id)))
+      // 4021: uniquePeople zuerst - sonst bekam ein 20. Gast mit alter
+      // Viewer-Doppelzeile doch einen Peer (unsichtbar ueber Host+19).
+      ? uniquePeople(state.room.participants || []).filter(p=>p.role === 'viewer' || capped.has(Number(p.user_id)))
       : publishers()).filter(p=>!p.is_me && validId(p)).map(p=>Number(p.user_id)));
     const participantIds = new Set((state.room.participants || []).filter(validId).map(p=>Number(p.user_id)));
     for(const [id,peer] of [...state.peers]){
@@ -2041,7 +2061,7 @@
     // haengt ein unsichtbarer Peer im Raum und frisst Verbindung.
     const parts = state.room?.participants;
     if(Array.isArray(parts)){
-      const sender = parts.find(x=>Number(x.user_id) === senderId);
+      const sender = uniquePeople(parts).find(x=>Number(x.user_id) === senderId); // 4021 s. syncPeers
       if(!sender) return;
       if(signal.kind === 'offer'
          && !(sender.publishing && ['host','guest'].includes(sender.role)
@@ -2116,7 +2136,7 @@
       try{
         data = await api('/live/heartbeat',{method:'POST',body:{room_id:roomId,publishing:true}});
       }catch(e){
-        if(e.code === 'guest_slots_full'){ toast('Alle 19 Gästeplätze sind belegt.'); return; }
+        if(e.code === 'guest_slots_full'){ if(sameSession(roomId,guestGen)) toast('Alle 19 Gästeplätze sind belegt.'); return; } // 4026 kein Alt-Toast in neuer Sitzung
         if(e.status !== 403 && e.code !== 'guest_not_approved') throw e;
         await api('/live/guest/request',{method:'POST',body:{room_id:roomId}});
         if(!sameSession(roomId,guestGen)) return; // Snapshot 85
@@ -2340,7 +2360,9 @@
   function renderGifts(force = false){
     /* 71 Karten nicht bei jedem Oeffnen neu bauen (Flackern/Scroll-
        Sprung): nur bei Raum-/Host-Wechsel oder erzwungen. */
-    const sig = (state.room?.id || '') + '|' + isHost();
+    // 4022/4025: Sitzung in die Signatur - Rejoin ins selbe Live baut
+    // die 71 Karten frisch (keine deaktivierten Karten aus dem Verlassen).
+    const sig = (state.room?.id || '') + '|' + state.roomGen + '|' + isHost();
     if(!force && sig === state.giftSig && els.giftGrid.children.length){ renderGiftLabels(); return; }
     state.giftSig = sig;
     renderGiftStrip();
@@ -5384,7 +5406,9 @@
     // Geschenke-Sheet (Schnellleiste + "Alle Geschenke" -> Dialog):
     // vorher war das Panel nie oeffnbar, seine Knoepfe waren tot.
     if(feature === 'gifts'){ renderGifts(); openSheet('#giftPanel'); return; }
-    if(feature === 'chat'){ $$('.panel.sheet-open').forEach(el=>el.classList.remove('sheet-open')); syncBackStack(); setTimeout(()=>els.chatInput.focus({preventScroll:true}),60); return; }
+    if(feature === 'chat'){ $$('.panel.sheet-open').forEach(el=>el.classList.remove('sheet-open')); syncBackStack();
+      const chatRoomId = state.room.id, chatGen = state.roomGen; // 4029 Fokus nicht in neue Sitzung/Lobby
+      setTimeout(()=>{ if(sameSession(chatRoomId,chatGen)) els.chatInput.focus({preventScroll:true}); },60); return; }
     if(feature === 'battle'){ const opened = openSheet('#battlePanel'); if(opened) renderBattle(); return; } // Snapshot 83: Liste beim Oeffnen frisch laden
     if(feature === 'interactive'){ renderInteractive(); }
     const target = {games:'#gamePanel',battle:'#battlePanel',guests:'#guestsPanel',ranking:'#rankingPanel',interactive:'#interactivePanel'}[feature];
