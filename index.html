@@ -2,7 +2,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Flivanto – Spiele. Live. Videochat.</title>
 <link rel="manifest" href="/manifest.webmanifest">
-<meta name="description" content="Flivanto – 7 Spiele: Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino und Memory, dazu Live, YouTube, Chat und Profil in einer App.">
+<meta name="description" content="Flivanto – 8 Spiele: Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz, dazu Live, YouTube, Chat und Profil in einer App.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%2307031a'/%3E%3Ctext x='50%25' y='68%25' font-size='320' text-anchor='middle'%3E%F0%9F%94%A5%3C/text%3E%3C/svg%3E">
 <meta name="theme-color" content="#0b0620">
 <style>
@@ -318,13 +318,16 @@ nav .ico img{width:24px;height:24px;border:0;border-radius:50%;
    Snapshot 61 (1501-1510, KI1): ehrlich die 7 Spiele (neu
    Memory), Menü/Meta/Gate nennen nur diese sieben; Start nur
    Ladebalken wenn eingeloggt, dann Willkommen; News-Eintrag
-   -57 macht der Koordinator (Entwurf im KI1-Bericht). */
+   -57 macht der Koordinator (Entwurf im KI1-Bericht).
+   Snapshot 62 (1601-1610, KI1): ehrlich die 8 Spiele (neu
+   Quiz), Menü/Meta/Gate nennen nur diese acht; News-Eintrag
+   -58 vorbereitet (Koordinator prueft vor Veroeffentlichung). */
 #authAnim{background:radial-gradient(60% 50% at 20% 0,#ff2e88aa,transparent),radial-gradient(60% 50% at 90% 100%,#2255ffaa,transparent),#07031a}
 #drawer .grid button small{display:block;opacity:.75;font-size:13px;margin-top:2px}
 </style></head><body>
 <section id="gate" inert>
  <div class="logo">🔥 Fli<b>vanto</b></div>
- <div class="sub">7 Spiele. Live. Videochat.</div>
+ <div class="sub">8 Spiele. Live. Videochat.</div>
  <div class="card">
   <div class="two">
    <button type="button" class="ghost" id="bReg" aria-expanded="false" aria-controls="fReg">Registrierung</button>
@@ -388,7 +391,7 @@ nav .ico img{width:24px;height:24px;border:0;border-radius:50%;
 <button type="button" data-go="feed/index.html">🏠 Home</button><button type="button" data-go="live/index.html#live">🔴 Live</button>
 <button type="button" data-go="create/index.html#youtube">▶️ YouTube</button><button type="button" data-go="chat/index.html">💬 Chaträume</button></div>
 <h3>Mehr</h3><div class="grid">
-<button type="button" data-go="games/index.html" aria-label="Spiele-Raum öffnen: Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino und Memory, 7 Spiele">🎮 Spiele-Raum<small>7 Spiele</small></button><button type="button" data-go="live/index.html#videochat">🎥 Videochat</button>
+<button type="button" data-go="games/index.html" aria-label="Spiele-Raum öffnen: Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz, 8 Spiele">🎮 Spiele-Raum<small>8 Spiele</small></button><button type="button" data-go="live/index.html#videochat">🎥 Videochat</button>
 <button type="button" class="wide" data-go="create/index.html#camera">📷 Kamera &amp; Filter</button></div>
 <h3>Leute</h3><div class="grid">
 <button type="button" data-go="profile/index.html?view=profile">👤 Profil</button><button type="button" data-go="profile/index.html?view=friends">👥 Freunde</button>
@@ -401,7 +404,7 @@ nav .ico img{width:24px;height:24px;border:0;border-radius:50%;
 <div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" aria-hidden="true"><div class="card"><h2 id="sheetTitle"></h2><div id="sheetBody"></div>
 <div class="actions"><button type="button" class="primary" id="sheetClose">Schließen</button></div></div></div>
 <script>
-const VERSION='2026.12.31-57';
+const VERSION='2026.12.31-58';
 const $=s=>document.querySelector(s);
 async function api(path,body){
  // Snapshot 47 (151): nie endlos haengen (Formular bliebe fuer immer
@@ -1097,6 +1100,10 @@ async function checkUpdate(){
 // Snapshot 41: News-Feed mit echten Updates, neueste zuerst.
 // Snapshot 45: Aufgaben 51-100, fuenf KIs.
 const NEWS=[
+ {date:'31.12.2026',version:'2026.12.31-58',title:'Aufgaben 1601–1700, Quiz komplett neu',
+  removed:['Alle „7 Spiele“-Angaben – jetzt ehrlich 8 Spiele','Die richtige Quiz-Antwort erscheint vor dem Auflösen nirgends: nicht im Code der Seite, nicht für Zuschauer'],
+  added:['Quiz komplett neu echt gebaut: Fragen mit Antwortmöglichkeiten, Punkte für richtige Antworten, Auflösung erst nach der Antwort-Runde','Quiz im Spiele-Raum ohne Stream und im Live, mit Bot Tim und Bot Lisa in Standard-Stärke wie ein normaler Spieler, Spieler kann den Bot-Platz mit seinen Punkten übernehmen, Spiel-Chat bleibt','Genau 8 Spiele: Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz – keine anderen Spiele'],
+  fixed:['Home, Menü, Live und Spiele-Raum zeigen ehrlich 8 Spiele, Quiz-Symbol überall gleich','YouTube bleibt in Flivanto, kein Doppelton, Live beendet es','Chat/Dating: Block wirkt sofort überall, Match-Chat nur bei echtem Match, Koordinaten nie gezeigt','Profil/Wallet: Admin nur mit Rang, Guthaben wird nie gesenkt','Backend: Quiz in Räumen und Live erlaubt, genau 8 Spiele, nur Ich bin kein Roboter','Moderation: Verwarnung und Strike wie bisher, CSAM sofort permanent, Haupt-Admin wird nie gesperrt']},
  {date:'31.12.2026',version:'2026.12.31-57',title:'Aufgaben 1501–1600, Memory komplett neu',
   removed:['Alle „6 Spiele“-Angaben – jetzt ehrlich 7 Spiele','Verdeckte Memory-Motive erscheinen nirgends: nicht im Code der Seite, nicht für Zuschauer'],
   added:['Memory komplett neu echt gebaut: 24 verdeckte Karten, 12 Paare, Karten drehen sich animiert um, Paar bleibt offen und gibt Punkte plus nochmal dran, kein Paar dreht sichtbar zurück und der nächste ist dran','Memory im Spiele-Raum ohne Stream und im Live, mit Bot Tim und Bot Lisa in Standard-Stärke wie ein normaler Spieler mit Gedächtnis, Spieler kann den Bot-Platz mit seinen Paaren übernehmen, Spiel-Chat bleibt','Genau 7 Spiele: Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino und Memory – keine anderen Spiele'],
