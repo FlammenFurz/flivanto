@@ -413,3 +413,38 @@ img,video,canvas{max-width:100%}
  .flv-chat-card .flv-btn.sm{padding:8px 9px}
  .flv-msg{max-width:88%}
 }
+
+/* Snapshot 27 (KI4): Handy 320-430px – Tabs, Chat-Kopf, Dating-Zeilen.
+   Tab-Beschriftung ist "Post" (title=Posteingang, Badge bleibt), weil
+   "Posteingang" + Badge in 4 Spalten bei 320-390px abgeschnitten war. */
+.flv-tabs button{min-height:44px}
+.flv-chat-card .flv-btn.sm{min-width:40px;min-height:40px}
+.flv-send button{min-height:50px}
+.flv-flivo-send button{min-height:50px}
+@media(max-width:430px){
+ .flv-tabs{gap:4px}
+ .flv-tabs button{font-size:12px;padding-inline:2px}
+ .flv-badge{padding:0 5px;font-size:11px}
+ .flv-chat-card .flv-person{gap:5px}
+ .flv-chat-card .flv-ava.sm{width:36px;height:36px;font-size:15px}
+ .flv-chat-card .flv-btn.sm{min-width:36px;padding:8px 6px}
+ .flv-person .flv-btn.sm{padding-inline:10px}
+ .flv-send{padding:6px}
+ .flv-send button{padding:0 14px}
+ .flv-flivo-send button{padding:0 14px}
+ .flv-flivo-entry{gap:9px;padding:12px}
+ .flv-flivo-ava{width:46px;height:46px}
+ .flv-flivo-ava svg{width:37px;height:37px}
+ .flv-flivo-open{font-size:13px}
+ .flv-row{gap:8px}
+ .flv-swipe{gap:12px}
+ .flv-swipe button{width:54px;height:54px;font-size:22px}
+}
+@media(max-width:360px){
+ .flv{padding-inline:8px}
+ .flv-card{padding:14px 11px}
+ .flv-tabs button{font-size:11.5px}
+ .flv-stats b{font-size:17px}
+ .flv-btn{font-size:14px;padding-inline:9px}
+ .flv-msg{max-width:90%}
+}
