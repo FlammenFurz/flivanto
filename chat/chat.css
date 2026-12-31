@@ -322,3 +322,14 @@ textarea.flvc-input{resize:vertical;line-height:1.45}
 /* Snapshot 48: lange Namen/Texte sprengen kein Layout, Fokus sichtbar */
 .flvc-activity .txt,.flvc-member-who span,.flvc-room-meta,.flvc-dating-meta{overflow-wrap:anywhere}
 .flvc button:focus-visible,.flvc select:focus-visible,.flvc input:focus-visible,.flvc textarea:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+
+/* Snapshot 49: schmale Geraete + groessere Touch-Ziele */
+.flvc-dating-head>div{min-width:0;flex:1}
+.flvc-msg-menu{width:40px;height:40px}
+.flvc-inbox-main{min-width:0}
+@media (max-width:420px){
+ .flvc-member{flex-wrap:wrap}
+ .flvc-member-who{flex:1 1 140px}
+ .flvc-room{flex-wrap:wrap}
+ .flvc-room-actions{flex-direction:row;flex-wrap:wrap;margin-left:64px}
+}
