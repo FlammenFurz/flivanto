@@ -4,7 +4,7 @@
    Datenschutz: Erkennung und Zeichnen laufen nur auf diesem Gerät.
    Es werden keine Gesichtsdaten hochgeladen oder gespeichert; gespeichert
    wird lokal nur die Filter-Wahl und die Regler-Position.
-   Gesichtserkennung (Snapshot 25, Tracking):
+   Gesichtserkennung (Snapshot 26: 18 eigene Filter, ruhigeres Tracking):
    1. window.FaceDetector (Shape Detection API), wenn das Gerät sie
       anbietet – inkl. Landmarks: Neigung/Drehung aus der Augenlinie,
       Mitte/Größe aus Augen/Nase/Mund verfeinert.
@@ -48,9 +48,40 @@
       ' C ' + (cx - s * .46) + ' ' + (cy - s * .2) + ' ' + (cx - s * .22) + ' ' + (cy - s * .34) + ' ' + (cx - s * .18) + ' ' + (cy - s * .66) +
       ' C ' + (cx - s * .06) + ' ' + (cy - s * .46) + ' ' + (cx + s * .04) + ' ' + (cy - s * .42) + ' ' + cx + ' ' + (cy - s) + ' Z';
   }
+  function star(cx, cy, r, rot) {
+    var pts = [], a0 = (rot || -90) * Math.PI / 180;
+    for (var i = 0; i < 10; i++) {
+      var rr = i % 2 ? r * .46 : r, a = a0 + i * Math.PI / 5;
+      pts.push((i ? 'L' : 'M') + (cx + rr * Math.cos(a)).toFixed(1) + ' ' + (cy + rr * Math.sin(a)).toFixed(1));
+    }
+    return pts.join(' ') + ' Z';
+  }
+  function snowflake(cx, cy, r) {
+    var d = '', k, a, ex, ey;
+    for (k = 0; k < 6; k++) {
+      a = k * Math.PI / 3; ex = cx + r * Math.cos(a); ey = cy + r * Math.sin(a);
+      d += 'M' + cx + ' ' + cy + ' L' + ex.toFixed(1) + ' ' + ey.toFixed(1) + ' ';
+      d += 'M' + (cx + r * .58 * Math.cos(a)).toFixed(1) + ' ' + (cy + r * .58 * Math.sin(a)).toFixed(1) +
+        ' L' + (cx + r * .82 * Math.cos(a - .5)).toFixed(1) + ' ' + (cy + r * .82 * Math.sin(a - .5)).toFixed(1) + ' ';
+      d += 'M' + (cx + r * .58 * Math.cos(a)).toFixed(1) + ' ' + (cy + r * .58 * Math.sin(a)).toFixed(1) +
+        ' L' + (cx + r * .82 * Math.cos(a + .5)).toFixed(1) + ' ' + (cy + r * .82 * Math.sin(a + .5)).toFixed(1) + ' ';
+    }
+    return d;
+  }
   function P(d, fill, stroke, sw, op) { return { d: d, fill: fill || 'none', stroke: stroke || 'none', sw: sw || 0, op: op == null ? 1 : op }; }
   function C(cx, cy, r, fill, op) { return { circle: [cx, cy, r], fill: fill, stroke: 'none', sw: 0, op: op == null ? 1 : op }; }
   function E(cx, cy, rx, ry, fill, op, rot) { return { ellipse: [cx, cy, rx, ry, rot || 0], fill: fill, stroke: 'none', sw: 0, op: op == null ? 1 : op }; }
+
+  function flowerShapes(cx, cy, r, petal, center) {
+    var out = [], i, a;
+    for (i = 0; i < 5; i++) {
+      a = -Math.PI / 2 + i * 2 * Math.PI / 5;
+      out.push(E(cx + r * .52 * Math.cos(a), cy + r * .52 * Math.sin(a), r * .42, r * .58, petal, .95, a * 180 / Math.PI + 90));
+    }
+    out.push(C(cx, cy, r * .34, center));
+    out.push(C(cx - r * .1, cy - r * .1, r * .12, '#ffffff', .8));
+    return out;
+  }
 
   /* box: Lage relativ zum Gesichts-Rechteck.
      dx/w in Gesichts-Breiten, dy/h in Gesichts-Höhen. */
@@ -192,11 +223,153 @@
         C(9, 58, 2.4, '#ffd54f', .9), C(91, 60, 2.6, '#67e8f9', .9),
         C(20, 88, 2.2, '#ffffff', .85), C(80, 90, 2.2, '#ffd54f', .85),
         C(42, 96, 2, '#67e8f9', .8), C(58, 97, 2, '#ff8fb3', .8)
+      ] },
+    { id: 'engel', name: 'Engelsring', icon: '😇',
+      box: { dx: -.10, dy: -.54, w: 1.20, h: .50 }, anim: 'bob',
+      anchor: { point: 'forehead', ax: .5, ay: .04, pivot: [50, 96], offsetX: 0, offsetY: 0,
+        scale: { w: 1.20, h: .50 }, rotateWithHead: true, rotateFactor: .85 },
+      shapes: [
+        E(16, 84, 15, 7, '#ffffff', .92, -28), E(84, 84, 15, 7, '#ffffff', .92, 28),
+        E(11, 74, 12, 6, '#e0f2fe', .9, -38), E(89, 74, 12, 6, '#e0f2fe', .9, 38),
+        P('M14 42 A36 14 0 1 0 86 42 A36 14 0 1 0 14 42', 'none', '#f59e0b', 7, .55),
+        P('M14 42 A36 14 0 1 0 86 42 A36 14 0 1 0 14 42', 'none', '#fde68a', 4),
+        P('M24 33 A30 10 0 0 1 62 29', 'none', '#fffbeb', 2.5, .95),
+        P(sparkle(8, 24, 6), '#fde68a'), P(sparkle(92, 22, 6), '#fde68a'),
+        P(sparkle(50, 8, 5), '#ffffff', 'none', 0, .95)
+      ] },
+    { id: 'hasenohren', name: 'Hasenohren', icon: '🐰',
+      box: { dx: -.08, dy: -.78, w: 1.16, h: .86 },
+      anchor: { point: 'forehead', ax: .5, ay: .05, pivot: [50, 98], offsetX: 0, offsetY: 0,
+        scale: { w: 1.16, h: .86 }, rotateWithHead: true, rotateFactor: 1 },
+      shapes: [
+        P('M28 98 C12 70 10 28 22 4 C36 22 40 62 40 96 Z', '#f8fafc', '#cbd5e1', 2.5),
+        P('M72 98 C88 70 90 28 78 4 C64 22 60 62 60 96 Z', '#f8fafc', '#cbd5e1', 2.5),
+        P('M29 88 C20 64 20 34 26 16 C33 34 35 62 35 86 Z', '#f9a8d4'),
+        P('M71 88 C80 64 80 34 74 16 C67 34 65 62 65 86 Z', '#f9a8d4'),
+        P('M30 76 C25 58 25 40 28 28', 'none', '#f472b6', 2, .7),
+        P('M70 76 C75 58 75 40 72 28', 'none', '#f472b6', 2, .7),
+        P('M16 97 Q50 72 84 97', 'none', '#ec4899', 6),
+        P(heart(50, 88, 11), '#ec4899'), E(46, 84, 2.6, 1.6, '#ffffff', .7, -25)
+      ] },
+    { id: 'partyhut', name: 'Partyhut', icon: '🥳',
+      box: { dx: .04, dy: -.82, w: .92, h: .90 },
+      anchor: { point: 'forehead', ax: .5, ay: .05, pivot: [50, 98], offsetX: 0, offsetY: 0,
+        scale: { w: .92, h: .90 }, rotateWithHead: true, rotateFactor: 1 },
+      shapes: [
+        P('M50 8 L86 96 L14 96 Z', '#7c3aed', '#4c1d95', 2.5),
+        P('M50 8 L86 96 L50 96 Z', '#6d28d9', 'none', 0, .55),
+        P('M37 48 L63 48 L69 64 L31 64 Z', '#ff2e88'),
+        P('M27 74 L73 74 L79 88 L21 88 Z', '#ffd54f'),
+        P(star(50, 36, 9), '#ffd54f', '#f59e0b', 1.5),
+        C(38, 80, 3, '#67e8f9'), C(62, 80, 3, '#ffffff'), C(50, 56, 3, '#ffffff', .9),
+        P('M12 96 H88 V100 H12 Z', '#ff2e88'),
+        C(50, 8, 9, '#ffd54f'), C(46, 5, 3, '#fff7cc'),
+        P(sparkle(10, 30, 6), '#67e8f9'), P(sparkle(90, 26, 6), '#ff8fb3'),
+        C(14, 58, 3, '#ffd54f'), C(88, 62, 3, '#67e8f9')
+      ] },
+    { id: 'blumenkranz', name: 'Blumenkranz', icon: '🌸',
+      box: { dx: -.14, dy: -.34, w: 1.28, h: .52 },
+      anchor: { point: 'forehead', ax: .5, ay: .08, pivot: [50, 92], offsetX: 0, offsetY: 0,
+        scale: { w: 1.28, h: .52 }, rotateWithHead: true, rotateFactor: 1 },
+      shapes: [
+        P('M6 84 Q50 18 94 84', 'none', '#2e7d32', 5, .9),
+        E(20, 58, 9, 4, '#43a047', .95, -35), E(80, 58, 9, 4, '#43a047', .95, 35),
+        E(34, 38, 9, 4, '#66bb6a', .95, -18), E(66, 38, 9, 4, '#66bb6a', .95, 18)
+      ].concat(
+        flowerShapes(10, 78, 13, '#ff8fb3', '#ffd54f'),
+        flowerShapes(28, 50, 14, '#ffffff', '#ffb300'),
+        flowerShapes(50, 36, 15, '#ff5ca8', '#fff59d'),
+        flowerShapes(72, 50, 14, '#c4b5fd', '#ffd54f'),
+        flowerShapes(90, 78, 13, '#ff8fb3', '#ffd54f')) },
+    { id: 'herzbrille', name: 'Herzbrille', icon: '😍',
+      box: { dx: -.12, dy: .16, w: 1.24, h: .44 },
+      anchor: { point: 'eyes', ax: .5, ay: .36, pivot: [50, 44], offsetX: 0, offsetY: 0,
+        scale: { w: 1.24, h: .44 }, rotateWithHead: true, rotateFactor: 1 },
+      shapes: [
+        P('M8 34 L0 24 M92 34 L100 24', 'none', '#ad1457', 5),
+        P(heart(26, 52, 42), '#e91e63', '#880e4f', 3),
+        P(heart(74, 52, 42), '#e91e63', '#880e4f', 3),
+        P(heart(26, 54, 32), '#ff5ca8', 'none', 0, .75),
+        P(heart(74, 54, 32), '#ff5ca8', 'none', 0, .75),
+        E(15, 38, 7, 3.5, '#ffffff', .7, -28), E(63, 38, 7, 3.5, '#ffffff', .7, -28),
+        P('M45 40 Q50 34 55 40', 'none', '#880e4f', 6),
+        P(sparkle(6, 14, 5), '#ffd54f'), P(sparkle(94, 14, 5), '#ffd54f')
+      ] },
+    { id: 'pirat', name: 'Piratenklappe', icon: '🏴‍☠️',
+      box: { dx: -.13, dy: .02, w: 1.26, h: .72 },
+      anchor: { point: 'eyes', ax: .5, ay: .36, pivot: [50, 48], offsetX: 0, offsetY: 0,
+        scale: { w: 1.26, h: .72 }, rotateWithHead: true, rotateFactor: 1 },
+      shapes: [
+        P('M2 6 L98 62', 'none', '#111827', 7),
+        P('M2 6 L98 62', 'none', '#374151', 2.5, .8),
+        E(72, 58, 21, 24, '#000000', .18),
+        P('M50 42 Q72 30 94 42 Q96 74 72 82 Q48 74 50 42 Z', '#111827', '#000000', 3),
+        P('M56 48 Q72 40 88 48 Q88 68 72 74 Q56 68 56 48 Z', '#1f2937', 'none', 0, .9),
+        P(star(72, 58, 11), '#f8fafc'),
+        C(72, 58, 3, '#111827'),
+        P(sparkle(14, 84, 5), '#ffd54f', 'none', 0, .9)
+      ] },
+    { id: 'schnurrbart', name: 'Schnurrbart', icon: '🥸',
+      box: { dx: .16, dy: .56, w: .68, h: .30 },
+      anchor: { point: 'nose', ax: .5, ay: .66, pivot: [50, 30], offsetX: 0, offsetY: 0,
+        scale: { w: .68, h: .30 }, rotateWithHead: true, rotateFactor: 1 },
+      shapes: [
+        P('M50 26 C38 8 12 6 3 28 C14 30 16 44 6 56 C24 62 42 52 50 38 C58 52 76 62 94 56 C84 44 86 30 97 28 C88 6 62 8 50 26 Z', '#263238', '#10181d', 2.5),
+        P('M44 34 C34 20 18 18 12 30 M56 34 C66 20 82 18 88 30', 'none', '#546e7a', 3, .8),
+        P('M40 44 C30 52 20 54 14 50 M60 44 C70 52 80 54 86 50', 'none', '#78909c', 2.5, .65),
+        E(50, 24, 7, 4, '#37474f', .9),
+        P(sparkle(8, 82, 6), '#ffd54f', 'none', 0, .9), P(sparkle(92, 82, 6), '#ffd54f', 'none', 0, .9)
+      ] },
+    { id: 'schmetterling', name: 'Schmetterling', icon: '🦋',
+      box: { dx: .20, dy: .32, w: .60, h: .46 }, anim: 'bob',
+      anchor: { point: 'nose', ax: .5, ay: .56, pivot: [50, 55], offsetX: 0, offsetY: 0,
+        scale: { w: .60, h: .46 }, rotateWithHead: true, rotateFactor: .9 },
+      shapes: [
+        P('M48 34 Q34 12 20 10 M52 34 Q66 12 80 10', 'none', '#4c1d95', 3),
+        C(19, 10, 4, '#ff5ca8'), C(81, 10, 4, '#ff5ca8'),
+        E(27, 42, 22, 15, '#7c3aed', .95, -28), E(73, 42, 22, 15, '#7c3aed', .95, 28),
+        E(30, 68, 17, 12, '#ff5ca8', .95, 30), E(70, 68, 17, 12, '#ff5ca8', .95, -30),
+        E(24, 38, 10, 6, '#c4b5fd', .85, -28), E(76, 38, 10, 6, '#c4b5fd', .85, 28),
+        C(24, 66, 4.5, '#ffd54f'), C(76, 66, 4.5, '#ffd54f'),
+        C(16, 48, 3, '#67e8f9'), C(84, 48, 3, '#67e8f9'),
+        E(50, 56, 6, 24, '#312e81'), C(50, 32, 7, '#312e81'),
+        C(47, 30, 1.8, '#ffffff'), C(53, 30, 1.8, '#ffffff')
+      ] },
+    { id: 'alien', name: 'Alien-Antennen', icon: '👽',
+      box: { dx: -.12, dy: -.62, w: 1.24, h: .74 },
+      anchor: { point: 'forehead', ax: .5, ay: .06, pivot: [50, 96], offsetX: 0, offsetY: 0,
+        scale: { w: 1.24, h: .74 }, rotateWithHead: true, rotateFactor: 1 },
+      shapes: [
+        P('M34 96 Q22 58 16 30 M66 96 Q78 58 84 30', 'none', '#2e7d32', 6),
+        P('M34 96 Q22 58 16 30 M66 96 Q78 58 84 30', 'none', '#81c784', 2.5),
+        C(15, 24, 13, '#69f0ae', .35), C(85, 24, 13, '#69f0ae', .35),
+        C(15, 24, 9, '#00c853', 1), C(85, 24, 9, '#00c853', 1),
+        C(12, 20, 3, '#e8fff2'), C(82, 20, 3, '#e8fff2'),
+        P('M14 97 Q50 74 86 97', 'none', '#2e7d32', 6),
+        P(star(50, 86, 8), '#b9f6ca', '#2e7d32', 1.5),
+        P(sparkle(38, 18, 5), '#b9f6ca'), P(sparkle(62, 14, 4.5), '#ffffff', 'none', 0, .9)
+      ] },
+    { id: 'schnee', name: 'Wintermütze', icon: '❄️',
+      box: { dx: -.16, dy: -.46, w: 1.32, h: .62 }, anim: 'twinkle',
+      anchor: { point: 'forehead', ax: .5, ay: .06, pivot: [50, 94], offsetX: 0, offsetY: 0,
+        scale: { w: 1.32, h: .62 }, rotateWithHead: true, rotateFactor: 1 },
+      shapes: [
+        P(snowflake(8, 18, 7), 'none', '#e0f2fe', 2.5, .95),
+        P(snowflake(92, 16, 7), 'none', '#e0f2fe', 2.5, .95),
+        P(snowflake(18, 44, 5), 'none', '#ffffff', 2, .85),
+        P(snowflake(83, 42, 5), 'none', '#ffffff', 2, .85),
+        P('M16 88 C16 44 34 24 50 24 C66 24 84 44 84 88 Z', '#0288d1', '#01579b', 2.5),
+        P('M50 24 C66 24 84 44 84 88 L50 88 Z', '#0277bd', 'none', 0, .55),
+        P('M28 78 C30 56 38 40 48 34 M72 78 C70 56 62 40 52 34', 'none', '#81d4fa', 3, .7),
+        P(star(50, 58, 10), '#e1f5fe'),
+        P('M10 82 H90 V96 H10 Z', '#f8fafc', '#cbd5e1', 2),
+        P('M18 89 H82', 'none', '#bae6fd', 3, .9),
+        C(50, 20, 11, '#ffffff', 1), C(45, 15, 3.5, '#e0f2fe')
       ] }
   ];
   function byId(id) { for (var i = 0; i < FILTERS.length; i++) if (FILTERS[i].id === id) return FILTERS[i]; return FILTERS[0]; }
 
-  function svgFor(id) {
+  function svgFor(id, preview) {
     var f = byId(id);
     var inner = f.shapes.map(function (s) {
       var common = ' fill="' + s.fill + '" stroke="' + s.stroke + '" stroke-width="' + s.sw +
@@ -206,7 +379,11 @@
         '" transform="rotate(' + s.ellipse[4] + ' ' + s.ellipse[0] + ' ' + s.ellipse[1] + ')"' + common + '/>';
       return '<path d="' + s.d + '"' + common + '/>';
     }).join('');
-    return '<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" focusable="false">' + inner + '</svg>';
+    if (preview && !inner)
+      inner = '<circle cx="50" cy="50" r="34" fill="none" stroke="#fda4af" stroke-width="7"/>' +
+        '<path d="M27 73 L73 27" stroke="#fda4af" stroke-width="7" stroke-linecap="round"/>';
+    return '<svg viewBox="0 0 100 100" preserveAspectRatio="' + (preview ? 'xMidYMid meet' : 'none') +
+      '" aria-hidden="true" focusable="false">' + inner + '</svg>';
   }
 
   /* Gesichts-Rechteck (normiert, rohe Video-Koordinaten) aus Reglern. */
@@ -256,27 +433,47 @@
     if (!cur) return cloneBox(next);
     var c = boxCenter(cur), n = boxCenter(next);
     var dx = n.x - c.x, dy = n.y - c.y;
-    var err = Math.sqrt(dx * dx + dy * dy) + Math.abs(Math.log(next.w / cur.w));
-    var skin = next.source === 'skin' ? 1.35 : 1;
-    var tau = tauMs || clamp(170 - err * 420, 55, 170) * skin;
+    var logW = Math.log(next.w / cur.w), logH = Math.log(next.h / cur.h);
+    var err = Math.sqrt(dx * dx + dy * dy) + Math.abs(logW);
+    /* Unsichere Messung (Hautfläche / niedrige Confidence) = ruhiger.
+       Snapshot 26: insgesamt längere Zeitkonstanten als 25 (210 statt
+       170 ms in Ruhe), große echte Bewegung folgt weiter schnell. */
+    var calm = next.source === 'skin' ? 1.6 : 1;
+    if (next.confidence != null && next.confidence < .6) calm *= 1.25;
+    var tau = tauMs || clamp(215 - err * 380, 72, 215) * calm;
     var a = smoothAlpha(clamp(dtMs, 0, 500), tau);
-    var ap = (Math.abs(dx) < .0018 && Math.abs(dy) < .0018) ? 0 : a;
-    var nw = cur.w * Math.exp(Math.log(next.w / cur.w) * a);
-    var nh = cur.h * Math.exp(Math.log(next.h / cur.h) * a);
+    /* Totzonen pro Kanal: Erkennungsrauschen unter ~1 px Anzeige,
+       ~0,4 % Größe und ~0,3 Grad Neigung bewegt gar nichts. */
+    var ax = Math.abs(dx) < .0022 ? 0 : a;
+    var ay = Math.abs(dy) < .0022 ? 0 : a;
+    /* Größe extra träge (kein Pulsieren), Neigung am trägsten. */
+    var aSize = tauMs ? a : smoothAlpha(clamp(dtMs, 0, 500), tau * 1.45);
+    var nw = Math.abs(logW) < .004 ? cur.w : cur.w * Math.exp(logW * aSize);
+    var nh = Math.abs(logH) < .004 ? cur.h : cur.h * Math.exp(logH * aSize);
     var aErr = Math.abs(angleDelta(cur.angle || 0, next.angle || 0));
-    var tauA = tauMs ? tauMs * 1.15 : clamp(210 - aErr * 320, 70, 210) * (next.source === 'skin' ? 1.4 : 1);
-    var aa = aErr < .003 ? 0 : smoothAlpha(clamp(dtMs, 0, 500), tauA);
-    return { x: c.x + dx * ap - nw / 2, y: c.y + dy * ap - nh / 2, w: nw, h: nh,
+    var tauA = tauMs ? tauMs * 1.3 : clamp(270 - aErr * 400, 95, 270) * (next.source === 'skin' ? 1.7 : 1);
+    var aa = aErr < .005 ? 0 : smoothAlpha(clamp(dtMs, 0, 500), tauA);
+    return { x: c.x + dx * ax - nw / 2, y: c.y + dy * ay - nh / 2, w: nw, h: nh,
       angle: lerpAngle(cur.angle || 0, next.angle || 0, aa),
       detected: next.detected !== false, source: next.source || cur.source || 'box',
       confidence: next.confidence };
   }
-  /* Anzeige-Schritt pro Frame: weich (tau 65 ms), aber der Schritt ist
+  /* Anzeige-Schritt pro Frame: weich (tau 82 ms), aber der Schritt ist
      begrenzt, damit auch die Erst-Erfassung gleitet statt zu springen. */
   function displayStep(disp, target, dtMs) {
     if (!disp) return cloneBox(target);
-    var next = smoothStep(disp, target, dtMs, 65);
-    var step = centerDist(disp, next), cap = 1.1 * Math.max(0, dtMs) / 1000;
+    /* Ruhe-Freeze: Liegt das Ziel praktisch auf der Anzeige, bleibt die
+       Anzeige exakt stehen (kein Kriechen/Zittern um Bruchteile eines
+       Pixels). Erst echte Bewegung über der Schwelle löst sie wieder. */
+    if (centerDist(disp, target) < .0014 &&
+        Math.abs(Math.log(target.w / disp.w)) < .0035 &&
+        Math.abs(angleDelta(disp.angle || 0, target.angle || 0)) < .0045) {
+      var frozen = cloneBox(disp);
+      frozen.detected = target.detected; frozen.source = target.source;
+      return frozen;
+    }
+    var next = smoothStep(disp, target, dtMs, 82);
+    var step = centerDist(disp, next), cap = .95 * Math.max(0, dtMs) / 1000;
     if (step > cap && step > 0) next = blendBox(disp, next, cap / step);
     next.detected = target.detected; next.source = target.source;
     return next;
@@ -313,13 +510,23 @@
     });
     if (eyes.length < 2) return box;
     eyes.sort(function (p, q) { return p.x - q.x; });
-    var e1 = eyes[0], e2 = eyes[eyes.length - 1];
+    /* Mehrere Punkte pro Auge: Median je Hälfte statt der äußersten
+       Punkte (die übertreiben Abstand/Neigung und zittern). */
+    function medianPt(pts) {
+      var xs = pts.map(function (q) { return q.x; }).sort(function (a, b) { return a - b; });
+      var ys = pts.map(function (q) { return q.y; }).sort(function (a, b) { return a - b; });
+      var m = Math.floor(pts.length / 2);
+      return { x: pts.length % 2 ? xs[m] : (xs[m - 1] + xs[m]) / 2,
+               y: pts.length % 2 ? ys[m] : (ys[m - 1] + ys[m]) / 2 };
+    }
+    var half = Math.max(1, Math.floor(eyes.length / 2));
+    var e1 = medianPt(eyes.slice(0, half)), e2 = medianPt(eyes.slice(eyes.length - half));
     var dxPx = e2.x - e1.x, dyPx = e2.y - e1.y;
     var eyeDist = Math.sqrt(dxPx * dxPx + dyPx * dyPx);
     if (!(eyeDist > .18 * b.width && eyeDist < 1.1 * b.width)) return box;
     var angle = clamp(Math.atan2(dyPx, dxPx), -.75, .75);
     var ratio = clamp((eyeDist / .42) / b.width, .75, 1.33);
-    var wPx = b.width * Math.exp(Math.log(ratio) * .35);
+    var wPx = b.width * Math.exp(Math.log(ratio) * .22); /* gedämpft: Größe pulsiert nicht */
     var hPx = b.height * (wPx / b.width);
     var u = { x: Math.cos(angle), y: Math.sin(angle) };   /* Gesichts-rechts */
     var v = { x: -Math.sin(angle), y: Math.cos(angle) };  /* Gesichts-unten */
@@ -337,11 +544,25 @@
     var shiftX = sx / sw - cxPx, shiftY = sy / sw - cyPx;
     var shiftLen = Math.sqrt(shiftX * shiftX + shiftY * shiftY), maxShift = .1 * wPx;
     if (shiftLen > maxShift) { shiftX *= maxShift / shiftLen; shiftY *= maxShift / shiftLen; }
-    cxPx += shiftX * .45; cyPx += shiftY * .45;
+    cxPx += shiftX * .3; cyPx += shiftY * .3; /* gedämpft gegen Landmarken-Rauschen */
     return { x: clamp(cxPx / vw - wPx / vw / 2, -.25, 1),
       y: clamp(cyPx / vh - hPx / vh / 2, -.25, 1),
       w: clamp(wPx / vw, .04, 1.2), h: clamp(hPx / vh, .04, 1.2),
       angle: angle, detected: true, source: 'landmarks' };
+  }
+
+  /* Bei mehreren Gesichtern: das bisher verfolgte (nahe + ähnliche
+     Größe) gewinnt, sonst das größte – kein Springen zwischen Personen. */
+  function pickDetection(faces, vw, vh, prev) {
+    var best = null, bestScore = -Infinity;
+    (faces || []).forEach(function (det) {
+      var box = faceFromDetection(det, vw, vh);
+      if (!box) return;
+      var score = Math.log(box.w * box.h + 1e-9);
+      if (prev) score -= centerDist(prev, box) * 3.2 + Math.abs(Math.log(box.w / prev.w)) * .8;
+      if (score > bestScore) { bestScore = score; best = box; }
+    });
+    return best;
   }
 
   /* Eigene lokale Erkennung ohne FaceDetector: Hautfarbe in YCbCr
@@ -349,7 +570,7 @@
      größte plausible zusammenhängende Fläche. Kinn = Zeile unter der
      breitesten Stelle, ab der die Fläche schmal wird (Hals); Neigung
      aus dem Versatz von Stirn- zu Kinn-Schwerpunkt. Läuft auf einem
-     ~72 px breiten Bild, rein lokal, nichts wird gespeichert. */
+     ~96 px breiten Bild, rein lokal, nichts wird gespeichert. */
   function isSkin(r, g, b) {
     if (r < 60 || g < 30 || b < 15 || r <= g || r <= b || r - g <= 8) return false;
     var mx = Math.max(r, g, b), mn = Math.min(r, g, b);
@@ -458,7 +679,12 @@
           w: clamp(Math.log(cur.w / before.w) / dtSec, -1.5, 1.5),
           h: clamp(Math.log(cur.h / before.h) / dtSec, -1.5, 1.5),
           a: clamp(angleDelta(before.angle || 0, cur.angle || 0) / dtSec, -2.5, 2.5) };
-        ['x', 'y', 'w', 'h', 'a'].forEach(function (k) { vel[k] = vel[k] * .55 + inst[k] * .45; });
+        /* Geschwindigkeit träge schätzen; steht der Kopf, klingt sie
+           schnell ab, damit die Vorhersage nicht nachschiebt. */
+        var still = Math.sqrt(inst.x * inst.x + inst.y * inst.y) < .03;
+        ['x', 'y', 'w', 'h', 'a'].forEach(function (k) {
+          vel[k] = vel[k] * (still ? .35 : .68) + inst[k] * (still ? .12 : .32);
+        });
       }
       lastAt = now; seenAt = now;
       return true;
@@ -470,7 +696,8 @@
         var dt = clamp(now - lastAt, 16, 400);
         var ratio = next.w / cur.w;
         var jump = centerDist(cur, next);
-        if (now - seenAt < 900 && (jump > .34 || ratio > 1.9 || ratio < .52)) {
+        var angleJump = Math.abs(angleDelta(cur.angle || 0, next.angle || 0));
+        if (now - seenAt < 900 && (jump > .34 || ratio > 1.9 || ratio < .52 || angleJump > .6)) {
           if (pending && now - pendingAt < 700 && centerDist(pending, next) < .14) {
             pending = null;
             return accept(next, now, Math.max(dt, 260)); /* bestätigt: zügig hinübergleiten */
@@ -495,10 +722,15 @@
         if (!cur) return cloneBox(fallback);
         var age = now - seenAt;
         if (age > 1800) return cloneBox(fallback || cur);
-        var predMs = age <= 130 ? age * .65 : 130 * .65 * Math.exp(-(age - 130) / 350);
-        var ps = predMs / 1000, c = boxCenter(cur);
+        /* Vorhersage als Integral abklingender Geschwindigkeit:
+           wächst monoton auf einen Deckel zu und läuft nie rückwärts
+           (das alte Abklingen ließ den Filter zwischen Erkennungen
+           vor- und zurückfedern). Deckel ~55 ms Weg. */
+        var ps = .055 * (1 - Math.exp(-Math.max(0, age) / 55));
+        var c = boxCenter(cur);
+        var predDx = clamp(vel.x * ps, -.04, .04), predDy = clamp(vel.y * ps, -.04, .04);
         var w = cur.w * Math.exp(vel.w * ps), h = cur.h * Math.exp(vel.h * ps);
-        var out = { x: c.x + vel.x * ps - w / 2, y: c.y + vel.y * ps - h / 2, w: w, h: h,
+        var out = { x: c.x + predDx - w / 2, y: c.y + predDy - h / 2, w: w, h: h,
           angle: clamp((cur.angle || 0) + vel.a * ps, -.8, .8),
           detected: age < 1500, source: cur.source, confidence: cur.confidence, age: age };
         if (age > 750 && fallback) {
@@ -570,10 +802,19 @@
     '.ff-overlay.ff-bob{animation:ffBob 1.6s ease-in-out infinite}',
     '.ff-overlay.ff-twinkle{animation:ffTw 1.3s ease-in-out infinite}',
     '@keyframes ffBob{50%{margin-top:-6px}}@keyframes ffTw{50%{opacity:.55}}',
-    '.ff-picker{display:block}',
-    '.ff-row{display:flex;gap:6px;flex-wrap:wrap}',
-    '.ff-btn{width:40px;height:40px;flex:0 0 40px;border-radius:50%;border:1px solid rgba(255,255,255,.28);background:rgba(10,9,28,.55);color:#fff;font-size:19px;display:grid;place-items:center;cursor:pointer;padding:0}',
-    '.ff-btn.active{border-color:#ff2e88;box-shadow:0 0 0 2px #ff2e88;background:rgba(255,46,136,.25)}',
+    '.ff-picker{display:block;max-width:100%}',
+    /* Kleine Symbole in einer wischbaren Leiste (Snapshot 26): eigene
+       SVG-Mini-Vorschau + Name darunter, aktiver Filter mit Farb-Ring. */
+    '.ff-row{display:flex;gap:4px;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;padding:6px 2px 4px;scroll-snap-type:x proximity;scrollbar-width:thin;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain}',
+    '.ff-btn{flex:0 0 52px;width:52px;border:0;background:transparent;color:#fff;display:flex;flex-direction:column;align-items:center;gap:3px;cursor:pointer;padding:0;scroll-snap-align:start;-webkit-tap-highlight-color:transparent}',
+    '.ff-ico{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;border:2px solid rgba(255,255,255,.25);background:radial-gradient(circle at 35% 30%,rgba(255,255,255,.16),rgba(10,9,28,.62) 72%);transition:transform .15s ease,border-color .15s ease,box-shadow .15s ease;overflow:hidden}',
+    '.ff-ico svg{width:34px;height:34px;display:block}',
+    '.ff-name{font-size:9px;line-height:1.15;font-weight:700;opacity:.75;max-width:52px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+    '.ff-btn:hover .ff-ico,.ff-btn:focus-visible .ff-ico{border-color:rgba(255,255,255,.65)}',
+    '.ff-btn:focus-visible{outline:2px solid #67e8f9;outline-offset:2px;border-radius:12px}',
+    '.ff-btn.active .ff-ico{border-color:transparent;background:linear-gradient(rgba(20,12,40,.88),rgba(20,12,40,.88)) padding-box,linear-gradient(135deg,#ff2e3e,#ff2e88,#7c3aed) border-box;box-shadow:0 0 0 2px rgba(255,46,136,.45),0 4px 14px rgba(255,46,136,.35);transform:translateY(-2px) scale(1.06)}',
+    '.ff-btn.active .ff-name{opacity:1;color:#ffb3d1}',
+    '@media (prefers-reduced-motion:reduce){.ff-ico{transition:none}.ff-overlay.ff-bob,.ff-overlay.ff-twinkle{animation:none}}',
     '.ff-status{font-size:11px;line-height:1.4;opacity:.85;margin:6px 0 0}',
     '.ff-sliders{display:grid;gap:2px;margin-top:6px}',
     '.ff-sliders label{display:flex;align-items:center;gap:8px;font-size:11px;margin:0}',
@@ -694,7 +935,11 @@
       var buttons = FILTERS.map(function (f) {
         var b = document.createElement('button');
         b.type = 'button'; b.className = 'ff-btn'; b.dataset.faceFilter = f.id;
-        b.textContent = f.icon; b.title = f.name; b.setAttribute('aria-label', 'Gesichtsfilter ' + f.name);
+        /* Kleine eigene SVG-Vorschau statt nur Emoji; Name darunter. */
+        b.innerHTML = '<span class="ff-ico" aria-hidden="true">' + svgFor(f.id, true) + '</span>' +
+          '<span class="ff-name">' + f.name + '</span>';
+        b.title = f.icon + ' ' + f.name;
+        b.setAttribute('aria-label', 'Gesichtsfilter ' + f.name);
         b.onclick = function () { setFilter(f.id); };
         row.appendChild(b); return b;
       });
@@ -723,7 +968,7 @@
       manualBtn.onclick = function () { manual = !manual; refreshPickers(); };
       wrap.append(row, statusEl, sliders, manualBtn);
       el.appendChild(wrap);
-      var picker = { buttons: buttons, status: statusEl, sliders: sliders, inputs: inputs, manualBtn: manualBtn };
+      var picker = { buttons: buttons, row: row, status: statusEl, sliders: sliders, inputs: inputs, manualBtn: manualBtn };
       pickers.push(picker); refreshPickers();
       return picker;
     }
@@ -790,7 +1035,7 @@
        nächsten Bild, damit kein Hintergrund-Fleck den Filter klaut. */
     function skinTick(v) {
       try {
-        var sw = 72, sh = clamp(Math.round(sw * v.videoHeight / v.videoWidth), 40, 128);
+        var sw = 96, sh = clamp(Math.round(sw * v.videoHeight / v.videoWidth), 48, 170); /* ganzes Bild, kein Crop */
         if (!skinCanvas) {
           skinCanvas = document.createElement('canvas');
           skinCtx = skinCanvas.getContext('2d', { willReadFrequently: true });
@@ -826,14 +1071,16 @@
       if (!v || !v.videoWidth || v.readyState < 2 || v.paused || v.ended) return;
       if (m === 'skin') { skinTick(v); return; }
       try {
-        if (!detector) detector = new global.FaceDetector({ fastMode: true, maxDetectedFaces: 1 });
+        if (!detector) detector = new global.FaceDetector({ fastMode: true, maxDetectedFaces: 3 });
       } catch (e) { detectorFailed = true; refreshPickers(); return; }
       detecting = true;
       detector.detect(v).then(function (faces) {
         detecting = false;
         if (destroyed || manual) return;
         if (faces && faces.length) {
-          var next = faceFromDetection(faces[0], v.videoWidth, v.videoHeight);
+          var prevBox = trackingRecent() ? tracker.sample(Date.now(), null)
+            : fallbackBox(pos, v.videoWidth, v.videoHeight);
+          var next = pickDetection(faces, v.videoWidth, v.videoHeight, prevBox);
           if (next) feedTracker(next, v);
         }
         if (status() !== statusText) refreshPickers();
@@ -843,6 +1090,15 @@
         detecting = false; detectorFailed = true; refreshPickers();
       });
     }
+    function scrollActiveIntoView() {
+      pickers.forEach(function (p) {
+        var btn = null;
+        p.buttons.forEach(function (b) { if (b.dataset.faceFilter === filterId) btn = b; });
+        if (btn && p.row && p.row.scrollWidth > p.row.clientWidth)
+          p.row.scrollTo({ left: Math.max(0, btn.offsetLeft - p.row.clientWidth / 2 + btn.offsetWidth / 2),
+            behavior: 'smooth' });
+      });
+    }
     function setFilter(id) {
       filterId = byId(id).id;
       save('flivantoFaceFilter', filterId);
@@ -850,7 +1106,7 @@
         var v = videoEl();
         tracker.seed(fallbackBox(pos, v && v.videoWidth, v && v.videoHeight), Date.now());
       }
-      refreshPickers(); layoutOverlays();
+      refreshPickers(); layoutOverlays(); scrollActiveIntoView();
       if (typeof opts.onChange === 'function') opts.onChange(filterId, byId(filterId));
     }
 
@@ -895,7 +1151,7 @@
       normAngle: normAngle, angleDelta: angleDelta, lerpAngle: lerpAngle,
       smoothAlpha: smoothAlpha, smoothStep: smoothStep, blendBox: blendBox, displayStep: displayStep,
       faceFromDetection: faceFromDetection, isSkin: isSkin,
-      skinFaceFromPixels: skinFaceFromPixels, createTracker: createTracker,
+      skinFaceFromPixels: skinFaceFromPixels, createTracker: createTracker, pickDetection: pickDetection,
       overlayTransform: overlayTransform, centerDist: centerDist }
   };
   global.FlivantoFaceFilters = api;
