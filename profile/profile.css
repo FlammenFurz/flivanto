@@ -601,3 +601,66 @@ html.embedded .flv-tabs{margin-top:0}
 .flv-stats>div{flex:1 1 20%;min-width:64px}
 .flv-shop-item .flv-btn:disabled{opacity:.45}
 #flv-danger-main{color:var(--bad)}
+
+/* Snapshot 52 (660): gesperrte Shop-/Admin-/Einstellungs-Steuerung
+   erkennbar, aber lesbar; lange Wallet-Zahlen ohne Ueberlappung. */
+.flv-chip-btn:disabled{opacity:.45;cursor:default}
+.flv-admin-user button:disabled,.flv-admin-user select:disabled,
+.flv-admin-user input:disabled{opacity:.45;cursor:default}
+.flv-kv b{word-break:break-word}
+#flv-ex-amount:disabled,#flv-ex-dir:disabled{opacity:.5}
+
+/* Snapshot 52 (KI11): Profil maximal - Banner, Links, Staerke,
+   Beitraege/Highlights, Bild-Zuschnitt. */
+.flv-hero{overflow:hidden}
+.flv-banner{margin:-20px -16px 0;height:120px;border-radius:18px 18px 0 0;
+ overflow:hidden;background:linear-gradient(120deg,var(--pink),var(--vio),var(--blue))}
+.flv-banner img{width:100%;height:100%;object-fit:cover;display:block}
+.flv-banner-empty{opacity:.85}
+.flv-hero .flv-ava{margin-top:-52px;position:relative;z-index:1;
+ border:4px solid var(--card)}
+.flv-links{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:12px}
+.flv-links a{border:1px solid var(--line);border-radius:999px;padding:8px 14px;
+ color:var(--txt);text-decoration:none;font-size:14px;font-weight:700;
+ max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.flv-stat-btn{background:none;border:0;color:inherit;font:inherit;cursor:pointer;
+ padding:6px 2px;min-height:44px;width:100%}
+.flv-stat-btn b{display:block;font-size:20px}
+.flv-stat-btn span{color:var(--mut);font-size:13px}
+.flv-strength{margin-top:16px;text-align:left}
+.flv-strength-head{display:flex;justify-content:space-between;font-weight:800}
+.flv-strength-bar{height:10px;border-radius:999px;background:var(--card2);
+ border:1px solid var(--line);overflow:hidden;margin-top:6px}
+.flv-strength-bar i{display:block;height:100%;
+ background:linear-gradient(90deg,var(--pink),var(--vio),var(--blue))}
+.flv-post-seg{flex-wrap:wrap}
+.flv-post-seg button{flex:1 1 22%;min-height:44px}
+.flv-post{display:flex;gap:12px;align-items:center;padding:12px 0;
+ border-bottom:1px solid var(--line)}
+.flv-post:last-child{border-bottom:0}
+.flv-post-thumb{width:96px;height:64px;border-radius:12px;object-fit:cover;
+ flex:0 0 auto;background:var(--card2)}
+.flv-post-noimg{display:grid;place-items:center;font-size:26px}
+.flv-post-tx{flex:1;min-width:0}
+.flv-post-tx b{overflow-wrap:anywhere}
+.flv-post-meta{display:block;color:var(--mut);font-size:13px;margin-top:4px}
+.flv-pin-badge{border:1px solid var(--line);border-radius:999px;
+ padding:2px 8px;font-size:12px;white-space:nowrap}
+.flv-post-act{display:flex;flex-direction:column;gap:8px;flex:0 0 auto}
+.flv-post-act .flv-btn{text-align:center;text-decoration:none}
+.flv-imgpick{margin-top:8px;text-align:left}
+.flv-crop{margin-top:10px}
+.flv-crop canvas{width:100%;height:auto;border-radius:14px;
+ border:1px solid var(--line);background:var(--card2);display:block}
+.flv-crop input[type=range]{width:100%;min-height:44px;accent-color:var(--pink)}
+.flv-link-row{display:flex;gap:8px;margin-top:8px}
+.flv-link-row .flv-input:first-child{flex:0 1 38%}
+.flv-link-row .flv-input:last-child{flex:1 1 auto;min-width:0}
+@media(max-width:430px){
+ .flv-banner{height:96px;margin:-18px -12px 0}
+ .flv-post{flex-wrap:wrap}
+ .flv-post-act{flex-direction:row;width:100%}
+ .flv-post-act .flv-btn{flex:1}
+ .flv-link-row{flex-direction:column}
+ .flv-link-row .flv-input:first-child{flex:1 1 auto}
+}
