@@ -87,11 +87,17 @@ async function hashPassword(password) {
 async function verifyPassword(password, stored) {
   if (!stored || typeof stored !== 'string') return false;
   const [scheme, iter, salt, hash] = stored.split('$');
-  if (scheme !== 'pbkdf2' || !iter || !salt || !hash) return false;
-  const key = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);
-  const bits = await crypto.subtle.deriveBits(
-    { name: 'PBKDF2', hash: 'SHA-256', salt: unb64url(salt), iterations: Number(iter) }, key, 256);
-  return timingSafeEqual(b64url(new Uint8Array(bits)), hash);
+  // Snapshot 47: kaputter/Alt-Hash darf nie 500 oder Endlos-PBKDF2
+  // ausloesen - ehrlich "falsch" statt Fehler (Iterationen begrenzt).
+  const iterations = Number(iter);
+  if (scheme !== 'pbkdf2' || !Number.isSafeInteger(iterations)
+      || iterations < 1000 || iterations > 1000000 || !salt || !hash) return false;
+  try {
+    const key = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);
+    const bits = await crypto.subtle.deriveBits(
+      { name: 'PBKDF2', hash: 'SHA-256', salt: unb64url(salt), iterations }, key, 256);
+    return timingSafeEqual(b64url(new Uint8Array(bits)), hash);
+  } catch { return false; }
 }
 
 // Age by Europe/Berlin calendar date; strict YYYY-MM-DD real date.
@@ -470,14 +476,27 @@ async function patchProfile(env, req, user, body) {
   if (foreign.length) return fail(400, 'field_not_changeable', `Nicht änderbar: ${foreign.join(', ')}`);
   const sets = [], vals = [];
   let i = 1;
+  // Snapshot 47: strikt wie Legacy-Validierung - keine Typ-Coercion
+  // ("false" ist kein Stadt-Opt-in, {} wird nicht "[object Object]")
+  // und kein stilles Abschneiden ueberlanger Werte.
   if ('display_name' in body) {
-    const v = String(body.display_name).trim().slice(0, 50);
-    if (!v) return fail(400, 'invalid_name', 'Bitte Namen eingeben.');
+    if (typeof body.display_name !== 'string') return fail(400, 'invalid_name', 'Bitte Namen eingeben.');
+    const v = body.display_name.trim();
+    if (!v || [...v].length > 50) return fail(400, 'invalid_name', 'Anzeigename: bitte 1 bis 50 Zeichen.');
     sets.push(`display_name=?${i++}`); vals.push(v);
   }
-  if ('bio' in body) { sets.push(`bio=?${i++}`); vals.push(String(body.bio).slice(0, 300)); }
-  if ('show_city' in body) { sets.push(`show_city=?${i++}`); vals.push(body.show_city ? 1 : 0); }
-  if ('show_distance' in body) { sets.push(`show_distance=?${i++}`); vals.push(body.show_distance ? 1 : 0); }
+  if ('bio' in body) {
+    if (body.bio !== null && typeof body.bio !== 'string') return fail(400, 'invalid_bio', 'Bio: bitte Text eingeben.');
+    const v = body.bio === null ? '' : body.bio.trim();
+    if ([...v].length > 200) return fail(400, 'invalid_bio', 'Bio: bitte höchstens 200 Zeichen.');
+    sets.push(`bio=?${i++}`); vals.push(v);
+  }
+  for (const field of ['show_city', 'show_distance']) {
+    if (field in body) {
+      if (typeof body[field] !== 'boolean') return fail(400, 'invalid_visibility', 'Sichtbarkeit muss an oder aus sein.');
+      sets.push(`${field}=?${i++}`); vals.push(body[field] ? 1 : 0);
+    }
+  }
   if ('visibility' in body) {
     if (!['public', 'followers', 'private'].includes(body.visibility)) return fail(400, 'invalid_visibility', 'Ungültige Sichtbarkeit.');
     sets.push(`visibility=?${i++}`); vals.push(body.visibility);
@@ -517,14 +536,23 @@ async function changePassword(env, req, user, body) {
 
 async function exportData(env, user) {
   const w = await getWallet(env, user); const wallet = { coins: w.coins, diamonds: w.diamonds };
-  const tx = await all(env, 'SELECT kind, coins_delta, diamonds_delta, created_at FROM wallet_transactions WHERE user_id=?1 ORDER BY id DESC LIMIT 1000', user.id);
-  return json(200, { ok: true, export: { profile: publicUser(user, { self: true }), wallet, transactions: tx } });
+  const tx = await all(env, 'SELECT kind, coins_delta, diamonds_delta, created_at FROM wallet_transactions WHERE user_id=?1 ORDER BY id DESC LIMIT 1001', user.id);
+  // Snapshot 47: Kappung ehrlich melden statt still abschneiden.
+  const truncated = tx.length > 1000;
+  return json(200, { ok: true, export: { profile: publicUser(user, { self: true }), wallet,
+    transactions: tx.slice(0, 1000), transactions_truncated: truncated } });
 }
 
 async function deactivateOrDelete(env, req, user, body, mode) {
   if (isMainAdmin(user)) return fail(403, 'main_admin_protected', 'Das Haupt-Admin-Konto kann so nicht entfernt werden.');
   if (!(await rateLimit(env, `account-remove:${user.id}`, 10, 900))) return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.');
   if (!(await verifyPassword(String(body.password || ''), user.password_hash))) return fail(401, 'invalid_password', 'Passwort falsch.');
+  // Snapshot 47: Bestaetigungswort auch serverseitig erzwingen (wie
+  // Legacy-Pfad), nicht nur im Profil-Formular.
+  const word = mode === 'deactivate' ? 'DEAKTIVIEREN' : 'LÖSCHEN';
+  if (String(body.confirm || '').trim().toUpperCase() !== word) {
+    return fail(400, 'confirm_required', `Bitte zur Bestätigung ${word} eingeben.`);
+  }
   if (mode === 'deactivate') {
     await run(env, 'UPDATE users SET deactivated_at=?1 WHERE id=?2', nowIso(), user.id);
     // Wie UI versprochen: Dating aus, Matches/Chats beenden (legacy-Pfad
@@ -738,10 +766,11 @@ export async function handleRequest(req, env) {
     const method = req.method.toUpperCase();
 
     if (path === '/api/health' && method === 'GET') {
-      let db = false, users = null;
-      try { const r = await first(env, 'SELECT COUNT(*) AS c FROM users'); db = true; users = r.c; } catch { /* db false */ }
+      let db = false;
+      try { await first(env, 'SELECT 1 AS c FROM users LIMIT 1'); db = true; } catch { /* db false */ }
+      // Snapshot 47: keine Nutzerzahl oeffentlich (Health ist ohne Login).
       return json(200, {
-        ok: db, app: 'Flivanto', db, users,
+        ok: db, app: 'Flivanto', db,
         email_verification: emailConfigured(env),
         real_money_topup_enabled: false,
         captcha: false, human_checkbox_only: true,
@@ -825,8 +854,10 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
     }
     if (path === '/api/me/sessions' && method === 'GET') {
       const rows = await all(env,
-        'SELECT id, user_agent, created_at, last_seen_at, expires_at FROM sessions WHERE user_id=?1 AND expires_at>?2 ORDER BY CASE WHEN id=?3 THEN 0 ELSE 1 END, id DESC', user.id, nowIso(), user.session_id);
-      return json(200, { ok: true, sessions: rows.map((s) => ({ ...s, last_seen_at: s.last_seen_at || s.created_at, current: s.id === user.session_id })) });
+        'SELECT id, user_agent, created_at, last_seen_at, expires_at FROM sessions WHERE user_id=?1 AND expires_at>?2 ORDER BY CASE WHEN id=?3 THEN 0 ELSE 1 END, id DESC LIMIT 101', user.id, nowIso(), user.session_id);
+      // Snapshot 47: begrenzt + ehrlich, aktuelles Geraet steht vorn.
+      return json(200, { ok: true, truncated: rows.length > 100,
+        sessions: rows.slice(0, 100).map((s) => ({ ...s, last_seen_at: s.last_seen_at || s.created_at, current: s.id === user.session_id })) });
     }
     if (path === '/api/me/sessions/revoke' && method === 'POST') {
       const r = await run(env, 'DELETE FROM sessions WHERE id=?1 AND user_id=?2', Number(body.id), user.id);
@@ -862,50 +893,63 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
       // abgesichert, falls eine Tabelle in der Live-DB noch fehlt.
       const kind = url.searchParams.get('kind');
       const src = async (sql, ...a) => { try { return await all(env, sql, ...a); } catch (e) { return []; } };
-      let rows = await src('SELECT id,kind,coins_delta,diamonds_delta,coins_after,diamonds_after,created_at FROM wallet_transactions WHERE user_id=?1 ORDER BY id DESC LIMIT 201', user.id);
-      const shop = await src(`SELECT id,'shop' AS kind,
+      // Snapshot 47: kind-Filter in die Quellen druecken, sonst fallen
+      // aeltere Buchungen der gesuchten Art hinter die 201er-Kappung
+      // anderer Arten und fehlen trotz truncated-Hinweis ganz.
+      const want = (...kinds) => !kind || kinds.includes(kind);
+      let rows = kind
+        ? await src('SELECT id,kind,coins_delta,diamonds_delta,coins_after,diamonds_after,created_at FROM wallet_transactions WHERE user_id=?1 AND kind=?2 ORDER BY id DESC LIMIT 201', user.id, kind)
+        : await src('SELECT id,kind,coins_delta,diamonds_delta,coins_after,diamonds_after,created_at FROM wallet_transactions WHERE user_id=?1 ORDER BY id DESC LIMIT 201', user.id);
+      const shop = want('shop') ? await src(`SELECT id,'shop' AS kind,
         (CASE WHEN pay_currency='coins' THEN -price_amount ELSE 0 END)
           + (CASE WHEN grant_type='coins' THEN grant_amount ELSE 0 END) AS coins_delta,
         (CASE WHEN pay_currency='diamonds' THEN -price_amount ELSE 0 END)
           + (CASE WHEN grant_type='diamonds' THEN grant_amount ELSE 0 END) AS diamonds_delta,
         NULL AS coins_after,NULL AS diamonds_after,created_at,item_id AS detail
-        FROM shop_purchases WHERE user_id=?1 AND applied=1 ORDER BY id DESC LIMIT 201`, user.id);
-      const sent = await src(`SELECT id,'live_gift_sent' AS kind,-coins AS coins_delta,0 AS diamonds_delta,
+        FROM shop_purchases WHERE user_id=?1 AND applied=1 ORDER BY id DESC LIMIT 201`, user.id) : [];
+      const sent = want('live_gift_sent') ? await src(`SELECT id,'live_gift_sent' AS kind,-coins AS coins_delta,0 AS diamonds_delta,
         NULL AS coins_after,NULL AS diamonds_after,created_at,gift_name AS detail
-        FROM live_gift_events WHERE sender_id=?1 AND applied=1 ORDER BY id DESC LIMIT 201`, user.id);
-      const recv = await src(`SELECT id,'live_gift_received' AS kind,0 AS coins_delta,diamonds AS diamonds_delta,
+        FROM live_gift_events WHERE sender_id=?1 AND applied=1 ORDER BY id DESC LIMIT 201`, user.id) : [];
+      const recv = want('live_gift_received') ? await src(`SELECT id,'live_gift_received' AS kind,0 AS coins_delta,diamonds AS diamonds_delta,
         NULL AS coins_after,NULL AS diamonds_after,created_at,gift_name AS detail
-        FROM live_gift_events WHERE host_id=?1 AND applied=1 ORDER BY id DESC LIMIT 201`, user.id);
-      const extra = await src(`SELECT id,'live_extra' AS kind,-coins AS coins_delta,0 AS diamonds_delta,
+        FROM live_gift_events WHERE host_id=?1 AND applied=1 ORDER BY id DESC LIMIT 201`, user.id) : [];
+      const extra = want('live_extra') ? await src(`SELECT id,'live_extra' AS kind,-coins AS coins_delta,0 AS diamonds_delta,
         NULL AS coins_after,NULL AS diamonds_after,created_at,action AS detail
-        FROM live_extra_charges WHERE user_id=?1 AND applied=1 ORDER BY id DESC LIMIT 201`, user.id);
-      const treasure = await src(`SELECT id,'live_treasure' AS kind,coins AS coins_delta,
+        FROM live_extra_charges WHERE user_id=?1 AND applied=1 ORDER BY id DESC LIMIT 201`, user.id) : [];
+      const treasure = want('live_treasure') ? await src(`SELECT id,'live_treasure' AS kind,coins AS coins_delta,
         0 AS diamonds_delta,NULL AS coins_after,NULL AS diamonds_after,created_at,
         'Schatztruhe' AS detail
-        FROM live_treasure_claims WHERE user_id=?1 AND applied=1 ORDER BY id DESC LIMIT 201`, user.id);
+        FROM live_treasure_claims WHERE user_id=?1 AND applied=1 ORDER BY id DESC LIMIT 201`, user.id) : [];
       // Snapshot 42: Geschenk-Events (0 Delta, Entitlement) und alte
       // Legacy-Admin-Anpassungen gehoeren auch in den Verlauf.
-      const giftSent = await src(`SELECT id,'gift_sent' AS kind,0 AS coins_delta,0 AS diamonds_delta,
+      const giftSent = want('gift_sent') ? await src(`SELECT id,'gift_sent' AS kind,0 AS coins_delta,0 AS diamonds_delta,
         NULL AS coins_after,NULL AS diamonds_after,created_at,item_id AS detail
-        FROM gift_events WHERE sender_id=?1 AND applied=1 ORDER BY id DESC LIMIT 201`, user.id);
-      const giftRecv = await src(`SELECT id,'gift_received' AS kind,0 AS coins_delta,0 AS diamonds_delta,
+        FROM gift_events WHERE sender_id=?1 AND applied=1 ORDER BY id DESC LIMIT 201`, user.id) : [];
+      const giftRecv = want('gift_received') ? await src(`SELECT id,'gift_received' AS kind,0 AS coins_delta,0 AS diamonds_delta,
         NULL AS coins_after,NULL AS diamonds_after,created_at,item_id AS detail
-        FROM gift_events WHERE receiver_id=?1 AND applied=1 ORDER BY id DESC LIMIT 201`, user.id);
-      const legacyAdj = await src(`SELECT id,'admin_adjust' AS kind,
+        FROM gift_events WHERE receiver_id=?1 AND applied=1 ORDER BY id DESC LIMIT 201`, user.id) : [];
+      const legacyAdj = want('admin_adjust') ? await src(`SELECT id,'admin_adjust' AS kind,
         (CASE WHEN currency='coins' THEN delta ELSE 0 END) AS coins_delta,
         (CASE WHEN currency='diamonds' THEN delta ELSE 0 END) AS diamonds_delta,
         NULL AS coins_after,NULL AS diamonds_after,created_at,'Legacy' AS detail
-        FROM admin_wallet_adjustments WHERE target_user_id=?1 AND applied=1 ORDER BY id DESC LIMIT 201`, user.id);
+        FROM admin_wallet_adjustments WHERE target_user_id=?1 AND applied=1 ORDER BY id DESC LIMIT 201`, user.id) : [];
       // Snapshot 45: Quelle je Zeile, IDs sind je Tabelle nur lokal
       // eindeutig ("Nr. 1" gaebe es sonst mehrfach in der Liste).
       const tag = (list, source) => list.map((r) => ({ ...r, source }));
+      const sources = [rows, shop, sent, recv, extra, treasure, giftSent, giftRecv, legacyAdj];
+      // Snapshot 47: eine Quelle mit 201 Zeilen heisst "es gibt aeltere",
+      // auch wenn ein kind-Filter danach nur wenige Zeilen zeigt.
+      const sourceTruncated = sources.some((l) => l.length > 200);
       rows = tag(rows, 'wallet').concat(tag(shop, 'shop'), tag(sent, 'live-gift'),
         tag(recv, 'live-gift'), tag(extra, 'live-extra'), tag(treasure, 'treasure'),
         tag(giftSent, 'gift'), tag(giftRecv, 'gift'), tag(legacyAdj, 'admin'))
-        .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')) || (b.id - a.id));
+        // Zeitformate mischen sich (ISO mit T vs. "YYYY-MM-DD HH:MM:SS"):
+        // ohne Normalisierung sortiert T faelschlich vor Leerzeichen.
+        .sort((a, b) => String(b.created_at || '').replace(' ', 'T')
+          .localeCompare(String(a.created_at || '').replace(' ', 'T')) || (b.id - a.id));
       if (kind) rows = rows.filter(r => r.kind === kind);
       // Snapshot 46: Abschneiden ehrlich melden statt still kappen.
-      const truncated = rows.length > 200;
+      const truncated = sourceTruncated || rows.length > 200;
       rows = rows.slice(0, 200);
       return json(200, { ok: true, transactions: rows, truncated });
     }
@@ -923,8 +967,8 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
                   rep.username AS reporter, tgt.username AS target
            FROM reports r JOIN users rep ON rep.id=r.reporter_id
            LEFT JOIN users tgt ON tgt.id=COALESCE(r.target_user_id,r.reported_id)
-           WHERE r.status='open' ORDER BY r.id DESC LIMIT 200`);
-        return json(200, { ok: true, reports: rows });
+           WHERE r.status='open' ORDER BY r.id DESC LIMIT 201`);
+        return json(200, { ok: true, reports: rows.slice(0, 200), truncated: rows.length > 200 });
       }
       const reportMatch = /^\/api\/moderation\/reports\/(\d+)\/resolve$/.exec(path);
       if (reportMatch && method === 'POST') {
@@ -950,14 +994,18 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
       }
       if (path === '/api/admin/users' && method === 'GET') {
         // Escape LIKE wildcards: q is a literal search, not a pattern.
-        const q = `%${norm(url.searchParams.get('q') || '').replace(/[%_\\]/g, '\\$&')}%`;
+        const q = `%${norm(url.searchParams.get('q') || '').slice(0, 80).replace(/[%_\\]/g, '\\$&')}%`;
         const rows = await all(env,
-          `SELECT * FROM users WHERE username LIKE ?1 ESCAPE '\\' OR display_name LIKE ?1 ESCAPE '\\' ORDER BY id DESC LIMIT 100`, q);
-        return json(200, { ok: true, users: rows.map((u) => adminUserView(u, user)) });
+          `SELECT * FROM users WHERE username LIKE ?1 ESCAPE '\\' OR display_name LIKE ?1 ESCAPE '\\' ORDER BY id DESC LIMIT 101`, q);
+        return json(200, { ok: true, truncated: rows.length > 100,
+          users: rows.slice(0, 100).map((u) => adminUserView(u, user)) });
       }
       if (path === '/api/admin/audit' && method === 'GET') {
-        const rows = await all(env, 'SELECT * FROM admin_audit ORDER BY id DESC LIMIT 200');
-        return json(200, { ok: true, audit: rows });
+        // Akteur nur innerhalb des Admin-Panels (nie oeffentlich).
+        const rows = await all(env,
+          `SELECT a.*, u.username AS actor_username FROM admin_audit a
+           LEFT JOIN users u ON u.id = a.actor_id ORDER BY a.id DESC LIMIT 201`);
+        return json(200, { ok: true, audit: rows.slice(0, 200), truncated: rows.length > 200 });
       }
       const actionMatch = /^\/api\/admin\/users\/(\d+)\/(ban|unban|role|wallet-adjust)$/.exec(path);
       if (actionMatch && method === 'POST') {

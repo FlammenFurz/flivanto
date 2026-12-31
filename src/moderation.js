@@ -40,7 +40,7 @@ const tokens=t=>t.split(/[^a-z0-9]+/).filter(Boolean);
 // Harte Phrasen: klare Suche nach verbotenem Inhalt -> Verwarnung.
 const EXTREM_HARD=['heil hitler','sieg heil','white power','white pride','aryan brotherhood','blood and honour','blood and honor','14 words','we must secure the existence','gas the jews','kill all jews','juden vergasen','auslaender raus','deutschland den deutschen','nsdap','reichsbuerger','sonnenrad','schwarze sonne','hakenkreuz','swastika','ss runen','totenkopf ss','hitler gruss','hitlergruss','nazi propaganda','rechtsextreme musik','rechtsrock','hassmusik','ku klux klan','kkk rally','great replacement','umvolkung','bevoelkerungsaustausch','ethnische saeuberung','ethnic cleansing','white genocide','race war','rassenkrieg','judenhetze','judenhass','auslaenderhass','hass gegen juden','antisemitische hetze','neonazi','neo nazi','skinhead propaganda','hammer skin','combat 18','blood honour','hitler reden','hitler rede','nazi musik','nazi lied','nazi marsch','nazi rede','juden raus','black sun tattoo','black sun symbol','schwarze sonne tattoo','1488','14 88','hh 88','88 hh','deutscher gruss','wpww','ns propaganda','hitler verehrung','fuehrer verehrung','juden toeten','auslaender toeten','muslime raus','fluechtlinge raus','mein kampf download','mein kampf kaufen','white pride world wide'];
 const EXTREM_SOFT=['nazi','hitler','faschismus','fascism','rechtsextrem','far right','alt right','antisemitismus','antisemitism','rassismus','racism','holocaust','shoah','konzentrationslager','concentration camp','mein kampf','npd','der dritte weg','identitaere bewegung','gas chambers'];
-const PORN_HARD=['porno','porn','pornografie','pornography','xxx','hardcore sex','sex video','sexvideo','fick video','fickvideo','nackt video','nude video','onlyfans leak','camgirl','cam girl','webcam sex','live sex','sex chat','sexchat','erotik video','erotic video','adult video','adult entertainment','strip club','stripclub','erotic massage','topless video','topless dance','pornhub','xvideos','xhamster','redtube','youporn','brazzers','gangbang','bukkake','creampie','deepthroat','blowjob','handjob','anal sex','vaginal sex','lesbian sex','gay sex','milf','dilf','hentai','rule34','erotic nude','nackte frauen','nackte maedchen','nude girls','naked women','sex cam','striptease video','fetisch video','fetish video','bdsm video','shemale','tranny porn','nsfw','sex tape','sextape','sexfilm','erotikfilm','adult film','onlyfans','only fans','fansly','chaturbate','stripchat','myfreecams','spankbang','xnxx','erome','beeg','tube8','cumshot','fap','nudes','escort service','escort girls','escort frauen','masturbation video','dildo video','sexspielzeug video','sex film','erotik film','nackte frau','nude woman','naked woman','nackte maenner','naked men','frauen nackt','nackt frauen','frau nackt','maenner nackt','nackt maenner','women naked','girls nude','women nude','ecchi','dickpic','dick pic','sexting','cybersex','telefonsex','phone sex','swingerclub','swinger club','sexgeschichten','erotikgeschichten'];
+const PORN_HARD=['porno','porn','pornografie','pornography','xxx','hardcore sex','sex video','sexvideo','fick video','fickvideo','nackt video','nude video','onlyfans leak','camgirl','cam girl','webcam sex','live sex','sex chat','sexchat','erotik video','erotic video','adult video','adult entertainment','strip club','stripclub','erotic massage','topless video','topless dance','pornhub','xvideos','xhamster','redtube','youporn','brazzers','gangbang','bukkake','creampie','deepthroat','blowjob','handjob','anal sex','vaginal sex','lesbian sex','gay sex','milf','dilf','hentai','rule34','erotic nude','nackte frauen','nackte maedchen','nude girls','naked women','sex cam','striptease video','fetisch video','fetish video','bdsm video','shemale','tranny porn','nsfw','sex tape','sextape','sexfilm','erotikfilm','adult film','onlyfans','only fans','fansly','chaturbate','stripchat','myfreecams','spankbang','xnxx','erome','beeg','tube8','cumshot','fap','nudes','escort service','escort girls','escort frauen','masturbation video','dildo video','sexspielzeug video','sex film','erotik film','nackte frau','nude woman','naked woman','nackte maenner','naked men','frauen nackt','nackt frauen','frau nackt','maenner nackt','nackt maenner','women naked','girls nude','women nude','ecchi','dickpic','dick pic','sexting','cybersex','telefonsex','phone sex','swingerclub','swinger club','sexgeschichten','erotikgeschichten','nacktfoto','nacktfotos','nacktbilder','nackt foto','nackt fotos','nude pic','nude pics','send nudes','sex treffen','sex date','sexdate','sexkontakte','sex kontakte'];
 const PORN_SOFT=['sex','nackt','nude','naked','erotik','erotisch','erotic','hardcore','fetisch','fetish','bdsm','striptease','playboy','sexy','bordell'];
 const INTENT=['video','videos','watch','ansehen','schauen','gucken','download','herunterladen','free','kostenlos','gratis','stream','online','bilder','fotos','pics','photos','live','cam','chat','suchen','suche'];
 const CONTEXT_OK=['nachrichten','news','doku','dokumentation','documentary','geschichte','history','aufklaerung','sexualkunde','sexualitaet','praevention','prevention','gegen rechtsextremismus','gegen nazis','anti nazi','antifa','bericht','reportage','interview','wissenschaft','studie','gesundheit','health','medizin','medical','aufklaerung sexual','sexual health','sexuelle gesundheit','verhuetung','contraception','schwangerschaft','pregnancy','kunst','art','museum','schule','unterricht','zeitgeschichte','gedenkstaette','erinnerungskultur','faktencheck','jugendschutz','opferhilfe','suchtberatung','therapie','psychologie','no nazis','nazis raus','gegen rechts','fck nzs','kein platz fuer nazis','punk gegen rechts','bildung','education','hilfe','help','beratung','counselling','meldestelle','hotline','opfer','victim','aussteiger','exit programm','deradikalisierung','missbrauch','kinderschutz','jugendamt','kinderarzt','paediatrie','hebamme','stillen','pflege','religion','hinduismus','buddhismus','tempel','kirche','moschee','synagoge'];
@@ -372,7 +372,10 @@ export async function handleModeration(request,env,path){
   return json(200,{ok:true,allowed:true,checked_length:text.length,max_length:CHECK_TEXT_MAX});
  }
  if(path==='youtube/search'&&request.method==='POST'){
-  const q=String(body.q||'').trim().slice(0,120);
+  // Snapshot 47: kein '[object Object]'-Suchbegriff aus falschem
+  // Typ, keine Steuerzeichen; zu lang ehrlich kuerzen wie Frontend.
+  if(body.q!=null&&typeof body.q!=='string')return json(400,{ok:false,code:'query_invalid',error:'Suchbegriff fehlt oder ist ungültig.'});
+  const q=String(body.q||'').replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,120);
   if(!q)return json(400,{ok:false,error:'Suchbegriff fehlt.'});
   // Moderation immer zuerst - auch ein Cache-Treffer darf eine
   // verbotene Suche nicht durchlassen (Verwarnung bleibt).
@@ -385,7 +388,7 @@ export async function handleModeration(request,env,path){
   try{
    const hit=await env.DB.prepare(`SELECT results,created_at FROM youtube_search_cache WHERE qhash=?`).bind(qhash).first();
    if(hit&&Date.now()-hit.created_at<3600e3){
-    const cached=JSON.parse(hit.results).filter(x=>idOk(x.video_id)&&classifyText((x.title||'')+' '+(x.author||'')).action==='allow');
+    const cached=JSON.parse(hit.results).filter(x=>idOk(x.video_id)&&String(x.title||'').trim()&&classifyText((x.title||'')+' '+(x.author||'')).action==='allow');
     return json(200,{ok:true,results:cached,cached:true});
    }
   }catch(e){/* Cache ist nur Beschleunigung, nie Pflicht */}
@@ -408,7 +411,7 @@ export async function handleModeration(request,env,path){
    const published=/^\d{4}-\d{2}-\d{2}T/.test(it.snippet&&it.snippet.publishedAt||'')?it.snippet.publishedAt:null;
    let thumb=it.snippet&&it.snippet.thumbnails&&it.snippet.thumbnails.medium&&it.snippet.thumbnails.medium.url||'';
    try{if(!/(^|\.)ytimg\.com$/.test(new URL(thumb).hostname))thumb=''}catch(e){thumb=''}
-   if(classifyText(title+' '+author).action!=='allow')continue;
+   if(!title||classifyText(title+' '+author).action!=='allow')continue; // kein titelloses Ergebnis als 'YouTube-Video' verkaufen
    results.push({video_id:vid,title,author,thumb,published_at:published});
   }
   try{
@@ -439,9 +442,12 @@ export async function handleModeration(request,env,path){
    return json(200,{ok:true,saved});
   }
   if(request.method==='DELETE'){
-   const id=idOk(new URL(request.url).searchParams.get('video_id'));
+   const rawId=new URL(request.url).searchParams.get('video_id');
+   const id=idOk(rawId);
+   // Ehrlich statt still ok: ungueltige ID wurde nichts geloescht.
+   if(rawId&&!id)return json(400,{ok:false,code:'video_invalid',error:'Kein gültiges YouTube-Video.'});
    if(id)await env.DB.prepare(`DELETE FROM youtube_saved WHERE user_id=? AND video_id=?`).bind(user.id,id).run();
-   return json(200,{ok:true});
+   return json(200,{ok:true,deleted:!!id});
   }
   if(request.method==='POST'){
    const id=idOk(body.video_id);if(!id)return json(400,{ok:false,error:'Kein gültiges YouTube-Video.'});
@@ -515,10 +521,13 @@ export async function suspensionGate(request,env,path){
  // Anmeldung/Einspruch/eigenes Profil (fuer Sperr-Anzeige) bleiben offen.
  if(['login','logout','register','health','me/moderation','me/moderation/appeal','me/moderation/ack'].includes(path))return null;
  if(path==='me'&&request.method==='GET')return null;
+ // Snapshot 47: erst Spalten sicherstellen, dann Nutzer laden -
+ // sonst fehlte suspended_until im allerersten Request auf einer
+ // Alt-DB und eine Strike-Sperre waere genau einmal offen gewesen.
+ await ensureModeration(env);
  const user=await sessionUser(env,request);
  if(!user)return null;
  if(isMainAdmin(user))return null; // Haupt-Admin wird nie gesperrt
- await ensureModeration(env);
  const susp=suspensionActive(user);
  if(!susp)return null;
  return json(403,{ok:false,code:susp.permanent?'permanent_ban':'suspended',error:susp.permanent?'🚫 Dieses Konto ist dauerhaft gesperrt.':`🚫 Konto gesperrt bis ${new Date(susp.until).toLocaleString('de-DE')}.`,suspension:susp});

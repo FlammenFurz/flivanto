@@ -278,13 +278,13 @@ async function getSessionUser(request, env) {
     try {
       user = await env.DB.prepare(
         `SELECT u.id,u.username,u.display_name,u.avatar_url,u.is_admin,u.is_banned,
-                u.email_verified_at,u.birthdate,NULL AS role,NULL AS is_main_admin,NULL AS deactivated_at
+                u.email_verified_at,u.birthdate,NULL AS role,NULL AS is_main_admin,NULL AS deactivated_at,NULL AS suspended_until
            FROM sessions s JOIN users u ON u.id=s.user_id
           WHERE s.token_hash=? AND s.expires_at>datetime('now')`).bind(tokenHash).first();
     } catch (e2) {
       user = await env.DB.prepare(
         `SELECT u.id,u.username,u.display_name,u.avatar_url,u.is_admin,u.is_banned,
-                u.email_verified_at,NULL AS birthdate,NULL AS role,NULL AS is_main_admin,NULL AS deactivated_at
+                u.email_verified_at,NULL AS birthdate,NULL AS role,NULL AS is_main_admin,NULL AS deactivated_at,NULL AS suspended_until
            FROM sessions s JOIN users u ON u.id=s.user_id
           WHERE s.token_hash=? AND s.expires_at>datetime('now')`).bind(tokenHash).first();
     }
@@ -572,6 +572,18 @@ async function myMembership(env, roomId, userId) {
 async function isRoomBanned(env, roomId, userId) {
   const row = await env.DB.prepare('SELECT 1 AS x FROM chat_room_bans WHERE room_id=? AND user_id=?')
     .bind(roomId, userId).first();
+  return !!row;
+}
+// Snapshot 47: Blockierung gilt auch beim Hineinholen in private
+// Raeume. Vorher konnte eine alte Einladung noch angenommen werden,
+// nachdem eine Seite die andere blockiert hatte (Einladung einladen
+// prueft Blocks schon, Annehmen/Beitritt/Freigabe taten es nicht).
+async function blockedEither(env, a, b) {
+  if (!a || !b || a === b) return false;
+  const row = await env.DB.prepare(
+    `SELECT 1 AS x FROM blocks
+      WHERE (blocker_id=? AND blocked_id=?) OR (blocker_id=? AND blocked_id=?)`)
+    .bind(a, b, b, a).first().catch(() => null);
   return !!row;
 }
 // Darf der Akteur Teilnehmer entfernen/sperren/Nachrichten löschen?
@@ -905,6 +917,8 @@ export async function handleChatRooms(request, env, path) {
       if (!invited)
         return fail(403, 'private_room',
           'Dieser Raum ist privat. Du brauchst eine Einladung oder eine freigegebene Beitrittsanfrage.');
+      if (await blockedEither(env, me.id, room.creator_id))
+        return fail(403, 'blocked', 'Beitritt nicht möglich: Zwischen dir und dem Ersteller besteht eine Blockierung.');
     }
     const inserted = await tryInsertMember(env, roomId, me.id);
     if (inserted && invited) {
@@ -967,6 +981,8 @@ export async function handleChatRooms(request, env, path) {
           .bind(roomId, me.id).run();
         return json({ ok: true, already_member: true, room: roomView(room, me.id) });
       }
+      if (await blockedEither(env, me.id, room.creator_id))
+        return fail(403, 'blocked', 'Einladung kann nicht angenommen werden: Zwischen dir und dem Ersteller besteht eine Blockierung.');
       const rl = await rateLimit(env, me.id, 'join', 30, 60);
       if (rl) return rl;
       const inserted = await tryInsertMember(env, roomId, me.id);
@@ -1074,6 +1090,9 @@ export async function handleChatRooms(request, env, path) {
           .bind(roomId, targetId).run();
         return json({ ok: true, rejected_user_id: targetId });
       }
+      if ((await blockedEither(env, targetId, room.creator_id)) ||
+          (await blockedEither(env, targetId, me.id)))
+        return fail(403, 'blocked', 'Freigabe nicht möglich: Zwischen dieser Person und Ersteller/Moderation besteht eine Blockierung.');
       const inserted = await tryInsertMember(env, roomId, targetId);
       if (!inserted && !(await myMembership(env, roomId, targetId))) {
         if (await isRoomBanned(env, roomId, targetId))
@@ -1383,6 +1402,14 @@ export async function handleChatRooms(request, env, path) {
     const target = await env.DB.prepare('SELECT id FROM users WHERE id=?').bind(targetId).first();
     if (!target) return fail(404, 'user_not_found', 'Nutzer nicht gefunden');
     const reason = body.reason === undefined || body.reason === null ? null : cleanText(body.reason, 200) || null;
+    // Snapshot 47: Sperrgrund wird in der Bann-Liste angezeigt -
+    // er darf kein Schlupfloch fuer verbotene Texte sein (wie
+    // Raumname/Nachricht serverseitig moderiert, Haupt-Admin nur
+    // blockiert, nie verwarnt).
+    if (wantBan && reason) {
+      const modBlock = await moderationBlock(env, me, reason, 'chat');
+      if (modBlock) return modBlock;
+    }
     const stmts = [
       env.DB.prepare('DELETE FROM chat_room_members WHERE room_id=? AND user_id=?').bind(roomId, targetId),
     ];

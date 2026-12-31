@@ -1823,18 +1823,21 @@ async function loadWalletTransactions(env,userId){
  await ensureShopTables(env);
  try{await ensureLiveTables(env)}catch(e){}
  const safe=async p=>{try{const r=await p;return r.results||[]}catch(e){return[]}};
- const [shop,liveIn,liveOut,giftIn,giftOut,ledger,extras,treasure]=await Promise.all([
-  safe(env.DB.prepare('SELECT id,item_id,category,pay_currency,price_amount,grant_type,grant_amount,created_at FROM shop_purchases WHERE user_id=? AND applied=1 ORDER BY created_at DESC,id DESC LIMIT 100').bind(userId).all()),
-  safe(env.DB.prepare('SELECT g.id,g.gift_name,g.coins,g.diamonds,g.created_at,u.username AS from_username FROM live_gift_events g LEFT JOIN users u ON u.id=g.sender_id WHERE g.host_id=? AND g.applied=1 ORDER BY g.created_at DESC,g.id DESC LIMIT 30').bind(userId).all()),
-  safe(env.DB.prepare('SELECT g.id,g.gift_name,g.coins,g.diamonds,g.created_at,u.username AS to_username FROM live_gift_events g LEFT JOIN users u ON u.id=g.host_id WHERE g.sender_id=? AND g.applied=1 ORDER BY g.created_at DESC,g.id DESC LIMIT 30').bind(userId).all()),
-  safe(env.DB.prepare('SELECT g.id,g.item_id,g.created_at,u.username AS from_username FROM gift_events g LEFT JOIN users u ON u.id=g.sender_id WHERE g.receiver_id=? AND g.applied=1 ORDER BY g.created_at DESC,g.id DESC LIMIT 30').bind(userId).all()),
-  safe(env.DB.prepare('SELECT g.id,g.item_id,g.created_at,u.username AS to_username FROM gift_events g LEFT JOIN users u ON u.id=g.receiver_id WHERE g.sender_id=? AND g.applied=1 ORDER BY g.created_at DESC,g.id DESC LIMIT 30').bind(userId).all()),
+ let [shop,liveIn,liveOut,giftIn,giftOut,ledger,extras,treasure]=await Promise.all([
+  safe(env.DB.prepare('SELECT id,item_id,category,pay_currency,price_amount,grant_type,grant_amount,created_at FROM shop_purchases WHERE user_id=? AND applied=1 ORDER BY created_at DESC,id DESC LIMIT 101').bind(userId).all()),
+  safe(env.DB.prepare('SELECT g.id,g.gift_name,g.coins,g.diamonds,g.created_at,u.username AS from_username FROM live_gift_events g LEFT JOIN users u ON u.id=g.sender_id WHERE g.host_id=? AND g.applied=1 ORDER BY g.created_at DESC,g.id DESC LIMIT 31').bind(userId).all()),
+  safe(env.DB.prepare('SELECT g.id,g.gift_name,g.coins,g.diamonds,g.created_at,u.username AS to_username FROM live_gift_events g LEFT JOIN users u ON u.id=g.host_id WHERE g.sender_id=? AND g.applied=1 ORDER BY g.created_at DESC,g.id DESC LIMIT 31').bind(userId).all()),
+  safe(env.DB.prepare('SELECT g.id,g.item_id,g.created_at,u.username AS from_username FROM gift_events g LEFT JOIN users u ON u.id=g.sender_id WHERE g.receiver_id=? AND g.applied=1 ORDER BY g.created_at DESC,g.id DESC LIMIT 31').bind(userId).all()),
+  safe(env.DB.prepare('SELECT g.id,g.item_id,g.created_at,u.username AS to_username FROM gift_events g LEFT JOIN users u ON u.id=g.receiver_id WHERE g.sender_id=? AND g.applied=1 ORDER BY g.created_at DESC,g.id DESC LIMIT 31').bind(userId).all()),
   // Snapshot 42: Ledger (Tausch/Admin/Schatztruhe-Einsatz+Refund/Live-Abo
   // Host-Gutschrift) + Live-Extras + Truhen-Claims fehlten im Export.
-  safe(env.DB.prepare('SELECT id,kind,coins_delta,diamonds_delta,created_at FROM wallet_transactions WHERE user_id=? ORDER BY id DESC LIMIT 200').bind(userId).all()),
-  safe(env.DB.prepare('SELECT id,action,coins,created_at FROM live_extra_charges WHERE user_id=? AND applied=1 ORDER BY id DESC LIMIT 100').bind(userId).all()),
-  safe(env.DB.prepare('SELECT coins,created_at FROM live_treasure_claims WHERE user_id=? AND applied=1 ORDER BY created_at DESC LIMIT 100').bind(userId).all())
+  safe(env.DB.prepare('SELECT id,kind,coins_delta,diamonds_delta,created_at FROM wallet_transactions WHERE user_id=? ORDER BY id DESC LIMIT 201').bind(userId).all()),
+  safe(env.DB.prepare('SELECT id,action,coins,created_at FROM live_extra_charges WHERE user_id=? AND applied=1 ORDER BY id DESC LIMIT 101').bind(userId).all()),
+  safe(env.DB.prepare('SELECT coins,created_at FROM live_treasure_claims WHERE user_id=? AND applied=1 ORDER BY created_at DESC LIMIT 101').bind(userId).all())
  ]);
+ // LIMIT+1-Probe: exakt am Limit ist NICHT gekuerzt.
+ const sourceTruncated=shop.length>100||liveIn.length>30||liveOut.length>30||giftIn.length>30||giftOut.length>30||ledger.length>200||extras.length>100||treasure.length>100;
+ shop=shop.slice(0,100);liveIn=liveIn.slice(0,30);liveOut=liveOut.slice(0,30);giftIn=giftIn.slice(0,30);giftOut=giftOut.slice(0,30);ledger=ledger.slice(0,200);extras=extras.slice(0,100);treasure=treasure.slice(0,100);
  const itemName=id=>(SHOP_CATALOG.find(x=>x.id===id)||{}).name||String(id||'Artikel');
  const transactions=[];
  for(const r of shop){
@@ -1853,9 +1856,12 @@ async function loadWalletTransactions(env,userId){
  for(const r of ledger)transactions.push({id:'ledger-'+r.id,kind:r.kind,kind_group:'wallet',title:ledgerTitle[r.kind]||'Wallet-Buchung',detail:'',coins_delta:Number(r.coins_delta||0),diamonds_delta:Number(r.diamonds_delta||0),created_at:r.created_at});
  for(const r of extras)transactions.push({id:'extra-'+r.id,kind:'live_extra',kind_group:'live',title:'Live-Extra: '+String(r.action||''),detail:'',coins_delta:-Number(r.coins||0),diamonds_delta:0,created_at:r.created_at});
  for(const r of treasure)transactions.push({id:'treasure-'+r.created_at+'-'+r.coins,kind:'live_treasure',kind_group:'live',title:'Schatztruhe im Live',detail:'',coins_delta:Number(r.coins||0),diamonds_delta:0,created_at:r.created_at});
- transactions.sort((x,y)=>String(y.created_at||'').localeCompare(String(x.created_at||'')));
+ // Zeitformate normalisieren (ISO-T vs. Leerzeichen), sonst falsche Ordnung.
+ transactions.sort((x,y)=>String(y.created_at||'').replace(' ','T').localeCompare(String(x.created_at||'').replace(' ','T')));
  const rewards={received_diamonds:Math.round(receivedDiamonds*100)/100,received_eur:Math.round(receivedDiamonds*DIAMOND_EUR*100)/100,live_gifts_received:liveIn.length,gifts_received:giftIn.length};
- return {transactions:transactions.slice(0,200),rewards};
+ // Snapshot 47: Kappung ehrlich melden (Quelle am Limit oder >200 gesamt).
+ const truncated=sourceTruncated||transactions.length>200;
+ return {transactions:transactions.slice(0,200),truncated,rewards};
 }
 async function loadInventory(env,userId){
  await ensureShopTables(env);
@@ -2040,7 +2046,7 @@ async function handleGiftsReceived(env,user){
    FROM gift_events g JOIN users u ON u.id=g.sender_id
    WHERE g.receiver_id=? AND g.applied=1 AND ${eligibleTarget()}
      AND NOT EXISTS (SELECT 1 FROM blocks bl WHERE (bl.blocker_id=? AND bl.blocked_id=u.id) OR (bl.blocker_id=u.id AND bl.blocked_id=?))
-   ORDER BY g.id DESC LIMIT 50`).bind(user.id,user.id,user.id).all();
+   ORDER BY g.id DESC LIMIT 51`).bind(user.id,user.id,user.id).all();
  const gifts=(rows.results||[]).map(g=>{const item=SHOP_CATALOG.find(x=>x.id===g.item_id);
    return {id:g.id,item_id:g.item_id,name:item?item.name:g.item_id,icon:item?item.icon:'🎁',
      from:{id:g.sender_id,username:g.username,display_name:g.display_name},created_at:g.created_at}});
@@ -2048,13 +2054,14 @@ async function handleGiftsReceived(env,user){
  try{await ensureLiveTables(env);
   const live=await env.DB.prepare(`SELECT g.id,g.gift_name,g.coins,g.diamonds,g.created_at,u.id AS sender_id,u.username,u.display_name
     FROM live_gift_events g JOIN users u ON u.id=g.sender_id
-    WHERE g.host_id=? AND g.applied=1 ORDER BY g.id DESC LIMIT 50`).bind(user.id).all();
+    WHERE g.host_id=? AND g.applied=1 ORDER BY g.id DESC LIMIT 51`).bind(user.id).all();
   for(const g of (live.results||[]))gifts.push({id:'live-'+g.id,item_id:'live_gift',name:g.gift_name,icon:'🎁',
     coins:g.coins,diamonds:g.diamonds,
     from:{id:g.sender_id,username:g.username,display_name:g.display_name},created_at:g.created_at});
-  gifts.sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||'')));
+  gifts.sort((a,b)=>String(b.created_at||'').replace(' ','T').localeCompare(String(a.created_at||'').replace(' ','T')));
  }catch(e){}
- return json({ok:true,gifts:gifts.slice(0,50)});
+ // Snapshot 47: ehrlich melden, ob aeltere Geschenke fehlen (51er-Probe).
+ return json({ok:true,gifts:gifts.slice(0,50),truncated:gifts.length>50});
 }
 
 // --- Admin-Panel: Rollen, Audit, Inhaltsmoderation ---
@@ -3094,26 +3101,39 @@ async function handleSearchBuild(request,env,url,path){
  }
  if(request.method==='GET'&&path==='me/blocks'){
   await ensureDatingTables(env);
-  const rows=await env.DB.prepare(`SELECT b.blocked_id AS user_id,u.username,u.display_name,b.created_at FROM blocks b JOIN users u ON u.id=b.blocked_id WHERE b.blocker_id=? ORDER BY b.created_at DESC LIMIT 200`).bind(me.id).all();
-  return json({ok:true,blocks:rows.results||[]});
+  const rows=await env.DB.prepare(`SELECT b.blocked_id AS user_id,u.username,u.display_name,b.created_at FROM blocks b JOIN users u ON u.id=b.blocked_id WHERE b.blocker_id=? ORDER BY b.created_at DESC LIMIT 201`).bind(me.id).all();
+  const blocks=rows.results||[];
+  return json({ok:true,blocks:blocks.slice(0,200),truncated:blocks.length>200});
  }
  if(request.method==='POST'&&path==='me/blocks/unblock'){
   const targetId=Number(body.target_user_id);
   if(!Number.isSafeInteger(targetId)||targetId<1)return json({ok:false,error:'Ungültiger Nutzer'},400);
   const r=await env.DB.prepare('DELETE FROM blocks WHERE blocker_id=? AND blocked_id=?').bind(me.id,targetId).run();
-  return json({ok:true,unblocked:!!r.meta?.changes,message:'Entblockt. Folgen und Matches werden nicht automatisch wiederhergestellt.'});
+  // Snapshot 47: kein Fake-Erfolg, wenn gar keine Blockierung bestand.
+  if(!r.meta?.changes)return json({ok:false,code:'not_blocked',error:'Diese Person war nicht (mehr) blockiert.'},404);
+  return json({ok:true,unblocked:true,message:'Entblockt. Folgen und Matches werden nicht automatisch wiederhergestellt.'});
  }
  if(request.method==='GET'&&path==='me/export'){
   await ensureDatingTables(env);await ensureShopTables(env);await ensureBubbleDesignColumns(env);
   const safe=async p=>{try{const r=await p;return r.results||[]}catch(e){return[]}};
   const one=async p=>{try{return await p}catch(e){return null}};
+  // Snapshot 47: Export-Kappungen ehrlich ausweisen (LIMIT+1-Probe).
+  const kommentareAlle=await safe(env.DB.prepare('SELECT id,video_id,body,created_at FROM comments WHERE user_id=? ORDER BY created_at DESC LIMIT 1001').bind(me.id).all());
+  const nachrichtenAlle=await safe(env.DB.prepare('SELECT id,match_id,sender_id,receiver_id,body,read_at,created_at,bubble_design FROM messages WHERE sender_id=? OR receiver_id=? ORDER BY created_at LIMIT 2001').bind(me.id,me.id).all());
+  const walletTx=await loadWalletTransactions(env,me.id);
+  const gekuerzt=[];
+  if(kommentareAlle.length>1000)gekuerzt.push('kommentare (nur neueste 1000)');
+  if(nachrichtenAlle.length>2000)gekuerzt.push('nachrichten (nur aelteste 2000)');
+  if(walletTx.truncated)gekuerzt.push('transaktionen (nur neueste 200)');
   const data={
+   vollstaendigkeit:gekuerzt.length?('Gekuerzt: '+gekuerzt.join(', ')):'Vollstaendig, nichts gekuerzt.',
+   gekuerzt,
    exportiert_am:new Date().toISOString(),app:'Flivanto',
    konto:await one(env.DB.prepare('SELECT id,username,display_name,email,city,bio,birthdate,email_verified_at,created_at,deactivated_at,bubble_design,bubble_design_valid_from FROM users WHERE id=?').bind(me.id).first()),
    profil:await one(env.DB.prepare('SELECT interests,gender,account_visibility,show_city,show_distance,dating_visible,dating_profile_created_at,dating_bio,last_active_at FROM profiles WHERE user_id=?').bind(me.id).first()),
    dating_einstellungen:await one(env.DB.prepare('SELECT * FROM dating_preferences WHERE user_id=?').bind(me.id).first()),
    eigene_videos:await safe(env.DB.prepare('SELECT id,title,description,video_url,thumbnail_url,views,visibility,created_at,pinned_at FROM videos WHERE user_id=? ORDER BY created_at DESC').bind(me.id).all()),
-   kommentare:await safe(env.DB.prepare('SELECT id,video_id,body,created_at FROM comments WHERE user_id=? ORDER BY created_at DESC LIMIT 1000').bind(me.id).all()),
+   kommentare:kommentareAlle.slice(0,1000),
    gelikte_videos:await safe(env.DB.prepare('SELECT video_id,created_at FROM video_likes WHERE user_id=?').bind(me.id).all()),
    gemerkte_videos:await safe(env.DB.prepare('SELECT video_id,created_at FROM video_saves WHERE user_id=?').bind(me.id).all()),
    empfohlene_videos:await safe(env.DB.prepare('SELECT video_id,created_at FROM video_reposts WHERE user_id=?').bind(me.id).all()),
@@ -3122,9 +3142,9 @@ async function handleSearchBuild(request,env,url,path){
    blockiert:await safe(env.DB.prepare('SELECT blocked_id AS user_id,created_at FROM blocks WHERE blocker_id=?').bind(me.id).all()),
    meine_meldungen:await safe(env.DB.prepare('SELECT id,reported_id,context,reason,details,status,created_at FROM reports WHERE reporter_id=?').bind(me.id).all()),
    matches:await safe(env.DB.prepare('SELECT id,user_a_id,user_b_id,created_at,unmatched_at FROM matches WHERE user_a_id=? OR user_b_id=?').bind(me.id,me.id).all()),
-   nachrichten:await safe(env.DB.prepare('SELECT id,match_id,sender_id,receiver_id,body,read_at,created_at,bubble_design FROM messages WHERE sender_id=? OR receiver_id=? ORDER BY created_at LIMIT 2000').bind(me.id,me.id).all()),
+   nachrichten:nachrichtenAlle.slice(0,2000),
    wallet:await loadWallet(env,me.id,me),
-   transaktionen:(await loadWalletTransactions(env,me.id)).transactions,
+   transaktionen:walletTx.transactions,
    inventar:await loadInventory(env,me.id),
    sitzungen:await safe(env.DB.prepare('SELECT id,created_at,expires_at,last_seen_at FROM sessions WHERE user_id=?').bind(me.id).all())
   };
