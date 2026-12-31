@@ -452,7 +452,10 @@ function ytRenderRecent(){const box=$('#ytRecent');if(!box)return;const l=ytRece
  box.appendChild(clr)}
 async function ytOpenSearch(q){const t=String(q||'').trim().slice(0,120);
  if(!t)return toast('Erst einen Suchbegriff eingeben.');
- const asLink=(/youtube|youtu\.be/i.test(t)||/^[A-Za-z0-9_-]{11}$/.test(t))?ytParseLink(t):null;
+ // Nur echter Link im Suchfeld oeffnet ein Video; ein 11-Zeichen-
+ // Suchwort (z. B. 'hardtekkmix') bleibt eine Suche. Bare Video-ID
+ // geht im Link-Feld oben.
+ const asLink=(/youtube|youtu\.be/i.test(t))?ytParseLink(t):null;
  if(asLink){$('#ytLinkInput').value=ytCanonical(asLink.id);$('#ytResults').innerHTML='';
   ytLoadChecked(asLink.id,'','',true,asLink.start);
   $('#youtubeSection').scrollIntoView({behavior:'smooth',block:'start'});return}
