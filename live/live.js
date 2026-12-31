@@ -697,6 +697,7 @@
       if(state.leavePromise) await state.leavePromise;
       await enableMedia();
       els.lobbyMessage.textContent = 'Live wird geöffnet …';
+      await api('/moderation/check-text',{method:'POST',body:{text:els.title.value.trim()||'Flivanto Live',context:'live-title'}});
       const data = await api('/live/start',{method:'POST',body:{title:els.title.value.trim() || 'Flivanto Live',force_new:!!ownLiveRunning}});
       if(!data.room?.id) throw new Error('Live konnte nicht geöffnet werden. Bitte erneut tippen.');
       rememberIce(data); enterRoom(data.room); toast(state.mediaNotice || 'Du bist live.');
