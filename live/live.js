@@ -127,6 +127,24 @@
     if(window.parent!==window)
       window.parent.postMessage({type:'flivanto:live-immersive',on:!!on},location.origin);
   }
+  /* Snapshot 49 (KI3): Live anschauen ODER selbst starten stoppt
+     YouTube. Die Shell (Elternfenster) haelt das YouTube-Video und
+     bekommt {type:'flivanto:yt-stop'}; hier laeuft kein YouTube.
+     Gemeldet wird frueh beim eigenen Start (vor Kamera/Mikro, damit
+     kein YouTube-Ton ins Live geraet), beim Betreten jedes Lives
+     (enterRoom: Beitreten/Rejoin/Hash-Link/Start-Erfolg) und bei
+     Bfcache-Rueckkehr in ein laufendes Live (pageshow). Nur an die
+     Shell, nie an sich selbst (direkt geoeffnete Live-Seite), und
+     mit 1,5-s-Dedupe, damit Start + enterRoom nicht doppelt senden.
+     Die Lobby allein (nur Liste ansehen) stoppt YouTube nicht. */
+  let ytStopAt = 0;
+  function stopYoutubeInShell(){
+    if(window.parent === window) return;
+    const now = Date.now();
+    if(now - ytStopAt < 1500) return;
+    ytStopAt = now;
+    try{ window.parent.postMessage({type:'flivanto:yt-stop'},location.origin); }catch(e){}
+  }
   function openSheet(sel){
     const el=$(sel); if(!el) return null;
     if(els.toolsMenu) els.toolsMenu.hidden = true;
@@ -819,6 +837,7 @@
       return;
     }
     state.busy = true;
+    stopYoutubeInShell(); // eigenes Live startet: YouTube sofort aus
     const hadMedia = !!state.localStream?.active;
     $$('[data-join]',els.roomList).forEach(b=>setBusy(b,true));
     const btn = $('#startLiveBtn');
@@ -882,6 +901,7 @@
     }
   }
   function enterRoom(room){
+    stopYoutubeInShell(); // Live betreten (ansehen/starten/rejoin): YouTube aus
     state.roomGen++; closeAllPeers();
     state.playersSig = ''; state.rankingSig = ''; // giftPending bleibt: Retry-Key gegen Doppelabbuchung
     state.decideBusy.clear(); state.chatSending = false; state.guestBusy = false;
@@ -1099,10 +1119,18 @@
     }
     els.endBtn.hidden = !isHost();
     els.guestBtn.hidden = isHost() || state.me?.role === 'guest';
-    els.guestBtn.querySelector('span').textContent = state.guestRequested ? 'Anfrage läuft · abbrechen' : 'Gast werden';
+    // Snapshot 49: 20 im Video = Host + 19 Gaeste. Sind alle
+    // Gaesteplaetze belegt, ist auch der ⋯-Menue-Knopf ehrlich aus
+    // (wie der Knopf im Gaeste-Bereich), statt erst nach dem Tippen
+    // mit einem Fehler zu antworten. Laufende Anfrage bleibt
+    // abbrechbar.
+    const guestsFull = guestSlotsUsed(room) >= MAX_PEOPLE - 1;
+    els.guestBtn.disabled = guestsFull && !state.guestRequested;
+    els.guestBtn.querySelector('span').textContent = state.guestRequested
+      ? 'Anfrage läuft · abbrechen'
+      : guestsFull ? 'Alle 19 Gästeplätze belegt' : 'Gast werden';
     if(els.guestRequestBtn){
       els.guestRequestBtn.hidden = isHost() || state.me?.role === 'guest';
-      const guestsFull = guestSlotsUsed(room) >= MAX_PEOPLE - 1;
       els.guestRequestBtn.disabled = guestsFull && !state.guestRequested;
       els.guestRequestBtn.textContent = state.guestRequested
         ? '⏳ Anfrage läuft · Warten abbrechen'
@@ -1480,6 +1508,9 @@
         if(state.room?.id === cancelRoomId) updateRoom(state.room);
       }
       return;
+    }
+    if(guestSlotsUsed() >= MAX_PEOPLE - 1){
+      toast('Alle 19 Gästeplätze sind belegt.'); return;
     }
     state.guestWaitCancelledFor = null;
     const roomId = state.room.id;
@@ -3089,6 +3120,7 @@
     });
     window.addEventListener('pageshow',e=>{
       if(e.persisted && state.room){
+        stopYoutubeInShell(); // zurueck ins laufende Live: YouTube aus
         setImmersive(true); startPolling();
         const roomId = state.room.id;
         recoverRoom(roomId).then(ok=>{
@@ -3102,7 +3134,7 @@
   }
 
   bind(); loadLayoutPrefs(); renderGifts(); renderCatalog(); loadRooms();
-  window.FlivantoLive = {loadRooms,startLive,joinRoom,leaveRoom,enableMedia,retryMicrophone,retryCamera,flipCamera,fullMediaRestart,state,faceFilters:faceCtrl};
+  window.FlivantoLive = {loadRooms,startLive,joinRoom,leaveRoom,enableMedia,retryMicrophone,retryCamera,flipCamera,fullMediaRestart,stopYoutubeInShell,state,faceFilters:faceCtrl};
 })();
 
 /* Snapshot 37: Logo fuehrt ueber die Shell nach Home, nicht Shell in Shell. */

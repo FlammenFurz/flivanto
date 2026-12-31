@@ -736,3 +736,18 @@ body.rear-camera .video-tile.local .tile-bg{transform:scale(1.18)}
 #roomView:fullscreen,#roomView:-webkit-full-screen{width:100%;height:100%;background:#000}
 #roomView:fullscreen .stage,#roomView:-webkit-full-screen .stage{inset:0}
 @media (min-width:900px){#roomView:fullscreen .stage,#roomView:-webkit-full-screen .stage{left:50%;right:auto;width:min(100vw,calc(100dvh * 9 / 16));transform:translateX(-50%)}}
+
+/* Snapshot 49 (KI3): Live geprueft.
+   - Filter nur Symbole: die Namens-/Regler-Sperre galt bisher nur
+     im ⋯-Menue (.face-filter-menu), nicht in der Lobby-Leiste.
+     Jetzt beide Picker symbol-only (Name nur aria-label/title),
+     auch falls face-filters.js spaeter wieder Texte anhaengt.
+   - Deaktivierter Gast-Knopf (alle 19 Gaesteplaetze belegt) ist
+     sichtbar grau statt scheinbar tippbar.
+   - Echtes Vollbild: Chat-Overlay, Emoji-Wahl und Eingabezeile
+     bleiben ueber dem Bild (sie liegen in der Buehne im
+     Vollbild-Element), Sheets/Toast/Dialog zieht live.js um. */
+.lobby-face-filters .ff-name,.lobby-face-filters .ff-status,
+.lobby-face-filters .ff-sliders,.lobby-face-filters .ff-manual{display:none!important}
+.tool-item:disabled{opacity:.45;cursor:not-allowed}
+#roomView:fullscreen .live-chat-overlay,#roomView:-webkit-full-screen .live-chat-overlay{z-index:12}
