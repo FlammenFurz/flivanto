@@ -654,3 +654,13 @@ body.rear-camera .video-tile.local .tile-bg{transform:scale(1.18)}
 .face-filter-menu .ff-btn{flex-basis:44px;width:44px;height:44px;justify-content:center}
 .face-filter-menu .ff-row{padding:5px}
 @media(prefers-reduced-motion:reduce){.gift-card.is-armed{animation:none}}
+
+/* Snapshot 41 (KI2): Lobby einfach = Kamera/Titel/grosser Live-Button
+   (+ echte Lives darunter). Die Bereichs-Tabs waren nur in der Lobby
+   sichtbar (im Raum ist die Topbar aus) und fuehrten dort nur zu einem
+   Hinweis – raus aus der Lobby, DOM/Hash-Handler bleiben. Vorschau
+   ist antippbar (Kamera/Mikro fuer die Vorschau, noch nicht live). */
+.top-tabs{display:none}
+.preview-wrap{cursor:pointer}
+.preview-wrap:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.preview-wrap.has-video{cursor:default}

@@ -23,12 +23,12 @@
 
     <main>
       <section id="lobbyView" class="lobby lobby-simple">
-        <div class="preview-wrap" id="previewWrap">
+        <div class="preview-wrap" id="previewWrap" role="button" tabindex="0" aria-label="Kamera und Mikrofon für die Vorschau einschalten" title="Kamera antippen">
           <video id="localPreviewBg" class="preview-bg" autoplay muted playsinline disablepictureinpicture aria-hidden="true" tabindex="-1"></video>
           <video id="localPreview" autoplay muted playsinline disablepictureinpicture aria-label="Kamera-Bild"></video>
           <div id="previewEmpty" class="preview-empty">
             <strong id="previewEmptyTitle" aria-hidden="true">📷</strong>
-            <span id="previewEmptyText">🔴 Live starten tippen</span>
+            <span id="previewEmptyText">Kamera antippen</span>
           </div>
           <button id="flipCameraBtn" class="preview-flip" type="button" aria-label="Kamera wechseln" title="Kamera wechseln">🔄</button>
         </div>

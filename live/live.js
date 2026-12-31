@@ -453,7 +453,7 @@
     if(!hasVideo && els.previewEmptyTitle){
       const audioOnly = !!state.localStream?.getAudioTracks().some(t=>t.readyState === 'live');
       els.previewEmptyTitle.textContent = audioOnly ? '🎙️' : '📷';
-      els.previewEmptyText.textContent = audioOnly ? 'Nur Mikrofon' : '🔴 Live starten tippen';
+      els.previewEmptyText.textContent = audioOnly ? 'Nur Mikrofon' : 'Kamera antippen';
     }
     if(hasVideo){ els.preview.play?.().catch(()=>{}); els.previewBg?.play?.().catch(()=>{}); }
   }
@@ -679,8 +679,9 @@
     return (room?.participants || []).filter(p=>p.role === 'viewer');
   }
   function viewerCountOf(room = state.room){
-    // Ehrlich zaehlen: der Server meldet viewer_count = alle Teilnehmer
-    // (inkl. Host/Gaeste). Zuschauer sind nur role='viewer'.
+    // Ehrlich zaehlen: Zuschauer sind nur role='viewer' (Host/Gaeste
+    // zaehlen extra als x/20). Fallback viewer_count ist serverseitig
+    // ebenfalls nur die Zuschauerzahl, keine Gesamt-/Fake-Zahl.
     if(Array.isArray(room?.participants)) return viewers(room).length;
     return Math.max(0,Number(room?.viewer_count || 0));
   }
@@ -1888,6 +1889,19 @@
     $('#startLiveBtn').onclick = startLive;
     $('#refreshRoomsBtn').onclick = loadRooms;
     $('#flipCameraBtn').onclick = flipCamera;
+    // Lobby-Vorschau antippen = Kamera+Mikro nur fuer die Vorschau an
+    // (noch nicht live). Ehrlicher Fehler statt toter Flaeche; der
+    // Kamera-Wechsel-Knopf darin loest das nicht mit aus.
+    const previewTap = async e => {
+      if(e.target.closest('button') || state.room || state.busy) return;
+      if(state.localStream?.active) return;
+      try{ await enableMedia(); toast(state.mediaNotice || 'Kamera und Mikrofon an – noch nicht live.'); }
+      catch(err){ toast(err.message); els.lobbyMessage.textContent = err.message; }
+    };
+    els.previewWrap?.addEventListener('click',previewTap);
+    els.previewWrap?.addEventListener('keydown',e=>{
+      if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); previewTap(e); }
+    });
     if(faceCtrl){
       faceCtrl.buildPicker($('#faceFilterPicker'));
       // Tippen im Filter-Bereich darf das Mehr-Menue nicht schliessen.
