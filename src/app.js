@@ -405,7 +405,8 @@ async function login(env, req, body) {
     return fail(401, 'invalid_login', 'Login oder Passwort falsch.');
   }
   if (!user.email_verified_at) return fail(403, 'email_not_verified', 'Bitte zuerst deine E-Mail-Adresse bestätigen.');
-  if (user.is_banned) return fail(403, 'banned', 'Dieses Konto ist gesperrt.');
+  if (user.is_banned) return fail(403, 'banned', '🚫 Dieses Konto ist dauerhaft gesperrt.');
+  if (user.suspended_until && user.suspended_until > nowIso()) return fail(403, 'suspended', '🚫 Konto gesperrt bis ' + new Date(user.suspended_until).toLocaleString('de-DE') + '.');
   if (user.deactivated_at) return fail(403, 'deactivated', 'Dieses Konto ist deaktiviert.');
   if (!adultOk(user.birthdate)) return fail(403, 'age_not_eligible', 'Flivanto ist nur ab 18 Jahren.');
   const token = await createSession(env, req, user.id); // multi-device: old sessions stay valid
