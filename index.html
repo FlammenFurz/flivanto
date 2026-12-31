@@ -57,6 +57,58 @@ body.immersive-live{overflow:hidden;overscroll-behavior:none;background:#000}
 body.immersive-live #topbar,body.immersive-live #nav{display:none!important}
 body.immersive-live #app{position:fixed;inset:0;width:100vw;height:100vh;height:100dvh}
 body.immersive-live #frame{flex:1 1 auto;width:100%;height:100%;min-height:0}
+
+/* Snapshot 25 (KI3): UI-Politur Shell – Handy zuerst, kleine Symbole,
+   klare Abstaende, keine Ueberlappungen. Nur Style, keine Funktion. */
+:root{color-scheme:dark}
+*{-webkit-tap-highlight-color:transparent}
+button,input{font-family:inherit}
+button{touch-action:manipulation;transition:transform .12s,opacity .12s,background .15s}
+button:active{transform:scale(.97)}
+button:disabled{opacity:.5;cursor:default;transform:none}
+:focus-visible{outline:2px solid #22c8ff;outline-offset:2px}
+/* Gate / Registrierung / Anmeldung */
+#gate{padding:calc(20px + env(safe-area-inset-top)) 14px calc(20px + env(safe-area-inset-bottom))}
+.sub{font-size:15px;text-align:center}
+.card{border-radius:20px;padding:18px 16px}
+.two{gap:10px}
+.two button{min-height:50px;padding:12px 6px;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+form{gap:11px}
+input{min-height:50px;padding:12px 14px;border-radius:13px}
+input::placeholder{color:#b9b3d9;opacity:1}
+input:focus{outline:2px solid #8b3dff;outline-offset:0;border-color:transparent}
+input[readonly]{color:#b9b3d9}
+label{min-height:44px;line-height:1.3}
+label input[type=checkbox]{width:21px;height:21px;flex:0 0 auto;accent-color:#ff2e88}
+form .primary,form .ghost{min-height:50px;padding:12px 10px;font-size:15px}
+#msg{line-height:1.4;overflow-wrap:anywhere}
+/* Kopfleiste: kompakt, Symbole klein, nichts abgeschnitten */
+#topbar{gap:8px;padding:calc(7px + env(safe-area-inset-top)) 10px 7px}
+#topbar .brand{font-size:18px;text-align:center}
+#topbar button{min-height:40px;padding:7px 12px;font-size:13px;white-space:nowrap}
+/* Hauptnavigation: 7 gleiche Spalten, aktive Markierung oben */
+nav{display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}
+nav button{position:relative;padding:7px 0 6px;font-size:10px;line-height:1.35;letter-spacing:-.01em;color:#a79fd6}
+nav button.on{color:#fff}
+nav button.on:before{content:"";position:absolute;top:0;left:28%;right:28%;height:3px;
+ border-radius:0 0 4px 4px;background:linear-gradient(90deg,#ff2e88,#22c8ff);
+ box-shadow:0 0 10px #ff2e88aa}
+nav .plus{font-size:21px;line-height:1.5;padding-top:5px}
+/* Gesamtmenue + Sheet */
+#drawer{background:#03020cb8;backdrop-filter:blur(3px)}
+#drawer .panel{padding:calc(14px + env(safe-area-inset-top)) 14px calc(16px + env(safe-area-inset-bottom))}
+#drawer h2{font-size:20px}
+#drawer .grid{gap:9px}
+#drawer .grid button{min-height:52px;padding:10px 6px;font-size:14px;line-height:1.3;
+ overflow:hidden;text-overflow:ellipsis;border:1px solid #ffffff14}
+#sheet{background:#03020cb8;backdrop-filter:blur(3px);padding:14px}
+#sheet h2{margin:2px 0 8px;font-size:20px}
+#sheet .row{gap:14px;font-size:16px}
+#sheet .row b{text-align:right;overflow-wrap:anywhere}
+#sheet .actions button{min-height:50px;font-size:15px}
+@media(max-width:380px){.logo{font-size:34px}.card{padding:16px 12px}
+ #topbar button{padding-inline:9px}nav button{font-size:9.5px}}
+@media (prefers-reduced-motion:reduce){button{transition:none}button:active{transform:none}}
 </style></head><body>
 <section id="gate">
  <div class="logo">🔥 Fli<b>vanto</b></div>
@@ -123,7 +175,7 @@ body.immersive-live #frame{flex:1 1 auto;width:100%;height:100%;min-height:0}
 <div id="sheet" role="dialog"><div class="card"><h2 id="sheetTitle"></h2><div id="sheetBody"></div>
 <div class="actions"><button class="primary" id="sheetClose">Schließen</button></div></div></div>
 <script>
-const VERSION='2026.12.31-20';
+const VERSION='2026.12.31-21';
 const $=s=>document.querySelector(s);
 async function api(path,body){
  const r=await fetch(path,{method:body?'POST':'GET',credentials:'same-origin',
