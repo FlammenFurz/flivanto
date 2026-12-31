@@ -290,3 +290,13 @@ body::before{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
 .ytCardTitle:focus-visible{outline:3px solid #fff;outline-offset:2px;border-radius:8px}
 .ytCardBtns{flex-wrap:wrap}
 .ytCardBtns button{flex:1 1 auto}
+
+/* Snapshot 67 (2146, KI5): alle YouTube-Knoepfe fingerfreundlich
+   (mind. 44px: Suche, Kategorien, Karten, Verlauf, Hinweis,
+   „Alle ansehen“ waren 36-42px), rotes Play-Zeichen unveraendert. */
+.ytFilterBtn{width:44px;height:44px}
+.ytPill{min-height:44px}
+.ytCardBtns button{min-height:44px}
+.ytRecent button,.ytResultsHead button{min-height:44px}
+.ytNotice button{min-width:44px;min-height:44px}
+#ytAllBtn{min-height:44px;padding:8px 4px}

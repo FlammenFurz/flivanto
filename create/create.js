@@ -397,7 +397,16 @@ async function listDrafts(){show('draftsView');
    Hinweis verschwindet bei spaeter Mini-Ack, Pause-API pausiert
    ehrlich nur den lokalen Embed statt Mini zu faken, und ein
    Sync-Ueberhang ueber 200 (Konto voll + localOnly) wird nicht
-   still abgeschnitten. Regeln unveraendert. */
+   still abgeschnitten. Regeln unveraendert.
+   Snapshot 67 (2141-2150, KI5): Startzeit t=1h30 = 1 Std. 30 Min.
+   (vorher 1 Std. 30 Sek.), Startzeiten immer ganzzahlig; ein
+   moderiertes Video wird auch im Konto geloescht (Pending-Delete,
+   sonst kam es naechste Sitzung zurueck), Pending-Deletes werden
+   nicht mehr bei 50 abgeschnitten, Konto-voll (409) beim Merken
+   behaelt das Video ehrlich nur auf diesem Geraet, Konto-Abgleich
+   geht bei Merken-Busy/parallel nicht mehr verloren (Queue).
+   Regeln unveraendert: YT in Flivanto, Reiterwechsel laeuft im
+   Mini-Player weiter, Live stoppt, kein Upload/Beispiele. */
 const YT_CATS=[['🎵 Musik','Musik Hits'],['🔥 Hardtekk','Hardtekk Mix'],['🎮 Gaming','Gaming'],['🔴 Live','Live-Streams'],['😄 Comedy','Comedy'],['🎙 Podcasts','Podcasts'],['📰 Nachrichten','Nachrichten heute'],['🎬 Doku','Dokumentation']];
 let ytCurrent=null,ytShowAll=false,ytSearchSeq=0,ytLoadSeq=0,ytLoadPending=false,ytPlayingId=null,ytPlayingStart=null,ytMiniActive=false,ytMiniPaused=false,ytAckTimer=null,ytMiniTitle='';
 // Snapshot 53 (KI6): ytCurrentChecked nur nach Server-Pruefung true.
@@ -470,14 +479,14 @@ function ytNotifyPlay(){if(parent===window||!ytCurrent)return;
 // wechsel, Hintergrund oder blossem Laden eines anderen Videos -
 // dann laeuft das Lied im Mini-Player der Shell weiter (Hats).
 function ytNotifyStop(reason){clearTimeout(ytAckTimer);ytAckTimer=null;
- if(!ytPlayingId){ytMiniActive=false;ytMiniPaused=false;ytMiniTitle='';ytSyncPlayUi();
+ if(!ytPlayingId){ytMiniActive=false;ytMiniPaused=false;ytMiniTitle='';ytPlayingStart=null;ytSyncPlayUi();
   // Snapshot 51 (KI6): Live-Start stoppt auch dann, wenn diese
   // Seite den Mini-Player (noch) nicht kennt (Rueckkehr in den
   // YT-Reiter, Antwort auf yt-query steht noch aus).
   if(reason==='live'&&parent!==window)
    try{parent.postMessage({type:'flivanto:yt-stop',reason:'live'},location.origin)}catch(e){}
   return}
- const id=ytPlayingId;ytPlayingId=null;ytMiniActive=false;ytMiniPaused=false;ytMiniTitle='';ytSyncPlayUi();
+ const id=ytPlayingId;ytPlayingId=null;ytPlayingStart=null;ytMiniActive=false;ytMiniPaused=false;ytMiniTitle='';ytSyncPlayUi();
  if(parent===window)return;
  // Snapshot 52 (KI4): Live stoppt IMMER - ohne videoId senden, sonst
  // ignoriert die Shell den Stopp, wenn ihre Mini-ID von unserer
@@ -538,7 +547,7 @@ function ytMiniStopped(id,reason){
  // Echte Stopps (Live/Session/Schliessen) gelten auch dann.
  if(ytAckTimer&&(!reason||reason==='none'))return;
  if(id&&ytPlayingId&&id!==ytPlayingId)return;
- clearTimeout(ytAckTimer);ytAckTimer=null;ytPlayingId=null;ytMiniActive=false;ytMiniPaused=false;ytMiniTitle='';
+ clearTimeout(ytAckTimer);ytAckTimer=null;ytPlayingId=null;ytPlayingStart=null;ytMiniActive=false;ytMiniPaused=false;ytMiniTitle='';
  if(ytCurrent)ytShowThumb();ytSyncPlayUi()}
 // 66 (2050): Pause ehrlich - nur der lokale Embed kann hier
 // pausiert werden. Vorher tat ytMiniAck so, als haette der
@@ -562,19 +571,25 @@ function ytNotice(msg,kind){const n=$('#ytNotice');if(!n)return;
  if(msg)ytNotice.gen=(ytNotice.gen||0)+1;
  if(!msg){n.hidden=true;return}
  n.className='ytNotice'+(kind?' '+kind:'');$('#ytNoticeText').textContent=msg;n.hidden=false}
+function ytStartValue(t){const cap=v=>Number.isFinite(v)&&v>0?Math.min(Math.floor(v),12*3600):0;
+ const str=String(t||'');
+ const colon=str.match(/^(?:(\d{1,3}):)?([0-5]?\d):([0-5]\d)$/);
+ if(colon)return cap((+colon[1]||0)*3600+(+colon[2])*60+(+colon[3]));
+ const m=str.match(/^(?:(\d+)h)?(?:(\d+)m)?(\d+)?(s)?$/);
+ if(!m||(!m[1]&&!m[2]&&!m[3]))return 0;
+ // 67 (2141): t=1h30 meint 1 Std. 30 Min. (nackte Zahl nach h =
+ // Minuten, wie t=1m30 nackt Sekunden meint) - vorher wurde daraus
+ // 1 Std. 30 Sek. und das Lied sprang an die falsche Stelle.
+ if(m[1]&&!m[2]&&m[3]&&!m[4])return cap((+m[1])*3600+(+m[3])*60);
+ return cap((+m[1]||0)*3600+(+m[2]||0)*60+(+m[3]||0))}
 function ytParseStart(u){const t=u.searchParams.get('t')||u.searchParams.get('start')||u.searchParams.get('time_continue')||'';
  // Snapshot 47: auch 't=1:30' / 't=1:02:03' (so schreiben Menschen
  // Startzeiten oft) und absurd grosse Werte kappen statt sie als
  // Start ans Embed zu geben (Video wuerde sonst nie starten).
- const cap=v=>Number.isFinite(v)&&v>0?Math.min(Math.floor(v),12*3600):0;
- const colon=String(t).match(/^(?:(\d{1,3}):)?([0-5]?\d):([0-5]\d)$/);
- if(colon)return cap((+colon[1]||0)*3600+(+colon[2])*60+(+colon[3]));
- const m=String(t).match(/^(?:(\d+)h)?(?:(\d+)m)?(\d+)?s?$/);
- if(m&&(m[1]||m[2]||m[3]))return cap((+m[1]||0)*3600+(+m[2]||0)*60+(+m[3]||0));
- const h=String(u.hash||'').match(/t=(?:(\d{1,3}):)?([0-5]?\d):([0-5]\d)|t=(?:(\d+)h)?(?:(\d+)m)?(\d+)?s?/);
+ if(t)return ytStartValue(t);
+ const h=String(u.hash||'').match(/t=([^&]+)/);
  if(!h)return 0;
- return h[2]!==undefined?cap((+h[1]||0)*3600+(+h[2])*60+(+h[3]))
-  :cap((+h[4]||0)*3600+(+h[5]||0)*60+(+h[6]||0))}
+ try{return ytStartValue(decodeURIComponent(h[1]))}catch(e){return ytStartValue(h[1])}}
 function ytParseLink(raw,depth){if(!raw||depth>2)return null;
  // Snapshot 58 (1247): aus HTML kopierte Links (&amp;) wieder lesbar.
  const t=String(raw).trim().slice(0,4000).replace(/&amp;/gi,'&');if(!t)return null;
@@ -677,6 +692,10 @@ function ytBlocked(id){ytCheckedIds.delete(id);ytBlockedIds.add(id); // 66 (2048
  ['#ytLinkInput','#ytSearchInput'].forEach(sel=>{const inp=$(sel);
   if(inp&&typeof inp.value==='string'&&inp.value&&ytIdFromLink(inp.value)===id)inp.value=''});
  ytStore(ytSaved().filter(x=>x.id!==id));
+ // 67 (2149): Konto-Kopie auch loeschen (Pending-Delete, Abgleich
+ // fuehrt es aus) - sonst kam das moderierte Video in der naechsten
+ // Sitzung per Konto-Liste in die Merkliste zurueck.
+ ytSetPendingDelete(id,true);
  $$('[data-yt-save="'+id+'"]').forEach(b=>{
   const card=b.closest('.ytCardItem');if(card)card.remove()});
  // Snapshot 60 (1448): Ergebnis-Zaehler ehrlich nachziehen, sonst
@@ -757,9 +776,12 @@ function ytLoad(id,title,author,start){
  // durchs Vorschaubild - sonst stoppte/neustartete es, obwohl
  // erneutes Play ausdruecklich nicht neu starten soll. Andere
  // Startzeit (t=) ist ein ausdruecklicher Sprung und laedt neu.
+ // 67 (2141): Startzeit immer ganzzahlig/gedeckelt (Karte/Restore
+ // konnte 30.5 liefern - Embed-Start waere ungueltig gewesen).
+ start=Math.min(Math.max(0,Math.floor(+start||0)),43200);
  const keepLocal=id===ytPlayingId&&!!$('#ytPlayer iframe')
-  &&ytCurrent&&ytCurrent.id===id&&(start||0)===(ytCurrent.start||0);
- ytCurrent={id,title:title||'',author:author||'',start:start||0};ytCurrentChecked=true;
+  &&ytCurrent&&ytCurrent.id===id&&start===(ytCurrent.start||0);
+ ytCurrent={id,title:title||'',author:author||'',start};ytCurrentChecked=true;
  ytPersist();
  if(!keepLocal)ytShowThumb();
  ytShowMeta();ytSyncPlayUi()}
@@ -892,9 +914,13 @@ async function ytShare(id,title,start){const url=ytCanonical(id,start);
 const ytSaveBusy=new Set();
 let ytSaveReserved=0; // Snapshot 61 (1545): laufende Merken-Vorgaenge zaehlen an der 200er-Grenze mit
 function ytPendingDeletes(){try{const l=JSON.parse(localStorage.getItem('flivantoYoutubePendingDelete')||'[]');
- return Array.isArray(l)?l.filter(x=>/^[A-Za-z0-9_-]{11}$/.test(x)):[]}catch(e){return[]}}
+ // 67 (2148): doppelte/kaputte Eintraege raus, Deckel wie Merkliste
+ // (400) statt 50 - vorher fiel ab dem 51. Offline-Loeschen das
+ // neue Pending-Delete still weg und das Video kam per Abgleich
+ // wieder, obwohl es entfernt war.
+ return Array.isArray(l)?[...new Set(l.filter(x=>/^[A-Za-z0-9_-]{11}$/.test(x)))].slice(-400):[]}catch(e){return[]}}
 function ytSetPendingDelete(id,on){const l=ytPendingDeletes().filter(x=>x!==id);if(on)l.push(id);
- try{localStorage.setItem('flivantoYoutubePendingDelete',JSON.stringify(l.slice(0,50)))}catch(e){}}
+ try{localStorage.setItem('flivantoYoutubePendingDelete',JSON.stringify(l.slice(-400)))}catch(e){}}
 async function ytToggleSave(it){
  if(ytSaveBusy.has(it.id))return;
  // Snapshot 61 (1545): zwei parallele Merken-Tipps an der
@@ -967,6 +993,15 @@ async function ytToggleSaveInner(it){
  if(ytRespOk(r,j)){const l=ytSaved().filter(x=>x.id!==it.id);
   l.unshift({id:it.id,title:(typeof j.title==='string'&&j.title)||it.title||'',author:(typeof j.author==='string'&&j.author)||it.author||'',start:it.start||0,at:new Date().toISOString()});
   ytStore(l);ytRenderSaved();ytSyncSaveBtn();toast('Video in deinem Konto gemerkt.')}
+ else if(r.status===409){ // 67 (2148): Konto voll (anderes Geraet) -
+  // geprueftes Video ehrlich nur auf diesem Geraet behalten statt
+  // es ganz zu verlieren; Abgleich laedt es hoch, sobald Platz ist.
+  const l=ytSaved();
+  if(l.length<200&&!l.some(x=>x.id===it.id)){
+   l.unshift({id:it.id,title:it.title||'',author:it.author||'',start:it.start||0,at:new Date().toISOString(),localOnly:true});
+   ytStore(l);ytRenderSaved();ytSyncSaveBtn();
+   ytNotice('Merkliste im Konto ist voll (200). Video bleibt nur auf diesem Gerät gemerkt – bitte erst eins entfernen, dann landet es im Konto.','info')}
+  else ytNotice('Merkliste ist voll (200 Videos). Bitte erst eins entfernen, dann geht Merken wieder.','info')}
  else{if(r.status===403)ytBlocked(it.id);
   ytNotice((typeof j.error==='string'&&j.error)||'Merken gerade nicht möglich.',r.status===403?'err':'')}}
 function ytCard(it,opts){opts=opts||{};
@@ -1178,7 +1213,7 @@ function ytInit(){
    ytCurrentChecked=false; // erst Server-Pruefung, dann Abspielen
    ytCurrent={id:last.id,title:String(last.title||'').slice(0,200),
     author:String(last.author||'').slice(0,120),
-    start:Number.isFinite(last.start)?Math.min(Math.max(0,last.start),43200):0};
+    start:Number.isFinite(+last.start)?Math.min(Math.max(0,Math.floor(+last.start)),43200):0}; // 67: ganzzahlig
    $('#ytLinkInput').value=ytCanonical(last.id,ytCurrent.start);ytShowThumb();ytShowMeta()}}catch(e){}
  ytSyncPlayUi();
  // Shell hat mit dem Mini-Player uebernommen (Reiterwechsel, Seite
@@ -1212,10 +1247,23 @@ function ytInit(){
  document.addEventListener('visibilitychange',()=>{
   if(document.visibilityState==='visible')refresh()});
  ytSyncSaved()}
+let ytSyncRunning=false,ytSyncQueued=false,ytSyncTimer=null;
 async function ytSyncSaved(retry){
+ // 67 (2148): Abgleich geht nicht mehr verloren. Vorher: war beim
+ // Retry (1,2 s) Merken noch busy, kam nie ein weiterer Versuch;
+ // zwei parallele Abgleiche konnten sich gegenseitig ueberholen.
+ // Jetzt: einer laeuft, weitere Wuensche stehen in der Queue.
+ if(ytSyncRunning){ytSyncQueued=true;return}
  // Snapshot 52 (KI4): laeuft gerade Merken/Entfernen, wuerde der
  // Abgleich dessen frischen Stand mit aelterem Server-Stand loeschen.
- if(ytSaveBusy.size){if(!retry)setTimeout(()=>ytSyncSaved(true),1200);return}
+ if(ytSaveBusy.size){if(!ytSyncTimer)ytSyncTimer=setTimeout(
+   ()=>{ytSyncTimer=null;ytSyncSaved(true)},1200);return}
+ ytSyncRunning=true;
+ try{await ytSyncSavedInner()}
+ finally{ytSyncRunning=false;
+  if(ytSyncQueued){ytSyncQueued=false;
+   setTimeout(()=>ytSyncSaved(true),300)}}}
+async function ytSyncSavedInner(){
  // Snapshot 58 (1246): Generation merken - aendert sich Merken
  // waehrend des Abgleichs, nicht mit altem Server-Stand ueber-
  // schreiben, sondern neu abgleichen.
