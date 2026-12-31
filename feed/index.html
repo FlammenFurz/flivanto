@@ -10,7 +10,10 @@ body{padding:18px 14px calc(28px + env(safe-area-inset-bottom));background:#0703
 /* Snapshot 39/54 (806): Hintergrund fest/static (Pink/Blau), kein
    Wackeln/Driften/Fliessen – ausdruecklich ohne Animation/Transform.
    Nur Karten fliegen ein, Glow pulsiert, Icons schweben, Buttons leuchten. */
-body::before{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;animation:none;transform:none;
+/* 86 (4098): Hintergrund statisch und stabil - feste Hoehe in
+   lvh, damit die mobile Browserleiste den Verlauf beim Scrollen
+   nicht verschiebt/streckt; keine Animation, kein Transform. */
+body::before{content:"";position:fixed;top:0;left:0;right:0;height:100vh;height:100lvh;z-index:0;pointer-events:none;animation:none;transform:none;will-change:auto;
  background:radial-gradient(45% 32% at 18% 8%,#ff2e8866,transparent 70%),radial-gradient(45% 32% at 88% 32%,#2255ff55,transparent 70%),radial-gradient(38% 28% at 55% 88%,#7b2bff44,transparent 70%)}
 main{max-width:560px;margin:0 auto;position:relative;z-index:1}
 .hello{color:#bcd6ff;margin:0 0 2px;font-size:15px;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
@@ -27,7 +30,9 @@ h1 .grad{background:linear-gradient(90deg,#ff2e88,#7b2bff,#22c8ff,#ff2e88);-webk
 .card[hidden]{display:none} /* 54 (802): Dating ohne Dating-Profil wirklich unsichtbar */
 .card:active{transform:scale(.985)}
 @media (hover:hover) and (pointer:fine){.card:hover{transform:translateY(-2px)}}
-.card:focus-visible{outline:2px solid #22c8ff;outline-offset:2px;opacity:1}
+/* 86 (4097): Karten ohne Rand, nur Glow - auch der Tastatur-
+   Fokus ist ein starker Glow statt einer Outline-Linie. */
+.card:focus-visible{outline:none;opacity:1;box-shadow:0 0 42px 8px #22c8ff88,0 0 34px var(--glow,#ff2e8870)}
 /* Karten fliegen gestaffelt ein, danach pulsiert der Glow dezent.
    fill-mode backwards (nicht both), damit :active/:hover danach greifen. */
 /* Sicherheitsnetz: auch wenn das Animations-Skript ausfaellt, werden die
@@ -83,10 +88,10 @@ body.anim-off .news .nico{animation-play-state:paused!important}
 /* Snapshot 56 (1001-1010, KI1): News-Hinweis ist ein echter Knopf
    (öffnet die News in der Shell direkt), keine Umrandung, 44px+. */
 button.news{width:100%;min-height:44px;font:inherit;text-align:left;cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
-button.news:focus-visible{outline:2px solid #22c8ff;outline-offset:2px}
+button.news:focus-visible{outline:none;box-shadow:0 0 42px 8px #22c8ff88,0 0 38px #7b2bff70} /* 86 (4097) */
 button.news:active{transform:scale(.99)}
 #retryStand{max-width:100%;overflow-wrap:anywhere;border:0;border-radius:999px;min-height:44px;padding:11px 16px;margin:0 0 14px;background:linear-gradient(90deg,#c2185b,#6a1bff);color:#fff;font:inherit;font-weight:800;cursor:pointer;touch-action:manipulation}
-#retryStand[hidden]{display:none}#retryStand:focus-visible{outline:2px solid #22c8ff;outline-offset:2px}
+#retryStand[hidden]{display:none}#retryStand:focus-visible{outline:none;box-shadow:0 0 38px 8px #22c8ff88,0 0 32px #ff2e8870} /* 86 (4097) */
 #retryStand:disabled{opacity:.55;cursor:default}
 /* 51 (501): Spezifitaet schlaegt .js-anim .card.in, sonst blieb die Abdunklung wirkungslos */
 .js-anim .card.in[aria-disabled="true"],.card[aria-disabled="true"]{opacity:.82;cursor:default}
@@ -163,7 +168,7 @@ body.anim-off .card .ico,body.anim-off .card .btn,body.anim-off .card .btn::afte
 <button type="button" class="card yt" id="cYt" aria-describedby="ytMeta" aria-label="YouTube in Flivanto öffnen: suchen, Link einfügen und Videos merken">
  <span class="ico" aria-hidden="true"><svg class="ytmark" viewBox="0 0 28 20" focusable="false"><rect width="28" height="20" rx="5" fill="#ff0033"/><path d="M11 5.5v9l8-4.5z" fill="#fff"/></svg></span>
  <span class="h">YouTube</span>
- <span class="p">Suchen, Link einfügen und Videos merken – direkt in Flivanto, ohne App-Wechsel. Läuft beim Reiterwechsel weiter, Live stoppt es. Zurück geht dort erst aus der Unteransicht zum YT-Start, dann hierher.</span><span class="meta" id="ytMeta"></span>
+ <span class="p">Suchen, YouTube-Link in jeder Schreibweise einfügen und Videos merken – direkt in Flivanto, ohne App-Wechsel, kein Upload, keine Beispielvideos. Läuft beim Reiterwechsel weiter, Live stoppt es. Zurück geht dort erst aus der Unteransicht zum YT-Start, dann hierher.</span><span class="meta" id="ytMeta"></span>
  <span class="btn" id="ytBtn">▶ In Flivanto ansehen →</span></button>
 <button type="button" class="card chat" id="cChat" aria-describedby="chatMeta" aria-label="Chaträume öffnen">
  <span class="ico" aria-hidden="true">💬</span><span class="h">Chaträume</span>
@@ -199,6 +204,14 @@ function go(msg,path){if(leaving)return;setLeaving(true);
  // eines neuen Tipps nach pageshow-Rueckkehr nicht frueh loesen.
  leavingTimer=setTimeout(()=>setLeaving(false),2500);
  if(parent!==window)parent.postMessage(msg,location.origin);else location.href=path}
+/* 86 (4096): Kein Upload auf Home - gezogene Dateien oeffnen/
+   laden nichts, der Browser navigiert nicht zur Datei weg. */
+addEventListener('dragover',e=>{
+ if(e.dataTransfer&&[...(e.dataTransfer.types||[])].includes('Files')){
+  e.preventDefault();e.dataTransfer.dropEffect='none'}});
+addEventListener('drop',e=>{
+ if(e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files.length)
+  e.preventDefault()});
 if(parent===window){document.querySelector('.sub').textContent='Tippe auf einen Bereich.';
  document.getElementById('newsHint').innerHTML='<span class="nico" aria-hidden="true">📰</span><span class="newsText"><b>Neuigkeiten:</b> Tippe hier zur Startseite – dort steht alles oben im <b>☰ Menü</b> unter <b>📰 News</b>.</span><span class="newsGo" aria-hidden="true">📰 News ansehen →</span>'}
 // Snapshot 56 (1001-1010, KI1): News direkt aus Home öffnen (Shell
