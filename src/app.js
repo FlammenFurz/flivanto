@@ -286,7 +286,7 @@ async function currentUser(env, req) {
   // geben statt null (vorher 401 auf /api/me, Einspruch-Anzeige tot);
   // das Banned-Gate im Router-Handler unten blockiert alles ausser
   // /api/me, Logout und Profilbild-GET ehrlich mit 403.
-  if (row.deactivated_at || !row.email_verified_at || !adultOk(row.birthdate)) {
+  if ((row.deactivated_at && !row.is_banned && !(row.suspended_until && String(row.suspended_until).replace(' ', 'T') > nowIso())) || !row.email_verified_at || !adultOk(row.birthdate)) { // Snapshot 59: Einspruch-Sitzung nicht loeschen
     await run(env, 'DELETE FROM sessions WHERE id=?1', row.session_id);
     return null;
   }
@@ -743,14 +743,22 @@ async function login(env, req, body) {
     return fail(401, 'invalid_login', 'Login oder Passwort falsch.');
   }
   if (!user.email_verified_at) return fail(403, 'email_not_verified', 'Bitte zuerst deine E-Mail-Adresse bestätigen.');
-  if (user.is_banned && !isMainAdmin(user)) return fail(403, 'banned', '🚫 Dieses Konto ist dauerhaft gesperrt.'); // Haupt-Admin nie gesperrt
-  if (!isMainAdmin(user) && user.suspended_until && String(user.suspended_until).replace(' ', 'T') > nowIso()) return fail(403, 'suspended', '🚫 Konto gesperrt bis ' + new Date(user.suspended_until).toLocaleString('de-DE') + '.');
+  // Snapshot 59 (KI9, 1383): Gesperrte (Strike/permanent) bekommen
+  // eine Einspruch-Sitzung statt 403 ohne Session - Strike loescht
+  // alle Sessions, danach war der Einspruch unerreichbar. Das
+  // Router-Gate + Handler-Gate lassen damit nur /api/me, Logout
+  // und me/moderation(/appeal) zu, alles andere bleibt 403.
+  // Haupt-Admin wird nie gesperrt (appealOnly bleibt false).
+  const suspendedUntil = !isMainAdmin(user) && user.suspended_until
+    && String(user.suspended_until).replace(' ', 'T') > nowIso()
+    ? String(user.suspended_until).replace(' ', 'T') : null;
+  const appealOnly = !isMainAdmin(user) && (!!user.is_banned || !!suspendedUntil);
   if (!adultOk(user.birthdate)) return fail(403, 'age_not_eligible', 'Flivanto ist nur ab 18 Jahren.');
   // Snapshot 49: Deaktivieren verspricht "durch erneute Anmeldung
   // wieder aktiviert" (legacy createSession tut das), der App-Login
   // blockierte aber fuer immer. Nach Passwort+allen Checks oben
   // reaktivieren; Dating bleibt aus, Matches bleiben beendet.
-  if (user.deactivated_at) {
+  if (user.deactivated_at && !appealOnly) { // Snapshot 59: Sperre reaktiviert nichts
     await run(env, 'UPDATE users SET deactivated_at=NULL, updated_at=?1 WHERE id=?2', nowIso(), user.id);
     user.deactivated_at = null;
   }
@@ -765,7 +773,12 @@ async function login(env, req, body) {
   }
   const token = await createSession(env, req, user.id); // multi-device: old sessions stay valid
   await attachProfileMedia(env, user);
-  return json(200, { ok: true, user: publicUser(user, { self: true }) },
+  return json(200, { ok: true, user: publicUser(user, { self: true }),
+    ...(appealOnly ? { appeal_only: true,
+      suspension: { permanent: !!user.is_banned, until: user.is_banned ? null : suspendedUntil },
+      message: user.is_banned
+        ? '🚫 Dieses Konto ist dauerhaft gesperrt. Du kannst in der App Einspruch einlegen.'
+        : `🚫 Konto gesperrt bis ${new Date(suspendedUntil).toLocaleString('de-DE')}. Du kannst in der App Einspruch einlegen.` } : {}) },
     { 'set-cookie': sessionCookie(req, token, SESSION_DAYS * 86400) });
 }
 
@@ -777,7 +790,7 @@ async function passwordResetRequest(env, req, body) {
   if (!(await limitBy(env, req, 'pwreset-ip', '', 10, 3600))) return generic;
   if (!(await limitBy(env, req, 'pwreset', email, 3, 3600))) return generic;
   const user = await first(env, 'SELECT * FROM users WHERE email=?1 AND email_verified_at IS NOT NULL', email);
-  if (user && (!user.is_banned || isMainAdmin(user)) && emailConfigured(env)) { try { await mailTokenLink(env, user, 'password_reset'); } catch { /* generic */ } }
+  if (user && emailConfigured(env)) { try { await mailTokenLink(env, user, 'password_reset'); } catch { /* generic */ } } // Snapshot 59: auch Gesperrte (Einspruch nach Reset+Login)
   return generic;
 }
 async function passwordResetConfirm(env, req, body) {
@@ -792,7 +805,7 @@ async function passwordResetConfirm(env, req, body) {
   // Snapshot 48: Reset nur fuer verifizierte, erwachsene, aktive Konten
   // (vorher wechselte auch ein gesperrtes/deaktiviertes Konto sein
   // Passwort) - und der Link bleibt bei Ablehnung gueltig.
-  if (!row.email_verified_at || (row.is_banned && !isMainAdmin(row)) || row.deactivated_at || !adultOk(row.birthdate)) {
+  if (!row.email_verified_at || !adultOk(row.birthdate)) { // Snapshot 59: Sperre/Deaktivierung blockiert Reset nicht (Login danach nur Einspruch)
     return fail(403, 'not_eligible', 'Konto kann so nicht wiederhergestellt werden.');
   }
   const usedAt = await consumeEmailToken(env, row);
@@ -1485,8 +1498,23 @@ const GAME_ROOM_CATALOG = {
   'vier-gewinnt':[2,2],
   'tic-tac-toe':[2,2],
   kniffel:[2,4],
+  // Snapshot 59 (KI9, 1381): Mau-Mau als 5. Spiel in der Allowlist.
+  // Spielergrenzen kommen unten aus der Engine (gameBounds), der
+  // Katalogwert ist nur Fallback, falls die Engine keine nennt.
+  'mau-mau':[2,4],
 };
-const GAME_TYPE_ALIASES = { tictactoe: 'tic-tac-toe', tic_tac_toe: 'tic-tac-toe' };
+const GAME_TYPE_ALIASES = { tictactoe: 'tic-tac-toe', tic_tac_toe: 'tic-tac-toe',
+  maumau: 'mau-mau', mau_mau: 'mau-mau' };
+// Engine-Grenzen gewinnen ueber den Katalog-Fallback, damit ein
+// neues Spiel (Mau-Mau) nicht an einer veralteten Zahl scheitert.
+function gameBounds(gameType) {
+  const canon = GAME_TYPE_ALIASES[gameType] || gameType;
+  const meta = ENGINE_GAMES[gameType] || ENGINE_GAMES[canon] || {};
+  const cat = GAME_ROOM_CATALOG[canon] || [2, 4];
+  const min = Number.isSafeInteger(meta.min) ? meta.min : cat[0];
+  const max = Number.isSafeInteger(meta.max) ? meta.max : cat[1];
+  return [Math.min(min, max), Math.max(min, max)];
+}
 function canonicalGameType(raw) {
   if (!isStr(raw)) return null;
   const canon = GAME_TYPE_ALIASES[raw.trim().toLowerCase()] || raw.trim().toLowerCase();
@@ -1832,7 +1860,7 @@ async function gameRooms(env, req, user, body, path, method, url) {
         (SELECT COUNT(*) FROM game_room_members m WHERE m.room_id=r.id AND m.role='spectator') AS spectators
        FROM game_rooms r JOIN users u ON u.id=r.host_id
        WHERE r.visibility='public' AND r.status IN ('waiting','playing')
-         AND r.game_type IN ('ludo','vier-gewinnt','tic-tac-toe','tictactoe','kniffel')
+         AND r.game_type IN ('ludo','vier-gewinnt','tic-tac-toe','tictactoe','kniffel','mau-mau')
        ORDER BY r.id DESC LIMIT 51`);
     return json(200, { ok: true, truncated: rows.length > 50, rooms: rows.slice(0, 50).map((r) => ({
       id: r.id, game_type: r.game_type, title: r.title, status: r.status,
@@ -1848,7 +1876,7 @@ async function gameRooms(env, req, user, body, path, method, url) {
     // nie spielbar wird (Katalog kennt mehr Typen als die Engine).
     const gameType = canonicalGameType(body.game_type);
     if (!gameType) return invalidGameFail();
-    const [gameMin, gameMax] = GAME_ROOM_CATALOG[GAME_TYPE_ALIASES[gameType] || gameType];
+    const [gameMin, gameMax] = gameBounds(gameType);
     const title = body.title == null ? '' : (isStr(body.title) ? body.title.trim() : null);
     if (title === null || [...title].length > 80 || hasControlChars(title)) return fail(400, 'invalid_title', 'Titel: bitte höchstens 80 Zeichen.');
     const visibility = body.visibility == null ? 'code' : body.visibility;
@@ -1880,8 +1908,8 @@ async function gameRooms(env, req, user, body, path, method, url) {
   if (path === '/api/game-rooms/catalog' && method === 'GET') {
     return json(200, { ok: true, games: availableGameTypes().map((type) => ({
       type, ...ENGINE_GAMES[type],
-      min: GAME_ROOM_CATALOG[GAME_TYPE_ALIASES[type] || type][0],
-      max: GAME_ROOM_CATALOG[GAME_TYPE_ALIASES[type] || type][1],
+      min: gameBounds(type)[0],
+      max: gameBounds(type)[1],
     })) });
   }
   if (path === '/api/game-rooms/join' && method === 'POST') {
@@ -1986,7 +2014,7 @@ async function gameRooms(env, req, user, body, path, method, url) {
     if (room.status !== 'playing') return fail(409, 'game_not_started', 'Das Spiel wurde noch nicht gestartet.');
     if (!(await rateLimit(env, `game-room-action:${user.id}`, 300, 60))) return fail(429, 'rate_limited', 'Zu viele Spielzüge in kurzer Zeit.');
     const move = isStr(body.action) ? body.action : '';
-    if (!/^[a-z]{2,12}$/.test(move)) return fail(400, 'invalid_action', 'Ungültiger Spielzug.');
+    if (!/^[a-z][a-z_-]{1,23}$/.test(move)) return fail(400, 'invalid_action', 'Ungültiger Spielzug.'); // Snapshot 59: Bindestrich-Aktionen (Mau-Mau)
     const params = (body.body && typeof body.body === 'object' && !Array.isArray(body.body)) ? body.body
       : (body.params && typeof body.params === 'object' && !Array.isArray(body.params)) ? body.params : body;
     // Text-Spielzuege (Wort/Stadt-Land-Fluss/Tippen) serverseitig
@@ -2027,7 +2055,7 @@ async function gameRooms(env, req, user, body, path, method, url) {
     const aiFillers = body.ai_fillers == null ? room.ai_fillers : body.ai_fillers;
     const playersRow = await first(env, `SELECT COUNT(*) AS c FROM game_room_members WHERE room_id=?1 AND role='player'`, room.id);
     const roomCap = Math.min(room.max_players,
-      GAME_ROOM_CATALOG[GAME_TYPE_ALIASES[room.game_type] || room.game_type]?.[1] ?? room.max_players);
+      gameBounds(room.game_type)[1]);
     if (!Number.isSafeInteger(aiFillers) || aiFillers < 0 || (playersRow?.c ?? 0) + aiFillers > roomCap) {
       return fail(400, 'invalid_ai_fillers', 'KI-Mitspieler passen nicht in diesen Raum.');
     }
@@ -2044,7 +2072,7 @@ async function gameRooms(env, req, user, body, path, method, url) {
     const gameType = canonicalGameType(room.game_type);
     if (!gameType) return invalidGameFail();
     const meta = ENGINE_GAMES[gameType];
-    const [gameMin, gameMax] = GAME_ROOM_CATALOG[GAME_TYPE_ALIASES[gameType] || gameType];
+    const [gameMin, gameMax] = gameBounds(gameType);
     // Snapshot 55 (KI8): Status atomar beanspruchen, BEVOR die Sitze
     // gelesen werden. Vorher konnte ein paralleler Beitritt einen
     // Spieler ohne Sitz ins laufende Spiel setzen (oder die Kapazitaet

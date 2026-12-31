@@ -402,7 +402,12 @@ function csrfOk(request, env) {
   if (request.headers.get('x-flivanto-csrf') !== '1') return false;
   if (request.headers.get('sec-fetch-site') === 'cross-site') return false;
   const allowed = new Set([new URL(request.url).origin]);
-  if (env.APP_ORIGIN) allowed.add(String(env.APP_ORIGIN).replace(/\/$/, ''));
+  // Snapshot 59 (1385): APP_ORIGIN strikt wie app.js statt roh.
+  try { const u = new URL(String(env.APP_ORIGIN || '').trim().replace(/\/+$/, ''));
+    const local = ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname);
+    if (!u.username && !u.password && !u.search && !u.hash && (u.pathname === '/' || u.pathname === '')
+      && (u.protocol === 'https:' || (u.protocol === 'http:' && local))) allowed.add(u.origin);
+  } catch (e) { /* ungueltige APP_ORIGIN zaehlt nicht */ }
   const origin = request.headers.get('origin');
   if (origin) return allowed.has(origin.replace(/\/$/, ''));
   // Snapshot 57 (KI8): ohne Origin zaehlt ein vorhandener Referer
@@ -418,10 +423,23 @@ function csrfOk(request, env) {
 async function readBody(request, maxBytes = MAX_BODY_BYTES) {
   const len = Number(request.headers.get('content-length') || 0);
   if (len > maxBytes) return { error: fail(413, 'body_too_large', 'Anfrage zu groß.') };
-  const text = await request.text();
-  // Snapshot 49: Bytes statt Zeichen (Unicode umging die Kappe) und
-  // ehrlich 415 bei Nicht-JSON wie app.js (leerer Body bleibt ok).
-  if (new TextEncoder().encode(text).length > maxBytes) return { error: fail(413, 'body_too_large', 'Anfrage zu groß.') };
+  // Snapshot 59 (1385): gestreamt mit harter Kappe wie app.js -
+  // vorher lud request.text() chunked Riesen-Bodies erst komplett.
+  let text = '';
+  if (request.body && typeof request.body.getReader === 'function') {
+    const reader = request.body.getReader(); const chunks = []; let total = 0;
+    for (;;) { const { done, value } = await reader.read(); if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) { try { await reader.cancel(); } catch (e) { /* egal */ }
+        return { error: fail(413, 'body_too_large', 'Anfrage zu groß.') }; }
+      chunks.push(value); }
+    const buf = new Uint8Array(total); let off = 0;
+    for (const c of chunks) { buf.set(c, off); off += c.byteLength; }
+    text = new TextDecoder().decode(buf);
+  } else {
+    text = await request.text();
+    if (new TextEncoder().encode(text).length > maxBytes) return { error: fail(413, 'body_too_large', 'Anfrage zu groß.') };
+  }
   if (!text) return { body: {} };
   const ctype = (request.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
   if (ctype !== 'application/json') return { error: fail(415, 'unsupported_media_type', 'Bitte JSON senden.') };
@@ -931,6 +949,10 @@ export async function handleChatRooms(request, env, path) {
       return fail(400, 'query_too_short', 'Bitte mindestens 2 Zeichen eingeben.');
     const rl = await rateLimit(env, me.id, 'user_search', 30, 60);
     if (rl) return rl;
+    // Snapshot 59 (1385): Nutzer-Suche ist eine Suche wie Raumsuche -
+    // Porno/Rechtsextrem blocken+verwarnen, Doku/Hardtekk frei,
+    // Haupt-Admin nur blockiert, kein Suchtext gespeichert.
+    { const modBlock = await moderationBlock(env, me, q, 'search'); if (modBlock) return modBlock; }
     const like = q.replace(/[\\%_]/g, c => '\\' + c) + '%';
     const { results } = await env.DB.prepare(
       `SELECT u.id AS user_id,u.username,u.display_name,u.avatar_url

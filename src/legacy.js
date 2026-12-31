@@ -11,8 +11,8 @@ import { GAMES as LIVE_GAMES, gameRandom as liveRandom, gamePlayer, gameInit as 
 // dich nicht, Vier gewinnt und Tic-Tac-Toe, selbst wenn die Engine
 // je wieder mehr kennt. Tic-Tac-Toe erst, wenn die Engine es kann.
 // Snapshot 58 (KI8, 1272): Kniffel als 4. Spiel, gleiche Regel.
-const LIVE_GAME_ALIASES={tictactoe:'tic-tac-toe',tic_tac_toe:'tic-tac-toe'};
-const LIVE_GAME_ALLOWLIST=['ludo','vier-gewinnt','tic-tac-toe','kniffel'];
+const LIVE_GAME_ALIASES={tictactoe:'tic-tac-toe',tic_tac_toe:'tic-tac-toe',maumau:'mau-mau',mau_mau:'mau-mau'};
+const LIVE_GAME_ALLOWLIST=['ludo','vier-gewinnt','tic-tac-toe','kniffel','mau-mau']; // Snapshot 59 (KI9, 1382): Mau-Mau als 5. Spiel
 function canonicalLiveGameType(raw){
  const canon=LIVE_GAME_ALIASES[String(raw||'').trim().toLowerCase()]||String(raw||'').trim().toLowerCase();
  if(!LIVE_GAME_ALLOWLIST.includes(canon))return null;
@@ -21,6 +21,7 @@ function canonicalLiveGameType(raw){
  return null;
 }
 const availableLiveGames=()=>LIVE_GAME_ALLOWLIST.map(t=>canonicalLiveGameType(t)).filter(Boolean);
+const liveGamesError=()=>'Dieses Spiel ist gerade nicht spielbar. Aktiv sind nur '+availableLiveGames().map(t=>LIVE_GAMES[t].title).join(', ')+'.'; // Snapshot 59: ehrliche Liste aus Allowlist+Engine
 function responseHeaders(base,extraHeaders={}){const headers=new Headers(base);if(extraHeaders instanceof Headers){for(const [k,v] of extraHeaders.entries())headers.append(k,v)}else{for(const [k,v] of Object.entries(extraHeaders))headers.set(k,v)}return headers}
 function json(data,status=200,extraHeaders={}){return new Response(JSON.stringify(data),{status,headers:responseHeaders({'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer'},extraHeaders)})}
 function html(body,status=200,extraHeaders={}){return new Response(body,{status,headers:responseHeaders({'content-type':'text/html; charset=utf-8','cache-control':'no-store','referrer-policy':'no-referrer','x-content-type-options':'nosniff'},extraHeaders)})}
@@ -64,7 +65,7 @@ async function createSession(env,userId,request){
   catch(e){user=await env.DB.prepare('SELECT is_banned,email_verified_at,NULL AS birthdate FROM users WHERE id=?').bind(userId).first()}
   const age=user?ageFromBirthdate(user.birthdate):null;
   // Snapshot 51: Haupt-Admin wird nie gesperrt (auch bei is_banned=1).
-  if(!user||(user.is_banned&&!isMainAdmin(user))||!user.email_verified_at||age===null||age<18){
+  if(!user||!user.email_verified_at||age===null||age<18){ // Snapshot 59 (1383): Gesperrte bekommen Einspruch-Sitzung, Gate/requireUser blockieren den Rest
     const err=new Error('session_not_eligible');err.code='session_not_eligible';throw err;
   }
   await ensureSessionsTable(env);await ensureSearchBuildTables(env);
@@ -1655,7 +1656,7 @@ async function handleSocialComplete(request,env,url){
   if(pending.existing_user_id){
     const user=await env.DB.prepare('SELECT id,username,display_name,email,city,birthdate,email_verified_at,is_admin,is_banned,role,is_main_admin FROM users WHERE id=?').bind(pending.existing_user_id).first();
     if(!user){await claimPending();return pendingGone()}
-    if(user.is_banned&&!isMainAdmin(user)){await claimPending();return json({ok:false,error:'Dieses Konto ist gesperrt'},403,{'set-cookie':socialClearCookie(url,'pending',pending.provider)})}
+    // Snapshot 59 (1383): Social-Login Gesperrter = Einspruch-Sitzung statt Sackgasse (Gate blockiert den Rest, Haupt-Admin nie gesperrt).
     // P0-2: Berechtigung neu ableiten statt existing_user_id zu
     // vertrauen. Entweder die Identitaet gehoert genau diesem Konto,
     // oder die anbieter-bestaetigte E-Mail passt zur verifizierten
@@ -3503,7 +3504,7 @@ async function handleLive(request,env,url,path){
   const action=path.slice('live/game/'.length);
   if(action==='start'){
    if(!isHost)return json({ok:false,error:'Nur der Host startet ein Spiel.'},403);
-   const type=canonicalLiveGameType(body.type);if(!type)return json({ok:false,code:'game_rebuilding',error:'Dieses Spiel ist gerade nicht spielbar. Aktiv sind nur Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe und Kniffel.'},410);
+   const type=canonicalLiveGameType(body.type);if(!type)return json({ok:false,code:'game_rebuilding',error:liveGamesError()},410);
    await env.DB.prepare("UPDATE live_games SET status='ended',updated_at=CURRENT_TIMESTAMP WHERE room_id=? AND status IN ('lobby','active')").bind(roomId).run();
    const st={type,title:LIVE_GAMES[type].title,players:[liveGamePlayer(me,0)],invited:[],scores:{},winner_seat:null,message:'Warte auf Mitspieler – Einladen oder Beitreten'};
    const r=await env.DB.prepare("INSERT INTO live_games (room_id,host_id,type,status,state) VALUES (?,?,?,'lobby',?)").bind(roomId,me.id,type,JSON.stringify(st)).run();
@@ -3518,7 +3519,7 @@ async function handleLive(request,env,url,path){
    row=attempt?await liveCurrentGame(env,roomId):row;if(!row)break;
    const st=liveGameState(row),meta=LIVE_GAMES[canonicalLiveGameType(st.type)||''];
    // Alt-Spiel (geloescht): kein Fake-Erfolg, nur Host-Ende/Verlassen.
-   if(!meta&&action!=='end'&&action!=='leave')return json({ok:false,code:'game_rebuilding',error:'Dieses Spiel wird neu gebaut und ist gerade nicht spielbar. Aktiv sind nur Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe und Kniffel.'},410);
+   if(!meta&&action!=='end'&&action!=='leave')return json({ok:false,code:'game_rebuilding',error:liveGamesError()},410);
    const playerIdx=st.players.findIndex(p=>p.user_id===me.id),isPlayer=playerIdx>=0;
    let status=row.status,awards=[];
    const fail=(msg,code=400)=>({error:json({ok:false,error:msg},code)});
@@ -3548,7 +3549,12 @@ async function handleLive(request,env,url,path){
    }else if(action==='leave'){
     if(!isPlayer)result={ok:true};
     else if(row.status==='lobby'){st.players.splice(playerIdx,1);result={ok:true}}
-    else{st.players[playerIdx].left=true;if(st.type==='ludo'&&st.turn===playerIdx){st.turn=(st.turn+1)%st.players.length;st.phase='roll';st.dice=null}if((st.type==='vier-gewinnt'||st.type==='tic-tac-toe')&&st.turn===playerIdx&&st.players.length===2)st.turn=1-playerIdx;result={ok:true}}
+    else{st.players[playerIdx].left=true;
+     // Snapshot 59 (KI9, 1382): Zug weitergeben, wenn der Gehende dran
+     // war - vorher nur Ludo/Vier/Tic-Tac-Toe, Kniffel/Mau-Mau hing
+     // fuer immer am verlassenen Platz. Verlassene Plaetze ueberspringen.
+     if(st.turn===playerIdx&&st.players.length>1){let n=playerIdx;for(let i=0;i<st.players.length;i++){n=(n+1)%st.players.length;if(!st.players[n].left)break}st.turn=n;if(st.type==='ludo'){st.phase='roll';st.dice=null}}
+     result={ok:true}}
    }else if(row.status!=='active'){
     result=fail('Spiel ist noch nicht gestartet.',409);
    }else if(!isPlayer&&action!=='finish'){
@@ -4132,6 +4138,12 @@ async function handleApiRequest(context){
   if(request.method==='GET'&&path==='search'){
     const auth=await requireAdult(request,env);if(auth.error)return auth.error;await ensureVisibilityColumns(env);const me=auth.user.id;
     const q=String(url.searchParams.get('q')||'').trim().slice(0,80);if(q.length<2)return json({ok:true,users:[],videos:[],results:[],empty_reason:'query_too_short'});
+    // Snapshot 59 (KI9, 1386): globale Suche war die letzte unmoderierte
+    // Suche (Raum-/YouTube-Suche pruefen schon) und ungedrosselt.
+    // Porno/Rechtsextrem = Block+Verwarnung/Strike, Doku/Hardtekk frei,
+    // Haupt-Admin nur blockiert, kein Suchtext gespeichert.
+    if(!await rateLimit(env,auth.user.id,'search',60,'minute'))return json({ok:false,code:'rate_limited',error:'Zu viele Suchen. Bitte kurz warten.'},429);
+    {const modErr=await moderateLiveText(env,auth.user,q,'search','Die Suche wurde nicht ausgeführt.');if(modErr)return modErr}
     const like='%'+q.replace(/[%_\\]/g,'\\$&').toLowerCase()+'%';
     const users=await env.DB.prepare(`SELECT u.id AS user_id,u.username,u.display_name,u.avatar_url,COALESCE(p.account_visibility,'public') AS account_visibility,EXISTS(SELECT 1 FROM follows f WHERE f.follower_id=? AND f.following_id=u.id) AS following_by_me,EXISTS(SELECT 1 FROM follow_requests fr WHERE fr.requester_id=? AND fr.target_id=u.id AND fr.status='pending') AS requested_by_me FROM users u LEFT JOIN profiles p ON p.user_id=u.id WHERE u.id<>? AND ${eligibleTarget('u')} AND COALESCE(p.dating_suspended,0)=0 AND ${NO_BLOCK_WITH_ME} AND (lower(u.username) LIKE ? ESCAPE '\\' OR lower(u.display_name) LIKE ? ESCAPE '\\') ORDER BY u.display_name LIMIT 30`).bind(me,me,me,me,me,like,like).all();
     const videos=await env.DB.prepare(`SELECT v.id,v.title,v.description,v.video_url,v.thumbnail_url,v.views,v.created_at,u.id AS user_id,u.username,u.display_name FROM videos v JOIN users u ON u.id=v.user_id LEFT JOIN profiles p ON p.user_id=u.id WHERE ${visibleVideoWhere()} AND COALESCE(v.moderation_status,'visible')='visible' AND (lower(COALESCE(v.title,'')) LIKE ? ESCAPE '\\' OR lower(COALESCE(v.description,'')) LIKE ? ESCAPE '\\' OR lower(u.username) LIKE ? ESCAPE '\\') ORDER BY v.created_at DESC LIMIT 30`).bind(me,me,me,me,me,me,me,like,like,like).all();
@@ -4375,7 +4387,8 @@ async function handleApiRequest(context){
     if(!String(user.password_hash||'').startsWith(`pbkdf2$${PBKDF2_ITER}$`)){
       try{await env.DB.prepare('UPDATE users SET password_hash=? WHERE id=?').bind(await hashPassword(loginPassword),user.id).run()}catch(e){}
     }
-    if(user.is_banned&&!isMainAdmin(user))return json({ok:false,code:'account_banned',error:'Dieses Konto ist gesperrt'},403); // Haupt-Admin nie gesperrt
+    // Snapshot 59 (1383): kein 403 ohne Session mehr - Einspruch braucht eine (Gate laesst nur Moderation zu). Haupt-Admin nie gesperrt.
+    const appealOnly=!!user.is_banned&&!isMainAdmin(user);
     if(!user.email_verified_at)return json({ok:false,code:'email_not_verified',error:'Bitte bestätige zuerst deine E-Mail-Adresse. Keine Mail bekommen? Lasse dir unten eine neue Bestätigungs-E-Mail senden.'},403);
     // Altbestand (Runde 20): ohne gueltiges Geburtsdatum mit Alter 18-120
     // nach Europe/Berlin (fehlend/ungueltig/<18/>120/Zukunft) keine
@@ -4390,7 +4403,7 @@ async function handleApiRequest(context){
     // keine Geraetewechsel-E-Mail. Jede Anmeldung bekommt eine eigene
     // Session (HttpOnly-Cookie), bestehende bleiben gueltig.
     const sessionTokenValue=await createSession(env,user.id,request);
-    return json({ok:true,user:selfUser(user),session:{expires_in:SESSION_MAX_AGE}},200,{'set-cookie':sessionSetCookie(url,sessionTokenValue)});
+    return json({ok:true,user:selfUser(user),session:{expires_in:SESSION_MAX_AGE},...(appealOnly?{appeal_only:true,suspension:{permanent:true,until:null},message:'🚫 Dieses Konto ist dauerhaft gesperrt. Du kannst in der App Einspruch einlegen.'}:{})},200,{'set-cookie':sessionSetCookie(url,sessionTokenValue)});
   }
   if(request.method==='GET'&&path==='confirm-device-change'){
     // Alt-Link aus frueheren E-Mails: nichts aendern, keine Sessions

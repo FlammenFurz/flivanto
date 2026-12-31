@@ -1,8 +1,8 @@
-// Flivanto Spiel-Engine (Snapshot 58, KI4, Aufgaben 1231-1240):
-// Aktiv/angebotbar sind NUR vier Spiele: "Mensch aergere dich nicht"
+// Flivanto Spiel-Engine (Snapshot 59, KI4, Aufgaben 1331-1340):
+// Aktiv/angebotbar sind NUR fuenf Spiele: "Mensch aergere dich nicht"
 // (type 'ludo'), "Vier gewinnt" (type 'vier-gewinnt'),
-// "Tic-Tac-Toe" (type 'tic-tac-toe') und NEU "Kniffel"
-// (type 'kniffel', hier komplett neu echt gebaut, s. unten).
+// "Tic-Tac-Toe" (type 'tic-tac-toe'), "Kniffel" (type 'kniffel')
+// und NEU "Mau-Mau" (type 'mau-mau', hier komplett neu echt gebaut).
 // Alle anderen Spiel-IDs sind geloescht/deaktiviert:
 // Sie stehen nicht in GAMES (Katalog/Start in Spiele-Raeumen ohne
 // Stream und im Live laufen ueber GAMES) und jeder Versuch, sie zu
@@ -89,15 +89,39 @@
 // value/dice null = dieser Spieler hat in diesem Spiel noch nicht
 // gewuerfelt (ehrlich leer, kein Fake-Wurf). Zuschauer sehen dieselbe
 // View (is_spectator), koennen aber nichts spielen (kein Sitz).
+// --- Mau-Mau (Frontend: eigene Hand + offene Ablage) ---
+// 2-4 Spieler, 32 Karten: Farben kreuz/pik/herz/karo x
+// 7/8/9/10/bube/dame/koenig/ass, Karten-ID z.B. 'herz-7'.
+// Jeder 5 Karten, Startkarte offen ohne Sonderwirkung (bei Bube ist
+// wished_suit die eigene Farbe der Startkarte). Legen: Farbe
+// (current_suit) oder Wert muss passen; Bube immer legbar ausser auf
+// Bube, Wunschfarbe (wish) Pflicht. 7: naechster zieht 2, 7er sind
+// stapelbar (pending_draw +2 je 7; wer keine 7 legt, zieht
+// pending_draw und setzt aus). 8: naechster setzt aus. Ass: nochmal
+// dran. Ziehen: 1 Karte, danach darf die gezogene Karte gelegt oder
+// gepasst werden (can_pass). Leerer Ziehstapel: Ablage bis auf die
+// oberste Karte neu mischen. Letzte Karte ansagen: Message "Mau!".
+// Sieg: Hand leer; Punkte des Siegers = Summe der fremden Handwerte
+// (7-10 = Wert, dame/koenig = 10, ass = 11, bube = 20), nur
+// serverseitig. Zuege: {action:'play_card',card,wish?},
+// {action:'draw_card'}, {action:'pass'}.
+// GEHEIM: st.hands (alle Haende), st.deck (Ziehstapel-Inhalt),
+// st.discard_pile (Ablage unter der obersten Karte) und
+// st.drawn_card stehen NIE in der View (SECRET_KEYS). Die View zeigt
+// nur: hand (eigene Karten-IDs), hand_counts {seat:n}, discard_top,
+// discard_count, draw_count, current_suit, wished_suit, pending_draw,
+// phase 'play'|'ended', legal_cards/can_draw/can_pass (nur eigener
+// Zug), last_move {seat,action,card}.
 export const BOT_NAMES = ['Bot Tim', 'Bot Lisa', 'Bot Max', 'Bot Mia', 'Bot Ben', 'Bot Emma', 'Bot Paul', 'Bot Lena', 'Bot Finn', 'Bot Sara', 'Bot Leon', 'Bot Anna', 'Bot Jonas', 'Bot Marie', 'Bot Luca', 'Bot Sophie', 'Bot Noah', 'Bot Laura', 'Bot Elias', 'Bot Nina'];
 export const GAMES = {
   ludo: { title: 'Mensch ärgere dich nicht', icon: '🎲', min: 2, max: 4 },
   'vier-gewinnt': { title: 'Vier gewinnt', icon: '🔴', min: 2, max: 2 },
   'tic-tac-toe': { title: 'Tic-Tac-Toe', icon: '❌', min: 2, max: 2 },
   kniffel: { title: 'Kniffel', icon: '⚄', min: 2, max: 4 },
+  'mau-mau': { title: 'Mau-Mau', icon: '🃏', min: 2, max: 4 },
 };
-export const ACTIVE_GAME_TYPES = ['ludo', 'vier-gewinnt', 'tic-tac-toe', 'kniffel'];
-export const GAME_REBUILDING_MESSAGE = 'Dieses Spiel wird neu gebaut und ist gerade nicht spielbar. Aktiv sind nur Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe und Kniffel.';
+export const ACTIVE_GAME_TYPES = ['ludo', 'vier-gewinnt', 'tic-tac-toe', 'kniffel', 'mau-mau'];
+export const GAME_REBUILDING_MESSAGE = 'Dieses Spiel wird neu gebaut und ist gerade nicht spielbar. Aktiv sind nur Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel und Mau-Mau.';
 export function isActiveGameType(type) { return Object.prototype.hasOwnProperty.call(GAMES, type); }
 export const LUDO = { house: -1, track: 40, tokens: 4, goalStart: 40, goalEnd: 43, starts: [0, 10, 20, 30] };
 // Vier gewinnt: 7 Spalten (0..6) x 6 Reihen. Brett-Kodierung s. unten.
@@ -123,6 +147,22 @@ export const KNIFFEL_CATEGORIES = [
   { id: 'kniffel', label: 'Kniffel', section: 'lower' },
   { id: 'chance', label: 'Chance', section: 'lower' },
 ];
+// Mau-Mau: 32 Karten, 5 Handkarten je Spieler.
+export const MAU_SUITS = [
+  { id: 'kreuz', label: 'Kreuz', symbol: '♣' },
+  { id: 'pik', label: 'Pik', symbol: '♠' },
+  { id: 'herz', label: 'Herz', symbol: '♥' },
+  { id: 'karo', label: 'Karo', symbol: '♦' },
+];
+export const MAU_RANKS = [
+  { id: '7', label: '7', value: 7 }, { id: '8', label: '8', value: 8 },
+  { id: '9', label: '9', value: 9 }, { id: '10', label: '10', value: 10 },
+  { id: 'bube', label: 'Bube', value: 20 }, { id: 'dame', label: 'Dame', value: 10 },
+  { id: 'koenig', label: 'König', value: 10 }, { id: 'ass', label: 'Ass', value: 11 },
+];
+export const MAU_MAU = { suits: MAU_SUITS.map((x) => x.id), ranks: MAU_RANKS.map((x) => x.id),
+  hand_size: 5, deck_size: 32 };
+export const MAU = MAU_MAU;
 // Kompatibilitaet fuer alte Importe: Es gibt keine Quiz-Spiele mehr.
 export const QUIZ_TYPES = [];
 export const AI_STRENGTHS = ['leicht', 'normal'];
@@ -134,14 +174,15 @@ export function gamePlayer(u, i) {
   return { seat: String(u.seat ?? u.id), user_id: u.user_id ?? u.id ?? null, username: u.username ?? null, display_name: u.display_name, is_ai: !!u.is_ai, color: ['rot', 'blau', 'grün', 'gelb'][i % 4] };
 }
 const playerName = (p) => p ? (p.display_name || p.username || (p.is_ai ? 'Bot' : 'Spieler')) : null;
-const isActive = (st) => isActiveGameType(st?.type); // nur die 4 aktiven Spiele
+const isActive = (st) => isActiveGameType(st?.type); // nur die 5 aktiven Spiele
 const isLudo = (st) => st?.type === 'ludo';
 const isVier = (st) => st?.type === 'vier-gewinnt';
 const isTtt = (st) => st?.type === 'tic-tac-toe';
 const isKniffel = (st) => st?.type === 'kniffel';
+const isMau = (st) => st?.type === 'mau-mau';
 // Geheimnisse alter, deaktivierter Spielstaende: nie in Views, beim
 // Startversuch aus dem Zustand entfernt.
-const SECRET_KEYS = ['secret', 'solution', 'hands', 'deck', 'discard_pile', 'ships', 'cards', 'seen', 'q_index', 'bot_last', 'invited', 'last_tick'];
+const SECRET_KEYS = ['secret', 'solution', 'hands', 'deck', 'discard_pile', 'ships', 'cards', 'seen', 'q_index', 'bot_last', 'invited', 'last_tick', 'drawn_card'];
 function stripSecrets(st) { for (const k of SECRET_KEYS) delete st[k]; }
 
 export function ludoAbsolute(playerIdx, pos) {
@@ -427,6 +468,179 @@ function kniffelNormalize(st) {
   st.can_score = !st.game_over && st.roll_number > 0;
 }
 
+
+// ---------- Mau-Mau: Karten-Helfer (rein, ohne Zustand) ----------
+export function mauDeck() {
+  return MAU_SUITS.flatMap((suit) => MAU_RANKS.map((rank) => `${suit.id}-${rank.id}`));
+}
+export function mauCardParts(card) {
+  if (typeof card !== 'string') return null;
+  const at = card.indexOf('-');
+  if (at < 1) return null;
+  const suit = card.slice(0, at), rank = card.slice(at + 1);
+  return MAU_MAU.suits.includes(suit) && MAU_MAU.ranks.includes(rank) ? { suit, rank } : null;
+}
+export function mauCardValue(card) {
+  const parts = mauCardParts(card);
+  return parts ? MAU_RANKS.find((r) => r.id === parts.rank).value : null;
+}
+export function mauCardLabel(card) {
+  const parts = mauCardParts(card);
+  if (!parts) return 'Karte';
+  const suit = MAU_SUITS.find((x) => x.id === parts.suit);
+  const rank = MAU_RANKS.find((x) => x.id === parts.rank);
+  return `${suit.symbol} ${suit.label} ${rank.label}`;
+}
+export function mauSuitLabel(suit) {
+  const found = MAU_SUITS.find((x) => x.id === suit);
+  return found ? `${found.symbol} ${found.label}` : String(suit || '');
+}
+function mauShuffle(list) {
+  const out = [...list];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = gameRandom(i + 1);
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+// Darf diese Karte auf die offene Ablage? pending_draw > 0: nur eine
+// 7 (stapeln) - sonst zieht man pending_draw und setzt aus. Bube:
+// immer ausser auf Bube; auf einen Buben nur die Wunschfarbe.
+export function mauIsLegal(st, card) {
+  const parts = mauCardParts(card);
+  const top = mauCardParts(st?.discard_pile?.[st.discard_pile.length - 1] ?? st?.discard_top);
+  if (!parts || !top) return false;
+  if (Number(st.pending_draw || 0) > 0) return parts.rank === '7';
+  if (parts.rank === 'bube') return top.rank !== 'bube';
+  if (top.rank === 'bube') return parts.suit === (st.wished_suit || st.current_suit || top.suit);
+  return parts.suit === (st.current_suit || top.suit) || parts.rank === top.rank;
+}
+// Legale Karten eines Sitzes (eigene Hand). Nach dem Ziehen darf nur
+// die gezogene Karte gelegt werden. Wer nicht am Zug ist, hat keine
+// legalen Zuege - die View gibt legal_cards nur dem Sitz am Zug.
+export function mauLegalCards(st, seat) {
+  const hand = st?.hands?.[String(seat)] || [];
+  if (st?.after_draw && st.players?.[st.turn]?.seat === String(seat)) {
+    return st.drawn_card && hand.includes(st.drawn_card) && mauIsLegal(st, st.drawn_card)
+      ? [st.drawn_card] : [];
+  }
+  return hand.filter((card) => mauIsLegal(st, card));
+}
+// Oeffentliche Ableitungen frisch setzen (nie Hand-/Stapel-Inhalte).
+function mauSync(st) {
+  const pile = Array.isArray(st.discard_pile) ? st.discard_pile : [];
+  st.discard_top = pile.length ? pile[pile.length - 1] : null;
+  st.discard_count = pile.length;
+  st.draw_count = Array.isArray(st.deck) ? st.deck.length : 0;
+  st.hand_counts = Object.fromEntries(st.players.map((p) => [
+    p.seat, Array.isArray(st.hands?.[p.seat]) ? st.hands[p.seat].length : 0,
+  ]));
+  st.phase = st.game_over ? 'ended' : 'play';
+  st.can_draw = !st.game_over && !st.after_draw && pile.length > 0;
+  st.can_pass = !st.game_over && !!st.after_draw;
+  delete st.hand; delete st.legal_cards; // nur View, je Betrachter
+  if (Number.isInteger(st.move_count) && st.players.length) {
+    st.round = Math.floor(st.move_count / st.players.length) + 1;
+  }
+}
+// Haende/Stapel bereinigen: nur gueltige, einmalige Karten-IDs;
+// Wunschfarbe/Strafkarten/gezogene Karte plausibel machen.
+function mauNormalize(st) {
+  const seen = new Set();
+  const clean = (list) => (Array.isArray(list) ? list : []).filter((card) => {
+    if (!mauCardParts(card) || seen.has(card)) return false;
+    seen.add(card); return true;
+  });
+  const rawHands = st.hands && typeof st.hands === 'object' ? st.hands : {};
+  st.hands = {};
+  for (const p of st.players) st.hands[p.seat] = clean(rawHands[p.seat]);
+  st.discard_pile = clean(st.discard_pile);
+  st.deck = clean(st.deck);
+  for (const p of st.players) st.scores[p.seat] = Number(st.scores[p.seat] || 0);
+  st.turn = Number.isInteger(st.turn) && st.turn >= 0 && st.turn < Math.max(1, st.players.length)
+    ? st.turn : 0;
+  if (!st.game_over && st.players[st.turn]?.left && st.players.some((p) => !p.left)) {
+    let guard = 0;
+    do { st.turn = (st.turn + 1) % st.players.length; }
+    while (st.players[st.turn].left && guard++ < st.players.length);
+    st.after_draw = false; st.drawn_card = null;
+  }
+  const top = mauCardParts(st.discard_pile[st.discard_pile.length - 1]);
+  st.wished_suit = MAU_MAU.suits.includes(st.wished_suit) ? st.wished_suit : null;
+  st.current_suit = MAU_MAU.suits.includes(st.current_suit) ? st.current_suit : (top?.suit ?? null);
+  if (top?.rank === 'bube') {
+    if (!st.wished_suit) st.wished_suit = top.suit; // Start-Bube: eigene Farbe
+    st.current_suit = st.wished_suit;
+  } else {
+    st.wished_suit = null;
+    if (top) st.current_suit = top.suit;
+  }
+  st.pending_draw = Number.isInteger(st.pending_draw)
+    ? Math.max(0, Math.min(32, st.pending_draw)) : 0;
+  if (top?.rank !== '7') st.pending_draw = 0; // Strafkarten nur auf einer 7
+  st.after_draw = !!st.after_draw && !st.game_over;
+  const turnSeat = st.players[st.turn]?.seat;
+  if (!st.after_draw || !turnSeat || !st.hands[turnSeat]?.includes(st.drawn_card)) {
+    st.drawn_card = null;
+  }
+  st.move_count = Number.isInteger(st.move_count) && st.move_count >= 0 ? st.move_count : 0;
+  const lm = st.last_move;
+  st.last_move = lm && st.players.some((p) => p.seat === String(lm.seat))
+    && ['play_card', 'draw_card', 'pass'].includes(lm.action)
+    ? { seat: String(lm.seat), action: lm.action,
+        card: mauCardParts(lm.card) ? lm.card : null } : null;
+  if (!st.game_over && st.players.length >= 2 && st.discard_pile.length
+    && st.players.some((p) => st.hands[p.seat].length > 0)) {
+    // Leere Hand (Altbestand/kaputt) ehrlich beenden, ohne Punkte
+    // nachzutragen (die vergibt nur der echte Sieg-Zug).
+    const winner = st.players.find((p) => st.hands[p.seat].length === 0);
+    if (winner) {
+      st.winner_seat = winner.seat; st.game_over = true;
+      st.message = `🏆 ${playerName(winner)} gewinnt Mau-Mau!`;
+    }
+  }
+  st.draw = !!st.draw && !!st.game_over && !st.winner_seat;
+  mauSync(st);
+}
+// Zug an den naechsten aktiven Sitz (steps aktive Sitze weiter;
+// 8 = 2 Schritte, der Naechste setzt aus). Gegangene blockieren nie.
+function mauAdvance(st, steps = 1) {
+  st.after_draw = false; st.drawn_card = null;
+  const n = st.players.length;
+  if (!n || !st.players.some((p) => !p.left)) return;
+  for (let step = 0; step < steps; step++) {
+    let guard = 0;
+    do { st.turn = (st.turn + 1) % n; } while (st.players[st.turn]?.left && guard++ < n);
+  }
+}
+// Ziehstapel leer: Ablage bis auf die oberste Karte neu mischen.
+function mauDrawCards(st, seat, count) {
+  const drawn = [];
+  for (let i = 0; i < count; i++) {
+    if (!st.deck.length && st.discard_pile.length > 1) {
+      st.deck = mauShuffle(st.discard_pile.slice(0, -1));
+      st.discard_pile = st.discard_pile.slice(-1);
+    }
+    if (!st.deck.length) break; // alle Karten in Haenden: ehrlich keine
+    const card = st.deck.pop();
+    st.hands[seat].push(card);
+    drawn.push(card);
+  }
+  return drawn;
+}
+// Wunschfarbe: haeufigste eigene Farbe (Bot + Vorgabe), Gleichstand
+// zufaellig unter den haeufigsten - keine Hellseherei.
+function mauWishForHand(hand) {
+  const counts = Object.fromEntries(MAU_MAU.suits.map((suit) => [suit, 0]));
+  for (const card of hand || []) {
+    const parts = mauCardParts(card);
+    if (parts) counts[parts.suit]++;
+  }
+  const best = Math.max(...Object.values(counts));
+  const top = MAU_MAU.suits.filter((suit) => counts[suit] === best);
+  return top[gameRandom(top.length)];
+}
+
 // Letzte Wuerfe je Sitz bereinigen (Mensch + Kniffel); Namen immer
 // frisch vom Sitz (Bot-Platz-Uebernahme zeigt den neuen Namen).
 function normalizeLastRolls(st) {
@@ -597,6 +811,7 @@ export function normalizeState(st) {
     st.draw = !!st.draw && !!st.game_over && !st.winner_seat;
     if (st.game_over) { st.phase = 'ended'; st.can_roll = false; st.can_score = false; }
   }
+  if (isMau(st)) mauNormalize(st);
   return st;
 }
 export function parseState(raw) {
@@ -621,6 +836,38 @@ export function gameInit(st) {
   }
   st.disabled = false; st.game_over = false; st.draw = false;
   st.players.forEach((p) => { st.scores[p.seat] = Number(st.scores[p.seat] || 0); });
+  if (!isMau(st)) { // Karten-Geheimnisse anderer Spiele nie mitschleppen
+    delete st.hands; delete st.deck; delete st.discard_pile; delete st.drawn_card;
+    delete st.after_draw; delete st.current_suit; delete st.wished_suit;
+    delete st.pending_draw; delete st.hand_counts; delete st.discard_top;
+    delete st.discard_count; delete st.draw_count; delete st.can_draw; delete st.can_pass;
+  }
+  if (isMau(st)) {
+    delete st.tokens; delete st.board; delete st.movable; delete st.roll_tries;
+    delete st.legal_columns; delete st.legal_cells; delete st.winning_line;
+    delete st.sheets; delete st.totals; delete st.held; delete st.roll_number;
+    delete st.rolls_left; delete st.can_roll; delete st.can_score;
+    delete st.last_rolls; delete st.last_roll; delete st.dice;
+    const deck = mauShuffle(mauDeck());
+    st.hands = {};
+    st.players.forEach((p) => { st.hands[p.seat] = []; st.scores[p.seat] = 0; });
+    for (let i = 0; i < MAU_MAU.hand_size; i++) {
+      for (const p of st.players) st.hands[p.seat].push(deck.pop());
+    }
+    const start = deck.pop(); // Startkarte offen, ohne Sonderwirkung
+    st.deck = deck;
+    st.discard_pile = [start];
+    const startParts = mauCardParts(start);
+    st.current_suit = startParts.suit;
+    st.wished_suit = startParts.rank === 'bube' ? startParts.suit : null;
+    st.pending_draw = 0; st.after_draw = false; st.drawn_card = null;
+    st.last_move = null; st.move_count = 0; st.round = 1;
+    st.turn = Math.max(0, st.players.findIndex((p) => !p.left));
+    mauSync(st);
+    st.message = `${playerName(st.players[st.turn])} beginnt – ${mauCardLabel(start)} liegt offen`
+      + (st.wished_suit ? `, Wunschfarbe ${mauSuitLabel(st.wished_suit)}` : '');
+    return st;
+  }
   if (isKniffel(st)) {
     delete st.tokens; delete st.board; delete st.movable; delete st.roll_tries;
     delete st.legal_columns; delete st.legal_cells; delete st.last_move; delete st.winning_line;
@@ -726,8 +973,136 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
       : 'Spiel beendet';
     if (st.winner_seat) { st.scores[st.winner_seat] = Number(st.scores[st.winner_seat] || 0) + 5; awards.push([st.winner_seat, 5, true]); }
     st.game_over = true; st.phase = 'ended'; st.movable = []; st.legal_columns = []; st.legal_cells = [];
-    st.can_roll = false; st.can_score = false;
+    st.can_roll = false; st.can_score = false; st.can_draw = false; st.can_pass = false;
+    if (isMau(st)) mauSync(st);
     return { ok: true, status: 'ended' };
+  }
+  if (isMau(st)) {
+    // Zug = Karte legen / ziehen / nach dem Ziehen passen.
+    // Zuschauer haben keinen Sitz (oben not_a_player abgelehnt).
+    const act = { play_card: 'play_card', play: 'play_card',
+      draw_card: 'draw_card', draw: 'draw_card', pass: 'pass' }[action];
+    if (!act) return fail('Spiel-Aktion nicht gefunden.', 404, 'action_not_found');
+    if (st.players.length < 2 || st.players.length > 4) {
+      return fail('Mau-Mau braucht 2 bis 4 Spieler.', 409, 'not_enough_players');
+    }
+    if (st.turn !== idx) return fail('Du bist nicht am Zug.', 409, 'not_your_turn');
+    if (!st.discard_pile.length) return fail('Das Spiel ist noch nicht gestartet.', 409, 'not_started');
+    const hand = st.hands[me.seat];
+    if (act === 'play_card') {
+      const card = body.card ?? body.card_id;
+      const parts = mauCardParts(card);
+      if (!parts || !hand.includes(card)) {
+        return fail('Diese Karte hast du nicht auf der Hand.', 409, 'card_not_in_hand');
+      }
+      if (st.after_draw && card !== st.drawn_card) {
+        return fail('Nach dem Ziehen darf nur die gezogene Karte gelegt werden – oder passen.',
+          409, 'drawn_card_only');
+      }
+      if (!mauIsLegal(st, card)) {
+        return fail(st.pending_draw > 0
+          ? `Auf die 7 geht nur eine weitere 7 – sonst ${st.pending_draw} Karten ziehen und aussetzen.`
+          : 'Diese Karte passt nicht: Farbe oder Wert muss stimmen (Bube geht immer, außer auf Bube).',
+          409, 'illegal_card');
+      }
+      let wish = null;
+      if (parts.rank === 'bube') {
+        wish = body.wish ?? body.wished_suit ?? body.suit;
+        if (!MAU_MAU.suits.includes(wish)) {
+          return fail('Beim Buben bitte eine Wunschfarbe wählen (kreuz, pik, herz oder karo).',
+            400, 'invalid_wish');
+        }
+      }
+      hand.splice(hand.indexOf(card), 1);
+      st.discard_pile.push(card);
+      st.move_count++;
+      st.after_draw = false; st.drawn_card = null;
+      st.last_move = { seat: me.seat, action: 'play_card', card };
+      if (parts.rank === '7') st.pending_draw += 2;
+      st.current_suit = wish || parts.suit;
+      st.wished_suit = wish;
+      mauSync(st);
+      if (!hand.length) { // Sieg: Punkte = Summe fremder Handwerte
+        const points = st.players.filter((x) => x.seat !== me.seat)
+          .reduce((sum, x) => sum + st.hands[x.seat]
+            .reduce((a, c) => a + mauCardValue(c), 0), 0);
+        st.winner_seat = me.seat; st.draw = false;
+        st.scores[me.seat] = Number(st.scores[me.seat] || 0) + points;
+        awards.push([me.seat, points, true]);
+        st.game_over = true; st.pending_draw = 0;
+        mauSync(st);
+        st.message = `🏆 ${playerName(me)} legt ${mauCardLabel(card)} und gewinnt Mau-Mau mit ${points} Punkten!`;
+        return { ok: true, status: 'ended', seat: me.seat, action: 'play_card', card,
+          points, winner_seat: me.seat };
+      }
+      const mau = hand.length === 1 ? 'Mau! ' : '';
+      const mauNote = hand.length === 1 ? ` – ${playerName(me)} hat nur noch eine Karte` : '';
+      let effect = '';
+      if (parts.rank === '7') {
+        mauAdvance(st, 1);
+        effect = ` – ${playerName(st.players[st.turn])} zieht ${st.pending_draw} Karten oder legt eine 7`;
+      } else if (parts.rank === '8') {
+        const skippedIdx = (() => { let i = st.turn, g = 0;
+          do { i = (i + 1) % st.players.length; } while (st.players[i].left && g++ < st.players.length);
+          return i; })();
+        mauAdvance(st, 2);
+        effect = ` – ${playerName(st.players[skippedIdx])} setzt aus, ${playerName(st.players[st.turn])} ist am Zug`;
+      } else if (parts.rank === 'ass') {
+        effect = ` – ${playerName(me)} ist nochmal dran`;
+      } else if (parts.rank === 'bube') {
+        mauAdvance(st, 1);
+        effect = ` – Wunschfarbe ${mauSuitLabel(wish)}, ${playerName(st.players[st.turn])} ist am Zug`;
+      } else {
+        mauAdvance(st, 1);
+        effect = ` – ${playerName(st.players[st.turn])} ist am Zug`;
+      }
+      mauSync(st);
+      st.message = `${mau}🃏 ${playerName(me)} legt ${mauCardLabel(card)}${mauNote}${effect}`;
+      return { ok: true, seat: me.seat, action: 'play_card', card, wish,
+        pending_draw: st.pending_draw, current_suit: st.current_suit,
+        wished_suit: st.wished_suit, hand_count: hand.length, mau: hand.length === 1 };
+    }
+    if (act === 'draw_card') {
+      if (st.after_draw) {
+        return fail('Du hast schon gezogen – gezogene Karte legen oder passen.', 409, 'already_drawn');
+      }
+      if (st.pending_draw > 0) { // keine 7 gelegt: Strafkarten + aussetzen
+        const count = st.pending_draw;
+        const drawn = mauDrawCards(st, me.seat, count);
+        st.pending_draw = 0;
+        st.move_count++;
+        st.last_move = { seat: me.seat, action: 'draw_card', card: null };
+        mauAdvance(st, 1);
+        mauSync(st);
+        st.message = `🃏 ${playerName(me)} zieht ${drawn.length} Karten und setzt aus`
+          + ` – ${playerName(st.players[st.turn])} ist am Zug`;
+        return { ok: true, seat: me.seat, action: 'draw_card', drawn_count: drawn.length,
+          hand_count: hand.length };
+      }
+      const drawn = mauDrawCards(st, me.seat, 1);
+      st.after_draw = true;
+      st.drawn_card = drawn[0] || null;
+      st.move_count++;
+      st.last_move = { seat: me.seat, action: 'draw_card', card: null };
+      mauSync(st);
+      const legal = mauLegalCards(st, me.seat);
+      st.message = drawn.length
+        ? `🃏 ${playerName(me)} zieht eine Karte`
+          + (legal.length ? ' und darf sie legen oder passen' : ' und kann sie nicht legen – passen')
+        : `🃏 Keine Karte mehr zum Ziehen – ${playerName(me)} muss passen`;
+      return { ok: true, seat: me.seat, action: 'draw_card', drawn_count: drawn.length,
+        can_pass: true, legal_cards: legal, hand_count: hand.length };
+    }
+    // pass: nur nach dem Ziehen.
+    if (!st.after_draw) {
+      return fail('Passen geht nur nach dem Ziehen.', 409, 'cannot_pass');
+    }
+    st.move_count++;
+    st.last_move = { seat: me.seat, action: 'pass', card: null };
+    mauAdvance(st, 1);
+    mauSync(st);
+    st.message = `🃏 ${playerName(me)} passt – ${playerName(st.players[st.turn])} ist am Zug`;
+    return { ok: true, seat: me.seat, action: 'pass', hand_count: hand.length };
   }
   if (isKniffel(st)) {
     // Zug = bis 3x 'roll', dazwischen 'hold', dann 'score' in eine
@@ -1011,6 +1386,27 @@ export function gameActions(st, seat, isHost) {
   const idx = st.players.findIndex((p) => p.seat === String(seat));
   if (idx < 0 || st.game_over || st.players[idx].left) return finish;
   if (st.turn !== idx) return finish;
+  if (isMau(st)) {
+    if (st.players.length < 2 || st.players.length > 4) return finish;
+    const seatId = st.players[idx].seat;
+    const out = [];
+    for (const card of mauLegalCards(st, seatId)) {
+      if (mauCardParts(card).rank === 'bube') {
+        for (const suit of MAU_SUITS) {
+          out.push(A('play_card', `🃏 ${mauCardLabel(card)} legen – Wunsch ${suit.symbol} ${suit.label}`,
+            { card, wish: suit.id }));
+        }
+      } else {
+        out.push(A('play_card', `🃏 ${mauCardLabel(card)} legen`, { card }));
+      }
+    }
+    if (st.can_draw) {
+      out.push(A('draw_card', st.pending_draw > 0
+        ? `🃏 ${st.pending_draw} Karten ziehen und aussetzen` : '🃏 Karte ziehen', {}));
+    }
+    if (st.can_pass) out.push(A('pass', 'Passen', {}));
+    return [...out, ...finish];
+  }
   if (isKniffel(st)) {
     if (st.players.length < 2 || st.players.length > 4) return finish;
     const out = [];
@@ -1063,7 +1459,7 @@ export function gameView(st, meSeat, status, isHost = false) {
   const base = {
     type: st.type, title: isActive(st) ? GAMES[st.type].title : (st.title || 'Spiel'),
     players: st.players, scores, ranking, status, round: st.round || 1,
-    winner: winnerObj, round_winner: isVier(st) || isTtt(st) || isKniffel(st) ? winnerObj : null,
+    winner: winnerObj, round_winner: isVier(st) || isTtt(st) || isKniffel(st) || isMau(st) ? winnerObj : null,
     winner_seat: winnerObj ? winner.seat : null,
     winner_id: winnerObj && !winner.is_ai ? winner.user_id : null, // Live-Kompatibilitaet
     is_player: st.players.some((p) => p.seat === String(meSeat)),
@@ -1080,6 +1476,27 @@ export function gameView(st, meSeat, status, isHost = false) {
   // Jeder Spieler eigener Wuerfel (Mensch/Kniffel): letzter Wurf je
   // Sitz fuer alle sichtbar, auch fuer Zuschauer.
   const dice_by_player = diceByPlayer(st);
+  // Mau-Mau-View: nur eigene Hand, fremde Haende/Ziehstapel-Inhalt
+  // sind per stripSecrets oben schon raus; legal_cards/can_* nur fuer
+  // den Betrachter am eigenen Zug (sonst ehrlich leer/false).
+  const mauView = isMau(st) ? (() => {
+    const myTurn = base.is_player && !ended && st.players[st.turn]?.seat === String(meSeat);
+    return {
+      suits: MAU_SUITS, ranks: MAU_RANKS, hand_size: MAU_MAU.hand_size,
+      hand: base.is_player ? [...(st.hands?.[String(meSeat)] || [])] : [],
+      hand_counts: { ...st.hand_counts },
+      discard_top: st.discard_top, discard_count: st.discard_count,
+      draw_count: st.draw_count, current_suit: st.current_suit,
+      wished_suit: st.wished_suit, pending_draw: st.pending_draw,
+      phase: ended ? 'ended' : 'play',
+      legal_cards: myTurn ? mauLegalCards(st, String(meSeat)) : [],
+      can_draw: myTurn && !!st.can_draw, can_pass: myTurn && !!st.can_pass,
+      drawn_card: myTurn && st.after_draw ? st.drawn_card : null,
+      last_move: st.last_move,
+      current_seat: st.players[st.turn]?.seat ?? null,
+      draw: !!view.draw,
+    };
+  })() : null;
   const last_rolls = (isLudo(st) || isKniffel(st)) ? (view.last_rolls || {}) : {};
   const last_roll = (isLudo(st) || isKniffel(st)) ? (view.last_roll || null) : null;
   return {
@@ -1113,6 +1530,17 @@ export function gameView(st, meSeat, status, isHost = false) {
         draw: !!view.draw, move_count: view.move_count,
         discs: st.players.slice(0, 2).map((p) => ({ seat: p.seat, color: p.color, name: playerName(p), is_ai: !!p.is_ai })),
       },
+    } : {}),
+    ...(mauView ? {
+      // Vertrag-Felder auch auf oberster Ebene (Frontend ohne Nesting):
+      hand: mauView.hand, hand_counts: mauView.hand_counts,
+      discard_top: mauView.discard_top, discard_count: mauView.discard_count,
+      draw_count: mauView.draw_count, current_suit: mauView.current_suit,
+      wished_suit: mauView.wished_suit, pending_draw: mauView.pending_draw,
+      phase: mauView.phase, legal_cards: mauView.legal_cards,
+      can_draw: mauView.can_draw, can_pass: mauView.can_pass,
+      last_move: mauView.last_move,
+      mau_mau: mauView, mau: mauView, 'mau-mau': mauView,
     } : {}),
     ...(isTtt(st) ? {
       // Brett-Kodierung fuer das Frontend-Raster (s. Kopf-Kommentar):
@@ -1319,6 +1747,62 @@ function kniffelBotHold(st, idx) {
   return keepValue(bestDie, 1);
 }
 
+
+// Mau-Mau-Bot (nur eigene Hand + offene Ablage, kein Hellsehen):
+// normal legt sinnvoll (7/8/Ass als Angriff, Bube eher aufsparen,
+// hohe Karten loswerden, Farbe der eigenen Hand staerken) mit
+// Zufalls-Streuung - nicht ueberstark. Auf eine 7 legt er eine 7,
+// wenn er eine hat. Wunschfarbe = haeufigste eigene Farbe.
+// leicht legt zufaellig legal oder zieht manchmal freiwillig.
+function mauBotMove(st, idx, strength) {
+  const me = st.players[idx];
+  const hand = st.hands[me.seat] || [];
+  const legal = mauLegalCards(st, me.seat);
+  const playBody = (card) => mauCardParts(card).rank === 'bube'
+    ? { card, wish: mauWishForHand(hand.filter((c) => c !== card)) } : { card };
+  if (st.after_draw) {
+    if (legal.length && (strength !== 'leicht' || gameRandom(5) > 0)) {
+      return { action: 'play_card', body: playBody(legal[0]) };
+    }
+    return { action: 'pass', body: {} };
+  }
+  if (st.pending_draw > 0) {
+    // 7 auf 7 stapeln, wenn moeglich - sonst Strafkarten ziehen.
+    if (!legal.length) return { action: 'draw_card', body: {} };
+    const card = strength === 'leicht'
+      ? legal[gameRandom(legal.length)]
+      : legal.map((c) => [c, hand.filter((x) => x !== c
+          && mauCardParts(x).suit === mauCardParts(c).suit).length * 3 + gameRandom(8)])
+        .sort((a, b) => b[1] - a[1])[0][0];
+    return { action: 'play_card', body: playBody(card) };
+  }
+  if (!legal.length) return { action: 'draw_card', body: {} };
+  if (strength === 'leicht') {
+    if (gameRandom(10) === 0) return { action: 'draw_card', body: {} };
+    const card = legal[gameRandom(legal.length)];
+    return { action: 'play_card', body: playBody(card) };
+  }
+  const nextIdx = (() => { let i = idx, g = 0;
+    do { i = (i + 1) % st.players.length; } while (st.players[i].left && g++ < st.players.length);
+    return i; })();
+  const nextCount = st.hands[st.players[nextIdx].seat]?.length ?? 99;
+  let best = legal[0], bestScore = -Infinity;
+  for (const card of legal) {
+    const parts = mauCardParts(card);
+    const rest = hand.filter((c) => c !== card);
+    let score = mauCardValue(card) * 0.6 + gameRandom(9); // Streuung
+    score += rest.filter((c) => mauCardParts(c).suit === parts.suit).length * 3;
+    if (parts.rank === '7') score += 14;
+    if (parts.rank === '8') score += 10;
+    if (parts.rank === 'ass') score += 12;
+    if (parts.rank === 'bube') score += hand.length <= 2 ? 22 : -18; // Bube aufsparen
+    if (hand.length === 2) score += 25; // auf eine Karte runter: Mau!
+    if (nextCount === 1 && ['7', '8', 'ass'].includes(parts.rank)) score += 16;
+    if (score > bestScore) { bestScore = score; best = card; }
+  }
+  return { action: 'play_card', body: playBody(best) };
+}
+
 // ---------- Bot Tim/Lisa: Standard normal = normaler Spieler ----------
 // Nur oeffentliche Figuren-Positionen. normal bevorzugt sinnvoll
 // Rauskommen/Schlagen/Ziel und weicht Gefahr aus, aber mit Zufalls-
@@ -1330,6 +1814,10 @@ export function botMove(st, seat, strength = 'normal') {
   const idx = st.players.findIndex((p) => p.seat === String(seat));
   if (idx < 0 || st.turn !== idx || st.players[idx].left) return null;
   const me = st.players[idx];
+  if (isMau(st)) {
+    if (st.players.length < 2 || st.players.length > 4 || !st.discard_pile.length) return null;
+    return mauBotMove(st, idx, strength);
+  }
   if (isKniffel(st)) {
     if (st.players.length < 2 || st.players.length > 4) return null;
     if (st.roll_number < 1) return { action: 'roll', body: {} };
@@ -1401,7 +1889,8 @@ export function runBots(st, strength = 'normal', maxMoves = 60) {
     if (!move) break;
     const r = gamePlay(st, current.seat, false, move.action, move.body, awards);
     if (r?.error) break;
-    moves.push({ seat: current.seat, name: playerName(current), action: move.action });
+    moves.push({ seat: current.seat, name: playerName(current), action: move.action,
+      ...(isMau(st) && move.body?.card ? { card: move.body.card } : {}) });
     if (r.status === 'ended' || st.game_over) status = 'ended';
   }
   return { moves, awards, status };
