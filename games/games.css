@@ -1398,3 +1398,41 @@ body{padding-top:calc(18px + env(safe-area-inset-top))}
  .quiz-card{background:#fff;border-color:#999;box-shadow:none}
  .quiz-question{color:#000}
 }
+
+/* Snapshot 63 (Hats): Figur ziehen bewegt NICHT den Bildschirm,
+   Spielfeld genau aufs Handy angepasst, kein Scrollen noetig. */
+.board3d-scene,.domino-scene,.memory-scene{touch-action:none;overscroll-behavior:contain}
+.ludo-token,.ludo-dest,[data-mau-card],[data-domino-tile],.kniffel-die-btn,.c4-board,.ttt-board,.memory-card{touch-action:none;-webkit-user-select:none;user-select:none}
+body.playing-room{padding:6px 6px calc(8px + env(safe-area-inset-bottom));overflow-x:hidden}
+body.playing-room main{max-width:100%}
+body.playing-room .hello,body.playing-room h1,body.playing-room .sub,
+body.playing-room .hint,body.playing-room .tools,body.playing-room .count,
+body.playing-room .grid,body.playing-room .detail,body.playing-room .statusrow,
+body.playing-room .filterrow,body.playing-room #backHome,body.playing-room #backHome2,
+body.playing-room .roompanel>h2,body.playing-room .roompanel>.roomhint,
+body.playing-room .roomgrid,body.playing-room .roompanel>.roombtns,
+body.playing-room #publicRooms,body.playing-room #publicRoomsHint,
+body.playing-room .roompanel>h3{display:none!important}
+body.playing-room .roompanel{padding:6px;margin:0}
+body.playing-room .waiting{padding:4px}
+body.playing-room #waitingTitle{font-size:17px;margin:2px 0}
+body.playing-room .roomcode,body.playing-room #waitingHint{font-size:12px;margin:2px 0}
+body.playing-room .playerlist{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0;padding:0}
+body.playing-room .playerlist li{padding:4px 8px;font-size:12.5px}
+body.playing-room .board3d{width:min(96vw,54dvh,560px);max-width:min(96vw,54dvh,560px);margin:0 auto}
+body.playing-room .board3d-scene{padding:8px 0 10px}
+body.playing-room .boardctl{margin:2px 0;gap:4px}
+body.playing-room .boardctl label{min-height:36px}
+body.playing-room .dice-row{gap:8px;margin:4px 0}
+body.playing-room .dice-scene{width:56px;height:56px}
+body.playing-room .chatlog{max-height:16dvh;overflow-y:auto}
+body.playing-room .quickrow{display:none}
+body.playing-room .c4-board,body.playing-room .ttt-board,body.playing-room .memory-scene,
+body.playing-room .domino-table,body.playing-room .mau-table{max-width:min(96vw,58dvh);margin-left:auto;margin-right:auto}
+body.playing-room .kniffel-sheetwrap{max-height:34dvh;overflow-y:auto}
+body.playing-room .quiz-options{display:grid;gap:6px}
+@media(max-height:700px){
+ body.playing-room .board3d{width:min(96vw,46dvh,560px);max-width:min(96vw,46dvh,560px)}
+ body.playing-room .chatlog{max-height:10dvh}
+ body.playing-room #waitingHint{display:none}
+}

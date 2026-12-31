@@ -233,20 +233,24 @@
   var C4_COLORS = ['#ff2e55', '#ffd60a'];
   var C4_NAMES = ['Rot', 'Gelb'];
   function c4CellValue(v, players) {
-    if (v == null || v === '' || v === 0 || v === '0' || v === '.' || v === false) return null;
+    if (v == null || v === '' || v === '.' || v === false) return null;
     if (typeof v === 'object')
       return c4CellValue(v.seat != null ? v.seat
         : v.player != null ? v.player
         : v.color != null ? v.color : v.value, players);
+    // Snapshot 63: Sitz-Lookup zuerst - Sitz-IDs "0"/"1"/"2" sind
+    // echte Sitze, keine Kurzcodes.
+    var idx = (players || []).findIndex(function (pl) {
+      return pl && String(pl.seat) === String(v);
+    });
+    if (idx === 0 || idx === 1) return idx;
+    if (v === 0 || v === '0') return null;
     if (v === 1 || v === '1') return 0;
     if (v === 2 || v === '2') return 1;
     var t = String(v).toLowerCase();
     if (t === 'red' || t === 'rot' || t === 'r') return 0;
     if (t === 'yellow' || t === 'gelb' || t === 'y' || t === 'g') return 1;
-    var idx = (players || []).findIndex(function (pl) {
-      return pl && String(pl.seat) === String(v);
-    });
-    return idx === 0 || idx === 1 ? idx : null;
+    return null;
   }
   function c4EmptyBoard() {
     var b = [];
@@ -2024,7 +2028,7 @@
     var revealed = quizBool(quizPick(st.revealed, nest.revealed,
         q.revealed)) ||
       ['reveal', 'revealed', 'result', 'results', 'answer_reveal',
-       'solution', 'finished', 'done'].indexOf(phase) >= 0;
+       'solution', 'finished', 'done', 'ended'].indexOf(phase) >= 0 || !!st.game_over;
     // Richtige Antwort + Erklaerung nur in der Aufloesung.
     var correctIndex = revealed ? quizAnswerIndex(quizPick(
       st.correct_index, st.correct_answer_index, nest.correct_index,
@@ -3127,8 +3131,11 @@
     var ae = document.activeElement;
     var focusKey = ae && ae.dataset ? ae.dataset.focusKey : null;
     var room = currentRoom, box = $('waitingRoom');
-    if (!room) { box.hidden = true; updateReopenBtn(); return; }
+    if (!room) { box.hidden = true; document.body.classList.remove('playing-room'); updateReopenBtn(); return; }
     box.hidden = false;
+    // Snapshot 63 (Hats): Spielfeld genau aufs Handy angepasst -
+    // im laufenden Spiel alles andere weg, kein Scrollen noetig.
+    document.body.classList.toggle('playing-room', room.status === 'playing');
     var g = games.find(function (x) { return x.type === room.gameType; });
     var status = { waiting: 'Warteraum', playing: 'Spiel läuft', finished: 'Raum beendet' }[room.status] || room.status;
     setText($('waitingTitle'), (g ? g.icon + ' ' + g.title : 'Entferntes Spiel') +
@@ -3211,7 +3218,7 @@
       if (!me) swLabel = room.status === 'playing'
         ? 'Als Zuschauer beitreten (dann Bot-Platz übernehmen)' : 'Als Spieler beitreten';
       else if (me.spectator && free > 0 && room.status === 'waiting') swLabel = 'Als Spieler mitspielen (freier Platz)';
-      else if (!me.spectator && !isHost && room.status === 'waiting') swLabel = 'Als Zuschauer zusehen';
+      else if (!me.spectator && !isHost && (room.status === 'waiting' || room.status === 'playing')) swLabel = 'Als Zuschauer zusehen';
     }
     sw.hidden = !swLabel; setText(sw, swLabel);
     $('roomEnd').hidden = !(isHost && room.status !== 'finished');
@@ -3561,6 +3568,7 @@
     if (wiredScenes) wiredScenes.add(scene);
     function isLudo() { return scene.dataset.viewKind === 'ludo'; }
     scene.addEventListener('pointerdown', function (e) {
+      e.preventDefault(); // kein Seiten-Scroll beim Brett-Ziehen
       if (st8.ignoreSelector && e.target.closest(st8.ignoreSelector)) return;
       st8.pointers[e.pointerId] = { x: e.clientX, y: e.clientY };
       var ids = Object.keys(st8.pointers);
@@ -4540,7 +4548,7 @@
           var kd = await roomApi('/' + currentRoom.id + '/action', 'POST',
             { action: ka.keepGeneric.id,
               body: Object.assign({}, ka.keepGeneric.body || {},
-                { held: held.slice(), kept: heldIdx }) });
+                { held: held.slice(), kept: held.slice() }) });
           if (kd.room) setRoom(kd, true);
         } catch (e) {
           roomError(e, 'Würfel behalten');
@@ -4551,7 +4559,7 @@
       var rollAction = ka.roll || { id: 'roll', body: {} };
       sendGameAction({ id: rollAction.id,
         body: Object.assign({}, rollAction.body || {},
-          { held: held.slice(), kept: heldIdx }) });
+          { held: held.slice(), kept: held.slice() }) });
     };
     box.querySelectorAll('[data-kniffel-cat]').forEach(function (b) {
       b.onclick = function () {
@@ -4916,6 +4924,7 @@
       // Hochziehen zum Legen (Touch/Maus), sonst schnappt sie zurueck.
       b.onpointerdown = function (e) {
         if (b.disabled) return;
+        e.preventDefault();
         start = { x: e.clientX, y: e.clientY }; dragged = false;
         try { b.setPointerCapture(e.pointerId); } catch (err) {}
       };
@@ -6085,8 +6094,7 @@
         (quiz.category ? '<span>🏷 ' + esc(quiz.category) + '</span>' : '') +
         (quiz.difficulty ? '<span>' + esc(quiz.difficulty) + '</span>' : '') +
         (quiz.pointsPerCorrect != null
-          ? '<span>Richtig: <strong>' + quiz.pointsPerCorrect +
-            ' Punkte</strong></span>' : '') +
+          ? '<span>Richtig: <strong>500–1000 Punkte</strong> (schnell = mehr)</span>' : '') +
         '</p>' + (pct != null
           ? '<div class="quiz-progressbar" aria-hidden="true"><span style="width:' +
             pct + '%"></span></div>' : '');
@@ -6486,6 +6494,8 @@
       if (wiredTokens) wiredTokens.add(tok);
       var start = null;
       tok.addEventListener('pointerdown', function (e) {
+        e.preventDefault(); // Bildschirm bleibt fest, nur Figur bewegt sich
+        try { tok.setPointerCapture(e.pointerId); } catch (err) {}
         start = { x: e.clientX, y: e.clientY }; tok._dragged58 = false;
       });
       tok.addEventListener('pointermove', function (e) {
