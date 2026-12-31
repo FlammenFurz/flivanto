@@ -1347,3 +1347,39 @@ body.in-room .panel{overscroll-behavior:contain}
 .live-explainer-head h2{margin:0;font-size:17px}
 .live-explainer-list{margin:8px 0 0;padding:0;list-style:none;display:grid;gap:6px;font-size:14px;line-height:1.4}
 .live-explainer-show{align-self:flex-start}
+
+/* Snapshot 85 (KI2, 3911): Neues eigenes Flivanto-Logo im Live -
+   Flamme (eigenes Inline-SVG, keine fremden Assets) + Wortmarke.
+   Gleiche Farben wie Live-Verlaeufe (Pink/Violett/Blau + Flammen-Orange). */
+.brand{gap:9px;letter-spacing:-.02em}
+.brand-mark{width:40px;height:40px;border-radius:13px;background:radial-gradient(circle at 32% 22%,rgba(255,176,32,.38),transparent 55%),linear-gradient(150deg,#241243,#0d0c22 68%);border:1px solid rgba(255,255,255,.18);box-shadow:0 8px 26px rgba(255,46,136,.38),inset 0 1px 0 rgba(255,255,255,.25)}
+.brand-mark svg{width:29px;height:29px;display:block;filter:drop-shadow(0 3px 8px rgba(255,46,136,.55))}
+.brand-word{font-weight:1000;color:#fff}
+.brand-word span{background:linear-gradient(90deg,#ffb020,#ff2e88 55%,#00cfff);-webkit-background-clip:text;background-clip:text;color:transparent}
+.brand:focus-visible{outline:2px solid var(--blue);outline-offset:3px;border-radius:14px}
+@media(max-width:640px){.brand-mark{width:34px;height:34px;border-radius:11px}.brand-mark svg{width:25px;height:25px}}
+/* Snapshot85 Hats: Menschen, Safe, Packen/Werfen, Riss, Logo */
+.ludo-cell.is-safe85{background:radial-gradient(circle,#fff 0 42%,#2ee66b 46% 72%,#0a7a3c 100%)!important;box-shadow:0 0 0 2px #2ee66b,0 0 12px #2ee66baa;font-size:11px}
+.ludo-center-logo85{width:34px;height:34px;display:block}
+.pawn.person85{position:relative;clip-path:none;background:none;filter:drop-shadow(0 5px 3px rgba(0,0,0,.65))}
+.pawn.person85 i{position:absolute;display:block}
+.pawn.person85 .p-head{left:26%;top:0;width:48%;aspect-ratio:1;border-radius:50%;background:radial-gradient(circle at 35% 30%,#ffe3c2,#f2b183 62%,#c97b4a);z-index:4}
+.pawn.person85 .p-head::before{content:"";position:absolute;left:8%;right:8%;top:-4%;height:42%;border-radius:999px 999px 45% 45%;background:#3a2417}
+.pawn.person85 .p-body{left:22%;top:34%;width:56%;height:38%;border-radius:42% 42% 28% 28%;background:var(--pawn,#ef4444);z-index:2}
+.pawn.person85 .p-arm{top:40%;width:15%;height:36%;border-radius:999px;background:linear-gradient(#f2b183 0 26%,var(--pawn,#ef4444) 28%);z-index:5;transform-origin:50% 8%}
+.pawn.person85 .p-arm-l{left:7%;transform:rotate(38deg)}
+.pawn.person85 .p-arm-r{right:7%;transform:rotate(-38deg)}
+.pawn.person85 .p-leg{bottom:2%;width:18%;height:26%;border-radius:999px;background:linear-gradient(#26324f 0 72%,#111 74%);z-index:1}
+.pawn.person85 .p-leg-l{left:27%;transform:rotate(9deg)}
+.pawn.person85 .p-leg-r{right:27%;transform:rotate(-9deg)}
+.pawn.person85 b{position:relative;z-index:6}
+.pawn.person85.grabbing85{animation:grabThrow85 .95s ease-in-out}
+.pawn.person85.grabbing85 .p-arm-l{transform:rotate(145deg)}
+.pawn.person85.grabbing85 .p-arm-r{transform:rotate(-155deg)}
+@keyframes grabThrow85{0%{transform:translateY(0)}30%{transform:translateY(-16%) rotate(-8deg) scale(1.12)}55%{transform:translateY(-30%) rotate(12deg) scale(1.18)}100%{transform:translateY(0)}}
+.ludo-board{position:relative}
+.screen-crack85{position:absolute;inset:0;z-index:20;pointer-events:none;animation:crackFade85 .75s ease-out forwards}
+.screen-crack85 svg{width:100%;height:100%}
+.screen-crack85 path{fill:none;stroke:#fff;stroke-width:.55;filter:drop-shadow(0 0 2px #000)}
+@keyframes crackFade85{0%{opacity:0}18%{opacity:1}70%{opacity:.95}100%{opacity:0}}
+@media (prefers-reduced-motion:reduce){.screen-crack85{display:none}.pawn.person85.grabbing85{animation:none!important}}
