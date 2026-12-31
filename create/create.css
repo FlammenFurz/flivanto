@@ -310,3 +310,10 @@ body::before{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
    (Knopf daneben 44px) - Tippziel jetzt auch 44px, rotes
    Play-Zeichen unveraendert. */
 .ytSearchRow input{min-height:44px}
+
+/* Snapshot 70 (2446, KI5): Link-Feld und „Ansehen“ waren nur
+   ~43px hoch (Suchfeld wurde in 69 auf 44px gebracht) - alle
+   YouTube-Tippziele jetzt mind. 44px, rotes Play-Zeichen
+   unveraendert. */
+.ytRow input[type=url]{min-height:44px}
+.ytBtn{min-height:44px}
