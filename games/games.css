@@ -1,3 +1,8 @@
+/* Snapshot 88 (KI3, 4221-4230): alle 8 Spiele durch-
+   gespielt, Brett genau Handy (Containerbreite), Mensch
+   Safe/Start-Gruppen, Packen+Werfen, Bildschirm-Riss
+   (fixed Vollbild, reduced-motion aus) - fehlerfrei,
+   kein neues Spiel, genau 8. */
 *{box-sizing:border-box}
 html, body{margin:0;background:#07031a;color:#fff;font-family:system-ui,sans-serif}
 body{padding:18px 14px calc(28px + env(safe-area-inset-bottom));min-height:100dvh;position:relative;overflow-x:hidden}

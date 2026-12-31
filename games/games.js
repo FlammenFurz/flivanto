@@ -1,3 +1,14 @@
+// Snapshot 88 (KI3, Aufgaben 4221-4230): alle 8 Spiele
+// komplett durchgespielt (Engine-Zuege, jeder Zustand im
+// Frontend gerendert: Mensch 324, Vier gewinnt 23,
+// TicTacToe 5, Kniffel 52, MauMau 76, Domino 26, Memory
+// 272, Quiz 19 Zuege) + Edge (4 Spieler, Zuschauer,
+// waiting/finished, Geheimnisse, doppelte IDs) - alles
+// fehlerfrei, kein neues Spiel, genau 8. Mensch: Safe-
+// Punkt je Seite + Farb-Start schlagfrei (Engine-Probe:
+// Safe/Start bleibt, normal wird geschlagen), Menschen
+// packen+werfen ins Haus erst nach Anhopfen, Bildschirm
+// reisst kurz als Vollbild, Wuerfel-Sperre bis Riss-Ende.
 // Snapshot 87 (KI3, Aufgaben 4121-4130): alle 8 Spiele
 // erneut geprueft (Mensch, Vier gewinnt, TicTacToe,
 // Kniffel, MauMau, Domino, Memory, Quiz; kein neues).
