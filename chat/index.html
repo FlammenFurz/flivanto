@@ -9,7 +9,7 @@
 </head>
 <body>
 <!--
-  Flivanto Snapshot 50 / KI5 (441–450): Chaträume + Freunde + Dating + Postfach
+  Flivanto Snapshot 51 / KI7 (561–570): Chaträume + Freunde + Dating + Postfach
   (eigenständige Seite). Nur echte Daten aus der API, ehrlich leer,
   keine Fake-Nachrichten/-Personen. Dating nur nach selbst erstelltem
   Dating-Profil + aktivierter Stadt/grobem Standort, 1:1-Chat nur nach
@@ -273,7 +273,7 @@
       <button type="button" id="flvc-manage-close" class="flvc-icon" aria-label="Schließen">✕</button>
     </header>
     <div id="flvc-manage-invite-block">
-      <label class="flvc-label" for="flvc-invite-search">Person einladen (Nutzername oder Name)</label>
+      <label class="flvc-label" for="flvc-invite-search">Person einladen (Anfang von Nutzername oder Name)</label>
       <input id="flvc-invite-search" class="flvc-input" type="search" maxlength="60" placeholder="Mindestens 2 Zeichen …"
              autocomplete="off" enterkeyhint="search">
       <div id="flvc-invite-results" class="flvc-members"></div>
@@ -374,7 +374,7 @@
       <label class="flvc-check"><input type="checkbox" id="flvc-dp-show-city">
         <span><b>Stadt anzeigen</b><small>Für Dating Pflicht. Andere sehen nur deine Stadt, nie deine genaue Adresse oder Koordinaten.</small></span></label>
       <label class="flvc-check"><input type="checkbox" id="flvc-dp-show-distance">
-        <span><b>Ungefähre Entfernung anzeigen</b><small>Nur grobe Stufen wie „ca. 10 km“, nie ein genauer Standort.</small></span></label>
+        <span><b>Ungefähre Entfernung anzeigen</b><small>Nur grobe Stufen wie „ca. 10 km“, nie ein genauer Standort. Wirkt nur mit „Stadt anzeigen“ und aktivem Dating.</small></span></label>
       <label class="flvc-check"><input type="checkbox" id="flvc-dp-visible">
         <span><b>Dating aktiv (sichtbar)</b><small>Geht nur mit Stadt + grobem Standort. Ausschalten beendet alle Matches und Chats sofort.</small></span></label>
       <div id="flvc-dp-location-box" class="flvc-location-box"></div>

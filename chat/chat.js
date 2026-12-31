@@ -1,4 +1,4 @@
-/* Flivanto Snapshot 50 / KI5 (441–450) – Chaträume + Freunde + Dating + Postfach.
+/* Flivanto Snapshot 51 / KI7 (561–570) – Chaträume + Freunde + Dating + Postfach.
    Chaträume privat (Einladung/Anfrage), Emoji, echte kleine Bilder,
    Admin-Meldungen. Freunde = gegenseitiges Folgen (Follow-Anfragen,
    Suche, Blockliste). Dating nur nach selbst erstelltem Dating-Profil
@@ -93,6 +93,7 @@
     adminReports: [], adminReportsOffset: 0, adminReportsHasMore: false,
     bansOffset: 0, bansHasMore: false, bansLoaded: [],
     activityBadgeUnknown: false, inboxBadgeUnknown: false,
+    activityBadgePlus: false, inboxBadgePlus: false, /* Kappung: Summe ist Mindestwert */
     pendingClientMsg: null /* {scope, body, id} bis Server-Erfolg */
   };
 
@@ -576,6 +577,7 @@
           throw e;
         }
         renderRooms();
+        if (e.status !== 401) badgeUnknown('rooms');
         var box = el('div', 'flvc-empty');
         box.appendChild(el('span', 'big', '⚠️'));
         box.appendChild(el('div', null, e.message));
@@ -747,7 +749,7 @@
       var old = byId[String(m.id)];
       if (old) {
         if (!!old.deleted !== !!m.deleted || str(old.body) !== str(m.body) ||
-            !!old.image !== !!m.image ||
+            !!old.image !== !!m.image || !!old.moderated !== !!m.moderated ||
             str(old.display_name) !== str(m.display_name) ||
             str(old.avatar_url) !== str(m.avatar_url)) {
           Object.assign(old, m);
@@ -865,10 +867,21 @@
       }
       updateRoomMeta();
       syncSendForm();
+      var pollPrevLastId = state.lastId;
       var changed = mergeMessages(Array.isArray(data.messages) ? data.messages : [], initial);
       if (initial) state.hasMoreOlder = !!data.has_more;
       if (!initial && all[2] && Array.isArray(all[2].messages)) {
         changed = mergeMessages(all[2].messages, true) || changed;
+      }
+      /* Luecke: after_id-Seite voll (100) + Frisch-Fenster neuer =
+         dazwischen koennten Nachrichten fehlen und lastId waere
+         schon darueber hinweg. Zwischenseiten per after_id holen. */
+      var gapFrom = null;
+      if (!initial && data.has_more && Array.isArray(data.messages) &&
+          data.messages.length) {
+        var afterIds = data.messages.map(function (m) { return num(m && m.id); })
+          .filter(function (n) { return n != null; });
+        if (afterIds.length) gapFrom = Math.max.apply(null, afterIds);
       }
       /* Teilfehler nicht als „alles aktuell“ verkaufen: Mitglieder-
          oder Frisch-Fenster-Fehler ehrlich als Hinweis zeigen. */
@@ -881,8 +894,15 @@
         setStatus(els.chatStatus, '');
       }
       if (initial || changed) renderMessages(initial);
-      if (initial || state.nearBottom) markRead();
+      /* Lesestand erst nach gefuellter Luecke melden, sonst waeren
+         ungesehene Zwischen-Nachrichten als gelesen markiert. */
+      if ((initial || state.nearBottom) && gapFrom == null) markRead();
       if (!$('flvc-members-sheet').hidden) renderMembers();
+      if (gapFrom != null && gapFrom > pollPrevLastId) {
+        return fillRoomGap(roomId, gapFrom, 20).then(function () {
+          if (state.nearBottom) markRead();
+        });
+      }
     }).catch(function (e) {
       if (!state.room || String(state.room.id) !== String(roomId)) return;
       /* Entfernt/gesperrt/Raum weg: ehrlich zurueck zur Liste statt
@@ -934,6 +954,34 @@
     });
   }
 
+  function fillRoomGap(roomId, cursor, pagesLeft) {
+    if (!state.room || String(state.room.id) !== String(roomId)) {
+      return Promise.resolve();
+    }
+    if (pagesLeft <= 0) {
+      setStatus(els.chatStatus,
+        'Sehr viele neue Nachrichten: Ein Teil dazwischen konnte nicht geladen werden. Bitte Raum erneut öffnen.', true);
+      return Promise.resolve();
+    }
+    return api('/chat-rooms/' + encodeURIComponent(roomId) +
+      '/messages?after_id=' + encodeURIComponent(cursor) + '&limit=100')
+      .then(function (data) {
+        if (!state.room || String(state.room.id) !== String(roomId)) return;
+        var list = Array.isArray(data.messages) ? data.messages : [];
+        if (mergeMessages(list, false)) renderMessages(false);
+        if (!data.has_more || !list.length) return;
+        var ids = list.map(function (m) { return num(m && m.id); })
+          .filter(function (n) { return n != null; });
+        if (!ids.length) return;
+        return fillRoomGap(roomId, Math.max.apply(null, ids), pagesLeft - 1);
+      }).catch(function (e) {
+        if (state.room && String(state.room.id) === String(roomId)) {
+          setStatus(els.chatStatus,
+            'Ein Teil der neuen Nachrichten konnte nicht geladen werden: ' +
+            e.message, true);
+        }
+      });
+  }
   function loadOlder(btn) {
     if (!state.room || !state.messages.length || state.busy['older']) return;
     var roomId = state.room.id;
@@ -1027,6 +1075,10 @@
       var bubble = el('div', 'flvc-msg');
       if (m.deleted) {
         bubble.textContent = 'Nachricht gelöscht';
+      } else if (m.moderated) {
+        /* Alt-Nachricht mit verbotenem Text: Server liefert body=null,
+           moderated=true – nicht als „ohne Inhalt“ verkaufen. */
+        bubble.textContent = 'Nachricht von der Moderation entfernt';
       } else {
         if (m.image && m.image.url) {
           var img = document.createElement('img');
@@ -1062,7 +1114,7 @@
       if (t) wrap.appendChild(el('p', 'flvc-msg-time', t));
       row.appendChild(wrap);
 
-      if (!m.deleted) {
+      if (!m.deleted && !m.moderated) {
         var menu = el('button', 'flvc-msg-menu', '⋯');
         menu.type = 'button';
         menu.setAttribute('aria-label', 'Aktionen zur Nachricht von ' + nameOf(m));
@@ -1109,6 +1161,17 @@
     var id = clientMsgId();
     state.pendingClientMsg = { scope: scope, body: body, id: id };
     return id;
+  }
+  /* Bild-Fingerabdruck fuer den Idempotenz-Schluessel: gleicher Text
+     + gleiche Bytezahl, aber anderes Bild darf nach einem Timeout
+     nicht als Doppel des ersten Bildes durchgehen. */
+  function imageKey(image) {
+    if (!image) return '0';
+    var b64 = str(image.data_base64), h = 5381;
+    for (var i = 0; i < b64.length; i++) {
+      h = ((h << 5) + h + b64.charCodeAt(i)) >>> 0;
+    }
+    return image.byte_size + ':' + b64.length + ':' + h.toString(36);
   }
   function clearPendingClientId(scope, body) {
     var pend = state.pendingClientMsg;
@@ -1300,13 +1363,13 @@
         body: {
           body: body,
           client_msg_id: pendingClientId('room:' + roomId,
-            body + '\n' + (image ? image.byte_size : 0)),
+            body + '\n' + imageKey(image)),
           image: image ? { mime: image.mime, data_base64: image.data_base64,
                            width: image.width, height: image.height } : null
         }
       }).then(function (data) {
         clearPendingClientId('room:' + roomId,
-          body + '\n' + (image ? image.byte_size : 0));
+          body + '\n' + imageKey(image));
         var sameRoom = state.room && String(state.room.id) === String(roomId);
         /* Nur den eigenen, unveraenderten Entwurf in diesem Raum loeschen -
            nie Text, der inzwischen in einem anderen Raum getippt wurde. */
@@ -1844,8 +1907,11 @@
           if (drop) delete state.seenIds[String(m.id)];
           return !drop;
         });
-        state.members = state.members.filter(function (m) {
-          return String(m.user_id) !== String(ctx.userId);
+        /* Person bleibt Teilnehmer (Server listet sie weiter mit
+           blocked_by_me) – nur markieren statt kurz verschwinden
+           und beim naechsten Poll wieder auftauchen zu lassen. */
+        state.members.forEach(function (m) {
+          if (String(m.user_id) === String(ctx.userId)) m.blocked_by_me = true;
         });
         updateRoomMeta(); renderMembers();
         renderMessages(false);
@@ -1942,7 +2008,7 @@
     });
     $('flvc-invite-search').value = '';
     $('flvc-invite-results').replaceChildren(
-      el('p', 'flvc-note', 'Tippe mindestens 2 Zeichen, um eine Person zu finden.'));
+      el('p', 'flvc-note', 'Tippe mindestens 2 Zeichen – gesucht wird am Anfang von Name oder Benutzername.'));
     openSheet('manage');
     loadManageLists();
   }
@@ -1983,7 +2049,7 @@
                   toast('Einladung an „' + nameOf(person) + '“ zurückgezogen.');
                   loadManageLists();
                 });
-            }).catch(function (e) { toast(e.message); });
+            }).catch(function (e) { toast(e.message); loadManageLists(); });
           })
         ]));
       });
@@ -2075,7 +2141,7 @@
                 toast('„' + nameOf(person) + '“ wurde für diesen Raum entsperrt.');
                 loadManageLists();
               });
-          }).catch(function (e) { toast(e.message); });
+          }).catch(function (e) { toast(e.message); loadManageLists(); });
         })
       ]);
       var sub = el('span', null, 'Gesperrt' +
@@ -2104,7 +2170,10 @@
           loadManageLists();
           loadMessages(false).catch(function () {});
         });
-    }).catch(function (e) { toast(e.message); });
+    }).catch(function (e) {
+      toast(e.message);
+      loadManageLists(); /* z. B. Raum inzwischen voll: echten Stand zeigen */
+    });
   }
   var inviteSearchTimer = null;
   $('flvc-invite-search').addEventListener('input', function () {
@@ -2113,7 +2182,7 @@
     var box = $('flvc-invite-results');
     var seq = ++state.inviteSeq;
     if (q.length < 2) {
-      box.replaceChildren(el('p', 'flvc-note', 'Tippe mindestens 2 Zeichen, um eine Person zu finden.'));
+      box.replaceChildren(el('p', 'flvc-note', 'Tippe mindestens 2 Zeichen – gesucht wird am Anfang von Name oder Benutzername.'));
       return;
     }
     inviteSearchTimer = setTimeout(function () {
@@ -2126,7 +2195,7 @@
         box.replaceChildren();
         var users = dedupePeople(data.users);
         if (!users.length) {
-          box.appendChild(el('p', 'flvc-note', 'Keine Person gefunden. Prüfe die Schreibweise.'));
+          box.appendChild(el('p', 'flvc-note', 'Keine Person gefunden. Die Suche findet nur den Anfang von Name oder Benutzername – prüfe die Schreibweise.'));
           return;
         }
         if (users.length >= 10) box.appendChild(el('p', 'flvc-note',
@@ -2404,6 +2473,15 @@
       'Zähler konnte nicht geladen werden');
     badge.title = 'Zähler konnte nicht geladen werden';
   }
+  /* Server liefert je Aktivitaets-Typ nur die 30 neuesten; ist ein
+     Typ voll, koennen aeltere Ungelesene fehlen (Mindestwert). */
+  function activityCapped(items) {
+    var perType = {};
+    (Array.isArray(items) ? items : []).forEach(function (it) {
+      if (it && it.type) perType[it.type] = (perType[it.type] || 0) + 1;
+    });
+    return Object.keys(perType).some(function (t) { return perType[t] >= 30; });
+  }
   function updateInboxBadge() {
     /* Ein unbekannter Teil macht die Summe unbekannt ('?'),
        nicht falsch exakt. */
@@ -2411,11 +2489,17 @@
       badgeUnknown('inbox');
       return;
     }
-    setTabBadge('inbox', (count(state.inboxUnread) || 0) +
-      (count(state.activityUnread) || 0));
+    var sum = (count(state.inboxUnread) || 0) +
+      (count(state.activityUnread) || 0);
+    /* Gekappte Quellen (100 Match-Chats / 30 Aktivitäten je Typ)
+       koennen weitere Ungelesene verbergen: '+' statt falscher
+       exakter Zahl, auch wenn die sichtbare Summe klein ist. */
+    setTabBadge('inbox', (state.inboxBadgePlus || state.activityBadgePlus)
+      ? sum + '+' : sum);
   }
   function clearMatchBadge() {
     state.inboxUnread = 0;
+    state.inboxBadgePlus = false;
     state.inboxBadgeUnknown = false;
     updateInboxBadge();
   }
@@ -2599,6 +2683,8 @@
         });
       if (!state.friendsErrors.requests) {
         setTabBadge('friends', state.followRequests.incoming.length);
+      } else {
+        badgeUnknown('friends'); /* alter Zaehler waere falsch exakt */
       }
       renderFriends();
     });
@@ -2672,8 +2758,12 @@
     chips.setAttribute('aria-label', 'Freunde filtern');
     filters.forEach(function (f) {
       /* Server liefert max. 200 je Liste: '+' statt falscher Gesamtzahl. */
+      /* Freunde werden aus „Folge ich“ (max. 200) abgeleitet: ist
+         diese Liste voll, kann die Freunde-Zahl zu klein sein. */
+      var capped = f[2].length >= 200 ||
+        (f[0] === 'friends' && state.friends.following.length >= 200);
       var b = el('button', 'flvc-filter' + (state.friendsFilter === f[0] ? ' on' : ''),
-        f[1] + ' (' + f[2].length + (f[2].length >= 200 ? '+' : '') + ')');
+        f[1] + ' (' + f[2].length + (capped ? '+' : '') + ')');
       b.type = 'button';
       b.setAttribute('aria-pressed', state.friendsFilter === f[0] ? 'true' : 'false');
       b.addEventListener('click', function () {
@@ -2713,8 +2803,12 @@
         }
         body.appendChild(friendRow(p, null, buttons, 'friend', following));
       });
-      if (list.length >= 200) body.appendChild(el('p', 'flvc-note',
-        'Zeigt die ersten 200 Einträge dieser Liste.'));
+      if (list.length >= 200 ||
+          (state.friendsFilter === 'friends' &&
+           state.friends.following.length >= 200)) {
+        body.appendChild(el('p', 'flvc-note',
+          'Zeigt höchstens die ersten 200 Einträge dieser Liste – weitere können fehlen.'));
+      }
     }
     }
 
@@ -3110,6 +3204,10 @@
       openOnly.type = 'button';
       openOnly.addEventListener('click', function () { showTab('inbox'); });
       onlyMatch.appendChild(openOnly);
+      var moreProfiles = el('button', 'flvc-btn ghost', 'Weitere Profile laden');
+      moreProfiles.type = 'button';
+      moreProfiles.addEventListener('click', loadDatingCards);
+      onlyMatch.appendChild(moreProfiles);
       box.appendChild(onlyMatch);
       return;
     }
@@ -3239,6 +3337,17 @@
         }
       });
     }).catch(function (e) {
+      /* Gate inzwischen weg (Profil/Stadt/privat/pausiert): wie beim
+         Laden ehrlich in den Gate-Stand statt Karte stehen lassen. */
+      if (e.code && e.code.indexOf('dating_') === 0) {
+        state.datingGateError = e.message;
+        state.datingCards = [];
+        loadDatingProfile().then(renderDating).catch(function () {
+          renderDating();
+        });
+        toast(e.message);
+        return;
+      }
       /* Profil weg (404) oder Entscheidung steht schon (409, z. B.
          über Nearby erneut gesehen): Karte ehrlich entfernen statt
          endlos denselben Fehler anzubieten. Limits (429) behalten sie. */
@@ -3520,6 +3629,9 @@
         state.inboxUnread = count(data.unread_total) != null
           ? count(data.unread_total)
           : state.inbox.reduce(function (sum, c) { return sum + c.unread; }, 0);
+        /* Server summiert nur die 100 neuesten Chats. */
+        state.inboxBadgePlus =
+          (Array.isArray(data.conversations) ? data.conversations.length : 0) >= 100;
         state.inboxBadgeUnknown = false;
         updateInboxBadge();
         renderInbox();
@@ -3538,6 +3650,8 @@
         });
         return;
       }
+      state.inboxBadgeUnknown = true; /* Badge nicht falsch exakt stehen lassen */
+      updateInboxBadge();
       els.inboxBody.replaceChildren(errorBox(e.message, loadInbox));
     });
   }
@@ -3593,7 +3707,7 @@
     }
     if ((state.inbox || []).length >= 100) {
       body.appendChild(el('p', 'flvc-note',
-        'Zeigt deine 100 neuesten Match-Chats. Ältere Chats sind hier gerade nicht erreichbar.'));
+        'Zeigt höchstens deine 100 neuesten Match-Chats. Ältere Chats wären hier gerade nicht erreichbar.'));
     }
     list.forEach(function (conv) {
       var unread = count(conv.unread) || 0;
@@ -3677,11 +3791,16 @@
           return (db ? db.getTime() : 0) - (da ? da.getTime() : 0);
         });
         state.activityUnread = state.activity.unread;
+        if (state.activityFilter === 'all') {
+          state.activityBadgePlus = activityCapped(state.activity.items);
+        }
         state.activityBadgeUnknown = false;
         updateInboxBadge();
         renderActivity();
       }).catch(function (e) {
         if (seq !== state.activitySeq) return;
+        state.activityBadgeUnknown = true;
+        updateInboxBadge();
         els.activityBody.replaceChildren(errorBox(e.message, loadActivity));
       });
   }
@@ -3701,7 +3820,8 @@
             .then(function () {
               /* Server hat bestaetigt: Badge sofort ehrlich auf 0,
                  auch wenn das Neuladen danach fehlschlaegt. */
-              state.activityUnread = 0; updateInboxBadge();
+              state.activityUnread = 0; state.activityBadgePlus = false;
+              updateInboxBadge();
               toast('Aktivitäten als gelesen markiert.'); loadActivity();
             });
         }).catch(function (e) { toast(e.message); });
@@ -3710,12 +3830,14 @@
     }
     if (!state.activity.items.length) {
       body.appendChild(emptyBox('🔔',
-        'Noch keine Aktivitäten. Hier erscheinen echte Follower, Likes, Kommentare und Geschenke – nichts Erfundenes.'));
+        state.activityFilter === 'all'
+          ? 'Noch keine Aktivitäten. Hier erscheinen echte Follower, Likes, Kommentare und Geschenke – nichts Erfundenes.'
+          : 'In dieser Auswahl gibt es noch keine Aktivitäten.'));
       return;
     }
-    if (state.activity.items.length >= 100) {
+    if (state.activity.items.length >= 100 || activityCapped(state.activity.items)) {
       body.appendChild(el('p', 'flvc-note',
-        'Zeigt die 100 neuesten Aktivitäten.'));
+        'Zeigt höchstens die 100 neuesten Aktivitäten (je Art höchstens 30) – ältere können fehlen.'));
     }
     state.activity.items.forEach(function (item) {
       /* Zeitvergleich als Datum, nicht als String: '2026-12-31 10:00'
@@ -4193,6 +4315,7 @@
     api('/me/activity?type=all').then(function (data) {
       if (activitySeq !== state.activitySeq) return;
       state.activityUnread = count(data.unread) || 0;
+      state.activityBadgePlus = activityCapped(data.activity);
       state.activityBadgeUnknown = false;
       updateInboxBadge();
     }).catch(function (e) {
@@ -4213,6 +4336,8 @@
             .reduce(function (sum, c) { return sum + (count(c && c.unread) || 0); }, 0);
         }
         state.inboxUnread = total;
+        state.inboxBadgePlus =
+          (Array.isArray(data.conversations) ? data.conversations.length : 0) >= 100;
         state.inboxBadgeUnknown = false;
         updateInboxBadge();
       });

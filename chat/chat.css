@@ -344,3 +344,7 @@ textarea.flvc-input{resize:vertical;line-height:1.45}
 .flvc-card .flvc-note,.flvc-inbox-row+.flvc-note{margin-top:10px}
 #flvc-inbox-body>.flvc-note,#flvc-activity-body>.flvc-note,
 #flvc-people-results>.flvc-note,#flvc-invite-results>.flvc-note{padding:8px 2px}
+
+/* Snapshot 51 (561-570): Badge-Mindestwerte bleiben lesbar */
+.flvc-tab-badge{white-space:nowrap}
+@media (max-width:340px){.flvc-tab{font-size:11.5px;padding:10px 1px}}
