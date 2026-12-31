@@ -134,6 +134,26 @@ nav .plus{font-size:20px;line-height:1.35;padding-top:2px}
  nav button{font-size:9.5px}
  #drawer .panel{width:min(320px,92vw);padding-inline:12px}
 }
+
+/* Snapshot 30: Anmelde-/Registrier-Animation (kurz, ehrlich bei Fehlern) */
+#authAnim{position:fixed;inset:0;z-index:100;display:none;align-items:center;justify-content:center;
+ padding:24px;background:radial-gradient(60% 50% at 20% 0,#ff2e88aa,transparent),radial-gradient(60% 50% at 90% 100%,#2255ffaa,transparent),#07031af2}
+#authAnim.on{display:flex}
+#authAnim .box{text-align:center;width:min(340px,100%)}
+#authAnim .flame{font-size:76px;line-height:1;display:inline-block;filter:drop-shadow(0 0 22px #ff2e88);
+ animation:flvPulse .9s ease-in-out infinite alternate}
+#authAnim .brand{font-size:38px;font-weight:900;margin-top:8px}#authAnim .brand b{color:#ff2e88}
+#authAnim .status{margin-top:10px;font-size:18px;font-weight:700;min-height:24px}
+#authAnim .hint{opacity:.8;margin-top:4px;font-size:14px;min-height:19px}
+#authAnim .bar{height:8px;border-radius:99px;background:#ffffff22;overflow:hidden;margin-top:22px}
+#authAnim .bar i{display:block;height:100%;width:42%;border-radius:99px;
+ background:linear-gradient(90deg,#ff2e88,#7b2bff,#22c8ff);animation:flvSlide 1.05s ease-in-out infinite}
+#authAnim.done .bar i{width:100%;animation:none;transition:width .25s}
+#authAnim.done .flame{animation:flvPop .45s ease-out}
+@keyframes flvPulse{from{transform:scale(1) rotate(-3deg)}to{transform:scale(1.14) rotate(3deg)}}
+@keyframes flvSlide{0%{transform:translateX(-110%)}100%{transform:translateX(250%)}}
+@keyframes flvPop{0%{transform:scale(1)}55%{transform:scale(1.28)}100%{transform:scale(1)}}
+@media (prefers-reduced-motion:reduce){#authAnim .flame,#authAnim .bar i{animation:none}}
 </style></head><body>
 <section id="gate">
  <div class="logo">🔥 Fli<b>vanto</b></div>
@@ -165,6 +185,13 @@ nav .plus{font-size:20px;line-height:1.35;padding-top:2px}
   <div id="msg" role="status"></div>
  </div>
 </section>
+<div id="authAnim" role="status" aria-live="polite" aria-hidden="true"><div class="box">
+ <div class="flame" id="authIcon">🔥</div>
+ <div class="brand">Fli<b>vanto</b></div>
+ <div class="status" id="authStatus">Anmelden …</div>
+ <div class="hint" id="authHint">Einen Moment bitte</div>
+ <div class="bar"><i></i></div>
+</div></div>
 <main id="app">
  <header id="topbar"><button class="ghost" id="menuBtn" aria-label="Menü öffnen">☰ Menü</button><div class="brand">🔥 Fli<b>vanto</b></div><button class="ghost" id="walletBtn">🪙 Wallet</button></header>
  <iframe id="frame" title="Flivanto" allow="camera;microphone;display-capture;autoplay"></iframe>
@@ -198,7 +225,7 @@ nav .plus{font-size:20px;line-height:1.35;padding-top:2px}
 <div id="sheet" role="dialog"><div class="card"><h2 id="sheetTitle"></h2><div id="sheetBody"></div>
 <div class="actions"><button class="primary" id="sheetClose">Schließen</button></div></div></div>
 <script>
-const VERSION='2026.12.31-25';
+const VERSION='2026.12.31-26';
 const $=s=>document.querySelector(s);
 async function api(path,body){
  const r=await fetch(path,{method:body?'POST':'GET',credentials:'same-origin',
@@ -208,6 +235,15 @@ async function api(path,body){
  if(!r.ok)throw new Error(d.error||'Gerade nicht möglich. Bitte erneut versuchen.');
  return d;
 }
+
+const authAnim={el:$('#authAnim'),icon:$('#authIcon'),status:$('#authStatus'),hint:$('#authHint'),timer:null,
+ start(status,hint){clearTimeout(this.timer);this.el.classList.remove('done');this.el.classList.add('on');
+  this.el.setAttribute('aria-hidden','false');this.icon.textContent='🔥';
+  this.status.textContent=status;this.hint.textContent=hint||'Einen Moment bitte';},
+ stop(){clearTimeout(this.timer);this.el.classList.remove('on','done');this.el.setAttribute('aria-hidden','true')},
+ done(status,hint){this.icon.textContent='✅';this.status.textContent=status;this.hint.textContent=hint||'';
+  this.el.classList.add('done');
+  return new Promise(r=>{this.timer=setTimeout(()=>{this.stop();r()},matchMedia('(prefers-reduced-motion: reduce)').matches?150:750)})}};
 function showApp(){$('#gate').style.display='none';$('#app').style.display='flex';
  if(!$('#frame').src)$('#frame').src='feed/index.html';}
 function setImmersive(on){document.body.classList.toggle('immersive-live',!!on)}
@@ -220,13 +256,17 @@ $('#bLogin').onclick=()=>{$('#msg').textContent='';$('#fLogin').classList.add('o
  b.min=iso(new Date(t.getFullYear()-120,t.getMonth(),t.getDate()));})();
 function busy(form,on){form.querySelectorAll('button').forEach(x=>x.disabled=on)}
 $('#fReg').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);busy(e.target,true);
+ authAnim.start('Registrierung läuft …','Konto wird erstellt');
  try{await api('/api/register',{display_name:f.get('display_name'),username:f.get('username'),
   email:f.get('email'),birthdate:f.get('birthdate'),password:f.get('password'),human:true});
+  await authAnim.done('Fast geschafft!','Bestätige den Link in deiner E-Mail');
   $('#msg').textContent='Bitte bestätige den Link in deiner E-Mail – dann kommst du direkt in die App.';
- }catch(err){$('#msg').textContent=err.message}finally{busy(e.target,false)}};
+ }catch(err){authAnim.stop();$('#msg').textContent=err.message}finally{busy(e.target,false)}};
 $('#fLogin').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);busy(e.target,true);
- try{await api('/api/login',{login:f.get('login'),password:f.get('password'),human:true});showApp()}
- catch(err){$('#msg').textContent=err.message}finally{busy(e.target,false)}};
+ authAnim.start('Anmelden …','Wir melden dich an');
+ try{await api('/api/login',{login:f.get('login'),password:f.get('password'),human:true});
+  await authAnim.done('Willkommen zurück!','Schön, dass du da bist');showApp()}
+ catch(err){authAnim.stop();$('#msg').textContent=err.message}finally{busy(e.target,false)}};
 // Passwort vergessen / Bestaetigung erneut: E-Mail aus dem Login-Feld.
 async function mailHelp(path,okText){
  const email=$('#fLogin [name=login]').value.trim();
