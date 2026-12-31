@@ -132,7 +132,9 @@ nav button{min-height:52px}
  #drawer .panel{width:min(320px,92vw);padding-inline:12px}
 }
 
-/* Snapshot 30: Anmelde-/Registrier-Animation (kurz, ehrlich bei Fehlern) */
+/* Snapshot 34: Anmelde-Animation mit Ladebalken NUR wenn schon angemeldet
+   (App-Start mit Session / nach erfolgreichem Anmelden).
+   Nicht angemeldet: direkt Anmeldung, keine Animation. */
 #authAnim{position:fixed;inset:0;z-index:100;display:none;align-items:center;justify-content:center;
  padding:24px;background:radial-gradient(60% 50% at 20% 0,#ff2e88aa,transparent),radial-gradient(60% 50% at 90% 100%,#2255ffaa,transparent),#07031af2}
 #authAnim.on{display:flex}
@@ -182,10 +184,10 @@ nav button{min-height:52px}
   <div id="msg" role="status"></div>
  </div>
 </section>
-<div id="authAnim" class="on" role="status" aria-live="polite" aria-hidden="false"><div class="box">
+<div id="authAnim" role="status" aria-live="polite" aria-hidden="true"><div class="box">
  <div class="flame" id="authIcon">🔥</div>
  <div class="brand">Fli<b>vanto</b></div>
- <div class="status" id="authStatus">Flivanto startet …</div>
+ <div class="status" id="authStatus">Willkommen zurück!</div>
  <div class="hint" id="authHint">Einen Moment bitte</div>
  <div class="bar"><i></i></div>
 </div></div>
@@ -221,7 +223,7 @@ nav button{min-height:52px}
 <div id="sheet" role="dialog"><div class="card"><h2 id="sheetTitle"></h2><div id="sheetBody"></div>
 <div class="actions"><button class="primary" id="sheetClose">Schließen</button></div></div></div>
 <script>
-const VERSION='2026.12.31-29';
+const VERSION='2026.12.31-30';
 const $=s=>document.querySelector(s);
 async function api(path,body){
  const r=await fetch(path,{method:body?'POST':'GET',credentials:'same-origin',
@@ -256,17 +258,18 @@ $('#bLogin').onclick=()=>{$('#msg').textContent='';$('#fLogin').classList.add('o
  b.min=iso(new Date(t.getFullYear()-120,t.getMonth(),t.getDate()));})();
 function busy(form,on){form.querySelectorAll('button').forEach(x=>x.disabled=on)}
 $('#fReg').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);busy(e.target,true);
- authAnim.start('Registrierung läuft …','Konto wird erstellt');
+ $('#msg').textContent='Registrierung läuft …';
  try{await api('/api/register',{display_name:f.get('display_name'),username:f.get('username'),
   email:f.get('email'),birthdate:f.get('birthdate'),password:f.get('password'),human:true});
-  await authAnim.done('Fast geschafft!','Bestätige den Link in deiner E-Mail');
-  $('#msg').textContent='Bitte bestätige den Link in deiner E-Mail – dann kommst du direkt in die App.';
- }catch(err){authAnim.stop();$('#msg').textContent=err.message}finally{busy(e.target,false)}};
+  $('#msg').textContent='Fast geschafft! Bitte bestätige den Link in deiner E-Mail – dann kommst du direkt in die App.';
+ }catch(err){$('#msg').textContent=err.message}finally{busy(e.target,false)}};
 $('#fLogin').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);busy(e.target,true);
- authAnim.start('Anmelden …','Wir melden dich an');
+ $('#msg').textContent='Anmelden …';
  try{await api('/api/login',{login:f.get('login'),password:f.get('password'),human:true});
-  await authAnim.done('Willkommen zurück!','Schön, dass du da bist');showApp()}
- catch(err){authAnim.stop();$('#msg').textContent=err.message}finally{busy(e.target,false)}};
+  // Animation erst jetzt: Nutzer ist erfolgreich angemeldet.
+  authAnim.start('Willkommen zurück!','Schön, dass du da bist');
+  showApp();await authAnim.done('Willkommen zurück!','Schön, dass du da bist')}
+ catch(err){$('#msg').textContent=err.message}finally{busy(e.target,false)}};
 // Passwort vergessen / Bestaetigung erneut: E-Mail aus dem Login-Feld.
 async function mailHelp(path,okText){
  const email=$('#fLogin [name=login]').value.trim();
@@ -291,12 +294,14 @@ addEventListener('message',e=>{
  if(e.data==='flivanto:open-chat')go('chat/index.html');
  if(e.data==='flivanto:open-profile')go('profile/index.html?view=profile');});
 api('/api/me').then(async d=>{const u=d.user||d;
- authAnim.status.textContent='Willkommen zurück!';
- authAnim.hint.textContent=u.username?('@'+u.username+' · Schön, dass du da bist'):'Schön, dass du da bist';
- showApp();await authAnim.done('Willkommen zurück!',authAnim.hint.textContent);
+ // Schon angemeldet (Session da): Animation mit Ladebalken zeigen.
+ const hint=u.username?('@'+u.username+' · Schön, dass du da bist'):'Schön, dass du da bist';
+ authAnim.start('Willkommen zurück!',hint);
+ showApp();await authAnim.done('Willkommen zurück!',hint);
  if(u.can_admin)$('#mAdminMod').hidden=false;
  api('/api/me/moderation').then(m=>{if((m.warnings||[]).some(w=>!w.seen_at&&w.status==='active'))openMod(false)}).catch(()=>{})})
- .catch(async()=>{await authAnim.hide()});
+ // Nicht angemeldet: keine Animation, direkt Anmeldung (Gate ist schon sichtbar).
+ .catch(()=>{authAnim.stop()});
 
 // Gesamtmenü
 $('#ver').textContent=VERSION;
