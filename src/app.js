@@ -473,6 +473,33 @@ function safeTxDetail(v) {
   return ['warn', 'permanent'].includes(classifyText(d, 'gift').action) ? 'Geschenk' : d;
 }
 
+// Snapshot 69 (KI8, 2375): Altbestand in eigenen/Admin-Ansichten
+// (Session-UA, Wallet-Kind, Report-/Audit-Felder, Spielraum-Chat)
+// ging noch roh raus (Bidi/Verbotenes). Saeubern/Allowlist wie
+// ueberall, ohne Verwarnung beim Lesen.
+function safeAltText(v, max = 200, fallback = '', ctx = 'chat') {
+  const t = [...String(v ?? '')
+    .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g, '')
+    .trim()].slice(0, max).join('').trim();
+  if (!t) return fallback;
+  return ['warn', 'permanent'].includes(classifyText(t, ctx).action) ? fallback : t;
+}
+const safeAltUsername = (v) => safeAltText(v, 60, '', 'profile').replace(/\s+/g, '');
+const safeAltKind = (v) => (/^[a-z][a-z0-9_]{0,40}$/.test(String(v ?? '')) ? String(v) : 'other');
+function safeAuditDetails(v) {
+  try {
+    const o = JSON.parse(String(v ?? '{}'));
+    if (o && typeof o === 'object' && !Array.isArray(o)) {
+      const out = {};
+      for (const [k, val] of Object.entries(o).slice(0, 20))
+        out[safeAltKind(k)] = typeof val === 'string' ? safeAltText(val, 200, '', 'profile')
+          : (typeof val === 'number' || typeof val === 'boolean' || val === null) ? val : null;
+      return JSON.stringify(out);
+    }
+  } catch { /* Alt-Text unten saeubern */ }
+  return safeAltText(v, 500, '{}', 'profile');
+}
+
 // Public payload: never role / is_main_admin / email / birthdate / exact city.
 function publicUser(u, { self = false, canSee = null } = {}) {
   // Kanonisch ist profiles.account_visibility/show_city (Einstellungen
@@ -1884,6 +1911,17 @@ async function gameRoomView(env, room, viewer) {
      WHERE m.room_id=?1 ORDER BY CASE m.role WHEN 'player' THEN 0 ELSE 1 END, m.joined_at, m.user_id`,
     room.id);
   const mine = members.find((m) => m.user_id === viewer.id) || null;
+  // Snapshot 69 (KI8, 2374): Block galt nur gegen den Host - ein von
+  // mir blockierter Mitspieler/Zuschauer stand weiter in der Liste.
+  let blockedIds = new Set();
+  try {
+    const bl = await all(env,
+      `SELECT blocked_id AS id FROM blocks WHERE blocker_id=?1
+       UNION SELECT blocker_id AS id FROM blocks WHERE blocked_id=?1`, viewer.id);
+    blockedIds = new Set(bl.map((x) => x.id));
+  } catch { /* ohne Block-Tabelle keine Filterung */ }
+  const visibleMembers = members.filter((m) =>
+    m.user_id === viewer.id || m.user_id === room.host_id || !blockedIds.has(m.user_id));
   const players = members.filter((m) => m.role === 'player').length;
   const loaded = room.status === 'waiting' ? null : await loadGameState(env, room.id);
   const st = loaded?.st || null;
@@ -1913,10 +1951,10 @@ async function gameRoomView(env, room, viewer) {
     my_role: mine ? mine.role : null, my_user_id: viewer.id,
     // Code nur fuer Mitglieder (zum Weitergeben), nie in Listen/oeffentlich.
     ...(mine ? { join_code: room.join_code } : {}),
-    members: members.map((m) => {
+    members: visibleMembers.map((m) => {
       const seat = st ? seatOfUser(st, m.user_id) : null;
       return {
-        user_id: m.user_id, username: m.username, display_name: safeDisplayName(m), avatar_url: safeOwnAvatarUrl(m),
+        user_id: m.user_id, username: safeAltUsername(m.username), display_name: safeDisplayName(m), avatar_url: safeOwnAvatarUrl(m),
         role: m.role, is_ai: false, is_host: m.user_id === room.host_id,
         ai_slot: m.ai_slot ?? null, joined_at: m.joined_at,
         seat: seat?.seat ?? null, score: seat ? Number(st.scores?.[seat.seat] || 0) : null,
@@ -2121,7 +2159,7 @@ async function gameRooms(env, req, user, body, path, method, url) {
       id: r.id, game_type: r.game_type, title: safeRoomTitle(r.title), status: r.status,
       // Snapshot 66 (KI8, 2074): Liste gab host_avatar_url roh aus
       // (Tracking/fremder Pfad aus Altbestand) und den Titel ungeprueft.
-      waiting_room: r.status === 'waiting', host_username: r.host_username,
+      waiting_room: r.status === 'waiting', host_username: safeAltUsername(r.host_username),
       host_avatar_url: safeOwnAvatarUrl({ username: r.host_username, avatar_url: r.host_avatar_url }),
       max_players: r.max_players, players: r.players, spectators: r.spectators,
       ai_fillers: r.ai_fillers, ai_strength: r.ai_strength, created_at: r.created_at,
@@ -2240,11 +2278,24 @@ async function gameRooms(env, req, user, body, path, method, url) {
       `SELECT g.id,g.body,g.kind,g.created_at,u.username,u.display_name,m.role
        FROM game_room_messages g LEFT JOIN users u ON u.id=g.user_id
        LEFT JOIN game_room_members m ON m.room_id=g.room_id AND m.user_id=g.user_id
-       WHERE g.room_id=?1 AND g.id>?2 ORDER BY g.id ASC LIMIT 101`, room.id, after);
+       WHERE g.room_id=?1 AND g.id>?2
+         AND (g.user_id IS NULL OR g.user_id=?3 OR NOT EXISTS (
+           SELECT 1 FROM blocks bl WHERE (bl.blocker_id=?3 AND bl.blocked_id=g.user_id)
+             OR (bl.blocker_id=g.user_id AND bl.blocked_id=?3)))
+       ORDER BY g.id ASC LIMIT 101`, room.id, after, user.id).catch(async () => all(env,
+      `SELECT g.id,g.body,g.kind,g.created_at,u.username,u.display_name,m.role
+       FROM game_room_messages g LEFT JOIN users u ON u.id=g.user_id
+       LEFT JOIN game_room_members m ON m.room_id=g.room_id AND m.user_id=g.user_id
+       WHERE g.room_id=?1 AND g.id>?2 ORDER BY g.id ASC LIMIT 101`, room.id, after));
     return json(200, { ok: true, truncated: rows.length > 100,
       messages: rows.slice(0, 100).map((r) => r.kind === 'system'
-        ? { ...r, username: null, display_name: 'Flivanto', role: null, is_ai: false, is_system: true }
-        : { ...r, display_name: safeDisplayName(r), is_ai: false, is_system: false }) });
+        ? { id: r.id, body: safeAltText(r.body, 500, 'Flivanto', 'chat'), kind: 'system',
+            created_at: r.created_at, username: null, display_name: 'Flivanto', role: null, is_ai: false, is_system: true }
+        : { id: r.id, body: safeAltText(r.body, 500, '🚫 Entfernte Nachricht', 'chat'), kind: 'chat',
+            created_at: r.created_at, username: safeAltUsername(r.username),
+            display_name: safeDisplayName(r),
+            role: ['player', 'spectator'].includes(r.role) ? r.role : null,
+            is_ai: false, is_system: false }) });
   }
   if (action === 'messages' && method === 'POST') {
     if (!canonicalGameType(room.game_type)) return invalidGameFail();
@@ -2605,7 +2656,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
         "SELECT id, user_agent, created_at, last_seen_at, expires_at FROM sessions WHERE user_id=?1 AND replace(expires_at,' ','T')>?2 ORDER BY CASE WHEN id=?3 THEN 0 ELSE 1 END, id DESC LIMIT 101", user.id, nowIso(), user.session_id);
       // Snapshot 47: begrenzt + ehrlich, aktuelles Geraet steht vorn.
       return json(200, { ok: true, truncated: rows.length > 100,
-        sessions: rows.slice(0, 100).map((s) => ({ ...s, last_seen_at: s.last_seen_at || s.created_at, current: s.id === user.session_id })) });
+        sessions: rows.slice(0, 100).map((s) => ({ ...s, user_agent: safeAltText(s.user_agent, 300, '', 'profile'), last_seen_at: s.last_seen_at || s.created_at, current: s.id === user.session_id })) });
     }
     if (path === '/api/me/sessions/revoke' && method === 'POST') {
       if (!(await rateLimit(env, `session-revoke:${user.id}`, 30, 60))) return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte kurz warten.');
@@ -2706,7 +2757,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
       if (kind) rows = rows.filter(r => r.kind === kind);
       // Snapshot 46: Abschneiden ehrlich melden statt still kappen.
       const truncated = sourceTruncated || rows.length > 200;
-      rows = rows.slice(0, 200).map((r) => (r.detail ? { ...r, detail: safeTxDetail(r.detail) } : r));
+      rows = rows.slice(0, 200).map((r) => ({ ...r, kind: safeAltKind(r.kind), ...(r.detail ? { detail: safeTxDetail(r.detail) } : {}) }));
       return json(200, { ok: true, transactions: rows, truncated });
     }
     if (path === '/api/wallet/exchange' && method === 'POST') return walletExchange(env, req, user, body);
@@ -2731,7 +2782,15 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
            FROM reports r JOIN users rep ON rep.id=r.reporter_id
            LEFT JOIN users tgt ON tgt.id=COALESCE(r.target_user_id,r.reported_id)
            WHERE r.status='open' ORDER BY r.id DESC LIMIT 201`);
-        return json(200, { ok: true, reports: rows.slice(0, 200), truncated: rows.length > 200 });
+        return json(200, { ok: true, truncated: rows.length > 200,
+          reports: rows.slice(0, 200).map((r) => ({ ...r,
+            reason: safeAltText(r.reason, 300, 'Meldung', 'profile'),
+            details: safeAltText(r.details, 1000, '', 'profile'),
+            context: ['dating', 'chat', 'profile'].includes(r.context) ? r.context : 'profile',
+            target_type: safeAltKind(r.target_type),
+            target_id: r.target_id == null ? null : safeAltText(r.target_id, 80, '', 'profile'),
+            status: ['open', 'reviewing', 'actioned', 'dismissed'].includes(r.status) ? r.status : 'open',
+            reporter: safeAltUsername(r.reporter), target: r.target ? safeAltUsername(r.target) : null })) });
       }
       const reportMatch = /^\/api\/moderation\/reports\/(\d+)\/resolve$/.exec(path);
       if (reportMatch && method === 'POST') {
@@ -2783,7 +2842,10 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
         const rows = await all(env,
           `SELECT a.*, u.username AS actor_username FROM admin_audit a
            LEFT JOIN users u ON u.id = a.actor_id ORDER BY a.id DESC LIMIT 201`);
-        return json(200, { ok: true, audit: rows.slice(0, 200), truncated: rows.length > 200 });
+        return json(200, { ok: true, truncated: rows.length > 200,
+          audit: rows.slice(0, 200).map((a) => ({ ...a, action: safeAltKind(a.action),
+            details: safeAuditDetails(a.details),
+            actor_username: a.actor_username ? safeAltUsername(a.actor_username) : null })) });
       }
       const actionMatch = /^\/api\/admin\/users\/(\d+)\/(ban|unban|role|wallet-adjust)$/.exec(path);
       if (actionMatch && method === 'POST') {
@@ -2793,9 +2855,15 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
         const action = actionMatch[2];
         if (action === 'ban') {
           if (target.id === user.id) return fail(403, 'self_ban', 'Du kannst dich nicht selbst sperren.');
-          await run(env, 'UPDATE users SET is_banned=1, ban_reason=?1 WHERE id=?2', (isStr(body.reason) ? body.reason : '').slice(0, 200), target.id);
+          // Snapshot 69 (KI8, 2376): erneutes Sperren war Fake-Erfolg,
+          // ueberschrieb den Sperrgrund (mit leer) und auditierte erneut.
+          if (target.is_banned) return fail(409, 'already_banned', 'Dieses Konto ist schon gesperrt.');
+          const banReason = safeAltText(isStr(body.reason) ? body.reason : '', 200, '', 'profile');
+          await run(env, 'UPDATE users SET is_banned=1, ban_reason=?1 WHERE id=?2', banReason, target.id);
           await run(env, 'DELETE FROM sessions WHERE user_id=?1', target.id);
         } else if (action === 'unban') {
+          if (!target.is_banned && !target.suspended_until)
+            return fail(409, 'not_banned', 'Dieses Konto ist nicht gesperrt.');
           await run(env, 'UPDATE users SET is_banned=0, ban_reason=NULL WHERE id=?1', target.id);
           // Snapshot 52 (KI7): Entsperren muss auch eine laufende
           // Strike-Sperre aufheben, sonst bleibt das Konto gesperrt.
@@ -2808,6 +2876,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
           // keinen zweiten Superadmin (nur Operator-SQL).
           if (ROLES[role] >= ROLES[roleOf(user)]) return fail(403, 'rank_too_low', 'Rang zu hoch.');
           if (target.id === user.id && ROLES[role] < ROLES[roleOf(user)]) return fail(403, 'self_demote', 'Du kannst dich nicht selbst herabstufen.');
+          if (roleOf(target) === role) return fail(409, 'role_unchanged', 'Dieser Rang ist schon gesetzt.');
           // is_admin synchron halten, sonst bliebe ein degradierter Admin
           // im Legacy-Backend ueber das Flag weiter Admin.
           await run(env, 'UPDATE users SET role=?1, is_admin=?2 WHERE id=?3', role, ROLES[role] >= ROLES.admin ? 1 : 0, target.id);
@@ -2830,7 +2899,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
         }
         await audit(env, user, action, target.id,
           action === 'role' ? { role: body.role }
-            : action === 'ban' ? { reason: (isStr(body.reason) ? body.reason : '').slice(0, 200) } : {});
+            : action === 'ban' ? { reason: safeAltText(isStr(body.reason) ? body.reason : '', 200, '', 'profile') } : {});
         const fresh = await first(env, 'SELECT * FROM users WHERE id=?1', target.id);
         return json(200, { ok: true, user: adminUserView(fresh, user) });
       }

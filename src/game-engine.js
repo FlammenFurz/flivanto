@@ -1,4 +1,4 @@
-// Flivanto Spiel-Engine (Snapshot 62, KI4, Aufgaben 1631-1640):
+// Flivanto Spiel-Engine (Snapshot 69, KI4, Aufgaben 2331-2340):
 // Aktiv/angebotbar sind NUR acht Spiele: "Mensch aergere dich nicht"
 // (type 'ludo'), "Vier gewinnt" (type 'vier-gewinnt'),
 // "Tic-Tac-Toe" (type 'tic-tac-toe'), "Kniffel" (type 'kniffel'),
@@ -34,6 +34,14 @@
 // Andere Werte gibt es nicht. Startfelder absolut: 0, 10, 20, 30.
 // Ziel-Einlauf: von 39 mit 1 auf 40, mit 4 auf 43; ueber 43 hinaus
 // geht nie (exakte Zahl noetig). Gewonnen: alle 4 Figuren auf 40..43.
+// Zugfolge (Hats-Korrektur Snapshot 69): Erst wuerfeln (phase
+// 'roll'), dann Figur ziehen (phase 'move'), erst nach dem
+// abgeschlossenen Zug darf der Naechste wuerfeln - kein
+// vorzeitiges Wuerfeln, auch nicht bei 6 (Extra-Wurf erst nach
+// dem Ziehen) und nicht aus kaputtem Altbestand (offener Zug mit
+// falscher Phase wird in normalizeState wieder 'move'). Die View
+// liefert dafuer can_roll/can_move/awaiting_move je Betrachter:
+// can_roll ist nur fuer den Spieler am Zug in phase 'roll' true.
 //
 // --- Brett-Kodierung Vier gewinnt (Frontend: 7x6-Raster) ---
 // st.board = 6 Reihen x 7 Spalten, board[reihe][spalte]:
@@ -359,6 +367,17 @@ export function gamePlayer(u, i) {
   return { seat: String(u.seat ?? u.id), user_id: u.user_id ?? u.id ?? null, username: u.username ?? null, display_name: u.display_name, is_ai: !!u.is_ai, color: ['rot', 'blau', 'grün', 'gelb'][i % 4] };
 }
 const playerName = (p) => p ? (p.display_name || p.username || (p.is_ai ? 'Bot' : 'Spieler')) : null;
+// Snapshot 69 (KI4): Kein Sitz (null/undefined/'') ist NIE ein Spieler -
+// vorher matchte String(null) einen Sitz namens 'null' und '' einen
+// leeren Sitz, Zuschauer bekamen so fremde Haende/Zuege.
+const seatKey = (seat) => (seat == null || seat === '' ? null : String(seat));
+// Sitz-Maps ohne Prototyp: Sitze wie '__proto__'/'constructor' aus
+// Altbestand duerfen Haende/Antworten/Punkte nicht schlucken
+// (plain {} setzte bei '__proto__' den Prototyp statt eines Eintrags,
+// die Hand war nach dem JSON-Speichern weg = falscher Sieg) und
+// Lesezugriffe auf fehlende Sitze duerfen nichts Ererbtes liefern.
+const seatMap = (obj) => Object.assign(Object.create(null),
+  obj && typeof obj === 'object' && !Array.isArray(obj) ? obj : {});
 const isActive = (st) => isActiveGameType(st?.type); // nur die 8 aktiven Spiele
 const isLudo = (st) => st?.type === 'ludo';
 const isVier = (st) => st?.type === 'vier-gewinnt';
@@ -615,8 +634,8 @@ export function kniffelCategory(raw) {
 // Wertungsblock/Wuerfel bereinigen: nur bekannte Kategorien mit
 // plausiblen Punkten, Wuerfel 1..6 oder null, Summen neu berechnet.
 function kniffelNormalize(st) {
-  st.sheets = st.sheets && typeof st.sheets === 'object' ? st.sheets : {};
-  st.totals = {};
+  st.sheets = seatMap(st.sheets);
+  st.totals = seatMap();
   for (const p of st.players) {
     const raw = st.sheets[p.seat] && typeof st.sheets[p.seat] === 'object' ? st.sheets[p.seat] : {};
     const sheet = kniffelEmptySheet();
@@ -660,6 +679,20 @@ function kniffelNormalize(st) {
       && guard++ < st.players.length);
     st.dice = [null, null, null, null, null]; st.held = [false, false, false, false, false];
     st.roll_number = 0; st.rolls_left = KNIFFEL.rolls_per_turn;
+  }
+  // Snapshot 69 (KI4): Zug auf einem schon vollen Blatt (Altbestand)
+  // blockierte fuer immer - eintragen ging nicht, Bot zog nicht.
+  // Weiter an den naechsten Aktiven mit freier Kategorie, frisch.
+  if (!st.game_over && st.players[st.turn] && !st.players[st.turn].left
+    && st.totals[st.players[st.turn].seat].filled >= KNIFFEL.rounds
+    && st.players.some((p) => !p.left && st.totals[p.seat].filled < KNIFFEL.rounds)) {
+    let guard = 0;
+    do { st.turn = (st.turn + 1) % st.players.length; } while (
+      (st.players[st.turn].left || st.totals[st.players[st.turn].seat].filled >= KNIFFEL.rounds)
+      && guard++ < st.players.length);
+    st.dice = [null, null, null, null, null];
+    st.held = [false, false, false, false, false];
+    st.roll_number = 0; st.rolls_left = KNIFFEL.rolls_per_turn; st.dice_seat = null;
   }
   const activeFilled = st.players.filter((p) => !p.left).map((p) => st.totals[p.seat].filled);
   st.round = Math.min(KNIFFEL.rounds, (activeFilled.length ? Math.min(...activeFilled) : 0) + 1);
@@ -752,7 +785,7 @@ function mauNormalize(st) {
     seen.add(card); return true;
   });
   const rawHands = st.hands && typeof st.hands === 'object' ? st.hands : {};
-  st.hands = {};
+  st.hands = seatMap();
   for (const p of st.players) st.hands[p.seat] = clean(rawHands[p.seat]);
   st.discard_pile = clean(st.discard_pile);
   st.deck = clean(st.deck);
@@ -791,7 +824,7 @@ function mauNormalize(st) {
     || (!drewNothing && !st.hands[turnSeat]?.includes(st.drawn_card))) {
     st.drawn_card = null; st.after_draw = false; // Snapshot 63: kein Erbe nach Leave
   }
-  st.move_count = Number.isInteger(st.move_count) && st.move_count >= 0 ? st.move_count : 0;
+  st.move_count = Number.isInteger(st.move_count) && st.move_count >= 0 ? Math.min(st.move_count, 100000) : 0;
   const lm = st.last_move;
   st.last_move = lm && st.players.some((p) => p.seat === String(lm.seat))
     && ['play_card', 'draw_card', 'pass'].includes(lm.action)
@@ -801,7 +834,7 @@ function mauNormalize(st) {
     && st.players.some((p) => st.hands[p.seat].length > 0)) {
     // Leere Hand (Altbestand/kaputt) ehrlich beenden, ohne Punkte
     // nachzutragen (die vergibt nur der echte Sieg-Zug).
-    const winner = st.players.find((p) => st.hands[p.seat].length === 0);
+    const winner = st.players.find((p) => !p.left && st.hands[p.seat].length === 0);
     if (winner) {
       st.winner_seat = winner.seat; st.game_over = true;
       st.message = `🏆 ${playerName(winner)} gewinnt Mau-Mau!`;
@@ -1024,13 +1057,13 @@ function dominoNormalize(st) {
     seen.add(parts.tile); return true;
   }).map((raw) => dominoTileParts(raw).tile);
   const rawHands = st.hands && typeof st.hands === 'object' ? st.hands : {};
-  st.hands = {};
+  st.hands = seatMap();
   for (const p of st.players) st.hands[p.seat] = clean(rawHands[p.seat]);
   st.boneyard = [...dropped, ...clean(st.boneyard)];
   for (const p of st.players) st.scores[p.seat] = Number(st.scores[p.seat] || 0);
   st.turn = Number.isInteger(st.turn) && st.turn >= 0 && st.turn < Math.max(1, st.players.length)
     ? st.turn : 0;
-  st.move_count = Number.isInteger(st.move_count) && st.move_count >= 0 ? st.move_count : 0;
+  st.move_count = Number.isInteger(st.move_count) && st.move_count >= 0 ? Math.min(st.move_count, 100000) : 0;
   st.consecutive_passes = Number.isInteger(st.consecutive_passes)
     ? Math.max(0, Math.min(st.players.length, st.consecutive_passes)) : 0;
   st.blocked = !!st.blocked && !!st.game_over;
@@ -1046,7 +1079,7 @@ function dominoNormalize(st) {
     && st.players.some((p) => st.hands[p.seat].length > 0)) {
     // Leere Hand (Altbestand/kaputt) ehrlich beenden, ohne Punkte
     // nachzutragen (die vergibt nur der echte Sieg-Zug).
-    const winner = st.players.find((p) => st.hands[p.seat].length === 0);
+    const winner = st.players.find((p) => !p.left && st.hands[p.seat].length === 0);
     if (winner) {
       st.winner_seat = winner.seat; st.game_over = true; st.blocked = false;
       st.message = `🏆 ${playerName(winner)} gewinnt Domino!`;
@@ -1183,8 +1216,11 @@ function memoryObserve(st, index) {
 // nie negativ.
 function memoryFinish(st, awards) {
   const pairs = memoryPairs(st);
-  const best = Math.max(0, ...st.players.map((p) => pairs[p.seat] || 0));
-  const leaders = st.players.filter((p) => (pairs[p.seat] || 0) === best);
+  // Snapshot 69 (KI4): Gegangene gewinnen nicht mehr (wie Kniffel/Domino).
+  const contenders = st.players.filter((p) => !p.left);
+  const pool = contenders.length ? contenders : st.players;
+  const best = Math.max(0, ...pool.map((p) => pairs[p.seat] || 0));
+  const leaders = pool.filter((p) => (pairs[p.seat] || 0) === best);
   st.game_over = true; st.flipped = [];
   if (leaders.length === 1) {
     st.winner_seat = leaders[0].seat; st.draw = false; st.tied_seats = [];
@@ -1215,8 +1251,8 @@ function memoryNormalize(st) {
   for (const p of st.players) st.scores[p.seat] = Math.max(0, Number(st.scores[p.seat] || 0));
   st.turn = Number.isInteger(st.turn) && st.turn >= 0
     && st.turn < Math.max(1, st.players.length) ? st.turn : 0;
-  st.move_count = Number.isInteger(st.move_count) && st.move_count >= 0 ? st.move_count : 0;
-  st.attempts = Number.isInteger(st.attempts) && st.attempts >= 0 ? st.attempts : 0;
+  st.move_count = Number.isInteger(st.move_count) && st.move_count >= 0 ? Math.min(st.move_count, 100000) : 0;
+  st.attempts = Number.isInteger(st.attempts) && st.attempts >= 0 ? Math.min(st.attempts, 100000) : 0;
   const started = Array.isArray(st.memory_cards) || Array.isArray(st.flipped)
     || Array.isArray(st.matched) || Array.isArray(st.matched_pairs)
     || st.move_count > 0 || st.phase === 'ended';
@@ -1358,7 +1394,7 @@ function quizSync(st) {
   st.answer_count = Object.values(st.answered).filter(Boolean).length;
   st.answered_count = st.answer_count;
   for (const key of ['correct_counts', 'streaks', 'best_streaks']) {
-    st[key] = st[key] && typeof st[key] === 'object' ? st[key] : {};
+    st[key] = seatMap(st[key]);
     for (const p of st.players) {
       const v = Number(st[key][p.seat]);
       st[key][p.seat] = Number.isInteger(v) && v > 0 ? v : 0;
@@ -1378,8 +1414,8 @@ function quizStartQuestion(st, now) {
   // Richtig-Index + Fragen-ID bleiben geheim (SECRET_KEYS).
   st.quiz_secret = { question_id: q.id,
     correct_index: options.indexOf(q.correct) };
-  st.quiz_answers = {};
-  st.quiz_bot_plan = {};
+  st.quiz_answers = seatMap();
+  st.quiz_bot_plan = seatMap();
   st.question_started_at = now;
   st.deadline_at = now + QUIZ.time_limit_ms;
   st.reveal_until = null;
@@ -1391,7 +1427,7 @@ function quizStartQuestion(st, now) {
 }
 function quizStartGame(st, now) {
   st.players.forEach((p) => { st.scores[p.seat] = 0; });
-  st.correct_counts = {}; st.streaks = {}; st.best_streaks = {};
+  st.correct_counts = seatMap(); st.streaks = seatMap(); st.best_streaks = seatMap();
   st.history = []; st.quiz_used = [];
   st.round = 1; st.turn = 0; st.winner_seat = null;
   st.draw = false; st.tied_seats = []; st.game_over = false;
@@ -1406,7 +1442,7 @@ function quizEnsureBotPlans(st, strength, now) {
   const cfg = QUIZ.bot[normalizeStrength(strength)] || QUIZ.bot.normal;
   const knowledge = cfg.knowledge[st.question?.difficulty] ?? 65;
   let changed = false;
-  st.quiz_bot_plan = st.quiz_bot_plan || {};
+  st.quiz_bot_plan = seatMap(st.quiz_bot_plan);
   for (const p of quizActive(st)) {
     if (!p.is_ai || st.quiz_answers?.[p.seat] || st.quiz_bot_plan[p.seat]) continue;
     const knows = gameRandom(100) < knowledge;
@@ -1427,7 +1463,7 @@ function quizEnsureBotPlans(st, strength, now) {
   return changed;
 }
 function quizSubmit(st, seat, choice, elapsedMs, now) {
-  st.quiz_answers = st.quiz_answers || {};
+  st.quiz_answers = seatMap(st.quiz_answers);
   st.quiz_answers[seat] = { choice,
     elapsed_ms: Math.max(0, Math.min(QUIZ.time_limit_ms,
       Math.round(elapsedMs))),
@@ -1439,6 +1475,26 @@ function quizSubmit(st, seat, choice, elapsedMs, now) {
   st.message = `✍️ ${playerName(p)} hat geantwortet `
     + `(${st.answer_count} von ${activeCount}) – Auflösung, wenn alle `
     + 'geantwortet haben oder die Zeit um ist';
+}
+// Quiz-Ende nach Punkten: Sieger nur unter Aktiven (Snapshot 69,
+// Gegangene bekommen keinen Award mehr), Award genau hier.
+function quizFinishByScore(st, awards, correctAnswer = null) {
+  const contenders = quizActive(st);
+  const pool = contenders.length ? contenders : st.players;
+  const best = Math.max(0, ...pool.map((p) => Number(st.scores[p.seat] || 0)));
+  const leaders = pool.filter((p) => Number(st.scores[p.seat] || 0) === best);
+  st.game_over = true; st.phase = 'ended'; st.reveal_until = null;
+  const suffix = correctAnswer ? ` Richtige Antwort: ${correctAnswer}` : '';
+  if (leaders.length === 1) {
+    st.winner_seat = leaders[0].seat; st.draw = false; st.tied_seats = [];
+    awards.push([leaders[0].seat, QUIZ.winner_bonus, true]);
+    st.message = `🏆 ${playerName(leaders[0])} gewinnt das Quiz mit ${best} Punkten!${suffix}`;
+  } else {
+    st.winner_seat = null; st.draw = true;
+    st.tied_seats = leaders.map((p) => p.seat);
+    for (const p of leaders) awards.push([p.seat, QUIZ.draw_bonus, false]);
+    st.message = `🤝 Unentschieden beim Quiz mit je ${best} Punkten!${suffix}`;
+  }
 }
 // Aufloesung: erst jetzt Punkte + richtige Antwort oeffentlich.
 function quizReveal(st, now, awards, reason) {
@@ -1471,25 +1527,11 @@ function quizReveal(st, now, awards, reason) {
     reason, results, revealed_at: now };
   st.history = [...(Array.isArray(st.history) ? st.history : []), reveal];
   st.last_reveal = reveal;
-  delete st.quiz_secret; st.quiz_answers = {}; st.quiz_bot_plan = {};
+  delete st.quiz_secret; st.quiz_answers = seatMap(); st.quiz_bot_plan = seatMap();
   const scorers = results.filter((r) => r.correct)
     .map((r) => `${r.name} +${r.points}`).join(', ');
   if (st.round >= QUIZ.rounds) {
-    const best = Math.max(0, ...st.players.map((p) => Number(st.scores[p.seat] || 0)));
-    const leaders = st.players.filter((p) => Number(st.scores[p.seat] || 0) === best);
-    st.game_over = true; st.phase = 'ended'; st.reveal_until = null;
-    if (leaders.length === 1) {
-      st.winner_seat = leaders[0].seat; st.draw = false; st.tied_seats = [];
-      awards.push([leaders[0].seat, QUIZ.winner_bonus, true]);
-      st.message = `🏆 ${playerName(leaders[0])} gewinnt das Quiz mit `
-        + `${best} Punkten! Richtige Antwort: ${reveal.correct_answer}`;
-    } else {
-      st.winner_seat = null; st.draw = true;
-      st.tied_seats = leaders.map((p) => p.seat);
-      for (const p of leaders) awards.push([p.seat, QUIZ.draw_bonus, false]);
-      st.message = `🤝 Unentschieden beim Quiz mit je ${best} Punkten! `
-        + `Richtige Antwort: ${reveal.correct_answer}`;
-    }
+    quizFinishByScore(st, awards, reveal.correct_answer);
   } else {
     st.phase = 'reveal';
     st.reveal_until = now + QUIZ.reveal_ms;
@@ -1509,8 +1551,20 @@ export function quizAdvance(st, now = Date.now(), strength = 'normal',
   const moves = [];
   let changed = false;
   if (!isQuiz(st) || st.game_over) return { changed, moves };
+  st.scores = seatMap(st.scores); // Direktaufruf ohne normalizeState
   for (let guard = 0; guard < QUIZ.rounds * 3 + 3; guard++) {
     if (st.phase === 'reveal') {
+      // Snapshot 69 (KI4): Reveal in Runde 10 (Altbestand) startete
+      // eine 11. Frage mit round=10 - jetzt ehrlich Ende + Award.
+      if ((st.round || 1) >= QUIZ.rounds) {
+        quizFinishByScore(st, awards, st.last_reveal?.correct_answer ?? null);
+        moves.push({ seat: null, name: null, action: 'reveal',
+          round: st.round, correct_index: st.last_reveal?.correct_index ?? null,
+          correct_answer: st.last_reveal?.correct_answer ?? null,
+          results: st.last_reveal?.results || [] });
+        changed = true;
+        break;
+      }
       const noHumans = !quizActive(st).some((p) => !p.is_ai);
       if (!noHumans && now < (st.reveal_until || 0)) break;
       st.round = Math.min(QUIZ.rounds, (st.round || 1) + 1);
@@ -1630,7 +1684,7 @@ function quizNormalize(st) {
   }
   if (st.game_over) {
     st.phase = 'ended';
-    delete st.quiz_secret; st.quiz_answers = {}; st.quiz_bot_plan = {};
+    delete st.quiz_secret; st.quiz_answers = seatMap(); st.quiz_bot_plan = seatMap();
     st.draw = !!st.draw && !st.winner_seat;
     if (!Array.isArray(st.tied_seats)) st.tied_seats = [];
     quizSync(st);
@@ -1642,21 +1696,23 @@ function quizNormalize(st) {
   if (!started) { // Lobby: noch keine Frage, ehrlich leer
     st.phase = 'waiting'; st.question = null; st.last_reveal = null;
     st.question_started_at = null; st.deadline_at = null;
-    st.reveal_until = null; st.quiz_answers = {}; st.quiz_bot_plan = {};
+    st.reveal_until = null; st.quiz_answers = seatMap(); st.quiz_bot_plan = seatMap();
     delete st.quiz_secret;
     quizSync(st);
     return;
   }
   if (st.phase === 'reveal') {
-    delete st.quiz_secret; st.quiz_answers = {}; st.quiz_bot_plan = {};
+    delete st.quiz_secret; st.quiz_answers = seatMap(); st.quiz_bot_plan = seatMap();
     if (!st.last_reveal) { // kaputt: ehrlich neu starten
       quizStartGame(st, Date.now());
       st.message = '❓ Quiz wurde neu gestartet – ' + st.message;
       return;
     }
-    if (!Number.isFinite(st.reveal_until)) {
-      st.reveal_until = Date.now() + QUIZ.reveal_ms;
-    }
+    // Snapshot 69 (KI4): kaputtes reveal_until weit in der Zukunft
+    // liess die Aufloesung ewig stehen - auf reveal_ms kappen.
+    st.reveal_until = Number.isFinite(st.reveal_until)
+      ? Math.min(st.reveal_until, Date.now() + QUIZ.reveal_ms)
+      : Date.now() + QUIZ.reveal_ms;
     quizSync(st);
     return;
   }
@@ -1678,6 +1734,12 @@ function quizNormalize(st) {
     st.message = '❓ Quiz wurde neu gestartet – ' + st.message;
     return;
   }
+  // Snapshot 69 (KI4): kaputtes Zeitfenster (Deadline in einem Jahr,
+  // Start in der Zukunft) hing/verschenkte Tempo-Punkte - ehrlich
+  // auf das echte 20s-Fenster kappen, abgelaufen bleibt abgelaufen.
+  st.question_started_at = Math.min(st.question_started_at, Date.now());
+  st.deadline_at = Math.min(st.deadline_at,
+    st.question_started_at + QUIZ.time_limit_ms);
   st.phase = 'question';
   st.question = { text: q.text, question: q.text,
     category: typeof q.category === 'string' ? q.category : 'Allgemein',
@@ -1686,7 +1748,7 @@ function quizNormalize(st) {
     options: [...q.options], round: st.round,
     total_rounds: QUIZ.rounds };
   st.last_reveal = null;
-  const answers = {};
+  const answers = seatMap();
   for (const p of st.players) {
     const a = st.quiz_answers?.[p.seat];
     if (a && Number.isInteger(a.choice) && a.choice >= 0
@@ -1701,7 +1763,7 @@ function quizNormalize(st) {
   // Bot-Plaene nur fuer aktive KI-Sitze ohne Antwort: Uebernimmt
   // ein Mensch den Platz, faellt der Plan weg (er antwortet selbst,
   // Punkte/Antwort des Sitzes bleiben). Umgekehrt plant der Bot neu.
-  const plans = {};
+  const plans = seatMap();
   for (const p of st.players) {
     const plan = st.quiz_bot_plan?.[p.seat];
     if (p.is_ai && !p.left && !answers[p.seat] && plan
@@ -1722,7 +1784,7 @@ function quizNormalize(st) {
 // frisch vom Sitz (Bot-Platz-Uebernahme zeigt den neuen Namen).
 function normalizeLastRolls(st) {
   const raw = st.last_rolls && typeof st.last_rolls === 'object' ? st.last_rolls : {};
-  const out = {};
+  const out = seatMap();
   for (const p of st.players) {
     const e = raw[p.seat];
     if (!e || typeof e !== 'object') continue;
@@ -1774,39 +1836,59 @@ export function normalizeState(st) {
   // Nicht-Objekt-Sitze sind verloren (left), doppelte Sitz-IDs werden
   // vereindeutigt (sonst kollidieren Haende/Punkte/Antworten und das
   // Spiel laeuft endlos bzw. Punkte explodieren), scores nur Objekt.
-  st.players = (Array.isArray(st.players) ? st.players : [])
-    .map((p) => (p && typeof p === 'object' && !Array.isArray(p) ? p : { left: true }));
+  // Snapshot 69 (KI4): Spieler-Objekte auf die bekannten Felder
+  // begrenzen - Extra-Felder aus Altbestand (z. B. hand/api_token an
+  // einem Spieler) standen sonst roh in jeder View. Leerer Sitz
+  // wird ersetzt (Zuschauer-Sitz '' darf niemandem gehoeren).
+  st.players = (Array.isArray(st.players) ? st.players : []).map((p, i) => {
+    if (!p || typeof p !== 'object' || Array.isArray(p)) {
+      return { seat: `seat-${i}`, user_id: null, username: null,
+        display_name: null, is_ai: false, left: true };
+    }
+    const name = (v) => (typeof v === 'string' && v ? v.slice(0, 80) : null);
+    const clean = {
+      seat: p.seat == null || String(p.seat).trim() === ''
+        ? String(p.user_id != null && String(p.user_id).trim() !== '' ? p.user_id : `seat-${i}`)
+        : String(p.seat),
+      user_id: typeof p.user_id === 'number' || typeof p.user_id === 'string' ? p.user_id : null,
+      username: name(p.username),
+      display_name: name(p.display_name) || name(p.name),
+      is_ai: !!p.is_ai,
+    };
+    if (p.left) clean.left = true;
+    if (typeof p.color === 'string' && p.color) clean.color = p.color.slice(0, 20);
+    if (typeof p.symbol === 'string' && p.symbol) clean.symbol = p.symbol.slice(0, 4);
+    return clean;
+  });
   const seenSeats = new Set();
-  st.players.forEach((p, i) => {
-    if (p.seat == null) p.seat = String(p.user_id ?? `seat-${i}`);
-    p.seat = String(p.seat);
+  st.players.forEach((p) => {
     if (seenSeats.has(p.seat)) {
       let n = 2;
       while (seenSeats.has(`${p.seat}#${n}`)) n++;
       p.seat = `${p.seat}#${n}`;
     }
     seenSeats.add(p.seat);
-    if (p.user_id === undefined) p.user_id = null;
-    p.is_ai = !!p.is_ai;
   });
   if (st.winner_seat === undefined) st.winner_seat = st.winner_id != null ? String(st.winner_id) : null;
   delete st.winner_id;
-  if (!st.scores || typeof st.scores !== 'object' || Array.isArray(st.scores)) st.scores = {};
+  st.scores = seatMap(st.scores);
   // Snapshot 68 (KI4): Punkte nie NaN/negativ aus Altbestand
   // (Ranking/Host-Ende/Awards rechnen sonst mit NaN weiter).
+  // Snapshot 69: plus Deckel - kein Spiel vergibt je 1 Mio. Punkte.
   for (const p of st.players) {
     const v = Number(st.scores[p.seat]);
-    st.scores[p.seat] = Number.isFinite(v) && v > 0 ? v : 0;
+    st.scores[p.seat] = Number.isFinite(v) && v > 0 ? Math.min(v, 1000000) : 0;
   }
-  st.round = Number.isInteger(st.round) && st.round >= 1 ? st.round : 1;
+  st.round = Number.isInteger(st.round) && st.round >= 1 ? Math.min(st.round, 99999) : 1;
+  st.title = typeof st.title === 'string' && st.title ? st.title.slice(0, 80) : (isActive(st) ? GAMES[st.type].title : 'Spiel');
   // Snapshot 68 (KI4): kaputtes tied_seats/message aus Altbestand
   // darf View/gamePlay nicht werfen lassen (Spread auf Objekt).
   st.tied_seats = Array.isArray(st.tied_seats)
     ? st.tied_seats.filter((x) => typeof x === 'string') : [];
-  if (typeof st.message !== 'string') st.message = '';
+  st.message = typeof st.message === 'string' ? st.message.slice(0, 500) : '';
   st.disabled = !isActive(st);
   if (isLudo(st)) {
-    if (!st.tokens || typeof st.tokens !== 'object' || Array.isArray(st.tokens)) st.tokens = {};
+    st.tokens = seatMap(st.tokens);
     for (const p of st.players) {
       const list = Array.isArray(st.tokens[p.seat]) ? st.tokens[p.seat] : [];
       st.tokens[p.seat] = [0, 1, 2, 3].map((t) => {
@@ -1820,12 +1902,46 @@ export function normalizeState(st) {
       do { nxt = (nxt + 1) % st.players.length; } while (st.players[nxt].left);
       st.turn = nxt; st.phase = 'roll'; st.dice = null; st.roll_tries = 0;
     }
-    st.phase = st.game_over ? 'ended' : (st.phase === 'move' ? 'move' : 'roll');
     st.dice = Number.isInteger(st.dice) && st.dice >= 1 && st.dice <= 6 ? st.dice : null;
     st.roll_tries = Number.isInteger(st.roll_tries) ? Math.max(0, Math.min(2, st.roll_tries)) : 0;
-    st.movable = !st.game_over && st.phase === 'move' && st.dice ? ludoMovable(st, st.turn, st.dice) : [];
+    // Hats-Korrektur Snapshot 69 (KI4): Ein offener Zug (gewuerfelt,
+    // Figur noch nicht gezogen) darf nie durch Wuerfeln uebersprungen
+    // werden. Vorher machte jede Phase != 'move' daraus 'roll' -
+    // Altbestand mit phase='roll' + dice/movable liess den Spieler
+    // (oder schon den Naechsten) vorzeitig neu wuerfeln, der offene
+    // Zug war weg. Umgekehrt hing phase='move' ohne ziehbare Figur
+    // fuer immer. Jetzt: offener Zug bleibt 'move', bis er gezogen
+    // ist; ein Wurf ohne ziehbare Figur wird serverseitig beendet
+    // (6/Haus-Versuch = gleicher Spieler, sonst Naechster).
+    const storedMovable = Array.isArray(st.movable)
+      ? st.movable.filter((t) => Number.isInteger(t) && t >= 0 && t < LUDO.tokens) : [];
+    if (st.game_over) {
+      st.phase = 'ended'; st.movable = [];
+    } else if (st.dice && (st.phase === 'move' || storedMovable.length)) {
+      const computed = st.players[st.turn] ? ludoMovable(st, st.turn, st.dice) : [];
+      if (computed.length) {
+        st.phase = 'move'; st.movable = computed; // Zug noch offen
+      } else {
+        const me = st.players[st.turn];
+        const tokens = me ? st.tokens[me.seat] : [];
+        const noTrack = tokens.every((x) => x < 0 || x >= LUDO.goalStart);
+        st.phase = 'roll'; st.movable = [];
+        if (st.dice === 6) {
+          st.roll_tries = 0;
+          st.message = `🎲 6 – keine Figur kann ziehen, ${playerName(me)} würfelt nochmal`;
+        } else if (noTrack && st.roll_tries < 2) {
+          st.roll_tries++;
+          st.message = `🎲 ${st.dice} – keine 6, Versuch ${st.roll_tries + 1} von 3 für ${playerName(me)}`;
+        } else {
+          st.message = `🎲 ${st.dice} – keine Figur kann ziehen, nächster Spieler`;
+          if (st.players.length >= 2) nextTurn(st);
+        }
+      }
+    } else {
+      st.phase = 'roll'; st.movable = [];
+    }
     if (!st.game_over) {
-      const winner = st.players.find((p) => st.tokens[p.seat].every((x) => x >= LUDO.goalStart));
+      const winner = st.players.find((p) => !p.left && st.tokens[p.seat].every((x) => x >= LUDO.goalStart));
       if (winner && st.players.length >= 2) {
         st.winner_seat = winner.seat; st.game_over = true; st.phase = 'ended'; st.movable = [];
         st.message = `🏆 ${playerName(winner)} gewinnt Mensch ärgere dich nicht!`;
@@ -2000,7 +2116,7 @@ export function parseState(raw) {
 export function gameInit(st) {
   normalizeState(st);
   st.scores = st.scores || {};
-  st.winner_seat = null; st.round = 1; st.bot_last = {};
+  st.winner_seat = null; st.round = 1; st.bot_last = seatMap();
   delete st.pending_awards;
   if (!isActive(st)) { // deaktiviert/geloescht: ehrlich nicht startbar
     stripSecrets(st);
@@ -2015,6 +2131,10 @@ export function gameInit(st) {
     delete st.best_streaks;
   }
   const meta = GAMES[st.type];
+  // Snapshot 69 (KI4): Gegangene Sitze starten nicht mit - vorher
+  // startete gameInit ein Solo-Spiel, das beim ersten Zug sofort
+  // als beendet galt. Nur Aktive zaehlen fuer min/max.
+  st.players = st.players.filter((p) => !p.left);
   if (st.players.length < meta.min || st.players.length > meta.max) {
     st.game_over = true; st.movable = []; st.legal_columns = []; st.legal_cells = [];
     st.message = `${meta.title} braucht ${meta.min} bis ${meta.max} Spieler.`;
@@ -2107,7 +2227,7 @@ export function gameInit(st) {
     delete st.pending_draw; delete st.discard_top; delete st.discard_count;
     const set = mauShuffle(dominoSet()); // Doppel-6, 28 Steine
     const handSize = dominoHandSize(st.players.length);
-    st.hands = {};
+    st.hands = seatMap();
     st.players.forEach((p) => { st.hands[p.seat] = []; st.scores[p.seat] = 0; });
     for (let i = 0; i < handSize; i++) {
       for (const p of st.players) st.hands[p.seat].push(set.pop());
@@ -2134,7 +2254,7 @@ export function gameInit(st) {
     delete st.rolls_left; delete st.can_roll; delete st.can_score;
     delete st.last_rolls; delete st.last_roll; delete st.dice;
     const deck = mauShuffle(mauDeck());
-    st.hands = {};
+    st.hands = seatMap();
     st.players.forEach((p) => { st.hands[p.seat] = []; st.scores[p.seat] = 0; });
     for (let i = 0; i < MAU_MAU.hand_size; i++) {
       for (const p of st.players) st.hands[p.seat].push(deck.pop());
@@ -2156,7 +2276,7 @@ export function gameInit(st) {
   if (isKniffel(st)) {
     delete st.tokens; delete st.board; delete st.movable; delete st.roll_tries;
     delete st.legal_columns; delete st.legal_cells; delete st.last_move; delete st.winning_line;
-    st.sheets = {}; st.totals = {};
+    st.sheets = seatMap(); st.totals = seatMap();
     st.players.forEach((p) => {
       st.sheets[p.seat] = kniffelEmptySheet();
       st.totals[p.seat] = kniffelTotals(st.sheets[p.seat]);
@@ -2167,7 +2287,7 @@ export function gameInit(st) {
     st.held = [false, false, false, false, false];
     st.roll_number = 0; st.rolls_left = KNIFFEL.rolls_per_turn;
     st.phase = 'roll'; st.can_roll = true; st.can_score = false;
-    st.last_rolls = {}; st.last_roll = null; st.round = 1;
+    st.last_rolls = seatMap(); st.last_roll = null; st.round = 1;
     st.message = `${playerName(st.players[st.turn])} beginnt – würfeln (bis 3 Würfe, dann eintragen)`;
     return st;
   }
@@ -2201,11 +2321,11 @@ export function gameInit(st) {
   delete st.board; delete st.last_move; delete st.winning_line; delete st.legal_columns; delete st.legal_cells;
   delete st.sheets; delete st.totals; delete st.held; delete st.roll_number; delete st.rolls_left;
   delete st.can_roll; delete st.can_score;
-  st.tokens = {};
+  st.tokens = seatMap();
   st.players.forEach((p) => { st.tokens[p.seat] = [-1, -1, -1, -1]; });
   st.turn = Math.max(0, st.players.findIndex((p) => !p.left));
   st.phase = 'roll'; st.dice = null; st.movable = []; st.roll_tries = 0;
-  st.last_rolls = {}; st.last_roll = null;
+  st.last_rolls = seatMap(); st.last_roll = null;
   st.message = `${playerName(st.players[st.turn])} beginnt – würfeln (6 zum Rauskommen)`;
   return st;
 }
@@ -2239,10 +2359,15 @@ function kniffelNextTurn(st) {
 // nur endliche, nicht-negative Punkte).
 function takePendingAwards(st, awards) {
   if (!Array.isArray(st.pending_awards) || !st.pending_awards.length) return false;
+  // Snapshot 69 (KI4): Altbestand konnte hier beliebige Punkte
+  // minten (1 Mrd. doppelt) - legit sind nur +30 Sieg / je +5
+  // Unentschieden, je Sitz genau einmal.
+  const seen = new Set();
   for (const entry of st.pending_awards) {
     if (Array.isArray(entry) && st.players.some((p) => p.seat === String(entry[0]))
-      && Number.isFinite(entry[1]) && entry[1] >= 0) {
-      awards.push([String(entry[0]), entry[1], !!entry[2]]);
+      && Number.isFinite(entry[1]) && entry[1] > 0 && !seen.has(String(entry[0]))) {
+      seen.add(String(entry[0]));
+      awards.push([String(entry[0]), Math.min(30, Math.floor(entry[1])), !!entry[2]]);
     }
   }
   delete st.pending_awards;
@@ -2256,7 +2381,7 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
   if (action === 'move' && typeof body?.action === 'string'
     && (isMemory(st) || isMau(st) || isDomino(st) || isQuiz(st))) action = body.action;
   const fail = (m, c = 400, code) => ({ error: { status: c, code: code || (c === 403 ? 'forbidden' : 'invalid_move'), error: m } });
-  const idx = st.players.findIndex((p) => p.seat === String(seat));
+  const idx = st.players.findIndex((p) => p.seat === seatKey(seat));
   if (!isActive(st)) {
     if (action === 'finish' && isHost) { // alten Raum ehrlich schliessen, kein Gewinner/Punkte
       stripSecrets(st);
@@ -2304,8 +2429,10 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
         st.history = [...(Array.isArray(st.history) ? st.history : []), reveal];
         st.last_reveal = reveal;
       }
-      delete st.quiz_secret; st.quiz_answers = {}; st.quiz_bot_plan = {};
-      const sortedQ = st.players
+      delete st.quiz_secret; st.quiz_answers = seatMap(); st.quiz_bot_plan = seatMap();
+      // Snapshot 69 (KI4): Gegangene werden nicht Sieger/Award-Empfaenger.
+      const contendersQ = st.players.filter((pl) => !pl.left);
+      const sortedQ = (contendersQ.length ? contendersQ : st.players)
         .map((pl) => [pl.seat, Number(st.scores[pl.seat] || 0)])
         .sort((a, b) => b[1] - a[1]);
       const tieQ = sortedQ.length > 1 && sortedQ[0][1] === sortedQ[1][1];
@@ -2323,7 +2450,9 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
       return { ok: true, status: 'ended', winner_seat: st.winner_seat,
         draw: !!st.draw, tied_seats: [...st.tied_seats] };
     }
-    const sorted = st.players.map((p) => [p.seat, Number(st.scores[p.seat] || 0)]).sort((a, b) => b[1] - a[1]);
+    const contenders = st.players.filter((p) => !p.left);
+    const sorted = (contenders.length ? contenders : st.players)
+      .map((p) => [p.seat, Number(st.scores[p.seat] || 0)]).sort((a, b) => b[1] - a[1]);
     const tie = sorted.length > 1 && sorted[0][1] === sorted[1][1];
     st.winner_seat = sorted[0] && !tie ? sorted[0][0] : null;
     st.draw = !!tie;
@@ -3027,6 +3156,13 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
     st.message = `${playerName(next)} ist am Zug (${next.color === 'gelb' ? '🟡 gelb' : '🔴 rot'})`;
     return { ok: true, seat: me.seat, column, row };
   }
+  // Snapshot 69 (KI4): Ludo-Spielerzahl 2-4 auch im Altbestand
+  // erzwingen (alle anderen Spiele prueften das schon; 1 oder 5+
+  // Spieler liefen sonst als kaputtes Solo-/Kollisionsspiel).
+  if ((action === 'roll' || action === 'move')
+    && (st.players.length < 2 || st.players.length > 4)) {
+    return fail('Mensch ärgere dich nicht braucht 2 bis 4 Spieler.', 409, 'not_enough_players');
+  }
   if (action === 'roll') {
     if (st.turn !== idx || st.phase !== 'roll') return fail('Du bist nicht am Würfeln.', 409);
     st.dice = 1 + gameRandom(6);
@@ -3104,7 +3240,7 @@ export function gameActions(st, seat, isHost) {
   const A = (id, label, body) => ({ id, label, ...(body ? { body } : {}) });
   const finish = isHost && !st.game_over ? [A('finish', '🏁 Spiel beenden (Gewinner nach Punkten)')] : [];
   if (!isActive(st)) return finish; // deaktiviert: nur Host kann alten Raum schliessen
-  const idx = st.players.findIndex((p) => p.seat === String(seat));
+  const idx = st.players.findIndex((p) => p.seat === seatKey(seat));
   if (idx < 0 || st.game_over || st.players[idx].left) return finish;
   if (isQuiz(st)) {
     // Gleichzeitig antworten: kein Zugwechsel, jeder aktive Sitz
@@ -3195,6 +3331,7 @@ export function gameActions(st, seat, isHost) {
     // Label 1-basiert fuer Menschen, body.column 0-basiert fuer die API.
     return [...vierLegalColumns(st.board).map((c) => A('drop', `Spalte ${c + 1}`, { column: c })), ...finish];
   }
+  if (st.players.length < 2 || st.players.length > 4) return finish; // Ludo 2-4
   if (st.phase === 'roll') return [A('roll', '🎲 Würfeln'), ...finish];
   return [...(st.movable || []).map((x) => A('move', `Figur ${x + 1} ziehen`, { token: x })), ...finish];
 }
@@ -3202,8 +3339,27 @@ export function gameActions(st, seat, isHost) {
 // Bereinigte Ansicht: keine Geheimnisse. Ludo hat keine geheimen
 // Informationen (Figuren/Wuerfel sind oeffentlich); deaktivierte alte
 // Spielstaende bekommen eine Minimal-Ansicht ohne Karten/Loesungen.
+// Snapshot 69 (KI4): View-Whitelist. Vorher stand fast der ganze
+// Zustand in der View (nur SECRET_KEYS fehlten) - Extra-Felder aus
+// Altbestand (answer_key, opponent_hand, ...) leakten an jeden
+// Zuschauer. Erlaubt ist nur, was die Engine selbst oeffentlich
+// setzt; Spiel-Vertragsfelder (hand/legal_*/question/...) kommen
+// unten je Spiel frisch dazu und stehen bewusst nicht hier.
+const VIEW_KEYS = new Set(['type', 'title', 'players', 'scores', 'round',
+  'winner_seat', 'draw', 'tied_seats', 'message', 'game_over', 'disabled',
+  'phase', 'turn', 'move_count', 'attempts', 'closed']);
+const VIEW_KEYS_BY_GAME = {
+  ludo: ['tokens', 'dice', 'movable', 'roll_tries', 'last_rolls', 'last_roll', 'dice_seat',
+    'can_roll', 'can_move', 'awaiting_move'],
+  'vier-gewinnt': ['board', 'last_move', 'winning_line', 'legal_columns'],
+  'tic-tac-toe': ['board', 'last_move', 'winning_line', 'legal_cells'],
+  kniffel: ['sheets', 'totals', 'held', 'roll_number', 'rolls_left',
+    'can_roll', 'can_score', 'dice', 'last_rolls', 'last_roll', 'dice_seat'],
+  'mau-mau': [], domino: [], memory: [], quiz: [],
+};
 export function gameView(st, meSeat, status, isHost = false) {
   normalizeState(st);
+  const me = seatKey(meSeat); // null/'' = Zuschauer, nie ein Sitz
   const ended = status === 'ended' || status === 'finished' || st.game_over;
   const scores = Object.fromEntries(st.players.map((p) => [p.seat, Number(st.scores?.[p.seat] || 0)]));
   const ranking = st.players.map((p) => ({
@@ -3219,7 +3375,7 @@ export function gameView(st, meSeat, status, isHost = false) {
     winner: winnerObj, round_winner: isVier(st) || isTtt(st) || isKniffel(st) || isMau(st) || isDomino(st) || isMemory(st) || isQuiz(st) ? winnerObj : null,
     winner_seat: winnerObj ? winner.seat : null,
     winner_id: winnerObj && !winner.is_ai ? winner.user_id : null, // Live-Kompatibilitaet
-    is_player: st.players.some((p) => p.seat === String(meSeat)),
+    is_player: st.players.some((p) => p.seat === me),
     turn_seat: isQuiz(st) ? null : (st.players[st.turn]?.seat ?? null), // Quiz: alle gleichzeitig
     actions: status !== 'lobby' && status !== 'waiting' ? gameActions(st, meSeat, isHost) : [],
   };
@@ -3230,6 +3386,8 @@ export function gameView(st, meSeat, status, isHost = false) {
   }
   const view = JSON.parse(JSON.stringify(st));
   stripSecrets(view);
+  const allowedKeys = new Set([...VIEW_KEYS, ...(VIEW_KEYS_BY_GAME[st.type] || [])]);
+  for (const k of Object.keys(view)) if (!allowedKeys.has(k)) delete view[k];
   // Jeder Spieler eigener Wuerfel (Mensch/Kniffel): letzter Wurf je
   // Sitz fuer alle sichtbar, auch fuer Zuschauer.
   const dice_by_player = diceByPlayer(st);
@@ -3237,17 +3395,18 @@ export function gameView(st, meSeat, status, isHost = false) {
   // sind per stripSecrets oben schon raus; legal_cards/can_* nur fuer
   // den Betrachter am eigenen Zug (sonst ehrlich leer/false).
   const mauView = isMau(st) ? (() => {
-    const myTurn = base.is_player && !ended && st.players[st.turn]?.seat === String(meSeat);
+    const myTurn = base.is_player && !ended && st.players[st.turn]?.seat === me;
     return {
       suits: MAU_SUITS, ranks: MAU_RANKS, hand_size: MAU_MAU.hand_size,
-      hand: base.is_player ? [...(st.hands?.[String(meSeat)] || [])] : [],
+      hand: base.is_player ? [...(st.hands?.[me] || [])] : [],
       hand_counts: { ...st.hand_counts },
       discard_top: st.discard_top, discard_count: st.discard_count,
       draw_count: st.draw_count, current_suit: st.current_suit,
       wished_suit: st.wished_suit, pending_draw: st.pending_draw,
       phase: ended ? 'ended' : 'play',
-      legal_cards: myTurn ? mauLegalCards(st, String(meSeat)) : [],
+      legal_cards: myTurn ? mauLegalCards(st, me) : [],
       can_draw: myTurn && !!st.can_draw, can_pass: myTurn && !!st.can_pass,
+      after_draw: !!st.after_draw,
       drawn_card: myTurn && st.after_draw ? st.drawn_card : null,
       last_move: st.last_move,
       current_seat: st.players[st.turn]?.seat ?? null,
@@ -3261,9 +3420,9 @@ export function gameView(st, meSeat, status, isHost = false) {
   // (hand_points) erst nach Spielende. Kein Stein-Katalog in der
   // View (wuerde fremde Hand-IDs als Strings enthalten).
   const dominoView = isDomino(st) ? (() => {
-    const myTurn = base.is_player && !ended && st.players[st.turn]?.seat === String(meSeat);
-    const hand = base.is_player ? [...(st.hands?.[String(meSeat)] || [])] : [];
-    const legalMoves = myTurn ? dominoLegalMoves(st, String(meSeat)) : [];
+    const myTurn = base.is_player && !ended && st.players[st.turn]?.seat === me;
+    const hand = base.is_player ? [...(st.hands?.[me] || [])] : [];
+    const legalMoves = myTurn ? dominoLegalMoves(st, me) : [];
     return {
       max_pip: DOMINO.max_pip, tile_count: DOMINO.tile_count,
       hand_size: dominoHandSize(st.players.length),
@@ -3283,7 +3442,7 @@ export function gameView(st, meSeat, status, isHost = false) {
       playable_tiles: [...new Set(legalMoves.map((m) => m.tile))],
       can_draw: myTurn && !!st.can_draw, can_pass: myTurn && !!st.can_pass,
       opening_seat: st.opening_seat ?? null,
-      opening_tile: base.is_player && st.opening_seat === String(meSeat)
+      opening_tile: base.is_player && st.opening_seat === me
         && !(st.chain || []).length ? st.opening_tile : null,
       must_play_opening: myTurn && !(st.chain || []).length,
       consecutive_passes: st.consecutive_passes || 0,
@@ -3300,7 +3459,7 @@ export function gameView(st, meSeat, status, isHost = false) {
   // Deck (memory_cards) und Bot-Gedaechtnis (memory_seen) sind per
   // stripSecrets oben schon raus; kein Symbol-Katalog in der View.
   const memoryView = isMemory(st) ? (() => {
-    const myTurn = base.is_player && !ended && st.players[st.turn]?.seat === String(meSeat);
+    const myTurn = base.is_player && !ended && st.players[st.turn]?.seat === me;
     const legal = myTurn ? memoryLegalCards(st) : [];
     const legalSet = new Set(legal);
     const flippedSet = new Set(st.flipped || []);
@@ -3359,9 +3518,9 @@ export function gameView(st, meSeat, status, isHost = false) {
     const inQuestion = st.phase === 'question' && !!st.question;
     const revealed = (st.phase === 'reveal' || ended) && !!st.last_reveal;
     const myAnswer = inQuestion
-      ? (st.quiz_answers?.[String(meSeat)]?.choice ?? null)
+      ? (st.quiz_answers?.[me]?.choice ?? null)
       : revealed
-        ? (st.last_reveal.results.find((r) => r.seat === String(meSeat))?.choice ?? null)
+        ? (st.last_reveal.results.find((r) => r.seat === me)?.choice ?? null)
         : null;
     const active = quizActive(st);
     const waitingSeats = inQuestion
@@ -3369,7 +3528,7 @@ export function gameView(st, meSeat, status, isHost = false) {
       : [];
     const canAnswer = base.is_player && inQuestion && !ended
       && myAnswer === null && now <= (st.deadline_at || 0)
-      && !st.players.find((pl) => pl.seat === String(meSeat))?.left;
+      && !st.players.find((pl) => pl.seat === me)?.left;
     return {
       phase: ended ? 'ended' : st.phase,
       round: st.round || 1, total_rounds: QUIZ.rounds,
@@ -3423,9 +3582,26 @@ export function gameView(st, meSeat, status, isHost = false) {
   })() : null;
   const last_rolls = (isLudo(st) || isKniffel(st)) ? (view.last_rolls || {}) : {};
   const last_roll = (isLudo(st) || isKniffel(st)) ? (view.last_roll || null) : null;
+  // Hats-Korrektur Snapshot 69: Wuerfeln erst nach abgeschlossenem
+  // Zug freigeben. can_roll nur fuer den Spieler am Zug in phase
+  // 'roll'; solange ein Zug offen ist (awaiting_move), ist can_roll
+  // fuer jeden Betrachter false - auch fuer den Naechsten.
+  const ludoTurnSeat = isLudo(st) ? (st.players[st.turn]?.seat ?? null) : null;
+  const ludoMine = isLudo(st) && base.is_player && !ended && ludoTurnSeat === me
+    && st.players.length >= 2 && st.players.length <= 4
+    && !st.players[st.turn]?.left;
+  const ludoCanRoll = ludoMine && st.phase === 'roll';
+  const ludoCanMove = ludoMine && st.phase === 'move' && (st.movable || []).length > 0;
+  const ludoAwaitingMove = isLudo(st) && !ended && st.phase === 'move';
   return {
     ...view, ...base, disabled: false, dice_by_player, last_rolls, last_roll,
-    ...(isLudo(st) ? { ludo: { ...LUDO, dice: view.dice ?? null, dice_by_player, last_rolls, last_roll } } : {}),
+    ...(isLudo(st) ? {
+      can_roll: ludoCanRoll, can_move: ludoCanMove, awaiting_move: ludoAwaitingMove,
+      ludo: { ...LUDO, dice: view.dice ?? null, phase: st.phase,
+        turn_seat: ludoTurnSeat, movable: view.movable || [],
+        can_roll: ludoCanRoll, can_move: ludoCanMove,
+        awaiting_move: ludoAwaitingMove, dice_by_player, last_rolls, last_roll },
+    } : {}),
     ...(isKniffel(st) ? {
       // Wuerfel + Wertungsblock fuer das Frontend (s. Kopf-Kommentar):
       // dice = Wuerfel des Spielers am Zug, sheets/totals je Sitz,
@@ -3463,6 +3639,7 @@ export function gameView(st, meSeat, status, isHost = false) {
       wished_suit: mauView.wished_suit, pending_draw: mauView.pending_draw,
       phase: mauView.phase, legal_cards: mauView.legal_cards,
       can_draw: mauView.can_draw, can_pass: mauView.can_pass,
+      after_draw: mauView.after_draw,
       last_move: mauView.last_move,
       mau_mau: mauView, mau: mauView, 'mau-mau': mauView,
     } : {}),
@@ -3565,7 +3742,7 @@ export function gameView(st, meSeat, status, isHost = false) {
       quiz: quizView,
     } : {}),
     your_turn: quizView ? quizView.can_answer
-      : base.is_player && !ended && st.players[st.turn]?.seat === String(meSeat),
+      : base.is_player && !ended && st.players[st.turn]?.seat === me,
     waiting_for: quizView ? quizView.waiting_seats
       : ended ? [] : (st.players[st.turn] ? [st.players[st.turn].seat] : []),
   };
@@ -3927,7 +4104,7 @@ export function botMove(st, seat, strength = 'normal') {
   strength = normalizeStrength(strength);
   normalizeState(st);
   if (!isActive(st) || st.game_over) return null;
-  const idx = st.players.findIndex((p) => p.seat === String(seat));
+  const idx = st.players.findIndex((p) => p.seat === seatKey(seat));
   if (isQuiz(st)) {
     // Gleichzeitig antworten: Bot antwortet nach seiner Denkzeit
     // (Plan geheim), oder wenn alle Menschen fertig sind.
@@ -3990,6 +4167,7 @@ export function botMove(st, seat, strength = 'normal') {
     const column = vierBotColumn(st, idx, strength);
     return column === null ? null : { action: 'drop', body: { column } };
   }
+  if (st.players.length < 2 || st.players.length > 4) return null; // Ludo 2-4
   if (st.phase === 'roll') return { action: 'roll', body: {} };
   const movable = st.dice ? ludoMovable(st, idx, st.dice) : [];
   if (!movable.length) return null;
@@ -4041,7 +4219,11 @@ export function runBots(st, strength = 'normal', maxMoves = 60) {
     return { moves, awards, status: st.game_over ? 'ended' : null };
   }
   let status = null;
-  for (let step = 0; step < maxMoves && !status; step++) {
+  // Snapshot 69 (KI4): Kappe hart begrenzen - maxMoves=Infinity/
+  // riesig konnte Bot-Partien (Mensch/Memory) endlos laufen lassen.
+  const cap = Number.isFinite(maxMoves)
+    ? Math.max(0, Math.min(500, Math.floor(maxMoves))) : 60;
+  for (let step = 0; step < cap && !status; step++) {
     const current = st.players[st.turn];
     if (!current?.is_ai || current.left) break;
     const move = botMove(st, current.seat, strength);
@@ -4071,11 +4253,13 @@ export function takeoverSeat(st, seat, user) {
   // (vorher warf user.id erst NACH is_ai=false).
   if (!user || user.id == null) return null;
   if (!isActive(st) || st.game_over) return null;
-  const target = seat
-    ? st.players.find((x) => x.seat === String(seat))
+  const target = seatKey(seat)
+    ? st.players.find((x) => x.seat === seatKey(seat))
     : st.players.find((x) => x.is_ai && !x.left);
   if (!target || !target.is_ai || target.left) return null;
-  if (st.players.some((x) => !x.is_ai && x.user_id != null && x.user_id === user.id)) return null;
+  // Snapshot 69 (KI4): user_id 5 und '5' sind derselbe Mensch.
+  if (st.players.some((x) => !x.is_ai && x.user_id != null
+    && String(x.user_id) === String(user.id))) return null;
   const replaced = target.display_name;
   if (isQuiz(st) && st.quiz_bot_plan) delete st.quiz_bot_plan[target.seat];
   target.is_ai = false;
@@ -4090,7 +4274,7 @@ export function takeoverSeat(st, seat, user) {
 export function seatToBot(st, seat) {
   normalizeState(st);
   if (!isActive(st) || st.game_over) return null;
-  const target = st.players.find((x) => x.seat === String(seat));
+  const target = st.players.find((x) => x.seat === seatKey(seat));
   if (!target || target.is_ai) return null;
   const used = new Set(st.players.filter((x) => x.is_ai).map((x) => x.display_name));
   const botName = BOT_NAMES.find((n) => !used.has(n)) || 'Bot Tim';

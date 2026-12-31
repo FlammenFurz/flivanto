@@ -8,7 +8,9 @@ import { handleModeration, suspensionGate } from './moderation.js';
 // Legacy-Whitelist - der Vertrag (data_url, eigene Body-Kappen,
 // CSRF-Header, Rate-Limits) lebt in app.js und faellt unten korrekt
 // an handleNew. Legacy wuerde ihn mit anderem Format ueberschreiben.
-const LEGACY_EXACT=new Set(['live','friends','inbox','messages','messages/read','follow','follow-requests','search','block','unmatch','report','nearby','profiles','location','location-info','me/profile','me/stats','me/activity','me/activity/read','me/blocks','me/blocks/unblock','me/visibility','me/bubble-design','me/message-bubble-design','me/subscriptions','me/subscriptions/cancel','gifts/received','dating/preferences','feed','me/export','upload','videos','videos/config','me/profile-videos','me/videos/pin']);
+const LEGACY_EXACT=new Set(['live','friends','inbox','messages','messages/read','follow','follow-requests','search','block','unmatch','report','nearby','profiles','location','location-info','me/profile','me/stats','me/activity','me/activity/read','me/blocks','me/blocks/unblock','me/visibility','me/bubble-design','me/message-bubble-design','me/subscriptions','me/subscriptions/cancel','gifts/received','dating/preferences','feed','feed/feedback','me/export','upload','videos','videos/config','me/profile-videos','me/videos/pin']);
+// Snapshot 69 (KI8, 2377): feed/feedback fehlte in der Whitelist -
+// Legacy-Handler existierte, Router antwortete generisch 404.
 // youtube/* laeuft nur ueber moderation.js (Suche/Link/Merken mit
 // Verwarnungs-System), NICHT ueber legacy.js (dort ungeprueftes Merken).
 // Snapshot 46: upload/videos/media auch ans Legacy-Backend, sonst

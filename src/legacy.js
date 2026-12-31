@@ -2736,7 +2736,7 @@ async function liveRoomView(env,room,meId){
  const goalView=goalLabel&&goalCoins>0?{label:safePublicText(goalLabel,120,'Ziel','live-title'),coins:goalCoins,progress:Number(room.gift_coins||0)}:null;
  const extraView={...safeExtrasView(extras),my_team:['A','B'].includes(myTeam?.team)?myTeam.team:null,guess:null /* Snapshot 56: Ratespiel entfernt */};
  return {id:room.id,host_id:room.host_id,wishes,gift_effects:giftEffects,song_queue:songQueue,play_queue:playQueue,play_queue_count:playQueueAll.filter(q=>q.status==='waiting').length,extras:extraView,gift_gallery:(gallery.results||[]).map(g=>({gift_name:safePublicText(g.gift_name,60,'Geschenk','gift'),count:Number(g.count),coins:Number(g.coins)})),alerts:(alerts.results||[]).reverse().map(a=>({id:a.id,kind:safeUsername(String(a.kind||'')).slice(0,30),created_at:a.created_at,body:safePublicText(a.body,200,'','live-chat')})),host_live_effects:(hostEffects.get(room.host_id)||{}).live_effects||[],host_username:room.host_username,host_display_name:safeProfileName(room.host_display_name,room.host_username),host_avatar_url:safeStoredAvatarUrl(room.host_avatar_url,room.host_username),host_following_by_me:room.host_id===meId?null:!!hostFollowingRow,title:safePublicText(room.title,80,'Flivanto Live','live-title'),status:room.status,likes_count:Number(room.likes_count||0),gift_coins:Number(room.gift_coins||0),viewer_count:participants.filter(p=>p.role==='viewer').length,participant_count:participants.length,my_guest_status:(await env.DB.prepare('SELECT status FROM live_guest_requests WHERE room_id=? AND user_id=?').bind(room.id,meId).first().catch(()=>null))?.status||null,participants,ranking,created_at:room.created_at,
-  goal:goalView,guest_mode:['request','open','followers','off'].includes(set?.guest_mode)?set.guest_mode:'request',keywords:room.host_id===meId?(set?.keywords||''):'',moderator_ids:(mods.results||[]).map(x=>x.user_id),is_moderator:(mods.results||[]).some(x=>x.user_id===meId),guest_requests:room.host_id===meId?(reqs.results||[]).map(x=>({...x,display_name:safeProfileName(x.display_name,x.username)})):[],battle:battleView,poll:pollView,questions:(qs.results||[]).map(q=>({id:q.id,body:safePublicText(q.body,300,'','live-chat'),answer:q.answer?safePublicText(q.answer,300,'','live-chat'):null,status:['open','answered'].includes(q.status)?q.status:'open',username:q.username,display_name:safeProfileName(q.display_name,q.username)})),pinned:pinned?{body:safePublicText(pinned.body,300,'','live-chat'),username:pinned.username,display_name:safeProfileName(pinned.display_name,pinned.username),bubble_design:parseBubbleDesign(pinned.bubble_design)}:null,membership_counts:Object.fromEntries((members.results||[]).filter(x=>['fanclub','subscription'].includes(x.kind)).map(x=>[x.kind,Number(x.c)])),my_memberships:(mine.results||[]).map(x=>x.kind).filter(k=>['fanclub','subscription'].includes(k)),top_commenters:(topComments.results||[]).map(x=>({user_id:x.user_id,username:x.username,display_name:safeProfileName(x.display_name,x.username),comments:Number(x.comments||0)})),reward_tier:Number(room.gift_coins||0)>=1000?'gold':Number(room.gift_coins||0)>=500?'silver':Number(room.gift_coins||0)>=100?'bronze':'start',voice_seats:20,max_people:20,max_guests:19,
+  goal:goalView,guest_mode:['request','open','followers','off'].includes(set?.guest_mode)?set.guest_mode:'request',keywords:room.host_id===meId?stripInvisible(set?.keywords||'').slice(0,1000):'',moderator_ids:(mods.results||[]).map(x=>x.user_id),is_moderator:(mods.results||[]).some(x=>x.user_id===meId),guest_requests:room.host_id===meId?(reqs.results||[]).map(x=>({...x,display_name:safeProfileName(x.display_name,x.username)})):[],battle:battleView,poll:pollView,questions:(qs.results||[]).map(q=>({id:q.id,body:safePublicText(q.body,300,'','live-chat'),answer:q.answer?safePublicText(q.answer,300,'','live-chat'):null,status:['open','answered'].includes(q.status)?q.status:'open',username:q.username,display_name:safeProfileName(q.display_name,q.username)})),pinned:pinned?{body:safePublicText(pinned.body,300,'','live-chat'),username:pinned.username,display_name:safeProfileName(pinned.display_name,pinned.username),bubble_design:parseBubbleDesign(pinned.bubble_design)}:null,membership_counts:Object.fromEntries((members.results||[]).filter(x=>['fanclub','subscription'].includes(x.kind)).map(x=>[x.kind,Number(x.c)])),my_memberships:(mine.results||[]).map(x=>x.kind).filter(k=>['fanclub','subscription'].includes(k)),top_commenters:(topComments.results||[]).map(x=>({user_id:x.user_id,username:x.username,display_name:safeProfileName(x.display_name,x.username),comments:Number(x.comments||0)})),reward_tier:Number(room.gift_coins||0)>=1000?'gold':Number(room.gift_coins||0)>=500?'silver':Number(room.gift_coins||0)>=100?'bronze':'start',voice_seats:20,max_people:20,max_guests:19,
   game:liveGameView(gameRow,meId),game_ranking:(gameRanking.results||[]).map(x=>({user_id:x.user_id,username:x.username,display_name:safeProfileName(x.display_name,x.username),points:Number(x.points||0),wins:Number(x.wins||0)})),
   league:{points:leaguePoints,wins:Number(leagueRow?.wins||0),label:leaguePoints>=500?'Liga Gold':leaguePoints>=200?'Liga Silber':leaguePoints>=50?'Liga Bronze':'Liga Start'},
   creator_rank:Number(room.gift_coins||0)>=1000?'Creator-Rang Gold':Number(room.gift_coins||0)>=500?'Creator-Rang Silber':Number(room.gift_coins||0)>=100?'Creator-Rang Bronze':'Creator-Rang Start'};
@@ -3174,15 +3174,25 @@ async function handleSearchBuild(request,env,url,path){
   return json({ok:true,video_id:videoId,pinned:pin,message:pin?'Video angepinnt. Es steht oben in deinem Profil.':'Anpinnung gelöst.'});
  }
  if(request.method==='POST'&&(path==='videos/save'||path==='videos/repost'||path==='videos/share'||path==='feed/feedback')){
-  const videoId=Number(body.video_id);
+  // Snapshot 69 (KI8, 2378): String-ID/Tippfehler-Aktion wurden
+  // koerziert ('unsav' speicherte statt zu entfernen).
+  const videoId=body.video_id;
   if(!Number.isSafeInteger(videoId)||videoId<1)return json({ok:false,error:'Video fehlt.'},400);
+  const allowedActions=path==='videos/save'?[undefined,'save','unsave']
+   :path==='videos/repost'?[undefined,'repost','unrepost']
+   :path==='feed/feedback'?[undefined,'undo']:[undefined];
+  if(!allowedActions.includes(body.action))
+   return json({ok:false,error:'Ungültige Aktion.'},400);
   if(!await rateLimit(env,me.id,'video_action',120,'minute'))
    return json({ok:false,code:'rate_limited',error:'Bitte kurz warten.'},429);
   const visible=await visibleRealVideo(env,me.id,videoId);
   if(path==='feed/feedback'&&body.action==='undo'){
-   await env.DB.prepare('DELETE FROM feed_feedback WHERE user_id=? AND video_id=?').bind(me.id,videoId).run();
-   if(Number.isSafeInteger(Number(body.creator_id)))
-    await env.DB.prepare('DELETE FROM feed_feedback WHERE user_id=? AND creator_id=? AND kind=?').bind(me.id,Number(body.creator_id),'hide_creator').run();
+   if(body.creator_id!==undefined&&(!Number.isSafeInteger(body.creator_id)||body.creator_id<1))
+    return json({ok:false,error:'Ungültige Person.'},400);
+   let undone=(await env.DB.prepare('DELETE FROM feed_feedback WHERE user_id=? AND video_id=?').bind(me.id,videoId).run()).meta?.changes||0;
+   if(body.creator_id!==undefined)
+    undone+=(await env.DB.prepare('DELETE FROM feed_feedback WHERE user_id=? AND creator_id=? AND kind=?').bind(me.id,body.creator_id,'hide_creator').run()).meta?.changes||0;
+   if(!undone)return json({ok:false,error:'Kein Feedback zum Rückgängigmachen gefunden.'},404);
    return json({ok:true,undone:true,message:'Rückgängig gemacht.'});
   }
   if(!visible)return json({ok:false,error:'Video nicht gefunden'},404);
@@ -3200,10 +3210,15 @@ async function handleSearchBuild(request,env,url,path){
    return json({ok:true,reposted:on,message:on?'Video empfohlen. Es steht in deinem Profil unter Empfohlen.':'Empfehlung entfernt.'});
   }
   if(path==='videos/share'){
-   await env.DB.prepare('INSERT INTO video_shares (user_id,video_id) VALUES (?,?)').bind(me.id,videoId).run();
+   // Snapshot 69 (2378): Teilen zaehlte unbegrenzt je Klick und auch
+   // aufs eigene Video (Zahlen-Farming wie frueher Views).
+   const seen=visible.user_id===me.id?true:!!await env.DB.prepare("SELECT 1 x FROM video_shares WHERE user_id=? AND video_id=? AND created_at>datetime('now','-1 day') LIMIT 1").bind(me.id,videoId).first().catch(()=>null);
+   if(!seen)await env.DB.prepare('INSERT INTO video_shares (user_id,video_id) VALUES (?,?)').bind(me.id,videoId).run();
    const c=await env.DB.prepare('SELECT COUNT(*) AS c FROM video_shares WHERE video_id=?').bind(videoId).first();
-   return json({ok:true,shares_count:Number(c?.c||0),link:'/#video/'+videoId});
+   return json({ok:true,counted:!seen,shares_count:Number(c?.c||0),link:'/#video/'+videoId});
   }
+  if(body.kind!==undefined&&!['hide_creator','not_interested'].includes(body.kind))
+   return json({ok:false,error:'Ungültiges Feedback.'},400);
   const kind=body.kind==='hide_creator'?'hide_creator':'not_interested';
   await env.DB.prepare('INSERT OR REPLACE INTO feed_feedback (user_id,creator_id,video_id,kind,created_at) VALUES (?,?,?,?,CURRENT_TIMESTAMP)')
    .bind(me.id,visible.user_id,kind==='hide_creator'?0:videoId,kind).run();
@@ -3586,12 +3601,22 @@ async function handleLive(request,env,url,path){
   {const rl=await liveRate(env,me,'guest_request',10);if(rl)return rl}
   if(isHost)return json({ok:false,error:'Du bist der Host.'},400);
   if(part.role==='guest')return json({ok:true,status:'approved',already:true});
-  await env.DB.prepare("INSERT INTO live_guest_requests (room_id,user_id,status) VALUES (?,?,'pending') ON CONFLICT(room_id,user_id) DO UPDATE SET status='pending',created_at=CURRENT_TIMESTAMP").bind(roomId,me.id).run();
+  // Snapshot 69 (KI8, 2380): Anfrage ging auch bei guest_mode='off'
+  // und sofort wieder nach Host-Ablehnung (pending ueberschrieb declined).
+  const set=await env.DB.prepare('SELECT guest_mode FROM live_room_settings WHERE room_id=?').bind(roomId).first().catch(()=>null);
+  if(set?.guest_mode==='off')
+   return json({ok:false,code:'guest_off',error:'Der Host hat Gäste in diesem Live ausgeschaltet.'},403);
+  const existing=await env.DB.prepare('SELECT status FROM live_guest_requests WHERE room_id=? AND user_id=?').bind(roomId,me.id).first().catch(()=>null);
+  if(existing?.status==='declined')
+   return json({ok:false,code:'guest_declined',error:'Der Host hat deine Gast-Anfrage in diesem Live abgelehnt.'},409);
+  if(existing?.status==='approved')return json({ok:true,status:'approved',already:true});
+  await env.DB.prepare("INSERT INTO live_guest_requests (room_id,user_id,status) VALUES (?,?,'pending') ON CONFLICT(room_id,user_id) DO UPDATE SET status='pending',created_at=CURRENT_TIMESTAMP WHERE live_guest_requests.status='pending'").bind(roomId,me.id).run();
   return json({ok:true,status:'pending'});
  }
  if(request.method==='POST'&&path==='live/guest/cancel'){
   {const rl=await liveRate(env,me,'guest_cancel',30);if(rl)return rl} // Snapshot 62 (KI8, 1674)
-  await env.DB.prepare("DELETE FROM live_guest_requests WHERE room_id=? AND user_id=? AND status='pending'").bind(roomId,me.id).run();
+  const del=await env.DB.prepare("DELETE FROM live_guest_requests WHERE room_id=? AND user_id=? AND status='pending'").bind(roomId,me.id).run();
+  if(!del.meta?.changes)return json({ok:false,error:'Keine offene Gast-Anfrage zum Abbrechen.'},404); // Snapshot 69 (2379) kein Fake-Erfolg
   return json({ok:true});
  }
  if(request.method==='POST'&&path==='live/guest/decide'){
@@ -3625,14 +3650,31 @@ async function handleLive(request,env,url,path){
   // Entfernen bleibt immer erlaubt (Aufraeumen).
   if(!body.remove&&!(await liveParticipant(env,roomId,uid)))
    return json({ok:false,error:'Diese Person ist nicht in diesem Live.'},404);
-  if(body.remove)await env.DB.prepare('DELETE FROM live_moderators WHERE room_id=? AND user_id=?').bind(roomId,uid).run();
-  else await env.DB.prepare('INSERT OR IGNORE INTO live_moderators (room_id,user_id) VALUES (?,?)').bind(roomId,uid).run();
+  // Snapshot 69 (2379): Ernennen/Entfernen ohne Aenderung war ok:true.
+  if(body.remove){
+   const del=await env.DB.prepare('DELETE FROM live_moderators WHERE room_id=? AND user_id=?').bind(roomId,uid).run();
+   if(!del.meta?.changes)return json({ok:false,error:'Diese Person ist kein Moderator in diesem Live.'},404);
+  }else{
+   const ins=await env.DB.prepare('INSERT OR IGNORE INTO live_moderators (room_id,user_id) VALUES (?,?)').bind(roomId,uid).run();
+   if(!ins.meta?.changes)return json({ok:false,error:'Diese Person ist schon Moderator.'},409);
+  }
   return json({ok:true});
  }
  if(request.method==='POST'&&path==='live/settings'){
   if(!canMod)return json({ok:false,error:'Nur Host oder Moderator.'},403);
   {const rl=await liveRate(env,me,'settings',30);if(rl)return rl} // Snapshot 62 (KI8, 1674)
-  const keywords=isHost?String(body.keywords||'').slice(0,1000):null;
+  // Snapshot 69 (KI8, 2373): Objekt-Keywords wurden '[object Object]',
+  // goal_coins 1.5 wurde gespeichert, 'abc' loeschte das Ziel still,
+  // falscher guest_mode wurde still ignoriert.
+  if(isHost&&body.keywords!==undefined&&(typeof body.keywords!=='string'||[...body.keywords].length>1000))
+   return json({ok:false,error:'Stichworte bitte als Text (höchstens 1000 Zeichen).'},400);
+  if(isHost&&body.guest_mode!==undefined&&!['request','open','followers','off'].includes(body.guest_mode))
+   return json({ok:false,error:'Ungültiger Gast-Modus.'},400);
+  if(body.goal_label!==undefined&&body.goal_label!==null&&(typeof body.goal_label!=='string'||[...stripInvisible(body.goal_label).trim()].length>60))
+   return json({ok:false,error:'Ziel-Name bitte als Text (höchstens 60 Zeichen).'},400);
+  if(body.goal_coins!==undefined&&(!Number.isSafeInteger(body.goal_coins)||body.goal_coins<0||body.goal_coins>1000000))
+   return json({ok:false,error:'Ziel bitte als ganze Coin-Zahl (0 löscht das Ziel).'},400);
+  const keywords=isHost&&body.keywords!==undefined?stripInvisible(body.keywords):null;
   // Gast-Modus entscheidet nur der Host; Moderatoren aendern ihn nicht.
   const currentSet=await env.DB.prepare('SELECT guest_mode,goal_label,goal_coins FROM live_room_settings WHERE room_id=?').bind(roomId).first().catch(()=>null);
   // Ein Ziel entsteht nur durch ausdrueckliche Ziel-Angabe. Fehlen
@@ -3640,9 +3682,9 @@ async function handleLive(request,env,url,path){
   // bleibt ein gesetztes Ziel stehen und es wird keins erfunden.
   // Ausdruecklich leerer Name oder Coins <= 0 loescht das Ziel (''/0).
   const hasGoalInput=!!body&&typeof body==='object'&&('goal_label' in body||'goal_coins' in body);
-  const clearGoal=hasGoalInput&&(('goal_label' in body&&!String(body.goal_label??'').trim())||('goal_coins' in body&&!(Number(body.goal_coins)>0)));
-  const goalLabel=clearGoal?'':hasGoalInput?(String(body.goal_label||'Creator-Ziel').slice(0,60).trim()||'Creator-Ziel'):String(currentSet?.goal_label||'');
-  const goalCoins=clearGoal?0:hasGoalInput?Math.max(1,Math.min(1000000,Number(body.goal_coins||500)||500)):Number(currentSet?.goal_coins||0);
+  const clearGoal=hasGoalInput&&(('goal_label' in body&&!stripInvisible(body.goal_label??'').trim())||('goal_coins' in body&&body.goal_coins===0));
+  const goalLabel=clearGoal?'':hasGoalInput?(stripInvisible(body.goal_label||'').trim()||stripInvisible(currentSet?.goal_label||'').trim()||'Creator-Ziel'):stripInvisible(currentSet?.goal_label||'').trim();
+  const goalCoins=clearGoal?0:hasGoalInput?(body.goal_coins===undefined?(Number.isSafeInteger(currentSet?.goal_coins)&&currentSet.goal_coins>0?currentSet.goal_coins:500):body.goal_coins):(Number.isSafeInteger(currentSet?.goal_coins)?currentSet.goal_coins:0);
   const guestMode=isHost&&['request','open','followers','off'].includes(body.guest_mode)?body.guest_mode:(currentSet?.guest_mode||'request');
   if(hasGoalInput&&goalLabel){const modErr=await moderateLiveText(env,me,goalLabel,'live-title','Das Ziel wurde nicht gespeichert.');if(modErr)return modErr}
   await env.DB.prepare(`INSERT INTO live_room_settings (room_id,goal_label,goal_coins,keywords,guest_mode) VALUES (?,?,?,?,?)
@@ -3655,7 +3697,15 @@ async function handleLive(request,env,url,path){
  if(request.method==='POST'&&path==='live/pin'){
   if(!canMod)return json({ok:false,error:'Nur Host oder Moderator.'},403);
   {const rl=await liveRate(env,me,'pin',60);if(rl)return rl} // Snapshot 62 (KI8, 1674)
-  const pinId=Number(body.message_id)||null;
+  // Snapshot 69 (2379): message_id:'abc' wurde null und loeste still
+  // den Pin; Losloesen ohne Pin war Fake-Erfolg.
+  if(body.message_id!==null&&body.message_id!==undefined&&(!Number.isSafeInteger(body.message_id)||body.message_id<1))
+   return json({ok:false,error:'Ungültige Nachricht.'},400);
+  const pinId=body.message_id??null;
+  if(!pinId){
+   const cur=await env.DB.prepare('SELECT pinned_message_id FROM live_room_settings WHERE room_id=?').bind(roomId).first().catch(()=>null);
+   if(!cur?.pinned_message_id)return json({ok:false,error:'Es ist keine Nachricht angepinnt.'},404);
+  }
   if(pinId){
    const msg=await env.DB.prepare('SELECT 1 x FROM live_messages WHERE id=? AND room_id=?').bind(pinId,roomId).first();
    if(!msg)return json({ok:false,error:'Nachricht gehört nicht zu diesem Live.'},404);
@@ -3769,7 +3819,7 @@ async function handleLive(request,env,url,path){
  if(request.method==='POST'&&path==='live/poll/create'){
   if(!isHost)return json({ok:false,error:'Nur der Host startet eine Umfrage.'},403);
   {const rl=await liveRate(env,me,'poll_create',10);if(rl)return rl} // Snapshot 62 (KI8, 1674)
-  const q=typeof body.question==='string'?stripInvisible(body.question).trim():'',opts=(Array.isArray(body.options)?body.options:[]).map(x=>typeof x==='string'?stripInvisible(x).trim():'').filter(Boolean).slice(0,4);
+  const q=typeof body.question==='string'?stripInvisible(body.question).trim():'',opts=(Array.isArray(body.options)&&body.options.length>=2&&body.options.length<=4&&body.options.every(x=>typeof x==='string'&&stripInvisible(x).trim()))?body.options.map(x=>stripInvisible(x).trim()):[]; // Snapshot 69 (2380): Nicht-Text/>4 Optionen wurden still verworfen
   if([...q].length>120||opts.some(o=>[...o].length>40)||new Set(opts.map(o=>o.toLowerCase())).size!==opts.length)return json({ok:false,error:'Frage höchstens 120, Antworten höchstens 40 Zeichen und alle verschieden.'},400);
   if(!q||opts.length<2)return json({ok:false,error:'Frage und mindestens 2 Antworten nötig.'},400);
   const modErr=await moderateLiveFields(env,me,[q,...opts],'live-gift','Die Umfrage wurde nicht gestartet.');if(modErr)return modErr;
@@ -3779,10 +3829,12 @@ async function handleLive(request,env,url,path){
  }
  if(request.method==='POST'&&path==='live/poll/vote'){
   {const rl=await liveRate(env,me,'poll_vote',60);if(rl)return rl}
-  const poll=await env.DB.prepare("SELECT * FROM live_polls WHERE id=? AND room_id=? AND status='open'").bind(Number(body.poll_id),roomId).first();
+  if(!Number.isSafeInteger(body.poll_id)||body.poll_id<1)
+   return json({ok:false,error:'Umfrage ist geschlossen.'},404);
+  const poll=await env.DB.prepare("SELECT * FROM live_polls WHERE id=? AND room_id=? AND status='open'").bind(body.poll_id,roomId).first();
   if(!poll)return json({ok:false,error:'Umfrage ist geschlossen.'},404);
-  let pollOpts=[];try{pollOpts=JSON.parse(poll.options)}catch(e){}
-  const choice=Number(body.choice);
+  let pollOpts=[];try{const parsed=JSON.parse(poll.options);pollOpts=Array.isArray(parsed)?parsed:[]}catch(e){}
+  const choice=body.choice;
   if(!Number.isSafeInteger(choice)||choice<0||choice>=Math.max(1,pollOpts.length))
    return json({ok:false,error:'Bitte eine gültige Antwort wählen.'},400);
   await env.DB.prepare('INSERT INTO live_poll_votes (poll_id,user_id,choice) VALUES (?,?,?) ON CONFLICT(poll_id,user_id) DO UPDATE SET choice=excluded.choice').bind(poll.id,me.id,choice).run();
@@ -4418,7 +4470,7 @@ async function handleApiRequest(context){
     try{await env.DB.prepare('UPDATE users SET visibility=? WHERE id=?').bind(v,me).run()}catch(e){}
     if(v==='public'){// Snapshot 67 (KI8, 2174): Auto-Accept nicht fuer Blockierte
     // (Chatraum-Block loescht Anfragen nicht) / Unberechtigte.
-    const reqs=await env.DB.prepare(`SELECT fr.requester_id FROM follow_requests fr JOIN users u ON u.id=fr.requester_id WHERE fr.target_id=? AND fr.status='pending' AND ${eligibleTarget('u')} AND ${NO_BLOCK_WITH_ME.replaceAll('u.id','fr.requester_id')}`).bind(me,me,me).all();for(const r of reqs.results||[])await env.DB.prepare('INSERT OR IGNORE INTO follows (follower_id,following_id) VALUES (?,?)').bind(r.requester_id,me).run();await env.DB.prepare('DELETE FROM follow_requests WHERE target_id=?').bind(me).run()}
+    const reqs=await env.DB.prepare(`SELECT fr.requester_id FROM follow_requests fr JOIN users u ON u.id=fr.requester_id WHERE fr.target_id=? AND fr.status='pending' AND ${eligibleTarget('u')} AND ${NO_BLOCK_WITH_ME.replaceAll('u.id','fr.requester_id')}`).bind(me,me,me).all();for(const r of reqs.results||[]){await env.DB.prepare('INSERT OR IGNORE INTO follows (follower_id,following_id) VALUES (?,?)').bind(r.requester_id,me).run();await env.DB.prepare("DELETE FROM follow_requests WHERE requester_id=? AND target_id=? AND status='pending'").bind(r.requester_id,me).run()}} // Snapshot 69 (2372): blanket-DELETE loeschte auch 'declined' -> 7-Tage-Ablehn-Schutz per public/private-Wechsel umgehbar
     return json({ok:true,account_visibility:v,visibility_requests_enabled:true});
   }
   if(path==='follow-requests'||path.startsWith('follow-requests/')){
@@ -4978,14 +5030,17 @@ async function handleApiRequest(context){
         lookingFor=body.looking_for===null?null:(cleanText(body.looking_for,60).replace(/\s+/g,' ')||null);
       }
       const lookingForGender=body.looking_for_gender===undefined?(creating?null:currentPrefs.looking_for_gender):body.looking_for_gender;
-      if((creating||visible)&&!['female','male','diverse','all'].includes(lookingForGender))
+      // Snapshot 69 (KI8, 2371): Validierung nur bei creating/visible -
+      // unsichtbares Profil mit age_min>age_max endete im DB-CHECK (500),
+      // falsches looking_for_gender/Entfernung wurde still ersetzt.
+      if((creating||visible||body.looking_for_gender!==undefined)&&!['female','male','diverse','all'].includes(lookingForGender))
         return json({ok:false,code:'looking_for_gender_invalid',error:'Bitte wählen, wen du suchst.'},400);
       const ageMin=body.age_min===undefined?(creating?null:currentPrefs.age_min):body.age_min;
       const ageMax=body.age_max===undefined?(creating?null:currentPrefs.age_max):body.age_max;
-      if((creating||visible)&&(!Number.isSafeInteger(ageMin)||!Number.isSafeInteger(ageMax)||ageMin<18||ageMin>120||ageMax<18||ageMax>120||ageMax<ageMin))
+      if((creating||visible||body.age_min!==undefined||body.age_max!==undefined)&&(!Number.isSafeInteger(ageMin)||!Number.isSafeInteger(ageMax)||ageMin<18||ageMin>120||ageMax<18||ageMax>120||ageMax<ageMin))
         return json({ok:false,code:'age_range_invalid',error:'Alter bitte von 18 bis 120 Jahren angeben (von ≤ bis). Es wurde nichts gespeichert.'},400);
       const maxDistance=body.max_distance_km===undefined?(creating?null:currentPrefs.max_distance_km):body.max_distance_km;
-      if((creating||visible)&&![0,5,10,25,50,100].includes(maxDistance))
+      if((creating||visible||body.max_distance_km!==undefined)&&![0,5,10,25,50,100].includes(maxDistance))
         return json({ok:false,code:'distance_invalid',error:'Entfernung bitte 5, 10, 25, 50, 100 km oder überall wählen.'},400);
       // Pflichtfelder beim Erstellen und solange sichtbar; Deaktivieren
       // (dating_visible:false) geht immer, auch bei Altbestand-Luecken.
@@ -5020,8 +5075,8 @@ async function handleApiRequest(context){
             age_min=excluded.age_min,age_max=excluded.age_max,
             max_distance_km=excluded.max_distance_km,goal=excluded.goal,updated_at=CURRENT_TIMESTAMP`)
         .bind(me.id,['female','male','diverse','all'].includes(lookingForGender)?lookingForGender:'all',
-          Number.isSafeInteger(ageMin)&&ageMin>=18&&ageMin<=120?ageMin:18,
-          Number.isSafeInteger(ageMax)&&ageMax>=18&&ageMax<=120?ageMax:120,
+          Number.isSafeInteger(ageMin)&&Number.isSafeInteger(ageMax)&&ageMin>=18&&ageMax<=120&&ageMax>=ageMin?ageMin:18,
+          Number.isSafeInteger(ageMin)&&Number.isSafeInteger(ageMax)&&ageMin>=18&&ageMax<=120&&ageMax>=ageMin?ageMax:120,
           [0,5,10,25,50,100].includes(maxDistance)?maxDistance:50,lookingFor),
         ...(visible?[]:[dissolveMatchesStmt(env,me.id)]),
       ]);
