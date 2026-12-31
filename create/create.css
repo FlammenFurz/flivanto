@@ -260,3 +260,11 @@ body::before{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
 .ytStage[data-empty="true"] .ytBigPlay{opacity:.88}
 .ytStage[data-empty="true"] .ytStageHint{font-weight:700}
 #ytActions .ghost[hidden]{display:none!important}
+
+/* Snapshot 55 (KI5, 941-950): YouTube-Karten/Bereich ohne
+   Umrandungen (nur Flaeche/Glow/Schatten) - eine Regel fuer alles
+   im YT-Bereich, damit keine Basis-Regel (.ghost o. ae.) wieder
+   eine Umrandung hineinbringt. Fokus-Ring (Tastatur) bleibt.
+   Rotes Play-Zeichen (Buehne + Karten) ausdruecklich fest. */
+.ytCard,.ytCard button,.ytCard input,.ytStage,.ytCardThumb,.ytSearchRow{border:0}
+.ytBigPlay,.ytCardPlay{background:#ff0033;border:0}

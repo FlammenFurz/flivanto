@@ -282,7 +282,17 @@ async function listDrafts(){show('draftsView');
    Link einfuegen + ♥ Merken, Suche ohne YOUTUBE_API_KEY ehrlich
    (Hinweis, Link/Merken geht, keine Fake-Treffer), kein Video-
    Upload, keine Beispielvideos, rotes Play-Zeichen auch auf der
-   leeren Buehne, Moderation bei Suche/Link/Merken fail-closed. */
+   leeren Buehne, Moderation bei Suche/Link/Merken fail-closed.
+   Snapshot 55 (KI5, Aufgaben 941-950) geprueft/ergaenzt: Startzeit
+   (t=) bleibt auch beim Merken, Link-Kopieren und Wiederherstellen
+   erhalten; Kanal-/Playlist-Links werden ueberall ehrlich als
+   solche abgelehnt; erneutes Play auf das schon laufende Lied
+   startet es nicht neu (kein Doppelton/Neustart); Shell-Meldung
+   Live/Stopp beendet auch einen lokalen Fallback-Embed. Suche:
+   ohne YOUTUBE_API_KEY ehrlicher Hinweis (Link + ♥ Merken geht),
+   mit Schluessel echte Server-Treffer; safeSearch=strict ist
+   Server-Sache (hier wird nichts ueberschrieben, kein Schluessel
+   im Frontend). */
 const YT_CATS=[['🎵 Musik','Musik Hits'],['🔥 Hardtekk','Hardtekk Mix'],['🎮 Gaming','Gaming'],['🔴 Live','Live-Streams'],['😄 Comedy','Comedy'],['🎙 Podcasts','Podcasts'],['📰 Nachrichten','Nachrichten heute'],['🎬 Doku','Dokumentation']];
 let ytCurrent=null,ytShowAll=false,ytSearchSeq=0,ytLoadSeq=0,ytLoadPending=false,ytPlayingId=null,ytMiniActive=false,ytMiniPaused=false,ytAckTimer=null;
 // Snapshot 53 (KI6): ytCurrentChecked nur nach Server-Pruefung true.
@@ -420,7 +430,20 @@ function ytParseLink(raw,depth){if(!raw||depth>2)return null;const t=String(raw)
   if(id)return{id,start:ytParseStart(u)}}
  return null}
 function ytIdFromLink(raw){const p=ytParseLink(raw);return p?p.id:null}
-function ytCanonical(id){return 'https://youtu.be/'+id}
+// Snapshot 55 (KI5): Startzeit im kanonischen Link behalten, sonst
+// ginge t= beim Merken/Kopieren/Wiederherstellen verloren und das
+// Lied startete wieder bei 0.
+function ytCanonical(id,start){const s=Math.min(Math.max(0,Math.floor(+start||0)),43200);
+ return 'https://youtu.be/'+id+(s?'?t='+s:'')}
+// Snapshot 55 (KI5): Kanal-/Playlist-Links ehrlich als solche
+// ablehnen (nicht nur "kein Video-Link") - im Link-Feld, beim
+// Einfuegen und im Suchfeld. Nur aufgerufen, wenn ytParseLink kein
+// Video gefunden hat (watch?v=...&list=... bleibt ein Video).
+function ytChannelOrPlaylist(raw){return /(?:youtube\.com|youtube-nocookie\.com)\/(?:channel\/|c\/|user\/|@|playlist(?:[/?#]|$)|watch\?[^\s]*\blist=|feed\/|results\?)/i.test(String(raw||''))}
+function ytRejectLink(raw){const msg=ytChannelOrPlaylist(raw)
+ ?'Das ist ein Kanal- oder Playlist-Link – bitte einen einzelnen Video-Link einfügen (youtu.be/… oder youtube.com/watch?v=…).'
+ :'Das ist kein YouTube-Video-Link. Beispiel: youtu.be/… oder youtube.com/watch?v=…';
+ ytNotice(msg,'info');toast(msg)}
 function ytSaved(){try{const l=JSON.parse(localStorage.getItem('flivantoYoutubeSaved')||'[]');
  if(!Array.isArray(l))return[];
  // Snapshot 47: doppelte IDs (z. B. alter/fehlerhafter Local-Stand)
@@ -430,7 +453,8 @@ function ytSaved(){try{const l=JSON.parse(localStorage.getItem('flivantoYoutubeS
  const seen=new Set(),out=[];
  for(const x of l){if(!x||!/^[A-Za-z0-9_-]{11}$/.test(x.id)||seen.has(x.id))continue;
   seen.add(x.id);out.push({...x,title:String(x.title||'').slice(0,200),
-   author:String(x.author||'').slice(0,120)});if(out.length>=200)break}
+   author:String(x.author||'').slice(0,120),
+   start:Math.min(Math.max(0,Math.floor(+x.start||0)),43200)});if(out.length>=200)break}
  return out}catch(e){return[]}}
 function ytStore(l){try{localStorage.setItem('flivantoYoutubeSaved',JSON.stringify(l.slice(0,200)))}catch(e){}}
 function ytIsSaved(id){return ytSaved().some(x=>x.id===id)}
@@ -504,6 +528,16 @@ function ytEmbedLocal(){const pl=$('#ytPlayer');pl.innerHTML='';
 function ytPlay(){if(!ytCurrent)return toast('Erst einen YouTube-Link einfügen.');
  if(!ytCurrentChecked){ytLoadChecked(ytCurrent.id,ytCurrent.title,ytCurrent.author,true,ytCurrent.start);return}
  const playId=ytCurrent.id;
+ // Snapshot 55 (KI5): Laeuft genau dieses Lied schon (Mini-Player,
+ // Start an die Shell unterwegs oder lokaler Embed), startet ein
+ // erneuter Tipp es NICHT neu und erzeugt keinen zweiten Ton - es
+ // laeuft einfach weiter. Pausiert im Mini-Player darf der Tipp
+ // dagegen weiter abspielen (yt-play an die Shell wie bisher).
+ if(ytPlayingId===playId&&!ytMiniPaused
+  &&(ytMiniActive||ytAckTimer||(parent===window&&$('#ytPlayer iframe'))))
+  return toast(ytMiniActive||ytAckTimer
+   ?'Läuft schon im Mini-Player – Reiterwechsel geht, Live stoppt.'
+   :'Läuft schon hier in Flivanto.');
  ytPlayingId=playId;ytMiniPaused=false;ytMiniActive=false;ytPersist();
  if(parent===window){ytMiniActive=false;ytEmbedLocal();ytSyncPlayUi();return}
  // In der App spielt der Mini-Player der Shell (bleibt beim
@@ -538,7 +572,7 @@ function stopYoutube(reason){
  else{const bp=$('#ytBigPlay');if(bp)bp.hidden=false;
   const h=$('#ytStageHint');if(h)h.hidden=false}
  ytSyncPlayUi()}
-async function ytShare(id,title){const url=ytCanonical(id);
+async function ytShare(id,title,start){const url=ytCanonical(id,start);
  // Snapshot 44: kein Teilen-Menue (oeffnet externe Apps) - nur
  // Link kopieren, YouTube bleibt komplett in Flivanto.
  try{await navigator.clipboard.writeText(url);toast('YouTube-Link kopiert: '+url)}
@@ -579,10 +613,10 @@ async function ytToggleSaveInner(it){
  let r,j;try{r=await ytFetch('/api/youtube/saved',{method:'POST',credentials:'same-origin',
    headers:{'content-type':'application/json','x-flivanto-csrf':'1'},
    body:JSON.stringify({video_id:it.id})});j=await r.json().catch(()=>({}))}
- catch(e){const l=ytSaved();l.unshift({id:it.id,title:it.title||'',author:it.author||'',at:new Date().toISOString(),localOnly:true});
+ catch(e){const l=ytSaved();l.unshift({id:it.id,title:it.title||'',author:it.author||'',start:it.start||0,at:new Date().toISOString(),localOnly:true});
   ytStore(l);ytRenderSaved();ytSyncSaveBtn();toast('Video auf diesem Gerät gemerkt (Konto gerade nicht erreichbar).');return}
  if(r.ok){const l=ytSaved().filter(x=>x.id!==it.id);
-  l.unshift({id:it.id,title:j.title||it.title||'',author:j.author||it.author||'',at:new Date().toISOString()});
+  l.unshift({id:it.id,title:j.title||it.title||'',author:j.author||it.author||'',start:it.start||0,at:new Date().toISOString()});
   ytStore(l);ytRenderSaved();ytSyncSaveBtn();toast('Video in deinem Konto gemerkt.')}
  else{if(r.status===403){ytStore(ytSaved().filter(x=>x.id!==it.id));ytRenderSaved();
    if(ytCurrent&&ytCurrent.id===it.id)ytClearStage(it.id)}
@@ -597,8 +631,8 @@ function ytCard(it,opts){opts=opts||{};
  const play=document.createElement('span');play.className='ytCardPlay';play.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4 L20 12 L7 20 Z" fill="#fff"/></svg>';
  play.setAttribute('aria-hidden','true');
  thumb.append(img,play);
- const open=()=>{$('#ytLinkInput').value=ytCanonical(it.id);
-  ytLoadChecked(it.id,it.title,it.author,!!opts.play);
+ const open=()=>{$('#ytLinkInput').value=ytCanonical(it.id,it.start);
+  ytLoadChecked(it.id,it.title,it.author,!!opts.play,it.start||0);
   ytScroll()};
  thumb.onclick=open;
  const titleBtn=document.createElement('button');titleBtn.className='ytCardTitle';
@@ -615,7 +649,7 @@ function ytCard(it,opts){opts=opts||{};
   save.classList.toggle('saved',s);save.setAttribute('aria-pressed',String(s))};
  sync();save.onclick=async()=>{await ytToggleSave(it);sync()};
  const sh=document.createElement('button');sh.textContent='Link kopieren';sh.title='YouTube-Link kopieren (bleibt in Flivanto)';
- sh.onclick=()=>ytShare(it.id,it.title);
+ sh.onclick=()=>ytShare(it.id,it.title,it.start);
  row.append(save,sh);card.append(thumb,titleBtn,small,row);return card}
 /* Zuletzt gesucht: nur erlaubte, erfolgreiche Suchen, nur Geraet. */
 function ytRecentList(){try{const l=JSON.parse(localStorage.getItem('flivantoYoutubeRecent')||'[]');
@@ -638,9 +672,9 @@ async function ytOpenSearch(q){const raw=String(q||'').trim().slice(0,4000);
  // geht im Link-Feld oben.
  const asLink=(/youtube|youtu\.be/i.test(raw))?ytParseLink(raw):null;
  if(!asLink&&/(^|[\s/])(www\.|m\.|music\.)?(youtube\.com|youtube-nocookie\.com|youtu\.be)\//i.test(raw)){
-  ytSearchSeq++;$('#ytSearchBtn').disabled=false;
-  return toast('Das ist kein YouTube-Video-Link (Kanal/Playlist geht nicht). Bitte einen Video-Link einfügen.')}
- if(asLink){ytSearchSeq++;$('#ytSearchBtn').disabled=false;$('#ytLinkInput').value=ytCanonical(asLink.id);$('#ytResults').innerHTML='';
+  ytSearchSeq++;$('#ytSearchBtn').disabled=false;ytRejectLink(raw);
+  $('#ytLinkInput').focus();return}
+ if(asLink){ytSearchSeq++;$('#ytSearchBtn').disabled=false;$('#ytLinkInput').value=ytCanonical(asLink.id,asLink.start);$('#ytResults').innerHTML='';
   ytLoadChecked(asLink.id,'','',true,asLink.start);
   ytScroll();return}
  // Snapshot 53 (KI6): ohne YOUTUBE_API_KEY ehrlich und ohne
@@ -699,7 +733,7 @@ function ytRenderSaved(){const list=ytSaved(),box=$('#ytSavedList');box.innerHTM
  (ytShowAll?list:list.slice(0,4)).forEach(it=>box.appendChild(ytCard(it,{saved:true})));
  ytSyncAllSaveBtns()}
 function ytWatchFromInput(){const p=ytParseLink($('#ytLinkInput').value);
- if(!p)return toast('Das ist kein YouTube-Video-Link. Beispiel: youtu.be/… oder youtube.com/watch?v=…');
+ if(!p)return ytRejectLink($('#ytLinkInput').value);
  ytLoadChecked(p.id,'','',false,p.start).then(ok=>{
   if(ok)toast('Video bereit – Tipp aufs rote Play-Zeichen zum Abspielen.')})}
 function ytInit(){const cats=$('#ytCats');
@@ -713,7 +747,7 @@ function ytInit(){const cats=$('#ytCats');
  $('#ytLinkInput').addEventListener('paste',()=>setTimeout(()=>{
   const v=$('#ytLinkInput').value;
   if(ytParseLink(v))ytWatchFromInput();
-  else if(v.trim())toast('Das Eingefügte ist kein YouTube-Video-Link. Beispiel: youtu.be/…')},50));
+  else if(v.trim())ytRejectLink(v)},50));
  $('#ytPasteBtn').onclick=async()=>{
   try{const t=await navigator.clipboard.readText();
    if(!t)return toast('Zwischenablage ist leer.');
@@ -724,7 +758,7 @@ function ytInit(){const cats=$('#ytCats');
  $('#ytBigPlay').onclick=ytPlay;
  $('#ytSaveBtn').onclick=()=>{if(!ytCurrent)return toast('Erst einen YouTube-Link ansehen.');
   ytToggleSave(ytCurrent)};
- $('#ytShareBtn').onclick=()=>ytCurrent&&ytShare(ytCurrent.id,ytCurrent.title);
+ $('#ytShareBtn').onclick=()=>ytCurrent&&ytShare(ytCurrent.id,ytCurrent.title,ytCurrent.start);
  $('#ytSearchBtn').onclick=()=>ytOpenSearch($('#ytSearchInput').value);
  $('#ytSearchInput').addEventListener('keydown',e=>{if(e.key==='Enter')ytOpenSearch(e.target.value)});
  $('#ytSearchInput').addEventListener('input',e=>{
@@ -737,7 +771,7 @@ function ytInit(){const cats=$('#ytCats');
    ytCurrent={id:last.id,title:String(last.title||'').slice(0,200),
     author:String(last.author||'').slice(0,120),
     start:Number.isFinite(last.start)?Math.min(Math.max(0,last.start),43200):0};
-   $('#ytLinkInput').value=ytCanonical(last.id);ytShowThumb();ytShowMeta()}}catch(e){}
+   $('#ytLinkInput').value=ytCanonical(last.id,ytCurrent.start);ytShowThumb();ytShowMeta()}}catch(e){}
  ytSyncPlayUi();
  // Shell hat mit dem Mini-Player uebernommen (Reiterwechsel, Seite
  // bleibt geladen): lokaler Player pausiert, kein doppelter Ton.
@@ -749,6 +783,11 @@ function ytInit(){const cats=$('#ytCats');
    ytMiniAck(id);
   else if(type==='flivanto:yt-stopped'||type==='flivanto:yt-mini-closed')
    ytMiniStopped(id);
+  // Snapshot 55 (KI5): Live anschauen (Shell) beendet YouTube auch
+  // hier - inklusive lokalem Fallback-Embed, den die Shell sonst
+  // nicht stoppen koennte (Ton liefe im Live weiter).
+  else if(type==='flivanto:yt-stop'||type==='flivanto:open-live'||type==='flivanto:live-open')
+   stopYoutube('live');
   else if(type==='flivanto:yt-state')ytMiniStateFromShell(e.data)});
  // Snapshot 51 (KI6): Laeuft der Mini-Player schon (Rueckkehr in
  // den YT-Reiter)? Shell antwortet mit yt-state/yt-stopped, dann
@@ -773,7 +812,11 @@ async function ytSyncSaved(retry){
  for(const id of pending){try{const r=await ytFetch('/api/youtube/saved?video_id='+id,
    {method:'DELETE',credentials:'same-origin',headers:{'x-flivanto-csrf':'1'}});
   if(r.ok)ytSetPendingDelete(id,false)}catch(e){}}
- const server=d.saved.map(x=>({id:x.video_id,title:x.title||'',author:x.author||'',at:x.created_at}))
+ // Snapshot 55 (KI5): lokal gemerkte Startzeit (t=) beim Abgleich
+ // nicht verlieren - der Server speichert nur die Video-ID.
+ const localStarts=new Map(ytSaved().map(x=>[x.id,x.start||0]));
+ const server=d.saved.map(x=>({id:x.video_id,title:x.title||'',author:x.author||'',
+   start:localStarts.get(x.video_id)||0,at:x.created_at}))
   .filter(x=>!pending.has(x.id));
  const serverIds=new Set(server.map(x=>x.id));
  const localOnly=[];
@@ -782,7 +825,7 @@ async function ytSyncSaved(retry){
     headers:{'content-type':'application/json','x-flivanto-csrf':'1'},
     body:JSON.stringify({video_id:x.id})});
    if(r.ok){const j=await r.json().catch(()=>({}));
-    server.unshift({id:x.id,title:j.title||x.title||'',author:j.author||x.author||'',at:x.at||new Date().toISOString()})}
+    server.unshift({id:x.id,title:j.title||x.title||'',author:j.author||x.author||'',start:x.start||0,at:x.at||new Date().toISOString()})}
    else if(r.status===409){localOnly.push(x);
     ytNotice('Merkliste im Konto ist voll (200). Offline gemerktes Video bleibt auf diesem Gerät – bitte erst eins entfernen.','info')}
    else if(r.status!==403)localOnly.push(x); // 403 = moderiert, faellt raus
