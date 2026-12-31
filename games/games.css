@@ -1547,3 +1547,48 @@ body.playing-room .table-scene.view-2d{padding:4px 0 8px}
 /* Domino-Enden-Beschriftung war ohne eigenes CSS (Snapshot 66). */
 .domino-end-label{display:block;font-size:12.5px;font-weight:700;
  line-height:1.25;text-align:center}
+
+/* Snapshot 67 (KI3, 2121-2130): alle 8 Spiele fehlerfrei
+   durchgespielt, Spielfeld genau angepasst, Bildschirm
+   scrollt beim Ziehen nicht. Reparaturen:
+   - Kniffel: 5 Wuerfel immer in EINER Reihe (vorher 4+1
+     Umbruch auf schmalen Handys, 5x60px+Gaps > 320px).
+   - Domino-Hand: viele Steine kleiner statt 3 Reihen.
+   - Im Spiel/Endstand keine ueberfluessigen Ueberschriften
+     (Zuschauer/Chat-Hinweis), Spieler-Wuerfel 4 in einer
+     Reihe, Chat kuerzer: Feld+Zug+Chat ohne Scrollen.
+   - Szenen: overscroll-behavior gegen Gummiband-Scroll,
+     wenn das Ziehen am Feldrand endet. */
+body.playing-room .kniffel-dice{flex-wrap:nowrap;gap:4px;
+ max-width:100%;box-sizing:border-box}
+body.playing-room .kniffel-die-btn{min-width:0;flex:1 1 0;
+ min-height:84px;padding:5px 2px}
+body.playing-room .kniffel-die-tag{font-size:10.5px}
+@media(max-width:360px){
+ body.playing-room .dice-scene.small{width:44px;height:44px}
+ body.playing-room .dice-scene.small .dice-face{font-size:31px}
+ body.playing-room .dice-scene.small .dice-front{transform:translateZ(22px)}
+ body.playing-room .dice-scene.small .dice-back{transform:rotateY(180deg) translateZ(22px)}
+ body.playing-room .dice-scene.small .dice-right{transform:rotateY(90deg) translateZ(22px)}
+ body.playing-room .dice-scene.small .dice-left{transform:rotateY(-90deg) translateZ(22px)}
+ body.playing-room .dice-scene.small .dice-top{transform:rotateX(90deg) translateZ(22px)}
+ body.playing-room .dice-scene.small .dice-bottom{transform:rotateX(-90deg) translateZ(22px)}
+}
+.domino-hand-many{gap:6px;min-height:0;padding-top:20px}
+.domino-hand-many .domino-handtile{width:clamp(38px,11vw,46px)}
+.domino-hand-huge{gap:5px;min-height:0;padding-top:18px}
+.domino-hand-huge .domino-handtile{width:clamp(32px,9.5vw,40px)}
+body.playing-room .domino-hand-many{min-height:96px}
+body.playing-room .domino-hand-huge{min-height:86px}
+body.playing-room #chatHint,body.playing-room .waiting>h4{display:none}
+body.playing-room .player-dice{grid-template-columns:repeat(auto-fit,minmax(76px,1fr))}
+body.playing-room .player-die-status{min-height:0;font-size:11.5px}
+body.playing-room .chatlog{max-height:12dvh}
+.board3d-scene,.domino-scene,.memory-scene,.table-scene{
+ overscroll-behavior:contain}
+.mau-hand,.domino-hand,.kniffel-dice,.memory-grid,.quiz-answers{
+ overscroll-behavior:contain}
+@media(max-height:700px){
+ body.playing-room .chatlog{max-height:9dvh}
+ body.playing-room .kniffel-die-btn{min-height:76px}
+}

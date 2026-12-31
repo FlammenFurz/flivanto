@@ -1,3 +1,10 @@
+// Snapshot 67 (KI3, Aufgaben 2121-2130): alle 8 Spiele erneut
+// komplett durchgespielt, Spielfeld genau angepasst (Mau-
+// Faecher-Bogen gedeckelt, Domino-Hand bei vielen Steinen
+// kleiner, Kniffel-Wuerfel immer eine Reihe, Zoom-Brett
+// schiebbar statt abgeschnitten, Endstand kompakt wie im
+// Spiel), Bildschirm scrollt beim Ziehen nicht (Brett-Ziehen
+// jetzt mit Pointer-Capture, kein verschluckter naechster Tipp).
 // Snapshot 62 (KI3, Aufgaben 1621-1630): Quiz komplett neu
 // echt als 8. Spiel im Spiele-Raum ohne Stream (Server-Typ
 // "quiz", Engine KI4): alle beantworten dieselbe Frage
@@ -3152,7 +3159,11 @@
     box.hidden = false;
     // Snapshot 63 (Hats): Spielfeld genau aufs Handy angepasst -
     // im laufenden Spiel alles andere weg, kein Scrollen noetig.
-    document.body.classList.toggle('playing-room', room.status === 'playing');
+    // Snapshot 67: Endstand genauso kompakt aufs Handy wie
+    // das laufende Spiel (vorher klappte alles wieder auf,
+    // Feld + Rangliste + Revanche brauchten Scrollen).
+    document.body.classList.toggle('playing-room',
+      room.status === 'playing' || room.status === 'finished');
     var g = games.find(function (x) { return x.type === room.gameType; });
     var status = { waiting: 'Warteraum', playing: 'Spiel läuft', finished: 'Raum beendet' }[room.status] || room.status;
     setText($('waitingTitle'), (g ? g.icon + ' ' + g.title : 'Entferntes Spiel') +
@@ -3290,28 +3301,41 @@
   // Slider/Presets (Neigung/Drehen/Zoom) - zu hoch aufs Handy
   // und kein klares 3D/2D. Ziehen aendert nur die Neigung
   // (3D), Bildschirm scrollt dabei nicht (touch-action:none).
-  var boardView = { tilt: 30, spin: 0, zoom: 1 };
-  var BOARD_DEFAULT = { tilt: 30, spin: 0, zoom: 1 };
+  var boardView = { tilt: 30, spin: 0, zoom: 1, panX: 0, panY: 0 };
+  var BOARD_DEFAULT = { tilt: 30, spin: 0, zoom: 1, panX: 0, panY: 0 };
   var boardViewMode = '3d';
   try {
     var savedBoardView = localStorage.getItem('flivanto-board-view');
     if (savedBoardView === '2d' || savedBoardView === '3d')
       boardViewMode = savedBoardView;
   } catch (e) {}
-  function boardTransform() {
-    return boardViewMode === '3d'
-      ? 'rotateX(' + boardView.tilt + 'deg) scale(' + boardView.zoom + ')'
-      : 'rotateX(0deg) scale(' + boardView.zoom + ')';
+  // Snapshot 67: Zoom > 100% machte das Brett breiter als das
+  // Handy, die Raender waren abgeschnitten und unerreichbar
+  // (Ziehen neigte nur). Jetzt schiebt Ziehen das gezoomte
+  // Brett (panX/panY, gedeckelt), Neigung weiter senkrecht.
+  function clampPan(v, zoom) {
+    var max = Math.max(0, (zoom - 1) * 280);
+    return Math.max(-max, Math.min(max, v || 0));
   }
-  var ludoViewMode = '3d', ludoZoom = 1, ludoTilt = 30;
+  function boardTransform() {
+    return 'translate(' + clampPan(boardView.panX, boardView.zoom) +
+      'px,' + clampPan(boardView.panY, boardView.zoom) + 'px) ' +
+      (boardViewMode === '3d'
+        ? 'rotateX(' + boardView.tilt + 'deg) scale(' + boardView.zoom + ')'
+        : 'rotateX(0deg) scale(' + boardView.zoom + ')');
+  }
+  var ludoViewMode = '3d', ludoZoom = 1, ludoTilt = 30,
+    ludoPanX = 0, ludoPanY = 0;
   try {
     var savedView = localStorage.getItem('flivanto-ludo-view');
     if (savedView === '2d' || savedView === '3d') ludoViewMode = savedView;
   } catch (e) {}
   function ludoTransform() {
-    return ludoViewMode === '3d'
-      ? 'rotateX(' + ludoTilt + 'deg) scale(' + ludoZoom + ')'
-      : 'rotateX(0deg) scale(' + ludoZoom + ')';
+    return 'translate(' + clampPan(ludoPanX, ludoZoom) + 'px,' +
+      clampPan(ludoPanY, ludoZoom) + 'px) ' +
+      (ludoViewMode === '3d'
+        ? 'rotateX(' + ludoTilt + 'deg) scale(' + ludoZoom + ')'
+        : 'rotateX(0deg) scale(' + ludoZoom + ')');
   }
   var selectedLudoToken = null, selectedKey = '', prevTokens = {},
     prevTokenRoom = '', prevDiceKey = '', prevDiceSeen = false, confettiKey = '';
@@ -3331,8 +3355,8 @@
       Math.round(boardView.zoom * 100) + '" data-board="zoom" data-focus-key="board-zoom" aria-label="Brett-Zoom"></label>' +
       '<button type="button" class="detailbtn" data-board-reset="1" data-focus-key="board-reset">Ansicht zurück</button>' +
       '<span data-board-viewhint="1">' + (boardViewMode === '3d'
-        ? 'Brett ziehen = Neigung, zwei Finger = zoomen'
-        : 'Flach von oben, zwei Finger = zoomen') + '</span></div>';
+        ? 'Brett ziehen = Neigung, bei Zoom schieben, zwei Finger = zoomen'
+        : 'Flach von oben, bei Zoom Brett schieben, zwei Finger = zoomen') + '</span></div>';
   }
   function ludoViewControls() {
     return '<div class="boardctl ludo-viewctl" aria-label="Ansicht Mensch ärgere dich nicht">' +
@@ -3347,8 +3371,8 @@
       Math.round(ludoZoom * 100) + '" data-ludo-zoom="1" data-focus-key="ludo-zoom" aria-label="Brett-Zoom"></label>' +
       '<button type="button" class="detailbtn" data-board-reset="1" data-focus-key="board-reset">Ansicht zurück</button>' +
       '<span data-ludo-viewhint="1">' + (ludoViewMode === '3d'
-        ? 'Brett ziehen = Neigung, zwei Finger = zoomen'
-        : 'Flach von oben, zwei Finger = zoomen') + '</span></div>';
+        ? 'Brett ziehen = Neigung, bei Zoom schieben, zwei Finger = zoomen'
+        : 'Flach von oben, bei Zoom Brett schieben, zwei Finger = zoomen') + '</span></div>';
   }
   function boardWrap(inner, label, kind) {
     if (kind === 'ludo') {
@@ -3389,8 +3413,8 @@
     if (z && document.activeElement !== z) z.value = Math.round(ludoZoom * 100);
     var hint = box.querySelector('[data-ludo-viewhint]');
     if (hint) setText(hint, ludoViewMode === '3d'
-      ? 'Brett ziehen = Neigung, zwei Finger = zoomen'
-      : 'Flach von oben, zwei Finger = zoomen');
+      ? 'Brett ziehen = Neigung, bei Zoom schieben, zwei Finger = zoomen'
+      : 'Flach von oben, bei Zoom Brett schieben, zwei Finger = zoomen');
   }
   function setLudoViewMode(mode, box) {
     if (mode !== '3d' && mode !== '2d') return;
@@ -3423,8 +3447,8 @@
     });
     var hint = box.querySelector('[data-board-viewhint]');
     if (hint) setText(hint, boardViewMode === '3d'
-      ? 'Brett ziehen = Neigung, zwei Finger = zoomen'
-      : 'Flach von oben, zwei Finger = zoomen');
+      ? 'Brett ziehen = Neigung, bei Zoom schieben, zwei Finger = zoomen'
+      : 'Flach von oben, bei Zoom Brett schieben, zwei Finger = zoomen');
     box.querySelectorAll('[data-board]').forEach(function (r) {
       if (document.activeElement !== r)
         r.value = r.dataset.board === 'zoom'
@@ -3614,9 +3638,11 @@
     if (reset) reset.onclick = function () {
       var scene0 = box.querySelector('.board3d-scene');
       if (scene0 && scene0.dataset.viewKind === 'ludo') {
-        ludoZoom = 1; ludoTilt = 30; applyLudoView(box); return;
+        ludoZoom = 1; ludoTilt = 30; ludoPanX = 0; ludoPanY = 0;
+        applyLudoView(box); return;
       }
-      boardView = { tilt: BOARD_DEFAULT.tilt, spin: BOARD_DEFAULT.spin, zoom: BOARD_DEFAULT.zoom };
+      boardView = { tilt: BOARD_DEFAULT.tilt, spin: BOARD_DEFAULT.spin,
+        zoom: BOARD_DEFAULT.zoom, panX: 0, panY: 0 };
       applyBoardView(box);
     };
     var scene = box.querySelector('.board3d-scene');
@@ -3629,8 +3655,13 @@
     if (wiredScenes) wiredScenes.add(scene);
     function isLudo() { return scene.dataset.viewKind === 'ludo'; }
     scene.addEventListener('pointerdown', function (e) {
-      e.preventDefault(); // kein Seiten-Scroll beim Brett-Ziehen
       if (st8.ignoreSelector && e.target.closest(st8.ignoreSelector)) return;
+      e.preventDefault(); // kein Seiten-Scroll beim Brett-Ziehen
+      // Snapshot 67: Pointer-Capture wie Figur/Karte/Wuerfel.
+      // Ohne Capture endete das Ziehen ausserhalb der Szene
+      // ohne pointerup/click: dragged blieb true und der
+      // naechste echte Tipp wurde verschluckt.
+      try { scene.setPointerCapture(e.pointerId); } catch (err) {}
       st8.pointers[e.pointerId] = { x: e.clientX, y: e.clientY };
       var ids = Object.keys(st8.pointers);
       if (ids.length === 2) {
@@ -3640,7 +3671,9 @@
         st8.drag = null; st8.dragged = true; return;
       }
       st8.drag = { x: e.clientX, y: e.clientY, spin: boardView.spin,
-        tilt: isLudo() ? ludoTilt : boardView.tilt };
+        tilt: isLudo() ? ludoTilt : boardView.tilt,
+        panX: isLudo() ? ludoPanX : boardView.panX,
+        panY: isLudo() ? ludoPanY : boardView.panY };
       st8.dragged = false;
     });
     scene.addEventListener('pointermove', function (e) {
@@ -3657,29 +3690,37 @@
       if (!st8.drag) return;
       if (!st8.dragged && Math.hypot(e.clientX - st8.drag.x, e.clientY - st8.drag.y) < 10) return;
       st8.dragged = true;
+      // Snapshot 67: waagerecht schiebt das gezoomte Brett
+      // (sonst abgeschnitten), senkrecht neigt in 3D bzw.
+      // schiebt in 2D. Bildschirm scrollt nie mit.
+      var dx67 = e.clientX - st8.drag.x, dy67 = e.clientY - st8.drag.y;
       if (isLudo()) {
-        // 3D von oben: nur Neigung aendern, kein Drehen zur Seite.
-        // 2D von oben: flach, Ziehen aendert nichts.
+        ludoPanX = clampPan(st8.drag.panX + dx67, ludoZoom);
         if (ludoViewMode === '3d')
-          ludoTilt = Math.max(16, Math.min(42, st8.drag.tilt + (e.clientY - st8.drag.y) / 3));
-      } else if (boardViewMode === '3d') {
-        // 3D von oben: nur Neigung, kein Drehen zur Seite.
-        // 2D von oben: flach, Ziehen aendert nichts.
-        boardView.tilt = Math.max(16, Math.min(42,
-          st8.drag.tilt + (e.clientY - st8.drag.y) / 3));
+          ludoTilt = Math.max(16, Math.min(42, st8.drag.tilt + dy67 / 3));
+        else ludoPanY = clampPan(st8.drag.panY + dy67, ludoZoom);
+      } else {
+        boardView.panX = clampPan(st8.drag.panX + dx67, boardView.zoom);
+        if (boardViewMode === '3d')
+          boardView.tilt = Math.max(16, Math.min(42,
+            st8.drag.tilt + dy67 / 3));
+        else boardView.panY = clampPan(st8.drag.panY + dy67, boardView.zoom);
       }
       applyBoardView(st8.box);
     });
-    ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (ev) {
+    ['pointerup', 'pointercancel'].forEach(function (ev) {
       scene.addEventListener(ev, function (e) {
         delete st8.pointers[e.pointerId];
         if (Object.keys(st8.pointers).length < 2) st8.pinch = null;
         st8.drag = null;
+        // Abbruch = kein Click danach: Sperre nicht stehen lassen.
+        if (ev === 'pointercancel') st8.dragged = false;
       });
     });
     scene.addEventListener('dblclick', function () {
-      if (isLudo()) { ludoZoom = 1; ludoTilt = 30; }
-      else boardView = { tilt: BOARD_DEFAULT.tilt, spin: BOARD_DEFAULT.spin, zoom: BOARD_DEFAULT.zoom };
+      if (isLudo()) { ludoZoom = 1; ludoTilt = 30; ludoPanX = 0; ludoPanY = 0; }
+      else boardView = { tilt: BOARD_DEFAULT.tilt, spin: BOARD_DEFAULT.spin,
+        zoom: BOARD_DEFAULT.zoom, panX: 0, panY: 0 };
       applyBoardView(st8.box);
     });
     scene.addEventListener('click', function (e) {
@@ -4972,6 +5013,11 @@
       else {
         var n = hand.length;
         var step = n > 1 ? Math.min(7, 44 / (n - 1)) : 0;
+        // Snapshot 67: Faecher-Bogen deckeln. Vorher wuchs er
+        // quadratisch (20 Karten = 144px Versatz nach unten,
+        // Karten liefen in Aktionen/Chat). Jetzt max. 26px.
+        var arcK = n > 1
+          ? Math.min(1.6, 26 / Math.pow((n - 1) / 2, 2)) : 0;
         // Snapshot 65: Faecher genau in die Handy-Breite rechnen
         // (vorher lief er bei 7-10 Karten seitlich raus): Karten-
         // breite so, dass Karte + (n-1) sichtbare Streifen
@@ -4993,7 +5039,7 @@
               (mauPrev.drawnUntil[c.id] > now ? ' just-drawn' : '') +
               '" data-mau-card="' + c.id + '" data-focus-key="mau-card-' + c.id +
               '" style="--rot:' + (off * step).toFixed(2) + 'deg;--arc:' +
-              (Math.abs(off) * Math.abs(off) * 1.6).toFixed(1) +
+              (Math.abs(off) * Math.abs(off) * arcK).toFixed(1) +
               'px;z-index:' + (i + 1) + '"' +
               (isLegal ? '' : ' disabled') +
               ' aria-label="' + esc(mauCardLabel(c)) +
@@ -5475,7 +5521,12 @@
       else if (!hand.length)
         html += '<p class="roomhint">Keine Steine mehr auf der Hand.</p>';
       else
-        html += '<div class="domino-hand" aria-label="Deine Hand, ' +
+        // Snapshot 67: viele Steine = kleinere Steine statt
+        // 3 Reihen (Hand wuchs sonst ueber den Bildschirm).
+        html += '<div class="domino-hand' +
+          (hand.length > 12 ? ' domino-hand-huge'
+            : hand.length > 8 ? ' domino-hand-many' : '') +
+          '" aria-label="Deine Hand, ' +
           hand.length + ' Steine">' +
           hand.map(function (t) {
             var key = dominoTileKey(t);
