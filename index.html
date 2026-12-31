@@ -451,7 +451,7 @@ nav .ico img{width:24px;height:24px;border:0;border-radius:50%;
 <div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" aria-hidden="true"><div class="card"><h2 id="sheetTitle"></h2><div id="sheetBody"></div>
 <div class="actions"><button type="button" class="primary" id="sheetClose">Schließen</button></div></div></div>
 <script>
-const VERSION='2026.12.31-73';
+const VERSION='2026.12.31-74';
 const $=s=>document.querySelector(s);
 async function api(path,body){
  // Snapshot 47 (151): nie endlos haengen (Formular bliebe fuer immer
@@ -692,8 +692,13 @@ function navPopTo(index,after){
   return}
  /* Snapshot 72 (KI1): schrittweise per popstate statt Delta raten -
     Bereiche legen eigene Eintraege dazwischen, history.go(Shell-
-    Delta) landete falsch (Abmelden/Session-Ende kaputt). */
- navPendingAfterPop=after||null;navPendingTarget=index;
+    Delta) landete falsch (Abmelden/Session-Ende kaputt).
+    78 (3206): Auch ohne Callback ist die Traversierung aktiv -
+    sonst blieb navPendingAfterPop leer, der popstate-Handler
+    erkannte die Zwischen-Schritte nicht und z. B. Onboarding-
+    Ueberspringen/Schliessen ab Schritt 2 nahm nur einen Schritt
+    statt den ganzen Block in einem Zug. */
+ navPendingAfterPop=after||(()=>{});navPendingTarget=index;
  try{history.back()}catch(e){
   navPendingAfterPop=null;navPendingTarget=-1;if(after)after()}}
 /* Verlauf auf den Root zuruecksetzen (Anmelden/Session-Ende/
@@ -1041,7 +1046,7 @@ addEventListener('message',e=>{
  if(e.data==='flivanto:session-expired'){
   // Snapshot 47 (159): Home meldet abgelaufene Anmeldung (401) – ehrlich
   // zur Anmeldung statt App mit toten Bereichen stehen zu lassen.
-  if($('#app').style.display!=='flex')return;
+  if($('#app').style.display!=='flex'){ytMiniStop('session');return}
   currentUser=null;pendingNews=false;pendingSubview=null;frameErrorPending=false;setAdminMenu(null);setDatingMenu(false);setShellUser(null,null);ytMiniStop('session');setImmersive(false);closeDrawer();onboardingOpen=false;closeSheet();
   /* 69 (2301): Session kann schon waehrend des Willkommens enden
      (Home laedt dahinter und meldet 401) – Start-Overlay sofort
@@ -1659,11 +1664,12 @@ addEventListener('message',e=>{
  let d=e.data;if(typeof d==='string'){try{d=JSON.parse(d)}catch(err){return}}
  if(!d||typeof d!=='object')return;
  if(d.event==='onReady'){ytMiniState.ready=true;
-  ytMiniCommand('addEventListener',['onStateChange']);
+  ytMiniCommand('addEventListener',['onStateChange']);ytMiniCommand('addEventListener',['onError']);
   // Snapshot 52 (KI9): Pause-Tipp, bevor das Embed bereit war, ging
   // als Befehl ins Leere und das Video lief trotz Pause-Zeichen.
   if(!ytMiniState.playing&&!ytMiniState.ended)ytMiniCommand('pauseVideo');
   return}
+ if(d.event==='onError'){ytMiniState.playing=false;ytMiniState.ended=true;ytMiniSyncBtn();ytMiniBroadcast();return}
  if(d.event!=='onStateChange')return;
  if(d.info===1){ytMiniState.playing=true;ytMiniState.ended=false}
  else if(d.info===2){ytMiniState.playing=false}
@@ -1912,10 +1918,15 @@ function navApply(prev,dir){
     scheduleSubviewReopen(entry);
    /* iframe steht noch auf about:blank (Start/Reset/Session):
       Bereich ehrlich laden. Sonst stellt der Browser die URL
-      des Eintrags wieder her, Load synchronisiert den Reiter. */
+      des Eintrags wieder her, Load synchronisiert den Reiter.
+      78 (3204): Geladen-Marke ist data-loaded, nicht das src-
+      Attribut - navLoad laedt per location.replace und setzt
+      src nie, die alte Pruefung lud den Bereich bei jedem
+      Zurueck/Vor auf einen Reiter komplett neu (Zustand weg,
+      Ladefehler-Timer neu) statt ihn wiederherzustellen. */
    const f=$('#frame');let href='';
    try{href=f.contentWindow.location.href}catch(e){}
-   if(!f.getAttribute('src')||href==='about:blank'||!href)
+   if(!f.getAttribute('data-loaded')||href==='about:blank'||!href)
     navLoad(navCurrentSrc);
    else if(framePending&&framePendingSrc
     &&framePendingSrc.split('/')[0]
@@ -2099,6 +2110,10 @@ async function checkUpdate(restore){
 // Snapshot 41: News-Feed mit echten Updates, neueste zuerst.
 // Snapshot 45: Aufgaben 51-100, fuenf KIs.
 const NEWS=[
+ {date:'31.12.2026',version:'2026.12.31-74',title:'Aufgaben 3201–3300, alle 8 Spiele fehlerfrei, kein neues Spiel',
+  removed:['Kein neues Spiel – weiter genau 8 Spiele, erst laufen alle fehlerfrei','Alte Shop-Geschenke behaupten nicht mehr, versendbar zu sein','Geheimnisse aus kaputtem altem Spielstand und falsche Mengen bei Shop/Live-Geschenken entfernt'],
+  added:['Handy-Zurück geht genau eins zurück, erst am Anfang beendet es die App'],
+  fixed:['Alle 8 Spiele komplett durchgespielt: Mensch, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory, Quiz – Bot Tim/Lisa normal, Spieler kann Bot-Platz übernehmen, Spielfeld genau angepasst, Bildschirm bleibt beim Ziehen fest, Würfeln erst nach Zugende','Live: eingeladener Gast, der geht, blockiert keinen Spielplatz mehr, Spiel-Knöpfe bleiben nicht tot, 71 Geschenke nur im Live, YouTube stoppt bei Live','YouTube bleibt in Flivanto, Mini-Player läuft beim Reiterwechsel weiter ohne Doppelton, Fehler ehrlich statt falschem Läuft, Suche ohne Schlüssel ehrlich, Link und Merken gehen','Chat/Dating: Block und Raum-Bann gelten echt, Absender echt geprüft, Koordinaten nie gezeigt, Bilder ohne Standort-Daten','Profil/Wallet: Stadt nur mit echtem Opt-in, Erfolg nur mit echtem Server-Echo, Guthaben wird nie gesenkt, Geschenke nur im Live, Admin nur MrFlammenfurz','Backend/Moderation: Schema schenkt fremden Konten kein Admin mehr, Minderjährigen-Schutz und Hass-Erkennung strenger, Doku, Nachrichten, Gesundheit und Hardtekk frei, CSAM sofort permanent, Haupt-Admin nie gesperrt','Nur Ich bin kein Roboter, keine Beispiel-Videos, kein Upload']},
  {date:'31.12.2026',version:'2026.12.31-73',title:'Aufgaben 3101–3200, YouTube-Profil-Link öffnet in YT, alle 8 Spiele fehlerfrei, kein neues Spiel',
   removed:['Kein neues Spiel – weiter genau 8 Spiele, erst laufen alle fehlerfrei','YouTube-Links im Profil öffnen nicht mehr extern in der YouTube-App oder einem neuen Tab','Award-Farming und gefälschte Punkte aus altem Spielstand entfernt, Geheimnisse stehen nicht mehr in Spiel-Nachrichten','Stille Teil-Buchungen entfernt: falsche Mengen bei Shop und Live-Geschenken werden ehrlich abgelehnt'],
   added:['YouTube-Profil-Link öffnet in Flivanto YT: Video spielt hier ab, Kanal- und Playlist-Links zeigen eine ehrliche Meldung im YT-Bereich, Zurück geht eins zurück ins Profil'],

@@ -453,10 +453,17 @@ UPDATE users SET role='superadmin', is_admin=1, is_main_admin=1
  WHERE lower(username)='mrflammenfurz'
    AND (COALESCE(is_admin,0)=1 OR COALESCE(is_main_admin,0)=1 OR role IN ('admin','superadmin'));
 UPDATE users SET role='superadmin', is_admin=1 WHERE COALESCE(is_main_admin,0)=1 AND lower(username)='mrflammenfurz'; -- Snapshot 72: Admin nur MrFlammenfurz
-UPDATE users SET role='admin'
- WHERE COALESCE(is_admin,0)=1 AND COALESCE(role,'user') IN ('user','moderator')
-   AND COALESCE(is_main_admin,0)=0;
-UPDATE users SET is_admin=CASE WHEN role IN ('admin','superadmin') OR COALESCE(is_main_admin,0)=1 THEN 1 ELSE 0 END;
+-- Snapshot 78 (KI8, 3280): Admin nur MrFlammenfurz - fremde
+-- is_admin/is_main_admin/Admin-Raenge hier wie in legacy.js
+-- (Snapshot 75) auf moderator deckeln statt role='admin' zu
+-- schenken; is_admin bleibt nur beim Haupt-Admin gesetzt.
+UPDATE users SET role='moderator', is_admin=0, is_main_admin=0
+ WHERE lower(username)<>'mrflammenfurz'
+   AND (COALESCE(is_main_admin,0)=1 OR COALESCE(is_admin,0)=1
+        OR role IN ('admin','superadmin'));
+UPDATE users SET is_admin=CASE WHEN lower(username)='mrflammenfurz'
+  AND (role IN ('admin','superadmin') OR COALESCE(is_main_admin,0)=1)
+  THEN 1 ELSE 0 END;
 INSERT OR IGNORE INTO wallets(user_id, coins, diamonds)
  SELECT id, 6711409396, 55500000000 FROM users WHERE COALESCE(is_main_admin,0)=1 AND lower(username)='mrflammenfurz';
 UPDATE wallets SET coins=MAX(coins,6711409396), diamonds=MAX(diamonds,55500000000)
