@@ -1,3 +1,22 @@
+// Snapshot 91 (KI3, Aufgaben 4521-4530): alle 8 Spiele
+// erneut durchgespielt, kein neues Spiel. Repariert:
+// Chat-Schliessen/Home/Live pausierte nur die Voice-
+// Vorschau - eine laufende Chat-Sprachnachricht spielte
+// versteckt weiter (Geist-Audio wie Vorlesen in 85), und
+// eine laufende Aufnahme/Mikrofon-Start lief nach Home/
+// Live bzw. App-Wechsel (visibility hidden) versteckt
+// weiter. Jetzt pausiert alles Audio, Aufnahme wird
+// verworfen (nichts gesendet). Nur ein Audio gleichzeitig:
+// neue Sprachnachricht/Vorschau pausiert die anderen und
+// stoppt Vorlesen; Aufnahme-Start pausiert Wiedergabe
+// (kein Echo in der Aufnahme) + Vorlesen; Vorlesen-Start
+// pausiert Audio. Ladefehler einer Sprachnachricht wird
+// ehrlich gemeldet statt totem Player. Bot Tim/Lisa
+// normal, Bot-Platz uebernehmbar, Brett passgenau, Drag
+// ohne Scroll, 3D/2D von oben, Wuerfel Spielerfarbe, alle
+// Wuerfe sichtbar, Mensch Mitte Logo+Farbseiten, Safe-
+// Punkte, Packen/Werfen+Riss, Wuerfeln erst nach Zugende,
+// Chat Text ODER Voice.
 // Snapshot 90 (KI3, Aufgaben 4421-4430): alle 8 Spiele
 // erneut durchgespielt, kein neues Spiel. Repariert:
 // spaetes stop/error/dataavailable einer verworfenen
@@ -2868,17 +2887,60 @@
   }
   window.FLIVANTO_GAMES_ROOM = { norm: norm, matchesQuery: matchesQuery, filterGames: filterGames };
 
+  // Snapshot 91: Alle Voice-Audios (Chat-Verlauf + Vorschau)
+  // pausieren, optional eines ausnehmen. Vorher pausierte
+  // Chat-Schliessen/Home nur die Vorschau - eine laufende
+  // Chat-Sprachnachricht spielte versteckt weiter, und
+  // mehrere Sprachnachrichten konnten gleichzeitig laufen.
+  function pauseVoiceAudios91(except) {
+    var log91 = $('chatLog');
+    if (log91 && log91.querySelectorAll)
+      log91.querySelectorAll('audio').forEach(function (a91) {
+        if (a91 !== except && a91.pause) {
+          try { a91.pause(); } catch (e91) {}
+        }
+      });
+    var prev91 = $('voicePreviewAudio89');
+    if (prev91 && prev91 !== except && prev91.pause) {
+      try { prev91.pause(); } catch (e91) {}
+    }
+  }
+  // Snapshot 91: Vorlesen stoppen + Knopf zuruecksetzen
+  // (85 machte das nur in go()).
+  function stopSpeak91() {
+    if (typeof stopSpeak === 'function') stopSpeak();
+    var btn91 = document.getElementById &&
+      document.getElementById('detailSpeak');
+    if (btn91 && /stoppen/.test(btn91.textContent || ''))
+      btn91.textContent = '🔊 Regeln vorlesen';
+  }
+  // Snapshot 91: Aufnahme/Mikrofon-Start ehrlich verwerfen,
+  // wenn die Spiele-Ansicht verlassen/versteckt wird - das
+  // Mikrofon darf nie versteckt weiterlaufen. Vorschau
+  // bleibt stehen (nur pausiert), gesendet wird nichts.
+  function abortVoiceRecording91(reason91) {
+    if (typeof voice89 === 'undefined' || !voice89) return;
+    var was91 = !!(voice89.recorder || voice89.starting);
+    if (voice89.starting) { voice89.gen++; voice89.starting = false; }
+    if (voice89.recorder &&
+        typeof stopVoiceRecording89 === 'function')
+      stopVoiceRecording89(true);
+    if (was91 && typeof setVoiceStatus89 === 'function')
+      setVoiceStatus89('Aufnahme verworfen – ' + reason91 +
+        '. Nichts wurde gesendet.', 'info');
+  }
+
   function go(msg, path) {
     // Snapshot 85: Vorlesen stoppen, bevor es nach Home/Live
     // geht - in der Shell bleibt dieses Iframe leben, die
     // Stimme las sonst dort weiter (Geist-Stimme) und der
     // Knopf zeigte weiter "stoppen". stopSpeak ist unten
     // deklariert (Hoisting), speaking dann schon gesetzt.
-    if (typeof stopSpeak === 'function') stopSpeak();
-    var speakBtn85 = document.getElementById &&
-      document.getElementById('detailSpeak');
-    if (speakBtn85 && /stoppen/.test(speakBtn85.textContent || ''))
-      speakBtn85.textContent = '🔊 Regeln vorlesen';
+    // Snapshot 91: gleiches fuer Chat-/Vorschau-Audio und
+    // eine laufende Aufnahme (Geist-Audio/-Mikrofon).
+    stopSpeak91();
+    pauseVoiceAudios91();
+    abortVoiceRecording91('du bist zu Home/Live gewechselt');
     if (parent !== window) parent.postMessage(msg, location.origin);
     else location.href = path;
   }
@@ -3077,6 +3139,10 @@
         if (voice89.recorder) stopVoiceRecording89(true);
         pauseVoicePreview89();
       }
+      // Snapshot 91: auch laufende Chat-Sprachnachrichten
+      // pausieren, nicht nur die Vorschau - sonst spielte
+      // eine versteckt weiter, ohne Stopp-Knopf in Sicht.
+      pauseVoiceAudios91();
       var ae = document.activeElement;
       if (ae && (ae.id === 'chatInput' || ae.id === 'chatSend') &&
           ae.blur) ae.blur();
@@ -3515,6 +3581,7 @@
       var btn = $('detailSpeak');
       if (speaking) { stopSpeak(); btn.textContent = '🔊 Regeln vorlesen'; return; }
       if (!canSpeak()) return;
+      pauseVoiceAudios91(); // Snapshot 91: nicht ueber Voice reden
       var u = new SpeechSynthesisUtterance(
         g.title + '. So geht’s: ' + (RULES[g.type] || '') +
         (NOTES[g.type] ? ' ' + NOTES[g.type] : '') +
@@ -4215,6 +4282,9 @@
     // Snapshot 89: Aufnahme/Vorschau des alten Raums weg
     // (Mikrofon aus, Blob-URL widerrufen, Modus zurueck Text).
     if (typeof voice89 !== 'undefined' && voice89) cleanupVoice89();
+    // Snapshot 91: laufende Chat-Sprachnachricht des alten
+    // Raums pausieren (Poll desselben Raums ruft das nicht).
+    pauseVoiceAudios91();
   }
   function setRoom(d, keepChat) {
     pollSeq68++; // frischer Stand: laufender Poll ist veraltet
@@ -8755,6 +8825,9 @@
       return;
     }
     discardVoicePreview89();
+    // Snapshot 91: Wiedergabe/Vorlesen stoppen, sonst landet
+    // die laufende Sprachnachricht als Echo in der Aufnahme.
+    pauseVoiceAudios91(); stopSpeak91();
     var roomId = currentRoom.id, gen = ++voice89.gen;
     voice89.starting = true; syncVoiceUi89();
     navigator.mediaDevices.getUserMedia({ audio: true, video: false })
@@ -9707,6 +9780,37 @@
   if ($('voiceSend89')) $('voiceSend89').onclick = function () {
     sendVoice89();
   };
+  // Snapshot 91: Nur ein Audio gleichzeitig (Chat-Voice und
+  // Vorschau sind native Player - ohne das liefen zwei
+  // Sprachnachrichten uebereinander), Vorlesen stoppt mit.
+  // 'play'/'error' steigen nicht auf: Capture-Phase am
+  // Verlauf. Ladefehler ehrlich melden statt totem Player.
+  function voicePlay91(e) {
+    var a91 = e && e.target;
+    if (!a91 || a91.tagName !== 'AUDIO') return;
+    pauseVoiceAudios91(a91); stopSpeak91();
+  }
+  function voiceError91(e) {
+    var a91 = e && e.target;
+    if (!a91 || a91.tagName !== 'AUDIO') return;
+    if (a91.id === 'voicePreviewAudio89') {
+      // Verwerfen entfernt src: Fehler ohne Vorschau ist kein
+      // echter Ladefehler und darf nichts melden.
+      if (voice89.preview)
+        setVoiceStatus89('⚠️ Vorschau konnte nicht abgespielt werden – Aufnahme verwerfen und neu aufnehmen. Gesendet wurde nichts.', 'error');
+      return;
+    }
+    roomMsg('⚠️ Sprachnachricht konnte nicht geladen werden – Verbindung prüfen und nochmal auf ▶ tippen.');
+  }
+  if ($('chatLog') && $('chatLog').addEventListener) {
+    $('chatLog').addEventListener('play', voicePlay91, true);
+    $('chatLog').addEventListener('error', voiceError91, true);
+  }
+  if ($('voicePreviewAudio89') &&
+      $('voicePreviewAudio89').addEventListener) {
+    $('voicePreviewAudio89').addEventListener('play', voicePlay91);
+    $('voicePreviewAudio89').addEventListener('error', voiceError91);
+  }
   if (!canRecord89())
     setText($('voiceHint89'), '🎙️ Dieses Gerät/der Browser kann hier keine Sprachnachricht aufnehmen. Sprachnachrichten anhören geht trotzdem, Text oben aussuchen.');
   syncVoiceUi89();
@@ -9731,6 +9835,12 @@
   window.addEventListener('hashchange', applyRoomHash);
   document.addEventListener('visibilitychange', function () {
     if (!document.hidden && currentRoom) pollRoom();
+    // Snapshot 91: App/Tab versteckt = kein verstecktes
+    // Weiterlaufen von Sprachnachricht oder Mikrofon.
+    if (document.hidden) {
+      pauseVoiceAudios91();
+      abortVoiceRecording91('die App war im Hintergrund');
+    }
   });
   // Selbsttest auf diesem Gerät: genau 8 Spiele (Mensch ärgere
   // dich nicht + Vier gewinnt + Tic-Tac-Toe + Kniffel + Mau-Mau + Domino + Memory + Quiz), Raum-Auswahl,
@@ -10238,6 +10348,7 @@
     poll: pollVoice89, send: sendVoice89,
     start: startVoiceRecording89, stop: stopVoiceRecording89,
     discardPreview: discardVoicePreview89,
+    pauseAll91: pauseVoiceAudios91, // Snapshot 91 Test-Haken
     state: function () {
       return { mode: voice89.mode, recording: !!voice89.recorder,
         starting: voice89.starting, sending: voice89.sending,
