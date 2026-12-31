@@ -233,7 +233,10 @@ addEventListener('hashchange',()=>{
  if(location.hash==='#news'){newsFromHash(true);return}
  newsHashDone=false});
 newsFromHash();
-/* Snapshot 80 (3447/3448, KI5): Offline wird sofort ehrlich
+/* Snapshot 81 (3546, KI5): Retry-Knopf versteckt sich nach
+   Erfolg/Sperre/Session nicht mit Fokus auf body (News-Knopf
+   uebernimmt); Deaktivieren beim Tippen genauso.
+   Snapshot 80 (3447/3448, KI5): Offline wird sofort ehrlich
    gezeigt (offline-Event, kein alter Stand bis zum naechsten
    Minuten-Takt); eine Konto-Sperre (suspended/permanent_ban)
    aus JEDEM Stand-Job stoppt den Mini-Player und zeigt den
@@ -347,6 +350,10 @@ document.getElementById('cProfil').onclick=()=>go('flivanto:open-profile','../pr
 // sofort, der Stand laedt daneben (max. 6s je Anfrage, parallel).
 const $=id=>document.getElementById(id);
 function meta(id,text){const el=$(id);if(el)el.textContent=text||''}
+// 81 (3546): Retry verstecken darf den Fokus nicht auf body werfen.
+function setRetryHidden(h){const b=$('retryStand');if(!b)return;
+ if(h&&document.activeElement===b){const n=$('newsHint');if(n)n.focus()}
+ b.hidden=h}
 // 53: Profilbild nur aus sicherer avatar_url (eigenes /api/media/…
 // oder https), nie fremde/relative Tricks; kaputtes Bild faellt auf
 // das Symbol bzw. den Anfangsbuchstaben zurueck.
@@ -454,10 +461,10 @@ async function loadStand(manual){
   meta('profilMeta','Profil-Stand offline nicht ladbar');
   if(announce)$('homeStatus').setAttribute('aria-live','polite');else $('homeStatus').removeAttribute('aria-live');
   $('homeStatus').textContent='Du bist gerade offline – der echte Stand lädt, sobald du wieder online bist. Alle Bereiche bleiben antippbar.';
-  $('retryStand').hidden=false;
+  setRetryHidden(false);
   standFirst=false;return}
  if(wasOffline)announce=true; // 52 (605): Wieder-online wird angesagt
- wasOffline=false;$('retryStand').hidden=true;
+ wasOffline=false;setRetryHidden(true);
  $('homeStatus').setAttribute('aria-busy','true'); // 51 (504)
  // 52 (606): aria-live erst unten beim Ergebnis – sonst schluckt das
  // Entfernen hier die Retry-/Rueckkehr-Ansage.
@@ -594,7 +601,7 @@ async function loadStand(manual){
   // wichtige Meldung wieder an, damit Screenreader sie ansagen.
   $('homeStatus').setAttribute('aria-live','polite');
   $('homeStatus').removeAttribute('aria-busy');
-  $('retryStand').hidden=true;setLeaving(true);setMyAvatar(null);setLiveHosts([]);
+  setRetryHidden(true);setLeaving(true);setMyAvatar(null);setLiveHosts([]);
   ytNow=null;setYtSavedMeta('');renderYtMeta(); // 67: kein „laeuft“ nach Session-Ende
   // 79 (3341, KI5): Session-Ende stoppt den Mini-Player wirklich
   // (ohne videoId, wie Live/Konto) statt nur die Anzeige zu
@@ -607,7 +614,7 @@ async function loadStand(manual){
   else location.href='../index.html';
   return}
  if(authBlocked){ // 52 (607): nicht "alle Bereiche nutzbar" behaupten
-  $('homeStatus').removeAttribute('aria-busy');$('retryStand').hidden=true;standQueued=false;standFirst=false;setLiveHosts([]);
+  $('homeStatus').removeAttribute('aria-busy');setRetryHidden(true);standQueued=false;standFirst=false;setLiveHosts([]);
   // 59 (1308): bei Sperre keine alten Staende stehen lassen (LIVE-
   // Badge, Zahlen, Avatare) – wie offline, nur die Meldung erklaert.
   const bb=$('liveBadge');bb.hidden=true;bb.textContent='';
@@ -633,11 +640,13 @@ async function loadStand(manual){
   ?'Echter Stand von '+time+' Uhr – aktualisiert sich jede Minute.'
   :ok?'Stand von '+time+' Uhr teilweise geladen – nicht alles ging gerade. Alle Bereiche bleiben nutzbar.'
       :'Stand konnte um '+time+' Uhr nicht geladen werden. Alle Bereiche bleiben nutzbar.';
- $('retryStand').hidden=!fail;
+ setRetryHidden(!fail);
  standFirst=false;
  if(standQueued){standQueued=false;await loadStand()} // 49 (335), 52 (606): Retry wartet die Queue ab
 }
-$('retryStand').onclick=()=>{const b=$('retryStand');if(b.disabled)return;b.disabled=true;
+$('retryStand').onclick=()=>{const b=$('retryStand');if(b.disabled)return;
+ if(document.activeElement===b){const n=$('newsHint');if(n)n.focus()} // 81 (3546): Deaktivieren wirft Fokus auf body
+ b.disabled=true;
  $('homeStatus').setAttribute('aria-live','polite');$('homeStatus').textContent='Echter Stand wird geladen …';
  loadStand(true).finally(()=>{b.disabled=false})};
 loadStand();
