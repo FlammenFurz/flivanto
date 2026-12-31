@@ -889,7 +889,12 @@
     els.reconnectBar.hidden = !on;
     if(on && text && els.reconnectText) els.reconnectText.textContent = text;
   }
-  function isHost(){ return !!state.me && state.room?.host_id === state.me.user_id; }
+  // Snapshot 66 (KI2, 2011-2020): IDs typfest vergleichen (Server
+  // liefert Zahlen, andere Quellen koennen Strings liefern) – sonst
+  // waere der Host clientseitig kein Host (keine Spiele, Geschenk-
+  // Sperre an sich selbst griffe nicht). >0 gegen null/null-Treffer.
+  function isHost(){ const h = Number(state.room?.host_id), me = Number(state.me?.user_id);
+    return h > 0 && h === me; }
   function isPublisher(){ return !!state.me?.publishing && ['host','guest'].includes(state.me.role); }
 
   async function startLive(){
@@ -4829,7 +4834,10 @@
       // statt in der Lobby zu landen.
       const m = h.match(/^live\/(.+)$/);
       if(m){
-        const id = decodeURIComponent(m[1]);
+        // Snapshot 66 (KI2): kaputter Link (#live/%E0%A4%A) darf die
+        // Initialisierung nicht abbrechen – decodeURIComponent wirft
+        // sonst und Katalog/Geschenke/Raumliste blieben leer.
+        let id; try{ id = decodeURIComponent(m[1]); }catch(e){ return; }
         if(state.room?.id !== id) joinRoom(id);
         return;
       }
