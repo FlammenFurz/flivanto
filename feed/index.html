@@ -1,7 +1,7 @@
 <!doctype html><html lang="de"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#07031a"><meta name="color-scheme" content="dark">
-<title>Flivanto Home</title>
+<title>Flivanto Home</title><link rel="icon" href="/icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon.svg"><link rel="manifest" href="/manifest.webmanifest">
 <meta name="description" content="Flivanto Home: Live, YouTube, Chaträume, Freunde, Spiele-Raum mit 8 Spielen (Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz) und Profil.">
 <script>document.documentElement.classList.add('js-anim')</script>
 <style>
@@ -67,7 +67,8 @@ h1 .grad{background:linear-gradient(90deg,#ff2e88,#7b2bff,#22c8ff,#ff2e88);-webk
 .badge.neutral{background:#ffffff26;color:#e6e1ff;font-weight:700}
 .js-anim .badge:not(.neutral):not([hidden]){animation:badgePulse 1.8s ease-in-out infinite}
 @keyframes badgePulse{0%,100%{transform:scale(1);box-shadow:0 0 0 0 #ff003366}50%{transform:scale(1.05);box-shadow:0 0 0 7px #ff003300}}
-#gamesMeta{-webkit-line-clamp:10} /* 62 (1605): 8 Spiele mit Spielerzahlen, nichts abschneiden */
+#gamesMeta{-webkit-line-clamp:10}
+#ytMeta{-webkit-line-clamp:10} /* 87 (4189): laufender Titel + Gemerkt-Zahl nicht abschneiden */ /* 62 (1605): 8 Spiele mit Spielerzahlen, nichts abschneiden */
 /* 59 (1306): ehrliche Stand-Zahlen nie abschneiden (lange Host-/Freunde-Zeilen auf schmalen Handys) */
 .meta{margin:-6px 0 14px;color:#9fd8ff;font-size:13.5px;line-height:1.35;min-height:18px;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
 /* Snapshot 47 (160): Platz fuer die Stand-Zeile ist immer reserviert,
@@ -168,7 +169,7 @@ body.anim-off .card .ico,body.anim-off .card .btn,body.anim-off .card .btn::afte
 <button type="button" class="card yt" id="cYt" aria-describedby="ytMeta" aria-label="YouTube in Flivanto öffnen: suchen, Link einfügen und Videos merken">
  <span class="ico" aria-hidden="true"><svg class="ytmark" viewBox="0 0 28 20" focusable="false"><rect width="28" height="20" rx="5" fill="#ff0033"/><path d="M11 5.5v9l8-4.5z" fill="#fff"/></svg></span>
  <span class="h">YouTube</span>
- <span class="p">Suchen, YouTube-Link in jeder Schreibweise einfügen und Videos merken – direkt in Flivanto, ohne App-Wechsel, kein Upload, keine Beispielvideos. Läuft beim Reiterwechsel weiter, Live stoppt es. Zurück geht dort erst aus der Unteransicht zum YT-Start, dann hierher.</span><span class="meta" id="ytMeta"></span>
+ <span class="p">Suchen, YouTube-Link in jeder Schreibweise (auch YouTube Kids/TV) einfügen und Videos merken – direkt in Flivanto, ohne App-Wechsel, kein Upload, keine Beispielvideos. Läuft beim Reiterwechsel weiter, Live stoppt es. Zurück geht dort erst aus der Unteransicht zum YT-Start, dann hierher.</span><span class="meta" id="ytMeta"></span>
  <span class="btn" id="ytBtn">▶ In Flivanto ansehen →</span></button>
 <button type="button" class="card chat" id="cChat" aria-describedby="chatMeta" aria-label="Chaträume öffnen">
  <span class="ico" aria-hidden="true">💬</span><span class="h">Chaträume</span>
