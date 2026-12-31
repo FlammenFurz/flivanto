@@ -1782,3 +1782,10 @@ body.chat-closed71 #chatCount{display:none!important}
    Ziehen scrollt nicht, kein Flackern, 3D/2D oben bleiben).
    Reparaturen in games.js: Busy-Sperren Revanche/Wunsch/
    Platzieren/Schnell-Chat/Formular. Genau 8 Spiele. */
+
+/* Snapshot 83 (KI3, 3721-3730): alle 8 Spiele erneut komplett
+   durchgespielt, keine CSS-Aenderung noetig (Feld genau Handy,
+   Ziehen scrollt nicht, kein Flackern, 3D/2D oben bleiben).
+   Reparaturen in games.js: Busy-Sperren Public-Beitritt/
+   Karten-/Detail-Raum-Knoepfe, Einladungs-Hash gemerkt.
+   Genau 8 Spiele. */

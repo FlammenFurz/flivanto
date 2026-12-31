@@ -1,3 +1,11 @@
+// Snapshot 83 (KI3, Aufgaben 3721-3730): alle 8 Spiele erneut
+// komplett durchgespielt + repariert. Mitspielen/Zuschauen in
+// der oeffentlichen Liste blieben waehrend Busy aktiv (Tipp
+// still verworfen). Karten-/Detail-Knopf "Raum ohne Live"
+// aenderte waehrend Busy das gesperrte Formular (Spiel/Plaetze
+// programmatisch umgestellt). Einladungs-Hash #raum=CODE
+// waehrend Busy ueberschrieb Code + Statusmeldung - jetzt
+// gemerkt und erst nach Busy gezeigt (nicht im Raum).
 // Snapshot 82 (KI3, Aufgaben 3621-3630): alle 8 Spiele erneut
 // komplett durchgespielt + repariert. Revanche-Knopf im Feld
 // (alle 8), Mau-Wunschfarben und Domino-Platzieren blieben
@@ -3316,7 +3324,11 @@
       (canSpeak() ? '🔊 Regeln vorlesen' : '🔊 Vorlesen geht auf diesem Gerät nicht') + '</button>' +
       '<button type="button" class="detailbtn copybtn" id="detailCopy">📋 Regeln kopieren / teilen</button>' +
       '<button type="button" class="detailbtn copybtn" id="detailLink">🔗 Link zu diesem Spiel teilen</button>' +
-      '<button type="button" class="detailbtn copybtn" id="detailRoom">🎮 Ohne Live: Raum für dieses Spiel</button>' +
+      // Snapshot 83: waehrend Busy gesperrt wie das Formular -
+      // setupRoomFor stellte sonst Spiel/Plaetze um, waehrend
+      // gerade ein Raum erstellt/beitreten wird.
+      '<button type="button" class="detailbtn copybtn" id="detailRoom"' +
+      (roomBusy ? ' disabled' : '') + '>🎮 Ohne Live: Raum für dieses Spiel</button>' +
       '<p class="copymsg" id="detailCopyMsg" role="status" aria-live="polite"></p>' +
       '<button type="button" class="livebtn" id="detailLive" aria-label="' + esc(g.title) +
       ' im Live spielen: ' + g.min + ' bis ' + g.max + ' Spieler">Im Live spielen →</button>');
@@ -3480,7 +3492,10 @@
         '<button type="button" class="playbtn" data-game="' + esc(g.type) + '"' +
         ' aria-label="' + esc(g.title) + ' im Live spielen: ' + g.min + ' bis ' + g.max + ' Spieler">' +
         'Im Live spielen →</button>' +
+        // Snapshot 83: auch neu gerenderte Karten waehrend Busy
+        // sperren (Suche/Filter), sonst Formular-Umstellung s. o.
         '<button type="button" class="detailbtn" data-room="' + esc(g.type) + '"' +
+        (roomBusy ? ' disabled' : '') +
         ' aria-label="Raum ohne Live für ' + esc(g.title) + ' erstellen oder beitreten">🎮 Raum ohne Live</button></span></article>';
     }).join(''));
     $('gameGrid').querySelectorAll('[data-game]').forEach(function (b) {
@@ -3692,6 +3707,12 @@
   // Spielzug, solange die Liste lud (bis 12 s Timeout) - z. B.
   // direkt nach Raum-Erstellung, wenn die Liste nachgeladen wird.
   var publicBusy77 = false;
+  // Snapshot 83: letzte oeffentliche Liste merken, damit
+  // setRoomBusy ihre Beitritts-Knoepfe sperren/freigeben kann
+  // (Morph, kein Flackern), ohne neu zu laden. Einladungs-Code
+  // aus dem Hash waehrend Busy merken statt Formular/Meldung
+  // zu ueberschreiben.
+  var publicRoomsCache83 = null, pendingInvite83 = '';
   function setRoomBusy(b) {
     roomBusy = b;
     // 624: Knoepfe echt deaktivieren (nicht nur aria-busy), sonst
@@ -3721,7 +3742,30 @@
       else if ((id === 'roomCreate' || id === 'roomJoin') && catalogOk)
         el.disabled = false;
     });
-    if (!b && currentRoom) renderRoom();
+    // Snapshot 83: Karten-/Detail-Raum-Knoepfe + Beitritts-
+    // Knoepfe der oeffentlichen Liste gleich mit sperren -
+    // sie blieben aktiv und ihr Tipp wurde still verworfen
+    // bzw. stellte das gesperrte Formular um.
+    if (document.querySelectorAll)
+      document.querySelectorAll('[data-room]').forEach(function (btn83) {
+        btn83.disabled = b;
+      });
+    var detailRoom83 = $('detailRoom');
+    if (detailRoom83) detailRoom83.disabled = b;
+    if (publicRoomsCache83) renderPublicRooms83();
+    if (!b) {
+      if (currentRoom) renderRoom();
+      // Gemerkte Einladung erst jetzt zeigen, und nur wenn man
+      // nicht schon in einem Raum gelandet ist (Erfolg bleibt).
+      if (pendingInvite83) {
+        var invite83 = pendingInvite83; pendingInvite83 = '';
+        if (!currentRoom) {
+          $('roomCode').value = invite83;
+          roomMsg('Einladung zu Raum ' + invite83 +
+            ': Zuschauer-Häkchen prüfen, dann „Per Code beitreten“ tippen.');
+        }
+      }
+    }
   }
   function meInRoom() {
     return currentRoom && (currentRoom.players || []).find(function (p) { return p.id === roomMeId; });
@@ -8218,6 +8262,44 @@
   }
   // 521: Oeffentliche Raeume – nur echte Server-Liste, kein Code
   // in der Liste, Beitritt als Spieler oder Zuschauer.
+  // Snapshot 83: Rendern aus dem Cache, damit setRoomBusy die
+  // Beitritts-Knoepfe sperren/freigeben kann (Morph statt
+  // Neuaufbau, kein Flackern) - waehrend Busy waren sie aktiv
+  // und joinRoomById verwarf den Tipp still.
+  function renderPublicRooms83() {
+    var rooms = publicRoomsCache83 || [];
+    setHtml($('publicRooms'), rooms.map(function (r) {
+      var g = games.find(function (x) { return x.type === canonicalGameType(r.game_type); });
+      var bots = r.ai_fillers || 0;
+      // In der Liste kennt der Server nur die Bot-Zahl, nicht
+      // welche (Tim/Lisa kann uebernommen sein) – ehrlich zaehlen.
+      var botTxt = bots ? ' · 🤖 ' + bots + (bots === 1 ? ' Bot' : ' Bots') + ' (KI)' : '';
+      var mine = currentRoom && currentRoom.id === r.id;
+      var full = (r.players || 0) + bots >= (r.max_players || 0);
+      // Laufendes Spiel: Einstieg nur ueber Bot-Platz (Server-Regel).
+      var canPlay = !mine && (r.status === 'playing' ? bots > 0 : (!full || bots > 0));
+      return '<li><span>' + esc(g ? g.icon + ' ' + g.title : r.game_type) +
+        (r.title ? ' · ' + esc(r.title) : '') + '<br><span class="person inline">' +
+        avatarHtml({ name: r.host_display_name || r.host_username,
+          username: r.host_username,
+          avatar_url: r.host_avatar_url || r.avatar_url }, true) +
+        '<span>👤 Host: ' + esc(r.host_display_name || r.host_username || '?') + '</span></span>' +
+        ' · ' + (r.status === 'playing' ? '🎮 Spiel läuft' : '⏳ Warteraum') +
+        ' · ' + (r.players || 0) + ' Spieler' + botTxt + ' / ' + (r.max_players || '?') +
+        ' Plätze · 👁 ' + (r.spectators || 0) + ' Zuschauer' +
+        (r.status === 'playing' && bots ? ' · Mitspielen übernimmt einen Bot-Platz'
+          : r.status === 'playing' ? ' · läuft ohne Bot, nur Zuschauen'
+          : full && bots ? ' · Mitspielen ersetzt einen Bot' : full ? ' · voll, nur Zuschauen' : '') +
+        '</span><span class="roombtns">' +
+        '<button type="button" class="playbtn" data-join-room="' + esc(r.id) + '" data-join-mode="player"' +
+        (canPlay && !roomBusy ? '' : ' disabled') + '>' + (mine ? 'Du bist drin' : 'Mitspielen') + '</button>' +
+        '<button type="button" class="detailbtn" data-join-room="' + esc(r.id) + '" data-join-mode="spectator"' +
+        (mine || roomBusy ? ' disabled' : '') + '>Zuschauen</button></span></li>';
+    }).join(''));
+    $('publicRooms').querySelectorAll('[data-join-room]').forEach(function (b) {
+      b.onclick = function () { return joinRoomById(b.dataset.joinRoom, b.dataset.joinMode); };
+    });
+  }
   async function loadPublicRooms() {
     // Snapshot 77: eigenes Busy (publicBusy77), kein roomBusy -
     // Liste laden sperrt weder Start noch Zug. Zweiter Refresh
@@ -8240,37 +8322,8 @@
         ? rooms.length + (rooms.length === 1 ? ' öffentlicher Raum' : ' öffentliche Räume') +
           ' (echte Räume vom Server: Mensch ärgere dich nicht / Vier gewinnt / Tic-Tac-Toe / Kniffel / Mau-Mau / Domino / Memory / Quiz' + (d.truncated ? ', Liste gekürzt' : '') + ').'
         : 'Gerade keine öffentlichen Räume offen (Mensch ärgere dich nicht / Vier gewinnt / Tic-Tac-Toe / Kniffel / Mau-Mau / Domino / Memory / Quiz). Erstelle einen mit Sichtbarkeit „Öffentlich“ oder tritt per Code bei.');
-      setHtml($('publicRooms'), rooms.map(function (r) {
-        var g = games.find(function (x) { return x.type === canonicalGameType(r.game_type); });
-        var bots = r.ai_fillers || 0;
-        // In der Liste kennt der Server nur die Bot-Zahl, nicht
-        // welche (Tim/Lisa kann uebernommen sein) – ehrlich zaehlen.
-        var botTxt = bots ? ' · 🤖 ' + bots + (bots === 1 ? ' Bot' : ' Bots') + ' (KI)' : '';
-        var mine = currentRoom && currentRoom.id === r.id;
-        var full = (r.players || 0) + bots >= (r.max_players || 0);
-        // Laufendes Spiel: Einstieg nur ueber Bot-Platz (Server-Regel).
-        var canPlay = !mine && (r.status === 'playing' ? bots > 0 : (!full || bots > 0));
-        return '<li><span>' + esc(g ? g.icon + ' ' + g.title : r.game_type) +
-          (r.title ? ' · ' + esc(r.title) : '') + '<br><span class="person inline">' +
-          avatarHtml({ name: r.host_display_name || r.host_username,
-            username: r.host_username,
-            avatar_url: r.host_avatar_url || r.avatar_url }, true) +
-          '<span>👤 Host: ' + esc(r.host_display_name || r.host_username || '?') + '</span></span>' +
-          ' · ' + (r.status === 'playing' ? '🎮 Spiel läuft' : '⏳ Warteraum') +
-          ' · ' + (r.players || 0) + ' Spieler' + botTxt + ' / ' + (r.max_players || '?') +
-          ' Plätze · 👁 ' + (r.spectators || 0) + ' Zuschauer' +
-          (r.status === 'playing' && bots ? ' · Mitspielen übernimmt einen Bot-Platz'
-            : r.status === 'playing' ? ' · läuft ohne Bot, nur Zuschauen'
-            : full && bots ? ' · Mitspielen ersetzt einen Bot' : full ? ' · voll, nur Zuschauen' : '') +
-          '</span><span class="roombtns">' +
-          '<button type="button" class="playbtn" data-join-room="' + esc(r.id) + '" data-join-mode="player"' +
-          (canPlay ? '' : ' disabled') + '>' + (mine ? 'Du bist drin' : 'Mitspielen') + '</button>' +
-          '<button type="button" class="detailbtn" data-join-room="' + esc(r.id) + '" data-join-mode="spectator"' +
-          (mine ? ' disabled' : '') + '>Zuschauen</button></span></li>';
-      }).join(''));
-      $('publicRooms').querySelectorAll('[data-join-room]').forEach(function (b) {
-        b.onclick = function () { return joinRoomById(b.dataset.joinRoom, b.dataset.joinMode); };
-      });
+      publicRoomsCache83 = rooms; // Snapshot 83: s. renderPublicRooms83
+      renderPublicRooms83();
     } catch (e) {
       setText($('publicRoomsHint'), roomErrorText(e, 'Öffentliche Räume laden'));
       if (!publicRoomsLoaded) setHtml($('publicRooms'), '');
@@ -8332,6 +8385,10 @@
     roomMaxByGame[g.type] = Number(sel.value);
   }
   function setupRoomFor(type) {
+    // Snapshot 83: Knopf ist waehrend Busy deaktiviert; Guard
+    // fuer jeden anderen Weg - Formular nicht umstellen,
+    // Statusmeldung ("wird erstellt …") bleibt stehen.
+    if (roomBusy) return;
     if (games.some(function (g) { return g.type === type; })) $('roomGame').value = type;
     fillRoomMax();
     var g = games.find(function (x) { return x.type === type; });
@@ -8658,6 +8715,11 @@
   function applyRoomHash() {
     var code = extractCode(location.hash || '');
     if (code && /^#raum=/.test(location.hash || '')) {
+      // Snapshot 83: waehrend Busy nicht Code/Meldung im
+      // gesperrten Formular ueberschreiben - merken, zeigt
+      // setRoomBusy(false), wenn man nicht im Raum gelandet ist.
+      if (roomBusy) { pendingInvite83 = code; return; }
+      pendingInvite83 = '';
       $('roomCode').value = code;
       roomMsg('Einladung zu Raum ' + code +
         ': Zuschauer-Häkchen prüfen, dann „Per Code beitreten“ tippen.');
