@@ -407,3 +407,16 @@ button.flvc-ava{border:0;padding:0;font:inherit;cursor:pointer}
 .flvc-tag{max-width:100%;overflow-wrap:anywhere}
 .flvc-location-box,.flvc-dating-card .flvc-note,
 .flvc-image-preview span{overflow-wrap:anywhere}
+
+/* Snapshot 64 (1821–1830): Freunde einladen leicht */
+.flvc-invite-card{margin-top:14px;padding:16px;border-radius:20px;
+ border:1px solid var(--vio);background:linear-gradient(160deg,var(--card2),var(--card))}
+.flvc-invite-card h2{margin:0 0 6px;font-size:18px;font-weight:900}
+.flvc-invite-card p{margin:0;color:var(--mut);font-size:14px;line-height:1.55;overflow-wrap:anywhere}
+.flvc-invite-link{margin-top:12px;text-overflow:ellipsis}
+.flvc-invite-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.flvc-invite-actions .flvc-btn{flex:1 1 150px}
+.flvc-invite-status{min-height:20px;margin-top:10px!important;color:var(--ok)!important;font-weight:700}
+.flvc-invite-status:empty{min-height:0;margin-top:0!important}
+#flvc-people-results>.flvc-btn.sm{margin:4px 0 10px}
+@media (max-width:420px){.flvc-invite-actions .flvc-btn{flex-basis:100%}}

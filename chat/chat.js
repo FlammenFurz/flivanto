@@ -1,4 +1,18 @@
-/* Flivanto Snapshot 61 / KI6 (1551–1560) – Chaträume + Freunde +
+/* Flivanto Snapshot 64 / KI3 (1821–1830) – Freunde einladen/Chat/
+   Dating/Postfach. 1821 Einladungs-Karte oben bei Freunde, 1822
+   Link teilen (Web-Share, sonst ehrlich Kopieren), 1823 Link
+   kopieren (Clipboard + manuelle Auswahl als Fallback), 1824 Link
+   nur zur Startseite/Registrierung – kein Referral, keine
+   Belohnung, kein Fake-/Auto-Freund, 1825 Einladungstext nur mit
+   echtem eigenen @Nutzernamen, Freund erst nach Registrierung +
+   gegenseitigem Folgen, 1826 Freunde finden leichter (2-Zeichen-
+   Hinweis, Suche löschen, bei keinem Treffer einladen), 1827 leere
+   Freundesliste führt zum Einladen statt Fake-Personen, 1828
+   Dating-Gate unverändert (nur eigenes Profil + Stadt), 1829
+   Block/Badges unverändert ehrlich (Einladen zählt nirgends),
+   1830 Abbruch/Fehler beim Teilen/Kopieren ehrlich + Doppel-Tipp-
+   Schutz. Kein neues Spiel, Wallet wird nicht berührt.
+   Vorher Snapshot 61 / KI6 (1551–1560) – Chaträume + Freunde +
    Dating + Postfach. 1551/1552 Ältere-Nachrichten-Cursor rückt auch
    über blockierte/leere Seiten vor (keine Endlosschleife), 1553
    Raum-Badge bei Lesestand-Race ehrlich '?', 1554 Adresswörter
@@ -114,6 +128,12 @@
     inboxBody: $('flvc-inbox-body'), activityBody: $('flvc-activity-body'),
     activityFilters: $('flvc-activity-filters'),
     peopleSearch: $('flvc-people-search'), peopleResults: $('flvc-people-results'),
+    peopleSearchClear: $('flvc-people-search-clear'),
+    friendInvite: $('flvc-friend-invite'),
+    friendInviteLink: $('flvc-friend-invite-link'),
+    friendInviteShare: $('flvc-friend-invite-share'),
+    friendInviteCopy: $('flvc-friend-invite-copy'),
+    friendInviteStatus: $('flvc-friend-invite-status'),
     inboxSearch: $('flvc-inbox-search'), inboxUnreadOnly: $('flvc-inbox-unread-only'),
     matchName: $('flvc-match-name'), matchMeta: $('flvc-match-meta'),
     matchStatus: $('flvc-match-status'), matchMessages: $('flvc-match-messages'),
@@ -290,6 +310,7 @@
     if (p && typeof p === 'object' && 'avatar_url' in p && !p.avatar_url) {
       delete state.myPerson.avatar_url;
     }
+    syncFriendInvite(); /* Snapshot 64: echter @Name in den Text */
   }
   function roleLabel(role) {
     if (role === 'owner') return 'Inhaber';
@@ -3715,6 +3736,146 @@
     return row;
   }
 
+  /* ================= Freunde einladen (Snapshot 64) =================
+     Ehrlich leicht: Link zur Startseite (Registrierung/Anmeldung)
+     teilen oder kopieren. Kein Referral-Code, keine Belohnung,
+     kein automatischer Freund und keine Fake-Person – Freund wird
+     man erst nach echter Registrierung + gegenseitigem Folgen.
+     Einladen verändert keine Badge und keinen Zähler. */
+  function friendInviteLink() {
+    try {
+      var u = new URL(window.location.href);
+      if (u.protocol !== 'https:' && u.protocol !== 'http:') return '';
+      return u.origin + '/';
+    } catch (e) { return ''; }
+  }
+  function friendInviteUsername() {
+    var raw = state.myPerson ? str(state.myPerson.username).trim() : '';
+    raw = raw.replace(/^@/, '');
+    return /^[A-Za-z0-9_.-]{2,40}$/.test(raw) ? raw : '';
+  }
+  function friendInviteText(includeLink) {
+    var link = friendInviteLink();
+    var username = friendInviteUsername();
+    return 'Komm zu Flivanto! Registriere dich hier' +
+      (includeLink === false ? '.' : ': ' + link) +
+      (username
+        ? ' Danach findest du mich bei Freunde über die Personensuche als @' +
+          username + '. Freunde werden wir, wenn wir uns gegenseitig folgen.'
+        : ' Danach finden wir uns bei Freunde über die Personensuche. ' +
+          'Freunde werden wir, wenn wir uns gegenseitig folgen.');
+  }
+  function setFriendInviteStatus(msg) {
+    if (els.friendInviteStatus) els.friendInviteStatus.textContent = msg || '';
+  }
+  function syncFriendInvite() {
+    if (!els.friendInviteLink) return;
+    var link = friendInviteLink();
+    els.friendInviteLink.value = link;
+    var usable = !!link;
+    if (els.friendInviteShare) els.friendInviteShare.disabled = !usable;
+    if (els.friendInviteCopy) els.friendInviteCopy.disabled = !usable;
+    if (!usable) {
+      setFriendInviteStatus('Einladungslink ist hier nicht verfügbar – ' +
+        'bitte Flivanto über seine normale Web-Adresse öffnen.');
+    }
+  }
+  function focusFriendInvite() {
+    if (!els.friendInvite) return;
+    els.friendInvite.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    var target = els.friendInviteShare && !els.friendInviteShare.disabled
+      ? els.friendInviteShare : els.friendInviteLink;
+    if (target) target.focus({ preventScroll: true });
+  }
+  function copyFriendInvite() {
+    var link = friendInviteLink();
+    if (!link) { syncFriendInvite(); return Promise.resolve(false); }
+    function manual() {
+      if (els.friendInviteLink) {
+        els.friendInviteLink.focus();
+        els.friendInviteLink.select();
+      }
+      setFriendInviteStatus('Automatisches Kopieren ging nicht – der Link ' +
+        'ist markiert, bitte manuell kopieren (lang tippen oder Strg+C).');
+      return false;
+    }
+    function legacyCopy() {
+      try {
+        if (!els.friendInviteLink) return false;
+        els.friendInviteLink.focus();
+        els.friendInviteLink.select();
+        return !!(document.execCommand &&
+          document.execCommand('copy'));
+      } catch (e) { return false; }
+    }
+    function done(ok) {
+      if (ok) {
+        var username = friendInviteUsername();
+        setFriendInviteStatus('Link kopiert. Einfach an deine Freunde ' +
+          'schicken – registrieren müssen sie sich selbst.' +
+          (username ? ' Sag dazu deinen Namen @' + username +
+            ', damit sie dich danach finden.' : ''));
+        return true;
+      }
+      return manual();
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText &&
+        window.isSecureContext) {
+      return navigator.clipboard.writeText(link).then(function () {
+        return done(true);
+      }, function () { return done(legacyCopy()); });
+    }
+    return Promise.resolve(done(legacyCopy()));
+  }
+  function shareFriendInvite(btn) {
+    var link = friendInviteLink();
+    if (!link) { syncFriendInvite(); return Promise.resolve(); }
+    return withBusy('friend-invite-share', btn, 'Teilen …', function () {
+      if (!navigator.share) {
+        /* Kein Web-Share (z. B. Desktop): ehrlich kopieren statt
+           einen Teilen-Erfolg vorzutäuschen. */
+        return copyFriendInvite().then(function (copied) {
+          if (copied) {
+            setFriendInviteStatus('Teilen wird hier nicht angeboten – ' +
+              'der Link ist kopiert und kann jetzt verschickt werden.');
+          }
+        });
+      }
+      return navigator.share({
+        title: 'Flivanto – Freunde einladen',
+        text: friendInviteText(false),
+        url: link
+      }).then(function () {
+        setFriendInviteStatus('Teilen abgeschlossen. Ob die Einladung ' +
+          'ankommt, entscheidet die gewählte App.');
+      }, function (e) {
+        if (e && e.name === 'AbortError') {
+          setFriendInviteStatus('Teilen abgebrochen – nichts wurde gesendet.');
+          return;
+        }
+        setFriendInviteStatus('Teilen ging nicht – bitte „Link kopieren“ ' +
+          'nutzen und den Link selbst verschicken.');
+      });
+    });
+  }
+  if (els.friendInviteShare) {
+    els.friendInviteShare.addEventListener('click', function () {
+      shareFriendInvite(els.friendInviteShare);
+    });
+  }
+  if (els.friendInviteCopy) {
+    els.friendInviteCopy.addEventListener('click', function () {
+      withBusy('friend-invite-copy', els.friendInviteCopy, 'Kopieren …',
+        copyFriendInvite);
+    });
+  }
+  if (els.friendInviteLink) {
+    els.friendInviteLink.addEventListener('click', function () {
+      els.friendInviteLink.select();
+    });
+  }
+  syncFriendInvite();
+
   /* ================= Freunde ================= */
   /* Snapshot 47: Personenlisten ohne Doppelgaenger und ohne mich
      selbst - Zaehler an den Filtern muessen stimmen. */
@@ -3957,10 +4118,12 @@
     if (!list.length) {
       body.appendChild(emptyBox('👥',
         state.friendsFilter === 'friends'
-          ? 'Noch keine Freunde. Freunde entstehen, wenn ihr euch gegenseitig folgt – suche oben eine Person und folge ihr.'
+          ? 'Noch keine Freunde. Freunde entstehen, wenn ihr euch gegenseitig folgt – suche oben eine registrierte Person oder lade Freunde mit dem Link ein.'
           : state.friendsFilter === 'following'
             ? 'Du folgst noch niemandem. Suche oben nach Personen.'
-            : 'Dir folgt noch niemand.'));
+            : 'Dir folgt noch niemand.',
+        state.friendsFilter === 'friends' ? '📤 Freunde einladen' : null,
+        state.friendsFilter === 'friends' ? focusFriendInvite : null));
     } else {
       list.forEach(function (p) {
         var buttons = [];
@@ -4025,12 +4188,29 @@
 
   /* Personen-Suche (Freunde): echte Suche, ehrlich leer. */
   var peopleTimer = null;
+  if (els.peopleSearchClear && els.peopleSearch) {
+    els.peopleSearchClear.addEventListener('click', function () {
+      els.peopleSearch.value = '';
+      els.peopleSearch.dispatchEvent(new Event('input'));
+      els.peopleSearch.focus();
+    });
+  }
   if (els.peopleSearch) {
     els.peopleSearch.addEventListener('input', function () {
       clearTimeout(peopleTimer);
       var q = els.peopleSearch.value.trim().replace(/^@/, '');
       var seq = ++state.peopleSeq;
-      if (q.length < 2) { els.peopleResults.replaceChildren(); return; }
+      if (els.peopleSearchClear) {
+        els.peopleSearchClear.hidden = !els.peopleSearch.value;
+      }
+      if (q.length < 2) {
+        els.peopleResults.replaceChildren();
+        if (q.length === 1) {
+          els.peopleResults.appendChild(el('p', 'flvc-note',
+            'Mindestens 2 Zeichen eingeben – gesucht werden nur echt registrierte Personen.'));
+        }
+        return;
+      }
       peopleTimer = setTimeout(function () {
         els.peopleResults.replaceChildren(el('p', 'flvc-note', 'Suche läuft …'));
         api('/search?q=' + encodeURIComponent(q)).then(function (data) {
@@ -4044,7 +4224,10 @@
           });
           if (!users.length) {
             els.peopleResults.appendChild(el('p', 'flvc-note',
-              'Keine Person gefunden. Prüfe die Schreibweise – es gibt keine Fake-Profile.'));
+              'Keine Person gefunden. Prüfe die Schreibweise – gesucht werden nur echt registrierte Personen, es gibt keine Fake-Profile. Noch nicht bei Flivanto? Lade die Person mit dem Link ein.'));
+            var inviteBtn = smallBtn('📤 Freunde einladen', 'primary',
+              function () { focusFriendInvite(); });
+            els.peopleResults.appendChild(inviteBtn);
             return;
           }
           if (Array.isArray(data.users) && data.users.length >= 30) {

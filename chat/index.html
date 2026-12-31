@@ -9,7 +9,10 @@
 </head>
 <body>
 <!--
-  Flivanto Snapshot 60 / KI6 (1451–1460), vorher 59 / KI7 (1361–1370): Chaträume + Freunde + Dating + Postfach
+  Flivanto Snapshot 64 / KI3 (1821–1830): Freunde leicht einladen
+  (Link teilen/kopieren, ehrlich ohne Fake-Freunde/Referral), Freunde
+  finden, Chaträume, Dating nur eigenes Profil+Stadt, Block/Badges ehrlich.
+  Vorher Snapshot 60 / KI6 (1451–1460): Chaträume + Freunde + Dating + Postfach
   (eigenständige Seite). Nur echte Daten aus der API, ehrlich leer,
   keine Fake-Nachrichten/-Personen. Dating nur nach selbst erstelltem
   Dating-Profil + aktivierter Stadt/grobem Standort, 1:1-Chat nur nach
@@ -112,10 +115,31 @@
       <div class="flvc-logo">🔥 Flivanto</div>
       <h1 class="flvc-h1">Freunde</h1>
       <p class="flvc-sub">Freunde sind Personen, denen ihr gegenseitig folgt. Direktnachrichten gibt es nur nach einem Dating-Match oder in Chaträumen – nicht einfach so an Freunde.</p>
+      <!-- Snapshot 64 (1821): Freunde leicht einladen. Der Link führt
+           nur zur Flivanto-Startseite (Registrierung/Anmeldung) –
+           kein Referral-Code, keine Belohnung, kein automatischer
+           Freund. Freund wird man erst durch gegenseitiges Folgen
+           nach echter Registrierung. -->
+      <section id="flvc-friend-invite" class="flvc-invite-card" aria-labelledby="flvc-friend-invite-title">
+        <h2 id="flvc-friend-invite-title">📤 Freunde einladen</h2>
+        <p>Teile den Flivanto-Link. Die Person muss sich selbst registrieren – danach findet ihr euch hier über die Personensuche und werdet durch gegenseitiges Folgen Freunde. Der Link erstellt niemanden automatisch und verspricht keine Belohnung.</p>
+        <label class="flvc-sr" for="flvc-friend-invite-link">Einladungslink</label>
+        <input id="flvc-friend-invite-link" class="flvc-input flvc-invite-link" type="text" readonly
+               autocomplete="off" spellcheck="false">
+        <div class="flvc-invite-actions">
+          <button type="button" id="flvc-friend-invite-share" class="flvc-btn primary">📤 Link teilen</button>
+          <button type="button" id="flvc-friend-invite-copy" class="flvc-btn ghost">🔗 Link kopieren</button>
+        </div>
+        <p id="flvc-friend-invite-status" class="flvc-invite-status" role="status" aria-live="polite"></p>
+      </section>
       <label class="flvc-sr" for="flvc-people-search">Personen suchen</label>
-      <input id="flvc-people-search" class="flvc-search" type="search" maxlength="60"
-             placeholder="Person suchen (Name oder @nutzername) …"
-             autocomplete="off" enterkeyhint="search">
+      <div class="flvc-search-wrap">
+        <input id="flvc-people-search" class="flvc-search" type="search" maxlength="60"
+               placeholder="Person suchen (Name oder @nutzername) …"
+               autocomplete="off" enterkeyhint="search">
+        <button type="button" id="flvc-people-search-clear" class="flvc-search-clear"
+                aria-label="Personensuche löschen" hidden>✕</button>
+      </div>
       <div id="flvc-people-results" class="flvc-members"></div>
     </header>
     <div id="flvc-friends-body"></div>
