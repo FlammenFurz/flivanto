@@ -179,8 +179,7 @@ nav .plus{font-size:20px;line-height:1.35;padding-top:2px}
 <div id="drawer" role="dialog" aria-label="Gesamtmenü"><div class="panel">
 <h2>🔥 Flivanto Menü</h2>
 <h3>Start</h3><div class="grid">
-<button data-go="feed/index.html#foryou">🏠 Für dich</button><button data-go="feed/index.html#following">👥 Gefolgt</button>
-<button data-go="feed/index.html#discover">🧭 Entdecken</button><button data-go="feed/index.html#search">🔎 Suche</button></div>
+<button data-go="feed/index.html">🏠 Home</button><button data-go="create/index.html#youtube">▶️ YouTube</button></div>
 <h3>Live &amp; Spiele</h3><div class="grid">
 <button data-go="live/index.html#live">🔴 Live</button><button data-go="live/index.html#games">🎮 Spiele</button>
 <button data-go="live/index.html#videochat">🎥 Videochat</button><button data-go="live/index.html#live">🎁 Geschenke im Live</button></div>
@@ -192,14 +191,14 @@ nav .plus{font-size:20px;line-height:1.35;padding-top:2px}
 <button data-go="profile/index.html#dating">💘 Dating</button><button data-go="chat/index.html">💬 Chaträume</button>
 <button data-go="profile/index.html#profile">👤 Profil</button></div>
 <h3>Konto</h3><div class="grid">
-<button id="mWallet">🪙 Wallet</button><button id="mSettings">⚙️ Einstellungen</button>
+<button id="mWallet">🪙 Wallet</button><button id="mMod">⚠️ Konto-Status</button><button id="mAdminMod" hidden>🛡️ Verwarnungen (Admin)</button><button id="mSettings">⚙️ Einstellungen</button>
 <button id="mUpdate">🔄 Update prüfen</button><button id="mLogout">🚪 Abmelden</button></div>
 <p style="opacity:.7;font-size:13px">Version <span id="ver"></span></p>
 </div></div>
 <div id="sheet" role="dialog"><div class="card"><h2 id="sheetTitle"></h2><div id="sheetBody"></div>
 <div class="actions"><button class="primary" id="sheetClose">Schließen</button></div></div></div>
 <script>
-const VERSION='2026.12.31-24';
+const VERSION='2026.12.31-25';
 const $=s=>document.querySelector(s);
 async function api(path,body){
  const r=await fetch(path,{method:body?'POST':'GET',credentials:'same-origin',
@@ -253,7 +252,7 @@ addEventListener('message',e=>{
  if(e.data==='flivanto:open-feed'||e.data==='flivanto:close-create')go('feed/index.html');
  if(e.data==='flivanto:open-chat')go('chat/index.html');
  if(e.data==='flivanto:open-profile')go('profile/index.html?view=profile');});
-api('/api/me').then(showApp).catch(()=>{});
+api('/api/me').then(d=>{showApp();const u=d.user||d;if(u.can_admin)$('#mAdminMod').hidden=false;api('/api/me/moderation').then(m=>{if((m.warnings||[]).some(w=>!w.seen_at&&w.status==='active'))openMod(false)}).catch(()=>{})}).catch(()=>{});
 
 // Gesamtmenü
 $('#ver').textContent=VERSION;
@@ -284,6 +283,28 @@ $('#mSettings').onclick=()=>{$('#drawer').classList.remove('on');
  <p style="opacity:.8">Profil, Stadt-Anzeige und Dating stellst du im Profil ein.</p>
  <div class="actions"><button class="ghost" id="sProfile">👤 Zum Profil</button></div>`);
  $('#sProfile').onclick=()=>{$('#sheet').classList.remove('on');go('profile/index.html#profile')}};
+async function openMod(admin){
+ sheet(admin?'🛡️ Verwarnungen':'⚠️ Konto-Status','<p>Lädt …</p>');
+ try{const d=await api(admin?'/api/admin/moderation':'/api/me/moderation');
+  if(admin){
+   const rows=(d.warnings||[]).map(w=>`<div class="row"><span>@${w.username} · ${w.category} · ${w.status}</span><button class="ghost" data-revoke="${w.user_id}">Aufheben</button></div>`).join('');
+   const strikes=(d.strikes||[]).map(x=>`<div class="row"><span>🚫 @${x.username} · ${x.permanent?'dauerhaft':x.days+' Tage'}${x.revoked_at?' · aufgehoben':''}</span>${x.revoked_at?'':`<button class="ghost" data-revoke="${x.user_id}">Aufheben</button>`}</div>`).join('');
+   const appeals=(d.appeals||[]).map(a=>`<div class="row"><span>✉️ @${a.username}: ${String(a.text).replace(/</g,'&lt;')}</span><button class="ghost" data-revoke="${a.user_id}">Stattgeben</button></div>`).join('');
+   sheet('🛡️ Verwarnungen',(rows||'<p>Keine Verwarnungen.</p>')+strikes+appeals);
+   document.querySelectorAll('[data-revoke]').forEach(b=>b.onclick=async()=>{if(!confirm('Verwarnungen/Sperre wirklich aufheben?'))return;
+    try{await api('/api/admin/moderation/revoke',{user_id:Number(b.dataset.revoke)});openMod(true)}catch(e){alert(e.message)}});
+  }else{
+   const unseen=(d.warnings||[]).filter(w=>!w.seen_at&&w.status==='active');
+   sheet('⚠️ Konto-Status',`<div class="row"><span>Verwarnungen</span><b>${d.active_warnings||0} / 3</b></div>`+
+    (d.suspension?`<p>🚫 Gesperrt${d.suspension.permanent?' dauerhaft':' bis '+new Date(d.suspension.until).toLocaleString('de-DE')}.</p>`:'<p>Keine Sperre.</p>')+
+    (unseen.length?`<p>⚠️ Neue Verwarnung: ${unseen[0].category}. Rechtsextreme und pornografische Sachen sind verboten. Bei 3 Verwarnungen gibt es eine Sperre (1 Tag bis dauerhaft).</p>`:'')+
+    `<p style="opacity:.8">Einspruch: kurz begründen, ein Admin prüft.</p><input id="appealText" placeholder="Einspruch …"><div class="actions"><button class="ghost" id="appealBtn">Einspruch senden</button></div>`);
+   api('/api/me/moderation/ack',{}).catch(()=>{});
+   $('#appealBtn').onclick=async()=>{try{const r=await api('/api/me/moderation/appeal',{text:$('#appealText').value});alert(r.message||'Gesendet.')}catch(e){alert(e.message)}};
+  }
+ }catch(e){sheet('⚠️ Konto-Status','<p>'+e.message+'</p>')}}
+$('#mMod').onclick=()=>{$('#drawer').classList.remove('on');openMod(false)};
+$('#mAdminMod').onclick=()=>{$('#drawer').classList.remove('on');openMod(true)};
 async function checkUpdate(){sheet('🔄 Update','<p>Prüfe …</p>');
  try{if('serviceWorker' in navigator){const r=await navigator.serviceWorker.getRegistration();if(r)await r.update();}
   sheet('🔄 Update','<p>Du hast Version <b>'+VERSION+'</b>. Neue Versionen werden beim Start automatisch geladen.</p>');
