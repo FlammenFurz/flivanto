@@ -302,14 +302,14 @@
   /* ---------- Hilfe-Wissen: nur vorhandene Flivanto-Funktionen ---------- */
   var HELP = [
     { id: 'feed', keys: ['feed', 'fuer dich', 'für dich', 'gefolgt', 'startseite', 'videos ansehen', 'scrollen'],
-      title: 'Feed („Für dich“ / „Gefolgt“)',
-      text: 'Im Feed wischst/scrollst du von Video zu Video. „Für dich“ zeigt Videos für dich, „Gefolgt“ nur von Leuten, denen du folgst – folgst du noch niemandem, ist dort ehrlich leer. Bei echten Videos gibt Doppeltippen ein Herz, und über die Symbole rechts kannst du folgen, kommentieren, merken und teilen. Beispielvideos sind als „Beispiel“ gekennzeichnet; echte Videos kommen von registrierten Leuten.' },
+      title: 'Home',
+      text: 'Auf Home siehst du die Bereiche Live, YouTube, Chaträume und Profil als große Karten. Unten wechselst du jederzeit zwischen Home, Live, YT, Chat und Profil. Eigene Videos hochladen gibt es nicht – Videos schaust du über YouTube in der App.' },
     { id: 'discover', keys: ['entdecken', 'suche', 'suchen', 'hashtag', 'finden'],
       title: 'Entdecken & Suche',
-      text: 'Über „Entdecken“ bzw. das Lupen-Symbol suchst du nach Videos, Leuten und Hashtags (mindestens 2 Zeichen) oder tippst auf einen Hashtag wie #Live oder #Dating. Es erscheinen nur echte, registrierte Leute und ihre Videos – keine Testpersonen.' },
+      text: 'Leute suchst du im Chat- oder Profil-Bereich über die Suche (mindestens 2 Zeichen). Es erscheinen nur echte, registrierte Leute – keine Testpersonen. YouTube-Videos suchst du unten bei „YT“.' },
     { id: 'live', keys: ['live starten', 'live gehen', 'livestream', 'live'],
       title: 'Live gehen',
-      text: 'Tippe unten auf „+“ und wähle LIVE, gib deinem Live einen Titel und starte es. Im Live kannst du Gäste dazuholen (bis zu 20 Leute im Raster), chatten und Spiele spielen. Kamera/Mikrofon musst du im Browser bzw. in der App erlauben, sonst bleibt das Bild schwarz.' },
+      text: 'Tippe unten auf „Live“, gib deinem Live einen Titel und starte es mit dem großen Live-Button. Im Live kannst du Gäste dazuholen (bis zu 20 Leute im Raster), chatten und Spiele spielen. Kamera/Mikrofon musst du im Browser bzw. in der App erlauben, sonst bleibt das Bild schwarz.' },
     { id: 'gifts', keys: ['geschenk', 'gift', 'coins', 'diamant', 'shop', 'aufladen', 'kaufen', 'guthaben', 'wallet'],
       title: 'Geschenke, Coins & Diamanten',
       text: 'Geschenke gibt es nur im Live – dort kannst du sie an den Host oder Gäste schicken. Coins und Diamanten siehst du im Profil unter „Wallet“ – dort kannst du sie tauschen, deine Buchungen sehen und im Shop mit Coins/Diamanten kaufen. Wichtig und ehrlich: Echtgeld-Aufladen ist noch nicht aktiv, solange kein Zahlungsanbieter angebunden ist – es wird nichts abgebucht.' },
@@ -324,10 +324,10 @@
       text: 'Einen Admin-Bereich sehen nur Konten mit Admin-Rang in ihrem eigenen Profil. Öffentlich ist kein Rang erkennbar – es gibt keine sichtbaren Admin-Abzeichen.' },
     { id: 'profile', keys: ['profil', 'bio', 'profilbild', 'konto', 'account'],
       title: 'Profil',
-      text: 'Im Profil siehst du deine eigenen Angaben und Zahlen (Gefolgt/Follower/Likes), darunter Wallet/Shop und Einstellungen. Deine Stadt wird nur gezeigt, wenn du das ausdrücklich einschaltest. Admins sind öffentlich nicht erkennbar – es gibt keine sichtbaren Admin-Abzeichen.' },
+      text: 'Im Profil siehst du deine eigenen Angaben und Zahlen (Gefolgt/Follower), darunter Wallet/Shop und Einstellungen. Deine Stadt wird nur gezeigt, wenn du das ausdrücklich einschaltest. Admins sind öffentlich nicht erkennbar – es gibt keine sichtbaren Admin-Abzeichen.' },
     { id: 'friends', keys: ['freund', 'folgen', 'follower', 'posteingang', 'nachricht', 'inbox'],
       title: 'Freunde & Posteingang',
-      text: 'Unter „Freunde“ findest du Leute, denen du folgst bzw. die dir folgen. Im „Posteingang“ landen Aktivitäten und Nachrichten; ein rotes Zeichen zeigt Ungelesenes. Folge jemandem über das „+“ bzw. „Folgen“ an seinem Video oder Profil.' },
+      text: 'Unter „Freunde“ findest du Leute, denen du folgst bzw. die dir folgen. Im „Posteingang“ landen Aktivitäten und Nachrichten; ein rotes Zeichen zeigt Ungelesenes. Folge jemandem über „Folgen“ an seinem Profil.' },
     { id: 'create', keys: ['youtube', 'yt', 'video ansehen', 'aufnehmen', 'kamera', 'filter', 'erstellen'],
       title: 'YouTube & Kamera',
       text: 'Unten bei „YT“ fügst du einen YouTube-Link ein und siehst das Video offiziell eingebettet in Flivanto an, kannst es merken und teilen. Video-Upload gibt es nicht mehr. Mit der Kamera nimmst du eigene Videos mit Gesichtsfiltern auf und speicherst Entwürfe auf deinem Gerät.' },
@@ -341,8 +341,8 @@
       title: 'Melden, Blockieren & Privatsphäre',
       text: 'Störende Inhalte oder Leute kannst du melden und blockieren. Deine Stadt wird automatisch erkannt, ist nicht änderbar und wird nur mit deiner ausdrücklichen Erlaubnis gezeigt; fürs Dating muss der grobe Standort aktiv sein, genaue Koordinaten sieht niemand. Gib in Chats keine privaten Daten wie Adresse oder Passwort weiter – auch nicht an Flivo.' },
     { id: 'interact', keys: ['herz', 'like', 'kommentar', 'merken', 'teilen', 'sound'],
-      title: 'Herzen, Kommentare, Merken, Teilen',
-      text: 'Rechts am Video: Herz = gefällt mir (auch Doppeltippen geht), Sprechblase = Kommentare, Lesezeichen = merken, Pfeil = teilen/Link kopieren, Platte = Sound des Videos. Ton schaltest du über das Lautsprecher-Symbol an/aus.' }
+      title: 'Herzen, Merken, Teilen',
+      text: 'Im Live tippst du Herzen direkt aufs Bild. YouTube-Videos kannst du bei „YT“ mit Herz merken und den Link teilen. Kommentare gibt es im Live-Chat und in den Chaträumen.' }
   ];
 
   function findHelp(q) {

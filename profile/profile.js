@@ -280,14 +280,12 @@
     var el = $('#flv-view-profile'); loading(el);
     Promise.all([
       api('/me'), api('/me/profile').catch(function () { return null; }),
-      api('/me/stats').catch(function () { return null; }),
-      api('/me/videos').catch(function () { return null; })
+      api('/me/stats').catch(function () { return null; })
     ]).then(function (r) {
       var me = r[0].user || {}; state.me = me;
       var p = (r[1] && r[1].profile) || null; /* null = Laden fehlgeschlagen */
       var pv = p || {};
       var st = (r[2] && r[2].stats) || null;
-      var videos = (r[3] && r[3].videos) || null;
       var num = function (v) { return st && v != null && isFinite(Number(v)) ? Number(v).toLocaleString('de-DE') : '–'; };
       var city = pv.show_city && (pv.city || me.city) ? ' · 📍 ' + esc(pv.city || me.city) : '';
       el.innerHTML =
@@ -301,7 +299,6 @@
           '<div class="flv-stats">' +
             '<div><b>' + num(st && st.following) + '</b><span>Gefolgt</span></div>' +
             '<div><b>' + num(st && st.followers) + '</b><span>Follower</span></div>' +
-            '<div><b>' + num(st && st.likes_received) + '</b><span>Likes</span></div>' +
           '</div>' +
           '<div class="flv-row"><button class="flv-btn" id="flv-edit-btn">Profil bearbeiten</button>' +
           '<button class="flv-btn alt" id="flv-share-btn">Profil teilen</button></div>' +
@@ -320,19 +317,7 @@
           '</p>' +
           '<div id="flv-edit-slot"></div>' +
         '</div>' +
-        accountSectionsHtml(me) +
-        '<div class="flv-card"><b>Meine Videos</b>' +
-          (videos === null ? '<p class="flv-note">Videos konnten nicht geladen werden.</p>'
-           : videos.length ? '<div class="flv-grid">' + videos.map(function (v) {
-               var thumb = v.thumbnail_url && /^(https:\/\/|\/(?!\/))/.test(v.thumbnail_url)
-                 ? '<img alt="" src="' + esc(v.thumbnail_url) + '">' : '🎬';
-               return '<figure data-own-video="' + Number(v.id) + '" tabindex="0" role="button" ' +
-                 'title="Video ansehen" aria-label="Video ansehen">' + thumb + '<figcaption>▶ ' +
-                 (v.views == null ? '–' : Number(v.views).toLocaleString('de-DE')) +
-                 (v.pinned ? ' 📌' : '') + '</figcaption></figure>';
-             }).join('') + '</div>'
-           : '<div class="flv-empty"><span class="big">🎬</span>Noch keine Videos.</div>') +
-        '</div>';
+        accountSectionsHtml(me);
       $('#flv-share-btn').addEventListener('click', function () {
         /* Keine oeffentliche /@-Profilseite: App-Link + Benutzername teilen,
            sonst waere der geteilte Link tot (404). */
@@ -350,15 +335,16 @@
       });
       $('#flv-dating-btn').addEventListener('click', function () { show('dating'); });
       bindAccountSections(me);
-      el.querySelectorAll('[data-own-video]').forEach(function (f) {
-        var open = function () {
-          location.href = '../feed/index.html#video=' + f.getAttribute('data-own-video');
-        };
-        f.addEventListener('click', open);
-        f.addEventListener('keydown', function (ev) {
-          if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); open(); }
-        });
-      });
+      /* Snapshot 37: Deep-Link aus der Shell (?section=wallet|settings|admin|mod) */
+      var sec = new URLSearchParams(location.search).get('section');
+      var secMap = { wallet: 'flv-wallet-card', settings: 'flv-settings-card',
+        admin: 'flv-admin-card', mod: 'flv-settings-card' };
+      if (sec && secMap[sec]) {
+        if (sec === 'mod') { var ma = $('#flv-mod-acc'); if (ma) ma.open = true; }
+        var target = document.getElementById(secMap[sec]);
+        if (target) setTimeout(function () {
+          target.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 60);
+      }
     }).catch(function (e) { fail(el, e, 'profile'); });
   }
   function editForm(me, p) {
@@ -618,7 +604,9 @@
     });
   }
   var TX_LABEL = { exchange: '🔁 Tausch', admin_adjust: '🛡️ Admin-Anpassung',
-    live_gift: '🎁 Geschenk im Live', gift: '🎁 Geschenk', shop: '🛒 Shop' };
+    live_gift: '🎁 Geschenk im Live', live_gift_sent: '🎁 Geschenk im Live gesendet',
+    live_gift_received: '🎁 Geschenk im Live erhalten', live_extra: '🔴 Live-Extra',
+    gift: '🎁 Geschenk', shop: '🛒 Shop' };
   function loadTransactions(body) {
     api('/wallet/transactions').then(function (r) {
       var txs = r.transactions || [];
@@ -628,7 +616,7 @@
         if (c) parts.push(c + ' 🪙');
         if (d) parts.push(d + ' 💎');
         return '<div class="flv-kv"><span>' +
-          esc(TX_LABEL[t.kind] || t.kind || 'Buchung') +
+          esc((TX_LABEL[t.kind] || t.kind || 'Buchung') + (t.detail ? ' · ' + t.detail : '')) +
           (t.created_at ? '<br><small>' + esc(fmtDate(t.created_at)) + '</small>' : '') +
           '</span><b>' + esc(parts.join(' · ') || '–') + '</b></div>';
       }).join('') : '<p class="flv-note">Noch keine Wallet-Buchungen.</p>';
