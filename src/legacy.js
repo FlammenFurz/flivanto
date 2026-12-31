@@ -2241,6 +2241,13 @@ async function handleShopPurchase(request,env,user){
  // ignoriert und zum Serverpreis gekauft (amount:999 kaufte 1 Paket).
  // Frontend sendet keins; der Preis kommt nur aus dem Katalog.
  if(body.amount!==undefined||body.price!==undefined)return json({ok:false,code:'shop_amount_invalid',error:'Der Preis steht im Shop fest. Es wurde nichts abgebucht.'},400);
+ // Snapshot 79 (KI8, 3374/3377): Mengen-/Waehrungs-Synonyme wurden
+ // still ignoriert (qty:5/count:5 kaufte 1x, currency:'diamonds'
+ // kaufte trotzdem mit Coins und meldete ok). Frontend sendet keins.
+ if((body.qty!==undefined&&body.qty!==1)||(body.count!==undefined&&body.count!==1))
+  return json({ok:false,code:'shop_quantity_invalid',error:'Artikel werden einzeln gekauft. Es wurde nichts abgebucht.'},400);
+ if(body.currency!==undefined&&body.currency!==body.pay_currency)
+  return json({ok:false,code:'shop_currency_invalid',error:'Bitte mit Coins oder Diamanten bezahlen. Es wurde nichts abgebucht.'},400);
  if(typeof body.item_id!=='string')return json({ok:false,code:'shop_item_invalid',error:'Ungültiger Artikel.'},400); // Snapshot 74 (KI8, 2879)
  const item=SHOP_CATALOG.find(x=>x.id===body.item_id);
  const currency=body.pay_currency;
@@ -3426,6 +3433,16 @@ async function handleLive(request,env,url,path){
   if((body.title!==undefined&&body.title!==null&&typeof body.title!=='string')
      ||(body.force_new!==undefined&&typeof body.force_new!=='boolean'))
    return json({ok:false,error:'Titel bitte als Text.'},400);
+  // Snapshot 79 (KI8, 3374/3377): visibility:'private'/is_private/
+  // password wurden still ignoriert - das Live startete oeffentlich
+  // und stand in der Live-Liste. Private Lives gibt es nicht, also
+  // ehrlich ablehnen statt oeffentlich zu starten. Frontend sendet
+  // nur title/force_new.
+  if((body.visibility!==undefined&&body.visibility!=='public')
+     ||(body.is_private!==undefined&&body.is_private!==false)
+     ||(body.password!==undefined&&body.password!==null&&body.password!=='')
+     ||(body.access_code!==undefined&&body.access_code!==null&&body.access_code!==''))
+   return json({ok:false,code:'live_visibility_invalid',error:'Private oder passwortgeschützte Lives gibt es in Flivanto nicht. Das Live wurde nicht gestartet.'},400);
   const title=stripInvisible(typeof body.title==='string'&&body.title?body.title:'Flivanto Live').trim().slice(0,80)||'Flivanto Live';
   {const modErr=await moderateLiveText(env,me,title,'live-title','Das Live wurde nicht gestartet.');if(modErr)return modErr}
   const existing=await env.DB.prepare("SELECT id FROM live_rooms WHERE host_id=? AND status='live' ORDER BY created_at DESC LIMIT 1").bind(me.id).first().catch(()=>null);
@@ -3644,6 +3661,8 @@ async function handleLive(request,env,url,path){
   // Snapshot 77 (KI8, 3174/3177): explizites count != 1 nicht still als
   // 1 Geschenk buchen (count:99 sandte 1 Rose und meldete ok).
   if(body.count!==undefined&&body.count!==1)return json({ok:false,code:'gift_count_invalid',error:'Geschenke werden einzeln gesendet. Es wurde nichts abgebucht.'},400);
+ // Snapshot 79 (KI8, 3374/3377): quantity:99 sandte still 1 Rose.
+ if(body.quantity!==undefined&&body.quantity!==1)return json({ok:false,code:'gift_count_invalid',error:'Geschenke werden einzeln gesendet. Es wurde nichts abgebucht.'},400);
   // Snapshot 78 (KI8, 3274/3277): explizites amount != 1 bzw. ein
   // receiver_id != Host wurde still ignoriert (amount:999 sandte
   // 1 Rose an den Host und meldete ok). Frontend sendet keins.
@@ -3968,6 +3987,15 @@ async function handleLive(request,env,url,path){
    // Alt-DB ohne einzelne Tabellen: Block selbst muss stehen.
    await env.DB.prepare('INSERT OR IGNORE INTO blocks (blocker_id,blocked_id) VALUES (?,?)').bind(me.id,uid).run();
   });
+  // Snapshot 79 (Koordinator, KI6 3353 nachgezogen): Swipes,
+  // Raum-Einladungen und Beitrittsanfragen enden mit dem Block,
+  // sonst lebten sie nach Entblocken wieder auf. Best-effort je
+  // Tabelle (Alt-DB kann sie nicht haben).
+  for(const [sql,binds] of [
+   ['DELETE FROM swipes WHERE (from_user_id=? AND to_user_id=?) OR (from_user_id=? AND to_user_id=?)',[me.id,uid,uid,me.id]],
+   ['DELETE FROM chat_room_invites WHERE (user_id=? AND invited_by=?) OR (user_id=? AND invited_by=?)',[me.id,uid,uid,me.id]],
+   ['DELETE FROM chat_room_join_requests WHERE (user_id=? AND room_id IN (SELECT id FROM chat_rooms WHERE creator_id=?)) OR (user_id=? AND room_id IN (SELECT id FROM chat_rooms WHERE creator_id=?))',[me.id,uid,uid,me.id]],
+  ]){try{await env.DB.prepare(sql).bind(...binds).run()}catch(e){}}
   return json({ok:true});
  }
  if(request.method==='POST'&&path==='live/battle/challenge'){
@@ -4534,6 +4562,13 @@ async function handleLive(request,env,url,path){
   if((body.months!==undefined&&body.months!==1)
      ||(body.duration_days!==undefined&&body.duration_days!==30))
    return json({ok:false,code:'membership_duration_invalid',error:'Das Abo läuft immer 30 Tage. Es wurde nichts abgebucht.'},400);
+  // Snapshot 79 (KI8, 3374/3377): price:1/amount/currency:'diamonds'
+  // buchten still 500 Coins, auto_renew:true meldete ok obwohl es
+  // keine Verlaengerung gibt (Ansicht: auto_renew:false).
+  if(body.price!==undefined||body.amount!==undefined
+     ||(body.currency!==undefined&&body.currency!=='coins')
+     ||(body.auto_renew!==undefined&&body.auto_renew!==false))
+   return json({ok:false,code:'membership_price_invalid',error:'Der Preis steht fest (500 Coins, keine automatische Verlängerung). Es wurde nichts abgebucht.'},400);
   const kind=body.kind;
   if(isHost)return json({ok:false,error:'Eigenes Live.'},400);
   await ensureSearchBuildTables(env);
@@ -5834,6 +5869,15 @@ async function handleApiRequest(context){
         env.DB.prepare('DELETE FROM follow_requests WHERE (requester_id=? AND target_id=?) OR (requester_id=? AND target_id=?)').bind(me.id,targetId,targetId,me.id),
         env.DB.prepare('DELETE FROM video_likes WHERE (user_id=? AND video_id IN (SELECT id FROM videos WHERE user_id=?)) OR (user_id=? AND video_id IN (SELECT id FROM videos WHERE user_id=?))').bind(me.id,targetId,targetId,me.id)
       ]);
+  // Snapshot 79 (Koordinator, KI6 3353 nachgezogen): Swipes,
+      // Raum-Einladungen und Beitrittsanfragen enden mit dem Block,
+      // sonst lebten sie nach Entblocken wieder auf. Best-effort je
+      // Tabelle (Alt-DB kann sie nicht haben).
+      for(const [sql,binds] of [
+       ['DELETE FROM swipes WHERE (from_user_id=? AND to_user_id=?) OR (from_user_id=? AND to_user_id=?)',[me.id,targetId,targetId,me.id]],
+       ['DELETE FROM chat_room_invites WHERE (user_id=? AND invited_by=?) OR (user_id=? AND invited_by=?)',[me.id,targetId,targetId,me.id]],
+       ['DELETE FROM chat_room_join_requests WHERE (user_id=? AND room_id IN (SELECT id FROM chat_rooms WHERE creator_id=?)) OR (user_id=? AND room_id IN (SELECT id FROM chat_rooms WHERE creator_id=?))',[me.id,targetId,targetId,me.id]],
+      ]){try{await env.DB.prepare(sql).bind(...binds).run()}catch(e){}}
       return json({ok:true,already_blocked:!!alreadyBlocked});
     }
     if(request.method==='DELETE'&&path==='block'){

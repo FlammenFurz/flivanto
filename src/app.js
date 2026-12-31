@@ -3091,6 +3091,10 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
           // Snapshot 69 (KI8, 2376): erneutes Sperren war Fake-Erfolg,
           // ueberschrieb den Sperrgrund (mit leer) und auditierte erneut.
           if (target.is_banned) return fail(409, 'already_banned', 'Dieses Konto ist schon gesperrt.');
+          // Snapshot 79 (KI8, 3374): reason:123 sperrte still ohne
+          // Grund statt ehrlich abzulehnen (strikte Typen).
+          if (body.reason !== undefined && body.reason !== null && !isStr(body.reason))
+            return fail(400, 'invalid_reason', 'Sperrgrund bitte als Text eingeben. Es wurde nichts gesperrt.');
           const banReason = safeAltText(isStr(body.reason) ? body.reason : '', 200, '', 'profile');
           await run(env, 'UPDATE users SET is_banned=1, ban_reason=?1 WHERE id=?2', banReason, target.id);
           await run(env, 'DELETE FROM sessions WHERE user_id=?1', target.id);
@@ -3123,6 +3127,19 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
           }
           const adjustKey = typeof body.idempotency_key === 'string' ? body.idempotency_key.trim() : '';
           if (!idemKeyOk(adjustKey)) return fail(400, 'idempotency_key_invalid', 'Bitte Idempotency-Key angeben.');
+          // Snapshot 79 (KI8, 3374/3378): reason:123 wurde still
+          // ignoriert und gebucht; derselbe Key bei einem ANDEREN
+          // Ziel buchte ein zweites Mal (Key war nur je Ziel
+          // eindeutig, der Vorgang ist aber Akteur+Key).
+          if (body.reason !== undefined && body.reason !== null && !isStr(body.reason))
+            return fail(400, 'invalid_reason', 'Grund bitte als Text eingeben. Es wurde nichts gebucht.');
+          const keyRows = await all(env,
+            'SELECT user_id, meta FROM wallet_transactions WHERE idempotency_key=?1 AND kind=?2 AND user_id<>?3',
+            adjustKey, 'admin_adjust', target.id).catch(() => []);
+          const keyUsedElsewhere = (keyRows || []).some((r) => {
+            try { return JSON.parse(r.meta || '{}').by === user.username; } catch { return false; }
+          });
+          if (keyUsedElsewhere) return fail(409, 'idempotency_conflict', 'Dieser Idempotency-Key wurde schon für eine andere Änderung benutzt. Es wurde nichts gebucht.');
           if (!(await rateLimit(env, `admin-wallet-adjust:${user.id}`, 30, 60))) return fail(429, 'rate_limited', 'Zu viele Änderungen in kurzer Zeit.');
           const result = await applyWalletDelta(env, target, coinsDelta, diamondsDelta, 'admin_adjust',
             adjustKey, { by: user.username });

@@ -1,3 +1,12 @@
+// Flivanto Snapshot 79 / KI6 (3351–3360): Chaträume/Freunde/
+// Dating/Postfach – Suspendierung mit Zeitzonen-Offset für andere
+// wie für sich selbst (3351), Block löscht auch Swipes/Einladungen/
+// Beitrittsanfragen (kein Wiederbeleben nach Entblocken, 3353),
+// Ersteller-Wiedereintritt als creator, ehrliche Creator-Rolle bei
+// Mod-Wechsel, Alt-Rollen/max_members geklemmt (3354), Bilder ohne
+// kurze WebP-Chunks hinter VP8X, Scale-/ALPH-Reserviert-Bits,
+// nicht-kanonischem Base64, PNG-bKGD/tRNS über Bittiefe und JPEG-
+// SOS-Fremdkomponenten (3357). Rest Frontend.
 // Flivanto Snapshot 78 / KI6 (3251–3260): Chaträume/Freunde/
 // Dating/Postfach – Altbestand-Flags/Suspendierung/Session-Ablauf
 // fail-closed und konsistent (3251), Einladungs-Kappung nur aus
@@ -385,6 +394,10 @@ function eligibleSql(alias) {
   // Nachrichten ungelesen, sie standen in Suche/Teilnehmerliste und
   // konnten per Freigabe/Einladung in Räume geholt werden, obwohl
   // sie selbst nichts nutzen dürfen. Haupt-Admin bleibt ausgenommen.
+  // Snapshot 79 (3351): suspended_until mit Zeitzonen-Offset wird
+  // als Instant verglichen (julianday) – substr(...,1,19) schnitt
+  // den Offset ab, sodass ein Konto selbst frei, für andere aber
+  // unsichtbar war (oder umgekehrt noch suspendiert sichtbar).
   // Snapshot 70 (2456): email_verified_at=''/'0'/'false' ist NICHT
   // verifiziert (IS NOT NULL ließ es durch), deactivated_at='' ist
   // nicht deaktiviert, Flag-Schreibweisen wie strictFlag.
@@ -395,8 +408,8 @@ function eligibleSql(alias) {
     AND ((COALESCE(${alias}.is_banned,0) IN (0,'0') OR lower(trim(CAST(COALESCE(${alias}.is_banned,'') AS TEXT))) IN ('false','','null')) OR ${mainAdminSql})
     AND (${alias}.suspended_until IS NULL
       OR lower(trim(CAST(${alias}.suspended_until AS TEXT))) IN ('','0','false','null')
-      OR (datetime(replace(substr(${alias}.suspended_until,1,19),'T',' ')) IS NOT NULL
-        AND replace(substr(${alias}.suspended_until,1,19),'T',' ')<=datetime('now'))
+      OR (julianday(${alias}.suspended_until) IS NOT NULL
+        AND julianday(${alias}.suspended_until)<=julianday('now'))
       OR ${mainAdminSql})
     AND (${alias}.deactivated_at IS NULL OR ${alias}.deactivated_at='')
     AND ${alias}.birthdate IS NOT NULL
@@ -657,12 +670,23 @@ function imageDimensionsAndMetadata(mime, bin) {
         else if (colorType === 2 && len !== 6) hasMetadata = true;
         else if (colorType === 3 && (!plteEntries || len > plteEntries))
           hasMetadata = true;
+        // Snapshot 79 (3357): Farbwerte müssen in die Bittiefe
+        // passen – darüber sind es freie Versteck-Bytes.
+        if ((colorType === 0 && len === 2) || (colorType === 2 && len === 6))
+          for (let i = 0; i < len; i += 2)
+            if (u16be(off + 8 + i) >= 2 ** bitDepth) hasMetadata = true;
       }
       if (colorType >= 0 && type === 'bKGD') {
         const want = colorType === 3 ? 1
           : (colorType === 0 || colorType === 4) ? 2 : 6;
         if (len !== want || (colorType === 3 && !plteEntries))
           hasMetadata = true;
+        // Snapshot 79 (3357): Index/Werte spec-echt (s. tRNS).
+        if (colorType === 3 && len === 1 && plteEntries &&
+            u8(off + 8) >= plteEntries) hasMetadata = true;
+        if (colorType !== 3 && len === want)
+          for (let i = 0; i < len; i += 2)
+            if (u16be(off + 8 + i) >= 2 ** bitDepth) hasMetadata = true;
       }
       if (colorType >= 0 && type === 'sBIT') {
         const want = { 0: 1, 2: 3, 3: 3, 4: 2, 6: 4 }[colorType];
@@ -713,6 +737,7 @@ function imageDimensionsAndMetadata(mime, bin) {
     let off = 2, width = 0, height = 0, hasMetadata = false, seenSos = false;
     let seenSof = false, seenApp0 = false, seenAdobe = false; // 2855
     let sofMarker = 0, seenDri = false; // 3257
+    const sofCompIds = new Set(); // 3357
     const dqtIds = new Set(), dhtIds = new Set(); // 2955
     const allowed = [0xc0, 0xc1, 0xc2, 0xc4, 0xdb, 0xdd, 0xda, 0xe0, 0xee];
     while (off + 2 <= bin.length) { // EOI ist nur 2 Bytes lang
@@ -820,7 +845,7 @@ function imageDimensionsAndMetadata(mime, bin) {
           if (!cid || compIds.has(cid) || (samp >> 4) < 1 || (samp >> 4) > 4 ||
               (samp & 0x0f) < 1 || (samp & 0x0f) > 4 ||
               u8(off + 12 + ci * 3) > 3) hasMetadata = true;
-          compIds.add(cid);
+          compIds.add(cid); sofCompIds.add(cid);
         }
       }
       if (marker === 0xda && len >= 6) {
@@ -831,7 +856,9 @@ function imageDimensionsAndMetadata(mime, bin) {
         const scanIds = new Set();
         for (let ci = 0; ci < scanCount && off + 5 + ci * 2 + 1 < off + 2 + len; ci++) {
           const cid = u8(off + 5 + ci * 2), tab = u8(off + 6 + ci * 2);
-          if (!cid || scanIds.has(cid) || (tab >> 4) > 3 || (tab & 0x0f) > 3)
+          // Snapshot 79 (3357): Scan-Komponente muss im SOF stehen.
+          if (!cid || scanIds.has(cid) || (tab >> 4) > 3 || (tab & 0x0f) > 3 ||
+              (sofCompIds.size && !sofCompIds.has(cid)))
             hasMetadata = true;
           scanIds.add(cid);
         }
@@ -887,7 +914,11 @@ function imageDimensionsAndMetadata(mime, bin) {
       if (type === 'ALPH') {
         if (seenAlph || !seenVp8x || !(vp8xFlags & 0x10) || seenImage)
           hasMetadata = true; // 2956: ALPH nach dem Bild ist ein Versteck
-        if (len >= 1 && (u8(data) & 0xc0)) hasMetadata = true; // reserviert
+        // Snapshot 79 (3357): ALPH braucht Kopf+Alpha-Daten;
+        // Preprocessing-Bits nur 0/1 (2/3 reserviert).
+        if (len < 2) hasMetadata = true;
+        if (len >= 1 && ((u8(data) & 0xc0) || (u8(data) & 0x30) > 0x10))
+          hasMetadata = true; // reserviert
         seenAlph = true;
       }
       if (type === 'VP8 ' || type === 'VP8L') {
@@ -902,11 +933,17 @@ function imageDimensionsAndMetadata(mime, bin) {
         if (vp8xFlags & 0x2e) hasMetadata = true; // Animation/ICC/EXIF/XMP
         if ((vp8xFlags & 0xc1) || u8(data + 1) || u8(data + 2) || u8(data + 3))
           hasMetadata = true; // reservierte Bytes sind kein Versteck
+      } else if (type === 'VP8L' && len < 5) {
+        // Snapshot 79 (3357): Kurzer Bild-Chunk hinter VP8X-
+        // Leinwand lieferte Maße ohne echtes Bild (Fake/Versteck).
+        hasMetadata = true;
       } else if (type === 'VP8L' && len >= 5) {
         if (u8(data) !== 0x2f) return null;
         const bits = u32le(data + 1);
         if (bits >>> 29) hasMetadata = true; // Version fest 0 (2956)
         width = (bits & 0x3fff) + 1; height = ((bits >> 14) & 0x3fff) + 1;
+      } else if (type === 'VP8 ' && len < 10) {
+        hasMetadata = true; // 3357 wie VP8L
       } else if (type === 'VP8 ' && len >= 10) {
         if (u8(data) & 1) hasMetadata = true; // nur Keyframe hat Masse (2956)
         // Snapshot 78 (3257): Frame-Tag spec-echt – Version 0-3
@@ -917,6 +954,10 @@ function imageDimensionsAndMetadata(mime, bin) {
             (frameTag >> 5) > len - 10) hasMetadata = true;
         if (u8(data + 3) !== 0x9d || u8(data + 4) !== 0x01 || u8(data + 5) !== 0x2a)
           return null;
+        // Snapshot 79 (3357): Scale-Bits (oberste 2 je Maß) sind
+        // bei Stillbildern 0 – sonst Versteck-Bits im Kopf.
+        if ((u8(data + 7) & 0xc0) || (u8(data + 9) & 0xc0))
+          hasMetadata = true;
         width = (u8(data + 6) | (u8(data + 7) << 8)) & 0x3fff;
         height = (u8(data + 8) | (u8(data + 9) << 8)) & 0x3fff;
       }
@@ -947,6 +988,11 @@ export function validateImage(img) {
   try { bin = atob(b64); } catch (e) {
     return { error: fail(400, 'invalid_image', 'Ungültiges Bild.') };
   }
+  // Snapshot 79 (3357): Nur kanonisches Base64 – gesetzte Pad-Bits
+  // hinter dem letzten echten Byte sind ein Versteck-Kanal und
+  // Canvas liefert immer die kanonische Form.
+  if (btoa(bin) !== b64)
+    return { error: fail(400, 'invalid_image', 'Ungültiges Bild.') };
   if (bin.length < 12 || bin.length > MAX_IMAGE_BYTES)
     return { error: fail(413, 'image_too_large', 'Bild zu groß. Bitte ein kleineres Bild wählen (max. 256 KB nach Komprimierung).') };
   const b = i => bin.charCodeAt(i);
@@ -1170,17 +1216,23 @@ function roomView(r, meId) {
     id: r.id,
     name: nameBad ? '🚫 Entfernter Raumname' : r.name,
     description: descBad ? '' : (r.description || ''),
-    max_members: r.max_members,
+    // Snapshot 79 (3354/3358): Alt-Werte ehrlich klemmen – 10000
+    // ist keine echte Kapazität (Cap 200), negative/Bruch-Zähler
+    // keine ehrliche Ungelesen-/Teilnehmerzahl.
+    max_members: Math.min(MAX_MEMBERS_CAP, Math.max(MAX_MEMBERS_MIN,
+      Number.isFinite(Number(r.max_members)) && r.max_members != null
+        ? Math.floor(Number(r.max_members)) : MAX_MEMBERS_CAP)),
     visibility: r.visibility === 'private' ? 'private' : 'public',
     is_private: r.visibility === 'private',
     my_invite: !!r.my_invite,
     my_join_request: !!r.my_join_request,
-    member_count: Number(r.member_count || 0),
+    member_count: Math.max(0, Math.floor(Number(r.member_count) || 0)),
     creator: { id: r.creator_id, username: r.creator_username, display_name: safeDisplayName(r.creator_display_name, r.creator_username), avatar_url: safeAvatarUrl(r.creator_avatar_url, r.creator_username) }, // Snapshot 53: avatar_url auch beim Ersteller
     is_creator: r.creator_id === meId,
-    joined: !!r.my_role,
-    my_role: r.my_role || null,
-    unread_count: Number(r.unread_count || 0),
+    joined: ['creator', 'moderator', 'member'].includes(r.my_role),
+    my_role: ['creator', 'moderator', 'member'].includes(r.my_role)
+      ? r.my_role : null,
+    unread_count: Math.max(0, Math.floor(Number(r.unread_count) || 0)),
     last_message_at: r.last_message_at || null,
     created_at: r.created_at,
   };
@@ -1341,21 +1393,27 @@ const canManageAccess = (power) => power.isCreator || power.isRoomMod || power.i
 
 // Atomarer Beitritt mit Sperr-/Kapazitätsprüfung (wie bisher join).
 // Gibt true zurück, wenn die Mitgliedschaft neu angelegt wurde.
-async function tryInsertMember(env, roomId, userId) {
+async function tryInsertMember(env, roomId, userId, creatorId) {
+  // Snapshot 79 (3354): Ersteller, dessen Mitgliedschaft fehlt
+  // (Altbestand), tritt wieder als 'creator' bei statt als
+  // 'member'; Kapazität wie Anzeige auf 2..200 geklemmt (Alt-Wert
+  // 0 machte den Raum für immer „voll“, 10000 sprengte den Cap).
   // Snapshot 54 (851/858): Kapazität zählt wie die Anzeige nur
   // berechtigte Mitglieder (sonst „nicht voll“ in der Liste, aber
   // Beitritt sagt „voll“). Lesestand startet bei der neuesten
   // Nachricht: alte Historie vor dem Beitritt ist nicht „neu“.
   const r = await env.DB.prepare(
     `INSERT OR IGNORE INTO chat_room_members (room_id,user_id,role,last_read_message_id)
-     SELECT ?,?,'member',
+     SELECT ?,?,CASE WHEN ?=(SELECT creator_id FROM chat_rooms WHERE id=?)
+                      THEN 'creator' ELSE 'member' END,
             COALESCE((SELECT MAX(id) FROM chat_room_messages WHERE room_id=?),0)
       WHERE EXISTS (SELECT 1 FROM chat_rooms WHERE id=?)
         AND NOT EXISTS (SELECT 1 FROM chat_room_bans WHERE room_id=? AND user_id=?)
         AND (SELECT COUNT(*) FROM chat_room_members m JOIN users mu ON mu.id=m.user_id
               WHERE m.room_id=? AND ${eligibleSql('mu')})
-            < (SELECT max_members FROM chat_rooms WHERE id=?)`)
-    .bind(roomId, userId, roomId, roomId, roomId, userId, roomId, roomId).run();
+            < (SELECT MIN(MAX(COALESCE(CAST(max_members AS INTEGER),200),2),200)
+                 FROM chat_rooms WHERE id=?)`)
+    .bind(roomId, userId, userId, roomId, roomId, roomId, roomId, userId, roomId, roomId).run();
   return !!(r.meta && r.meta.changes);
 }
 
@@ -1627,6 +1685,15 @@ export async function handleChatRooms(request, env, path) {
         ['DELETE FROM follows WHERE (follower_id=? AND following_id=?) OR (follower_id=? AND following_id=?)', [me.id, targetId, targetId, me.id]],
         ['DELETE FROM follow_requests WHERE (requester_id=? AND target_id=?) OR (requester_id=? AND target_id=?)', [me.id, targetId, targetId, me.id]],
         ['DELETE FROM video_likes WHERE (user_id=? AND video_id IN (SELECT id FROM videos WHERE user_id=?)) OR (user_id=? AND video_id IN (SELECT id FROM videos WHERE user_id=?))', [me.id, targetId, targetId, me.id]],
+        // Snapshot 79 (3353): Auch Swipes, Raum-Einladungen und
+        // Beitrittsanfragen (an Räume des jeweils anderen) enden
+        // mit dem Block – sonst lebten sie nach dem Entblocken
+        // wieder auf (alte Einladung annehmbar, Like zählt weiter).
+        ['DELETE FROM swipes WHERE (from_user_id=? AND to_user_id=?) OR (from_user_id=? AND to_user_id=?)', [me.id, targetId, targetId, me.id]],
+        ['DELETE FROM chat_room_invites WHERE (user_id=? AND invited_by=?) OR (user_id=? AND invited_by=?)', [me.id, targetId, targetId, me.id]],
+        [`DELETE FROM chat_room_join_requests WHERE (user_id=? AND room_id IN (SELECT id FROM chat_rooms WHERE creator_id=?))
+            OR (user_id=? AND room_id IN (SELECT id FROM chat_rooms WHERE creator_id=?))`,
+          [me.id, targetId, targetId, me.id]],
       ]) {
         try { await env.DB.prepare(sql).bind(...binds).run(); }
         catch (e) { /* Tabelle fehlt in Alt-DB */ }
@@ -2154,7 +2221,11 @@ export async function handleChatRooms(request, env, path) {
     const membersTruncated = (results || []).length > limit; // 2757
     const members = (results || []).slice(0, limit).map(m => ({
       id: m.user_id, user_id: m.user_id, username: m.username, display_name: safeDisplayName(m.display_name, m.username),
-      avatar_url: safeAvatarUrl(m.avatar_url, m.username), role: m.role, joined_at: m.joined_at,
+      avatar_url: safeAvatarUrl(m.avatar_url, m.username),
+      // Snapshot 79 (3354): Alt-Rollen ('owner'/'admin') nicht roh
+      // ausliefern – nur Whitelist, sonst member.
+      role: ['creator', 'moderator', 'member'].includes(m.role) ? m.role : 'member',
+      joined_at: m.joined_at,
       is_me: m.user_id === me.id, blocked_by_me: !!m.blocked_by_me,
     }));
     return json({ ok: true, members, member_count: room.member_count,
@@ -2644,7 +2715,10 @@ export async function handleChatRooms(request, env, path) {
     const r = await env.DB.prepare(
       "UPDATE chat_room_members SET role=? WHERE room_id=? AND user_id=? AND role<>'creator' AND role<>?")
       .bind(newRole, roomId, targetId, newRole).run();
-    return json({ ok: true, user_id: targetId, role: newRole,
+    // Snapshot 79 (3354): Creator-Rolle (Altbestand) bleibt creator
+    // – ehrlich melden statt 'member'/'moderator' zu behaupten.
+    const actualRole = targetMember.role === 'creator' ? 'creator' : newRole;
+    return json({ ok: true, user_id: targetId, role: actualRole,
                   changed: !!(r.meta && r.meta.changes) });
   }
 

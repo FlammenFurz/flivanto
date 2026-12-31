@@ -43,6 +43,24 @@
 // hiessen nach Sitz-Index Bot Max statt Bot Tim/Lisa und doppelte
 // Bot-Namen blieben doppelt.
 //
+// Snapshot 79 (KI4) Reparaturen: View teilte Konstanten-Referenzen
+// (MAU_SUITS/MAU_RANKS/KNIFFEL_CATEGORIES/LUDO.starts/TTT.symbols) -
+// Mutieren der View korrumpierte die Engine global (Mau-Deck kaputt).
+// Alt-Punkte werden auf das je Spiel moegliche Maximum gekappt
+// (laufend Vier/Tic-Tac-Toe/Mau/Domino 0, Memory Paare x10, Quiz
+// Runden x1000; vorher 99999 + Host-Finish-Award), unmoegliche
+// Kniffel-Werte (Zweier 9, Full House 24, Kniffel 49) zaehlen nicht,
+// Quiz-Aufloesung verliert ihre Erklaerung nicht mehr in der View
+// (explanation fehlte komplett), Mau pending_draw max 8 (4 Siebenen)
+// und kein Passen an der 7-Strafe vorbei (after_draw+pending),
+// Domino consecutive_passes < aktive Spieler, Vier/Tic-Tac-Toe
+// Stein-/Zeichenzahl kann nicht unmoeglich sein (Gelb 4 : Rot 0),
+// gameInit setzt Titel/tied_seats/move_count frisch und loescht
+// closed/invited/dice_seat aus dem Altspiel (Revanche/Neustart),
+// Whitelist-Skalare (type/move_count/attempts/draw/dice_seat/
+// opening_seat/hand_points/Quiz-Zeiten/Frage-Extra-Felder) aus
+// Altbestand stehen nicht mehr roh in der Zuschauer-View.
+//
 // Snapshot 77 (KI4) Reparaturen: Host-Finish ohne Punkte ist kein
 // Unentschieden mehr (vorher +5 Award fuer alle direkt nach dem
 // Start / bei Mau-Mau+Domino+Vier+Tic-Tac-Toe immer 0:0 = Award-
@@ -630,6 +648,31 @@ function vierNormalizeBoard(st) {
     }
     stack.forEach((seat, i) => { board[VIER.rows - stack.length + i][c] = seat; });
   }
+  // Snapshot 79 (KI4): Rot beginnt, abwechselnd - die Steinzahl
+  // kann nie unmoeglich sein (Gelb 4 : Rot 0 aus Altbestand gab
+  // Gelb einen Vorsprung). Ueberschuss-Steine ehrlich entfernen
+  // (oberster Stein der rechtesten Spalte), Schwerkraft bleibt.
+  // Mit einem Gegangenen endet das Spiel ohnehin per Leave-Block.
+  if (st.players.length >= 2 && !st.players[0].left && !st.players[1].left) {
+    const count = (seat) => board.flat().filter((v) => v === seat).length;
+    const trim = (seat) => {
+      for (let c = VIER.cols - 1; c >= 0; c--) {
+        for (let r = 0; r < VIER.rows; r++) {
+          if (board[r][c] === seat) { board[r][c] = null; return; }
+        }
+      }
+    };
+    while (count(st.players[1].seat) > count(st.players[0].seat)) trim(st.players[1].seat);
+    while (count(st.players[0].seat) > count(st.players[1].seat) + 1) trim(st.players[0].seat);
+    // Entfernte Steine koennen Luecken lassen: wieder kompaktieren.
+    for (let c = 0; c < VIER.cols; c++) {
+      const stack = [];
+      for (let r = 0; r < VIER.rows; r++) if (board[r][c]) stack.push(board[r][c]);
+      for (let r = 0; r < VIER.rows; r++) {
+        board[r][c] = r >= VIER.rows - stack.length ? stack[r - (VIER.rows - stack.length)] : null;
+      }
+    }
+  }
   st.board = board;
   st.move_count = board.flat().filter(Boolean).length;
   st.round = Math.min(21, Math.floor(st.move_count / 2) + 1);
@@ -674,6 +717,20 @@ function tttNormalizeBoard(st) {
   for (let r = 0; r < TTT.size; r++) for (let c = 0; c < TTT.size; c++) {
     const v = raw[r]?.[c];
     if (v != null && seats.has(String(v))) st.board[r][c] = String(v);
+  }
+  // Snapshot 79 (KI4): X beginnt, abwechselnd - Zeichenzahl nie
+  // unmoeglich (X 5 : O 0 aus Altbestand), Ueberschuss entfernen.
+  if (st.players.length >= 2 && !st.players[0].left && !st.players[1].left) {
+    const count = (seat) => st.board.flat().filter((v) => v === seat).length;
+    const trim = (seat) => {
+      for (let r = TTT.size - 1; r >= 0; r--) {
+        for (let c = TTT.size - 1; c >= 0; c--) {
+          if (st.board[r][c] === seat) { st.board[r][c] = null; return; }
+        }
+      }
+    };
+    while (count(st.players[1].seat) > count(st.players[0].seat)) trim(st.players[1].seat);
+    while (count(st.players[0].seat) > count(st.players[1].seat) + 1) trim(st.players[0].seat);
   }
   st.move_count = st.board.flat().filter(Boolean).length;
   st.round = Math.min(5, Math.floor(st.move_count / 2) + 1);
@@ -735,7 +792,9 @@ export function kniffelTotals(sheet) {
     const v = s[c.id];
     // Snapshot 75 (KI4): nur plausible Kategorie-Werte zaehlen
     // (Muell-Block mit -50/9999 blaehte Summen sonst auf).
-    if (Number.isInteger(v) && v >= 0 && v <= KNIFFEL_MAX[c.id]) {
+    // Snapshot 79 (KI4): auch nur erreichbare Werte (Zweier 9,
+    // Full House 24, Kniffel 49, Chance 4 sind unmoeglich).
+    if (kniffelValueOk(c, v)) {
       filled++; if (c.section === 'upper') upper += v; else lower += v;
     }
   }
@@ -745,6 +804,19 @@ export function kniffelTotals(sheet) {
 const KNIFFEL_MAX = { ones: 5, twos: 10, threes: 15, fours: 20, fives: 25, sixes: 30,
   three_of_a_kind: 30, four_of_a_kind: 30, full_house: 25, small_straight: 30,
   large_straight: 40, kniffel: 50, chance: 30 };
+// Snapshot 79 (KI4): Erreichbare Werte je Kategorie - oben nur
+// Vielfache der Zahl, feste Kategorien nur 0 oder ihr Festwert,
+// Pasch/Chance nur echte Wuerfelsummen (5..30) bzw. 0 beim Pasch.
+function kniffelValueOk(cat, v) {
+  if (!Number.isInteger(v) || v < 0 || v > KNIFFEL_MAX[cat.id]) return false;
+  if (cat.section === 'upper') return v % cat.face === 0;
+  if (cat.id === 'full_house') return v === 0 || v === 25;
+  if (cat.id === 'small_straight') return v === 0 || v === 30;
+  if (cat.id === 'large_straight') return v === 0 || v === 40;
+  if (cat.id === 'kniffel') return v === 0 || v === 50;
+  if (cat.id === 'chance') return v >= 5;
+  return v === 0 || v >= 5; // Dreier-/Viererpasch
+}
 // Kategorie-Aliase (deutsch/kurz) -> kanonische ID, sonst null.
 const KNIFFEL_ALIASES = { einer: 'ones', einsen: 'ones', zweier: 'twos', dreier: 'threes',
   vierer: 'fours', fuenfer: 'fives', 'fünfer': 'fives', sechser: 'sixes',
@@ -770,13 +842,16 @@ function kniffelNormalize(st) {
     const sheet = kniffelEmptySheet();
     for (const c of KNIFFEL_CATEGORIES) {
       const v = raw[c.id];
-      if (Number.isInteger(v) && v >= 0 && v <= KNIFFEL_MAX[c.id]) sheet[c.id] = v;
+      if (kniffelValueOk(c, v)) sheet[c.id] = v; // Snapshot 79: nur erreichbare Werte
     }
     st.sheets[p.seat] = sheet;
     st.totals[p.seat] = kniffelTotals(sheet);
-    // scores = Block-Summe; nach Host-Ende darf der +5-Bonus stehen.
+    // scores = Block-Summe; nach Host-Ende darf der +5-Bonus stehen
+    // (Snapshot 79: aber kein Alt-Wert darueber, 99999 wurde Sieger).
     const stored = Number(st.scores[p.seat] || 0);
-    st.scores[p.seat] = st.game_over ? Math.max(st.totals[p.seat].total, stored) : st.totals[p.seat].total;
+    st.scores[p.seat] = st.game_over
+      ? Math.min(st.totals[p.seat].total + 5, Math.max(st.totals[p.seat].total, stored))
+      : st.totals[p.seat].total;
   }
   const dice = Array.isArray(st.dice) ? st.dice : [];
   st.dice = [0, 1, 2, 3, 4].map((i) => (Number.isInteger(dice[i]) && dice[i] >= 1 && dice[i] <= 6 ? dice[i] : null));
@@ -988,9 +1063,16 @@ function mauNormalize(st) {
     st.wished_suit = null;
     if (top) st.current_suit = top.suit;
   }
+  // Snapshot 79 (KI4): Hoechstens 4 Siebenen im Deck = max 8
+  // Strafkarten (Altbestand 32 liess einen Spieler fast das
+  // ganze Deck ziehen).
   st.pending_draw = Number.isInteger(st.pending_draw)
-    ? Math.max(0, Math.min(32, st.pending_draw)) : 0;
+    ? Math.max(0, Math.min(8, st.pending_draw)) : 0;
   if (top?.rank !== '7') st.pending_draw = 0; // Strafkarten nur auf einer 7
+  // Snapshot 79 (KI4): after_draw + offene 7-Strafe ist unmoeglich
+  // (Strafe ziehen setzt aus, 7 legen loescht after_draw) - sonst
+  // passte man an der Strafe vorbei und vererbte sie weiter.
+  if (st.pending_draw > 0) { st.after_draw = false; st.drawn_card = null; }
   st.after_draw = !!st.after_draw && !st.game_over;
   const turnSeat = st.players[st.turn]?.seat;
   // Snapshot 66 (KI4): Ziehen bei leerem Stapel und nur der obersten
@@ -1290,6 +1372,16 @@ function dominoNormalize(st) {
   st.move_count = Number.isInteger(st.move_count) && st.move_count >= 0 ? Math.min(st.move_count, 100000) : 0;
   st.consecutive_passes = Number.isInteger(st.consecutive_passes)
     ? Math.max(0, Math.min(st.players.length, st.consecutive_passes)) : 0;
+  // Snapshot 79 (KI4): Laufendes Spiel kann nie schon alle
+  // aktiven Passen verbraucht haben (dann waere es blockiert
+  // beendet) - Altbestand mit passes=Spielerzahl liess den
+  // naechsten Pass sofort als Blockade-Sieg enden.
+  if (!st.game_over) {
+    const activeCount = st.players.filter((p) => !p.left).length;
+    if (activeCount >= 2) {
+      st.consecutive_passes = Math.min(st.consecutive_passes, activeCount - 1);
+    }
+  }
   st.blocked = !!st.blocked && !!st.game_over;
   const lm = st.last_move;
   const lmTile = dominoTileParts(lm?.tile);
@@ -1331,6 +1423,18 @@ function dominoNormalize(st) {
   }
   st.draw = !!st.draw && !!st.game_over && !st.winner_seat;
   if (!st.game_over) { delete st.hand_points; st.tied_seats = []; }
+  else if (st.hand_points && typeof st.hand_points === 'object') {
+    // Snapshot 79 (KI4): Restpunkte nur echte Zahlen je Sitz
+    // (Alt-Objekte standen in der End-View).
+    st.hand_points = Object.fromEntries(st.players.map((p) => {
+      const v = Number(st.hand_points[p.seat]);
+      return [p.seat, Number.isInteger(v) && v > 0 ? Math.min(v, 168) : 0];
+    }));
+  }
+  // Snapshot 79 (KI4): opening_seat nur ein echter Sitz.
+  if (!seats.has(String(st.opening_seat))) {
+    st.opening_seat = chain[0]?.seat ?? null;
+  } else st.opening_seat = String(st.opening_seat);
   dominoSync(st);
 }
 // Zug an den naechsten aktiven Sitz. Gegangene blockieren nie.
@@ -1640,7 +1744,10 @@ function quizSync(st) {
     st[key] = seatMap(st[key]);
     for (const p of st.players) {
       const v = Number(st[key][p.seat]);
-      st[key][p.seat] = Number.isInteger(v) && v > 0 ? v : 0;
+      // Snapshot 79 (KI4): hoechstens eine richtige Antwort je
+      // Runde - Altbestand zeigte 999 Richtige/Serie.
+      st[key][p.seat] = Number.isInteger(v) && v > 0
+        ? Math.min(v, QUIZ.rounds) : 0;
     }
   }
 }
@@ -1921,6 +2028,12 @@ function quizSanitizeReveal(raw, seats) {
     difficulty: typeof raw.difficulty === 'string' ? raw.difficulty : null,
     options: [...raw.options], correct_index: raw.correct_index,
     correct_answer: raw.options[raw.correct_index],
+    // Snapshot 79 (KI4): Erklaerung der Aufloesung erhalten -
+    // vorher fiel sie beim Normalisieren weg und stand nie in
+    // der View (Frontend zeigt sie in der Aufloesung).
+    explanation: typeof raw.explanation === 'string' && raw.explanation
+      ? raw.explanation.slice(0, 300)
+      : `Richtige Antwort: ${raw.options[raw.correct_index]}`,
     reason: typeof raw.reason === 'string' ? raw.reason : null,
     results,
     revealed_at: Number.isFinite(raw.revealed_at) ? raw.revealed_at : null };
@@ -1969,6 +2082,11 @@ function quizNormalize(st) {
   // Snapshot 64 (KI9): kaputte Frage (Altbestand) nie in die View
   // lassen (options nicht iterierbar = Crash); in Aufloesung/Ende
   // ehrlich aus der oeffentlichen Aufloesung rekonstruieren oder null.
+  // Snapshot 79 (KI4): Zeiten nur echte Zahlen (Alt-Objekte in
+  // reveal_until/question_started_at/deadline_at standen in der View).
+  for (const k of ['question_started_at', 'deadline_at', 'reveal_until']) {
+    if (!Number.isFinite(st[k])) st[k] = null;
+  }
   const qShapeOk = st.question && typeof st.question === 'object'
     && typeof st.question.text === 'string' && st.question.text
     && Array.isArray(st.question.options)
@@ -1981,6 +2099,15 @@ function quizNormalize(st) {
       options: [...st.last_reveal.options], round: st.last_reveal.round,
       total_rounds: QUIZ.rounds,
     } : null;
+  } else if (qShapeOk && st.phase !== 'question') {
+    // Snapshot 79 (KI4): Frage auch in Aufloesung/Ende sauber neu
+    // bauen - Extra-Felder des Alt-Objekts standen in der View.
+    st.question = { text: st.question.text, question: st.question.text,
+      category: typeof st.question.category === 'string' ? st.question.category : 'Allgemein',
+      difficulty: ['leicht', 'mittel', 'schwer'].includes(st.question.difficulty)
+        ? st.question.difficulty : 'mittel',
+      options: [...st.question.options], round: st.round,
+      total_rounds: QUIZ.rounds };
   }
   if (st.game_over) {
     st.phase = 'ended';
@@ -2040,6 +2167,7 @@ function quizNormalize(st) {
   st.question_started_at = Math.min(st.question_started_at, Date.now());
   st.deadline_at = Math.min(st.deadline_at,
     st.question_started_at + QUIZ.time_limit_ms);
+  st.reveal_until = null; // Snapshot 79: keine Aufloesung in der Fragephase
   st.phase = 'question';
   // Snapshot 70 (KI4): History darf keine Aufloesung der laufenden
   // (oder einer spaeteren) Runde enthalten - Altbestand mit
@@ -2247,9 +2375,21 @@ export function normalizeState(st) {
   // Snapshot 69: plus Deckel - kein Spiel vergibt je 1 Mio. Punkte.
   for (const p of st.players) {
     const v = Number(st.scores[p.seat]);
-    st.scores[p.seat] = Number.isFinite(v) && v > 0 ? Math.min(v, 1000000) : 0;
+    // Snapshot 79 (KI4): Punkte sind immer ganze Zahlen.
+    st.scores[p.seat] = Number.isFinite(v) && v > 0
+      ? Math.min(Math.floor(v), 1000000) : 0;
   }
   st.round = Number.isInteger(st.round) && st.round >= 1 ? Math.min(st.round, 99999) : 1;
+  // Snapshot 79 (KI4): Whitelist-Skalare der View duerfen keine
+  // Alt-Objekte sein (type/move_count/attempts als {extra:...}
+  // standen roh in der Zuschauer-View).
+  st.type = typeof st.type === 'string' ? st.type.slice(0, 40) : null;
+  st.move_count = Number.isInteger(st.move_count) && st.move_count >= 0
+    ? Math.min(st.move_count, 100000) : 0;
+  st.attempts = Number.isInteger(st.attempts) && st.attempts >= 0
+    ? Math.min(st.attempts, 100000) : 0;
+  st.game_over = !!st.game_over;
+  if ('closed' in st) st.closed = !!st.closed;
   st.title = typeof st.title === 'string' && st.title ? st.title.slice(0, 80) : (isActive(st) ? GAMES[st.type].title : 'Spiel');
   // Snapshot 68 (KI4): kaputtes tied_seats/message aus Altbestand
   // darf View/gamePlay nicht werfen lassen (Spread auf Objekt).
@@ -2578,6 +2718,43 @@ export function normalizeState(st) {
       if (!st.winning_line.length) st.winning_line = null;
     } else if (st.winning_line != null) st.winning_line = null;
   }
+  // Snapshot 79 (KI4): draw/dice_seat nur echte Werte (Alt-Objekte
+  // standen sonst in der View-Whitelist).
+  st.draw = !!st.draw && !!st.game_over && !st.winner_seat;
+  if (st.dice_seat != null
+    && !st.players.some((p) => p.seat === String(st.dice_seat))) {
+    st.dice_seat = null;
+  } else if (st.dice_seat != null) st.dice_seat = String(st.dice_seat);
+  // Snapshot 79 (KI4): Punkte auf das je Spiel erreichbare
+  // Maximum kappen - Altbestand mit 99999 Punkten wurde sonst
+  // per Host-Finish Sieger (+5 Award), obwohl der Server diese
+  // Punkte nie vergeben hat. Laufend: Vier/Tic-Tac-Toe/Mau-Mau/
+  // Domino vergeben Punkte erst am Ende (0), Memory = Paare x10,
+  // Quiz hoechstens 1000 je abgeschlossener Runde, Lobby immer 0.
+  // Beendet: Sieg-/Unentschieden-Punkte der Engine als Obergrenze
+  // (Mau max. Deck-Wert 340, Domino max. Augensumme 168).
+  if (isActive(st)) {
+    const lobby = st.phase === 'waiting' || st.phase === 'lobby';
+    for (const p of st.players) {
+      let cap = null;
+      if (lobby) cap = 0;
+      else if (isVier(st)) cap = st.game_over ? 25 : 0;
+      else if (isTtt(st)) cap = st.game_over ? 15 : 0;
+      else if (isMau(st)) cap = st.game_over ? 340 : 0;
+      else if (isDomino(st)) cap = st.game_over ? 168 : 0;
+      else if (isMemory(st)) {
+        cap = (st.pairs?.[p.seat] || 0) * MEMORY.points_per_pair
+          + (st.game_over ? 5 : 0); // alter Host-Bonus im Score
+      } else if (isQuiz(st)) {
+        cap = (st.phase === 'question'
+          ? Math.max(0, (st.round || 1) - 1) : (st.round || 1))
+          * QUIZ.max_points;
+      }
+      if (cap !== null) {
+        st.scores[p.seat] = Math.min(Number(st.scores[p.seat] || 0), cap);
+      }
+    }
+  }
   scrubMessage(st); // Snapshot 77 (KI4): kein Geheimnis in der Meldung
   return st;
 }
@@ -2626,6 +2803,13 @@ export function gameInit(st) {
   st = normalizeState(st); // Snapshot 70: kaputter State wirft nie
   st.scores = st.scores || {};
   st.winner_seat = null; st.round = 1; st.bot_last = seatMap();
+  // Snapshot 79 (KI4): Neustart/Revanche erbt keine Alt-Felder -
+  // Titel des vorigen Spiels, tied_seats/move_count fehlten bei
+  // Mensch/Kniffel/Quiz (View meldete undefined), closed/invited
+  // (Live) und dice_seat gehoeren zum alten Spiel.
+  st.tied_seats = []; st.move_count = 0;
+  delete st.closed; delete st.invited; delete st.dice_seat;
+  if (isActive(st)) st.title = GAMES[st.type].title;
   delete st.pending_awards;
   if (!isActive(st)) { // deaktiviert/geloescht: ehrlich nicht startbar
     stripSecrets(st);
@@ -2672,7 +2856,7 @@ export function gameInit(st) {
     delete st.open_ends; delete st.ends; delete st.chain_count;
     delete st.stock_count; delete st.boneyard_count;
     delete st.consecutive_passes; delete st.blocked;
-    delete st.hand_points; delete st.tied_seats;
+    delete st.hand_points; // tied_seats bleibt (Snapshot 79: frisch [] oben)
     if (!isMau(st)) { delete st.hands; delete st.hand_counts; }
   }
   if (isQuiz(st)) {
@@ -3979,7 +4163,11 @@ export function gameView(st, meSeat, status, isHost = false) {
   const mauView = isMau(st) ? (() => {
     const myTurn = base.is_player && canPlay && st.players[st.turn]?.seat === me;
     return {
-      suits: MAU_SUITS, ranks: MAU_RANKS, hand_size: MAU_MAU.hand_size,
+      // Snapshot 79 (KI4): Kopien - die View teilte die Konstanten-
+      // Referenzen, Mutieren der View korrumpierte die Engine.
+      suits: MAU_SUITS.map((s) => ({ ...s })),
+      ranks: MAU_RANKS.map((r) => ({ ...r })),
+      hand_size: MAU_MAU.hand_size,
       hand: base.is_player ? [...(st.hands?.[me] || [])] : [],
       hand_counts: { ...st.hand_counts },
       discard_top: st.discard_top, discard_count: st.discard_count,
@@ -4152,6 +4340,9 @@ export function gameView(st, meSeat, status, isHost = false) {
       can_answer: canAnswer,
       correct_index: revealed ? st.last_reveal.correct_index : null,
       correct_answer: revealed ? st.last_reveal.correct_answer : null,
+      // Snapshot 79 (KI4): Erklaerung nur in der Aufloesung
+      // (Frontend-Feld), vorher nie in der View.
+      explanation: revealed ? (st.last_reveal.explanation ?? null) : null,
       last_reveal: revealed
         ? JSON.parse(JSON.stringify(st.last_reveal)) : null,
       history: JSON.parse(JSON.stringify(st.history || [])),
@@ -4186,7 +4377,8 @@ export function gameView(st, meSeat, status, isHost = false) {
     ...view, ...base, disabled: false, dice_by_player, last_rolls, last_roll,
     ...(isLudo(st) ? {
       can_roll: ludoCanRoll, can_move: ludoCanMove, awaiting_move: ludoAwaitingMove,
-      ludo: { ...LUDO, dice: view.dice ?? null, phase: st.phase,
+      ludo: { ...LUDO, starts: [...LUDO.starts], // Snapshot 79: keine Konstanten-Referenz
+        dice: view.dice ?? null, phase: st.phase,
         turn_seat: ludoTurnSeat, movable: view.movable || [],
         can_roll: ludoCanRoll, can_move: ludoCanMove,
         awaiting_move: ludoAwaitingMove, dice_by_player, last_rolls, last_roll },
@@ -4197,7 +4389,8 @@ export function gameView(st, meSeat, status, isHost = false) {
       // dice = Wuerfel des Spielers am Zug, sheets/totals je Sitz,
       // preview = serverseitig berechnete Punkte je freier Kategorie.
       kniffel: {
-        ...KNIFFEL, categories: KNIFFEL_CATEGORIES,
+        ...KNIFFEL,
+        categories: KNIFFEL_CATEGORIES.map((c) => ({ ...c })), // Snapshot 79: Kopie
         dice: view.dice, held: view.held,
         roll_number: view.roll_number, rolls_left: view.rolls_left,
         can_roll: kniffelCanRoll, can_score: kniffelCanScore,
@@ -4284,7 +4477,8 @@ export function gameView(st, meSeat, status, isHost = false) {
       // Brett-Kodierung fuer das Frontend-Raster (s. Kopf-Kommentar):
       // board[0] = obere Reihe, Werte null | seat, Zeichen X/O je Sitz.
       ttt: {
-        ...TTT, board: view.board, legal_cells: view.legal_cells,
+        ...TTT, symbols: [...TTT.symbols], // Snapshot 79: Kopie statt Referenz
+        board: view.board, legal_cells: view.legal_cells,
         last_move: view.last_move, winning_line: view.winning_line,
         draw: !!view.draw, move_count: view.move_count,
         symbols: st.players.slice(0, 2).map((p, i) => ({
@@ -4324,6 +4518,7 @@ export function gameView(st, meSeat, status, isHost = false) {
       can_answer: quizView.can_answer,
       correct_index: quizView.correct_index,
       correct_answer: quizView.correct_answer,
+      explanation: quizView.explanation,
       last_reveal: quizView.last_reveal,
       history: quizView.history,
       correct_counts: quizView.correct_counts,
