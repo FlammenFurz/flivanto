@@ -2118,3 +2118,6 @@
   bind(); loadLayoutPrefs(); renderGifts(); renderCatalog(); loadRooms();
   window.FlivantoLive = {loadRooms,startLive,joinRoom,leaveRoom,enableMedia,retryMicrophone,retryCamera,flipCamera,fullMediaRestart,state,faceFilters:faceCtrl};
 })();
+
+/* Snapshot 37: Logo fuehrt ueber die Shell nach Home, nicht Shell in Shell. */
+(function(){var b=document.getElementById('brandHome');if(!b)return;b.addEventListener('click',function(e){e.preventDefault();if(parent!==window)parent.postMessage('flivanto:open-feed',location.origin);else location.href='../';});})();
