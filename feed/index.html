@@ -209,30 +209,28 @@ if(parent===window){document.querySelector('.sub').textContent='Tippe auf einen 
 // einmal direkt (in der Shell per bekannter Nachricht, allein über
 // die Startseite mit #news, damit die Shell sie dort zeigen kann).
 // Kein Versions-/News-Eintrag hier (Koordinator), kein Fake-„neu“.
-function openNews(){
- if(parent!==window)parent.postMessage('flivanto:open-news',location.origin);
+function openNews(fromHash){
+ if(parent!==window)parent.postMessage(
+  {type:'flivanto:open-news',fromHash:!!fromHash},location.origin);
  else location.href='../index.html#news'}
-document.getElementById('newsHint').onclick=openNews;
-let newsHashDone=false,newsHashChained=false;
-function newsFromHash(){if(location.hash!=='#news'||newsHashDone)return;
- newsHashDone=true;openNews();
- /* Snapshot 71 (2545, KI5): Home ist der Anfang - der #news-Anker
-    darf keinen toten Zurueck-Druck hinterlassen. In der Shell
-    Anker gleich aus der URL nehmen (News-Sheet hat seinen
-    eigenen Verlaufseintrag und schliesst per Zurueck zuerst);
-    der danach leere Anker-Schritt wird unten ehrlich in den
-    Shell-Verlauf durchgereicht statt auf Home stehen zu bleiben.
-    Kein eigener pushState auf Home: Zurueck am Anfang beendet/
-    geht in den Verlauf, wie Hats es will. */
- if(parent!==window)try{history.replaceState(null,'',
+document.getElementById('newsHint').onclick=()=>openNews(false);
+let newsHashDone=false;
+function newsFromHash(fromHashChange){
+ if(location.hash!=='#news'||newsHashDone)return;
+ newsHashDone=true;
+ /* Snapshot 73 (2704, KI1): #news per Hashchange hat schon einen
+    eigenen Verlaufseintrag gelegt - die Shell uebernimmt genau
+    diesen als News-Schritt (fromHash), statt einen zweiten
+    darueberzulegen und darunter einen geleerten Home-Eintrag als
+    toten Zurueck-Druck stehen zu lassen (71-Verkettung entfernt).
+    Beim Erstladen ist #news Teil des Home-Eintrags: Anker aus
+    der URL nehmen, News bekommt ihren eigenen Schritt, Zurueck
+    landet auf Home. Kein eigener pushState auf Home. */
+ openNews(!!fromHashChange);
+ if(parent!==window&&!fromHashChange)try{history.replaceState(null,'',
   location.pathname+location.search)}catch(e){}}
 addEventListener('hashchange',()=>{
- if(location.hash==='#news'){newsFromHash();return}
- if(newsHashDone&&!newsHashChained&&parent!==window){
-  /* Zurueck ueber den (geleerten) #news-Schritt: Home ist der
-     Anfang, also einen echten Schritt weiter statt toter Druck. */
-  newsHashChained=true;newsHashDone=false;
-  try{history.back()}catch(e){}return}
+ if(location.hash==='#news'){newsFromHash(true);return}
  newsHashDone=false});
 newsFromHash();
 /* Snapshot 69 (2347, KI5): Konto-Sperre stoppt den Mini-Player
@@ -258,14 +256,16 @@ function renderYtMeta(){
  const btn=document.getElementById('ytBtn'),card=document.getElementById('cYt');
  if(ytNow){
   const label=ytNow.ended?'⏹ Zu Ende: '
-   :(ytNow.playing?'▶ Läuft gerade: ':'⏸ Pausiert: ');
+   :(ytNow.unknown?'▶ Im Mini-Player: '
+   :ytNow.playing?'▶ Läuft gerade: ':'⏸ Pausiert: '); // 73: unbekannt != laeuft
   meta('ytMeta',label+ytNow.title
    +(ytSavedMeta?' · '+ytSavedMeta:'')
    +(ytNow.ended?' · rotes Play-Zeichen im YT-Reiter startet wieder'
      :' · Reiterwechsel geht, Live stoppt'));
   if(btn)btn.textContent=ytNow.ended?'▶ Nochmal ansehen →':'▶ Zum Video →';
   if(card)card.setAttribute('aria-label','YouTube in Flivanto öffnen: '
-   +(ytNow.ended?'zu Ende: ':ytNow.playing?'läuft gerade: ':'pausiert: ')
+   +(ytNow.ended?'zu Ende: ':ytNow.unknown?'im Mini-Player: '
+    :ytNow.playing?'läuft gerade: ':'pausiert: ')
    +ytNow.title)}
  else{
   meta('ytMeta',ytSavedMeta);
@@ -287,9 +287,11 @@ addEventListener('message',e=>{
   ytNow={id:d.videoId,
    title:(typeof d.title==='string'&&d.title.trim()
     ?d.title.trim().slice(0,200):'YouTube-Video'),
-   // 69: wie in create - nur ausdrueckliches false ist Pause,
-   // fehlendes playing darf kein falsches „pausiert“ zeigen.
-   playing:d.playing!==false,ended:d.ended===true};
+   // 69/73: wie in create - nur ausdrueckliches false ist Pause
+   // und nur ausdrueckliches true ist „laeuft“; fehlendes
+   // playing ist ehrlich unbekannt statt falschem „laeuft“.
+   playing:d.playing===true,unknown:typeof d.playing!=='boolean',
+   ended:d.ended===true};
   renderYtMeta()}
  else if(d.type==='flivanto:yt-stopped'){
   // 67: Stopp mit fremder Video-ID ist veraltet (neues Lied laeuft
