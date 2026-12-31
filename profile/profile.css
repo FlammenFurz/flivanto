@@ -664,3 +664,41 @@ html.embedded .flv-tabs{margin-top:0}
  .flv-link-row{flex-direction:column}
  .flv-link-row .flv-input:first-child{flex:1 1 auto}
 }
+
+/* Snapshot 53 (KI1, 701-710): Profilbild/Banner/Links Maximum.
+   Banner buendig an der Kartenkante (vorher nur an einem Breakpoint
+   passend), Vorschau des gespeicherten Bilds, Link-Werkzeuge,
+   sichtbare Fehler-Markierung, Touch-Ziele >= 40px. */
+.flv-hero{padding:0 16px 16px}
+.flv-banner{margin:0 -16px;height:132px}
+.flv-hero .flv-ava{margin-top:-46px}
+.flv-img-current{display:flex;align-items:center;gap:10px;margin:8px 0}
+.flv-img-current img{width:72px;height:72px;object-fit:cover;
+ border-radius:14px;border:1px solid var(--line);background:var(--card2)}
+#flv-img-banner .flv-img-current img{width:160px;height:54px}
+.flv-img-current span{color:var(--mut);font-size:13px}
+.flv-crop canvas{max-height:340px;object-fit:contain}
+#flv-img-avatar .flv-crop canvas{max-width:320px;margin:0 auto}
+.flv-link-row{align-items:stretch}
+.flv-link-row .flv-input[data-link-label]{flex:0 1 34%}
+.flv-link-row .flv-input[data-link-url]{flex:1 1 auto;min-width:0}
+.flv-link-tools{display:flex;gap:6px;flex:0 0 auto}
+.flv-link-tools .flv-btn.sm{min-width:40px;min-height:44px;padding:8px 10px}
+.flv-link-tools .flv-btn.sm:disabled{opacity:.35}
+.flv-input[aria-invalid="true"]{border-color:var(--bad);
+ outline:2px solid var(--bad);outline-offset:0}
+.flv-links a:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+@media(max-width:430px){
+ .flv-banner{height:104px}
+ .flv-link-row{flex-direction:row;flex-wrap:wrap}
+ .flv-link-row .flv-input[data-link-label]{flex:1 1 100%}
+ .flv-link-row .flv-input[data-link-url]{flex:1 1 auto}
+}
+@media(max-width:400px){
+ .flv-hero{padding:0 12px 14px}
+ .flv-banner{margin:0 -12px}
+}
+@media(max-width:360px){
+ .flv-hero{padding:0 11px 14px}
+ .flv-banner{margin:0 -11px}
+}
