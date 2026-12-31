@@ -6434,7 +6434,9 @@
         var list = Array.isArray(data.messages) ? data.messages : [];
         /* Server liefert nur die neuesten 50: volle Seite heisst
            moeglicherweise aeltere vorhanden – auch beim Polling. */
-        if (list.length >= 50) state.matchHasOlder = true;
+        if (typeof data.has_more === 'boolean')
+          state.matchHasOlder = data.has_more;
+        else if (list.length >= 50) state.matchHasOlder = true;
         else if (initial) state.matchHasOlder = false;
         var prevMax = 0;
         state.matchMessages.forEach(function (m) {
@@ -6546,7 +6548,8 @@
             var idn = num(m && m.id);
             return idn != null && idn < num(oldest);
           });
-          state.matchHasOlder = list.length >= 50 && progressed &&
+          state.matchHasOlder = (typeof data.has_more === 'boolean'
+            ? data.has_more : list.length >= 50) && progressed &&
             list.length > 0;
           mergeMatchMessages(list);
           renderMatchMessages('keep');
