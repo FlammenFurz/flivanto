@@ -2,7 +2,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#07031a"><meta name="color-scheme" content="dark">
 <title>Flivanto Home</title>
-<meta name="description" content="Flivanto Home: Live, YouTube, Chaträume, Freunde, Spiele-Raum mit Mensch ärgere dich nicht, Vier gewinnt und Tic-Tac-Toe, und Profil.">
+<meta name="description" content="Flivanto Home: Live, YouTube, Chaträume, Freunde, Spiele-Raum mit 4 Spielen (Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe und Kniffel) und Profil.">
 <script>document.documentElement.classList.add('js-anim')</script>
 <style>
 *{box-sizing:border-box}html{background:#07031a;color-scheme:dark}html,body{margin:0;background:#07031a;color:#fff;font-family:system-ui,sans-serif;overscroll-behavior-y:contain;overflow-x:hidden;overflow-x:clip}
@@ -62,7 +62,7 @@ h1 .grad{background:linear-gradient(90deg,#ff2e88,#7b2bff,#22c8ff,#ff2e88);-webk
 .badge.neutral{background:#ffffff26;color:#e6e1ff;font-weight:700}
 .js-anim .badge:not(.neutral):not([hidden]){animation:badgePulse 1.8s ease-in-out infinite}
 @keyframes badgePulse{0%,100%{transform:scale(1);box-shadow:0 0 0 0 #ff003366}50%{transform:scale(1.05);box-shadow:0 0 0 7px #ff003300}}
-#gamesMeta{-webkit-line-clamp:3} /* 57 (1108): 3 Spiele, nichts abschneiden */
+#gamesMeta{-webkit-line-clamp:4} /* 58 (1205): 4 Spiele, nichts abschneiden */
 .meta{margin:-6px 0 14px;color:#9fd8ff;font-size:13.5px;line-height:1.35;min-height:18px;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 /* Snapshot 47 (160): Platz fuer die Stand-Zeile ist immer reserviert,
    Karten/Buttons springen nicht, wenn der echte Stand nachlaedt. */
@@ -143,7 +143,7 @@ body.anim-off .card .ico,body.anim-off .card .btn,body.anim-off .card .btn::afte
 <noscript><p class="statusline">Bitte JavaScript aktivieren – sonst gehen die Bereiche hier nicht.</p></noscript>
 <button type="button" class="card live" id="cLive" aria-describedby="liveMeta" aria-label="Live öffnen: live gehen oder echte Lives ansehen"><span class="badge" id="liveBadge" hidden></span>
  <span class="ico" aria-hidden="true">🎥</span><span class="h">Live</span>
- <span class="p">Live gehen oder echte Lives ansehen – mit Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe und Videochat.</span><span class="liveHosts" id="liveHosts" hidden aria-hidden="true"></span><span class="meta" id="liveMeta"></span>
+ <span class="p">Live gehen oder echte Lives ansehen – mit Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel und Videochat.</span><span class="liveHosts" id="liveHosts" hidden aria-hidden="true"></span><span class="meta" id="liveMeta"></span>
  <span class="btn" id="liveBtn">Jetzt live gehen →</span></button>
 <button type="button" class="card yt" id="cYt" aria-describedby="ytMeta" aria-label="YouTube in Flivanto öffnen: suchen, Link einfügen und Videos merken">
  <span class="ico" aria-hidden="true"><svg class="ytmark" viewBox="0 0 28 20" focusable="false"><rect width="28" height="20" rx="5" fill="#f00"/><path d="M11 5.5v9l8-4.5z" fill="#fff"/></svg></span>
@@ -162,9 +162,9 @@ body.anim-off .card .ico,body.anim-off .card .btn,body.anim-off .card .btn::afte
  <span class="ico" aria-hidden="true">💘</span><span class="h">Dating</span>
  <span class="p">Dein Dating-Profil ist da – entdecke Menschen in deiner Nähe. Genaue Adresse oder Koordinaten sieht niemand.</span><span class="meta" id="datingMeta"></span>
  <span class="btn">Dating öffnen →</span></button>
-<button type="button" class="card games" id="cGames" aria-describedby="gamesMeta" aria-label="Spiele-Raum öffnen: Mensch ärgere dich nicht, Vier gewinnt und Tic-Tac-Toe, 3 Spiele">
+<button type="button" class="card games" id="cGames" aria-describedby="gamesMeta" aria-label="Spiele-Raum öffnen: Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe und Kniffel, 4 Spiele">
  <span class="ico" aria-hidden="true">🎮</span><span class="h">Spiele-Raum</span>
- <span class="p" id="gamesText">Mensch ärgere dich nicht, Vier gewinnt und Tic-Tac-Toe – die 3 Spiele im Live oder ohne Stream im Raum.</span><span class="meta" id="gamesMeta">3 Spiele</span>
+ <span class="p" id="gamesText">Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe und Kniffel – die 4 Spiele im Live oder ohne Stream im Raum.</span><span class="meta" id="gamesMeta">4 Spiele</span>
  <span class="btn">Jetzt spielen →</span></button>
 <button type="button" class="card profil" id="cProfil" aria-describedby="profilMeta" aria-label="Profil öffnen: dein Profil und Posteingang">
  <span class="ico" id="profilIco" aria-hidden="true">👤</span><span class="h">Profil</span>
@@ -234,9 +234,10 @@ function setPeopleStack(id,people){const box=$(id);if(!box)return;box.innerHTML=
    s.textContent=(name[0]||'?').toUpperCase();box.appendChild(s)}});
  box.hidden=false}
 function setLiveHosts(live){setPeopleStack('liveHosts',live)}
-// Snapshot 57 (1101-1110, KI1): Genau 3 Spiele – „Mensch ärgere
-// dich nicht“ und „Vier gewinnt“ (bleiben) und „Tic-Tac-Toe“ (neu,
-// echt gebaut). Home nennt nur diese drei und leitet nie eine
+// Snapshot 58 (1201-1210, KI1): Genau 4 Spiele – „Mensch ärgere
+// dich nicht“, „Vier gewinnt“, „Tic-Tac-Toe“ (bleiben) und
+// „Kniffel“ (neu, echt gebaut). Home nennt nur diese vier und
+// leitet nie eine
 // Gesamtzahl aus dem Katalog ab (keine alte Gesamtzahl, kein
 // anderes Spiel wird angezeigt oder beworben). Spielerzahlen nur,
 // wenn der echte Katalog-Eintrag sie nennt; fehlt ein Eintrag im
@@ -252,15 +253,17 @@ function setLiveHosts(live){setPeopleStack('liveHosts',live)}
  const mensch=findGame(/ludo|mensch/i,/mensch ärgere dich nicht/i);
  const vier=findGame(/vier|connect/i,/vier gewinnt|connect\s?4/i);
  const tic=findGame(/tic[-_ ]?tac[-_ ]?toe/i,/tic[-_ ]?tac[-_ ]?toe/i);
- $('gamesText').textContent='Mensch ärgere dich nicht, Vier gewinnt und Tic-Tac-Toe – die 3 Spiele im Live oder ohne Stream im Raum.';
- $('cGames').setAttribute('aria-label','Spiele-Raum öffnen: Mensch ärgere dich nicht, Vier gewinnt und Tic-Tac-Toe, 3 Spiele');
- if(!mensch||!vier||!tic){
-  meta('gamesMeta','3 Spiele · Spiele-Katalog gerade nicht vollständig ladbar – Spiele-Raum geht trotzdem');return}
+ const kniffel=findGame(/kniffel|yahtzee/i,/kniffel/i);
+ $('gamesText').textContent='Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe und Kniffel – die 4 Spiele im Live oder ohne Stream im Raum.';
+ $('cGames').setAttribute('aria-label','Spiele-Raum öffnen: Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe und Kniffel, 4 Spiele');
+ if(!mensch||!vier||!tic||!kniffel){
+  meta('gamesMeta','4 Spiele · Spiele-Katalog gerade nicht vollständig ladbar – Spiele-Raum geht trotzdem');return}
  const part=(name,g)=>{const m=Number.isFinite(+g.max)&&+g.max>0?+g.max:0;
   return name+(m?' bis zu '+(m===1?'1 Spieler':m+' Spieler'):'')};
- meta('gamesMeta','3 Spiele · '+part('Mensch ärgere dich nicht',mensch)
+ meta('gamesMeta','4 Spiele · '+part('Mensch ärgere dich nicht',mensch)
   +' · '+part('Vier gewinnt',vier)
-  +' · '+part('Tic-Tac-Toe',tic));})();
+  +' · '+part('Tic-Tac-Toe',tic)
+  +' · '+part('Kniffel',kniffel));})();
 async function getJson(path){
  const c=new AbortController(),t=setTimeout(()=>c.abort(),6000);
  try{const r=await fetch(path,{credentials:'same-origin',cache:'no-store',
@@ -448,6 +451,15 @@ addEventListener('pageshow',()=>{setLeaving(false);
  if(Date.now()-standAt>15000)loadStand()});
 addEventListener('online',()=>{
  if(!document.hidden&&(wasOffline||Date.now()-standAt>3000))loadStand(wasOffline)});
+// Snapshot 58 (1210, KI1): Home-Reiter erneut angetippt (Shell
+// meldet es) – nach oben scrollen und echten Stand frisch laden,
+// statt auf altem Stand stehen zu bleiben. Nur von der Shell.
+addEventListener('message',e=>{
+ if(e.origin!==location.origin||e.source!==parent||parent===window)return;
+ if(e.data!=='flivanto:refresh-home')return;
+ setLeaving(false);
+ scrollTo({top:0,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
+ if(!sessionGone)loadStand()});
 
 // Snapshot 38: Karten einfliegen lassen, wenn sie sichtbar werden.
 // Sicherheit: nach 2,5s sind alle Karten sichtbar, auch ohne Observer.
