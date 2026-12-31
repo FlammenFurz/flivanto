@@ -828,6 +828,7 @@
   async function startLive(){
     if(state.busy) return;
     if(state.room){ toast('Du bist schon in einem Live.'); return; }
+    stopYoutubeInShell(); // Start-Tipp (auch 1. Tipp bei altem Live): YouTube aus
     const ownLiveRunning = state.currentLive
       && (state.currentLive.participants || []).some(x=>x.is_me && x.role === 'host');
     if(ownLiveRunning && Date.now() - state.startArmAt > 4000){
@@ -837,7 +838,6 @@
       return;
     }
     state.busy = true;
-    stopYoutubeInShell(); // eigenes Live startet: YouTube sofort aus
     const hadMedia = !!state.localStream?.active;
     $$('[data-join]',els.roomList).forEach(b=>setBusy(b,true));
     const btn = $('#startLiveBtn');
@@ -874,6 +874,7 @@
   async function joinRoom(roomId){
     if(state.busy || !roomId) return;
     if(state.room?.id === roomId){ toast('Du bist schon in diesem Live.'); return; }
+    stopYoutubeInShell(); // Live anschauen beginnt mit dem Tipp, nicht erst nach dem Beitritt
     state.busy = true;
     const btn = $$('[data-join]',els.roomList).find(b=>b.dataset.join === String(roomId));
     $$('[data-join]',els.roomList).forEach(b=>setBusy(b,true));
@@ -933,7 +934,10 @@
     // wuerde zwar nicht gesendet, aber Kamera/Mikro blieben an).
     // Host/Gast behalten ihre Medien; Gast-Kamera startet erst nach
     // Freigabe ueber becomeGuest/maybeBecomeGuest.
-    if(state.me?.role === 'viewer' && (state.localStream || state.screenStream)) stopMedia();
+    // Snapshot 51 (KI2): Auch bei unbekannter Rolle (kein is_me in der
+    // Teilnehmerliste) ist man faktisch Zuschauer: Medien aus. Nur
+    // bekannter Host/Gast behaelt Kamera/Mikro.
+    if(!['host','guest'].includes(state.me?.role) && (state.localStream || state.screenStream)) stopMedia();
     startPolling(); pollRoom();
     history.replaceState(null,'','#live/' + encodeURIComponent(room.id));
   }
@@ -1062,6 +1066,7 @@
         // zusaetzlich erzeugt (keine Doppelung).
       }
       if(data.room) updateRoom(data.room);
+      if(state.room?.id !== roomId || state.leaving) return; // Raum beendet/verlassen: nichts mehr verarbeiten
       state.interactive.ready = true;
       // Signale der Reihe nach, aber nicht im Poll-Weg: ein langsames
       // Offer/Answer darf Chat und Raum-Updates nicht blockieren.
@@ -1707,7 +1712,8 @@
   function giftCardHtml(name,icon,coins,attr){
     // Host kann sich selbst nichts senden: Karten ehrlich deaktiviert
     // statt erst nach dem Tippen mit Fehler zu antworten.
-    const off = isHost() ? ' disabled aria-disabled="true" title="Im eigenen Live kannst du dir kein Geschenk senden"' : '';
+    const off = !state.room ? ' disabled aria-disabled="true" title="Geschenke gibt es nur im Live"'
+      : isHost() ? ' disabled aria-disabled="true" title="Im eigenen Live kannst du dir kein Geschenk senden"' : '';
     const hint = INTERACTIVE_GIFT_HINTS[giftActionKind(name)] || '';
     return `<button class="gift-card" type="button" data-${attr}="${esc(name)}"${off}>
         <span class="gift-icon">${icon}</span><strong>${esc(name)}</strong><small>${coins.toLocaleString('de-DE')} Coins</small>${hint ? `<em>${hint}</em>` : ''}
@@ -1831,7 +1837,7 @@
     }
     finally{
       state.giftSending = false;
-      $$('[data-gift],[data-strip-gift]').forEach(b=>b.disabled = isHost());
+      $$('[data-gift],[data-strip-gift]').forEach(b=>b.disabled = isHost() || !state.room);
     }
     return sent;
   }
