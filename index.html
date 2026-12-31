@@ -451,7 +451,7 @@ nav .ico img{width:24px;height:24px;border:0;border-radius:50%;
 <div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" aria-hidden="true"><div class="card"><h2 id="sheetTitle"></h2><div id="sheetBody"></div>
 <div class="actions"><button type="button" class="primary" id="sheetClose">Schließen</button></div></div></div>
 <script>
-const VERSION='2026.12.31-72';
+const VERSION='2026.12.31-73';
 const $=s=>document.querySelector(s);
 async function api(path,body){
  // Snapshot 47 (151): nie endlos haengen (Formular bliebe fuer immer
@@ -585,6 +585,17 @@ function openNewsAfterBoot(){
      {type:'flivanto:open-src',src:'games/index.html'}
        Bereichswechsel (src nur bekannte Bereiche, relativ):
        Shell navigiert als genau ein Schritt.
+     {type:'flivanto:open-youtube-video',videoId:'11 Zeichen'}
+     {type:'flivanto:open-youtube-link',url:'https://…'}
+       Snapshot 77 (3101-3110, KI1): YouTube-Link aus einem
+       Profil/Bereich oeffnet IN Flivanto (YT-Reiter,
+       create/index.html#youtube&v=VIDEOID bzw.
+       #youtube&link=<urlencoded>), nie die externe YouTube-
+       App/Website. Shell prueft Origin/Absender (oben),
+       Video-ID-Format und bei Links nur echte
+       youtube.com/youtu.be-Hosts (https, kein Userinfo/Port,
+       kein /redirect). Genau ein Verlaufsschritt: Zurueck
+       geht eins zurueck, z. B. ins Profil.
    Shell -> Bereich:
      {type:'flivanto:back',id:'chat-raum'}
        Handy-Zurueck hat diesen Schritt genommen: Bereich schliesst
@@ -964,6 +975,40 @@ $('#bForgot').onclick=()=>mailHelp('/api/password-reset/request',
 $('#bResend').onclick=()=>mailHelp('/api/resend-verification',
  'Wenn ein Konto existiert, wurde ein neuer Bestätigungs-Link gesendet.');
 document.querySelectorAll('#nav button').forEach(b=>b.onclick=()=>go(b.dataset.src));
+/* Snapshot 77 (3101-3110, KI1): YouTube-Profil-Link in YT oeffnen.
+   Nur echte Video-IDs (genau 11 Zeichen) und nur echte
+   youtube.com/youtu.be-Hosts per https – Lookalikes
+   (youtube.com.evil.example, evil-youtube.com), Userinfo-Tricks
+   (youtube.com@evil.example), fremde Ports, http:, javascript:,
+   Leerzeichen/Backslash und der offene /redirect-Weiterleiter
+   werden abgelehnt. Navigiert wird ausschliesslich intern per
+   go() (genau ein Schritt, YT-Reiter aktiv, Mini-Player laeuft
+   weiter); ein externes Oeffnen gibt es hier nicht. */
+function ytOpenVideoId(v){
+ return typeof v==='string'&&/^[A-Za-z0-9_-]{11}$/.test(v)?v:null}
+function ytOpenLink(v){
+ if(typeof v!=='string'||!v||v.length>2048
+  ||/[\s\u0000-\u001f\u007f\\]/.test(v))return null;
+ let u;try{u=new URL(v)}catch(e){return null}
+ if(u.protocol!=='https:'||u.username||u.password||u.port)return null;
+ if(!(u.hostname==='youtu.be'||/(^|\.)youtube\.com$/.test(u.hostname)
+      ||/(^|\.)youtube-nocookie\.com$/.test(u.hostname)))return null;
+ if(u.pathname==='/redirect'||u.pathname.startsWith('/redirect/'))
+  return null;
+ return u.href}
+/* open-src darf das Protokoll nicht umgehen: #youtube&v=/&link=
+   wird genauso streng geprueft (genau ein Parameter, Link nur
+   urlencoded), unbekannte YT-Parameter werden abgelehnt. */
+function ytOpenSrcOk(src){
+ const m=src.match(/^create\/index\.html#youtube(?:&(.+))?$/);
+ if(!m)return true;
+ if(!m[1])return true;
+ const p=m[1].match(/^(v|link)=([^&]+)$/);
+ if(!p)return false;
+ if(p[1]==='v')return !!ytOpenVideoId(p[2]);
+ let decoded;try{decoded=decodeURIComponent(p[2])}catch(e){return false}
+ const link=ytOpenLink(decoded);
+ return !!link&&encodeURIComponent(link)===p[2]}
 addEventListener('message',e=>{
  if(e.origin!==location.origin||e.source!==$('#frame').contentWindow)return;
  /* Snapshot 58 (1209, KI1): Navigations-/News-Nachrichten nur,
@@ -1059,7 +1104,9 @@ addEventListener('message',e=>{
  if($('#authAnim').classList.contains('on')){
   const navMsg=(e.data&&typeof e.data==='object'
     &&['flivanto:subview-open','flivanto:subview-close',
-       'flivanto:open-src','flivanto:open-profile'].includes(e.data.type))
+       'flivanto:open-src','flivanto:open-profile',
+       'flivanto:open-youtube-video',
+       'flivanto:open-youtube-link'].includes(e.data.type))
    ||['flivanto:open-live','flivanto:open-games','flivanto:open-create',
       'flivanto:open-youtube','flivanto:open-feed','flivanto:close-create',
       'flivanto:open-chat','flivanto:open-profile'].includes(e.data);
@@ -1092,9 +1139,23 @@ addEventListener('message',e=>{
    if(i>=0&&i<navIndex){navStack.splice(i,1);navIndex--}}
   return}
  if(e.data&&e.data.type==='flivanto:subview-closed')return;
+ /* 77 (3101/3102): Profil-YouTube-Link intern in den YT-Reiter.
+    Ungueltige ID/URL = ehrlich gar nichts (kein externer Link,
+    kein Verlaufsschritt). Origin/Absender sind oben geprueft,
+    App sichtbar und kein Start-Overlay (2809-Block oben). */
+ if(e.data&&e.data.type==='flivanto:open-youtube-video'){
+  const id=ytOpenVideoId(e.data.videoId);
+  if(id)go('create/index.html#youtube&v='+id);
+  return}
+ if(e.data&&e.data.type==='flivanto:open-youtube-link'){
+  const link=ytOpenLink(e.data.url);
+  if(link)go('create/index.html#youtube&link='
+   +encodeURIComponent(link));
+  return}
  if(e.data&&e.data.type==='flivanto:open-src'){
   const src=String(e.data.src||'');
-  if(/^(feed|games|live|create|chat|profile)\/index\.html([?#][^\s]*)?$/.test(src))
+  if(/^(feed|games|live|create|chat|profile)\/index\.html([?#][^\s]*)?$/.test(src)
+   &&ytOpenSrcOk(src))
    go(src);
   return}
  if(e.data==='flivanto:open-live')go('live/index.html#live');
@@ -2038,6 +2099,10 @@ async function checkUpdate(restore){
 // Snapshot 41: News-Feed mit echten Updates, neueste zuerst.
 // Snapshot 45: Aufgaben 51-100, fuenf KIs.
 const NEWS=[
+ {date:'31.12.2026',version:'2026.12.31-73',title:'Aufgaben 3101–3200, YouTube-Profil-Link öffnet in YT, alle 8 Spiele fehlerfrei, kein neues Spiel',
+  removed:['Kein neues Spiel – weiter genau 8 Spiele, erst laufen alle fehlerfrei','YouTube-Links im Profil öffnen nicht mehr extern in der YouTube-App oder einem neuen Tab','Award-Farming und gefälschte Punkte aus altem Spielstand entfernt, Geheimnisse stehen nicht mehr in Spiel-Nachrichten','Stille Teil-Buchungen entfernt: falsche Mengen bei Shop und Live-Geschenken werden ehrlich abgelehnt'],
+  added:['YouTube-Profil-Link öffnet in Flivanto YT: Video spielt hier ab, Kanal- und Playlist-Links zeigen eine ehrliche Meldung im YT-Bereich, Zurück geht eins zurück ins Profil'],
+  fixed:['Alle 8 Spiele komplett durchgespielt: Mensch, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory, Quiz – Bot Tim/Lisa normal, Spieler kann Bot-Platz übernehmen, Spielfeld genau angepasst, Bildschirm bleibt beim Ziehen fest, Würfeln erst nach Zugende','Live: Verbotenes Wort wirft niemanden mehr aus dem Live, echter Block gilt sofort, freigegebener Gast kann ohne Kamera mitspielen, 71 Geschenke nur im Live, YouTube stoppt bei Live','YouTube bleibt in Flivanto, Mini-Player läuft beim Reiterwechsel weiter ohne Doppelton, Suche ohne Schlüssel ehrlich, Link und Merken gehen','Chat/Dating: Block und Raum-Bann gelten echt, Koordinaten nie gezeigt, Bilder ohne Standort-Daten, YouTube-Profil-Links öffnen in YT','Profil/Wallet: Erfolg nur mit echtem Server-Echo, Guthaben wird nie gesenkt, nur Überschuss über dem Mindeststand ausgebbar, Geschenke nur im Live, Admin nur MrFlammenfurz','Backend/Moderation: falsche Typen und Mengen ehrlich abgelehnt, Hass, Anbahnung und Minderjährigen-Schutz strenger, Doku, Nachrichten, Gesundheit und Hardtekk frei, CSAM sofort permanent, Haupt-Admin nie gesperrt','Nur Ich bin kein Roboter, keine Beispiel-Videos, kein Upload']},
  {date:'31.12.2026',version:'2026.12.31-72',title:'Aufgaben 3001–3100, alle 8 Spiele fehlerfrei, kein neues Spiel',
   removed:['Kein neues Spiel – weiter genau 8 Spiele, erst laufen alle fehlerfrei','Versteckte Spiel-Geheimnisse aus altem Verlauf entfernt: Memory-, Mau-Mau- und Domino-Altstände verraten keine Karten oder Motive mehr','Fremde Admin-Flaggen geben nirgends mehr Admin-Rechte – Admin ist nur MrFlammenfurz','Bild-Vorschaubilder mit Standort-/Kamera-Daten werden abgelehnt und nicht ausgeliefert'],
   added:['Ehrliche Mehr-Anzeigen bei Dating, Umgebung, Folge-Anfragen und Match-Nachrichten','Profil-Spielsymbole für Tic-Tac-Toe und Kniffel jetzt überall gleich'],
