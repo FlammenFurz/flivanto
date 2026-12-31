@@ -280,3 +280,13 @@ body::before{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
 .ytCardBtns button{min-height:40px}
 .ytRecent button,.ytResultsHead button{min-height:36px}
 .ytNotice button{min-width:36px;min-height:36px}
+
+/* Snapshot 59 (KI6, 1359-1360): Suchfeld-Fokus sichtbar (das Feld
+   selbst hat outline:none, die Pille zeigt den Fokus), Karten-
+   Knoepfe umbrechen statt auf 320px zu quetschen, Karten-Titel
+   tastatursichtbar. Rotes Play-Zeichen unveraendert. */
+.ytSearchRow:focus-within{outline:3px solid #fff;outline-offset:2px}
+.ytRow input[type=url]:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.ytCardTitle:focus-visible{outline:3px solid #fff;outline-offset:2px;border-radius:8px}
+.ytCardBtns{flex-wrap:wrap}
+.ytCardBtns button{flex:1 1 auto}
