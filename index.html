@@ -451,7 +451,7 @@ nav .ico img{width:24px;height:24px;border:0;border-radius:50%;
 <div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" aria-hidden="true"><div class="card"><h2 id="sheetTitle"></h2><div id="sheetBody"></div>
 <div class="actions"><button type="button" class="primary" id="sheetClose">Schließen</button></div></div></div>
 <script>
-const VERSION='2026.12.31-77';
+const VERSION='2026.12.31-78';
 const $=s=>document.querySelector(s);
 async function api(path,body){
  // Snapshot 47 (151): nie endlos haengen (Formular bliebe fuer immer
@@ -478,7 +478,10 @@ async function api(path,body){
      Liste) ehrlich als leere Antwort werten statt TypeError
      auf Englisch im Formular bzw. in der Mail-Hilfe. */
   if(!d||typeof d!=='object'||Array.isArray(d))d={};
-  if(!r.ok)throw new Error(typeof d.error==='string'&&d.error
+  /* 82 (3602): ok:false ist auch bei HTTP 200 ein Fehler (wie
+     bootFetch) – sonst meldete die Registrierung „Fast
+     geschafft“, obwohl der Server abgelehnt hat. */
+  if(!r.ok||d.ok===false)throw new Error(typeof d.error==='string'&&d.error
    ?d.error:'Gerade nicht möglich. Bitte erneut versuchen.');
   return d;
  }catch(e){
@@ -1005,7 +1008,7 @@ async function mailHelp(path,okText){
   $('#msg').textContent='Bitte trage oben deine E-Mail-Adresse ein und tippe dann erneut.';
   $('#fLogin [name=login]').focus({preventScroll:true});return}
  busy($('#fLogin'),true);
- try{const d=await api(path,{email,human:true});$('#msg').textContent=d.message||okText;
+ try{const d=await api(path,{email,human:true});$('#msg').textContent=typeof d.message==='string'&&d.message?d.message:okText; /* 82 (3602) */
   $('#msg').focus({preventScroll:true})}
  catch(err){$('#msg').textContent=err.message;$('#msg').focus({preventScroll:true})}
  finally{human.checked=false;busy($('#fLogin'),false)}}
@@ -2006,6 +2009,17 @@ addEventListener('popstate',e=>{
  if(!st||st.flv!==72||st.gen!==NAV_GEN){history.back();return}
  const target=navStack.findIndex(x=>x.id===st.id);
  if(target<0){history.back();return}
+ /* 82 (3603): Start-Overlay (Ladebalken/Problem/Willkommen) ist
+    modal und kein eigener Verlaufsschritt. Zurueck darauf
+    verbrauchte sonst unsichtbar den Formular-Schritt dahinter
+    (Problem-Seite blieb, naechstes Zurueck beendete, ohne je
+    den Start gezeigt zu haben). Schritt zurueckgeben, bis
+    Trotzdem weiter/Erneut versuchen gewaehlt wird; laufende
+    Programm-Traversierung (Reset nach Willkommen) bleibt frei. */
+ if($('#authAnim').classList.contains('on')
+  &&!navPendingAfterPop&&!navResetting&&target!==navIndex){
+  if(target<navIndex)history.forward();else history.back();
+  return}
  /* Snapshot 72 (KI1): Reset laeuft - Zwischen-/Bereichs-Eintraege
     ohne Zwischen-Anzeige weiter zurueck, erst am Ziel anwenden. */
  if(navPendingAfterPop&&target>navPendingTarget){
@@ -2109,7 +2123,7 @@ async function openMod(restore){
     try{const r=await api('/api/me/moderation/appeal',{text});
      if(input.isConnected)input.value='';
      if(navTop().kind==='sheet')navTop().appealText='';
-     alert(r.message||'Gesendet.')}
+     alert(typeof r.message==='string'&&r.message?r.message:'Gesendet.')} /* 82 (3602) */
     catch(err){alert(err.message)}finally{b.disabled=false}};
  }catch(e){if(!stale())sheet('⚠️ Konto-Status','<p>'+esc(e.message)+'</p>',{kind:'mod'})}
  finally{if(seq===modSeq)modLoading=false}}
@@ -2179,6 +2193,10 @@ async function checkUpdate(restore){
 // Snapshot 41: News-Feed mit echten Updates, neueste zuerst.
 // Snapshot 45: Aufgaben 51-100, fuenf KIs.
 const NEWS=[
+ {date:'31.12.2026',version:'2026.12.31-78',title:'Aufgaben 3601–3700, alle 8 Spiele fehlerfrei, kein neues Spiel',
+  removed:['Kein neues Spiel – weiter genau 8 Spiele, erst laufen alle fehlerfrei','Stille Fake-Erfolge entfernt: ignorierte Empfänger-, Preis-, Mengen-, Privat- und Termin-Felder werden ehrlich abgelehnt statt falsch gebucht oder öffentlich gestartet','Fremde verschachtelte Identitäten, falsche Absender und Bild-Versteck-Kanäle entfernt'],
+  added:['Update startet auch nach langer offener App von selbst neu','Quiz-, Live- und Spiele-Knöpfe sperren ehrlich, solange eine Aktion läuft'],
+  fixed:['Alle 8 Spiele komplett durchgespielt: Mensch, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory, Quiz – Bot Tim/Lisa normal, Spieler kann Bot-Platz übernehmen, Spielfeld genau angepasst, Bildschirm bleibt beim Ziehen fest, Würfel in Spielerfarbe, Mitte App-Logo, Würfeln erst nach Zugende','Start/Home: Handy-Zurück genau eins zurück, abgelehnte Anmeldung ehrlich als Fehler','Live: Kamera, Chat, Geschenke und Signale bleiben im richtigen Raum, 71 Geschenke nur im Live, YouTube stoppt bei Live','YouTube bleibt in Flivanto, Mini-Player läuft beim Reiterwechsel weiter ohne Doppelton, Suche ohne Schlüssel ehrlich, Link und Merken gehen','Chat/Dating: Block und Raum-Bann gelten echt, Dating nur eigenes Profil und Stadt, Koordinaten nie gezeigt, Bilder ohne Standort-Daten','Profil/Wallet: Erfolg nur mit widerspruchsfreiem Server-Echo, Guthaben wird nie gesenkt und nur Überschuss ist ausgebbar, Geschenke nur im Live, Admin nur MrFlammenfurz','Backend/Moderation: Minderjährigen-Schutz, Hass- und Anbahnungs-Erkennung strenger, Doku, Nachrichten, Gesundheit und Hardtekk frei, CSAM sofort permanent, Haupt-Admin nie gesperrt','Nur Ich bin kein Roboter, keine Beispiel-Videos, kein Upload']},
  {date:'31.12.2026',version:'2026.12.31-77',title:'Aufgaben 3501–3600, alle 8 Spiele fehlerfrei, kein neues Spiel',
   removed:['Kein neues Spiel – weiter genau 8 Spiele, erst laufen alle fehlerfrei','Stille Fake-Erfolge entfernt: ignorierte Empfänger-, Preis-, Mengen- und Flüster-Felder werden ehrlich abgelehnt statt falsch gebucht oder öffentlich gesendet','Quiz-Geheimnis vor der Auflösung, falsche Block-Personen und Bild-Versteck-Kanäle entfernt'],
   added:['Geburtstag genau 18–120 nach deutscher Zeit, auch mit 29. Februar','Update startet auch dann von selbst neu, wenn der erste Ladeversuch fehlschlägt'],
@@ -2698,15 +2716,30 @@ if('serviceWorker' in navigator){
  navigator.serviceWorker.register('/sw.js',{updateViaCache:'none'}).then(r=>{
   /* 81 (3507): Schon wartende neue Version beim Start aktivieren
      statt ewig zu warten (s. checkUpdate); controllerchange oben
-     startet dann ehrlich neu. */
-  if(hadController&&r.waiting&&r.waiting.postMessage)
-   try{r.waiting.postMessage('flivanto:skip-waiting')}catch(e){}
-  lastUpdateCheck=Date.now();r.update().catch(()=>{});
+     startet dann ehrlich neu.
+     82 (3607): Auch das Sichtbarkeits-Update der lange offenen
+     App muss den wartenden Worker anstossen – vorher fand
+     r.update() die neue Version, sie wartete aber fuer immer
+     und der Selbst-Neustart kam nie (nur manuelles „Update
+     prüfen“ oder App-Neustart half). Installiert sie erst
+     nach r.update(), stoesst der statechange sie an. */
+  const pokeWaiting=()=>{
+   if(hadController&&r.waiting&&r.waiting.postMessage)
+    try{r.waiting.postMessage('flivanto:skip-waiting')}catch(e){}};
+  const watchInstalling=()=>{const w=r.installing;
+   if(!w||w._flvWatched||!w.addEventListener)return;
+   try{w._flvWatched=true}catch(e){}
+   w.addEventListener('statechange',()=>{
+    if(w.state==='installed')pokeWaiting()})};
+  const checkForUpdate=()=>{lastUpdateCheck=Date.now();
+   r.update().then(()=>{pokeWaiting();watchInstalling()})
+    .catch(()=>{})};
+  pokeWaiting();checkForUpdate();
   // Lange offene App: beim Zurueckkehren erneut auf Updates pruefen
   // (hoechstens einmal pro Minute), Selbst-Update wie oben.
   document.addEventListener('visibilitychange',()=>{
    if(document.hidden||Date.now()-lastUpdateCheck<60000)return;
-   lastUpdateCheck=Date.now();r.update().catch(()=>{})});
+   checkForUpdate()});
  }).catch(()=>{});
 }
 </script></body></html>
