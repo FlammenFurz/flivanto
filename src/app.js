@@ -536,6 +536,7 @@ async function deactivateOrDelete(env, req, user, body, mode) {
       'DELETE FROM live_wishes WHERE host_id=?1',
       'DELETE FROM live_messages WHERE user_id=?1',
       'DELETE FROM live_gift_events WHERE sender_id=?1 OR host_id=?1',
+      'DELETE FROM live_gift_effects WHERE sender_id=?1 OR host_id=?1',
       'DELETE FROM live_memberships WHERE user_id=?1 OR host_id=?1',
       'DELETE FROM live_moderators WHERE user_id=?1',
       'DELETE FROM live_mutes WHERE user_id=?1',

@@ -361,7 +361,7 @@ function cleanText(v,max){
 }
 // Normalisierung (Runde 13): E-Mail/Benutzername werden getrimmt und
 // kleingeschrieben gespeichert und verglichen (lower(...) auch fuer
-// Altbestand), damit Max@Example.de und max@example.de dasselbe Konto
+// Altbestand), damit Max@Mail.de und max@mail.de dasselbe Konto
 // sind. Anzeigename: Steuerzeichen raus, Leerzeichen zusammengefasst.
 function normalizeEmail(v){return typeof v==='string'?v.trim().toLowerCase():''}
 function normalizeUsername(v){return typeof v==='string'?v.trim().toLowerCase():''}
@@ -797,23 +797,6 @@ async function visibleRealVideo(env,meId,videoId){
     JOIN users u ON u.id=v.user_id LEFT JOIN profiles p ON p.user_id=u.id
     WHERE v.id=? AND ${visibleVideoWhere()}`)
     .bind(videoId,meId,meId,meId,meId,meId,meId,meId).first();
-}
-// Beispiel-Videos (Runde 24): klar markiert, neutraler Anzeige-Autor
-// "Flivanto Beispiel" ohne DB-Konto/Testperson und ohne Bezug zu einem
-// echten Konto. Keine Fake-Likes/Follower/Kommentare (null), keine
-// Interaktionen. Auslieferung nur hinter requireAdult ueber
-// /api/examples/<datei> (Runde 27); Direktzugriff /examples/* sperrt
-// functions/examples/[[path]].js mit einheitlichem 404 fuer alle.
-const EXAMPLE_VIDEOS=[
- {id:'example-willkommen',title:'Beispiel: Willkommen bei Flivanto',description:'Beispiel-Video. So sieht der Flivanto-Feed aus.',video_url:'/api/examples/beispiel-willkommen-v2.mp4',thumbnail_url:'/api/examples/beispiel-willkommen-v2.jpg'},
- {id:'example-video-flirt-dating',title:'Beispiel: Video. Flirt. Dating.',description:'Beispiel-Video fuer Feed und Dating.',video_url:'/api/examples/beispiel-video-flirt-dating-v2.mp4',thumbnail_url:'/api/examples/beispiel-video-flirt-dating-v2.jpg'},
- {id:'example-coins-diamanten',title:'Beispiel: Coins & Diamanten',description:'Beispiel-Video zu Konto, Shop und Aufladung.',video_url:'/api/examples/beispiel-coins-diamanten-v2.mp4',thumbnail_url:'/api/examples/beispiel-coins-diamanten-v2.jpg'},
- {id:'example-community',title:'Beispiel: Community',description:'Beispiel-Video zur Flivanto-Community.',video_url:'/api/examples/beispiel-community-v2.mp4',thumbnail_url:'/api/examples/beispiel-community-v2.jpg'},
-];
-async function loadExampleVideos(env){
-  return EXAMPLE_VIDEOS.map(v=>({...v,is_example:true,example_label:'Beispiel',views:null,created_at:null,
-    user_id:null,username:'flivanto-beispiel',display_name:'Flivanto Beispiel',city:null,
-    likes_count:null,comments_count:null,liked_by_me:null,following_by_me:null,premium:false,profile_effects:[]}));
 }
 async function followableUser(env,meId,targetId){
   await ensureVisibilityColumns(env);
@@ -2198,6 +2181,109 @@ async function adminOverview(env,actor){
 // TURN ist optional per Env (TURN_URLS,TURN_USERNAME,TURN_CREDENTIAL),
 // ohne TURN können manche Mobilfunk-/NAT-Verbindungen ehrlich scheitern.
 const LIVE_GIFT_PRICES={"Ich liebe dich": 1, "Rose": 1, "Rosa": 10, "Schmetterling": 88, "Kuss": 1, "2027": 1, "Luftiges Herz": 1, "Schatztruhe": 500, "Weiße Rose": 5, "Flammenherz": 99, "Morgenblüte": 20, "Herzregen": 5, "Konfetti": 5, "Feuerwerk": 20, "Applaus": 1, "Luftballons": 10, "Seifenblasen": 5, "Sternenregen": 30, "Regenbogen": 15, "Disco-Kugel": 50, "Laser-Show": 80, "Nebelmaschine": 40, "Raketenstart": 100, "Teddybär": 25, "Glücksklee": 3, "Liebesbrief": 10, "Umarmung": 1, "Daumen hoch": 1, "High Five": 3, "Geburtstagstorte": 50, "Einhorn": 88, "Drache": 100, "Phoenix": 100, "Galaxie": 100, "Tanzlicht": 20, "Umfrage starten": 20, "Abstimmung Herz oder Feuer": 10, "Glücksrad": 30, "Tanz mit dem Host": 50, "Musikwunsch": 25, "Frage an den Host": 10, "Duett-Einladung": 200, "Emoji-Regen": 5, "Herz-Challenge": 15, "Countdown-Party": 20, "Spotlight für Gast": 80, "Sieger-Podium": 300, "Song: Flivanto Herzbeat": 199, "Song: Neon Nacht": 199, "Song: Flammenherz": 199, "Song: Tanz im Licht": 199, "Song: Sommerregen": 199, "Song: Mondschein": 199, "Song: Party Alarm": 199, "Song: Liebe laut": 199, "Song: Bass im Blut": 199, "Song: Sternenflug": 199, "Song: Gute Nacht": 199, "Song: Live Fest Hymne": 199, "Song: Rosa Wolken": 199, "Song: Mitternacht": 199, "Song: Herz an Herz": 199, "Song: Flivanto Beat": 199, "Diamant-Rose": 1000, "Goldener Phönix": 10000, "Flivanto Live-Fest-Paket": 2027, "Sternenschloss": 5000, "Regenbogen-Drache": 3000, "Mitternachts-Galaxie": 1500, "Flammenherz Deluxe": 888, "Ewige Rose": 777};
+
+// --- Interaktive Live-Geschenke (Snapshot 44) ---
+// Diese Geschenke sind nicht nur Animation: Der Server loest beim
+// Buchen in derselben D1-Batch-Transaktion die echte Wirkung aus
+// (Umfrage/Abstimmung oeffnen, Frage anlegen, Gluecksrad-Ergebnis
+// serverseitig ziehen und speichern, Song/Musikwunsch in die
+// Warteschlange). Kein Effekt ohne Buchung, keine Buchung ohne
+// Effekt, UNIQUE(gift_event_id) verhindert Doppel-Effekte bei Retry.
+// Gluecksrad vergibt bewusst keine Coins/Diamanten (kein Minting,
+// kein Gluecksspiel um Guthaben), nur einen Show-Effekt.
+const LIVE_GIFT_WHEEL_SEGMENTS=['Herzregen','Applaus','Konfetti','Tanzlicht','Feuerwerk','Spotlight','Luftballons','Sternenregen'];
+function liveGiftEffectSpec(giftName,body){
+ const b=body&&typeof body==='object'?body:{};
+ const has=k=>Object.prototype.hasOwnProperty.call(b,k);
+ if(giftName==='Umfrage starten'){
+  const qIn=has('poll_question')?b.poll_question:has('question')?b.question:undefined;
+  const oIn=has('poll_options')?b.poll_options:has('options')?b.options:undefined;
+  if(qIn===undefined&&oIn===undefined)
+   return {type:'poll',status:'active',payload:{question:'Abstimmung im Live: Ja oder Nein?',options:['Ja','Nein']}};
+  const question=cleanText(qIn,120);
+  const options=(Array.isArray(oIn)?oIn:[]).map(x=>cleanText(x,40)).filter(Boolean);
+  if(question.length<3||options.length<2||options.length>4||new Set(options).size!==options.length)
+   return {error:'Bitte Umfrage-Frage und 2 bis 4 verschiedene Antworten angeben. Es wurde nichts abgebucht.'};
+  return {type:'poll',status:'active',payload:{question,options}};
+ }
+ if(giftName==='Abstimmung Herz oder Feuer')
+  return {type:'vote',status:'active',payload:{question:'Herz oder Feuer?',options:['❤️ Herz','🔥 Feuer']}};
+ if(giftName==='Frage an den Host'){
+  const qIn=has('question')?b.question:has('body')?b.body:has('text')?b.text:undefined;
+  if(qIn!==undefined&&!cleanText(qIn,300))
+   return {error:'Bitte eine Frage angeben. Es wurde nichts abgebucht.'};
+  return {type:'question',status:'active',payload:{question:cleanText(qIn,300)||'Frage an den Host'}};
+ }
+ if(giftName==='Glücksrad'){
+  const segment_index=liveRandom(LIVE_GIFT_WHEEL_SEGMENTS.length);
+  return {type:'wheel',status:'active',payload:{segments:LIVE_GIFT_WHEEL_SEGMENTS,segment_index,result:LIVE_GIFT_WHEEL_SEGMENTS[segment_index]}};
+ }
+ if(giftName.startsWith('Song: ')){
+  const title=giftName.slice('Song: '.length).trim();
+  return {type:'song',status:'queued',payload:{song:title,title}};
+ }
+ if(giftName==='Musikwunsch'){
+  const wIn=has('song')?b.song:has('music_wish')?b.music_wish:has('wish')?b.wish:has('text')?b.text:undefined;
+  if(wIn!==undefined&&!cleanText(wIn,120))
+   return {error:'Bitte einen Musikwunsch angeben. Es wurde nichts abgebucht.'};
+  return {type:'music_request',status:'queued',payload:{wish:cleanText(wIn,120)||'Musikwunsch an den Host'}};
+ }
+ return null;
+}
+// Nur die vom Sender gewaehlten Felder sind Idempotenz-Vergleichsbasis;
+// das Gluecksrad-Ergebnis zieht der Server und darf bei einem Retry
+// mit gleichem Key nicht als Konflikt zaehlen (gespeichert gilt).
+function liveGiftEffectInput(spec){
+ if(!spec)return null;
+ if(spec.type==='wheel')return {};
+ return spec.payload;
+}
+function liveGiftEffectAlert(spec,me){
+ const name=me.display_name||me.username;
+ if(spec.type==='poll')return '📊 Umfrage läuft: '+spec.payload.question;
+ if(spec.type==='vote')return '🗳️ Abstimmung: Herz oder Feuer?';
+ if(spec.type==='question')return '❓ Frage an den Host von '+name+': '+spec.payload.question;
+ if(spec.type==='wheel')return '🎡 Glücksrad von '+name+': '+spec.payload.result+'!';
+ if(spec.type==='song')return '🎵 Song in der Warteschlange: '+spec.payload.title+' (von '+name+')';
+ return '🎶 Musikwunsch von '+name+': '+spec.payload.wish;
+}
+async function moderateLiveText(env,me,text){
+ // Freitext aus Geschenken/Umfragen/Fragen geht durch dieselbe
+ // Moderation wie Dating-Bio (CSAM/Extremismus/Pornografie, Haupt-
+ // Admin wird blockiert aber nie verwarnt/gesperrt). Vor jeder
+ // Buchung aufrufen: Block = nichts abgebucht, kein Effekt.
+ if(!text)return null;
+ await ensureModeration(env);
+ const r=await moderate(env,me,text,'live-gift');
+ if(r.allowed)return null;
+ const cat=r.cls&&r.cls.category==='extremismus'?'rechtsextreme Inhalte'
+  :r.cls&&r.cls.category==='csam'?'schwer verbotene Inhalte':'pornografische Inhalte';
+ return json({ok:false,code:'blocked',error:`🚫 Blockiert: ${cat} sind in Flivanto verboten. Es wurde nichts abgebucht und nichts gestartet.`,moderation:r},403);
+}
+function liveGiftEffectView(row){
+ if(!row)return null;
+ let payload={};try{payload=JSON.parse(row.payload||'{}')}catch(e){}
+ return {id:row.id,gift_event_id:row.gift_event_id,room_id:row.room_id,
+  sender_id:row.sender_id,host_id:row.host_id,gift_name:row.gift_name,
+  effect_type:row.effect_type,type:row.effect_type,status:row.status,payload,
+  poll_id:row.poll_id||null,question_id:row.question_id||null,
+  ref_id:row.poll_id||row.question_id||null,
+  sender:row.sender_username?{user_id:row.sender_id,username:row.sender_username,display_name:row.sender_display_name}:null,
+  created_at:row.created_at};
+}
+const LIVE_GIFT_EFFECT_SELECT=`SELECT e.*,u.username AS sender_username,u.display_name AS sender_display_name,
+ (SELECT p.id FROM live_polls p WHERE p.gift_event_id=e.gift_event_id) AS poll_id,
+ (SELECT q.id FROM live_questions q WHERE q.gift_event_id=e.gift_event_id) AS question_id
+ FROM live_gift_effects e LEFT JOIN users u ON u.id=e.sender_id`;
+async function loadLiveGiftEffect(env,giftEventId){
+ const row=await env.DB.prepare(LIVE_GIFT_EFFECT_SELECT+' WHERE e.gift_event_id=?').bind(giftEventId).first().catch(()=>null);
+ return liveGiftEffectView(row);
+}
+async function loadLiveGiftEffects(env,roomId,limit=20){
+ const rows=await env.DB.prepare(LIVE_GIFT_EFFECT_SELECT+' WHERE e.room_id=? ORDER BY e.id DESC LIMIT ?')
+  .bind(roomId,Math.max(1,Math.min(50,limit))).all().catch(()=>({results:[]}));
+ return (rows.results||[]).map(liveGiftEffectView);
+}
 let liveTablesReady=false;
 async function ensureLiveTables(env){
  if(liveTablesReady)return;
@@ -2216,9 +2302,9 @@ async function ensureLiveTables(env){
   `CREATE TABLE IF NOT EXISTS live_mutes (room_id TEXT NOT NULL,user_id INTEGER NOT NULL,until_at TEXT NOT NULL,PRIMARY KEY(room_id,user_id))`,
   `CREATE TABLE IF NOT EXISTS live_guest_requests (room_id TEXT NOT NULL,user_id INTEGER NOT NULL,status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','declined')),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(room_id,user_id))`,
   `CREATE TABLE IF NOT EXISTS live_battles (id INTEGER PRIMARY KEY AUTOINCREMENT,room_id TEXT NOT NULL,opponent_room_id TEXT NOT NULL,mode TEXT NOT NULL DEFAULT 'solo',status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','active','ended','declined')),ends_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
-  `CREATE TABLE IF NOT EXISTS live_polls (id INTEGER PRIMARY KEY AUTOINCREMENT,room_id TEXT NOT NULL,question TEXT NOT NULL,options TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'open',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
+  `CREATE TABLE IF NOT EXISTS live_polls (id INTEGER PRIMARY KEY AUTOINCREMENT,room_id TEXT NOT NULL,question TEXT NOT NULL,options TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'open',kind TEXT NOT NULL DEFAULT 'poll',gift_event_id INTEGER UNIQUE,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
   `CREATE TABLE IF NOT EXISTS live_poll_votes (poll_id INTEGER NOT NULL,user_id INTEGER NOT NULL,choice INTEGER NOT NULL,PRIMARY KEY(poll_id,user_id))`,
-  `CREATE TABLE IF NOT EXISTS live_questions (id INTEGER PRIMARY KEY AUTOINCREMENT,room_id TEXT NOT NULL,user_id INTEGER NOT NULL,body TEXT NOT NULL,answer TEXT,status TEXT NOT NULL DEFAULT 'open',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
+  `CREATE TABLE IF NOT EXISTS live_questions (id INTEGER PRIMARY KEY AUTOINCREMENT,room_id TEXT NOT NULL,user_id INTEGER NOT NULL,body TEXT NOT NULL,answer TEXT,status TEXT NOT NULL DEFAULT 'open',gift_event_id INTEGER UNIQUE,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
   `CREATE TABLE IF NOT EXISTS live_events (id INTEGER PRIMARY KEY AUTOINCREMENT,host_id INTEGER NOT NULL,title TEXT NOT NULL,starts_at TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
   `CREATE TABLE IF NOT EXISTS live_event_reminders (event_id INTEGER NOT NULL,user_id INTEGER NOT NULL,PRIMARY KEY(event_id,user_id))`,
   `CREATE TABLE IF NOT EXISTS live_memberships (host_id INTEGER NOT NULL,user_id INTEGER NOT NULL,kind TEXT NOT NULL CHECK(kind IN ('fanclub','subscription')),expires_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(host_id,user_id,kind))`,
@@ -2231,10 +2317,20 @@ async function ensureLiveTables(env){
   `CREATE TABLE IF NOT EXISTS live_alerts (id INTEGER PRIMARY KEY AUTOINCREMENT,room_id TEXT NOT NULL,kind TEXT NOT NULL,body TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
   `CREATE INDEX IF NOT EXISTS idx_live_alerts_room ON live_alerts(room_id,id)`,
   `CREATE TABLE IF NOT EXISTS live_treasure_claims (room_id TEXT NOT NULL,treasure_id TEXT NOT NULL,user_id INTEGER NOT NULL,coins INTEGER NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(room_id,treasure_id,user_id))`,
+  // Snapshot 44: interaktive Live-Geschenke loesen serverseitig echte
+  // Wirkungen aus. UNIQUE(gift_event_id) = genau ein Effekt pro
+  // gebuchtem Geschenk (Retry/Race erzeugt nie einen zweiten).
+  `CREATE TABLE IF NOT EXISTS live_gift_effects (id INTEGER PRIMARY KEY AUTOINCREMENT,gift_event_id INTEGER NOT NULL UNIQUE,room_id TEXT NOT NULL,sender_id INTEGER NOT NULL,host_id INTEGER NOT NULL,gift_name TEXT NOT NULL,effect_type TEXT NOT NULL CHECK(effect_type IN ('poll','vote','question','wheel','song','music_request')),payload TEXT NOT NULL DEFAULT '{}',status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','queued','done','closed')),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
+  'CREATE INDEX IF NOT EXISTS idx_live_gift_effects_room ON live_gift_effects(room_id,id DESC)',
+  'CREATE INDEX IF NOT EXISTS idx_live_gift_effects_queue ON live_gift_effects(room_id,effect_type,status,id)',
   `CREATE TABLE IF NOT EXISTS live_reports (id INTEGER PRIMARY KEY AUTOINCREMENT,room_id TEXT NOT NULL,reporter_id INTEGER NOT NULL,reported_user_id INTEGER,reason TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`
  ];
  for(const sql of creates)await env.DB.prepare(sql).run();
  const pc=await env.DB.prepare('PRAGMA table_info(live_polls)').all().catch(()=>({results:[]}));if(!(pc.results||[]).some(c=>c.name==='kind'))await env.DB.prepare("ALTER TABLE live_polls ADD COLUMN kind TEXT NOT NULL DEFAULT 'poll'").run().catch(()=>{});
+ if(!(pc.results||[]).some(c=>c.name==='gift_event_id'))await env.DB.prepare('ALTER TABLE live_polls ADD COLUMN gift_event_id INTEGER').run().catch(()=>{});
+ await env.DB.prepare('CREATE UNIQUE INDEX IF NOT EXISTS idx_live_polls_gift_event ON live_polls(gift_event_id) WHERE gift_event_id IS NOT NULL').run().catch(()=>{});
+ const qc=await env.DB.prepare('PRAGMA table_info(live_questions)').all().catch(()=>({results:[]}));if((qc.results||[]).length&&!(qc.results||[]).some(c=>c.name==='gift_event_id'))await env.DB.prepare('ALTER TABLE live_questions ADD COLUMN gift_event_id INTEGER').run().catch(()=>{});
+ await env.DB.prepare('CREATE UNIQUE INDEX IF NOT EXISTS idx_live_questions_gift_event ON live_questions(gift_event_id) WHERE gift_event_id IS NOT NULL').run().catch(()=>{});
  const mc=await env.DB.prepare('PRAGMA table_info(live_memberships)').all().catch(()=>({results:[]}));if((mc.results||[]).length&&!(mc.results||[]).some(c=>c.name==='cancelled_at'))await env.DB.prepare('ALTER TABLE live_memberships ADD COLUMN cancelled_at TEXT').run().catch(()=>{});
  if((mc.results||[]).length&&!(mc.results||[]).some(c=>c.name==='payment_token'))await env.DB.prepare('ALTER TABLE live_memberships ADD COLUMN payment_token TEXT').run().catch(()=>{});
  const tc=await env.DB.prepare('PRAGMA table_info(live_treasure_claims)').all().catch(()=>({results:[]}));if((tc.results||[]).length&&!(tc.results||[]).some(c=>c.name==='applied'))await env.DB.prepare('ALTER TABLE live_treasure_claims ADD COLUMN applied INTEGER NOT NULL DEFAULT 0').run().catch(()=>{});
@@ -2315,10 +2411,12 @@ async function liveRoomView(env,room,meId){
  // gespeicherte Zeile mit Name und Coins > 0 ist ein echtes Ziel -
  // auch wenn der Host es selbst "Creator-Ziel" genannt hat. Die
  // ''/0-Werte sind der "kein Ziel"-Zustand (s. live/settings, live/pin).
+ const giftEffects=await loadLiveGiftEffects(env,room.id,20);
+ const songQueue=giftEffects.filter(e=>(e.effect_type==='song'||e.effect_type==='music_request')&&e.status==='queued').reverse();
  const goalLabel=String(set?.goal_label||'').trim(),goalCoins=Number(set?.goal_coins||0);
  const goalView=goalLabel&&goalCoins>0?{label:goalLabel,coins:goalCoins,progress:Number(room.gift_coins||0)}:null;
  const extraView={multiplier:liveMultiplier(extras),speed_until:extras.speed_until||null,speed_phase:extras.speed_phase||0,boost_until:extras.boost_until||null,fog_until:extras.fog_until||null,hammer_until:extras.hammer_until||null,team_scores:extras.team_scores||{A:0,B:0},my_team:myTeam?.team||null,guess:extras.guess?{question:extras.guess.question,winner:extras.guess.winner||null,guesses:extras.guess.guesses||0,open:!extras.guess.winner}:null,treasure:extras.treasure?{id:extras.treasure.id,coins:extras.treasure.coins,remaining:extras.treasure.remaining,opens_at:extras.treasure.opens_at,claimed:extras.treasure.claimed||0}:null};
- return {id:room.id,host_id:room.host_id,wishes,play_queue:playQueue,play_queue_count:playQueueAll.filter(q=>q.status==='waiting').length,extras:extraView,gift_gallery:(gallery.results||[]).map(g=>({gift_name:g.gift_name,count:Number(g.count),coins:Number(g.coins)})),alerts:(alerts.results||[]).reverse(),host_live_effects:(hostEffects.get(room.host_id)||{}).live_effects||[],host_username:room.host_username,host_display_name:room.host_display_name,host_avatar_url:safeStoredAvatarUrl(room.host_avatar_url),host_following_by_me:room.host_id===meId?null:!!hostFollowingRow,title:room.title,status:room.status,likes_count:Number(room.likes_count||0),gift_coins:Number(room.gift_coins||0),viewer_count:participants.filter(p=>p.role==='viewer').length,participant_count:participants.length,my_guest_status:(await env.DB.prepare('SELECT status FROM live_guest_requests WHERE room_id=? AND user_id=?').bind(room.id,meId).first().catch(()=>null))?.status||null,participants,ranking,created_at:room.created_at,
+ return {id:room.id,host_id:room.host_id,wishes,gift_effects:giftEffects,song_queue:songQueue,play_queue:playQueue,play_queue_count:playQueueAll.filter(q=>q.status==='waiting').length,extras:extraView,gift_gallery:(gallery.results||[]).map(g=>({gift_name:g.gift_name,count:Number(g.count),coins:Number(g.coins)})),alerts:(alerts.results||[]).reverse(),host_live_effects:(hostEffects.get(room.host_id)||{}).live_effects||[],host_username:room.host_username,host_display_name:room.host_display_name,host_avatar_url:safeStoredAvatarUrl(room.host_avatar_url),host_following_by_me:room.host_id===meId?null:!!hostFollowingRow,title:room.title,status:room.status,likes_count:Number(room.likes_count||0),gift_coins:Number(room.gift_coins||0),viewer_count:participants.filter(p=>p.role==='viewer').length,participant_count:participants.length,my_guest_status:(await env.DB.prepare('SELECT status FROM live_guest_requests WHERE room_id=? AND user_id=?').bind(room.id,meId).first().catch(()=>null))?.status||null,participants,ranking,created_at:room.created_at,
   goal:goalView,guest_mode:set?.guest_mode||'request',keywords:room.host_id===meId?(set?.keywords||''):'',moderator_ids:(mods.results||[]).map(x=>x.user_id),is_moderator:(mods.results||[]).some(x=>x.user_id===meId),guest_requests:room.host_id===meId?(reqs.results||[]):[],battle:battleView,poll:pollView,questions:qs.results||[],pinned:pinned?{body:pinned.body,username:pinned.username,display_name:pinned.display_name,bubble_design:parseBubbleDesign(pinned.bubble_design)}:null,membership_counts:Object.fromEntries((members.results||[]).map(x=>[x.kind,Number(x.c)])),my_memberships:(mine.results||[]).map(x=>x.kind),top_commenters:(topComments.results||[]).map(x=>({user_id:x.user_id,username:x.username,display_name:x.display_name,comments:Number(x.comments||0)})),reward_tier:Number(room.gift_coins||0)>=1000?'gold':Number(room.gift_coins||0)>=500?'silver':Number(room.gift_coins||0)>=100?'bronze':'start',voice_seats:20,max_people:20,max_guests:19,
   game:liveGameView(gameRow,meId),game_ranking:(gameRanking.results||[]).map(x=>({user_id:x.user_id,username:x.username,display_name:x.display_name,points:Number(x.points||0),wins:Number(x.wins||0)})),
   league:{points:leaguePoints,wins:Number(leagueRow?.wins||0),label:leaguePoints>=500?'Liga Gold':leaguePoints>=200?'Liga Silber':leaguePoints>=50?'Liga Bronze':'Liga Start'},
@@ -2349,11 +2447,14 @@ async function liveBlocked(env,a,b){
 }
 
 // --- Live-Spiele: servergeführter, synchroner Spielstand (eigener Stil) ---
+// Snapshot 44 (KI6): Definitionen exakt wie Frontend-Katalog
+// (live/games.js): gleiche Namen/IDs/Icons/Spielerzahlen, max. 20
+// wie im Live-Raum (Host + Gaeste). Spiele-Raum: games/index.html.
 const LIVE_GAMES={
-ludo:{title:'Ludo · Mensch ärgere dich nicht',icon:'🎲',min:2,max:4},wheel:{title:'Glücksrad',icon:'🎡',min:2,max:20},quiz:{title:'Quiz',icon:'🧠',min:2,max:20},vote:{title:'Abstimmung',icon:'🗳️',min:2,max:50},heart:{title:'Herz-Challenge',icon:'💖',min:2,max:50},countdown:{title:'Countdown-Party',icon:'⏱️',min:2,max:50},dice:{title:'Würfel-Duell',icon:'🎲',min:2,max:20},rps:{title:'Stein-Schere-Papier',icon:'✊',min:2,max:20},guess:{title:'Zahlen raten',icon:'🔢',min:2,max:50},
-bingo:{title:'Bingo',icon:'🎱',min:2,max:50},memory:{title:'Memory',icon:'🃏',min:2,max:4},reaction:{title:'Reaktionsspiel',icon:'⚡',min:2,max:50},word:{title:'Wortspiel',icon:'🔤',min:2,max:50},truefalse:{title:'Wahr oder Falsch',icon:'✅',min:2,max:50},emoji:{title:'Emoji raten',icon:'😀',min:2,max:50},music:{title:'Musik-Quiz',icon:'🎵',min:2,max:50},
-tictactoe:{title:'Tic-Tac-Toe',icon:'❌',min:2,max:2},connect4:{title:'Vier gewinnt',icon:'🔴',min:2,max:2},battleship:{title:'Schiffe versenken',icon:'🚢',min:2,max:2},hangman:{title:'Hangman · Wörter raten',icon:'🪢',min:2,max:50},citycountry:{title:'Stadt-Land-Fluss',icon:'🏙️',min:2,max:50},card:{title:'Karten höher/tiefer',icon:'🂡',min:2,max:50},coin:{title:'Münzwurf',icon:'🪙',min:2,max:50},slot:{title:'Slot-Glück ohne Echtgeld',icon:'🎰',min:2,max:50},typing:{title:'Tipp-Rennen',icon:'⌨️',min:2,max:50},color:{title:'Farb-Challenge',icon:'🎨',min:2,max:50},songtitle:{title:'Song-Titel raten',icon:'🎤',min:2,max:50},filmemoji:{title:'Film-Emoji',icon:'🎬',min:2,max:50},math:{title:'Mathe-Duell',icon:'➗',min:2,max:50},general:{title:'Allgemeinwissen',icon:'🌍',min:2,max:50},battlepoints:{title:'Battle-Punkte',icon:'⚔️',min:2,max:50},
-chess:{title:'Schach (vereinfacht)',icon:'♟️',min:2,max:2},checkers:{title:'Dame',icon:'⚫',min:2,max:2},mill:{title:'Mühle',icon:'◎',min:2,max:2},kniffel:{title:'Kniffel',icon:'🎲',min:2,max:6},maumau:{title:'Mau-Mau',icon:'🃏',min:2,max:6},stack:{title:'Flivanto-Stapel',icon:'🌈',min:2,max:8},domino:{title:'Domino',icon:'🁣',min:2,max:4},sudoku:{title:'Sudoku-Duell',icon:'🔢',min:2,max:20},crossword:{title:'Kreuzwort',icon:'✏️',min:2,max:50},picture:{title:'Bilder raten',icon:'🖼️',min:2,max:50},sound:{title:'Geräusche raten',icon:'🔊',min:2,max:50},country:{title:'Länder-Quiz',icon:'🗺️',min:2,max:50},footballquiz:{title:'Fußball-Quiz',icon:'⚽',min:2,max:50},filmquiz:{title:'Film-Quiz',icon:'🍿',min:2,max:50},
+ludo:{title:'Ludo',icon:'🎲',min:2,max:4},wheel:{title:'Glücksrad',icon:'🎡',min:2,max:20},quiz:{title:'Quiz',icon:'🧠',min:2,max:20},vote:{title:'Abstimmung',icon:'🗳️',min:2,max:20},heart:{title:'Herz-Challenge',icon:'💖',min:2,max:20},countdown:{title:'Countdown-Party',icon:'⏱️',min:2,max:20},dice:{title:'Würfel-Duell',icon:'🎲',min:2,max:20},rps:{title:'Stein-Schere-Papier',icon:'✊',min:2,max:20},guess:{title:'Zahlen raten',icon:'🔢',min:2,max:20},
+bingo:{title:'Bingo',icon:'🎱',min:2,max:20},memory:{title:'Memory',icon:'🃏',min:2,max:4},reaction:{title:'Reaktionsspiel',icon:'⚡',min:2,max:20},word:{title:'Wortspiel',icon:'🔤',min:2,max:20},truefalse:{title:'Wahr oder Falsch',icon:'✅',min:2,max:20},emoji:{title:'Emoji raten',icon:'😀',min:2,max:20},music:{title:'Musik-Quiz',icon:'🎵',min:2,max:20},
+tictactoe:{title:'Tic-Tac-Toe',icon:'❌',min:2,max:2},connect4:{title:'Vier gewinnt',icon:'🔴',min:2,max:2},battleship:{title:'Schiffe versenken',icon:'🚢',min:2,max:2},hangman:{title:'Hangman',icon:'🪢',min:2,max:20},citycountry:{title:'Stadt-Land-Fluss',icon:'🏙️',min:2,max:20},card:{title:'Karten höher/tiefer',icon:'🂡',min:2,max:20},coin:{title:'Münzwurf',icon:'🪙',min:2,max:20},slot:{title:'Slot-Glück',icon:'🎰',min:2,max:20},typing:{title:'Tipp-Rennen',icon:'⌨️',min:2,max:20},color:{title:'Farb-Challenge',icon:'🎨',min:2,max:20},songtitle:{title:'Song-Titel raten',icon:'🎤',min:2,max:20},filmemoji:{title:'Film-Emoji',icon:'🎬',min:2,max:20},math:{title:'Mathe-Duell',icon:'➗',min:2,max:20},general:{title:'Allgemeinwissen',icon:'🌍',min:2,max:20},battlepoints:{title:'Battle-Punkte',icon:'⚔️',min:2,max:20},
+chess:{title:'Schach',icon:'♟️',min:2,max:2},checkers:{title:'Dame',icon:'⚫',min:2,max:2},mill:{title:'Mühle',icon:'◎',min:2,max:2},kniffel:{title:'Kniffel',icon:'🎲',min:2,max:6},maumau:{title:'Mau-Mau',icon:'🃏',min:2,max:6},stack:{title:'Flivanto-Stapel',icon:'🌈',min:2,max:8},domino:{title:'Domino',icon:'🁣',min:2,max:4},sudoku:{title:'Sudoku-Duell',icon:'🔢',min:2,max:20},crossword:{title:'Kreuzwort',icon:'✏️',min:2,max:20},picture:{title:'Bilder raten',icon:'🖼️',min:2,max:20},sound:{title:'Geräusche raten',icon:'🔊',min:2,max:20},country:{title:'Länder-Quiz',icon:'🗺️',min:2,max:20},footballquiz:{title:'Fußball-Quiz',icon:'⚽',min:2,max:20},filmquiz:{title:'Film-Quiz',icon:'🍿',min:2,max:20},
 billiard:{title:'Billard',icon:'🎱',min:2,max:4},bowling:{title:'Bowling',icon:'🎳',min:2,max:8},darts:{title:'Darts',icon:'🎯',min:2,max:8},minigolf:{title:'Minigolf',icon:'⛳',min:2,max:8},racing:{title:'Autorennen',icon:'🏎️',min:2,max:20},snake:{title:'Snake Arena',icon:'🐍',min:2,max:8},blocks:{title:'Flivanto-Blöcke',icon:'🧱',min:2,max:8},flappy:{title:'Flammen-Flug',icon:'🔥',min:2,max:20},labyrinth:{title:'Flivanto-Labyrinth',icon:'👾',min:2,max:8},penalty:{title:'Fußball-Elfmeter',icon:'⚽',min:2,max:20},basketball:{title:'Basketball-Wurf',icon:'🏀',min:2,max:20},fishing:{title:'Angelspiel',icon:'🎣',min:2,max:20}};
 const LIVE_QUIZ=[{q:'Wie viele Minuten hat ein Tag?',o:['720','1.440','2.400','600'],a:1},{q:'Welche Farbe entsteht aus Blau und Gelb?',o:['Orange','Lila','Grün','Braun'],a:2},{q:'Wie viele Beine hat eine Spinne?',o:['6','8','10','4'],a:1},{q:'Was ist 15 + 27?',o:['32','42','52','41'],a:1},{q:'Welcher Planet ist der Sonne am nächsten?',o:['Venus','Mars','Merkur','Erde'],a:2},{q:'Wie viele Sekunden hat eine Stunde?',o:['600','3.600','360','6.000'],a:1}];
 const LIVE_QUIZ_SETS={
@@ -2742,7 +2843,7 @@ function liveGamePlay(st,me,idx,isHost,action,body,awards){
  if(st.type==='darts'&&action==='play'){
   if(!myTurn())return fail('Nicht dein Wurf.',409);
   if((st.throws[me.id]||0)>=5)return fail('5 Würfe vorbei.',409);
-  const x=Math.max(-100,Math.min(100,Number(body.x)||0)),y=Math.max(-100,Math.min(100,Number(body.y)||0));
+  const x=Math.max(-100,Math.min(100,(Number(body.x)||0)+liveRandom(61)-30)),y=Math.max(-100,Math.min(100,(Number(body.y)||0)+liveRandom(61)-30));// Snapshot 44 (KI6): Streuung, sonst waere Mitte immer 50 Punkte
   const dist=Math.hypot(x,y);const pts=dist<8?50:dist<20?25:dist<40?15:dist<65?10:dist<90?5:0;
   st.last={x,y,pts,name:me.display_name||me.username};st.throws[me.id]=(st.throws[me.id]||0)+1;add(me.id,pts);
   st.message='🎯 '+pts+' Punkte';
@@ -2914,7 +3015,7 @@ async function videoCardRows(env,meId,whereSql,binds,orderSql){
  const rows=await env.DB.prepare(`SELECT v.id,v.title,v.description,v.video_url,v.thumbnail_url,v.views,v.created_at,v.visibility,v.pinned_at,u.id AS user_id,u.username,u.display_name,CASE WHEN u.id=? OR COALESCE(p.show_city,0)=1 THEN u.city ELSE NULL END AS city,(SELECT COUNT(*) FROM video_likes vl JOIN users lu ON lu.id=vl.user_id WHERE vl.video_id=v.id AND ${eligibleTarget('lu')}) AS likes_count,(SELECT COUNT(*) FROM comments c JOIN users cu ON cu.id=c.user_id WHERE c.video_id=v.id AND ${eligibleTarget('cu')}) AS comments_count,(SELECT COUNT(*) FROM video_shares vs WHERE vs.video_id=v.id) AS shares_count,(SELECT COUNT(*) FROM video_saves vv WHERE vv.video_id=v.id) AS saves_count,EXISTS(SELECT 1 FROM video_likes mine WHERE mine.video_id=v.id AND mine.user_id=?) AS liked_by_me,EXISTS(SELECT 1 FROM follows f WHERE f.follower_id=? AND f.following_id=v.user_id) AS following_by_me,EXISTS(SELECT 1 FROM video_saves ms WHERE ms.video_id=v.id AND ms.user_id=?) AS saved_by_me,EXISTS(SELECT 1 FROM video_reposts mr WHERE mr.video_id=v.id AND mr.user_id=?) AS reposted_by_me FROM videos v JOIN users u ON u.id=v.user_id LEFT JOIN profiles p ON p.user_id=u.id WHERE ${whereSql} ORDER BY ${orderSql} LIMIT 100`)
   .bind(meId,meId,meId,meId,meId,...binds).all();
  const effects=await activeEffectsFor(env,(rows.results||[]).map(v=>v.user_id));
- return (rows.results||[]).map(v=>({id:v.id,title:v.title,description:v.description,video_url:v.video_url,thumbnail_url:v.thumbnail_url,views:v.views,created_at:v.created_at,visibility:v.visibility,pinned:!!v.pinned_at,pinned_at:v.pinned_at||null,user_id:v.user_id,username:v.username,display_name:v.display_name,city:v.city||null,likes_count:v.likes_count,comments_count:v.comments_count,shares_count:v.shares_count,saves_count:v.saves_count,liked_by_me:!!v.liked_by_me,following_by_me:!!v.following_by_me,saved_by_me:!!v.saved_by_me,reposted_by_me:!!v.reposted_by_me,is_example:false,...effectView(effects.get(v.user_id))}));
+ return (rows.results||[]).map(v=>({id:v.id,title:v.title,description:v.description,video_url:v.video_url,thumbnail_url:v.thumbnail_url,views:v.views,created_at:v.created_at,visibility:v.visibility,pinned:!!v.pinned_at,pinned_at:v.pinned_at||null,user_id:v.user_id,username:v.username,display_name:v.display_name,city:v.city||null,likes_count:v.likes_count,comments_count:v.comments_count,shares_count:v.shares_count,saves_count:v.saves_count,liked_by_me:!!v.liked_by_me,following_by_me:!!v.following_by_me,saved_by_me:!!v.saved_by_me,reposted_by_me:!!v.reposted_by_me,...effectView(effects.get(v.user_id))}));
 }
 async function profileVideosFor(env,meId,ownerId,tab,isSelf){
  const visible=`${visibleVideoWhere()} AND COALESCE(v.moderation_status,'visible')='visible'`;
@@ -3054,6 +3155,7 @@ async function handleSearchBuild(request,env,url,path){
    'DELETE FROM live_wishes WHERE host_id=?',
    'DELETE FROM live_messages WHERE user_id=?',
    'DELETE FROM live_gift_events WHERE sender_id=? OR host_id=?',
+   'DELETE FROM live_gift_effects WHERE sender_id=? OR host_id=?',
    'DELETE FROM live_memberships WHERE user_id=? OR host_id=?',
    'DELETE FROM live_moderators WHERE user_id=?',
    'DELETE FROM live_mutes WHERE user_id=?',
@@ -3377,13 +3479,19 @@ async function handleLive(request,env,url,path){
   return json({ok:true,likes_count:Number(fresh.likes_count||0)});
  }
  if(request.method==='POST'&&(path==='live/gifts/send'||path==='live/send-gift')){
+  // Geschenke nur im Live: handleLive verlangt vorher aktiven Raum +
+  // Teilnehmer (not_in_live/live_ended), Host kann sich selbst nichts
+  // senden, Block = 404. Ausserhalb (gifts/send) bleibt es 403/404.
   const giftName=String(body.gift_name||body.gift||'');
   const price=LIVE_GIFT_PRICES[giftName];
   const idem=String(body.idempotency_key||'').slice(0,100);
   if(!price||!/^[A-Za-z0-9_-]{8,100}$/.test(idem))return json({ok:false,error:'Geschenk oder Idempotency-Key fehlt.'},400);
   if(room.host_id===me.id)return json({ok:false,error:'Du kannst dir im eigenen Live kein Geschenk senden.'},400);
   if(await liveBlocked(env,me.id,room.host_id))return json({ok:false,error:'Dieses Live ist nicht verfügbar.'},404);
-  {const rl=await liveRate(env,me,'gift',60);if(rl)return rl}
+  // Interaktive Wirkung zuerst validieren: ungültige Angaben kosten
+  // nichts und starten nichts.
+  const spec=liveGiftEffectSpec(giftName,body);
+  if(spec&&spec.error)return json({ok:false,code:'gift_effect_invalid',error:spec.error},400);
   await ensureShopTables(env);await loadWallet(env,me.id,me);
   const diamonds=Math.round(price*0.745*100)/100;
   await env.DB.prepare('INSERT OR IGNORE INTO live_gift_events (room_id,sender_id,host_id,gift_name,coins,diamonds,idempotency_key) VALUES (?,?,?,?,?,?,?)')
@@ -3391,34 +3499,104 @@ async function handleLive(request,env,url,path){
   const event=await env.DB.prepare('SELECT * FROM live_gift_events WHERE sender_id=? AND idempotency_key=?').bind(me.id,idem).first();
   if(!event||event.room_id!==roomId||event.host_id!==room.host_id||event.gift_name!==giftName)
    return json({ok:false,code:'idempotency_conflict',error:'Dieser Idempotency-Key wurde schon für ein anderes Geschenk benutzt.'},409);
-  if(event.applied===1)return json({ok:true,duplicate:true,gift_name:giftName,coins:price,wallet:await loadWallet(env,me.id,me)});
+  if(event.applied===1){
+   // Retry: nie doppelt buchen, nie zweiten Effekt starten; der
+   // gespeicherte Effekt (inkl. Glücksrad-Ergebnis) wird zurückgegeben.
+   const effect=spec?await loadLiveGiftEffect(env,event.id):null;
+   if(spec&&effect&&JSON.stringify(liveGiftEffectInput(spec))!==JSON.stringify(Object.fromEntries(Object.keys(liveGiftEffectInput(spec)).map(k=>[k,effect.payload[k]]))))
+    return json({ok:false,code:'idempotency_conflict',error:'Dieser Idempotency-Key wurde schon mit anderen Angaben benutzt. Es wurde nichts erneut abgebucht.'},409);
+   return json({ok:true,duplicate:true,gift_event_id:event.id,gift_name:giftName,coins:price,effect,wallet:await loadWallet(env,me.id,me)});
+  }
+  if(event.applied===2)
+   return json({ok:false,code:'gift_in_progress',error:'Dieses Geschenk wird gerade gebucht. Bitte mit demselben Idempotency-Key erneut abfragen, nicht neu senden.'},409);
+  {const rl=await liveRate(env,me,'gift',60);if(rl)return rl}
+  if(spec){
+   const modText=spec.type==='poll'?spec.payload.question+' '+spec.payload.options.join(' ')
+    :spec.type==='question'?spec.payload.question
+    :spec.type==='music_request'?spec.payload.wish:'';
+   const modErr=await moderateLiveText(env,me,modText);if(modErr)return modErr;
+  }
   const floor=walletFloorFor(me).coins;
-  // Atomar in einer D1-Batch-Transaktion: Claim (0->2) nur bei Guthaben,
-  // Abbuchung/Gutschrift/Nachricht nur mit Claim, dann applied=1.
-  // Gleichzeitige Duplikate verlieren den Claim und buchen nichts.
+  // Atomar in einer D1-Batch-Transaktion: Claim (0->2) nur bei Guthaben
+  // oberhalb des Floors (Haupt-Admin-Wallet wird nie unter den Floor
+  // gesenkt, loadWallet hebt per MAX nur an), Abbuchung/Gutschrift/
+  // Nachricht/Effekt nur mit Claim, dann applied=1. Gleichzeitige
+  // Duplikate verlieren den Claim und buchen/starten nichts.
+  const claim=`EXISTS(SELECT 1 FROM live_gift_events WHERE id=? AND applied=2)`;
+  const effectStmts=[];
+  if(spec){
+   effectStmts.push(env.DB.prepare(`INSERT OR IGNORE INTO live_gift_effects
+     (gift_event_id,room_id,sender_id,host_id,gift_name,effect_type,payload,status)
+     SELECT ?,?,?,?,?,?,?,? WHERE ${claim}`)
+     .bind(event.id,roomId,me.id,room.host_id,giftName,spec.type,JSON.stringify(spec.payload),spec.status,event.id));
+   if(spec.type==='poll'||spec.type==='vote'){
+    // Neue Umfrage/Abstimmung ersetzt die offene (wie Host-Umfrage).
+    effectStmts.push(env.DB.prepare(`UPDATE live_polls SET status='closed'
+      WHERE room_id=? AND status='open' AND ${claim}`).bind(roomId,event.id));
+    effectStmts.push(env.DB.prepare(`INSERT OR IGNORE INTO live_polls
+      (room_id,question,options,kind,gift_event_id) SELECT ?,?,?,?,? WHERE ${claim}`)
+      .bind(roomId,spec.payload.question,JSON.stringify(spec.payload.options),spec.type,event.id,event.id));
+   }
+   if(spec.type==='question')
+    effectStmts.push(env.DB.prepare(`INSERT OR IGNORE INTO live_questions
+      (room_id,user_id,body,gift_event_id) SELECT ?,?,?,? WHERE ${claim}`)
+      .bind(roomId,me.id,spec.payload.question,event.id,event.id));
+   effectStmts.push(env.DB.prepare(`INSERT INTO live_alerts (room_id,kind,body)
+     SELECT ?,?,? WHERE ${claim}`)
+     .bind(roomId,spec.type,liveGiftEffectAlert(spec,me).slice(0,200),event.id));
+  }
   const batch=await env.DB.batch([
    env.DB.prepare('INSERT OR IGNORE INTO wallets (user_id) VALUES (?)').bind(room.host_id),
    env.DB.prepare(`UPDATE live_gift_events SET applied=2 WHERE id=? AND applied=0
      AND EXISTS(SELECT 1 FROM wallets WHERE user_id=? AND coins-?>=?)`).bind(event.id,me.id,price,floor),
    env.DB.prepare(`UPDATE wallets SET coins=coins-?,updated_at=CURRENT_TIMESTAMP WHERE user_id=?
-     AND EXISTS(SELECT 1 FROM live_gift_events WHERE id=? AND applied=2)`).bind(price,me.id,event.id),
+     AND ${claim}`).bind(price,me.id,event.id),
    env.DB.prepare(`UPDATE wallets SET diamonds=diamonds+?,updated_at=CURRENT_TIMESTAMP WHERE user_id=?
-     AND EXISTS(SELECT 1 FROM live_gift_events WHERE id=? AND applied=2)`).bind(diamonds,room.host_id,event.id),
+     AND ${claim}`).bind(diamonds,room.host_id,event.id),
    env.DB.prepare(`UPDATE live_rooms SET gift_coins=gift_coins+? WHERE id=?
-     AND EXISTS(SELECT 1 FROM live_gift_events WHERE id=? AND applied=2)`).bind(price,roomId,event.id),
+     AND ${claim}`).bind(price,roomId,event.id),
    env.DB.prepare(`INSERT INTO live_messages (room_id,user_id,kind,body,gift_name,coins)
-     SELECT ?,?,'gift',?,?,? WHERE EXISTS(SELECT 1 FROM live_gift_events WHERE id=? AND applied=2)`)
+     SELECT ?,?,'gift',?,?,? WHERE ${claim}`)
      .bind(roomId,me.id,'hat '+giftName+' gesendet',giftName,price,event.id),
+   ...effectStmts,
    env.DB.prepare('UPDATE live_gift_events SET applied=1 WHERE id=? AND applied=2').bind(event.id)
   ]);
   if(!batch[1].meta?.changes){
    const again=await env.DB.prepare('SELECT applied FROM live_gift_events WHERE id=?').bind(event.id).first();
-   if(again?.applied===1)return json({ok:true,duplicate:true,gift_name:giftName,coins:price,wallet:await loadWallet(env,me.id,me)});
+   if(again?.applied===1)return json({ok:true,duplicate:true,gift_event_id:event.id,gift_name:giftName,coins:price,effect:spec?await loadLiveGiftEffect(env,event.id):null,wallet:await loadWallet(env,me.id,me)});
+   if(again?.applied===2)return json({ok:false,code:'gift_in_progress',error:'Dieses Geschenk wird gerade gebucht. Bitte mit demselben Idempotency-Key erneut abfragen, nicht neu senden.'},409);
    await env.DB.prepare('DELETE FROM live_gift_events WHERE id=? AND applied=0').bind(event.id).run();
-   return json({ok:false,code:'insufficient_coins',error:'Nicht genug Coins oder geschütztes Mindestguthaben. Es wurde nichts abgebucht.',wallet:await loadWallet(env,me.id,me)},402);
+   return json({ok:false,code:'insufficient_coins',error:'Nicht genug Coins oder geschütztes Mindestguthaben. Es wurde nichts abgebucht und nichts gestartet.',wallet:await loadWallet(env,me.id,me)},402);
   }
   await ensureSearchBuildTables(env);await env.DB.prepare("UPDATE live_wishes SET points=points+? WHERE room_id=? AND gift_name=? AND status='open'").bind(price,roomId,giftName).run().catch(()=>{});
-  const battle_points=await addBattlePoints(env,roomId,me.id,price);await liveAlert(env,roomId,'gift','🎁 '+(me.display_name||me.username)+' sendet '+giftName+' ('+price+' Coins)');return json({ok:true,gift_name:giftName,coins:price,battle_points,host_diamonds:diamonds,wallet:await loadWallet(env,me.id,me)});
+  const battle_points=await addBattlePoints(env,roomId,me.id,price);
+  if(!spec)await liveAlert(env,roomId,'gift','🎁 '+(me.display_name||me.username)+' sendet '+giftName+' ('+price+' Coins)');
+  const effect=spec?await loadLiveGiftEffect(env,event.id):null;
+  return json({ok:true,gift_event_id:event.id,gift_name:giftName,coins:price,battle_points,host_diamonds:diamonds,effect,
+   poll_id:effect?.poll_id||null,question_id:effect?.question_id||null,wallet:await loadWallet(env,me.id,me)});
+ }
+ // Interaktive Geschenk-Effekte lesen/abschliessen (nur Teilnehmer des
+ // aktiven Live; Abschliessen nur Host/Raum-Moderator, idempotent).
+ if((request.method==='GET'||request.method==='POST')&&path==='live/gifts/effects'){
+  const effects=await loadLiveGiftEffects(env,roomId,20);
+  return json({ok:true,effects,song_queue:effects.filter(e=>(e.effect_type==='song'||e.effect_type==='music_request')&&e.status==='queued').reverse()});
+ }
+ if(request.method==='POST'&&path==='live/gifts/effects/complete'){
+  const modRow=await env.DB.prepare('SELECT 1 x FROM live_moderators WHERE room_id=? AND user_id=?').bind(roomId,me.id).first().catch(()=>null);
+  if(room.host_id!==me.id&&!modRow)return json({ok:false,error:'Nur Host oder Moderator schliesst Geschenk-Effekte ab.'},403);
+  const effectId=Number(body.effect_id);
+  if(!Number.isSafeInteger(effectId)||effectId<1)return json({ok:false,error:'Effekt fehlt.'},400);
+  const row=await env.DB.prepare('SELECT * FROM live_gift_effects WHERE id=? AND room_id=?').bind(effectId,roomId).first().catch(()=>null);
+  if(!row)return json({ok:false,error:'Effekt nicht gefunden.'},404);
+  if(row.status==='done'||row.status==='closed')
+   return json({ok:true,already_done:true,effect:await loadLiveGiftEffect(env,row.gift_event_id)});
+  if(row.effect_type==='question')
+   return json({ok:false,error:'Fragen werden über live/question/answer beantwortet.'},400);
+  const stmts=[env.DB.prepare("UPDATE live_gift_effects SET status='done' WHERE id=? AND room_id=? AND status IN ('active','queued')").bind(effectId,roomId)];
+  if(row.effect_type==='poll'||row.effect_type==='vote')
+   stmts.push(env.DB.prepare("UPDATE live_polls SET status='closed' WHERE gift_event_id=? AND room_id=? AND status='open'").bind(row.gift_event_id,roomId));
+  await env.DB.batch(stmts);
+  return json({ok:true,effect:await loadLiveGiftEffect(env,row.gift_event_id)});
  }
 
  // Flivanto Live-Tools: Battle, Gäste, Moderation, Umfrage, Q&A, Events, Fanclub/Abo.
@@ -3552,6 +3730,7 @@ async function handleLive(request,env,url,path){
   if(!isHost)return json({ok:false,error:'Nur der Host startet eine Umfrage.'},403);
   const q=String(body.question||'').trim().slice(0,120),opts=(Array.isArray(body.options)?body.options:[]).map(x=>String(x).slice(0,40)).filter(Boolean).slice(0,4);
   if(!q||opts.length<2)return json({ok:false,error:'Frage und mindestens 2 Antworten nötig.'},400);
+  const modErr=await moderateLiveText(env,me,q+' '+opts.join(' '));if(modErr)return modErr;
   await env.DB.prepare("UPDATE live_polls SET status='closed' WHERE room_id=? AND status='open'").bind(roomId).run();
   const r=await env.DB.prepare('INSERT INTO live_polls (room_id,question,options) VALUES (?,?,?)').bind(roomId,q,JSON.stringify(opts)).run();
   return json({ok:true,poll_id:r.meta?.last_row_id});
@@ -3560,12 +3739,17 @@ async function handleLive(request,env,url,path){
   {const rl=await liveRate(env,me,'poll_vote',60);if(rl)return rl}
   const poll=await env.DB.prepare("SELECT * FROM live_polls WHERE id=? AND room_id=? AND status='open'").bind(Number(body.poll_id),roomId).first();
   if(!poll)return json({ok:false,error:'Umfrage ist geschlossen.'},404);
-  await env.DB.prepare('INSERT INTO live_poll_votes (poll_id,user_id,choice) VALUES (?,?,?) ON CONFLICT(poll_id,user_id) DO UPDATE SET choice=excluded.choice').bind(poll.id,me.id,Math.max(0,Math.min(3,Number(body.choice)||0))).run();
-  return json({ok:true});
+  let pollOpts=[];try{pollOpts=JSON.parse(poll.options)}catch(e){}
+  const choice=Number(body.choice);
+  if(!Number.isSafeInteger(choice)||choice<0||choice>=Math.max(1,pollOpts.length))
+   return json({ok:false,error:'Bitte eine gültige Antwort wählen.'},400);
+  await env.DB.prepare('INSERT INTO live_poll_votes (poll_id,user_id,choice) VALUES (?,?,?) ON CONFLICT(poll_id,user_id) DO UPDATE SET choice=excluded.choice').bind(poll.id,me.id,choice).run();
+  return json({ok:true,poll_id:poll.id,choice});
  }
  if(request.method==='POST'&&path==='live/question'){
   {const rl=await liveRate(env,me,'question',20);if(rl)return rl}
   const text=String(body.body||'').trim().slice(0,300);if(!text)return json({ok:false,error:'Frage ist leer.'},400);
+  const modErr=await moderateLiveText(env,me,text);if(modErr)return modErr;
   const r=await env.DB.prepare('INSERT INTO live_questions (room_id,user_id,body) VALUES (?,?,?)').bind(roomId,me.id,text).run();
   return json({ok:true,id:r.meta?.last_row_id});
  }
@@ -4141,29 +4325,8 @@ async function handleApiRequest(context){
     else{extra=` AND NOT EXISTS(SELECT 1 FROM feed_feedback fb WHERE fb.user_id=? AND fb.creator_id=v.user_id AND v.user_id<>? AND (fb.kind='hide_creator' OR (fb.kind='not_interested' AND fb.created_at>datetime('now','-30 days'))))`;extraBinds=[meId,meId]}
     const realVideos=await videoCardRows(env,meId,`${visibleVideoWhere()} AND COALESCE(v.moderation_status,'visible')='visible'${extra}`,[meId,meId,meId,meId,meId,meId,meId,...extraBinds],`v.created_at DESC`);
     realVideos.sort((a,b)=>Number(b.video_boost)-Number(a.video_boost));
-    const exampleVideos=[]; // Beispielvideos entfernt (Snapshot 31)
-    const videos=[...realVideos.slice(0,30),...exampleVideos];
-    return json({ok:true,tab,videos,example_videos:0,empty_reason:videos.length?null:(tab==='following'?'following_empty':'no_videos')});
-  }
-  if(request.method==='GET'&&path.startsWith('examples/')){
-    // Beispiel-MP4/JPG nur fuer registrierte, verifizierte Erwachsene
-    // (Runde 27). Auth VOR Allowlist: ohne Login und bei unbekannter
-    // Datei keine unterscheidbare Antwort (kein Oracle, Admins gleich).
-    const auth=await requireAdult(request,env);if(auth.error)return auth.error;
-    const file=path.slice('examples/'.length);
-    const allowed=new Set(EXAMPLE_VIDEOS.flatMap(v=>[v.video_url.split('/').pop(),v.thumbnail_url.split('/').pop()]));
-    if(!allowed.has(file)||!env.ASSETS)return json({ok:false,error:'Video nicht gefunden'},404);
-    const range=request.headers.get('range');
-    const asset=await env.ASSETS.fetch(new Request(new URL('/examples/'+file,url),
-      {headers:range?{range}:undefined}));
-    if(!asset.ok&&asset.status!==206)return json({ok:false,error:'Video nicht gefunden'},404);
-    const h=new Headers();
-    for(const k of ['content-type','content-length','content-range','accept-ranges'])
-      if(asset.headers.get(k))h.set(k,asset.headers.get(k));
-    h.set('cache-control','private, no-store');
-    h.set('x-content-type-options','nosniff');
-    h.set('content-disposition','inline');
-    return new Response(asset.body,{status:asset.status,headers:h});
+    const videos=realVideos.slice(0,30);
+    return json({ok:true,tab,videos,empty_reason:videos.length?null:(tab==='following'?'following_empty':'no_videos')});
   }
   if(path==='me/bubble-design'||path==='me/message-bubble-design'){
     // Eigenes Nachrichtenblasen-Design fuer alle Chats (Snapshot 22).
