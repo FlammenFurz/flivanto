@@ -51,7 +51,10 @@ let backReady=false,backStack=[],backIdx=0,applyingBack=false,
 const backDescEq=(a,b)=>!!a&&!!b&&a.view===b.view&&!!a.res===!!b.res&&!!a.all===!!b.all;
 function backUrl(d){return d.view==='cameraView'?'#camera'
  :d.view==='draftsView'?'#drafts':d.view==='editView'?'#edit'
- :(location.hash==='#youtube'||d.res||d.all)?'#youtube':location.pathname+location.search}
+ /* 77 (3141): auch Deep-Link #youtube&v=/&link= ist YT-Start;
+    Unteransicht-Eintrag traegt nur #youtube, Zurueck auf den
+    Deep-Link-Eintrag spielt nicht neu (popstate + suppressHash). */
+ :(/^#youtube(?:&|$)/.test(location.hash)||d.res||d.all)?'#youtube':location.pathname+location.search}
 function backPush(d){
  if(!backReady||applyingBack)return;
  const cur=backStack[backIdx];
@@ -583,7 +586,23 @@ async function listDrafts(){show('draftsView');
    ein erfundenes Video), oEmbed-Link loest in Flivanto aufs
    echte Video auf, Karten-Vorschaubild nur zum eigenen Video,
    Stopp-Gruende close/account raeumen Anzeige/Mini ehrlich ab.
-   Regeln unveraendert. */
+   Regeln unveraendert.
+   Snapshot 77 (3141-3150, KI5): YouTube-Profil-Link oeffnet in
+   Flivanto. Shell navigiert zu create/index.html#youtube&v=
+   VIDEOID (11 Zeichen) oder #youtube&link=<urlencoded echte
+   YouTube-URL>. Hier wird das genauso streng geparst wie in
+   der Shell (genau ein Parameter, https, nur youtube.com/
+   www./m./music.youtube.com/youtu.be, kein Userinfo/Port/
+   Redirect, Link exakt urlencoded) - ein manipulierter Hash
+   oeffnet nie etwas Externes. Video: YT-Bereich oeffnen,
+   /api/youtube/check (Moderation fail-closed), dann in
+   Flivanto abspielen (Mini-Player, Reiterwechsel laeuft
+   weiter, Live stoppt). Kanal-/Playlist-/Clip-/Uebersichts-
+   Link: ehrliche Meldung im YT-Bereich statt extern. Kein
+   eigener Verlaufseintrag fuer das Oeffnen (Zurueck geht
+   genau eins zurueck), Doppel-Oeffnen/Reload startet ein
+   schon laufendes Video nicht neu (kein Doppelton, keine
+   Schleife: der Hash wird hier nie umgeschrieben). */
 const YT_CATS=[['🎵 Musik','Musik Hits'],['🔥 Hardtekk','Hardtekk Mix'],['🎮 Gaming','Gaming'],['🔴 Live','Live-Streams'],['😄 Comedy','Comedy'],['🎙 Podcasts','Podcasts'],['📰 Nachrichten','Nachrichten heute'],['🎬 Doku','Dokumentation']];
 let ytCurrent=null,ytShowAll=false,ytSearchSeq=0,ytLoadSeq=0,ytLoadPending=false,ytPlayingId=null,ytPlayingStart=null,ytMiniActive=false,ytMiniPaused=false,ytMiniUnknown=false,ytAckTimer=null,ytMiniTitle='',ytLocalReady=false,ytExplicitJump=null; // 69/70: Ready, Sprung, unbekannter Mini-Zustand
 // Snapshot 53 (KI6): ytCurrentChecked nur nach Server-Pruefung true.
@@ -962,6 +981,104 @@ function ytRejectLink(raw){const t=String(raw||'');
   ?'Das ist eine Live-/Shorts-Übersicht ohne einzelnes Video – bitte den Link zu einem einzelnen Video einfügen.'
   :'Das ist kein YouTube-Video-Link. Beispiel: youtu.be/… oder youtube.com/watch?v=…';
  ytNotice(msg,'info');toast(msg)}
+/* Snapshot 77 (3141-3150, KI5): Deep-Link aus Profil/Bereich.
+   Protokoll: #youtube&v=VIDEOID oder #youtube&link=<urlencoded
+   echte YouTube-URL>, sonst nichts. Streng wie die Shell
+   (ytOpenVideoId/ytOpenLink/ytOpenSrcOk dort): genau ein
+   Parameter, https, Host-Whitelist, kein Userinfo/Port, kein
+   /redirect, Link muss exakt encodeURIComponent(kanonische
+   URL) sein - unkodiert/doppelt kodiert/manipuliert wird
+   ehrlich abgelehnt statt geraten. ytParseLink (geteilter
+   Text, Bare-Domains, Redirect/oEmbed-Aufloesung) wird hier
+   bewusst NICHT benutzt: der Deep-Link muss selbst eine echte
+   YouTube-URL sein, kein Text mit einem Link darin. */
+const ytDeepHostOk=h=>h==='youtu.be'||/(^|\.)youtube\.com$/.test(h)||/(^|\.)youtube-nocookie\.com$/.test(h);
+function ytDeepInvalid(msg){return{kind:'invalid',msg:msg
+ ||'Dieser YouTube-Link aus dem Profil ist ungültig – nichts öffnet sich außen. Bitte einen einzelnen Video-Link oben einfügen (youtu.be/… oder youtube.com/watch?v=…).'}}
+function ytParseDeepLink(h){
+ const s=String(h||'');
+ if(s==='youtube')return{kind:'youtube'};
+ if(!/^youtube(?![A-Za-z0-9])/i.test(s))return null; // kein YT-Hash
+ const m=s.match(/^youtube&(.+)$/);if(!m)return ytDeepInvalid();
+ const p=m[1].match(/^(v|link)=([^&]+)$/); // genau ein Parameter
+ if(!p)return ytDeepInvalid();
+ if(p[1]==='v')return /^[A-Za-z0-9_-]{11}$/.test(p[2])
+  ?{kind:'video',id:p[2],start:0,explicitStart:false}
+  :ytDeepInvalid('Dieser YouTube-Link aus dem Profil hat keine gültige Video-ID (11 Zeichen) – nichts öffnet sich außen. Bitte einen einzelnen Video-Link oben einfügen.');
+ let decoded;try{decoded=decodeURIComponent(p[2])}catch(e){return ytDeepInvalid()}
+ if(!decoded||decoded.length>2048||/[\s\u0000-\u001f\u007f\\]/.test(decoded))
+  return ytDeepInvalid();
+ let u;try{u=new URL(decoded)}catch(e){return ytDeepInvalid()}
+ if(u.protocol!=='https:'||u.username||u.password||u.port
+  ||!ytDeepHostOk(u.hostname))
+  return ytDeepInvalid('Das ist kein echter YouTube-Link (nur youtube.com oder youtu.be) – nichts öffnet sich außen. Bitte einen einzelnen Video-Link oben einfügen.');
+ if(encodeURIComponent(u.href)!==p[2])return ytDeepInvalid();
+ if(u.pathname==='/redirect'||u.pathname.startsWith('/redirect/'))
+  return ytDeepInvalid();
+ const idOk=v=>/^[A-Za-z0-9_-]{11}$/.test(v||'')?v:null;let id=null;
+ if(u.hostname==='youtu.be'){
+  const mm=u.pathname.match(/^\/([A-Za-z0-9_-]{11})$/);id=mm?mm[1]:null}
+ else if(u.pathname==='/watch'){
+  const v=u.searchParams.get('v');
+  if(v&&!idOk(v))return ytDeepInvalid('Dieser YouTube-Link aus dem Profil hat keine gültige Video-ID (11 Zeichen) – nichts öffnet sich außen. Bitte einen einzelnen Video-Link oben einfügen.');
+  id=idOk(v)} // watch?list= ohne v = Playlist (unten ehrlich)
+ else{
+  const mm=u.pathname.match(/^\/(shorts|live|embed|v|e)\/([A-Za-z0-9_-]{11})$/);
+  if(mm&&mm[2]!=='videoseries'&&mm[2]!=='live_stream')id=mm[2];
+  else if(/^\/(shorts|live|embed|v|e)\/.+/.test(u.pathname)
+   &&!/^\/embed\/(videoseries|live_stream)$/.test(u.pathname))
+   return ytDeepInvalid('Dieser YouTube-Link aus dem Profil hat keine gültige Video-ID (11 Zeichen) – nichts öffnet sich außen. Bitte einen einzelnen Video-Link oben einfügen.')}
+ if(id){const start=ytParseStart(u);
+  return{kind:'video',id,start,explicitStart:start>0,link:u.href}}
+ // Echte YouTube-URL, aber kein einzelnes Video (Kanal/
+ // Playlist/Clip/Uebersicht): ehrliche Meldung im YT-Bereich
+ // ueber ytRejectLink, nie extern oeffnen.
+ return{kind:'reject',link:u.href}}
+/* YT-Bereich zeigen (YT-Start, keine Unteransicht). Kein
+   Verlaufseintrag: das Oeffnen ist der eine Shell-Schritt,
+   Zurueck geht genau eins zurueck (71). */
+function ytOpenArea(){
+ if(currentView!=='hubView'||ytResOpen||ytShowAll){
+  stopCamera();ytResOpen=false;ytShowAll=false;
+  const box=$('#ytResults');if(box)box.innerHTML='';ytSyncPills(null);
+  rawShow('hubView');ytRenderSaved();
+  backStack=[{view:'hubView',res:false,all:false,q:''}];backIdx=0;
+  try{history.replaceState({flvBack:0,flvDesc:backStack[0]},'')}catch(e){}}
+ else{stopCamera();show('hubView')}
+ setTimeout(ytScroll,50)}
+let ytDeepInFlight=null; // 77: gleiche Oeffnung laeuft schon
+function ytOpenDeepLink(h){
+ const d=ytParseDeepLink(h);ytOpenArea();
+ if(!d||d.kind==='youtube')return;
+ if(d.kind==='invalid'){ytNotice(d.msg,'info');toast(d.msg);return}
+ if(d.kind==='reject'){ytRejectLink(d.link);return}
+ // In dieser Sitzung schon moderiert: nicht noch einmal durch
+ // die Pruefung schicken (keine zweite Verwarnung per Doppel-
+ // Oeffnen/Reload-Schleife), ehrlich melden, nichts spielen.
+ if(ytBlockedIds.has(d.id)){
+  const msg='Dieses Video ist in Flivanto nicht erlaubt. Nichts öffnet sich außen – bitte ein anderes Video versuchen.';
+  ytNotice(msg,'err');toast(msg);return}
+ const sig=d.id+'|'+d.start;
+ if(ytDeepInFlight===sig)return; // Doppel-Oeffnen, Pruefung laeuft
+ /* Laeuft genau dieses Video schon so (Mini-Player/lokal,
+    geprueft geladen, nicht pausiert, kein neuer Startzeit-
+    Sprung): nur Bereich zeigen, nicht neu pruefen/starten -
+    kein Doppelton, kein Neustart von vorn. Pausiert oder
+    ungeprueft wiederhergestellt geht dagegen durch die
+    Server-Pruefung (fail-closed) und ytPlay startet weiter
+    bzw. laesst es laufen, ohne es neu zu laden. */
+ if(ytPlayingId===d.id&&!ytMiniPaused&&ytCurrentChecked
+  &&ytCurrent&&ytCurrent.id===d.id
+  &&(ytMiniActive||ytAckTimer||$('#ytPlayer iframe'))
+  &&(!d.explicitStart||d.start===(ytCurrent.start||0))){
+  toast(ytMiniUnknown?'Schon im Mini-Player – Reiterwechsel geht, Live stoppt.'
+   :'Läuft schon in Flivanto – Reiterwechsel geht, Live stoppt.');return}
+ $('#ytLinkInput').value=ytCanonical(d.id,d.start);
+ ytDeepInFlight=sig;
+ ytLoadChecked(d.id,'','',true,d.start,d.explicitStart).then(ok=>{
+  if(ytDeepInFlight===sig)ytDeepInFlight=null;
+  if(ok&&ytPlayingId===d.id&&!ytMiniPaused&&!ytMiniUnknown)
+   toast('Video läuft in Flivanto – Reiterwechsel geht, Live stoppt.')})}
 function ytSaved(){try{const l=JSON.parse(localStorage.getItem('flivantoYoutubeSaved')||'[]');
  if(!Array.isArray(l))return[];
  // Snapshot 47: doppelte IDs (z. B. alter/fehlerhafter Local-Stand)
@@ -1873,7 +1990,7 @@ function openArea(name,path){stopCamera(true); // 57: Bereichswechsel allein sto
 buildFilters();buildEffects();ytInit();
 window.FlivantoCreate={startCamera,stopCamera,show,FILTERS,EFFECTS,faceFilters:faceCtrl,
  back:{one:backOne,idx:()=>backIdx,stack:()=>backStack.map(d=>({...d})),view:()=>currentView},
- youtube:{idFromLink:ytIdFromLink,parseLink:ytParseLink,load:ytLoadChecked,play:ytPlay,pause:ytPauseLocal,stop:stopYoutube,saved:ytSaved,search:ytOpenSearch,playingId:()=>ytPlayingId}};
+ youtube:{idFromLink:ytIdFromLink,parseLink:ytParseLink,load:ytLoadChecked,play:ytPlay,pause:ytPauseLocal,stop:stopYoutube,saved:ytSaved,search:ytOpenSearch,playingId:()=>ytPlayingId,parseDeepLink:ytParseDeepLink,openDeepLink:ytOpenDeepLink}};
 function applyHash(fromHashChange){let h=location.hash.slice(1);
  if(backInitialHash!==null){h=backInitialHash;backInitialHash=null}
  if(!h&&!fromHashChange){try{h=localStorage.getItem('flivantoCreateIntent')||'';localStorage.removeItem('flivantoCreateIntent')}catch(e){}}
@@ -1884,14 +2001,15 @@ function applyHash(fromHashChange){let h=location.hash.slice(1);
      Der Anker-Eintrag der Shell wird zur Basis; darunter liegende
      eigene Eintraege bleiben ehrlich im Verlauf (Zurueck geht
      dann sichtbar dorthin, danach zur Basis, dann Shell). */
-  if(currentView!=='hubView'||ytResOpen||ytShowAll){
-   stopCamera();ytResOpen=false;ytShowAll=false;
-   const box=$('#ytResults');if(box)box.innerHTML='';ytSyncPills(null);
-   rawShow('hubView');ytRenderSaved();
-   backStack=[{view:'hubView',res:false,all:false,q:''}];backIdx=0;
-   try{history.replaceState({flvBack:0,flvDesc:backStack[0]},'')}catch(e){}}
-  else{stopCamera();show('hubView')}
-  setTimeout(ytScroll,50)}
+  ytOpenArea()}
+ else if(/^youtube(?![A-Za-z0-9])/i.test(h)){
+  /* 77 (3141): Profil-YouTube-Link #youtube&v=/&link= (oder
+     ungueltige YT-Parameter): YT-Bereich oeffnen, streng
+     parsen, Video nach Server-Pruefung in Flivanto spielen
+     bzw. ehrliche Meldung im YT-Bereich. Kein eigener
+     Verlaufseintrag, Hash wird nicht umgeschrieben (keine
+     Schleife), Zurueck geht genau eins zurueck. */
+  ytOpenDeepLink(h)}
  else if(fromHashChange&&!h){
   /* 71 (2544): Zurueck ueber den #youtube-Anker-Eintrag am
      YT-Start ohne Unteransicht: nicht auf dem Hub stehen
