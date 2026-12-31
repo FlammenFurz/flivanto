@@ -1,4 +1,11 @@
-/* Flivanto Snapshot 68 / KI6 (2251–2260) – Chaträume/Freunde/
+/* Flivanto Snapshot 70 / KI6 (2451–2460) – Chaträume/Freunde/
+   Dating/Postfach. 2457 Match-/Dating-Texte in Codepoints statt
+   UTF-16-maxlength, 2458 Profilbild-/Banner-/Dating-Foto-Pfade nur
+   mit eigenem Nutzernamen (keine Identitäts-Imitation), 2459
+   Nachrichten-/Aktivitäts-/Meldungs-Texte ohne Bidi/Steuerzeichen,
+   2460 Postfach: eine Zeile je Person (kein Doppel-Match mit
+   doppelten Ungelesenen). Rest Server (src/chatrooms.js).
+   Vorher Snapshot 69 / KI6 (2351–2360) + Snapshot 68 / KI6 (2251–2260) – Chaträume/Freunde/
    Dating/Postfach. 2260 Zeichenlängen in Codepoints wie Server/DB
    (Emoji zählt 1 statt 2: Zähler, Emoji-Einfügen, Senden, Raum
    erstellen; maxlength zählt UTF-16 und ist raus), Rest Server
@@ -323,6 +330,14 @@
      Nutzername aussieht (Unicode-Buchstaben/Zahlen/._-, kein
      „@@ name“, keine Zeilenumbrüche) – sonst ehrlich weglassen
      statt einen gefälschten @Namen zu zeigen/zu fetchen. */
+  /* Snapshot 70 (2459): Nachrichtentexte (Altbestand) ohne Bidi-
+     Overrides/Steuerzeichen anzeigen – Zeilenumbrüche bleiben,
+     Spoofing über unsichtbare Zeichen geht nicht. */
+  function cleanMessageText(v) {
+    return str(v).replace(
+      /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b\u200e\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g,
+      '');
+  }
   function usernameOf(v) {
     var raw = str(v).trim().replace(/^@+\s*/, '');
     if (raw.length < 2 || raw.length > 40) return '';
@@ -635,7 +650,7 @@
     }
     return Array.from(words[0]).slice(0, 2).join('').toUpperCase();
   }
-  function safeImgUrl(v) {
+  function safeImgUrl(v, ownerUsername) { /* 2458 */
     var url = typeof v === 'string' ? v.trim() : '';
     if (!url || url.length > 2048) return null;
     /* Snapshot 55: Profilbild/Banner nur als eigener Flivanto-Pfad
@@ -649,6 +664,17 @@
     if (/[\\\s\u0000-\u001f"'<>]/.test(url) || /%(2e|2f|5c)/i.test(url) ||
         url.indexOf('//') !== -1 ||
         url.split('/').indexOf('..') !== -1) return null;
+    /* Snapshot 70 (2458): Profilbild-/Banner-Pfad nur mit dem
+       eigenen Nutzernamen der Person – sonst Identitäts-Imitation
+       mit fremdem Bild auf Karte/Profil/Postfach (wie Server). */
+    var prof = /\/profile\/(?:avatar|banner)\/([^/?#]+)/.exec(url);
+    if (prof) {
+      var owner = usernameOf(ownerUsername).toLowerCase();
+      var pathName = '';
+      try { pathName = decodeURIComponent(prof[1]).toLowerCase(); }
+      catch (e) { return null; }
+      if (!owner || pathName !== owner) return null;
+    }
     return url;
   }
   function avatar(user, clickable) {
@@ -668,7 +694,7 @@
     } else {
       box.setAttribute('aria-hidden', 'true');
     }
-    var url = safeImgUrl(person.avatar_url);
+    var url = safeImgUrl(person.avatar_url, person.username); /* 2458 */
     if (url) {
       var img = document.createElement('img');
       img.alt = '';
@@ -701,7 +727,7 @@
   }
   function bannerEl(person) {
     var p = personLike(person) || {};
-    var url = safeImgUrl(p.banner_url);
+    var url = safeImgUrl(p.banner_url, p.username); /* 2458 */
     if (!url) return null;
     var box = el('div', 'flvc-banner');
     box.setAttribute('aria-hidden', 'true');
@@ -2041,7 +2067,7 @@
             '/messages/' + encodeURIComponent(m.id) + '/image';
           bubble.appendChild(img);
         }
-        if (str(m.body).trim()) bubble.appendChild(document.createTextNode(str(m.body)));
+        if (str(m.body).trim()) bubble.appendChild(document.createTextNode(cleanMessageText(m.body))); /* 2459 */
         if (!bubble.childNodes.length) bubble.textContent = 'Nachricht ohne Inhalt';
       }
       wrap.appendChild(bubble);
@@ -3000,7 +3026,7 @@
     return api('/chat-rooms/' + encodeURIComponent(room.id) + '/leave', { method: 'POST', body: {} })
       .then(function () {
         delete state.roomDrafts[String(room.id)]; /* 1960 */
-        toast('Du hast „' + str(room.name) + '“ verlassen.');
+        toast('Du hast „' + (cleanDisplayText(room.name, 80) || 'Chatraum') + '“ verlassen.'); /* 2459 */
         if (state.room && String(state.room.id) === String(room.id)) showList();
         return loadRooms();
       });
@@ -3010,7 +3036,7 @@
     return api('/chat-rooms/' + encodeURIComponent(room.id), { method: 'DELETE' })
       .then(function () {
         delete state.roomDrafts[String(room.id)]; /* 1960 */
-        toast('Chatraum „' + str(room.name) + '“ wurde gelöscht.');
+        toast('Chatraum „' + (cleanDisplayText(room.name, 80) || 'Chatraum') + '“ wurde gelöscht.'); /* 2459 */
         if (state.room && String(state.room.id) === String(room.id)) showList();
         return loadRooms();
       });
@@ -3442,7 +3468,7 @@
       ]);
       var sub = el('span', null, 'Gesperrt' +
         (person.banned_at ? ' seit ' + dayLabel(person.banned_at) : '') +
-        (str(person.reason).trim() ? ' · Grund: ' + str(person.reason) : ''));
+        (str(person.reason).trim() ? ' · Grund: ' + cleanDisplayText(person.reason, 200) : '')); /* 2459 */
       sub.style.display = 'block';
       row.querySelector('.flvc-member-who').appendChild(sub);
       banBox.appendChild(row);
@@ -3669,10 +3695,10 @@
       if (r.message) {
         card.appendChild(el('p', null, isTrue(r.message.deleted)
           ? 'Nachricht bereits gelöscht.'
-          : 'Nachricht: ' + (str(r.message.body) || '(nur Bild)') +
+          : 'Nachricht: ' + (cleanDisplayText(r.message.body, 500) || '(nur Bild)') + /* 2459 */
             (isTrue(r.message.has_image) ? ' [mit Bild]' : '')));
       }
-      if (str(r.details).trim()) card.appendChild(el('p', null, 'Ergänzung: ' + str(r.details)));
+      if (str(r.details).trim()) card.appendChild(el('p', null, 'Ergänzung: ' + cleanDisplayText(r.details, 500))); /* 2459 */
       var actions = el('div', 'flvc-admin-actions');
       (status === 'reviewing'
         ? [['actioned', 'Erledigt (Maßnahme)', 'primary'],
@@ -5061,7 +5087,7 @@
     (Array.isArray(card.photos) ? card.photos : []).map(function (photo) {
       return safeImgUrl(typeof photo === 'string' ? photo
         : photo && typeof photo === 'object'
-          ? textField(photo.url || photo.href) : '');
+          ? textField(photo.url || photo.href) : '', card.username); /* 2458 */
     }).filter(function (src) {
       if (!src || seenPhoto[src]) return false;
       seenPhoto[src] = true; return true;
@@ -5334,12 +5360,13 @@
             : (e && e.message) || 'Standort konnte nicht geholt werden.');
     });
   }
-  [['flvc-dp-bio', 'flvc-dp-bio-count'],
-   ['flvc-dp-interests', 'flvc-dp-interests-count'],
-   ['flvc-dp-looking', 'flvc-dp-looking-count']].forEach(function (pair) {
+  [['flvc-dp-bio', 'flvc-dp-bio-count', 300],
+   ['flvc-dp-interests', 'flvc-dp-interests-count', 200],
+   ['flvc-dp-looking', 'flvc-dp-looking-count', 60]].forEach(function (pair) {
     var input = $(pair[0]), out = $(pair[1]);
     if (!input || !out) return;
-    var sync = function () { out.textContent = input.value.length + '/' + input.maxLength; };
+    /* 2457: Codepoints wie Server/DB, kein UTF-16-maxlength. */
+    var sync = function () { out.textContent = codePointLen(input.value) + '/' + pair[2]; };
     input.addEventListener('input', sync); sync();
   });
   $('flvc-dating-profile-form').addEventListener('submit', function (e) {
@@ -5362,6 +5389,9 @@
     if (!bio) return fail('Bitte kurz etwas über dich schreiben (Bio).', 'flvc-dp-bio');
     if (!interests) return fail('Bitte mindestens ein Interesse angeben.', 'flvc-dp-interests');
     if (!looking) return fail('Bitte angeben, was du suchst.', 'flvc-dp-looking');
+    if (codePointLen(bio) > 300) return fail('Bio: maximal 300 Zeichen.', 'flvc-dp-bio'); /* 2457 */
+    if (codePointLen(interests) > 200) return fail('Interessen: maximal 200 Zeichen.', 'flvc-dp-interests');
+    if (codePointLen(looking) > 60) return fail('Ich suche: maximal 60 Zeichen.', 'flvc-dp-looking');
     if (['female', 'male', 'diverse', 'all'].indexOf(lookingGender) === -1) return fail('Bitte wählen, wen du suchst.', 'flvc-dp-looking-gender');
     if (ageMin == null || ageMax == null || ageMin % 1 !== 0 || ageMax % 1 !== 0 ||
         ageMin < 18 || ageMax > 120 || ageMax < ageMin) {
@@ -5510,15 +5540,24 @@
   function inboxUnreadTotal(data) {
     var raw = Array.isArray(data && data.conversations)
       ? data.conversations : [];
-    var seen = Object.create(null), sum = 0, filtered = false;
-    raw.forEach(function (c) {
+    var seen = Object.create(null), seenUser = Object.create(null),
+      sum = 0, filtered = false;
+    /* Snapshot 70 (2460): Zwei Match-Zeilen derselben Person
+       (Altbestand) sind ein Chat – neueste zählt, Ungelesene
+       werden nicht doppelt in die Badge summiert. */
+    raw.slice().sort(function (a, b) {
+      var da = parseDate(a && (a.last_at || a.matched_at));
+      var db = parseDate(b && (b.last_at || b.matched_at));
+      return (db ? db.getTime() : 0) - (da ? da.getTime() : 0);
+    }).forEach(function (c) {
       var ids = inboxConvIds(c);
-      if (!ids || seen[String(ids.matchId)] ||
+      if (!ids || seen[String(ids.matchId)] || seenUser[String(ids.userId)] ||
           blockedIdSet()[String(ids.userId)] ||
           (state.myId != null && String(ids.userId) === String(state.myId))) {
         filtered = true; return;
       }
       seen[String(ids.matchId)] = true;
+      seenUser[String(ids.userId)] = true;
       sum += count(c.unread) || 0;
     });
     var total = count(data && data.unread_total);
@@ -5545,7 +5584,7 @@
         if (seq !== state.inboxSeq) return;
         /* Snapshot 47: doppelte Match-Zeilen nur einmal, Ungelesen
            nie negativ - Badge und Liste muessen stimmen. */
-        var seenMatch = Object.create(null); /* gleiche Person, zwei Matches */
+        var seenMatch = Object.create(null), seenInboxUser = Object.create(null); /* 2460 */
         state.inbox = (Array.isArray(data.conversations) ? data.conversations : [])
           .map(function (c) {
             var ids = inboxConvIds(c); /* 2157 */
@@ -5553,12 +5592,20 @@
             return Object.assign({}, c, { match_id: ids.matchId,
               user: Object.assign({}, ids.user, { id: ids.userId }) });
           })
+          .sort(function (a, b) { /* 2460: neueste Zeile je Person gewinnt */
+            if (!a || !b) return a ? -1 : b ? 1 : 0;
+            var da = parseDate(a.last_at || a.matched_at);
+            var db = parseDate(b.last_at || b.matched_at);
+            return (db ? db.getTime() : 0) - (da ? da.getTime() : 0);
+          })
           .filter(function (c) {
             if (!c) return false;
             if (blockedIdSet()[String(c.user.id)]) return false;
             if (state.myId != null && String(c.user.id) === String(state.myId)) return false;
-            if (seenMatch[String(c.match_id)]) return false;
+            if (seenMatch[String(c.match_id)] ||
+                seenInboxUser[String(c.user.id)]) return false; /* 2460 */
             seenMatch[String(c.match_id)] = true;
+            seenInboxUser[String(c.user.id)] = true;
             c.unread = count(c.unread) || 0;
             /* Snapshot 62: Wurde dieser Chat während des Ladens
                gelesen, ist seine Ungelesen-Zahl hier veraltet. */
@@ -5923,7 +5970,7 @@
         : el('span', 'flvc-activity-icon',
             ownLabel(ACTIVITY_ICONS, item.type) || '🔔'));
       var main = el('div');
-      main.appendChild(el('span', 'txt', str(item.text)));
+      main.appendChild(el('span', 'txt', cleanDisplayText(item.text, 300))); /* 2459 */
       main.appendChild(el('span', 'when', relativeLabel(item.created_at) +
         (item.created_at ? ' · ' + dayLabel(item.created_at) + ' ' +
           timeLabel(item.created_at) : '')));
@@ -6337,7 +6384,7 @@
       var wrap = el('div', 'flvc-msg-wrap');
       wrap.appendChild(el('p', 'flvc-msg-who',
         isTrue(m.mine) ? 'Du' : nameOf(state.match.user)));
-      wrap.appendChild(el('div', 'flvc-msg', str(m.body)));
+      wrap.appendChild(el('div', 'flvc-msg', cleanMessageText(m.body))); /* 2459 */
       var time = el('p', 'flvc-msg-time', timeLabel(m.created_at));
       if (isTrue(m.mine) && String(m.id) === String(lastMineId)) {
         time.appendChild(document.createTextNode(' · '));
@@ -6374,7 +6421,7 @@
   function syncMatchSend() {
     els.matchSend.disabled = !els.matchInput.value.trim() || !!state.busy['match-send'];
     var countEl = $('flvc-match-count');
-    var n = els.matchInput.value.length;
+    var n = codePointLen(els.matchInput.value); /* 2457 */
     countEl.hidden = n < 800;
     countEl.textContent = n + '/1000';
     countEl.classList.toggle('warn', n >= 1000);
@@ -6403,7 +6450,7 @@
       toast('Match-Chats sind geschlossen – Dating ist nicht aktiv (Profil + Stadt nötig). Es wurde nichts gesendet.');
       return;
     }
-    if (body.length > 1000) { toast('Nachricht: maximal 1000 Zeichen.'); return; }
+    if (codePointLen(body) > 1000) { toast('Nachricht: maximal 1000 Zeichen.'); return; } /* 2457 */
     /* Nur bei echtem, noch bestehendem Match senden – nicht an eine
        Alt-Zeile nach Block/Unmatch/Dating-Aus. */
     if ((state.match.user && blockedIdSet()[String(state.match.user.id)]) ||
