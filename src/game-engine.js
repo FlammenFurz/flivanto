@@ -31,6 +31,16 @@
 // runBots-Kappe 0 gilt auch im Quiz, Host-Finish-Bonus ist nur
 // Wallet-Award (kein Score-Sprung), Quiz-Bot-Plan nie nach Deadline.
 //
+// Snapshot 90 (KI4, Aufgaben 4431-4440): Alle 8 Spiele Bot/Bot
+// und Mensch/Bot (View-Aktionen) durchsimuliert, Geheimnis-Scan
+// jeder View (alle Sitze + Zuschauer), Fehlerzug-Mutations- und
+// Fuzz-Tests ohne Befund ausser: Ludo-last_move aus Altbestand
+// konnte Captures auf Safe-/Startfeldern, doppelte/eigene
+// captured_tokens und ueberholte Zuege behaupten - Vertrag jetzt
+// streng normalisiert (s. last_move unten, captured-Zaehler neu).
+// gameInit loescht spiel-spezifische Alt-Felder zentral ueber
+// GAME_FIELDS statt wiederholter delete-Listen je Zweig.
+//
 // Snapshot 87 (KI4): Ludo-View liefert safe_points (5/15/25/35),
 // safe_fields (inkl. Startfelder 0/10/20/30), starts und
 // tokens_absolute auch top-level (vorher nur view.ludo.*) fuer
@@ -219,9 +229,10 @@
 // Feldern darf eigene Stapelung sein und niemand wird geworfen;
 // sonst bleibt Stapeln auf eigener Figur verboten. st.last_move
 // = {seat, token, from, to, from_absolute, to_absolute, dice,
-// safe, captured_tokens:[{seat, token, from_absolute}]} fuer die
-// Frontend-Animation (Person wirft geschlagene Figur ins
-// jeweilige Haus zurueck); move_count zaehlt Ludo-Zuege mit.
+// safe, captured, captured_tokens:[{seat, token, from_absolute}]}
+// fuer die Frontend-Animation (Person wirft geschlagene Figur ins
+// jeweilige Haus zurueck); captured = captured_tokens.length,
+// auf Safe-/Startfeldern immer 0/[]. move_count zaehlt Ludo-Zuege.
 // Ziel-Einlauf: von 39 mit 1 auf 40, mit 4 auf 43; ueber 43 hinaus
 // geht nie (exakte Zahl noetig). Gewonnen: alle 4 Figuren auf 40..43.
 // Zugfolge (Hats-Korrektur Snapshot 69): Erst wuerfeln (phase
@@ -308,9 +319,11 @@
 // (7-10 = Wert, dame/koenig = 10, ass = 11, bube = 20), nur
 // serverseitig. Zuege: {action:'play_card',card,wish?},
 // {action:'draw_card'}, {action:'pass'}.
-// GEHEIM: st.hands (alle Haende), st.deck (Ziehstapel-Inhalt),
-// st.discard_pile (Ablage unter der obersten Karte) und
-// st.drawn_card stehen NIE in der View (SECRET_KEYS). Die View zeigt
+// GEHEIM: st.hands (alle Haende), st.deck (Ziehstapel-Inhalt) und
+// st.discard_pile (Ablage unter der obersten Karte) stehen NIE in
+// der View (SECRET_KEYS); st.drawn_card nur in der verschachtelten
+// View des Ziehers selbst am eigenen Zug (er kennt seine Karte,
+// Frontend markiert sie als gerade gezogen), sonst null. Die View zeigt
 // nur: hand (eigene Karten-IDs), hand_counts {seat:n}, discard_top,
 // discard_count, draw_count, current_suit, wished_suit, pending_draw,
 // phase 'play'|'ended', legal_cards/can_draw/can_pass (nur eigener
@@ -690,6 +703,35 @@ const isQuiz = (st) => st?.type === 'quiz';
 // (boneyard) und Eroeffnungsstein (liegt noch auf fremder Hand).
 const SECRET_KEYS = ['secret', 'solution', 'hands', 'deck', 'discard_pile', 'ships', 'cards', 'seen', 'q_index', 'bot_last', 'invited', 'last_tick', 'drawn_card', 'boneyard', 'stock', 'opening_tile', 'memory_cards', 'memory_seen', 'quiz_secret', 'quiz_answers', 'quiz_bot_plan', 'quiz_used', 'pending_awards'];
 function stripSecrets(st) { for (const k of SECRET_KEYS) delete st[k]; }
+// Snapshot 90 (KI4): Alle spiel-spezifischen Felder der 8 Spiele
+// an einer Stelle. gameInit loescht sie komplett und jeder Zweig
+// setzt seine Felder frisch - vorher wiederholte jeder Zweig fast
+// dieselben delete-Listen (Quiz/Memory loeschten Mau-/Domino-
+// Felder doppelt, weil die generischen Bloecke sie schon entfernt
+// hatten) und einzelne Felder (attempts/last_reveal) erbten bei
+// manchen Spielen den Altstand. Gemeinsame Felder (type/players/
+// scores/round/message/...) stehen bewusst nicht hier.
+const GAME_FIELDS = ['after_draw', 'answer_count', 'answered',
+  'answered_count', 'best_streaks', 'blocked', 'board', 'boneyard',
+  'boneyard_count', 'can_draw', 'can_flip', 'can_pass', 'can_roll',
+  'can_score', 'cards', 'chain', 'chain_count', 'consecutive_passes',
+  'correct_counts', 'current_suit', 'deadline_at', 'deck', 'dice',
+  'discard_count', 'discard_pile', 'discard_top', 'draw_count',
+  'drawn_card', 'ends', 'flipped', 'found_pairs', 'hand',
+  'hand_counts', 'hand_points', 'hand_tiles', 'hands', 'held',
+  'history', 'last_move', 'last_reveal', 'last_roll', 'last_rolls',
+  'left_end', 'legal_cards', 'legal_cells', 'legal_columns',
+  'legal_indices', 'legal_moves', 'legal_tiles', 'matched',
+  'matched_pairs', 'memory_cards', 'memory_seen', 'movable',
+  'open_ends', 'opening_seat', 'opening_tile', 'pair_counts',
+  'pairs', 'pairs_found', 'pending_draw', 'playable_tiles',
+  'question', 'question_started_at', 'quiz_answers', 'quiz_bot_plan',
+  'quiz_secret', 'quiz_used', 'remaining_pairs', 'reveal_until',
+  'right_end', 'roll_number', 'roll_tries', 'rolls_left',
+  'rounds_total', 'sheets', 'stock_count', 'streaks', 'time_limit_ms',
+  'tokens', 'total_pairs', 'total_rounds', 'totals', 'winning_line',
+  'wished_suit'];
+function clearGameFields(st) { for (const k of GAME_FIELDS) delete st[k]; }
 // Snapshot 84 (KI4): Beendetes Spiel hat keinen offenen Zug mehr.
 // Leave-Ende (normalizeState), Host-Finish und gameInit-Abbruch
 // liessen legal_*/movable/can_*/after_draw stehen und bei Mau-Mau
@@ -2873,27 +2915,55 @@ function normalizeStateInner(st) {
     }
     // Snapshot 85: last_move (Animations-Vertrag) nur echte Werte
     // aus Altbestand, Absolute frisch aus Sitz+Position abgeleitet.
+    // Snapshot 90 (KI4): Altbestand konnte Captures auf Safe-/
+    // Startfeldern behaupten (Frontend animierte einen Wurf, der
+    // nie stattfand), dieselbe Figur doppelt/als eigene Figur
+    // listen und einen laengst ueberholten Zug zeigen. Vertrag:
+    // Figur steht noch auf 'to', Wuerfel passt zu from->to,
+    // captured_tokens nur bei Nicht-Safe-Ziel, fremde Figuren,
+    // die wirklich von to_absolute ins eigene Haus gingen
+    // (stehen jetzt im Haus), jede hoechstens einmal; dazu
+    // captured = Anzahl als fester Zaehler neben der Liste.
     {
       const lm = st.last_move;
       const idx = lm ? st.players.findIndex((x) => x.seat === String(lm.seat)) : -1;
       const posOk = (v) => Number.isInteger(v) && v >= -1 && v <= LUDO.goalEnd;
-      if (idx >= 0 && Number.isInteger(lm.token) && lm.token >= 0
-        && lm.token < LUDO.tokens && posOk(lm.from) && posOk(lm.to)) {
+      const diceOk = lm && (lm.dice == null
+        || (Number.isInteger(lm.dice) && lm.dice >= 1 && lm.dice <= 6
+          && (lm.from === LUDO.house
+            ? lm.to === 0 && lm.dice === 6
+            : lm.to - lm.from === lm.dice)));
+      const moveOk = idx >= 0 && Number.isInteger(lm.token) && lm.token >= 0
+        && lm.token < LUDO.tokens && posOk(lm.from) && posOk(lm.to)
+        && lm.to > lm.from && lm.to - Math.max(lm.from, 0) <= 6
+        && (lm.from !== LUDO.house || lm.to === 0)
+        && st.tokens[st.players[idx].seat]?.[lm.token] === lm.to
+        && diceOk;
+      if (moveOk) {
         const toAbs = ludoAbsolute(idx, lm.to);
+        const safe = ludoIsSafeField(toAbs);
+        const seenCaptured = new Set();
+        const capturedTokens = safe || toAbs === null ? []
+          : (Array.isArray(lm.captured_tokens) ? lm.captured_tokens : [])
+            .filter((c) => {
+              if (!c || String(c.seat) === st.players[idx].seat
+                || !Number.isInteger(c.token) || c.token < 0
+                || c.token >= LUDO.tokens
+                || c.from_absolute !== toAbs
+                || st.tokens[String(c.seat)]?.[c.token] !== LUDO.house
+                || seenCaptured.has(`${c.seat}:${c.token}`)) return false;
+              seenCaptured.add(`${c.seat}:${c.token}`);
+              return true;
+            })
+            .slice(0, 12)
+            .map((c) => ({ seat: String(c.seat), token: c.token,
+              from_absolute: toAbs }));
         st.last_move = { seat: st.players[idx].seat, token: lm.token,
           from: lm.from, to: lm.to,
           from_absolute: ludoAbsolute(idx, lm.from), to_absolute: toAbs,
-          dice: Number.isInteger(lm.dice) && lm.dice >= 1 && lm.dice <= 6
-            ? lm.dice : null,
-          safe: ludoIsSafeField(toAbs),
-          captured_tokens: (Array.isArray(lm.captured_tokens)
-            ? lm.captured_tokens : []).slice(0, 12)
-            .filter((c) => c && st.players.some((x) => x.seat === String(c.seat))
-              && Number.isInteger(c.token) && c.token >= 0 && c.token < LUDO.tokens)
-            .map((c) => ({ seat: String(c.seat), token: c.token,
-              from_absolute: Number.isInteger(c.from_absolute)
-                && c.from_absolute >= 0 && c.from_absolute < LUDO.track
-                ? c.from_absolute : toAbs })) };
+          dice: Number.isInteger(lm.dice) ? lm.dice : null,
+          safe, captured: capturedTokens.length,
+          captured_tokens: capturedTokens };
       } else st.last_move = null;
     }
   }
@@ -3227,18 +3297,16 @@ export function gameInit(st) {
   if (isActive(st)) st.title = GAMES[st.type].title;
   delete st.pending_awards;
   if (!isActive(st)) { // deaktiviert/geloescht: ehrlich nicht startbar
-    stripSecrets(st);
+    stripSecrets(st); clearGameFields(st);
     st.disabled = true; st.game_over = true; st.movable = [];
     clearEndedOpenMove(st); // Snapshot 84 (KI4)
     st.message = GAME_REBUILDING_MESSAGE;
     return st;
   }
-  if (!isQuiz(st)) { // Quiz-Geheimnisse nie in andere Spiele mitschleppen
-    delete st.quiz_secret; delete st.quiz_answers;
-    delete st.quiz_bot_plan; delete st.quiz_used; delete st.question;
-    delete st.history; delete st.correct_counts; delete st.streaks;
-    delete st.best_streaks;
-  }
+  // Snapshot 90 (KI4): Neustart/Revanche/Abbruch erbt keine
+  // spiel-spezifischen Alt-Felder (Geheimnisse inklusive), s.
+  // GAME_FIELDS; jeder Zweig unten setzt seine Felder frisch.
+  clearGameFields(st); st.attempts = 0;
   const meta = GAMES[st.type];
   // Snapshot 69 (KI4): Gegangene Sitze starten nicht mit - vorher
   // startete gameInit ein Solo-Spiel, das beim ersten Zug sofort
@@ -3256,68 +3324,13 @@ export function gameInit(st) {
   // (Mensch/Vier/Tic-Tac-Toe erbten Alt-Punkte, Host-Finish direkt
   // nach dem Start erklaerte dann den Alt-Sieger erneut).
   st.players.forEach((p) => { st.scores[p.seat] = 0; });
-  if (!isMau(st)) { // Karten-Geheimnisse anderer Spiele nie mitschleppen
-    if (!isDomino(st)) delete st.hands;
-    delete st.deck; delete st.discard_pile; delete st.drawn_card;
-    delete st.after_draw; delete st.current_suit; delete st.wished_suit;
-    delete st.pending_draw; delete st.discard_top;
-    delete st.discard_count;
-    if (!isDomino(st)) {
-      delete st.hand_counts; delete st.draw_count;
-      delete st.can_draw; delete st.can_pass;
-    }
-  }
-  if (!isDomino(st)) { // Domino-Geheimnisse anderer Spiele nie mitschleppen
-    delete st.boneyard; delete st.chain; delete st.opening_seat;
-    delete st.opening_tile; delete st.left_end; delete st.right_end;
-    delete st.open_ends; delete st.ends; delete st.chain_count;
-    delete st.stock_count; delete st.boneyard_count;
-    delete st.consecutive_passes; delete st.blocked;
-    delete st.hand_points; // tied_seats bleibt (Snapshot 79: frisch [] oben)
-    if (!isMau(st)) { delete st.hands; delete st.hand_counts; }
-  }
   if (isQuiz(st)) {
-    delete st.tokens; delete st.board; delete st.movable; delete st.roll_tries;
-    delete st.legal_columns; delete st.legal_cells; delete st.winning_line;
-    delete st.sheets; delete st.totals; delete st.held; delete st.roll_number;
-    delete st.rolls_left; delete st.can_roll; delete st.can_score;
-    delete st.last_rolls; delete st.last_roll; delete st.dice;
-    delete st.hands; delete st.deck; delete st.discard_pile; delete st.drawn_card;
-    delete st.after_draw; delete st.current_suit; delete st.wished_suit;
-    delete st.pending_draw; delete st.discard_top; delete st.discard_count;
-    delete st.boneyard; delete st.chain; delete st.opening_seat;
-    delete st.opening_tile; delete st.left_end; delete st.right_end;
-    delete st.open_ends; delete st.ends; delete st.chain_count;
-    delete st.stock_count; delete st.boneyard_count;
-    delete st.consecutive_passes; delete st.blocked; delete st.hand_points;
-    delete st.hand; delete st.hand_tiles; delete st.hand_counts;
-    delete st.can_draw; delete st.can_pass; delete st.cards;
-    delete st.memory_cards; delete st.memory_seen; delete st.flipped;
-    delete st.matched; delete st.matched_pairs; delete st.pairs;
-    delete st.pairs_found; delete st.pair_counts; delete st.total_pairs;
-    delete st.found_pairs; delete st.remaining_pairs; delete st.attempts;
-    delete st.can_flip; delete st.last_move;
     // Erste Frage serverseitig ziehen, Antwort geheim, Timer laeuft.
     // Bot-Plaene erstellt runBots mit der Raum-Staerke (Standard normal).
     quizStartGame(st, Date.now());
     return st;
   }
   if (isMemory(st)) {
-    delete st.tokens; delete st.board; delete st.movable; delete st.roll_tries;
-    delete st.legal_columns; delete st.legal_cells; delete st.winning_line;
-    delete st.sheets; delete st.totals; delete st.held; delete st.roll_number;
-    delete st.rolls_left; delete st.can_roll; delete st.can_score;
-    delete st.last_rolls; delete st.last_roll; delete st.dice;
-    delete st.hands; delete st.deck; delete st.discard_pile; delete st.drawn_card;
-    delete st.after_draw; delete st.current_suit; delete st.wished_suit;
-    delete st.pending_draw; delete st.discard_top; delete st.discard_count;
-    delete st.boneyard; delete st.chain; delete st.opening_seat;
-    delete st.opening_tile; delete st.left_end; delete st.right_end;
-    delete st.open_ends; delete st.ends; delete st.chain_count;
-    delete st.stock_count; delete st.boneyard_count;
-    delete st.consecutive_passes; delete st.blocked; delete st.hand_points;
-    delete st.hand; delete st.hand_tiles; delete st.hand_counts;
-    delete st.can_draw; delete st.can_pass; delete st.cards;
     // 12 Paare serverseitig mischen; Werte bleiben geheim im State.
     st.memory_cards = mauShuffle(memoryDeck());
     st.memory_seen = [];
@@ -3331,14 +3344,6 @@ export function gameInit(st) {
     return st;
   }
   if (isDomino(st)) {
-    delete st.tokens; delete st.board; delete st.movable; delete st.roll_tries;
-    delete st.legal_columns; delete st.legal_cells; delete st.winning_line;
-    delete st.sheets; delete st.totals; delete st.held; delete st.roll_number;
-    delete st.rolls_left; delete st.can_roll; delete st.can_score;
-    delete st.last_rolls; delete st.last_roll; delete st.dice;
-    delete st.deck; delete st.discard_pile; delete st.drawn_card;
-    delete st.after_draw; delete st.current_suit; delete st.wished_suit;
-    delete st.pending_draw; delete st.discard_top; delete st.discard_count;
     const set = mauShuffle(dominoSet()); // Doppel-6, 28 Steine
     const handSize = dominoHandSize(st.players.length);
     st.hands = seatMap();
@@ -3350,7 +3355,6 @@ export function gameInit(st) {
     st.chain = [];
     st.last_move = null; st.move_count = 0; st.round = 1;
     st.consecutive_passes = 0; st.blocked = false; st.tied_seats = [];
-    delete st.hand_points;
     const opening = dominoOpening(st); // hoechster Pasch beginnt
     st.opening_seat = opening?.seat ?? st.players[0].seat;
     st.opening_tile = opening?.tile ?? null;
@@ -3362,11 +3366,6 @@ export function gameInit(st) {
     return st;
   }
   if (isMau(st)) {
-    delete st.tokens; delete st.board; delete st.movable; delete st.roll_tries;
-    delete st.legal_columns; delete st.legal_cells; delete st.winning_line;
-    delete st.sheets; delete st.totals; delete st.held; delete st.roll_number;
-    delete st.rolls_left; delete st.can_roll; delete st.can_score;
-    delete st.last_rolls; delete st.last_roll; delete st.dice;
     const deck = mauShuffle(mauDeck());
     st.hands = seatMap();
     st.players.forEach((p) => { st.hands[p.seat] = []; st.scores[p.seat] = 0; });
@@ -3388,8 +3387,6 @@ export function gameInit(st) {
     return st;
   }
   if (isKniffel(st)) {
-    delete st.tokens; delete st.board; delete st.movable; delete st.roll_tries;
-    delete st.legal_columns; delete st.legal_cells; delete st.last_move; delete st.winning_line;
     st.sheets = seatMap(); st.totals = seatMap();
     st.players.forEach((p) => {
       st.sheets[p.seat] = kniffelEmptySheet();
@@ -3406,9 +3403,6 @@ export function gameInit(st) {
     return st;
   }
   if (isTtt(st)) {
-    delete st.tokens; delete st.dice; delete st.movable; delete st.roll_tries; delete st.legal_columns;
-    delete st.sheets; delete st.totals; delete st.held; delete st.roll_number; delete st.rolls_left;
-    delete st.can_roll; delete st.can_score; delete st.last_rolls; delete st.last_roll;
     st.players[0].symbol = 'X'; st.players[1].symbol = 'O';
     st.board = tttEmptyBoard();
     st.turn = Math.max(0, st.players.findIndex((p) => !p.left));
@@ -3420,9 +3414,6 @@ export function gameInit(st) {
     return st;
   }
   if (isVier(st)) {
-    delete st.tokens; delete st.dice; delete st.movable; delete st.roll_tries; delete st.legal_cells;
-    delete st.sheets; delete st.totals; delete st.held; delete st.roll_number; delete st.rolls_left;
-    delete st.can_roll; delete st.can_score; delete st.last_rolls; delete st.last_roll;
     st.board = vierEmptyBoard();
     st.turn = Math.max(0, st.players.findIndex((p) => !p.left));
     st.phase = 'drop'; st.move_count = 0; st.round = 1;
@@ -3432,9 +3423,6 @@ export function gameInit(st) {
     st.message = `${playerName(first)} beginnt (${first.color === 'gelb' ? '🟡 gelb' : '🔴 rot'}) – Spalte wählen`;
     return st;
   }
-  delete st.board; delete st.winning_line; delete st.legal_columns; delete st.legal_cells;
-  delete st.sheets; delete st.totals; delete st.held; delete st.roll_number; delete st.rolls_left;
-  delete st.can_roll; delete st.can_score;
   st.last_move = null; // Snapshot 85: Animations-Vertrag
   st.tokens = seatMap();
   st.players.forEach((p) => { st.tokens[p.seat] = [-1, -1, -1, -1]; });
@@ -4402,6 +4390,7 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
     st.last_move = { seat: me.seat, token: t, from, to: dest,
       from_absolute: ludoAbsolute(idx, from), to_absolute: toAbsolute,
       dice: st.dice, safe: ludoIsSafeField(toAbsolute),
+      captured: capturedTokens.length, // Snapshot 90 (KI4): Zaehler + Liste
       captured_tokens: capturedTokens };
     st.move_count = (Number.isInteger(st.move_count) ? st.move_count : 0) + 1;
     // Snapshot 88 (KI4): Kopien - Antwort/last_move/captured_tokens

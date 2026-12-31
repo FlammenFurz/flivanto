@@ -34,27 +34,41 @@ const ROLES = { user: 0, moderator: 1, admin: 2, superadmin: 3 };
 // Der Name allein vergibt nichts; aber keine der beiden Schreibweisen
 // darf am Floor/Schutz vorbeifuehren, nur weil das andere Flag fehlt.
 const MAIN_ADMIN_USERNAME = 'mrflammenfurz';
+// Snapshot 90 (KI7, 4461): DB-Flags wie in chatrooms.js lesen -
+// Alt-Text '1'/'true' zaehlt als gesetzt, alles andere nicht
+// (kein !!-Coercion: '0'/'false' darf nie Admin machen).
+const strictFlag = (v) => v === 1 || v === true || v === '1'
+  || (typeof v === 'string' && v.trim().toLowerCase() === 'true');
 function isMainAdmin(u) {
   // Snapshot 72 (KI7): Admin nur MrFlammenfurz - Flag an fremdem Namen
   // gibt weder Admin noch Wallet-Floor (Guthaben wird nie gesenkt).
-  if (!u) return false;
-  return String(u.username || '').toLowerCase() === MAIN_ADMIN_USERNAME
-    && (u.is_main_admin === 1 || u.is_main_admin === true
-      || u.is_admin === 1 || u.is_admin === true || ROLES[u.role] >= ROLES.admin);
+  if (!u || typeof u.username !== 'string') return false;
+  return u.username.toLowerCase() === MAIN_ADMIN_USERNAME
+    && (strictFlag(u.is_main_admin) || strictFlag(u.is_admin)
+      || ROLES[u.role] >= ROLES.admin);
 }
 /* Snapshot 88: Admin-Modus-Schalter nur MrFlammenfurz. Standard AN
    (fehlend/NULL = an, Altbestand). AUS sperrt Admin-Bereich und
    Admin-Aktionen, aber NIE Wallet-Floor/Schutz des Haupt-Admins
-   (Guthaben wird nie gesenkt) und nie den Schalter selbst. */
-function adminModeOn(u) { return !(u && (u.admin_mode === 0 || u.admin_mode === false)); }
+   (Guthaben wird nie gesenkt) und nie den Schalter selbst.
+   Snapshot 90 (KI7, 4461): Alt-Text '0'/'false' ist AUS wie in
+   chatrooms.js - vorher blieb der Modus in app.js faelschlich AN. */
+function adminModeOn(u) {
+  if (!u) return true;
+  return !(u.admin_mode === 0 || u.admin_mode === false
+    || (typeof u.admin_mode === 'string'
+      && ['0', 'false'].includes(u.admin_mode.trim().toLowerCase())));
+}
 function roleOf(u) {
   if (isMainAdmin(u)) return 'superadmin';
-  // Snapshot 89: Alles ueber die Datenbank (role/is_admin/admin_mode),
-  // kein LocalStorage. Admin ist NUR Haupt-Admin MrFlammenfurz -
-  // andere bekommen Admin nie: ein DB-'admin'/'superadmin' oder
-  // is_admin=1 an fremdem Konto zaehlt nicht (hoechstens Moderator,
-  // wenn role='moderator' eingetragen ist).
-  return u && u.role === 'moderator' ? 'moderator' : 'user';
+  // Snapshot 89/90 (KI7, 4462): Alles ueber die Datenbank
+  // (role/is_admin/admin_mode), kein LocalStorage. Admin ist NUR
+  // Haupt-Admin MrFlammenfurz - ein fremdes DB-'admin'/'superadmin'
+  // oder is_admin/is_main_admin-Flag wird wie in chatrooms.js und
+  // schema.sql auf hoechstens Moderator gedeckelt, nie Admin.
+  if (u && (u.role === 'moderator' || ROLES[u.role] >= ROLES.admin
+      || strictFlag(u.is_admin) || strictFlag(u.is_main_admin))) return 'moderator';
+  return 'user';
 }
 const SESSION_DAYS = 30;
 const TOKEN_HOURS = 24;
@@ -671,19 +685,20 @@ function publicUser(u, { self = false, canSee = null } = {}) {
     show_city: showCity, show_distance: showDistance,
     created_at: u.created_at,
   };
-  if (self) Object.assign(base, {
-    email: u.email, birthdate: u.birthdate,
-    email_verified: !!u.email_verified_at,
-    // capability flags only for the owner; nothing public marks an admin
-    can_moderate: ROLES[roleOf(u)] >= ROLES.moderator && (ROLES[roleOf(u)] < ROLES.admin || adminModeOn(u)), // 89: Modus-Aus sperrt nur Haupt-Admin, nicht Moderatoren
-    can_admin: ROLES[roleOf(u)] >= ROLES.admin && adminModeOn(u), // Snapshot 88: Admin aus DB + Modus an
-    // Nur eigenes Konto: Schalter-Stand (fremde Payloads nie).
-    admin_mode: isMainAdmin(u) ? adminModeOn(u) : false, // 89: Schalter nur Haupt-Admin, nur eigenes Konto
-    // Snapshot 42: eigener Rang nur fuer das eigene Konto (Admin-UI
-    // sperrt Gleich-/Hoeherrang-Ziele ehrlich statt aktiver Buttons,
-    // die der Server ablehnt). Fremde Payloads enthalten nie role.
-    role: roleOf(u),
-  });
+  if (self) {
+    // 90/4463+4470: Rang einmal rechnen, nur fuer das eigene Konto -
+    // fremde Payloads enthalten nie role/can_admin/admin_mode,
+    // Admin ist oeffentlich nicht erkennbar.
+    const role = roleOf(u), rank = ROLES[role], modeOn = adminModeOn(u);
+    Object.assign(base, {
+      email: u.email, birthdate: u.birthdate,
+      email_verified: !!u.email_verified_at,
+      can_moderate: rank >= ROLES.moderator && (rank < ROLES.admin || modeOn), // 89: Modus-Aus sperrt nur Haupt-Admin, nicht Moderatoren
+      can_admin: rank >= ROLES.admin && modeOn, // Snapshot 88: Admin aus DB + Modus an
+      admin_mode: isMainAdmin(u) ? modeOn : false, // 89: Schalter nur Haupt-Admin, nur eigenes Konto
+      role, // Snapshot 42: eigener Rang nur fuer das eigene Konto
+    });
+  }
   return base;
 }
 
@@ -865,10 +880,15 @@ async function register(env, req, body) {
   // Snapshot 86 (KI6, 4051): Stadt/Rang/Admin/Wallet/Verifizierung
   // sind Server-Sache - mitgesendete Werte wurden still ignoriert
   // und das Konto trotzdem angelegt (Fake-Erfolg fuer die Angabe).
+  // Snapshot 90 (KI7, 4464): Premium/Admin-Modus ebenso - Premium
+  // ist nur ein gekauftes Extra, nie Registrierungs-Angabe, und die
+  // Basis bleibt gratis; still ignoriert waere ein Fake-Erfolg.
   if (['city', 'latitude', 'longitude', 'role', 'is_admin', 'is_main_admin',
-    'coins', 'diamonds', 'email_verified', 'email_verified_at']
+    'admin_mode', 'is_moderator', 'coins', 'diamonds', 'balance', 'wallet',
+    'premium', 'is_premium', 'premium_until', 'verified', 'is_verified',
+    'email_verified', 'email_verified_at']
     .some((f) => body[f] !== undefined && body[f] !== null))
-    return fail(400, 'register_field_unsupported', 'Stadt wird automatisch ermittelt; Rang, Admin und Guthaben kann man bei der Registrierung nicht setzen. Es wurde kein Konto angelegt.');
+    return fail(400, 'register_field_unsupported', 'Stadt wird automatisch ermittelt; Rang, Admin, Premium und Guthaben kann man bei der Registrierung nicht setzen. Es wurde kein Konto angelegt.');
   // Snapshot 48: strikt wie Profil-PATCH - keine Typ-Coercion
   // ({} wurde "[object Object]", Zahl-Passwort wurde Text) und kein
   // stilles Abschneiden ueberlanger Namen.
@@ -1152,7 +1172,7 @@ async function login(env, req, body) {
     && String(user.suspended_until).replace(' ', 'T') > nowIso()
     ? String(user.suspended_until).replace(' ', 'T') : null;
   const appealOnly = !isMainAdmin(user) && (!!user.is_banned || !!suspendedUntil);
-  if (!adultOk(user.birthdate)) return fail(403, 'age_not_eligible', 'Flivanto ist nur ab 18 Jahren.');
+  if (!adultOk(user.birthdate)) return fail(403, 'age_not_eligible', 'Flivanto ist nur für Personen von 18 bis 120 Jahren.'); // 90/4467: ehrlich auch die Obergrenze
   // Snapshot 49: Deaktivieren verspricht "durch erneute Anmeldung
   // wieder aktiviert" (legacy createSession tut das), der App-Login
   // blockierte aber fuer immer. Nach Passwort+allen Checks oben
@@ -1273,7 +1293,8 @@ async function patchProfile(env, req, user, body) {
     if (!mod.allowed) return moderationFail(mod);
   }
   sets.push(`updated_at=?${i++}`); vals.push(nowIso(), user.id);
-  await run(env, `UPDATE users SET ${sets.join(',')} WHERE id=?${i}`, ...vals);
+  const patchUpd = await run(env, `UPDATE users SET ${sets.join(',')} WHERE id=?${i}`, ...vals);
+  if (!patchUpd.meta?.changes) return fail(409, 'account_gone', 'Konto nicht mehr vorhanden. Es wurde nichts geändert.'); // 90/4469
   // Kanonisch ist profiles.* (Einstellungen/legacy schreiben dorthin):
   // Alt-Feld-Schreibzugriff darf keinen veralteten Stand hinterlassen.
   try {
@@ -1286,6 +1307,7 @@ async function patchProfile(env, req, user, body) {
     `SELECT u.*, p.account_visibility AS account_visibility,
             p.show_city AS profile_show_city, p.show_distance AS profile_show_distance
      FROM users u LEFT JOIN profiles p ON p.user_id = u.id WHERE u.id=?1`, user.id);
+  if (!fresh) return fail(409, 'account_gone', 'Konto nicht mehr vorhanden.'); // 90/4469
   await attachProfileMedia(env, fresh);
   return json(200, { ok: true, user: publicUser(fresh, { self: true }) });
 }
@@ -1851,10 +1873,21 @@ function walletView(w) {
 async function getWallet(env, user) {
   await run(env, 'INSERT OR IGNORE INTO wallets(user_id) VALUES(?1)', user.id);
   if (isMainAdmin(user)) {
-    // Floor auch ohne Migration durchsetzen: nur MAX-anhebend, nie senkend.
+    // Floor auch ohne Migration durchsetzen: nur MAX-anhebend, nie
+    // senkend. Snapshot 90 (KI7, 4465): MAX(NULL, Floor) ist NULL und
+    // MAX('text', Floor) der Text (SQLite-Typordnung) - kaputter
+    // Altbestand blieb so unter dem Floor bzw. wallet_unavailable.
+    // Numerische Staende bleiben exakt (MAX), NULL/Text wird auf
+    // mindestens den Floor repariert, nie darunter.
     await run(env,
-      `UPDATE wallets SET coins=MAX(coins,?1), diamonds=MAX(diamonds,?2), updated_at=?3
-       WHERE user_id=?4 AND (coins<?1 OR diamonds<?2)`,
+      `UPDATE wallets SET
+         coins=CASE WHEN typeof(coins) IN ('integer','real') THEN MAX(coins,?1)
+                    ELSE MAX(COALESCE(CAST(coins AS INTEGER),0),?1) END,
+         diamonds=CASE WHEN typeof(diamonds) IN ('integer','real') THEN MAX(diamonds,?2)
+                    ELSE MAX(COALESCE(CAST(diamonds AS INTEGER),0),?2) END,
+         updated_at=?3
+       WHERE user_id=?4 AND (typeof(coins) NOT IN ('integer','real') OR coins<?1
+                          OR typeof(diamonds) NOT IN ('integer','real') OR diamonds<?2)`,
       WALLET_FLOOR.coins, WALLET_FLOOR.diamonds, nowIso(), user.id);
   }
   const wallet = await first(env, 'SELECT * FROM wallets WHERE user_id=?1', user.id);
@@ -3011,7 +3044,10 @@ export async function handleRequest(req, env) {
         // Kern-Spalten proben, sonst meldete Health ok, waehrend
         // Registrierung/Login/Wallet an fehlenden Spalten scheitern.
         const probes = {
-          users: 'SELECT id,username,email,password_hash,birthdate,email_verified_at FROM users LIMIT 0',
+          // 90/4468: Rang/Admin-Flags sind Kern (ohne sie kein
+          // Haupt-Admin/Floor) - admin_mode bewusst NICHT, die
+          // Spalte legt der Router an, fehlend ist kein DB-Fehler.
+          users: 'SELECT id,username,email,password_hash,birthdate,email_verified_at,role,is_admin,is_main_admin FROM users LIMIT 0',
           sessions: 'SELECT id,user_id,token_hash,expires_at FROM sessions LIMIT 0',
           profiles: 'SELECT user_id,account_visibility,show_city,show_distance FROM profiles LIMIT 0',
           wallets: 'SELECT user_id,coins,diamonds FROM wallets LIMIT 0',
@@ -3033,6 +3069,8 @@ export async function handleRequest(req, env) {
         // Nur wirklich startbare Spiele (Allowlist + Engine).
         games: availableGameTypes(),
         real_money_topup_enabled: false,
+        // 90/4464: Premium ehrlich nur Extras, Basis bleibt gratis.
+        premium_extras_only: true, premium_required_for_basic: false,
         upload_enabled: false, // ehrlich: kein Video-Upload (YouTube-Bereich statt Upload)
         captcha: false, human_checkbox_only: true,
       });
@@ -3165,13 +3203,17 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
           || Object.keys(body).some((k) => k !== 'enabled'))
         return fail(400, 'invalid_admin_mode', 'Bitte Admin-Modus an oder aus wählen. Es wurde nichts geändert.');
       const enabled = body.enabled;
+      let upd;
       try {
-        await run(env, 'UPDATE users SET admin_mode=?1 WHERE id=?2', enabled ? 1 : 0, user.id);
+        upd = await run(env, 'UPDATE users SET admin_mode=?1 WHERE id=?2', enabled ? 1 : 0, user.id);
       } catch (e) {
         if (!/no such column/i.test(String(e && e.message || ''))) throw e;
         await run(env, 'ALTER TABLE users ADD COLUMN admin_mode INTEGER NOT NULL DEFAULT 1');
-        await run(env, 'UPDATE users SET admin_mode=?1 WHERE id=?2', enabled ? 1 : 0, user.id);
+        upd = await run(env, 'UPDATE users SET admin_mode=?1 WHERE id=?2', enabled ? 1 : 0, user.id);
       }
+      // 90/4469: 0 Zeilen (Konto weg) ist kein Fake-"Modus gesetzt".
+      if (!upd.meta?.changes)
+        return fail(409, 'account_gone', 'Konto nicht mehr vorhanden. Es wurde nichts geändert.');
       try { await audit(env, user, enabled ? 'admin_mode_on' : 'admin_mode_off', user.id, {}); } catch (e) {}
       return json(200, { ok: true, admin_mode: enabled, can_admin: enabled,
         message: enabled ? 'Admin-Modus ist an.' : 'Admin-Modus ist aus. Admin-Bereich ist versteckt, dein Guthaben und Schutz bleiben unverändert.' });
@@ -3464,12 +3506,14 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
           if (body.reason !== undefined && body.reason !== null && !isStr(body.reason))
             return fail(400, 'invalid_reason', 'Sperrgrund bitte als Text eingeben. Es wurde nichts gesperrt.');
           const banReason = safeAltText(isStr(body.reason) ? body.reason : '', 200, '', 'profile');
-          await run(env, 'UPDATE users SET is_banned=1, ban_reason=?1 WHERE id=?2', banReason, target.id);
+          const banUpd = await run(env, 'UPDATE users SET is_banned=1, ban_reason=?1 WHERE id=?2', banReason, target.id);
+          if (!banUpd.meta?.changes) return fail(409, 'account_gone', 'Konto nicht mehr vorhanden. Es wurde nichts gesperrt.'); // 90/4469
           await run(env, 'DELETE FROM sessions WHERE user_id=?1', target.id);
         } else if (action === 'unban') {
           if (!target.is_banned && !target.suspended_until)
             return fail(409, 'not_banned', 'Dieses Konto ist nicht gesperrt.');
-          await run(env, 'UPDATE users SET is_banned=0, ban_reason=NULL WHERE id=?1', target.id);
+          const unbanUpd = await run(env, 'UPDATE users SET is_banned=0, ban_reason=NULL WHERE id=?1', target.id);
+          if (!unbanUpd.meta?.changes) return fail(409, 'account_gone', 'Konto nicht mehr vorhanden. Es wurde nichts geändert.'); // 90/4469
           // Snapshot 52 (KI7): Entsperren muss auch eine laufende
           // Strike-Sperre aufheben, sonst bleibt das Konto gesperrt.
           try { await run(env, 'UPDATE users SET suspended_until=NULL, suspension_kind=NULL WHERE id=?1', target.id); } catch { /* Spalten legt Router an */ }
@@ -3485,10 +3529,19 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
             return fail(403, 'admin_only_main_admin', 'Admin ist nur Haupt-Admin MrFlammenfurz. Andere bekommen keinen Admin-Rang. Es wurde nichts geändert.');
           if (ROLES[role] >= ROLES[roleOf(user)]) return fail(403, 'rank_too_low', 'Rang zu hoch.');
           if (target.id === user.id && ROLES[role] < ROLES[roleOf(user)]) return fail(403, 'self_demote', 'Du kannst dich nicht selbst herabstufen.');
-          if (roleOf(target) === role) return fail(409, 'role_unchanged', 'Dieser Rang ist schon gesetzt.');
-          // is_admin synchron halten, sonst bliebe ein degradierter Admin
-          // im Legacy-Backend ueber das Flag weiter Admin.
-          await run(env, 'UPDATE users SET role=?1, is_admin=?2 WHERE id=?3', role, ROLES[role] >= ROLES.admin ? 1 : 0, target.id);
+          // 90/4462+4469: "unveraendert" nur bei exakt sauberem
+          // DB-Stand - ein Alt-'admin'/Flag an fremdem Konto (effektiv
+          // hoechstens Moderator) muss hier bereinigbar sein, sonst
+          // blockierte role_unchanged die Bereinigung fuer immer.
+          if (target.role === role && !strictFlag(target.is_admin)
+              && !strictFlag(target.is_main_admin))
+            return fail(409, 'role_unchanged', 'Dieser Rang ist schon gesetzt.');
+          // Flags mit bereinigen, sonst bliebe ein degradierter Admin
+          // in einem anderen Backend ueber das Flag weiter Admin.
+          // Setzbar ist nur user/moderator (admin oben abgelehnt).
+          const roleUpd = await run(env,
+            'UPDATE users SET role=?1, is_admin=0, is_main_admin=0 WHERE id=?2', role, target.id);
+          if (!roleUpd.meta?.changes) return fail(409, 'account_gone', 'Konto nicht mehr vorhanden. Es wurde nichts geändert.');
         } else if (action === 'wallet-adjust') {
           const coinsDelta = typeof body.coins_delta === 'number' ? body.coins_delta : (body.coins_delta == null ? 0 : NaN);
           const diamondsDelta = typeof body.diamonds_delta === 'number' ? body.diamonds_delta : (body.diamonds_delta == null ? 0 : NaN);
@@ -3531,6 +3584,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
           action === 'role' ? { role: body.role }
             : action === 'ban' ? { reason: safeAltText(isStr(body.reason) ? body.reason : '', 200, '', 'profile') } : {});
         const fresh = await first(env, 'SELECT * FROM users WHERE id=?1', target.id);
+        if (!fresh) return fail(409, 'account_gone', 'Konto nicht mehr vorhanden.'); // 90/4469: kein adminUserView(null)-Fake/500
         return json(200, { ok: true, user: adminUserView(fresh, user) });
       }
       return fail(404, 'not_found', 'Nicht gefunden.');

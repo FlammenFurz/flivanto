@@ -1,4 +1,15 @@
 // Legacy Live/Freunde/Posteingang/Dating API, übernommen aus der bisherigen Flivanto-API.
+// Snapshot 90 (KI9, 4481-4490): Voice-Meldungen echt (Kommentar-/
+// Dating-/Live-Voice per report-Route + POST comments/voice/<id>/
+// report, Ziel/Autor/Empfaenger bzw. Live-Teilnahme serverseitig
+// geprueft, Dedupe pro Voice statt pro Person, generische 202 ohne
+// Existenz-Oracle, kein Audio/Suchtext in der Meldung), Admin-
+// Meldungsliste zeigt Voice-Typ/Dauer + Audio nur ueber moderierte
+// admin/content/voice-audio-Route (Haupt-Admin-Inhalt nur er selbst,
+// Audit), geloeschte Voice-Kommentare nicht mehr hide/restorebar.
+// Haupt-Admin-Flags wie moderation.js ('1'/'true'/Leerzeichen,
+// is_admin='false' ist kein Admin, admin_mode '0'/'false' = AUS).
+// Toter Code: doppelter API-Fehler-Handler zu einem Helfer.
 // Snapshot 43 (KI2): Dating-Bio wird serverseitig moderiert (moderation.js,
 // Kontext 'dating') statt nur per Client-check-text - direkter API-Aufruf
 // darf die Moderation nicht umgehen. moderation.js importiert nichts von
@@ -102,7 +113,8 @@ async function requireUser(request,env){
   if(user.deactivated_at)return {error:json({ok:false,code:'deactivated',error:'Dieses Konto ist deaktiviert.'},403)};
   return {user};
 }
-const adminModeOn=u=>!(u&&(u.admin_mode===0||u.admin_mode===false)); // Snapshot 88
+const flagTrue=v=>v===1||v===true||(typeof v==='string'&&['1','true'].includes(v.trim().toLowerCase())); // Snapshot 90 (4487): wie moderation.js
+const adminModeOn=u=>!(u&&(u.admin_mode===0||u.admin_mode===false||(typeof u.admin_mode==='string'&&['0','false'].includes(u.admin_mode.trim().toLowerCase())))); // Snapshot 88/90
 async function requireAdmin(request,env){
   // Admin nur mit Admin-Rang UND wie alle anderen: Session, E-Mail
   // bestaetigt, nicht gesperrt und Alter 18-120 nach Europe/Berlin
@@ -151,7 +163,7 @@ const MAIN_ADMIN_USERNAME='mrflammenfurz';
 // Einheitlich mit app.js/moderation.js (Snapshot 42): Haupt-Admin ist
 // is_main_admin=1 ODER (MrFlammenfurz UND Admin-Flag ODER Admin-Rang).
 // Nur Flag zu pruefen liess einen Rang-Haupt-Admin am Wallet-Floor vorbei.
-const isMainAdmin=u=>!!u&&typeof u.username==='string'&&u.username.toLowerCase()===MAIN_ADMIN_USERNAME&&((u.is_main_admin===1||u.is_main_admin===true)||!!u.is_admin||u.role==='admin'||u.role==='superadmin'); // Snapshot 72: Admin nur MrFlammenfurz
+const isMainAdmin=u=>!!u&&typeof u.username==='string'&&u.username.trim().toLowerCase()===MAIN_ADMIN_USERNAME&&(flagTrue(u.is_main_admin)||flagTrue(u.is_admin)||u.role==='admin'||u.role==='superadmin'); // Snapshot 72/90: Admin nur MrFlammenfurz, nie gesperrt
 const ADMIN_ROLES=['user','moderator','admin','superadmin'];
 function effectiveRole(u){
   if(isMainAdmin(u))return 'superadmin';
@@ -878,7 +890,7 @@ async function ensureCommentVoiceTable(env){
 function commentVoiceView(r,meId){
   return {id:r.id,kind:'voice',target_type:r.target_type,target_id:r.target_id,
     user_id:r.user_id,username:safeUsername(r.username),display_name:safeProfileName(r.display_name,r.username),
-    mine:r.user_id===meId,mime:r.mime,byte_size:r.byte_size,duration_ms:r.duration_ms,
+    mine:r.user_id===meId,reportable:r.user_id!==meId,mime:r.mime,byte_size:r.byte_size,duration_ms:r.duration_ms,
     created_at:r.created_at,audio_url:`/api/comments/voice/${r.id}/audio`};
 }
 async function handleCommentVoice(request,env,url,path){
@@ -975,6 +987,23 @@ async function handleCommentVoice(request,env,url,path){
     const bytes=new Uint8Array(bin.length);
     for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
     return new Response(bytes,{status:200,headers:{'content-type':row.mime,'content-length':String(bytes.length),'cache-control':'private, no-store','x-content-type-options':'nosniff','content-security-policy':"default-src 'none'; sandbox",'content-disposition':'inline'}});
+  }
+  if(request.method==='POST'&&seg.length===4&&seg[3]==='report'){ // Snapshot 90 (4485): Voice-Kommentar melden
+    const body=await safeBody(request);
+    if(body.block_target===true||body.block===true||body.anonymous===true)
+      return json({ok:false,code:'report_unsupported',error:'Eine Meldung blockiert niemanden und ist nicht anonym gegenüber dem Team. Bitte getrennt blockieren. Es wurde keine Meldung gesendet.'},400);
+    const reason=['spam','harassment','fake_profile','underage_suspected','sexual_content','scam','other'].includes(body.reason)?body.reason:null;
+    if(!await rateLimit(env,me.id,'report_min',3,'minute')||!await rateLimit(env,me.id,'report',10,'day'))
+      return json({ok:false,code:'rate_limited',error:'Melde-Limit erreicht. Bitte später erneut versuchen.'},429);
+    if(!reason||!/^[1-9]\d*$/.test(seg[2])||!Number.isSafeInteger(Number(seg[2])))return reportAccepted();
+    const voiceId=Number(seg[2]);
+    const owner=await env.DB.prepare('SELECT user_id FROM comment_voice_messages WHERE id=? AND deleted_at IS NULL').bind(voiceId).first().catch(()=>null);
+    if(owner&&owner.user_id!==me.id){
+      const details=(typeof body.details==='string'?stripInvisible(body.details).trim().slice(0,500):'')||null;
+      const inserted=await insertVoiceReport(env,me.id,owner.user_id,'comment_voice',voiceId,reason,details).catch(()=>false);
+      if(inserted&&reason==='underage_suspected')await maybeAutoSuspendDatingForUnderageReports(env,owner.user_id);
+    }
+    return reportAccepted();
   }
   if(request.method==='DELETE'&&(seg.length===3||seg.length===2)){
     const rawId=seg.length===3?seg[2]:url.searchParams.get('id');
@@ -1106,6 +1135,61 @@ async function bubbleDesignView(env,userId){
 // Ziel existiert, schon gemeldet wurde oder die Nachricht ungueltig
 // war, ist von aussen nicht unterscheidbar (kein Existenz-Oracle).
 function reportAccepted(){return json({ok:true,message:'Danke. Deine Meldung wird geprüft.'},202)}
+// Snapshot 90 (4485): Voice-Meldungen. Gespeichert wird nur
+// Kontext/Grund/Details (Melder-Text, max. 500) + Ziel-Typ/-ID,
+// nie Audio und nie Suchtext. Existenz/Autor wird im INSERT selbst
+// geprueft (kein Framing mit fremder/eigener Voice, kein Oracle:
+// jede Antwort ist dieselbe generische 202).
+const reportTargetReadyByDb=new WeakSet();
+async function ensureReportTargetColumns(env){
+  if(reportTargetReadyByDb.has(env.DB))return;
+  await ensureDatingTables(env);
+  const cols=await env.DB.prepare('PRAGMA table_info(reports)').all();
+  const have=new Set((cols.results||[]).map(c=>c.name));
+  for(const[name,def]of[['target_user_id','INTEGER'],['target_type','TEXT'],['target_id','TEXT']])
+    if(!have.has(name))await env.DB.prepare(`ALTER TABLE reports ADD COLUMN ${name} ${def}`).run();
+  // Dating-Voice-Tabelle wie chatrooms.js (idempotent), damit eine
+  // Meldung auch vor dem ersten Dating-Voice-Aufruf nicht ins Leere
+  // laeuft. Schema identisch, kein Drift bei CREATE IF NOT EXISTS.
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS dating_voice_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    match_id INTEGER NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
+    sender_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    receiver_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    mime TEXT NOT NULL CHECK(mime IN ('audio/webm','audio/ogg','audio/mp4')),
+    data_base64 TEXT NOT NULL DEFAULT '',
+    byte_size INTEGER NOT NULL CHECK(byte_size BETWEEN 0 AND 1000000),
+    duration_ms INTEGER NOT NULL CHECK(duration_ms BETWEEN 500 AND 120000),
+    client_msg_id TEXT CHECK(client_msg_id IS NULL OR length(client_msg_id) BETWEEN 1 AND 64),
+    audio_hash TEXT, read_at TEXT, deleted_at TEXT,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`).run();
+  reportTargetReadyByDb.add(env.DB);
+}
+function voiceReportKind(v){
+  return {'comment_voice':'comment_voice','comment-voice':'comment_voice','dating_voice':'dating_voice','dating-voice':'dating_voice','live_voice':'live_voice','live-voice':'live_voice'}[v]||null;
+}
+async function insertVoiceReport(env,reporterId,targetId,voiceType,voiceId,reason,details){
+  await ensureReportTargetColumns(env);
+  await ensureCommentVoiceTable(env);
+  await ensureLiveTables(env);
+  const existsSql=voiceType==='comment_voice'
+    ?`EXISTS (SELECT 1 FROM comment_voice_messages WHERE id=? AND user_id=? AND deleted_at IS NULL)`
+    :voiceType==='dating_voice'
+    ?`EXISTS (SELECT 1 FROM dating_voice_messages WHERE id=? AND sender_id=? AND receiver_id=? AND deleted_at IS NULL)`
+    :`EXISTS (SELECT 1 FROM live_voice_messages v WHERE v.id=? AND v.user_id=?
+        AND EXISTS (SELECT 1 FROM live_participants lp WHERE lp.room_id=v.room_id AND lp.user_id=?))`;
+  const existsBinds=voiceType==='comment_voice'?[voiceId,targetId]:[voiceId,targetId,reporterId];
+  const r=await env.DB.prepare(`INSERT INTO reports
+      (reporter_id,reported_id,context,reason,details,message_id,target_user_id,target_type,target_id)
+    SELECT ?,?,?,?,?,NULL,?,?,?
+    WHERE EXISTS (SELECT 1 FROM users WHERE id=?)
+      AND ${existsSql}
+      AND NOT EXISTS (SELECT 1 FROM reports WHERE reporter_id=? AND reported_id=?
+        AND status IN ('open','reviewing') AND target_type=? AND target_id=?)`)
+    .bind(reporterId,targetId,voiceType,reason,details,targetId,voiceType,String(voiceId),
+      targetId,...existsBinds,reporterId,targetId,voiceType,String(voiceId)).run();
+  return !!(r.meta&&r.meta.changes);
+}
 function isReportProtectedAdmin(user){
   return isMainAdmin(user)||roleRank(effectiveRole(user))>=roleRank('admin');
 }
@@ -6511,7 +6595,8 @@ async function handleApiRequest(context){
       if(body.urgent===true||body.escalate===true
          ||(body.priority!==undefined&&body.priority!==null&&body.priority!=='normal'))
        return json({ok:false,code:'report_priority_unsupported',error:'Meldungen werden in Reihenfolge geprüft; Dringend/Eskalation gibt es hier nicht. Es wurde keine Meldung gesendet.'},400);
-      const context=['dating','chat','profile'].includes(body.context)?body.context:null;
+      const voiceType=voiceReportKind(body.voice_type)||voiceReportKind(body.context);
+      const context=voiceType||(['dating','chat','profile'].includes(body.context)?body.context:null); // Snapshot 90 (4485)
       const reason=['spam','harassment','fake_profile','underage_suspected','sexual_content','scam','other'].includes(body.reason)?body.reason:null;
       // Rate-Limit VOR jedem Ziel-/Nachrichten-/Dedupe-Lookup: auch
       // Probes auf nicht existierende IDs zaehlen mit (3/Minute, 10/Tag).
@@ -6520,6 +6605,14 @@ async function handleApiRequest(context){
         return json({ok:false,code:'rate_limited',error:'Melde-Limit erreicht. Bitte später erneut versuchen.'},429);
       if(!Number.isSafeInteger(targetId)||targetId<1||targetId===me.id||!context||!reason)
         return reportAccepted();
+      if(voiceType){ // Snapshot 90 (4485): Voice-Meldung, Ziel = Voice-Autor
+        const voiceId=body.voice_id;
+        if(!Number.isSafeInteger(voiceId)||voiceId<1)return reportAccepted();
+        const details=(typeof body.details==='string'?stripInvisible(body.details).trim().slice(0,500):'')||null;
+        const inserted=await insertVoiceReport(env,me.id,targetId,voiceType,voiceId,reason,details).catch(()=>false);
+        if(inserted&&reason==='underage_suspected')await maybeAutoSuspendDatingForUnderageReports(env,targetId);
+        return reportAccepted();
+      }
       let messageId=null;
       if(body.message_id!==undefined&&body.message_id!==null){
         messageId=body.message_id; // Snapshot 74 (KI8, 2877): strikt
@@ -6559,7 +6652,7 @@ async function handleApiRequest(context){
     // Nutzer, Rollen, Guthaben, Kaeufe, Audit und System nur ab Admin.
     // Alle Wege: echte Session + E-Mail bestaetigt + nicht gesperrt +
     // Alter 18-120 Europe/Berlin (requireAdult in beiden Guards).
-    const moderationRoute=['admin/reports','admin/reports/action','admin/content','admin/content/action'].includes(path);
+    const moderationRoute=['admin/reports','admin/reports/action','admin/content','admin/content/action','admin/content/voice-audio'].includes(path); // Snapshot 90 (4486)
     const auth=moderationRoute?await requireModerator(request,env):await requireAdmin(request,env);
     if(auth.error)return auth.error;
     const admin=auth.user;
@@ -6770,16 +6863,23 @@ async function handleApiRequest(context){
 
     if(request.method==='GET'&&path==='admin/reports'){
       const status=['open','reviewing','actioned','dismissed'].includes(url.searchParams.get('status'))?url.searchParams.get('status'):'open';
-      const context=['dating','chat','profile'].includes(url.searchParams.get('context'))?url.searchParams.get('context'):null;
+      const context=['dating','chat','profile','comment_voice','dating_voice','live_voice'].includes(url.searchParams.get('context'))?url.searchParams.get('context'):null; // Snapshot 90 (4485)
+      await ensureReportTargetColumns(env);await ensureCommentVoiceTable(env);await ensureLiveTables(env);
       const limit=adminLimit(url,100),offset=adminOffset(url);
       const stmt=env.DB.prepare(`SELECT r.id,r.context,r.reason,r.details,r.status,r.created_at,
           r.reporter_id,ru.username AS reporter_username,ru.display_name AS reporter_name,
           r.reported_id,tu.username AS reported_username,tu.display_name AS reported_name,
           tu.role AS reported_role,tu.is_admin AS reported_is_admin,tu.is_main_admin AS reported_is_main_admin_flag,
-          msg.body AS reported_message
+          msg.body AS reported_message, r.target_type, r.target_id,
+          cv.duration_ms AS comment_voice_duration, cv.mime AS comment_voice_mime, cv.deleted_at AS comment_voice_deleted,
+          dv.duration_ms AS dating_voice_duration, dv.mime AS dating_voice_mime, dv.deleted_at AS dating_voice_deleted,
+          lv.duration_ms AS live_voice_duration, lv.mime AS live_voice_mime
         FROM reports r
         JOIN users ru ON ru.id=r.reporter_id JOIN users tu ON tu.id=r.reported_id
         LEFT JOIN messages msg ON msg.id=r.message_id
+        LEFT JOIN comment_voice_messages cv ON r.target_type='comment_voice' AND cv.id=CAST(r.target_id AS INTEGER)
+        LEFT JOIN dating_voice_messages dv ON r.target_type='dating_voice' AND dv.id=CAST(r.target_id AS INTEGER)
+        LEFT JOIN live_voice_messages lv ON r.target_type='live_voice' AND lv.id=CAST(r.target_id AS INTEGER)
         WHERE r.status=? ${context?'AND r.context=?':''}
         ORDER BY r.created_at ASC,r.id ASC LIMIT ? OFFSET ?`);
       const rows=context?await stmt.bind(status,context,limit,offset).all():await stmt.bind(status,limit,offset).all();
@@ -6787,7 +6887,13 @@ async function handleApiRequest(context){
       // Snapshot 74 (KI8, 2880): Alt-Text/Namen nicht roh ins Panel
       // (Bidi/HTML aus Altbestand, wie app.js moderation/reports).
       const reports=(rows.results||[]).map(r=>({
-        id:r.id,context:['dating','chat','profile'].includes(r.context)?r.context:'profile',
+        id:r.id,context:['dating','chat','profile','comment_voice','dating_voice','live_voice'].includes(r.context)?r.context:'profile',
+        voice:['comment_voice','dating_voice','live_voice'].includes(r.target_type)&&/^[1-9]\d*$/.test(String(r.target_id||''))
+          ?{type:r.target_type,id:Number(r.target_id),
+            duration_ms:r.target_type==='comment_voice'?r.comment_voice_duration:r.target_type==='dating_voice'?r.dating_voice_duration:r.live_voice_duration,
+            mime:r.target_type==='comment_voice'?r.comment_voice_mime:r.target_type==='dating_voice'?r.dating_voice_mime:r.live_voice_mime,
+            deleted:!!(r.target_type==='comment_voice'?r.comment_voice_deleted:r.target_type==='dating_voice'?r.dating_voice_deleted:false),
+            audio_url:`/api/admin/content/voice-audio?type=${r.target_type}&id=${Number(r.target_id)}`}:null,
         reason:['spam','harassment','fake_profile','underage_suspected','sexual_content','scam','other'].includes(r.reason)?r.reason:'other',
         details:r.details?safePublicText(r.details,500,'','chat').replace(/[<>]/g,''):r.details,
         status:['open','reviewing','actioned','dismissed'].includes(r.status)?r.status:'open',created_at:r.created_at,
@@ -6897,15 +7003,42 @@ async function handleApiRequest(context){
       return json({ok:true,type,items});
     }
 
+    if(request.method==='GET'&&path==='admin/content/voice-audio'){ // Snapshot 90 (4486): Voice-Meldung anhoeren, kein Audio in Listen
+      const type=voiceReportKind(url.searchParams.get('type'));
+      const rawId=url.searchParams.get('id');
+      if(!type||!rawId||!/^[1-9]\d*$/.test(rawId)||!Number.isSafeInteger(Number(rawId)))
+        return json({ok:false,error:'Sprachnachricht nicht gefunden.'},404);
+      await ensureCommentVoiceTable(env);await ensureLiveTables(env);await ensureReportTargetColumns(env);
+      const table=type==='comment_voice'?'comment_voice_messages':type==='dating_voice'?'dating_voice_messages':'live_voice_messages';
+      const ownerCol=type==='dating_voice'?'sender_id':'user_id';
+      const row=await env.DB.prepare(`SELECT x.id,x.${ownerCol} AS user_id,x.mime,x.data_base64,x.byte_size,x.duration_ms,${type==='live_voice'?'NULL':"x.deleted_at"} AS deleted_at,u.username,u.role,u.is_admin,u.is_main_admin
+        FROM ${table} x JOIN users u ON u.id=x.${ownerCol} WHERE x.id=?`).bind(Number(rawId)).first().catch(()=>null);
+      if(!row||row.deleted_at)return json({ok:false,error:'Sprachnachricht nicht gefunden.'},404);
+      if(isMainAdmin(row)&&row.user_id!==admin.id)
+        return actorRank<roleRank('admin')
+          ?json({ok:false,code:'action_not_allowed',error:'Diese Aktion ist für dieses Konto nicht möglich.'},403)
+          :json({ok:false,code:'main_admin_protected',error:'Inhalte des Haupt-Admins kann nur er selbst moderieren'},403);
+      if(row.user_id!==admin.id&&roleRank(effectiveRole(row))>actorRank)
+        return json({ok:false,code:'action_not_allowed',error:'Diese Aktion ist für dieses Konto nicht möglich.'},403);
+      const recheck=validateCommentVoiceAudio({mime:row.mime,audio_base64:row.data_base64,duration_ms:row.duration_ms});
+      if(recheck.error||recheck.audio.byte_size!==row.byte_size)
+        return json({ok:false,error:'Sprachnachricht nicht gefunden.'},404);
+      let bin;try{bin=atob(row.data_base64)}catch(e){return json({ok:false,error:'Sprachnachricht nicht gefunden.'},404)}
+      const bytes=new Uint8Array(bin.length);
+      for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
+      await audit('voice-audio-view',row.user_id,{type,content_id:row.id});
+      return new Response(bytes,{status:200,headers:{'content-type':row.mime,'content-length':String(bytes.length),'cache-control':'private, no-store','x-content-type-options':'nosniff','content-security-policy':"default-src 'none'; sandbox",'content-disposition':'inline'}});
+    }
+
     if(request.method==='POST'&&path==='admin/content/action'){
       const body=await safeBody(request);
       const type=['videos','comments','comment_voice','comment_voice_messages'].includes(body.type)?body.type:null; // 89
       const table=type&&type.startsWith('comment_voice')?'comment_voice_messages':type;
       const id=body.id,action=['hide','restore','delete'].includes(body.action)?body.action:null; // Snapshot 73 (KI8): strikt
       if(!type||!Number.isSafeInteger(id)||id<1||!action)return json({ok:false,error:'Ungültige Moderationsaktion'},400);
-      const item=await env.DB.prepare(`SELECT x.id,x.user_id,u.username,u.role,u.is_admin,u.is_main_admin
+      const item=await env.DB.prepare(`SELECT x.id,x.user_id,u.username,u.role,u.is_admin,u.is_main_admin,${table==='comment_voice_messages'?'x.deleted_at':'NULL'} AS deleted_at
         FROM ${table} x JOIN users u ON u.id=x.user_id WHERE x.id=?`).bind(id).first();
-      if(!item)return json({ok:false,error:'Inhalt nicht gefunden'},404);
+      if(!item||item.deleted_at)return json({ok:false,error:'Inhalt nicht gefunden'},404); // Snapshot 90 (4486): geloeschte Voice bleibt weg
       if(isMainAdmin(item)&&item.user_id!==admin.id&&action!=='restore')
         return actorRank<roleRank('admin')
           ?json({ok:false,code:'action_not_allowed',error:'Diese Aktion ist für dieses Konto nicht möglich.'},403)
@@ -6924,31 +7057,26 @@ async function handleApiRequest(context){
   }
   if(request.method==='POST'&&path==='users'){return json({ok:false,error:'Bitte /api/register verwenden'},400)}
   return json({ok:false,error:'Route nicht gefunden'},404);
- }catch(error){
-  // Snapshot 55 (KI8): Body-Fehler ehrlich 413/400 JSON statt 500.
-  if(error&&error.code==='body_too_large')return json({ok:false,code:'body_too_large',error:'Anfrage zu groß.'},413);
-  if(error&&error.code==='invalid_json')return json({ok:false,code:'invalid_json',error:'Ungültige Anfrage.'},400);
-  if(error&&error.code==='unsupported_media_type')return json({ok:false,code:'unsupported_media_type',error:'Bitte JSON senden.'},415); // Snapshot 60 (KI8, 1475)
-  if(error&&error.code==='social_schema_invalid')return json({ok:false,code:'social_not_activated',error:'Social-Anmeldung ist noch nicht aktiviert. Bitte später erneut versuchen.'},503);
-  console.error(error);return json({ok:false,code:'internal_error',error:'Interner Fehler. Bitte versuche es gleich erneut.'},500)}
-}
+  }catch(error){return apiErrorResponse(error)} // Snapshot 90 (4490): ein Helfer statt Kopie
+ }
 
 // Robuster JSON-Error-Handler: Auch Fehler vor dem inneren try (CSRF,
 // Social-Config, fehlende Migration/Tabelle, unerwartete Exceptions)
 // duerfen niemals als leere/HTML-Antwort beim Frontend landen.
+// Snapshot 55/60/90: Body-Fehler ehrlich 413/400/415 JSON statt 500,
+// Social-Schema ehrlich 503. Ein Helfer fuer beide Catch-Wege (4490).
+function apiErrorResponse(error){
+  if(error&&error.code==='body_too_large')return json({ok:false,code:'body_too_large',error:'Anfrage zu groß.'},413);
+  if(error&&error.code==='invalid_json')return json({ok:false,code:'invalid_json',error:'Ungültige Anfrage.'},400);
+  if(error&&error.code==='unsupported_media_type')return json({ok:false,code:'unsupported_media_type',error:'Bitte JSON senden.'},415);
+  if(error&&error.code==='social_schema_invalid')return json({ok:false,code:'social_not_activated',error:'Social-Anmeldung ist noch nicht aktiviert. Bitte später erneut versuchen.'},503);
+  console.error(error);return json({ok:false,code:'internal_error',error:'Interner Fehler. Bitte versuche es gleich erneut.'},500);
+}
 export async function onRequest(context){
   try{
     const response=await handleApiRequest(context);
     if(response instanceof Response)return response;
     console.error('API handler returned no Response');
     return json({ok:false,code:'internal_error',error:'Interner Fehler. Bitte versuche es gleich erneut.'},500);
-  }catch(error){
-    if(error&&error.code==='body_too_large')return json({ok:false,code:'body_too_large',error:'Anfrage zu groß.'},413);
-    if(error&&error.code==='invalid_json')return json({ok:false,code:'invalid_json',error:'Ungültige Anfrage.'},400);
-    if(error&&error.code==='unsupported_media_type')return json({ok:false,code:'unsupported_media_type',error:'Bitte JSON senden.'},415); // Snapshot 60 (KI8, 1475)
-    if(error&&error.code==='social_schema_invalid')
-      return json({ok:false,code:'social_not_activated',error:'Social-Anmeldung ist noch nicht aktiviert. Bitte später erneut versuchen.'},503);
-    console.error(error);
-    return json({ok:false,code:'internal_error',error:'Interner Fehler. Bitte versuche es gleich erneut.'},500);
-  }
+  }catch(error){return apiErrorResponse(error)}
 }

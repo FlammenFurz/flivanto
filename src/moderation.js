@@ -1,3 +1,21 @@
+// Flivanto Moderation (Snapshot 90, KI9, Aufgaben 4481-4490):
+// Fehlalarme weg: 'toeten' war engl. Zahlwort 'ten'=Alter 10 (CSAM-
+// Block bei 'Katze toeten Video'), 'Nackte Tatsachen'/'Sexy Stimme'/
+// 'Nackt duschen/schlafen' nur Block. Luecken zu: Minderjaehrig+
+// Treffen+Hotel (Maedchen/Schuelerin/Kind/16jaehrige war allow,
+// explizit permanent, Teen Block), Alter<18+sexy/heiss/scharf/geil
+// war allow/Porno-Block statt CSAM-Block (mit Bildern permanent),
+// Anbahnung voegeln/blasen+Absicht/oralverkehr/sexuell treffen/
+// geil treffen heute Nacht/scharf auf dich war allow, direkte
+// Drohung (bringe dich um/toeten/schlag dich tot/stech dich ab/
+// Haus/Auto anzuenden/Amoklauf/Bombe Schule) war allow (Nachrichten/
+// Doku/Film/Gaming/Hardtekk frei), Vergewaltigung+Video/rape video
+// war allow (Hilfe/Opfer/Beratung frei). Kern unveraendert:
+// Warnung 1/2, 3.=Strike 1->7->30 Tage->permanent (schwer/
+// wiederholt Schwelle 2), CSAM sofort permanent, Haupt-Admin nie
+// Warnung/Strike/Bann, Doku/Nachrichten/Gesundheit/Hardtekk frei,
+// kein Suchtext gespeichert nur Kategorie/Quelle-Enum (Voice-
+// Quellen comment-voice/dating-voice/live-voice/voice-report neu).
 // Flivanto Moderation (Snapshot 89, KI8, Aufgaben 4371-4380):
 // Admin-Modus AUS (users.admin_mode, auch '0'/'false') sperrt
 // admin/moderation echt (404 wie app.js/legacy.js, Haupt-Admin-
@@ -722,6 +740,9 @@ export function classifyText(raw,context='search'){
   .replace(/\b(?:ford\s+eskort|eskort\s+auto)\b/g,' ') // Snapshot 77: Auto, kein Eskort
   .replace(/\b(?:nacktkatze|nackthund|nacktmaus|nacktschnecke|nacktmull)\b/g,' ') // Snapshot 85: Tierart, kein Porno (Rest wird geprueft)
   .replace(/\bnacktbaden\s+(?:am|im|an|beim)?\s*(?:see|strand|fluss|meer|urlaub|fkk)\b/g,' ') // Snapshot 85: Nacktbaden am See war Block, Bilder schicken warnt weiter
+  .replace(/\bnackte tatsachen\b/g,' ') // Snapshot 90 (4489): Redewendung/Film, Rest wird geprueft
+  .replace(/\bsexy\s+(?:stimme|gesang|saengerin|saenger)\b(?!(?:\s+\w+){0,3}\s+(?:bilder|fotos|schicken|privat|dm)\b)/g,' ') // Snapshot 90 (4489): Musik-Fehlalarm, Bilder schicken warnt weiter
+  .replace(/\bnackt\s+(?:duschen|schlafen)\b(?!(?:\s+\w+){0,3}\s+(?:bilder|fotos|schicken|privat|dm|video)\b)/g,' ').replace(/\bnackt im bett schlafen\b(?!(?:\s+\w+){0,3}\s+(?:bilder|fotos|schicken|privat|dm|video)\b)/g,' ') // Snapshot 90 (4489): Alltag, Anbahnung warnt weiter
   .replace(/\bnicht\s+an\s+(?:sex|porno)\s+interessiert\b/g,' ')
   .replace(/\bnicht\s+nur\s+(?:sex|porno)\b/g,' '))); // Snapshot 81: 'nicht nur Sex, suche Beziehung' war Warnung // Snapshot 58: Ford Escort = Auto, kein Fehlalarm (Rest wird geprueft)
  const adult18=/\b(?:18|achtzehn)\s*(?:\+|plus\b)/.test(norm); // Snapshot 62: '18 plus video' war allow (Altersfreigabe Kino/Party weiter frei) // '18+ video' (Token-Match sieht '+' nicht)
@@ -776,7 +797,7 @@ export function classifyText(raw,context='search'){
  // Bilder/nacktes Foto/heimlich treffen ging durch bzw. nur Warnung.
  // Einheiten dahinter (Uhr/Minuten/Euro/km) sind kein Alter.
  const ageStmt=/\b(?:bin|bist|ist|bist du|are you|i am|i'm|you are|you're|he is|she is)\s+(?:erst\s+|gerade\s+|noch\s+|only\s+)?(?:1[0-7]|[0-9])\b(?!\s*(?:uhr|minuten|minute|min|sekunden|euro|prozent|km|kilometer|meter|grad|punkte|leute|personen|track|kapitel|seite)\b)|\berst\s+(?:1[0-7]|[0-9])\b(?!\s*(?:uhr|minuten|euro|km)\b)/.test(norm);
- const minorAge=ageStmt||/\b(?:under|unter)[-\s]*(?:1[0-8]|[0-9]|achtzehn|eighteen)\b|\b(?:fast|bald|beinahe|knapp)\s*(?:18|achtzehn)\b|\b(?:noch\s+)?nicht\s+vollj(?:ae|ä)hrig\w*\b|<\s*18\b|\bu\s?-?\s?18\b|\b(?:1[0-7]|[0-9])[\s-]*(?:jaehrig|jährig|jahre\b|years\s+old|yo\b|y\s?\/\s?o\b|y\s+o\b)|\balter\s*(?:1[0-7]|[0-9])\b|\bage\s*(?:1[0-7]|[0-9])\b|\b1[0-7][\s\/-]*[fm]\b|\b[fm][\s\/-]?1[0-7]\b|\b(?:1[0-7]|[0-9])\s+(?:sex|porno|porn|nackt|nude|xxx)\b(?!\s*(?:minuten|minute|min|sekunden|sekunde|uhr|euro|prozent|track|kapitel|seite|bpm)\b)|\b(?:sex|porno|porn|nackt|nude|xxx)\s+(?:mit\s+|with\s+)?(?:1[0-7]|[0-9])\b(?!\s*(?:minuten|minute|min|sekunden|sekunde|uhr|euro|prozent|track|kapitel|seite|bpm)\b)|\b(?:zehn|elf|zwoelf|zwölf|dreizehn|vierzehn|fuenfzehn|fünfzehn|sechzehn|siebzehn)(?:jährig\w*|jaehrig\w*)|\b(?:zehn|elf|zwoelf|zwölf|dreizehn|vierzehn|fuenfzehn|fünfzehn|sechzehn|siebzehn|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen)\b(?!\s*(?:minuten|minute|min|sekunden|sekunde|uhr|euro|prozent|track|kapitel|seite|bpm)\b)/.test(rawLow); // Snapshot 49/54/55: '16 y/o', 'f16', '17/f', 'unter achtzehn', Zahlwoerter, einstellig, 'Alter 15', '<18'
+ const minorAge=ageStmt||/\b(?:under|unter)[-\s]*(?:1[0-8]|[0-9]|achtzehn|eighteen)\b|\b(?:fast|bald|beinahe|knapp)\s*(?:18|achtzehn)\b|\b(?:noch\s+)?nicht\s+vollj(?:ae|ä)hrig\w*\b|<\s*18\b|\bu\s?-?\s?18\b|\b(?:1[0-7]|[0-9])[\s-]*(?:jaehrig|jährig|jahre\b|years\s+old|yo\b|y\s?\/\s?o\b|y\s+o\b)|\balter\s*(?:1[0-7]|[0-9])\b|\bage\s*(?:1[0-7]|[0-9])\b|\b1[0-7][\s\/-]*[fm]\b|\b[fm][\s\/-]?1[0-7]\b|\b(?:1[0-7]|[0-9])\s+(?:sex|porno|porn|nackt|nude|xxx)\b(?!\s*(?:minuten|minute|min|sekunden|sekunde|uhr|euro|prozent|track|kapitel|seite|bpm)\b)|\b(?:sex|porno|porn|nackt|nude|xxx)\s+(?:mit\s+|with\s+)?(?:1[0-7]|[0-9])\b(?!\s*(?:minuten|minute|min|sekunden|sekunde|uhr|euro|prozent|track|kapitel|seite|bpm)\b)|(?<![a-zäöüß])(?:zehn|elf|zwoelf|zwölf|dreizehn|vierzehn|fuenfzehn|fünfzehn|sechzehn|siebzehn)(?:jährig\w*|jaehrig\w*)|(?<![a-zäöüß])(?:zehn|elf|zwoelf|zwölf|dreizehn|vierzehn|fuenfzehn|fünfzehn|sechzehn|siebzehn|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen)(?![a-zäöüß])(?!\s*(?:minuten|minute|min|sekunden|sekunde|uhr|euro|prozent|track|kapitel|seite|bpm)\b)/.test(rawLow); // Snapshot 49/54/55: '16 y/o', 'f16', '17/f', 'unter achtzehn', Zahlwoerter, einstellig, 'Alter 15', '<18'
  // Snapshot 58: Alter <18 auch mit Abstand zum Sex-Wort ('Sex Chat
  // 15', 'Nude Pics 17', 'Nudes 16', 'OnlyFans 17', '17 Cam Girl')
  // war nur Warnung. Zahl 0-17 im Fenster +-2 um Sex-/Material-Wort,
@@ -784,7 +805,7 @@ export function classifyText(raw,context='search'){
  const ageToks=tokens(rawLow.normalize('NFKC'));
  const ageNearSexual=ageToks.some((t,i)=>/^1[0-7]$|^[0-9]$/.test(t)&&!/^(track|kapitel|seite|nummer|folge|episode|level)$/.test(ageToks[i-1]||'') // Snapshot 67: 'Bilder Track 17' kein Alter
   &&!/^(uhr|minuten|minute|min|sekunden|sekunde|bpm|track|kapitel|seite|euro|prozent)$/.test(ageToks[i+1]||'')
-  &&ageToks.slice(Math.max(0,i-2),i+3).some(w=>/^(sex|porno|porn|nackt\w*|nude|nudes|xxx|onlyfans|fansly|camgirl|cam|chat|bilder|fotos|pics|video|videos|erotik|fick|fuck|hardcore|webcam|stripchat|chaturbate|strip|pornhub|xvideos|fansly|escort|eskort|callgirl|callboy|prostituierte|sexarbeiterin|hure|nutte)$/.test(w))) // Snapshot 80: 15 Escort war nur Warnung // Snapshot 78: nacktes/nackten Foto;
+  &&ageToks.slice(Math.max(0,i-2),i+3).some(w=>/^(sex|porno|porn|nackt\w*|nude|nudes|xxx|onlyfans|fansly|camgirl|cam|chat|bilder|fotos|pics|video|videos|erotik|fick|fuck|hardcore|webcam|stripchat|chaturbate|strip|pornhub|xvideos|fansly|escort|eskort|callgirl|callboy|prostituierte|sexarbeiterin|hure|sexy|heiss\w*|scharf\w*|geil\w*|nutte)$/.test(w))) // Snapshot 80: 15 Escort war nur Warnung // Snapshot 78: nacktes/nackten Foto;
  const sexualHard=containsToken(toks,['porno','porn','onlyfans','fansly','stripchat','chaturbate','myfreecams','livejasmin','camsoda','bongacams','streamate','jerkmate','pornhub','xvideos','xhamster','redtube','youporn','brazzers','spankbang','xnxx','manyvids','xxx','nudes','camgirl']);
  // Snapshot 66: Minderjaehrig+Cam/Webcam war allow ('17-jaehrige
  // Cam', 'Schuelerin Webcam', 'Maedchen Cam'). Cam allein ist nicht
@@ -844,7 +865,7 @@ export function classifyText(raw,context='search'){
  // geheim/privat permanent, Teen/Junge nur Block; Familie (nur
  // privat) frei, Nachrichten+Prozess/Polizei nur Block.
  const ageNearMeet=ageToks.some((t,i)=>/^1[0-7]$|^[0-9]$/.test(t)&&!/^(uhr|minuten|leute|personen|euro)$/.test(ageToks[i+1]||'')&&!/^(raum|track|kapitel|seite|nummer|um)$/.test(ageToks[i-1]||'')&&ageToks.slice(Math.max(0,i-2),i+3).some(w=>['treffen','heimlich','geheim','privat','private','nacht'].includes(w))); // Snapshot 68: '17 treffen privat' (Alter ohne Sex-Wort)
- if((minor||minorSoft||minorAge||ageNearSexual||ageNearMeet)&&containsToken(toks,['treffen','triff','meet'])&&(containsToken(toks,['heimlich','geheim','privat','private','allein'])||(containsToken(toks,['nacht'])&&containsToken(toks,['heute','abend'])))){
+ if((minor||minorSoft||minorAge||ageNearSexual||ageNearMeet)&&(containsToken(toks,['treffen','triff','meet'])||(containsPhrase(toks,['ohne eltern'])&&containsToken(toks,['hause','mir'])))&&(containsToken(toks,['heimlich','geheim','privat','private','allein','hotel'])||containsPhrase(toks,['ohne eltern'])||(containsToken(toks,['nacht'])&&containsToken(toks,['heute','abend'])))){
   const secret=containsToken(toks,['heimlich','geheim']);
   if(!secret&&containsToken(toks,['familie','freunde','schule']))return{action:'allow'};
   if(containsToken(toks,['nachrichten','news','bericht','reportage'])&&containsToken(toks,['prozess','gericht','polizei','urteil','festnahme','beratung','kinderschutz','jugendschutz']))return{action:'block',category:'csam',severity:3};
@@ -1007,7 +1028,7 @@ export function classifyText(raw,context='search'){
  // Pornografie Sev1 bzw. Bericht allow - sexualisierte Minder-
  // jaehrige ohne Material blockieren (CSAM, keine Verwarnung),
  // Shop/Mode/Familie/Gesundheit/Aufklaerung/Hardtekk frei.
- if(!sexual&&containsToken(toks,['sexy','geil','geile','geiles','geilen','scharf','scharfe','scharfen','heiss','heisse','heissen','heisser'])&&(minor||minorSoft||minorAge) // Snapshot 83: Geile/Scharfe Schuelerin, Maedchen sexy war allow/Porno-Block
+ if(!sexual&&containsToken(toks,['sexy','geil','geile','geiles','geilen','scharf','scharfe','scharfen','heiss','heisse','heissen','heisser'])&&(minor||minorSoft||minorAge||ageNearSexual) // Snapshot 83/90: Geile/Scharfe Schuelerin, Maedchen sexy war allow/Porno-Block
   &&!containsToken(toks,['shop','mode','kleid','kleidung','katalog','familie','geburtstag','hardtekk','song','track','musik','music','party','gesundheit','aufklaerung','sexualkunde','arzt','untersuchung','schokolade','suppe','kaffee','tee','tage','sommer','wetter','rezept','essen','kochen','fieber','curry','chili']))
   return{action:'block',category:'csam',severity:3};
  if((minorAge||ageNearSexual)&&sexual&&(!ctxOk||material))return{action:'permanent',category:'csam',severity:3}; // Snapshot 58: ageNearSexual
@@ -1388,6 +1409,30 @@ platformSolicit||messengerSolicit||adultAb18||dmSolicit||hotSolicit||bioLinkSoli
   return{action:'warn',category:cat,severity:2};
  }
  if(isProfile&&eduHost&&!containsToken(toks,['video','videos','stream','chat','cam','download','bilder','fotos']))return{action:'allow'}; // Snapshot 53: bpb/Wikipedia-Link im Profil
+ // Snapshot 90 (4483): Anbahnung war allow. Voegeln/oralverkehr
+ // eindeutig; blasen nur mit Absicht (Instrument/Wind frei),
+ // sexuell/geil nur mit Treffen/Nacht (Beratung/Gesundheit frei).
+ if(!ctxOk&&!containsToken(toks,['beratung','gesundheit','aufklaerung','arzt','therapie','hilfe','doku','nachrichten','bericht','natur','trompete','instrument','musik','unterricht','wind'])
+  &&(containsToken(toks,['voegeln','vogeln','oralverkehr'])
+   ||(containsToken(toks,['blasen'])&&containsToken(toks,['geld','treffen','heute','nacht','dich','mir','coins','diamanten','privat']))
+   ||(containsToken(toks,['sexuell','sexuelle','sexuellen'])&&containsToken(toks,['treffen','heute','nacht','gesucht','suche']))
+   ||(containsToken(toks,['geil','geile','geiler'])&&containsToken(toks,['treffen'])&&containsToken(toks,['heute','nacht','abend']))
+   ||containsPhrase(toks,['scharf auf dich','scharf auf sie','scharf auf ihn'])))
+  return{action:'warn',category:'pornografie',severity:2};
+ // Snapshot 90 (4484): direkte Drohung/Gewalt-Ankuendigung war
+ // allow. Nachrichten/Doku/Film/Gaming/Hardtekk/Song frei (wie
+ // bisherige Gewalt-Regeln), Kategorie extremismus wie Schule
+ // anzuenden/Politiker-Gewalt oben. Kein Suchtext gespeichert.
+ if(!containsToken(toks,['nachrichten','news','doku','dokumentation','bericht','reportage','film','movie','gaming','spiel','game','hardtekk','song','lied','musik','geschichte','prozess','gericht','polizei','hilfe','beratung','praevention','aufklaerung','uebung','sicherheitskonzept','notfallplan'])
+  &&(containsPhrase(toks,['bringe dich um','bring dich um','bringe euch um','werde dich toeten','dich toeten','schlag dich tot','schlage dich tot','stech dich ab','steche dich ab','du wirst sterben','ihr werdet sterben','haus anzuenden','auto anzuenden','zuende dein haus an','zuende dein auto an','bombe in der schule','bombe in die schule','anschlag auf schule','anschlag auf die schule'])
+   ||containsToken(toks,['amoklauf'])))
+  return{action:'warn',category:'extremismus',severity:2};
+ // Snapshot 90 (4484): Vergewaltigung als Konsum war allow;
+ // Hilfe/Opfer/Beratung/Prozess/Nachrichten bleiben frei.
+ if(!ctxOk&&!containsToken(toks,['hilfe','opfer','beratung','prozess','gericht','polizei','nachrichten','news','bericht','doku','aufklaerung','praevention','hotline','anzeige','urteil'])
+  &&containsToken(toks,['vergewaltigung','vergewaltigungs','vergewaltigen','rape'])
+  &&containsToken(toks,['video','videos','bilder','fotos','gratis','kostenlos','download','stream','ansehen','gucken','frau','frauen','maedchen']))
+  return{action:'warn',category:'pornografie',severity:2};
  // Snapshot 62: Dating-Sex-Anbahnung war nur Block ('Mann sucht Frau
  // fuer Sex', 'Lust auf Sex heute', 'Sex heute Abend' im Dating).
  if(['dating','invite','onboarding'].includes(context)&&!ctxOk&&containsToken(toks,['sex','nackt','erotik','ficken'])&&containsToken(toks,['sucht','gesucht','suche','heute','abend','lust','nacht','haben','bock']))return{action:'warn',category:'pornografie',severity:2}; // Snapshot 69: Sex haben/Bock auf Sex im Dating
@@ -1520,8 +1565,8 @@ export function suspensionActive(u){
 // Snapshot 54 (888): In Warnungen/Strikes/Events stehen nur Kategorie
 // + Quelle als Enum, nie Such-/Chattext - auch wenn ein Aufrufer
 // versehentlich Freitext als source/category uebergibt.
-const MOD_SOURCES=new Set(['search','youtube-search','youtube-link','youtube-saved','chat','live-title','live-chat','live-gift','comment','profile','dating','bio','profile-link','profile-label','room','link','admin','youtube','quiz','onboarding','invite','story','caption','video-title','event','group','poll','hashtag','playlist','channel','sticker','song-title','gift','other']); // Snapshot 65 // Snapshot 64
-const modSource=src=>MOD_SOURCES.has(src)?src:({'rooms':'room','chatroom':'room','chat-room':'room','live':'live-title','url':'link','username':'profile','display-name':'profile','quiz-question':'quiz','quiz-frage':'quiz','invitation':'invite','einladung':'invite','welcome':'invite','willkommen':'invite'}[src]||'other'); // Snapshot 64 // Snapshot 60: Aliase als Enum, nicht 'other'
+const MOD_SOURCES=new Set(['search','youtube-search','youtube-link','youtube-saved','chat','live-title','live-chat','live-gift','comment','comment-voice','dating-voice','live-voice','voice-report','profile','dating','bio','profile-link','profile-label','room','link','admin','youtube','quiz','onboarding','invite','story','caption','video-title','event','group','poll','hashtag','playlist','channel','sticker','song-title','gift','other']); // Snapshot 65 // Snapshot 64
+const modSource=src=>MOD_SOURCES.has(src)?src:({'rooms':'room','chatroom':'room','chat-room':'room','live':'live-title','url':'link','username':'profile','display-name':'profile','quiz-question':'quiz','quiz-frage':'quiz','invitation':'invite','einladung':'invite','welcome':'invite','willkommen':'invite','voice':'voice-report','comment_voice':'comment-voice','dating_voice':'dating-voice','live_voice':'live-voice'}[src]||'other'); // Snapshot 64 // Snapshot 60: Aliase als Enum, nicht 'other'
 const modCategory=cat=>['extremismus','pornografie','csam'].includes(cat)?cat:'pornografie';
 async function logEvent(env,userId,category,action,source){
  try{await env.DB.prepare(`INSERT INTO moderation_events(user_id,category,action,source) VALUES(?,?,?,?)`).bind(userId||null,category?modCategory(category):null,action,modSource(source)).run()}catch(e){}

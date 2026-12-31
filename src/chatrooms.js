@@ -1,3 +1,10 @@
+// Snapshot 90 / KI8 (4471-4480): Voice-only ausser Live/Spiele
+// (dort Text ODER Voice, fremde Handler), alles ueber DB:
+// Dating-Gate jetzt Match+beide Profil+Stadt (users.city echt,
+// beide)+grober Standort (0,05-Raster, Bereich)+kein Block,
+// Text/Bild/Fake-Optionen ehrlich ablehnen, Block mit Raum-
+// Ersteller stoppt auch Raum-Voice-Senden, Alt-Text ohne
+// Koordinaten, Voice-Listen/Audio rate-limitiert.
 // Snapshot 89 / KI8 (4371-4380): Chatraum-Voice-Backend fertig
 // (fehlte in 88, Text war schon voice_only): POST/GET
 // chat-rooms/:id/voice, GET chat-rooms/voice/:id/audio nur
@@ -1781,6 +1788,7 @@ const VOICE_GATE_FROM = `
   FROM matches m
   JOIN users u ON u.id = CASE WHEN m.user_a_id=? THEN m.user_b_id ELSE m.user_a_id END
   JOIN profiles op ON op.user_id = u.id
+  JOIN users mu ON mu.id = ?
   JOIN profiles mp ON mp.user_id = ?
  WHERE m.id = ? AND m.unmatched_at IS NULL
    AND (m.user_a_id = ? OR m.user_b_id = ?)
@@ -1788,19 +1796,26 @@ const VOICE_GATE_FROM = `
    AND op.dating_profile_created_at IS NOT NULL
    AND mp.dating_profile_created_at IS NOT NULL
    AND COALESCE(op.show_city,0)=1 AND COALESCE(mp.show_city,0)=1
-   AND op.coarse_lat IS NOT NULL AND op.coarse_lon IS NOT NULL
-   AND mp.coarse_lat IS NOT NULL AND mp.coarse_lon IS NOT NULL
+   AND u.city IS NOT NULL AND trim(u.city)<>''
+   AND mu.city IS NOT NULL AND trim(mu.city)<>''
+   AND op.coarse_lat BETWEEN -90 AND 90 AND op.coarse_lon BETWEEN -180 AND 180
+   AND mp.coarse_lat BETWEEN -90 AND 90 AND mp.coarse_lon BETWEEN -180 AND 180
+   AND abs(op.coarse_lat*20-round(op.coarse_lat*20))<0.001
+   AND abs(op.coarse_lon*20-round(op.coarse_lon*20))<0.001
+   AND abs(mp.coarse_lat*20-round(mp.coarse_lat*20))<0.001
+   AND abs(mp.coarse_lon*20-round(mp.coarse_lon*20))<0.001
    AND COALESCE(op.dating_visible,0)=1 AND COALESCE(mp.dating_visible,0)=1
-   AND COALESCE(op.dating_suspended,0)=0 AND COALESCE(mp.dating_suspended,0)=0
-   AND COALESCE(op.account_visibility,'public')<>'private'
-   AND COALESCE(mp.account_visibility,'public')<>'private'
+   AND COALESCE(op.dating_suspended,0) IN (0,'0')
+   AND COALESCE(mp.dating_suspended,0) IN (0,'0')
+   AND COALESCE(op.account_visibility,'public') IN ('public','followers')
+   AND COALESCE(mp.account_visibility,'public') IN ('public','followers')
    AND NOT EXISTS (SELECT 1 FROM blocks bk
      WHERE (bk.blocker_id=? AND bk.blocked_id=u.id)
         OR (bk.blocker_id=u.id AND bk.blocked_id=?))`;
 const voiceGateSql = (select) =>
   `SELECT ${select}` + VOICE_GATE_FROM.replace('ELIGIBLE_U', eligibleSql('u'));
 const voiceGateBinds = (meId, matchId) =>
-  [meId, meId, matchId, meId, meId, meId, meId];
+  [meId, meId, meId, matchId, meId, meId, meId, meId];
 async function datingVoiceGate(env, me, matchId) {
   try {
     return await env.DB.prepare(voiceGateSql(
@@ -1830,6 +1845,29 @@ const voiceView = (r, meId) => ({
   created_at: r.created_at, read_at: r.read_at || null,
   audio_url: `/api/chat-rooms/match-voice/${r.id}/audio`,
 });
+
+// Snapshot 90 (4474/4479): Text/Bild/Begleitfelder und nicht
+// existierende Optionen (Ablauf, stumm, anonym ...) nie still
+// ignorieren und trotzdem Erfolg melden.
+function voiceOnlyViolation(body) {
+  const nested = body.audio && typeof body.audio === 'object' &&
+    !Array.isArray(body.audio) ? body.audio : {};
+  const has = (o, f) => o[f] !== undefined && o[f] !== null &&
+    String(o[f]).trim() !== '';
+  if (['body', 'text', 'message', 'caption', 'comment', 'content']
+        .some(f => has(body, f) || has(nested, f)) ||
+      (body.image !== undefined && body.image !== null) ||
+      (nested.image !== undefined && nested.image !== null))
+    return fail(400, 'voice_only',
+      'Hier geht nur Sprachnachricht. Text/Bild wurde nicht gesendet.');
+  if (['expires_at', 'expire_at', 'delete_after', 'delete_after_read',
+       'ttl_seconds', 'silent', 'anonymous', 'hide_sender',
+       'hide_read_receipt', 'mark_unread'].some(f =>
+         body[f] !== undefined && body[f] !== null && body[f] !== false))
+    return fail(400, 'voice_option_unsupported',
+      'Diese Option gibt es bei Sprachnachrichten nicht. Es wurde nichts gesendet.');
+  return null;
+}
 
 // ---------- Handler ----------
 export async function handleChatRooms(request, env, path) {
@@ -1870,6 +1908,8 @@ export async function handleChatRooms(request, env, path) {
       const gate = await datingVoiceGate(env, me, matchId);
       if (gate && gate.unavailable) return voiceUnavailable();
       if (!gate) return fail(404, 'match_not_found', 'Chat nicht gefunden');
+      const rlList = await rateLimit(env, me.id, 'dating_voice_list', 120, 60);
+      if (rlList) return rlList;
       const beforeRaw = url.searchParams.get('before_id');
       if (beforeRaw !== null && !/^[1-9]\d*$/.test(beforeRaw))
         return fail(400, 'invalid_before_id', 'Ungültiger Nachrichten-Cursor.');
@@ -1888,12 +1928,8 @@ export async function handleChatRooms(request, env, path) {
     if (method === 'POST' && seg.length === 1) {
       const { body, error } = await readBody(request, 1450000);
       if (error) return error;
-      // Text im Dating ehrlich ablehnen, nie still als Voice/Text senden.
-      if (['body', 'text', 'message'].some(f =>
-            body[f] !== undefined && body[f] !== null &&
-            String(body[f]).trim() !== ''))
-        return fail(400, 'dating_voice_only',
-          'Im Dating geht nur Sprachnachricht. Text wurde nicht gesendet.');
+      const violation = voiceOnlyViolation(body);
+      if (violation) return violation;
       const matchId = posInt(body.match_id);
       if (!matchId) return fail(400, 'invalid_match', 'Match fehlt. Chat ist nur nach einem Match möglich.');
       let clientMsgId = null;
@@ -1960,6 +1996,10 @@ export async function handleChatRooms(request, env, path) {
     if (method === 'POST' && seg.length === 2 && seg[1] === 'read') {
       const { body, error } = await readBody(request);
       if (error) return error;
+      if (['hide_read_receipt', 'delete_after_read', 'mark_unread', 'silent']
+            .some(f => body[f] === true))
+        return fail(400, 'voice_option_unsupported',
+          'Lesen wird offen als gelesen markiert. Es wurde nichts geändert.');
       const matchId = posInt(body.match_id);
       if (!matchId) return fail(400, 'invalid_match', 'Chat nicht gefunden');
       const gate = await datingVoiceGate(env, me, matchId);
@@ -1990,6 +2030,8 @@ export async function handleChatRooms(request, env, path) {
       if (!gate || gate.other_id !==
             (row.sender_id === me.id ? row.receiver_id : row.sender_id))
         return fail(404, 'voice_not_found', 'Sprachnachricht nicht gefunden');
+      const rlAudio = await rateLimit(env, me.id, 'dating_voice_audio', 180, 60);
+      if (rlAudio) return rlAudio;
       const recheck = validateVoiceAudio({ mime: row.mime,
         data_base64: row.data_base64, duration_ms: row.duration_ms });
       if (recheck.error || recheck.audio.byte_size !== row.byte_size)
@@ -2100,6 +2142,8 @@ export async function handleChatRooms(request, env, path) {
           !power.isGlobalMod &&
           await blockedEither(env, me.id, row.creator_id))
         return fail(404, 'voice_not_found', 'Sprachnachricht nicht gefunden');
+      const rlAudio = await rateLimit(env, me.id, 'chatroom_voice_audio', 180, 60);
+      if (rlAudio) return rlAudio;
       // Alt-Daten beim Ausliefern erneut pruefen (MIME/Magic/
       // Metadaten/Groesse wie beim Senden), sonst ehrlich 404.
       const recheck = validateVoiceAudio({ mime: row.mime,
@@ -2345,6 +2389,11 @@ export async function handleChatRooms(request, env, path) {
       if (rl) return rl;
       const { body, error } = await readBody(request);
       if (error) return error;
+      if (['duration', 'duration_days', 'duration_hours', 'expires_at',
+           'until', 'until_at', 'mute_only', 'mute', 'only_mute'].some(f =>
+             body[f] !== undefined && body[f] !== null && body[f] !== false))
+        return fail(400, 'block_option_unsupported',
+          'Blockieren gilt dauerhaft und komplett, bis du es aufhebst. Es wurde niemand blockiert.');
       const targetId = posInt(body.target_user_id);
       if (!targetId || targetId === me.id) return fail(400, 'invalid_user', 'Ungültiger Nutzer');
       // Snapshot 73 (2751): Wie POST /block jedes existierende Konto
@@ -2947,6 +2996,8 @@ export async function handleChatRooms(request, env, path) {
     if (method === 'GET') {
       if (!membership && !power.canModerate)
         return fail(403, 'not_member', 'Nur Teilnehmer sehen die Sprachnachrichten.');
+      const rlList = await rateLimit(env, me.id, 'chatroom_voice_list', 120, 60);
+      if (rlList) return rlList;
       const limit = clampLimit(url.searchParams.get('limit'), 50, 100);
       const afterRaw = url.searchParams.get('after_id');
       const beforeRaw = url.searchParams.get('before_id');
@@ -3011,13 +3062,13 @@ export async function handleChatRooms(request, env, path) {
         return fail(403, 'not_member', 'Nur Teilnehmer können Sprachnachrichten senden.');
       const { body, error } = await readBody(request, 1450000);
       if (error) return error;
-      // Text/Bild im Chatraum bleibt voice_only, nie still senden.
-      if (['body', 'text', 'message', 'caption'].some(f =>
-            body[f] !== undefined && body[f] !== null &&
-            String(body[f]).trim() !== '') ||
-          (body.image !== undefined && body.image !== null))
-        return fail(400, 'voice_only',
-          'Hier geht nur Sprachnachricht. Text wurde nicht gesendet.');
+      const violation = voiceOnlyViolation(body);
+      if (violation) return violation;
+      // Snapshot 90 (4476): Block mit dem Raum-Ersteller beendet
+      // auch das Senden (Alt-Mitgliedschaft oeffnet nichts mehr).
+      if (!power.isCreator && !power.isGlobalMod &&
+          await blockedEither(env, me.id, room.creator_id))
+        return fail(403, 'blocked', 'In diesem Raum kannst du keine Sprachnachricht senden.');
       const nested = body.audio && typeof body.audio === 'object' &&
         !Array.isArray(body.audio) ? body.audio : {};
       const v = validateVoiceAudio({
@@ -3077,15 +3128,21 @@ export async function handleChatRooms(request, env, path) {
           WHERE EXISTS (SELECT 1 FROM chat_room_members
                          WHERE room_id=? AND user_id=?)
             AND (? = 1 OR NOT EXISTS (SELECT 1 FROM chat_room_bans
-                                       WHERE room_id=? AND user_id=?))`)
+                                       WHERE room_id=? AND user_id=?))
+            AND (? = 1 OR NOT EXISTS (SELECT 1 FROM blocks bk
+                                       WHERE (bk.blocker_id=? AND bk.blocked_id=?)
+                                          OR (bk.blocker_id=? AND bk.blocked_id=?)))`)
         .bind(roomId, me.id, v.audio.mime, v.audio.data_base64,
               v.audio.byte_size, v.audio.duration_ms, clientMsgId,
-              audioHash, roomId, me.id, banExempt, roomId, me.id).run();
+              audioHash, roomId, me.id, banExempt, roomId, me.id,
+              banExempt, me.id, room.creator_id, room.creator_id, me.id).run();
       if (!(inserted.meta && inserted.meta.changes)) {
         const dup2 = await duplicateResponse();
         if (dup2) return dup2;
         if (!banExempt && await isRoomBanned(env, roomId, me.id))
           return fail(403, 'room_banned', 'Du bist in diesem Raum gesperrt.');
+        if (!banExempt && await blockedEither(env, me.id, room.creator_id))
+          return fail(403, 'blocked', 'In diesem Raum kannst du keine Sprachnachricht senden.');
         return fail(403, 'not_member', 'Nur Teilnehmer können Sprachnachrichten senden.');
       }
       await env.DB.prepare(
@@ -3206,7 +3263,7 @@ export async function handleChatRooms(request, env, path) {
         // Snapshot 50: Alt-Nachrichten mit verbotenem Text verstecken
         // (warn/permanent), ohne Verwarnung beim Lesen.
         body: (m.deleted_at || ['warn', 'permanent'].includes(classifyText(m.body || '', 'chat').action))
-          ? null : (String(m.body || '').trim() ? m.body : ''),
+          ? null : (String(m.body || '').trim() ? redactCoordinatesText(m.body) : ''), // 90: Koordinaten nie
         moderated: !m.deleted_at &&
           ['warn', 'permanent'].includes(classifyText(m.body || '', 'chat').action),
         image: (!m.deleted_at && m.image_mime &&

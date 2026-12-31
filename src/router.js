@@ -1,4 +1,9 @@
 // Router: neue Konto-API + übernommene Live/Freunde/Posteingang/Dating-Routen.
+// Snapshot 90 / KI8 (4471-4480): Voice-only ausser Live/Spiele
+// (Text ODER Voice dort), Standort nur Dating/Swipe (allgemeine
+// location/location-info zu), Koordinaten nie in JSON-Antworten
+// (Schluessel + Paare zentral entfernt), Dating-Spalten/Blocks
+// idempotent in der DB, kein Fake-Erfolg bei Standort-Routen.
 import { handleRequest as handleNew } from './app.js';
 import { onRequest as handleLegacy } from './legacy.js';
 import { handleChatRooms } from './chatrooms.js';
@@ -9,7 +14,7 @@ import { handleGameVoice } from './game-engine.js'; // Snapshot 89: Spiele-Chat 
 // Legacy-Whitelist - der Vertrag (data_url, eigene Body-Kappen,
 // CSRF-Header, Rate-Limits) lebt in app.js und faellt unten korrekt
 // an handleNew. Legacy wuerde ihn mit anderem Format ueberschreiben.
-const LEGACY_EXACT=new Set(['live','friends','inbox','messages','messages/read','follow','follow-requests','search','block','unmatch','report','nearby','profiles','location','location-info','me/profile','me/stats','me/activity','me/activity/read','me/blocks','me/blocks/unblock','me/visibility','me/bubble-design','me/message-bubble-design','me/subscriptions','me/subscriptions/cancel','gifts/received','dating/preferences','feed','feed/feedback','me/export','upload','videos','videos/config','me/profile-videos','me/videos/pin','comments','like']); // Snapshot 83 (KI8, 3774): comments/like fehlten - Legacy-Handler existierten, Router antwortete generisch 404 (wie feed/feedback Snapshot 69)
+const LEGACY_EXACT=new Set(['live','friends','inbox','messages','messages/read','follow','follow-requests','search','block','unmatch','report','nearby','profiles','me/profile','me/stats','me/activity','me/activity/read','me/blocks','me/blocks/unblock','me/visibility','me/bubble-design','me/message-bubble-design','me/subscriptions','me/subscriptions/cancel','gifts/received','dating/preferences','feed','feed/feedback','me/export','upload','videos','videos/config','me/profile-videos','me/videos/pin','comments','like']); // Snapshot 83 (KI8, 3774): comments/like fehlten - Legacy-Handler existierten, Router antwortete generisch 404 (wie feed/feedback Snapshot 69)
 // Snapshot 69 (KI8, 2377): feed/feedback fehlte in der Whitelist -
 // Legacy-Handler existierte, Router antwortete generisch 404.
 // youtube/* laeuft nur ueber moderation.js (Suche/Link/Merken mit
@@ -68,7 +73,10 @@ async function ensureCompatOnce(env){
    // Snapshot 89: Kommentar-Sprachnachrichten, idempotent.
    `CREATE TABLE IF NOT EXISTS comment_voice_messages(id INTEGER PRIMARY KEY AUTOINCREMENT,target_type TEXT NOT NULL CHECK(target_type IN ('video')),target_id INTEGER NOT NULL,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,mime TEXT NOT NULL CHECK(mime IN ('audio/webm','audio/ogg','audio/mp4')),data_base64 TEXT NOT NULL DEFAULT '',byte_size INTEGER NOT NULL DEFAULT 0,duration_ms INTEGER NOT NULL CHECK(duration_ms BETWEEN 500 AND 120000),client_msg_id TEXT CHECK(client_msg_id IS NULL OR length(client_msg_id) BETWEEN 1 AND 64),audio_hash TEXT,moderation_status TEXT NOT NULL DEFAULT 'visible' CHECK(moderation_status IN ('visible','hidden')),deleted_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
    `CREATE INDEX IF NOT EXISTS idx_comment_voice_target ON comment_voice_messages(target_type,target_id,id)`,
-   `CREATE UNIQUE INDEX IF NOT EXISTS idx_comment_voice_client ON comment_voice_messages(user_id,client_msg_id) WHERE client_msg_id IS NOT NULL`];
+   `CREATE UNIQUE INDEX IF NOT EXISTS idx_comment_voice_client ON comment_voice_messages(user_id,client_msg_id) WHERE client_msg_id IS NOT NULL`,
+   // Snapshot 90: Block-Tabelle fuer Dating-/Chat-Gates auch auf
+   // Alt-DBs (sonst 503 statt echtem Block).
+   `CREATE TABLE IF NOT EXISTS blocks(blocker_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,blocked_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(blocker_id,blocked_id),CHECK(blocker_id<>blocked_id))`];
   // Snapshot 86: Einzelnes DDL (z.B. Index bei Alt-Duplikaten oder
   // parallele Isolates) darf nicht die ganze App als 'Datenbank
   // nicht erreichbar' melden, wenn Health/DB ok ist (Hats-Screenshot).
@@ -87,11 +95,41 @@ async function ensureCompatOnce(env){
     // Snapshot 22: Nachrichtenblasen-Design (Einstellung+Gueltig-ab am
     // Nutzer, Snapshot an jeder danach gesendeten Nachricht).
     ['users','bubble_design','TEXT'],['users','bubble_design_valid_from','TEXT'],
-    ['messages','bubble_design','TEXT'],['live_messages','bubble_design','TEXT'],['live_messages','client_msg_id','TEXT']]) { try{await addColumn(env,t,n,d)}catch(e){} }
+    ['messages','bubble_design','TEXT'],['live_messages','bubble_design','TEXT'],['live_messages','client_msg_id','TEXT'],
+    // Snapshot 90: Dating-Gate-Spalten (Profil/Stadt/grob) auf Alt-DBs.
+    ['users','city','TEXT'],['profiles','dating_profile_created_at','TEXT'],
+    ['profiles','dating_visible','INTEGER NOT NULL DEFAULT 0'],
+    ['profiles','dating_suspended','INTEGER NOT NULL DEFAULT 0'],
+    ['profiles','coarse_lat','REAL'],['profiles','coarse_lon','REAL'],
+    ['profiles','location_updated_at','TEXT']]) { try{await addColumn(env,t,n,d)}catch(e){} }
   // Snapshot 86: Echte DB-Probe - nur wenn sie scheitert, ist die
   // Datenbank wirklich nicht erreichbar (ehrlich 503 oben).
   await env.DB.prepare('SELECT 1 AS ok').first();
 }
+// Snapshot 90 (4475): Koordinaten nie in Antworten - explizite
+// Schluessel rekursiv raus, Koordinatenpaare in Texten redigiert
+// (Stadt/grobe Entfernung bleiben). Exportiert fuer Mock-Tests.
+const COORD_KEYS=new Set(['latitude','longitude','lat','lon','lng','coarse_lat','coarse_lon','exact_lat','exact_lon','exact_latitude','exact_longitude','gps_lat','gps_lon','gps_latitude','gps_longitude','coords','coordinates']);
+const COORD_PAIR=/-?\d{1,3}[.,]\d{2,}\s*[,;/]\s*-?\d{1,3}[.,]\d{2,}/g;
+export function scrubCoordinates(value){
+ if(Array.isArray(value))return value.map(scrubCoordinates);
+ if(value&&typeof value==='object'){
+   const out={};
+   for(const [k,v] of Object.entries(value))
+     if(!COORD_KEYS.has(k.toLowerCase()))out[k]=scrubCoordinates(v);
+   return out;}
+ if(typeof value==='string')return value.replace(COORD_PAIR,'[Standort entfernt]');
+ return value;}
+async function scrubJsonResponse(response){
+ const type=(response.headers.get('content-type')||'').toLowerCase();
+ if(!type.includes('application/json')||!response.body)return response;
+ try{
+   const data=await response.clone().json();
+   const headers=new Headers(response.headers);
+   headers.delete('content-length');
+   return new Response(JSON.stringify(scrubCoordinates(data)),
+     {status:response.status,statusText:response.statusText,headers});
+ }catch(e){return response;}}
 export async function handleRequest(request,env){
  const errJson=(status,code,error)=>new Response(JSON.stringify({ok:false,code,error}),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer','x-frame-options':'DENY'}});
  // Snapshot 58 (KI8, 1278): fehlendes env ehrlich 503 statt 500
@@ -119,13 +157,18 @@ export async function handleRequest(request,env){
   // Unter-Handlern. Health antwortet selbst ehrlich (db:false, 503).
   // Snapshot 52 (KI7): Health + location-info brauchen keine DB
   // (Legacy: nur eigene Cloudflare-Stadt) - ehrlich antworten statt 503.
-  if(!env.DB&&path!=='health'&&!(path==='location-info'&&request.method.toUpperCase()==='GET')) return errJson(503,'temporarily_unavailable','Gerade nicht möglich. Bitte gleich noch einmal versuchen.'); // 88/4262: kein DB-Wortlaut an Nutzer, Health=Diagnose
+  if(!env.DB&&path!=='health'&&path!=='location'&&path!=='location-info') return errJson(503,'temporarily_unavailable','Gerade nicht möglich. Bitte gleich noch einmal versuchen.'); // 88/4262: kein DB-Wortlaut an Nutzer, Health=Diagnose
   // Snapshot 50: Upload ehrlich deaktiviert, direkt im Router -
   // vorher fiel GET /api/upload bzw. POST /api/media/* ins Legacy
   // und antwortete generisch 404 statt 503 upload_disabled.
   // (GET media/* bleibt Legacy-404, videos/*-Aktionen bleiben echt.)
   if(path==='upload'||(path.startsWith('media/')&&!['GET','HEAD'].includes(request.method.toUpperCase())))
     return errJson(503,'upload_disabled','Video-Upload wurde entfernt. Nutze den YouTube-Bereich (YT) zum Ansehen und Merken von YouTube-Videos.');
+  // Snapshot 90 (4473): Automatischer/allgemeiner Standort nur
+  // fuer Dating-Swipe (dating/location, dating/discover, nearby
+  // mit Dating-Gate im Legacy) - nicht fuer alle Nutzer/Konten.
+  if(path==='location'||path==='location-info')
+    return errJson(410,'dating_location_only','Standort gibt es nur grob im Dating (Swipe), nicht allgemein. Es wurde nichts gespeichert oder gezeigt.');
   // Health bleibt auch bei kaputtem DDL/DB ehrlich (db:false, 503),
   // statt vorher im Compat-Lauf mit 500 zu enden.
   if(path==='health'){const hr=await handleNew(request,env); // 88/4270 Header auch Health
@@ -187,7 +230,7 @@ export async function handleRequest(request,env){
   if(!headers.has('referrer-policy'))headers.set('referrer-policy','no-referrer');
   if(!headers.has('x-frame-options'))headers.set('x-frame-options','DENY');
   if(!headers.has('cache-control'))headers.set('cache-control','no-store');
-  return new Response(response.body,{status:response.status,statusText:response.statusText,headers});
+  return scrubJsonResponse(new Response(response.body,{status:response.status,statusText:response.statusText,headers}));
  }catch(e){
   // Snapshot 55 (KI8): Body-Fehler aus legacy.js ehrlich durchreichen.
   if(e&&e.code==='body_too_large') return errJson(413,'body_too_large','Anfrage zu groß.');
