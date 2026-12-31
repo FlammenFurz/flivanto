@@ -680,3 +680,47 @@ body.rear-camera .video-tile.local .tile-bg{transform:scale(1.18)}
 .lobby-face-filters .ff-btn{flex-basis:44px;width:44px;height:44px;justify-content:center}
 .gift-card:disabled{opacity:.45;cursor:not-allowed}
 .board button:disabled,.answer-grid button:disabled{opacity:.5;cursor:not-allowed}
+
+/* Snapshot 44 (KI1): Interaktive Live-Geschenke (Abstimmung, Frage,
+   Umfrage, Gluecksrad, Songs) loesen echte Aktionen aus. Kleines
+   Symbol oben im Live + ein ordentliches Aktions-Panel als Sheet. */
+.interactive-chip{max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border:1px solid rgba(255,46,136,.65);border-radius:999px;padding:6px 11px;background:rgba(255,46,136,.22);color:#fff;font-size:12px;font-weight:900;backdrop-filter:blur(10px)}
+.gift-card em{display:block;margin-top:5px;font-style:normal;font-size:11px;font-weight:900;color:var(--blue)}
+.gift-action h3{margin:4px 0 6px;font-size:19px}
+.gift-action form{display:grid;gap:9px}
+.gift-action textarea,.interactive-panel textarea{min-height:76px;border:1px solid var(--line);border-radius:14px;background:#0d0c22;color:#fff;padding:11px 14px;outline:none;font:inherit;resize:vertical}
+.gift-action textarea:focus,.interactive-panel textarea:focus{border-color:var(--blue);box-shadow:0 0 0 3px rgba(0,207,255,.18)}
+.gift-action .gift-action-buttons{display:flex;gap:9px;flex-wrap:wrap}
+.poll-block,.qa-block{margin-bottom:16px}
+.poll-block h3,.qa-block h3{margin:0 0 10px;font-size:17px}
+.poll-options{display:grid;gap:9px}
+.poll-option{position:relative;overflow:hidden;text-align:left;border:1px solid var(--line);border-radius:14px;background:rgba(255,255,255,.06);color:#fff;padding:12px 14px;font-weight:900}
+.poll-option .poll-bar{position:absolute;inset:0 auto 0 0;background:linear-gradient(90deg,rgba(255,46,136,.38),rgba(124,58,237,.38));pointer-events:none}
+.poll-option .poll-label{position:relative;display:flex;justify-content:space-between;gap:10px}
+.poll-option.is-mine{outline:2px solid var(--blue)}
+.qa-item{border:1px solid var(--line);border-radius:14px;background:rgba(255,255,255,.045);padding:11px 13px;margin-bottom:9px;overflow-wrap:anywhere}
+.qa-item small{display:block;color:var(--muted);margin-top:3px}
+.qa-item .qa-answer{margin-top:7px;color:#86efac;font-weight:800}
+.qa-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:9px}
+.qa-answer-row{display:grid;grid-template-columns:1fr auto;gap:8px;margin-top:9px}
+/* Snapshot 44 Integration: Gluecksrad zeigt das Server-Ergebnis
+   (einmalige Dreh-Animation pro Effekt, danach statisch) und die
+   Song-Warteschlange kommt aus room.song_queue. */
+.wheel-block{margin-bottom:16px}
+.wheel-block h3{margin:0 0 10px;font-size:17px}
+.wheel-row{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.wheel-wrap{position:relative;width:118px;height:118px;flex:0 0 auto}
+.wheel-pointer{position:absolute;top:-7px;left:50%;transform:translateX(-50%);z-index:1;color:#fff;font-size:15px;text-shadow:0 1px 4px rgba(0,0,0,.7)}
+.wheel-disc{width:118px;height:118px;border-radius:50%;border:3px solid rgba(255,255,255,.75);box-shadow:0 8px 24px rgba(0,0,0,.4),inset 0 0 0 14px rgba(13,12,34,.28)}
+.wheel-disc.wheel-spin-once{animation:wheel-spin-once 2.4s cubic-bezier(.12,.8,.16,1) both}
+@keyframes wheel-spin-once{from{transform:rotate(calc(var(--wheel-turn,0deg) - 1080deg))}to{transform:rotate(var(--wheel-turn,0deg))}}
+@media (prefers-reduced-motion:reduce){.wheel-disc.wheel-spin-once{animation:none}}
+.wheel-info{flex:1 1 180px;min-width:0}
+.wheel-result{margin:0 0 4px;font-size:20px;font-weight:900;overflow-wrap:anywhere}
+.wheel-info small{color:var(--muted)}
+.wheel-segments{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}
+.wheel-segments span{border:1px solid var(--line);border-radius:999px;padding:3px 9px;font-size:12px;color:var(--muted)}
+.wheel-segments span.is-result{border-color:var(--blue);color:#fff;font-weight:900;background:rgba(0,207,255,.16)}
+.interactive-host-form{margin-top:6px}
+.interactive-host-form summary{cursor:pointer;font-weight:900;color:var(--muted);padding:6px 0}
+.interactive-host-form form{display:grid;gap:9px;margin-top:8px}

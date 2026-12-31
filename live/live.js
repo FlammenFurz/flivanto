@@ -44,7 +44,14 @@
     playersSig:'', rankingSig:'', signalChain:Promise.resolve(), tapInFlight:0, mediaToggleAt:0,
     currentLive:null, startArmAt:0, guestRequestedAt:0, guestStatusSeen:'', guestWaitCancelledFor:null,
     removeArm:{id:0,at:0}, chatPending:null, likesShown:0, pollFails:0, hostHeartHint:false, reconnectBusy:false,
-    mediaAutoRetryAt:0, hintTimer:null, faceSendWarned:false, giftArm:{name:'',at:0}, giftArmTimer:null
+    mediaAutoRetryAt:0, hintTimer:null, faceSendWarned:false, giftArm:{name:'',at:0}, giftArmTimer:null,
+    // Interaktive Geschenke (Snapshot 44): Der Server erzeugt den
+    // Effekt atomar mit der Buchung (room.gift_effects/song_queue).
+    // ready=false bis der erste Raum-Poll durch ist, damit alte
+    // Effekte beim Beitreten/Rejoin keine Toasts/Animation ausloesen.
+    interactive:{ready:false,enterAt:0,seenPoll:0,seenQuestions:new Set(),answeredSeen:new Set(),
+      seenEffects:new Set(),wheelAnimated:new Set(),myVotes:{},
+      formGift:'',busy:'',sig:'',lastEffect:null,lastEffectAt:0}
   };
 
   const els = {
@@ -65,6 +72,12 @@
     followHostBtn: $('#followHostBtn'), viewerPill: $('#viewerPill'),
     rankChip: $('#rankChip'), guestReqChip: $('#guestReqChip'), guestReqBar: $('#guestReqBar'),
     viewerList: $('#viewerList'), viewerCount: $('#viewerCount'),
+    interactiveChip: $('#interactiveChip'), interactivePanel: $('#interactivePanel'),
+    interactiveBody: $('#interactiveBody'), interactiveStatus: $('#interactiveStatus'),
+    interactiveCount: $('#interactiveCount'),
+    giftAction: $('#giftAction'), giftActionTitle: $('#giftActionTitle'),
+    giftActionNote: $('#giftActionNote'), giftActionForm: $('#giftActionForm'),
+    giftActionError: $('#giftActionError'), giftDialogNote: $('#giftDialogNote'),
     reconnectBar: $('#reconnectBar'), reconnectText: $('#reconnectText'), rejoinBtn: $('#rejoinLiveBtn'),
     toolsBtn: $('#toolsBtn'), toolsMenu: $('#toolsMenu'),
     fullscreenBtn: $('#fullscreenBtn'), guestRequestBtn: $('#guestRequestBtn'), stageHint: $('#stageHint')
@@ -800,6 +813,10 @@
     state.likesShown = 0; state.pollFails = 0; state.hostHeartHint = false;
     state.guestRequestedAt = 0; state.guestStatusSeen = ''; state.guestWaitCancelledFor = null;
     state.removeArm = {id:0,at:0}; showReconnect(false);
+    state.interactive = {ready:false,enterAt:Date.now(),seenPoll:0,seenQuestions:new Set(),
+      answeredSeen:new Set(),seenEffects:new Set(),wheelAnimated:new Set(),myVotes:{},
+      formGift:'',busy:'',sig:'',lastEffect:null,lastEffectAt:0};
+    closeGiftActionForm();
     if(els.rejoinBtn) els.rejoinBtn.hidden = true;
     if(state.hostFollow && state.hostFollow.hostId !== room.host_id) state.hostFollow = null;
     els.chatInput.value = '';
@@ -833,6 +850,7 @@
     if(els.toolsMenu) els.toolsMenu.hidden = true;
     $$('.panel.sheet-open').forEach(el=>el.classList.remove('sheet-open'));
     state.room = null; state.me = null; state.guestRequested = false; state.leaveArmAt = 0;
+    state.interactive.ready = false; state.interactive.lastEffect = null; closeGiftActionForm();
     state.playersSig = ''; state.rankingSig = ''; // giftPending bleibt fuer sicheren Retry
     els.roomView.hidden = true; els.lobby.hidden = false;
     history.replaceState(null,'',location.pathname + location.search);
@@ -923,8 +941,13 @@
       for(const message of data.messages || []){
         state.afterMessage = Math.max(state.afterMessage,Number(message.id || 0));
         addChat(message);
+        // Kein Host-Auto-Start mehr: Interaktive Geschenk-Effekte
+        // erzeugt der Server atomar (room.gift_effects), siehe
+        // renderInteractive. Aus Chat-Nachrichten wird nichts mehr
+        // zusaetzlich erzeugt (keine Doppelung).
       }
       if(data.room) updateRoom(data.room);
+      state.interactive.ready = true;
       // Signale der Reihe nach, aber nicht im Poll-Weg: ein langsames
       // Offer/Answer darf Chat und Raum-Updates nicht blockieren.
       for(const signal of data.signals || []){
@@ -994,7 +1017,7 @@
         ? '⏳ Anfrage läuft · Warten abbrechen'
         : (guestsFull ? '🙋 Alle 19 Gästeplätze belegt' : '🙋 Gast werden');
     }
-    els.guestCount.textContent = players(room).length + '/20'; renderTiles(); renderPlayers(); renderRanking(); renderBattle(); renderGame(); syncPeers();
+    els.guestCount.textContent = players(room).length + '/20'; renderTiles(); renderPlayers(); renderRanking(); renderBattle(); renderGame(); renderInteractive(); syncPeers();
     if(beforePublishing && state.me && !isPublisher()){
       // Gast-Freigabe entzogen/entfernt: sofort nicht mehr senden.
       state.guestRequested = false; closeAllPeers(); stopMedia(); renderTiles();
@@ -1500,14 +1523,15 @@
     // Host kann sich selbst nichts senden: Karten ehrlich deaktiviert
     // statt erst nach dem Tippen mit Fehler zu antworten.
     const off = isHost() ? ' disabled aria-disabled="true" title="Im eigenen Live kannst du dir kein Geschenk senden"' : '';
+    const hint = INTERACTIVE_GIFT_HINTS[giftActionKind(name)] || '';
     return `<button class="gift-card" type="button" data-${attr}="${esc(name)}"${off}>
-        <span class="gift-icon">${icon}</span><strong>${esc(name)}</strong><small>${coins.toLocaleString('de-DE')} Coins</small>
+        <span class="gift-icon">${icon}</span><strong>${esc(name)}</strong><small>${coins.toLocaleString('de-DE')} Coins</small>${hint ? `<em>${hint}</em>` : ''}
       </button>`;
   }
   function renderGiftStrip(){
     if(!els.giftStrip) return;
     els.giftStrip.innerHTML = gifts.slice(0,12).map(([name,icon,coins])=>giftCardHtml(name,icon,coins,'strip-gift')).join('');
-    $$('[data-strip-gift]',els.giftStrip).forEach(b=>b.onclick=()=>sendGift(b.dataset.stripGift));
+    $$('[data-strip-gift]',els.giftStrip).forEach(b=>b.onclick=()=>onGiftTap(b.dataset.stripGift));
     const note = $('#giftPanelNote');
     if(note) note.textContent = isHost()
       ? 'Du bist Host: Zuschauer senden dir Geschenke, du kannst dir selbst keins senden.'
@@ -1516,10 +1540,11 @@
   function renderGifts(){
     renderGiftStrip();
     els.giftGrid.innerHTML = gifts.map(([name,icon,coins])=>giftCardHtml(name,icon,coins,'gift')).join('');
-    $$('[data-gift]',els.giftGrid).forEach(b=>b.onclick=()=>sendGift(b.dataset.gift));
+    $$('[data-gift]',els.giftGrid).forEach(b=>b.onclick=()=>onGiftTap(b.dataset.gift));
   }
   function openGiftDialog(){
     if(!state.room){ toast('Geschenke gibt es nur im Live.'); return; }
+    closeGiftActionForm();
     renderGifts();
     els.giftMessage.textContent = isHost() ? 'Im eigenen Live kannst du dir kein Geschenk senden. Zuschauer senden dir Geschenke.' : '';
     if(!els.giftDialog.open) els.giftDialog.showModal();
@@ -1539,41 +1564,621 @@
       b.classList.toggle('is-armed',armed);
     });
   }
-  async function sendGift(name){
-    if(!state.room){ toast('Geschenke gibt es nur im Live.'); return; }
-    if(state.giftSending){ toast('Geschenk wird schon gesendet …'); return; }
-    if(isHost()){ els.giftMessage.textContent = 'Du kannst dir im eigenen Live kein Geschenk senden.'; toast('Im eigenen Live kannst du dir kein Geschenk senden.'); return; }
+  async function sendGift(name,opts = {}){
+    if(!state.room){ toast('Geschenke gibt es nur im Live.'); return false; }
+    if(state.giftSending){ toast('Geschenk wird schon gesendet …'); return false; }
+    if(isHost()){ els.giftMessage.textContent = 'Du kannst dir im eigenen Live kein Geschenk senden.'; toast('Im eigenen Live kannst du dir kein Geschenk senden.'); return false; }
     const coins = giftCoins(name);
-    if(coins >= 100 && !(state.giftArm.name === name && Date.now() - state.giftArm.at < 4000)){
+    // opts.confirmed: Das Aktions-Formular zeigt Preis + Sende-Knopf,
+    // das ist die ausdrueckliche Bestaetigung statt Doppel-Tippen.
+    if(!opts.confirmed && coins >= 100 && !(state.giftArm.name === name && Date.now() - state.giftArm.at < 4000)){
       state.giftArm = {name,at:Date.now()}; renderGiftLabels();
       clearTimeout(state.giftArmTimer); state.giftArmTimer = setTimeout(disarmGift,4000);
       const msg = name + ' kostet ' + coins.toLocaleString('de-DE') + ' Coins. Nochmal tippen zum Senden.';
-      els.giftMessage.textContent = msg; toast(msg); return;
+      els.giftMessage.textContent = msg; toast(msg); return false;
     }
     disarmGift();
+    // Optionale Effekt-Eingaben (poll_question/poll_options/question/
+    // song) gehen direkt mit dem Geschenk an den Server, der den
+    // Effekt atomar mit der Buchung erzeugt. Kein zweiter Aufruf.
+    const effectFields = (opts.effectFields && typeof opts.effectFields === 'object')
+      ? opts.effectFields : {};
+    const fieldsSig = JSON.stringify(effectFields);
     const pendingKey = state.room.id + '|' + name;
-    const key = state.giftPending[pendingKey]
+    const pending = state.giftPending[pendingKey];
+    if(pending && pending.sig !== fieldsSig){
+      // Ausgang des ersten Versuchs ist unsicher (Netzfehler /
+      // gift_in_progress). Mit geaenderten Angaben wuerde der Server
+      // entweder 409 melden (gleicher Key) oder doppelt abbuchen
+      // (neuer Key). Ehrlich blockieren statt raten: erst denselben
+      // Vorgang mit den urspruenglichen Angaben klaeren.
+      const msg = 'Der erste Sende-Versuch ist noch nicht sicher geklärt. '
+        + 'Sende bitte zuerst mit denselben Angaben erneut – so wird nichts doppelt abgebucht.';
+      els.giftMessage.textContent = msg; toast(msg); return false;
+    }
+    const key = pending?.key
       || 'live-' + Date.now() + '-' + Math.random().toString(36).slice(2,10);
-    state.giftPending[pendingKey] = key;
+    state.giftPending[pendingKey] = {key,sig:fieldsSig};
     state.giftSending = true;
     $$('[data-gift],[data-strip-gift]').forEach(b=>b.disabled = true);
+    let sent = false;
     try{
-      const data = await api('/live/gifts/send',{method:'POST',body:{room_id:state.room.id,gift_name:name,idempotency_key:key}});
+      const data = await api('/live/gifts/send',{method:'POST',
+        body:{room_id:state.room.id,gift_name:name,idempotency_key:key,...effectFields}});
       delete state.giftPending[pendingKey];
+      sent = data;
       els.giftMessage.textContent = data.duplicate
         ? `${name} war schon gesendet · ${data.coins} Coins, nicht doppelt abgebucht`
         : `${name} gesendet · ${data.coins} Coins`;
       toast('🎁 ' + name + ' gesendet'); pollRoom();
+      // Interaktives Geschenk: Server-Effekt aus der Antwort anzeigen
+      // (data.effect). Niemals zusaetzlich per /live/poll/create oder
+      // /live/question erzeugen – das waere eine Doppelung.
+      afterInteractiveGiftSent(name,data);
     }catch(e){
-      if(e.code !== 'network') delete state.giftPending[pendingKey];
+      // Key nur loeschen, wenn der Server sicher nichts gebucht hat
+      // (400/402/403). Bei Netzfehler und gift_in_progress bleibt er:
+      // Retry mit demselben Key + denselben Angaben, keine Doppel-
+      // abbuchung und kein zweiter Effekt (Gluecksrad dreht nicht neu).
+      const unsure = e.code === 'network' || e.code === 'gift_in_progress'
+        || e.code === 'idempotency_conflict';
+      if(!unsure) delete state.giftPending[pendingKey];
       const msg = e.code === 'network'
-        ? 'Nicht sicher, ob das Geschenk angekommen ist. Tippe dasselbe Geschenk erneut – es wird nicht doppelt abgebucht.'
-        : e.message;
+        ? 'Nicht sicher, ob das Geschenk angekommen ist. Tippe dasselbe Geschenk mit denselben Angaben erneut – es wird nicht doppelt abgebucht.'
+        : e.code === 'gift_in_progress'
+          ? 'Dieses Geschenk wird gerade gebucht. Tippe gleich mit denselben Angaben erneut – es wird nicht doppelt abgebucht.'
+          : e.message;
       els.giftMessage.textContent = msg; toast(msg);
     }
     finally{
       state.giftSending = false;
       $$('[data-gift],[data-strip-gift]').forEach(b=>b.disabled = isHost());
+    }
+    return sent;
+  }
+
+  /* ===== Interaktive Live-Geschenke (Snapshot 44, Integration) =====
+     Der Server erzeugt den Effekt atomar mit der Buchung
+     (live_gift_effects): Eingaben gehen als optionale Felder
+     poll_question/poll_options/question/song direkt mit
+     POST /live/gifts/send raus, Antwort + Raum-Poll liefern
+     effect bzw. room.gift_effects / room.song_queue / room.poll /
+     room.questions. Das Frontend erzeugt NIE zusaetzlich eine
+     Abstimmung/Frage per /live/poll/create oder /live/question,
+     wenn ein Backend-Effekt da ist (keine Doppelung, kein Host-
+     Auto-Start aus Chat-Nachrichten, kein zweites Gluecksrad-
+     Drehen: das Server-Ergebnis wird nur angezeigt).
+     /live/poll/create bleibt nur fuer die eigene Umfrage des Hosts,
+     /live/question/answer nur zum Beantworten. Host/Mod erledigt
+     Song/Musikwunsch/Gluecksrad/Umfrage per
+     POST /live/gifts/effects/complete. Keine Fake-Daten: Zaehler,
+     Queue und Ergebnis kommen immer vom Server. */
+  const INTERACTIVE_GIFT_HINTS = {
+    vote:'🗳️ startet Abstimmung', question:'❓ Frage stellen',
+    poll:'📊 eigene Umfrage', wheel:'🎡 Glücksrad-Ergebnis', song:'🎵 Song-Wunsch'
+  };
+  function giftActionKind(name){
+    if(name === 'Abstimmung Herz oder Feuer') return 'vote';
+    if(name === 'Frage an den Host') return 'question';
+    if(name === 'Umfrage starten') return 'poll';
+    if(name === 'Glücksrad') return 'wheel';
+    if(name === 'Musikwunsch' || String(name || '').startsWith('Song: ')) return 'song';
+    return null;
+  }
+  function canModerate(){ return isHost() || !!state.room?.is_moderator; }
+  function forceOpenSheet(sel){
+    const el = $(sel); if(!el) return;
+    $$('.panel.sheet-open').forEach(x=>{ if(x !== el) x.classList.remove('sheet-open'); });
+    el.classList.add('sheet-open');
+  }
+  function effectType(e){ return e?.effect_type || e?.type || ''; }
+  function effectSenderName(e){
+    return e?.sender?.display_name || e?.sender?.username || 'Jemand';
+  }
+  function songQueueTitle(e){
+    const p = e?.payload || {};
+    return p.title || p.wish || p.song || e?.gift_name || 'Song-Wunsch';
+  }
+  // Server-Effekte aus dem Raum-Poll; der gerade gesendete Effekt
+  // (Antwort von gifts/send) wird bis zum naechsten Poll mitgefuehrt,
+  // damit Sender Ergebnis/Queue sofort sieht. Raum-Version gewinnt,
+  // danach wird lastEffect verworfen (kein Wiederauferstehen alter
+  // Effekte, wenn sie aus den letzten 20 fallen).
+  function roomGiftEffects(){
+    const list = Array.isArray(state.room?.gift_effects) ? state.room.gift_effects : [];
+    const ia = state.interactive, last = ia.lastEffect;
+    if(!last) return list;
+    if(list.some(e=>String(e.id) === String(last.id))){
+      ia.lastEffect = null; return list;
+    }
+    if(Date.now() - ia.lastEffectAt > 60000){ ia.lastEffect = null; return list; }
+    return [last,...list];
+  }
+  function roomSongQueue(effects){
+    // Massgeblich ist room.song_queue (aelteste zuerst). Nur falls
+    // das Feld fehlt (alter Server), aus den Server-Effekten ableiten.
+    let queue = Array.isArray(state.room?.song_queue)
+      ? state.room.song_queue.slice()
+      : effects.filter(e=>['song','music_request'].includes(effectType(e))
+          && e.status === 'queued').slice().reverse();
+    const last = state.interactive.lastEffect;
+    if(last && ['song','music_request'].includes(effectType(last))
+       && last.status === 'queued'
+       && !queue.some(e=>String(e.id) === String(last.id)))
+      queue.push(last); // frisch gesendet = hinten in der Warteschlange
+    return queue;
+  }
+  function onGiftTap(name){
+    const kind = giftActionKind(name);
+    if(kind === 'question' || kind === 'poll' || kind === 'song'){
+      if(isHost()){ toast('Im eigenen Live kannst du dir kein Geschenk senden.'); return; }
+      openGiftActionForm(name);
+      return;
+    }
+    sendGift(name);
+  }
+  function afterInteractiveGiftSent(name,data){
+    const kind = giftActionKind(name);
+    if(!kind) return;
+    const effect = data?.effect || null;
+    const ia = state.interactive;
+    if(effect){
+      ia.lastEffect = effect; ia.lastEffectAt = Date.now();
+      if(effect.id !== undefined) ia.seenEffects.add(String(effect.id));
+      if(effect.poll_id) ia.seenPoll = effect.poll_id;
+      if(effect.question_id) ia.seenQuestions.add(effect.question_id);
+    }
+    if(els.giftDialog.open) els.giftDialog.close();
+    closeGiftActionForm();
+    ia.sig = '';
+    forceOpenSheet('#interactivePanel');
+    if(!effect){
+      // Ehrlich: Geschenk ist gebucht, aber der Server hat keine
+      // Aktion zurueckgemeldet. Nichts selbst nachtraeglich erzeugen
+      // (koennte doppeln), nur anzeigen, wo man nachschauen kann.
+      toast('🎁 ' + name + ' gesendet, aber der Server hat keine Aktion '
+        + 'zurückgemeldet. Schau ins Aktions-Panel und in den Chat.');
+    }else if(kind === 'vote' || kind === 'poll'){
+      toast(kind === 'vote' ? '🗳️ Abstimmung läuft – gleich hier abstimmen!'
+        : '📊 Deine Umfrage läuft – alle stimmen hier ab!');
+    }else if(kind === 'wheel'){
+      const result = effect.payload?.result;
+      toast(result ? '🎡 Glücksrad-Ergebnis: ' + result + '!'
+        : '🎡 Glücksrad gesendet – Ergebnis steht im Aktions-Panel.');
+    }else if(kind === 'song'){
+      toast('🎵 In der Song-Warteschlange: ' + songQueueTitle(effect));
+    }else if(kind === 'question'){
+      toast('❓ Frage gesendet – der Host antwortet im Aktions-Panel.');
+    }
+    renderInteractive();
+  }
+  function closeGiftActionForm(){
+    state.interactive.formGift = '';
+    if(els.giftAction) els.giftAction.hidden = true;
+    if(els.giftGrid) els.giftGrid.hidden = false;
+    if(els.giftDialogNote) els.giftDialogNote.hidden = false;
+  }
+  function openGiftActionForm(name){
+    if(!state.room){ toast('Geschenke gibt es nur im Live.'); return; }
+    const kind = giftActionKind(name), coins = giftCoins(name).toLocaleString('de-DE');
+    state.interactive.formGift = name;
+    if(!els.giftDialog.open){ renderGifts(); els.giftDialog.showModal(); }
+    els.giftGrid.hidden = true;
+    if(els.giftDialogNote) els.giftDialogNote.hidden = true;
+    els.giftAction.hidden = false;
+    els.giftActionError.textContent = '';
+    els.giftMessage.textContent = '';
+    let fields = '';
+    if(kind === 'question'){
+      els.giftActionTitle.textContent = '❓ Frage an den Host';
+      els.giftActionNote.textContent = 'Deine Frage erscheint sofort im Aktions-Panel, der Host antwortet dort. Erst wenn du sendest, werden ' + coins + ' Coins abgebucht.';
+      fields = '<textarea name="text" maxlength="300" required placeholder="Deine Frage an den Host …" aria-label="Deine Frage an den Host"></textarea>';
+    }else if(kind === 'poll'){
+      els.giftActionTitle.textContent = '📊 Deine Umfrage';
+      els.giftActionNote.textContent = 'Deine Umfrage startet sofort im Live, alle stimmen im Aktions-Panel ab. Erst wenn du sendest, werden ' + coins + ' Coins abgebucht.';
+      fields = '<input name="question" maxlength="120" required placeholder="Umfrage-Frage" aria-label="Umfrage-Frage">'
+        + '<input name="opt1" maxlength="40" required placeholder="Antwort 1" aria-label="Antwort 1">'
+        + '<input name="opt2" maxlength="40" required placeholder="Antwort 2" aria-label="Antwort 2">'
+        + '<input name="opt3" maxlength="40" placeholder="Antwort 3 (optional)" aria-label="Antwort 3 optional">'
+        + '<input name="opt4" maxlength="40" placeholder="Antwort 4 (optional)" aria-label="Antwort 4 optional">';
+    }else{
+      const isWish = name === 'Musikwunsch';
+      els.giftActionTitle.textContent = isWish ? '🎶 Musikwunsch' : '🎵 ' + name.slice('Song: '.length);
+      els.giftActionNote.textContent = (isWish
+        ? 'Dein Musikwunsch landet in der Song-Warteschlange des Hosts, er markiert ihn als erledigt.'
+        : 'Dieser Song landet in der Song-Warteschlange des Hosts, er markiert ihn als erledigt.')
+        + ' Erst wenn du sendest, werden ' + coins + ' Coins abgebucht.';
+      // Kein Gruss-Feld beim Song: Der Server speichert nur den
+      // Songtitel aus dem Geschenknamen, ein Gruss kaeme nie an.
+      fields = isWish
+        ? '<input name="wish" maxlength="120" required placeholder="Songtitel oder Künstler" aria-label="Songtitel oder Künstler">'
+        : '';
+    }
+    els.giftActionForm.innerHTML = fields
+      + '<div class="gift-action-buttons">'
+      + '<button class="primary compact" type="submit">Senden · ' + coins + ' Coins</button>'
+      + '<button class="secondary compact" type="button" data-gift-action-cancel>Abbrechen</button></div>';
+    (els.giftActionForm.querySelector('textarea,input')
+      || els.giftActionForm.querySelector('[type="submit"]'))?.focus({preventScroll:true});
+  }
+  async function submitGiftAction(){
+    const name = state.interactive.formGift;
+    if(!name || !state.room || state.interactive.busy) return;
+    const kind = giftActionKind(name);
+    const val = n => (els.giftActionForm.querySelector('[name="' + n + '"]')?.value || '').trim();
+    // Eingaben als optionale Felder direkt beim Geschenk-Senden
+    // mitgeben; der Server erzeugt daraus atomar den Effekt.
+    // Validierung hier nur als ehrliche Vorab-Meldung (nichts
+    // abgebucht), der Server prueft verbindlich (400 = nichts gebucht).
+    let effectFields = {};
+    if(kind === 'question'){
+      if(!val('text')){ els.giftActionError.textContent = 'Bitte erst deine Frage eintragen.'; return; }
+      effectFields = {question:val('text')};
+    }else if(kind === 'poll'){
+      const q = val('question'), opts = [val('opt1'),val('opt2'),val('opt3'),val('opt4')].filter(Boolean);
+      if(q.length < 3 || opts.length < 2){
+        els.giftActionError.textContent = 'Frage (mindestens 3 Zeichen) und mindestens 2 Antworten nötig.'; return;
+      }
+      if(new Set(opts).size !== opts.length){
+        els.giftActionError.textContent = 'Die Antworten müssen verschieden sein.'; return;
+      }
+      effectFields = {poll_question:q,poll_options:opts};
+    }else if(name === 'Musikwunsch'){
+      if(!val('wish')){ els.giftActionError.textContent = 'Bitte Songtitel oder Künstler eintragen.'; return; }
+      effectFields = {song:val('wish')};
+    }else{
+      effectFields = {song:name.slice('Song: '.length)};
+    }
+    state.interactive.busy = 'gift-action';
+    const submitBtn = els.giftActionForm.querySelector('[type="submit"]');
+    setBusy(submitBtn,true);
+    els.giftActionError.textContent = '';
+    try{
+      const sent = await sendGift(name,{confirmed:true,effectFields});
+      if(!sent){
+        // Formular + Eingaben bleiben stehen; Fehlertext kommt vom
+        // Server (z. B. 400/402/403 = nichts abgebucht, nichts
+        // gestartet; Netzfehler = mit denselben Angaben erneut).
+        els.giftActionError.textContent = els.giftMessage.textContent
+          || 'Geschenk konnte nicht gesendet werden.';
+        return;
+      }
+      // Erfolg: afterInteractiveGiftSent hat Dialog/Formular schon
+      // geschlossen und das Aktions-Panel mit dem Server-Effekt
+      // geoeffnet. Kein zweiter Aufruf fuer den Inhalt.
+    }finally{
+      state.interactive.busy = '';
+      setBusy(submitBtn,false);
+      state.interactive.sig = ''; renderInteractive();
+    }
+  }
+  // Nur fuer die eigene Umfrage des Hosts (kein Geschenk): Geschenk-
+  // Umfragen/Abstimmungen erzeugt ausschliesslich der Server.
+  async function createPoll(question,options){
+    if(!state.room) return false;
+    try{
+      await api('/live/poll/create',{method:'POST',body:{room_id:state.room.id,question,options}});
+      toast('📊 Umfrage läuft: ' + question);
+      pollRoom();
+      return true;
+    }catch(e){
+      toast('Umfrage konnte nicht starten: ' + e.message);
+      return false;
+    }
+  }
+  // Host/Mod erledigt einen Server-Effekt (Song/Musikwunsch aus der
+  // Queue, Gluecksrad-Ergebnis, Umfrage/Abstimmung schliessen).
+  async function completeGiftEffect(effectId){
+    if(!state.room || state.interactive.busy) return;
+    state.interactive.busy = 'complete-' + effectId;
+    state.interactive.sig = ''; renderInteractive();
+    try{
+      const data = await api('/live/gifts/effects/complete',{method:'POST',
+        body:{room_id:state.room.id,effect_id:Number(effectId)}});
+      toast(data.already_done ? '✅ War schon erledigt.' : '✅ Erledigt.');
+      state.interactive.sig = '';
+      pollRoom();
+    }catch(e){
+      toast('Konnte nicht erledigt werden: ' + e.message);
+    }finally{
+      state.interactive.busy = ''; renderInteractive();
+    }
+  }
+  function questionKind(q){
+    // Nur noch Anzeige alter Fragen mit Praefix (vor der Server-
+    // Integration); neue Geschenk-Fragen stehen ohne Praefix in
+    // room.questions. Erzeugt wird hier nichts mehr daraus.
+    const body = String(q?.body || '');
+    if(body.startsWith('📊 Umfrage:')) return 'poll';
+    if(body.startsWith('🎵 Song-Wunsch:') || body.startsWith('🎶 Musikwunsch:')) return 'song';
+    return 'question';
+  }
+  function questionText(q){
+    return String(q?.body || '')
+      .replace(/^📊 Umfrage:\s*/,'').replace(/^🎵 Song-Wunsch:\s*/,'').replace(/^🎶 Musikwunsch:\s*/,'');
+  }
+  async function votePoll(choice){
+    const poll = state.room?.poll;
+    if(!poll || !state.room || state.interactive.busy) return;
+    state.interactive.busy = 'vote';
+    try{
+      await api('/live/poll/vote',{method:'POST',body:{room_id:state.room.id,poll_id:poll.id,choice}});
+      state.interactive.myVotes[poll.id] = choice;
+      state.interactive.sig = '';
+      toast('✅ Stimme gezählt: ' + (poll.options?.[choice] || ''));
+      pollRoom();
+    }catch(e){ toast('Stimme konnte nicht gezählt werden: ' + e.message); }
+    finally{ state.interactive.busy = ''; renderInteractive(); }
+  }
+  async function answerQuestion(id,text){
+    if(!state.room || !text) return false;
+    try{
+      await api('/live/question/answer',{method:'POST',
+        body:{room_id:state.room.id,question_id:Number(id),answer:String(text).slice(0,300)}});
+      state.interactive.sig = '';
+      pollRoom();
+      return true;
+    }catch(e){
+      toast('Antwort konnte nicht gesendet werden: ' + e.message);
+      return false;
+    }
+  }
+  function wheelEffectHtml(e,animate){
+    const p = e.payload || {};
+    const segments = Array.isArray(p.segments) && p.segments.length ? p.segments : [];
+    const idx = Number.isInteger(p.segment_index) ? p.segment_index : -1;
+    const result = p.result || (idx >= 0 ? segments[idx] : '') || '';
+    // Rad nur zur Anzeige des Server-Ergebnisses: Zielsegment steht
+    // am Zeiger oben. Einmalige Dreh-Animation pro Effekt, danach
+    // statisch – Ergebnis wird nie neu gezogen.
+    let disc = '';
+    if(segments.length && idx >= 0 && idx < segments.length){
+      const step = 360 / segments.length;
+      const colors = ['#ff2e88','#7c3aed','#00cfff','#ffb020','#22c55e','#f43f5e','#38bdf8','#a3e635'];
+      const stops = segments.map((s,i)=>
+        colors[i % colors.length] + ' ' + (i * step) + 'deg ' + ((i + 1) * step) + 'deg').join(',');
+      const turn = -(idx * step + step / 2);
+      disc = '<div class="wheel-wrap" aria-hidden="true"><div class="wheel-pointer">▼</div>'
+        + '<div class="wheel-disc' + (animate ? ' wheel-spin-once' : '') + '"'
+        + ' style="background:conic-gradient(' + stops + ');--wheel-turn:' + turn + 'deg;transform:rotate(' + turn + 'deg)"></div></div>';
+    }
+    return '<div class="wheel-block"><h3>🎡 Glücksrad</h3>'
+      + '<div class="wheel-row">' + disc + '<div class="wheel-info">'
+      + (result
+          ? '<p class="wheel-result">🎉 ' + esc(result) + '</p>'
+          : '<p class="panel-note">Ergebnis steht noch nicht im Raum-Stand – gleich erneut schauen.</p>')
+      + '<small>von ' + esc(effectSenderName(e)) + ' · Ergebnis vom Server</small>'
+      + (segments.length
+          ? '<div class="wheel-segments">' + segments.map((s,i)=>
+              '<span' + (i === idx ? ' class="is-result"' : '') + '>' + esc(s) + '</span>').join('') + '</div>'
+          : '')
+      + (canModerate()
+          ? '<div class="qa-actions"><button class="mini" type="button" data-effect-complete="' + esc(e.id) + '"'
+            + (state.interactive.busy ? ' disabled' : '') + '>✅ Erledigt</button></div>'
+          : '')
+      + '</div></div></div>';
+  }
+  function renderInteractive(){
+    if(!els.interactiveBody || !state.room) return;
+    const ia = state.interactive;
+    const poll = state.room.poll || null;
+    const questions = Array.isArray(state.room.questions) ? state.room.questions : [];
+    const openQs = questions.filter(q=>q.status !== 'answered');
+    const effects = roomGiftEffects();
+    const songQueue = roomSongQueue(effects);
+    const activeWheels = effects.filter(e=>effectType(e) === 'wheel' && e.status === 'active');
+    // Neue Ereignisse sichtbar machen (nicht beim ersten Raum-Stand).
+    if(!ia.ready){
+      ia.seenPoll = poll?.id || 0;
+      questions.forEach(q=>{ ia.seenQuestions.add(q.id); if(q.status === 'answered') ia.answeredSeen.add(q.id); });
+      effects.forEach(e=>{
+        ia.seenEffects.add(String(e.id));
+        if(effectType(e) === 'wheel') ia.wheelAnimated.add(String(e.id));
+      });
+    }else{
+      if(poll && poll.id !== ia.seenPoll){
+        ia.seenPoll = poll.id;
+        toast((poll.kind === 'vote' ? '🗳️ Abstimmung läuft: '
+          : poll.kind === 'gift' ? '🎁 Geschenk-Abstimmung läuft: '
+          : '📊 Umfrage läuft: ') + (poll.question || ''));
+        if(!els.giftDialog.open) forceOpenSheet('#interactivePanel');
+      }
+      // Frische Server-Effekte (aelteste zuerst): Gluecksrad-Ergebnis
+      // allen zeigen, Song-Queue dem Host/Mod zeigen. Umfrage/Frage
+      // melden sich ueber room.poll/room.questions (kein Doppel-Toast).
+      const freshEffects = effects.filter(e=>!ia.seenEffects.has(String(e.id))).slice().reverse();
+      freshEffects.forEach(e=>{
+        ia.seenEffects.add(String(e.id));
+        const type = effectType(e);
+        if(type === 'wheel' && e.status === 'active'){
+          toast('🎡 Glücksrad von ' + effectSenderName(e) + ': '
+            + (e.payload?.result || 'Ergebnis im Aktions-Panel') + '!');
+          if(!els.giftDialog.open) forceOpenSheet('#interactivePanel');
+        }else if((type === 'song' || type === 'music_request') && e.status === 'queued'){
+          toast('🎵 Song-Warteschlange: ' + songQueueTitle(e)
+            + ' (von ' + effectSenderName(e) + ')');
+          if(canModerate() && !els.giftDialog.open) forceOpenSheet('#interactivePanel');
+        }
+      });
+      const newQs = openQs.filter(q=>!ia.seenQuestions.has(q.id));
+      newQs.forEach(q=>ia.seenQuestions.add(q.id));
+      if(newQs.length){
+        const q = newQs[0], kind = questionKind(q);
+        if(kind === 'song') toast('🎵 Song-Wunsch: ' + questionText(q));
+        else if(kind === 'poll') toast('📊 Umfrage: ' + questionText(q));
+        else if(canModerate()) toast('❓ Neue Frage von ' + nameOf(q) + ': ' + questionText(q));
+        if(canModerate() && !els.giftDialog.open) forceOpenSheet('#interactivePanel');
+      }
+      questions.filter(q=>q.status === 'answered' && !ia.answeredSeen.has(q.id)).forEach(q=>{
+        ia.answeredSeen.add(q.id);
+        if(state.me?.username && q.username === state.me.username)
+          toast('✅ Der Host hat geantwortet: ' + (q.answer || ''));
+      });
+    }
+    // Kleines Symbol oben im Live, wenn etwas laeuft/offen ist.
+    const chipCount = (poll ? 1 : 0) + openQs.length + songQueue.length
+      + (activeWheels.length ? 1 : 0);
+    if(els.interactiveChip){
+      els.interactiveChip.hidden = chipCount === 0;
+      els.interactiveChip.textContent = poll ? '🗳️ Abstimmen'
+        : activeWheels.length ? '🎡 Ergebnis'
+        : songQueue.length ? '🎵 ' + songQueue.length
+        : '❓ ' + chipCount;
+      els.interactiveChip.setAttribute('aria-label',
+        poll ? 'Abstimmung öffnen' : chipCount + ' offene Aktionen öffnen');
+    }
+    if(els.interactiveCount) els.interactiveCount.textContent = chipCount ? String(chipCount) : '';
+    if(els.interactiveStatus) els.interactiveStatus.textContent = poll ? '🗳️ läuft'
+      : songQueue.length ? '🎵 ' + songQueue.length + ' in der Queue'
+      : openQs.length ? openQs.length + ' offen' : 'Bereit';
+    const sig = JSON.stringify([poll,questions.map(q=>[q.id,q.status,q.answer]),
+      effects.map(e=>[e.id,effectType(e),e.status,e.payload?.result,e.payload?.segment_index]),
+      songQueue.map(e=>e.id),
+      ia.lastEffect?.id || 0,isHost(),canModerate(),ia.myVotes,ia.busy]);
+    if(sig === ia.sig && els.interactiveBody.innerHTML) return;
+    // Eingaben (Antwort/Host-Umfrage) beim Neuzeichnen behalten.
+    const kept = {};
+    $$('[data-keep]',els.interactiveBody).forEach(el=>{ kept[el.dataset.keep] = el.value; });
+    const focusKeep = document.activeElement?.dataset?.keep;
+    ia.sig = sig;
+    let html = '';
+    // Gluecksrad: Server-Ergebnis anzeigen (max. 3 aktive), Animation
+    // nur beim ersten Sehen dieses Effekts.
+    activeWheels.slice(0,3).forEach(e=>{
+      // Animation erst, wenn das Panel wirklich sichtbar ist, sonst
+      // laeuft sie hinter dem Geschenk-Dialog ungesehen durch.
+      const animate = ia.ready && !ia.wheelAnimated.has(String(e.id))
+        && els.interactivePanel?.classList.contains('sheet-open')
+        && !els.giftDialog.open;
+      if(animate) ia.wheelAnimated.add(String(e.id));
+      html += wheelEffectHtml(e,animate);
+    });
+    if(poll){
+      const options = Array.isArray(poll.options) ? poll.options : [];
+      const counts = Array.isArray(poll.counts) ? poll.counts : [];
+      const total = counts.reduce((a,c)=>a + Number(c || 0),0);
+      const mine = ia.myVotes[poll.id];
+      const pollEffect = effects.find(e=>(effectType(e) === 'poll' || effectType(e) === 'vote')
+        && e.status === 'active' && String(e.poll_id) === String(poll.id));
+      html += '<div class="poll-block"><h3>'
+        + (poll.kind === 'gift' ? '🎁 Geschenk-Abstimmung'
+          : poll.kind === 'vote' ? '🗳️ Abstimmung' : '📊 Umfrage')
+        + '</h3><p><strong>' + esc(poll.question || '') + '</strong></p>'
+        + (poll.kind === 'gift'
+          ? '<p class="panel-note">Abstimmen heißt: dieses Geschenk senden, die Coins zählen.</p>'
+          : '<p class="panel-note">Tippe auf eine Antwort. Du kannst deine Stimme ändern.</p>')
+        + '<div class="poll-options">'
+        + options.map((o,i)=>{
+            const c = Number(counts[i] || 0), pct = total ? Math.round(c / total * 100) : 0;
+            const attr = poll.kind === 'gift'
+              ? 'data-poll-gift="' + esc(o) + '"'
+              : 'data-poll-choice="' + i + '"';
+            return '<button class="poll-option' + (mine === i ? ' is-mine' : '') + '" type="button" ' + attr
+              + (ia.busy === 'vote' ? ' disabled' : '') + '>'
+              + '<span class="poll-bar" style="width:' + pct + '%"></span>'
+              + '<span class="poll-label"><span>' + esc(o) + (mine === i ? ' ✓' : '') + '</span>'
+              + '<span>' + c.toLocaleString('de-DE') + (poll.kind === 'gift' ? ' Coins' : '') + ' · ' + pct + '%</span></span></button>';
+          }).join('')
+        + '</div>'
+        + (pollEffect && canModerate()
+            ? '<div class="qa-actions"><button class="mini" type="button" data-effect-complete="'
+              + esc(pollEffect.id) + '"' + (ia.busy ? ' disabled' : '') + '>'
+              + (poll.kind === 'vote' ? '⏹️ Abstimmung schließen' : '⏹️ Umfrage schließen')
+              + '</button></div>'
+            : '')
+        + '</div>';
+    }else if(ia.lastEffect && (effectType(ia.lastEffect) === 'poll'
+        || effectType(ia.lastEffect) === 'vote')){
+      html += '<p class="panel-note">🗳️ Deine Aktion ist gebucht, der Raum-Stand '
+        + 'mit der Abstimmung kommt gleich hier an.</p>';
+    }
+    if(songQueue.length){
+      html += '<div class="qa-block"><h3>🎵 Song-Warteschlange</h3>'
+        + songQueue.map((e,i)=>{
+            const type = effectType(e);
+            return '<div class="qa-item"><strong>' + (i + 1) + '. '
+              + (type === 'music_request' ? '🎶 ' : '🎵 ') + esc(songQueueTitle(e)) + '</strong>'
+              + '<small>von ' + esc(effectSenderName(e))
+              + (i === 0 ? ' · als Nächstes' : ' · wartet') + '</small>'
+              + (canModerate()
+                  ? '<div class="qa-actions"><button class="mini" type="button" data-effect-complete="'
+                    + esc(e.id) + '"' + (ia.busy ? ' disabled' : '') + '>✅ Erledigt</button></div>'
+                  : '')
+              + '</div>';
+          }).join('')
+        + '</div>';
+    }
+    if(questions.length){
+      html += '<div class="qa-block"><h3>❓ Fragen an den Host</h3>'
+        + questions.slice(0,10).map(q=>{
+            const kind = questionKind(q);
+            const icon = kind === 'poll' ? '📊' : kind === 'song' ? '🎵' : '❓';
+            let actions = '';
+            if(q.status !== 'answered' && canModerate()){
+              actions += '<div class="qa-answer-row"><input data-keep="answer-' + q.id
+                + '" maxlength="300" placeholder="Antwort an ' + esc(nameOf(q)) + '" aria-label="Antwort">'
+                + '<button class="mini" type="button" data-answer-q="' + q.id + '">Senden</button></div>';
+            }
+            return '<div class="qa-item"><strong>' + icon + ' ' + esc(questionText(q)) + '</strong>'
+              + '<small>von ' + esc(nameOf(q)) + (q.status === 'answered' ? ' · beantwortet' : ' · offen') + '</small>'
+              + (q.answer ? '<div class="qa-answer">💬 ' + esc(q.answer) + '</div>' : '')
+              + actions + '</div>';
+          }).join('')
+        + '</div>';
+    }
+    if(isHost()){
+      html += '<details class="interactive-host-form"><summary>📊 Eigene Umfrage starten</summary><form id="hostPollForm">'
+        + '<input data-keep="hostPollQ" maxlength="120" placeholder="Umfrage-Frage" aria-label="Umfrage-Frage">'
+        + '<input data-keep="hostPoll1" maxlength="40" placeholder="Antwort 1" aria-label="Antwort 1">'
+        + '<input data-keep="hostPoll2" maxlength="40" placeholder="Antwort 2" aria-label="Antwort 2">'
+        + '<input data-keep="hostPoll3" maxlength="40" placeholder="Antwort 3 (optional)" aria-label="Antwort 3 optional">'
+        + '<input data-keep="hostPoll4" maxlength="40" placeholder="Antwort 4 (optional)" aria-label="Antwort 4 optional">'
+        + '<button class="primary compact" type="button" data-host-poll-start>📊 Umfrage starten</button>'
+        + '</form></details>'
+        + '<p class="panel-note">Geschenk-Aktionen starten serverseitig automatisch: '
+        + '🗳️📊 landen oben als Abstimmung/Umfrage, ❓ als Frage, 🎡 als Ergebnis, '
+        + '🎵 in der Song-Warteschlange. Mit „Erledigt“/„Schließen“ räumst du sie ab.</p>';
+    }else if(!poll && !questions.length && !songQueue.length && !activeWheels.length){
+      html += '<p class="panel-note">Hier starten echte Aktionen per Geschenk: 🗳️ Abstimmung Herz oder Feuer, '
+        + '❓ Frage an den Host, 📊 eigene Umfrage, 🎡 Glücksrad und 🎵 Song-Wünsche. '
+        + 'Tippe oben auf 🎁 und wähle ein Geschenk mit Aktions-Hinweis.</p>';
+    }
+    els.interactiveBody.innerHTML = html;
+    $$('[data-keep]',els.interactiveBody).forEach(el=>{
+      if(kept[el.dataset.keep] !== undefined) el.value = kept[el.dataset.keep];
+    });
+    if(focusKeep){
+      const el = els.interactiveBody.querySelector('[data-keep="' + focusKeep + '"]');
+      if(el){ el.focus({preventScroll:true}); el.setSelectionRange?.(el.value.length,el.value.length); }
+    }
+  }
+  async function onInteractiveClick(e){
+    const btn = e.target.closest('button');
+    if(!btn || !state.room) return;
+    if(btn.dataset.pollChoice !== undefined){ votePoll(Number(btn.dataset.pollChoice)); return; }
+    if(btn.dataset.pollGift){ onGiftTap(btn.dataset.pollGift); return; }
+    if(btn.dataset.effectComplete){ completeGiftEffect(btn.dataset.effectComplete); return; }
+    if(btn.dataset.answerQ){
+      const input = els.interactiveBody.querySelector('[data-keep="answer-' + btn.dataset.answerQ + '"]');
+      const text = (input?.value || '').trim();
+      if(!text){ toast('Bitte erst eine Antwort eintragen.'); input?.focus(); return; }
+      setBusy(btn,true);
+      if(await answerQuestion(btn.dataset.answerQ,text) && input) input.value = '';
+      setBusy(btn,false);
+      return;
+    }
+    if(btn.dataset.hostPollStart !== undefined){
+      const val = k => (els.interactiveBody.querySelector('[data-keep="' + k + '"]')?.value || '').trim();
+      const q = val('hostPollQ'), opts = [val('hostPoll1'),val('hostPoll2'),val('hostPoll3'),val('hostPoll4')].filter(Boolean);
+      if(!q || opts.length < 2){ toast('Frage und mindestens 2 Antworten nötig.'); return; }
+      if(new Set(opts).size !== opts.length){ toast('Die Antworten müssen verschieden sein.'); return; }
+      setBusy(btn,true);
+      const ok = await createPoll(q,opts);
+      setBusy(btn,false);
+      if(ok) ['hostPollQ','hostPoll1','hostPoll2','hostPoll3','hostPoll4'].forEach(k=>{
+        const el = els.interactiveBody.querySelector('[data-keep="' + k + '"]');
+        if(el) el.value = '';
+      });
     }
   }
 
@@ -1729,7 +2334,9 @@
     }
     if(game.masked) body += `<p style="font-size:28px;letter-spacing:.18em">${esc(game.masked)}</p>`;
     if(game.my_card?.length) body += `<p>Deine Bingo-Karte: ${game.my_card.map(esc).join(' · ')}</p><p>Gezogen: ${(game.drawn || []).map(esc).join(' · ') || 'noch keine Zahl'}</p>`;
-    if(game.my_hand?.length) body += `<div class="answer-grid">${game.my_hand.map((c,i)=>`<button type="button" data-game-action="play" data-extra='{"index":${i}}'>${esc(handCardLabel(c))}</button>`).join('')}</div>`;
+    if(game.my_hand?.length) body += `<div class="answer-grid">${game.my_hand.map((c,i)=>game.type==='domino'
+      ? `<button type="button" data-game-action="play" data-extra='{"index":${i},"side":"left"}'>◀ ${esc(handCardLabel(c))}</button><button type="button" data-game-action="play" data-extra='{"index":${i},"side":"right"}'>${esc(handCardLabel(c))} ▶</button>`
+      : `<button type="button" data-game-action="play" data-extra='{"index":${i}}'>${esc(handCardLabel(c))}</button>`).join('')}</div>`;
     if(game.phrase) body += `<p><strong>Tippe:</strong> ${esc(game.phrase)}</p>`;
     if(game.word) body += `<p style="font-size:34px;font-weight:1000;color:${esc(game.ink || '#fff')}">${esc(game.word)}</p>`;
     if(game.options && game.type === 'color') body += `<div class="answer-grid">${game.options.map((o,i)=>`<button type="button" data-game-action="answer" data-extra='{"choice":${i}}'>${esc(o)}</button>`).join('')}</div>`;
@@ -1795,13 +2402,13 @@
         coin:[['Kopf','choose',{choice:'kopf'}],['Zahl','choose',{choice:'zahl'}]],
         rps:[['✊ Stein','choose',{choice:'stein'}],['✋ Papier','choose',{choice:'papier'}],['✌️ Schere','choose',{choice:'schere'}]],
         penalty:[['↖ Links oben','choose',{choice:0}],['⬆ Mitte oben','choose',{choice:1}],['↗ Rechts oben','choose',{choice:2}],['↙ Links unten','choose',{choice:3}],['⬇ Mitte unten','choose',{choice:4}],['↘ Rechts unten','choose',{choice:5}]],
-        basketball:[['🏀 Werfen','play']],bowling:[['🎳 Werfen','play']],darts:[['🎯 Werfen','play']],
-        minigolf:[['⛳ Schlagen','play']],flappy:[['🔥 Fliegen','tap']],
+        basketball:[['🏀 Flach werfen','play',{angle:40,power:55}],['🏀 Mittel werfen','play',{angle:52,power:68}],['🏀 Steil werfen','play',{angle:64,power:82}]],bowling:[['🎳 Links werfen','play',{angle:-6,power:75}],['🎳 Mitte werfen','play',{angle:0,power:75}],['🎳 Rechts werfen','play',{angle:6,power:75}]],darts:[['🎯 Links werfen','play',{x:-45,y:0}],['🎯 Mitte werfen','play',{x:0,y:0}],['🎯 Rechts werfen','play',{x:45,y:0}]],
+        minigolf:[['⛳ Links schlagen','play',{angle:-25,power:60}],['⛳ Gerade schlagen','play',{angle:0,power:60}],['⛳ Rechts schlagen','play',{angle:25,power:60}]],flappy:[['🔥 Fliegen','tap']],
         racing:[['🏎️ Gas geben','tap'],['◀ Spur links','steer',{lane:0}],['● Spur Mitte','steer',{lane:1}],['▶ Spur rechts','steer',{lane:2}]],
         snake:[['⬆','move',{direction:'up'}],['⬇','move',{direction:'down'}],['⬅','move',{direction:'left'}],['➡','move',{direction:'right'}]],
         labyrinth:[['⬆','move',{direction:'up'}],['⬇','move',{direction:'down'}],['⬅','move',{direction:'left'}],['➡','move',{direction:'right'}]],
         blocks:[['◀ Bewegen','move',{dx:-1}],['▶ Bewegen','move',{dx:1}],['🔄 Drehen','rotate'],['⬇ Fallen lassen','drop']],
-        fishing:[['🎣 Auswerfen','cast'],['🐟 Einholen','reel']],billiard:[['🎱 Stoßen','play']],kniffel:[['🎲 Würfeln','roll']],
+        fishing:[['🎣 Auswerfen','cast'],['🐟 Einholen','reel']],billiard:[['🎱 Links stoßen','play',{angle:-18,power:55}],['🎱 Gerade stoßen','play',{angle:0,power:55}],['🎱 Rechts stoßen','play',{angle:18,power:55}]],kniffel:[['🎲 Würfeln','roll']],
         maumau:[['Karte ziehen','draw']],stack:[['Karte ziehen','draw']],domino:[['Stein ziehen','draw']]
       };
       (map[game.type] || []).forEach(([label,action,extra])=>actions.push(gameButton(label,action,extra || {})));
@@ -1998,7 +2605,7 @@
   }
   function goFeature(feature){
     if(!state.room){
-      const names = {games:'🎮 Spiele',gifts:'🎁 Geschenke',battle:'⚔️ Battle',guests:'🙋 Gäste',chat:'💬 Chat',hearts:'💖 Herzen'};
+      const names = {games:'🎮 Spiele',gifts:'🎁 Geschenke',battle:'⚔️ Battle',guests:'🙋 Gäste',chat:'💬 Chat',hearts:'💖 Herzen',interactive:'🗳️ Aktion'};
       toast((names[feature] || 'Funktion') + ': Starte ein Live oder tritt einem Live bei – dort ist alles sichtbar.');
       els.roomList.scrollIntoView({behavior:'smooth',block:'start'});
       return;
@@ -2008,7 +2615,8 @@
     // vorher war das Panel nie oeffnbar, seine Knoepfe waren tot.
     if(feature === 'gifts'){ renderGifts(); openSheet('#giftPanel'); return; }
     if(feature === 'chat'){ $$('.panel.sheet-open').forEach(el=>el.classList.remove('sheet-open')); setTimeout(()=>els.chatInput.focus({preventScroll:true}),60); return; }
-    const target = {games:'#gamePanel',battle:'#battlePanel',guests:'#guestsPanel',ranking:'#rankingPanel'}[feature];
+    if(feature === 'interactive'){ state.interactive.sig = ''; renderInteractive(); }
+    const target = {games:'#gamePanel',battle:'#battlePanel',guests:'#guestsPanel',ranking:'#rankingPanel',interactive:'#interactivePanel'}[feature];
     if(target) openSheet(target);
   }
 
@@ -2141,6 +2749,14 @@
       }finally{ state.reconnectBusy = false; setBusy(reconnectBtn,false); }
     };
     els.guestReqChip.onclick = () => goFeature('guests');
+    if(els.interactiveChip) els.interactiveChip.onclick = () => goFeature('interactive');
+    if(els.interactiveBody) els.interactiveBody.addEventListener('click',onInteractiveClick);
+    if(els.giftActionForm){
+      els.giftActionForm.onsubmit = e => { e.preventDefault(); submitGiftAction(); };
+      els.giftActionForm.addEventListener('click',e=>{
+        if(e.target.closest('[data-gift-action-cancel]')) closeGiftActionForm();
+      });
+    }
     const emojiPicker = $('#emojiPicker'), emojiBtn = $('#emojiBtn'), sendBtn = $('#overlaySendBtn');
     const syncSendBtn = () => { sendBtn.hidden = !els.chatInput.value.trim(); };
     els.chatInput.addEventListener('input',syncSendBtn);

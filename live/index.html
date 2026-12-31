@@ -72,6 +72,7 @@
                 <div class="stage-subrow">
                   <button id="rankChip" class="rank-chip" type="button" aria-label="Rangliste" title="Rangliste">🎁 0</button>
                   <button id="guestReqChip" class="guest-req-chip" type="button" hidden aria-label="Gast-Anfragen" title="Gast-Anfragen">🙋 0</button>
+                  <button id="interactiveChip" class="interactive-chip" type="button" hidden aria-label="Aktion öffnen" title="Aktion öffnen">🗳️</button>
                 </div>
               </div>
               <div id="guestReqBar" class="guest-req-bar" hidden></div>
@@ -118,6 +119,7 @@
                 <button id="gamesBtn" type="button" class="tool-item" role="menuitem">🎮<span>Spiele</span></button>
                 <button id="battleBtn" type="button" class="tool-item" role="menuitem">⚔️<span>Battle</span></button>
                 <button id="giftBtn" type="button" class="tool-item" role="menuitem">🎁<span>Geschenk</span></button>
+                <button type="button" class="tool-item" role="menuitem" data-feature="interactive">🗳️<span>Aktion</span><small id="interactiveCount"></small></button>
                 <button id="chatBtn" type="button" class="tool-item" role="menuitem">💬<span>Chat</span></button>
                 <button id="heartBtn" type="button" class="tool-item" role="menuitem">💖<span>Herzen</span></button>
                 <div class="tools-sep" role="separator" aria-label="Gesichtsfilter" title="Gesichtsfilter">🎭</div>
@@ -155,6 +157,14 @@
               <button type="button" class="sheet-close" data-sheet-close aria-label="Geschenke schließen">×</button></div>
               <div id="giftStrip" class="gift-strip"></div>
               <p class="panel-note" id="giftPanelNote">Geschenke geben Battle-Punkte. Herzen zählen im Battle ×3.</p>
+            </section>
+
+            <section id="interactivePanel" class="panel interactive-panel" aria-labelledby="interactiveHeading">
+              <div class="panel-head">
+                <h2 id="interactiveHeading">🗳️ Aktion im Live</h2>
+                <span id="interactiveStatus" class="badge">Bereit</span>
+              <button type="button" class="sheet-close" data-sheet-close aria-label="Aktion schließen">×</button></div>
+              <div id="interactiveBody"></div>
             </section>
 
             <section id="gamePanel" class="panel game-panel" aria-labelledby="gameHeading">
@@ -201,7 +211,13 @@
 
     <dialog id="giftDialog" class="gift-dialog">
       <form method="dialog" class="dialog-head"><h2>Geschenk senden</h2><button class="icon-button" aria-label="Schließen">×</button></form>
-      <p class="dialog-note">Geschenke gibt es nur im Live. Der Preis wird serverseitig geprüft und atomar abgebucht. Ab 100 Coins erst antippen, dann nochmal tippen zum Senden.</p>
+      <p class="dialog-note" id="giftDialogNote">Geschenke gibt es nur im Live. Der Preis wird serverseitig geprüft und atomar abgebucht. Ab 100 Coins erst antippen, dann nochmal tippen zum Senden. 🗳️❓📊🎡🎵 starten serverseitig echte Aktionen im Live (Abstimmung, Frage, Umfrage, Glücksrad-Ergebnis, Song-Warteschlange).</p>
+      <div id="giftAction" class="gift-action" hidden>
+        <h3 id="giftActionTitle"></h3>
+        <p id="giftActionNote" class="panel-note"></p>
+        <form id="giftActionForm"></form>
+        <p id="giftActionError" class="message" role="status"></p>
+      </div>
       <div id="giftGrid" class="gift-grid"></div>
       <p id="giftMessage" class="message" role="status"></p>
     </dialog>
