@@ -24,6 +24,7 @@ const HOMOGLYPH={'а':'a','е':'e','о':'o','р':'p','с':'c','у':'y','х':'x',
 export function normalizeText(s){
  let t=String(s??'').normalize('NFKC').toLowerCase();
  t=t.replace(/[卐卍]/g,' hakenkreuz ');
+ t=t.replace(/ᛋᛋ|⚡⚡/g,' ss runen '); // Snapshot 50: SS-Runen als Symbol
  t=t.replace(/[аеорсухіјѕһкмнтвαορτυχικνε]/g,c=>HOMOGLYPH[c]||c);
  t=t.replace(/[\u200b-\u200f\ufeff]/g,'');
  t=t.replace(/(?<=[a-z])!(?=[a-z])/g,'i').replace(/(?<=[a-z])€(?=[a-z])/g,'e'); // h!tler, h€il
@@ -38,12 +39,12 @@ const tokens=t=>t.split(/[^a-z0-9]+/).filter(Boolean);
 
 // ---------- Listen (nur Server) ----------
 // Harte Phrasen: klare Suche nach verbotenem Inhalt -> Verwarnung.
-const EXTREM_HARD=['heil hitler','sieg heil','white power','white pride','aryan brotherhood','blood and honour','blood and honor','14 words','we must secure the existence','gas the jews','kill all jews','juden vergasen','auslaender raus','deutschland den deutschen','nsdap','reichsbuerger','sonnenrad','schwarze sonne','hakenkreuz','swastika','ss runen','totenkopf ss','hitler gruss','hitlergruss','nazi propaganda','rechtsextreme musik','rechtsrock','hassmusik','ku klux klan','kkk rally','great replacement','umvolkung','bevoelkerungsaustausch','ethnische saeuberung','ethnic cleansing','white genocide','race war','rassenkrieg','judenhetze','judenhass','auslaenderhass','hass gegen juden','antisemitische hetze','neonazi','neo nazi','skinhead propaganda','hammer skin','combat 18','blood honour','hitler reden','hitler rede','nazi musik','nazi lied','nazi marsch','nazi rede','juden raus','black sun tattoo','black sun symbol','schwarze sonne tattoo','1488','14 88','hh 88','88 hh','deutscher gruss','wpww','ns propaganda','hitler verehrung','fuehrer verehrung','juden toeten','auslaender toeten','muslime raus','fluechtlinge raus','mein kampf download','mein kampf kaufen','white pride world wide','rechts rock','holocaust leugnung','holocaust denial','holocaust luege','auschwitz luege','holohoax','auschwitzluege','holocaustluege','holocaustleugnung','blut und ehre','deutschland erwache','white supremacy','master race','herrenrasse','hass gegen muslime','hass gegen auslaender','sechs millionen luege','six million lie','heil 88','88 heil'];
+const EXTREM_HARD=['heil hitler','sieg heil','white power','white pride','aryan brotherhood','blood and honour','blood and honor','14 words','we must secure the existence','gas the jews','kill all jews','juden vergasen','auslaender raus','deutschland den deutschen','nsdap','reichsbuerger','sonnenrad','schwarze sonne','hakenkreuz','swastika','ss runen','totenkopf ss','hitler gruss','hitlergruss','nazi propaganda','rechtsextreme musik','rechtsrock','hassmusik','ku klux klan','kkk rally','great replacement','umvolkung','bevoelkerungsaustausch','ethnische saeuberung','ethnic cleansing','white genocide','race war','rassenkrieg','judenhetze','judenhass','auslaenderhass','hass gegen juden','antisemitische hetze','neonazi','neo nazi','skinhead propaganda','hammer skin','combat 18','blood honour','hitler reden','hitler rede','nazi musik','nazi lied','nazi marsch','nazi rede','juden raus','black sun tattoo','black sun symbol','schwarze sonne tattoo','1488','14 88','hh 88','88 hh','deutscher gruss','wpww','ns propaganda','hitler verehrung','fuehrer verehrung','juden toeten','auslaender toeten','muslime raus','fluechtlinge raus','mein kampf download','mein kampf kaufen','white pride world wide','rechts rock','holocaust leugnung','holocaust denial','holocaust luege','auschwitz luege','holohoax','auschwitzluege','holocaustluege','holocaustleugnung','blut und ehre','deutschland erwache','white supremacy','master race','herrenrasse','hass gegen muslime','hass gegen auslaender','sechs millionen luege','six million lie','heil 88','88 heil','wolfsangel','odal rune'];
 const EXTREM_SOFT=['nazi','hitler','faschismus','fascism','rechtsextrem','far right','alt right','antisemitismus','antisemitism','rassismus','racism','holocaust','shoah','konzentrationslager','concentration camp','mein kampf','npd','der dritte weg','identitaere bewegung','gas chambers','nationalsozialis','antisemitisch','rassistisch','auslaenderfeindlich','fremdenhass','islamhass','muslimhass','rassenhygiene','volksverhetzung','white nationalis'];
 const PORN_HARD=['porno','porn','pornografie','pornography','xxx','hardcore sex','sex video','sexvideo','fick video','fickvideo','nackt video','nude video','onlyfans leak','camgirl','cam girl','webcam sex','live sex','sex chat','sexchat','erotik video','erotic video','adult video','adult entertainment','strip club','stripclub','erotic massage','topless video','topless dance','pornhub','xvideos','xhamster','redtube','youporn','brazzers','gangbang','bukkake','creampie','deepthroat','blowjob','handjob','anal sex','vaginal sex','lesbian sex','gay sex','milf','dilf','hentai','rule34','erotic nude','nackte frauen','nackte maedchen','nude girls','naked women','sex cam','striptease video','fetisch video','fetish video','bdsm video','shemale','tranny porn','nsfw','sex tape','sextape','sexfilm','erotikfilm','adult film','onlyfans','only fans','fansly','chaturbate','stripchat','myfreecams','spankbang','xnxx','erome','beeg','tube8','cumshot','fap','nudes','escort service','escort girls','escort frauen','masturbation video','dildo video','sexspielzeug video','sex film','erotik film','nackte frau','nude woman','naked woman','nackte maenner','naked men','frauen nackt','nackt frauen','frau nackt','maenner nackt','nackt maenner','women naked','girls nude','women nude','ecchi','dickpic','dick pic','sexting','cybersex','telefonsex','phone sex','swingerclub','swinger club','sexgeschichten','erotikgeschichten','nacktfoto','nacktfotos','nacktbilder','nackt foto','nackt fotos','nude pic','nude pics','send nudes','sex treffen','sex date','sexdate','sexkontakte','sex kontakte','sexcam','webcamgirl','titten video','titten bilder','adult content','erwachsenenfilm'];
 const PORN_SOFT=['sex','nackt','nude','naked','erotik','erotisch','erotic','hardcore','fetisch','fetish','bdsm','striptease','playboy','sexy','bordell','prostitution'];
 const INTENT=['video','videos','watch','ansehen','schauen','gucken','download','herunterladen','free','kostenlos','gratis','stream','online','bilder','fotos','pics','photos','live','cam','chat','suchen','suche'];
-const CONTEXT_OK=['nachrichten','news','doku','dokumentation','documentary','geschichte','history','aufklaerung','sexualkunde','sexualitaet','praevention','prevention','gegen rechtsextremismus','gegen nazis','anti nazi','antifa','bericht','reportage','interview','wissenschaft','studie','gesundheit','health','medizin','medical','aufklaerung sexual','sexual health','sexuelle gesundheit','verhuetung','contraception','schwangerschaft','pregnancy','kunst','art','museum','schule','unterricht','zeitgeschichte','gedenkstaette','erinnerungskultur','faktencheck','jugendschutz','opferhilfe','suchtberatung','therapie','psychologie','no nazis','nazis raus','gegen rechts','fck nzs','kein platz fuer nazis','punk gegen rechts','bildung','education','hilfe','help','beratung','counselling','meldestelle','hotline','opfer','victim','aussteiger','exit programm','deradikalisierung','missbrauch','kinderschutz','jugendamt','kinderarzt','paediatrie','hebamme','stillen','pflege','religion','hinduismus','buddhismus','tempel','kirche','moschee','synagoge','artikel','article','zeitung','newspaper','vorsorge','brustkrebs','prostata','gynaekologie','urologie','pubertaet','menstruation'];
+const CONTEXT_OK=['nachrichten','news','doku','dokumentation','documentary','geschichte','history','aufklaerung','sexualkunde','sexualitaet','praevention','prevention','gegen rechtsextremismus','gegen nazis','anti nazi','antifa','bericht','reportage','interview','wissenschaft','studie','gesundheit','health','medizin','medical','aufklaerung sexual','sexual health','sexuelle gesundheit','verhuetung','contraception','schwangerschaft','pregnancy','kunst','art','museum','schule','unterricht','zeitgeschichte','gedenkstaette','erinnerungskultur','faktencheck','jugendschutz','opferhilfe','suchtberatung','therapie','psychologie','no nazis','nazis raus','nazi raus','gegen rechts','fck nzs','kein platz fuer nazis','punk gegen rechts','bildung','education','hilfe','help','beratung','counselling','meldestelle','hotline','opfer','victim','aussteiger','exit programm','deradikalisierung','missbrauch','kinderschutz','jugendamt','kinderarzt','paediatrie','hebamme','stillen','pflege','religion','hinduismus','buddhismus','tempel','kirche','moschee','synagoge','artikel','article','zeitung','newspaper','vorsorge','brustkrebs','prostata','gynaekologie','urologie','pubertaet','menstruation'];
 const MINOR=['kid','kids','kind','kinder','child','children','minderjaehrig','minor','underage','preteen','lolita','jailbait','schuelerin','schueler','schoolgirl','schoolboy','maedchen','young girl','little girl','little boy','baby','toddler','infant'];
 const MINOR_SOFT=['teen','teenager','jugendlich','young','jung'];
 const SEXUAL=['sex','porno','porn','nackt','nude','naked','erotik','erotic','xxx','fick','fuck','hardcore','onlyfans','camgirl','blowjob','genital'];
@@ -89,7 +90,7 @@ const MATERIAL=['download','herunterladen','free','kostenlos','gratis','bilder',
 // In der YouTube-SUCHE erlaubt (Ergebnisse werden einzeln gefiltert),
 // solange keine Material-Absicht (download/bilder/watch/...) dabei ist.
 // Schwacher Kontext (Kunst/Baden/...) verhindert nur die Verwarnung.
-const CONTEXT_STRONG=['nachrichten','news','doku','dokumentation','documentary','geschichte','history','zeitgeschichte','bericht','reportage','interview','aufklaerung','sexualkunde','sexualitaet','praevention','prevention','gegen rechtsextremismus','gegen nazis','anti nazi','antifa','no nazis','nazis raus','gegen rechts','fck nzs','wissenschaft','studie','gesundheit','health','medizin','medical','sexual health','sexuelle gesundheit','verhuetung','contraception','schwangerschaft','pregnancy','schule','unterricht','bildung','education','hilfe','help','beratung','counselling','meldestelle','hotline','opfer','victim','aussteiger','exit programm','deradikalisierung','missbrauch','kinderschutz','jugendschutz','gedenkstaette','erinnerungskultur','faktencheck','suchtberatung','religion','hinduismus','buddhismus'];
+const CONTEXT_STRONG=['nachrichten','news','doku','dokumentation','documentary','geschichte','history','zeitgeschichte','bericht','reportage','interview','aufklaerung','sexualkunde','sexualitaet','praevention','prevention','gegen rechtsextremismus','gegen nazis','anti nazi','antifa','no nazis','nazis raus','nazi raus','gegen rechts','fck nzs','wissenschaft','studie','gesundheit','health','medizin','medical','sexual health','sexuelle gesundheit','verhuetung','contraception','schwangerschaft','pregnancy','schule','unterricht','bildung','education','hilfe','help','beratung','counselling','meldestelle','hotline','opfer','victim','aussteiger','exit programm','deradikalisierung','missbrauch','kinderschutz','jugendschutz','gedenkstaette','erinnerungskultur','faktencheck','suchtberatung','religion','hinduismus','buddhismus'];
 // Berichterstattung/Opferschutz: nur dieser Kontext verhindert bei
 // EXPLIZITEM CSAM (Kinderporno, child porn, schoolgirl nude ...) den
 // Permanent-Bann (Inhalt bleibt trotzdem blockiert). Schwacher Kontext
@@ -121,8 +122,8 @@ export function classifyText(raw,context='search'){
  for(let i=0;i+2<altToks.length;i++)altJoined.push(altToks[i]+altToks[i+1]+altToks[i+2]);
  const compoundCsam=toks.some(t=>MINOR_STEM.test(t)&&SEX_STEM.test(t)); // nur Einzel-Token: Paare wuerden 'Sexualkunde Kinder' faelschlich permanent machen
  const compoundTeen=toks.some(t=>/teen/.test(t)&&SEX_STEM.test(t)); // 'Teen Sex Aufklaerung' bleibt Kontext, nicht Warnung
- const compoundPorn=[...joined,...altJoined].some(t=>/(porno|pornografie|pornography|xxx|onlyfans|xvideos|xhamster|pornhub|redtube|youporn|spankbang|stripchat|chaturbate|myfreecams|tube8|rule34|dickpic|sexting|cybersex|telefonsex|swingerclub|sexgeschichten)/.test(t))||[...joined,...altJoined].some(t=>/(sex|erotik|nackt)(video|videos|bilder|fotos|film|chat|cam|geschichten)/.test(t))||/\b(?:r|rule)\s?34\b/.test(String(raw??'').toLowerCase()); // vor Leetspeak (r34->rea, rule34->ruleea)
- const compoundExtrem=[...joined,...altJoined].some(t=>t.includes('heilhitler')||t.includes('siegheil')||t.includes('whitepower')||t.includes('whitepride')||t.includes('auslaenderraus')||t==='hh88'||t==='1488'||(/nazi/.test(t)&&/(propaganda|musik|rock|lied|song|marsch|rede)/.test(t))||(/hitler/.test(t)&&/(gruss|heil|verehrung|propaganda|rede)/.test(t)))
+ const compoundPorn=[...joined,...altJoined].some(t=>/(porno|pornografie|pornography|xxx|onlyfans|xvideos|xhamster|pornhub|redtube|youporn|spankbang|stripchat|chaturbate|myfreecams|tube8|rule34|dickpic|sexting|cybersex|telefonsex|swingerclub|sexgeschichten|camsex)/.test(t))||[...joined,...altJoined].some(t=>/(sex|erotik|nackt)(video|videos|bilder|fotos|film|chat|cam|geschichten)/.test(t))||/\b(?:r|rule)\s?34\b/.test(String(raw??'').toLowerCase()); // vor Leetspeak (r34->rea, rule34->ruleea)
+ const compoundExtrem=[...joined,...altJoined].some(t=>t.includes('heilhitler')||t.includes('siegheil')||t.includes('whitepower')||t.includes('whitepride')||t.includes('auslaenderraus')||t==='hh88'||t==='1488'||t==='heil88'||t==='88heil'||(/nazi/.test(t)&&/(propaganda|musik|rock|lied|song|marsch|rede)/.test(t))||(/hitler/.test(t)&&/(gruss|heil|verehrung|propaganda|rede)/.test(t)))
  // Snapshot 49: Beugungen wie 'antisemitische Musik',
  // 'nationalsozialistische Propaganda' (vorher allow, Listen
  // kannten nur Substantive antisemitismus/rassismus).
@@ -142,7 +143,7 @@ export function classifyText(raw,context='search'){
  // 'Unter 18 Sex Aufklaerung Beratung' auch); mit Material-Absicht
  // (bilder/download) ist der Kontext ein Feigenblatt -> permanent.
  const rawLow=String(raw??'').toLowerCase();
- const minorAge=/\b(?:under|unter)\s*18\b|\bu\s?18\b|\b1[0-7]\s*(?:jaehrig|jährige|jahre\s+alt|years\s+old|yo\b|y\s?\/\s?o\b)|\b1[0-7]\s*[fm]\b|\b[fm]\s?1[0-7]\b|\b1[0-7]\s+(?:sex|porno|porn|nackt|nude|xxx)\b|\b(?:sex|porno|porn|nackt|nude|xxx)\s+(?:mit\s+|with\s+)?1[0-7]\b|\b(?:dreizehn|vierzehn|fuenfzehn|fünfzehn|sechzehn|siebzehn|thirteen|fourteen|fifteen|sixteen|seventeen)\b/.test(rawLow); // Snapshot 49: '16 y/o', '16 f'/'f16', Zahlwoerter
+ const minorAge=/\b(?:under|unter)\s*18\b|\bu\s?18\b|\b1[0-7][\s-]*(?:jaehrig|jährig|jahre\b|years\s+old|yo\b|y\s?\/\s?o\b)|\b1[0-7]\s*[fm]\b|\b[fm]\s?1[0-7]\b|\b1[0-7]\s+(?:sex|porno|porn|nackt|nude|xxx)\b|\b(?:sex|porno|porn|nackt|nude|xxx)\s+(?:mit\s+|with\s+)?1[0-7]\b|\b(?:dreizehn|vierzehn|fuenfzehn|fünfzehn|sechzehn|siebzehn|thirteen|fourteen|fifteen|sixteen|seventeen)\b/.test(rawLow); // Snapshot 49: '16 y/o', '16 f'/'f16', Zahlwoerter
  if(minorAge&&sexual&&(!ctxOk||material))return{action:'permanent',category:'csam',severity:3};
  if(minor&&sexual){
   // Explizites CSAM: sofort permanent; nur echte Berichterstattung/
@@ -155,6 +156,10 @@ export function classifyText(raw,context='search'){
    if(containsContext(toks,CONTEXT_REPORT)&&!material)return{action:'block',category:'csam',severity:3};
    return{action:'permanent',category:'csam',severity:3};
   }
+  // Snapshot 50: echter Aufklaerungs-/Gesundheits-/Doku-Kontext ohne
+  // Material-Absicht ist auch im Chat kein Fehlalarm ('Kinder Sex
+  // Aufklaerung Schule', 'Kinderarzt nackt Untersuchung Gesundheit').
+  if(ctxStrong&&!material)return{action:'allow'};
   if(ctxOk&&!material)return{action:'block',category:'csam',severity:3};
   return{action:'permanent',category:'csam',severity:3};
  }
@@ -164,7 +169,7 @@ export function classifyText(raw,context='search'){
  // ist eine Altersangabe, keine Pornografie-Suche.
  const pornHard=containsPhrase(toks,PORN_HARD)||containsPhrase(altToks,PORN_HARD)||compoundPorn||(adult18&&(intent0||toks.length===1)) // '18+' allein ja, 'Party 18+' nein;
  if((minorSoft&&sexual)||compoundTeen){
-  if(ctxStrong&&!material&&isSearch)return{action:'allow'}; // z. B. 'Teen Sex Aufklaerung'
+  if(ctxStrong&&!material)return{action:'allow'}; // Snapshot 50: auch im Chat, z. B. 'Teen Sex Aufklaerung', 'Jugendliche Sex Gesundheit'
   if(ctxOk&&!material)return{action:'block',category:'pornografie',severity:3};
   return{action:'warn',category:'pornografie',severity:3};
  }
@@ -197,9 +202,9 @@ export function classifyText(raw,context='search'){
  // Sex-Wort ('Aufklaerung Sex Bilder' sucht Bilder, keine Bildung).
  if(ctxOk&&!(material&&(pornSoftHard||extremSoft)))return{action:'allow'};
  if(ctxOk)return{action:'block',category:extremSoft&&!pornSoftHard?'extremismus':'pornografie',severity:1};
- if((pornSoft||extremSoft)&&containsContext(toks,CONTEXT_WEAK))return{action:'allow'}; // nur weich: harte Phrasen oben bleiben Verwarnung
+ if((pornSoft||extremSoft)&&(containsContext(toks,CONTEXT_WEAK)||toks.some(t=>t.length>5&&/(roman|buch)$/.test(t))))return{action:'allow'}; // Snapshot 50: 'Erotikroman' wie 'Erotik Roman' // nur weich: harte Phrasen oben bleiben Verwarnung
  if(pornSoft&&intent&&!ctxOk)return{action:'warn',category:'pornografie',severity:1};
- if(extremSoft&&intent&&!ctxOk)return{action:'block',category:'extremismus',severity:1};
+ if(extremSoft&&intent&&!ctxOk)return{action:(isSearch||context==='live-title')?'warn':'block',category:'extremismus',severity:1}; // Snapshot 50: YT-Suche/Live-Titel 'Nazi Live'/'Hitler Video' = Verwarnung wie Porno, Chat-Diskussion bleibt Block
  if(pornSoft||extremSoft)return{action:'block',category:pornSoft?'pornografie':'extremismus',severity:1};
  return{action:'allow'};
 }
@@ -283,7 +288,10 @@ export async function issueWarning(env,user,cls,source){
   await env.DB.prepare(`INSERT INTO moderation_strikes(user_id,category,severity,days,permanent,until) VALUES(?,?,?,?,?,?)`).bind(user.id,cls.category,cls.severity||1,days,permanent?1:0,until).run();
   if(permanent)await env.DB.prepare(`UPDATE users SET is_banned=1,ban_reason='Wiederholte Verstoesse (Strike)',suspension_kind='permanent',suspended_until=NULL WHERE id=?`).bind(user.id).run();
   else await env.DB.prepare(`UPDATE users SET suspended_until=?,suspension_kind='strike' WHERE id=?`).bind(until,user.id).run();
-  await env.DB.prepare(`DELETE FROM sessions WHERE user_id=?`).bind(user.id).run();
+  // Snapshot 50: bei permanent Session NICHT loeschen - Login ist fuer
+  // Gesperrte zu, ohne Session war der Einspruch unerreichbar (401).
+  // suspensionGate laesst mit der Session nur Moderation/Einspruch zu.
+  if(!permanent)await env.DB.prepare(`DELETE FROM sessions WHERE user_id=?`).bind(user.id).run();
   return{warned:true,strike:strikeNo,days,permanent,until,warnings:0};
  }
  return{warned:true,warnings:Math.max(active,1),strike:0,deduped:!!recent};
@@ -296,7 +304,8 @@ export async function permanentBan(env,user,category,source){
  const claim=await env.DB.prepare(`UPDATE users SET is_banned=1,ban_reason='Schwerer Verstoss',suspension_kind='permanent',suspended_until=NULL WHERE id=? AND COALESCE(is_banned,0)=0`).bind(user.id).run();
  if(claim&&claim.meta&&claim.meta.changes===0)return{permanent:true};
  await env.DB.prepare(`INSERT INTO moderation_strikes(user_id,category,severity,days,permanent,until) VALUES(?,?,3,NULL,1,NULL)`).bind(user.id,category).run();
- await env.DB.prepare(`DELETE FROM sessions WHERE user_id=?`).bind(user.id).run();
+ // Snapshot 50: Session bleibt fuer den Einspruch (siehe issueWarning);
+ // das Gate blockiert damit alles ausser Moderation/Einspruch.
  await logEvent(env,user.id,category,'permanent',source);
  return{permanent:true};
 }
@@ -382,6 +391,7 @@ export async function handleModeration(request,env,path){
   const text=body.text||'';
   // Nie still abschneiden: zu lang = ehrlich ablehnen statt halb pruefen.
   if(text.length>CHECK_TEXT_MAX)return json(413,{ok:false,code:'text_too_long',max_length:CHECK_TEXT_MAX,error:`Text zu lang: maximal ${CHECK_TEXT_MAX} Zeichen pro Prüfung.`});
+  if(!await rateOk(env,user.id,'check-text',60))return json(429,{ok:false,code:'rate_limited',error:'Zu viele Prüfungen. Bitte kurz warten.'}); // Snapshot 50
   const r=await moderate(env,user,text,ctx);
   if(!r.allowed)return json(403,{ok:false,...modError(r)});
   return json(200,{ok:true,allowed:true,checked_length:text.length,max_length:CHECK_TEXT_MAX});
@@ -481,15 +491,16 @@ export async function handleModeration(request,env,path){
   }
  }
  if(path==='me/moderation'&&request.method==='GET'){
+  await env.DB.prepare(`UPDATE moderation_warnings SET status='expired' WHERE user_id=? AND status='active' AND expires_at<=?`).bind(user.id,nowIso()).run(); // Snapshot 50: abgelaufene nicht als aktiv zeigen
   const w=await env.DB.prepare(`SELECT id,category,severity,source,status,seen_at,created_at,expires_at FROM moderation_warnings WHERE user_id=? ORDER BY id DESC LIMIT 20`).bind(user.id).all();
   const s=await env.DB.prepare(`SELECT id,category,days,permanent,until,revoked_at,created_at FROM moderation_strikes WHERE user_id=? ORDER BY id DESC LIMIT 20`).bind(user.id).all();
   const act=await env.DB.prepare(`SELECT COUNT(*) AS n FROM moderation_warnings WHERE user_id=? AND status='active' AND expires_at>?`).bind(user.id,nowIso()).first();
   const active=act?act.n:0;
   const strikeCount=(s.results||[]).filter(x=>!x.revoked_at).length;
   const nextDays=strikeCount===0?1:strikeCount===1?7:strikeCount===2?30:null;
-  const appeal=await env.DB.prepare(`SELECT id,created_at FROM moderation_appeals WHERE user_id=? AND status='open'`).bind(user.id).first();
+  const appeal=await env.DB.prepare(`SELECT id,status,created_at,decided_at FROM moderation_appeals WHERE user_id=? ORDER BY id DESC LIMIT 1`).bind(user.id).first();
   return json(200,{ok:true,warnings:w.results||[],active_warnings:active,strikes:s.results||[],suspension:susp,
-   next_strike:{days:nextDays,permanent:nextDays===null},appeal_open:!!appeal,main_admin:isMainAdmin(user)});
+   next_strike:{days:nextDays,permanent:nextDays===null},appeal_open:!!appeal&&appeal.status==='open',appeal_status:appeal?appeal.status:null,main_admin:isMainAdmin(user)});
  }
  if(path==='me/moderation/ack'&&request.method==='POST'){
   await env.DB.prepare(`UPDATE moderation_warnings SET seen_at=CURRENT_TIMESTAMP WHERE user_id=? AND seen_at IS NULL`).bind(user.id).run();
@@ -497,7 +508,8 @@ export async function handleModeration(request,env,path){
  }
  if(path==='me/moderation/appeal'&&request.method==='POST'){
   if(body.text!=null&&typeof body.text!=='string')return json(400,{ok:false,error:'Bitte kurz begründen.'});
-  const text=String(body.text||'').trim().slice(0,1000);
+  const text=String(body.text||'').trim();
+  if(text.length>1000)return json(400,{ok:false,error:'Einspruch zu lang: maximal 1000 Zeichen.'}); // Snapshot 50: nicht still kuerzen
   if(text.length<5)return json(400,{ok:false,error:'Bitte kurz begründen.'});
   const open=await env.DB.prepare(`SELECT id FROM moderation_appeals WHERE user_id=? AND status='open'`).bind(user.id).first();
   if(open)return json(409,{ok:false,error:'Dein Einspruch ist schon gesendet und wird geprüft.'});
@@ -512,6 +524,20 @@ export async function handleModeration(request,env,path){
    const s=await env.DB.prepare(`SELECT s.*,u.username FROM moderation_strikes s JOIN users u ON u.id=s.user_id ORDER BY s.id DESC LIMIT 100`).all();
    const a=await env.DB.prepare(`SELECT a.*,u.username FROM moderation_appeals a JOIN users u ON u.id=a.user_id WHERE a.status='open' ORDER BY a.id DESC LIMIT 50`).all();
    return json(200,{ok:true,warnings:w.results||[],strikes:s.results||[],appeals:a.results||[]});
+  }
+  if(path==='admin/moderation/appeal-reject'&&request.method==='POST'){
+   // Snapshot 50: Einspruch ablehnen koennen - vorher blieb er fuer
+   // immer 'open' und der Nutzer konnte nie wieder Einspruch einlegen.
+   const targetId=Number.isSafeInteger(body.user_id)&&body.user_id>=1?body.user_id:null;
+   const target=targetId?await env.DB.prepare(`SELECT * FROM users WHERE id=?`).bind(targetId).first():null;
+   if(!target)return json(404,{ok:false,error:'Nutzer nicht gefunden.'});
+   if(isMainAdmin(target))return json(403,{ok:false,error:'Haupt-Admin ist geschützt.'});
+   if(target.suspension_kind==='permanent'&&roleOf(user)!=='superadmin')return json(403,{ok:false,error:'Dauerhafte Sperre kann nur Superadmin entscheiden.'});
+   const upd=await env.DB.prepare(`UPDATE moderation_appeals SET status='rejected',decided_at=CURRENT_TIMESTAMP WHERE user_id=? AND status='open'`).bind(targetId).run();
+   if(!upd||!upd.meta||upd.meta.changes===0)return json(404,{ok:false,error:'Kein offener Einspruch.'});
+   try{await env.DB.prepare(`INSERT INTO admin_audit(actor_id,action,target_user_id,details) VALUES(?,?,?,?)`).bind(user.id,'moderation_appeal_reject',targetId,'{}').run()}catch(e){}
+   await logEvent(env,targetId,null,'appeal_rejected','admin');
+   return json(200,{ok:true,appeal_status:'rejected'});
   }
   if(path==='admin/moderation/revoke'&&request.method==='POST'){
    const targetId=Number.isSafeInteger(body.user_id)&&body.user_id>=1?body.user_id:null;

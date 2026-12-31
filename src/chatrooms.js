@@ -97,7 +97,7 @@
 // handleChatRooms normalisiert den Pfad selbst (mit/ohne /api/-Präfix)
 // und antwortet 404 für unbekannte chat-rooms-Routen.
 
-import { moderate } from './moderation.js';
+import { moderate, classifyText } from './moderation.js';
 
 const SESSION_COOKIE = '__Host-flivanto_session';
 const MAX_BODY_BYTES = 16384;
@@ -294,7 +294,10 @@ async function getSessionUser(request, env) {
     }
   }
   if (!user) return null;
-  if ((user.is_banned && !isMainAdmin(user)) || !user.email_verified_at || user.deactivated_at)
+  // Snapshot 50: Session Gesperrter nicht loeschen, sonst ist der
+  // Einspruch (me/moderation/appeal) unerreichbar; requireAdult und
+  // das Router-Gate blockieren damit trotzdem alles andere.
+  if (!user.email_verified_at || user.deactivated_at)
     await env.DB.prepare('DELETE FROM sessions WHERE token_hash=?').bind(tokenHash).run().catch(() => {});
   return user;
 }
@@ -544,10 +547,17 @@ async function rateLimit(env, userId, action, limit, windowSec) {
 
 // ---------- Ansichten / Laden ----------
 function roomView(r, meId) {
+  // Snapshot 50: Alt-Raeume (vor der Moderation angelegt) mit
+  // verbotenem Namen/Beschreibung nicht weiter anzeigen. Nur
+  // warn/permanent wird versteckt, Doku-/Gesundheits-Kontext bleibt.
+  // Keine Verwarnung beim Lesen; Admin-Meldungen zeigen den Namen
+  // weiter zur Moderation.
+  const nameBad = ['warn', 'permanent'].includes(classifyText(r.name || '', 'chat').action);
+  const descBad = ['warn', 'permanent'].includes(classifyText(r.description || '', 'chat').action);
   return {
     id: r.id,
-    name: r.name,
-    description: r.description || '',
+    name: nameBad ? '🚫 Entfernter Raumname' : r.name,
+    description: descBad ? '' : (r.description || ''),
     max_members: r.max_members,
     visibility: r.visibility === 'private' ? 'private' : 'public',
     is_private: r.visibility === 'private',
@@ -1201,8 +1211,14 @@ export async function handleChatRooms(request, env, path) {
         // Bild ohne Bildunterschrift wird als body=' ' gespeichert
         // (CHECK der Bestandstabelle verlangt Länge>=1); hier ehrlich
         // als leerer Text ausgeliefert.
-        body: m.deleted_at ? null : (String(m.body || '').trim() ? m.body : ''),
-        image: (!m.deleted_at && m.image_mime) ? {
+        // Snapshot 50: Alt-Nachrichten mit verbotenem Text verstecken
+        // (warn/permanent), ohne Verwarnung beim Lesen.
+        body: (m.deleted_at || ['warn', 'permanent'].includes(classifyText(m.body || '', 'chat').action))
+          ? null : (String(m.body || '').trim() ? m.body : ''),
+        moderated: !m.deleted_at &&
+          ['warn', 'permanent'].includes(classifyText(m.body || '', 'chat').action),
+        image: (!m.deleted_at && m.image_mime &&
+          !['warn', 'permanent'].includes(classifyText(m.body || '', 'chat').action)) ? {
           mime: m.image_mime, width: m.image_width, height: m.image_height,
           byte_size: m.image_byte_size,
           url: `/api/chat-rooms/${roomId}/messages/${m.id}/image`,

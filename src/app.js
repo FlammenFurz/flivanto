@@ -18,6 +18,10 @@
 //   deleted via API and his wallet floor is never lowered.
 // - No fake money: real-money top-up is not implemented here and the
 //   API says so honestly (503) until a payment provider is connected.
+// Snapshot 50 (KI7): Spielraeume ohne Live (Warteraum/Code/Chat/
+// Zuschauer/KI-Fueller klar als KI markiert, Staerke Standard
+// "normal" = normales Spielerniveau, keine ueberstarke KI).
+import { moderate } from './moderation.js';
 
 export const WALLET_FLOOR = { coins: 6711409396, diamonds: 55500000000 }; // main admin only
 const ROLES = { user: 0, moderator: 1, admin: 2, superadmin: 3 };
@@ -204,6 +208,12 @@ async function createSession(env, req, userId) {
     'INSERT INTO sessions(user_id, token_hash, user_agent, expires_at, last_seen_at) VALUES(?1,?2,?3,?4,?5)',
     userId, await sha256hex(token), (req.headers.get('user-agent') || '').slice(0, 200),
     addMs(SESSION_DAYS * 86400e3), nowIso());
+  // Snapshot 50: Multi-Device bleibt, aber kein unbegrenztes
+  // Session-Wachstum per Login-Schleife (aelteste ueber 100 weg).
+  try {
+    await run(env, `DELETE FROM sessions WHERE user_id=?1 AND id NOT IN
+      (SELECT id FROM sessions WHERE user_id=?1 ORDER BY id DESC LIMIT 100)`, userId);
+  } catch { /* egal */ }
   return token;
 }
 async function currentUser(env, req) {
@@ -296,6 +306,12 @@ async function sendEmail(env, to, subject, html) {
   throw new Error('email_not_configured');
 }
 const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// Snapshot 50: JSON in <script> muss </script> im Wert entschaerfen -
+// JSON.stringify allein liess ?token=</script><script>... als
+// reflektiertes XSS auf der App-Origin durch (beide Mail-Seiten).
+const scriptJson = (v) => JSON.stringify(v).replace(/[<>&\u2028\u2029]/g,
+  (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+const LANDING_CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 
 async function issueEmailToken(env, user, purpose) {
   const token = randomToken();
@@ -314,6 +330,12 @@ async function mailTokenLink(env, user, purpose) {
     user.id, purpose, id);
   if (env.DEV_MODE === '1' && !emailConfigured(env)) { await dropOthers(); return token; } // local dev: no mail sent
   const origin = (env.APP_ORIGIN || '').replace(/\/$/, '');
+  // Snapshot 50: ohne gueltige APP_ORIGIN waere der Mail-Link relativ
+  // und unbrauchbar - ehrlich fehlschlagen (alter Link bleibt, s. u.)
+  // statt ein Konto zu erzeugen, das nie bestaetigt werden kann.
+  let originOk = false;
+  try { const u = new URL(origin); originOk = u.protocol === 'https:' || u.hostname === 'localhost' || u.hostname === '127.0.0.1'; } catch { /* ungueltig */ }
+  if (!originOk) throw new Error('app_origin_not_configured');
   const path = purpose === 'verify' ? '/api/verify-email' : '/api/password-reset/confirm-page';
   const link = `${origin}${path}?token=${encodeURIComponent(token)}`;
   const subject = purpose === 'verify'
@@ -398,6 +420,7 @@ async function register(env, req, body) {
   if (!(await limitBy(env, req, 'register-ip', '', 20, 3600))) return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.');
   const devMode = env.DEV_MODE === '1';
   if (!emailConfigured(env) && !devMode) return fail(503, 'email_not_configured', 'E-Mail-Bestätigung ist noch nicht aktiviert.');
+  if (emailConfigured(env) && !devMode && !env.APP_ORIGIN) return fail(503, 'email_not_configured', 'E-Mail-Bestätigung ist noch nicht aktiviert.');
   const existing = await first(env, 'SELECT id FROM users WHERE username=?1 OR email=?2', username, email);
   if (existing) return fail(409, 'already_registered', 'Benutzername oder E-Mail ist bereits registriert.');
   const passwordHash = await hashPassword(password);
@@ -416,7 +439,10 @@ async function register(env, req, body) {
   let devToken = null;
   try {
     const token = await mailTokenLink(env, user, 'verify');
-    if (devMode && !emailConfigured(env)) devToken = token; // local tests only
+    // Snapshot 50: Dev-Token nie an eine fremde Origin herausgeben,
+    // selbst wenn DEV_MODE in Produktion falsch gesetzt waere.
+    const host = new URL(req.url).hostname;
+    if (devMode && !emailConfigured(env) && ['localhost', '127.0.0.1', '[::1]'].includes(host)) devToken = token;
   } catch {
     // Roll back: no orphan unverified account the user can never confirm.
     await run(env, 'DELETE FROM users WHERE id=?1', user.id);
@@ -434,12 +460,12 @@ function verifyLandingPage(token) {
 <h1>Flivanto</h1><p id="s">E-Mail wird bestätigt …</p>
 <script>
 fetch('/api/verify-email',{method:'POST',headers:{'content-type':'application/json','x-flivanto-csrf':'1'},
-body:JSON.stringify({token:${JSON.stringify(token)}})})
+body:JSON.stringify({token:${scriptJson(token)}})})
 .then(r=>r.json()).then(d=>{ if(d.ok){ location.href='/'; }
-else document.getElementById('s').innerHTML=(d.error||'Link ungültig oder abgelaufen.')+'<br><br><a href="/" style="color:#ff8fbf">Zur Anmeldung – dort kannst du eine neue Bestätigungs-E-Mail anfordern</a>'; })
+else{const s=document.getElementById('s');s.textContent=d.error||'Link ungültig oder abgelaufen.';const a=document.createElement('a');a.href='/';a.style.color='#ff8fbf';a.textContent='Zur Anmeldung – dort kannst du eine neue Bestätigungs-E-Mail anfordern';s.append(document.createElement('br'),document.createElement('br'),a);} })
 .catch(()=>document.getElementById('s').textContent='Fehler. Bitte Link erneut öffnen.');
 </script></body></html>`;
-  return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'content-security-policy': "frame-ancestors 'none'" } });
+  return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'content-security-policy': LANDING_CSP } });
 }
 
 // Snapshot 48: erst ansehen + Berechtigung pruefen, dann verbrauchen -
@@ -480,6 +506,9 @@ async function resendVerification(env, req, body) {
   const email = norm(body.email);
   const generic = json(202, { ok: true, message: 'Wenn ein Konto existiert, wurde ein neuer Link gesendet.' });
   if (!isEmail(email)) return generic;
+  // Snapshot 50: auch pro IP, sonst Mail-Bombing vieler Adressen /
+  // Brevo-Kontingent per Direkt-API (Antwort bleibt generisch).
+  if (!(await limitBy(env, req, 'resend-ip', '', 10, 3600))) return generic;
   if (!(await limitBy(env, req, 'resend', email, 3, 3600))) return generic;
   const user = await first(env, 'SELECT * FROM users WHERE email=?1 AND email_verified_at IS NULL AND is_banned=0', email);
   if (user && emailConfigured(env)) { try { await mailTokenLink(env, user, 'verify'); } catch { /* generic answer */ } }
@@ -527,12 +556,16 @@ async function passwordResetRequest(env, req, body) {
   const email = norm(body.email);
   const generic = json(202, { ok: true, message: 'Wenn ein Konto existiert, wurde ein Link gesendet.' });
   if (!isEmail(email)) return generic;
+  if (!(await limitBy(env, req, 'pwreset-ip', '', 10, 3600))) return generic;
   if (!(await limitBy(env, req, 'pwreset', email, 3, 3600))) return generic;
   const user = await first(env, 'SELECT * FROM users WHERE email=?1 AND email_verified_at IS NOT NULL AND is_banned=0', email);
   if (user && emailConfigured(env)) { try { await mailTokenLink(env, user, 'password_reset'); } catch { /* generic */ } }
   return generic;
 }
 async function passwordResetConfirm(env, req, body) {
+  // Snapshot 50: Die Checkbox auf der Reset-Seite war Dekoration
+  // (wurde nicht gesendet/geprueft) - jetzt echt wie Login/Register.
+  if (!humanOk(body)) return fail(403, 'human_required', 'Bitte bestätige: Ich bin kein Roboter.');
   if (!(await limitBy(env, req, 'pwreset-confirm', '', 30, 3600))) return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.');
   const password = isStr(body.password) ? body.password : '';
   if (password.length < 8 || password.length > 200) return fail(400, 'weak_password', 'Passwort mindestens 8 Zeichen.');
@@ -555,7 +588,7 @@ async function patchProfile(env, req, user, body) {
   const allowed = ['display_name', 'bio', 'show_city', 'show_distance', 'visibility'];
   const keys = Object.keys(body);
   const foreign = keys.filter((k) => !allowed.includes(k));
-  if (foreign.length) return fail(400, 'field_not_changeable', `Nicht änderbar: ${foreign.join(', ')}`);
+  if (foreign.length) return fail(400, 'field_not_changeable', `Nicht änderbar: ${foreign.slice(0, 5).map((k) => k.slice(0, 40)).join(', ')}`);
   const sets = [], vals = [];
   let i = 1;
   // Snapshot 47: strikt wie Legacy-Validierung - keine Typ-Coercion
@@ -610,10 +643,16 @@ async function changePassword(env, req, user, body) {
   if (password.length < 8 || password.length > 200) return fail(400, 'weak_password', 'Passwort mindestens 8 Zeichen.');
   await run(env, 'UPDATE users SET password_hash=?1, updated_at=?2 WHERE id=?3', await hashPassword(password), nowIso(), user.id);
   await run(env, 'DELETE FROM sessions WHERE user_id=?1 AND id<>?2', user.id, user.session_id);
+  // Snapshot 50: auch die eigene Sitzung rotieren - ein vorher
+  // abgegriffenes Cookie wird mit dem Passwortwechsel wertlos.
+  const freshToken = randomToken();
+  const rotated = await run(env, 'UPDATE sessions SET token_hash=?1, last_seen_at=?2 WHERE id=?3',
+    await sha256hex(freshToken), nowIso(), user.session_id);
   if (emailConfigured(env)) {
     try { await sendEmail(env, user.email, 'Flivanto – Passwort geändert', '<p>Dein Flivanto-Passwort wurde geändert. Andere Geräte wurden abgemeldet.</p>'); } catch { /* non-fatal */ }
   }
-  return json(200, { ok: true, message: 'Passwort geändert, andere Geräte abgemeldet.' });
+  return json(200, { ok: true, message: 'Passwort geändert, andere Geräte abgemeldet.' },
+    rotated.meta?.changes ? { 'set-cookie': sessionCookie(req, freshToken, SESSION_DAYS * 86400) } : {});
 }
 
 async function exportData(env, user) {
@@ -860,6 +899,270 @@ async function adminTarget(env, actor, id) {
   return { target };
 }
 
+
+// ---------- Spielraeume ohne Live (Snapshot 50, KI7) ----------
+// Warteraum + Beitritt per Raum/Code + Zuschauer + Spiel-Chat +
+// KI-Fueller. Ehrliche Grenze: Das ist Raum-/Lobby-Backend, KEINE
+// Spiel-Engine - Zuege/Punkte je Spiel laufen weiter nur im Live,
+// bis das Frontend die 57 Spiele an diese Raeume anbindet.
+// KI-Fueller sind KEINE Fake-Menschen: keine user_id, kein Profil,
+// in jeder Antwort is_ai:true + "Bot Tim (Computer)" usw.
+// Kommt ein Mensch dazu, ersetzt er einen KI-Platz (auch mitten im
+// Spiel): ai_fillers-1, Raumstatus/Chat/Mitglieder bleiben, der
+// uebernommene Platz steht als ai_slot am Mitglied (Zustand/Punkte
+// des Platzes bleiben damit zuordenbar, sobald die Spiel-Engine
+// an diese Raeume angebunden ist).
+// KI-Staerke: Standard "normal" = normales Spielerniveau wie jeder
+// andere Spieler; erlaubt nur leicht|normal, keine ueberstarke KI.
+const AI_STRENGTHS = ['leicht', 'normal'];
+const GAME_ROOM_DDL = [
+  `CREATE TABLE IF NOT EXISTS game_rooms(id INTEGER PRIMARY KEY AUTOINCREMENT,host_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,game_type TEXT NOT NULL,title TEXT NOT NULL DEFAULT '',visibility TEXT NOT NULL DEFAULT 'code' CHECK(visibility IN ('public','code')),join_code TEXT NOT NULL UNIQUE,status TEXT NOT NULL DEFAULT 'waiting' CHECK(status IN ('waiting','playing','ended')),max_players INTEGER NOT NULL DEFAULT 4,ai_fillers INTEGER NOT NULL DEFAULT 0,ai_strength TEXT NOT NULL DEFAULT 'normal' CHECK(ai_strength IN ('leicht','normal')),created_at TEXT NOT NULL DEFAULT (datetime('now')),updated_at TEXT NOT NULL DEFAULT (datetime('now')),started_at TEXT,ended_at TEXT)`,
+  `CREATE TABLE IF NOT EXISTS game_room_members(room_id INTEGER NOT NULL REFERENCES game_rooms(id) ON DELETE CASCADE,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,role TEXT NOT NULL DEFAULT 'player' CHECK(role IN ('player','spectator')),ai_slot INTEGER,joined_at TEXT NOT NULL DEFAULT (datetime('now')),PRIMARY KEY(room_id,user_id))`,
+  `CREATE TABLE IF NOT EXISTS game_room_messages(id INTEGER PRIMARY KEY AUTOINCREMENT,room_id INTEGER NOT NULL REFERENCES game_rooms(id) ON DELETE CASCADE,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,body TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT (datetime('now')))`,
+  `CREATE INDEX IF NOT EXISTS idx_game_room_messages_room ON game_room_messages(room_id,id)`,
+  `CREATE INDEX IF NOT EXISTS idx_game_rooms_status ON game_rooms(status,visibility,id)`,
+];
+let gameTablesReady = null;
+function ensureGameTables(env) {
+  if (!gameTablesReady) {
+    gameTablesReady = (async () => { for (const sql of GAME_ROOM_DDL) await run(env, sql); })()
+      .catch((e) => { gameTablesReady = null; throw e; });
+  }
+  return gameTablesReady;
+}
+const joinCode = () => {
+  const alphabet = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // ohne 0/O/1/I/L
+  return [...crypto.getRandomValues(new Uint8Array(6))].map((b) => alphabet[b % alphabet.length]).join('');
+};
+function aiStrengthOf(body, fallback = 'normal') {
+  const v = body.ai_strength == null ? fallback : body.ai_strength;
+  return AI_STRENGTHS.includes(v) ? v : null; // 'stark' ehrlich abgelehnt
+}
+async function gameRoomView(env, room, viewer) {
+  const members = await all(env,
+    `SELECT m.user_id,m.role,m.ai_slot,m.joined_at,u.username,u.display_name
+     FROM game_room_members m JOIN users u ON u.id=m.user_id
+     WHERE m.room_id=?1 ORDER BY CASE m.role WHEN 'player' THEN 0 ELSE 1 END, m.joined_at, m.user_id`,
+    room.id);
+  const mine = members.find((m) => m.user_id === viewer.id) || null;
+  const players = members.filter((m) => m.role === 'player').length;
+  const BOT_NAMES = ['Bot Tim', 'Bot Lisa', 'Bot Max', 'Bot Mia', 'Bot Ben', 'Bot Emma', 'Bot Paul', 'Bot Lena', 'Bot Finn', 'Bot Sara', 'Bot Leon', 'Bot Anna', 'Bot Jonas', 'Bot Marie', 'Bot Luca', 'Bot Sophie', 'Bot Noah', 'Bot Laura', 'Bot Elias', 'Bot Nina'];
+  const ai = Array.from({ length: room.ai_fillers }, (_, i) => ({
+    user_id: null, username: null, display_name: `${BOT_NAMES[i] || `Bot ${i + 1}`} (Computer)`,
+    role: 'player', is_ai: true, ai_strength: room.ai_strength, is_host: false,
+  }));
+  return {
+    id: room.id, game_type: room.game_type, title: room.title,
+    visibility: room.visibility, status: room.status,
+    waiting_room: room.status === 'waiting',
+    max_players: room.max_players, players, spectators: members.length - players,
+    ai_fillers: room.ai_fillers, ai_strength: room.ai_strength,
+    host_id: room.host_id, is_host: room.host_id === viewer.id,
+    my_role: mine ? mine.role : null, my_user_id: viewer.id,
+    // Code nur fuer Mitglieder (zum Weitergeben), nie in Listen/oeffentlich.
+    ...(mine ? { join_code: room.join_code } : {}),
+    members: members.map((m) => ({
+      user_id: m.user_id, username: m.username, display_name: m.display_name,
+      role: m.role, is_ai: false, is_host: m.user_id === room.host_id,
+      ai_slot: m.ai_slot ?? null, joined_at: m.joined_at,
+    })).concat(ai),
+    created_at: room.created_at, started_at: room.started_at, ended_at: room.ended_at,
+  };
+}
+async function loadGameRoom(env, id) {
+  await ensureGameTables(env);
+  // Verlassene Warteraeume ehrlich beenden statt ewig "offen" zeigen.
+  try {
+    await run(env, `UPDATE game_rooms SET status='ended',ended_at=?1
+      WHERE status='waiting' AND replace(created_at,' ','T')<?2`,
+      nowIso(), new Date(Date.now() - 24 * 3600e3).toISOString());
+  } catch { /* egal */ }
+  return first(env, 'SELECT * FROM game_rooms WHERE id=?1', id);
+}
+async function joinGameRoom(env, user, room, mode, replaceAi = false) {
+  if (room.status === 'ended') return fail(409, 'room_ended', 'Dieser Spielraum ist beendet.');
+  const mine = await first(env, 'SELECT role,ai_slot FROM game_room_members WHERE room_id=?1 AND user_id=?2', room.id, user.id);
+  let replacedAiSlot = mine?.ai_slot ?? null;
+  if (mode === 'player' && (!mine || mine.role !== 'player')) {
+    const row = await first(env, `SELECT COUNT(*) AS c FROM game_room_members WHERE room_id=?1 AND role='player'`, room.id);
+    const humans = row?.c ?? 0;
+    if (humans >= room.max_players) return fail(409, 'room_full', 'Dieser Spielraum ist voll.');
+    // Mitten im Spiel nur ueber einen KI-Platz rein; im Warteraum
+    // ersetzt ein Mensch die KI, wenn der Raum sonst voll waere
+    // oder replace_ai ausdruecklich gesetzt ist. Spiel laeuft
+    // weiter: Status, Chat und Mitglieder bleiben unveraendert.
+    const mustReplace = room.status === 'playing' || humans + room.ai_fillers >= room.max_players;
+    if (mustReplace || replaceAi) {
+      if (room.ai_fillers <= 0) {
+        return room.status === 'playing'
+          ? fail(409, 'game_already_started', 'Das Spiel läuft schon und kein KI-Platz ist frei – du kannst als Zuschauer beitreten.')
+          : fail(409, 'room_full', 'Dieser Spielraum ist voll.');
+      }
+      const dec = await run(env,
+        'UPDATE game_rooms SET ai_fillers=ai_fillers-1,updated_at=?1 WHERE id=?2 AND ai_fillers>0',
+        nowIso(), room.id);
+      if (!dec.meta?.changes) return fail(409, 'room_full', 'Dieser Spielraum ist voll.');
+      replacedAiSlot = room.ai_fillers; // uebernommener KI-Platz (1-basiert)
+      room = await loadGameRoom(env, room.id);
+    }
+  } else if (mode === 'spectator' && !mine) {
+    const row = await first(env, `SELECT COUNT(*) AS c FROM game_room_members WHERE room_id=?1 AND role='spectator'`, room.id);
+    if ((row?.c ?? 0) >= 100) return fail(409, 'room_full', 'Zuschauer-Plätze sind voll.');
+  }
+  await run(env, `INSERT INTO game_room_members(room_id,user_id,role,ai_slot) VALUES(?1,?2,?3,?4)
+    ON CONFLICT(room_id,user_id) DO UPDATE SET role=excluded.role,ai_slot=excluded.ai_slot`,
+    room.id, user.id, mode, mode === 'player' ? replacedAiSlot : null);
+  return json(200, { ok: true, replaced_ai: replacedAiSlot != null && mode === 'player',
+    ai_slot: mode === 'player' ? replacedAiSlot : null,
+    room: await gameRoomView(env, room, user) });
+}
+async function gameRooms(env, req, user, body, path, method, url) {
+  await ensureGameTables(env);
+  if (path === '/api/game-rooms' && method === 'GET') {
+    await loadGameRoom(env, -1); // Ablauf-Aufraeumen wie beim Laden
+    const rows = await all(env,
+      `SELECT r.*,u.username AS host_username,
+        (SELECT COUNT(*) FROM game_room_members m WHERE m.room_id=r.id AND m.role='player') AS players,
+        (SELECT COUNT(*) FROM game_room_members m WHERE m.room_id=r.id AND m.role='spectator') AS spectators
+       FROM game_rooms r JOIN users u ON u.id=r.host_id
+       WHERE r.visibility='public' AND r.status IN ('waiting','playing')
+       ORDER BY r.id DESC LIMIT 51`);
+    return json(200, { ok: true, truncated: rows.length > 50, rooms: rows.slice(0, 50).map((r) => ({
+      id: r.id, game_type: r.game_type, title: r.title, status: r.status,
+      waiting_room: r.status === 'waiting', host_username: r.host_username,
+      max_players: r.max_players, players: r.players, spectators: r.spectators,
+      ai_fillers: r.ai_fillers, ai_strength: r.ai_strength, created_at: r.created_at,
+    })) }); // kein join_code in der Liste
+  }
+  if (path === '/api/game-rooms' && method === 'POST') {
+    if (!(await rateLimit(env, `game-room-create:${user.id}`, 10, 3600))) return fail(429, 'rate_limited', 'Zu viele Spielräume in kurzer Zeit.');
+    if (!isStr(body.game_type) || !/^[a-z0-9_-]{2,40}$/.test(body.game_type)) return fail(400, 'invalid_game', 'Ungültiges Spiel.');
+    const title = body.title == null ? '' : (isStr(body.title) ? body.title.trim() : null);
+    if (title === null || [...title].length > 80) return fail(400, 'invalid_title', 'Titel: bitte höchstens 80 Zeichen.');
+    const visibility = body.visibility == null ? 'code' : body.visibility;
+    if (!['public', 'code'].includes(visibility)) return fail(400, 'invalid_visibility', 'Ungültige Sichtbarkeit.');
+    const maxPlayers = body.max_players == null ? 4 : body.max_players;
+    if (!Number.isSafeInteger(maxPlayers) || maxPlayers < 2 || maxPlayers > 20) return fail(400, 'invalid_max_players', 'Spielerzahl: 2 bis 20.');
+    const aiFillers = body.ai_fillers == null ? 0 : body.ai_fillers;
+    if (!Number.isSafeInteger(aiFillers) || aiFillers < 0 || aiFillers > maxPlayers - 1) return fail(400, 'invalid_ai_fillers', 'KI-Mitspieler: 0 bis Spielerzahl minus 1.');
+    const aiStrength = aiStrengthOf(body);
+    if (!aiStrength) return fail(400, 'ai_strength_not_allowed', 'KI-Stärke nur leicht oder normal (normales Spielerniveau) – keine überstarke KI.');
+    if (title) {
+      const mod = await moderate(env, user, title, 'chat');
+      if (!mod.allowed) return fail(403, 'blocked', '🚫 Dieser Titel ist in Flivanto verboten.');
+    }
+    let room = null;
+    for (let attempt = 0; attempt < 5 && !room; attempt++) {
+      try {
+        const res = await run(env,
+          `INSERT INTO game_rooms(host_id,game_type,title,visibility,join_code,max_players,ai_fillers,ai_strength)
+           VALUES(?1,?2,?3,?4,?5,?6,?7,?8)`,
+          user.id, body.game_type, title, visibility, joinCode(), maxPlayers, aiFillers, aiStrength);
+        room = await first(env, 'SELECT * FROM game_rooms WHERE id=?1', res.meta?.last_row_id);
+      } catch (e) { if (!String(e?.message || '').includes('UNIQUE')) throw e; }
+    }
+    if (!room) return fail(503, 'room_create_failed', 'Spielraum konnte nicht erstellt werden. Bitte erneut versuchen.');
+    await run(env, `INSERT INTO game_room_members(room_id,user_id,role) VALUES(?1,?2,'player')`, room.id, user.id);
+    return json(201, { ok: true, room: await gameRoomView(env, room, user) });
+  }
+  if (path === '/api/game-rooms/join' && method === 'POST') {
+    // Code-Raten drosseln (pro Konto + IP), Antwort ohne Code-Leak.
+    if (!(await rateLimit(env, `game-room-join:${user.id}`, 20, 3600))) return fail(429, 'rate_limited', 'Zu viele Beitrittsversuche. Bitte später erneut.');
+    if (!(await limitBy(env, req, 'game-room-join-ip', '', 30, 3600))) return fail(429, 'rate_limited', 'Zu viele Beitrittsversuche. Bitte später erneut.');
+    const code = isStr(body.code) ? body.code.trim().toUpperCase() : '';
+    const mode = body.mode == null ? 'player' : body.mode;
+    if (!['player', 'spectator'].includes(mode)) return fail(400, 'invalid_mode', 'Bitte als Spieler oder Zuschauer beitreten.');
+    if (!/^[A-Z2-9]{6}$/.test(code)) return fail(404, 'room_not_found', 'Spielraum nicht gefunden. Bitte Code prüfen.');
+    if (body.replace_ai != null && typeof body.replace_ai !== 'boolean') return fail(400, 'invalid_replace_ai', 'Ungültige Angabe.');
+    const found = await first(env, 'SELECT id FROM game_rooms WHERE join_code=?1', code);
+    if (!found) return fail(404, 'room_not_found', 'Spielraum nicht gefunden. Bitte Code prüfen.');
+    return joinGameRoom(env, user, await loadGameRoom(env, found.id), mode, body.replace_ai === true);
+  }
+  const m = /^\/api\/game-rooms\/(\d+)(?:\/(join|leave|start|end|ai|messages))?$/.exec(path);
+  if (!m) return fail(404, 'not_found', 'Nicht gefunden.');
+  const room = await loadGameRoom(env, Number(m[1]));
+  const action = m[2] || null;
+  const allowed = !action ? ['GET'] : action === 'messages' ? ['GET', 'POST'] : ['POST'];
+  if (!allowed.includes(method)) return json(405, { ok: false, code: 'method_not_allowed', error: 'Methode nicht erlaubt.' }, { allow: allowed.join(', ') });
+  if (!room) return fail(404, 'room_not_found', 'Spielraum nicht gefunden.');
+  const mine = await first(env, 'SELECT role FROM game_room_members WHERE room_id=?1 AND user_id=?2', room.id, user.id);
+  if (!action && method === 'GET') {
+    if (!mine && room.visibility !== 'public') return fail(404, 'room_not_found', 'Spielraum nicht gefunden.');
+    return json(200, { ok: true, room: await gameRoomView(env, room, user) });
+  }
+  if (action === 'join') {
+    if (!mine && room.visibility !== 'public') return fail(404, 'room_not_found', 'Spielraum nicht gefunden. Bitte Code prüfen.');
+    const mode = body.mode == null ? 'player' : body.mode;
+    if (!['player', 'spectator'].includes(mode)) return fail(400, 'invalid_mode', 'Bitte als Spieler oder Zuschauer beitreten.');
+    if (body.replace_ai != null && typeof body.replace_ai !== 'boolean') return fail(400, 'invalid_replace_ai', 'Ungültige Angabe.');
+    return joinGameRoom(env, user, room, mode, body.replace_ai === true);
+  }
+  if (!mine) return fail(403, 'not_a_member', 'Bitte zuerst dem Spielraum beitreten.');
+  if (action === 'leave') {
+    await run(env, 'DELETE FROM game_room_members WHERE room_id=?1 AND user_id=?2', room.id, user.id);
+    if (room.host_id === user.id && room.status !== 'ended') {
+      await run(env, `UPDATE game_rooms SET status='ended',ended_at=?1,updated_at=?1 WHERE id=?2`, nowIso(), room.id);
+      return json(200, { ok: true, room_ended: true });
+    }
+    return json(200, { ok: true, room_ended: false });
+  }
+  if (action === 'messages' && method === 'GET') {
+    const after = Number(url.searchParams.get('after') || 0);
+    if (!Number.isSafeInteger(after) || after < 0) return fail(400, 'invalid_after', 'Ungültige Nachrichten-Position.');
+    const rows = await all(env,
+      `SELECT g.id,g.body,g.created_at,u.username,u.display_name,m.role
+       FROM game_room_messages g JOIN users u ON u.id=g.user_id
+       LEFT JOIN game_room_members m ON m.room_id=g.room_id AND m.user_id=g.user_id
+       WHERE g.room_id=?1 AND g.id>?2 ORDER BY g.id ASC LIMIT 101`, room.id, after);
+    return json(200, { ok: true, truncated: rows.length > 100,
+      messages: rows.slice(0, 100).map((r) => ({ ...r, is_ai: false })) });
+  }
+  if (action === 'messages' && method === 'POST') {
+    if (room.status === 'ended') return fail(409, 'room_ended', 'Dieser Spielraum ist beendet.');
+    if (!(await rateLimit(env, `game-room-chat:${user.id}`, 30, 60))) return fail(429, 'rate_limited', 'Zu viele Nachrichten in kurzer Zeit.');
+    const text = isStr(body.body) ? body.body.trim() : '';
+    if (!text || [...text].length > 500) return fail(400, 'invalid_message', 'Nachricht: bitte 1 bis 500 Zeichen.');
+    // Gleiche Moderation wie Chatraeume (Verwarnung/Strike, Haupt-
+    // Admin nur blockiert). KI schreibt hier nie als Mensch mit.
+    const mod = await moderate(env, user, text, 'chat');
+    if (!mod.allowed) {
+      const cat = mod.cls?.category === 'extremismus' ? 'rechtsextreme Inhalte'
+        : mod.cls?.category === 'csam' ? 'schwer verbotene Inhalte' : 'pornografische Inhalte';
+      return fail(403, mod.permanent ? 'permanent_ban' : mod.strike ? 'strike' : mod.warned ? 'warning' : 'blocked',
+        `🚫 Blockiert: ${cat} sind in Flivanto verboten.`);
+    }
+    const res = await run(env, 'INSERT INTO game_room_messages(room_id,user_id,body) VALUES(?1,?2,?3)', room.id, user.id, text);
+    return json(201, { ok: true, message: { id: res.meta?.last_row_id, body: text, username: user.username, display_name: user.display_name, role: mine.role, is_ai: false, created_at: nowIso() } });
+  }
+  // Ab hier nur Host: Start/Ende/KI-Fueller einstellen.
+  if (room.host_id !== user.id) return fail(403, 'host_only', 'Nur der Host kann das.');
+  if (action === 'ai') {
+    if (room.status !== 'waiting') return fail(409, 'game_already_started', 'KI-Mitspieler nur im Warteraum änderbar.');
+    const aiFillers = body.ai_fillers == null ? room.ai_fillers : body.ai_fillers;
+    const playersRow = await first(env, `SELECT COUNT(*) AS c FROM game_room_members WHERE room_id=?1 AND role='player'`, room.id);
+    if (!Number.isSafeInteger(aiFillers) || aiFillers < 0 || (playersRow?.c ?? 0) + aiFillers > room.max_players) {
+      return fail(400, 'invalid_ai_fillers', 'KI-Mitspieler passen nicht in diesen Raum.');
+    }
+    const aiStrength = aiStrengthOf(body, room.ai_strength);
+    if (!aiStrength) return fail(400, 'ai_strength_not_allowed', 'KI-Stärke nur leicht oder normal (normales Spielerniveau) – keine überstarke KI.');
+    await run(env, 'UPDATE game_rooms SET ai_fillers=?1,ai_strength=?2,updated_at=?3 WHERE id=?4', aiFillers, aiStrength, nowIso(), room.id);
+    return json(200, { ok: true, room: await gameRoomView(env, await loadGameRoom(env, room.id), user) });
+  }
+  if (action === 'start') {
+    if (room.status !== 'waiting') return fail(409, 'not_waiting', 'Dieser Spielraum wartet nicht mehr.');
+    const playersRow = await first(env, `SELECT COUNT(*) AS c FROM game_room_members WHERE room_id=?1 AND role='player'`, room.id);
+    if ((playersRow?.c ?? 0) + room.ai_fillers < 2) return fail(409, 'not_enough_players', 'Mindestens 2 Spieler nötig – oder KI-Mitspieler als Füller hinzufügen.');
+    await run(env, `UPDATE game_rooms SET status='playing',started_at=?1,updated_at=?1 WHERE id=?2 AND status='waiting'`, nowIso(), room.id);
+    return json(200, { ok: true, room: await gameRoomView(env, await loadGameRoom(env, room.id), user) });
+  }
+  if (action === 'end') {
+    if (room.status === 'ended') return fail(409, 'room_ended', 'Dieser Spielraum ist schon beendet.');
+    await run(env, `UPDATE game_rooms SET status='ended',ended_at=?1,updated_at=?1 WHERE id=?2`, nowIso(), room.id);
+    return json(200, { ok: true, room: await gameRoomView(env, await loadGameRoom(env, room.id), user) });
+  }
+  return fail(404, 'not_found', 'Nicht gefunden.');
+}
+
 // ---------- router ----------
 export async function handleRequest(req, env) {
   try {
@@ -877,6 +1180,7 @@ export async function handleRequest(req, env) {
         ok: db, app: 'Flivanto', db,
         email_verification: emailConfigured(env),
         real_money_topup_enabled: false,
+        upload_enabled: false, // ehrlich: kein Video-Upload (YouTube-Bereich statt Upload)
         captcha: false, human_checkbox_only: true,
       });
     }
@@ -908,14 +1212,14 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
  s.textContent='Wird gespeichert …';
  try{const r=await fetch('/api/password-reset/confirm',{method:'POST',
   headers:{'content-type':'application/json','x-flivanto-csrf':'1'},
-  body:JSON.stringify({token:${JSON.stringify(token)},password:p1})});
+  body:JSON.stringify({token:${scriptJson(token)},password:p1,human:document.getElementById('human').checked})});
   const d=await r.json().catch(()=>({}));
   if(r.ok&&d.ok){s.textContent='Passwort geändert. Du wirst zur Anmeldung weitergeleitet …';
    setTimeout(()=>location.href='/',1200);}
-  else s.innerHTML=(d.error||'Link ungültig oder abgelaufen.')+'<br><br><a href="/" style="color:#ff8fbf">Zur Anmeldung – dort kannst du einen neuen Link anfordern</a>';
+  else{s.textContent=d.error||'Link ungültig oder abgelaufen.';const a=document.createElement('a');a.href='/';a.style.color='#ff8fbf';a.textContent='Zur Anmeldung – dort kannst du einen neuen Link anfordern';s.append(document.createElement('br'),document.createElement('br'),a);}
  }catch(err){s.textContent='Fehler. Bitte Link erneut öffnen.'}};
 </script></body></html>`;
-      return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'content-security-policy': "frame-ancestors 'none'" } });
+      return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'content-security-policy': LANDING_CSP } });
     }
     if (!path.startsWith('/api/')) return fail(404, 'not_found', 'Nicht gefunden.');
 
@@ -936,6 +1240,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
       '/api/me/sessions/revoke': ['POST'], '/api/wallet': ['GET'],
       '/api/wallet/transactions': ['GET'], '/api/wallet/exchange': ['POST'],
       '/api/report': ['POST'],
+      '/api/game-rooms': ['GET', 'POST'], '/api/game-rooms/join': ['POST'],
     };
     const allowedMethods = ROUTE_METHODS[path]
       || (/^\/api\/users\/[a-z0-9._-]+$/.test(path) ? ['GET'] : null);
@@ -1085,6 +1390,9 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
     }
     if (path === '/api/wallet/exchange' && method === 'POST') return walletExchange(env, req, user, body);
     if (path === '/api/report' && method === 'POST') return createReport(env, req, user, body);
+    // Spielraeume ohne Live: nur registrierte, verifizierte 18+ Nutzer
+    // (requireUser oben + Sperr-Gate im Router).
+    if (path === '/api/game-rooms' || path.startsWith('/api/game-rooms/')) return gameRooms(env, req, user, body, path, method, url);
 
     // moderation (moderator+) and admin (admin+); invisible to everyone else
     if (path.startsWith('/api/moderation/') || path.startsWith('/api/admin/')) {
@@ -1145,6 +1453,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
       if (actionMatch && method === 'POST') {
         const { target, error } = await adminTarget(env, user, actionMatch[1]);
         if (error) return error;
+        if (!(await rateLimit(env, `admin-action:${user.id}`, 60, 60))) return fail(429, 'rate_limited', 'Zu viele Admin-Aktionen in kurzer Zeit.');
         const action = actionMatch[2];
         if (action === 'ban') {
           if (target.id === user.id) return fail(403, 'self_ban', 'Du kannst dich nicht selbst sperren.');
@@ -1191,6 +1500,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
 
     return fail(404, 'not_found', 'Nicht gefunden.');
   } catch (e) {
+    console.error('app', e && e.message);
     // Always JSON, never an empty/HTML error (that broke login once).
     return json(500, { ok: false, code: 'internal_error', error: 'Interner Fehler. Bitte versuche es gleich erneut.' });
   }

@@ -34,7 +34,16 @@ async function ensureCompatOnce(env){
    `CREATE TABLE IF NOT EXISTS admin_audit(id INTEGER PRIMARY KEY AUTOINCREMENT,actor_id INTEGER REFERENCES users(id) ON DELETE SET NULL,action TEXT NOT NULL,target_user_id INTEGER,details TEXT NOT NULL DEFAULT '{}',created_at TEXT NOT NULL DEFAULT (datetime('now')))`,
    `CREATE INDEX IF NOT EXISTS idx_admin_audit_id ON admin_audit(id DESC)`,
    // profiles: kanonische Sichtbarkeit/Stadt-Opt-in (app.js liest sie in /me)
-   `CREATE TABLE IF NOT EXISTS profiles(user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,account_visibility TEXT NOT NULL DEFAULT 'public',show_city INTEGER NOT NULL DEFAULT 0,show_distance INTEGER NOT NULL DEFAULT 0)`];
+   `CREATE TABLE IF NOT EXISTS profiles(user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,account_visibility TEXT NOT NULL DEFAULT 'public',show_city INTEGER NOT NULL DEFAULT 0,show_distance INTEGER NOT NULL DEFAULT 0)`,
+   // Snapshot 50: Spielraeume ohne Live (app.js gameRooms). KI-Fueller
+   // sind nur ai_fillers/ai_strength am Raum, keine Fake-Nutzer.
+   // ai_strength Standard 'normal' (normales Spielerniveau), max.
+   // 'normal' - keine ueberstarke KI. ai_slot = uebernommener KI-Platz.
+   `CREATE TABLE IF NOT EXISTS game_rooms(id INTEGER PRIMARY KEY AUTOINCREMENT,host_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,game_type TEXT NOT NULL,title TEXT NOT NULL DEFAULT '',visibility TEXT NOT NULL DEFAULT 'code' CHECK(visibility IN ('public','code')),join_code TEXT NOT NULL UNIQUE,status TEXT NOT NULL DEFAULT 'waiting' CHECK(status IN ('waiting','playing','ended')),max_players INTEGER NOT NULL DEFAULT 4,ai_fillers INTEGER NOT NULL DEFAULT 0,ai_strength TEXT NOT NULL DEFAULT 'normal' CHECK(ai_strength IN ('leicht','normal')),created_at TEXT NOT NULL DEFAULT (datetime('now')),updated_at TEXT NOT NULL DEFAULT (datetime('now')),started_at TEXT,ended_at TEXT)`,
+   `CREATE TABLE IF NOT EXISTS game_room_members(room_id INTEGER NOT NULL REFERENCES game_rooms(id) ON DELETE CASCADE,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,role TEXT NOT NULL DEFAULT 'player' CHECK(role IN ('player','spectator')),ai_slot INTEGER,joined_at TEXT NOT NULL DEFAULT (datetime('now')),PRIMARY KEY(room_id,user_id))`,
+   `CREATE TABLE IF NOT EXISTS game_room_messages(id INTEGER PRIMARY KEY AUTOINCREMENT,room_id INTEGER NOT NULL REFERENCES game_rooms(id) ON DELETE CASCADE,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,body TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT (datetime('now')))`,
+   `CREATE INDEX IF NOT EXISTS idx_game_room_messages_room ON game_room_messages(room_id,id)`,
+   `CREATE INDEX IF NOT EXISTS idx_game_rooms_status ON game_rooms(status,visibility,id)`];
   for(const s of stmts) await env.DB.prepare(s).run();
   for(const [t,n,d] of [
     ['users','is_main_admin','INTEGER NOT NULL DEFAULT 0'],
@@ -60,6 +69,12 @@ export async function handleRequest(request,env){
   // Snapshot 48: ohne DB ehrlich 503 statt 500/401-Raten in den
   // Unter-Handlern. Health antwortet selbst ehrlich (db:false, 503).
   if(!env.DB&&path!=='health') return errJson(503,'db_not_configured','Datenbank ist noch nicht verbunden. Bitte später erneut versuchen.');
+  // Snapshot 50: Upload ehrlich deaktiviert, direkt im Router -
+  // vorher fiel GET /api/upload bzw. POST /api/media/* ins Legacy
+  // und antwortete generisch 404 statt 503 upload_disabled.
+  // (GET media/* bleibt Legacy-404, videos/*-Aktionen bleiben echt.)
+  if(path==='upload'||(path.startsWith('media/')&&request.method.toUpperCase()!=='GET'))
+    return errJson(503,'upload_disabled','Video-Upload wurde entfernt. Nutze den YouTube-Bereich (YT) zum Ansehen und Merken von YouTube-Videos.');
   await ensureCompat(env);
   const gate=await suspensionGate(request,env,path); if(gate) return gate;
   if(path==='youtube'||path.startsWith('youtube/')||path.startsWith('admin/moderation')||path.startsWith('me/moderation')||path==='moderation/check-text') return handleModeration(request,env,path);
