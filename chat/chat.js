@@ -1,4 +1,13 @@
-/* Snapshot 87 / KI5 (4141–4150) – Chaträume/Freunde/Dating/
+/* Snapshot 89 / KI5 (4341–4350) – Chaträume nur Sprachnachricht
+   (Hats: alles Voice außer Livestream/Spiele, dort Wahl):
+   Raum-Composer ohne Textfeld/Emoji/Bild-Senden (Alt-Text/-Bild
+   nur Verlauf), Recorder max. 120 s mit Timer/Verwerfen/Vorschau
+   (generisch für Raum + Dating-Match), Senden POST
+   /chat-rooms/<id>/voice {audio_base64,mime,duration_ms,
+   client_msg_id}, Liste GET /chat-rooms/<id>/voice im Verlauf
+   (Dauer/Player), Audio /chat-rooms/voice/<id>/audio, eigene
+   DELETE /chat-rooms/voice/<id>. Erfolg nur Server-Bestätigung.
+   Vorher Snapshot 87 / KI5 (4141–4150) – Chaträume/Freunde/Dating/
    Postfach: api() nur mit echtem ok:true als Erfolg (4141),
    Koordinaten auch als Plus-Code/Karten-Parameter nie zeigen
    (4142), Aktions-Antworten (Sichtbarkeit/Löschen/Mod/Einladen/
@@ -13,7 +22,7 @@
    Vorschau, Verwerfen), Senden nur mit Server-Bestätigung,
    Abspielen mit Dauer, eigene löschen, Melden/Blockieren bleibt.
    Alte Textnachrichten bleiben als Verlauf sichtbar, neue gehen
-   nur als Voice. Normale Chaträume bleiben Text.
+   nur als Voice. (Snapshot 89: Chaträume jetzt ebenfalls Voice.)
    Vorher KI4 (4031–4040) – Chat/Dating: Block/Entblocken/Bann/
    Entbannen nur mit passender Server-Antwort als Erfolg (kein
    Fake-Erfolg bei falscher ID/Flag, „war schon …“ ehrlich),
@@ -279,15 +288,18 @@
     createOpen: $('flvc-create-open'),
     roomName: $('flvc-room-name'), roomMeta: $('flvc-room-meta'),
     chatStatus: $('flvc-chat-status'), messages: $('flvc-messages'),
-    jump: $('flvc-jump-new'), sendForm: $('flvc-send-form'),
-    input: $('flvc-input'), send: $('flvc-send'),
+    jump: $('flvc-jump-new'),
     back: $('flvc-back'), membersOpen: $('flvc-members-open'),
-    adminOpen: $('flvc-admin-open'), emojiOpen: $('flvc-emoji-open'),
-    emojiPanel: $('flvc-emoji-panel'), imageOpen: $('flvc-image-open'),
-    imageFile: $('flvc-image-file'), imagePreview: $('flvc-image-preview'),
-    imagePreviewImg: $('flvc-image-preview-img'),
-    imagePreviewInfo: $('flvc-image-preview-info'),
-    imageRemove: $('flvc-image-remove'),
+    adminOpen: $('flvc-admin-open'),
+    roomVoiceNote: $('flvc-room-voice-note'),
+    roomVoiceRecord: $('flvc-room-voice-record'),
+    roomVoiceTimer: $('flvc-room-voice-timer'),
+    roomVoiceCancel: $('flvc-room-voice-cancel'),
+    roomVoicePreview: $('flvc-room-voice-preview'),
+    roomVoicePreviewAudio: $('flvc-room-voice-preview-audio'),
+    roomVoicePreviewInfo: $('flvc-room-voice-preview-info'),
+    roomVoiceSend: $('flvc-room-voice-send'),
+    roomVoiceDiscard: $('flvc-room-voice-discard'),
     roomMenuOpen: $('flvc-room-menu-open'), members: $('flvc-members'),
     membersTitle: $('flvc-members-title'),
     tabs: $('flvc-tabs'), roomSort: $('flvc-room-sort'),
@@ -319,6 +331,7 @@
   var state = {
     rooms: [], roomsLoaded: false, query: '', filter: 'all',
     room: null,          // aktueller Raum (aus messages.room oder Liste)
+    roomVoice: [],       // 4341: Raum-Sprachnachrichten (Server-Liste)
     me: null,            // {id, role} aus messages.me
     members: [], messages: [], seenIds: {},
     lastId: 0, nearBottom: true, pollTimer: null, polling: false,
@@ -331,7 +344,6 @@
     inviteSeq: 0,        // Race-Schutz fuer die Einladungs-Suche
     canModerateGlobal: false, // nur eigenes Recht (Admin-Sheet), nie fremde Rollen
     isAdminGlobal: false,     // eigenes is_admin aus der Raumliste (me.is_admin)
-    pendingImage: null,  // {mime,data_base64,width,height,byte_size,previewUrl}
     reportCtx: null, confirmFn: null, lastFocus: null,
     tab: 'rooms', roomSort: 'recommended', membersQuery: '',
     friends: null, followRequests: null, friendsFilter: 'friends',
@@ -349,10 +361,10 @@
     adminSeq: 0, activitySeq: 0,
     roomsOffset: 0, friendsSeq: 0, inboxSeq: 0,
     manageSeq: 0, profileSeq: 0, openSheet: null, roomsError: false,
-    draftRoomId: null, matchReadSentId: 0, voiceReadSentId: 0,
+    matchReadSentId: 0, voiceReadSentId: 0,
     voiceRecorder: null, voiceStream: null, voiceChunks: [],
     voiceStartedAt: 0, voiceTimerInt: null, voicePreviewData: null,
-    voiceRecordingMatchId: null,
+    voiceRecordingTarget: null, // {kind:'room'|'match', id}
     matchNotice: null, matchNoticeId: null, badgesSeq: 0,
     /* Snapshot 50: Pagination fuer Meldungen/Sperren, Idempotenz-
        Schluessel fuer Sende-Retries (kein Doppel bei Timeout). */
@@ -360,7 +372,6 @@
     bansOffset: 0, bansHasMore: false, bansLoaded: [],
     activityBadgeUnknown: false, inboxBadgeUnknown: false,
     activityBadgePlus: false, inboxBadgePlus: false, /* Kappung: Summe ist Mindestwert */
-    pendingClientMsgs: {}, /* Snapshot 56: Idempotenz je Chat+Text bis Server-Erfolg */
     pendingCreateRooms: {}, /* Snapshot 56: Idempotenz je Raum-Entwurf */
     sheetSeq: 0, imageSeq: 0, datingLoadSeq: 0, /* Snapshot 52: Race-Schutz */
     myPerson: null, personProfileSeq: 0, /* Snapshot 53: eigenes/fremdes Profil */
@@ -392,8 +403,7 @@
     /* Snapshot 65 (1951/1952/1960): Lesestand-Gate je geöffnetem
        Chat (Ungelesen beim Öffnen + größte ID des ersten Fensters)
        und Entwürfe je Raum/Match (nur diese Sitzung, nie gesendet). */
-    roomReadGate: null, matchReadGate: null,
-    roomDrafts: {}
+    roomReadGate: null, matchReadGate: null
   };
 
   /* ---------- kleine Helfer ---------- */
@@ -655,14 +665,6 @@
     if (!state.busy['person-' + userId]) return false;
     toast('Für diese Person läuft schon eine Aktion. Bitte kurz warten.');
     return true;
-  }
-  /* Snapshot 65 (1960): Entwürfe je Chat merken (nur Speicher
-     dieser Sitzung) – Wechsel in einen anderen Raum/Match und
-     zurück verliert keinen Text, gesendet wird nichts automatisch. */
-  function saveRoomDraft() {
-    if (state.draftRoomId != null) {
-      state.roomDrafts[String(state.draftRoomId)] = els.input.value;
-    }
   }
   /* Snapshot 54 (860): Stadt nur anzeigen/als Gate zählen, wenn sie
      wirklich wie ein Stadtname aussieht – koordinatenähnliche Werte
@@ -2058,14 +2060,13 @@
     window.scrollTo(0, 0);
   }
   function showList() {
-    saveRoomDraft(); /* Snapshot 65 (1960) */
+    /* 4342: Raum-Aufnahme/Vorschau nie in einen anderen Chat. */
+    stopVoiceRecording(true, 'room'); discardVoicePreview('room');
     state.roomReadGate = null;
     stopPolling();
-    clearPendingImage();
-    els.emojiPanel.hidden = true;
-    els.emojiOpen.setAttribute('aria-expanded', 'false');
     state.room = null; state.me = null; state.members = [];
-    state.messages = []; state.seenIds = {}; state.lastId = 0;
+    state.messages = []; state.roomVoice = [];
+    state.seenIds = {}; state.lastId = 0;
     state.hasMoreOlder = false; state.lastReadSent = 0;
     state.oldestFetchedId = null;
     setView('rooms');
@@ -2090,39 +2091,23 @@
       loadRooms();
       return;
     }
-    /* Entwurf gehoert zu genau einem Raum: nie versehentlich in
-       einem anderen Raum senden, im selben Raum bleibt er erhalten. */
-    /* Snapshot 65 (1960): Entwurf je Raum – Wechsel und Rückkehr
-       behält den Text dieses Raums, nie den eines anderen. */
-    saveRoomDraft();
-    if (state.draftRoomId == null || String(state.draftRoomId) !== String(room.id)) {
-      clearPendingImage();
-    }
-    state.draftRoomId = room.id;
-    els.input.value = state.roomDrafts[String(room.id)] || '';
-    els.input.style.height = 'auto';
-    if (els.input.value) {
-      els.input.style.height =
-        Math.min(els.input.scrollHeight, 120) + 'px';
-    }
+    stopVoiceRecording(true, 'room'); discardVoicePreview('room');
     /* Snapshot 65 (1951): Ungelesen-Stand beim Öffnen festhalten.
        Neue Nachrichten per Polling dürfen ein Defizit älterer
        ungesehener Ungelesener nicht scheinbar auffüllen. */
     state.roomReadGate = { roomId: room.id,
       unread: count(room.unread_count), maxId: null };
-    els.emojiPanel.hidden = true;
-    els.emojiOpen.setAttribute('aria-expanded', 'false');
     state.room = room;
     state.membersQuery = '';
     if ($('flvc-members-search')) $('flvc-members-search').value = '';
     state.me = null; state.members = []; state.messages = [];
+    state.roomVoice = [];
     state.seenIds = {}; state.lastId = 0; state.nearBottom = true;
     state.hasMoreOlder = false; state.lastReadSent = 0;
     state.oldestFetchedId = null;
-    syncSendForm();
+    syncVoiceUi();
     els.roomName.textContent = cleanDisplayText(room.name, 80) || 'Chatraum';
     els.roomMeta.textContent = cleanDisplayText(room.description, 200);
-    syncInputCount();
     els.messages.replaceChildren(el('div', 'flvc-load', 'Nachrichten werden geladen …'));
     setStatus(els.chatStatus, '');
     els.jump.hidden = true;
@@ -2338,6 +2323,70 @@
     state.messages.sort(function (a, b) { return (num(a.id) || 0) - (num(b.id) || 0); });
     return changed;
   }
+
+  /* 4343: Raum-Sprachnachricht strikt prüfen (wie Match-Voice):
+     echte ID ohne Konflikt, Raum muss passen, Dauer 0,5–120 s,
+     gelieferte Audio-URL exakt der Voice-Endpunkt dieser ID.
+     Absender/Block/Berechtigung wie bei Raumnachrichten. */
+  function normalizeRoomVoice(raw, roomId) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    if (conflictingIds([raw.voice_id, raw.id]) ||
+        conflictingIds([raw.room_id, raw.chat_room_id])) return null;
+    var vid = validId(raw.voice_id != null ? raw.voice_id : raw.id);
+    var dur = count(raw.duration_ms);
+    if (vid == null || dur == null || dur < 500 || dur > 120000) return null;
+    var rawRoom = raw.room_id != null ? raw.room_id : raw.chat_room_id;
+    if (rawRoom != null && String(validId(rawRoom)) !== String(roomId))
+      return null;
+    if (isTrue(raw.deleted) || isTrue(raw.moderated)) return null;
+    if (raw.audio_url != null && str(raw.audio_url) !== '' &&
+        str(raw.audio_url) !== '/api/chat-rooms/voice/' + vid + '/audio' &&
+        str(raw.audio_url) !== API + '/chat-rooms/voice/' + vid + '/audio')
+      return null;
+    var m = normalizeMsg(Object.assign({}, raw, { id: vid }));
+    if (m.identityConflict) return null;
+    var senderIsMe = m.user_id != null &&
+      ((state.me && String(m.user_id) === String(state.me.id)) ||
+       (state.myId != null && String(m.user_id) === String(state.myId)));
+    if (!senderIsMe && (explicitlyIneligible(raw) || ageOutOfRange(raw) ||
+        (m.user_id != null && blockedIdSet()[String(m.user_id)])))
+      return null;
+    return { kind: 'voice', id: 'v' + vid, voice_id: vid,
+      room_id: roomId, duration_ms: dur,
+      audio_url: API + '/chat-rooms/voice/' +
+        encodeURIComponent(vid) + '/audio',
+      created_at: raw.created_at || null,
+      user_id: m.user_id, sender_id: m.sender_id,
+      username: m.username, display_name: m.display_name,
+      avatar_url: m.avatar_url, mine: senderIsMe || isTrue(m.mine) };
+  }
+  function roomVoiceSignature(list) {
+    return JSON.stringify(list.map(function (m) {
+      return [m.voice_id, m.user_id, m.duration_ms, m.created_at,
+        m.display_name, m.username, m.avatar_url, !!m.mine];
+    }));
+  }
+  /* Server-Liste ersetzt den Stand (Löschungen verschwinden);
+     Einzel-Merge nur für die bestätigte eigene Sende-Antwort. */
+  function mergeRoomVoice(list, roomId, replace) {
+    var before = roomVoiceSignature(state.roomVoice);
+    var byId = Object.create(null);
+    if (!replace) state.roomVoice.forEach(function (m) {
+      byId[String(m.voice_id)] = m;
+    });
+    (Array.isArray(list) ? list : []).forEach(function (raw) {
+      var m = normalizeRoomVoice(raw, roomId);
+      if (m) byId[String(m.voice_id)] = m;
+    });
+    state.roomVoice = Object.keys(byId).map(function (k) { return byId[k]; })
+      .sort(function (a, b) {
+        var da = parseDate(a.created_at), db = parseDate(b.created_at);
+        if (da && db && da.getTime() !== db.getTime())
+          return da.getTime() - db.getTime();
+        return num(a.voice_id) - num(b.voice_id);
+      });
+    return roomVoiceSignature(state.roomVoice) !== before;
+  }
   function markRead() {
     if (!state.room || !state.room.joined || !state.lastId) return;
     /* Snapshot 63/65 (1951): Ältere ungesehene Ungelesene nie als
@@ -2447,11 +2496,26 @@
        und Blockierungen auch ohne Neuoeffnen sichtbar werden. */
     var url = initial ? base + '/messages?limit=100'
       : base + '/messages?after_id=' + encodeURIComponent(state.lastId || 0) + '&limit=100';
+    /* 4344: Voice-Liste parallel zum Alt-Verlauf. Nur Teilnehmer
+       (joined bekannt false = Moderations-/Vorschau-Ansicht: kein
+       Call, ehrlicher Hinweis an der Voice-Leiste). Fehler der
+       Voice-Liste löscht den Verlauf nicht, wird aber gezeigt. */
+    var voicePromise = (state.room && state.room.joined === false)
+      ? Promise.resolve({ voiceSkipped: true })
+      : api(base + '/voice').then(function (vd) {
+          var list = vd && (Array.isArray(vd.voice_messages)
+            ? vd.voice_messages
+            : Array.isArray(vd.voice) ? vd.voice
+            : Array.isArray(vd.messages) ? vd.messages : null);
+          return list ? { voice: list }
+            : { voiceError: 'Sprachnachrichten konnten nicht geladen werden (unerwartete Server-Antwort).' };
+        }, function (e) { return { voiceError: e.message }; });
     return Promise.all([
       api(url),
       api(base + '/members?limit=200').catch(function (e) { return { membersError: e.message }; }),
       initial ? api(base).catch(function(){return null;})
-              : api(base + '/messages?limit=100').catch(function(){return null;})
+              : api(base + '/messages?limit=100').catch(function(){return null;}),
+      voicePromise
     ]).then(function (all) {
       var data = all[0] || {};
       if (!state.room || String(state.room.id) !== String(roomId)) return;
@@ -2520,7 +2584,7 @@
                        : state.room.my_role };
       }
       updateRoomMeta();
-      syncSendForm();
+      syncVoiceUi();
       var pollPrevLastId = state.lastId;
       var changed = mergeMessages(Array.isArray(data.messages) ? data.messages : [], initial);
       if (initial) state.hasMoreOlder = !!data.has_more;
@@ -2542,13 +2606,23 @@
           .filter(function (n) { return n != null; });
         if (afterIds.length) gapFrom = Math.max.apply(null, afterIds);
       }
-      /* Teilfehler nicht als „alles aktuell“ verkaufen: Mitglieder-
-         oder Frisch-Fenster-Fehler ehrlich als Hinweis zeigen. */
-      if (state.membersError || !all[2]) {
+      var voiceChanged = false, voiceError = null;
+      if (all[3] && Array.isArray(all[3].voice)) {
+        voiceChanged = mergeRoomVoice(all[3].voice, roomId, true);
+      } else if (all[3] && all[3].voiceError) {
+        voiceError = all[3].voiceError;
+      }
+      changed = changed || voiceChanged;
+      /* Teilfehler nicht als „alles aktuell“ verkaufen: Mitglieder-,
+         Frisch-Fenster- oder Voice-Fehler ehrlich als Hinweis. */
+      if (state.membersError || !all[2] || voiceError) {
         setStatus(els.chatStatus,
-          'Ein Teil konnte gerade nicht aktualisiert werden' +
-          (state.membersError ? ' (Teilnehmerliste)' : ' (Nachrichtenstand)') +
-          '. Angezeigt wird der letzte bekannte Stand.', true);
+          voiceError
+            ? 'Sprachnachrichten konnten nicht aktualisiert werden: ' +
+              voiceError + ' Angezeigt wird der letzte bekannte Stand.'
+            : 'Ein Teil konnte gerade nicht aktualisiert werden' +
+              (state.membersError ? ' (Teilnehmerliste)' : ' (Nachrichtenstand)') +
+              '. Angezeigt wird der letzte bekannte Stand.', true);
       } else {
         setStatus(els.chatStatus, '');
       }
@@ -2721,26 +2795,40 @@
       els.messages.appendChild(older);
     }
 
-    if (state.messages.length === 0) {
+    /* 4345: Alt-Text/-Bild und Voice chronologisch in einem Verlauf. */
+    var combined = state.messages.concat(state.roomVoice).sort(
+      function (a, b) {
+        var da = parseDate(a.created_at), db = parseDate(b.created_at);
+        var ta = da ? da.getTime() : 0, tb = db ? db.getTime() : 0;
+        if (ta !== tb) return ta - tb;
+        var ka = a.kind === 'voice' ? 1 : 0, kb = b.kind === 'voice' ? 1 : 0;
+        if (ka !== kb) return ka - kb;
+        return (num(a.voice_id != null ? a.voice_id : a.id) || 0) -
+          (num(b.voice_id != null ? b.voice_id : b.id) || 0);
+      });
+    if (combined.length === 0) {
       var empty = el('div', 'flvc-chat-empty');
-      empty.appendChild(el('span', 'big', '💬'));
+      empty.appendChild(el('span', 'big', '🎙️'));
       empty.appendChild(el('div', null, state.hasMoreOlder
         ? 'Hier sind gerade keine Nachrichten sichtbar (z. B. von blockierten Personen). Ältere kannst du oben laden.'
-        : 'Noch keine Nachrichten in diesem Raum. Schreib die erste!'));
+        : 'Noch keine Nachrichten in diesem Raum. Nimm die erste Sprachnachricht auf!'));
       els.messages.appendChild(empty);
       return;
     }
 
     var lastDay = '';
     var prevMsg = null;
-    state.messages.forEach(function (m) {
+    combined.forEach(function (m) {
       var day = dayLabel(m.created_at);
       var newDay = !!(day && day !== lastDay);
       if (newDay) {
         lastDay = day;
         els.messages.appendChild(el('div', 'flvc-day', day));
       }
-      var mine = !!(state.me && String(m.user_id) === String(state.me.id));
+      var mine = isTrue(m.mine) ||
+        !!(state.me && String(m.user_id) === String(state.me.id)) ||
+        !!(state.myId != null && m.user_id != null &&
+           String(m.user_id) === String(state.myId));
       /* Aufeinanderfolgende Nachrichten derselben Person (<=5 Min.)
          gruppieren: Avatar/Name nur einmal zeigen. */
       var grouped = false;
@@ -2756,8 +2844,34 @@
       var wrap = el('div', 'flvc-msg-wrap');
       var who = nameOf(m) + (mine ? ' (du)' : '');
       wrap.appendChild(el('p', 'flvc-msg-who', who));
-      var bubble = el('div', 'flvc-msg');
-      if (isTrue(m.deleted)) {
+      var bubble = el('div', 'flvc-msg' +
+        (m.kind === 'voice' ? ' flvc-msg-voice' : ''));
+      if (m.kind === 'voice') {
+        bubble.appendChild(el('span', 'flvc-voice-meta',
+          '🎙️ Sprachnachricht · ' + voiceDurationLabel(m.duration_ms)));
+        var vaudio = document.createElement('audio');
+        vaudio.controls = true; vaudio.preload = 'none';
+        vaudio.src = m.audio_url;
+        vaudio.setAttribute('aria-label',
+          'Sprachnachricht von ' + nameOf(m) + ' abspielen, Dauer ' +
+          voiceDurationLabel(m.duration_ms));
+        vaudio.addEventListener('error', function () {
+          setStatus(els.chatStatus,
+            'Sprachnachricht konnte nicht abgespielt werden. Bitte erneut laden.', true);
+        });
+        bubble.appendChild(vaudio);
+        var vActs = el('div', 'flvc-voice-actions');
+        if (mine) {
+          vActs.appendChild(smallBtn('🗑️ Löschen', 'ghost',
+            function (b) { deleteRoomVoiceMessage(m, b); }));
+        } else if (m.user_id != null) {
+          vActs.appendChild(smallBtn('🚩 Melden', 'ghost', function () {
+            openReport({ kind: 'member', userId: m.user_id,
+              name: nameOf(m) });
+          }));
+        }
+        if (vActs.childNodes.length) bubble.appendChild(vActs);
+      } else if (isTrue(m.deleted)) {
         bubble.textContent = 'Nachricht gelöscht';
       } else if (isTrue(m.moderated)) {
         /* Alt-Nachricht mit verbotenem Text: Server liefert body=null,
@@ -2802,7 +2916,9 @@
       if (t) wrap.appendChild(el('p', 'flvc-msg-time', t));
       row.appendChild(wrap);
 
-      if (!isTrue(m.deleted) && !isTrue(m.moderated)) {
+      /* Voice hat eigene Aktionen in der Bubble (kein Text-Menü,
+         dessen Löschen die falsche ID treffen würde). */
+      if (m.kind !== 'voice' && !isTrue(m.deleted) && !isTrue(m.moderated)) {
         var menu = el('button', 'flvc-msg-menu', '⋯');
         menu.type = 'button';
         menu.setAttribute('aria-label', 'Aktionen zur Nachricht von ' + nameOf(m));
@@ -2816,7 +2932,7 @@
       els.messages.appendChild(row);
     });
 
-    var grew = state.messages.length > prevCount;
+    var grew = combined.length > prevCount;
     if (keepPos) {
       els.messages.scrollTop = prevTop + (els.messages.scrollHeight - prevHeight);
     } else if (wasNear) {
@@ -2835,414 +2951,16 @@
     return null;
   }
 
-  /* ================= Senden ================= */
+  /* ================= Senden: nur Sprachnachricht =================
+     4346: Kein Textfeld/Emoji/Bild-Senden in Chaträumen und
+     Dating (Alt-Text/-Bild nur Verlauf). Recorder unten bei
+     Dating, generisch für Raum + Match. */
   function clientMsgId() {
     if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
     return 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
   }
-  /* Gleicher Text + gleicher Chat = gleicher Schluessel, bis der
-     Server Erfolg meldet. Timeout-Retry trifft so die Server-
-     Dedupe statt eine zweite Nachricht zu erzeugen. */
-  function pendingClientId(scope, body) {
-    /* Snapshot 56: je Chat+Text ein eigener Schlüssel. Ein einziger
-       Slot wurde von einem anderen Chat überschrieben – der Retry
-       im ersten Chat hätte dann eine Doppel-Nachricht erzeugt. */
-    var key = scope + '\u0000' + body;
-    if (state.pendingClientMsgs[key]) return state.pendingClientMsgs[key];
-    var keys = Object.keys(state.pendingClientMsgs);
-    if (keys.length >= 50) delete state.pendingClientMsgs[keys[0]];
-    var id = clientMsgId();
-    state.pendingClientMsgs[key] = id;
-    return id;
-  }
-  /* Bild-Fingerabdruck fuer den Idempotenz-Schluessel: gleicher Text
-     + gleiche Bytezahl, aber anderes Bild darf nach einem Timeout
-     nicht als Doppel des ersten Bildes durchgehen. */
-  function imageKey(image) {
-    if (!image) return '0';
-    var b64 = str(image.data_base64), h = 5381;
-    for (var i = 0; i < b64.length; i++) {
-      h = ((h << 5) + h + b64.charCodeAt(i)) >>> 0;
-    }
-    return image.byte_size + ':' + b64.length + ':' + h.toString(36);
-  }
-  function clearPendingClientId(scope, body) {
-    delete state.pendingClientMsgs[scope + '\u0000' + body];
-  }
-  function syncSendBtn() {
-    var joined = !state.room || isTrue(state.room.joined);
-    els.send.disabled = !joined ||
-      (!els.input.value.trim() && !state.pendingImage) || !!state.busy.send;
-  }
-  /* Globale Moderation darf mitlesen/moderieren, aber nur Teilnehmer
-     schreiben (Server lehnt sonst ab) – ehrlich sperren statt Fehler. */
-  function syncSendForm() {
-    var joined = !state.room || isTrue(state.room.joined);
-    els.input.disabled = !joined;
-    els.emojiOpen.disabled = !joined;
-    if (!joined) {
-      els.emojiPanel.hidden = true;
-      els.emojiOpen.setAttribute('aria-expanded', 'false');
-    }
-    els.imageOpen.disabled = !joined;
-    els.input.placeholder = joined ? 'Nachricht schreiben …'
-      : 'Moderations-Ansicht – nur Teilnehmer können schreiben.';
-    syncSendBtn();
-  }
-
-  /* Snapshot 54 (853): Emoji einfügen ohne stillen Textverlust –
-     passt es nicht mehr ins Limit (Auswahl wird ersetzt), bleibt der
-     Entwurf unverändert und es gibt einen ehrlichen Hinweis statt
-     abgeschnittenem Textende oder zerrissenem Surrogatpaar. */
   /* Snapshot 68 (2260): Codepoints zählen wie Server/DB. */
   function codePointLen(v) { return Array.from(String(v || '')).length; }
-  function insertEmoji(input, emoji, max) {
-    if (input.disabled) return; /* Snapshot 59: gesperrtes Senden = kein Emoji */
-    var start = input.selectionStart != null ? input.selectionStart : input.value.length;
-    var end = input.selectionEnd != null ? input.selectionEnd : start;
-    var next = input.value.slice(0, start) + emoji + input.value.slice(end);
-    if (codePointLen(next) > max) {
-      toast('Kein Platz mehr für dieses Emoji (max. ' + max + ' Zeichen).');
-      input.focus();
-      return;
-    }
-    input.value = next;
-    input.focus();
-    var pos = start + emoji.length;
-    try { input.setSelectionRange(pos, pos); } catch (err) {}
-    input.dispatchEvent(new Event('input'));
-  }
-  /* Emoji-Picker: normale Unicode-Emoji, werden in den Text eingefügt. */
-  var EMOJIS = ['😀','😂','🤣','😊','😍','😘','😎','🤔','😴','🥳','😭','😡','🥺','🥰','👍','👎','👏','🙏','💪','🔥','❤️','💯','🎉','🎶','🍻','☕','🍕','⚽','🎮','🚗','🌙','☀️','⭐','💎','👑','🐶','🐱','🌹','😜','🤯','👀','✅','❌','⏰','📷','💬','🫶','🤝'];
-  EMOJIS.forEach(function (e) {
-    var b = el('button', 'flvc-emoji', e);
-    b.type = 'button';
-    b.setAttribute('aria-label', 'Emoji ' + e + ' einfügen');
-    b.addEventListener('click', function () {
-      insertEmoji(els.input, e, 500);
-    });
-    els.emojiPanel.appendChild(b);
-  });
-  els.emojiOpen.addEventListener('click', function () {
-    var open = els.emojiPanel.hidden;
-    els.emojiPanel.hidden = !open;
-    els.emojiOpen.setAttribute('aria-expanded', open ? 'true' : 'false');
-    queueBackSync(); /* 2553 */
-    if (open) els.input.focus();
-  });
-
-  /* Bild: ehrlich komprimieren (Canvas -> JPEG, max. 1280px, Ziel
-     <=180 KB), Vorschau zeigen, erst Server-Erfolg zählt als gesendet.
-     Kein Fake-Upload: bei Fehler bleibt das Bild in der Vorschau. */
-  function clearPendingImage() {
-    state.imageSeq++; /* laufende Komprimierung darf nichts mehr setzen */
-    if (state.pendingImage && state.pendingImage.previewUrl)
-      URL.revokeObjectURL(state.pendingImage.previewUrl);
-    state.pendingImage = null;
-    els.imagePreview.hidden = true;
-    els.imagePreviewImg.removeAttribute('src');
-    els.imageFile.value = '';
-    syncSendBtn();
-  }
-  els.imageRemove.addEventListener('click', clearPendingImage);
-  els.imageOpen.addEventListener('click', function () { els.imageFile.click(); });
-  els.imageFile.addEventListener('change', function () {
-    var file = els.imageFile.files && els.imageFile.files[0];
-    if (!file) return;
-    if (file.size > 25 * 1024 * 1024) {
-      toast('Bild ist zu groß (max. 25 MB). Bitte ein kleineres Bild wählen.');
-      els.imageFile.value = '';
-      return;
-    }
-    /* Snapshot 60: HEIC/HEIF (iPhone-Fotos) und leerer MIME-Typ
-       (manche Android-Galerien) werden dekodiert und per Canvas als
-       JPEG neu kodiert – EXIF/GPS des Originals geht nie mit raus.
-       Was kein Bild ist, scheitert ehrlich beim Dekodieren. */
-    if (['image/jpeg', 'image/png', 'image/webp', 'image/heic',
-         'image/heif', ''].indexOf(str(file.type).toLowerCase()) === -1) {
-      toast('Nur JPEG-, PNG-, WebP- oder HEIC-Bilder sind erlaubt.');
-      els.imageFile.value = '';
-      return;
-    }
-    var imageSeq = ++state.imageSeq;
-    var imageRoomId = state.room ? state.room.id : null;
-    compressImage(file).then(function (img) {
-      if (imageSeq !== state.imageSeq || !state.room ||
-          String(state.room.id) !== String(imageRoomId)) {
-        if (img.previewUrl) URL.revokeObjectURL(img.previewUrl);
-        return; /* anderes Bild/Raum inzwischen: nicht ueberschreiben */
-      }
-      clearPendingImage();
-      state.imageSeq = imageSeq;
-      state.pendingImage = img;
-      els.imagePreviewImg.src = img.previewUrl;
-      els.imagePreviewInfo.textContent =
-        'Bild bereit (' + img.width + '×' + img.height + ', ca. ' +
-        Math.max(1, Math.round(img.byte_size / 1024)) + ' KB). ' +
-        'Standort-/EXIF-Daten werden nicht mitgesendet. ' +
-        'Optional Text dazu schreiben, dann Senden.';
-      els.imagePreview.hidden = false;
-      syncSendBtn();
-      els.input.focus();
-    }).catch(function (e) {
-      if (imageSeq !== state.imageSeq) return;
-      toast(e.message || 'Bild konnte nicht gelesen werden.');
-      els.imageFile.value = '';
-    });
-  });
-  /* KI4 (4040): Canvas-JPEG vor dem Senden byteprüfen – nur
-     JFIF-APP0 plus Bild-Segmente (DQT/SOF/DHT/DRI/SOS). APP1
-     (EXIF/GPS/XMP), andere APPn und COM verwerfen das Bild. */
-  function jpegWithoutMetadata(bytes) {
-    if (!bytes || bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return false;
-    /* 4144: EOI exakt am Ende – Anhang hinter dem Bild (EXIF/
-       Text) ging bisher durch die Byteprüfung. */
-    if (bytes[bytes.length - 2] !== 0xff ||
-        bytes[bytes.length - 1] !== 0xd9) return false;
-    var off = 2, seenSos = false, seenSof = false;
-    while (off + 1 < bytes.length) {
-      if (bytes[off] !== 0xff) return false;
-      var marker = bytes[off + 1];
-      while (marker === 0xff && off + 2 < bytes.length) { off++; marker = bytes[off + 1]; }
-      if (marker === 0xd9) return seenSos && off === bytes.length - 2;
-      if (marker >= 0xd0 && marker <= 0xd7) return false;
-      if (off + 3 >= bytes.length) return false;
-      var len = (bytes[off + 2] << 8) | bytes[off + 3];
-      if (len < 2 || off + 2 + len > bytes.length) return false;
-      if (marker === 0xe0) {
-        if (len !== 16 ||
-            String.fromCharCode.apply(null, Array.from(bytes.slice(off + 4, off + 9))) !== 'JFIF\0' ||
-            bytes[off + 16] !== 0 || bytes[off + 17] !== 0) return false;
-      } else if ([0xdb, 0xc0, 0xc1, 0xc2, 0xc4, 0xdd, 0xda].indexOf(marker) === -1) return false;
-      /* 4144: Genau ein SOF vor dem Scan, kein Segment nach dem
-         Scan (Canvas-Baseline) – Doppelbild/Versteck-Segment. */
-      if (seenSos) return false;
-      if (marker === 0xc0 || marker === 0xc1 || marker === 0xc2) {
-        if (seenSof) return false;
-        seenSof = true;
-      }
-      if (marker === 0xda && !seenSof) return false;
-      off += 2 + len;
-      if (marker === 0xda) {
-        seenSos = true;
-        while (off + 1 < bytes.length) {
-          if (bytes[off] !== 0xff) { off++; continue; }
-          var m2 = bytes[off + 1];
-          if (m2 === 0x00 || (m2 >= 0xd0 && m2 <= 0xd7)) { off += 2; continue; }
-          if (m2 === 0xff) { off++; continue; }
-          break;
-        }
-      }
-    }
-    return false;
-  }
-  function compressImage(file) {
-    /* Snapshot 55: Bild wird immer per Canvas neu als JPEG kodiert –
-       EXIF (inkl. GPS-Standort) und sonstige Metadaten des Originals
-       werden nie mitgesendet. createImageBitmap mit
-       imageOrientation:'from-image' dreht Handyfotos korrekt, bevor
-       die EXIF-Drehinfo wegfaellt; Fallback ist das <img>-Element. */
-    return new Promise(function (resolve, reject) {
-      function process(source, srcW, srcH, cleanup) {
-        /* Snapshot 66 (2060): Riesenbilder (Dekompressions-Bombe)
-           ehrlich ablehnen statt Handy-Speicher zu sprengen. */
-        if (!(srcW > 0) || !(srcH > 0) || srcW > 16000 || srcH > 16000 ||
-            srcW * srcH > 100000000) {
-          cleanup();
-          reject(new Error('Bild ist zu groß (zu viele Bildpunkte). Bitte ein kleineres Bild wählen.'));
-          return;
-        }
-        try {
-          var maxSide = 1280;
-          var scale = Math.min(1, maxSide / Math.max(srcW, srcH));
-          var w = Math.max(1, Math.round(srcW * scale));
-          var h = Math.max(1, Math.round(srcH * scale));
-          var attempts = [
-            { w: w, h: h, q: 0.82 }, { w: w, h: h, q: 0.65 },
-            { w: Math.max(1, Math.round(w * 0.7)),
-              h: Math.max(1, Math.round(h * 0.7)), q: 0.6 },
-            { w: Math.max(1, Math.round(w * 0.5)),
-              h: Math.max(1, Math.round(h * 0.5)), q: 0.55 },
-            { w: Math.max(1, Math.round(w * Math.min(1, 640 / Math.max(w, h)))),
-              h: Math.max(1, Math.round(h * Math.min(1, 640 / Math.max(w, h)))), q: 0.5 }
-          ];
-          var i = 0;
-          (function tryNext() {
-            if (i >= attempts.length) {
-              cleanup();
-              reject(new Error('Bild ist auch komprimiert zu groß. Bitte ein kleineres Bild wählen.'));
-              return;
-            }
-            var a = attempts[i++];
-            var canvas = document.createElement('canvas');
-            canvas.width = Math.max(1, a.w); canvas.height = Math.max(1, a.h);
-            var ctx = canvas.getContext('2d');
-            if (!ctx) { tryNext(); return; }
-            ctx.fillStyle = '#ffffff';
-            ctx.fillRect(0, 0, canvas.width, canvas.height);
-            ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
-            canvas.toBlob(function (blob) {
-              /* Nur echtes JPEG vom Canvas (EXIF-frei) geht raus. */
-              if (!blob || blob.type !== 'image/jpeg' ||
-                  blob.size > 180 * 1024) { tryNext(); return; }
-              var reader = new FileReader();
-              reader.onload = function () {
-                /* 4040: Bytes prüfen (kein EXIF/APP1/COM), Base64
-                   aus genau diesen Bytes bauen. */
-                var bytes = new Uint8Array(reader.result || []);
-                if (!jpegWithoutMetadata(bytes)) { tryNext(); return; }
-                var bin = '';
-                for (var bi = 0; bi < bytes.length; bi += 0x8000)
-                  bin += String.fromCharCode.apply(null, Array.from(bytes.subarray(bi, bi + 0x8000)));
-                var b64 = btoa(bin);
-                if (!b64) { tryNext(); return; }
-                cleanup();
-                resolve({
-                  mime: 'image/jpeg', data_base64: b64,
-                  width: canvas.width, height: canvas.height,
-                  byte_size: blob.size, previewUrl: URL.createObjectURL(blob)
-                });
-              };
-              reader.onerror = function () { tryNext(); };
-              reader.readAsArrayBuffer(blob);
-            }, 'image/jpeg', a.q);
-          })();
-        } catch (e) {
-          cleanup();
-          reject(new Error('Bild konnte nicht verarbeitet werden.'));
-        }
-      }
-      function viaImg() {
-        var url = URL.createObjectURL(file);
-        var img = new Image();
-        img.onload = function () {
-          if (!img.naturalWidth || !img.naturalHeight) {
-            URL.revokeObjectURL(url);
-            reject(new Error('Bild konnte nicht gelesen werden.'));
-            return;
-          }
-          process(img, img.naturalWidth, img.naturalHeight,
-            function () { URL.revokeObjectURL(url); });
-        };
-        img.onerror = function () {
-          URL.revokeObjectURL(url);
-          reject(new Error('Bild konnte nicht gelesen werden.'));
-        };
-        img.src = url;
-      }
-      if (window.createImageBitmap) {
-        createImageBitmap(file, { imageOrientation: 'from-image' })
-          .then(function (bmp) {
-            if (!bmp.width || !bmp.height) {
-              if (bmp.close) bmp.close();
-              viaImg(); return;
-            }
-            process(bmp, bmp.width, bmp.height,
-              function () { if (bmp.close) bmp.close(); });
-          }, viaImg);
-      } else viaImg();
-    });
-  }
-  function syncInputCount() {
-    var c = $('flvc-input-count'); if (!c) return;
-    var n = codePointLen(els.input.value);
-    c.hidden = n < 400;
-    c.textContent = n + '/500';
-    c.classList.toggle('warn', n >= 500);
-  }
-  els.input.addEventListener('input', function () {
-    syncInputCount();
-    els.input.style.height = 'auto';
-    els.input.style.height = Math.min(els.input.scrollHeight, 120) + 'px';
-    syncSendBtn();
-  });
-  els.input.addEventListener('keydown', function (e) {
-    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
-      e.preventDefault();
-      els.sendForm.requestSubmit ? els.sendForm.requestSubmit() : sendMessage();
-    }
-  });
-  els.sendForm.addEventListener('submit', function (e) {
-    e.preventDefault();
-    sendMessage();
-  });
-
-  function sendMessage() {
-    var rawInput = els.input.value;
-    var body = rawInput.trim();
-    var image = state.pendingImage;
-    if ((!body && !image) || !state.room) return;
-    if (codePointLen(body) > 500) { toast('Nachricht: maximal 500 Zeichen.'); return; }
-    var roomId = state.room.id;
-    withBusy('send', els.send, 'Senden …', function () {
-      return checkTextModeration(body, 'chat').then(function () {
-      return api('/chat-rooms/' + encodeURIComponent(roomId) + '/messages', {
-        method: 'POST',
-        body: {
-          body: body,
-          client_msg_id: pendingClientId('room:' + roomId,
-            body + '\n' + imageKey(image)),
-          image: image ? { mime: image.mime, data_base64: image.data_base64,
-                           width: image.width, height: image.height } : null
-        }
-      }).then(function (data) {
-        clearPendingClientId('room:' + roomId,
-          body + '\n' + imageKey(image));
-        var sameRoom = state.room && String(state.room.id) === String(roomId);
-        /* Nur den eigenen, unveraenderten Entwurf in diesem Raum loeschen -
-           nie Text, der inzwischen in einem anderen Raum getippt wurde. */
-        if (sameRoom && els.input.value === rawInput) els.input.value = '';
-        if (!sameRoom || els.input.value === '') {
-          delete state.roomDrafts[String(roomId)]; /* 1960: gesendet = Entwurf weg */
-        }
-        syncInputCount();
-        if (image && state.pendingImage === image) clearPendingImage();
-        if (!sameRoom) return; /* gesendet, aber Ansicht gewechselt */
-        els.emojiPanel.hidden = true;
-        els.input.style.height = 'auto';
-        state.nearBottom = true;
-        els.jump.hidden = true;
-        /* Server antwortet {id,duplicate,created_at,image}, nicht mit
-           der ganzen Nachricht – aus echter Antwort + eigenem
-           Teilnehmer-Eintrag zusammensetzen statt auf Polling warten. */
-        if (data && isTrue(data.deleted)) { /* 2152 */
-          toast('Diese Nachricht war schon gesendet und wurde gelöscht.');
-          return loadMessages(false).catch(function () {});
-        }
-        var m = data && data.message;
-        if (!m && data && data.id != null) {
-          var meMember = state.members.filter(function (x) { return isTrue(x.is_me); })[0] || {};
-          m = { id: data.id, body: body, image: data.image || null,
-                created_at: data.created_at || new Date().toISOString(),
-                mine: true,
-                sender_id: state.me ? state.me.id : meMember.user_id,
-                user_id: state.me ? state.me.id : meMember.user_id,
-                username: meMember.username, display_name: meMember.display_name,
-                avatar_url: meMember.avatar_url };
-        }
-        if (m && m.id != null) {
-          mergeMessages([m], false);
-          renderMessages(true);
-          markRead();
-        } else {
-          return loadMessages(false).catch(function () {});
-        }
-      });
-      });
-    }).then(syncSendBtn, function (e) {
-      syncSendBtn();
-      if (e.code === 'client_msg_conflict') {
-        clearPendingClientId('room:' + roomId, body + '\n' + imageKey(image));
-      }
-      toast(e.message);   // Text bleibt im Feld, nichts geht verloren
-      if ((e.code === 'not_member' || e.code === 'room_banned' ||
-           e.code === 'blocked' ||
-           e.code === 'room_not_found') && state.room &&
-          String(state.room.id) === String(roomId)) {
-        showList(); loadRooms(); /* nicht in totem Chat haengen bleiben */
-      }
-    });
-  }
 
   /* ================= Sheets (allgemein) ================= */
   var sheets = ['create', 'members', 'action', 'report', 'confirm', 'manage', 'admin', 'dating-profile', 'person'];
@@ -3351,7 +3069,6 @@
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape' && !closeImageViewer()) {
       if (state.openSheet) closeSheets();
-      else closeEmojiPanels(); /* 2553: Emoji vor Chat schließen */
     }
     /* Fokus im offenen Sheet/Bild halten (aria-modal ehrlich). */
     if (e.key === 'Tab') {
@@ -3412,36 +3129,25 @@
     return {
       view: view,
       sheet: !!state.openSheet,
-      img: !$('flvc-imgview').hidden,
-      emoji: (!els.chatView.hidden && !els.emojiPanel.hidden)
+      img: !$('flvc-imgview').hidden
     };
   }
   function backDepth(ui) {
     var base = ui.view === 'match' ? 2
       : ui.view === 'rooms' ? 0 : 1;
-    return base + (ui.sheet ? 1 : 0) + (ui.img ? 1 : 0) +
-      (ui.emoji ? 1 : 0);
+    return base + (ui.sheet ? 1 : 0) + (ui.img ? 1 : 0);
   }
   function backTopAction(ui) {
     if (ui.img) return 'img';
     if (ui.sheet) return 'sheet';
-    if (ui.emoji) return 'emoji';
     if (ui.view === 'match') return 'match';
     if (ui.view === 'roomchat') return 'roomchat';
     if (ui.view !== 'rooms') return 'tab';
     return null;
   }
-  function closeEmojiPanels() {
-    var was = !els.emojiPanel.hidden;
-    els.emojiPanel.hidden = true;
-    els.emojiOpen.setAttribute('aria-expanded', 'false');
-    if (was) queueBackSync();
-    return was;
-  }
   function performBackAction(action) {
     if (action === 'img') closeImageViewer();
     else if (action === 'sheet') closeSheets();
-    else if (action === 'emoji') closeEmojiPanels();
     else if (action === 'match') { closeMatch(); showTab('inbox'); }
     else if (action === 'roomchat') { showList(); loadRooms(); }
     else if (action === 'tab') showTab('rooms');
@@ -3527,7 +3233,7 @@
   if (typeof MutationObserver !== 'undefined') {
     var backObserver = new MutationObserver(queueBackSync);
     [els.listView, els.chatView, els.friendsView, els.datingView,
-     els.inboxView, els.matchView, els.emojiPanel,
+     els.inboxView, els.matchView,
      $('flvc-imgview')].concat(
       sheets.map(function (s) { return $('flvc-' + s + '-sheet'); })
     ).forEach(function (n) {
@@ -3980,7 +3686,6 @@
     var room = state.room;
     return api('/chat-rooms/' + encodeURIComponent(room.id) + '/leave', { method: 'POST', body: {} })
       .then(function () {
-        delete state.roomDrafts[String(room.id)]; /* 1960 */
         toast('Du hast „' + (cleanDisplayText(room.name, 80) || 'Chatraum') + '“ verlassen.'); /* 2459 */
         if (state.room && String(state.room.id) === String(room.id)) showList();
         return loadRooms();
@@ -3990,7 +3695,6 @@
     var room = state.room;
     return api('/chat-rooms/' + encodeURIComponent(room.id), { method: 'DELETE' })
       .then(function () {
-        delete state.roomDrafts[String(room.id)]; /* 1960 */
         toast('Chatraum „' + (cleanDisplayText(room.name, 80) || 'Chatraum') + '“ wurde gelöscht.'); /* 2459 */
         if (state.room && String(state.room.id) === String(room.id)) showList();
         return loadRooms();
@@ -4014,6 +3718,9 @@
       var drop = String(m.user_id) === uid;
       if (drop) delete state.seenIds[String(m.id)];
       return !drop;
+    });
+    state.roomVoice = state.roomVoice.filter(function (m) {
+      return String(m.user_id) !== uid;
     });
     /* Person bleibt Raum-Teilnehmer (Server listet sie mit
        blocked_by_me) – nur markieren statt kurz verschwinden. */
@@ -7678,7 +7385,7 @@
       loadInbox(); return;
     }
     conv = freshConv;
-    stopVoiceRecording(true); discardVoicePreview();
+    stopVoiceRecording(true, 'match'); discardVoicePreview('match');
     /* Snapshot 65 (1952): Ungelesen-Stand beim Öffnen festhalten. */
     state.matchReadGate = { matchId: conv.match_id,
       unread: count(conv.unread) || 0, maxId: null };
@@ -7703,7 +7410,7 @@
   }
   function closeMatch(clearDraft) {
     /* Aufnahme/Vorschau nie in einen anderen Chat mitnehmen. */
-    stopVoiceRecording(true); discardVoicePreview();
+    stopVoiceRecording(true, 'match'); discardVoicePreview('match');
     state.matchReadGate = null;
     stopMatchPolling();
     if (els.matchAva) els.matchAva.replaceChildren();
@@ -8184,19 +7891,57 @@
     return Math.floor(sec / 60) + ':' +
       String(sec % 60).padStart(2, '0');
   }
+  /* 4347: Ein Recorder für Raum + Dating-Match. Ziel steht in
+     voiceRecordingTarget/voicePreviewData.kind – Aufnahme oder
+     Vorschau wechselt nie den Chat. */
+  function voiceUi(kind) {
+    return kind === 'room' ? {
+      record: els.roomVoiceRecord, timer: els.roomVoiceTimer,
+      cancel: els.roomVoiceCancel, preview: els.roomVoicePreview,
+      previewAudio: els.roomVoicePreviewAudio,
+      previewInfo: els.roomVoicePreviewInfo,
+      send: els.roomVoiceSend, discard: els.roomVoiceDiscard
+    } : {
+      record: els.voiceRecord, timer: els.voiceTimer,
+      cancel: els.voiceCancel, preview: els.voicePreview,
+      previewAudio: els.voicePreviewAudio,
+      previewInfo: els.voicePreviewInfo,
+      send: els.voiceSend, discard: els.voiceDiscard
+    };
+  }
+  function voiceTargetCurrent(kind, id) {
+    return kind === 'room'
+      ? !!(state.room && String(state.room.id) === String(id) &&
+           isTrue(state.room.joined))
+      : !!(state.match && String(state.match.match_id) === String(id));
+  }
   function syncVoiceUi() {
-    var recording = !!state.voiceRecorder;
-    var preview = !!state.voicePreviewData;
-    if (els.voiceRecord) {
-      els.voiceRecord.disabled = !!state.busy['voice-send'];
-      els.voiceRecord.textContent = recording
-        ? '⏹️ Aufnahme stoppen' : '🎙️ Aufnehmen';
+    ['room', 'match'].forEach(function (kind) {
+      var ui = voiceUi(kind);
+      var recording = !!(state.voiceRecorder &&
+        state.voiceRecordingTarget &&
+        state.voiceRecordingTarget.kind === kind);
+      var preview = !!(state.voicePreviewData &&
+        state.voicePreviewData.kind === kind);
+      var roomBlocked = kind === 'room' &&
+        !(state.room && isTrue(state.room.joined));
+      if (ui.record) {
+        ui.record.disabled = !!state.busy['voice-send'] || roomBlocked;
+        ui.record.textContent = recording
+          ? '⏹️ Aufnahme stoppen' : '🎙️ Aufnehmen';
+      }
+      if (ui.timer) ui.timer.hidden = !recording;
+      if (ui.cancel) ui.cancel.hidden = !recording;
+      if (ui.preview) ui.preview.hidden = !preview || recording;
+      if (ui.send) ui.send.disabled =
+        !preview || !!state.busy['voice-send'] || roomBlocked;
+    });
+    if (els.roomVoiceNote) {
+      els.roomVoiceNote.textContent =
+        state.room && !isTrue(state.room.joined)
+          ? 'Moderations-Ansicht – nur Teilnehmer können Sprachnachrichten senden.'
+          : '🎙️ In Chaträumen geht nur Sprachnachricht – kein Text, kein Emoji, kein Bild.';
     }
-    if (els.voiceTimer) els.voiceTimer.hidden = !recording;
-    if (els.voiceCancel) els.voiceCancel.hidden = !recording;
-    if (els.voicePreview) els.voicePreview.hidden = !preview || recording;
-    if (els.voiceSend) els.voiceSend.disabled =
-      !preview || !!state.busy['voice-send'];
   }
   function stopVoiceStream() {
     if (state.voiceStream) {
@@ -8205,7 +7950,9 @@
     }
     clearInterval(state.voiceTimerInt); state.voiceTimerInt = null;
   }
-  function stopVoiceRecording(discard) {
+  function stopVoiceRecording(discard, kind) {
+    if (kind && state.voiceRecordingTarget &&
+        state.voiceRecordingTarget.kind !== kind) return;
     var rec = state.voiceRecorder;
     if (!rec) { stopVoiceStream(); syncVoiceUi(); return; }
     state.voiceRecorder = null;
@@ -8214,41 +7961,53 @@
     stopVoiceStream();
     syncVoiceUi();
   }
-  function discardVoicePreview() {
+  function discardVoicePreview(kind) {
+    if (kind && state.voicePreviewData &&
+        state.voicePreviewData.kind !== kind) return;
     if (state.voicePreviewData && state.voicePreviewData.previewUrl)
       URL.revokeObjectURL(state.voicePreviewData.previewUrl);
     state.voicePreviewData = null;
-    if (els.voicePreviewAudio) {
-      els.voicePreviewAudio.pause();
-      els.voicePreviewAudio.removeAttribute('src');
-    }
+    ['room', 'match'].forEach(function (k) {
+      var audio = voiceUi(k).previewAudio;
+      if (audio) { audio.pause(); audio.removeAttribute('src'); }
+    });
     syncVoiceUi();
   }
-  function startVoiceRecording() {
-    if (!state.match || !datingActive(state.datingProfile)) {
-      toast('Match-Chats sind geschlossen – Dating ist nicht aktiv (Profil + Stadt nötig). Es wurde nichts aufgenommen.');
-      return;
-    }
-    if ((state.match.user && blockedIdSet()[String(state.match.user.id)]) ||
-        !(Array.isArray(state.inbox) && state.inbox.some(function (c) {
-          return String(c.match_id) === String(state.match.match_id) &&
-            c.user && state.match.user &&
-            String(c.user.id) === String(state.match.user.id);
-        }))) {
-      toast('Dieser Match-Chat ist nicht mehr verfügbar.');
-      closeMatch(true); showTab('inbox'); return;
+  function startVoiceRecording(kind) {
+    var targetId = null;
+    if (kind === 'room') {
+      if (!state.room || !isTrue(state.room.joined)) {
+        toast('Nur Teilnehmer können in diesem Raum Sprachnachrichten senden. Es wurde nichts aufgenommen.');
+        return;
+      }
+      targetId = state.room.id;
+    } else {
+      if (!state.match || !datingActive(state.datingProfile)) {
+        toast('Match-Chats sind geschlossen – Dating ist nicht aktiv (Profil + Stadt nötig). Es wurde nichts aufgenommen.');
+        return;
+      }
+      if ((state.match.user && blockedIdSet()[String(state.match.user.id)]) ||
+          !(Array.isArray(state.inbox) && state.inbox.some(function (c) {
+            return String(c.match_id) === String(state.match.match_id) &&
+              c.user && state.match.user &&
+              String(c.user.id) === String(state.match.user.id);
+          }))) {
+        toast('Dieser Match-Chat ist nicht mehr verfügbar.');
+        closeMatch(true); showTab('inbox'); return;
+      }
+      targetId = state.match.match_id;
     }
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia ||
         typeof MediaRecorder === 'undefined') {
-      toast('Dein Gerät/Browser kann keine Sprachnachricht aufnehmen. Im Dating geht nur Sprachnachricht – Text ist deaktiviert.');
+      toast(kind === 'room'
+        ? 'Dein Gerät/Browser kann keine Sprachnachricht aufnehmen. In Chaträumen geht nur Sprachnachricht – Text ist deaktiviert.'
+        : 'Dein Gerät/Browser kann keine Sprachnachricht aufnehmen. Im Dating geht nur Sprachnachricht – Text ist deaktiviert.');
       return;
     }
     discardVoicePreview();
-    var matchId = state.match.match_id;
     navigator.mediaDevices.getUserMedia({ audio: true, video: false })
       .then(function (stream) {
-        if (!state.match ||
-            String(state.match.match_id) !== String(matchId)) {
+        if (!voiceTargetCurrent(kind, targetId)) {
           stream.getTracks().forEach(function (tr) { tr.stop(); });
           return;
         }
@@ -8270,7 +8029,7 @@
         state.voiceStream = stream;
         state.voiceRecorder = rec;
         state.voiceChunks = [];
-        state.voiceRecordingMatchId = matchId;
+        state.voiceRecordingTarget = { kind: kind, id: targetId };
         state.voiceStartedAt = Date.now();
         rec.addEventListener('dataavailable', function (ev) {
           if (ev.data && ev.data.size) state.voiceChunks.push(ev.data);
@@ -8278,11 +8037,12 @@
         rec.addEventListener('stop', function () {
           var chunks = state.voiceChunks;
           var durationMs = Date.now() - state.voiceStartedAt;
-          var recMatchId = state.voiceRecordingMatchId;
+          var target = state.voiceRecordingTarget;
           state.voiceRecorder = null; state.voiceChunks = [];
+          state.voiceRecordingTarget = null;
           stopVoiceStream();
-          if (!chunks.length || !state.match ||
-              String(state.match.match_id) !== String(recMatchId)) {
+          if (!chunks.length || !target ||
+              !voiceTargetCurrent(target.kind, target.id)) {
             syncVoiceUi(); return;
           }
           if (durationMs < 500) {
@@ -8301,13 +8061,16 @@
             syncVoiceUi(); return;
           }
           state.voicePreviewData = {
+            kind: target.kind, targetId: target.id,
             blob: blob, mime: type,
             durationMs: Math.min(120000, Math.round(durationMs)),
-            matchId: recMatchId, clientMsgId: clientMsgId(),
+            clientMsgId: clientMsgId(),
             previewUrl: URL.createObjectURL(blob)
           };
-          els.voicePreviewAudio.src = state.voicePreviewData.previewUrl;
-          els.voicePreviewInfo.textContent =
+          var ui = voiceUi(target.kind);
+          if (ui.previewAudio) ui.previewAudio.src =
+            state.voicePreviewData.previewUrl;
+          if (ui.previewInfo) ui.previewInfo.textContent =
             voiceDurationLabel(state.voicePreviewData.durationMs);
           syncVoiceUi();
         });
@@ -8315,44 +8078,82 @@
         syncVoiceUi();
         var tick = function () {
           var elapsed = Date.now() - state.voiceStartedAt;
-          if (els.voiceTimer) els.voiceTimer.textContent =
+          var timer = voiceUi(kind).timer;
+          if (timer) timer.textContent =
             '🔴 ' + voiceDurationLabel(elapsed) + ' / 2:00';
-          if (elapsed >= 120000) stopVoiceRecording(false);
+          if (elapsed >= 120000) stopVoiceRecording(false, kind);
         };
         tick();
         state.voiceTimerInt = setInterval(tick, 250);
       }, function () {
-        toast('Mikrofon wurde abgelehnt oder ist nicht verfügbar. Ohne Sprachnachricht geht im Dating nichts – Text ist deaktiviert.');
+        toast(kind === 'room'
+          ? 'Mikrofon wurde abgelehnt oder ist nicht verfügbar. Ohne Sprachnachricht geht im Chatraum nichts – Text ist deaktiviert.'
+          : 'Mikrofon wurde abgelehnt oder ist nicht verfügbar. Ohne Sprachnachricht geht im Dating nichts – Text ist deaktiviert.');
       });
   }
-  function sendVoiceMessage() {
+  function blobToBase64(blob) {
+    return blob.arrayBuffer().then(function (buf) {
+      var bytes = new Uint8Array(buf), bin = '';
+      for (var i = 0; i < bytes.length; i += 0x8000)
+        bin += String.fromCharCode.apply(null,
+          Array.from(bytes.subarray(i, i + 0x8000)));
+      return btoa(bin);
+    });
+  }
+  function sendVoiceMessage(kind) {
     var preview = state.voicePreviewData;
-    if (!preview || !state.match ||
-        String(state.match.match_id) !== String(preview.matchId)) return;
-    if (!datingActive(state.datingProfile)) {
+    if (!preview || preview.kind !== kind ||
+        !voiceTargetCurrent(kind, preview.targetId)) return;
+    if (kind === 'match' && !datingActive(state.datingProfile)) {
       toast('Dating ist nicht aktiv (Profil + Stadt nötig). Es wurde nichts gesendet.');
       return;
     }
-    var matchId = preview.matchId;
-    withBusy('voice-send', els.voiceSend, 'Senden …', function () {
-      return preview.blob.arrayBuffer().then(function (buf) {
-        var bytes = new Uint8Array(buf), bin = '';
-        for (var i = 0; i < bytes.length; i += 0x8000)
-          bin += String.fromCharCode.apply(null,
-            Array.from(bytes.subarray(i, i + 0x8000)));
-        return api('/chat-rooms/match-voice', { method: 'POST', body: {
-          match_id: matchId, client_msg_id: preview.clientMsgId,
-          audio: { mime: preview.mime, data_base64: btoa(bin),
-                   duration_ms: preview.durationMs }
-        } });
+    var targetId = preview.targetId;
+    withBusy('voice-send', voiceUi(kind).send, 'Senden …', function () {
+      return blobToBase64(preview.blob).then(function (b64) {
+        /* 4348: Raum flach {audio_base64,mime,duration_ms,
+           client_msg_id}, Match wie bisher verschachtelt. */
+        return kind === 'room'
+          ? api('/chat-rooms/' + encodeURIComponent(targetId) + '/voice',
+              { method: 'POST', body: {
+                audio_base64: b64, mime: preview.mime,
+                duration_ms: preview.durationMs,
+                client_msg_id: preview.clientMsgId } })
+          : api('/chat-rooms/match-voice', { method: 'POST', body: {
+              match_id: targetId, client_msg_id: preview.clientMsgId,
+              audio: { mime: preview.mime, data_base64: b64,
+                       duration_ms: preview.durationMs } } });
       }).then(function (data) {
         /* Erfolg nur mit passender Server-Bestätigung. */
-        var vm = data && data.voice_message;
+        var vm = data && (data.voice_message || data.voice);
+        if (kind === 'room') {
+          if (conflictingIds([data && data.id, data && data.voice_id,
+                vm && vm.id, vm && vm.voice_id]) ||
+              validId((vm && (vm.voice_id != null ? vm.voice_id : vm.id)) != null
+                ? (vm.voice_id != null ? vm.voice_id : vm.id)
+                : (data && (data.voice_id != null ? data.voice_id : data.id))) == null ||
+              !actionIdMatches(data, ['room_id', 'chat_room_id'], targetId) ||
+              (vm && !actionIdMatches(vm, ['room_id', 'chat_room_id'], targetId)))
+            throw actionMismatchError();
+          discardVoicePreview('room');
+          if (isTrue(data.deleted)) {
+            toast('Diese Sprachnachricht war schon gesendet und wurde gelöscht.');
+          } else {
+            if (vm) mergeRoomVoice([vm], targetId, false);
+            toast(isTrue(data.duplicate)
+              ? 'Sprachnachricht war schon gesendet.'
+              : '🎙️ Sprachnachricht gesendet.');
+          }
+          state.nearBottom = true;
+          els.jump.hidden = true;
+          renderMessages(true);
+          return loadMessages(false).catch(function () {});
+        }
         if (!vm || validId(vm.id) == null ||
-            String(vm.match_id) !== String(matchId) ||
+            String(vm.match_id) !== String(targetId) ||
             (data.id != null && String(data.id) !== String(vm.id)))
           throw actionMismatchError();
-        discardVoicePreview();
+        discardVoicePreview('match');
         toast(isTrue(data.duplicate)
           ? 'Sprachnachricht war schon gesendet.'
           : '🎙️ Sprachnachricht gesendet.');
@@ -8362,8 +8163,15 @@
     }).then(syncVoiceUi, function (e) {
       syncVoiceUi();
       /* Vorschau bleibt für Retry (gleiche client_msg_id). */
-      if (e.status === 403 || e.status === 404) matchGone(e.message);
-      else toast(e.message + ' Die Aufnahme bleibt als Vorschau erhalten.');
+      if (kind === 'match' && (e.status === 403 || e.status === 404))
+        matchGone(e.message);
+      else if (kind === 'room' &&
+          (e.code === 'not_member' || e.code === 'room_banned' ||
+           e.code === 'blocked' || e.code === 'room_not_found') &&
+          state.room && String(state.room.id) === String(targetId)) {
+        toast(e.message);
+        showList(); loadRooms();
+      } else toast(e.message + ' Die Aufnahme bleibt als Vorschau erhalten.');
     });
   }
   function deleteVoiceMessage(m, btn) {
@@ -8384,17 +8192,53 @@
           });
       });
   }
-  if (els.voiceRecord) els.voiceRecord.addEventListener('click',
-    function () {
-      if (state.voiceRecorder) stopVoiceRecording(false);
-      else startVoiceRecording();
+  /* 4349: Eigene Raum-Sprachnachricht löschen, nur mit
+     passender Server-Bestätigung lokal entfernen. */
+  function deleteRoomVoiceMessage(m, btn) {
+    var roomId = state.room ? state.room.id : m.room_id;
+    confirmAction('Sprachnachricht löschen?',
+      'Diese Sprachnachricht wird für alle im Raum entfernt.',
+      'Ja, löschen', function () {
+        return api('/chat-rooms/voice/' +
+          encodeURIComponent(m.voice_id), { method: 'DELETE' })
+          .then(function (data) {
+            if (!actionIdMatches(data,
+                  ['deleted_voice_id', 'deleted_id', 'voice_id', 'id'],
+                  m.voice_id) ||
+                !actionIdMatches(data, ['room_id', 'chat_room_id'], roomId))
+              throw actionMismatchError();
+            state.roomVoice = state.roomVoice.filter(
+              function (x) {
+                return String(x.voice_id) !== String(m.voice_id);
+              });
+            if (state.room && String(state.room.id) === String(roomId))
+              renderMessages(false);
+            toast(isTrue(data.already_deleted)
+              ? 'Sprachnachricht war schon gelöscht.'
+              : 'Sprachnachricht gelöscht.');
+          });
+      });
+  }
+  /* 4350: Voice-Leisten Raum + Dating gleich verdrahtet. */
+  ['room', 'match'].forEach(function (kind) {
+    var ui = voiceUi(kind);
+    if (ui.record) ui.record.addEventListener('click', function () {
+      if (state.voiceRecorder &&
+          state.voiceRecordingTarget &&
+          state.voiceRecordingTarget.kind === kind)
+        stopVoiceRecording(false, kind);
+      else if (!state.voiceRecorder) startVoiceRecording(kind);
     });
-  if (els.voiceCancel) els.voiceCancel.addEventListener('click',
-    function () { stopVoiceRecording(true); toast('Aufnahme verworfen.'); });
-  if (els.voiceDiscard) els.voiceDiscard.addEventListener('click',
-    function () { discardVoicePreview(); });
-  if (els.voiceSend) els.voiceSend.addEventListener('click',
-    sendVoiceMessage);
+    if (ui.cancel) ui.cancel.addEventListener('click', function () {
+      stopVoiceRecording(true, kind); toast('Aufnahme verworfen.');
+    });
+    if (ui.discard) ui.discard.addEventListener('click', function () {
+      discardVoicePreview(kind);
+    });
+    if (ui.send) ui.send.addEventListener('click', function () {
+      sendVoiceMessage(kind);
+    });
+  });
   $('flvc-match-back').addEventListener('click', function () {
     closeMatch();
     showTab('inbox');
