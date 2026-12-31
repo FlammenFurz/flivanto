@@ -1340,7 +1340,7 @@
        ist kein Highlight, Objekt-Titel kein '[object Object]'. */
     var id = validId(v.id) ? intVal(v.id) : null;
     var pinned = flagTrue(v.pinned);
-    return '<div class="flv-post">' +
+    return '<div class="flv-post-wrap"><div class="flv-post">' +
       (thumb ? '<img class="flv-post-thumb" alt="" loading="lazy" src="' +
         esc(thumb) + '">' : '<div class="flv-post-thumb flv-post-noimg">🎬</div>') +
       '<div class="flv-post-tx"><b>' + esc(strVal(v.title) || 'Ohne Titel') + '</b>' +
@@ -1355,7 +1355,12 @@
         ? '<button type="button" class="flv-btn sm" data-pin="' + id +
           '" data-pinned="' + (pinned ? '1' : '0') + '">' +
           (pinned ? 'Highlight lösen' : '⭐ Als Highlight') + '</button>' : '') +
-      '</div></div>';
+      (id ? '<button type="button" class="flv-btn sm alt" ' +
+        'data-voice-comments="' + id + '" aria-expanded="false">' +
+        '🎙️ Sprach-Kommentare</button>' : '') +
+      '</div></div>' +
+      (id ? '<div class="flv-vc-slot" data-vc-slot="' + id +
+        '" hidden></div>' : '') + '</div>';
   }
   function bindPinButtons(body) {
     body.querySelectorAll('[data-pin]').forEach(function (b) {
@@ -1379,6 +1384,208 @@
           toast(pin ? 'Als Highlight angepinnt.' : 'Highlight gelöst.');
           loadPosts(postState.tab);
         }).catch(function (e) { b.disabled = false; toast(e.message); });
+      });
+    });
+  }
+  /* Snapshot 89 (4358): Kommentare NUR als Sprachnachricht.
+     Kein Textfeld, kein Text-Senden. Vertrag: POST
+     /api/comments/voice {target_type,target_id,audio_base64,mime,
+     duration_ms,client_msg_id}, GET /api/comments/voice?
+     target_type=&target_id=, Audio /api/comments/voice/<id>/audio.
+     Erfolg nur mit Server-Echo (ok + gueltige ID + Ziel passt). */
+  function vcItemHtml(c) {
+    var id = validId(c && c.id);
+    if (id == null) return '';
+    var who = strVal(c.display_name) || strVal(c.username) || 'Jemand';
+    var dur = intVal(c.duration_ms);
+    return '<div class="flv-vc-item"><span>🎙️ ' + esc(who) +
+      (strVal(c.username) ? ' @' + esc(c.username) : '') +
+      (dur != null && dur >= 0
+        ? ' · ' + Math.floor(dur / 60000) + ':' +
+          String(Math.floor(dur / 1000) % 60).padStart(2, '0') : '') +
+      '</span><audio controls preload="none" src="' + esc(API) +
+      '/comments/voice/' + id + '/audio" ' +
+      'aria-label="Sprach-Kommentar abspielen"></audio></div>';
+  }
+  function bindVoiceComments(body) {
+    body.querySelectorAll('[data-voice-comments]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var vid = Number(b.getAttribute('data-voice-comments'));
+        var slot = body.querySelector('[data-vc-slot="' + vid + '"]');
+        if (!slot) return;
+        if (!slot.hidden) { /* schliessen: Aufnahme sicher stoppen */
+          if (slot._vcStop) slot._vcStop();
+          slot.hidden = true; slot.innerHTML = '';
+          b.setAttribute('aria-expanded', 'false'); return;
+        }
+        slot.hidden = false; b.setAttribute('aria-expanded', 'true');
+        slot.innerHTML = '<p class="flv-note">🎙️ Kommentare gehen ' +
+          'nur als Sprachnachricht – Text gibt es hier nicht.</p>' +
+          '<div class="flv-vc-list"><p class="flv-note">Lädt …</p></div>' +
+          '<div class="flv-voice-box">' +
+          '<button type="button" class="flv-btn" data-vc-rec>🎙️ Aufnehmen</button>' +
+          '<span data-vc-timer hidden></span>' +
+          '<span data-vc-preview hidden><audio controls preload="none" ' +
+          'data-vc-audio></audio> <span data-vc-info></span> ' +
+          '<button type="button" class="flv-btn" data-vc-send>🎙️ Senden</button> ' +
+          '<button type="button" class="flv-btn alt" data-vc-discard>Verwerfen</button>' +
+          '</span></div>';
+        var listEl = slot.querySelector('.flv-vc-list');
+        var loadList = function () {
+          return api('/comments/voice?target_type=video&target_id=' + vid)
+            .then(function (r) {
+              var arr = r && (Array.isArray(r.comments) ? r.comments
+                : Array.isArray(r.voice_comments) ? r.voice_comments
+                : Array.isArray(r.items) ? r.items : null);
+              if (!arr) throw new Error('Sprach-Kommentare konnten nicht geladen werden.');
+              var html = arrOf(arr).map(vcItemHtml).join('');
+              listEl.innerHTML = html ||
+                '<p class="flv-note">Noch keine Sprach-Kommentare.</p>';
+            }).catch(function (e) {
+              listEl.innerHTML = '<p class="flv-note">⚠️ ' +
+                esc(e.message) + '</p>';
+            });
+        };
+        loadList();
+        var recBtn = slot.querySelector('[data-vc-rec]');
+        var timer = slot.querySelector('[data-vc-timer]');
+        var preview = slot.querySelector('[data-vc-preview]');
+        var rec = null, stream = null, chunks = [], started = 0;
+        var tickInt = null, previewData = null;
+        function stopStream() {
+          if (stream) stream.getTracks().forEach(function (tr) { tr.stop(); });
+          stream = null; clearInterval(tickInt); tickInt = null;
+          if (timer) timer.hidden = true;
+        }
+        slot._vcStop = function () {
+          if (rec) { try { rec.stop(); } catch (e) {} rec = null; }
+          stopStream();
+          if (previewData) URL.revokeObjectURL(previewData.url);
+          previewData = null;
+        };
+        function sync() {
+          recBtn.textContent = rec ? '⏹️ Aufnahme stoppen' : '🎙️ Aufnehmen';
+          preview.hidden = !previewData || !!rec;
+        }
+        recBtn.addEventListener('click', function () {
+          if (rec) { try { rec.stop(); } catch (e) {} return; }
+          if (!navigator.mediaDevices ||
+              !navigator.mediaDevices.getUserMedia ||
+              typeof MediaRecorder === 'undefined') {
+            toast('Dein Gerät kann keine Sprachnachricht aufnehmen. Kommentare gehen nur als Sprachnachricht – Text ist deaktiviert.');
+            return;
+          }
+          navigator.mediaDevices.getUserMedia({ audio: true, video: false })
+            .then(function (st) {
+              if (slot.hidden) {
+                st.getTracks().forEach(function (tr) { tr.stop(); }); return;
+              }
+              var mime = ['audio/webm;codecs=opus', 'audio/webm',
+                'audio/ogg;codecs=opus', 'audio/ogg', 'audio/mp4']
+                .filter(function (m) {
+                  return !MediaRecorder.isTypeSupported ||
+                    MediaRecorder.isTypeSupported(m);
+                })[0] || '';
+              try {
+                rec = mime ? new MediaRecorder(st, { mimeType: mime,
+                  audioBitsPerSecond: 32000 }) : new MediaRecorder(st);
+              } catch (e) {
+                st.getTracks().forEach(function (tr) { tr.stop(); });
+                toast('Aufnahme konnte nicht gestartet werden.'); return;
+              }
+              stream = st; chunks = []; started = Date.now();
+              if (previewData) URL.revokeObjectURL(previewData.url);
+              previewData = null;
+              rec.addEventListener('dataavailable', function (ev) {
+                if (ev.data && ev.data.size) chunks.push(ev.data);
+              });
+              rec.addEventListener('stop', function () {
+                var dur = Date.now() - started;
+                var type = (rec.mimeType || mime || 'audio/webm')
+                  .split(';')[0].trim().toLowerCase();
+                rec = null; stopStream();
+                if (slot.hidden) { sync(); return; }
+                if (dur < 500) {
+                  toast('Zu kurz – bitte mindestens eine halbe Sekunde sprechen.');
+                  sync(); return;
+                }
+                if (['audio/webm', 'audio/ogg', 'audio/mp4']
+                    .indexOf(type) === -1) {
+                  toast('Dieses Audioformat wird nicht unterstützt. Es wurde nichts gesendet.');
+                  sync(); return;
+                }
+                var blob = new Blob(chunks, { type: type }); chunks = [];
+                if (blob.size > 1000000) {
+                  toast('Sprach-Kommentar zu groß. Bitte kürzer aufnehmen (max. 1 Minute).');
+                  sync(); return;
+                }
+                previewData = { blob: blob, mime: type,
+                  durationMs: Math.min(60000, Math.round(dur)),
+                  clientMsgId: 'vc' + Date.now() +
+                    Math.random().toString(36).slice(2, 9),
+                  url: URL.createObjectURL(blob) };
+                slot.querySelector('[data-vc-audio]').src = previewData.url;
+                slot.querySelector('[data-vc-info]').textContent =
+                  Math.floor(previewData.durationMs / 60000) + ':' +
+                  String(Math.floor(previewData.durationMs / 1000) % 60)
+                    .padStart(2, '0');
+                sync();
+              });
+              rec.start(250); sync();
+              timer.hidden = false;
+              var tick = function () {
+                var el2 = Date.now() - started;
+                timer.textContent = '🔴 ' +
+                  Math.floor(el2 / 60000) + ':' +
+                  String(Math.floor(el2 / 1000) % 60).padStart(2, '0') +
+                  ' / 1:00';
+                if (el2 >= 60000 && rec) { try { rec.stop(); } catch (e) {} }
+              };
+              tick(); tickInt = setInterval(tick, 250);
+            }, function () {
+              toast('Mikrofon wurde abgelehnt oder ist nicht verfügbar. Kommentare gehen nur als Sprachnachricht – Text ist deaktiviert.');
+            });
+        });
+        slot.querySelector('[data-vc-discard]')
+          .addEventListener('click', function () {
+            if (previewData) URL.revokeObjectURL(previewData.url);
+            previewData = null; sync();
+          });
+        var send = slot.querySelector('[data-vc-send]');
+        send.addEventListener('click', function () {
+          if (!previewData || send.disabled) return;
+          send.disabled = true; send.textContent = 'Senden …';
+          var pd = previewData;
+          pd.blob.arrayBuffer().then(function (buf) {
+            var bytes = new Uint8Array(buf), bin = '';
+            for (var i = 0; i < bytes.length; i += 0x8000)
+              bin += String.fromCharCode.apply(null,
+                Array.from(bytes.subarray(i, i + 0x8000)));
+            return api('/comments/voice', { method: 'POST', body: {
+              target_type: 'video', target_id: vid,
+              audio_base64: btoa(bin), mime: pd.mime,
+              duration_ms: pd.durationMs,
+              client_msg_id: pd.clientMsgId } });
+          }).then(function (r) {
+            var c = r && (r.comment || r.voice_comment || r);
+            if (!echoOk(r) || !c || validId(c.id) == null ||
+                (c.target_type !== undefined &&
+                 c.target_type !== 'video') ||
+                (c.target_id !== undefined &&
+                 intVal(c.target_id) !== vid) ||
+                echoForeignAccount(r) ||
+                !echoNoContradiction(r, ['ok'])) {
+              throw new Error('Server hat den Sprach-Kommentar nicht bestätigt.');
+            }
+            toast('🎙️ Sprach-Kommentar gesendet.');
+            URL.revokeObjectURL(pd.url); previewData = null; sync();
+            send.disabled = false; send.textContent = '🎙️ Senden';
+            loadList();
+          }).catch(function (e) {
+            send.disabled = false; send.textContent = '🎙️ Senden';
+            toast(e.message + ' Die Aufnahme bleibt als Vorschau erhalten.');
+          });
+        });
       });
     });
   }
@@ -1490,6 +1697,7 @@
             esc(emptyText) + '</div>');
       }
       bindPinButtons(body);
+      bindVoiceComments(body);
     }).catch(failHtml);
   }
   function bindPosts() {
@@ -2851,15 +3059,18 @@
     if (plan.premium) {
       return '<div class="flv-plan flv-plan-premium">' +
         '<span class="flv-plan-pill">⭐ Premium</span>' +
-        '<span>Dein Profil ist hervorgehoben' +
+        '<span>Extras aktiv: mehr Geschenke, besondere Filter, ' +
+        'Profil hervorgehoben, Dating „Wer mag mich“' +
         (plan.until ? ' · bis ' +
           esc(fmtDate(new Date(plan.until).toISOString()).split(',')[0])
           : '') + '.</span></div>';
     }
     return '<div class="flv-plan flv-plan-basis">' +
       '<span class="flv-plan-pill">Basis · gratis</span>' +
-      '<span>Die Basis bleibt gratis. Premium hebt dein Profil ' +
-      'nur zusätzlich hervor.</span>' +
+      '<span>Die Basis bleibt gratis. Premium ist nur Extra: ' +
+      'mehr Geschenke, besondere Filter, Profil hervorheben ' +
+      'und im Dating sehen, wer dich mag. Echtgeld ist aus – ' +
+      'nur Coins/Diamanten.</span>' +
       '<button type="button" class="flv-btn sm" ' +
       'id="flv-plan-premium-btn">⭐ Premium ansehen</button></div>';
   }
@@ -3177,6 +3388,13 @@
   /* Snapshot 57 (1164): Admin-Bereich nur per Rang (admin/superadmin)
      bzw. dem daraus abgeleiteten can_admin-Flag des eigenen Kontos.
      Moderator/User sehen ihn nie; oeffentlich bleibt kein Rang sichtbar. */
+  /* Snapshot 89 (4351-4353): Admin-Modus AUS gilt als false UND
+     als DB-0/'0' - Panel/Menue dann komplett weg, kein Badge,
+     andere sehen nie einen Rang. Schalter nur MrFlammenfurz. */
+  function adminModeOff(me) {
+    return !!me && (me.admin_mode === false || me.admin_mode === 0 ||
+      me.admin_mode === '0');
+  }
   function canAdmin(me) {
     if (!me) return false;
     /* Snapshot 66 (2069): Nur der Haupt-Admin ist Admin. Panel nur
@@ -3187,7 +3405,7 @@
     /* Snapshot 88: Alles ueber die Datenbank - Admin-Bereich fuer
        Admin-Rang aus der DB; Admin-Modus AUS sperrt ihn. Eintragen
        eines Admins darf nur Haupt-Admin MrFlammenfurz (s. Rangwahl). */
-    if (me.admin_mode === false) return false;
+    if (adminModeOff(me)) return false;
     /* Snapshot 59 (1371): Admin nur mit Rang. Ist der eigene Rang
        bekannt, entscheidet er allein - ein widersprechendes
        can_admin-Flag (z. B. bei moderator/user) oeffnet nichts.
@@ -3228,12 +3446,18 @@
   function isMainAdminAccount(me) {
     if (!me || strVal(me.username).trim().toLowerCase() !== 'mrflammenfurz') return false;
     var r = typeof me.role === 'string' ? normRole(me.role) : '';
-    return r === 'admin' || r === 'superadmin' || typeof me.admin_mode === 'boolean'
-      || me.can_admin === true || me.can_admin === 1;
+    /* 4352: ausdruecklicher Nicht-Admin-Rang versteckt auch den
+       Schalter - Name allein zeigt nichts. */
+    if (r === 'user' || r === 'moderator') return false;
+    return r === 'admin' || r === 'superadmin' ||
+      typeof me.admin_mode === 'boolean' || me.admin_mode === 0 ||
+      me.admin_mode === 1 || me.admin_mode === '0' ||
+      me.admin_mode === '1' ||
+      me.can_admin === true || me.can_admin === 1;
   }
   function adminModeSwitchHtml(me) {
     if (!isMainAdminAccount(me)) return '';
-    var on = me.admin_mode !== false;
+    var on = !adminModeOff(me);
     return '<div class="flv-card" id="flv-admin-mode-card"><h2>🛡️ Admin-Modus</h2>' +
       '<label class="flv-check"><input type="checkbox" id="flv-admin-mode-toggle" role="switch" ' +
       'aria-checked="' + on + '"' + (on ? ' checked' : '') + '> Admin-Modus ' +
@@ -3319,8 +3543,7 @@
       '<details class="flv-acc danger" id="flv-danger-acc"><summary>⚠️ Konto deaktivieren / löschen</summary>' +
       '<div class="flv-acc-body">' +
       '<p class="flv-note">Deaktivieren versteckt dein Profil und beendet Matches/Chats. ' +
-      'Löschen entfernt Konto und Daten endgültig. Beides braucht dein Passwort. ' +
-      'Das Haupt-Admin-Konto ist geschützt und kann so nicht entfernt werden.</p>' +
+      'Löschen entfernt Konto und Daten endgültig. Beides braucht dein Passwort.</p>' +
       '<label class="flv-label" for="flv-danger-pw">Passwort</label>' +
       '<input class="flv-input" type="password" id="flv-danger-pw" autocomplete="current-password">' +
       '<label class="flv-label" for="flv-danger-confirm">Zum Deaktivieren DEAKTIVIEREN, zum Löschen LÖSCHEN eingeben</label>' +
@@ -3493,11 +3716,11 @@
     var keepAmt = oldAmt && !walletState.clearExchange ? oldAmt.value : '';
     walletState.clearExchange = false;
     body.innerHTML =
-      kvRow('🪙 Coins', fmtNum(w.coins)) +
-      kvRow('💎 Diamanten', fmtNum(w.diamonds)) +
+      kvRow('🪙 Coins gesamt', fmtNum(w.coins)) +
+      kvRow('💎 Diamanten gesamt', fmtNum(w.diamonds)) +
       kvRow('Guthaben-Wert', fmtEur(w.total_eur)) +
       (floorProtected()
-        ? kvRow('Geschütztes Mindestguthaben (wird nie gesenkt)',
+        ? kvRow('Davon geschützt (Mindestguthaben, wird nie gesenkt)',
             '≥ ' + fmtNum(WALLET_FLOOR.coins) + ' 🪙 · ≥ ' +
             fmtNum(WALLET_FLOOR.diamonds) + ' 💎') +
           kvRow('Davon ausgebbar (nur Überschuss über dem Floor)',
@@ -4509,9 +4732,11 @@
        klar vor Echtgeld/Kauf, kein Zwang, keine Abbuchung. */
     var planBanner = '<div class="flv-plan-banner">' +
       '<b>🆓 Basis gratis</b><span>Profil, Chat und Live bleiben ' +
-      'in der Basis gratis. <b>⭐ Premium</b> hebt dein Profil nur ' +
-      'zusätzlich hervor – optional, hier nur mit Coins/Diamanten, ' +
-      'verlängert sich nie automatisch.</span></div>';
+      'in der Basis gratis. <b>⭐ Premium</b> ist nur Extra: mehr ' +
+      'Geschenke, besondere Filter, Profil hervorheben und im ' +
+      'Dating „Wer mag mich“ – optional, hier nur mit ' +
+      'Coins/Diamanten (Echtgeld ist aus), verlängert sich nie ' +
+      'automatisch.</span></div>';
     body.innerHTML = planBanner + topupHtml +
       '<input class="flv-search" id="flv-shop-q" type="search" ' +
       'placeholder="🔎 Shop durchsuchen …" autocomplete="off" ' +
@@ -5089,8 +5314,10 @@
       applyPlanHero(planStateFromSubs(r));
       if (!premium.some(subActive)) {
         html += '<p class="flv-note">🆓 Du nutzt die Basis – sie ' +
-          'bleibt gratis. Premium würde dein Profil nur zusätzlich ' +
-          'hervorheben und verlängert sich nie automatisch.</p>';
+          'bleibt gratis. Premium wäre nur Extra (mehr Geschenke, ' +
+          'besondere Filter, Profil hervorheben, Dating „Wer mag ' +
+          'mich“), nur mit Coins/Diamanten – Echtgeld ist aus – ' +
+          'und verlängert sich nie automatisch.</p>';
       }
       body.innerHTML = html ||
         '<p class="flv-note">Keine Abos oder Mitgliedschaften. Es verlängert sich nichts automatisch.</p>';
@@ -6189,6 +6416,13 @@
           .then(function (r) {
             if (!echoOk(r) || r.admin_mode !== want || r.can_admin !== want) {
               throw new Error('Server hat den Admin-Modus nicht bestätigt.');
+            }
+            if (state.me) { state.me.admin_mode = want;
+              state.me.can_admin = want; }
+            if (!want) { /* 4353: AUS = Panel/Menue sofort weg */
+              var ac = document.getElementById('flv-admin-card');
+              if (ac) ac.remove();
+              navPrune();
             }
             var st = $('#flv-admin-mode-state');
             if (st) st.textContent = want ? 'AN' : 'AUS';
@@ -7389,6 +7623,10 @@
   function flivoLocalAnswer(text) {
     var t = ' ' + String(text).toLowerCase() + ' ';
     var rules = [
+      [/premium/, 'Die Basis bleibt gratis (Profil, Chat, Live). ⭐ Premium ist nur Extra: mehr Geschenke, besondere Filter, Profil hervorheben und im Dating unter „Wer mag mich“ sehen, wer dich mag. Premium gibt es im Shop nur mit Coins/Diamanten – Echtgeld ist aus, es wird nichts abgebucht, und es verlängert sich nie automatisch.',
+        { label: '👤 Profil / Shop öffnen', view: 'profile' }],
+      [/kommentar/, 'Kommentare gehen nur als Sprachnachricht 🎙️ – Text-Kommentare gibt es nicht. Unter deinen Beiträgen im Profil tippst du auf „🎙️ Sprach-Kommentare“, nimmst auf, hörst die Vorschau und sendest erst dann. Gesendet ist es erst nach Server-Bestätigung.',
+        { label: '👤 Profil öffnen', view: 'profile' }],
       [/dating|match|swipe|herz/, 'Dating geht nur mit einem Dating-Profil, das du selbst erstellst. Dafür zeigst du deine Stadt und aktivierst deinen groben Standort – genaue Adresse oder Koordinaten sieht niemand. Nach einem Match geht es im Posteingang nur per Sprachnachricht weiter – Text geht im Dating nicht. Karte ziehen oder Knöpfe: rechts ❤️, links ✕. Mit Premium siehst du im Dating unter „Wer mag mich“, wer dich geliked hat. Standort gibt es nur für Dating und nur grob; Dating aus löscht ihn.',
         { label: '💘 Dating öffnen', view: 'dating' }],
       [/freund|folgen|follower|leute suchen|suchen/, 'Unter „Freunde“ suchst du Leute und siehst, wer dir folgt und wem du folgst. Freunde seid ihr, wenn ihr euch gegenseitig folgt.',
@@ -7399,7 +7637,7 @@
         { label: '👤 Profil / Wallet öffnen', view: 'profile' }],
       [/einstellung|passwort|sichtbarkeit|blockiert|abo|sitzung|gerät|daten export|konto löschen|deaktivieren/, 'Im Profil unter „Einstellungen“ stellst du Sichtbarkeit ein, siehst Konto-Status, Blockierte, Abos und angemeldete Geräte, änderst dein Passwort und kannst deine Daten exportieren.',
         { label: '⚙️ Einstellungen öffnen', view: 'profile' }],
-      [/admin|moderator/, 'Einen Admin-Bereich sieht nur das geschützte Haupt-Admin-Konto mit Admin-Rang in seinem eigenen Profil – es gibt nur diesen einen Admin. Öffentlich ist kein Rang erkennbar – es gibt keine Admin-Abzeichen.', null],
+      [/admin|moderator/, 'Admins sind öffentlich nicht erkennbar: kein Abzeichen, kein Rang am Profil, und ob ein Konto Admin ist, sieht man ihm nicht an. Einen Admin-Bereich gibt es nur im eigenen Profil des jeweiligen Kontos, nie öffentlich.', null],
       [/profil|bio|stadt zeigen|profilbild|banner|highlight|beitrag/, 'In deinem Profil kannst du über „Profil bearbeiten“ Anzeigename, Bio, Interessen, Stadt-/Entfernungs-Anzeige, Profilbild und Banner (Avatar antippen oder „Profilbild einrichten“, fotografieren oder Bild wählen, Zuschnitt ziehen/zoomen/drehen, hochladen oder entfernen – gespeichert erst nach Server-Bestätigung; das Bild wird lokal zugeschnitten/komprimiert, EXIF/GPS werden nicht mitgesendet) sowie bis zu 5 Links (nur https; YouTube-Links öffnen in Flivanto im YT-Bereich, andere in einem neuen Tab) ändern. Beiträge, Highlights (max. 3 angepinnt), Gelikt/Gemerkt und gemerkte YouTube-Videos stehen unter deinem Profil; Follower/Gefolgt antippen öffnet die echten Listen. Benutzername, Geburtstag und Stadt selbst sind fest.',
         { label: '👤 Profil öffnen', view: 'profile' }],
       [/standort|koordinaten|adresse|entfernung/, 'Deine genaue Adresse und deine Koordinaten werden nie gezeigt. Im Dating sehen andere nur deine Stadt und eine ungefähre Entfernung – und nur, wenn dein Dating aktiv ist.', null],

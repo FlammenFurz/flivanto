@@ -782,3 +782,10 @@ html.embedded .flv-tabs{margin-top:0}
 .flv-voice audio{width:100%;max-width:320px}
 .flv-voice-box{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:14px}
 .flv-voice-box audio{max-width:100%}
+/* Snapshot 89: Sprach-Kommentare (nur Voice, kein Textfeld) */
+.flv-post-wrap{border-bottom:1px solid var(--line)}
+.flv-post-wrap:last-child{border-bottom:0}
+.flv-post-wrap .flv-post{border-bottom:0}
+.flv-vc-slot{padding:0 0 14px}
+.flv-vc-item{display:flex;flex-direction:column;gap:6px;padding:8px 0;border-top:1px solid var(--line)}
+.flv-vc-item audio{width:100%;max-width:320px}
