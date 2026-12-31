@@ -342,7 +342,23 @@ async function listDrafts(){show('draftsView');
    nach Stopp/Link ist dieselbe Suche kein toter Tipp mehr),
    Konto-Abgleich loescht kein frisch wieder Gemerktes per altem
    Pending-Delete, Ergebnis-Zaehler stimmt auch nach einem
-   403-Entfernen, „Video laeuft“ nur wenn es wirklich laeuft. */
+   403-Entfernen, „Video laeuft“ nur wenn es wirklich laeuft.
+   Snapshot 61 (KI5, Aufgaben 1541-1550) geprueft/ergaenzt: YT
+   bleibt in Flivanto, Reiterwechsel Mini-Player ohne Doppelton,
+   Live anschauen/starten stoppt, Suche ohne YOUTUBE_API_KEY
+   ehrlich, Link + ♥ Merken geht, kein Upload/keine Beispiel-
+   videos, rotes Play-Zeichen, Moderation fail-closed. Neu:
+   gesperrter Link wird aus Link-/Suchfeld entfernt (kein
+   versehentliches erneutes Pruefen = keine zweite Verwarnung
+   fuer denselben Tipp), eine spaet eintreffende Suche loescht/
+   ueberschreibt keinen neueren Moderations-Hinweis mehr (und
+   umgekehrt), Stopp bleibt erreichbar, wenn der Mini-Player
+   ohne geladenes Video uebernommen wurde, Konto-Abgleich
+   gewinnt auch die Rennen waehrend eines laufenden Delete/
+   Uploads (frisch Gemerktes bleibt, frisch Entferntes kommt
+   nicht zurueck), paralleles Merken an der 200er-Grenze
+   verdraengt nichts still, lokaler Titel/Kanal bleibt beim
+   Abgleich erhalten, wenn der Server keinen liefert. */
 const YT_CATS=[['🎵 Musik','Musik Hits'],['🔥 Hardtekk','Hardtekk Mix'],['🎮 Gaming','Gaming'],['🔴 Live','Live-Streams'],['😄 Comedy','Comedy'],['🎙 Podcasts','Podcasts'],['📰 Nachrichten','Nachrichten heute'],['🎬 Doku','Dokumentation']];
 let ytCurrent=null,ytShowAll=false,ytSearchSeq=0,ytLoadSeq=0,ytLoadPending=false,ytPlayingId=null,ytMiniActive=false,ytMiniPaused=false,ytAckTimer=null;
 // Snapshot 53 (KI6): ytCurrentChecked nur nach Server-Pruefung true.
@@ -385,7 +401,11 @@ function ytSyncPlayUi(){const b=$('#ytStopBtn');if(b)b.hidden=!ytPlayingId;
   ?(ytPlayingId===ytCurrent.id&&ytMiniActive
    ?(ytMiniPaused?'Weiter abspielen: ':'Läuft im Mini-Player: ')+(ytCurrent.title||'YouTube-Video')
    :'Abspielen: '+(ytCurrent.title||'YouTube-Video'))
-  :'Erst einen YouTube-Link einfügen')}
+  // Snapshot 61 (1542): Mini-Player laeuft ohne geladenes Video
+  // (Rueckkehr in den Reiter) - ehrlich benennen statt Link fordern.
+  :(ytPlayingId&&ytMiniActive
+   ?(ytMiniPaused?'Pausiert im Mini-Player':'Läuft im Mini-Player')
+   :'Erst einen YouTube-Link einfügen'))}
 function ytSetMiniHint(on){const h=$('#ytMiniHint');if(!h)return;h.hidden=!on;
  // Snapshot 51 (KI6): Pause im Mini-Player ehrlich zeigen statt
  // weiter "laeuft weiter" zu behaupten.
@@ -463,6 +483,11 @@ function ytMiniStopped(id,reason){
  if(ytCurrent)ytShowThumb();ytSyncPlayUi()}
 function ytPauseLocal(){ytMiniAck(ytPlayingId)}
 function ytNotice(msg,kind){const n=$('#ytNotice');if(!n)return;
+ // Snapshot 61 (1544/1548): Generation am Funktionsobjekt, damit
+ // eine noch laufende Suche/ein noch laufendes Laden erkennen
+ // kann, ob inzwischen ein neuerer Hinweis (z. B. Moderation)
+ // kam - den darf sie nicht loeschen oder ueberschreiben.
+ if(msg)ytNotice.gen=(ytNotice.gen||0)+1;
  if(!msg){n.hidden=true;return}
  n.className='ytNotice'+(kind?' '+kind:'');$('#ytNoticeText').textContent=msg;n.hidden=false}
 function ytParseStart(u){const t=u.searchParams.get('t')||u.searchParams.get('start')||u.searchParams.get('time_continue')||'';
@@ -544,7 +569,11 @@ function ytSaved(){try{const l=JSON.parse(localStorage.getItem('flivantoYoutubeS
 function ytStore(l){try{localStorage.setItem('flivantoYoutubeSaved',JSON.stringify(l.slice(0,200)))}catch(e){}}
 function ytIsSaved(id){return ytSaved().some(x=>x.id===id)}
 function ytShowMeta(){const t=$('#ytTitle'),c=$('#ytChannel');
- if(!ytCurrent){t.hidden=c.hidden=true;$('#ytActions').hidden=true;return}
+ // Snapshot 61 (1542): ohne geladenes Video die Aktionen nicht
+ // pauschal verstecken - laeuft der uebernommene Mini-Player,
+ // muss der Stopp-Knopf erreichbar bleiben (ytSyncPlayUi
+ // entscheidet, Merken/Link bleiben dann versteckt).
+ if(!ytCurrent){t.hidden=c.hidden=true;ytSyncPlayUi();return}
  t.hidden=false;t.textContent=ytCurrent.title||'YouTube-Video';
  c.hidden=!ytCurrent.author;c.textContent=ytCurrent.author||'';
  $('#ytActions').hidden=false;ytSyncSaveBtn()}
@@ -564,6 +593,12 @@ function ytClearStage(id){if(ytPlayingId&&(id===ytPlayingId||(!id&&ytCurrent&&yt
 // Vorher lief ein gesperrtes Lied weiter, wenn nur eine Karte
 // davon angetippt/gemerkt wurde, waehrend ein anderes geladen war.
 function ytBlocked(id){ytCheckedIds.delete(id);
+ // Snapshot 61 (1548): gesperrten Link auch aus Link-/Suchfeld
+ // nehmen - sonst schickt ein erneuter Ansehen-/Such-Tipp genau
+ // dieses Video noch einmal durch die Moderation und gibt eine
+ // zweite Verwarnung fuer denselben, schon erklaerten Fall.
+ ['#ytLinkInput','#ytSearchInput'].forEach(sel=>{const inp=$(sel);
+  if(inp&&typeof inp.value==='string'&&inp.value&&ytIdFromLink(inp.value)===id)inp.value=''});
  ytStore(ytSaved().filter(x=>x.id!==id));
  $$('[data-yt-save="'+id+'"]').forEach(b=>{
   const card=b.closest('.ytCardItem');if(card)card.remove()});
@@ -616,6 +651,7 @@ function ytSetLoadPending(on){ytLoadPending=on;
  const st=$('#ytStage');if(st)st.setAttribute('aria-busy',String(on))}
 async function ytLoadChecked(id,title,author,play,start){
  const seq=++ytLoadSeq;ytSetLoadPending(true);
+ const noticeGen=ytNotice.gen||0; // 61: neueren Hinweis nicht loeschen
  const wasChecked=!!(ytCurrent&&ytCurrent.id===id&&ytCurrentChecked);
  const chk=await ytCheck(id);
  if(seq!==ytLoadSeq)return false; // neueres Video/Ansichtwechsel/Hintergrund
@@ -630,7 +666,8 @@ async function ytLoadChecked(id,title,author,play,start){
   if(!chk.blocked&&ytCurrent&&ytCurrent.id===id&&!wasChecked)
    ytCurrentChecked=false; // wiederhergestellt: rotes Play prueft erneut
   ytShowMeta();ytSyncPlayUi();return false}
- ytNotice('');ytLoad(id,chk.title||title,chk.author||author,start);
+ if((ytNotice.gen||0)===noticeGen||($('#ytNotice')&&$('#ytNotice').hidden))ytNotice('');
+ ytLoad(id,chk.title||title,chk.author||author,start);
  if(play)ytPlay();return true}
 function ytLoad(id,title,author,start){
  // Anderes Video nur laden/ansehen stoppt das laufende Lied NICHT;
@@ -694,7 +731,10 @@ addEventListener('message',e=>{
   toast('Video zu Ende – rotes Play-Zeichen startet wieder.')}
  else if(st===2){ytMiniPaused=true;ytSyncPlayUi()}
  else if(st===1){ytMiniPaused=false;ytSyncPlayUi()}});
-function ytPlay(){if(!ytCurrent)return toast('Erst einen YouTube-Link einfügen.');
+function ytPlay(){if(!ytCurrent)return toast(ytPlayingId&&ytMiniActive
+  ?(ytMiniPaused?'Pausiert im Mini-Player unten – ▶ dort startet weiter.'
+   :'Läuft schon im Mini-Player – Reiterwechsel geht, Live stoppt.')
+  :'Erst einen YouTube-Link einfügen.');
  if(!ytCurrentChecked){ytLoadChecked(ytCurrent.id,ytCurrent.title,ytCurrent.author,true,ytCurrent.start);return}
  const playId=ytCurrent.id;
  // Snapshot 55 (KI5): Laeuft genau dieses Lied schon (Mini-Player,
@@ -757,14 +797,30 @@ async function ytShare(id,title,start){const url=ytCanonical(id,start);
 /* Merken / Entfernen (Konto + dieses Geraet). Offline nur Geraet,
    als localOnly markiert, damit der Konto-Abgleich es nicht loescht. */
 const ytSaveBusy=new Set();
+let ytSaveReserved=0; // Snapshot 61 (1545): laufende Merken-Vorgaenge zaehlen an der 200er-Grenze mit
 function ytPendingDeletes(){try{const l=JSON.parse(localStorage.getItem('flivantoYoutubePendingDelete')||'[]');
  return Array.isArray(l)?l.filter(x=>/^[A-Za-z0-9_-]{11}$/.test(x)):[]}catch(e){return[]}}
 function ytSetPendingDelete(id,on){const l=ytPendingDeletes().filter(x=>x!==id);if(on)l.push(id);
  try{localStorage.setItem('flivantoYoutubePendingDelete',JSON.stringify(l.slice(0,50)))}catch(e){}}
 async function ytToggleSave(it){
- if(ytSaveBusy.has(it.id))return;ytSaveBusy.add(it.id);ytSaveGen++;
+ if(ytSaveBusy.has(it.id))return;
+ // Snapshot 61 (1545): zwei parallele Merken-Tipps an der
+ // 200er-Grenze (199 gemerkt) kamen beide durch die Pruefung in
+ // ytToggleSaveInner und das aelteste Video wurde offline still
+ // verdraengt (ytStore deckelt auf 200). Laufende Merken-
+ // Vorgaenge reservieren ihren Platz, ehrliche Meldung statt
+ // stillem Verlust. Entfernen geht immer.
+ const adding=!ytIsSaved(it.id);
+ if(adding&&ytSaved().length+ytSaveReserved>=200){
+  ytNotice(ytSaved().length>=200
+   ?'Merkliste ist voll (200 Videos). Bitte erst eins entfernen, dann geht Merken wieder.'
+   :'Merkliste wird gerade voll (200 Videos) – bitte kurz warten oder erst eins entfernen.','info');
+  ytSyncAllSaveBtns();if(ytCurrent)ytSyncSaveBtn();return}
+ if(adding)ytSaveReserved++;
+ ytSaveBusy.add(it.id);ytSaveGen++;
  try{await ytToggleSaveInner(it)}
- finally{ytSaveBusy.delete(it.id);ytSaveGen++;
+ finally{if(adding)ytSaveReserved--;
+  ytSaveBusy.delete(it.id);ytSaveGen++;
   // Snapshot 58 (1249): alle Merk-Knoepfe (Buehne, Ergebnisse,
   // Gemerkte, Duplikate) auf denselben Stand, auch bei Fehlern.
   ytSyncAllSaveBtns();if(ytCurrent)ytSyncSaveBtn()}}
@@ -894,6 +950,8 @@ async function ytOpenSearch(q){const raw=String(q||'').trim().slice(0,4000);
   return toast('Suche läuft schon in Flivanto …');
  ytSyncPills(t);
  const seq=++ytSearchSeq,box=$('#ytResults'),btn=$('#ytSearchBtn');
+ const noticeGen=ytNotice.gen||0; // 61: neueren Hinweis nicht ueberschreiben/loeschen
+ const noticeStale=()=>(ytNotice.gen||0)!==noticeGen&&!($('#ytNotice')&&$('#ytNotice').hidden);
  const flight={q:t,seq};ytSearchInFlight=flight;
  btn.disabled=true;box.innerHTML='<p class="hint">Suche in Flivanto …</p>';
  try{const r=await ytFetch('/api/youtube/search',{method:'POST',credentials:'same-origin',
@@ -903,7 +961,7 @@ async function ytOpenSearch(q){const raw=String(q||'').trim().slice(0,4000);
   if(seq!==ytSearchSeq)return;
   if(!r.ok){box.innerHTML='';
    const noKey=j.code==='youtube_key_missing'||j.code==='youtube_key_invalid';
-   ytNotice(noKey
+   if(!noticeStale())ytNotice(noKey
      ?(j.code==='youtube_key_invalid'
        ?'YouTube-Suche in Flivanto ist noch nicht freigeschaltet (Schlüssel wird geprüft). Link oben einfügen, ansehen und ♥ Merken geht schon.'
        :'YouTube-Suche in Flivanto ist noch nicht freigeschaltet (kein YouTube-Schlüssel). Link oben einfügen, ansehen und ♥ Merken geht schon.')
@@ -914,7 +972,7 @@ async function ytOpenSearch(q){const raw=String(q||'').trim().slice(0,4000);
    // bei jedem Kategorie-Tipp auf), der Hinweis erklaert es.
    ytSyncPills(null);
    return}
-  ytNotice('');ytRecentAdd(t);box.innerHTML='';
+  if(!noticeStale())ytNotice('');ytRecentAdd(t);box.innerHTML='';
   const seen=new Set(),results=(Array.isArray(j.results)?j.results:[])
    // Nur echte Treffer mit Titel zeigen - kein titelloser Platzhalter
    // als erfundenes 'YouTube-Video' (Snapshot 54, KI5).
@@ -940,7 +998,7 @@ async function ytOpenSearch(q){const raw=String(q||'').trim().slice(0,4000);
    {play:true}))});
   box.appendChild(grid);
  }catch(e){if(seq===ytSearchSeq){box.innerHTML='';
-   ytNotice('Suche gerade nicht möglich (keine Verbindung). Link einfügen und Merken geht weiter.','info')}}
+   if(!noticeStale())ytNotice('Suche gerade nicht möglich (keine Verbindung). Link einfügen und Merken geht weiter.','info')}}
  finally{if(ytSearchInFlight===flight)ytSearchInFlight=null;
   if(seq===ytSearchSeq)btn.disabled=false}}
 // Alle Merken-Knoepfe (Ergebnisse + Gemerkte) auf denselben Stand:
@@ -1051,6 +1109,7 @@ async function ytSyncSaved(retry){
  // waehrend des Abgleichs, nicht mit altem Server-Stand ueber-
  // schreiben, sondern neu abgleichen.
  const gen=ytSaveGen;ytSyncAt=Date.now();
+ const noticeGen=ytNotice.gen||0; // 61: neueren Hinweis nicht ueberschreiben
  // Konto-Abgleich: Server ist Wahrheit (anderes Geraet/Moderation).
  // Offline geloeschte Videos werden nachtraeglich im Konto entfernt
  // (sonst kaemen sie beim Abgleich wieder), offline gemerkte
@@ -1069,30 +1128,63 @@ async function ytSyncSaved(retry){
   if(gen!==ytSaveGen||ytSaveBusy.size){setTimeout(()=>ytSyncSaved(true),600);return}
   try{const r=await ytFetch('/api/youtube/saved?video_id='+id,
    {method:'DELETE',credentials:'same-origin',headers:{'x-flivanto-csrf':'1'}});
-  if(r.ok)ytSetPendingDelete(id,false)}catch(e){}}
+  if(r.ok)ytSetPendingDelete(id,false)}catch(e){}
+  // Snapshot 61 (1545): Rennen WAEHREND des Deletes - wurde genau
+  // dieses Video frisch wieder gemerkt, waehrend das Delete schon
+  // unterwegs war, hat das Delete es im Konto entfernt (das
+  // Merken-POST war frueher da). Lokal gemerkt = Wahrheit hier:
+  // wieder ins Konto legen, sonst naehme der naechste Abgleich
+  // es auch lokal weg. Scheitert das, bleibt es als localOnly
+  // fuer den naechsten Abgleich stehen statt still zu fehlen.
+  if(ytSaved().some(x=>x.id===id)){
+   let restored=false;
+   try{const r=await ytFetch('/api/youtube/saved',{method:'POST',credentials:'same-origin',
+     headers:{'content-type':'application/json','x-flivanto-csrf':'1'},
+     body:JSON.stringify({video_id:id})});
+    if(r.ok)restored=true;
+    else if(r.status===403)ytBlocked(id)}catch(e){}
+   if(!restored&&ytSaved().some(x=>x.id===id)){
+    ytStore(ytSaved().map(x=>x.id===id?{...x,localOnly:true}:x));ytRenderSaved()}
+   // Wurde es waehrend des Wiederherstellens erneut entfernt,
+   // darf die Konto-Kopie nicht als Wiederkehr enden.
+   if(restored&&!ytSaved().some(x=>x.id===id)){
+    ytSetPendingDelete(id,true);setTimeout(()=>ytSyncSaved(true),600);return}
+   if(gen!==ytSaveGen||ytSaveBusy.size){setTimeout(()=>ytSyncSaved(true),600);return}}}
  // Snapshot 55 (KI5): lokal gemerkte Startzeit (t=) beim Abgleich
  // nicht verlieren - der Server speichert nur die Video-ID.
- const localStarts=new Map(ytSaved().map(x=>[x.id,x.start||0]));
+ // Snapshot 61 (1545): auch lokalen Titel/Kanal behalten, wenn
+ // der Server keinen liefert - sonst steht nach dem Abgleich
+ // nur noch der Platzhalter „YouTube-Video“ auf der Karte.
+ const localMeta=new Map(ytSaved().map(x=>[x.id,x]));
  const seenSrv=new Set();
  const server=d.saved
   .filter(x=>x&&/^[A-Za-z0-9_-]{11}$/.test(x.video_id||'')
    &&!seenSrv.has(x.video_id)&&seenSrv.add(x.video_id))
   .map(x=>({id:x.video_id,
-   title:typeof x.title==='string'?x.title.slice(0,200):'',
-   author:typeof x.author==='string'?x.author.slice(0,120):'',
-   start:localStarts.get(x.video_id)||0,
+   title:(typeof x.title==='string'&&x.title.slice(0,200))||(localMeta.get(x.video_id)||{}).title||'',
+   author:(typeof x.author==='string'&&x.author.slice(0,120))||(localMeta.get(x.video_id)||{}).author||'',
+   start:(localMeta.get(x.video_id)||{}).start||0,
    at:typeof x.created_at==='string'?x.created_at:''}))
   .filter(x=>!pending.has(x.id));
  const serverIds=new Set(server.map(x=>x.id));
  const localOnly=[];
  for(const x of ytSaved().filter(v=>v.localOnly&&!serverIds.has(v.id)&&!pending.has(v.id))){
+  // Snapshot 61 (1545): wie bei den Pending-Deletes - wurde
+  // waehrend des Abgleichs etwas gemerkt/entfernt, kein Upload
+  // mehr aus dem alten Stand (ein gerade entferntes Video kaeme
+  // sonst ins Konto zurueck), sondern neu abgleichen.
+  if(gen!==ytSaveGen||ytSaveBusy.size){setTimeout(()=>ytSyncSaved(true),600);return}
   try{const r=await ytFetch('/api/youtube/saved',{method:'POST',credentials:'same-origin',
     headers:{'content-type':'application/json','x-flivanto-csrf':'1'},
     body:JSON.stringify({video_id:x.id})});
+   if(r.ok&&!ytSaved().some(v=>v.id===x.id)){
+    // Waehrend des Uploads entfernt: Konto-Kopie muss wieder
+    // raus (Pending-Delete + Neu-Abgleich), nicht wiederkommen.
+    ytSetPendingDelete(x.id,true);setTimeout(()=>ytSyncSaved(true),600);return}
    if(r.ok){const j=await r.json().catch(()=>({}));
     server.unshift({id:x.id,title:(typeof j.title==='string'&&j.title)||x.title||'',author:(typeof j.author==='string'&&j.author)||x.author||'',start:x.start||0,at:x.at||new Date().toISOString()})}
    else if(r.status===409){localOnly.push(x);
-    ytNotice('Merkliste im Konto ist voll (200). Offline gemerktes Video bleibt auf diesem Gerät – bitte erst eins entfernen.','info')}
+    if((ytNotice.gen||0)===noticeGen)ytNotice('Merkliste im Konto ist voll (200). Offline gemerktes Video bleibt auf diesem Gerät – bitte erst eins entfernen.','info')}
    else if(r.status===403)ytBlocked(x.id); // 59: moderiert = raus + Stopp, falls es laeuft
    else localOnly.push(x);
   }catch(e){localOnly.push(x)}}
