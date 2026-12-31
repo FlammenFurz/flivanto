@@ -1,7 +1,7 @@
 // Router: neue Konto-API + übernommene Live/Freunde/Posteingang/Dating-Routen.
 import { handleRequest as handleNew } from './app.js';
 import { onRequest as handleLegacy } from './legacy.js';
-const LEGACY_EXACT=new Set(['live','friends','inbox','messages','messages/read','follow','follow-requests','search','block','unmatch','report','nearby','profiles','feed','comments','like','location','location-info','me/stats','me/videos','me/activity','me/activity/read','me/blocks','me/blocks/unblock','me/visibility','me/subscriptions','me/subscriptions/cancel','gifts/received','dating/preferences']);
+const LEGACY_EXACT=new Set(['live','friends','inbox','messages','messages/read','follow','follow-requests','search','block','unmatch','report','nearby','profiles','feed','comments','like','location','location-info','me/stats','me/videos','me/activity','me/activity/read','me/blocks','me/blocks/unblock','me/visibility','me/bubble-design','me/message-bubble-design','me/subscriptions','me/subscriptions/cancel','gifts/received','dating/preferences']);
 const LEGACY_PREFIX=['live/','dating/','videos/','shop/','studio','auth/social/'];
 let compatReady=false;
 async function addColumn(env,table,name,def){
@@ -26,7 +26,11 @@ async function ensureCompat(env){
     ['users','ban_reason','TEXT'],['users','updated_at',"TEXT NOT NULL DEFAULT (datetime('now'))"],
     ['sessions','user_agent',"TEXT NOT NULL DEFAULT ''"],['sessions','last_seen_at','TEXT'],
     ['reports','target_user_id','INTEGER'],['reports','target_type',"TEXT NOT NULL DEFAULT 'user'"],['reports','target_id','TEXT'],
-    ['profiles','activity_read_at','TEXT']]) { try{await addColumn(env,t,n,d)}catch(e){} }
+    ['profiles','activity_read_at','TEXT'],
+    // Snapshot 22: Nachrichtenblasen-Design (Einstellung+Gueltig-ab am
+    // Nutzer, Snapshot an jeder danach gesendeten Nachricht).
+    ['users','bubble_design','TEXT'],['users','bubble_design_valid_from','TEXT'],
+    ['messages','bubble_design','TEXT'],['live_messages','bubble_design','TEXT']]) { try{await addColumn(env,t,n,d)}catch(e){} }
   compatReady=true;
 }
 export async function handleRequest(request,env){
