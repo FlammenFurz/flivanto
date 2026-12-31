@@ -1,11 +1,19 @@
-// Snapshot 55 (KI1, Aufgaben 901-910): Spiele-Raum geleert.
-// Hats: Spiele komplett neu erstellen und erst mal alle loeschen
-// bis auf das bearbeitete. Hier gibt es deshalb NUR noch
-// Mensch aergere dich nicht (Server-Typ "ludo") als echtes
-// Kreuzbrett. Alle anderen 56 Spiele sind aus Liste, Katalog-
-// Anzeige, Suche, Kategorien, Raum-Auswahl und lokalem Test
-// entfernt - keine Platzhalter. Sie kommen erst einzeln wieder
-// rein, wenn sie fertig neu gebaut sind.
+// Snapshot 56 (KI3, Aufgaben 1021-1030): Vier gewinnt komplett
+// neu als echtes 7x6-Brett im Spiele-Raum (ohne Stream) dazu.
+// Mensch aergere dich nicht (Server-Typ "ludo", echtes Kreuz-
+// brett, Snapshot 55) bleibt unveraendert funktionsfaehig.
+// KEINE anderen Spiele: Liste, Suche, Kategorien, Raum-Auswahl
+// und lokaler Test kennen genau diese zwei Spiele.
+// Vier-gewinnt-API-Annahme (KI4 baut Backend parallel, Details
+// im Bericht): Spiel-ID "vier-gewinnt", Raum wie gehabt ueber
+// /api/game-rooms, Zug per POST /:id/action mit
+// {action:"drop", body:{column:0..6}} bzw. der vom Server in
+// state.actions vorgegebenen Aktion je Spalte. state.board =
+// 6 Reihen (oben->unten) x 7 Spalten, Werte null/0/1/2 oder
+// Sitz-IDs; turn_seat/your_turn/winner/winning_line/draw/
+// last_move wie beim Ludo-State. Die Normalisierung unten
+// nimmt auch columns/cells/grid und rot/gelb-Werte an, damit
+// kleine Backend-Abweichungen das Brett nicht brechen.
 // Brett-Geometrie (11x11): 40 Lauf-Felder als Kreuz, 4 Haeuser
 // in den Ecken (je 4 Plaetze), 4 Zielreihen (je 4 Felder) zur
 // Mitte. Engine-Kodierung (game-engine.js, nur gelesen):
@@ -20,15 +28,18 @@
   var CAT_LABEL = { board: 'Brettspiel' };
 
   var RULES = {
+    'vier-gewinnt': 'Abwechselnd einen Stein in eine der 7 Spalten werfen – er fällt nach unten auf den tiefsten freien Platz (6 Reihen). Wer zuerst 4 eigene Steine in einer Reihe hat – waagerecht, senkrecht oder schräg – gewinnt. Rot beginnt. Ist das Brett voll und keiner hat vier in einer Reihe, ist es unentschieden. Volle Spalten gehen nicht mehr.',
     ludo: 'Würfeln und Figuren ziehen: Mit einer 6 kommt eine Figur aus dem Haus aufs farbige Einstiegsfeld, dann geht es im Kreis über die 40 Felder des Kreuzbretts. Wer auf ein Feld mit einer fremden Figur zieht, schlägt sie zurück in ihr Haus (auch auf den farbigen Einstiegsfeldern kann man geschlagen werden). Nach einer vollen Runde biegt die Figur in ihre farbige Zielreihe zur Mitte ab. Wer zuerst alle 4 Figuren im Ziel hat, gewinnt. Nur bei einer 6 darf man nochmal würfeln.'
   };
 
   var NOTES = {
+    'vier-gewinnt': 'Echtes Brett mit 7 Spalten und 6 Reihen: Spalte antippen, der rote oder gelbe Stein fällt mit Animation in die Spalte. Die Gewinnlinie leuchtet, Unentschieden wird ehrlich angezeigt. Züge und Ergebnis kommen immer vom Server – Bot Tim/Bot Lisa wirft sichtbar selbst ein und ist klar als Bot erkennbar.',
     ludo: 'Echtes Kreuzbrett wie auf dem Tisch: 4 Häuser in den Ecken, 40 Felder Laufstrecke, 4 Zielreihen zur Mitte. Jeder würfelt selbst, wenn er dran ist – Bot Tim/Bot Lisa würfelt sichtbar selbst. Würfel-Ergebnis und Züge kommen immer vom Server.'
   };
 
   // Suche: Auch „Ludo“ findet Mensch ärgere dich nicht.
   var ALIASES = {
+    'vier-gewinnt': 'vier gewinnt connect four 4 gewinnt steine spalten reihen rot gelb brettspiel',
     ludo: 'ludo mensch aergere dich nicht brettspiel wuerfel figuren haus ziel'
   };
 
@@ -92,23 +103,241 @@
       '<p class="pv-cap">Das echte Brett: 4 Häuser in den Ecken, Kreuz-Laufstrecke mit 40 Feldern, ' +
       'farbige Einstiegsfelder und Zielreihen zur Mitte. Mit einer 6 kommt eine Figur raus.</p>';
   }
-  var PREVIEWS = { ludo: ludoPreview };
 
-  // Snapshot 55: Aus der gemeinsamen Quelle wird NUR Mensch
-  // ärgere dich nicht genommen. Alle anderen Spiele sind hier
-  // gelöscht (Liste/Suche/Kategorien/Raum-Auswahl), bis sie
-  // einzeln fertig neu gebaut wieder reinkommen.
-  var games = (Array.isArray(window.FLIVANTO_LIVE_GAMES)
-    ? window.FLIVANTO_LIVE_GAMES : [])
-    .filter(function (g) { return g && g.type === 'ludo'; })
-    .map(function (g) {
-      return { type: 'ludo', title: 'Mensch ärgere dich nicht',
-        icon: g.icon || '🎲', min: 2, max: 4, category: 'board' };
+  // ---- Vier gewinnt (Snapshot 56): 7 Spalten x 6 Reihen ----
+  // Spieler-Index 0 = Rot (beginnt), 1 = Gelb. Brett immer als
+  // 6 Reihen oben->unten x 7 Spalten, Zelle null | 0 | 1.
+  var C4_COLS = 7, C4_ROWS = 6;
+  var C4_COLORS = ['#ff2e55', '#ffd60a'];
+  var C4_NAMES = ['Rot', 'Gelb'];
+  function c4CellValue(v, players) {
+    if (v == null || v === '' || v === 0 || v === '0' || v === '.' || v === false) return null;
+    if (typeof v === 'object')
+      return c4CellValue(v.seat != null ? v.seat
+        : v.player != null ? v.player
+        : v.color != null ? v.color : v.value, players);
+    if (v === 1 || v === '1') return 0;
+    if (v === 2 || v === '2') return 1;
+    var t = String(v).toLowerCase();
+    if (t === 'red' || t === 'rot' || t === 'r') return 0;
+    if (t === 'yellow' || t === 'gelb' || t === 'y' || t === 'g') return 1;
+    var idx = (players || []).findIndex(function (pl) {
+      return pl && String(pl.seat) === String(v);
     });
+    return idx === 0 || idx === 1 ? idx : null;
+  }
+  function c4EmptyBoard() {
+    var b = [];
+    for (var r = 0; r < C4_ROWS; r++) b.push([null, null, null, null, null, null, null]);
+    return b;
+  }
+  // Tolerante Board-Normalisierung (siehe API-Annahme oben):
+  // board/grid/field = 6x7 oben->unten, columns = 7 Spalten
+  // (unten->oben angenommen, Schwerkraft-Heuristik korrigiert
+  // oben->unten), cells/flat = 42 Werte reihenweise oben->unten.
+  function normalizeC4Board(st) {
+    var board = c4EmptyBoard();
+    if (!st || typeof st !== 'object') return board;
+    var players = Array.isArray(st.players) ? st.players : [];
+    var src = st.board != null ? st.board
+      : st.vier && st.vier.board != null ? st.vier.board
+      : st.grid != null ? st.grid
+      : st.field != null ? st.field
+      : st.columns != null ? st.columns
+      : st.cells != null ? st.cells : null;
+    if (typeof src === 'string') { // z. B. "......./......." oder 42 Zeichen
+      src = src.split(/[\/|\n]/).filter(function (x) { return x.length; });
+      if (src.length === 1 && src[0].length === 42) {
+        var flatS = src[0].split('');
+        src = [];
+        for (var fr = 0; fr < C4_ROWS; fr++) src.push(flatS.slice(fr * 7, fr * 7 + 7));
+      } else src = src.map(function (row) { return row.split(''); });
+    }
+    if (!Array.isArray(src)) return board;
+    var r, c;
+    if (src.length === 42 && !Array.isArray(src[0])) {
+      for (r = 0; r < C4_ROWS; r++) for (c = 0; c < C4_COLS; c++)
+        board[r][c] = c4CellValue(src[r * 7 + c], players);
+      return board;
+    }
+    var isColumns = src.length === C4_COLS && src.every(function (x) {
+      return Array.isArray(x) && x.length === C4_ROWS;
+    }) && (st.columns != null || src.length !== C4_ROWS);
+    if (isColumns) {
+      var firstFilled = 0, lastFilled = 0;
+      src.forEach(function (col) {
+        if (c4CellValue(col[0], players) != null) firstFilled++;
+        if (c4CellValue(col[C4_ROWS - 1], players) != null) lastFilled++;
+      });
+      // Unten->oben: Index 0 ist der Boden (meist gefuellt).
+      // Oben->unten: letzter Index ist der Boden.
+      var bottomFirst = firstFilled >= lastFilled;
+      for (c = 0; c < C4_COLS; c++) for (r = 0; r < C4_ROWS; r++)
+        board[r][c] = c4CellValue(src[c][bottomFirst ? C4_ROWS - 1 - r : r], players);
+      return board;
+    }
+    for (r = 0; r < Math.min(C4_ROWS, src.length); r++) {
+      var row = Array.isArray(src[r]) ? src[r] : [];
+      for (c = 0; c < Math.min(C4_COLS, row.length); c++)
+        board[r][c] = c4CellValue(row[c], players);
+    }
+    return board;
+  }
+  function c4LandingRow(board, col) {
+    if (!(col >= 0 && col < C4_COLS)) return -1;
+    for (var r = C4_ROWS - 1; r >= 0; r--) if (board[r][col] == null) return r;
+    return -1; // Spalte voll
+  }
+  function c4WinningLine(board) {
+    var dirs = [[0, 1], [1, 0], [1, 1], [1, -1]];
+    for (var r = 0; r < C4_ROWS; r++) for (var c = 0; c < C4_COLS; c++) {
+      var v = board[r][c];
+      if (v == null) continue;
+      for (var d = 0; d < dirs.length; d++) {
+        var line = [[r, c]], ok = true;
+        for (var k = 1; k < 4; k++) {
+          var rr = r + dirs[d][0] * k, cc = c + dirs[d][1] * k;
+          if (rr < 0 || rr >= C4_ROWS || cc < 0 || cc >= C4_COLS ||
+              board[rr][cc] !== v) { ok = false; break; }
+          line.push([rr, cc]);
+        }
+        if (ok) return line;
+      }
+    }
+    return null;
+  }
+  // Gewinnlinie vom Server (verschiedene Formen) oder ehrlich
+  // aus dem Brett abgeleitet (nur Anzeige/Leuchten, der Server
+  // entscheidet Gewinner und Spielende).
+  function normalizeC4WinLine(st, board) {
+    var raw = st && (st.winning_line || st.winner_line || st.win_line ||
+      st.winning_cells || st.line ||
+      (st.vier && st.vier.winning_line));
+    if (raw && !Array.isArray(raw) && Array.isArray(raw.cells)) raw = raw.cells;
+    if (Array.isArray(raw) && raw.length >= 4) {
+      var line = raw.slice(0, 4).map(function (cell) {
+        if (Array.isArray(cell)) return [Number(cell[0]), Number(cell[1])];
+        if (cell && typeof cell === 'object') {
+          var row = cell.row != null ? cell.row : cell.r != null ? cell.r : cell.y;
+          var col = cell.col != null ? cell.col
+            : cell.column != null ? cell.column : cell.c != null ? cell.c : cell.x;
+          return [Number(row), Number(col)];
+        }
+        var n = Number(cell);
+        return Number.isInteger(n) && n >= 0 && n < 42
+          ? [Math.floor(n / 7), n % 7] : [NaN, NaN];
+      });
+      var valid = line.every(function (cell) {
+        return cell[0] >= 0 && cell[0] < C4_ROWS && cell[1] >= 0 &&
+          cell[1] < C4_COLS && board[cell[0]][cell[1]] != null;
+      }) && line.every(function (cell) {
+        return board[cell[0]][cell[1]] === board[line[0][0]][line[0][1]];
+      });
+      if (valid) return line;
+    }
+    return c4WinningLine(board);
+  }
+  function c4IsDraw(st, board, winLine) {
+    if (st && (st.draw || st.is_draw || st.drawn || st.result === 'draw' ||
+        (st.vier && st.vier.draw))) return true;
+    return !winLine && board.every(function (row) {
+      return row.every(function (v) { return v != null; });
+    });
+  }
+  function c4LastMove(st, board) {
+    var raw = st && (st.last_move || st.lastMove || st.last_drop || st.last_column ||
+      (st.vier && st.vier.last_move));
+    if (raw == null) return null;
+    var row = null, col = null;
+    if (Array.isArray(raw)) { row = Number(raw[0]); col = Number(raw[1]); }
+    else if (typeof raw === 'object') {
+      col = raw.column != null ? raw.column : raw.col != null ? raw.col : raw.x;
+      row = raw.row != null ? raw.row : raw.r != null ? raw.r : raw.y;
+      col = col == null ? null : Number(col);
+      row = row == null ? null : Number(row);
+    } else col = Number(raw);
+    if (!(col >= 0 && col < C4_COLS)) return null;
+    if (!(row >= 0 && row < C4_ROWS)) {
+      // Nur Spalte bekannt: oberster Stein dieser Spalte.
+      row = -1;
+      for (var r = 0; r < C4_ROWS; r++) if (board[r][col] != null) { row = r; break; }
+      if (row < 0) return null;
+    }
+    return board[row][col] == null ? null : [row, col];
+  }
+  // Server-Aktion fuer eine Spalte finden; sonst angenommene
+  // Standard-Aktion {id:"drop", body:{column}} (Bericht).
+  function c4ActionForColumn(actions, col) {
+    var list = (Array.isArray(actions) ? actions : []).map(function (a) {
+      return typeof a === 'string' ? { id: a } : a;
+    }).filter(Boolean);
+    var exact = list.find(function (a) {
+      var b = a.body || {};
+      var v = b.column != null ? b.column : b.col != null ? b.col : b.x;
+      return v != null && Number(v) === col;
+    });
+    if (exact) return exact;
+    var generic = list.find(function (a) {
+      return ['drop', 'move', 'column', 'play', 'vier-gewinnt', 'throw']
+        .indexOf(a.id) >= 0 && !(a.body && (a.body.column != null ||
+          a.body.col != null || a.body.x != null));
+    });
+    if (generic)
+      return { id: generic.id, label: generic.label,
+        body: Object.assign({}, generic.body || {}, { column: col }) };
+    return { id: 'drop', label: 'Stein in Spalte ' + (col + 1) + ' werfen',
+      body: { column: col } };
+  }
+  // Vorschau: echtes 7x6-Brett in klein (reine Anzeige mit
+  // Beispiel-Steinen, kein Spielstand eines echten Spiels).
+  function c4Preview() {
+    var demo = [
+      [null, null, null, null, null, null, null],
+      [null, null, null, null, null, null, null],
+      [null, null, null, 0, null, null, null],
+      [null, null, 0, 1, null, null, null],
+      [null, 0, 1, 1, 0, null, null],
+      [0, 1, 1, 0, 1, 0, null]
+    ];
+    var html = '<div class="pv-c4" aria-hidden="true">';
+    demo.forEach(function (row) {
+      row.forEach(function (v) {
+        html += '<span class="pv-c4-cell">' + (v == null ? ''
+          : '<span class="pv-c4-disc ' + (v === 0 ? 'red' : 'yellow') + '"></span>') +
+          '</span>';
+      });
+    });
+    return html + '</div>' +
+      '<p class="pv-cap">Das echte Brett: 7 Spalten × 6 Reihen, Rot gegen Gelb. ' +
+      'Spalte antippen – der Stein fällt nach unten. Vier in einer Reihe gewinnt.</p>';
+  }
+  var PREVIEWS = { ludo: ludoPreview, 'vier-gewinnt': c4Preview };
+
+  // Snapshot 56: Genau zwei Spiele - Mensch ärgere dich nicht
+  // (Snapshot 55, unveraendert) und Vier gewinnt (komplett neu).
+  // Alle anderen Spiele bleiben gelöscht, bis sie einzeln fertig
+  // neu gebaut wieder reinkommen. Vier gewinnt steht fest hier
+  // im Spiele-Raum (games/), damit es unabhaengig davon da ist,
+  // ob die Live-Quelle es schon listet; ein Live-Eintrag darf
+  // nur das Symbol liefern, nie ein drittes Spiel einschleusen.
+  var liveGames = Array.isArray(window.FLIVANTO_LIVE_GAMES)
+    ? window.FLIVANTO_LIVE_GAMES : [];
+  function liveIcon(type, fallback) {
+    var g = liveGames.find(function (x) { return x && x.type === type; });
+    return (g && g.icon) || fallback;
+  }
+  var games = [
+    { type: 'ludo', title: 'Mensch ärgere dich nicht',
+      icon: liveIcon('ludo', '🎲'), min: 2, max: 4, category: 'board' },
+    { type: 'vier-gewinnt', title: 'Vier gewinnt',
+      icon: liveIcon('vier-gewinnt', '🔴'), min: 2, max: 2, category: 'board' }
+  ];
   function validateCatalog(list) {
-    return Array.isArray(list) && list.length === 1 &&
+    return Array.isArray(list) && list.length === 2 &&
       list[0].type === 'ludo' && !!list[0].title && !!RULES.ludo &&
-      list[0].min === 2 && list[0].max === 4;
+      list[0].min === 2 && list[0].max === 4 &&
+      list[1].type === 'vier-gewinnt' && !!list[1].title &&
+      !!RULES['vier-gewinnt'] && list[1].min === 2 && list[1].max === 2;
   }
   var catalogOk = validateCatalog(games);
   var cat = 'all';
@@ -162,7 +391,7 @@
   // 224: Deep-Link #spiel=<id> öffnet direkt die Detail-Ansicht und
   // steht im kopierten Text. Ungültige IDs werden ehrlich ignoriert.
   function parseGameHash(hash) {
-    var m = /^#spiel=([a-z0-9]+)$/.exec(String(hash || ''));
+    var m = /^#spiel=([a-z0-9-]+)$/.exec(String(hash || ''));
     return m && games.some(function (g) { return g.type === m[1]; }) ? m[1] : null;
   }
   function setGameHash(type) {
@@ -175,7 +404,7 @@
   window.FLIVANTO_GAMES_ROOM.parseGameHash = parseGameHash;
   window.FLIVANTO_GAMES_ROOM.aliases = ALIASES;
   window.FLIVANTO_GAMES_ROOM.previewTypes = Object.keys(PREVIEWS);
-  // Test-Haken: genau 1 Spiel, Regeln und Katalog-Zustand.
+  // Test-Haken: genau 2 Spiele, Regeln und Katalog-Zustand.
   window.FLIVANTO_GAMES_ROOM.catalogOk = catalogOk;
   window.FLIVANTO_GAMES_ROOM.gameTypes = games.map(function (g) { return g.type; });
   window.FLIVANTO_GAMES_ROOM.ruleTypes = Object.keys(RULES);
@@ -200,7 +429,7 @@
     render();
     $('gameSearch').focus();
   };
-  // Kategorie-Chips mit echten Anzahlen (Alle 1, Brettspiel 1).
+  // Kategorie-Chips mit echten Anzahlen (Alle 2, Brettspiel 2).
   var chips = $('catChips');
   chips.innerHTML = CATS.map(function (c) {
     var n = c[0] === 'all' ? games.length
@@ -269,7 +498,7 @@
       '<button type="button" class="back" id="detailClose">✕ Schließen</button>' +
       '<p class="detail-ico" aria-hidden="true">' + esc(g.icon) + '</p>' +
       '<h2>' + esc(g.title) + '</h2>' +
-      '<p class="meta">' + g.min + '–' + g.max + ' Spieler · ' + esc(CAT_LABEL[g.category] || g.category) + ' · das einzige Spiel im Spiele-Raum · im Live oder im Raum ohne Live</p>' +
+      '<p class="meta">' + g.min + '–' + g.max + ' Spieler · ' + esc(CAT_LABEL[g.category] || g.category) + ' · eines von 2 Spielen im Spiele-Raum · im Live oder im Raum ohne Live</p>' +
       '<p class="rule"><strong>So geht’s:</strong> ' + esc(RULES[g.type] || 'Regel wird im Live erklärt.') + '</p>' +
       (preview ? '<div class="preview">' + preview + '</div>' : '') +
       (NOTES[g.type] ? '<p class="note">ℹ️ ' + esc(NOTES[g.type]) + '</p>' : '') +
@@ -384,8 +613,8 @@
     currentList = catalogOk ? filterGames(games, { q: q, cat: cat }) : [];
     var list = currentList;
     $('gameCount').textContent = catalogOk
-      ? list.length + ' von 1 Spiel · Mensch ärgere dich nicht · im Live oder Raum ohne Live (Bot Tim/Bot Lisa als KI-Füller möglich, klar gekennzeichnet)'
-      : '⚠️ Mensch ärgere dich nicht konnte nicht geladen werden – Seite neu laden.';
+      ? list.length + ' von 2 Spielen · Mensch ärgere dich nicht + Vier gewinnt · im Live oder Raum ohne Live (Bot Tim/Bot Lisa als KI-Füller möglich, klar gekennzeichnet)'
+      : '⚠️ Spiele konnten nicht geladen werden – Seite neu laden.';
     // 226: Aktive Filter ehrlich zählen + Reset direkt in den Tools
     // (vorher gab es Reset nur im Leerzustand).
     var activeNames = [];
@@ -393,7 +622,7 @@
     if (cat !== 'all') activeNames.push('Kategorie ' + (CAT_LABEL[cat] || cat));
     var active = activeNames.length;
     $('activeFilters').textContent = catalogOk && active
-      ? 'Aktiv: ' + activeNames.join(' · ') + ' – ' + list.length + ' von 1 Spiel sichtbar.'
+      ? 'Aktiv: ' + activeNames.join(' · ') + ' – ' + list.length + ' von 2 Spielen sichtbar.'
       : '';
     $('resetFilters').hidden = !catalogOk || !active;
     $('gameEmpty').hidden = list.length > 0;
@@ -402,8 +631,8 @@
     $('reloadCatalog').hidden = catalogOk;
     $('resetSearch').hidden = !catalogOk;
     $('emptyText').textContent = !catalogOk
-      ? 'Mensch ärgere dich nicht konnte nicht geladen werden.'
-      : 'Kein Spiel gefunden. Hier gibt es aktuell nur Mensch ärgere dich nicht – Suche ändern oder Filter zurücksetzen.';
+      ? 'Spiele konnten nicht geladen werden.'
+      : 'Kein Spiel gefunden. Hier gibt es aktuell nur Mensch ärgere dich nicht und Vier gewinnt – Suche ändern oder Filter zurücksetzen.';
     $('gameGrid').innerHTML = list.map(function (g) {
       return '<article class="game">' +
         '<span class="ico" aria-hidden="true">' + esc(g.icon) + '</span>' +
@@ -411,7 +640,9 @@
         '<span class="meta">' + g.min + '–' + g.max + ' Spieler · ' +
         esc(CAT_LABEL[g.category] || g.category) + '</span>' +
         '<span class="rule">' + esc(RULES[g.type] || '') + '</span>' +
-        '<span class="fit">🎲 Echtes Kreuzbrett · 2–4 Spieler</span>' +
+        '<span class="fit">' + (g.type === 'vier-gewinnt'
+          ? '🔴🟡 Echtes Brett 7 × 6 · 2 Spieler'
+          : '🎲 Echtes Kreuzbrett · 2–4 Spieler') + '</span>' +
         '<span class="cardbtns">' +
         '<button type="button" class="detailbtn" data-detail="' + esc(g.type) + '"' +
         ' aria-controls="gameDetail" aria-expanded="' + (currentDetail === g.type) +
@@ -767,7 +998,7 @@
           ? (room.status === 'playing' && p.seat
             ? '<button type="button" class="detailbtn" data-takeover-seat="' + esc(p.seat) +
               '" data-focus-key="takeover-' + esc(p.seat) + '" data-takeover-bot="' + esc(botName(p)) + '">Platz von ' + esc(botName(p)) +
-              ' übernehmen (Punkte/Figuren bleiben)</button>'
+              ' übernehmen (Punkte/' + (room.gameType === 'vier-gewinnt' ? 'Steine' : 'Figuren') + ' bleiben)</button>'
             : '<button type="button" class="detailbtn" data-focus-key="takeover-wait" data-takeover-seat="" data-takeover-bot="">' +
               'Bot-Platz übernehmen (ein Bot weniger)</button>') : '') + '</li>';
     }).join('');
@@ -793,11 +1024,11 @@
       $('hostAiStrength').value = room.aiStrength === 'leicht' ? 'leicht' : 'normal';
     }
     var startBtn = $('roomStart');
-    startBtn.disabled = room.gameType !== 'ludo' || room.status !== 'waiting' || !isHost || seated.length < 2;
+    startBtn.disabled = (room.gameType !== 'ludo' && room.gameType !== 'vier-gewinnt') || room.status !== 'waiting' || !isHost || seated.length < 2;
     startBtn.textContent = room.status === 'playing' ? 'Spiel läuft'
       : room.status === 'finished' ? 'Raum beendet'
       : !isHost ? 'Nur der Host startet'
-      : room.gameType !== 'ludo' ? 'Spiel entfernt – neuen Raum erstellen'
+      : (room.gameType !== 'ludo' && room.gameType !== 'vier-gewinnt') ? 'Spiel entfernt – neuen Raum erstellen'
       : seated.length < 2 ? 'Spiel starten (noch zu wenige Spieler)' : 'Spiel starten';
     // 525: Rollenwechsel ehrlich nach Server-Regeln.
     var sw = $('roomRoleSwitch'), swLabel = '';
@@ -810,7 +1041,8 @@
     sw.hidden = !swLabel; sw.textContent = swLabel;
     $('roomEnd').hidden = !(isHost && room.status !== 'finished');
     var rematch = $('roomRematch');
-    if (rematch) rematch.hidden = room.status !== 'finished' || room.gameType !== 'ludo';
+    if (rematch) rematch.hidden = room.status !== 'finished' ||
+      (room.gameType !== 'ludo' && room.gameType !== 'vier-gewinnt');
     $('roomLeave').textContent = isHost && room.status !== 'finished'
       ? 'Raum verlassen (beendet ihn für alle)' : 'Raum verlassen';
     renderGameState(room, me);
@@ -1023,11 +1255,319 @@
       ? '🎲 Gewürfelt: <strong>' + esc(st.dice) + '</strong> – Figur wählen und ziehen.'
       : '🎲 Es wird gewürfelt – jeder würfelt selbst, wenn er dran ist.') + '</p>';
   }
+
+  // 3D-Ansicht verdrahten (Slider, Presets, Brett ziehen,
+  // Zwei-Finger-Zoom, Doppeltipp = zurueck). ignoreSelector:
+  // Elemente, auf denen Ziehen NICHT die Ansicht dreht
+  // (Figuren/Zielfelder bzw. Vier-gewinnt-Spalten).
+  function wireBoardView(box, ignoreSelector) {
+    box.querySelectorAll('[data-board]').forEach(function (r) {
+      r.addEventListener('input', function () {
+        if (r.dataset.board === 'zoom') boardView.zoom = Number(r.value) / 100;
+        else boardView[r.dataset.board] = Number(r.value);
+        applyBoardView(box);
+      });
+    });
+    var reset = box.querySelector('[data-board-reset]');
+    if (reset) reset.onclick = function () {
+      boardView = { tilt: BOARD_DEFAULT.tilt, spin: BOARD_DEFAULT.spin, zoom: BOARD_DEFAULT.zoom };
+      applyBoardView(box);
+    };
+    box.querySelectorAll('[data-board-preset]').forEach(function (b) {
+      b.onclick = function () {
+        var v = b.dataset.boardPreset.split(',').map(Number);
+        boardView = { tilt: v[0], spin: v[1], zoom: v[2] }; applyBoardView(box);
+      };
+    });
+    var scene = box.querySelector('.board3d-scene');
+    if (!scene) return;
+    var drag = null, dragged = false, pinch = null, pointers = {};
+    scene.addEventListener('pointerdown', function (e) {
+      if (ignoreSelector && e.target.closest(ignoreSelector)) return;
+      pointers[e.pointerId] = { x: e.clientX, y: e.clientY };
+      var ids = Object.keys(pointers);
+      if (ids.length === 2) {
+        var a = pointers[ids[0]], b2 = pointers[ids[1]];
+        pinch = { d: Math.hypot(a.x - b2.x, a.y - b2.y), zoom: boardView.zoom };
+        drag = null; dragged = true; return;
+      }
+      drag = { x: e.clientX, y: e.clientY, spin: boardView.spin, tilt: boardView.tilt };
+      dragged = false;
+    });
+    scene.addEventListener('pointermove', function (e) {
+      if (pointers[e.pointerId]) pointers[e.pointerId] = { x: e.clientX, y: e.clientY };
+      if (pinch && Object.keys(pointers).length === 2) {
+        var ids = Object.keys(pointers), a = pointers[ids[0]], b2 = pointers[ids[1]];
+        var d = Math.hypot(a.x - b2.x, a.y - b2.y);
+        if (pinch.d > 0) boardView.zoom = Math.max(0.8, Math.min(1.3, pinch.zoom * d / pinch.d));
+        applyBoardView(box); return;
+      }
+      if (!drag) return;
+      if (!dragged && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 10) return;
+      dragged = true;
+      boardView.spin = Math.max(-45, Math.min(45, drag.spin + (e.clientX - drag.x) / 3));
+      boardView.tilt = Math.max(0, Math.min(45, drag.tilt + (e.clientY - drag.y) / 3));
+      applyBoardView(box);
+    });
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (ev) {
+      scene.addEventListener(ev, function (e) {
+        delete pointers[e.pointerId];
+        if (Object.keys(pointers).length < 2) pinch = null;
+        drag = null;
+      });
+    });
+    scene.addEventListener('dblclick', function () {
+      boardView = { tilt: BOARD_DEFAULT.tilt, spin: BOARD_DEFAULT.spin, zoom: BOARD_DEFAULT.zoom };
+      applyBoardView(box);
+    });
+    scene.addEventListener('click', function (e) {
+      if (dragged) { e.preventDefault(); e.stopPropagation(); dragged = false; }
+    }, true);
+  }
+
+  // ---- Vier gewinnt: echtes Brett im Raum (Snapshot 56) ----
+  var c4PrevRoom = '', c4PrevBoard = null, c4AnimUntil = {}, c4ConfettiKey = '';
+  function c4BoardHtml(room, st, board, winLine, last, canPlay, myIdx, animSet) {
+    var winSet = {};
+    (winLine || []).forEach(function (cell) { winSet[cell[0] + ',' + cell[1]] = true; });
+    var counts = [0, 0];
+    board.forEach(function (row) {
+      row.forEach(function (v) { if (v != null) counts[v]++; });
+    });
+    var legal = Array.isArray(st.legal_columns) ? st.legal_columns
+      : st.vier && Array.isArray(st.vier.legal_columns) ? st.vier.legal_columns : null;
+    var html = '<div class="c4-board" data-c4-board="1" tabindex="0" role="group" ' +
+      'aria-label="Vier-gewinnt-Brett, 7 Spalten und 6 Reihen. Rot hat ' + counts[0] +
+      ' Steine, Gelb hat ' + counts[1] + ' Steine.' +
+      (canPlay ? ' Spalte antippen oder Taste 1 bis 7, um deinen ' +
+        C4_NAMES[myIdx] + 'en Stein einzuwerfen.' : '') + '">' +
+      '<div class="c4-grid" aria-hidden="true">';
+    for (var r = 0; r < C4_ROWS; r++) for (var c = 0; c < C4_COLS; c++) {
+      var v = board[r][c], key = r + ',' + c;
+      html += '<span class="c4-cell">';
+      if (v != null)
+        html += '<span class="c4-disc ' + (v === 0 ? 'red' : 'yellow') +
+          (winSet[key] ? ' win' : '') +
+          (last && last[0] === r && last[1] === c ? ' last' : '') +
+          (animSet[key] ? ' drop' : '') +
+          '" style="--drop:' + (r + 1) + '"></span>';
+      html += '</span>';
+    }
+    html += '</div><div class="c4-cols">';
+    for (var col = 0; col < C4_COLS; col++) {
+      var landing = c4LandingRow(board, col);
+      var full = landing < 0;
+      var stones = board.filter(function (row) { return row[col] != null; }).length;
+      var enabled = canPlay && !full && (!legal || legal.indexOf(col) >= 0);
+      html += '<button type="button" class="c4-col" data-c4-col="' + col +
+        '" data-focus-key="c4-col-' + col + '"' + (enabled ? '' : ' disabled') +
+        ' aria-label="Spalte ' + (col + 1) + (full ? ' ist voll'
+          : ', ' + stones + ' von 6 Steinen' + (enabled
+            ? ' – antippen, dein ' + C4_NAMES[myIdx] +
+              'er Stein fällt auf Reihe ' + (C4_ROWS - landing)
+            : '')) + '">' +
+        '<span class="c4-col-arrow" aria-hidden="true">' + (full ? '✕' : '▼') + '</span>' +
+        (enabled
+          ? '<span class="c4-ghost ' + (myIdx === 0 ? 'red' : 'yellow') +
+            '" style="top:calc(3.5% + ' + ((landing + 0.5) * 90.4 / C4_ROWS) +
+            '%)" aria-hidden="true"></span>'
+          : '') +
+        '</button>';
+    }
+    return html + '</div></div>';
+  }
+  function renderConnect4State(room, me) {
+    var box = $('gameActions'), st = room.state || {};
+    var isPlayer = !!(me && !me.spectator);
+    if (room.status === 'playing' && !room.state) {
+      box.innerHTML = '<p class="roomhint">🔴 Spielstand wird vom Server geladen …</p>';
+      return;
+    }
+    var players = Array.isArray(st.players) && st.players.length
+      ? st.players.slice(0, 2)
+      : (room.players || []).filter(function (x) { return !x.spectator; })
+          .slice(0, 2).map(function (x) { return { seat: x.seat }; });
+    var board = normalizeC4Board(Object.assign({}, st, { players: players }));
+    var winLine = normalizeC4WinLine(st, board);
+    var draw = c4IsDraw(st, board, winLine);
+    var winner = room.winner || st.winner ||
+      (st.winner_seat ? { seat: st.winner_seat } : null);
+    if (!winner && winLine && (room.status === 'finished' || st.game_over)) {
+      var wp = players[board[winLine[0][0]][winLine[0][1]]];
+      if (wp) winner = { seat: wp.seat };
+    }
+    var finished = room.status === 'finished' || !!st.game_over || !!winner || draw;
+    var last = c4LastMove(st, board);
+    var myIdx = players.findIndex(function (pl) {
+      return room.mySeat != null && String(pl.seat) === String(room.mySeat);
+    });
+    var actions = Array.isArray(st.actions) ? st.actions : [];
+    var myTurn = room.status === 'playing' && !finished && isPlayer && myIdx >= 0 &&
+      (!!st.your_turn ||
+        (st.turn_seat != null && String(st.turn_seat) === String(room.mySeat)) ||
+        (st.turn_seat == null && !st.your_turn && actions.some(function (a) {
+          return a && (a.id === 'drop' || a.id === 'move' || a.id === 'column');
+        })));
+    var canPlay = myTurn && !roomBusy;
+    // Fall-Animation nur fuer wirklich neue Steine seit dem
+    // letzten echten Stand (eigener Zug UND Bot-Antwort; beim
+    // ersten Betreten faellt nichts). Zeitfenster, damit ein
+    // sofortiges Neu-Rendern die Animation nicht abschneidet.
+    var animSet = {};
+    if (c4PrevRoom !== String(room.id) || !c4PrevBoard) {
+      c4PrevRoom = String(room.id); c4AnimUntil = {};
+    } else if (!reducedMotion()) {
+      var fresh = 0;
+      for (var r = 0; r < C4_ROWS; r++) for (var c = 0; c < C4_COLS; c++)
+        if (c4PrevBoard[r][c] == null && board[r][c] != null)
+          c4AnimUntil[r + ',' + c] = Date.now() + 950 + (fresh++) * 220;
+    }
+    c4PrevBoard = board.map(function (row) { return row.slice(); });
+    Object.keys(c4AnimUntil).forEach(function (k) {
+      if (c4AnimUntil[k] > Date.now()) animSet[k] = true;
+      else delete c4AnimUntil[k];
+    });
+    var html = '<div class="gamestate" aria-live="polite">';
+    html += '<p class="gamemsg">' + esc(st.message ||
+      (room.status === 'waiting'
+        ? '🔴🟡 Vier gewinnt: Rot beginnt, sobald der Host startet.'
+        : 'Vier gewinnt läuft.')) + '</p>';
+    if (room.status === 'playing' && st.turn_seat && !finished) {
+      var turnPerson = seatPerson(room, st.turn_seat);
+      var turnBot = !!(turnPerson && (turnPerson.kind === 'ai' || turnPerson.is_ai));
+      var turnIdx = players.findIndex(function (pl) {
+        return String(pl.seat) === String(st.turn_seat);
+      });
+      html += '<p class="turnbanner' + (myTurn ? ' mine' : '') + '">' +
+        avatarHtml(turnPerson, true) +
+        (turnIdx >= 0
+          ? '<span class="c4-dot ' + (turnIdx === 0 ? 'red' : 'yellow') +
+            '" aria-hidden="true"></span>' : '') +
+        '<span>' + (myTurn
+          ? '<strong>👉 Du bist dran (' + C4_NAMES[myIdx] +
+            ')</strong> – Spalte antippen, dein Stein fällt rein!'
+          : esc(seatLabel(room, st.turn_seat)) +
+            (turnIdx >= 0 ? ' (' + C4_NAMES[turnIdx] + ')' : '') +
+            (turnBot
+              ? ' wirft selbst ein<span class="thinkdots" aria-hidden="true"><i>.</i><i>.</i><i>.</i></span>'
+              : ' ist dran …')) + '</span></p>';
+    }
+    if (room.status === 'waiting')
+      html += '<p class="roomhint">🔴🟡 Nach dem Start: 7 Spalten × 6 Reihen, ' +
+        'Spalte antippen und der Stein fällt nach unten. Vier in einer Reihe ' +
+        '(waagerecht, senkrecht oder schräg) gewinnt, volle Spalten gehen nicht. ' +
+        'Bot Tim/Bot Lisa wirft sichtbar selbst ein, klar als Bot erkennbar.</p>';
+    html += boardWrap(
+      c4BoardHtml(room, st, board, winLine, last, canPlay, myIdx, animSet),
+      'Vier-gewinnt-Brett');
+    var legend = players.map(function (pl, pi) {
+      var n = board.reduce(function (sum, row) {
+        return sum + row.filter(function (v) { return v === pi; }).length;
+      }, 0);
+      return '<span class="person inline">' + avatarHtml(seatPerson(room, pl.seat), true) +
+        '<span class="c4-dot ' + (pi === 0 ? 'red' : 'yellow') + '" aria-hidden="true"></span>' +
+        esc(C4_NAMES[pi] + ' · ' + seatLabel(room, pl.seat)) +
+        ' (' + n + (n === 1 ? ' Stein' : ' Steine') + ')' +
+        (pi === myIdx ? ' (du)' : '') + '</span>';
+    }).join(' · ');
+    html += '<p class="roomhint">Spieler: ' + (legend || 'noch keine Spieler') +
+      (canPlay ? ' <strong>Spalte antippen (oder Taste 1–7): dein ' +
+        C4_NAMES[myIdx] + 'er Stein fällt in die Spalte.</strong>' : '') + '</p>';
+    if (draw && finished)
+      html += '<p class="gamewinner winner-pop"><span class="trophy" aria-hidden="true">🤝</span>' +
+        '<span>Unentschieden – Brett voll, keiner hat vier in einer Reihe. ' +
+        'Revanche geht unten mit einem Tipp 🔁</span></p>';
+    else if (winner)
+      html += '<p class="gamewinner person winner-pop">' +
+        '<span class="trophy" aria-hidden="true">✨</span>' +
+        avatarHtml(seatPerson(room, winner.seat, winner)) +
+        '<span>🏆 Gewinner: ' + esc(seatLabel(room, winner.seat)) +
+        ' – die Gewinnlinie leuchtet. Revanche geht unten mit einem Tipp 🔁</span></p>';
+    else if (room.status === 'finished')
+      html += '<p class="gamewinner">🏁 Spiel beendet.</p>';
+    var ranking = room.ranking || st.ranking;
+    if (ranking && ranking.length && finished)
+      html += '<ol class="gameranking" aria-label="Rangliste">' + ranking.map(function (rk) {
+        return '<li' + (rk.rank === 1 ? ' class="rank-gold"' : '') + '><span class="person">' +
+          avatarHtml(seatPerson(room, rk.seat, rk), true) +
+          '<span>' + esc(rk.rank) + '. ' + esc(seatLabel(room, rk.seat)) +
+          ' – ' + esc(rk.score) + ' Punkte' + (rk.seat === room.mySeat ? ' (du)' : '') +
+          '</span></span></li>';
+      }).join('') + '</ol>';
+    if (finished && room.status === 'finished')
+      html += '<div class="roombtns"><button type="button" class="playbtn" ' +
+        'data-c4-rematch="1" data-focus-key="c4-rematch">🔁 Revanche: neuen Raum, gleiches Spiel</button></div>';
+    if (room.status === 'playing' && me && me.spectator)
+      html += '<p class="roomhint">👁 Du bist Zuschauer: zusehen + Chat. Mitspielen geht über ' +
+        '„Bot-Platz übernehmen“ an einem Bot-Platz oben – Punkte und Steine des Platzes bleiben.</p>';
+    else if (room.status === 'playing' && !me)
+      html += '<p class="roomhint">Du bist noch nicht Mitglied – erst als Zuschauer beitreten, ' +
+        'dann kannst du einen Bot-Platz übernehmen.</p>';
+    else if (room.status === 'playing' && !myTurn && isPlayer)
+      html += '<p class="roomhint">Gerade kein Zug für dich – der Stand aktualisiert sich automatisch.</p>';
+    // Zusatz-Aktionen des Servers (z. B. Host: Spiel beenden);
+    // die Spalten-Zuege selbst sind die Spalten-Knoepfe oben.
+    var otherActions = actions.map(function (a, i) { return { a: a, i: i }; })
+      .filter(function (x) {
+        var a = x.a || {}, b = a.body || {};
+        return a.id && ['drop', 'move', 'column', 'play', 'throw'].indexOf(a.id) < 0 &&
+          b.column == null && b.col == null && b.x == null;
+      });
+    if (room.status === 'playing' && otherActions.length)
+      html += '<div class="roombtns">' + otherActions.map(function (x) {
+        return '<button type="button" class="detailbtn" data-c4-action="' + x.i +
+          '" data-focus-key="c4-action-' + esc(x.a.id) + '"' +
+          (roomBusy ? ' disabled' : '') + '>' + esc(x.a.label || x.a.id) + '</button>';
+      }).join('') + '</div>';
+    html += '</div>';
+    box.innerHTML = html;
+    function dropInColumn(col) {
+      if (!canPlay || roomBusy || c4LandingRow(board, col) < 0) return;
+      sendGameAction(c4ActionForColumn(actions, col));
+    }
+    box.querySelectorAll('[data-c4-col]').forEach(function (b) {
+      b.onclick = function () { dropInColumn(Number(b.dataset.c4Col)); };
+    });
+    var boardEl = box.querySelector('[data-c4-board]');
+    if (boardEl) boardEl.addEventListener('keydown', function (e) {
+      var col = Number(e.key) - 1;
+      if (col >= 0 && col < C4_COLS) { e.preventDefault(); dropInColumn(col); }
+    });
+    box.querySelectorAll('[data-c4-action]').forEach(function (b) {
+      b.onclick = function () { return sendGameAction(actions[Number(b.dataset.c4Action)]); };
+    });
+    var rematch = box.querySelector('[data-c4-rematch]');
+    if (rematch) rematch.onclick = function () {
+      var target = $('roomRematch');
+      if (target && !target.hidden) target.click();
+    };
+    wireBoardView(box, 'input,.c4-col');
+    // Gewinnen: Konfetti nur bei echtem Server-Gewinner, einmalig.
+    if (winner && room.status === 'finished' && !reducedMotion()) {
+      var key2 = room.id + ':' + winner.seat;
+      if (c4ConfettiKey !== key2) {
+        c4ConfettiKey = key2;
+        var conf = document.createElement('div');
+        conf.className = 'confetti'; conf.setAttribute('aria-hidden', 'true');
+        for (var ci = 0; ci < 60; ci++) {
+          var piece = document.createElement('span');
+          piece.style.left = Math.random() * 100 + '%';
+          piece.style.background = C4_COLORS[ci % 2];
+          piece.style.animationDelay = (Math.random() * 0.6) + 's';
+          conf.appendChild(piece);
+        }
+        document.body.appendChild(conf);
+        setTimeout(function () { conf.remove(); }, 3600);
+      }
+    }
+  }
   function renderGameState(room, me) {
     var box = $('gameActions'), st = room.state;
+    if (room.gameType === 'vier-gewinnt') { renderConnect4State(room, me); return; }
     if (room.gameType !== 'ludo') {
       box.innerHTML = '<p class="roomhint">⚠️ Dieses Spiel ist im Spiele-Raum entfernt. ' +
-        'Aktuell gibt es hier nur <strong>Mensch ärgere dich nicht</strong> – bitte Raum verlassen ' +
+        'Aktuell gibt es hier nur <strong>Mensch ärgere dich nicht</strong> und ' +
+        '<strong>Vier gewinnt</strong> – bitte Raum verlassen ' +
         'und oben einen neuen Raum erstellen. Andere Spiele kommen erst wieder rein, ' +
         'wenn sie einzeln fertig neu gebaut sind.</p>';
       return;
@@ -1133,70 +1673,7 @@
     box.querySelectorAll('[data-game-action]').forEach(function (b) {
       b.onclick = function () { return sendGameAction(actions[Number(b.dataset.gameAction)]); };
     });
-    // 3D-Ansicht: Slider + Ziehen auf dem Brett (nicht auf Figuren).
-    box.querySelectorAll('[data-board]').forEach(function (r) {
-      r.addEventListener('input', function () {
-        if (r.dataset.board === 'zoom') boardView.zoom = Number(r.value) / 100;
-        else boardView[r.dataset.board] = Number(r.value);
-        applyBoardView(box);
-      });
-    });
-    var reset = box.querySelector('[data-board-reset]');
-    if (reset) reset.onclick = function () {
-      boardView = { tilt: BOARD_DEFAULT.tilt, spin: BOARD_DEFAULT.spin, zoom: BOARD_DEFAULT.zoom };
-      applyBoardView(box);
-    };
-    box.querySelectorAll('[data-board-preset]').forEach(function (b) {
-      b.onclick = function () {
-        var v = b.dataset.boardPreset.split(',').map(Number);
-        boardView = { tilt: v[0], spin: v[1], zoom: v[2] }; applyBoardView(box);
-      };
-    });
-    var scene = box.querySelector('.board3d-scene');
-    if (scene) {
-      var drag = null, dragged = false, pinch = null, pointers = {};
-      scene.addEventListener('pointerdown', function (e) {
-        if (e.target.closest('input,.ludo-token.movable,.ludo-dest')) return;
-        pointers[e.pointerId] = { x: e.clientX, y: e.clientY };
-        var ids = Object.keys(pointers);
-        if (ids.length === 2) {
-          var a = pointers[ids[0]], b2 = pointers[ids[1]];
-          pinch = { d: Math.hypot(a.x - b2.x, a.y - b2.y), zoom: boardView.zoom };
-          drag = null; dragged = true; return;
-        }
-        drag = { x: e.clientX, y: e.clientY, spin: boardView.spin, tilt: boardView.tilt };
-        dragged = false;
-      });
-      scene.addEventListener('pointermove', function (e) {
-        if (pointers[e.pointerId]) pointers[e.pointerId] = { x: e.clientX, y: e.clientY };
-        if (pinch && Object.keys(pointers).length === 2) {
-          var ids = Object.keys(pointers), a = pointers[ids[0]], b2 = pointers[ids[1]];
-          var d = Math.hypot(a.x - b2.x, a.y - b2.y);
-          if (pinch.d > 0) boardView.zoom = Math.max(0.8, Math.min(1.3, pinch.zoom * d / pinch.d));
-          applyBoardView(box); return;
-        }
-        if (!drag) return;
-        if (!dragged && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 10) return;
-        dragged = true;
-        boardView.spin = Math.max(-45, Math.min(45, drag.spin + (e.clientX - drag.x) / 3));
-        boardView.tilt = Math.max(0, Math.min(45, drag.tilt + (e.clientY - drag.y) / 3));
-        applyBoardView(box);
-      });
-      ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (ev) {
-        scene.addEventListener(ev, function (e) {
-          delete pointers[e.pointerId];
-          if (Object.keys(pointers).length < 2) pinch = null;
-          drag = null;
-        });
-      });
-      scene.addEventListener('dblclick', function () {
-        boardView = { tilt: BOARD_DEFAULT.tilt, spin: BOARD_DEFAULT.spin, zoom: BOARD_DEFAULT.zoom };
-        applyBoardView(box);
-      });
-      scene.addEventListener('click', function (e) {
-        if (dragged) { e.preventDefault(); e.stopPropagation(); dragged = false; }
-      }, true);
-    }
+    wireBoardView(box, 'input,.ludo-token.movable,.ludo-dest');
     // Würfeln: nur der Spieler am Zug, selbst tippen/ziehen.
     function doRoll() {
       if (!rollAction || !canRoll || roomBusy) return;
@@ -1417,7 +1894,9 @@
         seat ? { seat: seat } : {});
       setRoom(d, true);
       roomMsg('✓ Du hast den Platz von ' + (d.replaced_bot || botLabel || 'einem Bot') +
-        ' übernommen – Punkte, Figuren und Spielstand bleiben, das Spiel läuft weiter.');
+        ' übernommen – Punkte, ' +
+        (currentRoom && currentRoom.gameType === 'vier-gewinnt' ? 'Steine' : 'Figuren') +
+        ' und Spielstand bleiben, das Spiel läuft weiter.');
     } catch (e) {
       roomError(e, botLabel ? 'Platz von ' + botLabel + ' übernehmen' : 'Bot-Platz übernehmen');
       pollRoom(); // ehrlich frischen Stand zeigen (Platz evtl. weg)
@@ -1448,11 +1927,13 @@
     try {
       var d = await roomApi('', 'GET');
       publicRoomsLoaded = true;
-      var rooms = (d.rooms || []).filter(function (r) { return r.game_type === 'ludo'; });
+      var rooms = (d.rooms || []).filter(function (r) {
+        return r.game_type === 'ludo' || r.game_type === 'vier-gewinnt';
+      });
       $('publicRoomsHint').textContent = rooms.length
         ? rooms.length + (rooms.length === 1 ? ' öffentlicher Raum' : ' öffentliche Räume') +
-          ' (echte Mensch-ärgere-dich-nicht-Räume vom Server' + (d.truncated ? ', Liste gekürzt' : '') + ').'
-        : 'Gerade keine öffentlichen Mensch-ärgere-dich-nicht-Räume offen. Erstelle einen mit Sichtbarkeit „Öffentlich“ oder tritt per Code bei.';
+          ' (echte Räume vom Server: Mensch ärgere dich nicht / Vier gewinnt' + (d.truncated ? ', Liste gekürzt' : '') + ').'
+        : 'Gerade keine öffentlichen Räume offen (Mensch ärgere dich nicht / Vier gewinnt). Erstelle einen mit Sichtbarkeit „Öffentlich“ oder tritt per Code bei.';
       $('publicRooms').innerHTML = rooms.map(function (r) {
         var g = games.find(function (x) { return x.type === r.game_type; });
         var bots = r.ai_fillers || 0;
@@ -1506,15 +1987,21 @@
       updateReopenBtn(); roomError(e, 'Letzten Raum öffnen');
     } finally { setRoomBusy(false); }
   };
+  var roomMaxByGame = {};
   function fillRoomMax() {
     var g = games.find(function (x) { return x.type === $('roomGame').value; });
-    var sel = $('roomMax'), prev = Number(sel.value);
+    var sel = $('roomMax');
     if (!g) { sel.innerHTML = ''; return; }
+    var prev = roomMaxByGame[g.type];
     var html = '';
     for (var n = g.min; n <= g.max; n++)
       html += '<option value="' + n + '">' + n + ' Spielerplätze</option>';
     sel.innerHTML = html;
-    sel.value = prev >= g.min && prev <= g.max ? prev : Math.min(g.max, Math.max(g.min, 4));
+    // Vier gewinnt: genau 2 Plätze. Mensch ärgere dich nicht:
+    // letzte Wahl merken, Standard 4.
+    sel.value = prev >= g.min && prev <= g.max ? prev
+      : Math.min(g.max, Math.max(g.min, 4));
+    roomMaxByGame[g.type] = Number(sel.value);
   }
   function setupRoomFor(type) {
     if (games.some(function (g) { return g.type === type; })) $('roomGame').value = type;
@@ -1532,6 +2019,9 @@
   if (games.length) $('roomGame').value = games[0].type;
   fillRoomMax();
   $('roomGame').addEventListener('change', fillRoomMax);
+  $('roomMax').addEventListener('change', function () {
+    roomMaxByGame[$('roomGame').value] = Number(this.value);
+  });
   $('roomCreate').onclick = async function () {
     if (!catalogOk) { roomMsg('⚠️ Spiele-Katalog unvollständig – bitte Seite neu laden.'); return; }
     if (roomBusy) return;
@@ -1748,9 +2238,11 @@
   document.addEventListener('visibilitychange', function () {
     if (!document.hidden && currentRoom) pollRoom();
   });
-  // Selbsttest auf diesem Gerät: genau 1 Spiel (Mensch ärgere
-  // dich nicht), Raum-Auswahl und Brett-Geometrie (40 Lauf-
-  // Felder, 16 Hausplätze, 16 Zielfelder, alle eindeutig).
+  // Selbsttest auf diesem Gerät: genau 2 Spiele (Mensch ärgere
+  // dich nicht + Vier gewinnt), Raum-Auswahl, Kreuzbrett-
+  // Geometrie (40 Lauf-Felder, 16 Hausplätze, 16 Zielfelder)
+  // und Vier-gewinnt-Logik (7x6, Landereihe, Gewinnlinien in
+  // alle Richtungen, Unentschieden, volle Spalte).
   // Kein Server-Test, kein Fake.
   function selfTest() {
     var roomSel = $('roomGame');
@@ -1777,11 +2269,48 @@
         return !LUDO_TRACK.some(function (t) { return t[0] === xy[0] && t[1] === xy[1]; });
       });
     var houseOk = houseSlots.length === 16 && uniq(houseSlots);
-    var ok = catalogOk && games.length === 1 && games[0].type === 'ludo' &&
-      roomOpts.length === 1 && roomOpts[0] === 'ludo' && trackOk && homeOk && houseOk;
+    // Vier gewinnt: Brett-Logik gegen bekannte Faelle pruefen.
+    function c4BoardWith(cells) {
+      var b = c4EmptyBoard();
+      cells.forEach(function (cell) { b[cell[0]][cell[1]] = cell[2]; });
+      return b;
+    }
+    var c4H = c4WinningLine(c4BoardWith([[5,0,0],[5,1,0],[5,2,0],[5,3,0]]));
+    var c4V = c4WinningLine(c4BoardWith([[2,6,1],[3,6,1],[4,6,1],[5,6,1]]));
+    var c4D = c4WinningLine(c4BoardWith([[5,0,0],[4,1,0],[3,2,0],[2,3,0]]));
+    var c4D2 = c4WinningLine(c4BoardWith([[2,0,1],[3,1,1],[4,2,1],[5,3,1]]));
+    var c4FullCol = c4BoardWith([[0,3,0],[1,3,1],[2,3,0],[3,3,1],[4,3,0],[5,3,1]]);
+    var c4DrawBoard = c4EmptyBoard();
+    for (var dr = 0; dr < C4_ROWS; dr++) for (var dc = 0; dc < C4_COLS; dc++)
+      c4DrawBoard[dr][dc] = (Math.floor(dc / 2) + dr) % 2;
+    var c4Ok = C4_COLS === 7 && C4_ROWS === 6 &&
+      c4EmptyBoard().length === 6 &&
+      c4EmptyBoard().every(function (row) { return row.length === 7; }) &&
+      c4LandingRow(c4EmptyBoard(), 0) === 5 &&
+      c4LandingRow(c4BoardWith([[5,2,0],[4,2,1]]), 2) === 3 &&
+      c4LandingRow(c4FullCol, 3) === -1 &&
+      !!c4H && !!c4V && !!c4D && !!c4D2 &&
+      !c4WinningLine(c4BoardWith([[5,0,0],[5,1,0],[5,2,0]])) &&
+      c4IsDraw({ draw: true }, c4EmptyBoard(), null) &&
+      c4IsDraw({}, c4DrawBoard, c4WinningLine(c4DrawBoard)) ===
+        !c4WinningLine(c4DrawBoard) &&
+      normalizeC4Board({ players: [{ seat: 'a' }, { seat: 'b' }],
+        board: [[null,null,null,null,null,null,null],
+          [null,null,null,null,null,null,null],
+          [null,null,null,null,null,null,null],
+          [null,null,null,null,null,null,null],
+          [null,null,null,null,null,null,null],
+          ['a','b',null,null,null,null,null]] })[5][0] === 0 &&
+      c4ActionForColumn([{ id: 'drop', body: { column: 4 } }], 4).body.column === 4 &&
+      c4ActionForColumn([], 6).body.column === 6;
+    var ok = catalogOk && games.length === 2 &&
+      games[0].type === 'ludo' && games[1].type === 'vier-gewinnt' &&
+      roomOpts.length === 2 && roomOpts[0] === 'ludo' &&
+      roomOpts[1] === 'vier-gewinnt' && trackOk && homeOk && houseOk && c4Ok;
     return { ok: ok, count: games.length, roomOptions: roomOpts,
       track: LUDO_TRACK.length, home: homeFields.length, house: houseSlots.length,
-      trackOk: trackOk, homeOk: homeOk, houseOk: houseOk };
+      trackOk: trackOk, homeOk: homeOk, houseOk: houseOk, c4Ok: c4Ok,
+      c4Cols: C4_COLS, c4Rows: C4_ROWS };
   }
   window.FLIVANTO_GAMES_ROOM.selfTest = selfTest;
   var selfBtn = $('selfTest');
@@ -1789,12 +2318,14 @@
     var r = selfTest(), out = $('selfTestResult');
     if (!out) return;
     out.textContent = r.ok
-      ? '✅ Selbsttest auf diesem Gerät: 1 Spiel (Mensch ärgere dich nicht), im Raum wählbar, ' +
-        'Kreuzbrett ok (40 Lauf-Felder, 16 Hausplätze, 16 Zielfelder). ' +
+      ? '✅ Selbsttest auf diesem Gerät: 2 Spiele (Mensch ärgere dich nicht + Vier gewinnt), ' +
+        'beide im Raum wählbar, Kreuzbrett ok (40 Lauf-Felder, 16 Hausplätze, 16 Zielfelder), ' +
+        'Vier-gewinnt-Brett ok (7 × 6, Gewinnlinien, Unentschieden). ' +
         'Echte Räume/Bots prüft erst der Server beim Erstellen.'
       : '⚠️ Selbsttest: ' + r.count + ' Spiel(e), Raum-Auswahl: ' +
-        (r.roomOptions.join(', ') || 'leer') + ', Brett: ' + r.track + ' Lauf-Felder, ' +
-        r.house + ' Hausplätze, ' + r.home + ' Zielfelder – bitte Seite neu laden.';
+        (r.roomOptions.join(', ') || 'leer') + ', Kreuzbrett: ' + r.track + ' Lauf-Felder, ' +
+        r.house + ' Hausplätze, ' + r.home + ' Zielfelder, Vier gewinnt ' +
+        (r.c4Ok ? 'ok' : 'fehlerhaft') + ' – bitte Seite neu laden.';
   };
   if (!catalogOk) { $('roomCreate').disabled = true; $('roomJoin').disabled = true; }
   renderRoom(); // Warteraum erst zeigen, wenn der Server einen Raum bestaetigt
@@ -1811,6 +2342,14 @@
     roomErrorText: roomErrorText, loadPublicRooms: loadPublicRooms,
     state: function () { return { room: currentRoom, meId: roomMeId, chatAfter: chatAfter, chat: chatMsgs }; }
   };
+  window.FLIVANTO_GAMES_ROOM.connect4 = { cols: C4_COLS, rows: C4_ROWS,
+    colors: C4_COLORS, names: C4_NAMES, emptyBoard: c4EmptyBoard,
+    normalizeBoard: normalizeC4Board, landingRow: c4LandingRow,
+    winningLine: c4WinningLine, normalizeWinLine: normalizeC4WinLine,
+    isDraw: c4IsDraw, lastMove: c4LastMove,
+    actionForColumn: c4ActionForColumn, preview: c4Preview,
+    boardHtml: c4BoardHtml, renderState: renderConnect4State };
+  window.FLIVANTO_GAMES_ROOM.vierGewinnt = window.FLIVANTO_GAMES_ROOM.connect4;
   window.FLIVANTO_GAMES_ROOM.board = { ludoXY: ludoXY, ludoPct: ludoPct,
     track: LUDO_TRACK, home: LUDO_HOME, house: LUDO_HOUSE,
     dice3d: dice3d, ludoBoard: ludoBoard, stateLines: stateLines,
@@ -1852,7 +2391,7 @@
       // löschen; ohne je geladenen Stand ehrlich „nicht ladbar“.
       el.textContent = lastLiveText
         ? lastLiveText + ' Aktualisierung gerade fehlgeschlagen – das ist der letzte echte Stand.'
-        : 'Live-Stand gerade nicht ladbar. Mensch ärgere dich nicht bleibt über Live und Raum erreichbar – einfach nochmal aktualisieren.';
+        : 'Live-Stand gerade nicht ladbar. Mensch ärgere dich nicht und Vier gewinnt bleiben über Live und Raum erreichbar – einfach nochmal aktualisieren.';
     } finally {
       clearTimeout(t);
       liveInFlight = false;

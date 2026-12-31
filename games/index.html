@@ -3,20 +3,21 @@
 <title>Flivanto Spiele-Raum</title>
 <link rel="stylesheet" href="games.css">
 </head><body>
-<!-- Snapshot 55 (KI1, 901-910): Spiele-Raum geleert. Hats:
-     Spiele komplett neu erstellen und erst mal alle loeschen
-     bis auf das bearbeitete. Hier gibt es NUR Mensch aergere
-     dich nicht (Server-Typ ludo) als echtes Kreuzbrett:
-     4 Haeuser in den Ecken, 40 Lauf-Felder, Zielreihen zur
-     Mitte, grosse Figuren, jeder wuerfelt selbst (Bot Tim/
-     Bot Lisa sichtbar selbst), Ergebnis/Zuege vom Server.
-     Alle anderen 56 Spiele sind aus Liste, Suche, Kategorien
-     und Raum-Auswahl entfernt - keine Platzhalter. Zaehler: 1. -->
+<!-- Snapshot 56 (KI3, 1021-1030): Vier gewinnt komplett neu
+     dazu (Server-Typ vier-gewinnt, echtes Brett 7 Spalten x
+     6 Reihen, Spalte antippen, Stein faellt animiert, rote/
+     gelbe Steine, Gewinnlinie leuchtet, Unentschieden,
+     Revanche, Bot Tim/Lisa klar als Bot, Bot-Platz ueber-
+     nehmbar, Spiel-Chat, 3D-Neigung, Reduced Motion).
+     Mensch aergere dich nicht (Snapshot 55, echtes Kreuz-
+     brett) bleibt unveraendert. KEINE anderen Spiele in
+     Liste, Suche, Kategorien und Raum-Auswahl. Zaehler: 2. -->
 <main>
  <button type="button" class="back" id="backHome">← Home</button>
  <p class="hello">🎮 Spiele-Raum</p>
- <h1>Mensch ärgere dich <span class="grad">nicht</span></h1>
- <p class="sub"><strong>1 Spiel</strong> im Spiele-Raum: Mensch ärgere dich nicht für 2–4 Spieler – im Live <strong>oder ohne Stream im Raum</strong>: Raum erstellen, Code teilen, andere treten bei, mit Spiel-Chat. Fehlen Mitspieler, füllt auf Wunsch die KI auf (Bot Tim/Bot Lisa). Alle anderen Spiele sind erst mal gelöscht und kommen erst wieder rein, wenn sie einzeln fertig neu gebaut sind.</p>
+ <h1>Mensch ärgere dich nicht <span class="grad">+ Vier gewinnt</span></h1>
+ <p class="sub"><strong>2 Spiele</strong> im Spiele-Raum: Mensch ärgere dich nicht für 2–4 Spieler und Vier gewinnt für 2 Spieler – im Live <strong>oder ohne Stream im Raum</strong>: Raum erstellen, Code teilen, andere treten bei, mit Spiel-Chat. Fehlen Mitspieler, füllt auf Wunsch die KI auf (Bot Tim/Bot Lisa). Alle anderen Spiele sind erst mal gelöscht und kommen erst wieder rein, wenn sie einzeln fertig neu gebaut sind.</p>
+ <p class="hint">🔴🟡 <strong>Vier gewinnt – echtes Brett 7 × 6:</strong> Spalte antippen, dein roter oder gelber Stein fällt mit Animation in die Spalte und landet auf dem tiefsten freien Platz. Vier in einer Reihe (waagerecht, senkrecht oder schräg) gewinnt – die Gewinnlinie leuchtet. Volle Spalten gehen nicht, volles Brett ohne Vierer ist unentschieden. Rot beginnt, Zug-Anzeige zeigt immer, wer dran ist (Bot Tim/Bot Lisa wirft sichtbar selbst ein). Brett ziehen oder Slider = drehen/neigen/zoomen wie beim Kreuzbrett.</p>
  <p class="hint">🎲 <strong>Echtes Kreuzbrett:</strong> 4 Häuser in den Ecken (Rot, Blau, Grün, Gelb), 40 Felder Laufstrecke als Kreuz, farbige Einstiegsfelder und Zielreihen zur Mitte. Figur antippen – das Zielfeld leuchtet – oder Figur direkt ziehen. Brett ziehen oder Slider = drehen/neigen/zoomen, zwei Finger zoomen, Doppeltipp setzt die Ansicht zurück. <strong>Jeder würfelt selbst, wenn er dran ist</strong> – Würfel antippen/ziehen; Bot Tim/Bot Lisa würfelt bei seinem Zug selbst sichtbar mit Animation. Ergebnis und Züge kommen immer vom Server, kein Fake.</p>
  <p class="hint">👥 Echte Menschen erkennst du am Namen, KI-Mitspieler heißen immer 🤖 z. B. „Bot Tim“ oder „Bot Lisa“ – keine Fake-Menschen. Kommst du in einen Raum, kannst du den Platz eines Bots übernehmen (Knopf am Platz), Punkte und Spielstand des Platzes bleiben und das Spiel läuft weiter. KI-Stärke ist Standard <strong>normal</strong> wie ein normaler Spieler (leicht wählbar, Standard normal, keine überstarke KI). 🏆 Punkte und Rangliste gibt es nur echt im laufenden Spiel. Echte Spieler zeigen ihr Profilbild (wenn sie eins haben), Zuschauer auch – Bots haben nie ein Foto, sondern immer das Roboter-Zeichen 🤖.</p>
  <noscript><p class="hint">⚠️ Bitte JavaScript aktivieren – sonst gehen Spiele-Raum, Suche und Regeln hier nicht.</p></noscript>
@@ -121,7 +122,7 @@
   <button type="button" class="chip" id="refreshLive">↻ Live-Stand aktualisieren</button></p>
  <div class="tools">
   <div class="searchwrap">
-   <input id="gameSearch" type="search" placeholder="Mensch ärgere dich nicht suchen" aria-label="Spiel suchen" autocomplete="off" enterkeyhint="search">
+   <input id="gameSearch" type="search" placeholder="Spiel suchen: Mensch ärgere dich nicht oder Vier gewinnt" aria-label="Spiel suchen" autocomplete="off" enterkeyhint="search">
    <button type="button" id="clearSearch" aria-label="Suche löschen" hidden>✕</button>
   </div>
   <div class="chips" id="catChips" role="group" aria-label="Spielkategorie"></div>
@@ -129,12 +130,12 @@
    <button type="button" class="chip" id="resetFilters" hidden>✕ Filter zurücksetzen</button></p>
  </div>
  <p class="count" id="gameCount" role="status" aria-live="polite"></p>
- <p class="filterrow"><button type="button" class="chip" id="selfTest">🧪 Spiel + Kreuzbrett prüfen (auf diesem Gerät)</button>
+ <p class="filterrow"><button type="button" class="chip" id="selfTest">🧪 Spiele + Bretter prüfen (auf diesem Gerät)</button>
   <span id="selfTestResult" role="status" aria-live="polite"></span></p>
  <section class="detail" id="gameDetail" hidden role="region" aria-label="Spiel-Details"></section>
  <div class="grid" id="gameGrid"></div>
- <p class="empty" id="gameEmpty" hidden><span id="emptyText">Kein Spiel gefunden. Hier gibt es aktuell nur Mensch ärgere dich nicht.</span><br>
-  <button type="button" class="back" id="resetSearch">Mensch ärgere dich nicht anzeigen</button>
+ <p class="empty" id="gameEmpty" hidden><span id="emptyText">Kein Spiel gefunden. Hier gibt es aktuell nur Mensch ärgere dich nicht und Vier gewinnt.</span><br>
+  <button type="button" class="back" id="resetSearch">Beide Spiele anzeigen</button>
   <button type="button" class="back" id="reloadCatalog" hidden>Seite neu laden</button></p>
  <button type="button" class="back bottom" id="backHome2">← Zurück zu Home</button>
 </main>

@@ -414,3 +414,96 @@ body{padding-top:calc(18px + env(safe-area-inset-top))}
  .ludo-token{transition:none}
 }
 @media print{.ludo-board{box-shadow:none}.boardctl,.dice-btn{display:none!important}}
+
+/* Snapshot 56 (KI3, 1021-1030): Vier gewinnt, echtes Brett
+   7 Spalten x 6 Reihen. Blauer Rahmen wie das Tischspiel,
+   rote/gelbe Steine, Spalte antippen (ganze Spalte ist der
+   Knopf), Stein faellt animiert, Gewinnlinie leuchtet,
+   3D-Neigung ueber .board3d wie beim Kreuzbrett. */
+.c4-board{position:relative;width:100%;aspect-ratio:7/6.35;border-radius:20px;
+ background:linear-gradient(165deg,#2b6bff,#173a9e 55%,#102a75);
+ border:3px solid #9fd8ff88;
+ box-shadow:inset 0 0 0 4px #0000002e,inset 0 10px 22px #ffffff2e,0 18px 30px #000a;
+ transform-style:preserve-3d;padding:3.2% 3.2% 5.5%}
+.c4-board::before,.c4-board::after{content:"";position:absolute;bottom:-3.5%;
+ width:16%;height:5%;background:linear-gradient(180deg,#173a9e,#0c1f57);
+ border-radius:0 0 10px 10px;box-shadow:0 8px 12px #0009}
+.c4-board::before{left:6%}.c4-board::after{right:6%}
+.c4-board:focus-visible{outline:3px solid #22c8ff;outline-offset:3px}
+.c4-grid{display:grid;grid-template-columns:repeat(7,1fr);
+ grid-template-rows:repeat(6,1fr);gap:2.2%;height:100%}
+.c4-cell{position:relative;border-radius:50%;
+ background:radial-gradient(circle at 50% 42%,#0a1030 58%,#05081f 78%);
+ box-shadow:inset 0 5px 9px #000d,inset 0 -2px 4px #9fd8ff33,0 1px 0 #ffffff2e}
+.c4-disc{position:absolute;inset:4%;border-radius:50%;z-index:2;
+ box-shadow:inset 0 -7px 10px #0007,inset 0 6px 8px #ffffff66,0 4px 7px #0009}
+.c4-disc.red{background:radial-gradient(circle at 35% 28%,#ffb3c2,#ff2e55 52%,#b3002e)}
+.c4-disc.yellow{background:radial-gradient(circle at 35% 28%,#fff6bf,#ffd60a 52%,#c79a00)}
+.c4-disc.last{box-shadow:0 0 0 3px #fff,inset 0 -7px 10px #0007,
+ inset 0 6px 8px #ffffff66,0 4px 7px #0009}
+.c4-disc.win{z-index:3;animation:c4WinGlow .75s ease-in-out infinite alternate}
+@keyframes c4WinGlow{
+ from{box-shadow:0 0 0 3px #fff,0 0 14px #2ee66b,inset 0 -7px 10px #0007}
+ to{box-shadow:0 0 0 5px #2ee66b,0 0 34px #2ee66b,0 0 12px #fff,inset 0 -7px 10px #0007;
+  transform:scale(1.1)}}
+.c4-disc.drop{animation:c4Drop .62s cubic-bezier(.45,.05,.65,1)}
+.c4-disc.win.drop{animation:c4Drop .62s cubic-bezier(.45,.05,.65,1),
+ c4WinGlow .75s ease-in-out .62s infinite alternate}
+@keyframes c4Drop{
+ 0%{transform:translateY(calc(var(--drop,1)*-118%))}
+ 72%{transform:translateY(0)}
+ 84%{transform:translateY(-9%)}
+ 93%{transform:translateY(0)}
+ 97%{transform:translateY(-3.5%)}
+ 100%{transform:translateY(0)}}
+.c4-cols{position:absolute;inset:0;display:grid;
+ grid-template-columns:repeat(7,1fr);z-index:5;padding:0 3.2%}
+.c4-col{position:relative;border:0;background:transparent;cursor:pointer;
+ font-family:inherit;-webkit-tap-highlight-color:transparent;
+ touch-action:manipulation;border-radius:14px;padding:0;min-height:44px}
+.c4-col:disabled{cursor:default}
+.c4-col-arrow{position:absolute;top:.6%;left:50%;transform:translateX(-50%);
+ color:#fff;font-size:clamp(13px,3.6vw,20px);font-weight:900;
+ text-shadow:0 2px 5px #000c;opacity:.95}
+.c4-col:disabled .c4-col-arrow{opacity:.28}
+.c4-col:not(:disabled):hover,.c4-col:not(:disabled):focus-visible{
+ background:linear-gradient(180deg,#ffffff38,#ffffff08 70%,transparent);
+ outline:none;box-shadow:inset 0 0 0 2px #ffffff88}
+.c4-col:not(:disabled):active{background:linear-gradient(180deg,#2ee66b55,transparent 75%)}
+.c4-ghost{position:absolute;left:50%;width:78%;aspect-ratio:1;border-radius:50%;
+ transform:translate(-50%,-50%);opacity:0;pointer-events:none;
+ box-shadow:inset 0 -6px 9px #0006,inset 0 5px 7px #ffffff66}
+.c4-ghost.red{background:radial-gradient(circle at 35% 28%,#ffb3c2,#ff2e55 55%,#b3002e)}
+.c4-ghost.yellow{background:radial-gradient(circle at 35% 28%,#fff6bf,#ffd60a 55%,#c79a00)}
+.c4-col:not(:disabled):hover .c4-ghost,
+.c4-col:not(:disabled):focus-visible .c4-ghost{opacity:.55}
+.c4-dot{display:inline-block;width:16px;height:16px;border-radius:50%;flex:0 0 auto;
+ box-shadow:inset 0 -3px 5px #0006,inset 0 3px 4px #ffffff77,0 2px 4px #0008}
+.c4-dot.red{background:radial-gradient(circle at 35% 28%,#ffb3c2,#ff2e55 55%,#b3002e)}
+.c4-dot.yellow{background:radial-gradient(circle at 35% 28%,#fff6bf,#ffd60a 55%,#c79a00)}
+/* Vorschau: dasselbe 7x6-Brett in klein */
+.pv-c4{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;
+ width:min(340px,100%);aspect-ratio:7/6;padding:10px;border-radius:16px;
+ background:linear-gradient(165deg,#2b6bff,#173a9e 55%,#102a75);
+ border:3px solid #9fd8ff88;box-shadow:0 14px 24px #0009}
+.pv-c4-cell{position:relative;border-radius:50%;aspect-ratio:1;
+ background:radial-gradient(circle at 50% 42%,#0a1030 58%,#05081f 78%);
+ box-shadow:inset 0 4px 7px #000d}
+.pv-c4-disc{position:absolute;inset:4%;border-radius:50%;
+ box-shadow:inset 0 -5px 8px #0007,inset 0 5px 7px #ffffff66}
+.pv-c4-disc.red{background:radial-gradient(circle at 35% 28%,#ffb3c2,#ff2e55 52%,#b3002e)}
+.pv-c4-disc.yellow{background:radial-gradient(circle at 35% 28%,#fff6bf,#ffd60a 52%,#c79a00)}
+@media(max-width:430px){
+ .c4-board{border-radius:16px;padding:3% 2.6% 5%}
+ .c4-cols{padding:0 2.6%}
+ .c4-col-arrow{font-size:13px}
+}
+@media(prefers-reduced-motion:reduce){
+ .c4-disc.drop,.c4-disc.win{animation:none}
+ .c4-disc.win{box-shadow:0 0 0 4px #2ee66b,0 0 18px #2ee66b,inset 0 -7px 10px #0007}
+ .c4-ghost{transition:none}
+}
+@media print{
+ .c4-board{box-shadow:none}.c4-cols{display:none!important}
+ .c4-disc.win{animation:none;box-shadow:0 0 0 3px #000}
+}
