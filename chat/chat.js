@@ -1,4 +1,15 @@
-/* Flivanto Snapshot 82 / KI6 (3651–3660) – Chaträume/Freunde/
+/* Flivanto Snapshot 84 / KI6 (3851–3860) – Chaträume/Freunde/
+   Dating/Postfach: author/from_user/partner auch verschachtelt
+   berechtigt+18–120 (3851), Block-/Dating-Flags auch unter
+   actor/sender/author (3852), personLike ohne Hybrid aus zwei
+   verschachtelten Personen (3853), Raumliste unbekannter
+   Bann/privat fail-closed + unberechtigter Ersteller ohne Chip
+   (3854), entschiedene Anfrage auch verschachtelt (3855),
+   Postfach-Partner-Objekt muss dieselbe Match-Person sein
+   (3856), Dating-Karte nur mit Standort + ohne Block-Flag
+   (3857), eigenes Dating ohne Stadt-Konflikt darunter (3858).
+   Bilder Backend s. src/chatrooms.js (3859/3860).
+   Vorher Snapshot 82 / KI6 (3651–3660) – Chaträume/Freunde/
    Dating/Postfach: geliefertes Alter auch verschachtelt nur
    18–120 (3651), eigenes Dating-Gate ohne explizit
    Unberechtigte (3652), personLike ohne fremde verschachtelte
@@ -423,7 +434,8 @@
   }
   function nestedIdConflict(person, topId) {
     if (!person || typeof person !== 'object') return false;
-    return ['profile', 'user', 'actor'].some(function (key) {
+    return ['profile', 'user', 'actor', 'sender', 'author',
+      'from_user', 'partner', 'other_user', 'match_user'].some(function (key) {
       var n = person[key];
       return !!(n && typeof n === 'object' && !Array.isArray(n) &&
         conflictingIds([topId, n.id, n.user_id]));
@@ -473,7 +485,10 @@
        sender) explizit unverifiziert/deaktiviert/suspendiert/
        gebannt ist dieselbe Person – Top-Level allein liess sie
        in Freunde/Dating/Postfach/Aktivitäten stehen. */
-    return ['profile', 'user', 'actor', 'sender'].some(function (key) {
+    /* 3851: author/from_user/partner sind dieselbe Person wie
+       sender/actor – gebannt/minderjaehrig darunter zaehlt. */
+    return ['profile', 'user', 'actor', 'sender', 'author',
+      'from_user', 'partner', 'other_user', 'match_user'].some(function (key) {
       var n = person[key];
       return !!(n && typeof n === 'object' && !Array.isArray(n) &&
         explicitlyIneligible(n));
@@ -488,7 +503,8 @@
       return false;
     }
     if (person.age != null && strictAge(person.age) == null) return true;
-    return ['profile', 'user', 'actor', 'sender'].some(function (key) {
+    return ['profile', 'user', 'actor', 'sender', 'author',
+      'from_user', 'partner', 'other_user', 'match_user'].some(function (key) {
       return ageOutOfRange(person[key]);
     });
   }
@@ -647,7 +663,8 @@
     if (key in person && person[key] != null && !isTrue(person[key])) {
       return true;
     }
-    return ['profile', 'user'].some(function (k) {
+    return ['profile', 'user', 'actor', 'sender', 'author',
+      'from_user'].some(function (k) { /* 3852 */
       return nestedOptOut(person[k], key);
     });
   }
@@ -656,7 +673,8 @@
   function nestedFlagTrue(person, key) {
     if (!person || typeof person !== 'object') return false;
     if (isTrue(person[key])) return true;
-    return ['profile', 'user'].some(function (k) {
+    return ['profile', 'user', 'actor', 'sender', 'author',
+      'from_user'].some(function (k) { /* 3852 */
       return nestedFlagTrue(person[k], key);
     });
   }
@@ -858,12 +876,20 @@
        renderPersonProfile prüft danach nur noch das gemergte
        Objekt, ein Top-Level-true überschrieb das Aus sonst. */
     var cityOptOut = false, distanceOptOut = false;
+    var acceptedNestedId = null; /* 3853 */
     nested.forEach(function (pair) {
       var n = pair[1];
       if (!n || typeof n !== 'object' || Array.isArray(n)) return;
       var anchor = (pair[0] === 'sender' || pair[0] === 'actor') &&
         u.user_id == null ? null : topPersonId;
       if (conflictingIds([anchor, n.id, n.user_id])) return;
+      /* 3853: Zwei verschachtelte Objekte mit verschiedenen IDs
+         sind zwei Personen – das zweite darf Name/Bild/Bio/Stadt
+         der ersten nicht ergaenzen (Hybrid-Imitation). */
+      var nestedId = n.user_id != null ? n.user_id : n.id;
+      if (nestedId != null &&
+          conflictingIds([acceptedNestedId, nestedId])) return;
+      if (nestedId != null) acceptedNestedId = nestedId;
       if ((pair[0] === 'sender' || pair[0] === 'actor') &&
           senderActorId == null) {
         senderActorId = n.user_id != null ? n.user_id : n.id;
@@ -1642,22 +1668,32 @@
     var creatorIds = creatorCandidates.map(validId).filter(function (v) {
       return v != null;
     });
-    var roomBanned = isTrue(r.room_banned) || isTrue(r.is_banned) ||
-      isTrue(r.banned);
+    /* 3854: Unbekannter Bann-/Privat-Wert (2/„yes“) ist
+       fail-closed wie beim Personen-Bann (3751), nicht offen. */
+    var falseyFlag = function (v) {
+      return v === false || v === 0 || (typeof v === 'string' &&
+        ['', '0', 'false', 'null'].indexOf(v.trim().toLowerCase()) !== -1);
+    };
+    var roomBanned = [r.room_banned, r.is_banned, r.banned].some(
+      function (v) { return v != null && !falseyFlag(v); });
+    var creatorBad = !!(creator &&
+      !(state.myId != null && creatorIds.some(function (cid) {
+        return String(cid) === String(state.myId); })) &&
+      (explicitlyIneligible(creator) || ageOutOfRange(creator)));
     return Object.assign({}, r, {
-      creator: creatorConflict ? null : creator,
+      creator: (creatorConflict || creatorBad) ? null : creator, /* 3854 */
       creator_blocked_ids: creatorConflict ? creatorIds : [],
       owner_id: creatorConflict ? null
         : validId(creator && creator.id != null
           ? creator.id : (r.owner_id != null ? r.owner_id : r.creator_id)),
-      owner_name: creatorConflict ? '' : cleanDisplayText(
+      owner_name: (creatorConflict || creatorBad) ? '' : cleanDisplayText(
         (creator && (creator.display_name || usernameOf(creator.username))) ||
         r.owner_name, 80),
       room_banned: roomBanned,
       joined: !roomBanned && (isTrue(r.joined) ||
         ['creator', 'moderator', 'member'].indexOf(r.my_role) !== -1),
-      is_private: isTrue(r.is_private) ||
-        (r.visibility != null && r.visibility !== 'public'),
+      is_private: (r.is_private != null && !falseyFlag(r.is_private)) ||
+        (r.visibility != null && r.visibility !== 'public'), /* 3854 */
       is_creator: !creatorConflict && !roomBanned &&
         (creatorIds.length && state.myId != null
           ? creatorIds.some(function (cid) {
@@ -5034,12 +5070,17 @@
            'has_blocked_me', 'blocked_me'].some(function (k) {
             return nestedFlagTrue(p, k);
           })) return null;
-      if (['request_status', 'follow_status',
-           'friendship_status'].some(function (k) {
-            return typeof p[k] === 'string' &&
-              ['declined', 'cancelled', 'canceled', 'rejected',
-               'blocked', 'removed'].indexOf(
-                 p[k].trim().toLowerCase()) !== -1;
+      /* 3855: Entschiedene Anfrage auch verschachtelt. */
+      if ([p, p.profile, p.user, p.actor, p.sender, p.author].some(
+          function (o) {
+            return !!(o && typeof o === 'object' && !Array.isArray(o) &&
+              ['request_status', 'follow_status',
+               'friendship_status'].some(function (k) {
+                return typeof o[k] === 'string' &&
+                  ['declined', 'cancelled', 'canceled', 'rejected',
+                   'blocked', 'removed', 'expired', 'unmatched'].indexOf(
+                     o[k].trim().toLowerCase()) !== -1;
+              }));
           })) return null;
       var pid = validId(p.user_id != null ? p.user_id : p.id);
       if (pid != null && nestedIdConflict(p, pid)) return null;
@@ -5574,6 +5615,14 @@
       !nestedOptOut(p, 'show_city') &&
       !nestedOptOut(p, 'has_location') &&
       !nestedFlagTrue(p, 'dating_suspended') &&
+      /* 3858: Verschachtelte Nicht-Stadt/Stadt-Konflikt darunter
+         ist kein aktiviertes Stadt-Gate. */
+      !['profile', 'user'].some(function (key) {
+        var n = p[key];
+        return !!(n && typeof n === 'object' && !Array.isArray(n) &&
+          n.city != null && n.city !== '' &&
+          (!safeCity(n.city) || safeCity(n.city) !== safeCity(p.city)));
+      }) &&
       !ageOutOfRange(p) && /* 3651 */
       !explicitlyIneligible(p)); /* 3652 eigenes Gate ehrlich */
   }
@@ -5810,6 +5859,13 @@
     if (isTrue(card.dating_suspended)) return false;
     if ('profile_created' in card && card.profile_created != null &&
         !isTrue(card.profile_created)) return false;
+    /* 3857: Standort aus (auch verschachtelt) oder explizit
+       blockiert ist keine Dating-Karte. */
+    if (nestedOptOut(card, 'has_location')) return false;
+    if (['blocked_by_me', 'is_blocked', 'blocked',
+         'has_blocked_me', 'blocked_me'].some(function (k) {
+          return nestedFlagTrue(card, k);
+        })) return false;
     /* Snapshot 81 (3556): Dieselben Gates verschachtelt
        (profile/user) – explizit unsichtbar/pausiert/ohne Profil/
        Stadt aus ist keine Karte, auch wenn Top-Level fehlt. */
@@ -6498,6 +6554,19 @@
        der Match-Person explizit aus (unsichtbar/pausiert/ohne
        Profil/Stadt aus, auch verschachtelt) ist kein offener
        Match-Chat – Zeile/Badge/Öffnen sonst trotz Match-Ende. */
+    /* 3856: partner/other_user/match_user muss dieselbe Person
+       sein und Dating aktiv haben – sonst oeffnet die Zeile
+       einen Chat mit einer anderen/ausgeschalteten Person. */
+    if (conflictingIds([userId, c.partner_id, c.match_user_id]) ||
+        [c.partner, c.other_user, c.match_user].some(function (o) {
+          return !!(o && typeof o === 'object' && !Array.isArray(o) &&
+            (conflictingIds([userId, o.id, o.user_id]) ||
+             nestedOptOut(o, 'dating_visible') ||
+             nestedOptOut(o, 'profile_created') ||
+             nestedOptOut(o, 'show_city') ||
+             nestedOptOut(o, 'has_location') ||
+             nestedFlagTrue(o, 'dating_suspended')));
+        })) return null;
     if (['matched', 'mutual', 'is_match'].some(function (k) {
           return k in c && c[k] != null && !isTrue(c[k]);
         }) ||
