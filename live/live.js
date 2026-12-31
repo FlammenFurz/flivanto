@@ -43,7 +43,7 @@
     screenBusy:false, shareBusy:false, battleBusy:false, giftPending:{}, likeSince:0, leavePromise:null,
     playersSig:'', rankingSig:'', signalChain:Promise.resolve(), tapInFlight:0, mediaToggleAt:0,
     currentLive:null, startArmAt:0, guestRequestedAt:0, guestStatusSeen:'', guestWaitCancelledFor:null,
-    removeArm:{id:0,at:0}, chatPending:null, likesShown:0, pollFails:0, hostHeartHint:false, reconnectBusy:false,
+    removeArm:{id:0,at:0}, removeArmTimer:null, chatPending:null, likesShown:0, pollFails:0, hostHeartHint:false, reconnectBusy:false,
     mediaAutoRetryAt:0, hintTimer:null, faceSendWarned:false, giftArm:{name:'',at:0}, giftArmTimer:null,
     // Interaktive Geschenke (Snapshot 44): Der Server erzeugt den
     // Effekt atomar mit der Buchung (room.gift_effects/song_queue).
@@ -184,6 +184,12 @@
   function arrangeTap(tile){
     const id = Number(tile.dataset.userId);
     if(!id) return;
+    if(tile.dataset.role === 'host'){
+      // Host bleibt immer gross vorne; ein Tausch mit ihm wuerde
+      // nichts aendern und darf nicht als gespeichert gemeldet werden.
+      toast('Der Host bleibt groß vorne. Tippe zwei Gast-Kacheln an.');
+      return;
+    }
     if(state.arrangePick === null){
       state.arrangePick = id; tile.classList.add('arrange-pick');
       toast('Erste Kachel gewählt. Jetzt die zweite antippen.');
@@ -192,7 +198,14 @@
     if(state.arrangePick === id){ setArrangeMode(false); toast('Anordnen beendet.'); return; }
     const current = $$('.video-tile',els.grid).map(t=>Number(t.dataset.userId));
     const a = current.indexOf(state.arrangePick), b = current.indexOf(id);
-    if(a >= 0 && b >= 0){
+    if(a < 0){
+      // Erste gewaehlte Person ist inzwischen weg: diese Kachel wird
+      // ehrlich zur neuen ersten Wahl statt falschem "getauscht".
+      state.arrangePick = id; tile.classList.add('arrange-pick');
+      toast('Die erste Kachel ist weg. Diese ist jetzt gewählt – tippe die zweite an.');
+      return;
+    }
+    if(b >= 0){
       [current[a],current[b]] = [current[b],current[a]];
       state.tileOrder = current; saveTileOrder();
     }
@@ -558,9 +571,27 @@
     faceFx.video = video; faceFx.source = src;
     faceFx.stream = canvas.captureStream(Math.min(30, settings.frameRate || 30));
     faceFx.track = faceFx.stream.getVideoTracks()[0] || null;
+    if(!faceFx.ctx || !faceFx.track){
+      // Kein 2D-Kontext/kein Sende-Track: ehrlich nur lokal zeigen
+      // statt ein eingefrorenes Canvas-Bild an Zuschauer zu senden.
+      stopFaceComposite();
+      if(!state.faceSendWarned){ state.faceSendWarned = true;
+        toast('Gesichtsfilter ist hier nur bei dir sichtbar – dieses Gerät kann ihn nicht mitsenden.'); }
+      return null;
+    }
+    const compositeTrack = faceFx.track;
+    compositeTrack.onended = () => {
+      if(faceFx.track !== compositeTrack) return;
+      stopFaceComposite(); syncFaceComposite();
+    };
     let lastDraw = 0;
     const draw = now => {
       if(faceFx.canvas !== canvas) return;
+      if(src.readyState !== 'live'){
+        // Kamera-Track ist weg: Canvas wuerde das letzte Bild
+        // eingefroren weitersenden. Stoppen und ehrlich neu syncen.
+        stopFaceComposite(); syncFaceComposite(); return;
+      }
       faceFx.raf = requestAnimationFrame(draw);
       if(now - lastDraw < 33 || video.readyState < 2) return;
       lastDraw = now;
@@ -683,7 +714,10 @@
     setConnection(null,'Lädt …');
     try{
       const data = await api('/live'); rememberIce(data); state.rooms = data.live || [];
-      setConnection(true,'Verbunden'); renderRooms();
+      // Rennen: Hash-Link/Beitritt kann inzwischen im Raum sein –
+      // dann Lobby-Status/Rejoin nicht ueber den Raum schreiben.
+      if(!state.room) setConnection(true,'Verbunden');
+      renderRooms();
       state.currentLive = data.current_live || null;
       if(els.rejoinBtn){
         const show = !!state.currentLive && !state.room;
@@ -693,11 +727,22 @@
       }
       if(state.currentLive && !state.room) els.lobbyMessage.textContent = 'Du bist bereits in einem Live. Tippe auf „Zurück ins Live“.';
     }catch(e){
-      state.rooms = []; state.currentLive = null; if(els.rejoinBtn) els.rejoinBtn.hidden = true;
-      renderRooms(); setConnection(false,'Nicht verbunden');
-      els.lobbyMessage.textContent = e.status === 401 || e.status === 403
-        ? 'Bitte zuerst registrieren oder anmelden. Live ist ab 18.'
-        : e.message;
+      const authError = e.status === 401 || e.status === 403;
+      if(authError){
+        state.rooms = []; state.currentLive = null;
+        if(els.rejoinBtn) els.rejoinBtn.hidden = true;
+      }
+      // Netzfehler: letzte echte Liste/Rejoin behalten statt ehrlich
+      // bekannte Lives als "niemand live" zu loeschen; Stand ist alt.
+      renderRooms();
+      if(!state.room){
+        setConnection(false,'Nicht verbunden');
+        els.lobbyMessage.textContent = authError
+          ? 'Bitte zuerst registrieren oder anmelden. Live ist ab 18.'
+          : e.message + (state.rooms.length
+              ? ' Die zuletzt geladene Live-Liste bleibt sichtbar, kann aber veraltet sein.'
+              : '');
+      }
     }finally{
       state.roomsLoading = false;
       if(refreshBtn){ refreshBtn.disabled = false; refreshBtn.textContent = 'Aktualisieren'; }
@@ -1154,7 +1199,7 @@
     const sig = JSON.stringify([isHost(),!!state.room?.game,
       list.map(p=>[p.user_id,p.role,p.publishing,p.gift_coins,nameOf(p)]),
       viewerList.map(p=>[p.user_id,p.gift_coins,nameOf(p),!!p.is_me]),
-      [...state.decideBusy],
+      [...state.decideBusy],state.removeArm.id,
       (state.room?.guest_requests || []).map(r=>[r.user_id,nameOf(r)])]);
     if(sig === state.playersSig && els.playerList.innerHTML) return;
     state.playersSig = sig;
@@ -1165,7 +1210,7 @@
         <div><strong>${esc(nameOf(p))}</strong><small>${p.role === 'host' ? 'Host' : 'Gast'}${p.is_me ? ' · Du' : ''}${p.publishing ? ' · 🎥 im Video' : ' · ohne Kamera'}${Number(p.gift_coins||0) > 0 ? ' · 🎁 ' + Number(p.gift_coins).toLocaleString('de-DE') : ''}</small></div>
         <div class="player-actions">
           ${isHost() && !p.is_me && state.room.game ? `<button class="mini" data-invite-game="${p.user_id}">🎮 Einladen</button>` : ''}
-          ${isHost() && !p.is_me && p.role === 'guest' ? `<button class="mini" data-remove-guest="${p.user_id}" ${state.decideBusy.has(p.user_id) ? 'disabled aria-busy="true"' : ''}>Entfernen</button>` : ''}
+          ${isHost() && !p.is_me && p.role === 'guest' ? `<button class="mini" data-remove-guest="${p.user_id}" ${state.decideBusy.has(p.user_id) ? 'disabled aria-busy="true"' : ''}>${state.removeArm.id === p.user_id ? 'Wirklich entfernen?' : 'Entfernen'}</button>` : ''}
         </div>
       </div>`).join('') : '<p class="empty">Noch keine Spieler im Live.</p>';
     $$('[data-invite-game]',els.playerList).forEach(b=>b.onclick=()=>gameAction('invite',{user_id:Number(b.dataset.inviteGame)}));
@@ -1244,7 +1289,14 @@
     const input = els.chatInput;
     const start = input.selectionStart ?? input.value.length;
     const end = input.selectionEnd ?? input.value.length;
-    input.value = (input.value.slice(0,start) + emoji + input.value.slice(end)).slice(0,300);
+    const next = input.value.slice(0,start) + emoji + input.value.slice(end);
+    if(next.length > 300){
+      // Nicht still Text am Ende abschneiden (und kein Emoji halb
+      // zerreissen): Nachricht bleibt unveraendert stehen.
+      toast('Nachricht ist voll (300 Zeichen). Emoji passt nicht mehr hinein.');
+      input.focus(); return;
+    }
+    input.value = next;
     const pos = Math.min(start + emoji.length, input.value.length);
     input.focus(); input.setSelectionRange(pos,pos);
     input.dispatchEvent(new Event('input',{bubbles:true}));
@@ -1377,14 +1429,23 @@
   async function becomeGuest(){
     if(!state.room || isHost() || state.me?.role === 'guest' || state.guestBusy) return;
     if(state.guestRequested){
-      // Warten abbrechen statt Sackgasse: Probe stoppt, Kamera bleibt aus.
-      // Die Anfrage selbst bleibt serverseitig offen (Loesch-Endpunkt fehlt,
-      // siehe Backend-Vorschlag); erneutes Tippen fragt/wartet wieder.
+      // Warten abbrechen statt Sackgasse: Probe stoppt sofort lokal
+      // (kein Auto-Beitritt mehr), Kamera bleibt aus. Ob der Server
+      // die Anfrage geloescht hat, wird ehrlich gemeldet.
+      const cancelRoomId = state.room.id;
       state.guestRequested = false; state.guestRequestedAt = 0;
-      state.guestWaitCancelledFor = state.room.id;
-      api('/live/guest/cancel',{method:'POST',body:{room_id:state.room.id}}).catch(()=>{});
-      updateRoom(state.room);
-      toast('Warten abgebrochen. Tippe erneut auf „Gast werden“, wenn du wieder anfragen willst.');
+      state.guestWaitCancelledFor = cancelRoomId;
+      state.guestBusy = true; setBusy(els.guestBtn,true);
+      try{
+        await api('/live/guest/cancel',{method:'POST',body:{room_id:cancelRoomId}});
+        toast('Gast-Anfrage abgebrochen. Tippe erneut auf „Gast werden“, wenn du wieder anfragen willst.');
+      }catch(e){
+        toast('Warten hier gestoppt, aber der Server hat das Abbrechen nicht bestätigt. '
+          + 'Die Anfrage kann dort noch offen sein – deine Kamera bleibt aus.');
+      }finally{
+        state.guestBusy = false; setBusy(els.guestBtn,false);
+        if(state.room?.id === cancelRoomId) updateRoom(state.room);
+      }
       return;
     }
     state.guestWaitCancelledFor = null;
@@ -1469,10 +1530,21 @@
     if(Date.now() - state.removeArm.at > 3500 || state.removeArm.id !== userId){
       state.removeArm = {id:userId,at:Date.now()};
       if(btn) btn.textContent = 'Wirklich entfernen?';
+      clearTimeout(state.removeArmTimer);
+      const armedAt = state.removeArm.at;
+      state.removeArmTimer = setTimeout(()=>{
+        // Abgelaufene Bestaetigung darf nicht als "Wirklich
+        // entfernen?" stehen bleiben, obwohl der naechste Tipp
+        // nur neu scharf schaltet.
+        if(state.removeArm.id === userId && state.removeArm.at === armedAt){
+          state.removeArm = {id:0,at:0}; state.playersSig = '';
+          if(state.room) renderPlayers();
+        }
+      },3600);
       toast('Gast wirklich entfernen? Nochmal tippen. Die Person bleibt als Zuschauer im Live.');
       return;
     }
-    state.removeArm = {id:0,at:0};
+    state.removeArm = {id:0,at:0}; clearTimeout(state.removeArmTimer);
     decideGuest(userId,false,'remove');
   }
   async function decideGuest(userId,approve,kind = ''){
@@ -1576,6 +1648,10 @@
     const heading = $('#giftDialogHeading'); if(heading) heading.textContent = 'Geschenk senden · ' + gifts.length;
     els.giftGrid.innerHTML = gifts.map(([name,icon,coins])=>giftCardHtml(name,icon,coins,'gift')).join('');
     $$('[data-gift]',els.giftGrid).forEach(b=>b.onclick=()=>onGiftTap(b.dataset.gift));
+    // Neu gezeichnete Karten (Schnellleiste -> Dialog) muessen eine
+    // laufende >=100-Coins-Bestaetigung sichtbar behalten, sonst
+    // sendet der naechste Tipp ohne sichtbaren Warnhinweis.
+    renderGiftLabels();
   }
   function openGiftDialog(){
     if(!state.room){ toast('Geschenke gibt es nur im Live.'); return; }
@@ -1867,7 +1943,8 @@
     }
     state.interactive.busy = 'gift-action';
     const submitBtn = els.giftActionForm.querySelector('[type="submit"]');
-    setBusy(submitBtn,true);
+    const cancelBtn = els.giftActionForm.querySelector('[data-gift-action-cancel]');
+    setBusy(submitBtn,true); setBusy(cancelBtn,true);
     els.giftActionError.textContent = '';
     try{
       const sent = await sendGift(name,{confirmed:true,effectFields});
@@ -1884,7 +1961,7 @@
       // geoeffnet. Kein zweiter Aufruf fuer den Inhalt.
     }finally{
       state.interactive.busy = '';
-      setBusy(submitBtn,false);
+      setBusy(submitBtn,false); setBusy(cancelBtn,false);
       state.interactive.sig = ''; renderInteractive();
     }
   }
@@ -2067,9 +2144,11 @@
     if(els.interactiveStatus) els.interactiveStatus.textContent = poll ? '🗳️ läuft'
       : songQueue.length ? '🎵 ' + songQueue.length + ' in der Queue'
       : openQs.length ? openQs.length + ' offen' : 'Bereit';
-    const sig = JSON.stringify([poll,questions.map(q=>[q.id,q.status,q.answer]),
-      effects.map(e=>[e.id,effectType(e),e.status,e.payload?.result,e.payload?.segment_index]),
-      songQueue.map(e=>e.id),
+    const sig = JSON.stringify([poll,
+      questions.map(q=>[q.id,q.status,q.answer,q.body,q.username,q.display_name]),
+      effects.map(e=>[e.id,effectType(e),e.status,e.gift_name,effectSenderName(e),
+        e.payload?.result,e.payload?.segment_index,e.payload?.segments]),
+      songQueue.map(e=>[e.id,effectType(e),e.status,songQueueTitle(e),effectSenderName(e)]),
       ia.lastEffect?.id || 0,isHost(),canModerate(),ia.myVotes,ia.busy,ia.ready]);
     if(sig === ia.sig && els.interactiveBody.innerHTML) return;
     // Eingaben (Antwort/Host-Umfrage) beim Neuzeichnen behalten.
@@ -2488,7 +2567,7 @@
     // Zuschauer im laufenden Spiel: Steuerung sichtbar, aber ehrlich
     // deaktiviert statt Fehler nach jedem Tippen (Ton bleibt an).
     if(game.status === 'active' && !game.is_player)
-      $$('[data-game-action],[data-board],[data-crossword-index],#gameInputForm button,#gameInputForm input',els.activeGame)
+      $$('[data-game-action],[data-board],[data-crossword-index],[data-kniffel-keep],#gameInputForm button,#gameInputForm input',els.activeGame)
         .forEach(b=>{ b.disabled = true; });
     $$('[data-game-action]',els.activeGame).forEach(b=>b.onclick=()=>{
       let extra = {}; try{ extra = JSON.parse(b.dataset.extra || '{}'); }catch(e){}
@@ -2674,8 +2753,17 @@
     // Kamera-Wechsel-Knopf darin loest das nicht mit aus.
     const previewTap = async e => {
       if(e.target.closest('button') || state.room || state.busy) return;
-      if(state.localStream?.active) return;
-      try{ await enableMedia(); toast(state.mediaNotice || 'Kamera und Mikrofon an – noch nicht live.'); }
+      const hasVideo = !!state.localStream?.getVideoTracks()
+        .some(t=>t.readyState === 'live' && !t.muted && t.enabled);
+      if(hasVideo) return;
+      try{
+        // Nur Mikro / Kamera gemutet oder beendet: Antippen darf
+        // keine tote Flaeche sein, sondern startet die Kamera neu.
+        if(state.localStream?.active && liveTrack('video')?.muted){
+          await retryCamera(); return;
+        }
+        await enableMedia(); toast(state.mediaNotice || 'Kamera und Mikrofon an – noch nicht live.');
+      }
       catch(err){ toast(err.message); els.lobbyMessage.textContent = err.message; }
     };
     els.previewWrap?.addEventListener('click',previewTap);
@@ -2749,6 +2837,8 @@
         const on = !!fsEl();
         els.fullscreenBtn.setAttribute('aria-pressed',String(on));
         els.fullscreenBtn.textContent = on ? '🗗' : '⛶';
+        els.fullscreenBtn.setAttribute('aria-label', on ? 'Vollbild beenden' : 'Vollbild');
+        els.fullscreenBtn.title = on ? 'Vollbild beenden' : 'Vollbild';
         const host = on ? els.roomView : app;
         if(host && els.toast.parentElement !== host) host.appendChild(els.toast);
         if(host && els.giftDialog.parentElement !== host && !els.giftDialog.open) host.appendChild(els.giftDialog);
@@ -2809,7 +2899,26 @@
     if(els.giftActionForm){
       els.giftActionForm.onsubmit = e => { e.preventDefault(); submitGiftAction(); };
       els.giftActionForm.addEventListener('click',e=>{
-        if(e.target.closest('[data-gift-action-cancel]')) closeGiftActionForm();
+        if(!e.target.closest('[data-gift-action-cancel]')) return;
+        if(state.giftSending || state.interactive.busy){
+          toast('Geschenk wird gerade gesendet – Abbrechen geht erst danach.');
+          return;
+        }
+        closeGiftActionForm();
+      });
+      // Esc/X waehrend des Sendens wuerde nur den Dialog schliessen,
+      // die Buchung liefe weiter: ehrlich offen lassen bis Antwort da.
+      els.giftDialog.addEventListener('cancel',e=>{
+        if(state.giftSending){
+          e.preventDefault();
+          toast('Geschenk wird gerade gesendet – einen Moment bitte.');
+        }
+      });
+      $('.gift-dialog .dialog-head button')?.addEventListener('click',e=>{
+        if(state.giftSending){
+          e.preventDefault();
+          toast('Geschenk wird gerade gesendet – einen Moment bitte.');
+        }
       });
     }
     const emojiPicker = $('#emojiPicker'), emojiBtn = $('#emojiBtn'), sendBtn = $('#overlaySendBtn');

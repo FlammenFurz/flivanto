@@ -1037,11 +1037,38 @@
       });
     }
     function loop() {
+      raf = 0;
       if (destroyed) return;
-      if (filterId !== 'none' && !document.hidden) layoutOverlays();
-      else overlays.forEach(function (o) { o.div.hidden = true; });
+      if (filterId === 'none' || document.hidden) {
+        overlays.forEach(function (o) { o.div.hidden = true; });
+        return; /* syncLoops startet bei Filterwahl/Sichtbarkeit neu */
+      }
+      layoutOverlays();
       raf = requestAnimationFrame(loop);
     }
+    /* Keine Dauer-RAF/80ms-Takte, wenn kein Filter an ist oder die
+       Seite versteckt ist (Akku/CPU auf dem Handy). Auto-Tracking
+       startet sofort wieder, sobald ein Filter gewaehlt wird. */
+    function syncLoops() {
+      var should = !destroyed && filterId !== 'none' &&
+        typeof document !== 'undefined' && !document.hidden;
+      if (should) {
+        if (!raf && typeof requestAnimationFrame === 'function')
+          raf = requestAnimationFrame(loop);
+        if (!timer)
+          timer = setInterval(function () {
+            detectTick(); if (status() !== statusText) refreshPickers();
+          }, 80);
+      } else {
+        if (raf && typeof cancelAnimationFrame === 'function')
+          cancelAnimationFrame(raf);
+        raf = 0;
+        if (timer) clearInterval(timer);
+        timer = 0;
+        overlays.forEach(function (o) { o.div.hidden = true; });
+      }
+    }
+    function onVisibility() { syncLoops(); }
     function feedTracker(next, v) {
       var now = Date.now();
       lastSource = next.source || '';
@@ -1145,14 +1172,14 @@
         var v = videoEl();
         tracker.seed(fallbackBox(pos, v && v.videoWidth, v && v.videoHeight), Date.now());
       }
-      refreshPickers(); layoutOverlays(); scrollActiveIntoView();
+      refreshPickers(); syncLoops(); layoutOverlays(); scrollActiveIntoView();
       if (typeof opts.onChange === 'function') opts.onChange(filterId, byId(filterId));
     }
 
     buildOverlays();
     if (typeof document !== 'undefined') {
-      raf = requestAnimationFrame(loop);
-      timer = setInterval(function () { detectTick(); if (status() !== statusText) refreshPickers(); }, 80);
+      document.addEventListener('visibilitychange', onVisibility);
+      syncLoops();
     }
     return {
       buildPicker: buildPicker,
@@ -1177,8 +1204,12 @@
       },
       destroy: function () {
         destroyed = true;
-        if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(raf);
-        clearInterval(timer);
+        if (typeof document !== 'undefined')
+          document.removeEventListener('visibilitychange', onVisibility);
+        if (raf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(raf);
+        raf = 0;
+        if (timer) clearInterval(timer);
+        timer = 0;
         overlays.forEach(function (o) { o.div.remove(); });
       }
     };
