@@ -77,6 +77,11 @@ const addMs = (ms) => new Date(Date.now() + ms).toISOString();
 const norm = (s) => String(s ?? '').trim().toLowerCase();
 const isEmail = (s) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(s) && s.length <= 254;
 const isUsername = (s) => /^[a-z0-9._-]{3,30}$/.test(s);
+// Snapshot 58 (KI8, 1274): reservierte Namen gegen Amts-/Haupt-Admin-
+// Imitation - 'admin'/'flivanto'/'mrflammenfurz' darf sich niemand neu
+// registrieren (bestehende Konten unberuehrt, Login bleibt moeglich).
+const RESERVED_USERNAMES = new Set(['admin', 'administrator', 'flivanto',
+  'support', 'system', 'moderator', 'superadmin', 'mrflammenfurz']);
 // Snapshot 52 (KI7): keine Steuer-/Bidi-/Zero-Width-Zeichen in Namen,
 // Bio und Raumtiteln (Spoofing/unsichtbare Zeichen in Listen/Chats).
 const hasControlChars = (s) => /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/.test(s);
@@ -277,9 +282,12 @@ async function currentUser(env, req) {
   // is_banned/suspended_until). Gesperrte behalten ihre Sitzung fuer
   // den Einspruch (Snapshot 50) - sie hier zu loeschen machte den
   // Einspruch unerreichbar, sobald irgendeine App-Route lief.
-  if ((row.is_banned && !isMainAdmin(row)) || row.deactivated_at || !row.email_verified_at || !adultOk(row.birthdate)) {
-    if (!row.is_banned || row.deactivated_at || !row.email_verified_at || !adultOk(row.birthdate))
-      await run(env, 'DELETE FROM sessions WHERE id=?1', row.session_id);
+  // Snapshot 58 (KI8, 1277): Gebannte wie Strike-Gesperrte zurueck-
+  // geben statt null (vorher 401 auf /api/me, Einspruch-Anzeige tot);
+  // das Banned-Gate im Router-Handler unten blockiert alles ausser
+  // /api/me, Logout und Profilbild-GET ehrlich mit 403.
+  if (row.deactivated_at || !row.email_verified_at || !adultOk(row.birthdate)) {
+    await run(env, 'DELETE FROM sessions WHERE id=?1', row.session_id);
     return null;
   }
   // Snapshot 48: last_seen_at ehrlich fortschreiben (gedrosselt auf
@@ -391,34 +399,53 @@ function publicUser(u, { self = false, canSee = null } = {}) {
 }
 
 // ---------- email ----------
+const envTrim = (env, name) => (typeof env?.[name] === 'string' ? env[name].trim() : '');
+// Snapshot 58 (KI8, 1275): APP_ORIGIN strikt als Origin (https oder
+// http nur lokal, keine Zugangsdaten/Pfad/Query/Hash) - vorher galt
+// z. B. https://user:pass@host/pfad als bereit, der Mail-Link zeigte
+// dann auf einen falschen Pfad und CSRF passte nie zur Origin.
+function canonicalAppOrigin(env) {
+  const raw = envTrim(env, 'APP_ORIGIN').replace(/\/+$/, '');
+  if (!raw) return null;
+  try {
+    const u = new URL(raw);
+    const local = ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname);
+    if (u.username || u.password || u.search || u.hash) return null;
+    if (u.pathname !== '/' && u.pathname !== '') return null;
+    if (u.protocol !== 'https:' && !(u.protocol === 'http:' && local)) return null;
+    return u.origin;
+  } catch { return null; }
+}
 function emailConfigured(env) {
-  return !!(env.BREVO_API_KEY || env.RESEND_API_KEY) && !!env.EMAIL_FROM;
+  return !!(envTrim(env, 'BREVO_API_KEY') || envTrim(env, 'RESEND_API_KEY'))
+    && isEmail(envTrim(env, 'EMAIL_FROM').toLowerCase());
 }
 // Snapshot 54 (KI8): ehrliche E-Mail-Bereitschaft fuer Health - ohne
 // gueltige APP_ORIGIN (https oder lokales Dev) wuerde die Registrierung
 // mit 503 enden, Health darf dann nicht email_verification:true melden.
 function emailReady(env) {
-  if (!emailConfigured(env)) return false;
-  try {
-    const u = new URL(String(env.APP_ORIGIN || '').replace(/\/$/, ''));
-    return u.protocol === 'https:' || u.hostname === 'localhost' || u.hostname === '127.0.0.1';
-  } catch { return false; }
+  return emailConfigured(env) && !!canonicalAppOrigin(env);
 }
 async function sendEmail(env, to, subject, html) {
-  if (env.BREVO_API_KEY) {
+  // Snapshot 58 (KI8, 1276): Timeout wie legacy.js (8 s) - ein
+  // haengender Mail-Anbieter darf Registrierung/Reset nicht endlos
+  // blockieren; Fehler bleibt ehrlich 503 bzw. generisch.
+  const brevoKey = envTrim(env, 'BREVO_API_KEY'), resendKey = envTrim(env, 'RESEND_API_KEY');
+  const from = envTrim(env, 'EMAIL_FROM');
+  if (brevoKey) {
     const r = await fetch('https://api.brevo.com/v3/smtp/email', {
-      method: 'POST',
-      headers: { 'api-key': env.BREVO_API_KEY, 'content-type': 'application/json' },
-      body: JSON.stringify({ sender: { email: env.EMAIL_FROM, name: 'Flivanto' }, to: [{ email: to }], subject, htmlContent: html }),
+      method: 'POST', signal: AbortSignal.timeout(8000),
+      headers: { 'api-key': brevoKey, 'content-type': 'application/json' },
+      body: JSON.stringify({ sender: { email: from, name: 'Flivanto' }, to: [{ email: to }], subject, htmlContent: html }),
     });
     if (!r.ok) throw new Error('brevo_failed');
     return;
   }
-  if (env.RESEND_API_KEY) {
+  if (resendKey) {
     const r = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ from: env.EMAIL_FROM, to, subject, html }),
+      method: 'POST', signal: AbortSignal.timeout(8000),
+      headers: { authorization: `Bearer ${resendKey}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ from, to, subject, html }),
     });
     if (!r.ok) throw new Error('resend_failed');
     return;
@@ -449,13 +476,11 @@ async function mailTokenLink(env, user, purpose) {
     'DELETE FROM email_tokens WHERE user_id=?1 AND purpose=?2 AND used_at IS NULL AND id<>?3',
     user.id, purpose, id);
   if (env.DEV_MODE === '1' && !emailConfigured(env)) { await dropOthers(); return token; } // local dev: no mail sent
-  const origin = (env.APP_ORIGIN || '').replace(/\/$/, '');
-  // Snapshot 50: ohne gueltige APP_ORIGIN waere der Mail-Link relativ
-  // und unbrauchbar - ehrlich fehlschlagen (alter Link bleibt, s. u.)
-  // statt ein Konto zu erzeugen, das nie bestaetigt werden kann.
-  let originOk = false;
-  try { const u = new URL(origin); originOk = u.protocol === 'https:' || u.hostname === 'localhost' || u.hostname === '127.0.0.1'; } catch { /* ungueltig */ }
-  if (!originOk) throw new Error('app_origin_not_configured');
+  // Snapshot 50/58: ohne strikt gueltige APP_ORIGIN (canonicalAppOrigin)
+  // waere der Mail-Link relativ/falsch - ehrlich fehlschlagen (alter
+  // Link bleibt, s. u.) statt ein nie bestaetigbares Konto zu erzeugen.
+  const origin = canonicalAppOrigin(env);
+  if (!origin) throw new Error('app_origin_not_configured');
   const path = purpose === 'verify' ? '/api/verify-email' : '/api/password-reset/confirm-page';
   const link = `${origin}${path}?token=${encodeURIComponent(token)}`;
   const subject = purpose === 'verify'
@@ -528,7 +553,8 @@ function csrfOk(req, env) {
   // ablehnen, auch wenn ein Origin-Header fehlt/uneindeutig ist.
   if (req.headers.get('sec-fetch-site') === 'cross-site') return false;
   const allowed = new Set([new URL(req.url).origin]);
-  if (env.APP_ORIGIN) allowed.add(env.APP_ORIGIN.replace(/\/$/, ''));
+  const canonical = canonicalAppOrigin(env);
+  if (canonical) allowed.add(canonical);
   const origin = req.headers.get('origin');
   if (origin) return allowed.has(origin.replace(/\/$/, ''));
   // Snapshot 55 (KI8): ohne Origin zaehlt ein vorhandener Referer
@@ -555,6 +581,7 @@ async function register(env, req, body) {
   const displayName = (body.display_name || body.username).trim();
   const password = body.password;
   if (!isUsername(username)) return fail(400, 'invalid_username', 'Benutzername: 3-30 Zeichen, Buchstaben/Zahlen/._-');
+  if (RESERVED_USERNAMES.has(username)) return fail(400, 'username_reserved', 'Dieser Benutzername ist reserviert. Bitte wähle einen anderen.');
   if (!isEmail(email)) return fail(400, 'invalid_email', 'Bitte gültige E-Mail-Adresse eingeben.');
   if (!displayName || [...displayName].length > 50 || hasControlChars(displayName)) return fail(400, 'invalid_name', 'Name: bitte 1 bis 50 Zeichen.');
   // Snapshot 51: kein rechtsextremer/pornografischer/CSAM-Name bei der
@@ -1452,9 +1479,12 @@ const GAME_ROOM_CATALOG = {
   // abgelehnt. Tic-Tac-Toe geht erst, wenn die Engine es wirklich
   // kann (canonicalGameType prueft ENGINE_GAMES) - kein Warteraum,
   // der nie startet.
+  // Snapshot 58 (KI8, 1271): Kniffel als 4. Spiel (2-4 wie Engine),
+  // gleiche Regel: erst spielbar, wenn ENGINE_GAMES es wirklich kann.
   ludo:[2,4],
   'vier-gewinnt':[2,2],
   'tic-tac-toe':[2,2],
+  kniffel:[2,4],
 };
 const GAME_TYPE_ALIASES = { tictactoe: 'tic-tac-toe', tic_tac_toe: 'tic-tac-toe' };
 function canonicalGameType(raw) {
@@ -1802,7 +1832,7 @@ async function gameRooms(env, req, user, body, path, method, url) {
         (SELECT COUNT(*) FROM game_room_members m WHERE m.room_id=r.id AND m.role='spectator') AS spectators
        FROM game_rooms r JOIN users u ON u.id=r.host_id
        WHERE r.visibility='public' AND r.status IN ('waiting','playing')
-         AND r.game_type IN ('ludo','vier-gewinnt','tic-tac-toe','tictactoe')
+         AND r.game_type IN ('ludo','vier-gewinnt','tic-tac-toe','tictactoe','kniffel')
        ORDER BY r.id DESC LIMIT 51`);
     return json(200, { ok: true, truncated: rows.length > 50, rooms: rows.slice(0, 50).map((r) => ({
       id: r.id, game_type: r.game_type, title: r.title, status: r.status,
@@ -2186,8 +2216,8 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
       '/api/game-rooms': ['GET', 'POST'], '/api/game-rooms/join': ['POST'], '/api/game-rooms/catalog': ['GET'],
     };
     const allowedMethods = ROUTE_METHODS[path]
-      || (/^\/api\/users\/[a-z0-9._-]+$/.test(path) ? ['GET'] : null)
-      || (/^\/api\/profile\/(avatar|banner)\/[a-z0-9._-]+$/.test(path) ? ['GET'] : null);
+      || (/^\/api\/users\/[A-Za-z0-9._-]+$/.test(path) ? ['GET'] : null)
+      || (/^\/api\/profile\/(avatar|banner)\/[A-Za-z0-9._-]+$/.test(path) ? ['GET'] : null);
     if (allowedMethods && !allowedMethods.includes(method)) {
       return json(405, { ok: false, code: 'method_not_allowed', error: 'Methode nicht erlaubt.' },
         { allow: allowedMethods.join(', ') });
@@ -2220,10 +2250,18 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
     // Snapshot 52 (KI7): Strike-Sperre auch hier (Defense in Depth zum
     // Router-Gate) - bestehende Sitzung darf nicht weiter alles nutzen.
     // /api/me (Sperr-Anzeige/Einspruch) und Logout bleiben offen.
+    const gateOpen = (path === '/api/me' && method === 'GET') || path === '/api/logout' || path === '/api/logout-all'
+      || (method === 'GET' && /^\/api\/profile\/(avatar|banner)\/[A-Za-z0-9._-]+$/.test(path));
+    // Snapshot 58 (KI8, 1277): Permanent-Sperre auch hier (Defense in
+    // Depth zum Router-Gate wie bei Strike-Sperre) - die fuer den
+    // Einspruch behaltene Sitzung darf nicht Wallet/Profil/Spiele
+    // nutzen, falls ein Pfad am Gate vorbeilaeuft. Haupt-Admin nie.
+    if (!isMainAdmin(user) && user.is_banned && !gateOpen) {
+      return fail(403, 'permanent_ban', '🚫 Dieses Konto ist dauerhaft gesperrt. Einspruch ist in der App möglich.');
+    }
     if (!isMainAdmin(user) && user.suspended_until
         && String(user.suspended_until).replace(' ', 'T') > nowIso()
-        && !((path === '/api/me' && method === 'GET') || path === '/api/logout' || path === '/api/logout-all'
-          || (method === 'GET' && /^\/api\/profile\/(avatar|banner)\/[a-z0-9._-]+$/.test(path)))) {
+        && !gateOpen) {
       const until = new Date(String(user.suspended_until).replace(' ', 'T'));
       return fail(403, 'suspended', '🚫 Konto gesperrt' + (Number.isNaN(until.getTime()) ? '.' : ' bis ' + until.toLocaleString('de-DE') + '.'));
     }
@@ -2239,7 +2277,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
     if (path === '/api/profile/banner' && method === 'POST') return setProfileImage(env, user, 'banner', body);
     if (path === '/api/profile/banner' && method === 'DELETE') return deleteProfileImage(env, user, 'banner');
     if (path === '/api/profile/links' && method === 'PUT') return putProfileLinks(env, user, body);
-    const mediaMatch = /^\/api\/profile\/(avatar|banner)\/([a-z0-9._-]+)$/.exec(path);
+    const mediaMatch = /^\/api\/profile\/(avatar|banner)\/([A-Za-z0-9._-]+)$/.exec(path);
     if (mediaMatch && method === 'GET') return serveProfileImage(env, req, user, mediaMatch[1], mediaMatch[2], url);
     if (path === '/api/me/profile' && method === 'PATCH') return patchProfile(env, req, user, body);
     if (path === '/api/me/password' && method === 'POST') return changePassword(env, req, user, body);
@@ -2269,7 +2307,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
       return json(200, { ok: true });
     }
 
-    const userMatch = /^\/api\/users\/([a-z0-9._-]+)$/.exec(path);
+    const userMatch = /^\/api\/users\/([A-Za-z0-9._-]+)$/.exec(path);
     if (userMatch && method === 'GET') {
       const target = await first(env,
         `SELECT u.*, p.account_visibility AS account_visibility,

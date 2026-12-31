@@ -10,15 +10,17 @@ import { GAMES as LIVE_GAMES, gameRandom as liveRandom, gamePlayer, gameInit as 
 // Snapshot 57 (KI8): Allowlist auch im Live - NUR Mensch aergere
 // dich nicht, Vier gewinnt und Tic-Tac-Toe, selbst wenn die Engine
 // je wieder mehr kennt. Tic-Tac-Toe erst, wenn die Engine es kann.
+// Snapshot 58 (KI8, 1272): Kniffel als 4. Spiel, gleiche Regel.
 const LIVE_GAME_ALIASES={tictactoe:'tic-tac-toe',tic_tac_toe:'tic-tac-toe'};
+const LIVE_GAME_ALLOWLIST=['ludo','vier-gewinnt','tic-tac-toe','kniffel'];
 function canonicalLiveGameType(raw){
  const canon=LIVE_GAME_ALIASES[String(raw||'').trim().toLowerCase()]||String(raw||'').trim().toLowerCase();
- if(!['ludo','vier-gewinnt','tic-tac-toe'].includes(canon))return null;
+ if(!LIVE_GAME_ALLOWLIST.includes(canon))return null;
  if(LIVE_GAMES[canon])return canon;
  if(canon==='tic-tac-toe'&&LIVE_GAMES.tictactoe)return 'tictactoe';
  return null;
 }
-const availableLiveGames=()=>['ludo','vier-gewinnt','tic-tac-toe'].map(t=>canonicalLiveGameType(t)).filter(Boolean);
+const availableLiveGames=()=>LIVE_GAME_ALLOWLIST.map(t=>canonicalLiveGameType(t)).filter(Boolean);
 function responseHeaders(base,extraHeaders={}){const headers=new Headers(base);if(extraHeaders instanceof Headers){for(const [k,v] of extraHeaders.entries())headers.append(k,v)}else{for(const [k,v] of Object.entries(extraHeaders))headers.set(k,v)}return headers}
 function json(data,status=200,extraHeaders={}){return new Response(JSON.stringify(data),{status,headers:responseHeaders({'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer'},extraHeaders)})}
 function html(body,status=200,extraHeaders={}){return new Response(body,{status,headers:responseHeaders({'content-type':'text/html; charset=utf-8','cache-control':'no-store','referrer-policy':'no-referrer','x-content-type-options':'nosniff'},extraHeaders)})}
@@ -114,6 +116,12 @@ function csrfOk(request,url,env){
   // konfigurierte kanonische APP_ORIGIN sein; fehlt Origin, zaehlt
   // ein vorhandener Referer (fremde Herkunft = ablehnen). Dazu
   // Sec-Fetch-Site cross-site ablehnen; Session-Cookie ist SameSite=Lax.
+  // Snapshot 58 (KI8, 1273): Custom-Header wie app.js/moderation.js/
+  // chatrooms.js Pflicht - legacy war der einzige Mutations-Pfad ohne
+  // ihn (einfache Cross-Site-Formulare konnten ihn nicht setzen, kamen
+  // aber ohne Origin/Referer durch). Alle Frontend-Wrapper senden ihn;
+  // Apple-Callback bleibt am Aufrufort ausgenommen.
+  if(request.headers.get('x-flivanto-csrf')!=='1')return false;
   if(request.headers.get('sec-fetch-site')==='cross-site')return false;
   const allowed=new Set([url.origin]);
   const canonical=env?canonicalAppOrigin(env):null;
@@ -397,6 +405,10 @@ function normalizeUsername(v){return typeof v==='string'?v.trim().toLowerCase():
 function normalizeDisplayName(v){return cleanText(v,50).replace(/\s+/g,' ')}
 function isValidEmail(email){return email.length>=3&&email.length<=254&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)}
 function isValidUsername(username){return username.length>=3&&username.length<=30&&/^[\p{L}\p{N}._-]+$/u.test(username)}
+// Snapshot 58 (KI8, 1274): reservierte Namen wie app.js (Imitations-
+// Schutz), gilt fuer Legacy-Register und Social-Neuanlage.
+const RESERVED_USERNAMES=new Set(['admin','administrator','flivanto','support','system','moderator','superadmin','mrflammenfurz']);
+const isReservedUsername=u=>RESERVED_USERNAMES.has(String(u||'').toLowerCase());
 
 // --- Profil bearbeiten (Runde 15) ---
 // Nur eigenes Profil, Identitaet ausschliesslich aus der Session
@@ -422,7 +434,7 @@ function safeStoredAvatarUrl(v){
   if(isSafeMediaPath(v))return v;
   // Eigener Profilbild-/Banner-Pfad aus app.js (Snapshot 53), strikt
   // Username + optionaler Hex-ETag, keine fremden URLs/Query-Tricks.
-  return typeof v==='string'&&/^\/api\/profile\/(?:avatar|banner)\/[a-z0-9._-]+(?:\?v=[0-9a-f]{8,64})?$/.test(v)?v:null;
+  return typeof v==='string'&&/^\/api\/profile\/(?:avatar|banner)\/[A-Za-z0-9._-]+(?:\?v=[0-9a-f]{8,64})?$/.test(v)?v:null;
 }
 function parseStoredProfileLinks(v){
   // Links schreibt app.js (profile_links.links_json, nur https).
@@ -1742,6 +1754,7 @@ async function handleSocialComplete(request,env,url){
   const birthdateCheck=validateRegistrationBirthdate(body.birthdate);
   if(!birthdateCheck.ok)return json({ok:false,error:birthdateCheck.error,code:birthdateCheck.code},birthdateCheck.status);
   if(!isValidUsername(username))return json({ok:false,code:'username_invalid',error:'Benutzername: bitte 3 bis 30 Zeichen, nur Buchstaben, Zahlen, Punkt, Unterstrich oder Bindestrich (keine Leerzeichen).'},400);
+  if(isReservedUsername(username))return json({ok:false,code:'username_reserved',error:'Dieser Benutzername ist reserviert. Bitte wähle einen anderen.'},400);
   if(!isValidEmail(email))return json({ok:false,code:'email_invalid',error:'Bitte eine gültige E-Mail-Adresse eingeben.'},400);
   if(displayName.length>50)return json({ok:false,code:'display_name_invalid',error:'Anzeigename: bitte höchstens 50 Zeichen.'},400);
   if(classifyText(username+' '+displayName,'profile').action!=='allow')
@@ -2755,12 +2768,15 @@ async function handleSearchBuild(request,env,url,path){
    return json({ok:false,code:'rate_limited',error:'Bitte kurz warten und erneut versuchen.'},429);
   const current=typeof body.current_password==='string'?body.current_password:'';
   const next=typeof body.new_password==='string'?body.new_password:'';
-  if(next.length<8)return json({ok:false,error:'Das neue Passwort muss mindestens 8 Zeichen haben.'},400);
+  // Snapshot 58 (KI8, 1279): Kappe wie app.js/Register (vorher bis
+  // 256-KB-Body als Passwort hashbar) und falsches Passwort ehrlich
+  // 401 statt 403 (wie app.js).
+  if(next.length<8||next.length>200)return json({ok:false,code:'weak_password',error:'Passwort muss 8 bis 200 Zeichen haben.'},400);
   if(next===current)return json({ok:false,error:'Das neue Passwort muss anders sein als das aktuelle.'},400);
   const row=await env.DB.prepare('SELECT password_hash,email,display_name FROM users WHERE id=?').bind(me.id).first();
   if(!row||!row.password_hash)return json({ok:false,error:'Für dieses Konto ist kein Passwort gesetzt. Melde dich über dein verknüpftes Netzwerk an.'},400);
   if(!await checkPassword(current,row.password_hash))
-   return json({ok:false,code:'current_password_wrong',error:'Das aktuelle Passwort stimmt nicht.'},403);
+   return json({ok:false,code:'invalid_password',error:'Das aktuelle Passwort stimmt nicht.'},401);
   await env.DB.prepare('UPDATE users SET password_hash=? WHERE id=?').bind(await hashPassword(next),me.id).run();
   const token=sessionToken(request);
   let revoked=0;
@@ -2850,7 +2866,7 @@ async function handleSearchBuild(request,env,url,path){
    return json({ok:false,code:'rate_limited',error:'Bitte kurz warten und erneut versuchen.'},429);
   const row=await env.DB.prepare('SELECT password_hash FROM users WHERE id=?').bind(me.id).first();
   if(!row||!row.password_hash||!await checkPassword(String(body.password||''),row.password_hash))
-   return json({ok:false,code:'password_wrong',error:'Das Passwort stimmt nicht.'},403);
+   return json({ok:false,code:'invalid_password',error:'Das Passwort stimmt nicht.'},401);
   if(isDelete&&String(body.confirm||'').trim().toUpperCase()!=='LÖSCHEN')
    return json({ok:false,error:'Bitte zur Bestätigung LÖSCHEN eingeben.'},400);
   if(!isDelete&&body.confirm!==true)
@@ -3487,7 +3503,7 @@ async function handleLive(request,env,url,path){
   const action=path.slice('live/game/'.length);
   if(action==='start'){
    if(!isHost)return json({ok:false,error:'Nur der Host startet ein Spiel.'},403);
-   const type=canonicalLiveGameType(body.type);if(!type)return json({ok:false,code:'game_rebuilding',error:'Dieses Spiel ist gerade nicht spielbar. Aktiv sind nur Mensch ärgere dich nicht, Vier gewinnt und Tic-Tac-Toe.'},410);
+   const type=canonicalLiveGameType(body.type);if(!type)return json({ok:false,code:'game_rebuilding',error:'Dieses Spiel ist gerade nicht spielbar. Aktiv sind nur Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe und Kniffel.'},410);
    await env.DB.prepare("UPDATE live_games SET status='ended',updated_at=CURRENT_TIMESTAMP WHERE room_id=? AND status IN ('lobby','active')").bind(roomId).run();
    const st={type,title:LIVE_GAMES[type].title,players:[liveGamePlayer(me,0)],invited:[],scores:{},winner_seat:null,message:'Warte auf Mitspieler – Einladen oder Beitreten'};
    const r=await env.DB.prepare("INSERT INTO live_games (room_id,host_id,type,status,state) VALUES (?,?,?,'lobby',?)").bind(roomId,me.id,type,JSON.stringify(st)).run();
@@ -3502,7 +3518,7 @@ async function handleLive(request,env,url,path){
    row=attempt?await liveCurrentGame(env,roomId):row;if(!row)break;
    const st=liveGameState(row),meta=LIVE_GAMES[canonicalLiveGameType(st.type)||''];
    // Alt-Spiel (geloescht): kein Fake-Erfolg, nur Host-Ende/Verlassen.
-   if(!meta&&action!=='end'&&action!=='leave')return json({ok:false,code:'game_rebuilding',error:'Dieses Spiel wird neu gebaut und ist gerade nicht spielbar. Aktiv sind nur Mensch ärgere dich nicht, Vier gewinnt und Tic-Tac-Toe.'},410);
+   if(!meta&&action!=='end'&&action!=='leave')return json({ok:false,code:'game_rebuilding',error:'Dieses Spiel wird neu gebaut und ist gerade nicht spielbar. Aktiv sind nur Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe und Kniffel.'},410);
    const playerIdx=st.players.findIndex(p=>p.user_id===me.id),isPlayer=playerIdx>=0;
    let status=row.status,awards=[];
    const fail=(msg,code=400)=>({error:json({ok:false,error:msg},code)});
@@ -3511,7 +3527,7 @@ async function handleLive(request,env,url,path){
     const myPart=await liveParticipant(env,roomId,me.id);
     if(!isHost&&myPart?.role!=='guest')result=fail('Nur Host und Gäste im Live spielen mit. Werde erst Gast.',403);
     else if(isPlayer)result={ok:true,already:true};
-    else if(row.status==='active'&&['ludo','vier-gewinnt','tic-tac-toe'].includes(st.type))result=fail('Spiel läuft schon – beim nächsten Spiel bist du dabei.',409);
+    else if(row.status==='active'&&LIVE_GAME_ALLOWLIST.includes(st.type))result=fail('Spiel läuft schon – beim nächsten Spiel bist du dabei.',409);
     else if(st.players.length>=meta.max)result=fail('Alle Spielplätze sind belegt.',409);
     else{st.players.push(liveGamePlayer(me,st.players.length));st.invited=(st.invited||[]).filter(x=>x!==me.id);st.message=(me.display_name||me.username)+' ist im Spiel';result={ok:true}}
    }else if(action==='invite'){
@@ -3654,7 +3670,7 @@ async function handleLive(request,env,url,path){
   }
   if(action==='extend'){if(!isHost)return json({ok:false,error:'Nur der Host verlängert.'},403);if(!battle)return json({ok:false,error:'Kein aktives Battle.'},409);await env.DB.prepare("UPDATE live_battles SET ends_at=datetime(COALESCE(ends_at,datetime('now')),'+30 seconds') WHERE id=?").bind(battle.id).run();await liveAlert(env,roomId,'time','⏳ Countdown um 30 Sekunden verlängert!');return json({ok:true})}
   if(action==='team'){const team=body.team==='B'?'B':'A';await env.DB.prepare('INSERT INTO live_team_members (room_id,user_id,team) VALUES (?,?,?) ON CONFLICT(room_id,user_id) DO UPDATE SET team=excluded.team').bind(roomId,me.id,team).run();return json({ok:true,team})}
-  if(action==='guess_start'||action==='guess'){return json({ok:false,error:'Ratespiel entfernt – Spiele sind Mensch ärgere dich nicht, Vier gewinnt und Tic-Tac-Toe.'},410)}
+  if(action==='guess_start'||action==='guess'){return json({ok:false,error:'Ratespiel entfernt – Spiele sind Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe und Kniffel.'},410)}
     if(action==='treasure_create'||action==='treasure_refund'){
    if(!isHost)return json({ok:false,error:'Nur der Host erstellt eine Schatztruhe.'},403);
    await ensureShopTables(env);await loadWallet(env,me.id,me);
@@ -4233,6 +4249,7 @@ async function handleApiRequest(context){
     const birthdateCheck=validateRegistrationBirthdate(body.birthdate);
     if(!birthdateCheck.ok)return json({ok:false,error:birthdateCheck.error,code:birthdateCheck.code},birthdateCheck.status);
     if(!isValidUsername(username))return json({ok:false,code:'username_invalid',error:'Benutzername: bitte 3 bis 30 Zeichen, nur Buchstaben, Zahlen, Punkt, Unterstrich oder Bindestrich (keine Leerzeichen).'},400);
+    if(isReservedUsername(username))return json({ok:false,code:'username_reserved',error:'Dieser Benutzername ist reserviert. Bitte wähle einen anderen.'},400);
     if(!isValidEmail(email))return json({ok:false,code:'email_invalid',error:'Bitte eine gültige E-Mail-Adresse eingeben.'},400);
     if(typeof body.display_name==='string'&&body.display_name.trim().length>50)return json({ok:false,code:'display_name_invalid',error:'Anzeigename: bitte höchstens 50 Zeichen.'},400);
     if(typeof body.password!=='string'||body.password.length<8||body.password.length>200)return json({ok:false,error:'Passwort muss 8 bis 200 Zeichen haben'},400); // Snapshot 55: Kappe wie app.js
@@ -5027,7 +5044,20 @@ async function handleApiRequest(context){
       }
       const nextRank=roleRank(nextRole);
       const isBanned=body.is_banned===undefined?null:(body.is_banned?1:0);
-      const displayName=typeof body.display_name==='string'&&body.display_name.trim()?body.display_name.trim().slice(0,50):null;
+      // Snapshot 58 (KI8, 1280): Admin-Anzeigename strikt wie Profil
+      // (kein stilles Abschneiden, keine Steuer-/Bidi-Zeichen) und
+      // moderiert - vorher konnte ein Admin ungeprueft jeden Text als
+      // fremden Anzeigenamen setzen.
+      let displayName=null;
+      if(body.display_name!==undefined){
+        if(typeof body.display_name!=='string'||!body.display_name.trim()
+          ||[...body.display_name.trim()].length>50||BIDI_OR_INVISIBLE.test(body.display_name)
+          ||/[\u0000-\u001f\u007f]/.test(body.display_name))
+          return json({ok:false,code:'display_name_invalid',error:'Anzeigename: bitte 1 bis 50 Zeichen ohne versteckte Sonderzeichen.'},400);
+        displayName=body.display_name.trim();
+        if(classifyText(displayName,'profile').action!=='allow')
+          return json({ok:false,code:'name_not_allowed',error:'Dieser Name ist in Flivanto nicht erlaubt.'},400);
+      }
       if(isMainAdmin(target)){
         if(nextRole!=='superadmin'||isBanned===1)
           return json({ok:false,code:'main_admin_protected',error:'Der Haupt-Admin kann nicht gesperrt oder degradiert werden'},403);

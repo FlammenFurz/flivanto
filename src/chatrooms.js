@@ -1,3 +1,8 @@
+// Flivanto Snapshot 58 / KI9 (1281–1290): Moderation – Raumsuche
+// wird wie jede Suche moderiert (Porno/Rechtsextrem = Verwarnung,
+// Doku/Hardtekk frei, Haupt-Admin nur blockiert), Alt-Anzeigenamen
+// und Alt-Sperrgründe mit verbotenem Text werden versteckt statt
+// angezeigt (keine Verwarnung beim Lesen, Admin-Meldungen unverändert).
 // Flivanto Snapshot 55 / KI9 (981–990): Moderation – Verwarnungs-
 // Anzeige mit echter Schwelle (2 bei schwer/wiederholt, sonst 3)
 // statt hartkodiert /3, Haupt-Admin-Hinweis, Raumname/-beschreibung
@@ -192,6 +197,15 @@ async function moderationBlock(env, me, text, source) {
   return fail(403, 'blocked', `🚫 Blockiert: ${cat} sind in Flivanto verboten.`);
 }
 
+// Snapshot 58: Alt-Anzeigenamen (vor der Moderation gesetzt) mit
+// verbotenem Text nicht weiter anzeigen - wie Raumname/Nachricht.
+// Nur warn/permanent, Doku-/Gesundheits-Namen bleiben, keine
+// Verwarnung beim Lesen. Benutzername bleibt (Identitaet/Meldung).
+function safeDisplayName(name) {
+  if (!name) return name || null;
+  return ['warn', 'permanent'].includes(classifyText(name, 'profile').action)
+    ? '🚫 Entfernter Name' : name;
+}
 async function sha256(text) {
   const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
   return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
@@ -736,7 +750,7 @@ function roomView(r, meId) {
     my_invite: !!r.my_invite,
     my_join_request: !!r.my_join_request,
     member_count: Number(r.member_count || 0),
-    creator: { id: r.creator_id, username: r.creator_username, display_name: r.creator_display_name, avatar_url: r.creator_avatar_url || null }, // Snapshot 53: avatar_url auch beim Ersteller
+    creator: { id: r.creator_id, username: r.creator_username, display_name: safeDisplayName(r.creator_display_name), avatar_url: r.creator_avatar_url || null }, // Snapshot 53: avatar_url auch beim Ersteller
     is_creator: r.creator_id === meId,
     joined: !!r.my_role,
     my_role: r.my_role || null,
@@ -906,7 +920,7 @@ export async function handleChatRooms(request, env, path) {
       if (!room) continue;
       invites.push({
         room: roomView(room, me.id), invited_at: iv.invited_at,
-        invited_by: { username: iv.inviter_username, display_name: iv.inviter_display_name, avatar_url: iv.inviter_avatar_url || null },
+        invited_by: { username: iv.inviter_username, display_name: safeDisplayName(iv.inviter_display_name), avatar_url: iv.inviter_avatar_url || null },
       });
     }
     return json({ ok: true, invites });
@@ -930,7 +944,7 @@ export async function handleChatRooms(request, env, path) {
       .bind(me.id, like, like, me.id, me.id).all();
     return json({ ok: true, users: (results || []).map(u => ({
       user_id: u.user_id, username: u.username,
-      display_name: u.display_name, avatar_url: u.avatar_url || null,
+      display_name: safeDisplayName(u.display_name), avatar_url: u.avatar_url || null,
     })) });
   }
   if (seg[0] === 'admin' && seg[1] === 'reports') {
@@ -1013,7 +1027,7 @@ export async function handleChatRooms(request, env, path) {
            FROM blocks b JOIN users u ON u.id=b.blocked_id
           WHERE b.blocker_id=?
           ORDER BY b.created_at DESC LIMIT 200`).bind(me.id).all();
-      return json({ ok: true, blocks: results || [] });
+      return json({ ok: true, blocks: (results || []).map(u => ({ ...u, display_name: safeDisplayName(u.display_name) })) }); // Snapshot 58
     }
     if (method === 'POST' && seg.length === 1) {
       const rl = await rateLimit(env, me.id, 'block', 20, 60);
@@ -1050,6 +1064,13 @@ export async function handleChatRooms(request, env, path) {
       const offset = clampOffset(url.searchParams.get('offset'));
       const mine = url.searchParams.get('mine') === '1';
       const q = cleanText(url.searchParams.get('q') || '', 60);
+      // Snapshot 58: Raumsuche ist eine Suche - pornografische/
+      // rechtsextreme Suchen blocken + verwarnen wie YouTube-Suche
+      // (Doku/Nachrichten/Gesundheit/Hardtekk frei, Haupt-Admin nur
+      // blockiert, Dedupe 10 Min. gegen Tipp-Wiederholungen, kein
+      // Suchtext gespeichert). Vorher lieferte ?q=porno ungeprueft
+      // Treffer und keine Verwarnung.
+      if (q) { const modBlock = await moderationBlock(env, me, q, 'search'); if (modBlock) return modBlock; }
       const like = q ? '%' + q.replace(/[\\%_]/g, c => '\\' + c) + '%' : null;
       // Snapshot 54 (851): Suche findet Räume auch über Ersteller-
       // Name/Benutzername, nicht nur Raumname/Beschreibung.
@@ -1311,7 +1332,7 @@ export async function handleChatRooms(request, env, path) {
           WHERE iv.room_id=? AND ${eligibleSql('u')}
           ORDER BY iv.created_at ASC LIMIT 200`).bind(roomId).all();
       return json({ ok: true, invites: (results || []).map(u => ({
-        user_id: u.user_id, username: u.username, display_name: u.display_name,
+        user_id: u.user_id, username: u.username, display_name: safeDisplayName(u.display_name),
         avatar_url: u.avatar_url || null, invited_at: u.invited_at,
       })) });
     }
@@ -1383,7 +1404,7 @@ export async function handleChatRooms(request, env, path) {
           WHERE jr.room_id=? AND ${eligibleSql('u')}
           ORDER BY jr.created_at ASC LIMIT 200`).bind(roomId).all();
       return json({ ok: true, join_requests: (results || []).map(u => ({
-        user_id: u.user_id, username: u.username, display_name: u.display_name,
+        user_id: u.user_id, username: u.username, display_name: safeDisplayName(u.display_name),
         avatar_url: u.avatar_url || null, requested_at: u.requested_at,
       })) });
     }
@@ -1434,7 +1455,7 @@ export async function handleChatRooms(request, env, path) {
                  m.joined_at ASC, u.id ASC
         LIMIT ? OFFSET ?`).bind(me.id, roomId, me.id, limit, offset).all();
     const members = (results || []).map(m => ({
-      id: m.user_id, user_id: m.user_id, username: m.username, display_name: m.display_name,
+      id: m.user_id, user_id: m.user_id, username: m.username, display_name: safeDisplayName(m.display_name),
       avatar_url: m.avatar_url || null, role: m.role, joined_at: m.joined_at,
       is_me: m.user_id === me.id, blocked_by_me: !!m.blocked_by_me,
     }));
@@ -1487,7 +1508,7 @@ export async function handleChatRooms(request, env, path) {
         id: m.id, sender_id: m.sender_id, avatar_url: m.sender_avatar_url || null,
         sender: {
           id: m.sender_id, username: m.sender_username,
-          display_name: m.sender_display_name, avatar_url: m.sender_avatar_url || null,
+          display_name: safeDisplayName(m.sender_display_name), avatar_url: m.sender_avatar_url || null,
         },
         mine: m.sender_id === me.id,
         // Bild ohne Bildunterschrift wird als body=' ' gespeichert
@@ -1726,8 +1747,10 @@ export async function handleChatRooms(request, env, path) {
         ORDER BY bn.created_at DESC, u.id ASC
         LIMIT ? OFFSET ?`).bind(roomId, limit, offset).all();
     return json({ ok: true, bans: (results || []).map(b => ({
-      user_id: b.user_id, username: b.username, display_name: b.display_name,
-      avatar_url: b.avatar_url || null, reason: b.reason || null,
+      user_id: b.user_id, username: b.username, display_name: safeDisplayName(b.display_name),
+      avatar_url: b.avatar_url || null,
+      // Snapshot 58: Alt-Sperrgrund mit verbotenem Text verstecken.
+      reason: (b.reason && ['warn', 'permanent'].includes(classifyText(b.reason, 'chat').action)) ? null : (b.reason || null),
       banned_at: b.banned_at,
     })) });
   }

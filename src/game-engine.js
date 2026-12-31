@@ -1,7 +1,8 @@
-// Flivanto Spiel-Engine (Snapshot 57, KI4, Aufgaben 1131-1140):
-// Aktiv/angebotbar sind NUR drei Spiele: "Mensch aergere dich nicht"
-// (type 'ludo'), "Vier gewinnt" (type 'vier-gewinnt') und NEU
-// "Tic-Tac-Toe" (type 'tic-tac-toe', hier komplett neu echt gebaut).
+// Flivanto Spiel-Engine (Snapshot 58, KI4, Aufgaben 1231-1240):
+// Aktiv/angebotbar sind NUR vier Spiele: "Mensch aergere dich nicht"
+// (type 'ludo'), "Vier gewinnt" (type 'vier-gewinnt'),
+// "Tic-Tac-Toe" (type 'tic-tac-toe') und NEU "Kniffel"
+// (type 'kniffel', hier komplett neu echt gebaut, s. unten).
 // Alle anderen Spiel-IDs sind geloescht/deaktiviert:
 // Sie stehen nicht in GAMES (Katalog/Start in Spiele-Raeumen ohne
 // Stream und im Live laufen ueber GAMES) und jeder Versuch, sie zu
@@ -55,14 +56,48 @@
 // st.round = Zug-Runde 1..5, st.draw = Unentschieden (Brett voll).
 // Sieg: 3 eigene Zeichen waagerecht/senkrecht/diagonal (+15 Punkte),
 // Unentschieden: je +5 Punkte. Alles nur serverseitig entschieden.
+//
+// --- Kniffel (Frontend: 5 Wuerfel + Wertungsblock) ---
+// 2-4 Spieler, 13 Runden. Pro Zug bis zu 3 Wuerfe: action 'roll'
+// wuerfelt alle nicht behaltenen Wuerfel neu, action 'hold' behaelt/
+// loest Wuerfel (body {index:0..4} schaltet um, {held:[bool x5]} oder
+// {indices:[0..4]} setzt die Auswahl), action 'score' traegt den Wurf
+// in eine noch freie Kategorie ein (body {category:'ones'|...}).
+// st.dice = [5 Werte 1..6 oder null vor dem 1. Wurf des Zuges],
+// st.held = [bool x5], st.roll_number = 0..3 (gemachte Wuerfe),
+// st.rolls_left = 3-roll_number, st.phase = 'roll' (noch wuerfeln
+// erlaubt) | 'score' (3 Wuerfe verbraucht, nur eintragen) | 'ended'.
+// st.sheets[seat] = {kategorie: Punkte|null} (13 Kategorien, s.
+// KNIFFEL_CATEGORIES), st.totals[seat] = {upper, upper_bonus, lower,
+// total, filled}; scores[seat] = totals.total (Wertungsblock-Summe,
+// inkl. 35 Bonus ab 63 oben; kein Kniffel-Joker/Zusatzbonus).
+// Punkte werden AUSSCHLIESSLICH serverseitig aus st.dice berechnet,
+// Client-Punkteangaben werden ignoriert. Spielende: alle (nicht
+// gegangenen) Bloecke voll -> hoechste Summe gewinnt (+30 Award),
+// Gleichstand an der Spitze = Unentschieden (je +5 Award).
+//
+// --- Jeder Spieler eigener Wuerfel (Mensch + Kniffel) ---
+// st.last_rolls[seat] = letzter Wurf DIESES Sitzes, bleibt stehen,
+// bis derselbe Sitz wieder wuerfelt (Frontend zeigt alle Ergebnisse):
+//   Mensch:  {seat, name, value:1..6, dice:value, roll_tries, round}
+//   Kniffel: {seat, name, dice:[5 Werte], held:[bool x5],
+//             roll_number:1..3, round}
+// st.last_roll = juengster Wurf ueberhaupt (gleiches Objekt-Format).
+// Die View liefert zusaetzlich dice_by_player in Sitz-Reihenfolge:
+//   [{seat, name, is_ai, value|null (Mensch), dice|null|[5] (Kniffel),
+//     roll_number|null, held|null, round|null, is_turn}]
+// value/dice null = dieser Spieler hat in diesem Spiel noch nicht
+// gewuerfelt (ehrlich leer, kein Fake-Wurf). Zuschauer sehen dieselbe
+// View (is_spectator), koennen aber nichts spielen (kein Sitz).
 export const BOT_NAMES = ['Bot Tim', 'Bot Lisa', 'Bot Max', 'Bot Mia', 'Bot Ben', 'Bot Emma', 'Bot Paul', 'Bot Lena', 'Bot Finn', 'Bot Sara', 'Bot Leon', 'Bot Anna', 'Bot Jonas', 'Bot Marie', 'Bot Luca', 'Bot Sophie', 'Bot Noah', 'Bot Laura', 'Bot Elias', 'Bot Nina'];
 export const GAMES = {
   ludo: { title: 'Mensch ärgere dich nicht', icon: '🎲', min: 2, max: 4 },
   'vier-gewinnt': { title: 'Vier gewinnt', icon: '🔴', min: 2, max: 2 },
   'tic-tac-toe': { title: 'Tic-Tac-Toe', icon: '❌', min: 2, max: 2 },
+  kniffel: { title: 'Kniffel', icon: '⚄', min: 2, max: 4 },
 };
-export const ACTIVE_GAME_TYPES = ['ludo', 'vier-gewinnt', 'tic-tac-toe'];
-export const GAME_REBUILDING_MESSAGE = 'Dieses Spiel wird neu gebaut und ist gerade nicht spielbar. Aktiv sind nur Mensch ärgere dich nicht, Vier gewinnt und Tic-Tac-Toe.';
+export const ACTIVE_GAME_TYPES = ['ludo', 'vier-gewinnt', 'tic-tac-toe', 'kniffel'];
+export const GAME_REBUILDING_MESSAGE = 'Dieses Spiel wird neu gebaut und ist gerade nicht spielbar. Aktiv sind nur Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe und Kniffel.';
 export function isActiveGameType(type) { return Object.prototype.hasOwnProperty.call(GAMES, type); }
 export const LUDO = { house: -1, track: 40, tokens: 4, goalStart: 40, goalEnd: 43, starts: [0, 10, 20, 30] };
 // Vier gewinnt: 7 Spalten (0..6) x 6 Reihen. Brett-Kodierung s. unten.
@@ -71,6 +106,23 @@ export const VIER_GEWINNT = VIER;
 // Tic-Tac-Toe: 3x3, X beginnt, O zieht danach abwechselnd.
 export const TTT = { size: 3, connect: 3, symbols: ['X', 'O'] };
 export const TIC_TAC_TOE = TTT;
+// Kniffel: 5 Wuerfel, bis 3 Wuerfe pro Zug, 13 Kategorien, 13 Runden.
+export const KNIFFEL = { dice: 5, rolls_per_turn: 3, rounds: 13, upper_bonus_threshold: 63, upper_bonus: 35 };
+export const KNIFFEL_CATEGORIES = [
+  { id: 'ones', label: 'Einer', section: 'upper', face: 1 },
+  { id: 'twos', label: 'Zweier', section: 'upper', face: 2 },
+  { id: 'threes', label: 'Dreier', section: 'upper', face: 3 },
+  { id: 'fours', label: 'Vierer', section: 'upper', face: 4 },
+  { id: 'fives', label: 'Fünfer', section: 'upper', face: 5 },
+  { id: 'sixes', label: 'Sechser', section: 'upper', face: 6 },
+  { id: 'three_of_a_kind', label: 'Dreierpasch', section: 'lower' },
+  { id: 'four_of_a_kind', label: 'Viererpasch', section: 'lower' },
+  { id: 'full_house', label: 'Full House', section: 'lower' },
+  { id: 'small_straight', label: 'Kleine Straße', section: 'lower' },
+  { id: 'large_straight', label: 'Große Straße', section: 'lower' },
+  { id: 'kniffel', label: 'Kniffel', section: 'lower' },
+  { id: 'chance', label: 'Chance', section: 'lower' },
+];
 // Kompatibilitaet fuer alte Importe: Es gibt keine Quiz-Spiele mehr.
 export const QUIZ_TYPES = [];
 export const AI_STRENGTHS = ['leicht', 'normal'];
@@ -82,10 +134,11 @@ export function gamePlayer(u, i) {
   return { seat: String(u.seat ?? u.id), user_id: u.user_id ?? u.id ?? null, username: u.username ?? null, display_name: u.display_name, is_ai: !!u.is_ai, color: ['rot', 'blau', 'grün', 'gelb'][i % 4] };
 }
 const playerName = (p) => p ? (p.display_name || p.username || (p.is_ai ? 'Bot' : 'Spieler')) : null;
-const isActive = (st) => isActiveGameType(st?.type); // nur die 3 aktiven Spiele
+const isActive = (st) => isActiveGameType(st?.type); // nur die 4 aktiven Spiele
 const isLudo = (st) => st?.type === 'ludo';
 const isVier = (st) => st?.type === 'vier-gewinnt';
 const isTtt = (st) => st?.type === 'tic-tac-toe';
+const isKniffel = (st) => st?.type === 'kniffel';
 // Geheimnisse alter, deaktivierter Spielstaende: nie in Views, beim
 // Startversuch aus dem Zustand entfernt.
 const SECRET_KEYS = ['secret', 'solution', 'hands', 'deck', 'discard_pile', 'ships', 'cards', 'seen', 'q_index', 'bot_last', 'invited', 'last_tick'];
@@ -259,6 +312,169 @@ function tttNormalizeBoard(st) {
   st.legal_cells = st.game_over ? [] : tttLegalCells(st.board);
 }
 
+// ---------- Kniffel: Wertung (rein, ohne Zustand) ----------
+// Punkte einer Kategorie fuer 5 Wuerfel, null bei ungueltiger Eingabe.
+// Regeln: oben Summe der passenden Augen; Dreier-/Viererpasch =
+// Augensumme aller Wuerfel (Kniffel zaehlt als Pasch); Full House 25
+// (3+2, Kniffel ist KEIN Full House); kleine Strasse 30 (4 in Folge),
+// grosse Strasse 40 (5 in Folge); Kniffel 50 (5 gleiche); Chance =
+// Augensumme. Kein Joker, kein Zusatz-Kniffel-Bonus.
+export function kniffelScore(dice, category) {
+  if (!Array.isArray(dice) || dice.length !== KNIFFEL.dice
+    || dice.some((d) => !Number.isInteger(d) || d < 1 || d > 6)) return null;
+  const cat = KNIFFEL_CATEGORIES.find((c) => c.id === category);
+  if (!cat) return null;
+  const counts = [0, 0, 0, 0, 0, 0, 0];
+  dice.forEach((d) => { counts[d]++; });
+  const sum = dice.reduce((a, d) => a + d, 0);
+  if (cat.section === 'upper') return counts[cat.face] * cat.face;
+  switch (cat.id) {
+    case 'three_of_a_kind': return counts.some((n) => n >= 3) ? sum : 0;
+    case 'four_of_a_kind': return counts.some((n) => n >= 4) ? sum : 0;
+    case 'full_house': return counts.includes(3) && counts.includes(2) ? 25 : 0;
+    case 'small_straight': {
+      const has = (a) => a.every((f) => counts[f] > 0);
+      return has([1, 2, 3, 4]) || has([2, 3, 4, 5]) || has([3, 4, 5, 6]) ? 30 : 0;
+    }
+    case 'large_straight': {
+      const sorted = [...dice].sort((a, b) => a - b).join('');
+      return sorted === '12345' || sorted === '23456' ? 40 : 0;
+    }
+    case 'kniffel': return counts.some((n) => n === 5) ? 50 : 0;
+    case 'chance': return sum;
+    default: return null;
+  }
+}
+// Alle 13 moeglichen Punkte fuer einen Wurf (Frontend-Vorschau).
+export function kniffelScores(dice) {
+  return Object.fromEntries(KNIFFEL_CATEGORIES.map((c) => [c.id, kniffelScore(dice, c.id)]));
+}
+export function kniffelEmptySheet() {
+  return Object.fromEntries(KNIFFEL_CATEGORIES.map((c) => [c.id, null]));
+}
+// Summen eines Wertungsblocks; Bonus 35, sobald oben >= 63 erreicht
+// ist (kann danach nicht mehr verloren gehen).
+export function kniffelTotals(sheet) {
+  const s = sheet || {};
+  let upper = 0, lower = 0, filled = 0;
+  for (const c of KNIFFEL_CATEGORIES) {
+    const v = s[c.id];
+    if (Number.isInteger(v)) { filled++; if (c.section === 'upper') upper += v; else lower += v; }
+  }
+  const upper_bonus = upper >= KNIFFEL.upper_bonus_threshold ? KNIFFEL.upper_bonus : 0;
+  return { upper, upper_bonus, lower, total: upper + upper_bonus + lower, filled };
+}
+const KNIFFEL_MAX = { ones: 5, twos: 10, threes: 15, fours: 20, fives: 25, sixes: 30,
+  three_of_a_kind: 30, four_of_a_kind: 30, full_house: 25, small_straight: 30,
+  large_straight: 40, kniffel: 50, chance: 30 };
+// Kategorie-Aliase (deutsch/kurz) -> kanonische ID, sonst null.
+const KNIFFEL_ALIASES = { einer: 'ones', einsen: 'ones', zweier: 'twos', dreier: 'threes',
+  vierer: 'fours', fuenfer: 'fives', 'fünfer': 'fives', sechser: 'sixes',
+  dreierpasch: 'three_of_a_kind', viererpasch: 'four_of_a_kind',
+  fullhouse: 'full_house', 'full-house': 'full_house', 'full house': 'full_house',
+  kleine_strasse: 'small_straight', 'kleine-strasse': 'small_straight', 'kleine-straße': 'small_straight', 'kleine straße': 'small_straight', 'kleine strasse': 'small_straight',
+  grosse_strasse: 'large_straight', 'grosse-strasse': 'large_straight', 'große-straße': 'large_straight', 'große straße': 'large_straight', 'große strasse': 'large_straight', 'grosse straße': 'large_straight',
+  yahtzee: 'kniffel' };
+export function kniffelCategory(raw) {
+  if (typeof raw !== 'string') return null;
+  const key = raw.trim().toLowerCase();
+  if (KNIFFEL_CATEGORIES.some((c) => c.id === key)) return key;
+  return KNIFFEL_ALIASES[key] || null;
+}
+// Wertungsblock/Wuerfel bereinigen: nur bekannte Kategorien mit
+// plausiblen Punkten, Wuerfel 1..6 oder null, Summen neu berechnet.
+function kniffelNormalize(st) {
+  st.sheets = st.sheets && typeof st.sheets === 'object' ? st.sheets : {};
+  st.totals = {};
+  for (const p of st.players) {
+    const raw = st.sheets[p.seat] && typeof st.sheets[p.seat] === 'object' ? st.sheets[p.seat] : {};
+    const sheet = kniffelEmptySheet();
+    for (const c of KNIFFEL_CATEGORIES) {
+      const v = raw[c.id];
+      if (Number.isInteger(v) && v >= 0 && v <= KNIFFEL_MAX[c.id]) sheet[c.id] = v;
+    }
+    st.sheets[p.seat] = sheet;
+    st.totals[p.seat] = kniffelTotals(sheet);
+    // scores = Block-Summe; nach Host-Ende darf der +5-Bonus stehen.
+    const stored = Number(st.scores[p.seat] || 0);
+    st.scores[p.seat] = st.game_over ? Math.max(st.totals[p.seat].total, stored) : st.totals[p.seat].total;
+  }
+  const dice = Array.isArray(st.dice) ? st.dice : [];
+  st.dice = [0, 1, 2, 3, 4].map((i) => (Number.isInteger(dice[i]) && dice[i] >= 1 && dice[i] <= 6 ? dice[i] : null));
+  const held = Array.isArray(st.held) ? st.held : [];
+  st.held = [0, 1, 2, 3, 4].map((i) => !!held[i] && st.dice[i] !== null);
+  st.roll_number = Number.isInteger(st.roll_number)
+    ? Math.max(0, Math.min(KNIFFEL.rolls_per_turn, st.roll_number)) : 0;
+  if (st.roll_number > 0 && st.dice.some((d) => d === null)) st.roll_number = 0; // kaputt: ehrlich neu
+  if (st.roll_number === 0) { st.dice = [null, null, null, null, null]; st.held = [false, false, false, false, false]; }
+  st.rolls_left = KNIFFEL.rolls_per_turn - st.roll_number;
+  st.turn = Number.isInteger(st.turn) && st.turn >= 0 && st.turn < Math.max(1, st.players.length) ? st.turn : 0;
+  if (!st.game_over && st.players[st.turn]?.left
+    && st.players.some((p) => !p.left)) {
+    // Gegangener Spieler blockiert nicht: naechster aktiver Sitz,
+    // dessen Block noch nicht voll ist, beginnt frisch.
+    let guard = 0;
+    do { st.turn = (st.turn + 1) % st.players.length; } while (
+      (st.players[st.turn].left || st.totals[st.players[st.turn].seat].filled >= 13)
+      && guard++ < st.players.length);
+    st.dice = [null, null, null, null, null]; st.held = [false, false, false, false, false];
+    st.roll_number = 0; st.rolls_left = KNIFFEL.rolls_per_turn;
+  }
+  const activeFilled = st.players.filter((p) => !p.left).map((p) => st.totals[p.seat].filled);
+  st.round = Math.min(KNIFFEL.rounds, (activeFilled.length ? Math.min(...activeFilled) : 0) + 1);
+  st.phase = st.game_over ? 'ended' : (st.rolls_left > 0 ? 'roll' : 'score');
+  st.can_roll = !st.game_over && st.rolls_left > 0;
+  st.can_score = !st.game_over && st.roll_number > 0;
+}
+
+// Letzte Wuerfe je Sitz bereinigen (Mensch + Kniffel); Namen immer
+// frisch vom Sitz (Bot-Platz-Uebernahme zeigt den neuen Namen).
+function normalizeLastRolls(st) {
+  const raw = st.last_rolls && typeof st.last_rolls === 'object' ? st.last_rolls : {};
+  const out = {};
+  for (const p of st.players) {
+    const e = raw[p.seat];
+    if (!e || typeof e !== 'object') continue;
+    if (isLudo(st) && Number.isInteger(e.value) && e.value >= 1 && e.value <= 6) {
+      out[p.seat] = { seat: p.seat, name: playerName(p), value: e.value, dice: e.value,
+        roll_tries: Number.isInteger(e.roll_tries) ? e.roll_tries : null,
+        round: Number.isInteger(e.round) ? e.round : null };
+    } else if (isKniffel(st) && Array.isArray(e.dice) && e.dice.length === KNIFFEL.dice
+      && e.dice.every((d) => Number.isInteger(d) && d >= 1 && d <= 6)) {
+      out[p.seat] = { seat: p.seat, name: playerName(p), dice: [...e.dice],
+        held: [0, 1, 2, 3, 4].map((i) => !!(Array.isArray(e.held) && e.held[i])),
+        roll_number: Number.isInteger(e.roll_number) ? Math.max(1, Math.min(3, e.roll_number)) : null,
+        round: Number.isInteger(e.round) ? e.round : null };
+    }
+  }
+  // Altbestand Mensch ohne last_rolls: In der Zug-Phase hat der
+  // Spieler am Zug den aktuellen Wuerfel sicher selbst geworfen.
+  if (isLudo(st) && !Object.keys(out).length && st.phase === 'move'
+    && Number.isInteger(st.dice) && st.players[st.turn]) {
+    const p = st.players[st.turn];
+    out[p.seat] = { seat: p.seat, name: playerName(p), value: st.dice, dice: st.dice,
+      roll_tries: st.roll_tries ?? null, round: st.round || 1 };
+  }
+  st.last_rolls = out;
+  const lr = st.last_roll;
+  st.last_roll = lr && out[String(lr.seat)] && JSON.stringify(out[String(lr.seat)].dice) === JSON.stringify(lr.dice)
+    ? out[String(lr.seat)] : (Object.values(out).length === 1 ? Object.values(out)[0] : null);
+}
+// View-Form: eigener Wuerfel je Spieler, in Sitz-Reihenfolge.
+export function diceByPlayer(st) {
+  if (!isLudo(st) && !isKniffel(st)) return [];
+  return st.players.map((p, i) => {
+    const e = st.last_rolls?.[p.seat] || null;
+    return { seat: p.seat, name: playerName(p), is_ai: !!p.is_ai, is_turn: st.turn === i && !st.game_over,
+      value: isLudo(st) ? (e?.value ?? null) : null,
+      dice: isKniffel(st) ? (e ? [...e.dice] : null) : (e?.value ?? null),
+      held: isKniffel(st) ? (e ? [...e.held] : null) : null,
+      roll_number: isKniffel(st) ? (e?.roll_number ?? null) : null,
+      roll_tries: isLudo(st) ? (e?.roll_tries ?? null) : null,
+      round: e?.round ?? null };
+  });
+}
+
 // Altbestand normalisieren (idempotent): Sitz-IDs, kaputte Ludo-/
 // Vier-gewinnt-Werte reparieren, entschiedene Spiele ehrlich beenden.
 export function normalizeState(st) {
@@ -360,6 +576,27 @@ export function normalizeState(st) {
     st.phase = st.game_over ? 'ended' : 'place';
     st.legal_cells = st.game_over ? [] : tttLegalCells(st.board);
   }
+  if (isLudo(st)) normalizeLastRolls(st);
+  if (isKniffel(st)) {
+    kniffelNormalize(st);
+    normalizeLastRolls(st);
+    const active = st.players.filter((p) => !p.left);
+    if (!st.game_over && st.players.length >= 2 && active.length
+      && active.every((p) => st.totals[p.seat].filled >= KNIFFEL.rounds)) {
+      // Volle Bloecke (Altbestand/kaputt) ehrlich beenden, ohne
+      // Punkte/Awards nachzutragen (die vergibt nur der echte Zug).
+      const best = Math.max(...active.map((p) => st.totals[p.seat].total));
+      const top = active.filter((p) => st.totals[p.seat].total === best);
+      st.winner_seat = top.length === 1 ? top[0].seat : null;
+      st.draw = top.length > 1;
+      st.game_over = true;
+      st.message = st.winner_seat
+        ? `🏆 ${playerName(top[0])} gewinnt Kniffel mit ${best} Punkten!`
+        : `🤝 Unentschieden bei Kniffel mit je ${best} Punkten.`;
+    }
+    st.draw = !!st.draw && !!st.game_over && !st.winner_seat;
+    if (st.game_over) { st.phase = 'ended'; st.can_roll = false; st.can_score = false; }
+  }
   return st;
 }
 export function parseState(raw) {
@@ -382,10 +619,30 @@ export function gameInit(st) {
     st.message = `${meta.title} braucht ${meta.min} bis ${meta.max} Spieler.`;
     return st;
   }
-  st.disabled = false; st.game_over = false;
+  st.disabled = false; st.game_over = false; st.draw = false;
   st.players.forEach((p) => { st.scores[p.seat] = Number(st.scores[p.seat] || 0); });
+  if (isKniffel(st)) {
+    delete st.tokens; delete st.board; delete st.movable; delete st.roll_tries;
+    delete st.legal_columns; delete st.legal_cells; delete st.last_move; delete st.winning_line;
+    st.sheets = {}; st.totals = {};
+    st.players.forEach((p) => {
+      st.sheets[p.seat] = kniffelEmptySheet();
+      st.totals[p.seat] = kniffelTotals(st.sheets[p.seat]);
+      st.scores[p.seat] = 0;
+    });
+    st.turn = Math.max(0, st.players.findIndex((p) => !p.left));
+    st.dice = [null, null, null, null, null];
+    st.held = [false, false, false, false, false];
+    st.roll_number = 0; st.rolls_left = KNIFFEL.rolls_per_turn;
+    st.phase = 'roll'; st.can_roll = true; st.can_score = false;
+    st.last_rolls = {}; st.last_roll = null; st.round = 1;
+    st.message = `${playerName(st.players[st.turn])} beginnt – würfeln (bis 3 Würfe, dann eintragen)`;
+    return st;
+  }
   if (isTtt(st)) {
     delete st.tokens; delete st.dice; delete st.movable; delete st.roll_tries; delete st.legal_columns;
+    delete st.sheets; delete st.totals; delete st.held; delete st.roll_number; delete st.rolls_left;
+    delete st.can_roll; delete st.can_score; delete st.last_rolls; delete st.last_roll;
     st.players[0].symbol = 'X'; st.players[1].symbol = 'O';
     st.board = tttEmptyBoard();
     st.turn = Math.max(0, st.players.findIndex((p) => !p.left));
@@ -398,6 +655,8 @@ export function gameInit(st) {
   }
   if (isVier(st)) {
     delete st.tokens; delete st.dice; delete st.movable; delete st.roll_tries; delete st.legal_cells;
+    delete st.sheets; delete st.totals; delete st.held; delete st.roll_number; delete st.rolls_left;
+    delete st.can_roll; delete st.can_score; delete st.last_rolls; delete st.last_roll;
     st.board = vierEmptyBoard();
     st.turn = Math.max(0, st.players.findIndex((p) => !p.left));
     st.phase = 'drop'; st.move_count = 0; st.round = 1;
@@ -408,10 +667,13 @@ export function gameInit(st) {
     return st;
   }
   delete st.board; delete st.last_move; delete st.winning_line; delete st.legal_columns; delete st.legal_cells;
+  delete st.sheets; delete st.totals; delete st.held; delete st.roll_number; delete st.rolls_left;
+  delete st.can_roll; delete st.can_score;
   st.tokens = {};
   st.players.forEach((p) => { st.tokens[p.seat] = [-1, -1, -1, -1]; });
   st.turn = Math.max(0, st.players.findIndex((p) => !p.left));
   st.phase = 'roll'; st.dice = null; st.movable = []; st.roll_tries = 0;
+  st.last_rolls = {}; st.last_roll = null;
   st.message = `${playerName(st.players[st.turn])} beginnt – würfeln (6 zum Rauskommen)`;
   return st;
 }
@@ -421,6 +683,20 @@ function nextTurn(st) {
   let guard = 0;
   do { st.turn = (st.turn + 1) % n; } while (st.players[st.turn]?.left && guard++ < n);
   st.roll_tries = 0;
+}
+// Kniffel: naechster aktiver Sitz mit freier Kategorie, frische Wuerfel.
+function kniffelNextTurn(st) {
+  const n = st.players.length;
+  let guard = 0;
+  do { st.turn = (st.turn + 1) % n; } while (
+    (st.players[st.turn]?.left || st.totals[st.players[st.turn].seat].filled >= KNIFFEL.rounds)
+    && guard++ < n);
+  st.dice = [null, null, null, null, null];
+  st.held = [false, false, false, false, false];
+  st.roll_number = 0; st.rolls_left = KNIFFEL.rolls_per_turn;
+  st.phase = 'roll'; st.can_roll = true; st.can_score = false;
+  const activeFilled = st.players.filter((p) => !p.left).map((p) => st.totals[p.seat].filled);
+  st.round = Math.min(KNIFFEL.rounds, (activeFilled.length ? Math.min(...activeFilled) : 0) + 1);
 }
 
 // awards: [seat, punkte, sieg] fuer die Handler (Wallet/Punkte).
@@ -450,7 +726,112 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
       : 'Spiel beendet';
     if (st.winner_seat) { st.scores[st.winner_seat] = Number(st.scores[st.winner_seat] || 0) + 5; awards.push([st.winner_seat, 5, true]); }
     st.game_over = true; st.phase = 'ended'; st.movable = []; st.legal_columns = []; st.legal_cells = [];
+    st.can_roll = false; st.can_score = false;
     return { ok: true, status: 'ended' };
+  }
+  if (isKniffel(st)) {
+    // Zug = bis 3x 'roll', dazwischen 'hold', dann 'score' in eine
+    // freie Kategorie. Zuschauer haben keinen Sitz (oben abgelehnt).
+    if (!['roll', 'hold', 'toggle_hold', 'keep', 'score', 'enter', 'choose_category'].includes(action)) {
+      return fail('Spiel-Aktion nicht gefunden.', 404, 'action_not_found');
+    }
+    if (st.players.length < 2 || st.players.length > 4) {
+      return fail('Kniffel braucht 2 bis 4 Spieler.', 409, 'not_enough_players');
+    }
+    if (st.turn !== idx) return fail('Du bist nicht am Zug.', 409, 'not_your_turn');
+    if (action === 'roll') {
+      if (st.rolls_left <= 0) return fail('Alle 3 Würfe verbraucht – bitte eintragen.', 409, 'no_rolls_left');
+      // Live-Frontend sendet Behalten mit dem Roll ({kept:[bool x5]}),
+      // Spiele-Raum nutzt 'hold'. Beides ehrlich uebernehmen, aber nur
+      // nach dem ersten Wurf (vorher gibt es nichts zu behalten).
+      const keptBody = Array.isArray(body.kept) ? body.kept : (Array.isArray(body.held) ? body.held : null);
+      if (keptBody && st.roll_number >= 1) {
+        if (keptBody.length !== KNIFFEL.dice) return fail('kept bitte 5 Werte (true/false).', 400, 'invalid_held');
+        st.held = keptBody.map((h) => !!h);
+      }
+      st.dice = st.dice.map((d, i) => (st.held[i] && d !== null ? d : 1 + gameRandom(6)));
+      st.roll_number++; st.rolls_left = KNIFFEL.rolls_per_turn - st.roll_number;
+      st.phase = st.rolls_left > 0 ? 'roll' : 'score';
+      st.can_roll = st.rolls_left > 0; st.can_score = true;
+      const entry = { seat: me.seat, name: playerName(me), dice: [...st.dice], held: [...st.held],
+        roll_number: st.roll_number, round: st.round };
+      st.last_rolls[me.seat] = entry; st.last_roll = entry;
+      st.message = `🎲 ${playerName(me)} würfelt ${st.dice.join('-')} (Wurf ${st.roll_number} von 3)`
+        + (st.rolls_left > 0 ? ' – Würfel behalten, nochmal würfeln oder eintragen' : ' – jetzt eintragen');
+      return { ok: true, seat: me.seat, dice: [...st.dice], held: [...st.held],
+        roll_number: st.roll_number, rolls_left: st.rolls_left,
+        preview: kniffelScores(st.dice) };
+    }
+    if (action === 'hold' || action === 'toggle_hold' || action === 'keep') {
+      if (st.roll_number < 1) return fail('Erst würfeln, dann Würfel behalten.', 409, 'not_rolled_yet');
+      if (st.rolls_left <= 0) return fail('Alle 3 Würfe verbraucht – bitte eintragen.', 409, 'no_rolls_left');
+      const intOf = (v) => typeof v === 'number' ? v
+        : (typeof v === 'string' && /^-?\d+$/.test(v.trim()) ? Number(v.trim()) : NaN);
+      if (Array.isArray(body.held)) {
+        if (body.held.length !== KNIFFEL.dice) return fail('held bitte 5 Werte (true/false).', 400, 'invalid_held');
+        st.held = body.held.map((h) => !!h);
+      } else if (Array.isArray(body.indices) || Array.isArray(body.keep)) {
+        const list = (body.indices || body.keep).map(intOf);
+        if (list.some((i) => !Number.isInteger(i) || i < 0 || i >= KNIFFEL.dice)) {
+          return fail('Würfel-Index bitte 0 bis 4.', 400, 'invalid_die_index');
+        }
+        st.held = [0, 1, 2, 3, 4].map((i) => list.includes(i));
+      } else {
+        const i = intOf(body.index ?? body.die ?? body.wuerfel);
+        if (!Number.isInteger(i) || i < 0 || i >= KNIFFEL.dice) {
+          return fail('Würfel-Index bitte 0 bis 4.', 400, 'invalid_die_index');
+        }
+        st.held[i] = !st.held[i];
+      }
+      // Eigener Wuerfel bleibt sichtbar, inkl. neuer Behalten-Auswahl.
+      if (st.last_rolls[me.seat]) {
+        st.last_rolls[me.seat] = { ...st.last_rolls[me.seat], held: [...st.held] };
+        if (st.last_roll?.seat === me.seat) st.last_roll = st.last_rolls[me.seat];
+      }
+      const kept = st.dice.filter((d, i) => st.held[i]);
+      st.message = kept.length
+        ? `${playerName(me)} behält ${kept.join('-')} (${st.rolls_left} Würfe übrig)`
+        : `${playerName(me)} behält keinen Würfel (${st.rolls_left} Würfe übrig)`;
+      return { ok: true, seat: me.seat, dice: [...st.dice], held: [...st.held],
+        roll_number: st.roll_number, rolls_left: st.rolls_left };
+    }
+    // score / enter / choose_category: Punkte nur serverseitig.
+    if (st.roll_number < 1) return fail('Erst würfeln, dann eintragen.', 409, 'not_rolled_yet');
+    const category = kniffelCategory(body.category ?? body.kategorie);
+    if (!category) return fail('Kategorie nicht gefunden.', 400, 'invalid_category');
+    const sheet = st.sheets[me.seat];
+    if (sheet[category] !== null) return fail('Diese Kategorie ist schon eingetragen.', 409, 'category_taken');
+    const points = kniffelScore(st.dice, category);
+    const label = KNIFFEL_CATEGORIES.find((c) => c.id === category).label;
+    const scoredDice = [...st.dice], scoredRoll = st.roll_number;
+    sheet[category] = points;
+    st.totals[me.seat] = kniffelTotals(sheet);
+    st.scores[me.seat] = st.totals[me.seat].total;
+    const active = st.players.filter((p) => !p.left);
+    if (active.every((p) => st.totals[p.seat].filled >= KNIFFEL.rounds)) {
+      const best = Math.max(...active.map((p) => st.totals[p.seat].total));
+      const top = active.filter((p) => st.totals[p.seat].total === best);
+      st.game_over = true; st.phase = 'ended'; st.can_roll = false; st.can_score = false;
+      st.rolls_left = 0;
+      if (top.length === 1) {
+        st.winner_seat = top[0].seat; st.draw = false;
+        awards.push([top[0].seat, 30, true]);
+        st.message = `🏆 ${playerName(top[0])} gewinnt Kniffel mit ${best} Punkten!`;
+      } else {
+        st.winner_seat = null; st.draw = true;
+        for (const p of top) awards.push([p.seat, 5, false]);
+        st.message = `🤝 Unentschieden bei Kniffel mit je ${best} Punkten.`;
+      }
+      return { ok: true, status: 'ended', seat: me.seat, category, label, points,
+        dice: scoredDice, roll_number: scoredRoll, total: st.totals[me.seat].total,
+        winner_seat: st.winner_seat, draw: st.draw };
+    }
+    kniffelNextTurn(st);
+    const next = st.players[st.turn];
+    st.message = `${playerName(me)} trägt ${label}: ${points} Punkte (gesamt ${st.totals[me.seat].total})`
+      + ` – ${playerName(next)} ist am Zug (Runde ${st.round} von 13)`;
+    return { ok: true, seat: me.seat, category, label, points, dice: scoredDice,
+      roll_number: scoredRoll, total: st.totals[me.seat].total };
   }
   if (isTtt(st)) {
     // Zug = Feld ('place', Aliase 'move'/'mark'), body {row, column}
@@ -555,11 +936,17 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
   if (action === 'roll') {
     if (st.turn !== idx || st.phase !== 'roll') return fail('Du bist nicht am Würfeln.', 409);
     st.dice = 1 + gameRandom(6);
+    // Eigener Wuerfel je Spieler: letzter Wurf dieses Sitzes bleibt
+    // in der View stehen, bis er wieder wuerfelt.
+    const entry = { seat: me.seat, name: playerName(me), value: st.dice, dice: st.dice,
+      roll_tries: st.roll_tries || 0, round: st.round || 1 };
+    st.last_rolls = st.last_rolls || {};
+    st.last_rolls[me.seat] = entry; st.last_roll = entry;
     st.movable = ludoMovable(st, idx, st.dice);
     if (st.movable.length) {
       st.phase = 'move';
       st.message = `🎲 ${st.dice} – ${playerName(me)} wählt eine Figur`;
-      return { ok: true, dice: st.dice, movable: st.movable };
+      return { ok: true, seat: me.seat, dice: st.dice, value: st.dice, movable: st.movable };
     }
     // Keine Figur kann ziehen. Bei 6: nochmal wuerfeln. Steht keine
     // eigene Figur auf der Laufstrecke (alle im Haus/Ziel): bis zu
@@ -577,7 +964,7 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
       st.message = `🎲 ${st.dice} – keine Figur kann ziehen, nächster Spieler`;
       nextTurn(st);
     }
-    return { ok: true, dice: st.dice, movable: [] };
+    return { ok: true, seat: me.seat, dice: st.dice, value: st.dice, movable: [] };
   }
   if (action === 'move') {
     const t = Number(body.token);
@@ -624,6 +1011,26 @@ export function gameActions(st, seat, isHost) {
   const idx = st.players.findIndex((p) => p.seat === String(seat));
   if (idx < 0 || st.game_over || st.players[idx].left) return finish;
   if (st.turn !== idx) return finish;
+  if (isKniffel(st)) {
+    if (st.players.length < 2 || st.players.length > 4) return finish;
+    const out = [];
+    if (st.can_roll) out.push(A('roll', st.roll_number
+      ? `🎲 Nochmal würfeln (Wurf ${st.roll_number + 1} von 3)` : '🎲 Würfeln'));
+    if (st.roll_number > 0 && st.rolls_left > 0) {
+      st.dice.forEach((d, i) => out.push(A('hold',
+        `${st.held[i] ? 'Würfel' : 'Würfel behalten'} ${d} (Platz ${i + 1})${st.held[i] ? ' lösen' : ''}`,
+        { index: i })));
+    }
+    if (st.can_score) {
+      const preview = kniffelScores(st.dice);
+      for (const c of KNIFFEL_CATEGORIES) {
+        if (st.sheets[st.players[idx].seat][c.id] === null) {
+          out.push(A('score', `${c.label} eintragen (${preview[c.id]} Punkte)`, { category: c.id }));
+        }
+      }
+    }
+    return [...out, ...finish];
+  }
   if (isTtt(st)) {
     if (st.players.length !== 2) return finish;
     // Label 1-basiert fuer Menschen, body 0-basiert fuer die API.
@@ -656,7 +1063,7 @@ export function gameView(st, meSeat, status, isHost = false) {
   const base = {
     type: st.type, title: isActive(st) ? GAMES[st.type].title : (st.title || 'Spiel'),
     players: st.players, scores, ranking, status, round: st.round || 1,
-    winner: winnerObj, round_winner: isVier(st) || isTtt(st) ? winnerObj : null,
+    winner: winnerObj, round_winner: isVier(st) || isTtt(st) || isKniffel(st) ? winnerObj : null,
     winner_seat: winnerObj ? winner.seat : null,
     winner_id: winnerObj && !winner.is_ai ? winner.user_id : null, // Live-Kompatibilitaet
     is_player: st.players.some((p) => p.seat === String(meSeat)),
@@ -665,13 +1072,38 @@ export function gameView(st, meSeat, status, isHost = false) {
   };
   base.is_spectator = !base.is_player;
   if (!isActive(st)) {
-    return { ...base, disabled: true, game_over: true, message: GAME_REBUILDING_MESSAGE, your_turn: false, waiting_for: [] };
+    return { ...base, disabled: true, game_over: true, message: GAME_REBUILDING_MESSAGE, your_turn: false, waiting_for: [],
+      dice_by_player: [], last_rolls: {}, last_roll: null };
   }
   const view = JSON.parse(JSON.stringify(st));
   stripSecrets(view);
+  // Jeder Spieler eigener Wuerfel (Mensch/Kniffel): letzter Wurf je
+  // Sitz fuer alle sichtbar, auch fuer Zuschauer.
+  const dice_by_player = diceByPlayer(st);
+  const last_rolls = (isLudo(st) || isKniffel(st)) ? (view.last_rolls || {}) : {};
+  const last_roll = (isLudo(st) || isKniffel(st)) ? (view.last_roll || null) : null;
   return {
-    ...view, ...base, disabled: false,
-    ...(isLudo(st) ? { ludo: { ...LUDO } } : {}), // Positions-Kodierung fuer das Frontend-Brett
+    ...view, ...base, disabled: false, dice_by_player, last_rolls, last_roll,
+    ...(isLudo(st) ? { ludo: { ...LUDO, dice: view.dice ?? null, dice_by_player, last_rolls, last_roll } } : {}),
+    ...(isKniffel(st) ? {
+      // Wuerfel + Wertungsblock fuer das Frontend (s. Kopf-Kommentar):
+      // dice = Wuerfel des Spielers am Zug, sheets/totals je Sitz,
+      // preview = serverseitig berechnete Punkte je freier Kategorie.
+      kniffel: {
+        ...KNIFFEL, categories: KNIFFEL_CATEGORIES,
+        dice: view.dice, held: view.held,
+        roll_number: view.roll_number, rolls_left: view.rolls_left,
+        can_roll: !!view.can_roll && !ended, can_score: !!view.can_score && !ended,
+        phase: view.phase, current_seat: st.players[st.turn]?.seat ?? null,
+        sheets: view.sheets, totals: view.totals,
+        open_categories: st.players[st.turn]
+          ? KNIFFEL_CATEGORIES.filter((c) => view.sheets[st.players[st.turn].seat]?.[c.id] === null).map((c) => c.id)
+          : [],
+        preview: view.roll_number > 0 ? kniffelScores(view.dice) : null,
+        dice_by_player, last_rolls, last_roll,
+        draw: !!view.draw,
+      },
+    } : {}),
     ...(isVier(st) ? {
       // Brett-Kodierung fuer das Frontend-Raster (s. Kopf-Kommentar):
       // board[0] = obere Reihe, board[5] = Boden, Werte null | seat.
@@ -797,6 +1229,96 @@ function tttBotCell(st, idx, strength) {
   return best;
 }
 
+// Kniffel-Bot (nur oeffentliche Wuerfel/eigener Block): normal behaelt
+// sinnvoll (Pasch/Strassen-Zug/Paare/hohe Wuerfel), nimmt starke
+// Wuerfe direkt und traegt mit normaler Abwaegung ein (Bonus-Kurs,
+// Kniffel/Strassen nicht leichtfertig mit 0 verbrennen, Chance nicht
+// zu frueh) plus Zufallsanteil - kein Erwartungswert-Suchlauf, nicht
+// ueberstark. leicht wuerfelt zweimal (behaelt hohe Wuerfel) und
+// traegt dann zufaellig ein.
+function kniffelBotCategory(st, idx, strength) {
+  const sheet = st.sheets[st.players[idx].seat];
+  const open = KNIFFEL_CATEGORIES.filter((c) => sheet[c.id] === null);
+  if (!open.length) return null;
+  if (strength === 'leicht') return open[gameRandom(open.length)].id;
+  const preview = kniffelScores(st.dice);
+  const totals = st.totals[st.players[idx].seat];
+  const zeroFactor = open.length <= 3 ? 0.2 : open.length <= 6 ? 0.5 : 1;
+  const zeroPenalty = { kniffel: 45, large_straight: 20, full_house: 16,
+    small_straight: 14, four_of_a_kind: 10, three_of_a_kind: 6 };
+  let best = open[0].id, bestScore = -Infinity;
+  for (const c of open) {
+    const pts = preview[c.id];
+    let score = pts + gameRandom(5); // menschliche Streuung
+    if (c.section === 'upper') {
+      if (pts >= 3 * c.face) score += 5; // auf Bonus-Kurs (63 = 3 je Zahl)
+      else score -= (3 * c.face - pts) * 0.5; // hohe Zahlen nicht billig verbrennen
+      if (pts === 0) score -= c.face; // notfalls kleine Zahl opfern
+      if (totals.upper < KNIFFEL.upper_bonus_threshold
+        && totals.upper + pts >= KNIFFEL.upper_bonus_threshold) score += KNIFFEL.upper_bonus;
+    } else if (c.id === 'chance') {
+      score = pts - 22 + gameRandom(5); // Chance nur fuer gute Summen
+    } else if (pts === 0) {
+      score -= (zeroPenalty[c.id] || 0) * zeroFactor;
+    }
+    if (score > bestScore) { bestScore = score; best = c.id; }
+  }
+  return best;
+}
+// Gewuenschte Behalten-Auswahl, oder null = jetzt eintragen.
+function kniffelBotHold(st, idx) {
+  const dice = st.dice, sheet = st.sheets[st.players[idx].seat];
+  const open = (id) => sheet[id] === null;
+  const counts = [0, 0, 0, 0, 0, 0, 0];
+  dice.forEach((d) => { counts[d]++; });
+  const keepFaces = (faces) => { // je ein Wuerfel pro genannter Zahl
+    const want = [...faces];
+    return dice.map((d) => { const i = want.indexOf(d); if (i < 0) return false; want.splice(i, 1); return true; });
+  };
+  const keepValue = (face, n = 5) => { let left = n; return dice.map((d) => d === face && left-- > 0); };
+  const preview = kniffelScores(dice);
+  if (preview.kniffel === 50 || preview.large_straight === 40) return null; // nehmen
+  if (preview.small_straight === 30) {
+    if (!open('large_straight')) return null; // 30 nehmen
+    for (const run of [[1, 2, 3, 4], [2, 3, 4, 5], [3, 4, 5, 6]]) {
+      if (run.every((f) => counts[f] > 0)) return keepFaces(run); // auf grosse Strasse
+    }
+  }
+  if (preview.full_house === 25) {
+    if (!open('kniffel')) return null; // 25 nehmen
+    const triple = counts.findIndex((n) => n === 3);
+    return keepValue(triple, 3); // Paar neu: Kniffel-Versuch
+  }
+  const four = counts.findIndex((n) => n >= 4);
+  if (four > 0) return keepValue(four, 4); // Kniffel/Pasch verbessern
+  const triple = counts.findIndex((n) => n === 3);
+  if (triple > 0) return keepValue(triple, 3);
+  // Strassen-Zug: 4 verschiedene Zahlen in einem 5er-Fenster.
+  if (open('small_straight') || open('large_straight')) {
+    for (const lo of [1, 2]) {
+      const faces = [lo, lo + 1, lo + 2, lo + 3, lo + 4].filter((f) => counts[f] > 0);
+      if (faces.length === 4) return keepFaces(faces);
+    }
+  }
+  const pairs = [6, 5, 4, 3, 2, 1].filter((f) => counts[f] === 2);
+  if (pairs.length === 2) {
+    // Zwei Paare: aufs Full House, sonst das hoehere Paar.
+    return open('full_house') ? keepFaces([pairs[0], pairs[0], pairs[1], pairs[1]])
+      : keepValue(pairs[0], 2);
+  }
+  if (pairs.length === 1) {
+    const held = keepValue(pairs[0], 2);
+    if (pairs[0] <= 3 && counts[6] === 1 && open('sixes')) {
+      held[dice.indexOf(6)] = true; // niedrigen Paar + Sechs behalten
+    }
+    return held;
+  }
+  const high = dice.map((d) => d >= 5);
+  if (high.some(Boolean) && !high.every(Boolean)) return high;
+  const bestDie = Math.max(...dice);
+  return keepValue(bestDie, 1);
+}
+
 // ---------- Bot Tim/Lisa: Standard normal = normaler Spieler ----------
 // Nur oeffentliche Figuren-Positionen. normal bevorzugt sinnvoll
 // Rauskommen/Schlagen/Ziel und weicht Gefahr aus, aber mit Zufalls-
@@ -808,6 +1330,25 @@ export function botMove(st, seat, strength = 'normal') {
   const idx = st.players.findIndex((p) => p.seat === String(seat));
   if (idx < 0 || st.turn !== idx || st.players[idx].left) return null;
   const me = st.players[idx];
+  if (isKniffel(st)) {
+    if (st.players.length < 2 || st.players.length > 4) return null;
+    if (st.roll_number < 1) return { action: 'roll', body: {} };
+    const score = () => {
+      const category = kniffelBotCategory(st, idx, strength);
+      return category ? { action: 'score', body: { category } } : null;
+    };
+    if (st.rolls_left <= 0) return score();
+    if (strength === 'leicht') {
+      if (st.roll_number >= 2) return score(); // zufaellig eintragen
+      const desired = st.dice.map((d) => d >= 4);
+      return desired.some((h, i) => h !== st.held[i])
+        ? { action: 'hold', body: { held: desired } } : { action: 'roll', body: {} };
+    }
+    const desired = kniffelBotHold(st, idx);
+    if (!desired || desired.every(Boolean)) return score(); // starker Wurf: eintragen
+    return desired.some((h, i) => h !== st.held[i])
+      ? { action: 'hold', body: { held: desired } } : { action: 'roll', body: {} };
+  }
   if (isTtt(st)) {
     if (st.players.length !== 2) return null;
     const f = tttBotCell(st, idx, strength);

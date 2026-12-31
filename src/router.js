@@ -75,6 +75,14 @@ async function ensureCompatOnce(env){
 }
 export async function handleRequest(request,env){
  const errJson=(status,code,error)=>new Response(JSON.stringify({ok:false,code,error}),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer'}});
+ // Snapshot 58 (KI8, 1278): fehlendes env ehrlich 503 statt 500
+ // (env.DB auf undefined), und HEAD ehrlich wie GET ohne Body -
+ // vorher lief HEAD in Legacy-CSRF-403 bzw. 405-Mix je nach Pfad.
+ env=env||{};
+ if(request.method.toUpperCase()==='HEAD'){
+   const getRes=await handleRequest(new Request(request,{method:'GET'}),env);
+   return new Response(null,{status:getRes.status,headers:getRes.headers});
+ }
  try{
   // Snapshot 49: doppelte Slashes normalisieren (/api//live war 404,
   // obwohl /api/live geht); Legacy normalisiert seinen Pfad gleich.
