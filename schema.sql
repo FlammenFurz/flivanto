@@ -506,6 +506,7 @@ CREATE TABLE IF NOT EXISTS chat_rooms (
   name TEXT NOT NULL CHECK(length(trim(name)) BETWEEN 3 AND 60),
   description TEXT NOT NULL DEFAULT '' CHECK(length(description)<=200),
   max_members INTEGER NOT NULL DEFAULT 200 CHECK(max_members BETWEEN 2 AND 200),
+  visibility TEXT NOT NULL DEFAULT 'public' CHECK(visibility IN ('public','private')),
   last_message_at TEXT,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -560,7 +561,8 @@ CREATE TABLE IF NOT EXISTS chat_room_reports (
   status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open','reviewing','actioned','dismissed')),
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   resolved_at TEXT,
-  resolved_by INTEGER REFERENCES users(id) ON DELETE SET NULL
+  resolved_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  central_report_id INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_chat_room_reports_status ON chat_room_reports(status,created_at);
 CREATE INDEX IF NOT EXISTS idx_chat_room_reports_room ON chat_room_reports(room_id,id DESC);
@@ -568,3 +570,11 @@ CREATE INDEX IF NOT EXISTS idx_chat_room_reports_room ON chat_room_reports(room_
 CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_room_reports_open_dedupe
   ON chat_room_reports(reporter_id,room_id,COALESCE(reported_user_id,0),COALESCE(message_id,0))
   WHERE status IN ('open','reviewing');
+
+-- Snapshot 28: private Chaträume, Bilder, Admin-Meldungen, YouTube.
+CREATE TABLE IF NOT EXISTS chat_room_invites (room_id INTEGER NOT NULL REFERENCES chat_rooms(id) ON DELETE CASCADE,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,invited_by INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(room_id,user_id));
+CREATE INDEX IF NOT EXISTS idx_chat_room_invites_user ON chat_room_invites(user_id,created_at DESC);
+CREATE TABLE IF NOT EXISTS chat_room_join_requests (room_id INTEGER NOT NULL REFERENCES chat_rooms(id) ON DELETE CASCADE,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(room_id,user_id));
+CREATE INDEX IF NOT EXISTS idx_chat_room_join_requests_room ON chat_room_join_requests(room_id,created_at);
+CREATE TABLE IF NOT EXISTS chat_room_message_images (message_id INTEGER PRIMARY KEY REFERENCES chat_room_messages(id) ON DELETE CASCADE,mime TEXT NOT NULL CHECK(mime IN ('image/jpeg','image/png','image/webp')),data_base64 TEXT NOT NULL CHECK(length(data_base64) BETWEEN 16 AND 349528),width INTEGER NOT NULL CHECK(width BETWEEN 1 AND 4096),height INTEGER NOT NULL CHECK(height BETWEEN 1 AND 4096),byte_size INTEGER NOT NULL CHECK(byte_size BETWEEN 12 AND 262144),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS youtube_saved (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,video_id TEXT NOT NULL CHECK(length(video_id)=11),title TEXT,author TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(user_id,video_id));
