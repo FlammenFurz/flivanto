@@ -8,7 +8,7 @@
   <button class="tool" data-tool="photo"><span>🖼️</span>Fotoeditor</button>
   <button class="tool" data-tool="autocut"><span>✂️</span>AutoCut</button>
   <button class="tool" data-tool="subs"><span>💬</span>Untertitel</button>
-  <button class="tool" data-tool="crop"><span>▭</span>Ausschnitt</button>
+  <button class="tool" data-tool="text"><span>✍️</span>Text</button>
  </div>
  <button class="liveBig" id="liveBigBtn">🔴 LIVE starten</button>
  <button class="primary" id="newVideoBtn">＋ Neues Video</button>
@@ -26,7 +26,7 @@
  <h2>Gesichtsfilter</h2><div id="faceFilterPickerHub"></div>
  <p class="hint">Eigene Flivanto-Filter. Sie wirken in der Kamera und werden in Aufnahme und Foto eingebaut – nur auf diesem Gerät.</p>
  <button class="ghost" id="draftsBtn2">▦ Entwürfe ansehen</button>
- <p class="hint">Nur eigene Vorlagen. Ein Bild oder eine Karte gibt es nur, wenn die Funktion wirklich arbeitet.</p>
+ <p class="hint">Nur eigene Vorlagen. Veröffentlichen geht erst mit Server-Video-Speicher – Entwürfe bleiben bis dahin auf diesem Gerät.</p>
 </section>
 
 <section id="cameraView" hidden>
@@ -52,7 +52,7 @@
  <div id="faceFilterPickerCam" hidden></div>
  <div class="recordRow">
   <button class="smallBtn" id="galleryBtn" title="Galerie">▦</button>
-  <button id="recordBtn" aria-label="Aufnehmen"></button>
+  <button id="recordBtn" aria-label="Aufnehmen" aria-pressed="false"></button>
   <button class="smallBtn" id="stopCamBtn" title="Kamera stoppen">■</button>
  </div>
  <p class="hint" id="camHint">Kamera startet mit der höchsten Auflösung, die dein Gerät hergibt. Sound maximal wie das Gerät.</p>
@@ -67,7 +67,7 @@
  <label>Helligkeit</label><input type="range" id="brightRange" min="50" max="150" value="100">
  <label>Kontrast</label><input type="range" id="contrastRange" min="50" max="150" value="100">
  <label>Sättigung</label><input type="range" id="satRange" min="0" max="200" value="100">
- <div class="filters" id="filterBarEdit"></div><label>Effekte</label><div class="filters" id="effectBarEdit"></div>
+ <label>Filter</label><div class="filters" id="filterBarEdit"></div><label>Effekte</label><div class="filters" id="effectBarEdit"></div>
  <label>Beschreibung</label><textarea id="descInput" rows="3" maxlength="500" placeholder="Beschreibung und #Hashtags …"></textarea>
  <label>Sichtbarkeit</label><select id="visibility"><option value="public">Öffentlich</option><option value="followers">Nur Follower</option><option value="private">Privat</option></select>
  <p class="hint">Schnitt, Untertitel, Effekt und Sound werden mit dem Entwurf gespeichert. Der Offline-Download ist die ungeschnittene Aufnahme.</p><div class="notice" id="publishNotice">Veröffentlichen braucht Video-Speicher auf dem Server. Ohne Speicher wird nichts hochgeladen – dein Entwurf bleibt sicher auf diesem Gerät.</div>
