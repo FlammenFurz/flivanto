@@ -1,3 +1,18 @@
+// Snapshot 70 (KI3, Aufgaben 2421-2430): alle 8 Spiele erneut
+// komplett durchgespielt. Repariert: Memory-Fehlversuch blieb
+// beim Einstieg mitten in der Aufdeckung (und bei verlaengerter
+// Aufdeckung) fuer immer offen und sperrte den Zug (Timer wurde
+// nicht/zu frueh gestellt, Poll ohne Aenderung rendert nicht);
+// verdeckte Motive blieben nach dem Zudrehen im DOM stehen
+// (Strip-Timer gleiches Muster); Quiz-Wahl blieb nach
+// Sendefehler gesperrt, wenn sich der Stand inzwischen durch
+// andere geaendert hatte; Fokus ging verloren, wenn der
+// fokussierte Knopf waehrend des Zugs deaktiviert wurde und
+// spaeter wieder frei wurde; Spiel-Chat blockierte den Zug
+// (und umgekehrt) ueber das gemeinsame roomBusy - Chat hat
+// jetzt eigenes chatBusy, Quiz-Antwort geht auch waehrend
+// eines haengenden Chat-Sendens. Mensch-Mitte = App-Logo mit
+// Farbseiten, Wuerfeln erst nach Zugende (Snapshot 69) bleibt.
 // Snapshot 69 (KI3, Aufgaben 2321-2330): alle 8 Spiele erneut
 // komplett durchgespielt (Mensch ueber die oeffentlichen
 // Ansichts-Aktionen wie das Frontend, Bots Tim/Lisa Standard
@@ -2948,6 +2963,14 @@
   // Anfrage darf anwenden; setRoom/clearRoom entwerten laufende.
   var pollSeq68 = 0;
   var lastRoomSig = ''; // Snapshot 58: Poll ohne Aenderung rendert nicht neu
+  // Snapshot 70: Chat sendet unabhaengig vom Spielzug (eigenes
+  // Busy), sonst sperrte ein haengendes Chat-Senden bis zum
+  // 12-s-Timeout auch die Quiz-Antwort/den Zug.
+  var chatBusy70 = false;
+  // Snapshot 70: Fokus-Schluessel eines Knopfs, der waehrend des
+  // Zugs deaktiviert wurde (Fokus faellt auf body) - sobald er
+  // wieder frei ist und der Fokus noch auf body liegt, zurueck.
+  var pendingFocusKey70 = null;
   function roomMsg(t) { setText($('roomMsg'), t || ''); }
   function aiStrength() {
     var v = $('roomAiStrength').value;
@@ -3064,9 +3087,11 @@
     // 624: Knoepfe echt deaktivieren (nicht nur aria-busy), sonst
     // Doppel-Tipps. Nach dem Freigeben stellt renderRoom die
     // korrekten Zustaende (Start/Chat/Bots) wieder her.
+    // Snapshot 70: chatSend nicht mehr hier - Chat laeuft
+    // unabhaengig vom Spielzug (chatBusy70 in sendChat).
     ['roomCreate', 'roomJoin', 'roomStart', 'roomLeave', 'roomEnd',
      'roomRoleSwitch', 'publicRoomsRefresh', 'roomReopen', 'botPlus',
-     'botMinus', 'chatSend', 'roomRematch'].forEach(function (id) {
+     'botMinus', 'roomRematch'].forEach(function (id) {
       var el = $(id); if (!el) return;
       el.setAttribute('aria-busy', b ? 'true' : 'false');
       if (b) el.disabled = true;
@@ -3160,6 +3185,20 @@
       if (quizTimer.interval) clearInterval(quizTimer.interval);
       quizTimer.interval = null; quizTimer.endsAt = 0;
     }
+    // Snapshot 70: auch Kniffel-/Memory-Sperr-Timer stoppen,
+    // sonst rendern sie nach dem Verlassen in den naechsten Raum.
+    if (typeof kniffelPrev !== 'undefined' && kniffelPrev &&
+        kniffelPrev.rollLockTimer) {
+      clearTimeout(kniffelPrev.rollLockTimer);
+      kniffelPrev.rollLockTimer = null; kniffelPrev.rollLockUntil = 0;
+    }
+    if (typeof memoryPrev !== 'undefined' && memoryPrev) {
+      if (memoryPrev.revealTimer) clearTimeout(memoryPrev.revealTimer);
+      if (memoryPrev.stripTimer) clearTimeout(memoryPrev.stripTimer);
+      memoryPrev.revealTimer = null; memoryPrev.stripTimer = null;
+      memoryPrev.revealUntil = 0;
+    }
+    pendingFocusKey70 = null;
     currentRoom = null; roomMeId = null; chatMsgs = []; chatAfter = 0; pollFails = 0;
     lastRoomSig = '';
     if (roomPoll) clearInterval(roomPoll);
@@ -3197,8 +3236,12 @@
     // Knopf wiederherstellen statt ihn alle 3 s zu verlieren.
     var ae = document.activeElement;
     var focusKey = ae && ae.dataset ? ae.dataset.focusKey : null;
+    // Snapshot 70: Wer den Fokus bewusst woandershin bewegt
+    // hat (nicht body), bekommt ihn nicht zurueckgeholt.
+    if (focusKey) pendingFocusKey70 = focusKey;
+    else if (ae && ae !== document.body) pendingFocusKey70 = null;
     var room = currentRoom, box = $('waitingRoom');
-    if (!room) { box.hidden = true; document.body.classList.remove('playing-room'); updateReopenBtn(); return; }
+    if (!room) { pendingFocusKey70 = null; box.hidden = true; document.body.classList.remove('playing-room'); updateReopenBtn(); return; }
     box.hidden = false;
     // Snapshot 63 (Hats): Spielfeld genau aufs Handy angepasst -
     // im laufenden Spiel alles andere weg, kein Scrollen noetig.
@@ -3305,7 +3348,8 @@
       ? 'Raum verlassen (beendet ihn für alle)' : 'Raum verlassen');
     renderGameState(room, me);
     var chatOff = room.status === 'finished' || !me;
-    $('chatInput').disabled = chatOff; $('chatSend').disabled = chatOff;
+    $('chatInput').disabled = chatOff;
+    $('chatSend').disabled = chatOff || chatBusy70;
     setText($('chatHint'), room.status === 'finished'
       ? 'Raum beendet – Chat ist nur noch lesbar.'
       : !me ? 'Erst beitreten, dann kannst du im Spiel-Chat schreiben.'
@@ -3313,9 +3357,17 @@
       : 'Spieler und Zuschauer können schreiben. Bots schreiben hier nicht als Menschen mit.');
     renderChat();
     updateChatCount();
-    if (focusKey && document.activeElement === document.body) {
-      var again = box.querySelector('[data-focus-key="' + selAttr(focusKey) + '"]');
-      if (again && !again.disabled) again.focus({ preventScroll: true });
+    // Snapshot 70: Auch wenn der Knopf beim Deaktivieren den
+    // Fokus verloren hat (focusKey dann leer, pending gemerkt),
+    // bekommt er ihn bei Freigabe zurueck - aber nur, solange
+    // der Fokus noch auf body liegt (niemand hat weitergetippt).
+    var wantFocus70 = focusKey || pendingFocusKey70;
+    if (wantFocus70 && document.activeElement === document.body) {
+      var again = box.querySelector('[data-focus-key="' + selAttr(wantFocus70) + '"]');
+      if (again && !again.disabled) {
+        again.focus({ preventScroll: true });
+        pendingFocusKey70 = null;
+      }
     }
   }
   function seatPerson(room, seat, extra) {
@@ -5962,14 +6014,6 @@
     } else if (reveal && revealKey !== memoryPrev.revealKey) {
       memoryPrev.revealKey = revealKey;
       memoryPrev.revealUntil = reducedMotion() ? 0 : now0 + 1500;
-      if (memoryPrev.revealUntil && !memoryPrev.revealTimer &&
-          typeof setTimeout === 'function') {
-        memoryPrev.revealTimer = setTimeout(function () {
-          memoryPrev.revealTimer = null;
-          if (currentRoom && String(currentRoom.id) === memoryPrev.room)
-            renderRoom();
-        }, 1580);
-      }
     }
     var revealOpen = {};
     if (reveal && memoryPrev.revealUntil > now0)
@@ -5978,6 +6022,20 @@
         memoryPrev.seen[c.index] = c.motif;
       });
     var showingReveal = Object.keys(revealOpen).length > 0;
+    // Snapshot 70: Timer IMMER auf das echte Ende stellen.
+    // Vorher fehlte er beim Einstieg mitten in der Aufdeckung
+    // (Karten blieben offen, Zug fuer immer gesperrt, weil der
+    // Poll bei gleichem Stand nicht neu rendert) und ein alter
+    // Timer feuerte bei verlaengerter Aufdeckung zu frueh.
+    if (showingReveal && typeof setTimeout === 'function') {
+      if (memoryPrev.revealTimer) clearTimeout(memoryPrev.revealTimer);
+      var revealRoom70 = String(room.id);
+      memoryPrev.revealTimer = setTimeout(function () {
+        memoryPrev.revealTimer = null;
+        if (currentRoom && String(currentRoom.id) === revealRoom70)
+          renderRoom();
+      }, Math.max(30, memoryPrev.revealUntil - Date.now() + 80));
+    }
     var canFlip = !!(myTurn && !roomBusy && !mem.resolving &&
       !showingReveal && openCards.length < 2 &&
       mem.canFlip !== false);
@@ -5994,9 +6052,10 @@
       memoryPrev = { room: String(room.id), open: openNow,
         matched: matchedNow, scores: Object.assign({}, mem.scores),
         matchedUntil: {}, pulseUntil: {}, seen: memoryPrev.seen,
-        closingUntil: {}, stripTimer: null,
+        closingUntil: {}, stripTimer: memoryPrev.stripTimer,
         revealKey: memoryPrev.revealKey,
-        revealUntil: memoryPrev.revealUntil, revealTimer: null };
+        revealUntil: memoryPrev.revealUntil,
+        revealTimer: memoryPrev.revealTimer };
       // Gesehene Motive gehoeren zum alten Raum: frisch anfangen,
       // nur die gerade offenen Karten dieses Raums merken.
       memoryPrev.seen = {};
@@ -6014,21 +6073,10 @@
         // Gerade zugedreht (kein Paar): Motiv fuer die Flip-
         // Animation kurz stehen lassen, danach aus dem HTML
         // entfernen (verdeckte Motive gehoeren nicht ins DOM).
-        var closing = false;
         Object.keys(memoryPrev.open).forEach(function (idx) {
-          if (!openNow[idx] && !matchedNow[idx]) {
+          if (!openNow[idx] && !matchedNow[idx])
             memoryPrev.closingUntil[idx] = now + 750;
-            closing = true;
-          }
         });
-        if (closing && !memoryPrev.stripTimer &&
-            typeof setTimeout === 'function') {
-          memoryPrev.stripTimer = setTimeout(function () {
-            memoryPrev.stripTimer = null;
-            if (currentRoom && String(currentRoom.id) === memoryPrev.room)
-              renderRoom();
-          }, 820);
-        }
       }
       players.forEach(function (pl) {
         var b = memoryPrev.scores[pl.seat], n2 = mem.scores[pl.seat];
@@ -6038,6 +6086,23 @@
       memoryPrev.open = openNow;
       memoryPrev.matched = matchedNow;
       memoryPrev.scores = Object.assign({}, mem.scores);
+    }
+    // Snapshot 70: Strip-Timer immer auf das spaeteste
+    // Zudreh-Ende stellen, sonst blieben verdeckte Motive
+    // nach einem zu fruehen Timer im DOM stehen (Geheimnis).
+    var stripEnd70 = 0;
+    Object.keys(memoryPrev.closingUntil || {}).forEach(function (idx) {
+      if (memoryPrev.closingUntil[idx] > stripEnd70)
+        stripEnd70 = memoryPrev.closingUntil[idx];
+    });
+    if (stripEnd70 > now && typeof setTimeout === 'function') {
+      if (memoryPrev.stripTimer) clearTimeout(memoryPrev.stripTimer);
+      var stripRoom70 = String(room.id);
+      memoryPrev.stripTimer = setTimeout(function () {
+        memoryPrev.stripTimer = null;
+        if (currentRoom && String(currentRoom.id) === stripRoom70)
+          renderRoom();
+      }, Math.max(30, stripEnd70 - Date.now() + 80));
     }
     var lastText = memoryLastMoveText(room, mem, finished);
     var html = '<div class="gamestate memory" aria-live="polite">';
@@ -6568,14 +6633,24 @@
         var idx = Number(b.dataset.quizAnswer);
         if (!canAnswer || roomBusy || !quiz.answers[idx]) return;
         quizLocal.selected = idx; // eigene Wahl leuchtet sofort
-        var before = JSON.stringify(room.state || {});
         sendGameAction(quizActionFor(actions, quiz.answers[idx]))
           .then(function () {
-            // Sendefehler ohne neuen Server-Stand: Wahl wieder
-            // freigeben statt ehrlich falsch zu sperren.
-            if (currentRoom && String(currentRoom.id) === String(room.id) &&
-                JSON.stringify(currentRoom.state || {}) === before &&
-                quizLocal.qKey === qKey) {
+            // Snapshot 70: Wahl nur behalten, wenn der Server sie
+            // bestaetigt (your_answer/eigener answered-Eintrag).
+            // Vorher blieb sie nach Sendefehler gesperrt, sobald
+            // sich der Stand durch andere geaendert hatte - man
+            // konnte die Frage nie mehr beantworten.
+            if (!currentRoom || String(currentRoom.id) !== String(room.id) ||
+                quizLocal.qKey !== qKey) return;
+            var st70 = currentRoom.state || {};
+            var pl70 = Array.isArray(st70.players) && st70.players.length
+              ? st70.players.slice(0, 4) : players;
+            var q70 = normalizeQuiz(st70, pl70);
+            var mine70 = room.mySeat != null
+              ? q70.answered[room.mySeat] : null;
+            var confirmed70 = q70.yourAnswer != null ||
+              !!(mine70 && (mine70.answered || mine70.choice != null));
+            if (!confirmed70 && !q70.revealed) {
               quizLocal.selected = null;
               renderRoom();
             }
@@ -7372,13 +7447,19 @@
     // Snapshot 69: Schnellnachricht sendet direkt, ohne einen
     // getippten Entwurf im Eingabefeld zu ueberschreiben.
     var text = (preset != null ? String(preset) : input.value).trim();
-    if (!currentRoom || !text || roomBusy) {
+    // Snapshot 70: eigenes chatBusy statt roomBusy - Chat und
+    // Spielzug blockieren sich nicht mehr gegenseitig.
+    if (!currentRoom || !text || chatBusy70) {
       if (currentRoom && !text) roomMsg('Bitte erst eine Nachricht schreiben.');
       return;
     }
-    setRoomBusy(true); $('chatSend').disabled = true;
+    var chatRoom70 = currentRoom.id;
+    chatBusy70 = true; $('chatSend').disabled = true;
     try {
-      var d = await roomApi('/' + currentRoom.id + '/messages', 'POST', { body: text });
+      var d = await roomApi('/' + chatRoom70 + '/messages', 'POST', { body: text });
+      // Raum inzwischen verlassen/gewechselt: Nachricht gehoert
+      // nicht in den Chat des neuen Raums.
+      if (!currentRoom || currentRoom.id !== chatRoom70) return;
       // Snapshot 69: nur leeren, wenn noch genau der gesendete
       // Text drinsteht - wer waehrend des Sendens schon die
       // naechste Nachricht tippt, verliert sie sonst.
@@ -7395,14 +7476,19 @@
             role: d.message.role, text: d.message.body, created_at: d.message.created_at });
         renderChat();
       } else pollChat();
-    } catch (e) { roomError(e, 'Chat-Nachricht senden'); } // Entwurf bleibt stehen
-    finally {
-      setRoomBusy(false); renderRoom();
-      // Snapshot 69: Senden-Knopf war deaktiviert, Fokus fiel auf
-      // body (Tastatur zu) - zurueck ins Chat-Feld, wenn moeglich.
-      if (currentRoom && meInRoom() && currentRoom.status !== 'finished' &&
-          document.activeElement === document.body && !input.disabled)
-        input.focus({ preventScroll: true });
+    } catch (e) {
+      if (currentRoom && currentRoom.id === chatRoom70)
+        roomError(e, 'Chat-Nachricht senden'); // Entwurf bleibt stehen
+    } finally {
+      chatBusy70 = false;
+      if (currentRoom && currentRoom.id === chatRoom70) {
+        renderRoom();
+        // Snapshot 69: Senden-Knopf war deaktiviert, Fokus fiel auf
+        // body (Tastatur zu) - zurueck ins Chat-Feld, wenn moeglich.
+        if (meInRoom() && currentRoom.status !== 'finished' &&
+            document.activeElement === document.body && !input.disabled)
+          input.focus({ preventScroll: true });
+      }
     }
   }
   $('chatSend').onclick = function () { sendChat(); };
