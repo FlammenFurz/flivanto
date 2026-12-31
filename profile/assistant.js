@@ -317,7 +317,7 @@
       text: 'Geschenke gibt es nur im Live – dort kannst du sie an den Host oder Gäste schicken. Coins und Diamanten siehst du im Profil unter „Wallet“ – dort kannst du sie tauschen, deine Buchungen sehen (mit Filter und CSV-Download) und im Shop mit Coins/Diamanten kaufen. Wichtig und ehrlich: Echtgeld-Aufladen ist noch nicht aktiv, solange kein Zahlungsanbieter angebunden ist – die Pakete im Shop sind nur deaktiviert sichtbar, es wird nichts abgebucht. Ein geschütztes Mindestguthaben wird nie gesenkt.' },
     { id: 'dating', keys: ['dating', 'match', 'flirt', 'kennenlernen', 'partner'],
       title: 'Dating',
-      text: 'Dating ist nur für Erwachsene (18+) und funktioniert erst, wenn du selbst ein Dating-Profil erstellt und deinen (groben) Standort aktiviert hast – genaue Koordinaten werden nie gezeigt. Chatten geht erst nach einem Match. Ohne eigenes Dating-Profil bleiben die Inhalte leer.' },
+      text: 'Dating ist nur für Erwachsene (18+) und funktioniert erst, wenn du selbst ein Dating-Profil erstellt und deinen (groben) Standort aktiviert hast – genaue Koordinaten werden nie gezeigt. Chatten geht erst nach einem Match. Ohne eigenes Dating-Profil ist Dating unsichtbar – auch oben in der Navigation.' },
     { id: 'settings', keys: ['einstellung', 'passwort aendern', 'passwort ändern', 'sichtbarkeit', 'blockiert', 'abo', 'mitgliedschaft', 'sitzung', 'geraet', 'gerät', 'daten export', 'konto loeschen', 'konto löschen', 'deaktivieren', 'abmelden', 'verwarnung', 'einspruch'],
       title: 'Einstellungen & Konto',
       text: 'Im Profil unter „Einstellungen“ stellst du die Sichtbarkeit deines Kontos und die Stadt-Anzeige ein/aus, siehst Konto-Status und Verwarnungen (mit Einspruch), Blockierte (mit Suche und Entblocken), Abos/Mitgliedschaften und angemeldete Geräte (einzeln oder alle anderen auf einmal abmelden), änderst dein Passwort, exportierst deine Daten und meldest dich ab. Konto deaktivieren/löschen geht dort nur mit Passwort und Bestätigungswort (DEAKTIVIEREN bzw. LÖSCHEN) – das geschützte Haupt-Admin-Konto ist davon ausgenommen und kann so nicht entfernt werden.' },
@@ -326,7 +326,7 @@
       text: 'Einen Admin-Bereich sehen nur Konten mit Admin-Rang in ihrem eigenen Profil. Öffentlich ist kein Rang erkennbar – es gibt keine sichtbaren Admin-Abzeichen. Der Haupt-Admin ist gegen Sperre, Rangwechsel und Guthaben-Senkung geschützt.' },
     { id: 'profile', keys: ['profil', 'bio', 'profilbild', 'banner', 'links', 'highlight', 'beitrag', 'beiträge', 'konto', 'account'],
       title: 'Profil',
-      text: 'Im Profil siehst du Banner, Profilbild, Bio, Interessen, Links (wenn gespeichert) und deine echten Zahlen (Gefolgt/Follower/Videos/Likes/Kommentare) – Follower/Gefolgt antippen öffnet die echten Listen. Darunter stehen Beiträge, Highlights (bis zu 3 angepinnte eigene Videos), Empfohlen, Gelikt, Gemerkt, Privat und deine gemerkten YouTube-Videos. Über „Profil bearbeiten“ änderst du Name, Bio, Interessen, Stadt-/Entfernungs-Anzeige, Profilbild und Banner (Bild auswählen, Zuschnitt mit Vorschau, hochladen oder entfernen) sowie bis zu 5 eigene Links (nur https://, mit Name und Adresse, Reihenfolge änderbar). Spiele-Statistiken stehen dort nur für Mensch ärgere Dich nicht, Vier gewinnt, Tic-Tac-Toe und Kniffel und nur mit echten Server-Zahlen. Darunter Wallet mit Buchungen, Shop und Einstellungen. Im Shop und beim Tauschen geht nur ausgebbares Guthaben – ein geschütztes Mindestguthaben bleibt immer stehen. Deine Stadt wird nur gezeigt, wenn du das ausdrücklich einschaltest. Admins sind öffentlich nicht erkennbar – es gibt keine sichtbaren Admin-Abzeichen.' },
+      text: 'Im Profil siehst du Banner, Profilbild, Bio, Interessen, Links (wenn gespeichert) und deine echten Zahlen (Gefolgt/Follower/Videos/Likes/Kommentare) – Follower/Gefolgt antippen öffnet die echten Listen. Darunter stehen Beiträge, Highlights (bis zu 3 angepinnte eigene Videos), Empfohlen, Gelikt, Gemerkt, Privat und deine gemerkten YouTube-Videos. Über „Profil bearbeiten“ änderst du Name, Bio, Interessen, Stadt-/Entfernungs-Anzeige, Profilbild und Banner (Bild auswählen, Zuschnitt mit Vorschau, hochladen oder entfernen) sowie bis zu 5 eigene Links (nur https://, mit Name und Adresse, Reihenfolge änderbar). Spiele-Statistiken stehen dort nur für Mensch ärgere Dich nicht, Vier gewinnt, Tic-Tac-Toe und nur mit echten Server-Zahlen. Darunter Wallet mit Buchungen, Shop und Einstellungen. Im Shop und beim Tauschen geht nur ausgebbares Guthaben – ein geschütztes Mindestguthaben bleibt immer stehen. Deine Stadt wird nur gezeigt, wenn du das ausdrücklich einschaltest. Admins sind öffentlich nicht erkennbar – es gibt keine sichtbaren Admin-Abzeichen.' },
     { id: 'friends', keys: ['freund', 'folgen', 'follower', 'posteingang', 'nachricht', 'inbox'],
       title: 'Freunde & Posteingang',
       text: 'Unter „Freunde“ findest du Leute, denen du folgst bzw. die dir folgen. Im „Posteingang“ landen Aktivitäten und Nachrichten; ein rotes Zeichen zeigt Ungelesenes. Folge jemandem über „Folgen“ an seinem Profil.' },
@@ -505,9 +505,15 @@
   }
 
   function isVideoQuestion(q) {
+    /* Snapshot 59 (1376): Wortgrenzen - 'Admin-Bereich sehen'
+       enthaelt als Teilstring 'ich sehe' und landete faelschlich
+       bei den Video-Fragen statt in der Admin-Hilfe. */
+    if (/\b(ich sehe|was sehe ich|was schaue ich|gerade ansehe|gerade anschaue)\b/.test(q) &&
+        !/\b(profil|admin|wallet|shop|dating|freunde|posteingang|einstellungen)\b/.test(q)) {
+      return true;
+    }
     return has(q, [
       'dieses video', 'diesem video', 'das video', 'aktuelles video', 'aktuelle video',
-      'gerade ansehe', 'gerade anschaue', 'ich sehe', 'was sehe ich', 'was schaue ich',
       'worum geht', 'zusammenfassung', 'fass zusammen', 'wer hat das', 'von wem ist',
       'wie heisst das', 'wie heißt das'
     ]) || (has(q, ['video']) && has(q, ['titel', 'beschreibung', 'autor', 'hashtag', 'wer', 'was', 'worum', 'wie viele']));

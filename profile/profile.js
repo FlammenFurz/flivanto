@@ -3,7 +3,7 @@
    (Fehler = „–“, echte 0 bleibt 0); Admins nie erkennbar (Rolle wird
    nie angezeigt); Stadt nur bei ausdruecklichem Opt-in; Dating nur
    mit selbst erstelltem Profil + aktivierter Stadt/grobem Standort,
-   Dating-Einstieg ist immer sichtbar, Inhalte erst nach selbst erstelltem Profil; Chat nur nach Match. */
+   Dating ist ohne selbst erstelltes Profil unsichtbar (auch oben); Chat nur nach Match. */
 (function () {
   'use strict';
   var root = document.getElementById('flv-profile-root');
@@ -1267,10 +1267,16 @@
               normName(sentProfile.display_name) ||
             normBio(got.bio) !== normBio(sentProfile.bio) ||
             normList(got.interests) !== normList(sentProfile.interests) ||
-            (got.show_city === true || got.show_city === 1) !==
-              sentProfile.show_city ||
-            (got.show_distance === true || got.show_distance === 1) !==
-              sentProfile.show_distance) {
+            /* Snapshot 59 (1375): fehlende/kaputte Schalter-Echos
+               sind kein 'aus' - nur true/1 bzw. false/0 zaehlen. */
+            !((got.show_city === true || got.show_city === 1 ||
+               got.show_city === false || got.show_city === 0) &&
+              (got.show_city === true || got.show_city === 1) ===
+                sentProfile.show_city) ||
+            !((got.show_distance === true || got.show_distance === 1 ||
+               got.show_distance === false || got.show_distance === 0) &&
+              (got.show_distance === true || got.show_distance === 1) ===
+                sentProfile.show_distance)) {
           throw new Error('Server hat die Profilwerte nicht bestätigt. ' +
             'Bitte neu laden und prüfen.');
         }
@@ -1396,8 +1402,15 @@
      bzw. dem daraus abgeleiteten can_admin-Flag des eigenen Kontos.
      Moderator/User sehen ihn nie; oeffentlich bleibt kein Rang sichtbar. */
   function canAdmin(me) {
-    return !!me && (me.can_admin === true || me.can_admin === 1 ||
-      me.role === 'admin' || me.role === 'superadmin');
+    if (!me) return false;
+    /* Snapshot 59 (1371): Admin nur mit Rang. Ist der eigene Rang
+       bekannt, entscheidet er allein - ein widersprechendes
+       can_admin-Flag (z. B. bei moderator/user) oeffnet nichts.
+       Nur ohne Rang-Angabe zaehlt das abgeleitete Flag als Fallback. */
+    if (typeof me.role === 'string' && me.role) {
+      return me.role === 'admin' || me.role === 'superadmin';
+    }
+    return me.can_admin === true || me.can_admin === 1;
   }
   function accountSectionsHtml(me, pv, profileLoaded) {
     pv = pv || {};
@@ -1543,10 +1556,13 @@
       }
       if (raised) {
         w = next;
-        if (numVal(w.coins) != null && numVal(w.diamonds) != null) {
-          w.total_eur = Math.round(
-            (numVal(w.coins) * 0.0149 + numVal(w.diamonds) * 0.01) * 100) / 100;
-        }
+        /* Snapshot 59 (1372): Gesamtwert nur aus beiden echten
+           (angehobenen) Staenden - fehlt eine Waehrung, ist der
+           Server-Gesamtwert veraltet/falsch und wird ehrlich '–'. */
+        w.total_eur = (numVal(w.coins) != null && numVal(w.diamonds) != null)
+          ? Math.round((numVal(w.coins) * 0.0149 +
+              numVal(w.diamonds) * 0.01) * 100) / 100
+          : null;
       }
     }
     walletState.wallet = w;
@@ -1781,8 +1797,8 @@
         var meta = [];
         if (t.created_at) meta.push(fmtDate(t.created_at));
         if (t.id != null) meta.push('Nr. ' + (t.source ? t.source + '-' : '') + t.id);
-        if (t.coins_after != null) meta.push('Coins danach: ' + fmtNum(t.coins_after));
-        if (t.diamonds_after != null) meta.push('Diamanten danach: ' + fmtNum(t.diamonds_after));
+        if (numVal(t.coins_after) != null) meta.push('Coins danach: ' + fmtNum(t.coins_after));
+        if (numVal(t.diamonds_after) != null) meta.push('Diamanten danach: ' + fmtNum(t.diamonds_after));
         return '<div class="flv-kv"><span>' +
           esc((t.title ? String(t.title) : txLabel(t.kind)) + (t.detail &&
             String(t.detail) !== String(t.title || '')
@@ -1847,7 +1863,8 @@
       var gifts = arrOf(r.gifts);
       body.innerHTML = (gifts.length ? gifts.map(function (g) {
         var from = (g.from || {}).username;
-        var val = g.diamonds != null && Number(g.diamonds) > 0
+        /* Snapshot 59 (1380): nur echte Zahl - true/'' ist kein +1 💎. */
+        var val = numVal(g.diamonds) > 0
           ? ' · +' + fmtNum(g.diamonds) + ' 💎' : '';
         return '<div class="flv-kv"><span>' + esc(g.icon || '🎁') + ' ' +
           esc(g.name || 'Geschenk') + (from ? ' von @' + esc(from) : '') +
@@ -1943,7 +1960,17 @@
     });
     /* Snapshot 57 (1168): active nur als echtes true/1 - ein String
        'false' ist kein aktiver Artikel. */
-    var isActive = function (i) { return i.active === true || i.active === 1; };
+    /* Snapshot 59 (1379): aktiv nur mit echtem true/1 UND nicht
+       abgelaufenem Datum - sonst stuende ein gestern abgelaufener
+       Artikel als 'aktiv bis gestern' da. Kaputtes Datum = kein
+       Beweis fuer aktiv, wenn ein Datum angegeben ist. */
+    var isActive = function (i) {
+      if (!(i.active === true || i.active === 1)) return false;
+      if (!i.expires_at) return true;
+      var t = Date.parse(String(i.expires_at).replace(' ', 'T') +
+        (/Z|[+-]\d\d:?\d\d$/.test(i.expires_at) ? '' : 'Z'));
+      return isFinite(t) && t > Date.now();
+    };
     var inv = arrOf(data.inventory).filter(isActive);
     var invExpired = arrOf(data.inventory).filter(function (i) {
       return !isActive(i); });
@@ -2130,11 +2157,16 @@
         api('/me/visibility', { method: 'PATCH', body: {
           account_visibility: visSel.value } })
           .then(function (r2) {
-            if (r2 && ['public', 'followers', 'private']
-                .indexOf(r2.account_visibility) >= 0) {
-              visSaved = r2.account_visibility;
+            /* Snapshot 59 (1374): Erfolg nur mit Server-Echo -
+               fehlendes/kaputtes Echo ist kein Fake-'gespeichert',
+               die alte bestaetigte Auswahl bleibt stehen. */
+            if (!r2 || ['public', 'followers', 'private']
+                .indexOf(r2.account_visibility) < 0) {
               visSel.value = visSaved;
-            } else visSaved = visSel.value;
+              throw new Error('Server hat die Sichtbarkeit nicht bestätigt.');
+            }
+            visSaved = r2.account_visibility;
+            visSel.value = visSaved;
             visSel.disabled = false;
             visSave.disabled = visSel.value === visSaved;
             toast('Sichtbarkeit gespeichert.');
@@ -2387,8 +2419,13 @@
       if (st) st.textContent = 'Speichert …';
       api('/me/profile', { method: 'PATCH', body: { show_city: want } })
         .then(function (r) {
+          /* Snapshot 59 (1373): Echo Pflicht und typstreng
+             (true/1 bzw. false/0) - fehlend/null/'false' ist
+             kein Erfolg, Schalter springt ehrlich zurueck. */
           var saved = r && r.profile ? r.profile.show_city : undefined;
-          if (saved !== undefined && !!saved !== want) {
+          var savedBool = saved === true || saved === 1 ? true
+            : saved === false || saved === 0 ? false : null;
+          if (savedBool === null || savedBool !== want) {
             throw new Error('Server hat die Stadt-Einstellung nicht übernommen.');
           }
           toast(want ? '📍 Stadt wird jetzt gezeigt.' : '📍 Stadt ist jetzt versteckt.');
@@ -2606,7 +2643,8 @@
       (isMain ? ' data-main-admin="1"' : '') + '>' +
       '<div class="flv-person"><div class="who"><b>' +
       esc(u.display_name || u.username) + '</b><span>@' + esc(u.username) +
-      ' · ' + esc(u.role || 'user') +
+      /* Snapshot 59 (1380): fehlender Rang ist unbekannt, kein 'user'. */
+      ' · ' + esc(knownRole ? u.role : 'Rang unbekannt') +
       /* Snapshot 58 (1270): Flags nur als echtes true/1 - ein
          String 'false' ist weder gesperrt noch bestaetigt. */
       ((u.is_banned === true || u.is_banned === 1) ? ' · 🚫 gesperrt' : '') +
@@ -2623,7 +2661,7 @@
           (locked ? ' disabled' : '') + '>Sperren</button>') +
       '<select class="flv-select flv-admin-role" aria-label="Rang"' +
       (locked ? ' disabled' : '') + '>' +
-      (locked ? [u.role || 'user']
+      (locked ? [knownRole ? u.role : 'Rang unbekannt']
         : ['user', 'moderator', 'admin', 'superadmin'].filter(function (role) {
             return RANK[role] < myRank; })).map(function (role) {
         /* Snapshot 57 (1165): Rang aus Serverdaten immer escapen. */
