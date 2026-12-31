@@ -7,7 +7,7 @@
 body{padding:18px 14px calc(28px + env(safe-area-inset-bottom));background:#07031a;min-height:100dvh;position:relative;overflow-x:hidden}
 /* Snapshot 39: Hintergrund fest/static (Pink/Blau), kein Wackeln/Driften/Fliessen.
    Nur Karten fliegen ein, Glow pulsiert, Icons schweben, Buttons leuchten. */
-body::before{content:"";position:fixed;inset:-25%;z-index:0;pointer-events:none;
+body::before{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
  background:radial-gradient(45% 32% at 18% 8%,#ff2e8866,transparent 70%),radial-gradient(45% 32% at 88% 32%,#2255ff55,transparent 70%),radial-gradient(38% 28% at 55% 88%,#7b2bff44,transparent 70%)}
 main{max-width:560px;margin:0 auto;position:relative;z-index:1}
 .hello{color:#bcd6ff;margin:0 0 2px;font-size:15px;overflow-wrap:anywhere}
@@ -24,7 +24,10 @@ h1 .grad{background:linear-gradient(90deg,#ff2e88,#7b2bff,#22c8ff,#ff2e88);-webk
 .card:focus-visible{outline:2px solid #22c8ff;outline-offset:2px}
 /* Karten fliegen gestaffelt ein, danach pulsiert der Glow dezent.
    fill-mode backwards (nicht both), damit :active/:hover danach greifen. */
-.js-anim .card{opacity:0}
+/* Sicherheitsnetz: auch wenn das Animations-Skript ausfaellt, werden die
+   Karten nach 2,6 s sichtbar statt unsichtbar zu bleiben. */
+.js-anim .card{opacity:0;animation:cardSafety .01s linear 2.6s forwards}
+@keyframes cardSafety{to{opacity:1}}
 .js-anim .card.in{opacity:1;animation:cardIn .7s cubic-bezier(.2,.8,.25,1) backwards,glowPulse 4.6s ease-in-out infinite alternate;animation-delay:var(--d,0s),calc(var(--d,0s) + .7s)}
 @keyframes cardIn{from{opacity:0;transform:translateY(26px) scale(.98)}to{opacity:1;transform:none}}
 @keyframes glowPulse{from{box-shadow:0 0 16px var(--glow,#ff2e8840)}to{box-shadow:0 0 34px var(--glow,#ff2e8870)}}
