@@ -1,0 +1,28 @@
+<!doctype html><html lang="de"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Flivanto Spiele-Raum</title>
+<link rel="stylesheet" href="games.css">
+</head><body>
+<!-- Snapshot 44: Eigener Spiele-Raum mit allen 57 Multiplayer-Spielen.
+     Katalog kommt aus ../live/games.js (dieselbe Quelle wie im Live,
+     exakt gleiche Namen/IDs). Ehrlich: Gespielt wird im Live – der Host
+     startet, Gäste spielen mit, Zuschauer sehen zu. Keine Einzelspieler-,
+     Fake-Spieler- oder Fake-Punkte-Anzeige hier. -->
+<main>
+ <button type="button" class="back" id="backHome">← Home</button>
+ <p class="hello">🎮 Spiele-Raum</p>
+ <h1>57 Spiele für dein <span class="grad">Live</span></h1>
+ <p class="sub">Alle Spiele sind Multiplayer: Du startest sie als Host in deinem Live, deine Gäste spielen mit und Zuschauer sehen zu. Tippe auf ein Spiel, um ins Live zu gehen – dort wählst du es im Spiele-Bereich aus und lädst Gäste ein.</p>
+ <p class="statusline" id="liveStatus" role="status" aria-live="polite">Echter Live-Stand wird geladen …</p>
+ <div class="tools">
+  <input id="gameSearch" type="search" placeholder="Spiel suchen" aria-label="Spiel suchen" autocomplete="off" enterkeyhint="search">
+  <div class="chips" id="catChips" role="group" aria-label="Spielkategorie"></div>
+ </div>
+ <p class="count" id="gameCount" role="status" aria-live="polite"></p>
+ <div class="grid" id="gameGrid"></div>
+ <p class="empty" id="gameEmpty" hidden>Kein Spiel gefunden. Suche oder Kategorie ändern.</p>
+ <button type="button" class="back bottom" id="backHome2">← Zurück zu Home</button>
+</main>
+<script src="../live/games.js"></script>
+<script src="games.js"></script>
+</body></html>
