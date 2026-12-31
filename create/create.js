@@ -372,7 +372,8 @@ function stopYoutube(){
  else{const bp=$('#ytBigPlay');if(bp)bp.hidden=true;
   const h=$('#ytStageHint');if(h)h.hidden=false}}
 async function ytShare(id,title){const url=ytCanonical(id);
- if(navigator.share){try{await navigator.share({title:title||'YouTube-Video',url});return}catch(e){if(e.name==='AbortError')return}}
+ // Snapshot 44: kein Teilen-Menue (oeffnet externe Apps) - nur
+ // Link kopieren, YouTube bleibt komplett in Flivanto.
  try{await navigator.clipboard.writeText(url);toast('YouTube-Link kopiert: '+url)}
  catch(e){const i=$('#ytLinkInput');i.value=url;i.focus();i.select();
   toast('Link steht oben – bitte kopieren.')}}
@@ -430,7 +431,7 @@ function ytCard(it,opts){opts=opts||{};
  const sync=()=>{const s=ytIsSaved(it.id);save.textContent=s?'♥ Gemerkt':'♥ Merken';
   save.classList.toggle('saved',s);save.setAttribute('aria-pressed',String(s))};
  sync();save.onclick=async()=>{await ytToggleSave(it);sync()};
- const sh=document.createElement('button');sh.textContent='Teilen';sh.title='Link teilen/kopieren';
+ const sh=document.createElement('button');sh.textContent='Link kopieren';sh.title='YouTube-Link kopieren (bleibt in Flivanto)';
  sh.onclick=()=>ytShare(it.id,it.title);
  row.append(save,sh);card.append(thumb,titleBtn,small,row);return card}
 /* Zuletzt gesucht: nur erlaubte, erfolgreiche Suchen, nur Geraet. */
@@ -532,7 +533,7 @@ async function ytSyncSaved(){
  // Offline geloeschte Videos werden nachtraeglich im Konto entfernt
  // (sonst kaemen sie beim Abgleich wieder), offline gemerkte
  // (localOnly) werden ins Konto hochgeladen statt nur lokal zu bleiben.
- let d;try{const r=await fetch('/api/youtube/saved',{credentials:'same-origin'});
+ let d;try{const r=await fetch('/api/youtube/saved',{credentials:'same-origin',cache:'no-store',headers:{'x-flivanto-csrf':'1'}});
   if(!r.ok)return;d=await r.json()}catch(e){return}
  if(!d||!Array.isArray(d.saved))return;
  const pending=new Set(ytPendingDeletes());
@@ -557,7 +558,7 @@ async function ytSyncSaved(){
 
 /* ---------- Verdrahtung ---------- */
 function openLive(){stopYoutube();stopCamera(true);document.dispatchEvent(new CustomEvent('flivanto:open-live'));
- if(parent!==window)parent.postMessage('flivanto:open-live','*');else location.href='../live/index.html'}
+ if(parent!==window)parent.postMessage('flivanto:open-live',location.origin);else location.href='../live/index.html'}
 $('#liveBigBtn').onclick=openLive;
 $('#newVideoBtn').onclick=startCamera;
 $('#draftsCamBtn').onclick=()=>{if(state.recorder&&state.recorder.state==='recording')return toast('Aufnahme läuft – Entwürfe danach.');stopCamera();listDrafts()};
@@ -604,7 +605,7 @@ $('#draftsBackBtn').onclick=()=>show('hubView');
    die flivanto:open-*-Events; standalone geht es direkt weiter. */
 function openArea(name,path){stopYoutube();stopCamera(true);
  const ev='flivanto:open-'+name;document.dispatchEvent(new CustomEvent(ev));
- if(parent!==window)parent.postMessage(ev,'*');else location.href=path}
+ if(parent!==window)parent.postMessage(ev,location.origin);else location.href=path}
 buildFilters();buildEffects();ytInit();
 window.FlivantoCreate={startCamera,stopCamera,show,FILTERS,EFFECTS,faceFilters:faceCtrl,
  youtube:{idFromLink:ytIdFromLink,parseLink:ytParseLink,load:ytLoadChecked,play:ytPlay,stop:stopYoutube,saved:ytSaved,search:ytOpenSearch}};
