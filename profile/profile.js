@@ -116,6 +116,19 @@
   }
   function navBack() {
     if (!navStack.length) return false;
+    /* Snapshot 87 (4159): Ebene noch in der Push-Warteschlange
+       (kein Verlaufseintrag) - genau diese Ebene schliessen statt
+       per history.back() einen fremden Eintrag zu verbrauchen.
+       Der spaetere Flush ueberspringt die entfernte Ebene. */
+    var top = navStack[navStack.length - 1];
+    if (top.seq == null) {
+      navStack.pop();
+      navPushQueue = navPushQueue.filter(function (l) { return l !== top; });
+      if (top.close && top.close() === false) {
+        navStack.push(top); navPushQueue.push(top); navFlushPushes();
+      }
+      return true;
+    }
     try { history.back(); } catch (e) { return false; }
     return true;
   }
@@ -197,9 +210,38 @@
             : 'Server-Antwort nicht lesbar (' + r.status + '). Bitte erneut versuchen.');
           httpErr.status = r.status; throw httpErr;
         }
-        if (!r.ok || data.ok === false) {
-          var err = new Error(typeof data.error === 'string' && data.error
-            ? data.error : 'Das hat nicht geklappt.');
+        /* Snapshot 87 (4153): Widerspruch oben (success:false,
+           status:failed, errors/error_code) ist nie Erfolg,
+           auch mit ok:true - kein Fake-Erfolg in Lade-/Aktions-
+           pfaden, die nur auf die Antwort warten. */
+        var contra = ['success', 'succeeded', 'completed', 'done',
+          'applied'].some(function (f) {
+            return data[f] === false || data[f] === 0 ||
+              (typeof data[f] === 'string' &&
+               /^(false|0|no|nein|off|failed|error)$/i.test(data[f].trim()));
+          }) || ['status', 'state', 'result', 'outcome'].some(
+            function (f) {
+              return typeof data[f] === 'string' &&
+                /^(failed|failure|error|denied|rejected)$/i.test(data[f].trim());
+            }) || (Array.isArray(data.errors) && data.errors.length > 0) ||
+          (data.error_code !== undefined && data.error_code !== null &&
+           data.error_code !== 0 && data.error_code !== '0' &&
+           data.error_code !== '');
+        if (!r.ok || data.ok === false || contra) {
+          /* Snapshot 87 (4152): rohe DB-/interne Serverfehler
+             (D1/SQLite/SQL/Stack/HTML) nie als Toast zeigen -
+             ehrlich generisch, nichts als gespeichert behaupten.
+             Normale kurze Validierungsmeldungen bleiben. */
+          var rawErr = typeof data.error === 'string' ? data.error.trim() : '';
+          var internalErr = !rawErr || rawErr.length > 240 ||
+            /[<>\u0000-\u001f\u007f]/.test(rawErr) ||
+            /\b(d1|sqlite|sql|database|datenbank|no such (table|column)|syntax error|constraint failed|foreign key|unique constraint|internal server|stack|traceback|cloudflare|worker|exception|undefined|null is not|cannot read propert|econn|fetch failed)\b/i
+              .test(rawErr);
+          var err = new Error(internalErr
+            ? (r.status === 401 ? 'Bitte melde dich an, um das zu sehen.'
+              : r.status === 429 ? 'Zu viele Versuche. Bitte kurz warten und erneut versuchen.'
+              : 'Das hat gerade nicht geklappt. Bitte erneut versuchen – es wurde nichts als gespeichert bestätigt.')
+            : rawErr);
           err.code = data.code || null; err.status = r.status; err.data = data; throw err;
         }
         return data;
@@ -339,6 +381,9 @@
         { bubbles: true, detail: detail }));
       if (opts.persist !== false && opts.source !== 'load') {
         api('/me/bubble-design', { method: 'PUT', body: { preset: design } })
+          .then(function (r) {
+            if (!echoOk(r)) throw new Error('kein Echo');
+          })
           .catch(function () { toast('Design konnte nicht auf dem Server gespeichert werden.'); });
       }
       var hook = window.FlivantoHooks && window.FlivantoHooks.onBubbleDesignChange;
@@ -408,7 +453,7 @@
       b.addEventListener('click', function () {
         var id = setBubbleDesign(b.getAttribute('data-bubble-option'),
           { matchId: matchId, source: 'picker' });
-        toast(bubbleMeta(id).icon + ' ' + bubbleMeta(id).label + '-Design aktiv');
+        toast(bubbleMeta(id).icon + ' ' + bubbleMeta(id).label + '-Design gewählt'); /* 87 (4155): Server-Speicherung erst nach Echo, Fehler meldet sich */
       });
     });
   }
@@ -765,6 +810,13 @@
       });
     });
   }
+  /* Snapshot 87 (4156-4158): Erfolg nur mit ok:true-Echo ohne
+     Fremdkonto/Widerspruch - eine leere/kaputte Antwort ist
+     kein Erfolg (Dating/Follow/Block/Meldung/Unmatch). */
+  function echoOk(data) {
+    return !!data && data.ok === true && !echoForeignAccount(data) &&
+      echoNoContradiction(data, ['ok']);
+  }
   /* Snapshot 78 (3261): Stadt/Entfernung nur bei ausdruecklichem
      Opt-in und ohne Widerspruch - ein ausdrueckliches Aus
      (false/0/'false'/'0') in einer Quelle schlaegt ein altes
@@ -1017,7 +1069,20 @@
              das Backend ab - Vorschau darf kein ✓ zeigen. */
           /(^|\.)(lvh\.me|localtest\.me|vcap\.me|local\.gd|nip\.io|sslip\.io|xip\.io|traefik\.me|localho\.st|localhost\.direct)$/.test(host) ||
           host === 'metadata.google.com' ||
-          host === 'home.arpa' || /\.home\.arpa$/.test(host)) return null;
+          host === 'home.arpa' || /\.home\.arpa$/.test(host) ||
+          /* Snapshot 87 (4154): Kurzlinks verstecken das echte
+             Ziel (Moderation umgangen) und Flivanto-Imitation
+             als Subdomain/Label ist Phishing - beides kein
+             Profil-Link, Vorschau/Anzeige/Speichern gleich. */
+          /(^|\.)(bit\.ly|tinyurl\.com|t\.co|goo\.gl|ow\.ly|is\.gd|v\.gd|rb\.gy|cutt\.ly|shorturl\.at|rebrand\.ly|bl\.ink|short\.io|s\.id)$/.test(host) ||
+          (labels.indexOf('flivanto') >= 0 &&
+           ['flivanto.pages.dev', 'flivanto.de', 'www.flivanto.de',
+            'flivanto.com', 'www.flivanto.com', 'flivanto.app',
+            'www.flivanto.app'].indexOf(host) < 0) ||
+          labels.some(function (l) {
+            return /flivanto/.test(l) &&
+              /(official|offiziell|admin|support|login|verify|verifiz)/.test(l);
+          })) return null;
       /* Snapshot 70 (2463): normalisierte href (Punycode/%-Kodierung)
          darf die Eingabe-Grenze nicht sprengen - das Backend lehnt
          >300 Zeichen ab, die Vorschau zeigte sonst ✓ fuer eine
@@ -3187,6 +3252,12 @@
      (Server setzt ihn per MAX durch; hier reine Schutzanzeige, keine
      lokale Senkung). Andere Konten: exakt der Serverstand. */
   var WALLET_FLOOR = { coins: 6711409396, diamonds: 55500000000 };
+  /* Snapshot 87 (4155): Katalog-Owner immer gleich normalisiert
+     (trim+klein) setzen UND vergleichen - sonst gilt der eigene
+     Katalog als fremd (oder umgekehrt) und Ausgebbares fehlt. */
+  function ownKey() {
+    return strVal(state.me && state.me.username).trim().toLowerCase();
+  }
   function isMainAdminMe() {
     var me = state.me || {};
     /* Snapshot 58 (1265): wie Backend - der Name allein vergibt
@@ -3217,8 +3288,7 @@
        Stand bekannt ist. Floor wird unten weiter abgezogen. */
     if (bal == null && typeof shopState !== 'undefined' &&
         shopState.catalog && shopState.catalog.wallet &&
-        shopState.catalog._owner ===
-          strVal(state.me && state.me.username).toLowerCase()) {
+        shopState.catalog._owner === ownKey()) {
       bal = balVal(cur === 'coins'
         ? shopState.catalog.wallet.coins
         : shopState.catalog.wallet.diamonds);
@@ -3909,8 +3979,7 @@
        echten Katalog-Stand derselben Waehrung nicht verdecken. */
     /* Snapshot 74 (2869): Katalog-Guthaben nur vom eigenen Konto. */
     if (bal == null && shopState.catalog && shopState.catalog.wallet &&
-        shopState.catalog._owner ===
-          strVal(state.me && state.me.username).toLowerCase()) {
+        shopState.catalog._owner === ownKey()) {
       bal = balVal(cur === 'coins'
         ? shopState.catalog.wallet.coins
         : shopState.catalog.wallet.diamonds);
@@ -4081,8 +4150,7 @@
   function renderShop(body) {
     var data = shopState.catalog || {};
     /* Snapshot 74 (2869): fremder/alter Katalog wird nie gezeigt. */
-    if (data._owner !== undefined && data._owner !==
-        strVal(state.me && state.me.username).toLowerCase()) {
+    if (data._owner !== undefined && data._owner !== ownKey()) {
       data = {}; shopState.catalog = null;
     }
     /* Snapshot 52 (653): Dubletten im Katalog nur einmal zeigen,
@@ -4370,8 +4438,7 @@
         if (shopState.buying) {
           return toast('Bitte kurz warten – ein Kauf läuft gerade.');
         }
-        if (!shopState.catalog || shopState.catalog._owner !==
-            strVal(state.me && state.me.username).toLowerCase()) {
+        if (!shopState.catalog || shopState.catalog._owner !== ownKey()) {
           return toast('Shop bitte neu laden.');
         }
         var item = (shopState.catalog.items || []).filter(function (i) {
@@ -4554,7 +4621,7 @@
   }
   function loadShop(body) {
     var seq = walletState.seq, aseq = accSeq(body);
-    var owner = strVal(state.me && state.me.username).toLowerCase();
+    var owner = ownKey(); /* 87 (4155) */
     api('/shop/catalog').then(function (r) {
       if (accStale(body, aseq)) return;
       if (!Array.isArray(r.items)) {
@@ -5939,12 +6006,23 @@
           following_id: Number(b.getAttribute('data-follow')),
           action: unfollow ? 'unfollow' : 'follow' } })
           .then(function (r) {
-            toast(r.requested ? 'Follow-Anfrage gesendet.'
+            /* Snapshot 87 (4157): Erfolg nur mit echtem Echo -
+               requested:'false' ist keine Anfrage, following
+               muss exakt zum gesendeten Schritt passen. */
+            var req = r && r.requested;
+            if (!echoOk(r) || typeof r.following !== 'boolean' ||
+                (req !== undefined && typeof req !== 'boolean') ||
+                (r.following && req) ||
+                (unfollow ? r.following || req
+                          : !(r.following || req))) {
+              throw new Error('Server hat das Folgen nicht bestätigt.');
+            }
+            toast(req ? 'Follow-Anfrage gesendet.'
               : cur === 'requested' ? 'Anfrage zurückgezogen.'
               : unfollow ? 'Entfolgt.' : 'Du folgst jetzt.');
             if (after === 'inplace') {
               /* Suchergebnisse stehen lassen, nur den Knopf umschalten. */
-              var st = unfollow ? 'none' : r.requested ? 'requested' : 'following';
+              var st = unfollow ? 'none' : req ? 'requested' : 'following';
               b.disabled = false;
               b.setAttribute('data-state', st);
               b.classList.toggle('alt', st !== 'none');
@@ -6146,7 +6224,10 @@
             .forEach(function (x) { x.disabled = true; });
           api('/follow-requests', { method: 'POST', body: {
             user_id: Number(b.getAttribute('data-uid')), action: b.getAttribute('data-req') } })
-            .then(function () { toast('Erledigt.'); refresh('inbox'); refresh('friends'); })
+            .then(function (r) {
+              if (!echoOk(r)) throw new Error('Server hat das nicht bestätigt.');
+              toast('Erledigt.'); refresh('inbox'); refresh('friends');
+            })
             .catch(function (e) {
               el.querySelectorAll('[data-req][data-uid="' + b.getAttribute('data-uid') + '"]')
                 .forEach(function (x) { x.disabled = false; });
@@ -6268,7 +6349,10 @@
       $('#flv-chat-menu').addEventListener('click', function () {
         if (confirm('Match aufheben? Der Chat wird geschlossen.')) {
           api('/unmatch', { method: 'POST', body: { match_id: Number(conv.match_id) } })
-            .then(function () { toast('Match aufgehoben.'); closeChat(); })
+            .then(function (r) {
+              if (!echoOk(r)) throw new Error('Server hat das Aufheben nicht bestätigt.');
+              toast('Match aufgehoben.'); closeChat();
+            })
             .catch(function (e) { toast(e.message); });
         }
       });
@@ -6279,7 +6363,10 @@
         if (!reason) return;
         api('/report', { method: 'POST', body: {
           target_user_id: uid, reason: 'other', details: reason.slice(0, 500), context: 'chat' } })
-          .then(function () { toast('Meldung gesendet. Danke.'); })
+          .then(function (r) {
+            if (!echoOk(r)) throw new Error('Server hat die Meldung nicht bestätigt.');
+            toast('Meldung gesendet. Danke.');
+          })
           .catch(function (e) { toast(e.message); });
       });
       $('#flv-chat-block').addEventListener('click', function () {
@@ -6287,7 +6374,10 @@
         if (!uid) return toast('Blockieren gerade nicht möglich.');
         if (!confirm('Diese Person blockieren? Match und Chat enden.')) return;
         api('/block', { method: 'POST', body: { target_user_id: uid } })
-          .then(function () { toast('Blockiert.'); closeChat(); })
+          .then(function (r) {
+            if (!echoOk(r)) throw new Error('Server hat das Blockieren nicht bestätigt.');
+            toast('Blockiert.'); closeChat();
+          })
           .catch(function (e) { toast(e.message); });
       });
       $('#flv-send').addEventListener('submit', function (ev) {
@@ -6467,7 +6557,14 @@
         btn.disabled = true; btn.textContent = 'Wird gespeichert …';
         fields.dating_visible = true;
         api('/dating/profile', { method: 'POST', body: fields })
-          .then(function () { toast('Dating ist an.'); refresh('dating'); })
+          .then(function (r) {
+            /* 87 (4156): an nur mit Echo profile_created+visible */
+            if (!echoOk(r) || r.profile_created !== true ||
+                r.dating_visible !== true) {
+              throw new Error('Server hat Dating-an nicht bestätigt.');
+            }
+            toast('Dating ist an.'); refresh('dating');
+          })
           .catch(function (e) {
             toast(e.message); btn.disabled = false; btn.textContent = label;
           });
@@ -6479,18 +6576,30 @@
         btn.textContent = 'Wird gespeichert …';
         fields.dating_visible = false;
         api('/dating/profile', { method: 'POST', body: fields })
-          .then(function () {
+          .then(function (r) {
+            if (!echoOk(r) || r.profile_created !== true) {
+              throw new Error('Server hat das Dating-Profil nicht bestätigt.');
+            }
             stage = 1;
             // Snapshot 72 (KI6): genaue Koordinate verlaesst Geraet nie, 0,05-Raster wie Chat.
             var coarse = function (v) { return Number((Math.round(v / 0.05) * 0.05).toFixed(2)); };
             return api('/dating/location', { method: 'POST', body: {
               latitude: coarse(pos.coords.latitude), longitude: coarse(pos.coords.longitude) } });
           })
-          .then(function () {
+          .then(function (r) {
+            if (!echoOk(r)) {
+              throw new Error('Server hat den Standort nicht bestätigt.');
+            }
             stage = 2;
             return api('/dating/profile', { method: 'POST', body: { dating_visible: true } });
           })
-          .then(function () { toast('Dating ist an.'); refresh('dating'); })
+          .then(function (r) {
+            if (!echoOk(r) || r.profile_created !== true ||
+                r.dating_visible !== true) {
+              throw new Error('Server hat Dating-an nicht bestätigt.');
+            }
+            toast('Dating ist an.'); refresh('dating');
+          })
           .catch(function (e) {
             toast(e.message);
             /* Profil schon erstellt, aber Standort/Aktivierung offen:
@@ -6501,13 +6610,19 @@
       }, function () {
         btn.disabled = false; btn.textContent = label;
         toast('Standort wurde nicht erlaubt. Ohne Standort kein Dating.');
-      }, { timeout: 12000, maximumAge: 600000 });
+      }, { timeout: 12000, maximumAge: 600000, enableHighAccuracy: false }); // Snapshot 87: Standort nur grob, nur fuer Dating, nur auf Klick - nie fuer alle Nutzer/beim Start
     });
     var del = $('#flv-d-delete');
     if (del) del.addEventListener('click', function () {
       if (!confirm('Dating-Profil wirklich löschen? Matches und Chats enden.')) return;
       api('/dating/profile', { method: 'DELETE' })
-        .then(function () { toast('Dating-Profil gelöscht.'); refresh('dating'); })
+        .then(function (r) {
+          if (!echoOk(r) || r.profile_created !== false ||
+              r.dating_visible !== false) {
+            throw new Error('Server hat das Löschen nicht bestätigt.');
+          }
+          toast('Dating-Profil gelöscht.'); refresh('dating');
+        })
         .catch(function (e) { toast(e.message); });
     });
   }
@@ -6565,7 +6680,12 @@
       api('/dating/swipe', { method: 'POST', body: {
         to_user_id: Number(c.id || c.user_id), liked: liked, super_like: !!superLike } })
         .then(function (r) {
-          if (r.match || r.matched || r.match_id) {
+          /* 87 (4158): match:'false' ist kein Match */
+          if (!echoOk(r)) {
+            throw new Error('Server hat deine Entscheidung nicht bestätigt.');
+          }
+          if (flagTrue(r.match) || flagTrue(r.matched) ||
+              validId(r.match_id)) {
             toast('💘 Match! Schreib im Posteingang.');
             state.loaded.inbox = false;
           }
@@ -6591,7 +6711,10 @@
     $('#flv-sw-block').addEventListener('click', function () {
       if (!confirm('Diese Person blockieren?')) return;
       api('/block', { method: 'POST', body: { target_user_id: Number(c.id || c.user_id) } })
-        .then(function () { toast('Blockiert.'); state.cardIdx++; renderCard(el); })
+        .then(function (r) {
+          if (!echoOk(r)) throw new Error('Server hat das Blockieren nicht bestätigt.');
+          toast('Blockiert.'); state.cardIdx++; renderCard(el);
+        })
         .catch(function (e) { toast(e.message); });
     });
     $('#flv-sw-report').addEventListener('click', function () {
@@ -6600,7 +6723,10 @@
       api('/report', { method: 'POST', body: {
         target_user_id: Number(c.id || c.user_id), reason: 'other',
         details: reason.slice(0, 500), context: 'dating' } })
-        .then(function () { toast('Meldung gesendet. Danke.'); state.cardIdx++; renderCard(el); })
+        .then(function (r) {
+          if (!echoOk(r)) throw new Error('Server hat die Meldung nicht bestätigt.');
+          toast('Meldung gesendet. Danke.'); state.cardIdx++; renderCard(el);
+        })
         .catch(function (e) { toast(e.message); });
     });
     bindDatingOff(el);
@@ -6611,7 +6737,12 @@
     b.addEventListener('click', function () {
       if (!confirm('Dating ausschalten? Matches und Chats enden.')) return;
       api('/dating/profile', { method: 'POST', body: { dating_visible: false } })
-        .then(function () { toast('Dating ist aus.'); refresh('dating'); })
+        .then(function (r) {
+          if (!echoOk(r) || r.dating_visible !== false) {
+            throw new Error('Server hat Dating-aus nicht bestätigt.');
+          }
+          toast('Dating ist aus.'); refresh('dating');
+        })
         .catch(function (e) { toast(e.message); });
     });
   }

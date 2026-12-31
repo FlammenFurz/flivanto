@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#07071a">
 <meta name="color-scheme" content="dark">
-<title>Flivanto – Profil</title>
+<title>Flivanto – Profil</title><link rel="icon" href="/icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon.svg"><link rel="manifest" href="/manifest.webmanifest">
 <meta name="description" content="Flivanto Profil mit Profilbild, Banner und Links, Wallet, Einstellungen, Freunde, Posteingang und Dating.">
 <script>if(parent!==window)document.documentElement.classList.add('embedded')</script>
 <link rel="stylesheet" href="profile.css">
@@ -105,6 +105,11 @@
      success:false-Widerspruch), Wallet-Floor MrFlammenfurz
      nie senken (nur Ueberschuss ausgebbar), Echtgeld ehrlich
      aus, Admin nur MrFlammenfurz und oeffentlich unsichtbar.
+     Snapshot 87: neues Logo /logo.svg (Pfad bleibt, wie Shell),
+     DB-/interne Fehler nie roh, Widerspruch (success:false u. a.)
+     nie Erfolg, Kurzlink-/Flivanto-Imitations-Hosts keine
+     Profil-Links, Follow/Dating/Block/Meldung nur mit Echo,
+     Zurueck aus Push-Warteschlange schliesst genau eine Ebene.
      Snapshot 71: Zurueck einmal = genau eine Ebene zurueck
      (Flivo-Overlay/Design-Auswahl/Zuschnitt/Editor/Akkordeon
      Shop-Wallet-Admin/Chat/Suche/Unter-Reiter/Ansicht), erst
@@ -112,7 +117,7 @@
      FlivantoProfile.back() meldet false am Anfang. -->
 <main id="flv-profile-root" class="flv" data-api-base="/api" data-bubble-design="standard">
   <header class="flv-top">
-    <div class="flv-logo" aria-label="Flivanto">🔥 Fli<b>vanto</b></div>
+    <div class="flv-logo"><img src="/logo.svg" alt="Flivanto" width="680" height="200"></div>
     <nav class="flv-tabs" role="tablist" aria-label="Bereiche">
       <button type="button" role="tab" id="flv-tab-profile" aria-controls="flv-view-profile" data-view="profile" class="on" aria-selected="true">👤 Profil</button>
       <button type="button" role="tab" id="flv-tab-friends" aria-controls="flv-view-friends" data-view="friends" aria-selected="false">👥 Freunde</button>
