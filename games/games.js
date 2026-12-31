@@ -1,3 +1,14 @@
+// Snapshot 52 (KI3): Aufgaben 621-630 + 3D-Bretter (Hats-Wunsch
+// Ludo-Screenshot): echte Spielbretter mit CSS-3D-Ansicht
+// (drehen per Ziehen/Slider, Zoom), bewegbare Figuren antippen/
+// ziehen, Zug-Animation, moegliche Felder leuchten. Zuege gehen
+// weiter ueber die bestehende Server-API, Anzeige lokal.
+// 621 Spielstand aller 57 vollstaendig anzeigen, 622 Aktions-
+// Eingaben (Arcade/Kniffel/Wunschfarbe/Validierung), 623 Poll-
+// Race + API-Timeout, 624 Busy/Fokus/Public-Refresh, 625 Chat
+// sortiert+gedeckelt, 626 Code-Alphabet exakt wie Server,
+// 627 Revanche-Raum, 628 lokaler KI-Test fair, 629 4 Vorschauen,
+// 630 Mobil/A11y/Druck fuer Bretter.
 // Snapshot 51 (KI3): Spiele-Raeume ohne Stream, Aufgaben 521-530
 // (oeffentliche Raeume, Code, Warteraum, Zuschauer, Chat, Bots).
 // Snapshot 50 (KI3): Spiele-Raum, Aufgaben 421-430 (auf 49 aufgebaut).
@@ -368,6 +379,26 @@
         cells += '<span class="pv-snake-cell">' + (marks[i] || '') + '</span>';
       return '<div class="pv-snake" aria-hidden="true">' + cells + '</div>' +
         '<p class="pv-cap">Beispiel: Schlange zum Apfel steuern. Ehrlich: Im Live gibt es dafür Knöpfe und die Feldnummer, keine Spielfeld-Grafik wie hier.</p>';
+    },
+    // 629: Weitere Vorschauen (reine Beispiele, kein Spielstand).
+    color: function () {
+      return '<div class="pv-row" aria-hidden="true"><span class="pv-tile pv-colorword" style="color:#3b82f6">Rot</span></div>' +
+        '<p class="pv-cap">Beispiel: Das Wort heißt „Rot“, die Schrift ist aber blau – richtig ist die Schriftfarbe: Blau.</p>';
+    },
+    citycountry: function () {
+      return '<div class="pv-row" aria-hidden="true"><span class="pv-tile">Buchstabe: B</span>' +
+        '<span class="pv-tile">Stadt</span><span class="pv-tile">Land</span><span class="pv-tile">Fluss</span></div>' +
+        '<p class="pv-cap">Beispiel: Zu einem Buchstaben Stadt, Land, Fluss, Tier und Beruf eintragen – im Raum steht der Buchstabe oben.</p>';
+    },
+    stack: function () {
+      return '<div class="pv-row" aria-hidden="true"><span class="pv-card red">Rot 5</span>' +
+        '<span class="pv-card">Blau 5</span><span class="pv-card">Wild Farbwahl</span></div>' +
+        '<p class="pv-cap">Beispiel: Passende Farbe oder Zahl legen – auf Rot 5 passt Blau 5, Wild geht immer und wünscht eine Farbe.</p>';
+    },
+    reaction: function () {
+      return '<div class="pv-row" aria-hidden="true"><span class="pv-tile">Warte …</span>' +
+        '<span class="pv-tile pv-go">GO!</span></div>' +
+        '<p class="pv-cap">Beispiel: Erst bei GO tippen – zu früh zählt nicht, am schnellsten nach GO gewinnt.</p>';
     }
   };
 
@@ -1008,16 +1039,28 @@
   // Leerzeichen und Bindestriche beim Einfuegen sind okay.
   function extractCode(raw) {
     var s = String(raw || '').trim();
+    // 626: Exaktes Server-Alphabet (ohne 0/1/I/L/O, Verwechslungen).
     var m = /#raum=([A-Za-z2-9]{6})/.exec(s) || /[?&]raum=([A-Za-z2-9]{6})/.exec(s);
     var code = (m ? m[1] : s.replace(/[\s-]/g, '')).toUpperCase();
-    return /^[A-Z2-9]{6}$/.test(code) ? code : '';
+    return /^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{6}$/.test(code) ? code : '';
   }
   async function roomApi(path, method, body) {
-    var r = await fetch('/api/game-rooms' + path, {
-      method: method || 'GET', credentials: 'same-origin', cache: 'no-store',
-      headers: { 'content-type': 'application/json', 'x-flivanto-csrf': '1' },
-      body: body ? JSON.stringify(body) : undefined
-    });
+    // 623: Zeitlimit, sonst haengt „busy“ bei totem Netz ewig.
+    var ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var timer = ctl ? setTimeout(function () { ctl.abort(); }, 12000) : null;
+    var r;
+    try {
+      r = await fetch('/api/game-rooms' + path, {
+        method: method || 'GET', credentials: 'same-origin', cache: 'no-store',
+        headers: { 'content-type': 'application/json', 'x-flivanto-csrf': '1' },
+        body: body ? JSON.stringify(body) : undefined,
+        signal: ctl ? ctl.signal : undefined
+      });
+    } catch (e) {
+      if (e && e.name === 'AbortError')
+        throw new Error('Zeitüberschreitung – Verbindung prüfen und nochmal versuchen');
+      throw e;
+    } finally { if (timer) clearTimeout(timer); }
     var d = {}; try { d = await r.json(); } catch (e) {}
     if (!r.ok || d.ok === false) {
       var err = new Error(d.error || ('Server-Antwort ' + r.status));
@@ -1036,12 +1079,26 @@
     return '⚠️ ' + what + ' ging gerade nicht: ' + (e && e.message ? e.message : 'Netzwerkfehler') + ' – bitte nochmal versuchen.';
   }
   function roomError(e, what) { roomMsg(roomErrorText(e, what)); }
+  var publicRefreshQueued = false;
   function setRoomBusy(b) {
     roomBusy = b;
+    // 624: Knoepfe echt deaktivieren (nicht nur aria-busy), sonst
+    // Doppel-Tipps. Nach dem Freigeben stellt renderRoom die
+    // korrekten Zustaende (Start/Chat/Bots) wieder her.
     ['roomCreate', 'roomJoin', 'roomStart', 'roomLeave', 'roomEnd',
-     'roomRoleSwitch', 'publicRoomsRefresh', 'roomReopen'].forEach(function (id) {
-      var el = $(id); if (el) el.setAttribute('aria-busy', b ? 'true' : 'false');
+     'roomRoleSwitch', 'publicRoomsRefresh', 'roomReopen', 'botPlus',
+     'botMinus', 'chatSend', 'roomRematch'].forEach(function (id) {
+      var el = $(id); if (!el) return;
+      el.setAttribute('aria-busy', b ? 'true' : 'false');
+      if (b) el.disabled = true;
+      else if (['roomCreate', 'roomJoin', 'publicRoomsRefresh', 'roomReopen', 'roomLeave', 'roomRematch'].indexOf(id) >= 0)
+        el.disabled = false;
     });
+    if (!b && currentRoom) renderRoom();
+    // 624: Refresh, der waehrend „busy“ angefordert wurde (z. B.
+    // direkt nach Erstellen/Verlassen), wird nachgeholt statt
+    // still verworfen zu werden.
+    if (!b && publicRefreshQueued) { publicRefreshQueued = false; loadPublicRooms(); }
   }
   function meInRoom() {
     return currentRoom && (currentRoom.players || []).find(function (p) { return p.id === roomMeId; });
@@ -1102,6 +1159,10 @@
     renderRoom(); rememberRoom();
   }
   function renderChat() {
+    // 625: Reihenfolge immer nach ID (Senden+Poll kann mischen),
+    // Verlauf auf die letzten 300 deckeln (Cursor bleibt vorn).
+    chatMsgs.sort(function (a, b) { return a.id - b.id; });
+    if (chatMsgs.length > 300) chatMsgs = chatMsgs.slice(-300);
     var log = $('chatLog');
     var nearBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
     log.innerHTML = chatMsgs.map(function (m) {
@@ -1114,6 +1175,10 @@
     if (nearBottom) log.scrollTop = log.scrollHeight;
   }
   function renderRoom() {
+    // 624: Poll baut Listen neu – Fokus (Tastatur) auf gleichem
+    // Knopf wiederherstellen statt ihn alle 3 s zu verlieren.
+    var ae = document.activeElement;
+    var focusKey = ae && ae.dataset ? ae.dataset.focusKey : null;
     var room = currentRoom, box = $('waitingRoom');
     if (!room) { box.hidden = true; updateReopenBtn(); return; }
     box.hidden = false;
@@ -1159,9 +1224,9 @@
         (p.kind === 'ai' && canTakeover
           ? (room.status === 'playing' && p.seat
             ? '<button type="button" class="detailbtn" data-takeover-seat="' + esc(p.seat) +
-              '" data-takeover-bot="' + esc(botName(p)) + '">Platz von ' + esc(botName(p)) +
+              '" data-focus-key="takeover-' + esc(p.seat) + '" data-takeover-bot="' + esc(botName(p)) + '">Platz von ' + esc(botName(p)) +
               ' übernehmen (Punkte/Hand bleiben)</button>'
-            : '<button type="button" class="detailbtn" data-takeover-seat="" data-takeover-bot="">' +
+            : '<button type="button" class="detailbtn" data-focus-key="takeover-wait" data-takeover-seat="" data-takeover-bot="">' +
               'Bot-Platz übernehmen (ein Bot weniger)</button>') : '') + '</li>';
     }).join('');
     for (var i = 0; i < free; i++)
@@ -1200,6 +1265,8 @@
     }
     sw.hidden = !swLabel; sw.textContent = swLabel;
     $('roomEnd').hidden = !(isHost && room.status !== 'finished');
+    var rematch = $('roomRematch');
+    if (rematch) rematch.hidden = room.status !== 'finished';
     $('roomLeave').textContent = isHost && room.status !== 'finished'
       ? 'Raum verlassen (beendet ihn für alle)' : 'Raum verlassen';
     renderGameState(room, me);
@@ -1212,15 +1279,254 @@
       : 'Spieler und Zuschauer können schreiben. Bots schreiben hier nicht als Menschen mit.';
     renderChat();
     updateChatCount();
+    if (focusKey && document.activeElement === document.body) {
+      var again = box.querySelector('[data-focus-key="' + focusKey + '"]');
+      if (again && !again.disabled) again.focus({ preventScroll: true });
+    }
   }
-  // Engine-Anbindung: state.message/actions/ranking/winner/your_turn
-  // echt vom Server; Klick -> POST /api/game-rooms/:id/action.
   function seatLabel(room, seat) {
     var p = (room.players || []).find(function (x) { return x.seat === seat; });
     if (p) return displayName(p);
     var r = (room.ranking || []).find(function (x) { return x.seat === seat; });
     return r ? (r.is_ai ? '🤖 ' + (BOT_NAMES.indexOf(r.name) >= 0 ? r.name : 'Bot') + ' (KI)'
                        : '👤 ' + (r.name || 'Spieler')) : 'Mitspieler';
+  }
+  // ---- 3D-Bretter + Animationen (Snapshot 52, Hats-Wunsch) ----
+  // Ansicht lokal: Neigung/Drehung/Zoom bleiben ueber Polls erhalten.
+  var boardView = { tilt: 34, spin: 0, zoom: 1 };
+  var selectedCell = null, prevTokens = {}, prevDiceKey = '', confettiKey = '';
+  var PLAYER_COLORS = ['#ff2e55', '#2255ff', '#2ee66b', '#ffd60a'];
+  function reducedMotion() {
+    return window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  }
+  function cardLabel(c) {
+    if (Array.isArray(c)) return c.join(' | ');
+    if (c && typeof c === 'object')
+      return c.s ? (c.r + ' ' + c.s) : ((c.c || '') + ' ' + (c.n == null ? '' : c.n)).trim();
+    return String(c == null ? '' : c);
+  }
+  function boardControls(label) {
+    return '<div class="boardctl" aria-label="3D-Ansicht steuern">' +
+      '<span>🧊 3D ' + esc(label) + ' – Brett ziehen zum Drehen</span>' +
+      '<label>Neigung <input type="range" min="0" max="62" step="1" value="' + boardView.tilt + '" data-board="tilt" aria-label="Brett-Neigung"></label>' +
+      '<label>Drehen <input type="range" min="-70" max="70" step="1" value="' + boardView.spin + '" data-board="spin" aria-label="Brett drehen"></label>' +
+      '<label>Zoom <input type="range" min="70" max="140" step="5" value="' + Math.round(boardView.zoom * 100) + '" data-board="zoom" aria-label="Brett-Zoom"></label>' +
+      '<button type="button" class="detailbtn" data-board-reset="1">Ansicht zurück</button></div>';
+  }
+  function boardWrap(inner, label) {
+    return boardControls(label) +
+      '<div class="board3d-scene"><div class="board3d" data-board3d="1" style="transform:rotateX(' +
+      boardView.tilt + 'deg) rotateZ(' + boardView.spin + 'deg) scale(' + boardView.zoom + ')">' +
+      inner + '</div></div>';
+  }
+  function applyBoardView(box) {
+    var b = box.querySelector('[data-board3d]');
+    if (b) b.style.transform = 'rotateX(' + boardView.tilt + 'deg) rotateZ(' +
+      boardView.spin + 'deg) scale(' + boardView.zoom + ')';
+    box.querySelectorAll('[data-board]').forEach(function (r) {
+      r.value = r.dataset.board === 'zoom' ? Math.round(boardView.zoom * 100) : boardView[r.dataset.board];
+    });
+  }
+  // 3D-Wuerfel: Ergebnis immer vom Server, Animation nur Anzeige.
+  var DICE_ROT = { 1: 'rotateX(0deg) rotateY(0deg)', 2: 'rotateX(-90deg) rotateY(0deg)',
+    3: 'rotateX(0deg) rotateY(-90deg)', 4: 'rotateX(0deg) rotateY(90deg)',
+    5: 'rotateX(90deg) rotateY(0deg)', 6: 'rotateX(0deg) rotateY(180deg)' };
+  var DICE_PIPS = { 1: '⚀', 2: '⚁', 3: '⚂', 4: '⚃', 5: '⚄', 6: '⚅' };
+  function dice3d(value, rolling, canRoll) {
+    var v = value >= 1 && value <= 6 ? value : 1;
+    var faces = [[1, 'front'], [6, 'back'], [3, 'right'], [4, 'left'], [2, 'top'], [5, 'bottom']]
+      .map(function (f) {
+        return '<span class="dice-face dice-' + f[1] + '">' + DICE_PIPS[f[0]] + '</span>';
+      }).join('');
+    return '<div class="dice-scene' + (canRoll ? ' can-roll' : '') + '"' +
+      (canRoll ? ' data-dice-roll="1" role="button" tabindex="0" aria-label="Würfel antippen oder ziehen zum Würfeln"' : '') + '>' +
+      '<div class="dice3d' + (rolling && !reducedMotion() ? ' rolling' : '') +
+      '" style="transform:' + DICE_ROT[v] + '">' + faces + '</div></div>';
+  }
+  // Ludo-Weg: 40 Felder im Kreis (11x11), Haus 40-43 zur Mitte,
+  // Basis -1 in den Ecken. Absolute Position = Spieler-Offset.
+  function ludoXY(playerIdx, pos, tokenIdx) {
+    if (pos === -1) {
+      var corners = [[1, 1], [9, 1], [9, 9], [1, 9]][playerIdx % 4];
+      return [corners[0] + (tokenIdx % 2) * 0.9 - 0.45, corners[1] + Math.floor(tokenIdx / 2) * 0.9 - 0.45];
+    }
+    if (pos >= 40) { // Zielgerade zur Mitte
+      var dir = [[1, 0], [0, 1], [-1, 0], [0, -1]][playerIdx % 4];
+      var start = [[1, 5], [5, 1], [9, 5], [5, 9]][playerIdx % 4];
+      var step = pos - 39;
+      return [start[0] + dir[0] * step, start[1] + dir[1] * step];
+    }
+    var abs = (playerIdx * 10 + pos) % 40, path = [], i;
+    for (i = 0; i <= 10; i++) path.push([i, 0]);
+    for (i = 1; i <= 10; i++) path.push([10, i]);
+    for (i = 9; i >= 0; i--) path.push([i, 10]);
+    for (i = 9; i >= 1; i--) path.push([0, i]);
+    return path[abs];
+  }
+  function ludoBoard(room, st, canMoveTokens) {
+    var cells = '', pathSet = {}, i, x, y;
+    for (i = 0; i < 40; i++) { var xy = ludoXY(0, i, 0); pathSet[xy[0] + ',' + xy[1]] = i; }
+    for (y = 0; y < 11; y++) for (x = 0; x < 11; x++) {
+      var cls = 'ludo-cell';
+      if (pathSet[x + ',' + y] != null) cls += ' track' + ([0, 10, 20, 30].indexOf(pathSet[x + ',' + y]) >= 0 ? ' start' : '');
+      if (x === 5 && y === 5) cls += ' home';
+      if ((x < 3 && y < 3) || (x > 7 && y < 3) || (x > 7 && y > 7) || (x < 3 && y > 7)) cls += ' base';
+      cells += '<span class="' + cls + '">' + (x === 5 && y === 5 ? '🏠' : '') + '</span>';
+    }
+    var tokens = '';
+    (st.players || []).forEach(function (p, pi) {
+      ((st.tokens || {})[p.seat] || []).forEach(function (pos, ti) {
+        var xy2 = ludoXY(pi, pos, ti);
+        var mine = p.seat === room.mySeat;
+        var movable = mine && canMoveTokens.indexOf(ti) >= 0;
+        var dest = movable ? ludoXY(pi, pos === -1 ? 0 : pos + (st.dice || 0), ti) : null;
+        tokens += '<button type="button" class="ludo-token' + (movable ? ' movable' : '') +
+          '" data-token="' + ti + '" data-seat="' + esc(p.seat) + '" data-pos="' + pos +
+          '" style="left:' + (xy2[0] * 9.09 + 4.5) + '%;top:' + (xy2[1] * 9.09 + 4.5) +
+          '%;background:' + PLAYER_COLORS[pi % 4] + '"' +
+          (movable ? '' : ' disabled') +
+          ' aria-label="Figur ' + (ti + 1) + ' von ' + esc(seatLabel(room, p.seat)) +
+          (pos === -1 ? ' im Haus' : ' auf Feld ' + pos) +
+          (movable ? ' – antippen oder ziehen zum Ziehen' : '') + '">' + (ti + 1) + '</button>';
+        if (dest) tokens += '<span class="ludo-dest" style="left:' + (dest[0] * 9.09 + 4.5) +
+          '%;top:' + (dest[1] * 9.09 + 4.5) + '%" aria-hidden="true"></span>';
+      });
+    });
+    return '<div class="ludo-board">' + cells + tokens + '</div>' +
+      '<p class="roomhint">Figuren: ' + (st.players || []).map(function (p, pi) {
+        return '<span class="dot" style="background:' + PLAYER_COLORS[pi % 4] + '"></span>' +
+          esc(seatLabel(room, p.seat));
+      }).join(' · ') + (canMoveTokens.length
+        ? ' · <strong>Leuchtende Figur antippen/ziehen – Zielfeld leuchtet.</strong>' : '') + '</p>';
+  }
+  var CHESS_GLYPH = { K: '♚', Q: '♛', R: '♜', B: '♝', N: '♞', P: '♟' };
+  function gridBoard(room, st, actions) {
+    var t = room.gameType, board = st.board, cols = 8;
+    if (t === 'tictactoe') cols = 3;
+    else if (t === 'connect4') cols = 7;
+    else if (t === 'memory') cols = 4;
+    else if (t === 'mill') cols = 6;
+    else if (t === 'sudoku') { cols = 9; board = (st.puzzle || []).map(function (v, i) {
+      return (st.filled || {})[i] || v || ''; }); }
+    if (!Array.isArray(board) || !board.length) return '';
+    var canTap = actions.some(function (a) { return ['move', 'flip', 'remove'].indexOf(a.id) >= 0; });
+    var cells = board.map(function (v, i) {
+      var label = v, cls = 'board-cell';
+      if ((t === 'chess' || t === 'checkers') && Math.floor(i / 8) % 2 === i % 2) cls += ' light';
+      if (t === 'chess' && v) label = CHESS_GLYPH[String(v).slice(1)] || v;
+      if (t === 'chess' && v) cls += String(v)[0] === 'w' ? ' piece-w' : ' piece-b';
+      if (t === 'checkers' && v) { label = '●'; cls += v === 'w' || v === 'W' ? ' piece-w' : ' piece-b'; }
+      if (t === 'connect4' && v) { label = '●'; cls += /rot|r/i.test(String(v)) ? ' disc-r' : ' disc-y'; }
+      if (t === 'mill') label = v ? '●' : '·';
+      if (t === 'memory' && !v) label = '?';
+      if (selectedCell === i) cls += ' selected';
+      return '<button type="button" class="' + cls + '" data-cell="' + i + '"' +
+        (canTap ? '' : ' disabled') + ' aria-label="Feld ' + (i + 1) +
+        (label ? ': ' + esc(label) : ' leer') + '">' + esc(label || '') +
+        '<small>' + (i + 1) + '</small></button>';
+    }).join('');
+    return '<div class="grid-board cols-' + cols + '">' + cells + '</div>' +
+      (canTap && (t === 'chess' || t === 'checkers' || t === 'mill')
+        ? '<p class="roomhint">' + (selectedCell == null
+          ? 'Figur antippen, dann Zielfeld antippen (oder Figur ziehen).'
+          : 'Figur auf Feld ' + (selectedCell + 1) + ' gewählt – jetzt Zielfeld antippen.') + '</p>' : '');
+  }
+  function cardsTable(room, st, canPlay) {
+    var hand = st.my_hand || [];
+    if (!hand.length && !st.discard && !st.chain) return '';
+    var center = '';
+    if (st.discard) center = '<div class="table-center"><span class="roomhint">Ablage' +
+      (st.wish ? ' · Wunsch: ' + esc(st.wish) : '') + '</span>' +
+      '<span class="playcard discard-pop">' + esc(cardLabel(st.discard)) + '</span></div>';
+    if (st.chain && st.chain.length) center = '<div class="table-center"><span class="roomhint">Domino-Kette: ◀ ' +
+      esc(cardLabel(st.chain[0])) + ' … ' + esc(cardLabel(st.chain[st.chain.length - 1])) + ' ▶</span>' +
+      st.chain.map(function (d) { return '<span class="playcard small">' + esc(cardLabel(d)) + '</span>'; }).join('') + '</div>';
+    var cards = hand.map(function (c, i) {
+      return '<button type="button" class="playcard hand-card" data-hand="' + i + '"' +
+        ' style="animation-delay:' + (i * 60) + 'ms"' + (canPlay ? '' : ' disabled') +
+        ' aria-label="Karte ' + (i + 1) + ': ' + esc(cardLabel(c)) + (canPlay ? ' – antippen zum Legen' : '') +
+        '">' + esc(cardLabel(c)) + '<small>' + (i + 1) + '</small></button>';
+    }).join('');
+    return '<div class="card-table">' + center +
+      (hand.length ? '<p class="roomhint">Deine Hand' + (canPlay ? ' – Karte antippen zum Legen:' : ':') +
+        '</p><div class="hand-row">' + cards + '</div>' : '') + '</div>';
+  }
+  function stateLines(room, st) {
+    var lines = [], t = room.gameType;
+    var mine = room.mySeat;
+    function dictLine(label, dict, fmt) {
+      if (!dict || typeof dict !== 'object') return;
+      var parts = Object.keys(dict).map(function (seat) {
+        return seatLabel(room, seat) + ': ' + fmt(dict[seat]);
+      });
+      if (parts.length) lines.push(label + ' ' + parts.join(' · '));
+    }
+    if (st.letter) lines.push('🔤 Buchstabe: <strong>' + esc(st.letter) + '</strong>');
+    if (t === 'color' && st.word)
+      lines.push('🎨 <span class="color-word" style="color:' + esc(st.ink || '#fff') + '">' +
+        esc(st.word) + '</span> – welche Farbe hat die Schrift?');
+    if (st.current != null && t === 'card') lines.push('🂡 Aktuelle Karte: <strong>' + esc(st.current) + '</strong> – höher oder tiefer?');
+    if (st.result != null && ['wheel', 'coin', 'slot'].indexOf(t) >= 0)
+      lines.push('🎰 Ergebnis: <strong>' + esc(Array.isArray(st.result) ? st.result.join(' ') : st.result) + '</strong>');
+    if (st.options && t === 'vote') {
+      var counts = st.options.map(function () { return 0; });
+      Object.keys(st.votes || {}).forEach(function (k) { if (counts[st.votes[k]] != null) counts[st.votes[k]]++; });
+      lines.push('🗳️ Stimmen: ' + st.options.map(function (o, i) {
+        return esc(o) + ' (' + counts[i] + ')'; }).join(' · '));
+    }
+    if (st.taps) dictLine('👆 Tipps:', st.taps, function (v) { return v; });
+    if (st.ends_at) {
+      var secs = Math.max(0, Math.round((Date.parse(st.ends_at) - Date.now()) / 1000));
+      lines.push('⏱️ Noch ca. ' + secs + ' Sekunden (Stand vom Server).');
+    }
+    if (t === 'reaction') lines.push(st.go ? '⚡ <strong class="go-text">GO! Jetzt tippen!</strong>' : '⚡ Warte auf GO …');
+    if (st.drawn && st.drawn.length) lines.push('🎱 Gezogen: ' + esc(st.drawn.join(', ')));
+    if (st.guesses && st.guesses.length)
+      lines.push('🔢 Bisher: ' + st.guesses.slice(-8).map(function (g) {
+        return esc(g.name || '') + ' ' + esc(g.number != null ? g.number + ' (' + g.hint + ')' : g.text || '');
+      }).join(' · '));
+    if (t === 'hangman') lines.push('🪢 Fehler: ' + esc(st.wrong || 0) + '/8' +
+      (st.guessed && st.guessed.length ? ' · Geraten: ' + esc(st.guessed.join(', ')) : ''));
+    if (t === 'battleship') {
+      if (st.my_ships && st.my_ships.length)
+        lines.push('🚢 Deine Schiffe auf Feldern: ' + st.my_ships.map(function (c) { return c + 1; }).join(', '));
+      var myShots = mine && st.shots ? st.shots[mine] : null;
+      if (myShots && myShots.length) lines.push('💥 Deine Schüsse: ' + myShots.map(function (s) {
+        return (s.cell + 1) + (s.hit ? ' Treffer' : ' daneben'); }).join(' · '));
+    }
+    if (t === 'kniffel') lines.push('🎲 Würfe übrig: ' + esc(st.rolls_left == null ? '?' : st.rolls_left) +
+      (st.kept ? ' · Behalten: ' + st.kept.map(function (k, i) { return k ? (i + 1) : null; }).filter(Boolean).join(', ') || 'keine' : ''));
+    if (st.deck_count != null) lines.push('🃏 Stapel: ' + esc(st.deck_count) + ' Karten');
+    if (st.hand_counts) dictLine('✋ Karten:', st.hand_counts, function (v) { return v; });
+    if (t === 'bowling' && st.pins) lines.push('🎳 Pins stehen: ' + st.pins.filter(Boolean).length + '/10');
+    if (t === 'minigolf' && st.ball && st.hole)
+      lines.push('⛳ Ball (' + Math.round(st.ball.x) + ',' + Math.round(st.ball.y) + ') · Loch (' +
+        Math.round(st.hole.x) + ',' + Math.round(st.hole.y) + ')');
+    if (t === 'billiard' && st.balls)
+      lines.push('🎱 Kugeln übrig: ' + st.balls.filter(function (b) { return !b.pocket; }).length +
+        ' · Weiß (' + Math.round(st.cue.x) + ',' + Math.round(st.cue.y) + ')');
+    if (t === 'racing') {
+      dictLine('🏎️ Strecke:', st.distance, function (v) { return v + '/' + (st.finish || 50); });
+      if (mine && st.lanes) lines.push('Deine Spur: ' + (st.lanes[mine] + 1) +
+        ' · Hindernis auf Spur ' + ((st.obstacle_lane || 0) + 1));
+    }
+    if (t === 'snake' && mine && st.snakes && st.snakes[mine])
+      lines.push('🐍 Dein Kopf: Feld ' + (st.snakes[mine][st.snakes[mine].length - 1] + 1) +
+        ' · Apfel: Feld ' + ((st.apple || 0) + 1));
+    if (t === 'labyrinth' && mine && st.pos)
+      lines.push('👾 Deine Position: Feld ' + (st.pos[mine] + 1) + ' · Geister: ' +
+        (st.ghosts || []).map(function (g) { return g + 1; }).join(', ') +
+        ' · Punkte übrig: ' + (st.pellets || []).length);
+    if (t === 'flappy' && mine && st.birds && st.birds[mine])
+      lines.push('🔥 Deine Höhe: ' + Math.round(st.birds[mine].y) + ' · Lücke bei ' +
+        Math.round((st.obstacle || {}).gap || 0));
+    if (t === 'blocks' && mine && st.pieces && st.pieces[mine])
+      lines.push('🧱 Dein Stein: Spalte ' + (st.pieces[mine].x + 1) + ' · Reihen: ' +
+        (((st.boards || {})[mine] || []).filter(Boolean).length) + ' Felder gefüllt');
+    if (t === 'fishing') dictLine('🐟 Fänge:', st.catches, function (v) { return v; });
+    if (st.throws) dictLine('🎯 Würfe:', st.throws, function (v) { return v + '/5'; });
+    if (st.strokes) dictLine('⛳ Schläge:', st.strokes, function (v) { return v; });
+    return lines.map(function (l) { return '<p class="roomhint state-line">' + l + '</p>'; }).join('');
   }
   function renderGameState(room, me) {
     var box = $('gameActions'), st = room.state;
@@ -1233,6 +1539,8 @@
       box.innerHTML = '<p class="roomhint">🎮 Spielstand wird vom Server geladen …</p>';
       return;
     }
+    var actions = Array.isArray(st.actions) ? st.actions : [];
+    var isPlayer = !!(me && !me.spectator);
     var html = '<div class="gamestate" aria-live="polite">';
     html += '<p class="gamemsg">' + esc(st.message || 'Spiel läuft.') + '</p>';
     html += '<p class="roomhint">Runde ' + esc(st.round == null ? (room.round || 1) : st.round) +
@@ -1241,10 +1549,11 @@
           ? ' · Warten auf: ' + st.waiting_for.map(function (x) { return esc(seatLabel(room, x)); }).join(', ')
           : '')) + '</p>';
     if (st.question && st.question.q) html += '<p class="gameq">' + esc(st.question.q) + '</p>';
+    if (st.question && st.question.sound && st.question.sound.length)
+      html += '<button type="button" class="detailbtn" data-sound="1">🔊 Ton anhören</button>';
     if (st.phrase) html += '<p class="gameq">Satz: ' + esc(st.phrase) + '</p>';
     if (st.scrambled) html += '<p class="gameq">Buchstaben: ' + esc(st.scrambled) + '</p>';
-    if (st.masked) html += '<p class="gameq">' + esc(st.masked) +
-      (st.wrong && st.wrong.length ? ' · Falsch: ' + esc(st.wrong.join(', ')) : '') + '</p>';
+    if (st.masked) html += '<p class="gameq">' + esc(st.masked) + '</p>';
     if (st.categories && st.categories.length)
       html += '<p class="roomhint">Kategorien: ' + esc(st.categories.join(', ')) + '</p>';
     if (st.clues && st.clues.length)
@@ -1252,20 +1561,54 @@
         return '<li>' + esc(c.clue) + ' (' + esc(c.len) + ')' +
           (c.solved_by ? ' ✓ ' + esc(c.answer || '') : '') + '</li>';
       }).join('') + '</ol>';
-    if (Array.isArray(st.board) && st.board.length && st.board.every(function (v) {
-        return v == null || typeof v !== 'object'; }))
+    html += stateLines(room, st);
+    // --- Bretter / Tisch / Wuerfel (3D, lokal animiert) ---
+    var rollAction = actions.find(function (a) { return a.id === 'roll'; });
+    var canRoll = !!(rollAction && isPlayer && room.status === 'playing');
+    var diceVal = room.gameType === 'ludo' || room.gameType === 'kniffel'
+      ? (Array.isArray(st.dice) ? st.dice[0] : st.dice) : null;
+    if (room.gameType === 'ludo' && st.tokens) {
+      var canMove = isPlayer && room.status === 'playing'
+        ? actions.filter(function (a) { return a.id === 'move' && a.body; })
+            .map(function (a) { return a.body.token; }) : [];
+      html += boardWrap(ludoBoard(room, st, canMove), 'Ludo-Brett');
+      var turnSeat = st.turn_seat;
+      html += '<div class="dice-row">' + dice3d(diceVal, false, canRoll) +
+        '<div><p class="roomhint">' + (canRoll
+          ? '<strong>Du bist dran – würfle selbst!</strong> Würfel antippen/ziehen oder Knopf tippen. Ergebnis kommt vom Server.'
+          : diceVal ? '🎲 Gewürfelt: <strong>' + diceVal + '</strong>' +
+              (turnSeat ? ' · ' + esc(seatLabel(room, turnSeat)) + ' zieht' : '')
+            : turnSeat ? esc(seatLabel(room, turnSeat)) + ' würfelt … (Bot würfelt selbst sichtbar)'
+              : 'Warten aufs Würfeln …') + '</p>' +
+        (canRoll ? '<button type="button" class="playbtn dice-btn" data-roll-btn="1">🎲 Selbst würfeln</button>' : '') +
+        '</div></div>';
+    } else if (['chess', 'checkers', 'mill', 'connect4', 'tictactoe', 'memory', 'sudoku'].indexOf(room.gameType) >= 0) {
+      html += boardWrap(gridBoard(room, st, isPlayer && room.status === 'playing' ? actions : []),
+        { chess: 'Schachbrett', checkers: 'Dame-Brett', mill: 'Mühle-Brett', connect4: 'Vier-gewinnt-Brett',
+          tictactoe: 'Tic-Tac-Toe', memory: 'Memory-Tisch', sudoku: 'Sudoku' }[room.gameType]);
+    } else if (['maumau', 'stack', 'domino'].indexOf(room.gameType) >= 0) {
+      var canPlay = isPlayer && room.status === 'playing' &&
+        actions.some(function (a) { return a.id === 'play'; });
+      html += boardWrap(cardsTable(room, st, canPlay), 'Kartentisch');
+    } else if (room.gameType === 'kniffel' && Array.isArray(st.dice)) {
+      html += '<div class="dice-row">' + st.dice.map(function (d) {
+        return dice3d(d, false, canRoll); }).join('') + '</div>' +
+        '<p class="roomhint">Würfel: ' + esc(st.dice.join(', ')) +
+        (canRoll ? ' · <strong>Du würfelst selbst</strong> (Knopf unten, Behalten wird gefragt).' : '') + '</p>';
+    } else if (room.gameType === 'dice') {
+      html += '<div class="dice-row">' + dice3d(st.my_roll || 1, false, canRoll) +
+        '<p class="roomhint">' + (canRoll ? '<strong>Du würfelst selbst!</strong> Würfel antippen/ziehen oder Knopf unten.'
+          : st.my_roll ? 'Dein Wurf: ' + st.my_roll : 'Warten auf Würfe …') + '</p></div>';
+    } else if (Array.isArray(st.board) && st.board.length && st.board.every(function (v) {
+        return v == null || typeof v !== 'object'; })) {
       html += '<p class="gameboard">' + st.board.map(function (v, i) {
         return '<span>' + esc(v === '' || v == null ? '·' : v) + '<small>' + (i + 1) + '</small></span>';
       }).join('') + '</p>';
-    if (st.my_hand && st.my_hand.length)
-      html += '<p class="roomhint">Deine Hand: ' + st.my_hand.map(function (c, i) {
-        return (i + 1) + '. ' + esc(Array.isArray(c) ? c.join('|')
-          : (c && typeof c === 'object' ? ((c.r || '') + (c.s || c.c || '')) : c));
-      }).join(' · ') + '</p>';
+    }
     if (st.my_card && st.my_card.length)
-      html += '<p class="roomhint">Deine Bingo-Karte: ' + esc(st.my_card.join(', ')) + '</p>';
-    if (st.dice && st.dice.length)
-      html += '<p class="roomhint">Würfel: ' + esc(st.dice.join(', ')) + '</p>';
+      html += '<p class="roomhint">Deine Bingo-Karte: ' + esc(st.my_card.map(function (n) {
+        return (st.drawn || []).indexOf(n) >= 0 ? '[' + n + ']' : n; }).join(', ')) +
+        ' ([ ] = schon gezogen)</p>';
     var winner = room.winner || st.winner;
     if (winner)
       html += '<p class="gamewinner">🏆 Gewinner: ' + esc(seatLabel(room, winner.seat)) + '</p>';
@@ -1277,7 +1620,6 @@
         return '<li>' + esc(r.rank) + '. ' + esc(seatLabel(room, r.seat)) +
           ' – ' + esc(r.score) + ' Punkte' + (r.seat === room.mySeat ? ' (du)' : '') + '</li>';
       }).join('') + '</ol>';
-    var actions = Array.isArray(st.actions) ? st.actions : [];
     if (room.status === 'playing' && me && me.spectator)
       html += '<p class="roomhint">👁 Du bist Zuschauer: zusehen + Chat. Mitspielen geht über ' +
         '„Bot-Platz übernehmen“ an einem Bot-Platz oben – Punkte und Hand des Platzes bleiben.</p>';
@@ -1286,7 +1628,8 @@
         'dann kannst du einen Bot-Platz übernehmen.</p>';
     else if (room.status === 'playing' && actions.length)
       html += '<div class="roombtns">' + actions.map(function (a, i) {
-        return '<button type="button" class="detailbtn" data-game-action="' + i + '"' +
+        return '<button type="button" class="detailbtn" data-game-action="' + i +
+          '" data-focus-key="action-' + esc(a.id) + '-' + i + '"' +
           (roomBusy ? ' disabled' : '') + '>' + esc(a.label || a.id) + '</button>';
       }).join('') + '</div>';
     else if (room.status === 'playing')
@@ -1296,80 +1639,331 @@
     box.querySelectorAll('[data-game-action]').forEach(function (b) {
       b.onclick = function () { return sendGameAction(actions[Number(b.dataset.gameAction)]); };
     });
+    // 3D-Ansicht: Slider + Ziehen auf dem Brett (nicht auf Figuren).
+    box.querySelectorAll('[data-board]').forEach(function (r) {
+      r.addEventListener('input', function () {
+        if (r.dataset.board === 'zoom') boardView.zoom = Number(r.value) / 100;
+        else boardView[r.dataset.board] = Number(r.value);
+        applyBoardView(box);
+      });
+    });
+    var reset = box.querySelector('[data-board-reset]');
+    if (reset) reset.onclick = function () {
+      boardView = { tilt: 34, spin: 0, zoom: 1 }; applyBoardView(box);
+    };
+    var scene = box.querySelector('.board3d-scene');
+    if (scene) {
+      var drag = null;
+      scene.addEventListener('pointerdown', function (e) {
+        if (e.target.closest('button,input')) return;
+        drag = { x: e.clientX, y: e.clientY, spin: boardView.spin, tilt: boardView.tilt };
+      });
+      scene.addEventListener('pointermove', function (e) {
+        if (!drag) return;
+        boardView.spin = Math.max(-70, Math.min(70, drag.spin + (e.clientX - drag.x) / 3));
+        boardView.tilt = Math.max(0, Math.min(62, drag.tilt + (e.clientY - drag.y) / 3));
+        applyBoardView(box);
+      });
+      ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (ev) {
+        scene.addEventListener(ev, function () { drag = null; });
+      });
+    }
+    // Wuerfeln: nur Spieler am Zug, selbst tippen/ziehen.
+    function doRoll() { if (rollAction && canRoll && !roomBusy) sendGameAction(rollAction); }
+    var rollBtn = box.querySelector('[data-roll-btn]');
+    if (rollBtn) rollBtn.onclick = doRoll;
+    box.querySelectorAll('[data-dice-roll]').forEach(function (d) {
+      d.addEventListener('click', doRoll);
+      d.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); doRoll(); }
+      });
+      var sx = null;
+      d.addEventListener('pointerdown', function (e) { sx = e.clientX + e.clientY; });
+      d.addEventListener('pointerup', function (e) {
+        if (sx != null && Math.abs(e.clientX + e.clientY - sx) > 24) doRoll();
+        sx = null;
+      });
+    });
+    // Bot-/Fremd-Wurf sichtbar animieren, sobald Server-Ergebnis da ist.
+    var diceKey = room.id + ':' + room.gameType + ':' + (diceVal || '') + ':' +
+      (st.turn_seat || '') + ':' + (st.round || '');
+    if (diceVal && diceKey !== prevDiceKey) {
+      var first = !prevDiceKey;
+      prevDiceKey = diceKey;
+      if (!first && !reducedMotion()) box.querySelectorAll('.dice3d').forEach(function (d) {
+        d.classList.add('rolling');
+        setTimeout(function () { d.classList.remove('rolling'); }, 950);
+      });
+    }
+    // Ludo-Figuren: antippen oder ziehen; Schritt-Animation +
+    // Schlagen (Figur fliegt zurueck ins Haus).
+    box.querySelectorAll('.ludo-token.movable').forEach(function (tok) {
+      tok.onclick = function () {
+        var act = actions.find(function (a) {
+          return a.id === 'move' && a.body && a.body.token === Number(tok.dataset.token);
+        });
+        if (act) sendGameAction(act);
+      };
+      tok.addEventListener('pointerdown', function (e) { tok.dataset.sx = e.clientX; tok.dataset.sy = e.clientY; });
+      tok.addEventListener('pointerup', function (e) {
+        var dx = e.clientX - Number(tok.dataset.sx || e.clientX);
+        var dy = e.clientY - Number(tok.dataset.sy || e.clientY);
+        if (Math.hypot(dx, dy) > 28) tok.click();
+      });
+    });
+    if (room.gameType === 'ludo' && st.tokens && !reducedMotion()) {
+      box.querySelectorAll('.ludo-token').forEach(function (tok) {
+        var key = tok.dataset.seat + ':' + tok.dataset.token;
+        var now = Number(tok.dataset.pos), before = prevTokens[key];
+        if (before != null && before !== now) {
+          var pi = (st.players || []).findIndex(function (p) { return p.seat === tok.dataset.seat; });
+          var steps = [], p;
+          if (now === -1 && before >= 0) { tok.classList.add('captured'); }
+          else if (before === -1) steps = [0];
+          else for (p = before + 1; p <= now; p++) steps.push(p);
+          if (steps.length > 1) {
+            var idx = 0;
+            var startXY = ludoXY(pi, before, Number(tok.dataset.token));
+            tok.style.left = (startXY[0] * 9.09 + 4.5) + '%';
+            tok.style.top = (startXY[1] * 9.09 + 4.5) + '%';
+            var iv = setInterval(function () {
+              if (idx >= steps.length || !tok.isConnected) { clearInterval(iv); return; }
+              var xy = ludoXY(pi, steps[idx++], Number(tok.dataset.token));
+              tok.style.left = (xy[0] * 9.09 + 4.5) + '%';
+              tok.style.top = (xy[1] * 9.09 + 4.5) + '%';
+            }, 220);
+          }
+        }
+        prevTokens[key] = now;
+      });
+    } else if (room.gameType === 'ludo' && st.tokens) {
+      box.querySelectorAll('.ludo-token').forEach(function (tok) {
+        prevTokens[tok.dataset.seat + ':' + tok.dataset.token] = Number(tok.dataset.pos);
+      });
+    }
+    // Brett-Felder antippen (Schach/Dame/Muehle/Vier/Tic/Memory/Sudoku).
+    box.querySelectorAll('[data-cell]').forEach(function (cell) {
+      cell.onclick = function () {
+        var i = Number(cell.dataset.cell), t = room.gameType;
+        if (!isPlayer || roomBusy) return;
+        if (t === 'tictactoe' || t === 'memory') {
+          var act = actions.find(function (a) { return a.body && a.body.cell === i; });
+          if (act) sendGameAction(act);
+          return;
+        }
+        if (t === 'connect4') {
+          var col = i % 7;
+          var act2 = actions.find(function (a) { return a.body && a.body.column === col; });
+          if (act2) sendGameAction(act2);
+          return;
+        }
+        if (t === 'sudoku') {
+          var move = actions.find(function (a) { return a.id === 'move'; });
+          if (move) sendGameAction(move, { cell: i });
+          return;
+        }
+        if (t === 'mill' && st.phase === 'remove') {
+          var rem = actions.find(function (a) { return a.id === 'remove'; });
+          if (rem) sendGameAction(rem, { cell: i });
+          return;
+        }
+        // Schach/Dame/Muehle: Figur waehlen, dann Ziel.
+        if (selectedCell == null) { selectedCell = i; renderRoom(); return; }
+        if (selectedCell === i) { selectedCell = null; renderRoom(); return; }
+        var mv = actions.find(function (a) { return a.id === 'move'; });
+        var from = selectedCell; selectedCell = null;
+        if (mv) sendGameAction(mv, t === 'mill' ? { from: from, to: i } : { from: from, to: i });
+      };
+    });
+    // Karten antippen zum Legen.
+    box.querySelectorAll('[data-hand]').forEach(function (card) {
+      card.onclick = function () {
+        var play = actions.find(function (a) { return a.id === 'play'; });
+        if (play) sendGameAction(play, { index: Number(card.dataset.hand) });
+      };
+    });
+    // Geraeusche-Quiz: Ton lokal abspielen (Frequenzen vom Server).
+    var soundBtn = box.querySelector('[data-sound]');
+    if (soundBtn) soundBtn.onclick = function () {
+      try {
+        var AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) { roomMsg('Ton geht auf diesem Gerät nicht.'); return; }
+        var ctx = new AC();
+        (st.question.sound || []).forEach(function (freq, i) {
+          var o = ctx.createOscillator(), g = ctx.createGain();
+          o.frequency.value = freq; o.connect(g); g.connect(ctx.destination);
+          g.gain.value = 0.12;
+          o.start(ctx.currentTime + i * 0.28); o.stop(ctx.currentTime + i * 0.28 + 0.22);
+        });
+      } catch (e) { roomMsg('Ton ging gerade nicht.'); }
+    };
+    // Gewinnen: Konfetti nur bei echtem Server-Gewinner, einmalig.
+    if (winner && room.status === 'finished' && !reducedMotion()) {
+      var key2 = room.id + ':' + winner.seat;
+      if (confettiKey !== key2) {
+        confettiKey = key2;
+        var conf = document.createElement('div');
+        conf.className = 'confetti'; conf.setAttribute('aria-hidden', 'true');
+        for (var ci = 0; ci < 60; ci++) {
+          var piece = document.createElement('span');
+          piece.style.left = Math.random() * 100 + '%';
+          piece.style.background = PLAYER_COLORS[ci % 4];
+          piece.style.animationDelay = (Math.random() * 0.6) + 's';
+          conf.appendChild(piece);
+        }
+        document.body.appendChild(conf);
+        setTimeout(function () { conf.remove(); }, 3600);
+      }
+    }
   }
-  function actionBody(room, a) {
+  function actionBody(room, a, preset) {
     if (a.body && typeof a.body === 'object') return a.body;
     var t = room.gameType, ask = function (q) {
       return typeof prompt === 'function' ? prompt(q) : null;
     }, v;
+    function num(q, min, max) {
+      var raw = ask(q); if (raw == null) return null;
+      var n = Number(String(raw).trim());
+      if (!Number.isInteger(n) || n < min || n > max) {
+        roomMsg('⚠️ Bitte eine ganze Zahl von ' + min + ' bis ' + max + ' eingeben – nichts gesendet.');
+        return null;
+      }
+      return n;
+    }
     if (t === 'guess' && a.id === 'guess') {
-      v = ask('Deine Zahl (1–100):'); if (v == null) return null;
-      return { number: Number(v) };
+      v = num('Deine Zahl (1–100):', 1, 100); if (v == null) return null;
+      return { number: v };
     }
     if ((t === 'word' || t === 'hangman' || t === 'typing') &&
         (a.id === 'guess' || a.id === 'submit')) {
       v = ask(t === 'hangman' ? 'Ein Buchstabe:' : 'Deine Antwort:');
       if (v == null || !v.trim()) return null;
-      return { text: v.trim() };
+      return { text: t === 'hangman' ? v.trim().slice(0, 1) : v.trim() };
     }
     if (t === 'citycountry' && a.id === 'submit') {
-      v = ask('Antworten mit Komma trennen (' +
-        ((room.state.categories || []).join(', ')) + '):');
+      var cats = (room.state && room.state.categories) || [];
+      v = ask('Buchstabe ' + ((room.state && room.state.letter) || '?') +
+        ' – Antworten mit Komma trennen (' + cats.join(', ') + '):');
       if (v == null) return null;
-      return { answers: v.split(',').map(function (x) { return x.trim(); }) };
+      var answers = v.split(',').map(function (x) { return x.trim(); });
+      if (cats.length && answers.length !== cats.length) {
+        roomMsg('⚠️ Bitte genau ' + cats.length + ' Antworten mit Komma trennen – nichts gesendet.');
+        return null;
+      }
+      return { answers: answers };
     }
     if (t === 'crossword' && a.id === 'submit') {
-      var idx = ask('Hinweis-Nummer (1 = erster):'); if (idx == null) return null;
+      var clues = (room.state && room.state.clues) || [];
+      var idx = num('Hinweis-Nummer (1–' + Math.max(1, clues.length) + '):', 1, Math.max(1, clues.length));
+      if (idx == null) return null;
       v = ask('Dein Wort:'); if (v == null || !v.trim()) return null;
-      return { index: Number(idx) - 1, text: v.trim() };
+      return { index: idx - 1, text: v.trim() };
     }
     if (t === 'battleship' && a.id === 'move') {
-      v = ask('Feld-Nummer (0–63):'); if (v == null) return null;
-      return { cell: Number(v) };
+      v = num('Feld-Nummer (1–64, wie auf dem Brett):', 1, 64); if (v == null) return null;
+      return { cell: v - 1 };
     }
     if ((t === 'chess' || t === 'checkers') && a.id === 'move') {
-      var from = ask('Von Feld (0–63):'); if (from == null) return null;
-      v = ask('Nach Feld (0–63):'); if (v == null) return null;
-      return { from: Number(from), to: Number(v) };
+      if (preset && preset.from != null) return preset;
+      var from = num('Von Feld (1–64):', 1, 64); if (from == null) return null;
+      v = num('Nach Feld (1–64):', 1, 64); if (v == null) return null;
+      return { from: from - 1, to: v - 1 };
     }
     if (t === 'mill' && a.id === 'remove') {
-      v = ask('Feld des Gegnersteins (0–23):'); if (v == null) return null;
-      return { cell: Number(v) };
+      if (preset && preset.cell != null) return preset;
+      v = num('Feld des Gegnersteins (1–24):', 1, 24); if (v == null) return null;
+      return { cell: v - 1 };
     }
     if (t === 'mill' && a.id === 'move') {
-      var mf = ask('Von Feld (leer lassen = neu setzen):'); if (mf == null) return null;
-      v = ask('Nach Feld (0–23):'); if (v == null) return null;
-      return mf.trim() === '' ? { to: Number(v) } : { from: Number(mf), to: Number(v) };
+      if (preset && preset.to != null) return preset;
+      var mf = ask('Von Feld 1–24 (leer lassen = neu setzen):'); if (mf == null) return null;
+      v = num('Nach Feld (1–24):', 1, 24); if (v == null) return null;
+      if (mf.trim() === '') return { to: v - 1 };
+      var mfn = Number(mf.trim());
+      if (!Number.isInteger(mfn) || mfn < 1 || mfn > 24) {
+        roomMsg('⚠️ Von-Feld bitte 1–24 oder leer – nichts gesendet.'); return null;
+      }
+      return { from: mfn - 1, to: v - 1 };
+    }
+    if (t === 'kniffel' && a.id === 'roll') {
+      // Behalten selbst waehlen; erster Wurf ohne Behalten.
+      if (room.state && room.state.rolls_left != null && room.state.rolls_left < 3) {
+        v = ask('Welche Würfel behalten? Nummern 1–5 mit Komma (leer = keine): ' +
+          (room.state.dice || []).join(', '));
+        if (v == null) return null;
+        var kept = [false, false, false, false, false];
+        v.split(',').forEach(function (x) {
+          var n = Number(x.trim()); if (n >= 1 && n <= 5) kept[n - 1] = true;
+        });
+        return { kept: kept };
+      }
+      return { kept: [false, false, false, false, false] };
     }
     if (t === 'kniffel' && a.id === 'score') {
-      v = ask('Kategorie (z. B. Einser, Dreierpasch, Kniffel):');
+      var cats2 = ['Einer', 'Zweier', 'Dreier', 'Vierer', 'Fünfer', 'Sechser',
+        'Dreierpasch', 'Viererpasch', 'Full House', 'Kleine Straße', 'Große Straße', 'Kniffel', 'Chance'];
+      v = ask('Kategorie genau so schreiben:\n' + cats2.join(', '));
       if (v == null || !v.trim()) return null;
-      return { category: v.trim() };
+      var match = cats2.find(function (c) { return c.toLowerCase() === v.trim().toLowerCase(); });
+      if (!match) { roomMsg('⚠️ Kategorie gibt es so nicht – nichts gesendet.'); return null; }
+      return { category: match };
     }
     if (['maumau', 'stack', 'domino'].indexOf(t) >= 0 && a.id === 'play') {
-      v = ask('Nummer aus deiner Hand (siehe oben):'); if (v == null) return null;
-      var body = { index: Number(v) - 1 };
+      var hand = (room.state && room.state.my_hand) || [];
+      var index = preset && preset.index != null ? preset.index
+        : num('Nummer aus deiner Hand (1–' + Math.max(1, hand.length) + '):', 1, Math.max(1, hand.length)) - 1;
+      if (index == null || index < 0) return null;
+      var body = { index: index };
+      var card = hand[index];
       if (t === 'domino') {
         var side = ask('Seite: links oder rechts? (leer = rechts)');
         if (side == null) return null;
         body.side = /links/i.test(side) ? 'left' : 'right';
       }
+      if (t === 'maumau' && card && card.r === 'B') {
+        v = ask('Wunschfarbe: ♠ ♥ ♦ oder ♣ (leer = ♥)');
+        if (v == null) return null;
+        body.wish = ['♠', '♥', '♦', '♣'].indexOf(v.trim()) >= 0 ? v.trim() : '♥';
+      }
+      if (t === 'stack' && card && card.c === 'Wild') {
+        v = ask('Wunschfarbe: Rot, Blau, Grün oder Gelb (leer = Rot)');
+        if (v == null) return null;
+        var wish = ['Rot', 'Blau', 'Grün', 'Gelb'].find(function (c) {
+          return c.toLowerCase() === v.trim().toLowerCase(); });
+        body.wish = wish || 'Rot';
+      }
       return body;
     }
     if (t === 'sudoku' && a.id === 'move') {
-      var cell = ask('Feld-Nummer (0–80):'); if (cell == null) return null;
-      v = ask('Zahl (1–9):'); if (v == null) return null;
-      return { cell: Number(cell), value: Number(v) };
+      var cell = preset && preset.cell != null ? preset.cell + 1
+        : num('Feld-Nummer (1–81):', 1, 81);
+      if (cell == null) return null;
+      v = num('Zahl (1–9):', 1, 9); if (v == null) return null;
+      return { cell: cell - 1, value: v };
     }
     if (t === 'racing' && a.id === 'steer') {
-      v = ask('Spur (0, 1 oder 2):'); if (v == null) return null;
-      return { lane: Number(v) };
+      v = num('Spur (1, 2 oder 3):', 1, 3); if (v == null) return null;
+      return { lane: v - 1 };
+    }
+    // Arcade: Richtung/Kraft selbst waehlen statt stiller Defaults.
+    if (a.id === 'play' && ['billiard', 'bowling', 'darts', 'minigolf', 'basketball'].indexOf(t) >= 0) {
+      var dir = ask(t === 'basketball' ? 'Wurf: flach, mittel oder steil? (leer = mittel)'
+        : 'Richtung: links, gerade/mitte oder rechts? (leer = gerade)');
+      if (dir == null) return null;
+      var power = num('Kraft (10–100, leer geht nicht – z. B. 70):', 10, 100);
+      if (power == null) return null;
+      var d = dir.trim().toLowerCase();
+      if (t === 'darts') return { x: d === 'links' ? -35 : d === 'rechts' ? 35 : 0,
+        y: power >= 85 ? -30 : power <= 40 ? 30 : 0 };
+      if (t === 'basketball') return { angle: d === 'flach' ? 38 : d === 'steil' ? 66 : 52, power: power };
+      if (t === 'bowling') return { angle: d === 'links' ? -6 : d === 'rechts' ? 6 : 0, power: power };
+      return { angle: d === 'links' ? -18 : d === 'rechts' ? 18 : 0, power: power };
     }
     return {};
   }
-  async function sendGameAction(a) {
+  async function sendGameAction(a, preset) {
     if (!currentRoom || !a || roomBusy) return;
-    var body = actionBody(currentRoom, a);
+    var body = actionBody(currentRoom, a, preset);
     if (body == null) return; // abgebrochen, nichts gesendet
     setRoomBusy(true);
     try {
@@ -1408,13 +2002,18 @@
   }
   async function pollRoom() {
     if (!currentRoom || document.hidden) return;
+    var roomId = currentRoom.id;
     try {
-      var d = await roomApi('/' + currentRoom.id, 'GET');
+      var d = await roomApi('/' + roomId, 'GET');
+      // 623: Raum wurde inzwischen verlassen/gewechselt – alte
+      // Antwort darf den neuen Stand nicht ueberschreiben.
+      if (!currentRoom || currentRoom.id !== roomId) return;
       if (d.room) { currentRoom = normalizeRoom(d.room); pollFails = 0; }
       await pollChat();
       renderRoom();
       if (currentRoom && currentRoom.status === 'finished' && roomPoll) clearInterval(roomPoll);
     } catch (e) {
+      if (!currentRoom || currentRoom.id !== roomId) return;
       pollFails++; renderRoom(); // letzten echten Stand behalten + markieren
     }
   }
@@ -1454,7 +2053,7 @@
   // 521: Oeffentliche Raeume – nur echte Server-Liste, kein Code
   // in der Liste, Beitritt als Spieler oder Zuschauer.
   async function loadPublicRooms() {
-    if (roomBusy) return;
+    if (roomBusy) { publicRefreshQueued = true; return; }
     setRoomBusy(true);
     $('publicRoomsHint').textContent = 'Öffentliche Räume werden geladen …';
     try {
@@ -1678,6 +2277,26 @@
       }
     }
   };
+  // 627: Revanche = neuer Raum gleiches Spiel/Einstellungen,
+  // ehrlich mit neuem Code (alter Raum bleibt beendet).
+  var rematchBtn = $('roomRematch');
+  if (rematchBtn) rematchBtn.onclick = function () {
+    if (!currentRoom) return;
+    $('roomGame').value = currentRoom.gameType;
+    fillRoomMax();
+    $('roomMax').value = String(Math.min(Number($('roomMax').max || currentRoom.maxPlayers),
+      currentRoom.maxPlayers));
+    if (!$('roomMax').value) $('roomMax').selectedIndex = $('roomMax').options.length - 1;
+    $('roomVisibility').value = currentRoom.visibility === 'public' ? 'public' : 'code';
+    $('roomTitle').value = currentRoom.title || '';
+    $('roomAi').value = currentRoom.aiFill ? 'fill' : 'off';
+    $('roomAiStrength').value = currentRoom.aiStrength === 'leicht' ? 'leicht' : 'normal';
+    roomMsg('🔁 Revanche vorbereitet: Einstellungen übernommen – „Raum erstellen“ tippen, ' +
+      'dann den neuen Code teilen. Der alte Raum bleibt beendet.');
+    var panel = $('roomPanel');
+    if (panel.scrollIntoView) panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    $('roomCreate').focus({ preventScroll: true });
+  };
   async function sendChat() {
     var input = $('chatInput'), text = input.value.trim();
     if (!currentRoom || !text || roomBusy) {
@@ -1841,6 +2460,9 @@
           '<button type="button" class="playbtn" data-local-act="again">Neue Zahl</button>');
         return;
       }
+      // 628: Dein Hinweis gilt auch fuer den Bot (faires Rennen).
+      if (guess < local.secret) local.lo = Math.max(local.lo, guess + 1);
+      else local.hi = Math.min(local.hi, guess - 1);
       if (bg < local.secret) local.lo = Math.max(local.lo, bg + 1);
       else local.hi = Math.min(local.hi, bg - 1);
       localRender('<p>Deine Zahl ' + guess + ' ist ' + (guess < local.secret ? 'zu klein' : 'zu groß') +
@@ -1869,6 +2491,7 @@
       : /glück|viel spaß/i.test(text) ? 'Danke, dir auch viel Spaß!'
       : 'Verstanden! Ich bin nur die lokale KI auf diesem Gerät – echte Mitspieler kommen über den Raum-Code dazu.';
     log.innerHTML += '<p class="chatmsg"><strong>🤖 Bot Tim (KI):</strong> ' + esc(reply) + '</p>';
+    while (log.children.length > 60) log.removeChild(log.firstChild);
     log.scrollTop = log.scrollHeight;
   }
   $('localChatSend').onclick = sendLocalChat;
@@ -1885,6 +2508,8 @@
     roomErrorText: roomErrorText, loadPublicRooms: loadPublicRooms,
     state: function () { return { room: currentRoom, meId: roomMeId, chatAfter: chatAfter, chat: chatMsgs }; }
   };
+  window.FLIVANTO_GAMES_ROOM.board = { ludoXY: ludoXY, dice3d: dice3d,
+    stateLines: stateLines, actionBody: actionBody, renderGameState: renderGameState, view: function () { return boardView; } };
   window.FLIVANTO_GAMES_ROOM.local = {
     start: startLocal, act: localAct,
     state: function () { return local; }

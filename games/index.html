@@ -42,12 +42,18 @@
      mit Cursor (auch über 100 Nachrichten), Bots immer
      Bot Tim/Bot Lisa … (KI), Bot-Platz-Übernahme mit
      ehrlichem Ergebnis, letzter Raum wieder öffenbar,
-     Poll-Fehler als veralteter Stand markiert. -->
+     Poll-Fehler als veralteter Stand markiert.
+     Snapshot 52 (KI3, 621-630 + 3D): echte Spielbretter mit
+     3D-Ansicht (ziehen/Slider/Zoom), bewegbare Figuren antippen/
+     ziehen, jeder wuerfelt selbst am Zug (3D-Wuerfel, Bot
+     wuerfelt sichtbar selbst, Ergebnis vom Server), Animationen
+     fuer Ziehen/Schlagen/Karten/Gewinnen, Revanche-Raum. -->
 <main>
  <button type="button" class="back" id="backHome">← Home</button>
  <p class="hello">🎮 Spiele-Raum</p>
  <h1>57 Spiele für dein <span class="grad">Live</span></h1>
  <p class="sub">Alle 57 Spiele gehen im Live <strong>oder ohne Stream im Raum</strong>: Raum erstellen, Code teilen, andere treten bei – mit Spiel-Chat. Fehlen Mitspieler, füllt auf Wunsch die KI auf. Tippe auf „Regeln“ für die Kurz-Erklärung.</p>
+ <p class="hint">🧊 <strong>Echte Spielbretter in 3D:</strong> Ludo, Schach, Dame, Mühle, Vier gewinnt, Tic-Tac-Toe, Memory und Sudoku als Brett, Karten als Tisch, Würfel als 3D-Würfel. Brett ziehen oder Slider = drehen/neigen/zoomen. Figuren antippen oder ziehen, mögliche Felder leuchten. <strong>Jeder würfelt selbst, wenn er dran ist</strong> – Würfel antippen/ziehen; Bot Tim/Bot Lisa würfelt bei seinem Zug selbst sichtbar mit Animation. Ergebnis und Züge kommen immer vom Server, kein Fake.</p>
  <p class="hint">👥 Echte Menschen erkennst du am Namen, KI-Mitspieler heißen immer 🤖 z. B. „Bot Tim“ oder „Bot Lisa“ – keine Fake-Menschen. Kommst du in einen Raum, kannst du den Platz eines Bots übernehmen (Knopf am Platz), Punkte und Spielstand des Platzes bleiben und das Spiel läuft weiter. KI-Stärke ist Standard <strong>normal</strong> wie ein normaler Spieler (leicht wählbar, Standard normal, keine überstarke KI). 🏆 Punkte gibt es nur echt im laufenden Spiel, hier keine Rangliste.</p>
  <noscript><p class="hint">⚠️ Bitte JavaScript aktivieren – sonst gehen Spiele-Raum, Suche und Regeln hier nicht.</p></noscript>
  <section class="roompanel" id="roomPanel" aria-label="Spiele-Raum ohne Live">
@@ -126,6 +132,7 @@
     <button type="button" class="playbtn" id="roomStart">Spiel starten</button>
     <button type="button" class="detailbtn" id="roomRoleSwitch" hidden></button>
     <button type="button" class="detailbtn" id="roomEnd" hidden>Raum beenden (Host)</button>
+    <button type="button" class="playbtn" id="roomRematch" hidden>🔁 Revanche: neuen Raum, gleiches Spiel</button>
     <button type="button" class="detailbtn" id="roomLeave">Raum verlassen</button>
    </div>
    <div class="gameactions" id="gameActions" aria-label="Spiel-Aktionen"></div>
