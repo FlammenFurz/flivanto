@@ -1,12 +1,13 @@
 {
  "name": "Flivanto",
  "short_name": "Flivanto",
- "description": "8 Spiele, Live, Videochat, YouTube, Chat und Profil in einer App.",
+ "description": "Spiele, Live, YouTube, Chat und Profil in einer App.",
  "lang": "de",
  "id": "/",
  "start_url": "/",
  "scope": "/",
  "display": "standalone",
+ "categories": ["entertainment", "social"],
  "background_color": "#07031a",
  "theme_color": "#0b0620",
  "icons": [

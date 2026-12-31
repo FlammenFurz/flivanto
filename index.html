@@ -499,7 +499,7 @@ nav button.on .ico{transform:translateY(-1px) scale(1.12);
 <div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" aria-hidden="true"><div class="card"><h2 id="sheetTitle"></h2><div id="sheetBody"></div>
 <div class="actions"><button type="button" class="primary" id="sheetClose">Schließen</button></div></div></div>
 <script>
-const VERSION='2026.12.31-81';
+const VERSION='2026.12.31-82';
 const $=s=>document.querySelector(s);
 async function api(path,body){
  // Snapshot 47 (151): nie endlos haengen (Formular bliebe fuer immer
@@ -2306,6 +2306,10 @@ async function checkUpdate(restore){
 // Snapshot 41: News-Feed mit echten Updates, neueste zuerst.
 // Snapshot 45: Aufgaben 51-100, fuenf KIs.
 const NEWS=[
+ {date:'31.12.2026',version:'2026.12.31-82',title:'Aufgaben 4001–4100, ganze Plattform überarbeitet, neues Logo, kein falscher Datenbank-Fehler',
+  removed:['Kein neues Spiel – weiter genau 8 Spiele, erst laufen alle fehlerfrei','Altes Logo und falsche Meldung Datenbank nicht erreichbar bei gesunder Datenbank entfernt','Tote Knöpfe bei Ladefehler, Standort-Daten in Texten/Links/Bildern und stille Fake-Erfolge entfernt'],
+  added:['Neues besseres Flivanto-Logo: fettes F mit Flammenzungen und Live-Punkt – bei jedem App-Update wird das Logo immer besser','Mensch: Safe-Punkt je Seite schützt, mehrere Figuren auf Farb-Start und Safe-Punkten stehen nebeneinander, Menschen packen und werfen, Bildschirm zerbricht kurz als Vollbild-Effekt','YouTube-Links in jeder Schreibweise öffnen in Flivanto'],
+  fixed:['Alle 8 Spiele komplett durchgespielt: Mensch, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory, Quiz – Bot Tim/Lisa normal, Spieler kann Bot-Platz übernehmen, Spielfeld genau angepasst, Bildschirm bleibt beim Ziehen fest, 3D/2D von oben, Würfel in Spielerfarbe, Mitte neues Logo mit Farbseiten, Würfeln erst nach Zugende, Geheimnisse nie in Views','Datenbank: kurzes DDL-/Gate-Problem meldet keinen falschen Fehler mehr, wenn die Datenbank gesund ist','Live: Host plus 19 Gäste ohne Doppel-Peers, 71 Geschenke nur im Live, Filter nur Symbole, YouTube stoppt bei Live, Zurück genau eins zurück','Chat/Dating: Block und Bann gelten echt mit Server-Bestätigung, Koordinaten nie gezeigt, Bilder ohne Standort-Daten','Profil/Wallet: Erfolg nur mit widerspruchsfreiem Server-Echo, Guthaben wird nie gesenkt und nur Überschuss ist ausgebbar, Echtgeld ehrlich aus, Admin nur MrFlammenfurz','Backend/Moderation: stille Fake-Erfolge ehrlich abgelehnt, Warnung 1/2, dritter Strike 1 bis 30 Tage bis permanent, CSAM sofort permanent, Haupt-Admin nie gesperrt, Doku und Hardtekk frei','Nur Ich bin kein Roboter, keine Beispiel-Videos, kein Upload, Home-Karten ohne Rand nur Glow, Hintergrund statisch']},
  {date:'31.12.2026',version:'2026.12.31-81',title:'Aufgaben 3901–4000, ganze Plattform überarbeitet, neues Logo, alle 8 Spiele fehlerfrei',
   removed:['Kein neues Spiel – weiter genau 8 Spiele, erst laufen alle fehlerfrei','Altes Logo und Kegel-Figuren entfernt','Stille Fake-Erfolge, Geist-Animationen und Geheimnisse aus kaputtem altem Spielstand entfernt'],
   added:['Neues besseres Flivanto-Logo: Flamme mit F im Header, Home, App-Icon und Mensch-Mitte – bei jedem App-Update wird das Logo immer besser','Mensch: Safe-Punkt mit Schild auf jeder Seite, dort und auf Farb-Start wird man nicht geworfen, mehrere eigene Figuren dürfen auf dem Farb-Start stehen','Mensch-Figuren sind jetzt Menschen mit Armen und Beinen: Wer schlägt, packt die andere Figur und wirft sie ins jeweilige Haus zurück, Bildschirm zerbricht kurz als Effekt'],

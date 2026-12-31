@@ -1,43 +1,56 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 200" role="img" aria-labelledby="t d">
  <title id="t">Flivanto</title>
- <desc id="d">Eigenes Flivanto-Logo: Flamme-F-Zeichen mit Schriftzug Flivanto.</desc>
- <!-- Snapshot 85 (KI1, 3901): komplett eigenes Design, kein fremdes Asset.
-      Gleiches Flamme-F wie icon.svg, dazu Wortmarke Fli (weiss) + vanto
-      (Pink-Blau-Verlauf). Fuer dunklen Hintergrund (App-Design). -->
+ <desc id="d">Eigenes Flivanto-Logo: Flammen-F-Zeichen mit Schriftzug Flivanto.</desc>
+ <!-- Snapshot 86 (KI9, Aufgaben 4081-4090): gleiches neues Zeichen wie icon.svg
+      (fettes F, Flammenzungen-Balken, Doppelflamme, Live-Punkt), dazu Wortmarke
+      Fli (weiss) + vanto (Pink-Violett-Cyan-Verlauf) und Verlauf-Strich darunter.
+      Fuer dunklen Hintergrund (App-Design), Masse unveraendert 680x200. -->
  <defs>
   <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
    <stop offset="0" stop-color="#1b0b45"/>
    <stop offset=".55" stop-color="#0b0620"/>
    <stop offset="1" stop-color="#07031a"/>
   </linearGradient>
-  <linearGradient id="flame" x1="0" y1="1" x2=".85" y2="0">
-   <stop offset="0" stop-color="#7b2bff"/>
-   <stop offset=".48" stop-color="#ff2e88"/>
-   <stop offset=".82" stop-color="#ff5e3a"/>
-   <stop offset="1" stop-color="#ff9a1f"/>
+  <linearGradient id="fgrad" x1="0" y1="1" x2="1" y2="0">
+   <stop offset="0" stop-color="#245bff"/>
+   <stop offset=".45" stop-color="#7b2bff"/>
+   <stop offset=".8" stop-color="#ff2e88"/>
+   <stop offset="1" stop-color="#ff5e7a"/>
+  </linearGradient>
+  <linearGradient id="flame" x1="0" y1="1" x2=".35" y2="0">
+   <stop offset="0" stop-color="#ffd166"/>
+   <stop offset=".55" stop-color="#ff8a00"/>
+   <stop offset="1" stop-color="#ff4d00"/>
   </linearGradient>
   <linearGradient id="core" x1="0" y1="1" x2="0" y2="0">
-   <stop offset="0" stop-color="#ffd166"/>
+   <stop offset="0" stop-color="#ffe9a8"/>
    <stop offset="1" stop-color="#ffffff"/>
   </linearGradient>
+  <radialGradient id="glowP"><stop offset="0" stop-color="#ff2e88" stop-opacity=".34"/><stop offset="1" stop-color="#ff2e88" stop-opacity="0"/></radialGradient>
+  <radialGradient id="glowB"><stop offset="0" stop-color="#2255ff" stop-opacity=".32"/><stop offset="1" stop-color="#2255ff" stop-opacity="0"/></radialGradient>
   <linearGradient id="word" x1="0" y1="0" x2="1" y2="0">
    <stop offset="0" stop-color="#ff2e88"/>
    <stop offset=".55" stop-color="#7b2bff"/>
    <stop offset="1" stop-color="#22c8ff"/>
   </linearGradient>
-  <radialGradient id="glowP"><stop offset="0" stop-color="#ff2e88" stop-opacity=".42"/><stop offset="1" stop-color="#ff2e88" stop-opacity="0"/></radialGradient>
-  <radialGradient id="glowB"><stop offset="0" stop-color="#2255ff" stop-opacity=".4"/><stop offset="1" stop-color="#2255ff" stop-opacity="0"/></radialGradient>
   <clipPath id="squircle"><rect width="512" height="512" rx="116"/></clipPath>
+  <g id="mark">
+   <path fill="url(#fgrad)" d="M140 186 Q140 166 160 166 H284 C320 166 346 180 372 202 C346 224 320 238 284 238 H220 V278 H266 C292 278 314 290 336 312 C314 334 292 346 266 346 H220 V414 Q220 434 200 434 H160 Q140 434 140 414 Z"/>
+   <path fill="url(#flame)" stroke="#0d0526" stroke-width="9" stroke-linejoin="round" d="M168 220 C124 196 118 142 146 104 C154 124 166 136 180 142 C174 114 188 90 218 70 C222 104 242 126 234 164 C227 202 200 228 168 220 Z"/>
+   <path fill="url(#core)" d="M171 202 C152 186 154 158 173 138 C188 158 191 180 184 196 C180 204 174 206 171 202 Z"/>
+   <circle cx="344" cy="262" r="14" fill="#22c8ff" stroke="#0d0526" stroke-width="5"/>
+  </g>
  </defs>
  <g transform="translate(4 4) scale(.375)">
   <g clip-path="url(#squircle)">
    <rect width="512" height="512" fill="url(#bg)"/>
-   <circle cx="448" cy="34" r="240" fill="url(#glowP)"/>
-   <circle cx="30" cy="492" r="250" fill="url(#glowB)"/>
+   <circle cx="452" cy="30" r="240" fill="url(#glowP)"/>
+   <circle cx="26" cy="496" r="250" fill="url(#glowB)"/>
+   <polygon points="0,0 300,0 120,512 0,512" fill="#ffffff" opacity=".035"/>
+   <rect x="10" y="10" width="492" height="492" rx="108" fill="none" stroke="#ffffff" stroke-opacity=".09" stroke-width="2"/>
   </g>
-  <path fill="url(#flame)" d="M196 398h36c10 0 18-8 18-18v-66h66c22 0 34-12 34-26s-12-26-34-26h-66v-26c46 0 92-2 116-8 24-6 36-24 32-52-4-34-24-58-38-88-8-18-12-34-10-52-16 26-40 44-74 54-58 17-98 52-98 120v170c0 10 8 18 18 18z"/>
-  <path fill="url(#core)" d="M288 138c12 22 26 36 26 58 0 20-12 34-27 34s-27-14-27-34c0-18 12-34 28-58z"/>
-  <circle cx="396" cy="104" r="13" fill="#22c8ff"/>
+  <use href="#mark" transform="translate(8 2)"/>
  </g>
- <text x="216" y="132" font-family="system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif" font-size="96" font-weight="900" letter-spacing="-3"><tspan fill="#ffffff">Fli</tspan><tspan fill="url(#word)">vanto</tspan></text>
+ <text x="218" y="130" font-family="system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif" font-size="94" font-weight="900" letter-spacing="-3"><tspan fill="#ffffff">Fli</tspan><tspan fill="url(#word)">vanto</tspan></text>
+ <rect x="224" y="150" width="168" height="11" rx="5.5" fill="url(#word)"/>
 </svg>
