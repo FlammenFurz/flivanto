@@ -2267,6 +2267,15 @@
   function canModerate(){ return isHost() || !!state.room?.is_moderator; }
   function forceOpenSheet(sel){
     const el = $(sel); if(!el) return;
+    // Snapshot 78 (KI2, 3211-3220): Auto-Panel (Gluecksrad/Song/
+    // Frage per Poll, Geschenk-Aktion) liegt ueber dem Werkzeug-
+    // Menue (Panel z30, Dock z20) - Menue wie bei openSheet
+    // schliessen, sonst schloss Handy-Zurueck zuerst das verdeckte
+    // Menue (sichtbar passierte nichts) statt genau eine sichtbare
+    // Ebene. Emoji bleibt: es liegt unter dem Panel, die
+    // Ebenen-Reihenfolge (emoji vor panel) stimmt dafuer schon.
+    if(els.toolsMenu) els.toolsMenu.hidden = true;
+    els.toolsBtn?.setAttribute('aria-expanded','false');
     $$('.panel.sheet-open').forEach(x=>{ if(x !== el) x.classList.remove('sheet-open'); });
     el.classList.add('sheet-open');
     syncBackStack(); // 71: auch automatisch geoeffnetes Panel ist eine Ebene
@@ -2892,6 +2901,17 @@
       ? state.room.id + '|' + (game.id ?? '') + '|' + (type || game.type || '') : '';
     if(key !== state.gameInvitedKey){ state.gameInvitedKey = key; state.gameInvited.clear(); }
     (game?.players || []).forEach(p=>state.gameInvited.delete(Number(p.user_id)));
+    // Snapshot 78 (KI2, 3211-3220): Eingeladener Gast, der das Live
+    // verlassen hat oder als Gast entfernt wurde (jetzt Zuschauer),
+    // gibt seinen reservierten Spielplatz frei - sonst blieb der
+    // Platz fuer immer belegt, der Host konnte niemanden mehr
+    // einladen und eine 2er-Lobby nie starten. Nur mit echter
+    // Teilnehmerliste urteilen, ohne Liste nichts wegwerfen.
+    if(Array.isArray(state.room?.participants)){
+      const guestIds = new Set(state.room.participants
+        .filter(p=>p.role === 'guest').map(p=>Number(p.user_id)));
+      [...state.gameInvited].forEach(id=>{ if(!guestIds.has(id)) state.gameInvited.delete(id); });
+    }
   }
   async function gameAction(action,extra = {}){
     if(!state.room) return;
@@ -2976,7 +2996,16 @@
     }
     if(state.gameBusy) return;
     state.gameBusy = action;
-    $$('[data-game-action],[data-c4-column],[data-ttt-cell],[data-kniffel-keep],[data-mau],[data-domino],[data-memory],[data-quiz]',els.activeGame).forEach(b=>setBusy(b,true));
+    // Snapshot 78 (KI2, 3211-3220): Nur vorher aktive Buttons als
+    // Busy sperren und sie unten wieder freigeben. Erfolg mit
+    // unveraendertem Spielstand (z. B. Einladen aendert die Host-
+    // Sicht des Spiels nicht) laesst renderGame per Signatur
+    // aussteigen - ohne Freigabe blieben Runde-starten/Verlassen
+    // fuer immer deaktiviert. Nach echtem Neuzeichnen sind die
+    // gemerkten Knoten losgeloest, die neuen tragen ihren eigenen
+    // korrekten Disabled-Stand.
+    const busyBtns = $$('[data-game-action],[data-c4-column],[data-ttt-cell],[data-kniffel-keep],[data-mau],[data-domino],[data-memory],[data-quiz]',els.activeGame).filter(b=>!b.disabled);
+    busyBtns.forEach(b=>setBusy(b,true));
     $$('[data-game]',els.gameCatalog).forEach(b=>setBusy(b,true));
     let rendered = false;
     try{
@@ -2994,8 +3023,10 @@
          Scroll/Fokus sprangen). Nur bei Fehler/ohne Spielstand neu
          zeichnen, damit die Busy-Sperre ehrlich geloest wird. */
       if(!rendered && sameRoomId(state.room?.id,roomId)){ state.gameSig = ''; renderGame(); }
-      if(!state.room || sameRoomId(state.room.id,roomId))
+      if(!state.room || sameRoomId(state.room.id,roomId)){
+        busyBtns.forEach(b=>setBusy(b,false)); // Snapshot 78: s. Busy-Sperre oben
         $$('[data-game]',els.gameCatalog).forEach(b=>setBusy(b,!isHost() || ['lobby','active'].includes(state.room?.game?.status))); // Snapshot 68
+      }
     }
   }
   function handCardLabel(c){
@@ -5325,6 +5356,11 @@
     document.addEventListener('touchmove',ytMove,{capture:true,passive:true});
     document.addEventListener('keydown',e => {
       if(e.key !== 'Escape') return;
+      // Snapshot 78 (KI2, 3211-3220): Offener Geschenk-Dialog geht
+      // per Escape nativ zu (cancel-Handler oben) - Ebenen dahinter
+      // (Panel/Menue) nicht zusaetzlich schliessen, sonst waeren es
+      // zwei Ebenen auf einen Druck statt genau eins zurueck.
+      if(els.giftDialog?.open) return;
       if(!els.toolsMenu.hidden){ setTools(false); els.toolsBtn.focus(); return; }
       if(!emojiPicker.hidden){ emojiPicker.hidden = true; emojiBtn.setAttribute('aria-expanded','false'); syncBackStack(); return; }
       const open = $('.panel.sheet-open');
