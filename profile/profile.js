@@ -543,8 +543,10 @@
       if (!keepKey) walletState.exchangeKey = null; /* neue Eingabe = neuer Versuch */
       var n = Number(amt.value);
       var out = $('#flv-ex-preview');
-      if (!Number.isSafeInteger(n) || n <= 0) {
-        out.textContent = 'Betrag eingeben – du siehst vorher genau, was du bekommst.';
+      if (!Number.isSafeInteger(n) || n <= 0 || n > 1e12) {
+        out.textContent = n > 1e12
+          ? 'Betrag zu groß (max. 1.000.000.000.000).'
+          : 'Betrag eingeben – du siehst vorher genau, was du bekommst.';
         return null;
       }
       /* Vorschau exakt wie Server (10 % Tausch-Abstand), verbindlich
@@ -607,7 +609,11 @@
   var TX_LABEL = { exchange: '🔁 Tausch', admin_adjust: '🛡️ Admin-Anpassung',
     live_gift: '🎁 Geschenk im Live', live_gift_sent: '🎁 Geschenk im Live gesendet',
     live_gift_received: '🎁 Geschenk im Live erhalten', live_extra: '🔴 Live-Extra',
-    gift: '🎁 Geschenk', shop: '🛒 Shop', live_treasure: '🧰 Schatztruhe im Live' };
+    gift: '🎁 Geschenk', shop: '🛒 Shop', live_treasure: '🧰 Schatztruhe im Live',
+    live_treasure_create: '🧰 Schatztruhe erstellt',
+    live_treasure_refund: '🧰 Schatztruhe-Rest zurück',
+    live_subscription_received: '⭐ Live-Abo erhalten',
+    gift_sent: '🎁 Geschenk gesendet', gift_received: '🎁 Geschenk erhalten' };
   function loadTransactions(body) {
     api('/wallet/transactions').then(function (r) {
       var txs = r.transactions || [];
@@ -757,7 +763,11 @@
   function loadModStatus(body) {
     api('/me/moderation').then(function (r) {
       var warnings = (r.warnings || []).filter(function (w) {
-        return w.status === 'active'; });
+        /* Wie Server-Zaehlung: abgelaufene aktive Zeilen nicht zeigen. */
+        return w.status === 'active' &&
+          (!w.expires_at || Date.parse(String(w.expires_at).replace(' ', 'T') +
+            (/Z|[+-]\d\d:?\d\d$/.test(w.expires_at) ? '' : 'Z')) > Date.now());
+      });
       var susp = r.suspension;
       body.innerHTML =
         kvRow('Aktive Verwarnungen', fmtNum(r.active_warnings) + ' / 3') +
@@ -768,20 +778,22 @@
           return '<div class="flv-kv"><span>⚠️ ' + esc(w.category || 'Verwarnung') +
             '</span><b>' + esc(fmtDate(w.created_at).split(',')[0]) + '</b></div>';
         }).join('') : '<p class="flv-note">Keine aktiven Verwarnungen. 👍</p>') +
-        '<label class="flv-label">Einspruch (kurz begründen)</label>' +
-        '<textarea class="flv-textarea" id="flv-appeal-text" maxlength="1000" ' +
-        'placeholder="Warum sollte das geprüft werden?"></textarea>' +
-        '<div class="flv-row"><button class="flv-btn alt" id="flv-appeal-btn">Einspruch senden</button></div>';
+        (r.appeal_open
+          ? '<p class="flv-note">✉️ Dein Einspruch ist gesendet und wird geprüft.</p>'
+          : '<label class="flv-label">Einspruch (kurz begründen)</label>' +
+            '<textarea class="flv-textarea" id="flv-appeal-text" maxlength="1000" ' +
+            'placeholder="Warum sollte das geprüft werden?"></textarea>' +
+            '<div class="flv-row"><button class="flv-btn alt" id="flv-appeal-btn">Einspruch senden</button></div>');
       api('/me/moderation/ack', { method: 'POST', body: {} }).catch(function () {});
-      body.querySelector('#flv-appeal-btn').addEventListener('click', function (ev) {
+      var appealBtn = body.querySelector('#flv-appeal-btn');
+      if (appealBtn) appealBtn.addEventListener('click', function (ev) {
         var text = body.querySelector('#flv-appeal-text').value.trim();
         if (text.length < 5) return toast('Bitte kurz begründen (mind. 5 Zeichen).');
         ev.target.disabled = true;
         api('/me/moderation/appeal', { method: 'POST', body: { text: text } })
           .then(function (r2) {
             toast(r2.message || 'Einspruch gesendet.');
-            body.querySelector('#flv-appeal-text').value = '';
-            ev.target.disabled = false;
+            loadModStatus(body); /* zeigt jetzt den offenen Einspruch */
           })
           .catch(function (e) { ev.target.disabled = false; toast(e.message); });
       });
@@ -820,8 +832,10 @@
           '</b></div>';
       });
       if (premium.some(function (p) { return p.active; })) {
-        html += '<div class="flv-row"><button class="flv-btn alt" id="flv-sub-premium-cancel">' +
-          'Premium nicht verlängern</button></div>';
+        /* Kein Kündigungs-Button: Premium verlängert sich nie automatisch,
+           ein Button ohne Wirkung wäre unehrlich. */
+        html += '<p class="flv-note">Premium verlängert sich nicht automatisch – ' +
+          'es läuft einfach zum Ablaufdatum aus, ohne Abbuchung.</p>';
       }
       mems.forEach(function (m) {
         html += '<div class="flv-person"><div class="who"><b>' +
@@ -837,14 +851,6 @@
       });
       body.innerHTML = html ||
         '<p class="flv-note">Keine Abos oder Mitgliedschaften. Es verlängert sich nichts automatisch.</p>';
-      var pc = body.querySelector('#flv-sub-premium-cancel');
-      if (pc) pc.addEventListener('click', function () {
-        if (!confirm('Premium nicht verlängern? Deine bezahlte Zeit läuft weiter.')) return;
-        pc.disabled = true;
-        api('/me/subscriptions/cancel', { method: 'POST', body: { kind: 'premium' } })
-          .then(function (r2) { toast(r2.message || 'Erledigt.'); loadSubs(body); })
-          .catch(function (e) { pc.disabled = false; toast(e.message); });
-      });
       body.querySelectorAll('[data-sub-cancel]').forEach(function (b) {
         b.addEventListener('click', function () {
           if (!confirm('Wirklich kündigen? Es verlängert sich nicht; bezahlte Zeit läuft weiter.')) return;
@@ -982,11 +988,17 @@
       el.innerHTML = '<p class="flv-note">⚠️ ' + esc(e.message) + '</p>';
     });
   }
+  var RANK = { user: 0, moderator: 1, admin: 2, superadmin: 3 };
   function adminUserHtml(u, me) {
     var isSelf = Number(u.id) === Number(me.id);
     var isMain = u.is_main_admin === true; /* nur Superadmin sieht das */
-    var locked = isMain || isSelf || u.role === 'superadmin'; /* Gleichrang: Server lehnt ab */
-    var walletLocked = isMain || u.role === 'superadmin';
+    /* Snapshot 42: eigener Rang aus /me (nur eigenes Konto). Gleich-/
+       Höherrang-Ziele sperrt der Server - Buttons gleich ehrlich sperren.
+       Eigenes Guthaben darf man ändern (Floor schützt serverseitig). */
+    var myRank = RANK[me.role] != null ? RANK[me.role] : (me.can_admin ? 2 : 0);
+    var targetRank = RANK[u.role] != null ? RANK[u.role] : 0;
+    var locked = isSelf || (!isSelf && targetRank >= myRank);
+    var walletLocked = !isSelf && targetRank >= myRank;
     return '<div class="flv-admin-user" data-admin-user="' + Number(u.id) + '">' +
       '<div class="flv-person"><div class="who"><b>' +
       esc(u.display_name || u.username) + '</b><span>@' + esc(u.username) +
@@ -1004,7 +1016,9 @@
           (locked ? ' disabled' : '') + '>Sperren</button>') +
       '<select class="flv-select flv-admin-role" aria-label="Rang"' +
       (locked ? ' disabled' : '') + '>' +
-      (u.role === 'superadmin' ? ['superadmin'] : ['user', 'moderator', 'admin']).map(function (role) {
+      (locked ? [u.role || 'user']
+        : ['user', 'moderator', 'admin', 'superadmin'].filter(function (role) {
+            return RANK[role] < myRank; })).map(function (role) {
         return '<option value="' + role + '"' +
           (u.role === role ? ' selected' : '') + '>' + role + '</option>';
       }).join('') + '</select>' +
@@ -1017,8 +1031,8 @@
       'aria-label="Diamanten-Änderung" data-adjust="diamonds"' + (walletLocked ? ' disabled' : '') + '>' +
       '<button class="flv-btn sm alt" data-admin-act="wallet-adjust"' +
       (walletLocked ? ' disabled' : '') + '>Guthaben ändern</button></div>' +
-      (isMain ? '<p class="flv-note">Haupt-Admin: keine Sperre, kein Rangwechsel, ' +
-        'Guthaben wird nie gesenkt.</p>' : '') +
+      (isMain ? '<p class="flv-note">Haupt-Admin: keine Sperre, kein Rangwechsel ' +
+        'durch andere, Guthaben wird nie unter die geschützte Grenze gesenkt.</p>' : '') +
       '</div>';
   }
   function loadAdminUsers(body, me) {
@@ -1070,8 +1084,9 @@
         } else if (act === 'wallet-adjust') {
           var c = Number(wrap.querySelector('[data-adjust="coins"]').value || 0);
           var d = Number(wrap.querySelector('[data-adjust="diamonds"]').value || 0);
-          if (!Number.isSafeInteger(c) || !Number.isSafeInteger(d) || (!c && !d)) {
-            return toast('Bitte ganze Beträge eingeben (mind. einer ≠ 0).');
+          if (!Number.isSafeInteger(c) || !Number.isSafeInteger(d) || (!c && !d) ||
+              Math.abs(c) > 1e12 || Math.abs(d) > 1e12) {
+            return toast('Bitte ganze Beträge eingeben (mind. einer ≠ 0, max. 1.000.000.000.000).');
           }
           var sig = id + ':' + c + ':' + d;
           if (!adminState.adjustKeys[sig]) {
@@ -1105,7 +1120,9 @@
       var reports = r.reports || [];
       body.innerHTML = reports.length ? reports.map(function (rep) {
         return '<div class="flv-admin-user"><p class="flv-note" style="margin-top:0">🚩 <b>' +
-          esc(rep.reason || 'Meldung') + '</b> · @' + esc(rep.target || '?') +
+          esc(rep.reason || 'Meldung') + '</b> · ' +
+          esc(rep.target ? '@' + rep.target
+            : (rep.target_type || 'Inhalt') + (rep.target_id ? ' #' + rep.target_id : '')) +
           ' gemeldet von @' + esc(rep.reporter || '?') + ' · ' +
           esc(fmtDate(rep.created_at)) + '</p>' +
           (rep.details ? '<p class="flv-note">' + esc(rep.details) + '</p>' : '') +
