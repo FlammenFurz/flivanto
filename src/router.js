@@ -3,7 +3,7 @@ import { handleRequest as handleNew } from './app.js';
 import { onRequest as handleLegacy } from './legacy.js';
 import { handleChatRooms } from './chatrooms.js';
 import { handleModeration, suspensionGate } from './moderation.js';
-const LEGACY_EXACT=new Set(['live','friends','inbox','messages','messages/read','follow','follow-requests','search','block','unmatch','report','nearby','profiles','location','location-info','me/profile','me/stats','me/activity','me/activity/read','me/blocks','me/blocks/unblock','me/visibility','me/bubble-design','me/message-bubble-design','me/subscriptions','me/subscriptions/cancel','gifts/received','dating/preferences']);
+const LEGACY_EXACT=new Set(['live','friends','inbox','messages','messages/read','follow','follow-requests','search','block','unmatch','report','nearby','profiles','location','location-info','me/profile','me/stats','me/activity','me/activity/read','me/blocks','me/blocks/unblock','me/visibility','me/bubble-design','me/message-bubble-design','me/subscriptions','me/subscriptions/cancel','gifts/received','dating/preferences','feed','me/export']);
 // youtube/* laeuft nur ueber moderation.js (Suche/Link/Merken mit
 // Verwarnungs-System), NICHT ueber legacy.js (dort ungeprueftes Merken).
 const LEGACY_PREFIX=['live/','dating/','shop/','auth/social/'];
@@ -22,7 +22,9 @@ async function ensureCompat(env){
    `CREATE UNIQUE INDEX IF NOT EXISTS idx_wallet_tx_idem ON wallet_transactions(user_id,idempotency_key) WHERE idempotency_key IS NOT NULL`,
    `CREATE INDEX IF NOT EXISTS idx_wallet_tx_user ON wallet_transactions(user_id,id DESC)`,
    `CREATE TABLE IF NOT EXISTS admin_audit(id INTEGER PRIMARY KEY AUTOINCREMENT,actor_id INTEGER REFERENCES users(id) ON DELETE SET NULL,action TEXT NOT NULL,target_user_id INTEGER,details TEXT NOT NULL DEFAULT '{}',created_at TEXT NOT NULL DEFAULT (datetime('now')))`,
-   `CREATE INDEX IF NOT EXISTS idx_admin_audit_id ON admin_audit(id DESC)`];
+   `CREATE INDEX IF NOT EXISTS idx_admin_audit_id ON admin_audit(id DESC)`,
+   // profiles: kanonische Sichtbarkeit/Stadt-Opt-in (app.js liest sie in /me)
+   `CREATE TABLE IF NOT EXISTS profiles(user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,account_visibility TEXT NOT NULL DEFAULT 'public',show_city INTEGER NOT NULL DEFAULT 0,show_distance INTEGER NOT NULL DEFAULT 0)`];
   for(const s of stmts) await env.DB.prepare(s).run();
   for(const [t,n,d] of [
     ['users','is_main_admin','INTEGER NOT NULL DEFAULT 0'],
@@ -31,7 +33,8 @@ async function ensureCompat(env){
     ['users','ban_reason','TEXT'],['users','updated_at',"TEXT NOT NULL DEFAULT (datetime('now'))"],
     ['sessions','user_agent',"TEXT NOT NULL DEFAULT ''"],['sessions','last_seen_at','TEXT'],
     ['reports','target_user_id','INTEGER'],['reports','target_type',"TEXT NOT NULL DEFAULT 'user'"],['reports','target_id','TEXT'],
-    ['profiles','activity_read_at','TEXT'],
+    ['profiles','activity_read_at','TEXT'],['profiles','account_visibility',"TEXT NOT NULL DEFAULT 'public'"],
+    ['profiles','show_city','INTEGER NOT NULL DEFAULT 0'],['profiles','show_distance','INTEGER NOT NULL DEFAULT 0'],
     // Snapshot 22: Nachrichtenblasen-Design (Einstellung+Gueltig-ab am
     // Nutzer, Snapshot an jeder danach gesendeten Nachricht).
     ['users','bubble_design','TEXT'],['users','bubble_design_valid_from','TEXT'],

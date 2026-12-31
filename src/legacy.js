@@ -100,8 +100,10 @@ const isMainAdmin=u=>!!u&&((u.is_main_admin===1||u.is_main_admin===true)||(typeo
 const ADMIN_ROLES=['user','moderator','admin','superadmin'];
 function effectiveRole(u){
   if(isMainAdmin(u))return 'superadmin';
-  if(u&&ADMIN_ROLES.includes(u.role))return u.role;
-  return u&&u.is_admin?'admin':'user';
+  const r=u&&ADMIN_ROLES.includes(u.role)?u.role:'user';
+  // is_admin-Flag = mind. admin (wie app.js/moderation.js), auch wenn
+  // die role-Spalte noch auf 'user'/'moderator' steht.
+  return u&&u.is_admin&&roleRank(r)<roleRank('admin')?'admin':r;
 }
 function roleRank(role){return Math.max(0,ADMIN_ROLES.indexOf(role))}
 function selfUser(u){const rank=roleRank(effectiveRole(u));return {id:u.id,username:u.username,display_name:u.display_name,email:u.email,city:u.city??null,email_verified:true,capabilities:{moderation:rank>=1,admin_panel:rank>=2}}}
@@ -1779,7 +1781,7 @@ async function ensureShopTables(env){
 function walletView(w){
  const coins=Number(w?.coins||0),diamonds=Number(w?.diamonds||0);
  const coinsEur=Math.round(coins*COIN_EUR*100)/100,diamondsEur=Math.round(diamonds*DIAMOND_EUR*100)/100;
- return {coins,diamonds,coins_eur:coinsEur,diamonds_eur:diamondsEur,total_eur:Math.round((coinsEur+diamondsEur)*100)/100,coin_eur_rate:COIN_EUR,diamonds_per_euro:100};
+ return {coins,diamonds,coins_eur:coinsEur,diamonds_eur:diamondsEur,total_eur:Math.round((coinsEur+diamondsEur)*100)/100,coin_eur_rate:COIN_EUR,diamonds_per_euro:100,real_money_topup_enabled:false};
 }
 async function loadWallet(env,userId,user){
  await ensureShopTables(env);

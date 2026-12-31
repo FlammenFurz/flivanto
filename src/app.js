@@ -32,7 +32,13 @@ function isMainAdmin(u) {
   return String(u.username || '').toLowerCase() === MAIN_ADMIN_USERNAME
     && (u.is_admin === 1 || u.is_admin === true || ROLES[u.role] >= ROLES.admin);
 }
-function roleOf(u) { return isMainAdmin(u) ? 'superadmin' : (u && u.role in ROLES ? u.role : 'user'); }
+function roleOf(u) {
+  if (isMainAdmin(u)) return 'superadmin';
+  const r = u && u.role in ROLES ? u.role : 'user';
+  // Legacy-Flag is_admin zaehlt wie in moderation.js als mind. admin,
+  // sonst bliebe ein Flag-Admin ohne role-Spaltenwert ausgesperrt.
+  return u && (u.is_admin === 1 || u.is_admin === true) && ROLES[r] < ROLES.admin ? 'admin' : r;
+}
 const SESSION_DAYS = 30;
 const TOKEN_HOURS = 24;
 const PBKDF2_ITER = 120000;
@@ -176,7 +182,10 @@ async function currentUser(env, req) {
   const token = readCookie(req);
   if (!token) return null;
   const row = await first(env,
-    `SELECT u.*, s.id AS session_id FROM sessions s JOIN users u ON u.id = s.user_id
+    `SELECT u.*, s.id AS session_id, p.account_visibility AS account_visibility,
+            p.show_city AS profile_show_city, p.show_distance AS profile_show_distance
+     FROM sessions s JOIN users u ON u.id = s.user_id
+     LEFT JOIN profiles p ON p.user_id = u.id
      WHERE s.token_hash = ?1 AND s.expires_at > ?2`, await sha256hex(token), nowIso());
   if (!row) return null;
   if (row.is_banned || row.deactivated_at || !row.email_verified_at || !adultOk(row.birthdate)) {
@@ -194,13 +203,22 @@ function requireRole(user, minRole) {
 }
 
 // Public payload: never role / is_main_admin / email / birthdate / exact city.
-function publicUser(u, { self = false } = {}) {
+function publicUser(u, { self = false, canSee = null } = {}) {
+  // Kanonisch ist profiles.account_visibility/show_city (Einstellungen
+  // schreiben dorthin); users.visibility/show_city sind Alt-Felder.
+  const visibility = ['public', 'followers', 'private'].includes(u.account_visibility)
+    ? u.account_visibility : (u.visibility || 'public');
+  const showCity = u.profile_show_city != null ? u.profile_show_city === 1 || u.profile_show_city === true
+    : !!u.show_city;
+  const showDistance = u.profile_show_distance != null
+    ? u.profile_show_distance === 1 || u.profile_show_distance === true : !!u.show_distance;
+  const visible = self || (canSee != null ? canSee : visibility === 'public');
   const base = {
     id: u.id, username: u.username, display_name: u.display_name,
-    bio: u.visibility === 'private' && !self ? '' : u.bio,
-    visibility: u.visibility,
-    city: (self || u.show_city) ? u.city : null,
-    show_city: !!u.show_city, show_distance: !!u.show_distance,
+    bio: visible ? u.bio : '',
+    visibility,
+    city: (self || (visible && showCity)) ? u.city : null,
+    show_city: showCity, show_distance: showDistance,
     created_at: u.created_at,
   };
   if (self) Object.assign(base, {
@@ -572,7 +590,7 @@ async function applyWalletDelta(env, user, coinsDelta, diamondsDelta, kind, idem
 async function walletExchange(env, req, user, body) {
   const direction = body.direction, amount = Number(body.amount);
   if (!['coins_to_diamonds', 'diamonds_to_coins'].includes(direction)) return fail(400, 'invalid_direction', 'Ungültige Richtung.');
-  if (!Number.isSafeInteger(amount) || amount <= 0) return fail(400, 'invalid_amount', 'Ungültiger Betrag.');
+  if (!Number.isSafeInteger(amount) || amount <= 0 || amount > 1e12) return fail(400, 'invalid_amount', 'Ungültiger Betrag.');
   const key = typeof body.idempotency_key === 'string' ? body.idempotency_key.trim() : '';
   if (!idemKeyOk(key)) return fail(400, 'idempotency_key_invalid', 'Tausch konnte nicht sicher gestartet werden. Bitte erneut versuchen.');
   if (!(await rateLimit(env, `wallet-exchange:${user.id}`, 30, 60))) return fail(429, 'rate_limited', 'Zu viele Tausche in kurzer Zeit. Bitte kurz warten.');
@@ -741,7 +759,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
     }
     if (path === '/api/me/sessions' && method === 'GET') {
       const rows = await all(env,
-        'SELECT id, user_agent, created_at, last_seen_at, expires_at FROM sessions WHERE user_id=?1 ORDER BY id DESC', user.id);
+        'SELECT id, user_agent, created_at, last_seen_at, expires_at FROM sessions WHERE user_id=?1 AND expires_at>?2 ORDER BY id DESC', user.id, nowIso());
       return json(200, { ok: true, sessions: rows.map((s) => ({ ...s, current: s.id === user.session_id })) });
     }
     if (path === '/api/me/sessions/revoke' && method === 'POST') {
@@ -752,10 +770,20 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
     const userMatch = /^\/api\/users\/([a-z0-9._-]+)$/.exec(path);
     if (userMatch && method === 'GET') {
       const target = await first(env,
-        `SELECT * FROM users WHERE username=?1 AND email_verified_at IS NOT NULL
-         AND is_banned=0 AND deactivated_at IS NULL`, userMatch[1]);
+        `SELECT u.*, p.account_visibility AS account_visibility,
+                p.show_city AS profile_show_city, p.show_distance AS profile_show_distance
+         FROM users u LEFT JOIN profiles p ON p.user_id = u.id
+         WHERE u.username=?1 AND u.email_verified_at IS NOT NULL
+         AND u.is_banned=0 AND u.deactivated_at IS NULL`, userMatch[1]);
       if (!target || !adultOk(target.birthdate)) return fail(404, 'not_found', 'Profil nicht gefunden.');
-      return json(200, { ok: true, user: publicUser(target, { self: target.id === user.id }) });
+      let canSee = target.id === user.id || (target.account_visibility || 'public') === 'public';
+      if (!canSee && target.account_visibility === 'followers') {
+        try {
+          canSee = !!(await first(env,
+            'SELECT 1 AS x FROM follows WHERE follower_id=?1 AND following_id=?2', user.id, target.id));
+        } catch { canSee = false; }
+      }
+      return json(200, { ok: true, user: publicUser(target, { self: target.id === user.id, canSee }) });
     }
 
     if (path === '/api/wallet' && method === 'GET') {
@@ -769,8 +797,10 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
       const src = async (sql, ...a) => { try { return await all(env, sql, ...a); } catch (e) { return []; } };
       let rows = await src('SELECT id,kind,coins_delta,diamonds_delta,coins_after,diamonds_after,created_at FROM wallet_transactions WHERE user_id=?1 ORDER BY id DESC LIMIT 200', user.id);
       const shop = await src(`SELECT id,'shop' AS kind,
-        CASE WHEN pay_currency='coins' THEN -CAST(price_amount AS INTEGER) ELSE 0 END AS coins_delta,
-        CASE WHEN pay_currency='diamonds' THEN -price_amount ELSE 0 END AS diamonds_delta,
+        (CASE WHEN pay_currency='coins' THEN -price_amount ELSE 0 END)
+          + (CASE WHEN grant_type='coins' THEN grant_amount ELSE 0 END) AS coins_delta,
+        (CASE WHEN pay_currency='diamonds' THEN -price_amount ELSE 0 END)
+          + (CASE WHEN grant_type='diamonds' THEN grant_amount ELSE 0 END) AS diamonds_delta,
         NULL AS coins_after,NULL AS diamonds_after,created_at,item_id AS detail
         FROM shop_purchases WHERE user_id=?1 AND applied=1 ORDER BY id DESC LIMIT 200`, user.id);
       const sent = await src(`SELECT id,'live_gift_sent' AS kind,-coins AS coins_delta,0 AS diamonds_delta,
@@ -782,7 +812,11 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
       const extra = await src(`SELECT id,'live_extra' AS kind,-coins AS coins_delta,0 AS diamonds_delta,
         NULL AS coins_after,NULL AS diamonds_after,created_at,action AS detail
         FROM live_extra_charges WHERE user_id=?1 AND applied=1 ORDER BY id DESC LIMIT 200`, user.id);
-      rows = rows.concat(shop, sent, recv, extra)
+      const treasure = await src(`SELECT id,'live_treasure' AS kind,coins AS coins_delta,
+        0 AS diamonds_delta,NULL AS coins_after,NULL AS diamonds_after,created_at,
+        'Schatztruhe' AS detail
+        FROM live_treasure_claims WHERE user_id=?1 AND applied=1 ORDER BY id DESC LIMIT 200`, user.id);
+      rows = rows.concat(shop, sent, recv, extra, treasure)
         .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')) || (b.id - a.id))
         .slice(0, 200);
       if (kind) rows = rows.filter(r => r.kind === kind);
