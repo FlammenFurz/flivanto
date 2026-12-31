@@ -1,3 +1,11 @@
+// Snapshot 82 (KI3, Aufgaben 3621-3630): alle 8 Spiele erneut
+// komplett durchgespielt + repariert. Revanche-Knopf im Feld
+// (alle 8), Mau-Wunschfarben und Domino-Platzieren blieben
+// waehrend Busy aktiv (Tipp still verworfen). Schnell-Chat-
+// Knoepfe blieben waehrend haengendem Chat-Senden aktiv
+// (Nachricht still weg). Erstellen/Beitreten-Formularfelder
+// blieben waehrend Busy aenderbar (Formular zeigte danach
+// etwas anderes als den erstellten Raum).
 // Snapshot 81 (KI3, Aufgaben 3521-3530): alle 8 Spiele erneut
 // komplett durchgespielt + repariert. Quiz-last_move mit
 // correct-Flag verriet fremde Wahl vor der Aufloesung. Raum-
@@ -3693,11 +3701,24 @@
     // unabhaengig vom Spielzug (chatBusy70 in sendChat).
     ['roomCreate', 'roomJoin', 'roomStart', 'roomLeave', 'roomEnd',
      'roomRoleSwitch', 'roomReopen', 'botPlus',
-     'botMinus', 'roomRematch', 'hostAiStrength'].forEach(function (id) {
+     'botMinus', 'roomRematch', 'hostAiStrength',
+     // Snapshot 82: Formularfelder wie die Knoepfe sperren -
+     // waehrend Erstellen/Beitreten liessen sich Spiel/Titel/
+     // Plaetze/KI/Zuschauer/Code aendern und das Formular
+     // zeigte danach etwas anderes als den erstellten Raum.
+     'roomGame', 'roomVisibility', 'roomTitle', 'roomMax',
+     'roomAi', 'roomAiStrength', 'roomSpectator', 'roomCode']
+    .forEach(function (id) {
       var el = $(id); if (!el) return;
       el.setAttribute('aria-busy', b ? 'true' : 'false');
       if (b) el.disabled = true;
-      else if (['roomCreate', 'roomJoin', 'roomReopen', 'roomLeave', 'roomRematch', 'hostAiStrength'].indexOf(id) >= 0)
+      else if (['roomReopen', 'roomLeave', 'roomRematch', 'hostAiStrength',
+                'roomGame', 'roomVisibility', 'roomTitle', 'roomMax',
+                'roomAi', 'roomAiStrength', 'roomSpectator',
+                'roomCode'].indexOf(id) >= 0)
+        el.disabled = false;
+      // Erstellen/Beitreten nur mit vollstaendigem Katalog frei.
+      else if ((id === 'roomCreate' || id === 'roomJoin') && catalogOk)
         el.disabled = false;
     });
     if (!b && currentRoom) renderRoom();
@@ -4835,7 +4856,7 @@
       }).join('') + '</ol>';
     if (room.status === 'finished') // 75: auch Host-Ende, wie oberer Knopf
       html += '<div class="roombtns"><button type="button" class="playbtn" ' +
-        'data-c4-rematch="1" data-focus-key="c4-rematch">🔁 Revanche: neuen Raum, gleiches Spiel</button></div>';
+        'data-c4-rematch="1" data-focus-key="c4-rematch"' + (roomBusy ? ' disabled' : '') + '>🔁 Revanche: neuen Raum, gleiches Spiel</button></div>';
     if (room.status === 'playing' && me && me.spectator)
       html += '<p class="roomhint">👁 Du bist Zuschauer: zusehen + Chat. Mitspielen geht über ' +
         '„Bot-Platz übernehmen“ an einem Bot-Platz oben – Punkte und Steine des Platzes bleiben.</p>';
@@ -5082,7 +5103,7 @@
       }).join('') + '</ol>';
     if (room.status === 'finished') // 75: auch Host-Ende, wie oberer Knopf
       html += '<div class="roombtns"><button type="button" class="playbtn" ' +
-        'data-ttt-rematch="1" data-focus-key="ttt-rematch">🔁 Revanche: neuen Raum, gleiches Spiel</button></div>';
+        'data-ttt-rematch="1" data-focus-key="ttt-rematch"' + (roomBusy ? ' disabled' : '') + '>🔁 Revanche: neuen Raum, gleiches Spiel</button></div>';
     if (room.status === 'playing' && me && me.spectator)
       html += '<p class="roomhint">👁 Du bist Zuschauer: zusehen + Chat. Mitspielen geht über ' +
         '„Bot-Platz übernehmen“ an einem Bot-Platz oben – Punkte und Zeichen (X/O) des Platzes bleiben.</p>';
@@ -5664,7 +5685,7 @@
       }).join('') + '</ol>';
     if (room.status === 'finished')
       html += '<div class="roombtns"><button type="button" class="playbtn" ' +
-        'data-kniffel-rematch="1" data-focus-key="kniffel-rematch">🔁 Revanche: neuen Raum, gleiches Spiel</button></div>';
+        'data-kniffel-rematch="1" data-focus-key="kniffel-rematch"' + (roomBusy ? ' disabled' : '') + '>🔁 Revanche: neuen Raum, gleiches Spiel</button></div>';
     if (room.status === 'playing' && me && me.spectator)
       html += '<p class="roomhint">👁 Du bist Zuschauer: zusehen + Chat. Mitspielen geht über ' +
         '„Bot-Platz übernehmen“ an einem Bot-Platz oben – Wertungsblock des Platzes bleibt.</p>';
@@ -5993,7 +6014,10 @@
         '<div class="mau-wish-btns">' + MAU_SUITS.map(function (s) {
           return '<button type="button" class="mau-wish-btn' + (s.red ? ' red' : '') +
             '" data-mau-wish="' + s.id + '" data-focus-key="mau-wish-' + s.id +
-            '" aria-label="Wunschfarbe ' + s.label + '">' +
+            '" aria-label="Wunschfarbe ' + s.label + '"' +
+            // Snapshot 82: waehrend Busy gesperrt wie die Karten -
+            // Auswahl bleibt stehen, Tipp verpuffte sonst still.
+            (roomBusy ? ' disabled' : '') + '>' +
             '<span aria-hidden="true">' + s.symbol + '</span>' + s.label +
             '</button>';
         }).join('') +
@@ -6092,7 +6116,7 @@
       }).join('') + '</ol>';
     if (room.status === 'finished') // 75: auch Host-Ende, wie oberer Knopf
       html += '<div class="roombtns"><button type="button" class="playbtn" ' +
-        'data-mau-rematch="1" data-focus-key="mau-rematch">🔁 Revanche: neuen Raum, gleiches Spiel</button></div>';
+        'data-mau-rematch="1" data-focus-key="mau-rematch"' + (roomBusy ? ' disabled' : '') + '>🔁 Revanche: neuen Raum, gleiches Spiel</button></div>';
     var otherActions = actions.map(function (a, i) { return { a: a, i: i }; })
       .filter(function (x) { return x.a && x.a.id && !mauIsOwnAction(x.a); });
     if (room.status === 'playing' && otherActions.length)
@@ -6581,15 +6605,15 @@
         html += '<div class="roombtns domino-actions">' +
           (chainEmpty
             ? '<button type="button" class="playbtn" data-domino-place="left" ' +
-              'data-focus-key="domino-place-center">🁢 Stein ' +
+              'data-focus-key="domino-place-center"' + (roomBusy ? ' disabled' : '') + '>🁢 Stein ' +
               dominoTileLabel(dominoLocal.tile) + ' legen</button>'
             : (selected.left
                 ? '<button type="button" class="playbtn" data-domino-place="left" ' +
-                  'data-focus-key="domino-place-left">◀ Links anlegen (' +
+                  'data-focus-key="domino-place-left"' + (roomBusy ? ' disabled' : '') + '>◀ Links anlegen (' +
                   (d.leftEnd == null ? '?' : d.leftEnd) + ')</button>' : '') +
               (selected.right
                 ? '<button type="button" class="playbtn" data-domino-place="right" ' +
-                  'data-focus-key="domino-place-right">Rechts anlegen (' +
+                  'data-focus-key="domino-place-right"' + (roomBusy ? ' disabled' : '') + '>Rechts anlegen (' +
                   (d.rightEnd == null ? '?' : d.rightEnd) + ') ▶</button>' : '')) +
           '<button type="button" class="detailbtn" data-domino-deselect="1" ' +
           'data-focus-key="domino-deselect">Abbrechen</button></div>';
@@ -6635,7 +6659,7 @@
       }).join('') + '</ol>';
     if (room.status === 'finished') // 75: auch Host-Ende, wie oberer Knopf
       html += '<div class="roombtns"><button type="button" class="playbtn" ' +
-        'data-domino-rematch="1" data-focus-key="domino-rematch">🔁 Revanche: neuen Raum, gleiches Spiel</button></div>';
+        'data-domino-rematch="1" data-focus-key="domino-rematch"' + (roomBusy ? ' disabled' : '') + '>🔁 Revanche: neuen Raum, gleiches Spiel</button></div>';
     var otherActions = actions.map(function (a, i) { return { a: a, i: i }; })
       .filter(function (x) { return x.a && x.a.id && !dominoIsOwnAction(x.a); });
     if (room.status === 'playing' && otherActions.length)
@@ -7176,7 +7200,7 @@
       }).join('') + '</ol>';
     if (room.status === 'finished') // 75: auch Host-Ende, wie oberer Knopf
       html += '<div class="roombtns"><button type="button" class="playbtn" ' +
-        'data-memory-rematch="1" data-focus-key="memory-rematch">🔁 Revanche: neuen Raum, gleiches Spiel</button></div>';
+        'data-memory-rematch="1" data-focus-key="memory-rematch"' + (roomBusy ? ' disabled' : '') + '>🔁 Revanche: neuen Raum, gleiches Spiel</button></div>';
     var otherActions = actions.map(function (a, i) { return { a: a, i: i }; })
       .filter(function (x) { return x.a && x.a.id && !memoryIsOwnAction(x.a); });
     if (room.status === 'playing' && otherActions.length)
@@ -7564,7 +7588,7 @@
       }).join('') + '</ol>';
     if (room.status === 'finished') // 75: auch Host-Ende, wie oberer Knopf
       html += '<div class="roombtns"><button type="button" class="playbtn" ' +
-        'data-quiz-rematch="1" data-focus-key="quiz-rematch">🔁 Revanche: neuen Raum, gleiches Spiel</button></div>';
+        'data-quiz-rematch="1" data-focus-key="quiz-rematch"' + (roomBusy ? ' disabled' : '') + '>🔁 Revanche: neuen Raum, gleiches Spiel</button></div>';
     var otherActions = actions.map(function (a, i) { return { a: a, i: i }; })
       .filter(function (x) { return x.a && x.a.id && !quizIsOwnAction(x.a); });
     if (room.status === 'playing' && otherActions.length)
@@ -7806,7 +7830,7 @@
       }).join('') + '</ol>';
     if (room.status === 'finished')
       html += '<div class="roombtns"><button type="button" class="playbtn" ' +
-        'data-ludo-rematch="1" data-focus-key="ludo-rematch">🔁 Revanche: neuen Raum, gleiches Spiel</button></div>';
+        'data-ludo-rematch="1" data-focus-key="ludo-rematch"' + (roomBusy ? ' disabled' : '') + '>🔁 Revanche: neuen Raum, gleiches Spiel</button></div>';
     if (room.status === 'playing' && me && me.spectator)
       html += '<p class="roomhint">👁 Du bist Zuschauer: zusehen + Chat. Mitspielen geht über ' +
         '„Bot-Platz übernehmen“ an einem Bot-Platz oben – Punkte und Figuren des Platzes bleiben.</p>';
@@ -8564,6 +8588,13 @@
     }
     var chatRoom70 = currentRoom.id;
     chatBusy70 = true; $('chatSend').disabled = true;
+    // Snapshot 82: Schnellnachrichten gleich mit sperren -
+    // sie blieben aktiv und ihr Tipp wurde hier still
+    // verworfen (chatBusy), die Nachricht war weg. Das
+    // finally rendert und gibt sie wieder frei.
+    document.querySelectorAll('[data-quick]').forEach(function (b) {
+      b.disabled = true;
+    });
     try {
       var d = await roomApi('/' + chatRoom70 + '/messages', 'POST', { body: text });
       // Raum inzwischen verlassen/gewechselt: Nachricht gehoert
