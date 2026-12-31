@@ -685,8 +685,8 @@
           esc(val) +
           '</span><b>' + esc(fmtDate(g.created_at).split(',')[0] || '–') +
           '</b></div>';
-      }).join('') + (gifts.length >= 50
-        ? '<p class="flv-note">Es werden höchstens die neuesten 50 Geschenke gezeigt.</p>' : '')
+      }).join('') + (r.truncated
+        ? '<p class="flv-note">Es werden nur die neuesten 50 Geschenke gezeigt.</p>' : '')
         : '<p class="flv-note">Noch keine Geschenke erhalten. Geschenke gibt es nur im Live.</p>');
     }).catch(function (e) { accFail(body, e); });
   }
@@ -719,6 +719,7 @@
         (shopState.category === 'all' || i.category === shopState.category);
     });
     var inv = (data.inventory || []).filter(function (i) { return i.active; });
+    var invExpired = (data.inventory || []).filter(function (i) { return !i.active; });
     var nameOf = function (id) {
       var it = (data.items || []).filter(function (i) { return i.id === id; })[0];
       return it ? (it.icon || '') + ' ' + it.name : id;
@@ -737,6 +738,11 @@
         return kvRow(nameOf(i.item_id),
           i.expires_at ? 'bis ' + fmtDate(i.expires_at).split(',')[0] : 'aktiv');
       }).join('') : '') +
+      (invExpired.length ? '<h3>Abgelaufene Artikel</h3>' + invExpired.map(function (i) {
+        return kvRow(nameOf(i.item_id),
+          i.expires_at ? 'abgelaufen am ' + fmtDate(i.expires_at).split(',')[0] : 'abgelaufen');
+      }).join('') + '<p class="flv-note">Abgelaufene Artikel wirken nicht mehr – ' +
+        'erneut kaufen verlängert sie ab Kaufdatum.</p>' : '') +
       (items.length ? items.map(shopItemHtml).join('')
         : '<p class="flv-note">In dieser Kategorie gibt es gerade nichts Kaufbares.</p>') +
       '<p class="flv-note">🎁 Geschenke kaufst du nicht als Inventar – sie werden nur im Live gesendet.</p>';
@@ -854,13 +860,15 @@
   function loadBlocks(body) {
     api('/me/blocks').then(function (r) {
       var blocks = r.blocks || [];
-      body.innerHTML = blocks.length ? blocks.map(function (u) {
+      body.innerHTML = (blocks.length ? blocks.map(function (u) {
         return '<div class="flv-person">' + avatar(u, true) +
           '<div class="who"><b>' + esc(u.display_name || u.username) +
           '</b><span>@' + esc(u.username) + '</span></div>' +
           '<button class="flv-btn sm alt" data-unblock="' + Number(u.user_id) +
           '">Entblocken</button></div>';
-      }).join('') : '<p class="flv-note">Du hast niemanden blockiert.</p>';
+      }).join('') + (r.truncated
+        ? '<p class="flv-note">Es werden nur die neuesten 200 Blockierungen gezeigt.</p>' : '')
+        : '<p class="flv-note">Du hast niemanden blockiert.</p>');
       body.querySelectorAll('[data-unblock]').forEach(function (b) {
         b.addEventListener('click', function () {
           if (!confirm('Diese Person entblocken? Folgen/Matches kommen nicht automatisch zurück.')) return;
@@ -933,6 +941,8 @@
           '<button class="flv-btn sm alt" data-revoke-session="' + Number(s.id) +
           '" data-current="' + (s.current ? '1' : '') + '">Abmelden</button></div>';
       }).join('') : '<p class="flv-note">Keine Sitzungen gefunden.</p>') +
+        (r.truncated
+          ? '<p class="flv-note">Es werden nur 100 Sitzungen gezeigt (dieses Gerät steht oben).</p>' : '') +
         '<p class="flv-note">Anmeldung auf mehreren Geräten ist erlaubt.</p>';
       body.querySelectorAll('[data-revoke-session]').forEach(function (b) {
         b.addEventListener('click', function () {
@@ -988,7 +998,10 @@
         a.download = 'flivanto-meine-daten.json';
         document.body.appendChild(a); a.click(); a.remove();
         setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
-        toast('Daten-Export heruntergeladen.');
+        var exp = r.export || r;
+        toast(exp && ((exp.gekuerzt && exp.gekuerzt.length) || exp.transactions_truncated)
+          ? 'Export heruntergeladen – Achtung: Teile sind gekürzt (steht in der Datei).'
+          : 'Daten-Export heruntergeladen.');
         ex.disabled = false;
       }).catch(function (e) { ex.disabled = false; toast(e.message); });
     });
@@ -1017,7 +1030,7 @@
           ? 'Konto endgültig löschen? Das geht nicht rückgängig zu machen.'
           : 'Konto deaktivieren?')) return;
       if (btn) btn.disabled = true;
-      api(path, { method: 'POST', body: { password: pwv } })
+      api(path, { method: 'POST', body: { password: pwv, confirm: word } })
         .then(function () {
           toast(mode === 'delete' ? 'Konto gelöscht.' : 'Konto deaktiviert.');
           reloadTop();
@@ -1117,8 +1130,8 @@
           var users = r.users || [];
           list.innerHTML = users.length
             ? users.map(function (u) { return adminUserHtml(u, me); }).join('') +
-              (users.length >= 100
-                ? '<p class="flv-note">Es werden höchstens 100 Nutzer gezeigt – bitte Suche eingrenzen.</p>' : '')
+              (r.truncated
+                ? '<p class="flv-note">Es werden nur 100 Nutzer gezeigt – bitte Suche eingrenzen.</p>' : '')
             : '<p class="flv-note">Keine Nutzer gefunden.</p>';
           bindAdminUsers(list, me, function () {
             fetchUsers(body.querySelector('#flv-admin-q').value.trim());
@@ -1204,7 +1217,9 @@
           '" data-status="resolved">Erledigt</button>' +
           '<button class="flv-btn sm alt" data-report-resolve="' + Number(rep.id) +
           '" data-status="dismissed">Verwerfen</button></div></div>';
-      }).join('') : '<p class="flv-note">Keine offenen Meldungen. 👍</p>';
+      }).join('') + (r.truncated
+        ? '<p class="flv-note">Es werden nur die neuesten 200 Meldungen gezeigt.</p>' : '')
+        : '<p class="flv-note">Keine offenen Meldungen. 👍</p>';
       body.querySelectorAll('[data-report-resolve]').forEach(function (b) {
         b.addEventListener('click', function () {
           b.disabled = true;
@@ -1276,11 +1291,12 @@
             return k + ': ' + parsed[k]; }).join(', ');
         } catch (e) { details = String(a.details || ''); }
         return '<div class="flv-kv"><span>' + esc(a.action || '') +
+          (a.actor_username ? ' von @' + esc(a.actor_username) : '') +
           (a.target_user_id ? ' → Nutzer #' + Number(a.target_user_id) : '') +
           (details ? '<br><small>' + esc(details) + '</small>' : '') +
           '</span><b>' + esc(fmtDate(a.created_at)) + '</b></div>';
-      }).join('') + (rows.length >= 200
-        ? '<p class="flv-note">Es werden höchstens die neuesten 200 Einträge gezeigt.</p>' : '')
+      }).join('') + (r.truncated
+        ? '<p class="flv-note">Es werden nur die neuesten 200 Einträge gezeigt.</p>' : '')
         : '<p class="flv-note">Noch keine Admin-Aktionen protokolliert.</p>');
     }).catch(function (e) { accFail(body, e); });
   }
