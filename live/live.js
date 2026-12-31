@@ -520,8 +520,16 @@
     // bei Neuverhandlung koennte ihn dann doch senden).
     if(track && !canSendMedia()) track = null;
     for(const peer of state.peers.values()){
+      const transceiver = peer.pc.getTransceivers?.()
+        .find(x=>x.sender && x.receiver?.track?.kind === 'audio');
       const sender = peer.pc.getSenders().find(x=>x.track?.kind === 'audio')
-        || peer.pc.getTransceivers?.().find(x=>x.sender && x.receiver?.track?.kind === 'audio')?.sender;
+        || transceiver?.sender;
+      // Snapshot 84 (KI2, 3811-3820): Peer wurde ohne Mikro als
+      // recvonly angelegt - replaceTrack allein aendert die
+      // Richtung nicht, das Mikro bliebe fuer immer stumm.
+      if(track && transceiver && sender === transceiver.sender
+         && ['recvonly','inactive'].includes(transceiver.direction))
+        transceiver.direction = 'sendrecv';
       if(sender) await sender.replaceTrack(track).catch(()=>{});
       else if(track && state.localStream && canSendMedia()) peer.pc.addTrack(track, state.localStream);
     }
@@ -873,13 +881,35 @@
       const composite = faceCompositeTrack();
       if(composite) track = composite;
     }
-    faceFx.lastDesired = track;
-    return replaceVideoTrackRaw(track);
+    // Snapshot 84 (KI2, 3811-3820): Auch der direkte Weg (Flip/
+    // Neustart/Screen) laeuft ueber dieselbe Kette wie der
+    // Filter-Sync (Snapshot 83) - parallel konnten sich beide auf
+    // den Sendern in falscher Reihenfolge ueberholen und der
+    // falsche Track blieb drauf. Wunsch bei Ausfuehrung pruefen:
+    // Kamera inzwischen aus / Screen inzwischen an gewinnt.
+    const run = async () => {
+      let desired = track;
+      if(state.screenStream && desired !== state.screenStream.getVideoTracks()[0]) return;
+      if(desired && desired === liveTrack('video') && !state.screenStream && !state.cameraOn)
+        desired = null;
+      faceFx.lastDesired = desired;
+      await replaceVideoTrackRaw(desired);
+    };
+    faceFx.syncChain = faceFx.syncChain.then(run,run);
+    return faceFx.syncChain;
   }
   async function replaceVideoTrackRaw(track){
     if(track && !canSendMedia()) track = null; // Snapshot 83: s. replaceAudioTrack
     for(const peer of state.peers.values()){
-      const sender = peer.pc.getSenders().find(s=>s.track?.kind === 'video');
+      const transceiver = peer.pc.getTransceivers?.()
+        .find(x=>x.sender && x.receiver?.track?.kind === 'video');
+      const sender = peer.pc.getSenders().find(s=>s.track?.kind === 'video')
+        || transceiver?.sender;
+      // Snapshot 84: recvonly-Peer (ohne Kamera angelegt) sendet
+      // erst mit Richtungswechsel, replaceTrack allein reicht nicht.
+      if(track && transceiver && sender === transceiver.sender
+         && ['recvonly','inactive'].includes(transceiver.direction))
+        transceiver.direction = 'sendrecv';
       if(sender) await sender.replaceTrack(track).catch(()=>{});
       // Zuschauer senden nie Kamera/Mikro/Bildschirm: ohne Sender-Track
       // darf hier kein Track an die PeerConnection gehaengt werden.
@@ -893,6 +923,10 @@
     // den enableMedia gerade fuer den Start aufbaut (kein Bild im
     // neuen Live oder zwei Video-Tracks).
     if(state.flipBusy || state.busy || state.leaving) return;
+    // Snapshot 84 (KI2, 3811-3820): Kein Wechsel in einen laufenden
+    // Medienstart/-Neustart hinein (zwei Video-Tracks, falsche
+    // Richtung zur schon gewaehlten Kamera).
+    if(state.mediaPromise || state.mediaRestarting){ toast('Einen Moment, Kamera/Mikrofon startet schon …'); return; }
     state.flipBusy = true;
     setBusy($('#flipBtn'),true); setBusy($('#flipCameraBtn'),true);
     try{ await flipCameraInner(); }
@@ -922,6 +956,9 @@
       if(gen !== state.mediaGen) return;
       try{
         const track = await tryVideoTrack();
+        // Snapshot 84: Live inzwischen verlassen - Fallback-Kamera
+        // nicht nachtraeglich starten (Erfolgspfad pruefte das schon).
+        if(gen !== state.mediaGen){ try{track?.stop();}catch(e){} return; }
         if(track){ state.localStream.addTrack(track); state.cameraAvailable = true; await replaceVideoTrack(track); finishMedia(state.localStream); }
       }catch(_){ attachPreview(); updateMediaInfo(); applyMediaState(); }
       toast('Kamerawechsel nicht möglich. ' + mediaError(e).message);
@@ -946,7 +983,11 @@
       if(gen !== state.mediaGen){ state.screenStream.getTracks().forEach(t=>t.stop()); state.screenStream = null; return; }
       stopFaceComposite();
       const track = state.screenStream.getVideoTracks()[0];
-      track.onended = () => { state.screenStream = null; replaceVideoTrack(state.localStream?.getVideoTracks()[0] || null); };
+      const screenStream = state.screenStream;
+      // Snapshot 84: Spaetes onended einer alten Freigabe darf eine
+      // inzwischen neu gestartete Freigabe nicht beenden.
+      track.onended = () => { if(state.screenStream !== screenStream) return;
+        state.screenStream = null; replaceVideoTrack(state.localStream?.getVideoTracks()[0] || null); };
       await replaceVideoTrack(track);
       toast('Bildschirm wird geteilt.');
     }catch(e){ toast(e.name === 'NotAllowedError' ? 'Bildschirmfreigabe wurde nicht erlaubt.' : 'Bildschirmfreigabe nicht möglich.'); }
@@ -1134,6 +1175,12 @@
   // gesehen -> gleicher Live-Link haette verlassen + neu beigetreten
   // (Host sogar mit Beenden-Bestaetigung). >0 gegen null/null.
   function sameRoomId(a,b){ const x = Number(a), y = Number(b); return x > 0 && x === y; }
+  // Snapshot 84 (KI2, 3811-3820): Raum-ID allein reicht nicht -
+  // verlassen + dasselbe Live erneut betreten ist eine neue Sitzung
+  // (roomGen). Alte Antworten/Finallys duerfen dort nichts mehr
+  // ueberschreiben, entsperren oder als beantwortet markieren.
+  function sameSession(roomId,gen){ return sameRoomId(state.room?.id,roomId) && state.roomGen === gen; }
+  let roomFetchSeq = 0, roomFetchApplied = 0; // Snapshot 84: Poll/Heartbeat-Reihenfolge
   function isPublisher(){ return !!state.me?.publishing && ['host','guest'].includes(state.me.role); }
 
   async function startLive(){
@@ -1390,12 +1437,15 @@
     // laufenden Heartbeat, neuer Raum startet seinen eigenen.
     if(state.heartbeatPromise && sameRoomId(state.heartbeatRoomId,roomId))
       return state.heartbeatPromise;
+    const gen = state.roomGen, seq = ++roomFetchSeq; // Snapshot 84: s. pollRoom
     const run = (async () => {
     try{
       const data = await api('/live/heartbeat',{method:'POST',body:{room_id:roomId,publishing:isPublisher()}});
-      if(data.room && sameRoomId(state.room?.id,roomId) && !state.leaving) updateRoom(data.room);
+      if(data.room && sameSession(roomId,gen) && !state.leaving && seq >= roomFetchApplied){
+        roomFetchApplied = seq; updateRoom(data.room);
+      }
     }catch(e){
-      if(!sameRoomId(state.room?.id,roomId) || state.leaving) return;
+      if(!sameSession(roomId,gen) || state.leaving || seq < roomFetchApplied) return;
       // 77: live_unavailable = Personen-Block, ehrlich melden statt "beendet".
       if(e.status === 404){ toast(e.code === 'live_unavailable' ? 'Du bist in diesem Live blockiert und wurdest entfernt.' : 'Dieses Live ist beendet.'); leaveRoom(false,true); }
       else if(e.status === 403 && e.code === 'not_in_live') recoverRoom(roomId);
@@ -1414,13 +1464,20 @@
     const roomId = state.room?.id;
     if(!roomId || state.polling || state.leaving) return; state.polling = true;
     const pollGen = state.pollGen || 0; // 2914 alter Poll gibt neuen Raum nicht frei/blockiert ihn nicht
+    // Snapshot 84 (KI2, 3811-3820): Poll und Heartbeat laufen
+    // parallel - wer spaeter gestartet ist, gewinnt den Raum-Stand.
+    // Sonst ueberschrieb die aeltere Antwort einen neueren Stand
+    // (Gast/Spiel/Rolle rueckwaerts, Kamera aus). Chat/Signale des
+    // Polls bleiben gueltig (IDs wachsen), nur updateRoom faellt weg.
+    // Session-Guard: Rejoin ins selbe Live ist eine neue Sitzung.
+    const gen = state.roomGen, seq = ++roomFetchSeq;
     try{
       const q = new URLSearchParams({room_id:roomId,after_signal:state.afterSignal,after_message:state.afterMessage});
       const data = await api('/live/room?' + q);
       rememberIce(data);
       // Raumwechsel waehrend des Polls: alte Nachrichten/Signale duerfen
       // nicht im neuen Raum landen und afterMessage nicht verstellen.
-      if(!sameRoomId(state.room?.id,roomId) || state.leaving) return;
+      if(!sameSession(roomId,gen) || state.leaving) return;
       for(const message of data.messages || []){
         state.afterMessage = Math.max(state.afterMessage,Number(message.id || 0));
         addChat(message);
@@ -1429,20 +1486,22 @@
         // renderInteractive. Aus Chat-Nachrichten wird nichts mehr
         // zusaetzlich erzeugt (keine Doppelung).
       }
-      if(data.room) updateRoom(data.room);
-      if(!sameRoomId(state.room?.id,roomId) || state.leaving) return; // Raum beendet/verlassen: nichts mehr verarbeiten
+      if(data.room && seq >= roomFetchApplied){ roomFetchApplied = seq; updateRoom(data.room); }
+      if(!sameSession(roomId,gen) || state.leaving) return; // Raum beendet/verlassen: nichts mehr verarbeiten
       state.interactive.ready = true;
       // Signale der Reihe nach, aber nicht im Poll-Weg: ein langsames
       // Offer/Answer darf Chat und Raum-Updates nicht blockieren.
+      // Snapshot 84: Session mitgeben - ein angestautes Alt-Signal
+      // darf nach Rejoin ins selbe Live keinen Peer mehr aufbauen.
       for(const signal of data.signals || []){
         state.afterSignal = Math.max(state.afterSignal,Number(signal.id || 0));
-        state.signalChain = state.signalChain.then(()=>handleSignal(signal,roomId)).catch(()=>{});
+        state.signalChain = state.signalChain.then(()=>handleSignal(signal,roomId,gen)).catch(()=>{});
       }
       setConnection(true,'Live verbunden');
       state.pollFails = 0; showReconnect(false);
       maybeBecomeGuest();
     }catch(e){
-      if(!sameRoomId(state.room?.id,roomId) || state.leaving) return;
+      if(!sameSession(roomId,gen) || state.leaving || seq < roomFetchApplied) return;
       setConnection(false,'Verbindung prüfen');
       if(e.code === 'network'){
         state.pollFails++;
@@ -1451,7 +1510,7 @@
       // 77: live_unavailable = Personen-Block, ehrlich melden statt "beendet".
       if(e.status === 404){ toast(e.code === 'live_unavailable' ? 'Du bist in diesem Live blockiert und wurdest entfernt.' : 'Dieses Live ist beendet.'); leaveRoom(false,true); }
       else if(e.status === 403 && e.code === 'not_in_live'){
-        if(!(await recoverRoom(roomId)) && sameRoomId(state.room?.id,roomId)){
+        if(!(await recoverRoom(roomId)) && sameSession(roomId,gen)){
           toast('Du bist nicht mehr in diesem Live.');
           leaveRoom(false,true);
         }
@@ -1605,17 +1664,18 @@
   }
   async function toggleFollowHost(){
     const room = state.room; if(!room || isHost() || state.followBusy) return;
+    const followGen = state.roomGen; // Snapshot 84: Session statt nur Raum-ID
     state.followBusy = true; renderHostPill(room);
     const unfollow = els.followHostBtn.dataset.following === '1';
     els.followHostBtn.disabled = true;
     try{
       const data = await api('/follow', {method:'POST',
         body:{following_id:Number(room.host_id), action:unfollow ? 'unfollow' : 'follow'}});
-      state.hostFollow = {hostId:room.host_id, following:!unfollow && !data.requested,
-                          requested:!!data.requested};
-      if(sameRoomId(state.room?.id,room.id)) toast(data.requested ? 'Follow-Anfrage gesendet.' : unfollow ? 'Entfolgt.' : 'Du folgst jetzt.');
-    }catch(e){ if(sameRoomId(state.room?.id,room.id)) toast(e.message); }
-    if(!state.room || sameRoomId(state.room.id,room.id)) state.followBusy = false; // 2818
+      if(sameSession(room.id,followGen) || !state.room) state.hostFollow = {hostId:room.host_id, following:!unfollow && !data.requested,
+                          requested:!!data.requested}; // Snapshot 84: Alt-Antwort ueberschreibt neue Sitzung nicht
+      if(sameSession(room.id,followGen)) toast(data.requested ? 'Follow-Anfrage gesendet.' : unfollow ? 'Entfolgt.' : 'Du folgst jetzt.');
+    }catch(e){ if(sameSession(room.id,followGen)) toast(e.message); }
+    if(!state.room || sameSession(room.id,followGen)) state.followBusy = false; // 2818 + Snapshot 84
     if(state.room) renderHostPill(state.room);
   }
   function renderTiles(){
@@ -1957,8 +2017,9 @@
     if(!targetRoomId || !sameRoomId(state.room?.id,targetRoomId)) return;
     await api('/live/signal',{method:'POST',body:{room_id:targetRoomId,recipient_id:Number(recipientId),kind,payload:JSON.stringify(payload)}});
   }
-  async function handleSignal(signal,roomId){
+  async function handleSignal(signal,roomId,gen){
     if(roomId && !sameRoomId(state.room?.id,roomId)) return;
+    if(gen !== undefined && gen !== state.roomGen) return; // Snapshot 84: Alt-Signal, neue Sitzung
     const senderId = Number(signal.sender_id);
     // Keine PeerConnection fuer Fremde/ehemalige Teilnehmer und kein
     // Offer von Zuschauern (nur Host/Gaeste senden Video): sonst
@@ -2022,6 +2083,7 @@
       }
       return;
     }
+    if(state.flipBusy){ toast('Einen Moment, die Kamera wechselt gerade. Dann erneut auf „Gast werden“ tippen.'); return; } // Snapshot 84
     if(guestSlotsUsed() >= MAX_PEOPLE - 1){
       toast('Alle 19 Gästeplätze sind belegt.'); return;
     }
@@ -2073,7 +2135,9 @@
     }
   }
   async function maybeBecomeGuest(){
-    if(!state.guestRequested || isPublisher() || state.guestBusy) return;
+    // Snapshot 84: Auto-Gast nicht in den Kamerawechsel hinein,
+    // naechster Poll versucht es erneut.
+    if(!state.guestRequested || isPublisher() || state.guestBusy || state.flipBusy) return;
     if(state.guestRequestedAt && Date.now() - state.guestRequestedAt > 120000){
       state.guestRequested = false; state.guestRequestedAt = 0;
       state.guestWaitTimedOutFor = state.room.id; // spaete Freigabe melden (updateRoom)
@@ -2154,27 +2218,27 @@
     }
     state.decideBusy.add(Number(userId));
     if(approve) state.decideApproving.add(Number(userId)); // 2712 Platz reserviert
-    const decideRoomId = state.room.id; // Snapshot 70 (KI2, 2412): Raumwechsel waehrend der Entscheidung
+    const decideRoomId = state.room.id, decideGen = state.roomGen; // Snapshot 70/84: Raum-/Sessionwechsel
     $$(`[data-approve="${userId}"],[data-decline="${userId}"],[data-approve-bar="${userId}"],[data-decline-bar="${userId}"],[data-remove-guest="${userId}"]`)
       .forEach(b=>setBusy(b,true));
     try{
       await api('/live/guest/decide',{method:'POST',body:{room_id:decideRoomId,user_id:userId,approve}});
-      if(sameRoomId(state.room?.id,decideRoomId)) toast(approve ? 'Gast angenommen. Die Kamera der Person startet jetzt.'
+      if(sameSession(decideRoomId,decideGen)) toast(approve ? 'Gast angenommen. Die Kamera der Person startet jetzt.'
         : kind === 'remove' ? 'Gast entfernt. Die Person ist jetzt Zuschauer.'
         : 'Gast-Anfrage abgelehnt.');
     }catch(e){
-      if(sameRoomId(state.room?.id,decideRoomId)) toast(e.code === 'network'
+      if(sameSession(decideRoomId,decideGen)) toast(e.code === 'network'
         ? 'Nicht sicher, ob die Entscheidung angekommen ist. Die Liste wird aktualisiert.'
         : e.message);
     }
     finally{
       // 2813: Antwort aus altem Live darf Reservierung/Busy einer
       // neuen Entscheidung (gleiche Person, neues Live) nicht loeschen.
-      if(!state.room || sameRoomId(state.room.id,decideRoomId)){
+      if(!state.room || sameSession(decideRoomId,decideGen)){ // Snapshot 84: Alt-Entscheidung loescht neue Reservierung nicht
         state.decideBusy.delete(Number(userId)); state.decideApproving.delete(Number(userId));
         state.playersSig = ''; if(state.room) renderPlayers();
       }
-      if(sameRoomId(state.room?.id,decideRoomId)) pollRoom();
+      if(sameSession(decideRoomId,decideGen)) pollRoom(); // Snapshot 84
     }
   }
 
@@ -2316,7 +2380,7 @@
     const effectFields = (opts.effectFields && typeof opts.effectFields === 'object')
       ? opts.effectFields : {};
     const fieldsSig = JSON.stringify(effectFields);
-    const giftRoomId = state.room.id;
+    const giftRoomId = state.room.id, giftGen = state.roomGen; // Snapshot 84: Session, nicht nur Raum-ID
     const pendingKey = giftRoomId + '|' + name;
     const pending = state.giftPending[pendingKey];
     if(pending && pending.sig !== fieldsSig){
@@ -2345,7 +2409,7 @@
       sent = data;
       // Raumwechsel waehrend des Sendens: Buchung ist echt (Toast),
       // aber Effekt/Sheet/Message duerfen nicht im neuen Raum landen.
-      const sameRoom = sameRoomId(state.room?.id,giftRoomId);
+      const sameRoom = sameSession(giftRoomId,giftGen); // Snapshot 84
       // Snapshot 70 (KI2, 2413): Fehlt coins in der Antwort, den
       // echten Katalogpreis zeigen statt „undefined Coins“.
       const shownCoins = Number(data.coins) > 0 ? Number(data.coins) : coins;
@@ -2377,13 +2441,13 @@
         : e.code === 'gift_in_progress'
           ? 'Dieses Geschenk wird gerade gebucht. Tippe gleich mit denselben Angaben erneut – es wird nicht doppelt abgebucht.'
           : e.message;
-      if(sameRoomId(state.room?.id,giftRoomId)) els.giftMessage.textContent = msg;
+      if(sameSession(giftRoomId,giftGen)) els.giftMessage.textContent = msg; // Snapshot 84
       toast(msg);
     }
     finally{
       // 2814: Altes Senden darf neue Buchung im neuen Live nicht
       // entsperren (Doppel-Tipp) und deren Karten nicht freigeben.
-      if(!state.room || sameRoomId(state.room.id,giftRoomId)){
+      if(!state.room || sameSession(giftRoomId,giftGen)){ // Snapshot 84: Alt-Buchung entsperrt neue nicht
         state.giftSending = false;
         $$('[data-gift],[data-strip-gift]').forEach(b=>b.disabled = isHost() || !state.room);
         if(state.room) renderInteractive(); // Snapshot 81: Poll-Geschenk-Knoepfe sofort freigeben
@@ -2635,13 +2699,13 @@
     // Snapshot 70 (KI2, 2418): Eigene Umfrage nur Host, und eine
     // Antwort aus dem alten Live meldet/pollt nicht im neuen.
     if(!state.room || !isHost()) return false;
-    const roomId = state.room.id;
+    const roomId = state.room.id, gen = state.roomGen; // Snapshot 84
     try{
       await api('/live/poll/create',{method:'POST',body:{room_id:roomId,question,options}});
-      if(sameRoomId(state.room?.id,roomId)){ toast('📊 Umfrage läuft: ' + question); pollRoom(); }
-      return true;
+      if(sameSession(roomId,gen)){ toast('📊 Umfrage läuft: ' + question); pollRoom(); }
+      return sameSession(roomId,gen); // Snapshot 84: Eingaben neuer Sitzung nicht leeren
     }catch(e){
-      if(sameRoomId(state.room?.id,roomId)) toast('Umfrage konnte nicht starten: ' + e.message);
+      if(sameSession(roomId,gen)) toast('Umfrage konnte nicht starten: ' + e.message);
       return false;
     }
   }
@@ -2649,20 +2713,20 @@
   // Queue, Gluecksrad-Ergebnis, Umfrage/Abstimmung schliessen).
   async function completeGiftEffect(effectId){
     if(!state.room || state.interactive.busy || !canModerate()) return; // Snapshot 70 (2418): nur Host/Mod
-    const roomId = state.room.id;
+    const roomId = state.room.id, gen = state.roomGen, ia = state.interactive; // Snapshot 84
     state.interactive.busy = 'complete-' + effectId;
     state.interactive.sig = ''; renderInteractive();
     try{
       const data = await api('/live/gifts/effects/complete',{method:'POST',
         body:{room_id:roomId,effect_id:Number(effectId)}});
-      if(sameRoomId(state.room?.id,roomId)){
+      if(sameSession(roomId,gen)){
         toast(data.already_done ? '✅ War schon erledigt.' : '✅ Erledigt.');
         state.interactive.sig = ''; pollRoom();
       }
     }catch(e){
-      if(sameRoomId(state.room?.id,roomId)) toast('Konnte nicht erledigt werden: ' + e.message);
+      if(sameSession(roomId,gen)) toast('Konnte nicht erledigt werden: ' + e.message);
     }finally{
-      if(sameRoomId(state.room?.id,roomId)){ state.interactive.busy = ''; renderInteractive(); }
+      if(state.interactive === ia && sameSession(roomId,gen)){ state.interactive.busy = ''; renderInteractive(); } // Snapshot 84
     }
   }
   function questionKind(q){
@@ -2687,30 +2751,30 @@
     // Snapshot 70 (KI2, 2418): Nur echte Antwort-Indizes, und die
     // eigene Stimme aus dem alten Live markiert im neuen nichts.
     if(!Number.isInteger(choice) || choice < 0 || choice >= (poll.options || []).length) return;
-    const roomId = state.room.id;
+    const roomId = state.room.id, gen = state.roomGen, ia = state.interactive; // Snapshot 84
     state.interactive.busy = 'vote';
     state.interactive.sig = ''; renderInteractive(); // Knöpfe sichtbar deaktiviert statt toter Zweit-Tipps
     try{
       await api('/live/poll/vote',{method:'POST',body:{room_id:roomId,poll_id:poll.id,choice}});
-      if(sameRoomId(state.room?.id,roomId)){
+      if(sameSession(roomId,gen)){
         state.interactive.myVotes[poll.id] = choice;
         state.interactive.sig = '';
         toast('✅ Stimme gezählt: ' + (poll.options?.[choice] || ''));
         pollRoom();
       }
-    }catch(e){ if(sameRoomId(state.room?.id,roomId)) toast('Stimme konnte nicht gezählt werden: ' + e.message); }
-    finally{ if(sameRoomId(state.room?.id,roomId)){ state.interactive.busy = ''; renderInteractive(); } }
+    }catch(e){ if(sameSession(roomId,gen)) toast('Stimme konnte nicht gezählt werden: ' + e.message); }
+    finally{ if(state.interactive === ia && sameSession(roomId,gen)){ state.interactive.busy = ''; renderInteractive(); } } // Snapshot 84
   }
   async function answerQuestion(id,text){
     if(!state.room || !text || !canModerate()) return false; // Snapshot 70 (2418): nur Host/Mod antwortet
-    const roomId = state.room.id;
+    const roomId = state.room.id, gen = state.roomGen; // Snapshot 84
     try{
       await api('/live/question/answer',{method:'POST',
         body:{room_id:roomId,question_id:Number(id),answer:String(text).slice(0,300)}});
-      if(sameRoomId(state.room?.id,roomId)){ state.interactive.sig = ''; pollRoom(); }
-      return true;
+      if(sameSession(roomId,gen)){ state.interactive.sig = ''; pollRoom(); }
+      return sameSession(roomId,gen); // Snapshot 84: Eingabe neuer Sitzung nicht leeren
     }catch(e){
-      if(sameRoomId(state.room?.id,roomId)) toast('Antwort konnte nicht gesendet werden: ' + e.message);
+      if(sameSession(roomId,gen)) toast('Antwort konnte nicht gesendet werden: ' + e.message);
       return false;
     }
   }
@@ -3091,7 +3155,7 @@
   }
   async function gameAction(action,extra = {}){
     if(!state.room) return;
-    const roomId = state.room.id;
+    const roomId = state.room.id, gameGen = state.roomGen; // Snapshot 84: Session statt nur Raum-ID
     const game = state.room.game;
     const gameType = game?.type === 'tictactoe' ? 'tic-tac-toe' : game?.type === 'maumau' ? 'mau-mau' : game?.type;
     const gameMax = ['vier-gewinnt','tic-tac-toe'].includes(gameType) ? 2 : 4;
@@ -3157,10 +3221,10 @@
       state.tapInFlight++;
       try{
         const data = await api('/live/game/tap',{method:'POST',body:{...extra,room_id:roomId}});
-        if(data.game && sameRoomId(state.room?.id,roomId)){ state.room.game = data.game; renderGame(); }
+        if(data.game && sameSession(roomId,gameGen)){ state.room.game = data.game; renderGame(); } // Snapshot 84
         return data;
-      }catch(e){ if(sameRoomId(state.room?.id,roomId)) toast(e.message); } // Snapshot 70 (2416): kein fremder Toast im neuen Live
-      finally{ state.tapInFlight = Math.max(0,state.tapInFlight - 1); } // 2913 Reset in enterRoom darf nicht negativ werden
+      }catch(e){ if(sameSession(roomId,gameGen)) toast(e.message); } // Snapshot 70/84: kein fremder Toast in neuer Sitzung
+      finally{ if(gameGen === state.roomGen) state.tapInFlight = Math.max(0,state.tapInFlight - 1); } // Snapshot 84: Alt-Tap zaehlt neue Sitzung nicht runter
     }
     // Snapshot 69 (Hats): Mensch-Wuerfeln erst nach Zugende -
     // auch ein direkt ausgeloester Klick waehrend der Animation
@@ -3186,28 +3250,28 @@
     let rendered = false;
     try{
       const data = await api('/live/game/' + action,{method:'POST',body:{...extra,room_id:roomId}}); // 2719 Raum fest
-      if(action === 'invite' && sameRoomId(state.room?.id,roomId)){ state.gameInvited.add(Number(extra.user_id)); state.playersSig=''; }
-      if(!sameRoomId(state.room?.id,roomId)) return data;
+      if(action === 'invite' && sameSession(roomId,gameGen)){ state.gameInvited.add(Number(extra.user_id)); state.playersSig=''; }
+      if(!sameSession(roomId,gameGen)) return data; // Snapshot 84: Alt-Stand ueberschreibt neue Sitzung nicht
       // Snapshot 80 (KI2, 3411-3420): Busy vor dem Neuzeichnen
       // loesen, sonst baut renderGame die frischen Knoepfe gleich
       // wieder deaktiviert (Busy-Sperre unten) und nichts gibt sie frei.
       if(state.gameBusy === action) state.gameBusy = '';
       if(data.game){ state.room.game = data.game; if(data.game.type==='kniffel' && kniffelRollsLeft(data.game)===3) state.kniffelKept=[false,false,false,false,false]; renderGame(); rendered = true; state.playersSig = ''; renderPlayers(); }
       pollRoom(); return data;
-    }catch(e){ if(sameRoomId(state.room?.id,roomId)) toast(e.message); } // Snapshot 70 (2416)
+    }catch(e){ if(sameSession(roomId,gameGen)) toast(e.message); } // Snapshot 70/84
     finally{
       // 2816: Altes Spiel darf Busy derselben Aktion im neuen Live nicht loeschen.
-      if(state.gameBusy === action && (!state.room || sameRoomId(state.room.id,roomId))) state.gameBusy = '';
+      if(state.gameBusy === action && (!state.room || sameSession(roomId,gameGen))) state.gameBusy = ''; // Snapshot 84
       /* Snapshot 58 Flackern: nach Erfolg NICHT nochmal alles neu
          zeichnen (Wuerfel-/Stein-Animationen starteten sonst doppelt,
          Scroll/Fokus sprangen). Nur bei Fehler/ohne Spielstand neu
          zeichnen, damit die Busy-Sperre ehrlich geloest wird. */
-      if(!rendered && sameRoomId(state.room?.id,roomId)){ state.gameSig = ''; renderGame(); }
+      if(!rendered && sameSession(roomId,gameGen)){ state.gameSig = ''; renderGame(); } // Snapshot 84
       // Snapshot 80: Einladen-Knoepfe, die waehrend gameBusy neu
       // gebaut wurden, nach dem Loesen sofort wieder freigeben
       // (nicht erst beim naechsten Poll).
-      if(sameRoomId(state.room?.id,roomId)){ state.playersSig = ''; renderPlayers(); }
-      if(!state.room || sameRoomId(state.room.id,roomId)){
+      if(sameSession(roomId,gameGen)){ state.playersSig = ''; renderPlayers(); } // Snapshot 84
+      if(!state.room || sameSession(roomId,gameGen)){ // Snapshot 84
         busyBtns.forEach(b=>setBusy(b,false)); // Snapshot 78: s. Busy-Sperre oben
         $$('[data-game]',els.gameCatalog).forEach(b=>setBusy(b,!isHost() || ['lobby','active'].includes(state.room?.game?.status))); // Snapshot 68
       }
@@ -5114,11 +5178,11 @@
         if(!quizCanAnswer(view,game)){ toast('Gerade kannst du nicht antworten – warte auf die nächste Frage.'); return; }
         const extra = {action:'answer',answer_index:index,index,choice:index,option_index:index};
         if(view.question_index != null) extra.question_index = view.question_index;
-        const quizRoomId = state.room?.id;
+        const quizRoomId = state.room?.id, quizGen = state.roomGen; // Snapshot 84
         const data = await gameAction('move',extra);
         // Snapshot 70 (KI2, 2416): Antwort aus dem alten Live darf
         // im neuen Live nichts als beantwortet markieren.
-        if(data && sameRoomId(state.room?.id,quizRoomId)){
+        if(data && sameSession(quizRoomId,quizGen)){ // Snapshot 84
           /* Eigene Antwort merken, falls die View sie noch nicht
              zeigt; der Server-Stand gewinnt immer (quizView). */
           state.quizAnswered = {key:view.key,index};
@@ -5138,13 +5202,13 @@
     if(!state.room || !isHost()) return;
     if(!force && Date.now() - state.battleRoomsAt < 15000) return;
     state.battleRoomsAt = Date.now();
-    const roomId = state.room.id;
+    const roomId = state.room.id, gen = state.roomGen; // Snapshot 84
     try{
       const data = await api('/live');
       // Snapshot 70 (KI2, 2418): Raumwechsel waehrend des Ladens –
       // die alte Liste koennte das neue eigene Live als Gegner
       // zeigen. Verwerfen, der neue Raum laedt seine eigene Liste.
-      if(!sameRoomId(state.room?.id,roomId)) return;
+      if(!sameSession(roomId,gen)) return; // Snapshot 84
       state.battleRooms = (data.live || []).filter(r=>!sameRoomId(r.id,roomId)); // Snapshot 68: eigenes Live nie als Gegner (String-/Zahl-ID)
       state.battleSig = ''; renderBattle();
     }catch(e){}
@@ -5203,16 +5267,16 @@
       const challenge = $('#battleChallengeBtn',els.battleBody);
       if(challenge) challenge.onclick = async () => {
         if(state.battleBusy || !state.room || !isHost()) return; // 2817 nur Host, auch bei altem Knopf
-        const battleRoomId = state.room.id;
+        const battleRoomId = state.room.id, battleGen = state.roomGen; // Snapshot 84: Session
         const opponent = $('#battleOpponent',els.battleBody).value;
         if(!opponent){ toast('Wähle zuerst ein Gegner-Live.'); return; }
         if(sameRoomId(opponent,battleRoomId)){ toast('Gegen das eigene Live geht kein Battle.'); return; }
         state.battleBusy = true; setBusy(challenge,true);
         try{
           await api('/live/battle/challenge',{method:'POST',body:{room_id:battleRoomId,opponent_room_id:opponent,mode:$('#battleMode',els.battleBody).value}});
-          if(sameRoomId(state.room?.id,battleRoomId)){ toast('⚔️ Battle angefragt. Der andere Host entscheidet.'); pollRoom(); }
-        }catch(e){ if(sameRoomId(state.room?.id,battleRoomId)) toast(e.message); }
-        finally{ if(!state.room || sameRoomId(state.room.id,battleRoomId)){ state.battleBusy = false; setBusy(challenge,false); renderBattle(); } } // Snapshot 80: Busy-Freigabe sofort zeigen
+          if(sameSession(battleRoomId,battleGen)){ toast('⚔️ Battle angefragt. Der andere Host entscheidet.'); pollRoom(); }
+        }catch(e){ if(sameSession(battleRoomId,battleGen)) toast(e.message); }
+        finally{ if(!state.room || sameSession(battleRoomId,battleGen)){ state.battleBusy = false; setBusy(challenge,false); renderBattle(); } } // Snapshot 80: Busy-Freigabe sofort zeigen
       };
       const refresh = $('#battleRefreshBtn',els.battleBody);
       if(refresh) refresh.onclick = async () => {
@@ -5221,10 +5285,10 @@
         // raumfest - ein Refresh aus dem alten Live darf eine
         // laufende Battle-Aktion im neuen Live nicht entsperren
         // (Doppel-Anfrage moeglich).
-        const refreshRoomId = state.room.id;
+        const refreshRoomId = state.room.id, refreshGen = state.roomGen; // Snapshot 84
         state.battleBusy = true; setBusy(refresh,true);
         try{ await loadBattleOpponents(true); }
-        finally{ if(!state.room || sameRoomId(state.room.id,refreshRoomId)){ state.battleBusy = false; setBusy(refresh,false); renderBattle(); } } // Snapshot 80: Busy-Freigabe sofort zeigen
+        finally{ if(!state.room || sameSession(refreshRoomId,refreshGen)){ state.battleBusy = false; setBusy(refresh,false); renderBattle(); } } // Snapshot 80: Busy-Freigabe sofort zeigen
       };
       return;
     }
@@ -5240,14 +5304,14 @@
            </div>` : '<p class="empty">Der Host entscheidet über die Battle-Anfrage.</p>'}`;
       const decide = async accept => {
         if(state.battleBusy || !state.room || !isHost()) return; // 2817
-        const battleRoomId = state.room.id;
+        const battleRoomId = state.room.id, battleGen = state.roomGen; // Snapshot 84: Session
         state.battleBusy = true;
         $$('#battleAcceptBtn,#battleDeclineBtn',els.battleBody).forEach(b=>setBusy(b,true));
         try{
           await api('/live/battle/decide',{method:'POST',body:{room_id:battleRoomId,battle_id:battle.id,accept}});
-          if(sameRoomId(state.room?.id,battleRoomId)){ toast(accept ? '⚔️ Battle startet!' : 'Battle abgelehnt.'); pollRoom(); }
-        }catch(e){ if(sameRoomId(state.room?.id,battleRoomId)) toast(e.message); }
-        finally{ if(!state.room || sameRoomId(state.room.id,battleRoomId)){ state.battleBusy = false; $$('#battleAcceptBtn,#battleDeclineBtn',els.battleBody).forEach(b=>setBusy(b,false)); renderBattle(); } } // Snapshot 80: Busy-Freigabe sofort zeigen
+          if(sameSession(battleRoomId,battleGen)){ toast(accept ? '⚔️ Battle startet!' : 'Battle abgelehnt.'); pollRoom(); }
+        }catch(e){ if(sameSession(battleRoomId,battleGen)) toast(e.message); }
+        finally{ if(!state.room || sameSession(battleRoomId,battleGen)){ state.battleBusy = false; $$('#battleAcceptBtn,#battleDeclineBtn',els.battleBody).forEach(b=>setBusy(b,false)); renderBattle(); } } // Snapshot 80: Busy-Freigabe sofort zeigen
       };
       const acc = $('#battleAcceptBtn',els.battleBody), dec = $('#battleDeclineBtn',els.battleBody);
       if(acc) acc.onclick = () => decide(true);
@@ -5271,13 +5335,13 @@
     const rematch = $('#battleRematchBtn',els.battleBody);
       if(rematch) rematch.onclick = async () => {
       if(state.battleBusy || !state.room || !isHost()) return; // 2817
-      const battleRoomId = state.room.id;
+      const battleRoomId = state.room.id, battleGen = state.roomGen; // Snapshot 84: Session
       state.battleBusy = true; setBusy(rematch,true);
       try{
         const data = await api('/live/battle/rematch',{method:'POST',body:{room_id:battleRoomId,battle_id:battle.id}});
-        if(sameRoomId(state.room?.id,battleRoomId)){ toast(data.message || 'Revanche angefragt.'); pollRoom(); }
-      }catch(e){ if(sameRoomId(state.room?.id,battleRoomId)) toast(e.message); }
-      finally{ if(!state.room || sameRoomId(state.room.id,battleRoomId)){ state.battleBusy = false; setBusy(rematch,false); renderBattle(); } } // Snapshot 80: Busy-Freigabe sofort zeigen
+        if(sameSession(battleRoomId,battleGen)){ toast(data.message || 'Revanche angefragt.'); pollRoom(); }
+      }catch(e){ if(sameSession(battleRoomId,battleGen)) toast(e.message); }
+      finally{ if(!state.room || sameSession(battleRoomId,battleGen)){ state.battleBusy = false; setBusy(rematch,false); renderBattle(); } } // Snapshot 80: Busy-Freigabe sofort zeigen
     };
   }
   function sendHearts(){
@@ -5355,9 +5419,19 @@
         // Nur Mikro / Kamera gemutet oder beendet: Antippen darf
         // keine tote Flaeche sein, sondern startet die Kamera neu.
         if(state.localStream?.active && liveTrack('video')?.muted){
-          await retryCamera(); return;
+          await retryCamera();
+          // Snapshot 84: inzwischen als Zuschauer beigetreten -
+          // Kamera/Mikro duerfen nicht unsichtbar weiterlaufen.
+          if(state.room && !['host','guest'].includes(state.me?.role)) stopMedia();
+          return;
         }
         await enableMedia();
+        // Snapshot 84: Beitritt waehrend des Vorschau-Starts -
+        // als Zuschauer Medien aus, als Host/Gast kein Lobby-Toast.
+        if(state.room){
+          if(!['host','guest'].includes(state.me?.role)) stopMedia();
+          return;
+        }
         // Antippen heisst wirklich an: ein vorhandener, aber
         // ausgeschalteter Track darf nicht als "an" gemeldet werden,
         // waehrend die Vorschau leer bleibt.
@@ -5412,7 +5486,9 @@
       const now = Date.now();
       if(btn.dataset.tapAt && now - Number(btn.dataset.tapAt) < 300) return false;
       btn.dataset.tapAt = String(now);
-      if(state.mediaPromise || state.mediaRestarting){ toast('Einen Moment, Kamera/Mikrofon startet schon …'); return false; }
+      // Snapshot 84: Auch nicht in den Kamerawechsel hinein
+      // (Kamera-Neustart daneben = zwei Video-Tracks).
+      if(state.mediaPromise || state.mediaRestarting || state.flipBusy){ toast('Einen Moment, Kamera/Mikrofon startet schon …'); return false; }
       setBusy(btn,true); return true;
     };
     els.micBtn.onclick = async () => {
@@ -5487,14 +5563,14 @@
       // sperren, sonst wirkten sie aktiv und der Tipp lief stumm
       // in den shareBusy-Guard.
       setBusy($('#shareBtn'),true); setBusy($('#overlayShareBtn'),true);
-      const shareRoomId = state.room.id; // Snapshot 82: altes Teilen loest keine neue Sperre
+      const shareRoomId = state.room.id, shareGen = state.roomGen; // Snapshot 82/84: altes Teilen loest keine neue Sperre
       const url = location.origin + location.pathname + '#live/' + encodeURIComponent(state.room.id);
       try{
         if(navigator.share) await navigator.share({title:'Flivanto Live',url});
         else if(navigator.clipboard?.writeText){ await navigator.clipboard.writeText(url); toast('Live-Link kopiert.'); }
         else toast('Live-Link: ' + url);
       }catch(e){ if(e?.name !== 'AbortError') toast('Live-Link: ' + url); }
-      finally{ if(!state.room || sameRoomId(state.room.id,shareRoomId)){ state.shareBusy = false; setBusy($('#shareBtn'),false); setBusy($('#overlayShareBtn'),false); } } // Snapshot 82
+      finally{ if(!state.room || sameSession(shareRoomId,shareGen)){ state.shareBusy = false; setBusy($('#shareBtn'),false); setBusy($('#overlayShareBtn'),false); } } // Snapshot 82
     }
     $('#shareBtn').onclick = shareLive;
     $('#overlayShareBtn').onclick = shareLive;
@@ -5509,12 +5585,12 @@
     const reconnectBtn = $('#reconnectBtn');
     if(reconnectBtn) reconnectBtn.onclick = async () => {
       if(state.reconnectBusy || !state.room) return;
-      const reconnectRoomId = state.room.id; // Snapshot 82: s. shareLive
+      const reconnectRoomId = state.room.id, reconnectGen = state.roomGen; // Snapshot 82/84: s. shareLive
       state.reconnectBusy = true; setBusy(reconnectBtn,true);
       try{
         await heartbeat(); await pollRoom();
-        if(state.pollFails && sameRoomId(state.room?.id,reconnectRoomId)) toast('Immer noch keine Verbindung. Internet prüfen, wir versuchen es weiter.');
-      }finally{ if(!state.room || sameRoomId(state.room.id,reconnectRoomId)){ state.reconnectBusy = false; setBusy(reconnectBtn,false); } }
+        if(state.pollFails && sameSession(reconnectRoomId,reconnectGen)) toast('Immer noch keine Verbindung. Internet prüfen, wir versuchen es weiter.');
+      }finally{ if(!state.room || sameSession(reconnectRoomId,reconnectGen)){ state.reconnectBusy = false; setBusy(reconnectBtn,false); } }
     };
     els.guestReqChip.onclick = () => goFeature('guests');
     if(els.interactiveChip) els.interactiveChip.onclick = () => goFeature('interactive');
@@ -5665,7 +5741,7 @@
       e.preventDefault();
       const text = els.chatInput.value.trim(); if(!text || !state.room || state.chatSending) return;
       state.chatSending = true;
-      const roomId = state.room.id;
+      const roomId = state.room.id, chatGen = state.roomGen; // Snapshot 84: Session
       // Gleiche Nachricht + gleicher Raum = gleicher client_msg_id, damit
       // ein erneutes Senden nach unsicherem Netzfehler serverseitig als
       // Duplikat erkannt werden kann (Backend-Vorschlag im Bericht).
@@ -5680,17 +5756,17 @@
       try{
         const data = await api('/live/chat',{method:'POST',body:{room_id:roomId,body:text,client_msg_id:clientMsgId}});
         if(state.chatPending === chatPendingObj) state.chatPending = null; // 2912 neuer Vorgang bleibt
-        if(data.duplicate && sameRoomId(state.room?.id,roomId)) toast('Nachricht war schon gesendet.');
-        if(sameRoomId(state.room?.id,roomId)) pollRoom();
+        if(data.duplicate && sameSession(roomId,chatGen)) toast('Nachricht war schon gesendet.');
+        if(sameSession(roomId,chatGen)) pollRoom(); // Snapshot 84
       }catch(err){
         if(err.code !== 'network' && state.chatPending === chatPendingObj) state.chatPending = null; // 2912
-        if(!sameRoomId(state.room?.id,roomId)) return;
+        if(!sameSession(roomId,chatGen)) return; // Snapshot 84: Alt-Text nicht in neue Sitzung
         toast(err.code === 'network'
           ? 'Nicht sicher, ob die Nachricht angekommen ist. Sie steht wieder im Feld – sende sie erneut.'
           : err.message);
-        if(sameRoomId(state.room?.id,roomId) && !els.chatInput.value){ els.chatInput.value = text; syncSendBtn(); }
+        if(sameSession(roomId,chatGen) && !els.chatInput.value){ els.chatInput.value = text; syncSendBtn(); }
       }
-      finally{ if(!state.room || sameRoomId(state.room.id,roomId)){ state.chatSending = false; setBusy(sendBtn,false); syncSendBtn(); } } // 2818
+      finally{ if(!state.room || sameSession(roomId,chatGen)){ state.chatSending = false; setBusy(sendBtn,false); syncSendBtn(); } } // 2818 + Snapshot 84
     };
     const titleCount = $('#liveTitleCount');
     const syncTitleCount = () => { if(titleCount) titleCount.textContent = els.title.value.length + '/80'; };
