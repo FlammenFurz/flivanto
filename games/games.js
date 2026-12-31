@@ -1,3 +1,19 @@
+// Snapshot 86 (KI1, Aufgaben 4001-4010): nur Mensch.
+// Safe-Punkt je Seite (absolut 5/15/25/35, nicht werfbar,
+// Ziel-/Figuren-Anzeige sagt es), mehrere Figuren auf Farb-
+// Start/Safe als echte Gruppe (vorher exakt uebereinander ab
+// der 5. Figur, Huepfen endete auf Feldmitte statt Gruppen-
+// platz), Menschenfiguren (Augen skalieren, Haende an den
+// Armenden, Arme fuchteln beim Werfen), Packen+Werfen erst
+// wenn der Angreifer hoppend angekommen ist (vorher flog das
+// Opfer los, bevor er da war), Bildschirm reisst kurz als
+// Vollbild-Overlay (vorher nur Brett), Mitte Logo/Farbseiten
+// groesser, Wuerfeln erst nach Packen+Werfen frei (Sperre
+// deckt jetzt die ganze Sequenz), Drag ohne Scroll (Figur
+// behaelt 3D-Aufrichtung, pointermove preventDefault),
+// Brett passgenau (96vw wurde von Body-/Panel-Raendern
+// abgeschnitten, jetzt max. Containerbreite). Kein neues
+// Spiel, genau 8 Spiele.
 // Snapshot 85 (KI3, Aufgaben 3921-3930): alle 8 Spiele erneut
 // komplett durchgespielt + repariert. Mensch-Mitte neues
 // eigenes App-Logo: Flammen-F als SVG (kein Emoji) mit
@@ -413,6 +429,36 @@
     return LUDO_TRACK[(pi * 10 + pos) % 40].slice();
   }
   function ludoPct(xy) { return [(xy[0] + 0.5) * 100 / 11, (xy[1] + 0.5) * 100 / 11]; }
+  // Snapshot 86: Safe-Punkt je Seite (absolut 5/15/25/35, wie
+  // Engine LUDO.safe_points) + Farb-Startfelder 0/10/20/30 sind
+  // nicht werfbar; dort duerfen mehrere Figuren zusammen stehen.
+  var LUDO_SAFE86 = [5, 15, 25, 35];
+  var LUDO_START86 = [0, 10, 20, 30];
+  function ludoAbs86(playerIdx, pos) {
+    if (pos == null || pos < 0 || pos >= 40) return null;
+    return ((((playerIdx % 4) + 4) % 4) * 10 + pos) % 40;
+  }
+  function ludoSafeKind86(playerIdx, pos) {
+    var abs = ludoAbs86(playerIdx, pos);
+    if (abs == null) return null;
+    if (LUDO_SAFE86.indexOf(abs) >= 0) return 'safe';
+    if (LUDO_START86.indexOf(abs) >= 0) return 'start';
+    return null;
+  }
+  // Gruppenplatz je Figur auf einem Feld (Start/Safe): jede
+  // Figur bekommt einen eigenen Platz, keine liegt exakt auf
+  // einer anderen (bis 16 Figuren auf einem Safe-Punkt).
+  function ludoStackOffset86(n, idx) {
+    if (n <= 1) return [0, 0];
+    if (n === 2) return [idx ? 0.23 : -0.23, 0.02];
+    if (n === 3) return [[-0.24, 0.17], [0.24, 0.17], [0, -0.2]][idx];
+    if (n === 4)
+      return [[-0.24, -0.2], [0.24, -0.2], [-0.24, 0.23], [0.24, 0.23]][idx];
+    var cols = n <= 9 ? 3 : 4, rows = Math.ceil(n / cols);
+    var gap = cols === 3 ? 0.31 : 0.25;
+    return [((idx % cols) - (cols - 1) / 2) * gap,
+      (Math.floor(idx / cols) - (rows - 1) / 2) * gap * 1.05];
+  }
 
   // Vorschau: das echte Kreuzbrett in klein (reine Anzeige,
   // kein Spielstand, keine Figuren eines echten Spiels).
@@ -422,7 +468,7 @@
       html += '<span class="pv-ludo-house house-' + pi + '" style="background:' +
         PLAYER_COLORS[pi] + '33;border-color:' + PLAYER_COLORS[pi] + '"></span>';
     LUDO_TRACK.forEach(function (xy, i) {
-      var pct = ludoPct(xy), start = i % 10 === 0, safe = i % 10 === 5;
+      var pct = ludoPct(xy), start = i % 10 === 0, safe = LUDO_SAFE86.indexOf(i) >= 0;
       html += '<span class="pv-ludo-field' + (start ? ' start' : '') + (safe ? ' safe85' : '') + '" style="left:' +
         pct[0] + '%;top:' + pct[1] + '%' +
         (start ? ';background:' + PLAYER_COLORS[i / 10] : '') + '">' + (safe ? '🛡' : '') + '</span>';
@@ -2592,7 +2638,7 @@
   // angefasst. Gleiches HTML = gar kein DOM-Zugriff. Laufende
   // Animationen (rollender Wuerfel, huepfende Figur) bleiben.
   var morphCache = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
-  var MORPH_KEEP_CLASS = ['rolling', 'hopping', 'dragging', 'captured', 'grabbing85', 'entering', 'hop', 'cheer', 'tumble', 'just-played', 'just-drawn', 'mau-pulse', 'mau-shout', 'just-placed', 'domino-pulse', 'domino-shout', 'just-matched', 'mem-pulse', 'mem-shout', 'quiz-pulse'];
+  var MORPH_KEEP_CLASS = ['rolling', 'hopping', 'dragging', 'captured', 'grabbing85', 'crack-shake85', 'entering', 'hop', 'cheer', 'tumble', 'just-played', 'just-drawn', 'mau-pulse', 'mau-shout', 'just-placed', 'domino-pulse', 'domino-shout', 'just-matched', 'mem-pulse', 'mem-shout', 'quiz-pulse'];
   function morphKey(node) {
     if (!node || node.nodeType !== 1) return null;
     var d = node.dataset || {};
@@ -4030,6 +4076,14 @@
       document.querySelectorAll('.confetti').forEach(function (c) {
         if (c.remove) c.remove();
       });
+      // Snapshot 86: Bildschirm-Riss (body-Overlay) gehoert zum
+      // alten Raum, sein Timer ist oben schon geraeumt.
+      document.querySelectorAll('.screen-crack86').forEach(function (c) {
+        if (c.remove) c.remove();
+      });
+      document.querySelectorAll('.ludo-board.crack-shake85').forEach(function (b) {
+        if (b.classList) b.classList.remove('crack-shake85');
+      });
       // Zieh-Zustand am Morph-Knoten nicht in den neuen Raum
       // mitnehmen (zweiter Finger tippt Beitreten, erster
       // laesst im neuen Raum los = Geist-Zug/versetzte Karte).
@@ -4055,6 +4109,7 @@
           tok.classList.remove('hopping');
           tok.classList.remove('entering');
           tok.classList.remove('captured');
+          tok.classList.remove('grabbing85'); // Snapshot 86
         }
         var pawn85 = tok.querySelector && tok.querySelector('.pawn3d');
         if (pawn85 && pawn85.classList) {
@@ -4068,7 +4123,10 @@
         // der erste Finger im neuen Raum loslaesst.
         tok._tokDrag80 = null;
         if (tok.classList) tok.classList.remove('dragging');
-        if (tok.style) tok.style.transform = '';
+        if (tok.style) {
+          tok.style.transform = '';
+          tok.style.left = ''; tok.style.top = ''; tok.style.opacity = '';
+        }
       });
       document.querySelectorAll('[data-dice-roll]').forEach(function (d) {
         d._diceDrag80 = null; d._dragRolled66 = false;
@@ -4442,6 +4500,23 @@
         else if (pos > before) ms = Math.max(ms, (pos - before + 1) * 240);
       });
     });
+    // Snapshot 86: Packen+Werfen laeuft erst nach dem Anhopfen
+    // des Angreifers (grabAt) + Heben/Werfen/Riss - Wuerfeln
+    // bleibt bis zum Ende der ganzen Sequenz gesperrt.
+    var lm86 = st.last_move || (st.ludo && st.ludo.last_move);
+    var captured86 = lm86 && Array.isArray(lm86.captured_tokens)
+      ? lm86.captured_tokens.length : 0;
+    if (!captured86)
+      (st.players || []).forEach(function (p) {
+        ((st.tokens || {})[p.seat] || []).forEach(function (pos, ti) {
+          var before = prevTokens[p.seat + ':' + ti];
+          if (pos === -1 && before != null && before >= 0) captured86++;
+        });
+      });
+    if (captured86 && lm86 && lm86.from != null && lm86.to != null) {
+      var steps86 = lm86.from === -1 ? 1 : Math.max(1, lm86.to - lm86.from);
+      ms = Math.max(ms, steps86 * 240 + 120 + 1150);
+    } else if (captured86) ms = Math.max(ms, 1300);
     return ms;
   }
   function reducedMotion() {
@@ -4643,7 +4718,7 @@
     // 40 Lauf-Felder, Einstiegsfelder farbig mit Richtungs-Pfeil.
     LUDO_TRACK.forEach(function (xy, i) {
       var pct = ludoPct(xy), startPi = i % 10 === 0 ? i / 10 : -1;
-      var safe85 = i % 10 === 5;
+      var safe85 = LUDO_SAFE86.indexOf(i) >= 0; // je Seite einer, nicht werfbar
       html += '<span class="ludo-field track' + (startPi >= 0 ? ' start' : '') + (safe85 ? ' safe85' : '') +
         '" style="left:' + pct[0] + '%;top:' + pct[1] + '%' +
         (startPi >= 0 ? ';background:' + PLAYER_COLORS[startPi] : '') + '"' +
@@ -4682,29 +4757,52 @@
         }
       }
       var dp = ludoPct(ludoXY(myIdx, destPos, ti));
+      var destKind86 = ludoSafeKind86(myIdx, destPos);
       html += '<button type="button" class="ludo-dest' + (selected ? ' selected' : '') +
+        (destKind86 ? ' safe-dest86' : '') +
         '" data-dest-token="' + ti + '" data-focus-key="dest-' + ti +
         '" style="left:' + dp[0] + '%;top:' + dp[1] + '%" aria-label="Figur ' + (ti + 1) +
-        ' auf das leuchtende Zielfeld ziehen">◎</button>';
+        ' auf das leuchtende Zielfeld ziehen' +
+        (destKind86 === 'safe' ? ' – Safe-Punkt, dort wirst du nicht geworfen'
+          : destKind86 === 'start' ? ' – Farb-Startfeld, dort wirst du nicht geworfen und mehrere eigene Figuren dürfen zusammen stehen' : '') +
+        '">' + (destKind86 ? '🛡' : '◎') + '</button>';
     });
-    // Figuren, gross und gut sichtbar.
-    var occupied = {};
+    // Figuren, gross und gut sichtbar. Snapshot 86: erst
+    // zaehlen, wie viele Figuren auf jedem Feld stehen (Start/
+    // Safe), dann bekommt jede ihren eigenen Gruppenplatz.
+    var occupied = {}, occupiedTotal86 = {};
+    players.forEach(function (p0, pi0) {
+      ((st.tokens || {})[p0.seat] || []).forEach(function (pos0, ti0) {
+        if (pos0 === -1) return;
+        var xy0 = ludoXY(pi0, pos0, ti0);
+        var k0 = Math.round(xy0[0] * 10) + ',' + Math.round(xy0[1] * 10);
+        occupiedTotal86[k0] = (occupiedTotal86[k0] || 0) + 1;
+      });
+    });
     players.forEach(function (p, pi3) {
       ((st.tokens || {})[p.seat] || []).forEach(function (pos, ti) {
         var xy = ludoXY(pi3, pos, ti);
         var occKey = Math.round(xy[0] * 10) + ',' + Math.round(xy[1] * 10);
         var occ = occupied[occKey] || 0; occupied[occKey] = occ + 1;
-        if (occ && pos !== -1)
-          xy = [xy[0] + (occ % 2 ? 0.23 : -0.23), xy[1] + (occ > 1 ? 0.23 : -0.23)];
+        var stackN86 = pos === -1 ? 1 : (occupiedTotal86[occKey] || 1);
+        var safeKind86 = ludoSafeKind86(pi3, pos);
+        if (stackN86 > 1) {
+          var off86 = ludoStackOffset86(stackN86, occ);
+          xy = [xy[0] + off86[0], xy[1] + off86[1]];
+        }
         var pct = ludoPct(xy);
         var movable = p.seat === room.mySeat && canMoveTokens.indexOf(ti) >= 0;
         var where = pos === -1 ? 'im Haus ' + LUDO_COLOR_NAMES[pi3]
           : pos >= 40 ? 'in der Zielreihe ' + LUDO_COLOR_NAMES[pi3] + ', Feld ' + (pos - 39) + ' von 4'
+          : safeKind86 === 'safe' ? 'auf einem Safe-Punkt – dort wird sie nicht geworfen'
+          : safeKind86 === 'start' ? 'auf dem Farb-Startfeld – dort wird sie nicht geworfen, mehrere Figuren dürfen zusammen stehen'
           : 'auf der Laufstrecke, Feld ' + (pos + 1) + ' von 40';
         html += '<button type="button" class="ludo-token token-' + pi3 +
           (movable ? ' movable' : '') +
           (movable && selectedLudoToken === ti ? ' selected' : '') +
           (pos >= 40 ? ' in-goal' : '') +
+          (stackN86 > 1 ? ' stack86 stack' + Math.min(9, stackN86) : '') +
+          (safeKind86 ? ' on-' + safeKind86 + '86' : '') +
           '" data-token="' + ti + '" data-seat="' + esc(p.seat) + '" data-pos="' + pos +
           '" data-focus-key="token-' + esc(p.seat) + '-' + ti +
           '" style="left:' + pct[0] + '%;top:' + pct[1] + '%"' + (movable ? '' : ' disabled') +
@@ -4731,7 +4829,8 @@
       : selectedLudoToken != null && canMoveTokens.indexOf(selectedLudoToken) >= 0
         ? ' <strong>Figur ' + (selectedLudoToken + 1) + ' gewählt: Zielfeld ◎ leuchtet – Zielfeld oder Figur nochmal antippen zum Ziehen.</strong>'
         : ' <strong>Leuchtende Figur antippen: Zielfeld leuchtet. Oder Figur direkt ziehen.</strong>';
-    return html + '<p class="roomhint">Figuren: ' + legend + hint + '</p>';
+    return html + '<p class="roomhint">Figuren: ' + legend +
+      ' · 🛡 Safe-Punkt je Seite + Farb-Start: nicht werfbar' + hint + '</p>';
   }
   function stateLines(room, st) {
     if (room.gameType !== 'ludo' || !st.tokens) return '';
@@ -8094,6 +8193,9 @@
         // verlaesst (pointerup kam nie am Wuerfel an).
         try { d.setPointerCapture(e.pointerId); } catch (err) {}
       });
+      d.addEventListener('pointermove', function (e) {
+        if (d._diceDrag80) e.preventDefault(); // 86: Ziehen scrollt nie
+      });
       d.addEventListener('pointerup', function (e) {
         var drag80 = d._diceDrag80;
         if (!drag80 || e.pointerId !== drag80.id) return;
@@ -8148,14 +8250,15 @@
       });
       tok.addEventListener('pointermove', function (e) {
         var start = tok._tokDrag80;
-        if (!start || e.pointerId !== start.id || reducedMotion() ||
-            !tok.classList.contains('movable')) return;
+        if (!start || e.pointerId !== start.id) return;
+        e.preventDefault(); // 86: Figur ziehen scrollt den Bildschirm nie
+        if (reducedMotion() || !tok.classList.contains('movable')) return;
         var dx = e.clientX - start.x, dy = e.clientY - start.y;
         if (Math.hypot(dx, dy) > 8) {
           tok._dragged58 = true;
           tok.classList.add('dragging');
           tok.style.transform = 'translate(calc(-50% + ' + dx + 'px),calc(-82% + ' + dy +
-            'px)) translateZ(60px) scale(1.15)';
+            'px)) translateZ(60px) rotateX(calc(var(--tilt, 0deg) * -1)) scale(1.15)';
         }
       });
       tok.addEventListener('pointerup', function (e) {
@@ -8187,42 +8290,85 @@
           var pi = (st.players || []).findIndex(function (pl) { return pl.seat === tok.dataset.seat; });
           var ti2 = Number(tok.dataset.token), steps = [], pp;
           if (now === -1 && before >= 0) {
-            // Geschlagen: Flug mit Ueberschlag zurueck ins Haus.
-            tok.classList.add('captured');
+            // Snapshot 86: Packen+Werfen in echter Reihenfolge -
+            // Angreifer hoppt erst an (grabAt86), packt dann mit
+            // beiden Armen, hebt das Opfer und wirft es ins Haus;
+            // der Bildschirm reisst kurz als Vollbild-Overlay
+            // (body + fixed, nicht nur das Brett). Vorher flog
+            // das Opfer los, bevor der Angreifer ueberhaupt da war.
             var lm85 = st.last_move || (st.ludo && st.ludo.last_move);
             var board85 = tok.closest ? tok.closest('.ludo-board') : null;
-            if (lm85 && lm85.seat != null && lm85.token != null) {
-              var atk85 = box.querySelector('.ludo-token[data-seat="' + selAttr(lm85.seat) + '"][data-token="' + Number(lm85.token) + '"]');
-              if (atk85) { atk85.classList.add('grabbing85');
-                ludoAnimTimers85.push(setTimeout(function(){ atk85.classList.remove('grabbing85'); },950)); }
-            }
-            if (board85 && !board85.querySelector('.screen-crack85')) {
-              board85.classList.add('crack-shake85');
-              var crack85 = document.createElement('span');
-              crack85.className = 'screen-crack85'; crack85.setAttribute('aria-hidden','true');
-              crack85.innerHTML = '<svg viewBox="0 0 100 100" preserveAspectRatio="none"><path d="M50 50 L50 4 M50 50 L86 14 M50 50 L97 48 M50 50 L82 88 M50 50 L48 97 M50 50 L14 84 M50 50 L3 46 M50 50 L18 12 M38 30 L62 28 L70 44 L58 62 L40 64 L30 46 Z M50 50 L64 34 M50 50 L36 68"/></svg>';
-              board85.appendChild(crack85);
-              ludoAnimTimers85.push(setTimeout(function(){ crack85.remove(); board85.classList.remove('crack-shake85'); },750));
-            }
-            if (pawn) pawn.classList.add('tumble');
+            var atkSteps86 = lm85 && lm85.from != null && lm85.to != null
+              ? (lm85.from === -1 ? 1 : Math.max(1, lm85.to - lm85.from)) : 0;
+            var grabAt86 = atkSteps86 * 240 + 120;
+            var fp = ludoPct(ludoXY(pi, before, ti2));
+            var tp2 = ludoPct(ludoXY(pi, -1, ti2));
+            tok.classList.add('captured');
             if (tok.animate) {
-              var fp = ludoPct(ludoXY(pi, before, ti2));
-              var tp2 = ludoPct(ludoXY(pi, -1, ti2));
               tok.animate([
-                { left: fp[0] + '%', top: fp[1] + '%', transform: 'translate(-50%,-82%) translateZ(90px) scale(1.25)' },
-                { left: ((fp[0] + tp2[0]) / 2) + '%', top: (Math.min(fp[1], tp2[1]) - 6) + '%', transform: 'translate(-50%,-82%) translateZ(130px) scale(1.35) rotate(180deg)' },
-                { left: tp2[0] + '%', top: tp2[1] + '%', transform: 'translate(-50%,-82%) translateZ(26px) scale(1) rotate(360deg)' }
-              ], { duration: 820, easing: 'ease-in-out' });
+                { left: fp[0] + '%', top: fp[1] + '%',
+                  transform: 'translate(-50%,-82%) translateZ(26px) scale(1)' },
+                { left: fp[0] + '%', top: (fp[1] - 4) + '%',
+                  transform: 'translate(-50%,-82%) translateZ(110px) scale(1.3) rotate(-14deg)',
+                  offset: 0.22 },
+                { left: ((fp[0] + tp2[0]) / 2) + '%',
+                  top: (Math.min(fp[1], tp2[1]) - 7) + '%',
+                  transform: 'translate(-50%,-82%) translateZ(130px) scale(1.35) rotate(180deg)',
+                  offset: 0.62 },
+                { left: tp2[0] + '%', top: tp2[1] + '%',
+                  transform: 'translate(-50%,-82%) translateZ(26px) scale(1) rotate(360deg)' }
+              ], { duration: 1050, delay: grabAt86, easing: 'ease-in-out',
+                fill: 'backwards' });
+            } else {
+              tok.style.left = fp[0] + '%'; tok.style.top = fp[1] + '%';
+              ludoAnimTimers85.push(setTimeout(function () {
+                tok.style.left = tp2[0] + '%'; tok.style.top = tp2[1] + '%';
+              }, grabAt86 + 350));
             }
+            ludoAnimTimers85.push(setTimeout(function () {
+              if (lm85 && lm85.seat != null && lm85.token != null) {
+                var atk85 = box.querySelector('.ludo-token[data-seat="' +
+                  selAttr(lm85.seat) + '"][data-token="' + lm85.token + '"]');
+                if (atk85) {
+                  atk85.classList.add('grabbing85');
+                  ludoAnimTimers85.push(setTimeout(function () {
+                    atk85.classList.remove('grabbing85');
+                  }, 950));
+                }
+              }
+              if (pawn) pawn.classList.add('tumble');
+            }, grabAt86));
+            ludoAnimTimers85.push(setTimeout(function () {
+              if (board85) {
+                board85.classList.add('crack-shake85');
+                ludoAnimTimers85.push(setTimeout(function () {
+                  board85.classList.remove('crack-shake85');
+                }, 500));
+              }
+              if (!document.querySelector('.screen-crack86')) {
+                var crack86 = document.createElement('span');
+                crack86.className = 'screen-crack86';
+                crack86.setAttribute('aria-hidden', 'true');
+                crack86.innerHTML = '<svg viewBox="0 0 100 100" preserveAspectRatio="none"><path d="M50 50 L50 2 M50 50 L88 10 M50 50 L99 46 M50 50 L84 90 M50 50 L47 99 M50 50 L12 86 M50 50 L1 44 M50 50 L16 10 M37 29 L63 27 L72 44 L59 63 L39 65 L29 45 Z M50 50 L66 33 M50 50 L34 69 M63 27 L78 18 M72 44 L88 40 M39 65 L28 78"/></svg>';
+                document.body.appendChild(crack86);
+                ludoAnimTimers85.push(setTimeout(function () {
+                  crack86.remove();
+                }, 780));
+              }
+            }, grabAt86 + 420));
             ludoAnimTimers85.push(setTimeout(function () {
               tok.classList.remove('captured');
               if (pawn) pawn.classList.remove('tumble');
-            }, 860));
+            }, grabAt86 + 1100));
           } else {
             if (before === -1) { steps = [0]; tok.classList.add('entering'); }
             else for (pp = before + 1; pp <= now; pp++) steps.push(pp);
             var idx = 0;
             var startPct = ludoPct(ludoXY(pi, before, ti2));
+            // Snapshot 86: Endplatz merken (Gruppenplatz auf
+            // Start/Safe), sonst blieb die Figur nach dem Hopfen
+            // auf der Feldmitte ueber den anderen stehen.
+            var finalLeft86 = tok.style.left, finalTop86 = tok.style.top;
             tok.style.left = startPct[0] + '%';
             tok.style.top = startPct[1] + '%';
             tok.classList.add('hopping');
@@ -8231,6 +8377,8 @@
                 clearInterval(iv);
                 tok.classList.remove('hopping');
                 tok.classList.remove('entering');
+                if (finalLeft86) tok.style.left = finalLeft86;
+                if (finalTop86) tok.style.top = finalTop86;
                 if (pawn) pawn.classList.remove('hop');
                 // Ziel-Jubel: Figur ist in der Zielreihe angekommen.
                 if (before < 40 && now >= 40 && pawn) {
@@ -8955,6 +9103,26 @@
         return !LUDO_TRACK.some(function (t) { return t[0] === xy[0] && t[1] === xy[1]; });
       });
     var houseOk = houseSlots.length === 16 && uniq(houseSlots);
+    // Snapshot 86: Safe-Punkt je Seite + Start nicht werfbar,
+    // Gruppenplaetze je Figur eindeutig, Vorschau zeigt 4 Safe.
+    var ludoOk86 = LUDO_SAFE86.length === 4 &&
+      [0, 1, 2, 3].every(function (pi86) {
+        return ludoSafeKind86(pi86, 5) === 'safe' &&
+          ludoSafeKind86(pi86, 0) === 'start' &&
+          ludoSafeKind86(pi86, 1) === null &&
+          ludoSafeKind86(pi86, -1) === null &&
+          ludoSafeKind86(pi86, 40) === null;
+      }) &&
+      [2, 3, 4, 5, 8, 9, 12, 16].every(function (n86) {
+        var seen86 = {};
+        for (var i86 = 0; i86 < n86; i86++) {
+          var o86 = ludoStackOffset86(n86, i86), k86 = o86[0] + ',' + o86[1];
+          if (seen86[k86]) return false;
+          seen86[k86] = true;
+        }
+        return true;
+      }) &&
+      (ludoPreview().match(/safe85/g) || []).length === 4;
     // Vier gewinnt: Brett-Logik gegen bekannte Faelle pruefen.
     function c4BoardWith(cells) {
       var b = c4EmptyBoard();
@@ -9236,11 +9404,11 @@
       roomOpts[3] === 'kniffel' && roomOpts[4] === 'mau-mau' &&
       roomOpts[5] === 'domino' && roomOpts[6] === 'memory' &&
       roomOpts[7] === 'quiz' &&
-      trackOk && homeOk && houseOk && c4Ok && tttOk && kniffelOk && mauOk &&
+      trackOk && homeOk && houseOk && ludoOk86 && c4Ok && tttOk && kniffelOk && mauOk &&
       dominoOk && memOk && quizOk;
     return { ok: ok, count: games.length, roomOptions: roomOpts,
       track: LUDO_TRACK.length, home: homeFields.length, house: houseSlots.length,
-      trackOk: trackOk, homeOk: homeOk, houseOk: houseOk, c4Ok: c4Ok,
+      trackOk: trackOk, homeOk: homeOk, houseOk: houseOk, ludoOk86: ludoOk86, c4Ok: c4Ok,
       c4Cols: C4_COLS, c4Rows: C4_ROWS, tttOk: tttOk, tttSize: TTT_SIZE,
       kniffelOk: kniffelOk, kniffelCats: KNIFFEL_CATS.length,
       mauOk: mauOk, mauCards: mauDeck.length,
@@ -9332,6 +9500,8 @@
     renderState: renderTicTacToeState };
   window.FLIVANTO_GAMES_ROOM.board = { ludoXY: ludoXY, ludoPct: ludoPct,
     track: LUDO_TRACK, home: LUDO_HOME, house: LUDO_HOUSE,
+    safePoints: LUDO_SAFE86.slice(), startFields: LUDO_START86.slice(),
+    safeKind: ludoSafeKind86, stackOffset: ludoStackOffset86,
     dice3d: dice3d, pawnHtml: pawnHtml, playerColors: PLAYER_COLORS,
     colorNames: LUDO_COLOR_NAMES, ludoBoard: ludoBoard, stateLines: stateLines,
     actionBody: actionBody, renderGameState: renderGameState,

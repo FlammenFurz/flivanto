@@ -1835,3 +1835,99 @@ body.chat-closed71 #chatCount{display:none!important}
 .crack-shake85{animation:crackShake85 .45s ease-in-out}
 @keyframes crackShake85{0%,100%{transform:translate(0)}20%{transform:translate(-4px,2px) rotate(-.4deg)}45%{transform:translate(4px,-2px) rotate(.4deg)}70%{transform:translate(-2px,-1px)}}
 @media (prefers-reduced-motion:reduce){.screen-crack85{display:none}.crack-shake85,.ludo-token.grabbing85 .person85{animation:none!important}}
+
+/* Snapshot 86 (KI1, Aufgaben 4001-4010): nur Mensch.
+   Safe-Punkt je Seite sichtbar pulsierend + Ziel-Schild,
+   mehrere Figuren auf Farb-Start/Safe als kleinere Gruppe
+   (jede sichtbar, Nummer lesbar), Menschenfiguren mit
+   skalierenden Augen/Haenden an den Armenden, Packen+
+   Werfen (Opfer-Arme fuchteln), Bildschirm reisst kurz
+   als Vollbild-Overlay, Mitte Logo groesser (Farbseiten
+   Rot links/Blau oben/Gruen rechts/Gelb unten bleiben),
+   Drag ohne Scroll, Brett passgenau (96vw wurde von den
+   Body-/Panel-Raendern abgeschnitten). Genau 8 Spiele. */
+/* Brett passgenau: nie breiter als der Container, Hoehe
+   weiter ueber dvh gedeckelt (niedrige Hoehe kompakter). */
+body.playing-room [data-view-kind="ludo"] .board3d{
+ width:min(100%,54dvh,560px);max-width:min(100%,54dvh,560px);
+ box-sizing:border-box}
+body.playing-room [data-view-kind="ludo"]{
+ padding:14px 0 8px;touch-action:none;overscroll-behavior:contain}
+@media(max-height:700px){
+ body.playing-room [data-view-kind="ludo"] .board3d{
+  width:min(100%,46dvh,560px);max-width:min(100%,46dvh,560px)}}
+@media(max-height:520px){
+ body.playing-room [data-view-kind="ludo"] .board3d{
+  width:min(100%,40dvh,560px);max-width:min(100%,40dvh,560px)}}
+@supports not (height:1dvh){
+ body.playing-room [data-view-kind="ludo"] .board3d{
+  width:min(100%,54vh,560px);max-width:min(100%,54vh,560px)}}
+/* Drag ohne Scroll: Figur/Ziel/Wuerfel/Brett fangen den
+   Finger, Seite bleibt fest (JS preventDefault dazu). */
+.ludo-token,.ludo-dest,[data-dice-roll]{
+ touch-action:none;overscroll-behavior:contain;
+ -webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+/* Safe-Punkt je Seite: gruener Schild, pulsierender Ring,
+   auch unter einer stehenden Figur als Ring sichtbar. */
+.ludo-field.safe85{z-index:2;display:flex;align-items:center;
+ justify-content:center;animation:safePulse86 1.6s ease-in-out infinite}
+@keyframes safePulse86{
+ 0%,100%{box-shadow:0 0 0 2px #2ee66b,0 0 8px #2ee66b88}
+ 50%{box-shadow:0 0 0 4px #2ee66b,0 0 18px #2ee66bcc}}
+.pv-ludo-field.safe85{box-shadow:0 0 0 2px #2ee66b}
+.ludo-token.on-safe86 .pawn3d{filter:drop-shadow(0 0 7px #2ee66b)}
+.ludo-token.on-start86 .pawn3d{filter:drop-shadow(0 0 5px #ffffffaa)}
+.ludo-dest.safe-dest86{background:#2ee66bd9;border-style:solid;
+ color:#063;font-size:clamp(14px,4.2vw,20px)}
+/* Mehrere Figuren auf einem Feld (Farb-Start/Safe): Gruppe
+   wird kleiner, damit jede Figur + Nummer sichtbar bleibt. */
+.ludo-token.stack86{width:7%}
+.ludo-token.stack3,.ludo-token.stack4{width:6.1%}
+.ludo-token.stack5,.ludo-token.stack6,
+.ludo-token.stack7,.ludo-token.stack8,.ludo-token.stack9{width:5%}
+.ludo-token.stack86 small{width:46%;font-size:clamp(8px,2.2vw,11px)}
+.ludo-token.stack86.movable{z-index:7}
+/* Menschenfiguren: Augen skalieren mit (vorher feste 9px-
+   Schrift, in Vorschau/Gruppe zu gross), Haende an den
+   Armenden (vorher Haut an der Schulter), Schuhe unten. */
+.person85 .pawn-head::after{content:"";left:22%;right:22%;top:40%;
+ height:16%;text-align:initial;letter-spacing:0;font-size:0;
+ background:
+  radial-gradient(circle at 24% 42%,#2a1608 0 17%,transparent 20%),
+  radial-gradient(circle at 76% 42%,#2a1608 0 17%,transparent 20%),
+  radial-gradient(ellipse at 50% 96%,transparent 52%,#8a4b2a 56% 68%,transparent 72%),
+  radial-gradient(circle at 8% 78%,#ff9d9d88 0 16%,transparent 20%),
+  radial-gradient(circle at 92% 78%,#ff9d9d88 0 16%,transparent 20%)}
+.person85 .pawn-arm{width:15%;
+ background:linear-gradient(var(--pawn) 0 70%,#f2b183 73%)}
+.person85 .pawn-arm-l{left:6%}
+.person85 .pawn-arm-r{right:6%}
+.person85 .pawn-leg{width:18%}
+.person85 .pawn-base{width:78%;height:8%;border-radius:999px}
+/* Packen+Werfen: Opfer fuchtelt mit beiden Armen, Flug
+   macht WAAPI (CSS-Flug aus, sonst doppelte Transform). */
+.ludo-token.captured{animation:none;z-index:10}
+.ludo-token.captured .pawn-arm-l{transform:rotate(158deg)}
+.ludo-token.captured .pawn-arm-r{transform:rotate(-168deg)}
+.ludo-token.captured .pawn3d.tumble{animation-duration:1.05s}
+.ludo-token.grabbing85 .pawn-arm-l{transform:rotate(150deg)}
+.ludo-token.grabbing85 .pawn-arm-r{transform:rotate(-160deg)}
+/* Bildschirm kurz zerbrechen: Vollbild-Overlay am body
+   (fixed = echter Bildschirm, nicht nur das Brett). */
+.screen-crack86{position:fixed;inset:0;z-index:90;pointer-events:none;
+ animation:crackFade86 .78s ease-out forwards;
+ background:radial-gradient(circle at 50% 50%,transparent 0 14%,
+  #ffffff2e 38%,transparent 68%)}
+.screen-crack86 svg{width:100%;height:100%;display:block}
+.screen-crack86 path{fill:none;stroke:#fff;stroke-width:.5;
+ stroke-linejoin:round;filter:drop-shadow(0 0 3px #000)}
+@keyframes crackFade86{0%{opacity:0;transform:scale(.94)}
+ 16%{opacity:1;transform:scale(1)}68%{opacity:.96}100%{opacity:0}}
+/* Mitte: Logo + Schriftzug groesser lesbar, Farbseiten
+   (conic oben) unveraendert Rot/Blau/Gruen/Gelb. */
+.ludo-center .ludo-center-badge{width:88%}
+.flivanto-logo85{width:62%}
+.ludo-center-name{font-size:clamp(7px,2vw,11px)}
+@media (prefers-reduced-motion:reduce){
+ .ludo-field.safe85{animation:none}
+ .screen-crack86{display:none}}

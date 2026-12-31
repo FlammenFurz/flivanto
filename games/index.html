@@ -1,9 +1,23 @@
 <!doctype html><html lang="de"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<meta name="theme-color" content="#07031a">
 <title>Flivanto Spiele-Raum</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon.svg">
 <link rel="stylesheet" href="games.css">
 </head><body>
-<!-- Snapshot 85 (KI3, 3921-3930): alle 8 Spiele erneut
+<!-- Snapshot 86 (KI2, 4011-4020): alle 8 Spiele erneut
+     geprueft (Mensch, Vier gewinnt, TicTacToe, Kniffel,
+     MauMau, Domino, Memory, Quiz; kein 9. Spiel). Bot
+     Tim/Lisa Standard normal, Bot-Platz durch echten
+     Spieler uebernehmbar (Stand bleibt), 3D/2D von oben
+     oben bei allen 8, eigener Wuerfel in Spielerfarbe
+     sichtbar (Mensch je Spieler, Kniffel aktiver Spieler).
+     Repariert: Ladefehler-Fallback unten liess tote
+     Raum-/Such-/Live-Knoepfe aktiv und Home tot - jetzt
+     ehrlich gesperrt, Home geht trotzdem, Neu-laden da.
+     Favicon/Theme-Color wie Hauptseite ergaenzt.
+     Snapshot 85 (KI3, 3921-3930): alle 8 Spiele erneut
      komplett durchgespielt. Mensch-Mitte neues eigenes
      App-Logo (Flammen-F als SVG, kein Emoji) mit Farbseiten
      Rot links/Blau oben/Gruen rechts/Gelb unten passend
@@ -367,8 +381,14 @@
 <script src="../live/games.js"></script>
 <script src="games.js"></script>
 <script>
-// 430: Lade-Fehler ehrlich zeigen statt toter Knöpfe, falls
-// games.js selbst nicht geladen/ausgeführt werden konnte.
+// 430 + Snapshot 86 (KI2, 4011-4020): Lade-Fehler ehrlich
+// zeigen statt toter Knöpfe, falls games.js selbst nicht
+// geladen/ausgeführt werden konnte. Vorher blieben Raum-,
+// Such- und Live-Knöpfe aktiv, taten aber nichts, und auch
+// Home war tot. Jetzt: alles Tote sichtbar sperren, Grund
+// auch im Raum-/Live-Status zeigen, Home geht trotzdem
+// (Shell-Nachricht wie goHome in games.js, sonst Feed),
+// Neu-laden bleibt der ehrliche Weg zurück zu den 8 Spielen.
 if (!window.FLIVANTO_GAMES_ROOM || !window.FLIVANTO_GAMES_ROOM.ready) {
   var c = document.getElementById('gameCount');
   if (c) c.textContent = '⚠️ Spiele-Raum konnte nicht geladen werden – bitte Seite neu laden.';
@@ -377,6 +397,29 @@ if (!window.FLIVANTO_GAMES_ROOM || !window.FLIVANTO_GAMES_ROOM.ready) {
   if (r) { r.hidden = false; r.onclick = function () { location.reload(); }; }
   var t = document.getElementById('emptyText');
   if (t) t.textContent = 'Der Spiele-Raum konnte nicht geladen werden.';
+  var rs = document.getElementById('resetSearch');
+  if (rs) rs.hidden = true;
+  ['selfTest', 'gameSearch', 'roomGame', 'roomVisibility',
+   'roomTitle', 'roomMax', 'roomAi', 'roomAiStrength',
+   'roomSpectator', 'roomCode', 'roomCreate', 'roomJoin',
+   'publicRoomsRefresh', 'refreshLive'].forEach(function (id) {
+    var el = document.getElementById(id);
+    if (el) { el.disabled = true; el.setAttribute('aria-disabled', 'true'); }
+  });
+  var rm = document.getElementById('roomMsg');
+  if (rm) rm.textContent = '⚠️ Raum geht gerade nicht – Spiele-Raum nicht geladen, bitte Seite neu laden.';
+  var ls = document.getElementById('liveStatus');
+  if (ls) ls.textContent = 'Live-Stand geht gerade nicht – Spiele-Raum nicht geladen, bitte Seite neu laden.';
+  var goHome86 = function () {
+    try {
+      if (parent !== window) { parent.postMessage('flivanto:open-feed', location.origin); return; }
+    } catch (err) { /* Shell weg: direkt zum Feed unten */ }
+    location.href = '../feed/index.html';
+  };
+  ['backHome', 'backHome2'].forEach(function (id) {
+    var b = document.getElementById(id);
+    if (b) b.onclick = goHome86;
+  });
 }
 </script>
 </body></html>
