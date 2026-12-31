@@ -451,7 +451,7 @@ nav .ico img{width:24px;height:24px;border:0;border-radius:50%;
 <div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" aria-hidden="true"><div class="card"><h2 id="sheetTitle"></h2><div id="sheetBody"></div>
 <div class="actions"><button type="button" class="primary" id="sheetClose">Schließen</button></div></div></div>
 <script>
-const VERSION='2026.12.31-78';
+const VERSION='2026.12.31-79';
 const $=s=>document.querySelector(s);
 async function api(path,body){
  // Snapshot 47 (151): nie endlos haengen (Formular bliebe fuer immer
@@ -1826,7 +1826,16 @@ function sheet(title,html,opts){opts=opts||{};
  if(wasOn&&frameErrorSeq&&frameErrorSeq===sheetSeq&&frameFailed
   &&opts.kind!=='frame-error'){
   frameErrorPending=true;frameErrorSeq=0}
- if(!navApplying){
+ /* 83 (3703): Nur das Wiederherstellen desselben Sheet-Schritts
+    (News/Konto-Status/Update/Onboarding per Zurueck/Vor) legt
+    keinen neuen Eintrag an. Ein neues Sheet waehrend der
+    Zurueck-Anwendung (Ladefehler wird beim Schliessen von
+    Menue/Sheet faellig) braucht seinen eigenen Schritt, sonst
+    ueberspringt das naechste Zurueck den Bereich darunter und
+    eine vorgemerkte Unteransicht landet ueber Home. */
+ const restoringSheet=navApplying&&navTop().kind==='sheet'
+  &&opts.kind&&navTop().sheetKind===opts.kind;
+ if(!restoringSheet){
   /* Aufrufer hat den Schritt schon angelegt (Onboarding-Schritt,
      News per #news-Hash): Eintrag nur mit Inhalt fuellen, keinen
      zweiten Schritt daneben legen. */
@@ -2075,7 +2084,7 @@ function goSection(sec,fromDrawer){
 $('#walletBtn').onclick=()=>goSection('wallet');
 $('#mWallet').onclick=()=>goSection('wallet',true);
 $('#mSettings').onclick=()=>goSection('settings',true);
-let modLoading=false,modSeq=0;
+let modLoading=false,modSeq=0,appealBusy=false; /* 83 (3710) */
 async function openMod(restore){
  /* Nur noch Auto-Popup bei neuer Verwarnung; Verwaltung steht im Profil.
     73 (2705): restore = Zurueck/Vor auf den Schritt, Inhalt und
@@ -2114,17 +2123,23 @@ async function openMod(restore){
     if(navTop().kind==='sheet'&&navTop().sheetKind==='mod')
      navTop().appealText=appealInput.value};
    /* 68 (2209): Einspruch nicht leer und nicht doppelt senden
-      (Doppel-Tipp schickte denselben Einspruch zweimal). */
+      (Doppel-Tipp schickte denselben Einspruch zweimal).
+      83 (3710): Sperre gilt auch fuer den frisch gerenderten
+      Knopf nach Zurueck/Vor, solange der erste Lauf noch
+      unterwegs ist – sonst ging derselbe Einspruch zweimal raus. */
+   $('#appealBtn').disabled=appealBusy;
    $('#appealBtn').onclick=async e=>{const b=e.currentTarget;
-    if(b.disabled)return;
+    if(b.disabled||appealBusy)return;
     const input=$('#appealText'),text=input.value.trim();
     if(!text){alert('Bitte kurz begründen.');input.focus();return}
-    b.disabled=true;
+    appealBusy=true;b.disabled=true;
     try{const r=await api('/api/me/moderation/appeal',{text});
      if(input.isConnected)input.value='';
      if(navTop().kind==='sheet')navTop().appealText='';
      alert(typeof r.message==='string'&&r.message?r.message:'Gesendet.')} /* 82 (3602) */
-    catch(err){alert(err.message)}finally{b.disabled=false}};
+    catch(err){alert(err.message)}
+    finally{appealBusy=false;b.disabled=false;
+     const cur=$('#appealBtn');if(cur)cur.disabled=false}};
  }catch(e){if(!stale())sheet('⚠️ Konto-Status','<p>'+esc(e.message)+'</p>',{kind:'mod'})}
  finally{if(seq===modSeq)modLoading=false}}
 $('#mMod').onclick=()=>goSection('mod',true);
@@ -2140,6 +2155,13 @@ async function checkUpdate(restore){
    updateSeq=sheet('🔄 Update','<p>Prüfe …</p>',{kind:'update'});
   return}
  updateChecking=true;
+ /* 83 (3707): Controller-Stand VOR der Pruefung merken. Aktiviert
+    sich der Worker erst waehrend der Pruefung (erste Installation,
+    clients.claim setzt controller), startet controllerchange diese
+    Seite bewusst nicht neu – das Ergebnis darf dann keinen
+    Selbst-Neustart versprechen, der nie kommt. */
+ const hadController=('serviceWorker' in navigator)
+  &&!!navigator.serviceWorker.controller;
  const seq=sheet('🔄 Update','<p>Prüfe …</p>',{kind:'update'});
  updateSeq=seq;
  /* Ergebnis gehoert dem sichtbaren Update-Sheet, auch wenn es
@@ -2181,7 +2203,7 @@ async function checkUpdate(restore){
       neu geladen werden muss, statt einen Neustart zu versprechen,
       der nicht kommt. */
    sheet('🔄 Update','<p>Eine neue Version wurde gefunden und ist bereit. '+
-    (navigator.serviceWorker.controller
+    (hadController
      ?'Die App startet gleich von selbst neu. '
      :'Bitte lade die App neu, damit sie startet. ')+
     'Aktuell läuft Version <b>'+VERSION+'</b>.</p>',{kind:'update'});
@@ -2193,6 +2215,10 @@ async function checkUpdate(restore){
 // Snapshot 41: News-Feed mit echten Updates, neueste zuerst.
 // Snapshot 45: Aufgaben 51-100, fuenf KIs.
 const NEWS=[
+ {date:'31.12.2026',version:'2026.12.31-79',title:'Aufgaben 3701–3800, alle 8 Spiele fehlerfrei, kein neues Spiel',
+  removed:['Kein neues Spiel – weiter genau 8 Spiele, erst laufen alle fehlerfrei','Stille Fake-Erfolge entfernt: ignorierte Kommentar-, Live-, Sichtbarkeits- und Dating-Felder werden ehrlich abgelehnt statt falsch gebucht oder öffentlich gestartet','Falsche Mitte-Farben, vorzeitiges Würfeln und Bildschirm-Scrollen beim Ziehen bleiben entfernt'],
+  added:['Handy-Zurück geht genau eins zurück, auch wenn der Ladefehler gerade fällig wird','Quiz-Weiter geht nach abgelaufener Auflösung ehrlich zur nächsten Frage','YouTube-Links öffnen direkt in Flivanto, Mini-Player bleibt beim Reiterwechsel ohne Doppelton'],
+  fixed:['Alle 8 Spiele komplett durchgespielt: Mensch, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory, Quiz – Bot Tim/Lisa normal, Spieler kann Bot-Platz übernehmen, Spielfeld genau angepasst, Bildschirm bleibt beim Ziehen fest, 3D/2D von oben, Würfel in Spielerfarbe, Mitte App-Logo mit Farbseiten, Würfeln erst nach Zugende, Geheimnisse nie in Views','Live: Herzschlag, Gast-Kamera, Filter und Battle-Liste bleiben im richtigen Raum, Host plus 19 Gäste, 71 Geschenke nur im Live, YouTube stoppt bei Live','Chat/Dating: Block und Raum-Bann gelten echt, Dating nur eigenes Profil und Stadt, Koordinaten nie gezeigt, Bilder ohne Standort-Daten','Profil/Wallet: Erfolg nur mit widerspruchsfreiem Server-Echo, Guthaben wird nie gesenkt, Geschenke nur im Live, Echtgeld ehrlich aus, Admin nur MrFlammenfurz und öffentlich nicht erkennbar','Backend/Moderation: Hass, Leugnung, Gewalt und Anbahnung strenger erkannt, Minderjährigen-Schutz strenger, Doku, Nachrichten, Gesundheit und Hardtekk frei, CSAM sofort permanent, Haupt-Admin nie gesperrt','Nur Ich bin kein Roboter, keine Beispiel-Videos, kein Upload']},
  {date:'31.12.2026',version:'2026.12.31-78',title:'Aufgaben 3601–3700, alle 8 Spiele fehlerfrei, kein neues Spiel',
   removed:['Kein neues Spiel – weiter genau 8 Spiele, erst laufen alle fehlerfrei','Stille Fake-Erfolge entfernt: ignorierte Empfänger-, Preis-, Mengen-, Privat- und Termin-Felder werden ehrlich abgelehnt statt falsch gebucht oder öffentlich gestartet','Fremde verschachtelte Identitäten, falsche Absender und Bild-Versteck-Kanäle entfernt'],
   added:['Update startet auch nach langer offener App von selbst neu','Quiz-, Live- und Spiele-Knöpfe sperren ehrlich, solange eine Aktion läuft'],
