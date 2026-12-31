@@ -1,3 +1,11 @@
+// Snapshot 68 (KI3, Aufgaben 2221-2230): alle 8 Spiele erneut
+// komplett durchgespielt. Repariert: Poll-Antworten duerfen
+// sich nicht ueberholen (alter Stand ueber neuem = Flackern/
+// Zurueckspringen), Warteraum-Chrome (Titel/Code/Hinweis/
+// Listen/Start) drueckt das Feld im Spiel nicht mehr vom
+// Handy (Bot-Platz-Uebernehmen bleibt sichtbar), Eingaben
+// 16px gegen iOS-Auto-Zoom, dvh-Fallback, Kniffel-Blatt
+// ohne Seitwaerts-Wischen bei 320px/4 Spielern.
 // Snapshot 67 (KI3, Aufgaben 2121-2130): alle 8 Spiele erneut
 // komplett durchgespielt, Spielfeld genau angepasst (Mau-
 // Faecher-Bogen gedeckelt, Domino-Hand bei vielen Steinen
@@ -2915,6 +2923,13 @@
     'Bot Noah', 'Bot Laura', 'Bot Elias', 'Bot Nina'];
   var currentRoom = null, roomMeId = null, roomPoll = null, roomBusy = false;
   var chatMsgs = [], chatAfter = 0, pollFails = 0, publicRoomsLoaded = false;
+  // Snapshot 68: Poll-Sequenz. Poll alle 3 s, Antwort darf bis
+  // 12 s brauchen (roomApi-Timeout) – ohne Sequenz konnten sich
+  // zwei Polls ueberholen und der aeltere Stand den neueren
+  // ueberschreiben (Feld springt zurueck/flackert, Wuerfel/
+  // Karten zeigen kurz den alten Stand). Nur die juengste
+  // Anfrage darf anwenden; setRoom/clearRoom entwerten laufende.
+  var pollSeq68 = 0;
   var lastRoomSig = ''; // Snapshot 58: Poll ohne Aenderung rendert nicht neu
   function roomMsg(t) { setText($('roomMsg'), t || ''); }
   function aiStrength() {
@@ -3105,6 +3120,7 @@
     $('roomReopen').hidden = !id || !!currentRoom;
   }
   function setRoom(d, keepChat) {
+    pollSeq68++; // frischer Stand: laufender Poll ist veraltet
     var prevId = currentRoom && currentRoom.id;
     currentRoom = normalizeRoom(d.room);
     lastRoomSig = currentRoom ? JSON.stringify(currentRoom) : '';
@@ -3117,6 +3133,7 @@
     if (currentRoom) pollChat();
   }
   function clearRoom() {
+    pollSeq68++;
     currentRoom = null; roomMeId = null; chatMsgs = []; chatAfter = 0; pollFails = 0;
     lastRoomSig = '';
     if (roomPoll) clearInterval(roomPoll);
@@ -3196,6 +3213,11 @@
     // Ehrlich: Uebernahme nur als Mitglied/Zuschauer (Server-Regel);
     // Nicht-Mitglieder treten erst als Zuschauer bei (Knopf unten).
     var canTakeover = !!(me && me.spectator) && room.status !== 'finished';
+    // Snapshot 68: Im Spiel ist die Spielerliste ausgeblendet
+    // (Feld passt aufs Handy), AUSSER ein Zuschauer kann hier
+    // einen Bot-Platz uebernehmen – dann bleibt sie sichtbar.
+    if (box.classList) box.classList.toggle('has-takeover',
+      !!(canTakeover && bots.length));
     var seatHtml = seated.map(function (p) {
       return '<li class="' + (p.kind === 'ai' ? 'botseat' : '') + '"><span class="person">' +
         avatarHtml(p) + '<span>' + esc(displayName(p)) +
@@ -6895,11 +6917,13 @@
   async function pollRoom() {
     if (!currentRoom || document.hidden) return;
     var roomId = currentRoom.id;
+    var seq = ++pollSeq68;
     try {
       var d = await roomApi('/' + roomId, 'GET');
-      // 623: Raum wurde inzwischen verlassen/gewechselt – alte
-      // Antwort darf den neuen Stand nicht ueberschreiben.
-      if (!currentRoom || currentRoom.id !== roomId) return;
+      // 623 + Snapshot 68: Raum verlassen/gewechselt ODER ein
+      // neuerer Poll/Zug war schneller – alte Antwort darf den
+      // neuen Stand nicht ueberschreiben (kein Zurueckspringen).
+      if (!currentRoom || currentRoom.id !== roomId || seq !== pollSeq68) return;
       if (d.room) {
         var fresh = normalizeRoom(d.room);
         var sig = JSON.stringify(fresh);
@@ -6912,7 +6936,7 @@
       renderRoom();
       if (currentRoom && currentRoom.status === 'finished' && roomPoll) clearInterval(roomPoll);
     } catch (e) {
-      if (!currentRoom || currentRoom.id !== roomId) return;
+      if (!currentRoom || currentRoom.id !== roomId || seq !== pollSeq68) return;
       pollFails++; renderRoom(); // letzten echten Stand behalten + markieren
     }
   }

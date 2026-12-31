@@ -1592,3 +1592,61 @@ body.playing-room .chatlog{max-height:12dvh}
  body.playing-room .chatlog{max-height:9dvh}
  body.playing-room .kniffel-die-btn{min-height:76px}
 }
+
+/* Snapshot 68 (KI3, 2221-2230): alle 8 Spiele erneut komplett
+   durchgespielt, Feld genau aufs Handy, Ziehen ohne Scroll.
+   Reparaturen:
+   - Warteraum-Chrome blieb im Spiel sichtbar (Titel, Code,
+     Hinweis, Spieler-/Zuschauerliste, deaktivierter Start-
+     Knopf = ~200px) und drueckte Feld+Chat vom Handy, Scrollen
+     war noetig. Im Spiel/Endstand jetzt weg; Namen/Bots stehen
+     auf dem Feld selbst (Wuerfel-/Spielerkarten, Legende,
+     Wertungsblock). Ausnahme: Zuschauer mit Bot-Platz-
+     Uebernahme sieht die Liste weiter (.has-takeover, JS).
+     Verlassen/Beenden/Revanche/Rollenwechsel bleiben.
+   - Eingaben waren 14/15px: iOS zoomt beim Antippen hinein
+     (Feld verrutscht, Scrollen). Jetzt 16px wie die Suche.
+   - dvh ohne Fallback: alte Browser/WebViews verwarfen die
+     ganze Breiten-Regel, Brett wurde zu gross. vh-Fallback.
+   - Kniffel-Blatt 320px/4 Spieler: Kategorie-Spalte min.150px
+     + 4 Spielerspalten > Handy, seitwaerts wischen noetig.
+   - Lange Namen ohne Leerzeichen sprengten Spieler-Karten.
+   - Spieler-Wuerfel-Karten min.138px hoch im Spiel = zu hoch.
+   - Querformat/niedrige Hoehe: Feld+Chat kompakter. */
+body.playing-room #waitingTitle,body.playing-room .roomcode,
+body.playing-room #waitingHint,body.playing-room #spectatorList,
+body.playing-room #roomStart{display:none}
+body.playing-room .waiting:not(.has-takeover) #playerList{display:none}
+body.playing-room .waiting{border-top:0;padding-top:0;margin-top:0}
+body.playing-room .player-die-card{min-height:0}
+.roomgrid select,.roomgrid input[type="text"],.roomjoin input,
+.chatrow input,.hostbots select{font-size:16px}
+.person>span,.gamemsg,.turnbanner,.quiz-answer-text,
+.mau-opponent,.domino-opponent,.memory-player,.quiz-player,
+.kniffel-player,.player-die-card{overflow-wrap:anywhere;min-width:0}
+@supports not (height:1dvh){
+ body{min-height:100vh}
+ body.playing-room .board3d{width:min(96vw,54vh,560px);max-width:min(96vw,54vh,560px)}
+ body.playing-room .memory-table{width:min(96vw,54vh);max-width:min(96vw,54vh)}
+ body.playing-room .c4-board,body.playing-room .ttt-board,
+ body.playing-room .memory-scene,body.playing-room .domino-table,
+ body.playing-room .mau-table{max-width:min(96vw,58vh)}
+ body.playing-room .chatlog{max-height:12vh}
+ body.playing-room .kniffel-sheetwrap{max-height:32vh}
+}
+@media(max-width:430px){
+ .kniffel-sheet tbody th{min-width:92px}
+ .kniffel-sheet th,.kniffel-sheet td{padding:6px 2px}
+ .kniffel-score-btn{min-width:42px;padding:6px 5px}
+}
+@media(max-height:520px){
+ body.playing-room .board3d{width:min(96vw,40dvh,560px);max-width:min(96vw,40dvh,560px)}
+ body.playing-room .memory-table{width:min(96vw,40dvh);max-width:min(96vw,40dvh)}
+ body.playing-room .chatlog{max-height:7dvh}
+ body.playing-room .turnbanner{padding:4px 8px;margin:2px 0}
+ body.playing-room .dice-scene{width:44px;height:44px}
+ body.playing-room .mau-hand{min-height:96px}
+ body.playing-room .domino-hand{min-height:88px}
+ body.playing-room .kniffel-die-btn{min-height:68px}
+ body.playing-room .quiz-answer{min-height:46px}
+}
