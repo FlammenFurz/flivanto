@@ -318,3 +318,7 @@ textarea.flvc-input{resize:vertical;line-height:1.45}
 .flvc-imgview[hidden]{display:none!important}
 .flvc-imgview img{max-width:100%;max-height:100%;object-fit:contain;border-radius:16px}
 .flvc-imgview-close{position:absolute;top:calc(10px + env(safe-area-inset-top));right:14px}
+
+/* Snapshot 48: lange Namen/Texte sprengen kein Layout, Fokus sichtbar */
+.flvc-activity .txt,.flvc-member-who span,.flvc-room-meta,.flvc-dating-meta{overflow-wrap:anywhere}
+.flvc button:focus-visible,.flvc select:focus-visible,.flvc input:focus-visible,.flvc textarea:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
