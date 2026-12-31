@@ -2,6 +2,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#07031a"><meta name="color-scheme" content="dark">
 <title>Flivanto Home</title>
+<meta name="description" content="Flivanto Home: Live, Spiele-Raum, YouTube, Chaträume und Profil.">
 <script>document.documentElement.classList.add('js-anim')</script>
 <style>
 *{box-sizing:border-box}html{background:#07031a;color-scheme:dark}html,body{margin:0;background:#07031a;color:#fff;font-family:system-ui,sans-serif;overscroll-behavior-y:contain}
@@ -37,7 +38,7 @@ h1 .grad{background:linear-gradient(90deg,#ff2e88,#7b2bff,#22c8ff,#ff2e88);-webk
 @keyframes iconFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
 .card .h{display:block;margin:0 0 4px;font-size:24px;font-weight:800}
 .card .p{display:block;margin:0 0 14px;color:#d8d2ff;font-size:14.5px;line-height:1.4;overflow-wrap:anywhere}
-.card .btn{display:inline-block;max-width:100%;position:relative;overflow:hidden;padding:11px 18px;border-radius:999px;font-weight:800;font-size:15px;background:linear-gradient(90deg,#ff2e88,#7b2bff,#2255ff);color:#fff}
+.card .btn{display:inline-block;max-width:100%;overflow-wrap:anywhere;text-align:center;position:relative;overflow:hidden;padding:11px 18px;border-radius:999px;font-weight:800;font-size:15px;background:linear-gradient(90deg,#ff2e88,#7b2bff,#2255ff);color:#fff}
 /* Lichtstreifen laeuft ueber den Button, Button leuchtet leicht */
 .card .btn::after{content:"";position:absolute;top:0;bottom:0;left:0;width:45%;background:linear-gradient(100deg,transparent,#ffffff59,transparent);transform:translateX(-160%) skewX(-18deg);pointer-events:none}
 .js-anim .card.in .btn{animation:btnGlow 3.8s ease-in-out infinite;animation-delay:calc(var(--d,0s) + .9s)}
@@ -53,6 +54,12 @@ h1 .grad{background:linear-gradient(90deg,#ff2e88,#7b2bff,#22c8ff,#ff2e88);-webk
 .meta{display:block;margin:-6px 0 14px;color:#9fd8ff;font-size:13.5px;line-height:1.35;min-height:18px;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 /* Snapshot 47 (160): Platz fuer die Stand-Zeile ist immer reserviert,
    Karten/Buttons springen nicht, wenn der echte Stand nachlaedt. */
+.news{display:flex;gap:10px;align-items:center;border:0;border-radius:18px;padding:13px 15px;margin:0 0 14px;background:linear-gradient(120deg,#2b0640,#12082e 65%);box-shadow:0 0 20px #7b2bff40;color:#e6e1ff;font-size:14px;line-height:1.4;overflow-wrap:anywhere}
+.news .nico{font-size:22px;flex:0 0 auto}.news b{color:#fff}
+#retryStand{border:0;border-radius:999px;padding:8px 14px;margin:0 0 14px;background:linear-gradient(90deg,#ff2e88,#7b2bff);color:#fff;font:inherit;font-weight:800;cursor:pointer;touch-action:manipulation}
+#retryStand[hidden]{display:none}#retryStand:focus-visible{outline:2px solid #22c8ff;outline-offset:2px}
+#retryStand:disabled{opacity:.55;cursor:default}
+.card[aria-disabled="true"]{opacity:.82}
 .statusline{color:#b9b3d9;font-size:13px;margin:2px 0 14px;min-height:18px;overflow-wrap:anywhere}
 .games{--d:.12s;--glow:#22c8ff59;background:linear-gradient(120deg,#062a3d,#12082e 65%);box-shadow:0 0 24px #22c8ff44}
 .games .btn{background:linear-gradient(90deg,#7b2bff,#22c8ff)}
@@ -67,6 +74,7 @@ h1 .grad{background:linear-gradient(90deg,#ff2e88,#7b2bff,#22c8ff,#ff2e88);-webk
 .card.paused,.card.paused .ico,.card.paused .btn,.card.paused .btn::after,.card.paused .badge{animation-play-state:paused!important}
 body.anim-off .card,body.anim-off .card .ico,body.anim-off .card .btn,body.anim-off .card .btn::after,body.anim-off .badge{animation-play-state:paused!important}
 /* Reduced Motion: keine Bewegung, alles sofort sichtbar */
+@media (max-width:360px){body{padding-inline:10px}.card{padding:15px;border-radius:19px}.card .h{font-size:22px}.card .ico{width:50px;height:50px;font-size:26px}.live .badge{top:12px;right:12px}}
 @media (prefers-reduced-motion:reduce){
  *,*::before,*::after{animation:none!important;transition:none!important}
  .js-anim .card{opacity:1}
@@ -74,7 +82,9 @@ body.anim-off .card,body.anim-off .card .ico,body.anim-off .card .btn,body.anim-
  .card .btn::after{display:none}
 }
 </style><noscript><style>.js-anim .card{opacity:1}#homeStatus{display:none}</style></noscript></head><body>
-<!-- Snapshot 49 (331-340): Spiele-Zahl aus echtem Katalog, Animationen
+<!-- Snapshot 50 (401-410): News-Verweis, Offline ohne alte Zahlen,
+     Retry, Standalone-Ziele wie Shell, 320px-Feinschliff.
+     Snapshot 49 (331-340): Spiele-Zahl aus echtem Katalog, Animationen
      pausieren ausserhalb/versteckt, Offline ehrlich, keine alten Zahlen.
      Snapshot 39: Home-Karten animiert (einfliegen, Glow, Icons,
      Button-Licht), Hintergrund fest/static, Reduced Motion beachtet.
@@ -87,25 +97,27 @@ body.anim-off .card,body.anim-off .card .ico,body.anim-off .card .btn,body.anim-
 <h1>Was möchtest du <span class="grad">heute</span> erleben?</h1>
 <p class="sub">Tippe auf einen Bereich – oder unten in der Leiste.</p>
 <p class="statusline" id="homeStatus" role="status" aria-live="polite">Echter Stand wird geladen …</p>
+<button type="button" id="retryStand" hidden>Stand erneut laden</button>
+<p class="news" id="newsHint"><span class="nico" aria-hidden="true">📰</span><span><b>Neuigkeiten:</b> Was sich geändert hat, steht oben im <b>☰ Menü</b> unter <b>📰 News</b>.</span></p>
 <noscript><p class="statusline">Bitte JavaScript aktivieren – sonst gehen die Bereiche hier nicht.</p></noscript>
-<button type="button" class="card live" id="cLive" aria-label="Live öffnen: live gehen oder echte Lives ansehen"><span class="badge" id="liveBadge" hidden></span>
+<button type="button" class="card live" id="cLive" aria-describedby="liveMeta" aria-label="Live öffnen: live gehen oder echte Lives ansehen"><span class="badge" id="liveBadge" hidden></span>
  <span class="ico" aria-hidden="true">🎥</span><span class="h">Live</span>
  <span class="p">Live gehen oder echte Lives ansehen – mit Spielen und Videochat.</span><span class="meta" id="liveMeta"></span>
  <span class="btn" id="liveBtn">Jetzt live gehen →</span></button>
-<button type="button" class="card games" id="cGames" aria-label="Spiele-Raum öffnen: alle Multiplayer-Spiele">
+<button type="button" class="card games" id="cGames" aria-describedby="gamesMeta" aria-label="Spiele-Raum öffnen: alle Multiplayer-Spiele">
  <span class="ico" aria-hidden="true">🎮</span><span class="h">Spiele-Raum</span>
  <span class="p" id="gamesText">Alle Multiplayer-Spiele auf einen Blick – gespielt wird im Live mit Host und Gästen.</span><span class="meta" id="gamesMeta"></span>
  <span class="btn">Spiele entdecken →</span></button>
-<button type="button" class="card yt" id="cYt" aria-label="YouTube in Flivanto öffnen: suchen, Link einfügen und Videos merken">
+<button type="button" class="card yt" id="cYt" aria-describedby="ytMeta" aria-label="YouTube in Flivanto öffnen: suchen, Link einfügen und Videos merken">
  <span class="ico" aria-hidden="true"><svg class="ytmark" viewBox="0 0 28 20" focusable="false"><rect width="28" height="20" rx="5" fill="#f00"/><path d="M11 5.5v9l8-4.5z" fill="#fff"/></svg></span>
  <span class="h">YouTube</span>
  <span class="p">Suchen, Link einfügen und Videos merken – direkt in Flivanto, ohne App-Wechsel.</span><span class="meta" id="ytMeta"></span>
  <span class="btn">▶ In Flivanto ansehen →</span></button>
-<button type="button" class="card chat" id="cChat" aria-label="Chaträume öffnen">
+<button type="button" class="card chat" id="cChat" aria-describedby="chatMeta" aria-label="Chaträume öffnen">
  <span class="ico" aria-hidden="true">💬</span><span class="h">Chaträume</span>
  <span class="p">Sprich mit anderen in Räumen – öffentlich oder privat, in Echtzeit.</span><span class="meta" id="chatMeta"></span>
  <span class="btn">Räume entdecken →</span></button>
-<button type="button" class="card profil" id="cProfil" aria-label="Profil öffnen: Profil, Freunde und Posteingang">
+<button type="button" class="card profil" id="cProfil" aria-describedby="profilMeta" aria-label="Profil öffnen: Profil, Freunde und Posteingang">
  <span class="ico" aria-hidden="true">👤</span><span class="h">Profil</span>
  <span class="p">Dein Profil, Freunde und Posteingang an einem Ort.</span><span class="meta" id="profilMeta"></span>
  <span class="btn">Zum Profil →</span></button>
@@ -116,10 +128,14 @@ body.anim-off .card,body.anim-off .card .ico,body.anim-off .card .btn,body.anim-
 // nur einmal (sonst laedt die Shell denselben Bereich doppelt).
 // Nach 1,5 s / bei Rueckkehr (pageshow) gehen die Karten wieder.
 let leaving=false;
-function go(msg,path){if(leaving)return;leaving=true;
- setTimeout(()=>leaving=false,1500);
+function setLeaving(on){leaving=on;
+ document.querySelectorAll('.card').forEach(c=>{if(on)c.setAttribute('aria-disabled','true');else c.removeAttribute('aria-disabled')})}
+function go(msg,path){if(leaving)return;setLeaving(true);
+ setTimeout(()=>setLeaving(false),2500);
  if(parent!==window)parent.postMessage(msg,location.origin);else location.href=path}
-document.getElementById('cLive').onclick=()=>go('flivanto:open-live','../live/index.html');
+if(parent===window){document.querySelector('.sub').textContent='Tippe auf einen Bereich.';
+ document.getElementById('newsHint').innerHTML='<span class="nico" aria-hidden="true">📰</span><span><b>Neuigkeiten:</b> Öffne Flivanto über die Startseite – dort steht alles oben im <b>☰ Menü</b> unter <b>📰 News</b>.</span>'}
+document.getElementById('cLive').onclick=()=>go('flivanto:open-live','../live/index.html#live');
 document.getElementById('cGames').onclick=()=>go('flivanto:open-games','../games/index.html');
 document.getElementById('cYt').onclick=()=>go('flivanto:open-youtube','../create/index.html#youtube');
 document.getElementById('cChat').onclick=()=>go('flivanto:open-chat','../chat/index.html');
@@ -137,9 +153,9 @@ function meta(id,text){const el=$(id);if(el)el.textContent=text||''}
  if(!types.size){meta('gamesMeta','Spiele-Katalog gerade nicht ladbar – Spiele-Raum geht trotzdem');return}
  const cats=new Set(g.map(x=>x&&x.category).filter(Boolean)).size;
  const maxP=Math.max(...g.map(x=>+x.max||0));
- $('gamesText').textContent='Alle '+types.size+' Multiplayer-Spiele auf einen Blick – gespielt wird im Live mit Host und Gästen.';
- $('cGames').setAttribute('aria-label','Spiele-Raum öffnen: alle '+types.size+' Multiplayer-Spiele');
- meta('gamesMeta',cats+' Kategorien'+(maxP?' · bis zu '+maxP+' Spieler je Spiel':''));})();
+ $('gamesText').textContent=(types.size===1?'Das eine Multiplayer-Spiel':'Alle '+types.size+' Multiplayer-Spiele')+' auf einen Blick – gespielt wird im Live mit Host und Gästen.';
+ $('cGames').setAttribute('aria-label','Spiele-Raum öffnen: '+(types.size===1?'das Multiplayer-Spiel':'alle '+types.size+' Multiplayer-Spiele'));
+ meta('gamesMeta',(cats===1?'1 Kategorie':cats+' Kategorien')+(maxP?' · bis zu '+(maxP===1?'1 Spieler':maxP+' Spieler')+' je Spiel':''));})();
 async function getJson(path){
  const c=new AbortController(),t=setTimeout(()=>c.abort(),6000);
  try{const r=await fetch(path,{credentials:'same-origin',cache:'no-store',
@@ -148,17 +164,24 @@ async function getJson(path){
   if(!r.ok||d.ok===false){const e=new Error(d.error||('Fehler '+r.status));
    e.code=r.status;throw e}
   return d}catch(e){throw e}finally{clearTimeout(t)}}
-let standLoading=false,standQueued=false,standFirst=true,standAt=0,sessionGone=false;
+let standLoading=false,standQueued=false,standFirst=true,standAt=0,sessionGone=false,wasOffline=false,helloKnown=false;
 async function loadStand(){
  // Snapshot 47 (158): Stand nicht nur einmal laden – jede Minute und
  // beim Zurueckkehren frisch, ohne Doppel-Ladung, mit ehrlicher Uhrzeit.
  if(sessionGone)return;
  if(standLoading){standQueued=true;return} // 49 (335): Wunsch nicht verlieren
  standLoading=true;
- if(!navigator.onLine){ // 49 (333): offline ehrlich, keine Fake-Zahlen
-  standLoading=false;standAt=Date.now();
+ if(!navigator.onLine){ // 50 (401-410): offline keine alten Zahlen stehen lassen
+  standLoading=false;wasOffline=true;
+  const b=$('liveBadge');b.hidden=true;b.textContent='';
+  $('liveBtn').textContent='Jetzt live gehen →';
+  meta('liveMeta','Live-Stand offline nicht ladbar');meta('ytMeta','Gemerkt-Stand offline nicht ladbar');
+  meta('chatMeta','Chat-Stand offline nicht ladbar');meta('profilMeta','Profil-Stand offline nicht ladbar');
+  $('homeStatus').setAttribute('aria-live','polite');
   $('homeStatus').textContent='Du bist gerade offline – der echte Stand lädt, sobald du wieder online bist. Alle Bereiche bleiben antippbar.';
+  $('retryStand').hidden=false;
   standFirst=false;return}
+ wasOffline=false;$('retryStand').hidden=true;
  if(!standFirst)$('homeStatus').removeAttribute('aria-live');
  let ok=0,fail=0;
  const note401=e=>{if(e&&e.code===401)sessionGone=true};
@@ -170,9 +193,9 @@ async function loadStand(){
    const username=typeof u.username==='string'?u.username.trim():'';
    if(!username)throw new Error('Profil-Antwort unvollständig');
    const display=typeof u.display_name==='string'?u.display_name.trim():'';
-   $('hello').textContent='Schön, dass du da bist, '+(display||username)+' 👋';
+   helloKnown=true;$('hello').textContent='Schön, dass du da bist, '+(display||username)+' 👋';
    meta('profilMeta','@'+username);ok++;
-  }).catch(e=>{note401(e);fail++;$('hello').textContent='Schön, dass du da bist 👋';meta('profilMeta','Profil-Stand gerade nicht ladbar')}),
+  }).catch(e=>{note401(e);fail++;if(!helloKnown)$('hello').textContent='Schön, dass du da bist 👋';meta('profilMeta','Profil-Stand gerade nicht ladbar')}),
   getJson('/api/live').then(d=>{
    if(!Array.isArray(d.live))throw new Error('Live-Antwort unvollständig');
    const b=$('liveBadge'),n=d.live.length;
@@ -220,9 +243,13 @@ async function loadStand(){
   ?'Echter Stand von '+time+' Uhr – aktualisiert sich jede Minute.'
   :ok?'Stand von '+time+' Uhr teilweise geladen – nicht alles ging gerade. Alle Bereiche bleiben nutzbar.'
       :'Stand konnte um '+time+' Uhr nicht geladen werden. Alle Bereiche bleiben nutzbar.';
+ $('retryStand').hidden=!fail;
  standFirst=false;
  if(standQueued){standQueued=false;loadStand()} // 49 (335)
 }
+$('retryStand').onclick=()=>{const b=$('retryStand');if(b.disabled)return;b.disabled=true;
+ $('homeStatus').setAttribute('aria-live','polite');$('homeStatus').textContent='Echter Stand wird geladen …';
+ loadStand().finally(()=>{b.disabled=false})};
 loadStand();
 setInterval(()=>{if(!document.hidden)loadStand()},60000);
 document.addEventListener('visibilitychange',()=>{
@@ -231,10 +258,10 @@ document.addEventListener('visibilitychange',()=>{
 // wiederhergestellte Verbindung laden den Stand frisch statt bis zu
 // einer Minute alten Stand zu zeigen. pageshow gibt auch die Karten
 // nach einem Bereichswechsel wieder frei (205).
-addEventListener('pageshow',()=>{leaving=false;
+addEventListener('pageshow',()=>{setLeaving(false);
  if(Date.now()-standAt>15000)loadStand()});
 addEventListener('online',()=>{
- if(!document.hidden&&Date.now()-standAt>3000)loadStand()});
+ if(!document.hidden&&(wasOffline||Date.now()-standAt>3000))loadStand()});
 
 // Snapshot 38: Karten einfliegen lassen, wenn sie sichtbar werden.
 // Sicherheit: nach 2,5s sind alle Karten sichtbar, auch ohne Observer.
