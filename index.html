@@ -355,6 +355,11 @@ nav .ico img{width:24px;height:24px;border:0;border-radius:50%;
 #newsCount{margin:6px 2px;font-size:13px;opacity:.8}
 #newsCount:empty{display:none}
 #sheet .news[hidden]{display:none}
+/* Snapshot 70 (2404, KI1): Menue-Kopf mit Schliessen-Knopf bleibt
+   beim Scrollen des langen Menues sichtbar (wie Sheet-Titel),
+   statt oben wegzuscrollen. Flaeche ohne Umrandung. */
+#drawer .head{position:sticky;top:0;z-index:1;background:#12082e;
+ padding:6px 0 10px;margin-top:-6px}
 </style></head><body>
 <section id="gate" inert>
  <div class="logo">🔥 Fli<b>vanto</b></div>
@@ -436,7 +441,7 @@ nav .ico img{width:24px;height:24px;border:0;border-radius:50%;
 <div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" aria-hidden="true"><div class="card"><h2 id="sheetTitle"></h2><div id="sheetBody"></div>
 <div class="actions"><button type="button" class="primary" id="sheetClose">Schließen</button></div></div></div>
 <script>
-const VERSION='2026.12.31-65';
+const VERSION='2026.12.31-66';
 const $=s=>document.querySelector(s);
 async function api(path,body){
  // Snapshot 47 (151): nie endlos haengen (Formular bliebe fuer immer
@@ -487,7 +492,10 @@ const authAnim={el:$('#authAnim'),status:$('#authStatus'),hint:$('#authHint'),
   this.hint.textContent='Bitte versuch es noch einmal.';
   $('#bootActions').classList.add('on')},
  stop(){this.el.className='';this.block(false);this.el.setAttribute('aria-hidden','true');
-  $('#bootActions').classList.remove('on')}};
+  $('#bootActions').classList.remove('on');
+  /* 70 (2403): Zurueckgehaltener Ladefehler erst zeigen, wenn
+     kein Start-Overlay mehr darueber liegt. */
+  if(typeof maybeShowFrameError==='function')maybeShowFrameError()}};
 let currentUser=null;
 /* Snapshot 64 (1801-1810, KI1): Onboarding-Zustand frueh, weil
    boot()/closeSheet() ihn nutzen, die Schritte aber erst nach
@@ -642,6 +650,10 @@ $('#fReg').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);
   username:String(f.get('username')||'').trim(),email:String(f.get('email')||'').trim(),
   birthdate:f.get('birthdate'),password:f.get('password'),human:f.get('human')==='on'});
   const email=String(f.get('email')||'').trim();
+  /* 70 (2402): Registrierungsdaten (Name, Geburtstag, Passwort)
+     nach Erfolg nicht im Formular stehen lassen – beim
+     Zurueckwechseln waren sie sonst wieder sichtbar. */
+  e.target.reset();
   // Direkt zur Anmeldung (E-Mail schon eingetragen), statt das
   // Registrierungsformular ein zweites Mal abschickbar stehen zu lassen.
   showForm('login',false);$('#fLogin [name=login]').value=email;
@@ -696,7 +708,7 @@ addEventListener('message',e=>{
   // Snapshot 47 (159): Home meldet abgelaufene Anmeldung (401) – ehrlich
   // zur Anmeldung statt App mit toten Bereichen stehen zu lassen.
   if($('#app').style.display!=='flex')return;
-  currentUser=null;pendingNews=false;setAdminMenu(null);setDatingMenu(false);setShellUser(null,null);ytMiniStop('session');setImmersive(false);closeDrawer();onboardingOpen=false;closeSheet();
+  currentUser=null;pendingNews=false;frameErrorPending=false;setAdminMenu(null);setDatingMenu(false);setShellUser(null,null);ytMiniStop('session');setImmersive(false);closeDrawer();onboardingOpen=false;closeSheet();
   /* 69 (2301): Session kann schon waehrend des Willkommens enden
      (Home laedt dahinter und meldet 401) – Start-Overlay sofort
      weg statt Willkommen ueber der Anmeldung stehen zu lassen.
@@ -935,9 +947,25 @@ function setNavActive(key,src){
  $('#frame').title='Flivanto – '+(label||(b?b.getAttribute('aria-label'):'App'));
  ytMiniResize(key);}
 let frameBarTimer=null,framePending=false,framePendingSrc=null,
- frameErrorSeq=0,frameFailed=false;
+ frameErrorSeq=0,frameFailed=false,frameErrorPending=false;
+/* 70 (2403): Ladefehler, der waehrend offenem Menue/Sheet (z. B.
+   News) oder Start-Overlay faellig wird, geht nicht verloren:
+   er wird gezeigt, sobald alles zu ist. Laedt der Bereich doch
+   noch (frameBarDone) oder navigiert die Person neu (go),
+   faellt er weg. Ersetzt ein anderes Sheet die Fehlermeldung,
+   merkt sheet() sie sich erneut (siehe dort). */
+function maybeShowFrameError(){
+ if(!frameErrorPending||!frameFailed)return;
+ if($('#app').style.display!=='flex'
+  ||$('#authAnim').classList.contains('on')
+  ||$('#sheet').classList.contains('on')
+  ||$('#drawer').classList.contains('on'))return;
+ frameErrorPending=false;
+ frameErrorSeq=sheet('⚠️ Seite lädt nicht','<p>Der Bereich konnte gerade nicht geladen werden. '+
+  'Bitte tippe unten noch einmal auf den Bereich oder prüfe deine Verbindung.</p>')}
 function frameBarStart(src){const b=$('#frameBar');clearTimeout(frameBarTimer);
  framePending=true;framePendingSrc=src||null;frameFailed=false;
+ frameErrorPending=false;
  b.classList.remove('done');b.classList.add('on');
  $('#frame').setAttribute('aria-busy','true');
  frameBarTimer=setTimeout(()=>{if(!framePending)return;frameBarDone();
@@ -945,13 +973,9 @@ function frameBarStart(src){const b=$('#frameBar');clearTimeout(frameBarTimer);
      Fehlermeldung wegen offenem Menue/Sheet nicht gezeigt wird –
      erneutes Tippen auf denselben Reiter laedt dann wirklich neu
      (vorher tat es bei gleicher URL gar nichts). */
-  frameFailed=true;
-  // Offenes Menue/Sheet (z. B. News) nicht ueberschreiben/stehlen.
-  if($('#sheet').classList.contains('on')||$('#drawer').classList.contains('on'))return;
-  frameErrorSeq=sheet('⚠️ Seite lädt nicht','<p>Der Bereich konnte gerade nicht geladen werden. '+
-   'Bitte tippe unten noch einmal auf den Bereich oder prüfe deine Verbindung.</p>')},15000)}
+  frameFailed=true;frameErrorPending=true;maybeShowFrameError()},15000)}
 function frameBarDone(){const b=$('#frameBar');clearTimeout(frameBarTimer);
- framePending=false;framePendingSrc=null;
+ framePending=false;framePendingSrc=null;frameErrorPending=false;
  b.classList.remove('on');b.classList.add('done');
  $('#frame').removeAttribute('aria-busy');
  setTimeout(()=>b.classList.remove('done'),350)}
@@ -962,6 +986,9 @@ function navLoad(src){frameBarStart(src);$('#frame').src=src}
    den Mini-Player NICHT; erst Anschauen/Starten stoppt ihn. */
 let ytLiveActive=false;
 function go(src){if(!ytMiniIsLiveSrc(src))ytLiveActive=false;setImmersive(false);
+ /* 70 (2403): Neue Navigation entscheidet selbst – ein alter
+    zurueckgehaltener Ladefehler darf danach nicht auftauchen. */
+ frameErrorPending=false;frameErrorSeq=0;
  /* 68 (2203): Navigation aus Menue/Sheet schliesst das Overlay, in
     dem der Fokus stand – er fiel auf body (Tastatur/Screenreader
     verloren die Stelle). Danach steht der Fokus auf dem aktiven
@@ -1060,6 +1087,11 @@ function ytMiniPlay(videoId,title,start){
  titleBtn.setAttribute('aria-label','YouTube öffnen: '+name);
  box.setAttribute('aria-label','YouTube-Mini-Player: '+name);
  box.hidden=false;
+ /* 70 (2408): Groesse nach dem aktuellen Reiter setzen –
+    Schliessen im YT-Reiter entfernte „big“, das naechste Lied
+    im selben Reiter blieb dann klein statt gross. */
+ const navOn=document.querySelector('#nav button.on');
+ ytMiniResize(navOn?navOn.dataset.nav:null);
  if(ytMiniState.videoId===id&&ytMiniState.frame){
   // Gleiches Lied: iframe NICHT neu laden, nur weiter abspielen.
   // Nach Ende an die (ggf. neue) Startzeit, sonst Position halten.
@@ -1210,7 +1242,8 @@ function closeDrawer(restoreFocus=true){const d=$('#drawer');
  $('#menuBtn').setAttribute('aria-expanded','false');syncOverlayInert();syncOverlayHistory();
  /* 1208: Beim Weiter-Navigieren (go) Fokus nicht auf den
     Menue-Knopf stehlen; nur beim reinen Schliessen zurueck. */
- if(hadFocus&&restoreFocus)$('#menuBtn').focus({preventScroll:true})}
+ if(hadFocus&&restoreFocus)$('#menuBtn').focus({preventScroll:true});
+ maybeShowFrameError() /* 70 (2403) */}
 $('#menuBtn').onclick=openDrawer;
 $('#brandBtn').onclick=()=>go('feed/index.html');
 $('#avatarBtn').onclick=()=>go('profile/index.html?view=profile');
@@ -1230,12 +1263,22 @@ function sheet(title,html){
     durch die Person – nicht als gesehen markieren, es kommt beim
     naechsten Start wieder (Menue oeffnet es jederzeit manuell). */
  if(onboardingOpen&&!onboardingRendering)onboardingOpen=false;
+ /* 70 (2403): Ersetzt ein anderes Sheet (News, Konto-Status …)
+    die Ladefehler-Meldung, wird sie danach erneut gezeigt,
+    statt still zu verschwinden. */
+ if(wasOn&&frameErrorSeq&&frameErrorSeq===sheetSeq&&frameFailed){
+  frameErrorPending=true;frameErrorSeq=0}
  if(!wasOn)lastFocus=document.activeElement;
  $('#sheetTitle').textContent=title;$('#sheetBody').innerHTML=html;
  const sh=$('#sheet');sh.classList.add('on');sh.setAttribute('aria-hidden','false');
  syncOverlayInert();syncOverlayHistory();
  $('#sheetBody').scrollTop=0; /* 1206: News immer bei der neuesten */
- if(!wasOn)$('#sheetClose').focus({preventScroll:true});
+ /* 70 (2405/2409): Beim Sheet-Wechsel (z. B. Onboarding ->
+    News) wurde der fokussierte Knopf entfernt und der Fokus
+    fiel auf body. Dann ehrlich auf „Schliessen“ statt ins
+    Leere; steht der Fokus noch im Sheet, bleibt er. */
+ if(!wasOn||!sh.contains(document.activeElement))
+  $('#sheetClose').focus({preventScroll:true});
  return ++sheetSeq}
 function sheetStale(seq){return seq!==sheetSeq||!$('#sheet').classList.contains('on')}
 function closeSheet(){const sh=$('#sheet');
@@ -1248,7 +1291,8 @@ function closeSheet(){const sh=$('#sheet');
  // Fokus nur auf ein noch sichtbares Element zurueck, sonst Menue-Knopf.
  const back=lastFocus&&lastFocus.isConnected&&lastFocus.getClientRects().length
   ?lastFocus:($('#app').style.display==='flex'?$('#menuBtn'):null);
- if(back&&back.focus)back.focus({preventScroll:true})}
+ if(back&&back.focus)back.focus({preventScroll:true});
+ maybeShowFrameError() /* 70 (2403) */}
 $('#sheetClose').onclick=closeSheet;
 $('#sheet').onclick=e=>{if(e.target.id==='sheet')closeSheet()};
 addEventListener('keydown',e=>{
@@ -1287,7 +1331,7 @@ async function openMod(){
    sheet('⚠️ Konto-Status',`<div class="row"><span>Verwarnungen</span><b>${d.active_warnings||0} / 3</b></div>`+
     (d.suspension?`<p>🚫 Gesperrt${d.suspension.permanent?' dauerhaft':' bis '+new Date(d.suspension.until).toLocaleString('de-DE')}.</p>`:'<p>Keine Sperre.</p>')+
     (unseen.length?`<p>⚠️ Neue Verwarnung: ${esc(unseen[0].category)}. Rechtsextreme und pornografische Sachen sind verboten. Bei 3 Verwarnungen gibt es eine Sperre (1 Tag bis dauerhaft).</p>`:'')+
-    `<p style="opacity:.8">Einspruch: kurz begründen, ein Admin prüft.</p><input id="appealText" placeholder="Einspruch …"><div class="actions"><button class="ghost" id="appealBtn">Einspruch senden</button></div>`);
+    `<p style="opacity:.8">Einspruch: kurz begründen, ein Admin prüft.</p><input id="appealText" placeholder="Einspruch …" aria-label="Einspruch begründen"><div class="actions"><button class="ghost" id="appealBtn">Einspruch senden</button></div>`);
    api('/api/me/moderation/ack',{}).catch(()=>{});
    /* 68 (2209): Einspruch nicht leer und nicht doppelt senden
       (Doppel-Tipp schickte denselben Einspruch zweimal). */
@@ -1347,6 +1391,10 @@ async function checkUpdate(){
 // Snapshot 41: News-Feed mit echten Updates, neueste zuerst.
 // Snapshot 45: Aufgaben 51-100, fuenf KIs.
 const NEWS=[
+ {date:'31.12.2026',version:'2026.12.31-66',title:'Aufgaben 2401–2500, alle 8 Spiele fehlerfrei, kein neues Spiel',
+  removed:['Kein neues Spiel – weiter genau 8 Spiele, erst laufen alle fehlerfrei','Tote Sudoku-Reste im Live entfernt','Quiz-Lösung der laufenden Runde kann nicht mehr aus altem Verlauf verraten werden'],
+  added:['Mensch-Mitte bleibt App-Logo 🔥 mit Farbseiten passend zu Häusern und Zielreihen','Würfeln erst, wenn der Zug beendet ist'],
+  fixed:['Alle 8 Spiele komplett durchgespielt: Mensch, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory, Quiz – Bot Tim/Lisa normal, Spieler kann Bot-Platz übernehmen, Spielfeld genau angepasst, Bildschirm bleibt beim Ziehen fest','Memory dreht Fehlversuche wieder zu, Quiz-Wahl bleibt nach Fehler nicht gesperrt, Spiel-Chat blockiert den Zug nicht mehr','Live: Host plus 19 Gäste, 71 Geschenke nur im Live, Filter nur Symbole, YouTube stoppt bei Live','YouTube bleibt in Flivanto, läuft beim Reiterwechsel weiter ohne Doppelton, Suche ehrlich ohne Schlüssel, Link und Merken gehen','Chat/Dating: Einladungen und Raum-Bann gelten echt, Block überall, Dating nur eigenes Profil und Stadt, Koordinaten nie gezeigt, Bilder ohne Standort-Daten','Profil/Wallet: Erfolg nur mit echtem Server-Echo, Guthaben wird nie gesenkt, Geschenke nur im Live, Admin nur MrFlammenfurz','Backend/Moderation: Hass, Gewalt und Anbahnung erkannt, Doku, Nachrichten, Gesundheit und Hardtekk frei, CSAM sofort permanent, Haupt-Admin nie gesperrt','Nur Ich bin kein Roboter, keine Beispiel-Videos, kein Upload']},
  {date:'31.12.2026',version:'2026.12.31-65',title:'Aufgaben 2301–2400, Mensch-Mitte mit App-Logo, Würfeln erst nach Zugende',
   removed:['Kein neues Spiel – weiter genau 8 Spiele, erst laufen alle fehlerfrei','Falsche Farben in der Mensch-Mitte und altes Haus-Symbol entfernt','Vorzeitiges Würfeln entfernt: erst wenn der Zug beendet ist, darf der nächste würfeln'],
   added:['Mensch-Mitte jetzt App-Logo 🔥 Flivanto mit Farbseiten passend zu Häusern und Zielreihen, im Spiele-Raum und im Live','Würfel-Knopf wartet sichtbar, bis Figur gezogen und Animation fertig ist, auch nach einer 6','Bildschirm bleibt beim Ziehen fest, kein Pull-to-Refresh im Spiel'],
@@ -1490,12 +1538,21 @@ function openNews(){
   '<div id="newsList">'+newsHtml()+'</div>');
  const input=$('#newsSearch'),count=$('#newsCount');
  if(!input||!count)return;
+ /* 70 (2405): Suche findet auch ohne Umlaute („argere“,
+    „gross“ fuer „groß“) und mit mehreren Begriffen – alle
+    muessen im Eintrag stehen, Reihenfolge egal. */
+ const norm=s=>String(s||'').toLowerCase()
+  .replace(/ß/g,'ss').normalize('NFD')
+  .replace(/[\u0300-\u036f]/g,'');
+ const articles=[...document.querySelectorAll('#newsList .news')];
+ const texts=articles.map(a=>norm(a.textContent));
  input.oninput=()=>{
-  const q=input.value.trim().toLowerCase();let shown=0;
-  document.querySelectorAll('#newsList .news').forEach(a=>{
-   const hit=!q||a.textContent.toLowerCase().includes(q);
+  const terms=norm(input.value).split(/\s+/).filter(Boolean);
+  let shown=0;
+  articles.forEach((a,i)=>{
+   const hit=terms.every(t=>texts[i].includes(t));
    a.hidden=!hit;if(hit)shown++});
-  count.textContent=!q?'':shown
+  count.textContent=!terms.length?'':shown
    ?shown+(shown===1?' Treffer':' Treffer')
    :'Keine News gefunden.';
   $('#sheetBody').scrollTop=0}}
