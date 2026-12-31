@@ -3,8 +3,19 @@
 <title>Flivanto – Spiele. Live. Videochat.</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="description" content="Flivanto – 8 Spiele: Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz, dazu Live, YouTube, Chat und Profil in einer App.">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%2307031a'/%3E%3Ctext x='50%25' y='68%25' font-size='320' text-anchor='middle'%3E%F0%9F%94%A5%3C/text%3E%3C/svg%3E">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon.svg">
 <meta name="theme-color" content="#0b0620">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Flivanto">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Flivanto">
+<meta property="og:title" content="Flivanto – Spiele. Live. Videochat.">
+<meta property="og:description" content="8 Spiele, Live, Videochat, YouTube, Chat und Profil in einer App.">
+<meta property="og:image" content="/icon.svg">
+<meta name="twitter:card" content="summary">
 <style>
 *{box-sizing:border-box}html,body{margin:0;height:100%;background:#07031a;color:#fff;font-family:system-ui,sans-serif}
 #gate{min-height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;background:radial-gradient(60% 50% at 20% 0,#ff2e88aa,transparent),radial-gradient(60% 50% at 90% 100%,#2255ffaa,transparent),#07031a}
@@ -370,10 +381,46 @@ nav .ico img{width:24px;height:24px;border:0;border-radius:50%;
  - env(safe-area-inset-bottom) - 28px)}
 #drawer .head{padding-top:calc(6px + env(safe-area-inset-top));
  margin-top:calc(-6px - env(safe-area-inset-top))}
+/* Snapshot 85 (KI1, 3901-3910): neues eigenes Logo (Flamme-F,
+   logo.svg/icon.svg) statt Emoji; Start/Home sichtbar frischer.
+   Weiter keine Umrandungen – nur Flaeche + Glow, Hintergrund fest. */
+.logoImg{display:block;width:min(320px,84vw);height:auto;
+ filter:drop-shadow(0 6px 24px #ff2e8855)}
+.gateChips{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;
+ margin:0 0 18px;padding:0;list-style:none;max-width:420px}
+.gateChips li{background:#ffffff14;border-radius:999px;padding:7px 13px;
+ font-size:13.5px;font-weight:700;box-shadow:0 0 14px #7b2bff33}
+.gateNote{margin:16px 0 0;font-size:13px;opacity:.75;text-align:center;
+ max-width:420px;line-height:1.45}
+#topbar button.brand{display:flex;align-items:center;justify-content:center}
+.brandImg{display:block;height:32px;width:auto;max-width:38vw;
+ filter:drop-shadow(0 2px 10px #ff2e8866)}
+#drawer .head h2{display:flex;align-items:center;gap:9px}
+.drawerLogo{height:34px;width:auto;display:block}
+#authAnim .flame img.authLogo{width:128px;height:128px;border-radius:28px;
+ object-fit:contain;filter:drop-shadow(0 10px 34px #ff2e8877)}
+#authAnim .brandImg{height:46px;margin:10px auto 0}
+.ob-logo{display:block;width:min(240px,72vw);height:auto;margin:2px auto 14px;
+ filter:drop-shadow(0 6px 22px #ff2e8855)}
+nav button .ico{transition:transform .15s}
+nav button.on{background:radial-gradient(70% 90% at 50% 0,#ff2e8833,transparent)}
+nav button.on .ico{transform:translateY(-1px) scale(1.12);
+ filter:drop-shadow(0 0 8px #ff2e88aa)}
+#drawer .grid button{transition:background .15s,box-shadow .15s,transform .12s}
+#drawer .grid button:hover,#drawer .grid button:focus-visible{
+ background:#ffffff22;box-shadow:0 0 16px #7b2bff55}
+#sheet .news:first-of-type{box-shadow:0 0 22px #ff2e8833}
+.newsNew{display:inline-block;vertical-align:2px;margin-left:8px;
+ background:linear-gradient(90deg,#ff2e88,#7b2bff);color:#fff;
+ border-radius:999px;padding:2px 9px;font-size:11px;font-weight:800;
+ letter-spacing:.02em}
+@media(max-width:360px){.brandImg{height:28px}.gateChips li{font-size:12.5px;
+ padding:6px 10px}}
 </style></head><body>
 <section id="gate" inert>
- <div class="logo">🔥 Fli<b>vanto</b></div>
+ <div class="logo"><img class="logoImg" src="/logo.svg" alt="Flivanto" width="680" height="200"></div>
  <div class="sub">8 Spiele. Live. Videochat.</div>
+ <ul class="gateChips" aria-label="Was Flivanto kann"><li>🎮 8 Spiele</li><li>🔴 Live</li><li>🎥 Videochat</li><li>▶️ YouTube</li><li>💬 Chat</li></ul>
  <div class="card">
   <div class="two">
    <button type="button" class="ghost" id="bReg" aria-expanded="false" aria-controls="fReg">Registrierung</button>
@@ -400,10 +447,11 @@ nav .ico img{width:24px;height:24px;border:0;border-radius:50%;
   </form>
   <div id="msg" role="status" aria-live="polite" tabindex="-1"></div>
  </div>
+ <p class="gateNote">Nur für registrierte Personen von 18 bis 120 Jahren. Nach der Registrierung bestätigst du den Link in deiner E-Mail und kommst direkt in die App.</p>
 </section>
 <div id="authAnim" class="on blank" role="status" aria-live="polite" aria-hidden="false"><div class="box">
- <div class="flame" id="authIcon" aria-hidden="true">🔥</div>
- <div class="brand">Fli<b>vanto</b></div>
+ <div class="flame" id="authIcon" aria-hidden="true"><img class="authLogo" src="/icon.svg" alt="" width="512" height="512"></div>
+ <div class="brand"><img class="brandImg" src="/logo.svg" alt="Flivanto" width="680" height="200"></div>
  <div class="status" id="authStatus"></div>
  <div class="hint" id="authHint"></div>
  <div class="bar" role="progressbar" aria-label="Start" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="bootBar"></i></div>
@@ -411,7 +459,7 @@ nav .ico img{width:24px;height:24px;border:0;border-radius:50%;
 </div></div>
 <noscript><style>#authAnim,#gate,#app{display:none!important}</style><p style="padding:16px;text-align:center">Bitte JavaScript aktivieren – sonst geht Flivanto hier nicht.</p></noscript>
 <main id="app">
- <header id="topbar"><button type="button" class="ghost" id="menuBtn" aria-haspopup="dialog" aria-label="Menü öffnen" aria-expanded="false" aria-controls="drawer">☰ Menü</button><button type="button" class="brand" id="brandBtn" aria-label="Flivanto – zu Home">🔥 Fli<b>vanto</b></button><button type="button" id="avatarBtn" aria-label="Mein Profil öffnen"><span id="avatarTop" aria-hidden="true">👤</span></button><button type="button" class="ghost" id="walletBtn">🪙 Wallet</button></header>
+ <header id="topbar"><button type="button" class="ghost" id="menuBtn" aria-haspopup="dialog" aria-label="Menü öffnen" aria-expanded="false" aria-controls="drawer">☰ Menü</button><button type="button" class="brand" id="brandBtn" aria-label="Flivanto – zu Home"><img class="brandImg" src="/logo.svg" alt="" width="680" height="200"></button><button type="button" id="avatarBtn" aria-label="Mein Profil öffnen"><span id="avatarTop" aria-hidden="true">👤</span></button><button type="button" class="ghost" id="walletBtn">🪙 Wallet</button></header>
  <div id="frameBar" aria-hidden="true"><i></i></div>
  <iframe id="frame" title="Flivanto" allow="camera;microphone;display-capture;autoplay;fullscreen"></iframe>
  <div id="ytMini" hidden role="region" aria-label="YouTube-Mini-Player">
@@ -423,13 +471,13 @@ nav .ico img{width:24px;height:24px;border:0;border-radius:50%;
  <nav id="nav" aria-label="Hauptnavigation">
   <button type="button" data-nav="home" data-src="feed/index.html" class="on" aria-label="Home" aria-current="page"><span class="ico" aria-hidden="true">🏠</span><span class="lbl">Home</span></button>
   <button type="button" data-nav="live" data-src="live/index.html#live" aria-label="Live"><span class="ico" aria-hidden="true">🔴</span><span class="lbl">Live</span></button>
-  <button type="button" data-nav="yt" data-src="create/index.html#youtube" aria-label="YouTube"><span class="ico"><svg class="ytmark" viewBox="0 0 28 20" aria-hidden="true" focusable="false"><rect width="28" height="20" rx="5" fill="#f00"/><path d="M11 5.5v9l8-4.5z" fill="#fff"/></svg></span><span class="lbl">YT</span></button>
+  <button type="button" data-nav="yt" data-src="create/index.html#youtube" aria-label="YouTube"><span class="ico"><svg class="ytmark" viewBox="0 0 28 20" aria-hidden="true" focusable="false"><rect width="28" height="20" rx="5" fill="#ff0033"/><path d="M11 5.5v9l8-4.5z" fill="#fff"/></svg></span><span class="lbl">YT</span></button>
   <button type="button" data-nav="chat" data-src="chat/index.html" aria-label="Chat"><span class="ico" aria-hidden="true">💬</span><span class="lbl">Chat</span></button>
   <button type="button" data-nav="profil" data-src="profile/index.html?view=profile" aria-label="Profil"><span class="ico" aria-hidden="true">👤</span><span class="lbl">Profil</span></button>
  </nav>
 </main>
 <div id="drawer" role="dialog" aria-modal="true" aria-label="Gesamtmenü" aria-hidden="true"><div class="panel">
-<div class="head"><h2>🔥 Flivanto Menü</h2><button type="button" class="ghost" id="drawerClose" aria-label="Menü schließen">✕ Schließen</button></div>
+<div class="head"><h2><img class="drawerLogo" src="/logo.svg" alt="Flivanto" width="680" height="200"> Menü</h2><button type="button" class="ghost" id="drawerClose" aria-label="Menü schließen">✕ Schließen</button></div>
 <button type="button" id="drawerUser" aria-label="Mein Profil öffnen"><span id="avatarMenu" aria-hidden="true">👤</span><span class="who"><b id="drawerName">Mein Profil</b><span id="drawerHandle"></span></span></button>
 <!-- Snapshot 32 (KI1): Menue aufgeraeumt – jedes Ziel nur einmal,
      keine Videos/Upload/Entwuerfe in der Navigation. -->
@@ -451,7 +499,7 @@ nav .ico img{width:24px;height:24px;border:0;border-radius:50%;
 <div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" aria-hidden="true"><div class="card"><h2 id="sheetTitle"></h2><div id="sheetBody"></div>
 <div class="actions"><button type="button" class="primary" id="sheetClose">Schließen</button></div></div></div>
 <script>
-const VERSION='2026.12.31-80';
+const VERSION='2026.12.31-81';
 const $=s=>document.querySelector(s);
 async function api(path,body){
  // Snapshot 47 (151): nie endlos haengen (Formular bliebe fuer immer
@@ -513,8 +561,11 @@ const authAnim={el:$('#authAnim'),status:$('#authStatus'),hint:$('#authHint'),
  welcome(user){this.block(true);$('#bootBar').style.width='100%';$('#bootBar').parentElement.setAttribute('aria-valuenow','100');
   this.el.className='on welcome done anim';this.el.setAttribute('aria-hidden','false');
   // Auch beim allerersten Login ehrlich; kein "@undefined" ohne Username.
-  if(shellAvatarUrl)paintAvatar($('#authIcon'),user||shellUser,shellAvatarUrl,'🔥');
-  else $('#authIcon').textContent='🔥';
+  if(shellAvatarUrl)paintAvatar($('#authIcon'),user||shellUser,shellAvatarUrl,'F');
+  else{/* 85 (3905): ohne Profilbild das neue Logo, kein Emoji */
+   const ai=$('#authIcon');ai.textContent='';
+   const im=document.createElement('img');im.className='authLogo';
+   im.src='/icon.svg';im.alt='';ai.appendChild(im)}
   this.status.textContent='Willkommen!';
   this.hint.textContent=(user&&user.username?'@'+user.username+' · ':'')+'Schön, dass du da bist';
   $('#bootActions').classList.remove('on')},
@@ -2255,6 +2306,10 @@ async function checkUpdate(restore){
 // Snapshot 41: News-Feed mit echten Updates, neueste zuerst.
 // Snapshot 45: Aufgaben 51-100, fuenf KIs.
 const NEWS=[
+ {date:'31.12.2026',version:'2026.12.31-81',title:'Aufgaben 3901–4000, ganze Plattform überarbeitet, neues Logo, alle 8 Spiele fehlerfrei',
+  removed:['Kein neues Spiel – weiter genau 8 Spiele, erst laufen alle fehlerfrei','Altes Logo und Kegel-Figuren entfernt','Stille Fake-Erfolge, Geist-Animationen und Geheimnisse aus kaputtem altem Spielstand entfernt'],
+  added:['Neues besseres Flivanto-Logo: Flamme mit F im Header, Home, App-Icon und Mensch-Mitte – bei jedem App-Update wird das Logo immer besser','Mensch: Safe-Punkt mit Schild auf jeder Seite, dort und auf Farb-Start wird man nicht geworfen, mehrere eigene Figuren dürfen auf dem Farb-Start stehen','Mensch-Figuren sind jetzt Menschen mit Armen und Beinen: Wer schlägt, packt die andere Figur und wirft sie ins jeweilige Haus zurück, Bildschirm zerbricht kurz als Effekt'],
+  fixed:['Alle 8 Spiele komplett durchgespielt: Mensch, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory, Quiz – Bot Tim/Lisa normal, Spieler kann Bot-Platz übernehmen, Spielfeld genau angepasst, Bildschirm bleibt beim Ziehen fest, 3D/2D von oben, Würfel in Spielerfarbe, Würfeln erst nach Zugende, Geheimnisse nie in Views','Start/Home: neues Logo überall, Handy-Zurück genau eins zurück, Erste Schritte überspringbar','Live: neues Logo, Sitzungen bleiben getrennt, Host plus 19 Gäste, 71 Geschenke nur im Live, Filter nur Symbole, YouTube stoppt bei Live','YouTube bleibt in Flivanto, Mini-Player läuft beim Reiterwechsel weiter ohne Doppelton, Suche ohne Schlüssel ehrlich, Link und Merken gehen','Chat/Dating: Block und Raum-Bann gelten echt, Dating nur eigenes Profil und Stadt, Koordinaten nie gezeigt, Bilder ohne Standort-Daten','Profil/Wallet: Erfolg nur mit widerspruchsfreiem Server-Echo, Guthaben wird nie gesenkt und nur Überschuss ist ausgebbar, Geschenke nur im Live, Admin nur MrFlammenfurz','Backend/Moderation: Minderjährigen-Schutz, Hass- und Anbahnungs-Erkennung strenger, Doku, Nachrichten, Gesundheit und Hardtekk frei, CSAM sofort permanent, Haupt-Admin nie gesperrt','Nur Ich bin kein Roboter, keine Beispiel-Videos, kein Upload']},
  {date:'31.12.2026',version:'2026.12.31-80',title:'Aufgaben 3801–3900, alle 8 Spiele fehlerfrei, kein neues Spiel',
   removed:['Kein neues Spiel – weiter genau 8 Spiele, erst laufen alle fehlerfrei','Stille Fake-Erfolge entfernt: ignorierte Gast-, Moderator-, Battle-, Konto- und Spielraum-Felder werden ehrlich abgelehnt statt falsch gebucht oder öffentlich gestartet','Geist-Meldungen, Alt-Signale und Geheimnisse aus beendeten Spielen bleiben entfernt'],
   added:['Teilen im Spiele-Raum sperrt ehrlich, bis das Teilen-Blatt zu ist','Quiz- und Live-Knöpfe bleiben in der richtigen Sitzung, alte Antworten überschreiben nichts mehr','YouTube-Links öffnen in jeder Schreibweise direkt in Flivanto'],
@@ -2442,7 +2497,8 @@ const NEWS=[
 ];
 function newsHtml(){const sec=(t,a)=>a&&a.length?'<h4>'+t+'</h4><ul>'+a.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>':'';
  const iso=d=>{const m=/^(\d{2})\.(\d{2})\.(\d{4})$/.exec(d||'');return m?m[3]+'-'+m[2]+'-'+m[1]:''};
- return NEWS.map(n=>'<article class="news"><div class="meta"><time datetime="'+esc(iso(n.date))+'">'+esc(n.date)+'</time> · Version '+esc(n.version)+'</div><h3>'+esc(n.title)+'</h3>'
+ return NEWS.map((n,i)=>'<article class="news"><div class="meta"><time datetime="'+esc(iso(n.date))+'">'+esc(n.date)+'</time> · Version '+esc(n.version)
+  +(i===0?'<span class="newsNew">Neueste Version</span>':'')+'</div><h3>'+esc(n.title)+'</h3>'
  +sec('Entfernt',n.removed)+sec('Hinzugefügt',n.added)+sec('Repariert',n.fixed)+'</article>').join('')}
 /* 69 (2305): Ein News-Oeffnungsweg fuer Menue, Home-Knopf, #news,
    Start-Wunsch und Onboarding – mit Suche ueber alle Eintraege
@@ -2637,7 +2693,8 @@ function onboardingSteps(){
   ?latest.added.slice(0,3):[];
  return [
  {title:'👋 Willkommen bei Flivanto!',
-  body:'<p>Schön, dass du da bist'+handle+'! 🔥</p>'+
+  body:'<img class="ob-logo" src="/logo.svg" alt="Flivanto" width="680" height="200">'
+   +'<p>Schön, dass du da bist'+handle+'!</p>'+
    '<p>Wir zeigen dir kurz die ersten Schritte: Profilbild, '+
    'Freunde einladen, die Spiele, Live und die News.</p>'+
    '<p>Alles ist überspringbar. Später findest du das hier '+
