@@ -97,10 +97,20 @@ async function requireModerator(request,env){
   if(roleRank(effectiveRole(auth.user))<roleRank('moderator'))return {error:json({ok:false,error:'Route nicht gefunden'},404)};
   return auth;
 }
-function csrfOk(request,url){
+function csrfOk(request,url,env){
+  // Snapshot 54 (KI8): wie app.js - Origin muss eigene oder die
+  // konfigurierte kanonische APP_ORIGIN sein; fehlt Origin, zaehlt
+  // ein vorhandener Referer (fremde Herkunft = ablehnen). Dazu
+  // Sec-Fetch-Site cross-site ablehnen; Session-Cookie ist SameSite=Lax.
+  if(request.headers.get('sec-fetch-site')==='cross-site')return false;
+  const allowed=new Set([url.origin]);
+  const canonical=env?canonicalAppOrigin(env):null;
+  if(canonical)allowed.add(canonical);
   const origin=request.headers.get('origin');
-  if(origin&&origin!==url.origin)return false;
-  return request.headers.get('sec-fetch-site')!=='cross-site';
+  if(origin)return allowed.has(origin.replace(/\/$/,''));
+  const referer=request.headers.get('referer');
+  if(referer){try{return allowed.has(new URL(referer).origin)}catch(e){return false}}
+  return true;
 }
 // Haupt-Admin (Runde 22): MrFlammenfurz hat alle Admin-Rechte. Der Name
 // allein vergibt nichts: is_admin kommt nur aus der DB (Betreiber-
@@ -3841,16 +3851,22 @@ async function handleApiRequest(context){
  // Echtgeld-Aufladung ist bis PayPal/Stripe-Webhooks ehrlich deaktiviert.
  const SHOP_ROUTES=new Set(['create-paypal-order','paypal-return','create-checkout-session','stripe-webhook','request-payout','admin/payouts']);
  if(SHOP_ROUTES.has(path))return json({ok:false,code:'topup_not_activated',error:'Echtgeld-Aufladung ist noch nicht aktiviert. Kaufen geht aktuell mit Coins oder Diamanten im Shop.'},410);
- if(request.method!=='GET'&&!(request.method==='POST'&&path==='auth/social/callback/apple')&&!csrfOk(request,url))return json({ok:false,code:'csrf',error:'Ungültige Herkunft'},403);
+ if(request.method!=='GET'&&!(request.method==='POST'&&path==='auth/social/callback/apple')&&!csrfOk(request,url,env))return json({ok:false,code:'csrf',error:'Ungültige Herkunft'},403);
  // location-info braucht keine DB: nur die eigene Cloudflare-Stadt des Aufrufers.
  if(request.method==='GET'&&path==='location-info'){const city=serverCity(request);return json(city?{ok:true,city,city_detected:true}:{ok:true,city:null,city_detected:false,message:CITY_UNDETECTED_ERROR})}
  if(request.method==='GET'&&path==='auth/social/config'){return json({ok:true,providers:socialConfig(env)})}
  if(request.method==='POST'&&path==='auth/social/start'&&!env.DB){const body=await safeBody(request);const provider=socialProvider(body.provider);if(!provider)return json({ok:false,code:'social_provider_unknown',error:'Dieses Netzwerk ist nicht vorgesehen.'},400);if(!socialEnabled(env,body.provider))return json({ok:false,code:'social_not_activated',error:`${provider.label}-Anmeldung ist noch nicht aktiviert. Es fehlen die echten OAuth-Zugangsdaten des Betreibers.`},503);return json({ok:false,error:'Datenbank DB ist noch nicht verbunden'},503)}
  if((request.method==='GET'||request.method==='POST')&&path.startsWith('auth/social/callback/')&&!env.DB){const providerId=path.slice('auth/social/callback/'.length);if(!socialProvider(providerId)||!socialEnabled(env,providerId))return socialRedirect(env,url,'not-activated',providerId);return json({ok:false,error:'Datenbank DB ist noch nicht verbunden'},503)}
- if(!env.DB)return json({ok:false,error:'Datenbank DB ist noch nicht verbunden'},503);
+ if(!env.DB)return json({ok:false,code:'db_not_configured',error:'Datenbank ist noch nicht verbunden. Bitte später erneut versuchen.'},503);
  try{
+  // Snapshot 54 (KI8): Health ehrlich - echte DB-Probe statt hart
+  // 'connected', bei DB-Ausfall 503 (Router schickt /api/health an
+  // app.js, dies ist die direkte Legacy-Variante). media_storage
+  // ehrlich wie upload_enabled (Video-Upload entfernt).
+  if(request.method==='GET'&&(path===''||path==='health')){
+    let db=false;try{await env.DB.prepare('SELECT 1 AS c FROM users LIMIT 1').first();db=true}catch(e){}
+    return json({ok:db,app:'Flivanto',db,database:db?'connected':'unavailable',shop_enabled:true,topup_enabled:false,effects_enabled:true,gift_sending_enabled:false,live_enabled:true,live_gift_sending_enabled:true,gifts_live_only:true,visibility_requests_enabled:VISIBILITY_REQUESTS_ENABLED,live_effects_enabled:true,video_boost_enabled:true,upload_enabled:UPLOAD_ENABLED,media_storage:UPLOAD_ENABLED,profile_image_upload_enabled:true,email_verification:emailConfigured(env),captcha:false,human_checkbox_only:true,age_min:18,age_max:120,multi_device:true,social_login:socialConfig(env).filter(p=>p.enabled).map(p=>p.id)},db?200:503)}
   await ensureSearchBuildTables(env);
-  if(request.method==='GET'&&(path===''||path==='health')){return json({ok:true,app:'Flivanto',database:'connected',shop_enabled:true,topup_enabled:false,effects_enabled:true,gift_sending_enabled:false,live_enabled:true,live_gift_sending_enabled:true,gifts_live_only:true,visibility_requests_enabled:VISIBILITY_REQUESTS_ENABLED,live_effects_enabled:true,video_boost_enabled:true,upload_enabled:UPLOAD_ENABLED,media_storage:true,profile_image_upload_enabled:true,email_verification:emailConfigured(env),social_login:socialConfig(env).filter(p=>p.enabled).map(p=>p.id)})}
   if(request.method==='GET'&&path==='profiles'){return json({ok:false,error:'Bitte Dating-Entdecken verwenden'},410)}
   if(request.method==='GET'&&path==='me'){
     // Altbestand ohne gueltiges Geburtsdatum ist nicht eingeloggt
@@ -4159,8 +4175,9 @@ async function handleApiRequest(context){
     if(classifyText(username+' '+displayName+' '+cleanText(body.bio,200),'profile').action!=='allow')
       return json({ok:false,code:'name_not_allowed',error:'Dieser Name ist in Flivanto nicht erlaubt. Bitte wähle einen anderen Namen.'},400);
     if(body.website)return json({ok:false,error:'Registrierung abgelehnt'},400);
-    if(!body.form_started_at||Date.now()-body.form_started_at<3000)return json({ok:false,error:'Bitte kurz warten und erneut versuchen'},429);
-    if(!body.human_check)return json({ok:false,error:'Bitte „Ich bin kein Roboter“ anhaken'},403);
+    // Snapshot 54 (KI8): kein Timing-Gate - nur "Ich bin kein Roboter"
+    // (+ unsichtbares Honeypot oben), kein Captcha/Turnstile.
+    if(!body.human_check)return json({ok:false,code:'human_required',error:'Bitte „Ich bin kein Roboter“ anhaken'},403);
     const city=serverCity(request);
     if(!city)return json({ok:false,error:CITY_UNDETECTED_ERROR,code:'city_not_detected'},503);
     const ipHash=await sha256(request.headers.get('CF-Connecting-IP')||'unknown');
@@ -4219,16 +4236,23 @@ async function handleApiRequest(context){
     const invalid=()=>json({ok:false,code:'verify_invalid',error:'Dieser Link ist ungültig, abgelaufen oder wurde schon benutzt. Falls du dich schon registriert hast, melde dich einfach an – oder lasse dir im Anmeldebereich eine neue Bestätigungs-E-Mail senden.'},400);
     if(!/^[a-f0-9]{64}$/.test(token))return invalid();
     await env.DB.prepare('CREATE TABLE IF NOT EXISTS email_verification_tokens (id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,token_hash TEXT NOT NULL,expires_at TEXT NOT NULL,used_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)').run();
-    const row=await env.DB.prepare("SELECT t.id,t.user_id,u.is_banned,u.birthdate FROM email_verification_tokens t JOIN users u ON u.id=t.user_id WHERE t.token_hash=? AND t.used_at IS NULL AND t.expires_at>datetime('now')").bind(await sha256(token)).first();
+    let row=null;
+    try{row=await env.DB.prepare("SELECT t.id,t.user_id,u.username,u.is_admin,u.role,u.is_main_admin,u.is_banned,u.birthdate,u.deactivated_at FROM email_verification_tokens t JOIN users u ON u.id=t.user_id WHERE t.token_hash=? AND t.used_at IS NULL AND t.expires_at>datetime('now')").bind(await sha256(token)).first()}
+    catch(e){row=await env.DB.prepare("SELECT t.id,t.user_id,u.username,u.is_admin,u.is_banned,u.birthdate FROM email_verification_tokens t JOIN users u ON u.id=t.user_id WHERE t.token_hash=? AND t.used_at IS NULL AND t.expires_at>datetime('now')").bind(await sha256(token)).first()}
     if(!row)return invalid();
-    // Token atomar beanspruchen: genau ein Erfolg, kein Replay.
-    const claim=await env.DB.prepare("UPDATE email_verification_tokens SET used_at=CURRENT_TIMESTAMP WHERE id=? AND used_at IS NULL AND expires_at>datetime('now')").bind(row.id).run();
-    if(!claim.meta||!claim.meta.changes)return invalid();
-    if(row.is_banned)
+    // Snapshot 54 (KI8): erst Berechtigung pruefen, dann Token
+    // verbrauchen (wie app.js) - sonst verbrannte ein gesperrtes/
+    // deaktiviertes Konto seinen Link. Haupt-Admin nie gesperrt.
+    if(row.is_banned&&!isMainAdmin(row))
       return json({ok:false,code:'account_banned',error:'Dieses Konto ist gesperrt. Es wurde keine Anmeldung erstellt.'},403);
+    if(row.deactivated_at)
+      return json({ok:false,code:'deactivated',error:'Dieses Konto ist deaktiviert. Es wurde keine Anmeldung erstellt.'},403);
     const age=ageFromBirthdate(row.birthdate);
     if(age===null||age<18)
       return json({ok:false,code:'age_not_eligible',error:'Flivanto ist nur für Personen von 18 bis 120 Jahren. Es wurde keine Anmeldung erstellt.'},403);
+    // Token atomar beanspruchen: genau ein Erfolg, kein Replay.
+    const claim=await env.DB.prepare("UPDATE email_verification_tokens SET used_at=CURRENT_TIMESTAMP WHERE id=? AND used_at IS NULL AND expires_at>datetime('now')").bind(row.id).run();
+    if(!claim.meta||!claim.meta.changes)return invalid();
     await env.DB.prepare("UPDATE users SET email_verified_at=COALESCE(email_verified_at,CURRENT_TIMESTAMP) WHERE id=?").bind(row.user_id).run();
     // Frische Session fuer dieses Geraet; andere Sessions bleiben.
     await ensureSessionsTable(env);
@@ -4237,7 +4261,7 @@ async function handleApiRequest(context){
   }
   if(request.method==='POST'&&path==='login'){
     const body=await safeBody(request);
-    if(!body.human_check)return json({ok:false,error:'Bitte „Ich bin kein Roboter“ anhaken'},403);
+    if(!body.human_check)return json({ok:false,code:'human_required',error:'Bitte „Ich bin kein Roboter“ anhaken'},403);
     await env.DB.prepare('CREATE TABLE IF NOT EXISTS login_attempts (id INTEGER PRIMARY KEY AUTOINCREMENT,ip_hash TEXT,login_hash TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)').run();
     const loginIpHash=await sha256(request.headers.get('CF-Connecting-IP')||'unknown');const login=typeof body.login==='string'?body.login.trim().toLowerCase():'';const loginHash=await sha256(login);
     const loginAttempts=await env.DB.prepare("SELECT COUNT(*) AS count FROM login_attempts WHERE (ip_hash=? OR login_hash=?) AND created_at>datetime('now','-15 minutes')").bind(loginIpHash,loginHash).first();
@@ -4783,6 +4807,7 @@ async function handleApiRequest(context){
     }
     if(request.method==='POST'&&path==='block'){
       const auth=await requireAdult(request,env);if(auth.error)return auth.error;const me=auth.user;
+      if(!await rateLimit(env,me.id,'block',60,'minute'))return json({ok:false,code:'rate_limited',error:'Zu viele Aktionen in kurzer Zeit. Bitte kurz warten.'},429);
       const body=await safeBody(request);const targetId=Number(body.target_user_id);
       if(!Number.isInteger(targetId)||targetId<1||targetId===me.id)return json({ok:false,error:'Ungültiger Nutzer'},400);
       const target=await env.DB.prepare('SELECT id FROM users WHERE id=?').bind(targetId).first();
@@ -4800,6 +4825,7 @@ async function handleApiRequest(context){
     }
     if(request.method==='DELETE'&&path==='block'){
       const auth=await requireAdult(request,env);if(auth.error)return auth.error;
+      if(!await rateLimit(env,auth.user.id,'block',60,'minute'))return json({ok:false,code:'rate_limited',error:'Zu viele Aktionen in kurzer Zeit. Bitte kurz warten.'},429);
       const body=await safeBody(request);const targetId=Number(body.target_user_id);
       if(!Number.isInteger(targetId)||targetId<1)return json({ok:false,error:'Ungültiger Nutzer'},400);
       await env.DB.prepare('DELETE FROM blocks WHERE blocker_id=? AND blocked_id=?').bind(auth.user.id,targetId).run();
@@ -4807,6 +4833,7 @@ async function handleApiRequest(context){
     }
     if(request.method==='POST'&&path==='unmatch'){
       const auth=await requireAdult(request,env);if(auth.error)return auth.error;const me=auth.user;
+      if(!await rateLimit(env,me.id,'unmatch',60,'minute'))return json({ok:false,code:'rate_limited',error:'Zu viele Aktionen in kurzer Zeit. Bitte kurz warten.'},429);
       const body=await safeBody(request);const matchId=Number(body.match_id);
       if(!Number.isInteger(matchId)||matchId<1)return json({ok:false,error:'Match fehlt'},400);
       const r=await env.DB.prepare(`UPDATE matches SET unmatched_at=CURRENT_TIMESTAMP,unmatched_by=?

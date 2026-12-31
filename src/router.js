@@ -8,7 +8,7 @@ import { handleModeration, suspensionGate } from './moderation.js';
 // Legacy-Whitelist - der Vertrag (data_url, eigene Body-Kappen,
 // CSRF-Header, Rate-Limits) lebt in app.js und faellt unten korrekt
 // an handleNew. Legacy wuerde ihn mit anderem Format ueberschreiben.
-const LEGACY_EXACT=new Set(['live','friends','inbox','messages','messages/read','follow','follow-requests','search','block','unmatch','report','nearby','profiles','location','location-info','me/profile','me/stats','me/activity','me/activity/read','me/blocks','me/blocks/unblock','me/visibility','me/bubble-design','me/message-bubble-design','me/subscriptions','me/subscriptions/cancel','gifts/received','dating/preferences','feed','me/export','upload','videos','videos/config']);
+const LEGACY_EXACT=new Set(['live','friends','inbox','messages','messages/read','follow','follow-requests','search','block','unmatch','report','nearby','profiles','location','location-info','me/profile','me/stats','me/activity','me/activity/read','me/blocks','me/blocks/unblock','me/visibility','me/bubble-design','me/message-bubble-design','me/subscriptions','me/subscriptions/cancel','gifts/received','dating/preferences','feed','me/export','upload','videos','videos/config','me/profile-videos','me/videos/pin']);
 // youtube/* laeuft nur ueber moderation.js (Suche/Link/Merken mit
 // Verwarnungs-System), NICHT ueber legacy.js (dort ungeprueftes Merken).
 // Snapshot 46: upload/videos/media auch ans Legacy-Backend, sonst
@@ -93,7 +93,10 @@ export async function handleRequest(request,env){
   // Health bleibt auch bei kaputtem DDL/DB ehrlich (db:false, 503),
   // statt vorher im Compat-Lauf mit 500 zu enden.
   if(path==='health') return await handleNew(request,env);
-  await ensureCompat(env);
+  // Snapshot 54 (KI8): DB verbunden, aber DDL/Compat schlaegt fehl
+  // (DB down/gesperrt) = ehrlich 503 statt generisch 500.
+  try{await ensureCompat(env);}catch(e){console.error('router compat',e&&e.message);
+    return errJson(503,'db_unavailable','Datenbank ist gerade nicht erreichbar. Bitte später erneut versuchen.');}
   const gate=await suspensionGate(request,env,path); if(gate) return gate;
   if(path==='youtube'||path.startsWith('youtube/')||path.startsWith('admin/moderation')||path.startsWith('me/moderation')||path==='moderation/check-text') return await handleModeration(request,env,path);
   if(path==='chat-rooms'||path.startsWith('chat-rooms/')) return await handleChatRooms(request,env,path);

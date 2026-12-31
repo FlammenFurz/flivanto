@@ -1,3 +1,12 @@
+// Flivanto Snapshot 54 / KI6 (851–860): Chaträume/Freunde/Dating/
+// Postfach – u. a. Raum-Erstellung idempotent (kein Doppel bei Retry),
+// Suche auch über Ersteller, private Räume ohne veraltete Einladungen
+// nach Entfernen/Sperren, Bilder mit echter Maßprüfung und ohne
+// Standort-Metadaten (EXIF), ehrliche Ungelesen-/Einladungs-Badges,
+// Bann-/Blockliste auch für inzwischen inaktive Konten (Entbannen/
+// Entblocken bleibt möglich), Moderator-Wechsel ehrlich + rate-limitiert.
+// (Dating-Gate/Match-Chat/Koordinaten-Schutz: chat/chat.js.)
+//
 // Flivanto Snapshot 28 (KI1): Chaträume besser – private Räume,
 // Bilder/Emoji, Admin-Meldungen (Backend-Modul, baut auf Snapshot 27).
 //
@@ -234,7 +243,7 @@ function addDaysYmd(ymd, days) {
 // 18-120 nach Europe/Berlin. Alias ist eine feste Whitelist, interpoliert
 // werden nur selbst erzeugte Kalenderdaten (kein User-Input).
 function eligibleSql(alias) {
-  if (!['u', 'cu', 'su', 'mu'].includes(alias)) throw new Error('eligibleSql: unbekannter Alias');
+  if (!['u', 'cu', 'su', 'mu', 'iu'].includes(alias)) throw new Error('eligibleSql: unbekannter Alias');
   const today = berlinToday();
   const earliest = formatYmd(addDaysYmd(shiftYearsClamped(today, -121), 1));
   const latest = formatYmd(shiftYearsClamped(today, -18));
@@ -387,6 +396,79 @@ async function readBody(request, maxBytes = MAX_BODY_BYTES) {
 }
 
 // ---------- Bild-Validierung (ehrlich: Magic Bytes + Größenlimit) ----------
+// Snapshot 54: echte Maße + Metadaten-Erkennung aus dem Bildkopf.
+// Gibt {width,height,hasMetadata} oder null (kaputt/unbekannt) zurück.
+function imageDimensionsAndMetadata(mime, bin) {
+  const u8 = i => bin.charCodeAt(i) & 0xff;
+  const u16be = i => (u8(i) << 8) | u8(i + 1);
+  const u32be = i => ((u8(i) << 24) | (u8(i + 1) << 16) | (u8(i + 2) << 8) | u8(i + 3)) >>> 0;
+  const u24le = i => u8(i) | (u8(i + 1) << 8) | (u8(i + 2) << 16);
+  const u32le = i => (u8(i) | (u8(i + 1) << 8) | (u8(i + 2) << 16) | (u8(i + 3) << 24)) >>> 0;
+  if (mime === 'image/png') {
+    // Chunks: Länge(4 BE) Typ(4) Daten CRC(4). IHDR zuerst mit Maßen.
+    let off = 8, width = 0, height = 0, hasMetadata = false;
+    while (off + 12 <= bin.length) {
+      const len = u32be(off), type = bin.slice(off + 4, off + 8);
+      if (len > bin.length || off + 12 + len > bin.length) return null;
+      if (type === 'IHDR') {
+        if (len < 13) return null;
+        width = u32be(off + 8); height = u32be(off + 12);
+      } else if (type === 'eXIf' || type === 'tEXt' || type === 'iTXt' || type === 'zTXt') {
+        hasMetadata = true; // EXIF bzw. Text-Chunks (können GPS enthalten)
+      } else if (type === 'IEND') break;
+      off += 12 + len;
+    }
+    return width && height ? { width, height, hasMetadata } : null;
+  }
+  if (mime === 'image/jpeg') {
+    // Segmente: FF Marker Länge(2 BE, inkl. Längenbytes) Daten.
+    let off = 2, width = 0, height = 0, hasMetadata = false;
+    while (off + 4 <= bin.length) {
+      if (u8(off) !== 0xff) return null;
+      let marker = u8(off + 1);
+      while (marker === 0xff && off + 2 < bin.length) { off++; marker = u8(off + 1); }
+      if (marker === 0xd9 || marker === 0xda) break; // EOI / SOS: Bilddaten
+      if (marker >= 0xd0 && marker <= 0xd7) { off += 2; continue; }
+      const len = u16be(off + 2);
+      if (len < 2 || off + 2 + len > bin.length) return null;
+      if (marker === 0xe1 && bin.slice(off + 4, off + 10) === 'Exif\u0000\u0000')
+        hasMetadata = true;
+      // SOF0/1/2 (nicht DHT/JPG/DAC): Genauigkeit, Höhe, Breite.
+      if ([0xc0, 0xc1, 0xc2].includes(marker)) {
+        if (len < 7) return null;
+        height = u16be(off + 5); width = u16be(off + 7);
+      }
+      off += 2 + len;
+    }
+    return width && height ? { width, height, hasMetadata } : null;
+  }
+  if (mime === 'image/webp') {
+    // RIFF-Chunks: Typ(4) Länge(4 LE) Daten (+Padding auf gerade Länge).
+    let off = 12, width = 0, height = 0, hasMetadata = false;
+    while (off + 8 <= bin.length) {
+      const type = bin.slice(off, off + 4), len = u32le(off + 4);
+      const data = off + 8;
+      if (len > bin.length || data + len > bin.length) return null;
+      if (type === 'EXIF' || type === 'XMP ') hasMetadata = true;
+      if (type === 'VP8X' && len >= 10) {
+        width = u24le(data + 4) + 1; height = u24le(data + 7) + 1;
+        if (u8(data) & 0x08) hasMetadata = true; // EXIF-Flag im VP8X-Header
+      } else if (type === 'VP8L' && len >= 5) {
+        if (u8(data) !== 0x2f) return null;
+        const bits = u32le(data + 1);
+        width = (bits & 0x3fff) + 1; height = ((bits >> 14) & 0x3fff) + 1;
+      } else if (type === 'VP8 ' && len >= 10) {
+        if (u8(data + 3) !== 0x9d || u8(data + 4) !== 0x01 || u8(data + 5) !== 0x2a)
+          return null;
+        width = (u8(data + 6) | (u8(data + 7) << 8)) & 0x3fff;
+        height = (u8(data + 8) | (u8(data + 9) << 8)) & 0x3fff;
+      }
+      off = data + len + (len % 2);
+    }
+    return width && height ? { width, height, hasMetadata } : null;
+  }
+  return null;
+}
 // Gibt {mime,data_base64,width,height,byte_size} oder {error} zurück.
 function validateImage(img) {
   if (!img || typeof img !== 'object' || Array.isArray(img))
@@ -416,6 +498,24 @@ function validateImage(img) {
   if (!Number.isInteger(width) || !Number.isInteger(height) ||
       width < 1 || height < 1 || width > 4096 || height > 4096)
     return { error: fail(400, 'invalid_image', 'Ungültige Bildgröße.') };
+  // Snapshot 54 (854/860): Maße aus dem echten Bildkopf lesen statt
+  // Client-Angaben zu glauben (256 KB PNG kann sonst als 1x1 deklariert
+  // riesig dekodieren), Pixelzahl kappen und Standort-Metadaten
+  // ablehnen: EXIF (JPEG APP1/PNG eXIf/WebP EXIF) kann genaue GPS-
+  // Koordinaten enthalten und darf nie an Raum-Mitglieder gehen.
+  // Die App komprimiert per Canvas neu (ohne EXIF), Direkt-API-Uploads
+  // mit EXIF werden ehrlich abgelehnt statt still weitergegeben.
+  const real = imageDimensionsAndMetadata(mime, bin);
+  if (!real)
+    return { error: fail(400, 'invalid_image', 'Ungültiges Bild.') };
+  if (real.hasMetadata)
+    return { error: fail(400, 'image_metadata',
+      'Dieses Bild enthält Standort-/Kamera-Metadaten (EXIF) und wurde nicht gesendet. Bitte lade es über die App hoch – dort wird es ohne Metadaten verkleinert.') };
+  if (real.width !== width || real.height !== height ||
+      real.width > 4096 || real.height > 4096 ||
+      real.width * real.height > 16777216)
+    return { error: fail(400, 'invalid_image',
+      'Bildgröße passt nicht zum Bild oder ist zu groß. Bitte ein kleineres Bild wählen.') };
   return { image: { mime, data_base64: b64, width, height, byte_size: bin.length } };
 }
 
@@ -542,6 +642,12 @@ async function ensureChatRoomTablesOnce(env) {
   await addColumn('chat_rooms', 'visibility',
     "TEXT NOT NULL DEFAULT 'public' CHECK(visibility IN ('public','private'))");
   await addColumn('chat_room_reports', 'central_report_id', 'INTEGER');
+  // Snapshot 54 (859): Idempotenz-Schlüssel für Raum-Erstellung –
+  // Retry nach Timeout erzeugt keinen zweiten Raum.
+  await addColumn('chat_rooms', 'client_room_id', 'TEXT');
+  await env.DB.prepare(
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_rooms_client
+       ON chat_rooms(creator_id,client_room_id) WHERE client_room_id IS NOT NULL`).run();
   tablesReady = true;
 }
 
@@ -591,26 +697,47 @@ function roomView(r, meId) {
     created_at: r.created_at,
   };
 }
+// Snapshot 54 (852/858): Einladungs-/Anfrage-Badge nur, wenn sie auch
+// wirklich nutzbar ist (nicht raumgesperrt, keine Blockierung mit dem
+// Ersteller). Ungelesen zählt nur Nachrichten, die die Liste auch
+// zeigt (Absender noch berechtigt, nicht blockiert, nicht gelöscht) –
+// sonst stünde eine Badge über unsichtbaren Nachrichten.
+// Bind-Reihenfolge: my_invite x4, my_join_request x4, my_role,
+// unread (Mitglied, Absender<>ich, Blocker) = 12x me.id.
 const ROOM_SELECT = `
   SELECT r.id,r.creator_id,r.name,r.description,r.max_members,r.visibility,r.last_message_at,r.created_at,
-         EXISTS(SELECT 1 FROM chat_room_invites iv WHERE iv.room_id=r.id AND iv.user_id=?) AS my_invite,
-         EXISTS(SELECT 1 FROM chat_room_join_requests jr WHERE jr.room_id=r.id AND jr.user_id=?) AS my_join_request,
+         EXISTS(SELECT 1 FROM chat_room_invites iv WHERE iv.room_id=r.id AND iv.user_id=?
+           AND NOT EXISTS (SELECT 1 FROM chat_room_bans bn WHERE bn.room_id=r.id AND bn.user_id=?)
+           AND NOT EXISTS (SELECT 1 FROM blocks b
+                            WHERE (b.blocker_id=? AND b.blocked_id=r.creator_id)
+                               OR (b.blocker_id=r.creator_id AND b.blocked_id=?))) AS my_invite,
+         EXISTS(SELECT 1 FROM chat_room_join_requests jr WHERE jr.room_id=r.id AND jr.user_id=?
+           AND NOT EXISTS (SELECT 1 FROM chat_room_bans bn WHERE bn.room_id=r.id AND bn.user_id=?)
+           AND NOT EXISTS (SELECT 1 FROM blocks b
+                            WHERE (b.blocker_id=? AND b.blocked_id=r.creator_id)
+                               OR (b.blocker_id=r.creator_id AND b.blocked_id=?))) AS my_join_request,
          cu.username AS creator_username,cu.display_name AS creator_display_name,cu.avatar_url AS creator_avatar_url,
          (SELECT COUNT(*) FROM chat_room_members m JOIN users mu ON mu.id=m.user_id
            WHERE m.room_id=r.id AND ${'ELIGIBLE_MU'}) AS member_count,
          (SELECT m.role FROM chat_room_members m WHERE m.room_id=r.id AND m.user_id=?) AS my_role,
          (SELECT COUNT(*) FROM chat_room_messages msg
             JOIN chat_room_members mm ON mm.room_id=r.id AND mm.user_id=?
+            JOIN users su ON su.id=msg.sender_id
            WHERE msg.room_id=r.id AND msg.id>mm.last_read_message_id
              AND msg.sender_id<>? AND msg.deleted_at IS NULL
+             AND ${'ELIGIBLE_SU'}
              AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id=? AND b.blocked_id=msg.sender_id)
          ) AS unread_count
     FROM chat_rooms r JOIN users cu ON cu.id=r.creator_id`;
+const roomSelectSql = () => ROOM_SELECT
+  .replace('ELIGIBLE_MU', eligibleSql('mu'))
+  .replace('ELIGIBLE_SU', eligibleSql('su'));
 
 async function loadRoom(env, roomId, meId) {
-  const sql = ROOM_SELECT.replace('ELIGIBLE_MU', eligibleSql('mu')) +
+  const sql = roomSelectSql() +
     ` WHERE r.id=? AND (${eligibleSql('cu')} OR r.creator_id=?)`;
-  return env.DB.prepare(sql).bind(meId, meId, meId, meId, meId, meId, roomId, meId).first();
+  return env.DB.prepare(sql)
+    .bind(...Array(12).fill(meId), roomId, meId).first();
 }
 async function myMembership(env, roomId, userId) {
   return env.DB.prepare('SELECT role,last_read_message_id,joined_at FROM chat_room_members WHERE room_id=? AND user_id=?')
@@ -659,14 +786,20 @@ const canManageAccess = (power) => power.isCreator || power.isRoomMod || power.i
 // Atomarer Beitritt mit Sperr-/Kapazitätsprüfung (wie bisher join).
 // Gibt true zurück, wenn die Mitgliedschaft neu angelegt wurde.
 async function tryInsertMember(env, roomId, userId) {
+  // Snapshot 54 (851/858): Kapazität zählt wie die Anzeige nur
+  // berechtigte Mitglieder (sonst „nicht voll“ in der Liste, aber
+  // Beitritt sagt „voll“). Lesestand startet bei der neuesten
+  // Nachricht: alte Historie vor dem Beitritt ist nicht „neu“.
   const r = await env.DB.prepare(
-    `INSERT OR IGNORE INTO chat_room_members (room_id,user_id,role)
-     SELECT ?,?,'member'
+    `INSERT OR IGNORE INTO chat_room_members (room_id,user_id,role,last_read_message_id)
+     SELECT ?,?,'member',
+            COALESCE((SELECT MAX(id) FROM chat_room_messages WHERE room_id=?),0)
       WHERE EXISTS (SELECT 1 FROM chat_rooms WHERE id=?)
         AND NOT EXISTS (SELECT 1 FROM chat_room_bans WHERE room_id=? AND user_id=?)
-        AND (SELECT COUNT(*) FROM chat_room_members WHERE room_id=?)
+        AND (SELECT COUNT(*) FROM chat_room_members m JOIN users mu ON mu.id=m.user_id
+              WHERE m.room_id=? AND ${eligibleSql('mu')})
             < (SELECT max_members FROM chat_rooms WHERE id=?)`)
-    .bind(roomId, userId, roomId, roomId, userId, roomId, roomId).run();
+    .bind(roomId, userId, roomId, roomId, roomId, userId, roomId, roomId).run();
   return !!(r.meta && r.meta.changes);
 }
 
@@ -695,11 +828,23 @@ export async function handleChatRooms(request, env, path) {
   // ----- Meine Einladungen / Nutzer-Suche / Admin-Meldungen -----
   // (vor :id-Routen, diese Segmente sind keine Zahlen)
   if (seg[0] === 'invites' && seg.length === 1 && method === 'GET') {
+    // Snapshot 54 (852/858): nur wirklich annehmbare Einladungen –
+    // nicht raumgesperrt, keine Blockierung mit Ersteller/Einlader,
+    // Einlader noch berechtigt. Sonst Badge über toter Einladung.
     const { results } = await env.DB.prepare(
       `SELECT iv.room_id,iv.created_at AS invited_at,
               iu.username AS inviter_username,iu.display_name AS inviter_display_name,iu.avatar_url AS inviter_avatar_url
-         FROM chat_room_invites iv JOIN users iu ON iu.id=iv.invited_by
-        WHERE iv.user_id=? ORDER BY iv.created_at DESC LIMIT 100`).bind(me.id).all();
+         FROM chat_room_invites iv
+         JOIN users iu ON iu.id=iv.invited_by
+         JOIN chat_rooms r ON r.id=iv.room_id
+        WHERE iv.user_id=? AND ${eligibleSql('iu')}
+          AND NOT EXISTS (SELECT 1 FROM chat_room_bans bn
+                           WHERE bn.room_id=iv.room_id AND bn.user_id=?)
+          AND NOT EXISTS (SELECT 1 FROM blocks b
+                           WHERE (b.blocker_id=? AND b.blocked_id IN (r.creator_id,iv.invited_by))
+                              OR (b.blocked_id=? AND b.blocker_id IN (r.creator_id,iv.invited_by)))
+        ORDER BY iv.created_at DESC LIMIT 100`)
+      .bind(me.id, me.id, me.id, me.id).all();
     const invites = [];
     for (const iv of results || []) {
       const room = await loadRoom(env, iv.room_id, me.id);
@@ -805,10 +950,13 @@ export async function handleChatRooms(request, env, path) {
   // ----- Blockliste (vor :id-Routen, 'blocks' ist keine Zahl) -----
   if (seg[0] === 'blocks') {
     if (method === 'GET' && seg.length === 1) {
+      // Snapshot 54 (855): eigene Blockliste vollständig zeigen –
+      // auch wenn das Konto inzwischen gesperrt/deaktiviert ist,
+      // sonst ließe sich die Blockierung nie wieder aufheben.
       const { results } = await env.DB.prepare(
         `SELECT u.id,u.username,u.display_name,u.avatar_url,b.created_at AS blocked_at
            FROM blocks b JOIN users u ON u.id=b.blocked_id
-          WHERE b.blocker_id=? AND ${eligibleSql('u')}
+          WHERE b.blocker_id=?
           ORDER BY b.created_at DESC LIMIT 200`).bind(me.id).all();
       return json({ ok: true, blocks: results || [] });
     }
@@ -824,16 +972,18 @@ export async function handleChatRooms(request, env, path) {
       if (!target) return fail(404, 'user_not_found', 'Nutzer nicht gefunden');
       // Nur blocks-Zeile: kein Unmatch/Unfollow wie beim Dating-Block,
       // beide bleiben ggf. im Raum, Nachrichten werden ausgeblendet.
-      await env.DB.prepare('INSERT OR IGNORE INTO blocks (blocker_id,blocked_id) VALUES (?,?)')
+      const r = await env.DB.prepare('INSERT OR IGNORE INTO blocks (blocker_id,blocked_id) VALUES (?,?)')
         .bind(me.id, targetId).run();
-      return json({ ok: true, blocked_user_id: targetId });
+      return json({ ok: true, blocked_user_id: targetId,
+                    duplicate: !(r.meta && r.meta.changes) });
     }
     if (method === 'DELETE' && seg.length === 2) {
       const targetId = posInt(seg[1]);
       if (!targetId) return fail(400, 'invalid_user', 'Ungültiger Nutzer');
-      await env.DB.prepare('DELETE FROM blocks WHERE blocker_id=? AND blocked_id=?')
+      const r = await env.DB.prepare('DELETE FROM blocks WHERE blocker_id=? AND blocked_id=?')
         .bind(me.id, targetId).run();
-      return json({ ok: true, unblocked_user_id: targetId });
+      return json({ ok: true, unblocked_user_id: targetId,
+                    was_blocked: !!(r.meta && r.meta.changes) });
     }
     return fail(404, 'not_found', 'Route nicht gefunden');
   }
@@ -846,16 +996,19 @@ export async function handleChatRooms(request, env, path) {
       const mine = url.searchParams.get('mine') === '1';
       const q = cleanText(url.searchParams.get('q') || '', 60);
       const like = q ? '%' + q.replace(/[\\%_]/g, c => '\\' + c) + '%' : null;
-      const sql = ROOM_SELECT.replace('ELIGIBLE_MU', eligibleSql('mu')) + `
+      // Snapshot 54 (851): Suche findet Räume auch über Ersteller-
+      // Name/Benutzername, nicht nur Raumname/Beschreibung.
+      const sql = roomSelectSql() + `
         WHERE (${eligibleSql('cu')} OR r.creator_id=?)
           AND NOT EXISTS (SELECT 1 FROM chat_room_bans bn WHERE bn.room_id=r.id AND bn.user_id=?)
           ${mine ? 'AND EXISTS (SELECT 1 FROM chat_room_members mm WHERE mm.room_id=r.id AND mm.user_id=?)' : ''}
-          ${like ? "AND (r.name LIKE ? ESCAPE '\\' OR r.description LIKE ? ESCAPE '\\')" : ''}
+          ${like ? `AND (r.name LIKE ? ESCAPE '\\' OR r.description LIKE ? ESCAPE '\\'
+                     OR cu.username LIKE ? ESCAPE '\\' OR cu.display_name LIKE ? ESCAPE '\\')` : ''}
         ORDER BY COALESCE(r.last_message_at,r.created_at) DESC, r.id DESC
         LIMIT ? OFFSET ?`;
-      const binds = [me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id];
+      const binds = [...Array(12).fill(me.id), me.id, me.id];
       if (mine) binds.push(me.id);
-      if (like) binds.push(like, like);
+      if (like) binds.push(like, like, like, like);
       binds.push(limit, offset);
       const { results } = await env.DB.prepare(sql).bind(...binds).all();
       // Eigenes Recht an den eigenen Client (wie can_moderate_global):
@@ -889,7 +1042,31 @@ export async function handleChatRooms(request, env, path) {
         if (!Number.isInteger(maxMembers) || maxMembers < MAX_MEMBERS_MIN || maxMembers > MAX_MEMBERS_CAP)
           return fail(400, 'invalid_max_members', `Maximal ${MAX_MEMBERS_CAP} Mitglieder (mindestens ${MAX_MEMBERS_MIN}).`);
       }
-      const modBlock = await moderationBlockFields(env, me, [name, description], 'chat');
+      // Snapshot 54 (859): Idempotenz-Schlüssel wie bei Nachrichten.
+      // Retry nach Timeout mit gleichem Schlüssel + gleichen Angaben
+      // liefert den schon erstellten Raum statt eines Doppels; gleicher
+      // Schlüssel mit anderen Angaben ist ein ehrlicher Konflikt.
+      let clientRoomId = null;
+      if (body.client_room_id !== undefined && body.client_room_id !== null &&
+          body.client_room_id !== '') {
+        if (typeof body.client_room_id !== 'string' ||
+            !/^[A-Za-z0-9._:-]{1,64}$/.test(body.client_room_id))
+          return fail(400, 'invalid_client_room_id', 'Ungültige client_room_id.');
+        clientRoomId = body.client_room_id;
+        const dup = await env.DB.prepare(
+          `SELECT id,name,description,max_members,visibility FROM chat_rooms
+            WHERE creator_id=? AND client_room_id=?`)
+          .bind(me.id, clientRoomId).first();
+        if (dup) {
+          if (dup.name !== name || dup.description !== description ||
+              dup.max_members !== maxMembers || dup.visibility !== visibility)
+            return fail(409, 'client_room_conflict',
+              'Dieser Raum wurde mit anderen Angaben schon erstellt. Bitte Liste aktualisieren.');
+          const room = await loadRoom(env, dup.id, me.id);
+          return json({ ok: true, duplicate: true, room: roomView(room, me.id) });
+        }
+      }
+      const modBlock = await moderationBlockFields(env, me, [name, description], 'room');
       if (modBlock) return modBlock;
       // Rate-Limit erst nach der Validierung (Tippfehler zählen nicht),
       // aber vor dem Insert.
@@ -898,9 +1075,24 @@ export async function handleChatRooms(request, env, path) {
       if (rl) return rl;
       // Raum anlegen, Ersteller-Mitgliedschaft direkt danach; schlägt sie
       // fehl, wird der Raum wieder entfernt (kein verwaister Raum).
-      const roomIdRow = await env.DB.prepare(
-        'INSERT INTO chat_rooms (creator_id,name,description,max_members,visibility) VALUES (?,?,?,?,?) RETURNING id')
-        .bind(me.id, name, description, maxMembers, visibility).first();
+      let roomIdRow;
+      try {
+        roomIdRow = await env.DB.prepare(
+          'INSERT INTO chat_rooms (creator_id,name,description,max_members,visibility,client_room_id) VALUES (?,?,?,?,?,?) RETURNING id')
+          .bind(me.id, name, description, maxMembers, visibility, clientRoomId).first();
+      } catch (e) {
+        // Paralleler Retry hat den Raum schon angelegt (Unique-Index).
+        if (clientRoomId) {
+          const dup = await env.DB.prepare(
+            'SELECT id FROM chat_rooms WHERE creator_id=? AND client_room_id=?')
+            .bind(me.id, clientRoomId).first().catch(() => null);
+          if (dup) {
+            const room = await loadRoom(env, dup.id, me.id);
+            return json({ ok: true, duplicate: true, room: roomView(room, me.id) });
+          }
+        }
+        throw e;
+      }
       try {
         await env.DB.prepare(
           "INSERT INTO chat_room_members (room_id,user_id,role) VALUES (?,?,'creator')")
@@ -910,7 +1102,7 @@ export async function handleChatRooms(request, env, path) {
         throw e;
       }
       const room = await loadRoom(env, roomIdRow.id, me.id);
-      return json({ ok: true, room: roomView(room, me.id) }, 201);
+      return json({ ok: true, duplicate: false, room: roomView(room, me.id) }, 201);
     }
     return fail(404, 'not_found', 'Route nicht gefunden');
   }
@@ -990,8 +1182,16 @@ export async function handleChatRooms(request, env, path) {
     if (!membership) return fail(409, 'not_member', 'Du bist nicht in diesem Raum.');
     if (power.isCreator)
       return fail(409, 'creator_must_delete', 'Als Ersteller kannst du den Raum nur löschen, nicht verlassen.');
-    await env.DB.prepare('DELETE FROM chat_room_members WHERE room_id=? AND user_id=?')
-      .bind(roomId, me.id).run();
+    // Snapshot 54 (852): alte Einladung/Anfrage mitlöschen – privater
+    // Wiedereintritt braucht eine neue Einladung/freigegebene Anfrage.
+    await env.DB.batch([
+      env.DB.prepare('DELETE FROM chat_room_members WHERE room_id=? AND user_id=?')
+        .bind(roomId, me.id),
+      env.DB.prepare('DELETE FROM chat_room_invites WHERE room_id=? AND user_id=?')
+        .bind(roomId, me.id),
+      env.DB.prepare('DELETE FROM chat_room_join_requests WHERE room_id=? AND user_id=?')
+        .bind(roomId, me.id),
+    ]);
     return json({ ok: true, left_room_id: roomId });
   }
 
@@ -1276,15 +1476,45 @@ export async function handleChatRooms(request, env, path) {
       const modBlock = await moderationBlock(env, me, text, 'chat');
       if (modBlock) return modBlock;
       let clientMsgId = null;
+      // Snapshot 54 (859): Doppel-Antwort mit Bild-Metadaten (Retry
+      // nach Timeout zeigt das Bild sofort, nicht erst per Polling).
+      // Gleicher Schlüssel mit ANDEREM Text/Bild ist ein Konflikt
+      // statt die neue Nachricht still als „Doppel“ zu verwerfen.
+      const duplicateResponse = async () => {
+        const dup = await env.DB.prepare(
+          `SELECT msg.id,msg.body,msg.deleted_at,msg.created_at,
+                  im.mime AS image_mime,im.width AS image_width,
+                  im.height AS image_height,im.byte_size AS image_byte_size,
+                  im.data_base64 AS image_data
+             FROM chat_room_messages msg
+             LEFT JOIN chat_room_message_images im ON im.message_id=msg.id
+            WHERE msg.room_id=? AND msg.sender_id=? AND msg.client_msg_id=?`)
+          .bind(roomId, me.id, clientMsgId).first();
+        if (!dup) return null;
+        const sameText = (String(dup.body || '').trim() ? dup.body : '') === text;
+        const sameImage = (!image && !dup.image_mime) ||
+          (!!image && dup.image_data === image.data_base64);
+        if (!dup.deleted_at && (!sameText || !sameImage))
+          return fail(409, 'client_msg_conflict',
+            'Diese Nachricht wurde mit anderem Inhalt schon gesendet. Bitte erneut senden.');
+        return json({ ok: true, id: dup.id, duplicate: true,
+          deleted: !!dup.deleted_at, created_at: dup.created_at,
+          sender_id: me.id, avatar_url: me.avatar_url || null,
+          sender: { id: me.id, username: me.username,
+                    display_name: me.display_name, avatar_url: me.avatar_url || null },
+          image: (!dup.deleted_at && dup.image_mime) ? {
+            mime: dup.image_mime, width: dup.image_width,
+            height: dup.image_height, byte_size: dup.image_byte_size,
+            url: `/api/chat-rooms/${roomId}/messages/${dup.id}/image`,
+          } : null });
+      };
       if (body.client_msg_id !== undefined && body.client_msg_id !== null && body.client_msg_id !== '') {
         if (typeof body.client_msg_id !== 'string' ||
             !/^[A-Za-z0-9._:-]{1,64}$/.test(body.client_msg_id))
           return fail(400, 'invalid_client_msg_id', 'Ungültige client_msg_id.');
         clientMsgId = body.client_msg_id;
-        const dup = await env.DB.prepare(
-          'SELECT id,created_at FROM chat_room_messages WHERE room_id=? AND sender_id=? AND client_msg_id=?')
-          .bind(roomId, me.id, clientMsgId).first();
-        if (dup) return json({ ok: true, id: dup.id, duplicate: true, created_at: dup.created_at });
+        const dupRes = await duplicateResponse();
+        if (dupRes) return dupRes;
       }
       const rl = (await rateLimit(env, me.id, 'message', 30, 60)) ||
                  (await rateLimit(env, me.id, 'message_day', 1000, 86400)) ||
@@ -1299,10 +1529,8 @@ export async function handleChatRooms(request, env, path) {
         .bind(roomId, me.id, text || ' ', clientMsgId, roomId, me.id).run();
       if (!r.meta || !r.meta.changes) {
         if (clientMsgId) {
-          const dup = await env.DB.prepare(
-            'SELECT id,created_at FROM chat_room_messages WHERE room_id=? AND sender_id=? AND client_msg_id=?')
-            .bind(roomId, me.id, clientMsgId).first();
-          if (dup) return json({ ok: true, id: dup.id, duplicate: true, created_at: dup.created_at });
+          const dupRes = await duplicateResponse();
+          if (dupRes) return dupRes;
         }
         return fail(403, 'not_member', 'Nur Teilnehmer können schreiben.');
       }
@@ -1422,11 +1650,14 @@ export async function handleChatRooms(request, env, path) {
       return fail(403, 'forbidden', 'Nur Ersteller, Moderatoren oder Admins können gesperrte Personen sehen.');
     const limit = clampLimit(url.searchParams.get('limit'), 100, 200);
     const offset = clampOffset(url.searchParams.get('offset'));
+    // Snapshot 54 (857): Bannliste vollständig – auch inzwischen
+    // global gesperrte/deaktivierte Konten bleiben sichtbar und
+    // entsperrbar, sonst wäre die Sperre über die UI unaufhebbar.
     const { results } = await env.DB.prepare(
       `SELECT u.id AS user_id,u.username,u.display_name,u.avatar_url,
               bn.reason,bn.created_at AS banned_at
          FROM chat_room_bans bn JOIN users u ON u.id=bn.user_id
-        WHERE bn.room_id=? AND ${eligibleSql('u')}
+        WHERE bn.room_id=?
         ORDER BY bn.created_at DESC, u.id ASC
         LIMIT ? OFFSET ?`).bind(roomId, limit, offset).all();
     return json({ ok: true, bans: (results || []).map(b => ({
@@ -1470,9 +1701,10 @@ export async function handleChatRooms(request, env, path) {
         return fail(403, 'forbidden', 'Admins kann nur der Ersteller oder ein Admin entfernen.');
     }
     if (verb === 'unban') {
-      await env.DB.prepare('DELETE FROM chat_room_bans WHERE room_id=? AND user_id=?')
+      const r = await env.DB.prepare('DELETE FROM chat_room_bans WHERE room_id=? AND user_id=?')
         .bind(roomId, targetId).run();
-      return json({ ok: true, unbanned_user_id: targetId });
+      return json({ ok: true, unbanned_user_id: targetId,
+                    was_banned: !!(r.meta && r.meta.changes) });
     }
     const wantBan = verb === 'ban' || body.ban === true;
     if (verb === 'remove' && !targetMember && !wantBan)
@@ -1490,6 +1722,12 @@ export async function handleChatRooms(request, env, path) {
     }
     const stmts = [
       env.DB.prepare('DELETE FROM chat_room_members WHERE room_id=? AND user_id=?').bind(roomId, targetId),
+      // Snapshot 54 (852): Entfernen/Sperren löscht offene Einladung
+      // und Beitrittsanfrage mit – sonst käme die Person in einen
+      // privaten Raum per alter Einladung sofort wieder hinein
+      // (bzw. nach dem Entbannen ohne neue Einladung).
+      env.DB.prepare('DELETE FROM chat_room_invites WHERE room_id=? AND user_id=?').bind(roomId, targetId),
+      env.DB.prepare('DELETE FROM chat_room_join_requests WHERE room_id=? AND user_id=?').bind(roomId, targetId),
     ];
     if (wantBan) {
       stmts.push(env.DB.prepare(
@@ -1512,11 +1750,25 @@ export async function handleChatRooms(request, env, path) {
       return fail(400, 'invalid_user', 'Der Ersteller ist bereits Raum-Inhaber.');
     const targetMember = await myMembership(env, roomId, targetId);
     if (!targetMember) return fail(404, 'not_member', 'Dieser Nutzer ist nicht im Raum.');
+    // Snapshot 54 (856): wie Entfernen/Sperren rate-limitiert, nur
+    // berechtigte Mitglieder ernennen, Ergebnis ehrlich melden
+    // (war schon Moderator / war keiner mehr).
+    const rl = await rateLimit(env, me.id, 'moderators', 30, 60);
+    if (rl) return rl;
     const newRole = method === 'POST' ? 'moderator' : 'member';
-    await env.DB.prepare(
-      "UPDATE chat_room_members SET role=? WHERE room_id=? AND user_id=? AND role<>'creator'")
-      .bind(newRole, roomId, targetId).run();
-    return json({ ok: true, user_id: targetId, role: newRole });
+    if (newRole === 'moderator') {
+      const eligible = await env.DB.prepare(
+        `SELECT u.id FROM users u WHERE u.id=? AND ${eligibleSql('u')}`)
+        .bind(targetId).first();
+      if (!eligible)
+        return fail(403, 'user_not_eligible',
+          'Diese Person ist gerade nicht aktiv und kann kein Raum-Moderator werden.');
+    }
+    const r = await env.DB.prepare(
+      "UPDATE chat_room_members SET role=? WHERE room_id=? AND user_id=? AND role<>'creator' AND role<>?")
+      .bind(newRole, roomId, targetId, newRole).run();
+    return json({ ok: true, user_id: targetId, role: newRole,
+                  changed: !!(r.meta && r.meta.changes) });
   }
 
   // ----- Melden -----
@@ -1555,6 +1807,14 @@ export async function handleChatRooms(request, env, path) {
     if (reportedId !== null) {
       const target = await env.DB.prepare('SELECT id FROM users WHERE id=?').bind(reportedId).first();
       if (!target) return fail(404, 'user_not_found', 'Nutzer nicht gefunden');
+      // Snapshot 54 (855): Ohne Nachrichten-Bezug nur Personen mit
+      // Raum-Bezug melden (Mitglied/Ersteller) – kein Framing
+      // beliebiger Nutzer über einen fremden Raum. Mit Nachricht
+      // bleibt der Absender meldbar, auch nach Verlassen/Entfernen.
+      if (messageId === null && reportedId !== room.creator_id &&
+          !(await myMembership(env, roomId, reportedId)))
+        return fail(403, 'reported_not_in_room',
+          'Diese Person ist nicht in diesem Raum und kann hier nicht gemeldet werden.');
     }
     // INSERT OR IGNORE + Dedupe-Index: offene Doppelmeldung wird
     // nicht vervielfacht, Antwort bleibt ehrlich (duplicate-Flag).

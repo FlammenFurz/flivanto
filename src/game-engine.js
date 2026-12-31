@@ -1,4 +1,4 @@
-// Flivanto Spiel-Engine (Snapshot 51, KI4): EINE Engine fuer Live
+// Flivanto Spiel-Engine (Snapshot 51, KI4; Snapshot 54, KI4, Aufgaben 831-840): EINE Engine fuer Live
 // (legacy.js) und Spiele-Raeume ohne Stream (app.js game-rooms).
 // Sitz-basiert: Jeder Spielplatz hat eine stabile seat-ID; Punkte,
 // Hand, Zugreihenfolge haengen am Sitz, nicht am Menschen. Ersetzt
@@ -45,7 +45,7 @@ function ludoMovable(st,idx,dice){
  return out;
 }
 export function gameInit(st){
- st.scores=st.scores||{};st.winner_seat=null;st.message='Spiel läuft';st.round=1;st.turn=0;
+ st.scores=st.scores||{};st.winner_seat=null;st.message='Spiel läuft';st.round=1;st.turn=0;st.game_over=false;st.bot_last={};st.taps_scored=false;delete st.discard_pile;delete st.seen;delete st.wrong_cells;delete st.passes;
  const ids=st.players.map(p=>p.seat);
  if(st.type==='ludo'){st.tokens={};st.players.forEach(p=>st.tokens[p.seat]=[-1,-1,-1,-1]);st.phase='roll';st.dice=null;st.movable=[];st.message=st.players[0].display_name||st.players[0].username}
  if(st.type==='wheel'){st.result=null;st.spins=0}
@@ -56,7 +56,7 @@ export function gameInit(st){
  if(st.type==='rps'){st.choices={};st.revealed=false}
  if(st.type==='guess'){st.secret=1+gameRandom(100);st.guesses=[]}
  if(st.type==='bingo'){st.cards={};ids.forEach(id=>{st.cards[id]=gameShuffle(Array.from({length:75},(_,i)=>i+1)).slice(0,25)});st.drawn=[];st.message='Host zieht Zahlen – Reihe voll? Bingo rufen!'}
- if(st.type==='memory'){const icons=['🔥','❤️','⭐','🎲','🍀','🎵','🚀','🐶'];st.board=gameShuffle([...icons,...icons]);st.flipped=[];st.matched=[];st.message='Zwei Karten aufdecken'}
+ if(st.type==='memory'){const icons=['🔥','❤️','⭐','🎲','🍀','🎵','🚀','🐶'];st.board=gameShuffle([...icons,...icons]);st.flipped=[];st.matched=[];st.seen={};st.message='Zwei Karten aufdecken'}
  if(st.type==='reaction'){st.go_at=new Date(Date.now()+2000+gameRandom(4000)).toISOString();st.times={};st.revealed=false;st.message='Warte auf GO …'}
  if(st.type==='word'){const words=['FLIVANTO','CAMERA','FREUNDSCHAFT','LIVESTREAM','SCHMETTERLING','ABENTEUER'];st.secret=words[gameRandom(words.length)];st.scrambled=gameShuffle(st.secret.split('')).join('');st.guesses=[];st.message='Bringe die Buchstaben in die richtige Reihenfolge'}
  if(st.type==='hangman'){const words=['FLIVANTO','FREUNDSCHAFT','ABENTEUER','SCHMETTERLING','LIVESTREAM','GLUECK'];st.secret=words[gameRandom(words.length)];st.guessed=[];st.wrong=0;st.message='Rate Buchstaben, 8 Fehler sind erlaubt'}
@@ -73,10 +73,10 @@ export function gameInit(st){
  if(st.type==='checkers'){st.board=Array(64).fill('');for(let r=0;r<8;r++)for(let c=0;c<8;c++){if((r+c)%2===1&&r<3)st.board[r*8+c]='b';if((r+c)%2===1&&r>4)st.board[r*8+c]='w'}st.message='Weiß beginnt'}
  if(st.type==='mill'){st.board=Array(24).fill('');st.placed={};ids.forEach(id=>st.placed[id]=0);st.phase='place';st.message='Abwechselnd 9 Steine setzen'}
  if(st.type==='kniffel'){st.dice=[1,1,1,1,1];st.kept=[false,false,false,false,false];st.rolls_left=3;st.scorecards={};ids.forEach(id=>st.scorecards[id]={});st.message='Bis zu 3-mal würfeln, dann Kategorie wählen'}
- if(st.type==='maumau'){const suits=['♠','♥','♦','♣'],ranks=['7','8','9','10','B','D','K','A'];let deck=gameShuffle(suits.flatMap(s=>ranks.map(r=>({s,r}))));st.hands={};ids.forEach(id=>st.hands[id]=deck.splice(0,5));st.discard=deck.pop();st.deck=deck;st.wish=null;st.message='Passende Farbe oder Zahl legen'}
- if(st.type==='stack'){const cols=['Rot','Blau','Grün','Gelb'];let deck=[];cols.forEach(c=>{for(let n=0;n<=9;n++)deck.push({c,n:String(n)});deck.push({c,n:'Aussetzen'},{c,n:'Richtung'},{c,n:'+2'})});deck.push({c:'Wild',n:'Farbwahl'},{c:'Wild',n:'+4'});deck=gameShuffle(deck);st.hands={};ids.forEach(id=>st.hands[id]=deck.splice(0,7));st.discard=deck.find(x=>x.c!=='Wild')||deck[0];deck=deck.filter(x=>x!==st.discard);st.deck=deck;st.direction=1;st.wish=null;st.message='Flivanto-Stapel: Farbe oder Zahl passen'}
+ if(st.type==='maumau'){const suits=['♠','♥','♦','♣'],ranks=['7','8','9','10','B','D','K','A'];let deck=gameShuffle(suits.flatMap(s=>ranks.map(r=>({s,r}))));st.hands={};ids.forEach(id=>st.hands[id]=deck.splice(0,5));st.discard=deck.pop();st.deck=deck;st.discard_pile=[st.discard];st.draw_penalty=0;st.wish=null;st.message='Passende Farbe oder Zahl legen'}
+ if(st.type==='stack'){const cols=['Rot','Blau','Grün','Gelb'];let deck=[];cols.forEach(c=>{for(let n=0;n<=9;n++)deck.push({c,n:String(n)});deck.push({c,n:'Aussetzen'},{c,n:'Richtung'},{c,n:'+2'})});deck.push({c:'Wild',n:'Farbwahl'},{c:'Wild',n:'+4'});deck=gameShuffle(deck);st.hands={};ids.forEach(id=>st.hands[id]=deck.splice(0,7));st.discard=deck.find(x=>x.c!=='Wild')||deck[0];deck=deck.filter(x=>x!==st.discard);st.deck=deck;st.discard_pile=[st.discard];st.draw_penalty=0;st.direction=1;st.wish=null;st.message='Flivanto-Stapel: Farbe oder Zahl passen'}
  if(st.type==='domino'){let tiles=[];for(let a=0;a<=6;a++)for(let b=a;b<=6;b++)tiles.push([a,b]);tiles=gameShuffle(tiles);st.hands={};ids.forEach(id=>st.hands[id]=tiles.splice(0,7));st.chain=[tiles.pop()];st.deck=tiles;st.passes=0;st.message='Passenden Stein links oder rechts anlegen'}
- if(st.type==='sudoku'){const base=[1,2,3,4,5,6,7,8,9];const shift=gameRandom(9);st.solution=Array.from({length:81},(_,i)=>{const r=Math.floor(i/9),c=i%9;return base[(c+3*(r%3)+Math.floor(r/3)+shift)%9]});const blanks=new Set();while(blanks.size<36)blanks.add(gameRandom(81));st.puzzle=st.solution.map((v,i)=>blanks.has(i)?0:v);st.filled={};st.mistakes={};st.message='Gemeinsames Sudoku – richtige Zahl gibt Punkte'}
+ if(st.type==='sudoku'){const base=[1,2,3,4,5,6,7,8,9];const shift=gameRandom(9);st.solution=Array.from({length:81},(_,i)=>{const r=Math.floor(i/9),c=i%9;return base[(c+3*(r%3)+Math.floor(r/3)+shift)%9]});const blanks=new Set();while(blanks.size<36)blanks.add(gameRandom(81));st.puzzle=st.solution.map((v,i)=>blanks.has(i)?0:v);st.filled={};st.mistakes={};st.wrong_cells={};st.message='Gemeinsames Sudoku – richtige Zahl gibt Punkte'}
  if(st.type==='crossword'){const all=[{clue:'Hauptstadt von Deutschland',answer:'BERLIN'},{clue:'Tier mit Rüssel',answer:'ELEFANT'},{clue:'Farbe des Himmels',answer:'BLAU'},{clue:'Gerät zum Telefonieren',answer:'HANDY'},{clue:'Jahreszeit mit Schnee',answer:'WINTER'}];st.clues=gameShuffle(all).slice(0,4);st.solved={};st.message='Löse die Hinweise'}
  if(st.type==='billiard'){st.balls=[{x:70,y:50,n:1,pocket:false},{x:76,y:44,n:2,pocket:false},{x:76,y:56,n:3,pocket:false},{x:82,y:50,n:8,pocket:false}];st.cue={x:20,y:50};st.shots={};st.message='Winkel und Kraft wählen, Kugel versenken'}
  if(st.type==='bowling'){st.pins=Array(10).fill(true);st.throws={};st.message='Zielen und werfen – 5 Würfe pro Spieler'}
@@ -93,6 +93,12 @@ export function gameInit(st){
  return st;
 }
 
+// Tipp-Spiele: Tipps einmalig in Punkte uebernehmen, damit Rangliste/
+// Gewinner-Anzeige nicht 0 Punkte zeigt (Snapshot 54).
+function scoreTaps(st){
+ if(st.taps_scored||!st.taps)return;st.taps_scored=true;
+ Object.entries(st.taps).forEach(([seat,n])=>{st.scores[seat]=(st.scores[seat]||0)+Number(n||0)});
+}
 function gamePlayCore(st,me,idx,isHost,action,body,awards){
  const fail=(m,c=400)=>({error:{status:c,code:c===404?'action_not_found':c===403?'forbidden':'invalid_move',error:m}});
  const ids=st.players.filter(p=>!p.left).map(p=>p.seat);
@@ -108,7 +114,7 @@ function gamePlayCore(st,me,idx,isHost,action,body,awards){
    const set=st.type==='quiz'?QUIZ:QUIZ_SETS[st.type];st.round++;st.q_index=(st.q_index+1+gameRandom(set.length-1))%set.length;st.question=set[st.q_index];st.answers={};st.revealed=false;st.message='Neue Frage';return {ok:true}}
  }
  if(st.type==='bingo'){
-  if(action==='draw'){if(!isHost)return fail('Nur Host zieht.',403);let n;do{n=1+gameRandom(75)}while(st.drawn.includes(n));st.drawn.push(n);st.message='🎱 Zahl '+n;return {ok:true,number:n}}
+  if(action==='draw'){if(!isHost)return fail('Nur Host zieht.',403);if(st.drawn.length>=75){st.message='🎱 Alle Zahlen gezogen – kein Bingo';return {ok:true,status:'ended'}}let n;do{n=1+gameRandom(75)}while(st.drawn.includes(n));st.drawn.push(n);st.message='🎱 Zahl '+n;return {ok:true,number:n}}
   if(action==='claim'){const card=st.cards[me.seat]||[],marked=card.map(n=>st.drawn.includes(n));let bingo=false;
    for(let r=0;r<5;r++)if([0,1,2,3,4].every(c=>marked[r*5+c]))bingo=true;
    for(let c=0;c<5;c++)if([0,1,2,3,4].every(r=>marked[r*5+c]))bingo=true;
@@ -118,7 +124,7 @@ function gamePlayCore(st,me,idx,isHost,action,body,awards){
  if(st.type==='memory'&&action==='flip'){
   if(!myTurn())return fail('Nicht dein Zug.',409);const i=Number(body.cell);
   if(!(i>=0&&i<16)||st.matched.includes(i)||st.flipped.includes(i))return fail('Karte geht nicht.',409);
-  st.flipped.push(i);
+  st.flipped.push(i);st.seen=st.seen||{};st.seen[i]=st.board[i];
   if(st.flipped.length===2){const [a,b]=st.flipped;
    if(st.board[a]===st.board[b]){st.matched.push(a,b);add(me.seat,5);st.message='✅ Paar gefunden!';if(st.matched.length===16){const best=Object.entries(st.scores).sort((x,y)=>y[1]-x[1])[0];return winGame(best[0],'🏆 Memory beendet',10)}}
    else{st.message='❌ Kein Paar';nextTurn()}
@@ -213,7 +219,7 @@ function gamePlayCore(st,me,idx,isHost,action,body,awards){
  }
  if(st.type==='battlepoints'&&action==='tap'){
   if(Date.now()>Date.parse(st.ends_at)){const team=[0,0];Object.entries(st.taps).forEach(([uid,n])=>team[st.teams[uid]]+=n);const winTeam=team[0]===team[1]?-1:team[0]>team[1]?0:1;
-   st.message='⚔️ Team Rot '+team[0]+' : '+team[1]+' Team Blau';if(winTeam>=0)st.players.forEach(p=>{if(st.teams[p.seat]===winTeam)add(p.seat,10,true)});return {ok:true,status:'ended'}}
+   st.message='⚔️ Team Rot '+team[0]+' : '+team[1]+' Team Blau';scoreTaps(st);if(winTeam>=0)st.players.forEach(p=>{if(st.teams[p.seat]===winTeam)add(p.seat,10,true)});return {ok:true,status:'ended'}}
   st.taps[me.seat]=(st.taps[me.seat]||0)+1;return {ok:true,taps:st.taps[me.seat]};
  }
  // Schach / Dame / Mühle
@@ -294,13 +300,26 @@ function gamePlayCore(st,me,idx,isHost,action,body,awards){
  if(st.type==='maumau'||st.type==='stack'){
   if(!myTurn())return fail('Nicht dein Zug.',409);
   const hand=st.hands[me.seat];
-  if(action==='draw'){const n=st.draw_penalty||1;for(let i=0;i<n;i++){if(!st.deck.length)break;hand.push(st.deck.pop())}st.draw_penalty=0;nextTurn();st.message='Karte gezogen';return {ok:true}}
+  if(action==='draw'){const n=st.draw_penalty||1;let drew=0;
+   for(let i=0;i<n;i++){
+    if(!st.deck.length){ // Ablage (bis auf oberste Karte) neu mischen
+     const pile=(st.discard_pile&&st.discard_pile.length?st.discard_pile:[st.discard]).filter(c=>c!==st.discard);
+     if(pile.length){st.deck=gameShuffle(pile);st.discard_pile=[st.discard]}
+    }
+    if(!st.deck.length)break;hand.push(st.deck.pop());drew++;
+   }
+   st.draw_penalty=0;
+   if(!drew){ // Alle Karten in Haenden: passen, sonst Endlos-Schleife
+    st.passes=(st.passes||0)+1;
+    if(st.passes>=st.players.length){const best=st.players.map(p=>[p.seat,(st.hands[p.seat]||[]).length]).sort((a,b)=>a[1]-b[1])[0];return winGame(best[0],'🏆 Keine Karten mehr im Stapel – wenigste Karten gewinnen',15)}
+    nextTurn();st.message='Kein Stapel mehr – gepasst';return {ok:true,passed:true}}
+   st.passes=0;nextTurn();st.message='Karte gezogen';return {ok:true}}
   if(action==='play'){const i=Number(body.index),card=hand[i];if(!card)return fail('Karte wählen.');
    let ok=false;
    if(st.type==='maumau')ok=card.r==='B'||card.s===(st.wish||st.discard.s)||card.r===st.discard.r;
    else ok=card.c==='Wild'||card.c===(st.wish||st.discard.c)||card.n===st.discard.n;
    if(!ok)return fail('Karte passt nicht.',409);
-   hand.splice(i,1);st.discard=card;st.wish=null;
+   hand.splice(i,1);st.discard=card;st.discard_pile=[...(st.discard_pile||[]),card];st.passes=0;st.wish=null;
    if(!hand.length)return winGame(me.seat,'🏆 Keine Karten mehr – gewonnen!',25);
    let step=1;
    if(st.type==='maumau'){
@@ -335,7 +354,7 @@ function gamePlayCore(st,me,idx,isHost,action,body,awards){
   if(st.puzzle[cell]||st.filled[cell])return fail('Feld ist schon gefüllt.',409);
   if(st.solution[cell]===val){st.filled[cell]=val;add(me.seat,2);st.message='✅ Richtige Zahl';
    if(Object.keys(st.filled).length>=36){const best=Object.entries(st.scores).sort((a,b)=>b[1]-a[1])[0];return winGame(best[0],'🏆 Sudoku gelöst',15)}}
-  else{st.mistakes[me.seat]=(st.mistakes[me.seat]||0)+1;st.message='❌ Zahl passt nicht'}
+  else{st.mistakes[me.seat]=(st.mistakes[me.seat]||0)+1;st.wrong_cells=st.wrong_cells||{};st.wrong_cells[cell]=[...new Set([...(st.wrong_cells[cell]||[]),val])];st.message='❌ Zahl passt nicht'}
   return {ok:true};
  }
  if(st.type==='crossword'&&action==='submit'){
@@ -408,7 +427,7 @@ function gamePlayCore(st,me,idx,isHost,action,body,awards){
   head=r*10+c;
   if(snake.includes(head)){st.snakes[me.seat]=[head];st.message='🐍 In dich selbst gebissen – Neustart';return {ok:true}}
   snake.push(head);
-  if(head===st.apple){add(me.seat,5);st.apple=gameRandom(100);st.message='🍎 Apfel gefressen +5'}else snake.shift();
+  if(head===st.apple){add(me.seat,5);const occupied=new Set(Object.values(st.snakes).flat());let apple=gameRandom(100),guard=0;while(occupied.has(apple)&&guard++<100)apple=gameRandom(100);st.apple=apple;st.message='🍎 Apfel gefressen +5'}else snake.shift();
   return {ok:true};
  }
  if(st.type==='blocks'){
@@ -507,7 +526,11 @@ const playerName = (p) => p ? (p.display_name || p.username || (p.is_ai ? 'Bot' 
 export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
   normalizeState(st);
   const idx = st.players.findIndex((p) => p.seat === String(seat));
-  if (idx < 0 && !(action === 'finish' && isHost)) return { error: { status: 403, code: 'not_a_player', error: 'Du hast keinen Spielplatz in diesem Spiel.' } };
+  // Snapshot 54: Host als Zuschauer (Sitz an Bot gegeben) darf Runden
+  // weiterklicken/drehen/ziehen/beenden, aber nicht als Spieler ziehen.
+  const hostAdvance = isHost && ['finish', 'next', 'spin', 'draw'].includes(action);
+  if (idx < 0 && !hostAdvance) return { error: { status: 403, code: 'not_a_player', error: 'Du hast keinen Spielplatz in diesem Spiel.' } };
+  if (st.game_over) return { error: { status: 409, code: 'game_over', error: 'Das Spiel ist schon beendet.' } };
   const me = st.players[idx];
   // Snapshot 52: Ausgeschiedene/verlassene Sitze spielen nicht weiter
   // (Aktionen-Liste war leer, Direkt-API ging trotzdem). Host darf
@@ -517,7 +540,8 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
   const active = st.players.filter((p) => !p.left);
   if (action === 'finish') {
     if (!isHost) return fail('Nur der Host beendet das Spiel.', 403);
-    const pool = ['heart', 'countdown', 'battlepoints'].includes(st.type) ? st.taps : st.scores;
+    scoreTaps(st);
+    const pool = st.scores;
     const sorted = Object.entries(pool || {}).filter(([s]) => st.players.some((p) => p.seat === s)).sort((a, b) => b[1] - a[1]);
     // Abstimmung hat ehrlich keinen Gewinner; Gleichstand oben = kein Sieger.
     const tie = sorted.length > 1 && sorted[0][1] === sorted[1][1];
@@ -525,7 +549,8 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
     st.message = st.winner_seat
       ? `🏆 ${playerName(st.players.find((p) => p.seat === st.winner_seat))} gewinnt mit ${sorted[0][1]} Punkten`
       : 'Spiel beendet';
-    if (st.winner_seat) awards.push([st.winner_seat, 5, true]);
+    if (st.winner_seat) { st.scores[st.winner_seat] = (st.scores[st.winner_seat] || 0) + 5; awards.push([st.winner_seat, 5, true]); }
+    st.game_over = true;
     return { ok: true, status: 'ended' };
   }
   if (st.type === 'ludo' && action === 'roll') {
@@ -558,7 +583,7 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
     if (tokens.every((x) => x === 43)) {
       st.winner_seat = me.seat; st.message = `🏆 ${playerName(me)} gewinnt Ludo!`;
       st.scores[me.seat] = (st.scores[me.seat] || 0) + 25; awards.push([me.seat, 25, true]);
-      return { ok: true, status: 'ended' };
+      st.game_over = true; return { ok: true, status: 'ended' };
     }
     st.message = (captured ? '💥 Figur geschlagen! ' : '') + (extra ? 'Nochmal würfeln' : 'Nächster Spieler');
     if (!extra) { let g=0; do { st.turn = (st.turn + 1) % st.players.length; } while (st.players[st.turn]?.left && g++<st.players.length); }
@@ -588,8 +613,9 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
       const tie = sorted.length > 1 && sorted[0][1] === sorted[1][1];
       st.winner_seat = win && !tie ? win[0] : null;
       st.message = st.winner_seat ? `🏆 Gewinner mit ${win[1]} Tipps` : 'Spiel beendet';
-      if (st.winner_seat) awards.push([st.winner_seat, 10, true]);
-      return { ok: true, status: 'ended', ended: true };
+      scoreTaps(st);
+      if (st.winner_seat) { st.scores[st.winner_seat] = (st.scores[st.winner_seat] || 0) + 10; awards.push([st.winner_seat, 10, true]); }
+      st.game_over = true; return { ok: true, status: 'ended', ended: true };
     }
     st.taps[me.seat] = (st.taps[me.seat] || 0) + 1;
     return { ok: true, taps: st.taps[me.seat] };
@@ -646,20 +672,33 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
       st.winner_seat = me.seat;
       st.message = `🏆 ${playerName(me)} hat die ${n} erraten!`;
       st.scores[me.seat] = (st.scores[me.seat] || 0) + 15; awards.push([me.seat, 15, true]);
+      st.game_over = true;
       return { ok: true, hint, status: 'ended' };
     }
     st.message = `🔢 ${n} – ${hint}`;
     return { ok: true, hint };
   }
-  return gamePlayCore(st, me, idx, isHost, action, body, awards);
+  const result = gamePlayCore(st, me, idx, isHost, action, body, awards);
+  if (result?.status === 'ended') st.game_over = true;
+  return result;
 }
 
 // Erlaubte Aktionen fuer einen Sitz (Frontend-Knoepfe, body = Vorgaben).
 export function gameActions(st, seat, isHost) {
   normalizeState(st);
   const idx = st.players.findIndex((p) => p.seat === String(seat));
-  if (idx < 0) return [];
+  if (idx < 0) {
+    if (!isHost || st.game_over) return []; // Zuschauer: zusehen + Chat (Raum), keine Spielzuege
+    const A0 = (id, label) => ({ id, label });
+    const hostOnly = [A0('finish', '🏁 Spiel beenden (Gewinner nach Punkten)')];
+    if (st.type === 'wheel') return [A0('spin', '🎡 Glücksrad drehen'), ...hostOnly];
+    if (st.type === 'bingo') return [A0('draw', '🎱 Zahl ziehen'), ...hostOnly];
+    if (QUIZ_TYPES.includes(st.type) || ['dice', 'rps', 'coin', 'color', 'reaction', 'citycountry', 'penalty'].includes(st.type))
+      return [A0('next', '▶️ Nächste Runde'), ...hostOnly];
+    return hostOnly;
+  }
   const me = st.players[idx];
+  if (st.game_over) return [];
   if (me.left) return [];
   const myTurn = st.turn === idx;
   const A = (id, label, body) => ({ id, label, ...(body ? { body } : {}) });
@@ -767,6 +806,12 @@ export function gameView(st, meSeat, status, isHost = false) {
   if (view.type === 'sudoku') delete view.solution;
   if (view.type === 'fishing') view.casts = Object.fromEntries(Object.entries(view.casts || {}).map(([k, v]) => [k, { spot: v.spot }]));
   delete view.q_index; delete view.bot_last;
+  // Snapshot 54: Server-Gedaechtnis/Ablage/Einladungen nie an Clients.
+  delete view.seen; delete view.discard_pile; delete view.invited; delete view.last_tick;
+  if (view.type === 'vote') {
+    view.vote_counts = (view.options || []).map((_, i) =>
+      Object.values(view.votes || {}).filter((v) => v === i).length);
+  }
   if (view.type === 'bingo') { view.my_card = (view.cards || {})[meSeat] || []; delete view.cards; }
   if (view.type === 'reaction') { view.go = !!view.go_at && Date.now() >= Date.parse(view.go_at); delete view.go_at; }
   if (view.type === 'color' && !view.revealed) { delete view.ink_name; view.answered = Object.keys(view.answers || {}); view.answers = {}; }
@@ -785,13 +830,19 @@ export function gameView(st, meSeat, status, isHost = false) {
     score: view.scores[p.seat],
   })).sort((a, b) => b.score - a.score).map((r, i) => ({ ...r, rank: i + 1 }));
   const winner = st.players.find((p) => p.seat === st.winner_seat) || null;
-  view.winner = winner ? { seat: winner.seat, user_id: winner.user_id ?? null, name: playerName(winner), is_ai: !!winner.is_ai } : null;
-  view.winner_id = winner && !winner.is_ai ? winner.user_id : null; // Live-Kompatibilitaet
+  const winnerObj = winner ? { seat: winner.seat, user_id: winner.user_id ?? null, name: playerName(winner), is_ai: !!winner.is_ai } : null;
+  // Snapshot 54: Runden-Gewinner (Gluecksrad/Reaktion/Tippen) ist kein
+  // Spiel-Gewinner - Banner/Rangliste erst bei echtem Spielende.
+  view.winner = ended || st.game_over ? winnerObj : null;
+  view.round_winner = ended || st.game_over ? null : winnerObj;
+  if (!ended && !st.game_over) view.winner_seat = null;
+  view.winner_id = view.winner && !winner.is_ai ? winner.user_id : null; // Live-Kompatibilitaet
   view.is_player = st.players.some((p) => p.seat === String(meSeat));
+  view.is_spectator = !view.is_player;
   view.turn_seat = st.players[st.turn]?.seat ?? null;
   view.your_turn = view.is_player && waitingFor(st).includes(String(meSeat));
   view.waiting_for = waitingFor(st);
-  view.actions = !ended && status !== 'lobby' && status !== 'waiting' ? gameActions(st, meSeat, isHost) : [];
+  view.actions = !ended && !st.game_over && status !== 'lobby' && status !== 'waiting' ? gameActions(st, meSeat, isHost) : [];
   return view;
 }
 
@@ -824,7 +875,12 @@ const CITY = { // Stadt, Land, Fluss, Tier, Beruf - kleine ehrliche Wortliste
 const WORDS = ['FLIVANTO', 'CAMERA', 'FREUNDSCHAFT', 'LIVESTREAM', 'SCHMETTERLING', 'ABENTEUER'];
 const CROSS = { deutschland: 'BERLIN', ruessel: 'ELEFANT', himmel: 'BLAU', telefonieren: 'HANDY', schnee: 'WINTER' };
 
+export const AI_STRENGTHS = ['leicht', 'normal'];
+export function normalizeStrength(strength) {
+  return strength === 'leicht' ? 'leicht' : 'normal'; // Standard + Obergrenze: normaler Spieler
+}
 export function botMove(st, seat, strength = 'normal') {
+  strength = normalizeStrength(strength);
   normalizeState(st);
   const idx = st.players.findIndex((p) => p.seat === String(seat));
   if (idx < 0) return null;
@@ -866,7 +922,7 @@ export function botMove(st, seat, strength = 'normal') {
     }
     case 'guess': {
       let lo = 1, hi = 100;
-      (st.guesses || []).filter((g) => g.seat === me.seat).forEach((g) => {
+      (st.guesses || []).forEach((g) => {
         if (g.hint === 'höher') lo = Math.max(lo, g.number + 1);
         if (g.hint === 'niedriger') hi = Math.min(hi, g.number - 1);
       });
@@ -885,7 +941,23 @@ export function botMove(st, seat, strength = 'normal') {
     case 'memory': {
       if (!myTurn) return null;
       const free = (st.board || []).map((_, i) => i).filter((i) => !st.matched?.includes(i) && !st.flipped?.includes(i));
-      return free.length ? M('flip', { cell: pick(free) }) : null;
+      if (!free.length) return null;
+      // Wie ein Spieler: nur oeffentlich aufgedeckte Karten (st.seen,
+      // wird nie an Clients geschickt), nie das verdeckte Brett lesen.
+      const seen = st.seen || {};
+      if (!easy || chance(0.4)) {
+        if ((st.flipped || []).length === 1) {
+          const first = st.flipped[0];
+          const mate = free.find((i) => seen[i] !== undefined && seen[i] === seen[first]);
+          if (mate !== undefined) return M('flip', { cell: mate });
+        } else {
+          const known = free.filter((i) => seen[i] !== undefined);
+          const pair = known.find((i) => known.some((j) => j !== i && seen[j] === seen[i]));
+          if (pair !== undefined) return M('flip', { cell: pair });
+        }
+      }
+      const unseen = free.filter((i) => seen[i] === undefined);
+      return M('flip', { cell: pick(unseen.length ? unseen : free) });
     }
     case 'reaction': {
       if (st.revealed || st.times?.[me.seat] !== undefined) return null;
@@ -899,7 +971,7 @@ export function botMove(st, seat, strength = 'normal') {
       const tried = new Set((st.guesses || []).filter((g) => g.name === playerName(me)).map((g) => gameNorm(g.text)));
       const cand = WORDS.filter((w) => w.split('').sort().join('') === letters && !tried.has(gameNorm(w)));
       if (!cand.length) return null;
-      if (easy && chance(0.5)) return null; // leicht braucht laenger
+      if (chance(easy ? 0.6 : 0.35)) return null; // braucht Zeit wie ein Spieler
       return M('guess', { text: cand[0] });
     }
     case 'hangman': {
@@ -1062,7 +1134,8 @@ export function botMove(st, seat, strength = 'normal') {
       };
       const singles = cells.map((cell) => ({ cell, cand: candOf(cell) })).filter((x) => x.cand.length === 1);
       if (singles.length && !easy) return M('move', { cell: singles[0].cell, value: singles[0].cand[0] });
-      const cell = pick(cells), cand = candOf(cell);
+      const cell = pick(cells);
+      const cand = candOf(cell).filter((n) => !(st.wrong_cells?.[cell] || []).includes(n));
       return cand.length ? M('move', { cell, value: pick(cand) }) : null;
     }
     case 'crossword': {
@@ -1140,22 +1213,96 @@ export function botMove(st, seat, strength = 'normal') {
   }
 }
 
+// Spieler uebernimmt Bot-Platz (oder Bot einen Menschen-Platz): Nur die
+// Identitaet am Sitz wechselt, Punkte/Hand/Zugreihenfolge/Spielstand
+// haengen am Sitz und bleiben unveraendert. Gibt den Sitz zurueck.
+export function takeoverSeat(st, seat, user) {
+  normalizeState(st);
+  const target = seat
+    ? st.players.find((x) => x.seat === String(seat))
+    : st.players.find((x) => x.is_ai && !x.left);
+  if (!target || !target.is_ai || target.left) return null;
+  if (st.players.some((x) => !x.is_ai && x.user_id != null && x.user_id === user.id)) return null;
+  const replaced = target.display_name;
+  target.is_ai = false;
+  target.user_id = user.id;
+  target.username = user.username ?? null;
+  target.display_name = user.display_name ?? user.username ?? 'Spieler';
+  delete target.left;
+  st.message = `${target.display_name} hat den Platz von ${replaced} übernommen`;
+  return { seat: target.seat, replaced_bot: replaced };
+}
+export function seatToBot(st, seat) {
+  normalizeState(st);
+  const target = st.players.find((x) => x.seat === String(seat));
+  if (!target || target.is_ai) return null;
+  const used = new Set(st.players.filter((x) => x.is_ai).map((x) => x.display_name));
+  const botName = BOT_NAMES.find((n) => !used.has(n)) || 'Bot Tim';
+  const replaced = target.display_name || target.username;
+  target.is_ai = true;
+  target.user_id = null;
+  target.username = null;
+  target.display_name = botName;
+  delete target.left;
+  st.message = `${botName} (KI) spielt für ${replaced} weiter`;
+  return { seat: target.seat, bot_name: botName };
+}
+
 // Freie Spiele (Tippen/Raten/Arcade): Bot-Takt begrenzen, damit
 // Polling den Bot nicht schneller macht als einen Menschen.
 const FREE_TYPES = new Set(['heart', 'countdown', 'battlepoints', 'guess', 'card', 'slot', 'word', 'hangman', 'sudoku', 'crossword', 'racing', 'snake', 'blocks', 'flappy', 'labyrinth', 'fishing', 'typing']);
+// Bot-Takt wie ein normaler Spieler: Tippen/Arcade schnell genug zum
+// Mithalten, Raten/Denken langsamer. Polling macht Bots nicht schneller,
+// weil pro runBots-Aufruf jeder Bot hoechstens im Takt zieht.
+function botGapMs(type) {
+  if (['heart', 'countdown', 'battlepoints'].includes(type)) return 300;
+  if (['racing', 'snake', 'labyrinth', 'blocks', 'flappy'].includes(type)) return 450;
+  return 1400;
+}
+// Sitzt kein Mensch mehr (Host Zuschauer/weg, nur Bot Tim/Lisa am Tisch),
+// uebernehmen die Bots auch die Host-Schritte (Runde weiter, Rad drehen,
+// Bingo-Zahlen ziehen), sonst haengt das Spiel fuer Zuschauer. Mit
+// sitzendem Menschen bleibt das Tempo beim Host. Ein Schritt pro
+// runBots-Aufruf und Takt, damit Pollen keine Runden ueberspringt.
+function botHostAdvance(st, awards) {
+  const active = st.players.filter((x) => !x.left);
+  if (!active.length || active.some((x) => !x.is_ai) || st.game_over) return null;
+  const now = Date.now();
+  if (now - (st.bot_last.__host || 0) < 1200) return null;
+  let action = null;
+  if (st.type === 'wheel') action = 'spin';
+  else if (st.type === 'bingo') action = 'draw';
+  else if (QUIZ_TYPES.includes(st.type) || ['dice', 'rps', 'coin', 'color', 'reaction', 'penalty'].includes(st.type)) {
+    if (st.revealed) action = 'next';
+  } else if (st.type === 'citycountry') {
+    if (st.revealed || Object.keys(st.answers || {}).length >= active.length) action = 'next';
+  } else if (st.type === 'vote') {
+    if (Object.keys(st.votes || {}).length >= active.length) action = 'finish';
+  }
+  if (!action) return null;
+  const r = gamePlay(st, '', true, action, {}, awards);
+  if (r?.error) return null;
+  st.bot_last.__host = now;
+  return { seat: null, name: 'Bot-Host', action, status: r.status || null };
+}
 export function runBots(st, strength = 'normal', maxMoves = 60) {
   normalizeState(st);
+  strength = normalizeStrength(strength);
   const moves = [], awards = [];
   st.bot_last = st.bot_last || {};
   let status = null;
+  if (st.game_over) return { moves, awards, status: 'ended' };
   for (let step = 0; step < maxMoves && !status; step++) {
     let progressed = false;
+    const hostStep = botHostAdvance(st, awards);
+    if (hostStep) {
+      moves.push(hostStep);
+      progressed = true;
+      if (hostStep.status === 'ended') status = 'ended';
+    }
     for (const p of st.players) {
       if (!p.is_ai || p.left || status) continue;
-      if (FREE_TYPES.has(st.type)) {
-        const gap = st.type === 'heart' || st.type === 'countdown' || st.type === 'battlepoints' ? 650 : 1400;
-        if (Date.now() - (st.bot_last[p.seat] || 0) < gap) continue;
-      }
+      if (FREE_TYPES.has(st.type) && Date.now() - (st.bot_last[p.seat] || 0) < botGapMs(st.type)) continue;
       const move = botMove(st, p.seat, strength);
       if (!move) continue;
       const r = gamePlay(st, p.seat, false, move.action, move.body, awards);

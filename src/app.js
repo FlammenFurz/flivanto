@@ -367,6 +367,16 @@ function publicUser(u, { self = false, canSee = null } = {}) {
 function emailConfigured(env) {
   return !!(env.BREVO_API_KEY || env.RESEND_API_KEY) && !!env.EMAIL_FROM;
 }
+// Snapshot 54 (KI8): ehrliche E-Mail-Bereitschaft fuer Health - ohne
+// gueltige APP_ORIGIN (https oder lokales Dev) wuerde die Registrierung
+// mit 503 enden, Health darf dann nicht email_verification:true melden.
+function emailReady(env) {
+  if (!emailConfigured(env)) return false;
+  try {
+    const u = new URL(String(env.APP_ORIGIN || '').replace(/\/$/, ''));
+    return u.protocol === 'https:' || u.hostname === 'localhost' || u.hostname === '127.0.0.1';
+  } catch { return false; }
+}
 async function sendEmail(env, to, subject, html) {
   if (env.BREVO_API_KEY) {
     const r = await fetch('https://api.brevo.com/v3/smtp/email', {
@@ -521,13 +531,13 @@ async function register(env, req, body) {
   if (password.length < 8 || password.length > 200) return fail(400, 'weak_password', 'Passwort mindestens 8 Zeichen.');
   const age = ageFromBirthdate(body.birthdate);
   if (age === null) return fail(400, 'invalid_birthdate', 'Bitte gültiges Geburtsdatum eingeben.');
-  if (age < 18 || age > 120) return fail(403, 'age_not_eligible', 'Flivanto ist nur ab 18 Jahren.');
+  if (age < 18 || age > 120) return fail(403, 'age_not_eligible', 'Flivanto ist nur für Personen von 18 bis 120 Jahren.');
   // City: server-side only. Body city is ignored on purpose.
   const devHost = ['localhost', '127.0.0.1', '[::1]'].includes(new URL(req.url).hostname);
   // Snapshot 52 (KI7): DEV_CITY nur lokal im Dev-Modus - eine falsch
   // gesetzte Produktions-Variable darf die Auto-Stadt nicht ersetzen.
   const city = String(req.cf?.city || (env.DEV_MODE === '1' && devHost ? env.DEV_CITY : '') || '').trim().slice(0, 100);
-  if (!city) return fail(400, 'city_not_detected', 'Deine Stadt konnte nicht automatisch ermittelt werden. Bitte später erneut versuchen.');
+  if (!city) return fail(503, 'city_not_detected', 'Deine Stadt konnte nicht automatisch ermittelt werden. Bitte später erneut versuchen.');
   if (!(await limitBy(env, req, 'register', email, 5, 3600))) return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.');
   if (!(await limitBy(env, req, 'register-ip', '', 20, 3600))) return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.');
   const devMode = env.DEV_MODE === '1';
@@ -706,6 +716,9 @@ async function passwordResetConfirm(env, req, body) {
 
 // ---------- account ----------
 async function patchProfile(env, req, user, body) {
+  // Snapshot 54 (KI8): Profil-PATCH war ungedrosselt (Moderation +
+  // DB-Schreibzugriff pro Aufruf) - grosszuegig 60/Minute je Konto.
+  if (!(await rateLimit(env, `profile-patch:${user.id}`, 60, 60))) return fail(429, 'rate_limited', 'Zu viele Änderungen in kurzer Zeit. Bitte kurz warten.');
   const allowed = ['display_name', 'bio', 'show_city', 'show_distance', 'visibility'];
   const keys = Object.keys(body);
   const foreign = keys.filter((k) => !allowed.includes(k));
@@ -1087,6 +1100,8 @@ async function changePassword(env, req, user, body) {
 }
 
 async function exportData(env, user) {
+  // Snapshot 54 (KI8): Export liest viele Tabellen - 30/Stunde reichen.
+  if (!(await rateLimit(env, `export:${user.id}`, 30, 3600))) return fail(429, 'rate_limited', 'Zu viele Exporte. Bitte später erneut.');
   await attachProfileMedia(env, user);
   const w = await getWallet(env, user); const wallet = { coins: w.coins, diamonds: w.diamonds };
   const tx = await all(env, 'SELECT kind, coins_delta, diamonds_delta, created_at FROM wallet_transactions WHERE user_id=?1 ORDER BY id DESC LIMIT 1001', user.id);
@@ -1925,7 +1940,8 @@ export async function handleRequest(req, env) {
       // Snapshot 48: DB-Ausfall ehrlich 503 statt 200 mit ok:false.
       return json(db ? 200 : 503, {
         ok: db, app: 'Flivanto', db,
-        email_verification: emailConfigured(env),
+        email_verification: emailReady(env),
+        age_min: 18, age_max: 120, multi_device: true,
         real_money_topup_enabled: false,
         upload_enabled: false, // ehrlich: kein Video-Upload (YouTube-Bereich statt Upload)
         captcha: false, human_checkbox_only: true,
@@ -2069,6 +2085,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
         sessions: rows.slice(0, 100).map((s) => ({ ...s, last_seen_at: s.last_seen_at || s.created_at, current: s.id === user.session_id })) });
     }
     if (path === '/api/me/sessions/revoke' && method === 'POST') {
+      if (!(await rateLimit(env, `session-revoke:${user.id}`, 30, 60))) return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte kurz warten.');
       if (!Number.isSafeInteger(body.id) || body.id <= 0) return fail(400, 'invalid_id', 'Ungültige Sitzung.');
       const r = await run(env, 'DELETE FROM sessions WHERE id=?1 AND user_id=?2', body.id, user.id);
       if (!r.meta?.changes) return fail(404, 'not_found', 'Sitzung nicht gefunden.');
@@ -2187,6 +2204,8 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
       }
       const reportMatch = /^\/api\/moderation\/reports\/(\d+)\/resolve$/.exec(path);
       if (reportMatch && method === 'POST') {
+        // Snapshot 54 (KI8): Resolve teilt das Admin-Aktions-Limit.
+        if (!(await rateLimit(env, `admin-action:${user.id}`, 60, 60))) return fail(429, 'rate_limited', 'Zu viele Aktionen in kurzer Zeit.');
         // Schema-CHECK kennt nur open/reviewing/actioned/dismissed.
         // Snapshot 48: ungueltiger Status ehrlich 400 statt still als
         // 'actioned' zu schliessen (Tippfehler = falsche Entscheidung).
