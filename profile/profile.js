@@ -1365,7 +1365,8 @@
             ? '<div class="flv-row"><button class="flv-btn sm" data-req="accept" data-uid="' +
               Number(a.user_id) + '">Annehmen</button><button class="flv-btn sm alt" data-req="decline" data-uid="' +
               Number(a.user_id) + '">Ablehnen</button></div>' : '';
-          return '<div class="flv-act"><span class="ic">' + (ACT_ICON[a.type] || '🔔') + '</span>' +
+          return '<div class="flv-act">' + (a.avatar_url ? avatar(a, true)
+            : '<span class="ic">' + (ACT_ICON[a.type] || '🔔') + '</span>') +
             '<div class="tx">' + esc(a.text || '') + req + '</div><time>' + when(a.created_at) + '</time></div>';
         }).join('') : '<div class="flv-empty"><span class="big">📥</span>Noch keine Aktivität.</div>') + '</div>';
       } else {
