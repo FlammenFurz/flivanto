@@ -2595,7 +2595,7 @@ async function liveRoomView(env,room,meId){
  const pinned=set?.pinned_message_id?await env.DB.prepare(`SELECT m.body,m.bubble_design,u.username,u.display_name FROM live_messages m JOIN users u ON u.id=m.user_id WHERE m.id=? AND m.room_id=?`).bind(set.pinned_message_id,room.id).first().catch(()=>null):null;
  const topComments=await env.DB.prepare(`SELECT m.user_id,u.username,u.display_name,COUNT(*) comments FROM live_messages m JOIN users u ON u.id=m.user_id WHERE m.room_id=? AND m.kind='chat' GROUP BY m.user_id ORDER BY comments DESC LIMIT 5`).bind(room.id).all().catch(()=>({results:[]}));
  const members=await env.DB.prepare("SELECT kind,COUNT(*) c FROM live_memberships WHERE host_id=? AND (expires_at IS NULL OR expires_at>datetime('now')) GROUP BY kind").bind(room.host_id).all().catch(()=>({results:[]}));
- const gameRow=await liveCurrentGame(env,room.id);
+ let gameRow=await liveCurrentGame(env,room.id);gameRow=await liveGameTick(env,gameRow);
  const gameRanking=await env.DB.prepare(`SELECT s.user_id,s.points,s.wins,u.username,u.display_name FROM live_game_scores s JOIN users u ON u.id=s.user_id WHERE s.room_id=? ORDER BY s.points DESC,s.wins DESC LIMIT 10`).bind(room.id).all().catch(()=>({results:[]}));
  const leagueRow=await env.DB.prepare('SELECT COALESCE(SUM(points),0) points,COALESCE(SUM(wins),0) wins FROM live_game_scores WHERE user_id=?').bind(room.host_id).first().catch(()=>null);
  const leaguePoints=Number(leagueRow?.points||0);
@@ -2661,7 +2661,66 @@ function liveGameView(row,meId){
  view.is_invited=(st.invited||[]).includes(meId);
  return view;
 }
-async function liveCurrentGame(env,roomId){return env.DB.prepare("SELECT * FROM live_games WHERE room_id=? AND status IN ('lobby','active') ORDER BY id DESC LIMIT 1").bind(roomId).first().catch(()=>null)}
+async function liveCurrentGame(env,roomId){
+ // Snapshot 63: beendetes Spiel bleibt sichtbar (Gewinner/Revanche),
+ // bis Host es schliesst (closed) oder ein neues startet.
+ const rows=await env.DB.prepare("SELECT * FROM live_games WHERE room_id=? AND status IN ('lobby','active','ended') ORDER BY id DESC LIMIT 5").bind(roomId).all().catch(()=>({results:[]}));
+ for(const row of rows.results||[]){try{if(!JSON.parse(row.state||'{}').closed)return row}catch(e){return row}}
+ return null;
+}
+function liveGameCleanLeave(st,playerIdx){
+ const pl=st.players[playerIdx];if(!pl||pl.left)return 'active';
+ pl.left=true;
+ const active=st.players.filter(p=>!p.left);
+ if(st.turn===playerIdx&&active.length){
+  let n=playerIdx;for(let i=0;i<st.players.length;i++){n=(n+1)%st.players.length;if(!st.players[n].left)break}st.turn=n;
+ }
+ // Keine Phasenreste vererben (Snapshot 63, KI6 F3/F4).
+ if(st.type==='ludo'){st.phase='roll';st.dice=null;st.roll_tries=0;st.movable=[]}
+ if(st.type==='kniffel'){st.dice=[null,null,null,null,null];st.held=[false,false,false,false,false];st.roll_number=0;st.rolls_left=3;st.phase='roll';st.can_roll=true;st.can_score=false}
+ if(st.type==='mau-mau'){st.after_draw=false;st.drawn_card=null;st.pending_draw=0}
+ if(active.length<2&&!st.game_over){
+  st.game_over=true;st.phase='ended';
+  st.winner_seat=active.length===1?active[0].seat:null;st.draw=active.length!==1;
+  st.message=active.length===1?'🏆 '+active[0].name+' bleibt übrig – Spiel beendet (Mitspieler gegangen)':'Spiel beendet – zu wenige Mitspieler';
+  return 'ended';
+ }
+ return 'active';
+}
+async function liveGameTick(env,row){
+ if(!row||row.status!=='active')return row;
+ const st=liveGameState(row);
+ if(st.type!=='quiz'||st.game_over)return row;
+ const awards=[];const before=JSON.stringify(st);
+ const r=gamePlay(st,String(row.host_id),true,'tick',{},awards);
+ if(r?.error)return row;
+ const status=r?.status||row.status;
+ if(JSON.stringify(st)===before&&status===row.status)return row;
+ if(await liveSaveGame(env,row,st,status)){
+  for(const [seat,pts,win] of awards){const uid=Number(seat);if(uid>0)await liveAwardGame(env,row.room_id,uid,pts,win)}
+  return await env.DB.prepare('SELECT * FROM live_games WHERE id=?').bind(row.id).first().catch(()=>row);
+ }
+ return row;
+}
+async function liveGamePlayerLeft(env,roomId,userId){
+ const row=await liveCurrentGame(env,roomId);
+ if(!row||row.status==='ended')return;
+ const st=liveGameState(row);
+ const idx=st.players.findIndex(p=>p.user_id===userId);
+ if(idx<0)return;
+ let status=row.status;
+ if(row.status==='lobby'){st.players.splice(idx,1)}
+ else status=liveGameCleanLeave(st,idx);
+ if(status==='active'&&st.type==='quiz'){
+  const awards=[];const r=gamePlay(st,String(row.host_id),true,'tick',{},awards);
+  if(!r?.error&&r?.status)status=r.status;
+  if(await liveSaveGame(env,row,st,status)){
+   for(const [seat,pts,win] of awards){const uid=Number(seat);if(uid>0)await liveAwardGame(env,roomId,uid,pts,win)}
+  }
+  return;
+ }
+ await liveSaveGame(env,row,st,status);
+}
 async function liveSaveGame(env,row,st,status){
  const r=await env.DB.prepare('UPDATE live_games SET state=?,status=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND version=?').bind(JSON.stringify(st),status||row.status,row.id,row.version).run();
  return !!r.meta?.changes;
@@ -3173,6 +3232,7 @@ async function handleLive(request,env,url,path){
  // Teilnehmer-Eintrag abgelaufen ist, ist Aufraeumen immer ok (kein 404,
  // den der Client als Verbindungsfehler missversteht).
  if(request.method==='POST'&&path==='live/leave'){
+  await liveGamePlayerLeft(env,roomId,me.id).catch(()=>{});
   await env.DB.prepare('DELETE FROM live_participants WHERE room_id=? AND user_id=?').bind(roomId,me.id).run();
   if(room&&room.host_id===me.id)await env.DB.prepare("UPDATE live_rooms SET status='ended',ended_at=CURRENT_TIMESTAMP WHERE id=?").bind(roomId).run();
   return json({ok:true});
@@ -3402,7 +3462,7 @@ async function handleLive(request,env,url,path){
    if(Number(guests?.c||0)>=19)return json({ok:false,code:'guest_slots_full',error:'Alle 19 Gästeplätze sind belegt.'},409);
   }
   await env.DB.prepare('UPDATE live_guest_requests SET status=? WHERE room_id=? AND user_id=?').bind(ok?'approved':'declined',roomId,uid).run();
-  if(!ok)await env.DB.prepare("UPDATE live_participants SET role='viewer',publishing=0 WHERE room_id=? AND user_id=?").bind(roomId,uid).run();
+  if(!ok){await liveGamePlayerLeft(env,roomId,uid).catch(()=>{});await env.DB.prepare("UPDATE live_participants SET role='viewer',publishing=0 WHERE room_id=? AND user_id=?").bind(roomId,uid).run()}
   return json({ok:true});
  }
  if(request.method==='POST'&&path==='live/moderator'){
@@ -3577,7 +3637,7 @@ async function handleLive(request,env,url,path){
    const row=await env.DB.prepare('SELECT * FROM live_games WHERE id=?').bind(r.meta?.last_row_id).first();
    return json({ok:true,game:liveGameView(row,me.id)});
   }
-  let row=await liveCurrentGame(env,roomId);
+  let row=await liveCurrentGame(env,roomId);row=await liveGameTick(env,row);
   if(!row)return json({ok:false,error:'Gerade läuft kein Spiel.'},404);
   // Bei gleichzeitigen Aktionen (z. B. Herz-Tippen) kurz erneut versuchen.
   for(let attempt=0;attempt<4;attempt++){
@@ -3608,17 +3668,22 @@ async function handleLive(request,env,url,path){
     else if(row.status!=='lobby')result=fail('Spiel läuft schon.',409);
     else if(st.players.length<meta.min)result=fail('Noch zu wenige Mitspieler: mindestens '+meta.min+'.',409);
     else{liveGameInit(st);status='active';result={ok:true}}
+   }else if(action==='close'){
+    if(!isHost)result=fail('Nur der Host schließt das Spiel.',403);
+    else{st.closed=true;status='ended';result={ok:true,closed:true}}
+   }else if(action==='rematch'){
+    if(!isHost)result=fail('Nur der Host startet die Revanche.',403);
+    else if(row.status!=='ended')result=fail('Revanche geht erst nach Spielende.',409);
+    else{const keep=st.players.filter(p=>!p.left);st.players=keep.length?keep:[liveGamePlayer(me,0)];st.scores={};st.winner_seat=null;st.draw=false;st.game_over=false;st.closed=false;st.invited=[];st.message='Revanche – Warte auf Mitspieler';status='lobby';result={ok:true,rematch:true}}
    }else if(action==='end'){
     if(!isHost)result=fail('Nur der Host beendet das Spiel.',403);
-    else{status='ended';st.message='Spiel beendet';result={ok:true}}
+    else if(row.status==='active'){result=gamePlay(st,String(me.id),true,'finish',{},awards);if(result?.status)status=result.status;if(result?.error)result={error:json({ok:false,error:result.error.error,code:result.error.code},result.error.status)}}
+    else{status='ended';st.game_over=true;st.phase='ended';st.message='Spiel beendet';result={ok:true}}
    }else if(action==='leave'){
     if(!isPlayer)result={ok:true};
     else if(row.status==='lobby'){st.players.splice(playerIdx,1);result={ok:true}}
-    else{st.players[playerIdx].left=true;
-     // Snapshot 59 (KI9, 1382): Zug weitergeben, wenn der Gehende dran
-     // war - vorher nur Ludo/Vier/Tic-Tac-Toe, Kniffel/Mau-Mau hing
-     // fuer immer am verlassenen Platz. Verlassene Plaetze ueberspringen.
-     if(st.turn===playerIdx&&st.players.length>1){let n=playerIdx;for(let i=0;i<st.players.length;i++){n=(n+1)%st.players.length;if(!st.players[n].left)break}st.turn=n;if(st.type==='ludo'){st.phase='roll';st.dice=null}}
+    else{status=liveGameCleanLeave(st,playerIdx);
+     if(status==='active'&&st.type==='quiz'){const r=gamePlay(st,String(row.host_id),true,'tick',{},awards);if(!r?.error&&r?.status)status=r.status}
      result={ok:true}}
    }else if(row.status!=='active'){
     result=fail('Spiel ist noch nicht gestartet.',409);

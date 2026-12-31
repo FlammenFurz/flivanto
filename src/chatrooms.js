@@ -489,7 +489,10 @@ function imageDimensionsAndMetadata(mime, bin) {
       if (marker >= 0xd0 && marker <= 0xd7) { off += 2; continue; }
       const len = u16be(off + 2);
       if (len < 2 || off + 2 + len > bin.length) return null;
-      if (marker === 0xe1 && bin.slice(off + 4, off + 10) === 'Exif\u0000\u0000')
+      // Snapshot 63: jedes APP1 (Exif UND XMP/GPS), COM-Kommentar
+      // und APP13 (Photoshop) sind Metadaten - Canvas-JPEGs der App
+      // enthalten nichts davon.
+      if (marker === 0xe1 || marker === 0xfe || marker === 0xed)
         hasMetadata = true;
       // SOF0/1/2 (nicht DHT/JPG/DAC): Genauigkeit, Höhe, Breite.
       if ([0xc0, 0xc1, 0xc2].includes(marker)) {
@@ -1182,8 +1185,13 @@ export async function handleChatRooms(request, env, path) {
         // Paralleler Retry hat den Raum schon angelegt (Unique-Index).
         if (clientRoomId) {
           const dup = await env.DB.prepare(
-            'SELECT id FROM chat_rooms WHERE creator_id=? AND client_room_id=?')
+            `SELECT id,name,description,max_members,visibility FROM chat_rooms
+              WHERE creator_id=? AND client_room_id=?`)
             .bind(me.id, clientRoomId).first().catch(() => null);
+          if (dup && (dup.name !== name || dup.description !== description ||
+              dup.max_members !== maxMembers || dup.visibility !== visibility))
+            return fail(409, 'client_room_conflict',
+              'Dieser Raum wurde mit anderen Angaben schon erstellt. Bitte Liste aktualisieren.');
           if (dup) {
             const room = await loadRoom(env, dup.id, me.id);
             return json({ ok: true, duplicate: true, room: roomView(room, me.id) });
@@ -1253,9 +1261,12 @@ export async function handleChatRooms(request, env, path) {
       return fail(403, 'blocked', 'Beitritt nicht möglich: Zwischen dir und dem Ersteller besteht eine Blockierung.');
     if (room.visibility === 'private' && !power.canModerate) {
       const iv = await env.DB.prepare(
-        'SELECT 1 AS x FROM chat_room_invites WHERE room_id=? AND user_id=?')
+        'SELECT invited_by FROM chat_room_invites WHERE room_id=? AND user_id=?')
         .bind(roomId, me.id).first();
       invited = !!iv;
+      if (invited && iv.invited_by && iv.invited_by !== me.id &&
+          await blockedEither(env, me.id, iv.invited_by))
+        return fail(403, 'blocked', 'Beitritt nicht möglich: Zwischen dir und der einladenden Person besteht eine Blockierung.');
       if (!invited)
         return fail(403, 'private_room',
           'Dieser Raum ist privat. Du brauchst eine Einladung oder eine freigegebene Beitrittsanfrage.');
@@ -1318,9 +1329,12 @@ export async function handleChatRooms(request, env, path) {
   if (action === 'invites') {
     if (method === 'POST' && seg.length === 3 && (seg[2] === 'accept' || seg[2] === 'decline')) {
       const iv = await env.DB.prepare(
-        'SELECT 1 AS x FROM chat_room_invites WHERE room_id=? AND user_id=?')
+        'SELECT invited_by FROM chat_room_invites WHERE room_id=? AND user_id=?')
         .bind(roomId, me.id).first();
       if (!iv) return fail(404, 'invite_not_found', 'Keine offene Einladung für diesen Raum.');
+      if (seg[2] === 'accept' && iv.invited_by && iv.invited_by !== me.id &&
+          await blockedEither(env, me.id, iv.invited_by))
+        return fail(403, 'blocked', 'Einladung kann nicht angenommen werden: Zwischen dir und der einladenden Person besteht eine Blockierung.');
       if (seg[2] === 'decline') {
         await env.DB.prepare('DELETE FROM chat_room_invites WHERE room_id=? AND user_id=?')
           .bind(roomId, me.id).run();
@@ -1372,6 +1386,9 @@ export async function handleChatRooms(request, env, path) {
                                OR (b.blocker_id=u.id AND b.blocked_id=?))`)
         .bind(targetId, me.id, me.id).first();
       if (!target) return fail(404, 'user_not_found', 'Nutzer nicht gefunden');
+      if (targetId !== room.creator_id &&
+          await blockedEither(env, targetId, room.creator_id))
+        return fail(404, 'user_not_found', 'Nutzer nicht gefunden');
       if (await myMembership(env, roomId, targetId))
         return fail(409, 'already_member', 'Diese Person ist bereits im Raum.');
       if (await isRoomBanned(env, roomId, targetId))
@@ -1590,7 +1607,7 @@ export async function handleChatRooms(request, env, path) {
         const sameText = (String(dup.body || '').trim() ? dup.body : '') === text;
         const sameImage = (!image && !dup.image_mime) ||
           (!!image && dup.image_data === image.data_base64);
-        if (!dup.deleted_at && (!sameText || !sameImage))
+        if (!sameText || !sameImage)
           return fail(409, 'client_msg_conflict',
             'Diese Nachricht wurde mit anderem Inhalt schon gesendet. Bitte erneut senden.');
         return json({ ok: true, id: dup.id, duplicate: true,

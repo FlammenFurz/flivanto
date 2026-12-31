@@ -1967,6 +1967,7 @@ async function gameRooms(env, req, user, body, path, method, url) {
     if (body.replace_ai != null && typeof body.replace_ai !== 'boolean') return fail(400, 'invalid_replace_ai', 'Ungültige Angabe.');
     return joinGameRoom(env, user, room, mode, body.replace_ai === true);
   }
+  if (!mine && room.visibility !== 'public') return fail(404, 'room_not_found', 'Spielraum nicht gefunden.');
   if (!mine) return fail(403, 'not_a_member', 'Bitte zuerst dem Spielraum beitreten.');
   // Snapshot 57 (KI8): leave/start/end/ai/takeover waren
   // ungedrosselt (System-Nachrichten/DB-Schreiblast per Schleife).
@@ -1998,6 +1999,7 @@ async function gameRooms(env, req, user, body, path, method, url) {
         : { ...r, is_ai: false, is_system: false }) });
   }
   if (action === 'messages' && method === 'POST') {
+    if (!canonicalGameType(room.game_type)) return invalidGameFail();
     if (room.status === 'ended') return fail(409, 'room_ended', 'Dieser Spielraum ist beendet.');
     if (!(await rateLimit(env, `game-room-chat:${user.id}`, 30, 60))) return fail(429, 'rate_limited', 'Zu viele Nachrichten in kurzer Zeit.');
     const text = isStr(body.body) ? body.body.trim() : isStr(body.text) ? body.text.trim() : '';
@@ -2010,6 +2012,7 @@ async function gameRooms(env, req, user, body, path, method, url) {
     return json(201, { ok: true, message: { id: res.meta?.last_row_id, body: text, kind: 'chat', username: user.username, display_name: user.display_name, role: mine.role, is_ai: false, is_system: false, created_at: nowIso() } });
   }
   if (action === 'takeover') {
+    if (!canonicalGameType(room.game_type)) return invalidGameFail();
     if (room.status === 'ended') return fail(409, 'room_ended', 'Dieser Spielraum ist beendet.');
     if (mine.role === 'player') return fail(409, 'already_seated', 'Du hast schon einen Spielplatz.');
     const seat = isStr(body.seat) ? body.seat : isStr(body.seatId) ? body.seatId : null;
@@ -2065,6 +2068,7 @@ async function gameRooms(env, req, user, body, path, method, url) {
   // Ab hier nur Host: Start/Ende/KI-Fueller einstellen.
   if (room.host_id !== user.id) return fail(403, 'host_only', 'Nur der Host kann das.');
   if (action === 'ai') {
+    if (!canonicalGameType(room.game_type)) return invalidGameFail();
     if (room.status !== 'waiting') return fail(409, 'game_already_started', 'KI-Mitspieler nur im Warteraum änderbar.');
     const aiFillers = body.ai_fillers == null ? room.ai_fillers : body.ai_fillers;
     const playersRow = await first(env, `SELECT COUNT(*) AS c FROM game_room_members WHERE room_id=?1 AND role='player'`, room.id);
