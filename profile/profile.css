@@ -323,3 +323,72 @@ img,video,canvas{max-width:100%}
 .flv-flivo-msg .flv-flivo-sugg .flv-flivo-act{display:inline-block;margin-top:0;
  padding:7px 12px;font-size:13px;background:var(--card);border:1px solid var(--line);
  color:var(--txt);text-align:left}
+
+/* ---------- Snapshot 25 (KI3): UI-Politur Profil/Freunde/Posteingang/Dating
+   Handy zuerst, kleine Symbole, klare Abstaende, keine Ueberlappungen.
+   Nur CSS-Overrides, keine Funktion/Sichtbarkeit geaendert. ---------- */
+:root{color-scheme:dark}
+.flv{-webkit-tap-highlight-color:transparent;padding-bottom:calc(36px + env(safe-area-inset-bottom))}
+.flv button{font-family:inherit;touch-action:manipulation}
+.flv button:active{opacity:.85}
+.flv :focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.flv-top{padding:calc(10px + env(safe-area-inset-top)) 0 9px}
+.flv-logo{font-size:20px}
+.flv-tabs{gap:5px;margin-top:10px}
+.flv-tabs button{min-height:42px;padding:8px 2px;font-size:12.5px}
+.flv-badge{display:inline-block;vertical-align:1px;margin-left:2px;line-height:1.5}
+.flv-card{border-radius:18px;padding:16px;margin-top:12px}
+.flv-hero{padding-top:20px}
+.flv-ava{width:92px;height:92px;font-size:38px}
+.flv-ava.sm{width:44px;height:44px;font-size:18px}
+.flv-name{font-size:22px;line-height:1.2}
+.flv-user{font-size:14px;overflow-wrap:anywhere}
+.flv-bio{line-height:1.45}
+.flv-stats{gap:8px;margin-top:16px}
+.flv-stats>div{flex:1;min-width:0}
+.flv-stats b{font-size:18px;overflow:hidden;text-overflow:ellipsis}
+.flv-row{gap:9px;margin-top:14px;flex-wrap:wrap}
+.flv-btn{min-height:48px;padding:11px 12px;font-size:14.5px;line-height:1.25;min-width:0}
+.flv-btn.sm{min-height:40px;padding:8px 13px;font-size:13.5px}
+.flv-grid{gap:3px;margin-top:12px}
+.flv-grid figcaption{right:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.flv-empty{padding:28px 14px;line-height:1.5}
+.flv-empty .big{font-size:36px}
+.flv-seg{gap:7px}
+.flv-seg button{min-width:0;min-height:44px;padding:9px 4px;font-size:13.5px;
+ white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.flv-person{gap:11px;padding:11px 2px}
+.flv-person .who span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.flv-search{min-height:50px;padding:12px 15px}
+.flv-search::placeholder,.flv-input::placeholder,.flv-textarea::placeholder{color:#8b8bb5}
+.flv-input,.flv-textarea,.flv-select{min-height:50px;padding:11px 13px}
+.flv-input:focus,.flv-textarea:focus,.flv-select:focus,.flv-search:focus,
+.flv-send input:focus{outline:2px solid var(--vio);outline-offset:0;border-color:transparent}
+.flv-check{min-height:44px;line-height:1.4;align-items:center}
+.flv-act{gap:10px;padding:11px 2px}
+.flv-act .ic{flex:0 0 auto;font-size:18px;line-height:1.4}
+.flv-act .tx{min-width:0;line-height:1.4}
+.flv-chat{gap:9px}
+.flv-msg{max-width:82%;line-height:1.45}
+.flv-send{gap:8px}
+.flv-send input{min-height:50px}
+.flv-send button{min-height:50px;flex:0 0 auto;padding:0 18px}
+/* Dating-Karte: Foto gedeckelt, Swipe-Buttons bleiben im Bild */
+.flv-dphoto{font-size:72px;max-height:54dvh}
+.flv-dbody{padding:14px 16px 16px}
+.flv-swipe{gap:14px;margin-top:14px}
+.flv-swipe button{width:58px;height:58px;font-size:24px;flex:0 0 auto}
+.flv-swipe button:active{transform:scale(.94)}
+.flv-chips span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.flv-toast{bottom:calc(18px + env(safe-area-inset-bottom));width:max-content;line-height:1.4}
+/* Flivo-Einstieg: Text laeuft nicht in den Chat-Link */
+.flv-flivo-entry{gap:11px;padding:13px 14px}
+.flv-flivo-ava{width:50px;height:50px;border-radius:16px}
+.flv-flivo-ava svg{width:40px;height:40px}
+.flv-flivo-entry-tx b{font-size:17px;flex-wrap:wrap}
+.flv-flivo-entry-tx span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.flv-flivo-icon{width:38px;height:38px;font-size:16px}
+.flv-flivo-send input,.flv-flivo-send button{min-height:50px}
+.flv-bubble-opt .flv-msg{overflow:hidden;text-overflow:ellipsis}
+@media(max-width:400px){.flv-tabs button{font-size:11.5px}
+ .flv-card{padding:14px 12px}.flv-dbody{padding:13px 14px 14px}}
