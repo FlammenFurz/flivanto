@@ -32,6 +32,7 @@
             <button id="startLiveBtn" class="primary" type="button">🔴 Live starten</button>
             <button id="refreshRoomsBtn" class="secondary" type="button">Aktualisieren</button>
           </div>
+          <p class="quick-live">In wenigen Sekunden live: <strong>1. Titel</strong> → <strong>2. 🔴 Live starten</strong></p>
           <p id="lobbyMessage" class="message" role="status"></p>
         </div>
 
@@ -52,6 +53,7 @@
           <section class="panel camera-panel" aria-labelledby="cameraHeading">
             <div class="panel-head"><h2 id="cameraHeading">Kamera & Ton</h2><span id="mediaInfo" class="badge">Noch aus</span></div>
             <div class="preview-wrap" id="previewWrap">
+              <video id="localPreviewBg" class="preview-bg" autoplay muted playsinline disablepictureinpicture aria-hidden="true" tabindex="-1"></video>
               <video id="localPreview" autoplay muted playsinline disablepictureinpicture aria-label="Kamera-Bild"></video>
               <div id="previewEmpty" class="preview-empty">
                 <div class="preview-art" aria-hidden="true">
@@ -88,36 +90,84 @@
           <button id="shareBtn" class="secondary compact" type="button">Teilen</button>
         </div>
 
-        <nav class="live-feature-bar" aria-label="Live-Funktionen">
-          <button type="button" data-feature="games">🎮 Spiele</button>
-          <button type="button" data-feature="gifts">🎁 Geschenke</button>
-          <button type="button" data-feature="battle">⚔️ Battle</button>
-          <button type="button" data-feature="guests">🙋 Gäste <span id="guestCount">0/20</span></button>
-          <button type="button" data-feature="chat">💬 Chat</button>
-          <button type="button" data-feature="hearts">💖 Herzen</button>
-        </nav>
 
         <div class="room-layout">
           <section class="stage-column">
-            <div id="stage" class="stage" data-count="1" aria-label="Videochat">
+            <div id="stage" class="stage" data-count="1" data-layout="host-right" aria-label="Videochat">
               <div id="videoGrid" class="video-grid"></div>
               <div id="heartLayer" class="heart-layer" aria-hidden="true"></div>
+              <div class="stage-top" aria-label="Live-Info">
+                <div class="host-pill">
+                  <span class="host-avatar" id="hostAvatar" aria-hidden="true">F</span>
+                  <span class="host-meta"><strong id="hostName">Host</strong><small id="hostHearts">♥ 0</small></span>
+                  <button id="followHostBtn" class="follow-btn" type="button" hidden>Folgen</button>
+                </div>
+                <div class="stage-top-right">
+                  <span class="viewer-pill" id="viewerPill" title="Personen im Live">👁 0</span>
+                  <button id="closeLiveBtn" class="close-live" type="button" aria-label="Live verlassen">×</button>
+                </div>
+                <div class="stage-subrow">
+                  <button id="rankChip" class="rank-chip" type="button">🎁 Noch keine Geschenke</button>
+                  <button id="guestReqChip" class="guest-req-chip" type="button" hidden>🙋 0 Gast-Anfragen</button>
+                </div>
+              </div>
+              <div id="guestReqBar" class="guest-req-bar" hidden></div>
+              <div id="liveChatOverlay" class="live-chat-overlay">
+                <div id="chatList" class="chat-list overlay-chat-list" aria-live="polite"><p class="empty" id="chatEmpty">Noch keine Nachrichten. Schreib die erste!</p></div>
+                <div id="emojiPicker" class="emoji-picker" hidden>
+                  <button type="button" data-emoji="😀" aria-label="Emoji einfügen">😀</button>
+                  <button type="button" data-emoji="😂" aria-label="Emoji einfügen">😂</button>
+                  <button type="button" data-emoji="🥰" aria-label="Emoji einfügen">🥰</button>
+                  <button type="button" data-emoji="😍" aria-label="Emoji einfügen">😍</button>
+                  <button type="button" data-emoji="🔥" aria-label="Emoji einfügen">🔥</button>
+                  <button type="button" data-emoji="💖" aria-label="Emoji einfügen">💖</button>
+                  <button type="button" data-emoji="👏" aria-label="Emoji einfügen">👏</button>
+                  <button type="button" data-emoji="🎉" aria-label="Emoji einfügen">🎉</button>
+                  <button type="button" data-emoji="😮" aria-label="Emoji einfügen">😮</button>
+                  <button type="button" data-emoji="😢" aria-label="Emoji einfügen">😢</button>
+                  <button type="button" data-emoji="👍" aria-label="Emoji einfügen">👍</button>
+                  <button type="button" data-emoji="🙏" aria-label="Emoji einfügen">🙏</button>
+                </div>
+                <form id="chatForm" class="chat-form overlay-chat-form">
+                  <label class="overlay-input-wrap">
+                    <input id="chatInput" maxlength="300" placeholder="Tippen …" autocomplete="off" enterkeyhint="send" aria-label="Live-Chat Nachricht">
+                    <button id="emojiBtn" class="overlay-emoji-btn" type="button" aria-label="Emoji einfügen" aria-expanded="false">😊</button>
+                  </label>
+                  <button id="overlaySendBtn" class="overlay-icon-btn overlay-send" type="submit" aria-label="Nachricht senden" hidden>➤</button>
+                  <button id="overlayGuestsBtn" class="overlay-icon-btn" type="button" aria-label="Gäste anzeigen">🙋</button>
+                  <button id="overlayGiftBtn" class="overlay-icon-btn" type="button" aria-label="Geschenk senden">🎁</button>
+                  <button id="overlayShareBtn" class="overlay-icon-btn" type="button" aria-label="Live teilen">📤</button>
+                  <button id="overlayHeartBtn" class="overlay-icon-btn overlay-heart" type="button" aria-label="Herzen senden">💖</button>
+                </form>
+              </div>
               <div class="stage-hint">💖 Tippen = Herzen</div>
               <div id="stageEmpty" class="stage-empty" hidden>Verbindung wird aufgebaut …</div>
             </div>
 
-            <div class="controls" aria-label="Live Steuerung">
-              <button id="micBtn" type="button" class="control">🎙️<span>Mikro</span></button>
-              <button id="cameraBtn" type="button" class="control">📷<span>Kamera</span></button>
-              <button id="flipBtn" type="button" class="control">🔄<span>Drehen</span></button>
-              <button id="screenBtn" type="button" class="control">🖥️<span>Bildschirm</span></button>
-              <button id="guestBtn" type="button" class="control">🙋<span>Gast werden</span></button>
-              <button id="gamesBtn" type="button" class="control">🎮<span>Spiele</span></button>
-              <button id="giftBtn" type="button" class="control">🎁<span>Geschenk</span></button>
-              <button id="battleBtn" type="button" class="control">⚔️<span>Battle</span></button>
-              <button id="chatBtn" type="button" class="control">💬<span>Chat</span></button>
-              <button id="heartBtn" type="button" class="control heart-control">💖<span>Herzen</span></button>
-              <button id="endBtn" type="button" class="control danger" hidden>⏹️<span>Beenden</span></button>
+            <div class="control-dock">
+              <div id="toolsMenu" class="tools-menu" role="menu" aria-label="Weitere Live-Funktionen" hidden>
+                <button id="screenBtn" type="button" class="tool-item" role="menuitem">🖥️<span>Bildschirm teilen</span></button>
+                <button id="guestBtn" type="button" class="tool-item" role="menuitem">🙋<span>Gast werden</span></button>
+                <button id="gamesBtn" type="button" class="tool-item" role="menuitem">🎮<span>Spiele</span></button>
+                <button id="battleBtn" type="button" class="tool-item" role="menuitem">⚔️<span>Battle</span></button>
+                <button id="giftBtn" type="button" class="tool-item" role="menuitem">🎁<span>Geschenk</span></button>
+                <button id="chatBtn" type="button" class="tool-item" role="menuitem">💬<span>Chat</span></button>
+                <button id="heartBtn" type="button" class="tool-item" role="menuitem">💖<span>Herzen</span></button>
+                <button type="button" class="tool-item" role="menuitem" data-feature="guests">👥<span>Gäste &amp; Spieler</span><small id="guestCount">0/20</small></button>
+                <button type="button" class="tool-item" role="menuitem" data-feature="ranking">🏆<span>Rangliste</span></button>
+                <div class="tools-sep" aria-hidden="true">Multigast-Layout</div>
+                <button type="button" class="tool-item layout-item" role="menuitemradio" data-layout-btn="host-right">🪟<span>Host groß + Gäste rechts</span><small data-layout-check>✓</small></button>
+                <button type="button" class="tool-item layout-item" role="menuitemradio" data-layout-btn="grid">▦<span>Raster gleich groß</span><small data-layout-check></small></button>
+                <button type="button" class="tool-item layout-item" role="menuitemradio" data-layout-btn="host-top">⬒<span>Host oben + Gäste unten</span><small data-layout-check></small></button>
+                <button id="arrangeBtn" type="button" class="tool-item" role="menuitem" aria-pressed="false">↔️<span>Gäste anordnen (2 antippen)</span></button>
+              </div>
+              <div class="controls" aria-label="Live Steuerung">
+                <button id="micBtn" type="button" class="control" aria-label="Mikrofon">🎙️<span>Mikro</span></button>
+                <button id="cameraBtn" type="button" class="control" aria-label="Kamera">📷<span>Kamera</span></button>
+                <button id="flipBtn" type="button" class="control" aria-label="Kamera drehen">🔄<span>Drehen</span></button>
+                <button id="toolsBtn" type="button" class="control" aria-haspopup="menu" aria-expanded="false" aria-controls="toolsMenu" aria-label="Weitere Funktionen">⋯<span>Mehr</span></button>
+                <button id="endBtn" type="button" class="control danger" aria-label="Live beenden" hidden>⏹️<span>Beenden</span></button>
+              </div>
             </div>
 
             <section id="battlePanel" class="panel battle-panel" aria-labelledby="battleHeading">
@@ -166,16 +216,8 @@
               <div id="guestRequests" class="guest-requests"></div>
             </section>
 
-            <section id="chatPanel" class="panel chat-panel" aria-labelledby="chatHeading">
-              <div class="panel-head"><h2 id="chatHeading">💬 Live-Chat</h2><span class="badge">Nur echte Nachrichten</span></div>
-              <div id="chatList" class="chat-list" aria-live="polite"><p class="empty" id="chatEmpty">Noch keine Nachrichten. Schreib die erste!</p></div>
-              <form id="chatForm" class="chat-form">
-                <input id="chatInput" maxlength="300" placeholder="Nachricht schreiben …" autocomplete="off">
-                <button class="primary compact" type="submit">Senden</button>
-              </form>
-            </section>
 
-            <section class="panel ranking-panel" aria-labelledby="rankingHeading">
+            <section id="rankingPanel" class="panel ranking-panel" aria-labelledby="rankingHeading">
               <div class="panel-head"><h2 id="rankingHeading">🏆 Rangliste</h2><span class="badge">Geschenke</span></div>
               <ol id="rankingList" class="ranking-list"><li class="empty">Noch keine Geschenke.</li></ol>
             </section>
