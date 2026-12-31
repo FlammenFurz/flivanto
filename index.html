@@ -233,7 +233,27 @@ button:disabled{opacity:.45;cursor:not-allowed}.feedVideo{position:absolute;inse
 .liveStartBig{width:100%;margin:14px 0 10px;padding:17px;border:0;border-radius:999px;background:linear-gradient(90deg,#ff7a18,#ff2e88,#7c4dff);color:#fff;font-size:20px;font-weight:950}
 .liveModeTabs,.liveBottomModes{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:10px 0}.liveModeTabs button,.liveBottomModes button{border:1px solid #ffffff22;background:#ffffff10;color:#d8d8e4;border-radius:999px;padding:11px 4px;font-weight:900}.liveModeTabs button.on,.liveBottomModes button.on{background:#fff;color:#160b2e}.liveModeTabs button:disabled{opacity:.45}
 .liveStage.landscape .liveGrid{aspect-ratio:16/9}.liveBlocker{color:#fbbf24;font-size:13px;line-height:1.45}
+.liveStage{padding-bottom:72px}.livePreviewNote{margin:4px 2px;padding:5px 9px;font-size:12px}.liveStartPanel{margin:6px 0;padding:10px;border-radius:20px}.liveInfoDetails{margin:4px 0 2px;color:#fbbf24;font-size:12px}.liveInfoDetails summary{cursor:pointer;width:max-content;max-width:100%;padding:4px 9px;border:1px solid #ffffff2b;border-radius:999px;background:#ffffff10;color:#fde68a;font-weight:900;list-style:none}.liveInfoDetails summary::-webkit-details-marker{display:none}.liveInfoDetails p{margin:6px 2px 2px;line-height:1.4}.liveBottomModes{gap:5px;margin:6px 0 2px}.liveBottomModes button{padding:6px 4px;font-size:12px;letter-spacing:.04em}.liveGrid{gap:2px}.liveTile{aspect-ratio:.96}.liveTile .liveTech{left:auto;right:8px;width:34px;height:34px;padding:0 0 0 7px;border-radius:50%;overflow:hidden;white-space:nowrap;text-align:left;font-size:15px;line-height:32px;color:#fff;cursor:pointer;pointer-events:auto}.liveTile .cameraResolution.liveTech{top:40px}.liveTile .audioQuality.liveTech{top:78px}.liveTile .liveTech.open{width:auto;max-width:calc(100% - 16px);height:auto;padding:5px 9px;border-radius:999px;white-space:normal;font-size:11px;line-height:1.25}#liveRoomsCard{margin:8px 0;padding:10px 12px;scroll-margin-bottom:84px}#liveRoomsCard h3{margin:0 0 6px;font-size:16px}#liveRoomsCard .small{margin:6px 0 0}.liveChat{gap:4px;margin:6px 0;max-height:96px}.liveMsg{padding:4px 8px;border-radius:10px;font-size:12px;max-width:92%}.liveControls{gap:5px;padding:6px 0 2px}.liveType{padding:10px 13px}.liveControl{width:40px;height:40px;flex-basis:40px;font-size:18px}
 @media(max-width:560px){.liveStartGrid{grid-template-columns:repeat(4,1fr)}}
+
+/* Dynamisches Live-Raster: 1 Person groß, danach mitwachsend bis 20, keine Leer-Kacheln */
+.liveGridWrap{position:relative}
+.liveGrid{height:min(72dvh,760px);grid-auto-rows:minmax(0,1fr);transition:height .25s ease}
+.liveGrid[data-layout="1"]{height:min(74dvh,780px)}
+.liveGrid[data-layout="2"]{height:min(72dvh,760px)}
+.liveGrid[data-layout="4"],.liveGrid[data-layout="6"]{height:min(70dvh,720px)}
+.liveGrid[data-layout="9"],.liveGrid[data-layout="12"],.liveGrid[data-layout="16"],.liveGrid[data-layout="20"]{height:min(68dvh,700px)}
+.liveGrid .liveTile{aspect-ratio:auto!important;min-width:0;min-height:0}
+.liveGrid .liveTile>video{width:100%;height:100%;object-fit:cover}
+.liveGrid[data-layout="9"] .liveTileName,.liveGrid[data-layout="12"] .liveTileName,.liveGrid[data-layout="16"] .liveTileName,.liveGrid[data-layout="20"] .liveTileName{font-size:11px;padding:3px 7px;max-width:calc(100% - 14px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.liveGrid[data-layout="16"] .liveStar,.liveGrid[data-layout="20"] .liveStar{font-size:10px;padding:2px 6px}
+.liveGrid[data-layout="16"] .liveGuestAvatar span,.liveGrid[data-layout="20"] .liveGuestAvatar span{width:52%;font-size:28px}
+.liveInviteSmall{position:absolute;right:8px;bottom:8px;z-index:8;border:1px solid #ffffff55;border-radius:999px;background:#000b;color:#fff;padding:7px 11px;font-size:12px;font-weight:950;backdrop-filter:blur(8px)}
+.liveInviteSmall:disabled{opacity:.65}
+.liveVoiceSeat.invite{min-height:48px;border-style:dashed;font-size:13px}
+.liveVoiceSeat.invite span{display:inline;font-size:16px;margin:0 4px 0 0}
+@media(max-height:620px){.liveGrid,.liveGrid[data-layout]{height:min(62dvh,560px)}}
+
 .liveTools{margin:12px 0;padding:16px;border-radius:26px;background:linear-gradient(145deg,#241033,#101826 55%,#2a1208);border:1px solid #ffffff22;color:#fff}.liveTools h3{margin:0 0 4px}.liveToolGrid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:12px 0}.liveToolGrid button{border:1px solid #ffffff22;background:#ffffff12;color:#fff;border-radius:18px;padding:11px 4px;font-weight:850}.liveToolPanel{background:#00000055;border-radius:18px;padding:12px;line-height:1.5}.liveToolPanel button{margin:4px 4px 4px 0}.liveBattleBar{height:12px;background:#ffffff22;border-radius:999px;overflow:hidden}.liveBattleBar i{display:block;height:100%;background:linear-gradient(90deg,#ff7a18,#ff2e88,#7c4dff)}@media(max-width:560px){.liveToolGrid{grid-template-columns:repeat(3,1fr)}}
 
 /* Erstellen eigener Flivanto-Stil */
@@ -288,7 +308,7 @@ button:disabled{opacity:.45;cursor:not-allowed}.feedVideo{position:absolute;inse
 <div class="liveInfoRow"><button type="button" onclick="showLiveRanking()">🔥 Tägliche Rangliste</button><button type="button" id="liveGoalBtn" onclick="showLiveRanking()">◆ 0/5</button><button class="liveFest" type="button" onclick="loadLiveRooms(true)">FLIVANTO LIVE</button></div>
 <div class="liveStartPanel" id="liveStartPanel">
 <div class="liveRewardBanner" id="liveRewardBanner"><div><b>💎 Gestaffelte LIVE-Belohnungen</b><p id="liveRewardText">Sammle Diamanten aus echten Geschenken. Top-Kommentare werden echt gezählt; Extra-Diamanten nur aus Geschenken, keine Fake-Belohnung.</p></div><button class="iconbtn" type="button" aria-label="Belohnungs-Hinweis schließen" onclick="document.getElementById('liveRewardBanner').style.display='none'">✕</button></div>
-<div class="liveVoiceSeats" id="liveVoiceSeats" aria-label="Sprachchat 3 mal 3 Plätze"></div>
+<div class="liveVoiceSeats" id="liveVoiceSeats" aria-label="Sprachchat bis 20 Personen"></div>
 <div class="liveStartGrid">
 <button type="button" onclick="flipLiveCamera()"><span>🔄</span>Umdrehen</button>
 <button type="button" onclick="enhanceLiveCamera()"><span>✨</span>Verbessern</button>
@@ -313,16 +333,13 @@ button:disabled{opacity:.45;cursor:not-allowed}.feedVideo{position:absolute;inse
 <div class="liveStartMeta"><input id="liveHashtagInput" maxlength="40" value="#Zusammen spielen" aria-label="Hashtag"><button class="ghost" type="button" onclick="liveTool('goal')">🎯 LIVE-Ziel</button></div>
 <button class="liveStartBig" id="liveStartBigBtn" type="button" onclick="startLiveRoom()">LIVE starten</button>
 <div class="liveModeTabs" aria-label="Live-Art"><button type="button" id="liveModeVoice" onclick="setLiveStartMode('voice')">🎙️ Sprachchat</button><button type="button" id="liveModeCamera" class="on" onclick="setLiveStartMode('camera')">📷 Gerätekamera</button><button type="button" disabled title="Handyspiele brauchen eine Spiele-Verbindung">🎮 Handyspiele<br><small>nicht aktiv</small></button></div>
-<p class="liveBlocker">Ehrlich: Werben und Handyspiele sind nicht aktiviert. LIVE Studio als eigenes PC-Programm gibt es noch nicht; Moderation, Gäste, Umfragen und Q&amp;A gehen hier echt. Übertragen geht nur, wenn dein Gerät Bildschirm-Teilen unterstützt.</p>
+<details class="liveInfoDetails"><summary>ⓘ Info</summary><p>Werben und Handyspiele sind nicht aktiviert. LIVE Studio als eigenes PC-Programm gibt es noch nicht; Moderation, Gäste, Umfragen und Q&amp;A gehen hier echt. Übertragen geht nur, wenn dein Gerät Bildschirm-Teilen unterstützt. Bis 20 Personen im Bild; WebRTC läuft direkt zwischen den Geräten, bei vielen Personen kann die Qualität sinken und ohne TURN/SFU kann eine Verbindung scheitern.</p></details>
 <div class="liveBottomModes" aria-label="Kamera Erstellen Live"><button type="button" onclick="show('camera');setCreateMode('camera')">KAMERA</button><button type="button" onclick="show('camera');setCreateMode('create')">ERSTELLEN</button><button type="button" class="on" onclick="show('live')">LIVE</button></div>
 </div>
-<div class="liveGrid">
-<div class="liveTile host cameraFilterStage"><span class="liveBadge">Host</span><video id="cam" class="cameraFilterTarget" autoplay muted playsinline></video><span class="cameraResolution" data-camera-resolution="live" aria-live="polite">📷 Kamera aus · startet maximal (Gerät)</span><span class="audioQuality" data-audio-quality aria-live="polite">🎙️ Sound aus · startet maximal (Gerät)</span><div class="cameraFilterOverlay" aria-hidden="true"></div><canvas class="cameraFilterCanvas" aria-hidden="true"></canvas><span class="cameraFilterName">Original</span><div class="liveHostPlaceholder" id="liveHostPlaceholder"><div><span class="big">🎥</span><b>Bereit für Live</b><br><span>Starte dein Live oder tritt einem Live bei.</span></div></div><div class="liveTileName" id="liveHostTileName">Dein Live</div><div class="liveTileName" id="liveHostEffects" style="bottom:42px"></div></div>
-<div class="liveTile liveGuestTile"><span class="liveStar">⭐ 0</span><video class="liveRemoteVideo" autoplay playsinline style="display:none;width:100%;height:100%;object-fit:cover"></video><div class="liveGuestAvatar"><span>👤</span></div><div class="liveTileName">Platz frei</div></div>
-<div class="liveTile liveGuestTile"><span class="liveStar">⭐ 0</span><video class="liveRemoteVideo" autoplay playsinline style="display:none;width:100%;height:100%;object-fit:cover"></video><div class="liveGuestAvatar"><span>👤</span></div><div class="liveTileName">Platz frei</div></div>
-<div class="liveTile liveGuestTile"><span class="liveStar">⭐ 0</span><video class="liveRemoteVideo" autoplay playsinline style="display:none;width:100%;height:100%;object-fit:cover"></video><div class="liveGuestAvatar"><span>👤</span></div><div class="liveTileName">Platz frei</div></div>
-</div>
-<div class="card" id="liveRoomsCard"><h3>🔴 Echte Lives</h3><div id="liveRooms"><p class="small">Lives werden geladen …</p></div><div class="row"><button class="primary" type="button" id="liveStartBtn" onclick="startLiveRoom()">🔴 Live starten</button><button class="ghost" type="button" id="liveLeaveBtn" onclick="leaveLiveRoom()" style="display:none">Live verlassen</button></div><p class="small" id="liveStatus">WebRTC direkt zwischen Browsern. TURN noch nicht verbunden: manche Netzwerke brauchen ihn.</p></div><div class="cameraFilterPanel"><h3>🎨 Kamera-Filter</h3><p>Filter wirken echt auf deine Kamera. Tippe einen Filter an und wische die Leiste seitlich für alle.</p><p class="cameraResolutionNote">📷 Auflösung: maximal, was dein Gerät kann (9:16 wenn möglich). Angezeigt wird immer der echte Wert – kein Fake-4K.</p><div class="cameraFilterBar" data-camera-filter-bar role="group" aria-label="Kamera-Filter für Live auswählen"></div></div>
+<div class="liveGridWrap"><div class="liveGrid" id="liveGrid" data-count="1" data-layout="1" aria-label="Live-Personen">
+<div class="liveTile host cameraFilterStage"><span class="liveBadge">Host</span><video id="cam" class="cameraFilterTarget" autoplay muted playsinline></video><button type="button" class="cameraResolution liveTech" data-camera-resolution="live" aria-label="Kamera-Info anzeigen" title="Kamera-Info" onclick="this.classList.toggle('open')">📷 Kamera aus · startet maximal (Gerät)</button><button type="button" class="audioQuality liveTech" data-audio-quality aria-label="Sound-Info anzeigen" title="Sound-Info" onclick="this.classList.toggle('open')">🎙️ Sound aus · startet maximal (Gerät)</button><div class="cameraFilterOverlay" aria-hidden="true"></div><canvas class="cameraFilterCanvas" aria-hidden="true"></canvas><span class="cameraFilterName">Original</span><div class="liveHostPlaceholder" id="liveHostPlaceholder"><div><span class="big">🎥</span><b>Bereit für Live</b><br><span>Starte dein Live oder tritt einem Live bei.</span></div></div><div class="liveTileName" id="liveHostTileName">Dein Live</div><div class="liveTileName" id="liveHostEffects" style="bottom:42px"></div></div>
+</div><button class="liveInviteSmall" id="liveInviteBtn" type="button" onclick="liveTool('guests')" style="display:none">＋ Einladen</button></div>
+<div class="card" id="liveRoomsCard"><h3>🔴 Echte Lives</h3><div id="liveRooms"><p class="small">Lives werden geladen …</p></div><div class="row"><button class="primary" type="button" id="liveStartBtn" onclick="startLiveRoom()">🔴 Live starten</button><button class="ghost" type="button" id="liveLeaveBtn" onclick="leaveLiveRoom()" style="display:none">Live verlassen</button></div><p class="small" id="liveStatus">Bis 20 Personen im Bild. WebRTC direkt zwischen Browsern; bei vielen Personen kann die Qualität sinken. TURN/SFU noch nicht verbunden.</p></div><div class="cameraFilterPanel"><h3>🎨 Kamera-Filter</h3><p>Filter wirken echt auf deine Kamera. Tippe einen Filter an und wische die Leiste seitlich für alle.</p><p class="cameraResolutionNote">📷 Auflösung: maximal, was dein Gerät kann (9:16 wenn möglich). Angezeigt wird immer der echte Wert – kein Fake-4K.</p><div class="cameraFilterBar" data-camera-filter-bar role="group" aria-label="Kamera-Filter für Live auswählen"></div></div>
 <div class="liveTools" id="liveTools"><h3>✨ Flivanto Live-Tools</h3><p class="small">Eigenes Flivanto-Design: Battle, Gäste, Moderation, Umfragen, Q&amp;A, Events, Fanclub und Abo.</p><div class="liveToolGrid">
 <button type="button" onclick="liveTool('battle')">⚔️ Battle</button><button type="button" onclick="liveTool('guests')">👥 Gäste</button><button type="button" onclick="liveTool('mod')">🛡️ Moderation</button><button type="button" onclick="liveTool('poll')">📊 Umfrage</button>
 <button type="button" onclick="liveTool('qa')">❓ Q&amp;A</button><button type="button" onclick="liveTool('events')">📅 Events</button><button type="button" onclick="liveTool('club')">💜 Fanclub</button><button type="button" onclick="liveTool('goal')">🎯 Ziel</button>
@@ -494,7 +511,7 @@ button:disabled{opacity:.45;cursor:not-allowed}.feedVideo{position:absolute;inse
 <button type="button" class="coinTopupBig" aria-disabled="true" onclick="toast('Echtgeld-Aufladung ist noch nicht aktiviert. Es wird nichts abgebucht und nichts gutgeschrieben.')">Aufladen · noch nicht aktiviert</button>
 <p class="coinTopupNote">Echtgeld-Aufladung ist ehrlich deaktiviert, bis PayPal/Stripe echt verbunden sind. Keine Fake-Gutschrift.</p>
 </div></div><div class="modal" id="editSheet"><div class="sheet"><button class="iconbtn close" onclick="closeSheets()">✕</button><h2>Profil bearbeiten</h2><label for="editName">Anzeigename</label><input id="editName" maxlength="50" placeholder="Dein Name"><label for="editBio">Bio</label><textarea id="editBio" maxlength="200" placeholder="Etwas über dich …"></textarea><label for="editInterests">Interessen</label><input id="editInterests" maxlength="200" placeholder="Musik, Live, Hardtekk, Gaming"><label for="editGender">Mein Geschlecht (fürs Dating)</label><select id="editGender"><option value="">Bitte wählen</option><option value="female">Frau</option><option value="male">Mann</option><option value="diverse">Divers</option></select><label><input id="editDatingVisible" type="checkbox" style="width:auto"> Im Dating sichtbar (Ausschalten beendet Matches &amp; Chats sofort)</label><p class="small" id="editDatingHint"></p><label><input id="editShowCity" type="checkbox" style="width:auto"> Meine Stadt anzeigen (Feed, Dating, In der Nähe) – standardmäßig aus</label><label><input id="editShowDistance" type="checkbox" style="width:auto"> Grobe Entfernung anzeigen (Dating, In der Nähe) – standardmäßig aus</label><label for="editAvatarUrl">Profilbild (nur eigener Flivanto-Media-Pfad)</label><input id="editAvatarUrl" maxlength="300" placeholder="/api/media/…"><p class="small">Profilbild nur als eigener Flivanto-Media-Pfad. Fremde Bild-Links werden nicht angenommen (kein Tracking).</p><label for="editUsername">Benutzername (nicht änderbar)</label><input id="editUsername" readonly aria-readonly="true"><label for="editEmail">E-Mail (nicht änderbar)</label><input id="editEmail" readonly aria-readonly="true"><label for="editCity">Stadt (automatisch erkannt · nicht änderbar)</label><input id="editCity" readonly aria-readonly="true"><p class="small">Geburtstag: nicht änderbar und wird nicht öffentlich angezeigt. Flivanto ist nur für Personen von 18 bis 120 Jahren.</p><button class="primary" id="editSaveBtn" onclick="saveProfile()" disabled>Profil speichern</button><p class="small" id="editState" aria-live="polite"></p></div></div>
-<div class="modal" id="settingsSheet"><div class="sheet"><button class="iconbtn close" onclick="closeSheets()">✕</button><h2>Einstellungen und Datenschutz</h2><h3>Live</h3><div class="card">❤️ Live-Herzen<p class="small">Beim Tippen im Live ändern sich die Herzen automatisch nach Jahreszeit und Feiertag (Datum: Europe/Berlin). Du kannst hier auch selbst ein Design wählen.</p><label class="small" for="liveHeartThemeSelect">Design</label><select id="liveHeartThemeSelect" onchange="setLiveHeartTheme(this.value)" style="width:100%;margin-top:6px;padding:12px;border-radius:14px"><option value="auto">Automatisch nach Jahreszeit/Feiertag</option><option value="classic">Klassisch ❤️</option><option value="spring">Frühling 🌸</option><option value="summer">Sommer ☀️</option><option value="autumn">Herbst 🍂</option><option value="winter">Winter ❄️</option><option value="christmas">Weihnachten 🎄</option><option value="newyear">Silvester 🎆</option><option value="valentine">Valentinstag 💘</option><option value="halloween">Halloween 🎃</option><option value="easter">Ostern 🐰</option></select><p class="small" id="liveHeartThemeState"></p></div><h3>Datenschutz</h3><div class="card">🔒 Privates Konto &amp; Follow-Anfragen<p class="small">Wähle, wer deine Videos sehen und dir folgen kann. Deine Stadt wird nur mit deiner ausdrücklichen Freigabe gezeigt.</p><label>Konto-Sichtbarkeit</label><select id="accountVisibilitySelect" onchange="saveAccountVisibility(this.value)"><option value="public">Öffentlich</option><option value="followers">Nur Follower</option><option value="private">Privat</option></select><div id="settingsFollowRequests"></div></div><div class="card">📍 Standort-Anzeige<p class="small">Deine automatisch erkannte Stadt wird anderen nur angezeigt, wenn du „Meine Stadt anzeigen“ aktiv einschaltest (Feed, Dating, In der Nähe). Standardmäßig ist sie aus. Einstellen kannst du das unter „Profil bearbeiten“ oder im Dating-Profil.</p><button class="ghost" onclick="closeSheets();show('dating')">Im Dating-Profil einstellen</button></div><h3>Sicherheit</h3><div class="card">🛡️ Melden &amp; Blockieren<p class="small">Jedes Profil und jeder Kommentar kann gemeldet werden.</p></div></div></div>
+<div class="modal" id="settingsSheet"><div class="sheet"><button class="iconbtn close" onclick="closeSheets()">✕</button><h2>Einstellungen und Datenschutz</h2><h3>Live</h3><div class="card">❤️ Live-Herzen<p class="small">Beim Tippen im Live ändern sich die Herzen automatisch nach Jahreszeit und Feiertag (Datum: Europe/Berlin). Du kannst hier auch selbst ein Design wählen.</p><label class="small" for="liveHeartThemeSelect">Design</label><select id="liveHeartThemeSelect" onchange="setLiveHeartTheme(this.value)" style="width:100%;margin-top:6px;padding:12px;border-radius:14px"><option value="auto">Automatisch nach Jahreszeit/Feiertag</option><option value="classic">Klassisch ❤️</option><option value="spring">Frühling 🌸</option><option value="summer">Sommer ☀️</option><option value="autumn">Herbst 🍂</option><option value="winter">Winter ❄️</option><option value="christmas">Weihnachten 🎄</option><option value="newyear">Silvester 🎆</option><option value="valentine">Valentinstag 💘</option><option value="halloween">Halloween 🎃</option><option value="easter">Ostern 🐰</option></select><p class="small" id="liveHeartThemeState"></p></div><h3>Datenschutz</h3><div class="card">🔒 Privates Konto &amp; Follow-Anfragen<p class="small">Wähle, wer deine Videos sehen und dir folgen kann. Deine Stadt wird nur mit deiner ausdrücklichen Freigabe gezeigt.</p><label>Konto-Sichtbarkeit</label><select id="accountVisibilitySelect" onchange="saveAccountVisibility(this.value)"><option value="public">Öffentlich</option><option value="followers">Nur Follower</option><option value="private">Privat</option></select><div id="settingsFollowRequests"></div></div><div class="card">📍 Standort-Anzeige<p class="small">Deine automatisch erkannte Stadt wird anderen nur angezeigt, wenn du „Meine Stadt anzeigen“ aktiv einschaltest (Feed, Dating, In der Nähe). Standardmäßig ist sie aus. Einstellen kannst du das unter „Profil bearbeiten“ oder im Dating-Profil.</p><button class="ghost" onclick="closeSheets();show('dating')">Im Dating-Profil einstellen</button></div><h3>Sicherheit</h3><div class="card">🛡️ Melden &amp; Blockieren<p class="small">Jedes Profil und jeder Kommentar kann gemeldet werden.</p></div><h3>App</h3><div class="card">🔄 Aktualisierung<p class="small">Flivanto prüft bei jedem Start selbst, ob es eine neue Version gibt, und lädt sie automatisch.</p><p class="small" id="appVersionInfo">Version …</p><button class="ghost" type="button" onclick="checkAppUpdate(true)">Jetzt auf neue Version prüfen</button></div></div></div>
 <div id="toast" class="toast"></div></div>
 <script>
 let myCapabilities={moderation:false,admin_panel:false};let serverSessionVerified=false;
@@ -708,6 +725,7 @@ async function getMicrophoneStream(){
   }
   throw lastErr||new Error('Mikrofon nicht verfügbar');
 }
+function tuneLiveVideoSender(pc){try{let n=liveRoom?liveRoom.participants.filter(p=>p.publishing).length:1;let max=n<=2?2500000:n<=4?1200000:n<=6?800000:n<=9?550000:n<=12?400000:n<=16?300000:220000;pc.getSenders().filter(x=>x.track&&x.track.kind==='video').forEach(sender=>{try{let params=sender.getParameters();if(!params.encodings||!params.encodings.length)params.encodings=[{}];params.encodings.forEach(enc=>{enc.maxBitrate=max;enc.maxFramerate=n>9?24:30});sender.setParameters(params).catch(()=>{})}catch(e){}})}catch(e){}}
 function tuneLiveAudioSender(pc){
   try{pc.getSenders().filter(x=>x.track&&x.track.kind==='audio').forEach(sender=>{
     try{let params=sender.getParameters();if(!params.encodings||!params.encodings.length)params.encodings=[{}];params.encodings.forEach(enc=>{enc.maxBitrate=256000;enc.priority='high';enc.networkPriority='high'});sender.setParameters(params).catch(()=>{})}catch(e){}
@@ -980,10 +998,32 @@ function renderLiveRooms(rooms){
 }
 
 let liveStartMode='camera',liveFacingMode='user';
-function setLiveStartMode(mode){liveStartMode=mode==='voice'?'voice':'camera';document.getElementById('liveModeVoice')?.classList.toggle('on',liveStartMode==='voice');document.getElementById('liveModeCamera')?.classList.toggle('on',liveStartMode==='camera');document.getElementById('liveVoiceSeats')?.classList.toggle('on',liveStartMode==='voice');renderLiveVoiceSeats();toast(liveStartMode==='voice'?'Sprachchat: 3×3 Plätze, nur Sound':'Gerätekamera: Kamera und Sound maximal')}
-function renderLiveVoiceSeats(){let box=document.getElementById('liveVoiceSeats');if(!box)return;let room=liveRoom,me=myUserId(),parts=room?room.participants.filter(p=>p.publishing):[];box.textContent='';for(let i=0;i<9;i++){let p=parts[i],b=document.createElement('button');b.type='button';b.className='liveVoiceSeat'+(p&&p.user_id===me?' me':'');b.innerHTML='<span>'+(p?'🎙️':'＋')+'</span>'+(p?liveEsc(p.display_name||('@'+p.username)):(i===0?'Host-Platz':'Platz frei'));b.onclick=()=>{if(!liveRoom)toast('Starte erst dein Sprachchat-Live');else if(p)toast(p.display_name||('@'+p.username));else liveTool('guests')};box.appendChild(b)}let r=document.getElementById('liveRewardText');if(r&&room)r.textContent='Stufe: '+(room.gift_coins>=1000?'Gold':room.gift_coins>=500?'Silber':room.gift_coins>=100?'Bronze':'Start')+' · '+room.gift_coins+' Geschenk-Coins · Diamanten kommen echt aus Geschenken. Top-Kommentare werden gezählt.'}
-async function flipLiveCamera(){liveFacingMode=liveFacingMode==='user'?'environment':'user';if(liveTrack('video')){stopLiveTrack('video');if(await startLiveTrack('video'))toast(liveFacingMode==='user'?'Frontkamera':'Rückkamera')}else toast('Kamera startet '+(liveFacingMode==='user'?'vorne':'hinten'))}
-function enhanceLiveCamera(){applyCameraFilter('schoenheit',true);toast('Verbessern: Schönheit-Filter an')}
+function setLiveStartMode(mode){liveStartMode=mode==='voice'?'voice':'camera';document.getElementById('liveModeVoice')?.classList.toggle('on',liveStartMode==='voice');document.getElementById('liveModeCamera')?.classList.toggle('on',liveStartMode==='camera');document.getElementById('liveVoiceSeats')?.classList.toggle('on',liveStartMode==='voice');renderLiveVoiceSeats();toast(liveStartMode==='voice'?'Sprachchat: bis 20 Personen, nur Sound':'Gerätekamera: Kamera und Sound maximal')}
+function renderLiveVoiceSeats(){
+ let box=document.getElementById('liveVoiceSeats');if(!box)return;
+ let room=liveRoom,me=myUserId(),parts=room?room.participants.filter(p=>p.publishing).slice(0,20):[];
+ box.textContent='';
+ let cols=parts.length<=1?1:parts.length<=4?2:parts.length<=9?3:4;
+ box.style.gridTemplateColumns='repeat('+cols+',minmax(0,1fr))';
+ if(!parts.length){
+  let b=document.createElement('button');b.type='button';b.className='liveVoiceSeat me';
+  b.innerHTML='<span>🎙️</span>Sprachchat starten';
+  b.onclick=()=>startLiveRoom();box.appendChild(b);
+ }else{
+  parts.forEach(p=>{
+   let b=document.createElement('button');b.type='button';
+   b.className='liveVoiceSeat'+(p.user_id===me?' me':'');
+   b.innerHTML='<span>'+(p.role==='host'?'👑':'🎙️')+'</span>'+liveEsc(p.display_name||('@'+p.username));
+   b.onclick=()=>toast(p.display_name||('@'+p.username));box.appendChild(b);
+  });
+  if(room.host_id===me&&parts.length<20){
+   let b=document.createElement('button');b.type='button';b.className='liveVoiceSeat invite';
+   b.innerHTML='<span>＋</span>Einladen';b.onclick=()=>liveTool('guests');box.appendChild(b);
+  }
+ }
+ let r=document.getElementById('liveRewardText');
+ if(r&&room)r.textContent='Stufe: '+(room.gift_coins>=1000?'Gold':room.gift_coins>=500?'Silber':room.gift_coins>=100?'Bronze':'Start')+' · '+room.gift_coins+' Geschenk-Coins · Diamanten kommen echt aus Geschenken. Top-Kommentare werden gezählt.';
+}
 function toggleLiveLandscape(){let st=document.querySelector('.liveStage');st?.classList.toggle('landscape');let on=st?.classList.contains('landscape');try{if(on&&screen.orientation?.lock)screen.orientation.lock('landscape').catch(()=>{});if(!on&&screen.orientation?.unlock)screen.orientation.unlock()}catch(e){}toast(on?'Querformat an':'Hochformat an')}
 async function shareLiveScreen(){if(!navigator.mediaDevices?.getDisplayMedia)return toast('Übertragen wird auf diesem Gerät nicht unterstützt');try{let ds=await navigator.mediaDevices.getDisplayMedia({video:true,audio:true});let t=ds.getVideoTracks()[0];if(!stream)stream=new MediaStream();let old=liveTrack('video');if(old){stream.removeTrack(old);try{old.stop()}catch(e){}}stream.addTrack(t);t.addEventListener('ended',()=>{stopLiveTrack('video');toast('Übertragen beendet')});livePeers.forEach(pc=>{let sender=pc.getSenders().find(x=>x.track?.kind==='video');if(sender)sender.replaceTrack(t).catch(()=>{});else pc.addTrack(t,stream)});syncCameraPreview();toast('Bildschirm wird echt übertragen')}catch(e){toast('Übertragen abgebrochen oder nicht erlaubt')}}
 function openLiveGiftSheet(tab){if(!liveRoom)return toast('Songs und Geschenke gibt es nur im echten Live');openSheet('liveGiftSheet');setLiveGiftTab(tab||'songs',document.querySelector('[data-live-gift-tab="'+(tab||'songs')+'"]'))}
@@ -1051,25 +1091,79 @@ function renderLiveRoom(){
  let goal=document.getElementById('liveGoalBtn');if(goal)goal.textContent=room&&room.goal?('🎯 '+room.goal.progress+'/'+room.goal.coins):'🎯 Ziel';
  let fx=document.getElementById('liveHostEffects');if(fx)fx.textContent=room&&room.host_live_effects?.length?room.host_live_effects.map(x=>({live_hearts:'💖 Herz-Regen',live_fire:'🔥 Feuer',live_crown:'⭐ Stern'}[x]||x)).join(' · '):'';renderLiveTiles();renderLiveVoiceSeats();renderLiveGames();let big=document.getElementById('liveStartBigBtn');if(big){big.textContent=room?(room.host_id===me?'LIVE beenden':'Live verlassen'):'LIVE starten';big.onclick=room?()=>leaveLiveRoom():()=>startLiveRoom()}
 }
+const LIVE_MAX_PEOPLE=20;
+function liveGridLayout(count){
+ let wide=window.innerWidth>700&&window.innerWidth>window.innerHeight;
+ if(count<=1)return[1,1,1];
+ if(count===2)return wide?[2,1,2]:[1,2,2];
+ if(count<=4)return[2,2,4];
+ if(count<=6)return wide?[3,2,6]:[2,3,6];
+ if(count<=9)return[3,3,9];
+ if(count<=12)return wide?[4,3,12]:[3,4,12];
+ if(count<=16)return[4,4,16];
+ return wide?[5,4,20]:[4,5,20];
+}
+function createLiveGuestTile(g){
+ let tile=document.createElement('div');
+ tile.className='liveTile liveGuestTile';tile.dataset.userId=String(g.user_id);
+ tile.innerHTML='<span class="liveStar" style="display:none">⭐ 0</span><video class="liveRemoteVideo" autoplay playsinline style="display:none;width:100%;height:100%;object-fit:cover"></video><div class="liveGuestAvatar"><span>👤</span></div><div class="liveTileName"></div>';
+ return tile;
+}
 function renderLiveTiles(){
- let room=liveRoom,me=myUserId();
+ let room=liveRoom,me=myUserId(),grid=document.getElementById('liveGrid');
  let hostVideo=document.getElementById('cam'),ph=document.getElementById('liveHostPlaceholder');
  if(room&&room.host_id!==me){
   let rs=liveRemoteStreams.get(room.host_id);
-  if(hostVideo){hostVideo.srcObject=rs||null;hostVideo.muted=false}
+  if(hostVideo){if(hostVideo.srcObject!==rs)hostVideo.srcObject=rs||null;hostVideo.muted=false}
   if(ph)ph.style.display=rs?'none':'grid';
- }else if(hostVideo){hostVideo.srcObject=liveTrack('video')?stream:null;hostVideo.muted=true;if(ph)ph.style.display=liveTrack('video')?'none':'grid'}
- let guests=room?room.participants.filter(p=>p.role==='guest'&&p.publishing):[];
- document.querySelectorAll('.liveGuestTile').forEach((tile,i)=>{
-  let g=guests[i],video=tile.querySelector('.liveRemoteVideo'),avatar=tile.querySelector('.liveGuestAvatar'),name=tile.querySelector('.liveTileName'),star=tile.querySelector('.liveStar');
-  if(!g){if(video){video.srcObject=null;video.style.display='none'}if(avatar)avatar.style.display='grid';if(name)name.textContent='Platz frei';if(star)star.textContent='⭐ 0';return}
-  if(name)name.textContent=g.display_name||('@'+g.username);
-  if(star)star.textContent='⭐ '+(g.gift_coins||0);
+ }else if(hostVideo){
+  let own=liveTrack('video')?stream:null;
+  if(hostVideo.srcObject!==own)hostVideo.srcObject=own;
+  hostVideo.muted=true;if(ph)ph.style.display=own?'none':'grid';
+ }
+ if(!grid)return;
+ let guests=room?room.participants.filter(p=>p.role==='guest'&&p.publishing).slice(0,LIVE_MAX_PEOPLE-1):[];
+ let wanted=new Set(guests.map(g=>String(g.user_id)));
+ grid.querySelectorAll('.liveGuestTile').forEach(tile=>{
+  if(!wanted.has(tile.dataset.userId)){
+   let v=tile.querySelector('.liveRemoteVideo');if(v)v.srcObject=null;
+   tile.remove();
+  }
+ });
+ guests.forEach(g=>{
+  let tile=grid.querySelector('.liveGuestTile[data-user-id="'+g.user_id+'"]');
+  if(!tile)tile=createLiveGuestTile(g);
+  grid.appendChild(tile); // Reihenfolge = Beitrittsreihenfolge, vorhandene Videos bleiben bestehen
+  let video=tile.querySelector('.liveRemoteVideo'),avatar=tile.querySelector('.liveGuestAvatar'),
+      name=tile.querySelector('.liveTileName'),star=tile.querySelector('.liveStar');
+  let label=g.display_name||('@'+g.username);
+  if(name&&name.textContent!==label)name.textContent=label;
+  if(star){star.textContent='⭐ '+(g.gift_coins||0);star.style.display=g.gift_coins?'':'none'}
+  if(avatar){let initial=(label||'👤').trim().charAt(0).toUpperCase()||'👤';let span=avatar.querySelector('span');if(span&&span.textContent!==initial)span.textContent=initial}
   let src=g.user_id===me?(liveTrack('video')?stream:null):liveRemoteStreams.get(g.user_id);
-  if(video){video.srcObject=src||null;video.muted=g.user_id===me;video.style.display=src?'block':'none'}
+  if(video){
+   if(video.srcObject!==src)video.srcObject=src||null;
+   video.muted=g.user_id===me;video.style.display=src?'block':'none';
+   if(src&&video.paused)video.play().catch(()=>{});
+  }
   if(avatar)avatar.style.display=src?'none':'grid';
  });
+ let count=1+guests.length,[cols,rows,bucket]=liveGridLayout(count);
+ grid.dataset.count=String(count);grid.dataset.layout=String(bucket);
+ grid.style.gridTemplateColumns='repeat('+cols+',minmax(0,1fr))';
+ grid.style.gridTemplateRows='repeat('+rows+',minmax(0,1fr))';
+ [...grid.children].forEach(tile=>{tile.style.gridColumn=''});
+ let rest=count%cols;
+ if(rest&&grid.lastElementChild)grid.lastElementChild.style.gridColumn='span '+(cols-rest+1);
+ let invite=document.getElementById('liveInviteBtn');
+ if(invite){
+  let show=!!room&&room.host_id===me;
+  invite.style.display=show?'':'none';
+  invite.disabled=count>=LIVE_MAX_PEOPLE;
+  invite.textContent=count>=LIVE_MAX_PEOPLE?'20/20 voll':'＋ Einladen · '+count+'/20';
+ }
 }
+window.addEventListener('resize',()=>{if(document.getElementById('live')?.classList.contains('on'))renderLiveTiles()});
 function closeLivePeers(){livePeers.forEach(pc=>{try{pc.close()}catch(e){}});livePeers.clear();liveRemoteStreams.clear()}
 function livePeer(userId){
  if(livePeers.has(userId))return livePeers.get(userId);
@@ -1096,7 +1190,7 @@ async function syncLivePeers(){
    }catch(e){}
   }
  }
- livePeers.forEach(pc=>tuneLiveAudioSender(pc));renderLiveTiles();
+ livePeers.forEach(pc=>{tuneLiveAudioSender(pc);tuneLiveVideoSender(pc)});renderLiveTiles();
 }
 async function handleLiveSignal(sig){
  let pc=livePeer(sig.sender_id);let data;try{data=JSON.parse(sig.payload)}catch(e){return}
@@ -1154,7 +1248,7 @@ async function liveTool(kind){
   let b=room.battle;
   panel.innerHTML='<b>⚔️ Flivanto Battle</b>'+(b?'<p>'+(b.status==='pending'?'Anfrage läuft':'Battle läuft · 5 Minuten')+' gegen '+liveEsc(b.opponent?.display_name||b.opponent?.username||'Gegner')+'</p><p>Du '+b.my_score+' Punkte · Gegner '+b.opponent_score+' Punkte</p><div class="liveBattleBar"><i style="width:'+(b.my_score+b.opponent_score?Math.round(b.my_score*100/(b.my_score+b.opponent_score)):50)+'%"></i></div><p class="small">Geschenk = Coin-Punkte, Herz = 3 Punkte.</p>'+(b.status==='pending'&&!b.is_challenger?'<button class="primary" onclick="liveToolAction(\'/api/live/battle/decide\',{battle_id:'+b.id+',accept:true},\'Battle startet\')">Annehmen</button><button class="ghost" onclick="liveToolAction(\'/api/live/battle/decide\',{battle_id:'+b.id+',accept:false},\'Battle abgelehnt\')">Ablehnen</button>':''):'<p>Fordere einen anderen Host heraus. Solo oder Team, Punkte durch Geschenke und Herzen.</p>'+(isHost?'<button class="primary" onclick="challengeLiveBattle()">Gegner-Live wählen</button>':'<p>Nur der Host startet ein Battle.</p>'));
  }else if(kind==='guests'){
-  panel.innerHTML='<b>👥 Gäste / Multi-Guest</b><p>Host + bis 3 Gäste mit Kamera und Sound.</p>'+(isHost?(room.guest_requests.length?room.guest_requests.map(r=>'<p>'+liveEsc(r.display_name||r.username)+' möchte Gast sein <button class="primary" onclick="liveToolAction(\'/api/live/guest/decide\',{user_id:'+r.user_id+',approve:true},\'Gast erlaubt\')">Erlauben</button><button class="ghost" onclick="liveToolAction(\'/api/live/guest/decide\',{user_id:'+r.user_id+',approve:false},\'Gast abgelehnt\')">Ablehnen</button></p>').join(''):'<p>Noch keine Gast-Anfragen.</p>'):'<button class="primary" onclick="liveToolAction(\'/api/live/guest/request\',{},\'Gast-Anfrage gesendet\')">Als Gast anfragen</button><button class="ghost" onclick="toggleLiveGuest()">Gast-Kamera an/aus</button>');
+  panel.innerHTML='<b>👥 Gäste / Multi-Guest</b><p>Host allein groß. Jeder eingeladene Gast kommt dazu – bis 19 Gäste, maximal 20 Personen mit Kamera und Sound.</p>'+(isHost?(room.guest_requests.length?room.guest_requests.map(r=>'<p>'+liveEsc(r.display_name||r.username)+' möchte Gast sein <button class="primary" onclick="liveToolAction(\'/api/live/guest/decide\',{user_id:'+r.user_id+',approve:true},\'Gast erlaubt\')">Erlauben</button><button class="ghost" onclick="liveToolAction(\'/api/live/guest/decide\',{user_id:'+r.user_id+',approve:false},\'Gast abgelehnt\')">Ablehnen</button></p>').join(''):'<p>Noch keine Gast-Anfragen.</p>'):'<button class="primary" onclick="liveToolAction(\'/api/live/guest/request\',{},\'Gast-Anfrage gesendet\')">Als Gast anfragen</button><button class="ghost" onclick="toggleLiveGuest()">Gast-Kamera an/aus</button>');
  }else if(kind==='mod'){
   panel.innerHTML='<b>🛡️ Moderation</b><p>Moderatoren können Chat anpinnen, Nachrichten löschen und Nutzer stummschalten. Stichwörter stoppen Nachrichten automatisch.</p>'+(isHost?'<button class="primary" onclick="setLiveModerator()">Moderator ernennen</button><button class="ghost" onclick="setLiveKeywords()">Stichwörter setzen</button>':'')+((isHost||room.is_moderator)?'<button class="ghost" onclick="muteLiveUser()">Nutzer stummschalten</button>':'<p>Du bist Zuschauer in diesem Live.</p>')+(room.pinned?'<p>📌 '+liveEsc(room.pinned.display_name||room.pinned.username)+': '+liveEsc(room.pinned.body)+'</p>':'');
  }else if(kind==='poll'){
@@ -1198,11 +1292,11 @@ function renderLiveGames(){
  if(!grid.children.length){LIVE_GAME_LIST.forEach(([type,icon,title])=>{let b=document.createElement('button');b.type='button';b.innerHTML='<span>'+icon+'</span>'+title;b.onclick=()=>{if(!liveRoom)return toast('Starte erst dein Live');if(liveRoom.host_id!==myUserId())return toast('Nur der Host startet ein Spiel');liveGameAction('start',{type})};grid.appendChild(b)})}
  [...grid.children].forEach(b=>b.disabled=!isHost);
  if(!room){panel.innerHTML='<p class="small">Starte oder betrete ein Live, dann kann der Host ein Spiel starten.</p>';liveGameVersion=-1;return}
- let g=room.game,ver=g?g.id+':'+g.version+':'+room.viewer_count+':'+(room.participants||[]).length:'none:'+room.viewer_count;
+ let g=room.game,ver=(g?g.id+':'+g.version:'none')+':'+room.viewer_count+':'+(room.participants||[]).map(p=>p.user_id+':'+p.role+':'+(p.publishing?1:0)).join(',');
  if(ver===liveGameVersion)return;liveGameVersion=ver;
  let head='<div class="liveGameHead"><span>🏆 '+(room.league?liveEsc(room.league.label)+' · '+room.league.points+' Punkte · '+room.league.wins+' Siege':'Liga Start')+'</span><span>◆ '+liveEsc(room.creator_rank||'Creator-Rang Start')+'</span><span>🔥 Rangliste: '+((room.game_ranking||[]).length?room.game_ranking.map((p,i)=>(i+1)+'. '+liveGameName(p)+' '+p.points).join(' · '):'noch keine Punkte')+'</span></div>';
  let livePlayers=(room.participants||[]).filter(p=>p.role==='host'||p.role==='guest');
- let side='<div class="liveGameSide" aria-label="Spieler im Live"><div class="liveGameSideTitle">🎮 Spieler im Live</div>'+livePlayers.map(p=>{let inGame=g&&(g.players||[]).some(x=>x.user_id===p.user_id);return '<div class="liveGamePerson">'+(p.role==='host'?'👑 Host':'⭐ Gast')+'<small>'+liveGameName(p)+(inGame?' · im Spiel':' · im Live')+'</small>'+(g&&isHost&&!inGame&&p.user_id!==me?'<button class="ghost" onclick="liveGameAction(\'invite\',{user_id:'+p.user_id+'})">＋ Ins Spiel einladen</button>':'')+'</div>'}).join('')+Array.from({length:Math.max(0,8-livePlayers.length)},()=>'<button type="button" class="liveGameInviteSlot" onclick="liveTool(\'guests\')"><span>＋</span>Einladen</button>').join('')+'</div>';
+ let side='<div class="liveGameSide" aria-label="Spieler im Live"><div class="liveGameSideTitle">🎮 Spieler im Live</div>'+livePlayers.map(p=>{let inGame=g&&(g.players||[]).some(x=>x.user_id===p.user_id);return '<div class="liveGamePerson">'+(p.role==='host'?'👑 Host':'⭐ Gast')+'<small>'+liveGameName(p)+(inGame?' · im Spiel':' · im Live')+'</small>'+(g&&isHost&&!inGame&&p.user_id!==me?'<button class="ghost" onclick="liveGameAction(\'invite\',{user_id:'+p.user_id+'})">＋ Ins Spiel einladen</button>':'')+'</div>'}).join('')+(isHost&&livePlayers.length<20?'<button type="button" class="liveGameInviteSlot" onclick="liveTool(\'guests\')"><span>＋</span>Einladen</button>':'')+'</div>';
  if(!g){panel.innerHTML=head+'<p>'+(isHost?'Wähle oben ein Spiel. Gäste können danach beitreten oder du lädst sie ein.':'Warte, bis der Host ein Spiel startet.')+'</p><div class="liveGameLayout"><div></div>'+side+'</div>';return}
  let mine=(g.players||[]).find(p=>p.user_id===me),actions='';
  let myLiveRole=(room.participants||[]).find(p=>p.user_id===me)?.role;
@@ -1813,7 +1907,25 @@ async function loadNearby(radius=50){
 }
 function detectLocation(){shareCoarseLocation()}
 
-if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
+const FLIVANTO_VERSION='2026.12.31-4';let flivantoSwReg=null,flivantoReloading=false,flivantoHadController=('serviceWorker' in navigator&&!!navigator.serviceWorker.controller);
+function setAppVersionInfo(t){let e=document.getElementById('appVersionInfo');if(e)e.textContent=t}
+function reloadForUpdate(version){if(flivantoReloading)return;try{let k='flivantoUpdatedTo';if(sessionStorage.getItem(k)===version)return;sessionStorage.setItem(k,version)}catch(e){}flivantoReloading=true;setAppVersionInfo('Neue Version '+version+' gefunden – App wird aktualisiert …');location.reload()}
+async function checkAppUpdate(manual){if(!('serviceWorker' in navigator)){setAppVersionInfo('Version '+FLIVANTO_VERSION+' · automatische Prüfung auf diesem Gerät nicht möglich.');if(manual)toast('Automatische Prüfung hier nicht möglich');return}
+ try{if(!flivantoSwReg)flivantoSwReg=await navigator.serviceWorker.register('/sw.js',{updateViaCache:'none'});
+  if(flivantoSwReg.waiting)flivantoSwReg.waiting.postMessage({type:'SKIP_WAITING'});
+  await flivantoSwReg.update();
+  if(flivantoSwReg.waiting)flivantoSwReg.waiting.postMessage({type:'SKIP_WAITING'});
+  setAppVersionInfo('Version '+FLIVANTO_VERSION+' · Prüfung beim Start aktiv, Stand: aktuell.');
+  if(manual)toast('Version '+FLIVANTO_VERSION+' ist aktuell ✅');
+ }catch(e){setAppVersionInfo('Version '+FLIVANTO_VERSION+' · Prüfung gerade nicht möglich (offline?).');if(manual)toast('Prüfung gerade nicht möglich')}}
+if('serviceWorker' in navigator){
+ navigator.serviceWorker.addEventListener('controllerchange',()=>{if(flivantoHadController&&navigator.serviceWorker.controller){let v=null;try{v=sessionStorage.getItem('flivantoPendingVersion')}catch(e){}reloadForUpdate(v||'controller-'+FLIVANTO_VERSION)}});
+ navigator.serviceWorker.addEventListener('message',e=>{if(e.data&&e.data.type==='FLIVANTO_UPDATED'&&e.data.version&&e.data.version!==FLIVANTO_VERSION)reloadForUpdate(e.data.version)});
+ navigator.serviceWorker.register('/sw.js',{updateViaCache:'none'}).then(reg=>{flivantoSwReg=reg;
+  reg.addEventListener('updatefound',()=>{let w=reg.installing;if(!w)return;w.addEventListener('statechange',()=>{if(w.state==='installed'&&navigator.serviceWorker.controller){try{sessionStorage.setItem('flivantoPendingVersion','update-'+FLIVANTO_VERSION+'-'+(reg.active?reg.active.scriptURL:''))}catch(e){}w.postMessage({type:'SKIP_WAITING'})}})});
+  checkAppUpdate(false);
+ }).catch(()=>setAppVersionInfo('Version '+FLIVANTO_VERSION));
+}else setAppVersionInfo('Version '+FLIVANTO_VERSION);
 async function autoCity(){let fields=[['regCity','regCityHint'],['socialCity','socialCityHint']].map(([f,h])=>[document.getElementById(f),document.getElementById(h)]).filter(([f])=>f);try{let r=await fetch('/api/location-info',{cache:'no-store'});let d=await safeResponseJson(r);if(d&&d.city){fields.forEach(([field,hint])=>{field.value=d.city;if(hint)hint.textContent='Automatisch erkannt · nicht änderbar.'});return d.city}fields.forEach(([field,hint])=>{field.value='';if(hint)hint.textContent=(d&&d.message)||'Deine Stadt konnte nicht automatisch ermittelt werden. Ohne erkannte Stadt wird kein Konto erstellt. Bitte prüfe deine Internetverbindung (ggf. VPN ausschalten) und versuche es erneut.'});return null}catch(e){fields.forEach(([field,hint])=>{field.value='';if(hint)hint.textContent='Deine Stadt konnte noch nicht automatisch ermittelt werden. Ohne erkannte Stadt wird kein Konto erstellt. Bitte prüfe deine Internetverbindung und versuche es erneut.'});return null}}
 async function apiFetch(path,options={}){const r=await fetch(path,{credentials:'same-origin',...options,headers:{'content-type':'application/json',...(options.headers||{})}});let sessionInvalid=r.status===401;if(!sessionInvalid&&r.status===403){try{let d=await r.clone().json();sessionInvalid=!!(d&&d.code==='age_not_eligible')}catch(e){}}if(sessionInvalid){stopLivePreview();serverSessionVerified=false;myCapabilities={moderation:false,admin_panel:false};localStorage.removeItem('flivantoUser');stopCommentPolling();clearFeedVideos();renderAuthGate()}return r}
 let sessionChecked=false;
