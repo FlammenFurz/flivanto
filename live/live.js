@@ -19,7 +19,7 @@
     guestRequested: false, hostFollow: null, layout: 'host-right', tileOrder: [], arrangeMode: false, arrangePick: null, guestCheckAt: 0, mediaPromise: null, mediaRestarting: false, videoWatchdog: null, micAvailable: false, cameraAvailable: false, mediaNotice: '', likeQueue: 0, likeTimer: null, selectedFrom: null, busy: false, catalogSig:'', gameSig:'', battleSig:'', battleRooms:[], battleRoomsAt:0,
     leaving:false, rejoining:false, giftSending:false, chatSending:false, gameBusy:'', likeErrorAt:0, leaveArmAt:0, roomsLoading:false,
     roomGen:0, mediaGen:0, followBusy:false, guestBusy:false, decideBusy:new Set(), flipBusy:false,
-    screenBusy:false, shareBusy:false, battleBusy:false, giftPending:null, likeSince:0,
+    screenBusy:false, shareBusy:false, battleBusy:false, giftPending:{}, likeSince:0, leavePromise:null,
     playersSig:'', rankingSig:'', signalChain:Promise.resolve(), tapInFlight:0, mediaToggleAt:0
   };
 
@@ -255,7 +255,7 @@
       const sender = peer.pc.getSenders().find(x=>x.track?.kind === 'audio')
         || peer.pc.getTransceivers?.().find(x=>x.sender && x.receiver?.track?.kind === 'audio')?.sender;
       if(sender) await sender.replaceTrack(track).catch(()=>{});
-      else if(track && state.localStream) peer.pc.addTrack(track, state.localStream);
+      else if(track && state.localStream && isPublisher()) peer.pc.addTrack(track, state.localStream);
     }
   }
   async function tryAudioTrack(){
@@ -535,7 +535,9 @@
     for(const peer of state.peers.values()){
       const sender = peer.pc.getSenders().find(s=>s.track?.kind === 'video');
       if(sender) await sender.replaceTrack(track).catch(()=>{});
-      else if(track && state.localStream) peer.pc.addTrack(track, state.localStream);
+      // Zuschauer senden nie Kamera/Mikro/Bildschirm: ohne Sender-Track
+      // darf hier kein Track an die PeerConnection gehaengt werden.
+      else if(track && state.localStream && isPublisher()) peer.pc.addTrack(track, state.localStream);
     }
     attachPreview(); renderTiles();
   }
@@ -658,6 +660,7 @@
     if(btn){ btn.disabled = true; btn.classList.add('is-busy'); btn.setAttribute('aria-busy','true'); btn.textContent = '⏳ Live startet …'; }
     els.lobbyMessage.textContent = 'Kamera und Mikrofon werden gestartet …';
     try{
+      if(state.leavePromise) await state.leavePromise;
       await enableMedia();
       els.lobbyMessage.textContent = 'Live wird geöffnet …';
       const data = await api('/live/start',{method:'POST',body:{title:els.title.value.trim() || 'Flivanto Live'}});
@@ -677,7 +680,8 @@
     setBusy($('#startLiveBtn'),true);
     if(btn) btn.textContent = 'Beitritt …';
     try{
-      if(state.room) leaveRoom(false,true); // UI/Kamera sofort aus, Server-Antwort nicht abwarten
+      if(state.room) await leaveRoom(false,true); // erst Server-Leave, sonst loescht er den neuen Beitritt
+      else if(state.leavePromise) await state.leavePromise;
       const known = state.rooms.find(r=>String(r.id) === String(roomId));
       const myRole = known?.participants?.find(x=>x.is_me)?.role;
       const data = await api('/live/join',{method:'POST',body:{room_id:roomId,role:myRole === 'guest' || myRole === 'host' ? 'guest' : 'viewer'}});
@@ -694,7 +698,7 @@
   }
   function enterRoom(room){
     state.roomGen++; closeAllPeers();
-    state.playersSig = ''; state.rankingSig = ''; state.giftPending = null;
+    state.playersSig = ''; state.rankingSig = ''; // giftPending bleibt: Retry-Key gegen Doppelabbuchung
     state.decideBusy.clear(); state.chatSending = false; state.guestBusy = false;
     state.room = room; state.afterSignal = 0; state.afterMessage = 0; state.guestRequested = false;
     state.leaving = false; state.leaveArmAt = 0; state.likeQueue = 0; clearTimeout(state.likeTimer);
@@ -727,14 +731,19 @@
     if(els.toolsMenu) els.toolsMenu.hidden = true;
     $$('.panel.sheet-open').forEach(el=>el.classList.remove('sheet-open'));
     state.room = null; state.me = null; state.guestRequested = false; state.leaveArmAt = 0;
-    state.giftPending = null; state.playersSig = ''; state.rankingSig = '';
+    state.playersSig = ''; state.rankingSig = ''; // giftPending bleibt fuer sicheren Retry
     els.roomView.hidden = true; els.lobby.hidden = false;
     history.replaceState(null,'',location.pathname + location.search);
-    state.leaving = false;
     let serverOk = true;
-    try{
-      if(roomId) await api(end && wasHost ? '/live/end' : '/live/leave',{method:'POST',body:{room_id:roomId}});
-    }catch(e){ serverOk = false; }
+    const leaveCall = (async()=>{
+      try{
+        if(roomId) await api(end && wasHost ? '/live/end' : '/live/leave',{method:'POST',body:{room_id:roomId}});
+      }catch(e){ serverOk = false; }
+    })();
+    state.leavePromise = leaveCall;
+    await leaveCall;
+    if(state.leavePromise === leaveCall) state.leavePromise = null;
+    state.leaving = false;
     if(gen !== state.roomGen || state.room) return;
     if(wasHost) toast(serverOk ? 'Live beendet.'
       : 'Live hier beendet. Der Server war nicht erreichbar, das Live endet dort spätestens nach kurzer Zeit von selbst.');
@@ -786,11 +795,13 @@
       const q = new URLSearchParams({room_id:roomId,after_signal:state.afterSignal,after_message:state.afterMessage});
       const data = await api('/live/room?' + q);
       rememberIce(data);
+      // Raumwechsel waehrend des Polls: alte Nachrichten/Signale duerfen
+      // nicht im neuen Raum landen und afterMessage nicht verstellen.
+      if(state.room?.id !== roomId || state.leaving) return;
       for(const message of data.messages || []){
         state.afterMessage = Math.max(state.afterMessage,Number(message.id || 0));
         addChat(message);
       }
-      if(state.room?.id !== roomId || state.leaving) return;
       if(data.room) updateRoom(data.room);
       // Signale der Reihe nach, aber nicht im Poll-Weg: ein langsames
       // Offer/Answer darf Chat und Raum-Updates nicht blockieren.
@@ -1049,7 +1060,7 @@
       renderTiles();
     };
     pc.onnegotiationneeded = async () => {
-      if(!shouldInitiate(peerId)) return;
+      if(!shouldInitiate(peerId) || peer.makingOffer) return;
       try{
         peer.makingOffer = true;
         await pc.setLocalDescription();
@@ -1060,8 +1071,11 @@
     return peer;
   }
   function shouldInitiate(peerId){
-    if(!state.me) return false;
-    if(!isPublisher()) return true;
+    // Nur Host/Gaeste senden Offers (Server lehnt Zuschauer-Offers ab).
+    // Publisher -> Zuschauer immer, Publisher <-> Publisher die kleinere ID.
+    if(!state.me || !isPublisher()) return false;
+    const peer = (state.room?.participants || []).find(p=>Number(p.user_id) === Number(peerId));
+    if(!peer || !(peer.publishing && ['host','guest'].includes(peer.role))) return true;
     return Number(state.me.user_id) < Number(peerId);
   }
   function adaptBitrate(peer){
@@ -1076,10 +1090,16 @@
   }
   function syncPeers(){
     if(!state.room || !state.me) return;
-    const desired = new Set(publishers().filter(p=>!p.is_me).map(p=>Number(p.user_id)));
+    // Publisher verbinden sich zu allen Teilnehmern (auch Zuschauern,
+    // sonst bekommt kein Zuschauer ein Offer/Video). Zuschauer halten
+    // nur recvonly-Peers zu den Publishern und warten aufs Offer.
+    const desired = new Set((isPublisher()
+      ? (state.room.participants || [])
+      : publishers()).filter(p=>!p.is_me).map(p=>Number(p.user_id)));
     const participantIds = new Set((state.room.participants || []).map(p=>Number(p.user_id)));
     for(const [id,peer] of [...state.peers]){
-      if(!participantIds.has(id) || (!desired.has(id) && !peer.incoming)){
+      if(!participantIds.has(id) || (!desired.has(id) && !peer.incoming)
+        || ['failed','closed'].includes(peer.pc.connectionState)){
         peer.pc.close(); state.peers.delete(id);
       }else adaptBitrate(peer);
     }
@@ -1094,7 +1114,7 @@
   async function restartPeer(peerId){
     const old = state.peers.get(peerId);
     if(old){ old.pc.close(); state.peers.delete(peerId); }
-    if(publishers().some(p=>Number(p.user_id) === peerId)) syncPeers();
+    if((state.room?.participants || []).some(p=>Number(p.user_id) === peerId)) syncPeers();
   }
   async function sendSignal(recipientId,kind,payload){
     if(!state.room) return;
@@ -1154,7 +1174,7 @@
         api('/live/heartbeat',{method:'POST',body:{room_id:roomId,publishing:false}}).catch(()=>{});
         throw e;
       }
-      if(state.room?.id !== roomId){ stopMedia(); return; }
+      if(state.room?.id !== roomId){ if(!state.room || !isPublisher()) stopMedia(); return; }
       state.guestRequested = false; closeAllPeers(); updateRoom(data.room);
       toast(state.mediaNotice || 'Du bist jetzt Gast im Videochat.');
     }catch(e){ if(state.room?.id === roomId) toast(e.message); }
@@ -1175,7 +1195,7 @@
       approved = true;
       if(state.room?.id !== roomId) return;
       await enableMedia();
-      if(state.room?.id !== roomId) return;
+      if(state.room?.id !== roomId){ if(!state.room || !isPublisher()) stopMedia(); return; }
       state.guestRequested = false; closeAllPeers(); updateRoom(data.room);
       toast(state.mediaNotice || 'Der Host hat dich als Gast angenommen.');
     }catch(e){
@@ -1229,7 +1249,7 @@
     els.hearts.appendChild(heart); setTimeout(()=>heart.remove(),2500);
   }
   function queueLike(){
-    if(!state.room) return;
+    if(!state.room || isHost()) return; // eigene Herzen/Battle-Punkte zaehlen nicht
     if(!state.likeQueue) state.likeSince = Date.now();
     state.likeQueue = Math.min(20,state.likeQueue + 1);
     clearTimeout(state.likeTimer);
@@ -1272,22 +1292,21 @@
     if(!state.room){ toast('Geschenke gibt es nur im Live.'); return; }
     if(state.giftSending){ toast('Geschenk wird schon gesendet …'); return; }
     if(isHost()){ els.giftMessage.textContent = 'Du kannst dir im eigenen Live kein Geschenk senden.'; toast('Im eigenen Live kannst du dir kein Geschenk senden.'); return; }
-    const pending = state.giftPending;
-    const key = pending && pending.roomId === state.room.id && pending.name === name
-      ? pending.key
-      : 'live-' + Date.now() + '-' + Math.random().toString(36).slice(2,10);
-    state.giftPending = {roomId:state.room.id,name,key};
+    const pendingKey = state.room.id + '|' + name;
+    const key = state.giftPending[pendingKey]
+      || 'live-' + Date.now() + '-' + Math.random().toString(36).slice(2,10);
+    state.giftPending[pendingKey] = key;
     state.giftSending = true;
     $$('[data-gift],[data-strip-gift]').forEach(b=>b.disabled = true);
     try{
       const data = await api('/live/gifts/send',{method:'POST',body:{room_id:state.room.id,gift_name:name,idempotency_key:key}});
-      state.giftPending = null;
+      delete state.giftPending[pendingKey];
       els.giftMessage.textContent = data.duplicate
         ? `${name} war schon gesendet · ${data.coins} Coins, nicht doppelt abgebucht`
         : `${name} gesendet · ${data.coins} Coins`;
       toast('🎁 ' + name + ' gesendet'); pollRoom();
     }catch(e){
-      if(e.code !== 'network') state.giftPending = null;
+      if(e.code !== 'network') delete state.giftPending[pendingKey];
       const msg = e.code === 'network'
         ? 'Nicht sicher, ob das Geschenk angekommen ist. Tippe dasselbe Geschenk erneut – es wird nicht doppelt abgebucht.'
         : e.message;
@@ -1323,12 +1342,13 @@
   }
   async function gameAction(action,extra = {}){
     if(!state.room) return;
+    const roomId = state.room.id;
     if(action === 'tap'){
       if(state.tapInFlight >= 3) return;
       state.tapInFlight++;
       try{
-        const data = await api('/live/game/tap',{method:'POST',body:{room_id:state.room.id,...extra}});
-        if(data.game && state.room){ state.room.game = data.game; renderGame(); }
+        const data = await api('/live/game/tap',{method:'POST',body:{room_id:roomId,...extra}});
+        if(data.game && state.room?.id === roomId){ state.room.game = data.game; renderGame(); }
         return data;
       }catch(e){ toast(e.message); }
       finally{ state.tapInFlight--; }
@@ -1338,8 +1358,9 @@
     $$('[data-game-action],[data-board]',els.activeGame).forEach(b=>setBusy(b,true));
     $$('[data-game]',els.gameCatalog).forEach(b=>setBusy(b,true));
     try{
-      const data = await api('/live/game/' + action,{method:'POST',body:{room_id:state.room.id,...extra}});
-      if(data.game && state.room){ state.room.game = data.game; state.gameSig = ''; renderGame(); state.playersSig = ''; renderPlayers(); }
+      const data = await api('/live/game/' + action,{method:'POST',body:{room_id:roomId,...extra}});
+      if(state.room?.id !== roomId) return data;
+      if(data.game){ state.room.game = data.game; state.gameSig = ''; renderGame(); state.playersSig = ''; renderPlayers(); }
       pollRoom(); return data;
     }catch(e){ toast(e.message); }
     finally{
@@ -1354,7 +1375,7 @@
   function renderGame(){
     renderCatalog();
     const game = state.room?.game;
-    const sig = JSON.stringify(game || null) + '|' + isHost() + '|' + state.me?.user_id;
+    const sig = JSON.stringify(game || null) + '|' + isHost() + '|' + state.me?.user_id + '|' + state.selectedFrom;
     if(sig === state.gameSig && els.activeGame.innerHTML) { renderCatalog(); return; }
     state.gameSig = sig;
     els.gameStatus.textContent = game ? `${game.title || 'Spiel'} · ${game.status === 'lobby' ? 'Lobby' : game.status === 'active' ? 'läuft' : 'beendet'}` : 'Kein Spiel';
@@ -1378,6 +1399,48 @@
     if(game.phrase) body += `<p><strong>Tippe:</strong> ${esc(game.phrase)}</p>`;
     if(game.word) body += `<p style="font-size:34px;font-weight:1000;color:${esc(game.ink || '#fff')}">${esc(game.word)}</p>`;
     if(game.options && game.type === 'color') body += `<div class="answer-grid">${game.options.map((o,i)=>`<button type="button" data-game-action="answer" data-extra='{"choice":${i}}'>${esc(o)}</button>`).join('')}</div>`;
+    if(game.scrambled) body += `<p style="font-size:28px;letter-spacing:.18em">${esc(game.scrambled)}</p>`;
+    if(game.type === 'citycountry') body += `<p><strong>Buchstabe ${esc(game.letter || '')}</strong> · ${(game.categories || []).map(esc).join(', ')}<br><small>Antworten mit Komma trennen, in dieser Reihenfolge.</small></p>`;
+    if(game.type === 'guess') body += '<p>Gesucht ist eine Zahl von 1 bis 100.</p>';
+    if(game.type === 'reaction') body += `<p><strong>${game.go ? '⚡ GO! Jetzt tippen!' : 'Warte auf GO …'}</strong></p>`;
+    if(game.ends_at && ['heart','countdown','battlepoints'].includes(game.type)){
+      const left = Math.max(0,Math.ceil((Date.parse(game.ends_at) - Date.now())/1000));
+      body += `<p>⏱️ Noch ${left} Sekunden – danach einmal tippen zum Auflösen.</p>`;
+    }
+    if(game.type === 'ludo' && game.tokens?.[state.me?.user_id]){
+      body += '<div class="answer-grid">' + game.tokens[state.me.user_id].map((pos,i)=>
+        `<button type="button" data-game-action="move" data-extra='{"token":${i}}'>Figur ${i+1}: ${pos < 0 ? 'Start' : pos >= 43 ? 'Ziel' : 'Feld ' + pos}</button>`).join('') + '</div>';
+      if(game.dice) body += `<p>🎲 Gewürfelt: ${game.dice}</p>`;
+    }
+    if(game.type === 'kniffel'){
+      body += `<p>🎲 ${(game.dice || []).join(' · ')} · Würfe übrig: ${game.rolls_left ?? 3}</p>`;
+      const cats = ['Einer','Zweier','Dreier','Vierer','Fünfer','Sechser','Dreierpasch','Viererpasch','Full House','Kleine Straße','Große Straße','Kniffel','Chance'];
+      const mine = game.scorecards?.[state.me?.user_id] || {};
+      body += '<div class="answer-grid">' + cats.filter(c=>mine[c] === undefined).map(c=>
+        `<button type="button" data-game-action="score" data-extra='${esc(JSON.stringify({category:c}))}'>${esc(c)}</button>`).join('') + '</div>';
+    }
+    if(game.type === 'battleship'){
+      const shots = game.shots?.[state.me?.user_id] || [];
+      body += '<p>Tippe ein Feld, um auf die gegnerischen Schiffe zu schießen. ⛴ = deine Schiffe.</p><div class="board" style="grid-template-columns:repeat(8,1fr)">'
+        + Array.from({length:64},(_,i)=>{
+            const shot = shots.find(x=>x.cell === i);
+            const label = shot ? (shot.hit ? '💥' : '🌊') : (game.my_ships || []).includes(i) ? '⛴' : '';
+            return `<button type="button" data-board="${i}">${label}</button>`;
+          }).join('') + '</div>';
+    }
+    if(game.type === 'sudoku' && Array.isArray(game.puzzle)){
+      body += '<p>Leeres Feld antippen, dann Zahl wählen.</p><div class="board" style="grid-template-columns:repeat(9,1fr)">'
+        + game.puzzle.map((v,i)=>{
+            const shown = v || game.filled?.[i] || '';
+            const mark = state.selectedFrom === i ? ' style="outline:2px solid var(--blue)"' : '';
+            return `<button type="button" data-board="${i}"${mark}>${shown}</button>`;
+          }).join('') + '</div><div class="answer-grid">'
+        + [1,2,3,4,5,6,7,8,9].map(n=>`<button type="button" data-game-action="move" data-extra='{"cell":${state.selectedFrom ?? -1},"value":${n}}'>${n}</button>`).join('') + '</div>';
+    }
+    if(game.type === 'crossword' && Array.isArray(game.clues)){
+      body += '<div class="answer-grid">' + game.clues.map((c,i)=>
+        `<button type="button" data-crossword-index="${i}"${state.selectedFrom === i ? ' style="outline:2px solid var(--blue)"' : ''}>${esc(c.clue)} (${c.len})${c.solved_by ? ' ✓ ' + esc(c.answer || '') : ''}</button>`).join('') + '</div>';
+    }
 
     const actions = [];
     if(game.status === 'lobby'){
@@ -1392,19 +1455,25 @@
         card:[['Höher','choose',{choice:'higher'}],['Tiefer','choose',{choice:'lower'}]],
         coin:[['Kopf','choose',{choice:'kopf'}],['Zahl','choose',{choice:'zahl'}]],
         rps:[['✊ Stein','choose',{choice:'stein'}],['✋ Papier','choose',{choice:'papier'}],['✌️ Schere','choose',{choice:'schere'}]],
-        penalty:[['Links','choose',{choice:'links'}],['Mitte','choose',{choice:'mitte'}],['Rechts','choose',{choice:'rechts'}]],
-        basketball:[['🏀 Werfen','shoot']],bowling:[['🎳 Werfen','roll']],darts:[['🎯 Werfen','throw']],
-        minigolf:[['⛳ Schlagen','hit']],racing:[['🏎️ Gas geben','tap']],flappy:[['🔥 Fliegen','tap']],
-        fishing:[['🎣 Angeln','cast']],billiard:[['🎱 Stoßen','shoot']],kniffel:[['🎲 Würfeln','roll']],
+        penalty:[['↖ Links oben','choose',{choice:0}],['⬆ Mitte oben','choose',{choice:1}],['↗ Rechts oben','choose',{choice:2}],['↙ Links unten','choose',{choice:3}],['⬇ Mitte unten','choose',{choice:4}],['↘ Rechts unten','choose',{choice:5}]],
+        basketball:[['🏀 Werfen','play']],bowling:[['🎳 Werfen','play']],darts:[['🎯 Werfen','play']],
+        minigolf:[['⛳ Schlagen','play']],flappy:[['🔥 Fliegen','tap']],
+        racing:[['🏎️ Gas geben','tap'],['◀ Spur links','steer',{lane:0}],['● Spur Mitte','steer',{lane:1}],['▶ Spur rechts','steer',{lane:2}]],
+        snake:[['⬆','move',{direction:'up'}],['⬇','move',{direction:'down'}],['⬅','move',{direction:'left'}],['➡','move',{direction:'right'}]],
+        labyrinth:[['⬆','move',{direction:'up'}],['⬇','move',{direction:'down'}],['⬅','move',{direction:'left'}],['➡','move',{direction:'right'}]],
+        blocks:[['◀ Bewegen','move',{dx:-1}],['▶ Bewegen','move',{dx:1}],['🔄 Drehen','rotate'],['⬇ Fallen lassen','drop']],
+        fishing:[['🎣 Auswerfen','cast'],['🐟 Einholen','reel']],billiard:[['🎱 Stoßen','play']],kniffel:[['🎲 Würfeln','roll']],
         maumau:[['Karte ziehen','draw']],stack:[['Karte ziehen','draw']],domino:[['Stein ziehen','draw']]
       };
       (map[game.type] || []).forEach(([label,action,extra])=>actions.push(gameButton(label,action,extra || {})));
-      if(['guess','word','hangman','typing','crossword','sudoku','citycountry'].includes(game.type)){
+      if(['guess','word','hangman','typing','crossword','citycountry'].includes(game.type)){
         body += `<form class="game-input-row" id="gameInputForm"><input id="gameInput" maxlength="120" placeholder="Antwort eingeben"><button class="primary compact" type="submit">Senden</button></form>`;
       }
       if(isHost()){
         if(game.type === 'bingo') actions.push(gameButton('Zahl ziehen','draw'));
-        actions.push(gameButton('Auflösen / Weiter','next'));
+        if(game.type === 'flappy') actions.push(gameButton('▶ Spiel weiterlaufen lassen','tick'));
+        if(['quiz','truefalse','emoji','music','songtitle','filmemoji','math','general','picture','sound','country','footballquiz','filmquiz','dice','rps','coin','color','reaction','citycountry','penalty','flappy'].includes(game.type))
+          actions.push(gameButton('Auflösen / Weiter','next'));
         actions.push(gameButton('Spiel beenden','finish'));
       }
     }
@@ -1428,12 +1497,19 @@
     });
     $$('[data-board]',els.activeGame).forEach(b=>b.onclick=()=>{
       const cell = Number(b.dataset.board);
-      if(['chess','checkers','mill'].includes(game.type)){
+      if(game.type === 'sudoku'){ state.selectedFrom = cell; state.gameSig = ''; renderGame(); }
+      else if(game.type === 'mill' && game.phase === 'remove') gameAction('remove',{cell});
+      else if(game.type === 'mill' && game.phase === 'place') gameAction('move',{to:cell});
+      else if(['chess','checkers','mill'].includes(game.type)){
         if(state.selectedFrom === null){ state.selectedFrom = cell; toast('Startfeld gewählt. Jetzt Zielfeld tippen.'); }
         else{ const from = state.selectedFrom; state.selectedFrom = null; gameAction('move',{from,to:cell}); }
       }else if(game.type === 'connect4') gameAction('move',{column:cell % 7});
       else if(game.type === 'memory') gameAction('flip',{cell});
       else gameAction('move',{cell});
+    });
+    $$('[data-crossword-index]',els.activeGame).forEach(b=>b.onclick=()=>{
+      state.selectedFrom = Number(b.dataset.crosswordIndex); state.gameSig = ''; renderGame();
+      $('#gameInput',els.activeGame)?.focus({preventScroll:true});
     });
     const form = $('#gameInputForm',els.activeGame);
     if(form) form.onsubmit = e => {
@@ -1441,6 +1517,7 @@
       const text = $('#gameInput',form).value.trim(); if(!text) return;
       if(game.type === 'guess') gameAction('guess',{number:Number(text),text});
       else if(game.type === 'citycountry') gameAction('submit',{answers:text.split(',').map(x=>x.trim())});
+      else if(game.type === 'crossword') gameAction('submit',{index:state.selectedFrom ?? 0,text});
       else if(game.type === 'typing') gameAction('submit',{text});
       else gameAction('guess',{text});
     };
