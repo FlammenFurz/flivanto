@@ -3,24 +3,28 @@
 <title>Flivanto Spiele-Raum</title>
 <link rel="stylesheet" href="games.css">
 </head><body>
-<!-- Snapshot 44: Eigener Spiele-Raum mit allen 57 Multiplayer-Spielen.
+<!-- Snapshot 44/45: Eigener Spiele-Raum mit allen 57 Multiplayer-Spielen.
      Katalog kommt aus ../live/games.js (dieselbe Quelle wie im Live,
      exakt gleiche Namen/IDs). Ehrlich: Gespielt wird im Live – der Host
      startet, Gäste spielen mit, Zuschauer sehen zu. Keine Einzelspieler-,
-     Fake-Spieler- oder Fake-Punkte-Anzeige hier. -->
+     Fake-Spieler- oder Fake-Punkte-Anzeige hier. Karten zeigen Kurzregel,
+     "Regeln" öffnet Details mit Vorschau und ehrlicher Einschränkung. -->
 <main>
  <button type="button" class="back" id="backHome">← Home</button>
  <p class="hello">🎮 Spiele-Raum</p>
  <h1>57 Spiele für dein <span class="grad">Live</span></h1>
- <p class="sub">Alle Spiele sind Multiplayer: Du startest sie als Host in deinem Live, deine Gäste spielen mit und Zuschauer sehen zu. Tippe auf ein Spiel, um ins Live zu gehen – dort wählst du es im Spiele-Bereich aus und lädst Gäste ein.</p>
+ <p class="sub">Alle Spiele sind Multiplayer: Du startest sie als Host in deinem Live, deine Gäste spielen mit und Zuschauer sehen zu. Tippe auf „Regeln“ für die Kurz-Erklärung oder auf „Im Live spielen“, um ins Live zu gehen – dort wählst du das Spiel im Spiele-Bereich aus und lädst Gäste ein.</p>
+ <p class="hint">👥 Nur Host und Gäste spielen mit – kein Einzelspieler-Modus, keine Computer-Gegner. 🏆 Punkte und Gewinner gibt es nur echt im laufenden Spiel im Live, hier gibt es keine Rangliste.</p>
  <p class="statusline" id="liveStatus" role="status" aria-live="polite">Echter Live-Stand wird geladen …</p>
  <div class="tools">
   <input id="gameSearch" type="search" placeholder="Spiel suchen" aria-label="Spiel suchen" autocomplete="off" enterkeyhint="search">
   <div class="chips" id="catChips" role="group" aria-label="Spielkategorie"></div>
  </div>
  <p class="count" id="gameCount" role="status" aria-live="polite"></p>
+ <section class="detail" id="gameDetail" hidden aria-live="polite"></section>
  <div class="grid" id="gameGrid"></div>
- <p class="empty" id="gameEmpty" hidden>Kein Spiel gefunden. Suche oder Kategorie ändern.</p>
+ <p class="empty" id="gameEmpty" hidden>Kein Spiel gefunden. Suche oder Kategorie ändern.<br>
+  <button type="button" class="back" id="resetSearch">Alle 57 Spiele anzeigen</button></p>
  <button type="button" class="back bottom" id="backHome2">← Zurück zu Home</button>
 </main>
 <script src="../live/games.js"></script>

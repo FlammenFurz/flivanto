@@ -34,3 +34,44 @@ h1 .grad{background:linear-gradient(90deg,#ff2e88,#7b2bff,#22c8ff,#ff2e88);-webk
 .game .btn{margin-top:auto;padding-top:8px;color:#9fd8ff;font-weight:800;font-size:13.5px}
 .empty{color:#b9b3d9;text-align:center;padding:28px 0;font-size:15px}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}.game:active,.game:hover,.back:active{transform:none}}
+
+/* Snapshot 45 (KI3): Regel-Karten, Detail-Ansicht, Vorschauen */
+.hint{background:#ffffff14;border:1px solid #ffffff2a;border-radius:16px;padding:11px 13px;color:#e6e1ff;font-size:13.5px;line-height:1.45;margin:0 0 10px}
+.game{cursor:default}
+.game:active{transform:none}
+.game .rule{color:#d8d2ff;font-size:12.5px;line-height:1.4}
+.cardbtns{margin-top:auto;padding-top:10px;display:flex;flex-wrap:wrap;gap:8px}
+.detailbtn,.playbtn,.livebtn{border:0;border-radius:999px;padding:9px 13px;font-weight:800;font-size:13px;cursor:pointer;font-family:inherit;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+.detailbtn{background:#ffffff1f;color:#fff}
+.playbtn,.livebtn{background:linear-gradient(90deg,#ff2e88,#7b2bff,#2255ff);color:#fff}
+.detailbtn:active,.playbtn:active,.livebtn:active{transform:scale(.97)}
+.detailbtn:focus-visible,.playbtn:focus-visible,.livebtn:focus-visible{outline:2px solid #22c8ff;outline-offset:2px}
+.empty .back{margin-top:12px}
+.detail{background:linear-gradient(140deg,#2b0640,#12082e 65%);border:1px solid #ffffff2a;border-radius:22px;padding:16px;margin:0 0 14px;box-shadow:0 0 22px #7b2bff44}
+.detail h2{margin:2px 0 4px;font-size:24px}
+.detail .meta{color:#b9b3d9;font-size:13px;margin:0 0 8px}
+.detail .rule{font-size:15px;line-height:1.5;margin:0 0 10px}
+.detail .note{color:#d8d2ff;font-size:13.5px;line-height:1.5;background:#ffffff10;border-radius:14px;padding:10px 12px;margin:0 0 10px}
+.detail-ico{font-size:38px;margin:10px 0 0}
+.livebtn{display:block;width:100%;padding:13px;font-size:15px;margin-top:4px}
+.preview{display:flex;flex-direction:column;align-items:center;gap:6px;margin:0 0 12px}
+.pv-cap{color:#b9b3d9;font-size:12.5px;text-align:center;margin:0;line-height:1.4}
+.pv-board{display:grid;grid-template-columns:repeat(8,1fr);width:min(300px,86vw);aspect-ratio:1;border-radius:12px;overflow:hidden;border:2px solid #ffffff33}
+.pv-cell{display:flex;align-items:center;justify-content:center;font-size:clamp(17px,5.4vw,26px);background:#e8dcc8;color:#111;line-height:1}
+.pv-cell.dark{background:#8a5a9e}
+.pv-svg{width:min(280px,82vw);height:auto}
+.pv-svg.wide{width:min(340px,90vw)}
+.pv-svg line{stroke:#ffffffaa;stroke-width:2.5}
+.pv-svg circle{fill:#fff}
+.pv-svg .pv-table{fill:#0a7a4b;stroke:#5a3418;stroke-width:6}
+.pv-svg .pv-pocket{fill:#07031a}
+.pv-svg .pv-lane{fill:#c98d4b}
+.pv-svg .pv-green{fill:#128a4d}
+.pv-blocks{display:grid;grid-template-columns:repeat(8,1fr);gap:2px;width:min(220px,70vw);aspect-ratio:8/10;background:#0a0524;border:2px solid #ffffff33;border-radius:12px;padding:4px}
+.pv-block{border-radius:3px;background:#ffffff12}
+.pv-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px}
+.pv-tile{background:#fff;color:#111;font-weight:900;border-radius:10px;padding:10px 12px;font-size:17px}
+.pv-end{color:#9fd8ff;font-weight:800;font-size:13px}
+.pv-die{font-size:44px;line-height:1;background:#fff;color:#111;border-radius:12px;padding:4px 8px}
+.pv-die.kept{outline:3px solid #2ee66b;outline-offset:2px}
+@media(prefers-reduced-motion:reduce){.detailbtn:active,.playbtn:active,.livebtn:active{transform:none}}
