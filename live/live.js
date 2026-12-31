@@ -16,7 +16,7 @@
     room: null, me: null, rooms: [], localStream: null, screenStream: null,
     facingMode: 'user', micOn: true, cameraOn: true, pollTimer: null, heartbeatTimer: null,
     afterSignal: 0, afterMessage: 0, peers: new Map(), iceServers: [{urls:'stun:stun.l.google.com:19302'}],
-    guestRequested: false, guestCheckAt: 0, mediaPromise: null, micAvailable: false, cameraAvailable: false, mediaNotice: '', likeQueue: 0, likeTimer: null, selectedFrom: null, busy: false, catalogSig:'', gameSig:'', battleSig:'', battleRooms:[], battleRoomsAt:0
+    guestRequested: false, guestCheckAt: 0, mediaPromise: null, mediaRestarting: false, videoWatchdog: null, micAvailable: false, cameraAvailable: false, mediaNotice: '', likeQueue: 0, likeTimer: null, selectedFrom: null, busy: false, catalogSig:'', gameSig:'', battleSig:'', battleRooms:[], battleRoomsAt:0
   };
 
   const els = {
@@ -101,6 +101,34 @@
     return true;
   }
   async function gum(constraints){ return navigator.mediaDevices.getUserMedia(constraints); }
+  const delay = ms => new Promise(resolve=>setTimeout(resolve,ms));
+  function liveTrack(kind){ return state.localStream?.getTracks().find(t=>t.kind===kind && t.readyState==='live') || null; }
+  function detachLocalVideos(){
+    // Erst alle lokalen Video-Elemente vom alten Stream loesen, damit die
+    // Android-WebView Kamera/Decoder wirklich freigibt (sonst schwarz/belegt).
+    if(els.preview?.srcObject) els.preview.srcObject = null;
+    $$('.video-tile.local video',els.grid).forEach(video=>{ video.srcObject = null; });
+  }
+  function stopTracks(kind = null){
+    const stream = state.localStream;
+    if(!stream) return;
+    if(!kind || kind === 'video') detachLocalVideos();
+    stream.getTracks().filter(t=>!kind || t.kind===kind).forEach(track=>{
+      track.onended = null; track.onmute = null; track.onunmute = null;
+      try{ track.stop(); }catch(e){}
+      stream.removeTrack(track);
+    });
+    if(!kind || kind === 'audio') state.micAvailable = false;
+    if(!kind || kind === 'video') state.cameraAvailable = false;
+  }
+  async function replaceAudioTrack(track){
+    for(const peer of state.peers.values()){
+      const sender = peer.pc.getSenders().find(x=>x.track?.kind === 'audio')
+        || peer.pc.getTransceivers?.().find(x=>x.sender && x.receiver?.track?.kind === 'audio')?.sender;
+      if(sender) await sender.replaceTrack(track).catch(()=>{});
+      else if(track && state.localStream) peer.pc.addTrack(track, state.localStream);
+    }
+  }
   async function tryAudioTrack(){
     let last;
     for(let level=0; level<2; level++){
@@ -108,7 +136,8 @@
         const stream = await gum({video:false,audio:audioConstraints(level)});
         const track = stream.getAudioTracks()[0];
         if(track) return track;
-      }catch(e){ last = e; if(e?.name === 'NotAllowedError') break; }
+        stream.getTracks().forEach(t=>t.stop());
+      }catch(e){ last = e; if(e?.name === 'NotAllowedError') break; await delay(250); }
     }
     if(last) throw last;
     return null;
@@ -120,99 +149,153 @@
         const stream = await gum({video:videoConstraints(level),audio:false});
         const track = stream.getVideoTracks()[0];
         if(track){ await resetCameraZoom(track); return track; }
-      }catch(e){ last = e; if(e?.name === 'NotAllowedError') break; }
+        stream.getTracks().forEach(t=>t.stop());
+      }catch(e){ last = e; if(e?.name === 'NotAllowedError') break; await delay(250); }
     }
     if(last) throw last;
     return null;
   }
+  function syncAvailability(){
+    state.cameraAvailable = !!liveTrack('video');
+    state.micAvailable = !!liveTrack('audio');
+  }
   function finishMedia(stream, notice = ''){
     stream.getVideoTracks().forEach(track=>{ resetCameraZoom(track); });
     state.localStream = stream;
-    state.cameraAvailable = stream.getVideoTracks().some(t=>t.readyState === 'live');
-    state.micAvailable = stream.getAudioTracks().some(t=>t.readyState === 'live');
+    syncAvailability();
     if(!state.micAvailable) state.micOn = false;
-    else if(!notice) state.micOn = true;
+    else if(!notice && !state.mediaRestarting) state.micOn = true;
     state.mediaNotice = notice;
     stream.getTracks().forEach(track=>{
       track.onended = () => {
         if(state.localStream !== stream) return;
-        state.cameraAvailable = stream.getVideoTracks().some(t=>t.readyState === 'live');
-        state.micAvailable = stream.getAudioTracks().some(t=>t.readyState === 'live');
+        syncAvailability(); attachPreview(); updateMediaInfo(); applyMediaState(); renderTiles();
+      };
+      track.onmute = () => {
+        if(state.localStream !== stream) return;
+        // Gemuteter Video-Track = schwarzes Bild. Kurz warten, dann einmal
+        // nur die Kamera getrennt neu starten statt schwarz stehen zu bleiben.
+        attachPreview(); renderTiles();
+        if(track.kind === 'video' && state.cameraOn && !state.mediaRestarting){
+          clearTimeout(state.videoWatchdog);
+          state.videoWatchdog = setTimeout(()=>{
+            if(track.readyState === 'live' && track.muted && state.cameraOn) restartKind('video').catch(()=>{});
+          },1400);
+        }
+      };
+      track.onunmute = () => {
+        if(state.localStream !== stream) return;
+        clearTimeout(state.videoWatchdog); syncAvailability();
         attachPreview(); updateMediaInfo(); applyMediaState(); renderTiles();
       };
     });
-    applyMediaState(); attachPreview(); updateMediaInfo();
+    applyMediaState(); attachPreview(); updateMediaInfo(); renderTiles();
     return stream;
   }
-  async function enableMedia(){
-    if(state.localStream?.active && (state.cameraAvailable || state.micAvailable)) return state.localStream;
-    if(state.mediaPromise) return state.mediaPromise;
+  async function startSeparateMedia(){
+    // Kamera und Mikro IMMER getrennt und nacheinander starten. Ein
+    // kombinierter Start loest auf Xiaomi/Android-WebView "Could not start
+    // audio source" / NotReadableError aus und hinterlaesst tote Tracks.
+    const stream = new MediaStream();
+    let audioError = null, videoError = null;
+    try{
+      const audioTrack = await tryAudioTrack();
+      if(audioTrack) stream.addTrack(audioTrack);
+    }catch(e){ audioError = e; }
+    await delay(200);
+    try{
+      const videoTrack = await tryVideoTrack();
+      if(videoTrack) stream.addTrack(videoTrack);
+    }catch(e){ videoError = e; }
+    if(!stream.getTracks().length) throw mediaError(videoError || audioError);
+    const notice = !stream.getAudioTracks().length
+      ? 'Kamera läuft. Mikrofon ist gerade nicht verfügbar – tippe unten auf „Mikro neu starten“.'
+      : !stream.getVideoTracks().length
+        ? 'Nur Mikrofon aktiv. Kamera ist gerade nicht verfügbar – tippe unten auf „Kamera neu starten“.'
+        : '';
+    return finishMedia(stream, notice);
+  }
+  async function fullMediaRestart(){
+    if(state.mediaRestarting) return state.localStream;
+    state.mediaRestarting = true;
+    const keepMicOn = state.micOn, keepCameraOn = state.cameraOn;
+    try{
+      // Alle alten Tracks (auch Bildschirm) stoppen und Geraete freigeben
+      // lassen, bevor getrennt neu gestartet wird.
+      stopTracks();
+      state.screenStream?.getTracks().forEach(t=>{ try{t.stop();}catch(e){} });
+      state.screenStream = null;
+      state.localStream = null;
+      attachPreview(); updateMediaInfo(); applyMediaState(); renderTiles();
+      await delay(450);
+      const stream = await startSeparateMedia();
+      state.micOn = keepMicOn && state.micAvailable;
+      state.cameraOn = keepCameraOn && state.cameraAvailable;
+      await replaceAudioTrack(liveTrack('audio'));
+      await replaceVideoTrack(liveTrack('video'));
+      finishMedia(stream, state.mediaNotice);
+      return stream;
+    }finally{ state.mediaRestarting = false; }
+  }
+  async function restartKind(kind){
+    if(state.mediaRestarting) return state.localStream;
+    state.mediaRestarting = true;
+    try{
+      if(!state.localStream) state.localStream = new MediaStream();
+      stopTracks(kind);               // alte/tote Tracks dieser Art stoppen
+      attachPreview(); updateMediaInfo(); applyMediaState(); renderTiles();
+      await delay(400);                // Android Zeit zum Freigeben geben
+      const track = kind === 'audio' ? await tryAudioTrack() : await tryVideoTrack();
+      if(!track) throw new Error(kind === 'audio' ? 'Mikrofon nicht gefunden.' : 'Kamera nicht gefunden.');
+      state.localStream.addTrack(track);
+      if(kind === 'audio'){ state.micOn = true; await replaceAudioTrack(track); }
+      else { state.cameraOn = true; await replaceVideoTrack(track); }
+      state.mediaNotice = '';
+      finishMedia(state.localStream);
+      return state.localStream;
+    }catch(e){
+      // Getrennt ging nicht (belegt): einmal alles stoppen und getrennt neu.
+      state.mediaRestarting = false;
+      if(['NotReadableError','TrackStartError'].includes(e?.name)) return fullMediaRestart();
+      throw e;
+    }finally{ state.mediaRestarting = false; }
+  }
+  async function enableMedia(forceRestart = false){
     if(!navigator.mediaDevices?.getUserMedia) throw new Error('Kamera wird auf diesem Gerät nicht unterstützt.');
+    if(state.mediaPromise) return state.mediaPromise;
     state.mediaPromise = (async () => {
-      let last;
-      // 1) Normal: Kamera + Mikro zusammen, von gut nach einfach.
-      for(let level=0; level<3; level++){
-        try{
-          const stream = await gum({video:videoConstraints(level),audio:audioConstraints(level === 0 ? 0 : 1)});
-          if(stream.getVideoTracks().length) return finishMedia(stream);
-          stream.getTracks().forEach(t=>t.stop());
-        }catch(e){ last = e; if(['NotReadableError','TrackStartError','NotAllowedError'].includes(e?.name)) break; }
+      syncAvailability();
+      if(forceRestart) return fullMediaRestart();
+      if(state.cameraAvailable && state.micAvailable) return state.localStream;
+      if(state.localStream?.getTracks().length){
+        // Teilweise aktiv (z. B. Kamera schwarz / Mikro fehlt): nur das
+        // Fehlende getrennt neu starten, nicht den kaputten Stand behalten.
+        if(!state.micAvailable && state.cameraAvailable) return restartKind('audio');
+        if(!state.cameraAvailable && state.micAvailable) return restartKind('video');
+        return fullMediaRestart();
       }
-      // 2) Mikro-Fallback: Kamera läuft auch ohne Ton weiter.
-      //    Danach Mikro einzeln nachholen (oft klappt es getrennt).
-      try{
-        const videoTrack = await tryVideoTrack();
-        if(videoTrack){
-          const stream = new MediaStream([videoTrack]);
-          try{
-            const audioTrack = await tryAudioTrack();
-            if(audioTrack) stream.addTrack(audioTrack);
-          }catch(e){ /* Kamera bleibt an, Mikro fehlt ehrlich */ }
-          return finishMedia(stream, stream.getAudioTracks().length ? '' :
-            'Kamera läuft. Mikrofon ist gerade nicht verfügbar – tippe unten auf Mikro, um es erneut zu versuchen.');
-        }
-      }catch(e){ last = e; }
-      // 3) Kamera-Fallback: wenigstens Mikrofon, ehrlich angezeigt.
-      try{
-        const audioTrack = await tryAudioTrack();
-        if(audioTrack) return finishMedia(new MediaStream([audioTrack]),
-          'Nur Mikrofon aktiv. Kamera ist gerade nicht verfügbar – tippe unten auf Kamera, um es erneut zu versuchen.');
-      }catch(e){ last = e; }
-      throw mediaError(last);
+      return startSeparateMedia();
     })();
     try{ return await state.mediaPromise; }
     finally{ state.mediaPromise = null; }
   }
   async function retryMicrophone(){
-    if(state.micAvailable){ state.micOn = !state.micOn; applyMediaState(); return; }
+    if(state.micAvailable && liveTrack('audio')){ state.micOn = !state.micOn; applyMediaState(); return; }
     try{
-      const track = await tryAudioTrack();
-      if(!track) throw new Error('Mikrofon nicht gefunden.');
-      if(!state.localStream) state.localStream = new MediaStream();
-      state.localStream.addTrack(track);
-      state.micAvailable = true; state.micOn = true; state.mediaNotice = '';
-      for(const peer of state.peers.values()){
-        const sender = peer.pc.getSenders().find(x=>x.track?.kind === 'audio');
-        if(sender) await sender.replaceTrack(track).catch(()=>{});
-        else peer.pc.addTrack(track, state.localStream);
-      }
-      finishMedia(state.localStream); toast('Mikrofon ist jetzt an.');
-    }catch(e){ toast(mediaError(e).message); }
+      await restartKind('audio');
+      toast(state.micAvailable ? 'Mikrofon ist jetzt an.' : (state.mediaNotice || 'Mikrofon nicht verfügbar.'));
+    }catch(e){ toast(mediaError(e).message); attachPreview(); updateMediaInfo(); applyMediaState(); renderTiles(); }
   }
   async function retryCamera(){
-    if(state.cameraAvailable){ state.cameraOn = !state.cameraOn; applyMediaState(); renderTiles(); return; }
+    const track = liveTrack('video');
+    if(state.cameraAvailable && track && !track.muted){ state.cameraOn = !state.cameraOn; applyMediaState(); renderTiles(); attachPreview(); return; }
     try{
-      const track = await tryVideoTrack();
-      if(!track) throw new Error('Kamera nicht gefunden.');
-      if(!state.localStream) state.localStream = new MediaStream();
-      state.localStream.addTrack(track);
-      state.cameraAvailable = true; state.cameraOn = true; state.mediaNotice = '';
-      await replaceVideoTrack(track);
-      finishMedia(state.localStream); toast('Kamera ist jetzt an.');
-    }catch(e){ toast(mediaError(e).message); }
+      await restartKind('video');
+      toast(state.cameraAvailable ? 'Kamera ist jetzt an.' : (state.mediaNotice || 'Kamera nicht verfügbar.'));
+    }catch(e){ toast(mediaError(e).message); attachPreview(); updateMediaInfo(); applyMediaState(); renderTiles(); }
   }
   function attachPreview(){
-    const hasVideo = !!state.localStream?.getVideoTracks().some(t=>t.readyState === 'live');
+    const hasVideo = !!state.localStream?.getVideoTracks().some(t=>t.readyState === 'live' && !t.muted && t.enabled);
     els.preview.srcObject = hasVideo ? state.localStream : null;
     els.previewWrap?.classList.toggle('has-video', hasVideo);
     els.previewEmpty.hidden = hasVideo;
@@ -239,8 +322,8 @@
     state.localStream?.getVideoTracks().forEach(t=>t.enabled = state.cameraOn && state.cameraAvailable);
     els.micBtn.classList.toggle('off',!state.micOn || !state.micAvailable);
     els.cameraBtn.classList.toggle('off',!state.cameraOn || !state.cameraAvailable);
-    els.micBtn.querySelector('span').textContent = !state.micAvailable ? 'Mikro fehlt' : (state.micOn ? 'Mikro an' : 'Mikro aus');
-    els.cameraBtn.querySelector('span').textContent = !state.cameraAvailable ? 'Kamera fehlt' : (state.cameraOn ? 'Kamera an' : 'Kamera aus');
+    els.micBtn.querySelector('span').textContent = !state.micAvailable ? 'Mikro neu starten' : (state.micOn ? 'Mikro an' : 'Mikro aus');
+    els.cameraBtn.querySelector('span').textContent = !state.cameraAvailable ? 'Kamera neu starten' : (state.cameraOn ? 'Kamera an' : 'Kamera aus');
   }
   async function replaceVideoTrack(track){
     for(const peer of state.peers.values()){
@@ -256,10 +339,9 @@
     if(!state.localStream?.active){ try{ await enableMedia(); }catch(e){ state.facingMode = previous; toast(e.message); } return; }
     // Nur Video neu holen, Mikro-Track behalten: ein zweiter Audio-Start
     // neben dem laufenden Mikrofon verursacht "Could not start audio source".
-    const oldVideo = state.localStream.getVideoTracks()[0] || null;
-    oldVideo?.stop();
-    if(oldVideo) state.localStream.removeTrack(oldVideo);
-    state.cameraAvailable = false; attachPreview(); updateMediaInfo(); applyMediaState();
+    stopTracks('video');
+    attachPreview(); updateMediaInfo(); applyMediaState(); renderTiles();
+    await delay(400);
     try{
       const track = await tryVideoTrack();
       if(!track) throw new Error('Kamera nicht gefunden.');
@@ -291,7 +373,9 @@
     }catch(e){ if(e.name !== 'NotAllowedError') toast('Bildschirmfreigabe nicht möglich.'); }
   }
   function stopMedia(){
-    state.localStream?.getTracks().forEach(t=>t.stop());
+    clearTimeout(state.videoWatchdog);
+    detachLocalVideos();
+    state.localStream?.getTracks().forEach(t=>{ t.onended=null; t.onmute=null; t.onunmute=null; try{t.stop();}catch(e){} });
     state.screenStream?.getTracks().forEach(t=>t.stop());
     state.localStream = null; state.screenStream = null; state.micAvailable = false; state.cameraAvailable = false; state.mediaNotice = ''; attachPreview(); updateMediaInfo(); applyMediaState();
   }
@@ -439,7 +523,7 @@
       const stream = person.is_me ? (state.screenStream || state.localStream) : state.peers.get(person.user_id)?.stream;
       if(stream && video.srcObject !== stream) video.srcObject = stream;
       if(!stream && video.srcObject) video.srcObject = null;
-      tile.classList.toggle('has-video',!!stream?.getVideoTracks().some(t=>t.readyState === 'live'));
+      tile.classList.toggle('has-video',!!stream?.getVideoTracks().some(t=>t.readyState === 'live' && !t.muted && t.enabled));
       video.play?.().catch(()=>{});
     });
     existing.forEach((tile,id)=>{ if(!keep.has(id)) tile.remove(); });
@@ -990,5 +1074,5 @@
   }
 
   bind(); renderGifts(); renderCatalog(); loadRooms();
-  window.FlivantoLive = {loadRooms,startLive,joinRoom,leaveRoom,enableMedia,retryMicrophone,retryCamera,flipCamera,state};
+  window.FlivantoLive = {loadRooms,startLive,joinRoom,leaveRoom,enableMedia,retryMicrophone,retryCamera,flipCamera,fullMediaRestart,state};
 })();
