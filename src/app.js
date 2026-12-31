@@ -35,10 +35,12 @@ const ROLES = { user: 0, moderator: 1, admin: 2, superadmin: 3 };
 // darf am Floor/Schutz vorbeifuehren, nur weil das andere Flag fehlt.
 const MAIN_ADMIN_USERNAME = 'mrflammenfurz';
 function isMainAdmin(u) {
+  // Snapshot 72 (KI7): Admin nur MrFlammenfurz - Flag an fremdem Namen
+  // gibt weder Admin noch Wallet-Floor (Guthaben wird nie gesenkt).
   if (!u) return false;
-  if (u.is_main_admin === 1 || u.is_main_admin === true) return true;
   return String(u.username || '').toLowerCase() === MAIN_ADMIN_USERNAME
-    && (u.is_admin === 1 || u.is_admin === true || ROLES[u.role] >= ROLES.admin);
+    && (u.is_main_admin === 1 || u.is_main_admin === true
+      || u.is_admin === 1 || u.is_admin === true || ROLES[u.role] >= ROLES.admin);
 }
 function roleOf(u) {
   if (isMainAdmin(u)) return 'superadmin';
@@ -201,7 +203,8 @@ export function berlinToday(date = new Date()) {
   return { y: get('year'), m: get('month'), d: get('day') };
 }
 export function ageFromBirthdate(birthdate, today = berlinToday()) {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(birthdate ?? ''));
+  if (typeof birthdate !== 'string') return null; // Snapshot 72 (KI8)
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(birthdate);
   if (!m) return null;
   const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
   const probe = new Date(Date.UTC(y, mo - 1, d));
@@ -363,12 +366,22 @@ function cleanLinkLabel(raw, hostname) {
 // wurden jedem Besucher als klickbares Ziel angeboten (internes Netz
 // des Besuchers, Router-/Intranet-Seiten). URL-Parser normalisiert
 // Dezimal-/Hex-IPs schon auf Dotted-Quad, hier zaehlt der Bereich.
+function isPrivateV4(a, b) {
+  return a === 0 || a === 10 || a === 127 || a >= 224
+    || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254)
+    || (a === 172 && b >= 16 && b <= 31) || (a === 192 && (b === 168 || b === 0 || b === 88))
+    || (a === 198 && (b === 18 || b === 19 || b === 51)) || (a === 203 && b === 0);
+}
 function isPublicLinkHostname(hostname) {
   const h = String(hostname || '').toLowerCase().replace(/\.$/, '');
   // Snapshot 70 (KI8, 2480): .lan/.corp/.intranet/.onion/.localdomain
   // und IPv6-Doku/NAT64/ORCHID/Discard sind keine oeffentlichen Ziele.
   if (!h || h === 'localhost'
       || /\.(localhost|local|internal|home\.arpa|invalid|test|example|lan|corp|intranet|onion|localdomain|home)$/.test(h)) return false;
+  // Snapshot 72 (KI8): Localhost-DNS + eingebettete private IPv4 im Namen.
+  if (/(^|\.)(lvh\.me|localtest\.me|vcap\.me)$/.test(h)) return false;
+  { const emb = /^(\d{1,3})[.-](\d{1,3})[.-](\d{1,3})[.-](\d{1,3})\./.exec(h);
+    if (emb && isPrivateV4(Number(emb[1]), Number(emb[2]))) return false; }
   if (h.startsWith('[')) { // IPv6-Literal: nur global unicast grob
     const ip = h.slice(1, -1);
     if (ip === '::1' || ip === '::' || ip.startsWith('fe8') || ip.startsWith('fe9')
@@ -376,7 +389,8 @@ function isPublicLinkHostname(hostname) {
         || ip.startsWith('fd') || ip.startsWith('ff') || ip.startsWith('::ffff:')
         || ip.startsWith('2001:db8:') || ip === '2001:db8::'
         || ip.startsWith('64:ff9b:') || ip.startsWith('100::')
-        || /^2001:(0|2|1[0-9a-f]):/.test(ip)) return false;
+        || ip.startsWith('fec') || ip.startsWith('fed') || ip.startsWith('fee') || ip.startsWith('fef')
+        || /^2001:([0-9a-f]|1[0-9a-f]|2[0-9a-f]):/.test(ip)) return false; // Snapshot 72: fec0::/10 + ORCHID 2001:10-2f
     return h.includes('.') || ip.includes(':');
   }
   const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
@@ -539,7 +553,7 @@ function publicUser(u, { self = false, canSee = null } = {}) {
     email_verified: !!u.email_verified_at,
     // capability flags only for the owner; nothing public marks an admin
     can_moderate: ROLES[roleOf(u)] >= ROLES.moderator,
-    can_admin: ROLES[roleOf(u)] >= ROLES.admin,
+    can_admin: isMainAdmin(u), // Snapshot 72: Admin-Menue nur MrFlammenfurz
     // Snapshot 42: eigener Rang nur fuer das eigene Konto (Admin-UI
     // sperrt Gleich-/Hoeherrang-Ziele ehrlich statt aktiver Buttons,
     // die der Server ablehnt). Fremde Payloads enthalten nie role.
@@ -801,6 +815,7 @@ function verifyLandingPage(token) {
 <body style="font-family:system-ui;background:#0b0614;color:#fff;text-align:center;padding:3rem 1rem">
 <h1>Flivanto</h1><p id="s">E-Mail wird bestätigt …</p>
 <script>
+try{history.replaceState(null,'','/api/verify-email')}catch(e){} // Snapshot 72 (KI8): Token nicht in History
 fetch('/api/verify-email',{method:'POST',headers:{'content-type':'application/json','x-flivanto-csrf':'1'},
 body:JSON.stringify({token:${scriptJson(token)}})})
 .then(r=>r.json()).then(d=>{ if(d.ok){ location.href='/'; }
@@ -878,7 +893,7 @@ async function resendVerification(env, req, body) {
   // Snapshot 57 (KI8): Checkbox ist auch hier echt (Frontend sendet
   // human:true), kein Captcha/Turnstile - nur "Ich bin kein Roboter".
   if (!humanOk(body)) return fail(403, 'human_required', 'Bitte bestätige: Ich bin kein Roboter.');
-  const email = norm(body.email);
+  const email = isStr(body.email) ? norm(body.email) : ''; // Snapshot 72 (KI8)
   const generic = json(202, { ok: true, message: 'Wenn ein Konto existiert, wurde ein neuer Link gesendet.' });
   if (!isEmail(email)) return generic;
   // Snapshot 50: auch pro IP, sonst Mail-Bombing vieler Adressen /
@@ -952,7 +967,7 @@ async function login(env, req, body) {
 
 async function passwordResetRequest(env, req, body) {
   if (!humanOk(body)) return fail(403, 'human_required', 'Bitte bestätige: Ich bin kein Roboter.');
-  const email = norm(body.email);
+  const email = isStr(body.email) ? norm(body.email) : ''; // Snapshot 72 (KI8)
   const generic = json(202, { ok: true, message: 'Wenn ein Konto existiert, wurde ein Link gesendet.' });
   if (!isEmail(email)) return generic;
   if (!(await limitBy(env, req, 'pwreset-ip', '', 10, 3600))) return generic;
@@ -1175,11 +1190,18 @@ function profileImageHasMetadata(mime, b) {
       if (b[i] !== 0xff) return false;
       let marker = b[i + 1];
       while (marker === 0xff && i + 2 < b.length) { i++; marker = b[i + 1]; }
-      if (marker === 0xda || marker === 0xd9) return false;
+      if (marker === 0xda) { // SOS: EOI muss am Dateiende stehen (kein Anhaengsel)
+        for (let j = i + 2; j + 1 < b.length; j++)
+          if (b[j] === 0xff && b[j + 1] === 0xd9) return j !== b.length - 2;
+        return false;
+      }
+      if (marker === 0xd9) return i + 2 !== b.length; // Anhaengsel hinter EOI
       if (marker >= 0xd0 && marker <= 0xd8) { i += 2; continue; }
       const segLen = be16(i + 2);
       if (segLen < 2 || i + 2 + segLen > b.length) return false;
-      if (marker === 0xe1 || marker === 0xfe || marker === 0xed) return true; // APP1 Exif/XMP, COM, APP13
+      // Snapshot 72 (KI6): Allowlist - nur APP0 (JFIF) frei, jedes
+      // andere APPn/COM kann GPS/Text tragen (APP2 ging durch).
+      if ((marker >= 0xe1 && marker <= 0xef) || marker === 0xfe) return true;
       i += 2 + segLen;
     }
     return false;
@@ -1189,8 +1211,9 @@ function profileImageHasMetadata(mime, b) {
     while (off + 12 <= b.length) {
       const len = be32(off), type = ascii(off + 4, 4);
       if (len > b.length || off + 12 + len > b.length) return false;
-      if (['eXIf', 'tEXt', 'iTXt', 'zTXt'].includes(type)) return true;
-      if (type === 'IEND') return false;
+      // Snapshot 72 (KI6): Allowlist statt Blocklist, Anhaengsel verboten.
+      if (!['IHDR', 'PLTE', 'tRNS', 'IDAT', 'IEND'].includes(type)) return true;
+      if (type === 'IEND') return off + 12 + len !== b.length;
       off += 12 + len;
     }
     return false;
@@ -1200,7 +1223,7 @@ function profileImageHasMetadata(mime, b) {
     while (off + 8 <= b.length) {
       const type = ascii(off, 4), len = le32(off + 4), data = off + 8;
       if (len > b.length || data + len > b.length) return false;
-      if (type === 'EXIF' || type === 'XMP ') return true;
+      if (!['VP8 ', 'VP8L', 'VP8X', 'ANIM', 'ANMF', 'ALPH'].includes(type)) return true; // Snapshot 72: ICCP/EXIF/XMP raus
       if (type === 'VP8X' && len >= 1 && (b[data] & 0x08)) return true;
       off = data + len + (len % 2);
     }
@@ -1218,7 +1241,7 @@ function profileImageHasMetadata(mime, b) {
     };
     while (i < b.length) {
       const tag = b[i++];
-      if (tag === 0x3b) return false;
+      if (tag === 0x3b) return i !== b.length; // Anhaengsel hinter GIF-Ende
       if (tag === 0x21) {
         const label = b[i++];
         if ([0xfe, 0xff, 0x01].includes(label)) return true;
@@ -1665,7 +1688,7 @@ async function walletExchange(env, req, user, body) {
       ? fail(402, 'wallet_floor_protected', 'Guthaben darf nicht unter die geschützte Grenze fallen.')
       : fail(402, 'insufficient_balance', 'Nicht genug Guthaben.');
   }
-  return json(200, { ok: true, duplicate: result.duplicate, wallet: walletView(result.wallet) });
+  return json(200, { ok: true, duplicate: result.duplicate, direction, amount, coins_delta: coinsDelta, diamonds_delta: diamondsDelta, wallet: walletView(result.wallet) }); // Snapshot 72: volles Echo
 }
 
 // ---------- reports / moderation / admin ----------
@@ -2890,7 +2913,8 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
     // moderation (moderator+) and admin (admin+); invisible to everyone else
     if (path.startsWith('/api/moderation/') || path.startsWith('/api/admin/')) {
       const isAdminArea = path.startsWith('/api/admin/');
-      if (!requireRole(user, isAdminArea ? 'admin' : 'moderator')) return fail(404, 'not_found', 'Nicht gefunden.');
+      // Snapshot 72 (KI7): Admin-Bereich nur MrFlammenfurz, Reports moderator+.
+      if (isAdminArea ? !isMainAdmin(user) : !requireRole(user, 'moderator')) return fail(404, 'not_found', 'Nicht gefunden.');
 
       if (path === '/api/moderation/reports' && method === 'GET') {
         // Snapshot 62 (KI8, 1676): Admin-/Mod-Lesezugriffe waren
@@ -2991,7 +3015,8 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
           try { await run(env, 'UPDATE users SET suspended_until=NULL, suspension_kind=NULL WHERE id=?1', target.id); } catch { /* Spalten legt Router an */ }
         } else if (action === 'role') {
           const role = isStr(body.role) ? body.role : '';
-          if (!(role in ROLES)) return fail(400, 'invalid_role', 'Ungültiger Rang.');
+          // Snapshot 72 (KI7): per API nur user/moderator, kein zweiter Admin.
+          if (!['user', 'moderator'].includes(role)) return fail(400, 'invalid_role', 'Ungültiger Rang.');
           if (isMainAdmin(target)) return fail(403, 'main_admin_protected', 'Haupt-Admin ist geschützt.');
           // Kein Gleichrang per API: auch ein Superadmin macht per API
           // keinen zweiten Superadmin (nur Operator-SQL).
@@ -3016,7 +3041,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
           if (result?.conflict) return fail(409, 'idempotency_conflict', 'Diese Änderung wurde bereits anders gestartet.');
           if (!result) return fail(402, 'wallet_floor_protected', 'Guthaben darf nicht unter die geschützte Grenze fallen.');
           if (!result.duplicate) await audit(env, user, 'wallet_adjust', target.id, { coinsDelta, diamondsDelta });
-          return json(200, { ok: true, duplicate: result.duplicate, wallet: walletView(result.wallet) });
+          return json(200, { ok: true, duplicate: result.duplicate, user: { id: target.id, username: target.username }, coins_delta: coinsDelta, diamonds_delta: diamondsDelta, wallet: walletView(result.wallet) }); // Snapshot 72: Ziel-Echo
         }
         await audit(env, user, action, target.id,
           action === 'role' ? { role: body.role }

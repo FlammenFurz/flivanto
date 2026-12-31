@@ -408,9 +408,10 @@ function sessionClearCookie(url) {
 // Wie legacy.js/app.js/moderation.js: is_main_admin ODER (MrFlammenfurz
 // UND Admin-Flag/Rang); das Legacy-Flag is_admin zählt als mindestens
 // 'admin', auch wenn role noch auf 'user'/'moderator' steht.
-const isMainAdmin = u => !!u && (strictFlag(u.is_main_admin) ||
-  (typeof u.username === 'string' && u.username.toLowerCase() === 'mrflammenfurz' &&
-    (strictFlag(u.is_admin) || u.role === 'admin' || u.role === 'superadmin')));
+const isMainAdmin = u => !!u && typeof u.username === 'string'
+  && u.username.toLowerCase() === 'mrflammenfurz' // Snapshot 72: Admin nur MrFlammenfurz
+  && (strictFlag(u.is_main_admin) || strictFlag(u.is_admin)
+    || u.role === 'admin' || u.role === 'superadmin');
 function effectiveRole(u) {
   if (isMainAdmin(u)) return 'superadmin';
   const role = u && ROLES.includes(u.role) ? u.role : 'user';
@@ -1329,10 +1330,23 @@ export async function handleChatRooms(request, env, path) {
       const target = await env.DB.prepare(
         `SELECT u.id FROM users u WHERE u.id=? AND ${eligibleSql('u')}`).bind(targetId).first();
       if (!target) return fail(404, 'user_not_found', 'Nutzer nicht gefunden');
-      // Nur blocks-Zeile: kein Unmatch/Unfollow wie beim Dating-Block,
-      // beide bleiben ggf. im Raum, Nachrichten werden ausgeblendet.
-      const r = await env.DB.prepare('INSERT OR IGNORE INTO blocks (blocker_id,blocked_id) VALUES (?,?)')
-        .bind(me.id, targetId).run();
+      // Snapshot 72 (KI6): Block beendet Match/Follow wie /block, sonst
+      // belebt Entblocken beides wieder. Tabellen koennen fehlen -> try.
+      const a = Math.min(me.id, targetId), b = Math.max(me.id, targetId);
+      let r;
+      try {
+        const batch = await env.DB.batch([
+          env.DB.prepare('INSERT OR IGNORE INTO blocks (blocker_id,blocked_id) VALUES (?,?)').bind(me.id, targetId),
+          env.DB.prepare('UPDATE matches SET unmatched_at=CURRENT_TIMESTAMP,unmatched_by=? WHERE user_a_id=? AND user_b_id=? AND unmatched_at IS NULL').bind(me.id, a, b),
+          env.DB.prepare('DELETE FROM follows WHERE (follower_id=? AND following_id=?) OR (follower_id=? AND following_id=?)').bind(me.id, targetId, targetId, me.id),
+          env.DB.prepare('DELETE FROM follow_requests WHERE (requester_id=? AND target_id=?) OR (requester_id=? AND target_id=?)').bind(me.id, targetId, targetId, me.id),
+          env.DB.prepare('DELETE FROM video_likes WHERE (user_id=? AND video_id IN (SELECT id FROM videos WHERE user_id=?)) OR (user_id=? AND video_id IN (SELECT id FROM videos WHERE user_id=?))').bind(me.id, targetId, targetId, me.id),
+        ]);
+        r = batch[0];
+      } catch {
+        r = await env.DB.prepare('INSERT OR IGNORE INTO blocks (blocker_id,blocked_id) VALUES (?,?)')
+          .bind(me.id, targetId).run();
+      }
       return json({ ok: true, blocked_user_id: targetId,
                     duplicate: !(r.meta && r.meta.changes) });
     }
@@ -1369,6 +1383,8 @@ export async function handleChatRooms(request, env, path) {
       const sql = roomSelectSql() + `
         WHERE (${eligibleSql('cu')} OR r.creator_id=? OR ?=1)
           AND (r.creator_id=? OR ?=1 OR NOT EXISTS (SELECT 1 FROM chat_room_bans bn WHERE bn.room_id=r.id AND bn.user_id=?))
+          AND (r.creator_id=? OR ?=1 OR EXISTS (SELECT 1 FROM chat_room_members mb WHERE mb.room_id=r.id AND mb.user_id=?)
+               OR NOT EXISTS (SELECT 1 FROM blocks bk WHERE (bk.blocker_id=? AND bk.blocked_id=r.creator_id) OR (bk.blocker_id=r.creator_id AND bk.blocked_id=?)))
           ${mine ? 'AND EXISTS (SELECT 1 FROM chat_room_members mm WHERE mm.room_id=r.id AND mm.user_id=?)' : ''}
           ${like ? `AND (r.name LIKE ? ESCAPE '\\' OR r.description LIKE ? ESCAPE '\\'
                      OR cu.username LIKE ? ESCAPE '\\' OR cu.display_name LIKE ? ESCAPE '\\')` : ''}
@@ -1376,7 +1392,8 @@ export async function handleChatRooms(request, env, path) {
         LIMIT ? OFFSET ?`;
       const globalMod = roleRank(effectiveRole(me)) >= roleRank('moderator') ? 1 : 0;
       const binds = [...roomSelectBinds(me.id, globalMod),
-        me.id, globalMod, me.id, globalMod, me.id];
+        me.id, globalMod, me.id, globalMod, me.id,
+        me.id, globalMod, me.id, me.id, me.id]; // Snapshot 72 (KI6): Block-Erstellter raus
       if (mine) binds.push(me.id);
       if (like) binds.push(like, like, like, like);
       binds.push(limit, offset);
@@ -1495,6 +1512,12 @@ export async function handleChatRooms(request, env, path) {
   if (seg.length === 1) {
     if (method === 'GET') {
       if (!room) return fail(404, 'room_not_found', 'Raum nicht gefunden');
+      if (!membership && !power.canModerate && room.creator_id !== me.id) {
+        const blocked = await env.DB.prepare(
+          `SELECT 1 AS x FROM blocks WHERE (blocker_id=? AND blocked_id=?) OR (blocker_id=? AND blocked_id=?)`)
+          .bind(me.id, room.creator_id, room.creator_id, me.id).first().catch(() => null);
+        if (blocked) return fail(404, 'room_not_found', 'Raum nicht gefunden'); // Snapshot 72 (KI6)
+      }
       if (await roomBanBlocks(env, room, membership, power, me) ||
           (!membership && !power.canModerate && await isRoomBanned(env, roomId, me.id)))
         return fail(403, 'room_banned', 'Du bist in diesem Raum gesperrt.');

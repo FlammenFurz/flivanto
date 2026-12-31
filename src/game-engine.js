@@ -408,10 +408,11 @@ export function gamePlayer(u, i) {
     ? String(src.seat)
     : (src.id != null && String(src.id).trim() !== '' ? String(src.id) : `seat-${idx}`);
   return { seat,
-    user_id: 'user_id' in src
+    // Snapshot 72 (KI4): Bot ist nie ein Mensch (user_id/username null).
+    user_id: src.is_ai ? null : ('user_id' in src
       ? (typeof src.user_id === 'number' || typeof src.user_id === 'string' ? src.user_id : null)
-      : (typeof src.id === 'number' || typeof src.id === 'string' ? src.id : null),
-    username: name(src.username),
+      : (typeof src.id === 'number' || typeof src.id === 'string' ? src.id : null)),
+    username: src.is_ai ? null : name(src.username),
     display_name: name(src.display_name) || name(src.name)
       || (src.is_ai ? BOT_NAMES[idx % BOT_NAMES.length] : name(src.username) || 'Spieler'),
     is_ai: !!src.is_ai, color: ['rot', 'blau', 'grün', 'gelb'][idx % 4] };
@@ -420,7 +421,8 @@ const playerName = (p) => p ? (p.display_name || p.username || (p.is_ai ? 'Bot' 
 // Snapshot 69 (KI4): Kein Sitz (null/undefined/'') ist NIE ein Spieler -
 // vorher matchte String(null) einen Sitz namens 'null' und '' einen
 // leeren Sitz, Zuschauer bekamen so fremde Haende/Zuege.
-const seatKey = (seat) => (seat == null || seat === '' ? null : String(seat));
+const seatKey = (seat) => (typeof seat === 'string' && seat !== '' ? seat
+  : (typeof seat === 'number' && Number.isFinite(seat) ? String(seat) : null)); // Snapshot 72 (KI4): keine Array/Objekt-Coercion
 // Sitz-Maps ohne Prototyp: Sitze wie '__proto__'/'constructor' aus
 // Altbestand duerfen Haende/Antworten/Punkte nicht schlucken
 // (plain {} setzte bei '__proto__' den Prototyp statt eines Eintrags,
@@ -1611,12 +1613,13 @@ function quizReveal(st, now, awards, reason) {
 // um = Aufloesung, Aufloesung vorbei = naechste Frage. Ohne
 // aktive Menschen (nur Bots) laeuft das Spiel ehrlich zu Ende.
 export function quizAdvance(st, now = Date.now(), strength = 'normal',
-  awards = []) {
+  awards = [], budget = Infinity) { // Snapshot 72 (KI4): Kappe gilt auch im Quiz
   const moves = [];
   let changed = false;
   if (!isQuiz(st) || st.game_over) return { changed, moves };
   st.scores = seatMap(st.scores); // Direktaufruf ohne normalizeState
   for (let guard = 0; guard < QUIZ.rounds * 3 + 3; guard++) {
+    if (moves.length >= budget) break;
     if (st.phase === 'reveal') {
       // Snapshot 69 (KI4): Reveal in Runde 10 (Altbestand) startete
       // eine 11. Frage mit round=10 - jetzt ehrlich Ende + Award.
@@ -1629,8 +1632,9 @@ export function quizAdvance(st, now = Date.now(), strength = 'normal',
         changed = true;
         break;
       }
-      const noHumans = !quizActive(st).some((p) => !p.is_ai);
-      if (!noHumans && now < (st.reveal_until || 0)) break;
+      // Snapshot 72 (KI4): Aufloesung auch bot-only sichtbar warten,
+      // damit Bot-Platz uebernommen werden kann (tick treibt weiter).
+      if (now < (st.reveal_until || 0)) break;
       st.round = Math.min(QUIZ.rounds, (st.round || 1) + 1);
       quizStartQuestion(st, now);
       moves.push({ seat: null, name: null, action: 'next_question',
@@ -1642,9 +1646,11 @@ export function quizAdvance(st, now = Date.now(), strength = 'normal',
     if (quizEnsureBotPlans(st, strength, now)) changed = true;
     const active = quizActive(st);
     const humans = active.filter((p) => !p.is_ai);
-    const allHumansAnswered = humans.every((p) => st.quiz_answers?.[p.seat]);
+    const allHumansAnswered = humans.length > 0
+      && humans.every((p) => st.quiz_answers?.[p.seat]); // Snapshot 72: nicht vakuum-wahr
     let submitted = false;
     for (const p of active) {
+      if (moves.length >= budget) break;
       if (!p.is_ai || st.quiz_answers?.[p.seat]) continue;
       const plan = st.quiz_bot_plan?.[p.seat];
       if (!plan) continue; // spaet erstellter Plan zaehlt trotzdem (due_at wird gekappt)
@@ -4290,8 +4296,9 @@ export function botMove(st, seat, strength = 'normal') {
     quizEnsureBotPlans(st, strength, now);
     const plan = st.quiz_bot_plan?.[st.players[idx].seat];
     if (!plan || plan.due_at > st.deadline_at) return null;
-    const humansDone = quizActive(st).filter((pl) => !pl.is_ai)
-      .every((pl) => st.quiz_answers?.[pl.seat]);
+    const quizHumans = quizActive(st).filter((pl) => !pl.is_ai);
+    const humansDone = quizHumans.length > 0
+      && quizHumans.every((pl) => st.quiz_answers?.[pl.seat]); // Snapshot 72
     if (plan.due_at > now && !humansDone) return null; // noch denken
     return { action: 'answer', body: { choice: plan.choice } };
   }
@@ -4392,7 +4399,7 @@ export function runBots(st, strength = 'normal', maxMoves = 60) {
     // Bots antworten gleichzeitig nach Denkzeit; tick loest auch
     // Timeout/Aufloesung/naechste Frage aus. Jede Zustandsaenderung
     // bekommt einen Move-Eintrag, damit tickOnly sie speichert.
-    const out = quizAdvance(st, Date.now(), strength, awards);
+    const out = quizAdvance(st, Date.now(), strength, awards, cap);
     moves.push(...out.moves);
     if (out.changed && !moves.length) {
       moves.push({ seat: null, name: null, action: 'tick',
