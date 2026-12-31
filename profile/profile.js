@@ -660,11 +660,12 @@
         if (d) parts.push(d + ' 💎');
         var meta = [];
         if (t.created_at) meta.push(fmtDate(t.created_at));
-        if (t.id != null) meta.push('Nr. ' + t.id);
+        if (t.id != null) meta.push('Nr. ' + (t.source ? t.source + '-' : '') + t.id);
         if (t.coins_after != null) meta.push('Coins danach: ' + fmtNum(t.coins_after));
         if (t.diamonds_after != null) meta.push('Diamanten danach: ' + fmtNum(t.diamonds_after));
         return '<div class="flv-kv"><span>' +
-          esc(txLabel(t.kind) + (t.detail ? ' · ' + t.detail : '')) +
+          esc(txLabel(t.kind) + (t.detail
+            ? ' · ' + String(t.detail).replace(/_/g, ' ') : '')) +
           (meta.length ? '<br><small>' + esc(meta.join(' · ')) + '</small>' : '') +
           '</span><b>' + esc(parts.join(' · ') || '0') + '</b></div>';
       }).join('') : '<p class="flv-note">Noch keine Wallet-Buchungen.</p>';
@@ -898,7 +899,11 @@
         '<p class="flv-note">Keine Abos oder Mitgliedschaften. Es verlängert sich nichts automatisch.</p>';
       body.querySelectorAll('[data-sub-cancel]').forEach(function (b) {
         b.addEventListener('click', function () {
-          if (!confirm('Wirklich kündigen? Es verlängert sich nicht; bezahlte Zeit läuft weiter.')) return;
+          /* Fanclub endet sofort (Server loescht), Abo laeuft bezahlte
+             Zeit weiter - Bestaetigung muss das ehrlich unterscheiden. */
+          if (!confirm(b.getAttribute('data-sub-cancel') === 'fanclub'
+              ? 'Fanclub-Mitgliedschaft wirklich beenden? Sie endet sofort.'
+              : 'Wirklich kündigen? Es verlängert sich nicht; bezahlte Zeit läuft weiter.')) return;
           b.disabled = true;
           api('/me/subscriptions/cancel', { method: 'POST', body: {
             kind: b.getAttribute('data-sub-cancel'),
@@ -1177,7 +1182,9 @@
       var reports = r.reports || [];
       body.innerHTML = reports.length ? reports.map(function (rep) {
         return '<div class="flv-admin-user"><p class="flv-note" style="margin-top:0">🚩 <b>' +
-          esc(rep.reason || 'Meldung') + '</b> · ' +
+          esc(rep.reason || 'Meldung') + '</b>' +
+          (rep.context ? ' (' + esc({ dating: 'Dating', chat: 'Chat',
+            profile: 'Profil' }[rep.context] || rep.context) + ')' : '') + ' · ' +
           esc(rep.target ? '@' + rep.target
             : (rep.target_type || 'Inhalt') + (rep.target_id ? ' #' + rep.target_id : '')) +
           ' gemeldet von @' + esc(rep.reporter || '?') + ' · ' +
