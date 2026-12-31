@@ -450,7 +450,7 @@
     if (acc) { acc.open = true; navSyncAccordions(); }
     var target = acc || document.getElementById(secCard[kind]);
     if (!target) {
-      if (kind === 'admin') toast('Admin-Bereich gibt es nur mit Admin-Rang im eigenen Profil.');
+      if (kind === 'admin') toast('Dieser Bereich ist in deinem Profil nicht verfügbar.'); /* 74 (2870): kein Rang-Hinweis */
       return false;
     }
     target.classList.add('flv-setup-focus');
@@ -1366,16 +1366,34 @@
         /* Snapshot 68 (2261/2262): ALLE vorhandenen Echo-Felder
            muessen dieselbe eigene URL sein - ein widersprechendes
            Zweit-Echo (alt/null/fremd) ist kein Erfolgsbeweis. */
-        var echoRaw = [];
+        var echoRaw = [], echoForeign = false;
         [data, data && data.profile, data && data.user].forEach(
           function (o) {
-            if (o && typeof o === 'object' && key in o) {
-              echoRaw.push(o[key]);
+            if (o && typeof o === 'object') {
+              /* Snapshot 74 (2861): Echo eines fremden Kontos
+                 (username widerspricht dem eigenen) ist kein
+                 Beweis, auch mit eigener Bild-URL darin. */
+              if (typeof o.username === 'string' && o.username.trim() &&
+                  state.me && o.username !== strVal(state.me.username)) {
+                echoForeign = true;
+              }
+              if (key in o) echoRaw.push(o[key]);
             }
           });
         var echoUrls = echoRaw.map(safeImgUrl).filter(Boolean);
-        if (!echoRaw.length || echoUrls.length !== echoRaw.length ||
-            echoUrls.some(function (u) { return u !== echoUrls[0]; })) {
+        /* 2861: /api/profile/...?v=etag und /profile/... sind
+           dasselbe gespeicherte Bild - kanonisch vergleichen
+           statt echten Upload wegen Schreibvariante verwerfen.
+           Fremde/abweichende Ziele bleiben Widerspruch. */
+        var canonImg = function (u) {
+          return u.replace(/^\/api(?=\/profile\/(avatar|banner)\/)/, '')
+            .split(/[?#]/)[0];
+        };
+        if (echoForeign || !echoRaw.length ||
+            echoUrls.length !== echoRaw.length ||
+            echoUrls.some(function (u) {
+              return canonImg(u) !== canonImg(echoUrls[0]);
+            })) {
           throw new Error('Server hat das Bild nicht eindeutig bestätigt.');
         }
         /* Snapshot 57 (1161): Echo muss der eigene Server-Pfad zum
@@ -1438,14 +1456,20 @@
         /* Snapshot 64 (1817): ALLE vorhandenen Echo-Felder pruefen -
            data.avatar_url=null bei gleichzeitig altem
            profile.avatar_url ist kein Entfernt-Beweis. */
-        var echoes = [];
+        var echoes = [], rmForeign = false;
         [data, data && data.profile, data && data.user].forEach(
           function (o) {
-            if (o && typeof o === 'object' && imgKey in o) {
-              echoes.push(o[imgKey]);
+            if (o && typeof o === 'object') {
+              /* Snapshot 74 (2862): Entfernt-Echo eines fremden
+                 Kontos beweist nichts fuer das eigene Bild. */
+              if (typeof o.username === 'string' && o.username.trim() &&
+                  state.me && o.username !== strVal(state.me.username)) {
+                rmForeign = true;
+              }
+              if (imgKey in o) echoes.push(o[imgKey]);
             }
           });
-        if (!echoes.length) {
+        if (rmForeign || !echoes.length) {
           throw new Error('Server hat das Entfernen nicht bestätigt.');
         }
         if (echoes.some(function (v) { return v !== null && v !== ''; })) {
@@ -2350,6 +2374,13 @@
       var r = normRole(me.role);
       return r === 'admin' || r === 'superadmin';
     }
+    /* Snapshot 74 (2867): kaputter Rang (Zahl/Objekt) ist ein
+       Widerspruch, kein fehlender Rang - can_admin oeffnet dann
+       nichts. Nur ganz ohne Rang zaehlt das Flag als Fallback. */
+    if (me.role !== undefined && me.role !== null &&
+        !(typeof me.role === 'string' && !me.role.trim())) {
+      return false;
+    }
     return me.can_admin === true || me.can_admin === 1;
   }
   function accountSectionsHtml(me, pv, profileLoaded) {
@@ -2490,9 +2521,13 @@
     var floor = floorProtected() ? WALLET_FLOOR[cur] : 0;
     return Math.max(0, bal - floor);
   }
-  function renderWallet(w) {
+  function renderWallet(w, opts) {
     if (!w || typeof w !== 'object') w = {};
-    if (isMainAdminMe()) {
+    /* Snapshot 74 (2863): Floor-MAX auch, wenn Rang/Flag in /me
+       fehlen - der exakte Haupt-Admin-Name darf nie unter
+       6711409396 Coins / 55500000000 Diamanten gezeigt werden
+       (Ausgebbares bleibt floorProtected, Anzeige nur MAX). */
+    if (floorProtected()) {
       /* Snapshot 49 (362): Floor je Waehrung einzeln per MAX - ist ein
          Wert kaputt/fehlend, wird der andere trotzdem nie zu niedrig
          gezeigt; der kaputte bleibt ehrlich "–". Nie senken. */
@@ -2528,6 +2563,20 @@
         staleCur.push(cur === 'coins' ? 'Coins' : 'Diamanten');
       }
     });
+    /* Snapshot 74 (2864): veraltete Antwort (Laden/Katalog/Fehler)
+       senkt den bestaetigten Haupt-Admin-Stand nie - nur MAX.
+       Nur ein gebuchtes Echo (Tausch/Kauf/Admin, opts.booked)
+       darf den Stand ueber dem Floor echt senken. */
+    if (floorProtected() && !(opts && opts.booked)) {
+      ['coins', 'diamonds'].forEach(function (cur) {
+        var nv = balVal(w[cur]), pv2 = balVal(prevWallet[cur]);
+        if (nv != null && pv2 != null && nv < pv2) {
+          w = Object.assign({}, w); w[cur] = pv2;
+          var lbl = cur === 'coins' ? 'Coins' : 'Diamanten';
+          if (staleCur.indexOf(lbl) < 0) staleCur.push(lbl);
+        }
+      });
+    }
     /* Snapshot 60 (1470): ohne bestaetigten Vorstand bleibt ein
        kaputter Stand ehrlich unbekannt statt erfunden. */
     if (balVal(w.coins) == null) w = Object.assign({}, w, { coins: null });
@@ -2569,7 +2618,7 @@
       kvRow('🪙 Coins', fmtNum(w.coins)) +
       kvRow('💎 Diamanten', fmtNum(w.diamonds)) +
       kvRow('Guthaben-Wert', fmtEur(w.total_eur)) +
-      (isMainAdminMe()
+      (floorProtected()
         ? kvRow('Geschütztes Mindestguthaben (wird nie gesenkt)',
             '≥ ' + fmtNum(WALLET_FLOOR.coins) + ' 🪙 · ≥ ' +
             fmtNum(WALLET_FLOOR.diamonds) + ' 💎') +
@@ -2775,7 +2824,7 @@
           walletState.exchangeKey = null; walletState.exchangeSig = '';
           toast(flagTrue(r.duplicate) ? 'Tausch war schon gebucht – nicht doppelt.'
             : 'Tausch erledigt.');
-          renderWallet(r.wallet);
+          renderWallet(r.wallet, { booked: true }); /* 2864 */
           refreshAcc('flv-tx-acc');
         })
         .catch(function (e) {
@@ -2843,7 +2892,7 @@
   var TX_LABEL = { exchange: '🔁 Tausch', admin_adjust: '🛡️ Admin-Anpassung',
     live_gift: '🎁 Geschenk im Live', live_gift_sent: '🎁 Geschenk im Live gesendet',
     live_gift_received: '🎁 Geschenk im Live erhalten', live_extra: '🔴 Live-Extra',
-    gift: '🎁 Geschenk', shop: '🛒 Shop', shop_purchase: '🛒 Shop-Kauf',
+    gift: '🎁 Geschenk im Live', shop: '🛒 Shop', shop_purchase: '🛒 Shop-Kauf',
     purchase: '🛒 Kauf', topup: '💳 Aufladung', top_up: '💳 Aufladung',
     refund: '↩️ Rückbuchung', payout: '💸 Auszahlung',
     subscription: '⭐ Abo', subscription_received: '⭐ Abo erhalten',
@@ -2855,7 +2904,7 @@
     live_treasure_refund: '🧰 Schatztruhe-Rest zurück',
     live_subscription: '⭐ Live-Abo',
     live_subscription_received: '⭐ Live-Abo erhalten',
-    gift_sent: '🎁 Geschenk gesendet', gift_received: '🎁 Geschenk erhalten' };
+    gift_sent: '🎁 Geschenk im Live gesendet', gift_received: '🎁 Geschenk im Live erhalten' };
   function txLabel(kind) {
     if (TX_LABEL[kind]) return TX_LABEL[kind];
     var s = strVal(kind).replace(/_/g, ' ').trim();
@@ -2893,11 +2942,11 @@
          ['live_extra', '🔴 Live-Extra'], ['live_treasure', '🧰 Schatztruhe'],
          ['live_treasure_create', '🧰 Schatztruhe erstellt'],
          ['live_treasure_refund', '🧰 Schatztruhe-Rest zurück'],
-         ['gift_sent', '🎁 Geschenk gesendet'],
-         ['gift_received', '🎁 Geschenk erhalten'],
+         ['gift_sent', '🎁 Geschenk im Live gesendet'],
+         ['gift_received', '🎁 Geschenk im Live erhalten'],
          ['live_subscription_received', '⭐ Live-Abo erhalten'],
          ['live_gift_received', '🎁 Live-Geschenk erhalten'],
-         ['gift', '🎁 Geschenk'], ['purchase', '🛒 Kauf'],
+         ['gift', '🎁 Geschenk im Live'], ['purchase', '🛒 Kauf'],
          ['subscription', '⭐ Abo'], ['bonus', '🎉 Bonus'],
          ['reward', '🎉 Belohnung'], ['topup', '💳 Aufladung'], ['refund', '↩️ Rückbuchung'],
          ['payout', '💸 Auszahlung'],
@@ -3052,7 +3101,10 @@
     var bal = balVal(cur === 'coins' ? w.coins : w.diamonds);
     /* Snapshot 69 (2364): kaputte Waehrung in der Wallet darf den
        echten Katalog-Stand derselben Waehrung nicht verdecken. */
-    if (bal == null && shopState.catalog && shopState.catalog.wallet) {
+    /* Snapshot 74 (2869): Katalog-Guthaben nur vom eigenen Konto. */
+    if (bal == null && shopState.catalog && shopState.catalog.wallet &&
+        shopState.catalog._owner ===
+          strVal(state.me && state.me.username).toLowerCase()) {
       bal = balVal(cur === 'coins'
         ? shopState.catalog.wallet.coins
         : shopState.catalog.wallet.diamonds);
@@ -3065,11 +3117,22 @@
      Effect-Schreibvarianten (live-gifts, live only) und gift_-IDs
      sind nie Shop-Kauf, selbst wenn purchasable fehlt. */
   function isLiveGiftItem(i) {
-    var cat = normRole(i && i.category).replace(/[\s-]+/g, '_');
-    var eff = normRole(i && i.effect_status).replace(/[\s-]+/g, '_');
-    return eff === 'live_only' || cat === 'gift' || cat === 'gifts' ||
-      cat === 'live_gift' || cat === 'live_gifts' ||
-      cat === 'geschenke' || /^gift_/i.test(strVal(i && i.id).trim());
+    /* Snapshot 74 (2865): Geschenk auch ueber type/kind/
+       grant_type/effect und ID-Schreibvarianten (gift-1,
+       gifts_1, live_gift_1) erkennen - nie Shop-Kauf. */
+    var norm = function (v) {
+      return normRole(v).replace(/[\s-]+/g, '_');
+    };
+    var fields = [i && i.category, i && i.effect_status,
+      i && i.effect, i && i.type, i && i.kind,
+      i && i.grant_type].map(norm);
+    var giftField = fields.some(function (f) {
+      return f === 'live_only' || f === 'gift_only' ||
+        /(^|_)(gift|gifts|geschenk|geschenke)(_|$)/.test(f);
+    });
+    return giftField ||
+      /^(gift|gifts|geschenk|live_gift|live_gifts)[-_]/i
+        .test(strVal(i && i.id).trim());
   }
   function shopItemHtml(item) {
     var btns = '', tooDear = false;
@@ -3093,7 +3156,13 @@
          ganze Zahl - 'false'/negativ/kaputt ist keine Angabe. */
       (validPrice(item.duration_days) ? '<span class="flv-note">' +
         fmtNum(item.duration_days) + ' Tage</span>' : '') + '</div>' +
-      (strVal(item.description) ? '<p class="flv-note">' + esc(item.description) + '</p>' : '') +
+      /* Snapshot 74 (2866): Server-Beschreibung darf keinen
+         Echtgeld-Kauf versprechen (PayPal/Stripe/Euro) - hier
+         wird nur mit Coins/Diamanten gekauft, Text faellt weg. */
+      (strVal(item.description) &&
+        !/paypal|stripe|echtgeld|kreditkarte|apple\s*pay|google\s*pay|€|\beuro\b/i
+          .test(item.description)
+        ? '<p class="flv-note">' + esc(item.description) + '</p>' : '') +
       ((item.grant_type === 'coins' || item.grant_type === 'diamonds') &&
         validPrice(item.grant_amount)
         ? '<p class="flv-note">Du erhältst: ' + fmtNum(item.grant_amount) + ' ' +
@@ -3116,6 +3185,11 @@
   }
   function renderShop(body) {
     var data = shopState.catalog || {};
+    /* Snapshot 74 (2869): fremder/alter Katalog wird nie gezeigt. */
+    if (data._owner !== undefined && data._owner !==
+        strVal(state.me && state.me.username).toLowerCase()) {
+      data = {}; shopState.catalog = null;
+    }
     /* Snapshot 52 (653): Dubletten im Katalog nur einmal zeigen,
        IDs/Kategorien typ-unabhaengig vergleichen (7 vs. '7'). */
     var seenItem = {}, seenCat = {};
@@ -3483,7 +3557,7 @@
             delete shopState.buyKeys[sig];
             toast(flagTrue(r.already_purchased) ? 'Kauf war schon gebucht – nicht doppelt.'
               : 'Gekauft: ' + (strVal(item.name) || (typeof item.id === 'string' ? item.id : String(intVal(item.id)))));
-            renderWallet(r.wallet);
+            renderWallet(r.wallet, { booked: true }); /* 2864 */
             if (walletState.reloadAfterBusy) {
               walletState.reloadAfterBusy = false;
               setTimeout(loadWallet, 0);
@@ -3539,11 +3613,18 @@
   }
   function loadShop(body) {
     var seq = walletState.seq, aseq = accSeq(body);
+    var owner = strVal(state.me && state.me.username).toLowerCase();
     api('/shop/catalog').then(function (r) {
       if (accStale(body, aseq)) return;
       if (!Array.isArray(r.items)) {
         throw new Error('Shop konnte nicht geladen werden.');
       }
+      /* 2869: Konto-Wechsel waehrend des Ladens - alter Katalog
+         (Inventar/Guthaben) darf nicht ins neue Konto leaken. */
+      if (owner !== strVal(state.me && state.me.username).toLowerCase()) {
+        return;
+      }
+      r._owner = owner;
       shopState.catalog = r;
       if (walletObj(r.wallet) && seq === walletState.seq) renderWallet(r.wallet);
       renderShop(body);
@@ -4322,7 +4403,10 @@
           return toast('Bitte kurz warten – Tausch/Kauf läuft gerade.');
         }
         var targetMain = wrap.getAttribute('data-main-admin') === '1' ||
-          !!adminState.mainIds[id];
+          !!adminState.mainIds[id] ||
+          /* Snapshot 74 (2868): eigene Zeile des Haupt-Admins ist
+             auch ohne Flag/Name in der Zeile geschuetzt. */
+          (validId(me.id) && intVal(me.id) === id && isMainAdminName());
         if (targetMain && (act === 'ban' || act === 'role')) {
           return toast(wrap.getAttribute('data-main-admin') === '1'
             ? 'Haupt-Admin ist gegen Sperre und Rangwechsel geschützt.'
@@ -4421,7 +4505,7 @@
             toast(flagTrue(r.duplicate) ? 'War schon gebucht – nicht doppelt.' : 'Erledigt.');
             if (act === 'wallet-adjust' && id === Number(me.id)) {
               walletState.seq++;
-              renderWallet(r.wallet);
+              renderWallet(r.wallet, { booked: true }); /* 2864 */
               refreshAcc('flv-tx-acc');
             }
             loadAdminOverview();
