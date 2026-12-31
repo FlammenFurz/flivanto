@@ -51,3 +51,11 @@ main{max-width:100%;overflow-x:hidden}
 
 /* Snapshot 21: LIVE in Erstellen deutlich sichtbar (wenige Tipper bis Live) */
 .bottomNav button.live-nav{background:linear-gradient(90deg,#ff2e88,#7c3aed);color:#fff;box-shadow:0 0 18px rgba(255,46,136,.45)}
+
+/* Snapshot 24: LIVE im Erstellen-Hub gross und sofort sichtbar */
+.liveBig{width:100%;margin:14px 0 2px;padding:17px;border:0;border-radius:16px;font-weight:900;font-size:18px;color:#fff;background:linear-gradient(90deg,#ff2e3e,#ff2e88,#7c3aed);box-shadow:0 8px 30px #ff2e3e55;cursor:pointer}
+.bottomNav button.live-nav{font-size:15px}
+
+/* Snapshot 24: eigene Gesichtsfilter (face-filters.js), kleine Symbole */
+#faceFilterPickerHub,#faceFilterPickerCam{padding:2px 0 8px}
+#faceBtn.active{border-color:#ff2e88;box-shadow:0 0 0 1px #ff2e88;background:#ff2e8833}
