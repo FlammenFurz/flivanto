@@ -13,6 +13,161 @@
   var state = { me: null, dating: null, friendsTab: 'friends', inboxTab: 'activity',
                 chat: null, chatPoll: null, cards: [], cardIdx: 0, loaded: {} };
 
+  /* ---------- Snapshot 71 (2561-2570): Zurueck = ein Schritt ----------
+     Hats-Regel: Zurueck einmal schliesst genau eine Ebene
+     (Overlay/Editor/Zuschnitt/Akkordeon/Chat/Unteransicht/Reiter),
+     nie sofort die App; erst am Anfang (Startansicht, nichts offen)
+     gibt es keinen eigenen Verlaufseintrag mehr und Zurueck
+     verlaesst die App/den Bereich. Jede geoeffnete Ebene bekommt
+     genau einen Verlaufseintrag. Schliessen per Knopf verbraucht
+     den Eintrag (unterdruecktes history.back), Schliessen ausser
+     der Reihe markiert ihn tot - beim Zurueck wird er automatisch
+     uebersprungen, damit ein Druck immer genau einen sichtbaren
+     Schritt macht. Vorwaerts in eine geschlossene Ebene wird
+     rueckgaengig gemacht. Ebenen einer anderen Ansicht werden
+     beim Reiterwechsel geparkt und bei Rueckkehr neu eingetragen,
+     damit Zurueck nie unsichtbar etwas in einer fremden Ansicht
+     schliesst. */
+  var navStack = [], navSuspended = [], navSeq = 0, navSubSeq = 0;
+  var navCurSeq = 0, navDead = {}, navSuppress = {}, navPushQueue = [];
+  var navCurrentView = null, navInitialView = null;
+  try {
+    var navInitState = history.state;
+    if (navInitState && typeof navInitState.flvBack === 'number') {
+      navSeq = navCurSeq = navInitState.flvBack;
+      navDead[navCurSeq] = 1;
+    }
+  } catch (e) {}
+  function navFind(id) {
+    var all = navStack.concat(navSuspended);
+    for (var i = 0; i < all.length; i++) if (all[i].id === id) return all[i];
+    return null;
+  }
+  function navEntryDone(layer) {
+    if (layer.seq == null) {
+      navPushQueue = navPushQueue.filter(function (l) { return l !== layer; });
+      return;
+    }
+    var cur = null;
+    try { cur = history.state && history.state.flvBack; } catch (e) {}
+    if (cur === layer.seq) {
+      navSuppress[layer.seq] = 1;
+      try { history.back(); } catch (e) { delete navSuppress[layer.seq]; }
+    } else navDead[layer.seq] = 1;
+    layer.seq = null;
+  }
+  function navFlushPushes() {
+    if (Object.keys(navSuppress).length) return;
+    while (navPushQueue.length) {
+      var layer = navPushQueue.shift();
+      if (navStack.indexOf(layer) < 0) continue;
+      layer.seq = ++navSeq;
+      try {
+        history.pushState({ flvBack: layer.seq, flvBackId: layer.id }, '');
+        navCurSeq = layer.seq;
+      } catch (e) { layer.seq = null; }
+    }
+  }
+  function navPush(id, view, close, alive) {
+    var layer = navFind(id);
+    if (layer) { layer.close = close; layer.alive = alive; return layer; }
+    layer = { id: id, view: view, close: close, alive: alive, seq: null };
+    navStack.push(layer);
+    navPushQueue.push(layer);
+    if (Object.keys(navSuppress).length) {
+      setTimeout(navFlushPushes, 80);
+      setTimeout(navFlushPushes, 400);
+    } else navFlushPushes();
+    return layer;
+  }
+  function navRemove(id) {
+    var layer = navFind(id);
+    if (!layer) return;
+    var inStack = navStack.indexOf(layer) >= 0;
+    navStack = navStack.filter(function (l) { return l !== layer; });
+    navSuspended = navSuspended.filter(function (l) { return l !== layer; });
+    if (inStack) navEntryDone(layer);
+  }
+  function navPrune() {
+    navStack.concat(navSuspended).forEach(function (layer) {
+      if (layer.alive && !layer.alive()) navRemove(layer.id);
+    });
+  }
+  function navSuspendView(view) {
+    navStack.filter(function (l) { return l.view === view; })
+      .forEach(function (layer) {
+        navStack = navStack.filter(function (l) { return l !== layer; });
+        navEntryDone(layer);
+        navSuspended.push(layer);
+      });
+  }
+  function navResumeView(view) {
+    navSuspended.filter(function (l) { return l.view === view; })
+      .forEach(function (layer) {
+        navSuspended = navSuspended.filter(function (l) { return l !== layer; });
+        if (layer.alive && !layer.alive()) return;
+        navStack.push(layer);
+        navPushQueue.push(layer);
+      });
+    if (Object.keys(navSuppress).length) {
+      setTimeout(navFlushPushes, 80);
+      setTimeout(navFlushPushes, 400);
+    } else navFlushPushes();
+  }
+  function navBack() {
+    if (!navStack.length) return false;
+    try { history.back(); } catch (e) { return false; }
+    return true;
+  }
+  window.addEventListener('popstate', function (ev) {
+    var evSeq = ev.state && typeof ev.state.flvBack === 'number'
+      ? ev.state.flvBack : 0;
+    var fromSeq = navCurSeq;
+    navCurSeq = evSeq;
+    if (navSuppress[fromSeq]) {
+      delete navSuppress[fromSeq];
+      navFlushPushes();
+      return;
+    }
+    if (evSeq === fromSeq && fromSeq !== 0) return;
+    if (evSeq > fromSeq) {
+      /* Landung auf einer noch offenen Ebene von einem fremden
+         Eintrag darueber (z. B. Deep-Link-Hash zwischen zwei
+         Ebenen): unsichtbaren Eintrag im selben Druck
+         ueberspringen und die Ebene darunter schliessen. */
+      if (navStack.some(function (l) { return l.seq === evSeq; })) {
+        try { history.back(); } catch (e) {}
+        return;
+      }
+      navSuppress[evSeq] = 1;
+      try { history.back(); } catch (e) { delete navSuppress[evSeq]; }
+      return;
+    }
+    if (fromSeq && navDead[fromSeq]) {
+      delete navDead[fromSeq];
+      try { history.back(); } catch (e) {}
+      return;
+    }
+    var top = navStack.pop();
+    if (!top) {
+      try { history.back(); } catch (e) {}
+      return;
+    }
+    if (top.close && top.close() === false) {
+      navStack.push(top);
+      top.seq = null;
+      navPushQueue.push(top);
+      navFlushPushes();
+    }
+  });
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key !== 'Escape' || !navStack.length) return;
+    var t = ev.target;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' ||
+        t.tagName === 'SELECT' || t.isContentEditable)) return;
+    if (navBack()) ev.preventDefault();
+  });
+
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
@@ -227,13 +382,19 @@
       picker.hidden = !open;
       btn.setAttribute('aria-expanded', open ? 'true' : 'false');
       $('#flv-bubble-chev').textContent = open ? '▴' : '▾';
+      if (open) navPush('bubble', 'inbox', function () {
+        setOpen(false); btn.focus();
+      }, function () {
+        return document.contains(picker) && !picker.hidden;
+      });
+      else navRemove('bubble');
     };
     btn.addEventListener('click', function () { setOpen(picker.hidden); });
     $('#flv-bubble-close').addEventListener('click', function () {
       setOpen(false); btn.focus();
     });
     picker.addEventListener('keydown', function (ev) {
-      if (ev.key === 'Escape') { setOpen(false); btn.focus(); }
+      if (ev.key === 'Escape') { ev.stopPropagation(); setOpen(false); btn.focus(); }
     });
     picker.querySelectorAll('[data-bubble-option]').forEach(function (b) {
       b.addEventListener('click', function () {
@@ -286,7 +447,7 @@
       password: 'flv-password-acc' };
     if (!secCard[kind]) return false;
     var acc = secAcc[kind] && document.getElementById(secAcc[kind]);
-    if (acc) acc.open = true;
+    if (acc) { acc.open = true; navSyncAccordions(); }
     var target = acc || document.getElementById(secCard[kind]);
     if (!target) {
       if (kind === 'admin') toast('Admin-Bereich gibt es nur mit Admin-Rang im eigenen Profil.');
@@ -325,7 +486,7 @@
       if (setupTarget(qs.get('section')) ||
           sectionTarget(qs.get('section'))) qs.delete('section');
       qs.delete('setup');
-      history.replaceState(null, '', location.pathname + '?' +
+      history.replaceState(history.state, '', location.pathname + '?' +
         qs.toString());
     } catch (e) {}
   }
@@ -339,12 +500,29 @@
   }
 
   /* ---------- Navigation ---------- */
-  function show(view) {
+  function navPushViewLayer() {
+    navPush('view', null, function () {
+      show(navInitialView, { noPush: true });
+    }, null);
+  }
+  function show(view, opts) {
+    opts = opts || {};
     if (['profile', 'friends', 'inbox', 'dating'].indexOf(view) < 0) view = 'profile';
+    if (navCurrentView === null) {
+      navInitialView = view; navCurrentView = view;
+    } else if (view !== navCurrentView) {
+      navSuspendView(navCurrentView);
+      var returningInitial = view === navInitialView;
+      navCurrentView = view;
+      if (returningInitial) navRemove('view');
+      else if (!opts.noPush && !navFind('view')) navPushViewLayer();
+      navResumeView(view);
+    }
     try { var qs = new URLSearchParams(location.search); qs.set('view', view);
       /* 1811: Hash (z. B. #avatar) nicht wegwerfen, sonst ist der
-         Onboarding-Link vor dem Laden/Anmelden verloren. */
-      history.replaceState(null, '', location.pathname + '?' +
+         Onboarding-Link vor dem Laden/Anmelden verloren.
+         71: history.state erhalten (Zurueck-Eintrag der Ebene). */
+      history.replaceState(history.state, '', location.pathname + '?' +
         qs.toString() + location.hash); } catch (e) {}
     root.querySelectorAll('.flv-tabs button').forEach(function (b) {
       var on = b.getAttribute('data-view') === view;
@@ -816,7 +994,14 @@
   function bindPosts() {
     root.querySelectorAll('[data-post-tab]').forEach(function (b) {
       b.addEventListener('click', function () {
-        loadPosts(b.getAttribute('data-post-tab'));
+        var tab = b.getAttribute('data-post-tab');
+        if (tab !== postState.tab) {
+          var prevTab = postState.tab;
+          navPush('ptab:' + (++navSubSeq), 'profile', function () {
+            loadPosts(prevTab);
+          }, null);
+        }
+        loadPosts(tab);
       });
     });
     loadPosts(postState.tab);
@@ -973,6 +1158,7 @@
       wrap.querySelector('[data-crop=y]').value = '0';
     }
     function clearPick(msg) {
+      navRemove('crop:' + kind);
       img = null; rot = 0; cropBox.hidden = true; file.value = '';
       if (camFile) camFile.value = '';
       if (objectUrl) { URL.revokeObjectURL(objectUrl); objectUrl = null; }
@@ -1033,6 +1219,15 @@
           (f.type === 'image/gif' ? ' GIF wird als Standbild gespeichert.' : '');
         cropBox.hidden = false;
         status.textContent = '';
+        navPush('crop:' + kind, 'profile', function () {
+          if (busy) {
+            toast('Bitte kurz warten – das Bild wird gerade gespeichert.');
+            return false;
+          }
+          clearPick('Verworfen – nichts wurde geändert.');
+        }, function () {
+          return document.contains(cropBox) && !cropBox.hidden;
+        });
         draw();
       };
       var failLoad = function () {
@@ -1489,6 +1684,7 @@
         });
       });
       bindAccountSections(me);
+      navPrune();
       /* Snapshot 64 (1811/1818): erst Entwurf/Deep-Link, dann der
          alte section-Scroll - sonst scrollen zwei Ziele gegeneinander. */
       if (editDraftRestore && p) {
@@ -1578,9 +1774,30 @@
     cleanSetupUrl();
     return true;
   }
+  function closeProfileEditor() {
+    var slot = $('#flv-edit-slot');
+    if (!slot || !slot.querySelector('#flv-img-avatar')) {
+      navRemove('editor');
+      return true;
+    }
+    var saveBtn = $('#flv-f-save');
+    if (imgOpBusy || (saveBtn && saveBtn.disabled)) {
+      toast('Bitte kurz warten – es speichert gerade.');
+      return false;
+    }
+    editInitial = null;
+    slot.innerHTML = '';
+    navRemove('editor');
+    var eb = $('#flv-edit-btn'); if (eb) eb.focus();
+    return true;
+  }
   function editForm(me, p, opts) {
     opts = opts || {};
     var slot = $('#flv-edit-slot');
+    navPush('editor', 'profile', closeProfileEditor, function () {
+      var sl = $('#flv-edit-slot');
+      return !!(sl && sl.querySelector('#flv-img-avatar'));
+    });
     var curAvatar = safeImgUrl(p.avatar_url) || safeImgUrl(me.avatar_url);
     var altAvatar = curAvatar === safeImgUrl(p.avatar_url)
       ? safeImgUrl(me.avatar_url) : safeImgUrl(p.avatar_url);
@@ -1689,8 +1906,7 @@
       editInitial = null;
       var closeBtn = $('#flv-f-cancel');
       if (closeBtn) closeBtn.addEventListener('click', function () {
-        slot.innerHTML = '';
-        var ab = $('#flv-avatar-btn'); if (ab) ab.focus();
+        closeProfileEditor();
       });
       focusSetupTarget(opts.focus || 'avatar');
       return;
@@ -1867,9 +2083,7 @@
     }
     focusSetupTarget(opts.focus || 'edit');
     $('#flv-f-cancel').addEventListener('click', function () {
-      editInitial = null;
-      slot.innerHTML = '';
-      var eb = $('#flv-edit-btn'); if (eb) eb.focus();
+      closeProfileEditor();
     });
     $('#flv-f-save').addEventListener('click', function (ev) {
       if (!$('#flv-f-name').value.trim()) return toast('Anzeigename darf nicht leer sein.');
@@ -4433,7 +4647,31 @@
         : '<p class="flv-note">Noch keine Admin-Aktionen protokolliert.</p>');
     }).catch(function (e) { if (!accStale(body, seq)) accFail(body, e); });
   }
+  function navSyncAccordions() {
+    root.querySelectorAll('#flv-view-profile details.flv-acc')
+      .forEach(function (d) {
+        if (!d.id) return;
+        if (d.open) navPush('acc:' + d.id, 'profile', function () {
+          d.open = false;
+          navRemove('acc:' + d.id);
+          var sum = d.querySelector('summary');
+          if (sum) sum.focus({ preventScroll: true });
+        }, function () {
+          return document.contains(d) && d.open;
+        });
+        else navRemove('acc:' + d.id);
+      });
+  }
   function bindAccountSections(me) {
+    root.querySelectorAll('#flv-view-profile details.flv-acc')
+      .forEach(function (d) {
+        d.addEventListener('toggle', navSyncAccordions);
+        var sum = d.querySelector('summary');
+        if (sum) sum.addEventListener('click', function () {
+          setTimeout(navSyncAccordions, 0);
+        });
+      });
+    navSyncAccordions();
     loadWallet();
     bindSettings(me);
     if (canAdmin(me)) {
@@ -4545,15 +4783,31 @@
         '</div>';
       el.querySelectorAll('[data-ftab]').forEach(function (b) {
         b.addEventListener('click', function () {
-          state.friendsTab = b.getAttribute('data-ftab'); refresh('friends');
+          var tab2 = b.getAttribute('data-ftab');
+          if (tab2 !== state.friendsTab) {
+            var prevFtab = state.friendsTab;
+            navPush('ftab:' + (++navSubSeq), 'friends', function () {
+              state.friendsTab = prevFtab; refresh('friends');
+            }, null);
+          }
+          state.friendsTab = tab2; refresh('friends');
         });
       });
+      navPrune();
       bindFollow(el);
       var input = $('#flv-f-search'), timer = null, searchSeq = 0;
       input.addEventListener('input', function () {
         clearTimeout(timer);
         var q = input.value.trim();
         var seq = ++searchSeq;
+        if (q.length >= 1) navPush('fsearch', 'friends', function () {
+          input.value = '';
+          var rb = $('#flv-f-results'); if (rb) rb.innerHTML = '';
+          navRemove('fsearch');
+        }, function () {
+          return document.contains(input) && input.value.trim().length >= 1;
+        });
+        else navRemove('fsearch');
         if (q.length < 2) {
           $('#flv-f-results').innerHTML = q.length === 1
             ? '<p class="flv-note">Bitte mindestens 2 Zeichen eingeben.</p>' : '';
@@ -4646,9 +4900,17 @@
       el.innerHTML = seg + body;
       el.querySelectorAll('[data-itab]').forEach(function (b) {
         b.addEventListener('click', function () {
-          state.inboxTab = b.getAttribute('data-itab'); refresh('inbox');
+          var tab3 = b.getAttribute('data-itab');
+          if (tab3 !== state.inboxTab) {
+            var prevItab = state.inboxTab;
+            navPush('itab:' + (++navSubSeq), 'inbox', function () {
+              state.inboxTab = prevItab; refresh('inbox');
+            }, null);
+          }
+          state.inboxTab = tab3; refresh('inbox');
         });
       });
+      navPrune();
       el.querySelectorAll('[data-req]').forEach(function (b) {
         b.addEventListener('click', function () {
           el.querySelectorAll('[data-req][data-uid="' + b.getAttribute('data-uid') + '"]')
@@ -4680,13 +4942,23 @@
   function stopChatPoll() {
     if (state.chatPoll) { clearInterval(state.chatPoll); state.chatPoll = null; }
   }
+  function closeChat() {
+    stopChatPoll(); state.chat = null;
+    navRemove('bubble');
+    navRemove('chat');
+    refresh('inbox');
+  }
   function loadChat(el, conv) {
     stopChatPoll();
+    navPush('chat', 'inbox', closeChat, function () {
+      return !!state.chat;
+    });
     loading(el);
     Promise.all([
       api('/messages?match_id=' + Number(conv.match_id)),
       api('/me/bubble-design').catch(function () { return null; })
     ]).then(function (all) {
+      if (!state.chat || Number(state.chat.match_id) !== Number(conv.match_id)) return;
       var r = all[0], saved = all[1];
       var msgs = r.messages || [];
       var design = bubbleId((saved && saved.bubble_design) ||
@@ -4712,6 +4984,7 @@
       setBubbleDesign(design, { matchId: Number(conv.match_id), silent: true,
                                 storeGlobal: false, source: 'load' });
       bindBubblePicker(Number(conv.match_id));
+      navPrune();
       api('/messages/read', { method: 'POST', body: { match_id: Number(conv.match_id) } })
         .then(function () {
           var b = $('#flv-unread');
@@ -4762,13 +5035,11 @@
             toast(e.message);
           });
       });
-      $('#flv-chat-back').addEventListener('click', function () {
-        stopChatPoll(); state.chat = null; refresh('inbox');
-      });
+      $('#flv-chat-back').addEventListener('click', closeChat);
       $('#flv-chat-menu').addEventListener('click', function () {
         if (confirm('Match aufheben? Der Chat wird geschlossen.')) {
           api('/unmatch', { method: 'POST', body: { match_id: Number(conv.match_id) } })
-            .then(function () { stopChatPoll(); state.chat = null; toast('Match aufgehoben.'); refresh('inbox'); })
+            .then(function () { toast('Match aufgehoben.'); closeChat(); })
             .catch(function (e) { toast(e.message); });
         }
       });
@@ -4787,7 +5058,7 @@
         if (!uid) return toast('Blockieren gerade nicht möglich.');
         if (!confirm('Diese Person blockieren? Match und Chat enden.')) return;
         api('/block', { method: 'POST', body: { target_user_id: uid } })
-          .then(function () { stopChatPoll(); state.chat = null; toast('Blockiert.'); refresh('inbox'); })
+          .then(function () { toast('Blockiert.'); closeChat(); })
           .catch(function (e) { toast(e.message); });
       });
       $('#flv-send').addEventListener('submit', function (ev) {
@@ -4810,7 +5081,12 @@
             toast(e.message);
           });
       });
-    }).catch(function (e) { stopChatPoll(); state.chat = null; fail(el, e, 'inbox'); });
+    }).catch(function (e) {
+      if (!state.chat || Number(state.chat.match_id) !== Number(conv.match_id)) return;
+      stopChatPoll(); state.chat = null;
+      navRemove('bubble'); navRemove('chat');
+      fail(el, e, 'inbox');
+    });
   }
 
   /* ---------- Dating ---------- */
@@ -5187,6 +5463,8 @@
   function flivoOpen() {
     if (!flivoEls.panel || flivo.open) return;
     flivo.open = true;
+    navPush('flivo', 'inbox', function () { flivoClose(); },
+      function () { return flivo.open; });
     flivo.lastFocus = document.activeElement;
     flivoEls.backdrop.hidden = false;
     flivoEls.panel.hidden = false;
@@ -5198,6 +5476,7 @@
   function flivoClose(opts) {
     if (!flivoEls.panel || !flivo.open) return;
     flivo.open = false;
+    navRemove('flivo');
     flivoEls.backdrop.hidden = true;
     flivoEls.panel.hidden = true;
     document.documentElement.style.overflow = '';
@@ -5364,7 +5643,7 @@
       });
     });
     flivoEls.panel.addEventListener('keydown', function (ev) {
-      if (ev.key === 'Escape') { ev.preventDefault(); flivoClose(); return; }
+      if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); flivoClose(); return; }
       if (ev.key !== 'Tab') return;
       var focusable = Array.prototype.filter.call(
         flivoEls.panel.querySelectorAll('button:not(:disabled), input:not(:disabled)'),
@@ -5405,6 +5684,8 @@
     if (db && flagTrue(state.dating.profile_created)) db.textContent = '💘 Dating öffnen';
   }).catch(function () { /* Dating bleibt ohne Profil unsichtbar */ });
   window.FlivantoProfile = { show: show, refresh: refresh,
+    back: navBack,
+    backDepth: function () { return navStack.length; },
     /* 1811: Shell/Onboarding kann Einrichtung direkt oeffnen:
        FlivantoProfile.setup('avatar'|'banner'|'edit'|'bio'|'links') */
     setup: function (kind) {
