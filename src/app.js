@@ -762,10 +762,30 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
       return json(200, { ok: true, wallet: walletView(await getWallet(env, user)) });
     }
     if (path === '/api/wallet/transactions' && method === 'GET') {
+      // Snapshot 37: alle Buchungen an einer Stelle (Tausch/Admin, Shop,
+      // Live-Geschenke gesendet/erhalten, Live-Extras). Jede Quelle einzeln
+      // abgesichert, falls eine Tabelle in der Live-DB noch fehlt.
       const kind = url.searchParams.get('kind');
-      const rows = kind
-        ? await all(env, 'SELECT id,kind,coins_delta,diamonds_delta,coins_after,diamonds_after,created_at FROM wallet_transactions WHERE user_id=?1 AND kind=?2 ORDER BY id DESC LIMIT 200', user.id, kind)
-        : await all(env, 'SELECT id,kind,coins_delta,diamonds_delta,coins_after,diamonds_after,created_at FROM wallet_transactions WHERE user_id=?1 ORDER BY id DESC LIMIT 200', user.id);
+      const src = async (sql, ...a) => { try { return await all(env, sql, ...a); } catch (e) { return []; } };
+      let rows = await src('SELECT id,kind,coins_delta,diamonds_delta,coins_after,diamonds_after,created_at FROM wallet_transactions WHERE user_id=?1 ORDER BY id DESC LIMIT 200', user.id);
+      const shop = await src(`SELECT id,'shop' AS kind,
+        CASE WHEN pay_currency='coins' THEN -CAST(price_amount AS INTEGER) ELSE 0 END AS coins_delta,
+        CASE WHEN pay_currency='diamonds' THEN -price_amount ELSE 0 END AS diamonds_delta,
+        NULL AS coins_after,NULL AS diamonds_after,created_at,item_id AS detail
+        FROM shop_purchases WHERE user_id=?1 AND applied=1 ORDER BY id DESC LIMIT 200`, user.id);
+      const sent = await src(`SELECT id,'live_gift_sent' AS kind,-coins AS coins_delta,0 AS diamonds_delta,
+        NULL AS coins_after,NULL AS diamonds_after,created_at,gift_name AS detail
+        FROM live_gift_events WHERE sender_id=?1 AND applied=1 ORDER BY id DESC LIMIT 200`, user.id);
+      const recv = await src(`SELECT id,'live_gift_received' AS kind,0 AS coins_delta,diamonds AS diamonds_delta,
+        NULL AS coins_after,NULL AS diamonds_after,created_at,gift_name AS detail
+        FROM live_gift_events WHERE host_id=?1 AND applied=1 ORDER BY id DESC LIMIT 200`, user.id);
+      const extra = await src(`SELECT id,'live_extra' AS kind,-coins AS coins_delta,0 AS diamonds_delta,
+        NULL AS coins_after,NULL AS diamonds_after,created_at,action AS detail
+        FROM live_extra_charges WHERE user_id=?1 AND applied=1 ORDER BY id DESC LIMIT 200`, user.id);
+      rows = rows.concat(shop, sent, recv, extra)
+        .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')) || (b.id - a.id))
+        .slice(0, 200);
+      if (kind) rows = rows.filter(r => r.kind === kind);
       return json(200, { ok: true, transactions: rows });
     }
     if (path === '/api/wallet/exchange' && method === 'POST') return walletExchange(env, req, user, body);

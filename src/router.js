@@ -3,10 +3,10 @@ import { handleRequest as handleNew } from './app.js';
 import { onRequest as handleLegacy } from './legacy.js';
 import { handleChatRooms } from './chatrooms.js';
 import { handleModeration, suspensionGate } from './moderation.js';
-const LEGACY_EXACT=new Set(['live','friends','inbox','messages','messages/read','follow','follow-requests','search','block','unmatch','report','nearby','profiles','feed','comments','like','location','location-info','me/profile','me/stats','me/videos','me/activity','me/activity/read','me/blocks','me/blocks/unblock','me/visibility','me/bubble-design','me/message-bubble-design','me/subscriptions','me/subscriptions/cancel','gifts/received','dating/preferences']);
+const LEGACY_EXACT=new Set(['live','friends','inbox','messages','messages/read','follow','follow-requests','search','block','unmatch','report','nearby','profiles','location','location-info','me/profile','me/stats','me/activity','me/activity/read','me/blocks','me/blocks/unblock','me/visibility','me/bubble-design','me/message-bubble-design','me/subscriptions','me/subscriptions/cancel','gifts/received','dating/preferences']);
 // youtube/* laeuft nur ueber moderation.js (Suche/Link/Merken mit
 // Verwarnungs-System), NICHT ueber legacy.js (dort ungeprueftes Merken).
-const LEGACY_PREFIX=['live/','dating/','videos/','shop/','studio','auth/social/'];
+const LEGACY_PREFIX=['live/','dating/','shop/','auth/social/'];
 let compatReady=false;
 async function addColumn(env,table,name,def){
   const cols=await env.DB.prepare(`PRAGMA table_info(${table})`).all();
@@ -39,11 +39,14 @@ async function ensureCompat(env){
   compatReady=true;
 }
 export async function handleRequest(request,env){
+ try{
   await ensureCompat(env);
   const path=new URL(request.url).pathname.replace(/^\/api\/?/,'').replace(/\/+$/,'');
   const gate=await suspensionGate(request,env,path); if(gate) return gate;
   if(path==='youtube'||path.startsWith('youtube/')||path.startsWith('admin/moderation')||path.startsWith('me/moderation')||path==='moderation/check-text') return handleModeration(request,env,path);
   if(path==='chat-rooms'||path.startsWith('chat-rooms/')) return handleChatRooms(request,env,path);
   if(LEGACY_EXACT.has(path)||LEGACY_PREFIX.some(p=>path.startsWith(p))) return handleLegacy({request,env});
-  return handleNew(request,env);
+  return await handleNew(request,env);
+ }catch(e){console.error('router',e&&e.message);
+  return new Response(JSON.stringify({ok:false,code:'internal_error',error:'Gerade ist etwas schiefgelaufen. Bitte erneut versuchen.'}),{status:500,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store'}});}
 }

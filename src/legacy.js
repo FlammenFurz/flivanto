@@ -2012,7 +2012,17 @@ async function handleGiftsReceived(env,user){
  const gifts=(rows.results||[]).map(g=>{const item=SHOP_CATALOG.find(x=>x.id===g.item_id);
    return {id:g.id,item_id:g.item_id,name:item?item.name:g.item_id,icon:item?item.icon:'🎁',
      from:{id:g.sender_id,username:g.username,display_name:g.display_name},created_at:g.created_at}});
- return json({ok:true,gifts});
+ // Snapshot 37: echte Live-Geschenke mit anzeigen (vorher nur Inventar).
+ try{await ensureLiveTables(env);
+  const live=await env.DB.prepare(`SELECT g.id,g.gift_name,g.coins,g.diamonds,g.created_at,u.id AS sender_id,u.username,u.display_name
+    FROM live_gift_events g JOIN users u ON u.id=g.sender_id
+    WHERE g.host_id=? AND g.applied=1 ORDER BY g.id DESC LIMIT 50`).bind(user.id).all();
+  for(const g of (live.results||[]))gifts.push({id:'live-'+g.id,item_id:'live_gift',name:g.gift_name,icon:'🎁',
+    coins:g.coins,diamonds:g.diamonds,
+    from:{id:g.sender_id,username:g.username,display_name:g.display_name},created_at:g.created_at});
+  gifts.sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||'')));
+ }catch(e){}
+ return json({ok:true,gifts:gifts.slice(0,50)});
 }
 
 // --- Admin-Panel: Rollen, Audit, Inhaltsmoderation ---
