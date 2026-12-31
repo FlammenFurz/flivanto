@@ -37,7 +37,7 @@
     room: null, me: null, rooms: [], localStream: null, screenStream: null,
     facingMode: 'user', micOn: true, cameraOn: true, pollTimer: null, heartbeatTimer: null,
     afterSignal: 0, afterMessage: 0, peers: new Map(), iceServers: [{urls:'stun:stun.l.google.com:19302'}],
-    guestRequested: false, hostFollow: null, layout: 'host-right', tileOrder: [], arrangeMode: false, arrangePick: null, guestCheckAt: 0, mediaPromise: null, mediaRestarting: false, videoWatchdog: null, micAvailable: false, cameraAvailable: false, mediaNotice: '', likeQueue: 0, likeTimer: null, selectedFrom: null, kniffelKept:[false,false,false,false,false], busy: false, catalogSig:'', gameSig:'', battleSig:'', battleRooms:[], battleRoomsAt:0,
+    guestRequested: false, hostFollow: null, layout: 'host-right', tileOrder: [], arrangeMode: false, arrangePick: null, guestCheckAt: 0, mediaPromise: null, mediaRestarting: false, videoWatchdog: null, micAvailable: false, cameraAvailable: false, mediaNotice: '', likeQueue: 0, likeTimer: null, selectedFrom: null, boardView:{tilt:true,zoom:1,rot:0}, prevBoard:null, prevBoardType:'', kniffelKept:[false,false,false,false,false], busy: false, catalogSig:'', gameSig:'', battleSig:'', battleRooms:[], battleRoomsAt:0,
     leaving:false, rejoining:false, giftSending:false, chatSending:false, gameBusy:'', likeErrorAt:0, leaveArmAt:0, roomsLoading:false,
     roomGen:0, mediaGen:0, followBusy:false, guestBusy:false, decideBusy:new Set(), flipBusy:false,
     screenBusy:false, shareBusy:false, battleBusy:false, giftPending:{}, likeSince:0, leavePromise:null,
@@ -137,12 +137,12 @@
      Shell, nie an sich selbst (direkt geoeffnete Live-Seite), und
      mit 1,5-s-Dedupe, damit Start + enterRoom nicht doppelt senden.
      Die Lobby allein (nur Liste ansehen) stoppt YouTube nicht. */
-  let ytStopAt = 0;
   function stopYoutubeInShell(){
     if(window.parent === window) return;
-    const now = Date.now();
-    if(now - ytStopAt < 1500) return;
-    ytStopAt = now;
+    // Kein Dedupe-Fenster: Start-Tipp + enterRoom senden doppelt, das
+    // Stoppen ist idempotent. Ein Fenster koennte dagegen einen echten
+    // zweiten Start/Beitritt verschlucken, wenn YouTube in der Shell
+    // inzwischen wieder lief.
     try{ window.parent.postMessage({type:'flivanto:yt-stop'},location.origin); }catch(e){}
   }
   function openSheet(sel){
@@ -814,8 +814,11 @@
     // Ehrlich zaehlen: Zuschauer sind nur role='viewer' (Host/Gaeste
     // zaehlen extra als x/20). Fallback viewer_count ist serverseitig
     // ebenfalls nur die Zuschauerzahl, keine Gesamt-/Fake-Zahl.
-    if(Array.isArray(room?.participants)) return viewers(room).length;
-    return Math.max(0,Number(room?.viewer_count || 0));
+    const listed = Array.isArray(room?.participants) ? viewers(room).length : 0;
+    const counted = Number(room?.viewer_count);
+    // Beide Zahlen sind echt (Liste bzw. Server-Zaehler). Nimmt die
+    // Liste nur einen Teil mit, darf die Anzeige nicht zu klein sein.
+    return Math.max(listed, Number.isFinite(counted) ? Math.max(0,counted) : 0);
   }
   function showReconnect(on,text){
     if(!els.reconnectBar) return;
@@ -928,7 +931,7 @@
     if(els.stageHint){ els.stageHint.hidden = false;
       clearTimeout(state.hintTimer);
       state.hintTimer = setTimeout(()=>{ if(els.stageHint) els.stageHint.hidden = true; },4500); }
-    updateRoom(room);
+    updateRoom(room); renderGifts();
     // Snapshot 50 (KI2): Als Zuschauer nur anschauen = Kamera/Mikro aus.
     // Eine noch laufende Lobby-Vorschau darf nicht weiterlaufen (sie
     // wuerde zwar nicht gesendet, aber Kamera/Mikro blieben an).
@@ -1264,7 +1267,8 @@
     const viewerList = viewers();
     const sig = JSON.stringify([isHost(),!!state.room?.game,
       list.map(p=>[p.user_id,p.role,p.publishing,p.gift_coins,nameOf(p)]),
-      viewerList.map(p=>[p.user_id,p.gift_coins,nameOf(p),!!p.is_me]),
+      viewerList.map(p=>[p.user_id,p.gift_coins,nameOf(p),!!p.is_me]),viewerCountOf(),
+      uniquePeople((state.room?.participants || []).filter(p=>['host','guest'].includes(p.role))).length,
       [...state.decideBusy],state.removeArm.id,
       (state.room?.guest_requests || []).map(r=>[r.user_id,nameOf(r)]),guestSlotsUsed() >= MAX_PEOPLE - 1]);
     if(sig === state.playersSig && els.playerList.innerHTML) return;
@@ -1278,15 +1282,18 @@
           ${isHost() && !p.is_me && state.room.game ? `<button class="mini" data-invite-game="${p.user_id}">🎮 Einladen</button>` : ''}
           ${isHost() && !p.is_me && p.role === 'guest' ? `<button class="mini" data-remove-guest="${p.user_id}" ${state.decideBusy.has(p.user_id) ? 'disabled aria-busy="true"' : ''}>${state.removeArm.id === p.user_id ? 'Wirklich entfernen?' : 'Entfernen'}</button>` : ''}
         </div>
-      </div>`).join('') : '<p class="empty">Noch keine Spieler im Live.</p>';
+      </div>`).join('')
+      + (()=>{ const total = uniquePeople((state.room?.participants || []).filter(p=>['host','guest'].includes(p.role))).length;
+          return total > MAX_PEOPLE ? `<p class="empty">+${total - MAX_PEOPLE} weitere im Video (Anzeige zeigt die ersten 20).</p>` : ''; })()
+      : '<p class="empty">Noch keine Spieler im Live.</p>';
     $$('[data-invite-game]',els.playerList).forEach(b=>b.onclick=()=>gameAction('invite',{user_id:Number(b.dataset.inviteGame)}));
     $$('[data-remove-guest]',els.playerList).forEach(b=>b.onclick=()=>removeGuest(Number(b.dataset.removeGuest),b));
-    if(els.viewerCount) els.viewerCount.textContent = String(viewerList.length);
+    if(els.viewerCount) els.viewerCount.textContent = String(viewerCountOf());
     if(els.viewerList) els.viewerList.innerHTML = viewerList.length
       ? viewerList.slice(0,50).map(p=>`
         <div class="viewer-row"><div class="player-avatar">${esc(initial(p))}</div>
         <strong>${esc(nameOf(p))}</strong><small>${p.is_me ? 'Du' : 'Zuschauer'}${Number(p.gift_coins||0) > 0 ? ' · 🎁 ' + Number(p.gift_coins).toLocaleString('de-DE') : ''}</small></div>`).join('')
-        + (viewerList.length > 50 ? `<p class="empty">+${viewerList.length - 50} weitere Zuschauer</p>` : '')
+        + (viewerCountOf() > Math.min(50,viewerList.length) ? `<p class="empty">+${viewerCountOf() - Math.min(50,viewerList.length)} weitere Zuschauer</p>` : '')
       : '<p class="empty">Gerade keine Zuschauer.</p>';
 
     const reqs = isHost() ? (state.room.guest_requests || []) : [];
@@ -2484,6 +2491,214 @@
   function gameButton(label,action,extra = {},primary = false){
     return `<button type="button" class="${primary ? 'primary compact' : ''}" data-game-action="${action}" data-extra='${esc(JSON.stringify(extra))}'>${esc(label)}</button>`;
   }
+
+  /* Snapshot 52 (KI2): echte Spielbretter mit 3D-Ansicht.
+     Nur Anzeige: Spielstand, Zug und Ergebnis kommen vom Server
+     (game.your_turn / game.movable / game.dice). Moegliche Felder
+     leuchten nach denselben vereinfachten Regeln, die der Server
+     prueft; gesendet wird erst beim Tippen aufs Zielfeld. */
+  const TURN_GAMES = ['ludo','memory','tictactoe','connect4','battleship','chess','checkers','mill','kniffel','maumau','stack','domino'];
+  const MILL_ADJ = [[1,9],[0,2,4],[1,14],[4,10],[1,3,5,7],[4,13],[7,11],[4,6,8],[7,12],[0,10,21],[3,9,11,18],[6,10,15],[8,13,17],[5,12,14,20],[2,13,23],[11,16],[15,17,19],[12,16],[10,19,21],[16,18,20,22],[13,19],[9,18,22],[19,21,23],[14,22]];
+  const MILL_XY = [[0,0],[3,0],[6,0],[1,1],[3,1],[5,1],[2,2],[3,2],[4,2],[0,3],[1,3],[2,3],[4,3],[5,3],[6,3],[2,4],[3,4],[4,4],[1,5],[3,5],[5,5],[0,6],[3,6],[6,6]];
+  function myGameIdx(game){ return (game.players || []).findIndex(p=>Number(p.user_id) === Number(state.me?.user_id)); }
+  function myGameColor(game){ return myGameIdx(game) === 0 ? 'w' : 'b'; }
+  function legalTargets(game,from){
+    if(!game?.your_turn || !game.is_player) return [];
+    const b = game.board || [], out = [];
+    if(game.type === 'tictactoe') return b.map((v,i)=>v ? null : i).filter(x=>x !== null);
+    if(game.type === 'connect4'){
+      for(let c=0;c<7;c++) for(let r=5;r>=0;r--) if(!b[r*7+c]){ out.push(r*7+c); break; }
+      return out;
+    }
+    if(game.type === 'memory') return b.map((v,i)=>(game.matched || []).includes(i) || (game.flipped || []).includes(i) ? null : i).filter(x=>x !== null);
+    if(game.type === 'mill'){
+      const color = myGameColor(game);
+      if(game.phase === 'remove') return b.map((v,i)=>v && v !== color ? i : null).filter(x=>x !== null);
+      if(game.phase === 'place') return b.map((v,i)=>v ? null : i).filter(x=>x !== null);
+      if(from == null || b[from] !== color) return [];
+      return (MILL_ADJ[from] || []).filter(i=>!b[i]);
+    }
+    if(from == null) return [];
+    const fr = Math.floor(from/8), fc = from%8, piece = b[from];
+    if(!piece) return [];
+    if(game.type === 'checkers'){
+      const color = myGameColor(game);
+      if(String(piece).toLowerCase() !== color) return [];
+      const king = piece === String(piece).toUpperCase();
+      for(const dr of [-2,-1,1,2]) for(const dc of [-2,-1,1,2]){
+        if(Math.abs(dr) !== Math.abs(dc)) continue;
+        const r = fr+dr, c = fc+dc; if(r<0||r>7||c<0||c>7) continue;
+        const to = r*8+c; if(b[to]) continue;
+        if(Math.abs(dr) === 1 && (king || dr === (color === 'w' ? -1 : 1))) out.push(to);
+        if(Math.abs(dr) === 2){
+          const mid = b[((fr+r)/2)*8+(fc+c)/2];
+          if(mid && String(mid).toLowerCase() !== color) out.push(to);
+        }
+      }
+      return out;
+    }
+    if(game.type === 'chess'){
+      const color = myGameColor(game);
+      if(piece[0] !== color) return [];
+      for(let to=0;to<64;to++){
+        if(to === from) continue;
+        const target = b[to]; if(target && target[0] === color) continue;
+        const tr = Math.floor(to/8), tc = to%8, dr = tr-fr, dc = tc-fc, type = piece[1];
+        const clear = ()=>{ const sr = Math.sign(dr), sc = Math.sign(dc); let r = fr+sr, c = fc+sc;
+          while(r !== tr || c !== tc){ if(b[r*8+c]) return false; r += sr; c += sc; } return true; };
+        let ok = false;
+        if(type === 'P'){ const dir = color === 'w' ? -1 : 1, start = color === 'w' ? 6 : 1;
+          ok = (dc===0&&dr===dir&&!target)||(dc===0&&dr===2*dir&&fr===start&&!target&&!b[(fr+dir)*8+fc])||(Math.abs(dc)===1&&dr===dir&&!!target); }
+        if(type === 'N') ok = (Math.abs(dr)===2&&Math.abs(dc)===1)||(Math.abs(dr)===1&&Math.abs(dc)===2);
+        if(type === 'B') ok = Math.abs(dr)===Math.abs(dc)&&dr!==0&&clear();
+        if(type === 'R') ok = (dr===0||dc===0)&&(dr||dc)&&clear();
+        if(type === 'Q') ok = ((Math.abs(dr)===Math.abs(dc))||dr===0||dc===0)&&(dr||dc)&&clear();
+        if(type === 'K') ok = Math.max(Math.abs(dr),Math.abs(dc))===1;
+        if(ok) out.push(to);
+      }
+      return out;
+    }
+    return [];
+  }
+  function ownMovableCells(game){
+    if(!game?.your_turn || !game.is_player) return [];
+    const b = game.board || [];
+    if(['chess','checkers'].includes(game.type)){
+      const color = myGameColor(game);
+      return b.map((v,i)=>{
+        const own = game.type === 'chess' ? v && v[0] === color : v && String(v).toLowerCase() === color;
+        return own && legalTargets(game,i).length ? i : null;
+      }).filter(x=>x !== null);
+    }
+    if(game.type === 'mill' && game.phase === 'move'){
+      const color = myGameColor(game);
+      return b.map((v,i)=>v === color && legalTargets(game,i).length ? i : null).filter(x=>x !== null);
+    }
+    return [];
+  }
+  function dieHtml(value,extraClass = ''){
+    const v = Math.max(1,Math.min(6,Number(value) || 1));
+    const pips = {1:[4],2:[0,8],3:[0,4,8],4:[0,2,6,8],5:[0,2,4,6,8],6:[0,2,3,5,6,8]}[v];
+    return `<span class="die3d ${extraClass}" role="img" aria-label="Würfel ${v}">${Array.from({length:9},(_,i)=>`<i class="${pips.includes(i) ? 'pip' : ''}"></i>`).join('')}</span>`;
+  }
+  function boardViewHtml(inner,label){
+    const v = state.boardView;
+    return `<div class="board-scene" role="group" aria-label="${esc(label)}">
+      <div class="board-tools" aria-label="Brett-Ansicht">
+        <button type="button" data-board-view="rot" aria-label="Brett drehen" title="Drehen">↻</button>
+        <button type="button" data-board-view="tilt" aria-label="3D-Ansicht an oder aus" title="3D" aria-pressed="${v.tilt}">◐</button>
+        <button type="button" data-board-view="out" aria-label="Brett kleiner" title="Kleiner">−</button>
+        <button type="button" data-board-view="in" aria-label="Brett größer" title="Größer">+</button>
+      </div>
+      <div class="board-tilt" style="--brot:${v.rot}deg;--bzoom:${v.zoom};--btilt:${v.tilt ? 16 : 0}deg">${inner}</div>
+    </div>`;
+  }
+  function pieceHtml(game,v){
+    if(!v) return '';
+    const label = boardCellLabel(game.type,v);
+    let cls = 'piece';
+    if(game.type === 'chess') cls += v[0] === 'w' ? ' piece-white' : ' piece-black';
+    if(['checkers','mill'].includes(game.type)) cls += String(v).toLowerCase() === 'w' ? ' piece-white' : ' piece-black';
+    if(game.type === 'connect4') cls += v === '🔴' ? ' piece-red' : ' piece-yellow';
+    if(game.type === 'tictactoe') cls += v === 'X' ? ' piece-x' : ' piece-o';
+    return `<span class="${cls}" aria-hidden="true">${esc(label)}</span>`;
+  }
+  function boardHtml(game,changed,captured){
+    const targets = legalTargets(game,state.selectedFrom);
+    const movable = state.selectedFrom == null ? ownMovableCells(game) : [];
+    if(game.type === 'mill' && Array.isArray(game.board)){
+      const lines = '<svg class="mill-lines" viewBox="0 0 600 600" aria-hidden="true">'
+        + [[0,0,600,600],[100,100,400,400],[200,200,200,200]].map(([x,y,w,h])=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="18"/>`).join('')
+        + '<path d="M300 0V200M300 400V600M0 300H200M400 300H600"/></svg>';
+      const cells = game.board.map((v,i)=>{
+        const [x,y] = MILL_XY[i];
+        const cls = ['mill-point',targets.includes(i) ? 'is-target' : '',movable.includes(i) ? 'is-movable' : '',
+          state.selectedFrom === i ? 'is-selected' : '',changed.has(i) ? 'just-moved' : ''].join(' ');
+        return `<button type="button" class="${cls}" data-board="${i}" style="left:${x/6*100}%;top:${y/6*100}%" aria-label="Mühle Punkt ${i+1}${v ? ' belegt' : ''}">${pieceHtml(game,v)}</button>`;
+      }).join('');
+      return boardViewHtml(`<div class="mill-board board-3d">${lines}${cells}</div>`,'Mühle-Brett');
+    }
+    const cols = game.board.length === 9 ? 3 : game.board.length === 42 ? 7 : game.board.length === 64 ? 8 : Math.ceil(Math.sqrt(game.board.length));
+    const cells = game.board.map((v,i)=>{
+      const r = Math.floor(i/cols), c = i%cols;
+      const cls = ['board-cell',
+        ['chess','checkers'].includes(game.type) ? ((r+c)%2 ? 'cell-dark' : 'cell-light') : '',
+        game.type === 'connect4' ? 'cell-hole' : '', game.type === 'memory' ? 'cell-card' + (v ? ' is-open' : '') : '',
+        targets.includes(i) ? 'is-target' : '', movable.includes(i) ? 'is-movable' : '',
+        state.selectedFrom === i ? 'is-selected' : '', changed.has(i) ? (captured ? 'just-captured' : 'just-moved') : ''].join(' ');
+      const inner = game.type === 'memory'
+        ? `<span class="memory-card">${v ? esc(v) : '✦'}</span>` : pieceHtml(game,v);
+      return `<button type="button" class="${cls}" data-board="${i}" aria-label="Feld ${i+1}${v ? ' ' + esc(boardCellLabel(game.type,v)) : ''}">${inner}</button>`;
+    }).join('');
+    return boardViewHtml(`<div class="board board-3d board-${esc(game.type)}" style="grid-template-columns:repeat(${cols},1fr)">${cells}</div>`,
+      (game.title || 'Spiel') + '-Brett');
+  }
+  const LUDO_COLORS = ['#ef4444','#3b82f6','#22c55e','#eab308'];
+  function ludoXY(playerIdx,pos,tokenIdx){
+    // 40er-Rundkurs = Umfang eines 11x11-Bretts, Starts an den Ecken
+    // (Server: absolut (Spieler*10+pos)%40). 40-42 Heimweg zur Mitte.
+    if(pos < 0){
+      const base = [[1.6,1.6],[8.4,1.6],[8.4,8.4],[1.6,8.4]][playerIdx % 4];
+      return [base[0] + (tokenIdx%2 ? .9 : -.9), base[1] + (tokenIdx > 1 ? .9 : -.9)];
+    }
+    if(pos >= 43) return [5 + (tokenIdx%2 ? .45 : -.45), 5 + (tokenIdx > 1 ? .45 : -.45)];
+    if(pos >= 40){
+      const corner = [[0,0],[10,0],[10,10],[0,10]][playerIdx % 4];
+      const t = (pos - 39) / 4;
+      return [corner[0] + (5-corner[0])*t, corner[1] + (5-corner[1])*t];
+    }
+    const a = (playerIdx*10 + pos) % 40;
+    if(a <= 10) return [a,0];
+    if(a <= 20) return [10,a-10];
+    if(a <= 30) return [30-a,10];
+    return [0,40-a];
+  }
+  function ludoHtml(game,changed){
+    const movable = game.your_turn && game.phase === 'move' ? (game.movable || []) : [];
+    let cells = '';
+    for(let a=0;a<40;a++){
+      const [x,y] = ludoXY(0,a,0);
+      const start = a % 10 === 0 ? ` style="left:${x/10*100}%;top:${y/10*100}%;--cell:${LUDO_COLORS[a/10]}"` : ` style="left:${x/10*100}%;top:${y/10*100}%"`;
+      cells += `<span class="ludo-cell${a % 10 === 0 ? ' is-start' : ''}"${start} aria-hidden="true"></span>`;
+    }
+    const seen = {};
+    const tokens = (game.players || []).map((p,pi)=>{
+      const list = (game.tokens || {})[p.seat] || (game.tokens || {})[p.user_id] || [];
+      return list.map((pos,ti)=>{
+        const [x,y] = ludoXY(pi,pos,ti);
+        const key = Math.round(x*2) + ',' + Math.round(y*2);
+        const stack = seen[key] = (seen[key] || 0) + 1;
+        const off = (stack - 1) * 7;
+        const mine = Number(p.user_id) === Number(state.me?.user_id);
+        const can = mine && movable.includes(ti);
+        const targetPos = pos < 0 ? 0 : pos + Number(game.dice || 0);
+        const style = `left:${x/10*100}%;top:${y/10*100}%;--pawn:${LUDO_COLORS[pi % 4]};transform:translate(calc(-50% + ${off}px),calc(-72% - ${off}px))`;
+        const label = `${nameOf(p)} Figur ${ti+1}: ${pos < 0 ? 'Start' : pos >= 43 ? 'Ziel' : 'Feld ' + pos}${can ? ', ziehen auf ' + (targetPos >= 43 ? 'Ziel' : 'Feld ' + targetPos) : ''}`;
+        const inner = `<span class="pawn" aria-hidden="true"></span>`;
+        return can
+          ? `<button type="button" class="ludo-token is-movable${changed.has(pi+':'+ti) ? ' just-moved' : ''}" data-game-action="move" data-extra='{"token":${ti}}' style="${style}" aria-label="${esc(label)}">${inner}</button>`
+          : `<span class="ludo-token${mine ? ' is-mine' : ''}${changed.has(pi+':'+ti) ? ' just-moved' : ''}" style="${style}" role="img" aria-label="${esc(label)}">${inner}</span>`;
+      }).join('');
+    }).join('');
+    const dice = game.dice ? `<div class="dice-row">${dieHtml(game.dice,'die-roll')}<span>gewürfelt${game.your_turn && game.phase === 'move' ? ' – leuchtende Figur ziehen' : ''}</span></div>` : '';
+    return boardViewHtml(`<div class="ludo-board board-3d">${cells}<span class="ludo-center" aria-hidden="true">🏠</span>${tokens}</div>`,'Ludo-Brett') + dice;
+  }
+  function cardFaceHtml(c){
+    const label = handCardLabel(c);
+    const red = /♥|♦|Rot/.test(label);
+    return `<span class="card-face${red ? ' is-red' : ''}"><b>${esc(label)}</b><i>${esc(label)}</i></span>`;
+  }
+  function cardTableHtml(game){
+    const others = (game.players || []).filter(p=>Number(p.user_id) !== Number(state.me?.user_id));
+    const backs = others.map(p=>{
+      const n = Number(game.hand_counts?.[p.seat] ?? game.hand_counts?.[p.user_id] ?? 0);
+      return `<span class="card-back-stack" title="${esc(nameOf(p))}"><i></i><small>${esc(nameOf(p))} · ${n}</small></span>`;
+    }).join('');
+    const discard = game.discard ? `<span class="playing-card discard-card">${cardFaceHtml(game.discard)}</span>` : '';
+    const deck = game.deck_count != null ? `<span class="card-back-stack deck-stack"><i></i><small>Stapel · ${Number(game.deck_count)}</small></span>` : '';
+    if(!backs && !discard && !deck) return '';
+    return `<div class="card-table" aria-label="Kartentisch">${backs}${deck}${discard}</div>`;
+  }
   function renderGame(){
     renderCatalog();
     const game = state.room?.game;
@@ -2493,10 +2708,36 @@
     els.gameStatus.textContent = game ? `${game.title || 'Spiel'} · ${game.status === 'lobby' ? 'Lobby' : game.status === 'active' ? 'läuft' : 'beendet'}` : 'Kein Spiel';
     if(!game){ els.activeGame.hidden = true; els.activeGame.innerHTML = ''; return; }
     els.activeGame.hidden = false;
-    const playersHtml = (game.players || []).map(p=>`<span class="game-player ${p.user_id === state.me?.user_id ? 'me' : ''}">${esc(nameOf(p))}${game.scores?.[p.user_id] ? ' · ' + game.scores[p.user_id] + ' Punkte' : ''}</span>`).join('');
+    // Zug-/Schlag-Animation fuer alle (auch Bot-Zuege): geaenderte
+    // Felder/Figuren seit dem letzten Server-Stand markieren.
+    const changedCells = new Set(), changedTokens = new Set();
+    let capturedMove = false;
+    if(Array.isArray(game.board) && state.prevBoardType === game.type && Array.isArray(state.prevBoard)
+       && state.prevBoard.length === game.board.length){
+      let before = 0, after = 0;
+      game.board.forEach((v,i)=>{ if(v) after++; if(state.prevBoard[i]) before++;
+        if(String(state.prevBoard[i] || '') !== String(v || '')) changedCells.add(i); });
+      capturedMove = after < before && ['chess','checkers','mill'].includes(game.type);
+    }
+    if(game.type === 'ludo' && state.prevBoardType === 'ludo' && state.prevBoard && !Array.isArray(state.prevBoard)){
+      (game.players || []).forEach((p,pi)=>{
+        const now = (game.tokens || {})[p.seat] || [], was = state.prevBoard[p.seat] || [];
+        now.forEach((pos,ti)=>{ if(was[ti] !== undefined && was[ti] !== pos) changedTokens.add(pi+':'+ti); });
+      });
+    }
+    state.prevBoard = Array.isArray(game.board) ? [...game.board]
+      : game.type === 'ludo' ? JSON.parse(JSON.stringify(game.tokens || {})) : null;
+    state.prevBoardType = game.type || '';
+    const playersHtml = (game.players || []).map((p,pi)=>`<span class="game-player ${Number(p.user_id) === Number(state.me?.user_id) ? 'me' : ''}${String(game.turn_seat) === String(p.seat) && game.status === 'active' ? ' is-turn' : ''}"><i class="player-dot" style="background:${LUDO_COLORS[pi % 4]}"></i>${esc(nameOf(p))}${p.is_ai ? ' 🤖' : ''}${game.scores?.[p.seat] ?? game.scores?.[p.user_id] ? ' · ' + (game.scores?.[p.seat] ?? game.scores?.[p.user_id]) + ' Punkte' : ''}</span>`).join('');
     let body = '';
     if(game.status === 'active' && !game.is_player)
       body += '<p class="panel-note">👁 Zuschauer sehen zu. Nur Host und Gäste spielen mit – tippe auf 🙋 Gast werden, um beim nächsten Spiel dabei zu sein.</p>';
+    if(game.status === 'active' && TURN_GAMES.includes(game.type)){
+      const turnPlayer = (game.players || []).find(p=>String(p.seat) === String(game.turn_seat));
+      body += game.your_turn
+        ? '<p class="turn-note is-mine">▶ Du bist dran' + (game.type === 'ludo' && game.phase === 'roll' ? ' – würfle selbst!' : '') + '</p>'
+        : turnPlayer ? `<p class="turn-note">${turnPlayer.is_ai ? '🤖 ' : '⏳ '}${esc(nameOf(turnPlayer))} ist dran${turnPlayer.is_ai ? ' – Bot würfelt/zieht selbst, du siehst es hier' : ''}.</p>` : '';
+    }
     if(game.question){
       body += `<h4>${esc(game.question.q || '')}</h4>`;
       // Geraeusche raten: Ton wirklich abspielbar statt nur Text.
@@ -2510,7 +2751,7 @@
     }
     if(game.type === 'card' && game.current != null){
       const label = {11:'Bube',12:'Dame',13:'König',14:'Ass'}[game.current] || game.current;
-      body += `<p style="font-size:28px">🂡 Aktuelle Karte: <strong>${esc(label)}</strong></p>`;
+      body += `<div class="card-table"><span class="playing-card discard-card"><span class="card-face"><b>${esc(label)}</b><i>${esc(label)}</i></span></span></div>`;
     }
     if(game.type === 'slot' && Array.isArray(game.result))
       body += `<p style="font-size:34px">${game.result.map(esc).join(' ')}</p>`;
@@ -2520,10 +2761,9 @@
       body += `<p style="font-size:22px">🎡 ${esc(game.result.name)}</p>`;
     if(game.type === 'guess' && Array.isArray(game.guesses) && game.guesses.length)
       body += '<p>' + game.guesses.slice(-6).map(g=>`${esc(g.name || '')}: ${esc(g.number)} (${esc(g.hint || '')})`).join('<br>') + '</p>';
-    if(game.discard && ['maumau','stack'].includes(game.type))
-      body += `<p>Oben liegt: <strong>${esc(handCardLabel(game.discard))}</strong></p>`;
+    if(['maumau','stack','domino'].includes(game.type)) body += cardTableHtml(game);
     if(game.type === 'domino' && Array.isArray(game.chain) && game.chain.length)
-      body += `<p>Kette: <strong>${esc(handCardLabel(game.chain[0]))} … ${esc(handCardLabel(game.chain[game.chain.length-1]))}</strong></p>`;
+      body += `<div class="domino-chain" aria-label="Domino-Kette">${game.chain.map(c=>`<span class="domino-tile">${esc(handCardLabel(c))}</span>`).join('')}</div>`;
     if(game.type === 'racing' && game.distance)
       body += `<p>🏎️ Deine Strecke: ${Number(game.distance[state.me?.user_id] || 0)}/${Number(game.finish || 50)} · deine Spur: ${['links','Mitte','rechts'][game.lanes?.[state.me?.user_id] ?? 1]} · Hindernis: ${['links','Mitte','rechts'][game.obstacle_lane ?? 1]}</p>`;
     if(game.type === 'snake' && game.snakes)
@@ -2534,18 +2774,15 @@
       const bird = game.birds[state.me?.user_id];
       if(bird) body += `<p>🔥 ${bird.alive ? 'Du fliegst' : 'Abgestürzt'} · Höhe ${esc(bird.y)} · Punkte ${esc(bird.score || 0)}</p>`;
     }
-    if(Array.isArray(game.board)){
-      const cols = game.board.length === 9 ? 3 : game.board.length === 42 ? 7 : game.board.length === 64 ? 8 : game.type === 'mill' ? 6 : Math.ceil(Math.sqrt(game.board.length));
-      body += `<div class="board" style="grid-template-columns:repeat(${cols},1fr)">${game.board.map((v,i)=>{
-        const mark = state.selectedFrom === i && ['chess','checkers','mill'].includes(game.type) ? ' style="outline:2px solid var(--blue)"' : '';
-        return `<button type="button" data-board="${i}"${mark}>${esc(boardCellLabel(game.type,v))}</button>`;
-      }).join('')}</div>`;
-    }
+    if(Array.isArray(game.board)) body += boardHtml(game,changedCells,capturedMove);
     if(game.masked) body += `<p style="font-size:28px;letter-spacing:.18em">${esc(game.masked)}</p>`;
     if(game.my_card?.length) body += `<p>Deine Bingo-Karte: ${game.my_card.map(esc).join(' · ')}</p><p>Gezogen: ${(game.drawn || []).map(esc).join(' · ') || 'noch keine Zahl'}</p>`;
-    if(game.my_hand?.length) body += `<div class="answer-grid">${game.my_hand.map((c,i)=>game.type==='domino'
-      ? `<button type="button" data-game-action="play" data-extra='{"index":${i},"side":"left"}'>◀ ${esc(handCardLabel(c))}</button><button type="button" data-game-action="play" data-extra='{"index":${i},"side":"right"}'>${esc(handCardLabel(c))} ▶</button>`
-      : `<button type="button" data-game-action="play" data-extra='{"index":${i}}'>${esc(handCardLabel(c))}</button>`).join('')}</div>`;
+    if(game.my_hand?.length) body += `<div class="hand-fan" aria-label="Deine Karten">${game.my_hand.map((c,i)=>{
+        const rot = (i - (game.my_hand.length - 1) / 2) * 4;
+        return game.type==='domino'
+          ? `<span class="hand-domino" style="--fan:${rot}deg"><button type="button" data-game-action="play" data-extra='{"index":${i},"side":"left"}' aria-label="Domino ${esc(handCardLabel(c))} links legen">◀</button><span class="domino-tile">${esc(handCardLabel(c))}</span><button type="button" data-game-action="play" data-extra='{"index":${i},"side":"right"}' aria-label="Domino ${esc(handCardLabel(c))} rechts legen">▶</button></span>`
+          : `<button type="button" class="playing-card hand-card" style="--fan:${rot}deg" data-game-action="play" data-extra='{"index":${i}}' aria-label="Karte ${esc(handCardLabel(c))} legen">${cardFaceHtml(c)}</button>`;
+      }).join('')}</div>`;
     if(game.phrase) body += `<p><strong>Tippe:</strong> ${esc(game.phrase)}</p>`;
     if(game.word) body += `<p style="font-size:34px;font-weight:1000;color:${esc(game.ink || '#fff')}">${esc(game.word)}</p>`;
     if(game.options && game.type === 'color') body += `<div class="answer-grid">${game.options.map((o,i)=>`<button type="button" data-game-action="answer" data-extra='{"choice":${i}}'>${esc(o)}</button>`).join('')}</div>`;
@@ -2557,17 +2794,28 @@
       const left = Math.max(0,Math.ceil((Date.parse(game.ends_at) - Date.now())/1000));
       body += `<p>⏱️ Noch ${left} Sekunden – danach einmal tippen zum Auflösen.</p>`;
     }
-    if(game.type === 'ludo' && game.tokens?.[state.me?.user_id]){
-      body += '<div class="answer-grid">' + game.tokens[state.me.user_id].map((pos,i)=>
-        `<button type="button" data-game-action="move" data-extra='{"token":${i}}'>Figur ${i+1}: ${pos < 0 ? 'Start' : pos >= 43 ? 'Ziel' : 'Feld ' + pos}</button>`).join('') + '</div>';
-      if(game.dice) body += `<p>🎲 Gewürfelt: ${game.dice}</p>`;
+    if(game.type === 'ludo'){
+      body += ludoHtml(game,changedTokens);
+      const myTokens = game.tokens?.[state.me?.user_id] || [];
+      if(myTokens.length) body += '<div class="answer-grid">' + myTokens.map((pos,i)=>{
+        const can = game.your_turn && game.phase === 'move' && (game.movable || []).includes(i);
+        return `<button type="button" class="${can ? 'is-movable-btn' : ''}" data-game-action="move" data-extra='{"token":${i}}' ${can ? '' : 'disabled'}>Figur ${i+1}: ${pos < 0 ? 'Start' : pos >= 43 ? 'Ziel' : 'Feld ' + pos}${can ? ' ▶ ziehen' : ''}</button>`;
+      }).join('') + '</div>';
+    }
+    if(game.type === 'dice'){
+      const rolls = game.rolls && Object.keys(game.rolls).length ? game.rolls : null;
+      if(game.my_roll != null && !rolls) body += `<div class="dice-row">${dieHtml(game.my_roll,'die-roll')}<span>Dein Wurf – warten auf die anderen</span></div>`;
+      if(rolls) body += '<div class="dice-row">' + (game.players || []).map(p=>{
+        const v = rolls[p.seat] ?? rolls[p.user_id];
+        return v ? `<span class="dice-player">${dieHtml(v,'die-roll')}<small>${esc(nameOf(p))}</small></span>` : '';
+      }).join('') + '</div>';
     }
     if(game.type === 'kniffel'){
       const rolled = (game.rolls_left ?? 3) < 3;
       body += `<p>🎲 Würfe übrig: ${game.rolls_left ?? 3}${rolled ? ' · Würfel antippen zum Behalten' : ''}</p>`
-        + '<div class="answer-grid">' + (game.dice || []).map((d,i)=>
-          `<button type="button" data-kniffel-keep="${i}" aria-pressed="${!!state.kniffelKept[i]}"${state.kniffelKept[i] ? ' style="outline:2px solid var(--blue)"' : ''}>🎲 ${d}${state.kniffelKept[i] ? ' ✓ behalten' : ''}</button>`).join('') + '</div>'
-        + `<div class="game-actions"><button type="button" data-game-action="roll" data-extra='${esc(JSON.stringify({kept:state.kniffelKept}))}'>🎲 Würfeln</button></div>`;
+        + '<div class="dice-row kniffel-dice">' + (game.dice || []).map((d,i)=>
+          `<button type="button" class="die-btn${state.kniffelKept[i] ? ' is-kept' : ''}" data-kniffel-keep="${i}" aria-pressed="${!!state.kniffelKept[i]}" aria-label="Würfel ${d}${state.kniffelKept[i] ? ' behalten' : ''}" ${game.your_turn ? '' : 'disabled'}>${dieHtml(d,rolled && !state.kniffelKept[i] ? 'die-roll' : '')}<small>${state.kniffelKept[i] ? '✓ behalten' : 'behalten?'}</small></button>`).join('') + '</div>'
+        + (game.your_turn ? `<div class="game-actions"><button type="button" class="primary compact" data-game-action="roll" data-extra='${esc(JSON.stringify({kept:state.kniffelKept}))}'>🎲 Selbst würfeln</button></div>` : '');
       const cats = ['Einer','Zweier','Dreier','Vierer','Fünfer','Sechser','Dreierpasch','Viererpasch','Full House','Kleine Straße','Große Straße','Kniffel','Chance'];
       const mine = game.scorecards?.[state.me?.user_id] || {};
       body += '<div class="answer-grid">' + cats.filter(c=>mine[c] === undefined).map(c=>
@@ -2575,20 +2823,20 @@
     }
     if(game.type === 'battleship'){
       const shots = game.shots?.[state.me?.user_id] || [];
-      body += '<p>Tippe ein Feld, um auf die gegnerischen Schiffe zu schießen. ⛴ = deine Schiffe.</p><div class="board" style="grid-template-columns:repeat(8,1fr)">'
+      body += '<p>Tippe ein Feld, um auf die gegnerischen Schiffe zu schießen. ⛴ = deine Schiffe.</p>' + boardViewHtml('<div class="board board-3d board-battleship" style="grid-template-columns:repeat(8,1fr)">'
         + Array.from({length:64},(_,i)=>{
             const shot = shots.find(x=>x.cell === i);
             const label = shot ? (shot.hit ? '💥' : '🌊') : (game.my_ships || []).includes(i) ? '⛴' : '';
-            return `<button type="button" data-board="${i}">${label}</button>`;
-          }).join('') + '</div>';
+            return `<button type="button" class="board-cell cell-sea${shot ? (shot.hit ? ' is-hit just-captured' : ' is-miss just-moved') : ''}" data-board="${i}" aria-label="Feld ${i+1}${shot ? (shot.hit ? ' Treffer' : ' Wasser') : ''}">${label}</button>`;
+          }).join('') + '</div>','Schiffe-Brett');
     }
     if(game.type === 'sudoku' && Array.isArray(game.puzzle)){
-      body += '<p>Leeres Feld antippen, dann Zahl wählen.</p><div class="board" style="grid-template-columns:repeat(9,1fr)">'
+      body += '<p>Leeres Feld antippen, dann Zahl wählen.</p>' + boardViewHtml('<div class="board board-3d board-sudoku" style="grid-template-columns:repeat(9,1fr)">'
         + game.puzzle.map((v,i)=>{
             const shown = v || game.filled?.[i] || '';
             const mark = state.selectedFrom === i ? ' style="outline:2px solid var(--blue)"' : '';
-            return `<button type="button" data-board="${i}"${mark}>${shown}</button>`;
-          }).join('') + '</div><div class="answer-grid">'
+            return `<button type="button" class="board-cell${state.selectedFrom === i ? ' is-selected' : ''}${v ? ' is-given' : ''}" data-board="${i}">${shown}</button>`;
+          }).join('') + '</div>','Sudoku-Brett') + '<div class="answer-grid">'
         + [1,2,3,4,5,6,7,8,9].map(n=>`<button type="button" data-game-action="move" data-extra='{"cell":${state.selectedFrom ?? -1},"value":${n}}'>${n}</button>`).join('') + '</div>';
     }
     if(game.type === 'crossword' && Array.isArray(game.clues)){
@@ -2608,7 +2856,8 @@
     }
     if(game.status === 'active' && game.is_player){
       const map = {
-        ludo:[['Würfeln','roll']],dice:[['Würfeln','roll']],
+        ludo: game.your_turn && game.phase === 'roll' ? [['🎲 Selbst würfeln','roll']] : [],
+        dice: !game.revealed && game.my_roll == null && !(game.rolls?.[state.me?.user_id]) ? [['🎲 Selbst würfeln','roll']] : [],
         heart:[['💖 Tippen','tap']],countdown:[['⏱️ Tippen','tap']],battlepoints:[['⚔️ Tippen','tap']],
         reaction:[['⚡ Jetzt tippen','tap']],bingo:[['Bingo rufen','claim']],slot:[['🎰 Drehen','spin']],
         card:[['Höher','choose',{choice:'higher'}],['Tiefer','choose',{choice:'lower'}]],
@@ -2648,7 +2897,7 @@
     }
     if(game.winner_id){
       const winner = (game.players || []).find(p=>p.user_id === game.winner_id);
-      body += `<p><strong>🏆 Gewinner: ${esc(nameOf(winner))}</strong></p>`;
+      body += `<p class="win-banner"><span aria-hidden="true">🎉🏆🎉</span><strong>Gewinner: ${esc(nameOf(winner))}</strong></p>`;
     }
     els.activeGame.innerHTML = `
       <h3>${esc(game.title || 'Spiel')}</h3>
@@ -2663,6 +2912,24 @@
     if(game.status === 'active' && !game.is_player)
       $$('[data-game-action],[data-board],[data-crossword-index],[data-kniffel-keep],#gameInputForm button,#gameInputForm input',els.activeGame)
         .forEach(b=>{ b.disabled = true; });
+    // Jeder wuerfelt/zieht nur selbst am eigenen Zug: fremder Zug =
+    // Steuerung ehrlich aus (Bot-/Gegnerzug laeuft sichtbar animiert).
+    if(game.status === 'active' && game.is_player && TURN_GAMES.includes(game.type) && !game.your_turn)
+      $$('[data-game-action],[data-board],[data-kniffel-keep]',els.activeGame)
+        .forEach(b=>{ if(!['leave','finish','end'].includes(b.dataset.gameAction)) b.disabled = true; });
+    $$('[data-board-view]',els.activeGame).forEach(b=>b.onclick=()=>{
+      const v = state.boardView, kind = b.dataset.boardView;
+      if(kind === 'rot') v.rot = (v.rot + 90) % 360;
+      if(kind === 'tilt') v.tilt = !v.tilt;
+      if(kind === 'in') v.zoom = Math.min(1.35,Math.round((v.zoom + .12)*100)/100);
+      if(kind === 'out') v.zoom = Math.max(.72,Math.round((v.zoom - .12)*100)/100);
+      $$('.board-tilt',els.activeGame).forEach(el=>{
+        el.style.setProperty('--brot',v.rot + 'deg');
+        el.style.setProperty('--bzoom',v.zoom);
+        el.style.setProperty('--btilt',(v.tilt ? 16 : 0) + 'deg');
+      });
+      b.setAttribute('aria-pressed',String(v.tilt));
+    });
     $$('[data-game-action]',els.activeGame).forEach(b=>b.onclick=()=>{
       let extra = {}; try{ extra = JSON.parse(b.dataset.extra || '{}'); }catch(e){}
       gameAction(b.dataset.gameAction,extra);
@@ -2677,9 +2944,18 @@
       else if(game.type === 'mill' && game.phase === 'remove') gameAction('remove',{cell});
       else if(game.type === 'mill' && game.phase === 'place') gameAction('move',{to:cell});
       else if(['chess','checkers','mill'].includes(game.type)){
-        if(state.selectedFrom === null){ state.selectedFrom = cell; toast('Startfeld gewählt. Jetzt Zielfeld tippen.'); }
-        else{ const from = state.selectedFrom; state.selectedFrom = null; gameAction('move',{from,to:cell}); }
-      }else if(game.type === 'connect4') gameAction('move',{column:cell % 7});
+        const own = ownMovableCells(game).includes(cell)
+          || (game.type === 'mill' && game.phase === 'move' && game.board?.[cell] === myGameColor(game));
+        if(state.selectedFrom === null || own){
+          state.selectedFrom = cell; state.gameSig = ''; renderGame();
+          toast(legalTargets(game,cell).length ? 'Figur gewählt – leuchtendes Feld tippen.' : 'Diese Figur kann gerade nicht ziehen.');
+        }else if(legalTargets(game,state.selectedFrom).includes(cell)){
+          const from = state.selectedFrom; state.selectedFrom = null; gameAction('move',{from,to:cell});
+        }else toast('Dorthin geht es nicht – leuchtende Felder sind möglich.');
+      }else if(game.type === 'connect4'){
+        if(legalTargets(game,null).includes(cell)) gameAction('move',{column:cell % 7});
+        else toast('Spalte voll – andere Spalte tippen.');
+      }
       else if(game.type === 'memory') gameAction('flip',{cell});
       else gameAction('move',{cell});
     });
@@ -3157,7 +3433,7 @@
       }
     });
     window.addEventListener('online',()=>{ if(state.room){ setConnection(null,'Verbindung da, prüfe Live …'); heartbeat(); pollRoom(); } else loadRooms(); });
-    document.addEventListener('visibilitychange',()=>{ if(!document.hidden && state.room){ heartbeat(); pollRoom(); ensurePublisherMedia(); } });
+    document.addEventListener('visibilitychange',()=>{ if(!document.hidden && state.room){ stopYoutubeInShell(); heartbeat(); pollRoom(); ensurePublisherMedia(); } });
     applyHash();
   }
 

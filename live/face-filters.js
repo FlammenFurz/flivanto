@@ -886,13 +886,10 @@
     opts = opts || {};
     injectCss();
     var filterId = byId(load('flivantoFaceFilter', 'none')).id;
+    /* Auto-Tracking: keine gespeicherte manuelle Position aus
+       Erstellen uebernehmen. pos ist nur der neutrale Start-/Fallback-
+       Punkt, bis die Erkennung das Gesicht findet. */
     var pos = { cx: .5, cy: .36, size: .46, rot: 0 };
-    try {
-      var saved = JSON.parse(load('flivantoFacePos', 'null'));
-      if (saved && isFinite(saved.cx) && isFinite(saved.cy) && isFinite(saved.size))
-        pos = { cx: clamp(saved.cx, .05, .95), cy: clamp(saved.cy, .05, .95),
-          size: clamp(saved.size, .15, .95), rot: clamp(saved.rot || 0, -40, 40) };
-    } catch (e) {}
     var manual = false;
     var detector = null, detectorFailed = false, detecting = false;
     var detectorCanvas = null, detectorCtx = null, detectorVideoOnly = false;
@@ -954,9 +951,8 @@
       var buttons = FILTERS.map(function (f) {
         var b = document.createElement('button');
         b.type = 'button'; b.className = 'ff-btn'; b.dataset.faceFilter = f.id;
-        /* Kleine eigene SVG-Vorschau statt nur Emoji; Name darunter. */
+        /* Nur Symbol, kein Name/Tooltip darunter (Name nur aria-label). */
         b.innerHTML = '<span class="ff-ico" aria-hidden="true">' + svgFor(f.id, true) + '</span>';
-        b.title = f.icon + ' ' + f.name;
         b.setAttribute('aria-label', 'Gesichtsfilter ' + f.name);
         b.onclick = function () { setFilter(f.id); };
         row.appendChild(b); return b;

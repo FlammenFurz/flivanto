@@ -755,3 +755,110 @@ body.rear-camera .video-tile.local .tile-bg{transform:scale(1.18)}
 /* Snapshot 50 (KI2): deaktivierte Gast-Annahme (19/19 Plätze belegt)
    sichtbar grau statt scheinbar tippbar; Ablehnen bleibt aktiv. */
 .mini:disabled{opacity:.45;cursor:not-allowed}
+
+/* Snapshot 52 (KI2): echte Spielbretter, 3D-Ansicht, bewegbare
+   Figuren, Karten-Tisch, 3D-Wuerfel, Animationen. Nur Anzeige –
+   Zug/Wuerfel-Ergebnis kommen vom Server. Reduced Motion unten. */
+.board-scene{position:relative;margin:16px auto;max-width:540px;perspective:900px}
+.board-tools{position:absolute;right:2px;top:-6px;z-index:6;display:flex;gap:5px}
+.board-tools button{width:36px;height:36px;border-radius:50%;border:1px solid rgba(255,255,255,.3);background:rgba(10,9,28,.78);color:#fff;font-size:17px;font-weight:900;cursor:pointer;backdrop-filter:blur(6px)}
+.board-tools button:active{transform:scale(.93)}
+.board-tilt{transform:rotateX(var(--btilt,16deg)) rotateZ(var(--brot,0deg)) scale(var(--bzoom,1));transform-style:preserve-3d;transition:transform .45s ease;padding-top:34px}
+.board-3d{box-shadow:0 22px 34px rgba(0,0,0,.55),0 6px 0 rgba(60,35,10,.85),inset 0 0 0 3px rgba(255,255,255,.08);border-radius:16px}
+.board.board-3d{gap:2px;padding:8px;background:linear-gradient(145deg,#5b3a1e,#3a2412);margin:0 auto}
+.board-cell{position:relative;transform-style:preserve-3d}
+.board .cell-light{background:linear-gradient(145deg,#f0d9b5,#e3c491);color:#3a2412}
+.board .cell-dark{background:linear-gradient(145deg,#b58863,#96684a);color:#fff7e8}
+.board-connect4{background:linear-gradient(160deg,#1d4ed8,#172554)!important}
+.board-connect4 .cell-hole{background:radial-gradient(circle at 50% 42%,#0b1026 58%,#1e3a8a 62%);border-radius:50%}
+.board-tictactoe .board-cell{background:linear-gradient(145deg,#1e1b4b,#11102e);font-size:34px}
+.board-memory .cell-card{background:linear-gradient(145deg,#7c3aed,#db2777)}
+.board-memory .cell-card.is-open{background:linear-gradient(145deg,#fff7ed,#fde68a);color:#431407}
+.memory-card{display:inline-block;animation:cardFlip .45s ease}
+.board-battleship .cell-sea{background:linear-gradient(160deg,#0e7490,#164e63)}
+.board-battleship .is-hit{background:radial-gradient(circle,#f97316,#7f1d1d 70%)}
+.board-battleship .is-miss{background:linear-gradient(160deg,#155e75,#0c2d3d)}
+.board-sudoku .board-cell{background:#17142e}
+.board-sudoku .is-given{color:#fbbf24}
+.piece{display:inline-grid;place-items:center;width:82%;height:82%;border-radius:50%;font-size:clamp(18px,5.4vw,30px);line-height:1;text-shadow:0 2px 2px rgba(0,0,0,.45);filter:drop-shadow(0 4px 3px rgba(0,0,0,.55));transform:translateZ(14px);transition:transform .25s ease}
+.piece-white{background:radial-gradient(circle at 35% 28%,#fff,#d6d3d1 68%,#a8a29e);color:#1c1917;border:2px solid rgba(0,0,0,.25)}
+.piece-black{background:radial-gradient(circle at 35% 28%,#57534e,#1c1917 68%,#000);color:#fafaf9;border:2px solid rgba(255,255,255,.22)}
+.piece-red{background:radial-gradient(circle at 35% 28%,#fca5a5,#dc2626 62%,#7f1d1d);color:transparent}
+.piece-yellow{background:radial-gradient(circle at 35% 28%,#fef08a,#eab308 62%,#854d0e);color:transparent}
+.piece-x{color:#f472b6;background:none}.piece-o{color:#38bdf8;background:none}
+.board-cell.is-selected{outline:3px solid #22d3ee;outline-offset:-3px;z-index:2}
+.board-cell.is-selected .piece,.mill-point.is-selected .piece{transform:translateZ(26px) translateY(-5px) scale(1.12)}
+.board-cell.is-movable,.mill-point.is-movable{cursor:pointer}
+.board-cell.is-movable .piece,.mill-point.is-movable .piece{animation:pieceGlow 1.15s ease-in-out infinite}
+.board-cell.is-target,.mill-point.is-target{cursor:pointer;box-shadow:inset 0 0 0 3px #4ade80,0 0 16px rgba(74,222,128,.85)}
+.board-cell.is-target::after,.mill-point.is-target::after{content:"";position:absolute;inset:36%;border-radius:50%;background:#4ade80;box-shadow:0 0 12px #4ade80;animation:targetPulse .9s ease-in-out infinite;pointer-events:none}
+.just-moved{animation:movePop .55s ease}
+.just-moved .piece{animation:pieceLand .55s ease}
+.just-captured{animation:captureFlash .7s ease}
+@keyframes pieceGlow{50%{filter:drop-shadow(0 0 10px #22d3ee) drop-shadow(0 4px 3px rgba(0,0,0,.55));transform:translateZ(20px) translateY(-3px)}}
+@keyframes targetPulse{50%{transform:scale(1.45);opacity:.65}}
+@keyframes movePop{0%{filter:brightness(1.9)}100%{filter:brightness(1)}}
+@keyframes pieceLand{0%{transform:translateZ(34px) translateY(-14px) scale(1.18)}60%{transform:translateZ(10px) translateY(2px) scale(.96)}100%{transform:translateZ(14px)}}
+@keyframes captureFlash{0%{filter:brightness(2.4) saturate(2)}45%{transform:scale(1.07)}100%{filter:brightness(1)}}
+@keyframes cardFlip{0%{transform:rotateY(90deg) scale(.8)}100%{transform:rotateY(0) scale(1)}}
+/* Muehle: echtes Brett mit Linien und Punkten */
+.mill-board{position:relative;width:min(100%,500px);aspect-ratio:1;margin:0 auto;background:linear-gradient(145deg,#e7c793,#c69a5f)}
+.mill-lines{position:absolute;inset:4.5%;width:91%;height:91%;fill:none;stroke:#5b3a1e;stroke-width:7}
+.mill-point{position:absolute;width:11%;height:11%;margin:0;padding:0;border:0;border-radius:50%;background:radial-gradient(circle,#fff7ed 0 18%,#5b3a1e 20% 34%,transparent 36%);transform:translate(-50%,-50%);display:grid;place-items:center;cursor:pointer}
+.mill-point .piece{width:88%;height:88%}
+/* Ludo: Rundkurs, Basen, Ziel, Figuren als Spielfiguren */
+.ludo-board{position:relative;width:min(100%,520px);aspect-ratio:1;margin:0 auto;background:radial-gradient(circle at 50% 50%,#312e81,#17142e 72%);border:6px solid #5b3a1e}
+.ludo-cell{position:absolute;width:7.6%;height:7.6%;border-radius:24%;background:linear-gradient(145deg,#fff7ed,#e7e5e4);border:2px solid rgba(0,0,0,.28);transform:translate(-50%,-50%);box-shadow:0 3px 0 rgba(0,0,0,.35)}
+.ludo-cell.is-start{background:var(--cell,#fff);box-shadow:0 0 14px var(--cell,#fff),0 3px 0 rgba(0,0,0,.35)}
+.ludo-center{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:34px;filter:drop-shadow(0 4px 4px rgba(0,0,0,.6))}
+.ludo-token{position:absolute;z-index:3;width:8.4%;height:8.4%;padding:0;border:0;background:transparent;display:grid;place-items:end center;pointer-events:none}
+button.ludo-token{pointer-events:auto;cursor:pointer}
+.pawn{display:block;width:72%;height:96%;background:radial-gradient(circle at 50% 18%,#fff 0 17%,var(--pawn,#ef4444) 19% 58%,rgba(0,0,0,.45) 100%);clip-path:polygon(50% 0,72% 22%,62% 48%,82% 88%,88% 100%,12% 100%,18% 88%,38% 48%,28% 22%);filter:drop-shadow(0 5px 3px rgba(0,0,0,.65))}
+.ludo-token.is-movable .pawn{animation:pawnBounce .8s ease-in-out infinite;filter:drop-shadow(0 0 11px #4ade80) drop-shadow(0 5px 3px rgba(0,0,0,.65))}
+.ludo-token.just-moved .pawn{animation:pawnHop .6s ease}
+@keyframes pawnBounce{50%{transform:translateY(-22%) scale(1.1)}}
+@keyframes pawnHop{0%{transform:translateY(-55%) scale(1.15)}55%{transform:translateY(4%) scale(.94)}100%{transform:none}}
+.is-movable-btn{outline:2px solid #4ade80;box-shadow:0 0 14px rgba(74,222,128,.55)}
+/* 3D-Wuerfel mit Augen; Ergebnis kommt vom Server, Animation zeigt ihn */
+.dice-row{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:14px 0}
+.die3d{display:inline-grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);width:58px;height:58px;padding:8px;gap:2px;border-radius:14px;background:linear-gradient(145deg,#fff,#d6d3d1 72%,#a8a29e);box-shadow:0 10px 16px rgba(0,0,0,.5),inset 0 -5px 0 rgba(0,0,0,.18),inset 0 3px 0 #fff;transform:rotateX(14deg) rotateZ(-7deg)}
+.die3d i{border-radius:50%}
+.die3d i.pip{background:radial-gradient(circle at 38% 32%,#57534e,#111 72%);box-shadow:inset 0 2px 3px #000}
+.die-roll{animation:dieRoll .85s cubic-bezier(.2,.8,.3,1)}
+@keyframes dieRoll{0%{transform:translateY(-34px) rotateX(320deg) rotateZ(190deg) scale(.75)}55%{transform:translateY(5px) rotateX(-28deg) rotateZ(18deg) scale(1.08)}78%{transform:translateY(-7px) rotateX(20deg) rotateZ(-11deg)}100%{transform:rotateX(14deg) rotateZ(-7deg)}}
+.dice-player{display:grid;justify-items:center;gap:5px}
+.die-btn{display:grid;justify-items:center;gap:5px;border:1px solid var(--line);border-radius:16px;background:rgba(255,255,255,.06);color:#fff;padding:9px;cursor:pointer}
+.die-btn.is-kept{outline:3px solid #4ade80;background:rgba(74,222,128,.14)}
+.die-btn:disabled{opacity:.55;cursor:not-allowed}
+/* Karten-Tisch + Hand-Faecher */
+.card-table{display:flex;align-items:flex-end;gap:16px;flex-wrap:wrap;margin:14px 0;padding:16px;border-radius:22px;background:radial-gradient(ellipse at 50% 38%,#15803d,#14532d 72%);box-shadow:inset 0 0 0 5px rgba(91,58,30,.9),0 16px 26px rgba(0,0,0,.45)}
+.playing-card{position:relative;width:74px;height:104px;border-radius:11px;border:1px solid rgba(0,0,0,.28);background:linear-gradient(155deg,#fff,#e7e5e4);color:#111;padding:7px;box-shadow:0 9px 15px rgba(0,0,0,.45);cursor:pointer}
+.card-face{display:grid;height:100%;align-content:space-between;text-align:left;font-size:17px}
+.card-face i{font-style:normal;align-self:end;text-align:right;transform:rotate(180deg)}
+.card-face.is-red{color:#dc2626}
+.discard-card{animation:cardPlay .5s ease;transform:rotate(-5deg)}
+@keyframes cardPlay{0%{transform:translateY(-34px) rotate(9deg) scale(1.14);opacity:.4}100%{transform:rotate(-5deg)}}
+.card-back-stack{display:grid;justify-items:center;gap:6px;color:#dcfce7;font-size:12px;font-weight:900}
+.card-back-stack i{display:block;width:52px;height:74px;border-radius:9px;border:3px solid #fff;background:repeating-linear-gradient(45deg,#7c3aed 0 7px,#db2777 7px 14px);box-shadow:4px 4px 0 rgba(0,0,0,.35),0 9px 14px rgba(0,0,0,.4)}
+.hand-fan{display:flex;justify-content:center;align-items:flex-end;gap:4px;flex-wrap:wrap;margin:16px 0 8px;padding-top:12px}
+.hand-card{transform:rotate(var(--fan,0deg));transform-origin:50% 115%;transition:transform .22s ease;margin-inline:-7px}
+.hand-card:hover:not(:disabled),.hand-card:focus-visible{transform:rotate(0deg) translateY(-16px) scale(1.07);z-index:3}
+.hand-card:disabled{opacity:.55;cursor:not-allowed}
+.domino-chain{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0}
+.domino-tile{display:inline-grid;place-items:center;min-width:58px;min-height:38px;padding:6px 9px;border-radius:9px;background:linear-gradient(155deg,#fff,#d6d3d1);color:#111;font-weight:1000;box-shadow:0 7px 12px rgba(0,0,0,.42);animation:cardPlay .45s ease}
+.hand-domino{display:inline-flex;align-items:center;gap:3px;transform:rotate(var(--fan,0deg))}
+.hand-domino button{width:34px;height:44px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.1);color:#fff;font-weight:1000;cursor:pointer}
+.turn-note{font-weight:1000;padding:9px 12px;border-radius:999px;background:rgba(255,255,255,.08);width:fit-content}
+.turn-note.is-mine{background:linear-gradient(90deg,rgba(74,222,128,.3),rgba(34,211,238,.25));box-shadow:0 0 16px rgba(74,222,128,.35);animation:targetPulse 1.4s ease-in-out infinite}
+.game-player{display:inline-flex;align-items:center;gap:7px}
+.player-dot{width:12px;height:12px;border-radius:50%;box-shadow:0 2px 4px rgba(0,0,0,.5)}
+.game-player.is-turn{outline:2px solid #4ade80;box-shadow:0 0 14px rgba(74,222,128,.5)}
+.win-banner{display:flex;gap:10px;align-items:center;justify-content:center;font-size:20px;padding:14px;border-radius:18px;background:linear-gradient(90deg,rgba(251,191,36,.32),rgba(219,39,119,.3));animation:winPop .8s ease}
+@keyframes winPop{0%{transform:scale(.82);opacity:0}55%{transform:scale(1.06)}100%{transform:scale(1)}}
+@media (prefers-reduced-motion:reduce){
+  .board-tilt,.piece,.hand-card{transition:none}
+  .die-roll,.just-moved,.just-moved .piece,.just-captured,.memory-card,.discard-card,.domino-tile,
+  .ludo-token.is-movable .pawn,.ludo-token.just-moved .pawn,.board-cell.is-movable .piece,
+  .mill-point.is-movable .piece,.board-cell.is-target::after,.mill-point.is-target::after,
+  .turn-note.is-mine,.win-banner{animation:none!important}
+}
