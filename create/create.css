@@ -28,9 +28,6 @@ input[type=range]{width:100%}.row{display:flex;gap:8px}.row>*{flex:1}.hint{font-
 .notice{background:#ffb0201c;border:1px solid #ffb02055;color:#ffe1a1;padding:11px;border-radius:14px;font-size:13px;line-height:1.45}
 .draft{display:flex;gap:10px;align-items:center;background:#ffffff0d;border:1px solid #ffffff1c;border-radius:14px;padding:9px;margin:8px 0}.draft video,.draft img{width:44px;height:64px;object-fit:cover;border-radius:9px;background:#000}
 .draft div{flex:1;min-width:0}.draft b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.draft small{color:#b9bcdf}
-.bottomNav{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;padding:10px 14px calc(10px + env(safe-area-inset-bottom));background:#070714ee;border-top:1px solid #ffffff18;position:sticky;bottom:0}
-.bottomNav button{padding:11px;border:0;border-radius:13px;background:transparent;color:#c9ccf5;font-weight:900;letter-spacing:1px;cursor:pointer}
-.bottomNav button.active{background:linear-gradient(90deg,#ff2e7e,#00a8ff);color:#fff}
 [hidden]{display:none!important}.toast{position:fixed;left:50%;bottom:92px;transform:translateX(-50%);background:#16162be8;border:1px solid #ffffff30;padding:11px 15px;border-radius:99px;font-size:13px;z-index:9;max-width:92vw;text-align:center}
 @media(max-width:380px){.templates{grid-template-columns:repeat(2,1fr)}.tools{grid-template-columns:repeat(4,1fr)}}
 
@@ -45,16 +42,12 @@ main{max-width:100%;overflow-x:hidden}
 .stage{width:min(100%,calc(62dvh * 9 / 16));max-width:100%;max-height:62dvh;margin-inline:auto}
 .tools,.templates{grid-template-columns:repeat(4,minmax(0,1fr))}
 .templates{grid-template-columns:repeat(2,minmax(0,1fr))}
-.bottomNav{grid-template-columns:repeat(3,minmax(0,1fr));max-width:100%}
-.bottomNav button{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @media(max-width:640px){main{padding-inline:10px}.stage{width:min(100%,calc(62dvh * 9 / 16))}}
 
 /* Snapshot 21: LIVE in Erstellen deutlich sichtbar (wenige Tipper bis Live) */
-.bottomNav button.live-nav{background:linear-gradient(90deg,#ff2e88,#7c3aed);color:#fff;box-shadow:0 0 18px rgba(255,46,136,.45)}
 
 /* Snapshot 24: LIVE im Erstellen-Hub gross und sofort sichtbar */
 .liveBig{width:100%;margin:14px 0 2px;padding:17px;border:0;border-radius:16px;font-weight:900;font-size:18px;color:#fff;background:linear-gradient(90deg,#ff2e3e,#ff2e88,#7c3aed);box-shadow:0 8px 30px #ff2e3e55;cursor:pointer}
-.bottomNav button.live-nav{font-size:15px}
 
 /* Snapshot 24: eigene Gesichtsfilter (face-filters.js), kleine Symbole */
 #faceFilterPickerHub,#faceFilterPickerCam{padding:2px 0 8px}
@@ -92,7 +85,6 @@ input[type=range]{min-height:36px;accent-color:#ff2e7e}
 .draft{flex-wrap:wrap}
 .draft .ghost{min-height:44px;padding:9px 14px}
 .toast{white-space:normal;overflow-wrap:anywhere;line-height:1.4;bottom:calc(88px + env(safe-area-inset-bottom))}
-.bottomNav button{min-height:50px;font-size:14px}
 @media(max-width:380px){.tool{font-size:11px}.tpl{font-size:11.5px}
  .sideTools button{width:38px;height:38px}}
 @media (prefers-reduced-motion:reduce){#recordBtn.rec{animation:none}.fxLayer span{animation:none}}
@@ -108,8 +100,6 @@ input[type=range]{min-height:36px;accent-color:#ff2e7e}
  .tool{font-size:11px;min-height:60px}
  .tool span{font-size:18px}
  .tpl{min-height:70px}
- .bottomNav{gap:4px;padding-inline:8px}
- .bottomNav button{font-size:13px;letter-spacing:.04em;padding-inline:4px}
  .recordRow{gap:18px}
  .draft{gap:8px;padding:8px}
 }
@@ -186,12 +176,6 @@ input[type=range]{min-height:36px;accent-color:#ff2e7e}
 .ytCardBtns{display:flex;gap:6px;margin-top:6px}
 .ytCardBtns button{border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.07);color:#fff;border-radius:99px;padding:6px 11px;font-size:11.5px;font-weight:700;cursor:pointer;min-height:32px}
 @media(max-width:360px){.ytGrid{gap:12px 8px}}
-/* Untere Symbolleiste: Home/Live/YT/Chat/Profil, eigene Buttons */
-.bottomNav{grid-template-columns:repeat(5,minmax(0,1fr));gap:2px;padding:8px 8px calc(8px + env(safe-area-inset-bottom))}
-.bottomNav button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:54px;padding:6px 2px;font-size:10.5px;letter-spacing:.02em;border-radius:14px}
-.bottomNav button span{font-size:20px;line-height:1.1}
-.bottomNav button .ytLogo{width:28px;height:20px}
-.bottomNav button.active{background:linear-gradient(160deg,rgba(255,46,136,.28),rgba(0,207,255,.22));box-shadow:inset 0 0 0 1px rgba(255,46,136,.55),0 0 14px rgba(255,46,136,.30);color:#fff}
 .ytRow{flex-wrap:wrap}.ytRow .ghost{min-width:104px}
 @media(max-width:380px){.ytBigPlay{width:72px;height:72px}.ytTitle{font-size:16px}}
 

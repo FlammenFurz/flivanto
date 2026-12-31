@@ -291,6 +291,8 @@ function ytShowMeta(){const t=$('#ytTitle'),c=$('#ytChannel');
  t.hidden=false;t.textContent=ytCurrent.title||'YouTube-Video';
  c.hidden=!ytCurrent.author;c.textContent=ytCurrent.author||'';
  $('#ytActions').hidden=false}
+async function ytCheck(id){try{const r=await fetch('/api/youtube/check',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json','x-flivanto-csrf':'1'},body:JSON.stringify({video_id:id})});const j=await r.json().catch(()=>({}));if(!r.ok){ytStore(ytSaved().filter(x=>x.id!==id));ytRenderSaved();toast(j.error||'Dieses Video ist in Flivanto nicht erlaubt.');return false}return true}catch(e){return true}}
+async function ytLoadChecked(id,title,author,play){if(!await ytCheck(id)){ytCurrent=null;$('#ytPlayer').innerHTML='';$('#ytBigPlay').hidden=true;ytShowMeta();return}ytLoad(id,title,author);if(play)ytPlay()}
 function ytLoad(id,title,author){ytCurrent={id,title:title||'',author:author||''};
  const pl=$('#ytPlayer');pl.innerHTML='';
  const img=document.createElement('img');img.className='ytThumb';
@@ -330,7 +332,7 @@ async function ytOpenSearch(q){const t=String(q||'').trim();if(!t)return toast('
    const thumb=document.createElement('button');thumb.className='ytCardThumb';thumb.setAttribute('aria-label','Ansehen: '+(it.title||'YouTube-Video'));
    const img=document.createElement('img');img.loading='lazy';img.alt='';img.src=it.thumb||('https://i.ytimg.com/vi/'+it.video_id+'/hqdefault.jpg');img.onerror=()=>{img.remove()};
    const play=document.createElement('span');play.className='ytCardPlay';play.textContent='▶';thumb.append(img,play);
-   thumb.onclick=()=>{$('#ytLinkInput').value=ytCanonical(it.video_id);ytLoad(it.video_id,it.title,it.author);ytPlay();$('#youtubeSection').scrollIntoView({behavior:'smooth',block:'start'})};
+   thumb.onclick=()=>{$('#ytLinkInput').value=ytCanonical(it.video_id);ytLoadChecked(it.video_id,it.title,it.author,true);$('#youtubeSection').scrollIntoView({behavior:'smooth',block:'start'})};
    const title=document.createElement('b');title.textContent=it.title||'YouTube-Video';
    const small=document.createElement('small');small.textContent=it.author||'';
    card.append(thumb,title,small);grid.appendChild(card)});
@@ -349,7 +351,7 @@ function ytRenderSaved(){const list=ytSaved(),box=$('#ytSavedList');box.innerHTM
   const play=document.createElement('span');play.className='ytCardPlay';play.textContent='▶';
   thumb.append(img,play);
   thumb.onclick=()=>{$('#ytLinkInput').value=ytCanonical(it.id);
-   ytLoad(it.id,it.title,it.author);
+   ytLoadChecked(it.id,it.title,it.author,false);
    $('#youtubeSection').scrollIntoView({behavior:'smooth',block:'start'})};
   const title=document.createElement('b');title.textContent=it.title||'YouTube-Video';
   const small=document.createElement('small');
@@ -370,16 +372,14 @@ function ytInit(){const cats=$('#ytCats');
    b.classList.add('active');ytOpenSearch(q)};cats.appendChild(b)});
  $('#ytWatchBtn').onclick=()=>{const id=ytIdFromLink($('#ytLinkInput').value);
   if(!id)return toast('Das ist kein YouTube-Video-Link. Beispiel: youtu.be/… oder youtube.com/watch?v=…');
-  ytLoad(id);toast('Video bereit – Tipp auf ▶ zum Abspielen.')};
+  ytLoadChecked(id);toast('Video bereit – Tipp auf ▶ zum Abspielen.')};
  $('#ytLinkInput').addEventListener('keydown',e=>{if(e.key==='Enter')$('#ytWatchBtn').click()});
  $('#ytBigPlay').onclick=ytPlay;
  $('#ytSaveBtn').onclick=()=>{if(!ytCurrent)return toast('Erst einen YouTube-Link ansehen.');
-  const l=ytSaved().filter(x=>x.id!==ytCurrent.id);
-  l.unshift({id:ytCurrent.id,title:ytCurrent.title||'',author:ytCurrent.author||'',at:new Date().toISOString()});
-  ytStore(l);ytRenderSaved();
-  fetch('/api/youtube/saved',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json','x-flivanto-csrf':'1'},body:JSON.stringify({video_id:ytCurrent.id})})
-   .then(async r=>{if(r.ok)toast('Video in deinem Konto gemerkt.');else{const j=await r.json().catch(()=>({}));toast(j.error||'Merken gerade nicht möglich.')}})
-   .catch(()=>toast('Video auf diesem Gerät gemerkt.'))};
+  const cur=ytCurrent;
+  fetch('/api/youtube/saved',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json','x-flivanto-csrf':'1'},body:JSON.stringify({video_id:cur.id})})
+   .then(async r=>{if(r.ok){const l=ytSaved().filter(x=>x.id!==cur.id);l.unshift({id:cur.id,title:cur.title||'',author:cur.author||'',at:new Date().toISOString()});ytStore(l);ytRenderSaved();toast('Video in deinem Konto gemerkt.')}else{const j=await r.json().catch(()=>({}));if(r.status===403){ytStore(ytSaved().filter(x=>x.id!==cur.id));ytRenderSaved();ytCurrent=null;$('#ytPlayer').innerHTML='';$('#ytBigPlay').hidden=true;ytShowMeta()}toast(j.error||'Merken gerade nicht möglich.')}})
+   .catch(()=>{const l=ytSaved().filter(x=>x.id!==cur.id);l.unshift({id:cur.id,title:cur.title||'',author:cur.author||'',at:new Date().toISOString()});ytStore(l);ytRenderSaved();toast('Video auf diesem Gerät gemerkt.')})};
  $('#ytShareBtn').onclick=()=>ytCurrent&&ytShare(ytCurrent.id,ytCurrent.title);
  $('#ytSearchBtn').onclick=()=>ytOpenSearch($('#ytSearchInput').value);
  $('#ytSearchInput').addEventListener('keydown',e=>{if(e.key==='Enter')ytOpenSearch(e.target.value)});
@@ -448,7 +448,7 @@ function applyHash(){let h=location.hash.slice(1);
  if(!h){try{h=localStorage.getItem('flivantoCreateIntent')||'';localStorage.removeItem('flivantoCreateIntent')}catch(e){}}
  if(h==='camera')startCamera();else if(h==='drafts')listDrafts();
  else if(h==='live')openLive();
- else if(h==='youtube'||h==='upload'){stopCamera();show('hubView');
+ else if(h==='youtube'){stopCamera();show('hubView');
   setTimeout(()=>$('#youtubeSection').scrollIntoView({behavior:'smooth'}),50)}
  else{stopCamera();show('hubView')}}
 addEventListener('hashchange',applyHash);applyHash();
