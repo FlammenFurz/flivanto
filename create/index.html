@@ -21,6 +21,8 @@
   <button class="tpl" data-t="music">🎵 Musik wählen</button>
  </div>
  <h2>Filter</h2><div class="filters" id="filterBar"></div>
+ <h2>Effekte</h2><div class="filters" id="effectBar"></div>
+ <button class="ghost" id="draftsBtn2">▦ Entwürfe ansehen</button>
  <p class="hint">Nur eigene Vorlagen. Ein Bild oder eine Karte gibt es nur, wenn die Funktion wirklich arbeitet.</p>
 </section>
 
@@ -28,7 +30,7 @@
  <div class="stage">
   <video id="camVideo" autoplay muted playsinline></video>
   <img id="previewImg" hidden alt="Bild"><video id="previewVideo" hidden controls playsinline loop></video>
-  <div class="meta" id="metaInfo">Kamera aus</div><div class="overlayText" id="overlayText"></div>
+  <div class="meta" id="metaInfo">Kamera aus</div><div class="fxLayer" id="fxLayer"></div><div class="overlayText" id="overlayText"></div>
   <div class="sideTools">
    <button id="flipBtn" title="Kamera wechseln">⟳</button>
    <button id="flashBtn" title="Blitz/Taschenlampe">⚡</button>
@@ -42,7 +44,7 @@
   <button class="chip active" data-dur="60">60 Sek.</button><button class="chip" data-dur="15">15 Sek.</button>
   <button class="chip" data-dur="photo">Foto</button><button class="chip" data-dur="text">Text</button>
  </div>
- <div class="filters" id="filterBarCam"></div>
+ <div class="filters" id="filterBarCam"></div><div class="filters" id="effectBarCam"></div>
  <div class="recordRow">
   <button class="smallBtn" id="galleryBtn" title="Galerie">▦</button>
   <button id="recordBtn" aria-label="Aufnehmen"></button>
@@ -52,7 +54,7 @@
 </section>
 
 <section id="editView" hidden>
- <div class="stage"><video id="editVideo" controls playsinline loop></video><img id="editImg" hidden alt="Bearbeiten"><div class="overlayText" id="editOverlay"></div></div>
+ <div class="stage"><div class="fxLayer" id="fxLayerEdit"></div><video id="editVideo" controls playsinline loop></video><img id="editImg" hidden alt="Bearbeiten"><div class="overlayText" id="editOverlay"></div></div>
  <label>Text auf dem Video</label><input type="text" id="textInput" maxlength="80" placeholder="Dein Text …">
  <label>Untertitel</label><textarea id="subsInput" rows="2" placeholder="Untertitel hier eintragen …"></textarea>
  <div class="row"><div><label>Start (Sek.)</label><input type="text" inputmode="decimal" id="trimStart" value="0"></div>
@@ -60,7 +62,7 @@
  <label>Helligkeit</label><input type="range" id="brightRange" min="50" max="150" value="100">
  <label>Kontrast</label><input type="range" id="contrastRange" min="50" max="150" value="100">
  <label>Sättigung</label><input type="range" id="satRange" min="0" max="200" value="100">
- <div class="filters" id="filterBarEdit"></div>
+ <div class="filters" id="filterBarEdit"></div><label>Effekte</label><div class="filters" id="effectBarEdit"></div>
  <label>Beschreibung</label><textarea id="descInput" rows="3" maxlength="500" placeholder="Beschreibung und #Hashtags …"></textarea>
  <label>Sichtbarkeit</label><select id="visibility"><option value="public">Öffentlich</option><option value="followers">Nur Follower</option><option value="private">Privat</option></select>
  <p></p><div class="notice" id="publishNotice">Veröffentlichen braucht Video-Speicher auf dem Server. Ohne Speicher wird nichts hochgeladen – dein Entwurf bleibt sicher auf diesem Gerät.</div>

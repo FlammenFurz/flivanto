@@ -19,7 +19,8 @@ const FILTERS=[
  ['film','Film','contrast(1.12) saturate(.88) brightness(.98)'],['weich','Weichzeichner','blur(1.2px) brightness(1.06)'],
  ['schaerfe','Schärfe','contrast(1.28) saturate(1.12)'],['kontrast','Kontrast','contrast(1.45)'],
  ['saettigung','Sättigung','saturate(2)']];
-let state={filter:localStorage.getItem('flivantoFilter')||'original',stream:null,facing:'user',duration:60,speed:1,timer:0,
+const EFFECTS=[['none','Ohne',''],['hearts','💗 Herzen','💗'],['stars','⭐ Sterne','⭐'],['confetti','🎉 Konfetti','🎉'],['fire','🔥 Feuer','🔥'],['snow','❄️ Schnee','❄️'],['bubbles','🫧 Blasen','🫧'],['notes','🎵 Musik','🎵']];
+let state={effect:localStorage.getItem('flivantoEffect')||'none',filter:localStorage.getItem('flivantoFilter')||'original',stream:null,facing:'user',duration:60,speed:1,timer:0,
  recorder:null,chunks:[],blob:null,blobUrl:null,kind:null,fileName:'flivanto-video.webm',recStarted:0,recTimer:null,soundFile:null};
 function toast(m){const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(t._h);t._h=setTimeout(()=>t.hidden=true,3400)}
 function show(id){['hubView','cameraView','editView','draftsView'].forEach(v=>$('#'+v).hidden=v!==id);
@@ -27,6 +28,14 @@ function show(id){['hubView','cameraView','editView','draftsView'].forEach(v=>$(
 function filterCss(){return (FILTERS.find(f=>f[0]===state.filter)||FILTERS[0])[2]}
 function applyFilter(){const css=filterCss();['#camVideo','#previewImg','#previewVideo','#editVideo','#editImg'].forEach(s=>{const e=$(s);if(e)e.style.filter=css});
  $$('.filter').forEach(b=>b.classList.toggle('active',b.dataset.f===state.filter))}
+function applyEffect(){const e=EFFECTS.find(x=>x[0]===state.effect)||EFFECTS[0];
+ ['#fxLayer','#fxLayerEdit'].forEach(s=>{const l=$(s);if(!l)return;l.innerHTML='';
+  if(e[2])for(let i=0;i<18;i++){const sp=document.createElement('span');sp.textContent=e[2];
+   sp.style.left=(i*53%96)+'%';sp.style.animationDelay=(i%9*.35)+'s';sp.style.fontSize=(20+i%4*8)+'px';l.appendChild(sp)}});
+ $$('.effect').forEach(b=>b.classList.toggle('active',b.dataset.e===state.effect))}
+function buildEffects(){['#effectBar','#effectBarCam','#effectBarEdit'].forEach(sel=>{const bar=$(sel);if(!bar)return;bar.innerHTML='';
+ EFFECTS.forEach(([id,name])=>{const b=document.createElement('button');b.className='filter effect';b.dataset.e=id;b.textContent=name;
+  b.onclick=()=>{state.effect=id;localStorage.setItem('flivantoEffect',id);applyEffect();toast('Effekt: '+name)};bar.appendChild(b)})});applyEffect()}
 function buildFilters(){['#filterBar','#filterBarCam','#filterBarEdit'].forEach(sel=>{const bar=$(sel);bar.innerHTML='';
  FILTERS.forEach(([id,name])=>{const b=document.createElement('button');b.className='filter';b.dataset.f=id;
   b.innerHTML='<i></i>'+name;b.onclick=()=>{state.filter=id;localStorage.setItem('flivantoFilter',id);applyFilter()};bar.appendChild(b)})});applyFilter()}
@@ -185,11 +194,16 @@ $$('.tool').forEach(b=>b.onclick=()=>{const t=b.dataset.tool;
 $('#publishBtn').onclick=publish;$('#saveDraftBtn').onclick=saveDraft;
 $('#downloadBtn').onclick=()=>{if(!state.blob)return toast('Noch nichts da.');
  const a=document.createElement('a');a.href=state.blobUrl;a.download=state.fileName;a.click()};
+$('#draftsBtn2').onclick=listDrafts;
 $('#backHubBtn').onclick=()=>show('hubView');$('#draftsBtn').onclick=listDrafts;
 $('#draftsBackBtn').onclick=()=>show('hubView');
 $('#closeBtn').onclick=()=>{stopCamera();document.dispatchEvent(new CustomEvent('flivanto:close-create'));show('hubView')};
 $$('.bottomNav button').forEach(b=>b.onclick=()=>{const n=b.dataset.nav;
  if(n==='camera')startCamera();else if(n==='create'){stopCamera();show('hubView')}
- else{stopCamera();document.dispatchEvent(new CustomEvent('flivanto:open-live'));toast('Live öffnet die Haupt-App.')}});
-buildFilters();
-window.FlivantoCreate={startCamera,stopCamera,show,handleFile,FILTERS};
+ else{stopCamera();document.dispatchEvent(new CustomEvent('flivanto:open-live'));if(parent!==window)parent.postMessage('flivanto:open-live','*');toast('Live öffnet die Haupt-App.')}});
+buildFilters();buildEffects();
+window.FlivantoCreate={startCamera,stopCamera,show,handleFile,FILTERS,EFFECTS};
+function applyHash(){const h=location.hash.slice(1);
+ if(h==='camera')startCamera();else if(h==='drafts')listDrafts();
+ else if(h==='upload'){$('#uploadBtn').click()}else{stopCamera();show('hubView')}}
+addEventListener('hashchange',applyHash);applyHash();

@@ -33,3 +33,5 @@ input[type=range]{width:100%}.row{display:flex;gap:8px}.row>*{flex:1}.hint{font-
 .bottomNav button.active{background:linear-gradient(90deg,#ff2e7e,#00a8ff);color:#fff}
 [hidden]{display:none!important}.toast{position:fixed;left:50%;bottom:92px;transform:translateX(-50%);background:#16162be8;border:1px solid #ffffff30;padding:11px 15px;border-radius:99px;font-size:13px;z-index:9;max-width:92vw;text-align:center}
 @media(max-width:380px){.templates{grid-template-columns:repeat(2,1fr)}.tools{grid-template-columns:repeat(4,1fr)}}
+
+.fxLayer{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:3}.fxLayer span{position:absolute;bottom:-40px;animation:fxUp 3.2s linear infinite}@keyframes fxUp{to{transform:translateY(-110vh) rotate(40deg);opacity:0}}
