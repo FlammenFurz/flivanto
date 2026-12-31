@@ -1,5 +1,5 @@
 // Flivanto Selbst-Aktualisierung: Version bei jedem Release erhöhen.
-const VERSION='2026.12.31-76';
+const VERSION='2026.12.31-77';
 const CACHE='flivanto-'+VERSION;
 const CORE=['/','/index.html','/manifest.webmanifest'];
 self.addEventListener('install',e=>{
@@ -30,6 +30,14 @@ self.addEventListener('activate',e=>{
     }
     await self.clients.claim();
   })());
+});
+/* Snapshot 81 (3507): Wartete die Installation ohne Shell (kein
+   skipWaiting oben), stoesst die Shell die Aktivierung beim
+   Start/Update-Check an – sonst bliebe die neue Version fuer
+   immer wartend. Activate behaelt alte Caches ohne neue Shell,
+   Offline bleibt dann ehrlich die alte Version. */
+self.addEventListener('message',e=>{
+  if(e.data==='flivanto:skip-waiting')self.skipWaiting();
 });
 self.addEventListener('fetch',e=>{
   const u=new URL(e.request.url);

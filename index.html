@@ -380,8 +380,8 @@ nav .ico img{width:24px;height:24px;border:0;border-radius:50%;
    <button type="button" class="ghost" id="bLogin" aria-expanded="false" aria-controls="fLogin">Anmeldung</button>
   </div>
   <form id="fReg" aria-label="Registrierung" aria-describedby="msg">
-   <input name="display_name" placeholder="Name" aria-label="Name" autocomplete="name" maxlength="50" required>
-   <input name="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Benutzername (3–30 Zeichen: Buchstaben, Zahlen, . _ -)" aria-label="Benutzername, 3 bis 30 Zeichen: Buchstaben, Zahlen, Punkt, Unterstrich, Bindestrich" autocomplete="username" minlength="3" maxlength="30" pattern="[A-Za-z0-9._-]{3,30}" title="3–30 Zeichen: Buchstaben, Zahlen, Punkt, Unterstrich, Bindestrich" required>
+   <input name="display_name" placeholder="Name" aria-label="Name" autocomplete="name" required>
+   <input name="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Benutzername (3–30 Zeichen: Buchstaben, Zahlen, . _ -)" aria-label="Benutzername, 3 bis 30 Zeichen: Buchstaben, Zahlen, Punkt, Unterstrich, Bindestrich, beginnt und endet mit Buchstabe oder Zahl" autocomplete="username" minlength="3" maxlength="30" pattern="[A-Za-z0-9][A-Za-z0-9._-]{1,28}[A-Za-z0-9]" title="3–30 Zeichen: Buchstaben, Zahlen, Punkt, Unterstrich, Bindestrich; beginnt und endet mit Buchstabe oder Zahl" required>
    <input name="email" type="email" inputmode="email" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="E-Mail" aria-label="E-Mail" autocomplete="email" required>
    <label for="birthdate">Geburtstag (nur 18 bis 120 Jahre)</label>
    <input name="birthdate" id="birthdate" type="date" aria-label="Geburtstag" required>
@@ -451,7 +451,7 @@ nav .ico img{width:24px;height:24px;border:0;border-radius:50%;
 <div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" aria-hidden="true"><div class="card"><h2 id="sheetTitle"></h2><div id="sheetBody"></div>
 <div class="actions"><button type="button" class="primary" id="sheetClose">Schließen</button></div></div></div>
 <script>
-const VERSION='2026.12.31-76';
+const VERSION='2026.12.31-77';
 const $=s=>document.querySelector(s);
 async function api(path,body){
  // Snapshot 47 (151): nie endlos haengen (Formular bliebe fuer immer
@@ -914,12 +914,24 @@ function showForm(which,focus=true,opts){$('#msg').textContent='';
    Passwort/Roboter-Haken im schon offenen Formular. */
 $('#bReg').onclick=()=>{if(!$('#fReg').classList.contains('on'))showForm('reg')};
 $('#bLogin').onclick=()=>{if(!$('#fLogin').classList.contains('on'))showForm('login')};
-// Geburtstag: nur 18-120 (Server prueft verbindlich). Lokales Datum,
-// kein UTC-Versatz durch toISOString() um Mitternacht.
-(()=>{const b=$('#birthdate'),t=new Date(),
- iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
- b.max=iso(new Date(t.getFullYear()-18,t.getMonth(),t.getDate()));
- b.min=iso(new Date(t.getFullYear()-120,t.getMonth(),t.getDate()));})();
+// Geburtstag: nur 18-120 (Server prueft verbindlich), Datum wie
+// der Server nach Europe/Berlin statt Geraete-Zeitzone - sonst war
+// man am 18. Geburtstag (Berlin) in einer Zone dahinter noch
+// gesperrt. 120 gilt bis zum Tag vor dem 121. Geburtstag, nicht
+// nur exakt 120 Jahre zurueck. 29.2. wird auf den 28.2. geklemmt
+// (sonst liesse max den 1.3. zu, der erst 17 ist).
+(()=>{const b=$('#birthdate');let y,m,d;
+ try{const p=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Berlin',
+   year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
+  const get=t=>Number(p.find(x=>x.type===t).value);
+  y=get('year');m=get('month');d=get('day');
+ }catch(e){const t=new Date();y=t.getFullYear();m=t.getMonth()+1;d=t.getDate()}
+ const clamp=(yy,mm,dd)=>new Date(Date.UTC(yy,mm-1,
+  Math.min(dd,new Date(Date.UTC(yy,mm,0)).getUTCDate())));
+ const iso=dt=>dt.toISOString().slice(0,10);
+ b.max=iso(clamp(y-18,m,d));
+ const min=clamp(y-121,m,d);min.setUTCDate(min.getUTCDate()+1);
+ b.min=iso(min);})();
 let authBusy=false; /* 75 (2907): kein zweites Formular parallel */
 function busy(form,on){authBusy=!!on;
  form.querySelectorAll('button,input').forEach(x=>x.disabled=on);
@@ -2140,6 +2152,13 @@ async function checkUpdate(restore){
     throw new Error('Die neue Version lädt noch. Bitte gleich noch einmal prüfen.');
    worker=r.waiting||worker;
   }
+  /* 81 (3507): Wartet der Worker (Shell-Fetch bei der Installation
+     war fehlgeschlagen, kein skipWaiting), wuerde er sonst fuer
+     immer warten und der versprochene Selbst-Neustart kaeme nie.
+     Aktivierung anstossen; Activate behaelt alte Caches, falls
+     die neue Shell fehlt, Offline bleibt also ehrlich die alte. */
+  if(worker&&worker.state==='installed'&&worker.postMessage)
+   try{worker.postMessage('flivanto:skip-waiting')}catch(e){}
   if(stale())return;
   if(worker)
    /* 67 (2109): Selbst-Neustart gibt es nur, wenn diese Seite schon
@@ -2160,6 +2179,10 @@ async function checkUpdate(restore){
 // Snapshot 41: News-Feed mit echten Updates, neueste zuerst.
 // Snapshot 45: Aufgaben 51-100, fuenf KIs.
 const NEWS=[
+ {date:'31.12.2026',version:'2026.12.31-77',title:'Aufgaben 3501–3600, alle 8 Spiele fehlerfrei, kein neues Spiel',
+  removed:['Kein neues Spiel – weiter genau 8 Spiele, erst laufen alle fehlerfrei','Stille Fake-Erfolge entfernt: ignorierte Empfänger-, Preis-, Mengen- und Flüster-Felder werden ehrlich abgelehnt statt falsch gebucht oder öffentlich gesendet','Quiz-Geheimnis vor der Auflösung, falsche Block-Personen und Bild-Versteck-Kanäle entfernt'],
+  added:['Geburtstag genau 18–120 nach deutscher Zeit, auch mit 29. Februar','Update startet auch dann von selbst neu, wenn der erste Ladeversuch fehlschlägt'],
+  fixed:['Alle 8 Spiele komplett durchgespielt: Mensch, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory, Quiz – Bot Tim/Lisa normal, Spieler kann Bot-Platz übernehmen, Spielfeld genau angepasst, Bildschirm bleibt beim Ziehen fest, Würfel in Spielerfarbe, Mitte App-Logo, Würfeln erst nach Zugende','Start/Home: Formulare wie der Server, Handy-Zurück genau eins zurück, Erste Schritte überspringbar','Live: Knöpfe sperren ehrlich während Aktionen, Bildschirmfreigabe bleibt beim Kamerawechsel, 71 Geschenke nur im Live, YouTube stoppt bei Live','YouTube bleibt in Flivanto, Mini-Player läuft beim Reiterwechsel weiter ohne Doppelton, Suche ohne Schlüssel ehrlich, Link und Merken gehen','Chat/Dating: Block und Raum-Bann gelten echt, Unberechtigte ehrlich ausgeblendet, Koordinaten nie gezeigt, Bilder ohne Standort-Daten','Profil/Wallet: Erfolg nur mit widerspruchsfreiem Server-Echo, Guthaben wird nie gesenkt und nur Überschuss ist ausgebbar, Geschenke nur im Live, Admin nur MrFlammenfurz','Backend/Moderation: Minderjährigen-Schutz, Hass- und Anbahnungs-Erkennung strenger, Doku, Nachrichten, Gesundheit und Hardtekk frei, CSAM sofort permanent, Haupt-Admin nie gesperrt','Nur Ich bin kein Roboter, keine Beispiel-Videos, kein Upload']},
  {date:'31.12.2026',version:'2026.12.31-76',title:'Aufgaben 3401–3500, alle 8 Spiele fehlerfrei, kein neues Spiel',
   removed:['Kein neues Spiel – weiter genau 8 Spiele, erst laufen alle fehlerfrei','Stille Fake-Erfolge entfernt: falsche Wallet-, Live-, Raum-, Umfrage-, Event- und Block-Angaben werden ehrlich abgelehnt oder wirklich geehrt','Geist-Züge nach Raumwechsel, falsche Gleichstand-Sitze und Geheimnisse aus kaputtem altem Spielstand entfernt'],
   added:['Live-Kamera bis 1080×1920, wenn das Handy es kann','YouTube-Fehler ehrlich als nicht abspielbar statt als Ende, Mini-Titel öffnet genau das laufende Video'],
@@ -2673,6 +2696,11 @@ if('serviceWorker' in navigator){
   if(reloaded||!hadController)return;
   reloaded=true;location.reload();});
  navigator.serviceWorker.register('/sw.js',{updateViaCache:'none'}).then(r=>{
+  /* 81 (3507): Schon wartende neue Version beim Start aktivieren
+     statt ewig zu warten (s. checkUpdate); controllerchange oben
+     startet dann ehrlich neu. */
+  if(hadController&&r.waiting&&r.waiting.postMessage)
+   try{r.waiting.postMessage('flivanto:skip-waiting')}catch(e){}
   lastUpdateCheck=Date.now();r.update().catch(()=>{});
   // Lange offene App: beim Zurueckkehren erneut auf Updates pruefen
   // (hoechstens einmal pro Minute), Selbst-Update wie oben.
