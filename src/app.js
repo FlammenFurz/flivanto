@@ -990,6 +990,82 @@ function imageDimensions(mime, b) {
   }
   return null;
 }
+// Snapshot 64 (KI7, 1865): Profilbild/Banner wie Chat-Bilder ohne
+// Standort-/Kamera-Metadaten. Die App komprimiert per Canvas (ohne
+// EXIF), Direkt-API-Uploads mit EXIF/XMP/Text-Kommentaren koennen
+// GPS enthalten und werden ehrlich abgelehnt statt an alle
+// Angemeldeten ausgeliefert. Gilt auch fuer Altbestand beim GET.
+function profileImageHasMetadata(mime, b) {
+  const ascii = (i, n) => String.fromCharCode(...b.slice(i, i + n));
+  const be16 = (i) => (b[i] << 8) | b[i + 1];
+  const be32 = (i) => b[i] * 16777216 + (b[i + 1] << 16) + (b[i + 2] << 8) + b[i + 3];
+  const le32 = (i) => (b[i] | (b[i + 1] << 8) | (b[i + 2] << 16) | (b[i + 3] << 24)) >>> 0;
+  if (mime === 'image/jpeg') {
+    let i = 2;
+    while (i + 4 <= b.length) {
+      if (b[i] !== 0xff) return false;
+      let marker = b[i + 1];
+      while (marker === 0xff && i + 2 < b.length) { i++; marker = b[i + 1]; }
+      if (marker === 0xda || marker === 0xd9) return false;
+      if (marker >= 0xd0 && marker <= 0xd8) { i += 2; continue; }
+      const segLen = be16(i + 2);
+      if (segLen < 2 || i + 2 + segLen > b.length) return false;
+      if (marker === 0xe1 || marker === 0xfe || marker === 0xed) return true; // APP1 Exif/XMP, COM, APP13
+      i += 2 + segLen;
+    }
+    return false;
+  }
+  if (mime === 'image/png') {
+    let off = 8;
+    while (off + 12 <= b.length) {
+      const len = be32(off), type = ascii(off + 4, 4);
+      if (len > b.length || off + 12 + len > b.length) return false;
+      if (['eXIf', 'tEXt', 'iTXt', 'zTXt'].includes(type)) return true;
+      if (type === 'IEND') return false;
+      off += 12 + len;
+    }
+    return false;
+  }
+  if (mime === 'image/webp') {
+    let off = 12;
+    while (off + 8 <= b.length) {
+      const type = ascii(off, 4), len = le32(off + 4), data = off + 8;
+      if (len > b.length || data + len > b.length) return false;
+      if (type === 'EXIF' || type === 'XMP ') return true;
+      if (type === 'VP8X' && len >= 1 && (b[data] & 0x08)) return true;
+      off = data + len + (len % 2);
+    }
+    return false;
+  }
+  if (mime === 'image/gif') {
+    // Bloecke echt parsen (Kommentar-/App-/Text-Erweiterung), damit
+    // zufaellige Bytes in Bilddaten kein Fehlalarm sind.
+    if (b.length < 13) return false;
+    let i = 13;
+    if (b[10] & 0x80) i += 3 * (2 << (b[10] & 0x07));
+    const subBlocks = () => {
+      while (i < b.length) { const n = b[i++]; if (!n) return true; i += n; }
+      return false;
+    };
+    while (i < b.length) {
+      const tag = b[i++];
+      if (tag === 0x3b) return false;
+      if (tag === 0x21) {
+        const label = b[i++];
+        if ([0xfe, 0xff, 0x01].includes(label)) return true;
+        if (!subBlocks()) return false;
+      } else if (tag === 0x2c) {
+        if (i + 9 > b.length) return false;
+        const packed = b[i + 8]; i += 9;
+        if (packed & 0x80) i += 3 * (2 << (packed & 0x07));
+        i++; // LZW-Mindestcodegroesse
+        if (!subBlocks()) return false;
+      } else return false;
+    }
+    return false;
+  }
+  return false;
+}
 function validateProfileImage(kind, dataUrl) {
   const capKb = Math.round(PROFILE_IMAGE_CAPS[kind] / 1024);
   const label = kind === 'avatar' ? 'Profilbild' : 'Banner';
@@ -1023,6 +1099,10 @@ function validateProfileImage(kind, dataUrl) {
   const dim = imageDimensions(mime, b);
   if (!dim || dim.width < 1 || dim.height < 1 || dim.width > 4096 || dim.height > 4096) {
     return { error: fail(400, 'invalid_image', 'Ungültige Bildgröße (max. 4096×4096).') };
+  }
+  if (profileImageHasMetadata(mime, b)) {
+    return { error: fail(400, 'image_metadata',
+      'Dieses Bild enthält Standort-/Kamera-Metadaten (EXIF) und wurde nicht gespeichert. Bitte lade es über die App hoch – dort wird es ohne Metadaten verkleinert.') };
   }
   return { image: { mime, data_base64: b64, byte_size: bin.length, width: dim.width, height: dim.height } };
 }
@@ -1159,6 +1239,14 @@ async function serveProfileImage(env, req, user, kind, username, url) {
     }
     if (!canSee) return fail(404, 'image_not_found', 'Bild nicht gefunden.');
   }
+  // Snapshot 64 (KI7, 1865): Altbestand mit EXIF/GPS nie ausliefern
+  // (auch kein 304) - ehrlich 404 wie ein nicht vorhandenes Bild,
+  // bis ein sauberes Bild hochgeladen wird.
+  try {
+    const raw = atob(row.data_base64);
+    if (profileImageHasMetadata(row.mime, Uint8Array.from(raw, (c) => c.charCodeAt(0))))
+      return fail(404, 'image_not_found', 'Bild nicht gefunden.');
+  } catch { return fail(500, 'image_corrupt', 'Bild ist beschädigt.'); }
   const etag = `"${row.etag}"`;
   const versioned = url.searchParams.get('v') === row.etag;
   const headers = {

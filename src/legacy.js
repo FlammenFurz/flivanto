@@ -3970,6 +3970,9 @@ async function handleLive(request,env,url,path){
      if(!isHost||!iWon)return json({ok:false,error:'Nur der Gewinner-Host darf eine freiwillige Aufgabe vorschlagen.'},403);
      const task=cleanText(body.task,120);
      if(!task)return json({ok:false,error:'Bitte eine leichte, freiwillige Aufgabe eingeben.'},400);
+     // Snapshot 64 (KI8, 1878): Siegesrunden-Aufgabe wird oeffentlich
+     // ausgespielt - serverseitig moderieren wie Live-Titel/Chat.
+     {const modErr=await moderateLiveText(env,me,task,'live-gift','Die Aufgabe wurde nicht gesendet.');if(modErr)return modErr}
      st.victory_task=task;st.victory_task_response=null;await saveLiveExtras(env,roomId,st);
      await liveAlert(env,otherId,'battle','🏆 Siegesrunde-Aufgabe (freiwillig): '+task);
      return json({ok:true,task});
@@ -4838,6 +4841,12 @@ async function handleApiRequest(context){
          ||ageMin<18||ageMin>120||ageMax<18||ageMax>120||ageMax<ageMin)
         return json({ok:false,code:'age_range_invalid',error:'Alter bitte von 18 bis 120 Jahren angeben (von ≤ bis). Es wurde nichts gespeichert.'},400);
       const dist=[0,5,10,25,50,100].includes(Number(body.max_distance_km))?Number(body.max_distance_km):50;
+      // Snapshot 64 (KI8, 1877): Dating-Filter-Freitexte (Ziel/
+      // Interessen/Rauchen/Alkohol/Kinder) waren unmoderiert speicher-
+      // bar - wie Dating-Bio pruefen, bei Block nichts speichern.
+      {const modText=[body.goal,body.interests,body.smoking,body.alcohol,body.children]
+        .map(v=>cleanText(v,200)).filter(Boolean).join(' ');
+       if(modText){const modErr=await moderateLiveText(env,auth.user,modText,'dating','Die Dating-Filter wurden nicht gespeichert.');if(modErr)return modErr}}
       await env.DB.prepare(`INSERT INTO dating_preferences
           (user_id,looking_for_gender,age_min,age_max,max_distance_km,goal,interests,smoking,alcohol,children,updated_at)
           VALUES (?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP)

@@ -144,6 +144,15 @@ function json(data, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(data), { status, headers });
 }
 const fail = (status, code, error, extra = {}) => json({ ok: false, code, error, ...extra }, status);
+// Snapshot 64 (KI7, 1865): avatar_url aus der DB nie roh ausgeben -
+// Alt-/Hand-Daten koennten eine fremde Tracking-URL sein, die dann
+// bei jedem Raum-/Suche-/Einladungs-Aufruf geladen wuerde. Wie
+// app.js safeOwnAvatarUrl: nur eigene Pfade, sonst ehrlich null.
+function safeAvatarUrl(v) {
+  return typeof v === 'string'
+    && /^\/api\/(media|profile\/avatar)\/[A-Za-z0-9][A-Za-z0-9._/-]*(\?v=[a-f0-9]{8,64})?$/.test(v)
+    && !v.includes('//') && !v.split('/').includes('..') ? v : null;
+}
 // Snapshot 46 (KI4): Raumnachrichten/Raumnamen serverseitig moderieren.
 // Vorher pruefte nur das Frontend (/moderation/check-text) - per
 // Direkt-API gingen rechtsextreme/pornografische/CSAM-Texte ungeprueft
@@ -771,7 +780,7 @@ function roomView(r, meId) {
     my_invite: !!r.my_invite,
     my_join_request: !!r.my_join_request,
     member_count: Number(r.member_count || 0),
-    creator: { id: r.creator_id, username: r.creator_username, display_name: safeDisplayName(r.creator_display_name), avatar_url: r.creator_avatar_url || null }, // Snapshot 53: avatar_url auch beim Ersteller
+    creator: { id: r.creator_id, username: r.creator_username, display_name: safeDisplayName(r.creator_display_name), avatar_url: safeAvatarUrl(r.creator_avatar_url) }, // Snapshot 53: avatar_url auch beim Ersteller
     is_creator: r.creator_id === meId,
     joined: !!r.my_role,
     my_role: r.my_role || null,
@@ -941,7 +950,7 @@ export async function handleChatRooms(request, env, path) {
       if (!room) continue;
       invites.push({
         room: roomView(room, me.id), invited_at: iv.invited_at,
-        invited_by: { username: iv.inviter_username, display_name: safeDisplayName(iv.inviter_display_name), avatar_url: iv.inviter_avatar_url || null },
+        invited_by: { username: iv.inviter_username, display_name: safeDisplayName(iv.inviter_display_name), avatar_url: safeAvatarUrl(iv.inviter_avatar_url) },
       });
     }
     return json({ ok: true, invites });
@@ -969,7 +978,7 @@ export async function handleChatRooms(request, env, path) {
       .bind(me.id, like, like, me.id, me.id).all();
     return json({ ok: true, users: (results || []).map(u => ({
       user_id: u.user_id, username: u.username,
-      display_name: safeDisplayName(u.display_name), avatar_url: u.avatar_url || null,
+      display_name: safeDisplayName(u.display_name), avatar_url: safeAvatarUrl(u.avatar_url),
     })) });
   }
   if (seg[0] === 'admin' && seg[1] === 'reports') {
@@ -1052,7 +1061,7 @@ export async function handleChatRooms(request, env, path) {
            FROM blocks b JOIN users u ON u.id=b.blocked_id
           WHERE b.blocker_id=?
           ORDER BY b.created_at DESC LIMIT 200`).bind(me.id).all();
-      return json({ ok: true, blocks: (results || []).map(u => ({ ...u, display_name: safeDisplayName(u.display_name) })) }); // Snapshot 58
+      return json({ ok: true, blocks: (results || []).map(u => ({ ...u, display_name: safeDisplayName(u.display_name), avatar_url: safeAvatarUrl(u.avatar_url) })) }); // Snapshot 58/64
     }
     if (method === 'POST' && seg.length === 1) {
       const rl = await rateLimit(env, me.id, 'block', 20, 60);
@@ -1369,7 +1378,7 @@ export async function handleChatRooms(request, env, path) {
           ORDER BY iv.created_at ASC LIMIT 200`).bind(roomId).all();
       return json({ ok: true, invites: (results || []).map(u => ({
         user_id: u.user_id, username: u.username, display_name: safeDisplayName(u.display_name),
-        avatar_url: u.avatar_url || null, invited_at: u.invited_at,
+        avatar_url: safeAvatarUrl(u.avatar_url), invited_at: u.invited_at,
       })) });
     }
     if (method === 'POST' && seg.length === 2) {
@@ -1403,8 +1412,12 @@ export async function handleChatRooms(request, env, path) {
     if (method === 'DELETE' && seg.length === 3) {
       const targetId = posInt(seg[2]);
       if (!targetId) return fail(400, 'invalid_user', 'Ungültiger Nutzer');
-      await env.DB.prepare('DELETE FROM chat_room_invites WHERE room_id=? AND user_id=?')
+      const del = await env.DB.prepare('DELETE FROM chat_room_invites WHERE room_id=? AND user_id=?')
         .bind(roomId, targetId).run();
+      // Snapshot 64 (KI7, 1867): kein Fake-Erfolg ohne offene
+      // Einladung (Phantom/ohnehin keine) - ehrlich 404.
+      if (!(del.meta && del.meta.changes))
+        return fail(404, 'invite_not_found', 'Keine offene Einladung für diese Person.');
       return json({ ok: true, invite_removed_user_id: targetId });
     }
     return fail(404, 'not_found', 'Route nicht gefunden');
@@ -1444,7 +1457,7 @@ export async function handleChatRooms(request, env, path) {
           ORDER BY jr.created_at ASC LIMIT 200`).bind(roomId).all();
       return json({ ok: true, join_requests: (results || []).map(u => ({
         user_id: u.user_id, username: u.username, display_name: safeDisplayName(u.display_name),
-        avatar_url: u.avatar_url || null, requested_at: u.requested_at,
+        avatar_url: safeAvatarUrl(u.avatar_url), requested_at: u.requested_at,
       })) });
     }
     if (method === 'POST' && seg.length === 4 && ['approve', 'reject'].includes(seg[3])) {
@@ -1495,7 +1508,7 @@ export async function handleChatRooms(request, env, path) {
         LIMIT ? OFFSET ?`).bind(me.id, roomId, me.id, limit, offset).all();
     const members = (results || []).map(m => ({
       id: m.user_id, user_id: m.user_id, username: m.username, display_name: safeDisplayName(m.display_name),
-      avatar_url: m.avatar_url || null, role: m.role, joined_at: m.joined_at,
+      avatar_url: safeAvatarUrl(m.avatar_url), role: m.role, joined_at: m.joined_at,
       is_me: m.user_id === me.id, blocked_by_me: !!m.blocked_by_me,
     }));
     return json({ ok: true, members, member_count: room.member_count });
@@ -1544,10 +1557,10 @@ export async function handleChatRooms(request, env, path) {
       const hasMore = rows.length > limit;
       if (hasMore) rows = after !== null ? rows.slice(0, limit) : rows.slice(rows.length - limit);
       const messages = rows.map(m => ({
-        id: m.id, sender_id: m.sender_id, avatar_url: m.sender_avatar_url || null,
+        id: m.id, sender_id: m.sender_id, avatar_url: safeAvatarUrl(m.sender_avatar_url),
         sender: {
           id: m.sender_id, username: m.sender_username,
-          display_name: safeDisplayName(m.sender_display_name), avatar_url: m.sender_avatar_url || null,
+          display_name: safeDisplayName(m.sender_display_name), avatar_url: safeAvatarUrl(m.sender_avatar_url),
         },
         mine: m.sender_id === me.id,
         // Bild ohne Bildunterschrift wird als body=' ' gespeichert
@@ -1612,9 +1625,9 @@ export async function handleChatRooms(request, env, path) {
             'Diese Nachricht wurde mit anderem Inhalt schon gesendet. Bitte erneut senden.');
         return json({ ok: true, id: dup.id, duplicate: true,
           deleted: !!dup.deleted_at, created_at: dup.created_at,
-          sender_id: me.id, avatar_url: me.avatar_url || null,
+          sender_id: me.id, avatar_url: safeAvatarUrl(me.avatar_url),
           sender: { id: me.id, username: me.username,
-                    display_name: me.display_name, avatar_url: me.avatar_url || null },
+                    display_name: me.display_name, avatar_url: safeAvatarUrl(me.avatar_url) },
           image: (!dup.deleted_at && dup.image_mime) ? {
             mime: dup.image_mime, width: dup.image_width,
             height: dup.image_height, byte_size: dup.image_byte_size,
@@ -1679,9 +1692,9 @@ export async function handleChatRooms(request, env, path) {
       const saved = await env.DB.prepare('SELECT created_at FROM chat_room_messages WHERE id=?')
         .bind(id).first();
       return json({ ok: true, id, duplicate: false,
-                    sender_id: me.id, avatar_url: me.avatar_url || null,
+                    sender_id: me.id, avatar_url: safeAvatarUrl(me.avatar_url),
                     sender: { id: me.id, username: me.username,
-                              display_name: me.display_name, avatar_url: me.avatar_url || null },
+                              display_name: me.display_name, avatar_url: safeAvatarUrl(me.avatar_url) },
                     created_at: saved ? saved.created_at : null,
                     image: image ? { mime: image.mime, width: image.width,
                       height: image.height, byte_size: image.byte_size,
@@ -1787,7 +1800,7 @@ export async function handleChatRooms(request, env, path) {
         LIMIT ? OFFSET ?`).bind(roomId, limit, offset).all();
     return json({ ok: true, bans: (results || []).map(b => ({
       user_id: b.user_id, username: b.username, display_name: safeDisplayName(b.display_name),
-      avatar_url: b.avatar_url || null,
+      avatar_url: safeAvatarUrl(b.avatar_url),
       // Snapshot 58: Alt-Sperrgrund mit verbotenem Text verstecken.
       reason: (b.reason && ['warn', 'permanent'].includes(classifyText(b.reason, 'chat').action)) ? null : (b.reason || null),
       banned_at: b.banned_at,

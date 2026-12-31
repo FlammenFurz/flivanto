@@ -1603,6 +1603,22 @@ function quizNormalize(st) {
     || st.history[st.history.length - 1] || null;
   st.quiz_used = (Array.isArray(st.quiz_used) ? st.quiz_used : [])
     .filter((id) => QUIZ_QUESTIONS.some((q) => q.id === id));
+  // Snapshot 64 (KI9): kaputte Frage (Altbestand) nie in die View
+  // lassen (options nicht iterierbar = Crash); in Aufloesung/Ende
+  // ehrlich aus der oeffentlichen Aufloesung rekonstruieren oder null.
+  const qShapeOk = st.question && typeof st.question === 'object'
+    && typeof st.question.text === 'string' && st.question.text
+    && Array.isArray(st.question.options)
+    && st.question.options.length === QUIZ.options
+    && st.question.options.every((o) => typeof o === 'string' && o);
+  if (!qShapeOk && st.phase !== 'question') {
+    st.question = st.last_reveal ? {
+      text: st.last_reveal.question, question: st.last_reveal.question,
+      category: st.last_reveal.category, difficulty: st.last_reveal.difficulty,
+      options: [...st.last_reveal.options], round: st.last_reveal.round,
+      total_rounds: QUIZ.rounds,
+    } : null;
+  }
   if (st.game_over) {
     st.phase = 'ended';
     delete st.quiz_secret; st.quiz_answers = {}; st.quiz_bot_plan = {};
@@ -1745,20 +1761,32 @@ export function diceByPlayer(st) {
 // Vier-gewinnt-Werte reparieren, entschiedene Spiele ehrlich beenden.
 export function normalizeState(st) {
   if (!st || typeof st !== 'object') return { players: [], scores: {} };
-  st.players = Array.isArray(st.players) ? st.players : [];
+  // Snapshot 64 (KI9): kaputter Altbestand darf nie werfen/haengen.
+  // Nicht-Objekt-Sitze sind verloren (left), doppelte Sitz-IDs werden
+  // vereindeutigt (sonst kollidieren Haende/Punkte/Antworten und das
+  // Spiel laeuft endlos bzw. Punkte explodieren), scores nur Objekt.
+  st.players = (Array.isArray(st.players) ? st.players : [])
+    .map((p) => (p && typeof p === 'object' && !Array.isArray(p) ? p : { left: true }));
+  const seenSeats = new Set();
   st.players.forEach((p, i) => {
     if (p.seat == null) p.seat = String(p.user_id ?? `seat-${i}`);
     p.seat = String(p.seat);
+    if (seenSeats.has(p.seat)) {
+      let n = 2;
+      while (seenSeats.has(`${p.seat}#${n}`)) n++;
+      p.seat = `${p.seat}#${n}`;
+    }
+    seenSeats.add(p.seat);
     if (p.user_id === undefined) p.user_id = null;
     p.is_ai = !!p.is_ai;
   });
   if (st.winner_seat === undefined) st.winner_seat = st.winner_id != null ? String(st.winner_id) : null;
   delete st.winner_id;
-  st.scores = st.scores || {};
-  st.round = st.round || 1;
+  if (!st.scores || typeof st.scores !== 'object' || Array.isArray(st.scores)) st.scores = {};
+  st.round = Number.isInteger(st.round) && st.round >= 1 ? st.round : 1;
   st.disabled = !isActive(st);
-  if (isLudo(st) && st.tokens) {
-    st.tokens = st.tokens || {};
+  if (isLudo(st)) {
+    if (!st.tokens || typeof st.tokens !== 'object' || Array.isArray(st.tokens)) st.tokens = {};
     for (const p of st.players) {
       const list = Array.isArray(st.tokens[p.seat]) ? st.tokens[p.seat] : [];
       st.tokens[p.seat] = [0, 1, 2, 3].map((t) => {
