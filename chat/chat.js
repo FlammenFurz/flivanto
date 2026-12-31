@@ -2178,6 +2178,18 @@
   }
 
   /* ================= Freunde ================= */
+  /* Snapshot 47: Personenlisten ohne Doppelgaenger und ohne mich
+     selbst - Zaehler an den Filtern muessen stimmen. */
+  function dedupePeople(list) {
+    var seen = {};
+    return (Array.isArray(list) ? list : []).filter(function (p) {
+      if (!p || p.user_id == null) return false;
+      if (state.myId != null && String(p.user_id) === String(state.myId)) return false;
+      if (seen[String(p.user_id)]) return false;
+      seen[String(p.user_id)] = true;
+      return true;
+    });
+  }
   function loadFriends() {
     els.friendsBody.replaceChildren(loadingBox('Freunde werden geladen …'));
     return Promise.all([
@@ -2191,13 +2203,13 @@
         blocks: all[2] && all[2].loadError ? all[2].loadError : null
       };
       state.friends = {
-        friends: Array.isArray(all[0].friends) ? all[0].friends : [],
-        following: Array.isArray(all[0].following) ? all[0].following : [],
-        followers: Array.isArray(all[0].followers) ? all[0].followers : []
+        friends: dedupePeople(all[0].friends),
+        following: dedupePeople(all[0].following),
+        followers: dedupePeople(all[0].followers)
       };
       state.followRequests = {
-        incoming: all[1] && Array.isArray(all[1].incoming) ? all[1].incoming : [],
-        outgoing: all[1] && Array.isArray(all[1].outgoing) ? all[1].outgoing : []
+        incoming: dedupePeople(all[1] && all[1].incoming),
+        outgoing: dedupePeople(all[1] && all[1].outgoing)
       };
       state.blocks = all[2] && Array.isArray(all[2].blocks) ? all[2].blocks : [];
       if (!state.friendsErrors.requests) {
@@ -2345,7 +2357,15 @@
         api('/search?q=' + encodeURIComponent(q)).then(function (data) {
           if (seq !== state.peopleSeq) return;
           els.peopleResults.replaceChildren();
-          var users = Array.isArray(data.users) ? data.users : [];
+          /* Suche: keine Doppelgaenger, nicht ich selbst und keine
+             von mir blockierte Person mit Folgen-Knopf. */
+          var blockedIds = {};
+          (state.blocks || []).forEach(function (b) {
+            blockedIds[String(b.id != null ? b.id : b.user_id)] = true;
+          });
+          var users = dedupePeople(data.users).filter(function (p) {
+            return !blockedIds[String(p.user_id)];
+          });
           if (!users.length) {
             els.peopleResults.appendChild(el('p', 'flvc-note',
               'Keine Person gefunden. Prüfe die Schreibweise – es gibt keine Fake-Profile.'));
@@ -2580,6 +2600,9 @@
      (Nearby schließt Swipes serverseitig nicht aus). */
   function datingCardVisible(card, mode) {
     if (!card || card.id == null || state.swipedIds[String(card.id)]) return false;
+    /* Snapshot 47: nie die eigene Karte zeigen (Serverfehler/Altstand
+       duerfen kein Selbst-Like anbieten). */
+    if (state.myId != null && String(card.id) === String(state.myId)) return false;
     if (!str(card.city).trim()) return false;
     var age = num(card.age);
     if (age == null || age < 18 || age > 120) return false;
@@ -2605,9 +2628,17 @@
       if (seq !== state.datingSeq || mode !== state.datingMode ||
           !datingActive(state.datingProfile)) return;
       state.datingGateError = null;
+      /* Doppelte IDs nur einmal: sonst bliebe nach dem Swipe eine
+         zweite Karte derselben Person stehen und liefe in 409. */
+      var seenCard = {};
       state.datingCards = (Array.isArray(data.profiles) ? data.profiles
         : Array.isArray(data.people) ? data.people : [])
-        .filter(function (card) { return datingCardVisible(card, mode); });
+        .filter(function (card) {
+          if (!datingCardVisible(card, mode)) return false;
+          if (seenCard[String(card.id)]) return false;
+          seenCard[String(card.id)] = true;
+          return true;
+        });
       renderDatingCards();
     }).catch(function (e) {
       if (seq !== state.datingSeq) return;
@@ -2971,9 +3002,19 @@
         return null;
       }
       return api('/inbox').then(function (data) {
-        state.inbox = Array.isArray(data.conversations) ? data.conversations : [];
+        /* Snapshot 47: doppelte Match-Zeilen nur einmal, Ungelesen
+           nie negativ - Badge und Liste muessen stimmen. */
+        var seenMatch = {};
+        state.inbox = (Array.isArray(data.conversations) ? data.conversations : [])
+          .filter(function (c) {
+            if (!c || c.match_id == null) return false;
+            if (seenMatch[String(c.match_id)]) return false;
+            seenMatch[String(c.match_id)] = true;
+            c.unread = Math.max(0, num(c.unread) || 0);
+            return true;
+          });
         state.inboxLoaded = true;
-        state.inboxUnread = num(data.unread_total) || 0;
+        state.inboxUnread = Math.max(0, num(data.unread_total) || 0);
         updateInboxBadge();
         renderInbox();
       });
@@ -3145,8 +3186,12 @@
       return;
     }
     state.activity.items.forEach(function (item) {
-      var unread = !state.activity.readAt ||
-        str(item.created_at) > str(state.activity.readAt);
+      /* Zeitvergleich als Datum, nicht als String: '2026-12-31 10:00'
+         und '2026-12-31T10:00:00Z' sind derselbe Stand, der String-
+         Vergleich markierte Gelesenes sonst weiter als neu. */
+      var created = parseDate(item.created_at);
+      var readAt = parseDate(state.activity.readAt);
+      var unread = !readAt || (created && created.getTime() > readAt.getTime());
       var row = el('div', 'flvc-activity' + (unread ? ' unread' : ''));
       row.appendChild(item.avatar_url ? avatar(item)
         : el('span', null, ACTIVITY_ICONS[item.type] || '🔔'));
