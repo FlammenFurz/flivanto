@@ -591,9 +591,13 @@ async function listDrafts(){show('draftsView');
    Flivanto. Shell navigiert zu create/index.html#youtube&v=
    VIDEOID (11 Zeichen) oder #youtube&link=<urlencoded echte
    YouTube-URL>. Hier wird das genauso streng geparst wie in
-   der Shell (genau ein Parameter, https, nur youtube.com/
-   www./m./music.youtube.com/youtu.be, kein Userinfo/Port/
-   Redirect, Link exakt urlencoded) - ein manipulierter Hash
+   der Shell (genau ein Parameter, https, nur youtube.com-/
+   youtube-nocookie.com-Subdomains oder youtu.be, kein
+   Userinfo/Port/Redirect, Link exakt urlencoded; 78 (3247):
+   tv./music./nocookie-Links sind echtes YouTube und spielen
+   hier in Flivanto - navigiert wird nie auf den Host, nur die
+   Video-ID wird nach Server-Pruefung eingebettet) - ein
+   manipulierter Hash
    oeffnet nie etwas Externes. Video: YT-Bereich oeffnen,
    /api/youtube/check (Moderation fail-closed), dann in
    Flivanto abspielen (Mini-Player, Reiterwechsel laeuft
@@ -602,7 +606,23 @@ async function listDrafts(){show('draftsView');
    eigener Verlaufseintrag fuer das Oeffnen (Zurueck geht
    genau eins zurueck), Doppel-Oeffnen/Reload startet ein
    schon laufendes Video nicht neu (kein Doppelton, keine
-   Schleife: der Hash wird hier nie umgeschrieben). */
+   Schleife: der Hash wird hier nie umgeschrieben).
+   Snapshot 78 (3241-3250, KI5): Home-Karte oeffnet genau das
+   Mini-Video; Deep-Link/YT-Tab waehrend Aufnahme verwirft sie
+   ehrlich statt Edit-Hijack; YT-Start waehrend Aufnahme/
+   Entwurf-Wiedergabe blockiert (kein Doppelton, auch Mini-
+   Resume per Shell-Zustand und unbekannter Mini bei Aufnahme-
+   Start); Shell-Stopp (close/live/session/account) bricht
+   eine pending Pruefung ab (kein Neustart danach); Stopp
+   waehrend Suche laesst keine leere Ebene als toten Zurueck-
+   Schritt; verbotene Suche raeumt auch Ergebnisse-Link im
+   Link-Feld + Verlauf-Eintrag ab (keine zweite Verwarnung);
+   Fokus nach Stopp/Hinweis-Schliessen bleibt bedienbar.
+   Regeln unveraendert: YT in Flivanto, Reiterwechsel Mini-
+   Player ohne Doppelton, Live anschauen/starten stoppt,
+   Lobby nicht, Suche ohne YOUTUBE_API_KEY ehrlich, Link +
+   Merken geht, kein Upload/keine Beispielvideos, Moderation
+   fail-closed. */
 const YT_CATS=[['🎵 Musik','Musik Hits'],['🔥 Hardtekk','Hardtekk Mix'],['🎮 Gaming','Gaming'],['🔴 Live','Live-Streams'],['😄 Comedy','Comedy'],['🎙 Podcasts','Podcasts'],['📰 Nachrichten','Nachrichten heute'],['🎬 Doku','Dokumentation']];
 let ytCurrent=null,ytShowAll=false,ytSearchSeq=0,ytLoadSeq=0,ytLoadPending=false,ytPlayingId=null,ytPlayingStart=null,ytMiniActive=false,ytMiniPaused=false,ytMiniUnknown=false,ytAckTimer=null,ytMiniTitle='',ytLocalReady=false,ytExplicitJump=null; // 69/70: Ready, Sprung, unbekannter Mini-Zustand
 // Snapshot 53 (KI6): ytCurrentChecked nur nach Server-Pruefung true.
@@ -792,8 +812,12 @@ function ytMiniStateFromShell(d){const id=d&&d.videoId;
  // Snapshot 58 (1243): Mini laeuft = lokaler Embed muss weg, auch
  // wenn er ein anderes Video zeigt (sonst Doppelton).
  if(ytCurrent)ytShowThumb();else{const pl=$('#ytPlayer');if(pl)pl.innerHTML=''}
- ytSyncPlayUi()}
-// Shell meldet Stopp (Mini geschlossen, Live, Session-Ende) oder
+ ytSyncPlayUi();
+ /* 78 (3243): Shell-Mini wurde waehrend Aufnahme/Entwurf-
+    Wiedergabe (wieder) gestartet - kein YT-Ton in der
+    Aufnahme, kein Doppelton. Pausiert darf er bleiben. */
+ if(ytOwnMediaBusy()&&!ytMiniPaused){
+  stopYoutube('stop');toast('YouTube gestoppt – kein Doppelton in Aufnahme/Entwurf.')}}
 // Ende: Hinweis ehrlich aus, Video bleibt hier startbereit.
 function ytMiniStopped(id,reason){
  // Snapshot 59 (1356): 'none' ist nur die Antwort auf yt-query
@@ -812,8 +836,26 @@ function ytMiniStopped(id,reason){
  if(id&&ytPlayingId&&id!==ytPlayingId
   &&reason!=='live'&&reason!=='session'&&reason!=='account'
   &&!(reason==='close'&&ytMiniActive))return;
+ const wasPlayingId=ytPlayingId;
  clearTimeout(ytAckTimer);ytAckTimer=null;ytPlayingId=null;ytPlayingStart=null;ytMiniActive=false;ytMiniPaused=false;ytMiniUnknown=false;ytMiniTitle='';ytExplicitJump=null; // 69/70
- if(ytCurrent)ytShowThumb();ytSyncPlayUi()}
+ /* 78 (3244): Echter Shell-Stopp (Mini geschlossen, Live,
+    Session, Konto) bricht eine noch laufende Pruefung ab -
+    sonst startete das gerade gepruefte Video direkt nach dem
+    Stopp neu (Ton nach Live/Schliessen). 'none' (yt-query
+    ohne Mini) und Ende brechen dagegen nichts ab. Suche nur
+    bei live/session/account (Ergebnisse nach Mini-Schliessen
+    sind harmlos und bleiben ehrlich da). */
+ if(reason==='live'||reason==='session'||reason==='account'
+  ||(reason==='close'&&id&&id===wasPlayingId)){
+  ytLoadSeq++;if(ytLoadPending)ytSetLoadPending(false);
+  if(reason!=='close'){ytSearchSeq++;
+   const sbtn=$('#ytSearchBtn');if(sbtn)sbtn.disabled=false;
+   if(ytSearchInFlight){const box=$('#ytResults');
+    if(box)box.innerHTML='';ytSyncPills(null);
+    ytResOpen=false;backMarkClosed('res')}}}
+ if(ytCurrent)ytShowThumb();
+ else{const pl=$('#ytPlayer');if(pl)pl.innerHTML='';ytLocalReady=false}
+ ytSyncPlayUi()}
 // 66 (2050): Pause ehrlich - nur der lokale Embed kann hier
 // pausiert werden. Vorher tat ytMiniAck so, als haette der
 // Shell-Mini-Player uebernommen (Embed weg, Hinweis „laeuft im
@@ -833,7 +875,25 @@ function ytPauseLocal(){const f=$('#ytPlayer iframe');
 // ehrlich mit Hinweis - sonst nahm das Mikrofon den YT-Ton mit
 // auf bzw. Entwurf und Video liefen gleichzeitig. Blosser
 // Ansichts-/Reiterwechsel ruft das NICHT auf (Mini laeuft weiter).
-function ytPauseForOwnMedia(){if(!ytPlayingId)return;
+/* 78 (3243): laeuft eigene Aufnahme/Entwurf-Wiedergabe, darf
+   YouTube nicht daneben starten (Check fertig, waehrend der
+   Nutzer schon aufnimmt/Entwurf hoert) - ehrlich blockieren
+   statt Doppelton bzw. YT-Ton in der Aufnahme. */
+function ytOwnMediaBusy(){
+ if(state.recorder&&state.recorder.state==='recording')return'Aufnahme';
+ const ev=$('#editVideo');
+ if(ev&&!$('#editView').hidden&&ev.paused===false&&!ev.ended)return'Entwurf-Wiedergabe';
+ return null}
+function ytPauseForOwnMedia(){
+ if(!ytPlayingId){
+  /* 78 (3243): Mini kann dieser Seite noch unbekannt sein
+     (Rueckkehr in den Reiter, yt-query offen) und trotzdem
+     laufen - Aufnahme/Entwurf wuerde ihn mit aufnehmen bzw.
+     doppelt klingen. Unbedingt stoppen wie Live/Konto; ohne
+     Mini ist das ein No-op in der Shell. */
+  if(parent!==window)try{parent.postMessage(
+   {type:'flivanto:yt-stop',reason:'stop'},location.origin)}catch(e){}
+  return}
  if(ytPauseLocal())toast('YouTube pausiert – kein Doppelton.');
  else if(ytMiniActive||ytAckTimer||$('#ytPlayer iframe')){
   stopYoutube('stop');toast('YouTube gestoppt – kein Doppelton.')}}
@@ -985,10 +1045,14 @@ function ytRejectLink(raw){const t=String(raw||'');
    Protokoll: #youtube&v=VIDEOID oder #youtube&link=<urlencoded
    echte YouTube-URL>, sonst nichts. Streng wie die Shell
    (ytOpenVideoId/ytOpenLink/ytOpenSrcOk dort): genau ein
-   Parameter, https, Host-Whitelist, kein Userinfo/Port, kein
-   /redirect, Link muss exakt encodeURIComponent(kanonische
-   URL) sein - unkodiert/doppelt kodiert/manipuliert wird
-   ehrlich abgelehnt statt geraten. ytParseLink (geteilter
+   Parameter, https, nur youtube.com-/youtube-nocookie.com-
+   Subdomains oder youtu.be (78 (3247): tv./music./nocookie
+   inklusive, wie die Shell sie sendet - nur die ID wird nach
+   Server-Pruefung in Flivanto eingebettet, nie auf den Host
+   navigiert), kein Userinfo/Port, kein /redirect, Link muss
+   exakt encodeURIComponent(kanonische URL) sein - unkodiert/
+   doppelt kodiert/manipuliert wird ehrlich abgelehnt statt
+   geraten. ytParseLink (geteilter
    Text, Bare-Domains, Redirect/oEmbed-Aufloesung) wird hier
    bewusst NICHT benutzt: der Deep-Link muss selbst eine echte
    YouTube-URL sein, kein Text mit einem Link darin. */
@@ -1037,27 +1101,41 @@ function ytParseDeepLink(h){
 /* YT-Bereich zeigen (YT-Start, keine Unteransicht). Kein
    Verlaufseintrag: das Oeffnen ist der eine Shell-Schritt,
    Zurueck geht genau eins zurueck (71). */
+/* 78 (3242): YT oeffnen (Deep-Link/YT-Tab) waehrend einer
+   Aufnahme verwarf sie nicht, sondern der Recorder-Stop
+   oeffnete danach die Edit-Ansicht ueber dem YT-Bereich
+   (Hijack, Video lief darunter). Wie Zurueck/Kamera-Stopp:
+   ehrlich verwerfen + sagen. Gibt zurueck, ob verworfen
+   wurde (Deep-Link-Meldung haengt es an). */
+function stopCameraForNav(){
+ const wasRec=!!(state.recorder&&state.recorder.state==='recording');
+ stopCamera(true);
+ if(wasRec)toast('Aufnahme verworfen.');
+ return wasRec}
 function ytOpenArea(){
+ const wasRec=stopCameraForNav();
  if(currentView!=='hubView'||ytResOpen||ytShowAll){
-  stopCamera();ytResOpen=false;ytShowAll=false;
+  ytResOpen=false;ytShowAll=false;
   const box=$('#ytResults');if(box)box.innerHTML='';ytSyncPills(null);
   rawShow('hubView');ytRenderSaved();
   backStack=[{view:'hubView',res:false,all:false,q:''}];backIdx=0;
   try{history.replaceState({flvBack:0,flvDesc:backStack[0]},'')}catch(e){}}
- else{stopCamera();show('hubView')}
- setTimeout(ytScroll,50)}
+ else show('hubView');
+ setTimeout(ytScroll,50);return wasRec}
 let ytDeepInFlight=null; // 77: gleiche Oeffnung laeuft schon
 function ytOpenDeepLink(h){
- const d=ytParseDeepLink(h);ytOpenArea();
+ const d=ytParseDeepLink(h);const wasRec=ytOpenArea();
+ const recNote=wasRec?'Aufnahme verworfen. ':'';
  if(!d||d.kind==='youtube')return;
- if(d.kind==='invalid'){ytNotice(d.msg,'info');toast(d.msg);return}
- if(d.kind==='reject'){ytRejectLink(d.link);return}
+ if(d.kind==='invalid'){ytNotice(d.msg,'info');toast(recNote+d.msg);return}
+ if(d.kind==='reject'){ytRejectLink(d.link);
+  if(wasRec)toast(recNote+$('#ytNoticeText').textContent);return}
  // In dieser Sitzung schon moderiert: nicht noch einmal durch
  // die Pruefung schicken (keine zweite Verwarnung per Doppel-
  // Oeffnen/Reload-Schleife), ehrlich melden, nichts spielen.
  if(ytBlockedIds.has(d.id)){
   const msg='Dieses Video ist in Flivanto nicht erlaubt. Nichts öffnet sich außen – bitte ein anderes Video versuchen.';
-  ytNotice(msg,'err');toast(msg);return}
+  ytNotice(msg,'err');toast(recNote+msg);return}
  const sig=d.id+'|'+d.start;
  if(ytDeepInFlight===sig)return; // Doppel-Oeffnen, Pruefung laeuft
  /* Laeuft genau dieses Video schon so (Mini-Player/lokal,
@@ -1071,14 +1149,15 @@ function ytOpenDeepLink(h){
   &&ytCurrent&&ytCurrent.id===d.id
   &&(ytMiniActive||ytAckTimer||$('#ytPlayer iframe'))
   &&(!d.explicitStart||d.start===(ytCurrent.start||0))){
-  toast(ytMiniUnknown?'Schon im Mini-Player – Reiterwechsel geht, Live stoppt.'
-   :'Läuft schon in Flivanto – Reiterwechsel geht, Live stoppt.');return}
+  toast(recNote+(ytMiniUnknown?'Schon im Mini-Player – Reiterwechsel geht, Live stoppt.'
+   :'Läuft schon in Flivanto – Reiterwechsel geht, Live stoppt.'));return}
  $('#ytLinkInput').value=ytCanonical(d.id,d.start);
  ytDeepInFlight=sig;
  ytLoadChecked(d.id,'','',true,d.start,d.explicitStart).then(ok=>{
   if(ytDeepInFlight===sig)ytDeepInFlight=null;
   if(ok&&ytPlayingId===d.id&&!ytMiniPaused&&!ytMiniUnknown)
-   toast('Video läuft in Flivanto – Reiterwechsel geht, Live stoppt.')})}
+   toast(recNote+'Video läuft in Flivanto – Reiterwechsel geht, Live stoppt.');
+  else if(wasRec&&!ok)toast(recNote.trim())})}
 function ytSaved(){try{const l=JSON.parse(localStorage.getItem('flivantoYoutubeSaved')||'[]');
  if(!Array.isArray(l))return[];
  // Snapshot 47: doppelte IDs (z. B. alter/fehlerhafter Local-Stand)
@@ -1299,6 +1378,14 @@ addEventListener('message',e=>{
  else if(st===2){ytMiniPaused=true;ytMiniUnknown=false;ytSyncPlayUi()}
  else if(st===1){ytMiniPaused=false;ytMiniUnknown=false;ytSyncPlayUi()}});
 function ytPlay(){
+ /* 78 (3243): Kein YT-Start in Aufnahme/Entwurf-Wiedergabe
+    hinein (Pruefung kann fertig werden, nachdem der Nutzer
+    schon aufnimmt/Entwurf hoert). Video bleibt startbereit,
+    rotes Play-Zeichen startet danach. */
+ const ownBusy=ytOwnMediaBusy();
+ if(ownBusy){const msg=ownBusy+' läuft – YouTube startet erst danach. '
+   +'Rotes Play-Zeichen danach tippen, kein Doppelton.';
+  ytNotice(msg,'info');toast(msg);return}
  // 69 (2350): pausierter Mini ohne geladenes Video startet hier
  // weiter (gleiches Video an die Shell, Position bleibt) statt
  // nur auf den Mini-Knopf unten zu verweisen.
@@ -1386,7 +1473,12 @@ function stopYoutube(reason){
  const box=$('#ytResults');
  // 73: abgebrochene Suche (Stopp/Live/Konto) laesst keine aktive
  // Kategorie stehen; fertige Treffer bleiben dagegen ehrlich da.
- if(box&&box.textContent.includes('Suche in Flivanto')){box.innerHTML='';ytSyncPills(null)}
+ // 78 (3245): Lade-Ebene gleich mit schliessen (als geschlossen
+ // markiert, kein history.back gegen eine Shell-Navigation) -
+ // sonst blieb eine leere Ebene als toter Zurueck-Schritt stehen.
+ if(ytSearchInFlight||(box&&box.textContent.includes('Suche in Flivanto'))){
+  if(box)box.innerHTML='';ytSyncPills(null);
+  if(ytResOpen){ytResOpen=false;backMarkClosed('res')}}
  if(ytLoadPending){ytSetLoadPending(false);
   // 70 (2449): Konto-/Live-Grund nicht mit Lade-Abbruch ueberschreiben
   if(reason!=='account'&&reason!=='live')
@@ -1650,7 +1742,17 @@ async function ytOpenSearch(q){const raw=String(q||'').trim().slice(0,4000);
     // 70 (2444): auch andere Schreibweise/Leerzeichen ist dieselbe
     // verbotene Suche - Feld leeren, sonst zweite Verwarnung per Enter.
     const norm=v=>String(v||'').trim().slice(0,120).toLowerCase().replace(/\s+/g,' ');
-    if(inp&&norm(inp.value)===flightKey)inp.value=''}
+    if(inp&&norm(inp.value)===flightKey)inp.value='';
+    /* 78 (3246): Kam die verbotene Suche als Ergebnisse-Link
+       aus dem Link-Feld, stand der Link dort weiter - ein
+       Enter haette dieselbe Suche erneut geschickt (zweite
+       Verwarnung). Und ein alter Verlauf-Eintrag mit dem
+       Begriff haette per Tipp dasselbe getan: beides weg. */
+    const linkInp=$('#ytLinkInput');
+    if(linkInp&&norm(ytResultsQuery(linkInp.value))===flightKey)linkInp.value='';
+    const recent=ytRecentList().filter(x=>norm(x)!==flightKey);
+    try{localStorage.setItem('flivantoYoutubeRecent',JSON.stringify(recent))}catch(e){}
+    ytRenderRecent()}
    return}
   // 69 (2344): ok:true ohne Treffer-Liste ist kein ehrliches
   // „keine Treffer“ und kein Verlauf-Eintrag - Fehler zeigen.
@@ -1743,10 +1845,13 @@ function ytInit(){
    $('#ytLinkInput').value=t.trim();ytWatchFromInput()}
   catch(e){$('#ytLinkInput').focus();
    toast('Einfügen geht hier nicht automatisch – bitte ins Feld tippen und einfügen.')}};
- $('#ytNoticeClose').onclick=()=>{ // 71 (2546): Suche-Hinweis schliessen verbraucht seine Ebene
-  const box=$('#ytResults');
+ $('#ytNoticeClose').onclick=e=>{ // 71 (2546): Suche-Hinweis schliessen verbraucht seine Ebene
+  const box=$('#ytResults');const wasRes=ytResOpen;
   if(ytResOpen&&box&&!box.children.length)closeResLayer();
-  ytNotice('')};
+  ytNotice('');
+  // 78 (3248): Fokus nicht auf body fallen lassen (Knopf ist weg).
+  if(document.activeElement===e.currentTarget)
+   (wasRes?$('#ytSearchInput'):$('#ytLinkInput')).focus()};
  $('#ytBigPlay').onclick=ytPlay;
  $('#ytSaveBtn').onclick=()=>{if(!ytCurrent)return toast('Erst einen YouTube-Link ansehen.');
   ytToggleSave(ytCurrent)};
@@ -1791,7 +1896,11 @@ function ytInit(){
  if(parent!==window)
   try{parent.postMessage({type:'flivanto:yt-query'},location.origin)}catch(e){}
  const stopBtn=$('#ytStopBtn');
- if(stopBtn)stopBtn.onclick=()=>{stopYoutube('stop');toast('YouTube gestoppt. Rotes Play-Zeichen startet wieder.')};
+ if(stopBtn)stopBtn.onclick=()=>{const hadFocus=document.activeElement===stopBtn;
+  stopYoutube('stop');toast('YouTube gestoppt. Rotes Play-Zeichen startet wieder.');
+  // 78 (3248): Stopp-Knopf versteckt sich selbst - Fokus ans
+  // rote Play-Zeichen statt auf body (Tastatur/Screenreader).
+  if(hadFocus)$('#ytBigPlay').focus()};
  // Snapshot 58 (1246): nach Offline/Rueckkehr Abgleich + Mini-
  // Zustand auffrischen (gedrosselt), statt bis Reload veraltet.
  const refresh=()=>{if(Date.now()-ytSyncAt>15000)ytSyncSaved();
@@ -2017,10 +2126,10 @@ function applyHash(fromHashChange){let h=location.hash.slice(1);
      den Shell-Verlauf weiter. Mit Unteransicht schliesst
      dieser Druck nur sie. Mini-Player laeuft weiter. */
   if(backIdx>0||currentView!=='hubView'||ytResOpen||ytShowAll)
-   backOne(()=>{stopCamera();rawShow('hubView')});
-  else{stopCamera();suppressHashUntil=Date.now()+400;
+   backOne(()=>{stopCameraForNav();rawShow('hubView')});
+  else{stopCameraForNav();suppressHashUntil=Date.now()+400;
    try{history.back()}catch(e){}}}
- else{stopCamera();show('hubView')}}
+ else{stopCameraForNav();show('hubView')}}
 addEventListener('hashchange',()=>{
  if(Date.now()<suppressHashUntil)return; // eigener Eintrag, popstate regelt
  applyHash(true)});
