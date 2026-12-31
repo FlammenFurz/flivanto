@@ -1,4 +1,11 @@
-/* Flivanto Snapshot 55 / KI6 (951–960) – Chaträume + Freunde + Dating + Postfach.
+/* Flivanto Snapshot 56 / KI7 (1061–1070) – Chaträume + Freunde + Dating + Postfach.
+   1061 keine Doppel-Räume, 1062 keine Doppel-Nachrichten (Idempotenz
+   je Chat+Text), 1063 ehrliche Badges, 1064 Bilder ohne EXIF (Canvas-
+   Re-Encode), 1065 Dating nur mit eigenem Profil + Stadt, 1066 genaue
+   Koordinaten nie zeigen, 1067 Match-Chat nur bei echtem Match,
+   1068 Block gilt überall (auch Raum-Block beendet Match/Folgen),
+   1069 Freunde ohne Doppel/Blockierte, 1070 Postfach ehrlich.
+   Vorher Snapshot 55 / KI6 (951–960) – Chaträume + Freunde + Dating + Postfach.
    851 Räume erstellen/beitreten/suchen (Suche auch über Ersteller),
    852 private Räume, 853 Emoji ohne Textverlust, 854 echte Bilder,
    855 Melden/Blockieren, 856 Moderatoren, 857 Bannliste + Entbannen,
@@ -96,15 +103,15 @@
     roomsOffset: 0, friendsSeq: 0, inboxSeq: 0,
     manageSeq: 0, profileSeq: 0, openSheet: null, roomsError: false,
     draftRoomId: null, matchDraftId: null, matchReadSentId: 0,
-    matchNotice: null,
+    matchNotice: null, matchNoticeId: null, badgesSeq: 0,
     /* Snapshot 50: Pagination fuer Meldungen/Sperren, Idempotenz-
        Schluessel fuer Sende-Retries (kein Doppel bei Timeout). */
     adminReports: [], adminReportsOffset: 0, adminReportsHasMore: false,
     bansOffset: 0, bansHasMore: false, bansLoaded: [],
     activityBadgeUnknown: false, inboxBadgeUnknown: false,
     activityBadgePlus: false, inboxBadgePlus: false, /* Kappung: Summe ist Mindestwert */
-    pendingClientMsg: null, /* {scope, body, id} bis Server-Erfolg */
-    pendingCreateRoom: null, /* Snapshot 54: {key, id} Raum-Erstellung */
+    pendingClientMsgs: {}, /* Snapshot 56: Idempotenz je Chat+Text bis Server-Erfolg */
+    pendingCreateRooms: {}, /* Snapshot 56: Idempotenz je Raum-Entwurf */
     sheetSeq: 0, imageSeq: 0, datingLoadSeq: 0, /* Snapshot 52: Race-Schutz */
     myPerson: null, personProfileSeq: 0, /* Snapshot 53: eigenes/fremdes Profil */
     /* Snapshot 55: ehrliche Raum-Badge auch waehrend Suche, Block
@@ -1067,9 +1074,15 @@
     var byId = {};
     state.messages.forEach(function (m) { byId[String(m.id)] = m; });
     var incoming = {};
+    var blockedNow = blockedIdSet();
     list.forEach(function (raw) {
       if (!raw || raw.id == null) return;
       var m = normalizeMsg(raw);
+      /* Block gilt auch gegen Polling: blockierte Absender nie wieder
+         einpflegen (eigene Nachrichten bleiben). */
+      if (m.user_id != null && blockedNow[String(m.user_id)] &&
+          !(state.me && String(m.user_id) === String(state.me.id)) &&
+          !(state.myId != null && String(m.user_id) === String(state.myId))) return;
       incoming[String(m.id)] = true;
       var old = byId[String(m.id)];
       if (old) {
@@ -1515,10 +1528,15 @@
      Server Erfolg meldet. Timeout-Retry trifft so die Server-
      Dedupe statt eine zweite Nachricht zu erzeugen. */
   function pendingClientId(scope, body) {
-    var pend = state.pendingClientMsg;
-    if (pend && pend.scope === scope && pend.body === body) return pend.id;
+    /* Snapshot 56: je Chat+Text ein eigener Schlüssel. Ein einziger
+       Slot wurde von einem anderen Chat überschrieben – der Retry
+       im ersten Chat hätte dann eine Doppel-Nachricht erzeugt. */
+    var key = scope + '\u0000' + body;
+    if (state.pendingClientMsgs[key]) return state.pendingClientMsgs[key];
+    var keys = Object.keys(state.pendingClientMsgs);
+    if (keys.length >= 50) delete state.pendingClientMsgs[keys[0]];
     var id = clientMsgId();
-    state.pendingClientMsg = { scope: scope, body: body, id: id };
+    state.pendingClientMsgs[key] = id;
     return id;
   }
   /* Bild-Fingerabdruck fuer den Idempotenz-Schluessel: gleicher Text
@@ -1533,10 +1551,7 @@
     return image.byte_size + ':' + b64.length + ':' + h.toString(36);
   }
   function clearPendingClientId(scope, body) {
-    var pend = state.pendingClientMsg;
-    if (pend && pend.scope === scope && pend.body === body) {
-      state.pendingClientMsg = null;
-    }
+    delete state.pendingClientMsgs[scope + '\u0000' + body];
   }
   function syncSendBtn() {
     var joined = !state.room || state.room.joined !== false;
@@ -1942,24 +1957,27 @@
     }
     errBox.hidden = true;
     var createSheetToken = state.sheetSeq;
+    var createKey = null; /* auch im Fehlerpfad unten sichtbar */
     withBusy('create-room', $('flvc-create-submit'), 'Wird erstellt …', function () {
       var visEl = document.querySelector('input[name="flvc-create-vis"]:checked');
       var visibility = visEl && visEl.value === 'private' ? 'private' : 'public';
       var maxMembers = num($('flvc-create-max') && $('flvc-create-max').value);
       /* Snapshot 54 (859): gleicher Entwurf = gleicher Schlüssel bis
          Server-Erfolg, Retry nach Timeout erstellt keinen Doppel-Raum. */
-      var createKey = JSON.stringify([name, desc, visibility, maxMembers]);
-      if (!state.pendingCreateRoom || state.pendingCreateRoom.key !== createKey) {
-        state.pendingCreateRoom = { key: createKey, id: clientMsgId() };
+      createKey = JSON.stringify([name, desc, visibility, maxMembers]);
+      if (!state.pendingCreateRooms[createKey]) {
+        var createKeys = Object.keys(state.pendingCreateRooms);
+        if (createKeys.length >= 20) delete state.pendingCreateRooms[createKeys[0]];
+        state.pendingCreateRooms[createKey] = clientMsgId();
       }
-      var clientRoomId = state.pendingCreateRoom.id;
+      var clientRoomId = state.pendingCreateRooms[createKey];
       return checkTextModeration(name + '\n' + desc, 'chat').then(function () {
       return api('/chat-rooms', { method: 'POST',
         body: { name: name, description: desc, visibility: visibility,
                 max_members: maxMembers != null ? maxMembers : 200,
                 client_room_id: clientRoomId } })
         .then(function (data) {
-          state.pendingCreateRoom = null;
+          delete state.pendingCreateRooms[createKey];
           var room = data.room || {};
           room.joined = true;
           if ($('flvc-create-name').value.trim() === name) $('flvc-create-name').value = '';
@@ -1977,7 +1995,7 @@
       });
     }).catch(function (err) {
       /* Konflikt: Schlüssel verbraucht, nächster Versuch neu. */
-      if (err.code === 'client_room_conflict') state.pendingCreateRoom = null;
+      if (err.code === 'client_room_conflict' && createKey) delete state.pendingCreateRooms[createKey];
       if (createSheetToken !== state.sheetSeq) { toast(err.message); return; }
       errBox.textContent = err.message;
       errBox.hidden = false;
@@ -2166,7 +2184,7 @@
         'Ihre Nachrichten werden für dich ausgeblendet und ein Match-Chat mit ihr ist geschlossen, solange sie blockiert ist.', true, function () {
         closeSheets();
         confirmAction('Person blockieren?',
-          '„' + ctx.name + '“ wird blockiert. Aufheben kannst du das später bei Freunde → Blockiert.',
+          '„' + ctx.name + '“ wird blockiert – überall: Nachrichten werden ausgeblendet, ein mögliches Match und Folgen werden beendet. Aufheben kannst du das später bei Freunde → Blockiert.',
           'Ja, blockieren', function () { return blockUser(ctx); });
       }));
       if (ctx.kind === 'message' && canModerate()) {
@@ -2399,20 +2417,58 @@
     }
     if (state.friends) renderFriends();
     if (state.activity && Array.isArray(state.activity.items)) {
-      var beforeAct = state.activity.items.length;
+      var removedUnreadAct = 0;
+      var actReadAt = parseDate(state.activity.readAt);
       state.activity.items = state.activity.items.filter(function (it) {
         var aid = it && (it.user_id != null ? it.user_id : it.actor_id);
-        return aid == null || String(aid) !== uid;
+        var drop = aid != null && String(aid) === uid;
+        if (drop) {
+          var created = parseDate(it.created_at);
+          if (!actReadAt || (created && created.getTime() > actReadAt.getTime()))
+            removedUnreadAct++;
+        }
+        return !drop;
       });
-      if (state.activity.items.length !== beforeAct) renderActivity();
+      if (removedUnreadAct) {
+        /* Badge ehrlich senken statt Ungelesene der blockierten
+           Person weiter zu zählen. */
+        state.activityUnread = Math.max(0,
+          (count(state.activityUnread) || 0) - removedUnreadAct);
+        state.activity.unread = Math.max(0,
+          (count(state.activity.unread) || 0) - removedUnreadAct);
+        updateInboxBadge();
+      }
+      renderActivity();
     }
+    if (state.matchNoticeId != null &&
+        String(state.matchNoticeId) === uid) {
+      state.matchNotice = null; state.matchNoticeId = null;
+      if ($('flvc-dating-cards')) renderDatingCards();
+    }
+    /* Offene Suchtreffer (Personen/Einladen) dürfen die blockierte
+       Person nicht weiter mit Folgen-/Einladen-Knopf zeigen. */
+    if (els.peopleSearch && els.peopleSearch.value.trim().length >= 2)
+      els.peopleSearch.dispatchEvent(new Event('input'));
+    else if (els.peopleResults) els.peopleResults.replaceChildren();
+    var inviteSearch = $('flvc-invite-search');
+    if (inviteSearch && inviteSearch.value.trim().length >= 2)
+      inviteSearch.dispatchEvent(new Event('input'));
     if (state.room) { updateRoomMeta(); renderMembers(); renderMessages(false); }
     if ($('flvc-dating-cards')) renderDatingCards();
     if (state.match && state.match.user &&
         String(state.match.user.id) === uid) closeMatch(true);
   }
   function blockUser(ctx) {
-    return api('/chat-rooms/blocks', { method: 'POST', body: { target_user_id: ctx.userId } })
+    /* Snapshot 56: Block gilt überall – auch aus einem Raum heraus
+       beendet er Match + Folgen (POST /block). Nur falls dieser Weg
+       abgelehnt wird (z. B. Erwachsenen-Prüfung), greift der reine
+       Raum-Block; lokal wird die Person trotzdem überall entfernt
+       und Postfach/Dating filtern sie beim Laden heraus. */
+    return api('/block', { method: 'POST', body: { target_user_id: ctx.userId } })
+      .catch(function () {
+        return api('/chat-rooms/blocks',
+          { method: 'POST', body: { target_user_id: ctx.userId } });
+      })
       .then(function () {
         toast('„' + ctx.name + '“ wurde blockiert.');
         applyBlockEverywhere(ctx.userId, ctx.name);
@@ -3146,6 +3202,10 @@
       });
   }
   function followAction(userId, action, btn, after) {
+    if (action === 'follow' && blockedIdSet()[String(userId)]) {
+      toast('Diese Person ist blockiert. Entblocken geht bei Freunde → Blockiert.');
+      return Promise.resolve();
+    }
     return withBusy('follow-' + action + '-' + userId, btn, '…', function () {
       return api('/follow', { method: 'POST',
         body: { following_id: userId, action: action } }).then(function (data) {
@@ -3232,6 +3292,19 @@
         }).map(function (b) {
           return Object.assign({}, b, { user_id: b.id != null ? b.id : b.user_id });
         });
+      /* Block gilt überall: blockierte Personen stehen in keiner
+         Freunde-/Anfragen-Liste und zählen in keiner Badge. */
+      var blockedFriends = blockedIdSet();
+      ['friends', 'following', 'followers'].forEach(function (k) {
+        state.friends[k] = state.friends[k].filter(function (x) {
+          return !blockedFriends[String(x.user_id)];
+        });
+      });
+      ['incoming', 'outgoing'].forEach(function (k) {
+        state.followRequests[k] = state.followRequests[k].filter(function (x) {
+          return !blockedFriends[String(x.user_id)];
+        });
+      });
       if (!state.friendsErrors.requests) {
         setFriendsBadge(state.followRequests.incoming.length,
           Array.isArray(all[1] && all[1].incoming) &&
@@ -3395,6 +3468,12 @@
             return api('/chat-rooms/blocks/' + encodeURIComponent(person.user_id),
               { method: 'DELETE' }).then(function (data) {
                 delete state.blockedIdsLocal[String(person.user_id)];
+                if (Array.isArray(state.blocks)) {
+                  state.blocks = state.blocks.filter(function (b) {
+                    return String(b.user_id != null ? b.user_id : b.id) !==
+                      String(person.user_id);
+                  });
+                }
                 toast(data && data.was_blocked === false
                   ? '„' + nameOf(person) + '“ war schon entblockt.'
                   : '„' + nameOf(person) + '“ entblockt. Folgen und Matches werden nicht automatisch wiederhergestellt.');
@@ -3507,7 +3586,7 @@
   }
   function invalidateDatingViews() {
     state.datingSeq++; state.inboxSeq++; state.datingLoadSeq++;
-    state.datingCards = []; state.matchNotice = null;
+    state.datingCards = []; state.matchNotice = null; state.matchNoticeId = null;
     state.inbox = null; state.inboxLoaded = false;
   }
   function datingActive(p) {
@@ -3730,7 +3809,7 @@
   }
   function loadDatingCards() {
     if (!datingActive(state.datingProfile)) return Promise.resolve();
-    state.matchNotice = null;
+    state.matchNotice = null; state.matchNoticeId = null;
     var seq = ++state.datingSeq;
     var mode = state.datingMode;
     var url = mode === 'nearby'
@@ -3911,6 +3990,14 @@
     return wrap;
   }
   function swipeCard(card, liked, superLike, btn) {
+    if (blockedIdSet()[String(card.id)]) {
+      state.datingCards = state.datingCards.filter(function (c) {
+        return String(c.id) !== String(card.id);
+      });
+      renderDatingCards();
+      toast('Diese Person ist blockiert und wurde entfernt.');
+      return;
+    }
     if (!datingActive(state.datingProfile)) {
       toast('Dating ist nicht aktiv (Profil + Stadt nötig). Es wurde nichts gesendet.');
       renderDating(); return;
@@ -3925,7 +4012,7 @@
         });
         renderDatingCards();
         if (data && data.matched) {
-          state.matchNotice = nameOf(card);
+          state.matchNotice = nameOf(card); state.matchNoticeId = card.id;
           renderDatingCards(); /* Hinweis bleibt auch nach weiteren Swipes */
           toast('💘 Match mit „' + nameOf(card) + '“! Ihr könnt jetzt im Postfach schreiben.');
           loadBadges();
@@ -4200,7 +4287,7 @@
     var seen = {}, sum = 0, filtered = false;
     raw.forEach(function (c) {
       if (!c || c.match_id == null || !c.user || c.user.id == null ||
-          seen[String(c.match_id)] ||
+          seen[String(c.match_id)] || blockedIdSet()[String(c.user.id)] ||
           (state.myId != null && String(c.user.id) === String(state.myId))) {
         filtered = true; return;
       }
@@ -4234,6 +4321,7 @@
         state.inbox = (Array.isArray(data.conversations) ? data.conversations : [])
           .filter(function (c) {
             if (!c || c.match_id == null || !c.user || c.user.id == null) return false;
+            if (blockedIdSet()[String(c.user.id)]) return false;
             if (state.myId != null && String(c.user.id) === String(state.myId)) return false;
             if (seenMatch[String(c.match_id)]) return false;
             seenMatch[String(c.match_id)] = true;
@@ -4386,6 +4474,24 @@
       els.activityFilters.appendChild(b);
     });
   }
+  /* Ungelesene Aktivitäten ohne blockierte Personen: sichtbare
+     Einträge der Blockierten abziehen, statt sie in der Badge zu
+     lassen. Server sollte sie gar nicht erst liefern. */
+  function activityUnreadExcludingBlocked(data) {
+    var unread = count(data && data.unread) || 0;
+    var blocked = blockedIdSet();
+    if (!Object.keys(blocked).length) return unread;
+    var readAt = parseDate(data && data.read_at);
+    (Array.isArray(data && data.activity) ? data.activity : [])
+      .forEach(function (it) {
+        var aid = it && (it.user_id != null ? it.user_id : it.actor_id);
+        if (aid == null || !blocked[String(aid)]) return;
+        var created = parseDate(it.created_at);
+        if (!readAt || (created && created.getTime() > readAt.getTime()))
+          unread = Math.max(0, unread - 1);
+      });
+    return unread;
+  }
   function loadActivity() {
     var seq = ++state.activitySeq;
     renderActivityFilters();
@@ -4398,13 +4504,15 @@
           items: (Array.isArray(data.activity) ? data.activity : [])
             .filter(function (it) {
               if (!it || !str(it.text).trim()) return false;
+              var actUid = it.user_id != null ? it.user_id : it.actor_id;
+              if (actUid != null && blockedIdSet()[String(actUid)]) return false;
               /* Ohne ID: identische Ereignisse nicht doppelt zeigen. */
               var key = it.id != null ? 'id:' + it.id
                 : [it.type, it.user_id, it.created_at, it.text].join('|');
               if (seenAct[key]) return false;
               seenAct[key] = true; return true;
             }),
-          unread: count(data.unread) || 0,
+          unread: activityUnreadExcludingBlocked(data),
           readAt: data.read_at || null
         };
         state.activity.items.sort(function (a, b) {
@@ -4505,6 +4613,10 @@
     /* Snapshot 54 (860): nur ein Match öffnen, das noch im echten
        Postfach steht (gegenseitiges Match) – keine Alt-Zeile nach
        Unmatch/Block/Dating-Aus. Server prüft zusätzlich. */
+    if (conv.user && blockedIdSet()[String(conv.user.id)]) {
+      toast('Diese Person ist blockiert. Der Match-Chat ist geschlossen.');
+      loadInbox(); return;
+    }
     var stillMatched = Array.isArray(state.inbox) && state.inbox.some(function (c) {
       return String(c.match_id) === String(conv.match_id);
     });
@@ -4858,6 +4970,15 @@
       return;
     }
     if (body.length > 1000) { toast('Nachricht: maximal 1000 Zeichen.'); return; }
+    /* Nur bei echtem, noch bestehendem Match senden – nicht an eine
+       Alt-Zeile nach Block/Unmatch/Dating-Aus. */
+    if ((state.match.user && blockedIdSet()[String(state.match.user.id)]) ||
+        !(Array.isArray(state.inbox) && state.inbox.some(function (c) {
+          return String(c.match_id) === String(state.match.match_id);
+        }))) {
+      toast('Dieser Match-Chat ist nicht mehr verfügbar. Es wurde nichts gesendet.');
+      closeMatch(true); showTab('inbox'); return;
+    }
     var matchId = state.match.match_id;
     withBusy('match-send', els.matchSend, 'Senden …', function () {
       return checkTextModeration(body, 'chat').then(function () {
@@ -4883,6 +5004,9 @@
       });
     }).then(syncMatchSend, function (e) {
       syncMatchSend();
+      if (e.code === 'client_msg_conflict') {
+        clearPendingClientId('match:' + matchId, body);
+      }
       var modCode = ['warning', 'blocked', 'strike', 'permanent_ban',
                      'suspended'].indexOf(e.code) !== -1;
       if (!modCode && (e.status === 403 || e.status === 404)) matchGone(e.message);
@@ -4957,38 +5081,62 @@
   function loadBadges() {
     /* Veraltete Badge-Antworten duerfen neuere Staende (Anfrage
        entschieden, Aktivitaeten gelesen, Match gelesen) nicht
-       wieder ueberschreiben. */
+       wieder ueberschreiben – auch nicht von einem älteren
+       loadBadges-Lauf selbst. */
+    var badgesSeq = ++state.badgesSeq;
     var friendsSeq = state.friendsSeq;
     var activitySeq = state.activitySeq;
     var inboxSeq = state.inboxSeq;
+    function fresh() { return badgesSeq === state.badgesSeq; }
+    /* Blockliste früh kennen, damit Postfach/Aktivitäten/Freunde
+       Blockierte auch vor dem ersten Freunde-Laden herausfiltern. */
+    api('/chat-rooms/blocks').then(function (data) {
+      if (!fresh()) return;
+      var seenB = {};
+      (Array.isArray(data.blocks) ? data.blocks : []).forEach(function (b) {
+        var bid = b && (b.id != null ? b.id : b.user_id);
+        if (bid != null) seenB[String(bid)] = b;
+      });
+      Object.keys(seenB).forEach(function (id) {
+        state.blockedIdsLocal[id] = true;
+      });
+      if (!Array.isArray(state.blocks)) {
+        state.blocks = Object.keys(seenB).map(function (id) {
+          return Object.assign({}, seenB[id],
+            { user_id: seenB[id].id != null ? seenB[id].id : seenB[id].user_id });
+        });
+      }
+    }).catch(function () { /* Blockliste ist Zusatz, Badges laufen weiter */ });
     api('/follow-requests').then(function (data) {
-      if (friendsSeq !== state.friendsSeq) return;
+      if (!fresh() || friendsSeq !== state.friendsSeq) return;
       var rawIncoming = Array.isArray(data.incoming) ? data.incoming : [];
-      setFriendsBadge(dedupePeople(rawIncoming).length,
-        rawIncoming.length >= 100);
+      var blockedBadge = blockedIdSet();
+      setFriendsBadge(dedupePeople(rawIncoming).filter(function (x) {
+        return !blockedBadge[String(x.user_id)];
+      }).length, rawIncoming.length >= 100);
     }).catch(function (e) {
       /* Nicht angemeldet (401) ist kein unbekannter Zaehler. */
-      if (friendsSeq === state.friendsSeq && e.status !== 401) {
+      if (fresh() && friendsSeq === state.friendsSeq && e.status !== 401) {
         badgeUnknown('friends');
       }
     });
     api('/me/activity?type=all').then(function (data) {
-      if (activitySeq !== state.activitySeq) return;
-      state.activityUnread = count(data.unread) || 0;
+      if (!fresh() || activitySeq !== state.activitySeq) return;
+      state.activityUnread = activityUnreadExcludingBlocked(data);
       state.activityBadgePlus = activityCapped(data.activity);
       state.activityBadgeUnknown = false;
       updateInboxBadge();
     }).catch(function (e) {
-      if (activitySeq === state.activitySeq && e.status !== 401) {
+      if (fresh() && activitySeq === state.activitySeq && e.status !== 401) {
         state.activityBadgeUnknown = true;
         updateInboxBadge();
       }
     });
     loadDatingProfile().then(function (p) {
-      if (inboxSeq !== state.inboxSeq) return;
+      if (!fresh() || inboxSeq !== state.inboxSeq) return;
       if (!datingActive(p)) { clearMatchBadge(); return; }
       return api('/inbox').then(function (data) {
-        if (inboxSeq !== state.inboxSeq) return;
+        if (!fresh() || inboxSeq !== state.inboxSeq) return;
         state.inboxUnread = inboxUnreadTotal(data);
         state.inboxBadgePlus =
           (Array.isArray(data.conversations) ? data.conversations.length : 0) >= 100;
@@ -4996,7 +5144,7 @@
         updateInboxBadge();
       });
     }).catch(function (e) {
-      if (inboxSeq === state.inboxSeq && e.status !== 401) {
+      if (fresh() && inboxSeq === state.inboxSeq && e.status !== 401) {
         state.inboxBadgeUnknown = true;
         updateInboxBadge();
       }
