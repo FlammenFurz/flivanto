@@ -1,4 +1,26 @@
-// Flivanto Snapshot 27 (KI1): Echte Text-Chaträume (Backend-Modul).
+// Flivanto Snapshot 28 (KI1): Chaträume besser – private Räume,
+// Bilder/Emoji, Admin-Meldungen (Backend-Modul, baut auf Snapshot 27).
+//
+// Snapshot 28 neu:
+// - Private Räume (chat_rooms.visibility='private'): Nachrichten und
+//   Teilnehmerliste nur für Mitglieder (plus globale Moderation/Admin
+//   zur Moderation). Beitritt nur per Einladung (chat_room_invites)
+//   oder freigegebener Beitrittsanfrage (chat_room_join_requests).
+//   Name/Beschreibung/Mitgliederzahl bleiben in der Liste sichtbar
+//   (abgeschlossene Gruppe), Inhalte nicht. Sichtbarkeit änderbar
+//   durch Ersteller/Admin.
+// - Bilder in Nachrichten: kleine, clientseitig komprimierte Bilder
+//   (JPEG/PNG/WebP, dekodiert max. 256 KB) liegen echt in der DB
+//   (chat_room_message_images, Base64). Kein Fake-Upload: erst nach
+//   DB-Insert gibt es Erfolg. Auslieferung nur an Mitglieder/
+//   Moderation über GET .../messages/:id/image (Magic-Bytes-Prüfung,
+//   kein SVG/GIF). Emoji sind normale Unicode-Zeichen im Text.
+// - Meldungen landen echt bei Admin/Moderation: chat_room_reports
+//   PLUS Spiegel in die zentrale reports-Tabelle (context='chat'),
+//   die das bestehende Admin-Panel (admin/reports,
+//   moderation/reports, Overview-Zähler) liest, sofern ein gemeldeter
+//   Nutzer feststeht. Zusätzlich GET/POST chat-rooms/admin/reports
+//   für globale Moderatoren/Admins (für alle anderen 404).
 //
 // Eigenständiges Modul, wird vom Koordinator in src/router.js eingehängt
 // (Ziel: src/chatrooms.js). Es ändert keine bestehende Datei und legt
@@ -44,6 +66,25 @@
 //   DELETE chat-rooms/:id/moderators/:userId          Raum-Moderator absetzen (Ersteller/Admin)
 //   POST   chat-rooms/:id/report {reason,details?,message_id?,reported_user_id?}
 //                                                     Raum/Nachricht/Nutzer melden
+//   POST   chat-rooms {name,description?,max_members?,visibility?}
+//                                                     visibility: public|private
+//   GET    chat-rooms/invites                         Meine offenen Einladungen
+//   GET    chat-rooms/user-search?q=                  Nutzer für Einladung suchen
+//   GET    chat-rooms/admin/reports?status=           Meldungen (nur Mod/Admin, sonst 404)
+//   POST   chat-rooms/admin/reports/:id/action {action}
+//                                                     dismiss|reviewing|actioned
+//   POST   chat-rooms/:id/visibility {visibility}     Sichtbarkeit (Ersteller/Admin)
+//   POST   chat-rooms/:id/invites {user_id}           Einladen (Ersteller/Raum-Mod/Admin)
+//   GET    chat-rooms/:id/invites                     Offene Einladungen (dito)
+//   DELETE chat-rooms/:id/invites/:userId             Einladung zurückziehen (dito)
+//   POST   chat-rooms/:id/invites/accept|decline      Eigene Einladung annehmen/ablehnen
+//   POST   chat-rooms/:id/join-request                Beitritt anfragen (nur privat)
+//   DELETE chat-rooms/:id/join-request                Eigene Anfrage zurückziehen
+//   GET    chat-rooms/:id/join-requests               Anfragen (Ersteller/Raum-Mod/Admin)
+//   POST   chat-rooms/:id/join-requests/:userId/approve|reject
+//   POST   chat-rooms/:id/messages {body?,image?,client_msg_id?}
+//                                                     image:{mime,data_base64,width,height}
+//   GET    chat-rooms/:id/messages/:messageId/image   Bild (nur Mitglieder/Moderation)
 //   GET    chat-rooms/blocks                          Eigene Blockliste
 //   POST   chat-rooms/blocks {target_user_id}         Nutzer blockieren
 //   DELETE chat-rooms/blocks/:userId                  Blockierung aufheben
@@ -57,6 +98,11 @@
 
 const SESSION_COOKIE = '__Host-flivanto_session';
 const MAX_BODY_BYTES = 16384;
+// Bilder: dekodiert max. 256 KB (Frontend komprimiert auf ~180 KB).
+// Base64 ist ~4/3 so groß; Request-Limit nur für Nachrichten-POST.
+const MAX_IMAGE_BYTES = 262144;
+const MAX_IMAGE_BODY_BYTES = 420000;
+const IMAGE_MIMES = ['image/jpeg', 'image/png', 'image/webp'];
 const ROOM_NAME_MIN = 3, ROOM_NAME_MAX = 60;
 const ROOM_DESC_MAX = 200;
 const MESSAGE_MAX = 500;
@@ -258,11 +304,11 @@ function csrfOk(request, env) {
   return allowed.has(origin.replace(/\/$/, ''));
 }
 
-async function readBody(request) {
+async function readBody(request, maxBytes = MAX_BODY_BYTES) {
   const len = Number(request.headers.get('content-length') || 0);
-  if (len > MAX_BODY_BYTES) return { error: fail(413, 'body_too_large', 'Anfrage zu groß.') };
+  if (len > maxBytes) return { error: fail(413, 'body_too_large', 'Anfrage zu groß.') };
   const text = await request.text();
-  if (text.length > MAX_BODY_BYTES) return { error: fail(413, 'body_too_large', 'Anfrage zu groß.') };
+  if (text.length > maxBytes) return { error: fail(413, 'body_too_large', 'Anfrage zu groß.') };
   if (!text) return { body: {} };
   try {
     const body = JSON.parse(text);
@@ -272,6 +318,38 @@ async function readBody(request) {
   } catch (e) {
     return { error: fail(400, 'invalid_json', 'Ungültige Anfrage.') };
   }
+}
+
+// ---------- Bild-Validierung (ehrlich: Magic Bytes + Größenlimit) ----------
+// Gibt {mime,data_base64,width,height,byte_size} oder {error} zurück.
+function validateImage(img) {
+  if (!img || typeof img !== 'object' || Array.isArray(img))
+    return { error: fail(400, 'invalid_image', 'Ungültiges Bild.') };
+  const mime = typeof img.mime === 'string' ? img.mime.toLowerCase() : '';
+  if (!IMAGE_MIMES.includes(mime))
+    return { error: fail(400, 'invalid_image_type', 'Nur JPEG-, PNG- oder WebP-Bilder sind erlaubt.') };
+  const b64 = typeof img.data_base64 === 'string' ? img.data_base64 : '';
+  if (!b64 || b64.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(b64))
+    return { error: fail(400, 'invalid_image', 'Ungültiges Bild.') };
+  let bin;
+  try { bin = atob(b64); } catch (e) {
+    return { error: fail(400, 'invalid_image', 'Ungültiges Bild.') };
+  }
+  if (bin.length < 12 || bin.length > MAX_IMAGE_BYTES)
+    return { error: fail(413, 'image_too_large', 'Bild zu groß. Bitte ein kleineres Bild wählen (max. 256 KB nach Komprimierung).') };
+  const b = i => bin.charCodeAt(i);
+  const magicOk =
+    (mime === 'image/jpeg' && b(0) === 0xff && b(1) === 0xd8 && b(2) === 0xff) ||
+    (mime === 'image/png' && b(0) === 0x89 && b(1) === 0x50 && b(2) === 0x4e && b(3) === 0x47 &&
+      b(4) === 0x0d && b(5) === 0x0a && b(6) === 0x1a && b(7) === 0x0a) ||
+    (mime === 'image/webp' && bin.slice(0, 4) === 'RIFF' && bin.slice(8, 12) === 'WEBP');
+  if (!magicOk)
+    return { error: fail(400, 'invalid_image_type', 'Die Datei ist kein gültiges Bild dieses Typs.') };
+  const width = Number(img.width), height = Number(img.height);
+  if (!Number.isInteger(width) || !Number.isInteger(height) ||
+      width < 1 || height < 1 || width > 4096 || height > 4096)
+    return { error: fail(400, 'invalid_image', 'Ungültige Bildgröße.') };
+  return { image: { mime, data_base64: b64, width, height, byte_size: bin.length } };
 }
 
 // ---------- Tabellen (idempotent, wie Migration/Schema-Snippet) ----------
@@ -285,6 +363,7 @@ async function ensureChatRoomTables(env) {
        name TEXT NOT NULL CHECK(length(trim(name)) BETWEEN 3 AND 60),
        description TEXT NOT NULL DEFAULT '' CHECK(length(description)<=200),
        max_members INTEGER NOT NULL DEFAULT 200 CHECK(max_members BETWEEN 2 AND 200),
+       visibility TEXT NOT NULL DEFAULT 'public' CHECK(visibility IN ('public','private')),
        last_message_at TEXT,
        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
@@ -339,6 +418,30 @@ async function ensureChatRoomTables(env) {
     `CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_room_reports_open_dedupe
        ON chat_room_reports(reporter_id,room_id,COALESCE(reported_user_id,0),COALESCE(message_id,0))
        WHERE status IN ('open','reviewing')`,
+    // Snapshot 28: Einladungen + Beitrittsanfragen für private Räume.
+    `CREATE TABLE IF NOT EXISTS chat_room_invites (
+       room_id INTEGER NOT NULL REFERENCES chat_rooms(id) ON DELETE CASCADE,
+       user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+       invited_by INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+       PRIMARY KEY(room_id,user_id))`,
+    `CREATE INDEX IF NOT EXISTS idx_chat_room_invites_user ON chat_room_invites(user_id,created_at DESC)`,
+    `CREATE TABLE IF NOT EXISTS chat_room_join_requests (
+       room_id INTEGER NOT NULL REFERENCES chat_rooms(id) ON DELETE CASCADE,
+       user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+       PRIMARY KEY(room_id,user_id))`,
+    `CREATE INDEX IF NOT EXISTS idx_chat_room_join_requests_room ON chat_room_join_requests(room_id,created_at)`,
+    // Snapshot 28: Bilddaten echt in der DB (Base64, max. 256 KB roh).
+    // Getrennt von der Nachricht, damit Polling keine Bilddaten lädt.
+    `CREATE TABLE IF NOT EXISTS chat_room_message_images (
+       message_id INTEGER PRIMARY KEY REFERENCES chat_room_messages(id) ON DELETE CASCADE,
+       mime TEXT NOT NULL CHECK(mime IN ('image/jpeg','image/png','image/webp')),
+       data_base64 TEXT NOT NULL CHECK(length(data_base64) BETWEEN 16 AND 349528),
+       width INTEGER NOT NULL CHECK(width BETWEEN 1 AND 4096),
+       height INTEGER NOT NULL CHECK(height BETWEEN 1 AND 4096),
+       byte_size INTEGER NOT NULL CHECK(byte_size BETWEEN 12 AND 262144),
+       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
     // Bestehende Tabellen nur sicherstellen (Definitionen wie schema.sql).
     `CREATE TABLE IF NOT EXISTS blocks (
        blocker_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -355,6 +458,16 @@ async function ensureChatRoomTables(env) {
        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
   ];
   for (const sql of stmts) await env.DB.prepare(sql).run();
+  // Snapshot-28-Spalten für Bestands-DBs (SQLite kennt kein
+  // ADD COLUMN IF NOT EXISTS, daher PRAGMA-Prüfung wie router.js).
+  const addColumn = async (table, name, def) => {
+    const cols = await env.DB.prepare(`PRAGMA table_info(${table})`).all();
+    if (!(cols.results || []).some(c => c.name === name))
+      await env.DB.prepare(`ALTER TABLE ${table} ADD COLUMN ${name} ${def}`).run();
+  };
+  await addColumn('chat_rooms', 'visibility',
+    "TEXT NOT NULL DEFAULT 'public' CHECK(visibility IN ('public','private'))");
+  await addColumn('chat_room_reports', 'central_report_id', 'INTEGER');
   tablesReady = true;
 }
 
@@ -383,6 +496,10 @@ function roomView(r, meId) {
     name: r.name,
     description: r.description || '',
     max_members: r.max_members,
+    visibility: r.visibility === 'private' ? 'private' : 'public',
+    is_private: r.visibility === 'private',
+    my_invite: !!r.my_invite,
+    my_join_request: !!r.my_join_request,
     member_count: Number(r.member_count || 0),
     creator: { id: r.creator_id, username: r.creator_username, display_name: r.creator_display_name },
     is_creator: r.creator_id === meId,
@@ -394,7 +511,9 @@ function roomView(r, meId) {
   };
 }
 const ROOM_SELECT = `
-  SELECT r.id,r.creator_id,r.name,r.description,r.max_members,r.last_message_at,r.created_at,
+  SELECT r.id,r.creator_id,r.name,r.description,r.max_members,r.visibility,r.last_message_at,r.created_at,
+         EXISTS(SELECT 1 FROM chat_room_invites iv WHERE iv.room_id=r.id AND iv.user_id=?) AS my_invite,
+         EXISTS(SELECT 1 FROM chat_room_join_requests jr WHERE jr.room_id=r.id AND jr.user_id=?) AS my_join_request,
          cu.username AS creator_username,cu.display_name AS creator_display_name,
          (SELECT COUNT(*) FROM chat_room_members m JOIN users mu ON mu.id=m.user_id
            WHERE m.room_id=r.id AND ${'ELIGIBLE_MU'}) AS member_count,
@@ -410,7 +529,7 @@ const ROOM_SELECT = `
 async function loadRoom(env, roomId, meId) {
   const sql = ROOM_SELECT.replace('ELIGIBLE_MU', eligibleSql('mu')) +
     ` WHERE r.id=? AND (${eligibleSql('cu')} OR r.creator_id=?)`;
-  return env.DB.prepare(sql).bind(meId, meId, meId, meId, roomId, meId).first();
+  return env.DB.prepare(sql).bind(meId, meId, meId, meId, meId, meId, roomId, meId).first();
 }
 async function myMembership(env, roomId, userId) {
   return env.DB.prepare('SELECT role,last_read_message_id,joined_at FROM chat_room_members WHERE room_id=? AND user_id=?')
@@ -439,6 +558,25 @@ function actorPower(me, room, membership) {
   };
 }
 
+// Einladungen/Anfragen verwalten: Ersteller, Raum-Moderator, Admin.
+// (Globale Moderatoren dürfen Inhalte moderieren, aber niemanden in
+// einen privaten Raum holen.)
+const canManageAccess = (power) => power.isCreator || power.isRoomMod || power.isAdmin;
+
+// Atomarer Beitritt mit Sperr-/Kapazitätsprüfung (wie bisher join).
+// Gibt true zurück, wenn die Mitgliedschaft neu angelegt wurde.
+async function tryInsertMember(env, roomId, userId) {
+  const r = await env.DB.prepare(
+    `INSERT OR IGNORE INTO chat_room_members (room_id,user_id,role)
+     SELECT ?,?,'member'
+      WHERE EXISTS (SELECT 1 FROM chat_rooms WHERE id=?)
+        AND NOT EXISTS (SELECT 1 FROM chat_room_bans WHERE room_id=? AND user_id=?)
+        AND (SELECT COUNT(*) FROM chat_room_members WHERE room_id=?)
+            < (SELECT max_members FROM chat_rooms WHERE id=?)`)
+    .bind(roomId, userId, roomId, roomId, userId, roomId, roomId).run();
+  return !!(r.meta && r.meta.changes);
+}
+
 // ---------- Handler ----------
 export async function handleChatRooms(request, env, path) {
   if (!env || !env.DB) return fail(503, 'db_unavailable', 'Datenbank nicht verfügbar.');
@@ -460,6 +598,116 @@ export async function handleChatRooms(request, env, path) {
   const auth = await requireAdult(request, env);
   if (auth.error) return auth.error;
   const me = auth.user;
+
+  // ----- Meine Einladungen / Nutzer-Suche / Admin-Meldungen -----
+  // (vor :id-Routen, diese Segmente sind keine Zahlen)
+  if (seg[0] === 'invites' && seg.length === 1 && method === 'GET') {
+    const { results } = await env.DB.prepare(
+      `SELECT iv.room_id,iv.created_at AS invited_at,
+              iu.username AS inviter_username,iu.display_name AS inviter_display_name
+         FROM chat_room_invites iv JOIN users iu ON iu.id=iv.invited_by
+        WHERE iv.user_id=? ORDER BY iv.created_at DESC LIMIT 100`).bind(me.id).all();
+    const invites = [];
+    for (const iv of results || []) {
+      const room = await loadRoom(env, iv.room_id, me.id);
+      if (!room) continue;
+      invites.push({
+        room: roomView(room, me.id), invited_at: iv.invited_at,
+        invited_by: { username: iv.inviter_username, display_name: iv.inviter_display_name },
+      });
+    }
+    return json({ ok: true, invites });
+  }
+  if (seg[0] === 'user-search' && seg.length === 1 && method === 'GET') {
+    const q = cleanText(url.searchParams.get('q') || '', 40);
+    if (q.length < 2)
+      return fail(400, 'query_too_short', 'Bitte mindestens 2 Zeichen eingeben.');
+    const rl = await rateLimit(env, me.id, 'user_search', 30, 60);
+    if (rl) return rl;
+    const like = q.replace(/[\\%_]/g, c => '\\' + c) + '%';
+    const { results } = await env.DB.prepare(
+      `SELECT u.id AS user_id,u.username,u.display_name,u.avatar_url
+         FROM users u
+        WHERE u.id<>? AND ${eligibleSql('u')}
+          AND (u.username LIKE ? ESCAPE '\\' OR u.display_name LIKE ? ESCAPE '\\')
+          AND NOT EXISTS (SELECT 1 FROM blocks b
+                           WHERE (b.blocker_id=? AND b.blocked_id=u.id)
+                              OR (b.blocker_id=u.id AND b.blocked_id=?))
+        ORDER BY u.username ASC LIMIT 10`)
+      .bind(me.id, like, like, me.id, me.id).all();
+    return json({ ok: true, users: (results || []).map(u => ({
+      user_id: u.user_id, username: u.username,
+      display_name: u.display_name, avatar_url: u.avatar_url || null,
+    })) });
+  }
+  if (seg[0] === 'admin' && seg[1] === 'reports') {
+    // Nur globale Moderatoren/Admins; für alle anderen existiert die
+    // Route nicht (Admins bleiben öffentlich unkenntlich).
+    if (roleRank(effectiveRole(me)) < roleRank('moderator'))
+      return fail(404, 'not_found', 'Route nicht gefunden');
+    if (method === 'GET' && seg.length === 2) {
+      const status = ['open', 'reviewing', 'actioned', 'dismissed']
+        .includes(url.searchParams.get('status')) ? url.searchParams.get('status') : 'open';
+      const limit = clampLimit(url.searchParams.get('limit'), 100, 200);
+      const offset = clampOffset(url.searchParams.get('offset'));
+      const { results } = await env.DB.prepare(
+        `SELECT cr.id,cr.reason,cr.details,cr.status,cr.created_at,cr.central_report_id,
+                cr.room_id,r.name AS room_name,r.visibility AS room_visibility,
+                cr.reporter_id,ru.username AS reporter_username,ru.display_name AS reporter_name,
+                cr.reported_user_id,tu.username AS reported_username,tu.display_name AS reported_name,
+                cr.message_id,msg.body AS message_body,msg.deleted_at AS message_deleted_at,
+                EXISTS(SELECT 1 FROM chat_room_message_images im WHERE im.message_id=cr.message_id) AS message_has_image
+           FROM chat_room_reports cr
+           JOIN chat_rooms r ON r.id=cr.room_id
+           JOIN users ru ON ru.id=cr.reporter_id
+           LEFT JOIN users tu ON tu.id=cr.reported_user_id
+           LEFT JOIN chat_room_messages msg ON msg.id=cr.message_id
+          WHERE cr.status=? ORDER BY cr.created_at ASC,cr.id ASC LIMIT ? OFFSET ?`)
+        .bind(status, limit, offset).all();
+      const reports = (results || []).map(r => ({
+        id: r.id, reason: r.reason, details: r.details, status: r.status,
+        created_at: r.created_at, central_report_id: r.central_report_id || null,
+        room: { id: r.room_id, name: r.room_name, visibility: r.room_visibility },
+        reporter: { id: r.reporter_id, username: r.reporter_username, display_name: r.reporter_name },
+        reported_user: r.reported_user_id ? {
+          id: r.reported_user_id, username: r.reported_username, display_name: r.reported_name,
+        } : null,
+        message: r.message_id ? {
+          id: r.message_id,
+          body: r.message_deleted_at ? null : (String(r.message_body || '').trim() || null),
+          deleted: !!r.message_deleted_at, has_image: !!r.message_has_image,
+        } : null,
+      }));
+      return json({ ok: true, reports });
+    }
+    if (method === 'POST' && seg.length === 4 && seg[3] === 'action') {
+      const reportId = posInt(seg[2]);
+      if (!reportId) return fail(404, 'report_not_found', 'Meldung nicht gefunden');
+      const { body, error } = await readBody(request);
+      if (error) return error;
+      const action = ['dismiss', 'reviewing', 'actioned'].includes(body.action) ? body.action : null;
+      if (!action) return fail(400, 'invalid_action', 'Ungültige Aktion.');
+      const report = await env.DB.prepare(
+        'SELECT id,central_report_id FROM chat_room_reports WHERE id=?').bind(reportId).first();
+      if (!report) return fail(404, 'report_not_found', 'Meldung nicht gefunden');
+      const newStatus = action === 'dismiss' ? 'dismissed' : action;
+      await env.DB.prepare(
+        `UPDATE chat_room_reports SET status=?,resolved_by=?,
+           resolved_at=CASE WHEN ?='reviewing' THEN NULL ELSE CURRENT_TIMESTAMP END
+          WHERE id=?`).bind(newStatus, me.id, newStatus, reportId).run();
+      // Spiegel im zentralen reports synchron halten, damit das
+      // bestehende Admin-Panel denselben Stand zeigt.
+      if (report.central_report_id) {
+        await env.DB.prepare(
+          `UPDATE reports SET status=?,resolved_by=?,
+             resolved_at=CASE WHEN ?='reviewing' THEN NULL ELSE CURRENT_TIMESTAMP END
+            WHERE id=?`).bind(newStatus, me.id, newStatus, report.central_report_id)
+          .run().catch(() => {});
+      }
+      return json({ ok: true, report_id: reportId, status: newStatus });
+    }
+    return fail(404, 'not_found', 'Route nicht gefunden');
+  }
 
   // ----- Blockliste (vor :id-Routen, 'blocks' ist keine Zahl) -----
   if (seg[0] === 'blocks') {
@@ -512,12 +760,14 @@ export async function handleChatRooms(request, env, path) {
           ${like ? "AND (r.name LIKE ? ESCAPE '\\' OR r.description LIKE ? ESCAPE '\\')" : ''}
         ORDER BY COALESCE(r.last_message_at,r.created_at) DESC, r.id DESC
         LIMIT ? OFFSET ?`;
-      const binds = [me.id, me.id, me.id, me.id, me.id, me.id];
+      const binds = [me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id];
       if (mine) binds.push(me.id);
       if (like) binds.push(like, like);
       binds.push(limit, offset);
       const { results } = await env.DB.prepare(sql).bind(...binds).all();
-      return json({ ok: true, rooms: (results || []).map(r => roomView(r, me.id)) });
+      return json({ ok: true, rooms: (results || []).map(r => roomView(r, me.id)),
+        me: { id: me.id,
+              can_moderate_global: roleRank(effectiveRole(me)) >= roleRank('moderator') } });
     }
     if (method === 'POST') {
       const { body, error } = await readBody(request);
@@ -529,6 +779,12 @@ export async function handleChatRooms(request, env, path) {
         ? '' : rawClean(body.description);
       if (description === null || description.length > ROOM_DESC_MAX)
         return fail(400, 'invalid_description', `Beschreibung: maximal ${ROOM_DESC_MAX} Zeichen.`);
+      let visibility = 'public';
+      if (body.visibility !== undefined && body.visibility !== null) {
+        if (!['public', 'private'].includes(body.visibility))
+          return fail(400, 'invalid_visibility', 'Ungültige Sichtbarkeit.');
+        visibility = body.visibility;
+      }
       let maxMembers = MAX_MEMBERS_CAP;
       if (body.max_members !== undefined && body.max_members !== null) {
         maxMembers = Number(body.max_members);
@@ -543,8 +799,8 @@ export async function handleChatRooms(request, env, path) {
       // Raum anlegen, Ersteller-Mitgliedschaft direkt danach; schlägt sie
       // fehl, wird der Raum wieder entfernt (kein verwaister Raum).
       const roomIdRow = await env.DB.prepare(
-        'INSERT INTO chat_rooms (creator_id,name,description,max_members) VALUES (?,?,?,?) RETURNING id')
-        .bind(me.id, name, description, maxMembers).first();
+        'INSERT INTO chat_rooms (creator_id,name,description,max_members,visibility) VALUES (?,?,?,?,?) RETURNING id')
+        .bind(me.id, name, description, maxMembers, visibility).first();
       try {
         await env.DB.prepare(
           "INSERT INTO chat_room_members (room_id,user_id,role) VALUES (?,?,'creator')")
@@ -595,17 +851,26 @@ export async function handleChatRooms(request, env, path) {
     if (membership) return json({ ok: true, already_member: true, room: roomView(room, me.id) });
     const rl = await rateLimit(env, me.id, 'join', 30, 60);
     if (rl) return rl;
-    // Atomar: kein Beitritt bei Sperre oder vollem Raum, kein Race
-    // zwischen Kapazitätsprüfung und Insert (ein Statement).
-    const r = await env.DB.prepare(
-      `INSERT OR IGNORE INTO chat_room_members (room_id,user_id,role)
-       SELECT ?,?,'member'
-        WHERE EXISTS (SELECT 1 FROM chat_rooms WHERE id=?)
-          AND NOT EXISTS (SELECT 1 FROM chat_room_bans WHERE room_id=? AND user_id=?)
-          AND (SELECT COUNT(*) FROM chat_room_members WHERE room_id=?)
-              < (SELECT max_members FROM chat_rooms WHERE id=?)`)
-      .bind(roomId, me.id, roomId, roomId, me.id, roomId, roomId).run();
-    if (!r.meta || !r.meta.changes) {
+    // Privater Raum: Beitritt nur mit offener Einladung (wird beim
+    // Beitritt verbraucht) oder nach freigegebener Beitrittsanfrage
+    // (die Freigabe trägt die Mitgliedschaft direkt ein). Globale
+    // Moderation/Admin darf zur Moderation hinein, ohne Einladung.
+    let invited = false;
+    if (room.visibility === 'private' && !power.canModerate) {
+      const iv = await env.DB.prepare(
+        'SELECT 1 AS x FROM chat_room_invites WHERE room_id=? AND user_id=?')
+        .bind(roomId, me.id).first();
+      invited = !!iv;
+      if (!invited)
+        return fail(403, 'private_room',
+          'Dieser Raum ist privat. Du brauchst eine Einladung oder eine freigegebene Beitrittsanfrage.');
+    }
+    const inserted = await tryInsertMember(env, roomId, me.id);
+    if (inserted && invited) {
+      await env.DB.prepare('DELETE FROM chat_room_invites WHERE room_id=? AND user_id=?')
+        .bind(roomId, me.id).run().catch(() => {});
+    }
+    if (!inserted) {
       if (await isRoomBanned(env, roomId, me.id))
         return fail(403, 'room_banned', 'Du bist in diesem Raum gesperrt.');
       const again = await myMembership(env, roomId, me.id);
@@ -621,6 +886,168 @@ export async function handleChatRooms(request, env, path) {
     await env.DB.prepare('DELETE FROM chat_room_members WHERE room_id=? AND user_id=?')
       .bind(roomId, me.id).run();
     return json({ ok: true, left_room_id: roomId });
+  }
+
+  // ----- Sichtbarkeit ändern (Ersteller/Admin) -----
+  if (method === 'POST' && action === 'visibility' && seg.length === 2) {
+    if (!power.isCreator && !power.isAdmin)
+      return fail(403, 'forbidden', 'Nur der Ersteller oder ein Admin kann die Sichtbarkeit ändern.');
+    const { body, error } = await readBody(request);
+    if (error) return error;
+    if (!['public', 'private'].includes(body.visibility))
+      return fail(400, 'invalid_visibility', 'Ungültige Sichtbarkeit.');
+    await env.DB.prepare(
+      'UPDATE chat_rooms SET visibility=?,updated_at=CURRENT_TIMESTAMP WHERE id=?')
+      .bind(body.visibility, roomId).run();
+    if (body.visibility === 'public') {
+      // Offen = keine Einladungen/Anfragen mehr nötig.
+      await env.DB.batch([
+        env.DB.prepare('DELETE FROM chat_room_invites WHERE room_id=?').bind(roomId),
+        env.DB.prepare('DELETE FROM chat_room_join_requests WHERE room_id=?').bind(roomId),
+      ]);
+    }
+    return json({ ok: true, room: roomView(await loadRoom(env, roomId, me.id), me.id) });
+  }
+
+  // ----- Einladungen (private Räume; in öffentlichen harmlos nutzbar) -----
+  if (action === 'invites') {
+    if (method === 'POST' && seg.length === 3 && (seg[2] === 'accept' || seg[2] === 'decline')) {
+      const iv = await env.DB.prepare(
+        'SELECT 1 AS x FROM chat_room_invites WHERE room_id=? AND user_id=?')
+        .bind(roomId, me.id).first();
+      if (!iv) return fail(404, 'invite_not_found', 'Keine offene Einladung für diesen Raum.');
+      if (seg[2] === 'decline') {
+        await env.DB.prepare('DELETE FROM chat_room_invites WHERE room_id=? AND user_id=?')
+          .bind(roomId, me.id).run();
+        return json({ ok: true, declined_room_id: roomId });
+      }
+      if (membership) {
+        await env.DB.prepare('DELETE FROM chat_room_invites WHERE room_id=? AND user_id=?')
+          .bind(roomId, me.id).run();
+        return json({ ok: true, already_member: true, room: roomView(room, me.id) });
+      }
+      const rl = await rateLimit(env, me.id, 'join', 30, 60);
+      if (rl) return rl;
+      const inserted = await tryInsertMember(env, roomId, me.id);
+      if (!inserted) {
+        if (await isRoomBanned(env, roomId, me.id))
+          return fail(403, 'room_banned', 'Du bist in diesem Raum gesperrt.');
+        return fail(409, 'room_full', 'Dieser Raum ist voll.');
+      }
+      await env.DB.prepare('DELETE FROM chat_room_invites WHERE room_id=? AND user_id=?')
+        .bind(roomId, me.id).run().catch(() => {});
+      return json({ ok: true, joined: true, room: roomView(await loadRoom(env, roomId, me.id), me.id) });
+    }
+    if (!canManageAccess(power))
+      return fail(403, 'forbidden', 'Nur Ersteller oder Raum-Moderatoren können Einladungen verwalten.');
+    if (method === 'GET' && seg.length === 2) {
+      const { results } = await env.DB.prepare(
+        `SELECT u.id AS user_id,u.username,u.display_name,u.avatar_url,iv.created_at AS invited_at
+           FROM chat_room_invites iv JOIN users u ON u.id=iv.user_id
+          WHERE iv.room_id=? AND ${eligibleSql('u')}
+          ORDER BY iv.created_at ASC LIMIT 200`).bind(roomId).all();
+      return json({ ok: true, invites: (results || []).map(u => ({
+        user_id: u.user_id, username: u.username, display_name: u.display_name,
+        avatar_url: u.avatar_url || null, invited_at: u.invited_at,
+      })) });
+    }
+    if (method === 'POST' && seg.length === 2) {
+      const { body, error } = await readBody(request);
+      if (error) return error;
+      const targetId = posInt(body.user_id);
+      if (!targetId || targetId === me.id) return fail(400, 'invalid_user', 'Ungültiger Nutzer');
+      const rl = await rateLimit(env, me.id, 'invite', 20, 60);
+      if (rl) return rl;
+      const target = await env.DB.prepare(
+        `SELECT u.id FROM users u WHERE u.id=? AND ${eligibleSql('u')}
+           AND NOT EXISTS (SELECT 1 FROM blocks b
+                            WHERE (b.blocker_id=? AND b.blocked_id=u.id)
+                               OR (b.blocker_id=u.id AND b.blocked_id=?))`)
+        .bind(targetId, me.id, me.id).first();
+      if (!target) return fail(404, 'user_not_found', 'Nutzer nicht gefunden');
+      if (await myMembership(env, roomId, targetId))
+        return fail(409, 'already_member', 'Diese Person ist bereits im Raum.');
+      if (await isRoomBanned(env, roomId, targetId))
+        return fail(409, 'room_banned', 'Diese Person ist in diesem Raum gesperrt.');
+      const r = await env.DB.prepare(
+        'INSERT OR IGNORE INTO chat_room_invites (room_id,user_id,invited_by) VALUES (?,?,?)')
+        .bind(roomId, targetId, me.id).run();
+      return json({ ok: true, invited_user_id: targetId,
+                    duplicate: !(r.meta && r.meta.changes) },
+                  r.meta && r.meta.changes ? 201 : 200);
+    }
+    if (method === 'DELETE' && seg.length === 3) {
+      const targetId = posInt(seg[2]);
+      if (!targetId) return fail(400, 'invalid_user', 'Ungültiger Nutzer');
+      await env.DB.prepare('DELETE FROM chat_room_invites WHERE room_id=? AND user_id=?')
+        .bind(roomId, targetId).run();
+      return json({ ok: true, invite_removed_user_id: targetId });
+    }
+    return fail(404, 'not_found', 'Route nicht gefunden');
+  }
+
+  // ----- Beitrittsanfragen (nur private Räume) -----
+  if (action === 'join-request' && seg.length === 2 && (method === 'POST' || method === 'DELETE')) {
+    if (method === 'DELETE') {
+      await env.DB.prepare('DELETE FROM chat_room_join_requests WHERE room_id=? AND user_id=?')
+        .bind(roomId, me.id).run();
+      return json({ ok: true, join_request_withdrawn: true });
+    }
+    if (room.visibility !== 'private')
+      return fail(409, 'room_public', 'Dieser Raum ist öffentlich – du kannst direkt beitreten.');
+    if (membership) return json({ ok: true, already_member: true, room: roomView(room, me.id) });
+    if (await isRoomBanned(env, roomId, me.id))
+      return fail(403, 'room_banned', 'Du bist in diesem Raum gesperrt.');
+    const rl = await rateLimit(env, me.id, 'join_request', 10, 60);
+    if (rl) return rl;
+    const r = await env.DB.prepare(
+      'INSERT OR IGNORE INTO chat_room_join_requests (room_id,user_id) VALUES (?,?)')
+      .bind(roomId, me.id).run();
+    return json({ ok: true, join_requested: true,
+                  duplicate: !(r.meta && r.meta.changes) },
+                r.meta && r.meta.changes ? 201 : 200);
+  }
+  if (action === 'join-requests') {
+    if (!canManageAccess(power))
+      return fail(403, 'forbidden', 'Nur Ersteller oder Raum-Moderatoren können Beitrittsanfragen verwalten.');
+    if (method === 'GET' && seg.length === 2) {
+      const { results } = await env.DB.prepare(
+        `SELECT u.id AS user_id,u.username,u.display_name,u.avatar_url,jr.created_at AS requested_at
+           FROM chat_room_join_requests jr JOIN users u ON u.id=jr.user_id
+          WHERE jr.room_id=? AND ${eligibleSql('u')}
+          ORDER BY jr.created_at ASC LIMIT 200`).bind(roomId).all();
+      return json({ ok: true, join_requests: (results || []).map(u => ({
+        user_id: u.user_id, username: u.username, display_name: u.display_name,
+        avatar_url: u.avatar_url || null, requested_at: u.requested_at,
+      })) });
+    }
+    if (method === 'POST' && seg.length === 4 && ['approve', 'reject'].includes(seg[3])) {
+      const targetId = posInt(seg[2]);
+      if (!targetId) return fail(400, 'invalid_user', 'Ungültiger Nutzer');
+      const reqRow = await env.DB.prepare(
+        'SELECT 1 AS x FROM chat_room_join_requests WHERE room_id=? AND user_id=?')
+        .bind(roomId, targetId).first();
+      if (!reqRow) return fail(404, 'join_request_not_found', 'Keine offene Beitrittsanfrage dieser Person.');
+      if (seg[3] === 'reject') {
+        await env.DB.prepare('DELETE FROM chat_room_join_requests WHERE room_id=? AND user_id=?')
+          .bind(roomId, targetId).run();
+        return json({ ok: true, rejected_user_id: targetId });
+      }
+      const inserted = await tryInsertMember(env, roomId, targetId);
+      if (!inserted && !(await myMembership(env, roomId, targetId))) {
+        if (await isRoomBanned(env, roomId, targetId))
+          return fail(409, 'room_banned', 'Diese Person ist in diesem Raum gesperrt.');
+        return fail(409, 'room_full', 'Dieser Raum ist voll.');
+      }
+      await env.DB.batch([
+        env.DB.prepare('DELETE FROM chat_room_join_requests WHERE room_id=? AND user_id=?')
+          .bind(roomId, targetId),
+        env.DB.prepare('DELETE FROM chat_room_invites WHERE room_id=? AND user_id=?')
+          .bind(roomId, targetId),
+      ]);
+      return json({ ok: true, approved_user_id: targetId });
+    }
+    return fail(404, 'not_found', 'Route nicht gefunden');
   }
 
   // ----- Teilnehmerliste -----
@@ -660,8 +1087,11 @@ export async function handleChatRooms(request, env, path) {
       const base = `
         SELECT msg.id,msg.sender_id,msg.body,msg.client_msg_id,msg.deleted_at,msg.created_at,
                su.username AS sender_username,su.display_name AS sender_display_name,
-               su.avatar_url AS sender_avatar_url
+               su.avatar_url AS sender_avatar_url,
+               im.mime AS image_mime,im.width AS image_width,
+               im.height AS image_height,im.byte_size AS image_byte_size
           FROM chat_room_messages msg JOIN users su ON su.id=msg.sender_id
+          LEFT JOIN chat_room_message_images im ON im.message_id=msg.id
          WHERE msg.room_id=?
            AND (${eligibleSql('su')} OR msg.sender_id=?)
            AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id=? AND b.blocked_id=msg.sender_id)`;
@@ -687,7 +1117,15 @@ export async function handleChatRooms(request, env, path) {
           display_name: m.sender_display_name, avatar_url: m.sender_avatar_url || null,
         },
         mine: m.sender_id === me.id,
-        body: m.deleted_at ? null : m.body,
+        // Bild ohne Bildunterschrift wird als body=' ' gespeichert
+        // (CHECK der Bestandstabelle verlangt Länge>=1); hier ehrlich
+        // als leerer Text ausgeliefert.
+        body: m.deleted_at ? null : (String(m.body || '').trim() ? m.body : ''),
+        image: (!m.deleted_at && m.image_mime) ? {
+          mime: m.image_mime, width: m.image_width, height: m.image_height,
+          byte_size: m.image_byte_size,
+          url: `/api/chat-rooms/${roomId}/messages/${m.id}/image`,
+        } : null,
         deleted: !!m.deleted_at,
         client_msg_id: m.sender_id === me.id ? m.client_msg_id : undefined,
         created_at: m.created_at,
@@ -699,11 +1137,18 @@ export async function handleChatRooms(request, env, path) {
     }
     if (method === 'POST' && seg.length === 2) {
       if (!membership) return fail(403, 'not_member', 'Nur Teilnehmer können schreiben.');
-      const { body, error } = await readBody(request);
+      const { body, error } = await readBody(request, MAX_IMAGE_BODY_BYTES);
       if (error) return error;
-      const text = rawClean(body.body);
-      if (!text || text.length > MESSAGE_MAX)
-        return fail(400, 'invalid_message', `Nachricht: 1 bis ${MESSAGE_MAX} Zeichen.`);
+      let image = null;
+      if (body.image !== undefined && body.image !== null) {
+        const v = validateImage(body.image);
+        if (v.error) return v.error;
+        image = v.image;
+      }
+      const text = body.body === undefined || body.body === null ? '' : rawClean(body.body);
+      if (text === null || text.length > MESSAGE_MAX || (!text && !image))
+        return fail(400, 'invalid_message',
+          `Nachricht: 1 bis ${MESSAGE_MAX} Zeichen oder ein Bild (mit optionaler Bildunterschrift).`);
       let clientMsgId = null;
       if (body.client_msg_id !== undefined && body.client_msg_id !== null && body.client_msg_id !== '') {
         if (typeof body.client_msg_id !== 'string' ||
@@ -716,14 +1161,16 @@ export async function handleChatRooms(request, env, path) {
         if (dup) return json({ ok: true, id: dup.id, duplicate: true, created_at: dup.created_at });
       }
       const rl = (await rateLimit(env, me.id, 'message', 30, 60)) ||
-                 (await rateLimit(env, me.id, 'message_day', 1000, 86400));
+                 (await rateLimit(env, me.id, 'message_day', 1000, 86400)) ||
+                 (image ? (await rateLimit(env, me.id, 'message_image', 10, 60)) ||
+                          (await rateLimit(env, me.id, 'message_image_day', 200, 86400)) : null);
       if (rl) return rl;
       // Insert nur mit noch bestehender Mitgliedschaft (Kick-Race-sicher).
       const r = await env.DB.prepare(
         `INSERT OR IGNORE INTO chat_room_messages (room_id,sender_id,body,client_msg_id)
          SELECT ?,?,?,?
           WHERE EXISTS (SELECT 1 FROM chat_room_members WHERE room_id=? AND user_id=?)`)
-        .bind(roomId, me.id, text, clientMsgId, roomId, me.id).run();
+        .bind(roomId, me.id, text || ' ', clientMsgId, roomId, me.id).run();
       if (!r.meta || !r.meta.changes) {
         if (clientMsgId) {
           const dup = await env.DB.prepare(
@@ -734,12 +1181,61 @@ export async function handleChatRooms(request, env, path) {
         return fail(403, 'not_member', 'Nur Teilnehmer können schreiben.');
       }
       const id = r.meta.last_row_id;
+      if (image) {
+        // Bild echt in der DB speichern; schlägt das fehl, wird die
+        // Nachricht zurückgenommen statt Erfolg zu melden.
+        try {
+          await env.DB.prepare(
+            `INSERT INTO chat_room_message_images
+               (message_id,mime,data_base64,width,height,byte_size) VALUES (?,?,?,?,?,?)`)
+            .bind(id, image.mime, image.data_base64, image.width, image.height, image.byte_size).run();
+        } catch (e) {
+          await env.DB.prepare('DELETE FROM chat_room_messages WHERE id=?').bind(id).run().catch(() => {});
+          return fail(500, 'image_store_failed', 'Bild konnte nicht gespeichert werden. Bitte erneut versuchen.');
+        }
+      }
       await env.DB.prepare(
         'UPDATE chat_rooms SET last_message_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?')
         .bind(roomId).run();
       const saved = await env.DB.prepare('SELECT created_at FROM chat_room_messages WHERE id=?')
         .bind(id).first();
-      return json({ ok: true, id, duplicate: false, created_at: saved ? saved.created_at : null }, 201);
+      return json({ ok: true, id, duplicate: false,
+                    created_at: saved ? saved.created_at : null,
+                    image: image ? { mime: image.mime, width: image.width,
+                      height: image.height, byte_size: image.byte_size,
+                      url: `/api/chat-rooms/${roomId}/messages/${id}/image` } : null }, 201);
+    }
+    if (method === 'GET' && seg.length === 4 && seg[3] === 'image') {
+      if (!membership && !power.canModerate)
+        return fail(403, 'not_member', 'Nur Teilnehmer sehen die Nachrichten.');
+      const messageId = posInt(seg[2]);
+      if (!messageId) return fail(404, 'message_not_found', 'Nachricht nicht gefunden');
+      const row = await env.DB.prepare(
+        `SELECT im.mime,im.data_base64
+           FROM chat_room_messages msg
+           JOIN chat_room_message_images im ON im.message_id=msg.id
+          WHERE msg.id=? AND msg.room_id=? AND msg.deleted_at IS NULL
+            AND NOT EXISTS (SELECT 1 FROM blocks b
+                             WHERE b.blocker_id=? AND b.blocked_id=msg.sender_id)`)
+        .bind(messageId, roomId, me.id).first();
+      if (!row) return fail(404, 'image_not_found', 'Bild nicht gefunden');
+      let bin;
+      try { bin = atob(row.data_base64); } catch (e) {
+        return fail(500, 'image_corrupt', 'Bild ist beschädigt.');
+      }
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return new Response(bytes, {
+        status: 200,
+        headers: {
+          'content-type': row.mime,
+          'content-length': String(bytes.length),
+          'cache-control': 'private, no-store',
+          'x-content-type-options': 'nosniff',
+          'content-security-policy': "default-src 'none'; sandbox",
+          'content-disposition': 'inline',
+        },
+      });
     }
     if (method === 'DELETE' && seg.length === 3) {
       const messageId = posInt(seg[2]);
@@ -753,9 +1249,13 @@ export async function handleChatRooms(request, env, path) {
       if (!msg.deleted_at) {
         // Soft-Delete: Polling-Clients sehen deleted:true und entfernen sie;
         // Meldungen behalten ihren Nachrichten-Bezug.
-        await env.DB.prepare(
-          "UPDATE chat_room_messages SET body='',deleted_at=CURRENT_TIMESTAMP,deleted_by=? WHERE id=? AND deleted_at IS NULL")
-          .bind(me.id, messageId).run();
+        await env.DB.batch([
+          env.DB.prepare(
+            "UPDATE chat_room_messages SET body='',deleted_at=CURRENT_TIMESTAMP,deleted_by=? WHERE id=? AND deleted_at IS NULL")
+            .bind(me.id, messageId),
+          // Bilddaten beim Löschen wirklich entfernen.
+          env.DB.prepare('DELETE FROM chat_room_message_images WHERE message_id=?').bind(messageId),
+        ]);
       }
       return json({ ok: true, deleted_message_id: messageId });
     }
@@ -886,8 +1386,46 @@ export async function handleChatRooms(request, env, path) {
        VALUES (?,?,?,?,?,?)`)
       .bind(me.id, roomId, reportedId, messageId, reason, details).run();
     const inserted = !!(r.meta && r.meta.changes);
+    let centralReportId = null;
+    if (inserted && reportedId !== null) {
+      // Spiegel in die zentrale reports-Tabelle, die das bestehende
+      // Admin-Panel liest (admin/reports, moderation/reports,
+      // Overview). context='chat' ist dort erlaubt; message_id bleibt
+      // NULL, weil sie auf die 1:1-messages-Tabelle zeigt – Raum- und
+      // Nachrichten-Bezug stehen im Details-Text und in
+      // chat_room_reports. Raum-Meldungen ohne gemeldeten Nutzer
+      // stehen in chat-rooms/admin/reports für Mod/Admin bereit.
+      const roomRow = room;
+      const centralDetails =
+        `[Chatraum #${roomId} „${roomRow.name}“${messageId ? `, Nachricht #${messageId}` : ''}]` +
+        (details ? ' ' + details : '');
+      try {
+        const cr = await env.DB.prepare(
+          `INSERT INTO reports (reporter_id,reported_id,context,reason,details)
+           VALUES (?,?, 'chat', ?, ?) RETURNING id`)
+          .bind(me.id, reportedId, reason, centralDetails.slice(0, 1000)).first();
+        centralReportId = cr ? cr.id : null;
+        if (centralReportId) {
+          await env.DB.prepare(
+            'UPDATE chat_room_reports SET central_report_id=? WHERE id=?')
+            .bind(centralReportId, r.meta.last_row_id).run().catch(() => {});
+          // Ziel-Felder des Admin-Panels füllen, falls vorhanden.
+          await env.DB.prepare(
+            `UPDATE reports SET target_user_id=?,target_type='chat_room',target_id=?
+              WHERE id=?`).bind(reportedId, String(roomId), centralReportId)
+            .run().catch(() => {});
+        }
+      } catch (e) {
+        // Meldung bleibt in chat_room_reports und ist über
+        // chat-rooms/admin/reports für Mod/Admin sichtbar; der
+        // Spiegel-Status wird ehrlich zurückgemeldet.
+        centralReportId = null;
+      }
+    }
     return json({ ok: true, reported: true, duplicate: !inserted,
-                  report_id: inserted ? r.meta.last_row_id : null }, inserted ? 201 : 200);
+                  report_id: inserted ? r.meta.last_row_id : null,
+                  admin_queue: true,
+                  central_report_id: centralReportId }, inserted ? 201 : 200);
   }
 
   return fail(404, 'not_found', 'Route nicht gefunden');
