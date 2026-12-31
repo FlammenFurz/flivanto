@@ -4,17 +4,28 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#07071a">
-<title>Flivanto – Chaträume</title>
+<title>Flivanto – Chat, Freunde, Dating, Postfach</title>
 <link rel="stylesheet" href="chat.css">
 </head>
 <body>
 <!--
-  Flivanto Snapshot 28 / KI1: Chaträume (privat, Bilder/Emoji, Admin-Meldungen) (eigenständige Seite).
-  Einbinden: index.html + chat.css + chat.js z. B. unter /chat/ ausliefern.
+  Flivanto Snapshot 36 / KI4: Chaträume + Freunde + Dating + Postfach
+  (eigenständige Seite). Nur echte Daten aus der API, ehrlich leer,
+  keine Fake-Nachrichten/-Personen. Dating nur nach selbst erstelltem
+  Dating-Profil + aktivierter Stadt/grobem Standort, 1:1-Chat nur nach
+  gegenseitigem Match. Keine Videos, kein Datei-Upload in Dating/Postfach.
   API-Basis Standard /api, änderbar über data-api-base am Root.
   Auth: bestehende Flivanto-Session (Cookie, same-origin) + x-flivanto-csrf.
 -->
 <main id="flv-chat-root" class="flvc" data-api-base="/api">
+
+  <!-- ===== Bereiche ===== -->
+  <nav id="flvc-tabs" class="flvc-tabs" aria-label="Bereiche">
+    <button type="button" class="flvc-tab on" data-tab="rooms" aria-pressed="true">💬 Räume<span class="flvc-tab-badge" id="flvc-badge-rooms" hidden></span></button>
+    <button type="button" class="flvc-tab" data-tab="friends" aria-pressed="false">👥 Freunde<span class="flvc-tab-badge" id="flvc-badge-friends" hidden></span></button>
+    <button type="button" class="flvc-tab" data-tab="dating" aria-pressed="false">💘 Dating</button>
+    <button type="button" class="flvc-tab" data-tab="inbox" aria-pressed="false">📬 Postfach<span class="flvc-tab-badge" id="flvc-badge-inbox" hidden></span></button>
+  </nav>
 
   <!-- ===== Raumliste ===== -->
   <section id="flvc-list-view" class="flvc-view" aria-label="Chaträume">
@@ -35,7 +46,16 @@
                 aria-label="Suche löschen" hidden>✕</button>
       </div>
       <div id="flvc-filters" class="flvc-filters" role="group" aria-label="Chaträume filtern"></div>
-      <p id="flvc-room-count" class="flvc-room-count" role="status" aria-live="polite"></p>
+      <div class="flvc-sort-row">
+        <p id="flvc-room-count" class="flvc-room-count" role="status" aria-live="polite"></p>
+        <label class="flvc-sort-label" for="flvc-room-sort">Sortierung
+          <select id="flvc-room-sort" class="flvc-sort">
+            <option value="recommended">Empfohlen</option>
+            <option value="active">Zuletzt aktiv</option>
+            <option value="members">Meiste Teilnehmer</option>
+            <option value="name">Name A–Z</option>
+          </select></label>
+      </div>
     </header>
 
     <p id="flvc-list-status" class="flvc-status" role="status" aria-live="polite" hidden></p>
@@ -81,6 +101,75 @@
     </form>
   </section>
 
+  <!-- ===== Freunde ===== -->
+  <section id="flvc-friends-view" class="flvc-view" aria-label="Freunde" hidden>
+    <header class="flvc-top">
+      <div class="flvc-logo">🔥 Flivanto</div>
+      <h1 class="flvc-h1">Freunde</h1>
+      <p class="flvc-sub">Freunde sind Personen, denen ihr gegenseitig folgt. Direktnachrichten gibt es nur nach einem Dating-Match oder in Chaträumen – nicht einfach so an Freunde.</p>
+      <label class="flvc-sr" for="flvc-people-search">Personen suchen</label>
+      <input id="flvc-people-search" class="flvc-search" type="search"
+             placeholder="Person suchen (Name oder @nutzername) …"
+             autocomplete="off" enterkeyhint="search">
+      <div id="flvc-people-results" class="flvc-members"></div>
+    </header>
+    <div id="flvc-friends-body"></div>
+  </section>
+
+  <!-- ===== Dating ===== -->
+  <section id="flvc-dating-view" class="flvc-view" aria-label="Dating" hidden>
+    <header class="flvc-top">
+      <div class="flvc-logo">🔥 Flivanto</div>
+      <h1 class="flvc-h1">Dating</h1>
+      <p class="flvc-sub">Nur für Erwachsene (18–120). Dating geht nur mit selbst erstelltem Dating-Profil und aktivierter Stadt samt grobem Standort – genaue Koordinaten werden nie gezeigt. Schreiben geht erst nach gegenseitigem Match.</p>
+    </header>
+    <div id="flvc-dating-body"></div>
+  </section>
+
+  <!-- ===== Postfach ===== -->
+  <section id="flvc-inbox-view" class="flvc-view" aria-label="Postfach" hidden>
+    <header class="flvc-top">
+      <div class="flvc-logo">🔥 Flivanto</div>
+      <h1 class="flvc-h1">Postfach</h1>
+      <p class="flvc-sub">Deine Match-Chats und Aktivitäten. Ohne aktives Dating-Profil mit Stadt bleibt der Nachrichtenbereich ehrlich geschlossen.</p>
+      <label class="flvc-sr" for="flvc-inbox-search">Chats suchen</label>
+      <input id="flvc-inbox-search" class="flvc-search" type="search"
+             placeholder="Chat suchen …" autocomplete="off">
+      <label class="flvc-check"><input type="checkbox" id="flvc-inbox-unread-only">
+        <span>Nur ungelesene Chats</span></label>
+    </header>
+    <div id="flvc-inbox-body"></div>
+    <h2 class="flvc-subhead">Aktivitäten</h2>
+    <div id="flvc-activity-filters" class="flvc-filters" role="group" aria-label="Aktivitäten filtern"></div>
+    <div id="flvc-activity-body"></div>
+  </section>
+
+  <!-- ===== Match-Chat (1:1, nur nach Match) ===== -->
+  <section id="flvc-match-view" class="flvc-view flvc-chatview" aria-label="Match-Chat" hidden>
+    <header class="flvc-chat-head">
+      <button type="button" id="flvc-match-back" class="flvc-icon" aria-label="Zurück zum Postfach">‹</button>
+      <div class="flvc-chat-title">
+        <h2 id="flvc-match-name">Match</h2>
+        <p id="flvc-match-meta">Ihr habt ein Match 💘</p>
+      </div>
+      <button type="button" id="flvc-match-menu-open" class="flvc-icon" aria-haspopup="dialog"
+              aria-controls="flvc-action-sheet" aria-label="Chat-Menü öffnen">⋯</button>
+    </header>
+    <p id="flvc-match-status" class="flvc-status" role="status" aria-live="polite" hidden></p>
+    <div id="flvc-match-messages" class="flvc-messages" role="log" aria-live="polite"
+         aria-label="Nachrichten mit deinem Match"></div>
+    <button type="button" id="flvc-match-jump" class="flvc-jump" hidden>↓ Neue Nachrichten</button>
+    <div id="flvc-match-emoji-panel" class="flvc-emoji-panel" hidden aria-label="Emoji auswählen"></div>
+    <form id="flvc-match-send-form" class="flvc-send">
+      <button type="button" id="flvc-match-emoji-open" class="flvc-icon" aria-label="Emoji auswählen" aria-expanded="false">😊</button>
+      <label class="flvc-sr" for="flvc-match-input">Nachricht an dein Match schreiben</label>
+      <textarea id="flvc-match-input" rows="1" maxlength="1000" placeholder="Nachricht schreiben …"
+                autocomplete="off" enterkeyhint="send"></textarea>
+      <span id="flvc-match-count" class="flvc-count send" aria-hidden="true" hidden></span>
+      <button type="submit" id="flvc-match-send" class="flvc-btn primary" disabled>Senden</button>
+    </form>
+  </section>
+
   <!-- ===== Raum erstellen (Sheet) ===== -->
   <div id="flvc-create-backdrop" class="flvc-backdrop" hidden></div>
   <section id="flvc-create-sheet" class="flvc-sheet" role="dialog" aria-modal="true"
@@ -104,6 +193,13 @@
         <label class="flvc-radio"><input type="radio" name="flvc-create-vis" value="private">
           <span><b>🔒 Privat</b><small>Nachrichten und Teilnehmer sehen nur Mitglieder. Beitritt nur per Einladung oder freigegebener Anfrage. Name und Beschreibung sind in der Liste sichtbar.</small></span></label>
       </fieldset>
+      <label class="flvc-label" for="flvc-create-max">Max. Teilnehmer</label>
+      <select id="flvc-create-max" class="flvc-input">
+        <option value="20">20</option>
+        <option value="50">50</option>
+        <option value="100">100</option>
+        <option value="200" selected>200</option>
+      </select>
       <p id="flvc-create-error" class="flvc-error" role="alert" hidden></p>
       <button type="submit" id="flvc-create-submit" class="flvc-btn primary block">Raum erstellen</button>
     </form>
@@ -118,6 +214,9 @@
       <h2 id="flvc-members-title">Teilnehmer</h2>
       <button type="button" id="flvc-members-close" class="flvc-icon" aria-label="Schließen">✕</button>
     </header>
+    <label class="flvc-sr" for="flvc-members-search">Teilnehmer suchen</label>
+    <input id="flvc-members-search" class="flvc-input" type="search"
+           placeholder="Teilnehmer suchen …" autocomplete="off">
     <div id="flvc-members" class="flvc-members"></div>
   </section>
 
@@ -207,6 +306,73 @@
       <button type="button" id="flvc-confirm-cancel" class="flvc-btn ghost">Abbrechen</button>
       <button type="button" id="flvc-confirm-ok" class="flvc-btn danger-solid">Ja, weiter</button>
     </div>
+  </section>
+
+  <!-- ===== Dating-Profil erstellen/bearbeiten (Sheet) ===== -->
+  <div id="flvc-dating-profile-backdrop" class="flvc-backdrop" hidden></div>
+  <section id="flvc-dating-profile-sheet" class="flvc-sheet" role="dialog" aria-modal="true"
+           aria-labelledby="flvc-dating-profile-title" hidden>
+    <div class="flvc-sheet-grip" aria-hidden="true"></div>
+    <header class="flvc-sheet-head">
+      <h2 id="flvc-dating-profile-title">Dating-Profil</h2>
+      <button type="button" id="flvc-dating-profile-close" class="flvc-icon" aria-label="Schließen">✕</button>
+    </header>
+    <p class="flvc-note">Du erstellst dein Dating-Profil selbst – nichts wird automatisch angelegt. Stadt und Geburtstag sind fest und hier nicht änderbar. Fotos/Videos werden hier nicht hochgeladen.</p>
+    <form id="flvc-dating-profile-form" novalidate>
+      <label class="flvc-label" for="flvc-dp-gender">Dein Geschlecht *</label>
+      <select id="flvc-dp-gender" class="flvc-input" required>
+        <option value="">Bitte wählen …</option>
+        <option value="female">Weiblich</option>
+        <option value="male">Männlich</option>
+        <option value="diverse">Divers</option>
+      </select>
+      <label class="flvc-label" for="flvc-dp-bio">Über dich * <span class="flvc-count" id="flvc-dp-bio-count"></span></label>
+      <textarea id="flvc-dp-bio" class="flvc-input" maxlength="300" rows="3"
+                placeholder="Ein paar ehrliche Sätze über dich …"></textarea>
+      <label class="flvc-label" for="flvc-dp-interests">Interessen * <span class="flvc-count" id="flvc-dp-interests-count"></span></label>
+      <input id="flvc-dp-interests" class="flvc-input" maxlength="200"
+             placeholder="z. B. Musik, Sport, Kochen" autocomplete="off">
+      <label class="flvc-label" for="flvc-dp-looking">Ich suche * <span class="flvc-count" id="flvc-dp-looking-count"></span></label>
+      <input id="flvc-dp-looking" class="flvc-input" maxlength="60"
+             placeholder="z. B. Kennenlernen, Beziehung, Freundschaft" autocomplete="off">
+      <label class="flvc-label" for="flvc-dp-looking-gender">Wen suchst du? *</label>
+      <select id="flvc-dp-looking-gender" class="flvc-input" required>
+        <option value="">Bitte wählen …</option>
+        <option value="female">Frauen</option>
+        <option value="male">Männer</option>
+        <option value="diverse">Divers</option>
+        <option value="all">Alle</option>
+      </select>
+      <div class="flvc-form-row">
+        <div>
+          <label class="flvc-label" for="flvc-dp-age-min">Alter von *</label>
+          <input id="flvc-dp-age-min" class="flvc-input" type="number" min="18" max="120" inputmode="numeric" value="18">
+        </div>
+        <div>
+          <label class="flvc-label" for="flvc-dp-age-max">Alter bis *</label>
+          <input id="flvc-dp-age-max" class="flvc-input" type="number" min="18" max="120" inputmode="numeric" value="120">
+        </div>
+      </div>
+      <label class="flvc-label" for="flvc-dp-distance">Max. Entfernung *</label>
+      <select id="flvc-dp-distance" class="flvc-input">
+        <option value="5">5 km</option>
+        <option value="10">10 km</option>
+        <option value="25">25 km</option>
+        <option value="50" selected>50 km</option>
+        <option value="100">100 km</option>
+        <option value="0">Überall</option>
+      </select>
+      <label class="flvc-check"><input type="checkbox" id="flvc-dp-show-city">
+        <span><b>Stadt anzeigen</b><small>Für Dating Pflicht. Andere sehen nur deine Stadt, nie deine genaue Adresse oder Koordinaten.</small></span></label>
+      <label class="flvc-check"><input type="checkbox" id="flvc-dp-show-distance">
+        <span><b>Ungefähre Entfernung anzeigen</b><small>Nur grobe Stufen wie „ca. 10 km“, nie ein genauer Standort.</small></span></label>
+      <label class="flvc-check"><input type="checkbox" id="flvc-dp-visible">
+        <span><b>Dating aktiv (sichtbar)</b><small>Geht nur mit Stadt + grobem Standort. Ausschalten beendet alle Matches und Chats sofort.</small></span></label>
+      <div id="flvc-dp-location-box" class="flvc-location-box"></div>
+      <p id="flvc-dp-error" class="flvc-error" role="alert" hidden></p>
+      <button type="submit" id="flvc-dp-submit" class="flvc-btn primary block">Dating-Profil speichern</button>
+      <button type="button" id="flvc-dp-delete" class="flvc-btn danger block" hidden>Dating-Profil löschen</button>
+    </form>
   </section>
 
   <div id="flvc-toast" class="flvc-toast" role="status" aria-live="polite" hidden></div>

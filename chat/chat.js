@@ -1,5 +1,10 @@
-/* Flivanto Snapshot 28 / KI1 – Chaträume: privat (Einladung/Anfrage),
-   Emoji-Picker, echte kleine Bilder (komprimiert, DB), Admin-Meldungen.
+/* Flivanto Snapshot 36 / KI4 – Chaträume + Freunde + Dating + Postfach.
+   Chaträume privat (Einladung/Anfrage), Emoji, echte kleine Bilder,
+   Admin-Meldungen. Freunde = gegenseitiges Folgen (Follow-Anfragen,
+   Suche, Blockliste). Dating nur nach selbst erstelltem Dating-Profil
+   + Stadt/grobem Standort; 1:1-Chat nur nach gegenseitigem Match.
+   Postfach = Match-Chats + Aktivitäten. Keine Fake-Daten, keine Videos,
+   kein Upload in Dating/Postfach.
    Regeln: nur echte Räume/Nachrichten aus der API (keine Fake-Daten,
    keine erfundenen Zahlen), ehrliche deutsche Fehler, Busy-Schutz,
    XSS-sicher: Nutzerdaten nur per textContent / setAttribute, nie innerHTML.
@@ -31,7 +36,21 @@
     imagePreviewInfo: $('flvc-image-preview-info'),
     imageRemove: $('flvc-image-remove'),
     roomMenuOpen: $('flvc-room-menu-open'), members: $('flvc-members'),
-    membersTitle: $('flvc-members-title')
+    membersTitle: $('flvc-members-title'),
+    tabs: $('flvc-tabs'), roomSort: $('flvc-room-sort'),
+    friendsView: $('flvc-friends-view'), datingView: $('flvc-dating-view'),
+    inboxView: $('flvc-inbox-view'), matchView: $('flvc-match-view'),
+    friendsBody: $('flvc-friends-body'), datingBody: $('flvc-dating-body'),
+    inboxBody: $('flvc-inbox-body'), activityBody: $('flvc-activity-body'),
+    activityFilters: $('flvc-activity-filters'),
+    peopleSearch: $('flvc-people-search'), peopleResults: $('flvc-people-results'),
+    inboxSearch: $('flvc-inbox-search'), inboxUnreadOnly: $('flvc-inbox-unread-only'),
+    matchName: $('flvc-match-name'), matchMeta: $('flvc-match-meta'),
+    matchStatus: $('flvc-match-status'), matchMessages: $('flvc-match-messages'),
+    matchJump: $('flvc-match-jump'), matchInput: $('flvc-match-input'),
+    matchSend: $('flvc-match-send'), matchSendForm: $('flvc-match-send-form'),
+    matchEmojiOpen: $('flvc-match-emoji-open'),
+    matchEmojiPanel: $('flvc-match-emoji-panel')
   };
 
   var state = {
@@ -49,7 +68,15 @@
     inviteSeq: 0,        // Race-Schutz fuer die Einladungs-Suche
     canModerateGlobal: false, // nur eigenes Recht (Admin-Sheet), nie fremde Rollen
     pendingImage: null,  // {mime,data_base64,width,height,byte_size,previewUrl}
-    reportCtx: null, confirmFn: null, lastFocus: null
+    reportCtx: null, confirmFn: null, lastFocus: null,
+    tab: 'rooms', roomSort: 'recommended', membersQuery: '',
+    friends: null, followRequests: null, friendsFilter: 'friends',
+    peopleSeq: 0, blocks: null,
+    datingProfile: undefined, // undefined=unbekannt, sonst echtes Profil-Objekt
+    datingMode: 'discover', datingCards: [], nearbyRadius: 50,
+    inbox: null, inboxLoaded: false, activity: null, activityFilter: 'all',
+    match: null, matchMessages: [], matchPollTimer: null,
+    matchPolling: false, matchNearBottom: true, matchHasOlder: true
   };
 
   /* ---------- kleine Helfer ---------- */
@@ -177,6 +204,19 @@
     if (!d) return '';
     return d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
   }
+  function relativeLabel(ts) {
+    var d = parseDate(ts);
+    if (!d) return '';
+    var mins = Math.floor((Date.now() - d.getTime()) / 60000);
+    if (mins < 1) return 'gerade eben';
+    if (mins < 60) return 'vor ' + mins + ' Min.';
+    var hours = Math.floor(mins / 60);
+    if (hours < 24) return 'vor ' + hours + ' Std.';
+    var days = Math.floor(hours / 24);
+    if (days === 1) return 'gestern';
+    if (days < 7) return 'vor ' + days + ' Tagen';
+    return dayLabel(ts);
+  }
   function dayLabel(ts) {
     var d = parseDate(ts);
     if (!d) return '';
@@ -193,11 +233,16 @@
      zuerst, dann eigene Räume, dann Rest alphabetisch). Gefiltert wird
      nur die bereits geladene echte Liste, Suche bleibt serverseitig. */
   var ROOM_FILTERS = [
-    ['all', 'Alle'], ['mine', 'Meine'], ['public', '🌍 Öffentlich'],
-    ['private', '🔒 Privat'], ['invites', '✉️ Eingeladen']
+    ['all', 'Alle'], ['mine', 'Meine'], ['unread', '🔔 Ungelesen'],
+    ['public', '🌍 Öffentlich'], ['private', '🔒 Privat'],
+    ['invites', '✉️ Eingeladen']
   ];
   function roomMatchesFilter(room, filter) {
     if (filter === 'mine') return !!room.joined;
+    if (filter === 'unread') {
+      var u = num(room.unread_count);
+      return !!room.joined && u != null && u > 0;
+    }
     if (filter === 'public') return !room.is_private;
     if (filter === 'private') return !!room.is_private;
     if (filter === 'invites') return !!(room.my_invite && !room.joined);
@@ -234,6 +279,18 @@
     var rooms = state.rooms.filter(function (r) {
       return roomMatchesFilter(r, state.filter);
     }).sort(function (a, b) {
+      if (state.roomSort === 'name') {
+        return str(a.name).localeCompare(str(b.name), 'de');
+      }
+      if (state.roomSort === 'members') {
+        return (num(b.member_count) || 0) - (num(a.member_count) || 0) ||
+          str(a.name).localeCompare(str(b.name), 'de');
+      }
+      if (state.roomSort === 'active') {
+        var da = parseDate(a.last_message_at || a.created_at);
+        var db = parseDate(b.last_message_at || b.created_at);
+        return (db ? db.getTime() : 0) - (da ? da.getTime() : 0);
+      }
       return roomPriority(a) - roomPriority(b) ||
         str(a.name).localeCompare(str(b.name), 'de');
     });
@@ -241,6 +298,10 @@
       els.roomCount.textContent = !state.roomsLoaded ? ''
         : rooms.length === 1 ? '1 Raum' : rooms.length + ' Räume';
     }
+    setTabBadge('rooms', state.rooms.reduce(function (sum, r) {
+      var u = num(r.unread_count);
+      return sum + (r.joined && u != null && u > 0 ? u : 0);
+    }, 0));
 
     if (!state.roomsLoaded) {
       els.rooms.appendChild(el('div', 'flvc-load', 'Chaträume werden geladen …'));
@@ -287,7 +348,13 @@
 
       var main = el('div', 'flvc-room-main');
       var title = el('h2', 'flvc-room-name', str(room.name) || 'Chatraum');
+      if (room.is_creator) title.appendChild(el('span', 'flvc-badge own', 'Dein Raum'));
       if (room.is_private) title.appendChild(el('span', 'flvc-badge', '🔒 Privat'));
+      var maxMembers = num(room.max_members);
+      var memberCount = num(room.member_count);
+      var roomFull = maxMembers != null && memberCount != null &&
+        memberCount >= maxMembers && !room.joined;
+      if (roomFull) title.appendChild(el('span', 'flvc-badge full', 'Voll'));
       if (room.my_invite && !room.joined) title.appendChild(el('span', 'flvc-badge invite', '✉️ Eingeladen'));
       var unread = num(room.unread_count);
       if (room.joined && unread != null && unread > 0) {
@@ -301,8 +368,15 @@
       var meta = el('p', 'flvc-room-meta');
       var parts = [];
       var count = num(room.member_count);
-      if (count != null) parts.push(count === 1 ? '1 Teilnehmer' : count + ' Teilnehmer');
+      if (count != null) {
+        parts.push(maxMembers != null
+          ? count + ' / ' + maxMembers + ' Teilnehmer'
+          : (count === 1 ? '1 Teilnehmer' : count + ' Teilnehmer'));
+      }
       if (str(room.owner_name).trim()) parts.push('von ' + str(room.owner_name));
+      if (room.last_message_at) {
+        parts.push('zuletzt aktiv ' + relativeLabel(room.last_message_at));
+      }
       meta.textContent = parts.join(' · ');
       if (room.joined) {
         if (parts.length) meta.appendChild(document.createTextNode(' · '));
@@ -329,6 +403,9 @@
         roomBtn('Ablehnen', 'ghost', function (b) { declineInvite(room, b); });
       } else if (room.is_private && room.my_join_request) {
         roomBtn('Anfrage zurückziehen', 'ghost', function (b) { withdrawRequest(room, b); });
+      } else if (roomFull) {
+        var fullBtn = roomBtn('Raum voll', 'ghost', function () {});
+        fullBtn.disabled = true;
       } else if (room.is_private) {
         roomBtn('Beitritt anfragen', 'ghost', function (b) { requestJoin(room, b); });
       } else {
@@ -438,8 +515,7 @@
 
   /* ================= Chat öffnen / Polling ================= */
   function showChat() {
-    els.listView.hidden = true;
-    els.chatView.hidden = false;
+    setView('roomchat');
     window.scrollTo(0, 0);
   }
   function showList() {
@@ -449,8 +525,7 @@
     state.room = null; state.me = null; state.members = [];
     state.messages = []; state.seenIds = {}; state.lastId = 0;
     state.hasMoreOlder = false; state.lastReadSent = 0;
-    els.chatView.hidden = true;
-    els.listView.hidden = false;
+    setView('rooms');
     els.jump.hidden = true;
     setStatus(els.chatStatus, '');
     renderRooms();
@@ -458,6 +533,8 @@
 
   function openRoom(room) {
     state.room = room;
+    state.membersQuery = '';
+    if ($('flvc-members-search')) $('flvc-members-search').value = '';
     state.me = null; state.members = []; state.messages = [];
     state.seenIds = {}; state.lastId = 0; state.nearBottom = true;
     state.hasMoreOlder = false; state.lastReadSent = 0;
@@ -715,14 +792,25 @@
     }
 
     var lastDay = '';
+    var prevMsg = null;
     state.messages.forEach(function (m) {
       var day = dayLabel(m.created_at);
-      if (day && day !== lastDay) {
+      var newDay = !!(day && day !== lastDay);
+      if (newDay) {
         lastDay = day;
         els.messages.appendChild(el('div', 'flvc-day', day));
       }
       var mine = !!(state.me && String(m.user_id) === String(state.me.id));
-      var row = el('div', 'flvc-msg-row' + (mine ? ' mine' : ''));
+      /* Aufeinanderfolgende Nachrichten derselben Person (<=5 Min.)
+         gruppieren: Avatar/Name nur einmal zeigen. */
+      var grouped = false;
+      if (!newDay && prevMsg && String(prevMsg.user_id) === String(m.user_id)) {
+        var tPrev = parseDate(prevMsg.created_at), tNow = parseDate(m.created_at);
+        grouped = !!(tPrev && tNow && tNow - tPrev >= 0 && tNow - tPrev <= 300000);
+      }
+      prevMsg = m;
+      var row = el('div', 'flvc-msg-row' + (mine ? ' mine' : '') +
+        (grouped ? ' grouped' : ''));
       row.appendChild(avatar(m));
 
       var wrap = el('div', 'flvc-msg-wrap');
@@ -1014,7 +1102,7 @@
   }
 
   /* ================= Sheets (allgemein) ================= */
-  var sheets = ['create', 'members', 'action', 'report', 'confirm', 'manage', 'admin'];
+  var sheets = ['create', 'members', 'action', 'report', 'confirm', 'manage', 'admin', 'dating-profile'];
   function openSheet(name) {
     sheets.forEach(function (s) {
       $('flvc-' + s + '-sheet').hidden = s !== name;
@@ -1036,7 +1124,7 @@
   sheets.forEach(function (s) {
     $('flvc-' + s + '-backdrop').addEventListener('click', closeSheets);
   });
-  ['create', 'members', 'action', 'report', 'manage', 'admin'].forEach(function (s) {
+  ['create', 'members', 'action', 'report', 'manage', 'admin', 'dating-profile'].forEach(function (s) {
     $('flvc-' + s + '-close').addEventListener('click', closeSheets);
   });
   document.addEventListener('keydown', function (e) {
@@ -1065,8 +1153,10 @@
     withBusy('create-room', $('flvc-create-submit'), 'Wird erstellt …', function () {
       var visEl = document.querySelector('input[name="flvc-create-vis"]:checked');
       var visibility = visEl && visEl.value === 'private' ? 'private' : 'public';
+      var maxMembers = num($('flvc-create-max') && $('flvc-create-max').value);
       return api('/chat-rooms', { method: 'POST',
-        body: { name: name, description: desc, visibility: visibility } })
+        body: { name: name, description: desc, visibility: visibility,
+                max_members: maxMembers != null ? maxMembers : 200 } })
         .then(function (data) {
           var room = data.room || {};
           room.joined = true;
@@ -1096,17 +1186,32 @@
       return;
     }
     var order = { owner: 0, moderator: 1, member: 2 };
-    var sorted = state.members.slice().sort(function (a, b) {
+    var q = state.membersQuery.trim().toLowerCase();
+    var sorted = state.members.filter(function (m) {
+      if (!q) return true;
+      return nameOf(m).toLowerCase().indexOf(q) !== -1 ||
+        str(m.username).toLowerCase().indexOf(q) !== -1;
+    }).sort(function (a, b) {
       return (order[a.role] != null ? order[a.role] : 3) -
-             (order[b.role] != null ? order[b.role] : 3);
+             (order[b.role] != null ? order[b.role] : 3) ||
+        nameOf(a).localeCompare(nameOf(b), 'de');
     });
+    if (!sorted.length) {
+      els.members.appendChild(el('p', 'flvc-note',
+        'Kein Teilnehmer passt zu deiner Suche.'));
+      return;
+    }
     sorted.forEach(function (member) {
       var row = el('div', 'flvc-member');
       row.appendChild(avatar(member));
       var who = el('div', 'flvc-member-who');
       var mine = !!(state.me && String(member.user_id) === String(state.me.id));
       who.appendChild(el('b', null, nameOf(member) + (mine ? ' (du)' : '')));
-      if (member.username) who.appendChild(el('span', null, '@' + str(member.username)));
+      var sub = [];
+      if (member.username) sub.push('@' + str(member.username));
+      if (member.joined_at) sub.push('dabei seit ' + dayLabel(member.joined_at));
+      if (member.blocked_by_me) sub.push('von dir blockiert');
+      if (sub.length) who.appendChild(el('span', null, sub.join(' · ')));
       row.appendChild(who);
       var label = roleLabel(member.role);
       if (label) row.appendChild(el('span', 'flvc-role' + (member.role === 'owner' ? ' owner' : ''), label));
@@ -1267,14 +1372,22 @@
       ? 'Du meldest eine Nachricht von „' + ctx.name + '“ in diesem Raum.'
       : ctx.kind === 'room'
         ? 'Du meldest den Raum „' + ctx.name + '“.'
-        : 'Du meldest „' + ctx.name + '“ in diesem Raum.';
+        : ctx.kind === 'dating'
+          ? 'Du meldest das Dating-Profil von „' + ctx.name + '“.'
+          : ctx.kind === 'match'
+            ? 'Du meldest „' + ctx.name + '“ aus eurem Match-Chat.'
+            : ctx.kind === 'friend'
+              ? 'Du meldest das Profil von „' + ctx.name + '“.'
+              : 'Du meldest „' + ctx.name + '“ in diesem Raum.';
     $('flvc-report-error').hidden = true;
     openSheet('report');
   }
   $('flvc-report-form').addEventListener('submit', function (e) {
     e.preventDefault();
     var ctx = state.reportCtx;
-    if (!ctx || !state.room) return;
+    if (!ctx) return;
+    var inRoom = ctx.kind === 'message' || ctx.kind === 'member' || ctx.kind === 'room';
+    if (inRoom && !state.room) return;
     var reason = $('flvc-report-reason').value;
     var note = $('flvc-report-note').value.trim();
     var errBox = $('flvc-report-error');
@@ -1286,14 +1399,26 @@
     }
     errBox.hidden = true;
     withBusy('report', $('flvc-report-submit'), 'Wird gesendet …', function () {
-      return api('/chat-rooms/' + encodeURIComponent(state.room.id) + '/report', {
-        method: 'POST',
-        body: {
-          reported_user_id: ctx.userId,
-          message_id: ctx.messageId != null ? ctx.messageId : null,
-          reason: reason, details: note || null
-        }
-      }).then(function (data) {
+      var request = inRoom
+        ? api('/chat-rooms/' + encodeURIComponent(state.room.id) + '/report', {
+            method: 'POST',
+            body: {
+              reported_user_id: ctx.userId,
+              message_id: ctx.messageId != null ? ctx.messageId : null,
+              reason: reason, details: note || null
+            }
+          })
+        : api('/report', {
+            method: 'POST',
+            body: {
+              target_user_id: ctx.userId,
+              context: ctx.kind === 'dating' ? 'dating'
+                : ctx.kind === 'match' ? 'chat' : 'profile',
+              message_id: ctx.messageId != null ? ctx.messageId : null,
+              reason: reason, details: note || null
+            }
+          });
+      return request.then(function (data) {
         $('flvc-report-reason').value = '';
         $('flvc-report-note').value = '';
         closeSheets();
@@ -1646,7 +1771,1317 @@
     input.addEventListener('input', sync); sync();
   });
 
+
+  /* ================= Bereiche (Snapshot 36) ================= */
+  var VIEW_ELS = {
+    rooms: els.listView, friends: els.friendsView, dating: els.datingView,
+    inbox: els.inboxView, roomchat: els.chatView, match: els.matchView
+  };
+  function setView(name) {
+    Object.keys(VIEW_ELS).forEach(function (k) {
+      if (VIEW_ELS[k]) VIEW_ELS[k].hidden = k !== name;
+    });
+    var isTab = ['rooms', 'friends', 'dating', 'inbox'].indexOf(name) !== -1;
+    if (els.tabs) els.tabs.hidden = !isTab;
+    if (isTab) {
+      state.tab = name;
+      els.tabs.querySelectorAll('.flvc-tab').forEach(function (b) {
+        var on = b.getAttribute('data-tab') === name;
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+    }
+  }
+  function setTabBadge(tab, count) {
+    var badge = $('flvc-badge-' + tab);
+    if (!badge) return;
+    var n = num(count);
+    badge.hidden = !(n != null && n > 0);
+    badge.textContent = n != null && n > 99 ? '99+' : String(n || '');
+  }
+  function showTab(name) {
+    stopMatchPolling();
+    if (name !== 'rooms') stopPolling();
+    setView(name);
+    window.scrollTo(0, 0);
+    if (name === 'rooms') { renderRooms(); loadRooms(); }
+    if (name === 'friends') loadFriends();
+    if (name === 'dating') loadDating();
+    if (name === 'inbox') { loadInbox(); loadActivity(); }
+  }
+  if (els.tabs) {
+    els.tabs.querySelectorAll('.flvc-tab').forEach(function (b) {
+      b.addEventListener('click', function () {
+        showTab(b.getAttribute('data-tab'));
+      });
+    });
+  }
+  if (els.roomSort) {
+    els.roomSort.addEventListener('change', function () {
+      state.roomSort = els.roomSort.value;
+      renderRooms();
+    });
+  }
+  var membersSearch = $('flvc-members-search');
+  if (membersSearch) {
+    membersSearch.addEventListener('input', function () {
+      state.membersQuery = membersSearch.value;
+      renderMembers();
+    });
+  }
+
+  function emptyBox(icon, text, btnLabel, onBtn) {
+    var box = el('div', 'flvc-empty');
+    box.appendChild(el('span', 'big', icon));
+    box.appendChild(el('div', null, text));
+    if (btnLabel && onBtn) {
+      var b = el('button', 'flvc-btn primary', btnLabel);
+      b.type = 'button';
+      b.addEventListener('click', onBtn);
+      box.appendChild(b);
+    }
+    return box;
+  }
+  function errorBox(message, retryFn) {
+    return emptyBox('⚠️', message, retryFn ? 'Erneut versuchen' : null, retryFn);
+  }
+  function loadingBox(text) { return el('div', 'flvc-load', text); }
+  function sectionHead(text) { return el('h2', 'flvc-subhead', text); }
+
+  /* Person-Aktionen ausserhalb von Räumen (Freunde/Dating/Match).
+     Blockieren über /block beendet auch Match + Folgen (Server). */
+  function openPersonMenu(ctx) {
+    var list = $('flvc-action-list');
+    list.replaceChildren();
+    $('flvc-action-title').textContent = ctx.name;
+    if (ctx.following) {
+      list.appendChild(actionButton('➖ Nicht mehr folgen', null, false, function (b) {
+        followAction(ctx.userId, 'unfollow', b, function () {
+          closeSheets(); toast('Du folgst „' + ctx.name + '“ nicht mehr.');
+          if (state.tab === 'friends') loadFriends();
+        });
+      }));
+    }
+    list.appendChild(actionButton('🚩 Melden',
+      'Geht an die Flivanto-Moderation / den Admin.', false, function () {
+      openReport(ctx);
+    }));
+    list.appendChild(actionButton('⛔ Blockieren',
+      'Beendet ein mögliches Match, entfernt Folgen in beide Richtungen und diese Person kann dich nicht mehr erreichen.',
+      true, function () {
+        closeSheets();
+        confirmAction('Person blockieren?',
+          '„' + ctx.name + '“ wird blockiert. Ein Match und Folgen werden beendet. Aufheben kannst du das später bei Freunde → Blockiert.',
+          'Ja, blockieren', function () { return blockPerson(ctx); });
+      }));
+    openSheet('action');
+  }
+  function blockPerson(ctx) {
+    return api('/block', { method: 'POST', body: { target_user_id: ctx.userId } })
+      .then(function () {
+        toast('„' + ctx.name + '“ wurde blockiert.');
+        state.datingCards = state.datingCards.filter(function (c) {
+          return String(c.id) !== String(ctx.userId);
+        });
+        if (state.match && String(state.match.user.id) === String(ctx.userId)) {
+          closeMatch();
+          showTab('inbox');
+        } else if (state.tab === 'friends') loadFriends();
+        else if (state.tab === 'dating') renderDatingCards();
+        else if (state.tab === 'inbox') loadInbox();
+      });
+  }
+  function followAction(userId, action, btn, after) {
+    return withBusy('follow-' + action + '-' + userId, btn, '…', function () {
+      return api('/follow', { method: 'POST',
+        body: { following_id: userId, action: action } }).then(function (data) {
+          if (after) after(data);
+          return data;
+        });
+    }).catch(function (e) { toast(e.message); });
+  }
+  function personMenuBtn(ctx) {
+    var b = el('button', 'flvc-icon', '⋯');
+    b.type = 'button';
+    b.setAttribute('aria-label', 'Aktionen zu ' + ctx.name);
+    b.setAttribute('aria-haspopup', 'dialog');
+    b.addEventListener('click', function () { openPersonMenu(ctx); });
+    return b;
+  }
+  /* Zeile für Freunde/Suche/Anfragen/Blockierte. person: {user_id,...} */
+  function friendRow(person, sub, buttons, ctxKind, following) {
+    var row = el('div', 'flvc-member');
+    row.appendChild(avatar(person));
+    var who = el('div', 'flvc-member-who');
+    who.appendChild(el('b', null, nameOf(person)));
+    var parts = [];
+    if (person.username) parts.push('@' + str(person.username));
+    if (sub) parts.push(sub);
+    if (parts.length) who.appendChild(el('span', null, parts.join(' · ')));
+    row.appendChild(who);
+    (buttons || []).forEach(function (b) { row.appendChild(b); });
+    row.appendChild(personMenuBtn({
+      kind: ctxKind || 'friend', userId: person.user_id,
+      name: nameOf(person), following: !!following
+    }));
+    return row;
+  }
+
+  /* ================= Freunde ================= */
+  function loadFriends() {
+    els.friendsBody.replaceChildren(loadingBox('Freunde werden geladen …'));
+    return Promise.all([
+      api('/friends'),
+      api('/follow-requests').catch(function () { return null; }),
+      api('/chat-rooms/blocks').catch(function () { return null; })
+    ]).then(function (all) {
+      state.friends = {
+        friends: Array.isArray(all[0].friends) ? all[0].friends : [],
+        following: Array.isArray(all[0].following) ? all[0].following : [],
+        followers: Array.isArray(all[0].followers) ? all[0].followers : []
+      };
+      state.followRequests = all[1] ? {
+        incoming: Array.isArray(all[1].incoming) ? all[1].incoming : [],
+        outgoing: Array.isArray(all[1].outgoing) ? all[1].outgoing : []
+      } : { incoming: [], outgoing: [] };
+      state.blocks = all[2] && Array.isArray(all[2].blocks) ? all[2].blocks : [];
+      setTabBadge('friends', state.followRequests.incoming.length);
+      renderFriends();
+    }).catch(function (e) {
+      els.friendsBody.replaceChildren(errorBox(e.message, loadFriends));
+    });
+  }
+  function decideFollowRequest(person, action, btn) {
+    withBusy('freq-' + action + '-' + person.user_id, btn, '…', function () {
+      return api('/follow-requests', { method: 'POST',
+        body: { user_id: person.user_id, action: action } }).then(function () {
+          toast(action === 'accept'
+            ? '„' + nameOf(person) + '“ folgt dir jetzt.'
+            : action === 'decline' ? 'Anfrage abgelehnt.' : 'Anfrage zurückgezogen.');
+          loadFriends();
+        });
+    }).catch(function (e) { toast(e.message); });
+  }
+  function renderFriends() {
+    var body = els.friendsBody;
+    body.replaceChildren();
+    if (!state.friends) return;
+    var req = state.followRequests || { incoming: [], outgoing: [] };
+
+    if (req.incoming.length) {
+      body.appendChild(sectionHead('Follow-Anfragen an dich (' + req.incoming.length + ')'));
+      req.incoming.forEach(function (p) {
+        body.appendChild(friendRow(p,
+          p.created_at ? 'angefragt ' + relativeLabel(p.created_at) : 'möchte dir folgen',
+          [smallBtn('Annehmen', 'primary', function (b) { decideFollowRequest(p, 'accept', b); }),
+           smallBtn('Ablehnen', 'ghost', function (b) { decideFollowRequest(p, 'decline', b); })]));
+      });
+    }
+    if (req.outgoing.length) {
+      body.appendChild(sectionHead('Deine offenen Anfragen (' + req.outgoing.length + ')'));
+      req.outgoing.forEach(function (p) {
+        body.appendChild(friendRow(p, 'Anfrage läuft',
+          [smallBtn('Zurückziehen', 'ghost', function (b) { decideFollowRequest(p, 'cancel', b); })]));
+      });
+    }
+
+    var filters = [
+      ['friends', '🤝 Freunde', state.friends.friends],
+      ['following', 'Folge ich', state.friends.following],
+      ['followers', 'Follower', state.friends.followers]
+    ];
+    var chips = el('div', 'flvc-filters');
+    chips.setAttribute('role', 'group');
+    chips.setAttribute('aria-label', 'Freunde filtern');
+    filters.forEach(function (f) {
+      var b = el('button', 'flvc-filter' + (state.friendsFilter === f[0] ? ' on' : ''),
+        f[1] + ' (' + f[2].length + ')');
+      b.type = 'button';
+      b.setAttribute('aria-pressed', state.friendsFilter === f[0] ? 'true' : 'false');
+      b.addEventListener('click', function () {
+        state.friendsFilter = f[0]; renderFriends();
+      });
+      chips.appendChild(b);
+    });
+    body.appendChild(chips);
+
+    var list = state.friends[state.friendsFilter] || [];
+    if (!list.length) {
+      body.appendChild(emptyBox('👥',
+        state.friendsFilter === 'friends'
+          ? 'Noch keine Freunde. Freunde entstehen, wenn ihr euch gegenseitig folgt – suche oben eine Person und folge ihr.'
+          : state.friendsFilter === 'following'
+            ? 'Du folgst noch niemandem. Suche oben nach Personen.'
+            : 'Dir folgt noch niemand.'));
+    } else {
+      list.forEach(function (p) {
+        var buttons = [];
+        var following = state.friends.following.some(function (x) {
+          return String(x.user_id) === String(p.user_id);
+        });
+        if (p.mutual) {
+          buttons.push(el('span', 'flvc-role', '🤝 Freunde'));
+        } else if (state.friendsFilter === 'followers' && !following) {
+          buttons.push(smallBtn('Zurückfolgen', 'primary', function (b) {
+            followAction(p.user_id, 'follow', b, function (data) {
+              toast(data && data.requested
+                ? 'Follow-Anfrage an „' + nameOf(p) + '“ gesendet.'
+                : 'Du folgst „' + nameOf(p) + '“ jetzt.');
+              loadFriends();
+            });
+          }));
+        }
+        body.appendChild(friendRow(p, null, buttons, 'friend', following));
+      });
+    }
+
+    body.appendChild(sectionHead('⛔ Blockiert' +
+      (state.blocks && state.blocks.length ? ' (' + state.blocks.length + ')' : '')));
+    if (!state.blocks || !state.blocks.length) {
+      body.appendChild(el('p', 'flvc-note', 'Du hast niemanden blockiert.'));
+    } else {
+      state.blocks.forEach(function (p) {
+        var person = Object.assign({}, p, { user_id: p.id });
+        var row = el('div', 'flvc-member');
+        row.appendChild(avatar(person));
+        var who = el('div', 'flvc-member-who');
+        who.appendChild(el('b', null, nameOf(person)));
+        var sub = [];
+        if (person.username) sub.push('@' + str(person.username));
+        if (p.blocked_at) sub.push('blockiert ' + relativeLabel(p.blocked_at));
+        if (sub.length) who.appendChild(el('span', null, sub.join(' · ')));
+        row.appendChild(who);
+        row.appendChild(smallBtn('Entblocken', 'ghost', function (btn) {
+          withBusy('unblock-' + person.user_id, btn, '…', function () {
+            return api('/chat-rooms/blocks/' + encodeURIComponent(person.user_id),
+              { method: 'DELETE' }).then(function () {
+                toast('„' + nameOf(person) + '“ entblockt. Folgen und Matches werden nicht automatisch wiederhergestellt.');
+                loadFriends();
+              });
+          }).catch(function (e) { toast(e.message); });
+        }));
+        body.appendChild(row);
+      });
+    }
+  }
+
+  /* Personen-Suche (Freunde): echte Suche, ehrlich leer. */
+  var peopleTimer = null;
+  if (els.peopleSearch) {
+    els.peopleSearch.addEventListener('input', function () {
+      clearTimeout(peopleTimer);
+      var q = els.peopleSearch.value.trim();
+      var seq = ++state.peopleSeq;
+      if (q.length < 2) { els.peopleResults.replaceChildren(); return; }
+      peopleTimer = setTimeout(function () {
+        els.peopleResults.replaceChildren(el('p', 'flvc-note', 'Suche läuft …'));
+        api('/search?q=' + encodeURIComponent(q)).then(function (data) {
+          if (seq !== state.peopleSeq) return;
+          els.peopleResults.replaceChildren();
+          var users = Array.isArray(data.users) ? data.users : [];
+          if (!users.length) {
+            els.peopleResults.appendChild(el('p', 'flvc-note',
+              'Keine Person gefunden. Prüfe die Schreibweise – es gibt keine Fake-Profile.'));
+            return;
+          }
+          users.forEach(function (p) {
+            var buttons = [];
+            if (p.following_by_me) {
+              buttons.push(el('span', 'flvc-role', 'Folgst du'));
+            } else if (p.requested_by_me) {
+              buttons.push(el('span', 'flvc-role', 'Anfrage läuft'));
+            } else {
+              buttons.push(smallBtn(
+                p.account_visibility && p.account_visibility !== 'public'
+                  ? 'Anfragen' : 'Folgen', 'primary', function (b) {
+                  followAction(p.user_id, 'follow', b, function (res) {
+                    toast(res && res.requested
+                      ? 'Follow-Anfrage an „' + nameOf(p) + '“ gesendet.'
+                      : 'Du folgst „' + nameOf(p) + '“ jetzt.');
+                    loadFriends();
+                    els.peopleSearch.dispatchEvent(new Event('input'));
+                  });
+                }));
+            }
+            els.peopleResults.appendChild(friendRow(p,
+              p.account_visibility === 'private' ? 'privates Konto'
+                : p.account_visibility === 'followers' ? 'nur für Follower' : null,
+              buttons, 'friend', !!p.following_by_me));
+          });
+        }).catch(function (e) {
+          if (seq !== state.peopleSeq) return;
+          els.peopleResults.replaceChildren(el('p', 'flvc-note', e.message));
+        });
+      }, 300);
+    });
+  }
+
+  /* ================= Dating =================
+     Regeln: Profil entsteht nur selbst; ohne Profil/Stadt/Standort
+     wird NICHTS vom Dating geladen oder gezeigt (kein Discover-Call).
+     Chat erst nach gegenseitigem Match (Postfach). */
+  var GENDER_LABELS = { female: 'Weiblich', male: 'Männlich', diverse: 'Divers' };
+  function loadDatingProfile() {
+    return api('/dating/profile').then(function (data) {
+      state.datingProfile = data.profile || { profile_created: false };
+      return state.datingProfile;
+    });
+  }
+  function datingActive(p) {
+    return !!(p && p.profile_created && p.dating_visible && p.show_city &&
+      p.has_location && !p.dating_suspended);
+  }
+  function loadDating() {
+    els.datingBody.replaceChildren(loadingBox('Dating wird geladen …'));
+    loadDatingProfile().then(function (p) {
+      renderDating();
+      if (datingActive(p)) loadDatingCards();
+    }).catch(function (e) {
+      els.datingBody.replaceChildren(errorBox(e.message, loadDating));
+    });
+  }
+  function datingSteps(p) {
+    var steps = [
+      [!!(p && p.profile_created), 'Dating-Profil selbst erstellt'],
+      [!!(p && p.profile_created && p.show_city),
+        'Stadt anzeigen aktiviert' + (p && p.city ? ' (deine Stadt: ' + p.city + ')' : '')],
+      [!!(p && p.profile_created && p.has_location),
+        'Grober Standort aktiviert (genaue Koordinaten werden nie gezeigt)'],
+      [!!(p && p.dating_visible), 'Dating aktiv und sichtbar']
+    ];
+    var ul = el('ul', 'flvc-steps');
+    steps.forEach(function (s) {
+      var li = el('li', s[0] ? 'done' : '');
+      li.appendChild(el('span', 'mark', s[0] ? '✅' : '⬜'));
+      li.appendChild(el('span', null, s[1]));
+      ul.appendChild(li);
+    });
+    return ul;
+  }
+  function renderDating() {
+    var body = els.datingBody;
+    var p = state.datingProfile;
+    body.replaceChildren();
+    if (!p) { body.appendChild(loadingBox('Dating wird geladen …')); return; }
+
+    if (p.dating_suspended) {
+      var paused = el('div', 'flvc-card');
+      paused.appendChild(el('h2', null, '⏸️ Dating pausiert'));
+      paused.appendChild(el('p', null,
+        'Dein Dating ist gerade von der Moderation pausiert. Du wirst nicht angezeigt und kannst keine Profile sehen oder schreiben. Bitte wende dich an den Support.'));
+      if (p.profile_created) {
+        var viewProfile = el('button', 'flvc-btn ghost', 'Profil ansehen / löschen');
+        viewProfile.type = 'button';
+        viewProfile.addEventListener('click', openDatingProfileForm);
+        paused.appendChild(viewProfile);
+      }
+      body.appendChild(paused);
+      body.appendChild(datingSteps(p));
+      return;
+    }
+
+    if (!p.profile_created) {
+      var intro = el('div', 'flvc-card');
+      intro.appendChild(el('h2', null, '💘 Noch kein Dating-Profil'));
+      intro.appendChild(el('p', null,
+        'Dating ist für dich noch komplett aus: keine Profile, keine Matches, keine Nachrichten. ' +
+        'Erstelle dein Dating-Profil selbst, aktiviere Stadt und groben Standort – erst dann geht es los. ' +
+        'Es gibt keine Fake-Profile und niemand wird automatisch ins Dating gesteckt.'));
+      var create = el('button', 'flvc-btn primary', 'Dating-Profil erstellen');
+      create.type = 'button';
+      create.addEventListener('click', openDatingProfileForm);
+      intro.appendChild(create);
+      body.appendChild(intro);
+      body.appendChild(datingSteps(p));
+      return;
+    }
+
+    if (!datingActive(p)) {
+      var setup = el('div', 'flvc-card');
+      setup.appendChild(el('h2', null, '💘 Dating fast bereit'));
+      setup.appendChild(el('p', null,
+        'Dein Dating-Profil existiert, aber Dating ist noch nicht aktiv. ' +
+        'Solange ein Schritt unten fehlt, siehst du keine Profile und kannst nicht schreiben – ' +
+        'und andere sehen dich auch nicht.'));
+      var edit = el('button', 'flvc-btn primary', 'Profil & Stadt bearbeiten');
+      edit.type = 'button';
+      edit.addEventListener('click', openDatingProfileForm);
+      setup.appendChild(edit);
+      body.appendChild(setup);
+      body.appendChild(datingSteps(p));
+      return;
+    }
+
+    /* Aktiv: Modus + Karten + Profil-Aktionen */
+    var bar = el('div', 'flvc-filters');
+    bar.setAttribute('role', 'group');
+    bar.setAttribute('aria-label', 'Dating-Modus');
+    [['discover', '💘 Entdecken'], ['nearby', '📍 In der Nähe']].forEach(function (m) {
+      var b = el('button', 'flvc-filter' + (state.datingMode === m[0] ? ' on' : ''), m[1]);
+      b.type = 'button';
+      b.setAttribute('aria-pressed', state.datingMode === m[0] ? 'true' : 'false');
+      b.addEventListener('click', function () {
+        state.datingMode = m[0]; renderDating(); loadDatingCards();
+      });
+      bar.appendChild(b);
+    });
+    var editBtn = el('button', 'flvc-filter', '✏️ Mein Profil');
+    editBtn.type = 'button';
+    editBtn.addEventListener('click', openDatingProfileForm);
+    bar.appendChild(editBtn);
+    var pauseBtn = el('button', 'flvc-filter', '⏸️ Pausieren');
+    pauseBtn.type = 'button';
+    pauseBtn.addEventListener('click', function () {
+      confirmAction('Dating pausieren?',
+        'Du wirst sofort unsichtbar. Alle Matches und Match-Chats werden beendet und kommen beim Wieder-Einschalten nicht zurück.',
+        'Ja, pausieren', function () {
+          return api('/dating/profile', { method: 'POST',
+            body: { dating_visible: false } }).then(function () {
+              toast('Dating pausiert. Du bist nicht mehr sichtbar.');
+              state.datingCards = [];
+              return loadDatingProfile().then(renderDating);
+            });
+        });
+    });
+    bar.appendChild(pauseBtn);
+    body.appendChild(bar);
+
+    if (state.datingMode === 'nearby') {
+      var radiusRow = el('div', 'flvc-sort-row');
+      radiusRow.appendChild(el('p', 'flvc-room-count',
+        'Nur grobe Entfernung, nie genaue Koordinaten.'));
+      var label = el('label', 'flvc-sort-label', 'Radius ');
+      var select = el('select', 'flvc-sort');
+      select.setAttribute('aria-label', 'Radius in Kilometern');
+      [5, 10, 25, 50, 100].forEach(function (km) {
+        var opt = el('option', null, km + ' km');
+        opt.value = String(km);
+        if (km === state.nearbyRadius) opt.selected = true;
+        select.appendChild(opt);
+      });
+      select.addEventListener('change', function () {
+        state.nearbyRadius = num(select.value) || 50;
+        loadDatingCards();
+      });
+      label.appendChild(select);
+      radiusRow.appendChild(label);
+      body.appendChild(radiusRow);
+    }
+    var cardsBox = el('div');
+    cardsBox.id = 'flvc-dating-cards';
+    cardsBox.appendChild(loadingBox('Profile werden geladen …'));
+    body.appendChild(cardsBox);
+    /* Karten erst nach dem echten Laden rendern (kein Leer-Flackern);
+       loadDatingCards wird von den Aufrufern direkt danach gestartet. */
+  }
+  function loadDatingCards() {
+    if (!datingActive(state.datingProfile)) return Promise.resolve();
+    var url = state.datingMode === 'nearby'
+      ? '/nearby?radius=' + encodeURIComponent(state.nearbyRadius)
+      : '/dating/discover';
+    return api(url).then(function (data) {
+      state.datingCards = Array.isArray(data.profiles) ? data.profiles
+        : Array.isArray(data.people) ? data.people : [];
+      renderDatingCards();
+    }).catch(function (e) {
+      var box = $('flvc-dating-cards');
+      if (box) box.replaceChildren(errorBox(e.message, loadDatingCards));
+      /* Gate-Fehler (Profil/Stadt weg): ehrlich zurück in den Setup-Stand. */
+      if (e.code && e.code.indexOf('dating_') === 0) {
+        loadDatingProfile().then(renderDating).catch(function () {});
+      }
+    });
+  }
+  function renderDatingCards() {
+    var box = $('flvc-dating-cards');
+    if (!box) return;
+    box.replaceChildren();
+    if (!state.datingCards.length) {
+      box.appendChild(emptyBox('💘',
+        state.datingMode === 'nearby'
+          ? 'Gerade ist niemand in diesem Radius sichtbar. Das ist ehrlich leer – keine Fake-Profile. Versuche einen größeren Radius oder Entdecken.'
+          : 'Gerade keine weiteren Profile für deine Suche. Das ist ehrlich leer – keine Fake-Profile. Passe Alter/Entfernung in deinem Profil an oder schau später wieder vorbei.',
+        'Erneut laden', loadDatingCards));
+      return;
+    }
+    var count = el('p', 'flvc-room-count',
+      state.datingCards.length === 1 ? '1 Profil' : state.datingCards.length + ' Profile');
+    box.appendChild(count);
+    state.datingCards.forEach(function (card) {
+      box.appendChild(datingCardEl(card));
+    });
+  }
+  function datingCardEl(card) {
+    var wrap = el('article', 'flvc-dating-card');
+    var head = el('div', 'flvc-dating-head');
+    head.appendChild(avatar(card));
+    var titleBox = el('div');
+    var name = nameOf(card);
+    var age = num(card.age);
+    titleBox.appendChild(el('h2', 'flvc-dating-name',
+      name + (age != null ? ', ' + age : '') + (card.premium ? ' ⭐' : '')));
+    var meta = [];
+    if (card.username) meta.push('@' + str(card.username));
+    if (card.city) meta.push('📍 ' + str(card.city));
+    if (card.distance_label) meta.push(str(card.distance_label));
+    if (card.gender && GENDER_LABELS[card.gender]) meta.push(GENDER_LABELS[card.gender]);
+    if (meta.length) titleBox.appendChild(el('p', 'flvc-dating-meta', meta.join(' · ')));
+    head.appendChild(titleBox);
+    var menu = personMenuBtn({ kind: 'dating', userId: card.id, name: name });
+    menu.style.marginLeft = 'auto';
+    head.appendChild(menu);
+    wrap.appendChild(head);
+
+    var photo = Array.isArray(card.photos) ? card.photos[0] : null;
+    if (photo && /^\/api\/media\//.test(String(photo))) {
+      var img = document.createElement('img');
+      img.className = 'flvc-msg-img';
+      img.alt = 'Foto von ' + name;
+      img.loading = 'lazy';
+      img.style.marginTop = '14px';
+      img.addEventListener('error', function () { img.remove(); });
+      img.src = String(photo);
+      wrap.appendChild(img);
+    }
+    if (str(card.bio).trim()) wrap.appendChild(el('p', 'flvc-dating-bio', str(card.bio)));
+    if (str(card.looking_for).trim()) {
+      wrap.appendChild(el('p', 'flvc-dating-meta', 'Sucht: ' + str(card.looking_for)));
+    }
+    var interests = str(card.interests).split(',')
+      .map(function (s) { return s.trim(); }).filter(Boolean).slice(0, 10);
+    if (interests.length) {
+      var tags = el('div', 'flvc-tags');
+      interests.forEach(function (t) { tags.appendChild(el('span', 'flvc-tag', t)); });
+      wrap.appendChild(tags);
+    }
+    var actions = el('div', 'flvc-swipe-actions');
+    var pass = el('button', 'flvc-btn ghost', '✕ Weiter');
+    pass.type = 'button';
+    pass.setAttribute('aria-label', name + ' überspringen');
+    pass.addEventListener('click', function () { swipeCard(card, false, false, pass); });
+    var like = el('button', 'flvc-btn primary', '❤️ Like');
+    like.type = 'button';
+    like.setAttribute('aria-label', name + ' liken');
+    like.addEventListener('click', function () { swipeCard(card, true, false, like); });
+    var superLike = el('button', 'flvc-btn ghost super', '💘 Super-Herz');
+    superLike.type = 'button';
+    superLike.setAttribute('aria-label', name + ' ein Super-Herz senden');
+    superLike.addEventListener('click', function () { swipeCard(card, true, true, superLike); });
+    actions.appendChild(pass);
+    actions.appendChild(like);
+    actions.appendChild(superLike);
+    wrap.appendChild(actions);
+    wrap.appendChild(el('p', 'flvc-note',
+      'Schreiben geht erst, wenn ihr euch gegenseitig liked (Match).'));
+    return wrap;
+  }
+  function swipeCard(card, liked, superLike, btn) {
+    withBusy('swipe-' + card.id, btn, '…', function () {
+      return api('/dating/swipe', { method: 'POST', body: {
+        to_user_id: card.id, liked: liked, super_like: superLike
+      } }).then(function (data) {
+        state.datingCards = state.datingCards.filter(function (c) {
+          return String(c.id) !== String(card.id);
+        });
+        renderDatingCards();
+        if (data && data.matched) {
+          toast('💘 Match mit „' + nameOf(card) + '“! Ihr könnt jetzt im Postfach schreiben.');
+          var box = $('flvc-dating-cards');
+          if (box) {
+            var matchBox = el('div', 'flvc-card');
+            matchBox.appendChild(el('h2', null, '💘 Match mit ' + nameOf(card)));
+            matchBox.appendChild(el('p', null,
+              'Ihr habt euch gegenseitig geliked. Jetzt dürft ihr euch schreiben – im Postfach.'));
+            var open = el('button', 'flvc-btn primary', '📬 Zum Postfach');
+            open.type = 'button';
+            open.addEventListener('click', function () { showTab('inbox'); });
+            matchBox.appendChild(open);
+            box.prepend(matchBox);
+          }
+        } else if (liked) {
+          toast(superLike ? 'Super-Herz gesendet. 💘' : 'Like gesendet. ❤️');
+        }
+      });
+    }).catch(function (e) { toast(e.message); });
+  }
+
+  /* Dating-Profil-Formular */
+  function dpField(id) { return $(id); }
+  function openDatingProfileForm() {
+    var p = state.datingProfile || {};
+    var prefs = p.preferences || {};
+    $('flvc-dating-profile-title').textContent = p.profile_created
+      ? 'Dating-Profil bearbeiten' : 'Dating-Profil erstellen';
+    dpField('flvc-dp-gender').value = p.gender || '';
+    dpField('flvc-dp-bio').value = p.bio || '';
+    dpField('flvc-dp-interests').value = p.interests || '';
+    dpField('flvc-dp-looking').value = p.looking_for || '';
+    dpField('flvc-dp-looking-gender').value = prefs.looking_for_gender || '';
+    dpField('flvc-dp-age-min').value = prefs.age_min != null ? prefs.age_min : 18;
+    dpField('flvc-dp-age-max').value = prefs.age_max != null ? prefs.age_max : 120;
+    dpField('flvc-dp-distance').value =
+      prefs.max_distance_km != null ? String(prefs.max_distance_km) : '50';
+    dpField('flvc-dp-show-city').checked = !!p.show_city;
+    dpField('flvc-dp-show-distance').checked = !!p.show_distance;
+    dpField('flvc-dp-visible').checked = !!p.dating_visible;
+    $('flvc-dp-submit').textContent = p.profile_created
+      ? 'Dating-Profil speichern' : 'Dating-Profil erstellen';
+    $('flvc-dp-delete').hidden = !p.profile_created;
+    $('flvc-dp-error').hidden = true;
+    ['flvc-dp-bio', 'flvc-dp-interests', 'flvc-dp-looking'].forEach(function (id) {
+      dpField(id).dispatchEvent(new Event('input'));
+    });
+    renderDpLocationBox();
+    openSheet('dating-profile');
+  }
+  function renderDpLocationBox() {
+    var p = state.datingProfile || {};
+    var box = $('flvc-dp-location-box');
+    box.replaceChildren();
+    if (!p.profile_created) {
+      box.appendChild(el('div', null,
+        '📍 Schritt 1: Profil erstellen und speichern. Schritt 2: Danach hier den groben Standort aktivieren. Schritt 3: Stadt anzeigen + Dating aktiv einschalten.'));
+      dpField('flvc-dp-visible').disabled = true;
+      return;
+    }
+    if (p.has_location) {
+      box.appendChild(el('div', null,
+        '📍 Grober Standort ist aktiviert' +
+        (p.city ? ' · deine Stadt: ' + p.city : '') +
+        '. Genaue Koordinaten werden nie gezeigt.'));
+      var remove = el('button', 'flvc-btn ghost sm', 'Standort entfernen');
+      remove.type = 'button';
+      remove.addEventListener('click', function () {
+        confirmAction('Standort entfernen?',
+          'Dating wird sofort deaktiviert, Stadt/Entfernung ausgeblendet und alle Matches beendet.',
+          'Ja, entfernen', function () {
+            return api('/dating/location', { method: 'DELETE' }).then(function () {
+              toast('Standort entfernt. Dating ist aus.');
+              return loadDatingProfile().then(function () {
+                renderDpLocationBox(); renderDating();
+              });
+            });
+          });
+      });
+      box.appendChild(remove);
+      dpField('flvc-dp-visible').disabled = false;
+    } else {
+      box.appendChild(el('div', null,
+        '📍 Für Dating fehlt noch dein grober Standort. Er wird serverseitig gerundet gespeichert; andere sehen nur Stadt und grobe Entfernung, nie genaue Koordinaten.'));
+      var activate = el('button', 'flvc-btn primary sm', 'Groben Standort aktivieren');
+      activate.type = 'button';
+      activate.addEventListener('click', function () { activateLocation(activate); });
+      box.appendChild(activate);
+      dpField('flvc-dp-visible').disabled = true;
+      dpField('flvc-dp-visible').checked = false;
+    }
+  }
+  function activateLocation(btn) {
+    if (!navigator.geolocation) {
+      toast('Dein Gerät/Browser gibt keinen Standort her. Dating bleibt ohne groben Standort aus.');
+      return;
+    }
+    withBusy('dating-location', btn, 'Standort wird geholt …', function () {
+      return new Promise(function (resolve, reject) {
+        navigator.geolocation.getCurrentPosition(resolve, reject,
+          { timeout: 15000, maximumAge: 300000 });
+      }).then(function (pos) {
+        return api('/dating/location', { method: 'POST', body: {
+          latitude: pos.coords.latitude, longitude: pos.coords.longitude
+        } });
+      }).then(function () {
+        toast('Grober Standort aktiviert. Jetzt Stadt anzeigen + Dating aktiv einschalten und speichern.');
+        return loadDatingProfile().then(renderDpLocationBox);
+      });
+    }).catch(function (e) {
+      toast(e && e.code === 1
+        ? 'Standort wurde abgelehnt. Ohne groben Standort bleibt Dating aus.'
+        : (e && e.message) || 'Standort konnte nicht geholt werden.');
+    });
+  }
+  [['flvc-dp-bio', 'flvc-dp-bio-count'],
+   ['flvc-dp-interests', 'flvc-dp-interests-count'],
+   ['flvc-dp-looking', 'flvc-dp-looking-count']].forEach(function (pair) {
+    var input = $(pair[0]), out = $(pair[1]);
+    if (!input || !out) return;
+    var sync = function () { out.textContent = input.value.length + '/' + input.maxLength; };
+    input.addEventListener('input', sync); sync();
+  });
+  $('flvc-dating-profile-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var errBox = $('flvc-dp-error');
+    function fail(msg, focusId) {
+      errBox.textContent = msg; errBox.hidden = false;
+      if (focusId) dpField(focusId).focus();
+    }
+    var gender = dpField('flvc-dp-gender').value;
+    var bio = dpField('flvc-dp-bio').value.trim();
+    var interests = dpField('flvc-dp-interests').value.trim();
+    var looking = dpField('flvc-dp-looking').value.trim();
+    var lookingGender = dpField('flvc-dp-looking-gender').value;
+    var ageMin = num(dpField('flvc-dp-age-min').value);
+    var ageMax = num(dpField('flvc-dp-age-max').value);
+    var showCity = dpField('flvc-dp-show-city').checked;
+    var visible = dpField('flvc-dp-visible').checked && !dpField('flvc-dp-visible').disabled;
+    if (!gender) return fail('Bitte dein Geschlecht wählen.', 'flvc-dp-gender');
+    if (!bio) return fail('Bitte kurz etwas über dich schreiben (Bio).', 'flvc-dp-bio');
+    if (!interests) return fail('Bitte mindestens ein Interesse angeben.', 'flvc-dp-interests');
+    if (!looking) return fail('Bitte angeben, was du suchst.', 'flvc-dp-looking');
+    if (!lookingGender) return fail('Bitte wählen, wen du suchst.', 'flvc-dp-looking-gender');
+    if (ageMin == null || ageMax == null || ageMin < 18 || ageMax > 120 || ageMax < ageMin) {
+      return fail('Alter bitte von 18 bis 120 Jahren angeben (von ≤ bis).', 'flvc-dp-age-min');
+    }
+    if (visible && !showCity) {
+      return fail('Für aktives Dating musst du „Stadt anzeigen“ einschalten.', 'flvc-dp-show-city');
+    }
+    errBox.hidden = true;
+    var wasCreated = !!(state.datingProfile && state.datingProfile.profile_created);
+    withBusy('dating-profile-save', $('flvc-dp-submit'), 'Wird gespeichert …', function () {
+      return api('/dating/profile', { method: 'POST', body: {
+        gender: gender, bio: bio, interests: interests, looking_for: looking,
+        looking_for_gender: lookingGender, age_min: ageMin, age_max: ageMax,
+        max_distance_km: num(dpField('flvc-dp-distance').value),
+        show_city: showCity,
+        show_distance: dpField('flvc-dp-show-distance').checked,
+        dating_visible: visible
+      } }).then(function (data) {
+        return loadDatingProfile().then(function (p) {
+          renderDating();
+          if (datingActive(p)) {
+            closeSheets();
+            toast('💘 Dating ist aktiv. Viel Erfolg!');
+            loadDatingCards();
+          } else if (!wasCreated) {
+            toast('Dating-Profil erstellt. Jetzt groben Standort aktivieren.');
+            renderDpLocationBox();
+            $('flvc-dating-profile-title').textContent = 'Dating-Profil bearbeiten';
+            $('flvc-dp-submit').textContent = 'Dating-Profil speichern';
+            $('flvc-dp-delete').hidden = false;
+          } else {
+            closeSheets();
+            toast(data && data.matches_dissolved
+              ? 'Gespeichert. Dating ist aus, Matches wurden beendet.'
+              : 'Dating-Profil gespeichert.');
+          }
+        });
+      });
+    }).catch(function (err) { fail(err.message); });
+  });
+  $('flvc-dp-delete').addEventListener('click', function () {
+    closeSheets();
+    confirmAction('Dating-Profil löschen?',
+      'Dein Dating-Profil, Filter, grober Standort, Swipes und alle Matches/Chats werden gelöscht bzw. beendet. Blockierungen und Meldungen bleiben bestehen. Danach ist Dating wieder komplett aus, bis du es selbst neu erstellst.',
+      'Ja, löschen', function () {
+        return api('/dating/profile', { method: 'DELETE' }).then(function () {
+          toast('Dating-Profil gelöscht. Dating ist komplett aus.');
+          state.datingCards = [];
+          return loadDatingProfile().then(renderDating);
+        });
+      });
+  });
+
+  /* ================= Postfach: Match-Chats =================
+     Ohne aktives Dating-Profil + Stadt wird /inbox gar nicht erst
+     aufgerufen (ehrlich geschlossen statt Server-Fehler). */
+  function loadInbox() {
+    els.inboxBody.replaceChildren(loadingBox('Postfach wird geladen …'));
+    var profilePromise = state.datingProfile !== undefined
+      ? Promise.resolve(state.datingProfile) : loadDatingProfile();
+    return profilePromise.then(function (p) {
+      if (!datingActive(p)) {
+        state.inbox = null; state.inboxLoaded = false;
+        setTabBadge('inbox', 0);
+        renderInboxLocked(p);
+        return null;
+      }
+      return api('/inbox').then(function (data) {
+        state.inbox = Array.isArray(data.conversations) ? data.conversations : [];
+        state.inboxLoaded = true;
+        setTabBadge('inbox', num(data.unread_total) || 0);
+        renderInbox();
+      });
+    }).catch(function (e) {
+      if (e.code && e.code.indexOf('dating_') === 0) {
+        state.datingProfile = undefined;
+        loadDatingProfile().then(renderInboxLocked).catch(function () {
+          els.inboxBody.replaceChildren(errorBox(e.message, loadInbox));
+        });
+        return;
+      }
+      els.inboxBody.replaceChildren(errorBox(e.message, loadInbox));
+    });
+  }
+  function renderInboxLocked(p) {
+    var body = els.inboxBody;
+    body.replaceChildren();
+    var card = el('div', 'flvc-card');
+    card.appendChild(el('h2', null, '🔒 Noch keine Match-Chats'));
+    card.appendChild(el('p', null,
+      !(p && p.profile_created)
+        ? 'Du hast noch kein Dating-Profil. Match-Chats gibt es erst nach selbst erstelltem Dating-Profil mit Stadt und gegenseitigem Match – vorher ist hier ehrlich nichts.'
+        : 'Dein Dating ist nicht aktiv (Profil, Stadt, grober Standort und Sichtbarkeit müssen an sein). Match-Chats sind deshalb geschlossen.'));
+    var go = el('button', 'flvc-btn primary', '💘 Zum Dating');
+    go.type = 'button';
+    go.addEventListener('click', function () { showTab('dating'); });
+    card.appendChild(go);
+    body.appendChild(card);
+  }
+  function renderInbox() {
+    var body = els.inboxBody;
+    body.replaceChildren();
+    if (!state.inboxLoaded) {
+      if (state.datingProfile !== undefined && !datingActive(state.datingProfile)) {
+        renderInboxLocked(state.datingProfile);
+      } else {
+        body.appendChild(loadingBox('Postfach wird geladen …'));
+      }
+      return;
+    }
+    var q = els.inboxSearch.value.trim().toLowerCase();
+    var unreadOnly = els.inboxUnreadOnly.checked;
+    var list = (state.inbox || []).filter(function (c) {
+      var unread = num(c.unread) || 0;
+      if (unreadOnly && unread === 0) return false;
+      if (!q) return true;
+      return nameOf(c.user).toLowerCase().indexOf(q) !== -1 ||
+        str(c.user && c.user.username).toLowerCase().indexOf(q) !== -1 ||
+        str(c.last_body).toLowerCase().indexOf(q) !== -1;
+    });
+    if (!(state.inbox || []).length) {
+      body.appendChild(emptyBox('📬',
+        'Noch keine Matches. Sobald ihr euch im Dating gegenseitig liked, erscheint der Chat hier – vorher kann dir niemand schreiben.',
+        '💘 Zum Dating', function () { showTab('dating'); }));
+      return;
+    }
+    if (!list.length) {
+      body.appendChild(emptyBox('🔎',
+        unreadOnly ? 'Keine ungelesenen Chats.' : 'Kein Chat passt zu deiner Suche.'));
+      return;
+    }
+    list.forEach(function (conv) {
+      var unread = num(conv.unread) || 0;
+      var row = el('button', 'flvc-inbox-row');
+      row.type = 'button';
+      row.appendChild(avatar(conv.user));
+      var main = el('div', 'flvc-inbox-main');
+      main.appendChild(el('div', 'flvc-inbox-name', nameOf(conv.user) +
+        (conv.user && conv.user.premium ? ' ⭐' : '')));
+      var preview;
+      if (str(conv.last_body).trim()) {
+        preview = (state.myId != null &&
+          String(conv.last_sender_id) === String(state.myId) ? 'Du: ' : '') +
+          str(conv.last_body);
+      } else {
+        preview = '💘 Match! Noch keine Nachricht – schreib die erste.';
+      }
+      main.appendChild(el('div', 'flvc-inbox-preview' + (unread ? ' unread' : ''), preview));
+      row.appendChild(main);
+      var side = el('div', 'flvc-inbox-side');
+      side.appendChild(el('div', null,
+        relativeLabel(conv.last_at || conv.matched_at)));
+      if (unread) {
+        side.appendChild(el('span', 'flvc-unread-dot',
+          unread > 99 ? '99+' : String(unread)));
+      }
+      row.appendChild(side);
+      row.setAttribute('aria-label', 'Chat mit ' + nameOf(conv.user) +
+        (unread ? ', ' + unread + ' ungelesen' : ''));
+      row.addEventListener('click', function () { openMatch(conv); });
+      body.appendChild(row);
+    });
+  }
+  if (els.inboxSearch) els.inboxSearch.addEventListener('input', renderInbox);
+  if (els.inboxUnreadOnly) els.inboxUnreadOnly.addEventListener('change', renderInbox);
+
+  /* ================= Postfach: Aktivitäten ================= */
+  var ACTIVITY_FILTERS = [
+    ['all', 'Alle'], ['follow', '👥 Folgen'], ['like', '❤️ Likes'],
+    ['comment', '💬 Kommentare'], ['gift', '🎁 Geschenke'],
+    ['repost', '🔁 Empfehlungen']
+  ];
+  var ACTIVITY_ICONS = {
+    follow: '👥', follow_request: '✉️', like: '❤️', comment: '💬',
+    gift: '🎁', repost: '🔁'
+  };
+  function loadActivity() {
+    els.activityBody.replaceChildren(loadingBox('Aktivitäten werden geladen …'));
+    return api('/me/activity?type=' + encodeURIComponent(state.activityFilter))
+      .then(function (data) {
+        state.activity = {
+          items: Array.isArray(data.activity) ? data.activity : [],
+          unread: num(data.unread) || 0,
+          readAt: data.read_at || null
+        };
+        renderActivity();
+      }).catch(function (e) {
+        els.activityBody.replaceChildren(errorBox(e.message, loadActivity));
+      });
+  }
+  function renderActivity() {
+    els.activityFilters.replaceChildren();
+    ACTIVITY_FILTERS.forEach(function (f) {
+      var b = el('button', 'flvc-filter' +
+        (state.activityFilter === f[0] ? ' on' : ''), f[1]);
+      b.type = 'button';
+      b.setAttribute('aria-pressed', state.activityFilter === f[0] ? 'true' : 'false');
+      b.addEventListener('click', function () {
+        state.activityFilter = f[0]; loadActivity();
+      });
+      els.activityFilters.appendChild(b);
+    });
+    var body = els.activityBody;
+    body.replaceChildren();
+    if (!state.activity) return;
+    if (state.activity.unread > 0) {
+      var mark = el('button', 'flvc-btn ghost sm',
+        '✓ Alle als gelesen markieren (' + state.activity.unread + ' neu)');
+      mark.type = 'button';
+      mark.style.marginTop = '10px';
+      mark.addEventListener('click', function () {
+        withBusy('activity-read', mark, '…', function () {
+          return api('/me/activity/read', { method: 'POST', body: {} })
+            .then(function () { toast('Aktivitäten als gelesen markiert.'); loadActivity(); });
+        }).catch(function (e) { toast(e.message); });
+      });
+      body.appendChild(mark);
+    }
+    if (!state.activity.items.length) {
+      body.appendChild(emptyBox('🔔',
+        'Noch keine Aktivitäten. Hier erscheinen echte Follower, Likes, Kommentare und Geschenke – nichts Erfundenes.'));
+      return;
+    }
+    state.activity.items.forEach(function (item) {
+      var unread = !state.activity.readAt ||
+        str(item.created_at) > str(state.activity.readAt);
+      var row = el('div', 'flvc-activity' + (unread ? ' unread' : ''));
+      row.appendChild(el('span', null, ACTIVITY_ICONS[item.type] || '🔔'));
+      var main = el('div');
+      main.appendChild(el('span', 'txt', str(item.text)));
+      main.appendChild(el('span', 'when', relativeLabel(item.created_at) +
+        (item.created_at ? ' · ' + dayLabel(item.created_at) + ' ' +
+          timeLabel(item.created_at) : '')));
+      row.appendChild(main);
+      if (item.type === 'follow_request') {
+        row.appendChild(smallBtn('Ansehen', 'ghost', function () { showTab('friends'); }));
+      }
+      body.appendChild(row);
+    });
+  }
+
+  /* ================= Match-Chat (nur nach Match) ================= */
+  function openMatch(conv) {
+    state.match = conv;
+    state.matchMessages = [];
+    state.matchHasOlder = true;
+    state.matchNearBottom = true;
+    els.matchName.textContent = nameOf(conv.user);
+    els.matchMeta.textContent = 'Ihr habt ein Match 💘' +
+      (conv.user && conv.user.username ? ' · @' + str(conv.user.username) : '');
+    els.matchMessages.replaceChildren(loadingBox('Nachrichten werden geladen …'));
+    setStatus(els.matchStatus, '');
+    els.matchJump.hidden = true;
+    els.matchEmojiPanel.hidden = true;
+    setView('match');
+    window.scrollTo(0, 0);
+    loadMatchMessages(true).then(startMatchPolling, startMatchPolling);
+  }
+  function closeMatch() {
+    stopMatchPolling();
+    state.match = null;
+    state.matchMessages = [];
+    els.matchInput.value = '';
+    syncMatchSend();
+  }
+  function startMatchPolling() {
+    stopMatchPolling();
+    state.matchPollTimer = setInterval(function () {
+      if (document.visibilityState !== 'visible') return;
+      if (!state.match || els.matchView.hidden) return;
+      loadMatchMessages(false).catch(function () {});
+    }, 4000);
+  }
+  function stopMatchPolling() {
+    if (state.matchPollTimer) {
+      clearInterval(state.matchPollTimer);
+      state.matchPollTimer = null;
+    }
+  }
+  function mergeMatchMessages(list) {
+    var byId = {};
+    state.matchMessages.forEach(function (m) { byId[String(m.id)] = m; });
+    var changed = false;
+    list.forEach(function (m) {
+      if (!m || m.id == null) return;
+      var old = byId[String(m.id)];
+      if (old) {
+        if (!!old.read_at !== !!m.read_at) { old.read_at = m.read_at; changed = true; }
+      } else {
+        state.matchMessages.push(m);
+        changed = true;
+      }
+    });
+    state.matchMessages.sort(function (a, b) {
+      return (num(a.id) || 0) - (num(b.id) || 0);
+    });
+    return changed;
+  }
+  function markMatchRead() {
+    if (!state.match) return;
+    api('/messages/read', { method: 'POST',
+      body: { match_id: state.match.match_id } }).catch(function () {});
+  }
+  function matchGone(message) {
+    toast(message || 'Dieser Chat ist nicht mehr verfügbar (Match beendet oder Dating aus).');
+    closeMatch();
+    state.datingProfile = undefined;
+    showTab('inbox');
+  }
+  function loadMatchMessages(initial) {
+    if (!state.match || state.matchPolling) return Promise.resolve();
+    state.matchPolling = true;
+    var matchId = state.match.match_id;
+    return api('/messages?match_id=' + encodeURIComponent(matchId))
+      .then(function (data) {
+        if (!state.match || String(state.match.match_id) !== String(matchId)) return;
+        var list = Array.isArray(data.messages) ? data.messages : [];
+        if (initial) state.matchHasOlder = list.length >= 50;
+        var changed = mergeMatchMessages(list);
+        setStatus(els.matchStatus, '');
+        if (initial || changed) renderMatchMessages(initial);
+        if (initial || state.matchNearBottom) markMatchRead();
+      }).catch(function (e) {
+        if (!state.match || String(state.match.match_id) !== String(matchId)) return;
+        if (e.status === 403 || e.status === 404) { matchGone(e.message); return; }
+        if (initial) {
+          els.matchMessages.replaceChildren(errorBox(e.message, function () {
+            els.matchMessages.replaceChildren(loadingBox('Nachrichten werden geladen …'));
+            loadMatchMessages(true).catch(function () {});
+          }));
+        } else {
+          setStatus(els.matchStatus, e.message, true);
+        }
+        throw e;
+      }).then(function () { state.matchPolling = false; },
+              function (e) { state.matchPolling = false; throw e; });
+  }
+  function loadOlderMatch(btn) {
+    if (!state.match || !state.matchMessages.length) return;
+    var matchId = state.match.match_id;
+    var oldest = state.matchMessages[0].id;
+    withBusy('match-older', btn, 'Lädt …', function () {
+      return api('/messages?match_id=' + encodeURIComponent(matchId) +
+        '&before_id=' + encodeURIComponent(oldest)).then(function (data) {
+          if (!state.match || String(state.match.match_id) !== String(matchId)) return;
+          var list = Array.isArray(data.messages) ? data.messages : [];
+          state.matchHasOlder = list.length >= 50;
+          mergeMatchMessages(list);
+          renderMatchMessages('keep');
+        });
+    }).catch(function (e) { toast(e.message); });
+  }
+  function renderMatchMessages(forceScroll) {
+    var box = els.matchMessages;
+    var keepPos = forceScroll === 'keep';
+    var wasNear = (!keepPos && forceScroll) || state.matchNearBottom ||
+      box.scrollHeight - box.scrollTop - box.clientHeight < 90;
+    var prevHeight = box.scrollHeight, prevTop = box.scrollTop;
+    var prevCount = box.querySelectorAll('.flvc-msg-row').length;
+    box.replaceChildren();
+    if (state.matchHasOlder && state.matchMessages.length) {
+      var older = el('button', 'flvc-btn ghost flvc-older', 'Ältere Nachrichten laden');
+      older.type = 'button';
+      older.addEventListener('click', function () { loadOlderMatch(older); });
+      box.appendChild(older);
+    }
+    if (!state.matchMessages.length) {
+      var empty = el('div', 'flvc-chat-empty');
+      empty.appendChild(el('span', 'big', '💘'));
+      empty.appendChild(el('div', null,
+        'Ihr habt ein Match! Noch keine Nachrichten – schreib die erste. Bleib freundlich und respektvoll.'));
+      box.appendChild(empty);
+      return;
+    }
+    var lastMineId = null;
+    state.matchMessages.forEach(function (m) { if (m.mine) lastMineId = m.id; });
+    var lastDay = '';
+    state.matchMessages.forEach(function (m) {
+      var day = dayLabel(m.created_at);
+      if (day && day !== lastDay) {
+        lastDay = day;
+        box.appendChild(el('div', 'flvc-day', day));
+      }
+      var row = el('div', 'flvc-msg-row' + (m.mine ? ' mine' : ''));
+      row.appendChild(avatar(m.mine ? { display_name: 'Du' } : state.match.user));
+      var wrap = el('div', 'flvc-msg-wrap');
+      wrap.appendChild(el('p', 'flvc-msg-who',
+        m.mine ? 'Du' : nameOf(state.match.user)));
+      wrap.appendChild(el('div', 'flvc-msg', str(m.body)));
+      var time = el('p', 'flvc-msg-time', timeLabel(m.created_at));
+      if (m.mine && String(m.id) === String(lastMineId)) {
+        time.appendChild(document.createTextNode(' · '));
+        time.appendChild(el('span', m.read_at ? 'flvc-read-state' : '',
+          m.read_at ? '✓✓ Gelesen' : '✓ Gesendet'));
+      }
+      wrap.appendChild(time);
+      row.appendChild(wrap);
+      box.appendChild(row);
+    });
+    var grew = state.matchMessages.length > prevCount;
+    if (keepPos) {
+      box.scrollTop = prevTop + (box.scrollHeight - prevHeight);
+    } else if (wasNear) {
+      box.scrollTop = box.scrollHeight;
+      state.matchNearBottom = true;
+      els.matchJump.hidden = true;
+    } else if (grew && !forceScroll) {
+      els.matchJump.hidden = false;
+    }
+  }
+  els.matchMessages.addEventListener('scroll', function () {
+    var box = els.matchMessages;
+    state.matchNearBottom =
+      box.scrollHeight - box.scrollTop - box.clientHeight < 90;
+    if (state.matchNearBottom) els.matchJump.hidden = true;
+  });
+  els.matchJump.addEventListener('click', function () {
+    els.matchMessages.scrollTop = els.matchMessages.scrollHeight;
+    state.matchNearBottom = true;
+    els.matchJump.hidden = true;
+    markMatchRead();
+  });
+  function syncMatchSend() {
+    els.matchSend.disabled = !els.matchInput.value.trim() || !!state.busy['match-send'];
+    var count = $('flvc-match-count');
+    var n = els.matchInput.value.length;
+    count.hidden = n < 800;
+    count.textContent = n + '/1000';
+    count.classList.toggle('warn', n >= 1000);
+  }
+  els.matchInput.addEventListener('input', function () {
+    els.matchInput.style.height = 'auto';
+    els.matchInput.style.height = Math.min(els.matchInput.scrollHeight, 120) + 'px';
+    syncMatchSend();
+  });
+  els.matchInput.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      if (els.matchSendForm.requestSubmit) els.matchSendForm.requestSubmit();
+      else sendMatchMessage();
+    }
+  });
+  els.matchSendForm.addEventListener('submit', function (e) {
+    e.preventDefault();
+    sendMatchMessage();
+  });
+  function sendMatchMessage() {
+    var body = els.matchInput.value.trim();
+    if (!body || !state.match) return;
+    if (body.length > 1000) { toast('Nachricht: maximal 1000 Zeichen.'); return; }
+    var matchId = state.match.match_id;
+    withBusy('match-send', els.matchSend, 'Senden …', function () {
+      return api('/moderation/check-text', { method: 'POST',
+        body: { text: body, context: 'chat' } }).then(function () {
+        return api('/messages', { method: 'POST', body: {
+          match_id: matchId, body: body, client_msg_id: clientMsgId()
+        } });
+      }).then(function () {
+        els.matchInput.value = '';
+        els.matchInput.style.height = 'auto';
+        els.matchEmojiPanel.hidden = true;
+        state.matchNearBottom = true;
+        els.matchJump.hidden = true;
+        syncMatchSend();
+        /* Echte Nachricht vom Server holen statt lokal zu erfinden. */
+        return loadMatchMessages(false).catch(function () {});
+      });
+    }).then(syncMatchSend, function (e) {
+      syncMatchSend();
+      if (e.status === 403 || e.status === 404) matchGone(e.message);
+      else toast(e.message); /* Text bleibt im Feld */
+    });
+  }
+  EMOJIS.forEach(function (e) {
+    var b = el('button', 'flvc-emoji', e);
+    b.type = 'button';
+    b.setAttribute('aria-label', 'Emoji ' + e + ' einfügen');
+    b.addEventListener('click', function () {
+      var start = els.matchInput.selectionStart != null
+        ? els.matchInput.selectionStart : els.matchInput.value.length;
+      var end = els.matchInput.selectionEnd != null
+        ? els.matchInput.selectionEnd : start;
+      els.matchInput.value = (els.matchInput.value.slice(0, start) + e +
+        els.matchInput.value.slice(end)).slice(0, 1000);
+      els.matchInput.focus();
+      els.matchInput.dispatchEvent(new Event('input'));
+    });
+    els.matchEmojiPanel.appendChild(b);
+  });
+  els.matchEmojiOpen.addEventListener('click', function () {
+    var open = els.matchEmojiPanel.hidden;
+    els.matchEmojiPanel.hidden = !open;
+    els.matchEmojiOpen.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (open) els.matchInput.focus();
+  });
+  $('flvc-match-back').addEventListener('click', function () {
+    closeMatch();
+    showTab('inbox');
+  });
+  $('flvc-match-menu-open').addEventListener('click', function () {
+    if (!state.match) return;
+    var conv = state.match;
+    var list = $('flvc-action-list');
+    list.replaceChildren();
+    $('flvc-action-title').textContent = nameOf(conv.user);
+    list.appendChild(actionButton('🚩 Melden',
+      'Geht an die Flivanto-Moderation / den Admin.', false, function () {
+      openReport({ kind: 'match', userId: conv.user.id, name: nameOf(conv.user) });
+    }));
+    list.appendChild(actionButton('💔 Match aufheben',
+      'Der Chat wird für beide geschlossen. Ihr könnt euch danach nicht mehr schreiben.',
+      false, function () {
+        closeSheets();
+        confirmAction('Match aufheben?',
+          'Das Match mit „' + nameOf(conv.user) + '“ wird beendet und der Chat geschlossen.',
+          'Ja, aufheben', function () {
+            return api('/unmatch', { method: 'POST',
+              body: { match_id: conv.match_id } }).then(function () {
+                toast('Match aufgehoben.');
+                closeMatch();
+                showTab('inbox');
+              });
+          });
+      }));
+    list.appendChild(actionButton('⛔ Blockieren',
+      'Beendet das Match und entfernt Folgen in beide Richtungen.', true, function () {
+      closeSheets();
+      confirmAction('Person blockieren?',
+        '„' + nameOf(conv.user) + '“ wird blockiert und das Match beendet.',
+        'Ja, blockieren', function () {
+          return blockPerson({ kind: 'match', userId: conv.user.id,
+            name: nameOf(conv.user) });
+        });
+    }));
+    openSheet('action');
+  });
+
+  /* Echte Zähler für die Bereichs-Badges (still, wenn nicht angemeldet).
+     Inbox wird nur gezählt, wenn Dating wirklich aktiv ist. */
+  function loadBadges() {
+    api('/follow-requests').then(function (data) {
+      setTabBadge('friends',
+        Array.isArray(data.incoming) ? data.incoming.length : 0);
+    }).catch(function () {});
+    loadDatingProfile().then(function (p) {
+      if (!datingActive(p)) { setTabBadge('inbox', 0); return; }
+      return api('/inbox').then(function (data) {
+        setTabBadge('inbox', num(data.unread_total) || 0);
+      });
+    }).catch(function () {});
+  }
+
   /* ================= Start ================= */
+  setView('rooms');
   renderRooms();          // zeigt ehrlich „werden geladen …“
   loadRooms();
+  loadBadges();           // echte Zähler: Follow-Anfragen + Match-Postfach
 })();
