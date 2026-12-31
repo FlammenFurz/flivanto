@@ -332,9 +332,16 @@
       /* Snapshot 57 (1163): keine IP-/lokalen Hosts als Profil-Link
          (https://127.0.0.1, .local/.internal/.localhost) - nur echte
          oeffentliche https-Adressen wie im Backend-Vertrag. */
+      /* Snapshot 58 (1263): Punkt am Ende / leere Labels / numerische
+         TLD umgingen die IP-/Lokal-Pruefung (127.0.0.1., foo.local.).
+         Nur echte Hostnamen: Labels alphanumerisch mit Bindestrich,
+         TLD mit Buchstaben. */
+      var labels = host.split('.');
+      var hostOk = labels.length >= 2 && labels.every(function (l) {
+        return /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(l);
+      }) && /^([a-z]{2,}|xn--[a-z0-9-]+)$/.test(labels[labels.length - 1]);
       if (u.protocol !== 'https:' || u.username || u.password ||
-          host.indexOf('.') < 0 || host.indexOf(':') >= 0 ||
-          /^\d{1,3}(\.\d{1,3}){3}$/.test(host) ||
+          !hostOk ||
           /\.(local|internal|localhost|invalid|test)$/.test(host)) return null;
       return u.href;
     } catch (e) { return null; }
@@ -705,7 +712,11 @@
       var f = file.files && file.files[0];
       status.textContent = '';
       if (!f) return;
-      if (IMG_TYPES.indexOf(f.type) < 0) {
+      /* Snapshot 58 (1261): Manche Android-Galerien liefern keinen
+         MIME-Typ - dann entscheidet die Endung + echtes Dekodieren
+         unten (Canvas sendet ohnehin nur WebP/JPEG ans Backend). */
+      var extOk = /\.(jpe?g|png|webp|gif)$/i.test(f.name || '');
+      if (IMG_TYPES.indexOf(f.type) < 0 && !(f.type === '' && extOk)) {
         clearPick('⚠️ Nur JPEG, PNG, WebP oder GIF (HEIC/iPhone-Format bitte vorher als JPEG exportieren). Nichts wurde geändert.');
         return;
       }
@@ -801,10 +812,17 @@
         /* Snapshot 57 (1161): Echo muss der eigene Server-Pfad zum
            Bildtyp sein (/api/profile/avatar|banner/<name>) - eine
            fremde https-URL mit /profile/avatar/ darin oder ein
-           data:-Echo ist kein gespeichertes Bild. */
+           data:-Echo ist kein gespeichertes Bild.
+           Snapshot 58 (1261): Der Pfad enthaelt den Benutzernamen
+           exakt wie registriert - Grossbuchstaben (MrFlammenfurz)
+           duerfen den Erfolg nicht verwerfen; dafuer muss es der
+           EIGENE Name sein (fremdes Bild = kein Erfolg), kein '..'. */
+        var ownName = String((state.me && state.me.username) || '');
         var ownPath = new RegExp('^/(api/)?profile/' + kind +
-          '/[a-z0-9._-]+(\\?v=[0-9a-f]{8,64})?$');
-        if (!url || !ownPath.test(url)) {
+          '/([A-Za-z0-9][A-Za-z0-9._-]*)(\\?v=[0-9a-f]{8,64})?$');
+        var mEcho = url && ownPath.exec(url);
+        if (!mEcho || mEcho[2] === '.' || mEcho[2] === '..' ||
+            (ownName && mEcho[2] !== ownName)) {
           throw new Error('Server hat keine neue Bild-URL zurückgegeben.');
         }
         imgBust = Date.now();
@@ -826,7 +844,10 @@
         if (echoed === undefined) {
           throw new Error('Server hat das Entfernen nicht bestätigt.');
         }
-        if (safeImgUrl(echoed)) {
+        /* Snapshot 58 (1262): Entfernt ist nur null/'' im Echo -
+           ein kaputter/fremder Wert ist kein Erfolg, nur weil
+           safeImgUrl ihn nicht anzeigt. */
+        if (echoed !== null && echoed !== '') {
           throw new Error('Server meldet das Bild noch als gespeichert.');
         }
         imgBust = Date.now();
@@ -1181,11 +1202,14 @@
           if (!Array.isArray(saved)) {
             throw new Error('Server hat die Links nicht bestätigt.');
           }
-          var echoed = profileLinks({ profile_links: saved }, null);
-          var same = echoed.length === out.length && out.every(
+          /* Snapshot 58 (1264): Roh-Echo exakt vergleichen - das
+             gefilterte profileLinks() haette zusaetzliche/kaputte
+             Eintraege oder fehlende Labels weggeschoent. */
+          var same = saved.length === out.length && out.every(
             function (l, i) {
-              return echoed[i].url === l.url &&
-                echoed[i].label === l.label;
+              var s = saved[i];
+              return s && typeof s === 'object' &&
+                s.url === l.url && s.label === l.label;
             });
           if (!same) {
             throw new Error('Server meldet andere Links als gesendet.');
@@ -1485,10 +1509,13 @@
   var WALLET_FLOOR = { coins: 6711409396, diamonds: 55500000000 };
   function isMainAdminMe() {
     var me = state.me || {};
-    /* Snapshot 56 (1080): eigenes Haupt-Admin-Konto bleibt auch bei
-       fehlendem can_admin-Flag geschuetzt (nur eigene Ansicht). */
-    return me.is_main_admin === true || me.is_main_admin === 1 ||
-      String(me.username || '').toLowerCase() === 'mrflammenfurz';
+    /* Snapshot 58 (1265): wie Backend - der Name allein vergibt
+       nichts. Sonst wuerde ein gleichnamiges Nicht-Admin-Konto den
+       Floor als Fake-Guthaben angezeigt bekommen. Haupt-Admin =
+       is_main_admin ODER (MrFlammenfurz UND Admin-Flag/Rang). */
+    if (me.is_main_admin === true || me.is_main_admin === 1) return true;
+    return String(me.username || '').toLowerCase() === 'mrflammenfurz' &&
+      (me.is_admin === true || me.is_admin === 1 || canAdmin(me));
   }
   /* Snapshot 50 (452): Ausgebbar ist nur, was ueber dem Floor liegt.
      Anzeige bleibt Serverstand (per MAX angehoben), Tausch/Shop duerfen
@@ -1526,6 +1553,16 @@
     /* Snapshot 51 (574): Shop darf keinen aelteren Katalog-Stand nutzen. */
     if (typeof shopState !== 'undefined' && shopState.catalog) {
       shopState.catalog.wallet = w;
+      /* Snapshot 58 (1267): Offenen Shop mit neuem Guthaben neu
+         zeichnen - sonst bleiben Kauf-Knoepfe nach Tausch/Admin-
+         Aenderung falsch gesperrt/freigegeben (Floor-Anzeige alt).
+         Waehrend eines Kaufs nicht (Kauf-Ablauf zeichnet selbst). */
+      var shopAcc = document.getElementById('flv-shop-acc');
+      var shopBody = shopAcc && shopAcc.querySelector('.flv-acc-body');
+      if (shopBody && shopAcc.open && !shopState.buying &&
+          shopBody.querySelector('[data-buy],[data-shop-cat]')) {
+        renderShop(shopBody);
+      }
     }
     var body = $('#flv-wallet-body'); if (!body) return;
     /* Snapshot 52 (652): Neuzeichnen (z. B. Shop-Katalog/Kauf-Fehler)
@@ -1717,7 +1754,7 @@
          ['gift', '🎁 Geschenk'], ['purchase', '🛒 Kauf'],
          ['subscription', '⭐ Abo'], ['bonus', '🎉 Bonus'],
          ['reward', '🎉 Belohnung'], ['topup', '💳 Aufladung'], ['refund', '↩️ Rückbuchung'],
-         ['payout', '💸 Auszahlung'], ['subscription', '⭐ Abo'],
+         ['payout', '💸 Auszahlung'],
          ['admin_adjust', '🛡️ Admin-Anpassung']].map(function (o) {
           return '<option value="' + o[0] + '"' + (txKind === o[0] ? ' selected' : '') +
             '>' + o[1] + '</option>';
@@ -1764,7 +1801,12 @@
            bauen - der Server kennt kein format=csv (JSON = kein CSV). */
         if (!txs.length) return toast('Keine Buchungen zum Herunterladen.');
         var q = function (v) {
-          return '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+          var s = String(v == null ? '' : v);
+          /* Snapshot 58 (1269): CSV-Formel-Injection - Titel/Details
+             aus Serverdaten duerfen in Excel/Sheets keine Formel
+             werden (=, +, -, @, Tab/CR am Anfang entschaerfen). */
+          if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+          return '"' + s.replace(/"/g, '""') + '"';
         };
         var lines = [['Beleg', 'Datum', 'Art', 'Titel', 'Details',
           'Coins', 'Diamanten', 'Coins danach', 'Diamanten danach']
@@ -1845,10 +1887,13 @@
       (isMainAdminMe() ? ' – dein geschütztes Mindestguthaben bleibt stehen.' : '.') + '</p>';
     return '<div class="flv-shop-item"><div class="flv-shop-head"><span>' +
       esc(item.icon || '🛒') + ' <b>' + esc(item.name || item.id) + '</b></span>' +
-      (item.duration_days ? '<span class="flv-note">' + fmtNum(item.duration_days) +
-        ' Tage</span>' : '') + '</div>' +
+      /* Snapshot 58 (1268): Dauer/Gutschrift nur als echte positive
+         ganze Zahl - 'false'/negativ/kaputt ist keine Angabe. */
+      (validPrice(item.duration_days) ? '<span class="flv-note">' +
+        fmtNum(item.duration_days) + ' Tage</span>' : '') + '</div>' +
       (item.description ? '<p class="flv-note">' + esc(item.description) + '</p>' : '') +
-      (item.grant_type === 'coins' || item.grant_type === 'diamonds'
+      ((item.grant_type === 'coins' || item.grant_type === 'diamonds') &&
+        validPrice(item.grant_amount)
         ? '<p class="flv-note">Du erhältst: ' + fmtNum(item.grant_amount) + ' ' +
           (item.grant_type === 'coins' ? '🪙 Coins' : '💎 Diamanten') + '</p>' : '') +
       '<div class="flv-row">' + btns + '</div></div>';
@@ -1873,7 +1918,11 @@
       seenCat[k] = true; return true;
     });
     var buyable = function (i) {
-      return i.purchasable !== false && i.id != null && String(i.id) !== '' &&
+      /* Snapshot 58 (1268): purchasable nur true/1 oder gar nicht
+         angegeben - 'false'/0 ist kein kaufbarer Artikel (Geschenke
+         bleiben Live-only und tauchen nicht als Kauf auf). */
+      return (i.purchasable === undefined || i.purchasable === true ||
+        i.purchasable === 1) && i.id != null && String(i.id) !== '' &&
         (validPrice(i.price_coins) || validPrice(i.price_diamonds));
     };
     var cats = [{ id: 'all', label: 'Alle', icon: '🛒' }]
@@ -1908,7 +1957,9 @@
       return numVal(pk.price_eur) > 0 &&
         (numVal(pk.coins) > 0 || numVal(pk.diamonds) > 0);
     });
-    var providers = arrOf(topup.providers);
+    var providers = arrOf(topup.providers).filter(function (pr) {
+      return pr.label || pr.id; /* kein 'undefined' als Anbieter */
+    });
     /* Snapshot 54 (866): Echtgeld bleibt deaktiviert, bis Zahlung echt
        steht - Pakete nur als deaktivierte Vorschau, kein Kauf-Knopf. */
     var topupEnabled = topup.enabled === true ||
@@ -1925,12 +1976,17 @@
       (topup.message ? ' ' + esc(topup.message) : '') + '</p>' +
       (providers.length ? '<p class="flv-note">Geplante Zahlung: ' +
         esc(providers.map(function (pr) {
-          return (pr.label || pr.id) + (pr.enabled === true ? '' : ' (noch nicht aktiv)');
+          /* Auch ein 'enabled'-Anbieter ist hier kein Kaufweg. */
+          return (pr.label || pr.id) + (pr.enabled === true
+            ? ' (Kauf hier noch nicht verfügbar)' : ' (noch nicht aktiv)');
         }).join(' · ')) + '</p>' : '') +
       (packs.length ? packs.map(function (pk) {
+        /* Snapshot 58 (1268): positive Waehrung nennen, nicht 0 Coins
+           bei einem Diamanten-Paket. */
+        var pkCoins = numVal(pk.coins) > 0;
         return '<div class="flv-kv"><span>' + esc(pk.name ||
-          (fmtNum(pk.coins != null ? pk.coins : pk.diamonds) + ' ' +
-           (pk.coins != null ? 'Coins' : 'Diamanten'))) +
+          (fmtNum(pkCoins ? pk.coins : pk.diamonds) + ' ' +
+           (pkCoins ? 'Coins' : 'Diamanten'))) +
           '</span><b>' + esc(fmtEur(pk.price_eur)) + ' · deaktiviert</b></div>';
       }).join('') : '');
     body.innerHTML = topupHtml +
@@ -2507,7 +2563,11 @@
         kvRow('Gesperrt', fmtNum(s.banned)) +
         kvRow('Offene Meldungen', fmtNum(s.open_reports)) +
         kvRow('Aktive Sitzungen', fmtNum(s.active_sessions)) +
-        kvRow('Echtgeld-Aufladung', r.real_money_topup_enabled === true ? 'aktiv' : 'nicht aktiviert');
+        /* Snapshot 58 (1270): fehlendes Feld = unbekannt ('–'),
+           nicht ehrlich als 'nicht aktiviert' behauptet. */
+        kvRow('Echtgeld-Aufladung', r.real_money_topup_enabled === true
+          ? 'aktiv' : r.real_money_topup_enabled === false
+          ? 'nicht aktiviert' : '–');
     }).catch(function (e) {
       if (seq !== adminState.overviewSeq) return;
       el.innerHTML = '<p class="flv-note">⚠️ ' + esc(e.message) + '</p>' +
@@ -2520,8 +2580,11 @@
   var RANK = { user: 0, moderator: 1, admin: 2, superadmin: 3 };
   function adminUserHtml(u, me) {
     var isSelf = Number(u.id) === Number(me.id);
+    /* Snapshot 58 (1266): Haupt-Admin NICHT per Benutzername
+       markieren - das Backend gibt is_main_admin nur an Superadmins,
+       ein einfacher Admin soll ihn nicht heraussuchen koennen.
+       Schutz bleibt serverseitig (Sperre/Rang/Senkung -> 403). */
     var isMain = u.is_main_admin === true || u.is_main_admin === 1 ||
-      String(u.username || '').toLowerCase() === 'mrflammenfurz' ||
       (isSelf && isMainAdminMe()); /* nur im Admin-Bereich sichtbar */
     /* Snapshot 42: eigener Rang aus /me (nur eigenes Konto). Gleich-/
        Höherrang-Ziele sperrt der Server - Buttons gleich ehrlich sperren.
@@ -2544,13 +2607,16 @@
       '<div class="flv-person"><div class="who"><b>' +
       esc(u.display_name || u.username) + '</b><span>@' + esc(u.username) +
       ' · ' + esc(u.role || 'user') +
-      (u.is_banned ? ' · 🚫 gesperrt' : '') +
-      (u.email_verified ? '' : ' · E-Mail offen') +
+      /* Snapshot 58 (1270): Flags nur als echtes true/1 - ein
+         String 'false' ist weder gesperrt noch bestaetigt. */
+      ((u.is_banned === true || u.is_banned === 1) ? ' · 🚫 gesperrt' : '') +
+      ((u.email_verified === true || u.email_verified === 1)
+        ? '' : ' · E-Mail offen') +
       (isSelf ? ' · du' : '') +
       (isMain ? ' · Haupt-Admin (geschützt)' : '') +
       '</span></div></div>' +
       '<div class="flv-row">' +
-      (u.is_banned
+      ((u.is_banned === true || u.is_banned === 1)
         ? '<button class="flv-btn sm alt" data-admin-act="unban"' +
           (unbanLocked ? ' disabled' : '') + '>Entsperren</button>'
         : '<button class="flv-btn sm danger" data-admin-act="ban"' +
