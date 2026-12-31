@@ -56,10 +56,11 @@ h1 .grad{background:linear-gradient(90deg,#ff2e88,#7b2bff,#22c8ff,#ff2e88);-webk
    Karten/Buttons springen nicht, wenn der echte Stand nachlaedt. */
 .news{display:flex;gap:10px;align-items:center;border:0;border-radius:18px;padding:13px 15px;margin:0 0 14px;background:linear-gradient(120deg,#2b0640,#12082e 65%);box-shadow:0 0 20px #7b2bff40;color:#e6e1ff;font-size:14px;line-height:1.4;overflow-wrap:anywhere}
 .news .nico{font-size:22px;flex:0 0 auto}.news b{color:#fff}
-#retryStand{border:0;border-radius:999px;padding:8px 14px;margin:0 0 14px;background:linear-gradient(90deg,#ff2e88,#7b2bff);color:#fff;font:inherit;font-weight:800;cursor:pointer;touch-action:manipulation}
+#retryStand{max-width:100%;overflow-wrap:anywhere;border:0;border-radius:999px;padding:8px 14px;margin:0 0 14px;background:linear-gradient(90deg,#ff2e88,#7b2bff);color:#fff;font:inherit;font-weight:800;cursor:pointer;touch-action:manipulation}
 #retryStand[hidden]{display:none}#retryStand:focus-visible{outline:2px solid #22c8ff;outline-offset:2px}
 #retryStand:disabled{opacity:.55;cursor:default}
-.card[aria-disabled="true"]{opacity:.82}
+/* 51 (501): Spezifitaet schlaegt .js-anim .card.in, sonst blieb die Abdunklung wirkungslos */
+.js-anim .card.in[aria-disabled="true"],.card[aria-disabled="true"]{opacity:.82;cursor:default}
 .statusline{color:#b9b3d9;font-size:13px;margin:2px 0 14px;min-height:18px;overflow-wrap:anywhere}
 .games{--d:.12s;--glow:#22c8ff59;background:linear-gradient(120deg,#062a3d,#12082e 65%);box-shadow:0 0 24px #22c8ff44}
 .games .btn{background:linear-gradient(90deg,#7b2bff,#22c8ff)}
@@ -82,7 +83,9 @@ body.anim-off .card,body.anim-off .card .ico,body.anim-off .card .btn,body.anim-
  .card .btn::after{display:none}
 }
 </style><noscript><style>.js-anim .card{opacity:1}#homeStatus{display:none}</style></noscript></head><body>
-<!-- Snapshot 50 (401-410): News-Verweis, Offline ohne alte Zahlen,
+<!-- Snapshot 51 (501-510): Doppel-Tipp-Timer, Offline-Queue,
+     Session-Retry, aria-busy, Animations-Pause ab Start.
+     Snapshot 50 (401-410): News-Verweis, Offline ohne alte Zahlen,
      Retry, Standalone-Ziele wie Shell, 320px-Feinschliff.
      Snapshot 49 (331-340): Spiele-Zahl aus echtem Katalog, Animationen
      pausieren ausserhalb/versteckt, Offline ehrlich, keine alten Zahlen.
@@ -98,7 +101,7 @@ body.anim-off .card,body.anim-off .card .ico,body.anim-off .card .btn,body.anim-
 <p class="sub">Tippe auf einen Bereich – oder unten in der Leiste.</p>
 <p class="statusline" id="homeStatus" role="status" aria-live="polite">Echter Stand wird geladen …</p>
 <button type="button" id="retryStand" hidden>Stand erneut laden</button>
-<p class="news" id="newsHint"><span class="nico" aria-hidden="true">📰</span><span><b>Neuigkeiten:</b> Was sich geändert hat, steht oben im <b>☰ Menü</b> unter <b>📰 News</b>.</span></p>
+<p class="news" id="newsHint"><span class="nico" aria-hidden="true">📰</span><span><b>Neuigkeiten:</b> Tippe oben auf <b>☰ Menü</b> und dann auf <b>📰 News</b> – dort steht, was sich geändert hat.</span></p>
 <noscript><p class="statusline">Bitte JavaScript aktivieren – sonst gehen die Bereiche hier nicht.</p></noscript>
 <button type="button" class="card live" id="cLive" aria-describedby="liveMeta" aria-label="Live öffnen: live gehen oder echte Lives ansehen"><span class="badge" id="liveBadge" hidden></span>
  <span class="ico" aria-hidden="true">🎥</span><span class="h">Live</span>
@@ -127,11 +130,13 @@ body.anim-off .card,body.anim-off .card .ico,body.anim-off .card .btn,body.anim-
 // Snapshot 48 (205): Doppel-Tipp auf eine Karte startet den Wechsel
 // nur einmal (sonst laedt die Shell denselben Bereich doppelt).
 // Nach 1,5 s / bei Rueckkehr (pageshow) gehen die Karten wieder.
-let leaving=false;
-function setLeaving(on){leaving=on;
+let leaving=false,leavingTimer=null;
+function setLeaving(on){leaving=on;clearTimeout(leavingTimer);leavingTimer=null;
  document.querySelectorAll('.card').forEach(c=>{if(on)c.setAttribute('aria-disabled','true');else c.removeAttribute('aria-disabled')})}
 function go(msg,path){if(leaving)return;setLeaving(true);
- setTimeout(()=>setLeaving(false),2500);
+ // 51 (502): Timer-Handle merken – ein alter Timer darf die Sperre
+ // eines neuen Tipps nach pageshow-Rueckkehr nicht frueh loesen.
+ leavingTimer=setTimeout(()=>setLeaving(false),2500);
  if(parent!==window)parent.postMessage(msg,location.origin);else location.href=path}
 if(parent===window){document.querySelector('.sub').textContent='Tippe auf einen Bereich.';
  document.getElementById('newsHint').innerHTML='<span class="nico" aria-hidden="true">📰</span><span><b>Neuigkeiten:</b> Öffne Flivanto über die Startseite – dort steht alles oben im <b>☰ Menü</b> unter <b>📰 News</b>.</span>'}
@@ -172,7 +177,11 @@ async function loadStand(){
  if(standLoading){standQueued=true;return} // 49 (335): Wunsch nicht verlieren
  standLoading=true;
  if(!navigator.onLine){ // 50 (401-410): offline keine alten Zahlen stehen lassen
-  standLoading=false;wasOffline=true;
+  // 51 (503): Queue leeren + Zeitstempel setzen, sonst loeste der
+  // naechste erfolgreiche Stand sofort einen zweiten aus und
+  // visibilitychange feuerte offline immer wieder.
+  standLoading=false;standQueued=false;standAt=Date.now();wasOffline=true;
+  $('homeStatus').removeAttribute('aria-busy');
   const b=$('liveBadge');b.hidden=true;b.textContent='';
   $('liveBtn').textContent='Jetzt live gehen →';
   meta('liveMeta','Live-Stand offline nicht ladbar');meta('ytMeta','Gemerkt-Stand offline nicht ladbar');
@@ -182,6 +191,7 @@ async function loadStand(){
   $('retryStand').hidden=false;
   standFirst=false;return}
  wasOffline=false;$('retryStand').hidden=true;
+ $('homeStatus').setAttribute('aria-busy','true'); // 51 (504)
  if(!standFirst)$('homeStatus').removeAttribute('aria-live');
  let ok=0,fail=0;
  const note401=e=>{if(e&&e.code===401)sessionGone=true};
@@ -234,10 +244,13 @@ async function loadStand(){
   // Snapshot 48 (208): Refresh schaltet aria-live ab – fuer diese
   // wichtige Meldung wieder an, damit Screenreader sie ansagen.
   $('homeStatus').setAttribute('aria-live','polite');
+  $('homeStatus').removeAttribute('aria-busy');
+  $('retryStand').hidden=true;setLeaving(true); // 51 (505): kein Retry/Tipp waehrend Weiterleitung
   $('homeStatus').textContent='Anmeldung abgelaufen – du wirst zur Anmeldung gebracht.';
   if(parent!==window)parent.postMessage('flivanto:session-expired',location.origin);
   else location.href='../index.html';
   return}
+ $('homeStatus').removeAttribute('aria-busy');
  const time=new Date().toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'});
  $('homeStatus').textContent=!fail
   ?'Echter Stand von '+time+' Uhr – aktualisiert sich jede Minute.'
@@ -280,6 +293,7 @@ addEventListener('online',()=>{
    else if(e.target.classList.contains('in'))e.target.classList.add('paused')})},{threshold:.12});
   cards.forEach(c=>io.observe(c));
  }catch(e){cards.forEach(show);return}
+ document.body.classList.toggle('anim-off',document.hidden); // 51 (506): auch wenn Seite versteckt startet
  document.addEventListener('visibilitychange',()=>{
   document.body.classList.toggle('anim-off',document.hidden)});
  setTimeout(()=>cards.forEach(show),2500);
