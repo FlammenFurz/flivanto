@@ -1246,6 +1246,15 @@
         // unerwartet starten, aber ehrlich melden statt still verfallen.
         state.guestWaitTimedOutFor = null;
         toast('Der Host hat dich als Gast angenommen. Tippe auf „Gast werden“, dann starten Kamera und Mikrofon.');
+      }else if(guestStatus === 'approved' && sameRoomId(state.guestWaitCancelledFor,room.id)
+               && !state.guestRequested && !isHost()){
+        // Snapshot 70 (KI2, 2412): Warten abgebrochen, aber der
+        // Server hatte die Anfrage noch offen und der Host hat sie
+        // angenommen. Kamera NICHT automatisch starten (der Abbruch
+        // versprach „Kamera bleibt aus“), ehrlich melden. Das Flag
+        // bleibt stehen und sperrt unten den Auto-Medienstart,
+        // bis die Person selbst 📷/🎙️ tippt oder das Live verlaesst.
+        toast('Der Host hat dich doch als Gast angenommen. Deine Kamera bleibt aus – tippe auf 📷 oder 🎙️, wenn du gesehen/gehört werden willst. Mitspielen geht auch ohne Kamera.');
       }
     }
     els.endBtn.hidden = !isHost();
@@ -1272,7 +1281,11 @@
       // Gast-Freigabe entzogen/entfernt: sofort nicht mehr senden.
       state.guestRequested = false; closeAllPeers(); stopMedia(); renderTiles();
       toast('Du bist kein Gast mehr in diesem Live. Kamera und Mikrofon sind aus.');
-    }else if(!beforePublishing && isPublisher()) enableMedia().then(()=>{ closeAllPeers(); syncPeers(); renderTiles(); }).catch(e=>{ if(state.room) toast(e.message); });
+    }else if(!beforePublishing && isPublisher()
+             && !(sameRoomId(state.guestWaitCancelledFor,room.id) && !state.guestRequested))
+      // Snapshot 70 (KI2, 2412): Nach abgebrochenem Warten kein
+      // Auto-Kamerastart bei spaeter Freigabe (siehe oben).
+      enableMedia().then(()=>{ closeAllPeers(); syncPeers(); renderTiles(); }).catch(e=>{ if(state.room) toast(e.message); });
   }
 
   function hostPerson(){ return players().find(p => p.role === 'host') || null; }
@@ -1377,8 +1390,10 @@
       const bgStream = list.length === 1 ? stream : null;
       if(bg && bg.srcObject !== (bgStream || null)) bg.srcObject = bgStream || null;
       tile.classList.toggle('has-video',!!stream?.getVideoTracks().some(t=>t.readyState === 'live' && !t.muted && t.enabled));
-      video.play?.().catch(()=>{});
-      if(bgStream) bg?.play?.().catch(()=>{});
+      // Snapshot 70 (KI2, 2411): play() nur wenn pausiert, nicht
+      // bei jedem Poll fuer alle 20 Kacheln neu anstossen.
+      if(video.paused) video.play?.().catch(()=>{});
+      if(bgStream && bg?.paused) bg.play?.().catch(()=>{});
     });
     existing.forEach((tile,id)=>{ if(!keep.has(id)) tile.remove(); });
   }
@@ -1571,6 +1586,11 @@
   function adaptBitrate(peer){
     const count = Math.max(1,publishers().length);
     const maxBitrate = count <= 2 ? 2500000 : count <= 4 ? 1200000 : count <= 9 ? 650000 : count <= 16 ? 350000 : 220000;
+    // Snapshot 70 (KI2, 2411): syncPeers laeuft bei jedem Poll
+    // (1,5 s) fuer bis 20 Peers – setParameters nur bei echter
+    // Aenderung der Stufe, nicht als Dauerfeuer.
+    if(peer.bitrate === maxBitrate) return;
+    peer.bitrate = maxBitrate;
     peer.pc.getSenders().filter(s=>s.track?.kind === 'video').forEach(sender=>{
       const params = sender.getParameters();
       params.encodings = params.encodings?.length ? params.encodings : [{}];
@@ -1594,7 +1614,13 @@
       : publishers()).filter(p=>!p.is_me && validId(p)).map(p=>Number(p.user_id)));
     const participantIds = new Set((state.room.participants || []).filter(validId).map(p=>Number(p.user_id)));
     for(const [id,peer] of [...state.peers]){
-      if(!participantIds.has(id) || (!desired.has(id) && !peer.incoming)
+      // Snapshot 70 (KI2, 2411): Auch eingehende Peers schliessen,
+      // wenn sie nicht mehr gewuenscht sind (Gast jenseits Host+19
+      // oder Gast wurde Zuschauer und publiziert nicht mehr).
+      // Sonst blieb ein unsichtbarer Peer mit Video/Bandbreite im
+      // Raum. Gewuenschte Peers (Publisher<->Zuschauer/Gast) stehen
+      // immer in desired, das schliesst keinen echten Peer.
+      if(!participantIds.has(id) || !desired.has(id)
         || ['failed','closed'].includes(peer.pc.connectionState)){
         peer.pc.close(); state.peers.delete(id);
       }else adaptBitrate(peer);
@@ -1706,7 +1732,10 @@
       if(!sameRoomId(state.room?.id,roomId)){ if(!state.room || !isPublisher()) stopMedia(); return; }
       // Snapshot 69 (KI2, 2316): Gast ohne Kamera/Mikro bleibt Gast
       // (mitspielen geht ohne Kamera) statt Rolle zurueckzusetzen.
-      state.guestRequested = false; closeAllPeers(); updateRoom(data.room);
+      state.guestRequested = false; closeAllPeers();
+      // Snapshot 70 (KI2, 2412): Freigabe-Antwort ohne Raum-Stand
+      // darf nicht abstuerzen (updateRoom(undefined)); Poll holt ihn.
+      if(data.room) updateRoom(data.room); else pollRoom();
       toast(mediaError ? 'Du bist Gast ohne Kamera und kannst mitspielen. Kamera/Mikro geht hier gerade nicht.'
         : (state.mediaNotice || 'Du bist jetzt Gast im Videochat.'));
     }catch(e){
@@ -1742,7 +1771,10 @@
       catch(e){ if(!hadMedia) stopMedia(); mediaError = e; }
       if(!sameRoomId(state.room?.id,roomId)){ if(!state.room || !isPublisher()) stopMedia(); return; }
       // Snapshot 69 (2316): Freigabe gilt auch ohne Kamera/Mikro.
-      state.guestRequested = false; closeAllPeers(); updateRoom(data.room);
+      state.guestRequested = false; closeAllPeers();
+      // Snapshot 70 (KI2, 2412): Freigabe-Antwort ohne Raum-Stand
+      // darf nicht abstuerzen (updateRoom(undefined)); Poll holt ihn.
+      if(data.room) updateRoom(data.room); else pollRoom();
       toast(mediaError ? 'Der Host hat dich als Gast angenommen – ohne Kamera kannst du mitspielen.'
         : (state.mediaNotice || 'Der Host hat dich als Gast angenommen.'));
     }catch(e){
@@ -1780,22 +1812,23 @@
       return;
     }
     state.decideBusy.add(userId);
+    const decideRoomId = state.room.id; // Snapshot 70 (KI2, 2412): Raumwechsel waehrend der Entscheidung
     $$(`[data-approve="${userId}"],[data-decline="${userId}"],[data-approve-bar="${userId}"],[data-decline-bar="${userId}"],[data-remove-guest="${userId}"]`)
       .forEach(b=>setBusy(b,true));
     try{
-      await api('/live/guest/decide',{method:'POST',body:{room_id:state.room.id,user_id:userId,approve}});
-      toast(approve ? 'Gast angenommen. Die Kamera der Person startet jetzt.'
+      await api('/live/guest/decide',{method:'POST',body:{room_id:decideRoomId,user_id:userId,approve}});
+      if(sameRoomId(state.room?.id,decideRoomId)) toast(approve ? 'Gast angenommen. Die Kamera der Person startet jetzt.'
         : kind === 'remove' ? 'Gast entfernt. Die Person ist jetzt Zuschauer.'
         : 'Gast-Anfrage abgelehnt.');
     }catch(e){
-      toast(e.code === 'network'
+      if(sameRoomId(state.room?.id,decideRoomId)) toast(e.code === 'network'
         ? 'Nicht sicher, ob die Entscheidung angekommen ist. Die Liste wird aktualisiert.'
         : e.message);
     }
     finally{
       state.decideBusy.delete(userId);
       state.playersSig = ''; if(state.room) renderPlayers();
-      pollRoom();
+      if(sameRoomId(state.room?.id,decideRoomId)) pollRoom();
     }
   }
 
@@ -1955,9 +1988,12 @@
       // Raumwechsel waehrend des Sendens: Buchung ist echt (Toast),
       // aber Effekt/Sheet/Message duerfen nicht im neuen Raum landen.
       const sameRoom = sameRoomId(state.room?.id,giftRoomId);
+      // Snapshot 70 (KI2, 2413): Fehlt coins in der Antwort, den
+      // echten Katalogpreis zeigen statt „undefined Coins“.
+      const shownCoins = Number(data.coins) > 0 ? Number(data.coins) : coins;
       if(sameRoom) els.giftMessage.textContent = data.duplicate
-        ? `${name} war schon gesendet · ${data.coins} Coins, nicht doppelt abgebucht`
-        : `${name} gesendet · ${data.coins} Coins`;
+        ? `${name} war schon gesendet · ${shownCoins.toLocaleString('de-DE')} Coins, nicht doppelt abgebucht`
+        : `${name} gesendet · ${shownCoins.toLocaleString('de-DE')} Coins`;
       toast('🎁 ' + name + ' gesendet');
       if(!sameRoom) return sent;
       pollRoom();
@@ -2213,31 +2249,35 @@
   // Nur fuer die eigene Umfrage des Hosts (kein Geschenk): Geschenk-
   // Umfragen/Abstimmungen erzeugt ausschliesslich der Server.
   async function createPoll(question,options){
-    if(!state.room) return false;
+    // Snapshot 70 (KI2, 2418): Eigene Umfrage nur Host, und eine
+    // Antwort aus dem alten Live meldet/pollt nicht im neuen.
+    if(!state.room || !isHost()) return false;
+    const roomId = state.room.id;
     try{
-      await api('/live/poll/create',{method:'POST',body:{room_id:state.room.id,question,options}});
-      toast('📊 Umfrage läuft: ' + question);
-      pollRoom();
+      await api('/live/poll/create',{method:'POST',body:{room_id:roomId,question,options}});
+      if(sameRoomId(state.room?.id,roomId)){ toast('📊 Umfrage läuft: ' + question); pollRoom(); }
       return true;
     }catch(e){
-      toast('Umfrage konnte nicht starten: ' + e.message);
+      if(sameRoomId(state.room?.id,roomId)) toast('Umfrage konnte nicht starten: ' + e.message);
       return false;
     }
   }
   // Host/Mod erledigt einen Server-Effekt (Song/Musikwunsch aus der
   // Queue, Gluecksrad-Ergebnis, Umfrage/Abstimmung schliessen).
   async function completeGiftEffect(effectId){
-    if(!state.room || state.interactive.busy) return;
+    if(!state.room || state.interactive.busy || !canModerate()) return; // Snapshot 70 (2418): nur Host/Mod
+    const roomId = state.room.id;
     state.interactive.busy = 'complete-' + effectId;
     state.interactive.sig = ''; renderInteractive();
     try{
       const data = await api('/live/gifts/effects/complete',{method:'POST',
-        body:{room_id:state.room.id,effect_id:Number(effectId)}});
-      toast(data.already_done ? '✅ War schon erledigt.' : '✅ Erledigt.');
-      state.interactive.sig = '';
-      pollRoom();
+        body:{room_id:roomId,effect_id:Number(effectId)}});
+      if(sameRoomId(state.room?.id,roomId)){
+        toast(data.already_done ? '✅ War schon erledigt.' : '✅ Erledigt.');
+        state.interactive.sig = ''; pollRoom();
+      }
     }catch(e){
-      toast('Konnte nicht erledigt werden: ' + e.message);
+      if(sameRoomId(state.room?.id,roomId)) toast('Konnte nicht erledigt werden: ' + e.message);
     }finally{
       state.interactive.busy = ''; renderInteractive();
     }
@@ -2258,27 +2298,33 @@
   async function votePoll(choice){
     const poll = state.room?.poll;
     if(!poll || !state.room || state.interactive.busy) return;
+    // Snapshot 70 (KI2, 2418): Nur echte Antwort-Indizes, und die
+    // eigene Stimme aus dem alten Live markiert im neuen nichts.
+    if(!Number.isInteger(choice) || choice < 0 || choice >= (poll.options || []).length) return;
+    const roomId = state.room.id;
     state.interactive.busy = 'vote';
     state.interactive.sig = ''; renderInteractive(); // Knöpfe sichtbar deaktiviert statt toter Zweit-Tipps
     try{
-      await api('/live/poll/vote',{method:'POST',body:{room_id:state.room.id,poll_id:poll.id,choice}});
-      state.interactive.myVotes[poll.id] = choice;
-      state.interactive.sig = '';
-      toast('✅ Stimme gezählt: ' + (poll.options?.[choice] || ''));
-      pollRoom();
-    }catch(e){ toast('Stimme konnte nicht gezählt werden: ' + e.message); }
+      await api('/live/poll/vote',{method:'POST',body:{room_id:roomId,poll_id:poll.id,choice}});
+      if(sameRoomId(state.room?.id,roomId)){
+        state.interactive.myVotes[poll.id] = choice;
+        state.interactive.sig = '';
+        toast('✅ Stimme gezählt: ' + (poll.options?.[choice] || ''));
+        pollRoom();
+      }
+    }catch(e){ if(sameRoomId(state.room?.id,roomId)) toast('Stimme konnte nicht gezählt werden: ' + e.message); }
     finally{ state.interactive.busy = ''; renderInteractive(); }
   }
   async function answerQuestion(id,text){
-    if(!state.room || !text) return false;
+    if(!state.room || !text || !canModerate()) return false; // Snapshot 70 (2418): nur Host/Mod antwortet
+    const roomId = state.room.id;
     try{
       await api('/live/question/answer',{method:'POST',
-        body:{room_id:state.room.id,question_id:Number(id),answer:String(text).slice(0,300)}});
-      state.interactive.sig = '';
-      pollRoom();
+        body:{room_id:roomId,question_id:Number(id),answer:String(text).slice(0,300)}});
+      if(sameRoomId(state.room?.id,roomId)){ state.interactive.sig = ''; pollRoom(); }
       return true;
     }catch(e){
-      toast('Antwort konnte nicht gesendet werden: ' + e.message);
+      if(sameRoomId(state.room?.id,roomId)) toast('Antwort konnte nicht gesendet werden: ' + e.message);
       return false;
     }
   }
@@ -2401,6 +2447,11 @@
     const kept = {};
     $$('[data-keep]',els.interactiveBody).forEach(el=>{ kept[el.dataset.keep] = el.value; });
     const focusKeep = document.activeElement?.dataset?.keep;
+    // Snapshot 70 (KI2, 2418): Offene Host-Umfrage bleibt offen,
+    // wenn eine neue Frage/ein Effekt das Panel neu zeichnet –
+    // sonst klappte sie beim Tippen zu (Fokus im geschlossenen
+    // details, Eingaben unsichtbar).
+    const hostPollOpen = !!els.interactiveBody.querySelector('.interactive-host-form[open]');
     ia.sig = sig;
     let html = '';
     // Gluecksrad: Server-Ergebnis anzeigen (max. 3 aktive), Animation
@@ -2435,7 +2486,10 @@
               ? 'data-poll-gift="' + esc(o) + '"'
               : 'data-poll-choice="' + i + '"';
             return '<button class="poll-option' + (mine === i ? ' is-mine' : '') + '" type="button" ' + attr
-              + (ia.busy === 'vote' ? ' disabled' : '') + '>'
+              // Snapshot 70 (KI2, 2413): Geschenk-Abstimmung heisst
+              // Geschenk senden – der Host kann sich selbst keins
+              // senden, Knopf ehrlich aus statt Fehler nach dem Tipp.
+              + (ia.busy === 'vote' || (poll.kind === 'gift' && isHost()) ? ' disabled' : '') + '>'
               + '<span class="poll-bar" style="width:' + pct + '%"></span>'
               + '<span class="poll-label"><span>' + esc(o) + (mine === i ? ' ✓' : '') + '</span>'
               + '<span>' + c.toLocaleString('de-DE') + (poll.kind === 'gift' ? ' Coins' : '') + ' · ' + pct + '%</span></span></button>';
@@ -2488,7 +2542,7 @@
         + '</div>';
     }
     if(isHost()){
-      html += '<details class="interactive-host-form"><summary>📊 Eigene Umfrage starten</summary><div class="host-poll-form" id="hostPollForm">'
+      html += '<details class="interactive-host-form"' + (hostPollOpen ? ' open' : '') + '><summary>📊 Eigene Umfrage starten</summary><div class="host-poll-form" id="hostPollForm">'
         + '<input data-keep="hostPollQ" maxlength="120" placeholder="Umfrage-Frage" aria-label="Umfrage-Frage">'
         + '<input data-keep="hostPoll1" maxlength="40" placeholder="Antwort 1" aria-label="Antwort 1">'
         + '<input data-keep="hostPoll2" maxlength="40" placeholder="Antwort 2" aria-label="Antwort 2">'
@@ -2613,6 +2667,19 @@
   async function gameAction(action,extra = {}){
     if(!state.room) return;
     const roomId = state.room.id;
+    // Snapshot 70 (KI2, 2416): Nur Host + Gaeste spielen, keine
+    // Bots/Zuschauer – auch wenn eine Aktion direkt ausgeloest
+    // wird statt ueber den (dann deaktivierten) Knopf.
+    if(action === 'join' && state.me?.role !== 'guest'){
+      toast('Nur Gäste spielen mit. Tippe auf 🙋 Gast werden, dann kannst du beitreten.'); return;
+    }
+    if(['start','begin','finish','end','close','rematch','invite'].includes(action) && !isHost()){
+      toast('Das macht nur der Host.'); return;
+    }
+    if(['move','roll','score','leave'].includes(action)
+       && state.room.game && !state.room.game.is_player){
+      toast('Nur Host und Gäste spielen mit – Zuschauer sehen zu.'); return;
+    }
     if(action === 'tap'){
       if(state.tapInFlight >= 3) return;
       state.tapInFlight++;
@@ -2620,7 +2687,7 @@
         const data = await api('/live/game/tap',{method:'POST',body:{room_id:roomId,...extra}});
         if(data.game && sameRoomId(state.room?.id,roomId)){ state.room.game = data.game; renderGame(); }
         return data;
-      }catch(e){ toast(e.message); }
+      }catch(e){ if(sameRoomId(state.room?.id,roomId)) toast(e.message); } // Snapshot 70 (2416): kein fremder Toast im neuen Live
       finally{ state.tapInFlight--; }
     }
     // Snapshot 69 (Hats): Mensch-Wuerfeln erst nach Zugende -
@@ -2641,7 +2708,7 @@
       if(!sameRoomId(state.room?.id,roomId)) return data;
       if(data.game){ state.room.game = data.game; if(data.game.type==='kniffel' && kniffelRollsLeft(data.game)===3) state.kniffelKept=[false,false,false,false,false]; renderGame(); rendered = true; state.playersSig = ''; renderPlayers(); }
       pollRoom(); return data;
-    }catch(e){ toast(e.message); }
+    }catch(e){ if(sameRoomId(state.room?.id,roomId)) toast(e.message); } // Snapshot 70 (2416)
     finally{
       if(state.gameBusy === action) state.gameBusy = '';
       /* Snapshot 58 Flackern: nach Erfolg NICHT nochmal alles neu
@@ -4529,8 +4596,11 @@
         if(!quizCanAnswer(view,game)){ toast('Gerade kannst du nicht antworten – warte auf die nächste Frage.'); return; }
         const extra = {action:'answer',answer_index:index,index,choice:index,option_index:index};
         if(view.question_index != null) extra.question_index = view.question_index;
+        const quizRoomId = state.room?.id;
         const data = await gameAction('move',extra);
-        if(data){
+        // Snapshot 70 (KI2, 2416): Antwort aus dem alten Live darf
+        // im neuen Live nichts als beantwortet markieren.
+        if(data && sameRoomId(state.room?.id,quizRoomId)){
           /* Eigene Antwort merken, falls die View sie noch nicht
              zeigt; der Server-Stand gewinnt immer (quizView). */
           state.quizAnswered = {key:view.key,index};
@@ -4550,9 +4620,14 @@
     if(!state.room || !isHost()) return;
     if(!force && Date.now() - state.battleRoomsAt < 15000) return;
     state.battleRoomsAt = Date.now();
+    const roomId = state.room.id;
     try{
       const data = await api('/live');
-      state.battleRooms = (data.live || []).filter(r=>!sameRoomId(r.id,state.room.id)); // Snapshot 68: eigenes Live nie als Gegner (String-/Zahl-ID)
+      // Snapshot 70 (KI2, 2418): Raumwechsel waehrend des Ladens –
+      // die alte Liste koennte das neue eigene Live als Gegner
+      // zeigen. Verwerfen, der neue Raum laedt seine eigene Liste.
+      if(!sameRoomId(state.room?.id,roomId)) return;
+      state.battleRooms = (data.live || []).filter(r=>!sameRoomId(r.id,roomId)); // Snapshot 68: eigenes Live nie als Gegner (String-/Zahl-ID)
       state.battleSig = ''; renderBattle();
     }catch(e){}
   }
@@ -4576,6 +4651,10 @@
     if(!battle){
       els.battleStatus.textContent = 'Kein Battle';
       loadBattleOpponents();
+      // Snapshot 70 (KI2, 2418): Gegner-/Modus-Auswahl beim
+      // Neuzeichnen (neues Live in der Liste) nicht verlieren.
+      const keepOpponent = $('#battleOpponent',els.battleBody)?.value || '';
+      const keepMode = $('#battleMode',els.battleBody)?.value || '';
       els.battleBody.innerHTML = `
         <p class="panel-note">5 Minuten Live gegen Live. Geschenke geben Punkte in Coin-Höhe, Herzen zählen ×3.</p>
         ${isHost() ? `<div class="battle-actions">
@@ -4590,6 +4669,10 @@
           <button id="battleRefreshBtn" class="secondary compact" type="button">Lives aktualisieren</button>
         </div>${state.battleRooms.length ? '' : '<p class="empty">Gerade ist kein anderes Live online, das du herausfordern kannst.</p>'}`
         : '<p class="empty">Der Host kann ein anderes Live zum Battle herausfordern. Du unterstützt mit Geschenken und Herzen.</p>'}`;
+      const oppSel = $('#battleOpponent',els.battleBody);
+      if(oppSel && keepOpponent && [...oppSel.options].some(o=>o.value === keepOpponent)) oppSel.value = keepOpponent;
+      const modeSel = $('#battleMode',els.battleBody);
+      if(modeSel && keepMode) modeSel.value = keepMode;
       const challenge = $('#battleChallengeBtn',els.battleBody);
       if(challenge) challenge.onclick = async () => {
         if(state.battleBusy) return;
@@ -4742,6 +4825,10 @@
     };
     els.previewWrap?.addEventListener('click',previewTap);
     els.previewWrap?.addEventListener('keydown',e=>{
+      // Snapshot 70 (KI2, 2419): Nur die Vorschau-Flaeche selbst,
+      // nicht der Kamera-Wechsel-Knopf darin – sonst schluckte
+      // preventDefault dessen Enter/Leertaste (Knopf per Tastatur tot).
+      if(e.target !== els.previewWrap) return;
       if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); previewTap(e); }
     });
     if(faceCtrl){
@@ -4780,6 +4867,7 @@
       try{
         if(!state.localStream?.active){ await enableMedia(); toast(state.mediaNotice || 'Mikrofon ist an.'); }
         else await retryMicrophone();
+        state.guestWaitCancelledFor = null; // Snapshot 70 (2412): selbst gestartet = Abbruch-Sperre erledigt
         viewerHint();
       }catch(e){ toast(e.message); }
       finally{ setBusy(els.micBtn,false); applyMediaState(); }
@@ -4790,6 +4878,7 @@
       try{
         if(!state.localStream?.active){ await enableMedia(); toast(state.mediaNotice || 'Kamera ist an.'); }
         else await retryCamera();
+        state.guestWaitCancelledFor = null; // Snapshot 70 (2412): selbst gestartet = Abbruch-Sperre erledigt
         viewerHint();
       }catch(e){ toast(e.message); }
       finally{ setBusy(els.cameraBtn,false); applyMediaState(); }
@@ -4916,6 +5005,13 @@
         emojiPicker.hidden = true; emojiBtn.setAttribute('aria-expanded','false');
       }
     });
+    // Snapshot 70 (KI2, 2415): Jeder Tipp im laufenden Live ist
+    // „Live schauen“ – YouTube in der Shell stoppt, auch wenn es
+    // dort zwischendurch wieder gestartet wurde. In der Lobby
+    // (kein Raum) stoppt nichts.
+    document.addEventListener('pointerdown',()=>{
+      if(state.room) stopYoutubeInShell();
+    },true);
     document.addEventListener('keydown',e => {
       if(e.key !== 'Escape') return;
       if(!els.toolsMenu.hidden){ setTools(false); els.toolsBtn.focus(); return; }
@@ -4998,6 +5094,10 @@
     }
     addEventListener('hashchange',applyHash);
   $$('.tab').forEach(tab=>tab.onclick=()=>{
+      // Snapshot 70 (KI2, 2415): Auch #live/#videochat-Hash oder
+      // Tab zurueck ins laufende Live stoppt YouTube (vorher nur
+      // Spiele/Battle/Geschenke ueber goFeature).
+      if(state.room) stopYoutubeInShell();
       // Snapshot 50 (KI2): Geschenke/Spiele/Battle nur im Live. In der
       // Lobby ehrlich auf dem Live-Tab bleiben statt einen Bereich als
       // aktiv zu zeigen, der gar nicht offen ist (goFeature meldet es).
