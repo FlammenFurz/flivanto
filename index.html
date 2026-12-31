@@ -324,6 +324,31 @@ nav .ico img{width:24px;height:24px;border:0;border-radius:50%;
    -58 vorbereitet (Koordinator prueft vor Veroeffentlichung). */
 #authAnim{background:radial-gradient(60% 50% at 20% 0,#ff2e88aa,transparent),radial-gradient(60% 50% at 90% 100%,#2255ffaa,transparent),#07031a}
 #drawer .grid button small{display:block;opacity:.75;font-size:13px;margin-top:2px}
+/* Snapshot 64 (1801-1810, KI1): Erststart-Willkommen/Onboarding.
+   6 Schritte im vorhandenen Sheet, ueberspringbar, einmalig pro
+   Konto (localStorage), manuell im Menue wieder oeffenbar.
+   Flaechen ohne Umrandung, grosse Tippflaechen, Handy zuerst. */
+.ob-progress{height:8px;border-radius:99px;background:#ffffff1c;overflow:hidden;margin:2px 0 6px}
+.ob-progress i{display:block;height:100%;border-radius:99px;
+ background:linear-gradient(90deg,#ff2e88,#7b2bff,#22c8ff)}
+.ob-step{opacity:.75;font-size:13px;margin:0 0 10px}
+.ob-body{font-size:16px;line-height:1.5;overflow-wrap:anywhere}
+.ob-body p{margin:0 0 10px}
+.ob-body ul{margin:0 0 10px;padding-left:20px}
+.ob-body li{margin:4px 0}
+.ob-avatar{width:84px;height:84px;border-radius:50%;object-fit:cover;
+ display:block;margin:4px auto 12px;background:#ffffff14}
+.ob-chips{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px;padding:0;list-style:none}
+.ob-chips li{background:#ffffff14;border-radius:999px;padding:8px 12px;
+ font-size:14px;font-weight:700;margin:0}
+.ob-actions{display:grid;gap:10px;margin-top:14px}
+.ob-actions button{min-height:50px;width:100%;font-size:15px}
+.ob-nav{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.ob-nav button{min-height:50px;font-size:15px}
+.ob-nav .wide{grid-column:1/-1}
+.ob-status{min-height:22px;color:#ffd166;font-size:14px;margin:10px 0 0;
+ overflow-wrap:anywhere}
+@media(max-width:360px){.ob-body{font-size:15px}.ob-avatar{width:72px;height:72px}}
 </style></head><body>
 <section id="gate" inert>
  <div class="logo">🔥 Fli<b>vanto</b></div>
@@ -392,7 +417,8 @@ nav .ico img{width:24px;height:24px;border:0;border-radius:50%;
 <button type="button" data-go="create/index.html#youtube">▶️ YouTube</button><button type="button" data-go="chat/index.html">💬 Chaträume</button></div>
 <h3>Mehr</h3><div class="grid">
 <button type="button" data-go="games/index.html" aria-label="Spiele-Raum öffnen: Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz, 8 Spiele">🎮 Spiele-Raum<small>8 Spiele</small></button><button type="button" data-go="live/index.html#videochat">🎥 Videochat</button>
-<button type="button" class="wide" data-go="create/index.html#camera">📷 Kamera &amp; Filter</button></div>
+<button type="button" class="wide" data-go="create/index.html#camera">📷 Kamera &amp; Filter</button>
+<button type="button" class="wide" id="mOnboarding">👋 Erste Schritte<small>Willkommen, Profilbild, Freunde, Spiele, Live, News</small></button></div>
 <h3>Leute</h3><div class="grid">
 <button type="button" data-go="profile/index.html?view=profile">👤 Profil</button><button type="button" data-go="profile/index.html?view=friends">👥 Freunde</button>
 <button type="button" id="mInbox" data-go="profile/index.html?view=inbox">📥 Posteingang</button><button type="button" id="mDating" hidden data-go="profile/index.html?view=dating">💘 Dating</button></div>
@@ -404,7 +430,7 @@ nav .ico img{width:24px;height:24px;border:0;border-radius:50%;
 <div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" aria-hidden="true"><div class="card"><h2 id="sheetTitle"></h2><div id="sheetBody"></div>
 <div class="actions"><button type="button" class="primary" id="sheetClose">Schließen</button></div></div></div>
 <script>
-const VERSION='2026.12.31-59';
+const VERSION='2026.12.31-60';
 const $=s=>document.querySelector(s);
 async function api(path,body){
  // Snapshot 47 (151): nie endlos haengen (Formular bliebe fuer immer
@@ -457,6 +483,11 @@ const authAnim={el:$('#authAnim'),status:$('#authStatus'),hint:$('#authHint'),
  stop(){this.el.className='';this.block(false);this.el.setAttribute('aria-hidden','true');
   $('#bootActions').classList.remove('on')}};
 let currentUser=null;
+/* Snapshot 64 (1801-1810, KI1): Onboarding-Zustand frueh, weil
+   boot()/closeSheet() ihn nutzen, die Schritte aber erst nach
+   NEWS definiert werden (neuester News-Eintrag wird angezeigt). */
+let onboardingOpen=false,onboardingStep=0,onboardingUser=null;
+const onboardingSeenMemory=new Set();
 // Snapshot 50 (KI9): Menue bleibt ordentlich, auch wenn der Admin-Knopf
 // sichtbar ist (dann ungerade Knopfzahl im Konto-Raster): Abmelden
 // nimmt die letzte Reihe ganz, statt halb leer zu stehen.
@@ -598,7 +629,7 @@ addEventListener('message',e=>{
   // Snapshot 47 (159): Home meldet abgelaufene Anmeldung (401) – ehrlich
   // zur Anmeldung statt App mit toten Bereichen stehen zu lassen.
   if($('#app').style.display!=='flex')return;
-  currentUser=null;setAdminMenu(null);setDatingMenu(false);setShellUser(null,null);ytMiniStop('session');setImmersive(false);closeDrawer();closeSheet();
+  currentUser=null;setAdminMenu(null);setDatingMenu(false);setShellUser(null,null);ytMiniStop('session');setImmersive(false);closeDrawer();onboardingOpen=false;closeSheet();
   $('#app').style.display='none';$('#gate').style.display='';
   $('#frame').removeAttribute('src');setNavActive('home','feed/index.html');
   showForm('login',false);
@@ -741,7 +772,15 @@ async function boot(afterLogin,loginUser){
    if(!bootProfile)refreshDatingMenu();
    authAnim.welcome(user);showApp();
    if(unseenWarning||suspended)setTimeout(()=>openMod(),1600);
-   await new Promise(r=>setTimeout(r,1400));authAnim.stop();focusAppStart()};
+   await new Promise(r=>setTimeout(r,1400));authAnim.stop();
+   /* 64: Erststart-Willkommen nur einmalig und nie vor einer
+      neuen Verwarnung/Sperre (die hat Vorrang, Onboarding
+      kommt dann beim naechsten Start, nichts wird markiert). */
+   if(!(unseenWarning||suspended)&&location.hash==='#news'){
+    try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}
+    sheet('📰 News – was ist neu?',newsHtml());return}
+   if(!(unseenWarning||suspended)&&maybeShowOnboarding(user))return;
+   focusAppStart()};
   if(errors&&!suspended){
    // Ehrlich, aber ohne zu nennen, was geprueft wurde.
    authAnim.problem();
@@ -757,7 +796,12 @@ async function boot(afterLogin,loginUser){
     $('#bootNext').disabled=true;$('#bootRetry').disabled=true;currentUser=user;
     setAdminMenu(user);setShellUser(user,null);refreshDatingMenu();
     authAnim.welcome(user);showApp();
-    await new Promise(r=>setTimeout(r,1400));authAnim.stop();focusAppStart()};
+    await new Promise(r=>setTimeout(r,1400));authAnim.stop();
+    if(location.hash==='#news'){
+     try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}
+     sheet('📰 News – was ist neu?',newsHtml());return}
+    if(maybeShowOnboarding(user))return;
+    focusAppStart()};
    $('#bootRetry').onclick=()=>boot(true,user);
   }else{currentUser=null;authAnim.stop();showForm('login',false);
    $('#msg').textContent='Gerade keine Verbindung. Bitte erneut versuchen.'}
@@ -1018,6 +1062,9 @@ function sheet(title,html){
 function sheetStale(seq){return seq!==sheetSeq||!$('#sheet').classList.contains('on')}
 function closeSheet(){const sh=$('#sheet');
  if(!sh.classList.contains('on'))return;
+ /* 64: Onboarding per Schliessen/Escape/Hintergrund weg = ueber-
+    sprungen, wird nicht wieder gezeigt (Menue oeffnet es manuell). */
+ if(onboardingOpen)markOnboardingSeen('skip');
  sheetSeq++; // spaete Async-Ergebnisse oeffnen das Sheet nicht wieder
  sh.classList.remove('on');sh.setAttribute('aria-hidden','true');syncOverlayInert();
  // Fokus nur auf ein noch sichtbares Element zurueck, sonst Menue-Knopf.
@@ -1100,6 +1147,10 @@ async function checkUpdate(){
 // Snapshot 41: News-Feed mit echten Updates, neueste zuerst.
 // Snapshot 45: Aufgaben 51-100, fuenf KIs.
 const NEWS=[
+ {date:'31.12.2026',version:'2026.12.31-60',title:'Aufgaben 1801–1900, Anfang: Willkommen und erste Schritte',
+  removed:['Kein neues Spiel – weiter genau 8 Spiele, erst laufen alle fehlerfrei','Lange Erklär-Texte vor der Spieleliste (jetzt kurz oben, ausführlich eingeklappt)','Profilbild mit Standort-/EXIF-Daten wird nicht mehr gespeichert oder ausgeliefert'],
+  added:['Erste Schritte beim Anfang: Willkommen, Profilbild einrichten, Freunde einladen, erste Spiele, Live erklärt und News – alles überspringbar, einmalig, im Menü wieder öffenbar','Freunde einladen mit echtem App-Link teilen oder kopieren, kein Fake-Code und keine Fake-Freunde','Live kurz erklärt in der Lobby und erste Spiele mit Kurzregeln direkt auf den Karten','News leichter findbar: 📰 News ansehen auf Home und im Menü'],
+  fixed:['Alle 8 Spiele komplett durchgespielt und repariert: Mensch, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory, Quiz – Bot Tim/Lisa normal, Spieler kann Bot-Platz übernehmen','Profilbild: Deep-Link in den Editor, Erfolg erst nach echtem Server-Echo, Kopfleiste aktualisiert sich sofort','YouTube: ungeprüfte Videos werden nicht mehr als geprüft abgespielt oder gemerkt','Chat/Backend: keine fremden Tracking-Profilbilder, Einladung ehrlich, Moderation erkennt Hass und Anbahnung besser, Doku und Hardtekk bleiben frei','Wallet wird nie gesenkt, nur Ich bin kein Roboter, keine Beispiel-Videos, kein Upload']},
  {date:'31.12.2026',version:'2026.12.31-59',title:'Aufgaben 1701–1800, alle 8 Spiele fehlerfrei, kein neues Spiel',
   removed:['Kein neues Spiel – erst laufen alle 8 Spiele fehlerfrei','Bildschirm-Scrollen beim Figur-Ziehen: Brett bleibt fest, nur die Figur bewegt sich','Alte gelöschte Spiele können in Räumen nichts mehr auslösen (kein Bot, kein Chat)'],
   added:['Spielfeld genau aufs Handy angepasst: kein Scrollen nötig, Brett, Figuren, Würfel und Buttons alles sichtbar','Live: Gewinner bleibt nach Spielende sichtbar, mit Revanche und Schließen für den Host','Genau 8 Spiele: Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz'],
@@ -1206,6 +1257,175 @@ function newsHtml(){const sec=(t,a)=>a&&a.length?'<h4>'+t+'</h4><ul>'+a.map(x=>'
  return NEWS.map(n=>'<article class="news"><div class="meta"><time datetime="'+esc(iso(n.date))+'">'+esc(n.date)+'</time> · Version '+esc(n.version)+'</div><h3>'+esc(n.title)+'</h3>'
  +sec('Entfernt',n.removed)+sec('Hinzugefügt',n.added)+sec('Repariert',n.fixed)+'</article>').join('')}
 $('#mNews').onclick=()=>{closeDrawer();sheet('📰 News – was ist neu?',newsHtml())};
+/* Snapshot 64 (1801-1810, KI1): Erststart-Willkommen/Onboarding.
+   Nach Registrierung (Bestaetigungs-Link) bzw. Login und nach dem
+   Willkommen zeigt boot() einmalig 6 Schritte: Willkommen,
+   Profilbild, Freunde einladen, erste Spiele (genau 8), Live
+   erklaert, News (neuester echter Eintrag oben). Jeder Schritt
+   ist ueberspringbar; gesehen/uebersprungen wird pro Konto in
+   localStorage gemerkt und nicht wieder gezeigt. Manuell geht
+   es jederzeit ueber Menue -> Erste Schritte. Keine Fake-Daten:
+   Profilbild-Stand aus avatar_url, News aus NEWS[0], Einladung
+   ist ehrlich App-Link + Benutzername (kein erfundener Code). */
+function onboardingKey(user){
+ const id=user&&(user.id!=null?user.id:user.username);
+ return id==null||id==='' ? null : 'flivanto:onboarding:v1:'+String(id)}
+function onboardingSeen(user){
+ const key=onboardingKey(user);if(!key)return true;
+ if(onboardingSeenMemory.has(key))return true;
+ try{if(localStorage.getItem(key))return true}catch(e){}
+ try{if(sessionStorage.getItem(key))return true}catch(e){}
+ return false}
+function markOnboardingSeen(via){
+ const key=onboardingKey(onboardingUser);
+ if(key){onboardingSeenMemory.add(key);
+  const value=JSON.stringify({done:true,via:via||'skip',
+   at:new Date().toISOString()});
+  try{localStorage.setItem(key,value)}
+  catch(e){try{sessionStorage.setItem(key,value)}catch(e2){}}}
+ onboardingOpen=false}
+function maybeShowOnboarding(user){
+ if(!user||!user.username||onboardingSeen(user))return false;
+ return showOnboarding(user)}
+function showOnboarding(user){
+ onboardingUser=user;onboardingStep=0;renderOnboarding();return true}
+function onboardingGo(src){markOnboardingSeen('action');closeSheet();go(src)}
+async function onboardingShareInvite(){
+ const status=$('#obStatus'),u=onboardingUser||currentUser||{};
+ const handle=u.username?'@'+u.username:'';
+ const text='Komm zu Flivanto 🔥 Ich bin '+handle+' dort. '+
+  'Registriere dich und suche mich unter Freunde – '+
+  'gegenseitig folgen macht Freunde.';
+ const url=location.origin+'/';
+ const copy=async()=>{
+  if(navigator.clipboard&&navigator.clipboard.writeText){
+   await navigator.clipboard.writeText(text+' '+url);
+   if(status)status.textContent='✅ Einladung kopiert – einfach an deine Freunde schicken.';
+   return true}
+  return false};
+ try{
+  if(navigator.share){
+   await navigator.share({title:'Flivanto',text:text,url:url});
+   if(status)status.textContent='✅ Einladung geteilt.';
+  }else if(!(await copy())&&status)
+   status.textContent='Kopieren geht hier nicht. Schreib deinen Freunden: '+text+' '+url;
+ }catch(e){
+  if(e&&e.name==='AbortError'){
+   if(status)status.textContent='Teilen abgebrochen – nichts wurde gesendet.';return}
+  try{if(!(await copy())&&status)
+   status.textContent='Teilen ging nicht. Schreib deinen Freunden: '+text+' '+url}
+  catch(e2){if(status)status.textContent=
+   'Teilen ging nicht. Schreib deinen Freunden: '+text+' '+url}}}
+function onboardingSteps(){
+ const u=onboardingUser||currentUser||{};
+ const handle=u.username?' @'+esc(u.username):'';
+ const latest=NEWS[0]||null;
+ const latestBullets=latest&&Array.isArray(latest.added)
+  ?latest.added.slice(0,3):[];
+ return [
+ {title:'👋 Willkommen bei Flivanto!',
+  body:'<p>Schön, dass du da bist'+handle+'! 🔥</p>'+
+   '<p>Wir zeigen dir kurz die ersten Schritte: Profilbild, '+
+   'Freunde einladen, die Spiele, Live und die News.</p>'+
+   '<p>Alles ist überspringbar. Später findest du das hier '+
+   'jederzeit wieder im Menü unter „Erste Schritte“.</p>',
+  actions:[]},
+ {title:'🖼️ Profilbild einrichten',
+  body:(shellAvatarUrl
+    ?'<img class="ob-avatar" alt="Dein Profilbild" src="'+esc(shellAvatarUrl)+'">'+
+     '<p>Dein Profilbild ist schon eingerichtet. 🎉</p>'+
+     '<p>Du kannst es im Profil jederzeit ändern oder entfernen.</p>'
+    :'<p>Ein Profilbild macht dich erkennbar – in Kopfleiste, '+
+     'Menü, Freunde-Liste und Live.</p>'+
+     '<p>Im Profil lädst du eins hoch, schneidest es zu und '+
+     'kannst es jederzeit ändern oder entfernen. Ohne Bild '+
+     'zeigt Flivanto ehrlich nur deinen Anfangsbuchstaben.</p>'),
+  actions:[{id:'obAvatar',label:shellAvatarUrl
+    ?'👤 Profil öffnen':'🖼️ Profilbild einrichten',
+   run:()=>onboardingGo(shellAvatarUrl?'profile/index.html?view=profile':'profile/index.html?view=profile&section=avatar')}]},
+ {title:'👥 Freunde einladen',
+  body:'<p>Freunde seid ihr, wenn ihr euch gegenseitig folgt.</p>'+
+   '<p>Teile die Einladung mit deinem Benutzernamen'+handle+
+   '. Nach der Registrierung suchen dich deine Freunde unter '+
+   '„Freunde“ und ihr folgt euch gegenseitig.</p>',
+  actions:[
+   {id:'obInvite',label:'🔗 Einladung teilen',run:onboardingShareInvite},
+   {id:'obFriends',label:'👥 Freunde öffnen',
+    run:()=>onboardingGo('profile/index.html?view=friends')}]},
+ {title:'🎮 Deine ersten Spiele',
+  body:'<p>Genau diese 8 Spiele gibt es – im Spiele-Raum ohne '+
+   'Stream oder zusammen im Live:</p>'+
+   '<ul class="ob-chips">'+
+   ['Mensch ärgere dich nicht','Vier gewinnt','Tic-Tac-Toe',
+    'Kniffel','Mau-Mau','Domino','Memory','Quiz']
+    .map(g=>'<li>'+esc(g)+'</li>').join('')+'</ul>'+
+   '<p>Raum erstellen, Code teilen, andere treten bei. Fehlen '+
+   'Mitspieler, helfen klar erkennbare Bots wie 🤖 „Bot Tim“ – '+
+   'keine Fake-Menschen.</p>',
+  actions:[{id:'obGames',label:'🎮 Spiele-Raum öffnen',
+   run:()=>onboardingGo('games/index.html')}]},
+ {title:'🔴 Live erklärt',
+  body:'<ul>'+
+   '<li><strong>Zuschauen:</strong> In der Live-Lobby siehst du, '+
+   'wer gerade live ist, und tippst dich rein.</li>'+
+   '<li><strong>Selbst starten:</strong> Erst dann fragt Flivanto '+
+   'nach Kamera und Mikrofon.</li>'+
+   '<li><strong>Gäste:</strong> Im Live anfragen, der Host '+
+   'entscheidet – im Video sind bis zu 20 Leute möglich.</li>'+
+   '<li><strong>Geschenke &amp; Spiele:</strong> gibt es im Live, '+
+   'dazu Chat mit allen Zuschauern.</li></ul>',
+  actions:[{id:'obLive',label:'🔴 Live ansehen',
+   run:()=>onboardingGo('live/index.html#live')}]},
+ {title:'📰 News – was ist neu?',
+  body:latest
+   ?'<p><strong>'+esc(latest.title)+'</strong><br>'+
+    '<span style="opacity:.75">'+esc(latest.date)+' · Version '+
+    esc(latest.version)+'</span></p>'+
+    (latestBullets.length?'<ul>'+latestBullets.map(x=>
+     '<li>'+esc(x)+'</li>').join('')+'</ul>':'')+
+    '<p>Alle Updates stehen jederzeit im Menü unter „News“.</p>'
+   :'<p>Alle Updates stehen jederzeit im Menü unter „News“.</p>',
+  actions:[{id:'obNews',label:'📰 Alle News ansehen',run:()=>{
+   markOnboardingSeen('action');
+   sheet('📰 News – was ist neu?',newsHtml())}}]}
+ ]}
+function renderOnboarding(){
+ const steps=onboardingSteps();
+ onboardingStep=Math.min(Math.max(onboardingStep,0),steps.length-1);
+ const step=steps[onboardingStep],last=onboardingStep===steps.length-1;
+ onboardingOpen=true;
+ sheet(step.title,
+  '<div class="ob-progress" role="progressbar" aria-label="Erste Schritte" '+
+  'aria-valuemin="1" aria-valuemax="'+steps.length+'" aria-valuenow="'+
+  (onboardingStep+1)+'"><i style="width:'+
+  Math.round((onboardingStep+1)/steps.length*100)+'%"></i></div>'+
+  '<p class="ob-step">Schritt '+(onboardingStep+1)+' von '+steps.length+
+  ' · Alles überspringbar</p>'+
+  '<div class="ob-body">'+step.body+'</div>'+
+  (step.actions.length?'<div class="ob-actions">'+step.actions.map(a=>
+   '<button type="button" class="ghost" id="'+a.id+'">'+esc(a.label)+
+   '</button>').join('')+'</div>':'')+
+  '<p class="ob-status" id="obStatus" role="status" aria-live="polite"></p>'+
+  '<div class="ob-nav">'+
+  (onboardingStep>0
+   ?'<button type="button" class="ghost" id="obBack">← Zurück</button>'
+   :'<button type="button" class="ghost" id="obSkip">Überspringen</button>')+
+  '<button type="button" class="primary" id="obNext">'+
+  (last?'🎉 Los geht’s':'Weiter →')+'</button>'+
+  (onboardingStep>0
+   ?'<button type="button" class="ghost wide" id="obSkip">Überspringen</button>'
+   :'')+'</div>');
+ step.actions.forEach(a=>{const b=$('#'+a.id);if(b)b.onclick=a.run});
+ const back=$('#obBack');
+ if(back)back.onclick=()=>{onboardingStep--;renderOnboarding()};
+ $('#obSkip').onclick=()=>{markOnboardingSeen('skip');closeSheet();
+  focusAppStart()};
+ $('#obNext').onclick=()=>{
+  if(last){markOnboardingSeen('finish');closeSheet();focusAppStart();return}
+  onboardingStep++;renderOnboarding()};
+ $('#obNext').focus({preventScroll:true})}
+$('#mOnboarding').onclick=()=>{closeDrawer(false);
+ if(currentUser)showOnboarding(currentUser)};
 $('#mUpdate').onclick=()=>{closeDrawer();checkUpdate()};
 $('#mLogout').onclick=async e=>{const b=e.currentTarget;if(b.disabled)return;
  b.disabled=true;const label=b.textContent;b.textContent='🚪 Abmelden …';
