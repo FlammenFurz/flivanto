@@ -162,7 +162,7 @@
   function setImmersive(on){
     document.documentElement.classList.toggle('in-room',!!on);
     document.body.classList.toggle('in-room',!!on);
-    if(!on) $$('.panel.sheet-open').forEach(el=>el.classList.remove('sheet-open'));
+    if(!on){ $$('.panel.sheet-open').forEach(el=>el.classList.remove('sheet-open')); syncBackStack(); }
     if(window.parent!==window)
       window.parent.postMessage({type:'flivanto:live-immersive',on:!!on},location.origin);
   }
@@ -192,7 +192,124 @@
     const was=el.classList.contains('sheet-open');
     $$('.panel.sheet-open').forEach(el2=>el2.classList.remove('sheet-open'));
     if(!was) el.classList.add('sheet-open');
+    syncBackStack(); // 71 (2512): Panel = eigene Zurueck-Ebene
     return was?null:el;
+  }
+  /* Snapshot 71 (KI2, 2511-2516): Handy-Zurueck = genau eins zurueck.
+     Ebenen: Lobby (kein eigener Eintrag, Zurueck geht in den
+     Shell-Verlauf bzw. beendet erst ganz am Anfang) -> Raum ->
+     Anordnen/Emoji/Panel (auch Spielansicht)/Werkzeug-Menue ->
+     Geschenk-Dialog -> Geschenk-Aktionsformular. Jede Ebene bekommt
+     einen Verlaufseintrag im Live-iframe (joint history mit der
+     Shell, deren Menue/Sheet-Eintrag darueber unberuehrt bleibt).
+     Manuelles Schliessen verbraucht den Eintrag NICHT per
+     history.back() (asynchron: schnelles Schliessen+Oeffnen, z. B.
+     Geschenk-Dialog -> Aktions-Panel, wuerde den neuen Eintrag
+     fressen): der Eintrag wird synchron als verbraucht markiert
+     (replaceState) und ein Zurueck-Druck ueberspringt verbrauchte/
+     veraltete Eintraege automatisch, bis genau eine sichtbare
+     Ebene schliesst. Vorwaerts in eine geschlossene Ebene wird so
+     neutralisiert statt sie wieder zu oeffnen. */
+  let backStack = [], backClosing = false, backLeftRoomId = null;
+  function backLevels(){
+    if(!state.room) return [];
+    const lv = ['room:' + state.room.id];
+    if(state.arrangeMode) lv.push('arrange');
+    const ep = $('#emojiPicker');
+    if(ep && !ep.hidden) lv.push('emoji');
+    const panel = $('.panel.sheet-open');
+    if(panel) lv.push('panel:' + (panel.id || 'panel'));
+    if(els.toolsMenu && !els.toolsMenu.hidden) lv.push('tools');
+    if(els.giftDialog?.open) lv.push('dialog');
+    if(els.giftDialog?.open && state.interactive.formGift) lv.push('giftform');
+    return lv;
+  }
+  function backUrl(){
+    return state.room ? '#live/' + encodeURIComponent(state.room.id)
+      : location.pathname + location.search;
+  }
+  function syncBackStack(){
+    if(backClosing) return;
+    const want = backLevels();
+    let common = 0;
+    while(common < want.length && common < backStack.length
+      && want[common] === backStack[common]) common++;
+    try{
+      if(common < backStack.length || want.length < backStack.length){
+        /* Ebene(n) manuell geschlossen/gewechselt: aktuellen Eintrag
+           synchron als verbraucht markieren (Tiefe = neue Ebene). */
+        history.replaceState({flvLive:1,depth:common,spent:1,
+          level:want[common - 1] || 'lobby'},'',backUrl());
+      }
+      for(let i = common; i < want.length; i++)
+        history.pushState({flvLive:1,depth:i + 1,level:want[i]},'',backUrl());
+    }catch(e){ /* Verlauf nicht verfuegbar: Live bleibt nutzbar */ }
+    backStack = want;
+  }
+  function closeBackLevel(level){
+    if(level === 'giftform'){ closeGiftActionForm(); return; }
+    if(level === 'dialog'){ if(els.giftDialog.open) els.giftDialog.close(); return; }
+    if(level === 'tools'){
+      if(els.toolsMenu) els.toolsMenu.hidden = true;
+      els.toolsBtn?.setAttribute('aria-expanded','false'); return;
+    }
+    if(level === 'emoji'){
+      const ep = $('#emojiPicker'); if(ep) ep.hidden = true;
+      $('#emojiBtn')?.setAttribute('aria-expanded','false'); return;
+    }
+    if(level === 'arrange'){ setArrangeMode(false); return; }
+    if(level.startsWith('panel:')){
+      /* Spielansicht/Panel schliessen beendet kein Spiel und kein
+         Live: das Spiel laeuft serverseitig weiter, erneut oeffnen
+         zeigt denselben Stand. */
+      $$('.panel.sheet-open').forEach(el=>el.classList.remove('sheet-open'));
+      return;
+    }
+  }
+  function onLivePopState(){
+    const entry = history.state;
+    const toDepth = entry && entry.flvLive ? Number(entry.depth) || 0 : 0;
+    const ui = backLevels();
+    if(toDepth >= ui.length){
+      /* Verbrauchter/veralteter Eintrag (manuell geschlossen) oder
+         Vorwaerts in geschlossene Ebene: automatisch weiter, damit
+         ein Druck genau eine sichtbare Ebene schliesst. In der
+         Lobby fuehrt das in den Shell-Verlauf bzw. beendet erst
+         am allerersten Eintrag (Anfang). */
+      try{ history.back(); }catch(e){}
+      return;
+    }
+    backClosing = true;
+    try{
+      /* Oberste Ebene(n) bis zur Ziel-Tiefe schliessen, Raum zuletzt. */
+      for(let i = ui.length - 1; i >= Math.max(toDepth,1); i--){
+        const level = ui[i];
+        if(level === 'dialog' && state.giftSending){
+          /* Wie Esc/X: waehrend der Buchung nicht schliessen, Ebene
+             wieder eintragen, naechster Druck schliesst danach. */
+          toast('Geschenk wird gerade gesendet – einen Moment bitte.');
+          backStack = ui.slice(0,i);
+          backClosing = false; syncBackStack(); return;
+        }
+        closeBackLevel(level);
+      }
+      if(toDepth === 0 && state.room){
+        const roomId = state.room.id;
+        const leaving = leaveRoom(false);
+        if(state.room && sameRoomId(state.room.id,roomId)){
+          /* Host-Schutz: erster Druck beendet nichts, er warnt nur
+             (leaveRoom hat scharf gestellt). Raum-Ebene wieder
+             eintragen, sonst beendete der naechste Druck die App
+             statt das Live. Zweiter Druck im Zeitfenster beendet
+             sauber, danach gilt wieder Lobby -> Shell-Verlauf. */
+          backStack = [];
+          backClosing = false; syncBackStack(); return;
+        }
+        backLeftRoomId = roomId; // Hash-Traversal darf nicht neu beitreten
+        if(leaving && leaving.catch) leaving.catch(()=>{});
+      }
+      backStack = backLevels();
+    }finally{ backClosing = false; }
   }
   function syncKeyboardInset(){
     // Manche Android-WebViews verkleinern das Fenster bei Tastatur nicht;
@@ -237,6 +354,7 @@
     if(btn) btn.setAttribute('aria-pressed',String(state.arrangeMode));
     $$('.video-tile',els.grid).forEach(t=>t.classList.remove('arrange-pick'));
     if(state.arrangeMode) toast('Anordnen: zwei Gast-Kacheln antippen, sie tauschen den Platz.');
+    syncBackStack(); // 71: Anordnen = eigene Zurueck-Ebene
   }
   function arrangeTap(tile){
     const id = Number(tile.dataset.userId);
@@ -936,6 +1054,7 @@
   function isPublisher(){ return !!state.me?.publishing && ['host','guest'].includes(state.me.role); }
 
   async function startLive(){
+    backLeftRoomId = null;
     stopYoutubeInShell(); // Jeder Start-Tipp: YouTube aus, auch bei busy/schon im Live
     if(state.busy) return;
     if(state.room){ toast('Du bist schon in einem Live.'); return; }
@@ -982,6 +1101,7 @@
       if(btn){ btn.disabled = false; btn.classList.remove('is-busy'); btn.removeAttribute('aria-busy'); btn.textContent = oldText; } }
   }
   async function joinRoom(roomId){
+    backLeftRoomId = null; // ausdruecklicher Tipp darf wieder beitreten
     if(roomId) stopYoutubeInShell(); // Anschauen beginnt mit dem Tipp, auch bei busy/Rejoin
     if(state.busy || !roomId) return;
     if(sameRoomId(state.room?.id,roomId)){ toast('Du bist schon in diesem Live.'); return; }
@@ -1049,7 +1169,8 @@
     // bekannter Host/Gast behaelt Kamera/Mikro.
     if(!['host','guest'].includes(state.me?.role) && (state.localStream || state.screenStream)) stopMedia();
     startPolling(); pollRoom();
-    history.replaceState(null,'','#live/' + encodeURIComponent(room.id));
+    backLeftRoomId = null;
+    syncBackStack(); // 71 (2511): Raum = eigene Ebene, Zurueck -> Lobby
   }
   async function leaveRoom(end = false, force = false){
     if(state.leaving){ if(state.leavePromise) await state.leavePromise; return true; }
@@ -1083,7 +1204,8 @@
     state.interactive.ready = false; state.interactive.lastEffect = null; closeGiftActionForm();
     state.playersSig = ''; state.rankingSig = ''; // giftPending bleibt fuer sicheren Retry
     els.roomView.hidden = true; els.lobby.hidden = false;
-    history.replaceState(null,'',location.pathname + location.search);
+    backLeftRoomId = roomId;
+    syncBackStack(); // 71 (2515): alle Ebenen verbraucht, Lobby ohne eigenen Eintrag
     let serverOk = true;
     const leaveCall = (async()=>{
       try{
@@ -1924,6 +2046,7 @@
     renderGifts();
     els.giftMessage.textContent = isHost() ? 'Im eigenen Live kannst du dir kein Geschenk senden. Zuschauer senden dir Geschenke.' : '';
     if(!els.giftDialog.open) els.giftDialog.showModal();
+    syncBackStack(); // 71: Dialog ueber dem Geschenk-Panel
   }
   function giftCoins(name){ const g = gifts.find(x=>x[0] === name); return g ? g[2] : 0; }
   function disarmGift(){
@@ -2062,6 +2185,7 @@
     const el = $(sel); if(!el) return;
     $$('.panel.sheet-open').forEach(x=>{ if(x !== el) x.classList.remove('sheet-open'); });
     el.classList.add('sheet-open');
+    syncBackStack(); // 71: auch automatisch geoeffnetes Panel ist eine Ebene
   }
   function effectType(e){ return e?.effect_type || e?.type || ''; }
   function effectSenderName(e){
@@ -2149,6 +2273,7 @@
     if(els.giftAction) els.giftAction.hidden = true;
     if(els.giftGrid) els.giftGrid.hidden = false;
     if(els.giftDialogNote) els.giftDialogNote.hidden = false;
+    syncBackStack(); // 71: Formular-Ebene weg, Dialog bleibt
   }
   function openGiftActionForm(name){
     if(!state.room){ toast('Geschenke gibt es nur im Live.'); return; }
@@ -2156,6 +2281,7 @@
     const kind = giftActionKind(name), coins = giftCoins(name).toLocaleString('de-DE');
     state.interactive.formGift = name;
     if(!els.giftDialog.open){ renderGifts(); els.giftDialog.showModal(); }
+    syncBackStack(); // 71: Aktionsformular = oberste Ebene
     els.giftGrid.hidden = true;
     if(els.giftDialogNote) els.giftDialogNote.hidden = true;
     els.giftAction.hidden = false;
@@ -4762,7 +4888,7 @@
     // Geschenke-Sheet (Schnellleiste + "Alle Geschenke" -> Dialog):
     // vorher war das Panel nie oeffnbar, seine Knoepfe waren tot.
     if(feature === 'gifts'){ renderGifts(); openSheet('#giftPanel'); return; }
-    if(feature === 'chat'){ $$('.panel.sheet-open').forEach(el=>el.classList.remove('sheet-open')); setTimeout(()=>els.chatInput.focus({preventScroll:true}),60); return; }
+    if(feature === 'chat'){ $$('.panel.sheet-open').forEach(el=>el.classList.remove('sheet-open')); syncBackStack(); setTimeout(()=>els.chatInput.focus({preventScroll:true}),60); return; }
     if(feature === 'interactive'){ renderInteractive(); }
     const target = {games:'#gamePanel',battle:'#battlePanel',guests:'#guestsPanel',ranking:'#rankingPanel',interactive:'#interactivePanel'}[feature];
     if(target) openSheet(target);
@@ -4990,12 +5116,14 @@
     emojiBtn.onclick = () => {
       emojiPicker.hidden = !emojiPicker.hidden;
       emojiBtn.setAttribute('aria-expanded',String(!emojiPicker.hidden));
+      syncBackStack(); // 71: Emoji-Auswahl = eigene Ebene
       els.chatInput.focus({preventScroll:true});
     };
     $$('[data-emoji]',emojiPicker).forEach(b=>b.onclick=()=>insertEmoji(b.dataset.emoji));
     function setTools(open){
       els.toolsMenu.hidden = !open;
       els.toolsBtn.setAttribute('aria-expanded',String(open));
+      syncBackStack(); // 71: Werkzeug-/Filter-Menue = eigene Ebene
     }
     els.toolsBtn.onclick = e => { e.stopPropagation(); setTools(els.toolsMenu.hidden); };
     els.toolsMenu.addEventListener('click',() => setTools(false));
@@ -5003,6 +5131,7 @@
       if(!els.toolsMenu.hidden && !e.target.closest('.control-dock')) setTools(false);
       if(!emojiPicker.hidden && !e.target.closest('#emojiPicker,#emojiBtn')){
         emojiPicker.hidden = true; emojiBtn.setAttribute('aria-expanded','false');
+        syncBackStack();
       }
     });
     // Snapshot 70 (KI2, 2415): Jeder Tipp im laufenden Live ist
@@ -5015,13 +5144,23 @@
     document.addEventListener('keydown',e => {
       if(e.key !== 'Escape') return;
       if(!els.toolsMenu.hidden){ setTools(false); els.toolsBtn.focus(); return; }
-      if(!emojiPicker.hidden){ emojiPicker.hidden = true; emojiBtn.setAttribute('aria-expanded','false'); return; }
+      if(!emojiPicker.hidden){ emojiPicker.hidden = true; emojiBtn.setAttribute('aria-expanded','false'); syncBackStack(); return; }
       const open = $('.panel.sheet-open');
-      if(open) open.classList.remove('sheet-open');
+      if(open){ open.classList.remove('sheet-open'); syncBackStack(); }
     });
     $$('[data-sheet-close]').forEach(b=>b.onclick=()=>{
       b.closest('.panel')?.classList.remove('sheet-open');
+      syncBackStack(); // 71: manuell geschlossen = Eintrag verbraucht
     });
+    /* 71 (2511-2516): Basis-Eintrag der Lobby markieren (URL bleibt,
+       z. B. #live/#videochat/Direktlink), Zurueck hoeren. Kein
+       Eintrag fuer die Lobby selbst: von hier geht Zurueck in den
+       Shell-Verlauf und beendet erst am Anfang. Dialog-Schliessen
+       per X/Esc meldet sich ueber 'close' (Formular-Ebene faellt
+       mit), ausser waehrend des Sendens (cancel verhindert das). */
+    try{ history.replaceState({flvLive:1,depth:0,level:'lobby'},''); }catch(e){}
+    addEventListener('popstate',onLivePopState);
+    els.giftDialog.addEventListener('close',()=>syncBackStack());
     els.chatInput.addEventListener('focus',()=>{
       setTimeout(()=>{ els.chatList.scrollTop = els.chatList.scrollHeight; syncKeyboardInset(); },80);
     });
@@ -5058,7 +5197,7 @@
         : 'chat-' + Date.now() + '-' + Math.random().toString(36).slice(2,10);
       state.chatPending = {roomId,text,key:clientMsgId};
       els.chatInput.value = ''; syncSendBtn(); setBusy(sendBtn,true);
-      emojiPicker.hidden = true; emojiBtn.setAttribute('aria-expanded','false');
+      emojiPicker.hidden = true; emojiBtn.setAttribute('aria-expanded','false'); syncBackStack();
       try{
         const data = await api('/live/chat',{method:'POST',body:{room_id:roomId,body:text,client_msg_id:clientMsgId}});
         state.chatPending = null;
@@ -5087,6 +5226,10 @@
         // Initialisierung nicht abbrechen – decodeURIComponent wirft
         // sonst und Katalog/Geschenke/Raumliste blieben leer.
         let id; try{ id = decodeURIComponent(m[1]); }catch(e){ return; }
+        /* 71: Zurueck aus dem Raum landet ggf. auf dem Direktlink-
+           Eintrag (#live/<id>) – das darf nicht sofort neu beitreten.
+           Ausdrueckliches Antippen (joinRoom/startLive) loescht die Sperre. */
+        if(!state.room && sameRoomId(backLeftRoomId,id)) return;
         if(!sameRoomId(state.room?.id,id)) joinRoom(id); else stopYoutubeInShell(); // Snapshot 69 (2315): Hash zurueck ins laufende Live
         return;
       }
@@ -5117,7 +5260,13 @@
     // und den Raum nach 60 s ohne Heartbeat selbst weg; explizites
     // Beenden/Verlassen laeuft weiter ueber leaveRoom.
     window.addEventListener('pagehide',()=>{
-      setImmersive(false);
+      /* 71: Verlauf hier nicht umschreiben (Bfcache-Rueckkehr soll
+         dieselben Ebenen sehen); Panel-Klassen bleiben wie sie sind,
+         nur Shell-Vollbild aus. */
+      document.documentElement.classList.remove('in-room');
+      document.body.classList.remove('in-room');
+      if(window.parent!==window)
+        window.parent.postMessage({type:'flivanto:live-immersive',on:false},location.origin);
       if(document.fullscreenElement || document.webkitFullscreenElement) exitFs();
       stopPolling(); closeAllPeers(); stopMedia();
     });
@@ -5137,7 +5286,7 @@
   }
 
   bind(); loadLayoutPrefs(); renderGifts(); renderCatalog(); loadRooms();
-  window.FlivantoLive = {loadRooms,startLive,joinRoom,leaveRoom,enableMedia,retryMicrophone,retryCamera,flipCamera,fullMediaRestart,stopYoutubeInShell,state,faceFilters:faceCtrl,liveGameTypes:LIVE_GAME_TYPES,giftCount:gifts.length,tictactoe:{board:tttBoard,winLine:tttWinLine,legalCells:tttLegalCells},kniffel:{diceOf:kniffelDiceOf,rollsLeft:kniffelRollsLeft},maumau:{parseCard:parseMauCard,view:mauView,html:mauHtml,cardLabel:mauCardLabel},domino:{parseTile:parseDominoTile,view:dominoView,html:dominoHtml,tileLabel:dominoTileLabel,sides:dominoSides},memory:{view:memoryView,html:memoryHtml,legal:memoryLegal,columns:memoryColumns},quiz:{view:quizView,html:quizHtml,canAnswer:quizCanAnswer},playerColor,dieHtml,playerDiceHtml,observeDice,ludo:{canRoll:ludoCanRoll,rollWaiting:ludoRollWaiting,serverCanRoll:ludoServerCanRoll,turnAnimMs:ludoTurnAnimMs,goal:LUDO_GOAL,colors:LUDO_COLORS}};
+  window.FlivantoLive = {loadRooms,startLive,joinRoom,leaveRoom,enableMedia,retryMicrophone,retryCamera,flipCamera,fullMediaRestart,stopYoutubeInShell,state,faceFilters:faceCtrl,liveGameTypes:LIVE_GAME_TYPES,giftCount:gifts.length,backLevels,syncBackStack,onLivePopState,tictactoe:{board:tttBoard,winLine:tttWinLine,legalCells:tttLegalCells},kniffel:{diceOf:kniffelDiceOf,rollsLeft:kniffelRollsLeft},maumau:{parseCard:parseMauCard,view:mauView,html:mauHtml,cardLabel:mauCardLabel},domino:{parseTile:parseDominoTile,view:dominoView,html:dominoHtml,tileLabel:dominoTileLabel,sides:dominoSides},memory:{view:memoryView,html:memoryHtml,legal:memoryLegal,columns:memoryColumns},quiz:{view:quizView,html:quizHtml,canAnswer:quizCanAnswer},playerColor,dieHtml,playerDiceHtml,observeDice,ludo:{canRoll:ludoCanRoll,rollWaiting:ludoRollWaiting,serverCanRoll:ludoServerCanRoll,turnAnimMs:ludoTurnAnimMs,goal:LUDO_GOAL,colors:LUDO_COLORS}};
 })();
 
 /* Snapshot 37: Logo fuehrt ueber die Shell nach Home, nicht Shell in Shell. */
