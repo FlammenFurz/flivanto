@@ -754,6 +754,7 @@
     if (body.length > 500) { toast('Nachricht: maximal 500 Zeichen.'); return; }
     var roomId = state.room.id;
     withBusy('send', els.send, 'Senden …', function () {
+      return (body ? api('/moderation/check-text', { method: 'POST', body: { text: body, context: 'chat' } }) : Promise.resolve()).then(function () {
       return api('/chat-rooms/' + encodeURIComponent(roomId) + '/messages', {
         method: 'POST',
         body: {
@@ -778,6 +779,7 @@
         } else {
           return loadMessages(false).catch(function () {});
         }
+      });
       });
     }).then(syncSendBtn, function (e) {
       syncSendBtn();
