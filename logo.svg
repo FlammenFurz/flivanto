@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 200" role="img" aria-labelledby="t d">
  <title id="t">Flivanto</title>
  <desc id="d">Eigenes Flivanto-Logo: Flammen-F-Zeichen mit Schriftzug Flivanto.</desc>
- <!-- Snapshot 87 (KI 1/10, Aufgaben 4101-4110): gleiches neues Zeichen wie
-      icon.svg (grosses F, grosse Flamme, Cyan-Funke), Wortmarke Fli (weiss) +
+ <!-- Snapshot 88 (KI1, Aufgaben 4201-4210): gleiches neues Zeichen wie
+      icon.svg (grosses F, grosse Flamme, Cyan-Play-Dreieck), Wortmarke Fli (weiss) +
       vanto (Pink-Violett-Cyan-Verlauf), Verlauf-Strich mit Funke darunter.
       Fuer dunklen Hintergrund (App-Design), Masse unveraendert 680x200. -->
  <defs>
@@ -24,17 +24,12 @@
    <stop offset="0" stop-color="#ff2e88"/><stop offset=".55" stop-color="#8b3dff"/><stop offset="1" stop-color="#22c8ff"/>
   </linearGradient>
   <clipPath id="squircle"><rect width="512" height="512" rx="118"/></clipPath>
-  <!-- Zeichen (Snapshot 87): deutlich groesseres, fetteres F (Stamm 92, Hoehe 324,
-       Balken 70/62 mit 50er-Luecke, Flammenzungen-Spitzen), eine einzige grosse
-       Flamme mit hellem Kern ueber dem F-Kopf statt Doppelflamme, und ein
-       60er-Cyan-Funke (Vierzackstern) im Negativraum statt kleinem Punkt.
-       Weniger Details, mehr Kontrast: bei 48 px klar als F + Flamme lesbar. -->
+  <!-- Zeichen (Snapshot 88): noch fetteres F (Stamm 100), grosse Flamme als F-Kopf mit hellem Kern, Cyan-Play-Dreieck (Live/Video) im Negativraum statt Funke. Weniger Details, bei 32 px als F+Flamme lesbar. -->
   <g id="mark">
-   <path fill="url(#fgrad)" d="M150 430 V150 Q150 128 172 128 H356 C382 128 404 144 420 168 C396 190 374 200 348 200 H242 V250 H320 C344 250 363 264 376 284 C358 303 339 312 316 312 H242 V430 Q242 452 220 452 H172 Q150 452 150 430 Z"/>
-   <path fill="#ffffff" opacity=".16" d="M150 430 V150 Q150 128 172 128 H196 V452 H172 Q150 452 150 430 Z"/>
-   <path fill="url(#flame)" stroke="#0d0526" stroke-width="10" stroke-linejoin="round" d="M190 214 C128 182 110 110 152 56 C160 92 178 114 200 122 C192 82 210 46 252 26 C254 70 282 98 270 146 C258 196 226 228 190 214 Z"/>
-   <path fill="url(#core)" d="M192 192 C162 172 156 132 178 102 C192 128 196 156 204 174 C200 188 196 196 192 192 Z"/>
-   <path fill="#22c8ff" stroke="#0d0526" stroke-width="5" stroke-linejoin="round" d="M398 236 L408 260 L432 270 L408 280 L398 304 L388 280 L364 270 L388 260 Z"/>
+   <path fill="url(#fgrad)" d="M138 442 V158 Q138 132 164 132 H362 C392 132 416 150 434 178 C406 202 380 212 350 212 H238 V262 H326 C352 262 372 278 386 300 C366 322 344 332 318 332 H238 V442 Q238 466 214 466 H162 Q138 466 138 442 Z"/>
+   <path fill="url(#flame)" stroke="#0d0526" stroke-width="11" stroke-linejoin="round" d="M196 226 C124 196 102 112 150 48 C160 88 180 112 204 120 C194 76 214 36 262 14 C262 62 294 94 280 148 C266 204 232 240 196 226 Z"/>
+   <path fill="url(#core)" d="M198 202 C164 180 156 134 182 100 C196 128 202 160 210 180 C206 196 202 206 198 202 Z"/>
+   <path fill="#22c8ff" stroke="#0d0526" stroke-width="6" stroke-linejoin="round" d="M378 348 L378 416 L434 382 Z"/>
   </g>
  </defs>
  <g transform="translate(2 2) scale(.383)">

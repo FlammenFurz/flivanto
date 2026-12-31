@@ -3,8 +3,8 @@
 <title>Flivanto – Spiele. Live. Videochat.</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="description" content="Flivanto – 8 Spiele: Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz, dazu Live, YouTube, Chat und Profil in einer App.">
-<link rel="icon" href="/icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="/icon.svg">
+<link rel="icon" href="/icon.svg?v=84" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon.svg?v=84">
 <meta name="theme-color" content="#0b0620">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -14,7 +14,7 @@
 <meta property="og:site_name" content="Flivanto">
 <meta property="og:title" content="Flivanto – Spiele. Live. Videochat.">
 <meta property="og:description" content="8 Spiele, Live, Videochat, YouTube, Chat und Profil in einer App.">
-<meta property="og:image" content="/icon.svg">
+<meta property="og:image" content="/icon.svg?v=84">
 <meta name="twitter:card" content="summary">
 <style>
 *{box-sizing:border-box}html,body{margin:0;height:100%;background:#07031a;color:#fff;font-family:system-ui,sans-serif}
@@ -241,7 +241,7 @@ input:focus{border:0}
    Reiterwechsel bestehen (Lied laeuft weiter), klein ueber der
    Hauptnavigation. Im YT-Reiter gross (nur CSS, kein Neuladen).
    Live anschauen/selbst starten stoppt und entfernt ihn (JS unten). */
-#ytMini{display:grid;grid-template-columns:112px minmax(0,1fr) 48px 48px;
+#ytMini{display:grid;grid-template-columns:112px minmax(0,1fr) 48px 48px 48px; /* 88 (4284): Vollbild-Knopf */
  align-items:center;gap:4px;flex:0 0 auto;background:#140b33;
  box-shadow:0 -6px 24px #0009;padding:2px 6px 2px 2px;min-width:0}
 #ytMini[hidden]{display:none!important}
@@ -255,11 +255,15 @@ body.immersive-live #ytMini{display:none!important}
 #ytMini #ytMiniToggle{background:linear-gradient(90deg,#ff2e88,#7b2bff)}
 /* Snapshot 51 (KI6): pausiert = rotes Play-Zeichen wie ueberall. */
 #ytMini #ytMiniToggle[aria-pressed="false"]{background:#ff0033}
-#ytMini.big{grid-template-columns:minmax(0,1fr) 48px 48px;padding:0 6px 2px}
+#ytMini.big{grid-template-columns:minmax(0,1fr) 48px 48px 48px;padding:0 6px 2px}
 #ytMini.big .ytMiniVideo{grid-column:1/-1;width:100%;
  height:min(56.25vw,42dvh);border-radius:0}
-@media(max-width:360px){#ytMini{grid-template-columns:96px minmax(0,1fr) 44px 44px}
+@media(max-width:360px){#ytMini{grid-template-columns:96px minmax(0,1fr) 44px 44px 44px}
  #ytMini .ytMiniVideo{width:96px;height:54px}#ytMini #ytMiniTitle{font-size:13px}}
+/* 88 (4283): Fortschritt als schmaler Balken unter dem Mini-Player,
+   echte Position/Dauer vom Embed (infoDelivery), kein Fake. */
+#ytMiniProgress{grid-column:1/-1;height:3px;background:#ffffff22;border-radius:2px;overflow:hidden}
+#ytMiniProgress i{display:block;height:100%;width:0;background:linear-gradient(90deg,#ff2e88,#22c8ff)}
 /* Snapshot 50 (KI9, 481-490): Shell/Start/News/Menue/Design.
    Hintergrund wirklich fest: eigene fixierte Ebene hinter der
    Anmeldung (background-attachment:fixed allein bewegt sich auf
@@ -416,9 +420,26 @@ nav button.on .ico{transform:translateY(-1px) scale(1.12);
  letter-spacing:.02em}
 @media(max-width:360px){.brandImg{height:28px}.gateChips li{font-size:12.5px;
  padding:6px 10px}}
+
+/* Snapshot 88 (KI1, 4201-4210): neues Logo, sichtbarer Zurueck-Knopf
+   (nur wenn es einen Schritt zurueck gibt), News-Neu-Badge im Menue,
+   News-Suche mit Loeschen-Knopf. Keine Umrandungen, nur Flaeche/Glow. */
+.srOnly{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+#backBtn{flex:0 0 auto;min-width:44px;padding:7px 10px;font-size:17px}
+#backBtn[hidden]{display:none}
+#mNews .newsDot{display:inline-block;width:9px;height:9px;border-radius:50%;
+ background:#ff2e88;box-shadow:0 0 10px #ff2e88;margin-left:7px;vertical-align:2px}
+#mNews .newsDot[hidden]{display:none}
+.newsSearchRow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center}
+#newsClear{min-height:50px;padding:10px 16px;font-size:14px}
+#newsClear[hidden]{display:none}
+@media(max-width:360px){#backBtn{min-width:40px;padding-inline:7px}}
+#topbar:has(#backBtn:not([hidden])) .brandImg{max-width:30vw}
+@media(max-width:360px){#topbar:has(#backBtn:not([hidden])) #menuBtn{padding-inline:8px}}
 </style></head><body>
 <section id="gate" inert>
- <div class="logo"><img class="logoImg" src="/logo.svg" alt="Flivanto" width="680" height="200"></div>
+ <h1 class="srOnly">Flivanto – Registrierung und Anmeldung</h1>
+ <div class="logo" aria-hidden="true"><img class="logoImg" src="/logo.svg?v=84" alt="Flivanto" width="680" height="200"></div>
  <div class="sub">8 Spiele. Live. Videochat.</div>
  <ul class="gateChips" aria-label="Was Flivanto kann"><li>🎮 8 Spiele</li><li>🔴 Live</li><li>🎥 Videochat</li><li>▶️ YouTube</li><li>💬 Chat</li></ul>
  <div class="card">
@@ -450,8 +471,8 @@ nav button.on .ico{transform:translateY(-1px) scale(1.12);
  <p class="gateNote">Nur für registrierte Personen von 18 bis 120 Jahren. Nach der Registrierung bestätigst du den Link in deiner E-Mail und kommst direkt in die App.</p>
 </section>
 <div id="authAnim" class="on blank" role="status" aria-live="polite" aria-hidden="false"><div class="box">
- <div class="flame" id="authIcon" aria-hidden="true"><img class="authLogo" src="/icon.svg" alt="" width="512" height="512"></div>
- <div class="brand"><img class="brandImg" src="/logo.svg" alt="Flivanto" width="680" height="200"></div>
+ <div class="flame" id="authIcon" aria-hidden="true"><img class="authLogo" src="/icon.svg?v=84" alt="" width="512" height="512"></div>
+ <div class="brand"><img class="brandImg" src="/logo.svg?v=84" alt="Flivanto" width="680" height="200"></div>
  <div class="status" id="authStatus"></div>
  <div class="hint" id="authHint"></div>
  <div class="bar" role="progressbar" aria-label="Start" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="bootBar"></i></div>
@@ -459,14 +480,16 @@ nav button.on .ico{transform:translateY(-1px) scale(1.12);
 </div></div>
 <noscript><style>#authAnim,#gate,#app{display:none!important}</style><p style="padding:16px;text-align:center">Bitte JavaScript aktivieren – sonst geht Flivanto hier nicht.</p></noscript>
 <main id="app">
- <header id="topbar"><button type="button" class="ghost" id="menuBtn" aria-haspopup="dialog" aria-label="Menü öffnen" aria-expanded="false" aria-controls="drawer">☰ Menü</button><button type="button" class="brand" id="brandBtn" aria-label="Flivanto – zu Home"><img class="brandImg" src="/logo.svg" alt="" width="680" height="200"></button><button type="button" id="avatarBtn" aria-label="Mein Profil öffnen"><span id="avatarTop" aria-hidden="true">👤</span></button><button type="button" class="ghost" id="walletBtn">🪙 Wallet</button></header>
+ <header id="topbar"><button type="button" class="ghost" id="backBtn" hidden aria-label="Einen Schritt zurück">←</button><button type="button" class="ghost" id="menuBtn" aria-haspopup="dialog" aria-label="Menü öffnen" aria-expanded="false" aria-controls="drawer">☰ Menü</button><button type="button" class="brand" id="brandBtn" aria-label="Flivanto – zu Home"><img class="brandImg" src="/logo.svg?v=84" alt="" width="680" height="200"></button><button type="button" id="avatarBtn" aria-label="Mein Profil öffnen"><span id="avatarTop" aria-hidden="true">👤</span></button><button type="button" class="ghost" id="walletBtn">🪙 Wallet</button></header>
  <div id="frameBar" aria-hidden="true"><i></i></div>
  <iframe id="frame" title="Flivanto" allow="camera;microphone;display-capture;autoplay;fullscreen"></iframe>
  <div id="ytMini" hidden role="region" aria-label="YouTube-Mini-Player">
   <div class="ytMiniVideo" id="ytMiniVideo"></div>
   <button type="button" id="ytMiniTitle" aria-label="YouTube öffnen"></button>
   <button type="button" id="ytMiniToggle" aria-label="Pause" aria-pressed="true">⏸</button>
+  <button type="button" id="ytMiniFull" aria-label="Vollbild">⛶</button>
   <button type="button" id="ytMiniClose" aria-label="Mini-Player schließen">✕</button>
+  <div id="ytMiniProgress" aria-hidden="true"><i></i></div>
  </div>
  <nav id="nav" aria-label="Hauptnavigation">
   <button type="button" data-nav="home" data-src="feed/index.html" class="on" aria-label="Home" aria-current="page"><span class="ico" aria-hidden="true">🏠</span><span class="lbl">Home</span></button>
@@ -477,7 +500,7 @@ nav button.on .ico{transform:translateY(-1px) scale(1.12);
  </nav>
 </main>
 <div id="drawer" role="dialog" aria-modal="true" aria-label="Gesamtmenü" aria-hidden="true"><div class="panel">
-<div class="head"><h2><img class="drawerLogo" src="/logo.svg" alt="Flivanto" width="680" height="200"> Menü</h2><button type="button" class="ghost" id="drawerClose" aria-label="Menü schließen">✕ Schließen</button></div>
+<div class="head"><h2><img class="drawerLogo" src="/logo.svg?v=84" alt="Flivanto" width="680" height="200"> Menü</h2><button type="button" class="ghost" id="drawerClose" aria-label="Menü schließen">✕ Schließen</button></div>
 <button type="button" id="drawerUser" aria-label="Mein Profil öffnen"><span id="avatarMenu" aria-hidden="true">👤</span><span class="who"><b id="drawerName">Mein Profil</b><span id="drawerHandle"></span></span></button>
 <!-- Snapshot 32 (KI1): Menue aufgeraeumt – jedes Ziel nur einmal,
      keine Videos/Upload/Entwuerfe in der Navigation. -->
@@ -486,20 +509,20 @@ nav button.on .ico{transform:translateY(-1px) scale(1.12);
 <button type="button" data-go="create/index.html#youtube">▶️ YouTube</button><button type="button" data-go="chat/index.html">💬 Chaträume</button></div>
 <h3>Mehr</h3><div class="grid">
 <button type="button" data-go="games/index.html" aria-label="Spiele-Raum öffnen: Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz, 8 Spiele">🎮 Spiele-Raum<small>8 Spiele</small></button><button type="button" data-go="live/index.html#videochat">🎥 Videochat</button>
-<button type="button" class="wide" data-go="create/index.html#camera">📷 Kamera &amp; Filter</button>
+<button type="button" class="wide" data-go="create/index.html#camera">📷 Kamera</button>
 <button type="button" class="wide" id="mOnboarding">👋 Erste Schritte<small>Willkommen, Profilbild, Freunde, Spiele, Live, News</small></button></div>
 <h3>Leute</h3><div class="grid">
 <button type="button" data-go="profile/index.html?view=profile">👤 Profil</button><button type="button" data-go="profile/index.html?view=friends">👥 Freunde</button>
 <button type="button" id="mInbox" data-go="profile/index.html?view=inbox">📥 Posteingang</button><button type="button" id="mDating" hidden data-go="profile/index.html?view=dating">💘 Dating</button></div>
 <h3>Konto</h3><div class="grid">
 <button type="button" id="mWallet">🪙 Wallet</button><button type="button" id="mMod">⚠️ Konto-Status</button><button type="button" id="mAdminMod" hidden>🛡️ Verwarnungen (Admin)</button><button type="button" id="mSettings">⚙️ Einstellungen</button>
-<button type="button" id="mNews">📰 News</button><button type="button" id="mUpdate">🔄 Update prüfen</button><button type="button" id="mLogout">🚪 Abmelden</button></div>
+<button type="button" id="mNews">📰 News<span class="newsDot" id="newsDot" hidden aria-hidden="true"></span></button><button type="button" id="mUpdate">🔄 Update prüfen</button><button type="button" id="mLogout">🚪 Abmelden</button></div>
 <p class="ver" style="opacity:.7;font-size:13px">Version <span id="ver"></span></p>
 </div></div>
 <div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" aria-hidden="true"><div class="card"><h2 id="sheetTitle"></h2><div id="sheetBody"></div>
 <div class="actions"><button type="button" class="primary" id="sheetClose">Schließen</button></div></div></div>
 <script>
-const VERSION='2027.01.01-83';
+const VERSION='2027.01.01-84';
 const $=s=>document.querySelector(s);
 async function api(path,body){
  // Snapshot 47 (151): nie endlos haengen (Formular bliebe fuer immer
@@ -565,7 +588,7 @@ const authAnim={el:$('#authAnim'),status:$('#authStatus'),hint:$('#authHint'),
   else{/* 85 (3905): ohne Profilbild das neue Logo, kein Emoji */
    const ai=$('#authIcon');ai.textContent='';
    const im=document.createElement('img');im.className='authLogo';
-   im.src='/icon.svg';im.alt='';ai.appendChild(im)}
+   im.src='/icon.svg?v=84';im.alt='';ai.appendChild(im)}
   this.status.textContent='Willkommen!';
   this.hint.textContent=(user&&user.username?'@'+user.username+' · ':'')+'Schön, dass du da bist';
   $('#bootActions').classList.remove('on')},
@@ -731,6 +754,14 @@ function navUiBack(){
  navPopTo(navIndex-1,()=>{});
  return true}
 function navTop(){return navStack[navIndex]}
+/* 88 (4205): Sichtbarer Zurueck-Knopf oben links, nur wenn es
+   wirklich einen Schritt zurueck gibt (Root/Home: versteckt,
+   Handy-Zurueck darf dort beenden). Klick = genau ein Schritt
+   wie die Handy-Taste (navUiBack, Doppel-Tipp-sicher). */
+function syncBackBtn(){const b=$('#backBtn');if(!b)return;
+ const show=navIndex>0&&$('#app').style.display==='flex';
+ b.hidden=!show;
+ if(show)b.setAttribute('aria-label','Einen Schritt zurück')}
 function navStateOf(e){return{flv:72,gen:NAV_GEN,id:e.id,kind:e.kind}}
 function navCleanUrl(){return location.pathname+location.search}
 function navPush(entry,opts){
@@ -738,7 +769,7 @@ function navPush(entry,opts){
  if(!entry.src)entry.src=navCurrentSrc;
  if(entry.immersive==null)
   entry.immersive=document.body.classList.contains('immersive-live');
- navStack.length=navIndex+1;navStack.push(entry);navIndex++;
+ navStack.length=navIndex+1;navStack.push(entry);navIndex++;syncBackBtn();
  try{if(opts&&opts.reuseEntry)
    history.replaceState(navStateOf(entry),'',navCleanUrl());
   else history.pushState(navStateOf(entry),'',navCleanUrl())}catch(e){}
@@ -746,7 +777,7 @@ function navPush(entry,opts){
 function navReplace(entry){
  entry=entry||{};entry.id=navTop().id;
  if(!entry.src)entry.src=navCurrentSrc;
- navStack[navIndex]=entry;
+ navStack[navIndex]=entry;syncBackBtn();
  try{history.replaceState(navStateOf(entry),'',navCleanUrl())}catch(e){}
  return entry}
 function navPopTo(index,after){
@@ -797,7 +828,7 @@ try{history.replaceState(navStateOf(navStack[0]),'',navCleanUrl())}catch(e){}
 // Snapshot 50 (KI9): Menue bleibt ordentlich, auch wenn der Admin-Knopf
 // sichtbar ist (dann ungerade Knopfzahl im Konto-Raster): Abmelden
 // nimmt die letzte Reihe ganz, statt halb leer zu stehen.
-function setAdminMenu(user){const admin=!!(user&&user.can_admin===true&&String(user.username||'').toLowerCase()==='mrflammenfurz'); // Snapshot 72: Admin nur MrFlammenfurz; 80 (3407): nur echtes true
+function setAdminMenu(user){const admin=!!(user&&user.can_admin===true); // Snapshot 88: Admin aus DB (can_admin), Modus aus = versteckt
  $('#mAdminMod').hidden=!admin;$('#mLogout').classList.toggle('wide',admin)}
 // Snapshot 52 (KI9): Dating steht erst im Menue, wenn das eigene
 // Dating-Profil selbst erstellt wurde (Erstellen geht ueber Profil).
@@ -889,7 +920,7 @@ function unloadFrame(){
  try{$('#frame').contentWindow.location.replace('about:blank')}catch(e){}
  $('#frame').removeAttribute('src');
  $('#frame').removeAttribute('data-loaded')}
-function showApp(){$('#gate').style.display='none';$('#app').style.display='flex';
+function showApp(){$('#gate').style.display='none';$('#app').style.display='flex';syncBackBtn();
  /* 71: Root ehrlich als Home-Root fuehren, sobald die App steht
     (nach Anmelden ist der Verlauf schon auf den Root gesetzt). */
  if(navTop().kind==='root'&&navTop().area!=='app')
@@ -1071,6 +1102,16 @@ $('#bForgot').onclick=()=>mailHelp('/api/password-reset/request',
 $('#bResend').onclick=()=>mailHelp('/api/resend-verification',
  'Wenn ein Konto existiert, wurde ein neuer Bestätigungs-Link gesendet.');
 document.querySelectorAll('#nav button').forEach(b=>b.onclick=()=>go(b.dataset.src));
+/* 88 (4204): Pfeiltasten in der Hauptnavigation bewegen nur den
+   Fokus (Home/Live/YT/Chat/Profil), Enter/Leertaste aktiviert wie
+   bisher – kein versehentlicher Reiterwechsel beim Durchtabben. */
+$('#nav').addEventListener('keydown',e=>{
+ if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;
+ const btns=[...document.querySelectorAll('#nav button')];
+ const i=btns.indexOf(document.activeElement);if(i<0)return;
+ e.preventDefault();
+ const n=btns[(i+(e.key==='ArrowRight'?1:-1)+btns.length)%btns.length];
+ if(n)n.focus({preventScroll:true})});
 /* Snapshot 77 (3101-3110, KI1): YouTube-Profil-Link in YT oeffnen.
    Nur echte Video-IDs (genau 11 Zeichen) und nur echte
    youtube.com/youtu.be-Hosts per https – Lookalikes
@@ -1087,8 +1128,10 @@ function ytOpenLink(v){
   ||/[\s\u0000-\u001f\u007f\\]/.test(v))return null;
  let u;try{u=new URL(v)}catch(e){return null}
  if(u.protocol!=='https:'||u.username||u.password||u.port)return null;
- if(!(u.hostname==='youtu.be'||/(^|\.)youtube\.com$/.test(u.hostname)
-      ||/(^|\.)youtube-nocookie\.com$/.test(u.hostname)))return null;
+ const host=u.hostname.toLowerCase().replace(/\.+$/,''); // 88 (4282): Punkt am Host-Ende, Kids wie in create
+ if(!(host==='youtu.be'||/(^|\.)youtube\.com$/.test(host)
+      ||/(^|\.)youtube-nocookie\.com$/.test(host)
+      ||/(^|\.)youtubekids\.com$/.test(host)))return null;
  if(u.pathname==='/redirect'||u.pathname.startsWith('/redirect/'))
   return null;
  return u.href}
@@ -1460,7 +1503,7 @@ function navKey(src){
    ehrlich die Unterseite statt z. B. "Home" im Spiele-Raum. */
 function frameLabel(src){const v=(src.match(/[?&]view=([a-z]+)/)||[])[1];
  if(/^games\//.test(src))return'Spiele-Raum';
- if(/^create\//.test(src))return/#youtube/.test(src)?'YouTube':'Kamera & Filter';
+ if(/^create\//.test(src))return/#youtube/.test(src)?'YouTube':'Kamera';
  if(/^live\//.test(src))return/#videochat/.test(src)?'Videochat':'Live';
  if(/^profile\//.test(src))return{profile:'Profil',friends:'Freunde',
   inbox:'Posteingang',dating:'Dating'}[v]||'Profil';
@@ -1662,7 +1705,7 @@ function syncNavFromFrame(){
    (anschauen oder selbst starten, inkl. Videochat/Vollbild),
    Schliessen, yt-stop und Session-Ende entfernen es wirklich. */
 const YT_MINI_ORIGIN='https://www.youtube-nocookie.com';
-let ytMiniState={videoId:null,title:'',playing:false,ended:false,error:false,frame:null,ready:false};
+let ytMiniState={videoId:null,title:'',playing:false,ended:false,error:false,frame:null,ready:false,cur:0,dur:0}; /* 88 (4283): Position/Dauer */
 function ytMiniIsLiveSrc(src){
  try{return /(^|\/)live(\/|$)/.test(new URL(src,location.href).pathname)}
  catch(e){return /^(\.\/|\/)?live\//.test(String(src||''))}}
@@ -1675,7 +1718,34 @@ function ytMiniSyncBtn(){
  t.textContent=playing?'⏸':'▶';
  t.setAttribute('aria-pressed',String(playing));
  t.setAttribute('aria-label',(playing?'Pause: ':'Abspielen: ')
-  +(ytMiniState.title||'YouTube-Video'));}
+  +(ytMiniState.title||'YouTube-Video'));
+ const fb=$('#ytMiniFull');if(fb)fb.setAttribute('aria-label',
+  'Vollbild: '+(ytMiniState.title||'YouTube-Video')); /* 88 (4284) */
+ ytMiniProgress();ytMiniMediaSession()}
+/* 88 (4283): Fortschrittsbalken aus echter Embed-Position. */
+function ytMiniProgress(){const bar=document.querySelector('#ytMiniProgress i');if(!bar)return;
+ const pct=ytMiniState.ended?100:(ytMiniState.dur>0
+  ?Math.min(100,Math.max(0,ytMiniState.cur/ytMiniState.dur*100)):0);
+ bar.style.width=pct+'%'}
+/* 88 (4285): Sperrbildschirm-/Benachrichtigungs-Steuerung, wo das
+   Geraet sie kann (MediaSession). Ehrlich nur mit laufendem Video;
+   Stopp raeumt sie ab. Kein Fake: Handler steuern denselben Mini. */
+function ytMiniMediaSession(){try{
+ if(!('mediaSession' in navigator))return;
+ const ms=navigator.mediaSession;
+ if(!ytMiniState.frame||!ytMiniState.videoId){
+  ms.metadata=null;ms.playbackState='none';
+  for(const a of['play','pause','stop'])try{ms.setActionHandler(a,null)}catch(e){}
+  return}
+ ms.metadata=new MediaMetadata({title:ytMiniState.title||'YouTube-Video',
+  artist:'YouTube in Flivanto',
+  artwork:[{src:'https://i.ytimg.com/vi/'+ytMiniState.videoId+'/hqdefault.jpg',
+   sizes:'480x360',type:'image/jpeg'}]});
+ ms.playbackState=ytMiniState.playing?'playing':'paused';
+ ms.setActionHandler('play',()=>{if(!ytMiniState.playing)ytMiniToggle()});
+ ms.setActionHandler('pause',()=>{if(ytMiniState.playing)ytMiniToggle()});
+ ms.setActionHandler('stop',()=>ytMiniStop('close'));
+}catch(e){}}
 function ytMiniCommand(func,args){
  const f=ytMiniState.frame;
  if(!f||!f.contentWindow)return;
@@ -1731,7 +1801,7 @@ function ytMiniPlay(videoId,title,start){
     {event:'listening',id:'flivanto-yt-mini',channel:'widget'}),YT_MINI_ORIGIN)}catch(e){}});
   host.appendChild(f);ytMiniState.frame=f}
  f.title=name;f.src=src;
- ytMiniState.videoId=id;ytMiniState.playing=true;ytMiniState.ended=false;ytMiniState.error=false;
+ ytMiniState.videoId=id;ytMiniState.playing=true;ytMiniState.ended=false;ytMiniState.error=false;ytMiniState.cur=0;ytMiniState.dur=0;ytMiniProgress();
  ytMiniState.ready=false; // Pause vor Embed-Ready wird bei onReady nachgeholt
  ytMiniSyncBtn();return true}
 function ytMiniStop(reason){
@@ -1747,7 +1817,7 @@ function ytMiniStop(reason){
  const miniHadFocus=!!(box&&box.contains(document.activeElement)); // 84 (3847)
  ytMiniCommand('pauseVideo');ytMiniCommand('stopVideo');
  if(f){f.removeAttribute('src');if(f.parentNode)f.parentNode.removeChild(f)}
- ytMiniState={videoId:null,title:'',playing:false,ended:false,error:false,frame:null,ready:false};
+ ytMiniState={videoId:null,title:'',playing:false,ended:false,error:false,frame:null,ready:false,cur:0,dur:0};
  if(box){box.hidden=true;box.classList.remove('big')}
  const titleBtn=$('#ytMiniTitle');if(titleBtn)titleBtn.textContent='';
  ytMiniSyncBtn();
@@ -1781,6 +1851,11 @@ function ytMiniBroadcast(){
   title:ytMiniState.title,playing:ytMiniState.playing,
   ended:ytMiniState.ended,error:ytMiniState.error})}
 $('#ytMiniToggle').onclick=ytMiniToggle;
+$('#ytMiniFull').onclick=()=>{ /* 88 (4284): echtes Vollbild des Mini-Videos */
+ const host=$('#ytMiniVideo');if(!host||!ytMiniState.frame)return;
+ const req=host.requestFullscreen||host.webkitRequestFullscreen;
+ if(req){try{const r=req.call(host);if(r&&r.catch)r.catch(()=>{})}catch(e){}}
+ else go(ytMiniState.videoId?'create/index.html#youtube&v='+ytMiniState.videoId:'create/index.html#youtube')};
 $('#ytMiniClose').onclick=()=>{
  const box=$('#ytMini'),hadFocus=box&&box.contains(document.activeElement);
  ytMiniStop('close');
@@ -1800,6 +1875,11 @@ addEventListener('message',e=>{
   if(!ytMiniState.playing&&!ytMiniState.ended)ytMiniCommand('pauseVideo');
   return}
  if(d.event==='onError'){ytMiniState.playing=false;ytMiniState.ended=false;ytMiniState.error=true;ytMiniSyncBtn();ytMiniBroadcast();return} /* 80: Fehler ist kein Ende */
+ if(d.event==='infoDelivery'&&d.info&&typeof d.info==='object'){ /* 88 (4283) */
+  const ct=Number(d.info.currentTime),du=Number(d.info.duration);
+  if(Number.isFinite(ct)&&ct>=0)ytMiniState.cur=ct;
+  if(Number.isFinite(du)&&du>0)ytMiniState.dur=du;
+  ytMiniProgress();return}
  if(d.event!=='onStateChange')return;
  if(d.info===1){ytMiniState.playing=true;ytMiniState.ended=false;ytMiniState.error=false}
  else if(d.info===2){ytMiniState.playing=false}
@@ -1852,6 +1932,7 @@ function closeDrawer(restoreFocus=true){const d=$('#drawer');
 function requestCloseDrawer(){
  if(navTop().kind==='drawer')navUiBack();else closeDrawer()}
 $('#menuBtn').onclick=openDrawer;
+$('#backBtn').onclick=()=>navUiBack(); /* 88 (4205) */
 $('#brandBtn').onclick=()=>go('feed/index.html');
 $('#avatarBtn').onclick=()=>go('profile/index.html?view=profile');
 $('#drawerUser').onclick=()=>go('profile/index.html?view=profile',{fromDrawer:true});
@@ -2130,7 +2211,7 @@ addEventListener('popstate',e=>{
     gemacht, Shell macht nichts obendrauf (kein Doppel-Sprung). */
  if(target===navIndex)return;
  const prev=navTop(),dir=target<navIndex?'back':'forward';
- navIndex=target;
+ navIndex=target;syncBackBtn();
  if(!navResetting)navApply(prev,dir);
  if(navPendingAfterPop&&navIndex===navPendingTarget){
   const after=navPendingAfterPop;
@@ -2306,6 +2387,10 @@ async function checkUpdate(restore){
 // Snapshot 41: News-Feed mit echten Updates, neueste zuerst.
 // Snapshot 45: Aufgaben 51-100, fuenf KIs.
 const NEWS=[
+ {date:'01.01.2027',version:'2027.01.01-84',title:'Aufgaben 4201–4300, ganze Plattform überarbeitet, neues Logo, Admin-Modus, Sprachnachrichten',
+  removed:['Altes Logo entfernt','Kein neues Spiel – weiter genau 8 Spiele, erst laufen alle fehlerfrei','Bei YouTube Vorlagen, Filter, Effekte und Gesichtsfilter komplett entfernt, auch die tote Datei','Text in Chaträumen und Kommentaren entfernt: außerhalb von Live und Spielen geht nur Sprachnachricht, Text wird ehrlich abgelehnt','Kein Admin-Badge: Admins sind öffentlich nicht erkennbar, kein Rang im Profil, Chat oder Live'],
+  added:['Neues besseres Flivanto-Logo: noch fetteres F, große Flamme als F-Kopf, Cyan-Play-Dreieck für Live/Video – bei jedem App-Update wird das Logo immer besser und das App-Bild auf dem Handy-Startbildschirm ändert sich mit (APK 1.6)','Admin-Modus-Schalter nur für MrFlammenfurz in seinem eigenen Konto, über die Datenbank: AUS versteckt Panel und Menü und sperrt Admin-Aktionen, Guthaben und Schutz bleiben','Admin in die Datenbank eintragen darf nur Haupt-Admin MrFlammenfurz; viele Admin-Funktionen nur im Panel, Panel nur für ihn, alles über die Datenbank','Im Live aussuchen: Text oder Sprachnachricht schreiben beziehungsweise aufnehmen und senden','Premium hebt das Profil gold hervor, Basis bleibt gratis; mehr Geschenke-Überblick im Profil','YouTube-Mini-Player mit Fortschrittsbalken, Vollbild-Knopf und Steuerung über Sperrbildschirm/Benachrichtigung','Sichtbarer Zurück-Knopf oben links, sobald es einen Schritt zurück gibt – ein Tipp geht genau eins zurück','Neu-Punkt an News im Menü, solange du die neueste Version noch nicht angesehen hast'],
+  fixed:['Alle 8 Spiele komplett durchgespielt: Mensch, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory, Quiz – Bot Tim/Lisa normal, Safe-Punkte, Menschen packen und werfen, Bildschirm zerbricht kurz, Würfeln erst nach Zugende, kein 9. Spiel möglich','Live: Host plus 19 Gäste, 71 Geschenke nur im Live, Filter nur Symbole, YouTube stoppt bei Live, Zurück genau eins zurück','Dating nur Sprachnachricht nach gegenseitigem Match, Standort nur grob und nur für Dating, Koordinaten nie gezeigt','Profil/Wallet: Guthaben wird nie gesenkt und nur Überschuss ist ausgebbar, Echtgeld ehrlich aus, Erfolg nur mit Server-Echo','Backend/Moderation: Warnung 1/2, dritter Strike 1 bis 30 Tage bis permanent, CSAM sofort permanent, Haupt-Admin nie gesperrt, Doku, Nachrichten, Gesundheit und Hardtekk frei','Start/Home: neues Logo lädt sofort, Handy-Zurück genau eins zurück, News-Suche mit Anzahl und Löschen-Knopf, Hauptnavigation mit Pfeiltasten','Nur Ich bin kein Roboter, keine Beispiel-Videos, kein Upload, kein falscher Datenbank-Fehler']},
  {date:'01.01.2027',version:'2027.01.01-83',title:'Aufgaben 4101–4200, ganze Plattform überarbeitet, neues Logo auch auf dem Handy-Startbildschirm, Dating nur Sprachnachricht',
   removed:['Kein neues Spiel – weiter genau 8 Spiele, erst laufen alle fehlerfrei','Altes Logo entfernt','Bei YouTube Vorlagen, Filter, Effekte und Gesichtsfilter komplett entfernt','Dating-Textchat entfernt: im Dating geht nur Sprachnachricht, Text wird ehrlich abgelehnt','Falsche Meldung Datenbank nicht erreichbar bei gesunder Datenbank entfernt'],
   added:['Neues besseres Flivanto-Logo: größeres fettes F, eine große Flamme mit hellem Kern, Cyan-Funke – bei jedem App-Update wird das Logo immer besser und das App-Bild auf dem Handy-Startbildschirm ändert sich mit (APK 1.5)','Dating ausschließlich per Sprachnachricht: aufnehmen, anhören, senden, abspielen, löschen, melden – nur nach gegenseitigem Match','Standort nur grob und nur für Dating: wird nur gefragt, wenn du Dating aktivierst, nie für alle Nutzer und nie genaue Koordinaten','Mensch: Safe-Punkt je Seite schützt, mehrere Figuren auf Farb-Start stehen nebeneinander, Menschen packen und werfen, Bildschirm zerbricht kurz'],
@@ -2503,6 +2588,7 @@ const NEWS=[
   added:['YouTube direkt in Flivanto','Verwarnungen und Strikes bei verbotenen Inhalten','Chaträume, Freunde, Dating, Postfach'],
   fixed:['Live-Vollbild mit Chat im Bild','Ehrliche Zuschauerzahl und Fehler']}
 ];
+syncNewsDot(); /* 88 (4207): erst hier ist NEWS definiert */
 function newsHtml(){const sec=(t,a)=>a&&a.length?'<h4>'+t+'</h4><ul>'+a.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>':'';
  const iso=d=>{const m=/^(\d{2})\.(\d{2})\.(\d{4})$/.exec(d||'');return m?m[3]+'-'+m[2]+'-'+m[1]:''};
  return NEWS.map((n,i)=>'<article class="news"><div class="meta"><time datetime="'+esc(iso(n.date))+'">'+esc(n.date)+'</time> · Version '+esc(n.version)
@@ -2513,6 +2599,17 @@ function newsHtml(){const sec=(t,a)=>a&&a.length?'<h4>'+t+'</h4><ul>'+a.map(x=>'
    (Titel, Version, Entfernt/Hinzugefuegt/Repariert), ehrlicher
    Trefferzahl und „Keine News gefunden“ statt leerer Liste.
    Leere Suche zeigt wieder alle, neueste zuerst wie bisher. */
+/* 88 (4207): Neu-Punkt an „News“ im Menue, solange die neueste
+   Version noch nicht angesehen wurde (pro Geraet gemerkt, kein
+   Konto-Datum, keine Fake-Zahl). Ansehen = News oeffnen. */
+function newsSeenVersion(){try{return localStorage.getItem('flivanto:newsSeen')||''}catch(e){return ''}}
+function syncNewsDot(){const d=$('#newsDot');if(!d)return;
+ const unseen=!!(NEWS[0]&&newsSeenVersion()!==NEWS[0].version);
+ d.hidden=!unseen;
+ const b=$('#mNews');if(b)b.setAttribute('aria-label',
+  unseen?'News öffnen – neue Version ansehen':'News öffnen')}
+function markNewsSeen(){try{if(NEWS[0])localStorage.setItem('flivanto:newsSeen',NEWS[0].version)}catch(e){}
+ syncNewsDot()}
 function openNews(opts){opts=opts||{};
  /* 71: News schon offen = kein zweiter Schritt. Aus dem
     Onboarding ersetzt die News den ganzen Onboarding-Block
@@ -2537,14 +2634,17 @@ function openNews(opts){opts=opts||{};
   renderNews();return}
  renderNews()}
 function renderNews(){
+ markNewsSeen(); /* 88 (4207): Neu-Punkt im Menue geht aus */
  sheet('📰 News – was ist neu?',
-  '<input id="newsSearch" type="search" autocomplete="off" '+
+  '<div class="newsSearchRow"><input id="newsSearch" type="search" autocomplete="off" '+
   'placeholder="News durchsuchen (z. B. Quiz oder Version)" '+
   'aria-label="News durchsuchen">'+
+  '<button type="button" class="ghost" id="newsClear" hidden>✕ Löschen</button></div>'+
   '<p id="newsCount" role="status" aria-live="polite"></p>'+
   '<div id="newsList">'+newsHtml()+'</div>',{kind:'news',push:true});
- const input=$('#newsSearch'),count=$('#newsCount');
+ const input=$('#newsSearch'),count=$('#newsCount'),clearBtn=$('#newsClear');
  if(!input||!count)return;
+ if(clearBtn)clearBtn.onclick=()=>{input.value='';input.oninput();input.focus({preventScroll:true})};
  /* 70 (2405): Suche findet auch ohne Umlaute („argere“,
     „gross“ fuer „groß“) und mit mehreren Begriffen – alle
     muessen im Eintrag stehen, Reihenfolge egal. */
@@ -2566,14 +2666,17 @@ function renderNews(){
   articles.forEach((a,i)=>{
    const hit=terms.every(t=>texts[i].includes(t));
    a.hidden=!hit;if(hit)shown++});
-  count.textContent=!terms.length?'':shown
-   ?shown+(shown===1?' Treffer':' Treffer')
+  if(clearBtn)clearBtn.hidden=!input.value;
+  count.textContent=!terms.length
+   ?articles.length+' Versionen – neueste zuerst.'
+   :shown?shown+(shown===1?' Treffer':' Treffer')
    :'Keine News gefunden.';
   $('#sheetBody').scrollTop=0};
  input.onsearch=()=>input.oninput(); /* 75 (2904): natives Leeren */
  const saved=navTop().kind==='sheet'&&navTop().sheetKind==='news'
   ?navTop().newsQuery:'';
- if(saved){input.value=saved;input.oninput()}}
+ if(saved){input.value=saved}
+ input.oninput()}
 /* 71: News als eigener Schritt ueber dem Menue – Zurueck zeigt wieder das Menue. */
 $('#mNews').onclick=()=>openNews();
 /* 66 (2005): #news auch dann oeffnen, wenn der Anker erst bei
@@ -2701,7 +2804,7 @@ function onboardingSteps(){
   ?latest.added.slice(0,3):[];
  return [
  {title:'👋 Willkommen bei Flivanto!',
-  body:'<img class="ob-logo" src="/logo.svg" alt="Flivanto" width="680" height="200">'
+  body:'<img class="ob-logo" src="/logo.svg?v=84" alt="Flivanto" width="680" height="200">'
    +'<p>Schön, dass du da bist'+handle+'!</p>'+
    '<p>Wir zeigen dir kurz die ersten Schritte: Profilbild, '+
    'Freunde einladen, die Spiele, Live und die News.</p>'+

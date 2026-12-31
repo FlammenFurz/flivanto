@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS users (
   is_banned INTEGER NOT NULL DEFAULT 0 CHECK(is_banned IN (0,1)),
   deactivated_at TEXT,
   is_main_admin INTEGER NOT NULL DEFAULT 0,
+  admin_mode INTEGER NOT NULL DEFAULT 1,
   show_city INTEGER NOT NULL DEFAULT 0,
   show_distance INTEGER NOT NULL DEFAULT 0,
   visibility TEXT NOT NULL DEFAULT 'public' CHECK(visibility IN ('public','followers','private')),
