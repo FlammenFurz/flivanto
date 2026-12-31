@@ -51,7 +51,19 @@
           </section>
           <section class="panel camera-panel" aria-labelledby="cameraHeading">
             <div class="panel-head"><h2 id="cameraHeading">Kamera & Ton</h2><span id="mediaInfo" class="badge">Noch aus</span></div>
-            <div class="preview-wrap"><video id="localPreview" autoplay muted playsinline></video><div id="previewEmpty" class="preview-empty">Kamera ist noch aus</div></div>
+            <div class="preview-wrap" id="previewWrap">
+              <video id="localPreview" autoplay muted playsinline disablepictureinpicture aria-label="Kamera-Bild"></video>
+              <div id="previewEmpty" class="preview-empty">
+                <div class="preview-art" aria-hidden="true">
+                  <span class="preview-ring ring-one"></span><span class="preview-ring ring-two"></span>
+                  <span class="preview-camera"><svg viewBox="0 0 64 64" role="img"><rect x="8" y="18" width="34" height="28" rx="7"/><path d="M42 27l14-8v26l-14-8z"/><circle cx="25" cy="32" r="7"/></svg></span>
+                  <span class="preview-spark spark-one">✦</span><span class="preview-spark spark-two">♥</span>
+                </div>
+                <strong id="previewEmptyTitle">Deine Bühne wartet</strong>
+                <span id="previewEmptyText">Aktiviere Kamera und Mikrofon für dein Live.</span>
+                <span class="preview-chips"><i>📷 Kamera</i><i>🎙️ Mikrofon</i><i>🔴 Live</i></span>
+              </div>
+            </div>
             <div class="button-row">
               <button id="enableMediaBtn" class="secondary" type="button">Kamera aktivieren</button>
               <button id="flipCameraBtn" class="secondary" type="button">Kamera wechseln</button>
