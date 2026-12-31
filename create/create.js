@@ -380,9 +380,17 @@ async function listDrafts(){show('draftsView');
    closed. Neu: eine Antwort mit ok:false zaehlt nie als Erfolg,
    auch nicht bei HTTP 200 (wie Home getJson) - sonst waere ein
    ungeprueftes Video als geprueft abgespielt/gemerkt worden
-   oder eine fehlgeschlagene Suche als „keine Treffer“ gezeigt. */
+   oder eine fehlgeschlagene Suche als „keine Treffer“ gezeigt.
+   Snapshot 65 (1941-1950, KI5): Home-Karte zeigt laufendes/
+   pausiertes/beendetes Video mit Titel (Shell meldet yt-state
+   mit Titel nach jedem Reiterwechsel, Mini-iframe bleibt
+   bestehen), Live-/Session-Stopp wird auch ohne Mini-Player
+   gemeldet (lokaler Fallback + Home-Anzeige raeumen ab),
+   abgelehntes yt-play im Live meldet den Stopp zurueck.
+   Regeln unveraendert: YT in Flivanto, Reiterwechsel laeuft
+   weiter, Live stoppt, kein Upload/keine Beispielvideos. */
 const YT_CATS=[['🎵 Musik','Musik Hits'],['🔥 Hardtekk','Hardtekk Mix'],['🎮 Gaming','Gaming'],['🔴 Live','Live-Streams'],['😄 Comedy','Comedy'],['🎙 Podcasts','Podcasts'],['📰 Nachrichten','Nachrichten heute'],['🎬 Doku','Dokumentation']];
-let ytCurrent=null,ytShowAll=false,ytSearchSeq=0,ytLoadSeq=0,ytLoadPending=false,ytPlayingId=null,ytPlayingStart=null,ytMiniActive=false,ytMiniPaused=false,ytAckTimer=null;
+let ytCurrent=null,ytShowAll=false,ytSearchSeq=0,ytLoadSeq=0,ytLoadPending=false,ytPlayingId=null,ytPlayingStart=null,ytMiniActive=false,ytMiniPaused=false,ytAckTimer=null,ytMiniTitle='';
 // Snapshot 53 (KI6): ytCurrentChecked nur nach Server-Pruefung true.
 // Ein aus localStorage wiederhergestelltes Video ist ungeprueft und
 // wird vor dem Abspielen erneut geprueft (fail-closed, Moderation
@@ -433,9 +441,11 @@ function ytSyncPlayUi(){const b=$('#ytStopBtn');if(b)b.hidden=!ytPlayingId;
 function ytSetMiniHint(on){const h=$('#ytMiniHint');if(!h)return;h.hidden=!on;
  // Snapshot 51 (KI6): Pause im Mini-Player ehrlich zeigen statt
  // weiter "laeuft weiter" zu behaupten.
+ const other=ytMiniTitle&&(!ytCurrent||ytCurrent.id!==ytPlayingId)
+  ?' „'+ytMiniTitle+'“':''; // 65 (1947): ehrlich, welches Lied laeuft
  h.textContent=ytMiniPaused
-  ?'⏸ Pausiert im Mini-Player unten – ▶ dort startet weiter. Reiterwechsel geht, Live (anschauen oder selbst starten) stoppt.'
-  :'▶ Läuft im Mini-Player weiter, auch wenn du den Reiter wechselst. Stoppt nur bei Live (anschauen oder selbst starten) oder mit Stopp.'}
+  ?'⏸ Pausiert im Mini-Player unten'+other+' – ▶ dort startet weiter. Reiterwechsel geht, Live (anschauen oder selbst starten) stoppt.'
+  :'▶ Läuft im Mini-Player weiter'+other+', auch wenn du den Reiter wechselst. Stoppt nur bei Live (anschauen oder selbst starten) oder mit Stopp.'}
 // Start an die Shell melden (Mini-Player-Uebernahme beim
 // Reiterwechsel). Nur in der Shell (iframe), standalone nichts.
 function ytNotifyPlay(){if(parent===window||!ytCurrent)return;
@@ -447,14 +457,14 @@ function ytNotifyPlay(){if(parent===window||!ytCurrent)return;
 // wechsel, Hintergrund oder blossem Laden eines anderen Videos -
 // dann laeuft das Lied im Mini-Player der Shell weiter (Hats).
 function ytNotifyStop(reason){clearTimeout(ytAckTimer);ytAckTimer=null;
- if(!ytPlayingId){ytMiniActive=false;ytMiniPaused=false;ytSyncPlayUi();
+ if(!ytPlayingId){ytMiniActive=false;ytMiniPaused=false;ytMiniTitle='';ytSyncPlayUi();
   // Snapshot 51 (KI6): Live-Start stoppt auch dann, wenn diese
   // Seite den Mini-Player (noch) nicht kennt (Rueckkehr in den
   // YT-Reiter, Antwort auf yt-query steht noch aus).
   if(reason==='live'&&parent!==window)
    try{parent.postMessage({type:'flivanto:yt-stop',reason:'live'},location.origin)}catch(e){}
   return}
- const id=ytPlayingId;ytPlayingId=null;ytMiniActive=false;ytMiniPaused=false;ytSyncPlayUi();
+ const id=ytPlayingId;ytPlayingId=null;ytMiniActive=false;ytMiniPaused=false;ytMiniTitle='';ytSyncPlayUi();
  if(parent===window)return;
  // Snapshot 52 (KI4): Live stoppt IMMER - ohne videoId senden, sonst
  // ignoriert die Shell den Stopp, wenn ihre Mini-ID von unserer
@@ -473,6 +483,7 @@ function ytMiniAck(id){
   return}
  if(!ytPlayingId)return;
  clearTimeout(ytAckTimer);ytAckTimer=null;ytMiniActive=true;ytMiniPaused=false;
+ if(ytCurrent&&ytCurrent.id===ytPlayingId)ytMiniTitle=ytCurrent.title||'';
  // Lokalen Fallback-Embed immer ersetzen (auch wenn inzwischen ein
  // anderes Video geladen ist), sonst Doppelton Mini + lokal.
  if(ytCurrent)ytShowThumb();else{const pl=$('#ytPlayer');if(pl)pl.innerHTML=''}
@@ -491,6 +502,7 @@ function ytMiniStateFromShell(d){const id=d&&d.videoId;
   if(!id||!ytPlayingId||id===ytPlayingId)ytMiniStopped(id||null);return}
  clearTimeout(ytAckTimer);ytAckTimer=null;
  ytPlayingId=id;ytPlayingStart=null;ytMiniActive=true;ytMiniPaused=d.playing===false; // 62: Shell meldet keine Startzeit, also unbekannt statt geraten
+ ytMiniTitle=typeof d.title==='string'?d.title.slice(0,200):''; // 65 (1947)
  // Snapshot 58 (1243): Mini laeuft = lokaler Embed muss weg, auch
  // wenn er ein anderes Video zeigt (sonst Doppelton).
  if(ytCurrent)ytShowThumb();else{const pl=$('#ytPlayer');if(pl)pl.innerHTML=''}
@@ -503,7 +515,7 @@ function ytMiniStopped(id,reason){
  // Echte Stopps (Live/Session/Schliessen) gelten auch dann.
  if(ytAckTimer&&(!reason||reason==='none'))return;
  if(id&&ytPlayingId&&id!==ytPlayingId)return;
- clearTimeout(ytAckTimer);ytAckTimer=null;ytPlayingId=null;ytMiniActive=false;ytMiniPaused=false;
+ clearTimeout(ytAckTimer);ytAckTimer=null;ytPlayingId=null;ytMiniActive=false;ytMiniPaused=false;ytMiniTitle='';
  if(ytCurrent)ytShowThumb();ytSyncPlayUi()}
 function ytPauseLocal(){ytMiniAck(ytPlayingId)}
 function ytNotice(msg,kind){const n=$('#ytNotice');if(!n)return;
@@ -790,7 +802,7 @@ function ytPlay(){if(!ytCurrent)return toast(ytPlayingId&&ytMiniActive
    ?'Läuft schon im Mini-Player – Reiterwechsel geht, Live stoppt.'
    :(ytMiniPaused?'Pausiert hier in Flivanto – ins Video tippen zum Weiterlaufen.'
     :'Läuft schon hier in Flivanto.'));
- ytPlayingId=playId;ytPlayingStart=ytCurrent.start||0;ytMiniPaused=false;ytMiniActive=false;ytPersist();
+ ytPlayingId=playId;ytPlayingStart=ytCurrent.start||0;ytMiniPaused=false;ytMiniActive=false;ytMiniTitle=ytCurrent.title||'';ytPersist();
  if(parent===window){ytMiniActive=false;ytEmbedLocal();ytSyncPlayUi();return}
  // In der App spielt der Mini-Player der Shell (bleibt beim
  // Reiterwechsel bestehen). Hier kein zweites Embed = kein
