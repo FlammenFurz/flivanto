@@ -1199,12 +1199,16 @@
   }
   function renderRanking(){
     const rows = state.room?.ranking || [];
-    const sig = JSON.stringify([rows.map(p=>[p.user_id,p.gift_coins,nameOf(p)]),state.room?.goal || null]);
+    const gameRows = state.room?.game_ranking || [];
+    const sig = JSON.stringify([rows.map(p=>[p.user_id,p.gift_coins,nameOf(p)]),gameRows.map(p=>[p.user_id,p.points,p.wins,nameOf(p)]),state.room?.goal || null]);
     if(sig === state.rankingSig && els.ranking.innerHTML) return;
     state.rankingSig = sig;
-    els.ranking.innerHTML = rows.length
+    els.ranking.innerHTML = (rows.length
       ? rows.map(p=>`<li><strong>${esc(nameOf(p))}</strong> · ${Number(p.gift_coins || 0).toLocaleString('de-DE')} Coins</li>`).join('')
-      : '<li class="empty">Noch keine Geschenke.</li>';
+      : '<li class="empty">Noch keine Geschenke.</li>')
+      + (gameRows.length
+        ? '<li class="empty">🎮 Spiele-Punkte</li>' + gameRows.map(p=>`<li><strong>${esc(nameOf(p))}</strong> · ${Number(p.points || 0).toLocaleString('de-DE')} Punkte · ${Number(p.wins || 0).toLocaleString('de-DE')} Siege</li>`).join('')
+        : '');
     const top = rows[0];
     const goal = state.room?.goal;
     // Server liefert goal:null, wenn kein Ziel gesetzt ist. Ein
@@ -1218,11 +1222,13 @@
         : '🎁 0';
   }
   function addChat(m){
-    if(!m || $(`[data-message-id="${m.id}"]`,els.chatList)) return;
+    // Nur mit echter ID deduplizieren: ohne ID wuerden alle weiteren
+    // Nachrichten als Duplikat von "undefined" verworfen.
+    if(!m || (m.id != null && $(`[data-message-id="${m.id}"]`,els.chatList))) return;
     $('#chatEmpty',els.chatList)?.remove();
     const div = document.createElement('div');
     div.className = 'chat-message' + (m.kind === 'gift' ? ' gift' : m.kind !== 'chat' ? ' system' : '');
-    div.dataset.messageId = m.id;
+    if(m.id != null) div.dataset.messageId = m.id;
     const name = m.display_name || m.username || 'Flivanto';
     const avatar = m.avatar_url && /^(https:\/\/|\/)/.test(m.avatar_url)
       ? `<img src="${esc(m.avatar_url)}" alt="">`
@@ -1598,6 +1604,7 @@
     if(state.giftSending){ toast('Geschenk wird schon gesendet …'); return false; }
     if(isHost()){ els.giftMessage.textContent = 'Du kannst dir im eigenen Live kein Geschenk senden.'; toast('Im eigenen Live kannst du dir kein Geschenk senden.'); return false; }
     const coins = giftCoins(name);
+    if(!coins){ toast('Dieses Geschenk gibt es nicht im Live-Katalog.'); return false; }
     // opts.confirmed: Das Aktions-Formular zeigt Preis + Sende-Knopf,
     // das ist die ausdrueckliche Bestaetigung statt Doppel-Tippen.
     if(!opts.confirmed && coins >= 100 && !(state.giftArm.name === name && Date.now() - state.giftArm.at < 4000)){
@@ -2063,7 +2070,7 @@
     const sig = JSON.stringify([poll,questions.map(q=>[q.id,q.status,q.answer]),
       effects.map(e=>[e.id,effectType(e),e.status,e.payload?.result,e.payload?.segment_index]),
       songQueue.map(e=>e.id),
-      ia.lastEffect?.id || 0,isHost(),canModerate(),ia.myVotes,ia.busy]);
+      ia.lastEffect?.id || 0,isHost(),canModerate(),ia.myVotes,ia.busy,ia.ready]);
     if(sig === ia.sig && els.interactiveBody.innerHTML) return;
     // Eingaben (Antwort/Host-Umfrage) beim Neuzeichnen behalten.
     const kept = {};
