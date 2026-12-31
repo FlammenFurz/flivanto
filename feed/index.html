@@ -233,7 +233,12 @@ addEventListener('hashchange',()=>{
  if(location.hash==='#news'){newsFromHash(true);return}
  newsHashDone=false});
 newsFromHash();
-/* Snapshot 75 (2941-2950, KI5): Mini-Schliessen/Konto-Sperre
+/* Snapshot 80 (3447/3448, KI5): Offline wird sofort ehrlich
+   gezeigt (offline-Event, kein alter Stand bis zum naechsten
+   Minuten-Takt); eine Konto-Sperre (suspended/permanent_ban)
+   aus JEDEM Stand-Job stoppt den Mini-Player und zeigt den
+   gesperrt-Status statt "alle Bereiche bleiben nutzbar".
+   Snapshot 75 (2941-2950, KI5): Mini-Schliessen/Konto-Sperre
    raeumen die Anzeige auch bei abweichender Video-ID ab (wie
    Live/Session in 74). Regeln unveraendert.
    Snapshot 74 (2841-2850, KI5): Live-/Session-Stopp raeumt die
@@ -263,16 +268,16 @@ let ytSavedMeta='',ytNow=null,ytAccountBlocked=false; // 69 (2347)
 function renderYtMeta(){
  const btn=document.getElementById('ytBtn'),card=document.getElementById('cYt');
  if(ytNow){
-  const label=ytNow.ended?'⏹ Zu Ende: '
+  const label=ytNow.error?'⚠️ Nicht abspielbar: ':ytNow.ended?'⏹ Zu Ende: '
    :(ytNow.unknown?'▶ Im Mini-Player: '
    :ytNow.playing?'▶ Läuft gerade: ':'⏸ Pausiert: '); // 73: unbekannt != laeuft
   meta('ytMeta',label+ytNow.title
    +(ytSavedMeta?' · '+ytSavedMeta:'')
-   +(ytNow.ended?' · Tippen startet es in Flivanto wieder'
+   +(ytNow.error?' · Tippen öffnet es in Flivanto':ytNow.ended?' · Tippen startet es in Flivanto wieder'
      :' · Reiterwechsel geht, Live stoppt'));
-  if(btn)btn.textContent=ytNow.ended?'▶ Nochmal ansehen →':'▶ Zum Video →';
+  if(btn)btn.textContent=ytNow.error?'▶ In Flivanto öffnen →':ytNow.ended?'▶ Nochmal ansehen →':'▶ Zum Video →';
   if(card)card.setAttribute('aria-label','YouTube in Flivanto öffnen: '
-   +(ytNow.ended?'zu Ende: ':ytNow.unknown?'im Mini-Player: '
+   +(ytNow.error?'nicht abspielbar: ':ytNow.ended?'zu Ende: ':ytNow.unknown?'im Mini-Player: '
     :ytNow.playing?'läuft gerade: ':'pausiert: ')
    +ytNow.title)}
  else{
@@ -299,7 +304,7 @@ addEventListener('message',e=>{
    // und nur ausdrueckliches true ist „laeuft“; fehlendes
    // playing ist ehrlich unbekannt statt falschem „laeuft“.
    playing:d.playing===true,unknown:typeof d.playing!=='boolean',
-   ended:d.ended===true};
+   ended:d.ended===true&&d.error!==true,error:d.error===true};
   renderYtMeta()}
  else if(d.type==='flivanto:yt-stopped'){
   // 67: Stopp mit fremder Video-ID ist veraltet (neues Lied laeuft
@@ -464,7 +469,11 @@ async function loadStand(manual){
    if(e.apiCode==='age_not_eligible')sessionText='Mit diesem Konto ist keine Anmeldung möglich (nur 18 bis 120 Jahre).';
    else if(e.apiCode==='email_not_verified')sessionText='Bitte bestätige zuerst deine E-Mail-Adresse – du wirst zur Anmeldung gebracht.';
    else if(e.apiCode==='deactivated')sessionText='Dieses Konto ist deaktiviert.'}
-  else if(e.apiCode==='account_banned')authBlocked=true};
+  // 80 (3448): Moderations-Sperre (suspended/permanent_ban)
+  // ist genauso eine Konto-Sperre wie account_banned - auch
+  // wenn nur ein anderer Job (z. B. Chatraeume) sie meldet und
+  // der Merk-Stand noch erfolgreich war.
+  else if(['account_banned','suspended','permanent_ban'].includes(e.apiCode))authBlocked=true};
  const jobs=[
   getJson('/api/me').then(d=>{
    // Snapshot 48 (209): nur echte Texte zaehlen; leerer Anzeigename
@@ -644,6 +653,11 @@ addEventListener('pageshow',()=>{setLeaving(false);askYtState();
  if(Date.now()-standAt>15000)loadStand()});
 addEventListener('online',()=>{
  if(!document.hidden&&(wasOffline||Date.now()-standAt>3000))loadStand(wasOffline)});
+// 80 (3447): Offline-Wechsel sofort ehrlich zeigen statt bis
+// zum naechsten Minuten-Takt "Echter Stand" mit alten Zahlen
+// (inkl. Gemerkt-Stand) stehen zu lassen. Mini-Zustand frisch
+// von der Shell (postMessage geht auch offline).
+addEventListener('offline',()=>{askYtState();loadStand()});
 // Snapshot 58 (1210, KI1): Home-Reiter erneut angetippt (Shell
 // meldet es) – nach oben scrollen und echten Stand frisch laden,
 // statt auf altem Stand stehen zu bleiben. Nur von der Shell.
