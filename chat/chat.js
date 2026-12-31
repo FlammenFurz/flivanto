@@ -1,4 +1,15 @@
-/* Snapshot 89 / KI5 (4341–4350) – Chaträume nur Sprachnachricht
+/* Snapshot 90 / KI5 (4441–4450) – Alles Sprachnachricht ausser
+   Live/Spiele: Freunde ohne Text-Chat (Voice nur Raum/Match,
+   4441), Kommentare in Aktivitaeten nur als Voice (4442),
+   fremde Voice-Bubble mit Melden+Blockieren (4443), Meldung
+   mit Voice-ID fuer Moderation (4444), Recorder ohne Doppel-
+   start/Race (4445), nur ein Audio gleichzeitig (4446),
+   Sende-Gate frisch Block/Bann/Match (4447), Dating-Likes
+   mit denselben Gates wie Swipe-Karten, Stadt/grobe Entfer-
+   nung nur im Swipe-Kontext, Koordinaten nie (4448), kein
+   Textfeld/Alt-Text in Vorschau/Suche (4449), Bilder ohne
+   Upload/EXIF/GPS in Chat (4450). Erfolg nur Server-Antwort.
+   Vorher Snapshot 89 / KI5 (4341–4350) – Chaträume nur Sprachnachricht
    (Hats: alles Voice außer Livestream/Spiele, dort Wahl):
    Raum-Composer ohne Textfeld/Emoji/Bild-Senden (Alt-Text/-Bild
    nur Verlauf), Recorder max. 120 s mit Timer/Verwerfen/Vorschau
@@ -365,6 +376,7 @@
     voiceRecorder: null, voiceStream: null, voiceChunks: [],
     voiceStartedAt: 0, voiceTimerInt: null, voicePreviewData: null,
     voiceRecordingTarget: null, // {kind:'room'|'match', id}
+    voicePending: false, voiceGen: 0, /* 4445: kein Doppelstart */
     matchNotice: null, matchNoticeId: null, badgesSeq: 0,
     /* Snapshot 50: Pagination fuer Meldungen/Sperren, Idempotenz-
        Schluessel fuer Sende-Retries (kein Doppel bei Timeout). */
@@ -2851,6 +2863,7 @@
           '🎙️ Sprachnachricht · ' + voiceDurationLabel(m.duration_ms)));
         var vaudio = document.createElement('audio');
         vaudio.controls = true; vaudio.preload = 'none';
+        bindVoiceAudio(vaudio); /* 4446 */
         vaudio.src = m.audio_url;
         vaudio.setAttribute('aria-label',
           'Sprachnachricht von ' + nameOf(m) + ' abspielen, Dauer ' +
@@ -2867,7 +2880,16 @@
         } else if (m.user_id != null) {
           vActs.appendChild(smallBtn('🚩 Melden', 'ghost', function () {
             openReport({ kind: 'member', userId: m.user_id,
-              name: nameOf(m) });
+              name: nameOf(m), voiceId: m.voice_id });
+          }));
+          /* 4443: Blockieren direkt an der Sprachnachricht,
+             ueber den echten Block-Pfad (Server-Bestaetigung). */
+          vActs.appendChild(smallBtn('⛔ Blockieren', 'ghost', function () {
+            confirmAction('Person blockieren?',
+              '„' + nameOf(m) + '“ wird blockiert – überall: Sprachnachrichten werden ausgeblendet, ein mögliches Match und Folgen werden beendet. Aufheben kannst du das später bei Freunde → Blockiert.',
+              'Ja, blockieren', function () {
+                return blockUser({ userId: m.user_id, name: nameOf(m) });
+              });
           }));
         }
         if (vActs.childNodes.length) bubble.appendChild(vActs);
@@ -3565,7 +3587,10 @@
   /* ================= Melden ================= */
   function openReport(ctx) {
     state.reportCtx = ctx;
-    $('flvc-report-who').textContent = ctx.kind === 'message'
+    $('flvc-report-who').textContent = ctx.voiceId != null
+      ? 'Du meldest eine Sprachnachricht von „' + ctx.name + '“.' +
+        (ctx.kind === 'match' ? ' (Match-Chat)' : ' (Chatraum)')
+      : ctx.kind === 'message'
       ? 'Du meldest eine Nachricht von „' + ctx.name + '“ in diesem Raum.'
       : ctx.kind === 'room'
         ? 'Du meldest den Raum „' + ctx.name + '“.'
@@ -3587,6 +3612,20 @@
     if (inRoom && !state.room) return;
     var reason = $('flvc-report-reason').value;
     var note = $('flvc-report-note').value.trim();
+    /* 4444: Voice-ID fuer die Moderation in details (message_id
+       ist die Text-Nachrichten-FK und darf keine Voice-ID sein).
+       Gesamtlaenge bleibt <=500, Ergaenzung wird nicht gekuerzt,
+       sondern ehrlich abgelehnt, wenn sie nicht mehr passt. */
+    var voicePrefix = ctx.voiceId != null && validId(ctx.voiceId) != null
+      ? '[Sprachnachricht #' + validId(ctx.voiceId) + '] ' : '';
+    if (voicePrefix && codePointLen(voicePrefix + note) > 500) {
+      var errBox0 = $('flvc-report-error');
+      errBox0.textContent = 'Ergänzung zu lang für eine Sprachnachricht-Meldung (max. 500 Zeichen inkl. Kennung).';
+      errBox0.hidden = false;
+      $('flvc-report-note').focus();
+      return;
+    }
+    note = voicePrefix + note;
     var errBox = $('flvc-report-error');
     if (codePointLen(note) > 500) { /* 2360: nicht still kürzen */
       errBox.textContent = 'Ergänzung: maximal 500 Zeichen.';
@@ -6065,7 +6104,18 @@
         }
         list.appendChild(el('p', 'flvc-note', '⭐ Premium: ' + label +
           ' mögen dich. ❤️ zurück = Match, dann nur Sprachnachricht.'));
-        profiles.forEach(function (c) {
+        /* 4448: „Wer mag mich“ ist Swipe-Kontext – dieselben
+           Gates wie Karten (eigenes Profil/Stadt/Standort,
+           18–120, nicht blockiert/entschieden). Stadt/grobe
+           Entfernung sonst nirgends, Koordinaten nie. */
+        var visibleProfiles = profiles.filter(function (c) {
+          return datingCardVisible(c, 'discover');
+        });
+        if (visibleProfiles.length < profiles.length) {
+          list.appendChild(el('p', 'flvc-note',
+            'Einzelne Profile sind gerade nicht sichtbar (z. B. Dating pausiert, blockiert oder schon entschieden).'));
+        }
+        visibleProfiles.forEach(function (c) {
           if (validId(c.id) == null) return;
           var row = el('div', 'flvc-dating-head');
           row.appendChild(avatar(c, true));
@@ -6206,6 +6256,8 @@
     head.appendChild(menu);
     wrap.appendChild(head);
 
+    /* 4450: Kein Bild-Upload in Chat/Dating; Fotos nur eigene
+       Flivanto-Pfade (safeImgUrl), serverseitig ohne EXIF/GPS. */
     var seenPhoto = Object.create(null);
     /* Erst gueltige Fotos filtern, dann max. 6 - sonst verdecken
        kaputte/doppelte Eintraege echte Fotos dahinter. */
@@ -6983,16 +7035,11 @@
       var unread = count(c.unread) || 0;
       if (unreadOnly && unread === 0) return false;
       if (!q) return true;
-      /* Snapshot 80 (3455): Dritt-Absender-Text ist auch per Suche
-         nicht auffindbar (wie in der Vorschau versteckt, 3356). */
-      /* 3555: Absender-ID strikt – [2]/„garbage“ ist kein
-         bekannter Absender, dessen Text durchsuchbar wäre. */
-      var searchSenderKnown = inboxLastSenderKnown(c); /* 3957 */
+      /* 4449: Suche nur Name/@Name – Alt-Text ist nur Verlauf
+         im Chat, keine durchsuchbare Nachricht mehr. */
       return nameOf(c.user).toLowerCase().indexOf(q) !== -1 ||
         usernameOf(c.user && c.user.username).toLowerCase().indexOf(q) !== -1 ||
-        usernameLabel(c.user && c.user.username).toLowerCase().indexOf(q) !== -1 ||
-        (searchSenderKnown &&
-          str(c.last_body).toLowerCase().indexOf(q) !== -1);
+        usernameLabel(c.user && c.user.username).toLowerCase().indexOf(q) !== -1;
     });
     /* Snapshot 62: Kappung auch bei leerer/gefilterter Liste sagen.
        War die rohe Seite voll (100) und alles davon blockiert/
@@ -7037,9 +7084,11 @@
           String(lastSenderId) === String(state.myId) ? 'Du: ' : '') +
           '🎙️ Sprachnachricht';
       } else if (str(conv.last_body).trim() && lastSenderKnown) {
+        /* 4449: Alt-Text nur als Verlauf gekennzeichnet,
+           Inhalt nicht als Vorschau (neu nur Sprachnachricht). */
         preview = (lastSenderId != null && state.myId != null &&
           String(lastSenderId) === String(state.myId) ? 'Du: ' : '') +
-          cleanDisplayText(conv.last_body, 160); /* 2160 */
+          'Alt-Nachricht (Text, nur Verlauf)';
       } else if (str(conv.last_body).trim()) {
         preview = 'Nachricht im Match-Chat';
       } else {
@@ -7076,11 +7125,12 @@
   /* ================= Postfach: Aktivitäten ================= */
   var ACTIVITY_FILTERS = [
     ['all', 'Alle'], ['follow', '👥 Folgen'], ['like', '❤️ Likes'],
-    ['comment', '💬 Kommentare'], ['gift', '🎁 Geschenke'],
+    ['comment', '🎙️ Kommentare'], ['gift', '🎁 Geschenke'],
     ['repost', '🔁 Empfehlungen']
   ];
   var ACTIVITY_ICONS = {
-    follow: '👥', follow_request: '✉️', like: '❤️', comment: '💬',
+    follow: '👥', follow_request: '✉️', like: '❤️', comment: '🎙️',
+    comment_voice: '🎙️',
     gift: '🎁', repost: '🔁'
   };
   function renderActivityFilters() {
@@ -7220,7 +7270,10 @@
         state.activity = {
           items: (Array.isArray(data.activity) ? data.activity : [])
             .filter(function (it) {
-              if (!it || !str(it.text).trim()) return false;
+              /* 4442: Voice-Kommentar darf ohne Textfeld-Text
+                 ankommen; sonst nur echte Eintraege mit Text. */
+              if (!it || (!str(it.text).trim() &&
+                  it.type !== 'comment_voice')) return false;
               var actUid = activityActorId(it); /* 3359 */
               if (actUid === -1 || activityActorIneligible(it)) {
                 return false; /* 3553 */
@@ -7229,7 +7282,9 @@
                  (Folgen enthält Follow-Anfragen wie der Server). */
               if (filterAtStart !== 'all' && it.type !== filterAtStart &&
                   !(filterAtStart === 'follow' &&
-                    it.type === 'follow_request')) return false;
+                    it.type === 'follow_request') &&
+                  !(filterAtStart === 'comment' &&
+                    it.type === 'comment_voice')) return false;
               if (actUid != null && blockedIdSet()[String(actUid)]) return false;
               /* Snapshot 58: Nur echte IDs deduplizieren. Der Server
                  liefert keine IDs – zwei Likes/Geschenke derselben
@@ -7319,7 +7374,7 @@
     if (!state.activity.items.length) {
       body.appendChild(emptyBox('🔔',
         state.activityFilter === 'all'
-          ? 'Noch keine Aktivitäten. Hier erscheinen echte Follower, Likes, Kommentare und Geschenke – nichts Erfundenes.'
+          ? 'Noch keine Aktivitäten. Hier erscheinen echte Follower, Likes, Sprachnachricht-Kommentare und Geschenke – nichts Erfundenes.'
           : 'In dieser Auswahl gibt es noch keine Aktivitäten.'));
       return;
     }
@@ -7343,7 +7398,16 @@
         : el('span', 'flvc-activity-icon',
             ownLabel(ACTIVITY_ICONS, item.type) || '🔔'));
       var main = el('div');
-      main.appendChild(el('span', 'txt', cleanDisplayText(item.text, 300))); /* 2459 */
+      /* 4442/4449: Kommentare nur Sprachnachricht – kein
+         Kommentar-Text in Aktivitaeten, nur ehrliche Voice-
+         Kennzeichnung mit echtem Namen, falls geliefert. */
+      var actText = (item.type === 'comment' ||
+          item.type === 'comment_voice')
+        ? ((cleanDisplayText(item.display_name, 80) ||
+            usernameLabel(item.username) || 'Jemand') +
+           ' hat eine Sprachnachricht als Kommentar gesendet.')
+        : cleanDisplayText(item.text, 300);
+      main.appendChild(el('span', 'txt', actText));
       main.appendChild(el('span', 'when', relativeLabel(item.created_at) +
         (item.created_at ? ' · ' + dayLabel(item.created_at) + ' ' +
           timeLabel(item.created_at) : '')));
@@ -7823,6 +7887,7 @@
           '🎙️ Sprachnachricht · ' + voiceDurationLabel(m.duration_ms)));
         var audio = document.createElement('audio');
         audio.controls = true; audio.preload = 'none';
+        bindVoiceAudio(audio); /* 4446 */
         audio.src = m.audio_url;
         audio.setAttribute('aria-label',
           'Sprachnachricht abspielen, Dauer ' +
@@ -7841,7 +7906,17 @@
             function () {
               openReport({ kind: 'match',
                 userId: state.match.user.id,
-                name: nameOf(state.match.user) });
+                name: nameOf(state.match.user), voiceId: m.voice_id });
+            }));
+          vActions.appendChild(smallBtn('⛔ Blockieren', 'ghost',
+            function () {
+              var conv = state.match;
+              confirmAction('Person blockieren?',
+                '„' + nameOf(conv.user) + '“ wird blockiert. Ein Match und Folgen werden beendet. Aufheben kannst du das später bei Freunde → Blockiert.',
+                'Ja, blockieren', function () {
+                  return blockPerson({ kind: 'match',
+                    userId: conv.user.id, name: nameOf(conv.user) });
+                });
             }));
         }
         voiceBox.appendChild(vActions);
@@ -7886,6 +7961,16 @@
   });
   /* Dating nur Sprachnachricht: Aufnahme (MediaRecorder),
      Vorschau, Senden nur mit Server-Bestätigung. Kein Textpfad. */
+  /* 4446: Nur ein Audio gleichzeitig (Voice-Bubbles + Vorschau). */
+  function bindVoiceAudio(audio) {
+    if (!audio || audio.dataset.flvcVoiceBound) return audio;
+    audio.dataset.flvcVoiceBound = '1';
+    audio.addEventListener('play', function () {
+      document.querySelectorAll('#flv-chat-root audio').forEach(
+        function (other) { if (other !== audio) other.pause(); });
+    });
+    return audio;
+  }
   function voiceDurationLabel(ms) {
     var sec = Math.max(0, Math.round((count(ms) || 0) / 1000));
     return Math.floor(sec / 60) + ':' +
@@ -7910,10 +7995,22 @@
     };
   }
   function voiceTargetCurrent(kind, id) {
-    return kind === 'room'
-      ? !!(state.room && String(state.room.id) === String(id) &&
-           isTrue(state.room.joined))
-      : !!(state.match && String(state.match.match_id) === String(id));
+    /* 4447: Gate bei Aufnahme UND Senden frisch – Raum-Bann/
+       Nicht-Mitglied und blockiertes/aufgehobenes Match
+       schliessen Voice sofort, Server prueft zusaetzlich. */
+    if (kind === 'room') {
+      return !!(state.room && String(state.room.id) === String(id) &&
+        isTrue(state.room.joined) && !isTrue(state.room.room_banned));
+    }
+    return !!(state.match && String(state.match.match_id) === String(id) &&
+      datingActive(state.datingProfile) &&
+      !(state.match.user &&
+        blockedIdSet()[String(state.match.user.id)]) &&
+      Array.isArray(state.inbox) && state.inbox.some(function (c) {
+        return String(c.match_id) === String(id) && c.user &&
+          state.match.user &&
+          String(c.user.id) === String(state.match.user.id);
+      }));
   }
   function syncVoiceUi() {
     ['room', 'match'].forEach(function (kind) {
@@ -7923,12 +8020,19 @@
         state.voiceRecordingTarget.kind === kind);
       var preview = !!(state.voicePreviewData &&
         state.voicePreviewData.kind === kind);
-      var roomBlocked = kind === 'room' &&
-        !(state.room && isTrue(state.room.joined));
+      var roomBlocked = kind === 'room'
+        ? !(state.room && isTrue(state.room.joined) &&
+            !isTrue(state.room.room_banned))
+        : !!(state.voicePending ||
+            (state.match && !voiceTargetCurrent('match',
+              state.match.match_id)));
       if (ui.record) {
-        ui.record.disabled = !!state.busy['voice-send'] || roomBlocked;
+        ui.record.disabled = !!state.busy['voice-send'] || roomBlocked ||
+          !!(state.voicePending && !recording);
         ui.record.textContent = recording
-          ? '⏹️ Aufnahme stoppen' : '🎙️ Aufnehmen';
+          ? '⏹️ Aufnahme stoppen'
+          : state.voicePending ? '🎙️ Mikrofon wird geöffnet …'
+          : '🎙️ Aufnehmen';
       }
       if (ui.timer) ui.timer.hidden = !recording;
       if (ui.cancel) ui.cancel.hidden = !recording;
@@ -7954,9 +8058,13 @@
     if (kind && state.voiceRecordingTarget &&
         state.voiceRecordingTarget.kind !== kind) return;
     var rec = state.voiceRecorder;
-    if (!rec) { stopVoiceStream(); syncVoiceUi(); return; }
+    if (discard) { state.voiceGen++; state.voicePending = false; }
+    if (!rec) {
+      if (discard) state.voiceRecordingTarget = null;
+      stopVoiceStream(); syncVoiceUi(); return;
+    }
     state.voiceRecorder = null;
-    if (discard) state.voiceChunks = [];
+    if (discard) { state.voiceChunks = []; state.voiceRecordingTarget = null; }
     try { if (rec.state !== 'inactive') rec.stop(); } catch (e) {}
     stopVoiceStream();
     syncVoiceUi();
@@ -7974,6 +8082,7 @@
     syncVoiceUi();
   }
   function startVoiceRecording(kind) {
+    if (state.voicePending || state.voiceRecorder) return; /* 4445 */
     var targetId = null;
     if (kind === 'room') {
       if (!state.room || !isTrue(state.room.joined)) {
@@ -8005,11 +8114,20 @@
       return;
     }
     discardVoicePreview();
+    /* 4445: Generation entwertet spaete Mikrofon-Antworten
+       (Verwerfen/Wechsel waehrend der Berechtigungsfrage). */
+    var gen = ++state.voiceGen;
+    state.voicePending = true; syncVoiceUi();
     navigator.mediaDevices.getUserMedia({ audio: true, video: false })
       .then(function (stream) {
-        if (!voiceTargetCurrent(kind, targetId)) {
+        if (gen !== state.voiceGen) {
           stream.getTracks().forEach(function (tr) { tr.stop(); });
           return;
+        }
+        state.voicePending = false;
+        if (!voiceTargetCurrent(kind, targetId)) {
+          stream.getTracks().forEach(function (tr) { tr.stop(); });
+          syncVoiceUi(); return;
         }
         var mime = ['audio/webm;codecs=opus', 'audio/webm',
           'audio/ogg;codecs=opus', 'audio/ogg', 'audio/mp4']
@@ -8035,6 +8153,7 @@
           if (ev.data && ev.data.size) state.voiceChunks.push(ev.data);
         });
         rec.addEventListener('stop', function () {
+          if (gen !== state.voiceGen) return; /* 4445: alte Aufnahme */
           var chunks = state.voiceChunks;
           var durationMs = Date.now() - state.voiceStartedAt;
           var target = state.voiceRecordingTarget;
@@ -8086,6 +8205,8 @@
         tick();
         state.voiceTimerInt = setInterval(tick, 250);
       }, function () {
+        if (gen !== state.voiceGen) return;
+        state.voicePending = false; syncVoiceUi();
         toast(kind === 'room'
           ? 'Mikrofon wurde abgelehnt oder ist nicht verfügbar. Ohne Sprachnachricht geht im Chatraum nichts – Text ist deaktiviert.'
           : 'Mikrofon wurde abgelehnt oder ist nicht verfügbar. Ohne Sprachnachricht geht im Dating nichts – Text ist deaktiviert.');
@@ -8102,8 +8223,14 @@
   }
   function sendVoiceMessage(kind) {
     var preview = state.voicePreviewData;
-    if (!preview || preview.kind !== kind ||
-        !voiceTargetCurrent(kind, preview.targetId)) return;
+    if (!preview || preview.kind !== kind) return;
+    if (!voiceTargetCurrent(kind, preview.targetId)) {
+      /* 4447: Block/Bann/Match-Ende – nichts senden, ehrlich sagen. */
+      toast(kind === 'room'
+        ? 'In diesem Raum kannst du gerade keine Sprachnachricht senden (kein Teilnehmer oder gesperrt). Es wurde nichts gesendet.'
+        : 'Dieser Match-Chat ist nicht mehr verfügbar. Es wurde nichts gesendet.');
+      return;
+    }
     if (kind === 'match' && !datingActive(state.datingProfile)) {
       toast('Dating ist nicht aktiv (Profil + Stadt nötig). Es wurde nichts gesendet.');
       return;
@@ -8222,6 +8349,7 @@
   /* 4350: Voice-Leisten Raum + Dating gleich verdrahtet. */
   ['room', 'match'].forEach(function (kind) {
     var ui = voiceUi(kind);
+    bindVoiceAudio(ui.previewAudio); /* 4446 */
     if (ui.record) ui.record.addEventListener('click', function () {
       if (state.voiceRecorder &&
           state.voiceRecordingTarget &&
