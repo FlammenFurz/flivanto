@@ -38,6 +38,8 @@ nav button.on{color:#fff;text-shadow:0 0 12px #ff2e88}
 #sheet.on{display:flex}#sheet .card{max-height:86dvh;overflow:auto}
 #sheet .row{display:flex;justify-content:space-between;padding:10px 0;border-bottom:1px solid #ffffff1f;font-size:17px}
 #sheet .actions{display:grid;gap:10px;margin-top:16px}
+#sheet .news{border-top:1px solid #ffffff22;padding:12px 0}#sheet .news h3{margin:0 0 4px;font-size:16px}#sheet .news .meta{opacity:.7;font-size:12px}#sheet .news ul{margin:6px 0 0;padding-left:18px}#sheet .news li{margin:3px 0;font-size:14px}
+
 
 /* Snapshot 20: Handy-Viewport, nichts horizontal abgeschnitten */
 html,body{width:100%;max-width:100vw;overflow-x:hidden}
@@ -184,6 +186,16 @@ nav button:focus-visible,#topbar button:focus-visible{outline:2px solid #22c8ff;
 #authAnim.welcome .status,#authAnim.welcome .hint,
 #authAnim.problem .status,#authAnim.problem .hint{display:block}
 #authAnim.welcome .bar{display:block}
+/* Snapshot 41 (KI1): Start ehrlich + nur Ladebalken wenn eingeloggt.
+   blank (stille Abfrage, Login-Stand noch unbekannt): nur Hintergrund,
+   keine Flamme, kein Logo, kein Balken, kein Text.
+   checking (eingeloggt bestaetigt): NUR der Ladebalken.
+   welcome: Willkommensnachricht. problem: ehrlicher Fehler + Buttons. */
+#authAnim.blank .flame,#authAnim.blank .brand,#authAnim.blank .status,
+#authAnim.blank .hint,#authAnim.blank .bar,#authAnim.blank #bootActions{display:none}
+#authAnim.checking .status,#authAnim.checking .hint,
+#authAnim.checking #bootActions{display:none}
+#authAnim.problem .bar{display:none}
 </style></head><body>
 <section id="gate">
  <div class="logo">🔥 Fli<b>vanto</b></div>
@@ -215,7 +227,7 @@ nav button:focus-visible,#topbar button:focus-visible{outline:2px solid #22c8ff;
   <div id="msg" role="status" aria-live="polite"></div>
  </div>
 </section>
-<div id="authAnim" class="on" role="status" aria-live="polite" aria-hidden="false"><div class="box">
+<div id="authAnim" class="on blank" role="status" aria-live="polite" aria-hidden="false"><div class="box">
  <div class="flame" id="authIcon" aria-hidden="true">🔥</div>
  <div class="brand">Fli<b>vanto</b></div>
  <div class="status" id="authStatus"></div>
@@ -250,13 +262,13 @@ nav button:focus-visible,#topbar button:focus-visible{outline:2px solid #22c8ff;
 <button data-go="profile/index.html?view=inbox">📥 Posteingang</button><button data-go="profile/index.html?view=dating">💘 Dating</button></div>
 <h3>Konto</h3><div class="grid">
 <button id="mWallet">🪙 Wallet</button><button id="mMod">⚠️ Konto-Status</button><button id="mAdminMod" hidden>🛡️ Verwarnungen (Admin)</button><button id="mSettings">⚙️ Einstellungen</button>
-<button id="mUpdate">🔄 Update prüfen</button><button id="mLogout">🚪 Abmelden</button></div>
+<button id="mNews">📰 News</button><button id="mUpdate">🔄 Update prüfen</button><button id="mLogout">🚪 Abmelden</button></div>
 <p style="opacity:.7;font-size:13px">Version <span id="ver"></span></p>
 </div></div>
 <div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" aria-hidden="true"><div class="card"><h2 id="sheetTitle"></h2><div id="sheetBody"></div>
 <div class="actions"><button class="primary" id="sheetClose">Schließen</button></div></div></div>
 <script>
-const VERSION='2026.12.31-36';
+const VERSION='2026.12.31-37';
 const $=s=>document.querySelector(s);
 async function api(path,body){
  const r=await fetch(path,{method:body?'POST':'GET',credentials:'same-origin',
@@ -270,11 +282,11 @@ async function api(path,body){
 const esc=v=>String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const authAnim={el:$('#authAnim'),status:$('#authStatus'),hint:$('#authHint'),
  // Snapshot 40: kein Text, was geprueft wird.
- splash(){this.el.className='on';this.el.setAttribute('aria-hidden','false');
+ splash(){this.el.className='on blank';this.el.setAttribute('aria-hidden','false');
   this.status.textContent='';this.hint.textContent='';
   $('#bootActions').classList.remove('on')},
  checking(){$('#bootBar').style.width='0%';
-  this.el.className='on checking anim';this.el.setAttribute('aria-hidden','false');
+  this.el.className='on checking';this.el.setAttribute('aria-hidden','false');
   this.status.textContent='';this.hint.textContent='';
   $('#bootActions').classList.remove('on')},
  welcome(user){$('#bootBar').style.width='100%';
@@ -293,12 +305,13 @@ function showApp(){$('#gate').style.display='none';$('#app').style.display='flex
  if(!$('#frame').getAttribute('src'))navLoad('feed/index.html');}
 function setImmersive(on){document.body.classList.toggle('immersive-live',!!on)}
 $('#frame').addEventListener('load',()=>{setImmersive(false);frameBarDone();syncNavFromFrame()});
-function showForm(which){$('#msg').textContent='';
+function showForm(which,focus=true){$('#msg').textContent='';
  const reg=which==='reg';
  $('#fReg').classList.toggle('on',reg);$('#fLogin').classList.toggle('on',!reg);
  $('#bReg').setAttribute('aria-expanded',String(reg));
  $('#bLogin').setAttribute('aria-expanded',String(!reg));
- const first=$(reg?'#fReg input':'#fLogin input');if(first)first.focus({preventScroll:true});}
+ const first=$(reg?'#fReg input':'#fLogin input');
+ if(focus&&first)first.focus({preventScroll:true});}
 $('#bReg').onclick=()=>showForm('reg');
 $('#bLogin').onclick=()=>showForm('login');
 // Geburtstag: nur 18-120 (Server prueft verbindlich). Lokales Datum,
@@ -385,7 +398,7 @@ async function boot(afterLogin,loginUser){
     if(!d||!d.user||!d.user.username)throw new Error('unvollständig');
     user=d.user;
    }catch(e){
-    bootRunning=false;currentUser=null;authAnim.stop();showForm('login');
+    bootRunning=false;currentUser=null;authAnim.stop();showForm('login',false);
     if(e.code!==401)
      $('#msg').textContent='Gerade keine Verbindung. Bitte erneut versuchen.';
     return;
@@ -421,7 +434,7 @@ async function boot(afterLogin,loginUser){
    }finally{done++;progress()}
   }));
   bootRunning=false;
-  if(authLost||!user){currentUser=null;authAnim.stop();showForm('login');return}
+  if(authLost||!user){currentUser=null;authAnim.stop();showForm('login',false);return}
   const finish=async()=>{
    currentUser=user;$('#mAdminMod').hidden=!user.can_admin;
    authAnim.welcome(user);showApp();
@@ -442,7 +455,7 @@ async function boot(afterLogin,loginUser){
     authAnim.welcome(user);showApp();
     await new Promise(r=>setTimeout(r,1400));authAnim.stop()};
    $('#bootRetry').onclick=()=>boot(true,user);
-  }else{currentUser=null;authAnim.stop();showForm('login');
+  }else{currentUser=null;authAnim.stop();showForm('login',false);
    $('#msg').textContent='Gerade keine Verbindung. Bitte erneut versuchen.'}
  }
 }
@@ -455,7 +468,7 @@ function navKey(src){
  if(/^live\//.test(src))return'live';
  if(/^create\//.test(src))return/#youtube/.test(src)?'yt':null;
  if(/^chat\//.test(src))return'chat';
- if(/^profile\//.test(src))return/(friends|inbox|dating)/.test(src)?null:'profil';
+ if(/^profile\//.test(src))return'profil';
  return null;}
 function setNavActive(key){
  document.querySelectorAll('#nav button').forEach(x=>{const on=x.dataset.nav===key;
@@ -463,12 +476,15 @@ function setNavActive(key){
   if(on)x.setAttribute('aria-current','page');else x.removeAttribute('aria-current')});
  const b=document.querySelector('#nav button.on');
  $('#frame').title=b?'Flivanto – '+b.getAttribute('aria-label'):'Flivanto';}
-let frameBarTimer=null;
+let frameBarTimer=null,framePending=false;
 function frameBarStart(){const b=$('#frameBar');clearTimeout(frameBarTimer);
+ framePending=true;
  b.classList.remove('done');b.classList.add('on');
  $('#frame').setAttribute('aria-busy','true');
- frameBarTimer=setTimeout(frameBarDone,15000)}
-function frameBarDone(){const b=$('#frameBar');clearTimeout(frameBarTimer);
+ frameBarTimer=setTimeout(()=>{if(!framePending)return;frameBarDone();
+  sheet('⚠️ Seite lädt nicht','<p>Der Bereich konnte gerade nicht geladen werden. '+
+   'Bitte tippe unten noch einmal auf den Bereich oder prüfe deine Verbindung.</p>')},15000)}
+function frameBarDone(){const b=$('#frameBar');clearTimeout(frameBarTimer);framePending=false;
  b.classList.remove('on');b.classList.add('done');
  $('#frame').removeAttribute('aria-busy');
  setTimeout(()=>b.classList.remove('done'),350)}
@@ -486,7 +502,7 @@ function go(src){setImmersive(false);closeDrawer();
 function syncNavFromFrame(){
  try{const u=new URL($('#frame').contentWindow.location.href);
   const rel=u.pathname.replace(/^\//,'')+u.search+u.hash;
-  const key=navKey(rel);if(key)setNavActive(key)}catch(e){}}
+  if(/^(feed|live|create|chat|profile)\//.test(rel))setNavActive(navKey(rel))}catch(e){}}
 let lastFocus=null;
 function openDrawer(){lastFocus=document.activeElement;
  const d=$('#drawer');d.classList.add('on');d.setAttribute('aria-hidden','false');
@@ -494,8 +510,10 @@ function openDrawer(){lastFocus=document.activeElement;
  const first=d.querySelector('button');if(first)first.focus({preventScroll:true})}
 function closeDrawer(){const d=$('#drawer');
  if(!d.classList.contains('on'))return;
+ const hadFocus=d.contains(document.activeElement);
  d.classList.remove('on');d.setAttribute('aria-hidden','true');
- $('#menuBtn').setAttribute('aria-expanded','false')}
+ $('#menuBtn').setAttribute('aria-expanded','false');
+ if(hadFocus)$('#menuBtn').focus({preventScroll:true})}
 $('#menuBtn').onclick=openDrawer;
 $('#drawer').onclick=e=>{if(e.target.id==='drawer')closeDrawer()};
 document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>go(b.dataset.go));
@@ -530,11 +548,48 @@ async function openMod(){
 $('#mMod').onclick=()=>goSection('mod');
 $('#mAdminMod').onclick=()=>goSection('admin');
 async function checkUpdate(){sheet('🔄 Update','<p>Prüfe …</p>');
- try{if('serviceWorker' in navigator){const r=await navigator.serviceWorker.getRegistration();if(r)await r.update();}
-  sheet('🔄 Update','<p>Du hast Version <b>'+VERSION+'</b>. Neue Versionen werden beim Start automatisch geladen.</p>');
- }catch(e){sheet('🔄 Update','<p>Prüfung gerade nicht möglich.</p>')}}
+ try{
+  if(!('serviceWorker' in navigator))
+   throw new Error('Auf diesem Gerät ist keine Update-Prüfung möglich.');
+  const r=await navigator.serviceWorker.getRegistration();
+  if(!r)throw new Error('Update-Prüfung ist hier noch nicht bereit. Bitte App neu starten.');
+  await r.update();
+  if(r.waiting||r.installing)
+   sheet('🔄 Update','<p>Eine neue Version wurde gefunden und wird geladen. '+
+    'Die App startet danach von selbst neu. Aktuell läuft Version <b>'+VERSION+'</b>.</p>');
+  else
+   sheet('🔄 Update','<p>Keine neue Version gefunden. Du hast Version <b>'+VERSION+'</b>.</p>');
+ }catch(e){sheet('🔄 Update','<p>'+esc(e.message||'Prüfung gerade nicht möglich.')+'</p>')}}
+
+// Snapshot 41: News-Feed mit echten Updates, neueste zuerst.
+const NEWS=[
+ {date:'31.12.2026',version:'2026.12.31-37',title:'Alles funktionsfähig geprüft',
+  removed:['Filter-Regler und Namen in der Kamera-Ansicht','Live-Bereichs-Tabs ohne echte Funktion'],
+  added:['📰 News-Bereich im Menü mit allen Updates','Fremde Raum-Nachrichten für Moderatoren löschbar'],
+  fixed:['Start ohne Splash für Nicht-Eingeloggte, ehrliche Abmelde-/Update-Meldungen','Live-Vorschau antippbar, Dating-Gate mit echter Stadt','YouTube-Moderation: weniger Fehlalarme, Umgehungen erkannt','Profil-Deep-Links, Admin-Rang, private Profile, Buchungen']},
+ {date:'31.12.2026',version:'2026.12.31-36',title:'Nur Ladebalken',
+  removed:['Prüf-Liste und Prozentzahl beim Start'],
+  added:['Willkommensnachricht nach der Prüfung'],
+  fixed:['Balken nur wenn eingeloggt, Prüfung still im Hintergrund']},
+ {date:'31.12.2026',version:'2026.12.31-35',title:'Home animiert',
+  removed:['Umrandungen um die Home-Karten','Wackelnder Hintergrund'],
+  added:['Animierte Home-Karten mit Glow und leuchtenden Buttons'],
+  fixed:['Hintergrund bleibt fest']},
+ {date:'31.12.2026',version:'2026.12.31-32',title:'Bis ins kleinste Detail',
+  removed:['Beispielvideos und Video-Upload','Doppelte Menüs und tote Buttons'],
+  added:['YouTube direkt in Flivanto','Verwarnungen und Strikes bei verbotenen Inhalten','Chaträume, Freunde, Dating, Postfach'],
+  fixed:['Live-Vollbild mit Chat im Bild','Ehrliche Zuschauerzahl und Fehler']}
+];
+function newsHtml(){const sec=(t,a)=>a&&a.length?'<b>'+t+'</b><ul>'+a.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>':'';
+ return NEWS.map(n=>'<div class="news"><div class="meta">'+esc(n.date)+' · Version '+esc(n.version)+'</div><h3>'+esc(n.title)+'</h3>'
+ +sec('Entfernt',n.removed)+sec('Hinzugefügt',n.added)+sec('Repariert',n.fixed)+'</div>').join('')}
+$('#mNews').onclick=()=>{closeDrawer();sheet('📰 News – was ist neu?',newsHtml())};
 $('#mUpdate').onclick=()=>{closeDrawer();checkUpdate()};
-$('#mLogout').onclick=async()=>{try{await api('/api/logout',{})}catch(e){}location.reload()};
+$('#mLogout').onclick=async e=>{const b=e.currentTarget;b.disabled=true;
+ try{await api('/api/logout',{});location.reload()}
+ catch(err){b.disabled=false;closeDrawer();
+  sheet('🚪 Abmelden','<p>Abmelden ging gerade nicht: '+esc(err.message)+
+   '</p><p>Du bist noch angemeldet. Bitte versuch es noch einmal.</p>')}};
 if('serviceWorker' in navigator){
  let reloaded=false;
  navigator.serviceWorker.addEventListener('controllerchange',()=>{
