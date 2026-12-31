@@ -1,3 +1,20 @@
+// Snapshot 90 (KI3, Aufgaben 4421-4430): alle 8 Spiele
+// erneut durchgespielt, kein neues Spiel. Repariert:
+// spaetes stop/error/dataavailable einer verworfenen
+// Aufnahme toetete eine neue Aufnahme (Recorder-
+// Identitaet pruefen), Chat-Schliessen waehrend des
+// Mikrofon-Starts startete die Aufnahme versteckt,
+// alter Voice-Sende-Abschluss entsperrte ein neues
+// Senden (Sende-Token), Chat-Nachrichten haben jetzt
+// Morph-Schluessel (laufendes Voice-Audio bleibt beim
+// Einsortieren), Voice-Update rendert, Voice-Poll des
+// neuen Raums geht nicht mehr verloren, Moduswechsel
+// waehrend Senden gesperrt. Bot Tim/Lisa normal,
+// Bot-Platz uebernehmbar, Brett passgenau, Drag ohne
+// Scroll, 3D/2D von oben, Wuerfel Spielerfarbe, alle
+// Wuerfe sichtbar, Mensch Mitte Logo+Farbseiten,
+// Safe-Punkte, Packen/Werfen+Riss, Wuerfeln erst nach
+// Zugende, Chat Text ODER Voice.
 // Snapshot 89 (KI3, Aufgaben 4321-4330): Spiele-Chat
 // Text ODER Sprachnachricht aussuchen (fehlte in 88):
 // Recorder (MediaRecorder, max. 120 s, Timer, Verwerfen/
@@ -2695,6 +2712,7 @@
     if (d.memorySeat != null) return 'memseat:' + d.memorySeat;
     if (d.quizAnswer != null) return 'quizans:' + (d.focusKey || d.quizAnswer);
     if (d.quizSeat != null) return 'quizseat:' + d.quizSeat;
+    if (d.chatKey != null) return 'chat:' + d.chatKey;
     if (d.voiceId != null) return 'voice:' + d.voiceId;
     if (d.diceSeat != null) return 'dice:' + d.diceSeat;
     if (d.takeoverSeat != null && d.takeoverSeat !== '') return 'to:' + d.takeoverSeat;
@@ -3053,6 +3071,9 @@
       // Snapshot 89: Chat zu = keine versteckte Aufnahme weiter,
       // Vorschau-Audio pausiert (Vorschau selbst bleibt).
       if (typeof voice89 !== 'undefined' && voice89) {
+        // Snapshot 90: auch Mikrofon-Start abbrechen, sonst
+        // begann die Aufnahme versteckt bei geschlossenem Chat.
+        if (voice89.starting) { voice89.gen++; voice89.starting = false; }
         if (voice89.recorder) stopVoiceRecording89(true);
         pauseVoicePreview89();
       }
@@ -3771,7 +3792,8 @@
     chunks: [], startedAt: 0, stoppedAt: 0, timerInt: null,
     preview: null, sending: false, starting: false,
     discardNext: false, stopping: false, gen: 0, roomId: null, loadErr: false,
-    statusKind: '', pollBusy: false };
+    statusKind: '', pollBusy: false, pollRoom90: null,
+    pollPending90: null, sendGen90: 0 };
   // Snapshot 70: Fokus-Schluessel eines Knopfs, der waehrend des
   // Zugs deaktiviert wurde (Fokus faellt auf body) - sobald er
   // wieder frei ist und der Fokus noch auf body liegt, zurueck.
@@ -4299,7 +4321,8 @@
           '" src="' + esc(src89) + '" aria-label="Sprachnachricht von ' +
           esc(displayName(m)) + ' anhören"></audio>';
       } else body89 = esc(m.text);
-      return '<p class="chatmsg' + (m.is_system ? ' system' : '') +
+      return '<p data-chat-key="' + esc(m.key || ((m.kind === 'voice' ? 'v:' : 't:') + m.id)) +
+        '" class="chatmsg' + (m.is_system ? ' system' : '') +
         (m.kind === 'voice' ? ' voice89' : '') +
         (roomMeId != null && m.user_id === roomMeId ? ' mine' : '') + '">' +
         avatarHtml(who, true) + '<span><strong>' + esc(displayName(m)) +
@@ -8597,10 +8620,12 @@
     var off = voiceChatOff89();
     var textBtn = $('chatModeText89'), voiceBtn = $('chatModeVoice89');
     if (textBtn) {
+      textBtn.disabled = !!voice89.sending;
       textBtn.setAttribute('aria-pressed', String(!voiceMode));
       if (textBtn.classList) textBtn.classList.toggle('active89', !voiceMode);
     }
     if (voiceBtn) {
+      voiceBtn.disabled = !!voice89.sending;
       voiceBtn.setAttribute('aria-pressed', String(voiceMode));
       if (voiceBtn.classList) voiceBtn.classList.toggle('active89', voiceMode);
     }
@@ -8684,7 +8709,7 @@
   }
   function cleanupVoice89() {
     if (!voice89) return;
-    voice89.gen++; // spaete Mikrofon-Antwort ist wertlos
+    voice89.gen++; voice89.sendGen90++; // spaete Antworten wertlos
     voice89.starting = false; voice89.sending = false;
     voice89.stopping = false;
     voice89.loadErr = false; voice89.roomId = null;
@@ -8695,6 +8720,7 @@
     syncVoiceUi89();
   }
   function setChatMode89(mode, focus) {
+    if (voice89.sending) return; // Status/Vorschau nicht verstecken
     mode = mode === 'voice' ? 'voice' : 'text';
     if (voice89.mode === mode) { syncVoiceUi89(); return; }
     if (mode === 'text' && voice89.recorder) {
@@ -8738,7 +8764,8 @@
         // Mikrofon sofort wieder aus, nichts aufnehmen.
         if (gen !== voice89.gen || !currentRoom ||
             String(currentRoom.id) !== String(roomId) ||
-            voice89.mode !== 'voice' || voiceChatOff89()) {
+            voice89.mode !== 'voice' || voiceChatOff89() ||
+            (typeof chatOpen71 !== 'undefined' && !chatOpen71)) {
           stream.getTracks().forEach(function (tr) { tr.stop(); });
           syncVoiceUi89(); return;
         }
@@ -8762,9 +8789,13 @@
         voice89.discardNext = false; voice89.stopping = false;
         voice89.startedAt = Date.now(); voice89.stoppedAt = 0;
         rec.addEventListener('dataavailable', function (ev) {
+          // Snapshot 90: Reste einer verworfenen Aufnahme
+          // duerfen nicht in die neue Aufnahme rutschen.
+          if (voice89.recorder !== rec) return;
           if (ev.data && ev.data.size) voice89.chunks.push(ev.data);
         });
         rec.addEventListener('error', function () {
+          if (voice89.recorder !== rec) return;
           voice89.discardNext = true; voice89.chunks = [];
           voice89.recorder = null; voice89.stopping = false;
           stopVoiceStream89();
@@ -8772,6 +8803,10 @@
           syncVoiceUi89();
         });
         rec.addEventListener('stop', function () {
+          // Snapshot 90: Verwerfen gibt den Recorder sofort
+          // frei; das spaete stop der alten Aufnahme darf
+          // eine neue Aufnahme nicht stoppen/auswerten.
+          if (voice89.recorder !== rec) return;
           var chunks = voice89.chunks, discard = voice89.discardNext;
           var durationMs = Math.min(VOICE_MAX_MS89,
             (voice89.stoppedAt || Date.now()) - voice89.startedAt);
@@ -8929,7 +8964,9 @@
         // Server-Zeile ersetzt die Sende-Bestaetigung (echte
         // Zeit/Name), Audio-Knoten bleibt per data-voice-id.
         Object.keys(m).forEach(function (k) {
-          if (m[k] != null && m[k] !== '') old[k] = m[k];
+          if (m[k] != null && m[k] !== '' && old[k] !== m[k]) {
+            old[k] = m[k]; changed = true;
+          }
         });
       } else { chatMsgs.push(m); changed = true; }
     });
@@ -8937,9 +8974,16 @@
     return changed;
   }
   async function pollVoice89(roomId) {
-    if (!currentRoom || String(currentRoom.id) !== String(roomId) ||
-        voice89.pollBusy) return;
-    voice89.pollBusy = true;
+    if (!currentRoom || String(currentRoom.id) !== String(roomId))
+      return;
+    if (voice89.pollBusy) {
+      // Snapshot 90: Poll des neuen Raums nicht verlieren,
+      // nur weil der alte Raum noch laedt.
+      if (String(voice89.pollRoom90) !== String(roomId))
+        voice89.pollPending90 = roomId;
+      return;
+    }
+    voice89.pollBusy = true; voice89.pollRoom90 = roomId;
     try {
       var d = await voiceApi89('/' + encodeURIComponent(roomId) +
         '/voice', 'GET');
@@ -8965,7 +9009,14 @@
           (e && e.message ? e.message : 'Netzwerkfehler') +
           '). Text geht weiter, Laden wird automatisch neu versucht.', 'load');
       }
-    } finally { voice89.pollBusy = false; }
+    } finally {
+      voice89.pollBusy = false; voice89.pollRoom90 = null;
+      var pend90 = voice89.pollPending90;
+      voice89.pollPending90 = null;
+      if (pend90 != null && currentRoom &&
+          String(currentRoom.id) === String(pend90))
+        pollVoice89(pend90);
+    }
   }
   function blobBase64_89(blob) {
     if (blob.arrayBuffer) {
@@ -8996,6 +9047,7 @@
       return;
     }
     var roomId = preview.roomId;
+    var sendGen90 = ++voice89.sendGen90;
     voice89.sending = true; syncVoiceUi89();
     try {
       var b64 = await blobBase64_89(preview.blob);
@@ -9034,8 +9086,12 @@
       if (currentRoom && String(currentRoom.id) === String(roomId))
         setVoiceStatus89(voiceErrorText89(e), 'error');
     } finally {
-      voice89.sending = false;
-      syncVoiceUi89();
+      // Snapshot 90: alter Sende-Abschluss entsperrt kein
+      // neues Senden nach Raumwechsel/Verlassen.
+      if (sendGen90 === voice89.sendGen90) {
+        voice89.sending = false;
+        syncVoiceUi89();
+      }
     }
   }
   function updateChatCount() {
