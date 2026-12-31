@@ -1,9 +1,9 @@
-// Flivanto Spiel-Engine (Snapshot 60, KI4, Aufgaben 1431-1440):
-// Aktiv/angebotbar sind NUR sechs Spiele: "Mensch aergere dich nicht"
+// Flivanto Spiel-Engine (Snapshot 61, KI4, Aufgaben 1531-1540):
+// Aktiv/angebotbar sind NUR sieben Spiele: "Mensch aergere dich nicht"
 // (type 'ludo'), "Vier gewinnt" (type 'vier-gewinnt'),
 // "Tic-Tac-Toe" (type 'tic-tac-toe'), "Kniffel" (type 'kniffel'),
-// "Mau-Mau" (type 'mau-mau') und NEU "Domino" (type 'domino',
-// hier komplett neu echt gebaut).
+// "Mau-Mau" (type 'mau-mau'), "Domino" (type 'domino') und NEU
+// "Memory" (type 'memory', hier komplett neu echt gebaut).
 // Alle anderen Spiel-IDs sind geloescht/deaktiviert:
 // Sie stehen nicht in GAMES (Katalog/Start in Spiele-Raeumen ohne
 // Stream und im Live laufen ueber GAMES) und jeder Versuch, sie zu
@@ -141,6 +141,36 @@
 // opening_tile nur in der View des Eroeffners, last_move
 // {seat,action,tile,end} (tile nur beim Legen, nie Gezogenes),
 // hand_points erst nach Spielende.
+// --- Memory (Frontend: verdeckte Karten, offene Paare) ---
+// 2-4 Spieler, 12 Paare = 24 Karten (6 Spalten x 4 Reihen, Index
+// 0..23 zeilenweise). Die Paare werden serverseitig gemischt
+// (gameRandom). Zug: action 'flip_card' (Aliase 'flip'/'reveal'/
+// 'open_card', im Live auch 'move' mit body.action='flip_card'),
+// body {index:0..23} (Aliase card_index/position/cell oder
+// row+column). Zwei Karten aufdecken: Paar = +10 Punkte
+// (scores[seat] = Paare x 10, pairs[seat] = Paaranzahl) und
+// derselbe Spieler ist nochmal dran; kein Paar = beide Karten
+// drehen sich zurueck und der Zug wechselt zum naechsten aktiven
+// Sitz. Spielende: alle 12 Paare gefunden, meiste Paare gewinnen
+// (Award +25, Gleichstand an der Spitze = Unentschieden, je +5
+// Award; Awards nie negativ, Wallet wird nie gesenkt).
+// GEHEIM: st.memory_cards (alle 24 Kartenwerte in Reihenfolge)
+// und st.memory_seen (oeffentlich gesehene Karten als Bot-
+// Gedaechtnis-Protokoll) stehen NIE in der View (SECRET_KEYS).
+// Die View zeigt nur: cards[{index,row,column,symbol,face_up,
+// matched,owner_seat,state,legal}] mit symbol NUR bei offener/
+// gefundener Karte (verdeckt immer null), board (flach, Symbol
+// oder null), flipped/matched (Indizes), matched_pairs (offene
+// Paare inkl. Symbol + Finder-Sitz), pairs/pairs_found,
+// total_pairs/found_pairs/remaining_pairs, phase 'flip'|'ended',
+// can_flip/legal_cards/legal_indices (nur Betrachter am Zug),
+// last_move {seat,action,index,matched} und last_reveal (die
+// beiden zuletzt aufgedeckten Karten - sie waren oeffentlich
+// offen, damit das Frontend den Fehlversuch zeigen kann).
+// Bot Tim/Lisa (Standard normal): merkt sich nur oeffentlich
+// aufgedeckte Karten (memory_seen), mit begrenzter Kapazitaet
+// und altersabhaengiger Vergessens-Chance wie ein normaler
+// Spieler - nicht perfekt, kein Blick in memory_cards.
 export const BOT_NAMES = ['Bot Tim', 'Bot Lisa', 'Bot Max', 'Bot Mia', 'Bot Ben', 'Bot Emma', 'Bot Paul', 'Bot Lena', 'Bot Finn', 'Bot Sara', 'Bot Leon', 'Bot Anna', 'Bot Jonas', 'Bot Marie', 'Bot Luca', 'Bot Sophie', 'Bot Noah', 'Bot Laura', 'Bot Elias', 'Bot Nina'];
 export const GAMES = {
   ludo: { title: 'Mensch ärgere dich nicht', icon: '🎲', min: 2, max: 4 },
@@ -149,9 +179,10 @@ export const GAMES = {
   kniffel: { title: 'Kniffel', icon: '⚄', min: 2, max: 4 },
   'mau-mau': { title: 'Mau-Mau', icon: '🃏', min: 2, max: 4 },
   domino: { title: 'Domino', icon: '🁢', min: 2, max: 4 },
+  memory: { title: 'Memory', icon: '🧠', min: 2, max: 4 },
 };
-export const ACTIVE_GAME_TYPES = ['ludo', 'vier-gewinnt', 'tic-tac-toe', 'kniffel', 'mau-mau', 'domino'];
-export const GAME_REBUILDING_MESSAGE = 'Dieses Spiel wird neu gebaut und ist gerade nicht spielbar. Aktiv sind nur Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau und Domino.';
+export const ACTIVE_GAME_TYPES = ['ludo', 'vier-gewinnt', 'tic-tac-toe', 'kniffel', 'mau-mau', 'domino', 'memory'];
+export const GAME_REBUILDING_MESSAGE = 'Dieses Spiel wird neu gebaut und ist gerade nicht spielbar. Aktiv sind nur Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino und Memory.';
 export function isActiveGameType(type) { return Object.prototype.hasOwnProperty.call(GAMES, type); }
 export const LUDO = { house: -1, track: 40, tokens: 4, goalStart: 40, goalEnd: 43, starts: [0, 10, 20, 30] };
 // Vier gewinnt: 7 Spalten (0..6) x 6 Reihen. Brett-Kodierung s. unten.
@@ -199,6 +230,14 @@ export const DOMINO = { max_pip: 6, tile_count: 28,
 export function dominoHandSize(players) {
   return DOMINO.hand_size[players] ?? null;
 }
+// Memory: 12 Paare, 24 Karten, 6x4. Symbole nur serverseitig im
+// gemischten Deck; die View liefert sie nur fuer offene Karten.
+export const MEMORY_SYMBOLS = ['🍎', '🍌', '🍇', '🍓', '🍒', '🍑',
+  '🍍', '🥝', '🍉', '🍋', '🍐', '🫐'];
+export const MEMORY = { pairs: 12, cards: 24, cols: 6, rows: 4,
+  points_per_pair: 10, winner_bonus: 25, draw_bonus: 5,
+  bot_memory: { normal: { capacity: 10, recall: 85 },
+    leicht: { capacity: 5, recall: 55 } } };
 // Kompatibilitaet fuer alte Importe: Es gibt keine Quiz-Spiele mehr.
 export const QUIZ_TYPES = [];
 export const AI_STRENGTHS = ['leicht', 'normal'];
@@ -210,17 +249,18 @@ export function gamePlayer(u, i) {
   return { seat: String(u.seat ?? u.id), user_id: u.user_id ?? u.id ?? null, username: u.username ?? null, display_name: u.display_name, is_ai: !!u.is_ai, color: ['rot', 'blau', 'grün', 'gelb'][i % 4] };
 }
 const playerName = (p) => p ? (p.display_name || p.username || (p.is_ai ? 'Bot' : 'Spieler')) : null;
-const isActive = (st) => isActiveGameType(st?.type); // nur die 6 aktiven Spiele
+const isActive = (st) => isActiveGameType(st?.type); // nur die 7 aktiven Spiele
 const isLudo = (st) => st?.type === 'ludo';
 const isVier = (st) => st?.type === 'vier-gewinnt';
 const isTtt = (st) => st?.type === 'tic-tac-toe';
 const isKniffel = (st) => st?.type === 'kniffel';
 const isMau = (st) => st?.type === 'mau-mau';
 const isDomino = (st) => st?.type === 'domino';
+const isMemory = (st) => st?.type === 'memory';
 // Geheimnisse alter, deaktivierter Spielstaende: nie in Views, beim
 // Startversuch aus dem Zustand entfernt. Domino: Haende, Stapel
 // (boneyard) und Eroeffnungsstein (liegt noch auf fremder Hand).
-const SECRET_KEYS = ['secret', 'solution', 'hands', 'deck', 'discard_pile', 'ships', 'cards', 'seen', 'q_index', 'bot_last', 'invited', 'last_tick', 'drawn_card', 'boneyard', 'stock', 'opening_tile'];
+const SECRET_KEYS = ['secret', 'solution', 'hands', 'deck', 'discard_pile', 'ships', 'cards', 'seen', 'q_index', 'bot_last', 'invited', 'last_tick', 'drawn_card', 'boneyard', 'stock', 'opening_tile', 'memory_cards', 'memory_seen'];
 function stripSecrets(st) { for (const k of SECRET_KEYS) delete st[k]; }
 
 export function ludoAbsolute(playerIdx, pos) {
@@ -942,6 +982,229 @@ function dominoFinish(st, winner, awards, blocked) {
   return points;
 }
 
+// ---------- Memory: Karten-Helfer (rein, ohne Zustand) ----------
+// Deck = 12 Symbole je zweimal. Reihenfolge ist geheim und liegt
+// nur in st.memory_cards (SECRET_KEYS, nie in der View).
+export function memoryDeck() {
+  return MEMORY_SYMBOLS.flatMap((symbol) => [symbol, symbol]);
+}
+function memoryDeckValid(deck) {
+  if (!Array.isArray(deck) || deck.length !== MEMORY.cards) return false;
+  const counts = new Map();
+  for (const symbol of deck) {
+    if (!MEMORY_SYMBOLS.includes(symbol)) return false;
+    counts.set(symbol, (counts.get(symbol) || 0) + 1);
+  }
+  return MEMORY_SYMBOLS.every((symbol) => counts.get(symbol) === 2);
+}
+// Paaranzahl je Sitz aus den offenen gefundenen Paaren.
+export function memoryPairs(st) {
+  const out = Object.fromEntries((st?.players || []).map((p) => [p.seat, 0]));
+  for (const pair of Array.isArray(st?.matched_pairs) ? st.matched_pairs : []) {
+    if (pair && out[pair.seat] !== undefined) out[pair.seat]++;
+  }
+  return out;
+}
+// Aufdeckbare Karten-Indizes (verdeckt, nicht gefunden, nicht offen).
+export function memoryLegalCards(st) {
+  if (!memoryDeckValid(st?.memory_cards) || st?.game_over) return [];
+  const matched = new Set(Array.isArray(st.matched) ? st.matched : []);
+  const flipped = new Set(Array.isArray(st.flipped) ? st.flipped : []);
+  return st.memory_cards.map((_, i) => i)
+    .filter((i) => !matched.has(i) && !flipped.has(i));
+}
+export function memoryIsLegal(st, index) {
+  return Number.isInteger(index) && memoryLegalCards(st).includes(index);
+}
+// Oeffentliche Ableitungen frisch setzen (nie verdeckte Werte).
+// can_flip/legal_* beschreiben den Spieler am Zug; die View gibt
+// sie nur dem Betrachter am eigenen Zug (sonst false/[]).
+function memorySync(st) {
+  const pairs = memoryPairs(st);
+  st.pairs = pairs; st.pairs_found = { ...pairs }; st.pair_counts = { ...pairs };
+  st.total_pairs = MEMORY.pairs;
+  st.found_pairs = (Array.isArray(st.matched_pairs) ? st.matched_pairs.length : 0);
+  st.remaining_pairs = MEMORY.pairs - st.found_pairs;
+  st.phase = st.game_over ? 'ended' : 'flip';
+  const legal = memoryLegalCards(st);
+  st.can_flip = !st.game_over && legal.length > 0
+    && !!st.players[st.turn] && !st.players[st.turn].left;
+  delete st.legal_cards; delete st.legal_indices; // nur View, je Betrachter
+  if (Number.isInteger(st.attempts)) st.round = st.attempts + 1;
+}
+// Zug an den naechsten aktiven Sitz. Gegangene blockieren nie.
+function memoryAdvance(st) {
+  const n = st.players.length;
+  if (!n || !st.players.some((p) => !p.left)) return;
+  let guard = 0;
+  do { st.turn = (st.turn + 1) % n; } while (st.players[st.turn]?.left && guard++ < n);
+}
+// Oeffentlich aufgedeckte Karte ins Bot-Gedaechtnis-Protokoll
+// (geheim in der View, damit kein Client perfekt mitschreiben
+// kann; der Bot vergisst daraus altersabhaengig, s. memoryBotMove).
+function memoryObserve(st, index) {
+  const symbol = st.memory_cards[index];
+  st.memory_seen = (Array.isArray(st.memory_seen) ? st.memory_seen : [])
+    .filter((e) => e && e.index !== index);
+  st.memory_seen.push({ index, symbol, at: st.move_count || 0 });
+}
+// Spielende auswerten: meiste Paare gewinnen, Gleichstand =
+// Unentschieden. Awards nur hier (echter letzter Paar-Zug),
+// nie negativ.
+function memoryFinish(st, awards) {
+  const pairs = memoryPairs(st);
+  const best = Math.max(0, ...st.players.map((p) => pairs[p.seat] || 0));
+  const leaders = st.players.filter((p) => (pairs[p.seat] || 0) === best);
+  st.game_over = true; st.flipped = [];
+  if (leaders.length === 1) {
+    st.winner_seat = leaders[0].seat; st.draw = false; st.tied_seats = [];
+    awards.push([leaders[0].seat, MEMORY.winner_bonus, true]);
+    st.message = `🏆 ${playerName(leaders[0])} gewinnt Memory mit ${best} `
+      + `${best === 1 ? 'Paar' : 'Paaren'} (${best * MEMORY.points_per_pair} Punkte)!`;
+  } else {
+    st.winner_seat = null; st.draw = true;
+    st.tied_seats = leaders.map((p) => p.seat);
+    for (const p of leaders) awards.push([p.seat, MEMORY.draw_bonus, false]);
+    st.message = `🤝 Unentschieden bei Memory mit je ${best} `
+      + `${best === 1 ? 'Paar' : 'Paaren'}.`;
+  }
+  memorySync(st);
+  return { winner_seat: st.winner_seat, draw: !!st.draw, best_pairs: best };
+}
+// Deck/Paare bereinigen: gueltiges Deck = 12 Symbole je zweimal,
+// gefundene Paare muessen echt gleich sein und duerfen sich nicht
+// ueberschneiden. Kaputter Altbestand (gestartetes Spiel ohne
+// gueltiges Deck) wird ehrlich neu gemischt statt Fake-Karten zu
+// zeigen; eine Lobby ohne Deck bleibt ehrlich leer.
+function memoryNormalize(st) {
+  // Fremde Geheimnisse/Alt-Felder nie in der Memory-View zeigen.
+  delete st.board; delete st.cards; delete st.hands; delete st.deck;
+  delete st.discard_pile; delete st.boneyard; delete st.chain;
+  delete st.tokens; delete st.sheets; delete st.totals;
+  const seats = new Set(st.players.map((p) => p.seat));
+  for (const p of st.players) st.scores[p.seat] = Math.max(0, Number(st.scores[p.seat] || 0));
+  st.turn = Number.isInteger(st.turn) && st.turn >= 0
+    && st.turn < Math.max(1, st.players.length) ? st.turn : 0;
+  st.move_count = Number.isInteger(st.move_count) && st.move_count >= 0 ? st.move_count : 0;
+  st.attempts = Number.isInteger(st.attempts) && st.attempts >= 0 ? st.attempts : 0;
+  const started = Array.isArray(st.memory_cards) || Array.isArray(st.flipped)
+    || Array.isArray(st.matched) || Array.isArray(st.matched_pairs)
+    || st.move_count > 0 || st.phase === 'flip' || st.phase === 'ended';
+  if (!memoryDeckValid(st.memory_cards)) {
+    st.flipped = []; st.matched = []; st.matched_pairs = [];
+    st.memory_seen = []; st.last_move = null; st.last_reveal = null;
+    st.tied_seats = [];
+    if (!started) { // Lobby: noch keine Karten, ehrlich leer
+      delete st.memory_cards;
+      st.pairs = Object.fromEntries(st.players.map((p) => [p.seat, 0]));
+      st.pairs_found = { ...st.pairs }; st.pair_counts = { ...st.pairs };
+      st.total_pairs = MEMORY.pairs; st.found_pairs = 0;
+      st.remaining_pairs = MEMORY.pairs;
+      st.phase = st.game_over ? 'ended' : 'flip'; st.can_flip = false;
+      return;
+    }
+    // Gestartet, aber Deck kaputt/Altbestand: neu mischen, Punkte
+    // zurueck auf 0 (keine erfundenen Paare), erster aktiver Sitz.
+    st.memory_cards = mauShuffle(memoryDeck());
+    st.move_count = 0; st.attempts = 0;
+    st.game_over = false; st.winner_seat = null; st.draw = false;
+    for (const p of st.players) st.scores[p.seat] = 0;
+    st.turn = Math.max(0, st.players.findIndex((p) => !p.left));
+    st.message = '🧠 Memory wurde neu gemischt – verdeckte Karte antippen!';
+    memorySync(st);
+    return;
+  }
+  // Gefundene Paare: nur echte, einmalige, gleiche Kartenpaare.
+  const used = new Set();
+  const cleanPairs = [];
+  for (const pair of Array.isArray(st.matched_pairs) ? st.matched_pairs : []) {
+    const cards = Array.isArray(pair?.cards) ? pair.cards : [];
+    const [a, b] = cards;
+    if (!seats.has(String(pair?.seat)) || cards.length !== 2
+      || !Number.isInteger(a) || !Number.isInteger(b) || a === b
+      || a < 0 || b < 0 || a >= MEMORY.cards || b >= MEMORY.cards
+      || used.has(a) || used.has(b)
+      || st.memory_cards[a] !== st.memory_cards[b]) continue;
+    used.add(a); used.add(b);
+    cleanPairs.push({ seat: String(pair.seat), cards: [a, b],
+      symbol: st.memory_cards[a] });
+  }
+  st.matched_pairs = cleanPairs;
+  st.matched = cleanPairs.flatMap((pair) => pair.cards);
+  // Offene Karte: hoechstens eine bleibt offen. Zwei offene =
+  // Fehlversuch aus Altbestand: zurueckdrehen + Zug wechseln.
+  let flipped = [...new Set((Array.isArray(st.flipped) ? st.flipped : [])
+    .filter((i) => Number.isInteger(i) && i >= 0 && i < MEMORY.cards
+      && !used.has(i)))];
+  if (flipped.length >= 2) {
+    const [a, b] = flipped;
+    st.last_reveal = { seat: st.players[st.turn]?.seat ?? null,
+      cards: [{ index: a, symbol: st.memory_cards[a] },
+        { index: b, symbol: st.memory_cards[b] }],
+      matched: st.memory_cards[a] === st.memory_cards[b] };
+    flipped = [];
+    if (!st.game_over) memoryAdvance(st);
+  }
+  st.flipped = flipped.slice(0, 1);
+  // Bot-Gedaechtnis: nur Eintraege, die zur echten Karte passen
+  // und noch nicht gefunden sind (letzter Eintrag je Karte).
+  const seenByIndex = new Map();
+  for (const e of Array.isArray(st.memory_seen) ? st.memory_seen : []) {
+    if (e && Number.isInteger(e.index) && e.index >= 0
+      && e.index < MEMORY.cards && !used.has(e.index)
+      && e.symbol === st.memory_cards[e.index]) {
+      seenByIndex.set(e.index, { index: e.index, symbol: e.symbol,
+        at: Number.isInteger(e.at) ? e.at : 0 });
+    }
+  }
+  st.memory_seen = [...seenByIndex.values()];
+  // Letzter Zug / letzte Aufdeckung: nur oeffentliche Werte.
+  const lm = st.last_move;
+  st.last_move = lm && seats.has(String(lm.seat))
+    && Number.isInteger(lm.index) && lm.index >= 0 && lm.index < MEMORY.cards
+    ? { seat: String(lm.seat), action: 'flip_card', index: lm.index,
+        matched: typeof lm.matched === 'boolean' ? lm.matched : null }
+    : null;
+  const lr = st.last_reveal;
+  const lrCards = Array.isArray(lr?.cards) ? lr.cards : [];
+  st.last_reveal = lrCards.length === 2 && lrCards.every((c) => c
+    && Number.isInteger(c.index) && c.index >= 0 && c.index < MEMORY.cards
+    && c.symbol === st.memory_cards[c.index])
+    ? { seat: seats.has(String(lr.seat)) ? String(lr.seat) : null,
+        cards: lrCards.map((c) => ({ index: c.index, symbol: c.symbol })),
+        matched: lrCards[0].symbol === lrCards[1].symbol }
+    : null;
+  // Punkte: Paare x 10 ist der Boden (Host-Finish-Bonus bleibt).
+  const pairs = memoryPairs(st);
+  for (const p of st.players) {
+    st.scores[p.seat] = Math.max(st.scores[p.seat],
+      (pairs[p.seat] || 0) * MEMORY.points_per_pair);
+  }
+  if (!st.game_over && st.players.length >= 2
+    && st.matched.length >= MEMORY.cards) {
+    // Alle Paare gefunden (Altbestand/kaputt): ehrlich beenden,
+    // ohne Awards nachzutragen (die vergibt nur der echte Zug).
+    const best = Math.max(0, ...st.players.map((p) => pairs[p.seat] || 0));
+    const leaders = st.players.filter((p) => (pairs[p.seat] || 0) === best);
+    st.winner_seat = leaders.length === 1 ? leaders[0].seat : null;
+    st.draw = leaders.length > 1;
+    st.tied_seats = leaders.length > 1 ? leaders.map((p) => p.seat) : [];
+    st.game_over = true; st.flipped = [];
+    st.message = st.winner_seat
+      ? `🏆 ${playerName(leaders[0])} gewinnt Memory mit ${best} Paaren!`
+      : `🤝 Unentschieden bei Memory mit je ${best} Paaren.`;
+  }
+  st.draw = !!st.draw && !!st.game_over && !st.winner_seat;
+  if (!st.game_over) st.tied_seats = [];
+  else if (!Array.isArray(st.tied_seats)) st.tied_seats = [];
+  if (!st.game_over && st.players[st.turn]?.left
+    && st.players.some((p) => !p.left)) {
+    st.flipped = []; // gegangener Spieler blockiert nicht
+    memoryAdvance(st);
+  }
+  memorySync(st);
+}
+
 // Letzte Wuerfe je Sitz bereinigen (Mensch + Kniffel); Namen immer
 // frisch vom Sitz (Bot-Platz-Uebernahme zeigt den neuen Namen).
 function normalizeLastRolls(st) {
@@ -1114,6 +1377,14 @@ export function normalizeState(st) {
   }
   if (isMau(st)) mauNormalize(st);
   if (isDomino(st)) dominoNormalize(st);
+  if (isMemory(st)) memoryNormalize(st);
+  else { // Memory-Geheimnisse/Felder nie in andere Spiele mitschleppen
+    delete st.memory_cards; delete st.memory_seen; delete st.flipped;
+    delete st.matched; delete st.matched_pairs; delete st.pairs;
+    delete st.pairs_found; delete st.pair_counts; delete st.total_pairs;
+    delete st.found_pairs; delete st.remaining_pairs; delete st.last_reveal;
+    delete st.can_flip; delete st.attempts;
+  }
   return st;
 }
 export function parseState(raw) {
@@ -1157,6 +1428,34 @@ export function gameInit(st) {
     delete st.consecutive_passes; delete st.blocked;
     delete st.hand_points; delete st.tied_seats;
     if (!isMau(st)) { delete st.hands; delete st.hand_counts; }
+  }
+  if (isMemory(st)) {
+    delete st.tokens; delete st.board; delete st.movable; delete st.roll_tries;
+    delete st.legal_columns; delete st.legal_cells; delete st.winning_line;
+    delete st.sheets; delete st.totals; delete st.held; delete st.roll_number;
+    delete st.rolls_left; delete st.can_roll; delete st.can_score;
+    delete st.last_rolls; delete st.last_roll; delete st.dice;
+    delete st.hands; delete st.deck; delete st.discard_pile; delete st.drawn_card;
+    delete st.after_draw; delete st.current_suit; delete st.wished_suit;
+    delete st.pending_draw; delete st.discard_top; delete st.discard_count;
+    delete st.boneyard; delete st.chain; delete st.opening_seat;
+    delete st.opening_tile; delete st.left_end; delete st.right_end;
+    delete st.open_ends; delete st.ends; delete st.chain_count;
+    delete st.stock_count; delete st.boneyard_count;
+    delete st.consecutive_passes; delete st.blocked; delete st.hand_points;
+    delete st.hand; delete st.hand_tiles; delete st.hand_counts;
+    delete st.can_draw; delete st.can_pass; delete st.cards;
+    // 12 Paare serverseitig mischen; Werte bleiben geheim im State.
+    st.memory_cards = mauShuffle(memoryDeck());
+    st.memory_seen = [];
+    st.flipped = []; st.matched = []; st.matched_pairs = [];
+    st.last_move = null; st.last_reveal = null;
+    st.move_count = 0; st.attempts = 0; st.round = 1; st.tied_seats = [];
+    st.players.forEach((pl) => { st.scores[pl.seat] = 0; });
+    st.turn = Math.max(0, st.players.findIndex((pl) => !pl.left));
+    memorySync(st);
+    st.message = `🧠 ${playerName(st.players[st.turn])} beginnt – zwei gleiche Karten finden (Paar = ${MEMORY.points_per_pair} Punkte und nochmal dran)`;
+    return st;
   }
   if (isDomino(st)) {
     delete st.tokens; delete st.board; delete st.movable; delete st.roll_tries;
@@ -1296,6 +1595,8 @@ function kniffelNextTurn(st) {
 // awards: [seat, punkte, sieg] fuer die Handler (Wallet/Punkte).
 export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
   normalizeState(st);
+  if (action === 'move' && typeof body?.action === 'string'
+    && (isMemory(st) || isMau(st) || isDomino(st))) action = body.action;
   const fail = (m, c = 400, code) => ({ error: { status: c, code: code || (c === 403 ? 'forbidden' : 'invalid_move'), error: m } });
   const idx = st.players.findIndex((p) => p.seat === String(seat));
   if (!isActive(st)) {
@@ -1323,7 +1624,108 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
     st.can_roll = false; st.can_score = false; st.can_draw = false; st.can_pass = false;
     if (isMau(st)) mauSync(st);
     if (isDomino(st)) dominoSync(st);
+    if (isMemory(st)) memorySync(st);
     return { ok: true, status: 'ended' };
+  }
+  if (isMemory(st)) {
+    // Zug = eine verdeckte Karte aufdecken. Zuschauer haben keinen
+    // Sitz (oben not_a_player abgelehnt). Client-Angaben zu Symbol/
+    // Punkten werden ignoriert, alles entscheidet der Server.
+    const act = { flip_card: 'flip_card', flip: 'flip_card',
+      turn_card: 'flip_card', reveal: 'flip_card',
+      open_card: 'flip_card', open: 'flip_card', card: 'flip_card',
+      move: 'flip_card' }[action];
+    if (!act) return fail('Spiel-Aktion nicht gefunden.', 404, 'action_not_found');
+    if (st.players.length < 2 || st.players.length > 4) {
+      return fail('Memory braucht 2 bis 4 Spieler.', 409, 'not_enough_players');
+    }
+    if (st.turn !== idx) return fail('Du bist nicht am Zug.', 409, 'not_your_turn');
+    if (!memoryDeckValid(st.memory_cards)) {
+      return fail('Das Spiel ist noch nicht gestartet.', 409, 'not_started');
+    }
+    const intOf = (v) => typeof v === 'number' ? v
+      : (typeof v === 'string' && /^-?\d+$/.test(v.trim()) ? Number(v.trim()) : NaN);
+    let index = intOf(body.index ?? body.card_index ?? body.position
+      ?? body.cell ?? body.card ?? body.karte ?? body.pos);
+    const row = intOf(body.row ?? body.reihe);
+    const column = intOf(body.column ?? body.col ?? body.spalte);
+    if (!Number.isInteger(index) && Number.isInteger(row) && Number.isInteger(column)) {
+      index = row * MEMORY.cols + column;
+    }
+    if (!Number.isInteger(index) || index < 0 || index >= MEMORY.cards) {
+      return fail(`Karte bitte Index 0 bis ${MEMORY.cards - 1}.`, 400, 'invalid_card_index');
+    }
+    if (st.matched.includes(index)) {
+      return fail('Dieses Paar ist schon gefunden.', 409, 'card_matched');
+    }
+    if (st.flipped.includes(index)) {
+      return fail('Diese Karte liegt schon offen – bitte eine zweite verdeckte Karte wählen.',
+        409, 'card_already_open');
+    }
+    const symbol = st.memory_cards[index];
+    if (!st.flipped.length) st.last_reveal = null; // neuer Versuch
+    st.flipped.push(index);
+    st.move_count++;
+    memoryObserve(st, index); // oeffentlich gesehen (Bot-Gedaechtnis)
+    if (st.flipped.length === 1) {
+      st.last_move = { seat: me.seat, action: 'flip_card', index, matched: null };
+      memorySync(st);
+      st.message = `🧠 ${playerName(me)} deckt ${symbol} auf – zweite Karte suchen!`;
+      return { ok: true, seat: me.seat, action: 'flip_card', index,
+        card_index: index, symbol, face_up: true, matched: false,
+        flipped: [...st.flipped], pairs: { ...st.pairs },
+        found_pairs: st.found_pairs, remaining_pairs: st.remaining_pairs };
+    }
+    // Zweite Karte: Paar oder zurueck + Zugwechsel, nur serverseitig.
+    const [first, second] = st.flipped;
+    const firstSymbol = st.memory_cards[first];
+    st.attempts++;
+    st.flipped = [];
+    st.last_reveal = { seat: me.seat,
+      cards: [{ index: first, symbol: firstSymbol },
+        { index: second, symbol }],
+      matched: firstSymbol === symbol };
+    if (firstSymbol === symbol) { // Paar: Punkte + nochmal dran
+      st.matched_pairs.push({ seat: me.seat, cards: [first, second], symbol });
+      st.matched = st.matched_pairs.flatMap((pair) => pair.cards);
+      st.memory_seen = st.memory_seen
+        .filter((e) => e.index !== first && e.index !== second);
+      st.scores[me.seat] = Number(st.scores[me.seat] || 0)
+        + MEMORY.points_per_pair;
+      st.last_move = { seat: me.seat, action: 'flip_card', index, matched: true };
+      if (st.matched.length >= MEMORY.cards) {
+        const end = memoryFinish(st, awards);
+        return { ok: true, status: 'ended', seat: me.seat,
+          action: 'flip_card', index, card_index: index, symbol,
+          matched: true, pair: [first, second],
+          points: MEMORY.points_per_pair, score: st.scores[me.seat],
+          pairs: { ...st.pairs }, found_pairs: st.found_pairs,
+          remaining_pairs: 0, winner_seat: end.winner_seat,
+          draw: end.draw, tied_seats: [...st.tied_seats] };
+      }
+      memorySync(st);
+      st.message = `🧠 ${playerName(me)} findet das Paar ${symbol} `
+        + `(+${MEMORY.points_per_pair} Punkte, ${st.pairs[me.seat]} `
+        + `${st.pairs[me.seat] === 1 ? 'Paar' : 'Paare'}) und ist nochmal dran!`;
+      return { ok: true, seat: me.seat, action: 'flip_card', index,
+        card_index: index, symbol, matched: true, pair: [first, second],
+        points: MEMORY.points_per_pair, score: st.scores[me.seat],
+        flipped: [], pairs: { ...st.pairs },
+        found_pairs: st.found_pairs, remaining_pairs: st.remaining_pairs,
+        again: true };
+    }
+    // Kein Paar: Karten drehen sich zurueck, naechster aktiver Sitz.
+    st.last_move = { seat: me.seat, action: 'flip_card', index, matched: false };
+    memoryAdvance(st);
+    memorySync(st);
+    st.message = `🧠 ${playerName(me)} deckt ${firstSymbol} und ${symbol} auf – kein Paar, `
+      + `${playerName(st.players[st.turn])} ist am Zug`;
+    return { ok: true, seat: me.seat, action: 'flip_card', index,
+      card_index: index, symbol, matched: false,
+      revealed: st.last_reveal.cards.map((c) => ({ ...c })),
+      flipped: [], pairs: { ...st.pairs },
+      found_pairs: st.found_pairs, remaining_pairs: st.remaining_pairs,
+      next_seat: st.players[st.turn]?.seat ?? null };
   }
   if (isDomino(st)) {
     // Zug = Stein an ein Ende legen / ziehen / passen.
@@ -1876,6 +2278,13 @@ export function gameActions(st, seat, isHost) {
   const idx = st.players.findIndex((p) => p.seat === String(seat));
   if (idx < 0 || st.game_over || st.players[idx].left) return finish;
   if (st.turn !== idx) return finish;
+  if (isMemory(st)) {
+    if (st.players.length < 2 || st.players.length > 4) return finish;
+    // Nur Indizes verdeckter Karten, nie deren Werte.
+    return [...memoryLegalCards(st).map((index) => A('flip_card',
+      `🧠 Karte ${index + 1} aufdecken`,
+      { index, card_index: index, position: index, cell: index })), ...finish];
+  }
   if (isDomino(st)) {
     if (st.players.length < 2 || st.players.length > 4) return finish;
     const seatId = st.players[idx].seat;
@@ -1961,7 +2370,7 @@ export function gameView(st, meSeat, status, isHost = false) {
   const base = {
     type: st.type, title: isActive(st) ? GAMES[st.type].title : (st.title || 'Spiel'),
     players: st.players, scores, ranking, status, round: st.round || 1,
-    winner: winnerObj, round_winner: isVier(st) || isTtt(st) || isKniffel(st) || isMau(st) || isDomino(st) ? winnerObj : null,
+    winner: winnerObj, round_winner: isVier(st) || isTtt(st) || isKniffel(st) || isMau(st) || isDomino(st) || isMemory(st) ? winnerObj : null,
     winner_seat: winnerObj ? winner.seat : null,
     winner_id: winnerObj && !winner.is_ai ? winner.user_id : null, // Live-Kompatibilitaet
     is_player: st.players.some((p) => p.seat === String(meSeat)),
@@ -2040,6 +2449,60 @@ export function gameView(st, meSeat, status, isHost = false) {
       draw: !!view.draw,
     };
   })() : null;
+  // Memory-View: verdeckte Kartenwerte NIE raus - symbol nur bei
+  // offener (flipped) oder gefundener (matched) Karte, sonst null.
+  // Deck (memory_cards) und Bot-Gedaechtnis (memory_seen) sind per
+  // stripSecrets oben schon raus; kein Symbol-Katalog in der View.
+  const memoryView = isMemory(st) ? (() => {
+    const myTurn = base.is_player && !ended && st.players[st.turn]?.seat === String(meSeat);
+    const legal = myTurn ? memoryLegalCards(st) : [];
+    const legalSet = new Set(legal);
+    const flippedSet = new Set(st.flipped || []);
+    const ownerByIndex = new Map();
+    for (const pair of st.matched_pairs || []) {
+      for (const i of pair.cards) ownerByIndex.set(i, pair.seat);
+    }
+    const hasDeck = memoryDeckValid(st.memory_cards);
+    const cards = hasDeck ? st.memory_cards.map((symbol, index) => {
+      const matched = ownerByIndex.has(index);
+      const faceUp = matched || flippedSet.has(index);
+      return { index, row: Math.floor(index / MEMORY.cols),
+        column: index % MEMORY.cols,
+        symbol: faceUp ? symbol : null,
+        face_up: faceUp, flipped: faceUp && !matched, matched,
+        owner_seat: matched ? ownerByIndex.get(index) : null,
+        found_by_seat: matched ? ownerByIndex.get(index) : null,
+        state: matched ? 'matched' : faceUp ? 'flipped' : 'hidden',
+        legal: legalSet.has(index) };
+    }) : [];
+    return {
+      pairs_total: MEMORY.pairs, total_pairs: MEMORY.pairs,
+      pair_count: MEMORY.pairs, card_count: cards.length,
+      cols: MEMORY.cols, columns: MEMORY.cols, rows: MEMORY.rows,
+      points_per_pair: MEMORY.points_per_pair,
+      cards,
+      board: cards.map((c) => c.symbol),
+      flipped: [...(st.flipped || [])],
+      open_cards: [...(st.flipped || [])],
+      matched: [...(st.matched || [])],
+      matched_pairs: JSON.parse(JSON.stringify(st.matched_pairs || [])),
+      pairs: { ...st.pairs }, pairs_found: { ...st.pairs },
+      pair_counts: { ...st.pairs },
+      found_pairs: st.found_pairs, remaining_pairs: st.remaining_pairs,
+      pairs_remaining: st.remaining_pairs,
+      scores: { ...scores }, move_count: st.move_count || 0,
+      attempts: st.attempts || 0,
+      phase: ended ? 'ended' : 'flip',
+      can_flip: myTurn && legal.length > 0,
+      legal_cards: legal, legal_indices: legal,
+      last_move: st.last_move,
+      last_reveal: st.last_reveal
+        ? JSON.parse(JSON.stringify(st.last_reveal)) : null,
+      tied_seats: ended ? [...(st.tied_seats || [])] : [],
+      current_seat: st.players[st.turn]?.seat ?? null,
+      draw: !!view.draw,
+    };
+  })() : null;
   const last_rolls = (isLudo(st) || isKniffel(st)) ? (view.last_rolls || {}) : {};
   const last_roll = (isLudo(st) || isKniffel(st)) ? (view.last_roll || null) : null;
   return {
@@ -2109,6 +2572,28 @@ export function gameView(st, meSeat, status, isHost = false) {
       tied_seats: dominoView.tied_seats,
       last_move: dominoView.last_move,
       domino: dominoView,
+    } : {}),
+    ...(memoryView ? {
+      // Vertrag-Felder auch auf oberster Ebene (Frontend ohne Nesting):
+      cards: memoryView.cards, board: memoryView.board,
+      flipped: memoryView.flipped, open_cards: memoryView.open_cards,
+      matched: memoryView.matched, matched_pairs: memoryView.matched_pairs,
+      pairs: memoryView.pairs, pairs_found: memoryView.pairs_found,
+      pair_counts: memoryView.pair_counts,
+      total_pairs: memoryView.total_pairs,
+      pairs_total: memoryView.total_pairs,
+      found_pairs: memoryView.found_pairs,
+      remaining_pairs: memoryView.remaining_pairs,
+      pairs_remaining: memoryView.remaining_pairs,
+      cols: memoryView.cols, columns: memoryView.columns,
+      rows: memoryView.rows,
+      points_per_pair: memoryView.points_per_pair,
+      phase: memoryView.phase, can_flip: memoryView.can_flip,
+      legal_cards: memoryView.legal_cards,
+      legal_indices: memoryView.legal_indices,
+      last_move: memoryView.last_move, last_reveal: memoryView.last_reveal,
+      tied_seats: memoryView.tied_seats,
+      memory: memoryView,
     } : {}),
     ...(isTtt(st) ? {
       // Brett-Kodierung fuer das Frontend-Raster (s. Kopf-Kommentar):
@@ -2410,6 +2895,71 @@ function dominoBotMove(st, idx, strength) {
   return { action: 'play_tile', body: { tile: best.tile, end: best.end } };
 }
 
+// Memory-Bot (nur oeffentlich aufgedeckte Karten aus memory_seen
+// plus die gerade offene Karte, KEIN Blick in memory_cards):
+// normal merkt sich die letzten ~10 gesehenen Kartenpositionen
+// und erinnert sich altersabhaengig immer seltener (frisch
+// gesehen fast sicher, lange her oft vergessen) - wie ein
+// normaler Spieler, nicht perfekt. leicht: kleinere Kapazitaet,
+// mehr Vergessen. Unbekannte Karten werden zum Erkunden
+// bevorzugt, gelegentlich wird eine gesehene Karte erneut
+// probiert (menschlicher Fehler).
+function memoryBotMove(st, idx, strength) {
+  const legal = memoryLegalCards(st);
+  if (!legal.length) return null;
+  const cfg = MEMORY.bot_memory[strength] || MEMORY.bot_memory.normal;
+  const pick = (list) => list[gameRandom(list.length)];
+  // Gedaechtnis-Fenster: letzte cfg.capacity gesehene Positionen.
+  const seen = [...(st.memory_seen || [])]
+    .sort((a, b) => (b.at || 0) - (a.at || 0))
+    .slice(0, cfg.capacity);
+  const seenByIndex = new Map(seen.map((e) => [e.index, e]));
+  const recallChance = (entry) => {
+    const age = Math.max(0, (st.move_count || 0) - (entry.at || 0));
+    const floor = strength === 'leicht' ? 20 : 35;
+    return Math.max(floor, cfg.recall - age * (strength === 'leicht' ? 4 : 3));
+  };
+  const remembers = (entry) => gameRandom(100) < recallChance(entry);
+  const explore = () => {
+    const unknown = legal.filter((i) => !seenByIndex.has(i));
+    // Meist eine neue Karte erkunden, manchmal eine gesehene
+    // erneut probieren (vergessen, dass sie nicht passt).
+    if (unknown.length && gameRandom(100) >= (strength === 'leicht' ? 30 : 15)) {
+      return pick(unknown);
+    }
+    return pick(legal);
+  };
+  let index = null;
+  if (st.flipped.length === 1) {
+    // Zweite Karte: Partner der offenen Karte aus dem Gedaechtnis?
+    const open = st.flipped[0];
+    // Offenes Symbol aus dem oeffentlichen Gedaechtnis-Protokoll,
+    // nicht aus dem geheimen Deck.
+    const openSymbol = (st.memory_seen || [])
+      .find((e) => e.index === open)?.symbol ?? null;
+    const mate = seen.find((e) => e.index !== open
+      && e.symbol === openSymbol && legal.includes(e.index));
+    index = mate && remembers(mate) ? mate.index : explore();
+  } else {
+    // Erste Karte: bekanntes Paar aus dem Gedaechtnis?
+    const bySymbol = new Map();
+    for (const e of seen) {
+      if (!legal.includes(e.index)) continue;
+      if (!bySymbol.has(e.symbol)) bySymbol.set(e.symbol, []);
+      bySymbol.get(e.symbol).push(e);
+    }
+    const knownPairs = [...bySymbol.values()].filter((list) => list.length >= 2);
+    if (knownPairs.length) {
+      const pair = pick(knownPairs);
+      const older = pair.reduce((a, b) => ((a.at || 0) <= (b.at || 0) ? a : b));
+      if (remembers(older)) index = pick(pair).index;
+    }
+    if (index === null) index = explore();
+  }
+  return { action: 'flip_card',
+    body: { index, card_index: index, position: index, cell: index } };
+}
+
 // ---------- Bot Tim/Lisa: Standard normal = normaler Spieler ----------
 // Nur oeffentliche Figuren-Positionen. normal bevorzugt sinnvoll
 // Rauskommen/Schlagen/Ziel und weicht Gefahr aus, aber mit Zufalls-
@@ -2421,6 +2971,11 @@ export function botMove(st, seat, strength = 'normal') {
   const idx = st.players.findIndex((p) => p.seat === String(seat));
   if (idx < 0 || st.turn !== idx || st.players[idx].left) return null;
   const me = st.players[idx];
+  if (isMemory(st)) {
+    if (st.players.length < 2 || st.players.length > 4
+      || !memoryDeckValid(st.memory_cards)) return null;
+    return memoryBotMove(st, idx, strength);
+  }
   if (isDomino(st)) {
     if (st.players.length < 2 || st.players.length > 4
       || !st.players.some((p) => st.hands[p.seat].length > 0)) return null;
@@ -2504,7 +3059,13 @@ export function runBots(st, strength = 'normal', maxMoves = 60) {
     moves.push({ seat: current.seat, name: playerName(current), action: move.action,
       ...(isMau(st) && move.body?.card ? { card: move.body.card } : {}),
       ...(isDomino(st) && move.action === 'play_tile' && move.body?.tile
-        ? { tile: move.body.tile, end: move.body.end } : {}) });
+        ? { tile: move.body.tile, end: move.body.end } : {}),
+      // Memory: aufgedeckte Karte ist oeffentlich (Index + Symbol),
+      // damit das Frontend Bot-Zuege sichtbar nachspielen kann.
+      ...(isMemory(st) && move.action === 'flip_card'
+        ? { index: move.body.index, card_index: move.body.index,
+            symbol: r.symbol ?? null, matched: !!r.matched,
+            pair: r.pair ?? null } : {}) });
     if (r.status === 'ended' || st.game_over) status = 'ended';
   }
   return { moves, awards, status };

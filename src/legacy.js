@@ -12,7 +12,7 @@ import { GAMES as LIVE_GAMES, gameRandom as liveRandom, gamePlayer, gameInit as 
 // je wieder mehr kennt. Tic-Tac-Toe erst, wenn die Engine es kann.
 // Snapshot 58 (KI8, 1272): Kniffel als 4. Spiel, gleiche Regel.
 const LIVE_GAME_ALIASES={tictactoe:'tic-tac-toe',tic_tac_toe:'tic-tac-toe',maumau:'mau-mau',mau_mau:'mau-mau'};
-const LIVE_GAME_ALLOWLIST=['ludo','vier-gewinnt','tic-tac-toe','kniffel','mau-mau','domino']; // Snapshot 59: Mau-Mau 5. Spiel; Snapshot 60 (KI8, 1472): Domino 6. Spiel, erst spielbar wenn Engine es kann
+const LIVE_GAME_ALLOWLIST=['ludo','vier-gewinnt','tic-tac-toe','kniffel','mau-mau','domino','memory']; // Snapshot 59: Mau-Mau 5.; 60 (KI8, 1472): Domino 6.; 61 (KI8, 1572): Memory 7. Spiel, erst spielbar wenn Engine es kann
 function canonicalLiveGameType(raw){
  const canon=LIVE_GAME_ALIASES[String(raw||'').trim().toLowerCase()]||String(raw||'').trim().toLowerCase();
  if(!LIVE_GAME_ALLOWLIST.includes(canon))return null;
@@ -2827,6 +2827,10 @@ async function handleSearchBuild(request,env,url,path){
   return json({ok:true,blocks:blocks.slice(0,200),truncated:blocks.length>200});
  }
  if(request.method==='POST'&&path==='me/blocks/unblock'){
+  // Snapshot 61 (KI8, 1576): Entblocken wie Blockieren drosseln
+  // (block hat 60/Min., unblock war ungedrosselt).
+  if(!await rateLimit(env,me.id,'unblock',60,'minute'))
+   return json({ok:false,code:'rate_limited',error:'Zu viele Aktionen in kurzer Zeit. Bitte kurz warten.'},429);
   const targetId=Number(body.target_user_id);
   if(!Number.isSafeInteger(targetId)||targetId<1)return json({ok:false,error:'Ungültiger Nutzer'},400);
   const r=await env.DB.prepare('DELETE FROM blocks WHERE blocker_id=? AND blocked_id=?').bind(me.id,targetId).run();
@@ -2835,6 +2839,11 @@ async function handleSearchBuild(request,env,url,path){
   return json({ok:true,unblocked:true,message:'Entblockt. Folgen und Matches werden nicht automatisch wiederhergestellt.'});
  }
  if(request.method==='GET'&&path==='me/export'){
+  // Snapshot 61 (KI8, 1576): Export war im Legacy-Pfad ungedrosselt
+  // (Router schickt me/export hierher, nicht an app.js mit Limit).
+  // Schwerer Voll-Export aller Personendaten: 30/Tag reicht ehrlich.
+  if(!await rateLimit(env,me.id,'data_export',30,'day'))
+   return json({ok:false,code:'rate_limited',error:'Zu viele Exporte. Bitte später erneut.'},429);
   await ensureDatingTables(env);await ensureShopTables(env);await ensureBubbleDesignColumns(env);
   const safe=async p=>{try{const r=await p;return r.results||[]}catch(e){return[]}};
   const one=async p=>{try{return await p}catch(e){return null}};
@@ -2967,6 +2976,10 @@ async function handleSearchBuild(request,env,url,path){
   return json({ok:true,tab,videos:videos||[]});
  }
  if(request.method==='POST'&&path==='me/videos/pin'){
+  // Snapshot 61 (KI8, 1576): Pin-Mutation war ungedrosselt
+  // (video_action daneben hat 120/Min.).
+  if(!await rateLimit(env,me.id,'video_pin',60,'minute'))
+   return json({ok:false,code:'rate_limited',error:'Bitte kurz warten.'},429);
   const videoId=Number(body.video_id),pin=body.pinned!==false;
   if(!Number.isSafeInteger(videoId)||videoId<1)return json({ok:false,error:'Video fehlt.'},400);
   const own=await env.DB.prepare('SELECT id,pinned_at FROM videos WHERE id=? AND user_id=?').bind(videoId,me.id).first();
