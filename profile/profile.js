@@ -653,7 +653,7 @@
   function loadTransactions(body) {
     api('/wallet/transactions').then(function (r) {
       var txs = r.transactions || [];
-      body.innerHTML = txs.length ? txs.map(function (t) {
+      body.innerHTML = (txs.length ? txs.map(function (t) {
         var parts = [];
         var c = signed(t.coins_delta), d = signed(t.diamonds_delta);
         if (c) parts.push(c + ' 🪙');
@@ -668,19 +668,26 @@
             ? ' · ' + String(t.detail).replace(/_/g, ' ') : '')) +
           (meta.length ? '<br><small>' + esc(meta.join(' · ')) + '</small>' : '') +
           '</span><b>' + esc(parts.join(' · ') || '0') + '</b></div>';
-      }).join('') : '<p class="flv-note">Noch keine Wallet-Buchungen.</p>';
+      }).join('') + (r.truncated
+        ? '<p class="flv-note">Es werden nur die neuesten 200 Buchungen gezeigt.</p>' : '')
+        : '<p class="flv-note">Noch keine Wallet-Buchungen.</p>');
     }).catch(function (e) { accFail(body, e); });
   }
   function loadGifts(body) {
     api('/gifts/received').then(function (r) {
       var gifts = r.gifts || [];
-      body.innerHTML = gifts.length ? gifts.map(function (g) {
+      body.innerHTML = (gifts.length ? gifts.map(function (g) {
         var from = (g.from || {}).username;
+        var val = g.diamonds != null && Number(g.diamonds) > 0
+          ? ' · +' + fmtNum(g.diamonds) + ' 💎' : '';
         return '<div class="flv-kv"><span>' + esc(g.icon || '🎁') + ' ' +
           esc(g.name || 'Geschenk') + (from ? ' von @' + esc(from) : '') +
+          esc(val) +
           '</span><b>' + esc(fmtDate(g.created_at).split(',')[0] || '–') +
           '</b></div>';
-      }).join('') : '<p class="flv-note">Noch keine Geschenke erhalten. Geschenke gibt es nur im Live.</p>';
+      }).join('') + (gifts.length >= 50
+        ? '<p class="flv-note">Es werden höchstens die neuesten 50 Geschenke gezeigt.</p>' : '')
+        : '<p class="flv-note">Noch keine Geschenke erhalten. Geschenke gibt es nur im Live.</p>');
     }).catch(function (e) { accFail(body, e); });
   }
 
@@ -1109,7 +1116,9 @@
           if (mySeq !== seq) return;
           var users = r.users || [];
           list.innerHTML = users.length
-            ? users.map(function (u) { return adminUserHtml(u, me); }).join('')
+            ? users.map(function (u) { return adminUserHtml(u, me); }).join('') +
+              (users.length >= 100
+                ? '<p class="flv-note">Es werden höchstens 100 Nutzer gezeigt – bitte Suche eingrenzen.</p>' : '')
             : '<p class="flv-note">Keine Nutzer gefunden.</p>';
           bindAdminUsers(list, me, function () {
             fetchUsers(body.querySelector('#flv-admin-q').value.trim());
@@ -1259,7 +1268,7 @@
   function loadAdminAudit(body) {
     api('/admin/audit').then(function (r) {
       var rows = r.audit || [];
-      body.innerHTML = rows.length ? rows.map(function (a) {
+      body.innerHTML = (rows.length ? rows.map(function (a) {
         var details = '';
         try {
           var parsed = JSON.parse(a.details || '{}');
@@ -1270,7 +1279,9 @@
           (a.target_user_id ? ' → Nutzer #' + Number(a.target_user_id) : '') +
           (details ? '<br><small>' + esc(details) + '</small>' : '') +
           '</span><b>' + esc(fmtDate(a.created_at)) + '</b></div>';
-      }).join('') : '<p class="flv-note">Noch keine Admin-Aktionen protokolliert.</p>';
+      }).join('') + (rows.length >= 200
+        ? '<p class="flv-note">Es werden höchstens die neuesten 200 Einträge gezeigt.</p>' : '')
+        : '<p class="flv-note">Noch keine Admin-Aktionen protokolliert.</p>');
     }).catch(function (e) { accFail(body, e); });
   }
   function bindAccountSections(me) {
