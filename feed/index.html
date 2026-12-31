@@ -587,6 +587,11 @@ async function loadStand(manual){
   $('homeStatus').removeAttribute('aria-busy');
   $('retryStand').hidden=true;setLeaving(true);setMyAvatar(null);setLiveHosts([]);
   ytNow=null;setYtSavedMeta('');renderYtMeta(); // 67: kein „laeuft“ nach Session-Ende
+  // 79 (3341, KI5): Session-Ende stoppt den Mini-Player wirklich
+  // (ohne videoId, wie Live/Konto) statt nur die Anzeige zu
+  // raeumen - sonst klang er hinter der Anmeldung weiter.
+  if(parent!==window)try{parent.postMessage(
+   {type:'flivanto:yt-stop',reason:'session'},location.origin)}catch(e){}
   setPeopleStack('friendStack',[]);$('cDating').hidden=true;meta('datingMeta',''); // 51 (505), 54 (810)
   $('homeStatus').textContent=sessionText;
   if(parent!==window)parent.postMessage('flivanto:session-expired',location.origin);
