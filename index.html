@@ -404,7 +404,7 @@ nav .ico img{width:24px;height:24px;border:0;border-radius:50%;
 <div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" aria-hidden="true"><div class="card"><h2 id="sheetTitle"></h2><div id="sheetBody"></div>
 <div class="actions"><button type="button" class="primary" id="sheetClose">Schließen</button></div></div></div>
 <script>
-const VERSION='2026.12.31-58';
+const VERSION='2026.12.31-59';
 const $=s=>document.querySelector(s);
 async function api(path,body){
  // Snapshot 47 (151): nie endlos haengen (Formular bliebe fuer immer
@@ -1100,6 +1100,10 @@ async function checkUpdate(){
 // Snapshot 41: News-Feed mit echten Updates, neueste zuerst.
 // Snapshot 45: Aufgaben 51-100, fuenf KIs.
 const NEWS=[
+ {date:'31.12.2026',version:'2026.12.31-59',title:'Aufgaben 1701–1800, alle 8 Spiele fehlerfrei, kein neues Spiel',
+  removed:['Kein neues Spiel – erst laufen alle 8 Spiele fehlerfrei','Bildschirm-Scrollen beim Figur-Ziehen: Brett bleibt fest, nur die Figur bewegt sich','Alte gelöschte Spiele können in Räumen nichts mehr auslösen (kein Bot, kein Chat)'],
+  added:['Spielfeld genau aufs Handy angepasst: kein Scrollen nötig, Brett, Figuren, Würfel und Buttons alles sichtbar','Live: Gewinner bleibt nach Spielende sichtbar, mit Revanche und Schließen für den Host','Genau 8 Spiele: Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz'],
+  fixed:['Kniffel: 2. und 3. Wurf geht wieder, Würfel behalten stimmt','Mensch/Vier gewinnt/Tic-Tac-Toe/Memory/Quiz: Gleichstand beim Beenden ehrlich Unentschieden, Runden zählen richtig, gegangener Spieler blockiert nicht','Live: Gast geht oder wird entfernt – Spiel läuft sauber weiter oder endet ehrlich, kein Solo-Weiterspiel, Quiz löst bei Zeitende und Weggehen auf','Quiz: letzte Auflösung mit richtiger Antwort und Erklärung sichtbar, Punkte 500–1000 ehrlich, gleiche Punkte gleicher Rang','Spiele-Raum: private Räume verraten sich nicht mehr, Spieler kann auch mitten im Spiel Zuschauer werden','Chat/Dating: Ungelesene werden nicht mehr falsch als gelesen gemeldet, Block gilt auch gegen Einlader, Bilder mit Standort-Daten werden abgelehnt, Straßenangaben sind keine Stadt','Moderation: Einspruch nach Strike wieder erreichbar, mehr Extrem-Begriffe erkannt, Doku und Nachrichten frei','Wallet wird nie gesenkt, nur Ich bin kein Roboter, keine Beispiel-Videos, kein Upload']},
  {date:'31.12.2026',version:'2026.12.31-58',title:'Aufgaben 1601–1700, Quiz komplett neu',
   removed:['Alle „7 Spiele“-Angaben – jetzt ehrlich 8 Spiele','Die richtige Quiz-Antwort erscheint vor dem Auflösen nirgends: nicht im Code der Seite, nicht für Zuschauer'],
   added:['Quiz komplett neu echt gebaut: Fragen mit Antwortmöglichkeiten, Punkte für richtige Antworten, Auflösung erst nach der Antwort-Runde','Quiz im Spiele-Raum ohne Stream und im Live, mit Bot Tim und Bot Lisa in Standard-Stärke wie ein normaler Spieler, Spieler kann den Bot-Platz mit seinen Punkten übernehmen, Spiel-Chat bleibt','Genau 8 Spiele: Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz – keine anderen Spiele'],
