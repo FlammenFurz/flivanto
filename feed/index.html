@@ -2,14 +2,15 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#07031a"><meta name="color-scheme" content="dark">
 <title>Flivanto Home</title>
-<meta name="description" content="Flivanto Home: Live, Spiele-Raum, YouTube, Chaträume und Profil.">
+<meta name="description" content="Flivanto Home: Live, YouTube, Chaträume, Freunde, Spiele-Raum und Profil.">
 <script>document.documentElement.classList.add('js-anim')</script>
 <style>
-*{box-sizing:border-box}html{background:#07031a;color-scheme:dark}html,body{margin:0;background:#07031a;color:#fff;font-family:system-ui,sans-serif;overscroll-behavior-y:contain}
-body{padding:18px 14px calc(28px + env(safe-area-inset-bottom));background:#07031a;min-height:100dvh;position:relative;overflow-x:hidden}
-/* Snapshot 39: Hintergrund fest/static (Pink/Blau), kein Wackeln/Driften/Fliessen.
+*{box-sizing:border-box}html{background:#07031a;color-scheme:dark}html,body{margin:0;background:#07031a;color:#fff;font-family:system-ui,sans-serif;overscroll-behavior-y:contain;overflow-x:hidden;overflow-x:clip}
+body{padding:18px 14px calc(28px + env(safe-area-inset-bottom));background:#07031a;min-height:100dvh;position:relative}
+/* Snapshot 39/54 (806): Hintergrund fest/static (Pink/Blau), kein
+   Wackeln/Driften/Fliessen – ausdruecklich ohne Animation/Transform.
    Nur Karten fliegen ein, Glow pulsiert, Icons schweben, Buttons leuchten. */
-body::before{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
+body::before{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;animation:none;transform:none;
  background:radial-gradient(45% 32% at 18% 8%,#ff2e8866,transparent 70%),radial-gradient(45% 32% at 88% 32%,#2255ff55,transparent 70%),radial-gradient(38% 28% at 55% 88%,#7b2bff44,transparent 70%)}
 main{max-width:560px;margin:0 auto;position:relative;z-index:1}
 .hello{color:#bcd6ff;margin:0 0 2px;font-size:15px;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
@@ -20,7 +21,10 @@ h1 .grad{background:linear-gradient(90deg,#ff2e88,#7b2bff,#22c8ff,#ff2e88);-webk
 .js-anim .hello,.js-anim h1,.js-anim .sub,.js-anim .statusline{animation:headIn .65s ease-out backwards}
 .js-anim h1{animation-delay:.08s}.js-anim .sub{animation-delay:.16s}.js-anim .statusline{animation-delay:.24s}
 @keyframes headIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
-.card{display:block;width:100%;text-align:left;border:0;/* ohne Umrandung, nur Glow/Schatten */border-radius:22px;padding:18px;margin:0 0 14px;color:#fff;cursor:pointer;font-family:inherit;position:relative;overflow:hidden;-webkit-tap-highlight-color:transparent;touch-action:manipulation;transition:transform .2s ease}
+/* 54 (807): Karten ohne Umrandung (border:0), nur Glow/Schatten.
+   Der Fokus-Ring (:focus-visible) ist Bedienhilfe, keine Kartenrand-Linie. */
+.card{display:block;width:100%;text-align:left;border:0;border-radius:22px;padding:18px;margin:0 0 14px;color:#fff;cursor:pointer;font-family:inherit;position:relative;overflow:hidden;-webkit-tap-highlight-color:transparent;touch-action:manipulation;transition:transform .2s ease}
+.card[hidden]{display:none} /* 54 (802): Dating ohne Dating-Profil wirklich unsichtbar */
 .card:active{transform:scale(.985)}
 @media (hover:hover) and (pointer:fine){.card:hover{transform:translateY(-2px)}}
 .card:focus-visible{outline:2px solid #22c8ff;outline-offset:2px;opacity:1}
@@ -38,14 +42,14 @@ h1 .grad{background:linear-gradient(90deg,#ff2e88,#7b2bff,#22c8ff,#ff2e88);-webk
 /* 53 (751-760): echtes Profilbild (avatar_url) statt Symbol, wo der
    Nutzer gezeigt wird – ohne Umrandung, Bild fuellt den Kreis. */
 .card .ico img{width:100%;height:100%;object-fit:cover;display:block}
-.liveHosts{display:flex;align-items:center;margin:0 0 12px;padding-right:8px}
-.liveHosts[hidden]{display:none}
-.liveHosts img,.liveHosts .ini{width:34px;height:34px;border-radius:50%;object-fit:cover;margin-right:-8px;background:#ffffff26;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:14px;box-shadow:0 2px 8px #0009;flex:0 0 auto}
+.liveHosts,.peopleStack{display:flex;align-items:center;margin:0 0 12px;padding-right:8px}
+.liveHosts[hidden],.peopleStack[hidden]{display:none}
+.liveHosts img,.liveHosts .ini,.peopleStack img,.peopleStack .ini{width:34px;height:34px;border:0;border-radius:50%;object-fit:cover;margin-right:-8px;background:#ffffff26;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:14px;box-shadow:0 2px 8px #0009;flex:0 0 auto}
 .js-anim .card.in .ico{animation:iconFloat 3.8s ease-in-out infinite;animation-delay:calc(var(--d,0s) + .7s)}
 @keyframes iconFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
 .card .h{display:block;margin:0 0 4px;font-size:24px;font-weight:800}
 .card .p{display:block;margin:0 0 14px;color:#d8d2ff;font-size:14.5px;line-height:1.4;overflow-wrap:anywhere}
-.card .btn{display:inline-block;max-width:100%;overflow-wrap:anywhere;text-align:center;position:relative;overflow:hidden;padding:11px 18px;border-radius:999px;font-weight:800;font-size:15px;background:linear-gradient(90deg,#c2185b,#6a1bff,#1a3fd6);color:#fff;text-shadow:0 1px 2px #0009}
+.card .btn{display:inline-block;max-width:100%;overflow-wrap:anywhere;text-align:center;position:relative;overflow:hidden;border:0;padding:11px 18px;border-radius:999px;font-weight:800;font-size:15px;background:linear-gradient(90deg,#c2185b,#6a1bff,#1a3fd6);color:#fff;text-shadow:0 1px 2px #0009}
 /* Lichtstreifen laeuft ueber den Button, Button leuchtet leicht */
 .card .btn::after{content:"";position:absolute;top:0;bottom:0;left:0;width:45%;background:linear-gradient(100deg,transparent,#ffffff59,transparent);transform:translateX(-160%) skewX(-18deg);pointer-events:none}
 .js-anim .card.in .btn{animation:btnGlow 3.8s ease-in-out infinite;animation-delay:calc(var(--d,0s) + .9s)}
@@ -53,7 +57,7 @@ h1 .grad{background:linear-gradient(90deg,#ff2e88,#7b2bff,#22c8ff,#ff2e88);-webk
 @keyframes btnShine{0%,55%{transform:translateX(-160%) skewX(-18deg)}85%,100%{transform:translateX(280%) skewX(-18deg)}}
 @keyframes btnGlow{0%,100%{filter:brightness(1)}50%{filter:brightness(1.14)}}
 .live{--d:.05s;--glow:#ff2e8859;background:linear-gradient(120deg,#2b0640,#12082e 60%);box-shadow:0 0 24px #ff2e8844}
-.live .badge{position:absolute;top:14px;right:14px;max-width:calc(100% - 88px);text-align:center;overflow-wrap:anywhere;background:#ff0033;padding:5px 12px;border-radius:999px;font-weight:900;font-size:13px}
+.live .badge{position:absolute;top:14px;right:14px;max-width:calc(100% - 88px);text-align:center;overflow-wrap:anywhere;border:0;background:#ff0033;padding:5px 12px;border-radius:999px;font-weight:900;font-size:13px}
 .badge[hidden]{display:none}
 .badge.neutral{background:#ffffff26;color:#e6e1ff;font-weight:700}
 .js-anim .badge:not(.neutral):not([hidden]){animation:badgePulse 1.8s ease-in-out infinite}
@@ -71,13 +75,19 @@ h1 .grad{background:linear-gradient(90deg,#ff2e88,#7b2bff,#22c8ff,#ff2e88);-webk
 .js-anim .card.in[aria-disabled="true"],.card[aria-disabled="true"]{opacity:.82;cursor:default}
 .statusline{color:#b9b3d9;font-size:13px;margin:2px 0 14px;min-height:18px;overflow-wrap:anywhere}
 @media (max-width:520px){.statusline{min-height:34px}} /* 52 (609): kein Sprung */
-.games{--d:.12s;--glow:#22c8ff59;background:linear-gradient(120deg,#062a3d,#12082e 65%);box-shadow:0 0 24px #22c8ff44}
-.games .btn{background:linear-gradient(90deg,#6a1bff,#0077b6)}
-.yt{--d:.24s;--glow:#ff003359;background:linear-gradient(120deg,#33060f,#12082e 65%);box-shadow:0 0 24px #ff003344}
+/* 54 (801/802/805): Reihenfolge Live/YouTube/Chatraeume/Freunde/
+   Dating/Spiele/Profil, Einflug gestaffelt ueber --d, nur Glow. */
+.yt{--d:.14s;--glow:#ff003359;background:linear-gradient(120deg,#33060f,#12082e 65%);box-shadow:0 0 24px #ff003344}
 .yt .btn{background:#c40000}
-.chat{--d:.37s;--glow:#2255ff59;background:linear-gradient(120deg,#06203d,#12082e 65%);box-shadow:0 0 24px #2255ff44}
+.chat{--d:.23s;--glow:#2255ff59;background:linear-gradient(120deg,#06203d,#12082e 65%);box-shadow:0 0 24px #2255ff44}
 .chat .btn{background:linear-gradient(90deg,#1a3fd6,#0077b6)}
-.profil{--d:.5s;--glow:#ff2e8859;background:linear-gradient(120deg,#33063d,#12082e 65%);box-shadow:0 0 24px #ff2e8844}
+.freunde{--d:.32s;--glow:#2bffb359;background:linear-gradient(120deg,#063d2a,#12082e 65%);box-shadow:0 0 24px #2bffb344}
+.freunde .btn{background:linear-gradient(90deg,#007a55,#0077b6)}
+.dating{--d:.41s;--glow:#ff5da259;background:linear-gradient(120deg,#3d0626,#12082e 65%);box-shadow:0 0 24px #ff5da244}
+.dating .btn{background:linear-gradient(90deg,#c2185b,#7b2bff)}
+.games{--d:.5s;--glow:#22c8ff59;background:linear-gradient(120deg,#062a3d,#12082e 65%);box-shadow:0 0 24px #22c8ff44}
+.games .btn{background:linear-gradient(90deg,#6a1bff,#0077b6)}
+.profil{--d:.59s;--glow:#ff2e8859;background:linear-gradient(120deg,#33063d,#12082e 65%);box-shadow:0 0 24px #ff2e8844}
 .ytmark{width:38px;height:27px;filter:drop-shadow(0 2px 8px #ff003388)}
 /* Snapshot 49 (332): Animationen pausieren, wenn Karte ausserhalb
    des Bildschirms ist oder der Tab versteckt ist (Akku/Ruhe). */
@@ -95,7 +105,12 @@ body.anim-off .card .ico,body.anim-off .card .btn,body.anim-off .card .btn::afte
  .card .btn::after{display:none}
 }
 </style><noscript><style>.js-anim .card{opacity:1}#homeStatus{display:none}</style></noscript></head><body>
-<!-- Snapshot 53 (751-760, KI6): Profilbild (avatar_url) auf der
+<!-- Snapshot 54 (801-810, KI1): Home-Karten Live/YouTube/Chatraeume/
+     Freunde/Dating/Spiele/Profil animiert, Hintergrund fest, Karten
+     ohne Umrandung nur Glow, ehrliche Zahlen (Freunde aus /api/friends,
+     Dating nur mit selbst erstelltem Dating-Profil sichtbar, sonst
+     versteckt), keine eigenen/example Videos, kein Upload.
+     Snapshot 53 (751-760, KI6): Profilbild (avatar_url) auf der
      Profil-Karte + Live-Hosts mit Bild/Name, News-Karte animiert;
      Karten ohne Umrandung, Hintergrund fest (wie bisher).
      Snapshot 52 (601-610): Start-Doppel-Ladung, Auth-403 ehrlich,
@@ -124,10 +139,6 @@ body.anim-off .card .ico,body.anim-off .card .btn,body.anim-off .card .btn::afte
  <span class="ico" aria-hidden="true">🎥</span><span class="h">Live</span>
  <span class="p">Live gehen oder echte Lives ansehen – mit Spielen und Videochat.</span><span class="liveHosts" id="liveHosts" hidden aria-hidden="true"></span><span class="meta" id="liveMeta"></span>
  <span class="btn" id="liveBtn">Jetzt live gehen →</span></button>
-<button type="button" class="card games" id="cGames" aria-describedby="gamesMeta" aria-label="Spiele-Raum öffnen: alle Multiplayer-Spiele">
- <span class="ico" aria-hidden="true">🎮</span><span class="h">Spiele-Raum</span>
- <span class="p" id="gamesText">Alle Multiplayer-Spiele auf einen Blick – im Live oder ohne Stream im Raum.</span><span class="meta" id="gamesMeta"></span>
- <span class="btn">Spiele entdecken →</span></button>
 <button type="button" class="card yt" id="cYt" aria-describedby="ytMeta" aria-label="YouTube in Flivanto öffnen: suchen, Link einfügen und Videos merken">
  <span class="ico" aria-hidden="true"><svg class="ytmark" viewBox="0 0 28 20" focusable="false"><rect width="28" height="20" rx="5" fill="#f00"/><path d="M11 5.5v9l8-4.5z" fill="#fff"/></svg></span>
  <span class="h">YouTube</span>
@@ -137,9 +148,21 @@ body.anim-off .card .ico,body.anim-off .card .btn,body.anim-off .card .btn::afte
  <span class="ico" aria-hidden="true">💬</span><span class="h">Chaträume</span>
  <span class="p">Sprich mit anderen in Räumen – öffentlich oder privat, in Echtzeit.</span><span class="meta" id="chatMeta"></span>
  <span class="btn">Räume entdecken →</span></button>
-<button type="button" class="card profil" id="cProfil" aria-describedby="profilMeta" aria-label="Profil öffnen: Profil, Freunde und Posteingang">
+<button type="button" class="card freunde" id="cFreunde" aria-describedby="freundeMeta" aria-label="Freunde öffnen: Freunde, Follower und wem du folgst">
+ <span class="ico" aria-hidden="true">👥</span><span class="h">Freunde</span>
+ <span class="p">Deine Freunde, deine Follower und wem du folgst – gegenseitig folgen macht Freunde.</span><span class="peopleStack" id="friendStack" hidden aria-hidden="true"></span><span class="meta" id="freundeMeta"></span>
+ <span class="btn">Freunde ansehen →</span></button>
+<button type="button" class="card dating" id="cDating" hidden aria-describedby="datingMeta" aria-label="Dating öffnen">
+ <span class="ico" aria-hidden="true">💘</span><span class="h">Dating</span>
+ <span class="p">Dein Dating-Profil ist da – entdecke Menschen in deiner Nähe. Genaue Adresse oder Koordinaten sieht niemand.</span><span class="meta" id="datingMeta"></span>
+ <span class="btn">Dating öffnen →</span></button>
+<button type="button" class="card games" id="cGames" aria-describedby="gamesMeta" aria-label="Spiele-Raum öffnen: alle Multiplayer-Spiele">
+ <span class="ico" aria-hidden="true">🎮</span><span class="h">Spiele-Raum</span>
+ <span class="p" id="gamesText">Alle Multiplayer-Spiele auf einen Blick – im Live oder ohne Stream im Raum.</span><span class="meta" id="gamesMeta"></span>
+ <span class="btn">Spiele entdecken →</span></button>
+<button type="button" class="card profil" id="cProfil" aria-describedby="profilMeta" aria-label="Profil öffnen: dein Profil und Posteingang">
  <span class="ico" id="profilIco" aria-hidden="true">👤</span><span class="h">Profil</span>
- <span class="p">Dein Profil, Freunde und Posteingang an einem Ort.</span><span class="meta" id="profilMeta"></span>
+ <span class="p">Dein Profil und Posteingang an einem Ort.</span><span class="meta" id="profilMeta"></span>
  <span class="btn">Zum Profil →</span></button>
 </main>
 <script src="../live/games.js"></script>
@@ -158,9 +181,13 @@ function go(msg,path){if(leaving)return;setLeaving(true);
 if(parent===window){document.querySelector('.sub').textContent='Tippe auf einen Bereich.';
  document.getElementById('newsHint').innerHTML='<span class="nico" aria-hidden="true">📰</span><span><b>Neuigkeiten:</b> Öffne Flivanto über die Startseite – dort steht alles oben im <b>☰ Menü</b> unter <b>📰 News</b>.</span>'}
 document.getElementById('cLive').onclick=()=>go('flivanto:open-live','../live/index.html#live');
-document.getElementById('cGames').onclick=()=>go('flivanto:open-games','../games/index.html');
 document.getElementById('cYt').onclick=()=>go('flivanto:open-youtube','../create/index.html#youtube');
 document.getElementById('cChat').onclick=()=>go('flivanto:open-chat','../chat/index.html');
+// 54 (801/802): Freunde/Dating sind echte Profil-Ansichten der Shell
+// ({type:'flivanto:open-profile',view}), allein geoeffnet dieselbe URL.
+document.getElementById('cFreunde').onclick=()=>go({type:'flivanto:open-profile',view:'friends'},'../profile/index.html?view=friends');
+document.getElementById('cDating').onclick=()=>go({type:'flivanto:open-profile',view:'dating'},'../profile/index.html?view=dating');
+document.getElementById('cGames').onclick=()=>go('flivanto:open-games','../games/index.html');
 document.getElementById('cProfil').onclick=()=>go('flivanto:open-profile','../profile/index.html?view=profile');
 // Snapshot 36 (KI1): Home zeigt nur echten Stand aus der API –
 // keine Fake-Zahlen, kein LIVE-Badge ohne echtes Live. Karten gehen
@@ -180,11 +207,13 @@ function setMyAvatar(url){const ico=$('profilIco');if(!ico)return;
  const img=document.createElement('img');img.alt='';img.loading='lazy';img.src=safe;
  img.onerror=()=>{if(myAvatarUrl===safe){myAvatarUrl=null;ico.textContent='👤'}};
  ico.textContent='';ico.appendChild(img)}
-function setLiveHosts(live){const box=$('liveHosts');if(!box)return;box.innerHTML='';
- const hosts=(Array.isArray(live)?live:[]).slice(0,4);
+// 54 (803): dieselbe echte Avatar-Reihe fuer Live-Hosts und Freunde
+// (avatar_url bzw. host_avatar_url, sonst Anfangsbuchstabe).
+function setPeopleStack(id,people){const box=$(id);if(!box)return;box.innerHTML='';
+ const hosts=(Array.isArray(people)?people:[]).slice(0,4);
  if(!hosts.length){box.hidden=true;return}
- hosts.forEach(r=>{const name=String((r&&(r.host_display_name||r.host_username))||'').trim();
-  const safe=safeAvatar(r&&r.host_avatar_url);
+ hosts.forEach(r=>{const name=String((r&&(r.host_display_name||r.display_name||r.host_username||r.username))||'').trim();
+  const safe=safeAvatar(r&&(r.host_avatar_url||r.avatar_url));
   if(safe){const img=document.createElement('img');img.alt='';img.loading='lazy';img.src=safe;
    img.onerror=()=>{const s=document.createElement('span');s.className='ini';
     s.textContent=(name[0]||'?').toUpperCase();img.replaceWith(s)};
@@ -192,6 +221,7 @@ function setLiveHosts(live){const box=$('liveHosts');if(!box)return;box.innerHTM
   else{const s=document.createElement('span');s.className='ini';
    s.textContent=(name[0]||'?').toUpperCase();box.appendChild(s)}});
  box.hidden=false}
+function setLiveHosts(live){setPeopleStack('liveHosts',live)}
 // Snapshot 49 (331): Spiele-Zahl kommt aus dem echten Katalog
 // (../live/games.js, dieselbe Quelle wie Spiele-Raum), nicht fest
 // verdrahtet. Laedt der Katalog nicht, steht ehrlich keine Zahl da.
@@ -204,7 +234,9 @@ function setLiveHosts(live){const box=$('liveHosts');if(!box)return;box.innerHTM
  const maxP=Math.max(0,...g.map(x=>Number.isFinite(+x.max)?+x.max:0));
  $('gamesText').textContent=(types.size===1?'Das eine Multiplayer-Spiel':'Alle '+types.size+' Multiplayer-Spiele')+' auf einen Blick – im Live oder ohne Stream im Raum.';
  $('cGames').setAttribute('aria-label','Spiele-Raum öffnen: '+(types.size===1?'das Multiplayer-Spiel':'alle '+types.size+' Multiplayer-Spiele'));
- meta('gamesMeta',(cats===1?'1 Kategorie':cats+' Kategorien')+(maxP?' · bis zu '+(maxP===1?'1 Spieler':maxP+' Spieler')+' je Spiel':''));})();
+ // 54 (808): keine "0 Kategorien" behaupten, wenn der Katalog keine nennt.
+ meta('gamesMeta',[(cats===1?'1 Kategorie':cats>1?cats+' Kategorien':''),
+  maxP?'bis zu '+(maxP===1?'1 Spieler':maxP+' Spieler')+' je Spiel':''].filter(Boolean).join(' · '));})();
 async function getJson(path){
  const c=new AbortController(),t=setTimeout(()=>c.abort(),6000);
  try{const r=await fetch(path,{credentials:'same-origin',cache:'no-store',
@@ -234,8 +266,12 @@ async function loadStand(manual){
   $('homeStatus').removeAttribute('aria-busy');
   const b=$('liveBadge');b.hidden=true;b.textContent='';
   $('liveBtn').textContent='Jetzt live gehen →';setLiveHosts([]);
+  // 54 (810): offline keine alten Freunde-Zahlen/Avatare, Dating-Karte
+  // ohne frischen Beleg verstecken statt alten Stand zu zeigen.
+  setPeopleStack('friendStack',[]);$('cDating').hidden=true;meta('datingMeta','');
   meta('liveMeta','Live-Stand offline nicht ladbar');meta('ytMeta','Gemerkt-Stand offline nicht ladbar');
-  meta('chatMeta','Chat-Stand offline nicht ladbar');meta('profilMeta','Profil-Stand offline nicht ladbar');
+  meta('chatMeta','Chat-Stand offline nicht ladbar');meta('freundeMeta','Freunde-Stand offline nicht ladbar');
+  meta('profilMeta','Profil-Stand offline nicht ladbar');
   if(announce)$('homeStatus').setAttribute('aria-live','polite');else $('homeStatus').removeAttribute('aria-live');
   $('homeStatus').textContent='Du bist gerade offline – der echte Stand lädt, sobald du wieder online bist. Alle Bereiche bleiben antippbar.';
   $('retryStand').hidden=false;
@@ -264,12 +300,35 @@ async function loadStand(manual){
    const display=typeof u.display_name==='string'?u.display_name.trim():'';
    helloKnown=true;$('hello').textContent='Schön, dass du da bist, '+(display||username)+' 👋';$('hello').title=display||username;
    meta('profilMeta','@'+username);ok++;
-   // /api/me traegt kein avatar_url (selfUser), das echte Profilbild
-   // steht in /api/me/profile. Kosmetik: zaehlt nicht als Stand-Fehler.
-   if(safeAvatar(u.avatar_url))setMyAvatar(u.avatar_url);
-   else getJson('/api/me/profile').then(p=>{if(!sessionGone&&!authBlocked)
-     setMyAvatar(p&&p.profile?p.profile.avatar_url:null)}).catch(()=>{});
   }).catch(e=>{note401(e);fail++;if(!helloKnown){$('hello').textContent='Schön, dass du da bist 👋';$('hello').removeAttribute('title')}meta('profilMeta','Profil-Stand gerade nicht ladbar')}),
+  // 54 (802/804): Profilbild + Dating-Sichtbarkeit aus derselben echten
+  // Quelle (/api/me/profile) und als eigener Stand-Job, damit die
+  // Statuszeit erst steht, wenn auch die Dating-Karte entschieden ist.
+  // Ohne dating_profile_created bleibt Dating unsichtbar (kein Teaser).
+  getJson('/api/me/profile').then(d=>{
+   const p=d.profile;
+   if(!p||typeof p!=='object'||Array.isArray(p))throw new Error('Profil-Antwort unvollständig');
+   setMyAvatar(p.avatar_url);
+   if(p.dating_profile_created===true){$('cDating').hidden=false;
+    meta('datingMeta',p.dating_suspended===true?'Dating ist für dein Konto gesperrt'
+     :p.dating_visible===true?'Dein Dating-Profil ist sichtbar geschaltet'
+     :'Dein Dating-Profil ist gerade nicht sichtbar')}
+   else{$('cDating').hidden=true;meta('datingMeta','')}
+   ok++;
+  }).catch(e=>{note401(e);fail++;$('cDating').hidden=true;meta('datingMeta','')}),
+  // 54 (803/808): Freunde-Zahlen echt aus /api/friends. Server deckelt
+  // following/followers auf 200 (legacy.js LIMIT 200), Freunde sind die
+  // gegenseitigen aus following – ab 200 ehrlich „mind.“ statt exakt.
+  getJson('/api/friends').then(d=>{
+   if(!Array.isArray(d.friends)||!Array.isArray(d.followers)||!Array.isArray(d.following))
+    throw new Error('Freunde-Antwort unvollständig');
+   const fmt=(n,one,many)=>n===1?'1 '+one:(n>=200?'mind. ':'')+n+' '+many;
+   meta('freundeMeta',fmt(d.friends.length,'Freund','Freunde')+' · '
+    +fmt(d.followers.length,'Follower','Follower')+' · '
+    +fmt(d.following.length,'gefolgt','gefolgt'));
+   setPeopleStack('friendStack',d.friends);ok++;
+  }).catch(e=>{note401(e);fail++;setPeopleStack('friendStack',[]);
+   meta('freundeMeta','Freunde-Stand gerade nicht ladbar')}),
   getJson('/api/live').then(d=>{
    if(!Array.isArray(d.live))throw new Error('Live-Antwort unvollständig');
    const b=$('liveBadge'),n=d.live.length;
@@ -312,13 +371,15 @@ async function loadStand(manual){
   // wichtige Meldung wieder an, damit Screenreader sie ansagen.
   $('homeStatus').setAttribute('aria-live','polite');
   $('homeStatus').removeAttribute('aria-busy');
-  $('retryStand').hidden=true;setLeaving(true);setMyAvatar(null);setLiveHosts([]); // 51 (505): kein Retry/Tipp waehrend Weiterleitung
+  $('retryStand').hidden=true;setLeaving(true);setMyAvatar(null);setLiveHosts([]);
+  setPeopleStack('friendStack',[]);$('cDating').hidden=true;meta('datingMeta',''); // 51 (505), 54 (810)
   $('homeStatus').textContent=sessionText;
   if(parent!==window)parent.postMessage('flivanto:session-expired',location.origin);
   else location.href='../index.html';
   return}
  if(authBlocked){ // 52 (607): nicht "alle Bereiche nutzbar" behaupten
   $('homeStatus').removeAttribute('aria-busy');$('retryStand').hidden=true;standQueued=false;standFirst=false;setLiveHosts([]);
+  setPeopleStack('friendStack',[]);$('cDating').hidden=true;meta('datingMeta',''); // 54 (810)
   if(!wasBlocked||announce)$('homeStatus').setAttribute('aria-live','polite');else $('homeStatus').removeAttribute('aria-live');
   $('homeStatus').textContent='Dein Konto ist gesperrt. Einspruch geht im Profil unter Konto-Status.';
   return}
