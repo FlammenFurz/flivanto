@@ -56,18 +56,18 @@ h1 .grad{background:linear-gradient(90deg,#ff2e88,#7b2bff,#22c8ff,#ff2e88);-webk
 .livebtn{display:block;width:100%;padding:13px;font-size:15px;margin-top:4px}
 .preview{display:flex;flex-direction:column;align-items:center;gap:6px;margin:0 0 12px}
 .pv-cap{color:#b9b3d9;font-size:12.5px;text-align:center;margin:0;line-height:1.4}
-.pv-board{display:grid;grid-template-columns:repeat(8,1fr);width:min(300px,86vw);aspect-ratio:1;border-radius:12px;overflow:hidden;border:2px solid #ffffff33}
+.pv-board{display:grid;grid-template-columns:repeat(8,1fr);width:min(300px,100%);aspect-ratio:1;border-radius:12px;overflow:hidden;border:2px solid #ffffff33}
 .pv-cell{display:flex;align-items:center;justify-content:center;font-size:clamp(17px,5.4vw,26px);background:#e8dcc8;color:#111;line-height:1}
 .pv-cell.dark{background:#8a5a9e}
-.pv-svg{width:min(280px,82vw);height:auto}
-.pv-svg.wide{width:min(340px,90vw)}
+.pv-svg{width:min(280px,100%);height:auto}
+.pv-svg.wide{width:min(340px,100%)}
 .pv-svg line{stroke:#ffffffaa;stroke-width:2.5}
 .pv-svg circle{fill:#fff}
 .pv-svg .pv-table{fill:#0a7a4b;stroke:#5a3418;stroke-width:6}
 .pv-svg .pv-pocket{fill:#07031a}
 .pv-svg .pv-lane{fill:#c98d4b}
 .pv-svg .pv-green{fill:#128a4d}
-.pv-blocks{display:grid;grid-template-columns:repeat(8,1fr);gap:2px;width:min(220px,70vw);aspect-ratio:8/10;background:#0a0524;border:2px solid #ffffff33;border-radius:12px;padding:4px}
+.pv-blocks{display:grid;grid-template-columns:repeat(8,1fr);gap:2px;width:min(220px,100%);aspect-ratio:8/10;background:#0a0524;border:2px solid #ffffff33;border-radius:12px;padding:4px}
 .pv-block{border-radius:3px;background:#ffffff12}
 .pv-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px}
 .pv-tile{background:#fff;color:#111;font-weight:900;border-radius:10px;padding:10px 12px;font-size:17px}
@@ -75,3 +75,18 @@ h1 .grad{background:linear-gradient(90deg,#ff2e88,#7b2bff,#22c8ff,#ff2e88);-webk
 .pv-die{font-size:44px;line-height:1;background:#fff;color:#111;border-radius:12px;padding:4px 8px}
 .pv-die.kept{outline:3px solid #2ee66b;outline-offset:2px}
 @media(prefers-reduced-motion:reduce){.detailbtn:active,.playbtn:active,.livebtn:active{transform:none}}
+
+/* Snapshot 46 (KI3, Aufgabe 130): 320-430px ohne Ueberlauf.
+   Vorschauen sind auf 100% der Detail-Karte begrenzt (vorher 82-90vw,
+   das sprengte bei 320px die Karte: Inhalt dort nur ~260px breit). */
+.detail h2,.detail .rule,.detail .note{overflow-wrap:anywhere}
+.detailbtn,.playbtn,.livebtn{max-width:100%}
+.pv-svg,.pv-board,.pv-blocks{max-width:100%}
+@media(max-width:380px){
+ body{padding-left:10px;padding-right:10px}
+ .detail{padding:14px 12px}
+ .game{padding:14px 11px}
+ .pv-die{font-size:34px;padding:3px 6px}
+ .pv-tile{padding:8px 9px;font-size:15px}
+ .detailbtn,.playbtn{padding:9px 11px}
+}

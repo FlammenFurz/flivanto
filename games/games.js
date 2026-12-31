@@ -1,4 +1,4 @@
-// Snapshot 45 (KI3): Spiele-Raum, Aufgaben 71-79.
+// Snapshot 46 (KI3): Spiele-Raum, Aufgaben 121-130 (auf 45 aufgebaut).
 // Katalog = window.FLIVANTO_LIVE_GAMES aus ../live/games.js (dieselbe
 // Quelle wie im Live, exakt gleiche Namen/IDs). Hier wird nichts
 // gespielt und nichts erfunden: Karten zeigen Kurzregel + ehrliche
@@ -51,7 +51,7 @@
     chess: 'Figuren wie im Schach ziehen, vereinfacht: ohne Rochade und Schach-Ansage, König schlagen gewinnt.',
     checkers: 'Diagonal ziehen, überspringen schlägt den Stein, letzte Reihe wird Dame.',
     mill: '9 Steine setzen, drei in einer Reihe = Mühle und einen Gegnerstein entfernen.',
-    kniffel: 'Bis zu 3-mal würfeln, dann eine Kategorie werten (z. B. Full House, Straße, Kniffel).',
+    kniffel: 'Bis zu 3-mal würfeln, Würfel antippen zum Behalten, dann eine Kategorie werten (z. B. Full House, Straße, Kniffel).',
     maumau: 'Passende Farbe oder Zahl legen, Bube wünscht eine Farbe, 7 = zwei ziehen.',
     stack: 'Passende Farbe oder Zahl legen, Wild-Karten wünschen eine Farbe.',
     domino: 'Passenden Stein links oder rechts an die Kette anlegen, sonst ziehen.',
@@ -79,7 +79,7 @@
   // Ehrliche Einschränkungen (72-76 u. a.) – nur anzeigen, nichts vortäuschen.
   var NOTES = {
     domino: 'Beide Enden gehen: Im Live hat jeder Stein zwei Knöpfe – ◀ links anlegen oder rechts anlegen ▶. Die Kette zeigt dort ihr linkes und rechtes Ende.',
-    kniffel: 'Ehrlich: Würfel behalten kann der Server schon, aber die Live-Anzeige hat dafür noch keine Auswahl – dort wird aktuell immer mit allen 5 Würfeln neu gewürfelt. Das Behalten muss im Live eingebaut werden.',
+    kniffel: 'Würfel behalten geht im Live: Nach dem ersten Wurf Würfel antippen („✓ behalten“), dann wieder „Würfeln“ – nur die nicht behaltenen Würfel rollen neu. Maximal 3 Würfe, dann Kategorie wählen.',
     chess: 'Vorschau unten = Startaufstellung. Im Live tippst du erst die Figur, dann das Zielfeld. Vereinfachte Regeln: keine Rochade, keine Schach-Ansage.',
     checkers: 'Vorschau unten = Startaufstellung (Weiß unten). Im Live: Stein antippen, dann Zielfeld. Schlagen = über den Gegnerstein springen, danach darfst du nochmal.',
     mill: 'Vorschau unten = echter Mühle-Plan mit allen 24 Punkten. Im Live wird das Brett aktuell als Raster gezeigt – die Punkte liegen dort in derselben Reihenfolge wie auf dem Plan.',
@@ -156,7 +156,7 @@
       return '<div class="pv-row" aria-hidden="true">' +
         ['⚀', '⚂', '⚂', '⚄', '⚅'].map(function (d, i) {
           return '<span class="pv-die' + (i === 1 || i === 2 ? ' kept' : '') + '">' + d + '</span>';
-        }).join('') + '</div><p class="pv-cap">Beispiel: Die beiden ⚂ wären die zu behaltenden Würfel – im Live fehlt diese Auswahl noch.</p>';
+        }).join('') + '</div><p class="pv-cap">Beispiel: Die beiden grün markierten ⚂ sind behalten – im Live tippst du die Würfel dafür einfach an.</p>';
     },
     billiard: function () {
       return '<svg class="pv-svg wide" viewBox="0 0 300 150" aria-hidden="true"><rect x="8" y="8" width="284" height="134" rx="14" class="pv-table"/>' +
@@ -257,7 +257,8 @@
       (preview ? '<div class="preview">' + preview + '</div>' : '') +
       (NOTES[g.type] ? '<p class="note">ℹ️ ' + esc(NOTES[g.type]) + '</p>' : '') +
       '<p class="note">👥 Nur Host und Gäste spielen mit: Der Host startet das Spiel in seinem Live und lädt Gäste ein. Zuschauer sehen zu und können als Gast mitspielen, wenn der Host sie annimmt. Es gibt keinen Einzelspieler-Modus und keine Computer-Gegner.</p>' +
-      '<p class="note">🏆 Punkte und Gewinner gibt es nur echt im laufenden Spiel im Live – hier im Spiele-Raum gibt es keine Rangliste und keine Punkte-Anzeige.</p>' +
+      '<p class="note">🏆 Punkte und Gewinner gibt es nur echt im laufenden Spiel im Live: Die Punkte stehen dort bei den Spielern, und der Server speichert Punkte und Siege je Live-Raum echt ab. Hier im Spiele-Raum gibt es keine Rangliste und keine Punkte-Anzeige.</p>' +
+      '<p class="note">🔁 Revanche: Nach dem Spielende startet der Host dasselbe Spiel im Live einfach neu aus dem Spiele-Bereich, die Gäste treten wieder bei. Einen eigenen Revanche-Knopf gibt es nur beim Live-Battle, nicht bei den Spielen.</p>' +
       '<button type="button" class="livebtn" id="detailLive">Im Live spielen →</button>';
     el.hidden = false;
     $('detailClose').onclick = function () {
