@@ -462,6 +462,23 @@
     };
     return ownLabel(buckets, label); /* 2153 */
   }
+  /* Snapshot 73 (2758): Stadt/Entfernung fremder Personen nur mit
+     Opt-in zeigen - liefert eine (fehlerhafte/Alt-)API city bzw.
+     distance_label trotz show_city/show_distance=false, bleibt sie
+     versteckt. Fehlt das Flag (Dating-Karte: Server nullt schon),
+     gilt die bisherige Server-Garantie. Eigene Stadt unveraendert. */
+  function cityVisible(person) {
+    if (!person || typeof person !== 'object') return '';
+    if ('show_city' in person && person.show_city != null &&
+        !isTrue(person.show_city) && !isSelfPerson(person)) return '';
+    return safeCity(person.city);
+  }
+  function distanceVisible(card) {
+    if (!card || typeof card !== 'object') return '';
+    if ('show_distance' in card && card.show_distance != null &&
+        !isTrue(card.show_distance)) return '';
+    return coarseDistanceLabel(card.distance_label);
+  }
   function nameOf(u) {
     var p = personLike(u);
     if (!p) return 'Unbekannt';
@@ -633,7 +650,7 @@
     var fields = ['id', 'user_id', 'username', 'display_name', 'avatar_url',
       'banner_url', 'links', 'profile_links', 'bio', 'interests', 'city',
       'premium', 'account_visibility', 'restricted', 'stats', 'age',
-      'gender', 'looking_for', 'distance_label'];
+      'gender', 'looking_for', 'distance_label', 'show_city', 'show_distance'];
     nested.forEach(function (n) {
       if (!n || typeof n !== 'object') return;
       fields.forEach(function (f) {
@@ -836,7 +853,7 @@
       nameOf(p) + (isTrue(p.premium) ? ' ⭐' : '')));
     var meta = [];
     if (usernameLabel(p.username)) meta.push(usernameLabel(p.username));
-    if (!blockedProfile && safeCity(p.city)) meta.push('📍 ' + safeCity(p.city));
+    if (!blockedProfile && cityVisible(p)) meta.push('📍 ' + cityVisible(p));
     if (p.account_visibility === 'private') meta.push('privates Konto');
     else if (p.account_visibility === 'followers') {
       meta.push('nur für Follower sichtbar');
@@ -1346,7 +1363,10 @@
           state.rooms = mapped;
           state.roomsNoNewPages = 0;
         }
-        state.roomsHasMore = raw.length >= 100 && state.roomsNoNewPages < 3;
+        /* Snapshot 73 (2759): Server-has_more schlaegt die 100er-Raterei
+           (genau 100 Raeume sind nicht „mehr verfuegbar“). */
+        state.roomsHasMore = (typeof data.has_more === 'boolean'
+          ? data.has_more : raw.length >= 100) && state.roomsNoNewPages < 3;
         state.roomsLoaded = true;
         state.roomsError = false;
         if (!append) state.roomsBadgeUnknown = false; /* frischer Stand */
@@ -4505,7 +4525,8 @@
         followers: rawLen(all[0] && all[0].followers) >= 200,
         incoming: rawLen(all[1] && all[1].incoming) >= 100,
         outgoing: rawLen(all[1] && all[1].outgoing) >= 100,
-        blocks: rawLen(all[2] && all[2].blocks) >= 200
+        blocks: (all[2] && typeof all[2].truncated === 'boolean')
+          ? all[2].truncated : rawLen(all[2] && all[2].blocks) >= 200
       };
       var blocksBeforeFriends = blockedIdSet();
       if (!state.friendsErrors.blocks) {
@@ -5092,7 +5113,7 @@
        duerfen kein Selbst-Like anbieten). */
     if (state.myId != null && String(card.id) === String(state.myId)) return false;
     if (blockedIdSet()[String(card.id)]) return false; /* Block gilt ueberall */
-    if (!safeCity(card.city)) return false;
+    if (!cityVisible(card)) return false; /* 2758: Stadt+Opt-in Pflicht */
     /* Snapshot 67 (2156): Alter streng dezimal – „0x12“/true/[]
        sind kein Alter, Präferenzen nur gültige Werte. */
     var age = strictAge(card.age);
@@ -5225,10 +5246,8 @@
     titleBox.appendChild(datingTitle);
     var meta = [];
     if (usernameLabel(card.username)) meta.push(usernameLabel(card.username));
-    if (safeCity(card.city)) meta.push('📍 ' + safeCity(card.city));
-    if (coarseDistanceLabel(card.distance_label)) {
-      meta.push(coarseDistanceLabel(card.distance_label));
-    }
+    if (cityVisible(card)) meta.push('📍 ' + cityVisible(card));
+    if (distanceVisible(card)) meta.push(distanceVisible(card));
     if (ownLabel(GENDER_LABELS, card.gender)) meta.push(ownLabel(GENDER_LABELS, card.gender));
     if (meta.length) titleBox.appendChild(el('p', 'flvc-dating-meta', meta.join(' · ')));
     head.appendChild(titleBox);
@@ -5789,8 +5808,9 @@
         /* Server summiert nur die 100 neuesten Chats. Kappung an
            Rohzeilen messen: Dedupe/Block-Filter verkleinern die
            sichtbare Liste, ältere Chats fehlen trotzdem. */
-        state.inboxRawCapped =
-          (Array.isArray(data.conversations) ? data.conversations.length : 0) >= 100;
+        state.inboxRawCapped = typeof data.truncated === 'boolean'
+          ? data.truncated
+          : (Array.isArray(data.conversations) ? data.conversations.length : 0) >= 100;
         state.inboxBadgePlus = state.inboxRawCapped;
         state.inboxBadgeUnknown = false;
         updateInboxBadge();
