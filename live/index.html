@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#080716">
+  <title>Flivanto Live · Spiele · Videochat</title>
+  <link rel="stylesheet" href="./live.css">
+</head>
+<body>
+  <div id="liveApp" class="live-app" data-api-base="/api">
+    <header class="topbar">
+      <a class="brand" href="../" aria-label="Flivanto Start"><span class="brand-mark">F</span><span>Flivanto</span></a>
+      <nav class="top-tabs" aria-label="Live Bereiche">
+        <button type="button" class="tab is-active" data-view="live">🔴 Live</button>
+        <button type="button" class="tab" data-view="games">🎮 Spiele</button>
+        <button type="button" class="tab" data-view="videochat">🎥 Videochat</button>
+      </nav>
+      <div class="top-status"><span id="connectionDot" class="dot"></span><span id="connectionText">Bereit</span></div>
+    </header>
+
+    <main>
+      <section id="lobbyView" class="lobby">
+        <div class="hero">
+          <p class="eyebrow">Spiele. Live. Videochat.</p>
+          <h1>Zusammen live.<br><span>Bis 20 Personen.</span></h1>
+          <p>Host plus 19 Gäste mit Kamera und Mikrofon. Zuschauer können chatten, Herzen senden, Geschenke geben und als Gast mitspielen.</p>
+          <div class="hero-actions">
+            <label class="title-field"><span>Live-Titel</span><input id="liveTitle" maxlength="80" value="Spaß haben ab 18+" autocomplete="off"></label>
+            <button id="startLiveBtn" class="primary" type="button">🔴 Live starten</button>
+            <button id="refreshRoomsBtn" class="secondary" type="button">Aktualisieren</button>
+          </div>
+          <p id="lobbyMessage" class="message" role="status"></p>
+        </div>
+
+        <div class="lobby-grid">
+          <section class="panel rooms-panel" aria-labelledby="roomsHeading">
+            <div class="panel-head"><h2 id="roomsHeading">Echte Lives</h2><span id="roomCount" class="badge">0</span></div>
+            <div id="roomList" class="room-list"><p class="empty">Lives werden geladen …</p></div>
+          </section>
+          <section class="panel camera-panel" aria-labelledby="cameraHeading">
+            <div class="panel-head"><h2 id="cameraHeading">Kamera & Ton</h2><span id="mediaInfo" class="badge">Noch aus</span></div>
+            <div class="preview-wrap"><video id="localPreview" autoplay muted playsinline></video><div id="previewEmpty" class="preview-empty">Kamera ist noch aus</div></div>
+            <div class="button-row">
+              <button id="enableMediaBtn" class="secondary" type="button">Kamera aktivieren</button>
+              <button id="flipCameraBtn" class="secondary" type="button">Kamera wechseln</button>
+            </div>
+            <label class="select-field"><span>Filter</span>
+              <select id="filterSelect">
+                <option value="none">Original</option><option value="warm">Warm</option><option value="cool">Kalt</option>
+                <option value="vivid">Kräftig</option><option value="soft">Weich</option><option value="mono">Schwarz-Weiß</option>
+                <option value="neon">Neon</option><option value="rose">Rosa</option><option value="gold">Gold</option>
+              </select>
+            </label>
+          </section>
+        </div>
+      </section>
+
+      <section id="roomView" class="room" hidden>
+        <div class="room-head">
+          <button id="leaveBtn" class="icon-button" type="button" aria-label="Live verlassen">←</button>
+          <div class="room-title"><strong id="roomTitle">Flivanto Live</strong><span id="roomMeta">0 Zuschauer</span></div>
+          <span id="roleBadge" class="badge live-badge">Live</span>
+          <span id="likeCount" class="badge">♥ 0</span>
+          <button id="shareBtn" class="secondary compact" type="button">Teilen</button>
+        </div>
+
+        <div class="room-layout">
+          <section class="stage-column">
+            <div id="stage" class="stage" data-count="1" aria-label="Videochat">
+              <div id="videoGrid" class="video-grid"></div>
+              <div id="heartLayer" class="heart-layer" aria-hidden="true"></div>
+              <div id="stageEmpty" class="stage-empty" hidden>Verbindung wird aufgebaut …</div>
+            </div>
+
+            <div class="controls" aria-label="Live Steuerung">
+              <button id="micBtn" type="button" class="control">🎙️<span>Mikro</span></button>
+              <button id="cameraBtn" type="button" class="control">📷<span>Kamera</span></button>
+              <button id="flipBtn" type="button" class="control">🔄<span>Drehen</span></button>
+              <button id="screenBtn" type="button" class="control">🖥️<span>Bildschirm</span></button>
+              <button id="guestBtn" type="button" class="control">🙋<span>Gast werden</span></button>
+              <button id="gamesBtn" type="button" class="control">🎮<span>Spiele</span></button>
+              <button id="giftBtn" type="button" class="control">🎁<span>Geschenk</span></button>
+              <button id="endBtn" type="button" class="control danger" hidden>⏹️<span>Beenden</span></button>
+            </div>
+
+            <section id="gamePanel" class="panel game-panel" aria-labelledby="gameHeading">
+              <div class="panel-head">
+                <h2 id="gameHeading">🎮 Spiele im Live</h2>
+                <span id="gameStatus" class="badge">Kein Spiel</span>
+              </div>
+              <div id="gameCatalogWrap">
+                <div class="game-tools">
+                  <input id="gameSearch" type="search" placeholder="Spiel suchen" aria-label="Spiel suchen">
+                  <select id="gameCategory" aria-label="Spielkategorie">
+                    <option value="all">Alle</option><option value="board">Brett & Karten</option>
+                    <option value="quiz">Quiz & Wissen</option><option value="arcade">Arcade</option>
+                    <option value="party">Glück & Party</option>
+                  </select>
+                </div>
+                <div id="gameCatalog" class="game-catalog"></div>
+              </div>
+              <div id="activeGame" class="active-game" hidden></div>
+            </section>
+          </section>
+
+          <aside class="side-column">
+            <section class="panel players-panel" aria-labelledby="playersHeading">
+              <div class="panel-head"><h2 id="playersHeading">Spieler im Live</h2><span id="playerCount" class="badge">0/20</span></div>
+              <div id="playerList" class="player-list"></div>
+              <div id="guestRequests" class="guest-requests"></div>
+            </section>
+
+            <section class="panel chat-panel" aria-labelledby="chatHeading">
+              <div class="panel-head"><h2 id="chatHeading">Chat</h2><span class="badge">Nur echte Nachrichten</span></div>
+              <div id="chatList" class="chat-list" aria-live="polite"></div>
+              <form id="chatForm" class="chat-form">
+                <input id="chatInput" maxlength="300" placeholder="Nachricht schreiben …" autocomplete="off">
+                <button class="primary compact" type="submit">Senden</button>
+              </form>
+            </section>
+
+            <section class="panel ranking-panel" aria-labelledby="rankingHeading">
+              <div class="panel-head"><h2 id="rankingHeading">Rangliste</h2><span class="badge">Geschenke</span></div>
+              <ol id="rankingList" class="ranking-list"><li class="empty">Noch keine Geschenke.</li></ol>
+            </section>
+          </aside>
+        </div>
+      </section>
+    </main>
+
+    <dialog id="giftDialog" class="gift-dialog">
+      <form method="dialog" class="dialog-head"><h2>Geschenk senden</h2><button class="icon-button" aria-label="Schließen">×</button></form>
+      <p class="dialog-note">Geschenke gibt es nur im Live. Der Preis wird serverseitig geprüft und atomar abgebucht.</p>
+      <div id="giftGrid" class="gift-grid"></div>
+      <p id="giftMessage" class="message" role="status"></p>
+    </dialog>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  </div>
+  <script src="./games.js"></script>
+  <script src="./live.js"></script>
+</body>
+</html>
