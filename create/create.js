@@ -575,7 +575,15 @@ async function listDrafts(){show('draftsView');
    Regeln unveraendert: YT in Flivanto, Reiterwechsel Mini-Player
    ohne Doppelton, Live stoppt, Suche ohne YOUTUBE_API_KEY
    ehrlich, Link + ♥ Merken geht, kein Upload/Beispielvideos,
-   Moderation blockt Extrem/Porno fail-closed. */
+   Moderation blockt Extrem/Porno fail-closed.
+   Snapshot 75 (2941-2950, KI5): Playlist-/Kanal-Live-Einbett-
+   Links (Embed-Playlist videoseries, Embed-Kanal-Live
+   live_stream) sind keine Video-IDs mehr (ehrlich abgelehnt
+   statt Server-Pruefung auf
+   ein erfundenes Video), oEmbed-Link loest in Flivanto aufs
+   echte Video auf, Karten-Vorschaubild nur zum eigenen Video,
+   Stopp-Gruende close/account raeumen Anzeige/Mini ehrlich ab.
+   Regeln unveraendert. */
 const YT_CATS=[['🎵 Musik','Musik Hits'],['🔥 Hardtekk','Hardtekk Mix'],['🎮 Gaming','Gaming'],['🔴 Live','Live-Streams'],['😄 Comedy','Comedy'],['🎙 Podcasts','Podcasts'],['📰 Nachrichten','Nachrichten heute'],['🎬 Doku','Dokumentation']];
 let ytCurrent=null,ytShowAll=false,ytSearchSeq=0,ytLoadSeq=0,ytLoadPending=false,ytPlayingId=null,ytPlayingStart=null,ytMiniActive=false,ytMiniPaused=false,ytMiniUnknown=false,ytAckTimer=null,ytMiniTitle='',ytLocalReady=false,ytExplicitJump=null; // 69/70: Ready, Sprung, unbekannter Mini-Zustand
 // Snapshot 53 (KI6): ytCurrentChecked nur nach Server-Pruefung true.
@@ -777,8 +785,14 @@ function ytMiniStopped(id,reason){
  // Fallback-Embed, dessen ID von der Shell-Meldung abweicht
  // (sonst liefe sein Ton im Live weiter). Ein blosser Stopp mit
  // fremder ID bleibt dagegen veraltet und wird ignoriert (67).
+ // 75 (2945): Konto-Sperre (account) genauso unbedingt; Mini-
+ // Schliessen (close) raeumt den Mini-Zustand auch bei abwei-
+ // chender ID ab (Shell-Mini ist weg, Anzeige waere sonst
+ // „laeuft“ ohne Player) - ein lokaler Fallback-Embed mit
+ // anderer ID laeuft dagegen ehrlich weiter (kein Mini aktiv).
  if(id&&ytPlayingId&&id!==ytPlayingId
-  &&reason!=='live'&&reason!=='session')return;
+  &&reason!=='live'&&reason!=='session'&&reason!=='account'
+  &&!(reason==='close'&&ytMiniActive))return;
  clearTimeout(ytAckTimer);ytAckTimer=null;ytPlayingId=null;ytPlayingStart=null;ytMiniActive=false;ytMiniPaused=false;ytMiniUnknown=false;ytMiniTitle='';ytExplicitJump=null; // 69/70
  if(ytCurrent)ytShowThumb();ytSyncPlayUi()}
 // 66 (2050): Pause ehrlich - nur der lokale Embed kann hier
@@ -893,10 +907,22 @@ function ytParseLink(raw,depth){if(!raw||depth>2)return null;
     // 69 (2341): Ziel kann auch relativ sein (/watch?v=...) -
     // wie beim attribution_link nur auf youtube.com selbst.
     if(q){const sub=ytParseLink(/^\/(?!\/)/.test(q)?'https://www.youtube.com'+q:q,(depth||0)+1);if(sub)return sub}}
+   // 75 (2943): oEmbed-Link traegt das echte Video in url= -
+   // in Flivanto aufloesen (Rekursion prueft Host/ID, Fremd-
+   // Ziele fallen raus, Server-Check/Moderation wie sonst).
+   else if(u.pathname==='/oembed'){const inner=u.searchParams.get('url')||'';
+    if(inner){const sub=ytParseLink(inner,(depth||0)+1);
+     if(sub)return{id:sub.id,start:sub.start||ytParseStart(u)}}}
    // 74 (2843): alter Einbett-Link /e/<id> ist auch ein einzelnes
    // Video - geht in Flivanto weiter statt ehrlich falsch als
    // „kein Video-Link“ abgelehnt zu werden (Host/ID/Check wie sonst).
-   else{const mm=u.pathname.match(/^\/(shorts|live|embed|v|e)\/([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])/);id=mm?idOk(mm[2]):null}}
+   // 75 (2941): Embed-Playlist (videoseries?list=) und
+   // Embed-Kanal-Live (live_stream?channel=) sind Schluessel-
+   // woerter mit zufaellig 11 Zeichen, keine Video-IDs - vorher
+   // ging „videoseries“ als erfundenes Video in die Server-
+   // Pruefung statt ehrlich als Playlist/Live-Uebersicht raus.
+   else{const mm=u.pathname.match(/^\/(shorts|live|embed|v|e)\/([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])/);
+    id=mm&&mm[2]!=='videoseries'&&mm[2]!=='live_stream'?idOk(mm[2]):null}}
   if(id)return{id,start:ytParseStart(u)}}
  return null}
 function ytIdFromLink(raw){const p=ytParseLink(raw);return p?p.id:null}
@@ -924,11 +950,11 @@ function ytResultsQuery(raw){const t=String(raw||'');
 function ytRejectLink(raw){const t=String(raw||'');
  const msg=/(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com)\/(?:clip|post)\//i.test(t)
   ?'Das ist ein Clip-/Beitrag-Link ohne einzelnes Video – bitte den Link zu einem einzelnen Video einfügen (youtu.be/… oder youtube.com/watch?v=…).'
-  :/(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com)\/(?:@[^/\s]+|channel\/[^/\s]+)\/live(?:[/?#.]|$)/i.test(t)
+  :/(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com)\/(?:(?:@[^/\s]+|channel\/[^/\s]+)\/live|embed\/live_stream)(?:[/?#.]|$)/i.test(t) // 75 (2941)
   ?'Das ist eine Live-Übersicht eines Kanals ohne einzelnes Video – bitte den Link zu einem einzelnen Video einfügen.'
   :/(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com)\/(?:channel\/|c\/|user\/|@)/i.test(t)
   ?'Das ist ein Kanal-Link – bitte einen einzelnen Video-Link einfügen (youtu.be/… oder youtube.com/watch?v=…).'
-  :/(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com)\/(?:playlist(?:[/?#]|$)|watch\?[^\s]*\blist=)/i.test(t)
+  :/(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com)\/(?:playlist(?:[/?#]|$)|embed\/videoseries(?:[/?#]|$)|watch\?[^\s]*\blist=)/i.test(t) // 75 (2941)
   ?'Das ist ein Playlist-Link – bitte einen einzelnen Video-Link einfügen (youtu.be/… oder youtube.com/watch?v=…).'
   :/(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\.)*(?:youtube\.com|youtube-nocookie\.com)\/(?:results\?|feed\/|trending|subscriptions|history|library)/i.test(t)
   ?'Das ist eine YouTube-Übersichts-/Suchseite – Suchbegriff unten in Flivanto eingeben oder einen einzelnen Video-Link einfügen.'
@@ -1368,7 +1394,11 @@ function ytCard(it,opts){opts=opts||{};
  thumb.setAttribute('aria-label','Ansehen: '+(it.title||'YouTube-Video'));
  const img=document.createElement('img');img.loading='lazy';img.alt='';
  img.referrerPolicy='no-referrer';img.decoding='async';
- img.src=/^https:\/\/i\.ytimg\.com\//.test(it.thumb||'')?it.thumb:('https://i.ytimg.com/vi/'+it.id+'/hqdefault.jpg');
+ // 75 (2944): Vorschaubild nur, wenn es zu genau diesem Video
+ // gehoert (/vi/<id>/ bzw. /vi_webp/<id>/) - ein fremdes
+ // ytimg-Bild auf der Karte waere ein falsches (ggf. gesperrtes)
+ // Video als Aushang; sonst das eigene Bild zur ID.
+ img.src=new RegExp('^https://i\\.ytimg\\.com/vi(_webp)?/'+it.id+'/').test(it.thumb||'')?it.thumb:('https://i.ytimg.com/vi/'+it.id+'/hqdefault.jpg');
  img.onerror=()=>{img.remove()};
  const play=document.createElement('span');play.className='ytCardPlay';play.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4 L20 12 L7 20 Z" fill="#fff"/></svg>';
  play.setAttribute('aria-hidden','true');
