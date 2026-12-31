@@ -997,3 +997,38 @@ button.ludo-token{pointer-events:auto;cursor:pointer;min-width:40px;min-height:4
 @media (prefers-reduced-motion:reduce){
  .c4-drop.is-legal,.c4-disc.is-new,.c4-disc.is-win{animation:none!important}
 }
+
+/* Snapshot 57 (KI2, 1111-1120): Tic-Tac-Toe im Live – echtes
+   3x3-Brett, X (pink) beginnt, O (blau), Geist-Zeichen auf
+   freien Feldern am eigenen Zug, Gewinnreihe leuchtet.
+   Drei Spielkarten, keine Suche/Kategorie. */
+.game-card-tictactoe{width:100%;min-height:118px}
+.game-card-tictactoe .icon{font-size:34px;letter-spacing:2px}
+.game-card-tictactoe strong{font-size:20px}
+.ttt-note{display:flex;align-items:center;gap:8px;font-weight:900;margin:10px 0 4px}
+.ttt-mark{flex:0 0 auto;width:24px;height:24px;display:grid;place-items:center;
+ border-radius:8px;background:rgba(255,255,255,.08);font-size:16px;font-weight:1000}
+.ttt-mark.is-x,.ttt-piece.is-x,.ttt-ghost.is-x{color:#f472b6}
+.ttt-mark.is-o,.ttt-piece.is-o,.ttt-ghost.is-o{color:#38bdf8}
+.ttt-board{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;
+ width:min(100%,420px);margin:0 auto;padding:12px;border-radius:20px;
+ background:linear-gradient(160deg,#312e81,#1e1b4b 55%,#11102e);
+ border:4px solid #1e1b4b;box-shadow:0 14px 34px rgba(0,0,0,.45)}
+.ttt-cell{position:relative;aspect-ratio:1;border:0;border-radius:16px;cursor:default;
+ background:linear-gradient(145deg,rgba(255,255,255,.1),rgba(255,255,255,.03));
+ box-shadow:inset 0 2px 8px rgba(0,0,0,.55),inset 0 -1px 2px rgba(255,255,255,.14);
+ display:grid;place-items:center;padding:0}
+.ttt-cell.is-legal{cursor:pointer;box-shadow:inset 0 0 0 2px rgba(74,222,128,.75),0 0 12px rgba(74,222,128,.4)}
+.ttt-cell.is-legal:active{transform:scale(.96)}
+.ttt-cell.is-win{box-shadow:inset 0 0 0 4px #fbbf24,0 0 18px rgba(251,191,36,.9)}
+.ttt-piece{font-size:clamp(44px,14vw,72px);font-weight:1000;line-height:1;pointer-events:none;
+ text-shadow:0 4px 10px rgba(0,0,0,.55)}
+.ttt-piece.is-new{animation:tttSet .38s cubic-bezier(.34,1.56,.64,1) both}
+@keyframes tttSet{0%{transform:scale(.3);opacity:0}100%{transform:scale(1);opacity:1}}
+.ttt-piece.is-win{animation:tttWinPulse .8s ease-in-out infinite;filter:brightness(1.35) saturate(1.3)}
+@keyframes tttWinPulse{50%{transform:scale(1.14)}}
+.ttt-ghost{font-size:clamp(36px,11vw,58px);font-weight:1000;line-height:1;opacity:.28;pointer-events:none}
+.ttt-cell.is-legal:hover .ttt-ghost,.ttt-cell.is-legal:focus-visible .ttt-ghost{opacity:.65}
+@media (prefers-reduced-motion:reduce){
+ .ttt-piece.is-new,.ttt-piece.is-win{animation:none!important}
+}

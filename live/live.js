@@ -62,7 +62,7 @@
     stage: $('#stage'), grid: $('#videoGrid'), stageEmpty: $('#stageEmpty'), hearts: $('#heartLayer'),
     playerList: $('#playerList'), playerCount: $('#playerCount'), guestRequests: $('#guestRequests'),
     chatList: $('#chatList'), chatInput: $('#chatInput'), ranking: $('#rankingList'),
-    gameCatalog: $('#gameCatalog'), gameSearch: $('#gameSearch'), gameCategory: $('#gameCategory'),
+    gameCatalog: $('#gameCatalog'),
     activeGame: $('#activeGame'), gameStatus: $('#gameStatus'), giftDialog: $('#giftDialog'),
     giftGrid: $('#giftGrid'), giftMessage: $('#giftMessage'), toast: $('#toast'),
     battleBody: $('#battleBody'), battleStatus: $('#battleStatus'), giftStrip: $('#giftStrip'),
@@ -2473,18 +2473,17 @@
     }
   }
 
-  /* Snapshot 56 (KI2, 1011-1020): Im Live-Spiele-Menue gibt es
-     NUR zwei Spiele: Mensch aergere dich nicht (echtes Kreuzbrett)
-     und Vier gewinnt (neu, echtes 7x6-Brett unten). Alle anderen
-     Spiele sind aus Auswahl/Start/Anzeige entfernt, keine
-     Platzhalter, keine Suche/Kategorie fuer zwei Spiele. Der
-     Filter greift auch, falls eine alte games.js-Liste laedt. */
-  const LIVE_GAME_TYPES = ['ludo','vier-gewinnt'];
-  const LIVE_GAME_TITLES = {ludo:'Mensch ärgere dich nicht','vier-gewinnt':'Vier gewinnt'};
+  /* Snapshot 57 (KI2, 1111-1120): Im Live-Spiele-Menue gibt es
+     NUR drei Spiele: Mensch aergere dich nicht (echtes Kreuzbrett),
+     Vier gewinnt (echtes 7x6-Brett unten) und NEU echtes
+     Tic-Tac-Toe (echtes 3x3-Brett unten). Alle anderen Spiele sind
+     aus Auswahl/Start/Anzeige entfernt, keine Platzhalter, keine
+     Suche/Kategorie fuer drei Spiele. Der Filter greift auch,
+     falls eine alte games.js-Liste laedt. */
+  const LIVE_GAME_TYPES = ['ludo','vier-gewinnt','tic-tac-toe'];
+  const LIVE_GAME_TITLES = {ludo:'Mensch ärgere dich nicht','vier-gewinnt':'Vier gewinnt','tic-tac-toe':'Tic-Tac-Toe'};
   function renderCatalog(){
-    const tools = els.gameSearch?.closest('.game-tools');
-    if(tools) tools.hidden = true;
-    const sig = 'ludo-vier-gewinnt|' + isHost();
+    const sig = 'ludo-vier-gewinnt-tictactoe|' + isHost();
     if(sig === state.catalogSig && els.gameCatalog.children.length) return;
     state.catalogSig = sig;
     if(els.gameHint) els.gameHint.textContent = isHost()
@@ -2498,11 +2497,15 @@
       <button class="game-card game-card-vier-gewinnt" type="button" data-game="vier-gewinnt" ${isHost() ? '' : 'disabled'}>
         <span class="icon">🔴</span><strong>Vier gewinnt</strong>
         <small>2 Spieler · nur Multiplayer · Stein in Spalte werfen</small>
+      </button>
+      <button class="game-card game-card-tictactoe" type="button" data-game="tic-tac-toe" ${isHost() ? '' : 'disabled'}>
+        <span class="icon">❌⭕</span><strong>Tic-Tac-Toe</strong>
+        <small>2 Spieler · nur Multiplayer · X beginnt, drei in einer Reihe</small>
       </button>`;
     $$('[data-game]',els.gameCatalog).forEach(b=>b.onclick=()=>startGame(b.dataset.game));
   }
   async function startGame(type){
-    if(!LIVE_GAME_TYPES.includes(type)){ toast('Im Live gibt es nur Mensch ärgere dich nicht und Vier gewinnt.'); return; }
+    if(!LIVE_GAME_TYPES.includes(type)){ toast('Im Live gibt es nur Mensch ärgere dich nicht, Vier gewinnt und Tic-Tac-Toe.'); return; }
     if(!isHost()){ toast('Nur der Host startet ein Spiel.'); return; }
     await gameAction('start',{type});
   }
@@ -2521,7 +2524,7 @@
     }
     if(state.gameBusy) return;
     state.gameBusy = action;
-    $$('[data-game-action],[data-board],[data-c4-column]',els.activeGame).forEach(b=>setBusy(b,true));
+    $$('[data-game-action],[data-board],[data-c4-column],[data-ttt-cell]',els.activeGame).forEach(b=>setBusy(b,true));
     $$('[data-game]',els.gameCatalog).forEach(b=>setBusy(b,true));
     try{
       const data = await api('/live/game/' + action,{method:'POST',body:{room_id:roomId,...extra}});
@@ -2581,7 +2584,7 @@
      (game.your_turn / game.movable / game.dice). Moegliche Felder
      leuchten nach denselben vereinfachten Regeln, die der Server
      prueft; gesendet wird erst beim Tippen aufs Zielfeld. */
-  const TURN_GAMES = ['ludo','vier-gewinnt']; // Snapshot 56: keine anderen Spiele im Live
+  const TURN_GAMES = ['ludo','vier-gewinnt','tic-tac-toe']; // Snapshot 57: keine anderen Spiele im Live
   const MILL_ADJ = [[1,9],[0,2,4],[1,14],[4,10],[1,3,5,7],[4,13],[7,11],[4,6,8],[7,12],[0,10,21],[3,9,11,18],[6,10,15],[8,13,17],[5,12,14,20],[2,13,23],[11,16],[15,17,19],[12,16],[10,19,21],[16,18,20,22],[13,19],[9,18,22],[19,21,23],[14,22]];
   const MILL_XY = [[0,0],[3,0],[6,0],[1,1],[3,1],[5,1],[2,2],[3,2],[4,2],[0,3],[1,3],[2,3],[4,3],[5,3],[6,3],[2,4],[3,4],[4,4],[1,5],[3,5],[5,5],[0,6],[3,6],[6,6]];
   function myGameIdx(game){ return (game.players || []).findIndex(p=>Number(p.user_id) === Number(state.me?.user_id)); }
@@ -2589,7 +2592,7 @@
   function legalTargets(game,from){
     if(!game?.your_turn || !game.is_player) return [];
     const b = game.board || [], out = [];
-    if(game.type === 'tictactoe') return b.map((v,i)=>v ? null : i).filter(x=>x !== null);
+    if(game.type === 'tic-tac-toe') return tttLegalCells(game,tttBoard(game));
     if(game.type === 'vier-gewinnt'){
       const cb = c4Board(game);
       for(let c=0;c<7;c++) for(let r=5;r>=0;r--) if(!cb[r*7+c]){ out.push(r*7+c); break; }
@@ -2685,7 +2688,7 @@
     if(game.type === 'chess') cls += v[0] === 'w' ? ' piece-white' : ' piece-black';
     if(['checkers','mill'].includes(game.type)) cls += String(v).toLowerCase() === 'w' ? ' piece-white' : ' piece-black';
     if(game.type === 'vier-gewinnt') cls += v === '🔴' ? ' piece-red' : ' piece-yellow';
-    if(game.type === 'tictactoe') cls += v === 'X' ? ' piece-x' : ' piece-o';
+    if(game.type === 'tic-tac-toe') cls += v === 'X' ? ' piece-x' : ' piece-o';
     return `<span class="${cls}" aria-hidden="true">${esc(label)}</span>`;
   }
   function boardHtml(game,changed,captured){
@@ -2859,6 +2862,131 @@
       + `<div class="c4-board board-3d" role="img" aria-label="Vier gewinnt Brett, 7 Spalten, 6 Reihen">${cells}</div></div>`,
       'Vier gewinnt Brett');
   }
+
+  /* Snapshot 57 (KI2): Tic-Tac-Toe im Live, echt spielbar.
+     Protokoll wie Vier gewinnt/Engine: type 'tic-tac-toe', 2 Spieler
+     (Spieler 0 = X beginnt, Spieler 1 = O), Zug per
+     gameAction('move',{cell,index,row,column}), Server entscheidet
+     Zug, Sieg/Unentschieden und Punkte. Anzeige liest den Server-
+     Stand tolerant: board als 9er-Liste (Reihe 0 oben) oder 3x3,
+     moves als Zugliste; Werte X/O, x/o, 1/2 oder Sitz-/User-ID der
+     beiden Spieler. Kein Fake-Stand: ohne Server-Brett bleibt das
+     Brett ehrlich leer (Lobby). Nur Host/Gaeste spielen, Zuschauer
+     sehen zu (Sperren in renderGame). */
+  const TTT_COLORS = ['#f472b6','#38bdf8'];
+  const TTT_MARKS = ['X','O'];
+  const TTT_LINES = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+  function tttMark(game,v){
+    if(v == null || v === '' || v === 0 || v === '0' || v === '.' || v === false) return '';
+    const t = String(v).trim().toLowerCase();
+    if(['x','1','❌','✖️','✖'].includes(t)) return 'X';
+    if(['o','2','⭕','○','◯'].includes(t)) return 'O';
+    const players = game.players || [];
+    for(let i=0;i<Math.min(2,players.length);i++){
+      if(String(players[i].seat) === String(v) || String(players[i].user_id) === String(v))
+        return TTT_MARKS[i];
+    }
+    if(v && typeof v === 'object') return tttMark(game,v.mark ?? v.symbol ?? v.seat ?? v.user_id ?? v.player);
+    return '';
+  }
+  function tttBoard(game){
+    const out = Array(9).fill('');
+    const nest = game.ttt || game.tic_tac_toe || game.tictactoe || null;
+    let raw = game.board ?? game.grid ?? game.field ?? game.cells ?? nest?.board ?? nest?.cells;
+    if(typeof raw === 'string' && raw.replace(/[^XOxo12]/g,'').length <= 9)
+      raw = raw.replace(/[^XOxo12.\-_ ]/g,'').padEnd(9,'.').slice(0,9).split('');
+    if(Array.isArray(raw) && raw.length === 9){
+      raw.forEach((v,i)=>{ out[i] = tttMark(game,v); });
+      return out;
+    }
+    if(Array.isArray(raw) && raw.length === 3 && raw.every(r=>Array.isArray(r) && r.length === 3)){
+      raw.forEach((row,r)=>row.forEach((v,c)=>{ out[r*3+c] = tttMark(game,v); }));
+      return out;
+    }
+    if(Array.isArray(game.moves)){
+      game.moves.forEach((m,i)=>{
+        const cell = Number(typeof m === 'object' && m !== null ? (m.cell ?? m.index ?? m.field) : m);
+        if(!(cell >= 0 && cell < 9) || out[cell]) return;
+        out[cell] = (typeof m === 'object' && m !== null)
+          ? (tttMark(game,m.mark ?? m.symbol ?? m.seat ?? m.user_id ?? m.player) || TTT_MARKS[i % 2])
+          : TTT_MARKS[i % 2];
+      });
+    }
+    return out;
+  }
+  function tttWinLine(game,board){
+    const raw = game.win_line ?? game.winning_line ?? game.winning_cells ?? game.win_cells ?? game.line;
+    if(Array.isArray(raw) && raw.length >= 3){
+      const cells = raw.map(v=>{
+        if(Array.isArray(v) && v.length >= 2) return Number(v[0])*3 + Number(v[1]);
+        if(v && typeof v === 'object') return Number(v.row ?? v.r)*3 + Number(v.column ?? v.col ?? v.c);
+        return Number(v);
+      }).filter(i=>i >= 0 && i < 9);
+      if(cells.length >= 3) return cells.slice(0,3);
+    }
+    for(const line of TTT_LINES){
+      const v = board[line[0]];
+      if(v && line.every(i=>board[i] === v)) return [...line];
+    }
+    return [];
+  }
+  function tttLegalCells(game,board){
+    // Server-Vorgaben (actions/legal_cells) schlagen die Anzeige-
+    // Rechnung; sonst: jedes freie Feld ist setzbar. Engine-Form
+    // (Snapshot 57, KI10-Fix): actions id 'place', legal_cells als
+    // Objekte {row,column,cell} – nicht nur Zahlen/'move'.
+    const cellOf = v => {
+      if(v && typeof v === 'object'){
+        if(v.cell != null) return Number(v.cell);
+        if(v.index != null) return Number(v.index);
+        if(v.row != null && (v.column != null || v.col != null))
+          return Number(v.row) * 3 + Number(v.column != null ? v.column : v.col);
+        return NaN;
+      }
+      return Number(v);
+    };
+    const fromActions = (game.actions || [])
+      .filter(a=>['place','move','mark'].includes(a.id || a.action))
+      .map(a=>cellOf(a.body ?? a))
+      .filter(c=>c >= 0 && c < 9 && !board[c]);
+    if(fromActions.length) return [...new Set(fromActions)];
+    const listed = game.legal_cells ?? game.ttt?.legal_cells
+      ?? game.allowed_cells ?? game.movable_cells ?? game.legal_moves;
+    if(Array.isArray(listed) && listed.length)
+      return [...new Set(listed.map(cellOf).filter(c=>c >= 0 && c < 9 && !board[c]))];
+    return board.map((v,i)=>v ? null : i).filter(x=>x !== null);
+  }
+  function tttHtml(game,newCells){
+    const board = tttBoard(game);
+    const win = new Set(tttWinLine(game,board));
+    const myIdx = myGameIdx(game);
+    const myMark = myIdx === 0 ? 'X' : myIdx === 1 ? 'O' : '';
+    const canPlay = game.status === 'active' && game.is_player && game.your_turn && !win.size;
+    const legal = canPlay ? tttLegalCells(game,board) : [];
+    const turnPlayer = (game.players || []).find(p=>String(p.seat) === String(game.turn_seat));
+    const turnIdx = (game.players || []).indexOf(turnPlayer);
+    let head = '';
+    if(game.status === 'active'){
+      head = canPlay
+        ? `<p class="ttt-note"><span class="ttt-mark is-${myMark.toLowerCase()}">${myMark}</span>Du bist ${myMark} – freies Feld antippen.</p>`
+        : game.is_player && turnPlayer
+          ? `<p class="ttt-note"><span class="ttt-mark is-${(TTT_MARKS[turnIdx] || 'X').toLowerCase()}">${TTT_MARKS[turnIdx] || 'X'}</span>${esc(nameOf(turnPlayer))} (${TTT_MARKS[turnIdx] || 'X'}) setzt …</p>`
+          : `<p class="ttt-note">👁 Zuschauer sehen zu. X beginnt, drei in einer Reihe gewinnen.</p>`;
+    }else if(game.status === 'lobby'){
+      head = '<p class="ttt-note">❌ X beginnt. Zweiter Spieler (Gast) beitreten, Host startet die Runde.</p>';
+    }
+    const cells = board.map((v,i)=>{
+      const enabled = canPlay && legal.includes(i);
+      const label = `Feld ${i+1}${v ? ': ' + v : ', frei'}${enabled ? ', antippen zum Setzen von ' + myMark : ''}`;
+      const inner = v
+        ? `<span class="ttt-piece is-${v.toLowerCase()}${newCells.has(i) ? ' is-new' : ''}${win.has(i) ? ' is-win' : ''}" aria-hidden="true">${v === 'X' ? '✕' : '○'}</span>`
+        : (enabled ? `<span class="ttt-ghost is-${myMark.toLowerCase()}" aria-hidden="true">${myMark === 'X' ? '✕' : '○'}</span>` : '');
+      return `<button type="button" class="ttt-cell${win.has(i) ? ' is-win' : ''}${enabled ? ' is-legal' : ''}" data-ttt-cell="${i}" ${enabled ? '' : 'disabled'} aria-label="${label}">${inner}</button>`;
+    }).join('');
+    return head + boardViewHtml(
+      `<div class="ttt-board board-3d" role="img" aria-label="Tic-Tac-Toe Brett, 3 mal 3 Felder">${cells}</div>`,
+      'Tic-Tac-Toe Brett');
+  }
   const LUDO_COLORS = ['#ef4444','#3b82f6','#22c55e','#eab308'];
   const LUDO_NAMES = ['Rot','Blau','Grün','Gelb'];
   /* Snapshot 55 (KI3): Mensch aergere dich nicht als echtes
@@ -3024,7 +3152,8 @@
   }
   function renderGame(){
     renderCatalog();
-    const game = state.room?.game;
+    let game = state.room?.game;
+    if(game?.type === 'tictactoe') game = {...game,type:'tic-tac-toe'}; // Alias alter Server-Staende
     const sig = JSON.stringify(game || null) + '|' + isHost() + '|' + state.me?.user_id + '|' + state.selectedFrom + '|' + state.kniffelKept.join('');
     if(sig === state.gameSig && els.activeGame.innerHTML) { renderCatalog(); return; }
     state.gameSig = sig;
@@ -3039,6 +3168,13 @@
       ? JSON.parse(JSON.stringify(state.prevBoard)) : null;
     let capturedMove = false;
     const c4Now = game.type === 'vier-gewinnt' ? c4Board(game) : null;
+    const tttNow = game.type === 'tic-tac-toe' ? tttBoard(game) : null;
+    if(tttNow && state.prevBoardType === 'tic-tac-toe' && Array.isArray(state.prevBoard)
+       && state.prevBoard.length === 9){
+      const before = state.prevBoard.filter(Boolean).length;
+      const after = tttNow.filter(Boolean).length;
+      if(after > before) tttNow.forEach((v,i)=>{ if(v && !state.prevBoard[i]) changedCells.add(i); });
+    }
     if(c4Now && state.prevBoardType === 'vier-gewinnt' && Array.isArray(state.prevBoard)
        && state.prevBoard.length === 42){
       // Nur wirklich neue Steine fallen animiert (auch Bot-Stein);
@@ -3048,7 +3184,7 @@
       if(after > before) c4Now.forEach((v,i)=>{ if(v && !state.prevBoard[i]) changedCells.add(i); });
     }
     if(Array.isArray(game.board) && state.prevBoardType === game.type && Array.isArray(state.prevBoard)
-       && state.prevBoard.length === game.board.length && game.type !== 'vier-gewinnt'){
+       && state.prevBoard.length === game.board.length && !['vier-gewinnt','tic-tac-toe'].includes(game.type)){
       let before = 0, after = 0;
       game.board.forEach((v,i)=>{ if(v) after++; if(state.prevBoard[i]) before++;
         if(String(state.prevBoard[i] || '') !== String(v || '')) changedCells.add(i); });
@@ -3063,17 +3199,17 @@
         } });
       });
     }
-    state.prevBoard = c4Now ? [...c4Now]
+    state.prevBoard = c4Now ? [...c4Now] : tttNow ? [...tttNow]
       : Array.isArray(game.board) ? [...game.board]
       : game.type === 'ludo' ? JSON.parse(JSON.stringify(game.tokens || {})) : null;
     state.prevBoardType = game.type || '';
-    const playersHtml = (game.players || []).map((p,pi)=>`<span class="game-player ${Number(p.user_id) === Number(state.me?.user_id) ? 'me' : ''}${String(game.turn_seat) === String(p.seat) && game.status === 'active' ? ' is-turn' : ''}"><i class="player-dot" style="background:${game.type === 'vier-gewinnt' ? C4_COLORS[pi % 2] : LUDO_COLORS[pi % 4]}"></i>${esc(nameOf(p))}${p.is_ai ? ' 🤖' : ''}${game.scores?.[p.seat] ?? game.scores?.[p.user_id] ? ' · ' + (game.scores?.[p.seat] ?? game.scores?.[p.user_id]) + ' Punkte' : ''}</span>`).join('');
+    const playersHtml = (game.players || []).map((p,pi)=>`<span class="game-player ${Number(p.user_id) === Number(state.me?.user_id) ? 'me' : ''}${String(game.turn_seat) === String(p.seat) && game.status === 'active' ? ' is-turn' : ''}"><i class="player-dot" style="background:${game.type === 'vier-gewinnt' ? C4_COLORS[pi % 2] : game.type === 'tic-tac-toe' ? TTT_COLORS[pi % 2] : LUDO_COLORS[pi % 4]}"></i>${esc(nameOf(p))}${p.is_ai ? ' 🤖' : ''}${game.scores?.[p.seat] ?? game.scores?.[p.user_id] ? ' · ' + (game.scores?.[p.seat] ?? game.scores?.[p.user_id]) + ' Punkte' : ''}</span>`).join('');
     let body = '';
     if(!LIVE_GAME_TYPES.includes(game.type)){
       // Alt-Spiel aus frueherer Version: nicht anzeigen/spielen,
       // Host kann es ehrlich schliessen, dann neu waehlen.
       els.activeGame.innerHTML = `<h3>Spiel wird neu gebaut</h3>
-        <p class="game-message">Im Live gibt es nur Mensch ärgere dich nicht und Vier gewinnt.</p>
+        <p class="game-message">Im Live gibt es nur Mensch ärgere dich nicht, Vier gewinnt und Tic-Tac-Toe.</p>
         <div class="game-players">${playersHtml}</div>
         <div class="game-actions">${isHost() ? gameButton('Altes Spiel schließen','finish') : ''}</div>`;
       $$('[data-game-action]',els.activeGame).forEach(b=>b.onclick=()=>{
@@ -3087,8 +3223,8 @@
     if(game.status === 'active' && TURN_GAMES.includes(game.type)){
       const turnPlayer = (game.players || []).find(p=>String(p.seat) === String(game.turn_seat));
       body += game.your_turn
-        ? '<p class="turn-note is-mine">▶ Du bist dran' + (game.type === 'ludo' && game.phase === 'roll' ? ' – würfle selbst!' : game.type === 'vier-gewinnt' ? ' – Spalte antippen!' : '') + '</p>'
-        : turnPlayer ? `<p class="turn-note">${turnPlayer.is_ai ? '🤖 ' : '⏳ '}${esc(nameOf(turnPlayer))} ist dran${turnPlayer.is_ai ? (game.type === 'vier-gewinnt' ? ' – Bot wirft selbst ein, du siehst den Stein fallen' : ' – Bot würfelt/zieht selbst, du siehst es hier') : ''}.</p>` : '';
+        ? '<p class="turn-note is-mine">▶ Du bist dran' + (game.type === 'ludo' && game.phase === 'roll' ? ' – würfle selbst!' : game.type === 'vier-gewinnt' ? ' – Spalte antippen!' : game.type === 'tic-tac-toe' ? ' – freies Feld antippen!' : '') + '</p>'
+        : turnPlayer ? `<p class="turn-note">${turnPlayer.is_ai ? '🤖 ' : '⏳ '}${esc(nameOf(turnPlayer))} ist dran${turnPlayer.is_ai ? (game.type === 'vier-gewinnt' ? ' – Bot wirft selbst ein, du siehst den Stein fallen' : game.type === 'tic-tac-toe' ? ' – Bot setzt selbst, du siehst es hier' : ' – Bot würfelt/zieht selbst, du siehst es hier') : ''}.</p>` : '';
     }
     if(game.question){
       body += `<h4>${esc(game.question.q || '')}</h4>`;
@@ -3126,7 +3262,7 @@
       const bird = game.birds[state.me?.user_id];
       if(bird) body += `<p>🔥 ${bird.alive ? 'Du fliegst' : 'Abgestürzt'} · Höhe ${esc(bird.y)} · Punkte ${esc(bird.score || 0)}</p>`;
     }
-    if(Array.isArray(game.board) && game.type !== 'vier-gewinnt') body += boardHtml(game,changedCells,capturedMove);
+    if(Array.isArray(game.board) && !['vier-gewinnt','tic-tac-toe'].includes(game.type)) body += boardHtml(game,changedCells,capturedMove);
     if(game.masked) body += `<p style="font-size:28px;letter-spacing:.18em">${esc(game.masked)}</p>`;
     if(game.my_card?.length) body += `<p>Deine Bingo-Karte: ${game.my_card.map(esc).join(' · ')}</p><p>Gezogen: ${(game.drawn || []).map(esc).join(' · ') || 'noch keine Zahl'}</p>`;
     if(game.my_hand?.length) body += `<div class="hand-fan" aria-label="Deine Karten">${game.my_hand.map((c,i)=>{
@@ -3147,6 +3283,7 @@
       body += `<p>⏱️ Noch ${left} Sekunden – danach einmal tippen zum Auflösen.</p>`;
     }
     if(game.type === 'vier-gewinnt') body += c4Html(game,changedCells);
+    if(game.type === 'tic-tac-toe') body += tttHtml(game,changedCells);
     if(game.type === 'ludo'){
       body += ludoHtml(game,changedTokens,capturedTokens);
       const myPlayer = (game.players || []).find(p=>Number(p.user_id) === Number(state.me?.user_id));
@@ -3200,7 +3337,7 @@
 
     const actions = [];
     if(game.status === 'lobby'){
-      const meta = game.type === 'ludo' ? {min:2,max:4} : game.type === 'vier-gewinnt' ? {min:2,max:2} : null;
+      const meta = game.type === 'ludo' ? {min:2,max:4} : ['vier-gewinnt','tic-tac-toe'].includes(game.type) ? {min:2,max:2} : null;
       const count = (game.players || []).length;
       if(!game.is_player && !isHost() && isPublisher()) actions.push(gameButton(game.is_invited ? 'Einladung annehmen' : 'Spiel beitreten','join',{},true));
       else if(!game.is_player && !isHost()) body += '<p class="panel-note">Zuschauer sehen zu. Tippe auf 🙋 Gast werden – als Gast kannst du mitspielen, wenn der Host dich annimmt.</p>';
@@ -3256,8 +3393,10 @@
       || (game.winner_id != null && Number(p.user_id) === Number(game.winner_id)));
     if(winnerPlayer){
       body += `<p class="win-banner"><span aria-hidden="true">🎉🏆🎉</span><strong>Gewinner: ${esc(nameOf(winnerPlayer))}</strong></p>`;
-    }else if(game.status === 'ended' && (game.draw || (game.type === 'vier-gewinnt' && c4Board(game).every(Boolean) && !c4WinLine(game,c4Board(game)).length))){
-      body += `<p class="win-banner"><span aria-hidden="true">🤝</span><strong>Unentschieden – Brett voll, keine Viererreihe.</strong></p>`;
+    }else if(game.status === 'ended' && (game.draw
+        || (game.type === 'vier-gewinnt' && c4Board(game).every(Boolean) && !c4WinLine(game,c4Board(game)).length)
+        || (game.type === 'tic-tac-toe' && tttBoard(game).every(Boolean) && !tttWinLine(game,tttBoard(game)).length))){
+      body += `<p class="win-banner"><span aria-hidden="true">🤝</span><strong>Unentschieden – Brett voll, keine ${game.type === 'tic-tac-toe' ? 'Dreierreihe' : 'Viererreihe'}.</strong></p>`;
     }
     els.activeGame.innerHTML = `
       <h3>${esc(LIVE_GAME_TITLES[game.type] || 'Spiel')}</h3>
@@ -3271,12 +3410,12 @@
     // Zuschauer im laufenden Spiel: Steuerung sichtbar, aber ehrlich
     // deaktiviert statt Fehler nach jedem Tippen (Ton bleibt an).
     if(game.status === 'active' && !game.is_player)
-      $$('[data-game-action],[data-board],[data-c4-column],[data-crossword-index],[data-kniffel-keep],#gameInputForm button,#gameInputForm input',els.activeGame)
+      $$('[data-game-action],[data-board],[data-c4-column],[data-ttt-cell],[data-crossword-index],[data-kniffel-keep],#gameInputForm button,#gameInputForm input',els.activeGame)
         .forEach(b=>{ b.disabled = true; });
     // Jeder wuerfelt/zieht nur selbst am eigenen Zug: fremder Zug =
     // Steuerung ehrlich aus (Bot-/Gegnerzug laeuft sichtbar animiert).
     if(game.status === 'active' && game.is_player && TURN_GAMES.includes(game.type) && !game.your_turn)
-      $$('[data-game-action],[data-board],[data-c4-column],[data-kniffel-keep]',els.activeGame)
+      $$('[data-game-action],[data-board],[data-c4-column],[data-ttt-cell],[data-kniffel-keep]',els.activeGame)
         .forEach(b=>{ if(!['leave','finish','end'].includes(b.dataset.gameAction)) b.disabled = true; });
     $$('[data-board-view]',els.activeGame).forEach(b=>b.onclick=()=>{
       const v = state.boardView, kind = b.dataset.boardView;
@@ -3313,6 +3452,12 @@
       b.addEventListener('pointerleave',()=>mark(false));
       b.addEventListener('focus',()=>mark(true));
       b.addEventListener('blur',()=>mark(false));
+    });
+    $$('[data-ttt-cell]',els.activeGame).forEach(b=>b.onclick=()=>{
+      const cell = Number(b.dataset.tttCell);
+      if(!(cell >= 0 && cell < 9) || b.disabled) return;
+      if(tttLegalCells(game,tttBoard(game)).includes(cell)) gameAction('move',{cell,index:cell,row:Math.floor(cell/3),column:cell%3});
+      else toast('Feld ist schon belegt – freies Feld tippen.');
     });
     $$('[data-board]',els.activeGame).forEach(b=>b.onclick=()=>{
       const cell = Number(b.dataset.board);
@@ -3761,8 +3906,6 @@
       }
       finally{ state.chatSending = false; setBusy(sendBtn,false); syncSendBtn(); }
     };
-    els.gameSearch.oninput = renderCatalog;
-    els.gameCategory.onchange = renderCatalog;
     const titleCount = $('#liveTitleCount');
     const syncTitleCount = () => { if(titleCount) titleCount.textContent = els.title.value.length + '/80'; };
     els.title.addEventListener('input',syncTitleCount); syncTitleCount();
@@ -3820,7 +3963,7 @@
   }
 
   bind(); loadLayoutPrefs(); renderGifts(); renderCatalog(); loadRooms();
-  window.FlivantoLive = {loadRooms,startLive,joinRoom,leaveRoom,enableMedia,retryMicrophone,retryCamera,flipCamera,fullMediaRestart,stopYoutubeInShell,state,faceFilters:faceCtrl};
+  window.FlivantoLive = {loadRooms,startLive,joinRoom,leaveRoom,enableMedia,retryMicrophone,retryCamera,flipCamera,fullMediaRestart,stopYoutubeInShell,state,faceFilters:faceCtrl,liveGameTypes:LIVE_GAME_TYPES,giftCount:gifts.length,tictactoe:{board:tttBoard,winLine:tttWinLine,legalCells:tttLegalCells}};
 })();
 
 /* Snapshot 37: Logo fuehrt ueber die Shell nach Home, nicht Shell in Shell. */
