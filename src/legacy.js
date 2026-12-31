@@ -155,7 +155,7 @@ async function ensureDatingTables(env){
     profiles:[['gender','TEXT'],['dating_visible','INTEGER NOT NULL DEFAULT 0'],['dating_suspended','INTEGER NOT NULL DEFAULT 0'],['account_visibility',"TEXT NOT NULL DEFAULT 'public' CHECK(account_visibility IN ('public','followers','private'))"],['show_city','INTEGER NOT NULL DEFAULT 0 CHECK(show_city IN (0,1))'],['show_distance','INTEGER NOT NULL DEFAULT 0 CHECK(show_distance IN (0,1))'],['coarse_lat','REAL'],['coarse_lon','REAL'],['last_active_at','TEXT'],['location_updated_at','TEXT'],['dating_profile_created_at','TEXT'],['dating_bio','TEXT'],['dating_photos','TEXT']],
     swipes:[['super_like','INTEGER NOT NULL DEFAULT 0'],['updated_at','TEXT']],
     matches:[['unmatched_at','TEXT'],['unmatched_by','INTEGER']],
-    messages:[['client_msg_id','TEXT']]
+    messages:[['client_msg_id','TEXT'],['bubble_design','TEXT']]
   };
   for(const [table,cols] of Object.entries(wanted)){
     const info=await env.DB.prepare(`PRAGMA table_info(${table})`).all();
@@ -489,6 +489,108 @@ async function rateLimit(env,userId,action,limit,windowKind){
   await env.DB.prepare("DELETE FROM rate_limit_counters WHERE user_id=? AND action=? AND window_start<date('now','-2 days')").bind(userId,action).run();
   return row&&row.count<=limit;
 }
+
+// --- Nachrichtenblasen-Design (Snapshot 22) ---
+// Das Design gilt fuer ALLE Chats des Nutzers (Direktnachrichten +
+// Live-Chat), aber nur fuer Nachrichten, die NACH dem Speichern
+// gesendet werden: users.bubble_design + bubble_design_valid_from
+// halten die aktuelle Einstellung, und jede Nachricht bekommt beim
+// Senden eine unveraenderliche Kopie (messages.bubble_design bzw.
+// live_messages.bubble_design, nur kind='chat'). Alte Nachrichten
+// behalten ihr altes Design bzw. NULL = Standard; ein spaeteres
+// Speichern aendert nie eine bereits gesendete Nachricht.
+// Gespeichert wird nur ein kanonisches JSON aus der Allowlist unten
+// (kein freies CSS/HTML vom Client). preset 'standard' bzw. null
+// setzt auf Standard zurueck (gespeichert als NULL).
+const BUBBLE_DESIGN_PRESETS={
+ standard:{label:'Standard',design:null},
+ frog:{label:'Frosch',design:{preset:'frog',background:'#14532d',gradient_to:'#22c55e',text_color:'#052e16',border_color:'#16a34a',radius:18,tail:true,pattern:'dots',opacity:1,font_size:15}},
+ capybara:{label:'Capybara',design:{preset:'capybara',background:'#8a5a2b',gradient_to:'#d9a066',text_color:'#2b1a0e',border_color:'#8a5a2b',radius:18,tail:true,pattern:'none',opacity:1,font_size:15}},
+ fire:{label:'Feuer',design:{preset:'fire',background:'#7f1d1d',gradient_to:'#f97316',text_color:'#ffffff',border_color:'#ef4444',radius:18,tail:true,pattern:'flames',opacity:1,font_size:15}},
+ heart:{label:'Herz',design:{preset:'heart',background:'#db2777',gradient_to:'#f472b6',text_color:'#ffffff',border_color:'#f9a8d4',radius:22,tail:true,pattern:'hearts',opacity:1,font_size:15}},
+ neon:{label:'Neon',design:{preset:'neon',background:'#1b1035',gradient_to:'#7c3aed',text_color:'#ffffff',border_color:'#22d3ee',radius:18,tail:true,pattern:'none',opacity:0.92,font_size:15}},
+ sunset:{label:'Sonnenuntergang',design:{preset:'sunset',background:'#f97316',gradient_to:'#ec4899',text_color:'#ffffff',border_color:null,radius:20,tail:true,pattern:'none',opacity:1,font_size:15}},
+ ocean:{label:'Ozean',design:{preset:'ocean',background:'#0369a1',gradient_to:'#06b6d4',text_color:'#ffffff',border_color:null,radius:18,tail:true,pattern:'waves',opacity:1,font_size:15}},
+ forest:{label:'Wald',design:{preset:'forest',background:'#14532d',gradient_to:'#22c55e',text_color:'#ffffff',border_color:null,radius:16,tail:true,pattern:'none',opacity:1,font_size:15}},
+ candy:{label:'Candy',design:{preset:'candy',background:'#fbcfe8',gradient_to:'#f9a8d4',text_color:'#831843',border_color:'#ec4899',radius:22,tail:true,pattern:'hearts',opacity:1,font_size:15}},
+ midnight:{label:'Mitternacht',design:{preset:'midnight',background:'#0f172a',gradient_to:'#334155',text_color:'#e2e8f0',border_color:'#475569',radius:14,tail:false,pattern:'stars',opacity:0.95,font_size:15}},
+ gold:{label:'Gold',design:{preset:'gold',background:'#92400e',gradient_to:'#f59e0b',text_color:'#fffbeb',border_color:'#fbbf24',radius:18,tail:true,pattern:'none',opacity:1,font_size:15}},
+ flame:{label:'Flamme',design:{preset:'flame',background:'#7f1d1d',gradient_to:'#f97316',text_color:'#ffffff',border_color:'#ef4444',radius:18,tail:true,pattern:'flames',opacity:1,font_size:15}},
+};
+const BUBBLE_DESIGN_FIELDS=new Set(['preset','background','gradient_to','text_color','border_color','radius','tail','pattern','opacity','font_size']);
+const BUBBLE_DESIGN_PATTERNS=new Set(['none','dots','stars','hearts','flames','waves']);
+const bubbleHex=v=>typeof v==='string'&&/^#[0-9a-fA-F]{6}$/.test(v)?v.toLowerCase():null;
+// Eingabe -> {ok:true,design|null} (null=Standard) oder {ok:false,error}.
+// Teilangaben werden ueber die Preset-Vorgaben gelegt; ohne Preset gilt
+// 'custom' mit den Neon-Basiswerten als Ausgangspunkt.
+function normalizeBubbleDesign(input){
+ if(input===null||input==='standard')return {ok:true,design:null};
+ if(typeof input==='string')input={preset:input};
+ if(!input||typeof input!=='object'||Array.isArray(input))
+  return {ok:false,error:'Bitte ein gültiges Nachrichtenblasen-Design wählen.'};
+ const bad=Object.keys(input).find(k=>!BUBBLE_DESIGN_FIELDS.has(k));
+ if(bad)return {ok:false,error:'„'+bad+'“ gehört nicht zum Nachrichtenblasen-Design.'};
+ const preset=input.preset===undefined?'custom':input.preset;
+ if(preset!=='custom'&&!Object.prototype.hasOwnProperty.call(BUBBLE_DESIGN_PRESETS,preset))
+  return {ok:false,error:'Dieses Nachrichtenblasen-Design gibt es nicht.'};
+ if(preset==='standard'){
+  // Standard nur pur: Overrides wuerden sonst still verloren gehen.
+  if(Object.keys(input).length>1)return {ok:false,error:'Standard hat keine eigenen Farben. Bitte ein anderes Design wählen oder Standard pur speichern.'};
+  return {ok:true,design:null};
+ }
+ const base={...(BUBBLE_DESIGN_PRESETS[preset==='custom'?'neon':preset].design),preset};
+ const d={...base,...input,preset};
+ const background=bubbleHex(d.background),textColor=bubbleHex(d.text_color);
+ const gradientTo=d.gradient_to===null?null:bubbleHex(d.gradient_to);
+ const borderColor=d.border_color===null?null:bubbleHex(d.border_color);
+ if(!background||!textColor||(d.gradient_to!==null&&!gradientTo)||(d.border_color!==null&&!borderColor))
+  return {ok:false,error:'Farben bitte als Hex-Wert wie #7c3aed angeben.'};
+ if(!Number.isInteger(d.radius)||d.radius<0||d.radius>28)
+  return {ok:false,error:'Die Abrundung muss eine ganze Zahl von 0 bis 28 sein.'};
+ if(typeof d.tail!=='boolean')
+  return {ok:false,error:'Der Nachrichten-Zipfel muss an oder aus sein.'};
+ if(!BUBBLE_DESIGN_PATTERNS.has(d.pattern))
+  return {ok:false,error:'Dieses Blasen-Muster gibt es nicht.'};
+ if(typeof d.opacity!=='number'||!Number.isFinite(d.opacity)||d.opacity<0.35||d.opacity>1)
+  return {ok:false,error:'Die Deckkraft muss zwischen 0.35 und 1 liegen.'};
+ if(!Number.isInteger(d.font_size)||d.font_size<12||d.font_size>20)
+  return {ok:false,error:'Die Schriftgröße muss eine ganze Zahl von 12 bis 20 sein.'};
+ // Feste Schluesselreihenfolge = kanonisches JSON in der DB.
+ return {ok:true,design:{preset,background,gradient_to:gradientTo,text_color:textColor,
+  border_color:borderColor,radius:d.radius,tail:d.tail,pattern:d.pattern,
+  opacity:Math.round(d.opacity*100)/100,font_size:d.font_size}};
+}
+// Gespeichertes JSON -> Design-Objekt oder null (Standard/Altbestand/
+// ungueltig). Nie rohes DB-JSON ans Frontend durchreichen.
+function parseBubbleDesign(raw){
+ if(!raw||typeof raw!=='string')return null;
+ let parsed=null;try{parsed=JSON.parse(raw)}catch(e){return null}
+ const n=normalizeBubbleDesign(parsed);
+ return n.ok?n.design:null;
+}
+let bubbleDesignColumnsReady=false;
+async function ensureBubbleDesignColumns(env){
+ if(bubbleDesignColumnsReady)return;
+ await env.DB.prepare('CREATE TABLE IF NOT EXISTS rate_limit_counters (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,action TEXT NOT NULL,window_start TEXT NOT NULL,count INTEGER NOT NULL DEFAULT 0,PRIMARY KEY (user_id, action, window_start))').run();
+ let allPresent=true;
+ for(const [table,col] of [['users','bubble_design'],['users','bubble_design_valid_from'],
+   ['messages','bubble_design'],['live_messages','bubble_design']]){
+  const info=await env.DB.prepare(`PRAGMA table_info(${table})`).all().catch(()=>({results:[]}));
+  const cols=(info.results||[]).map(r=>r.name);
+  if(!cols.length){allPresent=false;continue} // Tabelle entsteht spaeter (ensureDating/LiveTables), dann erneut pruefen
+  if(!cols.includes(col))await env.DB.prepare(`ALTER TABLE ${table} ADD COLUMN ${col} TEXT`).run();
+ }
+ // Erst cachen, wenn alle vier Spalten wirklich da sind.
+ if(allPresent)bubbleDesignColumnsReady=true;
+}
+async function bubbleDesignView(env,userId){
+ const row=await env.DB.prepare('SELECT bubble_design,bubble_design_valid_from FROM users WHERE id=?').bind(userId).first();
+ return {bubble_design:parseBubbleDesign(row?.bubble_design),
+  bubble_design_valid_from:row?.bubble_design_valid_from||null,
+  applies_to:'future_messages_only',
+  designs:Object.entries(BUBBLE_DESIGN_PRESETS).map(([preset,v])=>({preset,label:v.label,design:v.design}))};
+}
+
 // --- Report-DoS-Schutz (Runde 23) ---
 // Eine einzelne underage_suspected-Meldung ist nur ein Signal an die
 // Moderation, keine Sanktion: Auto-Pause (dating_suspended) erst ab 3
@@ -2064,6 +2166,7 @@ async function ensureLiveTables(env){
  const mc=await env.DB.prepare('PRAGMA table_info(live_memberships)').all().catch(()=>({results:[]}));if((mc.results||[]).length&&!(mc.results||[]).some(c=>c.name==='cancelled_at'))await env.DB.prepare('ALTER TABLE live_memberships ADD COLUMN cancelled_at TEXT').run().catch(()=>{});
  if((mc.results||[]).length&&!(mc.results||[]).some(c=>c.name==='payment_token'))await env.DB.prepare('ALTER TABLE live_memberships ADD COLUMN payment_token TEXT').run().catch(()=>{});
  const tc=await env.DB.prepare('PRAGMA table_info(live_treasure_claims)').all().catch(()=>({results:[]}));if((tc.results||[]).length&&!(tc.results||[]).some(c=>c.name==='applied'))await env.DB.prepare('ALTER TABLE live_treasure_claims ADD COLUMN applied INTEGER NOT NULL DEFAULT 0').run().catch(()=>{});
+ const bc=await env.DB.prepare('PRAGMA table_info(live_messages)').all().catch(()=>({results:[]}));if((bc.results||[]).length&&!(bc.results||[]).some(c=>c.name==='bubble_design'))await env.DB.prepare('ALTER TABLE live_messages ADD COLUMN bubble_design TEXT').run().catch(()=>{});
  liveTablesReady=true;
 }
 function liveIceServers(env){
@@ -2118,7 +2221,7 @@ async function liveRoomView(env,room,meId){
  let pollView=null;
  if(poll){let opts=[];try{opts=JSON.parse(poll.options)}catch(e){}const votes=await env.DB.prepare('SELECT choice,COUNT(*) c FROM live_poll_votes WHERE poll_id=? GROUP BY choice').bind(poll.id).all().catch(()=>({results:[]}));pollView={id:poll.id,question:poll.question,options:opts,kind:poll.kind||'poll',counts:opts.map((_,i)=>Number((votes.results||[]).find(v=>v.choice===i)?.c||0))};if(pollView.kind==='gift'){const gc=await env.DB.prepare('SELECT gift_name,COALESCE(SUM(coins),0) c FROM live_gift_events WHERE room_id=? AND applied=1 AND created_at>=? GROUP BY gift_name').bind(room.id,poll.created_at).all().catch(()=>({results:[]}));pollView.counts=opts.map(o=>Number((gc.results||[]).find(v=>v.gift_name===o)?.c||0))}}
  const qs=await env.DB.prepare(`SELECT q.id,q.body,q.answer,q.status,u.username,u.display_name FROM live_questions q JOIN users u ON u.id=q.user_id WHERE q.room_id=? ORDER BY q.id DESC LIMIT 20`).bind(room.id).all().catch(()=>({results:[]}));
- const pinned=set?.pinned_message_id?await env.DB.prepare(`SELECT m.body,u.username,u.display_name FROM live_messages m JOIN users u ON u.id=m.user_id WHERE m.id=? AND m.room_id=?`).bind(set.pinned_message_id,room.id).first().catch(()=>null):null;
+ const pinned=set?.pinned_message_id?await env.DB.prepare(`SELECT m.body,m.bubble_design,u.username,u.display_name FROM live_messages m JOIN users u ON u.id=m.user_id WHERE m.id=? AND m.room_id=?`).bind(set.pinned_message_id,room.id).first().catch(()=>null):null;
  const topComments=await env.DB.prepare(`SELECT m.user_id,u.username,u.display_name,COUNT(*) comments FROM live_messages m JOIN users u ON u.id=m.user_id WHERE m.room_id=? AND m.kind='chat' GROUP BY m.user_id ORDER BY comments DESC LIMIT 5`).bind(room.id).all().catch(()=>({results:[]}));
  const members=await env.DB.prepare("SELECT kind,COUNT(*) c FROM live_memberships WHERE host_id=? AND (expires_at IS NULL OR expires_at>datetime('now')) GROUP BY kind").bind(room.host_id).all().catch(()=>({results:[]}));
  const gameRow=await liveCurrentGame(env,room.id);
@@ -2138,7 +2241,7 @@ async function liveRoomView(env,room,meId){
  const playQueue=isHostOrMod?playQueueAll:playQueueAll.filter(q=>q.is_me);
  const extraView={multiplier:liveMultiplier(extras),speed_until:extras.speed_until||null,speed_phase:extras.speed_phase||0,boost_until:extras.boost_until||null,fog_until:extras.fog_until||null,hammer_until:extras.hammer_until||null,team_scores:extras.team_scores||{A:0,B:0},my_team:myTeam?.team||null,guess:extras.guess?{question:extras.guess.question,winner:extras.guess.winner||null,guesses:extras.guess.guesses||0,open:!extras.guess.winner}:null,treasure:extras.treasure?{id:extras.treasure.id,coins:extras.treasure.coins,remaining:extras.treasure.remaining,opens_at:extras.treasure.opens_at,claimed:extras.treasure.claimed||0}:null};
  return {id:room.id,host_id:room.host_id,wishes,play_queue:playQueue,play_queue_count:playQueueAll.filter(q=>q.status==='waiting').length,extras:extraView,gift_gallery:(gallery.results||[]).map(g=>({gift_name:g.gift_name,count:Number(g.count),coins:Number(g.coins)})),alerts:(alerts.results||[]).reverse(),host_live_effects:(hostEffects.get(room.host_id)||{}).live_effects||[],host_username:room.host_username,host_display_name:room.host_display_name,host_avatar_url:safeStoredAvatarUrl(room.host_avatar_url),host_following_by_me:room.host_id===meId?null:!!hostFollowingRow,title:room.title,status:room.status,likes_count:Number(room.likes_count||0),gift_coins:Number(room.gift_coins||0),viewer_count:participants.length,participants,ranking,created_at:room.created_at,
-  goal:{label:set?.goal_label||'Creator-Ziel',coins:Number(set?.goal_coins||500),progress:Number(room.gift_coins||0)},guest_mode:set?.guest_mode||'request',keywords:room.host_id===meId?(set?.keywords||''):'',moderator_ids:(mods.results||[]).map(x=>x.user_id),is_moderator:(mods.results||[]).some(x=>x.user_id===meId),guest_requests:room.host_id===meId?(reqs.results||[]):[],battle:battleView,poll:pollView,questions:qs.results||[],pinned,membership_counts:Object.fromEntries((members.results||[]).map(x=>[x.kind,Number(x.c)])),my_memberships:(mine.results||[]).map(x=>x.kind),top_commenters:(topComments.results||[]).map(x=>({user_id:x.user_id,username:x.username,display_name:x.display_name,comments:Number(x.comments||0)})),reward_tier:Number(room.gift_coins||0)>=1000?'gold':Number(room.gift_coins||0)>=500?'silver':Number(room.gift_coins||0)>=100?'bronze':'start',voice_seats:20,max_people:20,max_guests:19,
+  goal:{label:set?.goal_label||'Creator-Ziel',coins:Number(set?.goal_coins||500),progress:Number(room.gift_coins||0)},guest_mode:set?.guest_mode||'request',keywords:room.host_id===meId?(set?.keywords||''):'',moderator_ids:(mods.results||[]).map(x=>x.user_id),is_moderator:(mods.results||[]).some(x=>x.user_id===meId),guest_requests:room.host_id===meId?(reqs.results||[]):[],battle:battleView,poll:pollView,questions:qs.results||[],pinned:pinned?{body:pinned.body,username:pinned.username,display_name:pinned.display_name,bubble_design:parseBubbleDesign(pinned.bubble_design)}:null,membership_counts:Object.fromEntries((members.results||[]).map(x=>[x.kind,Number(x.c)])),my_memberships:(mine.results||[]).map(x=>x.kind),top_commenters:(topComments.results||[]).map(x=>({user_id:x.user_id,username:x.username,display_name:x.display_name,comments:Number(x.comments||0)})),reward_tier:Number(room.gift_coins||0)>=1000?'gold':Number(room.gift_coins||0)>=500?'silver':Number(room.gift_coins||0)>=100?'bronze':'start',voice_seats:20,max_people:20,max_guests:19,
   game:liveGameView(gameRow,meId),game_ranking:(gameRanking.results||[]).map(x=>({user_id:x.user_id,username:x.username,display_name:x.display_name,points:Number(x.points||0),wins:Number(x.wins||0)})),
   league:{points:leaguePoints,wins:Number(leagueRow?.wins||0),label:leaguePoints>=500?'Liga Gold':leaguePoints>=200?'Liga Silber':leaguePoints>=50?'Liga Bronze':'Liga Start'},
   creator_rank:Number(room.gift_coins||0)>=1000?'Creator-Rang Gold':Number(room.gift_coins||0)>=500?'Creator-Rang Silber':Number(room.gift_coins||0)>=100?'Creator-Rang Bronze':'Creator-Rang Start'};
@@ -2819,12 +2922,12 @@ async function handleSearchBuild(request,env,url,path){
   return json({ok:true,unblocked:!!r.meta?.changes,message:'Entblockt. Folgen und Matches werden nicht automatisch wiederhergestellt.'});
  }
  if(request.method==='GET'&&path==='me/export'){
-  await ensureDatingTables(env);await ensureShopTables(env);
+  await ensureDatingTables(env);await ensureShopTables(env);await ensureBubbleDesignColumns(env);
   const safe=async p=>{try{const r=await p;return r.results||[]}catch(e){return[]}};
   const one=async p=>{try{return await p}catch(e){return null}};
   const data={
    exportiert_am:new Date().toISOString(),app:'Flivanto',
-   konto:await one(env.DB.prepare('SELECT id,username,display_name,email,city,bio,birthdate,email_verified_at,created_at,deactivated_at FROM users WHERE id=?').bind(me.id).first()),
+   konto:await one(env.DB.prepare('SELECT id,username,display_name,email,city,bio,birthdate,email_verified_at,created_at,deactivated_at,bubble_design,bubble_design_valid_from FROM users WHERE id=?').bind(me.id).first()),
    profil:await one(env.DB.prepare('SELECT interests,gender,account_visibility,show_city,show_distance,dating_visible,dating_profile_created_at,dating_bio,last_active_at FROM profiles WHERE user_id=?').bind(me.id).first()),
    dating_einstellungen:await one(env.DB.prepare('SELECT * FROM dating_preferences WHERE user_id=?').bind(me.id).first()),
    eigene_videos:await safe(env.DB.prepare('SELECT id,title,description,video_url,thumbnail_url,views,visibility,created_at,pinned_at FROM videos WHERE user_id=? ORDER BY created_at DESC').bind(me.id).all()),
@@ -2837,7 +2940,7 @@ async function handleSearchBuild(request,env,url,path){
    blockiert:await safe(env.DB.prepare('SELECT blocked_id AS user_id,created_at FROM blocks WHERE blocker_id=?').bind(me.id).all()),
    meine_meldungen:await safe(env.DB.prepare('SELECT id,reported_id,context,reason,details,status,created_at FROM reports WHERE reporter_id=?').bind(me.id).all()),
    matches:await safe(env.DB.prepare('SELECT id,user_a_id,user_b_id,created_at,unmatched_at FROM matches WHERE user_a_id=? OR user_b_id=?').bind(me.id,me.id).all()),
-   nachrichten:await safe(env.DB.prepare('SELECT id,match_id,sender_id,receiver_id,body,read_at,created_at FROM messages WHERE sender_id=? OR receiver_id=? ORDER BY created_at LIMIT 2000').bind(me.id,me.id).all()),
+   nachrichten:await safe(env.DB.prepare('SELECT id,match_id,sender_id,receiver_id,body,read_at,created_at,bubble_design FROM messages WHERE sender_id=? OR receiver_id=? ORDER BY created_at LIMIT 2000').bind(me.id,me.id).all()),
    wallet:await loadWallet(env,me.id,me),
    transaktionen:(await loadWalletTransactions(env,me.id)).transactions,
    inventar:await loadInventory(env,me.id),
@@ -3029,7 +3132,7 @@ async function handleSearchBuild(request,env,url,path){
 
 async function handleLive(request,env,url,path){
  const auth=await requireAdult(request,env);if(auth.error)return auth.error;
- const me=auth.user;await liveCleanup(env);
+ const me=auth.user;await liveCleanup(env);await ensureBubbleDesignColumns(env);
  if(request.method==='GET'&&path==='live'){
   const rows=await env.DB.prepare(`SELECT r.*,u.username AS host_username,u.display_name AS host_display_name,u.avatar_url AS host_avatar_url FROM live_rooms r JOIN users u ON u.id=r.host_id WHERE r.status='live' AND ${eligibleTarget('u')} ORDER BY r.created_at DESC LIMIT 30`).all();
   const live=[];for(const room of rows.results||[]){if(!(await liveBlocked(env,me.id,room.host_id)))live.push(await liveRoomView(env,room,me.id))}
@@ -3078,8 +3181,8 @@ async function handleLive(request,env,url,path){
   const afterSignal=Math.max(0,Number(url.searchParams.get('after_signal')||0));
   const afterMessage=Math.max(0,Number(url.searchParams.get('after_message')||0));
   const signals=await env.DB.prepare('SELECT id,sender_id,kind,payload,created_at FROM live_signals WHERE room_id=? AND recipient_id=? AND id>? ORDER BY id LIMIT 100').bind(roomId,me.id,afterSignal).all();
-  const messages=await env.DB.prepare(`SELECT m.id,m.user_id,m.kind,m.body,m.gift_name,m.coins,m.created_at,u.username,u.display_name,u.avatar_url FROM live_messages m JOIN users u ON u.id=m.user_id WHERE m.room_id=? AND m.id>? AND m.kind<>'like' ORDER BY m.id LIMIT 100`).bind(roomId,afterMessage).all();
-  return json({ok:true,room:await liveRoomView(env,room,me.id),signals:signals.results||[],messages:(messages.results||[]).map(m=>({...m,avatar_url:safeStoredAvatarUrl(m.avatar_url)})),...liveIceServers(env)});
+  const messages=await env.DB.prepare(`SELECT m.id,m.user_id,m.kind,m.body,m.gift_name,m.coins,m.created_at,m.bubble_design,u.username,u.display_name,u.avatar_url FROM live_messages m JOIN users u ON u.id=m.user_id WHERE m.room_id=? AND m.id>? AND m.kind<>'like' ORDER BY m.id LIMIT 100`).bind(roomId,afterMessage).all();
+  return json({ok:true,room:await liveRoomView(env,room,me.id),signals:signals.results||[],messages:(messages.results||[]).map(m=>({...m,avatar_url:safeStoredAvatarUrl(m.avatar_url),bubble_design:m.kind==='chat'?parseBubbleDesign(m.bubble_design):null})),...liveIceServers(env)});
  }
  // Alle folgenden Aktionen brauchen einen aktiven Raum.
  const room=roomId?await liveRoomRow(env,roomId):null;
@@ -3152,8 +3255,9 @@ async function handleLive(request,env,url,path){
   const set=await env.DB.prepare('SELECT keywords FROM live_room_settings WHERE room_id=?').bind(roomId).first().catch(()=>null);
   const words=String(set?.keywords||'').split(',').map(x=>x.trim().toLowerCase()).filter(Boolean);
   if(room.host_id!==me.id&&words.some(w=>text.toLowerCase().includes(w)))return json({ok:false,code:'live_keyword',error:'Diese Nachricht wurde durch einen Stichwort-Filter gestoppt.'},403);
-  const r=await env.DB.prepare("INSERT INTO live_messages (room_id,user_id,kind,body) VALUES (?,?,'chat',?)").bind(roomId,me.id,text).run();
-  return json({ok:true,id:r.meta?.last_row_id||null});
+  const r=await env.DB.prepare("INSERT INTO live_messages (room_id,user_id,kind,body,bubble_design) VALUES (?,?,'chat',?,(SELECT bubble_design FROM users WHERE id=?))").bind(roomId,me.id,text,me.id).run();
+  const saved=r.meta?.last_row_id?await env.DB.prepare('SELECT bubble_design FROM live_messages WHERE id=?').bind(r.meta.last_row_id).first().catch(()=>null):null;
+  return json({ok:true,id:r.meta?.last_row_id||null,bubble_design:parseBubbleDesign(saved?.bubble_design)});
  }
  if(request.method==='POST'&&path==='live/like'){
   {const rl=await liveRate(env,me,'like',120);if(rl)return rl}
@@ -3811,6 +3915,31 @@ async function handleApiRequest(context){
     h.set('content-disposition','inline');
     return new Response(asset.body,{status:asset.status,headers:h});
   }
+  if(path==='me/bubble-design'||path==='me/message-bubble-design'){
+    // Eigenes Nachrichtenblasen-Design fuer alle Chats (Snapshot 22).
+    // Nur Session-Identitaet, 18+ wie ueberall; CSRF greift global.
+    // Speichern wirkt nur auf danach gesendete Nachrichten (Snapshot
+    // an der Nachricht), alte Nachrichten bleiben unveraendert.
+    const auth=await requireAdult(request,env);if(auth.error)return auth.error;
+    await ensureBubbleDesignColumns(env);const me=auth.user.id;
+    if(request.method==='GET')return json({ok:true,...await bubbleDesignView(env,me)});
+    if(request.method!=='PUT'&&request.method!=='PATCH'&&request.method!=='POST')
+      return json({ok:false,code:'method_not_allowed',error:'Diese Aktion ist für das Nachrichtenblasen-Design nicht erlaubt.'},405);
+    if(!await rateLimit(env,me,'bubble_design',20,'minute'))
+      return json({ok:false,code:'rate_limited',error:'Zu viele Änderungen in kurzer Zeit. Bitte kurz warten.'},429);
+    const body=await safeBody(request);
+    if(!body||typeof body!=='object'||Array.isArray(body))
+      return json({ok:false,code:'bubble_design_invalid',error:'Bitte ein gültiges Nachrichtenblasen-Design wählen.'},400);
+    const input=Object.prototype.hasOwnProperty.call(body,'bubble_design')?body.bubble_design
+      :Object.prototype.hasOwnProperty.call(body,'design')?body.design:body;
+    const checked=normalizeBubbleDesign(input);
+    if(!checked.ok)return json({ok:false,code:'bubble_design_invalid',error:checked.error},400);
+    const stored=checked.design?JSON.stringify(checked.design):null;
+    // Design + Gueltig-ab atomar in einem UPDATE: Nachrichten vor diesem
+    // Zeitpunkt tragen ihre alte Kopie, danach gesendete die neue.
+    await env.DB.prepare("UPDATE users SET bubble_design=?,bubble_design_valid_from=CURRENT_TIMESTAMP WHERE id=?").bind(stored,me).run();
+    return json({ok:true,...await bubbleDesignView(env,me)});
+  }
   if(path==='me/visibility'){
     const auth=await requireAdult(request,env);if(auth.error)return auth.error;
     await ensureVisibilityColumns(env);const me=auth.user.id;
@@ -4221,7 +4350,7 @@ async function handleApiRequest(context){
   if(request.method==='POST'&&path==='location'){return json({ok:false,error:'Bitte den groben Dating-Standort verwenden'},410)}
   // --- Dating/Match/Chat-Routen (Runde 6) ---
   if(path.startsWith('dating/')||path==='inbox'||path==='messages'||path==='messages/read'||path==='block'||path==='unmatch'||path==='report'||path==='nearby'){
-    await ensureDatingTables(env);
+    await ensureDatingTables(env);await ensureBubbleDesignColumns(env);
     if(request.method==='GET'&&path==='dating/profile'){
       const auth=await requireAdult(request,env);if(auth.error)return auth.error;
       const p=await myDatingProfile(env,auth.user.id);
@@ -4530,6 +4659,8 @@ async function handleApiRequest(context){
           u.id,u.username,u.display_name,u.avatar_url,
           (SELECT body FROM messages WHERE match_id=m.id ORDER BY id DESC LIMIT 1) AS last_body,
           (SELECT created_at FROM messages WHERE match_id=m.id ORDER BY id DESC LIMIT 1) AS last_at,
+          (SELECT sender_id FROM messages WHERE match_id=m.id ORDER BY id DESC LIMIT 1) AS last_sender_id,
+          (SELECT bubble_design FROM messages WHERE match_id=m.id ORDER BY id DESC LIMIT 1) AS last_bubble_design,
           (SELECT COUNT(*) FROM messages WHERE match_id=m.id AND receiver_id=? AND read_at IS NULL) AS unread
         FROM matches m
         JOIN users u ON u.id=CASE WHEN m.user_a_id=? THEN m.user_b_id ELSE m.user_a_id END
@@ -4547,7 +4678,7 @@ async function handleApiRequest(context){
       const conversations=results.map(r=>({match_id:r.match_id,matched_at:r.matched_at,
         user:{id:r.id,username:r.username,display_name:r.display_name,
           avatar_url:safeStoredAvatarUrl(r.avatar_url),...effectView(inboxEffects.get(r.id))},
-        last_body:r.last_body,last_at:r.last_at,unread:r.unread}));
+        last_body:r.last_body,last_at:r.last_at,last_sender_id:r.last_sender_id??null,last_bubble_design:parseBubbleDesign(r.last_bubble_design),unread:r.unread}));
       return json({ok:true,conversations,unread_total:conversations.reduce((n,c)=>n+c.unread,0)});
     }
     if(request.method==='GET'&&path==='messages'){
@@ -4556,11 +4687,12 @@ async function handleApiRequest(context){
       const match=await myActiveMatch(env,me.id,matchId);
       if(!match)return json({ok:false,error:'Chat nicht gefunden'},404);
       const beforeId=Number(url.searchParams.get('before_id'))||null;
-      const {results}=await env.DB.prepare(`SELECT id,sender_id,body,created_at,read_at FROM messages
+      const {results}=await env.DB.prepare(`SELECT id,sender_id,body,created_at,read_at,bubble_design FROM messages
         WHERE match_id=? AND (? IS NULL OR id<?) ORDER BY id DESC LIMIT 50`)
         .bind(matchId,beforeId,beforeId).all();
       const messages=results.reverse().map(m=>({id:m.id,body:m.body,created_at:m.created_at,
-        read_at:m.read_at,mine:m.sender_id===me.id}));
+        read_at:m.read_at,mine:m.sender_id===me.id,sender_id:m.sender_id,
+        bubble_design:parseBubbleDesign(m.bubble_design)}));
       return json({ok:true,messages,other_user_id:match.other_id});
     }
     if(request.method==='POST'&&path==='messages'){
@@ -4573,13 +4705,13 @@ async function handleApiRequest(context){
       if(!text||text.length>1000)return json({ok:false,error:'Nachricht ungültig (1 bis 1000 Zeichen)'},400);
       const clientMsgId=cleanText(body.client_msg_id,64)||null;
       if(clientMsgId){
-        const dup=await env.DB.prepare('SELECT id FROM messages WHERE sender_id=? AND client_msg_id=?').bind(me.id,clientMsgId).first();
-        if(dup)return json({ok:true,id:dup.id,duplicate:true});
+        const dup=await env.DB.prepare('SELECT id,bubble_design FROM messages WHERE sender_id=? AND client_msg_id=?').bind(me.id,clientMsgId).first();
+        if(dup)return json({ok:true,id:dup.id,duplicate:true,bubble_design:parseBubbleDesign(dup.bubble_design)});
       }
       if(!await rateLimit(env,me.id,'message',30,'minute')||!await rateLimit(env,me.id,'message_day',500,'day'))
         return json({ok:false,error:'Bitte kurz warten'},429);
-      const r=await env.DB.prepare(`INSERT OR IGNORE INTO messages (match_id,sender_id,receiver_id,body,client_msg_id)
-        SELECT m.id,?,CASE WHEN m.user_a_id=? THEN m.user_b_id ELSE m.user_a_id END,?,?
+      const r=await env.DB.prepare(`INSERT OR IGNORE INTO messages (match_id,sender_id,receiver_id,body,client_msg_id,bubble_design)
+        SELECT m.id,?,CASE WHEN m.user_a_id=? THEN m.user_b_id ELSE m.user_a_id END,?,?,(SELECT bubble_design FROM users WHERE id=?)
         FROM matches m
         JOIN users u ON u.id=CASE WHEN m.user_a_id=? THEN m.user_b_id ELSE m.user_a_id END
         LEFT JOIN profiles p ON p.user_id=u.id
@@ -4590,9 +4722,10 @@ async function handleApiRequest(context){
           AND COALESCE(p.account_visibility,'public')<>'private' AND COALESCE(mp.account_visibility,'public')<>'private'
           AND COALESCE(mp.dating_suspended,0)=0
           AND ${NO_BLOCK_WITH_ME}`)
-        .bind(me.id,me.id,text,clientMsgId,me.id,me.id,matchId,me.id,me.id,me.id,me.id).run();
+        .bind(me.id,me.id,text,clientMsgId,me.id,me.id,me.id,matchId,me.id,me.id,me.id,me.id).run();
       if(!r.meta.changes)return json({ok:false,error:'Ihr habt kein Match'},403);
-      return json({ok:true,id:r.meta.last_row_id},201);
+      const saved=await env.DB.prepare('SELECT bubble_design FROM messages WHERE id=?').bind(r.meta.last_row_id).first().catch(()=>null);
+      return json({ok:true,id:r.meta.last_row_id,bubble_design:parseBubbleDesign(saved?.bubble_design)},201);
     }
     if(request.method==='POST'&&path==='messages/read'){
       const auth=await requireDatingOptIn(request,env);if(auth.error)return auth.error;const me=auth.user;
