@@ -451,7 +451,7 @@ nav .ico img{width:24px;height:24px;border:0;border-radius:50%;
 <div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" aria-hidden="true"><div class="card"><h2 id="sheetTitle"></h2><div id="sheetBody"></div>
 <div class="actions"><button type="button" class="primary" id="sheetClose">Schließen</button></div></div></div>
 <script>
-const VERSION='2026.12.31-74';
+const VERSION='2026.12.31-75';
 const $=s=>document.querySelector(s);
 async function api(path,body){
  // Snapshot 47 (151): nie endlos haengen (Formular bliebe fuer immer
@@ -461,8 +461,17 @@ async function api(path,body){
   const r=await fetch(path,{method:body?'POST':'GET',credentials:'same-origin',
    headers:{'content-type':'application/json','x-flivanto-csrf':'1'},
    body:body?JSON.stringify(body):undefined,signal:c.signal});
-  let d={};try{d=await r.json()}catch(e){}
-  if(!r.ok)throw new Error(d.error||'Gerade nicht möglich. Bitte erneut versuchen.');
+  let d={};try{d=await r.json()}catch(e){
+   /* 79 (3301): Abbruch beim JSON-Lesen ist kein Erfolg –
+      sonst meldete z. B. die Registrierung „Fast geschafft“,
+      obwohl die Antwort nie ankam (Fake-Erfolg). */
+   if(e&&e.name==='AbortError')throw e}
+  /* 79 (3301/3302): Kaputte Antwort-Typen (null, Zahl, Text,
+     Liste) ehrlich als leere Antwort werten statt TypeError
+     auf Englisch im Formular bzw. in der Mail-Hilfe. */
+  if(!d||typeof d!=='object'||Array.isArray(d))d={};
+  if(!r.ok)throw new Error(typeof d.error==='string'&&d.error
+   ?d.error:'Gerade nicht möglich. Bitte erneut versuchen.');
   return d;
  }catch(e){
   if(e&&e.name==='AbortError')
@@ -1191,8 +1200,10 @@ async function bootFetch(path,deadline){
    headers:{'x-flivanto-csrf':'1'},signal:c.signal});
   let d={};try{d=await r.json()}catch(e){
    if(e&&e.name==='AbortError')throw e}
+  if(!d||typeof d!=='object'||Array.isArray(d))d={}; /* 79 (3301) */
   if(r.status===401){const e=new Error('Nicht angemeldet');e.code=401;throw e}
-  if(!r.ok)throw new Error(d.error||('Fehler '+r.status));
+  if(!r.ok)throw new Error(typeof d.error==='string'&&d.error
+   ?d.error:('Fehler '+r.status));
   if(d&&d.ok===false)throw new Error(d.error||'Antwort nicht in Ordnung');
   return d;
  }catch(e){
@@ -1246,7 +1257,8 @@ async function boot(afterLogin,loginUser){
     if(path==='/api/me/profile'){bootProfile=d.profile;
      datingCreated=!!(d.profile&&d.profile.dating_profile_created)}
     if(path==='/api/me/moderation'){
-     if((d.warnings||[]).some(w=>!w.seen_at&&w.status==='active'))
+     if((d.warnings||[]).some(w=>w&&typeof w==='object'
+       &&!w.seen_at&&w.status==='active')) /* 79 (3309): null-Eintrag kein Boot-Problem */
       unseenWarning=true;
      // Snapshot 59: Gesperrte (Einspruch-Sitzung) kommen ehrlich
      // rein und landen direkt beim Konto-Status mit Einspruch,
@@ -2023,9 +2035,20 @@ async function openMod(restore){
  const stale=()=>seq!==modSeq||!$('#sheet').classList.contains('on');
  try{const d=await api('/api/me/moderation');
    if(stale())return;
-   const unseen=(d.warnings||[]).filter(w=>!w.seen_at&&w.status==='active');
-   sheet('⚠️ Konto-Status',`<div class="row"><span>Verwarnungen</span><b>${d.active_warnings||0} / 3</b></div>`+
-    (d.suspension?`<p>🚫 Gesperrt${d.suspension.permanent?' dauerhaft':' bis '+new Date(d.suspension.until).toLocaleString('de-DE')}.</p>`:'<p>Keine Sperre.</p>')+
+   /* 79 (3309): Kaputte Typen ehrlich – null-Warnung crasht
+      nicht, active_warnings ist eine Zahl (nie ungeprueftes
+      HTML im Sheet), kaputtes Sperr-Datum kein „Invalid Date“. */
+   const warnings=(Array.isArray(d.warnings)?d.warnings:[])
+    .filter(w=>w&&typeof w==='object');
+   const unseen=warnings.filter(w=>!w.seen_at&&w.status==='active');
+   const activeCount=Number.isFinite(Number(d.active_warnings))
+    &&d.active_warnings!=null&&d.active_warnings!==''
+    ?Math.max(0,Math.trunc(Number(d.active_warnings)))
+    :warnings.filter(w=>w.status==='active').length;
+   const suspUntil=d.suspension&&!d.suspension.permanent
+    ?new Date(d.suspension.until):null;
+   sheet('⚠️ Konto-Status',`<div class="row"><span>Verwarnungen</span><b>${activeCount} / 3</b></div>`+
+    (d.suspension?`<p>🚫 Gesperrt${d.suspension.permanent?' dauerhaft':suspUntil&&!isNaN(suspUntil)?' bis '+suspUntil.toLocaleString('de-DE'):''}.</p>`:'<p>Keine Sperre.</p>')+
     (unseen.length?`<p>⚠️ Neue Verwarnung: ${esc(unseen[0].category)}. Rechtsextreme und pornografische Sachen sind verboten. Bei 3 Verwarnungen gibt es eine Sperre (1 Tag bis dauerhaft).</p>`:'')+
     `<p style="opacity:.8">Einspruch: kurz begründen, ein Admin prüft.</p><input id="appealText" placeholder="Einspruch …" aria-label="Einspruch begründen"><div class="actions"><button class="ghost" id="appealBtn">Einspruch senden</button></div>`,
     {kind:'mod'});
@@ -2110,6 +2133,10 @@ async function checkUpdate(restore){
 // Snapshot 41: News-Feed mit echten Updates, neueste zuerst.
 // Snapshot 45: Aufgaben 51-100, fuenf KIs.
 const NEWS=[
+ {date:'31.12.2026',version:'2026.12.31-75',title:'Aufgaben 3301–3400, alle 8 Spiele fehlerfrei, kein neues Spiel',
+  removed:['Kein neues Spiel – weiter genau 8 Spiele, erst laufen alle fehlerfrei','Alte Einladungen, Anfragen und Swipes leben nach Entblocken nicht mehr wieder auf','Falsche Punkte und Geheimnisse aus kaputtem altem Spielstand entfernt'],
+  added:['Handy-Zurück geht genau eins zurück, erst am Anfang beendet es die App'],
+  fixed:['Alle 8 Spiele komplett durchgespielt: Mensch, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory, Quiz – Bot Tim/Lisa normal, Spieler kann Bot-Platz übernehmen, Spielfeld genau angepasst, Bildschirm bleibt beim Ziehen fest, Würfeln erst nach Zugende','Live: Gast ohne Gast-Status steuert ehrlich nicht mit, Geschenk-Knöpfe sperren richtig, 71 Geschenke nur im Live, YouTube stoppt bei Live','YouTube bleibt in Flivanto, Mini-Player läuft beim Reiterwechsel weiter ohne Doppelton, Suche ohne Schlüssel ehrlich, Link und Merken gehen','Chat/Dating: Block und Raum-Bann gelten echt, Koordinaten nie gezeigt, Bilder ohne Standort-Daten','Profil/Wallet: Stadt nur als echter Stadtname, Erfolg nur mit echtem Server-Echo, Guthaben wird nie gesenkt, Geschenke nur im Live, Admin nur MrFlammenfurz','Backend/Moderation: keine stillen falschen Mengen oder privaten Lives, Minderjährigen-Schutz und Hass-Erkennung strenger, Doku, Nachrichten, Gesundheit und Hardtekk frei, CSAM sofort permanent, Haupt-Admin nie gesperrt','Nur Ich bin kein Roboter, keine Beispiel-Videos, kein Upload']},
  {date:'31.12.2026',version:'2026.12.31-74',title:'Aufgaben 3201–3300, alle 8 Spiele fehlerfrei, kein neues Spiel',
   removed:['Kein neues Spiel – weiter genau 8 Spiele, erst laufen alle fehlerfrei','Alte Shop-Geschenke behaupten nicht mehr, versendbar zu sein','Geheimnisse aus kaputtem altem Spielstand und falsche Mengen bei Shop/Live-Geschenken entfernt'],
   added:['Handy-Zurück geht genau eins zurück, erst am Anfang beendet es die App'],
@@ -2346,6 +2373,13 @@ $('#mNews').onclick=()=>openNews();
 /* 66 (2005): #news auch dann oeffnen, wenn der Anker erst bei
    schon offener App gesetzt wird (Lesezeichen/Link). */
 addEventListener('hashchange',()=>{
+ /* 79 (3303/3305): Fremder Hash (z. B. #foo per Link/Adress-
+    zeile) legt einen Browser-Eintrag mit kopierter Shell-ID –
+    ohne Eingriff war das ein toter Zurueck-Druck (sichtbar
+    nichts, erst der zweite ging eins zurueck). Die Shell
+    kennt nur #news: fremden Hash-Eintrag gleich wieder
+    nehmen, sichtbarer Schritt bleibt derselbe. */
+ if(location.hash&&location.hash!=='#news'){history.back();return}
  if(location.hash!=='#news')return;
  /* 71: Der Hash-Wechsel selbst hat einen Browser-Eintrag
     gelegt. Am Gate/waehrend des Starts wird er gleich wieder
@@ -2526,7 +2560,11 @@ function renderOnboarding(){
     kaputtes Bild-Symbol stehen lassen (wie paintAvatar in der
     Shell) – Text und Knopf bleiben ehrlich. */
  const obAvatar=document.querySelector('.ob-avatar');
- if(obAvatar)obAvatar.onerror=()=>obAvatar.remove();
+ if(obAvatar)obAvatar.onerror=()=>{obAvatar.remove();
+  /* 79 (3306): Nicht weiter „schon eingerichtet“ behaupten,
+     wenn das Bild gar nicht laedt – ehrlich sagen. */
+  const st=$('#obStatus');
+  if(st)st.textContent='Dein Profilbild konnte nicht geladen werden. Du kannst es im Profil prüfen oder neu hochladen.'};
  step.actions.forEach(a=>{const b=$('#'+a.id);if(b)b.onclick=a.run});
  const back=$('#obBack');
  if(back)back.onclick=()=>navUiBack(); /* 71/73: ein Schritt, kein Doppel */
