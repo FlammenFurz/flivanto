@@ -21,6 +21,18 @@
 
 export const WALLET_FLOOR = { coins: 6711409396, diamonds: 55500000000 }; // main admin only
 const ROLES = { user: 0, moderator: 1, admin: 2, superadmin: 3 };
+// Haupt-Admin-Identitaet einheitlich in beiden Backends (Snapshot 24):
+// is_main_admin=1 ODER (MrFlammenfurz UND Admin-Flag/Rang in der DB).
+// Der Name allein vergibt nichts; aber keine der beiden Schreibweisen
+// darf am Floor/Schutz vorbeifuehren, nur weil das andere Flag fehlt.
+const MAIN_ADMIN_USERNAME = 'mrflammenfurz';
+function isMainAdmin(u) {
+  if (!u) return false;
+  if (u.is_main_admin === 1 || u.is_main_admin === true) return true;
+  return String(u.username || '').toLowerCase() === MAIN_ADMIN_USERNAME
+    && (u.is_admin === 1 || u.is_admin === true || ROLES[u.role] >= ROLES.admin);
+}
+function roleOf(u) { return isMainAdmin(u) ? 'superadmin' : (u && u.role in ROLES ? u.role : 'user'); }
 const SESSION_DAYS = 30;
 const TOKEN_HOURS = 24;
 const PBKDF2_ITER = 120000;
@@ -139,10 +151,16 @@ function sessionCookie(req, token, maxAgeSec) {
   return `${cookieName(req)}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSec}${secure}`;
 }
 function readCookie(req) {
+  // HTTPS: nur __Host- (Subdomain kann es nicht setzen/ueberschreiben).
+  // Plain-Name nur lokales HTTP-Dev, nie Produktion.
+  const url = new URL(req.url);
+  const wanted = url.protocol === 'https:' ? '__Host-flivanto_session'
+    : (url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) ? 'flivanto_session' : null);
+  if (!wanted) return null;
   const raw = req.headers.get('cookie') || '';
   for (const part of raw.split(';')) {
     const [k, ...v] = part.trim().split('=');
-    if (k === '__Host-flivanto_session' || k === 'flivanto_session') return v.join('=');
+    if (k === wanted) return v.join('=');
   }
   return null;
 }
@@ -172,7 +190,7 @@ const requireUser = async (env, req) => {
   return user || null;
 };
 function requireRole(user, minRole) {
-  return user && ROLES[user.role] >= ROLES[minRole];
+  return user && ROLES[roleOf(user)] >= ROLES[minRole];
 }
 
 // Public payload: never role / is_main_admin / email / birthdate / exact city.
@@ -189,8 +207,8 @@ function publicUser(u, { self = false } = {}) {
     email: u.email, birthdate: u.birthdate,
     email_verified: !!u.email_verified_at,
     // capability flags only for the owner; nothing public marks an admin
-    can_moderate: ROLES[u.role] >= ROLES.moderator,
-    can_admin: ROLES[u.role] >= ROLES.admin,
+    can_moderate: ROLES[roleOf(u)] >= ROLES.moderator,
+    can_admin: ROLES[roleOf(u)] >= ROLES.admin,
   });
   return base;
 }
@@ -287,6 +305,7 @@ async function register(env, req, body) {
   const city = String(req.cf?.city || env.DEV_CITY || '').trim();
   if (!city) return fail(400, 'city_not_detected', 'Deine Stadt konnte nicht automatisch ermittelt werden. Bitte später erneut versuchen.');
   if (!(await limitBy(env, req, 'register', email, 5, 3600))) return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.');
+  if (!(await limitBy(env, req, 'register-ip', '', 20, 3600))) return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.');
   const devMode = env.DEV_MODE === '1';
   if (!emailConfigured(env) && !devMode) return fail(503, 'email_not_configured', 'E-Mail-Bestätigung ist noch nicht aktiviert.');
   const existing = await first(env, 'SELECT id FROM users WHERE username=?1 OR email=?2', username, email);
@@ -327,7 +346,7 @@ function verifyLandingPage(token) {
 fetch('/api/verify-email',{method:'POST',headers:{'content-type':'application/json','x-flivanto-csrf':'1'},
 body:JSON.stringify({token:${JSON.stringify(token)}})})
 .then(r=>r.json()).then(d=>{ if(d.ok){ location.href='/'; }
-else document.getElementById('s').textContent=d.error||'Link ungültig oder abgelaufen.'; })
+else document.getElementById('s').innerHTML=(d.error||'Link ungültig oder abgelaufen.')+'<br><br><a href="/" style="color:#ff8fbf">Zur Anmeldung – dort kannst du eine neue Bestätigungs-E-Mail anfordern</a>'; })
 .catch(()=>document.getElementById('s').textContent='Fehler. Bitte Link erneut öffnen.');
 </script></body></html>`;
   return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } });
@@ -374,6 +393,9 @@ async function login(env, req, body) {
   const loginId = norm(body.login || body.email || body.username);
   const password = String(body.password || '');
   if (!loginId || !password) return fail(400, 'missing_fields', 'Bitte Login und Passwort eingeben.');
+  if (!(await limitBy(env, req, 'login-ip', '', 50, 900))) {
+    return json(429, { ok: false, code: 'rate_limited', error: 'Zu viele Anmeldeversuche. Bitte 15 Minuten warten.' }, { 'retry-after': '900' });
+  }
   if (!(await limitBy(env, req, 'login', loginId, 10, 900))) {
     return json(429, { ok: false, code: 'rate_limited', error: 'Zu viele Anmeldeversuche. Bitte 15 Minuten warten.' }, { 'retry-after': '900' });
   }
@@ -438,6 +460,7 @@ async function patchProfile(env, req, user, body) {
 }
 
 async function changePassword(env, req, user, body) {
+  if (!(await rateLimit(env, `pwchange:${user.id}`, 10, 900))) return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.');
   if (!(await verifyPassword(String(body.current_password || ''), user.password_hash))) {
     return fail(401, 'invalid_password', 'Aktuelles Passwort falsch.');
   }
@@ -452,13 +475,14 @@ async function changePassword(env, req, user, body) {
 }
 
 async function exportData(env, user) {
-  const wallet = await first(env, 'SELECT coins, diamonds FROM wallets WHERE user_id=?1', user.id);
+  const w = await getWallet(env, user); const wallet = { coins: w.coins, diamonds: w.diamonds };
   const tx = await all(env, 'SELECT kind, coins_delta, diamonds_delta, created_at FROM wallet_transactions WHERE user_id=?1 ORDER BY id DESC LIMIT 1000', user.id);
   return json(200, { ok: true, export: { profile: publicUser(user, { self: true }), wallet, transactions: tx } });
 }
 
 async function deactivateOrDelete(env, req, user, body, mode) {
-  if (user.is_main_admin) return fail(403, 'main_admin_protected', 'Das Haupt-Admin-Konto kann so nicht entfernt werden.');
+  if (isMainAdmin(user)) return fail(403, 'main_admin_protected', 'Das Haupt-Admin-Konto kann so nicht entfernt werden.');
+  if (!(await rateLimit(env, `account-remove:${user.id}`, 10, 900))) return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.');
   if (!(await verifyPassword(String(body.password || ''), user.password_hash))) return fail(401, 'invalid_password', 'Passwort falsch.');
   if (mode === 'deactivate') {
     await run(env, 'UPDATE users SET deactivated_at=?1 WHERE id=?2', nowIso(), user.id);
@@ -482,47 +506,75 @@ function walletView(w) {
   };
 }
 async function getWallet(env, user) {
-  let w = await first(env, 'SELECT * FROM wallets WHERE user_id=?1', user.id);
-  if (!w) { await run(env, 'INSERT OR IGNORE INTO wallets(user_id) VALUES(?1)', user.id); w = await first(env, 'SELECT * FROM wallets WHERE user_id=?1', user.id); }
-  return w;
-}
-// Atomic balance change with main-admin floor; returns new wallet or null.
-async function applyWalletDelta(env, user, coinsDelta, diamondsDelta, kind, idempotencyKey, meta = {}) {
-  if (idempotencyKey) {
-    const existing = await first(env,
-      'SELECT * FROM wallet_transactions WHERE user_id=?1 AND idempotency_key=?2', user.id, idempotencyKey);
-    if (existing) return { duplicate: true, tx: existing, wallet: await getWallet(env, user) };
-  }
-  const floorCoins = user.is_main_admin ? WALLET_FLOOR.coins : 0;
-  const floorDiamonds = user.is_main_admin ? WALLET_FLOOR.diamonds : 0;
-  const res = await run(env,
-    `UPDATE wallets SET coins=coins+?1, diamonds=diamonds+?2, updated_at=?3
-     WHERE user_id=?4 AND coins+?1>=?5 AND diamonds+?2>=?6`,
-    coinsDelta, diamondsDelta, nowIso(), user.id, floorCoins, floorDiamonds);
-  if (!res.meta?.changes) return null;
-  const w = await getWallet(env, user);
-  try {
+  await run(env, 'INSERT OR IGNORE INTO wallets(user_id) VALUES(?1)', user.id);
+  if (isMainAdmin(user)) {
+    // Floor auch ohne Migration durchsetzen: nur MAX-anhebend, nie senkend.
     await run(env,
-      `INSERT INTO wallet_transactions(user_id, kind, coins_delta, diamonds_delta, coins_after, diamonds_after, idempotency_key, meta)
-       VALUES(?1,?2,?3,?4,?5,?6,?7,?8)`,
-      user.id, kind, coinsDelta, diamondsDelta, w.coins, w.diamonds, idempotencyKey || null, JSON.stringify(meta));
-  } catch (e) {
-    if (String(e?.message || '').includes('UNIQUE')) {
-      // Lost an idempotency race: reverse our delta, report the winner.
-      await run(env, 'UPDATE wallets SET coins=coins-?1, diamonds=diamonds-?2 WHERE user_id=?3', coinsDelta, diamondsDelta, user.id);
-      const tx = await first(env, 'SELECT * FROM wallet_transactions WHERE user_id=?1 AND idempotency_key=?2', user.id, idempotencyKey);
-      return { duplicate: true, tx, wallet: await getWallet(env, user) };
-    }
-    throw e;
+      `UPDATE wallets SET coins=MAX(coins,?1), diamonds=MAX(diamonds,?2), updated_at=?3
+       WHERE user_id=?4 AND (coins<?1 OR diamonds<?2)`,
+      WALLET_FLOOR.coins, WALLET_FLOOR.diamonds, nowIso(), user.id);
   }
-  return { duplicate: false, wallet: w };
+  return first(env, 'SELECT * FROM wallets WHERE user_id=?1', user.id);
+}
+const idemKeyOk = (k) => typeof k === 'string' && /^[A-Za-z0-9_-]{8,100}$/.test(k);
+// Atomic balance change with main-admin floor, in ONE D1 batch
+// (transaction): the ledger row is the claim - it is inserted only if
+// the post-delta balance stays >= floor and the idempotency key is new;
+// the wallet update runs only if that claim row exists. A retry with
+// the same key+amount is a duplicate, same key+different amount/kind
+// is a conflict, insufficient/floor returns null. No partial state.
+async function applyWalletDelta(env, user, coinsDelta, diamondsDelta, kind, idempotencyKey, meta = {}) {
+  if (!Number.isSafeInteger(coinsDelta) || !Number.isSafeInteger(diamondsDelta)) return null;
+  const key = idempotencyKey || `sys-${randomToken(16)}`;
+  const existing = await first(env,
+    'SELECT * FROM wallet_transactions WHERE user_id=?1 AND idempotency_key=?2', user.id, key);
+  if (existing) {
+    const same = existing.kind === kind
+      && Number(existing.coins_delta) === coinsDelta
+      && Number(existing.diamonds_delta) === diamondsDelta;
+    return same
+      ? { duplicate: true, tx: existing, wallet: await getWallet(env, user) }
+      : { conflict: true, tx: existing, wallet: await getWallet(env, user) };
+  }
+  await getWallet(env, user); // row exists, main-admin floor raised first
+  const floorCoins = isMainAdmin(user) ? WALLET_FLOOR.coins : 0;
+  const floorDiamonds = isMainAdmin(user) ? WALLET_FLOOR.diamonds : 0;
+  const results = await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO wallet_transactions(user_id, kind, coins_delta, diamonds_delta, coins_after, diamonds_after, idempotency_key, meta)
+       SELECT ?1,?2,?3,?4,w.coins+?3,w.diamonds+?4,?5,?6 FROM wallets w
+       WHERE w.user_id=?1 AND w.coins+?3>=?7 AND w.diamonds+?4>=?8
+         AND NOT EXISTS(SELECT 1 FROM wallet_transactions t WHERE t.user_id=?1 AND t.idempotency_key=?5)`)
+      .bind(user.id, kind, coinsDelta, diamondsDelta, key, JSON.stringify(meta), floorCoins, floorDiamonds),
+    env.DB.prepare(
+      `UPDATE wallets SET coins=coins+?1, diamonds=diamonds+?2, updated_at=?3
+       WHERE user_id=?4 AND coins+?1>=?5 AND diamonds+?2>=?6
+         AND EXISTS(SELECT 1 FROM wallet_transactions t WHERE t.user_id=?4 AND t.idempotency_key=?7)`)
+      .bind(coinsDelta, diamondsDelta, nowIso(), user.id, floorCoins, floorDiamonds, key),
+  ]);
+  if (!results[0].meta?.changes) {
+    // Lost an idempotency race, or insufficient/floor: tell them apart.
+    const raced = await first(env,
+      'SELECT * FROM wallet_transactions WHERE user_id=?1 AND idempotency_key=?2', user.id, key);
+    if (raced) {
+      const same = raced.kind === kind && Number(raced.coins_delta) === coinsDelta
+        && Number(raced.diamonds_delta) === diamondsDelta;
+      return same
+        ? { duplicate: true, tx: raced, wallet: await getWallet(env, user) }
+        : { conflict: true, tx: raced, wallet: await getWallet(env, user) };
+    }
+    return null;
+  }
+  return { duplicate: false, wallet: await getWallet(env, user) };
 }
 
 async function walletExchange(env, req, user, body) {
   const direction = body.direction, amount = Number(body.amount);
   if (!['coins_to_diamonds', 'diamonds_to_coins'].includes(direction)) return fail(400, 'invalid_direction', 'Ungültige Richtung.');
   if (!Number.isSafeInteger(amount) || amount <= 0) return fail(400, 'invalid_amount', 'Ungültiger Betrag.');
-  const key = typeof body.idempotency_key === 'string' ? body.idempotency_key.slice(0, 100) : null;
+  const key = typeof body.idempotency_key === 'string' ? body.idempotency_key.trim() : '';
+  if (!idemKeyOk(key)) return fail(400, 'idempotency_key_invalid', 'Tausch konnte nicht sicher gestartet werden. Bitte erneut versuchen.');
+  if (!(await rateLimit(env, `wallet-exchange:${user.id}`, 30, 60))) return fail(429, 'rate_limited', 'Zu viele Tausche in kurzer Zeit. Bitte kurz warten.');
   // 10% spread both ways: a round trip can never create value.
   let coinsDelta, diamondsDelta;
   if (direction === 'coins_to_diamonds') {
@@ -535,8 +587,9 @@ async function walletExchange(env, req, user, body) {
     if (coinsDelta <= 0) return fail(400, 'amount_too_small', 'Betrag zu klein.');
   }
   const result = await applyWalletDelta(env, user, coinsDelta, diamondsDelta, 'exchange', key, { direction });
+  if (result?.conflict) return fail(409, 'idempotency_conflict', 'Dieser Tausch wurde bereits anders gestartet.');
   if (!result) {
-    return user.is_main_admin
+    return isMainAdmin(user)
       ? fail(402, 'wallet_floor_protected', 'Guthaben darf nicht unter die geschützte Grenze fallen.')
       : fail(402, 'insufficient_balance', 'Nicht genug Guthaben.');
   }
@@ -574,16 +627,16 @@ async function audit(env, actor, action, targetId, details = {}) {
 function adminUserView(u) {
   // Admin list: no email/city/birthdate/wallet sums of others by default.
   return {
-    id: u.id, username: u.username, display_name: u.display_name, role: u.role,
-    is_main_admin: !!u.is_main_admin, is_banned: !!u.is_banned,
+    id: u.id, username: u.username, display_name: u.display_name, role: roleOf(u),
+    is_main_admin: isMainAdmin(u), is_banned: !!u.is_banned,
     email_verified: !!u.email_verified_at, created_at: u.created_at,
   };
 }
 async function adminTarget(env, actor, id) {
   const target = await first(env, 'SELECT * FROM users WHERE id=?1', Number(id));
   if (!target) return { error: fail(404, 'not_found', 'Nutzer nicht gefunden.') };
-  if (target.is_main_admin && actor.id !== target.id) return { error: fail(403, 'main_admin_protected', 'Haupt-Admin ist geschützt.') };
-  if (actor.id !== target.id && ROLES[actor.role] <= ROLES[target.role]) {
+  if (isMainAdmin(target) && actor.id !== target.id) return { error: fail(403, 'main_admin_protected', 'Haupt-Admin ist geschützt.') };
+  if (actor.id !== target.id && ROLES[roleOf(actor)] <= ROLES[roleOf(target)]) {
     return { error: fail(403, 'rank_too_low', 'Nur gegen niedrigere Ränge möglich.') };
   }
   return { target };
@@ -610,8 +663,38 @@ export async function handleRequest(req, env) {
       return verifyLandingPage(url.searchParams.get('token') || '');
     }
     if (path === '/api/password-reset/confirm-page' && method === 'GET') {
-      return new Response('<!doctype html><html lang="de"><meta charset="utf-8"><title>Flivanto</title><body style="font-family:system-ui"><p>Bitte neues Passwort in der App setzen.</p></body></html>',
-        { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
+      // Scanner-safe like verify: GET consumes nothing, the form POSTs
+      // the token once with the new password, then lands on login.
+      const token = url.searchParams.get('token') || '';
+      const html = `<!doctype html><html lang="de"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Flivanto – Neues Passwort</title>
+<body style="font-family:system-ui;background:#0b0614;color:#fff;text-align:center;padding:3rem 1rem">
+<h1>🔥 Flivanto</h1><p>Neues Passwort setzen (mind. 8 Zeichen):</p>
+<form id="f" style="display:flex;flex-direction:column;gap:12px;max-width:340px;margin:0 auto">
+<input id="p1" type="password" autocomplete="new-password" placeholder="Neues Passwort" required
+ style="padding:13px;border-radius:14px;border:1px solid #ffffff33;background:#00000055;color:#fff;font-size:16px">
+<input id="p2" type="password" autocomplete="new-password" placeholder="Passwort wiederholen" required
+ style="padding:13px;border-radius:14px;border:1px solid #ffffff33;background:#00000055;color:#fff;font-size:16px">
+<label style="font-size:14px"><input type="checkbox" id="human" required> Ich bin kein Roboter</label>
+<button style="border:0;border-radius:999px;padding:14px;font-weight:800;font-size:16px;cursor:pointer;background:linear-gradient(90deg,#ff2e88,#7b2bff,#2255ff);color:#fff">Passwort speichern</button>
+</form><p id="s" role="status"></p>
+<script>
+document.getElementById('f').onsubmit=async e=>{e.preventDefault();
+ const s=document.getElementById('s'),p1=document.getElementById('p1').value,p2=document.getElementById('p2').value;
+ if(p1.length<8){s.textContent='Passwort mindestens 8 Zeichen.';return}
+ if(p1!==p2){s.textContent='Die Passwörter stimmen nicht überein.';return}
+ s.textContent='Wird gespeichert …';
+ try{const r=await fetch('/api/password-reset/confirm',{method:'POST',
+  headers:{'content-type':'application/json','x-flivanto-csrf':'1'},
+  body:JSON.stringify({token:${JSON.stringify(token)},password:p1})});
+  const d=await r.json().catch(()=>({}));
+  if(r.ok&&d.ok){s.textContent='Passwort geändert. Du wirst zur Anmeldung weitergeleitet …';
+   setTimeout(()=>location.href='/',1200);}
+  else s.innerHTML=(d.error||'Link ungültig oder abgelaufen.')+'<br><br><a href="/" style="color:#ff8fbf">Zur Anmeldung – dort kannst du einen neuen Link anfordern</a>';
+ }catch(err){s.textContent='Fehler. Bitte Link erneut öffnen.'}};
+</script></body></html>`;
+      return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } });
     }
     if (!path.startsWith('/api/')) return fail(404, 'not_found', 'Nicht gefunden.');
 
@@ -741,20 +824,29 @@ export async function handleRequest(req, env) {
         } else if (action === 'role') {
           const role = String(body.role || '');
           if (!(role in ROLES)) return fail(400, 'invalid_role', 'Ungültiger Rang.');
-          if (target.is_main_admin) return fail(403, 'main_admin_protected', 'Haupt-Admin ist geschützt.');
-          if (ROLES[role] >= ROLES[user.role] && user.role !== 'superadmin') return fail(403, 'rank_too_low', 'Rang zu hoch.');
-          if (target.id === user.id && ROLES[role] < ROLES[user.role]) return fail(403, 'self_demote', 'Du kannst dich nicht selbst herabstufen.');
-          await run(env, 'UPDATE users SET role=?1 WHERE id=?2', role, target.id);
+          if (isMainAdmin(target)) return fail(403, 'main_admin_protected', 'Haupt-Admin ist geschützt.');
+          // Kein Gleichrang per API: auch ein Superadmin macht per API
+          // keinen zweiten Superadmin (nur Operator-SQL).
+          if (ROLES[role] >= ROLES[roleOf(user)]) return fail(403, 'rank_too_low', 'Rang zu hoch.');
+          if (target.id === user.id && ROLES[role] < ROLES[roleOf(user)]) return fail(403, 'self_demote', 'Du kannst dich nicht selbst herabstufen.');
+          // is_admin synchron halten, sonst bliebe ein degradierter Admin
+          // im Legacy-Backend ueber das Flag weiter Admin.
+          await run(env, 'UPDATE users SET role=?1, is_admin=?2 WHERE id=?3', role, ROLES[role] >= ROLES.admin ? 1 : 0, target.id);
         } else if (action === 'wallet-adjust') {
           const coinsDelta = Number(body.coins_delta || 0), diamondsDelta = Number(body.diamonds_delta || 0);
-          if (!Number.isSafeInteger(coinsDelta) || !Number.isSafeInteger(diamondsDelta) || (!coinsDelta && !diamondsDelta)) {
+          if (!Number.isSafeInteger(coinsDelta) || !Number.isSafeInteger(diamondsDelta) || (!coinsDelta && !diamondsDelta)
+              || Math.abs(coinsDelta) > 1e12 || Math.abs(diamondsDelta) > 1e12) {
             return fail(400, 'invalid_amount', 'Ungültiger Betrag.');
           }
+          const adjustKey = typeof body.idempotency_key === 'string' ? body.idempotency_key.trim() : '';
+          if (!idemKeyOk(adjustKey)) return fail(400, 'idempotency_key_invalid', 'Bitte Idempotency-Key angeben.');
+          if (!(await rateLimit(env, `admin-wallet-adjust:${user.id}`, 30, 60))) return fail(429, 'rate_limited', 'Zu viele Änderungen in kurzer Zeit.');
           const result = await applyWalletDelta(env, target, coinsDelta, diamondsDelta, 'admin_adjust',
-            typeof body.idempotency_key === 'string' ? body.idempotency_key.slice(0, 100) : null, { by: user.username });
+            adjustKey, { by: user.username });
+          if (result?.conflict) return fail(409, 'idempotency_conflict', 'Diese Änderung wurde bereits anders gestartet.');
           if (!result) return fail(402, 'wallet_floor_protected', 'Guthaben darf nicht unter die geschützte Grenze fallen.');
-          await audit(env, user, 'wallet_adjust', target.id, { coinsDelta, diamondsDelta });
-          return json(200, { ok: true, wallet: walletView(result.wallet) });
+          if (!result.duplicate) await audit(env, user, 'wallet_adjust', target.id, { coinsDelta, diamondsDelta });
+          return json(200, { ok: true, duplicate: result.duplicate, wallet: walletView(result.wallet) });
         }
         await audit(env, user, action, target.id, action === 'role' ? { role: body.role } : {});
         const fresh = await first(env, 'SELECT * FROM users WHERE id=?1', target.id);
