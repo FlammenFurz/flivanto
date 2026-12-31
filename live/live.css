@@ -593,3 +593,26 @@ button.viewer-pill{color:#fff;font:inherit;cursor:pointer}
   body.in-room .control-dock{right:calc((100vw - min(100vw,calc(100dvh * 9 / 16))) / 2 + 8px + var(--sar))}
   body.in-room .tools-menu{max-width:min(300px,calc(100vw - 66px))}
 }
+
+/* Snapshot 31 (KI3): Live stabil.
+   - Rueckkamera wird NICHT gespiegelt (nur Frontkamera ist ein Spiegel);
+     Gesichtsfilter-Spiegelung folgt in live.js derselben Regel.
+   - Live-Start (Titel -> Start) auch auf Desktop ohne Scrollen sichtbar.
+   - Gast-Knopf im Gaeste-Bereich; Vollbild-Symbol nur wo echtes
+     Fullscreen erlaubt ist (live.js blendet es sonst aus), kleine
+     runde Symbole ohne Text und Chat-Overlay bleiben unveraendert. */
+body.rear-camera .preview-wrap video#localPreview{transform:none}
+body.rear-camera .video-tile.local .tile-video{transform:none}
+body.rear-camera .video-tile.local .tile-bg{transform:scale(1.18)}
+.hero{padding:clamp(18px,4vw,44px) 0 22px}
+.hero h1{font-size:clamp(38px,6vw,64px)}
+#guestRequestBtn{margin:0 0 12px}
+.stage-hint[hidden]{display:none!important}
+
+/* Snapshot 31: einfache Live-Lobby (Hats) */
+.lobby-simple{display:flex;flex-direction:column;gap:14px;max-width:520px;margin:0 auto;padding:14px 0 24px}
+.lobby-simple .preview-wrap{width:min(100%,calc(62dvh * 9 / 16));max-height:62dvh;aspect-ratio:9/16}
+.preview-flip{position:absolute;right:10px;bottom:10px;z-index:3;width:44px;height:44px;border-radius:50%;border:1px solid rgba(255,255,255,.35);background:rgba(10,8,30,.72);font-size:20px;cursor:pointer}
+.lobby-title{width:100%}
+.lobby-title input{width:100%;font-size:17px;padding:14px}
+.lobby-start{width:100%;min-height:60px;font-size:20px;font-weight:900;border-radius:16px}

@@ -22,65 +22,25 @@
     </header>
 
     <main>
-      <section id="lobbyView" class="lobby">
-        <div class="hero">
-          <p class="eyebrow">Spiele. Live. Videochat.</p>
-          <h1>Zusammen live.<br><span>Bis 20 Personen.</span></h1>
-          <p>Host plus 19 Gäste mit Kamera und Mikrofon. Zuschauer können chatten, Herzen senden, Geschenke geben und als Gast mitspielen.</p>
-          <p class="quick-live">Plus → 🔴 LIVE → <strong>1. Titel</strong> → <strong>2. Start</strong></p>
-          <div class="hero-actions">
-            <label class="title-field"><span>Live-Titel</span><input id="liveTitle" maxlength="80" value="Spaß haben ab 18+" autocomplete="off" enterkeyhint="go" aria-label="Live-Titel"></label>
-            <button id="startLiveBtn" class="primary" type="button" aria-describedby="lobbyMessage">🔴 Live starten</button>
-            <button id="rejoinLiveBtn" class="secondary" type="button" hidden>↩️ Zurück ins Live</button>
-            <button id="refreshRoomsBtn" class="secondary" type="button">Aktualisieren</button>
+      <section id="lobbyView" class="lobby lobby-simple">
+        <div class="preview-wrap" id="previewWrap">
+          <video id="localPreviewBg" class="preview-bg" autoplay muted playsinline disablepictureinpicture aria-hidden="true" tabindex="-1"></video>
+          <video id="localPreview" autoplay muted playsinline disablepictureinpicture aria-label="Kamera-Bild"></video>
+          <div id="previewEmpty" class="preview-empty">
+            <strong id="previewEmptyTitle">📷 Kamera</strong>
+            <span id="previewEmptyText">Tippe auf Live starten – Kamera und Mikrofon gehen dann an.</span>
           </div>
-          <p id="lobbyMessage" class="message" role="status"></p>
+          <button id="flipCameraBtn" class="preview-flip" type="button" aria-label="Kamera wechseln" title="Kamera wechseln">🔄</button>
         </div>
-
-        <nav class="feature-strip" aria-label="Alle Live-Funktionen">
-          <button type="button" data-feature="games"><span>🎮</span><strong>Spiele</strong><small>57 Multiplayer-Spiele</small></button>
-          <button type="button" data-feature="gifts"><span>🎁</span><strong>Geschenke</strong><small>Nur im Live senden</small></button>
-          <button type="button" data-feature="battle"><span>⚔️</span><strong>Battle</strong><small>Live gegen Live · 5 Min.</small></button>
-          <button type="button" data-feature="guests"><span>🙋</span><strong>Gäste</strong><small>Host + 19 Gäste</small></button>
-          <button type="button" data-feature="chat"><span>💬</span><strong>Chat</strong><small>Live schreiben</small></button>
-          <button type="button" data-feature="hearts"><span>💖</span><strong>Herzen</strong><small>Auf den Stream tippen</small></button>
-        </nav>
-
-        <div class="lobby-grid">
-          <section class="panel rooms-panel" aria-labelledby="roomsHeading">
-            <div class="panel-head"><h2 id="roomsHeading">Echte Lives</h2><span id="roomCount" class="badge">0</span></div>
-            <div id="roomList" class="room-list"><p class="empty">Lives werden geladen …</p></div>
-          </section>
-          <section class="panel camera-panel" aria-labelledby="cameraHeading">
-            <div class="panel-head"><h2 id="cameraHeading">Kamera & Ton</h2><span id="mediaInfo" class="badge">Noch aus</span></div>
-            <div class="preview-wrap" id="previewWrap">
-              <video id="localPreviewBg" class="preview-bg" autoplay muted playsinline disablepictureinpicture aria-hidden="true" tabindex="-1"></video>
-              <video id="localPreview" autoplay muted playsinline disablepictureinpicture aria-label="Kamera-Bild"></video>
-              <div id="previewEmpty" class="preview-empty">
-                <div class="preview-art" aria-hidden="true">
-                  <span class="preview-ring ring-one"></span><span class="preview-ring ring-two"></span>
-                  <span class="preview-camera"><svg viewBox="0 0 64 64" role="img"><rect x="8" y="18" width="34" height="28" rx="7"/><path d="M42 27l14-8v26l-14-8z"/><circle cx="25" cy="32" r="7"/></svg></span>
-                  <span class="preview-spark spark-one">✦</span><span class="preview-spark spark-two">♥</span>
-                </div>
-                <strong id="previewEmptyTitle">Deine Bühne wartet</strong>
-                <span id="previewEmptyText">Aktiviere Kamera und Mikrofon für dein Live.</span>
-                <span class="preview-chips"><i>📷 Kamera</i><i>🎙️ Mikrofon</i><i>🔴 Live</i></span>
-              </div>
-            </div>
-            <div class="button-row">
-              <button id="enableMediaBtn" class="secondary" type="button">Kamera aktivieren</button>
-              <button id="flipCameraBtn" class="secondary" type="button">Kamera wechseln</button>
-            </div>
-            <label class="select-field"><span>Filter</span>
-              <select id="filterSelect">
-                <option value="none">Original</option><option value="warm">Warm</option><option value="cool">Kalt</option>
-                <option value="vivid">Kräftig</option><option value="soft">Weich</option><option value="mono">Schwarz-Weiß</option>
-                <option value="neon">Neon</option><option value="rose">Rosa</option><option value="gold">Gold</option>
-              </select>
-            </label>
-            <div class="face-filter-box"><span>Gesichtsfilter</span><div id="faceFilterPickerLobby"></div></div>
-          </section>
-        </div>
+        <label class="title-field lobby-title"><span>Live-Titel</span><input id="liveTitle" maxlength="80" value="Spaß haben ab 18+" autocomplete="off" enterkeyhint="go" aria-label="Live-Titel"></label>
+        <button id="startLiveBtn" class="primary lobby-start" type="button" aria-describedby="lobbyMessage">🔴 Live starten</button>
+        <button id="rejoinLiveBtn" class="secondary" type="button" hidden>↩️ Zurück ins Live</button>
+        <p id="lobbyMessage" class="message" role="status"></p>
+        <span id="mediaInfo" class="badge" hidden>Noch aus</span>
+        <section class="panel rooms-panel" aria-labelledby="roomsHeading">
+          <div class="panel-head"><h2 id="roomsHeading">Echte Lives</h2><span id="roomCount" class="badge">0</span><button id="refreshRoomsBtn" class="secondary compact" type="button">Aktualisieren</button></div>
+          <div id="roomList" class="room-list"><p class="empty">Lives werden geladen …</p></div>
+        </section>
       </section>
 
       <section id="roomView" class="room" hidden>
@@ -146,7 +106,7 @@
                   <button id="overlayHeartBtn" class="overlay-icon-btn overlay-heart" type="button" aria-label="Herzen senden">💖</button>
                 </form>
               </div>
-              <div class="stage-hint">💖 Tippen = Herzen</div>
+              <div id="stageHint" class="stage-hint">💖 Tippen = Herzen</div>
               <div id="stageEmpty" class="stage-empty" hidden>Verbindung wird aufgebaut …</div>
             </div>
 
@@ -174,6 +134,7 @@
                 <button id="cameraBtn" type="button" class="control" aria-label="Kamera" aria-pressed="false" title="Kamera">📷</button>
                 <button id="flipBtn" type="button" class="control" aria-label="Kamera drehen" title="Kamera drehen">🔄</button>
                 <button id="toolsBtn" type="button" class="control" aria-haspopup="menu" aria-expanded="false" aria-controls="toolsMenu" aria-label="Weitere Funktionen" title="Weitere Funktionen">⋯</button>
+                <button id="fullscreenBtn" type="button" class="control" aria-label="Vollbild" aria-pressed="false" title="Vollbild" hidden>⛶</button>
                 <button id="endBtn" type="button" class="control danger" aria-label="Live beenden" title="Live beenden" hidden>⏹️</button>
               </div>
             </div>
@@ -220,6 +181,7 @@
             <section id="guestsPanel" class="panel players-panel" aria-labelledby="playersHeading">
               <div class="panel-head"><h2 id="playersHeading">🙋 Gäste, Spieler &amp; Zuschauer</h2><span id="playerCount" class="badge">0/20</span><button type="button" class="sheet-close" data-sheet-close aria-label="Gäste schließen">×</button></div>
               <p class="panel-note">Im Video: Host + bis 19 Gäste. Zuschauer zählen extra und stehen unten mit Namen.</p>
+              <button id="guestRequestBtn" class="primary compact" type="button" hidden>🙋 Gast werden</button>
               <div id="playerList" class="player-list"></div>
               <div id="guestRequests" class="guest-requests"></div>
               <h3 class="viewer-heading">👁 Zuschauer <span id="viewerCount" class="badge">0</span></h3>

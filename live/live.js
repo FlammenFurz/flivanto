@@ -22,7 +22,8 @@
     screenBusy:false, shareBusy:false, battleBusy:false, giftPending:{}, likeSince:0, leavePromise:null,
     playersSig:'', rankingSig:'', signalChain:Promise.resolve(), tapInFlight:0, mediaToggleAt:0,
     currentLive:null, startArmAt:0, guestRequestedAt:0, guestStatusSeen:'', guestWaitCancelledFor:null,
-    removeArm:{id:0,at:0}, chatPending:null, likesShown:0, pollFails:0, hostHeartHint:false, reconnectBusy:false
+    removeArm:{id:0,at:0}, chatPending:null, likesShown:0, pollFails:0, hostHeartHint:false, reconnectBusy:false,
+    mediaAutoRetryAt:0, hintTimer:null, faceSendWarned:false
   };
 
   const els = {
@@ -44,7 +45,8 @@
     rankChip: $('#rankChip'), guestReqChip: $('#guestReqChip'), guestReqBar: $('#guestReqBar'),
     viewerList: $('#viewerList'), viewerCount: $('#viewerCount'),
     reconnectBar: $('#reconnectBar'), reconnectText: $('#reconnectText'), rejoinBtn: $('#rejoinLiveBtn'),
-    toolsBtn: $('#toolsBtn'), toolsMenu: $('#toolsMenu')
+    toolsBtn: $('#toolsBtn'), toolsMenu: $('#toolsMenu'),
+    fullscreenBtn: $('#fullscreenBtn'), guestRequestBtn: $('#guestRequestBtn'), stageHint: $('#stageHint')
   };
 
   /* Eigene Gesichtsfilter (face-filters.js): Erkennung/Zeichnen nur auf
@@ -55,9 +57,9 @@
     video: () => state.screenStream ? els.preview
       : ($('.video-tile.local .tile-video', els.grid) || els.preview),
     surfaces: [
-      { parent: els.previewWrap, anchor: els.previewWrap, fit: 'contain', mirror: true,
+      { parent: els.previewWrap, anchor: els.previewWrap, fit: 'contain', mirror: () => state.facingMode === 'user',
         visible: () => els.previewWrap.classList.contains('has-video') },
-      { parent: els.stage, anchor: () => $('.video-tile.local', els.grid), fit: 'contain', mirror: true,
+      { parent: els.stage, anchor: () => $('.video-tile.local', els.grid), fit: 'contain', mirror: () => state.facingMode === 'user',
         visible: () => !state.screenStream && state.cameraOn && !!$('.video-tile.local.has-video', els.grid) }
     ],
     onChange: (id, f) => {
@@ -243,6 +245,10 @@
     $$('.video-tile.local video',els.grid).forEach(video=>{ video.srcObject = null; });
   }
   function stopTracks(kind = null){
+    // Sende-Canvas (Gesichtsfilter) sofort mit stoppen, sonst senden
+    // Peers ein eingefrorenes letztes Bild weiter, waehrend die Kamera
+    // neu startet oder schon aus ist. replaceVideoTrack baut es neu.
+    if(!kind || kind === 'video') stopFaceComposite();
     const stream = state.localStream;
     if(!stream) return;
     if(!kind || kind === 'video') detachLocalVideos();
@@ -438,6 +444,7 @@
     }catch(e){ toast(mediaError(e).message); attachPreview(); updateMediaInfo(); applyMediaState(); renderTiles(); }
   }
   function attachPreview(){
+    document.body.classList.toggle('rear-camera', state.facingMode !== 'user');
     const hasVideo = !!state.localStream?.getVideoTracks().some(t=>t.readyState === 'live' && !t.muted && t.enabled);
     els.preview.srcObject = hasVideo ? state.localStream : null;
     if(els.previewBg) els.previewBg.srcObject = hasVideo ? state.localStream : null;
@@ -453,7 +460,7 @@
     els.preview.className = filterClass();
     if(hasVideo){ els.preview.play?.().catch(()=>{}); els.previewBg?.play?.().catch(()=>{}); }
   }
-  function filterClass(){ const v = $('#filterSelect').value; return v === 'none' ? '' : 'filter-' + v; }
+  function filterClass(){ const el = $('#filterSelect'); const v = el ? el.value : 'none'; return v === 'none' ? '' : 'filter-' + v; }
   function updateMediaInfo(){
     const track = state.localStream?.getVideoTracks()[0];
     const s = track?.getSettings?.() || {};
@@ -492,7 +499,7 @@
     if(faceFx.track && faceFx.source === src && faceFx.track.readyState === 'live') return faceFx.track;
     stopFaceComposite();
     const settings = src.getSettings?.() || {};
-    const w = settings.width || 720, h = settings.height || 1280;
+    let w = settings.width || 720, h = settings.height || 1280;
     const canvas = document.createElement('canvas'); canvas.width = w; canvas.height = h;
     const video = document.createElement('video');
     video.muted = true; video.playsInline = true; video.autoplay = true;
@@ -500,6 +507,13 @@
     video.srcObject = new MediaStream([src]);
     document.body.appendChild(video);
     video.play?.().catch(()=>{});
+    if(typeof canvas.captureStream !== 'function'){
+      // Aeltere WebView ohne captureStream: Filter bleibt ehrlich nur
+      // lokal sichtbar statt mit Fehler abzubrechen.
+      if(!state.faceSendWarned){ state.faceSendWarned = true;
+        toast('Gesichtsfilter ist hier nur bei dir sichtbar – dieses Gerät kann ihn nicht mitsenden.'); }
+      video.srcObject = null; video.remove(); return null;
+    }
     faceFx.canvas = canvas; faceFx.ctx = canvas.getContext('2d');
     faceFx.video = video; faceFx.source = src;
     faceFx.stream = canvas.captureStream(Math.min(30, settings.frameRate || 30));
@@ -510,6 +524,12 @@
       faceFx.raf = requestAnimationFrame(draw);
       if(now - lastDraw < 33 || video.readyState < 2) return;
       lastDraw = now;
+      // Echte Bildgroesse statt Settings-Annahme: sonst wuerde das
+      // Sende-Canvas das Bild strecken (kein Crop, aber verzerrt).
+      if(video.videoWidth && (video.videoWidth !== w || video.videoHeight !== h)){
+        w = video.videoWidth; h = video.videoHeight;
+        canvas.width = w; canvas.height = h;
+      }
       faceFx.ctx.drawImage(video, 0, 0, w, h);
       faceCtrl.draw(faceFx.ctx, w, h);
     };
@@ -688,6 +708,7 @@
       return;
     }
     state.busy = true;
+    const hadMedia = !!state.localStream?.active;
     $$('[data-join]',els.roomList).forEach(b=>setBusy(b,true));
     const btn = $('#startLiveBtn');
     const oldText = btn?.textContent;
@@ -703,11 +724,17 @@
       rememberIce(data); enterRoom(data.room); toast(state.mediaNotice || 'Du bist live.');
       els.lobbyMessage.textContent = '';
     }catch(e){
+      // Start fehlgeschlagen = kein Live: Kamera/Mikro wieder aus,
+      // wenn sie nur fuer diesen Start angingen (Vorschau bleibt, wenn
+      // der Nutzer sie vorher selbst aktiviert hatte). Bei Netzfehler
+      // kann das Live serverseitig laufen – dann entscheidet die
+      // aktualisierte Liste/Rejoin, die Kamera geht hier trotzdem aus.
+      if(!hadMedia && !state.room) stopMedia();
       const msg = e.code === 'network'
         ? 'Nicht sicher, ob das Live gestartet ist. Die Liste wird aktualisiert – läuft es, tippe auf „Zurück ins Live“ statt neu zu starten.'
         : e.message;
       toast(msg); els.lobbyMessage.textContent = msg;
-      if(e.code === 'network') loadRooms();
+      if(e.code === 'network' || e.code === 'already_live' || e.status === 409) loadRooms();
     }
     finally{ state.busy = false; $$('[data-join]',els.roomList).forEach(b=>setBusy(b,false));
       if(btn){ btn.disabled = false; btn.classList.remove('is-busy'); btn.removeAttribute('aria-busy'); btn.textContent = oldText; } }
@@ -756,6 +783,9 @@
     if(state.hostFollow && state.hostFollow.hostId !== room.host_id) state.hostFollow = null;
     els.chatInput.value = '';
     els.lobby.hidden = true; els.roomView.hidden = false; setImmersive(true); els.chatList.innerHTML = '<p class="empty" id="chatEmpty">Noch keine Nachrichten. Schreib die erste!</p>'; state.battleSig='';
+    if(els.stageHint){ els.stageHint.hidden = false;
+      clearTimeout(state.hintTimer);
+      state.hintTimer = setTimeout(()=>{ if(els.stageHint) els.stageHint.hidden = true; },4500); }
     updateRoom(room); startPolling(); pollRoom();
     history.replaceState(null,'','#live/' + encodeURIComponent(room.id));
   }
@@ -774,6 +804,8 @@
     // Sofort, nicht erst nach der Server-Antwort: Kamera/Mikro wirklich
     // aus, Peers zu, zurueck in die Lobby. Kein Haengen bei schlechtem Netz.
     setImmersive(false); setArrangeMode(false); showReconnect(false); state.pollFails = 0;
+    clearTimeout(state.hintTimer);
+    if(document.fullscreenElement) document.exitFullscreen?.().catch(()=>{});
     stopPolling(); closeAllPeers(); stopMedia();
     clearTimeout(state.likeTimer); state.likeQueue = 0; state.likeSince = 0;
     if(els.giftDialog.open) els.giftDialog.close();
@@ -818,6 +850,21 @@
       return true;
     }catch(e){ return false; }
     finally{ state.rejoining = false; }
+  }
+  function ensurePublisherMedia(){
+    // Nach Bfcache/App-Wechsel hat pagehide Kamera/Mikro gestoppt.
+    // Als Host/Gast dann einmal neu starten statt mit Avatar-Kachel
+    // stehen zu bleiben. Cooldown verhindert Erlaubnis-Spam, wenn die
+    // Kamera abgelehnt wird; manuell geht es jederzeit ueber 📷/🎙️.
+    if(!state.room || state.leaving || !isPublisher()) return;
+    if(state.localStream?.active || state.mediaPromise || state.mediaRestarting) return;
+    if(Date.now() - state.mediaAutoRetryAt < 30000) return;
+    state.mediaAutoRetryAt = Date.now();
+    const roomId = state.room.id;
+    enableMedia().then(()=>{
+      if(state.room?.id !== roomId){ if(!state.room || !isPublisher()) stopMedia(); return; }
+      closeAllPeers(); syncPeers(); renderTiles();
+    }).catch(e=>{ if(state.room?.id === roomId) toast(e.message); });
   }
   function startPolling(){
     stopPolling();
@@ -915,6 +962,14 @@
     els.endBtn.hidden = !isHost();
     els.guestBtn.hidden = isHost() || state.me?.role === 'guest';
     els.guestBtn.querySelector('span').textContent = state.guestRequested ? 'Anfrage läuft · abbrechen' : 'Gast werden';
+    if(els.guestRequestBtn){
+      els.guestRequestBtn.hidden = isHost() || state.me?.role === 'guest';
+      const guestsFull = publishers(room).filter(x=>x.role === 'guest').length >= MAX_PEOPLE - 1;
+      els.guestRequestBtn.disabled = guestsFull && !state.guestRequested;
+      els.guestRequestBtn.textContent = state.guestRequested
+        ? '⏳ Anfrage läuft · Warten abbrechen'
+        : (guestsFull ? '🙋 Alle 19 Gästeplätze belegt' : '🙋 Gast werden');
+    }
     els.guestCount.textContent = players(room).length + '/20'; renderTiles(); renderPlayers(); renderRanking(); renderBattle(); renderGame(); syncPeers();
     if(beforePublishing && state.me && !isPublisher()){
       // Gast-Freigabe entzogen/entfernt: sofort nicht mehr senden.
@@ -1269,8 +1324,10 @@
         return;
       }
       if(state.room?.id !== roomId) return;
+      const hadMedia = !!state.localStream?.active;
       try{ await enableMedia(); }
       catch(e){
+        if(!hadMedia) stopMedia();
         api('/live/heartbeat',{method:'POST',body:{room_id:roomId,publishing:false}}).catch(()=>{});
         throw e;
       }
@@ -1305,7 +1362,8 @@
       const data = await api('/live/heartbeat',{method:'POST',body:{room_id:roomId,publishing:true}});
       approved = true;
       if(state.room?.id !== roomId) return;
-      await enableMedia();
+      const hadMedia = !!state.localStream?.active;
+      try{ await enableMedia(); }catch(e){ if(!hadMedia) stopMedia(); throw e; }
       if(state.room?.id !== roomId){ if(!state.room || !isPublisher()) stopMedia(); return; }
       state.guestRequested = false; closeAllPeers(); updateRoom(data.room);
       toast(state.mediaNotice || 'Der Host hat dich als Gast angenommen.');
@@ -1800,18 +1858,10 @@
   function bind(){
     $('#startLiveBtn').onclick = startLive;
     $('#refreshRoomsBtn').onclick = loadRooms;
-    $('#enableMediaBtn').onclick = async e => {
-      const btn = e.currentTarget; if(btn.disabled) return;
-      setBusy(btn,true); const old = btn.textContent; btn.textContent = '⏳ Kamera startet …';
-      try{ await enableMedia(); toast(state.mediaNotice || 'Kamera und Mikrofon sind bereit.'); }
-      catch(err){ toast(err.message); }
-      finally{ setBusy(btn,false); btn.textContent = old; }
-    };
+    const enableBtn = $('#enableMediaBtn'); if(enableBtn) enableBtn.onclick = async () => { try{ await enableMedia(); }catch(err){ toast(err.message); } };
     $('#flipCameraBtn').onclick = flipCamera;
-    $('#filterSelect').onchange = () => { attachPreview(); renderTiles(); };
     if(faceCtrl){
       faceCtrl.buildPicker($('#faceFilterPicker'));
-      faceCtrl.buildPicker($('#faceFilterPickerLobby'));
       // Tippen im Filter-Bereich darf das Mehr-Menue nicht schliessen.
       $('#faceFilterPicker')?.addEventListener('click', e => e.stopPropagation());
     }
@@ -1846,6 +1896,23 @@
     $('#flipBtn').onclick = flipCamera;
     $('#screenBtn').onclick = toggleScreen;
     els.guestBtn.onclick = becomeGuest;
+    if(els.guestRequestBtn) els.guestRequestBtn.onclick = becomeGuest;
+    if(els.fullscreenBtn){
+      const fsOk = !!document.fullscreenEnabled && !!document.documentElement.requestFullscreen;
+      els.fullscreenBtn.hidden = !fsOk;
+      if(fsOk){
+        els.fullscreenBtn.onclick = async () => {
+          try{
+            if(document.fullscreenElement) await document.exitFullscreen();
+            else await els.roomView.requestFullscreen();
+          }catch(e){ toast('Vollbild geht hier nicht. Das Live füllt schon den ganzen Bildschirm.'); }
+        };
+        document.addEventListener('fullscreenchange',()=>{
+          els.fullscreenBtn.setAttribute('aria-pressed',String(!!document.fullscreenElement));
+          els.fullscreenBtn.textContent = document.fullscreenElement ? '🗗' : '⛶';
+        });
+      }
+    }
     $('#gamesBtn').onclick = () => goFeature('games');
     $('#giftBtn').onclick = () => goFeature('gifts');
     $('#battleBtn').onclick = () => goFeature('battle');
@@ -1931,6 +1998,7 @@
         return;
       }
       if(e.target.closest('button,input,select,a,.live-chat-overlay,.stage-top,.guest-req-bar')) return;
+      if(els.stageHint) els.stageHint.hidden = true;
       const r = els.stage.getBoundingClientRect();
       flyHeart(e.clientX-r.left,e.clientY-r.top); queueLike();
     });
@@ -1994,6 +2062,7 @@
     // Beenden/Verlassen laeuft weiter ueber leaveRoom.
     window.addEventListener('pagehide',()=>{
       setImmersive(false);
+      if(document.fullscreenElement) document.exitFullscreen?.().catch(()=>{});
       stopPolling(); closeAllPeers(); stopMedia();
     });
     window.addEventListener('pageshow',e=>{
@@ -2001,12 +2070,12 @@
         setImmersive(true); startPolling();
         const roomId = state.room.id;
         recoverRoom(roomId).then(ok=>{
-          if(!ok && state.room?.id === roomId){ heartbeat(); pollRoom(); }
+          if(!ok && state.room?.id === roomId){ heartbeat(); pollRoom(); ensurePublisherMedia(); }
         });
       }
     });
     window.addEventListener('online',()=>{ if(state.room){ setConnection(null,'Verbindung da, prüfe Live …'); heartbeat(); pollRoom(); } else loadRooms(); });
-    document.addEventListener('visibilitychange',()=>{ if(!document.hidden && state.room){ heartbeat(); pollRoom(); } });
+    document.addEventListener('visibilitychange',()=>{ if(!document.hidden && state.room){ heartbeat(); pollRoom(); ensurePublisherMedia(); } });
     applyHash();
   }
 
