@@ -216,3 +216,7 @@ input[type=range]{min-height:36px;accent-color:#ff2e7e}
 
 /* Snapshot 48 (KI4): Lade-Zustand der YouTube-Pruefung sichtbar */
 .ytStage[aria-busy=true]{opacity:.75}
+
+/* Snapshot 49 (KI2): Mini-Player-Uebernahme der Shell sichtbar -
+   lokaler Player pausiert dann, kein doppelter Ton. */
+.ytMiniHint{margin:8px 2px 0;padding:9px 11px;border-radius:12px;background:rgba(0,207,255,.10);border:1px solid rgba(0,207,255,.45);color:#d6f4ff;font-size:12.5px;line-height:1.45}

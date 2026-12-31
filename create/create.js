@@ -265,9 +265,33 @@ async function listDrafts(){show('draftsView');
    die Pruefung fehl oder ist der Server nicht erreichbar, wird NICHTS
    geladen (fail-closed, kein Umgehen ueber lokale Titel-Abfrage).
    Ohne YOUTUBE_API_KEY ehrliche Meldung im Hinweis-Bereich, Link
-   einfuegen und Merken geht trotzdem. Keine erfundenen Zahlen. */
+   einfuegen und Merken geht trotzdem. Keine erfundenen Zahlen.
+   Snapshot 49 (KI2, Aufgaben 311-320): Video-Start meldet sich per
+   postMessage an die Shell ({type:'flivanto:yt-play',videoId,title}),
+   damit deren Mini-Player beim Reiterwechsel weiterlaufen kann
+   (diese Seite wird dann entladen, der lokale Player endet damit).
+   Uebernimmt die Shell, pausiert der lokale Player (Meldung
+   'flivanto:yt-pause'/'flivanto:yt-mini' von der Shell) statt doppelt
+   Ton zu machen. Wird hier gestoppt/gewechselt/moderiert, meldet
+   'flivanto:yt-stop' der Shell, dass kein Mini-Player starten darf. */
 const YT_CATS=[['🎵 Musik','Musik Hits'],['🔥 Hardtekk','Hardtekk Mix'],['🎮 Gaming','Gaming'],['🔴 Live','Live-Streams'],['😄 Comedy','Comedy'],['🎙 Podcasts','Podcasts'],['📰 Nachrichten','Nachrichten heute'],['🎬 Doku','Dokumentation']];
-let ytCurrent=null,ytShowAll=false,ytSearchSeq=0,ytLoadSeq=0,ytLoadPending=false;
+let ytCurrent=null,ytShowAll=false,ytSearchSeq=0,ytLoadSeq=0,ytLoadPending=false,ytPlayingId=null;
+function ytSetMiniHint(on){const h=$('#ytMiniHint');if(h)h.hidden=!on}
+// Start an die Shell melden (Mini-Player-Uebernahme beim
+// Reiterwechsel). Nur in der Shell (iframe), standalone nichts.
+function ytNotifyPlay(){if(parent===window||!ytCurrent)return;
+ try{parent.postMessage({type:'flivanto:yt-play',videoId:ytCurrent.id,
+  title:String(ytCurrent.title||'YouTube-Video').slice(0,200)},location.origin)}catch(e){}}
+// Hier gestoppt/gewechselt/blockiert: Shell darf keinen (alten)
+// Mini-Player mehr starten. NICHT beim Entladen der Seite senden -
+// genau dann soll der Mini-Player ja uebernehmen.
+function ytNotifyStop(){if(!ytPlayingId)return;ytPlayingId=null;ytSetMiniHint(false);
+ if(parent===window)return;
+ try{parent.postMessage({type:'flivanto:yt-stop'},location.origin)}catch(e){}}
+// Shell-Mini-Player hat uebernommen: lokaler Player pausiert
+// (Iframe raus = kein Ton mehr), Video bleibt hier bereit.
+function ytPauseLocal(){if(!ytCurrent||!ytPlayingId)return;
+ ytPlayingId=null;ytShowThumb();ytSetMiniHint(true)}
 function ytNotice(msg,kind){const n=$('#ytNotice');if(!n)return;
  if(!msg){n.hidden=true;return}
  n.className='ytNotice'+(kind?' '+kind:'');$('#ytNoticeText').textContent=msg;n.hidden=false}
@@ -336,7 +360,7 @@ function ytSyncSaveBtn(){const b=$('#ytSaveBtn');if(!b||!ytCurrent)return;
  b.textContent=saved?'♥ Gemerkt':'♥ Merken';
  b.classList.toggle('saved',saved);b.setAttribute('aria-pressed',String(saved));
  b.title=saved?'Tippen zum Entfernen':'Video merken'}
-function ytClearStage(){ytCurrent=null;$('#ytPlayer').innerHTML='';
+function ytClearStage(){ytNotifyStop();ytCurrent=null;$('#ytPlayer').innerHTML='';
  $('#ytBigPlay').hidden=true;$('#ytStageHint').hidden=false;ytShowMeta()}
 // Server-Pruefung: liefert {ok,title,author} oder zeigt den Grund
 // (Verwarnung/Sperre/nicht erreichbar) als bleibenden Hinweis.
@@ -363,7 +387,11 @@ async function ytLoadChecked(id,title,author,play,start){
  if(!chk.ok){ytClearStage();return false}
  ytNotice('');ytLoad(id,chk.title||title,chk.author||author,start);
  if(play)ytPlay();return true}
-function ytLoad(id,title,author,start){ytCurrent={id,title:title||'',author:author||'',start:start||0};
+function ytLoad(id,title,author,start){
+ // Neues Video ersetzt ein laufendes: altes darf nicht als
+ // Mini-Player weiterlaufen (bei play=true meldet ytPlay danach neu).
+ ytNotifyStop();
+ ytCurrent={id,title:title||'',author:author||'',start:start||0};
  ytShowThumb();ytShowMeta()}
 function ytShowThumb(){if(!ytCurrent)return;const pl=$('#ytPlayer');pl.innerHTML='';
  const img=document.createElement('img');img.className='ytThumb';
@@ -379,8 +407,14 @@ function ytPlay(){if(!ytCurrent)return toast('Erst einen YouTube-Link einfügen.
  f.title=ytCurrent.title||'YouTube-Video';f.loading='lazy';
  f.allow='accelerometer; autoplay; encrypted-media; picture-in-picture';
  f.allowFullscreen=true;f.referrerPolicy='strict-origin-when-cross-origin';
- pl.appendChild(f);$('#ytBigPlay').hidden=true;$('#ytStageHint').hidden=true}
+ pl.appendChild(f);$('#ytBigPlay').hidden=true;$('#ytStageHint').hidden=true;
+ ytPlayingId=ytCurrent.id;ytSetMiniHint(false);ytNotifyPlay()}
 function stopYoutube(){
+ // Bewusst gestoppt (Ansichtwechsel in der Seite, Hintergrund,
+ // Live/Kamera): Shell-Mini-Player darf nicht (wieder) starten.
+ // Beim Reiterwechsel der Shell wird diese Seite dagegen einfach
+ // entladen, ohne stopYoutube - dann uebernimmt der Mini-Player.
+ ytNotifyStop();
  // Laufende Pruefung/Suche entwerten: sonst startet ein Video
  // (mit Ton) erst NACH dem Verlassen der Ansicht bzw. im
  // Hintergrund, und eine spaete Suche stiehlt den Fokus.
@@ -560,7 +594,16 @@ function ytInit(){const cats=$('#ytCats');
   $$('.ytPill').forEach(x=>x.classList.toggle('active',x.dataset.q===e.target.value.trim()))});
  $('#ytAllBtn').onclick=()=>{ytShowAll=!ytShowAll;ytRenderSaved()};
  ytRenderSaved();ytRenderRecent();
- document.addEventListener('visibilitychange',()=>{if(document.hidden)stopYoutube()});
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)ytPauseLocal()}); // Mini-Player der Shell laeuft weiter, kein yt-stop
+ // Shell hat mit dem Mini-Player uebernommen (Reiterwechsel, Seite
+ // bleibt geladen): lokaler Player pausiert, kein doppelter Ton.
+ // Nur echte Shell-Nachrichten (gleiche Herkunft, Absender=Parent).
+ addEventListener('message',e=>{
+  if(parent===window||e.origin!==location.origin||e.source!==parent)return;
+  const type=e.data&&e.data.type;
+  if(type==='flivanto:yt-pause'||type==='flivanto:yt-mini'||type==='flivanto:yt-takeover')
+   ytPauseLocal();
+  else if(type==='flivanto:yt-mini-closed')ytSetMiniHint(false)});
  ytSyncSaved()}
 async function ytSyncSaved(){
  // Konto-Abgleich: Server ist Wahrheit (anderes Geraet/Moderation).
@@ -642,7 +685,7 @@ function openArea(name,path){stopYoutube();stopCamera(true);
  if(parent!==window)parent.postMessage(ev,location.origin);else location.href=path}
 buildFilters();buildEffects();ytInit();
 window.FlivantoCreate={startCamera,stopCamera,show,FILTERS,EFFECTS,faceFilters:faceCtrl,
- youtube:{idFromLink:ytIdFromLink,parseLink:ytParseLink,load:ytLoadChecked,play:ytPlay,stop:stopYoutube,saved:ytSaved,search:ytOpenSearch}};
+ youtube:{idFromLink:ytIdFromLink,parseLink:ytParseLink,load:ytLoadChecked,play:ytPlay,pause:ytPauseLocal,stop:stopYoutube,saved:ytSaved,search:ytOpenSearch,playingId:()=>ytPlayingId}};
 function applyHash(){let h=location.hash.slice(1);
  if(!h){try{h=localStorage.getItem('flivantoCreateIntent')||'';localStorage.removeItem('flivantoCreateIntent')}catch(e){}}
  if(h==='camera')startCamera();else if(h==='drafts')listDrafts();
