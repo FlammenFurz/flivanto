@@ -451,7 +451,7 @@ nav .ico img{width:24px;height:24px;border:0;border-radius:50%;
 <div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" aria-hidden="true"><div class="card"><h2 id="sheetTitle"></h2><div id="sheetBody"></div>
 <div class="actions"><button type="button" class="primary" id="sheetClose">Schließen</button></div></div></div>
 <script>
-const VERSION='2026.12.31-75';
+const VERSION='2026.12.31-76';
 const $=s=>document.querySelector(s);
 async function api(path,body){
  // Snapshot 47 (151): nie endlos haengen (Formular bliebe fuer immer
@@ -461,11 +461,19 @@ async function api(path,body){
   const r=await fetch(path,{method:body?'POST':'GET',credentials:'same-origin',
    headers:{'content-type':'application/json','x-flivanto-csrf':'1'},
    body:body?JSON.stringify(body):undefined,signal:c.signal});
-  let d={};try{d=await r.json()}catch(e){
-   /* 79 (3301): Abbruch beim JSON-Lesen ist kein Erfolg –
-      sonst meldete z. B. die Registrierung „Fast geschafft“,
-      obwohl die Antwort nie ankam (Fake-Erfolg). */
-   if(e&&e.name==='AbortError')throw e}
+  let d={};try{
+   /* 80 (3402): Nicht-JSON mit HTTP 200 (Proxy/HTML-Fehlerseite)
+      ist kein Erfolg – sonst meldete z. B. die Registrierung
+      „Fast geschafft“, obwohl der Server gar nicht geantwortet
+      hat (Fake-Erfolg). Leere Antwort (204) bleibt ok. */
+   if(typeof r.text==='function'){
+    const txt=await r.text();
+    d=txt&&txt.trim()?JSON.parse(txt):{}}
+   else d=await r.json();
+  }catch(e){
+   /* 79 (3301): Abbruch beim JSON-Lesen ist kein Erfolg. */
+   if(e&&e.name==='AbortError')throw e;
+   throw new Error('Antwort nicht verstanden. Bitte erneut versuchen.')}
   /* 79 (3301/3302): Kaputte Antwort-Typen (null, Zahl, Text,
      Liste) ehrlich als leere Antwort werten statt TypeError
      auf Englisch im Formular bzw. in der Mail-Hilfe. */
@@ -735,12 +743,13 @@ try{history.replaceState(navStateOf(navStack[0]),'',navCleanUrl())}catch(e){}
 // Snapshot 50 (KI9): Menue bleibt ordentlich, auch wenn der Admin-Knopf
 // sichtbar ist (dann ungerade Knopfzahl im Konto-Raster): Abmelden
 // nimmt die letzte Reihe ganz, statt halb leer zu stehen.
-function setAdminMenu(user){const admin=!!(user&&user.can_admin&&String(user.username||'').toLowerCase()==='mrflammenfurz'); // Snapshot 72: Admin nur MrFlammenfurz
+function setAdminMenu(user){const admin=!!(user&&user.can_admin===true&&String(user.username||'').toLowerCase()==='mrflammenfurz'); // Snapshot 72: Admin nur MrFlammenfurz; 80 (3407): nur echtes true
  $('#mAdminMod').hidden=!admin;$('#mLogout').classList.toggle('wide',admin)}
 // Snapshot 52 (KI9): Dating steht erst im Menue, wenn das eigene
 // Dating-Profil selbst erstellt wurde (Erstellen geht ueber Profil).
 // Ohne Dating nimmt Posteingang die letzte Reihe ganz.
-function setDatingMenu(created){$('#mDating').hidden=!created;
+function setDatingMenu(created){created=created===true; /* 80 (3407) */
+ $('#mDating').hidden=!created;
  $('#mInbox').classList.toggle('wide',!created)}
 /* Snapshot 53 (KI9): Profilbild in der Shell. Quelle ist avatar_url
    aus /api/me (user) oder /api/me/profile (profile) – Profil hat
@@ -752,7 +761,11 @@ function safeAvatarUrl(v){v=String(v||'');
  return /^(https:\/\/|\/(?!\/))/.test(v)?v:null}
 function paintAvatar(el,user,url,fallback){
  if(!el)return;
- const name=(user&&(user.display_name||user.username))||'';
+ /* 80 (3401/3407): Kaputte Typen (Zahl/Objekt) duerfen weder
+    crashen (name.trim) noch als [object Object] erscheinen. */
+ const raw=user&&(typeof user.display_name==='string'&&user.display_name
+  ?user.display_name:user.username);
+ const name=typeof raw==='string'?raw:'';
  const letter=([...name.trim()][0]||'').toUpperCase()||fallback||'👤'; /* 75 (2908): Emoji nicht halbieren */
  el.textContent='';
  if(!url){el.textContent=letter;return}
@@ -778,11 +791,11 @@ function setShellUser(user,profile){
   shellAvatarUrl=safeAvatarUrl(user.avatar_url);
  if(!user&&!profile){shellUser=null;shellAvatarUrl=null}
  const u=shellUser;
- $('#drawerName').textContent=
-  (u&&(u.display_name||u.username))||'Mein Profil';
- $('#drawerHandle').textContent=u&&u.username?'@'+u.username:'';
- const who=u?((u.display_name||u.username||'')
-   +(u.username&&u.display_name?' (@'+u.username+')':'')):'';
+ const uName=u&&typeof u.username==='string'?u.username:'';
+ const dName=u&&typeof u.display_name==='string'?u.display_name:'';
+ $('#drawerName').textContent=dName||uName||'Mein Profil';
+ $('#drawerHandle').textContent=uName?'@'+uName:'';
+ const who=(dName||uName)+(uName&&dName?' (@'+uName+')':'');
  const profLabel='Mein Profil öffnen'+(who?': '+who:'');
  $('#drawerUser').setAttribute('aria-label',profLabel);
  $('#avatarBtn').setAttribute('aria-label',profLabel);
@@ -802,7 +815,7 @@ async function refreshDatingMenu(){if(!currentUser||datingMenuLoading)return;
  try{const d=await api('/api/me/profile');
   if(currentUser!==who){stale=true;return}
   setShellUser(currentUser,d.profile||null);
-  setDatingMenu(!!(d.profile&&d.profile.dating_profile_created))}
+  setDatingMenu(!!(d.profile&&d.profile.dating_profile_created===true)) /* 80 (3407) */}
  catch(e){if(currentUser!==who)stale=true
   /* sonst: letzter bekannter Stand bleibt stehen */}
  finally{datingMenuLoading=false;
@@ -1093,7 +1106,7 @@ addEventListener('message',e=>{
  if(e.data&&e.data.type==='flivanto:yt-query'){
   if(ytMiniState.frame&&ytMiniState.videoId)
    ytMiniNotify({type:'flivanto:yt-state',videoId:ytMiniState.videoId,
-    title:ytMiniState.title,playing:ytMiniState.playing,ended:ytMiniState.ended});
+    title:ytMiniState.title,playing:ytMiniState.playing,ended:ytMiniState.ended,error:ytMiniState.error});
   else ytMiniNotify({type:'flivanto:yt-stopped',reason:'none',videoId:null});
   return}
  if(e.data==='flivanto:yt-stop'||(e.data&&e.data.type==='flivanto:yt-stop')){
@@ -1104,7 +1117,7 @@ addEventListener('message',e=>{
   // Snapshot 57 (KI5): Live-Anschauen/Starten meldet reason:'live' –
   // Grund behalten, damit die Shell ein verspaetetes yt-play im
   // laufenden Live ablehnt. Anderer Stopp = kein Echo an create.
-  ytMiniStop(e.data&&e.data.reason==='live'?'live':'create');return}
+  ytMiniStop(e.data&&['live','account','session','close','stop'].includes(e.data.reason)?e.data.reason:'create');return} /* 80: Grund ehrlich behalten */
  if(e.data&&(e.data.type==='flivanto:avatar-updated'
    ||e.data.type==='flivanto:profile-updated')
    &&'avatar_url' in e.data){
@@ -1204,7 +1217,8 @@ async function bootFetch(path,deadline){
   if(r.status===401){const e=new Error('Nicht angemeldet');e.code=401;throw e}
   if(!r.ok)throw new Error(typeof d.error==='string'&&d.error
    ?d.error:('Fehler '+r.status));
-  if(d&&d.ok===false)throw new Error(d.error||'Antwort nicht in Ordnung');
+  if(d&&d.ok===false)throw new Error(typeof d.error==='string'&&d.error
+   ?d.error:'Antwort nicht in Ordnung'); /* 80 (3401): kein [object Object] */
   return d;
  }catch(e){
   throw e&&e.name==='AbortError'?new Error('Zeitüberschreitung'):e;
@@ -1255,7 +1269,7 @@ async function boot(afterLogin,loginUser){
     if(!check(d))throw new Error('unvollständig');
     if(path==='/api/me')user=d.user;
     if(path==='/api/me/profile'){bootProfile=d.profile;
-     datingCreated=!!(d.profile&&d.profile.dating_profile_created)}
+     datingCreated=!!(d.profile&&d.profile.dating_profile_created===true)} /* 80 (3407) */
     if(path==='/api/me/moderation'){
      if((d.warnings||[]).some(w=>w&&typeof w==='object'
        &&!w.seen_at&&w.status==='active')) /* 79 (3309): null-Eintrag kein Boot-Problem */
@@ -1277,6 +1291,13 @@ async function boot(afterLogin,loginUser){
   let finishing=false;
   const finish=async()=>{
    if(finishing)return;finishing=true;
+   /* 80 (3401): Kaputter User (z. B. Username als Zahl) aus
+      Login-/Me-Antwort darf per „Trotzdem weiter“ weder in die
+      App noch die Problem-Seite tot stehen lassen. */
+   if(!user||typeof user.username!=='string'||!user.username){
+    currentUser=null;authAnim.stop();showForm('login',false);
+    $('#msg').textContent='Bitte melde dich erneut an.';
+    $('#bLogin').focus({preventScroll:true});return}
    $('#bootNext').disabled=true;$('#bootRetry').disabled=true;
    currentUser=user;setAdminMenu(user);setDatingMenu(datingCreated);
    setShellUser(user,bootProfile);
@@ -1317,6 +1338,10 @@ async function boot(afterLogin,loginUser){
   if(user){authAnim.problem();
    let finishing=false;
    $('#bootNext').onclick=async()=>{if(finishing)return;finishing=true;
+    if(!user||typeof user.username!=='string'||!user.username){
+     currentUser=null;authAnim.stop();showForm('login',false);
+     $('#msg').textContent='Bitte melde dich erneut an.';
+     $('#bLogin').focus({preventScroll:true});return} /* 80 (3401) */
     $('#bootNext').disabled=true;$('#bootRetry').disabled=true;currentUser=user;
     setAdminMenu(user);setShellUser(user,null);refreshDatingMenu();
     authAnim.welcome(user);
@@ -1556,7 +1581,7 @@ function syncNavFromFrame(){
    (anschauen oder selbst starten, inkl. Videochat/Vollbild),
    Schliessen, yt-stop und Session-Ende entfernen es wirklich. */
 const YT_MINI_ORIGIN='https://www.youtube-nocookie.com';
-let ytMiniState={videoId:null,title:'',playing:false,ended:false,frame:null,ready:false};
+let ytMiniState={videoId:null,title:'',playing:false,ended:false,error:false,frame:null,ready:false};
 function ytMiniIsLiveSrc(src){
  try{return /(^|\/)live(\/|$)/.test(new URL(src,location.href).pathname)}
  catch(e){return /^(\.\/|\/)?live\//.test(String(src||''))}}
@@ -1565,7 +1590,7 @@ function ytMiniNotify(data){
  try{const w=$('#frame').contentWindow;if(w)w.postMessage(data,location.origin)}catch(e){}}
 function ytMiniSyncBtn(){
  const t=$('#ytMiniToggle');if(!t)return;
- const playing=ytMiniState.playing&&!ytMiniState.ended;
+ const playing=ytMiniState.playing&&!ytMiniState.ended&&!ytMiniState.error;
  t.textContent=playing?'⏸':'▶';
  t.setAttribute('aria-pressed',String(playing));
  t.setAttribute('aria-label',(playing?'Pause: ':'Abspielen: ')
@@ -1599,9 +1624,9 @@ function ytMiniPlay(videoId,title,start){
  if(ytMiniState.videoId===id&&ytMiniState.frame){
   // Gleiches Lied: iframe NICHT neu laden, nur weiter abspielen.
   // Nach Ende an die (ggf. neue) Startzeit, sonst Position halten.
-  if(ytMiniState.ended){const s=Math.floor(Number(start));
+  if(ytMiniState.ended||ytMiniState.error){const s=Math.floor(Number(start));
    ytMiniCommand('seekTo',[Number.isFinite(s)&&s>0&&s<=86400?s:0,true]);
-   ytMiniState.ended=false}
+   ytMiniState.ended=false;ytMiniState.error=false}
   ytMiniCommand('playVideo');ytMiniState.playing=true;ytMiniSyncBtn();
   return true}
  const sec=Math.floor(Number(start));
@@ -1620,7 +1645,7 @@ function ytMiniPlay(videoId,title,start){
     {event:'listening',id:'flivanto-yt-mini',channel:'widget'}),YT_MINI_ORIGIN)}catch(e){}});
   host.appendChild(f);ytMiniState.frame=f}
  f.title=name;f.src=src;
- ytMiniState.videoId=id;ytMiniState.playing=true;ytMiniState.ended=false;
+ ytMiniState.videoId=id;ytMiniState.playing=true;ytMiniState.ended=false;ytMiniState.error=false;
  ytMiniState.ready=false; // Pause vor Embed-Ready wird bei onReady nachgeholt
  ytMiniSyncBtn();return true}
 function ytMiniStop(reason){
@@ -1635,7 +1660,7 @@ function ytMiniStop(reason){
  const videoId=ytMiniState.videoId;
  ytMiniCommand('pauseVideo');ytMiniCommand('stopVideo');
  if(f){f.removeAttribute('src');if(f.parentNode)f.parentNode.removeChild(f)}
- ytMiniState={videoId:null,title:'',playing:false,ended:false,frame:null,ready:false};
+ ytMiniState={videoId:null,title:'',playing:false,ended:false,error:false,frame:null,ready:false};
  if(box){box.hidden=true;box.classList.remove('big')}
  const titleBtn=$('#ytMiniTitle');if(titleBtn)titleBtn.textContent='';
  ytMiniSyncBtn();
@@ -1646,9 +1671,9 @@ function ytMiniStop(reason){
  return true}
 function ytMiniToggle(){
  if(!ytMiniState.frame)return;
- if(ytMiniState.ended){
+ if(ytMiniState.ended||ytMiniState.error){
   ytMiniCommand('seekTo',[0,true]);ytMiniCommand('playVideo');
-  ytMiniState.ended=false;ytMiniState.playing=true;
+  ytMiniState.ended=false;ytMiniState.error=false;ytMiniState.playing=true;
  }else if(ytMiniState.playing){
   ytMiniCommand('pauseVideo');ytMiniState.playing=false;
  }else{
@@ -1661,14 +1686,14 @@ function ytMiniBroadcast(){
  if(!ytMiniState.frame||!ytMiniState.videoId)return;
  ytMiniNotify({type:'flivanto:yt-state',videoId:ytMiniState.videoId,
   title:ytMiniState.title,playing:ytMiniState.playing,
-  ended:ytMiniState.ended})}
+  ended:ytMiniState.ended,error:ytMiniState.error})}
 $('#ytMiniToggle').onclick=ytMiniToggle;
 $('#ytMiniClose').onclick=()=>{
  const box=$('#ytMini'),hadFocus=box&&box.contains(document.activeElement);
  ytMiniStop('close');
  if(hadFocus){const b=document.querySelector('#nav button.on')||$('#menuBtn');
   if(b)b.focus({preventScroll:true})}};
-$('#ytMiniTitle').onclick=()=>go('create/index.html#youtube');
+$('#ytMiniTitle').onclick=()=>go(ytMiniState.videoId?'create/index.html#youtube&v='+ytMiniState.videoId:'create/index.html#youtube'); /* 80: genau das Mini-Video */
 addEventListener('message',e=>{
  // Zustandsmeldungen des YouTube-Embeds (eigene Origin, eigenes iframe).
  if(e.origin!==YT_MINI_ORIGIN||!ytMiniState.frame
@@ -1681,9 +1706,9 @@ addEventListener('message',e=>{
   // als Befehl ins Leere und das Video lief trotz Pause-Zeichen.
   if(!ytMiniState.playing&&!ytMiniState.ended)ytMiniCommand('pauseVideo');
   return}
- if(d.event==='onError'){ytMiniState.playing=false;ytMiniState.ended=true;ytMiniSyncBtn();ytMiniBroadcast();return}
+ if(d.event==='onError'){ytMiniState.playing=false;ytMiniState.ended=false;ytMiniState.error=true;ytMiniSyncBtn();ytMiniBroadcast();return} /* 80: Fehler ist kein Ende */
  if(d.event!=='onStateChange')return;
- if(d.info===1){ytMiniState.playing=true;ytMiniState.ended=false}
+ if(d.info===1){ytMiniState.playing=true;ytMiniState.ended=false;ytMiniState.error=false}
  else if(d.info===2){ytMiniState.playing=false}
  else if(d.info===0){ytMiniState.playing=false;ytMiniState.ended=true}
  else return;
@@ -1957,7 +1982,9 @@ function navApply(prev,dir){
    if(navTop()&&navTop().area==='app'
     &&!(navTop().kind==='sub'&&navTop().subId===p.id))
     navPush({kind:'sub',area:'app',subId:p.id,label:p.label})}}}
+let hashFromPop=false; /* 80 (3403): Hashchange aus Traversierung */
 addEventListener('popstate',e=>{
+ hashFromPop=true;setTimeout(()=>{hashFromPop=false},0);
  navUiBackPending=false;clearTimeout(navUiBackTimer); /* 73 (2701) */
  const st=e.state;
  /* Eintrag von vor einem Reload / fremder Eintrag: nie wieder
@@ -2133,6 +2160,10 @@ async function checkUpdate(restore){
 // Snapshot 41: News-Feed mit echten Updates, neueste zuerst.
 // Snapshot 45: Aufgaben 51-100, fuenf KIs.
 const NEWS=[
+ {date:'31.12.2026',version:'2026.12.31-76',title:'Aufgaben 3401–3500, alle 8 Spiele fehlerfrei, kein neues Spiel',
+  removed:['Kein neues Spiel – weiter genau 8 Spiele, erst laufen alle fehlerfrei','Stille Fake-Erfolge entfernt: falsche Wallet-, Live-, Raum-, Umfrage-, Event- und Block-Angaben werden ehrlich abgelehnt oder wirklich geehrt','Geist-Züge nach Raumwechsel, falsche Gleichstand-Sitze und Geheimnisse aus kaputtem altem Spielstand entfernt'],
+  added:['Live-Kamera bis 1080×1920, wenn das Handy es kann','YouTube-Fehler ehrlich als nicht abspielbar statt als Ende, Mini-Titel öffnet genau das laufende Video'],
+  fixed:['Alle 8 Spiele komplett durchgespielt: Mensch, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory, Quiz – Bot Tim/Lisa normal, Spieler kann Bot-Platz übernehmen, Spielfeld genau angepasst, Bildschirm bleibt beim Ziehen fest, Würfel in Spielerfarbe, Mitte App-Logo, Würfeln erst nach Zugende','Start/Home: kaputte Kontodaten und Nicht-JSON-Antworten ehrlich statt Fake-Erfolg, Handy-Zurück genau eins zurück, Erste Schritte überspringbar','Live: entfernter Gast gibt Kamera und Mikro wirklich frei, Spiel-, Battle- und Umfrage-Knöpfe nicht doppelt sendbar, 71 Geschenke nur im Live, YouTube stoppt bei Live','YouTube bleibt in Flivanto, Mini-Player läuft beim Reiterwechsel weiter ohne Doppelton, Konto-Sperre stoppt ehrlich, Suche ohne Schlüssel ehrlich, Link und Merken gehen','Chat/Dating: fremde, gesperrte und unverifizierte Personen ehrlich ausgeblendet, Block und Raum-Bann gelten echt, Koordinaten nie gezeigt, Bilder ohne Standort-Daten','Profil/Wallet: Stadt nur als echter Stadtname, Erfolg nur mit widerspruchsfreiem Server-Echo, Guthaben wird nie gesenkt und nur Überschuss ist ausgebbar, Geschenke nur im Live, Admin nur MrFlammenfurz','Backend/Moderation: private Räume wirklich privat, Minderjährigen-Schutz, Hass- und Anbahnungs-Erkennung strenger, Doku, Nachrichten, Gesundheit und Hardtekk frei, CSAM sofort permanent, Haupt-Admin nie gesperrt','Nur Ich bin kein Roboter, keine Beispiel-Videos, kein Upload']},
  {date:'31.12.2026',version:'2026.12.31-75',title:'Aufgaben 3301–3400, alle 8 Spiele fehlerfrei, kein neues Spiel',
   removed:['Kein neues Spiel – weiter genau 8 Spiele, erst laufen alle fehlerfrei','Alte Einladungen, Anfragen und Swipes leben nach Entblocken nicht mehr wieder auf','Falsche Punkte und Geheimnisse aus kaputtem altem Spielstand entfernt'],
   added:['Handy-Zurück geht genau eins zurück, erst am Anfang beendet es die App'],
@@ -2372,15 +2403,30 @@ function renderNews(){
 $('#mNews').onclick=()=>openNews();
 /* 66 (2005): #news auch dann oeffnen, wenn der Anker erst bei
    schon offener App gesetzt wird (Lesezeichen/Link). */
+/* 80 (3403/3405): Letzter Hash, um manuell geleerten Hash von
+   der Traversierung zurueck vom fremden Hash zu unterscheiden. */
+let lastShellHash=location.hash==='#news'?'#news':'';
 addEventListener('hashchange',()=>{
+ const hashNow=location.hash,hashPrev=lastShellHash;
+ lastShellHash=hashNow;
+ /* Traversierung (Zurueck/Vor) hat popstate schon behandelt –
+    ihr Hashchange darf keinen Extra-Schritt nehmen (z. B.
+    #news ueber Onboarding, Zurueck-Kette). */
+ if(hashFromPop&&!hashNow){hashFromPop=false;return}
+ hashFromPop=false;
  /* 79 (3303/3305): Fremder Hash (z. B. #foo per Link/Adress-
     zeile) legt einen Browser-Eintrag mit kopierter Shell-ID –
     ohne Eingriff war das ein toter Zurueck-Druck (sichtbar
     nichts, erst der zweite ging eins zurueck). Die Shell
     kennt nur #news: fremden Hash-Eintrag gleich wieder
     nehmen, sichtbarer Schritt bleibt derselbe. */
- if(location.hash&&location.hash!=='#news'){history.back();return}
- if(location.hash!=='#news')return;
+ if(hashNow&&hashNow!=='#news'){history.back();return}
+ /* 80 (3403/3405): Hash manuell geleert (#news weg oder leerer
+    Anker) legt denselben toten Eintrag – gleich wieder nehmen,
+    sichtbarer Schritt (Home/News) bleibt. Kommt das Leeren von
+    der Traversierung weg vom fremden Hash, nichts obendrauf. */
+ if(!hashNow){if(hashPrev===''||hashPrev==='#news')history.back();
+  return}
  /* 71: Der Hash-Wechsel selbst hat einen Browser-Eintrag
     gelegt. Am Gate/waehrend des Starts wird er gleich wieder
     genommen und der Wunsch gemerkt (News nach dem Anmelden als
@@ -2403,13 +2449,28 @@ addEventListener('hashchange',()=>{
    Profilbild-Stand aus avatar_url, News aus NEWS[0], Einladung
    ist ehrlich App-Link + Benutzername (kein erfundener Code). */
 function onboardingKey(user){
- const id=user&&(user.id!=null?user.id:user.username);
- return id==null||id==='' ? null : 'flivanto:onboarding:v1:'+String(id)}
+ /* 80 (3406): ID und Benutzername getrennt – sonst markierte
+    Konto mit ID 123 die Ersten Schritte fuer den User „123“
+    (ohne ID in der Antwort) faelschlich als gesehen. */
+ if(user&&user.id!=null&&user.id!=='')
+  return 'flivanto:onboarding:v1:id:'+String(user.id);
+ if(user&&typeof user.username==='string'&&user.username)
+  return 'flivanto:onboarding:v1:user:'+user.username;
+ return null}
+function onboardingOldKey(user){
+ /* Alt-Key nur fuer ID-Konten als gesehen anerkennen (bestehende
+    Konten sehen die Schritte nicht erneut); fuer reine
+    Username-Konten war er mehrdeutig. */
+ return user&&user.id!=null&&user.id!==''
+  ?'flivanto:onboarding:v1:'+String(user.id):null}
 function onboardingSeen(user){
  const key=onboardingKey(user);if(!key)return true;
+ const old=onboardingOldKey(user);
  if(onboardingSeenMemory.has(key))return true;
- try{if(localStorage.getItem(key))return true}catch(e){}
- try{if(sessionStorage.getItem(key))return true}catch(e){}
+ try{if(localStorage.getItem(key)
+   ||(old&&localStorage.getItem(old)))return true}catch(e){}
+ try{if(sessionStorage.getItem(key)
+   ||(old&&sessionStorage.getItem(old)))return true}catch(e){}
  return false}
 function markOnboardingSeen(via){
  const key=onboardingKey(onboardingUser);
