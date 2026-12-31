@@ -30,8 +30,8 @@
             <li>🎥 <strong>Selbst starten:</strong> Kamera antippen, Titel wählen, „Live starten“ – du bist Host.</li>
             <li>👁 <strong>Zuschauen:</strong> Unten ein echtes Live antippen. Kamera und Mikro bleiben aus.</li>
             <li>🙋 <strong>Gast werden:</strong> Im Live anfragen, Host entscheidet. Im Video: Host + bis 19 Gäste, also 20 Leute.</li>
-            <li>💬 <strong>Text oder Sprache:</strong> Text tippen und ➤, oder 🎙️ aufnehmen, ⏹ senden, ✕ abbrechen.</li>
-            <li>🎁 <strong>Geschenke nur im Live:</strong> <span id="explainerGiftCount">71</span> Geschenke, nur an den Host, nie an dich selbst.</li>
+            <li>💬 <strong>Text oder Sprache:</strong> Text tippen und ➤, oder 🎙️ aufnehmen (max. 2 Min. mit Timer), ⏹ Vorschau anhören, ➤ senden, ✕ verwerfen.</li>
+            <li>🎁 <strong>Geschenke nur im Live:</strong> <span id="explainerGiftCount">71</span> Geschenke, nur an den Host, nie an dich selbst. ⭐ Premium-Geschenke sind nur gekennzeichnet – jeder kann sie mit Coins senden, kein Premium-Abo nötig.</li>
             <li>🎭 <strong>Filter:</strong> 18 frei, 6 besondere mit ⭐ nur mit Premium (🔒 = gesperrt, im Shop freischalten).</li>
             <li>▶️ <strong>YouTube stoppt:</strong> Sobald du ein Live startest oder anschaust, geht YouTube aus.</li>
             <li>↩️ <strong>Zurück-Taste:</strong> Einmal drücken geht genau eins zurück – erst Fenster/Panel/Spielansicht zu, dann raus ins Lobby-Menü, erst ganz am Anfang geht die App zu.</li>
@@ -111,13 +111,19 @@
                   <button type="button" data-emoji="👍" aria-label="Emoji Daumen hoch einfügen">👍</button>
                   <button type="button" data-emoji="🙏" aria-label="Emoji Bitte/Danke einfügen">🙏</button>
                 </div>
+                <div id="voicePreview" class="voice-preview" hidden>
+                  <button id="voicePreviewPlayBtn" class="overlay-icon-btn" type="button" aria-label="Vorschau anhören">▶</button>
+                  <span id="voicePreviewTime" aria-live="polite">0:00</span>
+                  <button id="voicePreviewSendBtn" class="overlay-icon-btn overlay-send" type="button" aria-label="Sprachnachricht senden">➤</button>
+                  <button id="voicePreviewDiscardBtn" class="overlay-icon-btn overlay-voice-cancel" type="button" aria-label="Sprachnachricht verwerfen, nichts senden">✕</button>
+                </div>
                 <form id="chatForm" class="chat-form overlay-chat-form">
                   <label class="overlay-input-wrap">
                     <input id="chatInput" maxlength="300" placeholder="Text oder 🎙️ …" autocomplete="off" enterkeyhint="send" aria-label="Live-Chat Nachricht">
                     <button id="emojiBtn" class="overlay-emoji-btn" type="button" aria-label="Emoji einfügen" aria-expanded="false">😊</button>
                   </label>
                   <button id="overlaySendBtn" class="overlay-icon-btn overlay-send" type="submit" aria-label="Nachricht senden" hidden>➤</button>
-                  <button id="overlayVoiceBtn" class="overlay-icon-btn" type="button" aria-label="Sprachnachricht aufnehmen, nochmal tippen zum Senden" aria-pressed="false">🎙️</button>
+                  <button id="overlayVoiceBtn" class="overlay-icon-btn" type="button" aria-label="Sprachnachricht aufnehmen, maximal 2 Minuten" aria-pressed="false">🎙️</button>
                   <button id="overlayVoiceCancelBtn" class="overlay-icon-btn overlay-voice-cancel" type="button" aria-label="Aufnahme abbrechen, nichts senden" hidden>✕</button>
                   <button id="overlayGuestsBtn" class="overlay-icon-btn" type="button" aria-label="Gäste anzeigen">🙋</button>
                   <button id="overlayGiftBtn" class="overlay-icon-btn" type="button" aria-label="Geschenk senden">🎁</button>
@@ -220,7 +226,7 @@
 
     <dialog id="giftDialog" class="gift-dialog">
       <form method="dialog" class="dialog-head"><h2 id="giftDialogHeading">Geschenk senden · 71</h2><button class="icon-button" aria-label="Schließen">×</button></form>
-      <p class="dialog-note" id="giftDialogNote">Geschenke gibt es nur im Live. Der Preis wird serverseitig geprüft und atomar abgebucht. Ab 100 Coins erst antippen, dann nochmal tippen zum Senden. 🗳️❓📊🎡🎵 starten serverseitig echte Aktionen im Live (Abstimmung, Frage, Umfrage, Glücksrad-Ergebnis, Song-Warteschlange).</p>
+      <p class="dialog-note" id="giftDialogNote">Geschenke gibt es nur im Live. ⭐ Premium-Geschenke sind nur gekennzeichnet und für alle mit Coins sendbar (kein Premium-Abo nötig). Der Preis wird serverseitig geprüft und atomar abgebucht. Ab 100 Coins erst antippen, dann nochmal tippen zum Senden. 🗳️❓📊🎡🎵 starten serverseitig echte Aktionen im Live (Abstimmung, Frage, Umfrage, Glücksrad-Ergebnis, Song-Warteschlange).</p>
       <div id="giftAction" class="gift-action" hidden>
         <h3 id="giftActionTitle"></h3>
         <p id="giftActionNote" class="panel-note"></p>

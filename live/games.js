@@ -1,12 +1,17 @@
-/* Snapshot 90 (KI2, 4419): Einzige Katalog-Quelle fuer Live-Spiele.
-   live.js baut die Karten hieraus (Filter: genau diese 8 Typen in
-   dieser Reihenfolge, kein 9. Spiel, unbekannte Eintraege werden
-   ignoriert). Daten unveraendert, nur desc ergaenzt.
-   Snapshot 86 (KI2, 4011-4020): Katalog geprueft, genau 8 Spiele.
-   Bot Tim/Lisa normal + Platz uebernehmbar nur im Raum ohne Live;
-   im Live nur Host+Gaeste, keine Bots. Reihenfolge/Typen/Zahlen =
-   Vertrag Raum/Feed/Live, nicht aendern. */
-window.FLIVANTO_LIVE_GAMES = [
+/* Snapshot 92 (KI4, 4631-4640): Katalog gegen Engine
+   (src/game-engine.js GAMES/ACTIVE_GAME_TYPES) geprueft:
+   genau diese 8 Typen in dieser Reihenfolge, min/max/Titel
+   identisch, kein 9. Spiel. Katalog + Eintraege eingefroren,
+   damit kein Skript ein Spiel hinzufuegen/umschreiben kann
+   (live.js filtert zusaetzlich auf diese 8 Typen).
+   Bot Tim/Lisa normal + Platz uebernehmbar nur im Raum ohne
+   Live; im Live nur Host+Gaeste, keine Bots (Engine runBots
+   wird im Live nicht aufgerufen, legacy.js spielt nur mit
+   echten Host/Gast-Sitzen). Reihenfolge/Typen/Zahlen =
+   Vertrag Raum/Feed/Live, nicht aendern.
+   Snapshot 90 (KI2, 4419): Einzige Katalog-Quelle fuer
+   Live-Spiele, live.js baut die Karten hieraus. */
+window.FLIVANTO_LIVE_GAMES = Object.freeze([
   {type:'ludo',title:'Mensch ärgere dich nicht',icon:'🎲',min:2,max:4,category:'board',desc:'echtes Kreuzbrett'},
   {type:'vier-gewinnt',title:'Vier gewinnt',icon:'🔴',min:2,max:2,category:'board',desc:'Stein in Spalte werfen'},
   {type:'tic-tac-toe',title:'Tic-Tac-Toe',icon:'❌',min:2,max:2,category:'board',desc:'X beginnt, drei in einer Reihe'},
@@ -15,4 +20,4 @@ window.FLIVANTO_LIVE_GAMES = [
   {type:'domino',title:'Domino',icon:'🁢',min:2,max:4,category:'tiles',desc:'Stein an ein offenes Ende legen'},
   {type:'memory',title:'Memory',icon:'🧠',min:2,max:4,category:'memory',desc:'Paare finden, Paar = nochmal dran'},
   {type:'quiz',title:'Quiz',icon:'❓',min:2,max:4,category:'quiz',desc:'alle antworten gleichzeitig, Punkte sammeln'}
-];
+].map((g) => Object.freeze(g)));

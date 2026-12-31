@@ -1302,3 +1302,9 @@ body.in-room .panel{overscroll-behavior:contain}
 .gift-card.is-premium-gift em{color:#fbbf24}
 .lobby-face-filters .ff-lock,.face-filter-menu .ff-lock{font-size:13px}
 @media(prefers-reduced-motion:reduce){.gift-card.is-premium-gift{box-shadow:none}}
+
+/* 92: Sprach-Vorschau als kleine Symbol-Leiste im Chat-Overlay */
+.voice-preview{pointer-events:auto;display:flex;align-items:center;gap:7px;width:fit-content;padding:5px;border:1px solid rgba(255,255,255,.28);border-radius:999px;background:rgba(8,7,22,.62);backdrop-filter:blur(8px);color:#fff}
+.voice-preview[hidden]{display:none}
+.voice-preview span{min-width:34px;text-align:center;font-size:13px;font-weight:900;font-variant-numeric:tabular-nums}
+.voice-preview .overlay-icon-btn{flex-basis:38px;width:38px;height:38px}
