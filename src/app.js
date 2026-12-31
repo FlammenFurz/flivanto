@@ -45,9 +45,10 @@ function isMainAdmin(u) {
 function roleOf(u) {
   if (isMainAdmin(u)) return 'superadmin';
   const r = u && u.role in ROLES ? u.role : 'user';
-  // Legacy-Flag is_admin zaehlt wie in moderation.js als mind. admin,
-  // sonst bliebe ein Flag-Admin ohne role-Spaltenwert ausgesperrt.
-  return u && (u.is_admin === 1 || u.is_admin === true) && ROLES[r] < ROLES.admin ? 'admin' : r;
+  // Snapshot 75: Admin nur MrFlammenfurz. Fremde Konten mit
+  // is_admin/role=admin|superadmin in der DB bekommen hoechstens
+  // moderator, nie Admin (Wallet-Floor bleibt unberuehrt).
+  return ROLES[r] > ROLES.moderator ? 'moderator' : r;
 }
 const SESSION_DAYS = 30;
 const TOKEN_HOURS = 24;

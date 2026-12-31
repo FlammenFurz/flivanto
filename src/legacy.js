@@ -149,9 +149,9 @@ const ADMIN_ROLES=['user','moderator','admin','superadmin'];
 function effectiveRole(u){
   if(isMainAdmin(u))return 'superadmin';
   const r=u&&ADMIN_ROLES.includes(u.role)?u.role:'user';
-  // is_admin-Flag = mind. admin (wie app.js/moderation.js), auch wenn
-  // die role-Spalte noch auf 'user'/'moderator' steht.
-  return u&&u.is_admin&&roleRank(r)<roleRank('admin')?'admin':r;
+  // Snapshot 75: Admin nur MrFlammenfurz. Fremde is_admin/role=
+  // admin|superadmin geben hoechstens moderator, nie Admin.
+  return roleRank(r)>roleRank('moderator')?'moderator':r;
 }
 function roleRank(role){return Math.max(0,ADMIN_ROLES.indexOf(role))}
 function selfUser(u){const rank=roleRank(effectiveRole(u));return {id:u.id,username:u.username,display_name:u.display_name,email:u.email,city:u.city??null,email_verified:true,capabilities:{moderation:rank>=1,admin_panel:rank>=2}}}
@@ -2418,12 +2418,10 @@ async function ensureAdminPanelSchema(env){
   // Haupt-Admin superadmin, Admin-Rollen ohne Flag bekommen das Flag.
   await env.DB.batch([
     env.DB.prepare("UPDATE users SET role='superadmin',is_admin=1,is_main_admin=1 WHERE lower(username)=? AND (is_admin=1 OR is_main_admin=1 OR role IN ('admin','superadmin'))").bind(MAIN_ADMIN_USERNAME),
-    env.DB.prepare("UPDATE users SET role='superadmin',is_admin=1 WHERE is_main_admin=1"),
-    env.DB.prepare("UPDATE users SET role='admin' WHERE is_admin=1 AND COALESCE(role,'user') IN ('user','moderator')"),
-    // Snapshot 42: Rang allein zaehlt (app.js/moderation.js) - Flag
-    // nachziehen statt Rang zu loeschen. Die alte Degradierung haette
-    // einen Rang-Haupt-Admin auf 'user' gesetzt und den Floor entfernt.
-    env.DB.prepare("UPDATE users SET is_admin=1 WHERE role IN ('admin','superadmin')"),
+    // Snapshot 75: Admin nur MrFlammenfurz - fremde is_main_admin/
+    // is_admin/Admin-Raenge werden auf moderator gedeckelt, nie
+    // Admin geschenkt (Wallet wird dabei nicht angefasst/gesenkt).
+    env.DB.prepare("UPDATE users SET role='moderator',is_admin=0,is_main_admin=0 WHERE lower(username)<>? AND (is_main_admin=1 OR is_admin=1 OR role IN ('admin','superadmin'))").bind(MAIN_ADMIN_USERNAME),
     env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_admin_audit_created ON admin_audit_log(created_at DESC,id DESC)'),
     env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_shop_purchases_created ON shop_purchases(created_at DESC,id DESC)'),
     env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_videos_moderation ON videos(moderation_status,created_at DESC)'),
@@ -3376,18 +3374,37 @@ async function handleLive(request,env,url,path){
   return json({ok:true,live,current_live:mine,live_enabled:true,preview_only:false,likes_enabled:true,gift_sending_enabled:true,live_gift_sending_enabled:true,gifts_live_only:true,transport:'webrtc-mesh',...liveIceServers(env),empty_reason:live.length?null:'no_live'});
  }
  const body=request.method==='POST'?await safeBody(request):{};
- const roomId=String(body.room_id||body.live_session_id||url.searchParams.get('room_id')||'').slice(0,80);
+ // Snapshot 75 (KI8, 2971): room_id/live_session_id strikt Text -
+ // String([roomId]) wirkte echt im Raum (Chat/Join/Geschenk).
+ if(path.startsWith('live/')&&((body.room_id!==undefined&&body.room_id!==null&&typeof body.room_id!=='string')
+   ||(body.live_session_id!==undefined&&body.live_session_id!==null&&typeof body.live_session_id!=='string')))
+  return json({ok:false,code:'invalid_room_id',error:'Ungültiges Live.'},400);
+ const roomId=(typeof body.room_id==='string'&&body.room_id?body.room_id
+   :typeof body.live_session_id==='string'&&body.live_session_id?body.live_session_id
+   :url.searchParams.get('room_id')||'').slice(0,80);
  if(path==='youtube/saved'&&['GET','POST','DELETE'].includes(request.method)){
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS youtube_saved (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,video_id TEXT NOT NULL CHECK(length(video_id)=11),title TEXT,author TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(user_id,video_id))').run();
   if(request.method==='GET'){const rows=await env.DB.prepare('SELECT video_id,title,author,created_at FROM youtube_saved WHERE user_id=? ORDER BY created_at DESC LIMIT 100').bind(me.id).all();return json({ok:true,saved:rows.results||[]})}
-  const vid=String(body.video_id||url.searchParams.get('video_id')||'');if(!/^[A-Za-z0-9_-]{11}$/.test(vid))return json({ok:false,error:'Ungültige YouTube-Video-ID.'},400);
+  // Snapshot 75 (KI8, 2980): strikt Text - ['abcdefghijk'] merkte echt,
+  // Objekt-Titel wurde '[object Object]' (Router: youtube/* laeuft ueber
+  // moderation.js, dies ist Defense in Depth fuer den Direktpfad).
+  if((body.video_id!==undefined&&typeof body.video_id!=='string')
+     ||(body.title!==undefined&&body.title!==null&&typeof body.title!=='string')
+     ||(body.author!==undefined&&body.author!==null&&typeof body.author!=='string'))
+   return json({ok:false,error:'Ungültige YouTube-Angaben.'},400);
+  const vid=typeof body.video_id==='string'&&body.video_id?body.video_id:(url.searchParams.get('video_id')||'');if(!/^[A-Za-z0-9_-]{11}$/.test(vid))return json({ok:false,error:'Ungültige YouTube-Video-ID.'},400);
   if(request.method==='DELETE'){await env.DB.prepare('DELETE FROM youtube_saved WHERE user_id=? AND video_id=?').bind(me.id,vid).run();return json({ok:true})}
-  await env.DB.prepare('INSERT INTO youtube_saved (user_id,video_id,title,author) VALUES (?,?,?,?) ON CONFLICT(user_id,video_id) DO UPDATE SET title=excluded.title,author=excluded.author').bind(me.id,vid,String(body.title||'').slice(0,200)||null,String(body.author||'').slice(0,120)||null).run();
+  await env.DB.prepare('INSERT INTO youtube_saved (user_id,video_id,title,author) VALUES (?,?,?,?) ON CONFLICT(user_id,video_id) DO UPDATE SET title=excluded.title,author=excluded.author').bind(me.id,vid,(typeof body.title==='string'?body.title:'').slice(0,200)||null,(typeof body.author==='string'?body.author:'').slice(0,120)||null).run();
   return json({ok:true});
  }
  if(request.method==='POST'&&path==='live/start'){
   {const rl=await liveRate(env,me,'start',10);if(rl)return rl}
-  const title=stripInvisible(String(body.title||'Flivanto Live')).trim().slice(0,80)||'Flivanto Live';
+  // Snapshot 75 (KI8, 2971): Titel/force_new strikt - Array-Titel
+  // startete echt, Objekt wurde '[object Object]'.
+  if((body.title!==undefined&&body.title!==null&&typeof body.title!=='string')
+     ||(body.force_new!==undefined&&typeof body.force_new!=='boolean'))
+   return json({ok:false,error:'Titel bitte als Text.'},400);
+  const title=stripInvisible(typeof body.title==='string'&&body.title?body.title:'Flivanto Live').trim().slice(0,80)||'Flivanto Live';
   {const modErr=await moderateLiveText(env,me,title,'live-title','Das Live wurde nicht gestartet.');if(modErr)return modErr}
   const existing=await env.DB.prepare("SELECT id FROM live_rooms WHERE host_id=? AND status='live' ORDER BY created_at DESC LIMIT 1").bind(me.id).first().catch(()=>null);
   if(existing&&body.force_new!==true){const er=await liveRoomRow(env,existing.id);return json({ok:false,code:'already_live',error:'Du hast schon ein Live laufen.',room:er?await liveRoomView(env,er,me.id):null},409)}
@@ -3434,7 +3451,7 @@ async function handleLive(request,env,url,path){
   {const rl=await liveRate(env,me,'event_remind',30);if(rl)return rl} // Snapshot 62 (KI8, 1674)
   // Snapshot 62 (KI8, 1675): erfundenes Event ehrlich 404 statt
   // ok:true + Junk-Zeile (kein FK auf live_event_reminders).
-  const eventId=Number(body.event_id);
+  const eventId=body.event_id; // Snapshot 75 (KI8, 2972): strikt, kein Number('1'/[1]/true)
   if(!Number.isSafeInteger(eventId)||eventId<1)return json({ok:false,error:'Event fehlt.'},400);
   const ev=await env.DB.prepare(`SELECT e.id FROM live_events e JOIN users u ON u.id=e.host_id
     WHERE e.id=? AND e.starts_at>datetime('now','-1 hour') AND ${eligibleTarget('u')}
@@ -3546,10 +3563,10 @@ async function handleLive(request,env,url,path){
  }
  if(request.method==='POST'&&path==='live/signal'){
   {const rl=await liveRate(env,me,'signal',600);if(rl)return rl}
-  const recipientId=Number(body.recipient_id),kind=String(body.kind||''),payload=typeof body.payload==='string'?body.payload:JSON.stringify(body.payload||{});
+  const recipientId=body.recipient_id,kind=typeof body.kind==='string'?body.kind:'',payload=typeof body.payload==='string'?body.payload:''; // Snapshot 75 (KI8, 2973): strikt
   let parsed=null;try{parsed=JSON.parse(payload)}catch(e){}
   const validPayload=parsed&&((kind==='ice'&&typeof parsed.candidate==='string'&&parsed.candidate.length<=4096)||((kind==='offer'||kind==='answer')&&parsed.type===kind&&typeof parsed.sdp==='string'&&parsed.sdp.length<=60000));
-  if(!Number.isInteger(recipientId)||recipientId===me.id||!['offer','answer','ice'].includes(kind)||payload.length>65536||!validPayload)
+  if(!Number.isSafeInteger(recipientId)||recipientId<1||recipientId===me.id||!['offer','answer','ice'].includes(kind)||payload.length>65536||!validPayload)
    return json({ok:false,error:'Ungültiges Live-Signal.'},400);
   if(!(await liveParticipant(env,roomId,recipientId)))return json({ok:false,error:'Empfänger ist nicht mehr im Live.'},404);
   // Offer = Publizieren: nur Host/freigegebener Gast mit Kamera an.
@@ -3570,7 +3587,12 @@ async function handleLive(request,env,url,path){
   const words=String(set?.keywords||'').split(',').map(x=>x.trim().toLowerCase()).filter(Boolean);
   if(room.host_id!==me.id&&words.some(w=>text.toLowerCase().includes(w)))return json({ok:false,code:'live_keyword',error:'Diese Nachricht wurde durch einen Stichwort-Filter gestoppt.'},403);
   {const modErr=await moderateLiveText(env,me,text,'chat','Die Nachricht wurde nicht gesendet.');if(modErr)return modErr}
-  const cmid=/^[A-Za-z0-9_-]{8,80}$/.test(String(body.client_msg_id||''))?String(body.client_msg_id):null;
+  // Snapshot 75 (KI8, 2980): client_msg_id strikt - Array/Zahl wurde
+  // still verworfen und die Nachricht ohne Dedupe gesendet.
+  if(body.client_msg_id!==undefined&&body.client_msg_id!==null&&body.client_msg_id!==''
+     &&(typeof body.client_msg_id!=='string'||!/^[A-Za-z0-9_-]{8,80}$/.test(body.client_msg_id)))
+   return json({ok:false,error:'Ungültige Nachrichten-ID.'},400);
+  const cmid=typeof body.client_msg_id==='string'&&body.client_msg_id?body.client_msg_id:null;
   if(cmid){const dup=await env.DB.prepare('SELECT id,bubble_design FROM live_messages WHERE room_id=? AND user_id=? AND client_msg_id=?').bind(roomId,me.id,cmid).first().catch(()=>null);
    if(dup)return json({ok:true,duplicate:true,id:dup.id,bubble_design:parseBubbleDesign(dup.bubble_design)})}
   let r;try{r=await env.DB.prepare("INSERT INTO live_messages (room_id,user_id,kind,body,bubble_design,client_msg_id) VALUES (?,?,'chat',?,(SELECT bubble_design FROM users WHERE id=?),?)").bind(roomId,me.id,text,me.id,cmid).run()}
@@ -3592,9 +3614,11 @@ async function handleLive(request,env,url,path){
   // Geschenke nur im Live: handleLive verlangt vorher aktiven Raum +
   // Teilnehmer (not_in_live/live_ended), Host kann sich selbst nichts
   // senden, Block = 404. Ausserhalb (gifts/send) bleibt es 403/404.
-  const giftName=String(body.gift_name||body.gift||'');
-  const price=LIVE_GIFT_PRICES[giftName];
-  const idem=String(body.idempotency_key||'').slice(0,100);
+  // Snapshot 75 (KI8, 2974): gift_name/idempotency_key strikt Text -
+  // ['Rose']/['key'] buchten echt ab.
+  const giftName=typeof body.gift_name==='string'?body.gift_name:typeof body.gift==='string'?body.gift:'';
+  const price=Object.prototype.hasOwnProperty.call(LIVE_GIFT_PRICES,giftName)?LIVE_GIFT_PRICES[giftName]:undefined;
+  const idem=typeof body.idempotency_key==='string'?body.idempotency_key.slice(0,100):'';
   if(!price||!/^[A-Za-z0-9_-]{8,100}$/.test(idem))return json({ok:false,error:'Geschenk oder Idempotency-Key fehlt.'},400);
   if(room.host_id===me.id)return json({ok:false,error:'Du kannst dir im eigenen Live kein Geschenk senden.'},400);
   if(await liveBlocked(env,me.id,room.host_id))return json({ok:false,error:'Dieses Live ist nicht verfügbar.'},404);
@@ -3696,7 +3720,7 @@ async function handleLive(request,env,url,path){
   {const rl=await liveRate(env,me,'gift_effect_complete',60);if(rl)return rl} // Snapshot 62 (KI8, 1674)
   const modRow=await env.DB.prepare('SELECT 1 x FROM live_moderators WHERE room_id=? AND user_id=?').bind(roomId,me.id).first().catch(()=>null);
   if(room.host_id!==me.id&&!modRow)return json({ok:false,error:'Nur Host oder Moderator schliesst Geschenk-Effekte ab.'},403);
-  const effectId=Number(body.effect_id);
+  const effectId=body.effect_id; // Snapshot 75 (KI8, 2975): strikt
   if(!Number.isSafeInteger(effectId)||effectId<1)return json({ok:false,error:'Effekt fehlt.'},400);
   const row=await env.DB.prepare('SELECT * FROM live_gift_effects WHERE id=? AND room_id=?').bind(effectId,roomId).first().catch(()=>null);
   if(!row)return json({ok:false,error:'Effekt nicht gefunden.'},404);
@@ -3839,7 +3863,7 @@ async function handleLive(request,env,url,path){
  if(request.method==='POST'&&path==='live/mute'){
   if(!canMod)return json({ok:false,error:'Nur Host oder Moderator.'},403);
   {const rl=await liveRate(env,me,'mute',30);if(rl)return rl} // Snapshot 62 (KI8, 1674)
-  const uid=Number(body.user_id);if(!Number.isSafeInteger(uid)||uid<1||uid===room.host_id)return json({ok:false,error:'Host kann nicht stummgeschaltet werden.'},400);
+  const uid=body.user_id;if(!Number.isSafeInteger(uid)||uid<1||uid===room.host_id)return json({ok:false,error:'Host kann nicht stummgeschaltet werden.'},400);
   // Snapshot 62 (KI8, 1675): nur echte Teilnehmer stummschalten.
   if(!(await liveParticipant(env,roomId,uid)))
    return json({ok:false,error:'Diese Person ist nicht in diesem Live.'},404);
@@ -3853,7 +3877,8 @@ async function handleLive(request,env,url,path){
   if(!canMod)return json({ok:false,error:'Nur Host oder Moderator.'},403);
   {const rl=await liveRate(env,me,'message_delete',60);if(rl)return rl} // Snapshot 62 (KI8, 1674)
   // Snapshot 62 (KI8, 1675): ehrlich 404, wenn nichts geloescht wurde.
-  const del=await env.DB.prepare('DELETE FROM live_messages WHERE room_id=? AND id=?').bind(roomId,Number(body.message_id)).run();
+  if(!Number.isSafeInteger(body.message_id)||body.message_id<1)return json({ok:false,error:'Ungültige Nachricht.'},400); // Snapshot 75 (KI8, 2976): true loeschte Nachricht 1
+  const del=await env.DB.prepare('DELETE FROM live_messages WHERE room_id=? AND id=?').bind(roomId,body.message_id).run();
   if(!del.meta?.changes)return json({ok:false,error:'Nachricht nicht gefunden.'},404);
   return json({ok:true});
  }
@@ -3905,7 +3930,11 @@ async function handleLive(request,env,url,path){
  if(request.method==='POST'&&path==='live/battle/challenge'){
   {const rl=await liveRate(env,me,'battle',30);if(rl)return rl} // Snapshot 62 (KI8, 1674)
   if(!isHost)return json({ok:false,error:'Nur der Host startet ein Battle.'},403);
-  const opp=String(body.opponent_room_id||'').slice(0,80);
+  // Snapshot 75 (KI8, 2977): opponent/mode strikt - Array-Gegner
+  // startete echt, Tippfehler-Modus wurde still 'solo'.
+  if(typeof body.opponent_room_id!=='string'||(body.mode!==undefined&&!['solo','team'].includes(body.mode)))
+   return json({ok:false,error:'Gegner-Live oder Battle-Modus ungültig.'},400);
+  const opp=body.opponent_room_id.slice(0,80);
   const other=await liveRoomRow(env,opp);
   if(!other||other.status!=='live'||opp===roomId)return json({ok:false,error:'Gegner-Live nicht gefunden.'},404);
   const runningBattle=await env.DB.prepare("SELECT id FROM live_battles WHERE (room_id IN (?,?) OR opponent_room_id IN (?,?)) AND (status='pending' OR (status='active' AND ends_at>datetime('now'))) LIMIT 1").bind(roomId,opp,roomId,opp).first();
@@ -3916,7 +3945,8 @@ async function handleLive(request,env,url,path){
  if(request.method==='POST'&&path==='live/battle/decide'){
   {const rl=await liveRate(env,me,'battle',30);if(rl)return rl} // Snapshot 62 (KI8, 1674)
   if(!isHost)return json({ok:false,error:'Nur der Host entscheidet.'},403);
-  const b=await env.DB.prepare("SELECT * FROM live_battles WHERE id=? AND opponent_room_id=? AND status='pending'").bind(Number(body.battle_id),roomId).first();
+  if(!Number.isSafeInteger(body.battle_id)||body.battle_id<1)return json({ok:false,error:'Ungültiges Battle.'},400); // Snapshot 75 (KI8, 2977)
+  const b=await env.DB.prepare("SELECT * FROM live_battles WHERE id=? AND opponent_room_id=? AND status='pending'").bind(body.battle_id,roomId).first();
   if(!b)return json({ok:false,error:'Battle-Anfrage nicht gefunden.'},404);
   // Snapshot 68 (KI8, 2272): accept:"false" startete das Battle.
   if(typeof body.accept!=='boolean')return json({ok:false,error:'Bitte Battle annehmen oder ablehnen.'},400);
@@ -3928,7 +3958,8 @@ async function handleLive(request,env,url,path){
  if(request.method==='POST'&&path==='live/battle/rematch'){
   {const rl=await liveRate(env,me,'battle',30);if(rl)return rl} // Snapshot 62 (KI8, 1674)
   if(!isHost)return json({ok:false,error:'Nur der Host startet die Revanche.'},403);
-  const prev=await env.DB.prepare('SELECT * FROM live_battles WHERE id=? AND (room_id=? OR opponent_room_id=?)').bind(Number(body.battle_id),roomId,roomId).first();
+  if(!Number.isSafeInteger(body.battle_id)||body.battle_id<1)return json({ok:false,error:'Ungültiges Battle.'},400); // Snapshot 75 (KI8, 2977)
+  const prev=await env.DB.prepare('SELECT * FROM live_battles WHERE id=? AND (room_id=? OR opponent_room_id=?)').bind(body.battle_id,roomId,roomId).first();
   if(!prev)return json({ok:false,error:'Battle nicht gefunden.'},404);
   if(prev.status==='pending')return json({ok:false,error:'Diese Battle-Anfrage läuft noch.'},409);
   const prevEnds=prev.ends_at?Date.parse(String(prev.ends_at).replace(' ','T')+'Z'):0;
@@ -3992,13 +4023,14 @@ async function handleLive(request,env,url,path){
   {const modErr=await moderateLiveText(env,me,answer,'chat','Die Antwort wurde nicht gespeichert.');if(modErr)return modErr}
   // Snapshot 71 (KI8, 2577): gleiche Antwort wiederholt = duplicate,
   // andere Antwort ueberschreibt die gegebene nicht mehr still.
-  const existingQ=await env.DB.prepare('SELECT answer,status FROM live_questions WHERE room_id=? AND id=?').bind(roomId,Number(body.question_id)).first().catch(()=>null);
+  if(!Number.isSafeInteger(body.question_id)||body.question_id<1)return json({ok:false,error:'Ungültige Frage.'},400); // Snapshot 75 (KI8, 2978)
+  const existingQ=await env.DB.prepare('SELECT answer,status FROM live_questions WHERE room_id=? AND id=?').bind(roomId,body.question_id).first().catch(()=>null);
   if(!existingQ)return json({ok:false,error:'Frage nicht gefunden.'},404);
   if(existingQ.status==='answered'||existingQ.answer){
    if(existingQ.answer===answer)return json({ok:true,duplicate:true});
    return json({ok:false,code:'already_answered',error:'Diese Frage ist schon beantwortet.'},409);
   }
-  const upd=await env.DB.prepare("UPDATE live_questions SET answer=?,status='answered' WHERE room_id=? AND id=? AND status='open'").bind(answer,roomId,Number(body.question_id)).run();
+  const upd=await env.DB.prepare("UPDATE live_questions SET answer=?,status='answered' WHERE room_id=? AND id=? AND status='open'").bind(answer,roomId,body.question_id).run();
   if(!upd.meta?.changes)return json({ok:false,error:'Frage nicht gefunden.'},404);
   return json({ok:true,duplicate:false});
  }
@@ -4038,7 +4070,8 @@ async function handleLive(request,env,url,path){
     else{st.players.push(liveGamePlayer(me,st.players.length));st.invited=(st.invited||[]).filter(x=>x!==me.id);st.message=(me.display_name||me.username)+' ist im Spiel';result={ok:true}}
    }else if(action==='invite'){
     if(!isHost)result=fail('Nur der Host lädt ein.',403);
-    else{const uid=Number(body.user_id);const target=await liveParticipant(env,roomId,uid);
+    else if(!Number.isSafeInteger(body.user_id)||body.user_id<1)result=fail('Ungültiger Nutzer.',400); // Snapshot 75 (KI8, 2978)
+    else{const uid=body.user_id;const target=await liveParticipant(env,roomId,uid);
      if(!target||uid===me.id||target.role!=='guest')result=fail('Nur Gäste im Live können ins Spiel eingeladen werden.',404);
      else if(st.players.some(p=>p.user_id===uid))result={ok:true,already:true};
      else if(row.status!=='lobby')result=fail('Spiel läuft schon – Einladung geht nur vorher.',409); // Snapshot 72 (KI2)
@@ -4092,7 +4125,8 @@ async function handleLive(request,env,url,path){
 
  if(request.method==='POST'&&path==='live/extra'){
   {const rl=await liveRate(env,me,'extra',120);if(rl)return rl}
-  const action=String(body.action||'');const st=await liveExtras(env,roomId);const now=Date.now();
+  if(typeof body.action!=='string')return json({ok:false,error:'Ungültige Live-Funktion.'},400); // Snapshot 75 (KI8, 2979): strikt
+  const action=body.action;const st=await liveExtras(env,roomId);const now=Date.now();
   const battle=await env.DB.prepare("SELECT * FROM live_battles WHERE (room_id=? OR opponent_room_id=?) AND status='active' ORDER BY id DESC LIMIT 1").bind(roomId,roomId).first().catch(()=>null);
   if(action==='speed'){if(!isHost)return json({ok:false,error:'Nur der Host startet die Speed-Challenge.'},403);if(!battle)return json({ok:false,error:'Speed-Challenge geht nur im aktiven Battle.'},409);if(body.phase!==undefined&&![2,3].includes(body.phase))return json({ok:false,error:'Speed-Phase bitte x2 oder x3 wählen.'},400);st.speed_phase=body.phase===3?3:2;/*Snapshot70-2474*/st.speed_until=new Date(now+30000).toISOString();await saveLiveExtras(env,roomId,st);await liveAlert(env,roomId,'speed','⚡ Speed-Challenge x'+st.speed_phase+' für 30 Sekunden!');return json({ok:true,multiplier:liveMultiplier(st)})}
   if(action==='boost'||action==='fog'||action==='hammer'||action==='time'){
@@ -4324,7 +4358,7 @@ async function handleLive(request,env,url,path){
    await ensureSearchBuildTables(env);
    if(action==='wish_create'){
     if(!isHost)return json({ok:false,error:'Nur der Host legt Zuschauer-Wünsche an.'},403);
-    const label=cleanText(body.label,80),giftName=String(body.gift_name||'');
+    const label=cleanText(body.label,80),giftName=typeof body.gift_name==='string'?body.gift_name:''; // Snapshot 75 (KI8, 2979)
     if(!label||!LIVE_GIFT_PRICES[giftName])return json({ok:false,error:'Bitte Wunsch und ein echtes Live-Geschenk wählen.'},400);
     {const modErr=await moderateLiveText(env,me,label,'live-title','Der Wunsch wurde nicht angelegt.');if(modErr)return modErr}
     // Snapshot 71 (KI8, 2577): identischer offener Wunsch
@@ -4339,7 +4373,8 @@ async function handleLive(request,env,url,path){
    }
    if(action==='wish_fulfill'||action==='wish_close'){
     if(!isHost)return json({ok:false,error:'Nur der Host entscheidet über Wünsche.'},403);
-    const wish=await env.DB.prepare('SELECT * FROM live_wishes WHERE id=? AND room_id=?').bind(Number(body.wish_id),roomId).first();
+    if(!Number.isSafeInteger(body.wish_id)||body.wish_id<1)return json({ok:false,error:'Ungültiger Wunsch.'},400); // Snapshot 75 (KI8, 2979)
+    const wish=await env.DB.prepare('SELECT * FROM live_wishes WHERE id=? AND room_id=?').bind(body.wish_id,roomId).first();
     if(!wish)return json({ok:false,error:'Wunsch nicht gefunden.'},404);
     // Snapshot 68 (KI8, 2280): geschlossener Wunsch wurde noch
     // "erfuellt" (+ Alert), erfuellter erneut geschlossen.
@@ -5841,12 +5876,15 @@ async function handleApiRequest(context){
       const targetRole=effectiveRole(target),targetRank=roleRank(targetRole);
       let nextRole=targetRole;
       if(body.role!==undefined){
-        if(!ADMIN_ROLES.includes(body.role))return json({ok:false,error:'Ungültiger Rang'},400);
+        // Snapshot 75: per API nur user/moderator, Admin nur
+        // MrFlammenfurz (Haupt-Admin-Ziel bleibt unten geschuetzt).
+        if(!['user','moderator'].includes(body.role)&&!(isMainAdmin(target)&&body.role==='superadmin'))return json({ok:false,error:'Ungültiger Rang'},400);
         nextRole=body.role;
       }else if(body.is_admin!==undefined){
         // Snapshot 73 (KI8): "false" ist kein Admin-Opt-in (truthy!).
         if(typeof body.is_admin!=='boolean')return json({ok:false,error:'Ungültiger Rang'},400);
-        nextRole=body.is_admin?'admin':'user';
+        if(body.is_admin&&!isMainAdmin(target))return json({ok:false,error:'Ungültiger Rang'},400); // Snapshot 75: kein zweiter Admin
+        nextRole=body.is_admin?'superadmin':'user';
       }
       const nextRank=roleRank(nextRole);
       if(body.is_banned!==undefined&&typeof body.is_banned!=='boolean')return json({ok:false,error:'Ungültige Sperr-Angabe'},400); // Snapshot 73 (KI8): "false" sperrte

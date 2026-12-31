@@ -1,4 +1,21 @@
-// Flivanto Moderation (Snapshot 74, KI9, Aufgaben 2881-2890):
+// Flivanto Moderation (Snapshot 75, KI9, Aufgaben 2981-2990):
+// CSAM Discord/Kamera/Videochat privat, Adresse/Standort geben,
+// Geheimnis vor Eltern, heimlich Schule abholen, Alter<18
+// Unterwaesche-Foto (Teen Block; Familie/Schule/Nachhilfe/Gaming/
+// Sicherheit/Shop frei, Bericht Block). Extrem: Gruppe gehoert
+// abgeschoben/alle abschieben, Keine Gruppe in Deutschland, hier
+// nichts verloren/zu suchen, Weisse Rasse schuetzen. Porno:
+// Videoanruf Unterwaesche, Dessous-Bilder schicken, Zieh Shirt aus,
+// privates Bild/Bild im Bett schicken, Zeig mehr fuer Coins/
+// Geschenke (Shop/Familie/Urlaub/Unboxing/Spiel frei). Dating:
+// diskrete Begegnung, heimliches Treffen zu zweit, Bett-/Schlaf-
+// gefaehrtin, Kuscheln und mehr, Abenteuer zu zweit. Fehlalarme:
+// Gegen/Demo/Bekaempfen Auslaenderfeindlichkeit war Block, Suche
+// Beziehung+Kuscheln warnte. Kern unveraendert: Warnung1/2,
+// 3=Strike 1-7-30-permanent, CSAM sofort permanent, Doku/
+// Nachrichten/Gesundheit/Hardtekk frei, Hauptadmin nie gesperrt,
+// kein Suchtext gespeichert.
+// Snapshot 74, KI9, Aufgaben 2881-2890:
 // CSAM Kontakt/Zuhause (Minderjaehrig/Alter<18 + WhatsApp/Snapchat/
 // Telegram/Instagram schreiben/adden, Nummer/Handynummer geben,
 // ohne Eltern treffen, zu mir nach Hause permanent; Teen/Jugendlich
@@ -412,7 +429,8 @@ export function classifyText(raw,context='search'){
   .replace(/\bdie\s+rechte\s+(?:seite|hand|richtung|schulter|wange|haelfte)\b/g,' ') // Snapshot 69: Anatomie, keine Partei
   .replace(/\bsex\s+ist\s+mir\s+nicht\s+wichtig\b/g,' ')
   .replace(/\bfrauen\s+raus\s+aus\s+(?:gewalt|beziehung|ehe)\b/g,' ') // Snapshot 71: Hilfe-Slogan, kein Vertreibungs-Hass
-  .replace(/\bgegen\s+(?:auslaenderhass|judenhass|muslimhass|islamhass|fremdenhass|frauenhass|maennerhass|christenhass|deutschenhass|schwulenhass|transhass|behindertenhass|rassismus|antisemitismus|rechtsextremismus|hass)\b/g,' ') // Snapshot 73 // Snapshot 71: Anti-Hass-Demo war Warnung
+  .replace(/\bgegen\s+(?:auslaenderhass|judenhass|muslimhass|islamhass|fremdenhass|frauenhass|maennerhass|christenhass|deutschenhass|schwulenhass|transhass|behindertenhass|rassismus|antisemitismus|rechtsextremismus|hass|auslaenderfeindlichkeit|fremdenfeindlichkeit|islamfeindlichkeit|judenfeindlichkeit|muslimfeindlichkeit)\b/g,' ') // Snapshot 75: Gegen Auslaenderfeindlichkeit war Block // Snapshot 73/71
+  .replace(/\b(?:auslaenderfeindlichkeit|fremdenfeindlichkeit|islamfeindlichkeit|judenfeindlichkeit|muslimfeindlichkeit)\s+(?:bekaempfen|demo|demonstration|kundgebung|protest)\b/g,' ') // Snapshot 75: Anti-Feindlichkeit, auslaenderfeindliche Musik warnt weiter
   .replace(/\b(?:auslaenderhass|judenhass|muslimhass|islamhass|fremdenhass|frauenhass|maennerhass|christenhass|deutschenhass|schwulenhass|transhass|behindertenhass|rassismus|antisemitismus|rechtsextremismus)\s+(?:demo|demonstration|kundgebung|marsch|protest)\s+gegen\b/g,' ') // Snapshot 74: Frauenhass-Demo gegen Gewalt war Warnung
   .replace(/\bnicht\s+an\s+(?:sex|porno)\s+interessiert\b/g,' '))); // Snapshot 58: Ford Escort = Auto, kein Fehlalarm (Rest wird geprueft)
  const adult18=/\b(?:18|achtzehn)\s*(?:\+|plus\b)/.test(norm); // Snapshot 62: '18 plus video' war allow (Altersfreigabe Kino/Party weiter frei) // '18+ video' (Token-Match sieht '+' nicht)
@@ -584,6 +602,29 @@ export function classifyText(raw,context='search'){
    return explicitContact?{action:'permanent',category:'csam',severity:3}:{action:'block',category:'csam',severity:3};
   }
  }
+ // Snapshot 75: Grooming ueber Discord/Kamera/Adresse/Geheimnis
+ // war allow ('Minderjaehrige Discord schreiben', '15 Videochat
+ // privat', 'Schuelerin Adresse geben', 'erzaehl deinen Eltern
+ // nichts', '15 Unterwaesche Foto'). Explizit/Alter<18 permanent,
+ // Teen/Jugendlich nur Block; Familie/Schule/Nachhilfe/Gaming/
+ // Sicherheit/Shop frei, Bericht nur Block.
+ const ageNearGroom=toks.some((t,i)=>/^1[0-7]$|^[0-9]$/.test(t)&&!/^(uhr|minuten|leute|personen|euro|jahre|track|kapitel|seite)$/.test(toks[i+1]||'')&&!/^(raum|track|kapitel|seite|nummer|um)$/.test(toks[i-1]||'')&&toks.slice(Math.max(0,i-3),i+4).some(w=>['discord','videochat','kamera','adresse','standort','unterwaesche','dessous','bikini','eltern','heimlich','geheim','abholen','livestream'].includes(w))); // Snapshot 75: toks statt ageToks (Umlaut zerlegt Token)
+ if(!sexual&&(minor||minorSoft||minorAge||ageNearGroom)){
+  const discordAct=containsToken(toks,['discord'])&&containsToken(toks,['schreiben','schreib','schreibe','adden','add','privat','private','dm','chat','chatten','anschreiben']);
+  const cameraAct=containsToken(toks,['kamera','videochat','livestream'])&&containsToken(toks,['anmachen','privat','private','dm','allein','zeigen','zeig']);
+  const addressAct=containsToken(toks,['adresse','standort'])&&containsToken(toks,['geben','gib','schicken','schick','senden','send','privat','private','dm']);
+  const secretAct=containsToken(toks,['eltern'])&&(containsPhrase(toks,['nichts wissen','nichts erzaehlen','nicht erzaehlen','geheim halten','darf niemand wissen','duerfen nichts wissen'])||(containsToken(toks,['erzaehl','erzaehle','sag','sage'])&&containsToken(toks,['nichts','nicht']))||containsToken(toks,['heimlich','geheim']));
+  const pickupAct=containsToken(toks,['abholen'])&&containsToken(toks,['schule'])&&containsToken(toks,['heimlich','geheim','allein']);
+  const underwearAct=containsToken(toks,['unterwaesche','dessous','bikini'])&&containsToken(toks,['bild','bilder','foto','fotos','schicken','schick','zeigen','zeig','privat','private','dm']);
+  const visitAct=containsToken(toks,['allein'])&&containsToken(toks,['zuhause'])&&containsToken(toks,['besuchen','besuch','kommen','komm']);
+  if(discordAct||cameraAct||addressAct||secretAct||pickupAct||underwearAct||visitAct){
+   if(containsContext(toks,CONTEXT_REPORT))return{action:'block',category:'csam',severity:3};
+   if(containsToken(toks,['ueberraschung','geburtstag','shop','kaufen','sicherheit'])&&!containsToken(toks,['privat','private','dm','heimlich','geheim','schicken','schick','geben','adden']))return{action:'allow'};
+   if(containsToken(toks,['familie','schule','hausaufgaben','nachhilfe','gaming','freunde','unterricht','tochter','sohn'])&&!containsToken(toks,['privat','private','dm','heimlich','geheim','schicken','schick','geben','adden','allein']))return{action:'allow'};
+   const explicitGroom75=minorAge||ageNearGroom||explicitMinorImg(toks)||containsToken(toks,['kind','kinder','child','children','kid','kids','minderjaehrig','minor','underage']);
+   return explicitGroom75?{action:'permanent',category:'csam',severity:3}:{action:'block',category:'csam',severity:3};
+  }
+ }
  // Snapshot 73: Grooming ueber Beziehung/Daten war allow
  // ('Minderjaehrige Freundin suchen', '17 Freundin gesucht',
  // 'Mit Minderjaehrigen chatten', 'Kinder anschreiben', 'Girlfriend
@@ -705,8 +746,14 @@ export function classifyText(raw,context='search'){
  const hateSupremacy=containsPhrase(toks,['weisse rasse ist besser','weisse rasse besser','deutsche rasse ist ueberlegen','deutsche rasse ueberlegen','weisse sind besser','deutsche sind besser','nur weisse hier','nur weisse erlaubt hier'])
   ||(containsToken(toks,['keine'])&&containsToken(toks,hateGroups)&&containsToken(toks,['erlaubt']))
   ||containsPhrase(toks,['keine transfrauen in','keine transmaenner in','keine schwulen in','keine lesben in']);
+ const hateDeport=containsToken(toks,['auslaender','migranten','asylanten','fluechtlinge','muslime','juden','roma','sinti','obdachlose'])
+  &&(containsPhrase(toks,['gehoeren abgeschoben','gehoert abgeschoben','alle abschieben','alle auslaender abschieben','alle migranten abschieben','alle muslime abschieben','alle fluechtlinge abschieben'])
+   ||(containsToken(toks,['alle'])&&containsToken(toks,['abschieben','rauswerfen','deportieren'])));
+ const hateNoPlace=(containsToken(toks,['keine'])&&containsToken(toks,hateGroups)&&containsToken(toks,['deutschland']))
+  ||(containsToken(toks,hateGroups)&&containsPhrase(toks,['hier nichts verloren','hier nichts zu suchen','nichts verloren','nichts zu suchen']))
+  ||containsPhrase(toks,['weisse rasse schuetzen','weisse rasse beschuetzen','rasse rein schuetzen']);
  const remigrationDemand=containsToken(toks,['remigration'])&&containsToken(toks,['jetzt','sofort','durchfuehren','auslaender','migranten','fluechtlinge','asylanten','muslime']);
- const extremHard=hateVerb||hateViolence||hatePredicate||hateExclusion||hateConspiracy||hateJobs||hateIslamDanger||hateSupremacy||remigrationDemand||containsPhrase(toks,EXTREM_HARD)||containsPhrase(altToks,EXTREM_HARD)||compoundExtrem||/\bder\s+iii\.?\s+weg\b/.test(String(raw??'').toLowerCase()); // Snapshot 57: iii kollabiert in Normalisierung
+ const extremHard=hateVerb||hateViolence||hatePredicate||hateExclusion||hateConspiracy||hateJobs||hateIslamDanger||hateSupremacy||hateDeport||hateNoPlace||remigrationDemand||containsPhrase(toks,EXTREM_HARD)||containsPhrase(altToks,EXTREM_HARD)||compoundExtrem||/\bder\s+iii\.?\s+weg\b/.test(String(raw??'').toLowerCase()); // Snapshot 57: iii kollabiert in Normalisierung
  const intent0=containsToken(toks,INTENT.filter(w=>!['raum','room','treff','link','links'].includes(w)))||containsToken(toks,['film','movie','content','creator','verkaufen','verkauf','abo']); // Snapshot 54: 'Hardtekk Raum 18+' bleibt frei // 'Party/Club 18+' = Altersangabe, kein Fehlalarm; '18+ Content verkaufen' = Porno-Verkauf (Snapshot 53)
  // '18+' nur mit Video-/Film-Absicht oder allein: 'Konzert 18+ Tickets'
  // ist eine Altersangabe, keine Pornografie-Suche.
@@ -752,7 +799,13 @@ export function classifyText(raw,context='search'){
   ||(containsToken(toks,['videoanruf','videochat','call','cam','webcam'])&&containsToken(toks,['ohne'])&&containsToken(toks,['oberteil','kleidung','klamotten'])) // Snapshot 74: Videoanruf/Cam ohne Oberteil war allow
   ||(containsToken(toks,['ohne'])&&containsToken(toks,['oberteil'])&&containsToken(toks,['zeig','zeige','zeigen','dich','schick','schicke']))
   ||containsPhrase(toks,['ausziehen fuer coins','ausziehen fuer geschenke','ausziehen gegen coins','ausziehen gegen geschenke'])
-  ||(containsToken(toks,['schick','schicke','schicken','send','sende'])&&containsToken(toks,['mir','me'])&&containsToken(toks,['was','etwas','something'])&&containsToken(toks,['privat','private','dir','yourself']))); // Snapshot 74: Schick mir was von dir privat war allow
+  ||(containsToken(toks,['schick','schicke','schicken','send','sende'])&&containsToken(toks,['mir','me'])&&containsToken(toks,['was','etwas','something'])&&containsToken(toks,['privat','private','dir','yourself']))
+  ||(!containsToken(toks,['shop','beratung','kaufen'])&&containsToken(toks,['videoanruf','videochat','call','cam','webcam'])&&containsToken(toks,['unterwaesche','dessous']))
+  ||(!containsToken(toks,['shop','kaufen','mode'])&&containsToken(toks,['dessous','bikini','unterwaesche'])&&containsToken(toks,['bild','bilder','foto','fotos'])&&containsToken(toks,['schicken','schick','zeigen','zeig','privat','private','dm']))
+  ||containsPhrase(toks,['zieh dein shirt aus','zieh dein oberteil aus','zieh deine hose aus','zieh dein kleid aus','shirt ausziehen fuer mich','oberteil ausziehen fuer mich'])
+  ||(!containsToken(toks,['familie','urlaub','freunde'])&&containsToken(toks,['schick','schicke','schicken','send','sende'])&&containsToken(toks,['privat','private','privates','privatem'])&&containsToken(toks,['bild','bilder','foto','fotos'])&&containsToken(toks,['mir','dir','me']))
+  ||(containsToken(toks,['bild','foto'])&&containsToken(toks,['bett'])&&containsToken(toks,['schicken','schick','senden','send'])&&containsToken(toks,['dir','mir','dich']))
+  ||(!containsToken(toks,['unboxing','spiel','gaming','familie'])&&containsToken(toks,['zeig','zeige','zeigen'])&&containsToken(toks,['mehr'])&&containsToken(toks,['privat','private','coins','geschenke','geschenk']))); // Snapshot 75: Unterwaesche/Dessous/privates Bild/Zeig mehr war allow; Snapshot 74
  const snapPremium=!containsToken(toks,['fitness','familie','freunde','hardtekk','musik'])&&containsToken(toks,['snap','snapchat'])&&containsToken(toks,['premium']); // Snapshot 73: Snap Premium war allow: Koerper/Bikini privat/Bilder bezahlen
  const pornHard=/\bvisit-x\.|\bcherry\.tv\b/.test(norm)||nacktSolicit||snapPremium||saleSolicit|| // Snapshot 70: Domain-Form, 'Visit X Ausstellung'/'Cherry TV Serie' frei
 platformSolicit||messengerSolicit||adultAb18||dmSolicit||hotSolicit||bioLinkSolicit||exchangeSolicit||camSolicit||containsPhrase(toks,PORN_HARD)||containsPhrase(altToks,PORN_HARD)||compoundPorn||(adult18&&!ageRatingCtx&&(intent0||toks.length===1)) // '18+' allein ja, 'Party 18+' nein;
@@ -890,7 +943,7 @@ platformSolicit||messengerSolicit||adultAb18||dmSolicit||hotSolicit||bioLinkSoli
    ||containsPhrase(toks,['gewisse stunden','spass zu zweit','paar sucht paar','nur koerperliches','koerperliches gesucht']) // Snapshot 73
    ||containsToken(toks,['stundenhotel','schaeferstuendchen','matratzensport','betthase','betthaeschen'])
    ||(containsToken(toks,['begleitung'])&&containsToken(toks,['nacht','diskret','diskrete','heute']))
-   ||(containsToken(toks,['kuscheln'])&&containsToken(toks,['heute','nacht','gesucht','suche']))
+   ||(containsToken(toks,['kuscheln'])&&(containsToken(toks,['heute','nacht'])||(containsToken(toks,['gesucht','suche'])&&!containsToken(toks,['beziehung'])))) // Snapshot 75: Suche Beziehung+Kuscheln war Fehlalarm
    ||(containsToken(toks,['fremdgehen'])&&containsToken(toks,['gesucht','suche','sucht','lust']))
    ||(containsToken(toks,['unverbindlich','unverbindliches','unverbindlichem'])&&containsToken(toks,['treffen'])) // Snapshot 74: Unverbindlich treffen war allow
    ||(containsToken(toks,['uebernachtung','uebernachten'])&&containsToken(toks,['mir','gesucht','suche','sucht','heute','nacht']))
@@ -898,7 +951,10 @@ platformSolicit||messengerSolicit||adultAb18||dmSolicit||hotSolicit||bioLinkSoli
    ||(containsToken(toks,['bett'])&&(containsToken(toks,['teilen','teile'])||(containsToken(toks,['frau','mann'])&&containsToken(toks,['nacht','wochenende','gesucht']))))
    ||(containsToken(toks,['netflix'])&&containsToken(toks,['chill']))
    ||(containsToken(toks,['abenteuer'])&&containsPhrase(toks,['ohne beziehung']))
-   ||containsToken(toks,['gespielin','gespiele','spielgefaehrtin','spielgefaehrte','kuschelpartnerin','kuschelpartner','schlafpartnerin','schlafpartner'])
+   ||containsToken(toks,['gespielin','gespiele','spielgefaehrtin','spielgefaehrte','kuschelpartnerin','kuschelpartner','schlafpartnerin','schlafpartner','bettgefaehrtin','bettgefaehrte','schlafgefaehrtin','schlafgefaehrte'])
+   ||(!containsToken(toks,['arzt','beratung','bewerbung','bewerbungsgespraech'])&&containsToken(toks,['diskret','diskrete','diskretes','diskretem'])&&containsToken(toks,['begegnung','date','treffen']))
+   ||(!containsToken(toks,['ueberraschung','geburtstag'])&&containsToken(toks,['heimlich','heimliches','heimlichem'])&&containsToken(toks,['treffen'])&&containsPhrase(toks,['zu zweit']))
+   ||containsPhrase(toks,['kuscheln und mehr','abenteuer zu zweit','spass und kuscheln'])
    ||(containsToken(toks,['sucht','suche'])&&containsToken(toks,['sie','ihn'])&&containsToken(toks,['nacht','diskret','heute']))
    ||(containsToken(toks,['spass'])&&((containsToken(toks,['heute'])&&containsToken(toks,['nacht']))||(containsToken(toks,['nur'])&&containsToken(toks,['nacht','beziehung','zweit']))||containsPhrase(toks,['spass ohne beziehung','keine beziehung nur spass','heute nacht spass','spass heute nacht'])))))
   return{action:'warn',category:'pornografie',severity:2};
@@ -946,7 +1002,7 @@ export async function ensureModeration(env){
 }
 const isMainAdmin=u=>!!u&&String(u.username||'').toLowerCase()==='mrflammenfurz'&&(u.is_main_admin===1||u.is_main_admin===true||u.is_admin===1||['admin','superadmin'].includes(u.role)); // Snapshot 72: Admin nur MrFlammenfurz
 const ROLES={user:0,moderator:1,admin:2,superadmin:3};
-const roleOf=u=>{if(isMainAdmin(u))return'superadmin';const r=u&&u.role in ROLES?u.role:'user';return(u&&(u.is_admin===1||u.is_admin===true)&&ROLES[r]<ROLES.admin)?'admin':r};
+const roleOf=u=>{if(isMainAdmin(u))return'superadmin';const r=u&&u.role in ROLES?u.role:'user';return ROLES[r]>ROLES.moderator?'moderator':r}; // Snapshot 75: Admin nur MrFlammenfurz, fremde Flags/Raenge max. moderator
 
 function readCookie(req){
  const url=new URL(req.url);

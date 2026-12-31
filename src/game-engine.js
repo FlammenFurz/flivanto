@@ -39,6 +39,16 @@
 // bewegt nichts, mauLegalCards/dominoLegalMoves ohne Sitz-
 // Coercion (Array/Objekt = kein Sitz, keine fremde Hand).
 //
+// Snapshot 75 (KI4) Reparaturen: reine Helfer-Exporte werfen/
+// luegen auch bei Muell-Eingabe nicht mehr: vierWinningLine/
+// vierFindLine mit lueckenhaftem Brett (board[r] undefined warf),
+// gameRandom(0/NaN/Infinity) lieferte NaN/Riesenzahl statt 0,
+// dominoHandSize('__proto__'/'constructor') lieferte Prototyp/
+// Funktion statt null, ludoAbsolute mit Nicht-Integer lieferte
+// NaN/negative Felder, ludoMovable akzeptierte Bruch-Wuerfel,
+// kniffelTotals zaehlte negative/Riesen-Werte aus Muell-Bloecken,
+// mauSuitLabel(Objekt) lieferte '[object Object]'.
+//
 // Snapshot 74 (KI4) Reparaturen: quizAdvance normalisiert jetzt
 // wie alle anderen Exporte (Direktaufruf mit kaputtem State warf:
 // players kein Array, question null bei Aufloesung, correct_counts
@@ -284,7 +294,12 @@ export const MAU = MAU_MAU;
 export const DOMINO = { max_pip: 6, tile_count: 28,
   hand_size: { 2: 7, 3: 5, 4: 5 } };
 export function dominoHandSize(players) {
-  return DOMINO.hand_size[players] ?? null;
+  // Snapshot 75 (KI4): '__proto__'/'constructor' lieferten sonst
+  // Prototyp/Funktion statt null (Objekt-Lookup ohne Eigenschafts-
+  // Pruefung); nur echte Spielerzahlen 2/3/4 haben eine Handgroesse.
+  return Number.isInteger(players)
+    && Object.prototype.hasOwnProperty.call(DOMINO.hand_size, players)
+    ? DOMINO.hand_size[players] : null;
 }
 // Memory: 12 Paare, 24 Karten, 6x4. Symbole nur serverseitig im
 // gemischten Deck; die View liefert sie nur fuer offene Karten.
@@ -414,7 +429,14 @@ export const AI_STRENGTHS = ['leicht', 'normal'];
 export function normalizeStrength(strength) {
   return strength === 'leicht' ? 'leicht' : 'normal'; // Standard + Obergrenze: normaler Spieler
 }
-export function gameRandom(max) { const a = new Uint32Array(1); crypto.getRandomValues(a); return a[0] % max; }
+export function gameRandom(max) {
+  // Snapshot 75 (KI4): max 0/negativ/NaN/Infinity lieferte NaN
+  // bzw. eine Riesenzahl (a % Infinity = a) - ein kaputter Aufruf
+  // darf nie einen NaN-Index in Mischen/Bot-Zuege tragen.
+  const n = Math.floor(Number(max));
+  if (!Number.isFinite(n) || n < 1) return 0;
+  const a = new Uint32Array(1); crypto.getRandomValues(a); return a[0] % n;
+}
 export function gamePlayer(u, i) {
   // Snapshot 70 (KI4): kaputte Eingabe wirft nicht und erzeugt nie
   // den Sitz 'undefined'/'null' (Zuschauer-Sitz-Kollision); Bots
@@ -464,7 +486,10 @@ const SECRET_KEYS = ['secret', 'solution', 'hands', 'deck', 'discard_pile', 'shi
 function stripSecrets(st) { for (const k of SECRET_KEYS) delete st[k]; }
 
 export function ludoAbsolute(playerIdx, pos) {
-  return pos >= 0 && pos < LUDO.track ? (playerIdx * 10 + pos) % LUDO.track : null;
+  // Snapshot 75 (KI4): Nicht-Integer lieferten NaN/negative Felder.
+  if (!Number.isInteger(playerIdx) || !Number.isInteger(pos)
+    || pos < 0 || pos >= LUDO.track) return null;
+  return ((playerIdx * 10 + pos) % LUDO.track + LUDO.track) % LUDO.track;
 }
 function ludoDest(pos, dice) {
   if (pos === LUDO.house) return dice === 6 ? 0 : null; // Rauskommen nur bei 6
@@ -483,7 +508,8 @@ function ludoDest(pos, dice) {
 // - Auf der Laufstrecke darf uebersprungen werden; Schlagen s. gamePlay.
 export function ludoMovable(st, idx, dice) {
   const p = st?.players?.[idx];
-  if (!p || !(dice >= 1 && dice <= 6)) return [];
+  // Snapshot 75 (KI4): Bruch-Wuerfel (2.5) machte Figuren "ziehbar".
+  if (!p || !Number.isInteger(dice) || dice < 1 || dice > 6) return [];
   const tokens = st.tokens?.[p.seat] || [];
   const legal = [];
   tokens.forEach((pos, t) => {
@@ -541,7 +567,9 @@ export function vierWinningLine(board, seat, row, column) {
     for (const sign of [1, -1]) {
       for (let k = 1; k < VIER.connect; k++) {
         const r = row + sign * dr * k, c = column + sign * dc * k;
-        if (r < 0 || r >= VIER.rows || c < 0 || c >= VIER.cols || board[r][c] !== seat) break;
+        // Snapshot 75 (KI4): lueckenhaftes Brett (fehlende Reihen)
+        // warf hier, obwohl der Einstieg schon ?. nutzte.
+        if (r < 0 || r >= VIER.rows || c < 0 || c >= VIER.cols || board[r]?.[c] !== seat) break;
         if (sign > 0) cells.push({ row: r, column: c }); else cells.unshift({ row: r, column: c });
       }
     }
@@ -678,7 +706,11 @@ export function kniffelTotals(sheet) {
   let upper = 0, lower = 0, filled = 0;
   for (const c of KNIFFEL_CATEGORIES) {
     const v = s[c.id];
-    if (Number.isInteger(v)) { filled++; if (c.section === 'upper') upper += v; else lower += v; }
+    // Snapshot 75 (KI4): nur plausible Kategorie-Werte zaehlen
+    // (Muell-Block mit -50/9999 blaehte Summen sonst auf).
+    if (Number.isInteger(v) && v >= 0 && v <= KNIFFEL_MAX[c.id]) {
+      filled++; if (c.section === 'upper') upper += v; else lower += v;
+    }
   }
   const upper_bonus = upper >= KNIFFEL.upper_bonus_threshold ? KNIFFEL.upper_bonus : 0;
   return { upper, upper_bonus, lower, total: upper + upper_bonus + lower, filled };
@@ -796,7 +828,9 @@ export function mauCardLabel(card) {
 }
 export function mauSuitLabel(suit) {
   const found = MAU_SUITS.find((x) => x.id === suit);
-  return found ? `${found.symbol} ${found.label}` : String(suit || '');
+  // Snapshot 75 (KI4): kein '[object Object]' in Meldungen.
+  return found ? `${found.symbol} ${found.label}`
+    : (typeof suit === 'string' ? suit : '');
 }
 function mauShuffle(list) {
   const out = [...list];
