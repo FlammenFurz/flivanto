@@ -601,7 +601,23 @@
      Typ = Widerspruch). Ohne username entscheidet das Fach-Echo. */
   function echoForeignAccount(data) {
     var own = strVal(state.me && state.me.username).trim().toLowerCase();
-    return [data, data && data.profile, data && data.user].some(
+    var ownId = state.me && state.me.id;
+    /* Snapshot 78 (3264): Fremdkonto auch per ID erkennen -
+       user_id (oben/profile/wallet) und user.id muessen die
+       eigene ID sein, kaputte/fremde ID ist kein Echo-Beweis.
+       profile.id/top.id sind keine Nutzer-ID und zaehlen nicht. */
+    var objs = [data, data && data.profile, data && data.user,
+      data && data.wallet];
+    var idBad = objs.some(function (o) {
+      if (!o || typeof o !== 'object' || !('user_id' in o)) return false;
+      return !validId(o.user_id) || !validId(ownId) ||
+        intVal(o.user_id) !== intVal(ownId);
+    }) || !!(data && data.user && typeof data.user === 'object' &&
+      'id' in data.user &&
+      (!validId(data.user.id) || !validId(ownId) ||
+       intVal(data.user.id) !== intVal(ownId)));
+    if (idBad) return true;
+    return objs.some(
       function (o) {
         if (!o || typeof o !== 'object' || !('username' in o)) {
           return false;
@@ -610,6 +626,22 @@
           !o.username.trim() || !own ||
           o.username.trim().toLowerCase() !== own;
       });
+  }
+  /* Snapshot 78 (3261): Stadt/Entfernung nur bei ausdruecklichem
+     Opt-in und ohne Widerspruch - ein ausdrueckliches Aus
+     (false/0/'false'/'0') in einer Quelle schlaegt ein altes
+     An in der anderen (privat gewinnt, nie umgekehrt). */
+  function optInFlag(sources, field) {
+    var on = false;
+    var off = (sources || []).some(function (o) {
+      if (!o || typeof o !== 'object' || !(field in o)) return false;
+      var v = o[field];
+      if (v === true || v === 1) { on = true; return false; }
+      return v === false || v === 0 ||
+        (typeof v === 'string' &&
+         /^(false|0|no|nein|off)$/i.test(v.trim()));
+    });
+    return on && !off;
   }
   function safeImgUrl(v) {
     if (typeof v !== 'string' || !v) return null;
@@ -648,7 +680,8 @@
         !/\.(local|internal|localhost|invalid|test|example|onion|alt|corp|home|lan|intranet|localdomain)$/
           .test(iu.hostname.toLowerCase()) &&
         !/\.home\.arpa$/.test(iu.hostname.toLowerCase());
-      return iu.protocol === 'https:' && iHostOk &&
+      /* Snapshot 78 (3270): Fremd-Port ist ein Probe-Abruf. */
+      return iu.protocol === 'https:' && iHostOk && !iu.port &&
         !iu.username && !iu.password ? v : null;
     } catch (e) { return null; }
   }
@@ -1644,8 +1677,7 @@
       state.lastProfile = p; /* 1811: null = Details fehlgeschlagen */
       var st = (r[2] && r[2].stats) || null;
       var num = function (v) { var n = st ? intVal(v) : null; return n != null && n >= 0 ? n.toLocaleString('de-DE') : '–'; }; /* Snapshot 62 (1663) */
-      var showCity = pv.show_city === true || pv.show_city === 1 ||
-        me.show_city === true || me.show_city === 1;
+      var showCity = optInFlag([pv, me], 'show_city'); /* 3261 */
       var cityName = strVal(pv.city) || strVal(me.city);
       var city = showCity && cityName ? ' · 📍 ' + esc(cityName) : '';
       /* Snapshot 49 (361): Leerzeichen-Name ist kein Name; Interessen
@@ -2005,11 +2037,10 @@
       'id="flv-links-save">Links speichern</button></div>' +
       '<p class="flv-note" id="flv-links-status" role="status" aria-live="polite"></p>' +
       '<label class="flv-check"><input type="checkbox" id="flv-f-city"' +
-      ((p.show_city === true || p.show_city === 1 ||
-        me.show_city === true || me.show_city === 1) ? ' checked' : '') +
+      (optInFlag([p, me], 'show_city') ? ' checked' : '') +
       '> Meine Stadt' + ((strVal(p.city) || strVal(me.city)) ? ' (' + esc(strVal(p.city) || strVal(me.city)) + ')' : '') + ' anderen zeigen (sonst bleibt sie versteckt)</label>' +
       '<label class="flv-check"><input type="checkbox" id="flv-f-distance"' +
-      ((p.show_distance === true || p.show_distance === 1) ? ' checked' : '') +
+      (optInFlag([p, me], 'show_distance') ? ' checked' : '') +
       '> Grobe Entfernung anderen zeigen (sonst versteckt)</label>' +
       '<p class="flv-note">Benutzername, Geburtstag und Stadt sind fest und können nicht geändert werden.</p>' +
       '<div class="flv-row"><button class="flv-btn" id="flv-f-save">Speichern</button>' +
@@ -2244,7 +2275,7 @@
     });
     $('#flv-f-save').addEventListener('click', function (ev) {
       if (!$('#flv-f-name').value.trim()) return toast('Anzeigename darf nicht leer sein.');
-      if (p.dating_visible && !$('#flv-f-city').checked &&
+      if (flagTrue(p.dating_visible) && !$('#flv-f-city').checked &&
           !confirm('Stadt ausblenden schaltet Dating aus und beendet deine Matches und Chats. Trotzdem speichern?')) return;
       ev.target.disabled = true;
       var cancelBtn = $('#flv-f-cancel'); if (cancelBtn) cancelBtn.disabled = true;
@@ -2304,7 +2335,8 @@
         };
         var echoFields = ['display_name', 'bio', 'interests',
           'show_city', 'show_distance'];
-        if (!got || !echoFields.every(function (f) {
+        if (echoForeignAccount(r) || !got ||
+            !echoFields.every(function (f) {
               return f in got && echoFieldOk(got, f); }) ||
             !echoSrcs.every(function (g) {
               return echoFields.every(function (f) {
@@ -2412,8 +2444,18 @@
       balVal(w.coins) >= WALLET_FLOOR.coins &&
       balVal(w.diamonds) >= WALLET_FLOOR.diamonds;
   }
-  function normRole(v) {
+  function normField(v) {
     return typeof v === 'string' ? v.trim().toLowerCase() : '';
+  }
+  function normRole(v) {
+    if (typeof v !== 'string') return '';
+    var r = v.trim().toLowerCase().replace(/[\s_-]+/g, '');
+    /* Snapshot 78 (3270): super_admin/super-admin/administrator
+       sind derselbe Rang - kein Aussperren des Haupt-Admins,
+       aber auch kein neuer Rang fuer andere (Namens-Gate). */
+    if (r === 'administrator') return 'admin';
+    if (r === 'mod') return 'moderator';
+    return r;
   }
   function idemKey(prefix) {
     return prefix + '-' + Date.now().toString(36) + '-' +
@@ -2537,8 +2579,7 @@
       info += kvRow('Geburtstag', bdOk
         ? bd[2] + '.' + bd[1] + '.' + bd[0] : '–');
     }
-    var cityShown = pv.show_city === true || pv.show_city === 1 ||
-      me.show_city === true || me.show_city === 1;
+    var cityShown = optInFlag([pv, me], 'show_city'); /* 3261 */
     if (strVal(pv.city) || strVal(me.city)) info += kvRow('Stadt (automatisch, fest)',
       (strVal(pv.city) || strVal(me.city)) + (cityShown ? ' · wird anderen gezeigt' : ' · versteckt'));
     var cityToggle = '<label class="flv-check"><input type="checkbox" ' +
@@ -3044,8 +3085,18 @@
      versprechen (auch SEPA/Klarna/Dollar/Schreibvarianten) -
      Echtgeld ist ehrlich aus, Kauf nur Coins/Diamanten. */
   function realMoneyText(v) {
-    return /pay\s*-?\s*pal|stripe|echtgeld|kredit\s*-?\s*karte|apple\s*pay|google\s*pay|sepa|lastschrift|klarna|bank\s*(ueber|über)weisung|vorkasse|\$|€|\b(euro|usd|dollar)\b/i
+    /* Snapshot 78 (3268): auch Pfund/Franken/Kartenmarken/
+       Rechnung/Raten/In-App/Checkout versprechen Echtgeld. */
+    return /pay\s*-?\s*pal|stripe|echtgeld|kredit\s*-?\s*karte|debit\s*-?\s*karte|apple\s*pay|google\s*pay|samsung\s*pay|sepa|lastschrift|klarna|giropay|twint|bank\s*(ueber|über)weisung|vorkasse|rechnungskauf|ratenzahlung|in\s*-?\s*app\s*-?\s*kauf|app\s*store|play\s*store|checkout|jetzt\s*bezahlen|bezahlung|zahlungspflichtig|visa|mastercard|amex|american\s*express|alipay|venmo|bitcoin|krypto|crypto|\$|€|£|\b(euro|usd|dollar|gbp|chf|pfund|franken)\b/i
       .test(strVal(v));
+  }
+  /* Snapshot 78 (3268): Icon ist ein Zeichen, kein Server-Text -
+     langer/Echtgeld-Text im Icon-Feld wird nie angezeigt. */
+  function safeIcon(v, fallback) {
+    var t = strVal(v).trim();
+    if (!t || realMoneyText(t) || Array.from(t).length > 8 ||
+        /[\u0000-\u001f\u007f]/.test(t)) return fallback;
+    return t;
   }
   var TX_LABEL = { exchange: '🔁 Tausch', admin_adjust: '🛡️ Admin-Anpassung',
     live_gift: '🎁 Geschenk im Live', live_gift_sent: '🎁 Geschenk im Live gesendet',
@@ -3069,6 +3120,11 @@
     return '🧾 ' + (s ? s.charAt(0).toUpperCase() + s.slice(1) : 'Buchung');
   }
   var txKind = '';
+  function floorAfter(cur, v) {
+    var n = balVal(v);
+    if (n == null) return null;
+    return floorProtected() ? Math.max(n, WALLET_FLOOR[cur]) : n;
+  }
   function loadTransactions(body) {
     var seq = accSeq(body);
     api('/wallet/transactions' + (txKind ? '?kind=' + encodeURIComponent(txKind) : '')) /* Snapshot 56 (1076): Backend liest kind=, filter= wurde ignoriert */
@@ -3141,8 +3197,10 @@
         if (strVal(t.created_at) && fmtDate(t.created_at)) meta.push(fmtDate(t.created_at));
         var tid2 = txIdOf(t);
         if (tid2) meta.push('Nr. ' + (strVal(t.source) ? t.source + '-' : '') + tid2);
-        if (balVal(t.coins_after) != null) meta.push('Coins danach: ' + fmtNum(balVal(t.coins_after)));
-        if (balVal(t.diamonds_after) != null) meta.push('Diamanten danach: ' + fmtNum(balVal(t.diamonds_after)));
+        /* Snapshot 78 (3266): Stand danach nie unter dem Floor
+           zeigen - nur MAX-anhebend wie die Wallet selbst. */
+        if (balVal(t.coins_after) != null) meta.push('Coins danach: ' + fmtNum(floorAfter('coins', t.coins_after)));
+        if (balVal(t.diamonds_after) != null) meta.push('Diamanten danach: ' + fmtNum(floorAfter('diamonds', t.diamonds_after)));
         return '<div class="flv-kv" data-tx-row data-search="' +
           esc(((strVal(t.title) || txLabel(t.kind)) + ' ' +
             strVal(t.kind) + ' ' + strVal(t.detail) + ' ' +
@@ -3189,7 +3247,8 @@
             q(strVal(t.created_at)), q(strVal(t.kind)),
             q(strVal(t.title) || txLabel(t.kind)), q(strVal(t.detail)),
             qn(t.coins_delta), qn(t.diamonds_delta),
-            qn(balVal(t.coins_after)), qn(balVal(t.diamonds_after))]
+            qn(floorAfter('coins', t.coins_after)),
+            qn(floorAfter('diamonds', t.diamonds_after))]
             .join(';'));
         });
         var blob = new Blob(['\ufeff' + lines.join('\n')],
@@ -3243,7 +3302,7 @@
         var val = validPrice(g.diamonds)
           ? ' · +' + fmtNum(intVal(g.diamonds)) + ' 💎' : '';
         /* Snapshot 75 (2965): jede Zeile ehrlich als Live-Geschenk. */
-        return '<div class="flv-kv"><span>' + esc(strVal(g.icon) || '🎁') + ' ' +
+        return '<div class="flv-kv"><span>' + esc(safeIcon(g.icon, '🎁')) + ' ' +
           esc(strVal(g.name) || 'Geschenk') + ' (im Live erhalten)' +
           (from ? ' von @' + esc(from) : '') +
           esc(val) +
@@ -3283,17 +3342,28 @@
        grant_type/effect und ID-Schreibvarianten (gift-1,
        gifts_1, live_gift_1) erkennen - nie Shop-Kauf. */
     var norm = function (v) {
-      return normRole(v).replace(/[\s-]+/g, '_');
+      return normField(v).replace(/[^a-z0-9]+/g, '_');
     };
     var fields = [i && i.category, i && i.effect_status,
       i && i.effect, i && i.type, i && i.kind,
       i && i.grant_type, i && i.context, i && i.placement,
-      i && i.surface, i && i.availability].map(norm);
-    /* Snapshot 75 (2965): Gift-Flag/Tags sind auch Live-only. */
-    if (i && (flagTrue(i.is_gift) || flagTrue(i.gift) ||
-        flagTrue(i.live_only) || flagTrue(i.send_in_live) ||
-        flagTrue(i.live_gift))) return true;
-    if (i && Array.isArray(i.tags) && i.tags.some(function (t) {
+      i && i.surface, i && i.availability,
+      /* Snapshot 78 (3267): auch Produkt-/SKU-/Slug-/Tag-Felder
+         und der Artikelname selbst koennen ein Live-Geschenk
+         ausweisen - dann nie Shop-Kauf/Inventar. */
+      i && i.product_type, i && i.item_type, i && i.sku,
+      i && i.slug, i && i.tag, i && i.name].map(norm);
+    var flagOn = function (v) {
+      return flagTrue(v) || v === 'true' || v === '1';
+    };
+    if (i && (flagOn(i.is_gift) || flagOn(i.gift) ||
+        flagOn(i.live_only) || flagOn(i.send_in_live) ||
+        flagOn(i.live_gift) || flagOn(i.only_in_live))) return true;
+    var tagList = i && Array.isArray(i.tags) ? i.tags
+      : i && typeof i.tags === 'string' ? i.tags.split(',')
+      : i && typeof i.keywords === 'string' ? i.keywords.split(',')
+      : [];
+    if (tagList.some(function (t) {
       return /(^|_)(gift|gifts|geschenk|geschenke|live_only)(_|$)/
         .test(norm(t));
     })) return true;
@@ -3322,7 +3392,7 @@
     if (tooDear) btns += '<p class="flv-note">Nicht genug ausgebbares Guthaben' +
       (floorProtected() ? ' – dein geschütztes Mindestguthaben bleibt stehen.' : '.') + '</p>';
     return '<div class="flv-shop-item"><div class="flv-shop-head"><span>' +
-      esc(strVal(item.icon) || '🛒') + ' <b>' +
+      esc(safeIcon(item.icon, '🛒')) + ' <b>' +
       /* Snapshot 75 (2966): Artikelname mit Echtgeld-Versprechen
          wird nicht gezeigt (Kauf nur Coins/Diamanten). */
       esc(strVal(item.name) && !realMoneyText(item.name)
@@ -3392,8 +3462,8 @@
          auch wenn purchasable fehlt (effect_status/Kategorie). */
       return (i.purchasable === undefined || i.purchasable === true ||
         i.purchasable === 1) &&
-        normRole(i.effect_status) !== 'live_only' &&
-        normRole(i.category) !== 'gifts' && !isLiveGiftItem(i) &&
+        normField(i.effect_status) !== 'live_only' &&
+        normField(i.category) !== 'gifts' && !isLiveGiftItem(i) &&
         (strVal(i.id).trim() !== '' || intVal(i.id) != null) &&
         (validPrice(i.price_coins) || validPrice(i.price_diamonds));
     };
@@ -3480,11 +3550,12 @@
     var invExpired = invAll.filter(function (i) { return !isActive(i); });
     var nameOf = function (id) {
       var it = allItems.filter(function (i) { return String(i.id) === String(id); })[0];
-      return it ? ((strVal(it.icon) + ' ' +
+      return it ? ((safeIcon(it.icon, '') + ' ' +
         (strVal(it.name) && !realMoneyText(it.name) ? it.name
           : (typeof it.id === 'string' && !realMoneyText(it.id)
             ? it.id : 'Artikel'))).trim())
-        : (strVal(id) || (intVal(id) != null ? String(intVal(id)) : 'Artikel'));
+        : ((strVal(id) && !realMoneyText(id) ? strVal(id) : '') ||
+           (intVal(id) != null ? String(intVal(id)) : 'Artikel'));
     };
     var topup = (data.topup && typeof data.topup === 'object') ? data.topup : {};
     var seenPack = {};
@@ -3505,7 +3576,7 @@
       stripe: 'Karte / Apple Pay / Google Pay' };
     var seenProv = {};
     var providers = arrOf(topup.providers).filter(function (pr) {
-      var pid = normRole(pr.id);
+      var pid = normField(pr.id);
       if (!provLabels[pid] || seenProv[pid]) return false;
       seenProv[pid] = true; return true;
     });
@@ -3529,7 +3600,7 @@
       (providers.length ? '<p class="flv-note">Geplante Zahlung: ' +
         esc(providers.map(function (pr) {
           /* Auch ein 'enabled'-Anbieter ist hier kein Kaufweg. */
-          return provLabels[normRole(pr.id)] +
+          return provLabels[normField(pr.id)] +
             (flagTrue(pr.enabled)
             ? ' (Kauf hier noch nicht verfügbar)' : ' (noch nicht aktiv)');
         }).join(' · ')) + '</p>' : '') +
@@ -3572,7 +3643,7 @@
           (String(shopState.category) === String(c.id) ? ' on' : '') +
           '" data-shop-cat="' + esc(c.id) + '"' +
           (shopState.buying ? ' disabled' : '') + '>' +
-          esc(strVal(c.icon)) + ' ' +
+          esc(safeIcon(c.icon, '')) + ' ' +
           esc(strVal(c.label) && !realMoneyText(c.label) ? c.label
             : (typeof c.id === 'string' && !realMoneyText(c.id) ? c.id
             : 'Kategorie')) +
@@ -3861,7 +3932,8 @@
             /* Snapshot 59 (1374): Erfolg nur mit Server-Echo.
                Snapshot 69: Echo muss der gewaehlte Wert sein -
                ein anderer gueltiger Wert ist kein Erfolg. */
-            if (!r2 || r2.account_visibility !== wantVis) {
+            if (!r2 || echoForeignAccount(r2) ||
+                r2.account_visibility !== wantVis) {
               visSel.value = visSaved;
               throw new Error('Server hat die Sichtbarkeit nicht bestätigt.');
             }
@@ -4155,7 +4227,7 @@
     var cityT = $('#flv-city-toggle');
     if (cityT) cityT.addEventListener('change', function () {
       var want = cityT.checked, pv2 = state.profileView || {};
-      if (!want && pv2.dating_visible &&
+      if (!want && flagTrue(pv2.dating_visible) &&
           !confirm('Stadt ausblenden schaltet Dating aus und beendet deine Matches und Chats. Trotzdem ausblenden?')) {
         cityT.checked = true; return;
       }
@@ -4177,7 +4249,8 @@
             : cityEchoes.length && cityEchoes.every(
               function (v) { return v === false || v === 0; }) ? false
             : null;
-          if (savedBool === null || savedBool !== want) {
+          if (echoForeignAccount(r) || savedBool === null ||
+              savedBool !== want) {
             throw new Error('Server hat die Stadt-Einstellung nicht übernommen.');
           }
           toast(want ? '📍 Stadt wird jetzt gezeigt.' : '📍 Stadt ist jetzt versteckt.');
@@ -4955,12 +5028,36 @@
             ? a.details : JSON.parse(strVal(a.details) || '{}');
           if (!parsed || typeof parsed !== 'object' ||
               Array.isArray(parsed)) parsed = {}; /* 1669 */
+          /* Snapshot 78 (3269): Koordinaten/Stadt/Adresse/
+             Zugangsdaten stehen nie im Protokoll - auch nicht
+             verschachtelt, auch nicht nur fuer den Admin. */
+          var sensKey = /lat|lon|lng|coord|stadt|city|adresse|address|strasse|straße|plz|email|e-mail|passwor|passwort|token|secret|geheim|telefon|phone|geburt|birth|\bip\b/i;
+          var cleanVal = function (v, depth) {
+            if (v && typeof v === 'object' && depth < 4) {
+              if (Array.isArray(v)) {
+                return v.map(function (x) {
+                  return cleanVal(x, depth + 1); });
+              }
+              var o = {};
+              Object.keys(v).forEach(function (kk) {
+                o[kk] = sensKey.test(kk) ? '•••'
+                  : cleanVal(v[kk], depth + 1);
+              });
+              return o;
+            }
+            return v;
+          };
           details = Object.keys(parsed).map(function (k) {
-            var v = parsed[k];
+            var v = sensKey.test(k) ? '•••' : cleanVal(parsed[k], 0);
             return k + ': ' + (v && typeof v === 'object'
               ? JSON.stringify(v) : String(v));
           }).join(', ');
-        } catch (e) { details = strVal(a.details); }
+        } catch (e) {
+          /* Kein JSON: Koordinaten-Paare im Freitext nie zeigen. */
+          details = strVal(a.details)
+            .replace(/-?\d{1,3}[.,]\d{3,}\s*[,;/ ]\s*-?\d{1,3}[.,]\d{3,}/g,
+              '•••');
+        }
         return '<div class="flv-kv"><span>' + esc(strVal(a.action)) +
           (strVal(a.actor_username) ? ' von @' + esc(a.actor_username) : '') +
           (validId(a.target_user_id)
@@ -5416,14 +5513,40 @@
 
   /* ---------- Dating ---------- */
   function datingActive(p) {
-    return !!(p && p.profile_created && p.dating_visible && p.show_city && p.has_location);
+    /* Snapshot 78 (3262): 'false'-Strings sind kein Profil/
+       keine Stadt/kein Standort - nur echtes true/1 zaehlt. */
+    return !!(p && flagTrue(p.profile_created) &&
+      flagTrue(p.dating_visible) && flagTrue(p.show_city) &&
+      flagTrue(p.has_location));
+  }
+  /* Snapshot 78 (3263): Dating-Karte ohne genaue Daten -
+     Stadt nur ohne ausdrueckliches Aus und nie als Adresse/
+     Koordinate, Entfernung nur grob gerundet, Alter 18-120. */
+  function datingCardCity(c) {
+    if (!c || ('show_city' in c && !flagTrue(c.show_city))) return '';
+    var t = strVal(c.city).trim();
+    if (!t || t.length > 60 || /^\d/.test(t) ||
+        /-?\d+[.,]\d+/.test(t) || /@/.test(t)) return '';
+    return t;
+  }
+  function datingCardDistance(c) {
+    if (!c) return '';
+    var n = numVal(c.distance_km);
+    if (n == null && typeof c.distance_label === 'string') {
+      var m = c.distance_label.match(/(\d+(?:[.,]\d+)?)\s*km/i);
+      if (m) n = Number(m[1].replace(',', '.'));
+    }
+    if (n == null || !isFinite(n) || n < 0) return '';
+    if (n <= 5) return 'unter 5 km';
+    if (n > 500) return 'über 500 km';
+    return 'ca. ' + (Math.ceil(n / 5) * 5) + ' km';
   }
   function loadDating() {
     var el = $('#flv-view-dating'); loading(el);
     api('/dating/profile').then(function (r) {
       state.dating = r.profile || {};
-      $('#flv-dating-tab').hidden = !state.dating.profile_created; /* Dating unsichtbar ohne eigenes Profil */
-      if (!state.dating.profile_created) return datingCreate(el, false);
+      $('#flv-dating-tab').hidden = !flagTrue(state.dating.profile_created); /* Dating unsichtbar ohne eigenes Profil */
+      if (!flagTrue(state.dating.profile_created)) return datingCreate(el, false);
       if (!datingActive(state.dating)) return datingCreate(el, true);
       datingDiscover(el);
     }).catch(function (e) { fail(el, e, 'dating'); });
@@ -5475,9 +5598,9 @@
           return '<option value="' + o[0] + '"' + (Number(cur) === o[0] ? ' selected' : '') + '>' + o[1] + '</option>';
         }).join('') + '</select></div></div>' +
       '<label class="flv-check"><input type="checkbox" id="flv-d-city"' +
-      (p.show_city ? ' checked' : '') + '> Ich zeige meine Stadt im Dating</label>' +
+      (flagTrue(p.show_city) ? ' checked' : '') + '> Ich zeige meine Stadt im Dating</label>' +
       '<label class="flv-check"><input type="checkbox" id="flv-d-loc"' +
-      (p.has_location ? ' checked' : '') + '> Groben Standort aktivieren (Pflicht für Dating)</label>' +
+      (flagTrue(p.has_location) ? ' checked' : '') + '> Groben Standort aktivieren (Pflicht für Dating)</label>' +
       '<div class="flv-row"><button class="flv-btn" id="flv-d-save">' +
       (exists ? 'Dating einschalten' : 'Dating-Profil erstellen') + '</button></div>' +
       (exists ? '<div class="flv-row"><button class="flv-btn danger" id="flv-d-delete">' +
@@ -5530,7 +5653,7 @@
         age_min: ageMin, age_max: ageMax,
         max_distance_km: Number($('#flv-d-dist').value),
         show_city: true, show_distance: true };
-      if (p.has_location) {
+      if (flagTrue(p.has_location)) {
         /* Grober Standort ist schon gespeichert: ein Schritt, kein GPS. */
         btn.disabled = true; btn.textContent = 'Wird gespeichert …';
         fields.dating_visible = true;
@@ -5603,8 +5726,12 @@
     /* Snapshot 70 (2461): Dating-Foto nur als gepruefte Bild-URL
        (kein lokaler/fremder Probe-Abruf ueber photos[0]). */
     var photo = safeImgUrl((c.photos && c.photos[0]) || c.avatar_url);
-    var meta = [c.age ? c.age + ' Jahre' : '', c.city ? '📍 ' + c.city : '',
-                c.distance_label || (c.distance_km != null ? 'ca. ' + c.distance_km + ' km' : '')]
+    var ageN = intVal(c.age);
+    var cardCity = datingCardCity(c);
+    var meta = [ageN != null && ageN >= 18 && ageN <= 120
+                  ? ageN + ' Jahre' : '',
+                cardCity ? '📍 ' + cardCity : '',
+                datingCardDistance(c)]
       .filter(Boolean).join(' · ');
     el.innerHTML =
       '<div class="flv-card flv-dcard"><div class="flv-dphoto">' +
