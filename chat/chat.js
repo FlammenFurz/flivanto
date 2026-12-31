@@ -1,4 +1,11 @@
-/* Flivanto Snapshot 85 / KI6 (3951–3960) – Chaträume/Freunde/
+/* KI4 (4031–4040) – Chat/Dating: Block/Entblocken/Bann/
+   Entbannen nur mit passender Server-Antwort als Erfolg (kein
+   Fake-Erfolg bei falscher ID/Flag, „war schon …“ ehrlich),
+   Block-Fallback nicht bei Auth/Rate-Limit/Serverfehler,
+   Koordinaten nie in Anzeigetexten/Profil-Links/Serverfehlern,
+   Dating-Standort nur nach bestätigtem has_location, Canvas-
+   JPEG vor dem Senden bytegeprüft ohne APP1/EXIF/COM.
+   Flivanto Snapshot 85 / KI6 (3951–3960) – Chaträume/Freunde/
    Dating/Postfach: Block-/Dating-Flags auch unter partner/
    other_user/match_user (3951), Aktivitäts-Akteur auch author/
    from_user/sender (3952), personLike author/partner ohne
@@ -441,6 +448,24 @@
     }
     return countIds > 1;
   }
+  /* KI4 (4031–4035): Erfolgs-Antwort muss zur Aktion passen.
+     Liefert der Server eine Ziel-ID (blocked_user_id u. ä.), muss
+     sie exakt die gemeinte Person sein – sonst kein lokaler
+     Block/Bann und kein Erfolgs-Toast für die falsche Person.
+     Fehlt das Feld (Alt-/Minimal-Antwort), bleibt ok:true der
+     Beleg wie bisher. */
+  function actionIdMatches(data, fields, expectedId) {
+    if (!data || typeof data !== 'object') return false;
+    for (var i = 0; i < fields.length; i++) {
+      var v = data[fields[i]];
+      if (v != null && String(validId(v)) !== String(expectedId)) return false;
+    }
+    return true;
+  }
+  function actionMismatchError() {
+    return new Error('Die Server-Antwort passte nicht zur Aktion. ' +
+      'Bitte Ansicht aktualisieren und den Stand prüfen.');
+  }
   function nestedIdConflict(person, topId) {
     if (!person || typeof person !== 'object') return false;
     return ['profile', 'user', 'actor', 'sender', 'author',
@@ -519,8 +544,24 @@
   }
   /* Snapshot 67 (2160): Anzeigetexte ohne Bidi-Overrides/
      Steuerzeichen (Namens-Spoofing) und graphem-sicher gekappt. */
+  /* KI4 (4036): Genaue Koordinaten nie zeigen – auch nicht als
+     Text in Dating-Bio/Name/Raumname/Bann-Grund/Postfach-
+     Vorschau. Paare, DMS, geo:-URIs und beschriftete Werte
+     (lat/lon/Breitengrad …) werden ersetzt; Stadt und grobe
+     Entfernung bleiben die einzigen Ortsangaben. Private
+     Nachrichtentexte (cleanMessageText) bleiben außen vor. */
+  function redactCoordinates(text) {
+    return str(text)
+      .replace(/\bgeo:\s*-?\d+(?:[.,]\d+)?\s*[,;]\s*-?\d+(?:[.,]\d+)?[^\s]*/gi, '[Standort entfernt]')
+      .replace(/\b(?:lat(?:itude)?|lon|lng|long(?:itude)?|breitengrad|längengrad|laengengrad)\s*[:=]?\s*-?\d{1,3}(?:[.,]\d+)?/gi, '[Standort entfernt]')
+      .replace(/-?\d{1,3}[.,]\d{3,}\s*[,;/]\s*-?\d{1,3}[.,]\d{3,}/g, '[Standort entfernt]')
+      .replace(/-?\d{1,3}[.,]\d{4,}\s+-?\d{1,3}[.,]\d{4,}/g, '[Standort entfernt]')
+      .replace(/\b\d{1,3}°\s*\d{1,2}(?:[.,]\d+)?\s*['′]?\s*(?:\d{1,2}(?:[.,]\d+)?\s*["″])?\s*[NSEW]\b/gi, '[Standort entfernt]')
+      .replace(/\b\d{1,3}[.,]\d{3,}\s*°\s*[NSEW]\b/gi, '[Standort entfernt]');
+  }
+  function hasCoordinates(text) { return redactCoordinates(text) !== str(text); }
   function cleanDisplayText(v, max) {
-    var clean = str(v).replace(
+    var clean = redactCoordinates(str(v)).replace(
       /[\u0000-\u001f\u007f\u200b\u200e\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g,
       ' ').replace(/\s+/g, ' ').trim();
     if (max && Array.from(clean).length > max) {
@@ -779,7 +820,7 @@
         serverMsg.length <= 200 && !/[_<>{}\[\]]|:\/\//.test(serverMsg) &&
         /* Snapshot 66 (2056): Keine Koordinatenpaare, E-Mails oder
            lange Nummern (Telefon/Konto) aus Servertexten zeigen. */
-        !/-?\d{1,3}[.,]\d{3,}\s*[,; ]\s*-?\d{1,3}[.,]\d{3,}/.test(serverMsg) &&
+        !hasCoordinates(serverMsg) && /* 4037: auch geo:/DMS/lat=… */
         serverMsg.indexOf('@') === -1 &&
         !/\+?\d[\d\s/-]{6,}\d/.test(serverMsg)) {
       return serverMsg;
@@ -1075,6 +1116,12 @@
          „sub.localhost“ und Intranet-Namen ohne Punkt („router“)
          zeigen genauso ins lokale Netz wie „localhost“. */
       if (isPrivateHost(u.hostname)) return; /* 3453 */
+      /* KI4 (4037): Kein Profil-Link mit genauen Koordinaten in
+         Pfad/Query (Karten-Link /@50.123,10.123, ?lat=…&lng=…). */
+      var decodedUrl = u.href;
+      try { decodedUrl = decodeURIComponent(u.href); } catch (e) {}
+      if (hasCoordinates(decodedUrl) ||
+          /(?:^|[?&])(?:lat|lng|lon|latitude|longitude)=/i.test(u.search)) return;
       if (seen[u.href]) return;
       seen[u.href] = true;
       var host = u.hostname.replace(/^www\./, '');
@@ -2905,6 +2952,40 @@
       els.imageFile.value = '';
     });
   });
+  /* KI4 (4040): Canvas-JPEG vor dem Senden byteprüfen – nur
+     JFIF-APP0 plus Bild-Segmente (DQT/SOF/DHT/DRI/SOS). APP1
+     (EXIF/GPS/XMP), andere APPn und COM verwerfen das Bild. */
+  function jpegWithoutMetadata(bytes) {
+    if (!bytes || bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return false;
+    var off = 2, seenSos = false;
+    while (off + 1 < bytes.length) {
+      if (bytes[off] !== 0xff) return false;
+      var marker = bytes[off + 1];
+      while (marker === 0xff && off + 2 < bytes.length) { off++; marker = bytes[off + 1]; }
+      if (marker === 0xd9) return seenSos;
+      if (marker >= 0xd0 && marker <= 0xd7) return false;
+      if (off + 3 >= bytes.length) return false;
+      var len = (bytes[off + 2] << 8) | bytes[off + 3];
+      if (len < 2 || off + 2 + len > bytes.length) return false;
+      if (marker === 0xe0) {
+        if (len !== 16 ||
+            String.fromCharCode.apply(null, Array.from(bytes.slice(off + 4, off + 9))) !== 'JFIF\0' ||
+            bytes[off + 16] !== 0 || bytes[off + 17] !== 0) return false;
+      } else if ([0xdb, 0xc0, 0xc1, 0xc2, 0xc4, 0xdd, 0xda].indexOf(marker) === -1) return false;
+      off += 2 + len;
+      if (marker === 0xda) {
+        seenSos = true;
+        while (off + 1 < bytes.length) {
+          if (bytes[off] !== 0xff) { off++; continue; }
+          var m2 = bytes[off + 1];
+          if (m2 === 0x00 || (m2 >= 0xd0 && m2 <= 0xd7)) { off += 2; continue; }
+          if (m2 === 0xff) { off++; continue; }
+          break;
+        }
+      }
+    }
+    return false;
+  }
   function compressImage(file) {
     /* Snapshot 55: Bild wird immer per Canvas neu als JPEG kodiert –
        EXIF (inkl. GPS-Standort) und sonstige Metadaten des Originals
@@ -2956,7 +3037,14 @@
                   blob.size > 180 * 1024) { tryNext(); return; }
               var reader = new FileReader();
               reader.onload = function () {
-                var b64 = String(reader.result || '').split(',')[1] || '';
+                /* 4040: Bytes prüfen (kein EXIF/APP1/COM), Base64
+                   aus genau diesen Bytes bauen. */
+                var bytes = new Uint8Array(reader.result || []);
+                if (!jpegWithoutMetadata(bytes)) { tryNext(); return; }
+                var bin = '';
+                for (var bi = 0; bi < bytes.length; bi += 0x8000)
+                  bin += String.fromCharCode.apply(null, Array.from(bytes.subarray(bi, bi + 0x8000)));
+                var b64 = btoa(bin);
                 if (!b64) { tryNext(); return; }
                 cleanup();
                 resolve({
@@ -2966,7 +3054,7 @@
                 });
               };
               reader.onerror = function () { tryNext(); };
-              reader.readAsDataURL(blob);
+              reader.readAsArrayBuffer(blob);
             }, 'image/jpeg', a.q);
           })();
         } catch (e) {
@@ -3985,12 +4073,21 @@
        Raum-Block; lokal wird die Person trotzdem überall entfernt
        und Postfach/Dating filtern sie beim Laden heraus. */
     return api('/block', { method: 'POST', body: { target_user_id: ctx.userId } })
-      .catch(function () {
+      .catch(function (e) {
+        /* KI4 (4031): Fallback nur bei Ablehnung der Route/Person
+           (400/403/404/422), nicht bei Auth (401), Rate-Limit
+           (429), Serverfehler/Timeout – keine Limit-Umgehung,
+           kein unklarer Stand als Erfolg. */
+        if (!e || [400, 403, 404, 422].indexOf(e.status) === -1) throw e;
         return api('/chat-rooms/blocks',
           { method: 'POST', body: { target_user_id: ctx.userId } });
       })
-      .then(function () {
-        toast('„' + ctx.name + '“ wurde blockiert.');
+      .then(function (data) {
+        if (!actionIdMatches(data, ['blocked_user_id', 'blocked_id', 'target_user_id'], ctx.userId))
+          throw actionMismatchError();
+        toast(data && (isTrue(data.duplicate) || isTrue(data.already_blocked) || data.changed === false)
+          ? '„' + ctx.name + '“ war schon blockiert.'
+          : '„' + ctx.name + '“ wurde blockiert.');
         applyBlockEverywhere(ctx.userId, ctx.name);
         return loadMessages(false).catch(function () {});
       });
@@ -4055,7 +4152,15 @@
       '/members/' + encodeURIComponent(ctx.userId) + '/remove', {
       method: 'POST',
       body: { ban: !!ban, reason: ban && reason ? reason : undefined }
-    }).then(function () {
+    }).then(function (data) {
+      /* KI4 (4034): Bann nur als Erfolg, wenn Server genau diese
+         Person und banned passend zur Aktion meldet. */
+      if (!actionIdMatches(data, ['removed_user_id', 'banned_user_id', 'target_user_id'], ctx.userId) ||
+          (data && data.banned != null && isTrue(data.banned) !== !!ban)) {
+        if (state.room && String(state.room.id) === String(roomId))
+          loadMessages(false).catch(function () {});
+        throw actionMismatchError();
+      }
       toast(ban ? '„' + ctx.name + '“ wurde entfernt und für diesen Raum gesperrt.'
                 : '„' + ctx.name + '“ wurde aus dem Raum entfernt.');
       if (!state.room || String(state.room.id) !== String(roomId)) return;
@@ -4301,6 +4406,9 @@
               encodeURIComponent(person.user_id) + '/unban',
               { method: 'POST', body: {} })
               .then(function (data) {
+                /* KI4 (4035): Entbannen nur für gemeldete Person. */
+                if (!actionIdMatches(data, ['unbanned_user_id', 'target_user_id'], person.user_id))
+                  throw actionMismatchError();
                 toast(data && data.was_banned === false
                   ? '„' + nameOf(person) + '“ war für diesen Raum schon entsperrt.'
                   : '„' + nameOf(person) + '“ wurde für diesen Raum entsperrt.');
@@ -4611,7 +4719,11 @@
               return api('/chat-rooms/' + encodeURIComponent(roomId) +
                 '/members/' + encodeURIComponent(userId) + '/ban', {
                 method: 'POST', body: { reason: reason || undefined }
-              }).then(function () {
+              }).then(function (data) {
+                /* KI4 (4035): Admin-Bann nur mit Person + banned:true. */
+                if (!actionIdMatches(data, ['removed_user_id', 'banned_user_id', 'target_user_id'], userId) ||
+                    (data && data.banned != null && !isTrue(data.banned)))
+                  throw actionMismatchError();
                 toast('„' + who + '“ wurde für den Raum gesperrt.');
               });
             }, { reason: true });
@@ -4853,6 +4965,10 @@
     return withBusy('person-' + userId, btn, '…', function () {
       return api('/chat-rooms/blocks/' + encodeURIComponent(userId),
         { method: 'DELETE' }).then(function (data) {
+          /* KI4 (4033): Entblocken nur lokal übernehmen, wenn die
+             Antwort diese Person meint. */
+          if (!actionIdMatches(data, ['unblocked_user_id', 'target_user_id'], userId))
+            throw actionMismatchError();
           delete state.blockedIdsLocal[String(userId)];
           delete state.blockedLocalNames[String(userId)];
           /* Snapshot 58: Marke gegen ältere Blocklisten-Antworten,
@@ -4914,8 +5030,14 @@
   }
   function blockPersonInner(ctx) {
     return api('/block', { method: 'POST', body: { target_user_id: ctx.userId } })
-      .then(function () {
-        toast('„' + ctx.name + '“ wurde blockiert.');
+      .then(function (data) {
+        /* KI4 (4032): Dating-/Match-/Freunde-Block nur mit
+           passender Server-Antwort lokal anwenden. */
+        if (!actionIdMatches(data, ['blocked_user_id', 'blocked_id', 'target_user_id'], ctx.userId))
+          throw actionMismatchError();
+        toast(data && (isTrue(data.duplicate) || isTrue(data.already_blocked) || data.changed === false)
+          ? '„' + ctx.name + '“ war schon blockiert.'
+          : '„' + ctx.name + '“ wurde blockiert.');
         var wasInMatch = !!(state.match && state.match.user &&
           String(state.match.user.id) === String(ctx.userId) &&
           !els.matchView.hidden);
@@ -6424,23 +6546,30 @@
           latitude: coarseCoordClient(lat),
           longitude: coarseCoordClient(lon)
         } });
-      }).then(function () {
+      }).then(function (data) {
+        /* KI4 (4038): Kein Fake-Erfolg – „aktiviert“ nur mit
+           bestätigtem has_location (Antwort oder frisches Profil). */
+        var confirmed = !!(data && isTrue(data.has_location) && !nestedOptOut(data, 'has_location'));
+        if (data && data.has_location != null && !confirmed)
+          throw new Error('Grober Standort wurde nicht aktiviert. Bitte versuche es erneut.');
         return loadDatingProfile().then(function (p) {
-          toast(p && safeCity(p.city)
+          if (!(p && isTrue(p.has_location) && !nestedOptOut(p, 'has_location'))) {
+            renderDpLocationBox(); renderDating();
+            toast('Grober Standort konnte nicht bestätigt werden – Dating bleibt ohne Standort aus. Bitte versuche es erneut.');
+            return;
+          }
+          toast(safeCity(p.city)
             ? 'Grober Standort aktiviert. Jetzt Stadt anzeigen + Dating aktiv einschalten und speichern.'
             : 'Grober Standort aktiviert, aber deine Stadt fehlt noch – ohne Stadt bleibt Dating aus.');
           renderDpLocationBox();
-          renderDating(); /* Schritte dahinter ehrlich aktualisieren */
-        }, function () {
-          /* Snapshot 58: Aktiviert ist aktiviert – Reload-Fehler
-             nicht als Standort-Fehler verkaufen. */
-          if (state.datingProfile) {
-            state.datingProfile = Object.assign({},
-              state.datingProfile, { has_location: true });
-          }
-          renderDpLocationBox();
           renderDating();
-          toast('Grober Standort aktiviert. Der aktuelle Stand (inkl. Stadt) konnte nur nicht neu geladen werden – bitte Formular erneut öffnen.');
+        }, function () {
+          if (confirmed && state.datingProfile)
+            state.datingProfile = Object.assign({}, state.datingProfile, { has_location: true });
+          renderDpLocationBox(); renderDating();
+          toast(confirmed
+            ? 'Grober Standort aktiviert. Der aktuelle Stand (inkl. Stadt) konnte nur nicht neu geladen werden – bitte Formular erneut öffnen.'
+            : 'Grober Standort konnte nicht bestätigt werden – bitte Formular erneut öffnen und den Stand prüfen.');
         });
       });
     }).catch(function (e) {
