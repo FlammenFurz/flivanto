@@ -80,8 +80,12 @@
     // zugeschnitten und wirkten dadurch stark gezoomt / zu nah.
     // resizeMode:'none' verbietet zusaetzliches Crop-and-Scale des Browsers.
     const base = {facingMode:{ideal:state.facingMode},aspectRatio:{ideal:9/16},resizeMode:{ideal:'none'}};
-    if(level === 0) return {...base,width:{ideal:1080},height:{ideal:1920},frameRate:{ideal:30,max:60}};
-    if(level === 1) return {...base,width:{ideal:720},height:{ideal:1280},frameRate:{ideal:30}};
+    // Erst echtes Hochformat erzwingen (manche Android-WebViews liefern
+    // sonst ein Querformat-Bild, das verdreht/abgeschnitten wirkt),
+    // dann stufenweise lockern, falls das Geraet es nicht kann.
+    if(level === 0) return {facingMode:{ideal:state.facingMode},width:{ideal:720,min:540},height:{ideal:1280,min:960},aspectRatio:{exact:9/16},frameRate:{ideal:30,max:60}};
+    if(level === 1) return {...base,width:{ideal:1080},height:{ideal:1920},frameRate:{ideal:30,max:60}};
+    if(level === 2) return {...base,width:{ideal:720},height:{ideal:1280},frameRate:{ideal:30}};
     return base;
   }
   async function resetCameraZoom(track){
@@ -144,7 +148,7 @@
   }
   async function tryVideoTrack(){
     let last;
-    for(let level=0; level<3; level++){
+    for(let level=0; level<4; level++){
       try{
         const stream = await gum({video:videoConstraints(level),audio:false});
         const track = stream.getVideoTracks()[0];
@@ -502,7 +506,11 @@
     const pubs = publishers();
     const list = pubs.length ? pubs : players().slice(0,1);
     els.stage.dataset.count = String(Math.max(1,Math.min(MAX_PEOPLE,list.length || 1)));
-    els.stageEmpty.hidden = list.length > 0;
+    const anyVideo = list.some(p=>{
+      const st = p.is_me ? (state.screenStream || state.localStream) : state.peers.get(p.user_id)?.stream;
+      return !!st?.getVideoTracks().some(t=>t.readyState === 'live' && !t.muted && t.enabled);
+    });
+    els.stageEmpty.hidden = list.length > 0 || anyVideo;
     const existing = new Map($$('.video-tile',els.grid).map(el=>[String(el.dataset.userId),el]));
     const keep = new Set();
     list.forEach(person=>{
