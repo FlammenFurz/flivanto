@@ -87,7 +87,8 @@ form .primary,form .ghost{min-height:50px;padding:12px 10px;font-size:15px}
 #topbar .brand{font-size:18px;text-align:center}
 #topbar button{min-height:40px;padding:7px 12px;font-size:13px;white-space:nowrap}
 /* Hauptnavigation: 7 gleiche Spalten, aktive Markierung oben */
-nav{display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}
+nav{display:grid;grid-template-columns:repeat(5,minmax(0,1fr))}
+nav .ytmark{width:26px;height:19px;vertical-align:-3px}
 nav button{position:relative;padding:7px 0 6px;font-size:10px;line-height:1.35;letter-spacing:-.01em;color:#a79fd6}
 nav button.on{color:#fff}
 nav button.on:before{content:"";position:absolute;top:0;left:28%;right:28%;height:3px;
@@ -165,15 +166,13 @@ nav .plus{font-size:20px;line-height:1.35;padding-top:2px}
  </div>
 </section>
 <main id="app">
- <header id="topbar"><button class="ghost" id="menuBtn" aria-label="Menü öffnen">☰ Menü</button><div class="brand">🔥 Fli<b>vanto</b></div><button class="ghost" id="chatBtn">💬 Räume</button><button class="ghost" id="walletBtn">🪙 Wallet</button></header>
+ <header id="topbar"><button class="ghost" id="menuBtn" aria-label="Menü öffnen">☰ Menü</button><div class="brand">🔥 Fli<b>vanto</b></div><button class="ghost" id="walletBtn">🪙 Wallet</button></header>
  <iframe id="frame" title="Flivanto" allow="camera;microphone;display-capture;autoplay"></iframe>
- <nav id="nav">
-  <button data-src="feed/index.html" class="on">🏠<br>Start</button>
-  <button data-src="profile/index.html?view=friends">👥<br>Freunde</button>
+ <nav id="nav" aria-label="Hauptnavigation">
+  <button data-src="feed/index.html" class="on">🏠<br>Home</button>
   <button data-src="live/index.html">🔴<br>Live</button>
-  <button data-src="create/index.html" class="plus" aria-label="Erstellen">＋</button>
-  <button data-src="profile/index.html?view=dating">💘<br>Dating</button>
-  <button data-src="profile/index.html?view=inbox" aria-label="Posteingang">💬<br>Post</button>
+  <button data-src="create/index.html#youtube" aria-label="YouTube"><svg class="ytmark" viewBox="0 0 28 20" aria-hidden="true"><rect width="28" height="20" rx="5" fill="#f00"/><path d="M11 5.5v9l8-4.5z" fill="#fff"/></svg><br>YT</button>
+  <button data-src="chat/index.html">💬<br>Chat</button>
   <button data-src="profile/index.html?view=profile">👤<br>Profil</button>
  </nav>
 </main>
@@ -185,9 +184,9 @@ nav .plus{font-size:20px;line-height:1.35;padding-top:2px}
 <h3>Live &amp; Spiele</h3><div class="grid">
 <button data-go="live/index.html#live">🔴 Live</button><button data-go="live/index.html#games">🎮 Spiele</button>
 <button data-go="live/index.html#videochat">🎥 Videochat</button><button data-go="live/index.html#live">🎁 Geschenke im Live</button></div>
-<h3>Erstellen</h3><div class="grid">
-<button data-go="create/index.html#camera">📷 Kamera</button><button data-go="create/index.html">＋ Erstellen</button>
-<button data-go="create/index.html#upload">⬆ Hochladen</button><button data-go="create/index.html#drafts">▦ Entwürfe</button></div>
+<h3>YouTube &amp; Kamera</h3><div class="grid">
+<button data-go="create/index.html#youtube">▶️ YouTube</button><button data-go="create/index.html#camera">📷 Kamera &amp; Filter</button>
+<button data-go="create/index.html#drafts">▦ Entwürfe</button></div>
 <h3>Leute</h3><div class="grid">
 <button data-go="profile/index.html#friends">👥 Freunde</button><button data-go="profile/index.html#inbox">📥 Posteingang</button>
 <button data-go="profile/index.html#dating">💘 Dating</button><button data-go="chat/index.html">💬 Chaträume</button>
@@ -200,7 +199,7 @@ nav .plus{font-size:20px;line-height:1.35;padding-top:2px}
 <div id="sheet" role="dialog"><div class="card"><h2 id="sheetTitle"></h2><div id="sheetBody"></div>
 <div class="actions"><button class="primary" id="sheetClose">Schließen</button></div></div></div>
 <script>
-const VERSION='2026.12.31-23';
+const VERSION='2026.12.31-24';
 const $=s=>document.querySelector(s);
 async function api(path,body){
  const r=await fetch(path,{method:body?'POST':'GET',credentials:'same-origin',
@@ -249,10 +248,11 @@ addEventListener('message',e=>{
  if(e.data&&e.data.type==='flivanto:live-immersive'){setImmersive(e.data.on);return;}
  if(e.data==='flivanto:open-live')document.querySelector('[data-src="live/index.html"]').click();
  const view=e.data&&e.data.type==='flivanto:open-profile'?e.data.view:null;
- if(['profile','friends','inbox','dating'].includes(view))
-  document.querySelector(`[data-src="profile/index.html?view=${view}"]`).click();
- if(e.data==='flivanto:open-create')document.querySelector('[data-src="create/index.html"]').click();
- if(e.data==='flivanto:close-create')document.querySelector('[data-src="feed/index.html"]').click();});
+ if(['profile','friends','inbox','dating'].includes(view))go(`profile/index.html?view=${view}`);
+ if(e.data==='flivanto:open-create'||e.data==='flivanto:open-youtube')go('create/index.html#youtube');
+ if(e.data==='flivanto:open-feed'||e.data==='flivanto:close-create')go('feed/index.html');
+ if(e.data==='flivanto:open-chat')go('chat/index.html');
+ if(e.data==='flivanto:open-profile')go('profile/index.html?view=profile');});
 api('/api/me').then(showApp).catch(()=>{});
 
 // Gesamtmenü
@@ -277,7 +277,6 @@ async function openWallet(){sheet('🪙 Wallet','<p>Lädt …</p>');
   <div class="row"><span>Guthaben</span><b>${Number(w.total_eur||w.eur||0).toLocaleString('de-DE',{style:'currency',currency:'EUR'})}</b></div>
   <p style="opacity:.8">Geschenke gibt es nur im Live. Echtgeld-Aufladung ist noch nicht aktiviert.</p>`);
  }catch(e){sheet('🪙 Wallet','<p>'+e.message+'</p>')}}
-$('#chatBtn').onclick=()=>go('chat/index.html');
 $('#walletBtn').onclick=openWallet;$('#mWallet').onclick=()=>{$('#drawer').classList.remove('on');openWallet()};
 $('#mSettings').onclick=()=>{$('#drawer').classList.remove('on');
  sheet('⚙️ Einstellungen',`<div class="row"><span>Version</span><b>${VERSION}</b></div>
