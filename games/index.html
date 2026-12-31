@@ -8,23 +8,44 @@
      exakt gleiche Namen/IDs). Ehrlich: Gespielt wird im Live – der Host
      startet, Gäste spielen mit, Zuschauer sehen zu. Keine Einzelspieler-,
      Fake-Spieler- oder Fake-Punkte-Anzeige hier. Karten zeigen Kurzregel,
-     "Regeln" öffnet Details mit Vorschau und ehrlicher Einschränkung. -->
+     "Regeln" öffnet Details mit Vorschau und ehrlicher Einschränkung.
+     Snapshot 47 (KI3, 171-180): Mehrwort-Suche mit Lösch-Knopf,
+     Sortierung, Spielerzahl-Filter, Favoriten nur auf diesem Gerät,
+     Detail-Navigation, Live-Stand aktualisierbar, ehrlicher
+     Katalog-Fehlerzustand statt toter Knöpfe. -->
 <main>
  <button type="button" class="back" id="backHome">← Home</button>
  <p class="hello">🎮 Spiele-Raum</p>
  <h1>57 Spiele für dein <span class="grad">Live</span></h1>
  <p class="sub">Alle Spiele sind Multiplayer: Du startest sie als Host in deinem Live, deine Gäste spielen mit und Zuschauer sehen zu. Tippe auf „Regeln“ für die Kurz-Erklärung oder auf „Im Live spielen“, um ins Live zu gehen – dort wählst du das Spiel im Spiele-Bereich aus und lädst Gäste ein.</p>
  <p class="hint">👥 Nur Host und Gäste spielen mit – kein Einzelspieler-Modus, keine Computer-Gegner. 🏆 Punkte und Gewinner gibt es nur echt im laufenden Spiel im Live, hier gibt es keine Rangliste.</p>
- <p class="statusline" id="liveStatus" role="status" aria-live="polite">Echter Live-Stand wird geladen …</p>
+ <p class="statusrow"><span class="statusline" id="liveStatus" role="status" aria-live="polite">Echter Live-Stand wird geladen …</span>
+  <button type="button" class="chip" id="refreshLive">↻ Live-Stand aktualisieren</button></p>
  <div class="tools">
-  <input id="gameSearch" type="search" placeholder="Spiel suchen" aria-label="Spiel suchen" autocomplete="off" enterkeyhint="search">
+  <div class="searchwrap">
+   <input id="gameSearch" type="search" placeholder="Spiel suchen (mehrere Wörter gehen)" aria-label="Spiel suchen" autocomplete="off" enterkeyhint="search">
+   <button type="button" id="clearSearch" aria-label="Suche löschen" hidden>✕</button>
+  </div>
   <div class="chips" id="catChips" role="group" aria-label="Spielkategorie"></div>
+  <div class="chips" id="sizeChips" role="group" aria-label="Spielerzahl"></div>
+  <div class="sortrow">
+   <label for="gameSort">Sortieren</label>
+   <select id="gameSort">
+    <option value="catalog">Katalog-Reihenfolge</option>
+    <option value="name">Name A–Z</option>
+    <option value="maxdesc">Meiste Spieler zuerst</option>
+    <option value="maxasc">Wenigste Spieler zuerst</option>
+   </select>
+   <button type="button" class="chip" id="favToggle" aria-pressed="false">☆ Favoriten (0)</button>
+  </div>
+  <p class="favhint">⭐ Favoriten werden nur auf diesem Gerät gespeichert – kein Konto, keine Punkte.</p>
  </div>
  <p class="count" id="gameCount" role="status" aria-live="polite"></p>
- <section class="detail" id="gameDetail" hidden aria-live="polite"></section>
+ <section class="detail" id="gameDetail" hidden role="region" aria-label="Spiel-Details"></section>
  <div class="grid" id="gameGrid"></div>
- <p class="empty" id="gameEmpty" hidden>Kein Spiel gefunden. Suche oder Kategorie ändern.<br>
-  <button type="button" class="back" id="resetSearch">Alle 57 Spiele anzeigen</button></p>
+ <p class="empty" id="gameEmpty" hidden><span id="emptyText">Kein Spiel gefunden. Suche oder Kategorie ändern.</span><br>
+  <button type="button" class="back" id="resetSearch">Alle 57 Spiele anzeigen</button>
+  <button type="button" class="back" id="reloadCatalog" hidden>Seite neu laden</button></p>
  <button type="button" class="back bottom" id="backHome2">← Zurück zu Home</button>
 </main>
 <script src="../live/games.js"></script>

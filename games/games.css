@@ -90,3 +90,57 @@ h1 .grad{background:linear-gradient(90deg,#ff2e88,#7b2bff,#22c8ff,#ff2e88);-webk
  .pv-tile{padding:8px 9px;font-size:15px}
  .detailbtn,.playbtn{padding:9px 11px}
 }
+
+/* Snapshot 47 (KI3, 171-180): Suche/Sortierung/Filter/Favoriten,
+   Detail-Navigation, neue Vorschauen, 44px-Touch-Ziele, Safe-Area. */
+body{padding-top:calc(18px + env(safe-area-inset-top))}
+.back,.chip,.detailbtn,.playbtn,.livebtn{min-height:44px}
+.chip:disabled,.detailbtn:disabled{opacity:.45;cursor:default}
+.chip:disabled:active,.detailbtn:disabled:active{transform:none}
+.statusrow{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 14px}
+.statusrow .statusline{margin:0;flex:1 1 220px}
+.searchwrap{position:relative}
+.searchwrap #gameSearch{padding-right:52px}
+#clearSearch{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:44px;height:44px;
+ border:0;border-radius:50%;background:transparent;color:#e6e1ff;font-size:16px;cursor:pointer;
+ font-family:inherit;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+#clearSearch:focus-visible{outline:2px solid #22c8ff;outline-offset:-2px}
+.sortrow{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.sortrow label{color:#b9b3d9;font-size:13.5px;font-weight:700}
+#gameSort{min-height:44px;border-radius:999px;border:1px solid #ffffff33;background:#12082ecc;
+ color:#fff;font-size:14px;font-family:inherit;padding:8px 14px;max-width:100%}
+#gameSort:focus-visible{outline:2px solid #22c8ff;outline-offset:2px}
+.favhint{color:#a79fd6;font-size:12.5px;margin:0}
+.game .h{max-width:calc(100% - 44px)}
+.favbtn{position:absolute;top:6px;right:6px;width:44px;height:44px;border:0;border-radius:50%;
+ background:transparent;color:#ffd60a;font-size:21px;cursor:pointer;font-family:inherit;line-height:1;
+ -webkit-tap-highlight-color:transparent;touch-action:manipulation;z-index:1}
+.favbtn:active{transform:scale(.92)}
+.favbtn:focus-visible{outline:2px solid #22c8ff;outline-offset:-2px}
+.detailnav{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;margin:0 0 10px}
+.copybtn{display:block;margin:0 0 4px}
+.copymsg{color:#ffb3c8;font-size:13px;margin:0 0 8px;min-height:0}
+.copymsg:empty{display:none}
+/* 178: Vorschauen Tic-Tac-Toe / Vier gewinnt / Memory / Bingo */
+.pv-ttt{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;width:min(210px,100%);aspect-ratio:1}
+.pv-ttt-cell{display:flex;align-items:center;justify-content:center;background:#ffffff14;
+ border-radius:12px;font-size:34px;font-weight:900;color:#9fd8ff}
+.pv-c4{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;width:min(280px,100%);
+ background:#2255ff55;border:2px solid #ffffff33;border-radius:14px;padding:8px}
+.pv-c4-cell{aspect-ratio:1;border-radius:50%;background:#07031a}
+.pv-c4-cell.red{background:#ff2e55}
+.pv-c4-cell.yellow{background:#ffd60a}
+.pv-memory{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;width:min(260px,100%)}
+.pv-mem-card{display:flex;align-items:center;justify-content:center;aspect-ratio:3/4;
+ background:#fff;border-radius:10px;font-size:28px}
+.pv-mem-card.down{background:linear-gradient(140deg,#7b2bff,#2255ff);color:#fff;font-weight:900}
+.pv-bingo{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;width:min(260px,100%)}
+.pv-bingo-cell{display:flex;align-items:center;justify-content:center;aspect-ratio:1;
+ background:#ffffff14;border-radius:10px;font-weight:800;font-size:16px;color:#e6e1ff}
+.pv-bingo-cell.marked{background:#2ee66b;color:#07031a}
+/* 179: Breite Bildschirme nutzen statt schmaler Spalte */
+@media(min-width:900px){
+ main{max-width:880px}
+ .grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+@media(prefers-reduced-motion:reduce){.favbtn:active{transform:none}}
