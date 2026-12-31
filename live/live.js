@@ -460,9 +460,15 @@
     // Gesicht wirkt zu nah/abgeschnitten. resizeMode:'none' verbietet
     // zusaetzliches Zuschneiden. Das ganze Bild zeigt object-fit:contain.
     const base = {facingMode:{ideal:state.facingMode},aspectRatio:{ideal:9/16},resizeMode:{ideal:'none'}};
-    if(level === 0) return {...base,width:{ideal:720},height:{ideal:1280},frameRate:{ideal:30,max:60}};
-    if(level === 1) return {...base,width:{ideal:540},height:{ideal:960},frameRate:{ideal:30}};
-    if(level === 2) return {...base,width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30}};
+    // Snapshot 80 (KI2, 3411-3420): Kamera maximal (1080x1920 als
+    // Ideal, Geraet waehlt das Naechste; Sende-Bitrate bleibt je
+    // Teilnehmerzahl gedeckelt). Vorher deckelte ideal 720x1280 die
+    // Vorschau/Filter auf HD, obwohl die Kamera mehr kann. Fallbacks
+    // nur bei echtem Startfehler, nie exact/min (kein Crop-Zwang).
+    if(level === 0) return {...base,width:{ideal:1080},height:{ideal:1920},frameRate:{ideal:30,max:60}};
+    if(level === 1) return {...base,width:{ideal:720},height:{ideal:1280},frameRate:{ideal:30,max:60}};
+    if(level === 2) return {...base,width:{ideal:540},height:{ideal:960},frameRate:{ideal:30}};
+    if(level === 3) return {...base,width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30}};
     return base;
   }
   async function resetCameraZoom(track){
@@ -530,7 +536,7 @@
   }
   async function tryVideoTrack(){
     let last;
-    for(let level=0; level<4; level++){
+    for(let level=0; level<5; level++){ // Snapshot 80: inkl. Max-Stufe + Basis-Fallback
       try{
         const stream = await gum({video:videoConstraints(level),audio:false});
         const track = stream.getVideoTracks()[0];
@@ -1383,6 +1389,7 @@
       leaveRoom(false,true); return;
     }
     const beforePublishing = isPublisher();
+    const beforeRole = state.me?.role || '';
     state.room = room;
     // 2811: eigene Doppelzeile – hoechste Rolle gewinnt, sonst
     // schaltete eine alte Viewer-Zeile Gast/Host stumm.
@@ -1453,9 +1460,14 @@
         : (guestsFull ? '🙋 Alle 19 Gästeplätze belegt' : '🙋 Gast werden');
     }
     els.guestCount.textContent = players(room).length + '/20'; renderTiles(); renderPlayers(); renderRanking(); renderBattle(); renderGame(); renderInteractive(); syncPeers();
-    if(beforePublishing && state.me && !isPublisher()){
-      // Gast-Freigabe entzogen/entfernt: sofort nicht mehr senden.
-      state.guestRequested = false; closeAllPeers(); stopMedia(); renderTiles();
+    // Snapshot 80 (KI2, 3411-3420): Rollenverlust zaehlt, nicht nur
+    // publishing. Ein Gast mit publishing=false (Kamera aus/ohne
+    // Kamera), der entfernt wurde, behielt vorher Kamera/Mikro an
+    // und alte Peer-Sender konnten als Zuschauer weiter senden.
+    if(['host','guest'].includes(beforeRole) && state.me
+       && !['host','guest'].includes(state.me.role)){
+      state.guestRequested = false; closeAllPeers(); stopMedia();
+      renderTiles(); syncPeers(); // Empfangs-Peers sofort neu (recvonly)
       toast('Du bist kein Gast mehr in diesem Live. Kamera und Mikrofon sind aus.');
     }else if(!beforePublishing && isPublisher()
              && !(sameRoomId(state.guestWaitCancelledFor,room.id) && !state.guestRequested)){
@@ -1581,7 +1593,7 @@
       list.map(p=>[p.user_id,p.role,p.publishing,p.gift_coins,nameOf(p),avatarUrlOf(p)]),
       viewerList.map(p=>[p.user_id,p.gift_coins,nameOf(p),!!p.is_me,avatarUrlOf(p)]),viewerCountOf(),
       uniquePeople((state.room?.participants || []).filter(p=>['host','guest'].includes(p.role))).length,
-      [...state.decideBusy],[...state.decideApproving],[...state.gameInvited],state.removeArm.id,
+      [...state.decideBusy],[...state.decideApproving],[...state.gameInvited],state.removeArm.id,state.gameBusy, // Snapshot 80: Einladen-Sperre folgt gameBusy
       (state.room?.guest_requests || []).map(r=>[r.user_id,nameOf(r),avatarUrlOf(withAvatar(r))]),guestSlotsUsed() >= MAX_PEOPLE - 1]);
     if(sig === state.playersSig && els.playerList.innerHTML) return;
     state.playersSig = sig;
@@ -1607,7 +1619,7 @@
         ${avatarHtml(p)}
         <div><strong>${esc(nameOf(p))}</strong><small>${p.role === 'host' ? 'Host' : 'Gast'}${p.is_me ? ' · Du' : ''}${p.publishing ? ' · 🎥 im Video' : ' · ohne Kamera'}${Number(p.gift_coins||0) > 0 ? ' · 🎁 ' + Number(p.gift_coins).toLocaleString('de-DE') : ''}</small></div>
         <div class="player-actions">
-          ${canInvite(p) ? `<button class="mini" data-invite-game="${p.user_id}">🎮 Einladen</button>` : ''}
+          ${canInvite(p) ? `<button class="mini" data-invite-game="${p.user_id}" ${state.gameBusy ? 'disabled aria-busy="true"' : ''}>🎮 Einladen</button>` : ''}
           ${isHost() && !p.is_me && p.role === 'guest' ? `<button class="mini" data-remove-guest="${p.user_id}" ${state.decideBusy.has(Number(p.user_id)) ? 'disabled aria-busy="true"' : ''}>${state.removeArm.id === Number(p.user_id) ? 'Wirklich entfernen?' : 'Entfernen'}</button>` : ''}
         </div>
       </div>`).join('')
@@ -2769,7 +2781,7 @@
             if(q.status !== 'answered' && canModerate()){
               actions += '<div class="qa-answer-row"><input data-keep="answer-' + q.id
                 + '" maxlength="300" placeholder="Antwort an ' + esc(nameOf(q)) + '" aria-label="Antwort">'
-                + '<button class="mini" type="button" data-answer-q="' + q.id + '">Senden</button></div>';
+                + '<button class="mini" type="button" data-answer-q="' + q.id + '"' + (ia.busy ? ' disabled aria-busy="true"' : '') + '>Senden</button></div>'; // Snapshot 80
             }
             return '<div class="qa-item"><strong>' + icon + ' ' + esc(questionText(q)) + '</strong>'
               + '<small>von ' + esc(nameOf(q)) + (q.status === 'answered' ? ' · beantwortet' : ' · offen') + '</small>'
@@ -2785,7 +2797,7 @@
         + '<input data-keep="hostPoll2" maxlength="40" placeholder="Antwort 2" aria-label="Antwort 2">'
         + '<input data-keep="hostPoll3" maxlength="40" placeholder="Antwort 3 (optional)" aria-label="Antwort 3 optional">'
         + '<input data-keep="hostPoll4" maxlength="40" placeholder="Antwort 4 (optional)" aria-label="Antwort 4 optional">'
-        + '<button class="primary compact" type="button" data-host-poll-start>📊 Umfrage starten</button>'
+        + '<button class="primary compact" type="button" data-host-poll-start' + (ia.busy ? ' disabled aria-busy="true"' : '') + '>📊 Umfrage starten</button>' // Snapshot 80
         + '</div></details>'
         + '<p class="panel-note">Geschenk-Aktionen starten serverseitig automatisch: '
         + '🗳️📊 landen oben als Abstimmung/Umfrage, ❓ als Frage, 🎡 als Ergebnis, '
@@ -2811,22 +2823,33 @@
     if(btn.dataset.pollGift){ onGiftTap(btn.dataset.pollGift); return; }
     if(btn.dataset.effectComplete){ completeGiftEffect(btn.dataset.effectComplete); return; }
     if(btn.dataset.answerQ){
+      if(state.interactive.busy) return; // Snapshot 80: kein Doppel-Senden bei Neuzeichnen
       const input = els.interactiveBody.querySelector('[data-keep="answer-' + btn.dataset.answerQ + '"]');
       const text = (input?.value || '').trim();
       if(!text){ toast('Bitte erst eine Antwort eintragen.'); input?.focus(); return; }
-      setBusy(btn,true);
-      if(await answerQuestion(btn.dataset.answerQ,text) && input) input.value = '';
-      setBusy(btn,false);
+      const iaA = state.interactive, roomA = state.room.id;
+      iaA.busy = 'answer-' + btn.dataset.answerQ; iaA.sig = ''; renderInteractive();
+      try{ if(await answerQuestion(btn.dataset.answerQ,text)){
+        const again = els.interactiveBody.querySelector('[data-keep="answer-' + btn.dataset.answerQ + '"]');
+        if(again) again.value = '';
+      } }finally{
+        if(state.interactive === iaA && sameRoomId(state.room?.id,roomA)){ iaA.busy = ''; iaA.sig = ''; renderInteractive(); }
+      }
       return;
     }
     if(btn.dataset.hostPollStart !== undefined){
+      if(state.interactive.busy) return; // Snapshot 80: keine doppelte Umfrage bei Neuzeichnen
       const val = k => (els.interactiveBody.querySelector('[data-keep="' + k + '"]')?.value || '').trim();
       const q = val('hostPollQ'), opts = [val('hostPoll1'),val('hostPoll2'),val('hostPoll3'),val('hostPoll4')].filter(Boolean);
       if(!q || opts.length < 2){ toast('Frage und mindestens 2 Antworten nötig.'); return; }
       if(new Set(opts.map(o=>o.toLocaleLowerCase('de-DE'))).size !== opts.length){ toast('Die Antworten müssen verschieden sein.'); return; }
-      setBusy(btn,true);
-      const ok = await createPoll(q,opts);
-      setBusy(btn,false);
+      const iaP = state.interactive, roomP = state.room.id;
+      iaP.busy = 'host-poll'; iaP.sig = ''; renderInteractive();
+      let ok = false;
+      try{ ok = await createPoll(q,opts); }
+      finally{
+        if(state.interactive === iaP && sameRoomId(state.room?.id,roomP)){ iaP.busy = ''; iaP.sig = ''; renderInteractive(); }
+      }
       if(ok) ['hostPollQ','hostPoll1','hostPoll2','hostPoll3','hostPoll4'].forEach(k=>{
         const el = els.interactiveBody.querySelector('[data-keep="' + k + '"]');
         if(el) el.value = '';
@@ -2851,10 +2874,13 @@
     // Snapshot 68: Laeuft schon eine Lobby/Runde, darf ein Tipp auf
     // eine andere Karte sie nicht still ersetzen (Spieler weg).
     const gameBusy = ['lobby','active'].includes(state.room?.game?.status);
-    const sig = 'ludo-vier-gewinnt-tictactoe-kniffel-mau-mau-domino-memory-quiz|' + isHost() + '|' + gameBusy;
+    // Snapshot 80 (KI2, 3411-3420): Laufende Spiel-Aktion in die
+    // Signatur + Sperre - neu gebaute Karten waehrend gameBusy
+    // wirkten sonst startbereit und jeder Tipp lief stumm ins Leere.
+    const sig = 'ludo-vier-gewinnt-tictactoe-kniffel-mau-mau-domino-memory-quiz|' + isHost() + '|' + gameBusy + '|' + state.gameBusy;
     if(sig === state.catalogSig && els.gameCatalog.children.length) return;
     state.catalogSig = sig;
-    const cardOff = isHost() && !gameBusy ? '' : 'disabled';
+    const cardOff = isHost() && !gameBusy && !state.gameBusy ? '' : 'disabled';
     if(els.gameHint) els.gameHint.textContent = gameBusy
       ? 'Ein Spiel läuft schon. Erst beenden/schließen, dann ein neues wählen. Nur Host und Gäste spielen mit.'
       : isHost()
@@ -3019,6 +3045,10 @@
       const data = await api('/live/game/' + action,{method:'POST',body:{...extra,room_id:roomId}}); // 2719 Raum fest
       if(action === 'invite' && sameRoomId(state.room?.id,roomId)){ state.gameInvited.add(Number(extra.user_id)); state.playersSig=''; }
       if(!sameRoomId(state.room?.id,roomId)) return data;
+      // Snapshot 80 (KI2, 3411-3420): Busy vor dem Neuzeichnen
+      // loesen, sonst baut renderGame die frischen Knoepfe gleich
+      // wieder deaktiviert (Busy-Sperre unten) und nichts gibt sie frei.
+      if(state.gameBusy === action) state.gameBusy = '';
       if(data.game){ state.room.game = data.game; if(data.game.type==='kniffel' && kniffelRollsLeft(data.game)===3) state.kniffelKept=[false,false,false,false,false]; renderGame(); rendered = true; state.playersSig = ''; renderPlayers(); }
       pollRoom(); return data;
     }catch(e){ if(sameRoomId(state.room?.id,roomId)) toast(e.message); } // Snapshot 70 (2416)
@@ -3030,6 +3060,10 @@
          Scroll/Fokus sprangen). Nur bei Fehler/ohne Spielstand neu
          zeichnen, damit die Busy-Sperre ehrlich geloest wird. */
       if(!rendered && sameRoomId(state.room?.id,roomId)){ state.gameSig = ''; renderGame(); }
+      // Snapshot 80: Einladen-Knoepfe, die waehrend gameBusy neu
+      // gebaut wurden, nach dem Loesen sofort wieder freigeben
+      // (nicht erst beim naechsten Poll).
+      if(sameRoomId(state.room?.id,roomId)){ state.playersSig = ''; renderPlayers(); }
       if(!state.room || sameRoomId(state.room.id,roomId)){
         busyBtns.forEach(b=>setBusy(b,false)); // Snapshot 78: s. Busy-Sperre oben
         $$('[data-game]',els.gameCatalog).forEach(b=>setBusy(b,!isHost() || ['lobby','active'].includes(state.room?.game?.status))); // Snapshot 68
@@ -4530,7 +4564,8 @@
         ? Object.fromEntries(Object.keys(v).sort().filter(k=>!volatileKeys.has(k)).map(k=>[k,stable(v[k])]))
         : v;
     const sig = JSON.stringify(stable(game || null)) + '|' + isHost() + '|' + state.me?.user_id + '|' + (state.me?.role || '') + '|' // Snapshot 69 (2316): Rollenwechsel Zuschauer->Gast muss Beitreten zeigen
-      + (state.mauWishCard || '') + '|' + (state.dominoPick || '') + '#kept=' + state.kniffelKept.map(x=>x ? '1' : '0').join(''); // Snapshot 68: Marker am Ende, sonst traf das Ersetzen unten nie zu
+      + (state.mauWishCard || '') + '|' + (state.dominoPick || '') + '|' + state.gameBusy // Snapshot 80: Busy-Wechsel muss neu zeichnen (Sperre/Freigabe)
+      + '#kept=' + state.kniffelKept.map(x=>x ? '1' : '0').join(''); // Snapshot 68: Marker am Ende, sonst traf das Ersetzen unten nie zu
     if(sig === state.gameSig) return; // unveraendert: kein Neuzeichnen, kein Flackern
     state.gameSig = sig;
     els.activeGame.dataset.boardView = state.boardView.mode;
@@ -4775,6 +4810,14 @@
     if(game.status === 'active' && game.is_player && TURN_GAMES.includes(game.type) && !game.your_turn)
       $$('[data-game-action],[data-c4-column],[data-ttt-cell],[data-kniffel-keep],[data-mau],[data-domino],[data-memory],[data-quiz]',els.activeGame)
         .forEach(b=>{ if(!['leave','finish','end'].includes(b.dataset.gameAction)) b.disabled = true; });
+    // Snapshot 80 (KI2, 3411-3420): Steuerung, die waehrend einer
+    // laufenden Aktion neu gebaut wird (Poll: Quiz-Antwort eines
+    // Mitspielers, Lobby-Beitritt), muss deaktiviert sein wie die
+    // bestehenden Knoepfe - sonst aktiver Knopf, Tipp stumm verworfen.
+    // Ansicht/Ton bleiben an; Freigabe ueber Busy in der Signatur.
+    if(state.gameBusy)
+      $$('[data-game-action],[data-c4-column],[data-ttt-cell],[data-kniffel-keep],[data-mau],[data-domino],[data-memory],[data-quiz]',els.activeGame)
+        .forEach(b=>{ b.disabled = true; b.setAttribute('aria-busy','true'); });
     $$('[data-board-view]',els.activeGame).forEach(b=>b.onclick=()=>{
       /* Ansicht-Wechsel ohne Neuzeichnen: nur CSS-Variablen/Klassen,
          dadurch kein Flackern und keine Animations-Neustarts. */
@@ -4976,7 +5019,10 @@
     const battle = state.room.battle || null;
     const timer = $('#battleTimer',els.battleBody);
     if(timer && battle) timer.textContent = battleTimeLeft(battle);
-    const sig = JSON.stringify(battle) + '|' + isHost() + '|' + state.battleRooms.map(r=>r.id).join(',');
+    // Snapshot 80 (KI2, 3411-3420): Busy + Gegner-Name/Titel in die
+    // Signatur - neu gebaute Battle-Knoepfe waehrend battleBusy
+    // wirkten sonst aktiv (Tipp stumm verworfen), Titelwechsel stale.
+    const sig = JSON.stringify(battle) + '|' + isHost() + '|' + state.battleBusy + '|' + state.battleRooms.map(r=>[r.id,r.host_display_name||r.host_username||'',r.title||''].join(':')).join(',');
     if(sig === state.battleSig && els.battleBody.innerHTML) return;
     state.battleSig = sig;
     const oppName = battle?.opponent?.display_name || battle?.opponent?.username || 'Gegner';
@@ -4997,8 +5043,8 @@
           <select id="battleMode" aria-label="Battle-Modus" style="flex:0 1 150px">
             <option value="solo">Solo</option><option value="team">Team</option>
           </select>
-          <button id="battleChallengeBtn" class="primary compact" type="button">⚔️ Battle anfragen</button>
-          <button id="battleRefreshBtn" class="secondary compact" type="button">Lives aktualisieren</button>
+          <button id="battleChallengeBtn" class="primary compact" type="button" ${state.battleBusy ? 'disabled aria-busy="true"' : ''}>⚔️ Battle anfragen</button>
+          <button id="battleRefreshBtn" class="secondary compact" type="button" ${state.battleBusy ? 'disabled aria-busy="true"' : ''}>Lives aktualisieren</button>
         </div>${state.battleRooms.length ? '' : '<p class="empty">Gerade ist kein anderes Live online, das du herausfordern kannst.</p>'}`
         : '<p class="empty">Der Host kann ein anderes Live zum Battle herausfordern. Du unterstützt mit Geschenken und Herzen.</p>'}`;
       const oppSel = $('#battleOpponent',els.battleBody);
@@ -5017,7 +5063,7 @@
           await api('/live/battle/challenge',{method:'POST',body:{room_id:battleRoomId,opponent_room_id:opponent,mode:$('#battleMode',els.battleBody).value}});
           if(sameRoomId(state.room?.id,battleRoomId)){ toast('⚔️ Battle angefragt. Der andere Host entscheidet.'); pollRoom(); }
         }catch(e){ if(sameRoomId(state.room?.id,battleRoomId)) toast(e.message); }
-        finally{ if(!state.room || sameRoomId(state.room.id,battleRoomId)){ state.battleBusy = false; setBusy(challenge,false); } }
+        finally{ if(!state.room || sameRoomId(state.room.id,battleRoomId)){ state.battleBusy = false; setBusy(challenge,false); renderBattle(); } } // Snapshot 80: Busy-Freigabe sofort zeigen
       };
       const refresh = $('#battleRefreshBtn',els.battleBody);
       if(refresh) refresh.onclick = async () => {
@@ -5029,7 +5075,7 @@
         const refreshRoomId = state.room.id;
         state.battleBusy = true; setBusy(refresh,true);
         try{ await loadBattleOpponents(true); }
-        finally{ if(!state.room || sameRoomId(state.room.id,refreshRoomId)){ state.battleBusy = false; setBusy(refresh,false); } }
+        finally{ if(!state.room || sameRoomId(state.room.id,refreshRoomId)){ state.battleBusy = false; setBusy(refresh,false); renderBattle(); } } // Snapshot 80: Busy-Freigabe sofort zeigen
       };
       return;
     }
@@ -5040,8 +5086,8 @@
         ? `<p>⚔️ Anfrage an <strong>${esc(oppName)}</strong> gesendet. Warte auf die Entscheidung des anderen Hosts.</p>`
         : `<p>⚔️ <strong>${esc(oppName)}</strong> fordert dich zum Battle heraus!</p>
            ${isHost() ? `<div class="battle-actions">
-             <button id="battleAcceptBtn" class="primary compact" type="button">Annehmen · 5 Min.</button>
-             <button id="battleDeclineBtn" class="secondary compact" type="button">Ablehnen</button>
+             <button id="battleAcceptBtn" class="primary compact" type="button" ${state.battleBusy ? 'disabled aria-busy="true"' : ''}>Annehmen · 5 Min.</button>
+             <button id="battleDeclineBtn" class="secondary compact" type="button" ${state.battleBusy ? 'disabled aria-busy="true"' : ''}>Ablehnen</button>
            </div>` : '<p class="empty">Der Host entscheidet über die Battle-Anfrage.</p>'}`;
       const decide = async accept => {
         if(state.battleBusy || !state.room || !isHost()) return; // 2817
@@ -5052,7 +5098,7 @@
           await api('/live/battle/decide',{method:'POST',body:{room_id:battleRoomId,battle_id:battle.id,accept}});
           if(sameRoomId(state.room?.id,battleRoomId)){ toast(accept ? '⚔️ Battle startet!' : 'Battle abgelehnt.'); pollRoom(); }
         }catch(e){ if(sameRoomId(state.room?.id,battleRoomId)) toast(e.message); }
-        finally{ if(!state.room || sameRoomId(state.room.id,battleRoomId)){ state.battleBusy = false; $$('#battleAcceptBtn,#battleDeclineBtn',els.battleBody).forEach(b=>setBusy(b,false)); } }
+        finally{ if(!state.room || sameRoomId(state.room.id,battleRoomId)){ state.battleBusy = false; $$('#battleAcceptBtn,#battleDeclineBtn',els.battleBody).forEach(b=>setBusy(b,false)); renderBattle(); } } // Snapshot 80: Busy-Freigabe sofort zeigen
       };
       const acc = $('#battleAcceptBtn',els.battleBody), dec = $('#battleDeclineBtn',els.battleBody);
       if(acc) acc.onclick = () => decide(true);
@@ -5072,7 +5118,7 @@
       <div class="battle-bar" aria-hidden="true"><i style="width:${pct}%"></i></div>
       <p class="panel-note">${battle.fog ? '🌫️ Punkte sind gerade versteckt. ' : ''}${battle.multiplier > 1 ? '⚡ Punkte ×' + battle.multiplier + '. ' : ''}Geschenke = Punkte, Herzen ×3.${battle.mode === 'team' && battle.team_scores ? ' Team A ' + Number(battle.team_scores.A||0) + ' · Team B ' + Number(battle.team_scores.B||0) + '.' : ''}</p>
       ${winnerText ? `<p><strong>${esc(winnerText)}</strong></p>` : ''}
-      ${battle.can_rematch && isHost() ? '<div class="battle-actions"><button id="battleRematchBtn" class="primary compact" type="button">🔁 Revanche anfragen</button></div>' : ''}`;
+      ${battle.can_rematch && isHost() ? '<div class="battle-actions"><button id="battleRematchBtn" class="primary compact" type="button"' + (state.battleBusy ? ' disabled aria-busy="true"' : '') + '>🔁 Revanche anfragen</button></div>' : ''}`;
     const rematch = $('#battleRematchBtn',els.battleBody);
       if(rematch) rematch.onclick = async () => {
       if(state.battleBusy || !state.room || !isHost()) return; // 2817
@@ -5082,7 +5128,7 @@
         const data = await api('/live/battle/rematch',{method:'POST',body:{room_id:battleRoomId,battle_id:battle.id}});
         if(sameRoomId(state.room?.id,battleRoomId)){ toast(data.message || 'Revanche angefragt.'); pollRoom(); }
       }catch(e){ if(sameRoomId(state.room?.id,battleRoomId)) toast(e.message); }
-      finally{ if(!state.room || sameRoomId(state.room.id,battleRoomId)){ state.battleBusy = false; setBusy(rematch,false); } }
+      finally{ if(!state.room || sameRoomId(state.room.id,battleRoomId)){ state.battleBusy = false; setBusy(rematch,false); renderBattle(); } } // Snapshot 80: Busy-Freigabe sofort zeigen
     };
   }
   function sendHearts(){
@@ -5356,7 +5402,10 @@
     els.toolsMenu.addEventListener('click',() => setTools(false));
     document.addEventListener('click',e => {
       if(!els.toolsMenu.hidden && !e.target.closest('.control-dock')) setTools(false);
-      if(!emojiPicker.hidden && !e.target.closest('#emojiPicker,#emojiBtn')){
+      // Snapshot 80 (KI2, 3411-3420): Tipp ins Panel (z30, ueber dem
+      // Emoji-Picker) darf die verdeckte Emoji-Ebene nicht verbrauchen
+      // (wie Escape-Reparatur Snapshot 79, hier fuer Klicks).
+      if(!emojiPicker.hidden && !e.target.closest('#emojiPicker,#emojiBtn,.panel.sheet-open')){
         emojiPicker.hidden = true; emojiBtn.setAttribute('aria-expanded','false');
         syncBackStack();
       }
