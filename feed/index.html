@@ -34,7 +34,13 @@ h1 .grad{background:linear-gradient(90deg,#ff2e88,#7b2bff,#22c8ff,#ff2e88);-webk
 .js-anim .card.in{opacity:1;animation:cardIn .7s cubic-bezier(.2,.8,.25,1) backwards,glowPulse 4.6s ease-in-out infinite alternate;animation-delay:var(--d,0s),calc(var(--d,0s) + .7s)}
 @keyframes cardIn{from{opacity:0;transform:translateY(26px) scale(.98)}to{opacity:1;transform:none}}
 @keyframes glowPulse{from{box-shadow:0 0 16px var(--glow,#ff2e8840)}to{box-shadow:0 0 34px var(--glow,#ff2e8870)}}
-.card .ico{font-size:30px;width:56px;height:56px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:#ffffff1c;margin-bottom:10px}
+.card .ico{font-size:30px;width:56px;height:56px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:#ffffff1c;margin-bottom:10px;overflow:hidden;flex:0 0 auto}
+/* 53 (751-760): echtes Profilbild (avatar_url) statt Symbol, wo der
+   Nutzer gezeigt wird – ohne Umrandung, Bild fuellt den Kreis. */
+.card .ico img{width:100%;height:100%;object-fit:cover;display:block}
+.liveHosts{display:flex;align-items:center;margin:0 0 12px;padding-right:8px}
+.liveHosts[hidden]{display:none}
+.liveHosts img,.liveHosts .ini{width:34px;height:34px;border-radius:50%;object-fit:cover;margin-right:-8px;background:#ffffff26;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:14px;box-shadow:0 2px 8px #0009;flex:0 0 auto}
 .js-anim .card.in .ico{animation:iconFloat 3.8s ease-in-out infinite;animation-delay:calc(var(--d,0s) + .7s)}
 @keyframes iconFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
 .card .h{display:block;margin:0 0 4px;font-size:24px;font-weight:800}
@@ -56,6 +62,7 @@ h1 .grad{background:linear-gradient(90deg,#ff2e88,#7b2bff,#22c8ff,#ff2e88);-webk
 /* Snapshot 47 (160): Platz fuer die Stand-Zeile ist immer reserviert,
    Karten/Buttons springen nicht, wenn der echte Stand nachlaedt. */
 .news{display:flex;gap:10px;align-items:center;border:0;border-radius:18px;padding:13px 15px;margin:0 0 14px;background:linear-gradient(120deg,#2b0640,#12082e 65%);box-shadow:0 0 20px #7b2bff40;color:#e6e1ff;font-size:14px;line-height:1.4;overflow-wrap:anywhere}
+.js-anim .news{animation:headIn .65s ease-out .3s backwards}
 .news .nico{font-size:22px;flex:0 0 auto}.news b{color:#fff}
 #retryStand{max-width:100%;overflow-wrap:anywhere;border:0;border-radius:999px;min-height:44px;padding:11px 16px;margin:0 0 14px;background:linear-gradient(90deg,#c2185b,#6a1bff);color:#fff;font:inherit;font-weight:800;cursor:pointer;touch-action:manipulation}
 #retryStand[hidden]{display:none}#retryStand:focus-visible{outline:2px solid #22c8ff;outline-offset:2px}
@@ -88,7 +95,10 @@ body.anim-off .card .ico,body.anim-off .card .btn,body.anim-off .card .btn::afte
  .card .btn::after{display:none}
 }
 </style><noscript><style>.js-anim .card{opacity:1}#homeStatus{display:none}</style></noscript></head><body>
-<!-- Snapshot 52 (601-610): Start-Doppel-Ladung, Auth-403 ehrlich,
+<!-- Snapshot 53 (751-760, KI6): Profilbild (avatar_url) auf der
+     Profil-Karte + Live-Hosts mit Bild/Name, News-Karte animiert;
+     Karten ohne Umrandung, Hintergrund fest (wie bisher).
+     Snapshot 52 (601-610): Start-Doppel-Ladung, Auth-403 ehrlich,
      Offline/Retry-Ansagen, Animations-Pause, Spiele-Raum-Text.
      Snapshot 51 (501-510): Doppel-Tipp-Timer, Offline-Queue,
      Session-Retry, aria-busy, Animations-Pause ab Start.
@@ -112,7 +122,7 @@ body.anim-off .card .ico,body.anim-off .card .btn,body.anim-off .card .btn::afte
 <noscript><p class="statusline">Bitte JavaScript aktivieren – sonst gehen die Bereiche hier nicht.</p></noscript>
 <button type="button" class="card live" id="cLive" aria-describedby="liveMeta" aria-label="Live öffnen: live gehen oder echte Lives ansehen"><span class="badge" id="liveBadge" hidden></span>
  <span class="ico" aria-hidden="true">🎥</span><span class="h">Live</span>
- <span class="p">Live gehen oder echte Lives ansehen – mit Spielen und Videochat.</span><span class="meta" id="liveMeta"></span>
+ <span class="p">Live gehen oder echte Lives ansehen – mit Spielen und Videochat.</span><span class="liveHosts" id="liveHosts" hidden aria-hidden="true"></span><span class="meta" id="liveMeta"></span>
  <span class="btn" id="liveBtn">Jetzt live gehen →</span></button>
 <button type="button" class="card games" id="cGames" aria-describedby="gamesMeta" aria-label="Spiele-Raum öffnen: alle Multiplayer-Spiele">
  <span class="ico" aria-hidden="true">🎮</span><span class="h">Spiele-Raum</span>
@@ -128,7 +138,7 @@ body.anim-off .card .ico,body.anim-off .card .btn,body.anim-off .card .btn::afte
  <span class="p">Sprich mit anderen in Räumen – öffentlich oder privat, in Echtzeit.</span><span class="meta" id="chatMeta"></span>
  <span class="btn">Räume entdecken →</span></button>
 <button type="button" class="card profil" id="cProfil" aria-describedby="profilMeta" aria-label="Profil öffnen: Profil, Freunde und Posteingang">
- <span class="ico" aria-hidden="true">👤</span><span class="h">Profil</span>
+ <span class="ico" id="profilIco" aria-hidden="true">👤</span><span class="h">Profil</span>
  <span class="p">Dein Profil, Freunde und Posteingang an einem Ort.</span><span class="meta" id="profilMeta"></span>
  <span class="btn">Zum Profil →</span></button>
 </main>
@@ -157,6 +167,31 @@ document.getElementById('cProfil').onclick=()=>go('flivanto:open-profile','../pr
 // sofort, der Stand laedt daneben (max. 6s je Anfrage, parallel).
 const $=id=>document.getElementById(id);
 function meta(id,text){const el=$(id);if(el)el.textContent=text||''}
+// 53: Profilbild nur aus sicherer avatar_url (eigenes /api/media/…
+// oder https), nie fremde/relative Tricks; kaputtes Bild faellt auf
+// das Symbol bzw. den Anfangsbuchstaben zurueck.
+function safeAvatar(u){return typeof u==='string'&&/^(https:\/\/|\/(?!\/))[^\s"'<>\\]+$/.test(u.trim())?u.trim():null}
+let myAvatarUrl=null;
+function setMyAvatar(url){const ico=$('profilIco');if(!ico)return;
+ const safe=safeAvatar(url);
+ if(safe===myAvatarUrl&&ico.querySelector('img'))return;
+ myAvatarUrl=safe;ico.textContent='👤';
+ if(!safe)return;
+ const img=document.createElement('img');img.alt='';img.loading='lazy';img.src=safe;
+ img.onerror=()=>{if(myAvatarUrl===safe){myAvatarUrl=null;ico.textContent='👤'}};
+ ico.textContent='';ico.appendChild(img)}
+function setLiveHosts(live){const box=$('liveHosts');if(!box)return;box.innerHTML='';
+ const hosts=(Array.isArray(live)?live:[]).slice(0,4);
+ if(!hosts.length){box.hidden=true;return}
+ hosts.forEach(r=>{const name=String((r&&(r.host_display_name||r.host_username))||'').trim();
+  const safe=safeAvatar(r&&r.host_avatar_url);
+  if(safe){const img=document.createElement('img');img.alt='';img.loading='lazy';img.src=safe;
+   img.onerror=()=>{const s=document.createElement('span');s.className='ini';
+    s.textContent=(name[0]||'?').toUpperCase();img.replaceWith(s)};
+   box.appendChild(img)}
+  else{const s=document.createElement('span');s.className='ini';
+   s.textContent=(name[0]||'?').toUpperCase();box.appendChild(s)}});
+ box.hidden=false}
 // Snapshot 49 (331): Spiele-Zahl kommt aus dem echten Katalog
 // (../live/games.js, dieselbe Quelle wie Spiele-Raum), nicht fest
 // verdrahtet. Laedt der Katalog nicht, steht ehrlich keine Zahl da.
@@ -198,7 +233,7 @@ async function loadStand(manual){
   if(!wasOffline)announce=true;wasOffline=true;announceStand=false; // 52 (605): nur der Wechsel wird angesagt
   $('homeStatus').removeAttribute('aria-busy');
   const b=$('liveBadge');b.hidden=true;b.textContent='';
-  $('liveBtn').textContent='Jetzt live gehen →';
+  $('liveBtn').textContent='Jetzt live gehen →';setLiveHosts([]);
   meta('liveMeta','Live-Stand offline nicht ladbar');meta('ytMeta','Gemerkt-Stand offline nicht ladbar');
   meta('chatMeta','Chat-Stand offline nicht ladbar');meta('profilMeta','Profil-Stand offline nicht ladbar');
   if(announce)$('homeStatus').setAttribute('aria-live','polite');else $('homeStatus').removeAttribute('aria-live');
@@ -229,6 +264,11 @@ async function loadStand(manual){
    const display=typeof u.display_name==='string'?u.display_name.trim():'';
    helloKnown=true;$('hello').textContent='Schön, dass du da bist, '+(display||username)+' 👋';$('hello').title=display||username;
    meta('profilMeta','@'+username);ok++;
+   // /api/me traegt kein avatar_url (selfUser), das echte Profilbild
+   // steht in /api/me/profile. Kosmetik: zaehlt nicht als Stand-Fehler.
+   if(safeAvatar(u.avatar_url))setMyAvatar(u.avatar_url);
+   else getJson('/api/me/profile').then(p=>{if(!sessionGone&&!authBlocked)
+     setMyAvatar(p&&p.profile?p.profile.avatar_url:null)}).catch(()=>{});
   }).catch(e=>{note401(e);fail++;if(!helloKnown){$('hello').textContent='Schön, dass du da bist 👋';$('hello').removeAttribute('title')}meta('profilMeta','Profil-Stand gerade nicht ladbar')}),
   getJson('/api/live').then(d=>{
    if(!Array.isArray(d.live))throw new Error('Live-Antwort unvollständig');
@@ -239,14 +279,17 @@ async function loadStand(manual){
    $('liveBtn').textContent=mine?'Zurück ins Live →':'Jetzt live gehen →';
    b.hidden=false;b.classList.toggle('neutral',n===0);
    b.textContent=n?('● '+(n>=30?'mind. ':'')+n+' LIVE'):'Gerade kein Live';
+   setLiveHosts(d.live); // Hosts mit echtem Profilbild (avatar_url)
+   const hostNames=d.live.slice(0,2).map(r=>String((r&&(r.host_display_name||r.host_username))||'').trim()).filter(Boolean);
    meta('liveMeta',mine?'Du bist gerade in einem Live dabei – tippe, um zurückzugehen'
     :n?(n===1?'1 echtes Live wird dir gezeigt':(n>=30?'Mindestens ':'')+n+' echte Lives werden dir gezeigt')
+      +(hostNames.length?' · mit '+hostNames.join(', ')+(n>hostNames.length?' und mehr':''):'')
     :'Starte selbst ein Live oder schau gleich wieder rein');ok++;
   }).catch(e=>{note401(e);fail++;
    // Snapshot 48 (203): kein alter LIVE-Zaehler/„Zurueck“-Knopf stehen
    // lassen, wenn der frische Stand nicht ladbar ist.
    const b=$('liveBadge');b.hidden=true;b.textContent='';
-   $('liveBtn').textContent='Jetzt live gehen →';
+   $('liveBtn').textContent='Jetzt live gehen →';setLiveHosts([]);
    meta('liveMeta','Live-Stand gerade nicht ladbar')}),
   getJson('/api/youtube/saved').then(d=>{
    if(!Array.isArray(d.saved))throw new Error('YouTube-Antwort unvollständig');
@@ -269,13 +312,13 @@ async function loadStand(manual){
   // wichtige Meldung wieder an, damit Screenreader sie ansagen.
   $('homeStatus').setAttribute('aria-live','polite');
   $('homeStatus').removeAttribute('aria-busy');
-  $('retryStand').hidden=true;setLeaving(true); // 51 (505): kein Retry/Tipp waehrend Weiterleitung
+  $('retryStand').hidden=true;setLeaving(true);setMyAvatar(null);setLiveHosts([]); // 51 (505): kein Retry/Tipp waehrend Weiterleitung
   $('homeStatus').textContent=sessionText;
   if(parent!==window)parent.postMessage('flivanto:session-expired',location.origin);
   else location.href='../index.html';
   return}
  if(authBlocked){ // 52 (607): nicht "alle Bereiche nutzbar" behaupten
-  $('homeStatus').removeAttribute('aria-busy');$('retryStand').hidden=true;standQueued=false;standFirst=false;
+  $('homeStatus').removeAttribute('aria-busy');$('retryStand').hidden=true;standQueued=false;standFirst=false;setLiveHosts([]);
   if(!wasBlocked||announce)$('homeStatus').setAttribute('aria-live','polite');else $('homeStatus').removeAttribute('aria-live');
   $('homeStatus').textContent='Dein Konto ist gesperrt. Einspruch geht im Profil unter Konto-Status.';
   return}
