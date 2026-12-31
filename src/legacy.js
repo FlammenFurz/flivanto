@@ -3208,19 +3208,24 @@ async function handleLive(request,env,url,path){
    const guests=await env.DB.prepare("SELECT COUNT(*) AS c FROM live_participants WHERE room_id=? AND role='guest' AND publishing=1 AND last_seen_at>datetime('now','-45 seconds') AND user_id<>?").bind(roomId,me.id).first();
    if(Number(guests?.c||0)<19)role='guest';
   }
+  const existingPart=await env.DB.prepare('SELECT 1 x FROM live_participants WHERE room_id=? AND user_id=?').bind(roomId,me.id).first();
   await env.DB.prepare(`INSERT INTO live_participants (room_id,user_id,role,publishing) VALUES (?,?,?,?)
    ON CONFLICT(room_id,user_id) DO UPDATE SET role=excluded.role,publishing=excluded.publishing,last_seen_at=CURRENT_TIMESTAMP`)
    .bind(roomId,me.id,role,role==='viewer'?0:1).run();
-  await env.DB.prepare("INSERT INTO live_messages (room_id,user_id,kind,body) VALUES (?,?,'join','ist beigetreten')").bind(roomId,me.id).run();
+  // Rejoin/Recover ist kein neuer Beitritt: keine Chat-Flut.
+  if(!existingPart)await env.DB.prepare("INSERT INTO live_messages (room_id,user_id,kind,body) VALUES (?,?,'join','ist beigetreten')").bind(roomId,me.id).run();
   return json({ok:true,role,room:await liveRoomView(env,room,me.id),...liveIceServers(env)});
+ }
+ // Leave ist idempotent: auch wenn das Live schon beendet ist oder der
+ // Teilnehmer-Eintrag abgelaufen ist, ist Aufraeumen immer ok (kein 404,
+ // den der Client als Verbindungsfehler missversteht).
+ if(request.method==='POST'&&path==='live/leave'){
+  await env.DB.prepare('DELETE FROM live_participants WHERE room_id=? AND user_id=?').bind(roomId,me.id).run();
+  if(room&&room.host_id===me.id)await env.DB.prepare("UPDATE live_rooms SET status='ended',ended_at=CURRENT_TIMESTAMP WHERE id=?").bind(roomId).run();
+  return json({ok:true});
  }
  if(!room||room.status!=='live')return json({ok:false,code:'live_ended',error:'Dieses Live ist beendet.'},404);
  const part=await liveParticipant(env,roomId,me.id);
- if(request.method==='POST'&&path==='live/leave'){
-  await env.DB.prepare('DELETE FROM live_participants WHERE room_id=? AND user_id=?').bind(roomId,me.id).run();
-  if(room.host_id===me.id)await env.DB.prepare("UPDATE live_rooms SET status='ended',ended_at=CURRENT_TIMESTAMP WHERE id=?").bind(roomId).run();
-  return json({ok:true});
- }
  if(!part)return json({ok:false,code:'not_in_live',error:'Du bist nicht in diesem Live.'},403);
  if(request.method==='POST'&&path==='live/end'){
   if(room.host_id!==me.id)return json({ok:false,error:'Nur der Host kann das Live beenden.'},403);
@@ -3284,7 +3289,8 @@ async function handleLive(request,env,url,path){
  if(request.method==='POST'&&path==='live/like'){
   {const rl=await liveRate(env,me,'like',120);if(rl)return rl}
   const count=Math.max(1,Math.min(20,Number(body.count||1)||1));
-  await env.DB.prepare('UPDATE live_rooms SET likes_count=likes_count+? WHERE id=?').bind(count,roomId).run();await addBattlePoints(env,roomId,me.id,count*3);
+  // Host kann das eigene Live nicht liken (sonst Battle-Punkte-Farming).
+  if(room.host_id!==me.id){await env.DB.prepare('UPDATE live_rooms SET likes_count=likes_count+? WHERE id=?').bind(count,roomId).run();await addBattlePoints(env,roomId,me.id,count*3)}
   const fresh=await liveRoomRow(env,roomId);
   return json({ok:true,likes_count:Number(fresh.likes_count||0)});
  }
@@ -3340,6 +3346,7 @@ async function handleLive(request,env,url,path){
  if(request.method==='POST'&&path==='live/guest/request'){
   {const rl=await liveRate(env,me,'guest_request',10);if(rl)return rl}
   if(isHost)return json({ok:false,error:'Du bist der Host.'},400);
+  if(part.role==='guest')return json({ok:true,status:'approved',already:true});
   await env.DB.prepare("INSERT INTO live_guest_requests (room_id,user_id,status) VALUES (?,?,'pending') ON CONFLICT(room_id,user_id) DO UPDATE SET status='pending',created_at=CURRENT_TIMESTAMP").bind(roomId,me.id).run();
   return json({ok:true,status:'pending'});
  }
@@ -3414,6 +3421,8 @@ async function handleLive(request,env,url,path){
   const opp=String(body.opponent_room_id||'').slice(0,80);
   const other=await liveRoomRow(env,opp);
   if(!other||other.status!=='live'||opp===roomId)return json({ok:false,error:'Gegner-Live nicht gefunden.'},404);
+  const runningBattle=await env.DB.prepare("SELECT id FROM live_battles WHERE (room_id IN (?,?) OR opponent_room_id IN (?,?)) AND (status='pending' OR (status='active' AND ends_at>datetime('now'))) LIMIT 1").bind(roomId,opp,roomId,opp).first();
+  if(runningBattle)return json({ok:false,error:'Es läuft schon ein Battle oder eine Anfrage.'},409);
   const r=await env.DB.prepare('INSERT INTO live_battles (room_id,opponent_room_id,mode) VALUES (?,?,?)').bind(roomId,opp,body.mode==='team'?'team':'solo').run();
   return json({ok:true,battle_id:r.meta?.last_row_id});
  }
@@ -3421,6 +3430,7 @@ async function handleLive(request,env,url,path){
   if(!isHost)return json({ok:false,error:'Nur der Host entscheidet.'},403);
   const b=await env.DB.prepare("SELECT * FROM live_battles WHERE id=? AND opponent_room_id=? AND status='pending'").bind(Number(body.battle_id),roomId).first();
   if(!b)return json({ok:false,error:'Battle-Anfrage nicht gefunden.'},404);
+  if(body.accept){const challenger=await liveRoomRow(env,b.room_id);if(!challenger||challenger.status!=='live')return json({ok:false,error:'Das andere Live ist nicht mehr aktiv.'},404)}
   if(body.accept)await env.DB.prepare("UPDATE live_battles SET status='active',ends_at=datetime('now','+5 minutes') WHERE id=?").bind(b.id).run();
   else await env.DB.prepare("UPDATE live_battles SET status='declined' WHERE id=?").bind(b.id).run();
   return json({ok:true});
@@ -3522,6 +3532,11 @@ async function handleLive(request,env,url,path){
     result=fail('Spiel ist noch nicht gestartet.',409);
    }else if(!isPlayer&&action!=='finish'){
     result=fail('Tritt erst dem Spiel bei.',403);
+   }else if(action==='finish'){
+    // Generisch fuer alle 57 Spiele (vorher nur fuer wenige Typen
+    // erreichbar, sonst 404 aus liveGamePlay).
+    if(!isHost)result=fail('Nur der Host beendet das Spiel.',403);
+    else{status='ended';const pool=['heart','countdown','battlepoints'].includes(st.type)?st.taps:st.scores;const sorted=Object.entries(pool||{}).sort((a,b)=>b[1]-a[1]);st.winner_id=sorted[0]?Number(sorted[0][0]):null;st.message='Spiel beendet';if(st.winner_id)awards.push([st.winner_id,5,true]);result={ok:true}}
    }else if(st.type==='ludo'&&action==='roll'){
     if(st.turn!==playerIdx||st.phase!=='roll')result=fail('Du bist nicht am Würfeln.',409);
     else{st.dice=1+liveRandom(6);st.movable=ludoMovable(st,playerIdx,st.dice);
