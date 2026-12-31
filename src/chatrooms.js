@@ -1,4 +1,21 @@
-// KI4 (4039): Bilder ohne PNG-Chunks mit falscher CRC
+// Snapshot 87 / KI5 (Dating nur Sprachnachricht, Hats-Anweisung):
+// Dating-Kommunikation ausschliesslich als Sprachnachricht –
+// echte Routen hier (chat-rooms/match-voice*): aufnehmen/senden/
+// liste/abspielen/gelesen/loeschen, nur nach gegenseitigem Match
+// + eigenes Dating-Profil + aktivierte Stadt (beide Seiten),
+// Block beendet Zugriff, Text wird hier ehrlich abgelehnt,
+// Koordinaten nie. Normale Chatraeume bleiben Text. Die alte
+// Text-Route POST /messages liegt in legacy.js (fremde Datei)
+// und muss der Koordinator dort auf voice-only schalten.
+// Snapshot 87 / KI5 (4145–4148): PNG-IDAT-CRC-Versteckkanal bei
+// mehreren IDAT-Chunks geschlossen (4145), Rate-Limits für
+// Sichtbarkeit/Verlassen/Einladung-zurückziehen/Anfrage-
+// entscheiden/Nachricht-löschen/Entblocken/Admin-Aktion (4146),
+// Koordinaten auch serverseitig nie in Raumname/-beschreibung/
+// Anzeigename/Bann-Grund (4147), Block mit Ersteller beendet
+// Zugriff auf dessen privaten Raum echt (4148, Verlassen/Melden
+// bleibt). Frontend s. chat/chat.js (4141–4144, 4149/4150).
+// Vorher KI4 (4039): Bilder ohne PNG-Chunks mit falscher CRC
 // (Nicht-IDAT) – die 4 CRC-Bytes je Chunk waren ein freier
 // Metadaten-/GPS-Versteckkanal. IDAT-CRC bleibt toleriert
 // (echte 1x1-PNGs), Canvas-PNGs haben korrekte CRCs.
@@ -307,11 +324,27 @@ function isImpersonatingName(name, username) {
   return RESERVED_IDENTITY_NAMES.has(n)
     || /^(admin|support|moderator|superadmin|administrator|system|flivanto|mrflammenfurz)\d+$/.test(n);
 }
+// Snapshot 87 (4147): Genaue Koordinaten nie ausliefern – auch
+// nicht in Raumname/-beschreibung, Anzeigename oder Bann-Grund
+// (Frontend redigiert Anzeige, die API selbst tat es nicht).
+// Paare, DMS, geo:, beschriftete Werte und Plus-Codes wie
+// chat.js redactCoordinates; Stadt/grobe Entfernung bleiben.
+function redactCoordinatesText(v) {
+  return String(v ?? '')
+    .replace(/\b[23456789CFGHJMPQRVWX]{4,8}\+[23456789CFGHJMPQRVWX]{2,3}\b/gi, '[Standort entfernt]')
+    .replace(/(@\s*|[@?&](?:q|query|ll|center|destination|origin|coords?|location|place)=?\s*)-?\d{1,3}[.,]\d{2,}\s*[,;/]\s*-?\d{1,3}[.,]\d{2,}/gi, '$1[Standort entfernt]')
+    .replace(/\bgeo:\s*-?\d+(?:[.,]\d+)?\s*[,;]\s*-?\d+(?:[.,]\d+)?[^\s]*/gi, '[Standort entfernt]')
+    .replace(/\b(?:lat(?:itude)?|lon|lng|long(?:itude)?|breitengrad|längengrad|laengengrad)\s*[:=]?\s*-?\d{1,3}(?:[.,]\d+)?/gi, '[Standort entfernt]')
+    .replace(/-?\d{1,3}[.,]\d{3,}\s*[,;/]\s*-?\d{1,3}[.,]\d{3,}/g, '[Standort entfernt]')
+    .replace(/-?\d{1,3}[.,]\d{4,}\s+-?\d{1,3}[.,]\d{4,}/g, '[Standort entfernt]')
+    .replace(/\b\d{1,3}°\s*\d{1,2}(?:[.,]\d+)?\s*['′]?\s*(?:\d{1,2}(?:[.,]\d+)?\s*["″])?\s*[NSEW]\b/gi, '[Standort entfernt]')
+    .replace(/\b\d{1,3}[.,]\d{3,}\s*°\s*[NSEW]\b/gi, '[Standort entfernt]');
+}
 function safeDisplayName(name, username) {
   if (!name) return name || null;
   if (isImpersonatingName(name, username)) return username || '🚫 Entfernter Name';
   // Snapshot 65 (KI8, 1973): Steuer-/Bidi-/Zero-Width raus, kappen.
-  const v = [...String(name)
+  const v = [...redactCoordinatesText(name) // 4147
     .replace(/[\u0000-\u001f\u007f-\u009f\u200b\u200e\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g, '')
     .replace(/\s+/g, ' ').trim()].slice(0, 50).join('').trim();
   if (!v) return '🚫 Entfernter Name';
@@ -664,6 +697,7 @@ function imageDimensionsAndMetadata(mime, bin) {
     let seenPaletteDependents = false; // 3859
     const idatHead = []; // 3660: erste 2 IDAT-Bytes = Zlib-Kopf
     let idatBytes = 0; // 3760: Zlib-Strom braucht Kopf+Deflate+Adler
+    let idatChunks = 0, idatBadCrc = 0; // 4145
     // KI4 (4039): CRC32 (PNG-Polynom) ueber Typ+Daten.
     const crcTable = [];
     for (let n = 0; n < 256; n++) {
@@ -680,8 +714,15 @@ function imageDimensionsAndMetadata(mime, bin) {
       const len = u32be(off), type = bin.slice(off + 4, off + 8);
       if (len > bin.length || off + 12 + len > bin.length) return null;
       if (!allowed.includes(type)) hasMetadata = true;
-      if (type !== 'IDAT' && pngCrc(off + 4, off + 8 + len) !== u32be(off + 8 + len))
-        hasMetadata = true; // falsche CRC = Versteck-Bytes (4039)
+      if (pngCrc(off + 4, off + 8 + len) !== u32be(off + 8 + len)) {
+        // Falsche CRC = Versteck-Bytes (4039). Snapshot 87 (4145):
+        // Bei mehreren IDAT-Chunks waren je 4 CRC-Bytes ein
+        // unbegrenzter Kanal (viele Mini-IDATs = beliebiger Text);
+        // toleriert bleibt nur der eine Alt-IDAT (echte 1x1-PNGs).
+        if (type === 'IDAT') idatBadCrc++;
+        else hasMetadata = true;
+      }
+      if (type === 'IDAT') idatChunks++; // 4145
       // Snapshot 73 (2755): Feste Chunk-Laengen exakt - Zusatzbytes
       // in gAMA/cHRM/sRGB/pHYs/IEND versteckten beliebige Metadaten.
       const fixedLen = { gAMA: 4, cHRM: 32, sRGB: 1, pHYs: 9, IEND: 0 };
@@ -806,6 +847,7 @@ function imageDimensionsAndMetadata(mime, bin) {
         (idatHead[0] >> 4) > 7 ||
         ((idatHead[0] << 8) | idatHead[1]) % 31 !== 0 ||
         (idatHead[1] & 0x20)) hasMetadata = true;
+    if (idatChunks > 1 && idatBadCrc) hasMetadata = true; // 4145
     if (colorType === 3 && !plteEntries) hasMetadata = true; // PLTE Pflicht
     return width && height ? { width, height, hasMetadata } : null;
   }
@@ -1312,6 +1354,25 @@ async function ensureChatRoomTablesOnce(env) {
        blocked_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
        PRIMARY KEY(blocker_id,blocked_id), CHECK(blocker_id<>blocked_id))`,
+    // Dating-Sprachnachrichten (nur Match-Chat, kein Text).
+    `CREATE TABLE IF NOT EXISTS dating_voice_messages (
+       id INTEGER PRIMARY KEY AUTOINCREMENT,
+       match_id INTEGER NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
+       sender_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+       receiver_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+       mime TEXT NOT NULL CHECK(mime IN ('audio/webm','audio/ogg','audio/mp4')),
+       data_base64 TEXT NOT NULL DEFAULT '',
+       byte_size INTEGER NOT NULL CHECK(byte_size BETWEEN 0 AND 1000000),
+       duration_ms INTEGER NOT NULL CHECK(duration_ms BETWEEN 500 AND 120000),
+       client_msg_id TEXT CHECK(client_msg_id IS NULL OR length(client_msg_id) BETWEEN 1 AND 64),
+       audio_hash TEXT,
+       read_at TEXT, deleted_at TEXT,
+       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
+    `CREATE INDEX IF NOT EXISTS idx_dating_voice_match
+       ON dating_voice_messages(match_id,id)`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_dating_voice_client
+       ON dating_voice_messages(sender_id,client_msg_id)
+       WHERE client_msg_id IS NOT NULL`,
     `CREATE TABLE IF NOT EXISTS rate_limits (
        bucket TEXT NOT NULL, window_start INTEGER NOT NULL,
        count INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(bucket,window_start))`,
@@ -1375,8 +1436,9 @@ function roomView(r, meId) {
   const descBad = ['warn', 'permanent'].includes(classifyText(r.description || '', 'room').action);
   return {
     id: r.id,
-    name: nameBad ? '🚫 Entfernter Raumname' : r.name,
-    description: descBad ? '' : (r.description || ''),
+    name: nameBad ? '🚫 Entfernter Raumname'
+      : redactCoordinatesText(r.name || ''), // 4147
+    description: descBad ? '' : redactCoordinatesText(r.description || ''),
     // Snapshot 79 (3354/3358): Alt-Werte ehrlich klemmen – 10000
     // ist keine echte Kapazität (Cap 200), negative/Bruch-Zähler
     // keine ehrliche Ungelesen-/Teilnehmerzahl.
@@ -1578,6 +1640,131 @@ async function tryInsertMember(env, roomId, userId, creatorId) {
   return !!(r.meta && r.meta.changes);
 }
 
+// ---------- Dating-Sprachnachrichten (nur Voice, kein Text) ----------
+const VOICE_MIMES = ['audio/webm', 'audio/ogg', 'audio/mp4'];
+const VOICE_MAX_BYTES = 1000000;
+export function validateVoiceAudio(audio) { // exportiert für Tests
+  if (!audio || typeof audio !== 'object' || Array.isArray(audio))
+    return { error: fail(400, 'invalid_voice', 'Ungültige Sprachnachricht.') };
+  const mime = typeof audio.mime === 'string'
+    ? audio.mime.toLowerCase().split(';')[0].trim() : '';
+  if (!VOICE_MIMES.includes(mime))
+    return { error: fail(400, 'invalid_voice_type',
+      'Nur Sprachnachrichten (WebM/Ogg/MP4) sind im Dating erlaubt.') };
+  const durationMs = audio.duration_ms;
+  if (!Number.isSafeInteger(durationMs) || durationMs < 500 ||
+      durationMs > 120000)
+    return { error: fail(400, 'invalid_voice_duration',
+      'Sprachnachricht: 0,5 bis 120 Sekunden.') };
+  const b64 = typeof audio.data_base64 === 'string' ? audio.data_base64 : '';
+  if (!b64 || b64.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(b64))
+    return { error: fail(400, 'invalid_voice', 'Ungültige Sprachnachricht.') };
+  let bin;
+  try { bin = atob(b64); } catch (e) {
+    return { error: fail(400, 'invalid_voice', 'Ungültige Sprachnachricht.') };
+  }
+  if (btoa(bin) !== b64 || bin.length < 512 ||
+      bin.length > VOICE_MAX_BYTES ||
+      bin.length > 16384 + durationMs * 40)
+    return { error: fail(413, 'voice_too_large',
+      'Sprachnachricht zu groß. Bitte kürzer aufnehmen (max. 120 Sekunden).') };
+  const b = i => bin.charCodeAt(i) & 0xff;
+  let magicOk = false, hasMetadata = false;
+  if (mime === 'audio/webm') {
+    magicOk = b(0) === 0x1a && b(1) === 0x45 && b(2) === 0xdf && b(3) === 0xa3 &&
+      bin.slice(0, 64).includes('webm');
+    // WebM-Tags-Element (Metadaten/GPS-Text) nie durchlassen.
+    hasMetadata = bin.includes('\x12T\xc3g');
+  } else if (mime === 'audio/ogg') {
+    magicOk = bin.slice(0, 4) === 'OggS';
+    // OpusTags-Kommentare (freier Text/GPS) ablehnen; der reine
+    // Vendor-String des Encoders bleibt erlaubt.
+    const ti = bin.indexOf('OpusTags');
+    if (ti !== -1) {
+      const u32 = i => (b(i) | (b(i + 1) << 8) | (b(i + 2) << 16) |
+        (b(i + 3) << 24)) >>> 0;
+      if (ti + 12 > bin.length) hasMetadata = true;
+      else {
+        const vendorLen = u32(ti + 8);
+        const countAt = ti + 12 + vendorLen;
+        if (countAt + 4 > bin.length || u32(countAt) !== 0)
+          hasMetadata = true;
+      }
+    }
+  } else { // audio/mp4 (Safari MediaRecorder)
+    magicOk = bin.slice(4, 8) === 'ftyp';
+    // Standort-Atome nie; Encoder-udta ohne Ort bleibt erlaubt.
+    hasMetadata = bin.includes('\xa9xyz') || bin.includes('loci');
+    // Nur bekannte Top-Level-Boxen, kein Anhang/Polyglot.
+    let off = 0;
+    while (off + 8 <= bin.length) {
+      const size = ((b(off) << 24) | (b(off + 1) << 16) |
+        (b(off + 2) << 8) | b(off + 3)) >>> 0;
+      const type = bin.slice(off + 4, off + 8);
+      if (size < 8 || off + size > bin.length ||
+          !['ftyp', 'moov', 'mdat', 'free', 'skip', 'wide'].includes(type)) {
+        hasMetadata = true; break;
+      }
+      off += size;
+    }
+    if (off !== bin.length) hasMetadata = true;
+  }
+  if (!magicOk)
+    return { error: fail(400, 'invalid_voice_type',
+      'Die Datei ist keine gültige Sprachnachricht dieses Typs.') };
+  if (hasMetadata)
+    return { error: fail(400, 'voice_metadata',
+      'Diese Sprachnachricht enthält Metadaten und wurde nicht gesendet. Bitte in der App aufnehmen.') };
+  return { audio: { mime, data_base64: b64, byte_size: bin.length,
+                    duration_ms: durationMs } };
+}
+// Gate wie legacy POST /messages: gegenseitiges aktives Match,
+// beide Dating-Profil selbst erstellt + Stadt aktiviert + grober
+// Standort + sichtbar + nicht suspendiert/privat, andere Person
+// berechtigt (18-120 verifiziert), kein Block in beide Richtungen.
+const VOICE_GATE_FROM = `
+  FROM matches m
+  JOIN users u ON u.id = CASE WHEN m.user_a_id=? THEN m.user_b_id ELSE m.user_a_id END
+  JOIN profiles op ON op.user_id = u.id
+  JOIN profiles mp ON mp.user_id = ?
+ WHERE m.id = ? AND m.unmatched_at IS NULL
+   AND (m.user_a_id = ? OR m.user_b_id = ?)
+   AND ELIGIBLE_U
+   AND op.dating_profile_created_at IS NOT NULL
+   AND mp.dating_profile_created_at IS NOT NULL
+   AND COALESCE(op.show_city,0)=1 AND COALESCE(mp.show_city,0)=1
+   AND op.coarse_lat IS NOT NULL AND op.coarse_lon IS NOT NULL
+   AND mp.coarse_lat IS NOT NULL AND mp.coarse_lon IS NOT NULL
+   AND COALESCE(op.dating_visible,0)=1 AND COALESCE(mp.dating_visible,0)=1
+   AND COALESCE(op.dating_suspended,0)=0 AND COALESCE(mp.dating_suspended,0)=0
+   AND COALESCE(op.account_visibility,'public')<>'private'
+   AND COALESCE(mp.account_visibility,'public')<>'private'
+   AND NOT EXISTS (SELECT 1 FROM blocks bk
+     WHERE (bk.blocker_id=? AND bk.blocked_id=u.id)
+        OR (bk.blocker_id=u.id AND bk.blocked_id=?))`;
+const voiceGateSql = (select) =>
+  `SELECT ${select}` + VOICE_GATE_FROM.replace('ELIGIBLE_U', eligibleSql('u'));
+const voiceGateBinds = (meId, matchId) =>
+  [meId, meId, matchId, meId, meId, meId, meId];
+async function datingVoiceGate(env, me, matchId) {
+  try {
+    return await env.DB.prepare(voiceGateSql(
+      'm.id AS match_id, u.id AS other_id'))
+      .bind(...voiceGateBinds(me.id, matchId)).first();
+  } catch (e) {
+    // profiles/matches-Spalten fehlen (Alt-DB): ehrlich 503 statt
+    // Fake-Erfolg oder Gate umgehen.
+    return { unavailable: true };
+  }
+}
+const voiceView = (r, meId) => ({
+  id: r.id, kind: 'voice', match_id: r.match_id,
+  sender_id: r.sender_id, mine: r.sender_id === meId,
+  mime: r.mime, byte_size: r.byte_size, duration_ms: r.duration_ms,
+  created_at: r.created_at, read_at: r.read_at || null,
+  audio_url: `/api/chat-rooms/match-voice/${r.id}/audio`,
+});
+
 // ---------- Handler ----------
 export async function handleChatRooms(request, env, path) {
   if (!env || !env.DB) return fail(503, 'db_unavailable', 'Datenbank nicht verfügbar.');
@@ -1602,10 +1789,183 @@ export async function handleChatRooms(request, env, path) {
     auth = await requireAdult(request, env);
   } catch (e) {
     console.error('chat-rooms db', e && e.message);
-    return fail(503, 'db_unavailable', 'Datenbank ist gerade nicht erreichbar. Bitte später erneut versuchen.');
+    return fail(503, 'db_unavailable', 'Gerade nicht möglich. Bitte gleich noch einmal versuchen.');
   }
   if (auth.error) return auth.error;
   const me = auth.user;
+
+  // ----- Dating-Sprachnachrichten (nur Voice nach Match) -----
+  if (seg[0] === 'match-voice') {
+    const voiceUnavailable = () => fail(503, 'voice_unavailable',
+      'Dating-Sprachnachrichten sind gerade nicht verfügbar. Es wurde nichts gesendet.');
+    if (method === 'GET' && seg.length === 1) {
+      const matchId = posInt(url.searchParams.get('match_id'));
+      if (!matchId) return fail(400, 'invalid_match', 'Match fehlt. Chat ist nur nach einem Match möglich.');
+      const gate = await datingVoiceGate(env, me, matchId);
+      if (gate && gate.unavailable) return voiceUnavailable();
+      if (!gate) return fail(404, 'match_not_found', 'Chat nicht gefunden');
+      const beforeRaw = url.searchParams.get('before_id');
+      if (beforeRaw !== null && !/^[1-9]\d*$/.test(beforeRaw))
+        return fail(400, 'invalid_before_id', 'Ungültiger Nachrichten-Cursor.');
+      const { results } = await env.DB.prepare(
+        `SELECT id,match_id,sender_id,mime,byte_size,duration_ms,created_at,read_at
+           FROM dating_voice_messages
+          WHERE match_id=? AND deleted_at IS NULL
+            AND (? IS NULL OR id<?)
+          ORDER BY id DESC LIMIT 51`)
+        .bind(matchId, beforeRaw === null ? null : Number(beforeRaw),
+              beforeRaw === null ? null : Number(beforeRaw)).all();
+      const rows = (results || []).slice(0, 50).reverse();
+      return json({ ok: true, has_more: (results || []).length > 50,
+        voice_messages: rows.map(r => voiceView(r, me.id)) });
+    }
+    if (method === 'POST' && seg.length === 1) {
+      const { body, error } = await readBody(request, 1450000);
+      if (error) return error;
+      // Text im Dating ehrlich ablehnen, nie still als Voice/Text senden.
+      if (['body', 'text', 'message'].some(f =>
+            body[f] !== undefined && body[f] !== null &&
+            String(body[f]).trim() !== ''))
+        return fail(400, 'dating_voice_only',
+          'Im Dating geht nur Sprachnachricht. Text wurde nicht gesendet.');
+      const matchId = posInt(body.match_id);
+      if (!matchId) return fail(400, 'invalid_match', 'Match fehlt. Chat ist nur nach einem Match möglich.');
+      let clientMsgId = null;
+      if (body.client_msg_id !== undefined && body.client_msg_id !== null &&
+          body.client_msg_id !== '') {
+        if (typeof body.client_msg_id !== 'string' ||
+            !/^[A-Za-z0-9._:-]{1,64}$/.test(body.client_msg_id))
+          return fail(400, 'invalid_client_msg_id', 'Ungültige client_msg_id.');
+        clientMsgId = body.client_msg_id;
+      }
+      const v = validateVoiceAudio(body.audio);
+      if (v.error) return v.error;
+      const gate = await datingVoiceGate(env, me, matchId);
+      if (gate && gate.unavailable) return voiceUnavailable();
+      if (!gate) return fail(403, 'no_match', 'Ihr habt kein Match');
+      const audioHash = await sha256(v.audio.data_base64);
+      const duplicateResponse = async () => {
+        if (!clientMsgId) return null;
+        const dup = await env.DB.prepare(
+          `SELECT id,match_id,sender_id,mime,byte_size,duration_ms,
+                  created_at,read_at,audio_hash,deleted_at
+             FROM dating_voice_messages
+            WHERE sender_id=? AND client_msg_id=?`)
+          .bind(me.id, clientMsgId).first();
+        if (!dup) return null;
+        if (dup.match_id !== matchId || dup.audio_hash !== audioHash)
+          return fail(409, 'client_msg_conflict',
+            'Diese Sprachnachricht wurde mit anderem Inhalt schon gesendet. Bitte erneut aufnehmen.');
+        return json({ ok: true, id: dup.id, duplicate: true,
+          deleted: !!dup.deleted_at,
+          voice_message: dup.deleted_at ? null : voiceView(dup, me.id) });
+      };
+      const dupRes = await duplicateResponse();
+      if (dupRes) return dupRes;
+      const rl = (await rateLimit(env, me.id, 'dating_voice', 10, 60)) ||
+                 (await rateLimit(env, me.id, 'dating_voice_day', 200, 86400));
+      if (rl) return rl;
+      // Insert nur mit noch bestehendem Gate (Block/Unmatch/Dating-
+      // Aus zwischen Prüfung und Insert schliesst den Chat).
+      let inserted;
+      try {
+        inserted = await env.DB.prepare(
+          `INSERT OR IGNORE INTO dating_voice_messages
+             (match_id,sender_id,receiver_id,mime,data_base64,byte_size,
+              duration_ms,client_msg_id,audio_hash)
+           SELECT m.id, ?, u.id, ?, ?, ?, ?, ?, ?` +
+           VOICE_GATE_FROM.replace('ELIGIBLE_U', eligibleSql('u')))
+          .bind(me.id, v.audio.mime, v.audio.data_base64,
+                v.audio.byte_size, v.audio.duration_ms, clientMsgId,
+                audioHash, ...voiceGateBinds(me.id, matchId)).run();
+      } catch (e) { return voiceUnavailable(); }
+      if (!(inserted.meta && inserted.meta.changes)) {
+        const dup2 = await duplicateResponse();
+        if (dup2) return dup2;
+        return fail(403, 'no_match', 'Ihr habt kein Match');
+      }
+      const saved = await env.DB.prepare(
+        `SELECT id,match_id,sender_id,mime,byte_size,duration_ms,created_at,read_at
+           FROM dating_voice_messages WHERE id=?`)
+        .bind(inserted.meta.last_row_id).first();
+      return json({ ok: true, id: saved.id, duplicate: false,
+        voice_message: voiceView(saved, me.id) }, 201);
+    }
+    if (method === 'POST' && seg.length === 2 && seg[1] === 'read') {
+      const { body, error } = await readBody(request);
+      if (error) return error;
+      const matchId = posInt(body.match_id);
+      if (!matchId) return fail(400, 'invalid_match', 'Chat nicht gefunden');
+      const gate = await datingVoiceGate(env, me, matchId);
+      if (gate && gate.unavailable) return voiceUnavailable();
+      if (!gate) return fail(404, 'match_not_found', 'Chat nicht gefunden');
+      const rl = await rateLimit(env, me.id, 'dating_voice_read', 120, 60);
+      if (rl) return rl;
+      const upd = await env.DB.prepare(
+        `UPDATE dating_voice_messages SET read_at=CURRENT_TIMESTAMP
+          WHERE match_id=? AND receiver_id=? AND read_at IS NULL
+            AND deleted_at IS NULL`).bind(matchId, me.id).run();
+      return json({ ok: true, marked_read: (upd.meta && upd.meta.changes) || 0 });
+    }
+    if (method === 'GET' && seg.length === 3 && seg[2] === 'audio') {
+      const voiceId = posInt(seg[1]);
+      if (!voiceId) return fail(404, 'voice_not_found', 'Sprachnachricht nicht gefunden');
+      const row = await env.DB.prepare(
+        `SELECT id,match_id,sender_id,receiver_id,mime,data_base64,
+                byte_size,duration_ms,created_at,read_at
+           FROM dating_voice_messages
+          WHERE id=? AND deleted_at IS NULL
+            AND (sender_id=? OR receiver_id=?)`)
+        .bind(voiceId, me.id, me.id).first();
+      if (!row) return fail(404, 'voice_not_found', 'Sprachnachricht nicht gefunden');
+      // Abspielen nur bei noch aktivem Match/Dating-Gate, kein Block.
+      const gate = await datingVoiceGate(env, me, row.match_id);
+      if (gate && gate.unavailable) return voiceUnavailable();
+      if (!gate || gate.other_id !==
+            (row.sender_id === me.id ? row.receiver_id : row.sender_id))
+        return fail(404, 'voice_not_found', 'Sprachnachricht nicht gefunden');
+      const recheck = validateVoiceAudio({ mime: row.mime,
+        data_base64: row.data_base64, duration_ms: row.duration_ms });
+      if (recheck.error || recheck.audio.byte_size !== row.byte_size)
+        return fail(404, 'voice_not_found', 'Sprachnachricht nicht gefunden');
+      let bin;
+      try { bin = atob(row.data_base64); } catch (e) {
+        return fail(500, 'voice_corrupt', 'Sprachnachricht ist beschädigt.');
+      }
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return new Response(bytes, { status: 200, headers: {
+        'content-type': row.mime,
+        'content-length': String(bytes.length),
+        'cache-control': 'private, no-store',
+        'x-content-type-options': 'nosniff',
+        'content-security-policy': "default-src 'none'; sandbox",
+        'content-disposition': 'inline',
+      } });
+    }
+    if (method === 'DELETE' && seg.length === 2) {
+      const voiceId = posInt(seg[1]);
+      if (!voiceId) return fail(400, 'invalid_voice', 'Ungültige Sprachnachricht.');
+      const row = await env.DB.prepare(
+        'SELECT id,sender_id,deleted_at FROM dating_voice_messages WHERE id=?')
+        .bind(voiceId).first();
+      if (!row || row.sender_id !== me.id)
+        return fail(404, 'voice_not_found', 'Sprachnachricht nicht gefunden');
+      if (row.deleted_at)
+        return json({ ok: true, deleted_voice_id: voiceId, already_deleted: true });
+      const rl = await rateLimit(env, me.id, 'dating_voice_delete', 30, 60);
+      if (rl) return rl;
+      // Eigene Sprachnachricht echt löschen (Audiodaten weg), auch
+      // nach Match-Ende/Dating-Aus.
+      await env.DB.prepare(
+        `UPDATE dating_voice_messages
+            SET deleted_at=CURRENT_TIMESTAMP,data_base64='',byte_size=0
+          WHERE id=? AND sender_id=? AND deleted_at IS NULL`)
+        .bind(voiceId, me.id).run();
+      return json({ ok: true, deleted_voice_id: voiceId, already_deleted: false });
+    }
+    return fail(404, 'not_found', 'Route nicht gefunden');
+  }
 
   // ----- Meine Einladungen / Nutzer-Suche / Admin-Meldungen -----
   // (vor :id-Routen, diese Segmente sind keine Zahlen)
@@ -1732,7 +2092,7 @@ export async function handleChatRooms(request, env, path) {
       const reports = (results || []).slice(0, limit).map(r => ({
         id: r.id, reason: r.reason, details: r.details, status: r.status,
         created_at: r.created_at, central_report_id: r.central_report_id || null,
-        room: { id: r.room_id, name: r.room_name, visibility: r.room_visibility },
+        room: { id: r.room_id, name: redactCoordinatesText(r.room_name || ''), visibility: r.room_visibility }, // 4147
         reporter: { id: r.reporter_id, username: r.reporter_username, display_name: safeDisplayName(r.reporter_name, r.reporter_username) },
         reported_user: r.reported_user_id ? {
           id: r.reported_user_id, username: r.reported_username, display_name: safeDisplayName(r.reported_name, r.reported_username),
@@ -1785,6 +2145,8 @@ export async function handleChatRooms(request, env, path) {
           return fail(409, 'duplicate_open_report',
             'Zu dieser Meldung liegt bereits eine neuere offene Meldung vor.');
       }
+      { const rl = await rateLimit(env, me.id, 'admin_report_action', 30, 60);
+        if (rl) return rl; } // 4146
       await env.DB.prepare(
         `UPDATE chat_room_reports SET status=?,resolved_by=?,
            resolved_at=CASE WHEN ?='reviewing' THEN NULL ELSE CURRENT_TIMESTAMP END
@@ -1865,6 +2227,10 @@ export async function handleChatRooms(request, env, path) {
     if (method === 'DELETE' && seg.length === 2) {
       const targetId = posInt(seg[1]);
       if (!targetId) return fail(400, 'invalid_user', 'Ungültiger Nutzer');
+      // 4146: Entblocken teilt das Block-Limit – sonst umgeht
+      // Block/Entblock im Kreis das Block-Rate-Limit.
+      const rl = await rateLimit(env, me.id, 'block', 20, 60);
+      if (rl) return rl;
       const r = await env.DB.prepare('DELETE FROM blocks WHERE blocker_id=? AND blocked_id=?')
         .bind(me.id, targetId).run();
       return json({ ok: true, unblocked_user_id: targetId,
@@ -2046,7 +2412,11 @@ export async function handleChatRooms(request, env, path) {
   if (seg.length === 1) {
     if (method === 'GET') {
       if (!room) return fail(404, 'room_not_found', 'Raum nicht gefunden');
-      if (!membership && !power.canModerate && room.creator_id !== me.id) {
+      // 4148: Auch Alt-Mitglied mit Block zum Ersteller sieht
+      // den privaten Raum nicht mehr (globale Mod. ausgenommen).
+      if (room.creator_id !== me.id && !power.isGlobalMod &&
+          (room.visibility === 'private' ||
+           (!membership && !power.canModerate))) {
         const blocked = await env.DB.prepare(
           `SELECT 1 AS x FROM blocks WHERE (blocker_id=? AND blocked_id=?) OR (blocker_id=? AND blocked_id=?)`)
           .bind(me.id, room.creator_id, room.creator_id, me.id).first().catch(() => null);
@@ -2073,6 +2443,18 @@ export async function handleChatRooms(request, env, path) {
 
   if (!room) return fail(404, 'room_not_found', 'Raum nicht gefunden');
   const action = seg[1];
+  // Snapshot 87 (4148): Block zwischen Mitglied und Ersteller
+  // beendet den Zugriff auf dessen privaten Raum echt – vorher
+  // las/schrieb ein Alt-Mitglied weiter mit (Beitritt prüfte den
+  // Block, die bestehende Mitgliedschaft nicht). Verlassen und
+  // Melden bleiben möglich, globale Moderation/Admin und der
+  // Ersteller selbst sind ausgenommen, öffentliche Räume wie
+  // bisher (Nachrichten der blockierten Person sind versteckt).
+  if (room.visibility === 'private' && room.creator_id !== me.id &&
+      !power.isGlobalMod && action !== 'leave' && action !== 'report' &&
+      await blockedEither(env, me.id, room.creator_id))
+    return fail(403, 'blocked',
+      'Zwischen dir und dem Ersteller besteht eine Blockierung. Dieser private Raum ist für dich geschlossen.');
 
   // ----- Beitreten / Verlassen -----
   if (method === 'POST' && action === 'join' && seg.length === 2) {
@@ -2128,6 +2510,8 @@ export async function handleChatRooms(request, env, path) {
     if (!membership) return fail(409, 'not_member', 'Du bist nicht in diesem Raum.');
     if (power.isCreator)
       return fail(409, 'creator_must_delete', 'Als Ersteller kannst du den Raum nur löschen, nicht verlassen.');
+    { const rl = await rateLimit(env, me.id, 'membership', 30, 60);
+      if (rl) return rl; } // 4146
     // Snapshot 54 (852): alte Einladung/Anfrage mitlöschen – privater
     // Wiedereintritt braucht eine neue Einladung/freigegebene Anfrage.
     await env.DB.batch([
@@ -2156,6 +2540,10 @@ export async function handleChatRooms(request, env, path) {
     if (body.visibility === currentVisibility)
       return json({ ok: true, changed: false,
         room: roomView(await loadRoom(env, roomId, me), me.id) });
+    // 4146: Sichtbarkeits-Wechsel löscht Einladungen/Anfragen –
+    // kein unbegrenztes Hin-und-Her (Retry ohne Wechsel oben frei).
+    { const rl = await rateLimit(env, me.id, 'visibility', 10, 60);
+      if (rl) return rl; }
     await env.DB.prepare(
       'UPDATE chat_rooms SET visibility=?,updated_at=CURRENT_TIMESTAMP WHERE id=?')
       .bind(body.visibility, roomId).run();
@@ -2181,6 +2569,8 @@ export async function handleChatRooms(request, env, path) {
           await blockedEither(env, me.id, iv.invited_by))
         return fail(403, 'blocked', 'Einladung kann nicht angenommen werden: Zwischen dir und der einladenden Person besteht eine Blockierung.');
       if (seg[2] === 'decline') {
+        { const rl = await rateLimit(env, me.id, 'membership', 30, 60);
+          if (rl) return rl; } // 4146
         await env.DB.prepare('DELETE FROM chat_room_invites WHERE room_id=? AND user_id=?')
           .bind(roomId, me.id).run();
         return json({ ok: true, declined_room_id: roomId });
@@ -2274,6 +2664,8 @@ export async function handleChatRooms(request, env, path) {
     if (method === 'DELETE' && seg.length === 3) {
       const targetId = posInt(seg[2]);
       if (!targetId) return fail(400, 'invalid_user', 'Ungültiger Nutzer');
+      { const rl = await rateLimit(env, me.id, 'manage_access', 30, 60);
+        if (rl) return rl; } // 4146
       const del = await env.DB.prepare('DELETE FROM chat_room_invites WHERE room_id=? AND user_id=?')
         .bind(roomId, targetId).run();
       // Snapshot 64 (KI7, 1867): kein Fake-Erfolg ohne offene
@@ -2288,6 +2680,8 @@ export async function handleChatRooms(request, env, path) {
   // ----- Beitrittsanfragen (nur private Räume) -----
   if (action === 'join-request' && seg.length === 2 && (method === 'POST' || method === 'DELETE')) {
     if (method === 'DELETE') {
+      { const rl = await rateLimit(env, me.id, 'membership', 30, 60);
+        if (rl) return rl; } // 4146
       const del = await env.DB.prepare('DELETE FROM chat_room_join_requests WHERE room_id=? AND user_id=?')
         .bind(roomId, me.id).run();
       // Snapshot 65 (KI8, 1974): kein Fake-Erfolg ohne offene Anfrage.
@@ -2339,6 +2733,10 @@ export async function handleChatRooms(request, env, path) {
         'SELECT 1 AS x FROM chat_room_join_requests WHERE room_id=? AND user_id=?')
         .bind(roomId, targetId).first();
       if (!reqRow) return fail(404, 'join_request_not_found', 'Keine offene Beitrittsanfrage dieser Person.');
+      // 4146: Freigeben holt Personen in den Raum (wie Einladen),
+      // Ablehnen ist Verwaltung – beides rate-limitiert.
+      { const rl = await rateLimit(env, me.id, 'manage_access', 30, 60);
+        if (rl) return rl; }
       if (seg[3] === 'reject') {
         await env.DB.prepare('DELETE FROM chat_room_join_requests WHERE room_id=? AND user_id=?')
           .bind(roomId, targetId).run();
@@ -2705,6 +3103,9 @@ export async function handleChatRooms(request, env, path) {
       // Snapshot 75 (2958): Zweites Loeschen ehrlich melden.
       const alreadyDeleted = !!msg.deleted_at;
       if (!alreadyDeleted) {
+        // 4146: Löschen rate-limitiert (schon gelöscht = frei).
+        const rl = await rateLimit(env, me.id, 'delete_message', 30, 60);
+        if (rl) return rl;
         // Soft-Delete: Polling-Clients sehen deleted:true und entfernen sie;
         // Meldungen behalten ihren Nachrichten-Bezug.
         await env.DB.batch([
@@ -2766,7 +3167,7 @@ export async function handleChatRooms(request, env, path) {
       user_id: b.user_id, username: b.username, display_name: safeDisplayName(b.display_name, b.username),
       avatar_url: safeAvatarUrl(b.avatar_url, b.username),
       // Snapshot 58: Alt-Sperrgrund mit verbotenem Text verstecken.
-      reason: (b.reason && ['warn', 'permanent'].includes(classifyText(b.reason, 'chat').action)) ? null : (b.reason || null),
+      reason: (b.reason && ['warn', 'permanent'].includes(classifyText(b.reason, 'chat').action)) ? null : (b.reason ? redactCoordinatesText(b.reason) : null), // 4147
       banned_at: b.banned_at,
     })) });
   }

@@ -231,16 +231,65 @@ function json(status, obj, extraHeaders = {}) {
 const fail = (status, code, error, extra) => json(status, { ok: false, code, error, ...(extra || {}) });
 
 // ---------- DB helpers ----------
-const first = (env, sql, ...bind) => env.DB.prepare(sql).bind(...bind).first();
-const all = async (env, sql, ...bind) => (await env.DB.prepare(sql).bind(...bind).all()).results ?? [];
+// Snapshot 87 (KI7, 4161-4170): Fehler ehrlich unterscheiden statt
+// pauschal "Datenbank nicht erreichbar" (das meldete der Router-
+// Compat-Lauf vor dem Login, obwohl /api/health ok/db:true war).
+// app.js selbst meldet NIE db_unavailable: Schema-Luecken (fehlende
+// Tabelle/Spalte, DB ist erreichbar) und kurze D1-Aussetzer werden
+// allgemein als "Gerade nicht moeglich" gemeldet (s. Handler-Catch),
+// Lesezugriffe bekommen bei einem kurzen Aussetzer einen Retry.
+const isSchemaDbError = (e) => /no such (table|column)|has no column named/i
+  .test(String(e?.message || ''));
+const isTransientDbError = (e) => !isSchemaDbError(e)
+  && /SQLITE_BUSY|database is locked|network|fetch failed|timed? ?out|overloaded|temporarily unavailable|connection (reset|closed|refused)|D1_ERROR.*(unavailable|busy|locked|reset|internal)/i
+    .test(String(e?.message || ''));
+const isReadSql = (sql) => /^\s*(select|pragma|with)\b/i.test(sql);
+async function dbRead(env, sql, bind, mode) {
+  try {
+    const stmt = env.DB.prepare(sql).bind(...bind);
+    return mode === 'first' ? await stmt.first() : (await stmt.all()).results ?? [];
+  } catch (e) {
+    // Nur Lesen ist gefahrlos wiederholbar; Schreibzugriffe nie blind
+    // erneut (koennten schon gebucht sein) - dafuer gezielte Retries
+    // bei rateLimit/createSession unten.
+    if (!isReadSql(sql) || !isTransientDbError(e)) throw e;
+    await new Promise((r) => setTimeout(r, 150));
+    const stmt = env.DB.prepare(sql).bind(...bind);
+    return mode === 'first' ? await stmt.first() : (await stmt.all()).results ?? [];
+  }
+}
+const first = (env, sql, ...bind) => dbRead(env, sql, bind, 'first');
+const all = (env, sql, ...bind) => dbRead(env, sql, bind, 'all');
 const run = (env, sql, ...bind) => env.DB.prepare(sql).bind(...bind).run();
+// UPDATE mit updated_at, bei Alt-DB ohne diese Spalte ohne sie -
+// sonst scheiterte z. B. Login-Reaktivierung/E-Mail-Bestaetigung mit
+// 500, obwohl Health (probt updated_at nicht) ok meldete.
+async function runWithUpdatedAt(env, sql, bind, fallbackSql, fallbackBind) {
+  try { return await run(env, sql, ...bind); } catch (e) {
+    if (!isSchemaDbError(e)) throw e;
+    return run(env, fallbackSql, ...fallbackBind);
+  }
+}
 
 async function rateLimit(env, bucket, limit, windowSec) {
   const windowStart = Math.floor(Date.now() / 1000 / windowSec) * windowSec;
   const key = `${bucket}`;
-  await run(env,
+  const bump = () => run(env,
     `INSERT INTO rate_limits(bucket, window_start, count) VALUES(?1,?2,1)
      ON CONFLICT(bucket, window_start) DO UPDATE SET count = count + 1`, key, windowStart);
+  try { await bump(); } catch (e) {
+    // Snapshot 87: fehlende rate_limits-Tabelle (Router-Compat
+    // schluckt DDL-Fehler still) darf Login/Registrierung nicht
+    // blockieren - Tabelle selbst anlegen und einmal wiederholen.
+    // Kurzer D1-Aussetzer ebenso; Doppelzaehlen ist hier harmlos.
+    if (isSchemaDbError(e)) {
+      await run(env, `CREATE TABLE IF NOT EXISTS rate_limits(bucket TEXT NOT NULL,window_start INTEGER NOT NULL,count INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(bucket,window_start))`);
+      await bump();
+    } else if (isTransientDbError(e)) {
+      await new Promise((r) => setTimeout(r, 150));
+      await bump();
+    } else throw e;
+  }
   const row = await first(env, 'SELECT count FROM rate_limits WHERE bucket=?1 AND window_start=?2', key, windowStart);
   // Snapshot 48: alte Sekunden-Fenster (>2 Tage) weg, sonst waechst die
   // Tabelle mit jedem IP-/E-Mail-Hash ewig. window_start>1e9 schont die
@@ -292,10 +341,29 @@ async function createSession(env, req, userId) {
   // Snapshot 48: abgelaufene Sitzungen des Kontos gleich mit raeumen.
   try { await run(env, "DELETE FROM sessions WHERE user_id=?1 AND replace(expires_at,' ','T')<=?2", userId, nowIso()); } catch { /* egal */ }
   const token = randomToken();
-  await run(env,
+  const tokenHash = await sha256hex(token);
+  const expiresAt = addMs(SESSION_DAYS * 86400e3);
+  const insertSession = () => run(env,
     'INSERT INTO sessions(user_id, token_hash, user_agent, expires_at, last_seen_at) VALUES(?1,?2,?3,?4,?5)',
-    userId, await sha256hex(token), (req.headers.get('user-agent') || '').slice(0, 200),
-    addMs(SESSION_DAYS * 86400e3), nowIso());
+    userId, tokenHash, (req.headers.get('user-agent') || '').slice(0, 200),
+    expiresAt, nowIso());
+  try { await insertSession(); } catch (e) {
+    // Snapshot 87: user_agent/last_seen_at legt nur der Router-
+    // Compat-Lauf an und schluckt Fehler still; Health probt sie
+    // nicht - fehlten sie, starb der Login NACH richtigem Passwort
+    // mit 500/DB-Meldung bei gesundem Health. Minimal-Insert geht
+    // immer (Kern-Spalten probt Health). Kurzer Aussetzer: einmal
+    // wiederholen; UNIQUE beim Retry = erster Insert war doch da.
+    if (isSchemaDbError(e)) {
+      await run(env, 'INSERT INTO sessions(user_id, token_hash, expires_at) VALUES(?1,?2,?3)',
+        userId, tokenHash, expiresAt);
+    } else if (isTransientDbError(e)) {
+      await new Promise((r) => setTimeout(r, 150));
+      try { await insertSession(); } catch (e2) {
+        if (!/UNIQUE/i.test(String(e2?.message || ''))) throw e2;
+      }
+    } else throw e;
+  }
   // Snapshot 50: Multi-Device bleibt, aber kein unbegrenztes
   // Session-Wachstum per Login-Schleife (aelteste ueber 100 weg).
   try {
@@ -307,12 +375,27 @@ async function createSession(env, req, userId) {
 async function currentUser(env, req) {
   const token = readCookie(req);
   if (!token) return null;
-  const row = await first(env,
-    `SELECT u.*, s.id AS session_id, s.last_seen_at AS session_last_seen_at, p.account_visibility AS account_visibility,
-            p.show_city AS profile_show_city, p.show_distance AS profile_show_distance
-     FROM sessions s JOIN users u ON u.id = s.user_id
-     LEFT JOIN profiles p ON p.user_id = u.id
-     WHERE s.token_hash = ?1 AND replace(s.expires_at,' ','T') > ?2`, await sha256hex(token), nowIso());
+  const tokenHash = await sha256hex(token);
+  let row;
+  try {
+    row = await first(env,
+      `SELECT u.*, s.id AS session_id, s.last_seen_at AS session_last_seen_at, p.account_visibility AS account_visibility,
+              p.show_city AS profile_show_city, p.show_distance AS profile_show_distance
+       FROM sessions s JOIN users u ON u.id = s.user_id
+       LEFT JOIN profiles p ON p.user_id = u.id
+       WHERE s.token_hash = ?1 AND replace(s.expires_at,' ','T') > ?2`, tokenHash, nowIso());
+  } catch (e) {
+    // Snapshot 87: fehlt profiles/last_seen_at in einer Alt-DB
+    // (Compat-Fehler werden still geschluckt), war JEDE angemeldete
+    // Anfrage 500. Kern-Abfrage ohne die Zusatzspalten geht immer;
+    // Sichtbarkeit faellt dann auf die users-Alt-Felder zurueck.
+    if (!isSchemaDbError(e)) throw e;
+    row = await first(env,
+      `SELECT u.*, s.id AS session_id, NULL AS session_last_seen_at,
+              NULL AS account_visibility, NULL AS profile_show_city, NULL AS profile_show_distance
+       FROM sessions s JOIN users u ON u.id = s.user_id
+       WHERE s.token_hash = ?1 AND replace(s.expires_at,' ','T') > ?2`, tokenHash, nowIso());
+  }
   if (!row) return null;
   // Snapshot 51: Haupt-Admin wird nie gesperrt (auch bei gesetztem
   // is_banned/suspended_until). Gesperrte behalten ihre Sitzung fuer
@@ -1027,7 +1110,7 @@ async function verifyEmail(env, req, body) {
         usedAt, legacyRow.id).catch(() => null);
       if (!claim?.meta?.changes) return fail(400, 'invalid_token', 'Link ungültig oder abgelaufen.');
       try {
-        await run(env, `UPDATE users SET email_verified_at=COALESCE(email_verified_at,?1), updated_at=?1 WHERE id=?2`, nowIso(), legacyRow.user_id);
+        await runWithUpdatedAt(env, 'UPDATE users SET email_verified_at=COALESCE(email_verified_at,?1), updated_at=?1 WHERE id=?2', [nowIso(), legacyRow.user_id], 'UPDATE users SET email_verified_at=COALESCE(email_verified_at,?1) WHERE id=?2', [nowIso(), legacyRow.user_id]); // Snapshot 87: Alt-DB ohne updated_at
         const user = await first(env, 'SELECT * FROM users WHERE id=?1', legacyRow.user_id);
         if (!user) throw new Error('user_missing_after_verify');
         const token = await createSession(env, req, user.id); // straight into the app, signed in
@@ -1066,7 +1149,7 @@ async function verifyEmail(env, req, body) {
   const usedAt = await consumeEmailToken(env, row);
   if (!usedAt) return fail(400, 'invalid_token', 'Link ungültig oder abgelaufen.');
   try {
-    await run(env, `UPDATE users SET email_verified_at=COALESCE(email_verified_at,?1), updated_at=?1 WHERE id=?2`, nowIso(), row.user_id);
+    await runWithUpdatedAt(env, 'UPDATE users SET email_verified_at=COALESCE(email_verified_at,?1), updated_at=?1 WHERE id=?2', [nowIso(), row.user_id], 'UPDATE users SET email_verified_at=COALESCE(email_verified_at,?1) WHERE id=?2', [nowIso(), row.user_id]); // Snapshot 87
     const user = await first(env, 'SELECT * FROM users WHERE id=?1', row.user_id);
     if (!user) throw new Error('user_missing_after_verify');
     const token = await createSession(env, req, user.id); // straight into the app, signed in
@@ -1150,7 +1233,7 @@ async function login(env, req, body) {
   // blockierte aber fuer immer. Nach Passwort+allen Checks oben
   // reaktivieren; Dating bleibt aus, Matches bleiben beendet.
   if (user.deactivated_at && !appealOnly) { // Snapshot 59: Sperre reaktiviert nichts
-    await run(env, 'UPDATE users SET deactivated_at=NULL, updated_at=?1 WHERE id=?2', nowIso(), user.id);
+    await runWithUpdatedAt(env, 'UPDATE users SET deactivated_at=NULL, updated_at=?1 WHERE id=?2', [nowIso(), user.id], 'UPDATE users SET deactivated_at=NULL WHERE id=?1', [user.id]); // Snapshot 87: Reaktivierung darf nicht an updated_at scheitern
     user.deactivated_at = null;
   }
   // Snapshot 55 (KI8): Alt-Hash (legacy salt:hex oder weniger
@@ -1840,10 +1923,14 @@ async function getWallet(env, user) {
   await run(env, 'INSERT OR IGNORE INTO wallets(user_id) VALUES(?1)', user.id);
   if (isMainAdmin(user)) {
     // Floor auch ohne Migration durchsetzen: nur MAX-anhebend, nie senkend.
-    await run(env,
+    // Snapshot 87: Alt-DB ohne wallets.updated_at ebenso nur MAX.
+    await runWithUpdatedAt(env,
       `UPDATE wallets SET coins=MAX(coins,?1), diamonds=MAX(diamonds,?2), updated_at=?3
        WHERE user_id=?4 AND (coins<?1 OR diamonds<?2)`,
-      WALLET_FLOOR.coins, WALLET_FLOOR.diamonds, nowIso(), user.id);
+      [WALLET_FLOOR.coins, WALLET_FLOOR.diamonds, nowIso(), user.id],
+      `UPDATE wallets SET coins=MAX(coins,?1), diamonds=MAX(diamonds,?2)
+       WHERE user_id=?3 AND (coins<?1 OR diamonds<?2)`,
+      [WALLET_FLOOR.coins, WALLET_FLOOR.diamonds, user.id]);
   }
   return first(env, 'SELECT * FROM wallets WHERE user_id=?1', user.id);
 }
@@ -1870,19 +1957,32 @@ async function applyWalletDelta(env, user, coinsDelta, diamondsDelta, kind, idem
   await getWallet(env, user); // row exists, main-admin floor raised first
   const floorCoins = isMainAdmin(user) ? WALLET_FLOOR.coins : 0;
   const floorDiamonds = isMainAdmin(user) ? WALLET_FLOOR.diamonds : 0;
-  const results = await env.DB.batch([
+  const makeBatch = (withUpdatedAt) => [
     env.DB.prepare(
       `INSERT INTO wallet_transactions(user_id, kind, coins_delta, diamonds_delta, coins_after, diamonds_after, idempotency_key, meta)
        SELECT ?1,?2,?3,?4,w.coins+?3,w.diamonds+?4,?5,?6 FROM wallets w
        WHERE w.user_id=?1 AND w.coins+?3>=?7 AND w.diamonds+?4>=?8
          AND NOT EXISTS(SELECT 1 FROM wallet_transactions t WHERE t.user_id=?1 AND t.idempotency_key=?5)`)
       .bind(user.id, kind, coinsDelta, diamondsDelta, key, JSON.stringify(meta), floorCoins, floorDiamonds),
-    env.DB.prepare(
-      `UPDATE wallets SET coins=coins+?1, diamonds=diamonds+?2, updated_at=?3
-       WHERE user_id=?4 AND coins+?1>=?5 AND diamonds+?2>=?6
-         AND EXISTS(SELECT 1 FROM wallet_transactions t WHERE t.user_id=?4 AND t.idempotency_key=?7)`)
-      .bind(coinsDelta, diamondsDelta, nowIso(), user.id, floorCoins, floorDiamonds, key),
-  ]);
+    withUpdatedAt
+      ? env.DB.prepare(
+        `UPDATE wallets SET coins=coins+?1, diamonds=diamonds+?2, updated_at=?3
+         WHERE user_id=?4 AND coins+?1>=?5 AND diamonds+?2>=?6
+           AND EXISTS(SELECT 1 FROM wallet_transactions t WHERE t.user_id=?4 AND t.idempotency_key=?7)`)
+        .bind(coinsDelta, diamondsDelta, nowIso(), user.id, floorCoins, floorDiamonds, key)
+      : env.DB.prepare(
+        `UPDATE wallets SET coins=coins+?1, diamonds=diamonds+?2
+         WHERE user_id=?3 AND coins+?1>=?4 AND diamonds+?2>=?5
+           AND EXISTS(SELECT 1 FROM wallet_transactions t WHERE t.user_id=?3 AND t.idempotency_key=?6)`)
+        .bind(coinsDelta, diamondsDelta, user.id, floorCoins, floorDiamonds, key),
+  ];
+  let results;
+  try { results = await env.DB.batch(makeBatch(true)); } catch (e) {
+    // Snapshot 87: Batch ist atomar - bei fehlendem updated_at wurde
+    // nichts gebucht, Retry ohne die Spalte ist sicher (Floor bleibt).
+    if (!isSchemaDbError(e)) throw e;
+    results = await env.DB.batch(makeBatch(false));
+  }
   if (results[0].meta?.changes && !results[1].meta?.changes) {
     // Snapshot 52 (KI7): Ledger-Claim ohne Wallet-Buchung darf nicht
     // stehen bleiben - ein Retry saehe sonst 'duplicate', ohne dass
@@ -2991,7 +3091,9 @@ export async function handleRequest(req, env) {
         // Kern-Spalten proben, sonst meldete Health ok, waehrend
         // Registrierung/Login/Wallet an fehlenden Spalten scheitern.
         const probes = {
-          users: 'SELECT id,username,email,password_hash,birthdate,email_verified_at FROM users LIMIT 0',
+          // Snapshot 87: display_name/city braucht die Registrierung
+          // wirklich - ohne sie meldete Health ok, Register starb 500.
+          users: 'SELECT id,username,display_name,email,password_hash,birthdate,city,email_verified_at FROM users LIMIT 0',
           sessions: 'SELECT id,user_id,token_hash,expires_at FROM sessions LIMIT 0',
           profiles: 'SELECT user_id,account_visibility,show_city,show_distance FROM profiles LIMIT 0',
           wallets: 'SELECT user_id,coins,diamonds FROM wallets LIMIT 0',
@@ -3003,11 +3105,25 @@ export async function handleRequest(req, env) {
           try { await all(env, sql); } catch { checks[t] = false; }
         }
       } catch { for (const k of Object.keys(checks)) checks[k] = false; }
+      // Snapshot 87: Zusatzspalten, fuer die es Fallbacks gibt
+      // (Login geht auch ohne sie) - nur Diagnose, sie kippen ok/db
+      // nicht, sonst waere Health pessimistischer als der Login.
+      const optionalChecks = { sessions_extra: false, users_extra: false, wallets_updated_at: false };
+      if (env.DB) {
+        const optionalProbes = {
+          sessions_extra: 'SELECT user_agent,last_seen_at FROM sessions LIMIT 0',
+          users_extra: 'SELECT updated_at,deactivated_at,is_banned,suspended_until FROM users LIMIT 0',
+          wallets_updated_at: 'SELECT updated_at FROM wallets LIMIT 0',
+        };
+        for (const [t, sql] of Object.entries(optionalProbes)) {
+          try { await all(env, sql); optionalChecks[t] = true; } catch { /* bleibt false */ }
+        }
+      }
       const db = Object.values(checks).every(Boolean);
       // Snapshot 47: keine Nutzerzahl oeffentlich (Health ist ohne Login).
       // Snapshot 48: DB-Ausfall ehrlich 503 statt 200 mit ok:false.
       return json(db ? 200 : 503, {
-        ok: db, app: 'Flivanto', db, checks,
+        ok: db, app: 'Flivanto', db, checks, optional_checks: optionalChecks,
         email_verification: emailReady(env),
         age_min: 18, age_max: 120, multi_device: true,
         // Nur wirklich startbare Spiele (Allowlist + Engine).
@@ -3055,6 +3171,11 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
       return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'content-security-policy': LANDING_CSP } });
     }
     if (!path.startsWith('/api/')) return fail(404, 'not_found', 'Nicht gefunden.');
+    // Snapshot 87: ohne DB-Bindung ehrlich allgemein 503 statt
+    // TypeError-500 in jedem Handler (Router faengt es zwar ab,
+    // app.js allein muss es auch koennen). Health/Landingpages
+    // oben antworten ohne DB weiter ehrlich.
+    if (!env.DB) return fail(503, 'temporarily_unavailable', 'Gerade nicht möglich. Bitte gleich erneut versuchen.');
 
     // Snapshot 48: bekannter Pfad + falsche Methode ehrlich 405 mit
     // Allow statt irrefuehrend 401/404. Admin/Moderation bewusst NICHT
@@ -3097,12 +3218,15 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
     }
 
     // public auth
-    if (path === '/api/register' && method === 'POST') return register(env, req, body);
-    if (path === '/api/login' && method === 'POST') return login(env, req, body);
-    if (path === '/api/verify-email' && method === 'POST') return verifyEmail(env, req, body);
-    if (path === '/api/resend-verification' && method === 'POST') return resendVerification(env, req, body);
-    if (path === '/api/password-reset/request' && method === 'POST') return passwordResetRequest(env, req, body);
-    if (path === '/api/password-reset/confirm' && method === 'POST') return passwordResetConfirm(env, req, body);
+    // Snapshot 87: return await statt return - ohne await flog
+    // jeder Async-Fehler (z. B. DB) am Handler-Catch vorbei als
+    // unhandled rejection raus statt ehrlich allgemein 503/500.
+    if (path === '/api/register' && method === 'POST') return await register(env, req, body);
+    if (path === '/api/login' && method === 'POST') return await login(env, req, body);
+    if (path === '/api/verify-email' && method === 'POST') return await verifyEmail(env, req, body);
+    if (path === '/api/resend-verification' && method === 'POST') return await resendVerification(env, req, body);
+    if (path === '/api/password-reset/request' && method === 'POST') return await passwordResetRequest(env, req, body);
+    if (path === '/api/password-reset/confirm' && method === 'POST') return await passwordResetConfirm(env, req, body);
     if (path === '/api/wallet/topup' && method === 'POST') {
       return fail(503, 'topup_not_enabled', 'Echtgeld-Aufladung ist noch nicht aktiviert. Es wurde nichts abgebucht.');
     }
@@ -3135,18 +3259,18 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
     }
     // Snapshot 53 (KI2): Profilbild/Banner/Links (Session+CSRF oben,
     // Rate-Limits in den Handlern; Bild-GET nur fuer Angemeldete).
-    if (path === '/api/profile/avatar' && method === 'POST') return setProfileImage(env, user, 'avatar', body);
-    if (path === '/api/profile/avatar' && method === 'DELETE') return deleteProfileImage(env, user, 'avatar');
-    if (path === '/api/profile/banner' && method === 'POST') return setProfileImage(env, user, 'banner', body);
-    if (path === '/api/profile/banner' && method === 'DELETE') return deleteProfileImage(env, user, 'banner');
-    if (path === '/api/profile/links' && method === 'PUT') return putProfileLinks(env, user, body);
+    if (path === '/api/profile/avatar' && method === 'POST') return await setProfileImage(env, user, 'avatar', body);
+    if (path === '/api/profile/avatar' && method === 'DELETE') return await deleteProfileImage(env, user, 'avatar');
+    if (path === '/api/profile/banner' && method === 'POST') return await setProfileImage(env, user, 'banner', body);
+    if (path === '/api/profile/banner' && method === 'DELETE') return await deleteProfileImage(env, user, 'banner');
+    if (path === '/api/profile/links' && method === 'PUT') return await putProfileLinks(env, user, body);
     const mediaMatch = /^\/api\/profile\/(avatar|banner)\/([A-Za-z0-9._-]+)$/.exec(path);
-    if (mediaMatch && method === 'GET') return serveProfileImage(env, req, user, mediaMatch[1], mediaMatch[2], url);
-    if (path === '/api/me/profile' && method === 'PATCH') return patchProfile(env, req, user, body);
-    if (path === '/api/me/password' && method === 'POST') return changePassword(env, req, user, body);
-    if (path === '/api/me/export' && method === 'GET') return exportData(env, user, url);
-    if (path === '/api/me/deactivate' && method === 'POST') return deactivateOrDelete(env, req, user, body, 'deactivate');
-    if (path === '/api/me/delete' && method === 'POST') return deactivateOrDelete(env, req, user, body, 'delete');
+    if (mediaMatch && method === 'GET') return await serveProfileImage(env, req, user, mediaMatch[1], mediaMatch[2], url);
+    if (path === '/api/me/profile' && method === 'PATCH') return await patchProfile(env, req, user, body);
+    if (path === '/api/me/password' && method === 'POST') return await changePassword(env, req, user, body);
+    if (path === '/api/me/export' && method === 'GET') return await exportData(env, user, url);
+    if (path === '/api/me/deactivate' && method === 'POST') return await deactivateOrDelete(env, req, user, body, 'deactivate');
+    if (path === '/api/me/delete' && method === 'POST') return await deactivateOrDelete(env, req, user, body, 'delete');
     if (path === '/api/logout' && method === 'POST') {
       // Snapshot 85 (KI8, 3974/3977): all:true wurde still
       // ignoriert - nur dieses Geraet wurde abgemeldet.
@@ -3290,11 +3414,11 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
       rows = rows.slice(0, 200).map((r) => ({ ...r, kind: safeAltKind(r.kind), ...(r.detail ? { detail: safeTxDetail(r.detail) } : {}) }));
       return json(200, { ok: true, transactions: rows, truncated });
     }
-    if (path === '/api/wallet/exchange' && method === 'POST') return walletExchange(env, req, user, body);
-    if (path === '/api/report' && method === 'POST') return createReport(env, req, user, body);
+    if (path === '/api/wallet/exchange' && method === 'POST') return await walletExchange(env, req, user, body);
+    if (path === '/api/report' && method === 'POST') return await createReport(env, req, user, body);
     // Spielraeume ohne Live: nur registrierte, verifizierte 18+ Nutzer
     // (requireUser oben + Sperr-Gate im Router).
-    if (path === '/api/game-rooms' || path.startsWith('/api/game-rooms/')) return gameRooms(env, req, user, body, path, method, url);
+    if (path === '/api/game-rooms' || path.startsWith('/api/game-rooms/')) return await gameRooms(env, req, user, body, path, method, url);
 
     // moderation (moderator+) and admin (admin+); invisible to everyone else
     if (path.startsWith('/api/moderation/') || path.startsWith('/api/admin/')) {
@@ -3492,6 +3616,14 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
   } catch (e) {
     console.error('app', e && e.message);
     // Always JSON, never an empty/HTML error (that broke login once).
-    return json(500, { ok: false, code: 'internal_error', error: 'Interner Fehler. Bitte versuche es gleich erneut.' });
+    // Snapshot 87: NIE pauschal "Datenbank nicht erreichbar" - bei
+    // gesundem Health war genau das die falsche Meldung auf dem
+    // Handy. Schema-Luecke/kurzer D1-Aussetzer = ehrlich allgemein
+    // 503 (erneut versuchen hilft bzw. Betreiber muss Schema
+    // pruefen), alles andere 500 mit derselben allgemeinen Meldung.
+    if (isSchemaDbError(e) || isTransientDbError(e)) {
+      return json(503, { ok: false, code: 'temporarily_unavailable', error: 'Gerade nicht möglich. Bitte gleich erneut versuchen.' });
+    }
+    return json(500, { ok: false, code: 'internal_error', error: 'Gerade nicht möglich. Bitte gleich erneut versuchen.' });
   }
 }

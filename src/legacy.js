@@ -944,6 +944,10 @@ function distanceBucket(km){
   return 'über 50 km';
 }
 function datingCard(row,myProfile){
+  // Snapshot 87 (Hats): Nur Leute, die beim Swipen in Dating angezeigt
+  // werden, sehen den Standort grob (Stadt + Entfernungs-Bucket, nur mit
+  // Opt-in). Koordinaten stehen nie in der Antwort; _km wird vor dem
+  // Senden entfernt. Alle anderen sehen keinen Standort.
   const km=myProfile?distanceKm(myProfile.coarse_lat,myProfile.coarse_lon,row.coarse_lat,row.coarse_lon):null; // Snapshot 72 (KI6): intern immer, Label nur Opt-in
   return {id:row.id,username:safeUsername(row.username),display_name:safeProfileName(row.display_name,row.username),age:ageFromBirthdate(row.birthdate),
     avatar_url:safeStoredAvatarUrl(row.avatar_url,row.username),
@@ -4936,8 +4940,8 @@ async function handleApiRequest(context){
  // location-info braucht keine DB: nur die eigene Cloudflare-Stadt des Aufrufers.
  if(request.method==='GET'&&path==='location-info'){const city=serverCity(request);return json(city?{ok:true,city,city_detected:true}:{ok:true,city:null,city_detected:false,message:CITY_UNDETECTED_ERROR})}
  if(request.method==='GET'&&path==='auth/social/config'){return json({ok:true,providers:socialConfig(env)})}
- if(request.method==='POST'&&path==='auth/social/start'&&!env.DB){const body=await safeBody(request);const provider=socialProvider(body.provider);if(!provider)return json({ok:false,code:'social_provider_unknown',error:'Dieses Netzwerk ist nicht vorgesehen.'},400);if(!socialEnabled(env,body.provider))return json({ok:false,code:'social_not_activated',error:`${provider.label}-Anmeldung ist noch nicht aktiviert. Es fehlen die echten OAuth-Zugangsdaten des Betreibers.`},503);return json({ok:false,error:'Datenbank DB ist noch nicht verbunden'},503)}
- if((request.method==='GET'||request.method==='POST')&&path.startsWith('auth/social/callback/')&&!env.DB){const providerId=path.slice('auth/social/callback/'.length);if(!socialProvider(providerId)||!socialEnabled(env,providerId))return socialRedirect(env,url,'not-activated',providerId);return json({ok:false,error:'Datenbank DB ist noch nicht verbunden'},503)}
+ if(request.method==='POST'&&path==='auth/social/start'&&!env.DB){const body=await safeBody(request);const provider=socialProvider(body.provider);if(!provider)return json({ok:false,code:'social_provider_unknown',error:'Dieses Netzwerk ist nicht vorgesehen.'},400);if(!socialEnabled(env,body.provider))return json({ok:false,code:'social_not_activated',error:`${provider.label}-Anmeldung ist noch nicht aktiviert. Es fehlen die echten OAuth-Zugangsdaten des Betreibers.`},503);return json({ok:false,code:'db_not_configured',error:'Datenbank ist noch nicht verbunden. Bitte später erneut versuchen.'},503) /* Snapshot 87 (KI10, 4191-4200): gleicher Text+Code wie Router/legacy:4941 statt 'Datenbank DB …' ohne Code */}
+ if((request.method==='GET'||request.method==='POST')&&path.startsWith('auth/social/callback/')&&!env.DB){const providerId=path.slice('auth/social/callback/'.length);if(!socialProvider(providerId)||!socialEnabled(env,providerId))return socialRedirect(env,url,'not-activated',providerId);return json({ok:false,code:'db_not_configured',error:'Datenbank ist noch nicht verbunden. Bitte später erneut versuchen.'},503) /* Snapshot 87 (KI10, 4191-4200): gleicher Text+Code wie Router/legacy:4941 statt 'Datenbank DB …' ohne Code */}
  if(!env.DB)return json({ok:false,code:'db_not_configured',error:'Datenbank ist noch nicht verbunden. Bitte später erneut versuchen.'},503);
  try{
   // Snapshot 54 (KI8): Health ehrlich - echte DB-Probe statt hart
@@ -6099,6 +6103,29 @@ async function handleApiRequest(context){
         user:{id:r.id,username:safeUsername(r.username),display_name:safeProfileName(r.display_name,r.username),
           avatar_url:safeStoredAvatarUrl(r.avatar_url,r.username),...effectView(inboxEffects.get(r.id))},
         last_body:r.last_body?safePublicText(r.last_body,200,'','chat'):r.last_body,last_at:r.last_at,last_sender_id:r.last_sender_id??null,last_bubble_design:parseBubbleDesign(r.last_bubble_design),unread:r.unread}));
+      // Snapshot 87: Dating-Voice in Inbox mitzaehlen (Badge/Vorschau).
+      // Tabelle legt chatrooms.js an; fehlt sie, bleibt Alt-Text ehrlich.
+      try{
+        const vq=await env.DB.prepare(`SELECT match_id,COUNT(*) AS unread_voice,
+          (SELECT created_at FROM dating_voice_messages v2 WHERE v2.match_id=v.match_id AND v2.deleted_at IS NULL ORDER BY v2.id DESC LIMIT 1) AS voice_at,
+          (SELECT sender_id FROM dating_voice_messages v3 WHERE v3.match_id=v.match_id AND v3.deleted_at IS NULL ORDER BY v3.id DESC LIMIT 1) AS voice_sender
+          FROM dating_voice_messages v WHERE v.receiver_id=? AND v.read_at IS NULL AND v.deleted_at IS NULL
+          GROUP BY v.match_id`).bind(me.id).all();
+        const vmap=new Map((vq.results||[]).map(r=>[r.match_id,r]));
+        // Auch Matches ohne ungelesene Voice: letzte Voice fuer Vorschau.
+        const vq2=await env.DB.prepare(`SELECT match_id,
+          (SELECT created_at FROM dating_voice_messages v2 WHERE v2.match_id=v.match_id AND v2.deleted_at IS NULL ORDER BY v2.id DESC LIMIT 1) AS voice_at,
+          (SELECT sender_id FROM dating_voice_messages v3 WHERE v3.match_id=v.match_id AND v3.deleted_at IS NULL ORDER BY v3.id DESC LIMIT 1) AS voice_sender
+          FROM dating_voice_messages v WHERE (v.sender_id=? OR v.receiver_id=?) AND v.deleted_at IS NULL
+          GROUP BY v.match_id`).bind(me.id,me.id).all();
+        for(const r of (vq2.results||[])){const e=vmap.get(r.match_id)||{};e.voice_at=r.voice_at;e.voice_sender=r.voice_sender;vmap.set(r.match_id,e)}
+        for(const c of conversations){const v=vmap.get(c.match_id);if(!v)continue;
+          c.unread=(c.unread||0)+Number(v.unread_voice||0);
+          if(v.voice_at&&(!c.last_at||String(v.voice_at)>=String(c.last_at))){
+            c.last_at=v.voice_at;c.last_sender_id=v.voice_sender??c.last_sender_id;
+            c.last_kind='voice';c.last_voice=true;c.last_body=null}}
+        conversations.sort((a,b)=>String(b.last_at||b.matched_at||'').localeCompare(String(a.last_at||a.matched_at||'')));
+      }catch(e){}
       // Snapshot 72 (KI6): unread_total ueber alle Matches, truncated ehrlich.
       let unreadTotal=conversations.reduce((n,c)=>n+c.unread,0),totalConv=conversations.length;
       try{const agg=await env.DB.prepare(`SELECT COUNT(*) AS conv,COALESCE(SUM((SELECT COUNT(*) FROM messages WHERE match_id=m.id AND receiver_id=? AND read_at IS NULL)),0) AS unread
@@ -6134,6 +6161,11 @@ async function handleApiRequest(context){
     }
     if(request.method==='POST'&&path==='messages'){
       const auth=await requireDatingOptIn(request,env);if(auth.error)return auth.error;const me=auth.user;
+      // Snapshot 87 (Hats): Dating ausschliesslich per Sprachnachricht.
+      // Neue Textnachrichten ehrlich ablehnen, kein Insert, keine
+      // Verwarnung. Alt-Verlauf (GET) + gelesen bleiben. Voice laeuft
+      // ueber chat-rooms/match-voice (chatrooms.js).
+      return json({ok:false,code:'dating_voice_only',error:'Im Dating geht nur Sprachnachricht. Text wurde nicht gesendet.'},400);
       const body=await safeBody(request);
       const matchId=body.match_id; // Snapshot 74 (KI8, 2878): strikt
       if(!Number.isSafeInteger(matchId)||matchId<1)return json({ok:false,error:'Match fehlt. Chat ist nur nach einem Match möglich.'},400);

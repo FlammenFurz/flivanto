@@ -31,6 +31,12 @@
 // runBots-Kappe 0 gilt auch im Quiz, Host-Finish-Bonus ist nur
 // Wallet-Award (kein Score-Sprung), Quiz-Bot-Plan nie nach Deadline.
 //
+// Snapshot 87 (KI4): Ludo-View liefert safe_points (5/15/25/35),
+// safe_fields (inkl. Startfelder 0/10/20/30), starts und
+// tokens_absolute auch top-level (vorher nur view.ludo.*) fuer
+// Safe-Markierung + Packen/Werfen-Animation im Frontend.
+// Simulationen aller 8 Spiele (Bot/Bot, Mensch/Bot ueber View-
+// Aktionen, Invarianten, Fuzz) ohne Fehler.
 // Snapshot 83 (KI4) Reparaturen: Quiz-'next' nach abgelaufener
 // Aufloesung (reveal_until vorbei) meldete 409 question_running,
 // obwohl quizAdvance die naechste Frage schon gestartet hatte -
@@ -4753,6 +4759,14 @@ export function gameView(st, meSeat, status, isHost = false) {
     ...view, ...base, disabled: false, dice_by_player, last_rolls, last_roll,
     ...(isLudo(st) ? {
       can_roll: ludoCanRoll, can_move: ludoCanMove, awaiting_move: ludoAwaitingMove,
+      // Snapshot 87 (KI4): Safe-Vertrag auch top-level (nicht nur
+      // view.ludo.*), damit das Frontend Safe-Punkte/Startfelder
+      // direkt markieren kann; tokens_absolute = absolute Felder
+      // je Sitz (null = Haus/Ziel) fuer Packen+Werfen-Animation.
+      starts: [...LUDO.starts], safe_points: [...LUDO.safe_points],
+      safe_fields: [...LUDO.safe_fields],
+      tokens_absolute: Object.fromEntries(st.players.map((p, pi) => [p.seat,
+        (view.tokens?.[p.seat] || []).map((pos) => ludoAbsolute(pi, pos))])),
       ludo: { ...LUDO, starts: [...LUDO.starts], // Snapshot 79: keine Konstanten-Referenz
         safe_points: [...LUDO.safe_points], safe_fields: [...LUDO.safe_fields],
         last_move: view.last_move ?? null,

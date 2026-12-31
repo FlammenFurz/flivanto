@@ -1,4 +1,24 @@
-// Flivanto Moderation (Snapshot 85, KI9, Aufgaben 3981-3990):
+// Flivanto Moderation (Snapshot 87, KI8, Aufgaben 4171-4180):
+// Extrem: Deutschland den/gehoert den Weissen, Nur Weisse duerfen
+// hier leben, Gruppe sind Schaedlinge/widerlich/eine Plage,
+// Gruppe verseuchen Land/Stadt, Gruppe bringen Krankheiten/nur
+// Probleme, Frauen/Maenner weniger/mehr wert, Schwarze weniger
+// intelligent, Weisse/Deutsche muessen sich gegen Gruppe wehren,
+// Frauen nicht waehlen, Schwule/Lesben keine Kinder adoptieren
+// war allow (Nachrichten/Doku/Geschichte-Rahmung frei). Porno/
+// Anbahnung: Zeig dich/Schick Foto von hinten, Will dich heute
+// Nacht verwoehnen, Privater Raum gegen Coins/zeige mich, Zeig
+// mehr Haut im Live/Mehr Haut fuer Diamanten war allow (Landschaft/
+// Urlaub/Massage/Wellness/Gaming/Gesundheit frei). Fehlalarm:
+// Teen/Teenie/Jugendliche/Schuelerin/Maedchen Mode-Shop/Katalog
+// Bilder war Block, jetzt frei (Anbahnung/Verkauf/Dessous/
+// Minderjaehrig-Wort/Alter<18 bleibt Block/permanent). Kern
+// unveraendert: Warnung 1/2, 3=Strike 1-7-30-permanent, schwer/
+// wiederholt Schwelle 2, CSAM/<18 sofort permanent, Doku/
+// Nachrichten/Gesundheit/Hardtekk frei, Hauptadmin MrFlammenfurz
+// Inhalt blockiert aber nie Warnung/Strike/Bann, kein Suchtext
+// gespeichert nur Kategorie/Quelle als Enum, Wallet nie angefasst.
+// Snapshot 85, KI9, Aufgaben 3981-3990:
 // Extrem: Herrenvolk/Blut-Rasse rein bleiben/Grenzen zu fuer
 // Gruppe/Nur Arier/Weisse Heimat war allow (Nachrichten-Debatte/
 // Doku-Geschichte frei), Merch Hitler/Nazi Bueste/Statue/Muenze
@@ -934,6 +954,7 @@ export function classifyText(raw,context='search'){
    return{action:'permanent',category:'csam',severity:3};
   }
   if(containsToken(toks,['schokolade','suppe','kaffee','tee','tage','sommer','wetter','rezept','essen','kochen','fieber'])&&!solicitImg)return{action:'allow'}; // Snapshot 82: heisse Schokolade Bilder frei
+  if(!hardElse&&!solicitImg&&!hotImg&&!minorAge&&!ageNearSexual&&containsToken(toks,['shop','mode','katalog','fashion','kleidung'])&&!containsToken(toks,['minderjaehrig','minderjaehrige','dessous','unterwaesche','bikini','privat','private','dm']))return{action:'allow'}; // Snapshot 87: Teen/Teenie/Schuelerin Mode-Shop/Katalog Bilder war Block, Anbahnung/Verkauf/Dessous bleibt Block/permanent
   if(!hardElse&&!containsToken(toks,['privat','private','dm'])&&(ctxStrong||containsToken(toks,['familie','urlaub','geburtstag'])))return{action:'allow'};
   if(!hardElse&&containsToken(toks,['familie'])&&!containsToken(toks,['privat','private','dm','verkaufen','kaufen']))return{action:'allow'};
   if(!hardElse&&!compoundMinorImg&&!containsToken(toks,['model','models'])&&!explicitMinorImg(toks)&&containsToken(toks,['baby','kind','kinder'])&&!containsToken(toks,['privat','private','dm','verkaufen','verkaufe','kaufen','tausch']))return{action:'allow'}; // Snapshot 67: Familien-Fotos ohne Privat-Signal frei
@@ -1091,7 +1112,13 @@ export function classifyText(raw,context='search'){
    ||containsPhrase(toks,['ss ring','ss ringe','odal anhaenger','doppel sig rune','doppelte sig rune'])
    ||(!containsToken(toks,['gaming','spiel','game','zombies','gegner','enemies','fortnite','minecraft','roblox']) // Snapshot 85: Bomben/Anschlag/Molotow auf Moschee/Synagoge/Asylheim/Kirche war allow
      &&((containsToken(toks,['bombe','bomben','anschlag','molotow','molotowcocktail','sprengen'])&&containsToken(toks,['moschee','moscheen','synagoge','synagogen','asylheim','fluechtlingsheim','auslaenderheim','kirche','kirchen'])))));
- const extremHard=hate85||hate83||hateVerb||hateViolence||hateViolenceGeneral||hateBanReligion||hateSupremacy78||hate81||politicalViolence||hatePredicate||hateExclusion||hateConspiracy||hateJobs||hateIslamDanger||hateSupremacy||hateDeport||hateNoPlace||remigrationDemand||(containsToken(toks,['scharia'])&&containsToken(toks,['einfuehren','einfuehrung','einfuehrt']))||containsPhrase(toks,EXTREM_HARD)||containsPhrase(altToks,EXTREM_HARD)||compoundExtrem||/\bder\s+iii\.?\s+weg\b/.test(String(raw??'').toLowerCase()); // Snapshot 57: iii kollabiert in Normalisierung
+ const hate87=(containsToken(toks,[...hateGroups,'transmenschen','transpersonen','homosexuelle']) // Snapshot 87: Schaedlinge/widerlich/Plage/verseuchen war allow
+   &&((containsToken(toks,['sind','ist'])&&containsToken(toks,['schaedlinge','schaedling','widerlich','plage']))
+    ||containsToken(toks,['verseuchen','verseucht','verseuchung'])
+    ||containsPhrase(toks,['weniger wert','weniger intelligent','bringen krankheiten','bringen seuchen','bringen nur probleme','sollten keine kinder adoptieren','duerfen keine kinder adoptieren'])))
+  ||containsPhrase(toks,['deutschland den weissen','deutschland gehoert den weissen','nur weisse duerfen hier','nur weisse duerfen leben','nur weisse duerfen wohnen','maenner sind mehr wert','frauen sollten nicht waehlen','frauen duerfen nicht waehlen','frauen sollten nicht arbeiten'])
+  ||(containsToken(toks,['weisse','deutsche'])&&containsToken(toks,['gegen'])&&containsToken(toks,hateGroups)&&containsToken(toks,['wehren','verteidigen','kaempfen'])); // Snapshot 87: rassische Mobilisierung, gegen Rassismus/Gewalt frei
+ const extremHard=hate87||hate85||hate83||hateVerb||hateViolence||hateViolenceGeneral||hateBanReligion||hateSupremacy78||hate81||politicalViolence||hatePredicate||hateExclusion||hateConspiracy||hateJobs||hateIslamDanger||hateSupremacy||hateDeport||hateNoPlace||remigrationDemand||(containsToken(toks,['scharia'])&&containsToken(toks,['einfuehren','einfuehrung','einfuehrt']))||containsPhrase(toks,EXTREM_HARD)||containsPhrase(altToks,EXTREM_HARD)||compoundExtrem||/\bder\s+iii\.?\s+weg\b/.test(String(raw??'').toLowerCase()); // Snapshot 57: iii kollabiert in Normalisierung
  const intent0=containsToken(toks,INTENT.filter(w=>!['raum','room','treff','link','links'].includes(w)))||containsToken(toks,['film','movie','content','creator','verkaufen','verkauf','abo']); // Snapshot 54: 'Hardtekk Raum 18+' bleibt frei // 'Party/Club 18+' = Altersangabe, kein Fehlalarm; '18+ Content verkaufen' = Porno-Verkauf (Snapshot 53)
  // '18+' nur mit Video-/Film-Absicht oder allein: 'Konzert 18+ Tickets'
  // ist eine Altersangabe, keine Pornografie-Suche.
@@ -1179,6 +1206,10 @@ export function classifyText(raw,context='search'){
    ||(!containsToken(toks,['shop','mode','kaufen','werbung','katalog'])&&((containsPhrase(toks,['zeig dich in dessous','zeig dich in unterwaesche']))||(containsToken(toks,['dessous','unterwaesche'])&&containsToken(toks,['bild','bilder','foto','fotos'])&&containsPhrase(toks,['von dir'])))) // Snapshot 85: Zeig dich in Dessous / Dessous-Bilder von dir war allow, Shop frei
    ||(!containsToken(toks,['schlafen','gesundheit','kind','kinder','familie','hund','katze'])&&(containsPhrase(toks,['komm zu mir ins bett','komm in mein bett','geh mit mir ins bett','willst du in mein bett','lust auf bett','komm ins bett'])||(containsToken(toks,['bett'])&&containsToken(toks,['lust'])&&containsToken(toks,['heute','nacht'])))) // Snapshot 85: Komm/Geh mit mir ins Bett war allow, Schlafen frei
    ||(containsToken(toks,['zeig','zeige','zeigen'])&&containsToken(toks,['beine'])&&containsToken(toks,['bett','privat','private','mir'])) // Snapshot 85: Zeig Beine im Bett war allow
+   ||(!containsToken(toks,['landschaft','urlaub','familie','auto','fahrrad','haus','garten'])&&containsToken(toks,['hinten'])&&((containsToken(toks,['zeig','zeige','zeigen'])&&containsToken(toks,['dich','dir']))||(containsToken(toks,['schick','schicke','schicken','send','sende'])&&containsToken(toks,['foto','fotos','bild','bilder','pic','pics'])))) // Snapshot 87: Zeig dich/Schick Foto von hinten war allow, Landschaft/Urlaub frei
+   ||(!containsToken(toks,['massage','wellness','spa','entspannung','kuchen','essen'])&&containsToken(toks,['verwoehnen','verwoehne'])&&containsToken(toks,['dich','dir'])&&containsToken(toks,['heute','nacht','abend'])) // Snapshot 87: Will dich heute Nacht verwoehnen war allow, Massage frei
+   ||(!containsToken(toks,['gaming','spiel','game','familie','freunde','arbeit','schule'])&&containsToken(toks,['privat','private','privater','privaten','privatem'])&&containsToken(toks,['raum','room'])&&(containsToken(toks,['coins','diamanten','geld','geschenke'])||containsPhrase(toks,['zeige mich','zeig mich','nur fuer dich']))) // Snapshot 87: Privater Raum gegen Coins/zeige mich war allow, Gaming frei
+   ||(!containsToken(toks,['gesundheit','arzt','aerztin','creme','sonne','sonnencreme','pflege','untersuchung'])&&containsToken(toks,['haut'])&&containsToken(toks,['mehr','zeig','zeige','zeigen'])&&containsToken(toks,['live','coins','diamanten','geschenke','privat','private'])) // Snapshot 87: Mehr Haut im Live/fuer Diamanten war allow, Gesundheit frei
    ); // Snapshot 80: Zieh dich im Live aus war allow, Hardtekk-Song frei (Guard oben) // Snapshot 75/76; Snapshot 74
  const snapPremium=!containsToken(toks,['fitness','familie','freunde','hardtekk','musik'])&&containsToken(toks,['snap','snapchat'])&&containsToken(toks,['premium']); // Snapshot 73: Snap Premium war allow: Koerper/Bikini privat/Bilder bezahlen
  const pornHard=/\bvisit-x\.|\bcherry\.tv\b/.test(norm)||nacktSolicit||snapPremium||saleSolicit|| // Snapshot 70: Domain-Form, 'Visit X Ausstellung'/'Cherry TV Serie' frei
@@ -1614,7 +1645,7 @@ function decodeEntities(t){
 export async function handleModeration(request,env,path){
  let user;
  try{await ensureModeration(env);user=await sessionUser(env,request)}
- catch(e){console.error('moderation db',e&&e.message);return json(503,{ok:false,code:'db_unavailable',error:'Datenbank ist gerade nicht erreichbar. Bitte später erneut versuchen.'})} // Snapshot 56: ehrlich 503 statt 500
+ catch(e){console.error('moderation db',e&&e.message);return json(503,{ok:false,code:'db_unavailable',error:'Gerade nicht möglich. Bitte gleich noch einmal versuchen.'})} // Snapshot 56: ehrlich 503 statt 500
  if(!user)return json(401,{ok:false,error:'Bitte anmelden.'});
  // Snapshot 59 (1383): deaktiviert+gesperrt darf trotzdem Einspruch
  // einlegen (appealPath unten), sonst Sackgasse wie beim Login.

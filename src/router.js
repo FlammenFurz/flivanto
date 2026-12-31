@@ -113,18 +113,22 @@ export async function handleRequest(request,env){
   // Snapshot 54 (KI8): DB verbunden, aber DDL/Compat schlaegt fehl
   // (DB down/gesperrt) = ehrlich 503 statt generisch 500.
   try{await ensureCompat(env);}
-  catch(e){try{await ensureCompat(env);}
+  catch(e){await new Promise(r=>setTimeout(r,250));
+   try{await ensureCompat(env);}
    catch(e2){console.error('router compat',e2&&e2.message);
-    return errJson(503,'db_unavailable','Datenbank ist gerade nicht erreichbar. Bitte später erneut versuchen.');}}
+    // Snapshot 87: kein falscher Datenbank-Fehler auf dem Handy -
+    // ehrlich + allgemein melden (Health kann ok sein).
+    return errJson(503,'temporarily_unavailable','Gerade nicht möglich. Bitte gleich noch einmal versuchen.');}}
   // Snapshot 55 (KI8): Gate-Fehler (DB weg) ehrlich 503 statt 500;
   // Unter-Handler muessen eine Response liefern, sonst JSON-500
   // statt Absturz/leerer Antwort beim Frontend.
   let gate;
   try{gate=await suspensionGate(request,env,path);}
   catch(e){ // Snapshot 86: einmal erneut versuchen statt falschem DB-Fehler bei kurzem D1-Aussetzer.
+    await new Promise(r=>setTimeout(r,250));
     try{gate=await suspensionGate(request,env,path);}
     catch(e2){console.error('router gate',e2&&e2.message);
-    return errJson(503,'db_unavailable','Datenbank ist gerade nicht erreichbar. Bitte später erneut versuchen.');}}
+    return errJson(503,'temporarily_unavailable','Gerade nicht möglich. Bitte gleich noch einmal versuchen.');}}
   if(gate) return gate;
   // Snapshot 77 (KI8, 3174): youtube/check|saved video_id strikt Text.
   // moderation.js idOk() testet per Regex - ['dQw4w9WgXcQ'] wurde per
