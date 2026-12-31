@@ -3,6 +3,11 @@ import { handleRequest as handleNew } from './app.js';
 import { onRequest as handleLegacy } from './legacy.js';
 import { handleChatRooms } from './chatrooms.js';
 import { handleModeration, suspensionGate } from './moderation.js';
+// Snapshot 53 (KI7): profile/avatar|banner|links (+ Bild-GET
+// profile/avatar|banner/<username>) stehen bewusst NICHT in der
+// Legacy-Whitelist - der Vertrag (data_url, eigene Body-Kappen,
+// CSRF-Header, Rate-Limits) lebt in app.js und faellt unten korrekt
+// an handleNew. Legacy wuerde ihn mit anderem Format ueberschreiben.
 const LEGACY_EXACT=new Set(['live','friends','inbox','messages','messages/read','follow','follow-requests','search','block','unmatch','report','nearby','profiles','location','location-info','me/profile','me/stats','me/activity','me/activity/read','me/blocks','me/blocks/unblock','me/visibility','me/bubble-design','me/message-bubble-design','me/subscriptions','me/subscriptions/cancel','gifts/received','dating/preferences','feed','me/export','upload','videos','videos/config']);
 // youtube/* laeuft nur ueber moderation.js (Suche/Link/Merken mit
 // Verwarnungs-System), NICHT ueber legacy.js (dort ungeprueftes Merken).

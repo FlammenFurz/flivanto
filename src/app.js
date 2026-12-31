@@ -272,6 +272,55 @@ function requireRole(user, minRole) {
   return user && ROLES[roleOf(user)] >= ROLES[minRole];
 }
 
+// Snapshot 53 (KI2): Profilbild/Banner/Links. Bilddaten liegen wie
+// Chat-Bilder als Base64 in einer eigenen Tabelle (profile_media),
+// NICHT in der User-Zeile und NICHT als data:-URL im JSON - sonst
+// wuerde jede /api/me-/Listen-Antwort hunderte KB mitschleppen und
+// das Frontend (safeImgUrl) data:-URLs ohnehin ablehnen. Geliefert
+// wird eine versionierte eigene GET-URL (?v=<etag>): Browser-Cache
+// immutable, Server nur bei neuer Version. attachProfileMedia()
+// haengt Versionen + Links an die Zeile, publicUser baut die URLs.
+const PROFILE_LINK_MAX = 5;
+function cleanLinkLabel(raw, hostname) {
+  // Saeubern statt ablehnen: Steuer-/Bidi-/Zero-Width raus,
+  // Whitespace kollabieren, 40 Zeichen; leer -> Hostname ohne www.
+  const v = String(raw ?? '')
+    .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g, '')
+    .replace(/\s+/g, ' ').trim();
+  const label = [...v].slice(0, 40).join('').trim();
+  return label || String(hostname || '').replace(/^www\./, '').slice(0, 40);
+}
+function parseProfileLinks(jsonText) {
+  // Ausgabe immer neu validieren (Alt-/Hand-Daten in der DB duerfen
+  // nie ungeprueft raus): nur https ohne Zugangsdaten, max. 5,
+  // Label gesaeubert, aktuell verbotene Inhalte gefiltert (ohne
+  // Verwarnung beim Lesen - die gab es ggf. beim Schreiben).
+  let raw;
+  try { raw = JSON.parse(jsonText || '[]'); } catch { return []; }
+  if (!Array.isArray(raw)) return [];
+  const out = [], seen = new Set();
+  for (const item of raw) {
+    if (out.length >= PROFILE_LINK_MAX) break;
+    if (!item || typeof item !== 'object' || typeof item.url !== 'string') continue;
+    let url;
+    try { url = new URL(item.url.trim()); } catch { continue; }
+    if (url.protocol !== 'https:' || url.username || url.password || !url.hostname.includes('.')) continue;
+    if (seen.has(url.href)) continue;
+    const label = cleanLinkLabel(item.label, url.hostname);
+    if (classifyText(`${label} ${url.href}`, 'profile').action !== 'allow') continue;
+    seen.add(url.href);
+    out.push({ label, url: url.href });
+  }
+  return out;
+}
+function safeOwnAvatarUrl(u) {
+  // Alt-Bestand aus users.avatar_url nur als eigener Pfad (Legacy-
+  // Regel: keine fremden URLs/Tracking, kein data:).
+  const v = typeof u.avatar_url === 'string' ? u.avatar_url : '';
+  return /^\/api\/(media|profile\/avatar)\/[A-Za-z0-9][A-Za-z0-9._/-]*(\?v=[a-f0-9]{8,64})?$/.test(v)
+    && !v.includes('//') && !v.split('/').includes('..') ? v : null;
+}
+
 // Public payload: never role / is_main_admin / email / birthdate / exact city.
 function publicUser(u, { self = false, canSee = null } = {}) {
   // Kanonisch ist profiles.account_visibility/show_city (Einstellungen
@@ -283,9 +332,18 @@ function publicUser(u, { self = false, canSee = null } = {}) {
   const showDistance = u.profile_show_distance != null
     ? u.profile_show_distance === 1 || u.profile_show_distance === true : !!u.show_distance;
   const visible = self || (canSee != null ? canSee : visibility === 'public');
+  // Avatar = Identitaet (wie in Suche/Freunden/Live auch bei privatem
+  // Profil sichtbar); Banner + Links = Profilinhalt, nur wenn sichtbar.
+  const avatarUrl = u._avatar_version
+    ? `/api/profile/avatar/${u.username}?v=${u._avatar_version}`
+    : safeOwnAvatarUrl(u);
   const base = {
     id: u.id, username: u.username, display_name: u.display_name,
     bio: visible ? u.bio : '',
+    avatar_url: avatarUrl,
+    banner_url: visible && u._banner_version
+      ? `/api/profile/banner/${u.username}?v=${u._banner_version}` : null,
+    profile_links: visible ? parseProfileLinks(u._profile_links_json) : [],
     visibility,
     city: (self || (visible && showCity)) ? u.city : null,
     show_city: showCity, show_distance: showDistance,
@@ -383,9 +441,11 @@ async function mailTokenLink(env, user, purpose) {
 }
 
 // ---------- request parsing / CSRF ----------
-async function readBody(req) {
+// Snapshot 53 (KI2): groessere Kappe nur fuer die zwei Profilbild-
+// POSTs (Base64), alle anderen Routen bleiben bei MAX_BODY.
+async function readBody(req, maxBody = MAX_BODY) {
   const len = Number(req.headers.get('content-length') || 0);
-  if (len > MAX_BODY) return { error: fail(413, 'body_too_large', 'Anfrage zu groß.') };
+  if (len > maxBody) return { error: fail(413, 'body_too_large', 'Anfrage zu groß.') };
   // Snapshot 52 (KI7): Body gestreamt mit harter Kappe lesen - vorher
   // lud req.text() einen Body ohne Content-Length erst komplett in
   // den Speicher und pruefte die Groesse erst danach.
@@ -397,7 +457,7 @@ async function readBody(req) {
       const { done, value } = await reader.read();
       if (done) break;
       total += value.byteLength;
-      if (total > MAX_BODY) { try { await reader.cancel(); } catch { /* egal */ }
+      if (total > maxBody) { try { await reader.cancel(); } catch { /* egal */ }
         return { error: fail(413, 'body_too_large', 'Anfrage zu groß.') }; }
       chunks.push(value);
     }
@@ -406,7 +466,7 @@ async function readBody(req) {
     text = new TextDecoder().decode(buf);
   } else {
     text = await req.text();
-    if (enc.encode(text).length > MAX_BODY) return { error: fail(413, 'body_too_large', 'Anfrage zu groß.') };
+    if (enc.encode(text).length > maxBody) return { error: fail(413, 'body_too_large', 'Anfrage zu groß.') };
   }
   if (!text) return { body: {} };
   // Snapshot 48: Body muss ehrlich JSON sein (leerer Body bleibt ok,
@@ -557,6 +617,7 @@ async function verifyEmail(env, req, body) {
   await run(env, `UPDATE users SET email_verified_at=COALESCE(email_verified_at,?1), updated_at=?1 WHERE id=?2`, nowIso(), row.user_id);
   const user = await first(env, 'SELECT * FROM users WHERE id=?1', row.user_id);
   const token = await createSession(env, req, user.id); // straight into the app, signed in
+  await attachProfileMedia(env, user);
   return json(200, { ok: true, user: publicUser(user, { self: true }) },
     { 'set-cookie': sessionCookie(req, token, SESSION_DAYS * 86400) });
 }
@@ -607,6 +668,7 @@ async function login(env, req, body) {
     user.deactivated_at = null;
   }
   const token = await createSession(env, req, user.id); // multi-device: old sessions stay valid
+  await attachProfileMedia(env, user);
   return json(200, { ok: true, user: publicUser(user, { self: true }) },
     { 'set-cookie': sessionCookie(req, token, SESSION_DAYS * 86400) });
 }
@@ -699,7 +761,308 @@ async function patchProfile(env, req, user, body) {
     `SELECT u.*, p.account_visibility AS account_visibility,
             p.show_city AS profile_show_city, p.show_distance AS profile_show_distance
      FROM users u LEFT JOIN profiles p ON p.user_id = u.id WHERE u.id=?1`, user.id);
+  await attachProfileMedia(env, fresh);
   return json(200, { ok: true, user: publicUser(fresh, { self: true }) });
+}
+
+// ---------- Profilbild / Banner / Links (Snapshot 53, KI2) ----------
+// Vertrag: POST/DELETE /api/profile/avatar, POST/DELETE
+// /api/profile/banner (je {data_url}), PUT /api/profile/links
+// ({links:[{label,url}]}), GET /api/profile/(avatar|banner)/:username
+// liefert die Bildbytes. Komprimiert wird im Frontend (Canvas-
+// Zuschnitt), der Server transkodiert nicht, sondern erzwingt die
+// Kappen nach Kompression: Avatar 300 KB, Banner 600 KB (roh).
+const PROFILE_IMAGE_CAPS = { avatar: 300 * 1024, banner: 600 * 1024 };
+// Base64 + JSON, mit Puffer ueber der Validierungskappe, damit ein
+// maessig zu grosses Bild die ehrliche image_too_large-Meldung
+// bekommt statt body_too_large; hart begrenzt bleibt es trotzdem.
+const PROFILE_IMAGE_BODY_MAX = { avatar: 600000, banner: 1100000 };
+const PROFILE_IMAGE_MIMES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+const profileTablesByDb = new WeakMap();
+async function ensureProfileTables(env) {
+  const st = profileTablesByDb.get(env.DB);
+  if (st?.ready) return;
+  if (st?.promise) return st.promise;
+  const promise = ensureProfileTablesOnce(env)
+    .then(() => profileTablesByDb.set(env.DB, { ready: true }))
+    .catch((e) => { profileTablesByDb.delete(env.DB); throw e; });
+  profileTablesByDb.set(env.DB, { promise });
+  return promise;
+}
+async function ensureProfileTablesOnce(env) {
+  const stmts = [
+    `CREATE TABLE IF NOT EXISTS profile_media (
+       user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+       kind TEXT NOT NULL CHECK(kind IN ('avatar','banner')),
+       mime TEXT NOT NULL CHECK(mime IN ('image/jpeg','image/png','image/webp','image/gif')),
+       data_base64 TEXT NOT NULL,
+       byte_size INTEGER NOT NULL CHECK(byte_size BETWEEN 16 AND 614400),
+       width INTEGER NOT NULL CHECK(width BETWEEN 1 AND 4096),
+       height INTEGER NOT NULL CHECK(height BETWEEN 1 AND 4096),
+       etag TEXT NOT NULL,
+       updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+       PRIMARY KEY(user_id, kind))`,
+    `CREATE TABLE IF NOT EXISTS profile_links (
+       user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+       links_json TEXT NOT NULL DEFAULT '[]' CHECK(length(links_json) <= 4096),
+       updated_at TEXT NOT NULL DEFAULT (datetime('now')))`,
+  ];
+  for (const sql of stmts) await run(env, sql);
+  // users.avatar_url existiert im Schema; Alt-DBs ohne Spalte nur
+  // ergaenzen, wenn sie fehlt (SQLite: kein ADD COLUMN IF NOT EXISTS).
+  const cols = await env.DB.prepare('PRAGMA table_info(users)').all();
+  if (!(cols.results || []).some((c) => c.name === 'avatar_url'))
+    await run(env, 'ALTER TABLE users ADD COLUMN avatar_url TEXT');
+}
+async function attachProfileMedia(env, u) {
+  // Eine Query, keine Bilddaten: nur Versionen (ETag) + Links-JSON.
+  // Fehler degradiert ehrlich auf Alt-Feld/leer statt /api/me zu kippen.
+  try {
+    await ensureProfileTables(env);
+    const row = await first(env,
+      `SELECT (SELECT etag FROM profile_media WHERE user_id=?1 AND kind='avatar') AS avatar_v,
+              (SELECT etag FROM profile_media WHERE user_id=?1 AND kind='banner') AS banner_v,
+              (SELECT links_json FROM profile_links WHERE user_id=?1) AS links_json`, u.id);
+    u._avatar_version = row?.avatar_v || null;
+    u._banner_version = row?.banner_v || null;
+    u._profile_links_json = row?.links_json || '[]';
+  } catch {
+    if (u._avatar_version === undefined) u._avatar_version = null;
+    if (u._banner_version === undefined) u._banner_version = null;
+    if (u._profile_links_json === undefined) u._profile_links_json = '[]';
+  }
+  return u;
+}
+function imageDimensions(mime, b) {
+  const be16 = (i) => (b[i] << 8) | b[i + 1];
+  const be32 = (i) => b[i] * 16777216 + (b[i + 1] << 16) + (b[i + 2] << 8) + b[i + 3];
+  const le16 = (i) => b[i] | (b[i + 1] << 8);
+  const le24 = (i) => b[i] | (b[i + 1] << 8) | (b[i + 2] << 16);
+  const ascii = (i, n) => String.fromCharCode(...b.slice(i, i + n));
+  if (mime === 'image/png') {
+    if (b.length < 33 || ascii(12, 4) !== 'IHDR') return null;
+    return { width: be32(16), height: be32(20) };
+  }
+  if (mime === 'image/gif') return { width: le16(6), height: le16(8) };
+  if (mime === 'image/webp') {
+    const chunk = ascii(12, 4);
+    if (chunk === 'VP8X' && b.length >= 30) return { width: 1 + le24(24), height: 1 + le24(27) };
+    if (chunk === 'VP8L' && b.length >= 25 && b[20] === 0x2f) {
+      return { width: 1 + (((b[22] & 0x3f) << 8) | b[21]),
+        height: 1 + (((b[24] & 0x0f) << 10) | (b[23] << 2) | ((b[22] & 0xc0) >> 6)) };
+    }
+    if (chunk === 'VP8 ' && b.length >= 30 && b[23] === 0x9d && b[24] === 0x01 && b[25] === 0x2a) {
+      return { width: le16(26) & 0x3fff, height: le16(28) & 0x3fff };
+    }
+    return null;
+  }
+  // JPEG: Marker bis zum ersten SOF0/1/2 scannen, SOS davor = kaputt.
+  let i = 2;
+  while (i + 4 <= b.length) {
+    if (b[i] !== 0xff) return null;
+    let marker = b[i + 1];
+    while (marker === 0xff && i + 2 < b.length) { i++; marker = b[i + 1]; }
+    if (marker === 0xda || marker === 0xd9) return null;
+    if (marker >= 0xd0 && marker <= 0xd8) { i += 2; continue; }
+    const segLen = be16(i + 2);
+    if (segLen < 2 || i + 2 + segLen > b.length) return null;
+    if ([0xc0, 0xc1, 0xc2].includes(marker)) {
+      if (segLen < 7) return null;
+      return { height: be16(i + 5), width: be16(i + 7) };
+    }
+    i += 2 + segLen;
+  }
+  return null;
+}
+function validateProfileImage(kind, dataUrl) {
+  const capKb = Math.round(PROFILE_IMAGE_CAPS[kind] / 1024);
+  const label = kind === 'avatar' ? 'Profilbild' : 'Banner';
+  if (!isStr(dataUrl)) return { error: fail(400, 'invalid_image', 'Bitte ein Bild senden.') };
+  const m = /^data:(image\/(?:jpeg|png|webp|gif));base64,([A-Za-z0-9+/]+={0,2})$/.exec(dataUrl.trim());
+  if (!m) return { error: fail(400, 'invalid_image_type', 'Nur JPEG-, PNG-, WebP- oder GIF-Bilder sind erlaubt.') };
+  const mime = m[1], b64 = m[2];
+  if (b64.length % 4 !== 0) return { error: fail(400, 'invalid_image', 'Ungültiges Bild.') };
+  let bin;
+  try { bin = atob(b64); } catch { return { error: fail(400, 'invalid_image', 'Ungültiges Bild.') }; }
+  if (bin.length < 16) return { error: fail(400, 'invalid_image', 'Ungültiges Bild.') };
+  if (bin.length > PROFILE_IMAGE_CAPS[kind]) {
+    return { error: fail(413, 'image_too_large',
+      `${label} zu groß. Bitte ein kleineres Bild wählen (max. ${capKb} KB nach Komprimierung).`) };
+  }
+  const b = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+  const ascii = (i, n) => bin.slice(i, i + n);
+  // Magic Bytes muessen zum behaupteten MIME passen, Trailer muss
+  // stimmen (kein Polyglot/Anhaengsel hinter dem eigentlichen Bild).
+  const magicOk =
+    (mime === 'image/jpeg' && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff
+      && b[b.length - 2] === 0xff && b[b.length - 1] === 0xd9) ||
+    (mime === 'image/png' && b[0] === 0x89 && ascii(1, 3) === 'PNG'
+      && b[4] === 0x0d && b[5] === 0x0a && b[6] === 0x1a && b[7] === 0x0a
+      && ascii(b.length - 8, 4) === 'IEND') ||
+    (mime === 'image/webp' && ascii(0, 4) === 'RIFF' && ascii(8, 4) === 'WEBP'
+      && (b[4] | (b[5] << 8) | (b[6] << 16) | (b[7] << 24)) === b.length - 8) ||
+    (mime === 'image/gif' && (ascii(0, 6) === 'GIF87a' || ascii(0, 6) === 'GIF89a')
+      && b[b.length - 1] === 0x3b);
+  if (!magicOk) return { error: fail(400, 'invalid_image_type', 'Die Datei ist kein gültiges Bild dieses Typs.') };
+  const dim = imageDimensions(mime, b);
+  if (!dim || dim.width < 1 || dim.height < 1 || dim.width > 4096 || dim.height > 4096) {
+    return { error: fail(400, 'invalid_image', 'Ungültige Bildgröße (max. 4096×4096).') };
+  }
+  return { image: { mime, data_base64: b64, byte_size: bin.length, width: dim.width, height: dim.height } };
+}
+async function setProfileImage(env, user, kind, body) {
+  await ensureProfileTables(env);
+  if (!(await rateLimit(env, `profile-${kind}:${user.id}`, 15, 3600))
+      || !(await rateLimit(env, `profile-${kind}-day:${user.id}`, 60, 86400))) {
+    return fail(429, 'rate_limited', 'Zu viele Uploads. Bitte später erneut.');
+  }
+  const foreign = Object.keys(body).filter((k) => k !== 'data_url');
+  if (foreign.length) return fail(400, 'field_not_changeable', `Nicht änderbar: ${foreign.slice(0, 5).map((k) => k.slice(0, 40)).join(', ')}`);
+  const v = validateProfileImage(kind, body.data_url);
+  if (v.error) return v.error;
+  const etag = (await sha256hex(v.image.data_base64)).slice(0, 32);
+  await run(env,
+    `INSERT INTO profile_media(user_id, kind, mime, data_base64, byte_size, width, height, etag, updated_at)
+     VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)
+     ON CONFLICT(user_id, kind) DO UPDATE SET mime=excluded.mime, data_base64=excluded.data_base64,
+       byte_size=excluded.byte_size, width=excluded.width, height=excluded.height,
+       etag=excluded.etag, updated_at=excluded.updated_at`,
+    user.id, kind, v.image.mime, v.image.data_base64, v.image.byte_size,
+    v.image.width, v.image.height, etag, nowIso());
+  if (kind === 'avatar') {
+    // users.avatar_url synchron halten, damit Chat/Live/Freunde
+    // (lesen die Spalte direkt) dasselbe Bild zeigen.
+    user.avatar_url = `/api/profile/avatar/${user.username}?v=${etag}`;
+    try { await run(env, 'UPDATE users SET avatar_url=?1 WHERE id=?2', user.avatar_url, user.id); } catch { /* Media-Zeile zaehlt */ }
+  }
+  await attachProfileMedia(env, user);
+  const view = publicUser(user, { self: true });
+  return json(200, { ok: true, avatar_url: view.avatar_url, banner_url: view.banner_url,
+    profile_links: view.profile_links, user: view });
+}
+async function deleteProfileImage(env, user, kind) {
+  await ensureProfileTables(env);
+  if (!(await rateLimit(env, `profile-${kind}-delete:${user.id}`, 30, 3600))) {
+    return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.');
+  }
+  await run(env, 'DELETE FROM profile_media WHERE user_id=?1 AND kind=?2', user.id, kind);
+  if (kind === 'avatar') {
+    // Nur den eigenen Pfad raeumen, einen evtl. Legacy-/api/media/-
+    // Eintrag nicht ungefragt mitloeschen.
+    try {
+      await run(env, "UPDATE users SET avatar_url=NULL WHERE id=?1 AND avatar_url LIKE '/api/profile/avatar/%'", user.id);
+      if (String(user.avatar_url || '').startsWith('/api/profile/avatar/')) user.avatar_url = null;
+    } catch { /* egal */ }
+  }
+  await attachProfileMedia(env, user);
+  const view = publicUser(user, { self: true });
+  return json(200, { ok: true, avatar_url: view.avatar_url, banner_url: view.banner_url,
+    profile_links: view.profile_links, user: view });
+}
+async function putProfileLinks(env, user, body) {
+  await ensureProfileTables(env);
+  if (!(await rateLimit(env, `profile-links:${user.id}`, 30, 3600))) {
+    return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.');
+  }
+  const foreign = Object.keys(body).filter((k) => k !== 'links');
+  if (foreign.length) return fail(400, 'field_not_changeable', `Nicht änderbar: ${foreign.slice(0, 5).map((k) => k.slice(0, 40)).join(', ')}`);
+  if (!Array.isArray(body.links)) return fail(400, 'invalid_links', 'Bitte eine Link-Liste senden.');
+  if (body.links.length > PROFILE_LINK_MAX) {
+    return fail(400, 'too_many_links', `Maximal ${PROFILE_LINK_MAX} Links sind erlaubt.`);
+  }
+  const links = [], seen = new Set();
+  for (const item of body.links) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      return fail(400, 'invalid_links', 'Jeder Link braucht Label und URL.');
+    }
+    const extra = Object.keys(item).filter((k) => !['label', 'url'].includes(k));
+    if (extra.length) return fail(400, 'invalid_links', 'Jeder Link darf nur Label und URL haben.');
+    if (!isStr(item.url) || (item.label != null && !isStr(item.label))) {
+      return fail(400, 'invalid_links', 'Jeder Link braucht Label und URL als Text.');
+    }
+    const raw = item.url.trim();
+    if (!raw || raw.length > 300 || hasControlChars(raw) || /\s/.test(raw)) {
+      return fail(400, 'invalid_link_url', 'Bitte gültige https-Links ohne Leerzeichen eingeben.');
+    }
+    let url;
+    try { url = new URL(raw); } catch { return fail(400, 'invalid_link_url', 'Bitte gültige https-Links eingeben.'); }
+    if (url.protocol !== 'https:') return fail(400, 'invalid_link_url', 'Nur https-Links sind erlaubt.');
+    if (url.username || url.password || !url.hostname.includes('.')) {
+      return fail(400, 'invalid_link_url', 'Bitte gültige https-Links ohne Zugangsdaten eingeben.');
+    }
+    if (seen.has(url.href)) continue; // Duplikate still zusammenfuehren
+    seen.add(url.href);
+    links.push({ label: cleanLinkLabel(item.label, url.hostname), url: url.href });
+  }
+  if (links.length) {
+    // Labels + URLs (prozent-dekodiert, sonst versteckt %XX Woerter)
+    // durch dieselbe Moderation wie Name/Bio; bei Block nichts speichern.
+    const modText = links.map((l) => {
+      let decoded = l.url;
+      try { decoded = decodeURIComponent(l.url); } catch { /* Rohform pruefen */ }
+      return `${l.label} ${decoded}`;
+    }).join(' ');
+    const mod = await moderate(env, user, modText, 'profile');
+    if (!mod.allowed) return moderationFail(mod);
+  }
+  await run(env,
+    `INSERT INTO profile_links(user_id, links_json, updated_at) VALUES(?1,?2,?3)
+     ON CONFLICT(user_id) DO UPDATE SET links_json=excluded.links_json, updated_at=excluded.updated_at`,
+    user.id, JSON.stringify(links), nowIso());
+  await attachProfileMedia(env, user);
+  const view = publicUser(user, { self: true });
+  return json(200, { ok: true, profile_links: view.profile_links, user: view });
+}
+async function serveProfileImage(env, req, user, kind, username, url) {
+  await ensureProfileTables(env);
+  const row = await first(env,
+    `SELECT u.id, u.username, u.is_admin, u.is_main_admin, u.role, u.is_banned,
+            u.birthdate, u.deactivated_at, u.email_verified_at,
+            p.account_visibility AS account_visibility,
+            m.mime AS mime, m.data_base64 AS data_base64, m.etag AS etag
+     FROM users u
+     JOIN profile_media m ON m.user_id = u.id AND m.kind = ?2
+     LEFT JOIN profiles p ON p.user_id = u.id
+     WHERE u.username = ?1`, username, kind);
+  // Nur echte, verifizierte, erwachsene, aktive Konten (Haupt-Admin
+  // nie gesperrt) - sonst 404 wie ein nicht existierendes Profil.
+  if (!row || !row.email_verified_at || row.deactivated_at || !adultOk(row.birthdate)
+      || (row.is_banned && !isMainAdmin(row))) {
+    return fail(404, 'image_not_found', 'Bild nicht gefunden.');
+  }
+  if (kind === 'banner' && row.id !== user.id) {
+    // Banner folgt der Profil-Sichtbarkeit (wie banner_url im JSON).
+    const visibility = ['public', 'followers', 'private'].includes(row.account_visibility)
+      ? row.account_visibility : 'public';
+    let canSee = visibility === 'public';
+    if (!canSee && visibility === 'followers') {
+      try {
+        canSee = !!(await first(env,
+          'SELECT 1 AS x FROM follows WHERE follower_id=?1 AND following_id=?2', user.id, row.id));
+      } catch { canSee = false; }
+    }
+    if (!canSee) return fail(404, 'image_not_found', 'Bild nicht gefunden.');
+  }
+  const etag = `"${row.etag}"`;
+  const versioned = url.searchParams.get('v') === row.etag;
+  const headers = {
+    'content-type': row.mime,
+    etag,
+    // Versionierte URL = Inhalt fixiert -> lange immutable cachen;
+    // ohne Version kurz cachen + per ETag revalidieren.
+    'cache-control': versioned ? 'private, max-age=31536000, immutable' : 'private, max-age=300',
+    'x-content-type-options': 'nosniff',
+    'content-security-policy': "default-src 'none'; sandbox",
+    'content-disposition': 'inline',
+    'referrer-policy': 'no-referrer',
+  };
+  if ((req.headers.get('if-none-match') || '').split(',').map((s) => s.trim()).includes(etag)) {
+    return new Response(null, { status: 304, headers });
+  }
+  let bin;
+  try { bin = atob(row.data_base64); } catch { return fail(500, 'image_corrupt', 'Bild ist beschädigt.'); }
+  const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+  return new Response(bytes, { status: 200, headers: { ...headers, 'content-length': String(bytes.length) } });
 }
 
 async function changePassword(env, req, user, body) {
@@ -724,6 +1087,7 @@ async function changePassword(env, req, user, body) {
 }
 
 async function exportData(env, user) {
+  await attachProfileMedia(env, user);
   const w = await getWallet(env, user); const wallet = { coins: w.coins, diamonds: w.diamonds };
   const tx = await all(env, 'SELECT kind, coins_delta, diamonds_delta, created_at FROM wallet_transactions WHERE user_id=?1 ORDER BY id DESC LIMIT 1001', user.id);
   // Snapshot 47: Kappung ehrlich melden statt still abschneiden.
@@ -788,6 +1152,8 @@ async function deactivateOrDelete(env, req, user, body, mode) {
       'DELETE FROM moderation_strikes WHERE user_id=?1',
       'DELETE FROM moderation_appeals WHERE user_id=?1',
       'DELETE FROM youtube_saved WHERE user_id=?1',
+      'DELETE FROM profile_media WHERE user_id=?1',
+      'DELETE FROM profile_links WHERE user_id=?1',
     ];
     for (const sql of cleanup) { try { await run(env, sql, user.id); } catch { /* Tabelle fehlt */ } }
     await run(env, 'DELETE FROM users WHERE id=?1', user.id); // cascades wallet/sessions/tokens
@@ -1123,7 +1489,7 @@ async function mutateGameState(env, room, fn) {
 
 async function gameRoomView(env, room, viewer) {
   const members = await all(env,
-    `SELECT m.user_id,m.role,m.ai_slot,m.joined_at,u.username,u.display_name
+    `SELECT m.user_id,m.role,m.ai_slot,m.joined_at,u.username,u.display_name,u.avatar_url
      FROM game_room_members m JOIN users u ON u.id=m.user_id
      WHERE m.room_id=?1 ORDER BY CASE m.role WHEN 'player' THEN 0 ELSE 1 END, m.joined_at, m.user_id`,
     room.id);
@@ -1153,13 +1519,14 @@ async function gameRoomView(env, room, viewer) {
     max_players: room.max_players, players, spectators: members.length - players,
     ai_fillers: room.ai_fillers, ai_strength: room.ai_strength,
     host_id: room.host_id, is_host: room.host_id === viewer.id,
+    host_avatar_url: (members.find((m) => m.user_id === room.host_id) || {}).avatar_url || null,
     my_role: mine ? mine.role : null, my_user_id: viewer.id,
     // Code nur fuer Mitglieder (zum Weitergeben), nie in Listen/oeffentlich.
     ...(mine ? { join_code: room.join_code } : {}),
     members: members.map((m) => {
       const seat = st ? seatOfUser(st, m.user_id) : null;
       return {
-        user_id: m.user_id, username: m.username, display_name: m.display_name,
+        user_id: m.user_id, username: m.username, display_name: m.display_name, avatar_url: m.avatar_url || null,
         role: m.role, is_ai: false, is_host: m.user_id === room.host_id,
         ai_slot: m.ai_slot ?? null, joined_at: m.joined_at,
         seat: seat?.seat ?? null, score: seat ? Number(st.scores?.[seat.seat] || 0) : null,
@@ -1294,7 +1661,7 @@ async function gameRooms(env, req, user, body, path, method, url) {
   if (path === '/api/game-rooms' && method === 'GET') {
     await loadGameRoom(env, -1); // Ablauf-Aufraeumen wie beim Laden
     const rows = await all(env,
-      `SELECT r.*,u.username AS host_username,
+      `SELECT r.*,u.username AS host_username,u.avatar_url AS host_avatar_url,
         (SELECT COUNT(*) FROM game_room_members m WHERE m.room_id=r.id AND m.role='player') AS players,
         (SELECT COUNT(*) FROM game_room_members m WHERE m.room_id=r.id AND m.role='spectator') AS spectators
        FROM game_rooms r JOIN users u ON u.id=r.host_id
@@ -1302,7 +1669,7 @@ async function gameRooms(env, req, user, body, path, method, url) {
        ORDER BY r.id DESC LIMIT 51`);
     return json(200, { ok: true, truncated: rows.length > 50, rooms: rows.slice(0, 50).map((r) => ({
       id: r.id, game_type: r.game_type, title: r.title, status: r.status,
-      waiting_room: r.status === 'waiting', host_username: r.host_username,
+      waiting_room: r.status === 'waiting', host_username: r.host_username, host_avatar_url: r.host_avatar_url || null,
       max_players: r.max_players, players: r.players, spectators: r.spectators,
       ai_fillers: r.ai_fillers, ai_strength: r.ai_strength, created_at: r.created_at,
     })) }); // kein join_code in der Liste
@@ -1620,10 +1987,14 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
       '/api/me/sessions/revoke': ['POST'], '/api/wallet': ['GET'],
       '/api/wallet/transactions': ['GET'], '/api/wallet/exchange': ['POST'],
       '/api/report': ['POST'],
+      '/api/profile/avatar': ['POST', 'DELETE'],
+      '/api/profile/banner': ['POST', 'DELETE'],
+      '/api/profile/links': ['PUT'],
       '/api/game-rooms': ['GET', 'POST'], '/api/game-rooms/join': ['POST'], '/api/game-rooms/catalog': ['GET'],
     };
     const allowedMethods = ROUTE_METHODS[path]
-      || (/^\/api\/users\/[a-z0-9._-]+$/.test(path) ? ['GET'] : null);
+      || (/^\/api\/users\/[a-z0-9._-]+$/.test(path) ? ['GET'] : null)
+      || (/^\/api\/profile\/(avatar|banner)\/[a-z0-9._-]+$/.test(path) ? ['GET'] : null);
     if (allowedMethods && !allowedMethods.includes(method)) {
       return json(405, { ok: false, code: 'method_not_allowed', error: 'Methode nicht erlaubt.' },
         { allow: allowedMethods.join(', ') });
@@ -1632,7 +2003,9 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
     let body = {};
     if (method !== 'GET') {
       if (!csrfOk(req, env)) return fail(403, 'csrf', 'Anfrage abgelehnt. Bitte App neu laden.');
-      const parsed = await readBody(req);
+      const bodyCap = method === 'POST' && path === '/api/profile/avatar' ? PROFILE_IMAGE_BODY_MAX.avatar
+        : method === 'POST' && path === '/api/profile/banner' ? PROFILE_IMAGE_BODY_MAX.banner : MAX_BODY;
+      const parsed = await readBody(req, bodyCap);
       if (parsed.error) return parsed.error;
       body = parsed.body;
     }
@@ -1656,12 +2029,25 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
     // /api/me (Sperr-Anzeige/Einspruch) und Logout bleiben offen.
     if (!isMainAdmin(user) && user.suspended_until
         && String(user.suspended_until).replace(' ', 'T') > nowIso()
-        && !((path === '/api/me' && method === 'GET') || path === '/api/logout' || path === '/api/logout-all')) {
+        && !((path === '/api/me' && method === 'GET') || path === '/api/logout' || path === '/api/logout-all'
+          || (method === 'GET' && /^\/api\/profile\/(avatar|banner)\/[a-z0-9._-]+$/.test(path)))) {
       const until = new Date(String(user.suspended_until).replace(' ', 'T'));
       return fail(403, 'suspended', '🚫 Konto gesperrt' + (Number.isNaN(until.getTime()) ? '.' : ' bis ' + until.toLocaleString('de-DE') + '.'));
     }
 
-    if (path === '/api/me' && method === 'GET') return json(200, { ok: true, user: publicUser(user, { self: true }) });
+    if (path === '/api/me' && method === 'GET') {
+      await attachProfileMedia(env, user);
+      return json(200, { ok: true, user: publicUser(user, { self: true }) });
+    }
+    // Snapshot 53 (KI2): Profilbild/Banner/Links (Session+CSRF oben,
+    // Rate-Limits in den Handlern; Bild-GET nur fuer Angemeldete).
+    if (path === '/api/profile/avatar' && method === 'POST') return setProfileImage(env, user, 'avatar', body);
+    if (path === '/api/profile/avatar' && method === 'DELETE') return deleteProfileImage(env, user, 'avatar');
+    if (path === '/api/profile/banner' && method === 'POST') return setProfileImage(env, user, 'banner', body);
+    if (path === '/api/profile/banner' && method === 'DELETE') return deleteProfileImage(env, user, 'banner');
+    if (path === '/api/profile/links' && method === 'PUT') return putProfileLinks(env, user, body);
+    const mediaMatch = /^\/api\/profile\/(avatar|banner)\/([a-z0-9._-]+)$/.exec(path);
+    if (mediaMatch && method === 'GET') return serveProfileImage(env, req, user, mediaMatch[1], mediaMatch[2], url);
     if (path === '/api/me/profile' && method === 'PATCH') return patchProfile(env, req, user, body);
     if (path === '/api/me/password' && method === 'POST') return changePassword(env, req, user, body);
     if (path === '/api/me/export' && method === 'GET') return exportData(env, user);
@@ -1706,6 +2092,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
             'SELECT 1 AS x FROM follows WHERE follower_id=?1 AND following_id=?2', user.id, target.id));
         } catch { canSee = false; }
       }
+      await attachProfileMedia(env, target);
       return json(200, { ok: true, user: publicUser(target, { self: target.id === user.id, canSee }) });
     }
 

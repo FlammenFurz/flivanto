@@ -582,7 +582,7 @@ function roomView(r, meId) {
     my_invite: !!r.my_invite,
     my_join_request: !!r.my_join_request,
     member_count: Number(r.member_count || 0),
-    creator: { id: r.creator_id, username: r.creator_username, display_name: r.creator_display_name },
+    creator: { id: r.creator_id, username: r.creator_username, display_name: r.creator_display_name, avatar_url: r.creator_avatar_url || null }, // Snapshot 53: avatar_url auch beim Ersteller
     is_creator: r.creator_id === meId,
     joined: !!r.my_role,
     my_role: r.my_role || null,
@@ -595,7 +595,7 @@ const ROOM_SELECT = `
   SELECT r.id,r.creator_id,r.name,r.description,r.max_members,r.visibility,r.last_message_at,r.created_at,
          EXISTS(SELECT 1 FROM chat_room_invites iv WHERE iv.room_id=r.id AND iv.user_id=?) AS my_invite,
          EXISTS(SELECT 1 FROM chat_room_join_requests jr WHERE jr.room_id=r.id AND jr.user_id=?) AS my_join_request,
-         cu.username AS creator_username,cu.display_name AS creator_display_name,
+         cu.username AS creator_username,cu.display_name AS creator_display_name,cu.avatar_url AS creator_avatar_url,
          (SELECT COUNT(*) FROM chat_room_members m JOIN users mu ON mu.id=m.user_id
            WHERE m.room_id=r.id AND ${'ELIGIBLE_MU'}) AS member_count,
          (SELECT m.role FROM chat_room_members m WHERE m.room_id=r.id AND m.user_id=?) AS my_role,
@@ -697,7 +697,7 @@ export async function handleChatRooms(request, env, path) {
   if (seg[0] === 'invites' && seg.length === 1 && method === 'GET') {
     const { results } = await env.DB.prepare(
       `SELECT iv.room_id,iv.created_at AS invited_at,
-              iu.username AS inviter_username,iu.display_name AS inviter_display_name
+              iu.username AS inviter_username,iu.display_name AS inviter_display_name,iu.avatar_url AS inviter_avatar_url
          FROM chat_room_invites iv JOIN users iu ON iu.id=iv.invited_by
         WHERE iv.user_id=? ORDER BY iv.created_at DESC LIMIT 100`).bind(me.id).all();
     const invites = [];
@@ -706,7 +706,7 @@ export async function handleChatRooms(request, env, path) {
       if (!room) continue;
       invites.push({
         room: roomView(room, me.id), invited_at: iv.invited_at,
-        invited_by: { username: iv.inviter_username, display_name: iv.inviter_display_name },
+        invited_by: { username: iv.inviter_username, display_name: iv.inviter_display_name, avatar_url: iv.inviter_avatar_url || null },
       });
     }
     return json({ ok: true, invites });
@@ -1179,7 +1179,7 @@ export async function handleChatRooms(request, env, path) {
                  m.joined_at ASC, u.id ASC
         LIMIT ? OFFSET ?`).bind(me.id, roomId, me.id, limit, offset).all();
     const members = (results || []).map(m => ({
-      user_id: m.user_id, username: m.username, display_name: m.display_name,
+      id: m.user_id, user_id: m.user_id, username: m.username, display_name: m.display_name,
       avatar_url: m.avatar_url || null, role: m.role, joined_at: m.joined_at,
       is_me: m.user_id === me.id, blocked_by_me: !!m.blocked_by_me,
     }));
@@ -1229,7 +1229,7 @@ export async function handleChatRooms(request, env, path) {
       const hasMore = rows.length > limit;
       if (hasMore) rows = after !== null ? rows.slice(0, limit) : rows.slice(rows.length - limit);
       const messages = rows.map(m => ({
-        id: m.id,
+        id: m.id, sender_id: m.sender_id, avatar_url: m.sender_avatar_url || null,
         sender: {
           id: m.sender_id, username: m.sender_username,
           display_name: m.sender_display_name, avatar_url: m.sender_avatar_url || null,
@@ -1326,6 +1326,9 @@ export async function handleChatRooms(request, env, path) {
       const saved = await env.DB.prepare('SELECT created_at FROM chat_room_messages WHERE id=?')
         .bind(id).first();
       return json({ ok: true, id, duplicate: false,
+                    sender_id: me.id, avatar_url: me.avatar_url || null,
+                    sender: { id: me.id, username: me.username,
+                              display_name: me.display_name, avatar_url: me.avatar_url || null },
                     created_at: saved ? saved.created_at : null,
                     image: image ? { mime: image.mime, width: image.width,
                       height: image.height, byte_size: image.byte_size,

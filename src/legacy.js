@@ -75,7 +75,7 @@ async function getSessionUser(request,env){
 }
 async function requireUser(request,env){
   const user=await getSessionUser(request,env);
-  if(!user)return {error:json({ok:false,error:'Bitte zuerst anmelden'},401)};
+  if(!user)return {error:json({ok:false,code:'unauthorized',error:'Bitte zuerst anmelden'},401)};
   if(user.is_banned&&!isMainAdmin(user))return {error:json({ok:false,code:'account_banned',error:'Dieses Konto ist gesperrt'},403)}; // Haupt-Admin nie gesperrt
   if(!user.email_verified_at)return {error:json({ok:false,code:'email_not_verified',error:'Bitte bestätige zuerst deine E-Mail-Adresse.'},403)};
   if(user.deactivated_at)return {error:json({ok:false,code:'deactivated',error:'Dieses Konto ist deaktiviert.'},403)};
@@ -396,12 +396,45 @@ function isSafeMediaPath(v){
     &&/^\/api\/media\/[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(v)
     &&!v.includes('//')&&!v.split('/').includes('..')&&!v.endsWith('/');
 }
-function safeStoredAvatarUrl(v){return isSafeMediaPath(v)?v:null}
+function safeStoredAvatarUrl(v){
+  if(isSafeMediaPath(v))return v;
+  // Eigener Profilbild-/Banner-Pfad aus app.js (Snapshot 53), strikt
+  // Username + optionaler Hex-ETag, keine fremden URLs/Query-Tricks.
+  return typeof v==='string'&&/^\/api\/profile\/(?:avatar|banner)\/[a-z0-9._-]+(?:\?v=[0-9a-f]{8,64})?$/.test(v)?v:null;
+}
+function parseStoredProfileLinks(v){
+  // Links schreibt app.js (profile_links.links_json, nur https).
+  // Altbestand/Handedit wird beim Lesen erneut geprueft, nie roh raus.
+  try{const a=JSON.parse(v||'[]');if(!Array.isArray(a))return [];
+    const out=[],seen=new Set();
+    for(const item of a.slice(0,5)){
+      const raw=item&&typeof item==='object'?item.url:null;
+      if(typeof raw!=='string'||raw.length>300)continue;
+      let u;try{u=new URL(raw)}catch(e){continue}
+      if(u.protocol!=='https:'||u.username||u.password||seen.has(u.href))continue;
+      seen.add(u.href);
+      const label=cleanText(typeof item.label==='string'?item.label:'',40).replace(/\s+/g,' ')||u.hostname.replace(/^www\./,'');
+      if(!BIDI_OR_INVISIBLE.test(label))out.push({label,url:u.href});
+    }
+    return out}catch(e){return []}
+}
+async function loadProfileMediaView(env,userId,username){
+  // Banner/Links aus den app.js-Tabellen (Snapshot 53) fuer Legacy-
+  // Ansichten (me/profile, users/<name>). Fehlen die Tabellen noch
+  // (kein Upload bisher), ehrlich leer statt 500.
+  try{
+    const row=await env.DB.prepare(`SELECT
+      (SELECT etag FROM profile_media WHERE user_id=? AND kind='banner') AS banner_v,
+      (SELECT links_json FROM profile_links WHERE user_id=?) AS links_json`).bind(userId,userId).first();
+    return {banner_url:row&&row.banner_v?`/api/profile/banner/${username}?v=${row.banner_v}`:null,
+      links:parseStoredProfileLinks(row&&row.links_json)};
+  }catch(e){return {banner_url:null,links:[]}}
+}
 function normalizeAvatarUrl(v,requestUrl){
   if(v===null||(typeof v==='string'&&v.trim()===''))return {ok:true,value:null};
   if(typeof v!=='string'||v.trim().length>300)return {ok:false};
   const raw=v.trim();
-  if(isSafeMediaPath(raw))return {ok:true,value:raw};
+  if(isSafeMediaPath(raw)||safeStoredAvatarUrl(raw)===raw)return {ok:true,value:raw};
   try{
     const u=new URL(raw);
     // Nur https auf derselben Adresse wie die App, ohne Zugangsdaten,
@@ -492,8 +525,11 @@ function validateProfilePatch(body,current,requestUrl){
 }
 async function readProfileJson(request){
   // Strikt statt safeBody: kaputtes JSON ist kein leeres Update.
-  const text=await request.text();
-  if(new TextEncoder().encode(text).length>8192)return profileError('body_too_large','Anfrage zu groß. Es wurde nichts gespeichert.',413);
+  // Snapshot 53: gestreamt gekappt (fehlendes Content-Length umging
+  // die Kappe, text() lud erst alles in den Speicher).
+  const capped=await readCappedBytes(request,8192);
+  if(!capped.ok)return profileError('body_too_large','Anfrage zu groß. Es wurde nichts gespeichert.',413);
+  const text=new TextDecoder().decode(capped.bytes);
   try{return {body:JSON.parse(text||'{}')}}
   catch(e){return profileError('body_invalid','Ungültige Daten. Es wurde nichts gespeichert.')}
 }
@@ -504,11 +540,14 @@ function profileEditView(u,p){
     show_city:isOptIn(p.show_city),show_distance:isOptIn(p.show_distance),account_visibility:['public','followers','private'].includes(p.account_visibility)?p.account_visibility:'public',
     city:u.city||null,city_editable:false,birthdate_editable:false,
     username_editable:false,email_editable:false,
-    avatar_url:safeStoredAvatarUrl(u.avatar_url),avatar_upload_enabled:false};
+    avatar_url:safeStoredAvatarUrl(u.avatar_url),avatar_upload_enabled:true,
+    banner_url:p.banner_url||null,banner_upload_enabled:true,
+    links:p.links||[],profile_links:p.links||[],links_enabled:true};
 }
 async function loadOwnProfile(env,meId){
   const p=await myDatingProfile(env,meId);
   const u=await env.DB.prepare('SELECT username,email,display_name,bio,city,avatar_url FROM users WHERE id=?').bind(meId).first();
+  if(u&&p){const media=await loadProfileMediaView(env,meId,u.username);p.banner_url=media.banner_url;p.links=media.links}
   return u&&p?{u,p}:null;
 }
 // Upload (Runde 13): ehrlich deaktiviert, bis es eine echte, gepruefte
@@ -532,13 +571,35 @@ function serverCity(request){
 // Bytes; ehrliches 413 gibt es im Router-Teil unten per
 // Content-Length, hier faellt Uebergrosses auf {} (Validierung lehnt ab).
 const MAX_BODY_BYTES=262144;
+async function readCappedBytes(request,cap){
+  // Snapshot 53 (KI7): Body gestreamt mit harter Byte-Kappe lesen.
+  // Content-Length allein reicht nicht (chunked ohne Laenge lud
+  // vorher unbegrenzt in den Speicher). Abbruch, sobald die Kappe
+  // reisst - der Rest wird nicht mehr gelesen. Bild-Uploads laufen
+  // ueber app.js mit eigenen Kappen (Avatar/Banner), nicht hier.
+  const len=Number(request.headers.get('content-length')||0);
+  if(len>cap)return {ok:false};
+  if(!request.body||typeof request.body.getReader!=='function'){
+    const buf=new Uint8Array(await request.arrayBuffer());
+    return buf.length>cap?{ok:false}:{ok:true,bytes:buf};
+  }
+  const reader=request.body.getReader();const chunks=[];let total=0;
+  for(;;){
+    const {done,value}=await reader.read();
+    if(done)break;
+    total+=value.byteLength;
+    if(total>cap){try{await reader.cancel()}catch(e){}return {ok:false}}
+    chunks.push(value);
+  }
+  const bytes=new Uint8Array(total);let off=0;
+  for(const c of chunks){bytes.set(c,off);off+=c.byteLength}
+  return {ok:true,bytes};
+}
 async function safeBody(request){
   try{
-    const len=Number(request.headers.get('content-length')||0);
-    if(len>MAX_BODY_BYTES)return {};
-    const text=await request.text();
-    if(!text||new TextEncoder().encode(text).length>MAX_BODY_BYTES)return {};
-    const b=JSON.parse(text);
+    const capped=await readCappedBytes(request,MAX_BODY_BYTES);
+    if(!capped.ok||!capped.bytes.length)return {};
+    const b=JSON.parse(new TextDecoder().decode(capped.bytes));
     return b&&typeof b==='object'&&!Array.isArray(b)?b:{};
   }catch(e){return {}}
 }
@@ -1345,7 +1406,7 @@ async function handleSocialStart(request,env,url){
   if(url.origin!==canonicalAppOrigin(env))return json({ok:false,code:'social_not_activated',error:`${provider.label}-Anmeldung ist auf dieser Adresse nicht aktiviert.`},503);
   if(body.website)return json({ok:false,error:'Anmeldung abgelehnt'},400);
   if(!body.form_started_at||Date.now()-body.form_started_at<3000)return json({ok:false,error:'Bitte kurz warten und erneut versuchen'},429);
-  if(!body.human_check)return json({ok:false,error:'Bitte „Ich bin kein Roboter“ anhaken'},403);
+  if(body.human_check!==true)return json({ok:false,code:'human_required',error:'Bitte „Ich bin kein Roboter“ anhaken'},403);
   // device_id ist optional (Mehrgeraete-Anmeldung). Nur wenn der
   // Client eine mitschickt, wird der Social-Flow an sie gebunden;
   // ohne sie gilt ein fester Platzhalter-Hash (State-Cookie schuetzt).
@@ -1489,7 +1550,7 @@ async function handleSocialComplete(request,env,url){
   const body=await safeBody(request);
   if(body.website)return json({ok:false,error:'Anmeldung abgelehnt'},400);
   if(!body.form_started_at||Date.now()-body.form_started_at<3000)return json({ok:false,error:'Bitte kurz warten und erneut versuchen'},429);
-  if(!body.human_check)return json({ok:false,error:'Bitte „Ich bin kein Roboter“ anhaken'},403);
+  if(body.human_check!==true)return json({ok:false,code:'human_required',error:'Bitte „Ich bin kein Roboter“ anhaken'},403);
   const pending=await socialPendingRow(request,env,url);
   if(!pending)return json({ok:false,code:'social_pending_missing',error:'Die Social-Anmeldung ist abgelaufen. Bitte starte sie erneut.'},410);
   // device_id optional: Nur wenn Start UND Abschluss eine mitschicken,
@@ -2894,8 +2955,9 @@ async function handleSearchBuild(request,env,url,path){
   }
   if(parts.length!==1)return json({ok:false,error:'Profil nicht gefunden.'},404);
   const counts=canSee?await env.DB.prepare(`SELECT (SELECT COUNT(*) FROM follows f JOIN users fu ON fu.id=f.following_id WHERE f.follower_id=? AND ${eligibleTarget('fu')}) AS following,(SELECT COUNT(*) FROM follows f JOIN users fu ON fu.id=f.follower_id WHERE f.following_id=? AND ${eligibleTarget('fu')}) AS followers,(SELECT COUNT(*) FROM video_likes vl JOIN videos v ON v.id=vl.video_id JOIN users lu ON lu.id=vl.user_id WHERE v.user_id=? AND ${eligibleTarget('lu')}) AS likes_received`).bind(target.id,target.id,target.id).first():null;
+  const media=canSee?await loadProfileMediaView(env,target.id,target.username):{banner_url:null,links:[]};
   const effects=await activeEffectsFor(env,[target.id]);
-  return json({ok:true,profile:{user_id:target.id,username:target.username,display_name:target.display_name,bio:canSee?(target.bio||''):null,interests:canSee?(target.interests||''):null,avatar_url:safeStoredAvatarUrl(target.avatar_url),city:(isSelf||isOptIn(target.show_city))?target.city:null,account_visibility:target.account_visibility,is_self:isSelf,following_by_me:following,requested_by_me:requested,restricted:!canSee,stats:counts?{following:counts.following||0,followers:counts.followers||0,likes_received:counts.likes_received||0}:null,...effectView(effects.get(target.id))}});
+  return json({ok:true,profile:{user_id:target.id,username:target.username,display_name:target.display_name,bio:canSee?(target.bio||''):null,interests:canSee?(target.interests||''):null,avatar_url:safeStoredAvatarUrl(target.avatar_url),banner_url:media.banner_url,links:media.links,profile_links:media.links,city:(isSelf||isOptIn(target.show_city))?target.city:null,account_visibility:target.account_visibility,is_self:isSelf,following_by_me:following,requested_by_me:requested,restricted:!canSee,stats:counts?{following:counts.following||0,followers:counts.followers||0,likes_received:counts.likes_received||0}:null,...effectView(effects.get(target.id))}});
  }
  return json({ok:false,error:'Route nicht gefunden'},404);
 }
@@ -3779,7 +3841,7 @@ async function handleApiRequest(context){
  // Echtgeld-Aufladung ist bis PayPal/Stripe-Webhooks ehrlich deaktiviert.
  const SHOP_ROUTES=new Set(['create-paypal-order','paypal-return','create-checkout-session','stripe-webhook','request-payout','admin/payouts']);
  if(SHOP_ROUTES.has(path))return json({ok:false,code:'topup_not_activated',error:'Echtgeld-Aufladung ist noch nicht aktiviert. Kaufen geht aktuell mit Coins oder Diamanten im Shop.'},410);
- if(request.method!=='GET'&&!(request.method==='POST'&&path==='auth/social/callback/apple')&&!csrfOk(request,url))return json({ok:false,error:'Ungültige Herkunft'},403);
+ if(request.method!=='GET'&&!(request.method==='POST'&&path==='auth/social/callback/apple')&&!csrfOk(request,url))return json({ok:false,code:'csrf',error:'Ungültige Herkunft'},403);
  // location-info braucht keine DB: nur die eigene Cloudflare-Stadt des Aufrufers.
  if(request.method==='GET'&&path==='location-info'){const city=serverCity(request);return json(city?{ok:true,city,city_detected:true}:{ok:true,city:null,city_detected:false,message:CITY_UNDETECTED_ERROR})}
  if(request.method==='GET'&&path==='auth/social/config'){return json({ok:true,providers:socialConfig(env)})}
@@ -3788,7 +3850,7 @@ async function handleApiRequest(context){
  if(!env.DB)return json({ok:false,error:'Datenbank DB ist noch nicht verbunden'},503);
  try{
   await ensureSearchBuildTables(env);
-  if(request.method==='GET'&&(path===''||path==='health')){return json({ok:true,app:'Flivanto',database:'connected',shop_enabled:true,topup_enabled:false,effects_enabled:true,gift_sending_enabled:false,live_enabled:true,live_gift_sending_enabled:true,gifts_live_only:true,visibility_requests_enabled:VISIBILITY_REQUESTS_ENABLED,live_effects_enabled:true,video_boost_enabled:true,upload_enabled:UPLOAD_ENABLED,media_storage:false,email_verification:emailConfigured(env),social_login:socialConfig(env).filter(p=>p.enabled).map(p=>p.id)})}
+  if(request.method==='GET'&&(path===''||path==='health')){return json({ok:true,app:'Flivanto',database:'connected',shop_enabled:true,topup_enabled:false,effects_enabled:true,gift_sending_enabled:false,live_enabled:true,live_gift_sending_enabled:true,gifts_live_only:true,visibility_requests_enabled:VISIBILITY_REQUESTS_ENABLED,live_effects_enabled:true,video_boost_enabled:true,upload_enabled:UPLOAD_ENABLED,media_storage:true,profile_image_upload_enabled:true,email_verification:emailConfigured(env),social_login:socialConfig(env).filter(p=>p.enabled).map(p=>p.id)})}
   if(request.method==='GET'&&path==='profiles'){return json({ok:false,error:'Bitte Dating-Entdecken verwenden'},410)}
   if(request.method==='GET'&&path==='me'){
     // Altbestand ohne gueltiges Geburtsdatum ist nicht eingeloggt
