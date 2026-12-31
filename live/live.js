@@ -38,7 +38,7 @@
     facingMode: 'user', micOn: true, cameraOn: true, pollTimer: null, heartbeatTimer: null,
     afterSignal: 0, afterMessage: 0, peers: new Map(), iceServers: [{urls:'stun:stun.l.google.com:19302'}],
     guestRequested: false, hostFollow: null, layout: 'host-right', tileOrder: [], arrangeMode: false, arrangePick: null, guestCheckAt: 0, mediaPromise: null, mediaRestarting: false, videoWatchdog: null, micAvailable: false, cameraAvailable: false, mediaNotice: '', likeQueue: 0, likeTimer: null, boardView:{mode:'3d',tilt:true,zoom:1,rot:0}, prevBoard:null, prevBoardType:'', kniffelKept:[false,false,false,false,false], mauWishCard:null, prevMau:null, dominoPick:null, prevDomino:null, prevMemory:null, prevQuiz:null, quizAnswered:null, lastDice:{key:'',bySeat:{}}, diceAnimKey:'', ludoRollLockUntil:0, ludoRollLockTimer:null, giftSig:'', busy: false, catalogSig:'', gameSig:'', battleSig:'', battleRooms:[], battleRoomsAt:0,
-    leaving:false, rejoining:false, giftSending:false, chatSending:false, gameBusy:'', likeErrorAt:0, leaveArmAt:0, roomsLoading:false,
+    leaving:false, rejoining:false, rejoinToken:null, heartbeatPromise:null, heartbeatRoomId:null, giftSending:false, chatSending:false, gameBusy:'', likeErrorAt:0, leaveArmAt:0, roomsLoading:false,
     roomGen:0, mediaGen:0, followBusy:false, guestBusy:false, decideBusy:new Set(), decideApproving:new Set(), gameInvited:new Set(), gameInvitedKey:'', flipBusy:false,
     screenBusy:false, shareBusy:false, battleBusy:false, giftPending:{}, likeSince:0, leavePromise:null,
     playersSig:'', rankingSig:'', signalChain:Promise.resolve(), tapInFlight:0, mediaToggleAt:0,
@@ -514,6 +514,11 @@
     if(!kind || kind === 'video') state.cameraAvailable = false;
   }
   async function replaceAudioTrack(track){
+    // Snapshot 83 (KI2, 3711-3720): Zuschauer/Gast jenseits Host+19
+    // sendet nie Mikro - auch nicht ueber den recvonly-Transceiver,
+    // dessen Sender sonst den Mikro-Track haette (Richtungswechsel
+    // bei Neuverhandlung koennte ihn dann doch senden).
+    if(track && !canSendMedia()) track = null;
     for(const peer of state.peers.values()){
       const sender = peer.pc.getSenders().find(x=>x.track?.kind === 'audio')
         || peer.pc.getTransceivers?.().find(x=>x.sender && x.receiver?.track?.kind === 'audio')?.sender;
@@ -762,7 +767,7 @@
      Track-Aufloesung, ganzes Bild, kein Zoom/Crop. Nur solange ein
      Filter an ist und keine Bildschirmfreigabe laeuft; sonst geht der
      rohe Kamera-Track raus wie bisher. */
-  const faceFx = { canvas: null, ctx: null, video: null, stream: null, track: null, raf: 0, source: null, lastDesired: undefined };
+  const faceFx = { canvas: null, ctx: null, video: null, stream: null, track: null, raf: 0, source: null, lastDesired: undefined, syncChain: Promise.resolve() };
   function stopFaceComposite(){
     if(faceFx.raf && typeof cancelAnimationFrame==='function') cancelAnimationFrame(faceFx.raf); faceFx.raf = 0;
     try{ faceFx.track?.stop(); }catch(e){}
@@ -831,16 +836,25 @@
     faceFx.raf = requestAnimationFrame(draw);
     return faceFx.track;
   }
-  async function syncFaceComposite(){
-    const desired = state.screenStream
-      ? (state.screenStream.getVideoTracks()[0] || null)
-      : !state.cameraOn ? null // aus = Avatar bei anderen, kein Schwarzbild
-      : (faceCompositeTrack() || liveTrack('video'));
-    if(desired === faceFx.lastDesired) return;
-    faceFx.lastDesired = desired;
-    await replaceVideoTrackRaw(desired);
-    if(!faceCtrl || faceCtrl.getFilter() === 'none' || state.screenStream || !state.cameraOn)
-      stopFaceComposite();
+  function syncFaceComposite(){
+    // Snapshot 83 (KI2, 3711-3720): Syncs der Reihe nach ausfuehren
+    // und den Wunsch erst bei Ausfuehrung bestimmen. Zwei parallele
+    // Syncs (Kamera aus/an, Filterwechsel) konnten sonst in falscher
+    // Reihenfolge auf den Sendern landen; lastDesired galt dann als
+    // gesetzt und der falsche Track blieb fuer immer drauf.
+    const run = async () => {
+      const desired = state.screenStream
+        ? (state.screenStream.getVideoTracks()[0] || null)
+        : !state.cameraOn ? null // aus = Avatar bei anderen, kein Schwarzbild
+        : (faceCompositeTrack() || liveTrack('video'));
+      if(desired === faceFx.lastDesired) return;
+      faceFx.lastDesired = desired;
+      await replaceVideoTrackRaw(desired);
+      if(!faceCtrl || faceCtrl.getFilter() === 'none' || state.screenStream || !state.cameraOn)
+        stopFaceComposite();
+    };
+    faceFx.syncChain = faceFx.syncChain.then(run,run);
+    return faceFx.syncChain;
   }
   async function replaceVideoTrack(track){
     // Snapshot 81 (KI2, 3511-3520): Laeuft die Bildschirmfreigabe,
@@ -863,6 +877,7 @@
     return replaceVideoTrackRaw(track);
   }
   async function replaceVideoTrackRaw(track){
+    if(track && !canSendMedia()) track = null; // Snapshot 83: s. replaceAudioTrack
     for(const peer of state.peers.values()){
       const sender = peer.pc.getSenders().find(s=>s.track?.kind === 'video');
       if(sender) await sender.replaceTrack(track).catch(()=>{});
@@ -951,7 +966,7 @@
     if(state.roomsLoading) return; state.roomsLoading = true;
     const refreshBtn = $('#refreshRoomsBtn');
     if(refreshBtn){ refreshBtn.disabled = true; refreshBtn.textContent = 'Lädt …'; }
-    setConnection(null,'Lädt …');
+    if(!state.room && !state.busy) setConnection(null,'Lädt …'); // Snapshot 83: Liste ueberschreibt weder Raum-Status noch laufenden Start/Beitritt
     try{
       const data = await api('/live'); rememberIce(data); state.rooms = data.live || [];
       // Rennen: Hash-Link/Beitritt kann inzwischen im Raum sein –
@@ -1222,6 +1237,7 @@
     // zeigte einen toten Senden-Knopf. Alte finallys sind unten
     // raumfest, damit sie eine neue Sperre nicht loesen.
     state.shareBusy = false; state.reconnectBusy = false;
+    state.rejoining = false; state.rejoinToken = null; // Snapshot 83: alter Recover sperrt/kickt den neuen Raum nicht
     setBusy($('#shareBtn'),false); setBusy($('#overlayShareBtn'),false);
     setBusy($('#reconnectBtn'),false); setBusy($('#overlaySendBtn'),false);
     state.room = room; state.afterSignal = 0; state.afterMessage = 0; state.guestRequested = false;
@@ -1322,6 +1338,11 @@
     // beitreten, Host/Gast-Rolle stellt der Server wieder her.
     if(state.rejoining || state.leaving || !sameRoomId(state.room?.id,roomId)) return false;
     stopYoutubeInShell(); // Snapshot 69 (2315): Auto-Rejoin ins Live = YouTube aus
+    // Snapshot 83 (KI2, 3711-3720): Token statt nur Flag - ein alter
+    // Recover darf das rejoining eines neuen Raums nicht loeschen,
+    // und enterRoom setzt es zurueck (sonst meldete pollRoom im
+    // neuen Live 'nicht mehr drin' und warf raus).
+    const rejoinToken = {roomId}; state.rejoinToken = rejoinToken;
     state.rejoining = true;
     try{
       const role = state.me?.role === 'guest' ? 'guest' : 'viewer';
@@ -1329,12 +1350,13 @@
       if(!sameRoomId(state.room?.id,roomId) || !data.room) return false;
       rememberIce(data); closeAllPeers(); updateRoom(data.room);
       if(isPublisher() && !state.localStream?.active)
-        await enableMedia().then(()=>{ closeAllPeers(); syncPeers(); renderTiles(); }).catch(e=>toast(e.message));
+        await enableMedia().then(()=>{ if(sameRoomId(state.room?.id,roomId)){ closeAllPeers(); syncPeers(); renderTiles(); } }).catch(e=>{ if(sameRoomId(state.room?.id,roomId)) toast(e.message); });
+      if(!sameRoomId(state.room?.id,roomId)) return false; // Snapshot 83: kein Erfolg-Toast im neuen Live
       setConnection(true,'Live verbunden');
       toast('Verbindung wiederhergestellt.');
       return true;
     }catch(e){ return false; }
-    finally{ state.rejoining = false; }
+    finally{ if(state.rejoinToken === rejoinToken){ state.rejoining = false; state.rejoinToken = null; } } // Snapshot 83
   }
   function ensurePublisherMedia(){
     // Nach Bfcache/App-Wechsel hat pagehide Kamera/Mikro gestoppt.
@@ -1360,6 +1382,15 @@
   async function heartbeat(){
     const roomId = state.room?.id;
     if(!roomId || state.leaving) return;
+    // Snapshot 83 (KI2, 3711-3720): Kein zweiter Heartbeat parallel
+    // (Intervall 10 s, API-Timeout 15 s, plus Reconnect/online/
+    // Sichtbarkeit): die aeltere Antwort konnte per updateRoom einen
+    // neueren Poll-Stand ueberschreiben (Gast/Spiel/Rolle rueckwaerts)
+    // und pollFails doppelt zaehlen. Gleicher Raum teilt denselben
+    // laufenden Heartbeat, neuer Raum startet seinen eigenen.
+    if(state.heartbeatPromise && sameRoomId(state.heartbeatRoomId,roomId))
+      return state.heartbeatPromise;
+    const run = (async () => {
     try{
       const data = await api('/live/heartbeat',{method:'POST',body:{room_id:roomId,publishing:isPublisher()}});
       if(data.room && sameRoomId(state.room?.id,roomId) && !state.leaving) updateRoom(data.room);
@@ -1374,6 +1405,10 @@
         if(state.pollFails >= 2) showReconnect(true,'Verbindung unterbrochen. Wir versuchen es weiter – Chat und Herzen können gerade ausfallen.');
       }
     }
+    })();
+    state.heartbeatPromise = run; state.heartbeatRoomId = roomId;
+    try{ await run; }
+    finally{ if(state.heartbeatPromise === run){ state.heartbeatPromise = null; state.heartbeatRoomId = null; } }
   }
   async function pollRoom(){
     const roomId = state.room?.id;
@@ -1809,6 +1844,7 @@
       pc.addTransceiver('video',{direction:'recvonly'});
     }
     pc.ontrack = event => {
+      if(state.peers.get(peerId) !== peer) return; // Snapshot 83: alter Peer (Raumwechsel/Restart) zeichnet nichts mehr
       peer.stream = event.streams[0] || new MediaStream([event.track]);
       renderTiles();
     };
@@ -1819,14 +1855,15 @@
       if(['failed','disconnected'].includes(pc.connectionState)){
         setTimeout(()=>{ if(state.peers.get(peerId) === peer && pc.connectionState !== 'connected') restartPeer(peerId); },2500);
       }
-      if(pc.connectionState === 'closed') state.peers.delete(peerId);
+      if(pc.connectionState === 'closed' && state.peers.get(peerId) === peer) state.peers.delete(peerId); // Snapshot 83: alter Close loescht nicht den neuen Peer derselben Person
       renderTiles();
     };
     pc.onnegotiationneeded = async () => {
-      if(!shouldInitiate(peerId) || peer.makingOffer) return;
+      if(state.peers.get(peerId) !== peer || !shouldInitiate(peerId) || peer.makingOffer) return; // Snapshot 83: nur aktueller Peer bietet an
       try{
         peer.makingOffer = true;
         await pc.setLocalDescription();
+        if(state.peers.get(peerId) !== peer) return; // Snapshot 83: auch bei Rejoin ins selbe Live kein Alt-Offer
         await sendSignal(peerId,'offer',pc.localDescription,peerRoomId); // Snapshot 82
       }catch(e){}finally{ peer.makingOffer = false; }
     };
@@ -1856,10 +1893,18 @@
     if(!videoSenders.length) return;
     peer.bitrate = maxBitrate;
     videoSenders.forEach(sender=>{
-      const params = sender.getParameters();
-      params.encodings = params.encodings?.length ? params.encodings : [{}];
-      params.encodings[0].maxBitrate = maxBitrate;
-      sender.setParameters(params).catch(()=>{});
+      try{
+        const params = sender.getParameters();
+        params.encodings = params.encodings?.length ? params.encodings : [{}];
+        params.encodings[0].maxBitrate = maxBitrate;
+        // Snapshot 83 (KI2, 3711-3720): Scheitert setParameters,
+        // Stufe nicht als gesetzt merken - sonst blieb die Bitrate
+        // fuer immer ungedeckelt; naechster Poll versucht es neu.
+        // getParameters-Fehler darf syncPeers/updateRoom nicht werfen.
+        sender.setParameters(params).catch(()=>{
+          if(peer.bitrate === maxBitrate) peer.bitrate = undefined;
+        });
+      }catch(e){ if(peer.bitrate === maxBitrate) peer.bitrate = undefined; }
     });
   }
   function syncPeers(){
@@ -1945,7 +1990,10 @@
         else peer.pendingIce.push(payload);
       }
     }catch(e){
-      if(signal.kind === 'offer') restartPeer(senderId);
+      // Snapshot 83: Fehler eines Alt-Offers darf keinen gesunden
+      // Peer im neuen Live (gleiche Person) schliessen/neu starten.
+      if(signal.kind === 'offer' && sameRoomId(state.room?.id,roomId)
+         && state.peers.get(senderId) === peer) restartPeer(senderId);
     }
   }
 
@@ -2036,6 +2084,14 @@
     if(Date.now() - state.guestCheckAt < 5000) return;
     state.guestCheckAt = Date.now();
     const roomId = state.room.id;
+    // Snapshot 83 (KI2, 3711-3720): Auto-Gast-Flow sperrt wie der
+    // manuelle. Vorher konnte man waehrend Probe/Medienstart
+    // abbrechen ("Kamera bleibt aus") oder manuell parallel starten -
+    // der Auto-Flow startete die Kamera danach trotzdem bzw. beide
+    // Flows schlossen sich gegenseitig die Peers.
+    state.guestBusy = true;
+    setBusy(els.guestBtn,true); setBusy(els.guestRequestBtn,true);
+    if(state.room) updateRoom(state.room);
     try{
       // Freigabe ohne Kamera pruefen (sonst blinkt die Kamera alle 5 s,
       // waehrend man wartet). Erst nach Freigabe Kamera/Mikro starten.
@@ -2059,6 +2115,11 @@
       else if(e.status === 403 || e.code === 'guest_not_approved'){ /* noch nicht freigegeben: still weiter warten, Kamera bleibt aus */ }
       else if(e.code === 'network'){ /* Netzfehler: weiter warten, naechster Versuch kommt */ }
       else { state.guestRequested = false; toast(e.message); }
+    }finally{
+      if(!state.room || sameRoomId(state.room.id,roomId)){
+        state.guestBusy = false; setBusy(els.guestBtn,false); setBusy(els.guestRequestBtn,false);
+        if(state.room) updateRoom(state.room);
+      }
     }
   }
   function removeGuest(userId,btn){
@@ -5099,6 +5160,12 @@
   function renderBattle(){
     if(!els.battleBody || !state.room) return;
     const battle = state.room.battle || null;
+    // Snapshot 83 (KI2, 3711-3720): Gegner-Liste auch bei stabiler
+    // Signatur auffrischen, solange das Battle-Panel offen ist
+    // (gedrosselt in loadBattleOpponents) - sonst blieben beendete
+    // Lives als Gegner stehen und neue tauchten nie auf.
+    if(!battle && isHost() && $('#battlePanel')?.classList.contains('sheet-open'))
+      loadBattleOpponents();
     const timer = $('#battleTimer',els.battleBody);
     if(timer && battle) timer.textContent = battleTimeLeft(battle);
     // Snapshot 80 (KI2, 3411-3420): Busy + Gegner-Name/Titel in die
@@ -5233,6 +5300,7 @@
     // vorher war das Panel nie oeffnbar, seine Knoepfe waren tot.
     if(feature === 'gifts'){ renderGifts(); openSheet('#giftPanel'); return; }
     if(feature === 'chat'){ $$('.panel.sheet-open').forEach(el=>el.classList.remove('sheet-open')); syncBackStack(); setTimeout(()=>els.chatInput.focus({preventScroll:true}),60); return; }
+    if(feature === 'battle'){ const opened = openSheet('#battlePanel'); if(opened) renderBattle(); return; } // Snapshot 83: Liste beim Oeffnen frisch laden
     if(feature === 'interactive'){ renderInteractive(); }
     const target = {games:'#gamePanel',battle:'#battlePanel',guests:'#guestsPanel',ranking:'#rankingPanel',interactive:'#interactivePanel'}[feature];
     if(target) openSheet(target);
@@ -5268,6 +5336,12 @@
     // Kamera-Wechsel-Knopf darin loest das nicht mit aus.
     const previewTap = async e => {
       if(e.target.closest('button') || state.room || state.busy) return;
+      // Snapshot 83 (KI2, 3711-3720): Kein Vorschau-Tipp in einen
+      // laufenden Kamerawechsel/Medienstart hinein - er startete
+      // parallel eine zweite Kamera (zwei Video-Tracks/falsche
+      // Richtung) oder meldete 'an', waehrend der Wechsel lief.
+      if(state.flipBusy || state.screenBusy){ toast('Einen Moment, die Kamera wechselt gerade.'); return; }
+      if(state.mediaPromise || state.mediaRestarting){ toast('Einen Moment, Kamera/Mikrofon startet schon …'); return; }
       const hasVideo = !!state.localStream?.getVideoTracks()
         .some(t=>t.readyState === 'live' && !t.muted && t.enabled);
       if(hasVideo){
