@@ -1282,7 +1282,8 @@ function profileImageHasMetadata(mime, b) {
       if (segLen < 2 || i + 2 + segLen > b.length) return false;
       // Snapshot 72 (KI6): Allowlist - nur APP0 (JFIF) frei, jedes
       // andere APPn/COM kann GPS/Text tragen (APP2 ging durch).
-      if ((marker >= 0xe1 && marker <= 0xef) || marker === 0xfe) return true;
+      if ((marker >= 0xe1 && marker <= 0xef) || marker === 0xfe
+          || (marker === 0xe0 && !(segLen === 16 && ascii(i + 4, 5) === 'JFIF\0'))) return true;
       i += 2 + segLen;
     }
     return false;
@@ -2898,8 +2899,12 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
                 p.show_city AS profile_show_city, p.show_distance AS profile_show_distance
          FROM users u LEFT JOIN profiles p ON p.user_id = u.id
          WHERE u.username=?1 AND u.email_verified_at IS NOT NULL
-         AND (u.is_banned=0 OR COALESCE(u.is_main_admin,0)=1 OR (lower(u.username)='mrflammenfurz' AND (COALESCE(u.is_admin,0)=1 OR u.role IN ('admin','superadmin'))))
-         AND u.deactivated_at IS NULL`, userMatch[1]);
+         AND trim(CAST(u.email_verified_at AS TEXT)) NOT IN ('','0','false','FALSE','null','NULL')
+         AND (COALESCE(u.is_banned,0)=0 OR (lower(u.username)='mrflammenfurz' AND (COALESCE(u.is_main_admin,0)=1 OR COALESCE(u.is_admin,0)=1 OR u.role IN ('admin','superadmin'))))
+         AND (u.suspended_until IS NULL OR u.suspended_until=''
+           OR replace(substr(u.suspended_until,1,19),'T',' ')<=datetime('now')
+           OR (lower(u.username)='mrflammenfurz' AND (COALESCE(u.is_main_admin,0)=1 OR COALESCE(u.is_admin,0)=1 OR u.role IN ('admin','superadmin'))))
+         AND (u.deactivated_at IS NULL OR u.deactivated_at='')`, userMatch[1]);
       if (!target || !adultOk(target.birthdate)) return fail(404, 'not_found', 'Profil nicht gefunden.');
       let canSee = target.id === user.id || (target.account_visibility || 'public') === 'public';
       if (!canSee && target.account_visibility === 'followers') {

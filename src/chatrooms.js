@@ -380,7 +380,7 @@ function eligibleSql(alias) {
   // verifiziert (IS NOT NULL ließ es durch), deactivated_at='' ist
   // nicht deaktiviert, Flag-Schreibweisen wie strictFlag.
   const flagTrue = col => `(COALESCE(${alias}.${col},0) IN (1,'1') OR lower(trim(CAST(COALESCE(${alias}.${col},'') AS TEXT)))='true')`;
-  const mainAdminSql = `(${flagTrue('is_main_admin')} OR (lower(${alias}.username)='mrflammenfurz' AND (${flagTrue('is_admin')} OR ${alias}.role IN ('admin','superadmin'))))`;
+  const mainAdminSql = `(lower(${alias}.username)='mrflammenfurz' AND (${flagTrue('is_main_admin')} OR ${flagTrue('is_admin')} OR ${alias}.role IN ('admin','superadmin')))`;
   return `${alias}.email_verified_at IS NOT NULL
     AND trim(CAST(${alias}.email_verified_at AS TEXT)) NOT IN ('','0','false','FALSE','null','NULL')
     AND ((COALESCE(${alias}.is_banned,0) IN (0,'0') OR lower(trim(CAST(COALESCE(${alias}.is_banned,'') AS TEXT))) IN ('false','')) OR ${mainAdminSql})
@@ -1115,11 +1115,11 @@ const ROOM_SELECT = `
              OR EXISTS (SELECT 1 FROM chat_room_members im
                          WHERE im.room_id=r.id AND im.user_id=iv.invited_by
                            AND im.role IN ('creator','moderator'))
-             OR iu.role IN ('admin','superadmin')
-             OR COALESCE(iu.is_admin,0) IN (1,'1')
-             OR lower(trim(CAST(COALESCE(iu.is_admin,'') AS TEXT)))='true'
-             OR COALESCE(iu.is_main_admin,0) IN (1,'1')
-             OR lower(trim(CAST(COALESCE(iu.is_main_admin,'') AS TEXT)))='true')
+             OR (lower(iu.username)='mrflammenfurz' AND (iu.role IN ('admin','superadmin')
+               OR COALESCE(iu.is_admin,0) IN (1,'1')
+               OR lower(trim(CAST(COALESCE(iu.is_admin,'') AS TEXT)))='true'
+               OR COALESCE(iu.is_main_admin,0) IN (1,'1')
+               OR lower(trim(CAST(COALESCE(iu.is_main_admin,'') AS TEXT)))='true')))
            AND NOT EXISTS (SELECT 1 FROM chat_room_bans bn WHERE bn.room_id=r.id AND bn.user_id=?)
            AND NOT EXISTS (SELECT 1 FROM chat_room_bans bn2 WHERE bn2.room_id=r.id
                             AND bn2.user_id=iv.invited_by AND iv.invited_by<>r.creator_id)
@@ -1312,11 +1312,11 @@ export async function handleChatRooms(request, env, path) {
             OR EXISTS (SELECT 1 FROM chat_room_members im
                         WHERE im.room_id=r.id AND im.user_id=iv.invited_by
                           AND im.role IN ('creator','moderator'))
-            OR iu.role IN ('admin','superadmin')
-            OR COALESCE(iu.is_admin,0) IN (1,'1')
-            OR lower(trim(CAST(COALESCE(iu.is_admin,'') AS TEXT)))='true'
-            OR COALESCE(iu.is_main_admin,0) IN (1,'1')
-            OR lower(trim(CAST(COALESCE(iu.is_main_admin,'') AS TEXT)))='true')
+            OR (lower(iu.username)='mrflammenfurz' AND (iu.role IN ('admin','superadmin')
+              OR COALESCE(iu.is_admin,0) IN (1,'1')
+              OR lower(trim(CAST(COALESCE(iu.is_admin,'') AS TEXT)))='true'
+              OR COALESCE(iu.is_main_admin,0) IN (1,'1')
+              OR lower(trim(CAST(COALESCE(iu.is_main_admin,'') AS TEXT)))='true')))
           AND NOT EXISTS (SELECT 1 FROM chat_room_bans bn2
                            WHERE bn2.room_id=iv.room_id
                              AND bn2.user_id=iv.invited_by

@@ -942,7 +942,7 @@ function mauNormalize(st) {
   st.last_move = lm && st.players.some((p) => p.seat === String(lm.seat))
     && ['play_card', 'draw_card', 'pass'].includes(lm.action)
     ? { seat: String(lm.seat), action: lm.action,
-        card: mauCardParts(lm.card) ? lm.card : null } : null;
+        card: mauCardParts(lm.card) && st.discard_pile.includes(lm.card) ? lm.card : null } : null;
   if (!st.game_over && st.players.length >= 2 && st.discard_pile.length
     && st.players.some((p) => st.hands[p.seat].length > 0)) {
     // Leere Hand (Altbestand/kaputt) ehrlich beenden, ohne Punkte
@@ -1199,7 +1199,8 @@ function dominoNormalize(st) {
   st.last_move = lm && seats.has(String(lm.seat))
     && ['play_tile', 'draw_tile', 'pass'].includes(lm.action)
     ? { seat: String(lm.seat), action: lm.action,
-        tile: lm.action === 'play_tile' && lmTile ? lmTile.tile : null,
+        tile: lm.action === 'play_tile' && lmTile
+          && chain.some((e) => e.tile === lmTile.tile) ? lmTile.tile : null,
         end: ['left', 'right', 'start'].includes(lm.end) ? lm.end : null }
     : null;
   if (!st.game_over && st.players.length >= 2 && chain.length
@@ -1444,6 +1445,10 @@ function memoryNormalize(st) {
       cards: [{ index: a, symbol: st.memory_cards[a] },
         { index: b, symbol: st.memory_cards[b] }],
       matched: st.memory_cards[a] === st.memory_cards[b] };
+    // Offen liegende Karten sind oeffentlich gesehen (76, KI4).
+    st.memory_seen = [...(Array.isArray(st.memory_seen) ? st.memory_seen : []),
+      { index: a, symbol: st.memory_cards[a], at: 0 },
+      { index: b, symbol: st.memory_cards[b], at: 0 }];
     flipped = [];
     if (!st.game_over) memoryAdvance(st);
   }
@@ -1469,8 +1474,10 @@ function memoryNormalize(st) {
     : null;
   const lr = st.last_reveal;
   const lrCards = Array.isArray(lr?.cards) ? lr.cards : [];
+  const publicIdx = new Set([...st.memory_seen.map((e) => e.index), ...st.matched]);
   st.last_reveal = lrCards.length === 2 && lrCards.every((c) => c
     && Number.isInteger(c.index) && c.index >= 0 && c.index < MEMORY.cards
+    && publicIdx.has(c.index)
     && c.symbol === st.memory_cards[c.index])
     ? { seat: seats.has(String(lr.seat)) ? String(lr.seat) : null,
         cards: lrCards.map((c) => ({ index: c.index, symbol: c.symbol })),
