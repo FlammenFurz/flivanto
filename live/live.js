@@ -37,7 +37,7 @@
     room: null, me: null, rooms: [], localStream: null, screenStream: null,
     facingMode: 'user', micOn: true, cameraOn: true, pollTimer: null, heartbeatTimer: null,
     afterSignal: 0, afterMessage: 0, peers: new Map(), iceServers: [{urls:'stun:stun.l.google.com:19302'}],
-    guestRequested: false, hostFollow: null, layout: 'host-right', tileOrder: [], arrangeMode: false, arrangePick: null, guestCheckAt: 0, mediaPromise: null, mediaRestarting: false, videoWatchdog: null, micAvailable: false, cameraAvailable: false, mediaNotice: '', likeQueue: 0, likeTimer: null, selectedFrom: null, boardView:{mode:'3d',tilt:true,zoom:1,rot:0}, prevBoard:null, prevBoardType:'', kniffelKept:[false,false,false,false,false], mauWishCard:null, prevMau:null, dominoPick:null, prevDomino:null, lastDice:{key:'',bySeat:{}}, diceAnimKey:'', giftSig:'', busy: false, catalogSig:'', gameSig:'', battleSig:'', battleRooms:[], battleRoomsAt:0,
+    guestRequested: false, hostFollow: null, layout: 'host-right', tileOrder: [], arrangeMode: false, arrangePick: null, guestCheckAt: 0, mediaPromise: null, mediaRestarting: false, videoWatchdog: null, micAvailable: false, cameraAvailable: false, mediaNotice: '', likeQueue: 0, likeTimer: null, selectedFrom: null, boardView:{mode:'3d',tilt:true,zoom:1,rot:0}, prevBoard:null, prevBoardType:'', kniffelKept:[false,false,false,false,false], mauWishCard:null, prevMau:null, dominoPick:null, prevDomino:null, prevMemory:null, lastDice:{key:'',bySeat:{}}, diceAnimKey:'', giftSig:'', busy: false, catalogSig:'', gameSig:'', battleSig:'', battleRooms:[], battleRoomsAt:0,
     leaving:false, rejoining:false, giftSending:false, chatSending:false, gameBusy:'', likeErrorAt:0, leaveArmAt:0, roomsLoading:false,
     roomGen:0, mediaGen:0, followBusy:false, guestBusy:false, decideBusy:new Set(), flipBusy:false,
     screenBusy:false, shareBusy:false, battleBusy:false, giftPending:{}, likeSince:0, leavePromise:null,
@@ -976,7 +976,7 @@
     state.room = room; state.afterSignal = 0; state.afterMessage = 0; state.guestRequested = false;
     state.leaving = false; state.leaveArmAt = 0; state.likeQueue = 0; clearTimeout(state.likeTimer);
     state.battleRooms = []; state.battleRoomsAt = 0; state.gameSig = ''; state.catalogSig = '';
-    state.selectedFrom = null; state.prevBoard = null; state.prevBoardType = ''; state.mauWishCard = null; state.prevMau = null; state.dominoPick = null; state.prevDomino = null; els.giftMessage.textContent = ''; state.giftArm = {name:'',at:0}; clearTimeout(state.giftArmTimer);
+    state.selectedFrom = null; state.prevBoard = null; state.prevBoardType = ''; state.mauWishCard = null; state.prevMau = null; state.dominoPick = null; state.prevDomino = null; state.prevMemory = null; els.giftMessage.textContent = ''; state.giftArm = {name:'',at:0}; clearTimeout(state.giftArmTimer);
     state.likesShown = 0; state.pollFails = 0; state.hostHeartHint = false;
     state.guestRequestedAt = 0; state.guestStatusSeen = ''; state.guestWaitCancelledFor = null; state.guestWaitTimedOutFor = null;
     state.me = null; // Rolle aus dem alten Raum darf hier nichts ausloesen
@@ -2481,17 +2481,18 @@
     }
   }
 
-  /* Snapshot 60 (KI2, 1411-1420): Im Live-Spiele-Menue gibt es
-     genau sechs Spiele: Mensch aergere dich nicht, Vier gewinnt,
-     Tic-Tac-Toe, Kniffel, Mau-Mau und NEU Domino (🁢, 2-4 Spieler,
-     type 'domino' wie in der Engine). Alle anderen Spiele sind aus
+  /* Snapshot 61 (KI2, 1511-1520): Im Live-Spiele-Menue gibt es
+     genau sieben Spiele: Mensch aergere dich nicht, Vier gewinnt,
+     Tic-Tac-Toe, Kniffel, Mau-Mau, Domino und NEU Memory (🧠,
+     2-4 Spieler, type 'memory' wie in der Engine, mit KI3/KI4
+     abgestimmt). Alle anderen Spiele sind aus
      Auswahl/Start/Anzeige entfernt, keine Platzhalter, keine Bots
      (nur Host + Gaeste). Der Filter greift auch, falls eine alte
      games.js-Liste laedt. */
-  const LIVE_GAME_TYPES = ['ludo','vier-gewinnt','tic-tac-toe','kniffel','mau-mau','domino'];
-  const LIVE_GAME_TITLES = {ludo:'Mensch ärgere dich nicht','vier-gewinnt':'Vier gewinnt','tic-tac-toe':'Tic-Tac-Toe',kniffel:'Kniffel','mau-mau':'Mau-Mau',domino:'Domino'};
+  const LIVE_GAME_TYPES = ['ludo','vier-gewinnt','tic-tac-toe','kniffel','mau-mau','domino','memory'];
+  const LIVE_GAME_TITLES = {ludo:'Mensch ärgere dich nicht','vier-gewinnt':'Vier gewinnt','tic-tac-toe':'Tic-Tac-Toe',kniffel:'Kniffel','mau-mau':'Mau-Mau',domino:'Domino',memory:'Memory'};
   function renderCatalog(){
-    const sig = 'ludo-vier-gewinnt-tictactoe-kniffel-mau-mau-domino|' + isHost();
+    const sig = 'ludo-vier-gewinnt-tictactoe-kniffel-mau-mau-domino-memory|' + isHost();
     if(sig === state.catalogSig && els.gameCatalog.children.length) return;
     state.catalogSig = sig;
     if(els.gameHint) els.gameHint.textContent = isHost()
@@ -2521,11 +2522,15 @@
       <button class="game-card game-card-domino" type="button" data-game="domino" ${isHost() ? '' : 'disabled'}>
         <span class="icon">🁢</span><strong>Domino</strong>
         <small>2–4 Spieler · nur Multiplayer · Stein an ein offenes Ende legen</small>
+      </button>
+      <button class="game-card game-card-memory" type="button" data-game="memory" ${isHost() ? '' : 'disabled'}>
+        <span class="icon">🧠</span><strong>Memory</strong>
+        <small>2–4 Spieler · nur Multiplayer · Paare finden, Paar = nochmal dran</small>
       </button>`;
     $$('[data-game]',els.gameCatalog).forEach(b=>b.onclick=()=>startGame(b.dataset.game));
   }
   async function startGame(type){
-    if(!LIVE_GAME_TYPES.includes(type)){ toast('Im Live gibt es nur Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau und Domino.'); return; }
+    if(!LIVE_GAME_TYPES.includes(type)){ toast('Im Live gibt es nur Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino und Memory.'); return; }
     if(!isHost()){ toast('Nur der Host startet ein Spiel.'); return; }
     await gameAction('start',{type});
   }
@@ -2544,7 +2549,7 @@
     }
     if(state.gameBusy) return;
     state.gameBusy = action;
-    $$('[data-game-action],[data-board],[data-c4-column],[data-ttt-cell],[data-kniffel-keep],[data-mau],[data-domino]',els.activeGame).forEach(b=>setBusy(b,true));
+    $$('[data-game-action],[data-board],[data-c4-column],[data-ttt-cell],[data-kniffel-keep],[data-mau],[data-domino],[data-memory]',els.activeGame).forEach(b=>setBusy(b,true));
     $$('[data-game]',els.gameCatalog).forEach(b=>setBusy(b,true));
     let rendered = false;
     try{
@@ -2609,7 +2614,7 @@
      (game.your_turn / game.movable / game.dice). Moegliche Felder
      leuchten nach denselben vereinfachten Regeln, die der Server
      prueft; gesendet wird erst beim Tippen aufs Zielfeld. */
-  const TURN_GAMES = ['ludo','vier-gewinnt','tic-tac-toe','kniffel','mau-mau','domino']; // Snapshot 60: genau diese sechs Spiele im Live
+  const TURN_GAMES = ['ludo','vier-gewinnt','tic-tac-toe','kniffel','mau-mau','domino','memory']; // Snapshot 61: genau diese sieben Spiele im Live
   const MILL_ADJ = [[1,9],[0,2,4],[1,14],[4,10],[1,3,5,7],[4,13],[7,11],[4,6,8],[7,12],[0,10,21],[3,9,11,18],[6,10,15],[8,13,17],[5,12,14,20],[2,13,23],[11,16],[15,17,19],[12,16],[10,19,21],[16,18,20,22],[13,19],[9,18,22],[19,21,23],[14,22]];
   const MILL_XY = [[0,0],[3,0],[6,0],[1,1],[3,1],[5,1],[2,2],[3,2],[4,2],[0,3],[1,3],[2,3],[4,3],[5,3],[6,3],[2,4],[3,4],[4,4],[1,5],[3,5],[5,5],[0,6],[3,6],[6,6]];
   function myGameIdx(game){ return (game.players || []).findIndex(p=>Number(p.user_id) === Number(state.me?.user_id)); }
@@ -3688,6 +3693,166 @@
       + sidePicker + handHtml + moveButtons
       + (active && game.is_player && !myTurn ? '<p class="panel-note">⏳ Warte auf deinen Zug – du siehst jeden gelegten und gezogenen Stein hier am Tisch.</p>' : '');
   }
+  /* Snapshot 61 (KI2, 1511-1520): Memory im Live, echt spielbar,
+     siebtes Spiel (type 'memory', mit KI3/KI4 abgestimmt).
+     Vertrag mit der Engine: State-View-Felder cards (oder board/
+     deck/tiles; Karte = null | 'Symbol' | {symbol|icon|value,
+     face_up|flipped|open, matched|found, owner_seat}), flipped/
+     open_cards [Index], matched/found [Index oder [i,j]-Paare],
+     pairs/scores {seat:n}, total_pairs, phase
+     'flip'|'ended', last_move {seat,action,index,matched}.
+     Felder direkt am Spielstand oder verschachtelt unter memory.
+     Zug ueber /live/game/move:
+     {action:'flip_card',index,card_index,position,cell}.
+     WICHTIG: Das Symbol einer verdeckten Karte wird NIE angezeigt
+     (auch nicht im aria-label), selbst wenn der Server es mitschickt;
+     sichtbar ist es nur bei face_up/matched. Nur Host + Gaeste
+     spielen, keine Bots, Zuschauer sehen nur offene Karten. */
+  function memoryIndexList(v){
+    const out = new Set();
+    const add = x => { const n = Number(x); if(Number.isInteger(n) && n >= 0) out.add(n); };
+    if(Array.isArray(v)) v.forEach(e=>{
+      if(Array.isArray(e)) e.forEach(add);
+      else if(e && typeof e === 'object'){ add(e.index ?? e.card_index ?? e.position ?? e.cell); }
+      else add(e);
+    });
+    else if(v && typeof v === 'object') Object.keys(v).forEach(k=>{ if(v[k]) add(k); });
+    return out;
+  }
+  function memoryView(game){
+    const nest = (game.memory && typeof game.memory === 'object' && !Array.isArray(game.memory)) ? game.memory : null;
+    const pick = k => (nest && nest[k] !== undefined) ? nest[k] : game[k];
+    const raw = pick('cards') ?? pick('board') ?? pick('deck') ?? pick('tiles');
+    const flippedSet = memoryIndexList(pick('flipped') ?? pick('open_cards') ?? pick('face_up_cards') ?? pick('revealed'));
+    const matchedSet = memoryIndexList(pick('matched') ?? pick('found') ?? pick('paired') ?? pick('matched_cards'));
+    const cards = (Array.isArray(raw) ? raw : []).map((c,i)=>{
+      let symbol = '', faceUp = flippedSet.has(i), matched = matchedSet.has(i), owner = null;
+      if(typeof c === 'string') symbol = c;
+      else if(c && typeof c === 'object'){
+        symbol = String(c.symbol ?? c.icon ?? c.value ?? c.face ?? c.emoji ?? '');
+        faceUp = faceUp || !!(c.face_up ?? c.flipped ?? c.open ?? c.revealed ?? c.is_open);
+        matched = matched || !!(c.matched ?? c.found ?? c.paired ?? c.is_matched);
+        owner = c.owner_seat ?? c.owner ?? c.found_by_seat ?? null;
+      }
+      if(matched) faceUp = true;
+      /* Verdeckt = Symbol verwerfen, damit es nirgends (DOM/aria/
+         Titel) auftaucht, auch wenn der Server es mitliefert. */
+      return {index:i,symbol:faceUp ? symbol : '',face_up:faceUp,matched,owner_seat:owner};
+    });
+    const pairsRaw = pick('pairs') ?? pick('pairs_found') ?? game.scores ?? {};
+    const pairs = {};
+    if(pairsRaw && typeof pairsRaw === 'object')
+      Object.entries(pairsRaw).forEach(([k,v])=>{ const n = Number(v?.pairs ?? v); if(Number.isFinite(n)) pairs[k] = n; });
+    const players = game.players || [];
+    const pairOf = p => pairs[p.seat] ?? pairs[p.user_id] ?? 0;
+    const matchedCount = cards.filter(c=>c.matched).length;
+    const totalPairs = Number(pick('total_pairs') ?? pick('pair_count'))
+      || (cards.length ? Math.floor(cards.length / 2) : 0);
+    const phase = pick('phase') || (game.status === 'ended' ? 'ended' : 'flip');
+    const ended = phase === 'ended' || game.status === 'ended'
+      || (totalPairs > 0 && matchedCount >= totalPairs * 2);
+    const best = players.length ? Math.max(...players.map(pairOf)) : 0;
+    const leaders = players.filter(p=>pairOf(p) === best && best > 0);
+    return {cards,flipped:cards.filter(c=>c.face_up && !c.matched).map(c=>c.index),
+      matched:cards.filter(c=>c.matched).map(c=>c.index),pairs,pairOf,
+      total_pairs:totalPairs,found_pairs:Math.floor(matchedCount / 2),
+      phase,ended,draw:ended && leaders.length > 1,leaders,best,
+      can_flip:pick('can_flip'),last_move:pick('last_move') || null};
+  }
+  function memoryLegal(view,index){
+    const c = view.cards[index];
+    if(!c || view.ended || c.face_up || c.matched) return false;
+    if(view.can_flip === false) return false;
+    /* Zwei Karten offen (kein Paar): Server dreht sie zurueck bzw.
+       wechselt den Zug; bis dahin ehrlich keine dritte Karte. */
+    if(view.flipped.length >= 2) return false;
+    return true;
+  }
+  function memoryColumns(n){
+    if(n <= 12) return 4;
+    if(n <= 16) return 4;
+    if(n <= 20) return 5;
+    return 6;
+  }
+  function memoryHtml(game){
+    const view = memoryView(game);
+    const players = game.players || [];
+    const active = game.status === 'active' && !view.ended;
+    const myTurn = active && !!game.is_player && !!game.your_turn;
+    /* Animationen nur bei echtem Wechsel seit dem letzten Server-
+       Stand (kein Neu-Animieren beim Poll). */
+    const key = (state.room?.id || '') + '|' + players.map(p=>p.seat ?? p.user_id).join(',')
+      + '|' + view.cards.length;
+    const prev = state.prevMemory && state.prevMemory.key === key ? state.prevMemory : null;
+    const wasOpen = new Set(prev ? prev.open : []);
+    const lastMoveKey = JSON.stringify(view.last_move || null);
+    const lastMoveChanged = !!prev && prev.lastMove !== lastMoveKey && !!view.last_move;
+    state.prevMemory = {key,open:view.cards.filter(c=>c.face_up).map(c=>c.index),lastMove:lastMoveKey};
+    const turnSeat = game.turn_seat;
+    const scoreHtml = players.length ? `<div class="memory-scores" aria-label="Gefundene Paare je Spieler">`
+      + players.map((p,pi)=>{
+        const isTurn = active && String(turnSeat) === String(p.seat);
+        const justMoved = lastMoveChanged && String(view.last_move?.seat) === String(p.seat);
+        return `<span class="memory-score${isTurn ? ' is-turn' : ''}${justMoved ? ' just-moved' : ''}" style="--player:${playerColor(game,pi)[0]}">
+          <i class="player-dot" style="background:${playerColor(game,pi)[0]}"></i>${esc(nameOf(p))}
+          <strong>${view.pairOf(p)} ${view.pairOf(p) === 1 ? 'Paar' : 'Paare'}</strong>${isTurn ? '<small>dran</small>' : ''}
+        </span>`;
+      }).join('') + '</div>' : '';
+    const chips = [
+      view.total_pairs ? `<span class="memory-chip">🧠 ${view.found_pairs}/${view.total_pairs} Paare gefunden</span>` : '',
+      active && view.flipped.length === 1 ? '<span class="memory-chip is-open-chip">Eine Karte offen – zweite suchen!</span>' : '',
+      active && view.flipped.length >= 2 ? '<span class="memory-chip">Kein Paar – Karten drehen sich wieder um.</span>' : '',
+      view.ended && !view.draw ? '<span class="memory-chip is-ended">🏁 Alle Paare gefunden</span>' : ''
+    ].filter(Boolean).join('');
+    let lastText = '';
+    if(view.last_move && (active || view.ended)){
+      const lm = view.last_move;
+      const who = players.find(p=>String(p.seat) === String(lm.seat));
+      const mine = who && Number(who.user_id) === Number(state.me?.user_id);
+      const name = mine ? 'Du' : who ? esc(nameOf(who)) : 'Ein Spieler';
+      if(lm.matched || lm.action === 'match')
+        lastText = name + (mine ? ' fandest ein Paar – du bist nochmal dran!' : ' fand ein Paar und ist nochmal dran.');
+      else if(lm.action === 'flip_card' || lm.action === 'flip' || lm.index != null)
+        lastText = name + (mine ? ' decktest eine Karte auf.' : ' deckte eine Karte auf.');
+    }
+    const cols = memoryColumns(view.cards.length);
+    const gridHtml = view.cards.length
+      ? `<div class="memory-grid" style="--memory-cols:${cols}" role="group" aria-label="Memory-Karten, ${view.cards.length} Karten">`
+        + view.cards.map(c=>{
+          const legal = myTurn && memoryLegal(view,c.index);
+          const justFlipped = !!prev && c.face_up && !wasOpen.has(c.index);
+          const ownerIdx = c.owner_seat == null ? -1
+            : players.findIndex(p=>String(p.seat) === String(c.owner_seat));
+          const cls = 'memory-tile'
+            + (c.matched ? ' is-matched' : c.face_up ? ' is-open' : ' is-hidden')
+            + (legal ? ' is-legal' : '')
+            + (justFlipped ? ' just-flipped' : '');
+          const label = c.matched ? 'Gefundenes Paar: ' + (c.symbol || 'Karte')
+            : c.face_up ? 'Offene Karte: ' + (c.symbol || 'Karte')
+            : 'Verdeckte Karte ' + (c.index + 1) + (legal ? ' – antippen zum Aufdecken' : '');
+          const style = ownerIdx >= 0 ? ` style="--player:${playerColor(game,ownerIdx)[0]}"` : '';
+          return `<button type="button" class="${cls}"${style} data-memory="1" data-memory-card="${c.index}" aria-label="${esc(label)}" aria-disabled="${myTurn && !legal ? 'true' : 'false'}" ${myTurn ? '' : 'disabled'}><span class="memory-tile-inner" aria-hidden="true"><span class="memory-tile-back">✦</span><span class="memory-tile-face">${c.face_up ? esc(c.symbol || '🧠') : ''}</span></span></button>`;
+        }).join('') + '</div>'
+      : '<p class="panel-note">🧠 Die Karten werden gemischt …</p>';
+    let endHtml = '';
+    if(view.ended && game.winner_seat == null && !game.winner && game.winner_id == null && !view.draw){
+      const winner = view.leaders.length === 1 ? view.leaders[0] : null;
+      if(winner) endHtml = `<p class="win-banner"><span aria-hidden="true">🎉🏆🎉</span><strong>Gewinner: ${esc(nameOf(winner))} – ${view.best} ${view.best === 1 ? 'Paar' : 'Paare'}!</strong></p>`;
+    }
+    const lobbyNote = game.status === 'lobby'
+      ? '<p class="panel-note">🧠 Memory für 2–4 Spieler. Zwei gleiche Karten aufdecken = Paar gefunden und nochmal dran. Nur Host und Gäste spielen, keine Bots.</p>' : '';
+    return lobbyNote + endHtml
+      + `<div class="card-table memory-table" aria-label="Memory Tisch">
+          ${scoreHtml}
+          ${gridHtml}
+          ${chips ? `<div class="memory-chips">${chips}</div>` : ''}
+          ${lastText ? `<p class="memory-last-move" aria-live="polite">${lastText}</p>` : ''}
+        </div>`
+      + (active && !game.is_player
+        ? '<p class="panel-note">👁 Du siehst zu: Verdeckte Karten bleiben auch für dich verdeckt, offen siehst du nur aufgedeckte Karten und gefundene Paare.</p>'
+        : active && game.is_player && !myTurn
+        ? '<p class="panel-note">⏳ Warte auf deinen Zug – jede aufgedeckte Karte siehst du hier am Tisch.</p>' : '');
+  }
   function renderGame(){
     renderCatalog();
     let game = state.room?.game;
@@ -3757,7 +3922,7 @@
       // Alt-Spiel aus frueherer Version: nicht anzeigen/spielen,
       // Host kann es ehrlich schliessen, dann neu waehlen.
       els.activeGame.innerHTML = `<h3>Spiel wird neu gebaut</h3>
-        <p class="game-message">Im Live gibt es nur Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau und Domino.</p>
+        <p class="game-message">Im Live gibt es nur Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino und Memory.</p>
         <div class="game-players">${playersHtml}</div>
         <div class="game-actions">${isHost() ? gameButton('Altes Spiel schließen','finish') : ''}</div>`;
       $$('[data-game-action]',els.activeGame).forEach(b=>b.onclick=()=>{
@@ -3772,7 +3937,7 @@
       const turnPlayer = (game.players || []).find(p=>String(p.seat) === String(game.turn_seat));
       const mauPending = game.type === 'mau-mau' ? mauView(game).pending_draw : 0;
       body += game.your_turn
-        ? '<p class="turn-note is-mine">▶ Du bist dran' + (game.type === 'ludo' && game.phase === 'roll' ? ' – würfle selbst!' : game.type === 'vier-gewinnt' ? ' – Spalte antippen!' : game.type === 'tic-tac-toe' ? ' – freies Feld antippen!' : game.type === 'kniffel' ? (kniffelRollsLeft(game) > 0 ? ' – würfle selbst (bis 3-mal), dann Kategorie wählen!' : ' – Kategorie wählen!') : game.type === 'mau-mau' ? (mauPending > 0 ? ' – ' + mauPending + ' Karten ziehen oder passende 7 legen!' : ' – leuchtende Karte legen oder ziehen!') : game.type === 'domino' ? ' – leuchtenden Stein an ein offenes Ende legen oder ziehen!' : '') + '</p>'
+        ? '<p class="turn-note is-mine">▶ Du bist dran' + (game.type === 'ludo' && game.phase === 'roll' ? ' – würfle selbst!' : game.type === 'vier-gewinnt' ? ' – Spalte antippen!' : game.type === 'tic-tac-toe' ? ' – freies Feld antippen!' : game.type === 'kniffel' ? (kniffelRollsLeft(game) > 0 ? ' – würfle selbst (bis 3-mal), dann Kategorie wählen!' : ' – Kategorie wählen!') : game.type === 'mau-mau' ? (mauPending > 0 ? ' – ' + mauPending + ' Karten ziehen oder passende 7 legen!' : ' – leuchtende Karte legen oder ziehen!') : game.type === 'domino' ? ' – leuchtenden Stein an ein offenes Ende legen oder ziehen!' : game.type === 'memory' ? (memoryView(game).flipped.length ? ' – zweite Karte antippen, finde das Paar!' : ' – verdeckte Karte antippen!') : '') + '</p>'
         : turnPlayer ? `<p class="turn-note">⏳ ${esc(nameOf(turnPlayer))} ist dran.</p>` : '';
     }
     if(game.type === 'vier-gewinnt') body += c4Html(game,changedCells);
@@ -3834,10 +3999,11 @@
     }
     if(game.type === 'mau-mau') body += mauHtml(game);
     if(game.type === 'domino') body += dominoHtml(game);
+    if(game.type === 'memory') body += memoryHtml(game);
 
     const actions = [];
     if(game.status === 'lobby'){
-      const meta = ['ludo','kniffel','mau-mau','domino'].includes(game.type) ? {min:2,max:4} : ['vier-gewinnt','tic-tac-toe'].includes(game.type) ? {min:2,max:2} : null;
+      const meta = ['ludo','kniffel','mau-mau','domino','memory'].includes(game.type) ? {min:2,max:4} : ['vier-gewinnt','tic-tac-toe'].includes(game.type) ? {min:2,max:2} : null;
       const count = (game.players || []).length;
       if(!game.is_player && !isHost() && isPublisher()) actions.push(gameButton(game.is_invited ? 'Einladung annehmen' : 'Spiel beitreten','join',{},true));
       else if(!game.is_player && !isHost()) body += '<p class="panel-note">Zuschauer sehen zu. Tippe auf 🙋 Gast werden – als Gast kannst du mitspielen, wenn der Host dich annimmt.</p>';
@@ -3848,7 +4014,7 @@
     if(game.status === 'active' && game.is_player){
       const map = {
         ludo: game.your_turn && game.phase === 'roll' ? [['🎲 Selbst würfeln','roll']] : []
-        /* Vier gewinnt/Tic-Tac-Toe/Kniffel/Mau-Mau/Domino haben ihre
+        /* Vier gewinnt/Tic-Tac-Toe/Kniffel/Mau-Mau/Domino/Memory haben ihre
            eigenen Bedienelemente am Brett/Tisch. */
       };
       (map[game.type] || []).forEach(([label,action,extra])=>actions.push(
@@ -3867,8 +4033,9 @@
       body += `<p class="win-banner"><span aria-hidden="true">🎉🏆🎉</span><strong>Gewinner: ${esc(nameOf(winnerPlayer))}</strong></p>`;
     }else if(game.status === 'ended' && (game.draw
         || (game.type === 'vier-gewinnt' && c4Board(game).every(Boolean) && !c4WinLine(game,c4Board(game)).length)
-        || (game.type === 'tic-tac-toe' && tttBoard(game).every(Boolean) && !tttWinLine(game,tttBoard(game)).length))){
-      body += `<p class="win-banner"><span aria-hidden="true">🤝</span><strong>Unentschieden – Brett voll, keine ${game.type === 'tic-tac-toe' ? 'Dreierreihe' : 'Viererreihe'}.</strong></p>`;
+        || (game.type === 'tic-tac-toe' && tttBoard(game).every(Boolean) && !tttWinLine(game,tttBoard(game)).length)
+        || (game.type === 'memory' && memoryView(game).draw))){
+      body += `<p class="win-banner"><span aria-hidden="true">🤝</span><strong>Unentschieden – Brett voll, ${game.type === 'memory' ? 'gleich viele Paare' : 'keine ' + (game.type === 'tic-tac-toe' ? 'Dreierreihe' : 'Viererreihe')}.</strong></p>`;
     }
     /* Scroll-Position des Spiel-Sheets + Fokus merken und danach
        wiederherstellen: kein Springen/Flackern beim Wechsel. */
@@ -3892,12 +4059,12 @@
     // Zuschauer im laufenden Spiel: Steuerung sichtbar, aber ehrlich
     // deaktiviert statt Fehler nach jedem Tippen (Ton bleibt an).
     if(game.status === 'active' && !game.is_player)
-      $$('[data-game-action],[data-board],[data-c4-column],[data-ttt-cell],[data-kniffel-keep],[data-mau],[data-domino]',els.activeGame)
+      $$('[data-game-action],[data-board],[data-c4-column],[data-ttt-cell],[data-kniffel-keep],[data-mau],[data-domino],[data-memory]',els.activeGame)
         .forEach(b=>{ b.disabled = true; });
     // Jeder wuerfelt/zieht nur selbst am eigenen Zug: fremder Zug =
     // Steuerung ehrlich aus (Gegnerzug laeuft sichtbar animiert).
     if(game.status === 'active' && game.is_player && TURN_GAMES.includes(game.type) && !game.your_turn)
-      $$('[data-game-action],[data-board],[data-c4-column],[data-ttt-cell],[data-kniffel-keep],[data-mau],[data-domino]',els.activeGame)
+      $$('[data-game-action],[data-board],[data-c4-column],[data-ttt-cell],[data-kniffel-keep],[data-mau],[data-domino],[data-memory]',els.activeGame)
         .forEach(b=>{ if(!['leave','finish','end'].includes(b.dataset.gameAction)) b.disabled = true; });
     $$('[data-board-view]',els.activeGame).forEach(b=>b.onclick=()=>{
       /* Ansicht-Wechsel ohne Neuzeichnen: nur CSS-Variablen/Klassen,
@@ -4027,6 +4194,20 @@
       if(action !== 'draw_tile' && action !== 'pass') return;
       state.dominoPick = null;
       gameAction('move',{action});
+    });
+    $$('[data-memory-card]',els.activeGame).forEach(b=>{
+      b.onclick=()=>{
+        if(b.disabled) return;
+        const index = Number(b.dataset.memoryCard), view = memoryView(game);
+        if(!game.is_player || !game.your_turn){ toast('Nur der Spieler am Zug deckt Karten auf.'); return; }
+        if(!memoryLegal(view,index)){
+          toast(view.cards[index]?.matched ? 'Dieses Paar ist schon gefunden.'
+            : view.cards[index]?.face_up ? 'Diese Karte liegt schon offen – tippe eine zweite verdeckte Karte an.'
+            : 'Diese Karte kann gerade nicht aufgedeckt werden.');
+          return;
+        }
+        gameAction('move',{action:'flip_card',index,card_index:index,position:index,cell:index});
+      };
     });
   }
 
@@ -4497,7 +4678,7 @@
   }
 
   bind(); loadLayoutPrefs(); renderGifts(); renderCatalog(); loadRooms();
-  window.FlivantoLive = {loadRooms,startLive,joinRoom,leaveRoom,enableMedia,retryMicrophone,retryCamera,flipCamera,fullMediaRestart,stopYoutubeInShell,state,faceFilters:faceCtrl,liveGameTypes:LIVE_GAME_TYPES,giftCount:gifts.length,tictactoe:{board:tttBoard,winLine:tttWinLine,legalCells:tttLegalCells},kniffel:{diceOf:kniffelDiceOf,rollsLeft:kniffelRollsLeft},maumau:{parseCard:parseMauCard,view:mauView,html:mauHtml,cardLabel:mauCardLabel},domino:{parseTile:parseDominoTile,view:dominoView,html:dominoHtml,tileLabel:dominoTileLabel,sides:dominoSides},playerColor,dieHtml,playerDiceHtml,observeDice};
+  window.FlivantoLive = {loadRooms,startLive,joinRoom,leaveRoom,enableMedia,retryMicrophone,retryCamera,flipCamera,fullMediaRestart,stopYoutubeInShell,state,faceFilters:faceCtrl,liveGameTypes:LIVE_GAME_TYPES,giftCount:gifts.length,tictactoe:{board:tttBoard,winLine:tttWinLine,legalCells:tttLegalCells},kniffel:{diceOf:kniffelDiceOf,rollsLeft:kniffelRollsLeft},maumau:{parseCard:parseMauCard,view:mauView,html:mauHtml,cardLabel:mauCardLabel},domino:{parseTile:parseDominoTile,view:dominoView,html:dominoHtml,tileLabel:dominoTileLabel,sides:dominoSides},memory:{view:memoryView,html:memoryHtml,legal:memoryLegal,columns:memoryColumns},playerColor,dieHtml,playerDiceHtml,observeDice};
 })();
 
 /* Snapshot 37: Logo fuehrt ueber die Shell nach Home, nicht Shell in Shell. */

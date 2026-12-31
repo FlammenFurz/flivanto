@@ -1207,3 +1207,44 @@ button.mau-draw-pile:not(:disabled):hover .mau-back-card,button.mau-draw-pile:no
   .domino-hand .domino-hand-tile.is-drawn,.domino-side,.domino-chip.is-blocked{animation:none!important}
   .domino-hand .domino-hand-tile,.domino-back,.domino-side-btn{transition:none}
 }
+
+/* Snapshot 61 (KI2, 1511-1520): Memory im Live (7. Spiel).
+   Karten mit echter 3D-Drehung, gefundene Paare in Spielerfarbe,
+   verdeckte Karten zeigen nur das Muster (nie das Symbol). */
+.game-card-memory{width:100%;min-height:118px}
+.game-card-memory .icon{font-size:38px}
+.game-card-memory strong{font-size:20px}
+.memory-table{display:grid;justify-items:center;gap:14px}
+.memory-scores{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;width:100%}
+.memory-score{display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border-radius:999px;border:2px solid transparent;background:rgba(255,255,255,.1);color:#fff;font-size:13px;font-weight:900}
+.memory-score strong{color:#fde68a}
+.memory-score small{color:#bbf7d0;font-weight:1000}
+.memory-score.is-turn{border-color:#4ade80;background:rgba(74,222,128,.16);box-shadow:0 0 16px rgba(74,222,128,.45)}
+.memory-score.just-moved{animation:mauOpponentPulse .7s ease}
+.memory-grid{display:grid;grid-template-columns:repeat(var(--memory-cols,4),minmax(0,1fr));gap:8px;width:100%;max-width:520px;perspective:900px}
+.memory-tile{aspect-ratio:3/4;padding:0;border:0;background:none;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.memory-tile-inner{position:relative;display:block;width:100%;height:100%;transform-style:preserve-3d;transition:transform .5s cubic-bezier(.2,.8,.3,1)}
+.memory-tile.is-open .memory-tile-inner,.memory-tile.is-matched .memory-tile-inner{transform:rotateY(180deg)}
+.memory-tile-back,.memory-tile-face{position:absolute;inset:0;display:grid;place-items:center;border-radius:14px;backface-visibility:hidden;-webkit-backface-visibility:hidden;font-size:clamp(24px,7vw,38px)}
+.memory-tile-back{border:3px solid #fff;background:repeating-linear-gradient(45deg,#7c3aed 0 8px,#4c1d95 8px 16px);color:#fde68a;box-shadow:0 8px 14px rgba(0,0,0,.45);transition:transform .2s ease,box-shadow .2s ease}
+.memory-tile-face{transform:rotateY(180deg);border:2px solid rgba(0,0,0,.25);background:linear-gradient(155deg,#fff7ed,#fde68a);color:#431407;box-shadow:0 8px 14px rgba(0,0,0,.4)}
+.memory-tile.is-matched .memory-tile-face{border:3px solid var(--player,#4ade80);background:linear-gradient(155deg,#f0fdf4,#bbf7d0);box-shadow:0 0 16px var(--player,rgba(74,222,128,.7))}
+.memory-tile.is-legal .memory-tile-back{outline:3px solid #4ade80;box-shadow:0 0 16px rgba(74,222,128,.6),0 8px 14px rgba(0,0,0,.45)}
+.memory-tile.is-legal:hover .memory-tile-back,.memory-tile.is-legal:focus-visible .memory-tile-back{transform:translateY(-5px) rotate(-2deg)}
+.memory-tile.just-flipped .memory-tile-inner{animation:memoryFlip .55s cubic-bezier(.2,.8,.3,1)}
+@keyframes memoryFlip{0%{transform:rotateY(0) scale(1.06)}100%{transform:rotateY(180deg) scale(1)}}
+.memory-tile:disabled{cursor:not-allowed}
+.memory-tile:disabled .memory-tile-back{opacity:.85}
+.memory-chips{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
+.memory-chip{padding:6px 12px;border-radius:999px;background:rgba(255,255,255,.14);color:#fff;font-size:13px;font-weight:1000}
+.memory-chip.is-open-chip{background:rgba(74,222,128,.3);outline:2px solid #4ade80}
+.memory-chip.is-ended{background:rgba(251,191,36,.85);color:#111}
+.memory-last-move{margin:0;color:#dcfce7;font-weight:900;text-align:center}
+@media (max-width:430px){
+  .memory-grid{gap:6px}
+  .memory-tile-back,.memory-tile-face{border-radius:11px}
+}
+@media (prefers-reduced-motion:reduce){
+  .memory-score.just-moved,.memory-tile.just-flipped .memory-tile-inner{animation:none!important}
+  .memory-tile-inner,.memory-tile-back{transition:none}
+}
