@@ -610,31 +610,38 @@
        konto/data-Wrapper und ueber owner_id/account_id/
        user_name/owner_username erkennen - ein fremdes Echo in
        irgendeiner Quelle ist nie ein Erfolgsbeweis. */
-    var inner = data && data.data && typeof data.data === 'object'
-      ? data.data : null;
+    /* Snapshot 80 (3462): auch result/response/payload-Wrapper
+       und camelCase-Felder (userId/userName) sind Echo-Quellen -
+       ein fremdes Konto darin ist nie ein Erfolgsbeweis. */
+    var wraps = [data && data.data, data && data.result,
+      data && data.response, data && data.payload].filter(
+      function (o) { return o && typeof o === 'object'; });
     var objs = [data, data && data.profile, data && data.user,
       data && data.wallet, data && data.me, data && data.account,
-      data && data.owner, data && data.konto, inner,
-      inner && inner.profile, inner && inner.user,
-      inner && inner.wallet, inner && inner.me,
-      inner && inner.account];
-    var idFields = ['user_id', 'owner_id', 'account_id'];
+      data && data.owner, data && data.konto];
+    var idObjs = [data && data.user, data && data.me,
+      data && data.account, data && data.owner, data && data.konto];
+    wraps.forEach(function (w) {
+      objs.push(w, w.profile, w.user, w.wallet, w.me, w.account,
+        w.owner, w.konto);
+      idObjs.push(w.user, w.me, w.account, w.owner, w.konto);
+    });
+    var idFields = ['user_id', 'owner_id', 'account_id',
+      'userId', 'ownerId', 'accountId'];
     var idBad = objs.some(function (o) {
       if (!o || typeof o !== 'object') return false;
       return idFields.some(function (f) {
         return f in o && (!validId(o[f]) || !validId(ownId) ||
           intVal(o[f]) !== intVal(ownId));
       });
-    }) || [data && data.user, data && data.me, data && data.account,
-      data && data.owner, data && data.konto,
-      inner && inner.user, inner && inner.me,
-      inner && inner.account].some(function (o) {
+    }) || idObjs.some(function (o) {
         return !!(o && typeof o === 'object' && 'id' in o &&
           (!validId(o.id) || !validId(ownId) ||
            intVal(o.id) !== intVal(ownId)));
       });
     if (idBad) return true;
-    var nameFields = ['username', 'user_name', 'owner_username'];
+    var nameFields = ['username', 'user_name', 'owner_username',
+      'userName', 'ownerUsername', 'account_username'];
     return objs.some(
       function (o) {
         if (!o || typeof o !== 'object') return false;
@@ -645,6 +652,23 @@
             o[f].trim().toLowerCase() !== own;
         });
       });
+  }
+  /* Snapshot 80 (3463): alle Echo-Container einer Antwort
+     (oben, profile/user/me/account und data/result/response/
+     payload-Wrapper samt Unterobjekten) - Erfolg nur, wenn
+     jede vorhandene Quelle denselben eigenen Wert meldet. */
+  function echoSources(data) {
+    var out = [data, data && data.profile, data && data.user,
+      data && data.me, data && data.account];
+    [data && data.data, data && data.result, data && data.response,
+     data && data.payload].forEach(function (w) {
+      if (w && typeof w === 'object') {
+        out.push(w, w.profile, w.user, w.me, w.account);
+      }
+    });
+    return out.filter(function (o) {
+      return o && typeof o === 'object';
+    });
   }
   /* Snapshot 78 (3261): Stadt/Entfernung nur bei ausdruecklichem
      Opt-in und ohne Widerspruch - ein ausdrueckliches Aus
@@ -668,11 +692,17 @@
      genaue Daten werden nirgends gezeigt. */
   function safeCityName(v) {
     var t = strVal(v).replace(/\s+/g, ' ').trim();
+    /* Snapshot 80 (3461): auch Weg/Platz/Damm/Ufer/Steig-Strassen,
+       'Am Markt'-Formen, URL-artige ('evil.de') und Symbol-/
+       Emoji-Texte sind keine Stadt - nur Buchstaben, Leerzeichen,
+       Bindestrich, Apostroph, Punkt (St. Peter) und Klammern
+       (Frankfurt (Oder)) bleiben als Stadtname stehen. */
     if (!t || t.length > 60 || /\d/.test(t) ||
-        /[@,;\/\\]/.test(t) ||
-        /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/.test(t) ||
+        /[@,;\/\\]/.test(t) || /\S\.\S/.test(t) ||
+        !/^[\p{L}][\p{L}\s.'’()\-]*$/u.test(t) ||
+        /^(am|an der|im|in der|bei|hinter|vor dem|unter den)\s/i.test(t) ||
         /\b(str\.|hausnummer|postfach|etage|wohnung|adresse)\b/i.test(t) ||
-        /(^|\s)\S*(straße|strasse|chaussee|allee|gasse)(\s|$)/i.test(t)) {
+        /(^|\s)\S*(straße|strasse|chaussee|allee|gasse|weg|platz|damm|ufer|steig|pfad|zeile)(\s|$)/i.test(t)) {
       return '';
     }
     return t;
@@ -740,6 +770,14 @@
       .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g, '')
       .replace(/\s+/g, ' ').trim();
     var label = Array.from(v).slice(0, 40).join('').trim();
+    /* Snapshot 80 (3464): Link-Name darf keinen Admin-/Support-/
+       Offiziell-Rang vortaeuschen - Admins sind oeffentlich nie
+       erkennbar, fremde Konten duerfen sich nicht so ausgeben.
+       Dann steht ehrlich nur die Ziel-Domain da. */
+    if (/\b(admin|administrator|superadmin|hauptadmin|moderator|support|offiziell|official)\b/i.test(label) ||
+        /flivanto[\s_-]*team|team[\s_-]*flivanto/i.test(label)) {
+      label = '';
+    }
     return label || String(hostname || '').replace(/^www\./, '').slice(0, 40);
   }
   function safeProfileLink(v, maxLen) {
@@ -750,8 +788,15 @@
     /* Snapshot 79 (3364): Leerzeichen/Steuerzeichen im Link und
        Port 0 lehnt das Backend ab - Vorschau darf kein ✓ fuer
        eine Liste zeigen, die beim Speichern komplett scheitert. */
+    /* Snapshot 80 (3464): %-kodierte Steuerzeichen und Port mit
+       fuehrender Null (:0443) lehnt das Backend ab - die
+       Vorschau darf dafuer kein ✓ zeigen. */
+    var portM = typeof v === 'string'
+      ? v.trim().match(/^https:\/\/[^/?#]*:(\d+)(?:[/?#]|$)/i) : null;
     if (typeof v !== 'string' || v.trim().length > (maxLen || 300) ||
         /\s/.test(v.trim()) ||
+        /%(0[0-9a-f]|1[0-9a-f]|7f)/i.test(v) ||
+        (portM && portM[1].length > 1 && portM[1][0] === '0') ||
         /[\u0000-\u001f\u007f]/.test(v)) return null;
     try {
       var u = new URL(v.trim());
@@ -1533,6 +1578,17 @@
      die neue avatar_url/banner_url liefern, sonst kein Erfolg. */
   function uploadProfileImage(kind, dataUrl) {
     var key = kind === 'avatar' ? 'avatar_url' : 'banner_url';
+    /* Snapshot 80 (3463): Gesendet wird nur das lokal per Canvas
+       neu kodierte WebP/JPEG - nie die Originaldatei und nie ein
+       anderes Format. So koennen EXIF/GPS-Metadaten des Fotos
+       gar nicht erst mitgehen; alles andere wird ehrlich
+       abgelehnt statt hochgeladen. */
+    if (typeof dataUrl !== 'string' ||
+        !/^data:image\/(webp|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/
+          .test(dataUrl)) {
+      return Promise.reject(new Error(
+        'Bild konnte nicht sicher vorbereitet werden.'));
+    }
     return api('/profile/' + kind, { method: 'POST',
       body: { data_url: dataUrl } }).then(function (data) {
         /* Snapshot 61 (1561): alle Echo-Quellen pruefen - eine
@@ -1545,8 +1601,7 @@
         /* Snapshot 74 (2861) + 75 (2962): fremdes/kaputtes
            Konto-Echo ist kein Beweis, auch mit eigener URL. */
         var echoForeign = echoForeignAccount(data);
-        [data, data && data.profile, data && data.user,
-          data && data.me, data && data.account].forEach(
+        echoSources(data).forEach(
           function (o) {
             if (o && typeof o === 'object' && key in o) {
               echoRaw.push(o[key]);
@@ -1645,8 +1700,7 @@
         /* Snapshot 74 (2862) + 75 (2962): fremdes/kaputtes
            Konto-Echo beweist kein Entfernen des eigenen Bilds. */
         var rmForeign = echoForeignAccount(data);
-        [data, data && data.profile, data && data.user,
-          data && data.me, data && data.account].forEach(
+        echoSources(data).forEach(
           function (o) {
             if (o && typeof o === 'object' && imgKey in o) {
               echoes.push(o[imgKey]);
@@ -2252,16 +2306,15 @@
           if (echoForeignAccount(data)) {
             throw new Error('Server hat die Links nicht bestätigt.');
           }
-          var savedLists = (data ? [data.profile_links, data.links,
-            data.profile && data.profile.profile_links,
-            data.profile && data.profile.links,
-            data.user && data.user.profile_links,
-            data.user && data.user.links,
-            data.me && data.me.profile_links,
-            data.me && data.me.links,
-            data.account && data.account.profile_links,
-            data.account && data.account.links]
-            .filter(function (x) { return x !== undefined; }) : []);
+          /* 3463: Links-Echo auch aus Wrappern, Widerspruch
+             in irgendeiner Quelle ist kein Erfolg. */
+          var savedLists = [];
+          echoSources(data).forEach(function (o) {
+            if (o.profile_links !== undefined) {
+              savedLists.push(o.profile_links);
+            }
+            if (o.links !== undefined) savedLists.push(o.links);
+          });
           var saved = savedLists.filter(Array.isArray)[0];
           if (savedLists.some(function (x) { return !Array.isArray(x); })) {
             saved = null;
@@ -2353,12 +2406,15 @@
            nicht, wenn eine andere Quelle andere Werte meldet. */
         var echoFieldNames = ['display_name', 'bio', 'interests',
           'show_city', 'show_distance'];
-        var echoSrcs = [r && r.profile, r && r.user, r && r.me,
-          r && r.account,
-          (r && echoFieldNames.some(function (f) { return f in r; })
-            ? r : null)].filter(
-          function (x) { return x && typeof x === 'object'; });
-        var got = echoSrcs[0] || null;
+        /* 3463: Profil-Echo auch aus Wrappern; massgeblich ist
+           die erste Quelle mit allen Feldern, jede andere
+           Quelle darf ihr nicht widersprechen. */
+        var echoSrcs = echoSources(r).filter(function (x) {
+          return echoFieldNames.some(function (f) { return f in x; });
+        });
+        var got = echoSrcs.filter(function (x) {
+          return echoFieldNames.every(function (f) { return f in x; });
+        })[0] || null;
         var normBio = function (v) {
           return v == null ? '' : String(v).replace(/\r\n?/g, '\n')
             .replace(/\n{3,}/g, '\n\n').trim();
@@ -2496,12 +2552,29 @@
      wird nie durch ein zweites, niedrigeres Echo gesenkt. */
   function walletEchoConsistent(r) {
     if (!r || typeof r !== 'object') return false;
+    /* Snapshot 80 (3465): auch profile/owner/konto-Wallet und
+       Wrapper (data/result/response/payload samt Unterobjekten
+       und deren Coins/Diamanten oben) muessen denselben Stand
+       melden - ein niedrigeres Zweit-Echo senkt nie den Floor. */
     var srcs = [r.wallet, r.user && r.user.wallet,
-      r.me && r.me.wallet, r.account && r.account.wallet]
+      r.me && r.me.wallet, r.account && r.account.wallet,
+      r.profile && r.profile.wallet, r.owner && r.owner.wallet,
+      r.konto && r.konto.wallet]
       .filter(function (w) { return w !== undefined && w !== null; });
     if ('coins' in r || 'diamonds' in r) {
       srcs.push({ coins: r.coins, diamonds: r.diamonds });
     }
+    [r.data, r.result, r.response, r.payload].forEach(function (w) {
+      if (!w || typeof w !== 'object') return;
+      [w.wallet, w.user && w.user.wallet, w.me && w.me.wallet,
+       w.account && w.account.wallet,
+       w.profile && w.profile.wallet].forEach(function (x) {
+        if (x !== undefined && x !== null) srcs.push(x);
+      });
+      if ('coins' in w || 'diamonds' in w) {
+        srcs.push({ coins: w.coins, diamonds: w.diamonds });
+      }
+    });
     var seen = {};
     return srcs.every(function (w) {
       if (!walletObj(w)) return false;
@@ -2541,11 +2614,20 @@
        Snapshot 79 (3370): role_admin/hauptadmin/
        superadministrator ebenso, Ziel-Raenge bleiben gesperrt. */
     if (r.indexOf('role') === 0) r = r.slice(4);
-    if (r === 'administrator') return 'admin';
-    if (r === 'superadministrator' || r === 'hauptadmin') {
+    /* Snapshot 80 (3469): auch admin_role, Haupt-Administrator,
+       Chief-/System-Admin und Pluralformen sind derselbe Rang -
+       das Namens-Gate (nur MrFlammenfurz) bleibt unveraendert,
+       oeffentlich wird kein Rang gezeigt. */
+    if (r.length > 4 && r.slice(-4) === 'role') r = r.slice(0, -4);
+    if (r === 'administrator' || r === 'admins') return 'admin';
+    if (r === 'superadministrator' || r === 'hauptadmin' ||
+        r === 'hauptadministrator' || r === 'chiefadmin' ||
+        r === 'systemadmin' || r === 'sysadmin' ||
+        r === 'owner' || r === 'founder' || r === 'root') {
       return 'superadmin';
     }
-    if (r === 'mod') return 'moderator';
+    if (r === 'mod' || r === 'moderators') return 'moderator';
+    if (r === 'users') return 'user';
     return r;
   }
   function idemKey(prefix) {
@@ -2647,6 +2729,12 @@
         !(typeof me.role === 'string' && !me.role.trim())) {
       return false;
     }
+    /* 3469: Rang-Liste (roles) nur als Fallback ohne role -
+       ein ausdruecklicher Nicht-Admin-Rang oben gewinnt immer. */
+    if (Array.isArray(me.roles) && me.roles.some(function (x) {
+      var rr = normRole(x);
+      return rr === 'admin' || rr === 'superadmin';
+    })) return true;
     return me.can_admin === true || me.can_admin === 1;
   }
   function accountSectionsHtml(me, pv, profileLoaded) {
@@ -3185,8 +3273,17 @@
     /* Snapshot 79 (3366): auch EUR/Waehrungscodes/-symbole,
        Prepaid/Guthabenkarte, EC-/Girokarte, Sofortueberweisung,
        Wero/Skrill/Trustly u. a. versprechen Echtgeld. */
-    return /pay\s*-?\s*pal|stripe|echtgeld|kredit\s*-?\s*karte|debit\s*-?\s*karte|ec\s*-?\s*karte|girokarte|maestro|unionpay|diners|apple\s*pay|google\s*pay|samsung\s*pay|wechat\s*pay|kakao\s*pay|sepa|lastschrift|klarna|giropay|paydirekt|twint|wero|skrill|neteller|trustly|bancontact|paysafecard|mobilepay|swish|vipps|bizum|tikkie|sofort\s*(ueber|über)weisung|bank\s*(ueber|über)weisung|bankverbindung|\biban\b|vorkasse|rechnungskauf|ratenzahlung|handyrechnung|telefonrechnung|sms\s*-?\s*zahlung|prepaid|guthabenkarte|geschenkkarte|in\s*-?\s*app\s*-?\s*kauf|app\s*store|play\s*store|checkout|jetzt\s*bezahlen|bezahlung|zahlungspflichtig|kostenpflichtig|visa|mastercard|amex|american\s*express|alipay|venmo|bitcoin|krypto|crypto|\$|€|£|¥|₹|₽|₩|₺|฿|\b(euro|eur|usd|dollar|gbp|chf|pfund|franken|jpy|cny|inr|rub|try|pln|czk|huf|dkk|sek|nok|ron|bgn|aud|cad|nzd|hkd|sgd|krw|brl|mxn|zar|aed|cent)\b/i
-      .test(strVal(v));
+    /* Snapshot 80 (3466): auch Bankkarte/Abbuchung/Ueberweisung
+       allein, Ratenkauf/Finanzierung, Bargeld/Nachnahme, weitere
+       Waehrungen/-symbole und getrennte Schreibweisen
+       (P a y P a l, p.a.y.p.a.l) versprechen Echtgeld. */
+    var t = strVal(v);
+    var compact = t.toLowerCase().replace(/[^a-zäöüß]/g, '');
+    if (/paypal|stripe|klarna|echtgeld|paysafecard|skrill|neteller|trustly|lastschrift|kreditkarte/.test(compact)) {
+      return true;
+    }
+    return /pay\s*-?\s*pal|stripe|echtgeld|bankkarte|abbuchung|(ueber|über)weisung|ratenkauf|finanzierung|barzahlung|bargeld|nachnahme|geld\s*(senden|ueberweisen|überweisen)|kredit\s*-?\s*karte|debit\s*-?\s*karte|ec\s*-?\s*karte|girokarte|maestro|unionpay|diners|apple\s*pay|google\s*pay|samsung\s*pay|wechat\s*pay|kakao\s*pay|sepa|lastschrift|klarna|giropay|paydirekt|twint|wero|skrill|neteller|trustly|bancontact|paysafecard|mobilepay|swish|vipps|bizum|tikkie|sofort\s*(ueber|über)weisung|bank\s*(ueber|über)weisung|bankverbindung|\biban\b|vorkasse|rechnungskauf|ratenzahlung|handyrechnung|telefonrechnung|sms\s*-?\s*zahlung|prepaid|guthabenkarte|geschenkkarte|in\s*-?\s*app\s*-?\s*kauf|app\s*store|play\s*store|checkout|jetzt\s*bezahlen|bezahlung|zahlungspflichtig|kostenpflichtig|visa|mastercard|amex|american\s*express|alipay|venmo|bitcoin|krypto|crypto|\$|€|£|¥|₹|₽|₩|₺|฿|₴|₸|₦|₱|₫|₡|₲|₨|\b(euro|eur|usd|dollar|gbp|chf|pfund|franken|jpy|cny|inr|rub|try|pln|czk|huf|dkk|sek|nok|ron|bgn|aud|cad|nzd|hkd|sgd|krw|brl|mxn|zar|aed|cent|yen|yuan|rubel|lira|zloty|forint|uah|kzt|ngn|php|vnd)\b/i
+      .test(t);
   }
   /* Snapshot 78 (3268): Icon ist ein Zeichen, kein Server-Text -
      langer/Echtgeld-Text im Icon-Feld wird nie angezeigt. */
@@ -3461,7 +3558,13 @@
       /* Snapshot 79 (3367): auch Titel/Beschreibung, die ein
          Live-Geschenk ausweisen, sind nie Shop-Kauf. */
       i && i.title, i && i.subtitle, i && i.label,
-      i && i.description].map(norm);
+      i && i.description,
+      /* Snapshot 80 (3467): auch Bereich/Sammlung/Kanal/Modus/
+         Auslieferung koennen ein Live-Geschenk ausweisen. */
+      i && i.section, i && i.collection, i && i.group,
+      i && i.channel, i && i.mode, i && i.usage,
+      i && i.delivery, i && i.fulfillment,
+      i && i.redeem_type, i && i.grant].map(norm);
     var flagOn = function (v) {
       return flagTrue(v) || v === 'true' || v === '1';
     };
@@ -3470,7 +3573,8 @@
         flagOn(i.live_gift) || flagOn(i.only_in_live) ||
         flagOn(i.gift_only) || flagOn(i.is_live_gift) ||
         flagOn(i.live_gift_only) || flagOn(i.in_live_only) ||
-        flagOn(i.send_only_in_live))) return true;
+        flagOn(i.send_only_in_live) ||
+        flagOn(i.sendable_in_live))) return true;
     var tagList = [];
     [i && i.tags, i && i.keywords].forEach(function (t) {
       if (Array.isArray(t)) tagList = tagList.concat(t);
@@ -3480,11 +3584,16 @@
     });
     if (tagList.some(function (t) {
       return /(^|_)(gift|gifts|geschenk|geschenke|live_only)(_|$)/
-        .test(norm(t));
+        .test(norm(t)) || /geschenk|live_?gift/.test(norm(t));
     })) return true;
     var giftField = fields.some(function (f) {
       return f === 'live_only' || f === 'gift_only' ||
-        /(^|_)(gift|gifts|geschenk|geschenke)(_|$)/.test(f);
+        /(^|_)(gift|gifts|geschenk|geschenke)(_|$)/.test(f) ||
+        /* 3467: deutsche Komposita (Livegeschenk, Geschenkbox,
+           Herzgeschenk) und livegift/giftbox sind Geschenke,
+           nie Shop-Kauf - 'giftig' bleibt aussen vor. */
+        /geschenk/.test(f) || /live_?gift/.test(f) ||
+        /(^|_)gift(box|pack|set|item)/.test(f);
     });
     return giftField ||
       /^(gift|gifts|geschenk|live_gift|live_gifts)([-_]|\d|$)/i
@@ -5144,11 +5253,25 @@
      lange Tokens) redigieren, tiefe Verschachtelung wird nie
      roh gezeigt, Schluessel mit privaten Daten ebenso wenig. */
   function auditDetailsText(raw) {
-    var sensKey = /(^|[^a-z])(lat|lon|lng|coord|latitude|longitude|pin|otp|cvv|cvc|ip|auth)([^a-z]|$)|standort|wohnort|stadt|city|adresse|address|anschrift|strasse|straße|hausnummer|plz|postal|zip|e-?mail|mailadresse|passwor|passwort|token|secret|geheim|api[-_]?key|session|cookie|authorization|telefon|phone|handy|mobil|whatsapp|geburt|birth|iban|bank|konto|kreditkarte|card[-_]?(number|id)|ausweis|passport|steuer/i;
+    /* Snapshot 80 (3468): auch gps/geo/location/position,
+       Geraete-Fingerabdruck und User-Agent sind privat. */
+    var sensKey = /(^|[^a-z])(lat|lon|lng|coord|latitude|longitude|pin|otp|cvv|cvc|ip|auth|gps|geo|ua)([^a-z]|$)|standort|wohnort|stadt|city|adresse|address|anschrift|strasse|straße|hausnummer|plz|postal|zip|location|position|heimat|e-?mail|mailadresse|passwor|passwort|token|secret|geheim|api[-_]?key|session|cookie|authorization|telefon|phone|handy|mobil|whatsapp|geburt|birth|iban|bank|konto|kreditkarte|card[-_]?(number|id)|ausweis|passport|steuer|fingerprint|user[-_ ]?agent|device[-_]?(id|name)/i;
     var scrub = function (t) {
       return String(t)
-        .replace(/-?\d{1,3}[.,]\d{3,}\s*[,;/ ]\s*-?\d{1,3}[.,]\d{3,}/g,
+        /* 3468: Koordinaten auch mit 2 Nachkommastellen,
+           Strasse+Hausnummer, PLZ+Ort, Telefon und IPv6 im
+           Freitext (unverdaechtiger Schluessel) redigieren. */
+        .replace(/-?\d{1,3}[.,]\d{2,}\s*[,;/ ]\s*-?\d{1,3}[.,]\d{2,}/g,
           '•••')
+        .replace(/\b\S*(straße|strasse|chaussee|allee|gasse|weg|platz|damm|ufer|steig)\s+\d+[a-z]?\b/gi,
+          '•••')
+        .replace(/\b\d{5}\s+[A-ZÄÖÜ][a-zäöüß]+/g, '•••')
+        .replace(/(?:(?:\+\d{1,3}|00\d{1,3})[\s/-]?\d{2,4}|\(0\d+\)|0\d{2,4})[\s/-]?\d[\d\s/-]{4,}\d/g,
+          '•••')
+        .replace(/\b(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}\b/gi,
+          function (m) {
+            return /[a-f]|::/i.test(m) ? '•••' : m;
+          })
         .replace(/[^\s@]+@[^\s@]+\.[^\s@]+/g, '•••')
         .replace(/\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){3,7}\b/g, '•••')
         .replace(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g, '•••')
@@ -5668,7 +5791,12 @@
     return safeCityName(c.city); /* 3361: nie Adresse/Koordinate */
   }
   function datingCardDistance(c) {
-    if (!c) return '';
+    /* Snapshot 80 (3470): Entfernung wie Stadt nur ohne
+       ausdrueckliches Aus - show_distance=false/0/'false'
+       versteckt sie, auch wenn ein Wert mitgeliefert wird. */
+    if (!c || ('show_distance' in c && !flagTrue(c.show_distance))) {
+      return '';
+    }
     var n = numVal(c.distance_km);
     if (n == null && typeof c.distance_label === 'string') {
       var m = c.distance_label.match(/(\d+(?:[.,]\d+)?)\s*km/i);
