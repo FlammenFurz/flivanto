@@ -17,7 +17,10 @@
     facingMode: 'user', micOn: true, cameraOn: true, pollTimer: null, heartbeatTimer: null,
     afterSignal: 0, afterMessage: 0, peers: new Map(), iceServers: [{urls:'stun:stun.l.google.com:19302'}],
     guestRequested: false, hostFollow: null, layout: 'host-right', tileOrder: [], arrangeMode: false, arrangePick: null, guestCheckAt: 0, mediaPromise: null, mediaRestarting: false, videoWatchdog: null, micAvailable: false, cameraAvailable: false, mediaNotice: '', likeQueue: 0, likeTimer: null, selectedFrom: null, busy: false, catalogSig:'', gameSig:'', battleSig:'', battleRooms:[], battleRoomsAt:0,
-    leaving:false, rejoining:false, giftSending:false, chatSending:false, gameBusy:'', likeErrorAt:0, leaveArmAt:0, roomsLoading:false
+    leaving:false, rejoining:false, giftSending:false, chatSending:false, gameBusy:'', likeErrorAt:0, leaveArmAt:0, roomsLoading:false,
+    roomGen:0, mediaGen:0, followBusy:false, guestBusy:false, decideBusy:new Set(), flipBusy:false,
+    screenBusy:false, shareBusy:false, battleBusy:false, giftPending:null, likeSince:0,
+    playersSig:'', rankingSig:'', signalChain:Promise.resolve(), tapInFlight:0, mediaToggleAt:0
   };
 
   const els = {
@@ -67,6 +70,12 @@
   function toast(text){
     els.toast.textContent = text; els.toast.classList.add('show');
     clearTimeout(toast.t); toast.t = setTimeout(()=>els.toast.classList.remove('show'),3200);
+  }
+  function setBusy(btn,on){
+    if(!btn) return;
+    btn.disabled = !!on;
+    btn.classList.toggle('is-busy',!!on);
+    if(on) btn.setAttribute('aria-busy','true'); else btn.removeAttribute('aria-busy');
   }
   function setImmersive(on){
     document.documentElement.classList.toggle('in-room',!!on);
@@ -365,7 +374,9 @@
       stopTracks(kind);               // alte/tote Tracks dieser Art stoppen
       attachPreview(); updateMediaInfo(); applyMediaState(); renderTiles();
       await delay(400);                // Android Zeit zum Freigeben geben
+      const gen = state.mediaGen;
       const track = kind === 'audio' ? await tryAudioTrack() : await tryVideoTrack();
+      if(gen !== state.mediaGen){ try{track?.stop();}catch(e){} throw new Error('Live wurde verlassen. Kamera und Mikrofon sind aus.'); }
       if(!track) throw new Error(kind === 'audio' ? 'Mikrofon nicht gefunden.' : 'Kamera nicht gefunden.');
       state.localStream.addTrack(track);
       if(kind === 'audio'){ state.micOn = true; await replaceAudioTrack(track); }
@@ -382,7 +393,12 @@
   }
   async function enableMedia(forceRestart = false){
     if(!navigator.mediaDevices?.getUserMedia) throw new Error('Kamera wird auf diesem Gerät nicht unterstützt.');
-    if(state.mediaPromise) return state.mediaPromise;
+    const gen = state.mediaGen;
+    if(state.mediaPromise){
+      const stream = await state.mediaPromise;
+      if(gen !== state.mediaGen){ stopMedia(); throw new Error('Live wurde verlassen. Kamera und Mikrofon sind aus.'); }
+      return stream;
+    }
     state.mediaPromise = (async () => {
       syncAvailability();
       if(forceRestart) return fullMediaRestart();
@@ -396,8 +412,11 @@
       }
       return startSeparateMedia();
     })();
-    try{ return await state.mediaPromise; }
-    finally{ state.mediaPromise = null; }
+    try{
+      const stream = await state.mediaPromise;
+      if(gen !== state.mediaGen){ stopMedia(); throw new Error('Live wurde verlassen. Kamera und Mikrofon sind aus.'); }
+      return stream;
+    }finally{ state.mediaPromise = null; }
   }
   async function retryMicrophone(){
     if(state.micAvailable && liveTrack('audio')){ state.micOn = !state.micOn; applyMediaState(); return; }
@@ -521,6 +540,14 @@
     attachPreview(); renderTiles();
   }
   async function flipCamera(){
+    if(state.flipBusy) return;
+    state.flipBusy = true;
+    setBusy($('#flipBtn'),true); setBusy($('#flipCameraBtn'),true);
+    try{ await flipCameraInner(); }
+    finally{ state.flipBusy = false; setBusy($('#flipBtn'),false); setBusy($('#flipCameraBtn'),false); }
+  }
+  async function flipCameraInner(){
+    const gen = state.mediaGen;
     const previous = state.facingMode;
     state.facingMode = previous === 'user' ? 'environment' : 'user';
     if(!state.localStream?.active){ try{ await enableMedia(); }catch(e){ state.facingMode = previous; toast(e.message); } return; }
@@ -531,6 +558,7 @@
     await delay(400);
     try{
       const track = await tryVideoTrack();
+      if(gen !== state.mediaGen){ try{track?.stop();}catch(e){} return; }
       if(!track) throw new Error('Kamera nicht gefunden.');
       state.localStream.addTrack(track);
       state.cameraAvailable = true; state.cameraOn = true;
@@ -539,6 +567,7 @@
       toast(state.facingMode === 'user' ? 'Frontkamera an.' : 'Rückkamera an.');
     }catch(e){
       state.facingMode = previous;
+      if(gen !== state.mediaGen) return;
       try{
         const track = await tryVideoTrack();
         if(track){ state.localStream.addTrack(track); state.cameraAvailable = true; await replaceVideoTrack(track); finishMedia(state.localStream); }
@@ -547,6 +576,13 @@
     }
   }
   async function toggleScreen(){
+    if(state.screenBusy) return;
+    state.screenBusy = true; setBusy($('#screenBtn'),true);
+    try{ await toggleScreenInner(); }
+    finally{ state.screenBusy = false; setBusy($('#screenBtn'),false); }
+  }
+  async function toggleScreenInner(){
+    const gen = state.mediaGen;
     if(state.screenStream){
       state.screenStream.getTracks().forEach(t=>t.stop()); state.screenStream = null;
       await replaceVideoTrack(state.localStream?.getVideoTracks()[0] || null);
@@ -555,6 +591,7 @@
     if(!navigator.mediaDevices?.getDisplayMedia){ toast('Bildschirmfreigabe wird hier nicht unterstützt.'); return; }
     try{
       state.screenStream = await navigator.mediaDevices.getDisplayMedia({video:true,audio:false});
+      if(gen !== state.mediaGen){ state.screenStream.getTracks().forEach(t=>t.stop()); state.screenStream = null; return; }
       stopFaceComposite();
       const track = state.screenStream.getVideoTracks()[0];
       track.onended = () => { state.screenStream = null; replaceVideoTrack(state.localStream?.getVideoTracks()[0] || null); };
@@ -563,6 +600,7 @@
     }catch(e){ toast(e.name === 'NotAllowedError' ? 'Bildschirmfreigabe wurde nicht erlaubt.' : 'Bildschirmfreigabe nicht möglich.'); }
   }
   function stopMedia(){
+    state.mediaGen++;
     stopFaceComposite();
     clearTimeout(state.videoWatchdog);
     detachLocalVideos();
@@ -614,9 +652,10 @@
     if(state.busy) return;
     if(state.room){ toast('Du bist schon in einem Live.'); return; }
     state.busy = true;
+    $$('[data-join]',els.roomList).forEach(b=>setBusy(b,true));
     const btn = $('#startLiveBtn');
     const oldText = btn?.textContent;
-    if(btn){ btn.disabled = true; btn.textContent = '⏳ Live startet …'; }
+    if(btn){ btn.disabled = true; btn.classList.add('is-busy'); btn.setAttribute('aria-busy','true'); btn.textContent = '⏳ Live startet …'; }
     els.lobbyMessage.textContent = 'Kamera und Mikrofon werden gestartet …';
     try{
       await enableMedia();
@@ -626,25 +665,37 @@
       rememberIce(data); enterRoom(data.room); toast(state.mediaNotice || 'Du bist live.');
       els.lobbyMessage.textContent = '';
     }catch(e){ toast(e.message); els.lobbyMessage.textContent = e.message; }
-    finally{ state.busy = false; if(btn){ btn.disabled = false; btn.textContent = oldText; } }
+    finally{ state.busy = false; $$('[data-join]',els.roomList).forEach(b=>setBusy(b,false));
+      if(btn){ btn.disabled = false; btn.classList.remove('is-busy'); btn.removeAttribute('aria-busy'); btn.textContent = oldText; } }
   }
   async function joinRoom(roomId){
     if(state.busy || !roomId) return;
     if(state.room?.id === roomId){ toast('Du bist schon in diesem Live.'); return; }
     state.busy = true;
     const btn = $$('[data-join]',els.roomList).find(b=>b.dataset.join === String(roomId));
-    if(btn){ btn.disabled = true; btn.textContent = 'Beitritt …'; }
+    $$('[data-join]',els.roomList).forEach(b=>setBusy(b,true));
+    setBusy($('#startLiveBtn'),true);
+    if(btn) btn.textContent = 'Beitritt …';
     try{
-      const data = await api('/live/join',{method:'POST',body:{room_id:roomId,role:'viewer'}});
+      if(state.room) leaveRoom(false,true); // UI/Kamera sofort aus, Server-Antwort nicht abwarten
+      const known = state.rooms.find(r=>String(r.id) === String(roomId));
+      const myRole = known?.participants?.find(x=>x.is_me)?.role;
+      const data = await api('/live/join',{method:'POST',body:{room_id:roomId,role:myRole === 'guest' || myRole === 'host' ? 'guest' : 'viewer'}});
       if(!data.room?.id) throw new Error('Beitritt nicht möglich. Bitte erneut tippen.');
       rememberIce(data); enterRoom(data.room);
     }catch(e){
       toast(e.message); els.lobbyMessage.textContent = e.message;
-      if(btn){ btn.disabled = false; btn.textContent = 'Beitreten'; }
     }
-    finally{ state.busy = false; }
+    finally{
+      state.busy = false;
+      $$('[data-join]',els.roomList).forEach(b=>{ setBusy(b,false); b.textContent = 'Beitreten'; });
+      setBusy($('#startLiveBtn'),false);
+    }
   }
   function enterRoom(room){
+    state.roomGen++; closeAllPeers();
+    state.playersSig = ''; state.rankingSig = ''; state.giftPending = null;
+    state.decideBusy.clear(); state.chatSending = false; state.guestBusy = false;
     state.room = room; state.afterSignal = 0; state.afterMessage = 0; state.guestRequested = false;
     state.leaving = false; state.leaveArmAt = 0; state.likeQueue = 0; clearTimeout(state.likeTimer);
     state.battleRooms = []; state.battleRoomsAt = 0; state.gameSig = ''; state.catalogSig = '';
@@ -657,9 +708,6 @@
   }
   async function leaveRoom(end = false, force = false){
     if(state.leaving) return;
-    // Host: X/Pfeil/Stop beendet das Live fuer alle. Darum erst warnen,
-    // zweiter Tipp innerhalb von 3,5 s beendet wirklich (kein toter Knopf,
-    // kein versehentliches Ende). Server-Seite: leave vom Host = Ende.
     if(!force && state.room && isHost() && Date.now() - state.leaveArmAt > 3500){
       state.leaveArmAt = Date.now();
       toast(end ? 'Live wirklich beenden? Nochmal auf ⏹️ tippen.'
@@ -668,22 +716,29 @@
     }
     state.leaving = true;
     const wasHost = isHost();
-    setImmersive(false); setArrangeMode(false);
     const roomId = state.room?.id;
-    stopPolling(); closeAllPeers();
-    clearTimeout(state.likeTimer); state.likeQueue = 0;
+    const gen = ++state.roomGen;
+    // Sofort, nicht erst nach der Server-Antwort: Kamera/Mikro wirklich
+    // aus, Peers zu, zurueck in die Lobby. Kein Haengen bei schlechtem Netz.
+    setImmersive(false); setArrangeMode(false);
+    stopPolling(); closeAllPeers(); stopMedia();
+    clearTimeout(state.likeTimer); state.likeQueue = 0; state.likeSince = 0;
     if(els.giftDialog.open) els.giftDialog.close();
     if(els.toolsMenu) els.toolsMenu.hidden = true;
     $$('.panel.sheet-open').forEach(el=>el.classList.remove('sheet-open'));
-    try{
-      if(roomId) await api(end && wasHost ? '/live/end' : '/live/leave',{method:'POST',body:{room_id:roomId}});
-    }catch(e){ /* Raum ist lokal trotzdem zu; Server raeumt per Heartbeat auf. */ }
     state.room = null; state.me = null; state.guestRequested = false; state.leaveArmAt = 0;
-    stopMedia(); // Kamera/Mikro wirklich aus nach dem Live (kein Licht an)
+    state.giftPending = null; state.playersSig = ''; state.rankingSig = '';
     els.roomView.hidden = true; els.lobby.hidden = false;
     history.replaceState(null,'',location.pathname + location.search);
     state.leaving = false;
-    if(wasHost) toast('Live beendet.');
+    let serverOk = true;
+    try{
+      if(roomId) await api(end && wasHost ? '/live/end' : '/live/leave',{method:'POST',body:{room_id:roomId}});
+    }catch(e){ serverOk = false; }
+    if(gen !== state.roomGen || state.room) return;
+    if(wasHost) toast(serverOk ? 'Live beendet.'
+      : 'Live hier beendet. Der Server war nicht erreichbar, das Live endet dort spätestens nach kurzer Zeit von selbst.');
+    else if(!serverOk && roomId) toast('Du bist raus. Der Server war nicht erreichbar und räumt dich gleich aus dem Live.');
     loadRooms();
   }
   async function recoverRoom(roomId){
@@ -697,6 +752,8 @@
       const data = await api('/live/join',{method:'POST',body:{room_id:roomId,role}});
       if(state.room?.id !== roomId || !data.room) return false;
       rememberIce(data); closeAllPeers(); updateRoom(data.room);
+      if(isPublisher() && !state.localStream?.active)
+        await enableMedia().then(()=>{ closeAllPeers(); syncPeers(); renderTiles(); }).catch(e=>toast(e.message));
       setConnection(true,'Live verbunden');
       toast('Verbindung wiederhergestellt.');
       return true;
@@ -719,6 +776,7 @@
       if(state.room?.id !== roomId || state.leaving) return;
       if(e.status === 404){ toast('Dieses Live ist beendet.'); leaveRoom(false,true); }
       else if(e.status === 403 && e.code === 'not_in_live') recoverRoom(roomId);
+      else if(e.status === 403 && e.code === 'guest_not_approved') pollRoom();
     }
   }
   async function pollRoom(){
@@ -728,16 +786,18 @@
       const q = new URLSearchParams({room_id:roomId,after_signal:state.afterSignal,after_message:state.afterMessage});
       const data = await api('/live/room?' + q);
       rememberIce(data);
-      for(const signal of data.signals || []){
-        state.afterSignal = Math.max(state.afterSignal,Number(signal.id || 0));
-        await handleSignal(signal);
-      }
       for(const message of data.messages || []){
         state.afterMessage = Math.max(state.afterMessage,Number(message.id || 0));
         addChat(message);
       }
       if(state.room?.id !== roomId || state.leaving) return;
       if(data.room) updateRoom(data.room);
+      // Signale der Reihe nach, aber nicht im Poll-Weg: ein langsames
+      // Offer/Answer darf Chat und Raum-Updates nicht blockieren.
+      for(const signal of data.signals || []){
+        state.afterSignal = Math.max(state.afterSignal,Number(signal.id || 0));
+        state.signalChain = state.signalChain.then(()=>handleSignal(signal,roomId)).catch(()=>{});
+      }
       setConnection(true,'Live verbunden');
       maybeBecomeGuest();
     }catch(e){
@@ -766,7 +826,11 @@
     els.guestBtn.hidden = isHost() || state.me?.role === 'guest';
     els.guestBtn.querySelector('span').textContent = state.guestRequested ? 'Anfrage läuft …' : 'Gast werden';
     els.guestCount.textContent = players(room).length + '/20'; renderTiles(); renderPlayers(); renderRanking(); renderBattle(); renderGame(); syncPeers();
-    if(!beforePublishing && isPublisher()) enableMedia().then(()=>{ closeAllPeers(); syncPeers(); renderTiles(); }).catch(e=>toast(e.message));
+    if(beforePublishing && state.me && !isPublisher()){
+      // Gast-Freigabe entzogen/entfernt: sofort nicht mehr senden.
+      state.guestRequested = false; closeAllPeers(); stopMedia(); renderTiles();
+      toast('Du bist kein Gast mehr in diesem Live. Kamera und Mikrofon sind aus.');
+    }else if(!beforePublishing && isPublisher()) enableMedia().then(()=>{ closeAllPeers(); syncPeers(); renderTiles(); }).catch(e=>{ if(state.room) toast(e.message); });
   }
 
   function hostPerson(){ return players().find(p => p.role === 'host') || null; }
@@ -789,13 +853,15 @@
       : (typeof room.host_following_by_me === 'boolean' ? room.host_following_by_me : null);
     const requested = !!local?.requested;
     els.followHostBtn.hidden = isHost();
-    els.followHostBtn.disabled = requested;
+    els.followHostBtn.disabled = requested || state.followBusy;
+    els.followHostBtn.classList.toggle('is-busy',state.followBusy);
     els.followHostBtn.classList.toggle('is-following', following === true || requested);
     els.followHostBtn.textContent = requested ? 'Angefragt' : following ? 'Folge ich' : 'Folgen';
     els.followHostBtn.dataset.following = following ? '1' : '0';
   }
   async function toggleFollowHost(){
-    const room = state.room; if(!room || isHost()) return;
+    const room = state.room; if(!room || isHost() || state.followBusy) return;
+    state.followBusy = true; renderHostPill(room);
     const unfollow = els.followHostBtn.dataset.following === '1';
     els.followHostBtn.disabled = true;
     try{
@@ -805,7 +871,8 @@
                           requested:!!data.requested};
       toast(data.requested ? 'Follow-Anfrage gesendet.' : unfollow ? 'Entfolgt.' : 'Du folgst jetzt.');
     }catch(e){ toast(e.message); }
-    renderHostPill(room);
+    state.followBusy = false;
+    if(state.room) renderHostPill(state.room);
   }
   function renderTiles(){
     if(!state.room) return;
@@ -842,7 +909,9 @@
       tile.classList.toggle('is-guest', person.role !== 'host');
       tile.dataset.role = person.role;
       tile.classList.toggle('arrange-pick', state.arrangePick === Number(person.user_id));
-      els.grid.appendChild(tile); // Reihenfolge = Host zuerst
+      const wantIndex = list.indexOf(person);
+      if(els.grid.children[wantIndex] !== tile)
+        els.grid.insertBefore(tile, els.grid.children[wantIndex] || null);
       tile.querySelector('.avatar').textContent = initial(person);
       tile.querySelector('.tile-label').textContent = nameOf(person) + (person.role === 'host' ? ' · Host' : '');
       tile.querySelector('.tile-state').textContent = person.is_me ? 'Du' : person.role === 'host' ? '🔴 Host' : 'Gast';
@@ -862,6 +931,11 @@
   }
   function renderPlayers(){
     const list = players();
+    const sig = JSON.stringify([isHost(),!!state.room?.game,
+      list.map(p=>[p.user_id,p.role,p.publishing,p.gift_coins,nameOf(p)]),
+      (state.room?.guest_requests || []).map(r=>[r.user_id,nameOf(r)])]);
+    if(sig === state.playersSig && els.playerList.innerHTML) return;
+    state.playersSig = sig;
     els.playerCount.textContent = `${list.length}/20`;
     els.playerList.innerHTML = list.length ? list.map(p=>`
       <div class="player">
@@ -896,6 +970,9 @@
   }
   function renderRanking(){
     const rows = state.room?.ranking || [];
+    const sig = JSON.stringify([rows.map(p=>[p.user_id,p.gift_coins,nameOf(p)]),state.room?.goal || null]);
+    if(sig === state.rankingSig && els.ranking.innerHTML) return;
+    state.rankingSig = sig;
     els.ranking.innerHTML = rows.length
       ? rows.map(p=>`<li><strong>${esc(nameOf(p))}</strong> · ${Number(p.gift_coins || 0).toLocaleString('de-DE')} Coins</li>`).join('')
       : '<li class="empty">Noch keine Geschenke.</li>';
@@ -914,7 +991,7 @@
     div.className = 'chat-message' + (m.kind === 'gift' ? ' gift' : m.kind !== 'chat' ? ' system' : '');
     div.dataset.messageId = m.id;
     const name = m.display_name || m.username || 'Flivanto';
-    const avatar = m.avatar_url
+    const avatar = m.avatar_url && /^(https:\/\/|\/)/.test(m.avatar_url)
       ? `<img src="${esc(m.avatar_url)}" alt="">`
       : esc(name.trim().charAt(0).toUpperCase() || 'F');
     div.innerHTML = `<span class="chat-avatar" aria-hidden="true">${avatar}</span><span class="chat-body"><strong>${esc(name)}</strong>${esc(m.body || '')}</span>`;
@@ -1023,7 +1100,8 @@
     if(!state.room) return;
     await api('/live/signal',{method:'POST',body:{room_id:state.room.id,recipient_id:Number(recipientId),kind,payload:JSON.stringify(payload)}});
   }
-  async function handleSignal(signal){
+  async function handleSignal(signal,roomId){
+    if(roomId && state.room?.id !== roomId) return;
     const senderId = Number(signal.sender_id);
     let payload; try{ payload = JSON.parse(signal.payload); }catch(e){ return; }
     const peer = createPeer(senderId,true), pc = peer.pc;
@@ -1049,24 +1127,44 @@
   }
 
   async function becomeGuest(){
-    if(!state.room || isHost() || state.me?.role === 'guest') return;
+    if(!state.room || isHost() || state.me?.role === 'guest' || state.guestBusy) return;
+    if(state.guestRequested){ toast('Gast-Anfrage läuft schon. Der Host entscheidet.'); return; }
+    const roomId = state.room.id;
+    state.guestBusy = true;
+    setBusy(els.guestBtn,true);
+    const label = els.guestBtn.querySelector('span');
+    if(label) label.textContent = 'Einen Moment …';
     try{
-      await enableMedia();
-      const data = await api('/live/heartbeat',{method:'POST',body:{room_id:state.room.id,publishing:true}});
-      state.guestRequested = false; closeAllPeers(); updateRoom(data.room); toast('Du bist jetzt Gast im Videochat.');
-    }catch(e){
-      if(e.status === 403 || e.code === 'guest_not_approved'){
-        try{
-          await api('/live/guest/request',{method:'POST',body:{room_id:state.room.id}});
-          state.guestRequested = true; updateRoom(state.room);
-          stopMedia(); // waehrend des Wartens bleibt die Kamera aus
-          toast('Gast-Anfrage gesendet. Der Host entscheidet.');
-        }catch(err){ toast(err.message); }
-      }else toast(e.message);
+      // Erst Freigabe pruefen, Kamera bleibt aus, bis der Host freigegeben hat.
+      let data;
+      try{
+        data = await api('/live/heartbeat',{method:'POST',body:{room_id:roomId,publishing:true}});
+      }catch(e){
+        if(e.code === 'guest_slots_full'){ toast('Alle 19 Gästeplätze sind belegt.'); return; }
+        if(e.status !== 403 && e.code !== 'guest_not_approved') throw e;
+        await api('/live/guest/request',{method:'POST',body:{room_id:roomId}});
+        if(state.room?.id !== roomId) return;
+        state.guestRequested = true; state.playersSig = ''; updateRoom(state.room);
+        toast('Gast-Anfrage gesendet. Der Host entscheidet. Kamera bleibt bis dahin aus.');
+        return;
+      }
+      if(state.room?.id !== roomId) return;
+      try{ await enableMedia(); }
+      catch(e){
+        api('/live/heartbeat',{method:'POST',body:{room_id:roomId,publishing:false}}).catch(()=>{});
+        throw e;
+      }
+      if(state.room?.id !== roomId){ stopMedia(); return; }
+      state.guestRequested = false; closeAllPeers(); updateRoom(data.room);
+      toast(state.mediaNotice || 'Du bist jetzt Gast im Videochat.');
+    }catch(e){ if(state.room?.id === roomId) toast(e.message); }
+    finally{
+      state.guestBusy = false; setBusy(els.guestBtn,false);
+      if(state.room) updateRoom(state.room);
     }
   }
   async function maybeBecomeGuest(){
-    if(!state.guestRequested || isPublisher() || Date.now() - state.guestCheckAt < 5000) return;
+    if(!state.guestRequested || isPublisher() || state.guestBusy || Date.now() - state.guestCheckAt < 5000) return;
     state.guestCheckAt = Date.now();
     const roomId = state.room.id;
     let approved = false;
@@ -1095,10 +1193,19 @@
     }
   }
   async function decideGuest(userId,approve){
+    if(!state.room || state.decideBusy.has(userId)) return;
+    state.decideBusy.add(userId);
+    $$(`[data-approve="${userId}"],[data-decline="${userId}"],[data-approve-bar="${userId}"],[data-decline-bar="${userId}"],[data-remove-guest="${userId}"]`)
+      .forEach(b=>setBusy(b,true));
     try{
       await api('/live/guest/decide',{method:'POST',body:{room_id:state.room.id,user_id:userId,approve}});
-      toast(approve ? 'Gast angenommen.' : 'Gast abgelehnt oder entfernt.'); pollRoom();
+      toast(approve ? 'Gast angenommen.' : 'Gast abgelehnt oder entfernt.');
     }catch(e){ toast(e.message); }
+    finally{
+      state.decideBusy.delete(userId);
+      state.playersSig = ''; if(state.room) renderPlayers();
+      pollRoom();
+    }
   }
 
   function seasonalHeart(){
@@ -1114,6 +1221,7 @@
     return '❄️';
   }
   function flyHeart(x,y){
+    while(els.hearts.children.length >= 40) els.hearts.firstChild.remove();
     const heart = document.createElement('span');
     heart.className = 'flying-heart'; heart.textContent = seasonalHeart();
     heart.style.left = x + 'px'; heart.style.top = y + 'px';
@@ -1121,11 +1229,14 @@
     els.hearts.appendChild(heart); setTimeout(()=>heart.remove(),2500);
   }
   function queueLike(){
+    if(!state.room) return;
+    if(!state.likeQueue) state.likeSince = Date.now();
     state.likeQueue = Math.min(20,state.likeQueue + 1);
     clearTimeout(state.likeTimer);
     const roomId = state.room?.id;
+    const wait = state.likeQueue >= 20 ? 0 : Math.max(0,Math.min(450,1800-(Date.now()-state.likeSince)));
     state.likeTimer = setTimeout(async()=>{
-      const count = state.likeQueue; state.likeQueue = 0;
+      const count = state.likeQueue; state.likeQueue = 0; state.likeSince = 0;
       if(!roomId || state.room?.id !== roomId || !count) return;
       try{
         const data = await api('/live/like',{method:'POST',body:{room_id:roomId,count}});
@@ -1138,7 +1249,7 @@
           toast('Herzen konnten gerade nicht gezählt werden. Verbindung prüfen.');
         }
       }
-    },450);
+    },wait);
   }
 
   function renderGiftStrip(){
@@ -1161,14 +1272,27 @@
     if(!state.room){ toast('Geschenke gibt es nur im Live.'); return; }
     if(state.giftSending){ toast('Geschenk wird schon gesendet …'); return; }
     if(isHost()){ els.giftMessage.textContent = 'Du kannst dir im eigenen Live kein Geschenk senden.'; toast('Im eigenen Live kannst du dir kein Geschenk senden.'); return; }
-    const key = 'live-' + Date.now() + '-' + Math.random().toString(36).slice(2,10);
+    const pending = state.giftPending;
+    const key = pending && pending.roomId === state.room.id && pending.name === name
+      ? pending.key
+      : 'live-' + Date.now() + '-' + Math.random().toString(36).slice(2,10);
+    state.giftPending = {roomId:state.room.id,name,key};
     state.giftSending = true;
     $$('[data-gift],[data-strip-gift]').forEach(b=>b.disabled = true);
     try{
       const data = await api('/live/gifts/send',{method:'POST',body:{room_id:state.room.id,gift_name:name,idempotency_key:key}});
-      els.giftMessage.textContent = `${name} gesendet · ${data.coins} Coins`;
+      state.giftPending = null;
+      els.giftMessage.textContent = data.duplicate
+        ? `${name} war schon gesendet · ${data.coins} Coins, nicht doppelt abgebucht`
+        : `${name} gesendet · ${data.coins} Coins`;
       toast('🎁 ' + name + ' gesendet'); pollRoom();
-    }catch(e){ els.giftMessage.textContent = e.message; toast(e.message); }
+    }catch(e){
+      if(e.code !== 'network') state.giftPending = null;
+      const msg = e.code === 'network'
+        ? 'Nicht sicher, ob das Geschenk angekommen ist. Tippe dasselbe Geschenk erneut – es wird nicht doppelt abgebucht.'
+        : e.message;
+      els.giftMessage.textContent = msg; toast(msg);
+    }
     finally{
       state.giftSending = false;
       $$('[data-gift],[data-strip-gift]').forEach(b=>b.disabled = false);
@@ -1199,14 +1323,30 @@
   }
   async function gameAction(action,extra = {}){
     if(!state.room) return;
-    if(state.gameBusy === action) return;
+    if(action === 'tap'){
+      if(state.tapInFlight >= 3) return;
+      state.tapInFlight++;
+      try{
+        const data = await api('/live/game/tap',{method:'POST',body:{room_id:state.room.id,...extra}});
+        if(data.game && state.room){ state.room.game = data.game; renderGame(); }
+        return data;
+      }catch(e){ toast(e.message); }
+      finally{ state.tapInFlight--; }
+    }
+    if(state.gameBusy) return;
     state.gameBusy = action;
+    $$('[data-game-action],[data-board]',els.activeGame).forEach(b=>setBusy(b,true));
+    $$('[data-game]',els.gameCatalog).forEach(b=>setBusy(b,true));
     try{
       const data = await api('/live/game/' + action,{method:'POST',body:{room_id:state.room.id,...extra}});
-      if(data.game && state.room){ state.room.game = data.game; renderGame(); renderPlayers(); }
+      if(data.game && state.room){ state.room.game = data.game; state.gameSig = ''; renderGame(); state.playersSig = ''; renderPlayers(); }
       pollRoom(); return data;
     }catch(e){ toast(e.message); }
-    finally{ if(state.gameBusy === action) state.gameBusy = ''; }
+    finally{
+      if(state.gameBusy === action) state.gameBusy = '';
+      state.gameSig = ''; if(state.room) renderGame();
+      $$('[data-game]',els.gameCatalog).forEach(b=>{ if(isHost()) setBusy(b,false); });
+    }
   }
   function gameButton(label,action,extra = {},primary = false){
     return `<button type="button" class="${primary ? 'primary compact' : ''}" data-game-action="${action}" data-extra='${esc(JSON.stringify(extra))}'>${esc(label)}</button>`;
@@ -1352,15 +1492,23 @@
         : '<p class="empty">Der Host kann ein anderes Live zum Battle herausfordern. Du unterstützt mit Geschenken und Herzen.</p>'}`;
       const challenge = $('#battleChallengeBtn',els.battleBody);
       if(challenge) challenge.onclick = async () => {
+        if(state.battleBusy) return;
         const opponent = $('#battleOpponent',els.battleBody).value;
         if(!opponent){ toast('Wähle zuerst ein Gegner-Live.'); return; }
+        state.battleBusy = true; setBusy(challenge,true);
         try{
           await api('/live/battle/challenge',{method:'POST',body:{room_id:state.room.id,opponent_room_id:opponent,mode:$('#battleMode',els.battleBody).value}});
           toast('⚔️ Battle angefragt. Der andere Host entscheidet.'); pollRoom();
         }catch(e){ toast(e.message); }
+        finally{ state.battleBusy = false; setBusy(challenge,false); }
       };
       const refresh = $('#battleRefreshBtn',els.battleBody);
-      if(refresh) refresh.onclick = () => loadBattleOpponents(true);
+      if(refresh) refresh.onclick = async () => {
+        if(state.battleBusy) return;
+        state.battleBusy = true; setBusy(refresh,true);
+        try{ await loadBattleOpponents(true); }
+        finally{ state.battleBusy = false; setBusy(refresh,false); }
+      };
       return;
     }
     const phase = battle.phase || battle.status;
@@ -1374,10 +1522,14 @@
              <button id="battleDeclineBtn" class="secondary compact" type="button">Ablehnen</button>
            </div>` : '<p class="empty">Der Host entscheidet über die Battle-Anfrage.</p>'}`;
       const decide = async accept => {
+        if(state.battleBusy) return;
+        state.battleBusy = true;
+        $$('#battleAcceptBtn,#battleDeclineBtn',els.battleBody).forEach(b=>setBusy(b,true));
         try{
           await api('/live/battle/decide',{method:'POST',body:{room_id:state.room.id,battle_id:battle.id,accept}});
           toast(accept ? '⚔️ Battle startet!' : 'Battle abgelehnt.'); pollRoom();
         }catch(e){ toast(e.message); }
+        finally{ state.battleBusy = false; $$('#battleAcceptBtn,#battleDeclineBtn',els.battleBody).forEach(b=>setBusy(b,false)); }
       };
       const acc = $('#battleAcceptBtn',els.battleBody), dec = $('#battleDeclineBtn',els.battleBody);
       if(acc) acc.onclick = () => decide(true);
@@ -1399,11 +1551,14 @@
       ${winnerText ? `<p><strong>${esc(winnerText)}</strong></p>` : ''}
       ${battle.can_rematch && isHost() ? '<div class="battle-actions"><button id="battleRematchBtn" class="primary compact" type="button">🔁 Revanche anfragen</button></div>' : ''}`;
     const rematch = $('#battleRematchBtn',els.battleBody);
-    if(rematch) rematch.onclick = async () => {
+      if(rematch) rematch.onclick = async () => {
+      if(state.battleBusy) return;
+      state.battleBusy = true; setBusy(rematch,true);
       try{
         const data = await api('/live/battle/rematch',{method:'POST',body:{room_id:state.room.id,battle_id:battle.id}});
         toast(data.message || 'Revanche angefragt.'); pollRoom();
       }catch(e){ toast(e.message); }
+      finally{ state.battleBusy = false; setBusy(rematch,false); }
     };
   }
   function sendHearts(){
@@ -1430,7 +1585,13 @@
   function bind(){
     $('#startLiveBtn').onclick = startLive;
     $('#refreshRoomsBtn').onclick = loadRooms;
-    $('#enableMediaBtn').onclick = () => enableMedia().then(()=>toast(state.mediaNotice || 'Kamera und Mikrofon sind bereit.')).catch(e=>toast(e.message));
+    $('#enableMediaBtn').onclick = async e => {
+      const btn = e.currentTarget; if(btn.disabled) return;
+      setBusy(btn,true); const old = btn.textContent; btn.textContent = '⏳ Kamera startet …';
+      try{ await enableMedia(); toast(state.mediaNotice || 'Kamera und Mikrofon sind bereit.'); }
+      catch(err){ toast(err.message); }
+      finally{ setBusy(btn,false); btn.textContent = old; }
+    };
     $('#flipCameraBtn').onclick = flipCamera;
     $('#filterSelect').onchange = () => { attachPreview(); renderTiles(); };
     if(faceCtrl){
@@ -1442,8 +1603,31 @@
     $('#leaveBtn').onclick = () => leaveRoom(false);
     els.endBtn.onclick = () => leaveRoom(true);
     const viewerHint = () => { if(state.room && !isPublisher() && !state.guestRequested) toast('Nur für dich sichtbar. Tippe auf ⋯ → „Gast werden“, damit dich alle sehen.'); };
-    els.micBtn.onclick = async () => { if(!state.localStream?.active){ await enableMedia().then(()=>{ toast(state.mediaNotice || 'Mikrofon ist an.'); viewerHint(); }).catch(e=>toast(e.message)); return; } await retryMicrophone(); viewerHint(); };
-    els.cameraBtn.onclick = async () => { if(!state.localStream?.active){ await enableMedia().then(()=>{ toast(state.mediaNotice || 'Kamera ist an.'); viewerHint(); }).catch(e=>toast(e.message)); return; } await retryCamera(); viewerHint(); };
+    const mediaTapGuard = btn => {
+      const now = Date.now();
+      if(btn.dataset.tapAt && now - Number(btn.dataset.tapAt) < 300) return false;
+      btn.dataset.tapAt = String(now);
+      if(state.mediaPromise || state.mediaRestarting){ toast('Einen Moment, Kamera/Mikrofon startet schon …'); return false; }
+      setBusy(btn,true); return true;
+    };
+    els.micBtn.onclick = async () => {
+      if(!mediaTapGuard(els.micBtn)) return;
+      try{
+        if(!state.localStream?.active){ await enableMedia(); toast(state.mediaNotice || 'Mikrofon ist an.'); }
+        else await retryMicrophone();
+        viewerHint();
+      }catch(e){ toast(e.message); }
+      finally{ setBusy(els.micBtn,false); applyMediaState(); }
+    };
+    els.cameraBtn.onclick = async () => {
+      if(!mediaTapGuard(els.cameraBtn)) return;
+      try{
+        if(!state.localStream?.active){ await enableMedia(); toast(state.mediaNotice || 'Kamera ist an.'); }
+        else await retryCamera();
+        viewerHint();
+      }catch(e){ toast(e.message); }
+      finally{ setBusy(els.cameraBtn,false); applyMediaState(); }
+    };
     $('#flipBtn').onclick = flipCamera;
     $('#screenBtn').onclick = toggleScreen;
     els.guestBtn.onclick = becomeGuest;
@@ -1455,13 +1639,16 @@
     $('#allGiftsBtn').onclick = () => goFeature('gifts');
     $$('[data-feature]').forEach(b=>b.onclick=()=>goFeature(b.dataset.feature));
     async function shareLive(){
+      if(state.shareBusy) return;
       if(!state.room){ toast('Teilen geht erst im Live.'); return; }
+      state.shareBusy = true;
       const url = location.origin + location.pathname + '#live/' + encodeURIComponent(state.room.id);
       try{
         if(navigator.share) await navigator.share({title:'Flivanto Live',url});
         else if(navigator.clipboard?.writeText){ await navigator.clipboard.writeText(url); toast('Live-Link kopiert.'); }
         else toast('Live-Link: ' + url);
       }catch(e){ if(e?.name !== 'AbortError') toast('Live-Link: ' + url); }
+      finally{ state.shareBusy = false; }
     }
     $('#shareBtn').onclick = shareLive;
     $('#overlayShareBtn').onclick = shareLive;
@@ -1525,11 +1712,15 @@
       e.preventDefault();
       const text = els.chatInput.value.trim(); if(!text || !state.room || state.chatSending) return;
       state.chatSending = true;
-      els.chatInput.value = ''; syncSendBtn();
+      const roomId = state.room.id;
+      els.chatInput.value = ''; syncSendBtn(); setBusy(sendBtn,true);
       emojiPicker.hidden = true; emojiBtn.setAttribute('aria-expanded','false');
-      try{ await api('/live/chat',{method:'POST',body:{room_id:state.room.id,body:text}}); pollRoom(); }
-      catch(err){ toast(err.message); els.chatInput.value = text; syncSendBtn(); }
-      finally{ state.chatSending = false; }
+      try{ await api('/live/chat',{method:'POST',body:{room_id:roomId,body:text}}); pollRoom(); }
+      catch(err){
+        toast(err.message);
+        if(state.room?.id === roomId && !els.chatInput.value){ els.chatInput.value = text; syncSendBtn(); }
+      }
+      finally{ state.chatSending = false; setBusy(sendBtn,false); syncSendBtn(); }
     };
     els.gameSearch.oninput = renderCatalog;
     els.gameCategory.onchange = renderCatalog;
@@ -1555,12 +1746,27 @@
       if(tab.dataset.view === 'videochat') (state.room ? els.stage : $('.camera-panel')).scrollIntoView({behavior:'smooth'});
       if(tab.dataset.view === 'live') window.scrollTo({top:0,behavior:'smooth'});
     });
-    window.addEventListener('pagehide',()=>setImmersive(false));
-    window.addEventListener('beforeunload',()=>{
-      if(state.room) navigator.sendBeacon?.(apiBase + '/live/leave',new Blob([JSON.stringify({room_id:state.room.id})],{type:'application/json'}));
-      stopMedia();
+    // Seite weg: Kamera/Mikro sofort aus, Leave per keepalive-fetch mit
+    // CSRF-Header (sendBeacon kann den Header nicht setzen).
+    window.addEventListener('pagehide',()=>{
+      setImmersive(false);
+      if(state.room){
+        try{
+          fetch(apiBase + '/live/leave',{method:'POST',credentials:'include',keepalive:true,
+            headers:{'content-type':'application/json','x-flivanto-csrf':'1'},
+            body:JSON.stringify({room_id:state.room.id})}).catch(()=>{});
+        }catch(e){}
+      }
+      stopPolling(); closeAllPeers(); stopMedia();
     });
-    document.addEventListener('visibilitychange',()=>{ if(!document.hidden && state.room) pollRoom(); });
+    window.addEventListener('pageshow',e=>{
+      if(e.persisted && state.room){
+        setImmersive(true); startPolling(); heartbeat(); pollRoom();
+        if(isPublisher()) enableMedia().then(()=>{ closeAllPeers(); syncPeers(); renderTiles(); }).catch(err=>toast(err.message));
+      }
+    });
+    window.addEventListener('online',()=>{ if(state.room){ setConnection(null,'Verbindung da, prüfe Live …'); heartbeat(); pollRoom(); } else loadRooms(); });
+    document.addEventListener('visibilitychange',()=>{ if(!document.hidden && state.room){ heartbeat(); pollRoom(); } });
     applyHash();
   }
 
