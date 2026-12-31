@@ -45,7 +45,7 @@
     currentLive:null, startArmAt:0, guestRequestedAt:0, guestStatusSeen:'', guestWaitCancelledFor:null, guestWaitTimedOutFor:null,
     removeArm:{id:0,at:0}, removeArmTimer:null, ludoCaptureSeen:null, chatPending:null, likesShown:0, pollFails:0, hostHeartHint:false, reconnectBusy:false,
     mediaAutoRetryAt:0, hintTimer:null, faceSendWarned:false, giftArm:{name:'',at:0}, giftArmTimer:null,
-    premiumExtra:false, premiumCheckBusy:false, giftFilter:'all', // Snapshot 88 (4213/4218)
+    premiumExtra:false, premiumCheckBusy:false, giftFilter:'all', voiceRecording:false, // Snapshot 88/89
     // Interaktive Geschenke (Snapshot 44): Der Server erzeugt den
     // Effekt atomar mit der Buchung (room.gift_effects/song_queue).
     // ready=false bis der erste Raum-Poll durch ist, damit alte
@@ -230,6 +230,7 @@
      Ebene schliesst. Vorwaerts in eine geschlossene Ebene wird so
      neutralisiert statt sie wieder zu oeffnen. */
   let backStack = [], backClosing = false, backLeftRoomId = null;
+  let cancelVoiceRecording = null; // 89: bind() setzt den Recorder-Abbruch (Zurueck/Verlassen/pagehide)
   function backLevels(){
     if(!state.room) return [];
     const lv = ['room:' + state.room.id];
@@ -239,6 +240,7 @@
     const panel = $('.panel.sheet-open');
     if(panel) lv.push('panel:' + (panel.id || 'panel'));
     if(els.toolsMenu && !els.toolsMenu.hidden) lv.push('tools');
+    if(state.voiceRecording) lv.push('voice'); // 89: Zurueck bricht Aufnahme ab, verlaesst nicht das Live
     if(els.giftDialog?.open) lv.push('dialog');
     if(els.giftDialog?.open && state.interactive.formGift) lv.push('giftform');
     return lv;
@@ -277,6 +279,7 @@
       $('#emojiBtn')?.setAttribute('aria-expanded','false'); return;
     }
     if(level === 'arrange'){ setArrangeMode(false); return; }
+    if(level === 'voice'){ cancelVoiceRecording?.(); return; } // 89
     if(level.startsWith('panel:')){
       /* Spielansicht/Panel schliessen beendet kein Spiel und kein
          Live: das Spiel laeuft serverseitig weiter, erneut oeffnen
@@ -1333,7 +1336,7 @@
     stopYoutubeInShell(); // Live betreten (ansehen/starten/rejoin): YouTube aus
     state.roomGen++; closeAllPeers();
     state.playersSig = ''; state.rankingSig = ''; // giftPending bleibt: Retry-Key gegen Doppelabbuchung
-    state.decideBusy.clear(); state.decideApproving.clear(); state.gameInvited.clear(); state.gameInvitedKey=''; state.chatSending = false; state.guestBusy = false;
+    state.decideBusy.clear(); state.decideApproving.clear(); state.gameInvited.clear(); state.gameInvitedKey=''; state.chatSending = false; state.guestBusy = false; cancelVoiceRecording?.(true); // 89
     state.giftSending = false; state.gameBusy = ''; state.battleBusy = false; state.followBusy = false; // 2814-2818: alte Vorgaenge sperren den neuen Raum nicht
     // Snapshot 82 (KI2, 3611-3620): Auch Teilen/Reconnect/Chat-
     // Senden-Knopf zuruecksetzen. chatSending war schon false,
@@ -1397,6 +1400,7 @@
       return false;
     }
     state.leaving = true;
+    cancelVoiceRecording?.(true); // 89: Mikro/Recorder nicht mitnehmen
     const wasHost = isHost();
     const roomId = state.room?.id;
     const gen = ++state.roomGen;
@@ -1927,15 +1931,23 @@
       ? `<img src="${esc(chatUrl)}" alt="" loading="lazy" data-avatar-img data-initial="${esc(initial({display_name:name}))}">`
       : esc(initial({display_name:name}));
     div.innerHTML = `<span class="chat-avatar" aria-hidden="true">${avatar}</span><span class="chat-body"><strong>${esc(name)}</strong>${esc(m.body || '')}</span>`;
-    if(Number.isSafeInteger(m.voice_id)&&m.voice_id>0){ // 88: Live-Sprachnachricht abspielen
+    if(Number.isSafeInteger(m.voice_id)&&m.voice_id>0){ // 88/89: Sprachnachricht abspielen/pausieren
+      const voiceRoomId = state.room?.id; // Raum der Nachricht, nicht spaeterer Raum
       const play=document.createElement('button');play.type='button';play.className='voice-play-btn';play.textContent='▶';play.setAttribute('aria-label','Sprachnachricht abspielen');
-      play.onclick=async()=>{ if(play.dataset.busy)return; play.dataset.busy='1';play.textContent='…';
-        try{ const r=await fetch('/api/live/voice-audio?room_id='+encodeURIComponent(state.room?.id||'')+'&voice_id='+m.voice_id,{credentials:'same-origin'});
+      let au=null, auUrl='';
+      const resetPlay=()=>{ if(auUrl)URL.revokeObjectURL(auUrl); au=null; auUrl=''; play.textContent='▶'; play.setAttribute('aria-label','Sprachnachricht abspielen'); delete play.dataset.busy; };
+      play.onclick=async()=>{
+        if(au && !au.paused){ au.pause(); play.textContent='▶'; play.setAttribute('aria-label','Sprachnachricht weiter abspielen'); return; }
+        if(au){ try{ await au.play(); play.textContent='⏸'; play.setAttribute('aria-label','Sprachnachricht pausieren'); }catch(e){ resetPlay(); toast('Sprachnachricht nicht verfügbar.'); } return; }
+        if(play.dataset.busy)return; play.dataset.busy='1';play.textContent='…';
+        try{ const r=await fetch('/api/live/voice-audio?room_id='+encodeURIComponent(voiceRoomId||'')+'&voice_id='+m.voice_id,{credentials:'same-origin'});
           if(!r.ok)throw new Error('Sprachnachricht nicht verfügbar.');
-          const url=URL.createObjectURL(await r.blob()); const au=new Audio(url);
-          au.onended=()=>{URL.revokeObjectURL(url);play.textContent='▶';delete play.dataset.busy};
-          play.textContent='⏸'; await au.play();
-        }catch(e){play.textContent='▶';delete play.dataset.busy;toast(e.message||'Sprachnachricht nicht verfügbar.')} };
+          const blob=await r.blob();
+          if(!blob.size || (blob.type && !blob.type.startsWith('audio/')))throw new Error('Sprachnachricht nicht verfügbar.');
+          auUrl=URL.createObjectURL(blob); au=new Audio(auUrl);
+          au.onended=resetPlay; au.onerror=()=>{ resetPlay(); toast('Sprachnachricht nicht verfügbar.'); };
+          await au.play(); play.textContent='⏸'; play.setAttribute('aria-label','Sprachnachricht pausieren');
+        }catch(e){ resetPlay(); toast(e.message||'Sprachnachricht nicht verfügbar.')} };
       div.appendChild(play);
     }
     const nearBottom = els.chatList.scrollHeight - els.chatList.scrollTop - els.chatList.clientHeight < 90;
@@ -3410,14 +3422,6 @@
       }
     }
   }
-  function handCardLabel(c){
-    if(c == null) return '';
-    if(typeof c === 'string') return c;
-    if(Array.isArray(c)) return c.join(' | ');            // Domino-Stein
-    if(c.s && c.r) return c.s + ' ' + c.r;                  // Mau-Mau
-    if(c.c && c.n) return c.c + ' ' + c.n;                  // Flivanto-Stapel
-    return '';
-  }
   function playGameSound(freqs){
     // Echte Toene per WebAudio (nur nach Antippen, kein Autoplay).
     try{
@@ -3562,7 +3566,6 @@
      Zugliste; Steinwerte 🔴/🟡, rot/gelb, red/yellow, r/y, 1/2
      oder Sitz-/User-ID der beiden Spieler. Kein Fake-Stand:
      ohne Server-Brett bleibt das Brett ehrlich leer (Lobby). */
-  const C4_COLORS = ['#ef4444','#eab308'];
   const C4_NAMES = ['Rot','Gelb'];
   function c4Disc(game,v){
     if(v == null || v === '' || v === 0 || v === '0' || v === '.' || v === false) return '';
@@ -3703,7 +3706,6 @@
      beiden Spieler. Kein Fake-Stand: ohne Server-Brett bleibt das
      Brett ehrlich leer (Lobby). Nur Host/Gaeste spielen, Zuschauer
      sehen zu (Sperren in renderGame). */
-  const TTT_COLORS = ['#f472b6','#38bdf8'];
   const TTT_MARKS = ['X','O'];
   const TTT_LINES = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
   function tttMark(game,v){
@@ -5973,47 +5975,110 @@
       }
       finally{ if(!state.room || sameSession(roomId,chatGen)){ state.chatSending = false; setBusy(sendBtn,false); syncSendBtn(); } } // 2818 + Snapshot 84
     };
-    // Snapshot 88 (Hats): Live Text ODER Sprachnachricht aussuchen.
-    // 🎙️ tippen = aufnehmen, nochmal tippen = senden (max. 60 s).
-    const voiceBtn = $('#overlayVoiceBtn');
-    let voiceRec = null;
-    const stopVoiceTracks = () => { try{ voiceRec?.stream?.getTracks().forEach(tr=>tr.stop()); }catch(e){} };
+    // Snapshot 88/89 (Hats): Live Text ODER Sprachnachricht aussuchen.
+    // Text: tippen + ➤. Sprache: 🎙️ aufnehmen, ⏹ senden, ✕/Zurueck
+    // abbrechen (max. 60 s). Erfolg nur mit Server-Bestaetigung
+    // (voice_id), nie Fake-"gesendet".
+    const voiceBtn = $('#overlayVoiceBtn'), voiceCancelBtn = $('#overlayVoiceCancelBtn');
+    let voiceRec = null, voiceStarting = false, voiceSending = false, voiceStartSeq = 0;
+    const syncVoiceUi = () => {
+      const recording = !!(voiceRec && voiceRec.rec.state === 'recording');
+      state.voiceRecording = recording;
+      if(voiceBtn){
+        voiceBtn.textContent = voiceSending ? '…' : recording ? '⏹' : '🎙️';
+        voiceBtn.setAttribute('aria-pressed',String(recording));
+        voiceBtn.setAttribute('aria-label', voiceSending ? 'Sprachnachricht wird gesendet'
+          : recording ? 'Sprachnachricht senden' : 'Sprachnachricht aufnehmen, nochmal tippen zum Senden');
+        voiceBtn.classList.toggle('recording',recording);
+        setBusy(voiceBtn,voiceSending || voiceStarting);
+      }
+      if(voiceCancelBtn) voiceCancelBtn.hidden = !recording;
+    };
+    const finishVoiceRec = () => { // Tracks/Timer/UI immer sauber zu
+      const rec = voiceRec; voiceRec = null;
+      if(rec){ clearTimeout(rec.timer); try{ rec.stream.getTracks().forEach(tr=>tr.stop()); }catch(e){} }
+      syncVoiceUi(); syncBackStack();
+      return rec;
+    };
+    // silent=true: Verlassen/Raumwechsel/pagehide (kein Toast noetig).
+    cancelVoiceRecording = (silent = false) => {
+      voiceStartSeq++; voiceStarting = false; // laufender Mikro-Dialog darf danach nicht starten
+      if(!voiceRec){ syncVoiceUi(); return; }
+      voiceRec.cancelled = true;
+      if(voiceRec.rec.state === 'recording'){ try{ voiceRec.rec.stop(); }catch(e){ finishVoiceRec(); } }
+      else finishVoiceRec();
+      if(!silent) toast('🎙️ Aufnahme abgebrochen – nichts gesendet.');
+    };
+    if(voiceCancelBtn) voiceCancelBtn.onclick = () => cancelVoiceRecording();
     if(voiceBtn) voiceBtn.onclick = async () => {
       if(voiceRec && voiceRec.rec.state === 'recording'){ voiceRec.rec.stop(); return; }
+      if(voiceRec){ toast('Einen Moment, Sprachnachricht wird gerade abgeschlossen …'); return; } // 89 kein Parallel-Recorder
+      if(voiceStarting || voiceSending){ toast('Einen Moment, Sprachnachricht läuft schon …'); return; }
       if(!state.room){ toast('Erst einem Live beitreten.'); return; }
       if(!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined'){
         toast('Sprachnachricht geht auf diesem Gerät nicht. Text geht weiter.'); return; }
+      // Raum/Sitzung VOR dem Mikro-Dialog festhalten: Verlassen
+      // waehrend der Erlaubnis darf weder crashen noch Mikro-Tracks
+      // leaken noch in einen anderen Raum aufnehmen.
+      const roomId = state.room.id, gen = state.roomGen;
+      const startSeq = ++voiceStartSeq;
+      voiceStarting = true; syncVoiceUi();
       let stream;
       try{ stream = await navigator.mediaDevices.getUserMedia({audio:true}); }
-      catch(e){ toast('Mikrofon nicht erlaubt. Text geht weiter.'); return; }
+      catch(e){ voiceStarting = false; syncVoiceUi(); toast('Mikrofon nicht erlaubt. Text geht weiter.'); return; }
+      if(startSeq !== voiceStartSeq){ stream.getTracks().forEach(tr=>tr.stop()); return; } // abgebrochen/verlassen
+      voiceStarting = false;
+      if(!sameSession(roomId,gen)){
+        stream.getTracks().forEach(tr=>tr.stop()); syncVoiceUi();
+        toast('Live verlassen – Sprachnachricht nicht aufgenommen.'); return;
+      }
       const mime = ['audio/webm;codecs=opus','audio/webm','audio/ogg;codecs=opus','audio/mp4']
         .find(x=>{ try{return MediaRecorder.isTypeSupported(x)}catch(e){return false} }) || '';
-      const rec = new MediaRecorder(stream, mime ? {mimeType:mime} : undefined);
-      const chunks = [], started = Date.now(), roomId = state.room.id, gen = state.roomGen;
-      voiceRec = {rec, stream};
+      let rec;
+      try{
+        // 32 kbit/s: 60 s bleiben sicher unter der 512-KB-Grenze,
+        // sonst scheiterte die volle Minute immer erst beim Senden.
+        rec = new MediaRecorder(stream, {...(mime ? {mimeType:mime} : {}),audioBitsPerSecond:32000});
+      }catch(e){
+        stream.getTracks().forEach(tr=>tr.stop()); syncVoiceUi();
+        toast('Sprachnachricht geht auf diesem Gerät nicht. Text geht weiter.'); return;
+      }
+      const chunks = [], started = Date.now();
+      voiceRec = {rec, stream, cancelled:false, timer:null};
       rec.ondataavailable = e => { if(e.data && e.data.size) chunks.push(e.data); };
+      rec.onerror = () => { const was = finishVoiceRec(); if(was && !was.cancelled) toast('Aufnahme fehlgeschlagen – nichts gesendet.'); };
       rec.onstop = async () => {
-        clearTimeout(voiceRec?.timer); stopVoiceTracks();
-        voiceBtn.textContent = '🎙️'; voiceBtn.setAttribute('aria-pressed','false');
-        voiceBtn.classList.remove('recording'); voiceRec = null;
+        const was = finishVoiceRec();
+        if(!was || was.cancelled) return; // abgebrochen: nie senden
         const dur = Date.now() - started;
         if(dur < 500){ toast('Zu kurz. 🎙️ länger aufnehmen.'); return; }
         if(!sameSession(roomId,gen)){ toast('Live verlassen – Sprachnachricht nicht gesendet.'); return; }
         const blob = new Blob(chunks,{type:(rec.mimeType||mime||'audio/webm').split(';')[0]});
-        if(blob.size < 512 || blob.size > 524288){ toast('Sprachnachricht zu groß oder leer. Bitte kürzer aufnehmen.'); return; }
+        if(blob.size < 512){ toast('Sprachnachricht leer. Bitte nochmal aufnehmen.'); return; }
+        if(blob.size > 524288){ toast('Sprachnachricht zu groß. Bitte kürzer aufnehmen.'); return; }
+        voiceSending = true; syncVoiceUi();
         try{
           const buf = new Uint8Array(await blob.arrayBuffer());
           let bin = ''; for(let i=0;i<buf.length;i+=8192) bin += String.fromCharCode(...buf.subarray(i,i+8192));
           const data = await api('/live/voice',{method:'POST',body:{room_id:roomId,
             client_msg_id:'voice-'+Date.now()+'-'+Math.random().toString(36).slice(2,10),
             audio:{mime:blob.type,data_base64:btoa(bin),duration_ms:Math.min(60000,dur)}}});
-          if(echoBad(data) || !data.voice_id) throw new Error('Sprachnachricht nicht bestätigt.');
+          // Nur echtes Echo zaehlt: positive voice_id, kein Widerspruch,
+          // Raum (falls gemeldet) muss dieser Raum sein.
+          if(echoBad(data) || !(Number.isSafeInteger(Number(data.voice_id)) && Number(data.voice_id) > 0)
+            || (data.room_id != null && !sameRoomId(data.room_id,roomId)))
+            throw Object.assign(new Error('Sprachnachricht nicht bestätigt. Bitte im Chat prüfen, ob sie da ist.'),{code:'network'});
           toast('🎙️ gesendet'); if(sameSession(roomId,gen)) pollRoom();
-        }catch(err){ toast(err.message || 'Sprachnachricht nicht gesendet.'); }
+        }catch(err){
+          toast(err.code === 'network'
+            ? 'Nicht sicher, ob die Sprachnachricht angekommen ist. Bitte im Chat prüfen, bevor du sie nochmal aufnimmst.'
+            : err.message || 'Sprachnachricht nicht gesendet.');
+        }finally{ voiceSending = false; syncVoiceUi(); }
       };
-      rec.start();
-      voiceBtn.textContent = '⏹'; voiceBtn.setAttribute('aria-pressed','true');
-      voiceBtn.classList.add('recording'); toast('🎙️ Aufnahme läuft – nochmal tippen zum Senden.');
+      try{ rec.start(); }
+      catch(e){ finishVoiceRec(); toast('Aufnahme geht hier nicht. Text geht weiter.'); return; }
+      syncVoiceUi(); syncBackStack(); // Aufnahme = eigene Zurueck-Ebene
+      toast('🎙️ Aufnahme läuft – ⏹ senden, ✕ abbrechen.');
       voiceRec.timer = setTimeout(()=>{ if(rec.state==='recording') rec.stop(); }, 60000);
     };
     const titleCount = $('#liveTitleCount');
@@ -6072,6 +6137,7 @@
       if(window.parent!==window)
         window.parent.postMessage({type:'flivanto:live-immersive',on:false},location.origin);
       if(document.fullscreenElement || document.webkitFullscreenElement) exitFs();
+      cancelVoiceRecording?.(true); // 89
       stopPolling(); closeAllPeers(); stopMedia();
     });
     window.addEventListener('pageshow',e=>{
