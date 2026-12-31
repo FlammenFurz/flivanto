@@ -276,13 +276,18 @@ async function listDrafts(){show('draftsView');
    Zustand: 'flivanto:yt-state'. Standalone wird lokal eingebettet;
    bestaetigt die Shell nicht, Fallback lokal mit ehrlichem Hinweis. */
 const YT_CATS=[['🎵 Musik','Musik Hits'],['🔥 Hardtekk','Hardtekk Mix'],['🎮 Gaming','Gaming'],['🔴 Live','Live-Streams'],['😄 Comedy','Comedy'],['🎙 Podcasts','Podcasts'],['📰 Nachrichten','Nachrichten heute'],['🎬 Doku','Dokumentation']];
-let ytCurrent=null,ytShowAll=false,ytSearchSeq=0,ytLoadSeq=0,ytLoadPending=false,ytPlayingId=null,ytMiniActive=false,ytAckTimer=null;
+let ytCurrent=null,ytShowAll=false,ytSearchSeq=0,ytLoadSeq=0,ytLoadPending=false,ytPlayingId=null,ytMiniActive=false,ytMiniPaused=false,ytAckTimer=null;
 function ytPersist(){try{if(ytCurrent)localStorage.setItem('flivantoYoutubeCurrent',
  JSON.stringify({id:ytCurrent.id,title:ytCurrent.title,author:ytCurrent.author,start:ytCurrent.start||0}));
  else localStorage.removeItem('flivantoYoutubeCurrent')}catch(e){}}
 function ytSyncPlayUi(){const b=$('#ytStopBtn');if(b)b.hidden=!ytPlayingId;
  ytSetMiniHint(!!ytPlayingId&&ytMiniActive)}
-function ytSetMiniHint(on){const h=$('#ytMiniHint');if(h)h.hidden=!on}
+function ytSetMiniHint(on){const h=$('#ytMiniHint');if(!h)return;h.hidden=!on;
+ // Snapshot 51 (KI6): Pause im Mini-Player ehrlich zeigen statt
+ // weiter "laeuft weiter" zu behaupten.
+ h.textContent=ytMiniPaused
+  ?'⏸ Pausiert im Mini-Player unten – ▶ dort startet weiter. Reiterwechsel geht, Live (anschauen oder selbst starten) stoppt.'
+  :'▶ Läuft im Mini-Player weiter, auch wenn du den Reiter wechselst. Stoppt nur bei Live (anschauen oder selbst starten) oder mit Stopp.'}
 // Start an die Shell melden (Mini-Player-Uebernahme beim
 // Reiterwechsel). Nur in der Shell (iframe), standalone nichts.
 function ytNotifyPlay(){if(parent===window||!ytCurrent)return;
@@ -294,21 +299,38 @@ function ytNotifyPlay(){if(parent===window||!ytCurrent)return;
 // wechsel, Hintergrund oder blossem Laden eines anderen Videos -
 // dann laeuft das Lied im Mini-Player der Shell weiter (Hats).
 function ytNotifyStop(reason){clearTimeout(ytAckTimer);ytAckTimer=null;
- if(!ytPlayingId){ytMiniActive=false;ytSyncPlayUi();return}
- const id=ytPlayingId;ytPlayingId=null;ytMiniActive=false;ytSyncPlayUi();
+ if(!ytPlayingId){ytMiniActive=false;ytMiniPaused=false;ytSyncPlayUi();
+  // Snapshot 51 (KI6): Live-Start stoppt auch dann, wenn diese
+  // Seite den Mini-Player (noch) nicht kennt (Rueckkehr in den
+  // YT-Reiter, Antwort auf yt-query steht noch aus).
+  if(reason==='live'&&parent!==window)
+   try{parent.postMessage({type:'flivanto:yt-stop',reason:'live'},location.origin)}catch(e){}
+  return}
+ const id=ytPlayingId;ytPlayingId=null;ytMiniActive=false;ytMiniPaused=false;ytSyncPlayUi();
  if(parent===window)return;
  try{parent.postMessage({type:'flivanto:yt-stop',videoId:id,reason:reason||'stop'},location.origin)}catch(e){}}
 // Shell-Mini-Player hat uebernommen (Ack auf yt-play): hier wird
 // NICHTS eingebettet (kein doppelter Ton, keine Position verloren),
 // die Buehne zeigt Vorschaubild + rotes Play-Zeichen.
 function ytMiniAck(id){if(!ytPlayingId||(id&&id!==ytPlayingId))return;
- clearTimeout(ytAckTimer);ytAckTimer=null;ytMiniActive=true;
+ clearTimeout(ytAckTimer);ytAckTimer=null;ytMiniActive=true;ytMiniPaused=false;
  if(ytCurrent&&ytCurrent.id===ytPlayingId)ytShowThumb();
+ ytSyncPlayUi()}
+// Snapshot 51 (KI6): Zustand von der Shell uebernehmen, auch wenn
+// diese Seite neu geladen wurde (Reiterwechsel zurueck auf YT):
+// sonst fehlten Stopp-Knopf + Hinweis, obwohl der Mini-Player
+// laeuft, und ein Live-Start haette nichts zu stoppen gewusst.
+function ytMiniStateFromShell(d){const id=d&&d.videoId;
+ if(!/^[A-Za-z0-9_-]{11}$/.test(id||'')||d.ended){
+  if(!id||!ytPlayingId||id===ytPlayingId)ytMiniStopped(id||null);return}
+ clearTimeout(ytAckTimer);ytAckTimer=null;
+ ytPlayingId=id;ytMiniActive=true;ytMiniPaused=d.playing===false;
+ if(ytCurrent&&ytCurrent.id===id)ytShowThumb();
  ytSyncPlayUi()}
 // Shell meldet Stopp (Mini geschlossen, Live, Session-Ende) oder
 // Ende: Hinweis ehrlich aus, Video bleibt hier startbereit.
 function ytMiniStopped(id){if(id&&ytPlayingId&&id!==ytPlayingId)return;
- clearTimeout(ytAckTimer);ytAckTimer=null;ytPlayingId=null;ytMiniActive=false;
+ clearTimeout(ytAckTimer);ytAckTimer=null;ytPlayingId=null;ytMiniActive=false;ytMiniPaused=false;
  if(ytCurrent)ytShowThumb();ytSyncPlayUi()}
 function ytPauseLocal(){ytMiniAck(ytPlayingId)}
 function ytNotice(msg,kind){const n=$('#ytNotice');if(!n)return;
@@ -428,7 +450,7 @@ function ytEmbedLocal(){const pl=$('#ytPlayer');pl.innerHTML='';
  f.allowFullscreen=true;f.referrerPolicy='strict-origin-when-cross-origin';
  pl.appendChild(f);$('#ytBigPlay').hidden=true;$('#ytStageHint').hidden=true}
 function ytPlay(){if(!ytCurrent)return toast('Erst einen YouTube-Link einfügen.');
- ytPlayingId=ytCurrent.id;ytPersist();
+ ytPlayingId=ytCurrent.id;ytMiniPaused=false;ytPersist();
  if(parent===window){ytMiniActive=false;ytEmbedLocal();ytSyncPlayUi();return}
  // In der App spielt der Mini-Player der Shell (bleibt beim
  // Reiterwechsel bestehen). Hier kein zweites Embed = kein
@@ -479,6 +501,10 @@ async function ytToggleSaveInner(it){
   try{const r=await fetch('/api/youtube/saved?video_id='+it.id,{method:'DELETE',credentials:'same-origin',headers:{'x-flivanto-csrf':'1'}});
    ytSetPendingDelete(it.id,!r.ok)}catch(e){ytSetPendingDelete(it.id,true)}
   toast('Video nicht mehr gemerkt.');return}
+ // Snapshot 51 (KI6): 200er-Grenze auch offline ehrlich melden,
+ // statt das aelteste gemerkte Video still zu verdraengen.
+ if(ytSaved().length>=200)
+  return ytNotice('Merkliste ist voll (200 Videos). Bitte erst eins entfernen, dann geht Merken wieder.','info');
  ytSetPendingDelete(it.id,false);
  let r,j;try{r=await fetch('/api/youtube/saved',{method:'POST',credentials:'same-origin',
    headers:{'content-type':'application/json','x-flivanto-csrf':'1'},
@@ -640,8 +666,12 @@ function ytInit(){const cats=$('#ytCats');
    ytMiniAck(id);
   else if(type==='flivanto:yt-stopped'||type==='flivanto:yt-mini-closed')
    ytMiniStopped(id);
-  else if(type==='flivanto:yt-state'){
-   if(e.data.ended)ytMiniStopped(id);else ytMiniAck(id)}});
+  else if(type==='flivanto:yt-state')ytMiniStateFromShell(e.data)});
+ // Snapshot 51 (KI6): Laeuft der Mini-Player schon (Rueckkehr in
+ // den YT-Reiter)? Shell antwortet mit yt-state/yt-stopped, dann
+ // stimmen Stopp-Knopf und Hinweis wieder. Kein Autoplay hier.
+ if(parent!==window)
+  try{parent.postMessage({type:'flivanto:yt-query'},location.origin)}catch(e){}
  const stopBtn=$('#ytStopBtn');
  if(stopBtn)stopBtn.onclick=()=>{stopYoutube('stop');toast('YouTube gestoppt. Rotes Play-Zeichen startet wieder.')};
  ytSyncSaved()}
