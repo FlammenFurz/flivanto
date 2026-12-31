@@ -75,6 +75,9 @@
     datingProfile: undefined, // undefined=unbekannt, sonst echtes Profil-Objekt
     datingMode: 'discover', datingCards: [], nearbyRadius: 50,
     inbox: null, inboxLoaded: false, activity: null, activityFilter: 'all',
+    inboxUnread: 0, activityUnread: 0, /* echte Postfach-Badge-Teile */
+    roomsHasMore: false, adminReportStatus: 'open',
+    datingGateError: null, swipedIds: {},
     match: null, matchMessages: [], matchPollTimer: null,
     matchPolling: false, matchNearBottom: true, matchHasOlder: true,
     messagesPendingInitial: false, matchPendingInitial: null,
@@ -158,6 +161,26 @@
     }, function () {
       throw new Error('Keine Verbindung. Bitte prüfe dein Internet und versuche es erneut.');
     });
+  }
+
+  /* Moderations-Check: der Server prüft pro Aufruf nur die ersten
+     500 Zeichen – lange Texte (Match bis 1000) deshalb in
+     überlappenden Fenstern prüfen, sonst bliebe der Rest ungeprüft.
+     Verwarnungen dedupliziert der Server selbst (2 Min./Kategorie). */
+  function checkTextModeration(text, context) {
+    var clean = str(text);
+    if (!clean.trim()) return Promise.resolve();
+    var chunks = [];
+    for (var start = 0; start < clean.length; start += 400) {
+      chunks.push(clean.slice(start, start + 500));
+      if (start + 500 >= clean.length) break;
+    }
+    return chunks.reduce(function (chain, chunk) {
+      return chain.then(function () {
+        return api('/moderation/check-text',
+          { method: 'POST', body: { text: chunk, context: context || 'chat' } });
+      });
+    }, Promise.resolve());
   }
 
   /* Busy-Schutz: gleiche Aktion nicht doppelt ausführen, Button sperren. */
@@ -269,7 +292,7 @@
         return roomMatchesFilter(r, f[0]);
       }).length;
       var b = el('button', 'flvc-filter' + (state.filter === f[0] ? ' on' : ''),
-                 f[1] + ' (' + count + ')');
+                 f[1] + ' (' + count + (state.roomsHasMore ? '+' : '') + ')');
       b.type = 'button';
       b.setAttribute('aria-pressed', state.filter === f[0] ? 'true' : 'false');
       b.addEventListener('click', function () {
@@ -301,13 +324,24 @@
     });
     if (els.roomCount) {
       els.roomCount.textContent = !state.roomsLoaded ? ''
-        : rooms.length === 1 ? '1 Raum' : rooms.length + ' Räume';
+        : (rooms.length === 1 ? '1 Raum' : rooms.length + ' Räume') +
+          (state.roomsHasMore ? ' geladen – mehr verfügbar' : '');
     }
+    /* Echte Badge: ungelesene Nachrichten + offene Einladungen. */
     setTabBadge('rooms', state.rooms.reduce(function (sum, r) {
       var u = num(r.unread_count);
-      return sum + (r.joined && u != null && u > 0 ? u : 0);
+      return sum + (r.joined && u != null && u > 0 ? u : 0) +
+        (r.my_invite && !r.joined ? 1 : 0);
     }, 0));
 
+    function appendLoadMore() {
+      if (!state.roomsHasMore || !state.rooms.length) return;
+      var more = el('button', 'flvc-btn ghost flvc-load-more',
+        'Mehr Räume laden');
+      more.type = 'button';
+      more.addEventListener('click', function () { loadRooms(more, true); });
+      els.rooms.appendChild(more);
+    }
     if (!state.roomsLoaded) {
       els.rooms.appendChild(el('div', 'flvc-load', 'Chaträume werden geladen …'));
       return;
@@ -317,6 +351,7 @@
       noneQ.appendChild(el('span', 'big', '🔎'));
       noneQ.appendChild(el('div', null, 'Kein Chatraum passt zu deiner Suche.'));
       els.rooms.appendChild(noneQ);
+      appendLoadMore();
       return;
     }
     if (state.rooms.length === 0) {
@@ -342,6 +377,7 @@
       });
       none.appendChild(all);
       els.rooms.appendChild(none);
+      appendLoadMore();
       return;
     }
 
@@ -426,18 +462,35 @@
       }
       els.rooms.appendChild(card);
     });
+    appendLoadMore();
   }
 
-  function loadRooms(showBusyBtn) {
-    if (state.busy['load-rooms']) { state.roomsPending = true; return Promise.resolve(); }
+  function loadRooms(showBusyBtn, append) {
+    if (state.busy['load-rooms']) {
+      if (!append) state.roomsPending = true;
+      return Promise.resolve();
+    }
     var q = state.query.trim();
-    var url = '/chat-rooms?limit=100' + (q ? '&q=' + encodeURIComponent(q) : '');
+    var offset = append ? state.rooms.length : 0;
+    var url = '/chat-rooms?limit=100&offset=' + offset +
+      (q ? '&q=' + encodeURIComponent(q) : '');
     return withBusy('load-rooms', showBusyBtn || null, 'Lädt …', function () {
       return api(url).then(function (data) {
-        state.rooms = (Array.isArray(data.rooms) ? data.rooms : []).map(function(r){
+        var raw = Array.isArray(data.rooms) ? data.rooms : [];
+        var mapped = raw.map(function(r){
           return Object.assign({}, r, { owner_id: r.creator && r.creator.id,
             owner_name: r.creator && (r.creator.display_name || r.creator.username) });
         });
+        if (append) {
+          var known = {};
+          state.rooms.forEach(function (r) { known[String(r.id)] = true; });
+          state.rooms = state.rooms.concat(mapped.filter(function (r) {
+            return !known[String(r.id)];
+          }));
+        } else {
+          state.rooms = mapped;
+        }
+        state.roomsHasMore = raw.length >= 100;
         state.roomsLoaded = true;
         if (data.me && data.me.id != null) state.myId = data.me.id;
         state.canModerateGlobal = !!(data.me && data.me.can_moderate_global);
@@ -446,6 +499,11 @@
         renderRooms();
       }).catch(function (e) {
         state.roomsLoaded = true;
+        if (append) { /* geladene Räume behalten, Fehler ehrlich melden */
+          renderRooms();
+          toast(e.message);
+          throw e;
+        }
         renderRooms();
         var box = el('div', 'flvc-empty');
         box.appendChild(el('span', 'big', '⚠️'));
@@ -931,7 +989,7 @@
   }
 
   /* Emoji-Picker: normale Unicode-Emoji, werden in den Text eingefügt. */
-  var EMOJIS = ['😀','😂','🤣','😊','😍','😘','😎','🤔','😴','🥳','😭','😡','🥺','😴','👍','👎','👏','🙏','💪','🔥','❤️','💯','🎉','🎶','🍻','☕','🍕','⚽','🎮','🚗','🌙','☀️','⭐','💎','👑','🐶','🐱','🌹','😜','🤯','👀','✅','❌','⏰','📷','💬','🫶','🤝'];
+  var EMOJIS = ['😀','😂','🤣','😊','😍','😘','😎','🤔','😴','🥳','😭','😡','🥺','🥰','👍','👎','👏','🙏','💪','🔥','❤️','💯','🎉','🎶','🍻','☕','🍕','⚽','🎮','🚗','🌙','☀️','⭐','💎','👑','🐶','🐱','🌹','😜','🤯','👀','✅','❌','⏰','📷','💬','🫶','🤝'];
   EMOJIS.forEach(function (e) {
     var b = el('button', 'flvc-emoji', e);
     b.type = 'button';
@@ -1084,7 +1142,7 @@
     if (body.length > 500) { toast('Nachricht: maximal 500 Zeichen.'); return; }
     var roomId = state.room.id;
     withBusy('send', els.send, 'Senden …', function () {
-      return (body ? api('/moderation/check-text', { method: 'POST', body: { text: body, context: 'chat' } }) : Promise.resolve()).then(function () {
+      return checkTextModeration(body, 'chat').then(function () {
       return api('/chat-rooms/' + encodeURIComponent(roomId) + '/messages', {
         method: 'POST',
         body: {
@@ -1180,6 +1238,7 @@
       var visEl = document.querySelector('input[name="flvc-create-vis"]:checked');
       var visibility = visEl && visEl.value === 'private' ? 'private' : 'public';
       var maxMembers = num($('flvc-create-max') && $('flvc-create-max').value);
+      return checkTextModeration(name + '\n' + desc, 'chat').then(function () {
       return api('/chat-rooms', { method: 'POST',
         body: { name: name, description: desc, visibility: visibility,
                 max_members: maxMembers != null ? maxMembers : 200 } })
@@ -1195,6 +1254,7 @@
           loadRooms();
           if (room.id != null) openRoom(room);
         });
+      });
     }).catch(function (err) {
       errBox.textContent = err.message;
       errBox.hidden = false;
@@ -1360,7 +1420,7 @@
         'Du siehst diese Person nicht mehr und sie kann dich nicht mehr erreichen.', true, function () {
         closeSheets();
         confirmAction('Person blockieren?',
-          '„' + ctx.name + '“ wird blockiert. Du kannst das später in deinen Einstellungen wieder aufheben, falls dort angeboten.',
+          '„' + ctx.name + '“ wird blockiert. Aufheben kannst du das später bei Freunde → Blockiert.',
           'Ja, blockieren', function () { return blockUser(ctx); });
       }));
       if (ctx.kind === 'message' && canModerate()) {
@@ -1730,12 +1790,32 @@
   });
   function loadAdminReports() {
     var box = $('flvc-admin-list');
-    box.replaceChildren(el('p', 'flvc-note', 'Meldungen werden geladen …'));
-    api('/chat-rooms/admin/reports?status=open').then(function (data) {
-      box.replaceChildren();
+    var status = state.adminReportStatus;
+    function adminChips() {
+      var chips = el('div', 'flvc-filters');
+      chips.setAttribute('role', 'group');
+      chips.setAttribute('aria-label', 'Meldungen filtern');
+      [['open', 'Offen'], ['reviewing', 'In Prüfung']].forEach(function (f) {
+        var b = el('button', 'flvc-filter' + (status === f[0] ? ' on' : ''), f[1]);
+        b.type = 'button';
+        b.setAttribute('aria-pressed', status === f[0] ? 'true' : 'false');
+        b.addEventListener('click', function () {
+          state.adminReportStatus = f[0]; loadAdminReports();
+        });
+        chips.appendChild(b);
+      });
+      return chips;
+    }
+    box.replaceChildren(adminChips(),
+      el('p', 'flvc-note', 'Meldungen werden geladen …'));
+    api('/chat-rooms/admin/reports?status=' + encodeURIComponent(status))
+      .then(function (data) {
+      box.replaceChildren(adminChips());
       var reports = Array.isArray(data.reports) ? data.reports : [];
       if (!reports.length) {
-        box.appendChild(el('p', 'flvc-note', 'Keine offenen Meldungen. 🎉'));
+        box.appendChild(el('p', 'flvc-note', status === 'reviewing'
+          ? 'Keine Meldungen in Prüfung.'
+          : 'Keine offenen Meldungen. 🎉'));
         return;
       }
       reports.forEach(function (r) {
@@ -1756,8 +1836,12 @@
         }
         if (str(r.details).trim()) card.appendChild(el('p', null, 'Ergänzung: ' + str(r.details)));
         var actions = el('div', 'flvc-admin-actions');
-        [['reviewing', 'In Prüfung', 'ghost'], ['actioned', 'Erledigt (Maßnahme)', 'primary'],
-         ['dismiss', 'Verwerfen', 'danger']].forEach(function (cfg) {
+        (status === 'reviewing'
+          ? [['actioned', 'Erledigt (Maßnahme)', 'primary'],
+             ['dismiss', 'Verwerfen', 'danger']]
+          : [['reviewing', 'In Prüfung', 'ghost'],
+             ['actioned', 'Erledigt (Maßnahme)', 'primary'],
+             ['dismiss', 'Verwerfen', 'danger']]).forEach(function (cfg) {
           actions.appendChild(smallBtn(cfg[1], cfg[2], function (btn) {
             withBusy('admin-report-' + r.id, btn, '…', function () {
               return api('/chat-rooms/admin/reports/' + encodeURIComponent(r.id) + '/action', {
@@ -1780,7 +1864,7 @@
         box.appendChild(card);
       });
     }).catch(function (e) {
-      box.replaceChildren(el('p', 'flvc-note', e.message));
+      box.replaceChildren(adminChips(), el('p', 'flvc-note', e.message));
     });
   }
 
@@ -1842,6 +1926,16 @@
     var n = num(count);
     badge.hidden = !(n != null && n > 0);
     badge.textContent = n != null && n > 99 ? '99+' : String(n || '');
+  }
+  /* Postfach-Badge = echte ungelesene Match-Nachrichten (nur bei
+     aktivem Dating) + echte ungelesene Aktivitäten. */
+  function updateInboxBadge() {
+    setTabBadge('inbox', (num(state.inboxUnread) || 0) +
+      (num(state.activityUnread) || 0));
+  }
+  function clearMatchBadge() {
+    state.inboxUnread = 0;
+    updateInboxBadge();
   }
   function showTab(name) {
     stopMatchPolling();
@@ -2194,7 +2288,22 @@
     return !!(p && p.profile_created && p.dating_visible && p.show_city &&
       str(p.city).trim() && p.has_location && !p.dating_suspended);
   }
+  function pauseDating() {
+    confirmAction('Dating pausieren?',
+      'Du wirst sofort unsichtbar. Alle Matches und Match-Chats werden beendet und kommen beim Wieder-Einschalten nicht zurück.',
+      'Ja, pausieren', function () {
+        return api('/dating/profile', { method: 'POST',
+          body: { dating_visible: false } }).then(function () {
+            toast('Dating pausiert. Du bist nicht mehr sichtbar.');
+            state.datingCards = [];
+            state.datingGateError = null;
+            clearMatchBadge();
+            return loadDatingProfile().then(renderDating);
+          });
+      });
+  }
   function loadDating() {
+    state.datingGateError = null;
     els.datingBody.replaceChildren(loadingBox('Dating wird geladen …'));
     loadDatingProfile().then(function (p) {
       renderDating();
@@ -2296,20 +2405,33 @@
     bar.appendChild(editBtn);
     var pauseBtn = el('button', 'flvc-filter', '⏸️ Pausieren');
     pauseBtn.type = 'button';
-    pauseBtn.addEventListener('click', function () {
-      confirmAction('Dating pausieren?',
-        'Du wirst sofort unsichtbar. Alle Matches und Match-Chats werden beendet und kommen beim Wieder-Einschalten nicht zurück.',
-        'Ja, pausieren', function () {
-          return api('/dating/profile', { method: 'POST',
-            body: { dating_visible: false } }).then(function () {
-              toast('Dating pausiert. Du bist nicht mehr sichtbar.');
-              state.datingCards = [];
-              return loadDatingProfile().then(renderDating);
-            });
-        });
-    });
+    pauseBtn.addEventListener('click', pauseDating);
     bar.appendChild(pauseBtn);
     body.appendChild(bar);
+
+    /* Server-Gate trotz aktivem Profil (z. B. privates Konto): ehrlich
+       anzeigen statt ewig „Profile werden geladen …“. */
+    if (state.datingGateError) {
+      var gate = el('div', 'flvc-card');
+      gate.appendChild(el('h2', null, '🔒 Dating gerade nicht verfügbar'));
+      gate.appendChild(el('p', null, state.datingGateError +
+        ' Es werden keine Profile gezeigt und du kannst nicht schreiben.'));
+      var retryGate = el('button', 'flvc-btn primary', 'Erneut prüfen');
+      retryGate.type = 'button';
+      retryGate.addEventListener('click', loadDating);
+      gate.appendChild(retryGate);
+      var editGate = el('button', 'flvc-btn ghost', '✏️ Mein Profil');
+      editGate.type = 'button';
+      editGate.addEventListener('click', openDatingProfileForm);
+      gate.appendChild(editGate);
+      var pauseGate = el('button', 'flvc-btn ghost', '⏸️ Pausieren');
+      pauseGate.type = 'button';
+      pauseGate.addEventListener('click', pauseDating);
+      gate.appendChild(pauseGate);
+      body.appendChild(gate);
+      body.appendChild(datingSteps(p));
+      return;
+    }
 
     if (state.datingMode === 'nearby') {
       var radiusRow = el('div', 'flvc-sort-row');
@@ -2339,6 +2461,25 @@
     /* Karten erst nach dem echten Laden rendern (kein Leer-Flackern);
        loadDatingCards wird von den Aufrufern direkt danach gestartet. */
   }
+  /* Streng: nur Karten mit echter Stadt und Alter 18–120 zeigen.
+     „In der Nähe“ wendet serverseitig keine Alters-/Geschlechts-
+     Präferenzen an – hier wie bei Entdecken nachfiltern. Bereits
+     in dieser Sitzung entschiedene Personen nicht erneut zeigen
+     (Nearby schließt Swipes serverseitig nicht aus). */
+  function datingCardVisible(card, mode) {
+    if (!card || card.id == null || state.swipedIds[String(card.id)]) return false;
+    if (!str(card.city).trim()) return false;
+    var age = num(card.age);
+    if (age == null || age < 18 || age > 120) return false;
+    if (mode === 'nearby') {
+      var prefs = (state.datingProfile && state.datingProfile.preferences) || {};
+      if (prefs.looking_for_gender && prefs.looking_for_gender !== 'all' &&
+          card.gender !== prefs.looking_for_gender) return false;
+      if (prefs.age_min != null && age < prefs.age_min) return false;
+      if (prefs.age_max != null && age > prefs.age_max) return false;
+    }
+    return true;
+  }
   function loadDatingCards() {
     if (!datingActive(state.datingProfile)) return Promise.resolve();
     var seq = ++state.datingSeq;
@@ -2351,16 +2492,23 @@
          aus) darf keine Karten mehr zeigen. */
       if (seq !== state.datingSeq || mode !== state.datingMode ||
           !datingActive(state.datingProfile)) return;
-      state.datingCards = Array.isArray(data.profiles) ? data.profiles
-        : Array.isArray(data.people) ? data.people : [];
+      state.datingGateError = null;
+      state.datingCards = (Array.isArray(data.profiles) ? data.profiles
+        : Array.isArray(data.people) ? data.people : [])
+        .filter(function (card) { return datingCardVisible(card, mode); });
       renderDatingCards();
     }).catch(function (e) {
       if (seq !== state.datingSeq) return;
       var box = $('flvc-dating-cards');
       if (box) box.replaceChildren(errorBox(e.message, loadDatingCards));
-      /* Gate-Fehler (Profil/Stadt weg): ehrlich zurück in den Setup-Stand. */
+      /* Gate-Fehler (Profil/Stadt weg oder privates Konto): ehrlich
+         zurück in den Setup-/Gate-Stand statt Lade-Anzeige. */
       if (e.code && e.code.indexOf('dating_') === 0) {
-        loadDatingProfile().then(renderDating).catch(function () {});
+        state.datingGateError = e.message;
+        state.datingCards = [];
+        loadDatingProfile().then(renderDating).catch(function () {
+          renderDating();
+        });
       }
     });
   }
@@ -2371,7 +2519,7 @@
     if (!state.datingCards.length) {
       box.appendChild(emptyBox('💘',
         state.datingMode === 'nearby'
-          ? 'Gerade ist niemand in diesem Radius sichtbar. Das ist ehrlich leer – keine Fake-Profile. Versuche einen größeren Radius oder Entdecken.'
+          ? 'Gerade ist niemand in diesem Radius für deine Suche (Alter/Geschlecht) sichtbar. Das ist ehrlich leer – keine Fake-Profile. Versuche einen größeren Radius, passe deine Suche an oder nutze Entdecken.'
           : 'Gerade keine weiteren Profile für deine Suche. Das ist ehrlich leer – keine Fake-Profile. Passe Alter/Entfernung in deinem Profil an oder schau später wieder vorbei.',
         'Erneut laden', loadDatingCards));
       return;
@@ -2404,8 +2552,8 @@
     head.appendChild(menu);
     wrap.appendChild(head);
 
-    var photo = Array.isArray(card.photos) ? card.photos[0] : null;
-    if (photo && /^\/api\/media\//.test(String(photo))) {
+    (Array.isArray(card.photos) ? card.photos : []).forEach(function (photo) {
+      if (!/^\/api\/media\//.test(String(photo))) return;
       var img = document.createElement('img');
       img.className = 'flvc-msg-img';
       img.alt = 'Foto von ' + name;
@@ -2414,7 +2562,7 @@
       img.addEventListener('error', function () { img.remove(); });
       img.src = String(photo);
       wrap.appendChild(img);
-    }
+    });
     if (str(card.bio).trim()) wrap.appendChild(el('p', 'flvc-dating-bio', str(card.bio)));
     if (str(card.looking_for).trim()) {
       wrap.appendChild(el('p', 'flvc-dating-meta', 'Sucht: ' + str(card.looking_for)));
@@ -2452,6 +2600,7 @@
       return api('/dating/swipe', { method: 'POST', body: {
         to_user_id: card.id, liked: liked, super_like: superLike
       } }).then(function (data) {
+        state.swipedIds[String(card.id)] = true;
         state.datingCards = state.datingCards.filter(function (c) {
           return String(c.id) !== String(card.id);
         });
@@ -2474,7 +2623,19 @@
           toast(superLike ? 'Super-Herz gesendet. 💘' : 'Like gesendet. ❤️');
         }
       });
-    }).catch(function (e) { toast(e.message); });
+    }).catch(function (e) {
+      /* Profil weg (404) oder Entscheidung steht schon (409, z. B.
+         über Nearby erneut gesehen): Karte ehrlich entfernen statt
+         endlos denselben Fehler anzubieten. Limits (429) behalten sie. */
+      if (e.status === 404 || e.status === 409) {
+        state.swipedIds[String(card.id)] = true;
+        state.datingCards = state.datingCards.filter(function (c) {
+          return String(c.id) !== String(card.id);
+        });
+        renderDatingCards();
+      }
+      toast(e.message);
+    });
   }
 
   /* Dating-Profil-Formular */
@@ -2529,6 +2690,9 @@
           'Ja, entfernen', function () {
             return api('/dating/location', { method: 'DELETE' }).then(function () {
               toast('Standort entfernt. Dating ist aus.');
+              state.datingCards = [];
+              state.datingGateError = null;
+              clearMatchBadge();
               return loadDatingProfile().then(function () {
                 renderDpLocationBox(); renderDating();
               });
@@ -2563,7 +2727,10 @@
         } });
       }).then(function () {
         toast('Grober Standort aktiviert. Jetzt Stadt anzeigen + Dating aktiv einschalten und speichern.');
-        return loadDatingProfile().then(renderDpLocationBox);
+        return loadDatingProfile().then(function () {
+          renderDpLocationBox();
+          renderDating(); /* Schritte dahinter ehrlich aktualisieren */
+        });
       });
     }).catch(function (e) {
       toast(e && e.code === 1
@@ -2600,7 +2767,8 @@
     if (!interests) return fail('Bitte mindestens ein Interesse angeben.', 'flvc-dp-interests');
     if (!looking) return fail('Bitte angeben, was du suchst.', 'flvc-dp-looking');
     if (!lookingGender) return fail('Bitte wählen, wen du suchst.', 'flvc-dp-looking-gender');
-    if (ageMin == null || ageMax == null || ageMin < 18 || ageMax > 120 || ageMax < ageMin) {
+    if (ageMin == null || ageMax == null || ageMin % 1 !== 0 || ageMax % 1 !== 0 ||
+        ageMin < 18 || ageMax > 120 || ageMax < ageMin) {
       return fail('Alter bitte von 18 bis 120 Jahren angeben (von ≤ bis).', 'flvc-dp-age-min');
     }
     if (visible && !showCity) {
@@ -2612,6 +2780,8 @@
     errBox.hidden = true;
     var wasCreated = !!(state.datingProfile && state.datingProfile.profile_created);
     withBusy('dating-profile-save', $('flvc-dp-submit'), 'Wird gespeichert …', function () {
+      return checkTextModeration(bio + '\n' + interests + '\n' + looking, 'dating')
+        .then(function () {
       return api('/dating/profile', { method: 'POST', body: {
         gender: gender, bio: bio, interests: interests, looking_for: looking,
         looking_for_gender: lookingGender, age_min: ageMin, age_max: ageMax,
@@ -2621,6 +2791,8 @@
         dating_visible: visible
       } }).then(function (data) {
         return loadDatingProfile().then(function (p) {
+          state.datingGateError = null;
+          if (!datingActive(p)) clearMatchBadge();
           renderDating();
           if (datingActive(p)) {
             closeSheets();
@@ -2640,6 +2812,7 @@
           }
         });
       });
+        });
     }).catch(function (err) { fail(err.message); });
   });
   $('flvc-dp-delete').addEventListener('click', function () {
@@ -2650,6 +2823,9 @@
         return api('/dating/profile', { method: 'DELETE' }).then(function () {
           toast('Dating-Profil gelöscht. Dating ist komplett aus.');
           state.datingCards = [];
+          state.datingGateError = null;
+          state.swipedIds = {};
+          clearMatchBadge();
           return loadDatingProfile().then(renderDating);
         });
       });
@@ -2658,7 +2834,15 @@
   /* ================= Postfach: Match-Chats =================
      Ohne aktives Dating-Profil + Stadt wird /inbox gar nicht erst
      aufgerufen (ehrlich geschlossen statt Server-Fehler). */
+  function syncInboxControls() {
+    /* Suche/Filter nur, wenn Match-Chats wirklich offen sind –
+       sonst wären es tote Eingaben über dem Schloss. */
+    if (els.inboxSearch) els.inboxSearch.disabled = !state.inboxLoaded;
+    if (els.inboxUnreadOnly) els.inboxUnreadOnly.disabled = !state.inboxLoaded;
+  }
   function loadInbox() {
+    state.inboxLoaded = false;
+    syncInboxControls();
     els.inboxBody.replaceChildren(loadingBox('Postfach wird geladen …'));
     /* Immer frisch pruefen: kein veralteter Profil-Stand (z. B. Dating
        auf anderem Geraet aktiviert/pausiert) darf das Postfach falsch
@@ -2666,20 +2850,26 @@
     return loadDatingProfile().then(function (p) {
       if (!datingActive(p)) {
         state.inbox = null; state.inboxLoaded = false;
-        setTabBadge('inbox', 0);
+        clearMatchBadge();
         renderInboxLocked(p);
         return null;
       }
       return api('/inbox').then(function (data) {
         state.inbox = Array.isArray(data.conversations) ? data.conversations : [];
         state.inboxLoaded = true;
-        setTabBadge('inbox', num(data.unread_total) || 0);
+        state.inboxUnread = num(data.unread_total) || 0;
+        updateInboxBadge();
         renderInbox();
       });
     }).catch(function (e) {
+      state.inboxLoaded = false;
+      syncInboxControls();
       if (e.code && e.code.indexOf('dating_') === 0) {
+        clearMatchBadge();
         state.datingProfile = undefined;
-        loadDatingProfile().then(renderInboxLocked).catch(function () {
+        loadDatingProfile().then(function (p) {
+          renderInboxLocked(p, e.message);
+        }).catch(function () {
           els.inboxBody.replaceChildren(errorBox(e.message, loadInbox));
         });
         return;
@@ -2687,13 +2877,15 @@
       els.inboxBody.replaceChildren(errorBox(e.message, loadInbox));
     });
   }
-  function renderInboxLocked(p) {
+  function renderInboxLocked(p, gateMessage) {
+    syncInboxControls();
     var body = els.inboxBody;
     body.replaceChildren();
     var card = el('div', 'flvc-card');
     card.appendChild(el('h2', null, '🔒 Noch keine Match-Chats'));
-    card.appendChild(el('p', null,
-      !(p && p.profile_created)
+    card.appendChild(el('p', null, gateMessage
+      ? gateMessage + ' Match-Chats sind deshalb geschlossen.'
+      : !(p && p.profile_created)
         ? 'Du hast noch kein Dating-Profil. Match-Chats gibt es erst nach selbst erstelltem Dating-Profil mit Stadt und gegenseitigem Match – vorher ist hier ehrlich nichts.'
         : 'Dein Dating ist nicht aktiv (Profil, Stadt, grober Standort und Sichtbarkeit müssen an sein). Match-Chats sind deshalb geschlossen.'));
     var go = el('button', 'flvc-btn primary', '💘 Zum Dating');
@@ -2703,6 +2895,7 @@
     body.appendChild(card);
   }
   function renderInbox() {
+    syncInboxControls();
     var body = els.inboxBody;
     body.replaceChildren();
     if (!state.inboxLoaded) {
@@ -2802,6 +2995,8 @@
           unread: num(data.unread) || 0,
           readAt: data.read_at || null
         };
+        state.activityUnread = state.activity.unread;
+        updateInboxBadge();
         renderActivity();
       }).catch(function (e) {
         els.activityBody.replaceChildren(errorBox(e.message, loadActivity));
@@ -3083,8 +3278,7 @@
     if (body.length > 1000) { toast('Nachricht: maximal 1000 Zeichen.'); return; }
     var matchId = state.match.match_id;
     withBusy('match-send', els.matchSend, 'Senden …', function () {
-      return api('/moderation/check-text', { method: 'POST',
-        body: { text: body, context: 'chat' } }).then(function () {
+      return checkTextModeration(body, 'chat').then(function () {
         return api('/messages', { method: 'POST', body: {
           match_id: matchId, body: body, client_msg_id: clientMsgId()
         } });
@@ -3175,10 +3369,15 @@
       setTabBadge('friends',
         Array.isArray(data.incoming) ? data.incoming.length : 0);
     }).catch(function () {});
+    api('/me/activity?type=all').then(function (data) {
+      state.activityUnread = num(data.unread) || 0;
+      updateInboxBadge();
+    }).catch(function () {});
     loadDatingProfile().then(function (p) {
-      if (!datingActive(p)) { setTabBadge('inbox', 0); return; }
+      if (!datingActive(p)) { clearMatchBadge(); return; }
       return api('/inbox').then(function (data) {
-        setTabBadge('inbox', num(data.unread_total) || 0);
+        state.inboxUnread = num(data.unread_total) || 0;
+        updateInboxBadge();
       });
     }).catch(function () {});
   }

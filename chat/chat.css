@@ -13,7 +13,7 @@
 .flvc-view{padding:0 14px calc(20px + env(safe-area-inset-bottom))}
 
 /* Kopf / Liste */
-.flvc-top{position:sticky;top:0;z-index:5;padding:16px 0 12px;
+.flvc-top{position:sticky;top:65px;z-index:5;padding:16px 0 12px;
  background:linear-gradient(180deg,rgba(7,7,26,.97),rgba(7,7,26,.86));backdrop-filter:blur(8px)}
 .flvc-logo{font-size:21px;font-weight:900;
  background:linear-gradient(90deg,var(--pink),var(--vio),var(--blue));
@@ -23,7 +23,7 @@
 .flvc-top-actions{display:flex;gap:8px;margin-top:14px}
 .flvc-search{width:100%;margin-top:10px;padding:13px 16px;border-radius:14px;
  border:1px solid var(--line);background:var(--card);color:var(--txt);font-size:16px}
-.flvc-search:focus,.flvc-input:focus,#flvc-input:focus{outline:2px solid var(--blue);outline-offset:1px;border-color:transparent}
+.flvc-search:focus,.flvc-input:focus,#flvc-input:focus,#flvc-match-input:focus{outline:2px solid var(--blue);outline-offset:1px;border-color:transparent}
 
 /* Buttons */
 .flvc-btn{border:0;border-radius:14px;padding:12px 16px;font-size:15px;font-weight:800;
@@ -71,7 +71,7 @@
 .flvc-room-actions{display:flex;flex-direction:column;gap:8px;flex:0 0 auto}
 
 /* Chatansicht */
-.flvc-chatview{display:flex;flex-direction:column;height:100dvh;padding-bottom:0}
+.flvc-chatview{position:relative;display:flex;flex-direction:column;height:100dvh;padding-bottom:0}
 .flvc-chat-head{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:10px;
  padding:12px 0 10px;background:linear-gradient(180deg,rgba(7,7,26,.97),rgba(7,7,26,.86));
  backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
@@ -109,7 +109,7 @@
  padding:10px 0 calc(10px + env(safe-area-inset-bottom));
  background:linear-gradient(0deg,rgba(7,7,26,.98),rgba(7,7,26,.88));backdrop-filter:blur(8px);
  border-top:1px solid var(--line)}
-#flvc-input{flex:1;min-width:0;max-height:120px;resize:none;padding:12px 14px;border-radius:16px;
+#flvc-input,#flvc-match-input{flex:1;min-width:0;max-height:120px;resize:none;padding:12px 14px;border-radius:16px;
  border:1px solid var(--line);background:var(--card);color:var(--txt);font-size:16px;
  font-family:inherit;line-height:1.4}
 
@@ -203,7 +203,9 @@ textarea.flvc-input{resize:vertical;line-height:1.45}
 /* Snapshot 31: Ungelesen-Badge, aeltere Historie, gesperrtes Senden */
 .flvc-badge.unread{border-color:var(--pink);color:#fff;background:var(--pink)}
 .flvc-older{align-self:center}
-#flvc-input:disabled{opacity:.55}
+#flvc-input:disabled,#flvc-match-input:disabled{opacity:.55}
+.flvc-search:disabled{opacity:.55}
+.flvc-load-more{align-self:center}
 .flvc-icon:disabled{opacity:.45;cursor:default}
 
 /* Snapshot 32: Filter-Chips, Suche löschen, Zähler, Karte öffnet Raum */
