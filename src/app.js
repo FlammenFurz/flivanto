@@ -841,7 +841,25 @@ async function verifyEmail(env, req, body) {
   // Mail-Klicks treffen das nie.
   if (!(await limitBy(env, req, 'verify-email', '', 30, 3600))) return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.');
   const row = await peekEmailToken(env, body.token, 'verify');
-  if (!row) return fail(400, 'invalid_token', 'Link ungültig oder abgelaufen.');
+  if (!row) {
+    // Snapshot 71 (KI8, 2571): Zurueck/Reload auf dem Bestaetigungs-
+    // link zeigte "Link ungueltig", obwohl die erste Bestaetigung
+    // schon eingeloggt hatte. Nur mit gueltiger Session DESSELBEN
+    // Kontos ist die Wiederholung ehrlich ok (duplicate, keine neue
+    // Session) - ohne/fremde Session bleibt der verbrauchte Link
+    // tot, er wird kein wiederverwendbarer Login-Link.
+    if (isStr(body.token) && body.token.length <= 200) {
+      const used = await first(env,
+        `SELECT user_id FROM email_tokens WHERE token_hash=?1 AND purpose='verify' AND used_at IS NOT NULL`,
+        await sha256hex(body.token)).catch(() => null);
+      const me = used ? await currentUser(env, req).catch(() => null) : null;
+      if (used && me && me.id === used.user_id && me.email_verified_at) {
+        await attachProfileMedia(env, me);
+        return json(200, { ok: true, duplicate: true, user: publicUser(me, { self: true }) });
+      }
+    }
+    return fail(400, 'invalid_token', 'Link ungültig oder abgelaufen.');
+  }
   if ((row.is_banned && !isMainAdmin(row)) || row.deactivated_at || !adultOk(row.birthdate)) return fail(403, 'not_eligible', 'Konto kann nicht aktiviert werden.'); // Haupt-Admin nie gesperrt
   const usedAt = await consumeEmailToken(env, row);
   if (!usedAt) return fail(400, 'invalid_token', 'Link ungültig oder abgelaufen.');
@@ -1835,6 +1853,19 @@ function ensureGameTables(env) {
       } else if (!cols.some((c) => c.name === 'kind')) {
         await run(env, `ALTER TABLE game_room_messages ADD COLUMN kind TEXT NOT NULL DEFAULT 'chat'`);
       }
+      // Snapshot 71 (KI8, 2573/2575): Idempotenz-Schluessel wie in
+      // Chatraeumen - Retry nach Timeout/Zurueck/Reload erstellt
+      // keinen zweiten Spielraum und keine zweite Chat-Nachricht.
+      const roomCols = await all(env, 'PRAGMA table_info(game_rooms)');
+      if (!roomCols.some((c) => c.name === 'client_room_id'))
+        await run(env, 'ALTER TABLE game_rooms ADD COLUMN client_room_id TEXT');
+      await run(env, `CREATE UNIQUE INDEX IF NOT EXISTS idx_game_rooms_client
+        ON game_rooms(host_id, client_room_id) WHERE client_room_id IS NOT NULL`);
+      const msgCols = await all(env, 'PRAGMA table_info(game_room_messages)');
+      if (!msgCols.some((c) => c.name === 'client_msg_id'))
+        await run(env, 'ALTER TABLE game_room_messages ADD COLUMN client_msg_id TEXT');
+      await run(env, `CREATE UNIQUE INDEX IF NOT EXISTS idx_game_room_msg_client
+        ON game_room_messages(room_id, user_id, client_msg_id) WHERE client_msg_id IS NOT NULL`);
     })()
       .catch((e) => { gameTablesByDb.delete(env.DB); throw e; });
     gameTablesByDb.set(env.DB, gameTablesReady);
@@ -1896,10 +1927,15 @@ async function saveGameState(env, room, st, version, ended) {
 }
 // Mutation mit Retry: laden -> fn(st) -> Bots ziehen -> versioniert
 // speichern. fn gibt {error:{status,code,error}} oder {result,ended}.
-async function mutateGameState(env, room, fn) {
+async function mutateGameState(env, room, fn, expectedVersion = null) {
   for (let attempt = 0; attempt < 4; attempt++) {
     const loaded = await loadGameState(env, room.id);
     if (!loaded) return { error: { status: 409, code: 'game_not_started', error: 'Das Spiel wurde noch nicht gestartet.' } };
+    // Snapshot 71 (KI8, 2574): Zug mit erwarteter Version (Reload/
+    // Zurueck sendet denselben Zug erneut) wird bei veraendertem
+    // Stand ehrlich 409 statt doppelt zu ziehen/wuerfeln.
+    if (expectedVersion !== null && loaded.version !== expectedVersion)
+      return { error: { status: 409, code: 'state_conflict', error: 'Spielstand hat sich geändert – dieser Zug wurde schon ausgeführt oder ist veraltet. Bitte Stand aktualisieren.' } };
     const out = fn(loaded.st);
     if (out?.error) return out;
     let ended = out?.ended || out?.result?.status === 'ended';
@@ -1980,6 +2016,8 @@ async function gameRoomView(env, room, viewer) {
       ? { type: canonicalGameType(room.game_type), ...ENGINE_GAMES[canonicalGameType(room.game_type)] }
       : { type: room.game_type },
     state: stateView,
+    // Snapshot 71 (2574): Version fuer expected_version beim Zug.
+    state_version: loaded?.version ?? null,
     round: stateView?.round ?? null,
     scores: stateView?.scores ?? null,
     ranking: stateView?.ranking ?? null,
@@ -2181,7 +2219,6 @@ async function gameRooms(env, req, user, body, path, method, url) {
     })) }); // kein join_code in der Liste
   }
   if (path === '/api/game-rooms' && method === 'POST') {
-    if (!(await rateLimit(env, `game-room-create:${user.id}`, 10, 3600))) return fail(429, 'rate_limited', 'Zu viele Spielräume in kurzer Zeit.');
     // Snapshot 55 (KI8): nur Spiele erstellen, die die Engine auch
     // wirklich starten kann - sonst entstuende ein Warteraum, der
     // nie spielbar wird (Katalog kennt mehr Typen als die Engine).
@@ -2198,6 +2235,25 @@ async function gameRooms(env, req, user, body, path, method, url) {
     if (!Number.isSafeInteger(aiFillers) || aiFillers < 0 || aiFillers > maxPlayers - 1) return fail(400, 'invalid_ai_fillers', 'KI-Mitspieler: 0 bis Spielerzahl minus 1.');
     const aiStrength = aiStrengthOf(body);
     if (!aiStrength) return fail(400, 'ai_strength_not_allowed', 'KI-Stärke nur leicht oder normal (normales Spielerniveau) – keine überstarke KI.');
+    // Snapshot 71 (KI8, 2573): client_room_id wie Chatraeume -
+    // Retry/Zurueck/Reload liefert denselben Raum statt eines
+    // Doppels, gleicher Schluessel mit anderen Angaben ist 409,
+    // Nicht-Text wird nicht still ignoriert.
+    let clientRoomId = null;
+    if (body.client_room_id !== undefined && body.client_room_id !== null && body.client_room_id !== '') {
+      if (!isStr(body.client_room_id) || !/^[A-Za-z0-9._:-]{1,64}$/.test(body.client_room_id))
+        return fail(400, 'invalid_client_room_id', 'Ungültige client_room_id.');
+      clientRoomId = body.client_room_id;
+      const dup = await first(env,
+        'SELECT * FROM game_rooms WHERE host_id=?1 AND client_room_id=?2', user.id, clientRoomId);
+      if (dup) {
+        if (dup.game_type !== gameType || dup.title !== title || dup.visibility !== visibility
+            || dup.max_players !== maxPlayers || dup.ai_fillers !== aiFillers || dup.ai_strength !== aiStrength)
+          return fail(409, 'client_room_conflict', 'Dieser Spielraum wurde mit anderen Angaben schon erstellt. Bitte Liste aktualisieren.');
+        return json(200, { ok: true, duplicate: true, room: await gameRoomView(env, dup, user) });
+      }
+    }
+    if (!(await rateLimit(env, `game-room-create:${user.id}`, 10, 3600))) return fail(429, 'rate_limited', 'Zu viele Spielräume in kurzer Zeit.');
     if (title) {
       const mod = await moderate(env, user, title, 'room'); // Snapshot 57: oeffentlicher Titel wie Raum, nicht Chat
       if (!mod.allowed) return moderationFail(mod);
@@ -2206,11 +2262,25 @@ async function gameRooms(env, req, user, body, path, method, url) {
     for (let attempt = 0; attempt < 5 && !room; attempt++) {
       try {
         const res = await run(env,
-          `INSERT INTO game_rooms(host_id,game_type,title,visibility,join_code,max_players,ai_fillers,ai_strength)
-           VALUES(?1,?2,?3,?4,?5,?6,?7,?8)`,
-          user.id, gameType, title, visibility, joinCode(), maxPlayers, aiFillers, aiStrength);
+          `INSERT INTO game_rooms(host_id,game_type,title,visibility,join_code,max_players,ai_fillers,ai_strength,client_room_id)
+           VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)`,
+          user.id, gameType, title, visibility, joinCode(), maxPlayers, aiFillers, aiStrength, clientRoomId);
         room = await first(env, 'SELECT * FROM game_rooms WHERE id=?1', res.meta?.last_row_id);
-      } catch (e) { if (!String(e?.message || '').includes('UNIQUE')) throw e; }
+      } catch (e) {
+        if (!String(e?.message || '').includes('UNIQUE')) throw e;
+        // Paralleler Retry hat den Raum schon angelegt (Unique-Index
+        // auf client_room_id), kein zweiter Raum, kein Fake-Erfolg.
+        if (clientRoomId) {
+          const dup = await first(env,
+            'SELECT * FROM game_rooms WHERE host_id=?1 AND client_room_id=?2', user.id, clientRoomId).catch(() => null);
+          if (dup) {
+            if (dup.game_type !== gameType || dup.title !== title || dup.visibility !== visibility
+                || dup.max_players !== maxPlayers || dup.ai_fillers !== aiFillers || dup.ai_strength !== aiStrength)
+              return fail(409, 'client_room_conflict', 'Dieser Spielraum wurde mit anderen Angaben schon erstellt. Bitte Liste aktualisieren.');
+            return json(200, { ok: true, duplicate: true, room: await gameRoomView(env, dup, user) });
+          }
+        }
+      }
     }
     if (!room) return fail(503, 'room_create_failed', 'Spielraum konnte nicht erstellt werden. Bitte erneut versuchen.');
     await run(env, `INSERT INTO game_room_members(room_id,user_id,role) VALUES(?1,?2,'player')`, room.id, user.id);
@@ -2318,12 +2388,43 @@ async function gameRooms(env, req, user, body, path, method, url) {
     if (!(await rateLimit(env, `game-room-chat:${user.id}`, 30, 60))) return fail(429, 'rate_limited', 'Zu viele Nachrichten in kurzer Zeit.');
     const text = isStr(body.body) ? body.body.trim() : isStr(body.text) ? body.text.trim() : '';
     if (!text || [...text].length > 500) return fail(400, 'invalid_message', 'Nachricht: bitte 1 bis 500 Zeichen.');
+    // Snapshot 71 (KI8, 2575): client_msg_id wie Chatraeume - Retry
+    // liefert dieselbe Nachricht, gleicher Schluessel mit anderem
+    // Text ist ehrlich 409 statt still verworfen, Nicht-Text 400.
+    let clientMsgId = null;
+    if (body.client_msg_id !== undefined && body.client_msg_id !== null && body.client_msg_id !== '') {
+      if (!isStr(body.client_msg_id) || !/^[A-Za-z0-9._:-]{1,64}$/.test(body.client_msg_id))
+        return fail(400, 'invalid_client_msg_id', 'Ungültige client_msg_id.');
+      clientMsgId = body.client_msg_id;
+      const dup = await first(env,
+        'SELECT id,body,created_at FROM game_room_messages WHERE room_id=?1 AND user_id=?2 AND client_msg_id=?3',
+        room.id, user.id, clientMsgId);
+      if (dup) {
+        if (dup.body !== text)
+          return fail(409, 'client_msg_conflict', 'Diese Nachricht wurde mit anderem Inhalt schon gesendet. Bitte erneut senden.');
+        return json(200, { ok: true, duplicate: true, message: { id: dup.id, body: dup.body, kind: 'chat', username: user.username, display_name: safeDisplayName(user), role: mine.role, is_ai: false, is_system: false, created_at: dup.created_at } });
+      }
+    }
     // Gleiche Moderation wie Chatraeume (Verwarnung/Strike, Haupt-
     // Admin nur blockiert). KI schreibt hier nie als Mensch mit.
     const mod = await moderate(env, user, text, 'chat');
     if (!mod.allowed) return moderationFail(mod);
-    const res = await run(env, 'INSERT INTO game_room_messages(room_id,user_id,body) VALUES(?1,?2,?3)', room.id, user.id, text);
-    return json(201, { ok: true, message: { id: res.meta?.last_row_id, body: text, kind: 'chat', username: user.username, display_name: safeDisplayName(user), role: mine.role, is_ai: false, is_system: false, created_at: nowIso() } });
+    let res;
+    try {
+      res = await run(env, 'INSERT INTO game_room_messages(room_id,user_id,body,client_msg_id) VALUES(?1,?2,?3,?4)', room.id, user.id, text, clientMsgId);
+    } catch (e) {
+      // Paralleler Retry (Unique-Index): dieselbe Nachricht zurueck.
+      if (clientMsgId && String(e?.message || '').includes('UNIQUE')) {
+        const dup = await first(env,
+          'SELECT id,body,created_at FROM game_room_messages WHERE room_id=?1 AND user_id=?2 AND client_msg_id=?3',
+          room.id, user.id, clientMsgId).catch(() => null);
+        if (dup && dup.body === text)
+          return json(200, { ok: true, duplicate: true, message: { id: dup.id, body: dup.body, kind: 'chat', username: user.username, display_name: safeDisplayName(user), role: mine.role, is_ai: false, is_system: false, created_at: dup.created_at } });
+        if (dup) return fail(409, 'client_msg_conflict', 'Diese Nachricht wurde mit anderem Inhalt schon gesendet. Bitte erneut senden.');
+      }
+      throw e;
+    }
+    return json(201, { ok: true, duplicate: false, message: { id: res.meta?.last_row_id, body: text, kind: 'chat', username: user.username, display_name: safeDisplayName(user), role: mine.role, is_ai: false, is_system: false, created_at: nowIso() } });
   }
   if (action === 'takeover') {
     if (!canonicalGameType(room.game_type)) return invalidGameFail();
@@ -2368,12 +2469,17 @@ async function gameRooms(env, req, user, body, path, method, url) {
         room: await gameRoomView(env, await loadGameRoom(env, room.id), user) });
     }
     if (mine.role !== 'player') return fail(403, 'spectator_cannot_play', 'Zuschauer können zusehen und chatten, aber nicht spielen. Übernimm einen Bot-Platz, um mitzuspielen.');
+    // Snapshot 71 (KI8, 2574): expected_version strikt (String wird
+    // nicht still ignoriert), veraltete Version = kein Doppelzug.
+    const expectedVersion = body.expected_version === undefined ? null : body.expected_version;
+    if (expectedVersion !== null && (!Number.isSafeInteger(expectedVersion) || expectedVersion < 1))
+      return fail(400, 'invalid_expected_version', 'Ungültige Spielstand-Version.');
     const out = await mutateGameState(env, room, (st) => {
       const seat = seatOfUser(st, user.id);
       if (!seat) return { error: { status: 403, code: 'not_a_player', error: 'Du hast keinen Spielplatz in diesem Spiel.' } };
       const result = gamePlay(st, seat.seat, canAdvance(room, st, user), move, params, []);
       return result?.error ? { error: result.error } : { result };
-    });
+    }, expectedVersion);
     if (out.error) return fail(out.error.status, out.error.code, out.error.error);
     const { status: _s, ...result } = out.result || {};
     return json(200, { ok: true, result, bot_moves: out.bot_moves, ended: !!out.ended,

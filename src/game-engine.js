@@ -1,4 +1,4 @@
-// Flivanto Spiel-Engine (Snapshot 70, KI4, Aufgaben 2431-2440):
+// Flivanto Spiel-Engine (Snapshot 71, KI4, Aufgaben 2531-2540):
 // Aktiv/angebotbar sind NUR acht Spiele: "Mensch aergere dich nicht"
 // (type 'ludo'), "Vier gewinnt" (type 'vier-gewinnt'),
 // "Tic-Tac-Toe" (type 'tic-tac-toe'), "Kniffel" (type 'kniffel'),
@@ -30,6 +30,22 @@
 // nie Sitz 'undefined' und Bots ohne Namen heissen Bot Tim/Lisa,
 // runBots-Kappe 0 gilt auch im Quiz, Host-Finish-Bonus ist nur
 // Wallet-Award (kein Score-Sprung), Quiz-Bot-Plan nie nach Deadline.
+//
+// Snapshot 71 (KI4) Zurueck/Verlassen/Zuschauer: Lobby/Warteraum
+// (phase waiting/lobby oder noch keine Start-Marker) bleibt durch
+// Normalisieren/View/Speichern eine Lobby - vorher erfand
+// normalizeState Brett/Figuren/Block und Memory mischte sich beim
+// zweiten Normalisieren selbst, Zuege/Bots liefen vor dem Start.
+// Mau-Mau-7-Strafe wird nicht an den naechsten Spieler vererbt,
+// wenn der Bestrafte geht (Sitz->Bot erbt sie korrekt weiter).
+// Gegangene sind auch im Altbestand nie Sieger (Memory/Vier/Tic-
+// Tac-Toe wie alle anderen). Kniffel can_roll/can_score in der
+// View nur fuer den Spieler am Zug (Zuschauer false). Host-Finish
+// ist nach Spielende idempotent ok (keine Doppel-Awards), damit
+// ein Raum nach Leave-Ende immer schliessbar bleibt; Finish in
+// der Lobby gibt keine Awards. seatToBot belebt Gegangene nicht
+// als Bot wieder. View-Spielerliste ist eine Kopie (Pollen/Zurueck
+// mutiert den Zustand nicht).
 //
 // --- Positions-Kodierung Ludo (Frontend: echtes Kreuzbrett) ---
 // st.tokens[seat] = [pos, pos, pos, pos], pos relativ zum eigenen
@@ -831,6 +847,12 @@ function mauNormalize(st) {
     do { st.turn = (st.turn + 1) % st.players.length; }
     while (st.players[st.turn].left && guard++ < st.players.length);
     st.after_draw = false; st.drawn_card = null;
+    // Snapshot 71 (KI4): Die 7-Strafe galt dem Gegangenen, nicht
+    // dem naechsten Spieler - sonst zieht ein Unschuldiger fuer
+    // einen Leave (oder muss eine 7 stapeln). Geht dagegen jemand,
+    // der nicht am Zug ist, bleibt die Strafe fuer den Spieler am
+    // Zug; wird der Sitz ein Bot, erbt der Bot sie korrekt.
+    st.pending_draw = 0;
   }
   const top = mauCardParts(st.discard_pile[st.discard_pile.length - 1]);
   st.wished_suit = MAU_MAU.suits.includes(st.wished_suit) ? st.wished_suit : null;
@@ -1287,9 +1309,14 @@ function memoryNormalize(st) {
     && st.turn < Math.max(1, st.players.length) ? st.turn : 0;
   st.move_count = Number.isInteger(st.move_count) && st.move_count >= 0 ? Math.min(st.move_count, 100000) : 0;
   st.attempts = Number.isInteger(st.attempts) && st.attempts >= 0 ? Math.min(st.attempts, 100000) : 0;
-  const started = Array.isArray(st.memory_cards) || Array.isArray(st.flipped)
-    || Array.isArray(st.matched) || Array.isArray(st.matched_pairs)
-    || st.move_count > 0 || st.phase === 'ended';
+  // Snapshot 71 (KI4): Lobby (phase waiting/lobby) startet sich
+  // nicht selbst - vorher setzte die Lobby-Bereinigung flipped=[]
+  // und das naechste Normalisieren (View/Speichern nach Leave in
+  // der Lobby) hielt das fuer ein gestartetes Spiel und mischte.
+  const started = (Array.isArray(st.matched_pairs) && st.matched_pairs.length > 0)
+    || st.move_count > 0 || st.phase === 'ended' || st.phase === 'flip'
+    || (Array.isArray(st.memory_cards)
+      && st.phase !== 'waiting' && st.phase !== 'lobby');
   if (!memoryDeckValid(st.memory_cards)) {
     st.flipped = []; st.matched = []; st.matched_pairs = [];
     st.memory_seen = []; st.last_move = null; st.last_reveal = null;
@@ -1384,8 +1411,11 @@ function memoryNormalize(st) {
     && st.matched.length >= MEMORY.cards) {
     // Alle Paare gefunden (Altbestand/kaputt): ehrlich beenden,
     // ohne Awards nachzutragen (die vergibt nur der echte Zug).
-    const best = Math.max(0, ...st.players.map((p) => pairs[p.seat] || 0));
-    const leaders = st.players.filter((p) => (pairs[p.seat] || 0) === best);
+    // Snapshot 71 (KI4): Gegangene gewinnen nicht (wie memoryFinish).
+    const contenders = st.players.filter((p) => !p.left);
+    const pool = contenders.length ? contenders : st.players;
+    const best = Math.max(0, ...pool.map((p) => pairs[p.seat] || 0));
+    const leaders = pool.filter((p) => (pairs[p.seat] || 0) === best);
     st.winner_seat = leaders.length === 1 ? leaders[0].seat : null;
     st.draw = leaders.length > 1;
     st.tied_seats = leaders.length > 1 ? leaders.map((p) => p.seat) : [];
@@ -1936,6 +1966,36 @@ export function normalizeState(st) {
     ? st.tied_seats.filter((x) => typeof x === 'string') : [];
   st.message = typeof st.message === 'string' ? st.message.slice(0, 500) : '';
   st.disabled = !isActive(st);
+  // Snapshot 71 (KI4): Lobby/Warteraum erkennen und erhalten.
+  // Vorher erfand die Bereinigung unten Brett/Figuren/Block und
+  // setzte phase roll/drop/place/play - ein Lobby-Zustand (Live:
+  // nur players/message, kein phase) wurde nach View/Leave-
+  // Speichern spielbar, Bots/Menschen konnten vor dem Start
+  // ziehen. Lobby = phase waiting/lobby oder (ohne phase) noch
+  // keine Start-Marker des Spiels. Gestartete Spiele haben ihre
+  // Marker immer (gameInit), Altbestand ohne phase aber mit
+  // Brett/Hand/Deck bleibt spielbar. Phase wird unten vor dem
+  // Leave-Block wieder auf 'waiting' gesetzt.
+  const hasCards = (obj) => !!obj && typeof obj === 'object'
+    && Object.values(obj).some((v) => Array.isArray(v) && v.length > 0);
+  const startedMarker = isLudo(st) ? hasCards(st.tokens) || st.dice != null
+    : isVier(st) || isTtt(st) ? Array.isArray(st.board)
+    : isKniffel(st) ? !!st.sheets && typeof st.sheets === 'object'
+        && Object.keys(st.sheets).length > 0
+    : isMau(st) ? (Array.isArray(st.discard_pile) && st.discard_pile.length > 0)
+        || hasCards(st.hands)
+    : isDomino(st) ? (Array.isArray(st.chain) && st.chain.length > 0)
+        || hasCards(st.hands)
+        || (Array.isArray(st.boneyard) && st.boneyard.length > 0)
+    : isMemory(st) ? Array.isArray(st.memory_cards)
+        || (Array.isArray(st.matched_pairs) && st.matched_pairs.length > 0)
+        || st.move_count > 0
+    : isQuiz(st) ? !!st.question || !!st.quiz_secret
+        || (Array.isArray(st.history) && st.history.length > 0)
+    : false;
+  const isLobby = isActive(st) && !st.game_over
+    && (st.phase === 'waiting' || st.phase === 'lobby'
+      || (st.phase == null && !startedMarker));
   if (isLudo(st)) {
     st.tokens = seatMap(st.tokens);
     for (const p of st.players) {
@@ -2011,7 +2071,9 @@ export function normalizeState(st) {
     if (!st.game_over && st.players.length >= 2) {
       // Entschiedenes Brett (Altbestand/kaputt) ehrlich beenden,
       // ohne Punkte nachzutragen (die vergibt nur der echte Zug).
-      const winner = st.players.slice(0, 2).find((p) => vierFindLine(st.board, p.seat));
+      // Snapshot 71 (KI4): Gegangener ist nie Sieger - hat nur er
+      // eine Linie, endet unten der Verbleibende als Sieger.
+      const winner = st.players.slice(0, 2).find((p) => !p.left && vierFindLine(st.board, p.seat));
       if (winner) {
         st.winner_seat = winner.seat; st.game_over = true; st.draw = false;
         st.winning_line = vierFindLine(st.board, winner.seat);
@@ -2042,7 +2104,8 @@ export function normalizeState(st) {
     if (!st.game_over && st.players.length >= 2) {
       // Entschiedenes Brett (Altbestand/kaputt) ehrlich beenden,
       // ohne Punkte nachzutragen (die vergibt nur der echte Zug).
-      const winner = st.players.slice(0, 2).find((p) => tttWinningLine(st.board, p.seat));
+      // Snapshot 71 (KI4): Gegangener ist nie Sieger (s. Vier).
+      const winner = st.players.slice(0, 2).find((p) => !p.left && tttWinningLine(st.board, p.seat));
       if (winner) {
         st.winner_seat = winner.seat; st.game_over = true; st.draw = false;
         st.winning_line = tttWinningLine(st.board, winner.seat);
@@ -2113,10 +2176,14 @@ export function normalizeState(st) {
     delete st.streaks; delete st.best_streaks; delete st.history;
     if (!isMemory(st)) delete st.last_reveal;
   }
+  // Snapshot 71 (KI4): Lobby-Phase wiederherstellen (die Spiel-
+  // Bereinigung oben setzt ihre Spiel-Phase); in der Lobby endet
+  // nichts durch Leave und kein Zug wird vererbt.
+  if (isLobby && !st.game_over) st.phase = 'waiting';
   // Snapshot 63 (KI6): Gegangener am Zug blockiert/vererbt nichts,
   // egal welcher Pfad ihn als left markiert hat; unter 2 Aktiven
   // endet das Spiel ehrlich statt Solo-Weiterspiel.
-  if (isActive(st) && st.players.length >= 2 && !st.game_over) {
+  if (isActive(st) && st.players.length >= 2 && !st.game_over && !isLobby) {
     const active = st.players.filter((p) => !p.left);
     if (active.length >= 2 && st.players[st.turn]?.left
         && (isKniffel(st) || isMau(st) || isDomino(st) || isMemory(st))) {
@@ -2185,7 +2252,8 @@ export function gameInit(st) {
   // als beendet galt. Nur Aktive zaehlen fuer min/max.
   st.players = st.players.filter((p) => !p.left);
   if (st.players.length < meta.min || st.players.length > meta.max) {
-    st.game_over = true; st.movable = []; st.legal_columns = []; st.legal_cells = [];
+    st.game_over = true; st.phase = 'ended';
+    st.movable = []; st.legal_columns = []; st.legal_cells = [];
     st.message = `${meta.title} braucht ${meta.min} bis ${meta.max} Spieler.`;
     return st;
   }
@@ -2446,11 +2514,33 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
     return { ok: true, status: 'ended', winner_seat: st.winner_seat ?? null,
       draw: !!st.draw, tied_seats: [...(st.tied_seats || [])] };
   }
-  if (st.game_over) return fail('Das Spiel ist schon beendet.', 409, 'game_over');
+  if (st.game_over) {
+    // Snapshot 71 (KI4): Host-Finish nach Spielende ist idempotent
+    // ok (keine neuen Awards) - sonst blieb ein Raum, dessen Spiel
+    // per Leave/Altbestand schon ended war, fuer immer unschliessbar
+    // (App/Live bekamen 409 statt status ended).
+    if (action === 'finish' && isHost) {
+      return { ok: true, status: 'ended', winner_seat: st.winner_seat ?? null,
+        draw: !!st.draw, tied_seats: [...(st.tied_seats || [])] };
+    }
+    return fail('Das Spiel ist schon beendet.', 409, 'game_over');
+  }
   const me = st.players[idx];
   if (me?.left && action !== 'finish') return fail('Du hast dieses Spiel verlassen.', 403, 'player_left');
+  // Snapshot 71 (KI4): In der Lobby wird nicht gespielt (Zuschauer/
+  // Zurueck/Leave duerfen keinen Zug ausloesen); nur Host-Finish
+  // schliesst den Warteraum ehrlich ohne Sieger/Awards.
+  if ((st.phase === 'waiting' || st.phase === 'lobby') && action !== 'finish') {
+    return fail('Das Spiel ist noch nicht gestartet.', 409, 'not_started');
+  }
   if (action === 'finish') {
     if (!isHost) return fail('Nur der Host beendet das Spiel.', 403);
+    if (st.phase === 'waiting' || st.phase === 'lobby') {
+      st.game_over = true; st.phase = 'ended';
+      st.winner_seat = null; st.draw = false; st.tied_seats = [];
+      st.message = 'Spiel beendet';
+      return { ok: true, status: 'ended', winner_seat: null, draw: false, tied_seats: [] };
+    }
     if (isQuiz(st)) {
       // Laufende Frage wird unbewertet aufgeloest (Antwort zeigen,
       // keine Punkte fuer die abgebrochene Runde), Gewinner nach
@@ -3292,6 +3382,7 @@ export function gameActions(st, seat, isHost) {
   const A = (id, label, body) => ({ id, label, ...(body ? { body } : {}) });
   const finish = isHost && !st.game_over ? [A('finish', '🏁 Spiel beenden (Gewinner nach Punkten)')] : [];
   if (!isActive(st)) return finish; // deaktiviert: nur Host kann alten Raum schliessen
+  if (st.phase === 'waiting' || st.phase === 'lobby') return finish; // Snapshot 71: Lobby ohne Spielzuege
   const idx = st.players.findIndex((p) => p.seat === seatKey(seat));
   if (idx < 0 || st.game_over || st.players[idx].left) return finish;
   if (isQuiz(st)) {
@@ -3418,7 +3509,8 @@ export function gameView(st, meSeat, status, isHost = false) {
   // in der View und in Lobby/Warteraum your_turn/can_roll=true -
   // das Frontend zeigte spielbare Knoepfe fuer ein Spiel, das
   // gar nicht (mehr) laeuft.
-  const playable = !ended && status !== 'lobby' && status !== 'waiting';
+  const playable = !ended && status !== 'lobby' && status !== 'waiting'
+    && st.phase !== 'waiting' && st.phase !== 'lobby'; // Snapshot 71: Lobby-Zustand auch bei Status playing
   const scores = Object.fromEntries(st.players.map((p) => [p.seat, Number(st.scores?.[p.seat] || 0)]));
   const ranking = st.players.map((p) => ({
     seat: p.seat, user_id: p.user_id ?? null, name: playerName(p), is_ai: !!p.is_ai, score: scores[p.seat],
@@ -3429,7 +3521,9 @@ export function gameView(st, meSeat, status, isHost = false) {
     ? { seat: winner.seat, user_id: winner.user_id ?? null, name: playerName(winner), is_ai: !!winner.is_ai } : null;
   const base = {
     type: st.type, title: isActive(st) ? GAMES[st.type].title : (st.title || 'Spiel'),
-    players: st.players, scores, ranking, status, round: st.round || 1,
+    // Snapshot 71 (KI4): Kopie, damit Pollen/Zurueck (View lesen)
+    // den Spielzustand nie ueber die View mutieren kann.
+    players: st.players.map((p) => ({ ...p })), scores, ranking, status, round: st.round || 1,
     winner: winnerObj, round_winner: isVier(st) || isTtt(st) || isKniffel(st) || isMau(st) || isDomino(st) || isMemory(st) || isQuiz(st) ? winnerObj : null,
     winner_seat: winnerObj ? winner.seat : null,
     winner_id: winnerObj && !winner.is_ai ? winner.user_id : null, // Live-Kompatibilitaet
@@ -3478,7 +3572,7 @@ export function gameView(st, meSeat, status, isHost = false) {
       can_draw: myTurn && !!st.can_draw, can_pass: myTurn && !!st.can_pass,
       after_draw: !!st.after_draw,
       drawn_card: myTurn && st.after_draw ? st.drawn_card : null,
-      last_move: st.last_move,
+      last_move: st.last_move ? { ...st.last_move } : null,
       current_seat: st.players[st.turn]?.seat ?? null,
       draw: !!view.draw,
     };
@@ -3519,7 +3613,7 @@ export function gameView(st, meSeat, status, isHost = false) {
       blocked: !!st.blocked,
       hand_points: ended && st.hand_points ? { ...st.hand_points } : null,
       tied_seats: ended ? [...(st.tied_seats || [])] : [],
-      last_move: st.last_move,
+      last_move: st.last_move ? { ...st.last_move } : null,
       current_seat: st.players[st.turn]?.seat ?? null,
       draw: !!view.draw,
     };
@@ -3570,7 +3664,7 @@ export function gameView(st, meSeat, status, isHost = false) {
       phase: ended ? 'ended' : 'flip',
       can_flip: myTurn && legal.length > 0,
       legal_cards: legal, legal_indices: legal,
-      last_move: st.last_move,
+      last_move: st.last_move ? { ...st.last_move } : null,
       last_reveal: st.last_reveal
         ? JSON.parse(JSON.stringify(st.last_reveal)) : null,
       tied_seats: ended ? [...(st.tied_seats || [])] : [],
@@ -3663,6 +3757,13 @@ export function gameView(st, meSeat, status, isHost = false) {
   const ludoCanRoll = ludoMine && st.phase === 'roll';
   const ludoCanMove = ludoMine && st.phase === 'move' && (st.movable || []).length > 0;
   const ludoAwaitingMove = isLudo(st) && !ended && st.phase === 'move';
+  // Snapshot 71 (KI4): Kniffel can_roll/can_score wie bei allen
+  // anderen Spielen nur fuer den Betrachter am eigenen Zug -
+  // vorher standen sie fuer Zuschauer/Nicht-am-Zug auf true.
+  const kniffelMine = isKniffel(st) && base.is_player && playable
+    && st.players[st.turn]?.seat === me && !st.players[st.turn]?.left;
+  const kniffelCanRoll = kniffelMine && !!st.can_roll;
+  const kniffelCanScore = kniffelMine && !!st.can_score;
   return {
     ...view, ...base, disabled: false, dice_by_player, last_rolls, last_roll,
     ...(isLudo(st) ? {
@@ -3673,6 +3774,7 @@ export function gameView(st, meSeat, status, isHost = false) {
         awaiting_move: ludoAwaitingMove, dice_by_player, last_rolls, last_roll },
     } : {}),
     ...(isKniffel(st) ? {
+      can_roll: kniffelCanRoll, can_score: kniffelCanScore,
       // Wuerfel + Wertungsblock fuer das Frontend (s. Kopf-Kommentar):
       // dice = Wuerfel des Spielers am Zug, sheets/totals je Sitz,
       // preview = serverseitig berechnete Punkte je freier Kategorie.
@@ -3680,7 +3782,7 @@ export function gameView(st, meSeat, status, isHost = false) {
         ...KNIFFEL, categories: KNIFFEL_CATEGORIES,
         dice: view.dice, held: view.held,
         roll_number: view.roll_number, rolls_left: view.rolls_left,
-        can_roll: !!view.can_roll && playable, can_score: !!view.can_score && playable,
+        can_roll: kniffelCanRoll, can_score: kniffelCanScore,
         phase: view.phase, current_seat: st.players[st.turn]?.seat ?? null,
         sheets: view.sheets, totals: view.totals,
         open_categories: st.players[st.turn]
@@ -4174,6 +4276,7 @@ export function botMove(st, seat, strength = 'normal') {
   strength = normalizeStrength(strength);
   st = normalizeState(st); // Snapshot 70: kaputter State wirft nie
   if (!isActive(st) || st.game_over) return null;
+  if (st.phase === 'waiting' || st.phase === 'lobby') return null; // Snapshot 71: keine Bot-Zuege in der Lobby
   const idx = st.players.findIndex((p) => p.seat === seatKey(seat));
   if (isQuiz(st)) {
     // Gleichzeitig antworten: Bot antwortet nach seiner Denkzeit
@@ -4282,6 +4385,9 @@ export function runBots(st, strength = 'normal', maxMoves = 60) {
   const cap = Number.isFinite(maxMoves)
     ? Math.max(0, Math.min(500, Math.floor(maxMoves))) : 60;
   if (cap === 0) return { moves, awards, status: null };
+  if (st.phase === 'waiting' || st.phase === 'lobby') {
+    return { moves, awards, status: null }; // Snapshot 71: Lobby bleibt Lobby
+  }
   if (isQuiz(st)) {
     // Bots antworten gleichzeitig nach Denkzeit; tick loest auch
     // Timeout/Aufloesung/naechste Frage aus. Jede Zustandsaenderung
@@ -4352,7 +4458,10 @@ export function seatToBot(st, seat) {
   st = normalizeState(st); // Snapshot 70: kaputter State wirft nie
   if (!isActive(st) || st.game_over) return null;
   const target = st.players.find((x) => x.seat === seatKey(seat));
-  if (!target || target.is_ai) return null;
+  // Snapshot 71 (KI4): Gegangenen Sitz nicht als Bot wiederbeleben
+  // (takeoverSeat lehnt left-Ziele ebenso ab); Bot uebernimmt nur
+  // den Platz eines noch sitzenden Menschen (Leave/Zuschauer).
+  if (!target || target.is_ai || target.left) return null;
   const used = new Set(st.players.filter((x) => x.is_ai).map((x) => x.display_name));
   const botName = BOT_NAMES.find((n) => !used.has(n)) || 'Bot Tim';
   const replaced = target.display_name || target.username;

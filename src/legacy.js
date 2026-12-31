@@ -2906,7 +2906,9 @@ async function ensureSearchBuildTables(env){
   ['profiles','activity_read_at','TEXT'],
   ['sessions','user_agent','TEXT'],
   ['sessions','last_seen_at','TEXT'],
-  ['live_memberships','cancelled_at','TEXT']
+  ['live_memberships','cancelled_at','TEXT'],
+  // Snapshot 71 (KI8, 2575): Kommentar-Idempotenz-Schluessel.
+  ['comments','client_msg_id','TEXT']
  ];
  for(const [table,col,type] of cols){
   try{
@@ -2915,6 +2917,7 @@ async function ensureSearchBuildTables(env){
     await env.DB.prepare(`ALTER TABLE ${table} ADD COLUMN ${col} ${type}`).run();
   }catch(e){/* Tabelle entsteht spaeter ueber ihr ensure*; dann erneut */}
  }
+ try{await env.DB.prepare('CREATE UNIQUE INDEX IF NOT EXISTS idx_comments_client ON comments(user_id,client_msg_id) WHERE client_msg_id IS NOT NULL').run()}catch(e){}
  searchBuildTablesReady=true;
 }
 function deviceLabelFromUa(ua){
@@ -3345,8 +3348,13 @@ async function handleLive(request,env,url,path){
      ||startsMs<Date.now()-5*60000||startsMs>Date.now()+366*86400e3)
    return json({ok:false,error:'Titel (max. 80 Zeichen) und Startzeit in der Zukunft (max. 1 Jahr) nötig.'},400);
   {const modErr=await moderateLiveText(env,me,title,'live-title','Das Event wurde nicht erstellt.');if(modErr)return modErr}
-  const r=await env.DB.prepare('INSERT INTO live_events (host_id,title,starts_at) VALUES (?,?,?)').bind(me.id,title,new Date(starts).toISOString()).run();
-  return json({ok:true,event_id:r.meta?.last_row_id});
+  // Snapshot 71 (KI8, 2576): identische Wiederholung (Zurueck/
+  // Reload) erstellt kein Doppel-Event.
+  const startsIso=new Date(starts).toISOString();
+  const dupEv=await env.DB.prepare('SELECT id FROM live_events WHERE host_id=? AND title=? AND starts_at=?').bind(me.id,title,startsIso).first().catch(()=>null);
+  if(dupEv)return json({ok:true,duplicate:true,event_id:dupEv.id});
+  const r=await env.DB.prepare('INSERT INTO live_events (host_id,title,starts_at) VALUES (?,?,?)').bind(me.id,title,startsIso).run();
+  return json({ok:true,duplicate:false,event_id:r.meta?.last_row_id});
  }
  if(request.method==='POST'&&path==='live/events/remind'){
   {const rl=await liveRate(env,me,'event_remind',30);if(rl)return rl} // Snapshot 62 (KI8, 1674)
@@ -3768,8 +3776,12 @@ async function handleLive(request,env,url,path){
   if(uid!==room.host_id&&!(await liveParticipant(env,roomId,uid)))
    return json({ok:false,error:'Diese Person ist nicht in diesem Live.'},404);
   const reason=typeof body.reason==='string'?stripInvisible(body.reason).trim().slice(0,300):'';
-  await env.DB.prepare('INSERT INTO live_reports (room_id,reporter_id,reported_user_id,reason) VALUES (?,?,?,?)').bind(roomId,me.id,uid,reason||'Live gemeldet').run();
-  return json({ok:true});
+  // Snapshot 71 (KI8, 2578): Wiederholung derselben Meldung im
+  // selben Live erstellt keine zweite Meldungs-Zeile.
+  const insReport=await env.DB.prepare(`INSERT INTO live_reports (room_id,reporter_id,reported_user_id,reason)
+    SELECT ?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM live_reports WHERE room_id=? AND reporter_id=? AND reported_user_id=?)`)
+    .bind(roomId,me.id,uid,reason||'Live gemeldet',roomId,me.id,uid).run();
+  return json({ok:true,duplicate:!insReport.meta?.changes});
  }
  if(request.method==='POST'&&path==='live/block'){
   {const rl=await liveRate(env,me,'block',20);if(rl)return rl}
@@ -3845,9 +3857,13 @@ async function handleLive(request,env,url,path){
   if([...q].length>120||opts.some(o=>[...o].length>40)||new Set(opts.map(o=>o.toLowerCase())).size!==opts.length)return json({ok:false,error:'Frage höchstens 120, Antworten höchstens 40 Zeichen und alle verschieden.'},400);
   if(!q||opts.length<2)return json({ok:false,error:'Frage und mindestens 2 Antworten nötig.'},400);
   const modErr=await moderateLiveFields(env,me,[q,...opts],'live-gift','Die Umfrage wurde nicht gestartet.');if(modErr)return modErr;
+  // Snapshot 71 (KI8, 2576): identische offene Umfrage wiederholt
+  // gestartet schloss sie und loeschte faktisch die Stimmen.
+  const dupPoll=await env.DB.prepare("SELECT id FROM live_polls WHERE room_id=? AND question=? AND options=? AND status='open' AND COALESCE(kind,'poll')='poll'").bind(roomId,q,JSON.stringify(opts)).first().catch(()=>null);
+  if(dupPoll)return json({ok:true,duplicate:true,poll_id:dupPoll.id});
   await env.DB.prepare("UPDATE live_polls SET status='closed' WHERE room_id=? AND status='open'").bind(roomId).run();
   const r=await env.DB.prepare('INSERT INTO live_polls (room_id,question,options) VALUES (?,?,?)').bind(roomId,q,JSON.stringify(opts)).run();
-  return json({ok:true,poll_id:r.meta?.last_row_id});
+  return json({ok:true,duplicate:false,poll_id:r.meta?.last_row_id});
  }
  if(request.method==='POST'&&path==='live/poll/vote'){
   {const rl=await liveRate(env,me,'poll_vote',60);if(rl)return rl}
@@ -3866,8 +3882,12 @@ async function handleLive(request,env,url,path){
   {const rl=await liveRate(env,me,'question',20);if(rl)return rl}
   const text=typeof body.body==='string'?stripInvisible(body.body).trim():'';if(!text||[...text].length>300)return json({ok:false,error:'Frage bitte 1 bis 300 Zeichen.'},400);
   const modErr=await moderateLiveText(env,me,text,'live-gift','Die Frage wurde nicht gesendet.');if(modErr)return modErr;
+  // Snapshot 71 (KI8, 2577): identische offene Frage derselben
+  // Person wiederholt gesendet = keine Doppelfrage.
+  const dupQ=await env.DB.prepare("SELECT id FROM live_questions WHERE room_id=? AND user_id=? AND body=? AND status='open'").bind(roomId,me.id,text).first().catch(()=>null);
+  if(dupQ)return json({ok:true,duplicate:true,id:dupQ.id});
   const r=await env.DB.prepare('INSERT INTO live_questions (room_id,user_id,body) VALUES (?,?,?)').bind(roomId,me.id,text).run();
-  return json({ok:true,id:r.meta?.last_row_id});
+  return json({ok:true,duplicate:false,id:r.meta?.last_row_id});
  }
  if(request.method==='POST'&&path==='live/question/answer'){
   if(!canMod)return json({ok:false,error:'Nur Host oder Moderator.'},403);
@@ -3877,9 +3897,17 @@ async function handleLive(request,env,url,path){
   const answer=typeof body.answer==='string'?stripInvisible(body.answer).trim():'';
   if(!answer||[...answer].length>300)return json({ok:false,error:'Antwort bitte 1 bis 300 Zeichen.'},400);
   {const modErr=await moderateLiveText(env,me,answer,'chat','Die Antwort wurde nicht gespeichert.');if(modErr)return modErr}
-  const upd=await env.DB.prepare("UPDATE live_questions SET answer=?,status='answered' WHERE room_id=? AND id=?").bind(answer,roomId,Number(body.question_id)).run();
+  // Snapshot 71 (KI8, 2577): gleiche Antwort wiederholt = duplicate,
+  // andere Antwort ueberschreibt die gegebene nicht mehr still.
+  const existingQ=await env.DB.prepare('SELECT answer,status FROM live_questions WHERE room_id=? AND id=?').bind(roomId,Number(body.question_id)).first().catch(()=>null);
+  if(!existingQ)return json({ok:false,error:'Frage nicht gefunden.'},404);
+  if(existingQ.status==='answered'||existingQ.answer){
+   if(existingQ.answer===answer)return json({ok:true,duplicate:true});
+   return json({ok:false,code:'already_answered',error:'Diese Frage ist schon beantwortet.'},409);
+  }
+  const upd=await env.DB.prepare("UPDATE live_questions SET answer=?,status='answered' WHERE room_id=? AND id=? AND status='open'").bind(answer,roomId,Number(body.question_id)).run();
   if(!upd.meta?.changes)return json({ok:false,error:'Frage nicht gefunden.'},404);
-  return json({ok:true});
+  return json({ok:true,duplicate:false});
  }
 
  // Live-Spiele: Host startet, Gäste treten bei/eingeladen, Server würfelt und prüft.
@@ -3997,6 +4025,16 @@ async function handleLive(request,env,url,path){
    const untilField=action==='boost'?'boost_until':action==='fog'?'fog_until':action==='hammer'?'hammer_until':null;
    if(untilField&&Date.parse(st[untilField]||'')>now)
     return json({ok:true,already_active:true,price:0,multiplier:liveMultiplier(st),wallet:await loadWallet(env,me.id,me)});
+   // Snapshot 71 (KI8, 2579): 'time' ist das einzige wiederholbar
+   // bezahlte Extra ohne already_active-Schutz - ohne Client-Key
+   // buchte Zurueck/Reload/Doppel-Tipp sofort ein zweites Mal ab
+   // und verlaengerte doppelt. Kurzes Dedupe-Fenster ohne Key;
+   // mit echtem Idempotency-Key gilt exakt der Key (oben), ein
+   // neuer Kauf mit neuem Key bleibt sofort moeglich.
+   if(action==='time'&&!clientKey){
+    const recent=await env.DB.prepare("SELECT id FROM live_extra_charges WHERE user_id=? AND room_id=? AND action='time' AND applied=1 AND created_at>datetime('now','-5 seconds') ORDER BY id DESC LIMIT 1").bind(me.id,roomId).first().catch(()=>null);
+    if(recent)return json({ok:true,duplicate:true,price:0,multiplier:liveMultiplier(st),wallet:await loadWallet(env,me.id,me),message:'Zeitmacher wurde gerade schon gebucht – keine zweite Abbuchung.'});
+   }
    if(action==='time'){
     // Atomar ueber Claim: Claim entsteht nur bei Guthaben (inkl.
     // Haupt-Admin-Floor) und aktivem Battle; Abbuchung und
@@ -4178,9 +4216,13 @@ async function handleLive(request,env,url,path){
    if(!question||[...question].length>120||opts.length<2||opts.length>4||opts.some(x=>typeof x!=='string'||!LIVE_GIFT_PRICES[x])||new Set(opts).size!==opts.length)
     return json({ok:false,error:'Frage (max. 120 Zeichen) und 2 bis 4 verschiedene echte Live-Geschenke wählen.'},400);
    {const modErr=await moderateLiveText(env,me,question,'live-gift','Die Abstimmung wurde nicht gestartet.');if(modErr)return modErr}
+   // Snapshot 71 (KI8, 2576): wie live/poll/create - identische
+   // offene Geschenk-Abstimmung nicht schliessen/neu erstellen.
+   const dupGiftPoll=await env.DB.prepare("SELECT id FROM live_polls WHERE room_id=? AND question=? AND options=? AND status='open' AND kind='gift'").bind(roomId,question,JSON.stringify(opts)).first().catch(()=>null);
+   if(dupGiftPoll)return json({ok:true,duplicate:true,poll_id:dupGiftPoll.id});
    await env.DB.prepare("UPDATE live_polls SET status='closed' WHERE room_id=? AND status='open'").bind(roomId).run();
    const r=await env.DB.prepare("INSERT INTO live_polls (room_id,question,options,kind) VALUES (?,?,?,'gift')").bind(roomId,question,JSON.stringify(opts)).run();
-   await liveAlert(env,roomId,'poll','🎁 Geschenk-Abstimmung läuft: '+opts.join(' gegen '));return json({ok:true,poll_id:r.meta?.last_row_id})}
+   await liveAlert(env,roomId,'poll','🎁 Geschenk-Abstimmung läuft: '+opts.join(' gegen '));return json({ok:true,duplicate:false,poll_id:r.meta?.last_row_id})}
   if(action==='wish_create'||action==='wish_fulfill'||action==='wish_close'||action==='play_join'||action==='play_leave'||action==='play_invite'||action==='play_decline'||action==='victory_task'||action==='victory_task_response'){
    await ensureSearchBuildTables(env);
    if(action==='wish_create'){
@@ -4188,11 +4230,15 @@ async function handleLive(request,env,url,path){
     const label=cleanText(body.label,80),giftName=String(body.gift_name||'');
     if(!label||!LIVE_GIFT_PRICES[giftName])return json({ok:false,error:'Bitte Wunsch und ein echtes Live-Geschenk wählen.'},400);
     {const modErr=await moderateLiveText(env,me,label,'live-title','Der Wunsch wurde nicht angelegt.');if(modErr)return modErr}
+    // Snapshot 71 (KI8, 2577): identischer offener Wunsch
+    // wiederholt angelegt = kein Doppel (auch kein Doppel-Alert).
+    const dupWish=await env.DB.prepare("SELECT id FROM live_wishes WHERE room_id=? AND host_id=? AND label=? AND gift_name=? AND status='open'").bind(roomId,me.id,label,giftName).first().catch(()=>null);
+    if(dupWish)return json({ok:true,duplicate:true,wish_id:dupWish.id});
     const c=await env.DB.prepare("SELECT COUNT(*) AS c FROM live_wishes WHERE room_id=? AND status='open'").bind(roomId).first();
     if(Number(c?.c||0)>=6)return json({ok:false,error:'Höchstens 6 offene Wünsche gleichzeitig. Erfülle oder schließe zuerst einen.'},409);
     const r=await env.DB.prepare('INSERT INTO live_wishes (room_id,host_id,label,gift_name) VALUES (?,?,?,?)').bind(roomId,me.id,label,giftName).run();
     await liveAlert(env,roomId,'wish','💜 Neuer Zuschauer-Wunsch: '+label+' (Geschenk: '+giftName+')');
-    return json({ok:true,wish_id:r.meta?.last_row_id});
+    return json({ok:true,duplicate:false,wish_id:r.meta?.last_row_id});
    }
    if(action==='wish_fulfill'||action==='wish_close'){
     if(!isHost)return json({ok:false,error:'Nur der Host entscheidet über Wünsche.'},403);
@@ -4988,9 +5034,39 @@ async function handleApiRequest(context){
       return json({ok:false,code:'rate_limited',error:'Bitte kurz warten'},429);
     const text=typeof body.body==='string'?stripInvisible(body.body).trim():'';
     if(!text||[...text].length>500)return json({ok:false,error:'Kommentar: bitte 1 bis 500 Zeichen'},400);
+    // Snapshot 71 (KI8, 2575): client_msg_id wie Nachrichten -
+    // Retry/Zurueck/Reload kein Doppelkommentar, gleicher
+    // Schluessel mit anderem Text/Video ehrlich 409 statt still
+    // verworfen, Nicht-Text-Schluessel 400 statt ignoriert.
+    let clientMsgId=null;
+    if(body.client_msg_id!==undefined&&body.client_msg_id!==null&&body.client_msg_id!==''){
+      if(typeof body.client_msg_id!=='string'||!/^[A-Za-z0-9._:-]{1,64}$/.test(body.client_msg_id))
+        return json({ok:false,code:'invalid_client_msg_id',error:'Ungültige client_msg_id.'},400);
+      clientMsgId=body.client_msg_id;
+      await ensureSearchBuildTables(env);
+      const dup=await env.DB.prepare('SELECT id,video_id,body FROM comments WHERE user_id=? AND client_msg_id=?').bind(auth.user.id,clientMsgId).first().catch(()=>null);
+      if(dup){
+        if(dup.video_id!==videoId||dup.body!==text)
+          return json({ok:false,code:'client_msg_conflict',error:'Dieser Kommentar wurde mit anderem Inhalt schon gesendet. Bitte erneut senden.'},409);
+        return json({ok:true,id:dup.id,duplicate:true});
+      }
+    }
     if(!await visibleRealVideo(env,auth.user.id,videoId))return json({ok:false,error:'Video nicht gefunden'},404);
     {const modErr=await moderateLiveText(env,auth.user,text,'comment','Der Kommentar wurde nicht gesendet.');if(modErr)return modErr}
-    const result=await env.DB.prepare('INSERT INTO comments (video_id,user_id,body) VALUES (?,?,?)').bind(videoId,auth.user.id,text).run();return json({ok:true,id:result.meta.last_row_id});
+    let result;
+    try{result=await env.DB.prepare('INSERT INTO comments (video_id,user_id,body,client_msg_id) VALUES (?,?,?,?)').bind(videoId,auth.user.id,text,clientMsgId).run()}
+    catch(e){
+      if(clientMsgId&&String(e?.message||'').includes('UNIQUE')){
+        const dup=await env.DB.prepare('SELECT id,video_id,body FROM comments WHERE user_id=? AND client_msg_id=?').bind(auth.user.id,clientMsgId).first().catch(()=>null);
+        if(dup&&dup.video_id===videoId&&dup.body===text)return json({ok:true,id:dup.id,duplicate:true});
+        if(dup)return json({ok:false,code:'client_msg_conflict',error:'Dieser Kommentar wurde mit anderem Inhalt schon gesendet. Bitte erneut senden.'},409);
+      }
+      // Alt-DB ohne Spalte (ensure lief vor Tabellenanlage): ehrlich
+      // ohne Schluessel speichern statt 500.
+      if(clientMsgId&&/client_msg_id|no column/i.test(String(e?.message||'')))result=await env.DB.prepare('INSERT INTO comments (video_id,user_id,body) VALUES (?,?,?)').bind(videoId,auth.user.id,text).run();
+      else throw e;
+    }
+    return json({ok:true,id:result.meta.last_row_id,duplicate:false});
   }
   if(request.method==='POST'&&path==='location'){return json({ok:false,error:'Bitte den groben Dating-Standort verwenden'},410)}
   // --- Dating/Match/Chat-Routen (Runde 6) ---
@@ -5265,8 +5341,14 @@ async function handleApiRequest(context){
         return json({ok:false,error:'Bitte Like oder Nein wählen.'},400);
       const liked=body.liked?1:0,superLike=liked&&body.super_like?1:0;
       if(!Number.isSafeInteger(toId)||toId<1||toId===me.id)return json({ok:false,error:'Ungültiges Profil'},400);
-      const prev=await env.DB.prepare('SELECT liked FROM swipes WHERE from_user_id=? AND to_user_id=?').bind(me.id,toId).first();
+      const prev=await env.DB.prepare('SELECT liked,super_like FROM swipes WHERE from_user_id=? AND to_user_id=?').bind(me.id,toId).first();
       if(prev&&prev.liked!==liked)return json({ok:false,error:'Deine Entscheidung steht schon'},409);
+      // Snapshot 71 (KI8, 2580): Super-Herz nachtraeglich auf einen
+      // normalen Like war Fake-Erfolg (ok, aber super_like blieb 0
+      // und kein Limit verbraucht). Ehrlich 409; Wiederholung
+      // derselben Entscheidung (inkl. schon Super) bleibt ok.
+      if(prev&&superLike&&!prev.super_like)
+        return json({ok:false,code:'decision_already_made',error:'Deine Entscheidung steht schon – ein Super-Herz kann nicht nachträglich gesetzt werden.'},409);
       if(!prev){
         if(!await rateLimit(env,me.id,'swipe',300,'day')||!await rateLimit(env,me.id,'swipe_min',60,'minute'))
           return json({ok:false,error:'Swipe-Limit erreicht. Bitte später erneut versuchen.'},429);
@@ -5420,10 +5502,20 @@ async function handleApiRequest(context){
       const raw=typeof body.body==='string'?body.body:'';
       const text=stripInvisible(raw).trim(); // Snapshot 67 (2173): kein Bidi in neuen Nachrichten
       if(!text||text.length>1000)return json({ok:false,error:'Nachricht ungültig (1 bis 1000 Zeichen)'},400);
+      // Snapshot 71 (KI8, 2580): client_msg_id strikt + Konflikt -
+      // gleicher Schluessel mit anderem Text/Match wurde still als
+      // "duplicate" verworfen, Objekt-Schluessel still ignoriert.
+      if(body.client_msg_id!==undefined&&body.client_msg_id!==null&&body.client_msg_id!==''
+         &&(typeof body.client_msg_id!=='string'||!/^[A-Za-z0-9._:-]{1,64}$/.test(body.client_msg_id)))
+        return json({ok:false,code:'invalid_client_msg_id',error:'Ungültige client_msg_id.'},400);
       const clientMsgId=cleanText(body.client_msg_id,64)||null;
       if(clientMsgId){
-        const dup=await env.DB.prepare('SELECT id,bubble_design FROM messages WHERE sender_id=? AND client_msg_id=?').bind(me.id,clientMsgId).first();
-        if(dup)return json({ok:true,id:dup.id,duplicate:true,bubble_design:parseBubbleDesign(dup.bubble_design)});
+        const dup=await env.DB.prepare('SELECT id,match_id,body,bubble_design FROM messages WHERE sender_id=? AND client_msg_id=?').bind(me.id,clientMsgId).first();
+        if(dup){
+          if(dup.match_id!==matchId||dup.body!==text)
+            return json({ok:false,code:'client_msg_conflict',error:'Diese Nachricht wurde mit anderem Inhalt schon gesendet. Bitte erneut senden.'},409);
+          return json({ok:true,id:dup.id,duplicate:true,bubble_design:parseBubbleDesign(dup.bubble_design)});
+        }
       }
       if(!await rateLimit(env,me.id,'message',30,'minute')||!await rateLimit(env,me.id,'message_day',500,'day'))
         return json({ok:false,error:'Bitte kurz warten'},429);

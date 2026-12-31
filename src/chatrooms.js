@@ -1260,6 +1260,16 @@ export async function handleChatRooms(request, env, path) {
         'SELECT id,central_report_id,reporter_id,room_id,reported_user_id,message_id,status FROM chat_room_reports WHERE id=?').bind(reportId).first();
       if (!report) return fail(404, 'report_not_found', 'Meldung nicht gefunden');
       const newStatus = action === 'dismiss' ? 'dismissed' : action;
+      // Snapshot 71 (KI8, 2572): Zurueck/Reload/Wiederholung derselben
+      // Entscheidung ist idempotent (duplicate, kein Ueberschreiben
+      // von resolved_by); eine geschlossene Meldung kippt per
+      // Wiederholung nicht in die andere geschlossene Entscheidung
+      // (nur 'reviewing' oeffnet ehrlich wieder, s. Dedupe unten).
+      if (report.status === newStatus)
+        return json({ ok: true, duplicate: true, report_id: reportId, status: newStatus });
+      if (['actioned', 'dismissed'].includes(report.status) && newStatus !== 'reviewing')
+        return fail(409, 'report_already_closed',
+          'Diese Meldung ist schon abgeschlossen. Zum Ändern erst wieder in Prüfung nehmen.');
       // Snapshot 69 (2354): Erledigte/verworfene Meldung wieder in
       // Prüfung holen, während eine neuere offene Meldung desselben
       // Melders zum selben Ziel existiert, verletzte den Dedupe-
