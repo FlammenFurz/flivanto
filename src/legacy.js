@@ -4044,9 +4044,9 @@ async function handleApiRequest(context){
     else{extra=` AND NOT EXISTS(SELECT 1 FROM feed_feedback fb WHERE fb.user_id=? AND fb.creator_id=v.user_id AND v.user_id<>? AND (fb.kind='hide_creator' OR (fb.kind='not_interested' AND fb.created_at>datetime('now','-30 days'))))`;extraBinds=[meId,meId]}
     const realVideos=await videoCardRows(env,meId,`${visibleVideoWhere()} AND COALESCE(v.moderation_status,'visible')='visible'${extra}`,[meId,meId,meId,meId,meId,meId,meId,...extraBinds],`v.created_at DESC`);
     realVideos.sort((a,b)=>Number(b.video_boost)-Number(a.video_boost));
-    const exampleVideos=(tab==='foryou'&&!wantedId)?await loadExampleVideos(env):[];
+    const exampleVideos=[]; // Beispielvideos entfernt (Snapshot 31)
     const videos=[...realVideos.slice(0,30),...exampleVideos];
-    return json({ok:true,tab,videos,example_videos:exampleVideos.length,empty_reason:videos.length?null:(tab==='following'?'following_empty':'no_videos')});
+    return json({ok:true,tab,videos,example_videos:0,empty_reason:videos.length?null:(tab==='following'?'following_empty':'no_videos')});
   }
   if(request.method==='GET'&&path.startsWith('examples/')){
     // Beispiel-MP4/JPG nur fuer registrierte, verifizierte Erwachsene

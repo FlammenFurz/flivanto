@@ -4,7 +4,9 @@ import { onRequest as handleLegacy } from './legacy.js';
 import { handleChatRooms } from './chatrooms.js';
 import { handleModeration, suspensionGate } from './moderation.js';
 const LEGACY_EXACT=new Set(['live','friends','inbox','messages','messages/read','follow','follow-requests','search','block','unmatch','report','nearby','profiles','feed','comments','like','location','location-info','me/profile','me/stats','me/videos','me/activity','me/activity/read','me/blocks','me/blocks/unblock','me/visibility','me/bubble-design','me/message-bubble-design','me/subscriptions','me/subscriptions/cancel','gifts/received','dating/preferences']);
-const LEGACY_PREFIX=['live/','youtube/','dating/','videos/','shop/','studio','auth/social/'];
+// youtube/* laeuft nur ueber moderation.js (Suche/Link/Merken mit
+// Verwarnungs-System), NICHT ueber legacy.js (dort ungeprueftes Merken).
+const LEGACY_PREFIX=['live/','dating/','videos/','shop/','studio','auth/social/'];
 let compatReady=false;
 async function addColumn(env,table,name,def){
   const cols=await env.DB.prepare(`PRAGMA table_info(${table})`).all();
