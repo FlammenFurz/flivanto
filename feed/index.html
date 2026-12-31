@@ -122,6 +122,18 @@ footer .fi{font-size:20px;line-height:1.2}
 @media(max-width:380px){.logo{font-size:17px}nav.tabs{gap:10px}
  nav.tabs button{font-size:13.5px}.meta{right:66px}}
 @media (prefers-reduced-motion:reduce){.disc{animation:none}.sheet,#toast{transition:none}}
+
+/* Snapshot 26 (KI3): echte API-Daten, Leute-Suche, Zaehler */
+.person{margin:2px 0;display:flex;align-items:center;gap:11px;background:#141a38;border:1px solid #ffffff1c;border-radius:16px;padding:11px 13px}
+.person .pava{width:44px;height:44px;flex:0 0 auto;border-radius:50%;display:grid;place-items:center;font-weight:900;font-size:18px;background:linear-gradient(135deg,var(--pink),var(--blue))}
+.person .who{flex:1;min-width:0;display:flex;flex-direction:column}
+.person .who b,.person .who small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.person .who small{opacity:.7}
+.followbtn{flex:0 0 auto;min-height:42px;padding:8px 16px;border-radius:99px;font-weight:800;background:linear-gradient(90deg,var(--pink),var(--violet))}
+.followbtn.alt{background:#232a52}
+.followbtn:disabled,.rail button:disabled{opacity:.55}
+.grid figure{cursor:pointer}
+.composer button:disabled{opacity:.55}
 </style></head><body><div id="app">
 <header><div class="logo">🔥<b>Flivanto</b></div>
 <nav class="tabs" aria-label="Feed">
@@ -131,7 +143,7 @@ footer .fi{font-size:20px;line-height:1.2}
 <main id="feed" aria-live="polite"></main>
 
 <section id="discover"><label class="search">⌕<input id="q" placeholder="Videos, Themen, Leute suchen"></label>
-<div class="searchtabs" id="searchTabs"><button data-st="videos" class="on">Videos</button><button data-st="people">Leute</button><button data-st="tags">Hashtags</button><button data-st="sounds">Sounds</button></div><div class="chips" id="chips"></div><div class="grid" id="grid"></div>
+<div class="searchtabs" id="searchTabs"><button data-st="videos" class="on">Videos</button><button data-st="people">Leute</button><button data-st="tags">Hashtags</button></div><div class="chips" id="chips"></div><div class="grid" id="grid"></div>
 <p style="opacity:.65;text-align:center">Nur echte, registrierte Leute und ihre Videos erscheinen hier.</p></section>
 
 <div class="sheet" id="sheet"><button class="x" id="sheetX">✕</button><h3 id="sheetTitle">Kommentare</h3><div id="sheetBody"></div></div>
@@ -147,102 +159,257 @@ footer .fi{font-size:20px;line-height:1.2}
 </footer></div>
 
 <script>
-const EXAMPLES=[
- {id:'ex1',src:'media/beispiel-willkommen-v2.mp4',poster:'media/beispiel-willkommen-v2.jpg',title:'Willkommen bei Flivanto',desc:'Beispielvideo – echte Videos kommen von registrierten Leuten.',tags:'#Flivanto #Live #Spiele',cat:'Live'},
- {id:'ex2',src:'media/beispiel-video-flirt-dating-v2.mp4',poster:'media/beispiel-video-flirt-dating-v2.jpg',title:'Video. Flirt. Dating.',desc:'Beispielvideo – Dating nur mit eigenem Dating-Profil.',tags:'#Flivanto #Dating',cat:'Dating'},
- {id:'ex3',src:'media/beispiel-coins-diamanten-v2.mp4',poster:'media/beispiel-coins-diamanten-v2.jpg',title:'Coins & Diamanten',desc:'Beispielvideo – Geschenke gibt es nur im Live.',tags:'#Coins #Geschenke',cat:'Live'},
- {id:'ex4',src:'media/beispiel-community-v2.mp4',poster:'media/beispiel-community-v2.jpg',title:'Community',desc:'Beispielvideo – keine Testpersonen, nur echte Leute.',tags:'#Community #Flivanto',cat:'Spiele'}];
+/* Flivanto Feed – echte Daten ueber /api (nur registrierte, verifizierte
+   Erwachsene; die API prueft das). Beispielvideos kommen markiert aus
+   derselben API (/api/examples/…), haben keine Fake-Zahlen und keine
+   Interaktionen. Keine lokalen Fake-Likes/Follower/Kommentare mehr. */
 const feed=document.getElementById('feed'),toast=document.getElementById('toast');
-function loadSet(k){try{const v=JSON.parse(localStorage[k]||'[]');return new Set(Array.isArray(v)?v:[])}catch(e){return new Set()}}let tab='foryou',liked=loadSet('flivantoLiked'),saved=loadSet('flivantoSaved'),following=loadSet('flivantoFollowing'),reposted=loadSet('flivantoReposted'),soundSaved=loadSet('flivantoSoundSaved');let mutedPref=localStorage.flivantoMuted!=='0';
-function say(t){toast.textContent=t;toast.classList.add('show');clearTimeout(say.t);say.t=setTimeout(()=>toast.classList.remove('show'),2200)}
-function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+let tab='foryou',mutedPref=localStorage.flivantoMuted!=='0';
+let currentList=[],foryouList=null,loadSeq=0,searchSeq=0,searchTab='videos',chipTag='';
+const viewedIds=new Set();
+function say(t){toast.textContent=t;toast.classList.add('show');clearTimeout(say.t);say.t=setTimeout(()=>toast.classList.remove('show'),2600)}
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function fmt(n){return n==null?'':Number(n).toLocaleString('de-DE')}
+async function api(path,opts){
+ opts=opts||{};
+ const r=await fetch('/api'+path,{method:opts.method||'GET',credentials:'same-origin',
+  headers:Object.assign({'x-flivanto-csrf':'1'},opts.body?{'Content-Type':'application/json'}:{}),
+  body:opts.body?JSON.stringify(opts.body):undefined});
+ let d=null;try{d=await r.json()}catch(e){}
+ if(!d)throw new Error('Server gerade nicht erreichbar. Bitte erneut versuchen.');
+ if(!r.ok||d.ok===false){const err=new Error(d.error||'Das hat nicht geklappt.');err.status=r.status;err.code=d.code||null;throw err}
+ return d}
+function normalize(v){
+ const ex=!!v.is_example;
+ return {id:v.id,example:ex,src:v.video_url||'',poster:v.thumbnail_url||'',
+  title:v.title||'',desc:v.description||'',username:v.username||'',
+  display:v.display_name||v.username||'',userId:v.user_id||null,city:v.city||null,
+  likes:ex?null:v.likes_count,comments:ex?null:v.comments_count,
+  saves:ex?null:v.saves_count,shares:ex?null:v.shares_count,
+  liked:!!v.liked_by_me,saved:!!v.saved_by_me,reposted:!!v.reposted_by_me,
+  followState:v.following_by_me?'following':'none'}}
+function tagsOf(v){const m=(v.title+' '+v.desc).match(/#[\p{L}\p{N}_]+/gu);return m?[...new Set(m)].join(' '):''}
+function countLabel(v,kind,label){const n=v[kind];return n==null?label:fmt(n)}
 function card(v){
  const el=document.createElement('article');el.className='card';el.dataset.id=v.id;
- el.innerHTML=`<video src="${v.src}" poster="${v.poster}" loop ${mutedPref?'muted':''} playsinline preload="metadata"></video><div class="shade"></div>
- <div class="meta"><span class="badge">Beispiel</span><h2>@Flivanto Beispiel</h2><p>${esc(v.title)} – ${esc(v.desc)}</p><p class="tags">${esc(v.tags)}</p><p>🎵 Flivanto Original-Sound</p></div>
+ const followLabel=v.followState==='following'?'Gefolgt':v.followState==='requested'?'Angefragt':'Folgen';
+ el.innerHTML=`<video src="${esc(v.src)}" ${v.poster?`poster="${esc(v.poster)}"`:''} loop ${mutedPref?'muted':''} playsinline preload="metadata"></video><div class="shade"></div>
+ <div class="meta">${v.example?'<span class="badge">Beispiel</span>':(v.city?`<span class="badge">📍 ${esc(v.city)}</span>`:'')}<h2>@${esc(v.username)}</h2><p>${esc(v.title)}${v.title&&v.desc?' – ':''}${esc(v.desc)}</p>${tagsOf(v)?`<p class="tags">${esc(tagsOf(v))}</p>`:''}<p>🎵 ${v.example?'Flivanto Original-Sound':'Original-Sound von @'+esc(v.username)}</p></div>
  <div class="rail">
-  <button data-a="follow"><span class="avatar ${following.has(v.id)?'following':''}">🔥</span><span class="followlabel">${following.has(v.id)?'Gefolgt':'Folgen'}</span></button>
-  <button data-a="like" class="${liked.has(v.id)?'liked':''}"><span class="r">❤️</span><span>Herz</span></button>
-  <button data-a="comment"><span class="r">💬</span><span>Kommentare</span></button>
-  <button data-a="save"><span class="r">${saved.has(v.id)?'🔖':'🏷️'}</span><span>Merken</span></button>
-  <button data-a="share"><span class="r">↗️</span><span>Teilen</span></button>
+  <button data-a="follow" aria-pressed="${v.followState!=='none'}"><span class="avatar ${v.followState!=='none'?'following':''}">${v.example?'🔥':esc((v.display||'?').trim()[0]||'?')}</span><span class="followlabel">${followLabel}</span></button>
+  <button data-a="like" class="${v.liked?'liked':''}" aria-pressed="${v.liked}"><span class="r">❤️</span><span data-count="likes">${countLabel(v,'likes','Herz')}</span></button>
+  <button data-a="comment"><span class="r">💬</span><span data-count="comments">${countLabel(v,'comments','Kommentare')}</span></button>
+  <button data-a="save" aria-pressed="${v.saved}"><span class="r">${v.saved?'🔖':'🏷️'}</span><span data-count="saves">${countLabel(v,'saves','Merken')}</span></button>
+  <button data-a="share"><span class="r">↗️</span><span data-count="shares">${countLabel(v,'shares','Teilen')}</span></button>
   <button data-a="sound"><span class="r disc">💿</span><span>Sound</span></button>
  </div><button class="icon mute" data-a="mute" aria-label="Ton an oder aus">${mutedPref?'🔇':'🔊'}</button><div class="progress"><i></i></div><div class="heart">❤️</div>`;
- const video=el.querySelector('video');video.muted=mutedPref;video.addEventListener('error',()=>{el.querySelector('.meta p').textContent='Beispielvideo konnte nicht geladen werden.'},true);let lastTap=0;video.addEventListener('timeupdate',()=>{const bar=el.querySelector('.progress i');if(bar&&video.duration)bar.style.width=(video.currentTime/video.duration*100)+'%'});
+ const video=el.querySelector('video');video.muted=mutedPref;
+ video.addEventListener('error',()=>{const p=el.querySelector('.meta p');if(p)p.textContent='Video konnte nicht geladen werden.'},true);
+ video.addEventListener('timeupdate',()=>{const bar=el.querySelector('.progress i');if(bar&&video.duration)bar.style.width=(video.currentTime/video.duration*100)+'%'});
+ let lastTap=0,tapTimer=null;
  el.addEventListener('click',e=>{
    if(e.target.closest('button'))return;
    const now=Date.now();
-   if(now-lastTap<320){like(v,el);const h=el.querySelector('.heart');h.style.left=e.offsetX+'px';h.style.top=e.offsetY+'px';h.classList.remove('pop');void h.offsetWidth;h.classList.add('pop')}
-   else video.paused?video.play():video.pause();
+   if(now-lastTap<320){clearTimeout(tapTimer);const h=el.querySelector('.heart');
+     h.style.left=e.offsetX+'px';h.style.top=e.offsetY+'px';h.classList.remove('pop');void h.offsetWidth;h.classList.add('pop');
+     if(!v.example&&!v.liked)act('like',v,el,el.querySelector('[data-a=like]'));
+     else if(v.example)say('Beispielvideo – Herzen gibt es bei echten Videos.')}
+   else{tapTimer=setTimeout(()=>{video.paused?video.play().catch(()=>{}):video.pause()},330)}
    lastTap=now;});
  el.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>act(b.dataset.a,v,el,b));
  return el}
-function like(v,el){liked.add(v.id);localStorage.flivantoLiked=JSON.stringify([...liked]);el.querySelector('[data-a=like]').classList.add('liked')}
-function act(a,v,el,b){
- if(a==='like'){liked.has(v.id)?liked.delete(v.id):liked.add(v.id);localStorage.flivantoLiked=JSON.stringify([...liked]);b.classList.toggle('liked',liked.has(v.id))}
- if(a==='save'){saved.has(v.id)?saved.delete(v.id):saved.add(v.id);localStorage.flivantoSaved=JSON.stringify([...saved]);b.querySelector('.r').textContent=saved.has(v.id)?'🔖':'🏷️';say(saved.has(v.id)?'Gemerkt':'Nicht mehr gemerkt')}
- if(a==='follow'){following.has(v.id)?following.delete(v.id):following.add(v.id);localStorage.flivantoFollowing=JSON.stringify([...following]);b.querySelector('.avatar').classList.toggle('following',following.has(v.id));b.querySelector('.followlabel').textContent=following.has(v.id)?'Gefolgt':'Folgen';say(following.has(v.id)?'Du folgst jetzt':'Nicht mehr gefolgt');if(tab==='following'&&!following.has(v.id))render(false)}
- if(a==='share'){openSheet('Teilen',`<div class="row"><button id="shareNow">↗️ Teilen</button><button id="copyLink">🔗 Link kopieren</button><button id="repost">🔁 ${reposted.has(v.id)?'Empfohlen ✓':'Empfehlen'}</button></div>`);
-  const url=location.href.split('#')[0]+'#foryou';
-  document.getElementById('shareNow').onclick=()=>{const data={title:'Flivanto',text:v.title+' (Beispielvideo)',url};navigator.share?navigator.share(data).catch(()=>{}):say('Teilen auf diesem Gerät nicht verfügbar')};
-  document.getElementById('copyLink').onclick=async()=>{try{await navigator.clipboard.writeText(url);say('Link kopiert')}catch(e){say('Kopieren nicht möglich')}};
-  document.getElementById('repost').onclick=e=>{reposted.has(v.id)?reposted.delete(v.id):reposted.add(v.id);localStorage.flivantoReposted=JSON.stringify([...reposted]);e.target.textContent='🔁 '+(reposted.has(v.id)?'Empfohlen ✓':'Empfehlen');say(reposted.has(v.id)?'Empfohlen':'Empfehlung entfernt')}}
- if(a==='sound'){openSheet('Sound','<p>🎵 <b>Flivanto Original-Sound</b> (Beispiel)</p><div class="row"><button id="soundVideos">Videos mit diesem Sound</button><button id="soundSave">'+(soundSaved.has('original')?'Sound gemerkt ✓':'Sound merken')+'</button></div>');
-  document.getElementById('soundVideos').onclick=()=>{document.getElementById('sheet').classList.remove('on');setTab('discover');searchTab='sounds';syncSearchTabs();renderDiscover()};
-  document.getElementById('soundSave').onclick=e=>{soundSaved.has('original')?soundSaved.delete('original'):soundSaved.add('original');localStorage.flivantoSoundSaved=JSON.stringify([...soundSaved]);e.target.textContent=soundSaved.has('original')?'Sound gemerkt ✓':'Sound merken';say(soundSaved.has('original')?'Sound gemerkt':'Sound nicht mehr gemerkt')}}
- if(a==='mute'){mutedPref=!mutedPref;localStorage.flivantoMuted=mutedPref?'1':'0';feed.querySelectorAll('video').forEach(vid=>vid.muted=mutedPref);feed.querySelectorAll('[data-a=mute]').forEach(x=>x.textContent=mutedPref?'🔇':'🔊');if(!mutedPref)el.querySelector('video').play().catch(()=>{});say(mutedPref?'Ton aus':'Ton an')}
- if(a==='comment'){const key='flivantoComments:'+v.id;let list=[];try{list=JSON.parse(localStorage[key]||'[]');if(!Array.isArray(list))list=[]}catch(e){list=[]}
-  openSheet('Kommentare',(list.length?list.map(c=>'<div class="cmt"><b>@Du</b> '+esc(c)+'</div>').join(''):'<p style="opacity:.75">Noch keine Kommentare.</p>')+'<p style="opacity:.65;font-size:12px">Kommentare zu Beispielvideos bleiben auf diesem Gerät.</p><div class="composer"><input id="commentInput" maxlength="300" placeholder="Kommentar schreiben"><button id="commentSend">Senden</button></div>');
-  const send=()=>{const input=document.getElementById('commentInput');if(!input.value.trim())return;list.push(input.value.trim());localStorage[key]=JSON.stringify(list);act('comment',v,el,b)};
-  document.getElementById('commentSend').onclick=send;document.getElementById('commentInput').onkeydown=e=>{if(e.key==='Enter')send()};document.getElementById('commentInput').focus()}}
+function setCount(el,kind,val){const s=el.querySelector(`[data-count="${kind}"]`);if(s&&val!=null)s.textContent=fmt(val)}
+const EXAMPLE_MSG='Beispielvideo – das geht nur bei Videos von echten Leuten.';
+async function act(a,v,el,b){
+ if(a==='mute'){mutedPref=!mutedPref;try{localStorage.flivantoMuted=mutedPref?'1':'0'}catch(e){}
+   feed.querySelectorAll('video').forEach(vid=>vid.muted=mutedPref);
+   feed.querySelectorAll('[data-a=mute]').forEach(x=>x.textContent=mutedPref?'🔇':'🔊');
+   if(!mutedPref)el.querySelector('video').play().catch(()=>{});say(mutedPref?'Ton aus':'Ton an');return}
+ if(a==='share')return shareSheet(v,el);
+ if(a==='sound')return soundSheet(v);
+ if(a==='comment')return commentSheet(v,el);
+ if(v.example)return say(EXAMPLE_MSG);
+ if(b.disabled)return;b.disabled=true;
+ try{
+  if(a==='like'){const on=!v.liked;const r=await api('/like',{method:'POST',body:{video_id:Number(v.id),action:on?'like':'unlike'}});
+   v.liked=on;v.likes=r.likes!=null?r.likes:(v.likes==null?null:v.likes+(on?1:-1));
+   b.classList.toggle('liked',on);b.setAttribute('aria-pressed',on);setCount(el,'likes',v.likes)}
+  if(a==='save'){const on=!v.saved;const r=await api('/videos/save',{method:'POST',body:{video_id:Number(v.id),action:on?'save':'unsave'}});
+   v.saved=on;v.saves=r.saves_count!=null?r.saves_count:v.saves;
+   b.querySelector('.r').textContent=on?'🔖':'🏷️';b.setAttribute('aria-pressed',on);setCount(el,'saves',v.saves);
+   say(on?'Gemerkt':'Nicht mehr gemerkt')}
+  if(a==='follow'){
+   if(!v.userId)throw new Error('Folgen gerade nicht möglich.');
+   const unfollow=v.followState!=='none';
+   const r=await api('/follow',{method:'POST',body:{following_id:Number(v.userId),action:unfollow?'unfollow':'follow'}});
+   v.followState=unfollow?'none':(r.requested?'requested':'following');
+   b.querySelector('.avatar').classList.toggle('following',v.followState!=='none');
+   b.querySelector('.followlabel').textContent=v.followState==='following'?'Gefolgt':v.followState==='requested'?'Angefragt':'Folgen';
+   b.setAttribute('aria-pressed',v.followState!=='none');
+   say(r.requested?'Follow-Anfrage gesendet.':unfollow?'Nicht mehr gefolgt':'Du folgst jetzt @'+v.username);
+   if(tab==='following'&&v.followState==='none')loadTab('following')}
+ }catch(e){say(e.message)}finally{b.disabled=false}}
+function shareSheet(v,el){
+ openSheet('Teilen',`<div class="row"><button id="shareNow">↗️ Teilen</button><button id="copyLink">🔗 Link kopieren</button>${v.example?'':`<button id="repost">🔁 ${v.reposted?'Empfohlen ✓':'Empfehlen'}</button>`}</div>`);
+ const url=v.example?location.origin+'/':location.origin+'/feed/index.html#video='+Number(v.id);
+ let counted=false;
+ const record=async()=>{if(v.example||counted)return;counted=true;
+   try{const r=await api('/videos/share',{method:'POST',body:{video_id:Number(v.id)}});
+     v.shares=r.shares_count!=null?r.shares_count:v.shares;setCount(el,'shares',v.shares)}catch(e){counted=false}};
+ document.getElementById('shareNow').onclick=async()=>{
+   const data={title:'Flivanto',text:(v.example?'Flivanto 🔥':'Video von @'+v.username+' auf Flivanto 🔥'),url};
+   if(navigator.share){try{await navigator.share(data);record()}catch(e){/* abgebrochen: nicht zaehlen */}}
+   else say('Teilen auf diesem Gerät nicht verfügbar – Link kopieren geht.')};
+ document.getElementById('copyLink').onclick=async()=>{
+   try{await navigator.clipboard.writeText(url);say('Link kopiert');record()}
+   catch(e){say('Kopieren nicht möglich')}};
+ const rp=document.getElementById('repost');
+ if(rp)rp.onclick=async e=>{if(rp.disabled)return;rp.disabled=true;
+   const on=!v.reposted;
+   try{await api('/videos/repost',{method:'POST',body:{video_id:Number(v.id),action:on?'repost':'unrepost'}});
+     v.reposted=on;e.target.textContent='🔁 '+(on?'Empfohlen ✓':'Empfehlen');
+     say(on?'Empfohlen':'Empfehlung entfernt')}
+   catch(err){say(err.message)}finally{rp.disabled=false}}}
+function soundSheet(v){
+ openSheet('Sound',v.example
+  ?'<p>🎵 <b>Flivanto Original-Sound</b> (Beispiel)</p><div class="row"><button class="soundVideos">Beispielvideos ansehen</button></div>'
+  :`<p>🎵 <b>Original-Sound</b> von @${esc(v.username)}</p><div class="row"><button class="soundVideos">Videos von @${esc(v.username)}</button></div>`);
+ document.querySelector('.soundVideos').onclick=()=>{
+   document.getElementById('sheet').classList.remove('on');
+   if(v.example){setTab('foryou');return}
+   setTab('discover');searchTab='videos';syncSearchTabs();
+   document.getElementById('q').value=v.username;runSearch()}}
+async function commentSheet(v,el){
+ if(v.example){openSheet('Kommentare','<p style="opacity:.8;line-height:1.5">Beispielvideo – hier gibt es keine Kommentare.<br>Kommentieren geht bei Videos von echten, registrierten Leuten.</p>');return}
+ openSheet('Kommentare','<p style="opacity:.75">Lädt …</p>');
+ let list;
+ try{const r=await api('/comments?video_id='+Number(v.id));list=r.comments||[]}
+ catch(e){openSheet('Kommentare','<p style="opacity:.85">⚠️ '+esc(e.message)+'</p>');return}
+ v.comments=list.length;setCount(el,'comments',v.comments);
+ openSheet('Kommentare',(list.length?list.map(c=>'<div class="cmt"><b>@'+esc(c.username||'')+'</b> '+esc(c.body||'')+'</div>').join('')
+   :'<p style="opacity:.75">Noch keine Kommentare. Schreib den ersten!</p>')
+  +'<div class="composer"><input id="commentInput" maxlength="500" placeholder="Kommentar schreiben"><button id="commentSend">Senden</button></div>');
+ const input=document.getElementById('commentInput'),sendBtn=document.getElementById('commentSend');
+ const send=async()=>{const text=input.value.trim();if(!text||sendBtn.disabled)return;
+   sendBtn.disabled=true;
+   try{await api('/comments',{method:'POST',body:{video_id:Number(v.id),body:text}});
+     say('Kommentar gesendet');commentSheet(v,el)}
+   catch(e){say(e.message);sendBtn.disabled=false}};
+ sendBtn.onclick=send;input.onkeydown=e=>{if(e.key==='Enter')send()};input.focus()}
 function openSheet(t,html){document.getElementById('sheetTitle').textContent=t;document.getElementById('sheetBody').innerHTML=html;document.getElementById('sheet').classList.add('on')}
-document.getElementById('sheetX').onclick=()=>document.getElementById('sheet').classList.remove('on');addEventListener('keydown',e=>{if(e.key==='Escape')document.getElementById('sheet').classList.remove('on')});
+document.getElementById('sheetX').onclick=()=>document.getElementById('sheet').classList.remove('on');
+addEventListener('keydown',e=>{if(e.key==='Escape')document.getElementById('sheet').classList.remove('on')});
 let observer;
-function setCurrentVideo(v){try{localStorage.setItem('flivantoCurrentVideo',JSON.stringify({id:v.id,title:v.title,description:v.desc,author:'Flivanto Beispiel',username:'flivanto-beispiel',tags:v.tags,category:v.cat,is_example:true}))}catch(e){}try{parent.postMessage({type:'flivanto:current-video',video:{id:v.id,title:v.title,description:v.desc,author:'Flivanto Beispiel',username:'flivanto-beispiel',tags:v.tags,category:v.cat,is_example:true}},'*')}catch(e){}}
-function watch(){observer?.disconnect();observer=new IntersectionObserver(es=>es.forEach(e=>{const v=e.target.querySelector('video');if(!v)return;if(e.intersectionRatio>.65){v.muted=mutedPref;v.play().catch(()=>{v.muted=true;v.play().catch(()=>{})});const item=EXAMPLES.find(x=>x.id===e.target.dataset.id);if(item)setCurrentVideo(item)}else v.pause()}),{root:feed,threshold:[0,.65,1]});
+function setCurrentVideo(v){
+ const payload={id:v.id,title:v.title,description:v.desc,author:v.display,username:v.username,
+  tags:tagsOf(v),category:'',is_example:v.example};
+ try{localStorage.setItem('flivantoCurrentVideo',JSON.stringify(payload))}catch(e){}
+ try{parent.postMessage({type:'flivanto:current-video',video:payload},'*')}catch(e){}}
+function watch(){observer?.disconnect();
+ observer=new IntersectionObserver(es=>es.forEach(e=>{const vid=e.target.querySelector('video');if(!vid)return;
+  if(e.intersectionRatio>.65){vid.muted=mutedPref;
+    vid.play().catch(()=>{vid.muted=true;vid.play().catch(()=>{})});
+    const item=currentList.find(x=>String(x.id)===e.target.dataset.id);
+    if(item){setCurrentVideo(item);
+      if(!item.example&&!viewedIds.has(item.id)){viewedIds.add(item.id);
+        api('/videos/view',{method:'POST',body:{video_id:Number(item.id)}}).catch(()=>viewedIds.delete(item.id))}}}
+  else vid.pause()}),{root:feed,threshold:[0,.65,1]});
  feed.querySelectorAll('.card').forEach(c=>observer.observe(c))}
-function render(scrollTop=true){
- document.getElementById('discover').classList.toggle('on',tab==='discover');
- feed.innerHTML='';
- if(tab==='following'&&!following.size){
-   feed.innerHTML=`<section class="empty"><div><div class="big">👥</div><h2>Noch niemand gefolgt</h2><p>Hier erscheinen Videos von Leuten, denen du folgst.<br>Keine Testpersonen.</p><button class="cta" id="goDiscover">Leute entdecken</button></div></section>`;
-   document.getElementById('goDiscover').onclick=()=>setTab('discover');return}
- (tab==='following'?EXAMPLES.filter(v=>following.has(v.id)):EXAMPLES).forEach(v=>feed.appendChild(card(v)));watch();
- if(scrollTop)feed.scrollTop=0}
-function setTab(t){tab=t;document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('on',b.dataset.tab===t));render()}
+function emptyState(icon,title,text,btnLabel,btnFn){
+ feed.innerHTML=`<section class="empty"><div><div class="big">${icon}</div><h2>${esc(title)}</h2><p>${text}</p>${btnLabel?`<button class="cta" id="emptyBtn">${esc(btnLabel)}</button>`:''}</div></section>`;
+ if(btnLabel)document.getElementById('emptyBtn').onclick=btnFn}
+async function loadTab(t,videoId){
+ const seq=++loadSeq;
+ document.getElementById('discover').classList.toggle('on',t==='discover');
+ if(t==='discover'){renderDiscover();return}
+ feed.innerHTML='<section class="empty"><div><div class="big">🔥</div><p>Lädt …</p></div></section>';
+ try{
+  const path='/feed?'+(videoId?'video_id='+Number(videoId):'tab='+(t==='following'?'following':'foryou'));
+  const r=await api(path);if(seq!==loadSeq)return;
+  currentList=(r.videos||[]).map(normalize);
+  if(t==='foryou'&&!videoId)foryouList=currentList;
+  feed.innerHTML='';
+  if(!currentList.length){
+   if(videoId)emptyState('🎬','Video nicht gefunden','Dieses Video gibt es nicht (mehr) oder du darfst es nicht sehen.','Zum Feed',()=>setTab('foryou'));
+   else if(t==='following')emptyState('👥','Noch niemand gefolgt','Hier erscheinen Videos von Leuten, denen du folgst.<br>Keine Testpersonen.','Leute entdecken',()=>setTab('discover'));
+   else emptyState('🎬','Noch keine Videos','Echte Videos kommen von registrierten Leuten.<br>Erstelle das erste!','Video erstellen',()=>document.querySelector('[data-nav=create]').click());
+   return}
+  currentList.forEach(v=>feed.appendChild(card(v)));watch();feed.scrollTop=0;
+ }catch(e){if(seq!==loadSeq)return;
+  if(e.status===401)emptyState('🔐','Bitte melde dich an','Den Feed sehen nur registrierte Leute.','Zur Anmeldung',()=>{location.href='../index.html'});
+  else emptyState('⚠️','Feed konnte nicht laden',esc(e.message),'Erneut versuchen',()=>loadTab(t,videoId))}}
+function setTab(t){tab=t;document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('on',b.dataset.tab===t));loadTab(t)}
 document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>setTab(b.dataset.tab));
 function applyHash(){const h=location.hash.slice(1);
- if(h==='search'){setTab('discover');const q=document.getElementById('q');if(q)q.focus()}
+ const vm=h.match(/^video=(\d+)$/);
+ if(vm){tab='foryou';document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('on',b.dataset.tab==='foryou'));loadTab('foryou',Number(vm[1]))}
+ else if(h==='search'){setTab('discover');document.getElementById('q').focus()}
  else if(['following','foryou','discover'].includes(h))setTab(h)}
 addEventListener('hashchange',applyHash);
 document.getElementById('searchBtn').onclick=()=>{setTab('discover');document.getElementById('q').focus()};
-const cats=['Alle','Live','Spiele','Dating','Musik','Comedy'];let cat='Alle';
-const chips=document.getElementById('chips'),grid=document.getElementById('grid'),q=document.getElementById('q');
-let renderDiscover=function(){
- chips.innerHTML=cats.map(c=>`<button class="${c===cat?'on':''}" data-c="${c}">${c}</button>`).join('');
- chips.querySelectorAll('button').forEach(b=>b.onclick=()=>{cat=b.dataset.c;renderDiscover()});
- const term=q.value.trim().toLowerCase();
- const list=EXAMPLES.filter(v=>(cat==='Alle'||v.cat===cat)&&(!term||(v.title+v.desc+v.tags).toLowerCase().includes(term)));
- grid.innerHTML=list.length?list.map(v=>`<figure data-id="${v.id}"><img src="${v.poster}" alt=""><figcaption>▶ Beispiel<br>${esc(v.title)}</figcaption></figure>`).join('')
-  :'<p style="grid-column:1/-1;text-align:center;opacity:.75;padding:30px">Nichts gefunden.</p>';
- grid.querySelectorAll('figure').forEach(f=>f.onclick=()=>{setTab('foryou');const i=EXAMPLES.findIndex(v=>v.id===f.dataset.id);requestAnimationFrame(()=>feed.scrollTo({top:i*feed.clientHeight,behavior:'smooth'}))})}
-let searchTab='videos';
+/* ---------- Entdecken / Suche (echte API, nur registrierte Leute) ---------- */
+const chipsEl=document.getElementById('chips'),grid=document.getElementById('grid'),q=document.getElementById('q');
+const CHIP_TAGS=['#Flivanto','#Live','#Dating','#Spiele','#Musik','#Comedy'];
+function renderChips(){
+ chipsEl.innerHTML=CHIP_TAGS.map(c=>`<button class="${chipTag===c?'on':''}" data-c="${c}">${c}</button>`).join('');
+ chipsEl.querySelectorAll('button').forEach(b=>b.onclick=()=>{
+   chipTag=chipTag===b.dataset.c?'':b.dataset.c;
+   if(chipTag){searchTab='tags';syncSearchTabs();q.value=chipTag;runSearch()}
+   else{q.value='';renderDiscover()}})}
+function gridVideos(list,emptyText){
+ grid.innerHTML=list.length?list.map(v=>`<figure data-vid="${esc(v.id)}" data-example="${v.example?1:0}"><img src="${esc(v.poster||'')}" alt="" loading="lazy" onerror="this.remove()"><figcaption>▶ ${v.example?'Beispiel<br>':''}${esc(v.title||('@'+v.username))}</figcaption></figure>`).join('')
+  :`<p style="grid-column:1/-1;text-align:center;opacity:.75;padding:30px;line-height:1.5">${emptyText}</p>`;
+ grid.querySelectorAll('figure').forEach(f=>f.onclick=()=>openVideo(f.dataset.vid,f.dataset.example==='1'))}
+function openVideo(id,isExample){
+ document.getElementById('discover').classList.remove('on');
+ tab='foryou';document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('on',b.dataset.tab==='foryou'));
+ if(isExample){loadTab('foryou').then(()=>{const i=currentList.findIndex(v=>String(v.id)===String(id));
+   if(i>0)requestAnimationFrame(()=>feed.scrollTo({top:i*feed.clientHeight}))});return}
+ loadTab('foryou',Number(id))}
+async function renderDiscover(){
+ const seq=++searchSeq;
+ renderChips();
+ if(q.value.trim())return runSearch();
+ if(!foryouList){
+   grid.innerHTML='<p style="grid-column:1/-1;text-align:center;opacity:.75;padding:30px">Lädt …</p>';
+   try{const r=await api('/feed?tab=foryou');foryouList=(r.videos||[]).map(normalize)}
+   catch(e){if(seq!==searchSeq)return;grid.innerHTML='<p style="grid-column:1/-1;text-align:center;opacity:.85;padding:30px;line-height:1.5">⚠️ '+esc(e.message)+'</p>';return}}
+ if(seq!==searchSeq)return;
+ if(searchTab==='people'){grid.innerHTML='<p style="grid-column:1/-1;text-align:center;opacity:.8;padding:30px;line-height:1.5">Tippe mindestens 2 Zeichen, um Leute zu suchen.<br>Hier erscheinen nur echte, registrierte Leute – keine Testpersonen.</p>';return}
+ gridVideos(foryouList,'Noch keine Videos. Echte Videos kommen von registrierten Leuten.')}
 function syncSearchTabs(){document.querySelectorAll('[data-st]').forEach(x=>x.classList.toggle('on',x.dataset.st===searchTab));
- q.placeholder={videos:'Videos suchen',people:'Leute suchen',tags:'Hashtags suchen',sounds:'Sounds suchen'}[searchTab]}
-const renderDiscoverBase=renderDiscover;
-renderDiscover=function(){
- if(searchTab==='videos')return renderDiscoverBase();
- chips.innerHTML='';const term=q.value.trim().toLowerCase();
- if(searchTab==='people'){grid.innerHTML='<p style="grid-column:1/-1;text-align:center;opacity:.8;padding:30px;line-height:1.5">Keine Leute gefunden.<br>Hier erscheinen nur echte, registrierte Leute – keine Testpersonen.</p>';return}
- if(searchTab==='tags'){const tags=[...new Set(EXAMPLES.flatMap(v=>v.tags.split(' ')))].filter(t=>!term||t.toLowerCase().includes(term.replace('#','')));
-  grid.innerHTML=tags.length?tags.map(t=>`<figure data-tag="${esc(t)}" style="aspect-ratio:auto;padding:22px 6px;text-align:center"><figcaption style="position:static;font-size:15px">${esc(t)}</figcaption></figure>`).join('')
-   :'<p style="grid-column:1/-1;text-align:center;opacity:.75;padding:30px">Kein Hashtag gefunden.</p>';
-  grid.querySelectorAll('[data-tag]').forEach(f=>f.onclick=()=>{searchTab='videos';syncSearchTabs();q.value=f.dataset.tag;renderDiscover()});return}
- const show=!term||'flivanto original-sound'.includes(term);
- grid.innerHTML=show?'<figure data-sound="1" style="aspect-ratio:auto;padding:22px 6px;text-align:center"><figcaption style="position:static;font-size:15px">🎵 Flivanto Original-Sound<br><small>Beispiel</small></figcaption></figure>'
-  :'<p style="grid-column:1/-1;text-align:center;opacity:.75;padding:30px">Kein Sound gefunden.</p>';
- const sf=grid.querySelector('[data-sound]');if(sf)sf.onclick=()=>{searchTab='videos';syncSearchTabs();q.value='';renderDiscover()}};
-q.oninput=renderDiscover;document.querySelectorAll('[data-st]').forEach(b=>b.onclick=()=>{searchTab=b.dataset.st;syncSearchTabs();renderDiscover()});renderDiscover();render();
+ q.placeholder={videos:'Videos suchen',people:'Leute suchen',tags:'Hashtag suchen, z. B. #Live'}[searchTab]||'Suchen'}
+let searchTimer=null;
+async function runSearch(){
+ const term=q.value.trim();const seq=++searchSeq;
+ if(term.length<2){renderDiscover();return}
+ grid.innerHTML='<p style="grid-column:1/-1;text-align:center;opacity:.75;padding:30px">Sucht …</p>';
+ try{
+  const query=searchTab==='tags'?term.replace(/^#/,''):term;
+  const r=await api('/search?q='+encodeURIComponent(query));
+  if(seq!==searchSeq)return;
+  if(searchTab==='people'){
+   const users=r.users||[];
+   grid.innerHTML=users.length?users.map(u=>`<div class="person" style="grid-column:1/-1"><span class="pava">${esc((u.display_name||u.username||'?').trim()[0]||'?')}</span><span class="who"><b>${esc(u.display_name||u.username)}</b><small>@${esc(u.username)}</small></span><button class="followbtn ${u.following_by_me||u.requested_by_me?'alt':''}" data-uid="${Number(u.user_id)}" data-state="${u.following_by_me?'following':u.requested_by_me?'requested':'none'}">${u.following_by_me?'Folge ich':u.requested_by_me?'Angefragt':'Folgen'}</button></div>`).join('')
+    :'<p style="grid-column:1/-1;text-align:center;opacity:.8;padding:30px;line-height:1.5">Niemand gefunden.<br>Hier erscheinen nur echte, registrierte Leute.</p>';
+   grid.querySelectorAll('.followbtn').forEach(b=>b.onclick=async()=>{
+     if(b.disabled)return;b.disabled=true;
+     const unfollow=b.dataset.state!=='none';
+     try{const rr=await api('/follow',{method:'POST',body:{following_id:Number(b.dataset.uid),action:unfollow?'unfollow':'follow'}});
+       b.dataset.state=unfollow?'none':(rr.requested?'requested':'following');
+       b.textContent=b.dataset.state==='following'?'Folge ich':b.dataset.state==='requested'?'Angefragt':'Folgen';
+       b.classList.toggle('alt',b.dataset.state!=='none');
+       say(rr.requested?'Follow-Anfrage gesendet.':unfollow?'Nicht mehr gefolgt':'Du folgst jetzt.')}
+     catch(e){say(e.message)}finally{b.disabled=false}});
+   return}
+  const vids=(r.videos||[]).map(normalize);
+  gridVideos(vids,searchTab==='tags'?'Kein Video mit diesem Hashtag gefunden.':'Nichts gefunden.');
+ }catch(e){if(seq!==searchSeq)return;
+  grid.innerHTML='<p style="grid-column:1/-1;text-align:center;opacity:.85;padding:30px;line-height:1.5">⚠️ '+esc(e.message)+'</p>'}}
+q.addEventListener('input',()=>{clearTimeout(searchTimer);chipTag='';renderChips();
+ searchTimer=setTimeout(()=>{q.value.trim().length<2?renderDiscover():runSearch()},350)});
+document.querySelectorAll('[data-st]').forEach(b=>b.onclick=()=>{searchTab=b.dataset.st;syncSearchTabs();renderDiscover()});
+syncSearchTabs();
 document.querySelectorAll('[data-nav]').forEach(b=>b.onclick=()=>{
  document.querySelectorAll('[data-nav]').forEach(x=>x.classList.toggle('on',x===b));
  const view=b.dataset.nav;
@@ -265,5 +432,5 @@ document.querySelectorAll('[data-nav]').forEach(b=>b.onclick=()=>{
    else location.href='../profile/index.html?view='+view;
  }});
 document.addEventListener('visibilitychange',()=>{if(document.hidden)feed.querySelectorAll('video').forEach(v=>v.pause())});
-applyHash();
+if(location.hash)applyHash();else loadTab('foryou');
 </script></body></html>
