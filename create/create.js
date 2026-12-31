@@ -341,344 +341,20 @@ async function listDrafts(){show('draftsView');
    tx.objectStore('drafts').delete(it.id);tx.oncomplete=res;tx.onerror=res});if(state.draftId===it.id)state.draftId=null;listDrafts()};
   row.append(open,del);list.appendChild(row)})}
 
-/* ---------- YouTube (Snapshot 50, KI4, Aufgaben 431-440) ----------
-   Suche und Ansehen bleiben IN Flivanto, nichts oeffnet sich aussen.
-   Nur offiziell einbetten (youtube-nocookie), nichts herunterladen,
-   rotes Play-Zeichen. Jedes Video wird VOR dem Anzeigen serverseitig
-   geprueft (/api/youtube/check, Titel/Kanal + Moderation); schlaegt
-   die Pruefung fehl oder ist der Server nicht erreichbar, wird NICHTS
-   geladen (fail-closed, kein Umgehen ueber lokale Titel-Abfrage).
-   Ohne YOUTUBE_API_KEY ehrliche Meldung im Hinweis-Bereich, Link
-   einfuegen und Merken geht trotzdem. Keine erfundenen Zahlen.
-   Snapshot 50 (KI4): In der App spielt NUR der Mini-Player der
-   Shell ({type:'flivanto:yt-play',videoId,title,start}); hier wird
-   nichts zweites eingebettet (kein doppelter Ton/Neustart). Das
-   Lied laeuft beim Reiterwechsel weiter und stoppt nur bei Live
-   (anschauen = Shell, selbst starten = openLive), ausdruecklichem
-   Stopp oder wenn genau das laufende Video moderiert wird
-   ({type:'flivanto:yt-stop',videoId,reason}). Shell-Ack:
-   'flivanto:yt-pause', Stopp-Meldung: 'flivanto:yt-stopped',
-   Zustand: 'flivanto:yt-state'. Standalone wird lokal eingebettet;
-   bestaetigt die Shell nicht, Fallback lokal mit ehrlichem Hinweis.
-   Snapshot 54 (KI5, Aufgaben 841-850) geprueft/ergaenzt: YT bleibt
-   in Flivanto (nur youtube-nocookie, kein Aussen-Link/Teilen-Menue),
-   Reiterwechsel laeuft im Shell-Mini-Player weiter (kein zweites
-   Embed = kein Doppelton), Live anschauen/starten stoppt immer,
-   Link einfuegen + ♥ Merken, Suche ohne YOUTUBE_API_KEY ehrlich
-   (Hinweis, Link/Merken geht, keine Fake-Treffer), kein Video-
-   Upload, keine Beispielvideos, rotes Play-Zeichen auch auf der
-   leeren Buehne, Moderation bei Suche/Link/Merken fail-closed.
-   Snapshot 55 (KI5, Aufgaben 941-950) geprueft/ergaenzt: Startzeit
-   (t=) bleibt auch beim Merken, Link-Kopieren und Wiederherstellen
-   erhalten; Kanal-/Playlist-Links werden ueberall ehrlich als
-   solche abgelehnt; erneutes Play auf das schon laufende Lied
-   startet es nicht neu (kein Doppelton/Neustart); Shell-Meldung
-   Live/Stopp beendet auch einen lokalen Fallback-Embed. Suche:
-   ohne YOUTUBE_API_KEY ehrlicher Hinweis (Link + ♥ Merken geht),
-   mit Schluessel echte Server-Treffer; safeSearch=strict ist
-   Server-Sache (hier wird nichts ueberschrieben, kein Schluessel
-   im Frontend).
-   Snapshot 56 (KI6, Aufgaben 1051-1060) geprueft/ergaenzt: YT
-   bleibt in Flivanto (youtube-nocookie-Embed ohne Popups/
-   Top-Navigation/Picture-in-Picture nach aussen, kein Teilen-
-   Menue, nur Link kopieren), Reiterwechsel laeuft im Shell-
-   Mini-Player weiter, erneutes Play startet auch einen lokalen
-   Fallback-Embed nicht neu (kein Doppelton), Live anschauen/
-   selbst starten stoppt (Shell-Meldung + openLive), Suche ohne
-   YOUTUBE_API_KEY ehrlich (keine aktive Kategorie, keine Fake-
-   Treffer, Link + ♥ Merken geht), rotes Play-Zeichen, kein
-   Video-Upload, keine Beispielvideos.
-   Snapshot 57 (KI5, Aufgaben 1141-1150) geprueft/ergaenzt:
-   Wechsel in die Live-Lobby stoppt den Mini-Player nicht mehr
-   (erst Live anschauen/selbst starten stoppt, Meldung aus dem
-   Live-Bereich an die Shell); „Ansehen“ und Tipp auf ein
-   gemerktes Video spielen direkt ab statt nur bereitzuliegen;
-   Suche unterscheidet fehlenden und ungueltigen Schluessel
-   ehrlich und zeigt bei keinem Fehler eine aktive Kategorie.
-   Snapshot 58 (KI5, Aufgaben 1241-1250) geprueft/ergaenzt:
-   Netz-/Serverfehler loeschen kein Video mehr (nur Moderation
-   403 raeumt ab, fail-closed bleibt), Merken offline nur nach
-   Server-Pruefung, Mini-State beendet lokalen Embed (kein
-   Doppelton), lokales Embed-Ende zeigt rotes Play-Zeichen,
-   Kategorie-/Merk-Knoepfe immer synchron, Konto-Abgleich ohne
-   Race + bei Online/Rueckkehr, Link-Parsing (&amp;, time_continue,
-   Reihenfolge im Text), Vorschaubilder ohne Referrer, Einfuegen
-   spielt nur den eingefuegten Link. Regeln unveraendert: YT in
-   Flivanto (youtube-nocookie), Reiterwechsel Mini-Player, Live
-   stoppt, Suche ohne Schluessel ehrlich, kein Upload/Beispiele.
-   Snapshot 59 (KI6, Aufgaben 1351-1360) geprueft/ergaenzt: kein
-   No-Key-Cache mehr (jede Suche geht durch die Server-Moderation,
-   sonst bliebe eine verbotene Suche 10 Min. ohne Verwarnung),
-   Doppel-Tipp auf dieselbe Suche/dasselbe Video zaehlt nur einmal,
-   ein gesperrtes (403) Video stoppt auch dann, wenn es gerade im
-   Mini-Player/lokal laeuft und ein anderes geladen ist, und seine
-   Karten verschwinden; ein voruebergehender Pruef-Fehler fuer ein
-   anderes Video toetet das laufende Lied nicht mehr; erneuter Tipp
-   auf das lokal laufende Lied startet es nicht neu; veraltete
-   Shell-Zustands-/Stopp-Meldungen waehrend einer Play-Uebernahme
-   stoppen das neue Lied nicht mehr; lokaler Embed versteht beide
-   Zustands-Formate der YouTube-API; Server-Texte typgeprueft.
-   Snapshot 60 (KI5, Aufgaben 1441-1450) geprueft/ergaenzt: YT
-   bleibt in Flivanto, Reiterwechsel Mini-Player ohne Doppelton,
-   Live anschauen/starten stoppt, Suche ohne YOUTUBE_API_KEY
-   ehrlich, Link + ♥ Merken geht, kein Upload/keine Beispiel-
-   videos, rotes Play-Zeichen. Neu: Such-Dedupe als Token (eine
-   veraltete Suche loescht die Markierung der neuen nicht mehr,
-   nach Stopp/Link ist dieselbe Suche kein toter Tipp mehr),
-   Konto-Abgleich loescht kein frisch wieder Gemerktes per altem
-   Pending-Delete, Ergebnis-Zaehler stimmt auch nach einem
-   403-Entfernen, „Video laeuft“ nur wenn es wirklich laeuft.
-   Snapshot 61 (KI5, Aufgaben 1541-1550) geprueft/ergaenzt: YT
-   bleibt in Flivanto, Reiterwechsel Mini-Player ohne Doppelton,
-   Live anschauen/starten stoppt, Suche ohne YOUTUBE_API_KEY
-   ehrlich, Link + ♥ Merken geht, kein Upload/keine Beispiel-
-   videos, rotes Play-Zeichen, Moderation fail-closed. Neu:
-   gesperrter Link wird aus Link-/Suchfeld entfernt (kein
-   versehentliches erneutes Pruefen = keine zweite Verwarnung
-   fuer denselben Tipp), eine spaet eintreffende Suche loescht/
-   ueberschreibt keinen neueren Moderations-Hinweis mehr (und
-   umgekehrt), Stopp bleibt erreichbar, wenn der Mini-Player
-   ohne geladenes Video uebernommen wurde, Konto-Abgleich
-   gewinnt auch die Rennen waehrend eines laufenden Delete/
-   Uploads (frisch Gemerktes bleibt, frisch Entferntes kommt
-   nicht zurueck), paralleles Merken an der 200er-Grenze
-   verdraengt nichts still, lokaler Titel/Kanal bleibt beim
-   Abgleich erhalten, wenn der Server keinen liefert.
-   Snapshot 62 (KI5, Aufgaben 1641-1650) geprueft/ergaenzt: YT
-   bleibt in Flivanto, Reiterwechsel Mini-Player ohne Doppelton,
-   Live anschauen/starten stoppt, Suche ohne YOUTUBE_API_KEY
-   ehrlich, Link + ♥ Merken geht, kein Upload/keine Beispiel-
-   videos, rotes Play-Zeichen, Moderation fail-closed. Neu:
-   eine ueberholte, aber noch laufende Suche wird bei erneutem
-   Tipp derselben Suche uebernommen statt ein zweites Mal an
-   den Server zu gehen (keine doppelte Verwarnung, kein toter
-   Tipp, Ergebnis wird gezeigt); ein ausdruecklicher Startzeit-
-   Sprung (t=) auf das schon im Mini-Player laufende Video wird
-   wirklich ausgefuehrt statt ignoriert; Merken prueft die
-   200er-Grenze und „schon gemerkt“ nach der Server-Pruefung
-   noch einmal (anderer Tab/Abgleich kann inzwischen gefuellt
-   haben, sonst verdraengte das Speichern still das aelteste).
-   Snapshot 64 (1851-1860, KI6): YT bleibt in Flivanto, Reiter-
-   wechsel Mini-Player ohne Doppelton, Live anschauen/starten
-   stoppt, Suche ohne YOUTUBE_API_KEY ehrlich, Link + ♥ Merken
-   geht, kein Upload/keine Beispielvideos, Moderation fail-
-   closed. Neu: eine Antwort mit ok:false zaehlt nie als Erfolg,
-   auch nicht bei HTTP 200 (wie Home getJson) - sonst waere ein
-   ungeprueftes Video als geprueft abgespielt/gemerkt worden
-   oder eine fehlgeschlagene Suche als „keine Treffer“ gezeigt.
-   Snapshot 65 (1941-1950, KI5): Home-Karte zeigt laufendes/
-   pausiertes/beendetes Video mit Titel (Shell meldet yt-state
-   mit Titel nach jedem Reiterwechsel, Mini-iframe bleibt
-   bestehen), Live-/Session-Stopp wird auch ohne Mini-Player
-   gemeldet (lokaler Fallback + Home-Anzeige raeumen ab),
-   abgelehntes yt-play im Live meldet den Stopp zurueck.
-   Regeln unveraendert: YT in Flivanto, Reiterwechsel laeuft
-   weiter, Live stoppt, kein Upload/keine Beispielvideos.
-   Snapshot 66 (2041-2050, KI5): Home-/Shell-Zustand (yt-state
-   nach Reiterwechsel/Pause) loescht die bekannte Startzeit des
-   laufenden Videos nicht mehr (Startzeit-Sprung nach Mini-Pause
-   geht wieder), ein moderiertes (403) Video kommt per Konto-
-   Abgleich/Suche in dieser Sitzung nicht zurueck, der Fallback-
-   Hinweis verschwindet bei spaeter Mini-Ack, Pause-API pausiert
-   ehrlich nur den lokalen Embed statt Mini zu faken, und ein
-   Sync-Ueberhang ueber 200 (Konto voll + localOnly) wird nicht
-   still abgeschnitten. Regeln unveraendert.
-   Snapshot 67 (2141-2150, KI5): Startzeit t=1h30 = 1 Std. 30 Min.
-   (vorher 1 Std. 30 Sek.), Startzeiten immer ganzzahlig; ein
-   moderiertes Video wird auch im Konto geloescht (Pending-Delete,
-   sonst kam es naechste Sitzung zurueck), Pending-Deletes werden
-   nicht mehr bei 50 abgeschnitten, Konto-voll (409) beim Merken
-   behaelt das Video ehrlich nur auf diesem Geraet, Konto-Abgleich
-   geht bei Merken-Busy/parallel nicht mehr verloren (Queue).
-   Regeln unveraendert: YT in Flivanto, Reiterwechsel laeuft im
-   Mini-Player weiter, Live stoppt, kein Upload/Beispiele.
-   Snapshot 68 (2241-2250, KI5): Konto-Sperre (403 ohne
-   Moderations-Code) loescht/stoppt kein unschuldiges Video mehr
-   (nur echte Moderation 403 raeumt ab, fail-closed bleibt);
-   Link-Parsing versteht Markdown-Klammern, Emoji/Semikolon direkt
-   hinter der ID, t=90:00 und t=1:2, Startzeit bis 24 Std. wie in
-   der Shell, kaputtes t= verdeckt kein gueltiges start= mehr;
-   Live-/Session-Stopp raeumt auch einen lokalen Embed mit
-   fremder ID ab; eigene Aufnahme/Edit-Wiedergabe pausiert/
-   stoppt YouTube (kein Doppelton, kein YT-Ton in der Aufnahme);
-   verbotene Suche leert das Suchfeld (keine zweite Verwarnung
-   per Enter), alter Treffer-Stand bleibt bei abgelehntem Link
-   nicht stehen, Ergebnisse-Link sucht den Begriff in Flivanto;
-   YT-Anfragen haengen auch beim Body-Lesen nicht ewig.
-   Regeln unveraendert: YT in Flivanto (youtube-nocookie),
-   Reiterwechsel Mini-Player, Live stoppt, Suche ohne
-   YOUTUBE_API_KEY ehrlich, kein Upload/keine Beispielvideos.
-   Snapshot 69 (2341-2350, KI5): Redirect-/Ergebnisse-Link geht
-   in Flivanto weiter, Clip ehrlich abgelehnt; yt-state waehrend
-   der Mini-Uebernahme bestaetigt statt Fallback-Doppelton,
-   ausdruecklicher Startzeit-Sprung geht auch bei unbekannter
-   Mini-Startzeit, Mini ohne geladenes Video wird uebernommen;
-   lokaler Embed pausiert nur nach Ready (sonst Stopp statt
-   Ton in Aufnahme/Edit); verbotene Suche >120 Zeichen bleibt
-   nicht im Feld, kaputte Such-/Merk-Antworten sind kein Erfolg/
-   loeschen nichts; wiederhergestelltes Video zeigt Titel/Bild
-   erst nach Server-Pruefung; Konto-Sperre/Session-Ende stoppt
-   auch das laufende Video (Merkliste bleibt); falsche video_id
-   in Check/Merken zaehlt nie als geprueft. Regeln unveraendert.
-   Snapshot 70 (2441-2450, KI5): Subdomain-/kodierte Links gehen
-   in Flivanto weiter, fehlendes playing im Shell-Zustand ist
-   ehrlich unbekannt statt „laeuft“, Embed-Fehler stoppt ehrlich
-   statt Fake-„laeuft“, verbotene Suche bleibt auch in anderer
-   Schreibweise nicht im Feld, mehr Video-Endungen als Sound
-   abgelehnt, Konto-Stopp meldet reason account, DELETE ohne
-   deleted zaehlt nicht als geloescht, Sync nach Fehler nicht
-   gedrosselt, ungepruefter Titel wird bei leerer Server-Antwort
-   nicht gezeigt/gespeichert. Regeln unveraendert.
-   Snapshot 74 (2841-2850, KI5): alter Einbett-Link /e/<id> geht
-   in Flivanto weiter (Host/ID/Server-Check wie sonst); Home:
-   Live-/Session-Stopp und Konto-Sperre raeumen/stoppen immer.
-   Regeln unveraendert: YT in Flivanto, Reiterwechsel Mini-Player
-   ohne Doppelton, Live stoppt, Suche ohne YOUTUBE_API_KEY
-   ehrlich, Link + ♥ Merken geht, kein Upload/Beispielvideos,
-   Moderation blockt Extrem/Porno fail-closed.
-   Snapshot 75 (2941-2950, KI5): Playlist-/Kanal-Live-Einbett-
-   Links (Embed-Playlist videoseries, Embed-Kanal-Live
-   live_stream) sind keine Video-IDs mehr (ehrlich abgelehnt
-   statt Server-Pruefung auf
-   ein erfundenes Video), oEmbed-Link loest in Flivanto aufs
-   echte Video auf, Karten-Vorschaubild nur zum eigenen Video,
-   Stopp-Gruende close/account raeumen Anzeige/Mini ehrlich ab.
-   Regeln unveraendert.
-   Snapshot 77 (3141-3150, KI5): YouTube-Profil-Link oeffnet in
-   Flivanto. Shell navigiert zu create/index.html#youtube&v=
-   VIDEOID (11 Zeichen) oder #youtube&link=<urlencoded echte
-   YouTube-URL>. Hier wird das genauso streng geparst wie in
-   der Shell (genau ein Parameter, https, nur youtube.com-/
-   youtube-nocookie.com-Subdomains oder youtu.be, kein
-   Userinfo/Port/Redirect, Link exakt urlencoded; 78 (3247):
-   tv./music./nocookie-Links sind echtes YouTube und spielen
-   hier in Flivanto - navigiert wird nie auf den Host, nur die
-   Video-ID wird nach Server-Pruefung eingebettet) - ein
-   manipulierter Hash
-   oeffnet nie etwas Externes. Video: YT-Bereich oeffnen,
-   /api/youtube/check (Moderation fail-closed), dann in
-   Flivanto abspielen (Mini-Player, Reiterwechsel laeuft
-   weiter, Live stoppt). Kanal-/Playlist-/Clip-/Uebersichts-
-   Link: ehrliche Meldung im YT-Bereich statt extern. Kein
-   eigener Verlaufseintrag fuer das Oeffnen (Zurueck geht
-   genau eins zurueck), Doppel-Oeffnen/Reload startet ein
-   schon laufendes Video nicht neu (kein Doppelton, keine
-   Schleife: der Hash wird hier nie umgeschrieben).
-   Snapshot 78 (3241-3250, KI5): Home-Karte oeffnet genau das
-   Mini-Video; Deep-Link/YT-Tab waehrend Aufnahme verwirft sie
-   ehrlich statt Edit-Hijack; YT-Start waehrend Aufnahme/
-   Entwurf-Wiedergabe blockiert (kein Doppelton, auch Mini-
-   Resume per Shell-Zustand und unbekannter Mini bei Aufnahme-
-   Start); Shell-Stopp (close/live/session/account) bricht
-   eine pending Pruefung ab (kein Neustart danach); Stopp
-   waehrend Suche laesst keine leere Ebene als toten Zurueck-
-   Schritt; verbotene Suche raeumt auch Ergebnisse-Link im
-   Link-Feld + Verlauf-Eintrag ab (keine zweite Verwarnung);
-   Fokus nach Stopp/Hinweis-Schliessen bleibt bedienbar.
-   Snapshot 79 (3341-3350, KI5): Home-Session-Ende stoppt den
-   Mini-Player (feed); moderiertes Video wird in dieser Sitzung
-   nie erneut geprueft (keine zweite Verwarnung per erneutem
-   Einfuegen/Suchfeld-Link/Merken); Suche-Identitaet normalisiert
-   Zero-Width/Steuerzeichen/NFKC wie der Server; Suchbegriff-
-   Kuerzung ohne kaputtes Surrogat; Link-Kopieren-Fallback
-   loescht keinen getippten Link; Fokus bleibt bei Ergebnisse-
-   Schliessen/Merklisten-Rendern/Such-Knopf bedienbar; Ack-
-   Fallback startet keinen unsichtbaren Embed hinter Kamera-/
-   Edit-Ansicht oder im Hintergrund.
-   Snapshot 80 (3441-3450, KI5): ausdrueckliches t=0 springt
-   an den Anfang (Link ohne t= startet Laufendes nicht neu);
-   Konto-Sperre bricht auch eine pending Pruefung/Suche ab,
-   wenn noch nichts spielt, und der Merk-Abgleich macht nach
-   einer Sperre keine weiteren Konto-Aufrufe; Suche-Identitaet
-   wie der Server (Umlaut/Prozent/Entity, Zero-Width verbindet
-   statt zu trennen), lone Surrogate geht nie an den Server;
-   Fokus bleibt bei Play/Stopp/Ansehen-Knopf, Verlauf-Loeschen
-   und moderierter Karte bedienbar; Home meldet Offline sofort
-   und eine Sperre (suspended) aus jedem Stand-Job stoppt den
-   Mini-Player mit ehrlichem Status (feed).
-   Regeln unveraendert: YT in Flivanto, Reiterwechsel Mini-
-   Player ohne Doppelton, Live anschauen/starten stoppt,
-   Lobby nicht, Suche ohne YOUTUBE_API_KEY ehrlich, Link +
-   Merken geht, kein Upload/keine Beispielvideos, Moderation
-   fail-closed.
-   Snapshot 81 (3541-3550, KI5): Suche-Identitaet wie die
-   Server-Token (Satzzeichen trennen, Leet/Homoglyphen/
-   Wiederholungen/%u/! falten - keine zweite Verwarnung fuer
-   dieselbe Suche in anderer Schreibweise); ein spaeter
-   Check-/Merk-Fehler ueberschreibt keinen neueren Hinweis
-   (Verwarnung bleibt stehen); Deep-Link mit ausdruecklichem
-   t=0 geht waehrend einer laufenden Oeffnung nicht verloren;
-   Fehler-Zustand eines alten Mini-Videos meldet kein anderes
-   geladenes Video als kaputt; Fokus geht nach Schliessen/
-   Entfernen an Knoepfe/Kopf statt in Eingabefelder (kein
-   Tastatur-Popup auf dem Handy, kein Sprung nach oben).
-   Snapshot 82 (3641-3650, KI5): Suche-Identitaet auch fuer
-   Stern-Zensur/Symbole/Emoji/c18 wie der Server (U+2060
-   trennt), Satzzeichen-Suchen eigene Identitaet, A-B-A
-   parallel eine Anfrage je Suche; verspaetete verbotene
-   Suche meldet die Verwarnung noch und raeumt Feld/Verlauf
-   ab; YT-Bereich/Deep-Link verwirft laufende Suche statt
-   Treffer-Ebene ueber dem Video; Einfuegen/Zwischenablage
-   startet nicht nach Live-Stopp/Edit/Ansichtswechsel;
-   Startzeit mit Leerzeichen/Plus echt statt Sprung auf 0;
-   Ablehnungs-Grund ehrlich (Kanal-Live auch /user//c/,
-   ungueltige Video-ID); Fokus bleibt auf gemerkter Karte
-   beim Neu-Rendern; lange Kanal-/Mini-Titel umbrechen.
-   Snapshot 83 (3741-3750, KI5): Deep-Link wie Einfuegen
-   (Ergebnisse sucht in Flivanto, oEmbed/Attribution loest
-   aufs Video auf, Schraegstrich am Ende ist kein kaputter
-   Link); spaete Shell-Ack nach Ansichtswechsel/Hintergrund
-   toetet den Mini-Player nicht mehr; ausdruecklicher
-   Startzeit-Sprung auch auf die urspruengliche Startzeit;
-   uebernommene Suche meldet ihre Verwarnung, verspaetete
-   Konto-Sperre stoppt; Ende waehrend der Mini-Uebernahme
-   startet nichts neu; Kategorie in anderer Schreibweise
-   bleibt aktiv; Leerzeichen-Titel/Kanal ehrlich leer.
-   Regeln unveraendert: YT in Flivanto, Reiterwechsel Mini-
-   Player ohne Doppelton, Live stoppt, Suche ohne
-   YOUTUBE_API_KEY ehrlich, Link + Merken geht, kein
-   Upload/keine Beispielvideos, Moderation fail-closed.
-   Snapshot 84 (3841-3850, KI5): Deep-Link-Grossschreibung
-   geht, veralteter Fallback-/Bestaetigungs-Hinweis raeumt
-   bei Stopp/Ende/none ab, gesperrtes Mini wird per Shell-
-   Zustand nicht uebernommen (gezielter Stopp), Kategorie
-   wird durch blosses Tippen nicht aktiv, Titel-/Such-
-   Kuerzung ohne lone Surrogate, Karten-Link-Titel da.
-   Snapshot 85 (3941-3950, KI5): Startzeit mit Sekunden-
-   bruchteil, Link-Pfad/-Parameter in jeder Schreibweise,
-   Zero-Width-Titel/Suche/Link ehrlich sauber, Fokus bleibt
-   bei Hinweis-/Embed-/Dating-Abraeumen bedienbar, leere
-   Ergebnis-Ebene nach Sperre ehrlich benannt, Zwischen-
-   ablage-Fehler klaut keinen Fokus, YT-Logo wie Home.
-   Regeln unveraendert.
-   Snapshot 89 (4381-4390, KI9): geprueft - YT bleibt in
-   Flivanto, keine Vorlagen/Filter/Effekte/Gesichtsfilter
-   (auch keine Reste/Routen/Cache-Hinweise), kein Upload/
-   keine Beispielvideos, kein Text-Kommentar-Senden hier
-   (ausserhalb Live/Spiele nur Sprachnachricht), toter Code
-   entfernt (ytParseStart, openArea). Regeln unveraendert.
-   Snapshot 90 (4491-4500, KI10): keine Vorlagen/Filter/Effekte/
-   Gesichtsfilter bei YouTube (Kamera-Edit-Regler wirken nur auf
-   die eigene Aufnahme), kein Upload/keine Beispielvideos (auch
-   Datei-Einfuegen geblockt), Links in jeder Schreibweise intern
-   (Vollbreite/ideografischer Punkt, Bare-Host mit Port,
-   watch;v=, App-Schema youtube://ID bzw. vnd.youtube:ID,
-   Deep-Link genauso), Mini-Player ohne Doppelton (Ack-Fallback
-   fragt erst die Shell, statt blind lokal daneben zu starten;
-   ein Start in einem anderen Browser-Tab stoppt hier),
-   Suche ohne YOUTUBE_API_KEY ehrlich (Link/Merken geht),
-   Kommentare nur per Sprachnachricht (kein Text-Kommentar
-   unter YouTube-Videos). Regeln unveraendert.
-   Snapshot 91 (4581-4590, KI9): keine Effekt-Animation an
-   YouTube-Karten (create/feed), Datei-Einfuegen auch auf Home
-   geblockt, Links jeder Schreibweise intern (HTML-Entities
-   wie &#x2F;/&#38;, video_id=/videoId=, Playlist-Link mit v=,
-   watch;feature=…&v=, Attribution mit absoluter URL, doppelte
-   v=-Parameter = erster gueltiger; Deep-Link genauso),
-   Mini-Player kein Doppelton auch per BroadcastChannel
-   (falls localStorage blockiert), Suche ohne Schluessel und
-   bei Quota/Rate ehrlich (Link/Merken geht). Regeln
-   unveraendert: YT in Flivanto, kein Upload/Beispiele. */
+/* ---------- YouTube ----------
+   Suche/Ansehen bleiben IN Flivanto (nur youtube-nocookie-Embed,
+   kein Aussen-Link, kein Upload, keine Beispielvideos, keine
+   Vorlagen/Filter/Effekte/Gesichtsfilter). Jedes Video wird vor
+   dem Zeigen serverseitig geprueft (/api/youtube/check);
+   Fehler = nichts laden (fail-closed). Ohne YOUTUBE_API_KEY
+   ehrliche Meldung, Link einfuegen + Merken geht trotzdem.
+   In der App spielt nur der Shell-Mini-Player (kein zweites
+   Embed = kein Doppelton), laeuft ueber Reiter weiter, stoppt
+   bei Live (anschauen/selbst starten), Stopp oder Moderation.
+   Standalone/Fallback: lokales Embed. Snapshot 92 (4691-4700,
+   KI10): live_chat_replay- und TV-Pfad-Links (tv#/watch/ID,
+   /tv/watch/video/ID) oeffnen intern wie Kids/TV/Chat/Shorts;
+   toter Historien-Kommentar entfernt. */
 const YT_CATS=[['🎵 Musik','Musik Hits'],['🔥 Hardtekk','Hardtekk Mix'],['🎮 Gaming','Gaming'],['🔴 Live','Live-Streams'],['😄 Comedy','Comedy'],['🎙 Podcasts','Podcasts'],['📰 Nachrichten','Nachrichten heute'],['🎬 Doku','Dokumentation']];
 let ytCurrent=null,ytShowAll=false,ytSearchSeq=0,ytLoadSeq=0,ytLoadPending=false,ytPlayingId=null,ytPlayingStart=null,ytMiniActive=false,ytMiniPaused=false,ytMiniUnknown=false,ytAckTimer=null,ytMiniTitle='',ytLocalReady=false,ytExplicitJump=null; // 69/70: Ready, Sprung, unbekannter Mini-Zustand
 let ytStopGen=0; // 82 (3644): Stopp/Live seit dem Einfuegen = kein Auto-Start mehr
@@ -1270,8 +946,13 @@ function ytParseLink(raw,depth){if(!raw||depth>4)return null;
     id=segId(segs,1);
    if(!id)id=queryId(u)} // 91 (4584)
   else if(/(^|\.)youtube\.com$/.test(host)||/(^|\.)youtube-nocookie\.com$/.test(host)||/(^|\.)youtubekids\.com$/.test(host)){ /* 87 (4181): YouTube-Kids-Link oeffnet in Flivanto */
-   if(path==='/watch'||path==='/watch/'||path==='/tv'||path==='/tv/'
-    ||path==='/live_chat'||seg0==='tv'
+   if(seg0==='tv'){ /* 92 (4693): TV-Pfad-ID tv#/watch/ID, /tv/watch/video/ID */
+    const parts=[...segs.slice(1),...String(u.hash||'').replace(/^#\/?/,'').split(/[/?&#;]/).filter(Boolean)];
+    for(let i=0;i<parts.length&&!id;i++){if(parts[i].toLowerCase()!=='watch')continue;
+     id=segId(parts,i+1);if(!id&&(parts[i+1]||'').toLowerCase()==='video')id=segId(parts,i+2)}
+    if(!id)id=queryId(u)}
+   else if(path==='/watch'||path==='/watch/'||path==='/tv'||path==='/tv/'
+    ||path==='/live_chat'||path==='/live_chat_replay' /* 92 (4693): Chat-Replay */
     /* 91 (4584): Playlist-Link mit v= ist ein einzelnes Video
        in der Playlist; embed/apiplayer mit video_id= genauso.
        Playlist ohne v= bleibt ehrlich abgelehnt (ytRejectLink). */
@@ -1398,9 +1079,14 @@ function ytDeepVideoFromUrl(u){
   if(!id&&['shorts','live','embed','v','e','watch','video','videos'].includes(seg0))
    id=idOk(decSeg(segs[1]));
   if(!id)id=queryId()}
+ else if(seg0==='tv'){ /* 92 (4693): TV-Pfad-ID auch im Deep-Link */
+  const parts=[...segs.slice(1),...String(u.hash||'').replace(/^#\/?/,'').split(/[/?&#;]/).filter(Boolean)];
+  for(let i=0;i<parts.length&&!id;i++){if(parts[i].toLowerCase()!=='watch')continue;
+   id=idOk(decSeg(parts[i+1]));if(!id&&(parts[i+1]||'').toLowerCase()==='video')id=idOk(decSeg(parts[i+2]))}
+  if(!id)id=queryId()}
  else if(path==='/watch'||path==='/watch/'||path==='/tv'||path==='/tv/'
-  ||path==='/live_chat'||seg0==='tv'
-  ||path==='/playlist'||path==='/embed'||path==='/apiplayer') /* 87 (4183) + 91 (4585) */
+  ||path==='/live_chat'||path==='/live_chat_replay'
+  ||path==='/playlist'||path==='/embed'||path==='/apiplayer') /* 87 (4183) + 91 (4585) + 92 */
   id=queryId();
  else if(['shorts','live','embed','v','e','watch','video','videos'].includes(seg0))
   id=idOk(decSeg(segs[1]));
