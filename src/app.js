@@ -173,9 +173,9 @@ function readCookie(req) {
 async function createSession(env, req, userId) {
   const token = randomToken();
   await run(env,
-    'INSERT INTO sessions(user_id, token_hash, user_agent, expires_at) VALUES(?1,?2,?3,?4)',
+    'INSERT INTO sessions(user_id, token_hash, user_agent, expires_at, last_seen_at) VALUES(?1,?2,?3,?4,?5)',
     userId, await sha256hex(token), (req.headers.get('user-agent') || '').slice(0, 200),
-    addMs(SESSION_DAYS * 86400e3));
+    addMs(SESSION_DAYS * 86400e3), nowIso());
   return token;
 }
 async function currentUser(env, req) {
@@ -295,8 +295,15 @@ async function readBody(req) {
   const text = await req.text();
   if (text.length > MAX_BODY) return { error: fail(413, 'body_too_large', 'Anfrage zu groß.') };
   if (!text) return { body: {} };
-  try { return { body: JSON.parse(text) }; }
-  catch { return { error: fail(400, 'invalid_json', 'Ungültige Anfrage.') }; }
+  try {
+    const body = JSON.parse(text);
+    // Snapshot 45: null/Array/Zahl sind kein gueltiger Body - ehrlich
+    // 400 statt 500 durch body.<feld> auf null.
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return { error: fail(400, 'invalid_json', 'Ungültige Anfrage.') };
+    }
+    return { body };
+  } catch { return { error: fail(400, 'invalid_json', 'Ungültige Anfrage.') }; }
 }
 function csrfOk(req, env) {
   // Mutations need a custom header (simple cross-site forms cannot set it)
@@ -818,8 +825,8 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
     }
     if (path === '/api/me/sessions' && method === 'GET') {
       const rows = await all(env,
-        'SELECT id, user_agent, created_at, last_seen_at, expires_at FROM sessions WHERE user_id=?1 AND expires_at>?2 ORDER BY id DESC', user.id, nowIso());
-      return json(200, { ok: true, sessions: rows.map((s) => ({ ...s, current: s.id === user.session_id })) });
+        'SELECT id, user_agent, created_at, last_seen_at, expires_at FROM sessions WHERE user_id=?1 AND expires_at>?2 ORDER BY CASE WHEN id=?3 THEN 0 ELSE 1 END, id DESC', user.id, nowIso(), user.session_id);
+      return json(200, { ok: true, sessions: rows.map((s) => ({ ...s, last_seen_at: s.last_seen_at || s.created_at, current: s.id === user.session_id })) });
     }
     if (path === '/api/me/sessions/revoke' && method === 'POST') {
       const r = await run(env, 'DELETE FROM sessions WHERE id=?1 AND user_id=?2', Number(body.id), user.id);
@@ -889,7 +896,12 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
         (CASE WHEN currency='diamonds' THEN delta ELSE 0 END) AS diamonds_delta,
         NULL AS coins_after,NULL AS diamonds_after,created_at,'Legacy' AS detail
         FROM admin_wallet_adjustments WHERE target_user_id=?1 AND applied=1 ORDER BY id DESC LIMIT 200`, user.id);
-      rows = rows.concat(shop, sent, recv, extra, treasure, giftSent, giftRecv, legacyAdj)
+      // Snapshot 45: Quelle je Zeile, IDs sind je Tabelle nur lokal
+      // eindeutig ("Nr. 1" gaebe es sonst mehrfach in der Liste).
+      const tag = (list, source) => list.map((r) => ({ ...r, source }));
+      rows = tag(rows, 'wallet').concat(tag(shop, 'shop'), tag(sent, 'live-gift'),
+        tag(recv, 'live-gift'), tag(extra, 'live-extra'), tag(treasure, 'treasure'),
+        tag(giftSent, 'gift'), tag(giftRecv, 'gift'), tag(legacyAdj, 'admin'))
         .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')) || (b.id - a.id));
       if (kind) rows = rows.filter(r => r.kind === kind);
       rows = rows.slice(0, 200);
@@ -905,10 +917,10 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
 
       if (path === '/api/moderation/reports' && method === 'GET') {
         const rows = await all(env,
-          `SELECT r.id,r.reason,r.details,r.target_type,r.target_id,r.status,r.created_at,
+          `SELECT r.id,r.reason,r.details,r.context,r.target_type,r.target_id,r.status,r.created_at,
                   rep.username AS reporter, tgt.username AS target
            FROM reports r JOIN users rep ON rep.id=r.reporter_id
-           LEFT JOIN users tgt ON tgt.id=r.target_user_id
+           LEFT JOIN users tgt ON tgt.id=COALESCE(r.target_user_id,r.reported_id)
            WHERE r.status='open' ORDER BY r.id DESC LIMIT 200`);
         return json(200, { ok: true, reports: rows });
       }
@@ -983,7 +995,9 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
           if (!result.duplicate) await audit(env, user, 'wallet_adjust', target.id, { coinsDelta, diamondsDelta });
           return json(200, { ok: true, duplicate: result.duplicate, wallet: walletView(result.wallet) });
         }
-        await audit(env, user, action, target.id, action === 'role' ? { role: body.role } : {});
+        await audit(env, user, action, target.id,
+          action === 'role' ? { role: body.role }
+            : action === 'ban' ? { reason: String(body.reason || '').slice(0, 200) } : {});
         const fresh = await first(env, 'SELECT * FROM users WHERE id=?1', target.id);
         return json(200, { ok: true, user: adminUserView(fresh, user) });
       }

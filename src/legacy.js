@@ -520,7 +520,7 @@ function serverCity(request){
   const city=cleanText(raw,80).replace(/\s+/g,' ');
   return city||null;
 }
-async function safeBody(request){try{return await request.json()}catch(e){return {}}}
+async function safeBody(request){try{const b=await request.json();return b&&typeof b==='object'?b:{}}catch(e){return {}}}
 async function rateLimit(env,userId,action,limit,windowKind){
   const start=windowKind==='day'?new Date().toISOString().slice(0,10):new Date().toISOString().slice(0,16);
   const row=await env.DB.prepare(`INSERT INTO rate_limit_counters (user_id,action,window_start,count) VALUES (?,?,?,1)
@@ -1905,7 +1905,7 @@ async function handleShopPurchase(request,env,user){
  if(!['coins','diamonds'].includes(currency))return json({ok:false,code:'shop_currency_invalid',error:'Bitte mit Coins oder Diamanten bezahlen.'},400);
  const price=currency==='coins'?item.price_coins:item.price_diamonds;
  if(!Number.isFinite(price)||price<=0)return json({ok:false,code:'shop_currency_not_available',error:currency==='coins'?'Dieser Artikel kann nur mit Diamanten gekauft werden.':'Dieser Artikel kann nur mit Coins gekauft werden.'},400);
- if(item.purchasable===false)return json({ok:false,code:'item_not_yet_active',error:item.name+' ist noch nicht aktiviert und kann noch nicht gekauft werden. Es wurde nichts abgebucht.'},503);
+ if(item.purchasable===false)return json({ok:false,code:'gifts_live_only',error:item.name+' gibt es nur im Flivanto Live, nicht als Shop-Inventar. Es wurde nichts abgebucht.'},403);
  if(!/^[A-Za-z0-9_-]{8,100}$/.test(idempotencyKey))return json({ok:false,code:'idempotency_key_invalid',error:'Kauf konnte nicht sicher gestartet werden. Bitte erneut versuchen.'},400);
  if(!await rateLimit(env,user.id,'shop_purchase',30,'minute'))return json({ok:false,code:'rate_limited',error:'Zu viele Käufe in kurzer Zeit. Bitte kurz warten.'},429);
  await ensureShopTables(env);
@@ -5234,8 +5234,16 @@ async function handleApiRequest(context){
             WHERE id=? AND sender_id=? AND receiver_id=?))`)
         .bind(me.id,targetId,context,reason,cleanText(body.details,500)||null,messageId,
           targetId,me.id,targetId,messageId,messageId,targetId,me.id).run();
-      if(r.meta&&r.meta.changes&&reason==='underage_suspected')
-        await maybeAutoSuspendDatingForUnderageReports(env,targetId);
+      if(r.meta&&r.meta.changes){
+        // Snapshot 45: Ziel-Felder fuellen, die die Admin-Meldungsliste
+        // (app.js moderation/reports) liest - sonst steht dort kein
+        // gemeldeter Nutzer, nur "user". Wie in chatrooms.js, Fehler
+        // (Spalten fehlen in Alt-DB) duerfen die Meldung nicht kippen.
+        await env.DB.prepare(`UPDATE reports SET target_user_id=?,target_type='user',target_id=?
+          WHERE id=?`).bind(targetId,String(targetId),r.meta.last_row_id).run().catch(()=>{});
+        if(reason==='underage_suspected')
+          await maybeAutoSuspendDatingForUnderageReports(env,targetId);
+      }
       return reportAccepted();
     }
     return json({ok:false,error:'Route nicht gefunden'},404);
