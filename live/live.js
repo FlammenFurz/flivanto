@@ -41,7 +41,8 @@
     leaving:false, rejoining:false, rejoinToken:null, heartbeatPromise:null, heartbeatRoomId:null, giftSending:false, chatSending:false, gameBusy:'', likeErrorAt:0, leaveArmAt:0, roomsLoading:false,
     roomGen:0, mediaGen:0, followBusy:false, guestBusy:false, decideBusy:new Set(), decideApproving:new Set(), gameInvited:new Set(), gameInvitedKey:'', flipBusy:false,
     screenBusy:false, shareBusy:false, battleBusy:false, giftPending:{}, likeSince:0, leavePromise:null,
-    playersSig:'', rankingSig:'', signalChain:Promise.resolve(), tapInFlight:0, mediaToggleAt:0,
+    playersSig:'', rankingSig:'', signalChain:Promise.resolve(), tapInFlight:0,
+    polling:false, pollGen:0, roomsReload:false, heartbeatGen:0,
     currentLive:null, startArmAt:0, guestRequestedAt:0, guestStatusSeen:'', guestWaitCancelledFor:null, guestWaitTimedOutFor:null,
     removeArm:{id:0,at:0}, removeArmTimer:null, ludoCaptureSeen:null, chatPending:null, likesShown:0, pollFails:0, hostHeartHint:false, reconnectBusy:false,
     mediaAutoRetryAt:0, hintTimer:null, faceSendWarned:false, giftArm:{name:'',at:0}, giftArmTimer:null,
@@ -231,6 +232,8 @@
      neutralisiert statt sie wieder zu oeffnen. */
   let backStack = [], backClosing = false, backLeftRoomId = null;
   let cancelVoiceRecording = null; // 89: bind() setzt den Recorder-Abbruch (Zurueck/Verlassen/pagehide)
+  let activeVoiceAudio = null, activeVoiceReset = null; // 90: nur eine Sprachnachricht gleichzeitig, Stopp bei Raumwechsel
+  function stopVoicePlayback(){ if(activeVoiceReset) activeVoiceReset(); }
   function backLevels(){
     if(!state.room) return [];
     const lv = ['room:' + state.room.id];
@@ -238,9 +241,9 @@
     const ep = $('#emojiPicker');
     if(ep && !ep.hidden) lv.push('emoji');
     const panel = $('.panel.sheet-open');
+    if(state.voiceRecording) lv.push('voice'); // 90: Aufnahme liegt im Chat-Overlay unter Panel/Menue - Zurueck schliesst erst die sichtbare Ebene, dann bricht es die Aufnahme ab (nicht das Live)
     if(panel) lv.push('panel:' + (panel.id || 'panel'));
     if(els.toolsMenu && !els.toolsMenu.hidden) lv.push('tools');
-    if(state.voiceRecording) lv.push('voice'); // 89: Zurueck bricht Aufnahme ab, verlaesst nicht das Live
     if(els.giftDialog?.open) lv.push('dialog');
     if(els.giftDialog?.open && state.interactive.formGift) lv.push('giftform');
     return lv;
@@ -434,10 +437,16 @@
       err.code = 'network'; throw err;
     }finally{ if(timer) clearTimeout(timer); }
     let data = {};
-    try{ data = await res.json(); }catch(e){}
-    if(!res.ok || data.ok === false){
-      const err = new Error(data.error || 'Aktion gerade nicht möglich. Bitte erneut tippen.');
-      err.status = res.status; err.code = data.code; err.data = data;
+    try{ const parsed = await res.json(); if(parsed && typeof parsed === 'object') data = parsed; }catch(e){}
+    // 90 (4417): Widerspruch ist nie Erfolg - auch zentral, nicht nur
+    // an einzelnen Stellen (Follow/Spiel-Einladung/Moderation/Listen
+    // meldeten sonst Fake-Erfolge). 'unconfirmed' = Ausgang unsicher,
+    // Retry mit gleicher Idempotency-ID statt Doppel-Senden.
+    if(!res.ok || echoBad(data)){
+      const err = new Error(typeof data.error === 'string' && data.error ? data.error
+        : res.ok ? 'Nicht bestätigt. Bitte erneut tippen.'
+        : 'Aktion gerade nicht möglich. Bitte erneut tippen.');
+      err.status = res.status; err.code = data.code || (res.ok ? 'unconfirmed' : undefined); err.data = data;
       // Snapshot 69 (KI2, 2319): Block gilt im Live. Meldet der Server
       // eine Personen-Blockierung, sofort raus aus dem Raum
       // (Kamera/Mikro/Peers aus) statt Chat/Geschenke/Spiele weiter
@@ -1169,7 +1178,9 @@
     let host = list.find(p=>hostId > 0 && Number(p.user_id) === hostId)
       || list.find(p=>p.role==='host');
     if(host && host.role !== 'host') host = {...host,role:'host'};
-    const guests = list.filter(p=>Number(p.user_id) !== Number(host?.user_id))
+    // 90 (4411): Nur echte Gaeste belegen die 19 Plaetze - eine
+    // Zuschauer-/Fremdzeile in der Liste darf keinen Platz stehlen.
+    const guests = list.filter(p=>p.role === 'guest' && Number(p.user_id) !== Number(host?.user_id))
       .slice(0,MAX_PEOPLE - 1);
     return host ? [host,...guests] : guests;
   }
@@ -1288,11 +1299,11 @@
       // kann das Live serverseitig laufen – dann entscheidet die
       // aktualisierte Liste/Rejoin, die Kamera geht hier trotzdem aus.
       if(!hadMedia && !state.room) stopMedia();
-      const msg = e.code === 'network'
+      const msg = ['network','unconfirmed'].includes(e.code)
         ? 'Nicht sicher, ob das Live gestartet ist. Die Liste wird aktualisiert – läuft es, tippe auf „Zurück ins Live“ statt neu zu starten.'
         : e.message;
       toast(msg); els.lobbyMessage.textContent = msg;
-      if(e.code === 'network' || e.code === 'already_live' || e.status === 409) loadRooms();
+      if(['network','unconfirmed'].includes(e.code) || e.code === 'already_live' || e.status === 409) loadRooms();
     }
     finally{ state.busy = false; $$('[data-join]',els.roomList).forEach(b=>setBusy(b,false));
       setBusy(els.rejoinBtn,false); setBusy($('#flipCameraBtn'),false); // Snapshot 81/82: Sperren loesen
@@ -1319,11 +1330,11 @@
       if(echoBad(data) || !sameRoomId(data.room?.id,roomId)) throw new Error('Beitritt nicht bestätigt. Bitte erneut tippen.'); // 4117 kein fremder Raum als Beitritt
       rememberIce(data); enterRoom(data.room);
     }catch(e){
-      const msg = e.code === 'network'
+      const msg = ['network','unconfirmed'].includes(e.code)
         ? 'Beitritt nicht sicher angekommen. Die Liste wird aktualisiert – bist du schon drin, tippe auf „Zurück ins Live“.'
         : e.message;
       toast(msg); els.lobbyMessage.textContent = msg;
-      if(e.code === 'network') loadRooms();
+      if(['network','unconfirmed'].includes(e.code)) loadRooms();
     }
     finally{
       state.busy = false;
@@ -1336,7 +1347,7 @@
     stopYoutubeInShell(); // Live betreten (ansehen/starten/rejoin): YouTube aus
     state.roomGen++; closeAllPeers();
     state.playersSig = ''; state.rankingSig = ''; // giftPending bleibt: Retry-Key gegen Doppelabbuchung
-    state.decideBusy.clear(); state.decideApproving.clear(); state.gameInvited.clear(); state.gameInvitedKey=''; state.chatSending = false; state.guestBusy = false; cancelVoiceRecording?.(true); // 89
+    state.decideBusy.clear(); state.decideApproving.clear(); state.gameInvited.clear(); state.gameInvitedKey=''; state.chatSending = false; state.guestBusy = false; cancelVoiceRecording?.(true); stopVoicePlayback(); // 89/90
     state.giftSending = false; state.gameBusy = ''; state.battleBusy = false; state.followBusy = false; // 2814-2818: alte Vorgaenge sperren den neuen Raum nicht
     // Snapshot 82 (KI2, 3611-3620): Auch Teilen/Reconnect/Chat-
     // Senden-Knopf zuruecksetzen. chatSending war schon false,
@@ -1400,7 +1411,7 @@
       return false;
     }
     state.leaving = true;
-    cancelVoiceRecording?.(true); // 89: Mikro/Recorder nicht mitnehmen
+    cancelVoiceRecording?.(true); stopVoicePlayback(); // 89/90: Mikro/Recorder/Wiedergabe nicht mitnehmen
     const wasHost = isHost();
     const roomId = state.room?.id;
     const gen = ++state.roomGen;
@@ -1522,7 +1533,7 @@
       if(e.status === 404){ toast(e.code === 'live_unavailable' ? 'Du bist in diesem Live blockiert und wurdest entfernt.' : 'Dieses Live ist beendet.'); leaveRoom(false,true); }
       else if(e.status === 403 && e.code === 'not_in_live') recoverRoom(roomId);
       else if(e.status === 403 && e.code === 'guest_not_approved') pollRoom();
-      else if(e.code === 'network'){
+      else if(['network','unconfirmed'].includes(e.code)){
         state.pollFails++;
         if(state.pollFails >= 2) showReconnect(true,'Verbindung unterbrochen. Wir versuchen es weiter – Chat und Herzen können gerade ausfallen.');
       }
@@ -1576,7 +1587,7 @@
     }catch(e){
       if(!sameSession(roomId,gen) || state.leaving || seq < roomFetchApplied) return;
       setConnection(false,'Verbindung prüfen');
-      if(e.code === 'network'){
+      if(['network','unconfirmed'].includes(e.code)){
         state.pollFails++;
         if(state.pollFails >= 2) showReconnect(true,'Verbindung unterbrochen. Wir versuchen es weiter – Chat und Herzen können gerade ausfallen.');
       }
@@ -1931,20 +1942,21 @@
       ? `<img src="${esc(chatUrl)}" alt="" loading="lazy" data-avatar-img data-initial="${esc(initial({display_name:name}))}">`
       : esc(initial({display_name:name}));
     div.innerHTML = `<span class="chat-avatar" aria-hidden="true">${avatar}</span><span class="chat-body"><strong>${esc(name)}</strong>${esc(m.body || '')}</span>`;
-    if(Number.isSafeInteger(m.voice_id)&&m.voice_id>0){ // 88/89: Sprachnachricht abspielen/pausieren
+    const voiceId = Number(m.voice_id);
+    if(Number.isSafeInteger(voiceId)&&voiceId>0){ // 88/89/90: Sprachnachricht abspielen/pausieren, ID auch als String
       const voiceRoomId = state.room?.id; // Raum der Nachricht, nicht spaeterer Raum
       const play=document.createElement('button');play.type='button';play.className='voice-play-btn';play.textContent='▶';play.setAttribute('aria-label','Sprachnachricht abspielen');
       let au=null, auUrl='';
-      const resetPlay=()=>{ if(auUrl)URL.revokeObjectURL(auUrl); au=null; auUrl=''; play.textContent='▶'; play.setAttribute('aria-label','Sprachnachricht abspielen'); delete play.dataset.busy; };
+      const resetPlay=()=>{ if(au){ try{au.pause();}catch(e){} } if(activeVoiceAudio===au){activeVoiceAudio=null;activeVoiceReset=null;} if(auUrl)URL.revokeObjectURL(auUrl); au=null; auUrl=''; play.textContent='▶'; play.setAttribute('aria-label','Sprachnachricht abspielen'); delete play.dataset.busy; };
       play.onclick=async()=>{
         if(au && !au.paused){ au.pause(); play.textContent='▶'; play.setAttribute('aria-label','Sprachnachricht weiter abspielen'); return; }
-        if(au){ try{ await au.play(); play.textContent='⏸'; play.setAttribute('aria-label','Sprachnachricht pausieren'); }catch(e){ resetPlay(); toast('Sprachnachricht nicht verfügbar.'); } return; }
-        if(play.dataset.busy)return; play.dataset.busy='1';play.textContent='…';
-        try{ const r=await fetch('/api/live/voice-audio?room_id='+encodeURIComponent(voiceRoomId||'')+'&voice_id='+m.voice_id,{credentials:'same-origin'});
+        if(au){ if(activeVoiceAudio!==au) stopVoicePlayback(); activeVoiceAudio=au; activeVoiceReset=resetPlay; try{ await au.play(); play.textContent='⏸'; play.setAttribute('aria-label','Sprachnachricht pausieren'); }catch(e){ resetPlay(); toast('Sprachnachricht nicht verfügbar.'); } return; }
+        if(play.dataset.busy)return; stopVoicePlayback(); play.dataset.busy='1';play.textContent='…';
+        try{ const r=await fetch('/api/live/voice-audio?room_id='+encodeURIComponent(voiceRoomId||'')+'&voice_id='+voiceId,{credentials:'same-origin'});
           if(!r.ok)throw new Error('Sprachnachricht nicht verfügbar.');
           const blob=await r.blob();
           if(!blob.size || (blob.type && !blob.type.startsWith('audio/')))throw new Error('Sprachnachricht nicht verfügbar.');
-          auUrl=URL.createObjectURL(blob); au=new Audio(auUrl);
+          auUrl=URL.createObjectURL(blob); au=new Audio(auUrl); activeVoiceAudio=au; activeVoiceReset=resetPlay;
           au.onended=resetPlay; au.onerror=()=>{ resetPlay(); toast('Sprachnachricht nicht verfügbar.'); };
           await au.play(); play.textContent='⏸'; play.setAttribute('aria-label','Sprachnachricht pausieren');
         }catch(e){ resetPlay(); toast(e.message||'Sprachnachricht nicht verfügbar.')} };
@@ -2228,7 +2240,7 @@
       toast(mediaError ? 'Du bist Gast ohne Kamera und kannst mitspielen. Kamera/Mikro geht hier gerade nicht.'
         : (state.mediaNotice || 'Du bist jetzt Gast im Videochat.'));
     }catch(e){
-      if(sameSession(roomId,guestGen)) toast(e.code === 'network' // Snapshot 85
+      if(sameSession(roomId,guestGen)) toast(['network','unconfirmed'].includes(e.code) // Snapshot 85/90
         ? 'Nicht sicher, ob die Gast-Anfrage angekommen ist. Tippe erneut auf „Gast werden“ – doppelt anfragen geht nicht.'
         : e.message);
     }
@@ -2283,7 +2295,7 @@
       if(!sameSession(roomId,guestGen)) return; // Snapshot 85 // 2919 alter Fehler loescht keine neue Anfrage
       if(e.code === 'guest_slots_full'){ state.guestRequested = false; toast('Alle 19 Gästeplätze sind belegt.'); }
       else if(e.status === 403 || e.code === 'guest_not_approved'){ /* noch nicht freigegeben: still weiter warten, Kamera bleibt aus */ }
-      else if(e.code === 'network'){ /* Netzfehler: weiter warten, naechster Versuch kommt */ }
+      else if(['network','unconfirmed'].includes(e.code)){ /* Netzfehler/unbestätigt: weiter warten, naechster Versuch kommt */ }
       else { state.guestRequested = false; toast(e.message); }
     }finally{
       if(!state.room || sameSession(roomId,guestGen)){ // Snapshot 85
@@ -2334,7 +2346,7 @@
         : kind === 'remove' ? 'Gast entfernt. Die Person ist jetzt Zuschauer.'
         : 'Gast-Anfrage abgelehnt.');
     }catch(e){
-      if(sameSession(decideRoomId,decideGen)) toast(e.code === 'network'
+      if(sameSession(decideRoomId,decideGen)) toast(['network','unconfirmed'].includes(e.code)
         ? 'Nicht sicher, ob die Entscheidung angekommen ist. Die Liste wird aktualisiert.'
         : e.message);
     }
@@ -2685,7 +2697,6 @@
     if(!giftCoins(name)){ toast('Dieses Geschenk gibt es nicht im Live-Katalog.'); return; }
     const kind = giftActionKind(name);
     if(kind === 'question' || kind === 'poll' || kind === 'song'){
-      if(isHost()){ toast('Im eigenen Live kannst du dir kein Geschenk senden.'); return; }
       openGiftActionForm(name);
       return;
     }
@@ -3238,39 +3249,22 @@
       : isHost()
       ? 'Tippe ein Spiel an, um zu starten. Nur Host und Gäste spielen mit, Zuschauer sehen zu.'
       : 'Der Host startet das Spiel. Als Gast kannst du dann beitreten, Zuschauer sehen zu.';
-    els.gameCatalog.innerHTML = `
-      <button class="game-card game-card-ludo" type="button" data-game="ludo" ${cardOff}>
-        <span class="icon">🎲</span><strong>Mensch ärgere dich nicht</strong>
-        <small>2–4 Spieler · nur Multiplayer · echtes Kreuzbrett</small>
-      </button>
-      <button class="game-card game-card-vier-gewinnt" type="button" data-game="vier-gewinnt" ${cardOff}>
-        <span class="icon">🔴</span><strong>Vier gewinnt</strong>
-        <small>2 Spieler · nur Multiplayer · Stein in Spalte werfen</small>
-      </button>
-      <button class="game-card game-card-tictactoe" type="button" data-game="tic-tac-toe" ${cardOff}>
-        <span class="icon">❌</span><strong>Tic-Tac-Toe</strong>
-        <small>2 Spieler · nur Multiplayer · X beginnt, drei in einer Reihe</small>
-      </button>
-      <button class="game-card game-card-kniffel" type="button" data-game="kniffel" ${cardOff}>
-        <span class="icon">🎲🎲🎲🎲🎲</span><strong>Kniffel</strong>
-        <small>2–4 Spieler · nur Multiplayer · 5 Würfel, jeder in seiner Farbe</small>
-      </button>
-      <button class="game-card game-card-mau-mau" type="button" data-game="mau-mau" ${cardOff}>
-        <span class="icon">🃏</span><strong>Mau-Mau</strong>
-        <small>2–4 Spieler · nur Multiplayer · Karten legen, Bube = Wunschfarbe</small>
-      </button>
-      <button class="game-card game-card-domino" type="button" data-game="domino" ${cardOff}>
-        <span class="icon">🁢</span><strong>Domino</strong>
-        <small>2–4 Spieler · nur Multiplayer · Stein an ein offenes Ende legen</small>
-      </button>
-      <button class="game-card game-card-memory" type="button" data-game="memory" ${cardOff}>
-        <span class="icon">🧠</span><strong>Memory</strong>
-        <small>2–4 Spieler · nur Multiplayer · Paare finden, Paar = nochmal dran</small>
-      </button>
-      <button class="game-card game-card-quiz" type="button" data-game="quiz" ${cardOff}>
-        <span class="icon">❓</span><strong>Quiz</strong>
-        <small>2–4 Spieler · nur Multiplayer · alle antworten gleichzeitig, Punkte sammeln</small>
+    // 90 (4419): Karten aus games.js (einzige Quelle), gefiltert auf
+    // genau die 8 Typen in Vertrags-Reihenfolge - ein 9./fremder
+    // Eintrag oder Doppelzeile wird nie gezeigt/startbar. Fehlt
+    // games.js, ehrlicher Fallback mit denselben 8 Titeln.
+    const catalog = (Array.isArray(window.FLIVANTO_LIVE_GAMES) ? window.FLIVANTO_LIVE_GAMES : [])
+      .filter(g=>g && LIVE_GAME_TYPES.includes(g.type));
+    const byType = new Map(catalog.map(g=>[g.type,g]));
+    els.gameCatalog.innerHTML = LIVE_GAME_TYPES.map(type=>{
+      const g = byType.get(type) || {type,title:LIVE_GAME_TITLES[type],icon:'🎮',min:2,max:type==='vier-gewinnt'||type==='tic-tac-toe'?2:4,desc:''};
+      const players = g.min === g.max ? g.min + ' Spieler' : g.min + '–' + g.max + ' Spieler';
+      const cls = type === 'tic-tac-toe' ? 'tictactoe' : type;
+      return `<button class="game-card game-card-${cls}" type="button" data-game="${esc(type)}" ${cardOff}>
+        <span class="icon">${esc(g.icon || '🎮')}</span><strong>${esc(g.title || LIVE_GAME_TITLES[type])}</strong>
+        <small>${players} · nur Multiplayer${g.desc ? ' · ' + esc(g.desc) : ''}</small>
       </button>`;
+    }).join('');
     $$('[data-game]',els.gameCatalog).forEach(b=>b.onclick=()=>startGame(b.dataset.game));
   }
   async function startGame(type){
@@ -5902,6 +5896,7 @@
       const open = $('.panel.sheet-open');
       if(open){ open.classList.remove('sheet-open'); syncBackStack(); return; }
       if(!emojiPicker.hidden){ emojiPicker.hidden = true; emojiBtn.setAttribute('aria-expanded','false'); syncBackStack(); return; }
+      if(state.voiceRecording){ cancelVoiceRecording?.(); return; } // 90 wie Handy-Zurueck: nur Aufnahme abbrechen
       if(state.arrangeMode) setArrangeMode(false);
     });
     $$('[data-sheet-close]').forEach(b=>b.onclick=()=>{
@@ -5946,6 +5941,7 @@
     $('#chatForm').onsubmit = async e => {
       e.preventDefault();
       const text = els.chatInput.value.trim(); if(!text || !state.room || state.chatSending) return;
+      if(state.voiceRecording){ toast('Aufnahme läuft – erst ⏹ senden oder ✕ abbrechen, dann Text.'); return; } // 90 Text ODER Sprache
       state.chatSending = true;
       const roomId = state.room.id, chatGen = state.roomGen; // Snapshot 84: Session
       // Gleiche Nachricht + gleicher Raum = gleicher client_msg_id, damit
@@ -5966,9 +5962,9 @@
         if(data.duplicate && sameSession(roomId,chatGen)) toast('Nachricht war schon gesendet.');
         if(sameSession(roomId,chatGen)) pollRoom(); // Snapshot 84
       }catch(err){
-        if(err.code !== 'network' && state.chatPending === chatPendingObj) state.chatPending = null; // 2912
+        if(!['network','unconfirmed'].includes(err.code) && state.chatPending === chatPendingObj) state.chatPending = null; // 2912/90
         if(!sameSession(roomId,chatGen)) return; // Snapshot 84: Alt-Text nicht in neue Sitzung
-        toast(err.code === 'network'
+        toast(['network','unconfirmed'].includes(err.code)
           ? 'Nicht sicher, ob die Nachricht angekommen ist. Sie steht wieder im Feld – sende sie erneut.'
           : err.message);
         if(sameSession(roomId,chatGen) && !els.chatInput.value){ els.chatInput.value = text; syncSendBtn(); }
@@ -5993,6 +5989,15 @@
         setBusy(voiceBtn,voiceSending || voiceStarting);
       }
       if(voiceCancelBtn) voiceCancelBtn.hidden = !recording;
+      // 90 (4416): Text ODER Sprachnachricht - waehrend Start/
+      // Aufnahme/Senden ist die Textseite ehrlich gesperrt statt
+      // beides gleichzeitig senden zu koennen.
+      const voiceBusy = recording || voiceStarting || voiceSending;
+      els.chatInput.disabled = voiceBusy;
+      els.chatInput.placeholder = recording ? '🎙️ Aufnahme läuft …' : voiceBusy ? '🎙️ Einen Moment …' : 'Text oder 🎙️ …';
+      if(emojiBtn) emojiBtn.disabled = voiceBusy;
+      if(sendBtn) sendBtn.disabled = voiceBusy;
+      if(voiceBusy && !emojiPicker.hidden){ emojiPicker.hidden = true; emojiBtn.setAttribute('aria-expanded','false'); }
     };
     const finishVoiceRec = () => { // Tracks/Timer/UI immer sauber zu
       const rec = voiceRec; voiceRec = null;
@@ -6015,6 +6020,8 @@
       if(voiceRec){ toast('Einen Moment, Sprachnachricht wird gerade abgeschlossen …'); return; } // 89 kein Parallel-Recorder
       if(voiceStarting || voiceSending){ toast('Einen Moment, Sprachnachricht läuft schon …'); return; }
       if(!state.room){ toast('Erst einem Live beitreten.'); return; }
+      if(state.chatSending){ toast('Text wird gerade gesendet – einen Moment.'); return; } // 90
+      if(els.chatInput.value.trim()){ toast('Text steht noch im Feld – erst ➤ senden oder löschen, dann 🎙️.'); els.chatInput.focus({preventScroll:true}); return; } // 90 Text ODER Sprache
       if(!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined'){
         toast('Sprachnachricht geht auf diesem Gerät nicht. Text geht weiter.'); return; }
       // Raum/Sitzung VOR dem Mikro-Dialog festhalten: Verlassen
@@ -6070,7 +6077,7 @@
             throw Object.assign(new Error('Sprachnachricht nicht bestätigt. Bitte im Chat prüfen, ob sie da ist.'),{code:'network'});
           toast('🎙️ gesendet'); if(sameSession(roomId,gen)) pollRoom();
         }catch(err){
-          toast(err.code === 'network'
+          toast(['network','unconfirmed'].includes(err.code)
             ? 'Nicht sicher, ob die Sprachnachricht angekommen ist. Bitte im Chat prüfen, bevor du sie nochmal aufnimmst.'
             : err.message || 'Sprachnachricht nicht gesendet.');
         }finally{ voiceSending = false; syncVoiceUi(); }
@@ -6137,7 +6144,7 @@
       if(window.parent!==window)
         window.parent.postMessage({type:'flivanto:live-immersive',on:false},location.origin);
       if(document.fullscreenElement || document.webkitFullscreenElement) exitFs();
-      cancelVoiceRecording?.(true); // 89
+      cancelVoiceRecording?.(true); stopVoicePlayback(); // 89/90
       stopPolling(); closeAllPeers(); stopMedia();
     });
     window.addEventListener('pageshow',e=>{

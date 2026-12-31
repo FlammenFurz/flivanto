@@ -1,18 +1,18 @@
-/* Snapshot 86 (KI2, 4011-4020): Katalog geprueft, Daten unveraendert, genau 8 Spiele, kein 9. Bot Tim/Lisa normal + Platz uebernehmbar nur im Raum ohne Live; im Live nur Host+Gaeste. Raum alle 8: 3D/2D von oben oben, eigener Wuerfel Spielerfarbe (Mensch je Spieler, Kniffel aktiver Spieler). Reihenfolge/Typen/Zahlen = Vertrag Raum/Feed/Live, nicht aendern.
-   Snapshot 62 (KI2, 1611-1620): Im Live-Spiele-Menue gibt es
-   genau acht Spiele: Mensch aergere dich nicht, Vier gewinnt,
-   Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und NEU Quiz
-   (❓, 2-4 Spieler, type 'quiz' wie in der Engine, mit KI3/KI4
-   ueber den Bericht abgestimmt; Host+Gaeste antworten
-   gleichzeitig). Alle anderen Spiele sind aus der Live-Auswahl
-   entfernt und nicht startbar. Nur Host + Gaeste spielen, keine Bots. */
+/* Snapshot 90 (KI2, 4419): Einzige Katalog-Quelle fuer Live-Spiele.
+   live.js baut die Karten hieraus (Filter: genau diese 8 Typen in
+   dieser Reihenfolge, kein 9. Spiel, unbekannte Eintraege werden
+   ignoriert). Daten unveraendert, nur desc ergaenzt.
+   Snapshot 86 (KI2, 4011-4020): Katalog geprueft, genau 8 Spiele.
+   Bot Tim/Lisa normal + Platz uebernehmbar nur im Raum ohne Live;
+   im Live nur Host+Gaeste, keine Bots. Reihenfolge/Typen/Zahlen =
+   Vertrag Raum/Feed/Live, nicht aendern. */
 window.FLIVANTO_LIVE_GAMES = [
-  {type:'ludo',title:'Mensch ärgere dich nicht',icon:'🎲',min:2,max:4,category:'board'},
-  {type:'vier-gewinnt',title:'Vier gewinnt',icon:'🔴',min:2,max:2,category:'board'},
-  {type:'tic-tac-toe',title:'Tic-Tac-Toe',icon:'❌',min:2,max:2,category:'board'},
-  {type:'kniffel',title:'Kniffel',icon:'🎲🎲🎲🎲🎲',min:2,max:4,category:'dice'},
-  {type:'mau-mau',title:'Mau-Mau',icon:'🃏',min:2,max:4,category:'cards'},
-  {type:'domino',title:'Domino',icon:'🁢',min:2,max:4,category:'tiles'},
-  {type:'memory',title:'Memory',icon:'🧠',min:2,max:4,category:'memory'},
-  {type:'quiz',title:'Quiz',icon:'❓',min:2,max:4,category:'quiz'}
+  {type:'ludo',title:'Mensch ärgere dich nicht',icon:'🎲',min:2,max:4,category:'board',desc:'echtes Kreuzbrett'},
+  {type:'vier-gewinnt',title:'Vier gewinnt',icon:'🔴',min:2,max:2,category:'board',desc:'Stein in Spalte werfen'},
+  {type:'tic-tac-toe',title:'Tic-Tac-Toe',icon:'❌',min:2,max:2,category:'board',desc:'X beginnt, drei in einer Reihe'},
+  {type:'kniffel',title:'Kniffel',icon:'🎲🎲🎲🎲🎲',min:2,max:4,category:'dice',desc:'5 Würfel, jeder in seiner Farbe'},
+  {type:'mau-mau',title:'Mau-Mau',icon:'🃏',min:2,max:4,category:'cards',desc:'Karten legen, Bube = Wunschfarbe'},
+  {type:'domino',title:'Domino',icon:'🁢',min:2,max:4,category:'tiles',desc:'Stein an ein offenes Ende legen'},
+  {type:'memory',title:'Memory',icon:'🧠',min:2,max:4,category:'memory',desc:'Paare finden, Paar = nochmal dran'},
+  {type:'quiz',title:'Quiz',icon:'❓',min:2,max:4,category:'quiz',desc:'alle antworten gleichzeitig, Punkte sammeln'}
 ];

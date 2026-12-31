@@ -466,7 +466,7 @@
   function fallbackBox(pos, vw, vh) {
     var w = pos.size, h = w * 1.25 * ((vw || 720) / (vh || 1280));
     return { x: pos.cx - w / 2, y: pos.cy - h / 2, w: w, h: h,
-      angle: (pos.rot || 0) * Math.PI / 180, detected: false, source: 'manual',
+      angle: (pos.rot || 0) * Math.PI / 180, detected: false, source: 'fallback',
       asp: (vh || 1280) / (vw || 720) };
   }
   /* Filter-Rechteck in Pixeln eines Ziels der Größe W×H. */
@@ -483,7 +483,7 @@
      Gesichts-Box: {x,y,w,h} normiert aufs rohe Video (x/w in Video-
      Breiten, y/h in Video-Höhen), angle = Kopfneigung in Radiant
      (positiv = im Uhrzeigersinn im ungespiegelten Bild), source =
-     'landmarks' | 'box' | 'skin' | 'manual'. */
+     'landmarks' | 'box' | 'skin' | 'fallback'. */
   function normAngle(a) { return Math.atan2(Math.sin(a), Math.cos(a)); }
   function angleDelta(from, to) { return normAngle(to - from); }
   function lerpAngle(a, b, t) { return normAngle(a + angleDelta(a, b) * t); }
@@ -572,7 +572,7 @@
     var h = a.h * Math.exp(Math.log(b.h / a.h) * t);
     return { x: ca.x + (cb.x - ca.x) * t - w / 2, y: ca.y + (cb.y - ca.y) * t - h / 2,
       w: w, h: h, angle: lerpAngle(a.angle || 0, b.angle || 0, t),
-      detected: false, source: b.source || 'manual', asp: aspOf(a, b) };
+      detected: false, source: b.source || 'fallback', asp: aspOf(a, b) };
   }
 
   /* FaceDetector-Ergebnis -> Box mit Neigung. Landmarks (Augen/Nase/Mund)
@@ -917,13 +917,12 @@
        darunter (Name nur in aria-label/title), aktiver Filter mit Ring. */
     '.ff-row{position:relative;display:flex;gap:2px;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;padding:7px 6px 5px;scroll-snap-type:x proximity;scrollbar-width:none;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;background:linear-gradient(135deg,rgba(255,46,136,.10),rgba(124,58,237,.10) 55%,rgba(0,207,255,.10));border:1px solid rgba(255,255,255,.14);border-radius:18px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);mask-image:linear-gradient(90deg,transparent,#000 14px,#000 calc(100% - 14px),transparent);-webkit-mask-image:linear-gradient(90deg,transparent,#000 14px,#000 calc(100% - 14px),transparent)}',
     '.ff-row::-webkit-scrollbar{display:none}',
-    '.ff-btn{flex:0 0 48px;width:48px;border:0;background:transparent;color:#fff;display:flex;flex-direction:column;align-items:center;gap:2px;cursor:pointer;padding:0;scroll-snap-align:start;-webkit-tap-highlight-color:transparent}',
+    '.ff-btn{position:relative;flex:0 0 48px;width:48px;border:0;background:transparent;color:#fff;display:flex;flex-direction:column;align-items:center;gap:2px;cursor:pointer;padding:0;scroll-snap-align:start;-webkit-tap-highlight-color:transparent}',
     '.ff-ico{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;border:2px solid rgba(255,255,255,.22);background:radial-gradient(circle at 35% 28%,rgba(255,255,255,.20),rgba(10,9,28,.66) 74%);box-shadow:inset 0 1px 0 rgba(255,255,255,.18);transition:transform .15s ease,border-color .15s ease,box-shadow .15s ease;overflow:hidden}',
     '.ff-ico svg{width:31px;height:31px;display:block}',
     '.ff-btn:hover .ff-ico,.ff-btn:focus-visible .ff-ico{border-color:rgba(255,255,255,.65)}',
     '.ff-btn:focus-visible{outline:2px solid #67e8f9;outline-offset:2px;border-radius:12px}',
     '.ff-btn.active .ff-ico{border-color:transparent;background:linear-gradient(rgba(20,12,40,.88),rgba(20,12,40,.88)) padding-box,linear-gradient(135deg,#ff2e3e,#ff2e88,#7c3aed) border-box;box-shadow:0 0 0 2px rgba(255,46,136,.45),0 4px 14px rgba(255,46,136,.35);transform:translateY(-2px) scale(1.06)}',
-    '.ff-btn{position:relative}',
     '.ff-btn.is-premium .ff-ico{border-color:rgba(251,191,36,.85);box-shadow:0 0 0 1px rgba(251,191,36,.45),0 2px 10px rgba(251,191,36,.35)}',
     '.ff-btn.is-locked .ff-ico{opacity:.55;filter:saturate(.55)}',
     '.ff-lock{position:absolute;top:-2px;right:1px;font-size:13px;line-height:1;pointer-events:none;text-shadow:0 1px 4px rgba(0,0,0,.8)}',
@@ -963,25 +962,25 @@
        Erstellen uebernehmen. pos ist nur der neutrale Start-/Fallback-
        Punkt, bis die Erkennung das Gesicht findet. */
     var pos = { cx: .5, cy: .36, size: .46, rot: 0 };
-    var manual = false;
     var detector = null, detectorFailed = false, detecting = false;
     var detectorCanvas = null, detectorCtx = null, detectorVideoOnly = false;
     var skinFailed = false, skinCanvas = null, skinCtx = null;
     var skinCandidate = null, skinCandidateAt = 0;
-    var tracker = createTracker(), lastSource = '';
+    var tracker = createTracker(); // 90: lastSource war toter Code (nie gelesen)
     var disp = null, dispAt = 0, statusText = '';
     var pickers = [], overlays = [], raf = 0, timer = 0, destroyed = false;
 
     function videoEl() { return typeof opts.video === 'function' ? opts.video() : opts.video; }
     function detectorAvailable() { return !detectorFailed && typeof global.FaceDetector === 'function'; }
-    /* 'detector' | 'skin' (eigene lokale Erkennung) | 'none' | 'manual' */
+    /* 'detector' | 'skin' (eigene lokale Erkennung) | 'none'
+       (90: manueller Modus war toter Code - nie einschaltbar,
+       Filter folgen immer automatisch dem Gesicht.) */
     function mode() {
-      if (manual) return 'manual';
       if (detectorAvailable()) return 'detector';
       return skinFailed ? 'none' : 'skin';
     }
     function trackingRecent() {
-      return !manual && mode() !== 'none' && Date.now() - tracker.lastSeen() < 1500;
+      return mode() !== 'none' && Date.now() - tracker.lastSeen() < 1500;
     }
 
     /* Angezeigte Box: Tracker-Ziel (mit Vorhersage) plus Anzeige-
@@ -991,8 +990,8 @@
       now = now || Date.now();
       var v = videoEl();
       var fb = fallbackBox(pos, v && v.videoWidth, v && v.videoHeight);
-      var target = manual || mode() === 'none' ? fb : tracker.sample(now, fb);
-      if (!disp || manual || now - dispAt > 600) disp = cloneBox(target);
+      var target = mode() === 'none' ? fb : tracker.sample(now, fb);
+      if (!disp || now - dispAt > 600) disp = cloneBox(target);
       else if (now > dispAt) disp = displayStep(disp, target, now - dispAt);
       dispAt = now;
       var out = cloneBox(disp);
@@ -1158,7 +1157,6 @@
     function onVisibility() { syncLoops(); }
     function feedTracker(next, v) {
       var now = Date.now();
-      lastSource = next.source || '';
       tracker.seed(fallbackBox(pos, v.videoWidth, v.videoHeight), now);
       tracker.update(next, now);
       if (status() !== statusText) refreshPickers();
@@ -1197,7 +1195,7 @@
       }
     }
     function detectTick() {
-      if (destroyed || filterId === 'none' || manual || detecting || document.hidden) return;
+      if (destroyed || filterId === 'none' || detecting || document.hidden) return;
       var m = mode();
       if (m === 'none') return;
       var v = videoEl();
@@ -1228,7 +1226,7 @@
         detecting = false;
         // 2916: Filter aus/gewechselt oder Kamera gewechselt waehrend
         // der Erkennung -> altes Gesicht darf Tracker nicht fuettern.
-        if (destroyed || manual || filterId === 'none' ||
+        if (destroyed || filterId === 'none' ||
             filterId !== detectFilter || videoEl() !== detectVideo) return;
         if (faces && faces.length) {
           var prevBox = trackingRecent() ? tracker.sample(Date.now(), null)
