@@ -1157,13 +1157,13 @@
       : '<li class="empty">Noch keine Geschenke.</li>';
     const top = rows[0];
     const goal = state.room?.goal;
-    // Server liefert immer ein Standard-Ziel (Creator-Ziel 500), auch
-    // wenn keins gesetzt ist: das ist keine echte Zahl und wird nicht
-    // angezeigt. Nur ein eigenes, benanntes Ziel erscheint.
-    const ownGoal = goal && Number(goal.coins) > 0 && goal.label && goal.label !== 'Creator-Ziel';
+    // Server liefert goal:null, wenn kein Ziel gesetzt ist. Ein
+    // gesetztes Ziel wird immer angezeigt - auch wenn der Host es
+    // selbst "Creator-Ziel" genannt hat.
+    const hasGoal = goal && Number(goal.coins) > 0 && String(goal.label || '').trim();
     els.rankChip.textContent = top
       ? '🏆 ' + nameOf(top) + ' · ' + Number(top.gift_coins || 0).toLocaleString('de-DE') + ' Coins'
-      : ownGoal
+      : hasGoal
         ? '🎯 ' + goal.label + ' ' + Number(goal.progress || 0).toLocaleString('de-DE') + '/' + Number(goal.coins).toLocaleString('de-DE')
         : '🎁 0';
   }
