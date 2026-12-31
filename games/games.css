@@ -1521,3 +1521,29 @@ body.playing-room .kniffel-sheetwrap{max-height:32dvh}
  body.playing-room .domino-hand{min-height:98px}
 }
 @media print{.board-viewctl{display:none!important}}
+
+/* Snapshot 66 (KI3, 2021-2030): 3D/2D von oben jetzt bei
+   allen 8 Spielen (neu: Mau-Mau-Tisch, Kniffel-Wuerfel-Tisch,
+   Quiz-Karte; Hand/Wertungsblock bleiben flach lesbar).
+   Bildschirm scrollt beim Ziehen nicht (touch-action:none
+   auf der Szene wie Domino/Memory), Wechsel animiert nur
+   die Neigung, kein Flackern. */
+.table-scene{perspective:950px;overflow:visible;padding:14px 4px 20px;
+ touch-action:none;overscroll-behavior:contain}
+.table-scene.view-2d{padding:6px 0 10px}
+.table-tilt{transform-style:preserve-3d;transition:transform .35s ease}
+.table-scene.view-3d .mau-table,.table-scene.view-3d .quiz-card{
+ box-shadow:inset 0 0 0 6px #00000022,inset 0 14px 34px #00000055,
+ 0 26px 0 -8px #14082e,0 38px 36px #000d}
+.table-scene.view-2d .mau-table,.table-scene.view-2d .quiz-card{
+ box-shadow:inset 0 0 0 6px #00000022,0 6px 14px #0008}
+.table-scene.view-3d .kniffel-die-btn .dice3d{transform:translateZ(12px)}
+.table-viewctl .detailbtn{min-height:44px}
+body.playing-room .table-scene{padding:8px 0 12px}
+body.playing-room .table-scene.view-2d{padding:4px 0 8px}
+@media(prefers-reduced-motion:reduce){.table-tilt{transition:none}}
+@media print{.table-viewctl{display:none!important}
+ .table-tilt{transform:none!important}}
+/* Domino-Enden-Beschriftung war ohne eigenes CSS (Snapshot 66). */
+.domino-end-label{display:block;font-size:12.5px;font-weight:700;
+ line-height:1.25;text-align:center}

@@ -143,11 +143,11 @@
   var NOTES = {
     'tic-tac-toe': 'Echtes Brett mit 3 × 3 Feldern: freies Feld antippen, dein X oder O wird mit Animation gezeichnet. Die Gewinn-Linie wird durch die drei Zeichen gezogen und leuchtet, Unentschieden wird ehrlich angezeigt. Oben umschaltbar: 3D von oben oder 2D von oben, deine Auswahl wird gemerkt. Züge und Ergebnis kommen immer vom Server – Bot Tim/Bot Lisa setzt sichtbar selbst und ist klar als Bot erkennbar.',
     'vier-gewinnt': 'Echtes Brett mit 7 Spalten und 6 Reihen: Spalte antippen, der rote oder gelbe Stein fällt mit Animation in die Spalte. Die Gewinnlinie leuchtet, Unentschieden wird ehrlich angezeigt. Oben umschaltbar: 3D von oben oder 2D von oben, deine Auswahl wird gemerkt. Züge und Ergebnis kommen immer vom Server – Bot Tim/Bot Lisa wirft sichtbar selbst ein und ist klar als Bot erkennbar.',
-    kniffel: '5 Würfel in der Farbe des Spielers, der gerade dran ist (Rot, Blau, Grün oder Gelb – auch beim Bot). Würfel antippen = behalten, nochmal antippen = wieder mitwürfeln. Der Wertungsblock zeigt alle Spieler nebeneinander, mögliche Punkte stehen an den freien Kategorien. Würfel-Ergebnisse und Punkte kommen immer vom Server – Bot Tim/Bot Lisa würfelt sichtbar selbst und ist klar als Bot erkennbar.',
-    'mau-mau': 'Echter Karten-Tisch: deine Hand als Fächer (nur du siehst deine Karten), Gegner nur als Kartenrücken mit Anzahl, Zieh- und Ablagestapel in der Mitte. Spielbare Karten leuchten und stehen höher. Karten und Züge kommen immer vom Server – Bot Tim/Bot Lisa legt sichtbar selbst und ist klar als Bot erkennbar.',
+    kniffel: '5 Würfel in der Farbe des Spielers, der gerade dran ist (Rot, Blau, Grün oder Gelb – auch beim Bot). Würfel antippen = behalten, nochmal antippen = wieder mitwürfeln. Der Wertungsblock zeigt alle Spieler nebeneinander, mögliche Punkte stehen an den freien Kategorien. Oben umschaltbar: 3D von oben oder 2D von oben, deine Auswahl wird gemerkt. Würfel-Ergebnisse und Punkte kommen immer vom Server – Bot Tim/Bot Lisa würfelt sichtbar selbst und ist klar als Bot erkennbar.',
+    'mau-mau': 'Echter Karten-Tisch: deine Hand als Fächer (nur du siehst deine Karten), Gegner nur als Kartenrücken mit Anzahl, Zieh- und Ablagestapel in der Mitte. Spielbare Karten leuchten und stehen höher. Oben umschaltbar: 3D von oben oder 2D von oben, deine Auswahl wird gemerkt. Karten und Züge kommen immer vom Server – Bot Tim/Bot Lisa legt sichtbar selbst und ist klar als Bot erkennbar.',
     domino: 'Echter Domino-Tisch: Steine mit Punkten, deine Hand unten (nur du siehst sie), Gegner nur als Stein-Rücken mit Anzahl, die Kette liegt auf dem Tisch und die beiden offenen Enden leuchten, wenn dein gewählter Stein dort passt. Oben umschaltbar: 3D von oben oder 2D von oben, deine Auswahl wird gemerkt. Steine und Züge kommen immer vom Server – Bot Tim/Bot Lisa legt sichtbar selbst und ist klar als Bot erkennbar.',
     memory: 'Echter Memory-Tisch: verdeckte Karten im Raster, antippen dreht sie mit Flip-Animation um. Gefundene Paare bleiben offen und geben Punkte, falsche Paare drehen sich zurück und der Zug wechselt. Oben umschaltbar: 3D von oben oder 2D von oben, deine Auswahl wird gemerkt. Karten und Züge kommen immer vom Server – Bot Tim/Bot Lisa deckt sichtbar selbst auf und ist klar als Bot erkennbar.',
-    quiz: 'Frage-Karte mit 4 farbigen Antworten A–D und sichtbarem Timer-Balken: Antwort antippen, sie leuchtet als deine Wahl, in der Auflösung wird die richtige Antwort grün und du siehst, wer was gewählt hat (auch Bot Tim/Bot Lisa). Fragen, Timer und Punkte kommen immer vom Server – Bot Tim/Bot Lisa antwortet sichtbar selbst und ist klar als Bot erkennbar.',
+    quiz: 'Frage-Karte mit 4 farbigen Antworten A–D und sichtbarem Timer-Balken: Antwort antippen, sie leuchtet als deine Wahl, in der Auflösung wird die richtige Antwort grün und du siehst, wer was gewählt hat (auch Bot Tim/Bot Lisa). Oben umschaltbar: 3D von oben oder 2D von oben, deine Auswahl wird gemerkt. Fragen, Timer und Punkte kommen immer vom Server – Bot Tim/Bot Lisa antwortet sichtbar selbst und ist klar als Bot erkennbar.',
     ludo: 'Echtes Kreuzbrett wie auf dem Tisch: 4 Häuser in den Ecken, 40 Felder Laufstrecke, 4 Zielreihen zur Mitte. Jeder würfelt selbst, wenn er dran ist – Bot Tim/Bot Lisa würfelt sichtbar selbst. Würfel-Ergebnis und Züge kommen immer vom Server.'
   };
 
@@ -4312,6 +4312,89 @@
   var wiredTokens = typeof WeakSet !== 'undefined' ? new WeakSet() : null;
   var currentLudoRoll = null, currentMoveToken = null;
 
+  // ---- Snapshot 66: 3D/2D von oben auch fuer die Tisch-
+  // Spiele Mau-Mau, Kniffel (Wuerfel-Tisch) und Quiz (Karte).
+  // Vorher hatten nur die 5 Brett-/Tischspiele Mensch, Vier
+  // gewinnt, Tic-Tac-Toe, Domino und Memory den Umschalter.
+  // Gleiches Muster: Auswahl je Spiel gemerkt, Wechsel nur
+  // Klasse/Transform am vorhandenen Knoten (kein Flackern),
+  // Hand/Wertungsblock bleiben flach lesbar und tippbar.
+  var tableViewModes = {};
+  function tableViewMode(kind) {
+    if (!tableViewModes[kind]) {
+      tableViewModes[kind] = '3d';
+      try {
+        var saved = localStorage.getItem('flivanto-' + kind + '-view');
+        if (saved === '2d' || saved === '3d') tableViewModes[kind] = saved;
+      } catch (e) {}
+    }
+    return tableViewModes[kind];
+  }
+  function tableTiltDeg(kind) {
+    return kind === 'quiz' ? 14 : kind === 'kniffel' ? 18 : 22;
+  }
+  function tableTransform(kind) {
+    return 'rotateX(' + (tableViewMode(kind) === '3d'
+      ? tableTiltDeg(kind) : 0) + 'deg)';
+  }
+  function tableViewControls(kind, label, hint3d) {
+    var mode = tableViewMode(kind);
+    return '<div class="boardctl table-viewctl" aria-label="Ansicht ' +
+      esc(label) + '">' +
+      '<span class="viewtoggle" role="group" aria-label="Ansicht wählen: 3D von oben oder 2D von oben">' +
+      '<button type="button" class="detailbtn viewbtn' + (mode === '3d' ? ' on' : '') +
+      '" data-table-view="' + kind + ':3d" data-focus-key="' + kind +
+      '-view-3d" aria-pressed="' + (mode === '3d') + '">🧊 3D von oben</button>' +
+      '<button type="button" class="detailbtn viewbtn' + (mode === '2d' ? ' on' : '') +
+      '" data-table-view="' + kind + ':2d" data-focus-key="' + kind +
+      '-view-2d" aria-pressed="' + (mode === '2d') + '">⬜ 2D von oben</button></span>' +
+      '<span data-table-viewhint="' + kind + '">' + (mode === '3d'
+        ? esc(hint3d) : 'Flach von oben') + '</span></div>';
+  }
+  function tableSceneOpen(kind) {
+    var mode = tableViewMode(kind);
+    return '<div class="table-scene view-' + mode +
+      '" data-view-kind="' + kind + '"><div class="table-tilt view-' + mode +
+      '" data-table-tilt="' + kind + '" style="transform:' +
+      tableTransform(kind) + '">';
+  }
+  function applyTableView(box, kind, hint3d) {
+    var mode = tableViewMode(kind);
+    var scene = box.querySelector('[data-view-kind="' + kind + '"]');
+    var tilt = box.querySelector('[data-table-tilt="' + kind + '"]');
+    [scene, tilt].forEach(function (n) {
+      if (!n) return;
+      n.classList.toggle('view-3d', mode === '3d');
+      n.classList.toggle('view-2d', mode === '2d');
+    });
+    if (tilt) tilt.style.transform = tableTransform(kind);
+    box.querySelectorAll('[data-table-view]').forEach(function (btn) {
+      var parts = String(btn.dataset.tableView || '').split(':');
+      if (parts[0] !== kind) return;
+      var on = parts[1] === mode;
+      btn.classList.toggle('on', on);
+      btn.setAttribute('aria-pressed', String(on));
+    });
+    var hint = box.querySelector('[data-table-viewhint="' + kind + '"]');
+    if (hint) setText(hint, mode === '3d' ? hint3d : 'Flach von oben');
+  }
+  function setTableViewMode(kind, mode, box, hint3d) {
+    if (mode !== '3d' && mode !== '2d') return;
+    tableViewModes[kind] = mode;
+    try { localStorage.setItem('flivanto-' + kind + '-view', mode); }
+    catch (e) {}
+    if (box) applyTableView(box, kind, hint3d); // kein Neuaufbau
+  }
+  function wireTableView(box, kind, hint3d) {
+    box.querySelectorAll('[data-table-view]').forEach(function (btn) {
+      var parts = String(btn.dataset.tableView || '').split(':');
+      if (parts[0] !== kind) return;
+      btn.onclick = function () {
+        setTableViewMode(kind, parts[1], box, hint3d);
+      };
+    });
+  }
+
   // ---- Snapshot 58: Kniffel im Raum ----
   var kniffelLocal = { room: '', sig: '', held: [false, false, false, false, false] };
   var kniffelPrev = { room: '', sheets: null, banner: '', diceSig: '' };
@@ -4452,6 +4535,9 @@
       }).join('') + '</div>';
     // 5 Wuerfel in Farbe des aktiven Spielers/Bots.
     var activeIdx = turnIdx >= 0 ? turnIdx : 0;
+    html += tableViewControls('kniffel', 'Kniffel',
+      'Würfel-Tisch geneigt wie echt, Würfel mit Tiefe');
+    html += tableSceneOpen('kniffel');
     html += '<div class="kniffel-dice" aria-label="Würfel von ' +
       esc(st.turn_seat ? seatLabel(room, st.turn_seat) : 'Spieler') + '">';
     for (var di = 0; di < 5; di++) {
@@ -4468,7 +4554,7 @@
         '<span class="kniffel-die-tag">' + (dv == null ? 'Würfeln!'
           : held[di] ? '📌 behalten' : canKeep ? 'antippen = behalten' : ' ') + '</span></button>';
     }
-    html += '</div>';
+    html += '</div></div></div>';
     html += '<div class="dice-row kniffel-rollrow"><p class="roomhint">' +
       (room.status !== 'playing' ? 'Spiel beendet – der Wertungsblock bleibt sichtbar.'
         : !k.hasDice
@@ -4579,6 +4665,8 @@
           setTimeout(function () { d.classList.remove('rolling'); }, 950);
         });
     }
+    wireTableView(box, 'kniffel',
+      'Würfel-Tisch geneigt wie echt, Würfel mit Tiefe');
     box.querySelectorAll('[data-kniffel-die]').forEach(function (b) {
       b.onclick = function () {
         var i = Number(b.dataset.kniffelDie);
@@ -4813,6 +4901,9 @@
       }).join('') + '</div>';
     // Tisch-Mitte: Ziehstapel, Ablagestapel, aktuelle Farbe.
     var suitInfo = m.effectiveSuit ? mauSuit(m.effectiveSuit) : null;
+    html += tableViewControls('mau', 'Mau-Mau',
+      'Tisch geneigt wie echt, Stapel mit Tiefe');
+    html += tableSceneOpen('mau');
     html += '<div class="mau-table" aria-label="Mau-Mau-Tisch">' +
       '<div class="mau-pile-wrap">' +
       '<button type="button" class="mau-pile mau-draw' + (canDraw ? ' can' : '') +
@@ -4846,7 +4937,7 @@
           '<small>' + (m.wishedSuit ? 'Wunschfarbe' : 'Aktuelle Farbe') +
           '<br><strong>' + esc(suitInfo.label) + '</strong></small></div>'
         : '') +
-      '</div>';
+      '</div></div></div>';
     html += '<p class="mau-rules-chips" aria-label="Sonderkarten">' +
       '<span><strong>7</strong> = nächste/r zieht 2</span>' +
       '<span><strong>8</strong> = nächste/r setzt aus</span>' +
@@ -4983,6 +5074,7 @@
       mauLocal.wishCard = null;
       sendGameAction(mauActionFor(actions, 'draw'));
     }
+    wireTableView(box, 'mau', 'Tisch geneigt wie echt, Stapel mit Tiefe');
     box.querySelectorAll('[data-mau-card]').forEach(function (b) {
       var cardId = b.dataset.mauCard, start = null, dragged = false;
       b.onclick = function () {
@@ -6187,6 +6279,9 @@
     if (!quiz.questionText && !quiz.answers)
       html += '<p class="roomhint">❓ Nächste Frage wird vom Server geladen …</p>';
     else {
+      html += tableViewControls('quiz', 'Quiz',
+        'Frage-Karte geneigt wie echt auf dem Tisch');
+      html += tableSceneOpen('quiz');
       html += '<div class="quiz-card quiz-new" data-focus-key="quiz-q-' +
         esc(qKeySafe) + '">' +
         '<p class="quiz-question">' + esc(quiz.questionText ||
@@ -6230,7 +6325,7 @@
               '</button>';
           }).join('') + '</div>';
       }
-      html += '</div>';
+      html += '</div></div></div>';
     }
     // Aufloesung erklaeren.
     if (quiz.revealed && quiz.correctIndex != null &&
@@ -6294,6 +6389,7 @@
       }).join('') + '</div>';
     html += '</div>';
     setHtml(box, html);
+    wireTableView(box, 'quiz', 'Frage-Karte geneigt wie echt auf dem Tisch');
     box.querySelectorAll('[data-quiz-answer]').forEach(function (b) {
       b.onclick = function () {
         var idx = Number(b.dataset.quizAnswer);
@@ -6518,19 +6614,32 @@
     box.querySelectorAll('[data-dice-roll]').forEach(function (d) {
       if (wiredDice && wiredDice.has(d)) return;
       if (wiredDice) wiredDice.add(d);
-      d.addEventListener('click', function () { if (currentLudoRoll) currentLudoRoll(); });
+      d.addEventListener('click', function () {
+        if (d._dragRolled66) { d._dragRolled66 = false; return; }
+        if (currentLudoRoll) currentLudoRoll();
+      });
       d.addEventListener('keydown', function (e) {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault(); if (currentLudoRoll) currentLudoRoll();
         }
       });
       var sx = null;
-      d.addEventListener('pointerdown', function (e) { e.preventDefault(); sx = e.clientX + e.clientY; });
+      d.addEventListener('pointerdown', function (e) {
+        e.preventDefault(); sx = e.clientX + e.clientY;
+        // Snapshot 66: Capture wie bei Karte/Figur, sonst ging
+        // das Ziehen verloren, sobald der Finger den Wuerfel
+        // verlaesst (pointerup kam nie am Wuerfel an).
+        try { d.setPointerCapture(e.pointerId); } catch (err) {}
+      });
       d.addEventListener('pointerup', function (e) {
         if (sx != null && Math.abs(e.clientX + e.clientY - sx) > 24 &&
-            currentLudoRoll) currentLudoRoll();
+            currentLudoRoll) {
+          d._dragRolled66 = true; // Click danach nicht doppelt wuerfeln
+          currentLudoRoll();
+        }
         sx = null;
       });
+      d.addEventListener('pointercancel', function () { sx = null; });
     });
     // Neuer echter Wurf (auch Bot): genau dieser Spieler-Wuerfel
     // rollt sichtbar und zeigt dann das Server-Ergebnis.
@@ -7275,7 +7384,8 @@
       mauActionFor([], 'draw').id === 'draw_card' &&
       mauActionFor([], 'pass').id === 'pass' &&
       mauCardFace('herz-dame').includes('♥') &&
-      mauPreview().includes('pv-mau-fan');
+      mauPreview().includes('pv-mau-fan') &&
+      (tableViewMode('mau') === '3d' || tableViewMode('mau') === '2d');
     // Domino: 28 Steine (Doppel-6), Normalisierung, Legal
     // links/rechts, Aktionen, Punkte-Muster, Pasch quer.
     var dominoSet = [];
@@ -7409,7 +7519,10 @@
         quizNorm.answers[2]).body.answer_index === 2 &&
       quizActionFor([], quizNorm.answers[3]).id === 'answer' &&
       quizActionFor([], quizNorm.answers[3]).body.answer_index === 3 &&
-      quizPreview().includes('pv-quiz-answers');
+      quizPreview().includes('pv-quiz-answers') &&
+      (tableViewMode('quiz') === '3d' || tableViewMode('quiz') === '2d') &&
+      (tableViewMode('kniffel') === '3d' ||
+        tableViewMode('kniffel') === '2d');
     var ok = catalogOk && games.length === 8 &&
       games[0].type === 'ludo' && games[1].type === 'vier-gewinnt' &&
       games[2].type === 'tic-tac-toe' && games[3].type === 'kniffel' &&
@@ -7432,7 +7545,9 @@
       memoryOk: memOk, memoryMotifs: MEMORY_MOTIFS.length,
       quizOk: quizOk, quizAnswers: quizNorm.answers.length,
       ludoView: ludoViewMode, boardView: boardViewMode, dominoView: dominoViewMode,
-      memoryView: memoryViewMode };
+      memoryView: memoryViewMode, mauView: tableViewMode('mau'),
+      kniffelView: tableViewMode('kniffel'),
+      quizView: tableViewMode('quiz') };
   }
   window.FLIVANTO_GAMES_ROOM.selfTest = selfTest;
   var selfBtn = $('selfTest');
@@ -7445,11 +7560,11 @@
         '3D/2D von oben, eigene farbige Würfel, 3D-Figuren), ' +
         'Vier-gewinnt-Brett ok (7 × 6, Gewinnlinien, Unentschieden), ' +
         'Tic-Tac-Toe-Brett ok (3 × 3, X/O, Gewinn-Linien, Unentschieden), ' +
-        'Kniffel ok (5 Würfel, 3 Würfe, 13 Kategorien, Bonus), ' +
-        'Mau-Mau ok (32 Karten, Wunschfarbe, 7er-Strafe), ' +
+        'Kniffel ok (5 Würfel, 3 Würfe, 13 Kategorien, Bonus, 2D/3D von oben), ' +
+        'Mau-Mau ok (32 Karten, Wunschfarbe, 7er-Strafe, 2D/3D von oben), ' +
         'Domino ok (28 Steine, Kette, links/rechts anlegen, 2D/3D von oben), ' +
         'Memory ok (verdeckte Karten, Paare + Punkte, Flip, 2D/3D von oben), ' +
-        'Quiz ok (4 Antworten, Timer, Punkte, Auflösung). ' +
+        'Quiz ok (4 Antworten, Timer, Punkte, Auflösung, 2D/3D von oben). ' +
         'Echte Räume/Bots prüft erst der Server beim Erstellen.'
       : '⚠️ Selbsttest: ' + r.count + ' Spiel(e), Raum-Auswahl: ' +
         (r.roomOptions.join(', ') || 'leer') + ', Kreuzbrett: ' + r.track + ' Lauf-Felder, ' +
@@ -7512,13 +7627,23 @@
     sheetFrom: kniffelSheetFrom, upperSum: kniffelUpperSum,
     bonus: kniffelBonus, sheetTotal: kniffelSheetTotal,
     normalize: normalizeKniffel, actions: kniffelActions,
-    preview: kniffelPreview, renderState: renderKniffelState };
+    preview: kniffelPreview, renderState: renderKniffelState,
+    view: function () { return tableViewMode('kniffel'); },
+    setView: function (mode, box) {
+      setTableViewMode('kniffel', mode, box || $('gameActions'),
+        'Würfel-Tisch geneigt wie echt, Würfel mit Tiefe');
+    } };
   window.FLIVANTO_GAMES_ROOM.mauMau = { suits: MAU_SUITS, ranks: MAU_RANKS,
     parseCard: mauParseCard, cardLabel: mauCardLabel, suitLabel: mauSuitLabel,
     cardFace: mauCardFace, cardBack: mauCardBack, normalize: normalizeMau,
     legal: mauLegal, actionFor: mauActionFor, isOwnAction: mauIsOwnAction,
     lastMoveText: mauLastMoveText, preview: mauPreview,
-    renderState: renderMauState };
+    renderState: renderMauState,
+    view: function () { return tableViewMode('mau'); },
+    setView: function (mode, box) {
+      setTableViewMode('mau', mode, box || $('gameActions'),
+        'Tisch geneigt wie echt, Stapel mit Tiefe');
+    } };
   window.FLIVANTO_GAMES_ROOM.domino = { max: DOMINO_MAX,
     pips: DOMINO_PIPS, pipColors: DOMINO_PIP_COLORS,
     parseTile: dominoParseTile, tileKey: dominoTileKey,
@@ -7547,7 +7672,12 @@
     answerIndex: quizAnswerIndex, answers: quizAnswers,
     normalize: normalizeQuiz, actionFor: quizActionFor,
     isOwnAction: quizIsOwnAction, lastMoveText: quizLastMoveText,
-    preview: quizPreview, renderState: renderQuizState };
+    preview: quizPreview, renderState: renderQuizState,
+    view: function () { return tableViewMode('quiz'); },
+    setView: function (mode, box) {
+      setTableViewMode('quiz', mode, box || $('gameActions'),
+        'Frage-Karte geneigt wie echt auf dem Tisch');
+    } };
   window.FLIVANTO_GAMES_ROOM.morph = { setHtml: setHtml, setText: setText };
   window.FLIVANTO_GAMES_ROOM.avatar = { safeAvatarUrl: safeAvatarUrl,
     avatarHtml: avatarHtml, seatPerson: seatPerson, botName: botName };
