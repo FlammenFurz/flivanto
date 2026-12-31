@@ -134,6 +134,41 @@ footer .fi{font-size:20px;line-height:1.2}
 .followbtn:disabled,.rail button:disabled{opacity:.55}
 .grid figure{cursor:pointer}
 .composer button:disabled{opacity:.55}
+
+/* Snapshot 27 (KI4): Handy 320-430px. Kopf (Logo+3 Tabs+Suche) war bei
+   320px breiter als der Bildschirm; Rail kollidierte bei niedriger
+   Hoehe mit dem Kopf. Fuss-Beschriftung "Post" wie in der Shell. */
+nav.tabs{overflow:hidden}
+nav.tabs button{min-width:0;overflow:hidden;text-overflow:ellipsis}
+footer button{min-height:48px}
+@media(max-width:430px){
+ header{gap:4px;padding-inline:8px}
+ .logo{font-size:16px}
+ nav.tabs{gap:9px}
+ nav.tabs button{font-size:13px}
+ .icon{width:34px;height:34px;font-size:16px}
+ .mute{top:calc(52px + env(safe-area-inset-top))}
+ .person{gap:9px;padding:10px 11px}
+ .person .pava{width:40px;height:40px;font-size:16px}
+ .followbtn{min-height:40px;padding:8px 12px}
+ .composer button{padding:0 13px}
+}
+@media(max-width:360px){
+ .logo{font-size:15px}
+ nav.tabs{gap:7px}
+ nav.tabs button{font-size:12.5px}
+ footer button{font-size:9.5px}
+ .meta{right:64px}
+}
+@media(max-height:660px){
+ .rail{gap:7px;bottom:80px}
+ .rail .r,.avatar{width:38px;height:38px;font-size:17px}
+ .rail button{font-size:9.5px}
+ .avatar:after{width:16px;height:16px;font-size:12px;bottom:-7px}
+ .meta{bottom:80px}
+ .progress{bottom:68px}
+ #toast{bottom:92px}
+}
 </style></head><body><div id="app">
 <header><div class="logo">🔥<b>Flivanto</b></div>
 <nav class="tabs" aria-label="Feed">
@@ -154,7 +189,7 @@ footer .fi{font-size:20px;line-height:1.2}
 <button data-nav="friends"><span class="fi">👥</span>Freunde</button>
 <button data-nav="dating"><span class="fi">💘</span>Dating</button>
 <button data-nav="create" aria-label="Erstellen oder LIVE starten"><span class="pluswrap"><span class="livebadge">🔴 LIVE</span><span class="plus">+</span></span><span>Erstellen</span></button>
-<button data-nav="inbox"><span class="fi">✉️</span>Posteingang</button>
+<button data-nav="inbox" aria-label="Posteingang"><span class="fi">✉️</span>Post</button>
 <button data-nav="profile"><span class="fi">👤</span>Profil</button>
 </footer></div>
 
