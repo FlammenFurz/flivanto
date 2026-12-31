@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
   <meta name="theme-color" content="#080716">
   <title>Flivanto Live · Spiele · Videochat</title>
   <link rel="stylesheet" href="./live.css">
@@ -27,12 +27,12 @@
           <p class="eyebrow">Spiele. Live. Videochat.</p>
           <h1>Zusammen live.<br><span>Bis 20 Personen.</span></h1>
           <p>Host plus 19 Gäste mit Kamera und Mikrofon. Zuschauer können chatten, Herzen senden, Geschenke geben und als Gast mitspielen.</p>
+          <p class="quick-live">Plus → 🔴 LIVE → <strong>1. Titel</strong> → <strong>2. Start</strong></p>
           <div class="hero-actions">
             <label class="title-field"><span>Live-Titel</span><input id="liveTitle" maxlength="80" value="Spaß haben ab 18+" autocomplete="off" enterkeyhint="go" aria-label="Live-Titel"></label>
             <button id="startLiveBtn" class="primary" type="button">🔴 Live starten</button>
             <button id="refreshRoomsBtn" class="secondary" type="button">Aktualisieren</button>
           </div>
-          <p class="quick-live">In wenigen Sekunden live: <strong>1. Titel</strong> → <strong>2. 🔴 Live starten</strong></p>
           <p id="lobbyMessage" class="message" role="status"></p>
         </div>
 
@@ -177,7 +177,7 @@
               <div class="panel-head">
                 <h2 id="battleHeading">⚔️ Battle · Live gegen Live</h2>
                 <span id="battleStatus" class="badge">Kein Battle</span>
-              </div>
+              <button type="button" class="sheet-close" data-sheet-close aria-label="Battle schließen">×</button></div>
               <div id="battleBody"></div>
             </section>
 
@@ -185,7 +185,7 @@
               <div class="panel-head">
                 <h2 id="giftHeading">🎁 Geschenke im Live</h2>
                 <button id="allGiftsBtn" class="secondary compact" type="button">Alle Geschenke</button>
-              </div>
+              <button type="button" class="sheet-close" data-sheet-close aria-label="Geschenke schließen">×</button></div>
               <div id="giftStrip" class="gift-strip"></div>
               <p class="panel-note">Geschenke geben Battle-Punkte. Herzen zählen im Battle ×3.</p>
             </section>
@@ -194,7 +194,7 @@
               <div class="panel-head">
                 <h2 id="gameHeading">🎮 Spiele im Live</h2>
                 <span id="gameStatus" class="badge">Kein Spiel</span>
-              </div>
+              <button type="button" class="sheet-close" data-sheet-close aria-label="Spiele schließen">×</button></div>
               <p id="gameHint" class="panel-note"></p>
               <div id="gameCatalogWrap">
                 <div class="game-tools">
@@ -213,7 +213,7 @@
 
           <aside class="side-column">
             <section id="guestsPanel" class="panel players-panel" aria-labelledby="playersHeading">
-              <div class="panel-head"><h2 id="playersHeading">🙋 Gäste &amp; Spieler</h2><span id="playerCount" class="badge">0/20</span></div>
+              <div class="panel-head"><h2 id="playersHeading">🙋 Gäste &amp; Spieler</h2><span id="playerCount" class="badge">0/20</span><button type="button" class="sheet-close" data-sheet-close aria-label="Gäste schließen">×</button></div>
               <p class="panel-note">Nur Host und Gäste stehen hier – keine Zuschauer.</p>
               <div id="playerList" class="player-list"></div>
               <div id="guestRequests" class="guest-requests"></div>
@@ -221,7 +221,7 @@
 
 
             <section id="rankingPanel" class="panel ranking-panel" aria-labelledby="rankingHeading">
-              <div class="panel-head"><h2 id="rankingHeading">🏆 Rangliste</h2><span class="badge">Geschenke</span></div>
+              <div class="panel-head"><h2 id="rankingHeading">🏆 Rangliste</h2><span class="badge">Geschenke</span><button type="button" class="sheet-close" data-sheet-close aria-label="Rangliste schließen">×</button></div>
               <ol id="rankingList" class="ranking-list"><li class="empty">Noch keine Geschenke.</li></ol>
             </section>
           </aside>
