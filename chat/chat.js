@@ -1,4 +1,10 @@
-/* Flivanto Snapshot 71 / KI6 (2551–2560) – Zurück geht immer genau
+/* Flivanto Snapshot 74 / KI6 (2851–2860) – Chaträume/Freunde/
+   Dating/Postfach: Kappung überall aus Server-Flags
+   (truncated/has_more) statt Längen-Raterei (Manage-Einladungen/
+   -Anfragen, Bannliste, Admin-Meldungen, Postfach-Badge in
+   loadBadges); Block-Sync kennt truncated (exakt 200 ohne
+   Kappung ist komplett, Entblocken auf anderem Gerät greift).
+   Vorher Snapshot 71 / KI6 (2551–2560) – Zurück geht immer genau
    einen Schritt: Bild/Sheet/Emoji-Panel zuerst, dann Raum-Chat zur
    Liste bzw. Match-Chat ins Postfach, dann Bereich zu Räume; erst
    am Anfang (Raumliste) verlässt Zurück den Bereich zur Shell/App.
@@ -3513,7 +3519,10 @@
       invites.forEach(function (person) {
         state.invitedLocal[roomId + ':' + person.user_id] = true;
       });
-      var invitesRawCapped = Array.isArray(data.invites) && data.invites.length >= 200;
+      /* Snapshot 74 (2853): Server-truncated statt 200er-Raterei. */
+      var invitesRawCapped = typeof data.truncated === 'boolean'
+        ? data.truncated
+        : Array.isArray(data.invites) && data.invites.length >= 200;
       if (!invites.length) {
         inviteBox.appendChild(el('p', 'flvc-note', 'Keine offenen Einladungen.'));
         return;
@@ -3551,8 +3560,10 @@
       if (seq !== state.manageSeq || !state.room || String(state.room.id) !== String(roomId)) return;
       requestBox.replaceChildren();
       var requests = dedupeByUserId(data.join_requests);
-      var requestsRawCapped = Array.isArray(data.join_requests) &&
-        data.join_requests.length >= 200;
+      var requestsRawCapped = typeof data.truncated === 'boolean'
+        ? data.truncated
+        : Array.isArray(data.join_requests) &&
+          data.join_requests.length >= 200;
       if (!requests.length) {
         requestBox.appendChild(el('p', 'flvc-note', 'Keine offenen Beitrittsanfragen.'));
         return;
@@ -3610,7 +3621,9 @@
         state.bansLoaded = state.bansLoaded.concat(freshBans);
         state.bansNoNewPages = freshBans.length
           ? 0 : state.bansNoNewPages + 1;
-        state.bansHasMore = raw.length >= 100 && state.bansNoNewPages < 3;
+        state.bansHasMore = (typeof data.has_more === 'boolean'
+          ? data.has_more : raw.length >= 100) &&
+          state.bansNoNewPages < 3; /* 2853 */
         renderBans(roomId);
       }).catch(function (e) {
       if (seq !== state.manageSeq || !state.room ||
@@ -3803,7 +3816,9 @@
           state.adminNoNewPages = freshReports.length
             ? 0 : state.adminNoNewPages + 1;
           state.adminReportsHasMore =
-            raw.length >= 100 && state.adminNoNewPages < 3;
+            (typeof data.has_more === 'boolean'
+              ? data.has_more : raw.length >= 100) &&
+            state.adminNoNewPages < 3; /* 2853 */
           renderAdminReports(false);
         }).catch(function (e) {
       if (seq !== state.adminSeq || status !== state.adminReportStatus) return;
@@ -4443,7 +4458,7 @@
      kürzerer Liste ist sie vollständig und darf lokale Einträge
      entfernen. Gerade erst selbst Blockierte (Race: Liste wurde vor
      dem Block geholt) bleiben 60 s geschützt. */
-  function syncBlocksFromServer(rawBlocks) {
+  function syncBlocksFromServer(rawBlocks, truncated) { /* 2857 */
     var raw = Array.isArray(rawBlocks) ? rawBlocks : [];
     var now = Date.now();
     /* Snapshot 58: Frisch Entblockte (60 s) darf eine ältere, noch
@@ -4465,7 +4480,9 @@
     Object.keys(seen).forEach(function (id) {
       if (!state.blockedIdsLocal[id]) state.blockedIdsLocal[id] = now;
     });
-    if (raw.length < 200) {
+    /* Snapshot 74 (2857): exakt 200 ohne Kappung ist komplett -
+       truncated=false darf lokale Alt-Eintraege entfernen. */
+    if (truncated === false || (truncated !== true && raw.length < 200)) {
       Object.keys(state.blockedIdsLocal).forEach(function (id) {
         var stamp = Number(state.blockedIdsLocal[id]) || 0;
         if (!seen[id] && now - stamp > 60000) {
@@ -4530,7 +4547,8 @@
       };
       var blocksBeforeFriends = blockedIdSet();
       if (!state.friendsErrors.blocks) {
-        syncBlocksFromServer(all[2] && all[2].blocks);
+        syncBlocksFromServer(all[2] && all[2].blocks,
+          all[2] && all[2].truncated);
       } else if (!Array.isArray(state.blocks)) {
         state.blocks = [];
       }
@@ -6763,7 +6781,7 @@
     return api('/chat-rooms/blocks').then(function (data) {
       if (!fresh()) return;
       var blocksBeforeBadges = blockedIdSet();
-      syncBlocksFromServer(data.blocks);
+      syncBlocksFromServer(data.blocks, data.truncated);
       /* Snapshot 62: Geänderter Block-Stand (anderes Gerät) macht
          die alte Raumliste falsch – ihre unread_count-Werte zählen
          Blockierte noch mit bzw. Entblockte noch nicht. Nur
@@ -6909,8 +6927,10 @@
             return;
           }
           state.inboxUnread = inboxUnreadTotal(data);
-          state.inboxRawCapped =
-            (Array.isArray(data.conversations) ? data.conversations.length : 0) >= 100;
+          /* Snapshot 74 (2858): wie loadInbox Server-truncated. */
+          state.inboxRawCapped = typeof data.truncated === 'boolean'
+            ? data.truncated
+            : (Array.isArray(data.conversations) ? data.conversations.length : 0) >= 100;
           state.inboxBadgePlus = state.inboxRawCapped;
           state.inboxBadgeUnknown = false;
           updateInboxBadge();
