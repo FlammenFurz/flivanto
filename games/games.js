@@ -1,3 +1,20 @@
+// Snapshot 75 (KI3, Aufgaben 2921-2930): alle 8 Spiele erneut
+// komplett durchgespielt. Repariert: zweiter Finger ueberschrieb
+// den Zieh-Anker (Mau-Karte/Figur/Wuerfel/Domino-/Memory-Tisch:
+// Loslassen des ersten Fingers legte/zog/wuerfelte mit falschem
+// Anker, Tisch sprang; Brett: dritter Finger + Finger nach Pinch
+// ohne Anker) - jetzt zaehlt nur der aktive Pointer, Brett
+// verankert den Restfinger nach Pinch neu. Schnell-Chat-Knoepfe
+// blieben im beendeten Raum/ohne Mitgliedschaft aktiv (Chat
+// angeblich aus, Tipp lief in Server-Fehler) - jetzt deaktiviert
+// + sendChat prueft selbst. Revanche-Knopf im Feld fehlte bei
+// Host-Ende bei 6 von 8 Spielen (nur Mensch/Kniffel) - jetzt
+// alle 8 wie der obere Knopf. Brett/Mensch-Zoom <=100% raeumt
+// Schieben weg wie Domino/Memory (74), kein Geist-Versatz.
+// Genau 8 Spiele, Brett genau Handy, Ziehen scrollt nicht,
+// kein Flackern, 3D/2D oben, Wuerfel Spielerfarbe, Mitte
+// App-Logo Farbseiten, Wuerfeln erst nach Zugende, Bot
+// Tim/Lisa normal, Bot-Platz uebernehmen bleiben.
 // Snapshot 74 (KI3, Aufgaben 2821-2830): alle 8 Spiele erneut
 // komplett durchgespielt. Repariert: Domino/Memory-Zoom bis
 // 130% schnitt die Tischraender ab und sie waren unerreichbar
@@ -3926,6 +3943,11 @@
     var chatOff = room.status === 'finished' || !me;
     $('chatInput').disabled = chatOff;
     $('chatSend').disabled = chatOff || chatBusy70;
+    // Snapshot 75: Schnellnachrichten wie Eingabe/Senden sperren
+    // (beendeter Raum/Nicht-Mitglied) statt Server-Fehler beim Tipp.
+    document.querySelectorAll('[data-quick]').forEach(function (b) {
+      b.disabled = chatOff || chatBusy70;
+    });
     setText($('chatHint'), room.status === 'finished'
       ? 'Raum beendet – Chat ist nur noch lesbar.'
       : !me ? 'Erst beitreten, dann kannst du im Spiel-Chat schreiben.'
@@ -4325,7 +4347,10 @@
   function wireBoardView(box, ignoreSelector) {
     box.querySelectorAll('[data-board]').forEach(function (r) {
       r.oninput = function () {
-        if (r.dataset.board === 'zoom') boardView.zoom = Number(r.value) / 100;
+        if (r.dataset.board === 'zoom') {
+          boardView.zoom = Number(r.value) / 100;
+          if (boardView.zoom <= 1) { boardView.panX = 0; boardView.panY = 0; }
+        }
         else boardView[r.dataset.board] = Number(r.value);
         applyBoardView(box);
       };
@@ -4338,7 +4363,9 @@
     });
     var lz = box.querySelector('[data-ludo-zoom]');
     if (lz) lz.oninput = function () {
-      ludoZoom = Number(lz.value) / 100; applyLudoView(box);
+      ludoZoom = Number(lz.value) / 100;
+      if (ludoZoom <= 1) { ludoPanX = 0; ludoPanY = 0; }
+      applyLudoView(box);
     };
     var reset = box.querySelector('[data-board-reset]');
     if (reset) reset.onclick = function () {
@@ -4362,6 +4389,10 @@
     function isLudo() { return scene.dataset.viewKind === 'ludo'; }
     scene.addEventListener('pointerdown', function (e) {
       if (st8.ignoreSelector && e.target.closest(st8.ignoreSelector)) return;
+      // Snapshot 75: dritter Finger darf Pinch/Anker nicht
+      // ueberschreiben (Brett sprang, dragged blieb haengen).
+      if (Object.keys(st8.pointers).length >= 2 &&
+          !st8.pointers[e.pointerId]) return;
       e.preventDefault(); // kein Seiten-Scroll beim Brett-Ziehen
       // Snapshot 67: Pointer-Capture wie Figur/Karte/Wuerfel.
       // Ohne Capture endete das Ziehen ausserhalb der Szene
@@ -4419,6 +4450,16 @@
         delete st8.pointers[e.pointerId];
         if (Object.keys(st8.pointers).length < 2) st8.pinch = null;
         st8.drag = null;
+        // Snapshot 75: Nach Pinch bleibt ein Finger auf dem Brett -
+        // neu verankern statt tot (Ziehen ging erst nach Loslassen).
+        var rest75 = Object.keys(st8.pointers);
+        if (ev === 'pointerup' && rest75.length === 1) {
+          var rp75 = st8.pointers[rest75[0]];
+          st8.drag = { x: rp75.x, y: rp75.y, spin: boardView.spin,
+            tilt: isLudo() ? ludoTilt : boardView.tilt,
+            panX: isLudo() ? ludoPanX : boardView.panX,
+            panY: isLudo() ? ludoPanY : boardView.panY };
+        }
         // Abbruch = kein Click danach: Sperre nicht stehen lassen.
         if (ev === 'pointercancel') st8.dragged = false;
       });
@@ -4603,7 +4644,7 @@
           ' – ' + esc(rk.score) + ' Punkte' + (rk.seat === room.mySeat ? ' (du)' : '') +
           '</span></span></li>';
       }).join('') + '</ol>';
-    if (finished && room.status === 'finished')
+    if (room.status === 'finished') // 75: auch Host-Ende, wie oberer Knopf
       html += '<div class="roombtns"><button type="button" class="playbtn" ' +
         'data-c4-rematch="1" data-focus-key="c4-rematch">🔁 Revanche: neuen Raum, gleiches Spiel</button></div>';
     if (room.status === 'playing' && me && me.spectator)
@@ -4850,7 +4891,7 @@
           ' – ' + esc(rk.score) + ' Punkte' + (rk.seat === room.mySeat ? ' (du)' : '') +
           '</span></span></li>';
       }).join('') + '</ol>';
-    if (finished && room.status === 'finished')
+    if (room.status === 'finished') // 75: auch Host-Ende, wie oberer Knopf
       html += '<div class="roombtns"><button type="button" class="playbtn" ' +
         'data-ttt-rematch="1" data-focus-key="ttt-rematch">🔁 Revanche: neuen Raum, gleiches Spiel</button></div>';
     if (room.status === 'playing' && me && me.spectator)
@@ -5850,7 +5891,7 @@
           ' – ' + esc(r.score) + ' Punkte' + (r.seat === room.mySeat ? ' (du)' : '') +
           '</span></span></li>';
       }).join('') + '</ol>';
-    if (finished && room.status === 'finished')
+    if (room.status === 'finished') // 75: auch Host-Ende, wie oberer Knopf
       html += '<div class="roombtns"><button type="button" class="playbtn" ' +
         'data-mau-rematch="1" data-focus-key="mau-rematch">🔁 Revanche: neuen Raum, gleiches Spiel</button></div>';
     var otherActions = actions.map(function (a, i) { return { a: a, i: i }; })
@@ -5900,15 +5941,15 @@
       };
       // Hochziehen zum Legen (Touch/Maus), sonst schnappt sie zurueck.
       b.onpointerdown = function (e) {
-        if (b.disabled) return;
+        if (b.disabled || b._mauDrag74) return; // 75: nur 1 Finger
         e.preventDefault();
-        b._mauDrag74 = { x: e.clientX, y: e.clientY };
+        b._mauDrag74 = { id: e.pointerId, x: e.clientX, y: e.clientY };
         b._mauDragged74 = false;
         try { b.setPointerCapture(e.pointerId); } catch (err) {}
       };
       b.onpointermove = function (e) {
         var start = b._mauDrag74;
-        if (!start || reducedMotion()) return;
+        if (!start || e.pointerId !== start.id || reducedMotion()) return;
         var dx = e.clientX - start.x, dy = e.clientY - start.y;
         if (Math.hypot(dx, dy) > 8) {
           b._mauDragged74 = true;
@@ -5920,6 +5961,9 @@
       };
       function endDrag(e, commit) {
         var start = b._mauDrag74;
+        // 75: Loslassen des zweiten Fingers darf nicht mit
+        // falschem Anker legen (dy vom fremden Finger).
+        if (start && e.pointerId !== start.id) return;
         var dy = start ? e.clientY - start.y : 0;
         var wasDragged = !!b._mauDragged74;
         b._mauDrag74 = null;
@@ -6390,7 +6434,7 @@
           ' – ' + esc(r.score) + ' Punkte' + (r.seat === room.mySeat ? ' (du)' : '') +
           '</span></span></li>';
       }).join('') + '</ol>';
-    if (finished && room.status === 'finished')
+    if (room.status === 'finished') // 75: auch Host-Ende, wie oberer Knopf
       html += '<div class="roombtns"><button type="button" class="playbtn" ' +
         'data-domino-rematch="1" data-focus-key="domino-rematch">🔁 Revanche: neuen Raum, gleiches Spiel</button></div>';
     var otherActions = actions.map(function (a, i) { return { a: a, i: i }; })
@@ -6600,15 +6644,18 @@
     scene.addEventListener('pointerdown', function (e) {
       if (e.target && e.target.closest &&
           e.target.closest('button,input,a')) return;
+      // Snapshot 75: zweiter Finger ueberschrieb den Anker,
+      // der Tisch sprang beim Loslassen des ersten Fingers.
+      if (st74.drag) return;
       e.preventDefault(); // kein Seiten-Scroll beim Tisch-Ziehen
       try { scene.setPointerCapture(e.pointerId); } catch (err) {}
-      st74.drag = { x: e.clientX, y: e.clientY,
+      st74.drag = { id: e.pointerId, x: e.clientX, y: e.clientY,
         panX: kind === 'domino' ? dominoPanX : memoryPanX,
         panY: kind === 'domino' ? dominoPanY : memoryPanY };
       st74.dragged = false;
     });
     scene.addEventListener('pointermove', function (e) {
-      if (!st74.drag) return;
+      if (!st74.drag || e.pointerId !== st74.drag.id) return;
       var dx = e.clientX - st74.drag.x, dy = e.clientY - st74.drag.y;
       if (!st74.dragged && Math.hypot(dx, dy) < 10) return;
       st74.dragged = true;
@@ -6622,7 +6669,8 @@
       apply();
     });
     ['pointerup', 'pointercancel'].forEach(function (ev) {
-      scene.addEventListener(ev, function () {
+      scene.addEventListener(ev, function (e) {
+        if (!st74.drag || e.pointerId !== st74.drag.id) return;
         st74.drag = null;
         if (ev === 'pointercancel') st74.dragged = false;
       });
@@ -6927,7 +6975,7 @@
           ' – ' + esc(r.score) + ' Punkte' + (r.seat === room.mySeat ? ' (du)' : '') +
           '</span></span></li>';
       }).join('') + '</ol>';
-    if (finished && room.status === 'finished')
+    if (room.status === 'finished') // 75: auch Host-Ende, wie oberer Knopf
       html += '<div class="roombtns"><button type="button" class="playbtn" ' +
         'data-memory-rematch="1" data-focus-key="memory-rematch">🔁 Revanche: neuen Raum, gleiches Spiel</button></div>';
     var otherActions = actions.map(function (a, i) { return { a: a, i: i }; })
@@ -7305,7 +7353,7 @@
           ' – ' + esc(r.score) + ' Punkte' + (r.seat === room.mySeat ? ' (du)' : '') +
           '</span></span></li>';
       }).join('') + '</ol>';
-    if (finished && room.status === 'finished')
+    if (room.status === 'finished') // 75: auch Host-Ende, wie oberer Knopf
       html += '<div class="roombtns"><button type="button" class="playbtn" ' +
         'data-quiz-rematch="1" data-focus-key="quiz-rematch">🔁 Revanche: neuen Raum, gleiches Spiel</button></div>';
     var otherActions = actions.map(function (a, i) { return { a: a, i: i }; })
@@ -7597,23 +7645,27 @@
           e.preventDefault(); if (currentLudoRoll) currentLudoRoll();
         }
       });
-      var sx = null;
+      var sx = null, sxId75 = null;
       d.addEventListener('pointerdown', function (e) {
-        e.preventDefault(); sx = e.clientX + e.clientY;
+        if (sx != null) return; // 75: zweiter Finger kein neuer Anker
+        e.preventDefault(); sx = e.clientX + e.clientY; sxId75 = e.pointerId;
         // Snapshot 66: Capture wie bei Karte/Figur, sonst ging
         // das Ziehen verloren, sobald der Finger den Wuerfel
         // verlaesst (pointerup kam nie am Wuerfel an).
         try { d.setPointerCapture(e.pointerId); } catch (err) {}
       });
       d.addEventListener('pointerup', function (e) {
+        if (e.pointerId !== sxId75) return;
         if (sx != null && Math.abs(e.clientX + e.clientY - sx) > 24 &&
             currentLudoRoll) {
           d._dragRolled66 = true; // Click danach nicht doppelt wuerfeln
           currentLudoRoll();
         }
-        sx = null;
+        sx = null; sxId75 = null;
       });
-      d.addEventListener('pointercancel', function () { sx = null; });
+      d.addEventListener('pointercancel', function (e) {
+        if (e.pointerId === sxId75) { sx = null; sxId75 = null; }
+      });
     });
     // Neuer echter Wurf (auch Bot): genau dieser Spieler-Wuerfel
     // rollt sichtbar und zeigt dann das Server-Ergebnis.
@@ -7648,12 +7700,15 @@
       if (wiredTokens) wiredTokens.add(tok);
       var start = null;
       tok.addEventListener('pointerdown', function (e) {
+        if (start) return; // 75: zweiter Finger kein neuer Anker
         e.preventDefault(); // Bildschirm bleibt fest, nur Figur bewegt sich
         try { tok.setPointerCapture(e.pointerId); } catch (err) {}
-        start = { x: e.clientX, y: e.clientY }; tok._dragged58 = false;
+        start = { id: e.pointerId, x: e.clientX, y: e.clientY };
+        tok._dragged58 = false;
       });
       tok.addEventListener('pointermove', function (e) {
-        if (!start || reducedMotion() || !tok.classList.contains('movable')) return;
+        if (!start || e.pointerId !== start.id || reducedMotion() ||
+            !tok.classList.contains('movable')) return;
         var dx = e.clientX - start.x, dy = e.clientY - start.y;
         if (Math.hypot(dx, dy) > 8) {
           tok._dragged58 = true;
@@ -7663,7 +7718,7 @@
         }
       });
       tok.addEventListener('pointerup', function (e) {
-        if (!start) return;
+        if (!start || e.pointerId !== start.id) return;
         var moved = Math.hypot(e.clientX - start.x, e.clientY - start.y) > 28;
         start = null;
         tok.classList.remove('dragging'); tok.style.transform = '';
@@ -7672,7 +7727,8 @@
           currentMoveToken(Number(tok.dataset.token));
         } else tok._dragged58 = false;
       });
-      tok.addEventListener('pointercancel', function () {
+      tok.addEventListener('pointercancel', function (e) {
+        if (!start || e.pointerId !== start.id) return;
         start = null; tok._dragged58 = false;
         tok.classList.remove('dragging'); tok.style.transform = '';
       });
@@ -8163,6 +8219,15 @@
     // Spielzug blockieren sich nicht mehr gegenseitig.
     if (!currentRoom || !text || chatBusy70) {
       if (currentRoom && !text) roomMsg('Bitte erst eine Nachricht schreiben.');
+      return;
+    }
+    // Snapshot 75: Chat aus = wirklich aus (beendet/Nicht-Mitglied),
+    // auch fuer Schnellnachrichten - ehrlich statt Server-Fehler.
+    if (currentRoom.status === 'finished') {
+      roomMsg('Raum beendet – Chat ist nur noch lesbar.'); return;
+    }
+    if (!meInRoom()) {
+      roomMsg('Erst einem Raum beitreten, dann geht der Spiel-Chat.');
       return;
     }
     var chatRoom70 = currentRoom.id;

@@ -1731,3 +1731,12 @@ body.playing-room .chat-open71{margin:4px 0;min-height:40px}
    wie beim Brett. Revanche-Knopf jetzt auch Mensch/Kniffel
    im Feld, Mau-Karte haengt nach Re-Render nicht mehr. */
 .domino-scene,.memory-scene{touch-action:none;overscroll-behavior:contain}
+
+/* Snapshot 75 (KI3, 2921-2930): alle 8 Spiele erneut komplett
+   durchgespielt. Nur der aktive Pointer zaehlt beim Ziehen
+   (Mau/Figur/Wuerfel/Domino-/Memory-Tisch/Brett, JS) - zweiter
+   Finger ueberschreibt keinen Anker mehr, Bildschirm scrollt
+   nie mit. Schnell-Chat-Knoepfe im beendeten Raum deaktiviert
+   wie Eingabe/Senden, Revanche im Feld bei allen 8 auch bei
+   Host-Ende. Genau 8 Spiele, kein neues. */
+.quickrow .detailbtn:disabled{opacity:.45;cursor:not-allowed}
