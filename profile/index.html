@@ -11,7 +11,12 @@
      Einbinden: dieses Markup + profile.css + profile.js in die App
      uebernehmen, oder als eigene Seite ausliefern. Die API-Basis
      (Standard: /api) kann per data-api-base am Root gesetzt werden. -->
-<main id="flv-profile-root" class="flv" data-api-base="/api">
+<!-- Nachrichtenblasen-Design (Snapshot 22): Auswahl oben im Direktnachrichten-Chat,
+     data-bubble-design wird von profile.js am Root/Chat/jeder Blase gepflegt.
+     Hook fuer Backend: window.setBubbleDesign(id) bzw.
+     FlivantoProfile.setBubbleDesign, Event "flivanto:bubble-design",
+     optional window.FlivantoHooks.onBubbleDesignChange(detail). -->
+<main id="flv-profile-root" class="flv" data-api-base="/api" data-bubble-design="standard">
   <header class="flv-top">
     <div class="flv-logo">🔥 Flivanto</div>
     <nav class="flv-tabs" role="tablist" aria-label="Bereiche">
@@ -24,11 +29,89 @@
 
   <section id="flv-view-profile" class="flv-view"></section>
   <section id="flv-view-friends" class="flv-view" hidden></section>
+
+  <!-- Flivo, der Flivanto-Assistent: fest im Posteingang verankert
+       (sichtbar nur bei view=inbox, von profile.js umgeschaltet), damit
+       er jeden Neuaufbau der Posteingang-Liste ueberlebt.
+       Schnittstelle fuer die Antwort-Logik (KI2): siehe Kommentar
+       "Flivo" in profile.js (window.FlivantoFlivo.setHandler,
+       Event flivanto:flivo-send, optional data-flivo-endpoint). -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <linearGradient id="flv-flivo-grad" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stop-color="#ff2e88"/><stop offset=".55" stop-color="#8b3dff"/>
+        <stop offset="1" stop-color="#22c8ff"/>
+      </linearGradient>
+      <symbol id="flv-flivo-face" viewBox="0 0 64 64">
+        <path d="M32 3c3 9 18 15 18 33a18 18 0 1 1-36 0C14 22 27 15 32 3Z"
+              fill="url(#flv-flivo-grad)"/>
+        <circle cx="25" cy="38" r="3.2" fill="#fff"/>
+        <circle cx="39" cy="38" r="3.2" fill="#fff"/>
+        <path d="M25 46c2.4 2.6 11.6 2.6 14 0" fill="none" stroke="#fff"
+              stroke-width="3" stroke-linecap="round"/>
+        <circle cx="50" cy="12" r="3" fill="#22c8ff"/>
+      </symbol>
+    </defs>
+  </svg>
+  <div id="flv-flivo-wrap" class="flv-flivo-wrap" hidden>
+    <button type="button" id="flv-flivo-entry" class="flv-flivo-entry"
+            aria-haspopup="dialog" aria-controls="flv-flivo-panel">
+      <span class="flv-flivo-ava" aria-hidden="true">
+        <svg><use href="#flv-flivo-face"/></svg><i class="flv-flivo-dot"></i>
+      </span>
+      <span class="flv-flivo-entry-tx">
+        <b>Flivo <em>Assistent</em></b>
+        <span>Frag mich zu Flivanto – Dating, Freunde, Posteingang …</span>
+      </span>
+      <span class="flv-flivo-open" aria-hidden="true">Chat&nbsp;›</span>
+    </button>
+  </div>
+
   <section id="flv-view-inbox" class="flv-view" hidden></section>
   <section id="flv-view-dating" class="flv-view" hidden></section>
+
+  <!-- Flivo-Chat: kompaktes Bottom-Sheet, Oeffnen/Schliessen/Senden in profile.js -->
+  <div id="flv-flivo-backdrop" class="flv-flivo-backdrop" hidden></div>
+  <section id="flv-flivo-panel" class="flv-flivo-panel" role="dialog" aria-modal="true"
+           aria-labelledby="flv-flivo-title" hidden>
+    <header class="flv-flivo-head">
+      <span class="flv-flivo-ava sm" aria-hidden="true">
+        <svg><use href="#flv-flivo-face"/></svg><i class="flv-flivo-dot"></i>
+      </span>
+      <span class="flv-flivo-head-tx">
+        <b id="flv-flivo-title">Flivo</b>
+        <span>Dein Flivanto-Assistent</span>
+      </span>
+      <button type="button" id="flv-flivo-clear" class="flv-flivo-icon"
+              aria-label="Chatverlauf löschen" title="Chatverlauf löschen">↺</button>
+      <button type="button" id="flv-flivo-close" class="flv-flivo-icon"
+              aria-label="Flivo-Chat schließen" title="Schließen">✕</button>
+    </header>
+    <div id="flv-flivo-messages" class="flv-flivo-msgs" role="log" aria-live="polite"
+         aria-label="Nachrichten mit Flivo">
+      <div class="flv-flivo-msg bot" data-flivo-welcome>Hi, ich bin Flivo 🔥 Frag mich etwas zu Flivanto – zum Beispiel zu Dating, Freunden oder deinem Posteingang.</div>
+    </div>
+    <p id="flv-flivo-status" class="flv-flivo-status" role="status" aria-live="polite" hidden></p>
+    <div class="flv-flivo-chips" aria-label="Vorschläge">
+      <button type="button" data-flivo-prompt="Wie erstelle ich ein Dating-Profil?">💘 Dating-Profil</button>
+      <button type="button" data-flivo-prompt="Wie finde ich Freunde?">👥 Freunde finden</button>
+      <button type="button" data-flivo-prompt="Was sehe ich im Posteingang?">📥 Posteingang</button>
+    </div>
+    <form id="flv-flivo-form" class="flv-flivo-send">
+      <label class="flv-flivo-sr" for="flv-flivo-input">Nachricht an Flivo</label>
+      <input id="flv-flivo-input" maxlength="1000" placeholder="Frag Flivo …"
+             autocomplete="off" enterkeyhint="send">
+      <button type="submit" id="flv-flivo-send" disabled>Senden</button>
+    </form>
+    <p class="flv-flivo-note">Der Verlauf bleibt nur in dieser Ansicht.</p>
+  </section>
 
   <div id="flv-toast" class="flv-toast" role="status" aria-live="polite" hidden></div>
 </main>
 <script src="profile.js" defer></script>
+<!-- Flivo-Antwort-Logik (KI2): stellt window.FlivoAssistant bereit,
+     profile.js nutzt FlivoAssistant.answer() im Flivo-Chat. Kein
+     #flivo-root hier, damit keine zweite Flivo-UI entsteht. -->
+<script src="assistant.js" defer></script>
 </body>
 </html>
