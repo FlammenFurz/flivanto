@@ -2,7 +2,7 @@
 // /api/ und /examples/ nie cachen (Beispiel-Videos nur hinter Login,
 // nach Logout nicht offline abspielbar), nur GET + 200 cachen
 // (keine 206-Range-Antworten).
-const VERSION='2026.12.31-4';
+const VERSION='2026.12.31-8';
 const CACHE='flivanto-'+VERSION;
 const CORE=['/','/index.html','/manifest.webmanifest'];
 self.addEventListener('install',e=>{
