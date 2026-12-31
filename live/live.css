@@ -1313,3 +1313,11 @@ button.mau-draw-pile:not(:disabled):hover .mau-back-card,button.mau-draw-pile:no
 #activeGame .board-wrap,#activeGame .ludo-board,#activeGame .c4-board,
 #activeGame .ttt-board,#activeGame .memory-board{max-width:min(94vw,52dvh);margin-left:auto;margin-right:auto}
 body.in-room .panel{overscroll-behavior:contain}
+
+/* Snapshot 64 (KI5, 1841-1850): Live kurz erklaeren am Lobby-Anfang,
+   kompakt, ausblendbar (Lobby bleibt einfach). */
+.live-explainer{width:100%;padding:12px 14px;border-radius:16px;border:1px solid var(--line);background:rgba(255,255,255,.05)}
+.live-explainer-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.live-explainer-head h2{margin:0;font-size:17px}
+.live-explainer-list{margin:8px 0 0;padding:0;list-style:none;display:grid;gap:6px;font-size:14px;line-height:1.4}
+.live-explainer-show{align-self:flex-start}

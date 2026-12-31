@@ -882,7 +882,7 @@
     // groesserer Zaehler wuerde Leute zeigen, die nicht (mehr) da sind.
     if(Array.isArray(room?.participants)) return viewers(room).length;
     const counted = Number(room?.viewer_count);
-    return Number.isFinite(counted) ? Math.max(0,counted) : 0;
+    return Number.isFinite(counted) ? Math.max(0,Math.floor(counted)) : 0;
   }
   function showReconnect(on,text){
     if(!els.reconnectBar) return;
@@ -4657,6 +4657,26 @@
 
 
   function bind(){
+    /* Snapshot 64 (KI5, 1841-1850): Live kurz erklaeren am Anfang der
+       Lobby (selbst starten, zuschauen, Gast bis 20, Geschenke nur im
+       Live, YouTube stoppt bei Live). Ausblendbar, Wahl gemerkt, damit
+       die Lobby danach einfach bleibt; jederzeit wieder oeffnen.
+       Geschenke-Zahl kommt aus dem echten Katalog (71), nicht getippt. */
+    const explainer = $('#liveExplainer'), explainerShow = $('#liveExplainerShowBtn');
+    const setExplainer = hidden => {
+      if(explainer) explainer.hidden = hidden;
+      if(explainerShow) explainerShow.hidden = !hidden;
+      try{ localStorage.setItem('flivanto-live-explainer-hidden', hidden ? '1' : '0'); }catch(e){}
+    };
+    let explainerHidden = false;
+    try{ explainerHidden = localStorage.getItem('flivanto-live-explainer-hidden') === '1'; }catch(e){}
+    if(explainer) explainer.hidden = explainerHidden;
+    if(explainerShow) explainerShow.hidden = !explainerHidden;
+    $('#liveExplainerHideBtn')?.addEventListener('click', () => setExplainer(true));
+    explainerShow?.addEventListener('click', () => setExplainer(false));
+    const giftCountTxt = String(gifts.length);
+    const egc = $('#explainerGiftCount'); if(egc) egc.textContent = giftCountTxt;
+    const gc = $('#giftCount'); if(gc) gc.textContent = giftCountTxt;
     $('#startLiveBtn').onclick = startLive;
     $('#refreshRoomsBtn').onclick = loadRooms;
     $('#flipCameraBtn').onclick = flipCamera;

@@ -23,6 +23,17 @@
 
     <main>
       <section id="lobbyView" class="lobby lobby-simple">
+        <section id="liveExplainer" class="live-explainer" aria-labelledby="liveExplainerHeading">
+          <div class="live-explainer-head"><h2 id="liveExplainerHeading">🔴 Live kurz erklärt</h2><button id="liveExplainerHideBtn" class="secondary compact" type="button">Verstanden</button></div>
+          <ul class="live-explainer-list">
+            <li>🎥 <strong>Selbst starten:</strong> Kamera antippen, Titel wählen, „Live starten“ – du bist Host.</li>
+            <li>👁 <strong>Zuschauen:</strong> Unten ein echtes Live antippen. Kamera und Mikro bleiben aus.</li>
+            <li>🙋 <strong>Gast werden:</strong> Im Live anfragen, Host entscheidet. Im Video: Host + bis 19 Gäste, also 20 Leute.</li>
+            <li>🎁 <strong>Geschenke nur im Live:</strong> <span id="explainerGiftCount">71</span> Geschenke, nur an den Host, nie an dich selbst.</li>
+            <li>▶️ <strong>YouTube stoppt:</strong> Sobald du ein Live startest oder anschaust, geht YouTube aus.</li>
+          </ul>
+        </section>
+        <button id="liveExplainerShowBtn" class="secondary compact live-explainer-show" type="button" hidden>❓ Live kurz erklärt</button>
         <div class="preview-wrap" id="previewWrap" role="button" tabindex="0" aria-label="Kamera und Mikrofon für die Vorschau einschalten" title="Kamera antippen">
           <video id="localPreviewBg" class="preview-bg" autoplay muted playsinline disablepictureinpicture aria-hidden="true" tabindex="-1"></video>
           <video id="localPreview" autoplay muted playsinline disablepictureinpicture aria-label="Kamera-Bild"></video>
@@ -152,7 +163,7 @@
 
             <section id="giftPanel" class="panel gift-panel" aria-labelledby="giftHeading">
               <div class="panel-head">
-                <h2 id="giftHeading">🎁 Geschenke im Live</h2>
+                <h2 id="giftHeading">🎁 <span id="giftCount">71</span> Geschenke im Live</h2>
                 <button id="allGiftsBtn" class="secondary compact" type="button">Alle Geschenke</button>
               <button type="button" class="sheet-close" data-sheet-close aria-label="Geschenke schließen">×</button></div>
               <div id="giftStrip" class="gift-strip"></div>
