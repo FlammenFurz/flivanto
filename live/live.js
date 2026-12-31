@@ -20,7 +20,9 @@
     leaving:false, rejoining:false, giftSending:false, chatSending:false, gameBusy:'', likeErrorAt:0, leaveArmAt:0, roomsLoading:false,
     roomGen:0, mediaGen:0, followBusy:false, guestBusy:false, decideBusy:new Set(), flipBusy:false,
     screenBusy:false, shareBusy:false, battleBusy:false, giftPending:{}, likeSince:0, leavePromise:null,
-    playersSig:'', rankingSig:'', signalChain:Promise.resolve(), tapInFlight:0, mediaToggleAt:0
+    playersSig:'', rankingSig:'', signalChain:Promise.resolve(), tapInFlight:0, mediaToggleAt:0,
+    currentLive:null, startArmAt:0, guestRequestedAt:0, guestStatusSeen:'', guestWaitCancelledFor:null,
+    removeArm:{id:0,at:0}, chatPending:null, likesShown:0, pollFails:0, hostHeartHint:false, reconnectBusy:false
   };
 
   const els = {
@@ -40,6 +42,8 @@
     hostAvatar: $('#hostAvatar'), hostName: $('#hostName'), hostHearts: $('#hostHearts'),
     followHostBtn: $('#followHostBtn'), viewerPill: $('#viewerPill'),
     rankChip: $('#rankChip'), guestReqChip: $('#guestReqChip'), guestReqBar: $('#guestReqBar'),
+    viewerList: $('#viewerList'), viewerCount: $('#viewerCount'),
+    reconnectBar: $('#reconnectBar'), reconnectText: $('#reconnectText'), rejoinBtn: $('#rejoinLiveBtn'),
     toolsBtn: $('#toolsBtn'), toolsMenu: $('#toolsMenu')
   };
 
@@ -619,9 +623,17 @@
     try{
       const data = await api('/live'); rememberIce(data); state.rooms = data.live || [];
       setConnection(true,'Verbunden'); renderRooms();
-      if(data.current_live && !state.room) els.lobbyMessage.textContent = 'Du bist bereits in einem Live. Tippe auf Beitreten.';
+      state.currentLive = data.current_live || null;
+      if(els.rejoinBtn){
+        const show = !!state.currentLive && !state.room;
+        els.rejoinBtn.hidden = !show;
+        if(show) els.rejoinBtn.textContent = state.currentLive.host_id && (state.currentLive.participants || []).some(x=>x.is_me && x.role==='host')
+          ? '↩️ Zurück in mein Live' : '↩️ Zurück ins Live';
+      }
+      if(state.currentLive && !state.room) els.lobbyMessage.textContent = 'Du bist bereits in einem Live. Tippe auf „Zurück ins Live“.';
     }catch(e){
-      state.rooms = []; renderRooms(); setConnection(false,'Nicht verbunden');
+      state.rooms = []; state.currentLive = null; if(els.rejoinBtn) els.rejoinBtn.hidden = true;
+      renderRooms(); setConnection(false,'Nicht verbunden');
       els.lobbyMessage.textContent = e.status === 401 || e.status === 403
         ? 'Bitte zuerst registrieren oder anmelden. Live ist ab 18.'
         : e.message;
@@ -636,7 +648,7 @@
     els.roomList.innerHTML = state.rooms.map(room => `
       <article class="room-card">
         <div><h3>${esc(room.title || 'Flivanto Live')}</h3>
-        <p>${esc(room.host_display_name || room.host_username || 'Host')} · ${Number(room.viewer_count || 0)} Zuschauer · ${publishers(room).length}/20 im Videochat</p></div>
+        <p>${esc(room.host_display_name || room.host_username || 'Host')} · ${viewerCountOf(room)} Zuschauer · ${publishers(room).length}/20 im Videochat</p></div>
         <button class="primary compact" type="button" data-join="${esc(room.id)}">Beitreten</button>
       </article>`).join('');
     $$('[data-join]',els.roomList).forEach(b=>b.onclick=()=>joinRoom(b.dataset.join));
@@ -647,12 +659,34 @@
   function players(room = state.room){
     return (room?.participants || []).filter(p=>['host','guest'].includes(p.role)).slice(0,MAX_PEOPLE);
   }
+  function viewers(room = state.room){
+    return (room?.participants || []).filter(p=>p.role === 'viewer');
+  }
+  function viewerCountOf(room = state.room){
+    // Ehrlich zaehlen: der Server meldet viewer_count = alle Teilnehmer
+    // (inkl. Host/Gaeste). Zuschauer sind nur role='viewer'.
+    if(Array.isArray(room?.participants)) return viewers(room).length;
+    return Math.max(0,Number(room?.viewer_count || 0));
+  }
+  function showReconnect(on,text){
+    if(!els.reconnectBar) return;
+    els.reconnectBar.hidden = !on;
+    if(on && text && els.reconnectText) els.reconnectText.textContent = text;
+  }
   function isHost(){ return !!state.me && state.room?.host_id === state.me.user_id; }
   function isPublisher(){ return !!state.me?.publishing && ['host','guest'].includes(state.me.role); }
 
   async function startLive(){
     if(state.busy) return;
     if(state.room){ toast('Du bist schon in einem Live.'); return; }
+    const ownLiveRunning = state.currentLive
+      && (state.currentLive.participants || []).some(x=>x.is_me && x.role === 'host');
+    if(ownLiveRunning && Date.now() - state.startArmAt > 4000){
+      state.startArmAt = Date.now();
+      els.lobbyMessage.textContent = 'Du hast schon ein Live laufen. Tippe auf „Zurück ins Live“ – oder nochmal auf „Live starten“, dann endet das alte Live und ein neues beginnt.';
+      toast('Altes Live läuft noch. Nochmal tippen startet neu.');
+      return;
+    }
     state.busy = true;
     $$('[data-join]',els.roomList).forEach(b=>setBusy(b,true));
     const btn = $('#startLiveBtn');
@@ -663,11 +697,17 @@
       if(state.leavePromise) await state.leavePromise;
       await enableMedia();
       els.lobbyMessage.textContent = 'Live wird geöffnet …';
-      const data = await api('/live/start',{method:'POST',body:{title:els.title.value.trim() || 'Flivanto Live'}});
+      const data = await api('/live/start',{method:'POST',body:{title:els.title.value.trim() || 'Flivanto Live',force_new:!!ownLiveRunning}});
       if(!data.room?.id) throw new Error('Live konnte nicht geöffnet werden. Bitte erneut tippen.');
       rememberIce(data); enterRoom(data.room); toast(state.mediaNotice || 'Du bist live.');
       els.lobbyMessage.textContent = '';
-    }catch(e){ toast(e.message); els.lobbyMessage.textContent = e.message; }
+    }catch(e){
+      const msg = e.code === 'network'
+        ? 'Nicht sicher, ob das Live gestartet ist. Die Liste wird aktualisiert – läuft es, tippe auf „Zurück ins Live“ statt neu zu starten.'
+        : e.message;
+      toast(msg); els.lobbyMessage.textContent = msg;
+      if(e.code === 'network') loadRooms();
+    }
     finally{ state.busy = false; $$('[data-join]',els.roomList).forEach(b=>setBusy(b,false));
       if(btn){ btn.disabled = false; btn.classList.remove('is-busy'); btn.removeAttribute('aria-busy'); btn.textContent = oldText; } }
   }
@@ -680,7 +720,7 @@
     setBusy($('#startLiveBtn'),true);
     if(btn) btn.textContent = 'Beitritt …';
     try{
-      if(state.room) await leaveRoom(false,true); // erst Server-Leave, sonst loescht er den neuen Beitritt
+      if(state.room && !(await leaveRoom(false,false))) return; // Host: erst bestaetigen, eigenes Live endet sonst still
       else if(state.leavePromise) await state.leavePromise;
       const known = state.rooms.find(r=>String(r.id) === String(roomId));
       const myRole = known?.participants?.find(x=>x.is_me)?.role;
@@ -688,7 +728,11 @@
       if(!data.room?.id) throw new Error('Beitritt nicht möglich. Bitte erneut tippen.');
       rememberIce(data); enterRoom(data.room);
     }catch(e){
-      toast(e.message); els.lobbyMessage.textContent = e.message;
+      const msg = e.code === 'network'
+        ? 'Beitritt nicht sicher angekommen. Die Liste wird aktualisiert – bist du schon drin, tippe auf „Zurück ins Live“.'
+        : e.message;
+      toast(msg); els.lobbyMessage.textContent = msg;
+      if(e.code === 'network') loadRooms();
     }
     finally{
       state.busy = false;
@@ -704,6 +748,10 @@
     state.leaving = false; state.leaveArmAt = 0; state.likeQueue = 0; clearTimeout(state.likeTimer);
     state.battleRooms = []; state.battleRoomsAt = 0; state.gameSig = ''; state.catalogSig = '';
     state.selectedFrom = null; els.giftMessage.textContent = '';
+    state.likesShown = 0; state.pollFails = 0; state.hostHeartHint = false;
+    state.guestRequestedAt = 0; state.guestStatusSeen = ''; state.guestWaitCancelledFor = null;
+    state.removeArm = {id:0,at:0}; showReconnect(false);
+    if(els.rejoinBtn) els.rejoinBtn.hidden = true;
     if(state.hostFollow && state.hostFollow.hostId !== room.host_id) state.hostFollow = null;
     els.chatInput.value = '';
     els.lobby.hidden = true; els.roomView.hidden = false; setImmersive(true); els.chatList.innerHTML = '<p class="empty" id="chatEmpty">Noch keine Nachrichten. Schreib die erste!</p>'; state.battleSig='';
@@ -711,12 +759,12 @@
     history.replaceState(null,'','#live/' + encodeURIComponent(room.id));
   }
   async function leaveRoom(end = false, force = false){
-    if(state.leaving) return;
+    if(state.leaving){ if(state.leavePromise) await state.leavePromise; return true; }
     if(!force && state.room && isHost() && Date.now() - state.leaveArmAt > 3500){
       state.leaveArmAt = Date.now();
       toast(end ? 'Live wirklich beenden? Nochmal auf ⏹️ tippen.'
                 : 'Als Host beendest du das Live für alle. Nochmal tippen zum Beenden.');
-      return;
+      return false;
     }
     state.leaving = true;
     const wasHost = isHost();
@@ -724,7 +772,7 @@
     const gen = ++state.roomGen;
     // Sofort, nicht erst nach der Server-Antwort: Kamera/Mikro wirklich
     // aus, Peers zu, zurueck in die Lobby. Kein Haengen bei schlechtem Netz.
-    setImmersive(false); setArrangeMode(false);
+    setImmersive(false); setArrangeMode(false); showReconnect(false); state.pollFails = 0;
     stopPolling(); closeAllPeers(); stopMedia();
     clearTimeout(state.likeTimer); state.likeQueue = 0; state.likeSince = 0;
     if(els.giftDialog.open) els.giftDialog.close();
@@ -749,6 +797,7 @@
       : 'Live hier beendet. Der Server war nicht erreichbar, das Live endet dort spätestens nach kurzer Zeit von selbst.');
     else if(!serverOk && roomId) toast('Du bist raus. Der Server war nicht erreichbar und räumt dich gleich aus dem Live.');
     loadRooms();
+    return true;
   }
   async function recoverRoom(roomId){
     // Teilnehmer-Eintrag kann ablaufen (Handy im Hintergrund, Timer
@@ -786,6 +835,10 @@
       if(e.status === 404){ toast('Dieses Live ist beendet.'); leaveRoom(false,true); }
       else if(e.status === 403 && e.code === 'not_in_live') recoverRoom(roomId);
       else if(e.status === 403 && e.code === 'guest_not_approved') pollRoom();
+      else if(e.code === 'network'){
+        state.pollFails++;
+        if(state.pollFails >= 2) showReconnect(true,'Verbindung unterbrochen. Wir versuchen es weiter – Chat und Herzen können gerade ausfallen.');
+      }
     }
   }
   async function pollRoom(){
@@ -810,10 +863,15 @@
         state.signalChain = state.signalChain.then(()=>handleSignal(signal,roomId)).catch(()=>{});
       }
       setConnection(true,'Live verbunden');
+      state.pollFails = 0; showReconnect(false);
       maybeBecomeGuest();
     }catch(e){
       if(state.room?.id !== roomId || state.leaving) return;
       setConnection(false,'Verbindung prüfen');
+      if(e.code === 'network'){
+        state.pollFails++;
+        if(state.pollFails >= 2) showReconnect(true,'Verbindung unterbrochen. Wir versuchen es weiter – Chat und Herzen können gerade ausfallen.');
+      }
       if(e.status === 404){ toast('Dieses Live ist beendet.'); leaveRoom(false,true); }
       else if(e.status === 403 && e.code === 'not_in_live'){
         if(!(await recoverRoom(roomId)) && state.room?.id === roomId){
@@ -826,16 +884,36 @@
   function updateRoom(room){
     const beforePublishing = isPublisher();
     state.room = room;
-    state.me = (room.participants || []).find(p=>p.is_me) || state.me;
+    const foundMe = (room.participants || []).find(p=>p.is_me);
+    if(foundMe) state.me = foundMe;
+    else if(state.me && Array.isArray(room.participants))
+      state.me = {...state.me, role:'viewer', publishing:false}; // nicht mehr gelistet = nicht mehr senden
     els.roomTitle.textContent = room.title || 'Flivanto Live';
-    els.roomMeta.textContent = `${room.host_display_name || room.host_username || 'Host'} · ${Number(room.viewer_count || 0)} Zuschauer · ${publishers(room).length}/20 im Videochat`;
+    els.roomMeta.textContent = `${room.host_display_name || room.host_username || 'Host'} · ${viewerCountOf(room)} Zuschauer · ${publishers(room).length}/20 im Videochat`;
     els.roleBadge.textContent = isHost() ? 'Host' : state.me?.role === 'guest' ? 'Gast' : 'Zuschauer';
-    els.likeCount.textContent = '♥ ' + Number(room.likes_count || 0).toLocaleString('de-DE');
+    state.likesShown = Math.max(state.likesShown,Number(room.likes_count || 0));
+    els.likeCount.textContent = '♥ ' + state.likesShown.toLocaleString('de-DE');
     renderHostPill(room);
-    els.viewerPill.textContent = '👁 ' + Number(room.viewer_count || 0).toLocaleString('de-DE');
+    els.viewerPill.textContent = '👁 ' + viewerCountOf(room).toLocaleString('de-DE');
+    // Gast-Status vom Server, sobald das Backend ihn liefert
+    // (my_guest_status: pending|approved|declined). Bis dahin greift
+    // der Heartbeat-Probe-Flow unten unveraendert.
+    const guestStatus = room.my_guest_status || room.guest_request_status || null;
+    if(guestStatus && guestStatus !== state.guestStatusSeen){
+      state.guestStatusSeen = guestStatus;
+      if(guestStatus === 'pending' && !isHost() && state.me?.role !== 'guest'
+         && state.guestWaitCancelledFor !== room.id){
+        if(!state.guestRequested){ state.guestRequested = true; state.guestRequestedAt = Date.now(); }
+      }else if(guestStatus === 'declined' && state.guestRequested){
+        state.guestRequested = false; state.guestRequestedAt = 0;
+        toast('Der Host hat deine Gast-Anfrage abgelehnt. Du kannst erneut anfragen.');
+      }else if(guestStatus === 'approved' && state.guestRequested){
+        state.guestCheckAt = 0; setTimeout(()=>maybeBecomeGuest(),0);
+      }
+    }
     els.endBtn.hidden = !isHost();
     els.guestBtn.hidden = isHost() || state.me?.role === 'guest';
-    els.guestBtn.querySelector('span').textContent = state.guestRequested ? 'Anfrage läuft …' : 'Gast werden';
+    els.guestBtn.querySelector('span').textContent = state.guestRequested ? 'Anfrage läuft · abbrechen' : 'Gast werden';
     els.guestCount.textContent = players(room).length + '/20'; renderTiles(); renderPlayers(); renderRanking(); renderBattle(); renderGame(); syncPeers();
     if(beforePublishing && state.me && !isPublisher()){
       // Gast-Freigabe entzogen/entfernt: sofort nicht mehr senden.
@@ -848,7 +926,7 @@
   function renderHostPill(room){
     const name = room.host_display_name || room.host_username || 'Host';
     els.hostName.textContent = name;
-    els.hostHearts.textContent = '♥ ' + Number(room.likes_count || 0).toLocaleString('de-DE');
+    els.hostHearts.textContent = '♥ ' + Math.max(state.likesShown,Number(room.likes_count || 0)).toLocaleString('de-DE');
     const url = room.host_avatar_url;
     if(url && /^(https:\/\/|\/)/.test(url)){
       if(els.hostAvatar.dataset.url !== url){
@@ -942,8 +1020,11 @@
   }
   function renderPlayers(){
     const list = players();
+    const viewerList = viewers();
     const sig = JSON.stringify([isHost(),!!state.room?.game,
       list.map(p=>[p.user_id,p.role,p.publishing,p.gift_coins,nameOf(p)]),
+      viewerList.map(p=>[p.user_id,p.gift_coins,nameOf(p),!!p.is_me]),
+      [...state.decideBusy],
       (state.room?.guest_requests || []).map(r=>[r.user_id,nameOf(r)])]);
     if(sig === state.playersSig && els.playerList.innerHTML) return;
     state.playersSig = sig;
@@ -954,30 +1035,37 @@
         <div><strong>${esc(nameOf(p))}</strong><small>${p.role === 'host' ? 'Host' : 'Gast'}${p.is_me ? ' · Du' : ''}${p.publishing ? ' · 🎥 im Video' : ' · ohne Kamera'}${Number(p.gift_coins||0) > 0 ? ' · 🎁 ' + Number(p.gift_coins).toLocaleString('de-DE') : ''}</small></div>
         <div class="player-actions">
           ${isHost() && !p.is_me && state.room.game ? `<button class="mini" data-invite-game="${p.user_id}">🎮 Einladen</button>` : ''}
-          ${isHost() && !p.is_me && p.role === 'guest' ? `<button class="mini" data-remove-guest="${p.user_id}">Entfernen</button>` : ''}
+          ${isHost() && !p.is_me && p.role === 'guest' ? `<button class="mini" data-remove-guest="${p.user_id}" ${state.decideBusy.has(p.user_id) ? 'disabled aria-busy="true"' : ''}>Entfernen</button>` : ''}
         </div>
       </div>`).join('') : '<p class="empty">Noch keine Spieler im Live.</p>';
     $$('[data-invite-game]',els.playerList).forEach(b=>b.onclick=()=>gameAction('invite',{user_id:Number(b.dataset.inviteGame)}));
-    $$('[data-remove-guest]',els.playerList).forEach(b=>b.onclick=()=>decideGuest(Number(b.dataset.removeGuest),false));
+    $$('[data-remove-guest]',els.playerList).forEach(b=>b.onclick=()=>removeGuest(Number(b.dataset.removeGuest),b));
+    if(els.viewerCount) els.viewerCount.textContent = String(viewerList.length);
+    if(els.viewerList) els.viewerList.innerHTML = viewerList.length
+      ? viewerList.slice(0,50).map(p=>`
+        <div class="viewer-row"><div class="player-avatar">${esc(initial(p))}</div>
+        <strong>${esc(nameOf(p))}</strong><small>${p.is_me ? 'Du' : 'Zuschauer'}${Number(p.gift_coins||0) > 0 ? ' · 🎁 ' + Number(p.gift_coins).toLocaleString('de-DE') : ''}</small></div>`).join('')
+        + (viewerList.length > 50 ? `<p class="empty">+${viewerList.length - 50} weitere Zuschauer</p>` : '')
+      : '<p class="empty">Gerade keine Zuschauer.</p>';
 
     const reqs = isHost() ? (state.room.guest_requests || []) : [];
     els.guestRequests.innerHTML = (isHost() && !reqs.length ? '<p class="empty">Keine Gast-Anfragen. Zuschauer tippen auf „Gast werden“.</p>' : '') + reqs.map(r=>`
       <div class="request"><span><strong>${esc(nameOf(r))}</strong> möchte Gast werden</span>
-      <button class="mini" data-approve="${r.user_id}">Annehmen</button>
-      <button class="mini" data-decline="${r.user_id}">Ablehnen</button></div>`).join('');
-    $$('[data-approve]',els.guestRequests).forEach(b=>b.onclick=()=>decideGuest(Number(b.dataset.approve),true));
-    $$('[data-decline]',els.guestRequests).forEach(b=>b.onclick=()=>decideGuest(Number(b.dataset.decline),false));
+      <button class="mini" data-approve="${r.user_id}" ${state.decideBusy.has(r.user_id) ? 'disabled aria-busy="true"' : ''}>Annehmen</button>
+      <button class="mini" data-decline="${r.user_id}" ${state.decideBusy.has(r.user_id) ? 'disabled aria-busy="true"' : ''}>Ablehnen</button></div>`).join('');
+    $$('[data-approve]',els.guestRequests).forEach(b=>b.onclick=()=>decideGuest(Number(b.dataset.approve),true,'approve'));
+    $$('[data-decline]',els.guestRequests).forEach(b=>b.onclick=()=>decideGuest(Number(b.dataset.decline),false,'decline'));
     const reqsAll = isHost() ? (state.room.guest_requests || []) : [];
     els.guestReqChip.hidden = !isHost() || !reqsAll.length;
     els.guestReqChip.textContent = '🙋 ' + reqsAll.length + (reqsAll.length === 1 ? ' Gast-Anfrage' : ' Gast-Anfragen');
     els.guestReqBar.hidden = !isHost() || !reqsAll.length;
     els.guestReqBar.innerHTML = reqsAll.slice(0, 2).map(r => `
       <div class="request"><span><strong>${esc(nameOf(r))}</strong> möchte Gast werden</span>
-      <button class="mini" data-approve-bar="${r.user_id}">Annehmen</button>
-      <button class="mini" data-decline-bar="${r.user_id}">Ablehnen</button></div>`).join('')
+      <button class="mini" data-approve-bar="${r.user_id}" ${state.decideBusy.has(r.user_id) ? 'disabled aria-busy="true"' : ''}>Annehmen</button>
+      <button class="mini" data-decline-bar="${r.user_id}" ${state.decideBusy.has(r.user_id) ? 'disabled aria-busy="true"' : ''}>Ablehnen</button></div>`).join('')
       + (reqsAll.length > 2 ? `<p class="guest-req-more">+${reqsAll.length - 2} weitere im Gäste-Bereich</p>` : '');
-    $$('[data-approve-bar]', els.guestReqBar).forEach(b => b.onclick = () => decideGuest(Number(b.dataset.approveBar), true));
-    $$('[data-decline-bar]', els.guestReqBar).forEach(b => b.onclick = () => decideGuest(Number(b.dataset.declineBar), false));
+    $$('[data-approve-bar]', els.guestReqBar).forEach(b => b.onclick = () => decideGuest(Number(b.dataset.approveBar), true, 'approve'));
+    $$('[data-decline-bar]', els.guestReqBar).forEach(b => b.onclick = () => decideGuest(Number(b.dataset.declineBar), false, 'decline'));
   }
   function renderRanking(){
     const rows = state.room?.ranking || [];
@@ -1148,7 +1236,18 @@
 
   async function becomeGuest(){
     if(!state.room || isHost() || state.me?.role === 'guest' || state.guestBusy) return;
-    if(state.guestRequested){ toast('Gast-Anfrage läuft schon. Der Host entscheidet.'); return; }
+    if(state.guestRequested){
+      // Warten abbrechen statt Sackgasse: Probe stoppt, Kamera bleibt aus.
+      // Die Anfrage selbst bleibt serverseitig offen (Loesch-Endpunkt fehlt,
+      // siehe Backend-Vorschlag); erneutes Tippen fragt/wartet wieder.
+      state.guestRequested = false; state.guestRequestedAt = 0;
+      state.guestWaitCancelledFor = state.room.id;
+      api('/live/guest/cancel',{method:'POST',body:{room_id:state.room.id}}).catch(()=>{});
+      updateRoom(state.room);
+      toast('Warten abgebrochen. Tippe erneut auf „Gast werden“, wenn du wieder anfragen willst.');
+      return;
+    }
+    state.guestWaitCancelledFor = null;
     const roomId = state.room.id;
     state.guestBusy = true;
     setBusy(els.guestBtn,true);
@@ -1164,7 +1263,7 @@
         if(e.status !== 403 && e.code !== 'guest_not_approved') throw e;
         await api('/live/guest/request',{method:'POST',body:{room_id:roomId}});
         if(state.room?.id !== roomId) return;
-        state.guestRequested = true; state.playersSig = ''; updateRoom(state.room);
+        state.guestRequested = true; state.guestRequestedAt = Date.now(); state.playersSig = ''; updateRoom(state.room);
         toast('Gast-Anfrage gesendet. Der Host entscheidet. Kamera bleibt bis dahin aus.');
         return;
       }
@@ -1177,14 +1276,25 @@
       if(state.room?.id !== roomId){ if(!state.room || !isPublisher()) stopMedia(); return; }
       state.guestRequested = false; closeAllPeers(); updateRoom(data.room);
       toast(state.mediaNotice || 'Du bist jetzt Gast im Videochat.');
-    }catch(e){ if(state.room?.id === roomId) toast(e.message); }
+    }catch(e){
+      if(state.room?.id === roomId) toast(e.code === 'network'
+        ? 'Nicht sicher, ob die Gast-Anfrage angekommen ist. Tippe erneut auf „Gast werden“ – doppelt anfragen geht nicht.'
+        : e.message);
+    }
     finally{
       state.guestBusy = false; setBusy(els.guestBtn,false);
       if(state.room) updateRoom(state.room);
     }
   }
   async function maybeBecomeGuest(){
-    if(!state.guestRequested || isPublisher() || state.guestBusy || Date.now() - state.guestCheckAt < 5000) return;
+    if(!state.guestRequested || isPublisher() || state.guestBusy) return;
+    if(state.guestRequestedAt && Date.now() - state.guestRequestedAt > 120000){
+      state.guestRequested = false; state.guestRequestedAt = 0;
+      if(state.room) updateRoom(state.room);
+      toast('Noch keine Freigabe vom Host. Du kannst erneut auf „Gast werden“ tippen.');
+      return;
+    }
+    if(Date.now() - state.guestCheckAt < 5000) return;
     state.guestCheckAt = Date.now();
     const roomId = state.room.id;
     let approved = false;
@@ -1212,15 +1322,35 @@
       else { state.guestRequested = false; toast(e.message); }
     }
   }
-  async function decideGuest(userId,approve){
+  function removeGuest(userId,btn){
+    if(Date.now() - state.removeArm.at > 3500 || state.removeArm.id !== userId){
+      state.removeArm = {id:userId,at:Date.now()};
+      if(btn) btn.textContent = 'Wirklich entfernen?';
+      toast('Gast wirklich entfernen? Nochmal tippen. Die Person bleibt als Zuschauer im Live.');
+      return;
+    }
+    state.removeArm = {id:0,at:0};
+    decideGuest(userId,false,'remove');
+  }
+  async function decideGuest(userId,approve,kind = ''){
     if(!state.room || state.decideBusy.has(userId)) return;
+    if(approve && publishers().filter(x=>x.role === 'guest').length >= MAX_PEOPLE - 1){
+      toast('Alle 19 Gästeplätze sind belegt. Erst einen Gast entfernen, dann annehmen.');
+      return;
+    }
     state.decideBusy.add(userId);
     $$(`[data-approve="${userId}"],[data-decline="${userId}"],[data-approve-bar="${userId}"],[data-decline-bar="${userId}"],[data-remove-guest="${userId}"]`)
       .forEach(b=>setBusy(b,true));
     try{
       await api('/live/guest/decide',{method:'POST',body:{room_id:state.room.id,user_id:userId,approve}});
-      toast(approve ? 'Gast angenommen.' : 'Gast abgelehnt oder entfernt.');
-    }catch(e){ toast(e.message); }
+      toast(approve ? 'Gast angenommen. Die Kamera der Person startet jetzt.'
+        : kind === 'remove' ? 'Gast entfernt. Die Person ist jetzt Zuschauer.'
+        : 'Gast-Anfrage abgelehnt.');
+    }catch(e){
+      toast(e.code === 'network'
+        ? 'Nicht sicher, ob die Entscheidung angekommen ist. Die Liste wird aktualisiert.'
+        : e.message);
+    }
     finally{
       state.decideBusy.delete(userId);
       state.playersSig = ''; if(state.room) renderPlayers();
@@ -1249,7 +1379,11 @@
     els.hearts.appendChild(heart); setTimeout(()=>heart.remove(),2500);
   }
   function queueLike(){
-    if(!state.room || isHost()) return; // eigene Herzen/Battle-Punkte zaehlen nicht
+    if(!state.room) return;
+    if(isHost()){ // eigene Herzen/Battle-Punkte zaehlen nicht
+      if(!state.hostHeartHint){ state.hostHeartHint = true; toast('Deine eigenen Herzen zählen nicht mit – nur die der Zuschauer.'); }
+      return;
+    }
     if(!state.likeQueue) state.likeSince = Date.now();
     state.likeQueue = Math.min(20,state.likeQueue + 1);
     clearTimeout(state.likeTimer);
@@ -1259,9 +1393,12 @@
       const count = state.likeQueue; state.likeQueue = 0; state.likeSince = 0;
       if(!roomId || state.room?.id !== roomId || !count) return;
       try{
+        // Bewusst kein Retry bei Netzfehler: ohne serverseitige
+        // Batch-Idempotenz koennte ein Retry doppelt zaehlen.
         const data = await api('/live/like',{method:'POST',body:{room_id:roomId,count}});
         if(state.room?.id !== roomId) return;
-        els.likeCount.textContent = '♥ ' + Number(data.likes_count || 0).toLocaleString('de-DE');
+        state.likesShown = Math.max(state.likesShown,Number(data.likes_count || 0));
+        els.likeCount.textContent = '♥ ' + state.likesShown.toLocaleString('de-DE');
         els.hostHearts.textContent = els.likeCount.textContent;
       }catch(e){
         if(Date.now() - state.likeErrorAt > 10000){
@@ -1735,6 +1872,17 @@
     $('#closeLiveBtn').onclick = () => leaveRoom(false);
     els.followHostBtn.onclick = toggleFollowHost;
     els.rankChip.onclick = () => goFeature('ranking');
+    els.viewerPill.onclick = () => goFeature('guests');
+    if(els.rejoinBtn) els.rejoinBtn.onclick = () => { if(state.currentLive) joinRoom(state.currentLive.id); };
+    const reconnectBtn = $('#reconnectBtn');
+    if(reconnectBtn) reconnectBtn.onclick = async () => {
+      if(state.reconnectBusy || !state.room) return;
+      state.reconnectBusy = true; setBusy(reconnectBtn,true);
+      try{
+        await heartbeat(); await pollRoom();
+        if(state.pollFails) toast('Immer noch keine Verbindung. Internet prüfen, wir versuchen es weiter.');
+      }finally{ state.reconnectBusy = false; setBusy(reconnectBtn,false); }
+    };
     els.guestReqChip.onclick = () => goFeature('guests');
     const emojiPicker = $('#emojiPicker'), emojiBtn = $('#emojiBtn'), sendBtn = $('#overlaySendBtn');
     const syncSendBtn = () => { sendBtn.hidden = !els.chatInput.value.trim(); };
@@ -1790,11 +1938,26 @@
       const text = els.chatInput.value.trim(); if(!text || !state.room || state.chatSending) return;
       state.chatSending = true;
       const roomId = state.room.id;
+      // Gleiche Nachricht + gleicher Raum = gleicher client_msg_id, damit
+      // ein erneutes Senden nach unsicherem Netzfehler serverseitig als
+      // Duplikat erkannt werden kann (Backend-Vorschlag im Bericht).
+      const pending = state.chatPending;
+      const clientMsgId = pending && pending.roomId === roomId && pending.text === text
+        ? pending.key
+        : 'chat-' + Date.now() + '-' + Math.random().toString(36).slice(2,10);
+      state.chatPending = {roomId,text,key:clientMsgId};
       els.chatInput.value = ''; syncSendBtn(); setBusy(sendBtn,true);
       emojiPicker.hidden = true; emojiBtn.setAttribute('aria-expanded','false');
-      try{ await api('/live/chat',{method:'POST',body:{room_id:roomId,body:text}}); pollRoom(); }
-      catch(err){
-        toast(err.message);
+      try{
+        const data = await api('/live/chat',{method:'POST',body:{room_id:roomId,body:text,client_msg_id:clientMsgId}});
+        state.chatPending = null;
+        if(data.duplicate) toast('Nachricht war schon gesendet.');
+        pollRoom();
+      }catch(err){
+        if(err.code !== 'network') state.chatPending = null;
+        toast(err.code === 'network'
+          ? 'Nicht sicher, ob die Nachricht angekommen ist. Sie steht wieder im Feld – sende sie erneut.'
+          : err.message);
         if(state.room?.id === roomId && !els.chatInput.value){ els.chatInput.value = text; syncSendBtn(); }
       }
       finally{ state.chatSending = false; setBusy(sendBtn,false); syncSendBtn(); }
@@ -1823,23 +1986,22 @@
       if(tab.dataset.view === 'videochat') (state.room ? els.stage : $('.camera-panel')).scrollIntoView({behavior:'smooth'});
       if(tab.dataset.view === 'live') window.scrollTo({top:0,behavior:'smooth'});
     });
-    // Seite weg: Kamera/Mikro sofort aus, Leave per keepalive-fetch mit
-    // CSRF-Header (sendBeacon kann den Header nicht setzen).
+    // Seite weg (Reload, App-Wechsel, Bfcache): Kamera/Mikro sofort aus,
+    // aber KEIN Leave senden. Sonst beendete ein Reload das eigene Host-Live
+    // und Rejoin waere unmoeglich. Der Server raeumt Teilnehmer nach 45 s
+    // und den Raum nach 60 s ohne Heartbeat selbst weg; explizites
+    // Beenden/Verlassen laeuft weiter ueber leaveRoom.
     window.addEventListener('pagehide',()=>{
       setImmersive(false);
-      if(state.room){
-        try{
-          fetch(apiBase + '/live/leave',{method:'POST',credentials:'include',keepalive:true,
-            headers:{'content-type':'application/json','x-flivanto-csrf':'1'},
-            body:JSON.stringify({room_id:state.room.id})}).catch(()=>{});
-        }catch(e){}
-      }
       stopPolling(); closeAllPeers(); stopMedia();
     });
     window.addEventListener('pageshow',e=>{
       if(e.persisted && state.room){
-        setImmersive(true); startPolling(); heartbeat(); pollRoom();
-        if(isPublisher()) enableMedia().then(()=>{ closeAllPeers(); syncPeers(); renderTiles(); }).catch(err=>toast(err.message));
+        setImmersive(true); startPolling();
+        const roomId = state.room.id;
+        recoverRoom(roomId).then(ok=>{
+          if(!ok && state.room?.id === roomId){ heartbeat(); pollRoom(); }
+        });
       }
     });
     window.addEventListener('online',()=>{ if(state.room){ setConnection(null,'Verbindung da, prüfe Live …'); heartbeat(); pollRoom(); } else loadRooms(); });
