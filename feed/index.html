@@ -112,6 +112,12 @@ button.news:active{transform:scale(.99)}
 .games .btn{background:linear-gradient(90deg,#6a1bff,#0077b6)}
 .profil{--d:.59s;--glow:#ff2e8859;background:linear-gradient(120deg,#33063d,#12082e 65%);box-shadow:0 0 24px #ff2e8844}
 .ytmark{width:38px;height:27px} /* 90 (4491): kein Filter/Effekt am YouTube-Zeichen */
+/* 91 (4581): keine Effekt-Animation an der YouTube-Karte
+   (kein Glow-Puls/Schweben/Leuchten/Lichtstreifen) - keine
+   Vorlagen/Filter/Effekte/Gesichtsfilter bei YouTube. */
+.js-anim .card.yt,.js-anim .card.yt.in{opacity:1;animation:none}
+.js-anim .card.yt.in .ico,.js-anim .card.yt.in .btn{animation:none}
+.js-anim .card.yt.in .btn::after{display:none}
 /* Snapshot 49 (332): Animationen pausieren, wenn Karte ausserhalb
    des Bildschirms ist oder der Tab versteckt ist (Akku/Ruhe). */
 /* 52 (608): 1. Animation = Einfliegen laeuft zu Ende (sonst unsichtbar eingefroren), 2. = Glow pausiert */
@@ -214,6 +220,14 @@ addEventListener('drop',e=>{
  if(e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files.length){
   e.preventDefault();
   /* 90 (4492): ehrlich sagen statt still nichts tun. */
+  const s=document.getElementById('homeStatus');
+  if(s){s.setAttribute('aria-live','polite');
+   s.textContent='Kein Upload in Flivanto – YouTube-Link im YouTube-Bereich einfügen, er öffnet sich hier.'}}});
+/* 91 (4582): auch eine eingefuegte Datei (Strg+V) laedt auf
+   Home nichts hoch und oeffnet nichts - wie in create. */
+addEventListener('paste',e=>{
+ if(e.clipboardData&&e.clipboardData.files&&e.clipboardData.files.length){
+  e.preventDefault();
   const s=document.getElementById('homeStatus');
   if(s){s.setAttribute('aria-live','polite');
    s.textContent='Kein Upload in Flivanto – YouTube-Link im YouTube-Bereich einfügen, er öffnet sich hier.'}}});
