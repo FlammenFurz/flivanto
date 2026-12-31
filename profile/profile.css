@@ -823,3 +823,6 @@ html.embedded .flv-tabs{margin-top:0}
 .flv-shop-premium{border-color:rgba(251,191,36,.65)}
 .flv-chip-premium{border-color:rgba(251,191,36,.7)}
 @media(max-width:400px){.flv-plan{font-size:13px;padding:9px}}
+/* Snapshot 91 (4558): Geschenk-Uebersicht wie Wallet-Karte. */
+.flv-gift-summary{border:1px solid var(--line);border-radius:14px;padding:6px 12px;margin:8px 0}
+.flv-gift-summary .flv-kv:last-child{border-bottom:0}

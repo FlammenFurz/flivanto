@@ -3396,8 +3396,13 @@
      als DB-0/'0' - Panel/Menue dann komplett weg, kein Badge,
      andere sehen nie einen Rang. Schalter nur MrFlammenfurz. */
   function adminModeOff(me) {
+    /* Snapshot 91 (4552): DB-Text 'false' ist AUS wie im Backend
+       (adminModeOn) - sonst zeigte der Schalter AN und das Panel
+       bliebe sichtbar, obwohl der Server alles sperrt. */
     return !!me && (me.admin_mode === false || me.admin_mode === 0 ||
-      me.admin_mode === '0');
+      me.admin_mode === '0' ||
+      (typeof me.admin_mode === 'string' &&
+       me.admin_mode.trim().toLowerCase() === 'false'));
   }
   function canAdmin(me) {
     if (!me) return false;
@@ -3410,6 +3415,13 @@
        Admin-Rang aus der DB; Admin-Modus AUS sperrt ihn. Eintragen
        eines Admins darf nur Haupt-Admin MrFlammenfurz (s. Rangwahl). */
     if (adminModeOff(me)) return false;
+    /* Snapshot 91 (4551): Admin ist NUR MrFlammenfurz (Backend
+       requireAdmin/effectiveRole deckelt Fremde auf hoechstens
+       Moderator). Ein fremdes Konto mit DB-'admin'/can_admin/
+       capabilities sieht hier kein Panel, das der Server dann
+       mit 404 sperrt - oeffentlich kein Rang, kein Badge. */
+    if (strVal(me.username).trim().toLowerCase() !==
+        'mrflammenfurz') return false;
     /* Snapshot 59 (1371): Admin nur mit Rang. Ist der eigene Rang
        bekannt, entscheidet er allein - ein widersprechendes
        can_admin-Flag (z. B. bei moderator/user) oeffnet nichts.
@@ -3475,6 +3487,11 @@
       typeof me.admin_mode === 'boolean' || me.admin_mode === 0 ||
       me.admin_mode === 1 || me.admin_mode === '0' ||
       me.admin_mode === '1' ||
+      /* 4552: 'false'/'true' (DB-Text) zeigt den Schalter auch,
+         sonst kaeme er aus AUS nie wieder an. */
+      (typeof me.admin_mode === 'string' &&
+       ['true', 'false'].indexOf(
+         me.admin_mode.trim().toLowerCase()) >= 0) ||
       me.can_admin === true || me.can_admin === 1;
   }
   function adminModeSwitchHtml(me) {
@@ -4143,11 +4160,17 @@
     return floorProtected() ? Math.max(n, WALLET_FLOOR[cur]) : n;
   }
   function loadTransactions(body) {
+    /* 4554: alte, vom Backend unbekannte Filterart nie senden. */
+    if (['', 'exchange', 'admin_adjust', 'shop', 'live_gift_sent',
+         'live_gift_received', 'live_extra', 'live_treasure',
+         'live_treasure_create', 'live_treasure_refund', 'gift_sent',
+         'gift_received', 'live_subscription_received']
+        .indexOf(txKind) < 0) txKind = '';
     var seq = accSeq(body);
     api('/wallet/transactions' + (txKind ? '?kind=' + encodeURIComponent(txKind) : '')) /* Snapshot 56 (1076): Backend liest kind=, filter= wurde ignoriert */
       .then(function (r) {
       if (accStale(body, seq)) return;
-      if (!Array.isArray(r.transactions) || echoForeignAccount(r)) {
+      if (!echoOk(r) || !Array.isArray(r.transactions)) { /* 4555 */
         throw new Error('Buchungen konnten nicht geladen werden.');
       }
       /* Snapshot 61 (1563): dieselbe Buchung (Quelle+Nr.) nur
@@ -4168,19 +4191,19 @@
       });
       var filterHtml = '<label class="flv-label" for="flv-tx-kind">Art filtern</label>' +
         '<select class="flv-select" id="flv-tx-kind">' +
+        /* Snapshot 91 (4554): nur Arten, die das Backend kennt
+           (TX_KINDS) - live_reward/gift/purchase/subscription/
+           bonus/reward/topup/refund/payout lehnte es mit 400 ab,
+           der Filter zeigte dann einen Fehler statt Buchungen. */
         [['', 'Alle Buchungen'], ['exchange', '🔁 Tausch'], ['shop', '🛒 Shop'],
-         ['live_gift_sent', '🎁 Geschenk gesendet'], ['live_reward', '🎁 Geschenk erhalten'],
+         ['live_gift_sent', '🎁 Geschenk im Live gesendet'],
+         ['live_gift_received', '🎁 Geschenk im Live erhalten'],
          ['live_extra', '🔴 Live-Extra'], ['live_treasure', '🧰 Schatztruhe'],
          ['live_treasure_create', '🧰 Schatztruhe erstellt'],
          ['live_treasure_refund', '🧰 Schatztruhe-Rest zurück'],
-         ['gift_sent', '🎁 Geschenk im Live gesendet'],
-         ['gift_received', '🎁 Geschenk im Live erhalten'],
+         ['gift_sent', '🎁 Geschenk gesendet'],
+         ['gift_received', '🎁 Geschenk erhalten'],
          ['live_subscription_received', '⭐ Live-Abo erhalten'],
-         ['live_gift_received', '🎁 Live-Geschenk erhalten'],
-         ['gift', '🎁 Geschenk im Live'], ['purchase', '🛒 Kauf'],
-         ['subscription', '⭐ Abo'], ['bonus', '🎉 Bonus'],
-         ['reward', '🎉 Belohnung'], ['topup', '💳 Aufladung'], ['refund', '↩️ Rückbuchung'],
-         ['payout', '💸 Auszahlung'],
          ['admin_adjust', '🛡️ Admin-Anpassung']].map(function (o) {
           return '<option value="' + o[0] + '"' + (txKind === o[0] ? ' selected' : '') +
             '>' + o[1] + '</option>';
@@ -4303,7 +4326,7 @@
     var seq = accSeq(body);
     api('/gifts/received').then(function (r) {
       if (accStale(body, seq)) return;
-      if (!Array.isArray(r.gifts) || echoForeignAccount(r)) {
+      if (!echoOk(r) || !Array.isArray(r.gifts)) { /* 4555 */
         throw new Error('Geschenke konnten nicht geladen werden.');
       }
       var seenGift = {};
@@ -5076,13 +5099,15 @@
     var owner = ownKey(); /* 87 (4155) */
     api('/shop/catalog').then(function (r) {
       if (accStale(body, aseq)) return;
-      if (!Array.isArray(r.items)) {
+      if (!echoOk(r) || !Array.isArray(r.items)) { /* 4555 */
         throw new Error('Shop konnte nicht geladen werden.');
       }
       /* 2869: Konto-Wechsel waehrend des Ladens - alter Katalog
-         (Inventar/Guthaben) darf nicht ins neue Konto leaken. */
-      if (owner !== ownKey() || echoForeignAccount(r)) { /* 88 (4259) */
-        return;
+         (Inventar/Guthaben) darf nicht ins neue Konto leaken.
+         Snapshot 91 (4556): ehrlicher Fehler mit Wiederholen
+         statt ewig 'Lädt …' (data-loaded sperrte das Neuladen). */
+      if (owner !== ownKey()) {
+        throw new Error('Shop konnte nicht geladen werden.');
       }
       r._owner = owner;
       shopState.catalog = r;
@@ -5325,7 +5350,8 @@
             : subActive(p) ? 'aktiv' : 'nicht aktiv') +
           '</b></div>';
       });
-      if (premium.some(subActive)) {
+      var planNow = planStateFromSubs(r); /* 4557 */
+      if (planNow && planNow.premium) {
         /* Kein Kündigungs-Button: Premium verlängert sich nie automatisch,
            ein Button ohne Wirkung wäre unehrlich. */
         html += '<p class="flv-note">Premium verlängert sich nicht automatisch – ' +
@@ -5352,8 +5378,11 @@
       });
       /* Snapshot 88 (4258): Abo-Stand und Profil-Hervorhebung
          immer gleich; ohne Premium bleibt die Basis gratis. */
-      applyPlanHero(planStateFromSubs(r));
-      if (!premium.some(subActive)) {
+      applyPlanHero(planNow);
+      /* 4557: Basis-Hinweis wie Profilkopf/Plan - eine aktive
+         Zeile mit unbekanntem Artikel ist kein Premium-Beweis,
+         sonst widerspraechen sich Abo-Liste und Profilkopf. */
+      if (!(planNow && planNow.premium)) {
         html += '<p class="flv-note">🆓 Du nutzt die Basis – sie ' +
           'bleibt gratis. Premium wäre nur Extra (6 besondere ' +
           'Live-Filter, Profil hervorheben (⭐), Dating „Wer mag ' +
@@ -5391,7 +5420,7 @@
     var seq = accSeq(body);
     api('/me/sessions').then(function (r) {
       if (accStale(body, seq)) return;
-      if (!Array.isArray(r.sessions)) throw new Error('Geräte konnten nicht geladen werden.');
+      if (!echoOk(r) || !Array.isArray(r.sessions)) throw new Error('Geräte konnten nicht geladen werden.'); /* 4555 */
       var seenSess = {};
       var sessions = arrOf(r.sessions).filter(function (x) {
         if (!validId(x.id)) return true;
@@ -5813,8 +5842,12 @@
       (locked ? [{ role: knownRole ? uRole : 'Rang unbekannt', off: false }]
         : (RANK[uRole] >= 2 && !isMainAdminAccount(me)
             ? [{ role: uRole, off: true }] : [])
-          .concat((isMainAdminAccount(me)
-              ? ['user', 'moderator', 'admin'] : ['user', 'moderator'])
+          /* Snapshot 91 (4553): 'admin' ist nie vergebbar - Admin
+             ist nur MrFlammenfurz, der Server lehnt jede Vergabe
+             an andere mit 403 ab. Setzbar nur user/moderator;
+             ein Alt-'admin' steht oben als gesperrte Ist-Option
+             und wird per user/moderator bereinigt. */
+          .concat(['user', 'moderator']
             .filter(function (role) { return RANK[role] < myRank; })
             .map(function (role) { return { role: role, off: false }; }))
       ).map(function (o) {
@@ -5897,7 +5930,7 @@
       api('/admin/users' + (q ? '?q=' + encodeURIComponent(q) : ''))
         .then(function (r) {
           if (mySeq !== seq) return;
-          if (!Array.isArray(r.users)) throw new Error('Nutzer konnten nicht geladen werden.');
+          if (!echoOk(r) || !Array.isArray(r.users)) throw new Error('Nutzer konnten nicht geladen werden.'); /* 4555 */
           var seenUser = {};
           var users = arrOf(r.users).filter(function (u) {
             if (!validId(u.id)) return true;
@@ -5964,12 +5997,13 @@
           confirmText = 'Sperre aufheben?';
         } else if (act === 'role') {
           payload = { role: wrap.querySelector('.flv-admin-role').value };
-          /* Snapshot 88: Admin in die Datenbank eintragen darf nur
-             Haupt-Admin MrFlammenfurz; Superadmin nie per UI. */
-          if (payload.role === 'admin' && !isMainAdminAccount(me)) {
-            return toast('Einen Admin eintragen darf nur Haupt-Admin MrFlammenfurz.');
+          /* 4553: Admin nie per UI vergeben (nur MrFlammenfurz
+             ist Admin, Server-403 sonst) - nur user/moderator. */
+          if (payload.role === 'admin' ||
+              payload.role === 'superadmin') {
+            return toast('Admin ist nur Haupt-Admin MrFlammenfurz – andere bekommen keinen Admin-Rang.');
           }
-          if (['user', 'moderator', 'admin'].indexOf(payload.role) < 0) {
+          if (['user', 'moderator'].indexOf(payload.role) < 0) {
             return toast('Ungültiger Rang.');
           }
           /* Snapshot 60 (1468): gleicher Rang ist kein Vorgang. */
@@ -6104,7 +6138,7 @@
     var seq = accSeq(body);
     api('/moderation/reports').then(function (r) {
       if (accStale(body, seq)) return;
-      if (!Array.isArray(r.reports)) throw new Error('Meldungen konnten nicht geladen werden.');
+      if (!echoOk(r) || !Array.isArray(r.reports)) throw new Error('Meldungen konnten nicht geladen werden.'); /* 4555 */
       var seenRep = {};
       var reports = arrOf(r.reports).filter(function (rep) {
         /* Snapshot 62 (1669): dieselbe Meldung nur einmal. */
@@ -6173,7 +6207,7 @@
     var seq = accSeq(body);
     api('/admin/moderation').then(function (r) {
       if (accStale(body, seq)) return;
-      if (!Array.isArray(r.warnings) || !Array.isArray(r.strikes) ||
+      if (!echoOk(r) || !Array.isArray(r.warnings) || !Array.isArray(r.strikes) || /* 4555 */
           !Array.isArray(r.appeals)) {
         throw new Error('Moderation konnte nicht geladen werden.');
       }
@@ -6403,7 +6437,7 @@
     var seq = accSeq(body);
     api('/admin/audit').then(function (r) {
       if (accStale(body, seq)) return;
-      if (!Array.isArray(r.audit)) throw new Error('Protokoll konnte nicht geladen werden.');
+      if (!echoOk(r) || !Array.isArray(r.audit)) throw new Error('Protokoll konnte nicht geladen werden.'); /* 4555 */
       var seenAudit = {};
       var rows = arrOf(r.audit).filter(function (a) {
         if (!validId(a.id)) return true;
