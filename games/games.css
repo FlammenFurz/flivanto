@@ -1748,3 +1748,10 @@ body.playing-room .chat-open71{margin:4px 0;min-height:40px}
    3D/2D oben, Wuerfel Spielerfarbe, Mitte App-Logo Farbseiten
    bleiben. Genau 8 Spiele, kein neues. */
 body.chat-closed71 #chatCount{display:none!important}
+
+/* Snapshot 78 (KI3, 3221-3230): alle 8 Spiele erneut komplett
+   durchgespielt, keine CSS-Aenderung noetig (Feld genau Handy,
+   Ziehen scrollt nicht, kein Flackern, 3D/2D oben bleiben).
+   Reparaturen in games.js: Chat-Sperre nach Raumwechsel,
+   Code/Entwurf aus verstecktem DOM, oeffentliche Liste bei
+   Raumwechsel neu, Quiz-Timer-0-Poll 1x je Frage. Genau 8. */

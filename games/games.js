@@ -1,3 +1,13 @@
+// Snapshot 78 (KI3, Aufgaben 3221-3230): alle 8 Spiele erneut
+// komplett durchgespielt + repariert. Chat-Senden aus altem
+// Raum sperrte Senden/Schnellnachrichten im neuen Raum fuer
+// immer (finally rendert jetzt jeden aktuellen Raum). Raum-
+// Code/Titel/Hinweis + Chat-Entwurf blieben nach Verlassen im
+// versteckten DOM bzw. wanderten in den naechsten Raum
+// (Entwurf jetzt je Raum gemerkt, DOM geleert). Oeffentliche
+// Liste zeigte nach Beitritt/Verlassen weiter Mitspielen/
+// Du-bist-drin (laedt bei Raumwechsel neu). Quiz-Timer-0
+// pollte bei Server-Lag alle 200 ms (nur 1x je Frage).
 // Snapshot 77 (KI3, Aufgaben 3121-3130): alle 8 Spiele erneut
 // komplett durchgespielt + repariert. Revanche verlaesst die
 // Endstand-Ansicht (Formular/Erstellen-Knopf waren per
@@ -3514,6 +3524,12 @@
   // Busy), sonst sperrte ein haengendes Chat-Senden bis zum
   // 12-s-Timeout auch die Quiz-Antwort/den Zug.
   var chatBusy70 = false;
+  // Snapshot 78: Chat-Entwurf gehoert zu genau einem Raum.
+  // Im DOM steht er nur im eigenen Raum; beim Wechsel/Verlassen
+  // wird das Feld geleert (sonst landet der Entwurf im naechsten
+  // Raum und wird dort gesendet), beim Wieder-Oeffnen desselben
+  // Raums kommt er zurueck.
+  var chatDraft78 = { room: '', text: '' };
   // Snapshot 70: Fokus-Schluessel eines Knopfs, der waehrend des
   // Zugs deaktiviert wurde (Fokus faellt auf body) - sobald er
   // wieder frei ist und der Fokus noch auf body liegt, zurueck.
@@ -3769,6 +3785,15 @@
     pollSeq68++; // frischer Stand: laufender Poll ist veraltet
     var prevId = currentRoom && currentRoom.id;
     currentRoom = normalizeRoom(d.room);
+    // Snapshot 78: Entwurf des alten Raums sichern, Feld fuer
+    // den neuen Raum leer bzw. mit dessen eigenem Entwurf.
+    if (currentRoom && String(currentRoom.id) !== String(prevId || '')) {
+      var draftIn78 = $('chatInput');
+      if (prevId && draftIn78)
+        chatDraft78 = { room: String(prevId), text: draftIn78.value || '' };
+      if (draftIn78) draftIn78.value =
+        chatDraft78.room === String(currentRoom.id) ? chatDraft78.text : '';
+    }
     lastRoomSig = currentRoom ? JSON.stringify(currentRoom) : '';
     if (currentRoom && d.room.my_user_id) roomMeId = d.room.my_user_id;
     if (!keepChat || !currentRoom || currentRoom.id !== prevId) { chatMsgs = []; chatAfter = 0; }
@@ -3778,6 +3803,11 @@
     if (roomPoll) clearInterval(roomPoll);
     if (currentRoom && currentRoom.status !== 'finished') roomPoll = setInterval(pollRoom, 3000);
     if (currentRoom) pollChat();
+    // Snapshot 78: mine-Markierung der oeffentlichen Liste
+    // (Mitspielen/Du bist drin) bei Raumwechsel frisch laden.
+    if (publicRoomsLoaded && currentRoom &&
+        String(currentRoom.id) !== String(prevId || ''))
+      loadPublicRooms();
   }
   function clearRoom() {
     // Snapshot 71: Echtes Verlassen raeumt Spiel/Chat/Overlay-
@@ -3808,10 +3838,19 @@
       memoryPrev.revealUntil = 0;
     }
     pendingFocusKey70 = null;
+    var hadRoom78 = currentRoom && currentRoom.id;
+    if (hadRoom78) {
+      var draftIn78b = $('chatInput');
+      chatDraft78 = { room: String(hadRoom78),
+        text: draftIn78b ? draftIn78b.value || '' : '' };
+    }
     currentRoom = null; roomMeId = null; chatMsgs = []; chatAfter = 0; pollFails = 0;
     lastRoomSig = '';
     if (roomPoll) clearInterval(roomPoll);
     renderRoom(); rememberRoom();
+    // Snapshot 78: Liste darf den verlassenen Raum nicht weiter
+    // als "Du bist drin" (deaktiviert) zeigen.
+    if (hadRoom78 && publicRoomsLoaded) loadPublicRooms();
   }
   function renderChat() {
     // 625: Reihenfolge immer nach ID (Senden+Poll kann mischen),
@@ -3859,6 +3898,13 @@
       // (versteckten) DOM, Geheimnisse inklusive.
       setHtml($('gameActions'), ''); setHtml($('chatLog'), '');
       setHtml($('playerList'), ''); setHtml($('spectatorList'), '');
+      // Snapshot 78: auch Raum-Code (Geheimnis), Titel, Hinweis
+      // und Chat-Entwurf/Zaehler aus dem versteckten DOM raeumen.
+      setText($('waitingCode'), ''); setText($('waitingTitle'), '');
+      setText($('waitingHint'), ''); setText($('roomStale'), '');
+      setText($('chatCount'), '');
+      var draftClear78 = $('chatInput');
+      if (draftClear78) draftClear78.value = '';
       if (document.querySelectorAll)
         document.querySelectorAll('.confetti').forEach(function (c) {
           if (c.remove) c.remove();
@@ -7128,8 +7174,11 @@
           ? quizTimer.endsAt : now + quiz.secondsLeft * 1000;
       }
     }
-    if (quizTimer.key !== qKey || quizTimer.endsAt !== endsAt)
-      quizTimer.polled76 = false;
+    // Snapshot 78: nur neue Frage setzt den Timer-0-Poll zurueck.
+    // endsAt wird bei secondsLeft=0 je Render neu berechnet -
+    // das setzte polled76 staendig zurueck und pollte bei
+    // Server-Lag alle 200 ms statt einmal je Frage.
+    if (quizTimer.key !== qKey) quizTimer.polled76 = false;
     quizTimer.key = qKey;
     quizTimer.endsAt = endsAt;
     quizTimer.limit = quiz.timeLimit ||
@@ -8202,7 +8251,7 @@
         ? ' und öffentlich in der Liste sichtbar' : '') + '. Code ' + currentRoom.code +
         ' teilen, dann können andere beitreten' +
         (currentRoom.aiFill ? ' – fehlende Plätze füllt die KI (Bot Tim …, Stärke ' + aiStrength() + ').' : '.'));
-      if (publicRoomsLoaded) loadPublicRooms();
+      // Oeffentliche Liste laedt setRoom bei Raumwechsel neu (78).
     } catch (e) {
       if (!entryStale77(prevRoom77, depth77)) roomError(e, 'Raum erstellen');
     }
@@ -8247,9 +8296,8 @@
     setRoomBusy(true);
     try {
       var d = await roomApi('/' + currentRoom.id + '/leave', 'POST', {});
-      clearRoom();
+      clearRoom(); // laedt oeffentliche Liste neu (Snapshot 78)
       roomMsg(d.room_ended ? 'Raum verlassen und für alle beendet (du warst Host).' : 'Raum verlassen.');
-      if (publicRoomsLoaded) loadPublicRooms();
     } catch (e) { roomError(e, 'Raum verlassen'); } // ehrlich: noch drin
     finally { setRoomBusy(false); }
   };
@@ -8413,8 +8461,12 @@
         roomError(e, 'Chat-Nachricht senden'); // Entwurf bleibt stehen
     } finally {
       chatBusy70 = false;
+      // Snapshot 78: auch im neuen Raum rendern - er wurde mit
+      // chatBusy=true gerendert (Senden/Schnellnachrichten aus)
+      // und der Poll ohne Aenderung rendert nicht neu, die
+      // Sperre bliebe sonst fuer immer. Fokus nur im selben Raum.
+      if (currentRoom) renderRoom();
       if (currentRoom && currentRoom.id === chatRoom70) {
-        renderRoom();
         // Snapshot 69: Senden-Knopf war deaktiviert, Fokus fiel auf
         // body (Tastatur zu) - zurueck ins Chat-Feld, wenn moeglich.
         if (meInRoom() && currentRoom.status !== 'finished' &&
