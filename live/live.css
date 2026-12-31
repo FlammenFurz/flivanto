@@ -1069,3 +1069,71 @@ button.ludo-token{pointer-events:auto;cursor:pointer;min-width:40px;min-height:4
 .kniffel-totals span{display:inline-flex;align-items:center;gap:7px}
 @media (prefers-reduced-motion:reduce){.board-tilt{transition:none}}
 @media (max-width:430px){.board-tilt{padding-top:78px}.board-tools{left:2px;right:2px}}
+
+/* Snapshot 59 (KI2, 1311-1320): Mau-Mau im Live – Karten-Tisch,
+   eigene Hand, Ablage, Ziehstapel, Wunschfarbe, Animationen. */
+.game-card-mau-mau{width:100%;min-height:118px}
+.game-card-mau-mau .icon{font-size:38px}
+.game-card-mau-mau strong{font-size:20px}
+.mau-table{display:grid;justify-items:center;gap:14px}
+.mau-opponents{display:flex;flex-wrap:wrap;justify-content:center;gap:12px 22px;width:100%}
+.mau-opponent{display:grid;justify-items:center;gap:5px;padding:8px 12px;border-radius:16px;border:2px solid transparent;color:#dcfce7}
+.mau-opponent.is-turn{border-color:#4ade80;background:rgba(74,222,128,.14);box-shadow:0 0 16px rgba(74,222,128,.45)}
+.mau-opponent.just-moved{animation:mauOpponentPulse .7s ease}
+@keyframes mauOpponentPulse{0%{transform:scale(1.14)}55%{transform:scale(.96)}100%{transform:scale(1)}}
+.mau-opponent small{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:900}
+.mau-backs{position:relative;display:block;width:86px;height:58px}
+.mau-backs i{position:absolute;left:calc(var(--i) * 9px);top:0;width:38px;height:54px;border-radius:7px;border:2px solid #fff;background:repeating-linear-gradient(45deg,#7c3aed 0 6px,#db2777 6px 12px);box-shadow:0 6px 10px rgba(0,0,0,.4);transform:rotate(calc((var(--i) - 3) * 3deg));transform-origin:50% 110%}
+.mau-center-piles{display:flex;align-items:flex-end;justify-content:center;gap:26px;flex-wrap:wrap}
+.mau-pile{display:grid;justify-items:center;gap:7px;color:#dcfce7;font-size:12px;font-weight:900;background:none;border:0;padding:0}
+.mau-pile small{font-size:12px}
+button.mau-draw-pile{cursor:pointer}
+button.mau-draw-pile:disabled{cursor:not-allowed;opacity:.75}
+.mau-back-card{display:grid;place-items:center;width:74px;height:104px;border-radius:11px;border:3px solid #fff;background:repeating-linear-gradient(45deg,#7c3aed 0 8px,#db2777 8px 16px);box-shadow:5px 5px 0 rgba(0,0,0,.35),0 10px 16px rgba(0,0,0,.45);font-size:34px;transition:transform .2s ease}
+button.mau-draw-pile:not(:disabled) .mau-back-card{outline:3px solid #4ade80;box-shadow:0 0 18px rgba(74,222,128,.65),5px 5px 0 rgba(0,0,0,.35)}
+button.mau-draw-pile:not(:disabled):hover .mau-back-card,button.mau-draw-pile:not(:disabled):focus-visible .mau-back-card{transform:translateY(-6px) rotate(-3deg)}
+.mau-draw-pile.just-drawn .mau-back-card{animation:mauDrawPile .6s ease}
+@keyframes mauDrawPile{0%{transform:translateY(-16px) rotate(-9deg) scale(1.1)}100%{transform:none}}
+.mau-discard{cursor:default;transform:rotate(-5deg)}
+.mau-discard.is-played{animation:mauCardPlay .55s cubic-bezier(.2,.8,.3,1)}
+@keyframes mauCardPlay{0%{transform:translateY(-52px) rotate(11deg) scale(1.22);opacity:.35}60%{transform:translateY(4px) rotate(-8deg) scale(.96)}100%{transform:rotate(-5deg)}}
+.mau-empty-pile{display:grid;place-items:center;width:74px;height:104px;border-radius:11px;border:2px dashed rgba(255,255,255,.55);font-size:30px;opacity:.7}
+.mau-face{display:grid;height:100%;grid-template-rows:auto 1fr auto;align-content:space-between;text-align:left;font-size:16px;font-weight:1000;color:#111}
+.mau-face.is-red{color:#dc2626}
+.mau-face .mau-center{display:grid;place-items:center;font-size:40px;line-height:1}
+.mau-face i{font-style:normal;align-self:end;text-align:right;transform:rotate(180deg)}
+.mau-chips{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
+.mau-chip{padding:6px 12px;border-radius:999px;background:rgba(255,255,255,.14);color:#fff;font-size:13px;font-weight:1000}
+.mau-chip.is-wish{background:linear-gradient(90deg,#db2777,#7c3aed);box-shadow:0 0 14px rgba(219,39,119,.55)}
+.mau-chip.is-pending{background:rgba(239,68,68,.85);animation:targetPulse 1.2s ease-in-out infinite}
+.mau-chip.is-ended{background:rgba(251,191,36,.85);color:#111}
+.mau-last-move{margin:0;color:#dcfce7;font-weight:900;text-align:center}
+.mau-hand-title{margin:14px 0 0}
+.mau-hand .mau-hand-card{width:68px;height:97px;margin-inline:-6px;transform:rotate(var(--fan,0deg));transform-origin:50% 115%;transition:transform .22s ease,box-shadow .22s ease}
+.mau-hand .mau-hand-card.is-legal{outline:3px solid #4ade80;box-shadow:0 0 16px rgba(74,222,128,.7),0 10px 16px rgba(0,0,0,.45);transform:rotate(var(--fan,0deg)) translateY(-10px)}
+.mau-hand .mau-hand-card.is-legal:hover,.mau-hand .mau-hand-card.is-legal:focus-visible{transform:rotate(0deg) translateY(-20px) scale(1.08);z-index:4}
+.mau-hand .mau-hand-card.is-illegal{opacity:.52;filter:saturate(.55)}
+.mau-hand .mau-hand-card.is-wish-pick{outline:4px solid #f472b6;box-shadow:0 0 22px rgba(244,114,182,.85);transform:rotate(0deg) translateY(-20px) scale(1.1);z-index:5}
+.mau-hand .mau-hand-card.is-drawn{animation:mauCardDrawn .65s cubic-bezier(.2,.8,.3,1)}
+@keyframes mauCardDrawn{0%{transform:translateY(-64px) rotate(-14deg) scale(.8);opacity:0}60%{opacity:1}100%{transform:rotate(var(--fan,0deg))}}
+.mau-hand .mau-hand-card:disabled{opacity:.6;cursor:not-allowed}
+.mau-wish{margin:14px 0 4px;padding:14px;border-radius:18px;border:2px solid #f472b6;background:rgba(219,39,119,.14);box-shadow:0 0 18px rgba(244,114,182,.4);animation:winPop .45s ease}
+.mau-wish-suits{display:flex;flex-wrap:wrap;gap:10px;margin-top:10px}
+.mau-wish-btn{display:grid;justify-items:center;gap:2px;min-width:68px;padding:10px 12px;border-radius:14px;border:1px solid rgba(0,0,0,.25);background:linear-gradient(155deg,#fff,#e7e5e4);color:#111;font-size:30px;font-weight:1000;cursor:pointer;transition:transform .18s ease}
+.mau-wish-btn small{font-size:12px}
+.mau-wish-btn.is-red{color:#dc2626}
+.mau-wish-btn:hover,.mau-wish-btn:focus-visible{transform:translateY(-4px) scale(1.06);outline:3px solid #4ade80}
+.mau-wish-cancel{align-self:center;padding:10px 14px;border-radius:999px;border:1px solid var(--line);background:rgba(255,255,255,.08);color:#fff;font-weight:900;cursor:pointer}
+.mau-actions{justify-content:center}
+@media (max-width:430px){
+  .mau-hand .mau-hand-card{width:58px;height:83px;margin-inline:-7px}
+  .mau-face .mau-center{font-size:32px}
+  .mau-back-card,.mau-empty-pile{width:64px;height:91px}
+  .mau-discard{width:64px;height:91px}
+  .mau-center-piles{gap:18px}
+}
+@media (prefers-reduced-motion:reduce){
+  .mau-opponent.just-moved,.mau-draw-pile.just-drawn .mau-back-card,.mau-discard.is-played,
+  .mau-hand .mau-hand-card.is-drawn,.mau-wish,.mau-chip.is-pending{animation:none!important}
+  .mau-hand .mau-hand-card,.mau-back-card,.mau-wish-btn{transition:none}
+}

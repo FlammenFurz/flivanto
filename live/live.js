@@ -37,7 +37,7 @@
     room: null, me: null, rooms: [], localStream: null, screenStream: null,
     facingMode: 'user', micOn: true, cameraOn: true, pollTimer: null, heartbeatTimer: null,
     afterSignal: 0, afterMessage: 0, peers: new Map(), iceServers: [{urls:'stun:stun.l.google.com:19302'}],
-    guestRequested: false, hostFollow: null, layout: 'host-right', tileOrder: [], arrangeMode: false, arrangePick: null, guestCheckAt: 0, mediaPromise: null, mediaRestarting: false, videoWatchdog: null, micAvailable: false, cameraAvailable: false, mediaNotice: '', likeQueue: 0, likeTimer: null, selectedFrom: null, boardView:{mode:'3d',tilt:true,zoom:1,rot:0}, prevBoard:null, prevBoardType:'', kniffelKept:[false,false,false,false,false], lastDice:{key:'',bySeat:{}}, diceAnimKey:'', giftSig:'', busy: false, catalogSig:'', gameSig:'', battleSig:'', battleRooms:[], battleRoomsAt:0,
+    guestRequested: false, hostFollow: null, layout: 'host-right', tileOrder: [], arrangeMode: false, arrangePick: null, guestCheckAt: 0, mediaPromise: null, mediaRestarting: false, videoWatchdog: null, micAvailable: false, cameraAvailable: false, mediaNotice: '', likeQueue: 0, likeTimer: null, selectedFrom: null, boardView:{mode:'3d',tilt:true,zoom:1,rot:0}, prevBoard:null, prevBoardType:'', kniffelKept:[false,false,false,false,false], mauWishCard:null, prevMau:null, lastDice:{key:'',bySeat:{}}, diceAnimKey:'', giftSig:'', busy: false, catalogSig:'', gameSig:'', battleSig:'', battleRooms:[], battleRoomsAt:0,
     leaving:false, rejoining:false, giftSending:false, chatSending:false, gameBusy:'', likeErrorAt:0, leaveArmAt:0, roomsLoading:false,
     roomGen:0, mediaGen:0, followBusy:false, guestBusy:false, decideBusy:new Set(), flipBusy:false,
     screenBusy:false, shareBusy:false, battleBusy:false, giftPending:{}, likeSince:0, leavePromise:null,
@@ -976,7 +976,7 @@
     state.room = room; state.afterSignal = 0; state.afterMessage = 0; state.guestRequested = false;
     state.leaving = false; state.leaveArmAt = 0; state.likeQueue = 0; clearTimeout(state.likeTimer);
     state.battleRooms = []; state.battleRoomsAt = 0; state.gameSig = ''; state.catalogSig = '';
-    state.selectedFrom = null; state.prevBoard = null; state.prevBoardType = ''; els.giftMessage.textContent = ''; state.giftArm = {name:'',at:0}; clearTimeout(state.giftArmTimer);
+    state.selectedFrom = null; state.prevBoard = null; state.prevBoardType = ''; state.mauWishCard = null; state.prevMau = null; els.giftMessage.textContent = ''; state.giftArm = {name:'',at:0}; clearTimeout(state.giftArmTimer);
     state.likesShown = 0; state.pollFails = 0; state.hostHeartHint = false;
     state.guestRequestedAt = 0; state.guestStatusSeen = ''; state.guestWaitCancelledFor = null; state.guestWaitTimedOutFor = null;
     state.me = null; // Rolle aus dem alten Raum darf hier nichts ausloesen
@@ -2481,16 +2481,16 @@
     }
   }
 
-  /* Snapshot 58 (KI2, 1211-1220): Im Live-Spiele-Menue gibt es
-     NUR vier Spiele: Mensch aergere dich nicht, Vier gewinnt,
-     Tic-Tac-Toe und NEU Kniffel (5 Wuerfel, Kategorien, 2-4
-     Spieler). Alle anderen Spiele sind aus Auswahl/Start/Anzeige
-     entfernt, keine Platzhalter. Der Filter greift auch, falls
-     eine alte games.js-Liste laedt. */
-  const LIVE_GAME_TYPES = ['ludo','vier-gewinnt','tic-tac-toe','kniffel'];
-  const LIVE_GAME_TITLES = {ludo:'Mensch ärgere dich nicht','vier-gewinnt':'Vier gewinnt','tic-tac-toe':'Tic-Tac-Toe',kniffel:'Kniffel'};
+  /* Snapshot 59 (KI2, 1311-1320): Im Live-Spiele-Menue gibt es
+     genau fuenf Spiele: Mensch aergere dich nicht, Vier gewinnt,
+     Tic-Tac-Toe, Kniffel und NEU Mau-Mau (🃏, 2-4 Spieler).
+     Alle anderen Spiele sind aus Auswahl/Start/Anzeige entfernt,
+     keine Platzhalter, keine Bots (nur Host + Gaeste). Der Filter
+     greift auch, falls eine alte games.js-Liste laedt. */
+  const LIVE_GAME_TYPES = ['ludo','vier-gewinnt','tic-tac-toe','kniffel','mau-mau'];
+  const LIVE_GAME_TITLES = {ludo:'Mensch ärgere dich nicht','vier-gewinnt':'Vier gewinnt','tic-tac-toe':'Tic-Tac-Toe',kniffel:'Kniffel','mau-mau':'Mau-Mau'};
   function renderCatalog(){
-    const sig = 'ludo-vier-gewinnt-tictactoe-kniffel|' + isHost();
+    const sig = 'ludo-vier-gewinnt-tictactoe-kniffel-mau-mau|' + isHost();
     if(sig === state.catalogSig && els.gameCatalog.children.length) return;
     state.catalogSig = sig;
     if(els.gameHint) els.gameHint.textContent = isHost()
@@ -2512,11 +2512,15 @@
       <button class="game-card game-card-kniffel" type="button" data-game="kniffel" ${isHost() ? '' : 'disabled'}>
         <span class="icon">🎲🎲🎲🎲🎲</span><strong>Kniffel</strong>
         <small>2–4 Spieler · nur Multiplayer · 5 Würfel, jeder in seiner Farbe</small>
+      </button>
+      <button class="game-card game-card-mau-mau" type="button" data-game="mau-mau" ${isHost() ? '' : 'disabled'}>
+        <span class="icon">🃏</span><strong>Mau-Mau</strong>
+        <small>2–4 Spieler · nur Multiplayer · Karten legen, Bube = Wunschfarbe</small>
       </button>`;
     $$('[data-game]',els.gameCatalog).forEach(b=>b.onclick=()=>startGame(b.dataset.game));
   }
   async function startGame(type){
-    if(!LIVE_GAME_TYPES.includes(type)){ toast('Im Live gibt es nur Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe und Kniffel.'); return; }
+    if(!LIVE_GAME_TYPES.includes(type)){ toast('Im Live gibt es nur Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel und Mau-Mau.'); return; }
     if(!isHost()){ toast('Nur der Host startet ein Spiel.'); return; }
     await gameAction('start',{type});
   }
@@ -2535,7 +2539,7 @@
     }
     if(state.gameBusy) return;
     state.gameBusy = action;
-    $$('[data-game-action],[data-board],[data-c4-column],[data-ttt-cell],[data-kniffel-keep]',els.activeGame).forEach(b=>setBusy(b,true));
+    $$('[data-game-action],[data-board],[data-c4-column],[data-ttt-cell],[data-kniffel-keep],[data-mau]',els.activeGame).forEach(b=>setBusy(b,true));
     $$('[data-game]',els.gameCatalog).forEach(b=>setBusy(b,true));
     let rendered = false;
     try{
@@ -2600,7 +2604,7 @@
      (game.your_turn / game.movable / game.dice). Moegliche Felder
      leuchten nach denselben vereinfachten Regeln, die der Server
      prueft; gesendet wird erst beim Tippen aufs Zielfeld. */
-  const TURN_GAMES = ['ludo','vier-gewinnt','tic-tac-toe','kniffel']; // Snapshot 58: keine anderen Spiele im Live
+  const TURN_GAMES = ['ludo','vier-gewinnt','tic-tac-toe','kniffel','mau-mau']; // Snapshot 59: genau diese fuenf Spiele im Live
   const MILL_ADJ = [[1,9],[0,2,4],[1,14],[4,10],[1,3,5,7],[4,13],[7,11],[4,6,8],[7,12],[0,10,21],[3,9,11,18],[6,10,15],[8,13,17],[5,12,14,20],[2,13,23],[11,16],[15,17,19],[12,16],[10,19,21],[16,18,20,22],[13,19],[9,18,22],[19,21,23],[14,22]];
   const MILL_XY = [[0,0],[3,0],[6,0],[1,1],[3,1],[5,1],[2,2],[3,2],[4,2],[0,3],[1,3],[2,3],[4,3],[5,3],[6,3],[2,4],[3,4],[4,4],[1,5],[3,5],[5,5],[0,6],[3,6],[6,6]];
   function myGameIdx(game){ return (game.players || []).findIndex(p=>Number(p.user_id) === Number(state.me?.user_id)); }
@@ -3239,26 +3243,212 @@
       });
     });
   }
-  function cardFaceHtml(c){
-    const label = handCardLabel(c);
-    const red = /♥|♦|Rot/.test(label);
-    return `<span class="card-face${red ? ' is-red' : ''}"><b>${esc(label)}</b><i>${esc(label)}</i></span>`;
+  /* Snapshot 59 (KI2, 1311-1320): Mau-Mau im Live, echt spielbar.
+     Vertrag mit der Engine (KI4): State-View-Felder hand (nur eigene
+     Karten-IDs wie 'herz-7'/'pik-bube'), hand_counts {seat:n},
+     discard_top, discard_count, draw_count, current_suit,
+     wished_suit, pending_draw, phase 'play'|'ended',
+     legal_cards [IDs], can_draw, can_pass,
+     last_move {seat,action,card}. Zuege ueber /live/game/move:
+     {action:'play_card',card,wish?} (wish nur bei Bube),
+     {action:'draw_card'}, {action:'pass'}. Nur Host + Gaeste
+     spielen, keine Bots, Zuschauer sehen nur Karten-Anzahlen. */
+  const MAU_SUITS = {
+    herz:{sym:'♥',name:'Herz',red:true}, karo:{sym:'♦',name:'Karo',red:true},
+    pik:{sym:'♠',name:'Pik',red:false}, kreuz:{sym:'♣',name:'Kreuz',red:false}
+  };
+  const MAU_RANKS = {'7':'7','8':'8','9':'9','10':'10',bube:'Bube',dame:'Dame',koenig:'König',ass:'Ass'};
+  const MAU_RANK_SHORT = {'7':'7','8':'8','9':'9','10':'10',bube:'B',dame:'D',koenig:'K',ass:'A'};
+  function mauCardId(c){
+    if(c == null) return '';
+    if(typeof c === 'string') return c;
+    const suit = c.suit || c.s || '', rank = c.rank || c.r || '';
+    return suit && rank ? suit + '-' + rank : '';
   }
-  function cardTableHtml(game){
-    const others = (game.players || []).filter(p=>Number(p.user_id) !== Number(state.me?.user_id));
-    const backs = others.map(p=>{
-      const n = Number(game.hand_counts?.[p.seat] ?? game.hand_counts?.[p.user_id] ?? 0);
-      return `<span class="card-back-stack" title="${esc(nameOf(p))}"><i></i><small>${esc(nameOf(p))} · ${n}</small></span>`;
+  function parseMauCard(c){
+    const id = mauCardId(c);
+    const cut = id.indexOf('-');
+    if(cut < 1) return {id,suit:'',rank:'',valid:false};
+    let suit = id.slice(0,cut).toLowerCase(), rank = id.slice(cut + 1).toLowerCase();
+    if(rank === 'könig') rank = 'koenig';
+    return {id,suit,rank,valid:!!MAU_SUITS[suit] && !!MAU_RANKS[rank]};
+  }
+  function mauCardLabel(c){
+    const p = parseMauCard(c);
+    return p.valid ? MAU_SUITS[p.suit].name + ' ' + MAU_RANKS[p.rank] : (p.id || 'Karte');
+  }
+  function mauSuitLabel(suit){
+    const s = MAU_SUITS[String(suit || '').toLowerCase()];
+    return s ? s.sym + ' ' + s.name : '';
+  }
+  function mauFaceHtml(c){
+    const p = parseMauCard(c);
+    if(!p.valid) return `<span class="mau-face"><b>${esc(p.id || '?')}</b><span class="mau-center">🃏</span><i>${esc(p.id || '?')}</i></span>`;
+    const s = MAU_SUITS[p.suit], corner = MAU_RANK_SHORT[p.rank] + s.sym;
+    return `<span class="mau-face${s.red ? ' is-red' : ''}"><b>${corner}</b><span class="mau-center" aria-hidden="true">${s.sym}</span><i>${corner}</i></span>`;
+  }
+  function mauView(game){
+    const nest = (game.mau_mau && typeof game.mau_mau === 'object') ? game.mau_mau
+      : (game.maumau && typeof game.maumau === 'object') ? game.maumau : null;
+    const pick = k => (nest && nest[k] !== undefined) ? nest[k] : game[k];
+    return {
+      hand:Array.isArray(pick('hand')) ? pick('hand').map(mauCardId).filter(Boolean) : [],
+      hand_counts:pick('hand_counts') || {},
+      discard_top:mauCardId(pick('discard_top')) || null,
+      discard_count:pick('discard_count'), draw_count:pick('draw_count'),
+      current_suit:pick('current_suit') || null, wished_suit:pick('wished_suit') || null,
+      pending_draw:Number(pick('pending_draw') || 0),
+      phase:pick('phase') || (game.status === 'ended' ? 'ended' : 'play'),
+      legal_cards:Array.isArray(pick('legal_cards')) ? pick('legal_cards').map(mauCardId).filter(Boolean) : [],
+      can_draw:!!pick('can_draw'), can_pass:!!pick('can_pass'),
+      last_move:pick('last_move') || null
+    };
+  }
+  function mauCount(view,p){
+    const n = view.hand_counts?.[p.seat] ?? view.hand_counts?.[p.user_id];
+    return n == null ? null : Number(n);
+  }
+  function mauIllegalHint(view){
+    if(view.pending_draw > 0){
+      const seven = view.legal_cards.some(id=>parseMauCard(id).rank === '7');
+      return 'Gerade sind ' + view.pending_draw + ' Karten zu ziehen'
+        + (seven ? ' – oder lege eine 7, um sie weiterzugeben.' : ' – tippe auf „Ziehen“.');
+    }
+    const suit = mauSuitLabel(view.wished_suit || view.current_suit);
+    const top = parseMauCard(view.discard_top || '');
+    const rank = top.valid ? MAU_RANKS[top.rank] : '';
+    return 'Diese Karte passt nicht. Lege ' + (suit || 'die passende Farbe')
+      + (rank ? ' oder ' + rank : '') + ' – oder einen Buben für eine Wunschfarbe.';
+  }
+  function mauHtml(game){
+    const view = mauView(game);
+    const players = game.players || [];
+    const meIdx = myGameIdx(game);
+    const ended = view.phase === 'ended' || game.status === 'ended';
+    const active = game.status === 'active' && !ended;
+    const myTurn = active && !!game.is_player && !!game.your_turn;
+    const legal = new Set(myTurn ? view.legal_cards : []);
+    /* Wunschfarbe-Auswahl nur fuer einen legalen Buben in der
+       eigenen Hand am eigenen Zug, sonst ehrlich verwerfen. */
+    if(state.mauWishCard && !(myTurn && legal.has(state.mauWishCard)
+        && view.hand.includes(state.mauWishCard)
+        && parseMauCard(state.mauWishCard).rank === 'bube'))
+      state.mauWishCard = null;
+    /* Animationen nur bei echtem Wechsel seit dem letzten Server-
+       Stand (kein Neu-Animieren beim Poll/Wunschfarbe-Oeffnen). */
+    const key = (state.room?.id || '') + '|' + players.map(p=>p.seat ?? p.user_id).join(',');
+    const prev = state.prevMau && state.prevMau.key === key ? state.prevMau : null;
+    const lastMoveKey = JSON.stringify(view.last_move || null);
+    const discardChanged = !!prev && prev.discard !== view.discard_top && !!view.discard_top;
+    const lastMoveChanged = !!prev && prev.lastMove !== lastMoveKey && !!view.last_move;
+    const newHandIdx = new Set();
+    if(prev){
+      const was = [...prev.hand];
+      view.hand.forEach((id,i)=>{
+        const at = was.indexOf(id);
+        if(at >= 0) was.splice(at,1); else newHandIdx.add(i);
+      });
+    }
+    state.prevMau = {key,discard:view.discard_top,hand:[...view.hand],lastMove:lastMoveKey};
+    const turnSeat = game.turn_seat;
+    const others = players.filter((p,pi)=>pi !== meIdx);
+    const othersHtml = others.map(p=>{
+      const pi = players.indexOf(p), n = mauCount(view,p);
+      const isTurn = active && String(turnSeat) === String(p.seat);
+      const backs = n == null ? '' : Array.from({length:Math.min(n,7)},(_,i)=>
+        `<i style="--i:${i}" aria-hidden="true"></i>`).join('');
+      const justMoved = lastMoveChanged && String(view.last_move?.seat) === String(p.seat);
+      return `<span class="mau-opponent${isTurn ? ' is-turn' : ''}${justMoved ? ' just-moved' : ''}" style="--player:${playerColor(game,pi)[0]}">
+        <span class="mau-backs" aria-hidden="true">${backs}</span>
+        <small><i class="player-dot" style="background:${playerColor(game,pi)[0]}"></i>${esc(nameOf(p))}${n == null ? '' : ' · ' + n + (n === 1 ? ' Karte – fast leer!' : ' Karten')}${isTurn ? ' · dran' : ''}</small>
+      </span>`;
     }).join('');
-    const discard = game.discard ? `<span class="playing-card discard-card">${cardFaceHtml(game.discard)}</span>` : '';
-    const deck = game.deck_count != null ? `<span class="card-back-stack deck-stack"><i></i><small>Stapel · ${Number(game.deck_count)}</small></span>` : '';
-    if(!backs && !discard && !deck) return '';
-    return `<div class="card-table" aria-label="Kartentisch">${backs}${deck}${discard}</div>`;
+    const canDraw = myTurn && view.can_draw;
+    const drawPile = `<button type="button" class="mau-pile mau-draw-pile${lastMoveChanged && view.last_move?.action === 'draw_card' ? ' just-drawn' : ''}" data-mau="1" data-mau-move="draw_card" ${canDraw ? '' : 'disabled'} aria-label="Karte vom Ziehstapel ziehen${view.draw_count == null ? '' : ', noch ' + Number(view.draw_count) + ' Karten'}">
+        <span class="mau-back-card" aria-hidden="true">🃏</span>
+        <small>Ziehstapel${view.draw_count == null ? '' : ' · ' + Number(view.draw_count)}</small>
+      </button>`;
+    const discardPile = `<span class="mau-pile mau-discard-pile">
+        ${view.discard_top
+          ? `<span class="playing-card mau-discard${discardChanged ? ' is-played' : ''}" role="img" aria-label="Ablage: ${esc(mauCardLabel(view.discard_top))}">${mauFaceHtml(view.discard_top)}</span>`
+          : '<span class="mau-empty-pile" aria-hidden="true">🃏</span>'}
+        <small>Ablage${view.discard_count == null ? '' : ' · ' + Number(view.discard_count)}${view.discard_top ? ' · ' + esc(mauCardLabel(view.discard_top)) : ' · noch leer'}</small>
+      </span>`;
+    const suitNow = view.wished_suit || view.current_suit;
+    const chips = [
+      view.wished_suit ? `<span class="mau-chip is-wish">Wunschfarbe: ${esc(mauSuitLabel(view.wished_suit))}</span>`
+        : suitNow ? `<span class="mau-chip">Farbe: ${esc(mauSuitLabel(suitNow))}</span>` : '',
+      view.pending_draw > 0 && active ? `<span class="mau-chip is-pending">⚠️ ${view.pending_draw} Karten ziehen${view.legal_cards.some(id=>parseMauCard(id).rank === '7') && myTurn ? ' – oder 7 legen' : ''}</span>` : '',
+      ended ? '<span class="mau-chip is-ended">🏁 Runde beendet</span>' : ''
+    ].filter(Boolean).join('');
+    let lastText = '';
+    if(view.last_move && active || view.last_move && ended){
+      const lm = view.last_move;
+      const who = players.find(p=>String(p.seat) === String(lm.seat));
+      const mine = who && Number(who.user_id) === Number(state.me?.user_id);
+      const name = mine ? 'Du' : who ? esc(nameOf(who)) : 'Ein Spieler';
+      if(lm.action === 'play_card' && lm.card)
+        lastText = name + (mine ? ' legtest ' : ' legte ') + esc(mauCardLabel(lm.card)) + '.';
+      else if(lm.action === 'draw_card')
+        lastText = name + (mine ? ' zogst eine Karte.' : ' zog eine Karte.');
+      else if(lm.action === 'pass')
+        lastText = name + (mine ? ' setztest aus.' : ' setzte aus.');
+    }
+    const wishPicker = state.mauWishCard ? `<div class="mau-wish" role="group" aria-label="Wunschfarbe für ${esc(mauCardLabel(state.mauWishCard))} wählen">
+        <strong>🃏 ${esc(mauCardLabel(state.mauWishCard))} legen – Wunschfarbe wählen:</strong>
+        <div class="mau-wish-suits">${Object.entries(MAU_SUITS).map(([suit,s])=>
+          `<button type="button" class="mau-wish-btn${s.red ? ' is-red' : ''}" data-mau="1" data-mau-wish="${suit}" aria-label="Wunschfarbe ${s.name}">${s.sym}<small>${s.name}</small></button>`).join('')}
+          <button type="button" class="mau-wish-cancel" data-mau-cancel="1">Abbrechen</button>
+        </div>
+      </div>` : '';
+    let handHtml = '';
+    if(game.is_player){
+      if(view.hand.length){
+        const cards = view.hand.map((id,i)=>{
+          const rot = Math.max(-16,Math.min(16,(i - (view.hand.length - 1) / 2) * 3));
+          const isLegal = legal.has(id);
+          const cls = 'playing-card mau-hand-card'
+            + (myTurn ? (isLegal ? ' is-legal' : ' is-illegal') : '')
+            + (state.mauWishCard === id ? ' is-wish-pick' : '')
+            + (newHandIdx.has(i) ? ' is-drawn' : '');
+          const label = mauCardLabel(id)
+            + (myTurn ? (isLegal ? (parseMauCard(id).rank === 'bube' ? ' – antippen, dann Wunschfarbe wählen' : ' – antippen zum Legen') : ' – passt gerade nicht') : '');
+          return `<button type="button" class="${cls}" style="--fan:${rot}deg" data-mau="1" data-mau-card="${esc(id)}" aria-label="${esc(label)}" aria-disabled="${myTurn && !isLegal ? 'true' : 'false'}" ${myTurn ? '' : 'disabled'}>${mauFaceHtml(id)}</button>`;
+        }).join('');
+        handHtml = `<h4 class="mau-hand-title">Deine Karten (${view.hand.length})${view.hand.length === 1 && active ? ' · Mau! Nur noch eine Karte' : ''}${myTurn ? ' · leuchtende Karten kannst du legen' : ''}</h4>
+          <div class="hand-fan mau-hand" aria-label="Deine Mau-Mau-Karten">${cards}</div>`;
+      }else if(active && !ended){
+        handHtml = '<p class="panel-note">🃏 Keine Karten mehr auf der Hand.</p>';
+      }
+    }else if(active){
+      handHtml = '<p class="panel-note">👁 Du siehst zu: Die Karten der Spieler bleiben verdeckt, sichtbar ist nur die Anzahl.</p>';
+    }
+    const moveButtons = myTurn ? `<div class="game-actions mau-actions">
+        <button type="button" class="primary compact" data-mau="1" data-mau-move="draw_card" ${view.can_draw ? '' : 'disabled'}>🃏 Karte ziehen${view.pending_draw > 0 ? ' (' + view.pending_draw + ')' : ''}</button>
+        ${view.can_pass ? '<button type="button" data-mau="1" data-mau-move="pass">⏭️ Aussetzen</button>' : ''}
+      </div>` : '';
+    let winnerHtml = '';
+    if(ended && game.winner_seat == null && !game.winner && game.winner_id == null){
+      const winner = players.find(p=>mauCount(view,p) === 0);
+      if(winner) winnerHtml = `<p class="win-banner"><span aria-hidden="true">🎉🏆🎉</span><strong>Gewinner: ${esc(nameOf(winner))} – keine Karten mehr!</strong></p>`;
+    }
+    const lobbyNote = game.status === 'lobby'
+      ? '<p class="panel-note">🃏 Mau-Mau für 2–4 Spieler. Gleiche Farbe oder gleicher Wert, Bube = Wunschfarbe. Nur Host und Gäste spielen, keine Bots.</p>' : '';
+    return lobbyNote + winnerHtml
+      + `<div class="card-table mau-table" aria-label="Mau-Mau Kartentisch">
+          ${othersHtml ? `<div class="mau-opponents">${othersHtml}</div>` : ''}
+          <div class="mau-center-piles">${drawPile}${discardPile}</div>
+          ${chips ? `<div class="mau-chips">${chips}</div>` : ''}
+          ${lastText ? `<p class="mau-last-move" aria-live="polite">${lastText}</p>` : ''}
+        </div>`
+      + wishPicker + handHtml + moveButtons
+      + (active && game.is_player && !myTurn ? '<p class="panel-note">⏳ Warte auf deinen Zug – du siehst jeden gelegten und gezogenen Zug hier am Tisch.</p>' : '');
   }
   function renderGame(){
     renderCatalog();
     let game = state.room?.game;
     if(game?.type === 'tictactoe') game = {...game,type:'tic-tac-toe'}; // Alias alter Server-Staende
+    if(game?.type === 'maumau') game = {...game,type:'mau-mau'}; // Alias alter Server-Staende
     /* Snapshot 58 Flackern: Poll alle 1,5 s darf das Spiel nicht neu
        zeichnen, wenn sich nur Zeitstempel o. ae. geaendert haben.
        Signatur ohne fluechtige Felder und mit sortierten Schluesseln. */
@@ -3267,14 +3457,14 @@
       : v && typeof v === 'object'
         ? Object.fromEntries(Object.keys(v).sort().filter(k=>!volatileKeys.has(k)).map(k=>[k,stable(v[k])]))
         : v;
-    const sig = JSON.stringify(stable(game || null)) + '|' + isHost() + '|' + state.me?.user_id + '|' + state.selectedFrom + '|' + state.kniffelKept.map(x=>x ? '1' : '0').join('');
+    const sig = JSON.stringify(stable(game || null)) + '|' + isHost() + '|' + state.me?.user_id + '|' + state.selectedFrom + '|' + state.kniffelKept.map(x=>x ? '1' : '0').join('') + '|' + (state.mauWishCard || '');
     if(sig === state.gameSig) return; // unveraendert: kein Neuzeichnen, kein Flackern
     state.gameSig = sig;
     els.activeGame.dataset.boardView = state.boardView.mode;
     els.gameStatus.textContent = game ? `${LIVE_GAME_TITLES[game.type] || 'Spiel'} · ${game.status === 'lobby' ? 'Lobby' : game.status === 'active' ? 'läuft' : 'beendet'}` : 'Kein Spiel';
     if(!game){ els.activeGame.hidden = true; els.activeGame.innerHTML = ''; return; }
     els.activeGame.hidden = false;
-    // Zug-/Schlag-Animation fuer alle (auch Bot-Zuege): geaenderte
+    // Zug-/Schlag-Animation fuer alle Mitspieler: geaenderte
     // Felder/Figuren seit dem letzten Server-Stand markieren.
     const changedCells = new Set(), changedTokens = new Set(), capturedTokens = new Set();
     const prevLudoTokens = game.type === 'ludo' && state.prevBoardType === 'ludo'
@@ -3291,7 +3481,7 @@
     }
     if(c4Now && state.prevBoardType === 'vier-gewinnt' && Array.isArray(state.prevBoard)
        && state.prevBoard.length === 42){
-      // Nur wirklich neue Steine fallen animiert (auch Bot-Stein);
+      // Nur wirklich neue Steine fallen animiert;
       // Neustart/leereres Brett animiert nichts.
       const before = state.prevBoard.filter(Boolean).length;
       const after = c4Now.filter(Boolean).length;
@@ -3317,13 +3507,13 @@
       : Array.isArray(game.board) ? [...game.board]
       : game.type === 'ludo' ? JSON.parse(JSON.stringify(game.tokens || {})) : null;
     state.prevBoardType = game.type || '';
-    const playersHtml = (game.players || []).map((p,pi)=>`<span class="game-player ${Number(p.user_id) === Number(state.me?.user_id) ? 'me' : ''}${String(game.turn_seat) === String(p.seat) && game.status === 'active' ? ' is-turn' : ''}"><i class="player-dot" style="background:${playerColor(game,pi)[0]}"></i>${esc(nameOf(p))}${p.is_ai ? ' 🤖' : ''}${game.scores?.[p.seat] ?? game.scores?.[p.user_id] ? ' · ' + (game.scores?.[p.seat] ?? game.scores?.[p.user_id]) + ' Punkte' : ''}</span>`).join('');
+    const playersHtml = (game.players || []).map((p,pi)=>`<span class="game-player ${Number(p.user_id) === Number(state.me?.user_id) ? 'me' : ''}${String(game.turn_seat) === String(p.seat) && game.status === 'active' ? ' is-turn' : ''}"><i class="player-dot" style="background:${playerColor(game,pi)[0]}"></i>${esc(nameOf(p))}${game.scores?.[p.seat] ?? game.scores?.[p.user_id] ? ' · ' + (game.scores?.[p.seat] ?? game.scores?.[p.user_id]) + ' Punkte' : ''}</span>`).join('');
     let body = '';
     if(!LIVE_GAME_TYPES.includes(game.type)){
       // Alt-Spiel aus frueherer Version: nicht anzeigen/spielen,
       // Host kann es ehrlich schliessen, dann neu waehlen.
       els.activeGame.innerHTML = `<h3>Spiel wird neu gebaut</h3>
-        <p class="game-message">Im Live gibt es nur Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe und Kniffel.</p>
+        <p class="game-message">Im Live gibt es nur Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel und Mau-Mau.</p>
         <div class="game-players">${playersHtml}</div>
         <div class="game-actions">${isHost() ? gameButton('Altes Spiel schließen','finish') : ''}</div>`;
       $$('[data-game-action]',els.activeGame).forEach(b=>b.onclick=()=>{
@@ -3336,65 +3526,10 @@
       body += '<p class="panel-note">👁 Zuschauer sehen zu. Nur Host und Gäste spielen mit – tippe auf 🙋 Gast werden, um beim nächsten Spiel dabei zu sein.</p>';
     if(game.status === 'active' && TURN_GAMES.includes(game.type)){
       const turnPlayer = (game.players || []).find(p=>String(p.seat) === String(game.turn_seat));
+      const mauPending = game.type === 'mau-mau' ? mauView(game).pending_draw : 0;
       body += game.your_turn
-        ? '<p class="turn-note is-mine">▶ Du bist dran' + (game.type === 'ludo' && game.phase === 'roll' ? ' – würfle selbst!' : game.type === 'vier-gewinnt' ? ' – Spalte antippen!' : game.type === 'tic-tac-toe' ? ' – freies Feld antippen!' : game.type === 'kniffel' ? (kniffelRollsLeft(game) > 0 ? ' – würfle selbst (bis 3-mal), dann Kategorie wählen!' : ' – Kategorie wählen!') : '') + '</p>'
-        : turnPlayer ? `<p class="turn-note">${turnPlayer.is_ai ? '🤖 ' : '⏳ '}${esc(nameOf(turnPlayer))} ist dran${turnPlayer.is_ai ? (game.type === 'vier-gewinnt' ? ' – Bot wirft selbst ein, du siehst den Stein fallen' : game.type === 'tic-tac-toe' ? ' – Bot setzt selbst, du siehst es hier' : game.type === 'kniffel' ? ' – Bot würfelt selbst, du siehst seine Würfel hier' : ' – Bot würfelt/zieht selbst, du siehst es hier') : ''}.</p>` : '';
-    }
-    if(game.question){
-      body += `<h4>${esc(game.question.q || '')}</h4>`;
-      // Geraeusche raten: Ton wirklich abspielbar statt nur Text.
-      if(Array.isArray(game.question.sound) && game.question.sound.length)
-        body += `<p><button type="button" data-game-sound="${esc(game.question.sound.join(','))}">🔊 Geräusch anhören</button></p>`;
-      body += `<div class="answer-grid">${(game.question.o || []).map((o,i)=>`<button type="button" data-game-action="answer" data-extra='{"choice":${i}}'>${esc(o)}</button>`).join('')}</div>`;
-    }
-    if(game.type === 'vote' && game.options){
-      const votes = Object.values(game.votes || {});
-      body += `<div class="answer-grid">${game.options.map((o,i)=>`<button type="button" data-game-action="vote" data-extra='{"choice":${i}}'>${esc(o)} · ${votes.filter(v=>Number(v)===i).length}</button>`).join('')}</div>`;
-    }
-    if(game.type === 'card' && game.current != null){
-      const label = {11:'Bube',12:'Dame',13:'König',14:'Ass'}[game.current] || game.current;
-      body += `<div class="card-table"><span class="playing-card discard-card"><span class="card-face"><b>${esc(label)}</b><i>${esc(label)}</i></span></span></div>`;
-    }
-    if(game.type === 'slot' && Array.isArray(game.result))
-      body += `<p style="font-size:34px">${game.result.map(esc).join(' ')}</p>`;
-    if(game.type === 'coin' && game.result)
-      body += `<p style="font-size:24px">🪙 ${esc(game.result)}</p>`;
-    if(game.type === 'wheel' && game.result?.name)
-      body += `<p style="font-size:22px">🎡 ${esc(game.result.name)}</p>`;
-    if(game.type === 'guess' && Array.isArray(game.guesses) && game.guesses.length)
-      body += '<p>' + game.guesses.slice(-6).map(g=>`${esc(g.name || '')}: ${esc(g.number)} (${esc(g.hint || '')})`).join('<br>') + '</p>';
-    if(['maumau','stack','domino'].includes(game.type)) body += cardTableHtml(game);
-    if(game.type === 'domino' && Array.isArray(game.chain) && game.chain.length)
-      body += `<div class="domino-chain" aria-label="Domino-Kette">${game.chain.map(c=>`<span class="domino-tile">${esc(handCardLabel(c))}</span>`).join('')}</div>`;
-    if(game.type === 'racing' && game.distance)
-      body += `<p>🏎️ Deine Strecke: ${Number(game.distance[state.me?.user_id] || 0)}/${Number(game.finish || 50)} · deine Spur: ${['links','Mitte','rechts'][game.lanes?.[state.me?.user_id] ?? 1]} · Hindernis: ${['links','Mitte','rechts'][game.obstacle_lane ?? 1]}</p>`;
-    if(game.type === 'snake' && game.snakes)
-      body += `<p>🐍 Dein Kopf: Feld ${esc((game.snakes[state.me?.user_id] || [])[0] ?? '–')} · 🍎 Apfel: Feld ${esc(game.apple ?? '–')}</p>`;
-    if(game.type === 'labyrinth' && game.pos)
-      body += `<p>👾 Deine Position: Feld ${esc(game.pos[state.me?.user_id] ?? '–')} · Punkte übrig: ${(game.pellets || []).length} · Geister: ${(game.ghosts || []).map(esc).join(', ')}</p>`;
-    if(game.type === 'flappy' && game.birds){
-      const bird = game.birds[state.me?.user_id];
-      if(bird) body += `<p>🔥 ${bird.alive ? 'Du fliegst' : 'Abgestürzt'} · Höhe ${esc(bird.y)} · Punkte ${esc(bird.score || 0)}</p>`;
-    }
-    if(Array.isArray(game.board) && !['vier-gewinnt','tic-tac-toe'].includes(game.type)) body += boardHtml(game,changedCells,capturedMove);
-    if(game.masked) body += `<p style="font-size:28px;letter-spacing:.18em">${esc(game.masked)}</p>`;
-    if(game.my_card?.length) body += `<p>Deine Bingo-Karte: ${game.my_card.map(esc).join(' · ')}</p><p>Gezogen: ${(game.drawn || []).map(esc).join(' · ') || 'noch keine Zahl'}</p>`;
-    if(game.my_hand?.length) body += `<div class="hand-fan" aria-label="Deine Karten">${game.my_hand.map((c,i)=>{
-        const rot = (i - (game.my_hand.length - 1) / 2) * 4;
-        return game.type==='domino'
-          ? `<span class="hand-domino" style="--fan:${rot}deg"><button type="button" data-game-action="play" data-extra='{"index":${i},"side":"left"}' aria-label="Domino ${esc(handCardLabel(c))} links legen">◀</button><span class="domino-tile">${esc(handCardLabel(c))}</span><button type="button" data-game-action="play" data-extra='{"index":${i},"side":"right"}' aria-label="Domino ${esc(handCardLabel(c))} rechts legen">▶</button></span>`
-          : `<button type="button" class="playing-card hand-card" style="--fan:${rot}deg" data-game-action="play" data-extra='{"index":${i}}' aria-label="Karte ${esc(handCardLabel(c))} legen">${cardFaceHtml(c)}</button>`;
-      }).join('')}</div>`;
-    if(game.phrase) body += `<p><strong>Tippe:</strong> ${esc(game.phrase)}</p>`;
-    if(game.word) body += `<p style="font-size:34px;font-weight:1000;color:${esc(game.ink || '#fff')}">${esc(game.word)}</p>`;
-    if(game.options && game.type === 'color') body += `<div class="answer-grid">${game.options.map((o,i)=>`<button type="button" data-game-action="answer" data-extra='{"choice":${i}}'>${esc(o)}</button>`).join('')}</div>`;
-    if(game.scrambled) body += `<p style="font-size:28px;letter-spacing:.18em">${esc(game.scrambled)}</p>`;
-    if(game.type === 'citycountry') body += `<p><strong>Buchstabe ${esc(game.letter || '')}</strong> · ${(game.categories || []).map(esc).join(', ')}<br><small>Antworten mit Komma trennen, in dieser Reihenfolge.</small></p>`;
-    if(game.type === 'guess') body += '<p>Gesucht ist eine Zahl von 1 bis 100.</p>';
-    if(game.type === 'reaction') body += `<p><strong>${game.go ? '⚡ GO! Jetzt tippen!' : 'Warte auf GO …'}</strong></p>`;
-    if(game.ends_at && ['heart','countdown','battlepoints'].includes(game.type)){
-      const left = Math.max(0,Math.ceil((Date.parse(game.ends_at) - Date.now())/1000));
-      body += `<p>⏱️ Noch ${left} Sekunden – danach einmal tippen zum Auflösen.</p>`;
+        ? '<p class="turn-note is-mine">▶ Du bist dran' + (game.type === 'ludo' && game.phase === 'roll' ? ' – würfle selbst!' : game.type === 'vier-gewinnt' ? ' – Spalte antippen!' : game.type === 'tic-tac-toe' ? ' – freies Feld antippen!' : game.type === 'kniffel' ? (kniffelRollsLeft(game) > 0 ? ' – würfle selbst (bis 3-mal), dann Kategorie wählen!' : ' – Kategorie wählen!') : game.type === 'mau-mau' ? (mauPending > 0 ? ' – ' + mauPending + ' Karten ziehen oder passende 7 legen!' : ' – leuchtende Karte legen oder ziehen!') : '') + '</p>'
+        : turnPlayer ? `<p class="turn-note">⏳ ${esc(nameOf(turnPlayer))} ist dran.</p>` : '';
     }
     if(game.type === 'vier-gewinnt') body += c4Html(game,changedCells);
     if(game.type === 'tic-tac-toe') body += tttHtml(game,changedCells);
@@ -3406,14 +3541,6 @@
       if(myTokens.length) body += '<div class="answer-grid">' + myTokens.map((pos,i)=>{
         const can = game.your_turn && game.phase === 'move' && (game.movable || []).includes(i);
         return `<button type="button" class="${can ? 'is-movable-btn' : ''}" data-game-action="move" data-extra='{"token":${i}}' ${can ? '' : 'disabled'}>Figur ${i+1}: ${pos < 0 ? 'Haus' : pos >= 43 ? 'Ziel' : pos >= 40 ? 'Zielfeld ' + (pos - 39) : 'Feld ' + (pos + 1)}${can ? ' ▶ ziehen' : ''}</button>`;
-      }).join('') + '</div>';
-    }
-    if(game.type === 'dice'){
-      const rolls = game.rolls && Object.keys(game.rolls).length ? game.rolls : null;
-      if(game.my_roll != null && !rolls) body += `<div class="dice-row">${dieHtml(game.my_roll,'die-roll')}<span>Dein Wurf – warten auf die anderen</span></div>`;
-      if(rolls) body += '<div class="dice-row">' + (game.players || []).map(p=>{
-        const v = rolls[p.seat] ?? rolls[p.user_id];
-        return v ? `<span class="dice-player">${dieHtml(v,'die-roll')}<small>${esc(nameOf(p))}</small></span>` : '';
       }).join('') + '</div>';
     }
     if(game.type === 'kniffel'){
@@ -3461,32 +3588,11 @@
             return `<span><i class="player-dot" style="background:${playerColor(game,pi)[0]}"></i>${esc(nameOf(p))}: ${Number(total).toLocaleString('de-DE')} Punkte · ${filled}/${cats.length} Kategorien</span>`;
           }).join('') + '</div>';
     }
-    if(game.type === 'battleship'){
-      const shots = game.shots?.[state.me?.user_id] || [];
-      body += '<p>Tippe ein Feld, um auf die gegnerischen Schiffe zu schießen. ⛴ = deine Schiffe.</p>' + boardViewHtml('<div class="board board-3d board-battleship" style="grid-template-columns:repeat(8,1fr)">'
-        + Array.from({length:64},(_,i)=>{
-            const shot = shots.find(x=>x.cell === i);
-            const label = shot ? (shot.hit ? '💥' : '🌊') : (game.my_ships || []).includes(i) ? '⛴' : '';
-            return `<button type="button" class="board-cell cell-sea${shot ? (shot.hit ? ' is-hit just-captured' : ' is-miss just-moved') : ''}" data-board="${i}" aria-label="Feld ${i+1}${shot ? (shot.hit ? ' Treffer' : ' Wasser') : ''}">${label}</button>`;
-          }).join('') + '</div>','Schiffe-Brett');
-    }
-    if(game.type === 'sudoku' && Array.isArray(game.puzzle)){
-      body += '<p>Leeres Feld antippen, dann Zahl wählen.</p>' + boardViewHtml('<div class="board board-3d board-sudoku" style="grid-template-columns:repeat(9,1fr)">'
-        + game.puzzle.map((v,i)=>{
-            const shown = v || game.filled?.[i] || '';
-            const mark = state.selectedFrom === i ? ' style="outline:2px solid var(--blue)"' : '';
-            return `<button type="button" class="board-cell${state.selectedFrom === i ? ' is-selected' : ''}${v ? ' is-given' : ''}" data-board="${i}">${shown}</button>`;
-          }).join('') + '</div>','Sudoku-Brett') + '<div class="answer-grid">'
-        + [1,2,3,4,5,6,7,8,9].map(n=>`<button type="button" data-game-action="move" data-extra='{"cell":${state.selectedFrom ?? -1},"value":${n}}'>${n}</button>`).join('') + '</div>';
-    }
-    if(game.type === 'crossword' && Array.isArray(game.clues)){
-      body += '<div class="answer-grid">' + game.clues.map((c,i)=>
-        `<button type="button" data-crossword-index="${i}"${state.selectedFrom === i ? ' style="outline:2px solid var(--blue)"' : ''}>${esc(c.clue)} (${c.len})${c.solved_by ? ' ✓ ' + esc(c.answer || '') : ''}</button>`).join('') + '</div>';
-    }
+    if(game.type === 'mau-mau') body += mauHtml(game);
 
     const actions = [];
     if(game.status === 'lobby'){
-      const meta = game.type === 'ludo' ? {min:2,max:4} : game.type === 'kniffel' ? {min:2,max:4} : ['vier-gewinnt','tic-tac-toe'].includes(game.type) ? {min:2,max:2} : null;
+      const meta = ['ludo','kniffel','mau-mau'].includes(game.type) ? {min:2,max:4} : ['vier-gewinnt','tic-tac-toe'].includes(game.type) ? {min:2,max:2} : null;
       const count = (game.players || []).length;
       if(!game.is_player && !isHost() && isPublisher()) actions.push(gameButton(game.is_invited ? 'Einladung annehmen' : 'Spiel beitreten','join',{},true));
       else if(!game.is_player && !isHost()) body += '<p class="panel-note">Zuschauer sehen zu. Tippe auf 🙋 Gast werden – als Gast kannst du mitspielen, wenn der Host dich annimmt.</p>';
@@ -3496,41 +3602,13 @@
     }
     if(game.status === 'active' && game.is_player){
       const map = {
-        ludo: game.your_turn && game.phase === 'roll' ? [['🎲 Selbst würfeln','roll']] : [],
-        dice: !game.revealed && game.my_roll == null && !(game.rolls?.[state.me?.user_id]) ? [['🎲 Selbst würfeln','roll']] : [],
-        heart:[['💖 Tippen','tap']],countdown:[['⏱️ Tippen','tap']],battlepoints:[['⚔️ Tippen','tap']],
-        reaction:[['⚡ Jetzt tippen','tap']],bingo:[['Bingo rufen','claim']],slot:[['🎰 Drehen','spin']],
-        card:[['Höher','choose',{choice:'higher'}],['Tiefer','choose',{choice:'lower'}]],
-        coin:[['Kopf','choose',{choice:'kopf'}],['Zahl','choose',{choice:'zahl'}]],
-        rps:[['✊ Stein','choose',{choice:'stein'}],['✋ Papier','choose',{choice:'papier'}],['✌️ Schere','choose',{choice:'schere'}]],
-        penalty:[['↖ Links oben','choose',{choice:0}],['⬆ Mitte oben','choose',{choice:1}],['↗ Rechts oben','choose',{choice:2}],['↙ Links unten','choose',{choice:3}],['⬇ Mitte unten','choose',{choice:4}],['↘ Rechts unten','choose',{choice:5}]],
-        basketball:[['🏀 Flach werfen','play',{angle:40,power:55}],['🏀 Mittel werfen','play',{angle:52,power:68}],['🏀 Steil werfen','play',{angle:64,power:82}]],bowling:[['🎳 Links werfen','play',{angle:-6,power:75}],['🎳 Mitte werfen','play',{angle:0,power:75}],['🎳 Rechts werfen','play',{angle:6,power:75}]],darts:[['🎯 Links werfen','play',{x:-45,y:0}],['🎯 Mitte werfen','play',{x:0,y:0}],['🎯 Rechts werfen','play',{x:45,y:0}]],
-        minigolf:[['⛳ Links schlagen','play',{angle:-25,power:60}],['⛳ Gerade schlagen','play',{angle:0,power:60}],['⛳ Rechts schlagen','play',{angle:25,power:60}]],flappy:[['🔥 Fliegen','tap']],
-        racing:[['🏎️ Gas geben','tap'],['◀ Spur links','steer',{lane:0}],['● Spur Mitte','steer',{lane:1}],['▶ Spur rechts','steer',{lane:2}]],
-        snake:[['⬆','move',{direction:'up'}],['⬇','move',{direction:'down'}],['⬅','move',{direction:'left'}],['➡','move',{direction:'right'}]],
-        labyrinth:[['⬆','move',{direction:'up'}],['⬇','move',{direction:'down'}],['⬅','move',{direction:'left'}],['➡','move',{direction:'right'}]],
-        blocks:[['◀ Bewegen','move',{dx:-1}],['▶ Bewegen','move',{dx:1}],['🔄 Drehen','rotate'],['⬇ Fallen lassen','drop']],
-        fishing:[['🎣 Auswerfen','cast'],['🐟 Einholen','reel']],billiard:[['🎱 Links stoßen','play',{angle:-18,power:55}],['🎱 Gerade stoßen','play',{angle:0,power:55}],['🎱 Rechts stoßen','play',{angle:18,power:55}]],
-        maumau:[['Karte ziehen','draw']],stack:[['Karte ziehen','draw']],domino:[['Stein ziehen','draw']]
+        ludo: game.your_turn && game.phase === 'roll' ? [['🎲 Selbst würfeln','roll']] : []
+        /* Vier gewinnt/Tic-Tac-Toe/Kniffel/Mau-Mau haben ihre
+           eigenen Bedienelemente am Brett/Tisch. */
       };
       (map[game.type] || []).forEach(([label,action,extra])=>actions.push(
         gameButton(label,action,extra || {}, game.type === 'ludo' && action === 'roll')));
-      // Gluecksrad dreht serverseitig nur der Host: Gaeste bekommen
-      // keinen toten Knopf, sondern den ehrlichen Hinweis.
-      if(game.type === 'wheel'){
-        if(isHost()) actions.push(gameButton('🎡 Drehen','spin'));
-        else body += '<p class="panel-note">🎡 Der Host dreht das Glücksrad.</p>';
-      }
-      if(['guess','word','hangman','typing','crossword','citycountry'].includes(game.type)){
-        body += `<form class="game-input-row" id="gameInputForm"><input id="gameInput" maxlength="120" placeholder="Antwort eingeben"><button class="primary compact" type="submit">Senden</button></form>`;
-      }
-      if(isHost()){
-        if(game.type === 'bingo') actions.push(gameButton('Zahl ziehen','draw'));
-        if(game.type === 'flappy') actions.push(gameButton('▶ Spiel weiterlaufen lassen','tick'));
-        if(['quiz','truefalse','emoji','music','songtitle','filmemoji','math','general','picture','sound','country','footballquiz','filmquiz','dice','rps','coin','color','reaction','citycountry','penalty','flappy'].includes(game.type))
-          actions.push(gameButton('Auflösen / Weiter','next'));
-        actions.push(gameButton('Spiel beenden','finish'));
-      }
+      if(isHost()) actions.push(gameButton('Spiel beenden','finish'));
     }
     if(game.status !== 'ended'){
       if(game.is_player && !isHost()) actions.push(gameButton('Spiel verlassen','leave'));
@@ -3569,12 +3647,12 @@
     // Zuschauer im laufenden Spiel: Steuerung sichtbar, aber ehrlich
     // deaktiviert statt Fehler nach jedem Tippen (Ton bleibt an).
     if(game.status === 'active' && !game.is_player)
-      $$('[data-game-action],[data-board],[data-c4-column],[data-ttt-cell],[data-crossword-index],[data-kniffel-keep],#gameInputForm button,#gameInputForm input',els.activeGame)
+      $$('[data-game-action],[data-board],[data-c4-column],[data-ttt-cell],[data-kniffel-keep],[data-mau]',els.activeGame)
         .forEach(b=>{ b.disabled = true; });
     // Jeder wuerfelt/zieht nur selbst am eigenen Zug: fremder Zug =
-    // Steuerung ehrlich aus (Bot-/Gegnerzug laeuft sichtbar animiert).
+    // Steuerung ehrlich aus (Gegnerzug laeuft sichtbar animiert).
     if(game.status === 'active' && game.is_player && TURN_GAMES.includes(game.type) && !game.your_turn)
-      $$('[data-game-action],[data-board],[data-c4-column],[data-ttt-cell],[data-kniffel-keep]',els.activeGame)
+      $$('[data-game-action],[data-board],[data-c4-column],[data-ttt-cell],[data-kniffel-keep],[data-mau]',els.activeGame)
         .forEach(b=>{ if(!['leave','finish','end'].includes(b.dataset.gameAction)) b.disabled = true; });
     $$('[data-board-view]',els.activeGame).forEach(b=>b.onclick=()=>{
       /* Ansicht-Wechsel ohne Neuzeichnen: nur CSS-Variablen/Klassen,
@@ -3638,41 +3716,36 @@
       if(tttLegalCells(game,tttBoard(game)).includes(cell)) gameAction('move',{cell,index:cell,row:Math.floor(cell/3),column:cell%3});
       else toast('Feld ist schon belegt – freies Feld tippen.');
     });
-    $$('[data-board]',els.activeGame).forEach(b=>b.onclick=()=>{
-      const cell = Number(b.dataset.board);
-      if(game.type === 'sudoku'){ state.selectedFrom = cell; state.gameSig = ''; renderGame(); }
-      else if(game.type === 'mill' && game.phase === 'remove') gameAction('remove',{cell});
-      else if(game.type === 'mill' && game.phase === 'place') gameAction('move',{to:cell});
-      else if(['chess','checkers','mill'].includes(game.type)){
-        const own = ownMovableCells(game).includes(cell)
-          || (game.type === 'mill' && game.phase === 'move' && game.board?.[cell] === myGameColor(game));
-        if(state.selectedFrom === null || own){
-          state.selectedFrom = cell; state.gameSig = ''; renderGame();
-          toast(legalTargets(game,cell).length ? 'Figur gewählt – leuchtendes Feld tippen.' : 'Diese Figur kann gerade nicht ziehen.');
-        }else if(legalTargets(game,state.selectedFrom).includes(cell)){
-          const from = state.selectedFrom; state.selectedFrom = null; gameAction('move',{from,to:cell});
-        }else toast('Dorthin geht es nicht – leuchtende Felder sind möglich.');
-      }else if(game.type === 'vier-gewinnt'){
-        if(legalTargets(game,null).includes(cell)) gameAction('move',{column:cell % 7});
-        else toast('Spalte voll – andere Spalte tippen.');
+    $$('[data-mau-card]',els.activeGame).forEach(b=>b.onclick=()=>{
+      if(b.disabled) return;
+      const card = b.dataset.mauCard, view = mauView(game);
+      if(!game.is_player || !game.your_turn){ toast('Nur der Spieler am Zug legt eine Karte.'); return; }
+      if(!view.legal_cards.includes(card)){ toast(mauIllegalHint(view)); return; }
+      if(parseMauCard(card).rank === 'bube'){
+        /* Bube erst antippen, dann Wunschfarbe waehlen (Picker
+           ueber der Hand); erneutes Antippen bricht ab. */
+        state.mauWishCard = state.mauWishCard === card ? null : card;
+        state.gameSig = ''; renderGame(); return;
       }
-      else if(game.type === 'memory') gameAction('flip',{cell});
-      else gameAction('move',{cell});
+      state.mauWishCard = null;
+      gameAction('move',{action:'play_card',card});
     });
-    $$('[data-crossword-index]',els.activeGame).forEach(b=>b.onclick=()=>{
-      state.selectedFrom = Number(b.dataset.crosswordIndex); state.gameSig = ''; renderGame();
-      $('#gameInput',els.activeGame)?.focus({preventScroll:true});
+    $$('[data-mau-wish]',els.activeGame).forEach(b=>b.onclick=()=>{
+      const card = state.mauWishCard, wish = b.dataset.mauWish;
+      if(b.disabled || !card || !MAU_SUITS[wish]) return;
+      state.mauWishCard = null;
+      gameAction('move',{action:'play_card',card,wish});
     });
-    const form = $('#gameInputForm',els.activeGame);
-    if(form) form.onsubmit = e => {
-      e.preventDefault();
-      const text = $('#gameInput',form).value.trim(); if(!text) return;
-      if(game.type === 'guess') gameAction('guess',{number:Number(text),text});
-      else if(game.type === 'citycountry') gameAction('submit',{answers:text.split(',').map(x=>x.trim())});
-      else if(game.type === 'crossword') gameAction('submit',{index:state.selectedFrom ?? 0,text});
-      else if(game.type === 'typing') gameAction('submit',{text});
-      else gameAction('guess',{text});
-    };
+    $$('[data-mau-cancel]',els.activeGame).forEach(b=>b.onclick=()=>{
+      state.mauWishCard = null; state.gameSig = ''; renderGame();
+    });
+    $$('[data-mau-move]',els.activeGame).forEach(b=>b.onclick=()=>{
+      if(b.disabled) return;
+      const action = b.dataset.mauMove;
+      if(action !== 'draw_card' && action !== 'pass') return;
+      state.mauWishCard = null;
+      gameAction('move',{action});
+    });
   }
 
   async function loadBattleOpponents(force = false){
@@ -4142,7 +4215,7 @@
   }
 
   bind(); loadLayoutPrefs(); renderGifts(); renderCatalog(); loadRooms();
-  window.FlivantoLive = {loadRooms,startLive,joinRoom,leaveRoom,enableMedia,retryMicrophone,retryCamera,flipCamera,fullMediaRestart,stopYoutubeInShell,state,faceFilters:faceCtrl,liveGameTypes:LIVE_GAME_TYPES,giftCount:gifts.length,tictactoe:{board:tttBoard,winLine:tttWinLine,legalCells:tttLegalCells},kniffel:{diceOf:kniffelDiceOf,rollsLeft:kniffelRollsLeft},playerColor,dieHtml,playerDiceHtml,observeDice};
+  window.FlivantoLive = {loadRooms,startLive,joinRoom,leaveRoom,enableMedia,retryMicrophone,retryCamera,flipCamera,fullMediaRestart,stopYoutubeInShell,state,faceFilters:faceCtrl,liveGameTypes:LIVE_GAME_TYPES,giftCount:gifts.length,tictactoe:{board:tttBoard,winLine:tttWinLine,legalCells:tttLegalCells},kniffel:{diceOf:kniffelDiceOf,rollsLeft:kniffelRollsLeft},maumau:{parseCard:parseMauCard,view:mauView,html:mauHtml,cardLabel:mauCardLabel},playerColor,dieHtml,playerDiceHtml,observeDice};
 })();
 
 /* Snapshot 37: Logo fuehrt ueber die Shell nach Home, nicht Shell in Shell. */
