@@ -348,3 +348,6 @@ textarea.flvc-input{resize:vertical;line-height:1.45}
 /* Snapshot 51 (561-570): Badge-Mindestwerte bleiben lesbar */
 .flvc-tab-badge{white-space:nowrap}
 @media (max-width:340px){.flvc-tab{font-size:11.5px;padding:10px 1px}}
+
+/* Snapshot 52 (641-650): Bilder auch per Tastatur oeffnbar, Fokus sichtbar */
+.flvc-msg-img:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
