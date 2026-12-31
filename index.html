@@ -275,7 +275,7 @@ nav button:focus-visible,#topbar button:focus-visible{outline:2px solid #22c8ff;
 <div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" aria-hidden="true"><div class="card"><h2 id="sheetTitle"></h2><div id="sheetBody"></div>
 <div class="actions"><button class="primary" id="sheetClose">Schließen</button></div></div></div>
 <script>
-const VERSION='2026.12.31-38';
+const VERSION='2026.12.31-39';
 const $=s=>document.querySelector(s);
 async function api(path,body){
  const r=await fetch(path,{method:body?'POST':'GET',credentials:'same-origin',
@@ -573,6 +573,10 @@ async function checkUpdate(){sheet('🔄 Update','<p>Prüfe …</p>');
 
 // Snapshot 41: News-Feed mit echten Updates, neueste zuerst.
 const NEWS=[
+ {date:'31.12.2026',version:'2026.12.31-39',title:'Backend-Hinweise repariert',
+  removed:['Fake-Standard-Ziel im Live (Creator-Ziel/500)','Text-Abschneiden bei der Moderationsprüfung'],
+  added:['Gesperrte Personen im Chatraum sehen und entsperren','Echte Profilbilder bei Freunden, Suche und Anfragen','Admin-Verwaltung auch in fremden Chaträumen'],
+  fixed:['Dating: Stadt nötig, Nearby beachtet Alter/Geschlecht und Geswipte','Dating-Bio wird serverseitig geprüft','Moderation prüft den ganzen Text']},
  {date:'31.12.2026',version:'2026.12.31-38',title:'Ganze App weiter repariert',
   removed:['Fake-Creator-Ziel im Live','Glücksrad-Knopf für Gäste, Rohdaten in Spielen','Wirkungsloser Premium-Kündigungs-Knopf'],
   added:['Alle 71 Geschenke im Live, Geschenke-Dialog erreichbar','Filter-Symbole schon in der Live-Lobby','Spiel-Anzeigen: Karten, Ergebnisse, Schach/Dame/Mühle mit Symbolen','Mehr Räume laden, echte Badges in Chat/Freunde/Postfach'],
