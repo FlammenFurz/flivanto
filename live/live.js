@@ -23,7 +23,7 @@
     playersSig:'', rankingSig:'', signalChain:Promise.resolve(), tapInFlight:0, mediaToggleAt:0,
     currentLive:null, startArmAt:0, guestRequestedAt:0, guestStatusSeen:'', guestWaitCancelledFor:null,
     removeArm:{id:0,at:0}, chatPending:null, likesShown:0, pollFails:0, hostHeartHint:false, reconnectBusy:false,
-    mediaAutoRetryAt:0, hintTimer:null, faceSendWarned:false
+    mediaAutoRetryAt:0, hintTimer:null, faceSendWarned:false, giftArm:{name:'',at:0}, giftArmTimer:null
   };
 
   const els = {
@@ -771,7 +771,7 @@
     state.room = room; state.afterSignal = 0; state.afterMessage = 0; state.guestRequested = false;
     state.leaving = false; state.leaveArmAt = 0; state.likeQueue = 0; clearTimeout(state.likeTimer);
     state.battleRooms = []; state.battleRoomsAt = 0; state.gameSig = ''; state.catalogSig = '';
-    state.selectedFrom = null; els.giftMessage.textContent = '';
+    state.selectedFrom = null; els.giftMessage.textContent = ''; state.giftArm = {name:'',at:0}; clearTimeout(state.giftArmTimer);
     state.likesShown = 0; state.pollFails = 0; state.hostHeartHint = false;
     state.guestRequestedAt = 0; state.guestStatusSeen = ''; state.guestWaitCancelledFor = null;
     state.removeArm = {id:0,at:0}; showReconnect(false);
@@ -939,6 +939,9 @@
     els.likeCount.textContent = '♥ ' + state.likesShown.toLocaleString('de-DE');
     renderHostPill(room);
     els.viewerPill.textContent = '👁 ' + viewerCountOf(room).toLocaleString('de-DE');
+    els.viewerPill.setAttribute('aria-label', viewerCountOf(room) + ' Zuschauer anzeigen');
+    const ogb = $('#overlayGuestsBtn');
+    if(ogb) ogb.setAttribute('aria-label', 'Gäste anzeigen: ' + players(room).length + ' von 20 im Video, ' + viewerCountOf(room) + ' Zuschauer');
     // Gast-Status vom Server, sobald das Backend ihn liefert
     // (my_guest_status: pending|approved|declined). Bis dahin greift
     // der Heartbeat-Probe-Flow unten unveraendert.
@@ -1059,7 +1062,7 @@
       const video = tile.querySelector('.tile-video');
       const bg = tile.querySelector('.tile-bg');
       video.muted = !!person.is_me;
-      video.className = 'tile-video' + (person.is_me && filterClass() ? ' ' + filterClass() : '');
+      video.className = 'tile-video'; // Gesichtsfilter laeuft als Overlay/Sende-Canvas, keine CSS-Klasse
       const stream = person.is_me ? (state.screenStream || state.localStream) : state.peers.get(person.user_id)?.stream;
       if(video.srcObject !== (stream || null)) video.srcObject = stream || null;
       const bgStream = list.length === 1 ? stream : null;
@@ -1101,7 +1104,7 @@
       : '<p class="empty">Gerade keine Zuschauer.</p>';
 
     const reqs = isHost() ? (state.room.guest_requests || []) : [];
-    els.guestRequests.innerHTML = (isHost() && !reqs.length ? '<p class="empty">Keine Gast-Anfragen. Zuschauer tippen auf „Gast werden“.</p>' : '') + reqs.map(r=>`
+    els.guestRequests.innerHTML = (isHost() && !reqs.length ? '<p class="empty">Keine Gast-Anfragen. ' + Math.max(0,19 - list.filter(x=>x.role === 'guest').length) + ' von 19 Gästeplätzen frei. Zuschauer tippen auf „Gast werden“.</p>' : '') + reqs.map(r=>`
       <div class="request"><span><strong>${esc(nameOf(r))}</strong> möchte Gast werden</span>
       <button class="mini" data-approve="${r.user_id}" ${state.decideBusy.has(r.user_id) ? 'disabled aria-busy="true"' : ''}>Annehmen</button>
       <button class="mini" data-decline="${r.user_id}" ${state.decideBusy.has(r.user_id) ? 'disabled aria-busy="true"' : ''}>Ablehnen</button></div>`).join('');
@@ -1480,10 +1483,33 @@
       </button>`).join('');
     $$('[data-gift]',els.giftGrid).forEach(b=>b.onclick=()=>sendGift(b.dataset.gift));
   }
+  function giftCoins(name){ const g = gifts.find(x=>x[0] === name); return g ? g[2] : 0; }
+  function disarmGift(){
+    state.giftArm = {name:'',at:0}; clearTimeout(state.giftArmTimer);
+    $$('[data-gift],[data-strip-gift]').forEach(b=>b.classList.remove('is-armed'));
+    renderGiftLabels();
+  }
+  function renderGiftLabels(){
+    $$('[data-gift],[data-strip-gift]').forEach(b=>{
+      const name = b.dataset.gift || b.dataset.stripGift;
+      const small = b.querySelector('small'); if(!small) return;
+      const armed = state.giftArm.name === name && Date.now() - state.giftArm.at < 4000;
+      small.textContent = armed ? 'Nochmal tippen zum Senden' : giftCoins(name).toLocaleString('de-DE') + ' Coins';
+      b.classList.toggle('is-armed',armed);
+    });
+  }
   async function sendGift(name){
     if(!state.room){ toast('Geschenke gibt es nur im Live.'); return; }
     if(state.giftSending){ toast('Geschenk wird schon gesendet …'); return; }
     if(isHost()){ els.giftMessage.textContent = 'Du kannst dir im eigenen Live kein Geschenk senden.'; toast('Im eigenen Live kannst du dir kein Geschenk senden.'); return; }
+    const coins = giftCoins(name);
+    if(coins >= 100 && !(state.giftArm.name === name && Date.now() - state.giftArm.at < 4000)){
+      state.giftArm = {name,at:Date.now()}; renderGiftLabels();
+      clearTimeout(state.giftArmTimer); state.giftArmTimer = setTimeout(disarmGift,4000);
+      const msg = name + ' kostet ' + coins.toLocaleString('de-DE') + ' Coins. Nochmal tippen zum Senden.';
+      els.giftMessage.textContent = msg; toast(msg); return;
+    }
+    disarmGift();
     const pendingKey = state.room.id + '|' + name;
     const key = state.giftPending[pendingKey]
       || 'live-' + Date.now() + '-' + Math.random().toString(36).slice(2,10);
@@ -1510,16 +1536,18 @@
     }
   }
 
+  const normSearch = v => String(v || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/ß/g,'ss');
   function renderCatalog(){
-    if(els.gameHint) els.gameHint.textContent = isHost()
-      ? 'Tippe ein Spiel an, um es zu starten. Nur Host und Gäste spielen mit, Zuschauer sehen zu.'
-      : 'Der Host startet das Spiel. Als Gast kannst du dann beitreten, Zuschauer sehen zu.';
-    const q = els.gameSearch.value.trim().toLowerCase(), cat = els.gameCategory.value;
+    const q = normSearch(els.gameSearch.value.trim()), cat = els.gameCategory.value;
     const sig = [q,cat,isHost()].join('|');
     if(sig === state.catalogSig && els.gameCatalog.children.length) return;
     state.catalogSig = sig;
     const games = (window.FLIVANTO_LIVE_GAMES || []).filter(g =>
-      (cat === 'all' || g.category === cat) && (!q || g.title.toLowerCase().includes(q)));
+      (cat === 'all' || g.category === cat) && (!q || normSearch(g.title).includes(q)));
+    if(els.gameHint) els.gameHint.textContent = (isHost()
+      ? 'Tippe ein Spiel an, um es zu starten. Nur Host und Gäste spielen mit, Zuschauer sehen zu.'
+      : 'Der Host startet das Spiel. Als Gast kannst du dann beitreten, Zuschauer sehen zu.')
+      + ' ' + games.length + ' von ' + (window.FLIVANTO_LIVE_GAMES || []).length + ' Spielen.';
     els.gameCatalog.innerHTML = games.length ? games.map(g=>`
       <button class="game-card" type="button" data-game="${g.type}" ${isHost() ? '' : 'disabled'}>
         <span class="icon">${g.icon}</span><strong>${esc(g.title)}</strong>
@@ -1636,8 +1664,13 @@
 
     const actions = [];
     if(game.status === 'lobby'){
-      if(!game.is_player && !isHost()) actions.push(gameButton(game.is_invited ? 'Einladung annehmen' : 'Spiel beitreten','join',{},true));
-      if(isHost()) actions.push(gameButton('Runde starten','begin',{},true));
+      const meta = (window.FLIVANTO_LIVE_GAMES || []).find(g=>g.type === game.type);
+      const count = (game.players || []).length;
+      if(!game.is_player && !isHost() && isPublisher()) actions.push(gameButton(game.is_invited ? 'Einladung annehmen' : 'Spiel beitreten','join',{},true));
+      else if(!game.is_player && !isHost()) body += '<p class="panel-note">Zuschauer sehen zu. Tippe auf 🙋 Gast werden – als Gast kannst du mitspielen, wenn der Host dich annimmt.</p>';
+      if(isHost()) actions.push(gameButton(meta && count < meta.min
+        ? 'Runde starten (' + count + '/' + meta.min + ' Spieler, Gäste einladen)'
+        : 'Runde starten (' + count + (meta ? '/' + meta.max : '') + ' Spieler)','begin',{},true));
     }
     if(game.status === 'active' && game.is_player){
       const map = {
@@ -2033,6 +2066,9 @@
     };
     els.gameSearch.oninput = renderCatalog;
     els.gameCategory.onchange = renderCatalog;
+    const titleCount = $('#liveTitleCount');
+    const syncTitleCount = () => { if(titleCount) titleCount.textContent = els.title.value.length + '/80'; };
+    els.title.addEventListener('input',syncTitleCount); syncTitleCount();
     els.title.addEventListener('keydown',e=>{ if(e.key === 'Enter'){ e.preventDefault(); startLive(); } });
     function applyHash(){
       const h = location.hash.slice(1);

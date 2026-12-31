@@ -850,27 +850,17 @@
     '.ff-overlay.ff-twinkle{animation:ffTw 1.3s ease-in-out infinite}',
     '@keyframes ffBob{50%{translate:0 -6px}}@keyframes ffTw{50%{opacity:.55}}',
     '.ff-picker{display:block;max-width:100%}',
-    /* Kleine Symbole in einer wischbaren Leiste (Snapshot 26): eigene
-       SVG-Mini-Vorschau + Name darunter, aktiver Filter mit Farb-Ring. */
+    /* Nur kleine Symbole in einer wischbaren Leiste, keine Namen/Texte
+       darunter (Name nur in aria-label/title), aktiver Filter mit Ring. */
     '.ff-row{display:flex;gap:2px;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;padding:7px 6px 5px;scroll-snap-type:x proximity;scrollbar-width:none;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;background:linear-gradient(135deg,rgba(255,46,136,.10),rgba(124,58,237,.10) 55%,rgba(0,207,255,.10));border:1px solid rgba(255,255,255,.14);border-radius:18px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);mask-image:linear-gradient(90deg,transparent,#000 14px,#000 calc(100% - 14px),transparent);-webkit-mask-image:linear-gradient(90deg,transparent,#000 14px,#000 calc(100% - 14px),transparent)}',
     '.ff-row::-webkit-scrollbar{display:none}',
     '.ff-btn{flex:0 0 48px;width:48px;border:0;background:transparent;color:#fff;display:flex;flex-direction:column;align-items:center;gap:2px;cursor:pointer;padding:0;scroll-snap-align:start;-webkit-tap-highlight-color:transparent}',
     '.ff-ico{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;border:2px solid rgba(255,255,255,.22);background:radial-gradient(circle at 35% 28%,rgba(255,255,255,.20),rgba(10,9,28,.66) 74%);box-shadow:inset 0 1px 0 rgba(255,255,255,.18);transition:transform .15s ease,border-color .15s ease,box-shadow .15s ease;overflow:hidden}',
     '.ff-ico svg{width:31px;height:31px;display:block}',
-    /* Name zweizeilig statt abgeschnitten ("Teufelshörner" u. a. passten
-       nie in 52px); feste Hoehe, damit die Leiste nicht springt. */
-    '.ff-name{font-size:8.5px;line-height:1.12;font-weight:700;opacity:.72;width:48px;height:19px;display:flex;align-items:flex-start;justify-content:center;text-align:center;overflow:hidden;overflow-wrap:anywhere}',
     '.ff-btn:hover .ff-ico,.ff-btn:focus-visible .ff-ico{border-color:rgba(255,255,255,.65)}',
     '.ff-btn:focus-visible{outline:2px solid #67e8f9;outline-offset:2px;border-radius:12px}',
     '.ff-btn.active .ff-ico{border-color:transparent;background:linear-gradient(rgba(20,12,40,.88),rgba(20,12,40,.88)) padding-box,linear-gradient(135deg,#ff2e3e,#ff2e88,#7c3aed) border-box;box-shadow:0 0 0 2px rgba(255,46,136,.45),0 4px 14px rgba(255,46,136,.35);transform:translateY(-2px) scale(1.06)}',
-    '.ff-btn.active .ff-name{opacity:1;color:#ffb3d1}',
     '@media (prefers-reduced-motion:reduce){.ff-ico{transition:none}.ff-overlay.ff-bob,.ff-overlay.ff-twinkle{animation:none}}',
-    '.ff-status{font-size:10.5px;line-height:1.4;opacity:.82;margin:5px 2px 0}',
-    '.ff-sliders{display:grid;grid-template-columns:1fr 1fr;gap:0 12px;margin-top:4px}',
-    '.ff-sliders label{display:flex;flex-direction:column;align-items:stretch;gap:0;font-size:10.5px;margin:0;min-height:0}',
-    '.ff-sliders label span{opacity:.9}',
-    '.ff-sliders input[type=range]{width:100%;min-width:0;height:30px;accent-color:#ff2e88;margin:0}',
-    '.ff-manual{margin:6px 6px 0 0;min-height:38px;border:1px solid rgba(255,255,255,.28);background:rgba(255,255,255,.08);color:#fff;border-radius:99px;padding:8px 13px;font-size:11.5px;font-weight:700;cursor:pointer}'
   ].join('\n');
   function injectCss() {
     if (typeof document === 'undefined' || document.getElementById('ff-style')) return;
@@ -941,42 +931,19 @@
       return out;
     }
     function status() {
-      if (filterId === 'none') return 'Gesichtsfilter aus. Tippe ein Symbol an.';
-      var m = mode();
-      if (m === 'manual') return 'Manuell: Filter mit den Reglern aufs Gesicht schieben und neigen. Nur auf diesem Gerät.';
-      if (m === 'none')
-        return 'Gesichtserkennung geht auf diesem Gerät hier nicht – Filter mit den Reglern aufs Gesicht schieben. Nur auf diesem Gerät, keine Gesichtsdaten werden hochgeladen.';
-      if (m === 'skin') {
-        if (trackingRecent())
-          return 'Einfache lokale Erkennung (Hautfläche) – Filter folgt dir ungefähr, auch bei Neigung. Nur auf diesem Gerät, keine Gesichtsdaten werden hochgeladen.';
-        return 'Dieses Gerät hat keine eingebaute Gesichtserkennung. Flivanto versucht eine einfache lokale Erkennung (Hautfläche, nur auf diesem Gerät, nichts wird hochgeladen) – schau in die Kamera, gutes Licht hilft. Klappt sie nicht, Filter mit den Reglern schieben.';
-      }
-      if (trackingRecent())
-        return lastSource === 'landmarks'
-          ? 'Gesicht erkannt – Filter folgt deinem Kopf, auch bei Neigung. Erkennung nur auf diesem Gerät, keine Gesichtsdaten werden hochgeladen.'
-          : 'Gesicht erkannt – Filter folgt dir. Dieses Gerät liefert keine Augenpunkte, Neigung geht hier nicht. Erkennung nur auf diesem Gerät, keine Gesichtsdaten werden hochgeladen.';
-      return 'Gesichtserkennung an (nur auf diesem Gerät) – schau in die Kamera. Bis dahin kannst du den Filter mit den Reglern schieben.';
+      /* Nur interner Aenderungs-Schluessel, keine Anzeige im Live:
+         Filter sind nur kleine Symbole, ohne Texte/Regler. */
+      return filterId + '|' + mode() + '|' + (trackingRecent() ? '1' : '0');
     }
     function refreshPickers() {
-      var st = status();
-      var showSliders = filterId !== 'none' && !trackingRecent();
+      statusText = status();
       pickers.forEach(function (p) {
         p.buttons.forEach(function (b) {
           var on = b.dataset.faceFilter === filterId;
           b.classList.toggle('active', on);
           b.setAttribute('aria-pressed', String(on));
         });
-        if (p.status.textContent !== st) p.status.textContent = st;
-        p.sliders.hidden = !showSliders;
-        if (p.resetBtn) p.resetBtn.hidden = !showSliders;
-        p.manualBtn.hidden = filterId === 'none' || mode() === 'none';
-        p.manualBtn.textContent = manual ? '🤖 Automatisch erkennen' : '✋ Manuell schieben';
-        p.inputs.cx.value = Math.round(pos.cx * 100);
-        p.inputs.cy.value = Math.round(pos.cy * 100);
-        p.inputs.size.value = Math.round(pos.size * 100);
-        p.inputs.rot.value = Math.round(pos.rot || 0);
       });
-      statusText = st;
     }
     function buildPicker(el) {
       if (!el) return null;
@@ -988,8 +955,7 @@
         var b = document.createElement('button');
         b.type = 'button'; b.className = 'ff-btn'; b.dataset.faceFilter = f.id;
         /* Kleine eigene SVG-Vorschau statt nur Emoji; Name darunter. */
-        b.innerHTML = '<span class="ff-ico" aria-hidden="true">' + svgFor(f.id, true) + '</span>' +
-          '<span class="ff-name">' + f.name + '</span>';
+        b.innerHTML = '<span class="ff-ico" aria-hidden="true">' + svgFor(f.id, true) + '</span>';
         b.title = f.icon + ' ' + f.name;
         b.setAttribute('aria-label', 'Gesichtsfilter ' + f.name);
         b.onclick = function () { setFilter(f.id); };
@@ -1011,44 +977,9 @@
         buttons[next].focus();
         setFilter(buttons[next].dataset.faceFilter);
       });
-      var statusEl = document.createElement('p'); statusEl.className = 'ff-status';
-      statusEl.setAttribute('role', 'status');
-      var sliders = document.createElement('div'); sliders.className = 'ff-sliders';
-      var inputs = {};
-      [['cx', '↔ Links–rechts'], ['cy', '↕ Hoch–runter'], ['size', '⤢ Größe'], ['rot', '⟳ Neigung']].forEach(function (cfg) {
-        var label = document.createElement('label');
-        var span = document.createElement('span'); span.textContent = cfg[1];
-        var input = document.createElement('input');
-        input.type = 'range';
-        if (cfg[0] === 'rot') { input.min = -40; input.max = 40; }
-        else { input.min = cfg[0] === 'size' ? 15 : 5; input.max = 95; }
-        input.setAttribute('aria-label', 'Gesichtsfilter ' + cfg[1]);
-        input.addEventListener('input', function () {
-          pos[cfg[0]] = cfg[0] === 'rot' ? Number(input.value) : Number(input.value) / 100;
-          save('flivantoFacePos', JSON.stringify(pos));
-          refreshPickers();
-        });
-        inputs[cfg[0]] = input;
-        label.append(span, input); sliders.appendChild(label);
-      });
-      var manualBtn = document.createElement('button');
-      manualBtn.type = 'button'; manualBtn.className = 'ff-manual';
-      manualBtn.onclick = function () {
-        manual = !manual;
-        if (!manual) { var v = videoEl();
-          tracker.seed(fallbackBox(pos, v && v.videoWidth, v && v.videoHeight), Date.now()); }
-        refreshPickers();
-      };
-      var resetBtn = document.createElement('button');
-      resetBtn.type = 'button'; resetBtn.className = 'ff-manual';
-      resetBtn.textContent = 'Regler zurücksetzen';
-      resetBtn.onclick = function () {
-        pos = { cx: .5, cy: .36, size: .46, rot: 0 };
-        save('flivantoFacePos', JSON.stringify(pos)); refreshPickers();
-      };
-      wrap.append(row); statusEl.hidden=true; sliders.hidden=true; manualBtn.hidden=true; resetBtn.hidden=true;
+      wrap.append(row);
       el.appendChild(wrap);
-      var picker = { buttons: buttons, row: row, status: statusEl, sliders: sliders, inputs: inputs, manualBtn: manualBtn, resetBtn: resetBtn };
+      var picker = { buttons: buttons, row: row };
       pickers.push(picker); refreshPickers();
       return picker;
     }

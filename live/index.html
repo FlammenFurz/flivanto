@@ -32,7 +32,7 @@
           </div>
           <button id="flipCameraBtn" class="preview-flip" type="button" aria-label="Kamera wechseln" title="Kamera wechseln">🔄</button>
         </div>
-        <label class="title-field lobby-title"><input id="liveTitle" placeholder="Live-Titel" maxlength="80" value="Spaß haben ab 18+" autocomplete="off" enterkeyhint="go" aria-label="Live-Titel"></label>
+        <label class="title-field lobby-title"><input id="liveTitle" placeholder="Live-Titel" maxlength="80" value="Spaß haben ab 18+" autocomplete="off" enterkeyhint="go" aria-label="Live-Titel"><small id="liveTitleCount" class="title-count" aria-hidden="true">0/80</small></label>
         <button id="startLiveBtn" class="primary lobby-start" type="button" aria-describedby="lobbyMessage">🔴 Live starten</button>
         <button id="rejoinLiveBtn" class="secondary" type="button" hidden>↩️ Zurück ins Live</button>
         <p id="lobbyMessage" class="message" role="status"></p>
@@ -164,7 +164,7 @@
               <p id="gameHint" class="panel-note"></p>
               <div id="gameCatalogWrap">
                 <div class="game-tools">
-                  <input id="gameSearch" type="search" placeholder="Spiel suchen" aria-label="Spiel suchen">
+                  <input id="gameSearch" type="search" placeholder="Spiel suchen" aria-label="Spiel suchen" autocomplete="off" enterkeyhint="search">
                   <select id="gameCategory" aria-label="Spielkategorie">
                     <option value="all">Alle</option><option value="board">Brett & Karten</option>
                     <option value="quiz">Quiz & Wissen</option><option value="arcade">Arcade</option>
@@ -200,7 +200,7 @@
 
     <dialog id="giftDialog" class="gift-dialog">
       <form method="dialog" class="dialog-head"><h2>Geschenk senden</h2><button class="icon-button" aria-label="Schließen">×</button></form>
-      <p class="dialog-note">Geschenke gibt es nur im Live. Der Preis wird serverseitig geprüft und atomar abgebucht.</p>
+      <p class="dialog-note">Geschenke gibt es nur im Live. Der Preis wird serverseitig geprüft und atomar abgebucht. Ab 100 Coins erst antippen, dann nochmal tippen zum Senden.</p>
       <div id="giftGrid" class="gift-grid"></div>
       <p id="giftMessage" class="message" role="status"></p>
     </dialog>

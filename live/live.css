@@ -641,3 +641,16 @@ body.rear-camera .video-tile.local .tile-bg{transform:scale(1.18)}
 .lobby-simple{gap:10px}
 .stage-hint{padding:5px 9px;font-size:15px}
 .overlay-chat-list .empty{padding:4px 9px;font-size:15px}
+
+/* Snapshot 36 (KI2): Feinschliff Live/Gaeste/Geschenke/Spiele/Filter.
+   Vollbild + Chat-Overlay + kleine Symbole unveraendert. */
+.lobby-title{position:relative}
+.title-count{position:absolute;right:12px;top:50%;transform:translateY(-50%);color:var(--muted);font-size:11px;font-weight:800;pointer-events:none}
+.lobby-title input{padding-right:52px}
+.gift-card.is-armed{outline:2px solid #fbbf24;outline-offset:-2px;background:rgba(251,191,36,.14)}
+.gift-card.is-armed small{color:#fde68a}
+.gift-card:focus-visible,.game-card:focus-visible,.viewer-pill:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.game-card:disabled{opacity:.55}
+.face-filter-menu .ff-btn{flex-basis:44px;width:44px;height:44px;justify-content:center}
+.face-filter-menu .ff-row{padding:5px}
+@media(prefers-reduced-motion:reduce){.gift-card.is-armed{animation:none}}
