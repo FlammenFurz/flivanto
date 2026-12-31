@@ -354,10 +354,10 @@ function setPeopleStack(id,people){const box=$(id);if(!box)return;box.innerHTML=
   const safe=safeAvatar(r&&(r.host_avatar_url||r.avatar_url));
   if(safe){const img=document.createElement('img');img.alt='';img.loading='lazy';img.referrerPolicy='no-referrer';img.src=safe;
    img.onerror=()=>{const s=document.createElement('span');s.className='ini';
-    s.textContent=(name[0]||'?').toUpperCase();img.replaceWith(s)};
+    s.textContent=([...name][0]||'?').toUpperCase();img.replaceWith(s)};
    box.appendChild(img)}
   else{const s=document.createElement('span');s.className='ini';
-   s.textContent=(name[0]||'?').toUpperCase();box.appendChild(s)}});
+   s.textContent=([...name][0]||'?').toUpperCase();box.appendChild(s)}});
  box.hidden=false}
 function setLiveHosts(live){setPeopleStack('liveHosts',live)}
 // Snapshot 62 (1601-1610, KI1): Genau 8 Spiele – die bisherigen
