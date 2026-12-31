@@ -773,3 +773,12 @@ html.embedded .flv-tabs{margin-top:0}
 .flv-link-row{flex-wrap:wrap}
 .flv-admin-role option:disabled{color:var(--mut)}
 .flv-kv b{overflow-wrap:anywhere;text-align:right}
+
+/* Snapshot 88 (4242/4244/4246): Swipe-Geste + Voice-Box */
+.flv-dcard{transition:transform .18s ease;will-change:transform}
+.flv-dcard.swipe-like{outline:3px solid #ff4d8d}
+.flv-dcard.swipe-no{outline:3px solid var(--mut,#888)}
+.flv-voice{display:flex;flex-direction:column;gap:6px}
+.flv-voice audio{width:100%;max-width:320px}
+.flv-voice-box{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:14px}
+.flv-voice-box audio{max-width:100%}
