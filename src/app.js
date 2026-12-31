@@ -49,14 +49,12 @@ function isMainAdmin(u) {
 function adminModeOn(u) { return !(u && (u.admin_mode === 0 || u.admin_mode === false)); }
 function roleOf(u) {
   if (isMainAdmin(u)) return 'superadmin';
-  // Snapshot 88: Alles ueber die Datenbank - role/is_admin aus der DB
-  // entscheidet. Admin eintragen darf nur Haupt-Admin MrFlammenfurz
-  // (s. role-Aktion unten); Superadmin bleibt nur er, ein DB-
-  // 'superadmin' an fremdem Konto zaehlt hoechstens als admin.
-  const r = u && u.role in ROLES ? u.role : 'user';
-  if (r === 'superadmin') return 'admin';
-  if (r === 'admin' || (u && (u.is_admin === 1 || u.is_admin === true))) return 'admin';
-  return r;
+  // Snapshot 89: Alles ueber die Datenbank (role/is_admin/admin_mode),
+  // kein LocalStorage. Admin ist NUR Haupt-Admin MrFlammenfurz -
+  // andere bekommen Admin nie: ein DB-'admin'/'superadmin' oder
+  // is_admin=1 an fremdem Konto zaehlt nicht (hoechstens Moderator,
+  // wenn role='moderator' eingetragen ist).
+  return u && u.role === 'moderator' ? 'moderator' : 'user';
 }
 const SESSION_DAYS = 30;
 const TOKEN_HOURS = 24;
@@ -677,10 +675,10 @@ function publicUser(u, { self = false, canSee = null } = {}) {
     email: u.email, birthdate: u.birthdate,
     email_verified: !!u.email_verified_at,
     // capability flags only for the owner; nothing public marks an admin
-    can_moderate: ROLES[roleOf(u)] >= ROLES.moderator && adminModeOn(u),
+    can_moderate: ROLES[roleOf(u)] >= ROLES.moderator && (ROLES[roleOf(u)] < ROLES.admin || adminModeOn(u)), // 89: Modus-Aus sperrt nur Haupt-Admin, nicht Moderatoren
     can_admin: ROLES[roleOf(u)] >= ROLES.admin && adminModeOn(u), // Snapshot 88: Admin aus DB + Modus an
     // Nur eigenes Konto: Schalter-Stand (fremde Payloads nie).
-    admin_mode: ROLES[roleOf(u)] >= ROLES.admin ? adminModeOn(u) : false,
+    admin_mode: isMainAdmin(u) ? adminModeOn(u) : false, // 89: Schalter nur Haupt-Admin, nur eigenes Konto
     // Snapshot 42: eigener Rang nur fuer das eigene Konto (Admin-UI
     // sperrt Gleich-/Hoeherrang-Ziele ehrlich statt aktiver Buttons,
     // die der Server ablehnt). Fremde Payloads enthalten nie role.
@@ -1304,7 +1302,6 @@ const PROFILE_IMAGE_CAPS = { avatar: 300 * 1024, banner: 600 * 1024 };
 // maessig zu grosses Bild die ehrliche image_too_large-Meldung
 // bekommt statt body_too_large; hart begrenzt bleibt es trotzdem.
 const PROFILE_IMAGE_BODY_MAX = { avatar: 600000, banner: 1100000 };
-const PROFILE_IMAGE_MIMES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 const profileTablesByDb = new WeakMap();
 async function ensureProfileTables(env) {
   const st = profileTablesByDb.get(env.DB);
@@ -3478,14 +3475,14 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
           try { await run(env, 'UPDATE users SET suspended_until=NULL, suspension_kind=NULL WHERE id=?1', target.id); } catch { /* Spalten legt Router an */ }
         } else if (action === 'role') {
           const role = isStr(body.role) ? body.role : '';
-          // Snapshot 88: Admin in die Datenbank eintragen (und wieder
-          // entfernen) darf NUR Haupt-Admin MrFlammenfurz. Andere
-          // Admins setzen nur user/moderator unter ihrem Rang.
-          // Superadmin wird per API nie vergeben.
+          // Snapshot 89: Admin-Eintrag in der DB nur Haupt-Admin
+          // MrFlammenfurz, andere bekommen Admin nie (auch nicht von
+          // ihm vergeben). Setzbar sind nur user/moderator; ein
+          // Alt-'admin'-Eintrag wird dabei bereinigt (is_admin=0).
           if (!['user', 'moderator', 'admin'].includes(role)) return fail(400, 'invalid_role', 'Ungültiger Rang.');
           if (isMainAdmin(target)) return fail(403, 'main_admin_protected', 'Haupt-Admin ist geschützt.');
-          if ((role === 'admin' || ROLES[roleOf(target)] >= ROLES.admin) && !isMainAdmin(user))
-            return fail(403, 'admin_grant_main_only', 'Einen Admin eintragen oder entfernen darf nur Haupt-Admin MrFlammenfurz.');
+          if (role === 'admin')
+            return fail(403, 'admin_only_main_admin', 'Admin ist nur Haupt-Admin MrFlammenfurz. Andere bekommen keinen Admin-Rang. Es wurde nichts geändert.');
           if (ROLES[role] >= ROLES[roleOf(user)]) return fail(403, 'rank_too_low', 'Rang zu hoch.');
           if (target.id === user.id && ROLES[role] < ROLES[roleOf(user)]) return fail(403, 'self_demote', 'Du kannst dich nicht selbst herabstufen.');
           if (roleOf(target) === role) return fail(409, 'role_unchanged', 'Dieser Rang ist schon gesetzt.');

@@ -1,3 +1,16 @@
+// Flivanto Moderation (Snapshot 89, KI8, Aufgaben 4371-4380):
+// Admin-Modus AUS (users.admin_mode, auch '0'/'false') sperrt
+// admin/moderation echt (404 wie app.js/legacy.js, Haupt-Admin-
+// Schutz/Wallet bleiben). Repariert: permanentBan griff bei
+// Alt-is_banned='false' nicht (Claim COALESCE=0 falsch, meldete
+// permanent ohne Bann), suspensionActive verglich
+// suspended_until mit Zeitzonen-Offset als Text (falsch offen/
+// zu) und kannte unbekannte is_banned-Werte (2/'yes') nicht
+// fail-closed wie chatrooms. Kern unveraendert: Warnung 1/2,
+// 3.=Strike 1->7->30 Tage->permanent (schwer/wiederholt
+// Schwelle 2), CSAM sofort permanent, Haupt-Admin nie
+// Warnung/Strike/Bann, Doku/Nachrichten/Gesundheit/Hardtekk
+// frei, kein Suchtext gespeichert nur Kategorie/Quelle-Enum.
 // Flivanto Moderation (Snapshot 88, KI8, Aufgaben 4271-4280):
 // Gewalt: Kanzler(in)/Minister(in)/Richter/Buergermeister/
 // Politiker ermorden/umbringen/erschiessen, Kirche/Rathaus/
@@ -1455,7 +1468,7 @@ export async function ensureModeration(env){
   `INSERT OR IGNORE INTO operator_migrations(name) VALUES('snapshot36-youtube-cache')`];
  for(const s of stmts)await env.DB.prepare(s).run();
  try{await env.DB.prepare(`CREATE UNIQUE INDEX IF NOT EXISTS idx_mod_appeal_open ON moderation_appeals(user_id) WHERE status='open'`).run()}catch(e){}
- for(const[n,d]of[['suspended_until','TEXT'],['suspension_kind','TEXT']]){
+ for(const[n,d]of[['suspended_until','TEXT'],['suspension_kind','TEXT'],['admin_mode','INTEGER NOT NULL DEFAULT 1']]){ // Snapshot 89: Admin-Modus-Gate
   const cols=await env.DB.prepare(`PRAGMA table_info(users)`).all();
   if(!(cols.results||[]).some(c=>c.name===n))await env.DB.prepare(`ALTER TABLE users ADD COLUMN ${n} ${d}`).run();
  }
@@ -1464,7 +1477,8 @@ export async function ensureModeration(env){
 const flagTrue=v=>v===1||v===true||(typeof v==='string'&&['1','true'].includes(v.trim().toLowerCase())); // Snapshot 88: Alt-DB-Flags als Text '1'/'true'
 const isMainAdmin=u=>!!u&&String(u.username||'').trim().toLowerCase()==='mrflammenfurz'&&(flagTrue(u.is_main_admin)||flagTrue(u.is_admin)||['admin','superadmin'].includes(u.role)); // Snapshot 72/88: Admin nur MrFlammenfurz, nie gesperrt
 const ROLES={user:0,moderator:1,admin:2,superadmin:3};
-const roleOf=u=>{if(isMainAdmin(u))return'superadmin';const r=u&&u.role in ROLES?u.role:'user';if(r==='superadmin')return'admin';if(r==='admin'||(u&&(u.is_admin===1||u.is_admin===true)))return'admin';return r}; // Snapshot 88: Admin aus DB, eintragen nur Haupt-Admin MrFlammenfurz
+const adminModeOn=u=>!(u&&(u.admin_mode===0||u.admin_mode===false||(typeof u.admin_mode==='string'&&['0','false'].includes(u.admin_mode.trim().toLowerCase())))); // Snapshot 89 (4380) wie app.js/legacy.js + Alt-Text
+const roleOf=u=>{if(isMainAdmin(u))return adminModeOn(u)?'superadmin':'user';const r=u&&u.role in ROLES?u.role:'user';if(r==='superadmin'||r==='admin'||(u&&(u.is_admin===1||u.is_admin===true)))return'moderator';return r}; // Snapshot 89: Admin nur MrFlammenfurz, fremdes DB-Admin max. Moderator
 
 function readCookie(req){
  const url=new URL(req.url);
@@ -1480,11 +1494,27 @@ export async function sessionUser(env,req){
 }
 export function suspensionActive(u){
  if(!u||isMainAdmin(u))return null; // Haupt-Admin wird nie gesperrt
- if(flagTrue(u.is_banned))return{permanent:true,until:null,kind:u.suspension_kind||'permanent',reason:u.ban_reason||null};
- // Snapshot 51: 'YYYY-MM-DD HH:MM:SS' (Leerzeichen) verglich sich
- // gegen ISO-'T' falsch - Sperre endete am selben Tag zu frueh.
- const until=u.suspended_until?String(u.suspended_until).replace(' ','T'):null;
- if(until&&until>nowIso())return{permanent:false,until,kind:u.suspension_kind||'strike'};
+ // Snapshot 89: unbekannte is_banned-Werte (2/'yes') fail-closed
+ // wie chatrooms requireAdult/eligibleSql - vorher kam so ein
+ // Konto durchs Router-Gate, war in Chatraeumen aber gesperrt.
+ const banned=u.is_banned!=null&&!(u.is_banned===0||u.is_banned===false||
+  (typeof u.is_banned==='string'&&['','0','false','null'].includes(u.is_banned.trim().toLowerCase())));
+ if(banned)return{permanent:true,until:null,kind:u.suspension_kind||'permanent',reason:u.ban_reason||null};
+ // Snapshot 51/89: 'YYYY-MM-DD HH:MM:SS' und Werte mit
+ // Zeitzonen-Offset als Instant vergleichen (Textvergleich
+ // oeffnete/schloss die Sperre um den Offset falsch, s.
+ // chatrooms 3351); Sentinel = keine Sperre, unlesbar =
+ // fail-closed statt offen.
+ const raw=u.suspended_until==null?'':String(u.suspended_until).trim();
+ if(!raw||['0','false','null'].includes(raw.toLowerCase()))return null;
+ let norm=raw.replace(' ','T');
+ if(/^\d{4}-\d{2}-\d{2}$/.test(norm))norm+='T00:00:00Z';
+ else if(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(norm))norm+='Z';
+ const untilMs=Date.parse(norm);
+ if(!Number.isFinite(untilMs))
+  return{permanent:false,until:null,kind:u.suspension_kind||'strike'};
+ if(untilMs>Date.now())
+  return{permanent:false,until:new Date(untilMs).toISOString(),kind:u.suspension_kind||'strike'};
  return null;
 }
 // Snapshot 54 (888): In Warnungen/Strikes/Events stehen nur Kategorie
@@ -1558,7 +1588,12 @@ export async function permanentBan(env,user,category,source){
  if(isMainAdmin(user)){await logEvent(env,user.id,category,'blocked_main_admin',source);return{main_admin:true}}
  // Atomar beanspruchen: parallele CSAM-Versuche erzeugen genau
  // einen Permanent-Strike, nicht mehrere.
- const claim=await env.DB.prepare(`UPDATE users SET is_banned=1,ban_reason='Schwerer Verstoss',suspension_kind='permanent',suspended_until=NULL WHERE id=? AND COALESCE(is_banned,0)=0`).bind(user.id).run();
+ // Snapshot 89: Claim auch bei Alt-is_banned='false'/'true'/2
+ // (COALESCE(is_banned,0)=0 war fuer 'false' falsch -> permanent
+ // gemeldet, aber nicht gesperrt). Dedupe nur, wenn schon echt
+ // permanent gesperrt; manuelle Sperre wird auf permanent
+ // hochgestuft (CSAM sofort permanent).
+ const claim=await env.DB.prepare(`UPDATE users SET is_banned=1,ban_reason='Schwerer Verstoss',suspension_kind='permanent',suspended_until=NULL WHERE id=? AND (NOT (COALESCE(is_banned,0) IN (1,'1') OR lower(trim(CAST(COALESCE(is_banned,'') AS TEXT))) IN ('true','yes','2')) OR COALESCE(suspension_kind,'')<>'permanent')`).bind(user.id).run();
  if(claim&&claim.meta&&claim.meta.changes===0){await logEvent(env,user.id,category,'permanent_deduped',source);return{permanent:true}} // Snapshot 68: auch bei manueller Sperre dokumentieren (nur Kategorie)
  await env.DB.prepare(`INSERT INTO moderation_strikes(user_id,category,severity,days,permanent,until) VALUES(?,?,3,NULL,1,NULL)`).bind(user.id,category).run();
  // Snapshot 50: Session bleibt fuer den Einspruch (siehe issueWarning);
@@ -1868,7 +1903,7 @@ export async function handleModeration(request,env,path){
   return json(200,{ok:true,appeal_id:ins&&ins.meta?ins.meta.last_row_id:null,appeal_status:'open',message:'Einspruch gesendet. Ein Admin prüft ihn.'});
  }
  if(path.startsWith('admin/moderation')){
-  if(!isMainAdmin(user))return json(404,{ok:false,error:'Nicht gefunden.'}); // Snapshot 72: Admin nur MrFlammenfurz
+  if(!isMainAdmin(user)||!adminModeOn(user))return json(404,{ok:false,error:'Nicht gefunden.'}); // Snapshot 72/89: Admin nur MrFlammenfurz + Admin-Modus an (AUS = kein Moderationsbereich)
   if(path==='admin/moderation'&&request.method==='GET'){
    const w=await env.DB.prepare(`SELECT w.*,u.username FROM moderation_warnings w JOIN users u ON u.id=w.user_id ORDER BY w.id DESC LIMIT 100`).all();
    const s=await env.DB.prepare(`SELECT s.*,u.username FROM moderation_strikes s JOIN users u ON u.id=s.user_id ORDER BY s.id DESC LIMIT 100`).all();

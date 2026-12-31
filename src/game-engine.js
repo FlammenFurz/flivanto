@@ -373,6 +373,13 @@
 // aufgedeckte Karten (memory_seen), mit begrenzter Kapazitaet
 // und altersabhaengiger Vergessens-Chance wie ein normaler
 // Spieler - nicht perfekt, kein Blick in memory_cards.
+// Snapshot 89 (KI4, Aufgaben 4331-4340): Spiele-Chat-Voice als
+// zusaetzliche Wahl neben dem Text-Chat (Text bleibt erlaubt, wird
+// hier nicht abgeschaltet): handleGameVoice unten, Vertrag
+// POST/GET /api/games/<roomId>/voice, GET
+// /api/games/voice/<id>/audio, DELETE /api/games/voice/<id>
+// (eigene). Koordinator verdrahtet Router/App + Body-Kappe.
+import { classifyText, sessionUser, suspensionActive } from './moderation.js';
 export const BOT_NAMES = ['Bot Tim', 'Bot Lisa', 'Bot Max', 'Bot Mia', 'Bot Ben', 'Bot Emma', 'Bot Paul', 'Bot Lena', 'Bot Finn', 'Bot Sara', 'Bot Leon', 'Bot Anna', 'Bot Jonas', 'Bot Marie', 'Bot Luca', 'Bot Sophie', 'Bot Noah', 'Bot Laura', 'Bot Elias', 'Bot Nina'];
 export const GAMES = {
   ludo: { title: 'Mensch ärgere dich nicht', icon: '🎲', min: 2, max: 4 },
@@ -5581,4 +5588,643 @@ export function seatToBot(st, seat) {
   if (isLudo(st) || isKniffel(st)) normalizeLastRolls(st); // Wuerfel-Name = Bot
   st.message = `${botName} (KI) spielt für ${replaced} weiter`;
   return { seat: target.seat, bot_name: botName };
+}
+
+// ---------- Spiele-Chat-Voice (Snapshot 89, KI4) ----------
+// Zusaetzlich zum Text-Chat in Spielraeumen (Hats-Wahl: Text ODER
+// Voice, kein Voice-only wie im Dating). Vertrag:
+//   POST   /api/games/<roomId>/voice
+//          {audio_base64,mime,duration_ms,client_msg_id}
+//          -> 201 {ok,duplicate:false,voice_message} bzw. 200
+//             duplicate:true bei Retry mit gleicher client_msg_id
+//   GET    /api/games/<roomId>/voice?after_id=&before_id=&limit=
+//          -> {ok,room_id,voice_messages:[...ohne Audiodaten...],
+//              has_more}  (audio_url=/api/games/voice/<id>/audio)
+//   GET    /api/games/voice/<id>/audio -> Audiodaten, nur aktuelle
+//          Raum-Mitglieder (Spieler/Zuschauer) des Raums
+//   DELETE /api/games/voice/<id> -> nur eigene, idempotent,
+//          Audiodaten werden echt gewischt (auch nach Verlassen/
+//          Raumende/Block, wie Dating-Voice)
+// Aliase: game-rooms/<roomId>/voice[...] und
+// games/<roomId>/voice/<id>[/audio] werden gleich behandelt,
+// audio_url ist immer die kanonische Form oben.
+// Integration (Koordinator, fremde Dateien): im Router VOR app.js
+//   import { handleGameVoice } from './game-engine.js';
+//   if (/^games\\/(\\d+\\/voice|voice\\/)/.test(path) ||
+//       /^game-rooms\\/\\d+\\/voice/.test(path))
+//     return handleGameVoice(request, env, path);
+// handleGameVoice macht Session-Auth (18-120, verifiziert, nicht
+// gesperrt/deaktiviert), CSRF und Body-Kappe (1,45 MB) selbst.
+// Alternativ aus app.js mit schon authentifiziertem Nutzer:
+// handleGameVoice(request, env, path, { user }) - user ist dann
+// vertraut (Server-seitig), Berechtigung wird trotzdem geprueft.
+// Tabelle game_voice_messages wird hier idempotent selbst angelegt.
+// Limits wie Dating-Voice (chatrooms.js): 0,5-120 s, max. 1 MB,
+// MIME/Magic-Bytes/Metadaten-Pruefung WebM/Ogg/MP4, Rate-Limit
+// 10/Min + 200/Tag senden. Block mit Host sperrt Raum-Voice,
+// blockierte Absender sind in Liste/Audio unsichtbar (beidseitig),
+// gesperrte/deaktivierte/unverifizierte/minderjaehrige Absender
+// ebenso (eigene Nachrichten bleiben fuer einen selbst sichtbar).
+// Kein Wallet-Bezug, kein neues Spiel (genau 8), keine Fake-Nutzer:
+// Bots senden keine Voice (sender_id ist immer ein echter Nutzer).
+export const GAME_VOICE = deepFreeze({
+  mimes: ['audio/webm', 'audio/ogg', 'audio/mp4'],
+  min_duration_ms: 500, max_duration_ms: 120000,
+  max_bytes: 1000000, min_bytes: 512, max_body_bytes: 1450000,
+  send_per_minute: 10, send_per_day: 200,
+  list_per_minute: 120, audio_per_minute: 120, delete_per_minute: 30,
+});
+const gvJson = (data, status = 200) => new Response(JSON.stringify(data), {
+  status, headers: { 'content-type': 'application/json; charset=utf-8',
+    'cache-control': 'no-store', 'x-content-type-options': 'nosniff',
+    'referrer-policy': 'no-referrer' } });
+const gvFail = (status, code, error, extra = {}) =>
+  gvJson({ ok: false, code, error, ...extra }, status);
+const gvPosInt = (v) => {
+  if (typeof v === 'number') return Number.isSafeInteger(v) && v >= 1 ? v : null;
+  if (typeof v === 'string' && /^[1-9]\d{0,15}$/.test(v)) {
+    const n = Number(v); return Number.isSafeInteger(n) ? n : null;
+  }
+  return null;
+};
+const gvFlagTrue = (v) => v === 1 || v === true ||
+  (typeof v === 'string' && ['1', 'true'].includes(v.trim().toLowerCase()));
+const gvIsMainAdmin = (u) => !!u && typeof u.username === 'string'
+  && u.username.trim().toLowerCase() === 'mrflammenfurz'
+  && (gvFlagTrue(u.is_main_admin) || gvFlagTrue(u.is_admin)
+    || u.role === 'admin' || u.role === 'superadmin');
+function gvAge(birthdate) { // 18-120 nach Europe/Berlin, sonst null
+  if (typeof birthdate !== 'string') return null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(birthdate);
+  if (!m) return null;
+  const [y, mo, d] = [+m[1], +m[2], +m[3]];
+  const dim = [31, (y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0)) ? 29 : 28,
+    31, 30, 31, 30, 31, 31, 30, 31, 30, 31][mo - 1] || 0;
+  if (mo < 1 || mo > 12 || d < 1 || d > dim) return null;
+  const parts = {};
+  new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin',
+    year: 'numeric', month: '2-digit', day: '2-digit' })
+    .formatToParts(new Date()).forEach((p) => {
+      if (p.type !== 'literal') parts[p.type] = +p.value; });
+  let age = parts.year - y;
+  if (parts.month < mo || (parts.month === mo && parts.day < d)) age--;
+  return age >= 0 && age <= 120 ? age : null;
+}
+// Berechtigung eines Kontos (me selbst oder Absender). Fehlende
+// Felder (Altbestand/nicht selektiert) zaehlen nur bei Absendern
+// als ok; fuer den eigenen Zugriff ist requireBirthdate strikt,
+// wenn die Session sie liefert (u.* enthaelt birthdate).
+function gvEligible(u, { strictBirthdate = false } = {}) {
+  if (!u || !gvPosInt(u.id)) return false;
+  const main = gvIsMainAdmin(u);
+  if (!main && suspensionActive(u)) return false;
+  if (u.is_banned != null && !main
+      && !(u.is_banned === 0 || u.is_banned === false
+        || (typeof u.is_banned === 'string'
+          && ['', '0', 'false', 'null'].includes(u.is_banned.trim().toLowerCase()))))
+    return false; // unbekannte Bann-Werte fail-closed wie chatrooms
+  if (u.email_verified_at !== undefined) {
+    const v = u.email_verified_at;
+    const ok = typeof v === 'string'
+      ? !['', '0', 'false', 'null'].includes(v.trim().toLowerCase())
+      : !!v && v !== 0;
+    if (!ok) return false;
+  }
+  if (u.deactivated_at !== undefined && u.deactivated_at !== null
+      && String(u.deactivated_at).trim() !== '') return false;
+  if (u.birthdate !== undefined || strictBirthdate) {
+    const age = gvAge(u.birthdate);
+    if (age === null || age < 18) return false;
+  }
+  return true;
+}
+// MIME/Magic-Bytes/Metadaten wie Dating-Voice in chatrooms.js
+// (validateVoiceAudio), hier mit Spiele-Wortlaut. Eingabe:
+// {audio_base64|data_base64, mime, duration_ms}.
+export function validateGameVoiceAudio(audio) {
+  const bad = (code, error, status = 400) => ({ error: gvFail(status, code, error) });
+  if (!audio || typeof audio !== 'object' || Array.isArray(audio))
+    return bad('invalid_voice', 'Ungültige Sprachnachricht.');
+  const mime = typeof audio.mime === 'string'
+    ? audio.mime.toLowerCase().split(';')[0].trim() : '';
+  if (!GAME_VOICE.mimes.includes(mime))
+    return bad('invalid_voice_type',
+      'Nur Sprachnachrichten (WebM/Ogg/MP4) sind im Spiel-Chat erlaubt.');
+  const durationMs = audio.duration_ms;
+  if (!Number.isSafeInteger(durationMs)
+      || durationMs < GAME_VOICE.min_duration_ms
+      || durationMs > GAME_VOICE.max_duration_ms)
+    return bad('invalid_voice_duration', 'Sprachnachricht: 0,5 bis 120 Sekunden.');
+  const b64 = typeof audio.audio_base64 === 'string' ? audio.audio_base64
+    : (typeof audio.data_base64 === 'string' ? audio.data_base64 : '');
+  if (!b64 || b64.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(b64))
+    return bad('invalid_voice', 'Ungültige Sprachnachricht.');
+  let bin;
+  try { bin = atob(b64); } catch (e) {
+    return bad('invalid_voice', 'Ungültige Sprachnachricht.');
+  }
+  if (btoa(bin) !== b64 || bin.length < GAME_VOICE.min_bytes
+      || bin.length > GAME_VOICE.max_bytes
+      || bin.length > 16384 + durationMs * 40)
+    return bad('voice_too_large',
+      'Sprachnachricht zu groß. Bitte kürzer aufnehmen (max. 120 Sekunden).', 413);
+  const b = (i) => bin.charCodeAt(i) & 0xff;
+  let magicOk = false, hasMetadata = false;
+  if (mime === 'audio/webm') {
+    magicOk = b(0) === 0x1a && b(1) === 0x45 && b(2) === 0xdf && b(3) === 0xa3
+      && bin.slice(0, 64).includes('webm');
+    hasMetadata = bin.includes('\x12T\xc3g'); // WebM-Tags (GPS/Text)
+  } else if (mime === 'audio/ogg') {
+    magicOk = bin.slice(0, 4) === 'OggS';
+    const ti = bin.indexOf('OpusTags'); // Kommentare = freier Text/GPS
+    if (ti !== -1) {
+      const u32 = (i) => (b(i) | (b(i + 1) << 8) | (b(i + 2) << 16)
+        | (b(i + 3) << 24)) >>> 0;
+      if (ti + 12 > bin.length) hasMetadata = true;
+      else {
+        const countAt = ti + 12 + u32(ti + 8);
+        if (countAt + 4 > bin.length || u32(countAt) !== 0) hasMetadata = true;
+      }
+    }
+  } else { // audio/mp4 (Safari MediaRecorder)
+    magicOk = bin.slice(4, 8) === 'ftyp';
+    hasMetadata = bin.includes('\xa9xyz') || bin.includes('loci');
+    let off = 0; // nur bekannte Top-Level-Boxen, kein Polyglot-Anhang
+    while (off + 8 <= bin.length) {
+      const size = ((b(off) << 24) | (b(off + 1) << 16)
+        | (b(off + 2) << 8) | b(off + 3)) >>> 0;
+      const type = bin.slice(off + 4, off + 8);
+      if (size < 8 || off + size > bin.length
+          || !['ftyp', 'moov', 'mdat', 'free', 'skip', 'wide'].includes(type)) {
+        hasMetadata = true; break;
+      }
+      off += size;
+    }
+    if (off !== bin.length) hasMetadata = true;
+  }
+  if (!magicOk)
+    return bad('invalid_voice_type',
+      'Die Datei ist keine gültige Sprachnachricht dieses Typs.');
+  if (hasMetadata)
+    return bad('voice_metadata',
+      'Diese Sprachnachricht enthält Metadaten und wurde nicht gesendet. Bitte in der App aufnehmen.');
+  return { audio: { mime, data_base64: b64, byte_size: bin.length,
+    duration_ms: durationMs } };
+}
+const gvTablesByDb = new WeakMap();
+async function gvEnsureTables(env) {
+  const st = gvTablesByDb.get(env.DB);
+  if (st?.ready) return;
+  if (st?.promise) return st.promise;
+  const promise = (async () => {
+    const stmts = [
+      `CREATE TABLE IF NOT EXISTS game_voice_messages (
+         id INTEGER PRIMARY KEY AUTOINCREMENT,
+         room_id INTEGER NOT NULL REFERENCES game_rooms(id) ON DELETE CASCADE,
+         sender_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+         mime TEXT NOT NULL CHECK(mime IN ('audio/webm','audio/ogg','audio/mp4')),
+         data_base64 TEXT NOT NULL DEFAULT '',
+         byte_size INTEGER NOT NULL CHECK(byte_size BETWEEN 0 AND 1000000),
+         duration_ms INTEGER NOT NULL CHECK(duration_ms BETWEEN 500 AND 120000),
+         client_msg_id TEXT CHECK(client_msg_id IS NULL OR length(client_msg_id) BETWEEN 1 AND 64),
+         audio_hash TEXT, deleted_at TEXT,
+         created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
+      `CREATE INDEX IF NOT EXISTS idx_game_voice_room
+         ON game_voice_messages(room_id,id)`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS idx_game_voice_client
+         ON game_voice_messages(room_id,sender_id,client_msg_id)
+         WHERE client_msg_id IS NOT NULL`,
+      `CREATE TABLE IF NOT EXISTS blocks (
+         blocker_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+         blocked_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+         created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+         PRIMARY KEY(blocker_id,blocked_id), CHECK(blocker_id<>blocked_id))`,
+      `CREATE TABLE IF NOT EXISTS rate_limits (
+         bucket TEXT NOT NULL, window_start INTEGER NOT NULL,
+         count INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(bucket,window_start))`,
+    ];
+    for (const sql of stmts) await env.DB.prepare(sql).run();
+    // Altbestand: fehlende Spalten ergaenzen statt jeden Request
+    // zu brechen (SQLite kennt kein ADD COLUMN IF NOT EXISTS).
+    const cols = await env.DB.prepare('PRAGMA table_info(game_voice_messages)').all();
+    const have = new Set((cols.results || []).map((c) => c.name));
+    for (const [name, def] of [['client_msg_id', 'TEXT'], ['audio_hash', 'TEXT'],
+        ['deleted_at', 'TEXT'], ['byte_size', 'INTEGER NOT NULL DEFAULT 0']]) {
+      if (!have.has(name))
+        await env.DB.prepare(`ALTER TABLE game_voice_messages ADD COLUMN ${name} ${def}`).run();
+    }
+  })().then(() => gvTablesByDb.set(env.DB, { ready: true }))
+    .catch((e) => { gvTablesByDb.delete(env.DB); throw e; });
+  gvTablesByDb.set(env.DB, { promise });
+  return promise;
+}
+async function gvRateLimit(env, userId, action, limit, windowSec) {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const windowStart = Math.floor(nowSec / windowSec) * windowSec;
+  const bucket = `game-voice:${action}:${userId}:${windowSec}`;
+  const row = await env.DB.prepare(
+    `INSERT INTO rate_limits (bucket,window_start,count) VALUES (?,?,1)
+     ON CONFLICT(bucket,window_start) DO UPDATE SET count=count+1
+     RETURNING count`).bind(bucket, windowStart).first();
+  await env.DB.prepare('DELETE FROM rate_limits WHERE bucket=? AND window_start<?')
+    .bind(bucket, windowStart - 2 * 86400).run().catch(() => {});
+  if (row && row.count <= limit) return null;
+  return gvFail(429, 'rate_limited', 'Zu viele Anfragen. Bitte kurz warten.',
+    { retry_after_seconds: Math.max(1, windowStart + windowSec - nowSec) });
+}
+function gvCsrfOk(request, env) {
+  if (request.headers.get('x-flivanto-csrf') !== '1') return false;
+  if (request.headers.get('sec-fetch-site') === 'cross-site') return false;
+  const allowed = new Set([new URL(request.url).origin]);
+  try {
+    const u = new URL(String(env.APP_ORIGIN || '').trim().replace(/\/+$/, ''));
+    const local = ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname);
+    if (!u.username && !u.password && !u.search && !u.hash
+        && (u.pathname === '/' || u.pathname === '')
+        && (u.protocol === 'https:' || (u.protocol === 'http:' && local)))
+      allowed.add(u.origin);
+  } catch (e) { /* ungueltige APP_ORIGIN zaehlt nicht */ }
+  const origin = request.headers.get('origin');
+  if (origin) return allowed.has(origin.replace(/\/$/, ''));
+  const referer = request.headers.get('referer');
+  if (referer) {
+    try { return allowed.has(new URL(referer).origin); } catch (e) { return false; }
+  }
+  return true;
+}
+async function gvReadBody(request) {
+  const maxBytes = GAME_VOICE.max_body_bytes;
+  const len = Number(request.headers.get('content-length') || 0);
+  if (len > maxBytes) return { error: gvFail(413, 'body_too_large', 'Anfrage zu groß.') };
+  let text = '';
+  if (request.body && typeof request.body.getReader === 'function') {
+    const reader = request.body.getReader(); const chunks = []; let total = 0;
+    for (;;) {
+      const { done, value } = await reader.read(); if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        try { await reader.cancel(); } catch (e) { /* egal */ }
+        return { error: gvFail(413, 'body_too_large', 'Anfrage zu groß.') };
+      }
+      chunks.push(value);
+    }
+    const buf = new Uint8Array(total); let off = 0;
+    for (const c of chunks) { buf.set(c, off); off += c.byteLength; }
+    text = new TextDecoder().decode(buf);
+  } else {
+    text = await request.text();
+    if (new TextEncoder().encode(text).length > maxBytes)
+      return { error: gvFail(413, 'body_too_large', 'Anfrage zu groß.') };
+  }
+  if (!text) return { body: {} };
+  const ctype = (request.headers.get('content-type') || '')
+    .split(';')[0].trim().toLowerCase();
+  if (ctype !== 'application/json')
+    return { error: gvFail(415, 'unsupported_media_type', 'Bitte JSON senden.') };
+  try {
+    const body = JSON.parse(text);
+    if (!body || typeof body !== 'object' || Array.isArray(body))
+      return { error: gvFail(400, 'invalid_json', 'Ungültige Anfrage.') };
+    return { body };
+  } catch (e) {
+    return { error: gvFail(400, 'invalid_json', 'Ungültige Anfrage.') };
+  }
+}
+async function gvSha256(text) {
+  const digest = await crypto.subtle.digest('SHA-256',
+    new TextEncoder().encode(text));
+  return [...new Uint8Array(digest)]
+    .map((x) => x.toString(16).padStart(2, '0')).join('');
+}
+const gvCanonicalGame = (t) => ({ tictactoe: 'tic-tac-toe', tic_tac_toe: 'tic-tac-toe',
+  maumau: 'mau-mau', mau_mau: 'mau-mau' }[t] || t);
+const gvSafeUsername = (v) => (typeof v === 'string'
+  && /^[A-Za-z0-9._-]{1,64}$/.test(v) ? v : null);
+function gvSafeDisplayName(r) {
+  const raw = typeof r.display_name === 'string' ? r.display_name : '';
+  const v = [...raw.replace(/[\u0000-\u001f\u007f-\u009f\u200b\u200e\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g, '')
+    .replace(/\s+/g, ' ').trim()].slice(0, 50).join('').trim();
+  if (!v) return gvSafeUsername(r.username) || 'Spieler';
+  // Alt-Anzeigenamen mit verbotenem Text nicht weiter anzeigen
+  // (Moderation, keine Verwarnung beim Lesen wie chatrooms).
+  return ['warn', 'permanent'].includes(classifyText(v, 'profile').action)
+    ? '🚫 Entfernter Name' : v;
+}
+const gvView = (r, meId) => ({
+  id: r.id, kind: 'voice', room_id: r.room_id,
+  sender_id: r.sender_id, user_id: r.sender_id,
+  username: gvSafeUsername(r.username),
+  display_name: gvSafeDisplayName(r),
+  role: ['player', 'spectator'].includes(r.role) ? r.role : null,
+  mine: r.sender_id === meId, is_mine: r.sender_id === meId, is_ai: false,
+  mime: r.mime, byte_size: r.byte_size, duration_ms: r.duration_ms,
+  created_at: r.created_at,
+  ...(r.sender_id === meId && r.client_msg_id
+    ? { client_msg_id: r.client_msg_id } : {}),
+  audio_url: `/api/games/voice/${r.id}/audio`,
+});
+// Raum + eigene Mitgliedschaft + Block-mit-Host in einer Abfrage.
+// null = Raum weg ODER kein Mitglied (kein Leak, ob Code-Raum
+// existiert). Wirft bei fehlenden Tabellen -> 503 aussen.
+async function gvRoomAccess(env, roomId, meId) {
+  const row = await env.DB.prepare(
+    `SELECT r.id AS room_id, r.host_id, r.game_type, r.status,
+            m.role AS my_role,
+            EXISTS(SELECT 1 FROM blocks bl
+              WHERE (bl.blocker_id=? AND bl.blocked_id=r.host_id)
+                 OR (bl.blocker_id=r.host_id AND bl.blocked_id=?)) AS host_blocked
+       FROM game_rooms r
+       JOIN game_room_members m ON m.room_id=r.id AND m.user_id=?
+      WHERE r.id=?`).bind(meId, meId, meId, roomId).first();
+  if (!row) return null;
+  return { ...row, host_blocked: !!row.host_blocked && row.host_id !== meId,
+    game_type: gvCanonicalGame(row.game_type) };
+}
+const gvSenderCols = `v.id,v.room_id,v.sender_id,v.mime,v.byte_size,
+  v.duration_ms,v.client_msg_id,v.created_at,
+  u.username,u.display_name,u.is_banned,u.suspended_until,
+  u.email_verified_at,u.deactivated_at,u.birthdate,u.is_admin,
+  u.is_main_admin,u.role AS user_role, m.role`;
+const gvSenderFrom = `FROM game_voice_messages v
+  LEFT JOIN users u ON u.id=v.sender_id
+  LEFT JOIN game_room_members m
+    ON m.room_id=v.room_id AND m.user_id=v.sender_id`;
+export async function handleGameVoice(request, env, path, options = {}) {
+  const unavailable = () => gvFail(503, 'voice_unavailable',
+    'Sprachnachrichten im Spiel sind gerade nicht verfügbar. Es wurde nichts gesendet.');
+  try {
+    if (!env || !env.DB || !request) return unavailable();
+    const url = new URL(request.url);
+    let p = typeof path === 'string' && path ? path : url.pathname;
+    p = p.split('?')[0].replace(/^\/+/, '').replace(/^api\//, '')
+      .replace(/\/{2,}/g, '/').replace(/\/+$/, '');
+    const seg = p ? p.split('/') : [];
+    // games/<roomId>/voice[/<voiceId>[/audio]] |
+    // games/voice/<voiceId>[/audio] | game-rooms/<roomId>/voice[...]
+    let roomId = null, voiceId = null, isAudio = false;
+    if ((seg[0] === 'games' || seg[0] === 'game-rooms')
+        && gvPosInt(seg[1]) && seg[2] === 'voice') {
+      roomId = gvPosInt(seg[1]);
+      if (seg.length === 4) voiceId = gvPosInt(seg[3]);
+      else if (seg.length === 5 && seg[4] === 'audio') {
+        voiceId = gvPosInt(seg[3]); isAudio = true;
+      } else if (seg.length !== 3) return gvFail(404, 'not_found', 'Route nicht gefunden');
+      if (seg.length > 3 && !voiceId)
+        return gvFail(404, 'voice_not_found', 'Sprachnachricht nicht gefunden');
+    } else if (seg[0] === 'games' && seg[1] === 'voice'
+        && (seg.length === 3 || (seg.length === 4 && seg[3] === 'audio'))) {
+      voiceId = gvPosInt(seg[2]); isAudio = seg.length === 4;
+      if (!voiceId) return gvFail(404, 'voice_not_found', 'Sprachnachricht nicht gefunden');
+    } else return gvFail(404, 'not_found', 'Route nicht gefunden');
+    const method = String(request.method || 'GET').toUpperCase();
+    const allowed = isAudio ? ['GET']
+      : voiceId ? ['DELETE'] : ['GET', 'POST'];
+    if (!allowed.includes(method))
+      return gvFail(405, 'method_not_allowed', 'Methode nicht erlaubt.');
+    if (method !== 'GET' && !gvCsrfOk(request, env))
+      return gvFail(403, 'csrf', 'Anfrage abgelehnt. Bitte App neu laden.');
+    await gvEnsureTables(env);
+    // Auth: vertrauter Nutzer vom Koordinator (app.js) oder eigene
+    // Session-Pruefung (Router-Weg). Berechtigung immer pruefen.
+    let me = options && typeof options === 'object' ? options.user : null;
+    const trusted = !!me;
+    if (!me) me = await sessionUser(env, request);
+    if (!me || !gvPosInt(me.id))
+      return gvFail(401, 'login_required', 'Bitte zuerst anmelden');
+    if (!gvEligible(me, { strictBirthdate: !trusted }))
+      return gvFail(403, 'account_not_eligible',
+        'Sprachnachrichten gehen nur mit bestätigtem, nicht gesperrtem Konto (18 bis 120 Jahre).');
+    me = { ...me, id: gvPosInt(me.id) };
+
+    // ----- DELETE eigene (auch ohne Mitgliedschaft/Raumende) -----
+    if (method === 'DELETE') {
+      const row = await env.DB.prepare(
+        'SELECT id,sender_id,deleted_at FROM game_voice_messages WHERE id=?')
+        .bind(voiceId).first();
+      if (!row || row.sender_id !== me.id)
+        return gvFail(404, 'voice_not_found', 'Sprachnachricht nicht gefunden');
+      if (row.deleted_at)
+        return gvJson({ ok: true, deleted_voice_id: voiceId, already_deleted: true });
+      const rl = await gvRateLimit(env, me.id, 'delete',
+        GAME_VOICE.delete_per_minute, 60);
+      if (rl) return rl;
+      await env.DB.prepare(
+        `UPDATE game_voice_messages
+            SET deleted_at=CURRENT_TIMESTAMP,data_base64='',byte_size=0
+          WHERE id=? AND sender_id=? AND deleted_at IS NULL`)
+        .bind(voiceId, me.id).run();
+      return gvJson({ ok: true, deleted_voice_id: voiceId, already_deleted: false });
+    }
+
+    // ----- GET Audio: nur aktuelle Raum-Mitglieder -----
+    if (isAudio) {
+      const rl = await gvRateLimit(env, me.id, 'audio',
+        GAME_VOICE.audio_per_minute, 60);
+      if (rl) return rl;
+      const row = await env.DB.prepare(
+        `SELECT v.id,v.room_id,v.sender_id,v.mime,v.data_base64,
+                v.byte_size,v.duration_ms,
+                u.username,u.is_banned,u.suspended_until,
+                u.email_verified_at,u.deactivated_at,u.birthdate,
+                u.is_admin,u.is_main_admin,u.role AS user_role
+           FROM game_voice_messages v
+           LEFT JOIN users u ON u.id=v.sender_id
+          WHERE v.id=? AND v.deleted_at IS NULL`
+        + (roomId ? ' AND v.room_id=?' : ''))
+        .bind(...(roomId ? [voiceId, roomId] : [voiceId])).first();
+      if (!row) return gvFail(404, 'voice_not_found', 'Sprachnachricht nicht gefunden');
+      const access = await gvRoomAccess(env, row.room_id, me.id);
+      if (!access) return gvFail(404, 'voice_not_found', 'Sprachnachricht nicht gefunden');
+      if (access.host_blocked)
+        return gvFail(403, 'blocked', 'Zwischen dir und dem Host besteht eine Blockierung.');
+      if (row.sender_id !== me.id) {
+        // Block beidseitig + gesperrte Absender: Audio unsichtbar.
+        const blocked = await env.DB.prepare(
+          `SELECT 1 AS x FROM blocks
+            WHERE (blocker_id=? AND blocked_id=?)
+               OR (blocker_id=? AND blocked_id=?)`)
+          .bind(me.id, row.sender_id, row.sender_id, me.id).first();
+        const sender = { id: row.sender_id, username: row.username,
+          is_banned: row.is_banned, suspended_until: row.suspended_until,
+          email_verified_at: row.email_verified_at,
+          deactivated_at: row.deactivated_at, birthdate: row.birthdate,
+          is_admin: row.is_admin, is_main_admin: row.is_main_admin,
+          role: row.user_role };
+        if (blocked || !gvEligible(sender))
+          return gvFail(404, 'voice_not_found', 'Sprachnachricht nicht gefunden');
+      }
+      const recheck = validateGameVoiceAudio({ mime: row.mime,
+        data_base64: row.data_base64, duration_ms: row.duration_ms });
+      if (recheck.error || recheck.audio.byte_size !== row.byte_size)
+        return gvFail(404, 'voice_not_found', 'Sprachnachricht nicht gefunden');
+      let bin;
+      try { bin = atob(row.data_base64); } catch (e) {
+        return gvFail(500, 'voice_corrupt', 'Sprachnachricht ist beschädigt.');
+      }
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return new Response(bytes, { status: 200, headers: {
+        'content-type': row.mime,
+        'content-length': String(bytes.length),
+        'cache-control': 'private, no-store',
+        'x-content-type-options': 'nosniff',
+        'content-security-policy': "default-src 'none'; sandbox",
+        'content-disposition': 'inline',
+        'referrer-policy': 'no-referrer',
+      } });
+    }
+
+    // ----- Liste + Senden brauchen Raum-Mitgliedschaft -----
+    const access = await gvRoomAccess(env, roomId, me.id);
+    if (!access) return gvFail(404, 'room_not_found', 'Spielraum nicht gefunden.');
+    if (access.host_blocked)
+      return gvFail(403, 'blocked', 'Zwischen dir und dem Host besteht eine Blockierung.');
+    if (!isActiveGameType(access.game_type))
+      return gvFail(400, 'game_rebuilding', GAME_REBUILDING_MESSAGE);
+
+    if (method === 'GET') {
+      const rl = await gvRateLimit(env, me.id, 'list',
+        GAME_VOICE.list_per_minute, 60);
+      if (rl) return rl;
+      const afterRaw = url.searchParams.get('after_id');
+      const beforeRaw = url.searchParams.get('before_id');
+      for (const raw of [afterRaw, beforeRaw]) {
+        if (raw !== null && raw !== '' && !/^[1-9]\d{0,15}$/.test(raw))
+          return gvFail(400, 'invalid_cursor', 'Ungültiger Nachrichten-Cursor.');
+      }
+      const limitRaw = Number(url.searchParams.get('limit'));
+      const limit = Number.isFinite(limitRaw) && limitRaw >= 1
+        ? Math.min(Math.floor(limitRaw), 100) : 50;
+      // Blockierte/gesperrte Absender ausblenden (eigene bleiben).
+      const visible = `v.room_id=? AND v.deleted_at IS NULL
+        AND (v.sender_id=? OR NOT EXISTS (
+          SELECT 1 FROM blocks bl
+           WHERE (bl.blocker_id=? AND bl.blocked_id=v.sender_id)
+              OR (bl.blocker_id=v.sender_id AND bl.blocked_id=?)))`;
+      let rows;
+      if (afterRaw) { // Polling vorwaerts
+        const { results } = await env.DB.prepare(
+          `SELECT ${gvSenderCols} ${gvSenderFrom}
+            WHERE ${visible} AND v.id>? ORDER BY v.id ASC LIMIT ?`)
+          .bind(roomId, me.id, me.id, me.id, Number(afterRaw), limit + 1).all();
+        rows = results || [];
+        const page = rows.slice(0, limit)
+          .filter((r) => r.sender_id === me.id || gvEligible({
+            id: r.sender_id, username: r.username, is_banned: r.is_banned,
+            suspended_until: r.suspended_until,
+            email_verified_at: r.email_verified_at,
+            deactivated_at: r.deactivated_at, birthdate: r.birthdate,
+            is_admin: r.is_admin, is_main_admin: r.is_main_admin,
+            role: r.user_role }));
+        return gvJson({ ok: true, room_id: roomId, has_more: rows.length > limit,
+          voice_messages: page.map((r) => gvView(r, me.id)) });
+      }
+      const { results } = await env.DB.prepare(
+        `SELECT ${gvSenderCols} ${gvSenderFrom}
+          WHERE ${visible} AND (? IS NULL OR v.id<?)
+          ORDER BY v.id DESC LIMIT ?`)
+        .bind(roomId, me.id, me.id, me.id,
+          beforeRaw ? Number(beforeRaw) : null,
+          beforeRaw ? Number(beforeRaw) : null, limit + 1).all();
+      rows = results || [];
+      const page = rows.slice(0, limit).reverse()
+        .filter((r) => r.sender_id === me.id || gvEligible({
+          id: r.sender_id, username: r.username, is_banned: r.is_banned,
+          suspended_until: r.suspended_until,
+          email_verified_at: r.email_verified_at,
+          deactivated_at: r.deactivated_at, birthdate: r.birthdate,
+          is_admin: r.is_admin, is_main_admin: r.is_main_admin,
+          role: r.user_role }));
+      return gvJson({ ok: true, room_id: roomId, has_more: rows.length > limit,
+        voice_messages: page.map((r) => gvView(r, me.id)) });
+    }
+
+    // ----- POST senden (Text-Chat bleibt daneben erlaubt) -----
+    const { body, error } = await gvReadBody(request);
+    if (error) return error;
+    if (['body', 'text', 'message', 'caption'].some((f) =>
+          body[f] !== undefined && body[f] !== null
+          && String(body[f]).trim() !== ''))
+      return gvFail(400, 'voice_text_unsupported',
+        'Text gehört in den Spiel-Textchat (bleibt erlaubt) – hier nur Sprachnachricht. Es wurde nichts gesendet.');
+    if (['recipient_id', 'recipient_user_id', 'pinned', 'anonymous',
+        'scheduled_at', 'price', 'price_coins'].some((f) =>
+          body[f] !== undefined && body[f] !== null && body[f] !== false))
+      return gvFail(400, 'voice_unsupported',
+        'Sprachnachrichten im Spiel gehen offen an den ganzen Raum – kein Flüstern/Anpinnen/Planen/Bezahlen. Es wurde nichts gesendet.');
+    if (access.status === 'ended')
+      return gvFail(409, 'room_ended', 'Dieser Spielraum ist beendet.');
+    let clientMsgId = null;
+    if (body.client_msg_id !== undefined && body.client_msg_id !== null
+        && body.client_msg_id !== '') {
+      if (typeof body.client_msg_id !== 'string'
+          || !/^[A-Za-z0-9._:-]{1,64}$/.test(body.client_msg_id))
+        return gvFail(400, 'invalid_client_msg_id', 'Ungültige client_msg_id.');
+      clientMsgId = body.client_msg_id;
+    }
+    const nested = body.audio && typeof body.audio === 'object'
+      && !Array.isArray(body.audio) ? body.audio : {};
+    const v = validateGameVoiceAudio({
+      audio_base64: body.audio_base64 ?? body.data_base64
+        ?? nested.audio_base64 ?? nested.data_base64,
+      mime: body.mime ?? nested.mime,
+      duration_ms: body.duration_ms ?? nested.duration_ms });
+    if (v.error) return v.error;
+    const audioHash = await gvSha256(v.audio.data_base64);
+    const duplicateResponse = async () => {
+      if (!clientMsgId) return null;
+      const dup = await env.DB.prepare(
+        `SELECT ${gvSenderCols},v.audio_hash,v.deleted_at ${gvSenderFrom}
+          WHERE v.room_id=? AND v.sender_id=? AND v.client_msg_id=?`)
+        .bind(roomId, me.id, clientMsgId).first();
+      if (!dup) return null;
+      if (dup.audio_hash !== audioHash || dup.mime !== v.audio.mime
+          || dup.duration_ms !== v.audio.duration_ms)
+        return gvFail(409, 'client_msg_conflict',
+          'Diese Sprachnachricht wurde mit anderem Inhalt schon gesendet. Bitte erneut aufnehmen.');
+      return gvJson({ ok: true, id: dup.id, duplicate: true,
+        deleted: !!dup.deleted_at,
+        voice_message: dup.deleted_at ? null : gvView(dup, me.id) });
+    };
+    const dupRes = await duplicateResponse(); // Retry ohne Rate-Limit
+    if (dupRes) return dupRes;
+    const rl = (await gvRateLimit(env, me.id, 'send',
+        GAME_VOICE.send_per_minute, 60))
+      || (await gvRateLimit(env, me.id, 'send_day',
+        GAME_VOICE.send_per_day, 86400));
+    if (rl) return rl;
+    // Insert nur mit noch bestehender Mitgliedschaft, offenem Raum
+    // und ohne Host-Block (Race zwischen Pruefung und Insert).
+    const inserted = await env.DB.prepare(
+      `INSERT OR IGNORE INTO game_voice_messages
+         (room_id,sender_id,mime,data_base64,byte_size,duration_ms,
+          client_msg_id,audio_hash)
+       SELECT ?,?,?,?,?,?,?,?
+        WHERE EXISTS (SELECT 1 FROM game_room_members
+                       WHERE room_id=? AND user_id=?)
+          AND EXISTS (SELECT 1 FROM game_rooms
+                       WHERE id=? AND status<>'ended')
+          AND NOT EXISTS (SELECT 1 FROM blocks bl
+                           JOIN game_rooms r2 ON r2.id=?
+                          WHERE ((bl.blocker_id=? AND bl.blocked_id=r2.host_id)
+                              OR (bl.blocker_id=r2.host_id AND bl.blocked_id=?))
+                            AND r2.host_id<>?)`)
+      .bind(roomId, me.id, v.audio.mime, v.audio.data_base64,
+        v.audio.byte_size, v.audio.duration_ms, clientMsgId, audioHash,
+        roomId, me.id, roomId, roomId, me.id, me.id, me.id).run();
+    if (!(inserted.meta && inserted.meta.changes)) {
+      const dup2 = await duplicateResponse(); // paralleler Retry
+      if (dup2) return dup2;
+      return gvFail(403, 'not_a_member',
+        'Bitte zuerst dem Spielraum beitreten.');
+    }
+    const saved = await env.DB.prepare(
+      `SELECT ${gvSenderCols} ${gvSenderFrom} WHERE v.id=?`)
+      .bind(inserted.meta.last_row_id).first();
+    return gvJson({ ok: true, id: saved.id, duplicate: false,
+      voice_message: gvView(saved, me.id) }, 201);
+  } catch (e) {
+    console.error('game-voice', e && e.message);
+    return unavailable();
+  }
 }

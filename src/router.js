@@ -3,6 +3,7 @@ import { handleRequest as handleNew } from './app.js';
 import { onRequest as handleLegacy } from './legacy.js';
 import { handleChatRooms } from './chatrooms.js';
 import { handleModeration, suspensionGate } from './moderation.js';
+import { handleGameVoice } from './game-engine.js'; // Snapshot 89: Spiele-Chat Text ODER Voice
 // Snapshot 53 (KI7): profile/avatar|banner|links (+ Bild-GET
 // profile/avatar|banner/<username>) stehen bewusst NICHT in der
 // Legacy-Whitelist - der Vertrag (data_url, eigene Body-Kappen,
@@ -16,7 +17,11 @@ const LEGACY_EXACT=new Set(['live','friends','inbox','messages','messages/read',
 // Snapshot 46: upload/videos/media auch ans Legacy-Backend, sonst
 // antwortete der Router generisch 404 statt ehrlich 503
 // upload_disabled (Video-Upload entfernt, kein Frontend ruft ihn).
-const LEGACY_PREFIX=['live/','dating/','shop/','auth/social/','videos/','media/','users/']; // Snapshot 56: GET users/<name> (Fremdprofil) ans Legacy
+const LEGACY_PREFIX=['live/','dating/','shop/','auth/social/','videos/','media/','users/','comments/']; // 89: comments/voice* ans Legacy
+// Snapshot 89: Legacy-Admin-Routen ohne app.js-Gegenstueck ans Legacy
+// (admin/users|overview|audit bleiben app.js). Modus AUS sperrt sie
+// dort ueber users.admin_mode aus der DB (Legacy-Session laedt ihn).
+const LEGACY_ADMIN_EXACT=new Set(['admin/stats','admin/system','admin/update-user','admin/wallet-adjust','admin/shop-purchases','admin/delete-user','admin/reports','admin/reports/action','admin/content','admin/content/action']); // Snapshot 56: GET users/<name> (Fremdprofil) ans Legacy
 // Snapshot 52 (KI7): Compat-Stand je DB-Objekt (WeakMap) statt global -
 // sonst ueberspraenge eine zweite DB im selben Prozess/Isolate das DDL.
 const compatByDb=new WeakMap();
@@ -59,7 +64,11 @@ async function ensureCompatOnce(env){
    `CREATE INDEX IF NOT EXISTS idx_game_room_messages_room ON game_room_messages(room_id,id)`,
    `CREATE INDEX IF NOT EXISTS idx_game_rooms_status ON game_rooms(status,visibility,id)`,
    // Snapshot 51: Engine-Zustand der Spiele-Raeume (app.js gameRooms).
-   `CREATE TABLE IF NOT EXISTS game_room_state(room_id INTEGER PRIMARY KEY REFERENCES game_rooms(id) ON DELETE CASCADE,state TEXT NOT NULL,version INTEGER NOT NULL DEFAULT 1,updated_at TEXT NOT NULL DEFAULT (datetime('now')))`];
+   `CREATE TABLE IF NOT EXISTS game_room_state(room_id INTEGER PRIMARY KEY REFERENCES game_rooms(id) ON DELETE CASCADE,state TEXT NOT NULL,version INTEGER NOT NULL DEFAULT 1,updated_at TEXT NOT NULL DEFAULT (datetime('now')))`,
+   // Snapshot 89: Kommentar-Sprachnachrichten, idempotent.
+   `CREATE TABLE IF NOT EXISTS comment_voice_messages(id INTEGER PRIMARY KEY AUTOINCREMENT,target_type TEXT NOT NULL CHECK(target_type IN ('video')),target_id INTEGER NOT NULL,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,mime TEXT NOT NULL CHECK(mime IN ('audio/webm','audio/ogg','audio/mp4')),data_base64 TEXT NOT NULL DEFAULT '',byte_size INTEGER NOT NULL DEFAULT 0,duration_ms INTEGER NOT NULL CHECK(duration_ms BETWEEN 500 AND 120000),client_msg_id TEXT CHECK(client_msg_id IS NULL OR length(client_msg_id) BETWEEN 1 AND 64),audio_hash TEXT,moderation_status TEXT NOT NULL DEFAULT 'visible' CHECK(moderation_status IN ('visible','hidden')),deleted_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
+   `CREATE INDEX IF NOT EXISTS idx_comment_voice_target ON comment_voice_messages(target_type,target_id,id)`,
+   `CREATE UNIQUE INDEX IF NOT EXISTS idx_comment_voice_client ON comment_voice_messages(user_id,client_msg_id) WHERE client_msg_id IS NOT NULL`];
   // Snapshot 86: Einzelnes DDL (z.B. Index bei Alt-Duplikaten oder
   // parallele Isolates) darf nicht die ganze App als 'Datenbank
   // nicht erreichbar' melden, wenn Health/DB ok ist (Hats-Screenshot).
@@ -165,8 +174,9 @@ export async function handleRequest(request,env){
   }
   let response;
   if(path==='youtube'||path.startsWith('youtube/')||path.startsWith('admin/moderation')||path.startsWith('me/moderation')||path==='moderation/check-text') response=await handleModeration(request,env,path);
+  else if(/^games\/(\d+\/voice|voice\/)/.test(path)||/^game-rooms\/\d+\/voice/.test(path)) response=await handleGameVoice(request,env,path); // Snapshot 89
   else if(path==='chat-rooms'||path.startsWith('chat-rooms/')) response=await handleChatRooms(request,env,path);
-  else if(LEGACY_EXACT.has(path)||LEGACY_PREFIX.some(p=>path.startsWith(p))) response=await handleLegacy({request,env});
+  else if(LEGACY_EXACT.has(path)||LEGACY_ADMIN_EXACT.has(path)||LEGACY_PREFIX.some(p=>path.startsWith(p))) response=await handleLegacy({request,env});
   else response=await handleNew(request,env);
   if(!(response instanceof Response)){console.error('router: handler returned no Response',path);
     return errJson(500,'internal_error','Gerade ist etwas schiefgelaufen. Bitte erneut versuchen.');}

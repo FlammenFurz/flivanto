@@ -61,7 +61,7 @@ async function createSession(env,userId,request){
   // gueltiges Geburtsdatum) bekommt keine Session - auch nicht ueber
   // einen kuenftigen Aufrufer ohne eigene Pruefung.
   let user=null;
-  try{user=await env.DB.prepare('SELECT username,is_admin,role,is_main_admin,is_banned,email_verified_at,birthdate,deactivated_at FROM users WHERE id=?').bind(userId).first()}
+  try{user=await env.DB.prepare('SELECT username,is_admin,role,is_main_admin,admin_mode,is_banned,email_verified_at,birthdate,deactivated_at FROM users WHERE id=?').bind(userId).first()}
   catch(e){user=await env.DB.prepare('SELECT is_banned,email_verified_at,NULL AS birthdate FROM users WHERE id=?').bind(userId).first()}
   const age=user?ageFromBirthdate(user.birthdate):null;
   // Snapshot 51: Haupt-Admin wird nie gesperrt (auch bei is_banned=1).
@@ -84,8 +84,11 @@ async function getSessionUser(request,env){
   await ensureSessionsTable(env);
   const tokenHash=await sha256(token);
   let user=null;
-  try{user=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.email,u.city,u.is_admin,u.is_banned,u.email_verified_at,u.birthdate,u.role,u.is_main_admin,u.deactivated_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND replace(s.expires_at,'T',' ')>datetime('now')`).bind(tokenHash).first()}
-  catch(e){try{user=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.email,u.city,u.is_admin,u.is_banned,u.email_verified_at,u.birthdate,NULL AS role,NULL AS is_main_admin,NULL AS deactivated_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND replace(s.expires_at,'T',' ')>datetime('now')`).bind(tokenHash).first()}catch(e2){user=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.email,u.city,u.is_admin,u.is_banned,u.email_verified_at,NULL AS birthdate,NULL AS role,NULL AS is_main_admin,NULL AS deactivated_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND replace(s.expires_at,'T',' ')>datetime('now')`).bind(tokenHash).first()}}
+  // Snapshot 89: admin_mode aus der DB mitladen (fehlte in 88, darum
+  // sperrte AUS Legacy-Admin-Routen nicht). Fehlende Spalte in Alt-DB
+  // = NULL = Modus an (Standard), nie LocalStorage.
+  try{user=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.email,u.city,u.is_admin,u.is_banned,u.email_verified_at,u.birthdate,u.role,u.is_main_admin,u.admin_mode,u.deactivated_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND replace(s.expires_at,'T',' ')>datetime('now')`).bind(tokenHash).first()}
+  catch(e){try{user=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.email,u.city,u.is_admin,u.is_banned,u.email_verified_at,u.birthdate,u.role,u.is_main_admin,NULL AS admin_mode,u.deactivated_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND replace(s.expires_at,'T',' ')>datetime('now')`).bind(tokenHash).first()}catch(e2){try{user=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.email,u.city,u.is_admin,u.is_banned,u.email_verified_at,u.birthdate,NULL AS role,NULL AS is_main_admin,NULL AS admin_mode,NULL AS deactivated_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND replace(s.expires_at,'T',' ')>datetime('now')`).bind(tokenHash).first()}catch(e3){user=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.email,u.city,u.is_admin,u.is_banned,u.email_verified_at,NULL AS birthdate,NULL AS role,NULL AS is_main_admin,NULL AS admin_mode,NULL AS deactivated_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND replace(s.expires_at,'T',' ')>datetime('now')`).bind(tokenHash).first()}}}
   if(!user)return null;
   if(!user.email_verified_at||user.deactivated_at)await env.DB.prepare('DELETE FROM sessions WHERE token_hash=?').bind(tokenHash).run(); // Snapshot50: Gebannte behalten Sitzung nur fuer Einspruch, Gate blockiert Rest
   else{try{await ensureSearchBuildTables(env);await env.DB.prepare("UPDATE sessions SET last_seen_at=CURRENT_TIMESTAMP WHERE token_hash=? AND (last_seen_at IS NULL OR last_seen_at<=datetime('now','-5 minutes'))").bind(tokenHash).run()}catch(e){}}
@@ -107,15 +110,16 @@ async function requireAdmin(request,env){
   // ungueltigem Geburtstag). Kein Admin-Sonderweg am Alterscheck vorbei.
   const auth=await requireAdult(request,env);
   if(auth.error)return auth;
-  if(roleRank(effectiveRole(auth.user))<roleRank('admin'))return {error:json({ok:false,error:'Route nicht gefunden'},404)};
-  if(roleRank(effectiveRole(auth.user))>=roleRank('admin')&&!adminModeOn(auth.user))return {error:json({ok:false,error:'Route nicht gefunden'},404)}; // Snapshot 88 Admin-Modus aus (DB)
+  // Snapshot 89: Admin-Routen nur Haupt-Admin MrFlammenfurz und nur
+  // mit Admin-Modus AN (users.admin_mode in der DB, Session laedt ihn).
+  if(!isMainAdmin(auth.user)||!adminModeOn(auth.user))return {error:json({ok:false,error:'Route nicht gefunden'},404)};
   return auth;
 }
 async function requireModerator(request,env){
   const auth=await requireAdult(request,env);
   if(auth.error)return auth;
   if(roleRank(effectiveRole(auth.user))<roleRank('moderator'))return {error:json({ok:false,error:'Route nicht gefunden'},404)};
-  if(roleRank(effectiveRole(auth.user))>=roleRank('admin')&&!adminModeOn(auth.user))return {error:json({ok:false,error:'Route nicht gefunden'},404)}; // Snapshot 88
+  if(isMainAdmin(auth.user)&&!adminModeOn(auth.user))return {error:json({ok:false,error:'Route nicht gefunden'},404)}; // 89: Modus AUS sperrt auch Moderations-Routen fuer Haupt-Admin
   return auth;
 }
 function csrfOk(request,url,env){
@@ -151,16 +155,14 @@ const isMainAdmin=u=>!!u&&typeof u.username==='string'&&u.username.toLowerCase()
 const ADMIN_ROLES=['user','moderator','admin','superadmin'];
 function effectiveRole(u){
   if(isMainAdmin(u))return 'superadmin';
-  // Snapshot 88: Alles ueber die Datenbank (role/is_admin).
-  // Admin eintragen darf nur Haupt-Admin MrFlammenfurz; fremdes
-  // DB-'superadmin' zaehlt hoechstens als admin.
-  const r=u&&ADMIN_ROLES.includes(u.role)?u.role:'user';
-  if(r==='superadmin')return 'admin';
-  if(r==='admin'||(u&&(u.is_admin===1||u.is_admin===true)))return 'admin';
-  return r;
+  // Snapshot 89: Alles ueber die Datenbank (role/is_admin/admin_mode),
+  // kein LocalStorage. Admin nur Haupt-Admin MrFlammenfurz, andere
+  // bekommen Admin nie: DB-'admin'/'superadmin'/is_admin=1 an fremdem
+  // Konto zaehlt nicht, hoechstens Moderator per role='moderator'.
+  return u&&u.role==='moderator'?'moderator':'user';
 }
 function roleRank(role){return Math.max(0,ADMIN_ROLES.indexOf(role))}
-function selfUser(u){const rank=roleRank(effectiveRole(u));return {id:u.id,username:u.username,display_name:u.display_name,email:u.email,city:u.city??null,email_verified:true,capabilities:{moderation:rank>=1,admin_panel:rank>=2}}}
+function selfUser(u){const rank=roleRank(effectiveRole(u));const modeOn=adminModeOn(u);return {id:u.id,username:u.username,display_name:u.display_name,email:u.email,city:u.city??null,email_verified:true,admin_mode:isMainAdmin(u)?modeOn:false,capabilities:{moderation:rank>=1&&(rank<2||modeOn),admin_panel:rank>=2&&modeOn}}} // 89: nur eigenes Konto, kein Badge fuer andere
 // Stadt-Sichtbarkeit (Runde 16): Opt-in ist nur der ausdruecklich gespeicherte
 // Wert 1 (bzw. echtes true). NULL/fehlend/0/2/'1' heisst privat (Default AUS).
 // selfUser geht nur an den Inhaber selbst (me/Login/Social-Complete)
@@ -773,13 +775,13 @@ async function readCappedBytes(request,cap){
   for(const c of chunks){bytes.set(c,off);off+=c.byteLength}
   return {ok:true,bytes};
 }
-async function safeBody(request){
+async function safeBody(request,cap=MAX_BODY_BYTES){
   // Snapshot 55 (KI8): ehrlich statt still {} - ein uebergrosser
   // (chunked, ohne Content-Length) oder kaputter JSON-Body wurde
   // vorher als leeres Objekt behandelt und konnte Aktionen mit
   // Standardwerten ausloesen. Leerer Body bleibt {} (z. B. Logout).
   // Die Fehler-Codes mappt der aeussere Handler auf 413/400 JSON.
-  const capped=await readCappedBytes(request,MAX_BODY_BYTES);
+  const capped=await readCappedBytes(request,cap); // 89: Voice-Kommentar eigene Kappe
   if(!capped.ok){const e=new Error('body_too_large');e.code='body_too_large';throw e}
   if(!capped.bytes.length)return {};
   // Snapshot 60 (KI8, 1475): ehrlich JSON wie app.js/chatrooms.js
@@ -799,6 +801,197 @@ async function rateLimit(env,userId,action,limit,windowKind){
     ON CONFLICT(user_id,action,window_start) DO UPDATE SET count=count+1 RETURNING count`).bind(userId,action,start).first();
   await env.DB.prepare("DELETE FROM rate_limit_counters WHERE user_id=? AND action=? AND window_start<date('now','-2 days')").bind(userId,action).run();
   return row&&row.count<=limit;
+}
+
+// --- Kommentar-Sprachnachrichten (Snapshot 89, Aufgaben 4361-4370) ---
+// Kommentare gehen NUR als Sprachnachricht (Text bleibt voice_only).
+// Vertrag: POST /api/comments/voice {target_type:'video',target_id,
+// audio_base64,mime,duration_ms,client_msg_id?},
+// GET /api/comments/voice?target_type=video&target_id=&before_id=,
+// GET /api/comments/voice/<id>/audio, DELETE /api/comments/voice/<id>
+// (nur eigene). Limits wie Dating-Voice (chatrooms.js): 0,5-120 s,
+// max. 1 MB, MIME/Magic/Metadaten-Pruefung, Idempotenz per
+// client_msg_id, Rate-Limits, Block + Moderation (hidden) serverseitig.
+// Kein Admin-Badge/Rang in diesen oeffentlichen Antworten.
+const COMMENT_VOICE_MIMES=['audio/webm','audio/ogg','audio/mp4'];
+const COMMENT_VOICE_MAX_BYTES=1000000;
+const COMMENT_VOICE_BODY_CAP=1450000; // 1 MB Audio als Base64 + Felder
+function validateCommentVoiceAudio(input){
+  const mime=typeof input.mime==='string'?input.mime.toLowerCase().split(';')[0].trim():'';
+  if(!COMMENT_VOICE_MIMES.includes(mime))
+    return {error:json({ok:false,code:'invalid_voice_type',error:'Nur Sprachnachrichten (WebM/Ogg/MP4) sind als Kommentar erlaubt.'},400)};
+  const durationMs=input.duration_ms;
+  if(!Number.isSafeInteger(durationMs)||durationMs<500||durationMs>120000)
+    return {error:json({ok:false,code:'invalid_voice_duration',error:'Sprachnachricht: 0,5 bis 120 Sekunden.'},400)};
+  const b64=typeof input.audio_base64==='string'?input.audio_base64:'';
+  if(!b64||b64.length%4!==0||!/^[A-Za-z0-9+/]+={0,2}$/.test(b64))
+    return {error:json({ok:false,code:'invalid_voice',error:'Ungültige Sprachnachricht.'},400)};
+  let bin;try{bin=atob(b64)}catch(e){return {error:json({ok:false,code:'invalid_voice',error:'Ungültige Sprachnachricht.'},400)}}
+  if(btoa(bin)!==b64||bin.length<512||bin.length>COMMENT_VOICE_MAX_BYTES||bin.length>16384+durationMs*40)
+    return {error:json({ok:false,code:'voice_too_large',error:'Sprachnachricht zu groß. Bitte kürzer aufnehmen (max. 120 Sekunden).'},413)};
+  const b=i=>bin.charCodeAt(i)&0xff;
+  let magicOk=false,hasMetadata=false;
+  if(mime==='audio/webm'){
+    magicOk=b(0)===0x1a&&b(1)===0x45&&b(2)===0xdf&&b(3)===0xa3&&bin.slice(0,64).includes('webm');
+    hasMetadata=bin.includes('\x12T\xc3g'); // WebM-Tags (Metadaten/GPS)
+  }else if(mime==='audio/ogg'){
+    magicOk=bin.slice(0,4)==='OggS';
+    const ti=bin.indexOf('OpusTags');
+    if(ti!==-1){
+      const u32=i=>(b(i)|(b(i+1)<<8)|(b(i+2)<<16)|(b(i+3)<<24))>>>0;
+      if(ti+12>bin.length)hasMetadata=true;
+      else{const countAt=ti+12+u32(ti+8);if(countAt+4>bin.length||u32(countAt)!==0)hasMetadata=true}
+    }
+  }else{ // audio/mp4
+    magicOk=bin.slice(4,8)==='ftyp';
+    hasMetadata=bin.includes('\xa9xyz')||bin.includes('loci');
+    let off=0;
+    while(off+8<=bin.length){
+      const size=((b(off)<<24)|(b(off+1)<<16)|(b(off+2)<<8)|b(off+3))>>>0;
+      const type=bin.slice(off+4,off+8);
+      if(size<8||off+size>bin.length||!['ftyp','moov','mdat','free','skip','wide'].includes(type)){hasMetadata=true;break}
+      off+=size;
+    }
+    if(off!==bin.length)hasMetadata=true;
+  }
+  if(!magicOk)return {error:json({ok:false,code:'invalid_voice_type',error:'Die Datei ist keine gültige Sprachnachricht dieses Typs.'},400)};
+  if(hasMetadata)return {error:json({ok:false,code:'voice_metadata',error:'Diese Sprachnachricht enthält Metadaten und wurde nicht gesendet. Bitte in der App aufnehmen.'},400)};
+  return {audio:{mime,data_base64:b64,byte_size:bin.length,duration_ms:durationMs}};
+}
+const commentVoiceReadyByDb=new WeakSet();
+async function ensureCommentVoiceTable(env){
+  if(commentVoiceReadyByDb.has(env.DB))return;
+  const stmts=[
+   `CREATE TABLE IF NOT EXISTS comment_voice_messages(id INTEGER PRIMARY KEY AUTOINCREMENT,target_type TEXT NOT NULL CHECK(target_type IN ('video')),target_id INTEGER NOT NULL,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,mime TEXT NOT NULL CHECK(mime IN ('audio/webm','audio/ogg','audio/mp4')),data_base64 TEXT NOT NULL DEFAULT '',byte_size INTEGER NOT NULL DEFAULT 0,duration_ms INTEGER NOT NULL CHECK(duration_ms BETWEEN 500 AND 120000),client_msg_id TEXT CHECK(client_msg_id IS NULL OR length(client_msg_id) BETWEEN 1 AND 64),audio_hash TEXT,moderation_status TEXT NOT NULL DEFAULT 'visible' CHECK(moderation_status IN ('visible','hidden')),deleted_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
+   `CREATE INDEX IF NOT EXISTS idx_comment_voice_target ON comment_voice_messages(target_type,target_id,id)`,
+   `CREATE UNIQUE INDEX IF NOT EXISTS idx_comment_voice_client ON comment_voice_messages(user_id,client_msg_id) WHERE client_msg_id IS NOT NULL`,
+   `CREATE TABLE IF NOT EXISTS blocks (blocker_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,blocked_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY (blocker_id,blocked_id),CHECK (blocker_id<>blocked_id))`,
+   'CREATE TABLE IF NOT EXISTS rate_limit_counters (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,action TEXT NOT NULL,window_start TEXT NOT NULL,count INTEGER NOT NULL DEFAULT 0,PRIMARY KEY (user_id,action,window_start))'];
+  for(const sql of stmts)await env.DB.prepare(sql).run();
+  // Alt-Tabelle ohne neue Spalten idempotent nachziehen.
+  const cols=await env.DB.prepare('PRAGMA table_info(comment_voice_messages)').all();
+  const have=new Set((cols.results||[]).map(c=>c.name));
+  for(const [name,def] of [['client_msg_id','TEXT'],['audio_hash','TEXT'],['moderation_status',"TEXT NOT NULL DEFAULT 'visible'"],['deleted_at','TEXT']])
+    if(!have.has(name))await env.DB.prepare(`ALTER TABLE comment_voice_messages ADD COLUMN ${name} ${def}`).run();
+  commentVoiceReadyByDb.add(env.DB);
+}
+function commentVoiceView(r,meId){
+  return {id:r.id,kind:'voice',target_type:r.target_type,target_id:r.target_id,
+    user_id:r.user_id,username:safeUsername(r.username),display_name:safeProfileName(r.display_name,r.username),
+    mine:r.user_id===meId,mime:r.mime,byte_size:r.byte_size,duration_ms:r.duration_ms,
+    created_at:r.created_at,audio_url:`/api/comments/voice/${r.id}/audio`};
+}
+async function handleCommentVoice(request,env,url,path){
+  const auth=await requireAdult(request,env);if(auth.error)return auth.error;
+  const me=auth.user;
+  try{await ensureCommentVoiceTable(env);await ensureVisibilityColumns(env)}
+  catch(e){console.error('comment voice ensure',e&&e.message);
+    return json({ok:false,code:'temporarily_unavailable',error:'Gerade nicht möglich. Bitte gleich noch einmal versuchen.'},503)}
+  const seg=path.split('/'); // comments/voice[/<id>[/audio]]
+  const voiceUnavailable=()=>json({ok:false,code:'temporarily_unavailable',error:'Gerade nicht möglich. Bitte gleich noch einmal versuchen.'},503);
+  if(request.method==='GET'&&seg.length===2){
+    const targetType=url.searchParams.get('target_type');
+    const rawTarget=url.searchParams.get('target_id');
+    if(targetType!=='video'||!rawTarget||!/^[1-9]\d*$/.test(rawTarget)||!Number.isSafeInteger(Number(rawTarget)))
+      return json({ok:false,code:'invalid_target',error:'Kommentare gehen nur zu einem Video. Bitte ein gültiges Video wählen.'},400);
+    const targetId=Number(rawTarget);
+    const beforeRaw=url.searchParams.get('before_id');
+    if(beforeRaw!==null&&(!/^[1-9]\d*$/.test(beforeRaw)||!Number.isSafeInteger(Number(beforeRaw))))
+      return json({ok:false,code:'invalid_before_id',error:'Ungültiger Kommentar-Cursor.'},400);
+    if(!await visibleRealVideo(env,me.id,targetId))
+      return json({ok:false,code:'video_not_found',error:'Video nicht gefunden.'},404);
+    const beforeId=beforeRaw===null?null:Number(beforeRaw);
+    const rows=await env.DB.prepare(`SELECT c.id,c.target_type,c.target_id,c.user_id,c.mime,c.byte_size,c.duration_ms,c.created_at,users.username,users.display_name FROM comment_voice_messages c JOIN users ON users.id=c.user_id WHERE c.target_type='video' AND c.target_id=? AND c.deleted_at IS NULL AND COALESCE(c.moderation_status,'visible')='visible' AND (? IS NULL OR c.id<?) AND ${eligibleTarget('users')} AND NOT EXISTS (SELECT 1 FROM blocks bl WHERE (bl.blocker_id=? AND bl.blocked_id=users.id) OR (bl.blocker_id=users.id AND bl.blocked_id=?)) ORDER BY c.id DESC LIMIT 51`)
+      .bind(targetId,beforeId,beforeId,me.id,me.id).all();
+    const all=rows.results||[];
+    const page=all.slice(0,50).reverse();
+    const effects=await activeEffectsFor(env,page.map(c=>c.user_id));
+    return json({ok:true,has_more:all.length>50,
+      comments:page.map(c=>({...commentVoiceView(c,me.id),...effectView(effects.get(c.user_id))}))});
+  }
+  if(request.method==='POST'&&seg.length===2){
+    const body=await safeBody(request,COMMENT_VOICE_BODY_CAP);
+    if(['body','text','message','comment'].some(f=>body[f]!==undefined&&body[f]!==null&&String(body[f]).trim()!==''))
+      return json({ok:false,code:'voice_only',error:'Hier geht nur Sprachnachricht. Text-Kommentar wurde nicht gesendet.'},400);
+    const allowed=new Set(['target_type','target_id','audio_base64','mime','duration_ms','client_msg_id']);
+    if(Object.keys(body).some(k=>!allowed.has(k)))
+      return json({ok:false,code:'comment_unsupported',error:'Kommentar-Sprachnachrichten sind sofort und öffentlich; Zusatzangaben gibt es nicht. Es wurde nichts gesendet.'},400);
+    if(body.target_type!=='video'||!Number.isSafeInteger(body.target_id)||body.target_id<1)
+      return json({ok:false,code:'invalid_target',error:'Kommentare gehen nur zu einem Video. Bitte ein gültiges Video wählen.'},400);
+    let clientMsgId=null;
+    if(body.client_msg_id!==undefined&&body.client_msg_id!==null&&body.client_msg_id!==''){
+      if(typeof body.client_msg_id!=='string'||!/^[A-Za-z0-9._:-]{1,64}$/.test(body.client_msg_id))
+        return json({ok:false,code:'invalid_client_msg_id',error:'Ungültige client_msg_id.'},400);
+      clientMsgId=body.client_msg_id;
+    }
+    const v=validateCommentVoiceAudio(body);
+    if(v.error)return v.error;
+    if(!await visibleRealVideo(env,me.id,body.target_id))
+      return json({ok:false,code:'video_not_found',error:'Video nicht gefunden.'},404);
+    const audioHash=await sha256(v.audio.data_base64);
+    const duplicateResponse=async()=>{
+      if(!clientMsgId)return null;
+      const dup=await env.DB.prepare(`SELECT c.id,c.target_type,c.target_id,c.user_id,c.mime,c.byte_size,c.duration_ms,c.created_at,c.audio_hash,c.deleted_at,users.username,users.display_name FROM comment_voice_messages c JOIN users ON users.id=c.user_id WHERE c.user_id=? AND c.client_msg_id=?`)
+        .bind(me.id,clientMsgId).first();
+      if(!dup)return null;
+      if(dup.target_type!=='video'||dup.target_id!==body.target_id||dup.audio_hash!==audioHash)
+        return json({ok:false,code:'client_msg_conflict',error:'Diese Sprachnachricht wurde mit anderem Inhalt schon gesendet. Bitte erneut aufnehmen.'},409);
+      return json({ok:true,id:dup.id,duplicate:true,deleted:!!dup.deleted_at,
+        comment:dup.deleted_at?null:commentVoiceView(dup,me.id)});
+    };
+    const dupRes=await duplicateResponse();
+    if(dupRes)return dupRes;
+    if(!await rateLimit(env,me.id,'comment_voice',10,'minute')||!await rateLimit(env,me.id,'comment_voice_day',200,'day'))
+      return json({ok:false,code:'rate_limited',error:'Bitte kurz warten.'},429);
+    // Insert nur bei noch sichtbarem Video (Block/Sichtbarkeit
+    // zwischen Prüfung und Insert schliesst den Kommentar).
+    let inserted;
+    try{
+      inserted=await env.DB.prepare(`INSERT OR IGNORE INTO comment_voice_messages (target_type,target_id,user_id,mime,data_base64,byte_size,duration_ms,client_msg_id,audio_hash) SELECT 'video',v.id,?,?,?,?,?,?,? FROM videos v JOIN users u ON u.id=v.user_id LEFT JOIN profiles p ON p.user_id=u.id WHERE v.id=? AND ${visibleVideoWhere()}`)
+        .bind(me.id,v.audio.mime,v.audio.data_base64,v.audio.byte_size,v.audio.duration_ms,clientMsgId,audioHash,body.target_id,me.id,me.id,me.id,me.id,me.id,me.id,me.id).run();
+    }catch(e){console.error('comment voice insert',e&&e.message);return voiceUnavailable()}
+    if(!(inserted.meta&&inserted.meta.changes)){
+      const dup2=await duplicateResponse();
+      if(dup2)return dup2;
+      return json({ok:false,code:'video_not_found',error:'Video nicht gefunden.'},404);
+    }
+    const saved=await env.DB.prepare(`SELECT c.id,c.target_type,c.target_id,c.user_id,c.mime,c.byte_size,c.duration_ms,c.created_at,users.username,users.display_name FROM comment_voice_messages c JOIN users ON users.id=c.user_id WHERE c.id=?`)
+      .bind(inserted.meta.last_row_id).first();
+    return json({ok:true,id:saved.id,duplicate:false,comment:commentVoiceView(saved,me.id)},201);
+  }
+  if(request.method==='GET'&&seg.length===4&&seg[3]==='audio'){
+    if(!/^[1-9]\d*$/.test(seg[2])||!Number.isSafeInteger(Number(seg[2])))
+      return json({ok:false,code:'voice_not_found',error:'Sprachnachricht nicht gefunden.'},404);
+    if(!await rateLimit(env,me.id,'comment_voice_audio',120,'minute'))
+      return json({ok:false,code:'rate_limited',error:'Bitte kurz warten.'},429);
+    const row=await env.DB.prepare(`SELECT c.id,c.target_id,c.user_id,c.mime,c.data_base64,c.byte_size,c.duration_ms FROM comment_voice_messages c JOIN users ON users.id=c.user_id WHERE c.id=? AND c.deleted_at IS NULL AND COALESCE(c.moderation_status,'visible')='visible' AND ${eligibleTarget('users')} AND NOT EXISTS (SELECT 1 FROM blocks bl WHERE (bl.blocker_id=? AND bl.blocked_id=users.id) OR (bl.blocker_id=users.id AND bl.blocked_id=?))`)
+      .bind(Number(seg[2]),me.id,me.id).first();
+    if(!row||!await visibleRealVideo(env,me.id,row.target_id))
+      return json({ok:false,code:'voice_not_found',error:'Sprachnachricht nicht gefunden.'},404);
+    const recheck=validateCommentVoiceAudio({mime:row.mime,audio_base64:row.data_base64,duration_ms:row.duration_ms});
+    if(recheck.error||recheck.audio.byte_size!==row.byte_size)
+      return json({ok:false,code:'voice_not_found',error:'Sprachnachricht nicht gefunden.'},404);
+    let bin;try{bin=atob(row.data_base64)}catch(e){return json({ok:false,code:'voice_not_found',error:'Sprachnachricht nicht gefunden.'},404)}
+    const bytes=new Uint8Array(bin.length);
+    for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
+    return new Response(bytes,{status:200,headers:{'content-type':row.mime,'content-length':String(bytes.length),'cache-control':'private, no-store','x-content-type-options':'nosniff','content-security-policy':"default-src 'none'; sandbox",'content-disposition':'inline'}});
+  }
+  if(request.method==='DELETE'&&(seg.length===3||seg.length===2)){
+    const rawId=seg.length===3?seg[2]:url.searchParams.get('id');
+    if(!rawId||!/^[1-9]\d*$/.test(rawId)||!Number.isSafeInteger(Number(rawId)))
+      return json({ok:false,code:'invalid_voice',error:'Ungültige Sprachnachricht.'},400);
+    const voiceId=Number(rawId);
+    const row=await env.DB.prepare('SELECT id,user_id,deleted_at FROM comment_voice_messages WHERE id=?').bind(voiceId).first();
+    if(!row||row.user_id!==me.id)
+      return json({ok:false,code:'voice_not_found',error:'Sprachnachricht nicht gefunden.'},404);
+    if(row.deleted_at)return json({ok:true,deleted_voice_id:voiceId,already_deleted:true});
+    if(!await rateLimit(env,me.id,'comment_voice_delete',30,'minute'))
+      return json({ok:false,code:'rate_limited',error:'Bitte kurz warten.'},429);
+    await env.DB.prepare("UPDATE comment_voice_messages SET deleted_at=CURRENT_TIMESTAMP,data_base64='',byte_size=0 WHERE id=? AND user_id=? AND deleted_at IS NULL")
+      .bind(voiceId,me.id).run();
+    return json({ok:true,deleted_voice_id:voiceId,already_deleted:false});
+  }
+  return json({ok:false,code:'method_not_allowed',error:'Methode nicht erlaubt.'},405);
 }
 
 // --- Nachrichtenblasen-Design (Snapshot 22) ---
@@ -998,8 +1191,6 @@ async function myActiveMatch(env,meId,matchId){
 // followers/private-Konten werden nie still oeffentlich: die Lese-Gates
 // unten (Feed/Geschenke/Dating) gelten sofort und senken nur Exposition.
 const VISIBILITY_REQUESTS_ENABLED=true;
-const VISIBILITY_DISABLED={ok:false,code:'visibility_not_activated',
-  error:'Privates Konto und Follow-Anfragen sind aktiviert.'};
 let visibilityColumnsReady=false;
 async function ensureVisibilityColumns(env){
   if(visibilityColumnsReady)return;
@@ -1826,7 +2017,7 @@ async function handleSocialComplete(request,env,url){
   }
   await cleanupSocialArtifacts(env);
   if(pending.existing_user_id){
-    const user=await env.DB.prepare('SELECT id,username,display_name,email,city,birthdate,email_verified_at,is_admin,is_banned,role,is_main_admin FROM users WHERE id=?').bind(pending.existing_user_id).first();
+    const user=await env.DB.prepare('SELECT id,username,display_name,email,city,birthdate,email_verified_at,is_admin,is_banned,role,is_main_admin,admin_mode FROM users WHERE id=?').bind(pending.existing_user_id).first();
     if(!user){await claimPending();return pendingGone()}
     // Snapshot 59 (1383): Social-Login Gesperrter = Einspruch-Sitzung statt Sackgasse (Gate blockiert den Rest, Haupt-Admin nie gesperrt).
     // P0-2: Berechtigung neu ableiten statt existing_user_id zu
@@ -1967,7 +2158,7 @@ async function handleSocialComplete(request,env,url){
     throw e;
   }
   try{await env.DB.prepare("INSERT INTO social_link_events (user_id,provider,event) VALUES (?,?, 'created')").bind(userId,pending.provider).run()}catch(e){}
-  const user=await env.DB.prepare('SELECT id,username,display_name,email,city,is_admin,role FROM users WHERE id=?').bind(userId).first();
+  const user=await env.DB.prepare('SELECT id,username,display_name,email,city,is_admin,role,is_main_admin,admin_mode FROM users WHERE id=?').bind(userId).first();
   if(!providerEmailVerified){
     await env.DB.prepare('CREATE TABLE IF NOT EXISTS email_verification_tokens (id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,token_hash TEXT NOT NULL,expires_at TEXT NOT NULL,used_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)').run();
     const verificationValue=randomToken();
@@ -2448,11 +2639,14 @@ async function ensureAdminPanelSchema(env){
   await ensureDatingTables(env);
   await ensureVisibilityColumns(env);
   await ensureShopTables(env);
+  await ensureCommentVoiceTable(env); // 89: Moderation der Voice-Kommentare
   const userCols=await env.DB.prepare('PRAGMA table_info(users)').all();
   if(!(userCols.results||[]).some(r=>r.name==='is_main_admin'))
     await env.DB.prepare('ALTER TABLE users ADD COLUMN is_main_admin INTEGER NOT NULL DEFAULT 0').run();
   if(!(userCols.results||[]).some(r=>r.name==='role'))
     await env.DB.prepare("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user' CHECK(role IN ('user','moderator','admin','superadmin'))").run();
+  if(!(userCols.results||[]).some(r=>r.name==='admin_mode'))
+    await env.DB.prepare('ALTER TABLE users ADD COLUMN admin_mode INTEGER NOT NULL DEFAULT 1').run(); // 89
   await env.DB.prepare(`CREATE TABLE IF NOT EXISTS admin_audit_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT,admin_user_id INTEGER NOT NULL,
     action TEXT NOT NULL,target_user_id INTEGER,details TEXT,
@@ -2465,16 +2659,13 @@ async function ensureAdminPanelSchema(env){
     if(!(cols.results||[]).some(r=>r.name==='moderation_status'))
       await env.DB.prepare(`ALTER TABLE ${table} ADD COLUMN moderation_status TEXT NOT NULL DEFAULT 'visible' CHECK(moderation_status IN ('visible','hidden'))`).run();
   }
-  // Bestand synchronisieren, ohne jemandem neue Rechte zu schenken:
-  // vorhandene is_admin-Konten werden admin, der bereits gesetzte
-  // Haupt-Admin superadmin, Admin-Rollen ohne Flag bekommen das Flag.
+  // Snapshot 89: Admin-Eintrag in der DB nur Haupt-Admin
+  // MrFlammenfurz. Andere bekommen Admin nie: Alt-Eintraege
+  // (role admin/superadmin, is_admin/is_main_admin) werden bereinigt,
+  // Moderation bleibt erhalten. Wallet nie angefasst/gesenkt.
   await env.DB.batch([
     env.DB.prepare("UPDATE users SET role='superadmin',is_admin=1,is_main_admin=1 WHERE lower(username)=? AND (is_admin=1 OR is_main_admin=1 OR role IN ('admin','superadmin'))").bind(MAIN_ADMIN_USERNAME),
-    // Snapshot 88: Alles ueber die Datenbank - eingetragene Admins
-    // bleiben Admin (role/is_admin synchron), nur is_main_admin
-    // bleibt allein MrFlammenfurz. Wallet nie angefasst/gesenkt.
-    env.DB.prepare("UPDATE users SET is_main_admin=0 WHERE lower(username)<>? AND is_main_admin=1").bind(MAIN_ADMIN_USERNAME),
-    env.DB.prepare("UPDATE users SET role='admin',is_admin=1 WHERE lower(username)<>? AND (is_admin=1 OR role IN ('admin','superadmin'))").bind(MAIN_ADMIN_USERNAME),
+    env.DB.prepare("UPDATE users SET role=CASE WHEN role IN ('admin','superadmin') THEN 'moderator' ELSE role END,is_admin=0,is_main_admin=0 WHERE lower(username)<>? AND (is_admin=1 OR is_main_admin=1 OR role IN ('admin','superadmin'))").bind(MAIN_ADMIN_USERNAME),
     env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_admin_audit_created ON admin_audit_log(created_at DESC,id DESC)'),
     env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_shop_purchases_created ON shop_purchases(created_at DESC,id DESC)'),
     env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_videos_moderation ON videos(moderation_status,created_at DESC)'),
@@ -2509,8 +2700,8 @@ async function adminOverview(env,actor){
     (SELECT COUNT(*) FROM users WHERE email_verified_at IS NOT NULL) AS users_verified,
     (SELECT COUNT(*) FROM users WHERE COALESCE(is_banned,0)=1) AS users_banned,
     (SELECT COUNT(*) FROM users WHERE role='moderator') AS moderators_total,
-    (SELECT COUNT(*) FROM users WHERE role='admin') AS admins_total,
-    (SELECT COUNT(*) FROM users WHERE role='superadmin') AS superadmins_total,
+    (SELECT COUNT(*) FROM users WHERE lower(username)='mrflammenfurz' AND (COALESCE(is_main_admin,0)=1 OR COALESCE(is_admin,0)=1 OR role IN ('admin','superadmin'))) AS admins_total, -- 89: Admin nur Haupt-Admin
+    (SELECT COUNT(*) FROM users WHERE lower(username)='mrflammenfurz' AND (COALESCE(is_main_admin,0)=1 OR COALESCE(is_admin,0)=1 OR role IN ('admin','superadmin'))) AS superadmins_total,
     (SELECT COUNT(*) FROM reports WHERE status='open') AS reports_open,
     (SELECT COUNT(*) FROM reports WHERE status='reviewing') AS reports_reviewing,
     (SELECT COUNT(*) FROM reports WHERE status='open' AND context='dating') AS dating_reports_open,
@@ -2518,6 +2709,8 @@ async function adminOverview(env,actor){
     (SELECT COUNT(*) FROM videos WHERE moderation_status='hidden') AS videos_hidden,
     (SELECT COUNT(*) FROM comments) AS comments_total,
     (SELECT COUNT(*) FROM comments WHERE moderation_status='hidden') AS comments_hidden,
+    (SELECT COUNT(*) FROM comment_voice_messages WHERE deleted_at IS NULL) AS comment_voice_total,
+    (SELECT COUNT(*) FROM comment_voice_messages WHERE deleted_at IS NULL AND moderation_status='hidden') AS comment_voice_hidden,
     (SELECT COUNT(*) FROM shop_purchases) AS shop_purchases_total,
     (SELECT COALESCE(SUM(coins),0) FROM wallets) AS coins_total,
     (SELECT COALESCE(SUM(diamonds),0) FROM wallets) AS diamonds_total,
@@ -4983,7 +5176,7 @@ async function handleApiRequest(context){
  // Snapshot 49: ehrlich 413 statt still {} bei Riesen-Body (Apple-
  // Callback ist ein Formular des Anbieters, kein JSON von uns).
  if(request.method!=='GET'&&!(request.method==='POST'&&path==='auth/social/callback/apple')
-    &&Number(request.headers.get('content-length')||0)>MAX_BODY_BYTES)
+    &&Number(request.headers.get('content-length')||0)>(request.method==='POST'&&path==='comments/voice'?COMMENT_VOICE_BODY_CAP:MAX_BODY_BYTES)) // 89
    return json({ok:false,code:'body_too_large',error:'Anfrage zu groß.'},413);
  // Alte Echtgeld-/Payout-Routen bleiben blockiert. Der neue Shop verkauft
  // nur mit vorhandenem Coins-/Diamanten-Guthaben ueber /shop/purchase;
@@ -5538,8 +5731,8 @@ async function handleApiRequest(context){
       // die Spalte in einer Uralt-DB, ist birthdate NULL und der Check
       // lehnt fail-closed ab statt mit 500 zu enden (wie getSessionUser).
       let found=null;
-      try{found=await env.DB.prepare('SELECT id,username,display_name,email,city,password_hash,email_verified_at,is_admin,is_banned,birthdate,role,is_main_admin FROM users WHERE lower(username)=? OR lower(email)=?').bind(candidate,candidate).first()}
-      catch(e){found=await env.DB.prepare('SELECT id,username,display_name,email,city,password_hash,email_verified_at,is_admin,is_banned,NULL AS birthdate FROM users WHERE lower(username)=? OR lower(email)=?').bind(candidate,candidate).first()}
+      try{found=await env.DB.prepare('SELECT id,username,display_name,email,city,password_hash,email_verified_at,is_admin,is_banned,birthdate,role,is_main_admin,admin_mode FROM users WHERE lower(username)=? OR lower(email)=?').bind(candidate,candidate).first()}
+      catch(e){try{found=await env.DB.prepare('SELECT id,username,display_name,email,city,password_hash,email_verified_at,is_admin,is_banned,birthdate,role,is_main_admin,NULL AS admin_mode FROM users WHERE lower(username)=? OR lower(email)=?').bind(candidate,candidate).first()}catch(e2){found=await env.DB.prepare('SELECT id,username,display_name,email,city,password_hash,email_verified_at,is_admin,is_banned,NULL AS birthdate,NULL AS admin_mode FROM users WHERE lower(username)=? OR lower(email)=?').bind(candidate,candidate).first()}}
       if(found&&await checkPassword(loginPassword,found.password_hash)){user=found;passwordOk=true;break}
       if(found&&!user)user=found;
     }
@@ -5656,6 +5849,7 @@ async function handleApiRequest(context){
       return json({ok:false,code:'video_not_found',error:'Video nicht gefunden'},404);
     return json({ok:true,liked:true,likes:await eligibleLikeCount(env,videoId)});
   }
+  if(path==='comments/voice'||path.startsWith('comments/voice/'))return handleCommentVoice(request,env,url,path); // 89
   if(request.method==='GET'&&path==='comments'){
     const auth=await requireAdult(request,env);if(auth.error)return auth.error;
     const rawVideoId=url.searchParams.get('video_id');const videoId=Number(rawVideoId);
@@ -5670,52 +5864,6 @@ async function handleApiRequest(context){
     // Snapshot 88 (Hats): Ausserhalb Live/Spiele alles per
     // Sprachnachricht - Text-Kommentare ehrlich ablehnen.
     return json({ok:false,code:'voice_only',error:'Hier geht nur Sprachnachricht. Text-Kommentar wurde nicht gesendet.'},400);
-    const body=await safeBody(request);const videoId=body.video_id; // Snapshot 74 (KI8, 2878): strikt, kein "1"/[1]/true
-    // Snapshot 83 (KI8, 3774/3777): pinned/reply/Planen/Preis/anonym/
-    // Verschwinden wurden still ignoriert - Kommentar ging sofort
-    // oeffentlich als normaler Kommentar raus.
-    if(['pinned','reply_to_id','parent_id','scheduled_at','price_coins','price','anonymous','disappearing_seconds','expires_at'].some(f=>body[f]!==undefined&&body[f]!==null&&body[f]!==false))
-     return json({ok:false,code:'comment_unsupported',error:'Kommentare sind sofort, öffentlich und kostenlos; Anpinnen, Antworten, Planen, Bezahlen oder Anonym gibt es nicht. Der Kommentar wurde nicht gesendet.'},400);
-    if(!Number.isSafeInteger(videoId)||videoId<1)return json({ok:false,error:'Ungültiges Video'},400);
-    // Snapshot 67 (KI8, 2178): Kommentar-Schreiben war ungedrosselt,
-    // kappte still auf 500 und speicherte Bidi. Ehrlich ablehnen.
-    if(!await rateLimit(env,auth.user.id,'comment',30,'minute'))
-      return json({ok:false,code:'rate_limited',error:'Bitte kurz warten'},429);
-    const text=typeof body.body==='string'?stripInvisible(body.body).trim():'';
-    if(!text||[...text].length>500)return json({ok:false,error:'Kommentar: bitte 1 bis 500 Zeichen'},400);
-    // Snapshot 71 (KI8, 2575): client_msg_id wie Nachrichten -
-    // Retry/Zurueck/Reload kein Doppelkommentar, gleicher
-    // Schluessel mit anderem Text/Video ehrlich 409 statt still
-    // verworfen, Nicht-Text-Schluessel 400 statt ignoriert.
-    let clientMsgId=null;
-    if(body.client_msg_id!==undefined&&body.client_msg_id!==null&&body.client_msg_id!==''){
-      if(typeof body.client_msg_id!=='string'||!/^[A-Za-z0-9._:-]{1,64}$/.test(body.client_msg_id))
-        return json({ok:false,code:'invalid_client_msg_id',error:'Ungültige client_msg_id.'},400);
-      clientMsgId=body.client_msg_id;
-      await ensureSearchBuildTables(env);
-      const dup=await env.DB.prepare('SELECT id,video_id,body FROM comments WHERE user_id=? AND client_msg_id=?').bind(auth.user.id,clientMsgId).first().catch(()=>null);
-      if(dup){
-        if(dup.video_id!==videoId||dup.body!==text)
-          return json({ok:false,code:'client_msg_conflict',error:'Dieser Kommentar wurde mit anderem Inhalt schon gesendet. Bitte erneut senden.'},409);
-        return json({ok:true,id:dup.id,duplicate:true});
-      }
-    }
-    if(!await visibleRealVideo(env,auth.user.id,videoId))return json({ok:false,error:'Video nicht gefunden'},404);
-    {const modErr=await moderateLiveText(env,auth.user,text,'comment','Der Kommentar wurde nicht gesendet.');if(modErr)return modErr}
-    let result;
-    try{result=await env.DB.prepare('INSERT INTO comments (video_id,user_id,body,client_msg_id) VALUES (?,?,?,?)').bind(videoId,auth.user.id,text,clientMsgId).run()}
-    catch(e){
-      if(clientMsgId&&String(e?.message||'').includes('UNIQUE')){
-        const dup=await env.DB.prepare('SELECT id,video_id,body FROM comments WHERE user_id=? AND client_msg_id=?').bind(auth.user.id,clientMsgId).first().catch(()=>null);
-        if(dup&&dup.video_id===videoId&&dup.body===text)return json({ok:true,id:dup.id,duplicate:true});
-        if(dup)return json({ok:false,code:'client_msg_conflict',error:'Dieser Kommentar wurde mit anderem Inhalt schon gesendet. Bitte erneut senden.'},409);
-      }
-      // Alt-DB ohne Spalte (ensure lief vor Tabellenanlage): ehrlich
-      // ohne Schluessel speichern statt 500.
-      if(clientMsgId&&/client_msg_id|no column/i.test(String(e?.message||'')))result=await env.DB.prepare('INSERT INTO comments (video_id,user_id,body) VALUES (?,?,?)').bind(videoId,auth.user.id,text).run();
-      else throw e;
-    }
-    return json({ok:true,id:result.meta.last_row_id,duplicate:false});
   }
   if(request.method==='POST'&&path==='location'){return json({ok:false,error:'Bitte den groben Dating-Standort verwenden'},410)}
   // --- Dating/Match/Chat-Routen (Runde 6) ---
@@ -6464,21 +6612,18 @@ async function handleApiRequest(context){
       const targetRole=effectiveRole(target),targetRank=roleRank(targetRole);
       let nextRole=targetRole;
       if(body.role!==undefined){
-        // Snapshot 88: Admin in DB eintragen nur Haupt-Admin
-        // MrFlammenfurz; Superadmin per API nie (Haupt-Admin-Ziel
-        // bleibt unten geschuetzt).
+        // Snapshot 89: Admin nur Haupt-Admin MrFlammenfurz, andere
+        // bekommen Admin nie. Setzbar nur user/moderator.
         if(!['user','moderator','admin'].includes(body.role)&&!(isMainAdmin(target)&&body.role==='superadmin'))return json({ok:false,error:'Ungültiger Rang'},400);
-        if((body.role==='admin'||targetRank>=roleRank('admin'))&&!isMainAdmin(admin)&&!isMainAdmin(target))
-          return json({ok:false,code:'admin_grant_main_only',error:'Einen Admin eintragen oder entfernen darf nur Haupt-Admin MrFlammenfurz.'},403);
+        if(body.role==='admin'&&!isMainAdmin(target))
+          return json({ok:false,code:'admin_only_main_admin',error:'Admin ist nur Haupt-Admin MrFlammenfurz. Andere bekommen keinen Admin-Rang. Es wurde nichts geändert.'},403);
         nextRole=body.role;
       }else if(body.is_admin!==undefined){
         // Snapshot 73 (KI8): "false" ist kein Admin-Opt-in (truthy!).
         if(typeof body.is_admin!=='boolean')return json({ok:false,error:'Ungültiger Rang'},400);
-        if(body.is_admin&&!isMainAdmin(admin)&&!isMainAdmin(target))
-          return json({ok:false,code:'admin_grant_main_only',error:'Einen Admin eintragen darf nur Haupt-Admin MrFlammenfurz.'},403); // Snapshot 88
-        if(!body.is_admin&&targetRank>=roleRank('admin')&&!isMainAdmin(admin)&&!isMainAdmin(target))
-          return json({ok:false,code:'admin_grant_main_only',error:'Einen Admin entfernen darf nur Haupt-Admin MrFlammenfurz.'},403);
-        nextRole=body.is_admin?(isMainAdmin(target)?'superadmin':'admin'):'user';
+        if(body.is_admin&&!isMainAdmin(target))
+          return json({ok:false,code:'admin_only_main_admin',error:'Admin ist nur Haupt-Admin MrFlammenfurz. Andere bekommen keinen Admin-Rang. Es wurde nichts geändert.'},403); // 89
+        nextRole=body.is_admin?'superadmin':'user';
       }
       const nextRank=roleRank(nextRole);
       if(body.is_banned!==undefined&&typeof body.is_banned!=='boolean')return json({ok:false,error:'Ungültige Sperr-Angabe'},400); // Snapshot 73 (KI8): "false" sperrte
@@ -6507,16 +6652,7 @@ async function handleApiRequest(context){
         return json({ok:false,error:'Du kannst dich nicht selbst sperren oder degradieren'},400);
       if(targetId!==admin.id&&targetRank>=actorRank)
         return json({ok:false,error:'Du kannst nur Nutzer mit niedrigerem Rang ändern'},403);
-      if(nextRank>actorRank||(nextRank>=roleRank('admin')&&!isMainAdmin(admin)&&targetId!==admin.id))
-        return json({ok:false,code:'admin_grant_main_only',error:'Einen Admin eintragen darf nur Haupt-Admin MrFlammenfurz.'},403); // Snapshot 88
-      if(targetRole==='superadmin'&&nextRole!=='superadmin'){
-        const c=await env.DB.prepare("SELECT COUNT(*) AS count FROM users WHERE role='superadmin' AND COALESCE(is_banned,0)=0").first();
-        if(c.count<=1)return json({ok:false,error:'Der letzte Superadmin kann nicht degradiert werden'},400);
-      }
-      if(isBanned===1&&targetRole==='superadmin'){
-        const c=await env.DB.prepare("SELECT COUNT(*) AS count FROM users WHERE role='superadmin' AND COALESCE(is_banned,0)=0").first();
-        if(c.count<=1)return json({ok:false,error:'Der letzte Superadmin kann nicht gesperrt werden'},400);
-      }
+      // 89: toter Letzter-Superadmin-/Admin-Vergabe-Code entfernt (nur Haupt-Admin, oben geschuetzt).
       const stmts=[env.DB.prepare('UPDATE users SET display_name=COALESCE(?,display_name),role=?,is_admin=?,is_banned=COALESCE(?,is_banned) WHERE id=?')
         .bind(displayName,nextRole,nextRank>=2?1:0,isBanned,targetId)];
       if(isBanned===1){stmts.push(env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(targetId));stmts.push(...await revokeAccountArtifacts(env,targetId,false))}
@@ -6713,7 +6849,9 @@ async function handleApiRequest(context){
     }
 
     if(request.method==='GET'&&path==='admin/content'){
-      const type=url.searchParams.get('type')==='comments'?'comments':'videos';
+      const typeRaw=url.searchParams.get('type');
+      const type=['videos','comments','comment_voice'].includes(typeRaw)?typeRaw:(typeRaw===null?'videos':null); // 89
+      if(!type)return json({ok:false,code:'invalid_type',error:'Ungültiger Inhaltstyp.'},400);
       const status=['visible','hidden'].includes(url.searchParams.get('status'))?url.searchParams.get('status'):null;
       const limit=adminLimit(url,50),offset=adminOffset(url),like=adminSearch(url);
       let rows;
@@ -6726,13 +6864,21 @@ async function handleApiRequest(context){
             (SELECT COUNT(*) FROM comments c WHERE c.video_id=v.id) AS comments_count
           FROM videos v JOIN users u ON u.id=v.user_id ${clauses.length?'WHERE '+clauses.join(' AND '):''}
           ORDER BY v.created_at DESC,v.id DESC LIMIT ? OFFSET ?`).bind(...binds,limit,offset).all();
-      }else{
+      }else if(type==='comments'){
         const clauses=[],binds=[];
         if(status){clauses.push('c.moderation_status=?');binds.push(status)}
         if(like){clauses.push("(lower(c.body) LIKE ? ESCAPE '\\' OR lower(u.username) LIKE ? ESCAPE '\\')");binds.push(like,like)}
         rows=await env.DB.prepare(`SELECT c.id,c.video_id,c.live_session_id,c.user_id,u.username,u.display_name,u.role,u.is_admin,u.is_main_admin,
             c.body,c.moderation_status,c.created_at
           FROM comments c JOIN users u ON u.id=c.user_id ${clauses.length?'WHERE '+clauses.join(' AND '):''}
+          ORDER BY c.created_at DESC,c.id DESC LIMIT ? OFFSET ?`).bind(...binds,limit,offset).all();
+      }else{ // 89: Voice-Kommentare moderieren (kein Audio in der Liste)
+        const clauses=['c.deleted_at IS NULL'],binds=[];
+        if(status){clauses.push('c.moderation_status=?');binds.push(status)}
+        if(like){clauses.push("lower(u.username) LIKE ? ESCAPE '\\'");binds.push(like)}
+        rows=await env.DB.prepare(`SELECT c.id,c.target_type,c.target_id,c.user_id,u.username,u.display_name,u.role,u.is_admin,u.is_main_admin,
+            c.mime,c.duration_ms,c.moderation_status,c.created_at
+          FROM comment_voice_messages c JOIN users u ON u.id=c.user_id WHERE ${clauses.join(' AND ')}
           ORDER BY c.created_at DESC,c.id DESC LIMIT ? OFFSET ?`).bind(...binds,limit,offset).all();
       }
       const canSeeRoles=actorRank>=roleRank('admin');
@@ -6753,11 +6899,12 @@ async function handleApiRequest(context){
 
     if(request.method==='POST'&&path==='admin/content/action'){
       const body=await safeBody(request);
-      const type=['videos','comments'].includes(body.type)?body.type:null;
+      const type=['videos','comments','comment_voice','comment_voice_messages'].includes(body.type)?body.type:null; // 89
+      const table=type&&type.startsWith('comment_voice')?'comment_voice_messages':type;
       const id=body.id,action=['hide','restore','delete'].includes(body.action)?body.action:null; // Snapshot 73 (KI8): strikt
       if(!type||!Number.isSafeInteger(id)||id<1||!action)return json({ok:false,error:'Ungültige Moderationsaktion'},400);
       const item=await env.DB.prepare(`SELECT x.id,x.user_id,u.username,u.role,u.is_admin,u.is_main_admin
-        FROM ${type} x JOIN users u ON u.id=x.user_id WHERE x.id=?`).bind(id).first();
+        FROM ${table} x JOIN users u ON u.id=x.user_id WHERE x.id=?`).bind(id).first();
       if(!item)return json({ok:false,error:'Inhalt nicht gefunden'},404);
       if(isMainAdmin(item)&&item.user_id!==admin.id&&action!=='restore')
         return actorRank<roleRank('admin')
@@ -6767,8 +6914,8 @@ async function handleApiRequest(context){
         return actorRank<roleRank('admin')
           ?json({ok:false,code:'action_not_allowed',error:'Diese Aktion ist für dieses Konto nicht möglich.'},403)
           :json({ok:false,error:'Du kannst Inhalte eines höheren Rangs nicht moderieren'},403);
-      if(action==='delete')await env.DB.prepare(`DELETE FROM ${type} WHERE id=?`).bind(id).run();
-      else await env.DB.prepare(`UPDATE ${type} SET moderation_status=? WHERE id=?`).bind(action==='hide'?'hidden':'visible',id).run();
+      if(action==='delete')await env.DB.prepare(`DELETE FROM ${table} WHERE id=?`).bind(id).run();
+      else await env.DB.prepare(`UPDATE ${table} SET moderation_status=? WHERE id=?`).bind(action==='hide'?'hidden':'visible',id).run();
       await audit('content-'+action,item.user_id,{type,content_id:id});
       return json({ok:true,type,id,action,moderation_status:action==='delete'?null:(action==='hide'?'hidden':'visible')});
     }
@@ -6782,7 +6929,7 @@ async function handleApiRequest(context){
   if(error&&error.code==='body_too_large')return json({ok:false,code:'body_too_large',error:'Anfrage zu groß.'},413);
   if(error&&error.code==='invalid_json')return json({ok:false,code:'invalid_json',error:'Ungültige Anfrage.'},400);
   if(error&&error.code==='unsupported_media_type')return json({ok:false,code:'unsupported_media_type',error:'Bitte JSON senden.'},415); // Snapshot 60 (KI8, 1475)
-  if(error&&error.code==='social_schema_invalid')return json({ok:false,code:'social_not_activated',error:'Social-Anmeldung ist noch nicht aktiviert. Die Datenbank muss erst vom Betreiber geprüft werden.'},503);
+  if(error&&error.code==='social_schema_invalid')return json({ok:false,code:'social_not_activated',error:'Social-Anmeldung ist noch nicht aktiviert. Bitte später erneut versuchen.'},503);
   console.error(error);return json({ok:false,code:'internal_error',error:'Interner Fehler. Bitte versuche es gleich erneut.'},500)}
 }
 
@@ -6800,7 +6947,7 @@ export async function onRequest(context){
     if(error&&error.code==='invalid_json')return json({ok:false,code:'invalid_json',error:'Ungültige Anfrage.'},400);
     if(error&&error.code==='unsupported_media_type')return json({ok:false,code:'unsupported_media_type',error:'Bitte JSON senden.'},415); // Snapshot 60 (KI8, 1475)
     if(error&&error.code==='social_schema_invalid')
-      return json({ok:false,code:'social_not_activated',error:'Social-Anmeldung ist noch nicht aktiviert. Die Datenbank muss erst vom Betreiber geprüft werden.'},503);
+      return json({ok:false,code:'social_not_activated',error:'Social-Anmeldung ist noch nicht aktiviert. Bitte später erneut versuchen.'},503);
     console.error(error);
     return json({ok:false,code:'internal_error',error:'Interner Fehler. Bitte versuche es gleich erneut.'},500);
   }
