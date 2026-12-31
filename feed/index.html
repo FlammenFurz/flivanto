@@ -21,7 +21,7 @@ h1 .grad{background:linear-gradient(90deg,#ff2e88,#7b2bff,#22c8ff,#ff2e88);-webk
 .card{display:block;width:100%;text-align:left;border:0;/* ohne Umrandung, nur Glow/Schatten */border-radius:22px;padding:18px;margin:0 0 14px;color:#fff;cursor:pointer;font-family:inherit;position:relative;overflow:hidden;-webkit-tap-highlight-color:transparent;touch-action:manipulation;transition:transform .2s ease}
 .card:active{transform:scale(.985)}
 @media (hover:hover) and (pointer:fine){.card:hover{transform:translateY(-2px)}}
-.card:focus-visible{outline:2px solid #22c8ff;outline-offset:2px}
+.card:focus-visible{outline:2px solid #22c8ff;outline-offset:2px;opacity:1}
 /* Karten fliegen gestaffelt ein, danach pulsiert der Glow dezent.
    fill-mode backwards (nicht both), damit :active/:hover danach greifen. */
 /* Sicherheitsnetz: auch wenn das Animations-Skript ausfaellt, werden die
@@ -85,7 +85,7 @@ h1 .grad{background:linear-gradient(90deg,#ff2e88,#7b2bff,#22c8ff,#ff2e88);-webk
 <button type="button" class="card live" id="cLive" aria-label="Live öffnen: live gehen oder echte Lives ansehen"><span class="badge" id="liveBadge" hidden></span>
  <span class="ico" aria-hidden="true">🎥</span><span class="h">Live</span>
  <span class="p">Live gehen oder echte Lives ansehen – mit Spielen und Videochat.</span><span class="meta" id="liveMeta"></span>
- <span class="btn">Jetzt live gehen →</span></button>
+ <span class="btn" id="liveBtn">Jetzt live gehen →</span></button>
 <button type="button" class="card games" id="cGames" aria-label="Spiele-Raum öffnen: alle 57 Multiplayer-Spiele">
  <span class="ico" aria-hidden="true">🎮</span><span class="h">Spiele-Raum</span>
  <span class="p">Alle 57 Multiplayer-Spiele auf einen Blick – gespielt wird im Live mit Host und Gästen.</span>
@@ -97,7 +97,7 @@ h1 .grad{background:linear-gradient(90deg,#ff2e88,#7b2bff,#22c8ff,#ff2e88);-webk
  <span class="btn">▶ In Flivanto ansehen →</span></button>
 <button type="button" class="card chat" id="cChat" aria-label="Chaträume öffnen">
  <span class="ico" aria-hidden="true">💬</span><span class="h">Chaträume</span>
- <span class="p">Sprich mit anderen in Räumen – offen und in Echtzeit.</span><span class="meta" id="chatMeta"></span>
+ <span class="p">Sprich mit anderen in Räumen – öffentlich oder privat, in Echtzeit.</span><span class="meta" id="chatMeta"></span>
  <span class="btn">Räume entdecken →</span></button>
 <button type="button" class="card profil" id="cProfil" aria-label="Profil öffnen: Profil, Freunde und Posteingang">
  <span class="ico" aria-hidden="true">👤</span><span class="h">Profil</span>
@@ -105,7 +105,13 @@ h1 .grad{background:linear-gradient(90deg,#ff2e88,#7b2bff,#22c8ff,#ff2e88);-webk
  <span class="btn">Zum Profil →</span></button>
 </main>
 <script>
-function go(msg,path){if(parent!==window)parent.postMessage(msg,location.origin);else location.href=path}
+// Snapshot 48 (205): Doppel-Tipp auf eine Karte startet den Wechsel
+// nur einmal (sonst laedt die Shell denselben Bereich doppelt).
+// Nach 1,5 s / bei Rueckkehr (pageshow) gehen die Karten wieder.
+let leaving=false;
+function go(msg,path){if(leaving)return;leaving=true;
+ setTimeout(()=>leaving=false,1500);
+ if(parent!==window)parent.postMessage(msg,location.origin);else location.href=path}
 document.getElementById('cLive').onclick=()=>go('flivanto:open-live','../live/index.html');
 document.getElementById('cGames').onclick=()=>go('flivanto:open-games','../games/index.html');
 document.getElementById('cYt').onclick=()=>go('flivanto:open-youtube','../create/index.html#youtube');
@@ -135,33 +141,53 @@ async function loadStand(){
  const note401=e=>{if(e&&e.code===401)sessionGone=true};
  const jobs=[
   getJson('/api/me').then(d=>{
+   // Snapshot 48 (209): nur echte Texte zaehlen; leerer Anzeigename
+   // faellt auf den Benutzernamen zurueck statt namenlos zu gruessen.
    const u=d.user||{};
-   if(!u.username)throw new Error('Profil-Antwort unvollständig');
-   const name=(u.display_name||u.username||'').trim();
-   if(name)$('hello').textContent='Schön, dass du da bist, '+name+' 👋';
-   meta('profilMeta','@'+u.username);ok++;
+   const username=typeof u.username==='string'?u.username.trim():'';
+   if(!username)throw new Error('Profil-Antwort unvollständig');
+   const display=typeof u.display_name==='string'?u.display_name.trim():'';
+   $('hello').textContent='Schön, dass du da bist, '+(display||username)+' 👋';
+   meta('profilMeta','@'+username);ok++;
   }).catch(e=>{note401(e);fail++;meta('profilMeta','Profil-Stand gerade nicht ladbar')}),
   getJson('/api/live').then(d=>{
    if(!Array.isArray(d.live))throw new Error('Live-Antwort unvollständig');
    const b=$('liveBadge'),n=d.live.length;
+   // Snapshot 48 (204): eigenes laufendes Live ehrlich zeigen –
+   // Knopf fuehrt dann zurueck statt „jetzt live gehen“ zu versprechen.
+   const mine=!!(d.current_live&&typeof d.current_live==='object');
+   $('liveBtn').textContent=mine?'Zurück ins Live →':'Jetzt live gehen →';
    b.hidden=false;b.classList.toggle('neutral',n===0);
    b.textContent=n?('● '+(n>=30?'mind. ':'')+n+' LIVE'):'Gerade kein Live';
-   meta('liveMeta',n?(n===1?'1 echtes Live läuft gerade':(n>=30?'Mindestens ':'')+n+' echte Lives laufen gerade')
+   meta('liveMeta',mine?'Du bist gerade in einem Live dabei – tippe, um zurückzugehen'
+    :n?(n===1?'1 echtes Live läuft gerade':(n>=30?'Mindestens ':'')+n+' echte Lives laufen gerade')
     :'Starte selbst ein Live oder schau gleich wieder rein');ok++;
-  }).catch(e=>{note401(e);fail++;meta('liveMeta','Live-Stand gerade nicht ladbar')}),
+  }).catch(e=>{note401(e);fail++;
+   // Snapshot 48 (203): kein alter LIVE-Zaehler/„Zurueck“-Knopf stehen
+   // lassen, wenn der frische Stand nicht ladbar ist.
+   const b=$('liveBadge');b.hidden=true;b.textContent='';
+   $('liveBtn').textContent='Jetzt live gehen →';
+   meta('liveMeta','Live-Stand gerade nicht ladbar')}),
   getJson('/api/youtube/saved').then(d=>{
    if(!Array.isArray(d.saved))throw new Error('YouTube-Antwort unvollständig');
    meta('ytMeta',d.saved.length?(d.saved.length===1?'1 Video gemerkt':(d.saved.length>=100?'Mindestens ':'')+d.saved.length+' Videos gemerkt'):'Noch nichts gemerkt');ok++;
   }).catch(e=>{note401(e);fail++;meta('ytMeta','Gemerkt-Stand gerade nicht ladbar')}),
-  getJson('/api/chat-rooms?limit=200').then(d=>{
+  // Snapshot 48 (201/202): Server deckelt die Raumliste auf 100
+  // (chatrooms.js clampLimit max 100) – „mindestens“ also ab 100,
+  // nicht erst ab 200. Liste enthaelt auch private Raeume, darum
+  // ehrlich „Raeume da“ statt „offen“.
+  getJson('/api/chat-rooms?limit=100').then(d=>{
    if(!Array.isArray(d.rooms))throw new Error('Chat-Antwort unvollständig');
-   meta('chatMeta',d.rooms.length?(d.rooms.length===1?'1 Raum offen':(d.rooms.length>=200?'Mindestens ':'')+d.rooms.length+' Räume offen'):'Noch keine Räume – erstelle den ersten');ok++;
+   meta('chatMeta',d.rooms.length?(d.rooms.length===1?'1 Raum da':(d.rooms.length>=100?'Mindestens ':'')+d.rooms.length+' Räume da'):'Noch keine Räume – erstelle den ersten');ok++;
   }).catch(e=>{note401(e);fail++;meta('chatMeta','Chat-Stand gerade nicht ladbar')})];
  await Promise.all(jobs);
  standLoading=false;
  if(sessionGone){
   // Snapshot 47 (159): abgelaufene Anmeldung ehrlich melden, Shell
   // bringt zur Anmeldung (allein geoeffnet: zur Shell).
+  // Snapshot 48 (208): Refresh schaltet aria-live ab – fuer diese
+  // wichtige Meldung wieder an, damit Screenreader sie ansagen.
+  $('homeStatus').setAttribute('aria-live','polite');
   $('homeStatus').textContent='Anmeldung abgelaufen – du wirst zur Anmeldung gebracht.';
   if(parent!==window)parent.postMessage('flivanto:session-expired',location.origin);
   else location.href='../index.html';
@@ -177,12 +203,24 @@ loadStand();
 setInterval(()=>{if(!document.hidden)loadStand()},60000);
 document.addEventListener('visibilitychange',()=>{
  if(!document.hidden&&Date.now()-standAt>15000)loadStand()});
+// Snapshot 48 (207): Rueckkehr aus dem Browser-Cache (pageshow) und
+// wiederhergestellte Verbindung laden den Stand frisch statt bis zu
+// einer Minute alten Stand zu zeigen. pageshow gibt auch die Karten
+// nach einem Bereichswechsel wieder frei (205).
+addEventListener('pageshow',()=>{leaving=false;
+ if(Date.now()-standAt>15000)loadStand()});
+addEventListener('online',()=>{
+ if(!document.hidden&&Date.now()-standAt>3000)loadStand()});
 
 // Snapshot 38: Karten einfliegen lassen, wenn sie sichtbar werden.
 // Sicherheit: nach 2,5s sind alle Karten sichtbar, auch ohne Observer.
 (function(){
  const cards=[...document.querySelectorAll('.card')];
  const show=el=>el.classList.add('in');
+ // Snapshot 48 (206): Tastatur-Fokus auf einer noch nicht eingeflogenen
+ // (unsichtbaren) Karte zeigt sie sofort statt Fokus im Leeren.
+ cards.forEach(c=>c.addEventListener('focus',()=>{
+  if(!c.classList.contains('in')){c.style.animationDelay='0s,.7s';show(c)}}));
  if(matchMedia('(prefers-reduced-motion: reduce)').matches||!('IntersectionObserver' in window)){
   cards.forEach(show);return}
  try{
