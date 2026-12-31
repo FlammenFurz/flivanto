@@ -606,25 +606,44 @@
        user_id (oben/profile/wallet) und user.id muessen die
        eigene ID sein, kaputte/fremde ID ist kein Echo-Beweis.
        profile.id/top.id sind keine Nutzer-ID und zaehlen nicht. */
+    /* Snapshot 79 (3362): Fremdkonto auch in me/account/owner/
+       konto/data-Wrapper und ueber owner_id/account_id/
+       user_name/owner_username erkennen - ein fremdes Echo in
+       irgendeiner Quelle ist nie ein Erfolgsbeweis. */
+    var inner = data && data.data && typeof data.data === 'object'
+      ? data.data : null;
     var objs = [data, data && data.profile, data && data.user,
-      data && data.wallet];
+      data && data.wallet, data && data.me, data && data.account,
+      data && data.owner, data && data.konto, inner,
+      inner && inner.profile, inner && inner.user,
+      inner && inner.wallet, inner && inner.me,
+      inner && inner.account];
+    var idFields = ['user_id', 'owner_id', 'account_id'];
     var idBad = objs.some(function (o) {
-      if (!o || typeof o !== 'object' || !('user_id' in o)) return false;
-      return !validId(o.user_id) || !validId(ownId) ||
-        intVal(o.user_id) !== intVal(ownId);
-    }) || !!(data && data.user && typeof data.user === 'object' &&
-      'id' in data.user &&
-      (!validId(data.user.id) || !validId(ownId) ||
-       intVal(data.user.id) !== intVal(ownId)));
+      if (!o || typeof o !== 'object') return false;
+      return idFields.some(function (f) {
+        return f in o && (!validId(o[f]) || !validId(ownId) ||
+          intVal(o[f]) !== intVal(ownId));
+      });
+    }) || [data && data.user, data && data.me, data && data.account,
+      data && data.owner, data && data.konto,
+      inner && inner.user, inner && inner.me,
+      inner && inner.account].some(function (o) {
+        return !!(o && typeof o === 'object' && 'id' in o &&
+          (!validId(o.id) || !validId(ownId) ||
+           intVal(o.id) !== intVal(ownId)));
+      });
     if (idBad) return true;
+    var nameFields = ['username', 'user_name', 'owner_username'];
     return objs.some(
       function (o) {
-        if (!o || typeof o !== 'object' || !('username' in o)) {
-          return false;
-        }
-        return typeof o.username !== 'string' ||
-          !o.username.trim() || !own ||
-          o.username.trim().toLowerCase() !== own;
+        if (!o || typeof o !== 'object') return false;
+        return nameFields.some(function (f) {
+          if (!(f in o)) return false;
+          return typeof o[f] !== 'string' ||
+            !o[f].trim() || !own ||
+            o[f].trim().toLowerCase() !== own;
+        });
       });
   }
   /* Snapshot 78 (3261): Stadt/Entfernung nur bei ausdruecklichem
@@ -642,6 +661,21 @@
          /^(false|0|no|nein|off)$/i.test(v.trim()));
     });
     return on && !off;
+  }
+  /* Snapshot 79 (3361): Stadt nur als echter Stadtname - nie
+     Adresse/Strasse/PLZ/Koordinate/E-Mail. Gilt fuer Profilkopf,
+     Editor, Einstellungen und Dating-Karte gleichermassen;
+     genaue Daten werden nirgends gezeigt. */
+  function safeCityName(v) {
+    var t = strVal(v).replace(/\s+/g, ' ').trim();
+    if (!t || t.length > 60 || /\d/.test(t) ||
+        /[@,;\/\\]/.test(t) ||
+        /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/.test(t) ||
+        /\b(str\.|hausnummer|postfach|etage|wohnung|adresse)\b/i.test(t) ||
+        /(^|\s)\S*(straße|strasse|chaussee|allee|gasse)(\s|$)/i.test(t)) {
+      return '';
+    }
+    return t;
   }
   function safeImgUrl(v) {
     if (typeof v !== 'string' || !v) return null;
@@ -713,7 +747,12 @@
        die normalisierte href (Punycode/%-Kodierung) kann die 300
        Eingabezeichen ueberschreiten und waere sonst nach dem
        Speichern unsichtbar. Eingabe bleibt bei 300 (Editor). */
-    if (typeof v !== 'string' || v.trim().length > (maxLen || 300)) return null;
+    /* Snapshot 79 (3364): Leerzeichen/Steuerzeichen im Link und
+       Port 0 lehnt das Backend ab - Vorschau darf kein ✓ fuer
+       eine Liste zeigen, die beim Speichern komplett scheitert. */
+    if (typeof v !== 'string' || v.trim().length > (maxLen || 300) ||
+        /\s/.test(v.trim()) ||
+        /[\u0000-\u001f\u007f]/.test(v)) return null;
     try {
       var u = new URL(v.trim());
       var host = u.hostname.toLowerCase();
@@ -729,7 +768,7 @@
         return /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(l);
       }) && /^([a-z]{2,}|xn--[a-z0-9-]+)$/.test(labels[labels.length - 1]);
       if (u.protocol !== 'https:' || u.username || u.password ||
-          !hostOk ||
+          u.port === '0' || !hostOk ||
           /* Snapshot 69 (2363): .example/.home.arpa lehnt das
              Backend ab - Vorschau darf kein ✓ zeigen, das beim
              Speichern die ganze Liste scheitern laesst. */
@@ -1506,7 +1545,8 @@
         /* Snapshot 74 (2861) + 75 (2962): fremdes/kaputtes
            Konto-Echo ist kein Beweis, auch mit eigener URL. */
         var echoForeign = echoForeignAccount(data);
-        [data, data && data.profile, data && data.user].forEach(
+        [data, data && data.profile, data && data.user,
+          data && data.me, data && data.account].forEach(
           function (o) {
             if (o && typeof o === 'object' && key in o) {
               echoRaw.push(o[key]);
@@ -1605,7 +1645,8 @@
         /* Snapshot 74 (2862) + 75 (2962): fremdes/kaputtes
            Konto-Echo beweist kein Entfernen des eigenen Bilds. */
         var rmForeign = echoForeignAccount(data);
-        [data, data && data.profile, data && data.user].forEach(
+        [data, data && data.profile, data && data.user,
+          data && data.me, data && data.account].forEach(
           function (o) {
             if (o && typeof o === 'object' && imgKey in o) {
               echoes.push(o[imgKey]);
@@ -1678,7 +1719,7 @@
       var st = (r[2] && r[2].stats) || null;
       var num = function (v) { var n = st ? intVal(v) : null; return n != null && n >= 0 ? n.toLocaleString('de-DE') : '–'; }; /* Snapshot 62 (1663) */
       var showCity = optInFlag([pv, me], 'show_city'); /* 3261 */
-      var cityName = strVal(pv.city) || strVal(me.city);
+      var cityName = safeCityName(pv.city) || safeCityName(me.city); /* 3361 */
       var city = showCity && cityName ? ' · 📍 ' + esc(cityName) : '';
       /* Snapshot 49 (361): Leerzeichen-Name ist kein Name; Interessen
          ohne Dubletten (Gross-/Kleinschreibung egal) anzeigen. */
@@ -2038,7 +2079,7 @@
       '<p class="flv-note" id="flv-links-status" role="status" aria-live="polite"></p>' +
       '<label class="flv-check"><input type="checkbox" id="flv-f-city"' +
       (optInFlag([p, me], 'show_city') ? ' checked' : '') +
-      '> Meine Stadt' + ((strVal(p.city) || strVal(me.city)) ? ' (' + esc(strVal(p.city) || strVal(me.city)) + ')' : '') + ' anderen zeigen (sonst bleibt sie versteckt)</label>' +
+      '> Meine Stadt' + ((safeCityName(p.city) || safeCityName(me.city)) ? ' (' + esc(safeCityName(p.city) || safeCityName(me.city)) + ')' : '') + ' anderen zeigen (sonst bleibt sie versteckt)</label>' +
       '<label class="flv-check"><input type="checkbox" id="flv-f-distance"' +
       (optInFlag([p, me], 'show_distance') ? ' checked' : '') +
       '> Grobe Entfernung anderen zeigen (sonst versteckt)</label>' +
@@ -2215,7 +2256,11 @@
             data.profile && data.profile.profile_links,
             data.profile && data.profile.links,
             data.user && data.user.profile_links,
-            data.user && data.user.links]
+            data.user && data.user.links,
+            data.me && data.me.profile_links,
+            data.me && data.me.links,
+            data.account && data.account.profile_links,
+            data.account && data.account.links]
             .filter(function (x) { return x !== undefined; }) : []);
           var saved = savedLists.filter(Array.isArray)[0];
           if (savedLists.some(function (x) { return !Array.isArray(x); })) {
@@ -2234,7 +2279,10 @@
               function (l, i) {
                 var s = list[i];
                 return s && typeof s === 'object' &&
-                  s.url === l.url && s.label === l.label;
+                  s.url === l.url && s.label === l.label &&
+                  /* 3363: href/title-Widerspruch ist kein Echo */
+                  (s.href === undefined || s.href === l.url) &&
+                  (s.title === undefined || s.title === l.label);
               });
           });
           if (!same) {
@@ -2300,7 +2348,15 @@
         /* Snapshot 69 (2363): alle Echo-Quellen pruefen - ein
            widersprechendes user.-Echo darf kein Erfolg sein,
            auch wenn profile. passt (und umgekehrt). */
-        var echoSrcs = [r && r.profile, r && r.user].filter(
+        /* Snapshot 79 (3363): Widerspruch auch oben/me/account
+           zaehlt - eine passende profile-Quelle allein reicht
+           nicht, wenn eine andere Quelle andere Werte meldet. */
+        var echoFieldNames = ['display_name', 'bio', 'interests',
+          'show_city', 'show_distance'];
+        var echoSrcs = [r && r.profile, r && r.user, r && r.me,
+          r && r.account,
+          (r && echoFieldNames.some(function (f) { return f in r; })
+            ? r : null)].filter(
           function (x) { return x && typeof x === 'object'; });
         var got = echoSrcs[0] || null;
         var normBio = function (v) {
@@ -2368,8 +2424,11 @@
      Haupt-Admin-Floor 'angehoben' und als echtes Guthaben gezeigt. */
   function numVal(v) {
     if (typeof v === 'number') return isFinite(v) ? v : null;
-    if (typeof v === 'string' && v.trim() !== '' && isFinite(Number(v))) {
-      return Number(v);
+    /* Snapshot 79 (3365): '1e3'/'0x10'/'0b101' ist kein Betrag/
+       keine Entfernung - nur echte Dezimal-Schreibweise. */
+    if (typeof v === 'string' &&
+        /^[+-]?\d+(\.\d+)?$/.test(v.trim())) {
+      return Number(v.trim());
     }
     return null;
   }
@@ -2430,6 +2489,31 @@
     var w = walletObj(v);
     return !!w && balVal(w.coins) != null && balVal(w.diamonds) != null;
   }
+  /* Snapshot 79 (3368): Alle Wallet-Quellen einer Antwort
+     (wallet/user.wallet/me.wallet/account.wallet + Coins/
+     Diamanten oben) muessen denselben Stand melden - ein
+     Widerspruch ist kein Buchungs-/Lade-Beweis, der Floor
+     wird nie durch ein zweites, niedrigeres Echo gesenkt. */
+  function walletEchoConsistent(r) {
+    if (!r || typeof r !== 'object') return false;
+    var srcs = [r.wallet, r.user && r.user.wallet,
+      r.me && r.me.wallet, r.account && r.account.wallet]
+      .filter(function (w) { return w !== undefined && w !== null; });
+    if ('coins' in r || 'diamonds' in r) {
+      srcs.push({ coins: r.coins, diamonds: r.diamonds });
+    }
+    var seen = {};
+    return srcs.every(function (w) {
+      if (!walletObj(w)) return false;
+      return ['coins', 'diamonds'].every(function (cur) {
+        if (!(cur in w) || w[cur] === undefined) return true;
+        var n = balVal(w[cur]);
+        if (n == null) return false;
+        if (seen[cur] === undefined) { seen[cur] = n; return true; }
+        return seen[cur] === n;
+      });
+    });
+  }
   /* Snapshot 68 (2264/2270): exakter Haupt-Admin-Name (Schutz-Gate,
      keine Anzeige) + Floor-Echo: Erfolg nur, wenn der Serverstand
      den Floor wirklich haelt - die MAX-Anzeige darf einen Bruch
@@ -2449,11 +2533,18 @@
   }
   function normRole(v) {
     if (typeof v !== 'string') return '';
-    var r = v.trim().toLowerCase().replace(/[\s_-]+/g, '');
+    var r = v.trim().toLowerCase().replace(/[\s_-]+/g, '')
+      .replace(/[.:'"]+$/g, '');
     /* Snapshot 78 (3270): super_admin/super-admin/administrator
        sind derselbe Rang - kein Aussperren des Haupt-Admins,
-       aber auch kein neuer Rang fuer andere (Namens-Gate). */
+       aber auch kein neuer Rang fuer andere (Namens-Gate).
+       Snapshot 79 (3370): role_admin/hauptadmin/
+       superadministrator ebenso, Ziel-Raenge bleiben gesperrt. */
+    if (r.indexOf('role') === 0) r = r.slice(4);
     if (r === 'administrator') return 'admin';
+    if (r === 'superadministrator' || r === 'hauptadmin') {
+      return 'superadmin';
+    }
     if (r === 'mod') return 'moderator';
     return r;
   }
@@ -2580,8 +2671,10 @@
         ? bd[2] + '.' + bd[1] + '.' + bd[0] : '–');
     }
     var cityShown = optInFlag([pv, me], 'show_city'); /* 3261 */
+    var safeCity = safeCityName(pv.city) || safeCityName(me.city); /* 3361 */
     if (strVal(pv.city) || strVal(me.city)) info += kvRow('Stadt (automatisch, fest)',
-      (strVal(pv.city) || strVal(me.city)) + (cityShown ? ' · wird anderen gezeigt' : ' · versteckt'));
+      (safeCity || '–') + (safeCity && cityShown
+        ? ' · wird anderen gezeigt' : ' · versteckt'));
     var cityToggle = '<label class="flv-check"><input type="checkbox" ' +
       'id="flv-city-toggle"' + (cityShown ? ' checked' : '') +
       (profileLoaded ? '' : ' disabled') +
@@ -2992,7 +3085,7 @@
             intVal(r.diamonds_delta) ===
               (sentDir === 'coins_to_diamonds' ? sentGot : -sentAmt);
           if (echoForeignAccount(r) || !exEchoOk ||
-              !walletEchoOk(r.wallet) ||
+              !walletEchoOk(r.wallet) || !walletEchoConsistent(r) ||
               (isMainAdminName() && !walletFloorOk(r.wallet))) {
             dir.disabled = false; amt.disabled = false;
             body.querySelectorAll('[data-ex-quick],#flv-ex-swap')
@@ -3060,7 +3153,9 @@
       if (echoForeignAccount(r)) {
         throw new Error('Wallet konnte nicht geladen werden.');
       }
-      if (walletObj(r.wallet)) renderWallet(r.wallet);
+      if (walletObj(r.wallet) && walletEchoConsistent(r)) {
+        renderWallet(r.wallet);
+      }
       else throw new Error('Wallet konnte nicht geladen werden.');
     }).catch(function (e) {
       if (seq !== walletState.seq) return;
@@ -3087,7 +3182,10 @@
   function realMoneyText(v) {
     /* Snapshot 78 (3268): auch Pfund/Franken/Kartenmarken/
        Rechnung/Raten/In-App/Checkout versprechen Echtgeld. */
-    return /pay\s*-?\s*pal|stripe|echtgeld|kredit\s*-?\s*karte|debit\s*-?\s*karte|apple\s*pay|google\s*pay|samsung\s*pay|sepa|lastschrift|klarna|giropay|twint|bank\s*(ueber|über)weisung|vorkasse|rechnungskauf|ratenzahlung|in\s*-?\s*app\s*-?\s*kauf|app\s*store|play\s*store|checkout|jetzt\s*bezahlen|bezahlung|zahlungspflichtig|visa|mastercard|amex|american\s*express|alipay|venmo|bitcoin|krypto|crypto|\$|€|£|\b(euro|usd|dollar|gbp|chf|pfund|franken)\b/i
+    /* Snapshot 79 (3366): auch EUR/Waehrungscodes/-symbole,
+       Prepaid/Guthabenkarte, EC-/Girokarte, Sofortueberweisung,
+       Wero/Skrill/Trustly u. a. versprechen Echtgeld. */
+    return /pay\s*-?\s*pal|stripe|echtgeld|kredit\s*-?\s*karte|debit\s*-?\s*karte|ec\s*-?\s*karte|girokarte|maestro|unionpay|diners|apple\s*pay|google\s*pay|samsung\s*pay|wechat\s*pay|kakao\s*pay|sepa|lastschrift|klarna|giropay|paydirekt|twint|wero|skrill|neteller|trustly|bancontact|paysafecard|mobilepay|swish|vipps|bizum|tikkie|sofort\s*(ueber|über)weisung|bank\s*(ueber|über)weisung|bankverbindung|\biban\b|vorkasse|rechnungskauf|ratenzahlung|handyrechnung|telefonrechnung|sms\s*-?\s*zahlung|prepaid|guthabenkarte|geschenkkarte|in\s*-?\s*app\s*-?\s*kauf|app\s*store|play\s*store|checkout|jetzt\s*bezahlen|bezahlung|zahlungspflichtig|kostenpflichtig|visa|mastercard|amex|american\s*express|alipay|venmo|bitcoin|krypto|crypto|\$|€|£|¥|₹|₽|₩|₺|฿|\b(euro|eur|usd|dollar|gbp|chf|pfund|franken|jpy|cny|inr|rub|try|pln|czk|huf|dkk|sek|nok|ron|bgn|aud|cad|nzd|hkd|sgd|krw|brl|mxn|zar|aed|cent)\b/i
       .test(strVal(v));
   }
   /* Snapshot 78 (3268): Icon ist ein Zeichen, kein Server-Text -
@@ -3117,7 +3215,11 @@
   function txLabel(kind) {
     if (TX_LABEL[kind]) return TX_LABEL[kind];
     var s = strVal(kind).replace(/_/g, ' ').trim();
-    return '🧾 ' + (s ? s.charAt(0).toUpperCase() + s.slice(1) : 'Buchung');
+    /* Snapshot 79 (3366): unbekannte Art mit Echtgeld-Text
+       (z. B. paypal_topup) wird nie als Kaufweg gezeigt. */
+    if (!s || realMoneyText(s)) return '🧾 Buchung';
+    s = s.slice(0, 40);
+    return '🧾 ' + s.charAt(0).toUpperCase() + s.slice(1);
   }
   var txKind = '';
   function floorAfter(cur, v) {
@@ -3130,7 +3232,7 @@
     api('/wallet/transactions' + (txKind ? '?kind=' + encodeURIComponent(txKind) : '')) /* Snapshot 56 (1076): Backend liest kind=, filter= wurde ignoriert */
       .then(function (r) {
       if (accStale(body, seq)) return;
-      if (!Array.isArray(r.transactions)) {
+      if (!Array.isArray(r.transactions) || echoForeignAccount(r)) {
         throw new Error('Buchungen konnten nicht geladen werden.');
       }
       /* Snapshot 61 (1563): dieselbe Buchung (Quelle+Nr.) nur
@@ -3286,7 +3388,9 @@
     var seq = accSeq(body);
     api('/gifts/received').then(function (r) {
       if (accStale(body, seq)) return;
-      if (!Array.isArray(r.gifts)) throw new Error('Geschenke konnten nicht geladen werden.');
+      if (!Array.isArray(r.gifts) || echoForeignAccount(r)) {
+        throw new Error('Geschenke konnten nicht geladen werden.');
+      }
       var seenGift = {};
       var gifts = arrOf(r.gifts).filter(function (g) {
         /* Snapshot 62 (1665): dasselbe Geschenk (Nr.) nur einmal. */
@@ -3303,7 +3407,8 @@
           ? ' · +' + fmtNum(intVal(g.diamonds)) + ' 💎' : '';
         /* Snapshot 75 (2965): jede Zeile ehrlich als Live-Geschenk. */
         return '<div class="flv-kv"><span>' + esc(safeIcon(g.icon, '🎁')) + ' ' +
-          esc(strVal(g.name) || 'Geschenk') + ' (im Live erhalten)' +
+          esc(strVal(g.name) && !realMoneyText(g.name)
+            ? g.name : 'Geschenk') + ' (im Live erhalten)' +
           (from ? ' von @' + esc(from) : '') +
           esc(val) +
           '</span><b>' + esc(fmtDate(g.created_at).split(',')[0] || '–') +
@@ -3352,17 +3457,27 @@
          und der Artikelname selbst koennen ein Live-Geschenk
          ausweisen - dann nie Shop-Kauf/Inventar. */
       i && i.product_type, i && i.item_type, i && i.sku,
-      i && i.slug, i && i.tag, i && i.name].map(norm);
+      i && i.slug, i && i.tag, i && i.name,
+      /* Snapshot 79 (3367): auch Titel/Beschreibung, die ein
+         Live-Geschenk ausweisen, sind nie Shop-Kauf. */
+      i && i.title, i && i.subtitle, i && i.label,
+      i && i.description].map(norm);
     var flagOn = function (v) {
       return flagTrue(v) || v === 'true' || v === '1';
     };
     if (i && (flagOn(i.is_gift) || flagOn(i.gift) ||
         flagOn(i.live_only) || flagOn(i.send_in_live) ||
-        flagOn(i.live_gift) || flagOn(i.only_in_live))) return true;
-    var tagList = i && Array.isArray(i.tags) ? i.tags
-      : i && typeof i.tags === 'string' ? i.tags.split(',')
-      : i && typeof i.keywords === 'string' ? i.keywords.split(',')
-      : [];
+        flagOn(i.live_gift) || flagOn(i.only_in_live) ||
+        flagOn(i.gift_only) || flagOn(i.is_live_gift) ||
+        flagOn(i.live_gift_only) || flagOn(i.in_live_only) ||
+        flagOn(i.send_only_in_live))) return true;
+    var tagList = [];
+    [i && i.tags, i && i.keywords].forEach(function (t) {
+      if (Array.isArray(t)) tagList = tagList.concat(t);
+      else if (typeof t === 'string') {
+        tagList = tagList.concat(t.split(/[,;|]+/));
+      }
+    });
     if (tagList.some(function (t) {
       return /(^|_)(gift|gifts|geschenk|geschenke|live_only)(_|$)/
         .test(norm(t));
@@ -3538,7 +3653,10 @@
       /* Snapshot 75 (2965): Live-Geschenke sind kein Inventar. */
       var it0 = allItems.filter(function (x) {
         return String(x.id) === String(i.item_id); })[0];
-      return idKey(i.item_id) != null && !(it0 && isLiveGiftItem(it0));
+      /* Snapshot 79 (3367): Inventar-Zeile selbst (gift-ID/
+         Felder) ist auch ohne Katalog-Treffer kein Inventar. */
+      return idKey(i.item_id) != null && !(it0 && isLiveGiftItem(it0)) &&
+        !isLiveGiftItem(Object.assign({}, i, { id: i.item_id }));
     }).sort(function (a, b) {
       return (isActive(b) ? 1 : 0) - (isActive(a) ? 1 : 0);
     }).filter(function (i) {
@@ -3804,6 +3922,7 @@
                 return isFinite(expT) && expT > Date.now();
               }));
             if (echoForeignAccount(r) || !walletEchoOk(r.wallet) ||
+                !walletEchoConsistent(r) ||
                 !itemEchoOk || !paidOk ||
                 !grantOk || !invOk ||
                 (isMainAdminName() && !walletFloorOk(r.wallet))) {
@@ -3933,7 +4052,14 @@
                Snapshot 69: Echo muss der gewaehlte Wert sein -
                ein anderer gueltiger Wert ist kein Erfolg. */
             if (!r2 || echoForeignAccount(r2) ||
-                r2.account_visibility !== wantVis) {
+                r2.account_visibility !== wantVis ||
+                /* 3363: verschachtelter Widerspruch = kein Erfolg */
+                [r2.profile, r2.user, r2.me, r2.account].some(
+                  function (o) {
+                    return o && typeof o === 'object' &&
+                      'account_visibility' in o &&
+                      o.account_visibility !== wantVis;
+                  })) {
               visSel.value = visSaved;
               throw new Error('Server hat die Sichtbarkeit nicht bestätigt.');
             }
@@ -4093,8 +4219,10 @@
       var html = '';
       premium.forEach(function (p) {
         html += '<div class="flv-kv"><span>⭐ Premium' +
-          ((strVal(p.item_id) || intVal(p.item_id) != null)
-            ? ' (' + esc(strVal(p.item_id) || String(intVal(p.item_id))) + ')' : '') + '' +
+          (((strVal(p.item_id) && !realMoneyText(p.item_id)) ||
+            intVal(p.item_id) != null)
+            ? ' (' + esc(strVal(p.item_id) && !realMoneyText(p.item_id)
+                ? p.item_id : String(intVal(p.item_id))) + ')' : '') + '' +
           (subActive(p) ? '' : ' – nicht aktiv') + '</span><b>' +
           esc(subActive(p) && p.expires_at && fmtDate(p.expires_at)
             ? 'bis ' + fmtDate(p.expires_at).split(',')[0]
@@ -4143,7 +4271,8 @@
               if (!r2 || r2.ok !== true) {
                 throw new Error('Server hat die Kündigung nicht bestätigt.');
               }
-              toast(strVal(r2.message) || 'Gekündigt.'); loadSubs(body);
+              toast(strVal(r2.message) && !realMoneyText(r2.message)
+            ? r2.message : 'Gekündigt.'); loadSubs(body);
             })
             .catch(function (e) { b.disabled = false; toast(e.message); });
         });
@@ -4240,7 +4369,8 @@
              (true/1 bzw. false/0) - fehlend/null/'false' ist
              kein Erfolg, Schalter springt ehrlich zurueck. */
           /* Snapshot 69: alle Echo-Quellen muessen passen. */
-          var cityEchoes = [r && r.profile, r && r.user]
+          var cityEchoes = [r, r && r.profile, r && r.user,
+            r && r.me, r && r.account]
             .filter(function (x) {
               return x && typeof x === 'object' && 'show_city' in x;
             }).map(function (x) { return x.show_city; });
@@ -4505,6 +4635,9 @@
     var unbanLocked = !validId(u.id) || !knownRole ||
       (!isMain && !isSelf && targetRank >= myRank);
     var walletLocked = !validId(u.id) || !knownRole ||
+      /* 3370: fremde Haupt-Admin-Zeile nie per Guthaben aendern;
+         eigene Zeile bleibt nur Erhoehen (Bind-Pruefung). */
+      (isMain && !isSelf) ||
       (!isSelf && targetRank >= myRank);
     return '<div class="flv-admin-user" data-admin-user="' +
       (intVal(u.id) != null ? intVal(u.id) : '') + '"' +
@@ -4752,7 +4885,7 @@
                Ziel-User- + Delta-Echo exakt wie gesendet - irgendein
                Wallet beweist keine Aenderung fuer dieses Ziel. */
             var echoOk = act === 'wallet-adjust'
-              ? (walletEchoOk(r.wallet) &&
+              ? (walletEchoOk(r.wallet) && walletEchoConsistent(r) &&
                  r.user && typeof r.user === 'object' &&
                  validId(r.user.id) && intVal(r.user.id) === id &&
                  intVal(r.coins_delta) === payload.coins_delta &&
@@ -5006,6 +5139,51 @@
       });
     }).catch(function (e) { if (!accStale(body, seq)) accFail(body, e); });
   }
+  /* Snapshot 79 (3369): Admin-Protokoll ohne private Daten -
+     sensible Schluessel UND Werte (Koordinaten/E-Mail/IBAN/IP/
+     lange Tokens) redigieren, tiefe Verschachtelung wird nie
+     roh gezeigt, Schluessel mit privaten Daten ebenso wenig. */
+  function auditDetailsText(raw) {
+    var sensKey = /(^|[^a-z])(lat|lon|lng|coord|latitude|longitude|pin|otp|cvv|cvc|ip|auth)([^a-z]|$)|standort|wohnort|stadt|city|adresse|address|anschrift|strasse|straße|hausnummer|plz|postal|zip|e-?mail|mailadresse|passwor|passwort|token|secret|geheim|api[-_]?key|session|cookie|authorization|telefon|phone|handy|mobil|whatsapp|geburt|birth|iban|bank|konto|kreditkarte|card[-_]?(number|id)|ausweis|passport|steuer/i;
+    var scrub = function (t) {
+      return String(t)
+        .replace(/-?\d{1,3}[.,]\d{3,}\s*[,;/ ]\s*-?\d{1,3}[.,]\d{3,}/g,
+          '•••')
+        .replace(/[^\s@]+@[^\s@]+\.[^\s@]+/g, '•••')
+        .replace(/\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){3,7}\b/g, '•••')
+        .replace(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g, '•••')
+        .replace(/\b[A-Za-z0-9_-]{40,}\b/g, '•••');
+    };
+    var cleanVal = function (v, depth) {
+      if (v && typeof v === 'object') {
+        if (depth >= 3) return '•••';
+        if (Array.isArray(v)) {
+          return v.map(function (x) { return cleanVal(x, depth + 1); });
+        }
+        var o = {};
+        Object.keys(v).forEach(function (kk) {
+          o[sensKey.test(kk) || scrub(kk) !== kk ? '•••' : kk] =
+            sensKey.test(kk) ? '•••' : cleanVal(v[kk], depth + 1);
+        });
+        return o;
+      }
+      return typeof v === 'string' ? scrub(v) : v;
+    };
+    try {
+      var parsed = raw && typeof raw === 'object'
+        ? raw : JSON.parse(strVal(raw) || '{}');
+      if (!parsed || typeof parsed !== 'object' ||
+          Array.isArray(parsed)) parsed = {};
+      return Object.keys(parsed).map(function (k) {
+        var v = sensKey.test(k) ? '•••' : cleanVal(parsed[k], 0);
+        var key = scrub(k) !== k ? '•••' : k;
+        return key + ': ' + (v && typeof v === 'object'
+          ? JSON.stringify(v) : String(v));
+      }).join(', ');
+    } catch (e) {
+      return scrub(strVal(raw));
+    }
+  }
   function loadAdminAudit(body) {
     if (!canAdmin(state.me)) return; /* 2967 */
     var seq = accSeq(body);
@@ -5020,44 +5198,7 @@
         seenAudit[k] = true; return true;
       });
       body.innerHTML = (rows.length ? rows.map(function (a) {
-        var details = '';
-        try {
-          /* Snapshot 61 (1570): Details duerfen Objekt oder
-             JSON-Text sein - Objekt wurde '[object Object]'. */
-          var parsed = a.details && typeof a.details === 'object'
-            ? a.details : JSON.parse(strVal(a.details) || '{}');
-          if (!parsed || typeof parsed !== 'object' ||
-              Array.isArray(parsed)) parsed = {}; /* 1669 */
-          /* Snapshot 78 (3269): Koordinaten/Stadt/Adresse/
-             Zugangsdaten stehen nie im Protokoll - auch nicht
-             verschachtelt, auch nicht nur fuer den Admin. */
-          var sensKey = /lat|lon|lng|coord|stadt|city|adresse|address|strasse|straße|plz|email|e-mail|passwor|passwort|token|secret|geheim|telefon|phone|geburt|birth|\bip\b/i;
-          var cleanVal = function (v, depth) {
-            if (v && typeof v === 'object' && depth < 4) {
-              if (Array.isArray(v)) {
-                return v.map(function (x) {
-                  return cleanVal(x, depth + 1); });
-              }
-              var o = {};
-              Object.keys(v).forEach(function (kk) {
-                o[kk] = sensKey.test(kk) ? '•••'
-                  : cleanVal(v[kk], depth + 1);
-              });
-              return o;
-            }
-            return v;
-          };
-          details = Object.keys(parsed).map(function (k) {
-            var v = sensKey.test(k) ? '•••' : cleanVal(parsed[k], 0);
-            return k + ': ' + (v && typeof v === 'object'
-              ? JSON.stringify(v) : String(v));
-          }).join(', ');
-        } catch (e) {
-          /* Kein JSON: Koordinaten-Paare im Freitext nie zeigen. */
-          details = strVal(a.details)
-            .replace(/-?\d{1,3}[.,]\d{3,}\s*[,;/ ]\s*-?\d{1,3}[.,]\d{3,}/g,
-              '•••');
-        }
+        var details = auditDetailsText(a.details); /* 3369 */
         return '<div class="flv-kv"><span>' + esc(strVal(a.action)) +
           (strVal(a.actor_username) ? ' von @' + esc(a.actor_username) : '') +
           (validId(a.target_user_id)
@@ -5524,10 +5665,7 @@
      Koordinate, Entfernung nur grob gerundet, Alter 18-120. */
   function datingCardCity(c) {
     if (!c || ('show_city' in c && !flagTrue(c.show_city))) return '';
-    var t = strVal(c.city).trim();
-    if (!t || t.length > 60 || /^\d/.test(t) ||
-        /-?\d+[.,]\d+/.test(t) || /@/.test(t)) return '';
-    return t;
+    return safeCityName(c.city); /* 3361: nie Adresse/Koordinate */
   }
   function datingCardDistance(c) {
     if (!c) return '';
