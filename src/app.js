@@ -374,37 +374,60 @@ function isPrivateV4(a, b) {
 }
 function isPublicLinkHostname(hostname) {
   const h = String(hostname || '').toLowerCase().replace(/\.$/, '');
-  // Snapshot 70 (KI8, 2480): .lan/.corp/.intranet/.onion/.localdomain
-  // und IPv6-Doku/NAT64/ORCHID/Discard sind keine oeffentlichen Ziele.
+  // Snapshot 73 (KI8, 2775): .arpa (inkl. in-addr/ip6) ist Infrastruktur,
+  // kein oeffentliches Web-Ziel; local.gd loest wie lvh.me auf 127.0.0.1
+  // auf, nip.io/sslip.io/xip.io betten die Ziel-IP in den Namen ein.
   if (!h || h === 'localhost'
-      || /\.(localhost|local|internal|home\.arpa|invalid|test|example|lan|corp|intranet|onion|localdomain|home)$/.test(h)) return false;
-  // Snapshot 72 (KI8): Localhost-DNS + eingebettete private IPv4 im Namen.
-  if (/(^|\.)(lvh\.me|localtest\.me|vcap\.me)$/.test(h)) return false;
-  { const emb = /^(\d{1,3})[.-](\d{1,3})[.-](\d{1,3})[.-](\d{1,3})\./.exec(h);
-    if (emb && isPrivateV4(Number(emb[1]), Number(emb[2]))) return false; }
-  if (h.startsWith('[')) { // IPv6-Literal: nur global unicast grob
+      || /\.(localhost|local|internal|arpa|invalid|test|example|lan|corp|intranet|onion|localdomain|home)$/.test(h)) return false;
+  if (/(^|\.)(lvh\.me|localtest\.me|vcap\.me|local\.gd|nip\.io|sslip\.io|xip\.io)$/.test(h)) return false;
+  // Eingebettete private IPv4 IRGENDWO im Namen (nicht nur am Anfang:
+  // foo.127.0.0.1.*, x.192.168.1.1.*, foo-192-168-1-1.* loesen auf das
+  // private Ziel auf, wenn der DNS-Anbieter die IP aus dem Namen liest).
+  const labels = h.split('.');
+  for (let i = 0; i + 3 < labels.length; i++) {
+    const quad = labels.slice(i, i + 4);
+    if (quad.every((x) => /^\d{1,3}$/.test(x) && Number(x) <= 255)
+        && isPrivateV4(Number(quad[0]), Number(quad[1]))) return false;
+  }
+  for (const label of labels) {
+    const emb = /(?:^|-)(\d{1,3})-(\d{1,3})-(\d{1,3})-(\d{1,3})(?:-|$)/.exec(label);
+    if (emb && [1, 2, 3, 4].every((i) => Number(emb[i]) <= 255)
+        && isPrivateV4(Number(emb[1]), Number(emb[2]))) return false;
+  }
+  if (h.startsWith('[')) { // IPv6-Literal: Hextets parsen statt Praefix-Raten
     const ip = h.slice(1, -1);
-    if (ip === '::1' || ip === '::' || ip.startsWith('fe8') || ip.startsWith('fe9')
-        || ip.startsWith('fea') || ip.startsWith('feb') || ip.startsWith('fc')
-        || ip.startsWith('fd') || ip.startsWith('ff') || ip.startsWith('::ffff:')
-        || ip.startsWith('2001:db8:') || ip === '2001:db8::'
-        || ip.startsWith('64:ff9b:') || ip.startsWith('100::')
-        || ip.startsWith('fec') || ip.startsWith('fed') || ip.startsWith('fee') || ip.startsWith('fef')
-        || /^2001:([0-9a-f]|1[0-9a-f]|2[0-9a-f]):/.test(ip)) return false; // Snapshot 72: fec0::/10 + ORCHID 2001:10-2f
-    return h.includes('.') || ip.includes(':');
+    const halves = ip.split('::');
+    if (halves.length > 2) return false;
+    const parsePart = (part) => part === '' ? [] : part.split(':').map((x) => (/^[0-9a-f]{1,4}$/.test(x) ? parseInt(x, 16) : NaN));
+    let hextets;
+    if (halves.length === 2) {
+      const left = parsePart(halves[0]), right = parsePart(halves[1]);
+      if (left.length + right.length > 7) return false;
+      hextets = [...left, ...Array(8 - left.length - right.length).fill(0), ...right];
+    } else {
+      hextets = parsePart(ip);
+      if (hextets.length !== 8) return false;
+    }
+    if (hextets.some((x) => !Number.isInteger(x))) return false;
+    const [a, b, c] = hextets;
+    // Nur Global Unicast 2000::/3 ist oeffentlich (blockt ::1, ::ffff:,
+    // ::127.0.0.1, fc00::/7, fe80::/10, fec0::/10, ff00::/8, 64:ff9b::,
+    // 100::, 5f00::/16 SRv6 u. a. in einem Schritt).
+    if ((a & 0xe000) !== 0x2000) return false;
+    // Spezialbereiche innerhalb 2000::/3: Teredo 2001::/32 (komprimiert
+    // "2001::1" rutschte am alten Praefix-Regex vorbei), Port-Control/
+    // Benchmark/AMT/AS112/EID 2001:1:: bis 2001:5::, ORCHID 2001:10::/28
+    // + 2001:20::/28, Doku 2001:db8::/32 und 3fff::/20.
+    if (a === 0x2001 && (b <= 0x0005 || (b >= 0x0010 && b <= 0x002f) || b === 0x0db8)) return false;
+    if (a === 0x3fff && b < 0x1000) return false;
+    // 6to4 2002::/16 bettet die IPv4 in Hextet 2+3 ein (2002:7f00:1::).
+    if (a === 0x2002 && isPrivateV4(b >> 8, b & 0xff)) return false;
+    return true;
   }
   const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
   if (m) {
-    const [a, b] = [Number(m[1]), Number(m[2])];
-    if ([a, b, Number(m[3]), Number(m[4])].some((x) => x > 255)) return false;
-    if (a === 0 || a === 10 || a === 127 || a >= 224) return false;
-    if (a === 100 && b >= 64 && b <= 127) return false; // CGNAT
-    if (a === 169 && b === 254) return false; // link-local/Metadaten
-    if (a === 172 && b >= 16 && b <= 31) return false;
-    if (a === 192 && (b === 168 || b === 0 || b === 88)) return false;
-    if (a === 198 && (b === 18 || b === 19 || b === 51)) return false;
-    if (a === 203 && b === 0) return false; // TEST-NET-3
-    return true;
+    if ([1, 2, 3, 4].some((i) => Number(m[i]) > 255)) return false;
+    return !isPrivateV4(Number(m[1]), Number(m[2]));
   }
   return h.includes('.');
 }
@@ -729,7 +752,10 @@ function csrfOk(req, env) {
   }
   return true;
 }
-const humanOk = (body) => body.human === true && !body.website; // checkbox + honeypot, no captcha
+// Snapshot 73 (KI8, 2772): Honeypot strikt leer - website:0/false/null
+// ist ein ausgefuelltes Feld mit falschem Typ, kein leeres Honeypot.
+const humanOk = (body) => body.human === true
+  && (body.website === undefined || body.website === ''); // checkbox + honeypot, no captcha
 
 // ---------- auth ----------
 async function register(env, req, body) {
@@ -850,6 +876,32 @@ async function unconsumeEmailToken(env, row, usedAt) {
   try { await run(env, 'UPDATE email_tokens SET used_at=NULL WHERE id=?1 AND used_at=?2', row.id, usedAt); } catch { /* best effort */ }
 }
 
+// Snapshot 73 (KI8, 2773): Social-Neuanlage/-Verknuepfung mit
+// unverifizierter Provider-E-Mail (legacy.js) stellt den
+// Bestaetigungslink in email_verification_tokens aus, der Router
+// schickt /api/verify-email aber hierher (email_tokens) - der Link
+// war tot ("ungueltig"), das Konto nie bestaetigbar. Legacy-Token
+// (Hex-64) hier mit denselben Regeln einloesen: erst Berechtigung,
+// dann atomar verbrauchen, direkt eingeloggt, Replay nur duplicate
+// mit eigener Session. Fehlende Tabelle = kein Legacy-Token.
+async function peekLegacyVerifyToken(env, token) {
+  if (!isStr(token) || !/^[a-f0-9]{64}$/.test(token)) return null;
+  try {
+    return await first(env,
+      `SELECT t.id, t.user_id, u.username, u.is_admin, u.is_main_admin, u.role,
+              u.is_banned, u.birthdate, u.deactivated_at
+       FROM email_verification_tokens t JOIN users u ON u.id=t.user_id
+       WHERE t.token_hash=?1 AND t.used_at IS NULL AND t.expires_at>datetime('now')`,
+      await sha256hex(token));
+  } catch { return null; }
+}
+async function dropOtherVerifyTokens(env, userId) {
+  // Nach erfolgreicher Bestaetigung darf kein zweiter, noch gueltiger
+  // Link (App- oder Legacy-Tabelle) als Login-Link uebrig bleiben.
+  try { await run(env, "DELETE FROM email_tokens WHERE user_id=?1 AND purpose='verify' AND used_at IS NULL", userId); } catch { /* egal */ }
+  try { await run(env, 'DELETE FROM email_verification_tokens WHERE user_id=?1 AND used_at IS NULL', userId); } catch { /* Tabelle fehlt */ }
+}
+
 async function verifyEmail(env, req, body) {
   // Snapshot 49: Token-Endpunkte waren ungedrosselt (Token-Raten/
   // Session-Erzeugung per Direkt-API). Grosszuegig pro IP, echte
@@ -857,6 +909,29 @@ async function verifyEmail(env, req, body) {
   if (!(await limitBy(env, req, 'verify-email', '', 30, 3600))) return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.');
   const row = await peekEmailToken(env, body.token, 'verify');
   if (!row) {
+    const legacyRow = await peekLegacyVerifyToken(env, body.token);
+    if (legacyRow) {
+      if ((legacyRow.is_banned && !isMainAdmin(legacyRow)) || legacyRow.deactivated_at || !adultOk(legacyRow.birthdate))
+        return fail(403, 'not_eligible', 'Konto kann nicht aktiviert werden.'); // Haupt-Admin nie gesperrt, Token bleibt
+      const usedAt = nowIso().replace('T', ' ').slice(0, 19);
+      const claim = await run(env,
+        "UPDATE email_verification_tokens SET used_at=?1 WHERE id=?2 AND used_at IS NULL AND expires_at>datetime('now')",
+        usedAt, legacyRow.id).catch(() => null);
+      if (!claim?.meta?.changes) return fail(400, 'invalid_token', 'Link ungültig oder abgelaufen.');
+      try {
+        await run(env, `UPDATE users SET email_verified_at=COALESCE(email_verified_at,?1), updated_at=?1 WHERE id=?2`, nowIso(), legacyRow.user_id);
+        const user = await first(env, 'SELECT * FROM users WHERE id=?1', legacyRow.user_id);
+        if (!user) throw new Error('user_missing_after_verify');
+        const token = await createSession(env, req, user.id); // straight into the app, signed in
+        await dropOtherVerifyTokens(env, user.id);
+        await attachProfileMedia(env, user);
+        return json(200, { ok: true, user: publicUser(user, { self: true }) },
+          { 'set-cookie': sessionCookie(req, token, SESSION_DAYS * 86400) });
+      } catch (e) {
+        try { await run(env, 'UPDATE email_verification_tokens SET used_at=NULL WHERE id=?1 AND used_at=?2', legacyRow.id, usedAt); } catch { /* best effort */ }
+        throw e;
+      }
+    }
     // Snapshot 71 (KI8, 2571): Zurueck/Reload auf dem Bestaetigungs-
     // link zeigte "Link ungueltig", obwohl die erste Bestaetigung
     // schon eingeloggt hatte. Nur mit gueltiger Session DESSELBEN
@@ -864,9 +939,13 @@ async function verifyEmail(env, req, body) {
     // Session) - ohne/fremde Session bleibt der verbrauchte Link
     // tot, er wird kein wiederverwendbarer Login-Link.
     if (isStr(body.token) && body.token.length <= 200) {
+      const tokenHash = await sha256hex(body.token);
       const used = await first(env,
         `SELECT user_id FROM email_tokens WHERE token_hash=?1 AND purpose='verify' AND used_at IS NOT NULL`,
-        await sha256hex(body.token)).catch(() => null);
+        tokenHash).catch(() => null)
+        || await first(env,
+          'SELECT user_id FROM email_verification_tokens WHERE token_hash=?1 AND used_at IS NOT NULL',
+          tokenHash).catch(() => null);
       const me = used ? await currentUser(env, req).catch(() => null) : null;
       if (used && me && me.id === used.user_id && me.email_verified_at) {
         await attachProfileMedia(env, me);
@@ -883,6 +962,7 @@ async function verifyEmail(env, req, body) {
     const user = await first(env, 'SELECT * FROM users WHERE id=?1', row.user_id);
     if (!user) throw new Error('user_missing_after_verify');
     const token = await createSession(env, req, user.id); // straight into the app, signed in
+    await dropOtherVerifyTokens(env, user.id);
     await attachProfileMedia(env, user);
     return json(200, { ok: true, user: publicUser(user, { self: true }) },
       { 'set-cookie': sessionCookie(req, token, SESSION_DAYS * 86400) });

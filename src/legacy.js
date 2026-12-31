@@ -457,26 +457,54 @@ function safeStoredAvatarUrl(v,username){
 }
 // Snapshot 65 (KI8, 1971/1973): wie app.js - keine privaten/internen
 // Link-Ziele und kein roher Altbestand-Name/Bio in Fremdansichten.
+function isPrivateV4(a,b){
+  return a===0||a===10||a===127||a>=224||(a===100&&b>=64&&b<=127)||(a===169&&b===254)
+    ||(a===172&&b>=16&&b<=31)||(a===192&&(b===168||b===0||b===88))
+    ||(a===198&&(b===18||b===19||b===51))||(a===203&&b===0);
+}
 function isPublicLinkHostname(hostname){
+  // Snapshot 73 (KI8, 2775): identisch zu app.js - .arpa/local.gd/
+  // nip.io/sslip.io/xip.io keine oeffentlichen Ziele, eingebettete
+  // private IPv4 irgendwo im Namen, IPv6 per Hextets (nur 2000::/3
+  // minus Spezialbereiche, 6to4-Embedding geprueft).
   const h=String(hostname||'').toLowerCase().replace(/\.$/,'');
-  // Snapshot 70 (KI8, 2480): .lan/.corp/.intranet/.onion/.localdomain
-  // und IPv6-Doku/NAT64/ORCHID/Discard sind keine oeffentlichen Ziele.
-  if(!h||h==='localhost'||/\.(localhost|local|internal|home\.arpa|invalid|test|example|lan|corp|intranet|onion|localdomain|home)$/.test(h))return false;
-  if(/(^|\.)(lvh\.me|localtest\.me|vcap\.me)$/.test(h))return false; // Snapshot 72 (KI8)
-  {const emb=/^(\d{1,3})[.-](\d{1,3})[.-](\d{1,3})[.-](\d{1,3})\./.exec(h);
-   if(emb){const a=Number(emb[1]),b=Number(emb[2]);
-    if(a===0||a===10||a===127||a>=224||(a===100&&b>=64&&b<=127)||(a===169&&b===254)||(a===172&&b>=16&&b<=31)||(a===192&&(b===168||b===0||b===88))||(a===198&&(b===18||b===19||b===51))||(a===203&&b===0))return false}}
-  if(h.startsWith('[')){const ip=h.slice(1,-1);
-    return !(ip==='::1'||ip==='::'||/^fe[89abcdef]/.test(ip)||ip.startsWith('fc')||ip.startsWith('fd')||ip.startsWith('ff')||ip.startsWith('::ffff:')
-      ||ip.startsWith('2001:db8:')||ip==='2001:db8::'||ip.startsWith('64:ff9b:')||ip.startsWith('100::')
-      ||/^2001:([0-9a-f]|1[0-9a-f]|2[0-9a-f]):/.test(ip))}
+  if(!h||h==='localhost'||/\.(localhost|local|internal|arpa|invalid|test|example|lan|corp|intranet|onion|localdomain|home)$/.test(h))return false;
+  if(/(^|\.)(lvh\.me|localtest\.me|vcap\.me|local\.gd|nip\.io|sslip\.io|xip\.io)$/.test(h))return false;
+  const labels=h.split('.');
+  for(let i=0;i+3<labels.length;i++){
+    const quad=labels.slice(i,i+4);
+    if(quad.every(x=>/^\d{1,3}$/.test(x)&&Number(x)<=255)&&isPrivateV4(Number(quad[0]),Number(quad[1])))return false;
+  }
+  for(const label of labels){
+    const emb=/(?:^|-)(\d{1,3})-(\d{1,3})-(\d{1,3})-(\d{1,3})(?:-|$)/.exec(label);
+    if(emb&&[1,2,3,4].every(i=>Number(emb[i])<=255)&&isPrivateV4(Number(emb[1]),Number(emb[2])))return false;
+  }
+  if(h.startsWith('[')){
+    const ip=h.slice(1,-1),halves=ip.split('::');
+    if(halves.length>2)return false;
+    const parsePart=part=>part===''?[]:part.split(':').map(x=>/^[0-9a-f]{1,4}$/.test(x)?parseInt(x,16):NaN);
+    let hextets;
+    if(halves.length===2){
+      const left=parsePart(halves[0]),right=parsePart(halves[1]);
+      if(left.length+right.length>7)return false;
+      hextets=[...left,...Array(8-left.length-right.length).fill(0),...right];
+    }else{
+      hextets=parsePart(ip);
+      if(hextets.length!==8)return false;
+    }
+    if(hextets.some(x=>!Number.isInteger(x)))return false;
+    const[a,b]=hextets;
+    if((a&0xe000)!==0x2000)return false;
+    if(a===0x2001&&(b<=0x0005||(b>=0x0010&&b<=0x002f)||b===0x0db8))return false;
+    if(a===0x3fff&&b<0x1000)return false;
+    if(a===0x2002&&isPrivateV4(b>>8,b&0xff))return false;
+    return true;
+  }
   const m=/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
-  if(m){const a=Number(m[1]),b=Number(m[2]);
-    if([a,b,Number(m[3]),Number(m[4])].some(x=>x>255))return false;
-    if(a===0||a===10||a===127||a>=224||(a===100&&b>=64&&b<=127)||(a===169&&b===254)
-      ||(a===172&&b>=16&&b<=31)||(a===192&&(b===168||b===0||b===88))
-      ||(a===198&&(b===18||b===19||b===51))||(a===203&&b===0))return false;
-    return true}
+  if(m){
+    if([1,2,3,4].some(i=>Number(m[i])>255))return false;
+    return !isPrivateV4(Number(m[1]),Number(m[2]));
+  }
   return h.includes('.');
 }
 function safeProfileName(name,username){
@@ -1583,9 +1611,13 @@ async function handleSocialStart(request,env,url){
   if(!socialEnabled(env,providerId))return json({ok:false,code:'social_not_activated',error:`${provider.label}-Anmeldung ist noch nicht aktiviert. Es fehlen die echten OAuth-Zugangsdaten des Betreibers.`},503);
   // P1-4: Nur auf der kanonischen Origin starten (keine Preview-Domain).
   if(url.origin!==canonicalAppOrigin(env))return json({ok:false,code:'social_not_activated',error:`${provider.label}-Anmeldung ist auf dieser Adresse nicht aktiviert.`},503);
-  if(body.website)return json({ok:false,error:'Anmeldung abgelehnt'},400);
+  if(body.website!==undefined&&body.website!=='')return json({ok:false,error:'Anmeldung abgelehnt'},400); // Snapshot 73 (KI8): Honeypot strikt
   if(typeof body.form_started_at!=='number'||!Number.isFinite(body.form_started_at)||Date.now()-body.form_started_at<3000||Date.now()-body.form_started_at>3600e3)return json({ok:false,error:'Bitte kurz warten und erneut versuchen'},429); // Snapshot 72 (KI8)
   if(body.human_check!==true)return json({ok:false,code:'human_required',error:'Bitte „Ich bin kein Roboter“ anhaken'},403);
+  // Snapshot 73 (KI8, 2778): device_id mit falschem Typ wurde still
+  // ignoriert (Platzhalter-Hash) statt abgelehnt.
+  if(body.device_id!==undefined&&(typeof body.device_id!=='string'||body.device_id.trim().length>256))
+    return json({ok:false,code:'device_id_invalid',error:'Ungültige Gerätekennung.'},400);
   // device_id ist optional (Mehrgeraete-Anmeldung). Nur wenn der
   // Client eine mitschickt, wird der Social-Flow an sie gebunden;
   // ohne sie gilt ein fester Platzhalter-Hash (State-Cookie schuetzt).
@@ -1727,9 +1759,18 @@ async function handleSocialPending(request,env,url){
 async function handleSocialComplete(request,env,url){
   await ensureDatingTables(env); // Profil-Spalten mit show_city/show_distance Default 0
   const body=await safeBody(request);
-  if(body.website)return json({ok:false,error:'Anmeldung abgelehnt'},400);
+  if(body.website!==undefined&&body.website!=='')return json({ok:false,error:'Anmeldung abgelehnt'},400); // Snapshot 73 (KI8): Honeypot strikt
   if(typeof body.form_started_at!=='number'||!Number.isFinite(body.form_started_at)||Date.now()-body.form_started_at<3000||Date.now()-body.form_started_at>3600e3)return json({ok:false,error:'Bitte kurz warten und erneut versuchen'},429); // Snapshot 72 (KI8)
   if(body.human_check!==true)return json({ok:false,code:'human_required',error:'Bitte „Ich bin kein Roboter“ anhaken'},403);
+  // Snapshot 73 (KI8, 2778): falsche Feld-Typen nicht still durch
+  // Provider-Hints ersetzen bzw. die Geraetebindung umgehen lassen
+  // (device_id:123 wurde ignoriert, username:[...] fiel auf den Hint).
+  if(body.device_id!==undefined&&(typeof body.device_id!=='string'||body.device_id.trim().length>256))
+    return json({ok:false,code:'device_id_invalid',error:'Ungültige Gerätekennung.'},400);
+  for(const field of ['username','email','display_name','birthdate']){
+    if(body[field]!==undefined&&typeof body[field]!=='string')
+      return json({ok:false,code:'invalid_fields',error:'Bitte alle Felder als Text eingeben.'},400);
+  }
   const pending=await socialPendingRow(request,env,url);
   if(!pending)return json({ok:false,code:'social_pending_missing',error:'Die Social-Anmeldung ist abgelaufen. Bitte starte sie erneut.'},410);
   // device_id optional: Nur wenn Start UND Abschluss eine mitschicken,
@@ -3008,7 +3049,7 @@ async function handleSearchBuild(request,env,url,path){
    const r=await env.DB.prepare('DELETE FROM sessions WHERE user_id=? AND token_hash<>?').bind(me.id,currentHash).run();
    return json({ok:true,revoked:r.meta?.changes||0,message:'Alle anderen Geräte wurden abgemeldet.'});
   }
-  const id=Number(body.session_id);
+  const id=body.session_id; // Snapshot 73 (KI8): strikt, kein "1"/[1]/true
   if(!Number.isSafeInteger(id)||id<1)return json({ok:false,error:'Sitzung fehlt.'},400);
   const row=await env.DB.prepare('SELECT token_hash FROM sessions WHERE id=? AND user_id=?').bind(id,me.id).first();
   if(!row)return json({ok:false,error:'Sitzung nicht gefunden.'},404);
@@ -3027,7 +3068,7 @@ async function handleSearchBuild(request,env,url,path){
   // (block hat 60/Min., unblock war ungedrosselt).
   if(!await rateLimit(env,me.id,'unblock',60,'minute'))
    return json({ok:false,code:'rate_limited',error:'Zu viele Aktionen in kurzer Zeit. Bitte kurz warten.'},429);
-  const targetId=Number(body.target_user_id);
+  const targetId=body.target_user_id; // Snapshot 73 (KI8): strikt
   if(!Number.isSafeInteger(targetId)||targetId<1)return json({ok:false,error:'Ungültiger Nutzer'},400);
   const r=await env.DB.prepare('DELETE FROM blocks WHERE blocker_id=? AND blocked_id=?').bind(me.id,targetId).run();
   // Snapshot 47: kein Fake-Erfolg, wenn gar keine Blockierung bestand.
@@ -3082,9 +3123,10 @@ async function handleSearchBuild(request,env,url,path){
   if(!await rateLimit(env,me.id,isDelete?'account_delete':'account_deactivate',5,'minute'))
    return json({ok:false,code:'rate_limited',error:'Bitte kurz warten und erneut versuchen.'},429);
   const row=await env.DB.prepare('SELECT password_hash FROM users WHERE id=?').bind(me.id).first();
-  if(!row||!row.password_hash||!await checkPassword(String(body.password||''),row.password_hash))
+  // Snapshot 73 (KI8): ["passwort"] wurde per String() zum Passwort.
+  if(typeof body.password!=='string'||!row||!row.password_hash||!await checkPassword(body.password,row.password_hash))
    return json({ok:false,code:'invalid_password',error:'Das Passwort stimmt nicht.'},401);
-  if(isDelete&&String(body.confirm||'').trim().toUpperCase()!=='LÖSCHEN')
+  if(isDelete&&(typeof body.confirm!=='string'||body.confirm.trim().toUpperCase()!=='LÖSCHEN'))
    return json({ok:false,error:'Bitte zur Bestätigung LÖSCHEN eingeben.'},400);
   if(!isDelete&&body.confirm!==true)
    return json({ok:false,error:'Bitte die Deaktivierung bestätigen.'},400);
@@ -3144,7 +3186,7 @@ async function handleSearchBuild(request,env,url,path){
   // Snapshot 62 (KI8, 1673): Kuendigen war ungedrosselt.
   if(!await rateLimit(env,me.id,'subscriptions_cancel',20,'minute'))
    return json({ok:false,code:'rate_limited',error:'Bitte kurz warten.'},429);
-  const kind=String(body.kind||'');
+  const kind=typeof body.kind==='string'?body.kind:''; // Snapshot 73 (KI8): strikt
   // Snapshot 70 (KI8, 2473): Wiederholungs-Kuendigung war Fake-Erfolg
   // (Premium ohne Marker, Abo per COALESCE), host_id wurde koerziert.
   if(kind==='premium'){
@@ -4830,10 +4872,11 @@ async function handleApiRequest(context){
     if(!isValidEmail(email))return json({ok:false,code:'email_invalid',error:'Bitte eine gültige E-Mail-Adresse eingeben.'},400);
     if(typeof body.display_name==='string'&&body.display_name.trim().length>50)return json({ok:false,code:'display_name_invalid',error:'Anzeigename: bitte höchstens 50 Zeichen.'},400);
     if(typeof body.password!=='string'||body.password.length<8||body.password.length>200)return json({ok:false,error:'Passwort muss 8 bis 200 Zeichen haben'},400); // Snapshot 55: Kappe wie app.js
+    if(body.bio!==undefined&&body.bio!==null&&typeof body.bio!=='string')return json({ok:false,code:'bio_invalid',error:'Bio: bitte Text eingeben.'},400); // Snapshot 73 (KI8)
     // Snapshot 51: kein rechtsextremer/pornografischer/CSAM-Name/Bio.
     if(classifyText(username+' '+displayName+' '+cleanText(body.bio,200),'profile').action!=='allow')
       return json({ok:false,code:'name_not_allowed',error:'Dieser Name ist in Flivanto nicht erlaubt. Bitte wähle einen anderen Namen.'},400);
-    if(body.website)return json({ok:false,error:'Registrierung abgelehnt'},400);
+    if(body.website!==undefined&&body.website!=='')return json({ok:false,error:'Registrierung abgelehnt'},400); // Snapshot 73 (KI8): Honeypot strikt
     // Snapshot 54 (KI8): kein Timing-Gate - nur "Ich bin kein Roboter"
     // (+ unsichtbares Honeypot oben), kein Captcha/Turnstile.
     if(body.human_check!==true)return json({ok:false,code:'human_required',error:'Bitte „Ich bin kein Roboter“ anhaken'},403);
@@ -4898,7 +4941,18 @@ async function handleApiRequest(context){
     let row=null;
     try{row=await env.DB.prepare("SELECT t.id,t.user_id,u.username,u.is_admin,u.role,u.is_main_admin,u.is_banned,u.birthdate,u.deactivated_at FROM email_verification_tokens t JOIN users u ON u.id=t.user_id WHERE t.token_hash=? AND t.used_at IS NULL AND t.expires_at>datetime('now')").bind(await sha256(token)).first()}
     catch(e){row=await env.DB.prepare("SELECT t.id,t.user_id,u.username,u.is_admin,u.is_banned,u.birthdate FROM email_verification_tokens t JOIN users u ON u.id=t.user_id WHERE t.token_hash=? AND t.used_at IS NULL AND t.expires_at>datetime('now')").bind(await sha256(token)).first()}
-    if(!row)return invalid();
+    if(!row){
+      // Snapshot 73 (KI8, 2773): Reload/Zurueck nach Erfolg wie app.js -
+      // nur mit eigener gueltiger Session duplicate-ok, sonst bleibt
+      // der verbrauchte Link tot (kein wiederverwendbarer Login-Link).
+      try{
+        const used=await env.DB.prepare('SELECT user_id FROM email_verification_tokens WHERE token_hash=? AND used_at IS NOT NULL').bind(await sha256(token)).first();
+        const me=used?await getSessionUser(request,env):null;
+        if(used&&me&&me.id===used.user_id&&me.email_verified_at)
+          return json({ok:true,verified:true,duplicate:true,session:true,redirect:'/?verified=1'});
+      }catch(e){}
+      return invalid();
+    }
     // Snapshot 54 (KI8): erst Berechtigung pruefen, dann Token
     // verbrauchen (wie app.js) - sonst verbrannte ein gesperrtes/
     // deaktiviertes Konto seinen Link. Haupt-Admin nie gesperrt.
@@ -4910,13 +4964,23 @@ async function handleApiRequest(context){
     if(age===null||age<18)
       return json({ok:false,code:'age_not_eligible',error:'Flivanto ist nur für Personen von 18 bis 120 Jahren. Es wurde keine Anmeldung erstellt.'},403);
     // Token atomar beanspruchen: genau ein Erfolg, kein Replay.
-    const claim=await env.DB.prepare("UPDATE email_verification_tokens SET used_at=CURRENT_TIMESTAMP WHERE id=? AND used_at IS NULL AND expires_at>datetime('now')").bind(row.id).run();
+    const usedAt=new Date().toISOString().replace('T',' ').slice(0,19);
+    const claim=await env.DB.prepare("UPDATE email_verification_tokens SET used_at=? WHERE id=? AND used_at IS NULL AND expires_at>datetime('now')").bind(usedAt,row.id).run();
     if(!claim.meta||!claim.meta.changes)return invalid();
-    await env.DB.prepare("UPDATE users SET email_verified_at=COALESCE(email_verified_at,CURRENT_TIMESTAMP) WHERE id=?").bind(row.user_id).run();
-    // Frische Session fuer dieses Geraet; andere Sessions bleiben.
-    await ensureSessionsTable(env);
-    const sessionTokenValue=await createSession(env,row.user_id,request);
-    return json({ok:true,verified:true,session:true,redirect:'/?verified=1'},200,{'set-cookie':sessionSetCookie(url,sessionTokenValue)});
+    try{
+      await env.DB.prepare("UPDATE users SET email_verified_at=COALESCE(email_verified_at,CURRENT_TIMESTAMP) WHERE id=?").bind(row.user_id).run();
+      // Frische Session fuer dieses Geraet; andere Sessions bleiben.
+      await ensureSessionsTable(env);
+      const sessionTokenValue=await createSession(env,row.user_id,request);
+      // Kein zweiter gueltiger Link (App-/Legacy-Tabelle) bleibt uebrig.
+      try{await env.DB.prepare('DELETE FROM email_verification_tokens WHERE user_id=? AND used_at IS NULL').bind(row.user_id).run()}catch(e){}
+      try{await env.DB.prepare("DELETE FROM email_tokens WHERE user_id=? AND purpose='verify' AND used_at IS NULL").bind(row.user_id).run()}catch(e){}
+      return json({ok:true,verified:true,session:true,redirect:'/?verified=1'},200,{'set-cookie':sessionSetCookie(url,sessionTokenValue)});
+    }catch(e){
+      // Snapshot 73 (KI8): Fehler nach Verbrauch gibt den Link frei.
+      try{await env.DB.prepare('UPDATE email_verification_tokens SET used_at=NULL WHERE id=? AND used_at=?').bind(row.id,usedAt).run()}catch(_e){}
+      throw e;
+    }
   }
   if(request.method==='POST'&&path==='login'){
     const body=await safeBody(request);
@@ -4931,7 +4995,11 @@ async function handleApiRequest(context){
     // (z. B. Benutzername aus der Registrierung) den Login mit E-Mail
     // nicht blockiert. Passwort entscheidet, welcher Kandidat passt.
     const loginCandidates=[...new Set([login,normalizeUsername(body.username),normalizeEmail(body.email)].filter(Boolean))];
-    const loginPassword=typeof body.password==='string'?body.password:'';
+    // Snapshot 73 (KI8): Login/Passwort mit falschem Typ generisch 401
+    // statt stiller Kandidaten-/Leer-Coercion.
+    if((body.login!==undefined&&typeof body.login!=='string')||typeof body.password!=='string')
+      return json({ok:false,code:'invalid_login',error:'Login oder Passwort falsch'},401);
+    const loginPassword=body.password;
     let user=null,passwordOk=false;
     for(const candidate of loginCandidates){
       // birthdate mitladen fuer den Altbestand-Alterscheck unten; fehlt
@@ -5740,8 +5808,8 @@ async function handleApiRequest(context){
       const fields=new Set(['target_user_id','user_id','display_name','role','is_admin','is_banned']);
       if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).some(k=>!fields.has(k)))
         return json({ok:false,code:'admin_field_not_allowed',error:'Dieses Feld kann ein Admin nicht ändern. Die E-Mail-Bestätigung geht nur über den Bestätigungslink.'},400);
-      const targetId=Number(body.target_user_id??body.user_id);
-      const target=Number.isInteger(targetId)&&targetId>0
+      const targetId=body.target_user_id??body.user_id; // Snapshot 73 (KI8): strikt, true ist nicht Nutzer 1
+      const target=Number.isSafeInteger(targetId)&&targetId>0
         ?await env.DB.prepare('SELECT id,username,display_name,role,is_admin,is_main_admin,is_banned FROM users WHERE id=?').bind(targetId).first():null;
       if(!target)return json({ok:false,error:'Nutzer nicht gefunden'},404);
       const targetRole=effectiveRole(target),targetRank=roleRank(targetRole);
@@ -5750,9 +5818,12 @@ async function handleApiRequest(context){
         if(!ADMIN_ROLES.includes(body.role))return json({ok:false,error:'Ungültiger Rang'},400);
         nextRole=body.role;
       }else if(body.is_admin!==undefined){
+        // Snapshot 73 (KI8): "false" ist kein Admin-Opt-in (truthy!).
+        if(typeof body.is_admin!=='boolean')return json({ok:false,error:'Ungültiger Rang'},400);
         nextRole=body.is_admin?'admin':'user';
       }
       const nextRank=roleRank(nextRole);
+      if(body.is_banned!==undefined&&typeof body.is_banned!=='boolean')return json({ok:false,error:'Ungültige Sperr-Angabe'},400); // Snapshot 73 (KI8): "false" sperrte
       const isBanned=body.is_banned===undefined?null:(body.is_banned?1:0);
       // Snapshot 58 (KI8, 1280): Admin-Anzeigename strikt wie Profil
       // (kein stilles Abschneiden, keine Steuer-/Bidi-Zeichen) und
@@ -5801,9 +5872,9 @@ async function handleApiRequest(context){
       const fields=new Set(['target_user_id','user_id','currency','delta','reason','idempotency_key']);
       if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).some(k=>!fields.has(k)))
         return json({ok:false,error:'Ungültige Guthaben-Änderung'},400);
-      const targetId=Number(body.target_user_id??body.user_id);
+      const targetId=body.target_user_id??body.user_id; // Snapshot 73 (KI8): strikt
       const currency=['coins','diamonds'].includes(body.currency)?body.currency:null;
-      const delta=Number(body.delta);
+      const delta=body.delta; // strikt: "-100"/[-100]/true sind kein Betrag
        if(!Number.isInteger(targetId)||targetId<1||!currency||!Number.isSafeInteger(delta)||delta===0||Math.abs(delta)>1000000000000)
         return json({ok:false,error:'Bitte Nutzer, Währung und einen gültigen Betrag angeben'},400);
       // Snapshot 26: Idempotency-Key optional, aber wenn gesendet,
@@ -5888,8 +5959,8 @@ async function handleApiRequest(context){
     }
 
     if(request.method==='POST'&&path==='admin/delete-user'){
-      const body=await safeBody(request);const targetId=Number(body.target_user_id??body.user_id);
-      if(!Number.isInteger(targetId)||targetId<1||targetId===admin.id)return json({ok:false,error:'Ungültiger Nutzer'},400);
+      const body=await safeBody(request);const targetId=body.target_user_id??body.user_id; // Snapshot 73 (KI8): strikt
+      if(!Number.isSafeInteger(targetId)||targetId<1||targetId===admin.id)return json({ok:false,error:'Ungültiger Nutzer'},400);
       const target=await env.DB.prepare('SELECT id,username,role,is_admin,is_main_admin FROM users WHERE id=?').bind(targetId).first();
       if(!target)return json({ok:false,error:'Nutzer nicht gefunden'},404);
       if(isMainAdmin(target))return json({ok:false,code:'main_admin_protected',error:'Der Haupt-Admin kann nicht gelöscht werden'},403);
@@ -5931,9 +6002,9 @@ async function handleApiRequest(context){
     }
 
     if(request.method==='POST'&&path==='admin/reports/action'){
-      const body=await safeBody(request);const reportId=Number(body.id);
+      const body=await safeBody(request);const reportId=body.id; // Snapshot 73 (KI8): strikt
       const action=['dismiss','reviewing','dating_suspend','dating_unsuspend','ban'].includes(body.action)?body.action:null;
-      if(!Number.isInteger(reportId)||reportId<1||!action)return json({ok:false,error:'Ungültige Aktion'},400);
+      if(!Number.isSafeInteger(reportId)||reportId<1||!action)return json({ok:false,error:'Ungültige Aktion'},400);
       const report=await env.DB.prepare('SELECT id,reported_id,context,reason FROM reports WHERE id=?').bind(reportId).first();
       if(!report)return json({ok:false,error:'Meldung nicht gefunden'},404);
       const targetId=report.reported_id;
@@ -6014,8 +6085,8 @@ async function handleApiRequest(context){
     if(request.method==='POST'&&path==='admin/content/action'){
       const body=await safeBody(request);
       const type=['videos','comments'].includes(body.type)?body.type:null;
-      const id=Number(body.id),action=['hide','restore','delete'].includes(body.action)?body.action:null;
-      if(!type||!Number.isInteger(id)||id<1||!action)return json({ok:false,error:'Ungültige Moderationsaktion'},400);
+      const id=body.id,action=['hide','restore','delete'].includes(body.action)?body.action:null; // Snapshot 73 (KI8): strikt
+      if(!type||!Number.isSafeInteger(id)||id<1||!action)return json({ok:false,error:'Ungültige Moderationsaktion'},400);
       const item=await env.DB.prepare(`SELECT x.id,x.user_id,u.username,u.role,u.is_admin,u.is_main_admin
         FROM ${type} x JOIN users u ON u.id=x.user_id WHERE x.id=?`).bind(id).first();
       if(!item)return json({ok:false,error:'Inhalt nicht gefunden'},404);

@@ -575,6 +575,12 @@ function imageDimensionsAndMetadata(mime, bin) {
       const len = u32be(off), type = bin.slice(off + 4, off + 8);
       if (len > bin.length || off + 12 + len > bin.length) return null;
       if (!allowed.includes(type)) hasMetadata = true;
+      // Snapshot 73 (2755): Feste Chunk-Laengen exakt - Zusatzbytes
+      // in gAMA/cHRM/sRGB/pHYs/IEND versteckten beliebige Metadaten.
+      const fixedLen = { gAMA: 4, cHRM: 32, sRGB: 1, pHYs: 9, IEND: 0 };
+      if (type in fixedLen && len !== fixedLen[type]) hasMetadata = true;
+      if (type === 'sBIT' && (len < 1 || len > 4)) hasMetadata = true;
+      if (type === 'PLTE' && (len % 3 !== 0 || len > 768)) hasMetadata = true;
       if (!seenIhdr && type !== 'IHDR') return null;
       if (type === 'IHDR') {
         // Snapshot 70 (2455): IHDR ist exakt 13 Bytes; ein längerer
@@ -617,8 +623,13 @@ function imageDimensionsAndMetadata(mime, bin) {
       // Snapshot 70 (2455): APP0 nur als JFIF-Kopf (JFXX-Erweiterung
       // trägt ein Thumbnail inkl. möglichem EXIF), APP14 nur als
       // Adobe-Kopf – Fremdinhalt in erlaubten Segmenten ist Metadaten.
-      if (marker === 0xe0 && !(len >= 7 && bin.slice(off + 4, off + 9) === 'JFIF\0'))
-        hasMetadata = true;
+      if (marker === 0xe0 && !(len === 16 && bin.slice(off + 4, off + 9) === 'JFIF\0'))
+        hasMetadata = true; // Snapshot 73 (2755): kein APP0-Padding/Thumbnail
+      if (marker === 0xdd && len !== 4) hasMetadata = true; // DRI exakt
+      if ([0xc0, 0xc1, 0xc2].includes(marker) && len >= 8 &&
+          len !== 8 + 3 * u8(off + 9)) hasMetadata = true; // SOF-Padding
+      if (marker === 0xda && len >= 6 &&
+          len !== 6 + 2 * u8(off + 4)) hasMetadata = true; // SOS-Padding
       if (marker === 0xee && !(len === 14 && bin.slice(off + 4, off + 10) === 'Adobe\0'))
         hasMetadata = true;
       if ([0xc0, 0xc1, 0xc2].includes(marker)) {
@@ -655,6 +666,7 @@ function imageDimensionsAndMetadata(mime, bin) {
       if (len > bin.length || data + len > bin.length) return null;
       if (!allowed.includes(type)) hasMetadata = true;
       if (type === 'VP8 ' || type === 'VP8L') seenImage = true;
+      if (type === 'VP8X' && len !== 10) hasMetadata = true; // 2755 Padding
       if (type === 'VP8X' && len >= 10) {
         width = u24le(data + 4) + 1; height = u24le(data + 7) + 1;
         if (u8(data) & 0x2e) hasMetadata = true; // Animation/ICC/EXIF/XMP
@@ -1317,8 +1329,11 @@ export async function handleChatRooms(request, env, path) {
         `SELECT u.id,u.username,u.display_name,u.avatar_url,b.created_at AS blocked_at
            FROM blocks b JOIN users u ON u.id=b.blocked_id
           WHERE b.blocker_id=?
-          ORDER BY b.created_at DESC LIMIT 200`).bind(me.id).all();
-      return json({ ok: true, blocks: (results || []).map(u => ({ ...u, display_name: safeDisplayName(u.display_name, u.username), avatar_url: safeAvatarUrl(u.avatar_url, u.username) })) }); // Snapshot 58/64
+          ORDER BY b.created_at DESC LIMIT 201`).bind(me.id).all();
+      // Snapshot 73 (2752): Kappung ehrlich melden statt Client raten lassen.
+      const truncated = (results || []).length > 200;
+      return json({ ok: true, truncated,
+        blocks: (results || []).slice(0, 200).map(u => ({ ...u, display_name: safeDisplayName(u.display_name, u.username), avatar_url: safeAvatarUrl(u.avatar_url, u.username) })) }); // Snapshot 58/64
     }
     if (method === 'POST' && seg.length === 1) {
       const rl = await rateLimit(env, me.id, 'block', 20, 60);
@@ -1327,8 +1342,11 @@ export async function handleChatRooms(request, env, path) {
       if (error) return error;
       const targetId = posInt(body.target_user_id);
       if (!targetId || targetId === me.id) return fail(400, 'invalid_user', 'Ungültiger Nutzer');
+      // Snapshot 73 (2751): Wie POST /block jedes existierende Konto
+      // blockierbar - auch inzwischen gesperrt/deaktiviert/unverifiziert.
+      // Sonst blieben Match/Follow nach einer Entbannung bestehen.
       const target = await env.DB.prepare(
-        `SELECT u.id FROM users u WHERE u.id=? AND ${eligibleSql('u')}`).bind(targetId).first();
+        'SELECT id FROM users WHERE id=?').bind(targetId).first();
       if (!target) return fail(404, 'user_not_found', 'Nutzer nicht gefunden');
       // Snapshot 72 (KI6): Block beendet Match/Follow wie /block, sonst
       // belebt Entblocken beides wieder. Tabellen koennen fehlen -> try.
@@ -1396,13 +1414,15 @@ export async function handleChatRooms(request, env, path) {
         me.id, globalMod, me.id, me.id, me.id]; // Snapshot 72 (KI6): Block-Erstellter raus
       if (mine) binds.push(me.id);
       if (like) binds.push(like, like, like, like);
-      binds.push(limit, offset);
+      binds.push(limit + 1, offset); // Snapshot 73 (2753): has_more echt
       const { results } = await env.DB.prepare(sql).bind(...binds).all();
+      const hasMore = (results || []).length > limit;
       // Eigenes Recht an den eigenen Client (wie can_moderate_global):
       // is_admin folgt der effektiven Rolle (Admin/Superadmin), damit
       // die UI Zugang/Sichtbarkeit/Löschen/Raum-Mod für globale Admins
       // auch in fremden Räumen zeigt. Fremde Rollen stehen nie drin.
-      return json({ ok: true, rooms: (results || []).map(r => roomView(r, me.id)),
+      return json({ ok: true, has_more: hasMore, truncated: hasMore,
+        rooms: (results || []).slice(0, limit).map(r => roomView(r, me.id)),
         me: { id: me.id,
               is_admin: roleRank(effectiveRole(me)) >= roleRank('admin'),
               can_moderate_global: roleRank(effectiveRole(me)) >= roleRank('moderator') } });
@@ -1679,8 +1699,9 @@ export async function handleChatRooms(request, env, path) {
         `SELECT u.id AS user_id,u.username,u.display_name,u.avatar_url,iv.created_at AS invited_at
            FROM chat_room_invites iv JOIN users u ON u.id=iv.user_id
           WHERE iv.room_id=? AND ${eligibleSql('u')}
-          ORDER BY iv.created_at ASC LIMIT 200`).bind(roomId).all();
-      return json({ ok: true, invites: (results || []).map(u => ({
+          ORDER BY iv.created_at ASC LIMIT 201`).bind(roomId).all();
+      return json({ ok: true, truncated: (results || []).length > 200,
+        invites: (results || []).slice(0, 200).map(u => ({
         user_id: u.user_id, username: u.username, display_name: safeDisplayName(u.display_name, u.username),
         avatar_url: safeAvatarUrl(u.avatar_url, u.username), invited_at: u.invited_at,
       })) });
@@ -1765,8 +1786,9 @@ export async function handleChatRooms(request, env, path) {
         `SELECT u.id AS user_id,u.username,u.display_name,u.avatar_url,jr.created_at AS requested_at
            FROM chat_room_join_requests jr JOIN users u ON u.id=jr.user_id
           WHERE jr.room_id=? AND ${eligibleSql('u')}
-          ORDER BY jr.created_at ASC LIMIT 200`).bind(roomId).all();
-      return json({ ok: true, join_requests: (results || []).map(u => ({
+          ORDER BY jr.created_at ASC LIMIT 201`).bind(roomId).all();
+      return json({ ok: true, truncated: (results || []).length > 200,
+        join_requests: (results || []).slice(0, 200).map(u => ({
         user_id: u.user_id, username: u.username, display_name: safeDisplayName(u.display_name, u.username),
         avatar_url: safeAvatarUrl(u.avatar_url, u.username), requested_at: u.requested_at,
       })) });
@@ -1783,6 +1805,11 @@ export async function handleChatRooms(request, env, path) {
           .bind(roomId, targetId).run();
         return json({ ok: true, rejected_user_id: targetId });
       }
+      // Snapshot 73 (2756): Gebannter (auch Alt-Mitglied) wird nicht
+      // freigegeben - vorher meldete die Alt-Mitgliedschaft Erfolg
+      // und loeschte die Anfrage, obwohl der Bann weiter galt.
+      if (await isRoomBanned(env, roomId, targetId))
+        return fail(409, 'room_banned', 'Diese Person ist in diesem Raum gesperrt.');
       if ((await blockedEither(env, targetId, room.creator_id)) ||
           (await blockedEither(env, targetId, me.id)))
         return fail(403, 'blocked', 'Freigabe nicht möglich: Zwischen dieser Person und Ersteller/Moderation besteht eine Blockierung.');
@@ -1829,13 +1856,15 @@ export async function handleChatRooms(request, env, path) {
         ORDER BY CASE m.role WHEN 'creator' THEN 0 WHEN 'moderator' THEN 1 ELSE 2 END,
                  m.joined_at ASC, u.id ASC
         LIMIT ? OFFSET ?`).bind(me.id, roomId, me.id,
-          power.isGlobalMod ? 1 : 0, limit, offset).all(); /* 2454 */
-    const members = (results || []).map(m => ({
+          power.isGlobalMod ? 1 : 0, limit + 1, offset).all(); /* 2454 */
+    const membersTruncated = (results || []).length > limit; // 2757
+    const members = (results || []).slice(0, limit).map(m => ({
       id: m.user_id, user_id: m.user_id, username: m.username, display_name: safeDisplayName(m.display_name, m.username),
       avatar_url: safeAvatarUrl(m.avatar_url, m.username), role: m.role, joined_at: m.joined_at,
       is_me: m.user_id === me.id, blocked_by_me: !!m.blocked_by_me,
     }));
-    return json({ ok: true, members, member_count: room.member_count });
+    return json({ ok: true, members, member_count: room.member_count,
+      has_more: membersTruncated, truncated: membersTruncated });
   }
 
   // ----- Nachrichten: Polling / Senden / Löschen / Lesestand -----
@@ -2170,8 +2199,10 @@ export async function handleChatRooms(request, env, path) {
          FROM chat_room_bans bn JOIN users u ON u.id=bn.user_id
         WHERE bn.room_id=?
         ORDER BY bn.created_at DESC, u.id ASC
-        LIMIT ? OFFSET ?`).bind(roomId, limit, offset).all();
-    return json({ ok: true, bans: (results || []).map(b => ({
+        LIMIT ? OFFSET ?`).bind(roomId, limit + 1, offset).all();
+    return json({ ok: true, has_more: (results || []).length > limit,
+      truncated: (results || []).length > limit,
+      bans: (results || []).slice(0, limit).map(b => ({
       user_id: b.user_id, username: b.username, display_name: safeDisplayName(b.display_name, b.username),
       avatar_url: safeAvatarUrl(b.avatar_url, b.username),
       // Snapshot 58: Alt-Sperrgrund mit verbotenem Text verstecken.
@@ -2278,6 +2309,10 @@ export async function handleChatRooms(request, env, path) {
     const rl = await rateLimit(env, me.id, 'moderators', 30, 60);
     if (rl) return rl;
     const newRole = method === 'POST' ? 'moderator' : 'member';
+    // Snapshot 73 (2756): Raumgebanntes Alt-Mitglied nicht zum Mod
+    // ernennen (Bann muss echt gelten); Absetzen bleibt erlaubt.
+    if (newRole === 'moderator' && await isRoomBanned(env, roomId, targetId))
+      return fail(409, 'room_banned', 'Diese Person ist in diesem Raum gesperrt.');
     if (newRole === 'moderator') {
       const eligible = await env.DB.prepare(
         `SELECT u.id FROM users u WHERE u.id=? AND ${eligibleSql('u')}`)

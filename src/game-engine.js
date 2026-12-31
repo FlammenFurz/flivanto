@@ -31,6 +31,14 @@
 // runBots-Kappe 0 gilt auch im Quiz, Host-Finish-Bonus ist nur
 // Wallet-Award (kein Score-Sprung), Quiz-Bot-Plan nie nach Deadline.
 //
+// Snapshot 73 (KI4) Reparaturen: Bot-Identitaet (user_id/username
+// null) wird auch in normalizeState erzwungen (Altbestand zeigte
+// sonst Fake-Menschen im Ranking), Quiz-Kappe zaehlt die
+// Aufloesung mit (runBots cap1 lieferte 2 Moves), kaputtes
+// Budget/awards/now in quizAdvance+gamePlay wirft nicht und
+// bewegt nichts, mauLegalCards/dominoLegalMoves ohne Sitz-
+// Coercion (Array/Objekt = kein Sitz, keine fremde Hand).
+//
 // Snapshot 71 (KI4) Zurueck/Verlassen/Zuschauer: Lobby/Warteraum
 // (phase waiting/lobby oder noch keine Start-Marker) bleibt durch
 // Normalisieren/View/Speichern eine Lobby - vorher erfand
@@ -804,8 +812,9 @@ export function mauIsLegal(st, card) {
 // die gezogene Karte gelegt werden. Wer nicht am Zug ist, hat keine
 // legalen Zuege - die View gibt legal_cards nur dem Sitz am Zug.
 export function mauLegalCards(st, seat) {
-  const hand = st?.hands?.[String(seat)] || [];
-  if (st?.after_draw && st.players?.[st.turn]?.seat === String(seat)) {
+  const key = seatKey(seat); // Snapshot 73: keine Array/Objekt-Coercion
+  const hand = (key && st?.hands?.[key]) || [];
+  if (st?.after_draw && st.players?.[st.turn]?.seat === key) {
     return st.drawn_card && hand.includes(st.drawn_card) && mauIsLegal(st, st.drawn_card)
       ? [st.drawn_card] : [];
   }
@@ -997,11 +1006,12 @@ export function dominoEnds(st) {
 //   new_left_end, new_right_end}]. Leere Kette: nur der
 // Eroeffnungsstein (hoechster Pasch) darf gelegt werden.
 export function dominoLegalMoves(st, seat) {
-  const hand = st?.hands?.[String(seat)] || [];
+  const key = seatKey(seat); // Snapshot 73: keine Array/Objekt-Coercion
+  const hand = (key && st?.hands?.[key]) || [];
   const chain = Array.isArray(st?.chain) ? st.chain : [];
   if (!chain.length) {
     const opening = dominoOpening(st);
-    if (!opening || opening.seat !== String(seat) || !hand.includes(opening.tile)) return [];
+    if (!opening || opening.seat !== key || !hand.includes(opening.tile)) return [];
     const p = dominoTileParts(opening.tile);
     return [{ tile: p.tile, end: 'start', a: p.a, b: p.b, value: p.value,
       is_double: p.is_double, new_left_end: p.a, new_right_end: p.b }];
@@ -1614,6 +1624,12 @@ function quizReveal(st, now, awards, reason) {
 // aktive Menschen (nur Bots) laeuft das Spiel ehrlich zu Ende.
 export function quizAdvance(st, now = Date.now(), strength = 'normal',
   awards = [], budget = Infinity) { // Snapshot 72 (KI4): Kappe gilt auch im Quiz
+  // Snapshot 73 (KI4): kaputte Parameter bewegen nichts/werfen nicht.
+  // Infinity = unbegrenzt (tick/Antwort intern), NaN/String/null = 0.
+  if (!Number.isFinite(now)) now = Date.now();
+  if (!Array.isArray(awards)) awards = [];
+  budget = budget === Infinity ? Infinity
+    : (Number.isFinite(budget) ? Math.max(0, Math.floor(budget)) : 0);
   const moves = [];
   let changed = false;
   if (!isQuiz(st) || st.game_over) return { changed, moves };
@@ -1666,7 +1682,10 @@ export function quizAdvance(st, now = Date.now(), strength = 'normal',
     }
     const allAnswered = active.length > 0
       && active.every((p) => st.quiz_answers?.[p.seat]);
-    if (allAnswered || now >= st.deadline_at) {
+    // Snapshot 73 (KI4): Aufloesung ist ein Move und zaehlt gegen
+    // die Kappe - vorher lieferte cap1 Bot-Antwort + Aufloesung
+    // (2 Moves). Kappe voll: Aufloesung beim naechsten tick.
+    if ((allAnswered || now >= st.deadline_at) && moves.length < budget) {
       const reveal = quizReveal(st, now, awards,
         allAnswered ? 'all_answered' : 'timeout');
       moves.push({ seat: null, name: null, action: 'reveal',
@@ -1933,11 +1952,16 @@ export function normalizeState(st) {
     const name = (v) => (typeof v === 'string' && v ? v.slice(0, 80) : null);
     const clean = {
       seat: p.seat == null || String(p.seat).trim() === ''
-        ? String(p.user_id != null && String(p.user_id).trim() !== '' ? p.user_id : `seat-${i}`)
+        ? String(!p.is_ai && p.user_id != null && String(p.user_id).trim() !== '' ? p.user_id : `seat-${i}`)
         : String(p.seat),
-      user_id: typeof p.user_id === 'number' || typeof p.user_id === 'string' ? p.user_id : null,
-      username: name(p.username),
-      display_name: name(p.display_name) || name(p.name),
+      // Snapshot 73 (KI4): Bot ist nie ein Mensch - auch Altbestand
+      // mit user_id/username am KI-Sitz wird hier ehrlich genullt
+      // (gamePlayer tat das schon, normalizeState nicht).
+      user_id: p.is_ai ? null
+        : (typeof p.user_id === 'number' || typeof p.user_id === 'string' ? p.user_id : null),
+      username: p.is_ai ? null : name(p.username),
+      display_name: name(p.display_name) || name(p.name)
+        || (p.is_ai ? BOT_NAMES[i % BOT_NAMES.length] : null),
       is_ai: !!p.is_ai,
     };
     if (p.left) clean.left = true;
@@ -2501,6 +2525,7 @@ function takePendingAwards(st, awards) {
 export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
   st = normalizeState(st); // Snapshot 70: kaputter State wirft nie
   if (!body || typeof body !== 'object') body = {}; // Snapshot 68: kein Throw bei null
+  if (!Array.isArray(awards)) awards = []; // Snapshot 73: kein Throw bei kaputtem awards
   if (action === 'move' && typeof body?.action === 'string'
     && (isMemory(st) || isMau(st) || isDomino(st) || isQuiz(st))) action = body.action;
   const fail = (m, c = 400, code) => ({ error: { status: c, code: code || (c === 403 ? 'forbidden' : 'invalid_move'), error: m } });
