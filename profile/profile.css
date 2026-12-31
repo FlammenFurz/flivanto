@@ -448,3 +448,80 @@ img,video,canvas{max-width:100%}
  .flv-btn{font-size:14px;padding-inline:9px}
  .flv-msg{max-width:90%}
 }
+
+/* ---------- Snapshot 28 (KI3): kompakt/modern, Handy zuerst (360px,
+   geprueft 320-430px). In der Shell (iframe) steht das Logo schon in
+   der Shell-Kopfleiste -> hier weg, klebender Kopf wird ~34px flacher.
+   Tabs/Funktionen/Sichtbarkeit unveraendert: Dating-Inhalte bleiben
+   von profile.js gesperrt, bis eigenes Profil + Standort aktiv sind.
+   Nur CSS, keine neuen Zahlen/Knoepfe. ---------- */
+.flv [hidden]{display:none!important}
+html.embedded .flv-logo{display:none}
+html.embedded .flv-top{padding-top:calc(8px + env(safe-area-inset-top))}
+html.embedded .flv-tabs{margin-top:0}
+.flv{padding-left:max(10px,env(safe-area-inset-left));
+ padding-right:max(10px,env(safe-area-inset-right))}
+.flv h2{font-size:20px;line-height:1.25;overflow-wrap:anywhere}
+.flv h3{font-size:16px;line-height:1.3;overflow-wrap:anywhere}
+.flv-card>b{font-size:16px}
+.flv-tabs button{letter-spacing:-.01em}
+.flv-badge{flex:0 0 auto;font-variant-numeric:tabular-nums}
+/* Profilkopf kompakter, Zahlen/Beschriftungen nie abgeschnitten */
+.flv-hero{padding-top:18px}
+.flv-ava{width:88px;height:88px;font-size:36px}
+.flv-name{overflow-wrap:anywhere}
+.flv-stats span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.flv-btn{overflow-wrap:anywhere}
+.flv-grid figcaption{font-variant-numeric:tabular-nums}
+/* Freunde/Posteingang: Segment-Zaehler (z. B. "Gefolgt (200+)") und
+   Zeilen mit Badge/Zeit/Knopf passen auch auf 320px nebeneinander */
+.flv-seg button{font-variant-numeric:tabular-nums}
+.flv-person .flv-badge,.flv-person time{flex:0 0 auto}
+.flv-person time{white-space:nowrap}
+.flv-person>.flv-btn.sm{max-width:42%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.flv-act time{flex:0 0 auto}
+.flv-act .flv-row .flv-btn.sm{flex:1 1 0;min-width:0}
+/* Formulare (Profil/Dating): klare Zeilen, Alter/Umkreis-Dreierreihe */
+.flv-label{margin-top:13px}
+.flv-row>div{min-width:0}
+.flv-row>div .flv-label{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.flv-row>div .flv-input,.flv-row>div .flv-select{padding-inline:9px}
+.flv-check{gap:11px;padding:10px 12px;border:1px solid var(--line);
+ border-radius:14px;background:var(--card);color:var(--txt)}
+.flv-check input{width:22px;height:22px}
+/* Dating-Karte: Foto gedeckelt, damit Name/Swipe ohne Scrollen sichtbar
+   sind; Melden/Blockieren/Ausschalten bleiben darunter erreichbar */
+.flv-dphoto{max-height:46dvh;font-size:64px}
+.flv-dbody .flv-name{margin-top:0;font-size:21px}
+.flv-dbody .flv-user{overflow-wrap:anywhere;line-height:1.4}
+.flv-swipe button{display:grid;place-items:center;line-height:1}
+.flv-swipe button span{font-size:10px;font-weight:800;line-height:1.2}
+.flv-swipe button:disabled{opacity:.5}
+/* Flivo: Vorschlaege umbrechen statt seitlich abgeschnitten zu sein */
+.flv-flivo-chips{flex-wrap:wrap;overflow-x:visible}
+.flv-flivo-panel{height:min(82dvh,640px)}
+.flv-toast{max-width:calc(100vw - 24px);overflow-wrap:anywhere}
+@media(max-width:430px){
+ .flv-seg button{font-size:12.5px;padding-inline:2px}
+ .flv-person{gap:9px}
+ .flv-dphoto{max-height:44dvh}
+}
+@media(max-width:360px){
+ .flv{padding-left:max(8px,env(safe-area-inset-left));
+  padding-right:max(8px,env(safe-area-inset-right))}
+ .flv-tabs{gap:3px}
+ .flv-badge{padding:0 4px;font-size:10.5px}
+ .flv-ava{width:82px;height:82px;font-size:34px}
+ .flv-seg{gap:5px}
+ .flv-seg button{font-size:12px}
+ .flv-person{gap:8px}
+ .flv-person .flv-ava.sm{width:40px;height:40px;font-size:17px}
+ .flv-chat-card .flv-ava.sm{width:36px;height:36px;font-size:15px}
+ .flv-swipe{gap:10px}
+ .flv-swipe button{width:52px;height:52px;font-size:21px}
+}
+@media(max-height:560px){
+ .flv-dphoto{max-height:38dvh}
+ .flv-hero{padding-top:14px}
+ .flv-ava{width:74px;height:74px;font-size:30px}
+}
