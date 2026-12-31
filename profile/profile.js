@@ -758,6 +758,93 @@
     });
     return out;
   }
+  /* Snapshot 77 (3161-3170): YouTube-Profil-Links oeffnen in
+     Flivanto (YT-Bereich), nie extern per target=_blank. Echtes
+     Video (watch/youtu.be/shorts/live/embed, ID exakt 11 Zeichen)
+     geht als {type:'flivanto:open-youtube-video',videoId} an die
+     Shell (parent), jeder andere echte YouTube-Link (Kanal,
+     Playlist, Suche, Clip, watch ohne gueltige ID, ...) als
+     {type:'flivanto:open-youtube-link',url}. Strikt: nur https,
+     keine Zugangsdaten, kein Fremd-Port und als Host nur exakt
+     youtu.be oder (Sub-)Domain youtube.com/youtube-nocookie.com
+     wie im YT-Bereich - youtube.com.evil.example,
+     evil-youtube.com, notyoutube.com oder youtu.be.evil.example
+     sind KEINE YouTube-Links und bleiben normale externe Links
+     wie bisher. Die Vorschau im Link-Editor nutzt dieselbe
+     Pruefung, damit Testen den Editor-Entwurf nicht per
+     Tab-Wechsel verliert. */
+  function youtubeProfileLink(url) {
+    var u;
+    try { u = new URL(String(url == null ? '' : url)); }
+    catch (e) { return null; }
+    if (u.protocol !== 'https:' || u.username || u.password ||
+        u.port) return null;
+    var host = u.hostname.toLowerCase();
+    if (host === 'youtu.be') {
+      var sm = u.pathname.match(/^\/([A-Za-z0-9_-]{11})\/?$/);
+      return sm ? { videoId: sm[1] } : { url: u.href };
+    }
+    if (!/(^|\.)youtube\.com$/.test(host) &&
+        !/(^|\.)youtube-nocookie\.com$/.test(host)) return null;
+    if (u.pathname === '/watch') {
+      var v = u.searchParams.get('v');
+      return v && /^[A-Za-z0-9_-]{11}$/.test(v)
+        ? { videoId: v } : { url: u.href };
+    }
+    var mm = u.pathname.match(/^\/(shorts|live|embed)\/([A-Za-z0-9_-]{11})\/?$/);
+    /* videoseries/live_stream sind 11 Zeichen, aber keine Video-ID. */
+    if (mm && mm[2] !== 'videoseries' && mm[2] !== 'live_stream') {
+      return { videoId: mm[2] };
+    }
+    return { url: u.href };
+  }
+  /* YouTube: kein target=_blank, dafuer Markierung fuer den
+     Klick-Handler; andere Links unveraendert extern. */
+  function profileLinkAttrs(url) {
+    return youtubeProfileLink(url)
+      ? ' data-yt-profile-link="1"' : ' target="_blank"';
+  }
+  function openYoutubeProfileLink(url) {
+    var yt = youtubeProfileLink(url);
+    if (!yt) return false;
+    if (typeof window !== 'undefined' && parent === window) {
+      location.href = '../create/index.html#youtube&' + (yt.videoId
+        ? 'v=' + yt.videoId : 'link=' + encodeURIComponent(yt.url));
+      return true;
+    }
+    try {
+      parent.postMessage(yt.videoId
+        ? { type: 'flivanto:open-youtube-video', videoId: yt.videoId }
+        : { type: 'flivanto:open-youtube-link', url: yt.url },
+        location.origin);
+    } catch (e) { /* ehrlich nichts vortaeuschen */ }
+    return true;
+  }
+  function ytProfileLinkClick(a) {
+    return function (ev) {
+      /* Rechtsklick (Menue/Kopieren) nicht abfangen; Mittelklick
+         (auxclick, Taste 1) oeffnet sonst doch extern. */
+      if (typeof ev.button === 'number' && ev.button > 1) return;
+      if (ev.type === 'auxclick' && ev.button !== 1) return;
+      /* click+auxclick fuer denselben Mittelklick nur einmal senden. */
+      var now = Date.now(), last = a._ytOpenLast;
+      if (last && now - last.t < 400 && last.type !== ev.type) {
+        ev.preventDefault(); return;
+      }
+      if (openYoutubeProfileLink(a.getAttribute('href'))) {
+        a._ytOpenLast = { t: now, type: ev.type };
+        ev.preventDefault();
+      }
+    };
+  }
+  function bindYoutubeProfileLinks(root) {
+    if (!root || !root.querySelectorAll) return;
+    root.querySelectorAll('a[data-yt-profile-link]').forEach(function (a) {
+      var open = ytProfileLinkClick(a);
+      a.addEventListener('click', open);
+      a.addEventListener('auxclick', open);
+    });
+  }
   /* Snapshot 54 (862): Bio nur als echter, getrimmter Text - Leerzeichen
      sind keine Bio, Zeilenumbrueche bleiben (CSS pre-wrap). */
   function bioText(me, pv) {
@@ -1598,8 +1685,9 @@
             interestList.map(function (i) {
               return '<span>' + esc(i) + '</span>'; }).join('') + '</div>' : '') +
           (links.length ? '<div class="flv-links">' + links.map(function (l) {
-              return '<a href="' + esc(l.url) + '" target="_blank" ' +
-                'rel="noopener noreferrer nofollow" title="' + esc(l.url) +
+              return '<a href="' + esc(l.url) + '"' +
+                profileLinkAttrs(l.url) +
+                ' rel="noopener noreferrer nofollow" title="' + esc(l.url) +
                 '">🔗 ' + esc(l.label) + ' <small>' +
                 esc(new URL(l.url).hostname.replace(/^www\./, '')) +
                 '</small></a>';
@@ -1687,6 +1775,8 @@
           openProfileSetup(b.getAttribute('data-strength-goto'));
         });
       });
+      /* Snapshot 77: YouTube-Profil-Links in Flivanto oeffnen. */
+      bindYoutubeProfileLinks(el);
       var heroAva = $('#flv-hero-avatar-btn');
       if (heroAva) heroAva.addEventListener('click', function () {
         openProfileSetup('avatar');
@@ -1904,7 +1994,8 @@
       'id="flv-links-count"></span></label>' +
       '<p class="flv-note">Max. 5 Links, nur https://-Adressen ' +
       '(Domain ohne https:// geht auch, wird ergänzt). Sie stehen ' +
-      'in deinem Profil und öffnen in einem neuen Tab.</p>' +
+      'in deinem Profil. YouTube-Links öffnen in Flivanto im ' +
+      'YT-Bereich, andere Links in einem neuen Tab.</p>' +
       '<div id="flv-link-rows">' +
       (curLinks.length ? curLinks.map(linkRowHtml).join('') : linkRowHtml(null)) +
       '</div>' +
@@ -1977,8 +2068,11 @@
         var safeUrl = rawUrl ? safeProfileLink(normalizeLinkInput(rawUrl)) : null;
         if (pvEl) {
           pvEl.innerHTML = !rawUrl ? ''
-            : safeUrl ? '✓ <a href="' + esc(safeUrl) + '" target="_blank" ' +
-              'rel="noopener noreferrer nofollow">Testen: ' +
+            : safeUrl ? '✓ <a href="' + esc(safeUrl) + '"' +
+              profileLinkAttrs(safeUrl) +
+              ' rel="noopener noreferrer nofollow">' +
+              (youtubeProfileLink(safeUrl)
+                ? 'Testen in Flivanto: ' : 'Testen: ') +
               esc(new URL(safeUrl).hostname.replace(/^www\./, '')) + '</a>'
             : '⚠️ Keine gültige https-Adresse.';
           pvEl.classList.toggle('bad', !!rawUrl && !safeUrl);
@@ -1991,7 +2085,19 @@
           !row.querySelector('[data-link-label]').value.trim();
       });
     }
+    /* Snapshot 77: Vorschau-YouTube-Link in Flivanto testen -
+       Delegation, weil syncLinkTools die Vorschau neu schreibt.
+       Kein syncLinkTools/Refresh hier: der Entwurf bleibt stehen. */
+    function previewYtClick(ev) {
+      var a = ev.target.closest
+        ? ev.target.closest('a[data-yt-profile-link]') : null;
+      if (!a) return false;
+      ytProfileLinkClick(a)(ev);
+      return true;
+    }
+    rowsBox.addEventListener('auxclick', previewYtClick);
     rowsBox.addEventListener('click', function (ev) {
+      if (previewYtClick(ev)) return;
       var row = ev.target.closest ? ev.target.closest('.flv-link-row') : null;
       if (!row) return;
       if (ev.target.closest('[data-link-del]')) {
@@ -5734,7 +5840,7 @@
       [/einstellung|passwort|sichtbarkeit|blockiert|abo|sitzung|gerät|daten export|konto löschen|deaktivieren/, 'Im Profil unter „Einstellungen“ stellst du Sichtbarkeit ein, siehst Konto-Status, Blockierte, Abos und angemeldete Geräte, änderst dein Passwort und kannst deine Daten exportieren.',
         { label: '⚙️ Einstellungen öffnen', view: 'profile' }],
       [/admin|moderator/, 'Einen Admin-Bereich sieht nur das geschützte Haupt-Admin-Konto mit Admin-Rang in seinem eigenen Profil – es gibt nur diesen einen Admin. Öffentlich ist kein Rang erkennbar – es gibt keine Admin-Abzeichen.', null],
-      [/profil|bio|stadt zeigen|profilbild|banner|highlight|beitrag/, 'In deinem Profil kannst du über „Profil bearbeiten“ Anzeigename, Bio, Interessen, Stadt-/Entfernungs-Anzeige, Profilbild und Banner (Avatar antippen oder „Profilbild einrichten“, fotografieren oder Bild wählen, Zuschnitt ziehen/zoomen/drehen, hochladen oder entfernen – gespeichert erst nach Server-Bestätigung; das Bild wird lokal zugeschnitten/komprimiert, EXIF/GPS werden nicht mitgesendet) sowie bis zu 5 Links (nur https) ändern. Beiträge, Highlights (max. 3 angepinnt), Gelikt/Gemerkt und gemerkte YouTube-Videos stehen unter deinem Profil; Follower/Gefolgt antippen öffnet die echten Listen. Benutzername, Geburtstag und Stadt selbst sind fest.',
+      [/profil|bio|stadt zeigen|profilbild|banner|highlight|beitrag/, 'In deinem Profil kannst du über „Profil bearbeiten“ Anzeigename, Bio, Interessen, Stadt-/Entfernungs-Anzeige, Profilbild und Banner (Avatar antippen oder „Profilbild einrichten“, fotografieren oder Bild wählen, Zuschnitt ziehen/zoomen/drehen, hochladen oder entfernen – gespeichert erst nach Server-Bestätigung; das Bild wird lokal zugeschnitten/komprimiert, EXIF/GPS werden nicht mitgesendet) sowie bis zu 5 Links (nur https; YouTube-Links öffnen in Flivanto im YT-Bereich, andere in einem neuen Tab) ändern. Beiträge, Highlights (max. 3 angepinnt), Gelikt/Gemerkt und gemerkte YouTube-Videos stehen unter deinem Profil; Follower/Gefolgt antippen öffnet die echten Listen. Benutzername, Geburtstag und Stadt selbst sind fest.',
         { label: '👤 Profil öffnen', view: 'profile' }],
       [/standort|koordinaten|adresse|entfernung/, 'Deine genaue Adresse und deine Koordinaten werden nie gezeigt. Im Dating sehen andere nur deine Stadt und eine ungefähre Entfernung – und nur, wenn dein Dating aktiv ist.', null],
       [/melden|blockier|unmatch|match aufheben/, 'Ein Dating-Profil kannst du direkt auf der Karte melden oder blockieren. Einen Match hebst du im Chat über „•••“ auf, der Chat wird dann geschlossen.', null],
