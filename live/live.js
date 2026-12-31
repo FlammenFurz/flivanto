@@ -16,12 +16,12 @@
     room: null, me: null, rooms: [], localStream: null, screenStream: null,
     facingMode: 'user', micOn: true, cameraOn: true, pollTimer: null, heartbeatTimer: null,
     afterSignal: 0, afterMessage: 0, peers: new Map(), iceServers: [{urls:'stun:stun.l.google.com:19302'}],
-    guestRequested: false, guestCheckAt: 0, mediaPromise: null, mediaRestarting: false, videoWatchdog: null, micAvailable: false, cameraAvailable: false, mediaNotice: '', likeQueue: 0, likeTimer: null, selectedFrom: null, busy: false, catalogSig:'', gameSig:'', battleSig:'', battleRooms:[], battleRoomsAt:0
+    guestRequested: false, hostFollow: null, layout: 'host-right', tileOrder: [], arrangeMode: false, arrangePick: null, guestCheckAt: 0, mediaPromise: null, mediaRestarting: false, videoWatchdog: null, micAvailable: false, cameraAvailable: false, mediaNotice: '', likeQueue: 0, likeTimer: null, selectedFrom: null, busy: false, catalogSig:'', gameSig:'', battleSig:'', battleRooms:[], battleRoomsAt:0
   };
 
   const els = {
     lobby: $('#lobbyView'), roomView: $('#roomView'), roomList: $('#roomList'), roomCount: $('#roomCount'),
-    lobbyMessage: $('#lobbyMessage'), title: $('#liveTitle'), preview: $('#localPreview'), previewWrap: $('#previewWrap'), previewEmpty: $('#previewEmpty'), previewEmptyTitle: $('#previewEmptyTitle'), previewEmptyText: $('#previewEmptyText'),
+    lobbyMessage: $('#lobbyMessage'), title: $('#liveTitle'), preview: $('#localPreview'), previewBg: $('#localPreviewBg'), previewWrap: $('#previewWrap'), previewEmpty: $('#previewEmpty'), previewEmptyTitle: $('#previewEmptyTitle'), previewEmptyText: $('#previewEmptyText'),
     mediaInfo: $('#mediaInfo'), connectionDot: $('#connectionDot'), connectionText: $('#connectionText'),
     roomTitle: $('#roomTitle'), roomMeta: $('#roomMeta'), roleBadge: $('#roleBadge'), likeCount: $('#likeCount'),
     stage: $('#stage'), grid: $('#videoGrid'), stageEmpty: $('#stageEmpty'), hearts: $('#heartLayer'),
@@ -32,7 +32,11 @@
     giftGrid: $('#giftGrid'), giftMessage: $('#giftMessage'), toast: $('#toast'),
     battleBody: $('#battleBody'), battleStatus: $('#battleStatus'), giftStrip: $('#giftStrip'),
     guestCount: $('#guestCount'), gameHint: $('#gameHint'),
-    micBtn: $('#micBtn'), cameraBtn: $('#cameraBtn'), guestBtn: $('#guestBtn'), endBtn: $('#endBtn')
+    micBtn: $('#micBtn'), cameraBtn: $('#cameraBtn'), guestBtn: $('#guestBtn'), endBtn: $('#endBtn'),
+    hostAvatar: $('#hostAvatar'), hostName: $('#hostName'), hostHearts: $('#hostHearts'),
+    followHostBtn: $('#followHostBtn'), viewerPill: $('#viewerPill'),
+    rankChip: $('#rankChip'), guestReqChip: $('#guestReqChip'), guestReqBar: $('#guestReqBar'),
+    toolsBtn: $('#toolsBtn'), toolsMenu: $('#toolsMenu')
   };
 
   function esc(v){return String(v ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
@@ -41,6 +45,73 @@
   function toast(text){
     els.toast.textContent = text; els.toast.classList.add('show');
     clearTimeout(toast.t); toast.t = setTimeout(()=>els.toast.classList.remove('show'),3200);
+  }
+  function setImmersive(on){
+    document.documentElement.classList.toggle('in-room',!!on);
+    document.body.classList.toggle('in-room',!!on);
+    if(!on) $$('.panel.sheet-open').forEach(el=>el.classList.remove('sheet-open'));
+    if(window.parent!==window)
+      window.parent.postMessage({type:'flivanto:live-immersive',on:!!on},location.origin);
+  }
+  function openSheet(sel){
+    const el=$(sel); if(!el) return null;
+    const was=el.classList.contains('sheet-open');
+    $$('.panel.sheet-open').forEach(el2=>el2.classList.remove('sheet-open'));
+    if(!was) el.classList.add('sheet-open');
+    return was?null:el;
+  }
+  function loadLayoutPrefs(){
+    try{
+      const l = localStorage.getItem('flivanto-live-layout');
+      if(['host-right','grid','host-top'].includes(l)) state.layout = l;
+      const o = JSON.parse(localStorage.getItem('flivanto-live-tile-order') || '[]');
+      if(Array.isArray(o)) state.tileOrder = o.map(Number).filter(Number.isFinite);
+    }catch(e){}
+    applyLayout();
+  }
+  function applyLayout(){
+    els.stage.dataset.layout = state.layout;
+    $$('[data-layout-btn]').forEach(b=>{
+      const on = b.dataset.layoutBtn === state.layout;
+      b.setAttribute('aria-checked',String(on));
+      const check = b.querySelector('[data-layout-check]');
+      if(check) check.textContent = on ? '✓' : '';
+    });
+  }
+  function setLayout(mode){
+    if(!['host-right','grid','host-top'].includes(mode)) return;
+    state.layout = mode; applyLayout(); renderTiles();
+    try{ localStorage.setItem('flivanto-live-layout',mode); }catch(e){}
+    toast(mode === 'grid' ? 'Layout: Raster gleich groß.' : mode === 'host-top' ? 'Layout: Host oben, Gäste unten.' : 'Layout: Host groß, Gäste rechts.');
+  }
+  function saveTileOrder(){
+    try{ localStorage.setItem('flivanto-live-tile-order',JSON.stringify(state.tileOrder)); }catch(e){}
+  }
+  function setArrangeMode(on){
+    state.arrangeMode = !!on; state.arrangePick = null;
+    els.stage.classList.toggle('arrange-mode',state.arrangeMode);
+    const btn = $('#arrangeBtn');
+    if(btn) btn.setAttribute('aria-pressed',String(state.arrangeMode));
+    $$('.video-tile',els.grid).forEach(t=>t.classList.remove('arrange-pick'));
+    if(state.arrangeMode) toast('Anordnen: zwei Gast-Kacheln antippen, sie tauschen den Platz.');
+  }
+  function arrangeTap(tile){
+    const id = Number(tile.dataset.userId);
+    if(!id) return;
+    if(state.arrangePick === null){
+      state.arrangePick = id; tile.classList.add('arrange-pick');
+      toast('Erste Kachel gewählt. Jetzt die zweite antippen.');
+      return;
+    }
+    if(state.arrangePick === id){ setArrangeMode(false); toast('Anordnen beendet.'); return; }
+    const current = $$('.video-tile',els.grid).map(t=>Number(t.dataset.userId));
+    const a = current.indexOf(state.arrangePick), b = current.indexOf(id);
+    if(a >= 0 && b >= 0){
+      [current[a],current[b]] = [current[b],current[a]];
+      state.tileOrder = current; saveTileOrder();
+    }
+    setArrangeMode(false); renderTiles();
+    toast('Plätze getauscht und gespeichert.');
   }
   function setConnection(ok,text){
     els.connectionDot.className = 'dot ' + (ok === true ? 'ok' : ok === false ? 'bad' : '');
@@ -75,17 +146,14 @@
     return new Error('Kamera konnte nicht gestartet werden. Bitte erneut tippen.');
   }
   function videoConstraints(level = 0){
-    // Hochformat 9:16 anfordern. Die frueheren Querformat-Werte (1920x1080)
-    // wurden in der Hochformat-Buehne per object-fit:cover massiv
-    // zugeschnitten und wirkten dadurch stark gezoomt / zu nah.
-    // resizeMode:'none' verbietet zusaetzliches Crop-and-Scale des Browsers.
+    // 9:16 nur als Wunsch (ideal), niemals exact/min: exact zwingt den
+    // Browser zu Crop-and-Scale auf dem Sensor -> schmaleres Sichtfeld,
+    // Gesicht wirkt zu nah/abgeschnitten. resizeMode:'none' verbietet
+    // zusaetzliches Zuschneiden. Das ganze Bild zeigt object-fit:contain.
     const base = {facingMode:{ideal:state.facingMode},aspectRatio:{ideal:9/16},resizeMode:{ideal:'none'}};
-    // Erst echtes Hochformat erzwingen (manche Android-WebViews liefern
-    // sonst ein Querformat-Bild, das verdreht/abgeschnitten wirkt),
-    // dann stufenweise lockern, falls das Geraet es nicht kann.
-    if(level === 0) return {facingMode:{ideal:state.facingMode},width:{ideal:720,min:540},height:{ideal:1280,min:960},aspectRatio:{exact:9/16},frameRate:{ideal:30,max:60}};
-    if(level === 1) return {...base,width:{ideal:1080},height:{ideal:1920},frameRate:{ideal:30,max:60}};
-    if(level === 2) return {...base,width:{ideal:720},height:{ideal:1280},frameRate:{ideal:30}};
+    if(level === 0) return {...base,width:{ideal:720},height:{ideal:1280},frameRate:{ideal:30,max:60}};
+    if(level === 1) return {...base,width:{ideal:540},height:{ideal:960},frameRate:{ideal:30}};
+    if(level === 2) return {...base,width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30}};
     return base;
   }
   async function resetCameraZoom(track){
@@ -111,6 +179,7 @@
     // Erst alle lokalen Video-Elemente vom alten Stream loesen, damit die
     // Android-WebView Kamera/Decoder wirklich freigibt (sonst schwarz/belegt).
     if(els.preview?.srcObject) els.preview.srcObject = null;
+    if(els.previewBg?.srcObject) els.previewBg.srcObject = null;
     $$('.video-tile.local video',els.grid).forEach(video=>{ video.srcObject = null; });
   }
   function stopTracks(kind = null){
@@ -301,6 +370,7 @@
   function attachPreview(){
     const hasVideo = !!state.localStream?.getVideoTracks().some(t=>t.readyState === 'live' && !t.muted && t.enabled);
     els.preview.srcObject = hasVideo ? state.localStream : null;
+    if(els.previewBg) els.previewBg.srcObject = hasVideo ? state.localStream : null;
     els.previewWrap?.classList.toggle('has-video', hasVideo);
     els.previewEmpty.hidden = hasVideo;
     if(!hasVideo && els.previewEmptyTitle){
@@ -311,7 +381,7 @@
         : 'Aktiviere Kamera und Mikrofon für dein Live.';
     }
     els.preview.className = filterClass();
-    if(hasVideo) els.preview.play?.().catch(()=>{});
+    if(hasVideo){ els.preview.play?.().catch(()=>{}); els.previewBg?.play?.().catch(()=>{}); }
   }
   function filterClass(){ const v = $('#filterSelect').value; return v === 'none' ? '' : 'filter-' + v; }
   function updateMediaInfo(){
@@ -326,8 +396,12 @@
     state.localStream?.getVideoTracks().forEach(t=>t.enabled = state.cameraOn && state.cameraAvailable);
     els.micBtn.classList.toggle('off',!state.micOn || !state.micAvailable);
     els.cameraBtn.classList.toggle('off',!state.cameraOn || !state.cameraAvailable);
-    els.micBtn.querySelector('span').textContent = !state.micAvailable ? 'Mikro neu starten' : (state.micOn ? 'Mikro an' : 'Mikro aus');
-    els.cameraBtn.querySelector('span').textContent = !state.cameraAvailable ? 'Kamera neu starten' : (state.cameraOn ? 'Kamera an' : 'Kamera aus');
+    els.micBtn.querySelector('span').textContent = state.micOn && state.micAvailable ? 'Mikro' : 'Mikro aus';
+    els.cameraBtn.querySelector('span').textContent = state.cameraOn && state.cameraAvailable ? 'Kamera' : 'Kamera aus';
+    els.micBtn.setAttribute('aria-label', !state.micAvailable ? 'Mikrofon neu starten' : state.micOn ? 'Mikrofon ausschalten' : 'Mikrofon einschalten');
+    els.cameraBtn.setAttribute('aria-label', !state.cameraAvailable ? 'Kamera neu starten' : state.cameraOn ? 'Kamera ausschalten' : 'Kamera einschalten');
+    els.micBtn.title = els.micBtn.getAttribute('aria-label');
+    els.cameraBtn.title = els.cameraBtn.getAttribute('aria-label');
   }
   async function replaceVideoTrack(track){
     for(const peer of state.peers.values()){
@@ -436,11 +510,12 @@
   }
   function enterRoom(room){
     state.room = room; state.afterSignal = 0; state.afterMessage = 0; state.guestRequested = false;
-    els.lobby.hidden = true; els.roomView.hidden = false; els.chatList.innerHTML = '<p class="empty" id="chatEmpty">Noch keine Nachrichten. Schreib die erste!</p>'; state.battleSig='';
+    els.lobby.hidden = true; els.roomView.hidden = false; setImmersive(true); els.chatList.innerHTML = '<p class="empty" id="chatEmpty">Noch keine Nachrichten. Schreib die erste!</p>'; state.battleSig='';
     updateRoom(room); startPolling(); pollRoom();
     history.replaceState(null,'','#live/' + encodeURIComponent(room.id));
   }
   async function leaveRoom(end = false){
+    setImmersive(false); setArrangeMode(false);
     const roomId = state.room?.id;
     stopPolling(); closeAllPeers();
     try{
@@ -494,18 +569,68 @@
     els.roomMeta.textContent = `${room.host_display_name || room.host_username || 'Host'} · ${Number(room.viewer_count || 0)} Zuschauer · ${publishers(room).length}/20 im Videochat`;
     els.roleBadge.textContent = isHost() ? 'Host' : state.me?.role === 'guest' ? 'Gast' : 'Zuschauer';
     els.likeCount.textContent = '♥ ' + Number(room.likes_count || 0).toLocaleString('de-DE');
+    renderHostPill(room);
+    els.viewerPill.textContent = '👁 ' + Number(room.viewer_count || 0).toLocaleString('de-DE');
     els.endBtn.hidden = !isHost();
     els.guestBtn.hidden = isHost() || state.me?.role === 'guest';
-    els.guestBtn.querySelector('span').textContent = state.guestRequested ? 'Anfrage läuft' : 'Gast werden';
+    els.guestBtn.querySelector('span').textContent = state.guestRequested ? 'Anfrage läuft …' : 'Gast werden';
     els.guestCount.textContent = players(room).length + '/20'; renderTiles(); renderPlayers(); renderRanking(); renderBattle(); renderGame(); syncPeers();
     if(!beforePublishing && isPublisher()) enableMedia().then(()=>{ closeAllPeers(); syncPeers(); renderTiles(); }).catch(e=>toast(e.message));
   }
 
+  function hostPerson(){ return players().find(p => p.role === 'host') || null; }
+  function renderHostPill(room){
+    const name = room.host_display_name || room.host_username || 'Host';
+    els.hostName.textContent = name;
+    els.hostHearts.textContent = '♥ ' + Number(room.likes_count || 0).toLocaleString('de-DE');
+    const url = room.host_avatar_url;
+    if(url && /^(https:\/\/|\/)/.test(url)){
+      if(els.hostAvatar.dataset.url !== url){
+        els.hostAvatar.dataset.url = url;
+        els.hostAvatar.innerHTML = '<img alt="" src="' + esc(url) + '">';
+      }
+    }else{
+      delete els.hostAvatar.dataset.url;
+      els.hostAvatar.textContent = name.trim().charAt(0).toUpperCase() || 'F';
+    }
+    const local = state.hostFollow?.hostId === room.host_id ? state.hostFollow : null;
+    const following = local ? local.following
+      : (typeof room.host_following_by_me === 'boolean' ? room.host_following_by_me : null);
+    const requested = !!local?.requested;
+    els.followHostBtn.hidden = isHost();
+    els.followHostBtn.disabled = requested;
+    els.followHostBtn.classList.toggle('is-following', following === true || requested);
+    els.followHostBtn.textContent = requested ? 'Angefragt' : following ? 'Folge ich' : 'Folgen';
+    els.followHostBtn.dataset.following = following ? '1' : '0';
+  }
+  async function toggleFollowHost(){
+    const room = state.room; if(!room || isHost()) return;
+    const unfollow = els.followHostBtn.dataset.following === '1';
+    els.followHostBtn.disabled = true;
+    try{
+      const data = await api('/follow', {method:'POST',
+        body:{following_id:Number(room.host_id), action:unfollow ? 'unfollow' : 'follow'}});
+      state.hostFollow = {hostId:room.host_id, following:!unfollow && !data.requested,
+                          requested:!!data.requested};
+      toast(data.requested ? 'Follow-Anfrage gesendet.' : unfollow ? 'Entfolgt.' : 'Du folgst jetzt.');
+    }catch(e){ toast(e.message); }
+    renderHostPill(room);
+  }
   function renderTiles(){
     if(!state.room) return;
     const pubs = publishers();
-    const list = pubs.length ? pubs : players().slice(0,1);
-    els.stage.dataset.count = String(Math.max(1,Math.min(MAX_PEOPLE,list.length || 1)));
+    const host = hostPerson();
+    // Host immer als grosse Kachel links (auch ohne Kamera: Avatar ehrlich
+    // als Platzhalter), dazu nur echt publizierende Gaeste, keine Leer-Kacheln.
+    const guests = pubs.filter(p => !host || p.user_id !== host.user_id)
+      .sort((x,y)=>{
+        const ix = state.tileOrder.indexOf(Number(x.user_id));
+        const iy = state.tileOrder.indexOf(Number(y.user_id));
+        return (ix < 0 ? 999 : ix) - (iy < 0 ? 999 : iy);
+      });
+    const list = (host ? [host, ...guests] : guests).slice(0,MAX_PEOPLE);
+    els.stage.dataset.count = String(Math.max(1,list.length || 1));
+    els.stage.dataset.guests = String(Math.max(0,list.length - (host ? 1 : 0)));
     const anyVideo = list.some(p=>{
       const st = p.is_me ? (state.screenStream || state.localStream) : state.peers.get(p.user_id)?.stream;
       return !!st?.getVideoTracks().some(t=>t.readyState === 'live' && !t.muted && t.enabled);
@@ -518,21 +643,29 @@
       let tile = existing.get(id);
       if(!tile){
         tile = document.createElement('div'); tile.className = 'video-tile'; tile.dataset.userId = id;
-        tile.innerHTML = '<video autoplay playsinline></video><div class="avatar"></div><div class="tile-state"></div><div class="tile-label"></div>';
+        tile.innerHTML = '<video class="tile-bg" autoplay muted playsinline aria-hidden="true" tabindex="-1"></video><video class="tile-video" autoplay playsinline></video><div class="avatar"></div><div class="tile-state"></div><div class="tile-label"></div>';
         els.grid.appendChild(tile);
       }
       tile.classList.toggle('local',!!person.is_me);
+      tile.classList.toggle('is-host', person.role === 'host');
+      tile.classList.toggle('is-guest', person.role !== 'host');
+      tile.dataset.role = person.role;
+      tile.classList.toggle('arrange-pick', state.arrangePick === Number(person.user_id));
+      els.grid.appendChild(tile); // Reihenfolge = Host zuerst
       tile.querySelector('.avatar').textContent = initial(person);
       tile.querySelector('.tile-label').textContent = nameOf(person) + (person.role === 'host' ? ' · Host' : '');
       tile.querySelector('.tile-state').textContent = person.is_me ? 'Du' : person.role === 'host' ? '🔴 Host' : 'Gast';
-      const video = tile.querySelector('video');
+      const video = tile.querySelector('.tile-video');
+      const bg = tile.querySelector('.tile-bg');
       video.muted = !!person.is_me;
-      video.className = person.is_me ? filterClass() : '';
+      video.className = 'tile-video' + (person.is_me && filterClass() ? ' ' + filterClass() : '');
       const stream = person.is_me ? (state.screenStream || state.localStream) : state.peers.get(person.user_id)?.stream;
-      if(stream && video.srcObject !== stream) video.srcObject = stream;
-      if(!stream && video.srcObject) video.srcObject = null;
+      if(video.srcObject !== (stream || null)) video.srcObject = stream || null;
+      const bgStream = list.length === 1 ? stream : null;
+      if(bg && bg.srcObject !== (bgStream || null)) bg.srcObject = bgStream || null;
       tile.classList.toggle('has-video',!!stream?.getVideoTracks().some(t=>t.readyState === 'live' && !t.muted && t.enabled));
       video.play?.().catch(()=>{});
+      if(bgStream) bg?.play?.().catch(()=>{});
     });
     existing.forEach((tile,id)=>{ if(!keep.has(id)) tile.remove(); });
   }
@@ -542,7 +675,7 @@
     els.playerList.innerHTML = list.length ? list.map(p=>`
       <div class="player">
         <div class="player-avatar">${esc(initial(p))}</div>
-        <div><strong>${esc(nameOf(p))}</strong><small>${p.role === 'host' ? 'Host' : 'Gast'}${p.is_me ? ' · Du' : ''}</small></div>
+        <div><strong>${esc(nameOf(p))}</strong><small>${p.role === 'host' ? 'Host' : 'Gast'}${p.is_me ? ' · Du' : ''}${p.publishing ? ' · 🎥 im Video' : ' · ohne Kamera'}${Number(p.gift_coins||0) > 0 ? ' · 🎁 ' + Number(p.gift_coins).toLocaleString('de-DE') : ''}</small></div>
         <div class="player-actions">
           ${isHost() && !p.is_me && state.room.game ? `<button class="mini" data-invite-game="${p.user_id}">🎮 Einladen</button>` : ''}
           ${isHost() && !p.is_me && p.role === 'guest' ? `<button class="mini" data-remove-guest="${p.user_id}">Entfernen</button>` : ''}
@@ -558,12 +691,30 @@
       <button class="mini" data-decline="${r.user_id}">Ablehnen</button></div>`).join('');
     $$('[data-approve]',els.guestRequests).forEach(b=>b.onclick=()=>decideGuest(Number(b.dataset.approve),true));
     $$('[data-decline]',els.guestRequests).forEach(b=>b.onclick=()=>decideGuest(Number(b.dataset.decline),false));
+    const reqsAll = isHost() ? (state.room.guest_requests || []) : [];
+    els.guestReqChip.hidden = !isHost() || !reqsAll.length;
+    els.guestReqChip.textContent = '🙋 ' + reqsAll.length + (reqsAll.length === 1 ? ' Gast-Anfrage' : ' Gast-Anfragen');
+    els.guestReqBar.hidden = !isHost() || !reqsAll.length;
+    els.guestReqBar.innerHTML = reqsAll.slice(0, 2).map(r => `
+      <div class="request"><span><strong>${esc(nameOf(r))}</strong> möchte Gast werden</span>
+      <button class="mini" data-approve-bar="${r.user_id}">Annehmen</button>
+      <button class="mini" data-decline-bar="${r.user_id}">Ablehnen</button></div>`).join('')
+      + (reqsAll.length > 2 ? `<p class="guest-req-more">+${reqsAll.length - 2} weitere im Gäste-Bereich</p>` : '');
+    $$('[data-approve-bar]', els.guestReqBar).forEach(b => b.onclick = () => decideGuest(Number(b.dataset.approveBar), true));
+    $$('[data-decline-bar]', els.guestReqBar).forEach(b => b.onclick = () => decideGuest(Number(b.dataset.declineBar), false));
   }
   function renderRanking(){
     const rows = state.room?.ranking || [];
     els.ranking.innerHTML = rows.length
       ? rows.map(p=>`<li><strong>${esc(nameOf(p))}</strong> · ${Number(p.gift_coins || 0).toLocaleString('de-DE')} Coins</li>`).join('')
       : '<li class="empty">Noch keine Geschenke.</li>';
+    const top = rows[0];
+    const goal = state.room?.goal;
+    els.rankChip.textContent = top
+      ? '🏆 ' + nameOf(top) + ' · ' + Number(top.gift_coins || 0).toLocaleString('de-DE') + ' Coins'
+      : goal && Number(goal.coins) > 0
+        ? '🎯 ' + (goal.label || 'Creator-Ziel') + ' ' + Number(goal.progress || 0).toLocaleString('de-DE') + '/' + Number(goal.coins).toLocaleString('de-DE')
+        : '🎁 Noch keine Geschenke';
   }
   function addChat(m){
     if(!m || $(`[data-message-id="${m.id}"]`,els.chatList)) return;
@@ -571,11 +722,25 @@
     const div = document.createElement('div');
     div.className = 'chat-message' + (m.kind === 'gift' ? ' gift' : m.kind !== 'chat' ? ' system' : '');
     div.dataset.messageId = m.id;
-    div.innerHTML = `<strong>${esc(m.display_name || m.username || 'Flivanto')}</strong> ${esc(m.body || '')}`;
+    const name = m.display_name || m.username || 'Flivanto';
+    const avatar = m.avatar_url
+      ? `<img src="${esc(m.avatar_url)}" alt="">`
+      : esc(name.trim().charAt(0).toUpperCase() || 'F');
+    div.innerHTML = `<span class="chat-avatar" aria-hidden="true">${avatar}</span><span class="chat-body"><strong>${esc(name)}</strong>${esc(m.body || '')}</span>`;
     const nearBottom = els.chatList.scrollHeight - els.chatList.scrollTop - els.chatList.clientHeight < 90;
+    const own = Number(m.user_id) === Number(state.me?.user_id);
     els.chatList.appendChild(div);
     while(els.chatList.children.length > 120) els.chatList.firstChild.remove();
-    if(nearBottom) els.chatList.scrollTop = els.chatList.scrollHeight;
+    if(nearBottom || own) requestAnimationFrame(()=>{ els.chatList.scrollTop = els.chatList.scrollHeight; });
+  }
+  function insertEmoji(emoji){
+    const input = els.chatInput;
+    const start = input.selectionStart ?? input.value.length;
+    const end = input.selectionEnd ?? input.value.length;
+    input.value = (input.value.slice(0,start) + emoji + input.value.slice(end)).slice(0,300);
+    const pos = Math.min(start + emoji.length, input.value.length);
+    input.focus(); input.setSelectionRange(pos,pos);
+    input.dispatchEvent(new Event('input',{bubbles:true}));
   }
 
   function createPeer(peerId, incoming = false){
@@ -744,6 +909,7 @@
       try{
         const data = await api('/live/like',{method:'POST',body:{room_id:state.room.id,count}});
         els.likeCount.textContent = '♥ ' + Number(data.likes_count || 0).toLocaleString('de-DE');
+        els.hostHearts.textContent = els.likeCount.textContent;
       }catch(e){}
     },450);
   }
@@ -1016,11 +1182,11 @@
       els.roomList.scrollIntoView({behavior:'smooth',block:'start'});
       return;
     }
-    if(feature === 'hearts'){ sendHearts(); els.stage.scrollIntoView({behavior:'smooth',block:'center'}); return; }
-    if(feature === 'gifts'){ renderGifts(); els.giftMessage.textContent=''; els.giftDialog.showModal(); return; }
-    const target = {games:'#gamePanel',battle:'#battlePanel',guests:'#guestsPanel',chat:'#chatPanel'}[feature];
-    if(target) $(target)?.scrollIntoView({behavior:'smooth',block:'start'});
-    if(feature === 'chat') setTimeout(()=>els.chatInput.focus({preventScroll:true}),450);
+    if(feature === 'hearts'){ sendHearts(); return; }
+    if(feature === 'gifts'){ renderGifts(); els.giftMessage.textContent=''; if(!els.giftDialog.open) els.giftDialog.showModal(); return; }
+    if(feature === 'chat'){ $$('.panel.sheet-open').forEach(el=>el.classList.remove('sheet-open')); setTimeout(()=>els.chatInput.focus({preventScroll:true}),60); return; }
+    const target = {games:'#gamePanel',battle:'#battlePanel',guests:'#guestsPanel',ranking:'#rankingPanel'}[feature];
+    if(target) openSheet(target);
   }
 
 
@@ -1044,22 +1210,60 @@
     $('#heartBtn').onclick = sendHearts;
     $('#allGiftsBtn').onclick = () => goFeature('gifts');
     $$('[data-feature]').forEach(b=>b.onclick=()=>goFeature(b.dataset.feature));
-    $('#shareBtn').onclick = async () => {
+    async function shareLive(){
       const url = location.origin + location.pathname + '#live/' + encodeURIComponent(state.room?.id || '');
       try{ if(navigator.share) await navigator.share({title:'Flivanto Live',url}); else { await navigator.clipboard.writeText(url); toast('Live-Link kopiert.'); } }
       catch(e){}
+    }
+    $('#shareBtn').onclick = shareLive;
+    $('#overlayShareBtn').onclick = shareLive;
+    $('#overlayGuestsBtn').onclick = () => goFeature('guests');
+    $('#overlayGiftBtn').onclick = () => goFeature('gifts');
+    $('#overlayHeartBtn').onclick = sendHearts;
+    $('#closeLiveBtn').onclick = () => leaveRoom(false);
+    els.followHostBtn.onclick = toggleFollowHost;
+    els.rankChip.onclick = () => goFeature('ranking');
+    els.guestReqChip.onclick = () => goFeature('guests');
+    const emojiPicker = $('#emojiPicker'), emojiBtn = $('#emojiBtn'), sendBtn = $('#overlaySendBtn');
+    const syncSendBtn = () => { sendBtn.hidden = !els.chatInput.value.trim(); };
+    els.chatInput.addEventListener('input',syncSendBtn);
+    emojiBtn.onclick = () => {
+      emojiPicker.hidden = !emojiPicker.hidden;
+      emojiBtn.setAttribute('aria-expanded',String(!emojiPicker.hidden));
+      els.chatInput.focus({preventScroll:true});
     };
+    $$('[data-emoji]',emojiPicker).forEach(b=>b.onclick=()=>insertEmoji(b.dataset.emoji));
+    function setTools(open){
+      els.toolsMenu.hidden = !open;
+      els.toolsBtn.setAttribute('aria-expanded',String(open));
+    }
+    els.toolsBtn.onclick = e => { e.stopPropagation(); setTools(els.toolsMenu.hidden); };
+    els.toolsMenu.addEventListener('click',() => setTools(false));
+    document.addEventListener('click',e => {
+      if(!els.toolsMenu.hidden && !e.target.closest('.control-dock')) setTools(false);
+    });
+    document.addEventListener('keydown',e => {
+      if(e.key === 'Escape' && !els.toolsMenu.hidden){ setTools(false); els.toolsBtn.focus(); }
+    });
+    $$('[data-layout-btn]').forEach(b=>b.onclick=()=>setLayout(b.dataset.layoutBtn));
+    $('#arrangeBtn').onclick = () => setArrangeMode(!state.arrangeMode);
     els.stage.addEventListener('pointerdown',e=>{
-      if(e.target.closest('button,input,select,a')) return;
+      if(state.arrangeMode){
+        const tile = e.target.closest('.video-tile');
+        if(tile && !e.target.closest('button,input,select,a,.live-chat-overlay,.stage-top')) arrangeTap(tile);
+        return;
+      }
+      if(e.target.closest('button,input,select,a,.live-chat-overlay,.stage-top,.guest-req-bar')) return;
       const r = els.stage.getBoundingClientRect();
       flyHeart(e.clientX-r.left,e.clientY-r.top); queueLike();
     });
     $('#chatForm').onsubmit = async e => {
       e.preventDefault();
       const text = els.chatInput.value.trim(); if(!text || !state.room) return;
-      els.chatInput.value = '';
+      els.chatInput.value = ''; syncSendBtn();
+      emojiPicker.hidden = true; emojiBtn.setAttribute('aria-expanded','false');
       try{ await api('/live/chat',{method:'POST',body:{room_id:state.room.id,body:text}}); pollRoom(); }
-      catch(err){ toast(err.message); els.chatInput.value = text; }
+      catch(err){ toast(err.message); els.chatInput.value = text; syncSendBtn(); }
     };
     els.gameSearch.oninput = renderCatalog;
     els.gameCategory.onchange = renderCatalog;
@@ -1074,6 +1278,7 @@
       if(tab.dataset.view === 'videochat') (state.room ? els.stage : $('.camera-panel')).scrollIntoView({behavior:'smooth'});
       if(tab.dataset.view === 'live') window.scrollTo({top:0,behavior:'smooth'});
     });
+    window.addEventListener('pagehide',()=>setImmersive(false));
     window.addEventListener('beforeunload',()=>{
       if(state.room) navigator.sendBeacon?.(apiBase + '/live/leave',new Blob([JSON.stringify({room_id:state.room.id})],{type:'application/json'}));
       stopMedia();
@@ -1081,6 +1286,6 @@
     document.addEventListener('visibilitychange',()=>{ if(!document.hidden && state.room) pollRoom(); });
   }
 
-  bind(); renderGifts(); renderCatalog(); loadRooms();
+  bind(); loadLayoutPrefs(); renderGifts(); renderCatalog(); loadRooms();
   window.FlivantoLive = {loadRooms,startLive,joinRoom,leaveRoom,enableMedia,retryMicrophone,retryCamera,flipCamera,fullMediaRestart,state};
 })();
