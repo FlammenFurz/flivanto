@@ -1194,7 +1194,8 @@
     var isYoutube = host === 'youtu.be' ||
       host === 'youtube.com' || /\.youtube\.com$/.test(host) ||
       host === 'youtube-nocookie.com' ||
-      /\.youtube-nocookie\.com$/.test(host);
+      /\.youtube-nocookie\.com$/.test(host) ||
+      host === 'youtubekids.com' || /\.youtubekids\.com$/.test(host); // 88 (4282): Kids in Flivanto
     if (!isYoutube) return null;
     var id = null;
     if (host === 'youtu.be') {
@@ -5962,7 +5963,7 @@
   }
   function pauseDating() {
     confirmAction('Dating pausieren?',
-      'Du wirst sofort unsichtbar. Alle Matches und Match-Chats werden beendet und kommen beim Wieder-Einschalten nicht zurück.',
+      'Du wirst sofort unsichtbar. Alle Matches und Match-Chats werden beendet und kommen beim Wieder-Einschalten nicht zurück. Dein grober Standort wird gelöscht – Standort gibt es nur für Dating.',
       'Ja, pausieren', function () {
         return api('/dating/profile', { method: 'POST',
           body: { dating_visible: false } }).then(function () {
@@ -6024,7 +6025,7 @@
             ? 'Deine Stadt: ' + city + ' – „Stadt anzeigen“ ist noch aus. Erst im Dating-Profil einschalten, dann geht Dating.'
             : 'Stadt fehlt noch – sie wird automatisch ermittelt und ist hier nicht änderbar. Ohne Stadt bleibt Dating aus.'],
       [!!(p && isTrue(p.profile_created) && isTrue(p.has_location)),
-        'Grober Standort aktiviert (genaue Koordinaten werden nie gezeigt)'],
+        'Grober Standort nur für Dating aktiviert (genaue Koordinaten werden nie gezeigt, Dating aus löscht ihn)'],
       [!!(p && isTrue(p.dating_visible) && !isTrue(p.dating_suspended)),
         p && isTrue(p.dating_suspended)
           ? 'Dating von der Moderation pausiert'
@@ -6161,6 +6162,7 @@
       radiusRow.appendChild(label);
       body.appendChild(radiusRow);
     }
+    body.appendChild(likesBoxEl());
     var cardsBox = el('div');
     cardsBox.id = 'flvc-dating-cards';
     cardsBox.appendChild(loadingBox('Profile werden geladen …'));
@@ -6326,6 +6328,102 @@
       }
     });
   }
+
+  /* Snapshot 88 (4243/4245): Premium "Wer mag mich" + Swipe-Geste.
+     Ohne Premium nur Anzahl, keine Namen (Server). */
+  function likesBoxEl() {
+    var box = el('div', 'flvc-card');
+    var btn = el('button', 'flvc-btn ghost', '💘 Wer mag mich?');
+    btn.type = 'button';
+    var list = el('div');
+    btn.addEventListener('click', function () {
+      btn.disabled = true; btn.textContent = 'Lädt …';
+      api('/dating/likes').then(function (r) {
+        btn.disabled = false; btn.textContent = '💘 Wer mag mich?';
+        list.replaceChildren();
+        var count = Number(r && r.count) || 0;
+        var label = (r && r.truncated) ? '50+' : String(count);
+        if (!isTrue(r && r.premium)) {
+          list.appendChild(el('p', 'flvc-note', '🔒 ' + (count
+            ? label + (count === 1 ? ' Person mag' : ' Personen mögen') +
+              ' dich. Wer genau, siehst du mit ⭐ Premium (Shop, Coins/Diamanten).'
+            : 'Noch mag dich niemand – oder alle sind schon entschieden. Mit ⭐ Premium würdest du hier sehen, wer dich mag.')));
+          return;
+        }
+        var profiles = Array.isArray(r.profiles) ? r.profiles : [];
+        if (!profiles.length) {
+          list.appendChild(el('p', 'flvc-note',
+            '⭐ Premium aktiv. Noch mag dich niemand, zu dem du dich nicht schon entschieden hast.'));
+          return;
+        }
+        list.appendChild(el('p', 'flvc-note', '⭐ Premium: ' + label +
+          ' mögen dich. ❤️ zurück = Match, dann nur Sprachnachricht.'));
+        profiles.forEach(function (c) {
+          if (validId(c.id) == null) return;
+          var row = el('div', 'flvc-dating-head');
+          row.appendChild(avatar(c, true));
+          var meta = [strictAge(c.age) != null ? strictAge(c.age) + ' Jahre' : '',
+            cityVisible(c) ? '📍 ' + cityVisible(c) : '',
+            distanceVisible(c)].filter(Boolean).join(' · ');
+          var who = el('div');
+          who.appendChild(el('b', null, nameOf(c) +
+            (isTrue(c.super_like) ? ' 💘' : '')));
+          who.appendChild(el('p', 'flvc-dating-meta', meta));
+          row.appendChild(who);
+          var yes = el('button', 'flvc-btn primary', '❤️');
+          yes.type = 'button';
+          yes.setAttribute('aria-label', nameOf(c) + ' zurück liken');
+          yes.addEventListener('click', function () {
+            swipeCard(c, true, false, yes); row.remove(); });
+          var no = el('button', 'flvc-btn ghost', '✕');
+          no.type = 'button';
+          no.setAttribute('aria-label', nameOf(c) + ' überspringen');
+          no.addEventListener('click', function () {
+            swipeCard(c, false, false, no); row.remove(); });
+          row.appendChild(yes); row.appendChild(no);
+          list.appendChild(row);
+        });
+      }).catch(function (e) {
+        btn.disabled = false; btn.textContent = '💘 Wer mag mich?';
+        toast(e.message);
+      });
+    });
+    box.appendChild(btn);
+    box.appendChild(list);
+    return box;
+  }
+  /* Karte ziehen: rechts Like, links Nein. Knoepfe bleiben. */
+  function bindSwipeGesture(wrap, card) {
+    var startX = 0, startY = 0, dx = 0, dragging = false;
+    wrap.style.touchAction = 'pan-y';
+    wrap.addEventListener('pointerdown', function (ev) {
+      if (ev.target.closest('button, a, input, select, textarea, img')) return;
+      dragging = true; dx = 0; startX = ev.clientX; startY = ev.clientY;
+      try { wrap.setPointerCapture(ev.pointerId); } catch (e) {}
+    });
+    wrap.addEventListener('pointermove', function (ev) {
+      if (!dragging) return;
+      dx = ev.clientX - startX;
+      if (Math.abs(ev.clientY - startY) > 90 && Math.abs(dx) < 30) {
+        dragging = false; wrap.style.transform = ''; return;
+      }
+      wrap.style.transform = 'translateX(' + dx + 'px) rotate(' +
+        (dx / 18) + 'deg)';
+      wrap.classList.toggle('swipe-like', dx > 40);
+      wrap.classList.toggle('swipe-no', dx < -40);
+    });
+    var end = function () {
+      if (!dragging) return;
+      dragging = false;
+      wrap.classList.remove('swipe-like', 'swipe-no');
+      wrap.style.transform = '';
+      if (dx > 90) swipeCard(card, true, false, null);
+      else if (dx < -90) swipeCard(card, false, false, null);
+      dx = 0;
+    };
+    wrap.addEventListener('pointerup', end);
+    wrap.addEventListener('pointercancel', end);
+  }
   function renderDatingCards() {
     var box = $('flvc-dating-cards');
     if (!box) return;
@@ -6490,7 +6588,8 @@
     actions.appendChild(superLike);
     wrap.appendChild(actions);
     wrap.appendChild(el('p', 'flvc-note',
-      'Sprachnachrichten gehen erst, wenn ihr euch gegenseitig liked (Match). Text geht im Dating nicht.'));
+      'Karte ziehen: rechts ❤️ Like, links ✕ Nein. Sprachnachrichten gehen erst, wenn ihr euch gegenseitig liked (Match). Text geht im Dating nicht.'));
+    bindSwipeGesture(wrap, card);
     return wrap;
   }
   function swipeCard(card, liked, superLike, btn) {

@@ -433,3 +433,8 @@ button.flvc-ava{border:0;padding:0;font:inherit;cursor:pointer}
 .flvc-voice-meta{font-size:12px;font-weight:700;opacity:.85}
 .flvc-voice-actions{display:flex;gap:6px;flex-wrap:wrap}
 .flvc-voice-actions .flvc-btn{min-height:36px;padding:6px 10px;font-size:13px}
+
+/* Snapshot 88 (4245): Swipe-Geste Dating-Karte */
+.flvc-dating-card{transition:transform .18s ease;will-change:transform}
+.flvc-dating-card.swipe-like{outline:3px solid #ff4d8d}
+.flvc-dating-card.swipe-no{outline:3px solid var(--line,#888)}
