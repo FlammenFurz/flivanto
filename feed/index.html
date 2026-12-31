@@ -2,7 +2,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#07031a"><meta name="color-scheme" content="dark">
 <title>Flivanto Home</title>
-<meta name="description" content="Flivanto Home: Live, YouTube, Chaträume, Freunde, Spiele-Raum mit 7 Spielen (Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino und Memory) und Profil.">
+<meta name="description" content="Flivanto Home: Live, YouTube, Chaträume, Freunde, Spiele-Raum mit 8 Spielen (Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz) und Profil.">
 <script>document.documentElement.classList.add('js-anim')</script>
 <style>
 *{box-sizing:border-box}html{background:#07031a;color-scheme:dark}html,body{margin:0;background:#07031a;color:#fff;font-family:system-ui,sans-serif;overscroll-behavior-y:contain;overflow-x:hidden;overflow-x:clip}
@@ -62,7 +62,7 @@ h1 .grad{background:linear-gradient(90deg,#ff2e88,#7b2bff,#22c8ff,#ff2e88);-webk
 .badge.neutral{background:#ffffff26;color:#e6e1ff;font-weight:700}
 .js-anim .badge:not(.neutral):not([hidden]){animation:badgePulse 1.8s ease-in-out infinite}
 @keyframes badgePulse{0%,100%{transform:scale(1);box-shadow:0 0 0 0 #ff003366}50%{transform:scale(1.05);box-shadow:0 0 0 7px #ff003300}}
-#gamesMeta{-webkit-line-clamp:10} /* 61 (1505): 7 Spiele mit Spielerzahlen, nichts abschneiden */
+#gamesMeta{-webkit-line-clamp:10} /* 62 (1605): 8 Spiele mit Spielerzahlen, nichts abschneiden */
 /* 59 (1306): ehrliche Stand-Zahlen nie abschneiden (lange Host-/Freunde-Zeilen auf schmalen Handys) */
 .meta{margin:-6px 0 14px;color:#9fd8ff;font-size:13.5px;line-height:1.35;min-height:18px;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
 /* Snapshot 47 (160): Platz fuer die Stand-Zeile ist immer reserviert,
@@ -144,7 +144,7 @@ body.anim-off .card .ico,body.anim-off .card .btn,body.anim-off .card .btn::afte
 <noscript><p class="statusline">Bitte JavaScript aktivieren – sonst gehen die Bereiche hier nicht.</p></noscript>
 <button type="button" class="card live" id="cLive" aria-describedby="liveMeta" aria-label="Live öffnen: live gehen oder echte Lives ansehen"><span class="badge" id="liveBadge" hidden></span>
  <span class="ico" aria-hidden="true">🎥</span><span class="h">Live</span>
- <span class="p">Live gehen oder echte Lives ansehen – mit Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Videochat.</span><span class="liveHosts" id="liveHosts" hidden aria-hidden="true"></span><span class="meta" id="liveMeta"></span>
+ <span class="p">Live gehen oder echte Lives ansehen – mit Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory, Quiz und Videochat.</span><span class="liveHosts" id="liveHosts" hidden aria-hidden="true"></span><span class="meta" id="liveMeta"></span>
  <span class="btn" id="liveBtn">Jetzt live gehen →</span></button>
 <button type="button" class="card yt" id="cYt" aria-describedby="ytMeta" aria-label="YouTube in Flivanto öffnen: suchen, Link einfügen und Videos merken">
  <span class="ico" aria-hidden="true"><svg class="ytmark" viewBox="0 0 28 20" focusable="false"><rect width="28" height="20" rx="5" fill="#f00"/><path d="M11 5.5v9l8-4.5z" fill="#fff"/></svg></span>
@@ -163,9 +163,9 @@ body.anim-off .card .ico,body.anim-off .card .btn,body.anim-off .card .btn::afte
  <span class="ico" aria-hidden="true">💘</span><span class="h">Dating</span>
  <span class="p">Dein Dating-Profil ist da – entdecke Menschen in deiner Nähe. Genaue Adresse oder Koordinaten sieht niemand.</span><span class="meta" id="datingMeta"></span>
  <span class="btn">Dating öffnen →</span></button>
-<button type="button" class="card games" id="cGames" aria-describedby="gamesMeta" aria-label="Spiele-Raum öffnen: Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino und Memory, 7 Spiele">
+<button type="button" class="card games" id="cGames" aria-describedby="gamesMeta" aria-label="Spiele-Raum öffnen: Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz, 8 Spiele">
  <span class="ico" aria-hidden="true">🎮</span><span class="h">Spiele-Raum</span>
- <span class="p" id="gamesText">Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau 🃏, Domino 🁢 und Memory 🧠 – die 7 Spiele im Live oder ohne Stream im Raum.</span><span class="meta" id="gamesMeta">7 Spiele</span>
+ <span class="p" id="gamesText">Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau 🃏, Domino 🁢, Memory 🧠 und Quiz ❓ – die 8 Spiele im Live oder ohne Stream im Raum.</span><span class="meta" id="gamesMeta">8 Spiele</span>
  <span class="btn">Jetzt spielen →</span></button>
 <button type="button" class="card profil" id="cProfil" aria-describedby="profilMeta" aria-label="Profil öffnen: dein Profil und Posteingang">
  <span class="ico" id="profilIco" aria-hidden="true">👤</span><span class="h">Profil</span>
@@ -235,19 +235,17 @@ function setPeopleStack(id,people){const box=$(id);if(!box)return;box.innerHTML=
    s.textContent=(name[0]||'?').toUpperCase();box.appendChild(s)}});
  box.hidden=false}
 function setLiveHosts(live){setPeopleStack('liveHosts',live)}
-// Snapshot 61 (1501-1510, KI1): Genau 7 Spiele – „Mensch ärgere
-// dich nicht“, „Vier gewinnt“, „Tic-Tac-Toe“, „Kniffel“,
-// „Mau-Mau“ 🃏, „Domino“ 🁢 (bleiben) und „Memory“ 🧠 (neu,
-// echt gebaut). Home nennt nur diese sieben und leitet nie eine
-// Gesamtzahl aus dem Katalog ab (keine alte Gesamtzahl, kein
-// anderes Spiel wird angezeigt oder beworben). Spielerzahlen nur,
-// wenn der echte Katalog-Eintrag sie nennt und sie stimmt; fehlt
-// ein Eintrag, steht ein fremder/doppelter Eintrag im Katalog
-// oder ist eine Spielerzahl falsch, steht das ehrlich da statt
-// einer erfundenen Zahl. Jeder Treffer muss ein eigener Eintrag
-// sein, damit ein einzelner Eintrag nie zwei Spiele vortäuscht.
-// Memory-Höchstzahl wird nicht geraten: der echte Katalogwert
-// (2 bis 4) wird übernommen und so angezeigt.
+// Snapshot 62 (1601-1610, KI1): Genau 8 Spiele – die bisherigen
+// sieben (Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe,
+// Kniffel, Mau-Mau 🃏, Domino 🁢, Memory 🧠) plus Quiz ❓ neu,
+// echt gebaut. Home nennt nur diese acht und leitet nie eine
+// Gesamtzahl aus dem Katalog ab. Spielerzahlen nur, wenn der
+// echte Katalog-Eintrag sie nennt; fehlt ein Eintrag, steht ein
+// fremder/doppelter Eintrag im Katalog oder ist eine Spielerzahl
+// falsch, steht das ehrlich da statt einer erfundenen Zahl.
+// Jeder Treffer muss ein eigener Eintrag sein. Quiz-/Memory-
+// Hoechstzahl wird nicht geraten: echter Katalogwert wird
+// uebernommen (Memory 2-4, Quiz mindestens 2).
 (function(){const raw=Array.isArray(window.FLIVANTO_LIVE_GAMES)?window.FLIVANTO_LIVE_GAMES:[];
  const used=new Set();
  const findGame=(typeRe,titleRe)=>{const g=raw.find(x=>x&&!used.has(x)
@@ -261,24 +259,24 @@ function setLiveHosts(live){setPeopleStack('liveHosts',live)}
  const mau=findGame(/mau[-_ ]?mau/i,/mau[-_ ]?mau/i);
  const domino=findGame(/domino/i,/domino/i);
  const memory=findGame(/memory/i,/memory/i);
- $('gamesText').textContent='Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau 🃏, Domino 🁢 und Memory 🧠 – die 7 Spiele im Live oder ohne Stream im Raum.';
- $('cGames').setAttribute('aria-label','Spiele-Raum öffnen: Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino und Memory, 7 Spiele');
- // 61 (1504): ehrlich nur bei genau diesen 7 Eintraegen mit den
- // richtigen Hoechst-Spielerzahlen (Memory echt aus dem Katalog,
- // 2-4) – sonst kein vorgetaeuschter vollstaendiger Katalog.
+ const quiz=findGame(/quiz/i,/quiz/i);
+ $('gamesText').textContent='Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau 🃏, Domino 🁢, Memory 🧠 und Quiz ❓ – die 8 Spiele im Live oder ohne Stream im Raum.';
+ $('cGames').setAttribute('aria-label','Spiele-Raum öffnen: Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz, 8 Spiele');
  const expect=[[mensch,4],[vier,2],[tic,2],[kniffel,4],[mau,4],[domino,4]];
  const memoryMax=memory?+memory.max:0;
- if(raw.length!==7||expect.some(([g,m])=>!g||+g.max!==m)
-  ||!(memoryMax>=2&&memoryMax<=4)){
-  meta('gamesMeta','7 Spiele · Spiele-Katalog gerade nicht vollständig ladbar – Spiele-Raum geht trotzdem');return}
+ const quizMax=quiz?+quiz.max:0;
+ if(raw.length!==8||expect.some(([g,m])=>!g||+g.max!==m)
+  ||!(memoryMax>=2&&memoryMax<=4)||!(quizMax>=2)){
+  meta('gamesMeta','8 Spiele · Spiele-Katalog gerade nicht vollständig ladbar – Spiele-Raum geht trotzdem');return}
  const part=(name,g)=>name+' bis zu '+g.max+' Spieler';
- meta('gamesMeta','7 Spiele · '+part('Mensch ärgere dich nicht',mensch)
+ meta('gamesMeta','8 Spiele · '+part('Mensch ärgere dich nicht',mensch)
   +' · '+part('Vier gewinnt',vier)
   +' · '+part('Tic-Tac-Toe',tic)
   +' · '+part('Kniffel',kniffel)
   +' · '+part('Mau-Mau',mau)
   +' · '+part('Domino',domino)
-  +' · '+part('Memory',memory));})();
+  +' · '+part('Memory',memory)
+  +' · '+part('Quiz',quiz));})();
 async function getJson(path){
  const c=new AbortController(),t=setTimeout(()=>c.abort(),6000);
  try{const r=await fetch(path,{credentials:'same-origin',cache:'no-store',
