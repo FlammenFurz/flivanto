@@ -212,6 +212,17 @@ nav button:focus-visible,#topbar button:focus-visible{outline:2px solid #22c8ff;
 /* Snapshot 47 (KI1, 156): Logo oben ist ein echter Home-Knopf, sieht aber
    weiter wie die Wortmarke aus (kein Button-Kasten). */
 #topbar button.brand{background:none;color:#fff;border-radius:10px;padding:7px 4px;cursor:pointer}
+/* Snapshot 48 (KI9, 288/289): Hintergrund fest (Anmeldung + Start),
+   keine Umrandungen in der Shell (nur Glow/Flaeche/Fokus-Ring),
+   Tippflaechen oben mind. 44px, lange Woerter brechen um. */
+#gate,#authAnim{background-attachment:fixed;background-repeat:no-repeat}
+.card,input,nav,#topbar,#drawer .grid button,#sheet .row,#sheet .news{border:0}
+input:focus{border:0}
+#topbar button{min-height:44px}
+#sheetBody,#drawer .panel{overscroll-behavior:contain}
+#sheet .news li,#sheet .news h3,#authAnim .hint{overflow-wrap:anywhere}
+#sheet .news h4{margin:10px 0 2px;font-size:14px;color:#ff8fbf}
+@media (prefers-reduced-motion:reduce){#authAnim .bar i,#frameBar i{transition:none}}
 </style></head><body>
 <section id="gate">
  <div class="logo">🔥 Fli<b>vanto</b></div>
@@ -221,10 +232,10 @@ nav button:focus-visible,#topbar button:focus-visible{outline:2px solid #22c8ff;
    <button type="button" class="primary" id="bReg" aria-expanded="false" aria-controls="fReg">Registrierung</button>
    <button type="button" class="ghost" id="bLogin" aria-expanded="false" aria-controls="fLogin">Anmeldung</button>
   </div>
-  <form id="fReg" aria-label="Registrierung">
+  <form id="fReg" aria-label="Registrierung" aria-describedby="msg">
    <input name="display_name" placeholder="Name" autocomplete="name" maxlength="50" required>
-   <input name="username" placeholder="Benutzername (3–30 Zeichen: Buchstaben, Zahlen, . _ -)" autocomplete="username" minlength="3" maxlength="30" pattern="[A-Za-z0-9._-]{3,30}" title="3–30 Zeichen: Buchstaben, Zahlen, Punkt, Unterstrich, Bindestrich" required>
-   <input name="email" type="email" placeholder="E-Mail" autocomplete="email" required>
+   <input name="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Benutzername (3–30 Zeichen: Buchstaben, Zahlen, . _ -)" autocomplete="username" minlength="3" maxlength="30" pattern="[A-Za-z0-9._-]{3,30}" title="3–30 Zeichen: Buchstaben, Zahlen, Punkt, Unterstrich, Bindestrich" required>
+   <input name="email" type="email" inputmode="email" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="E-Mail" autocomplete="email" required>
    <label for="birthdate">Geburtstag (nur 18 bis 120 Jahre)</label>
    <input name="birthdate" id="birthdate" type="date" aria-label="Geburtstag" required>
    <input value="Stadt wird automatisch ermittelt" readonly tabindex="-1" aria-label="Stadt wird automatisch ermittelt">
@@ -232,8 +243,8 @@ nav button:focus-visible,#topbar button:focus-visible{outline:2px solid #22c8ff;
    <label><input type="checkbox" name="human" required> Ich bin kein Roboter</label>
    <button class="primary">Registrierung abschließen</button>
   </form>
-  <form id="fLogin" aria-label="Anmeldung">
-   <input name="login" placeholder="Benutzername oder E-Mail" autocomplete="username" required>
+  <form id="fLogin" aria-label="Anmeldung" aria-describedby="msg">
+   <input name="login" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Benutzername oder E-Mail" autocomplete="username" required>
    <input name="password" type="password" placeholder="Passwort" autocomplete="current-password" required>
    <label><input type="checkbox" name="human" required> Ich bin kein Roboter</label>
    <button class="primary">Anmelden</button>
@@ -248,17 +259,17 @@ nav button:focus-visible,#topbar button:focus-visible{outline:2px solid #22c8ff;
  <div class="brand">Fli<b>vanto</b></div>
  <div class="status" id="authStatus"></div>
  <div class="hint" id="authHint"></div>
- <div class="bar"><i id="bootBar"></i></div>
+ <div class="bar" role="progressbar" aria-label="Start" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="bootBar"></i></div>
  <div id="bootActions"><button class="primary" id="bootNext" type="button">Trotzdem weiter</button><button class="ghost" id="bootRetry" type="button">Erneut versuchen</button></div>
 </div></div>
 <noscript><style>#authAnim{display:none!important}</style><p style="padding:16px;text-align:center">Bitte JavaScript aktivieren – sonst geht Flivanto hier nicht.</p></noscript>
 <main id="app">
- <header id="topbar"><button type="button" class="ghost" id="menuBtn" aria-label="Menü öffnen" aria-expanded="false" aria-controls="drawer">☰ Menü</button><button type="button" class="brand" id="brandBtn" aria-label="Flivanto – zu Home">🔥 Fli<b>vanto</b></button><button type="button" class="ghost" id="walletBtn">🪙 Wallet</button></header>
+ <header id="topbar"><button type="button" class="ghost" id="menuBtn" aria-haspopup="dialog" aria-label="Menü öffnen" aria-expanded="false" aria-controls="drawer">☰ Menü</button><button type="button" class="brand" id="brandBtn" aria-label="Flivanto – zu Home">🔥 Fli<b>vanto</b></button><button type="button" class="ghost" id="walletBtn">🪙 Wallet</button></header>
  <div id="frameBar" aria-hidden="true"><i></i></div>
  <iframe id="frame" title="Flivanto" allow="camera;microphone;display-capture;autoplay;fullscreen"></iframe>
  <nav id="nav" aria-label="Hauptnavigation">
   <button type="button" data-nav="home" data-src="feed/index.html" class="on" aria-label="Home" aria-current="page"><span class="ico" aria-hidden="true">🏠</span><span class="lbl">Home</span></button>
-  <button type="button" data-nav="live" data-src="live/index.html" aria-label="Live"><span class="ico" aria-hidden="true">🔴</span><span class="lbl">Live</span></button>
+  <button type="button" data-nav="live" data-src="live/index.html#live" aria-label="Live"><span class="ico" aria-hidden="true">🔴</span><span class="lbl">Live</span></button>
   <button type="button" data-nav="yt" data-src="create/index.html#youtube" aria-label="YouTube"><span class="ico"><svg class="ytmark" viewBox="0 0 28 20" aria-hidden="true" focusable="false"><rect width="28" height="20" rx="5" fill="#f00"/><path d="M11 5.5v9l8-4.5z" fill="#fff"/></svg></span><span class="lbl">YT</span></button>
   <button type="button" data-nav="chat" data-src="chat/index.html" aria-label="Chat"><span class="ico" aria-hidden="true">💬</span><span class="lbl">Chat</span></button>
   <button type="button" data-nav="profil" data-src="profile/index.html?view=profile" aria-label="Profil"><span class="ico" aria-hidden="true">👤</span><span class="lbl">Profil</span></button>
@@ -285,7 +296,7 @@ nav button:focus-visible,#topbar button:focus-visible{outline:2px solid #22c8ff;
 <div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" aria-hidden="true"><div class="card"><h2 id="sheetTitle"></h2><div id="sheetBody"></div>
 <div class="actions"><button class="primary" id="sheetClose">Schließen</button></div></div></div>
 <script>
-const VERSION='2026.12.31-43';
+const VERSION='2026.12.31-44';
 const $=s=>document.querySelector(s);
 async function api(path,body){
  // Snapshot 47 (151): nie endlos haengen (Formular bliebe fuer immer
@@ -313,11 +324,11 @@ const authAnim={el:$('#authAnim'),status:$('#authStatus'),hint:$('#authHint'),
  splash(){this.el.className='on blank';this.el.setAttribute('aria-hidden','false');
   this.status.textContent='';this.hint.textContent='';
   $('#bootActions').classList.remove('on')},
- checking(){$('#bootBar').style.width='0%';
+ checking(){$('#bootBar').style.width='0%';$('#bootBar').parentElement.setAttribute('aria-valuenow','0');
   this.el.className='on checking';this.el.setAttribute('aria-hidden','false');
   this.status.textContent='';this.hint.textContent='';
   $('#bootActions').classList.remove('on')},
- welcome(user){$('#bootBar').style.width='100%';
+ welcome(user){$('#bootBar').style.width='100%';$('#bootBar').parentElement.setAttribute('aria-valuenow','100');
   this.el.className='on welcome done anim';this.el.setAttribute('aria-hidden','false');
   // Auch beim allerersten Login ehrlich; kein "@undefined" ohne Username.
   this.status.textContent='Willkommen!';
@@ -365,7 +376,7 @@ $('#fReg').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);
   showForm('login',false);$('#fLogin [name=login]').value=email;
   $('#msg').textContent='Fast geschafft! Bitte bestätige den Link in deiner E-Mail – dann kommst du direkt in die App.';
   $('#msg').focus({preventScroll:true});
- }catch(err){$('#msg').textContent=err.message}finally{busy(e.target,false)}};
+ }catch(err){e.target.querySelector('[name=human]').checked=false;$('#msg').textContent=err.message}finally{busy(e.target,false)}};
 $('#fLogin').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);busy(e.target,true);
  $('#msg').textContent='Anmelden …';
  try{const d=await api('/api/login',{login:String(f.get('login')||'').trim(),
@@ -373,7 +384,7 @@ $('#fLogin').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target
   e.target.querySelector('[name=password]').value='';
   // Erst jetzt eingeloggt: nur Ladebalken, dann Willkommensnachricht.
   await boot(true,d&&d.user?d.user:null);
- }catch(err){$('#msg').textContent=err.message}finally{busy(e.target,false)}};
+ }catch(err){e.target.querySelector('[name=password]').value='';e.target.querySelector('[name=human]').checked=false;$('#msg').textContent=err.message}finally{busy(e.target,false)}};
 // Passwort vergessen / Bestaetigung erneut: E-Mail aus dem Login-Feld.
 async function mailHelp(path,okText){
  const email=$('#fLogin [name=login]').value.trim();
@@ -400,7 +411,7 @@ addEventListener('message',e=>{
   showForm('login',false);
   $('#msg').textContent='Anmeldung abgelaufen. Bitte melde dich erneut an.';
   $('#bLogin').focus({preventScroll:true});return}
- if(e.data==='flivanto:open-live')go('live/index.html');
+ if(e.data==='flivanto:open-live')go('live/index.html#live');
  if(e.data==='flivanto:open-games')go('games/index.html');
  const view=e.data&&e.data.type==='flivanto:open-profile'?e.data.view:null;
  if(['profile','friends','inbox','dating'].includes(view))go(`profile/index.html?view=${view}`);
@@ -416,22 +427,25 @@ addEventListener('message',e=>{
 // danach die Willkommensnachricht.
 const BOOT_DEADLINE=20000;
 let bootRunning=false;
-function bootFetch(path,deadline){
- return new Promise((resolve,reject)=>{
-  const left=deadline-performance.now();
-  if(left<=0){reject(new Error('Zeitüberschreitung'));return}
-  const c=new AbortController();
-  const t=setTimeout(()=>{c.abort();reject(new Error('Zeitüberschreitung'))},
-   Math.min(8000,left));
-  fetch(path,{credentials:'same-origin',cache:'no-store',
-   headers:{'x-flivanto-csrf':'1'},signal:c.signal})
-   .then(async r=>{clearTimeout(t);let d={};try{d=await r.json()}catch(e){}
-    if(r.status===401){const e=new Error('Nicht angemeldet');e.code=401;throw e}
-    if(!r.ok)throw new Error(d.error||('Fehler '+r.status));
-    if(d&&d.ok===false)throw new Error(d.error||'Antwort nicht in Ordnung');
-    resolve(d)})
-   .catch(e=>{clearTimeout(t);
-    reject(e&&e.name==='AbortError'?new Error('Zeitüberschreitung'):e)})})}
+async function bootFetch(path,deadline){
+ const left=deadline-performance.now();
+ if(left<=0)throw new Error('Zeitüberschreitung');
+ const c=new AbortController();
+ // Zeitlimit gilt fuer Antwort UND JSON-Lesen, sonst haengt der Start
+ // trotz 20-s-Grenze endlos am Ladebalken.
+ const t=setTimeout(()=>c.abort(),Math.min(8000,left));
+ try{
+  const r=await fetch(path,{credentials:'same-origin',cache:'no-store',
+   headers:{'x-flivanto-csrf':'1'},signal:c.signal});
+  let d={};try{d=await r.json()}catch(e){
+   if(e&&e.name==='AbortError')throw e}
+  if(r.status===401){const e=new Error('Nicht angemeldet');e.code=401;throw e}
+  if(!r.ok)throw new Error(d.error||('Fehler '+r.status));
+  if(d&&d.ok===false)throw new Error(d.error||'Antwort nicht in Ordnung');
+  return d;
+ }catch(e){
+  throw e&&e.name==='AbortError'?new Error('Zeitüberschreitung'):e;
+ }finally{clearTimeout(t)}}
 async function boot(afterLogin,loginUser){
  if(bootRunning)return;bootRunning=true;
  const deadline=performance.now()+BOOT_DEADLINE;
@@ -466,7 +480,7 @@ async function boot(afterLogin,loginUser){
    ['/api/chat-rooms',d=>Array.isArray(d.rooms)],
    ['/api/me/profile',d=>d.profile&&typeof d.profile==='object']];
   let done=0,errors=0,authLost=false,unseenWarning=false;
-  const progress=()=>{bar.style.width=Math.round(done/defs.length*100)+'%'};
+  const progress=()=>{const pct=Math.round(done/defs.length*100);bar.style.width=pct+'%';bar.parentElement.setAttribute('aria-valuenow',String(pct))};
   progress();
   await Promise.all(defs.map(async([path,check])=>{
    try{
@@ -553,6 +567,9 @@ function go(src){setImmersive(false);closeDrawer();
  if(cur&&cur.origin===target.origin&&cur.pathname===target.pathname
     &&cur.search===target.search){
   // Gleiche Seite: nur Anker wechseln, kein Neuladen (Live/Chat bleibt).
+  // Ziel ohne Anker, aktuell mit Anker (z. B. Videochat/Raum): leerer
+  // Anker wuerde die alte Ansicht stehen lassen -> ehrlich neu laden.
+  if(cur.hash&&!target.hash){navLoad(src);return}
   if(cur.hash!==target.hash){try{f.contentWindow.location.hash=target.hash}catch(e){navLoad(src)}}
   return}
  navLoad(src);}
@@ -673,6 +690,10 @@ async function checkUpdate(){
 // Snapshot 41: News-Feed mit echten Updates, neueste zuerst.
 // Snapshot 45: Aufgaben 51-100, fuenf KIs.
 const NEWS=[
+ {date:'31.12.2026',version:'2026.12.31-44',title:'Aufgaben 201–300, ganze App geprüft',
+  removed:['Umrandungen an Karten, Eingabefeldern, Kopf-/Fußleiste, Menü und News in der Shell','Doppelte News-Versionsangabe -38 (alle Punkte zusammengeführt)','Falsche Kamera-Meldung, versteckter Live-Toast und Fake-Nullen in der Live-Lobby','Doppelte Räume, Freunde und Meldungen in Chat-Listen'],
+  added:['Ladebalken beim Start auch für Screenreader als Fortschritt erkennbar','Größere Tippflächen in der Kopfleiste','Spiele-Raum: Spiel-Link teilen, Pfeiltasten im Detail, Filter zurücksetzen, neue Vorschauen','Zehn KIs haben Aufgaben 201–300 geprüft: Home, Live, Spiele, YouTube, Chat, Profil, Backend, Moderation, Shell, Gesamtprüfung'],
+  fixed:['Start-Prüfung hängt auch bei langsamer Antwort nicht über das Zeitlimit','Live-Knopf führt aus Videochat und Raum zurück in die Lobby','Hintergrund bei Anmeldung und Start bleibt fest, lange News-Wörter brechen um','Benutzername und E-Mail ohne Auto-Großschreibung, Roboter-Haken nach Fehlversuch neu tippen','Home-Zahlen ehrlich, eigenes Live wird gezeigt, Karten-Doppel-Tipp gesperrt','Live: Kamera wirklich an/aus, Gäste bis 20, alle 71 Geschenke nur im Live, Umfragen ohne Seiten-Neuladen','Alle 57 Spiele getestet, Suche findet auch Muehle statt Mühle, Favoriten zählen richtig','YouTube bleibt in Flivanto, Trefferzahl ehrlich, Kanal-Links ehrlich abgelehnt','Chat/Dating/Postfach ohne Doppelgänger, Swipe nur mit eigenem Dating-Profil und Stadt','Profil/Wallet: Guthaben nie unter Mindeststand, Buchungen ohne erfundene Nullen, Shop ehrlich','Backend: Anmeldung und Registrierung strenger, Bestätigungs-Links gehen nicht mehr verloren, Meldungen kommen an','Moderation: Rechtsextrem und Porno strenger, Verwarnung und Strike wie bisher, Doku und Hardtekk bleiben frei']},
  {date:'31.12.2026',version:'2026.12.31-43',title:'Aufgaben 151–200, ganze App geprüft',
   removed:['Endlos hängende Anmeldung ohne Zeitlimit','Home-Stand, der nie aktualisiert wurde, und springende Home-Karten','Fake-Erfolg beim Entblocken ohne Blockierung','Nutzerzahl in der öffentlichen Status-Antwort'],
   added:['Logo oben führt per Tipp zu Home, Home-Stand frisch mit Uhrzeit','Spiele-Raum: Sortierung, Spielerzahl-Filter, Favoriten, neue Vorschauen','Chatraum-Sperrgrund wird geprüft, Blockierung gilt auch für alte Einladungen','Abgelaufene Shop-Artikel mit Ablaufdatum sichtbar, ehrliche Gekürzt-Hinweise'],
@@ -694,13 +715,9 @@ const NEWS=[
   added:['Gesperrte Personen im Chatraum sehen und entsperren','Echte Profilbilder bei Freunden, Suche und Anfragen','Admin-Verwaltung auch in fremden Chaträumen'],
   fixed:['Dating: Stadt nötig, Nearby beachtet Alter/Geschlecht und Geswipte','Dating-Bio wird serverseitig geprüft','Moderation prüft den ganzen Text']},
  {date:'31.12.2026',version:'2026.12.31-38',title:'Ganze App weiter repariert',
-  removed:['Fake-Creator-Ziel im Live','Glücksrad-Knopf für Gäste, Rohdaten in Spielen','Wirkungsloser Premium-Kündigungs-Knopf'],
-  added:['Alle 71 Geschenke im Live, Geschenke-Dialog erreichbar','Filter-Symbole schon in der Live-Lobby','Spiel-Anzeigen: Karten, Ergebnisse, Schach/Dame/Mühle mit Symbolen','Mehr Räume laden, echte Badges in Chat/Freunde/Postfach'],
-  fixed:['YouTube: CSAM-Schutz und Link-Prüfung strenger, keine Fehlalarme','Dating-Gate hängt nicht mehr, Karten nur mit Stadt und 18+','Wallet-Buchungen komplett, Haupt-Admin-Guthaben geschützt','News-Schließen immer erreichbar, ehrliche Session-Meldung']},
- {date:'31.12.2026',version:'2026.12.31-38',title:'Alles funktionsfähig geprüft',
-  removed:['Filter-Regler und Namen in der Kamera-Ansicht','Live-Bereichs-Tabs ohne echte Funktion'],
-  added:['📰 News-Bereich im Menü mit allen Updates','Fremde Raum-Nachrichten für Moderatoren löschbar'],
-  fixed:['Start ohne Splash für Nicht-Eingeloggte, ehrliche Abmelde-/Update-Meldungen','Live-Vorschau antippbar, Dating-Gate mit echter Stadt','YouTube-Moderation: weniger Fehlalarme, Umgehungen erkannt','Profil-Deep-Links, Admin-Rang, private Profile, Buchungen']},
+  removed:['Fake-Creator-Ziel im Live','Glücksrad-Knopf für Gäste, Rohdaten in Spielen','Wirkungsloser Premium-Kündigungs-Knopf','Filter-Regler und Namen in der Kamera-Ansicht','Live-Bereichs-Tabs ohne echte Funktion'],
+  added:['Alle 71 Geschenke im Live, Geschenke-Dialog erreichbar','Filter-Symbole schon in der Live-Lobby','Spiel-Anzeigen: Karten, Ergebnisse, Schach/Dame/Mühle mit Symbolen','Mehr Räume laden, echte Badges in Chat/Freunde/Postfach','📰 News-Bereich im Menü mit allen Updates','Fremde Raum-Nachrichten für Moderatoren löschbar'],
+  fixed:['YouTube: CSAM-Schutz und Link-Prüfung strenger, keine Fehlalarme','Dating-Gate hängt nicht mehr, Karten nur mit Stadt und 18+','Wallet-Buchungen komplett, Haupt-Admin-Guthaben geschützt','News-Schließen immer erreichbar, ehrliche Session-Meldung','Start ohne Splash für Nicht-Eingeloggte, ehrliche Abmelde-/Update-Meldungen','Live-Vorschau antippbar, Dating-Gate mit echter Stadt','YouTube-Moderation: weniger Fehlalarme, Umgehungen erkannt','Profil-Deep-Links, Admin-Rang, private Profile, Buchungen']},
  {date:'31.12.2026',version:'2026.12.31-36',title:'Nur Ladebalken',
   removed:['Prüf-Liste und Prozentzahl beim Start'],
   added:['Willkommensnachricht nach der Prüfung'],
@@ -714,14 +731,16 @@ const NEWS=[
   added:['YouTube direkt in Flivanto','Verwarnungen und Strikes bei verbotenen Inhalten','Chaträume, Freunde, Dating, Postfach'],
   fixed:['Live-Vollbild mit Chat im Bild','Ehrliche Zuschauerzahl und Fehler']}
 ];
-function newsHtml(){const sec=(t,a)=>a&&a.length?'<b>'+t+'</b><ul>'+a.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>':'';
- return NEWS.map(n=>'<div class="news"><div class="meta">'+esc(n.date)+' · Version '+esc(n.version)+'</div><h3>'+esc(n.title)+'</h3>'
- +sec('Entfernt',n.removed)+sec('Hinzugefügt',n.added)+sec('Repariert',n.fixed)+'</div>').join('')}
+function newsHtml(){const sec=(t,a)=>a&&a.length?'<h4>'+t+'</h4><ul>'+a.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>':'';
+ const iso=d=>{const m=/^(\d{2})\.(\d{2})\.(\d{4})$/.exec(d||'');return m?m[3]+'-'+m[2]+'-'+m[1]:''};
+ return NEWS.map(n=>'<article class="news"><div class="meta"><time datetime="'+esc(iso(n.date))+'">'+esc(n.date)+'</time> · Version '+esc(n.version)+'</div><h3>'+esc(n.title)+'</h3>'
+ +sec('Entfernt',n.removed)+sec('Hinzugefügt',n.added)+sec('Repariert',n.fixed)+'</article>').join('')}
 $('#mNews').onclick=()=>{closeDrawer();sheet('📰 News – was ist neu?',newsHtml())};
 $('#mUpdate').onclick=()=>{closeDrawer();checkUpdate()};
-$('#mLogout').onclick=async e=>{const b=e.currentTarget;b.disabled=true;
+$('#mLogout').onclick=async e=>{const b=e.currentTarget;if(b.disabled)return;
+ b.disabled=true;const label=b.textContent;b.textContent='🚪 Abmelden …';
  try{await api('/api/logout',{});location.reload()}
- catch(err){b.disabled=false;closeDrawer();
+ catch(err){b.disabled=false;b.textContent=label;closeDrawer();
   // Ehrlich: bei Netz-/Zeitfehler ist unbekannt, ob der Server schon
   // abgemeldet hat – nicht behaupten "du bist noch angemeldet".
   sheet('🚪 Abmelden','<p>Abmelden konnte nicht bestätigt werden: '+esc(err.message)+
