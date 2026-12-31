@@ -2727,6 +2727,10 @@
       if (!confirm(fmtNum(n) + ' ' + from + ' gegen ' + fmtNum(got) + ' ' +
           to + ' tauschen?')) return;
       var sig = dir.value + ':' + n;
+      /* Snapshot 73 (2766): gesendete Richtung/Betrag/Gutschrift
+         festhalten - Erfolg nur, wenn das Server-Echo exakt dazu
+         passt (fremdes/altes Wallet-Echo ist kein Tausch-Beweis). */
+      var sentDir = dir.value, sentAmt = n, sentGot = got;
       if (walletState.exchangeSig !== sig || !walletState.exchangeKey) {
         walletState.exchangeKey = idemKey('exchange');
         walletState.exchangeSig = sig;
@@ -2744,7 +2748,15 @@
           walletState.seq++; /* aeltere parallele Antworten verwerfen */
           /* Snapshot 66 (2066): ohne vollstaendiges Wallet-Echo kein
              Erfolgs-Toast und Key bleibt (Retry = duplicate-sicher). */
-          if (!walletEchoOk(r.wallet) ||
+          /* Snapshot 73 (2766): Richtung/Betrag/beide Deltas muessen
+             exakt dem gesendeten Tausch entsprechen. */
+          var exEchoOk = r && r.direction === sentDir &&
+            intVal(r.amount) === sentAmt &&
+            intVal(r.coins_delta) ===
+              (sentDir === 'coins_to_diamonds' ? -sentAmt : sentGot) &&
+            intVal(r.diamonds_delta) ===
+              (sentDir === 'coins_to_diamonds' ? sentGot : -sentAmt);
+          if (!exEchoOk || !walletEchoOk(r.wallet) ||
               (isMainAdminName() && !walletFloorOk(r.wallet))) {
             dir.disabled = false; amt.disabled = false;
             body.querySelectorAll('[data-ex-quick],#flv-ex-swap')
@@ -4382,8 +4394,15 @@
             /* Snapshot 66 (2070): Erfolg nur mit passendem Echo -
                Wallet komplett bzw. Nutzer mit Ziel-Zustand. Sonst
                kein 'Erledigt', Adjust-Key bleibt, Liste neu laden. */
+            /* Snapshot 73 (2769/2770): Wallet-Adjust-Erfolg nur mit
+               Ziel-User- + Delta-Echo exakt wie gesendet - irgendein
+               Wallet beweist keine Aenderung fuer dieses Ziel. */
             var echoOk = act === 'wallet-adjust'
               ? (walletEchoOk(r.wallet) &&
+                 r.user && typeof r.user === 'object' &&
+                 validId(r.user.id) && intVal(r.user.id) === id &&
+                 intVal(r.coins_delta) === payload.coins_delta &&
+                 intVal(r.diamonds_delta) === payload.diamonds_delta &&
                  (!targetMain || walletFloorOk(r.wallet)))
               : !!(r.user && typeof r.user === 'object' &&
                    validId(r.user.id) && intVal(r.user.id) === id &&
@@ -4468,7 +4487,15 @@
                 body: { status: b.getAttribute('data-status') } })
             .then(function (r) {
               /* Snapshot 68 (2269): Erfolg nur mit ok-Echo. */
-              if (!r || r.ok !== true) {
+              /* Snapshot 73 (2769): echoet der Server report_id/
+                 status, muessen sie exakt passen (Backend echoet
+                 aktuell nur ok - Pflicht-Echo ist KI8-Aufgabe). */
+              if (!r || r.ok !== true ||
+                  (r.report_id !== undefined &&
+                   intVal(r.report_id) !==
+                     Number(b.getAttribute('data-report-resolve'))) ||
+                  (r.status !== undefined &&
+                   r.status !== b.getAttribute('data-status'))) {
                 throw new Error('Server hat das Schließen nicht bestätigt.');
               }
               toast('Meldung geschlossen.'); loadAdminOverview();
@@ -4570,7 +4597,12 @@
           api('/admin/moderation/appeal-reject', { method: 'POST', body: {
             user_id: Number(b.getAttribute('data-mod-reject')) } })
             .then(function (r) {
-              if (!r || r.ok !== true || r.appeal_status !== 'rejected') {
+              /* Snapshot 73 (2769): user_id-Echo, falls vorhanden,
+                 muss das Ziel sein (Pflicht-Echo: KI8). */
+              if (!r || r.ok !== true || r.appeal_status !== 'rejected' ||
+                  (r.user_id !== undefined &&
+                   intVal(r.user_id) !==
+                     Number(b.getAttribute('data-mod-reject')))) {
                 throw new Error('Server hat die Ablehnung nicht bestätigt.');
               }
               toast('Einspruch abgelehnt.'); loadAdminMod(body);
@@ -4592,7 +4624,10 @@
               /* Snapshot 68 (2270): still_banned ehrlich zeigen -
                  manuelle Sperre bleibt bestehen. */
               if (!r || r.ok !== true ||
-                  typeof r.still_banned !== 'boolean') {
+                  typeof r.still_banned !== 'boolean' ||
+                  (r.user_id !== undefined &&
+                   intVal(r.user_id) !==
+                     Number(b.getAttribute('data-mod-revoke')))) {
                 throw new Error('Server hat das Aufheben nicht bestätigt.');
               }
               toast(r.still_banned
