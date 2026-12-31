@@ -3,7 +3,7 @@ import { handleRequest as handleNew } from './app.js';
 import { onRequest as handleLegacy } from './legacy.js';
 import { handleChatRooms } from './chatrooms.js';
 const LEGACY_EXACT=new Set(['live','friends','inbox','messages','messages/read','follow','follow-requests','search','block','unmatch','report','nearby','profiles','feed','comments','like','location','location-info','me/profile','me/stats','me/videos','me/activity','me/activity/read','me/blocks','me/blocks/unblock','me/visibility','me/bubble-design','me/message-bubble-design','me/subscriptions','me/subscriptions/cancel','gifts/received','dating/preferences']);
-const LEGACY_PREFIX=['live/','dating/','videos/','shop/','studio','auth/social/'];
+const LEGACY_PREFIX=['live/','youtube/','dating/','videos/','shop/','studio','auth/social/'];
 let compatReady=false;
 async function addColumn(env,table,name,def){
   const cols=await env.DB.prepare(`PRAGMA table_info(${table})`).all();
@@ -32,7 +32,7 @@ async function ensureCompat(env){
     // Snapshot 22: Nachrichtenblasen-Design (Einstellung+Gueltig-ab am
     // Nutzer, Snapshot an jeder danach gesendeten Nachricht).
     ['users','bubble_design','TEXT'],['users','bubble_design_valid_from','TEXT'],
-    ['messages','bubble_design','TEXT'],['live_messages','bubble_design','TEXT']]) { try{await addColumn(env,t,n,d)}catch(e){} }
+    ['messages','bubble_design','TEXT'],['live_messages','bubble_design','TEXT'],['live_messages','client_msg_id','TEXT']]) { try{await addColumn(env,t,n,d)}catch(e){} }
   compatReady=true;
 }
 export async function handleRequest(request,env){
