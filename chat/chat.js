@@ -1,4 +1,10 @@
-/* Flivanto Snapshot 53 / KI5 (741–750) – Chaträume + Freunde + Dating + Postfach.
+/* Flivanto Snapshot 54 / KI6 (851–860) – Chaträume + Freunde + Dating + Postfach.
+   851 Räume erstellen/beitreten/suchen (Suche auch über Ersteller),
+   852 private Räume, 853 Emoji ohne Textverlust, 854 echte Bilder,
+   855 Melden/Blockieren, 856 Moderatoren, 857 Bannliste + Entbannen,
+   858 ehrliche Badges, 859 keine Doppel (Raum + Nachrichten),
+   860 Dating nur mit eigenem Profil + aktivierter Stadt, Match-Chat
+   nur bei gegenseitigem Match, genaue Koordinaten nie zeigen.
    Chaträume privat (Einladung/Anfrage), Emoji, echte kleine Bilder,
    Admin-Meldungen. Freunde = gegenseitiges Folgen (Follow-Anfragen,
    Suche, Blockliste). Dating nur nach selbst erstelltem Dating-Profil
@@ -98,6 +104,7 @@
     activityBadgeUnknown: false, inboxBadgeUnknown: false,
     activityBadgePlus: false, inboxBadgePlus: false, /* Kappung: Summe ist Mindestwert */
     pendingClientMsg: null, /* {scope, body, id} bis Server-Erfolg */
+    pendingCreateRoom: null, /* Snapshot 54: {key, id} Raum-Erstellung */
     sheetSeq: 0, imageSeq: 0, datingLoadSeq: 0, /* Snapshot 52: Race-Schutz */
     myPerson: null, personProfileSeq: 0 /* Snapshot 53: eigenes/fremdes Profil */
   };
@@ -115,6 +122,27 @@
   function count(v) {
     if (v == null || v === '' || typeof v === 'boolean') return null;
     var n = num(v); return n == null ? null : Math.max(0, Math.floor(n));
+  }
+  /* Snapshot 54 (860): Stadt nur anzeigen/als Gate zählen, wenn sie
+     wirklich wie ein Stadtname aussieht – koordinatenähnliche Werte
+     (Dezimalzahlen, DMS, lat/lon) gelten als „keine Stadt“ und werden
+     nie gezeigt, selbst wenn die API sie fälschlich liefern sollte. */
+  function safeCity(v) {
+    var city = str(v).trim();
+    if (!city || city.length > 80) return '';
+    if (/\d+\s*[.,]\s*\d+/.test(city)) return '';
+    if (/^-?\d/.test(city)) return '';
+    if (/\d+\s*°/.test(city) || /\b(lat|lon|lng|latitude|longitude)\b/i.test(city)) return '';
+    if ((city.match(/\d+/g) || []).length >= 2) return '';
+    return city;
+  }
+  /* Entfernung nur als grobe Stufe zeigen, nie exakt/koordinatenähnlich. */
+  function coarseDistanceLabel(v) {
+    var label = str(v).trim();
+    if (/^(weniger als\s+)?ca\.\s*\d+\s*km$/i.test(label)) return label;
+    if (/^über\s+\d+\s*km$/i.test(label)) return label;
+    if (/^in deiner nähe$/i.test(label)) return label;
+    return '';
   }
   function nameOf(u) {
     var p = personLike(u);
@@ -422,9 +450,7 @@
       nameOf(p) + (p.premium ? ' ⭐' : '')));
     var meta = [];
     if (p.username) meta.push('@' + str(p.username));
-    if (str(p.city).trim() && !/\d+[.,]\d{3,}/.test(str(p.city))) {
-      meta.push('📍 ' + str(p.city).trim());
-    }
+    if (safeCity(p.city)) meta.push('📍 ' + safeCity(p.city));
     if (p.account_visibility === 'private') meta.push('privates Konto');
     else if (p.account_visibility === 'followers') {
       meta.push('nur für Follower sichtbar');
@@ -685,7 +711,9 @@
 
     rooms.forEach(function (room) {
       var card = el('article', 'flvc-room');
-      var ava = el('div', 'flvc-room-ava', (str(room.name).trim()[0] || '#').toUpperCase());
+      /* Erstes Zeichen graphem-sicher (Emoji-Raumname nicht zerreißen). */
+      var ava = el('div', 'flvc-room-ava',
+        (Array.from(str(room.name).trim())[0] || '#').toUpperCase());
       ava.setAttribute('aria-hidden', 'true');
       card.appendChild(ava);
 
@@ -1479,6 +1507,25 @@
     syncSendBtn();
   }
 
+  /* Snapshot 54 (853): Emoji einfügen ohne stillen Textverlust –
+     passt es nicht mehr ins Limit (Auswahl wird ersetzt), bleibt der
+     Entwurf unverändert und es gibt einen ehrlichen Hinweis statt
+     abgeschnittenem Textende oder zerrissenem Surrogatpaar. */
+  function insertEmoji(input, emoji, max) {
+    var start = input.selectionStart != null ? input.selectionStart : input.value.length;
+    var end = input.selectionEnd != null ? input.selectionEnd : start;
+    var next = input.value.slice(0, start) + emoji + input.value.slice(end);
+    if (next.length > max) {
+      toast('Kein Platz mehr für dieses Emoji (max. ' + max + ' Zeichen).');
+      input.focus();
+      return;
+    }
+    input.value = next;
+    input.focus();
+    var pos = start + emoji.length;
+    try { input.setSelectionRange(pos, pos); } catch (err) {}
+    input.dispatchEvent(new Event('input'));
+  }
   /* Emoji-Picker: normale Unicode-Emoji, werden in den Text eingefügt. */
   var EMOJIS = ['😀','😂','🤣','😊','😍','😘','😎','🤔','😴','🥳','😭','😡','🥺','🥰','👍','👎','👏','🙏','💪','🔥','❤️','💯','🎉','🎶','🍻','☕','🍕','⚽','🎮','🚗','🌙','☀️','⭐','💎','👑','🐶','🐱','🌹','😜','🤯','👀','✅','❌','⏰','📷','💬','🫶','🤝'];
   EMOJIS.forEach(function (e) {
@@ -1486,13 +1533,7 @@
     b.type = 'button';
     b.setAttribute('aria-label', 'Emoji ' + e + ' einfügen');
     b.addEventListener('click', function () {
-      var start = els.input.selectionStart != null ? els.input.selectionStart : els.input.value.length;
-      var end = els.input.selectionEnd != null ? els.input.selectionEnd : start;
-      els.input.value = (els.input.value.slice(0, start) + e + els.input.value.slice(end)).slice(0, 500).replace(/[\uD800-\uDBFF]$/, '');
-      els.input.focus();
-      var pos = Math.min(start + e.length, els.input.value.length);
-      try { els.input.setSelectionRange(pos, pos); } catch (err) {}
-      els.input.dispatchEvent(new Event('input'));
+      insertEmoji(els.input, e, 500);
     });
     els.emojiPanel.appendChild(b);
   });
@@ -1677,6 +1718,10 @@
         /* Server antwortet {id,duplicate,created_at,image}, nicht mit
            der ganzen Nachricht – aus echter Antwort + eigenem
            Teilnehmer-Eintrag zusammensetzen statt auf Polling warten. */
+        if (data && data.deleted) {
+          toast('Diese Nachricht war schon gesendet und wurde gelöscht.');
+          return loadMessages(false).catch(function () {});
+        }
         var m = data && data.message;
         if (!m && data && data.id != null) {
           var meMember = state.members.filter(function (x) { return x.is_me; })[0] || {};
@@ -1697,6 +1742,9 @@
       });
     }).then(syncSendBtn, function (e) {
       syncSendBtn();
+      if (e.code === 'client_msg_conflict') {
+        clearPendingClientId('room:' + roomId, body + '\n' + imageKey(image));
+      }
       toast(e.message);   // Text bleibt im Feld, nichts geht verloren
       if ((e.code === 'not_member' || e.code === 'room_banned' ||
            e.code === 'room_not_found') && state.room &&
@@ -1822,11 +1870,20 @@
       var visEl = document.querySelector('input[name="flvc-create-vis"]:checked');
       var visibility = visEl && visEl.value === 'private' ? 'private' : 'public';
       var maxMembers = num($('flvc-create-max') && $('flvc-create-max').value);
+      /* Snapshot 54 (859): gleicher Entwurf = gleicher Schlüssel bis
+         Server-Erfolg, Retry nach Timeout erstellt keinen Doppel-Raum. */
+      var createKey = JSON.stringify([name, desc, visibility, maxMembers]);
+      if (!state.pendingCreateRoom || state.pendingCreateRoom.key !== createKey) {
+        state.pendingCreateRoom = { key: createKey, id: clientMsgId() };
+      }
+      var clientRoomId = state.pendingCreateRoom.id;
       return checkTextModeration(name + '\n' + desc, 'chat').then(function () {
       return api('/chat-rooms', { method: 'POST',
         body: { name: name, description: desc, visibility: visibility,
-                max_members: maxMembers != null ? maxMembers : 200 } })
+                max_members: maxMembers != null ? maxMembers : 200,
+                client_room_id: clientRoomId } })
         .then(function (data) {
+          state.pendingCreateRoom = null;
           var room = data.room || {};
           room.joined = true;
           if ($('flvc-create-name').value.trim() === name) $('flvc-create-name').value = '';
@@ -1834,13 +1891,17 @@
           $('flvc-create-name').dispatchEvent(new Event('input'));
           $('flvc-create-desc').dispatchEvent(new Event('input'));
           closeSheets('create', createSheetToken);
-          toast('Chatraum „' + str(room.name || name) + '“ erstellt.');
+          toast(data && data.duplicate
+            ? 'Chatraum „' + str(room.name || name) + '“ war schon erstellt.'
+            : 'Chatraum „' + str(room.name || name) + '“ erstellt.');
           loadRooms();
           if (room.id != null && state.tab === 'rooms' &&
               !els.listView.hidden) openRoom(room);
         });
       });
     }).catch(function (err) {
+      /* Konflikt: Schlüssel verbraucht, nächster Versuch neu. */
+      if (err.code === 'client_room_conflict') state.pendingCreateRoom = null;
       if (createSheetToken !== state.sheetSeq) { toast(err.message); return; }
       errBox.textContent = err.message;
       errBox.hidden = false;
@@ -2271,9 +2332,12 @@
     return api('/chat-rooms/' + encodeURIComponent(roomId) +
       '/moderators/' + encodeURIComponent(ctx.userId),
       { method: makeMod ? 'POST' : 'DELETE', body: makeMod ? {} : undefined })
-      .then(function () {
-        toast(makeMod ? '„' + ctx.name + '“ ist jetzt Raum-Moderator.'
-                      : 'Moderator-Rechte von „' + ctx.name + '“ entfernt.');
+      .then(function (data) {
+        toast(data && data.changed === false
+          ? (makeMod ? '„' + ctx.name + '“ war schon Raum-Moderator.'
+                     : '„' + ctx.name + '“ war schon kein Raum-Moderator mehr.')
+          : makeMod ? '„' + ctx.name + '“ ist jetzt Raum-Moderator.'
+                    : 'Moderator-Rechte von „' + ctx.name + '“ entfernt.');
         if (state.room && String(state.room.id) === String(roomId)) {
           return loadMessages(false).catch(function () {});
         }
@@ -2457,8 +2521,10 @@
             return api('/chat-rooms/' + encodeURIComponent(roomId) + '/members/' +
               encodeURIComponent(person.user_id) + '/unban',
               { method: 'POST', body: {} })
-              .then(function () {
-                toast('„' + nameOf(person) + '“ wurde für diesen Raum entsperrt.');
+              .then(function (data) {
+                toast(data && data.was_banned === false
+                  ? '„' + nameOf(person) + '“ war für diesen Raum schon entsperrt.'
+                  : '„' + nameOf(person) + '“ wurde für diesen Raum entsperrt.');
                 loadManageLists();
               });
           }).catch(function (e) { toast(e.message); loadManageLists(); });
@@ -3182,8 +3248,10 @@
         row.appendChild(smallBtn('Entblocken', 'ghost', function (btn) {
           withBusy('unblock-' + person.user_id, btn, '…', function () {
             return api('/chat-rooms/blocks/' + encodeURIComponent(person.user_id),
-              { method: 'DELETE' }).then(function () {
-                toast('„' + nameOf(person) + '“ entblockt. Folgen und Matches werden nicht automatisch wiederhergestellt.');
+              { method: 'DELETE' }).then(function (data) {
+                toast(data && data.was_blocked === false
+                  ? '„' + nameOf(person) + '“ war schon entblockt.'
+                  : '„' + nameOf(person) + '“ entblockt. Folgen und Matches werden nicht automatisch wiederhergestellt.');
                 loadFriends();
               });
           }).catch(function (e) { toast(e.message); });
@@ -3284,7 +3352,7 @@
     /* Strikt: eigenes Profil + echte Stadt + Stadt anzeigen + grober
        Standort + sichtbar. show_city allein ohne Stadt reicht nicht. */
     return !!(p && p.profile_created && p.dating_visible && p.show_city &&
-      str(p.city).trim() && p.has_location && !p.dating_suspended);
+      safeCity(p.city) && p.has_location && !p.dating_suspended);
   }
   function pauseDating() {
     confirmAction('Dating pausieren?',
@@ -3314,7 +3382,7 @@
     });
   }
   function datingSteps(p) {
-    var city = p ? str(p.city).trim() : '';
+    var city = p ? safeCity(p.city) : '';
     var cityDone = !!(p && p.profile_created && p.show_city && city);
     var steps = [
       [!!(p && p.profile_created), 'Dating-Profil selbst erstellt'],
@@ -3479,7 +3547,7 @@
     /* Snapshot 47: nie die eigene Karte zeigen (Serverfehler/Altstand
        duerfen kein Selbst-Like anbieten). */
     if (state.myId != null && String(card.id) === String(state.myId)) return false;
-    if (!str(card.city).trim() || /\d+[.,]\d{3,}/.test(str(card.city))) return false;
+    if (!safeCity(card.city)) return false;
     var age = num(card.age);
     if (age == null || age % 1 !== 0 || age < 18 || age > 120) return false;
     if (mode === 'nearby') {
@@ -3595,9 +3663,9 @@
     titleBox.appendChild(datingTitle);
     var meta = [];
     if (card.username) meta.push('@' + str(card.username));
-    if (card.city) meta.push('📍 ' + str(card.city));
-    if (card.distance_label && !/\d+[.,]\d{3,}/.test(str(card.distance_label))) {
-      meta.push(str(card.distance_label));
+    if (safeCity(card.city)) meta.push('📍 ' + safeCity(card.city));
+    if (coarseDistanceLabel(card.distance_label)) {
+      meta.push(coarseDistanceLabel(card.distance_label));
     }
     if (card.gender && GENDER_LABELS[card.gender]) meta.push(GENDER_LABELS[card.gender]);
     if (meta.length) titleBox.appendChild(el('p', 'flvc-dating-meta', meta.join(' · ')));
@@ -3768,7 +3836,7 @@
     if (p.has_location) {
       box.appendChild(el('div', null,
         '📍 Grober Standort ist aktiviert' +
-        (p.city ? ' · deine Stadt: ' + p.city : '') +
+        (safeCity(p.city) ? ' · deine Stadt: ' + safeCity(p.city) : '') +
         '. Genaue Koordinaten werden nie gezeigt.'));
       var remove = el('button', 'flvc-btn ghost sm', 'Standort entfernen');
       remove.type = 'button';
@@ -3789,7 +3857,7 @@
           });
       });
       box.appendChild(remove);
-      if (!str(p.city).trim()) {
+      if (!safeCity(p.city)) {
         box.appendChild(el('div', null,
           '⚠️ Deine Stadt fehlt noch. Sie wird automatisch ermittelt und ist hier nicht änderbar – ohne Stadt bleibt Dating aus, „Dating aktiv“ ist deshalb gesperrt.'));
       }
@@ -3799,7 +3867,7 @@
         dpField('flvc-dp-visible').checked = false;
       }
       dpField('flvc-dp-visible').disabled =
-        !!p.dating_suspended || !str(p.city).trim();
+        !!p.dating_suspended || !safeCity(p.city);
     } else {
       box.appendChild(el('div', null,
         '📍 Für Dating fehlt noch dein grober Standort. Er wird serverseitig gerundet gespeichert; andere sehen nur Stadt und grobe Entfernung, nie genaue Koordinaten.'));
@@ -3826,7 +3894,7 @@
         } });
       }).then(function () {
         return loadDatingProfile().then(function (p) {
-          toast(p && str(p.city).trim()
+          toast(p && safeCity(p.city)
             ? 'Grober Standort aktiviert. Jetzt Stadt anzeigen + Dating aktiv einschalten und speichern.'
             : 'Grober Standort aktiviert, aber deine Stadt fehlt noch – ohne Stadt bleibt Dating aus.');
           renderDpLocationBox();
@@ -3882,7 +3950,7 @@
     if (visible && !(state.datingProfile && state.datingProfile.has_location)) {
       return fail('Für aktives Dating fehlt dein grober Standort. Bitte zuerst oben aktivieren.');
     }
-    if (visible && !(state.datingProfile && str(state.datingProfile.city).trim())) {
+    if (visible && !(state.datingProfile && safeCity(state.datingProfile.city))) {
       return fail('Für aktives Dating fehlt deine Stadt. Sie wird automatisch ermittelt und ist hier nicht änderbar – Dating bleibt ohne Stadt aus.');
     }
     errBox.hidden = true;
@@ -4247,6 +4315,16 @@
       toast('Match-Chats sind geschlossen – Dating ist nicht aktiv (Profil + Stadt nötig).');
       renderInboxLocked(state.datingProfile); return;
     }
+    /* Snapshot 54 (860): nur ein Match öffnen, das noch im echten
+       Postfach steht (gegenseitiges Match) – keine Alt-Zeile nach
+       Unmatch/Block/Dating-Aus. Server prüft zusätzlich. */
+    var stillMatched = Array.isArray(state.inbox) && state.inbox.some(function (c) {
+      return String(c.match_id) === String(conv.match_id);
+    });
+    if (!stillMatched) {
+      toast('Dieser Match-Chat ist nicht mehr verfügbar.');
+      loadInbox(); return;
+    }
     if (state.matchDraftId == null ||
         String(state.matchDraftId) !== String(conv.match_id)) {
       els.matchInput.value = '';
@@ -4583,6 +4661,10 @@
     var rawInput = els.matchInput.value;
     var body = rawInput.trim();
     if (!body || !state.match) return;
+    if (!datingActive(state.datingProfile)) {
+      toast('Match-Chats sind geschlossen – Dating ist nicht aktiv (Profil + Stadt nötig). Es wurde nichts gesendet.');
+      return;
+    }
     if (body.length > 1000) { toast('Nachricht: maximal 1000 Zeichen.'); return; }
     var matchId = state.match.match_id;
     withBusy('match-send', els.matchSend, 'Senden …', function () {
@@ -4620,16 +4702,7 @@
     b.type = 'button';
     b.setAttribute('aria-label', 'Emoji ' + e + ' einfügen');
     b.addEventListener('click', function () {
-      var start = els.matchInput.selectionStart != null
-        ? els.matchInput.selectionStart : els.matchInput.value.length;
-      var end = els.matchInput.selectionEnd != null
-        ? els.matchInput.selectionEnd : start;
-      els.matchInput.value = (els.matchInput.value.slice(0, start) + e +
-        els.matchInput.value.slice(end)).slice(0, 1000).replace(/[\uD800-\uDBFF]$/, '');
-      els.matchInput.focus();
-      var pos = Math.min(start + e.length, els.matchInput.value.length);
-      try { els.matchInput.setSelectionRange(pos, pos); } catch (err) {}
-      els.matchInput.dispatchEvent(new Event('input'));
+      insertEmoji(els.matchInput, e, 1000);
     });
     els.matchEmojiPanel.appendChild(b);
   });
