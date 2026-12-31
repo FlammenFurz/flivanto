@@ -3,14 +3,15 @@
 <title>Flivanto Home</title>
 <style>
 *{box-sizing:border-box}html,body{margin:0;background:#07031a;color:#fff;font-family:system-ui,sans-serif}
-body{padding:18px 14px 28px;background:radial-gradient(70% 40% at 15% 0,#ff2e8866,transparent),radial-gradient(70% 40% at 90% 30%,#2255ff55,transparent),#07031a;min-height:100dvh}
-.logo{font-size:30px;font-weight:900}.logo b{color:#ff2e88}
-.hello{color:#bcd6ff;margin:14px 0 2px;font-size:15px}
+body{padding:18px 14px calc(28px + env(safe-area-inset-bottom));background:radial-gradient(70% 40% at 15% 0,#ff2e8866,transparent),radial-gradient(70% 40% at 90% 30%,#2255ff55,transparent),#07031a;min-height:100dvh}
+main{max-width:560px;margin:0 auto}
+.hello{color:#bcd6ff;margin:0 0 2px;font-size:15px}
 h1{font-size:clamp(24px,7vw,34px);margin:2px 0 6px;line-height:1.15}
 h1 .grad{background:linear-gradient(90deg,#ff2e88,#7b2bff,#22c8ff);-webkit-background-clip:text;background-clip:text;color:transparent}
 .sub{color:#b9b3d9;margin:0 0 18px;font-size:14.5px}
-.card{display:block;width:100%;text-align:left;border:1px solid #ffffff2a;border-radius:22px;padding:18px;margin:0 0 14px;color:#fff;cursor:pointer;font-family:inherit;position:relative;overflow:hidden}
+.card{display:block;width:100%;text-align:left;border:1px solid #ffffff2a;border-radius:22px;padding:18px;margin:0 0 14px;color:#fff;cursor:pointer;font-family:inherit;position:relative;overflow:hidden;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 .card:active{transform:scale(.985)}
+.card:focus-visible{outline:2px solid #22c8ff;outline-offset:2px}
 .card .ico{font-size:30px;width:56px;height:56px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:#ffffff1c;margin-bottom:10px}
 .card .h{display:block;margin:0 0 4px;font-size:24px;font-weight:800}
 .card .p{display:block;margin:0 0 14px;color:#d8d2ff;font-size:14.5px;line-height:1.4}
@@ -18,37 +19,43 @@ h1 .grad{background:linear-gradient(90deg,#ff2e88,#7b2bff,#22c8ff);-webkit-backg
 .live{background:linear-gradient(120deg,#2b0640,#12082e 60%);box-shadow:0 0 24px #ff2e8844}
 .live .badge{position:absolute;top:14px;right:14px;background:#ff0033;padding:5px 12px;border-radius:999px;font-weight:900;font-size:13px}
 .yt{background:linear-gradient(120deg,#33060f,#12082e 65%);box-shadow:0 0 24px #ff003344}
-.yt .btn{background:#f00}
+.yt .btn{background:#d60000}
+.yt:focus-visible{outline:3px solid #fff;outline-offset:2px}
 .chat{background:linear-gradient(120deg,#06203d,#12082e 65%);box-shadow:0 0 24px #2255ff44}
 .chat .btn{background:linear-gradient(90deg,#2255ff,#22c8ff)}
-.dating{background:linear-gradient(120deg,#33063d,#12082e 65%);box-shadow:0 0 24px #ff2e8844}
-.ytmark{width:34px;height:24px}
+.profil{background:linear-gradient(120deg,#33063d,#12082e 65%);box-shadow:0 0 24px #ff2e8844}
+.ytmark{width:38px;height:27px;filter:drop-shadow(0 2px 8px #ff003388)}
+@media (prefers-reduced-motion:reduce){.card:active{transform:none}}
 </style></head><body>
-<div class="logo">🔥 Fli<b>vanto</b></div>
+<!-- Snapshot 32 (KI1): Home einfach – kein doppeltes Logo (steht oben in
+     der Shell), 4 Karten = Live/YT/Chat/Profil wie in der unteren Leiste.
+     Keine Videos/Upload-Karte. -->
+<main>
 <p class="hello">Schön, dass du da bist 👋</p>
 <h1>Was möchtest du <span class="grad">heute</span> erleben?</h1>
-<p class="sub">Live, YouTube, Chats und neue Menschen – alles an einem Ort.</p>
-<button type="button" class="card live" id="cLive"><span class="badge">● LIVE</span>
- <span class="ico">🎥</span><span class="h">Live gehen</span>
- <span class="p">Sei jetzt live und teile deinen Moment mit der Community.</span>
+<p class="sub">Tippe auf einen Bereich – oder unten in der Leiste.</p>
+<button type="button" class="card live" id="cLive"><span class="badge" aria-hidden="true">● LIVE</span>
+ <span class="ico" aria-hidden="true">🎥</span><span class="h">Live</span>
+ <span class="p">Live gehen oder echte Lives ansehen – mit Spielen und Videochat.</span>
  <span class="btn">Jetzt live gehen →</span></button>
-<button type="button" class="card yt" id="cYt">
- <span class="ico"><svg class="ytmark" viewBox="0 0 28 20" aria-hidden="true"><rect width="28" height="20" rx="5" fill="#f00"/><path d="M11 5.5v9l8-4.5z" fill="#fff"/></svg></span>
- <span class="h">YouTube ansehen</span>
- <span class="p">Videos, Clips &amp; Kanäle entdecken – direkt in Flivanto.</span>
- <span class="btn">▶ Auf YouTube ansehen ›</span></button>
+<button type="button" class="card yt" id="cYt" aria-label="YouTube in Flivanto öffnen: suchen, Link einfügen und Videos merken">
+ <span class="ico" aria-hidden="true"><svg class="ytmark" viewBox="0 0 28 20" focusable="false"><rect width="28" height="20" rx="5" fill="#f00"/><path d="M11 5.5v9l8-4.5z" fill="#fff"/></svg></span>
+ <span class="h">YouTube</span>
+ <span class="p">Suchen, Link einfügen und Videos merken – direkt in Flivanto, ohne App-Wechsel.</span>
+ <span class="btn">▶ In Flivanto ansehen →</span></button>
 <button type="button" class="card chat" id="cChat">
- <span class="ico">💬</span><span class="h">Chaträume</span>
+ <span class="ico" aria-hidden="true">💬</span><span class="h">Chaträume</span>
  <span class="p">Sprich mit anderen in Räumen – offen und in Echtzeit.</span>
  <span class="btn">Räume entdecken →</span></button>
-<button type="button" class="card dating" id="cDating">
- <span class="ico">👥</span><span class="h">Freunde und Dating</span>
- <span class="p">Neue Leute kennenlernen – für Freundschaft oder mehr.</span>
- <span class="btn">Entdecken →</span></button>
+<button type="button" class="card profil" id="cProfil">
+ <span class="ico" aria-hidden="true">👤</span><span class="h">Profil</span>
+ <span class="p">Dein Profil, Freunde und Posteingang an einem Ort.</span>
+ <span class="btn">Zum Profil →</span></button>
+</main>
 <script>
 function go(msg,path){if(parent!==window)parent.postMessage(msg,location.origin);else location.href=path}
 document.getElementById('cLive').onclick=()=>go('flivanto:open-live','../live/index.html');
 document.getElementById('cYt').onclick=()=>go('flivanto:open-youtube','../create/index.html#youtube');
 document.getElementById('cChat').onclick=()=>go('flivanto:open-chat','../chat/index.html');
-document.getElementById('cDating').onclick=()=>{if(parent!==window)parent.postMessage({type:'flivanto:open-profile',view:'dating'},location.origin);else location.href='../profile/index.html?view=dating'};
+document.getElementById('cProfil').onclick=()=>go('flivanto:open-profile','../profile/index.html?view=profile');
 </script></body></html>
