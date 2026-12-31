@@ -1,54 +1,56 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 200" role="img" aria-labelledby="t d">
  <title id="t">Flivanto</title>
- <desc id="d">Eigenes Flivanto-Logo: Ring-Zeichen mit F, Flamme und Play neben dem Schriftzug Flivanto.</desc>
- <!-- Snapshot 90 (KI1, Aufgaben 4401-4410): gleiches neues Zeichen wie
-      icon.svg (weisser F, Flamme, Cyan-Play, Verlaufs-Ring) im Squircle,
-      Wortmarke jetzt Fli (Orange-Pink-Violett, wie die Flamme) + vanto
-      (weiss, wie das F) statt umgekehrt, laengerer verjuengter Swoosh
-      unter dem ganzen Wort. Fuer dunklen Hintergrund, Masse 680x200. -->
+ <desc id="d">Eigenes Flivanto-Logo: Verlaufs-F mit Flamme und Cyan-Play-Balken im Squircle neben dem Schriftzug Flivanto.</desc>
+ <!-- Snapshot 91 (KI1, Aufgaben 4501-4510): gleiches neues Zeichen wie
+      icon.svg (Verlaufs-F, Flammen-Krone, Cyan-Play-Balken, kein Ring mehr)
+      im Squircle. Wortmarke jetzt Fli weiss (wie der Flammenkern) + vanto
+      im Orange-Pink-Violett-Verlauf (wie das F), darunter ein gerundeter
+      Cyan-Pink-Orange-Balken statt des duennen Swoosh. Fuer dunklen
+      Hintergrund, Masse unveraendert 680x200. -->
  <defs>
   <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-   <stop offset="0" stop-color="#2a0a5e"/><stop offset=".55" stop-color="#0c0624"/><stop offset="1" stop-color="#040110"/>
+   <stop offset="0" stop-color="#340a72"/><stop offset=".55" stop-color="#12042f"/><stop offset="1" stop-color="#050118"/>
   </linearGradient>
-  <linearGradient id="ring" x1="0" y1="1" x2="1" y2="0">
-   <stop offset="0" stop-color="#00cfff"/><stop offset=".38" stop-color="#7b2bff"/><stop offset=".72" stop-color="#ff2e88"/><stop offset="1" stop-color="#ff8a00"/>
+  <linearGradient id="fgrad" x1="0" y1="1" x2="1" y2="0">
+   <stop offset="0" stop-color="#9333ff"/><stop offset=".52" stop-color="#ff2e88"/><stop offset="1" stop-color="#ff8a00"/>
   </linearGradient>
-  <linearGradient id="flame" x1="0" y1="1" x2=".25" y2="0">
-   <stop offset="0" stop-color="#ffcf3f"/><stop offset=".48" stop-color="#ff8a00"/><stop offset="1" stop-color="#ff3d00"/>
+  <linearGradient id="flame" x1="0" y1="1" x2=".3" y2="0">
+   <stop offset="0" stop-color="#ffcf3f"/><stop offset=".45" stop-color="#ff8a00"/><stop offset="1" stop-color="#ff2e88"/>
   </linearGradient>
   <linearGradient id="core" x1="0" y1="1" x2="0" y2="0">
-   <stop offset="0" stop-color="#fff0b3"/><stop offset="1" stop-color="#ffffff"/>
+   <stop offset="0" stop-color="#fff3b3"/><stop offset="1" stop-color="#ffffff"/>
   </linearGradient>
-  <radialGradient id="glowP"><stop offset="0" stop-color="#ff2e88" stop-opacity=".34"/><stop offset="1" stop-color="#ff2e88" stop-opacity="0"/></radialGradient>
-  <radialGradient id="glowC"><stop offset="0" stop-color="#00cfff" stop-opacity=".30"/><stop offset="1" stop-color="#00cfff" stop-opacity="0"/></radialGradient>
+  <linearGradient id="play" x1="0" y1="0" x2="1" y2="0">
+   <stop offset="0" stop-color="#00e5ff"/><stop offset="1" stop-color="#0090ff"/>
+  </linearGradient>
+  <radialGradient id="glowP"><stop offset="0" stop-color="#ff2e88" stop-opacity=".36"/><stop offset="1" stop-color="#ff2e88" stop-opacity="0"/></radialGradient>
+  <radialGradient id="glowC"><stop offset="0" stop-color="#00cfff" stop-opacity=".32"/><stop offset="1" stop-color="#00cfff" stop-opacity="0"/></radialGradient>
   <linearGradient id="word" x1="0" y1="0" x2="1" y2="0">
-   <stop offset="0" stop-color="#ff8a00"/><stop offset=".55" stop-color="#ff2e88"/><stop offset="1" stop-color="#8b3dff"/>
+   <stop offset="0" stop-color="#ff8a00"/><stop offset=".52" stop-color="#ff2e88"/><stop offset="1" stop-color="#9333ff"/>
   </linearGradient>
-  <linearGradient id="swoosh" x1="0" y1="0" x2="1" y2="0">
-   <stop offset="0" stop-color="#ff2e88"/><stop offset="1" stop-color="#00d4ff"/>
+  <linearGradient id="bar" x1="0" y1="0" x2="1" y2="0">
+   <stop offset="0" stop-color="#00d4ff"/><stop offset=".55" stop-color="#ff2e88"/><stop offset="1" stop-color="#ff8a00"/>
   </linearGradient>
   <clipPath id="squircle"><rect width="512" height="512" rx="118"/></clipPath>
-  <!-- Zeichen Snapshot 90: Ring r=210 (Strich 24), geometrisches fettes F
-       (Stamm 92, klare Balken, weiss), Flamme als Spitze des oberen Balkens,
-       Cyan-Play im Negativraum unten rechts, leicht ueberlappend. -->
-  <g id="mark">
-   <circle cx="256" cy="256" r="210" fill="none" stroke="url(#ring)" stroke-width="24"/>
-   <g transform="translate(-14 4)">
-   <path fill="#ffffff" d="M170 398 V168 Q170 150 188 150 H338 Q356 150 356 168 V214 Q356 232 338 232 H262 V262 H308 Q326 262 326 280 V314 Q326 332 308 332 H262 V380 Q262 398 244 398 H188 Q170 398 170 380 Z"/>
-   <path fill="url(#flame)" stroke="#0c0624" stroke-width="9" stroke-linejoin="round" d="M314 222 C284 178 290 126 328 88 C332 114 346 128 358 134 C356 104 368 76 394 58 C398 100 422 126 414 168 C405 214 356 240 314 222 Z"/>
-   <path fill="url(#core)" d="M348 206 C328 184 328 148 350 122 C359 146 372 160 378 180 C382 202 366 218 348 206 Z"/>
-   <path fill="#00d4ff" stroke="#0c0624" stroke-width="8" stroke-linejoin="round" d="M296 318 V402 L382 360 Z"/>
-   </g>
+  <!-- Zeichen Snapshot 91 (nach Verschiebung: x 122-402, y 62-428, zentriert):
+       Flamme hinter dem F, F geometrisch fett (Stamm x150-242, oberer Balken
+       y150-232 bis x372), Cyan-Play als mittlerer Balken (y262-338, Spitze
+       x384). Keine Konturen, nur Farbflaechen. -->
+  <g id="mark" transform="translate(-28 18)">
+   <path fill="url(#flame)" d="M300 230 C272 180 292 118 340 84 C352 66 372 52 398 44 C396 82 428 112 422 158 C416 206 356 246 300 230 Z"/>
+   <path fill="url(#fgrad)" d="M150 392 V168 Q150 150 168 150 H354 Q372 150 372 168 V214 Q372 232 354 232 H242 V392 Q242 410 224 410 H168 Q150 410 150 392 Z"/>
+   <path fill="url(#core)" d="M338 190 C322 164 328 130 352 108 C360 132 376 146 380 164 C382 188 356 202 338 190 Z"/>
+   <path fill="url(#play)" d="M242 262 H322 Q330 262 336 268 L376 294 Q384 300 376 306 L336 332 Q330 338 322 338 H242 Z"/>
   </g>
  </defs>
  <g transform="translate(2 2) scale(.383)">
   <g clip-path="url(#squircle)">
    <rect width="512" height="512" fill="url(#bg)"/>
-   <ellipse cx="462" cy="24" rx="260" ry="200" fill="url(#glowP)"/>
-   <ellipse cx="24" cy="496" rx="270" ry="210" fill="url(#glowC)"/>
+   <ellipse cx="470" cy="16" rx="270" ry="210" fill="url(#glowP)"/>
+   <ellipse cx="16" cy="504" rx="280" ry="220" fill="url(#glowC)"/>
   </g>
   <use href="#mark"/>
  </g>
- <text x="224" y="124" font-family="system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif" font-size="92" font-weight="900" letter-spacing="-3"><tspan fill="url(#word)">Fli</tspan><tspan fill="#ffffff">vanto</tspan></text>
- <path fill="url(#swoosh)" d="M232 152 Q430 132 634 150 Q430 146 232 164 Z"/>
+ <text x="224" y="124" font-family="system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif" font-size="92" font-weight="900" letter-spacing="-3"><tspan fill="#ffffff">Fli</tspan><tspan fill="url(#word)">vanto</tspan></text>
+ <rect x="234" y="148" width="398" height="11" rx="5.5" fill="url(#bar)"/>
 </svg>

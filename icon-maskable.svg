@@ -1,42 +1,43 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="t d">
  <title id="t">Flivanto</title>
  <desc id="d">Eigenes Flivanto-Logo, maskierbare App-Icon-Version mit Sicherheitsabstand.</desc>
- <!-- Snapshot 90 (KI1, Aufgaben 4401-4410): gleiches neues Zeichen wie
-      icon.svg (weisser F, Flamme, Cyan-Play, Verlaufs-Ring), maskable:
+ <!-- Snapshot 91 (KI1, Aufgaben 4501-4510): gleiches neues Zeichen wie
+      icon.svg (Verlaufs-F, Flammen-Krone, Cyan-Play-Balken), maskable:
       Hintergrund randlos, Zeichen 84 % skaliert/zentriert. Fernster Punkt
-      Ring-Aussenrand 222*0,84 = 186,5 und Flammenspitze ca. 193 Abstand
-      zum Zentrum, beides &lt; 204,8 (sicherer Kreis 80 %): Android-Masken
-      (Kreis, Squircle, Tropfen) schneiden nichts ab. -->
+      ist die Flammenspitze (nach Skalierung ca. 189 Abstand zum Zentrum)
+      bzw. die untere F-Ecke (ca. 183), beides &lt; 204,8 (sicherer Kreis
+      80 %): Android-Masken (Kreis, Squircle, Tropfen) schneiden nichts ab. -->
  <defs>
   <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-   <stop offset="0" stop-color="#2a0a5e"/><stop offset=".55" stop-color="#0c0624"/><stop offset="1" stop-color="#040110"/>
+   <stop offset="0" stop-color="#340a72"/><stop offset=".55" stop-color="#12042f"/><stop offset="1" stop-color="#050118"/>
   </linearGradient>
-  <linearGradient id="ring" x1="0" y1="1" x2="1" y2="0">
-   <stop offset="0" stop-color="#00cfff"/><stop offset=".38" stop-color="#7b2bff"/><stop offset=".72" stop-color="#ff2e88"/><stop offset="1" stop-color="#ff8a00"/>
+  <linearGradient id="fgrad" x1="0" y1="1" x2="1" y2="0">
+   <stop offset="0" stop-color="#9333ff"/><stop offset=".52" stop-color="#ff2e88"/><stop offset="1" stop-color="#ff8a00"/>
   </linearGradient>
-  <linearGradient id="flame" x1="0" y1="1" x2=".25" y2="0">
-   <stop offset="0" stop-color="#ffcf3f"/><stop offset=".48" stop-color="#ff8a00"/><stop offset="1" stop-color="#ff3d00"/>
+  <linearGradient id="flame" x1="0" y1="1" x2=".3" y2="0">
+   <stop offset="0" stop-color="#ffcf3f"/><stop offset=".45" stop-color="#ff8a00"/><stop offset="1" stop-color="#ff2e88"/>
   </linearGradient>
   <linearGradient id="core" x1="0" y1="1" x2="0" y2="0">
-   <stop offset="0" stop-color="#fff0b3"/><stop offset="1" stop-color="#ffffff"/>
+   <stop offset="0" stop-color="#fff3b3"/><stop offset="1" stop-color="#ffffff"/>
   </linearGradient>
-  <radialGradient id="glowP"><stop offset="0" stop-color="#ff2e88" stop-opacity=".34"/><stop offset="1" stop-color="#ff2e88" stop-opacity="0"/></radialGradient>
-  <radialGradient id="glowC"><stop offset="0" stop-color="#00cfff" stop-opacity=".30"/><stop offset="1" stop-color="#00cfff" stop-opacity="0"/></radialGradient>
-  <!-- Zeichen Snapshot 90: Ring r=210 (Strich 24), geometrisches fettes F
-       (Stamm 92, klare Balken, weiss), Flamme als Spitze des oberen Balkens,
-       Cyan-Play im Negativraum unten rechts, leicht ueberlappend. -->
-  <g id="mark">
-   <circle cx="256" cy="256" r="210" fill="none" stroke="url(#ring)" stroke-width="24"/>
-   <g transform="translate(-14 4)">
-   <path fill="#ffffff" d="M170 398 V168 Q170 150 188 150 H338 Q356 150 356 168 V214 Q356 232 338 232 H262 V262 H308 Q326 262 326 280 V314 Q326 332 308 332 H262 V380 Q262 398 244 398 H188 Q170 398 170 380 Z"/>
-   <path fill="url(#flame)" stroke="#0c0624" stroke-width="9" stroke-linejoin="round" d="M314 222 C284 178 290 126 328 88 C332 114 346 128 358 134 C356 104 368 76 394 58 C398 100 422 126 414 168 C405 214 356 240 314 222 Z"/>
-   <path fill="url(#core)" d="M348 206 C328 184 328 148 350 122 C359 146 372 160 378 180 C382 202 366 218 348 206 Z"/>
-   <path fill="#00d4ff" stroke="#0c0624" stroke-width="8" stroke-linejoin="round" d="M296 318 V402 L382 360 Z"/>
-   </g>
+  <linearGradient id="play" x1="0" y1="0" x2="1" y2="0">
+   <stop offset="0" stop-color="#00e5ff"/><stop offset="1" stop-color="#0090ff"/>
+  </linearGradient>
+  <radialGradient id="glowP"><stop offset="0" stop-color="#ff2e88" stop-opacity=".36"/><stop offset="1" stop-color="#ff2e88" stop-opacity="0"/></radialGradient>
+  <radialGradient id="glowC"><stop offset="0" stop-color="#00cfff" stop-opacity=".32"/><stop offset="1" stop-color="#00cfff" stop-opacity="0"/></radialGradient>
+  <!-- Zeichen Snapshot 91 (nach Verschiebung: x 122-402, y 62-428, zentriert):
+       Flamme hinter dem F, F geometrisch fett (Stamm x150-242, oberer Balken
+       y150-232 bis x372), Cyan-Play als mittlerer Balken (y262-338, Spitze
+       x384). Keine Konturen, nur Farbflaechen. -->
+  <g id="mark" transform="translate(-28 18)">
+   <path fill="url(#flame)" d="M300 230 C272 180 292 118 340 84 C352 66 372 52 398 44 C396 82 428 112 422 158 C416 206 356 246 300 230 Z"/>
+   <path fill="url(#fgrad)" d="M150 392 V168 Q150 150 168 150 H354 Q372 150 372 168 V214 Q372 232 354 232 H242 V392 Q242 410 224 410 H168 Q150 410 150 392 Z"/>
+   <path fill="url(#core)" d="M338 190 C322 164 328 130 352 108 C360 132 376 146 380 164 C382 188 356 202 338 190 Z"/>
+   <path fill="url(#play)" d="M242 262 H322 Q330 262 336 268 L376 294 Q384 300 376 306 L336 332 Q330 338 322 338 H242 Z"/>
   </g>
  </defs>
  <rect width="512" height="512" fill="url(#bg)"/>
- <ellipse cx="482" cy="0" rx="280" ry="220" fill="url(#glowP)"/>
- <ellipse cx="0" cy="518" rx="290" ry="230" fill="url(#glowC)"/>
+ <ellipse cx="488" cy="0" rx="290" ry="230" fill="url(#glowP)"/>
+ <ellipse cx="0" cy="524" rx="300" ry="240" fill="url(#glowC)"/>
  <use href="#mark" transform="translate(40.96 40.96) scale(.84)"/>
 </svg>
