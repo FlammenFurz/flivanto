@@ -372,7 +372,15 @@ async function listDrafts(){show('draftsView');
    wirklich ausgefuehrt statt ignoriert; Merken prueft die
    200er-Grenze und „schon gemerkt“ nach der Server-Pruefung
    noch einmal (anderer Tab/Abgleich kann inzwischen gefuellt
-   haben, sonst verdraengte das Speichern still das aelteste). */
+   haben, sonst verdraengte das Speichern still das aelteste).
+   Snapshot 64 (1851-1860, KI6): YT bleibt in Flivanto, Reiter-
+   wechsel Mini-Player ohne Doppelton, Live anschauen/starten
+   stoppt, Suche ohne YOUTUBE_API_KEY ehrlich, Link + ♥ Merken
+   geht, kein Upload/keine Beispielvideos, Moderation fail-
+   closed. Neu: eine Antwort mit ok:false zaehlt nie als Erfolg,
+   auch nicht bei HTTP 200 (wie Home getJson) - sonst waere ein
+   ungeprueftes Video als geprueft abgespielt/gemerkt worden
+   oder eine fehlgeschlagene Suche als „keine Treffer“ gezeigt. */
 const YT_CATS=[['🎵 Musik','Musik Hits'],['🔥 Hardtekk','Hardtekk Mix'],['🎮 Gaming','Gaming'],['🔴 Live','Live-Streams'],['😄 Comedy','Comedy'],['🎙 Podcasts','Podcasts'],['📰 Nachrichten','Nachrichten heute'],['🎬 Doku','Dokumentation']];
 let ytCurrent=null,ytShowAll=false,ytSearchSeq=0,ytLoadSeq=0,ytLoadPending=false,ytPlayingId=null,ytPlayingStart=null,ytMiniActive=false,ytMiniPaused=false,ytAckTimer=null;
 // Snapshot 53 (KI6): ytCurrentChecked nur nach Server-Pruefung true.
@@ -394,6 +402,8 @@ async function ytFetch(url,opts){const c=new AbortController();
  const t=setTimeout(()=>c.abort(),12000);
  try{return await fetch(url,{...(opts||{}),signal:c.signal})}
  finally{clearTimeout(t)}}
+// 64: Erfolg nur bei HTTP ok UND ohne ok:false im Koerper.
+function ytRespOk(r,j){return !!(r&&r.ok&&(!j||j.ok!==false))}
 function ytScroll(){const el=$('#youtubeSection');if(!el)return;
  el.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'})}
 function ytPersist(){try{if(ytCurrent)localStorage.setItem('flivantoYoutubeCurrent',
@@ -647,7 +657,7 @@ async function ytCheckOnce(id){let r,j;
   j=await r.json().catch(()=>({}))}
  catch(e){ytNotice('Prüfung gerade nicht möglich (keine Verbindung) – das Video wird nicht geladen. Bitte gleich noch einmal versuchen.','err');
   return{ok:false,blocked:false}}
- if(!r.ok){
+ if(!ytRespOk(r,j)){
   // Snapshot 58 (1241): nur Moderation (403) raeumt Video/Merkliste
   // ab. Netz-/Serverfehler (429/5xx/401) sind voruebergehend: nichts
   // wird abgespielt/gemerkt (fail-closed), aber das Video bleibt
@@ -858,7 +868,8 @@ async function ytToggleSaveInner(it){
  if(ytIsSaved(it.id)){
   ytStore(ytSaved().filter(x=>x.id!==it.id));ytRenderSaved();ytSyncSaveBtn();
   try{const r=await ytFetch('/api/youtube/saved?video_id='+it.id,{method:'DELETE',credentials:'same-origin',headers:{'x-flivanto-csrf':'1'}});
-   ytSetPendingDelete(it.id,!r.ok)}catch(e){ytSetPendingDelete(it.id,true)}
+   const j=await r.json().catch(()=>({}));
+   ytSetPendingDelete(it.id,!ytRespOk(r,j))}catch(e){ytSetPendingDelete(it.id,true)}
   toast('Video nicht mehr gemerkt.');return}
  // Snapshot 51 (KI6): 200er-Grenze auch offline ehrlich melden,
  // statt das aelteste gemerkte Video still zu verdraengen.
@@ -900,7 +911,7 @@ async function ytToggleSaveInner(it){
    return ytNotice('Merkliste ist voll (200 Videos) und das Konto ist gerade nicht erreichbar. Bitte erst eins entfernen, dann geht Merken wieder.','info');
   if(!l.some(x=>x.id===it.id))l.unshift({id:it.id,title:it.title||'',author:it.author||'',start:it.start||0,at:new Date().toISOString(),localOnly:true});
   ytStore(l);ytRenderSaved();ytSyncSaveBtn();toast('Video auf diesem Gerät gemerkt (Konto gerade nicht erreichbar).');return}
- if(r.ok){const l=ytSaved().filter(x=>x.id!==it.id);
+ if(ytRespOk(r,j)){const l=ytSaved().filter(x=>x.id!==it.id);
   l.unshift({id:it.id,title:(typeof j.title==='string'&&j.title)||it.title||'',author:(typeof j.author==='string'&&j.author)||it.author||'',start:it.start||0,at:new Date().toISOString()});
   ytStore(l);ytRenderSaved();ytSyncSaveBtn();toast('Video in deinem Konto gemerkt.')}
  else{if(r.status===403)ytBlocked(it.id);
@@ -1006,7 +1017,7 @@ async function ytOpenSearch(q){const raw=String(q||'').trim().slice(0,4000);
    body:JSON.stringify({q:t})});
   const j=await r.json().catch(()=>({}));
   if(flight.seq!==ytSearchSeq)return;
-  if(!r.ok){box.innerHTML='';
+  if(!ytRespOk(r,j)){box.innerHTML='';
    const noKey=j.code==='youtube_key_missing'||j.code==='youtube_key_invalid';
    if(!noticeStale())ytNotice(noKey
      ?(j.code==='youtube_key_invalid'
@@ -1162,7 +1173,7 @@ async function ytSyncSaved(retry){
  // (sonst kaemen sie beim Abgleich wieder), offline gemerkte
  // (localOnly) werden ins Konto hochgeladen statt nur lokal zu bleiben.
  let d;try{const r=await ytFetch('/api/youtube/saved',{credentials:'same-origin',cache:'no-store',headers:{'x-flivanto-csrf':'1'}});
-  if(!r.ok)return;d=await r.json()}catch(e){return}
+  d=await r.json().catch(()=>null);if(!ytRespOk(r,d))return}catch(e){return}
  if(!d||!Array.isArray(d.saved))return;
  if(gen!==ytSaveGen||ytSaveBusy.size){setTimeout(()=>ytSyncSaved(true),600);return}
  const pending=new Set(ytPendingDeletes());
@@ -1175,7 +1186,8 @@ async function ytSyncSaved(retry){
   if(gen!==ytSaveGen||ytSaveBusy.size){setTimeout(()=>ytSyncSaved(true),600);return}
   try{const r=await ytFetch('/api/youtube/saved?video_id='+id,
    {method:'DELETE',credentials:'same-origin',headers:{'x-flivanto-csrf':'1'}});
-  if(r.ok)ytSetPendingDelete(id,false)}catch(e){}
+  const j=await r.json().catch(()=>({}));
+  if(ytRespOk(r,j))ytSetPendingDelete(id,false)}catch(e){}
   // Snapshot 61 (1545): Rennen WAEHREND des Deletes - wurde genau
   // dieses Video frisch wieder gemerkt, waehrend das Delete schon
   // unterwegs war, hat das Delete es im Konto entfernt (das
@@ -1188,7 +1200,8 @@ async function ytSyncSaved(retry){
    try{const r=await ytFetch('/api/youtube/saved',{method:'POST',credentials:'same-origin',
      headers:{'content-type':'application/json','x-flivanto-csrf':'1'},
      body:JSON.stringify({video_id:id})});
-    if(r.ok)restored=true;
+    const j=await r.json().catch(()=>({}));
+    if(ytRespOk(r,j))restored=true;
     else if(r.status===403)ytBlocked(id)}catch(e){}
    if(!restored&&ytSaved().some(x=>x.id===id)){
     ytStore(ytSaved().map(x=>x.id===id?{...x,localOnly:true}:x));ytRenderSaved()}
@@ -1224,11 +1237,12 @@ async function ytSyncSaved(retry){
   try{const r=await ytFetch('/api/youtube/saved',{method:'POST',credentials:'same-origin',
     headers:{'content-type':'application/json','x-flivanto-csrf':'1'},
     body:JSON.stringify({video_id:x.id})});
-   if(r.ok&&!ytSaved().some(v=>v.id===x.id)){
+   const j=await r.json().catch(()=>({}));
+   if(ytRespOk(r,j)&&!ytSaved().some(v=>v.id===x.id)){
     // Waehrend des Uploads entfernt: Konto-Kopie muss wieder
     // raus (Pending-Delete + Neu-Abgleich), nicht wiederkommen.
     ytSetPendingDelete(x.id,true);setTimeout(()=>ytSyncSaved(true),600);return}
-   if(r.ok){const j=await r.json().catch(()=>({}));
+   if(ytRespOk(r,j)){
     server.unshift({id:x.id,title:(typeof j.title==='string'&&j.title)||x.title||'',author:(typeof j.author==='string'&&j.author)||x.author||'',start:x.start||0,at:x.at||new Date().toISOString()})}
    else if(r.status===409){localOnly.push(x);
     if((ytNotice.gen||0)===noticeGen)ytNotice('Merkliste im Konto ist voll (200). Offline gemerktes Video bleibt auf diesem Gerät – bitte erst eins entfernen.','info')}
