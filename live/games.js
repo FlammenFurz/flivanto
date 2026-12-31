@@ -1,21 +1,6 @@
+/* Snapshot 55 (KI3, Hats-Korrektur): Im Live-Spiele-Menue gibt es
+   NUR Mensch aergere dich nicht (echtes Kreuzbrett in live.js).
+   Alle anderen Spiele sind aus der Live-Auswahl entfernt. */
 window.FLIVANTO_LIVE_GAMES = [
-  ['ludo','Ludo','🎲',2,4,'board'],['wheel','Glücksrad','🎡',2,20,'party'],['quiz','Quiz','🧠',2,20,'quiz'],
-  ['vote','Abstimmung','🗳️',2,20,'party'],['heart','Herz-Challenge','💖',2,20,'party'],['countdown','Countdown-Party','⏱️',2,20,'party'],
-  ['dice','Würfel-Duell','🎲',2,20,'party'],['rps','Stein-Schere-Papier','✊',2,20,'party'],['guess','Zahlen raten','🔢',2,20,'quiz'],
-  ['bingo','Bingo','🎱',2,20,'party'],['memory','Memory','🃏',2,4,'board'],['reaction','Reaktionsspiel','⚡',2,20,'arcade'],
-  ['word','Wortspiel','🔤',2,20,'quiz'],['truefalse','Wahr oder Falsch','✅',2,20,'quiz'],['emoji','Emoji raten','😀',2,20,'quiz'],
-  ['music','Musik-Quiz','🎵',2,20,'quiz'],['tictactoe','Tic-Tac-Toe','❌',2,2,'board'],['connect4','Vier gewinnt','🔴',2,2,'board'],
-  ['battleship','Schiffe versenken','🚢',2,2,'board'],['hangman','Hangman','🪢',2,20,'quiz'],['citycountry','Stadt-Land-Fluss','🏙️',2,20,'quiz'],
-  ['card','Karten höher/tiefer','🂡',2,20,'board'],['coin','Münzwurf','🪙',2,20,'party'],['slot','Slot-Glück','🎰',2,20,'party'],
-  ['typing','Tipp-Rennen','⌨️',2,20,'arcade'],['color','Farb-Challenge','🎨',2,20,'arcade'],['songtitle','Song-Titel raten','🎤',2,20,'quiz'],
-  ['filmemoji','Film-Emoji','🎬',2,20,'quiz'],['math','Mathe-Duell','➗',2,20,'quiz'],['general','Allgemeinwissen','🌍',2,20,'quiz'],
-  ['battlepoints','Battle-Punkte','⚔️',2,20,'party'],['chess','Schach','♟️',2,2,'board'],['checkers','Dame','⚫',2,2,'board'],
-  ['mill','Mühle','◎',2,2,'board'],['kniffel','Kniffel','🎲',2,6,'board'],['maumau','Mau-Mau','🃏',2,6,'board'],
-  ['stack','Flivanto-Stapel','🌈',2,8,'board'],['domino','Domino','🁣',2,4,'board'],['sudoku','Sudoku-Duell','🔢',2,20,'quiz'],
-  ['crossword','Kreuzwort','✏️',2,20,'quiz'],['picture','Bilder raten','🖼️',2,20,'quiz'],['sound','Geräusche raten','🔊',2,20,'quiz'],
-  ['country','Länder-Quiz','🗺️',2,20,'quiz'],['footballquiz','Fußball-Quiz','⚽',2,20,'quiz'],['filmquiz','Film-Quiz','🍿',2,20,'quiz'],
-  ['billiard','Billard','🎱',2,4,'arcade'],['bowling','Bowling','🎳',2,8,'arcade'],['darts','Darts','🎯',2,8,'arcade'],
-  ['minigolf','Minigolf','⛳',2,8,'arcade'],['racing','Autorennen','🏎️',2,20,'arcade'],['snake','Snake Arena','🐍',2,8,'arcade'],
-  ['blocks','Flivanto-Blöcke','🧱',2,8,'arcade'],['flappy','Flammen-Flug','🔥',2,20,'arcade'],['labyrinth','Flivanto-Labyrinth','👾',2,8,'arcade'],
-  ['penalty','Fußball-Elfmeter','⚽',2,20,'arcade'],['basketball','Basketball-Wurf','🏀',2,20,'arcade'],['fishing','Angelspiel','🎣',2,20,'arcade']
-].map(([type,title,icon,min,max,category]) => ({type,title,icon,min,max:Math.min(20,max),category}));
+  {type:'ludo',title:'Mensch ärgere dich nicht',icon:'🎲',min:2,max:4,category:'board'}
+];

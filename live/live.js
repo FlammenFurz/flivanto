@@ -599,6 +599,7 @@
     els.micBtn.classList.toggle('off',!micLive);
     els.cameraBtn.classList.toggle('off',!camLive);
     els.micBtn.textContent = micLive ? '🎙️' : '🔇';
+    els.cameraBtn.textContent = camLive ? '📷' : '📵';
     els.micBtn.setAttribute('aria-pressed', String(!micLive));
     els.cameraBtn.setAttribute('aria-pressed', String(!camLive));
     els.micBtn.setAttribute('aria-label', !aTrack ? 'Mikrofon neu starten' : aTrack.muted ? 'Mikrofon ist stummgeschaltet, antippen zum Neustart' : state.micOn ? 'Mikrofon ausschalten' : 'Mikrofon einschalten');
@@ -2471,27 +2472,29 @@
     }
   }
 
-  const normSearch = v => String(v || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/ß/g,'ss');
+  /* Snapshot 55 (KI3, Hats-Korrektur): Im Live-Spiele-Menue gibt es
+     NUR Mensch aergere dich nicht (echtes Kreuzbrett unten). Alle
+     anderen Spiele sind aus der Live-Auswahl entfernt, keine
+     Platzhalter, keine Suche/Kategorie fuer ein einziges Spiel.
+     Der Filter greift auch, falls eine alte games.js-Liste laedt. */
   function renderCatalog(){
-    const q = normSearch(els.gameSearch.value.trim()), cat = els.gameCategory.value;
-    const sig = [q,cat,isHost()].join('|');
+    const tools = els.gameSearch?.closest('.game-tools');
+    if(tools) tools.hidden = true;
+    const sig = 'ludo-only|' + isHost();
     if(sig === state.catalogSig && els.gameCatalog.children.length) return;
     state.catalogSig = sig;
-    const games = (window.FLIVANTO_LIVE_GAMES || []).filter(g =>
-      (cat === 'all' || g.category === cat) && (!q || normSearch(g.title).includes(q)));
-    if(els.gameHint) els.gameHint.textContent = (isHost()
-      ? 'Tippe ein Spiel an, um es zu starten. Nur Host und Gäste spielen mit, Zuschauer sehen zu.'
-      : 'Der Host startet das Spiel. Als Gast kannst du dann beitreten, Zuschauer sehen zu.')
-      + ' ' + games.length + ' von ' + (window.FLIVANTO_LIVE_GAMES || []).length + ' Spielen.';
-    els.gameCatalog.innerHTML = games.length ? games.map(g=>`
-      <button class="game-card" type="button" data-game="${g.type}" ${isHost() ? '' : 'disabled'}>
-        <span class="icon">${g.icon}</span><strong>${esc(g.title)}</strong>
-        <small>${g.min}–${g.max} Spieler · nur Multiplayer</small>
-      </button>`).join('')
-      : '<p class="empty">Kein Spiel gefunden.</p>';
+    if(els.gameHint) els.gameHint.textContent = isHost()
+      ? 'Mensch ärgere dich nicht: Tippe an, um zu starten. Nur Host und Gäste spielen mit, Zuschauer sehen zu.'
+      : 'Mensch ärgere dich nicht: Der Host startet das Spiel. Als Gast kannst du dann beitreten, Zuschauer sehen zu.';
+    els.gameCatalog.innerHTML = `
+      <button class="game-card game-card-ludo" type="button" data-game="ludo" ${isHost() ? '' : 'disabled'}>
+        <span class="icon">🎲</span><strong>Mensch ärgere dich nicht</strong>
+        <small>2–4 Spieler · nur Multiplayer · echtes Kreuzbrett</small>
+      </button>`;
     $$('[data-game]',els.gameCatalog).forEach(b=>b.onclick=()=>startGame(b.dataset.game));
   }
   async function startGame(type){
+    if(type !== 'ludo'){ toast('Im Live gibt es nur Mensch ärgere dich nicht.'); return; }
     if(!isHost()){ toast('Nur der Host startet ein Spiel.'); return; }
     await gameAction('start',{type});
   }
@@ -2707,54 +2710,151 @@
       (game.title || 'Spiel') + '-Brett');
   }
   const LUDO_COLORS = ['#ef4444','#3b82f6','#22c55e','#eab308'];
+  const LUDO_NAMES = ['Rot','Blau','Grün','Gelb'];
+  /* Snapshot 55 (KI3): Mensch aergere dich nicht als echtes
+     Kreuzbrett (11x11), KEINE Rechteck-/Umfang-Version mehr.
+     40 Rundkurs-Felder auf dem Kreuz (Arme je 3 Felder breit),
+     4 Eck-Haeuser mit je 4 Figurenplaetzen, je 4 Zielfelder
+     (pos 40-43) in Spielerfarbe zur Mitte, Mitte = Ziel.
+     Server-Stand unveraendert: pos -1 = Haus, 0-39 Rundkurs
+     (absolut (Spieler*10+pos)%40, Startfelder absolut 2/12/22/32
+     in Spielerfarbe, dort wird nicht geschlagen), 40-43 Ziel.
+     Spieler 0 Rot oben, 1 Blau rechts, 2 Gruen unten, 3 Gelb
+     links; Haeuser in den Ecken daneben (rot oben links, blau
+     oben rechts, gruen unten rechts, gelb unten links).
+     Koordinaten sind Zell-Indizes 0..10, Anzeige = Zellmitte. */
+  const LUDO_TRACK = [
+    [4,0],[5,0],[6,0],[6,1],[6,2],[6,3],[6,4],[7,4],[8,4],[9,4],
+    [10,4],[10,5],[10,6],[9,6],[8,6],[7,6],[6,6],[6,7],[6,8],[6,9],
+    [6,10],[5,10],[4,10],[4,9],[4,8],[4,7],[4,6],[3,6],[2,6],[1,6],
+    [0,6],[0,5],[0,4],[1,4],[2,4],[3,4],[4,4],[4,3],[4,2],[4,1]
+  ];
+  const LUDO_GOAL = [
+    [[5,1],[5,2],[5,3],[5,4]],
+    [[9,5],[8,5],[7,5],[6,5]],
+    [[5,9],[5,8],[5,7],[5,6]],
+    [[1,5],[2,5],[3,5],[4,5]]
+  ];
+  const LUDO_HOUSE = [
+    [[1,1],[2,1],[1,2],[2,2]],
+    [[8,1],[9,1],[8,2],[9,2]],
+    [[8,8],[9,8],[8,9],[9,9]],
+    [[1,8],[2,8],[1,9],[2,9]]
+  ];
+  const LUDO_START_ABS = [2,12,22,32];
   function ludoXY(playerIdx,pos,tokenIdx){
-    // 40er-Rundkurs = Umfang eines 11x11-Bretts, Starts an den Ecken
-    // (Server: absolut (Spieler*10+pos)%40). 40-42 Heimweg zur Mitte.
-    if(pos < 0){
-      const base = [[1.6,1.6],[8.4,1.6],[8.4,8.4],[1.6,8.4]][playerIdx % 4];
-      return [base[0] + (tokenIdx%2 ? .9 : -.9), base[1] + (tokenIdx > 1 ? .9 : -.9)];
-    }
-    if(pos >= 43) return [5 + (tokenIdx%2 ? .45 : -.45), 5 + (tokenIdx > 1 ? .45 : -.45)];
-    if(pos >= 40){
-      const corner = [[0,0],[10,0],[10,10],[0,10]][playerIdx % 4];
-      const t = (pos - 39) / 4;
-      return [corner[0] + (5-corner[0])*t, corner[1] + (5-corner[1])*t];
-    }
-    const a = (playerIdx*10 + pos) % 40;
-    if(a <= 10) return [a,0];
-    if(a <= 20) return [10,a-10];
-    if(a <= 30) return [30-a,10];
-    return [0,40-a];
+    const pi = ((playerIdx % 4) + 4) % 4;
+    if(pos < 0) return LUDO_HOUSE[pi][tokenIdx % 4];
+    if(pos >= 40) return LUDO_GOAL[pi][Math.min(3,pos - 40)];
+    return LUDO_TRACK[(LUDO_START_ABS[pi] + pos) % 40];
   }
-  function ludoHtml(game,changed){
+  const ludoPct = v => ((v + .5) / 11 * 100).toFixed(2) + '%';
+  function ludoHtml(game,changed,captured){
     const movable = game.your_turn && game.phase === 'move' ? (game.movable || []) : [];
-    let cells = '';
-    for(let a=0;a<40;a++){
-      const [x,y] = ludoXY(0,a,0);
-      const start = a % 10 === 0 ? ` style="left:${x/10*100}%;top:${y/10*100}%;--cell:${LUDO_COLORS[a/10]}"` : ` style="left:${x/10*100}%;top:${y/10*100}%"`;
-      cells += `<span class="ludo-cell${a % 10 === 0 ? ' is-start' : ''}"${start} aria-hidden="true"></span>`;
+    let cells = '<span class="ludo-cross ludo-cross-v" aria-hidden="true"></span>'
+      + '<span class="ludo-cross ludo-cross-h" aria-hidden="true"></span>';
+    // 4 Eck-Haeuser mit je 4 Figurenplaetzen (auch ohne 4 Spieler:
+    // das Brett ist immer das echte, leere Haeuser bleiben leer).
+    for(let pi=0;pi<4;pi++){
+      const hx = pi === 1 || pi === 2 ? 7 : 0, hy = pi >= 2 ? 7 : 0;
+      cells += `<span class="ludo-house" style="left:${hx/11*100}%;top:${hy/11*100}%;--cell:${LUDO_COLORS[pi]}" aria-hidden="true"></span>`;
+      LUDO_HOUSE[pi].forEach(([x,y])=>{
+        cells += `<span class="ludo-home-slot" style="left:${ludoPct(x)};top:${ludoPct(y)};--cell:${LUDO_COLORS[pi]}" aria-hidden="true"></span>`;
+      });
+    }
+    // 40 Rundkurs-Felder, Startfelder in Spielerfarbe.
+    LUDO_TRACK.forEach(([x,y],a)=>{
+      const startPi = LUDO_START_ABS.indexOf(a);
+      cells += `<span class="ludo-cell${startPi >= 0 ? ' is-start' : ''}" data-ludo-track="${a}" style="left:${ludoPct(x)};top:${ludoPct(y)}${startPi >= 0 ? ';--cell:' + LUDO_COLORS[startPi] : ''}" aria-hidden="true">${startPi >= 0 ? '★' : ''}</span>`;
+    });
+    // 16 Zielfelder zur Mitte, je Spieler 4 in seiner Farbe.
+    LUDO_GOAL.forEach((lane,pi)=>lane.forEach(([x,y])=>{
+      cells += `<span class="ludo-cell is-goal" style="left:${ludoPct(x)};top:${ludoPct(y)};--cell:${LUDO_COLORS[pi]}" aria-hidden="true"></span>`;
+    }));
+    cells += '<span class="ludo-center" aria-hidden="true">🏠</span>';
+    // Zielfeld-Markierung fuer jede bewegbare eigene Figur.
+    const myIdx = myGameIdx(game);
+    if(myIdx >= 0 && movable.length){
+      const myList = (game.tokens || {})[game.players[myIdx].seat]
+        || (game.tokens || {})[game.players[myIdx].user_id] || [];
+      movable.forEach(ti=>{
+        const pos = myList[ti]; if(pos === undefined) return;
+        const dest = pos < 0 ? 0 : pos + Number(game.dice || 0);
+        if(dest > 43) return;
+        const [x,y] = ludoXY(myIdx,dest,ti);
+        cells += `<span class="ludo-dest" style="left:${ludoPct(x)};top:${ludoPct(y)}" aria-hidden="true"></span>`;
+      });
     }
     const seen = {};
     const tokens = (game.players || []).map((p,pi)=>{
       const list = (game.tokens || {})[p.seat] || (game.tokens || {})[p.user_id] || [];
       return list.map((pos,ti)=>{
         const [x,y] = ludoXY(pi,pos,ti);
-        const key = Math.round(x*2) + ',' + Math.round(y*2);
+        const key = x + ',' + y;
         const stack = seen[key] = (seen[key] || 0) + 1;
-        const off = (stack - 1) * 7;
+        const off = pos < 0 || pos >= 40 ? 0 : (stack - 1) * 7;
         const mine = Number(p.user_id) === Number(state.me?.user_id);
         const can = mine && movable.includes(ti);
         const targetPos = pos < 0 ? 0 : pos + Number(game.dice || 0);
-        const style = `left:${x/10*100}%;top:${y/10*100}%;--pawn:${LUDO_COLORS[pi % 4]};transform:translate(calc(-50% + ${off}px),calc(-72% - ${off}px))`;
-        const label = `${nameOf(p)} Figur ${ti+1}: ${pos < 0 ? 'Start' : pos >= 43 ? 'Ziel' : 'Feld ' + pos}${can ? ', ziehen auf ' + (targetPos >= 43 ? 'Ziel' : 'Feld ' + targetPos) : ''}`;
-        const inner = `<span class="pawn" aria-hidden="true"></span>`;
+        const style = `left:${ludoPct(x)};top:${ludoPct(y)};--pawn:${LUDO_COLORS[pi % 4]};transform:translate(calc(-50% + ${off}px),calc(-58% - ${off}px))`;
+        const where = pos < 0 ? 'im Haus' : pos >= 43 ? 'im Ziel' : pos >= 40 ? 'auf Zielfeld ' + (pos - 39) : 'auf Feld ' + (pos + 1);
+        const label = `${nameOf(p)} (${LUDO_NAMES[pi % 4]}) Figur ${ti+1}: ${where}${can ? ', ziehen auf ' + (targetPos >= 43 ? 'das Ziel' : targetPos >= 40 ? 'Zielfeld ' + (targetPos - 39) : 'Feld ' + (targetPos + 1)) : ''}`;
+        const inner = `<span class="pawn" aria-hidden="true"><b>${ti+1}</b></span>`;
+        const cls = 'ludo-token' + (can ? ' is-movable' : mine ? ' is-mine' : '')
+          + (captured.has(pi+':'+ti) ? ' just-captured' : changed.has(pi+':'+ti) ? ' just-moved' : '');
         return can
-          ? `<button type="button" class="ludo-token is-movable${changed.has(pi+':'+ti) ? ' just-moved' : ''}" data-game-action="move" data-extra='{"token":${ti}}' style="${style}" aria-label="${esc(label)}">${inner}</button>`
-          : `<span class="ludo-token${mine ? ' is-mine' : ''}${changed.has(pi+':'+ti) ? ' just-moved' : ''}" style="${style}" role="img" aria-label="${esc(label)}">${inner}</span>`;
+          ? `<button type="button" class="${cls}" data-game-action="move" data-extra='{"token":${ti}}' data-pi="${pi}" data-ti="${ti}" style="${style}" aria-label="${esc(label)}">${inner}</button>`
+          : `<span class="${cls}" data-pi="${pi}" data-ti="${ti}" style="${style}" role="img" aria-label="${esc(label)}">${inner}</span>`;
       }).join('');
     }).join('');
-    const dice = game.dice ? `<div class="dice-row">${dieHtml(game.dice,'die-roll')}<span>gewürfelt${game.your_turn && game.phase === 'move' ? ' – leuchtende Figur ziehen' : ''}</span></div>` : '';
-    return boardViewHtml(`<div class="ludo-board board-3d">${cells}<span class="ludo-center" aria-hidden="true">🏠</span>${tokens}</div>`,'Ludo-Brett') + dice;
+    // Jeder wuerfelt selbst und sichtbar: Wuerfel mit Name des
+    // Wuerflers (Zug-Spieler), eigene Wuerfel-Aktion gross unten.
+    const turnPlayer = (game.players || []).find(p=>String(p.seat) === String(game.turn_seat));
+    let dice = '';
+    if(game.dice){
+      const who = game.phase === 'move' && turnPlayer
+        ? (game.your_turn ? 'Du hast' : esc(nameOf(turnPlayer)) + ' hat') + ' ' + game.dice + ' gewürfelt'
+          + (game.your_turn ? ' – leuchtende Figur ziehen' : '')
+        : 'Gewürfelt: ' + game.dice;
+      dice = `<div class="dice-row ludo-dice">${dieHtml(game.dice,'die-roll')}<span>${who}</span></div>`;
+    }else if(game.status === 'active' && game.phase === 'roll' && turnPlayer){
+      dice = `<div class="dice-row ludo-dice"><span class="ludo-wait-die" aria-hidden="true">🎲</span><span>${game.your_turn ? 'Du bist dran – würfle selbst!' : esc(nameOf(turnPlayer)) + ' würfelt selbst …'}</span></div>`;
+    }
+    return boardViewHtml(`<div class="ludo-board board-3d" role="img" aria-label="Mensch ärgere dich nicht Kreuzbrett: 40 Felder, 4 Eck-Häuser, Zielfelder zur Mitte">${cells}${tokens}</div>`,'Mensch ärgere dich nicht Brett') + dice;
+  }
+  /* Schritt-Animation ziehen/schlagen: Figuren laufen sichtbar
+     Feld fuer Feld vom vorigen Server-Stand zum neuen (Web
+     Animations, kein Fake-Stand: Endposition = Server). Geschlagene
+     Figur fliegt zurueck ins Haus. Reduced Motion = keine Animation. */
+  function animateLudoTokens(game,prevTokens){
+    if(!prevTokens || !els.activeGame) return;
+    if(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    (game.players || []).forEach((p,pi)=>{
+      const now = (game.tokens || {})[p.seat] || (game.tokens || {})[p.user_id] || [];
+      const was = prevTokens[p.seat] || prevTokens[p.user_id] || [];
+      now.forEach((pos,ti)=>{
+        const before = was[ti];
+        if(before === undefined || before === pos) return;
+        const el = els.activeGame.querySelector(`.ludo-token[data-pi="${pi}"][data-ti="${ti}"]`);
+        if(!el || !el.animate) return;
+        const steps = [];
+        if(pos < 0 && before >= 0){ // geschlagen: zurueck ins Haus
+          steps.push(before,-1);
+        }else if(before < 0){
+          steps.push(-1,pos);
+        }else{
+          for(let q=before;q<=pos;q++) steps.push(q);
+        }
+        if(steps.length < 2) return;
+        const frames = steps.map((q,i)=>{
+          const [x,y] = ludoXY(pi,q,ti);
+          return { left:ludoPct(x), top:ludoPct(y),
+            offset: steps.length === 1 ? 1 : i/(steps.length-1),
+            transform:'translate(-50%,-' + (i % 2 ? 82 : 58) + '%) scale(' + (i % 2 ? 1.12 : 1) + ')' };
+        });
+        try{ el.animate(frames,{duration:Math.min(1400,260 + steps.length*170),easing:'ease-in-out'}); }catch(e){}
+      });
+    });
   }
   function cardFaceHtml(c){
     const label = handCardLabel(c);
@@ -2778,12 +2878,15 @@
     const sig = JSON.stringify(game || null) + '|' + isHost() + '|' + state.me?.user_id + '|' + state.selectedFrom + '|' + state.kniffelKept.join('');
     if(sig === state.gameSig && els.activeGame.innerHTML) { renderCatalog(); return; }
     state.gameSig = sig;
-    els.gameStatus.textContent = game ? `${game.title || 'Spiel'} · ${game.status === 'lobby' ? 'Lobby' : game.status === 'active' ? 'läuft' : 'beendet'}` : 'Kein Spiel';
+    els.gameStatus.textContent = game ? `${game.type === 'ludo' ? 'Mensch ärgere dich nicht' : game.title || 'Spiel'} · ${game.status === 'lobby' ? 'Lobby' : game.status === 'active' ? 'läuft' : 'beendet'}` : 'Kein Spiel';
     if(!game){ els.activeGame.hidden = true; els.activeGame.innerHTML = ''; return; }
     els.activeGame.hidden = false;
     // Zug-/Schlag-Animation fuer alle (auch Bot-Zuege): geaenderte
     // Felder/Figuren seit dem letzten Server-Stand markieren.
-    const changedCells = new Set(), changedTokens = new Set();
+    const changedCells = new Set(), changedTokens = new Set(), capturedTokens = new Set();
+    const prevLudoTokens = game.type === 'ludo' && state.prevBoardType === 'ludo'
+      && state.prevBoard && !Array.isArray(state.prevBoard)
+      ? JSON.parse(JSON.stringify(state.prevBoard)) : null;
     let capturedMove = false;
     if(Array.isArray(game.board) && state.prevBoardType === game.type && Array.isArray(state.prevBoard)
        && state.prevBoard.length === game.board.length){
@@ -2795,7 +2898,10 @@
     if(game.type === 'ludo' && state.prevBoardType === 'ludo' && state.prevBoard && !Array.isArray(state.prevBoard)){
       (game.players || []).forEach((p,pi)=>{
         const now = (game.tokens || {})[p.seat] || [], was = state.prevBoard[p.seat] || [];
-        now.forEach((pos,ti)=>{ if(was[ti] !== undefined && was[ti] !== pos) changedTokens.add(pi+':'+ti); });
+        now.forEach((pos,ti)=>{ if(was[ti] !== undefined && was[ti] !== pos){
+          changedTokens.add(pi+':'+ti);
+          if(pos < 0 && was[ti] >= 0) capturedTokens.add(pi+':'+ti); // geschlagen -> Haus
+        } });
       });
     }
     state.prevBoard = Array.isArray(game.board) ? [...game.board]
@@ -2868,11 +2974,12 @@
       body += `<p>⏱️ Noch ${left} Sekunden – danach einmal tippen zum Auflösen.</p>`;
     }
     if(game.type === 'ludo'){
-      body += ludoHtml(game,changedTokens);
-      const myTokens = game.tokens?.[state.me?.user_id] || [];
+      body += ludoHtml(game,changedTokens,capturedTokens);
+      const myPlayer = (game.players || []).find(p=>Number(p.user_id) === Number(state.me?.user_id));
+      const myTokens = (myPlayer && (game.tokens?.[myPlayer.seat] || game.tokens?.[myPlayer.user_id])) || [];
       if(myTokens.length) body += '<div class="answer-grid">' + myTokens.map((pos,i)=>{
         const can = game.your_turn && game.phase === 'move' && (game.movable || []).includes(i);
-        return `<button type="button" class="${can ? 'is-movable-btn' : ''}" data-game-action="move" data-extra='{"token":${i}}' ${can ? '' : 'disabled'}>Figur ${i+1}: ${pos < 0 ? 'Start' : pos >= 43 ? 'Ziel' : 'Feld ' + pos}${can ? ' ▶ ziehen' : ''}</button>`;
+        return `<button type="button" class="${can ? 'is-movable-btn' : ''}" data-game-action="move" data-extra='{"token":${i}}' ${can ? '' : 'disabled'}>Figur ${i+1}: ${pos < 0 ? 'Haus' : pos >= 43 ? 'Ziel' : pos >= 40 ? 'Zielfeld ' + (pos - 39) : 'Feld ' + (pos + 1)}${can ? ' ▶ ziehen' : ''}</button>`;
       }).join('') + '</div>';
     }
     if(game.type === 'dice'){
@@ -2919,7 +3026,7 @@
 
     const actions = [];
     if(game.status === 'lobby'){
-      const meta = (window.FLIVANTO_LIVE_GAMES || []).find(g=>g.type === game.type);
+      const meta = game.type === 'ludo' ? {min:2,max:4} : null;
       const count = (game.players || []).length;
       if(!game.is_player && !isHost() && isPublisher()) actions.push(gameButton(game.is_invited ? 'Einladung annehmen' : 'Spiel beitreten','join',{},true));
       else if(!game.is_player && !isHost()) body += '<p class="panel-note">Zuschauer sehen zu. Tippe auf 🙋 Gast werden – als Gast kannst du mitspielen, wenn der Host dich annimmt.</p>';
@@ -2946,7 +3053,8 @@
         fishing:[['🎣 Auswerfen','cast'],['🐟 Einholen','reel']],billiard:[['🎱 Links stoßen','play',{angle:-18,power:55}],['🎱 Gerade stoßen','play',{angle:0,power:55}],['🎱 Rechts stoßen','play',{angle:18,power:55}]],
         maumau:[['Karte ziehen','draw']],stack:[['Karte ziehen','draw']],domino:[['Stein ziehen','draw']]
       };
-      (map[game.type] || []).forEach(([label,action,extra])=>actions.push(gameButton(label,action,extra || {})));
+      (map[game.type] || []).forEach(([label,action,extra])=>actions.push(
+        gameButton(label,action,extra || {}, game.type === 'ludo' && action === 'roll')));
       // Gluecksrad dreht serverseitig nur der Host: Gaeste bekommen
       // keinen toten Knopf, sondern den ehrlichen Hinweis.
       if(game.type === 'wheel'){
@@ -2973,11 +3081,12 @@
       body += `<p class="win-banner"><span aria-hidden="true">🎉🏆🎉</span><strong>Gewinner: ${esc(nameOf(winner))}</strong></p>`;
     }
     els.activeGame.innerHTML = `
-      <h3>${esc(game.title || 'Spiel')}</h3>
+      <h3>${esc(game.type === 'ludo' ? 'Mensch ärgere dich nicht' : game.title || 'Spiel')}</h3>
       <p class="game-message">${esc(game.message || (game.status === 'lobby' ? 'Warte auf Mitspieler. Nur Host und Gäste spielen.' : 'Spiel läuft.'))}</p>
       <div class="game-players">${playersHtml || '<span class="empty">Noch keine Spieler.</span>'}</div>
       ${body}
       <div class="game-actions">${actions.join('')}</div>`;
+    if(game.type === 'ludo') animateLudoTokens(game,prevLudoTokens);
     $$('[data-game-sound]',els.activeGame).forEach(b=>b.onclick=()=>
       playGameSound(b.dataset.gameSound.split(',').map(Number)));
     // Zuschauer im laufenden Spiel: Steuerung sichtbar, aber ehrlich
