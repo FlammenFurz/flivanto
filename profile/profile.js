@@ -3425,7 +3425,7 @@
                Waehrungs-Gutschrift) und Floor bestaetigen. */
             var itemEchoOk = r.item && typeof r.item === 'object' &&
               String(r.item.id) === String(item.id);
-            var paidOk = r.paid == null || (r.paid &&
+            var paidOk = !!(r.paid && // Snapshot 72: Paid-Echo Pflicht
               r.paid.currency === cur &&
               intVal(r.paid.amount) === intVal(price));
             /* Snapshot 69 (2367): Besitz-Echo muss aktiv sein -
@@ -3437,9 +3437,8 @@
                (r.item.grant_amount === undefined ||
                 intVal(r.item.grant_amount) ===
                   intVal(item.grant_amount)));
-            var invOk = (item.grant_type === 'coins' ||
-                item.grant_type === 'diamonds' ||
-                !Array.isArray(r.inventory)) ||
+            var invOk = Array.isArray(r.inventory) && ((item.grant_type === 'coins' ||
+                item.grant_type === 'diamonds') ||
               r.inventory.some(function (x) {
                 if (!x || String(x.item_id) !== String(item.id)) {
                   return false;
@@ -3457,7 +3456,7 @@
                   .replace(' ', 'T') +
                   (/Z|[+-]\d\d:?\d\d$/.test(x.expires_at) ? '' : 'Z'));
                 return isFinite(expT) && expT > Date.now();
-              });
+              }));
             if (!walletEchoOk(r.wallet) || !itemEchoOk || !paidOk ||
                 !grantOk || !invOk ||
                 (isMainAdminName() && !walletFloorOk(r.wallet))) {
@@ -5224,8 +5223,10 @@
         api('/dating/profile', { method: 'POST', body: fields })
           .then(function () {
             stage = 1;
+            // Snapshot 72 (KI6): genaue Koordinate verlaesst Geraet nie, 0,05-Raster wie Chat.
+            var coarse = function (v) { return Number((Math.round(v / 0.05) * 0.05).toFixed(2)); };
             return api('/dating/location', { method: 'POST', body: {
-              latitude: pos.coords.latitude, longitude: pos.coords.longitude } });
+              latitude: coarse(pos.coords.latitude), longitude: coarse(pos.coords.longitude) } });
           })
           .then(function () {
             stage = 2;
