@@ -1,5 +1,5 @@
 // Flivanto Selbst-Aktualisierung: Version bei jedem Release erhöhen.
-const VERSION='2026.12.31-48';
+const VERSION='2026.12.31-49';
 const CACHE='flivanto-'+VERSION;
 const CORE=['/','/index.html','/manifest.webmanifest'];
 self.addEventListener('install',e=>{
@@ -18,8 +18,12 @@ self.addEventListener('fetch',e=>{
      u.pathname.endsWith('.apk')||u.pathname==='/app-version.json')return;
   e.respondWith(fetch(e.request).then(r=>{
     // Nur eigene, vollstaendige Antworten cachen (keine fremden Seiten,
-    // keine Teilantworten bei Range-Anfragen).
+    // keine Teilantworten bei Range-Anfragen). Snapshot 53: Antworten
+    // mit no-store/private nie cachen; /api/ (inkl. Profilbild unter
+    // /api/media/) geht oben schon immer ans Netz, bleibt also frisch.
+    const cc=r.headers.get('cache-control')||'';
     if(r.ok&&r.status===200&&u.origin===self.location.origin&&
+       !/no-store|private/i.test(cc)&&
        !e.request.headers.has('range')){const c=r.clone();
       caches.open(CACHE).then(cache=>cache.put(e.request,c)).catch(()=>{});}
     return r;

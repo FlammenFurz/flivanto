@@ -269,6 +269,32 @@ body.immersive-live #ytMini{display:none!important}
    wirklich weg (Dating/Admin), keine neuen Umrandungen. */
 #gate{min-height:100dvh}
 #drawer .grid button[hidden]{display:none}
+/* Snapshot 53 (KI9, 781-790): Profilbild (avatar_url) in Kopfleiste,
+   Menue, Profil-Reiter und Willkommen. Karten/Flaechen ohne
+   Umrandungen, Hintergrund fest (Gate-Ebene + Start-Overlay fixiert). */
+#avatarBtn{flex:0 0 auto;width:44px;height:44px;min-height:44px;padding:2px;
+ border:0;border-radius:50%;background:#ffffff14;overflow:hidden}
+#avatarTop,#avatarMenu{display:grid;place-items:center;border:0;border-radius:50%;
+ overflow:hidden;color:#fff;font-weight:900;
+ background:linear-gradient(135deg,#ff2e88,#7b2bff,#2255ff)}
+#avatarTop{width:40px;height:40px;font-size:19px}
+#avatarMenu{flex:0 0 auto;width:56px;height:56px;font-size:25px}
+#avatarTop img,#avatarMenu img,#authAnim .flame img{width:100%;height:100%;
+ object-fit:cover;display:block;border:0}
+#drawerUser{display:flex;align-items:center;gap:12px;width:100%;margin:12px 0 4px;
+ padding:12px;border:0;border-radius:18px;background:#ffffff0d;color:#fff;text-align:left}
+#drawerUser .who{min-width:0;flex:1}
+#drawerUser b,#drawerHandle{display:block;overflow:hidden;
+ text-overflow:ellipsis;white-space:nowrap}
+#drawerUser b{font-size:17px}
+#drawerHandle{opacity:.75;font-size:14px;margin-top:2px}
+nav .ico img{width:24px;height:24px;border:0;border-radius:50%;
+ object-fit:cover;display:block;margin:0 auto}
+#authAnim .flame img{width:128px;height:128px;border-radius:50%}
+.card,#drawer .panel,#ytMini,#sheet .news{border:0}
+#authAnim{background-attachment:fixed;background-repeat:no-repeat}
+@media(max-width:360px){#avatarBtn{width:42px;height:42px}
+ #avatarTop{width:38px;height:38px}}
 </style></head><body>
 <section id="gate" inert>
  <div class="logo">🔥 Fli<b>vanto</b></div>
@@ -310,7 +336,7 @@ body.immersive-live #ytMini{display:none!important}
 </div></div>
 <noscript><style>#authAnim,#gate,#app{display:none!important}</style><p style="padding:16px;text-align:center">Bitte JavaScript aktivieren – sonst geht Flivanto hier nicht.</p></noscript>
 <main id="app">
- <header id="topbar"><button type="button" class="ghost" id="menuBtn" aria-haspopup="dialog" aria-label="Menü öffnen" aria-expanded="false" aria-controls="drawer">☰ Menü</button><button type="button" class="brand" id="brandBtn" aria-label="Flivanto – zu Home">🔥 Fli<b>vanto</b></button><button type="button" class="ghost" id="walletBtn">🪙 Wallet</button></header>
+ <header id="topbar"><button type="button" class="ghost" id="menuBtn" aria-haspopup="dialog" aria-label="Menü öffnen" aria-expanded="false" aria-controls="drawer">☰ Menü</button><button type="button" class="brand" id="brandBtn" aria-label="Flivanto – zu Home">🔥 Fli<b>vanto</b></button><button type="button" id="avatarBtn" aria-label="Mein Profil öffnen"><span id="avatarTop" aria-hidden="true">👤</span></button><button type="button" class="ghost" id="walletBtn">🪙 Wallet</button></header>
  <div id="frameBar" aria-hidden="true"><i></i></div>
  <iframe id="frame" title="Flivanto" allow="camera;microphone;display-capture;autoplay;fullscreen"></iframe>
  <div id="ytMini" hidden role="region" aria-label="YouTube-Mini-Player">
@@ -329,6 +355,7 @@ body.immersive-live #ytMini{display:none!important}
 </main>
 <div id="drawer" role="dialog" aria-modal="true" aria-label="Gesamtmenü" aria-hidden="true"><div class="panel">
 <div class="head"><h2>🔥 Flivanto Menü</h2><button type="button" class="ghost" id="drawerClose" aria-label="Menü schließen">✕ Schließen</button></div>
+<button type="button" id="drawerUser" aria-label="Mein Profil öffnen"><span id="avatarMenu" aria-hidden="true">👤</span><span class="who"><b id="drawerName">Mein Profil</b><span id="drawerHandle"></span></span></button>
 <!-- Snapshot 32 (KI1): Menue aufgeraeumt – jedes Ziel nur einmal,
      keine Videos/Upload/Entwuerfe in der Navigation. -->
 <h3>Hauptbereiche</h3><div class="grid">
@@ -348,7 +375,7 @@ body.immersive-live #ytMini{display:none!important}
 <div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" aria-hidden="true"><div class="card"><h2 id="sheetTitle"></h2><div id="sheetBody"></div>
 <div class="actions"><button type="button" class="primary" id="sheetClose">Schließen</button></div></div></div>
 <script>
-const VERSION='2026.12.31-48';
+const VERSION='2026.12.31-49';
 const $=s=>document.querySelector(s);
 async function api(path,body){
  // Snapshot 47 (151): nie endlos haengen (Formular bliebe fuer immer
@@ -387,6 +414,8 @@ const authAnim={el:$('#authAnim'),status:$('#authStatus'),hint:$('#authHint'),
  welcome(user){this.block(true);$('#bootBar').style.width='100%';$('#bootBar').parentElement.setAttribute('aria-valuenow','100');
   this.el.className='on welcome done anim';this.el.setAttribute('aria-hidden','false');
   // Auch beim allerersten Login ehrlich; kein "@undefined" ohne Username.
+  if(shellAvatarUrl)paintAvatar($('#authIcon'),user||shellUser,shellAvatarUrl,'🔥');
+  else $('#authIcon').textContent='🔥';
   this.status.textContent='Willkommen!';
   this.hint.textContent=(user&&user.username?'@'+user.username+' · ':'')+'Schön, dass du da bist';
   $('#bootActions').classList.remove('on')},
@@ -408,10 +437,44 @@ function setAdminMenu(user){const admin=!!(user&&user.can_admin);
 // Ohne Dating nimmt Posteingang die letzte Reihe ganz.
 function setDatingMenu(created){$('#mDating').hidden=!created;
  $('#mInbox').classList.toggle('wide',!created)}
+/* Snapshot 53 (KI9): Profilbild in der Shell. Quelle ist avatar_url
+   aus /api/me (user) oder /api/me/profile (profile) – Profil hat
+   Vorrang, weil dort geaendert wird. Nur https:// oder eigener
+   Pfad (kein //fremd), kaputtes Bild -> Anfangsbuchstabe statt
+   kaputtem Symbol. Kein Bild -> 👤, nie ein erfundenes Foto. */
+let shellAvatarUrl=null,shellUser=null;
+function safeAvatarUrl(v){v=String(v||'');
+ return /^(https:\/\/|\/(?!\/))/.test(v)?v:null}
+function paintAvatar(el,user,url,fallback){
+ if(!el)return;
+ const name=(user&&(user.display_name||user.username))||'';
+ const letter=(name.trim()[0]||'').toUpperCase()||fallback||'👤';
+ el.textContent='';
+ if(!url){el.textContent=letter;return}
+ const img=document.createElement('img');
+ img.alt='';img.src=url;
+ img.onerror=()=>{el.textContent=letter};
+ el.appendChild(img)}
+function setShellUser(user,profile){
+ if(user)shellUser=user;
+ if(profile&&'avatar_url' in profile)
+  shellAvatarUrl=safeAvatarUrl(profile.avatar_url);
+ else if(user&&'avatar_url' in user)
+  shellAvatarUrl=safeAvatarUrl(user.avatar_url);
+ if(!user&&!profile){shellUser=null;shellAvatarUrl=null}
+ const u=shellUser;
+ $('#drawerName').textContent=
+  (u&&(u.display_name||u.username))||'Mein Profil';
+ $('#drawerHandle').textContent=u&&u.username?'@'+u.username:'';
+ paintAvatar($('#avatarTop'),u,shellAvatarUrl,'👤');
+ paintAvatar($('#avatarMenu'),u,shellAvatarUrl,'👤');
+ paintAvatar(document.querySelector(
+  '#nav button[data-nav="profil"] .ico'),u,shellAvatarUrl,'👤')}
 let datingMenuLoading=false;
 async function refreshDatingMenu(){if(!currentUser||datingMenuLoading)return;
  datingMenuLoading=true;
  try{const d=await api('/api/me/profile');
+  setShellUser(currentUser,d.profile||null);
   setDatingMenu(!!(d.profile&&d.profile.dating_profile_created))}
  catch(e){/* letzter bekannter Stand bleibt stehen */}
  finally{datingMenuLoading=false}}
@@ -494,7 +557,7 @@ addEventListener('message',e=>{
   // Snapshot 47 (159): Home meldet abgelaufene Anmeldung (401) – ehrlich
   // zur Anmeldung statt App mit toten Bereichen stehen zu lassen.
   if($('#app').style.display!=='flex')return;
-  currentUser=null;setAdminMenu(null);setDatingMenu(false);ytMiniStop('session');setImmersive(false);closeDrawer();closeSheet();
+  currentUser=null;setAdminMenu(null);setDatingMenu(false);setShellUser(null,null);ytMiniStop('session');setImmersive(false);closeDrawer();closeSheet();
   $('#app').style.display='none';$('#gate').style.display='';
   $('#frame').removeAttribute('src');setNavActive('home');
   showForm('login',false);
@@ -520,6 +583,10 @@ addEventListener('message',e=>{
   const stopId=e.data&&e.data.videoId;
   if(stopId&&ytMiniState.videoId&&stopId!==ytMiniState.videoId)return;
   ytMiniStop('create');return}
+ if(e.data&&(e.data.type==='flivanto:avatar-updated'
+   ||e.data.type==='flivanto:profile-updated')
+   &&'avatar_url' in e.data){
+  setShellUser(currentUser,{avatar_url:e.data.avatar_url});return}
  if(e.data==='flivanto:open-live')go('live/index.html#live');
  if(e.data==='flivanto:open-games')go('games/index.html');
  const view=e.data&&e.data.type==='flivanto:open-profile'?e.data.view:null;
@@ -588,7 +655,7 @@ async function boot(afterLogin,loginUser){
    ['/api/youtube/saved',d=>Array.isArray(d.saved)],
    ['/api/chat-rooms',d=>Array.isArray(d.rooms)],
    ['/api/me/profile',d=>d.profile&&typeof d.profile==='object']];
-  let done=0,errors=0,authLost=false,unseenWarning=false,datingCreated=false;
+  let done=0,errors=0,authLost=false,unseenWarning=false,datingCreated=false,bootProfile=null;
   const progress=()=>{const pct=Math.round(done/defs.length*100);bar.style.width=pct+'%';bar.parentElement.setAttribute('aria-valuenow',String(pct))};
   progress();
   await Promise.all(defs.map(async([path,check])=>{
@@ -596,8 +663,8 @@ async function boot(afterLogin,loginUser){
     const d=await bootFetch(path,deadline);
     if(!check(d))throw new Error('unvollständig');
     if(path==='/api/me')user=d.user;
-    if(path==='/api/me/profile')
-     datingCreated=!!(d.profile&&d.profile.dating_profile_created);
+    if(path==='/api/me/profile'){bootProfile=d.profile;
+     datingCreated=!!(d.profile&&d.profile.dating_profile_created)}
     if(path==='/api/me/moderation'
      &&(d.warnings||[]).some(w=>!w.seen_at&&w.status==='active'))
      unseenWarning=true;
@@ -615,6 +682,7 @@ async function boot(afterLogin,loginUser){
    if(finishing)return;finishing=true;
    $('#bootNext').disabled=true;$('#bootRetry').disabled=true;
    currentUser=user;setAdminMenu(user);setDatingMenu(datingCreated);
+   setShellUser(user,bootProfile);
    authAnim.welcome(user);showApp();
    if(unseenWarning)setTimeout(()=>openMod(),1600);
    await new Promise(r=>setTimeout(r,1400));authAnim.stop();focusAppStart()};
@@ -631,7 +699,7 @@ async function boot(afterLogin,loginUser){
    let finishing=false;
    $('#bootNext').onclick=async()=>{if(finishing)return;finishing=true;
     $('#bootNext').disabled=true;$('#bootRetry').disabled=true;currentUser=user;
-    setAdminMenu(user);refreshDatingMenu();
+    setAdminMenu(user);setShellUser(user,null);refreshDatingMenu();
     authAnim.welcome(user);showApp();
     await new Promise(r=>setTimeout(r,1400));authAnim.stop();focusAppStart()};
    $('#bootRetry').onclick=()=>boot(true,user);
@@ -834,6 +902,8 @@ function closeDrawer(){const d=$('#drawer');
  if(hadFocus)$('#menuBtn').focus({preventScroll:true})}
 $('#menuBtn').onclick=openDrawer;
 $('#brandBtn').onclick=()=>go('feed/index.html');
+$('#avatarBtn').onclick=()=>go('profile/index.html?view=profile');
+$('#drawerUser').onclick=()=>go('profile/index.html?view=profile');
 $('#drawerClose').onclick=closeDrawer;
 $('#drawer').onclick=e=>{if(e.target.id==='drawer')closeDrawer()};
 document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>go(b.dataset.go));
@@ -934,6 +1004,10 @@ async function checkUpdate(){
 // Snapshot 41: News-Feed mit echten Updates, neueste zuerst.
 // Snapshot 45: Aufgaben 51-100, fuenf KIs.
 const NEWS=[
+ {date:'31.12.2026',version:'2026.12.31-49',title:'Aufgaben 701–800, Profil Maximum: Profilbild, Banner, Links',
+  removed:['Platzhalter-Symbol statt echtem Profilbild in Kopfleiste und Menü','Umrandungen an den neuen Profil-Flächen in der Shell'],
+  added:['Profil Maximum: Profilbild mit Zuschneiden, Banner, Bio und Links im Profil','Dein Profilbild in Kopfleiste, Menü und Profil-Reiter, mit Name und @Benutzername im Menü','Willkommen beim Start zeigt dein Profilbild, wenn du eins hast'],
+  fixed:['Start: nur Ladebalken wenn eingeloggt, danach Willkommen; nicht eingeloggt direkt Registrierung/Anmeldung','Navigation Home, Live, YT, Chat und Profil bleibt immer gleich','Karten ohne Umrandungen, Hintergrund bei Anmeldung und Start bleibt fest','Profilbild wird nach einer Änderung im Profil auch in Kopfleiste und Menü aktualisiert; kaputtes Bild zeigt ehrlich deinen Anfangsbuchstaben','Wallet/Guthaben wird nie gesenkt']},
  {date:'31.12.2026',version:'2026.12.31-48',title:'Aufgaben 601–700, echte Spielbretter in 3D, Profil maximal',
   removed:['Fake-Nullen und falsche Guthaben-Anzeige im Profil','Dating-Knopf im Menü ohne eigenes Dating-Profil','Versteckter zweiter Match-Chat und alte Filter-Zähler bei Listenfehlern'],
   added:['Echte Spielbretter mit 3D-Ansicht, drehbar und zoombar: Ludo mit Figuren antippen und ziehen, Schach, Dame, Mühle, Vier gewinnt, Tic-Tac-Toe, Karten-Tisch und 3D-Würfel','Jeder würfelt selbst, wenn er dran ist; Bot Tim und Bot Lisa würfeln selbst sichtbar mit 3D-Würfel','Alles animiert: Würfeln, Figuren Schritt für Schritt ziehen, Schlagen zurück ins Haus, Karten geben und legen, Gewinnen mit Konfetti','Profil maximal: Profilbild mit Zuschneiden vorbereitet, Banner, Bio, Links, Profil-Stärke, Follower- und Gefolgt-Listen, Beiträge und Highlights, Einstellungen'],
