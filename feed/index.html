@@ -1,4 +1,4 @@
-<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Flivanto – Feed</title><style>
+<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#050816"><meta name="color-scheme" content="dark"><title>Flivanto – Feed</title><script>if(parent!==window)document.documentElement.classList.add('embedded')</script><style>
 *{box-sizing:border-box}html,body{margin:0;height:100%;background:#050816;color:#fff;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;overflow:hidden}
 :root{--pink:#ff2e88;--violet:#8b5cff;--blue:#22c7ff;--glass:rgba(10,14,36,.55)}
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
@@ -169,28 +169,89 @@ footer button{min-height:48px}
  .progress{bottom:68px}
  #toast{bottom:92px}
 }
+
+/* Snapshot 28 (KI3): kompakt/modern, Handy zuerst (360px, geprueft
+   320-430px). In der Shell (iframe) steht das Logo schon in der
+   Shell-Kopfleiste, also hier weg -> Tabs bekommen die volle Breite.
+   Alle Knoepfe/Navigation bleiben. Nur Style + Aria, keine Funktion. */
+html.embedded .logo{display:none}
+header{padding-left:max(10px,env(safe-area-inset-left));
+ padding-right:max(10px,env(safe-area-inset-right))}
+nav.tabs button{min-height:40px}
+html.embedded nav.tabs button{font-size:14px}
+.icon{width:36px;height:36px}
+.mute{left:max(10px,env(safe-area-inset-left))}
+/* Rail feste Breite: Beschriftung/Zahl laeuft nie in die Meta-Spalte.
+   Rail 56px + 8px Rand, Meta endet 70px vor rechts = 6px Luecke. */
+.rail{right:max(8px,env(safe-area-inset-right))}
+.rail button{width:56px}
+.rail button>span:last-child{max-width:56px;white-space:nowrap;overflow:hidden;
+ text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+.meta{left:max(12px,env(safe-area-inset-left));right:70px}
+.badge{max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;vertical-align:top}
+.meta p{-webkit-line-clamp:2}
+.meta p:last-child{-webkit-line-clamp:1;white-space:nowrap;text-overflow:ellipsis;
+ font-size:13px;opacity:.88;margin-top:3px}
+/* Fuss: overflow sichtbar, sonst schneidet der Erstellen-Knopf die
+   LIVE-Plakette oben ab (war top:-11px im overflow:hidden-Knopf). */
+footer{padding-top:14px;padding-left:max(4px,env(safe-area-inset-left));
+ padding-right:max(4px,env(safe-area-inset-right))}
+footer button{overflow:visible}
+footer button>span{max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pluswrap{overflow:visible}
+.livebadge{top:-12px}
+/* Entdecken: Suche bleibt oben kleben, Treffer scrollen darunter. */
+.search{position:sticky;top:calc(58px + env(safe-area-inset-top));z-index:3;box-shadow:0 8px 20px #050816cc}
+.search input[type=search]{-webkit-appearance:none;appearance:none}
+.grid figcaption{overflow-wrap:anywhere;line-height:1.3}
+.person .followbtn{max-width:42%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* Sheet: Griff, Schatten, Kommentarzeile klebt unten (immer erreichbar,
+   auch bei vielen Kommentaren). */
+.sheet{border-top:1px solid #ffffff2b;box-shadow:0 -14px 44px #000a}
+.sheet:before{content:"";display:block;width:42px;height:4px;border-radius:99px;
+ background:#ffffff40;margin:0 auto 10px}
+.sheet .composer{position:sticky;bottom:0;z-index:2;background:#0d1230;
+ padding:10px 0 2px;margin-top:10px;box-shadow:0 -12px 18px #0d1230}
+.cmt b{overflow-wrap:anywhere}
+.empty .cta{max-width:100%}
+@media(max-width:430px){.meta{right:70px}}
+@media(max-width:360px){
+ html.embedded nav.tabs{gap:12px}
+ html.embedded nav.tabs button{font-size:13.5px}
+ .meta{left:max(10px,env(safe-area-inset-left));right:68px}
+ .rail button{width:54px}
+ .rail button>span:last-child{max-width:54px}
+}
+@media(max-height:560px){
+ .rail{gap:5px;bottom:78px}
+ .rail .r,.avatar{width:35px;height:35px;font-size:16px}
+ .meta{bottom:78px}
+ .meta h2{font-size:16px}
+ .meta p{-webkit-line-clamp:1}
+ .progress{bottom:66px}
+}
 </style></head><body><div id="app">
 <header><div class="logo">🔥<b>Flivanto</b></div>
 <nav class="tabs" aria-label="Feed">
-<button data-tab="following">Gefolgt</button><button data-tab="foryou" class="on">Für dich</button><button data-tab="discover">Entdecken</button>
-</nav><button class="icon" id="searchBtn" aria-label="Suche">⌕</button></header>
+<button type="button" data-tab="following" aria-selected="false">Gefolgt</button><button type="button" data-tab="foryou" class="on" aria-selected="true">Für dich</button><button type="button" data-tab="discover" aria-selected="false">Entdecken</button>
+</nav><button type="button" class="icon" id="searchBtn" aria-label="Suche">⌕</button></header>
 
 <main id="feed" aria-live="polite"></main>
 
-<section id="discover"><label class="search">⌕<input id="q" placeholder="Videos, Themen, Leute suchen"></label>
-<div class="searchtabs" id="searchTabs"><button data-st="videos" class="on">Videos</button><button data-st="people">Leute</button><button data-st="tags">Hashtags</button></div><div class="chips" id="chips"></div><div class="grid" id="grid"></div>
+<section id="discover" aria-label="Entdecken und Suche"><label class="search">⌕<input id="q" type="search" aria-label="Videos, Themen, Leute suchen" placeholder="Videos, Themen, Leute suchen" autocomplete="off" enterkeyhint="search"></label>
+<div class="searchtabs" id="searchTabs"><button type="button" data-st="videos" class="on">Videos</button><button type="button" data-st="people">Leute</button><button type="button" data-st="tags">Hashtags</button></div><div class="chips" id="chips"></div><div class="grid" id="grid"></div>
 <p style="opacity:.65;text-align:center">Nur echte, registrierte Leute und ihre Videos erscheinen hier.</p></section>
 
-<div class="sheet" id="sheet"><button class="x" id="sheetX">✕</button><h3 id="sheetTitle">Kommentare</h3><div id="sheetBody"></div></div>
-<div id="toast"></div>
+<div class="sheet" id="sheet" role="dialog" aria-labelledby="sheetTitle"><button type="button" class="x" id="sheetX" aria-label="Schließen">✕</button><h3 id="sheetTitle">Kommentare</h3><div id="sheetBody"></div></div>
+<div id="toast" role="status" aria-live="polite"></div>
 
 <footer>
-<button class="on" data-nav="home"><span class="fi">⌂</span>Start</button>
-<button data-nav="friends"><span class="fi">👥</span>Freunde</button>
-<button data-nav="dating"><span class="fi">💘</span>Dating</button>
-<button data-nav="create" aria-label="Erstellen oder LIVE starten"><span class="pluswrap"><span class="livebadge">🔴 LIVE</span><span class="plus">+</span></span><span>Erstellen</span></button>
-<button data-nav="inbox" aria-label="Posteingang"><span class="fi">✉️</span>Post</button>
-<button data-nav="profile"><span class="fi">👤</span>Profil</button>
+<button type="button" class="on" data-nav="home" aria-current="page"><span class="fi">⌂</span>Start</button>
+<button type="button" data-nav="friends"><span class="fi">👥</span>Freunde</button>
+<button type="button" data-nav="dating"><span class="fi">💘</span>Dating</button>
+<button type="button" data-nav="create" aria-label="Erstellen oder LIVE starten"><span class="pluswrap"><span class="livebadge">🔴 LIVE</span><span class="plus">+</span></span><span>Erstellen</span></button>
+<button type="button" data-nav="inbox" aria-label="Posteingang"><span class="fi">✉️</span>Post</button>
+<button type="button" data-nav="profile"><span class="fi">👤</span>Profil</button>
 </footer></div>
 
 <script>
@@ -232,11 +293,11 @@ function card(v){
  <div class="meta">${v.example?'<span class="badge">Beispiel</span>':(v.city?`<span class="badge">📍 ${esc(v.city)}</span>`:'')}<h2>@${esc(v.username)}</h2><p>${esc(v.title)}${v.title&&v.desc?' – ':''}${esc(v.desc)}</p>${tagsOf(v)?`<p class="tags">${esc(tagsOf(v))}</p>`:''}<p>🎵 ${v.example?'Flivanto Original-Sound':'Original-Sound von @'+esc(v.username)}</p></div>
  <div class="rail">
   <button data-a="follow" aria-pressed="${v.followState!=='none'}"><span class="avatar ${v.followState!=='none'?'following':''}">${v.example?'🔥':esc((v.display||'?').trim()[0]||'?')}</span><span class="followlabel">${followLabel}</span></button>
-  <button data-a="like" class="${v.liked?'liked':''}" aria-pressed="${v.liked}"><span class="r">❤️</span><span data-count="likes">${countLabel(v,'likes','Herz')}</span></button>
-  <button data-a="comment"><span class="r">💬</span><span data-count="comments">${countLabel(v,'comments','Kommentare')}</span></button>
-  <button data-a="save" aria-pressed="${v.saved}"><span class="r">${v.saved?'🔖':'🏷️'}</span><span data-count="saves">${countLabel(v,'saves','Merken')}</span></button>
-  <button data-a="share"><span class="r">↗️</span><span data-count="shares">${countLabel(v,'shares','Teilen')}</span></button>
-  <button data-a="sound"><span class="r disc">💿</span><span>Sound</span></button>
+  <button data-a="like" class="${v.liked?'liked':''}" aria-pressed="${v.liked}" aria-label="Herz geben"><span class="r">❤️</span><span data-count="likes">${countLabel(v,'likes','Herz')}</span></button>
+  <button data-a="comment" aria-label="Kommentare öffnen"><span class="r">💬</span><span data-count="comments">${countLabel(v,'comments','Kommentare')}</span></button>
+  <button data-a="save" aria-pressed="${v.saved}" aria-label="Video merken"><span class="r">${v.saved?'🔖':'🏷️'}</span><span data-count="saves">${countLabel(v,'saves','Merken')}</span></button>
+  <button data-a="share" aria-label="Video teilen"><span class="r">↗️</span><span data-count="shares">${countLabel(v,'shares','Teilen')}</span></button>
+  <button data-a="sound" aria-label="Sound ansehen"><span class="r disc">💿</span><span>Sound</span></button>
  </div><button class="icon mute" data-a="mute" aria-label="Ton an oder aus">${mutedPref?'🔇':'🔊'}</button><div class="progress"><i></i></div><div class="heart">❤️</div>`;
  const video=el.querySelector('video');video.muted=mutedPref;
  video.addEventListener('error',()=>{const p=el.querySelector('.meta p');if(p)p.textContent='Video konnte nicht geladen werden.'},true);
@@ -373,11 +434,12 @@ async function loadTab(t,videoId){
  }catch(e){if(seq!==loadSeq)return;
   if(e.status===401)emptyState('🔐','Bitte melde dich an','Den Feed sehen nur registrierte Leute.','Zur Anmeldung',()=>{location.href='../index.html'});
   else emptyState('⚠️','Feed konnte nicht laden',esc(e.message),'Erneut versuchen',()=>loadTab(t,videoId))}}
-function setTab(t){tab=t;document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('on',b.dataset.tab===t));loadTab(t)}
+function syncTabs(t){document.querySelectorAll('[data-tab]').forEach(b=>{const on=b.dataset.tab===t;b.classList.toggle('on',on);b.setAttribute('aria-selected',on)})}
+function setTab(t){tab=t;syncTabs(t);loadTab(t)}
 document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>setTab(b.dataset.tab));
 function applyHash(){const h=location.hash.slice(1);
  const vm=h.match(/^video=(\d+)$/);
- if(vm){tab='foryou';document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('on',b.dataset.tab==='foryou'));loadTab('foryou',Number(vm[1]))}
+ if(vm){tab='foryou';syncTabs('foryou');loadTab('foryou',Number(vm[1]))}
  else if(h==='search'){setTab('discover');document.getElementById('q').focus()}
  else if(['following','foryou','discover'].includes(h))setTab(h)}
 addEventListener('hashchange',applyHash);
@@ -397,7 +459,7 @@ function gridVideos(list,emptyText){
  grid.querySelectorAll('figure').forEach(f=>f.onclick=()=>openVideo(f.dataset.vid,f.dataset.example==='1'))}
 function openVideo(id,isExample){
  document.getElementById('discover').classList.remove('on');
- tab='foryou';document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('on',b.dataset.tab==='foryou'));
+ tab='foryou';syncTabs('foryou');
  if(isExample){loadTab('foryou').then(()=>{const i=currentList.findIndex(v=>String(v.id)===String(id));
    if(i>0)requestAnimationFrame(()=>feed.scrollTo({top:i*feed.clientHeight}))});return}
  loadTab('foryou',Number(id))}
@@ -446,13 +508,13 @@ q.addEventListener('input',()=>{clearTimeout(searchTimer);chipTag='';renderChips
 document.querySelectorAll('[data-st]').forEach(b=>b.onclick=()=>{searchTab=b.dataset.st;syncSearchTabs();renderDiscover()});
 syncSearchTabs();
 document.querySelectorAll('[data-nav]').forEach(b=>b.onclick=()=>{
- document.querySelectorAll('[data-nav]').forEach(x=>x.classList.toggle('on',x===b));
+ document.querySelectorAll('[data-nav]').forEach(x=>{x.classList.toggle('on',x===b);if(x===b)x.setAttribute('aria-current','page');else x.removeAttribute('aria-current')});
  const view=b.dataset.nav;
  if(view==='home')setTab('foryou');
  else if(view==='create'){
    openSheet('Erstellen','<button class="biglive" id="goLive">🔴 LIVE starten</button>'
     +'<button class="opt" id="goCamera">📷 Video aufnehmen</button>'
-    +'<button class="opt" id="goUpload">⬆ Video oder Foto hochladen</button>'
+    +'<button class="opt" id="goYoutube">▶️ YouTube-Video ansehen</button>'
     +'<button class="opt" id="goDrafts">▦ Entwürfe</button>');
    const go=intent=>{document.getElementById('sheet').classList.remove('on');
      if(intent==='live'){if(parent!==window)parent.postMessage('flivanto:open-live','*');else location.href='../live/index.html';return}
@@ -460,7 +522,7 @@ document.querySelectorAll('[data-nav]').forEach(b=>b.onclick=()=>{
      if(parent!==window)parent.postMessage('flivanto:open-create','*');else location.href='../create/index.html#'+intent};
    document.getElementById('goLive').onclick=()=>go('live');
    document.getElementById('goCamera').onclick=()=>go('camera');
-   document.getElementById('goUpload').onclick=()=>go('upload');
+   document.getElementById('goYoutube').onclick=()=>go('youtube');
    document.getElementById('goDrafts').onclick=()=>go('drafts');
  }else{
    if(parent!==window)parent.postMessage({type:'flivanto:open-profile',view},'*');
