@@ -421,3 +421,18 @@ body.in-room .gift-dialog{max-height:86dvh}
 .stage[data-layout="host-top"][data-count="6"] .video-grid,.stage[data-layout="host-top"][data-count="7"] .video-grid,.stage[data-layout="host-top"][data-count="8"] .video-grid,.stage[data-layout="host-top"][data-count="9"] .video-grid,.stage[data-layout="host-top"][data-count="10"] .video-grid{grid-template-columns:repeat(3,1fr);grid-template-rows:1.7fr repeat(3,1fr)}
 .stage[data-layout="host-top"][data-count="11"] .video-grid,.stage[data-layout="host-top"][data-count="12"] .video-grid,.stage[data-layout="host-top"][data-count="13"] .video-grid,.stage[data-layout="host-top"][data-count="14"] .video-grid,.stage[data-layout="host-top"][data-count="15"] .video-grid,.stage[data-layout="host-top"][data-count="16"] .video-grid,.stage[data-layout="host-top"][data-count="17"] .video-grid{grid-template-columns:repeat(4,1fr);grid-template-rows:1.8fr repeat(4,1fr)}
 .stage[data-layout="host-top"][data-count="18"] .video-grid,.stage[data-layout="host-top"][data-count="19"] .video-grid,.stage[data-layout="host-top"][data-count="20"] .video-grid{grid-template-columns:repeat(5,1fr);grid-template-rows:1.8fr repeat(4,1fr)}
+
+/* Snapshot 23: Nur kleine runde Symbole ohne Text (wie TT), schmale
+   Spalte rechts ueber der Eingabezeile. Chat links bleibt frei. */
+body.in-room .control-dock{right:8px;bottom:calc(env(safe-area-inset-bottom,0px) + 62px)}
+body.in-room .controls{flex-direction:column;gap:8px;padding:0;border:0;border-radius:0;background:transparent;backdrop-filter:none}
+body.in-room .control{position:relative;flex:0 0 40px;width:40px;height:40px;min-height:40px;padding:0;border:1px solid rgba(255,255,255,.28);border-radius:50%;background:rgba(8,7,22,.5);backdrop-filter:blur(8px);font-size:18px;display:grid;place-items:center}
+body.in-room .control span{display:none}
+body.in-room .control.off{background:rgba(239,68,68,.65);border-color:rgba(255,255,255,.4)}
+body.in-room .control.off::after{content:"";position:absolute;left:6px;right:6px;top:50%;height:2.5px;border-radius:2px;background:#fff;transform:rotate(-45deg);pointer-events:none}
+body.in-room .control.danger{background:rgba(239,68,68,.8);border-color:transparent}
+body.in-room .tools-menu{right:calc(100% + 10px);bottom:0}
+body.in-room .overlay-chat-list{width:min(64%,320px)}
+@media(max-width:640px){
+  body.in-room .overlay-chat-list{width:min(62%,280px)}
+}
