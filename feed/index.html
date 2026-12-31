@@ -268,6 +268,11 @@ newsFromHash();
    und Session-Ende raeumen die Anzeige ab. Tipp oeffnet immer
    den YT-Reiter in Flivanto, nie extern. */
 let ytSavedMeta='',ytNow=null,ytAccountBlocked=false; // 69 (2347)
+/* 85 (3943): nur Zero-Width/Steuerzeichen ist ehrlich leer
+   (unsichtbarer Titel/Name auf Home) - wie in create. */
+const cleanText=v=>typeof v==='string'
+ ?v.replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\ufeff\u2060\u2066-\u2069]/g,' ')
+   .replace(/\s+/g,' ').trim():'';
 function renderYtMeta(){
  const btn=document.getElementById('ytBtn'),card=document.getElementById('cYt');
  if(ytNow){
@@ -302,7 +307,7 @@ addEventListener('message',e=>{
   if(sessionGone||authBlocked||ytAccountBlocked){ytNow=null;renderYtMeta();return}
   ytNow={id:d.videoId,
    /* 84 (3848): Titel-Kuerzung ohne lone Surrogate. */
-   title:(()=>{let t=typeof d.title==='string'?d.title.trim():'';
+   title:(()=>{let t=cleanText(d.title); // 85 (3943)
     t=t.slice(0,200);if(/[\ud800-\udbff]$/.test(t))t=t.slice(0,-1);
     return t.trimEnd()||'YouTube-Video'})(),
    // 69/73: wie in create - nur ausdrueckliches false ist Pause
@@ -356,6 +361,12 @@ function meta(id,text){const el=$(id);if(el)el.textContent=text||''}
 function setRetryHidden(h){const b=$('retryStand');if(!b)return;
  if(h&&document.activeElement===b){const n=$('newsHint');if(n)n.focus()}
  b.hidden=h}
+// 85 (3946): Dating-Karte versteckt sich (offline/kein Profil/
+// Sperre/Session) nicht mit Fokus darin - Spiele-Karte uebernimmt.
+function hideDating(){const c=$('cDating');if(!c)return;
+ if(document.activeElement===c||(c.contains&&c.contains(document.activeElement))){
+  const g=$('cGames');if(g)g.focus()}
+ c.hidden=true}
 // 53: Profilbild nur aus sicherer avatar_url (eigenes /api/media/…
 // oder https), nie fremde/relative Tricks; kaputtes Bild faellt auf
 // das Symbol bzw. den Anfangsbuchstaben zurueck.
@@ -374,7 +385,7 @@ function setMyAvatar(url){const ico=$('profilIco');if(!ico)return;
 function setPeopleStack(id,people){const box=$(id);if(!box)return;box.innerHTML='';
  const hosts=(Array.isArray(people)?people:[]).slice(0,4);
  if(!hosts.length){box.hidden=true;return}
- hosts.forEach(r=>{const name=String((r&&(r.host_display_name||r.display_name||r.host_username||r.username))||'').trim();
+ hosts.forEach(r=>{const name=cleanText(r&&(r.host_display_name||r.display_name||r.host_username||r.username)); // 85 (3943)
   const safe=safeAvatar(r&&(r.host_avatar_url||r.avatar_url));
   if(safe){const img=document.createElement('img');img.alt='';img.loading='lazy';img.referrerPolicy='no-referrer';img.src=safe;
    img.onerror=()=>{const s=document.createElement('span');s.className='ini';
@@ -457,7 +468,7 @@ async function loadStand(manual){
   $('liveBtn').textContent='Jetzt live gehen →';setLiveHosts([]);
   // 54 (810): offline keine alten Freunde-Zahlen/Avatare, Dating-Karte
   // ohne frischen Beleg verstecken statt alten Stand zu zeigen.
-  setPeopleStack('friendStack',[]);$('cDating').hidden=true;meta('datingMeta','');
+  setPeopleStack('friendStack',[]);hideDating();meta('datingMeta','');
   meta('liveMeta','Live-Stand offline nicht ladbar');setYtSavedMeta('Gemerkt-Stand offline nicht ladbar');
   meta('chatMeta','Chat-Stand offline nicht ladbar');meta('freundeMeta','Freunde-Stand offline nicht ladbar');
   meta('profilMeta','Profil-Stand offline nicht ladbar');
@@ -488,9 +499,9 @@ async function loadStand(manual){
    // Snapshot 48 (209): nur echte Texte zaehlen; leerer Anzeigename
    // faellt auf den Benutzernamen zurueck statt namenlos zu gruessen.
    const u=d.user||{};
-   const username=typeof u.username==='string'?u.username.trim():'';
+   const username=cleanText(u.username); // 85 (3943)
    if(!username)throw new Error('Profil-Antwort unvollständig');
-   const display=typeof u.display_name==='string'?u.display_name.trim():'';
+   const display=cleanText(u.display_name);
    helloKnown=true;$('hello').textContent='Schön, dass du da bist, '+(display||username)+' 👋';$('hello').title=display||username;
    meta('profilMeta','@'+username);ok++;
   }).catch(e=>{note401(e);fail++;if(!helloKnown){$('hello').textContent='Schön, dass du da bist 👋';$('hello').removeAttribute('title')}meta('profilMeta','Profil-Stand gerade nicht ladbar')}),
@@ -506,9 +517,9 @@ async function loadStand(manual){
     meta('datingMeta',p.dating_suspended===true?'Dating ist für dein Konto gesperrt'
      :p.dating_visible===true?'Dein Dating-Profil ist sichtbar geschaltet'
      :'Dein Dating-Profil ist gerade nicht sichtbar')}
-   else{$('cDating').hidden=true;meta('datingMeta','')}
+   else{hideDating();meta('datingMeta','')}
    ok++;
-  }).catch(e=>{note401(e);fail++;$('cDating').hidden=true;meta('datingMeta','')}),
+  }).catch(e=>{note401(e);fail++;hideDating();meta('datingMeta','')}),
   // 54 (803/808): Freunde-Zahlen echt aus /api/friends. Server deckelt
   // following/followers auf 200 (legacy.js LIMIT 200), Freunde sind die
   // gegenseitigen aus following – ab 200 ehrlich „mind.“ statt exakt.
@@ -532,7 +543,7 @@ async function loadStand(manual){
    b.hidden=false;b.classList.toggle('neutral',n===0);
    b.textContent=n?('● '+(n>=30?'mind. ':'')+n+' LIVE'):'Gerade kein Live';
    setLiveHosts(d.live); // Hosts mit echtem Profilbild (avatar_url)
-   const hostNames=d.live.slice(0,2).map(r=>String((r&&(r.host_display_name||r.host_username))||'').trim()).filter(Boolean);
+   const hostNames=d.live.slice(0,2).map(r=>cleanText(r&&(r.host_display_name||r.host_username))).filter(Boolean); // 85 (3943)
    meta('liveMeta',mine?'Du bist gerade in einem Live dabei – tippe, um zurückzugehen'
     :n?(n===1?'1 echtes Live wird dir gezeigt':(n>=30?'Mindestens ':'')+n+' echte Lives werden dir gezeigt')
       +(hostNames.length?' · mit '+hostNames.join(', ')+(n>hostNames.length?' und mehr':''):'')
@@ -610,7 +621,7 @@ async function loadStand(manual){
   // raeumen - sonst klang er hinter der Anmeldung weiter.
   if(parent!==window)try{parent.postMessage(
    {type:'flivanto:yt-stop',reason:'session'},location.origin)}catch(e){}
-  setPeopleStack('friendStack',[]);$('cDating').hidden=true;meta('datingMeta',''); // 51 (505), 54 (810)
+  setPeopleStack('friendStack',[]);hideDating();meta('datingMeta',''); // 51 (505), 54 (810)
   $('homeStatus').textContent=sessionText;
   if(parent!==window)parent.postMessage('flivanto:session-expired',location.origin);
   else location.href='../index.html';
@@ -630,7 +641,7 @@ async function loadStand(manual){
   if(!ytAccountBlocked){ytAccountBlocked=true;
    if(parent!==window)try{parent.postMessage(
     {type:'flivanto:yt-stop',reason:'account'},location.origin)}catch(e){}}
-  setPeopleStack('friendStack',[]);$('cDating').hidden=true;meta('datingMeta',''); // 54 (810)
+  setPeopleStack('friendStack',[]);hideDating();meta('datingMeta',''); // 54 (810)
   if(!wasBlocked||announce)$('homeStatus').setAttribute('aria-live','polite');else $('homeStatus').removeAttribute('aria-live');
   $('homeStatus').textContent='Dein Konto ist gesperrt. Einspruch geht im Profil unter Konto-Status.';
   return}
