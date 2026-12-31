@@ -284,7 +284,7 @@ function ytParseStart(u){const t=u.searchParams.get('t')||u.searchParams.get('st
  if(!h)return 0;
  return h[2]!==undefined?cap((+h[1]||0)*3600+(+h[2])*60+(+h[3]))
   :cap((+h[4]||0)*3600+(+h[5]||0)*60+(+h[6]||0))}
-function ytParseLink(raw){if(!raw)return null;const t=String(raw).trim();if(!t)return null;
+function ytParseLink(raw){if(!raw)return null;const t=String(raw).trim().slice(0,4000);if(!t)return null;
  if(/^[A-Za-z0-9_-]{11}$/.test(t))return{id:t,start:0};
  // Geteilter Text ("Schau mal: https://youtu.be/...") geht auch.
  // Alle Kandidaten pruefen: ein Fremd-Link davor darf den echten
@@ -352,11 +352,14 @@ async function ytCheck(id){let r,j;
   ytNotice(j.error||'Dieses Video ist in Flivanto nicht erlaubt.',r.status===403?'err':'');
   return{ok:false}}
  return{ok:true,title:j.title||'',author:j.author||''}}
+function ytSetLoadPending(on){ytLoadPending=on;
+ const b=$('#ytWatchBtn');if(b)b.disabled=on;
+ const st=$('#ytStage');if(st)st.setAttribute('aria-busy',String(on))}
 async function ytLoadChecked(id,title,author,play,start){
- const seq=++ytLoadSeq;ytLoadPending=true;
+ const seq=++ytLoadSeq;ytSetLoadPending(true);
  const chk=await ytCheck(id);
  if(seq!==ytLoadSeq)return false; // neueres Video/Ansichtwechsel/Hintergrund
- ytLoadPending=false;
+ ytSetLoadPending(false);
  if(!chk.ok){ytClearStage();return false}
  ytNotice('');ytLoad(id,chk.title||title,chk.author||author,start);
  if(play)ytPlay();return true}
@@ -385,7 +388,7 @@ function stopYoutube(){
  const btn=$('#ytSearchBtn');if(btn)btn.disabled=false;
  const box=$('#ytResults');
  if(box&&box.textContent.includes('Suche in Flivanto'))box.innerHTML='';
- if(ytLoadPending){ytLoadPending=false;
+ if(ytLoadPending){ytSetLoadPending(false);
   ytNotice('Video-Laden abgebrochen. Link steht oben – „Ansehen“ tippen zum erneuten Prüfen.','info')}
  const pl=$('#ytPlayer');if(pl)pl.innerHTML='';
  if(ytCurrent)ytShowThumb();
@@ -430,7 +433,7 @@ function ytCard(it,opts){opts=opts||{};
  const thumb=document.createElement('button');thumb.className='ytCardThumb';
  thumb.setAttribute('aria-label','Ansehen: '+(it.title||'YouTube-Video'));
  const img=document.createElement('img');img.loading='lazy';img.alt='';
- img.src=it.thumb||('https://i.ytimg.com/vi/'+it.id+'/hqdefault.jpg');
+ img.src=/^https:\/\/i\.ytimg\.com\//.test(it.thumb||'')?it.thumb:('https://i.ytimg.com/vi/'+it.id+'/hqdefault.jpg');
  img.onerror=()=>{img.remove()};
  const play=document.createElement('span');play.className='ytCardPlay';play.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4 L20 12 L7 20 Z" fill="#fff"/></svg>';
  play.setAttribute('aria-hidden','true');
@@ -443,9 +446,10 @@ function ytCard(it,opts){opts=opts||{};
  const title=document.createElement('b');title.textContent=it.title||'YouTube-Video';
  titleBtn.appendChild(title);titleBtn.onclick=open;
  const small=document.createElement('small');
- small.textContent=[it.author||'',
-  it.published_at?'vom '+new Date(it.published_at).toLocaleDateString('de-DE'):'',
-  opts.saved&&it.at?'gemerkt '+new Date(it.at).toLocaleDateString('de-DE'):''].filter(Boolean).join(' · ');
+ const dlabel=(v,prefix)=>{const d=v?new Date(v):null;
+  return d&&isFinite(d)?prefix+d.toLocaleDateString('de-DE'):''};
+ small.textContent=[it.author||'',dlabel(it.published_at,'vom '),
+  opts.saved?dlabel(it.at,'gemerkt '):''].filter(Boolean).join(' · ');
  const row=document.createElement('div');row.className='ytCardBtns';
  const save=document.createElement('button');save.dataset.ytSave=it.id;
  const sync=()=>{const s=ytIsSaved(it.id);save.textContent=s?'♥ Gemerkt':'♥ Merken';
@@ -473,7 +477,10 @@ async function ytOpenSearch(q){const t=String(q||'').trim().slice(0,120);
  // Suchwort (z. B. 'hardtekkmix') bleibt eine Suche. Bare Video-ID
  // geht im Link-Feld oben.
  const asLink=(/youtube|youtu\.be/i.test(t))?ytParseLink(t):null;
- if(asLink){$('#ytLinkInput').value=ytCanonical(asLink.id);$('#ytResults').innerHTML='';
+ if(!asLink&&/(^|[\s/])(www\.|m\.|music\.)?(youtube\.com|youtube-nocookie\.com|youtu\.be)\//i.test(t)){
+  ytSearchSeq++;$('#ytSearchBtn').disabled=false;
+  return toast('Das ist kein YouTube-Video-Link (Kanal/Playlist geht nicht). Bitte einen Video-Link einfügen.')}
+ if(asLink){ytSearchSeq++;$('#ytSearchBtn').disabled=false;$('#ytLinkInput').value=ytCanonical(asLink.id);$('#ytResults').innerHTML='';
   ytLoadChecked(asLink.id,'','',true,asLink.start);
   $('#youtubeSection').scrollIntoView({behavior:'smooth',block:'start'});return}
  const seq=++ytSearchSeq,box=$('#ytResults'),btn=$('#ytSearchBtn');
@@ -490,16 +497,18 @@ async function ytOpenSearch(q){const t=String(q||'').trim().slice(0,120);
    if(j.code==='youtube_key_missing'||j.code==='youtube_key_invalid')$('#ytLinkInput').focus();
    return}
   ytNotice('');ytRecentAdd(t);box.innerHTML='';
+  const seen=new Set(),results=(Array.isArray(j.results)?j.results:[])
+   .filter(it=>it&&/^[A-Za-z0-9_-]{11}$/.test(it.video_id||'')&&!seen.has(it.video_id)&&seen.add(it.video_id));
   const head=document.createElement('div');head.className='ytResultsHead';
   const hb=document.createElement('b');
-  hb.textContent='Ergebnisse für „'+t+'“'+(j.results&&j.results.length?' ('+j.results.length+')':'');
+  hb.textContent='Ergebnisse für „'+t+'“'+(results.length?' ('+results.length+')':'');
   const clr=document.createElement('button');clr.textContent='✕ Schließen';
   clr.onclick=()=>{box.innerHTML=''};head.append(hb,clr);box.appendChild(head);
-  if(!j.results||!j.results.length){const p=document.createElement('p');
+  if(!results.length){const p=document.createElement('p');
    p.className='hint';p.textContent='Keine Treffer in Flivanto. Anderen Begriff versuchen oder Link oben einfügen.';
    box.appendChild(p);return}
   const grid=document.createElement('div');grid.className='ytGrid';
-  j.results.forEach(it=>grid.appendChild(ytCard(
+  results.forEach(it=>grid.appendChild(ytCard(
    {id:it.video_id,title:it.title,author:it.author,thumb:it.thumb,published_at:it.published_at},
    {play:true})));
   box.appendChild(grid);
