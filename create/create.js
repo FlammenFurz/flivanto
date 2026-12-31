@@ -46,7 +46,8 @@ function rawShow(id){currentView=id;
    vom YT-Start stoppt den Mini-Player nicht (Reiterwechsel-Regel),
    erst Live stoppt ihn. */
 let backReady=false,backStack=[],backIdx=0,applyingBack=false,
- suppressPop=false,suppressHashUntil=0,ytResOpen=false,backInitialHash=null;
+ suppressPop=false,suppressHashUntil=0,ytResOpen=false,backInitialHash=null,
+ backConsumePending=false; /* 73 (2709): ein Verbrauch zur Zeit */
 const backDescEq=(a,b)=>!!a&&!!b&&a.view===b.view&&!!a.res===!!b.res&&!!a.all===!!b.all;
 function backUrl(d){return d.view==='cameraView'?'#camera'
  :d.view==='draftsView'?'#drafts':d.view==='editView'?'#edit'
@@ -79,13 +80,23 @@ function applyBackDesc(d){
  if(typeof ytShowAll!=='undefined'&&!!d.all!==ytShowAll){
   ytShowAll=!!d.all;ytRenderSaved()}}
 function backConsumeTo(n){
+ /* Snapshot 73 (2709, KI1): Doppel-Tipp auf Zurueck/Schliessen
+    verbrauchte zwei Ebenen, aber nur einen Verlaufseintrag -
+    Ansicht und Verlauf liefen auseinander (naechstes Zurueck
+    tot oder Ebene kam wieder). Solange der eigene Popstate
+    aussteht, kein zweiter Verbrauch. */
+ if(backConsumePending)return true;
  const old=backIdx;backIdx=n;applyingBack=true;
  try{applyBackDesc(backStack[n])}finally{applyingBack=false}
  /* Eintrag nur verbrauchen, wenn er wirklich oben liegt - liegt
     ein Shell-Overlay darueber, wuerde history.back() das Overlay
     schliessen statt unsere Ebene (2549). */
  try{if(history.state&&history.state.flvBack===old){
-  suppressPop=true;suppressHashUntil=Date.now()+400;history.back()}}catch(e){}}
+  backConsumePending=true;suppressPop=true;
+  suppressHashUntil=Date.now()+400;history.back();
+  setTimeout(()=>{backConsumePending=false},1000)}}catch(e){
+  backConsumePending=false}
+ return true}
 function backOne(fallback){
  if(backReady&&backIdx>0){backConsumeTo(backIdx-1);return true}
  if(fallback)fallback();return false}
@@ -106,7 +117,7 @@ function closeAllLayer(){
  if(backReady&&backIdx>0&&top&&top.all&&!backStack[backIdx-1].all&&top.view===currentView)backConsumeTo(backIdx-1);
  else{backMarkClosed('all');ytShowAll=false;ytRenderSaved()}}
 addEventListener('popstate',e=>{
- if(suppressPop){suppressPop=false;return}
+ if(suppressPop){suppressPop=false;backConsumePending=false;return}
  if(!backReady)return;
  const st=e.state;
  /* Fremder Eintrag (Shell-Overlay/anderer Bereich): nicht unserer,
@@ -1079,7 +1090,7 @@ function ytShowThumb(){if(!ytCurrent)return;const pl=$('#ytPlayer');pl.innerHTML
  if(!ytCurrentChecked){const bp0=$('#ytBigPlay');bp0.hidden=false;
   const h0=$('#ytStageHint');h0.hidden=false;
   h0.textContent=(ytPlayingId===ytCurrent.id&&ytMiniActive)
-   ?(ytMiniPaused?'Pausiert im Mini-Player – rotes Play-Zeichen startet weiter':'Läuft im Mini-Player – Reiterwechsel geht, Live stoppt')
+   ?(ytMiniPaused?'Pausiert im Mini-Player – rotes Play-Zeichen startet weiter':ytMiniUnknown?'Im Mini-Player – Reiterwechsel geht, Live stoppt':'Läuft im Mini-Player – Reiterwechsel geht, Live stoppt') // 73: unbekannt != laeuft
    :'Video bereit – rotes Play-Zeichen prüft und startet in Flivanto.';return}
  const img=document.createElement('img');img.className='ytThumb';
  img.referrerPolicy='no-referrer';img.decoding='async';
@@ -1152,7 +1163,8 @@ function ytPlay(){
    try{parent.postMessage({type:'flivanto:yt-query'},location.origin)}catch(e){}},700);
   return toast('Läuft im Mini-Player weiter.')}
  if(!ytCurrent)return toast(ytPlayingId&&ytMiniActive
-  ?'Läuft schon im Mini-Player – Reiterwechsel geht, Live stoppt.'
+  ?(ytMiniUnknown?'Schon im Mini-Player – Reiterwechsel geht, Live stoppt.' // 73
+   :'Läuft schon im Mini-Player – Reiterwechsel geht, Live stoppt.')
   :'Erst einen YouTube-Link einfügen.');
  if(!ytCurrentChecked){ytLoadChecked(ytCurrent.id,ytCurrent.title,ytCurrent.author,true,ytCurrent.start);return}
  const playId=ytCurrent.id;
@@ -1185,7 +1197,8 @@ function ytPlay(){
  if(ytPlayingId===playId&&!(ytMiniPaused&&ytMiniActive)
   &&(ytMiniActive||ytAckTimer||$('#ytPlayer iframe')))
   return toast(ytMiniActive||ytAckTimer
-   ?'Läuft schon im Mini-Player – Reiterwechsel geht, Live stoppt.'
+   ?(ytMiniUnknown?'Schon im Mini-Player – Reiterwechsel geht, Live stoppt.' // 73
+    :'Läuft schon im Mini-Player – Reiterwechsel geht, Live stoppt.')
    :(ytMiniPaused?'Pausiert hier in Flivanto – ins Video tippen zum Weiterlaufen.'
     :'Läuft schon hier in Flivanto.'));
  ytPlayingId=playId;ytPlayingStart=ytCurrent.start||0;ytMiniPaused=false;ytMiniUnknown=false;ytMiniActive=false;ytMiniTitle=ytCurrent.title||'';ytPersist();
@@ -1218,7 +1231,9 @@ function stopYoutube(reason){
  ytLoadSeq++;ytSearchSeq++;
  const btn=$('#ytSearchBtn');if(btn)btn.disabled=false;
  const box=$('#ytResults');
- if(box&&box.textContent.includes('Suche in Flivanto'))box.innerHTML='';
+ // 73: abgebrochene Suche (Stopp/Live/Konto) laesst keine aktive
+ // Kategorie stehen; fertige Treffer bleiben dagegen ehrlich da.
+ if(box&&box.textContent.includes('Suche in Flivanto')){box.innerHTML='';ytSyncPills(null)}
  if(ytLoadPending){ytSetLoadPending(false);
   // 70 (2449): Konto-/Live-Grund nicht mit Lade-Abbruch ueberschreiben
   if(reason!=='account'&&reason!=='live')
@@ -1509,7 +1524,7 @@ async function ytOpenSearch(q){const raw=String(q||'').trim().slice(0,4000);
     published_at:typeof it.published_at==='string'?it.published_at:''},
    {play:true}))});
   box.appendChild(grid);
- }catch(e){if(flight.seq===ytSearchSeq){box.innerHTML='';
+ }catch(e){if(flight.seq===ytSearchSeq){box.innerHTML='';ytSyncPills(null); // 73: Netzfehler = keine aktive Kategorie
    if(!noticeStale())ytNotice('Suche gerade nicht möglich (keine Verbindung). Link einfügen und Merken geht weiter.','info')}}
  finally{if(ytSearchInFlight===flight)ytSearchInFlight=null;
   if(flight.seq===ytSearchSeq)btn.disabled=false}}
@@ -1542,7 +1557,7 @@ function ytWatchFromInput(){const p=ytParseLink($('#ytLinkInput').value);
  ytLoadChecked(p.id,'','',true,p.start,p.start>0).then(ok=>{
   // Snapshot 60 (1449): nur behaupten, wenn es wirklich laeuft -
   // ein pausierter lokaler Embed bleibt pausiert (Tipp ins Video).
-  if(ok&&ytPlayingId===p.id&&!ytMiniPaused)
+  if(ok&&ytPlayingId===p.id&&!ytMiniPaused&&!ytMiniUnknown) // 73: unbekannt != laeuft
    toast('Video läuft in Flivanto – Reiterwechsel geht, Live stoppt.')} )}
 function ytInit(){
  // Snapshot 58 (1242): im Konto bestaetigt gemerkte Videos waren
