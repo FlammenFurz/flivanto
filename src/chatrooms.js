@@ -1,3 +1,9 @@
+// Flivanto Snapshot 74 / KI6 (2851–2860): Chaträume/Freunde/Dating/
+// Postfach – Alt-Banns von Ersteller/Raum-Mod/sich selbst wieder
+// entbannbar, Einladungen/Admin-Meldungen mit ehrlichem
+// truncated/has_more, Bilder ohne Metadaten-Verstecke in PNG-
+// bKGD/hIST/tRNS/Doppel-Chunks, JPEG-DQT/DHT/Doppel-SOF und
+// WebP-Doppel-/Reihenfolge-/Pad-/ALPH-Chunks.
 // Flivanto Snapshot 70 / KI6 (2451–2460): Chaträume/Freunde/Dating/
 // Postfach – Einladung nur von noch verwaltungsberechtigten
 // Einladern (kein Selbst-/Ex-Mod-Invite), gebannte Raum-Mods
@@ -571,6 +577,7 @@ function imageDimensionsAndMetadata(mime, bin) {
       'cHRM', 'sRGB', 'sBIT', 'bKGD', 'hIST', 'pHYs'];
     let off = 8, width = 0, height = 0, hasMetadata = false;
     let seenIhdr = false, seenIdat = false, seenIend = false;
+    const seenChunks = new Set();
     while (off + 12 <= bin.length) {
       const len = u32be(off), type = bin.slice(off + 4, off + 8);
       if (len > bin.length || off + 12 + len > bin.length) return null;
@@ -580,7 +587,17 @@ function imageDimensionsAndMetadata(mime, bin) {
       const fixedLen = { gAMA: 4, cHRM: 32, sRGB: 1, pHYs: 9, IEND: 0 };
       if (type in fixedLen && len !== fixedLen[type]) hasMetadata = true;
       if (type === 'sBIT' && (len < 1 || len > 4)) hasMetadata = true;
-      if (type === 'PLTE' && (len % 3 !== 0 || len > 768)) hasMetadata = true;
+      if (type === 'PLTE' && (len < 3 || len % 3 !== 0 || len > 768)) hasMetadata = true;
+      // Snapshot 74 (2854): bKGD/hIST/tRNS waren laengenoffen und
+      // trugen beliebigen Text (GPS); Doppel-Chunks (ausser IDAT)
+      // ebenso (CRC bewusst toleriert: echte 1x1-PNGs haben falsche IDAT-CRC).
+      if (type === 'bKGD' && ![1, 2, 6].includes(len)) hasMetadata = true;
+      if (type === 'hIST' && (len < 2 || len % 2 !== 0 || len > 512)) hasMetadata = true;
+      if (type === 'tRNS' && (len < 1 || len > 256)) hasMetadata = true;
+      if (type !== 'IDAT') {
+        if (seenChunks.has(type)) hasMetadata = true;
+        seenChunks.add(type);
+      }
       if (!seenIhdr && type !== 'IHDR') return null;
       if (type === 'IHDR') {
         // Snapshot 70 (2455): IHDR ist exakt 13 Bytes; ein längerer
@@ -601,6 +618,7 @@ function imageDimensionsAndMetadata(mime, bin) {
   }
   if (mime === 'image/jpeg') {
     let off = 2, width = 0, height = 0, hasMetadata = false, seenSos = false;
+    let seenSof = false, seenApp0 = false, seenAdobe = false; // 2855
     const allowed = [0xc0, 0xc1, 0xc2, 0xc4, 0xdb, 0xdd, 0xda, 0xe0, 0xee];
     while (off + 2 <= bin.length) { // EOI ist nur 2 Bytes lang
       if (u8(off) !== 0xff) return null;
@@ -632,8 +650,37 @@ function imageDimensionsAndMetadata(mime, bin) {
           len !== 6 + 2 * u8(off + 4)) hasMetadata = true; // SOS-Padding
       if (marker === 0xee && !(len === 14 && bin.slice(off + 4, off + 10) === 'Adobe\0'))
         hasMetadata = true;
+      // Snapshot 74 (2855): DQT/DHT waren laengenoffen (GPS-Text als
+      // Tabellen-Padding), ein zweiter SOF/APP0/Adobe-Kopf ebenso.
+      // Tabellen muessen exakt aus echten Eintraegen bestehen.
+      if (marker === 0xe0) { if (seenApp0) hasMetadata = true; seenApp0 = true; }
+      if (marker === 0xee) { if (seenAdobe) hasMetadata = true; seenAdobe = true; }
+      if (marker === 0xdb) { // DQT: je Tabelle 1 + 64 bzw. 128 Werte
+        let p = off + 4; const end = off + 2 + len;
+        if (p >= end) hasMetadata = true;
+        while (p < end) {
+          const prec = u8(p) >> 4;
+          if (prec > 1) { hasMetadata = true; break; }
+          p += 1 + (prec ? 128 : 64);
+        }
+        if (p !== end) hasMetadata = true;
+      }
+      if (marker === 0xc4) { // DHT: je Tabelle 1 + 16 Zaehler + Symbole
+        let p = off + 4; const end = off + 2 + len;
+        if (p >= end) hasMetadata = true;
+        while (p < end) {
+          if (p + 17 > end) { hasMetadata = true; break; }
+          let symbols = 0;
+          for (let i = 1; i <= 16; i++) symbols += u8(p + i);
+          if (symbols > 256) { hasMetadata = true; break; }
+          p += 17 + symbols;
+        }
+        if (p !== end) hasMetadata = true;
+      }
       if ([0xc0, 0xc1, 0xc2].includes(marker)) {
         if (len < 7) return null;
+        if (seenSof) hasMetadata = true; // zweites Bild im Bild
+        seenSof = true;
         height = u16be(off + 5); width = u16be(off + 7);
       }
       off += 2 + len;
@@ -659,17 +706,40 @@ function imageDimensionsAndMetadata(mime, bin) {
     // Bilder der App sind statisch (VP8/VP8L).
     const allowed = ['VP8X', 'VP8 ', 'VP8L', 'ALPH'];
     let off = 12, width = 0, height = 0, hasMetadata = false, seenImage = false;
+    // Snapshot 74 (2856): VP8X nur einmal und nur zuerst (sonst
+    // ueberschrieb eine spaete Leinwand die echten Bildmasse),
+    // nur ein Bild-Chunk, ALPH nur mit VP8X-Alpha-Flag (sonst
+    // freier Text-Chunk), Pad-Byte muss 0 sein.
+    let seenVp8x = false, seenAlph = false, vp8xFlags = 0;
+    let canvasW = 0, canvasH = 0;
     while (off < bin.length) {
       if (off + 8 > bin.length) return null; // Anhang hinter den Chunks
       const type = bin.slice(off, off + 4), len = u32le(off + 4);
       const data = off + 8;
       if (len > bin.length || data + len > bin.length) return null;
       if (!allowed.includes(type)) hasMetadata = true;
-      if (type === 'VP8 ' || type === 'VP8L') seenImage = true;
+      if (len % 2 && data + len < bin.length && u8(data + len) !== 0)
+        hasMetadata = true; // Pad-Byte-Versteck
+      if (type === 'VP8X') {
+        if (seenVp8x || off !== 12) hasMetadata = true;
+        seenVp8x = true;
+      }
+      if (type === 'ALPH') {
+        if (seenAlph || !seenVp8x || !(vp8xFlags & 0x10)) hasMetadata = true;
+        seenAlph = true;
+      }
+      if (type === 'VP8 ' || type === 'VP8L') {
+        if (seenImage) hasMetadata = true; // zweites Bild im Bild
+        seenImage = true;
+      }
       if (type === 'VP8X' && len !== 10) hasMetadata = true; // 2755 Padding
       if (type === 'VP8X' && len >= 10) {
-        width = u24le(data + 4) + 1; height = u24le(data + 7) + 1;
-        if (u8(data) & 0x2e) hasMetadata = true; // Animation/ICC/EXIF/XMP
+        canvasW = u24le(data + 4) + 1; canvasH = u24le(data + 7) + 1;
+        width = canvasW; height = canvasH;
+        vp8xFlags = u8(data);
+        if (vp8xFlags & 0x2e) hasMetadata = true; // Animation/ICC/EXIF/XMP
+        if ((vp8xFlags & 0xc1) || u8(data + 1) || u8(data + 2) || u8(data + 3))
+          hasMetadata = true; // reservierte Bytes sind kein Versteck
       } else if (type === 'VP8L' && len >= 5) {
         if (u8(data) !== 0x2f) return null;
         const bits = u32le(data + 1);
@@ -684,6 +754,8 @@ function imageDimensionsAndMetadata(mime, bin) {
       if (off > bin.length) return null;
     }
     if (!seenImage) return null;
+    if (seenVp8x && (width !== canvasW || height !== canvasH))
+      hasMetadata = true; // Leinwand != echtes Bild
     return width && height ? { width, height, hasMetadata } : null;
   }
   return null;
@@ -1178,10 +1250,13 @@ export async function handleChatRooms(request, env, path) {
           AND NOT EXISTS (SELECT 1 FROM blocks b
                            WHERE (b.blocker_id=? AND b.blocked_id IN (r.creator_id,iv.invited_by))
                               OR (b.blocked_id=? AND b.blocker_id IN (r.creator_id,iv.invited_by)))
-        ORDER BY iv.created_at DESC LIMIT 100`)
+        ORDER BY iv.created_at DESC LIMIT 101`)
       .bind(me.id, me.id, me.id, me.id, me.id).all();
+    // Snapshot 74 (2852): Kappung ehrlich melden (LIMIT+1) statt
+    // die 101. Einladung still zu verschlucken.
+    const invitesTruncated = (results || []).length > 100;
     const invites = [];
-    for (const iv of results || []) {
+    for (const iv of (results || []).slice(0, 100)) {
       const room = await loadRoom(env, iv.room_id, me);
       if (!room) continue;
       invites.push({
@@ -1189,7 +1264,8 @@ export async function handleChatRooms(request, env, path) {
         invited_by: { username: iv.inviter_username, display_name: safeDisplayName(iv.inviter_display_name, iv.inviter_username), avatar_url: safeAvatarUrl(iv.inviter_avatar_url, iv.inviter_username) },
       });
     }
-    return json({ ok: true, invites });
+    return json({ ok: true, invites,
+      truncated: invitesTruncated, has_more: invitesTruncated });
   }
   if (seg[0] === 'user-search' && seg.length === 1 && method === 'GET') {
     // Snapshot 69 (2359): Zeichen in Codepoints (ein Emoji ist
@@ -1245,8 +1321,9 @@ export async function handleChatRooms(request, env, path) {
            LEFT JOIN users tu ON tu.id=cr.reported_user_id
            LEFT JOIN chat_room_messages msg ON msg.id=cr.message_id
           WHERE cr.status=? ORDER BY cr.created_at ASC,cr.id ASC LIMIT ? OFFSET ?`)
-        .bind(status, limit, offset).all();
-      const reports = (results || []).map(r => ({
+        .bind(status, limit + 1, offset).all(); // 2852: has_more echt
+      const reportsHasMore = (results || []).length > limit;
+      const reports = (results || []).slice(0, limit).map(r => ({
         id: r.id, reason: r.reason, details: r.details, status: r.status,
         created_at: r.created_at, central_report_id: r.central_report_id || null,
         room: { id: r.room_id, name: r.room_name, visibility: r.room_visibility },
@@ -1260,7 +1337,8 @@ export async function handleChatRooms(request, env, path) {
           deleted: !!r.message_deleted_at, has_image: !!r.message_has_image,
         } : null,
       }));
-      return json({ ok: true, reports });
+      return json({ ok: true, reports,
+        has_more: reportsHasMore, truncated: reportsHasMore });
     }
     if (method === 'POST' && seg.length === 4 && seg[3] === 'action') {
       const reportId = posInt(seg[2]);
@@ -2220,9 +2298,13 @@ export async function handleChatRooms(request, env, path) {
       return fail(403, 'forbidden', 'Nur Ersteller oder Moderatoren können Teilnehmer entfernen oder sperren.');
     if (await roomBanBlocks(env, room, membership, power, me)) /* 2452 */
       return fail(403, 'room_banned', 'Du bist in diesem Raum gesperrt.');
-    if (targetId === me.id)
+    const verb = seg[3];
+    // Snapshot 74 (2851): Entbannen ist keine Strafaktion - Alt-
+    // Banns von Ersteller/Raum-Mod/sich selbst (Bannliste zeigt
+    // sie) muessen aufhebbar sein, sonst sind sie fuer immer fest.
+    if (verb !== 'unban' && targetId === me.id)
       return fail(400, 'invalid_user', 'Du kannst dich nicht selbst entfernen oder sperren.');
-    if (targetId === room.creator_id)
+    if (verb !== 'unban' && targetId === room.creator_id)
       return fail(403, 'forbidden', 'Der Ersteller kann nicht entfernt oder gesperrt werden.');
     const rl = await rateLimit(env, me.id, 'moderate', 30, 60);
     if (rl) return rl;
@@ -2230,10 +2312,9 @@ export async function handleChatRooms(request, env, path) {
     if (error) return error;
     const targetMember = await myMembership(env, roomId, targetId);
     // Moderatoren (Raum/global) fassen keine Raum-Moderatoren an;
-    // das dürfen nur Ersteller/Admin.
-    if (targetMember && targetMember.role === 'moderator' && !power.canManageMods)
+    // das dürfen nur Ersteller/Admin. Entbannen ausgenommen (2851).
+    if (verb !== 'unban' && targetMember && targetMember.role === 'moderator' && !power.canManageMods)
       return fail(403, 'forbidden', 'Moderatoren kann nur der Ersteller oder ein Admin entfernen.');
-    const verb = seg[3];
     if (verb !== 'unban') {
       const targetUser = await env.DB.prepare(
         'SELECT username,is_admin,role,is_main_admin FROM users WHERE id=?')

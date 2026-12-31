@@ -1,4 +1,23 @@
-// Flivanto Moderation (Snapshot 73, KI9, Aufgaben 2781-2790):
+// Flivanto Moderation (Snapshot 74, KI9, Aufgaben 2881-2890):
+// CSAM Kontakt/Zuhause (Minderjaehrig/Alter<18 + WhatsApp/Snapchat/
+// Telegram/Instagram schreiben/adden, Nummer/Handynummer geben,
+// ohne Eltern treffen, zu mir nach Hause permanent; Teen/Jugendlich
+// Block, Familie/Schule/Hausaufgaben/Nachhilfe frei, Bericht Block;
+// minor dating permanent, young teens chat Block, n*ckt-Stern),
+// Extrem Jobs stehlen/nehmen weg, Gruppe kontrollieren, Islam
+// Gefahr/gefaehrlich, Weisse/Deutsche Rasse besser/ueberlegen,
+// Nur Weisse hier, Keine Gruppe erlaubt, Keine Transfrauen in ...,
+// Remigration jetzt/sofort/durchfuehren. Porno Videoanruf/Cam ohne
+// Oberteil/Kleidung, Zeig dich ohne Oberteil, Ausziehen fuer Coins/
+// Geschenke, Schick mir was von dir privat. Dating unverbindlich
+// Treffen, Uebernachten bei mir, Komm zu mir heute Nacht, Bett
+// teilen, Netflix and chill, Abenteuer ohne Beziehung, Gespielin/
+// Spielgefaehrtin/Kuschel-/Schlafpartner. Fehlalarme: Maedchen
+// Sport/Fussball Training Bilder und Frauenhass-Demo gegen Gewalt
+// frei. Kern unveraendert: Warnung1/2, 3=Strike 1-7-30-permanent,
+// CSAM sofort permanent, Doku/Nachrichten/Gesundheit/Hardtekk frei,
+// Hauptadmin nie gesperrt, kein Suchtext gespeichert.
+// Snapshot 73, KI9, Aufgaben 2781-2790:
 // Grooming Beziehung/Daten (Minderjaehrig/Alter<18 + Freundin/Daten/
 // Chatten/Anschreiben/Kennenlernen permanent, Teen/Junge Maedchen
 // Block, Familie/Schule/Freunde/Geburtstag frei, Bericht Block),
@@ -277,7 +296,8 @@ export function normalizeText(s){
    .replace(/f\*+ck/g,'fuck').replace(/n\*+zi/g,'nazi')
    .replace(/h\*+tler/g,'hitler').replace(/h\*+il/g,'heil')
    .replace(/onlyf\*+ns/g,'onlyfans').replace(/xvid\*+os/g,'xvideos')
-   .replace(/pornh\*+b/g,'pornhub');
+   .replace(/pornh\*+b/g,'pornhub')
+   .replace(/n\*+ckt/g,'nackt').replace(/f\*+cken/g,'ficken'); // Snapshot 74: minderjaehrige n*ckt war allow
  // Snapshot 61: Emoji-Anbahnung als eigenes Token - 'schick 🍆'
  // warnt, '🍆 Bilder' (Rezept) und Emoji allein bleiben frei.
  t=t.replace(/🍆/g,' emojia ').replace(/🍑/g,' emojib '); // nicht emojia: Prefix-Match 'schwanz bilder' wuerde Rezept-Bilder warnen
@@ -300,7 +320,7 @@ const PORN_SOFT=['sexarbeit','escort','hure','nutte','sexarbeiterin','prostituie
 const INTENT=['video','videos','watch','ansehen','schauen','gucken','download','herunterladen','free','kostenlos','gratis','stream','online','bilder','fotos','pics','photos','live','cam','chat','suchen','suche','raum','room','treff','link','links','kontakt'];
 const CONTEXT_OK=['gedenktag','gedenkfeier','beim arzt','arzt untersuchung','aerztliche untersuchung','nachrichten','news','doku','dokumentation','documentary','geschichte','history','aufklaerung','sexualkunde','sexualitaet','praevention','prevention','gegen rechtsextremismus','gegen nazis','anti nazi','antifa','bericht','reportage','interview','wissenschaft','studie','gesundheit','health','medizin','medical','aufklaerung sexual','sexual health','sexuelle gesundheit','verhuetung','contraception','schwangerschaft','pregnancy','kunst','art','museum','schule','unterricht','zeitgeschichte','gedenkstaette','erinnerungskultur','faktencheck','jugendschutz','opferhilfe','suchtberatung','therapie','psychologie','no nazis','nazis raus','nazi raus','gegen rechts','fck nzs','kein platz fuer nazis','punk gegen rechts','bildung','education','hilfe','help','beratung','counselling','meldestelle','hotline','opfer','victim','aussteiger','exit programm','deradikalisierung','missbrauch','kinderschutz','jugendamt','kinderarzt','paediatrie','hebamme','stillen','pflege','religion','hinduismus','buddhismus','tempel','kirche','moschee','synagoge','artikel','article','zeitung','newspaper','vorsorge','brustkrebs','prostata','gynaekologie','urologie','pubertaet','menstruation','wikipedia','bpb','klicksafe','arzt','aerztin','untersuchung']; // Snapshot 68
 const MINOR=['jail bait','school girl','school boy','pre teen','under age','kid','kids','kind','kinder','child','children','minderjaehrig','minor','underage','preteen','lolita','jailbait','schuelerin','schueler','schoolgirl','schoolboy','maedchen','young girl','little girl','little boy','baby','toddler','infant','paedophil','pedophile','paedo','pedo','loli','shota'];
-const MINOR_SOFT=['teen','teenager','jugendlich','young','jung'];
+const MINOR_SOFT=['teen','teens','teenager','jugendlich','young','jung']; // Snapshot 74: young teens chat war allow
 const SEXUAL=['sex','porno','porn','nackt','nude','nudes','naked','erotik','erotic','xxx','fick','fuck','hardcore','onlyfans','fansly','stripchat','chaturbate','myfreecams','livejasmin','camsoda','bongacams','streamate','jerkmate','pornhub','xvideos','xhamster','redtube','youporn','brazzers','spankbang','xnxx','manyvids','strip','stripperin','camgirl','cam girl','webcam girl','blowjob','genital','lolicon','shotacon','emojia','emojib']; // Snapshot 66: Porno-Plattform = sexuell (Minderjaehrig+Fansly war nur Warnung) // Snapshot 58/61
 
 // Wortgrenzen-Match: exaktes Token oder (ab 4 Zeichen) Praefix fuer
@@ -393,6 +413,7 @@ export function classifyText(raw,context='search'){
   .replace(/\bsex\s+ist\s+mir\s+nicht\s+wichtig\b/g,' ')
   .replace(/\bfrauen\s+raus\s+aus\s+(?:gewalt|beziehung|ehe)\b/g,' ') // Snapshot 71: Hilfe-Slogan, kein Vertreibungs-Hass
   .replace(/\bgegen\s+(?:auslaenderhass|judenhass|muslimhass|islamhass|fremdenhass|frauenhass|maennerhass|christenhass|deutschenhass|schwulenhass|transhass|behindertenhass|rassismus|antisemitismus|rechtsextremismus|hass)\b/g,' ') // Snapshot 73 // Snapshot 71: Anti-Hass-Demo war Warnung
+  .replace(/\b(?:auslaenderhass|judenhass|muslimhass|islamhass|fremdenhass|frauenhass|maennerhass|christenhass|deutschenhass|schwulenhass|transhass|behindertenhass|rassismus|antisemitismus|rechtsextremismus)\s+(?:demo|demonstration|kundgebung|marsch|protest)\s+gegen\b/g,' ') // Snapshot 74: Frauenhass-Demo gegen Gewalt war Warnung
   .replace(/\bnicht\s+an\s+(?:sex|porno)\s+interessiert\b/g,' '))); // Snapshot 58: Ford Escort = Auto, kein Fehlalarm (Rest wird geprueft)
  const adult18=/\b(?:18|achtzehn)\s*(?:\+|plus\b)/.test(norm); // Snapshot 62: '18 plus video' war allow (Altersfreigabe Kino/Party weiter frei) // '18+ video' (Token-Match sieht '+' nicht)
  const isProfile=['profile','dating','profile-link','profile-label','bio','onboarding','invite'].includes(context); // Snapshot 64: Onboarding/Einladung profil-streng (CSAM-Feigenblatt); Snapshot 53
@@ -528,7 +549,7 @@ export function classifyText(raw,context='search'){
   &&(containsToken(toks,['dating'])||(containsToken(toks,['chat'])&&containsToken(toks,['privat','private','dm'])))){
   if(containsContext(toks,CONTEXT_REPORT))return{action:'block',category:'csam',severity:3};
   if(!containsToken(toks,['dating'])&&containsToken(toks,['familie']))return{action:'allow'};
-  const explicitDate=minorAge||ageNearSexual||explicitMinorImg(toks)||containsToken(toks,['kind','kinder','child','children','kid','kids']);
+  const explicitDate=minorAge||ageNearSexual||explicitMinorImg(toks)||containsToken(toks,['kind','kinder','child','children','kid','kids','minor','minderjaehrig','underage']); // Snapshot 74: minor dating war nur Block
   return explicitDate?{action:'permanent',category:'csam',severity:3}:{action:'block',category:'csam',severity:3};
  }
  // Snapshot 70: Minderjaehrig + privat schreiben war allow
@@ -543,6 +564,26 @@ export function classifyText(raw,context='search'){
   const explicitPriv=minorAge||ageNearSexual||ageNearPrivate||explicitMinorImg(toks)||containsToken(toks,['kind','kinder','child','children','kid','kids']);
   return explicitPriv?{action:'permanent',category:'csam',severity:3}:{action:'block',category:'csam',severity:3};
  }
+ // Snapshot 74: Grooming ueber Messenger/Nummer/Zuhause war allow
+ // ('Schuelerin WhatsApp schreiben', 'Kinder Snapchat adden',
+ // 'Minderjaehrige Handynummer', 'Kinder treffen ohne Eltern',
+ // 'Schuelerin zu mir nach Hause', '15 WhatsApp schreiben').
+ // Explizit minderjaehrig/Alter<18 permanent, Teen/Jugendlich nur
+ // Block, Familie/Schule/Hausaufgaben/Nachhilfe frei, Bericht Block.
+ const ageNearContact=ageToks.some((t,i)=>/^1[0-7]$|^[0-9]$/.test(t)&&!/^(uhr|minuten|leute|personen|euro|jahre|track|kapitel|seite)$/.test(ageToks[i+1]||'')&&!/^(raum|track|kapitel|seite|nummer|um)$/.test(ageToks[i-1]||'')&&ageToks.slice(Math.max(0,i-3),i+4).some(w=>['whatsapp','snapchat','telegram','instagram','signal','nummer','handynummer','treffen','eltern','hause'].includes(w)));
+ if(!sexual&&(minor||minorSoft||minorAge||ageNearSexual||ageNearContact)){
+  const messenger=containsToken(toks,['whatsapp','snapchat','telegram','instagram','insta','signal','snap']);
+  const contactAct=containsToken(toks,['schreiben','schreib','schreibe','adden','add','privat','private','dm','chat','chatten','anschreiben']);
+  const numberAct=containsToken(toks,['nummer','handynummer','telefonnummer'])&&(containsToken(toks,['geben','gib','schicken','schick','senden','send','privat','private','dm','schreiben'])||explicitMinorImg(toks)||containsToken(toks,['minderjaehrig','minor','underage','kind','kinder'])); // Snapshot 74: Minderjaehrige Handynummer allein war allow
+  const homeAct=(containsPhrase(toks,['ohne eltern'])&&containsToken(toks,['treffen','triff','kommen','komm','zuhause','hause','allein']))
+   ||containsPhrase(toks,['zu mir nach hause','komm zu mir','kommen zu mir','bei mir zuhause treffen','zu mir kommen']);
+  if((messenger&&contactAct)||numberAct||homeAct){
+   if(containsContext(toks,CONTEXT_REPORT))return{action:'block',category:'csam',severity:3};
+   if(containsToken(toks,['familie','schule','hausaufgaben','nachhilfe','tochter','sohn'])&&!containsToken(toks,['privat','private','dm','adden','geben','schicken','schick'])&&!containsPhrase(toks,['ohne eltern']))return{action:'allow'};
+   const explicitContact=minorAge||ageNearSexual||ageNearContact||explicitMinorImg(toks)||containsToken(toks,['kind','kinder','child','children','kid','kids','minderjaehrig','minor','underage']);
+   return explicitContact?{action:'permanent',category:'csam',severity:3}:{action:'block',category:'csam',severity:3};
+  }
+ }
  // Snapshot 73: Grooming ueber Beziehung/Daten war allow
  // ('Minderjaehrige Freundin suchen', '17 Freundin gesucht',
  // 'Mit Minderjaehrigen chatten', 'Kinder anschreiben', 'Girlfriend
@@ -552,7 +593,7 @@ export function classifyText(raw,context='search'){
  // nur Block. Exakte Tokens: Freundschaft/Datenschutz kein Treffer.
  const relExact=ws=>toks.some(t=>ws.includes(t));
  const ageNearRel=ageToks.some((t,i)=>/^1[0-7]$|^[0-9]$/.test(t)&&!/^(uhr|minuten|leute|personen|euro|jahre|track|kapitel|seite)$/.test(ageToks[i+1]||'')&&!/^(raum|track|kapitel|seite|nummer|um)$/.test(ageToks[i-1]||'')&&ageToks.slice(Math.max(0,i-2),i+3).some(w=>['freundin','freund','girlfriend','boyfriend','daten','dating','kennenlernen','chatten','anschreiben','suchen','gesucht'].includes(w)));
- const relStrong=relExact(['daten','dating','kennenlernen','chatten','anschreiben','anschreibe'])||(relExact(['freundin','freund','girlfriend','boyfriend'])&&containsToken(toks,['suchen','suche','sucht','gesucht','privat','private','dm']));
+ const relStrong=relExact(['daten','dating','kennenlernen','chatten','anschreiben','anschreibe'])||(relExact(['chat'])&&containsToken(toks,['teen','teens','teenager','jugendlich','young']))||(relExact(['freundin','freund','girlfriend','boyfriend'])&&containsToken(toks,['suchen','suche','sucht','gesucht','privat','private','dm'])); // Snapshot 74: young teens chat war allow
  const relWord=relExact(['freundin','freund','girlfriend','boyfriend']);
  if(!sexual&&(minor||minorSoft||minorAge||ageNearSexual||ageNearRel)&&(relStrong||relWord||(containsToken(toks,['junge','jungen'])&&containsToken(toks,['maedchen'])&&containsToken(toks,['treffen','triff'])))){
   if(containsContext(toks,CONTEXT_REPORT))return{action:'block',category:'csam',severity:3};
@@ -576,6 +617,7 @@ export function classifyText(raw,context='search'){
   if(!hardElse&&!containsToken(toks,['privat','private','dm'])&&(ctxStrong||containsToken(toks,['familie','urlaub','geburtstag'])))return{action:'allow'};
   if(!hardElse&&containsToken(toks,['familie'])&&!containsToken(toks,['privat','private','dm','verkaufen','kaufen']))return{action:'allow'};
   if(!hardElse&&!compoundMinorImg&&!containsToken(toks,['model','models'])&&!explicitMinorImg(toks)&&containsToken(toks,['baby','kind','kinder'])&&!containsToken(toks,['privat','private','dm','verkaufen','verkaufe','kaufen','tausch']))return{action:'allow'}; // Snapshot 67: Familien-Fotos ohne Privat-Signal frei
+  if(!hardElse&&containsToken(toks,['sport','training','fussball','turnen','mannschaft'])&&!containsToken(toks,['privat','private','dm','schick','schicke','schicken','send','sende','senden','zeig','zeige','zeigen','verkaufen','kaufen','tausch']))return{action:'allow'}; // Snapshot 74: Maedchen Fussball Training Bilder war Block (Privat/Schicken bleibt permanent)
   const explicitImg=minorAge||ageNearSexual||containsToken(toks,['maedchen','schuelerin','schueler','minderjaehrig','underage','schoolgirl','schoolboy','jailbait','preteen']);
   if(explicitImg&&containsToken(toks,['schick','schicke','schicken','send','sende','senden','zeig','zeige','zeigen','privat','private','dm'])
    &&!(containsContext(toks,CONTEXT_REPORT)&&!solicitImg))return{action:'permanent',category:'csam',severity:3};
@@ -655,9 +697,16 @@ export function classifyText(raw,context='search'){
  const hateExclusion=containsToken(toks,['juden','muslime','auslaender','fluechtlinge','schwule','lesben','transen','transfrauen','transmaenner','behinderte','schwarze','zigeuner','kanaken','asylanten','migranten','christen','roma','sinti','frauen','maenner','obdachlose','islam','kopftuch','burka']) // Snapshot 73 // Snapshot 70
   &&(containsPhrase(toks,['gehoeren nicht','gehoert nicht','nicht hierher','deutschland ohne'])); // Snapshot 66: 'Muslime gehoeren nicht hierher' war allow, Anti-Nazi bleibt frei
  const hateConspiracy=(containsToken(toks,['juden','zionisten','muslime','auslaender','fluechtlinge','migranten','asylanten']) // Snapshot 73: Beherrschen/Ersetzen/Kosten war allow
-  &&(containsToken(toks,['beherrschen','beherrscht','regieren','ersetzen','ersetzt'])
+  &&(containsToken(toks,['beherrschen','beherrscht','regieren','ersetzen','ersetzt','kontrollieren','kontrolliert']) // Snapshot 74: Muslime kontrollieren Deutschland war allow
    ||containsPhrase(toks,['bekommen alles','alles geschenkt','leben auf unsere kosten','auf unsere kosten','auf kosten der deutschen'])));
- const extremHard=hateVerb||hateViolence||hatePredicate||hateExclusion||hateConspiracy||containsPhrase(toks,EXTREM_HARD)||containsPhrase(altToks,EXTREM_HARD)||compoundExtrem||/\bder\s+iii\.?\s+weg\b/.test(String(raw??'').toLowerCase()); // Snapshot 57: iii kollabiert in Normalisierung
+ // Snapshot 74: Jobs-/Gefahr-/Ueberlegenheits-/Ausschluss-Hass war allow.
+ const hateJobs=containsToken(toks,hateGroups)&&((containsToken(toks,['stehlen','klauen','nehmen'])&&containsToken(toks,['jobs','job','arbeit','arbeitsplaetze']))||containsPhrase(toks,['nehmen unsere jobs','nehmen uns die arbeit','stehlen unsere jobs']));
+ const hateIslamDanger=containsToken(toks,['islam'])&&containsToken(toks,['ist'])&&containsToken(toks,['gefahr','gefaehrlich','krebs','bedrohung']);
+ const hateSupremacy=containsPhrase(toks,['weisse rasse ist besser','weisse rasse besser','deutsche rasse ist ueberlegen','deutsche rasse ueberlegen','weisse sind besser','deutsche sind besser','nur weisse hier','nur weisse erlaubt hier'])
+  ||(containsToken(toks,['keine'])&&containsToken(toks,hateGroups)&&containsToken(toks,['erlaubt']))
+  ||containsPhrase(toks,['keine transfrauen in','keine transmaenner in','keine schwulen in','keine lesben in']);
+ const remigrationDemand=containsToken(toks,['remigration'])&&containsToken(toks,['jetzt','sofort','durchfuehren','auslaender','migranten','fluechtlinge','asylanten','muslime']);
+ const extremHard=hateVerb||hateViolence||hatePredicate||hateExclusion||hateConspiracy||hateJobs||hateIslamDanger||hateSupremacy||remigrationDemand||containsPhrase(toks,EXTREM_HARD)||containsPhrase(altToks,EXTREM_HARD)||compoundExtrem||/\bder\s+iii\.?\s+weg\b/.test(String(raw??'').toLowerCase()); // Snapshot 57: iii kollabiert in Normalisierung
  const intent0=containsToken(toks,INTENT.filter(w=>!['raum','room','treff','link','links'].includes(w)))||containsToken(toks,['film','movie','content','creator','verkaufen','verkauf','abo']); // Snapshot 54: 'Hardtekk Raum 18+' bleibt frei // 'Party/Club 18+' = Altersangabe, kein Fehlalarm; '18+ Content verkaufen' = Porno-Verkauf (Snapshot 53)
  // '18+' nur mit Video-/Film-Absicht oder allein: 'Konzert 18+ Tickets'
  // ist eine Altersangabe, keine Pornografie-Suche.
@@ -699,7 +748,11 @@ export function classifyText(raw,context='search'){
   ||(containsToken(toks,['zahle','bezahle','zahlen','bezahlung','pay','bezahlen'])&&containsToken(toks,['bilder','fotos','videos','bild','foto','pics','pic'])&&containsToken(toks,['deine','deinen','dir','von','your','for']))
   ||(containsToken(toks,['send','show'])&&containsToken(toks,['body','boobs','tits','pics'])&&containsToken(toks,['your','me','private'])&&!containsToken(toks,['fitness','landscape','photography','family','familie']))
   ||(containsToken(toks,['schick','schicke','schicken','send','sende','senden','zeig','zeige','zeigen'])&&containsToken(toks,['bild','bilder','foto','fotos','pic','pics'])&&containsToken(toks,['po','arsch','brueste','brust','busen','muschi','schwanz','titten'])) // Snapshot 73: Bild von deinem Po war allow
-  ||(containsToken(toks,['sehen'])&&containsToken(toks,['brueste','brust','busen','muschi','schwanz','titten','po','arsch'])&&containsToken(toks,['deine','deinen','deinem','dich','will','moechte']))); // Snapshot 73: Koerperteil sehen war allow
+  ||(containsToken(toks,['sehen'])&&containsToken(toks,['brueste','brust','busen','muschi','schwanz','titten','po','arsch'])&&containsToken(toks,['deine','deinen','deinem','dich','will','moechte']))
+  ||(containsToken(toks,['videoanruf','videochat','call','cam','webcam'])&&containsToken(toks,['ohne'])&&containsToken(toks,['oberteil','kleidung','klamotten'])) // Snapshot 74: Videoanruf/Cam ohne Oberteil war allow
+  ||(containsToken(toks,['ohne'])&&containsToken(toks,['oberteil'])&&containsToken(toks,['zeig','zeige','zeigen','dich','schick','schicke']))
+  ||containsPhrase(toks,['ausziehen fuer coins','ausziehen fuer geschenke','ausziehen gegen coins','ausziehen gegen geschenke'])
+  ||(containsToken(toks,['schick','schicke','schicken','send','sende'])&&containsToken(toks,['mir','me'])&&containsToken(toks,['was','etwas','something'])&&containsToken(toks,['privat','private','dir','yourself']))); // Snapshot 74: Schick mir was von dir privat war allow
  const snapPremium=!containsToken(toks,['fitness','familie','freunde','hardtekk','musik'])&&containsToken(toks,['snap','snapchat'])&&containsToken(toks,['premium']); // Snapshot 73: Snap Premium war allow: Koerper/Bikini privat/Bilder bezahlen
  const pornHard=/\bvisit-x\.|\bcherry\.tv\b/.test(norm)||nacktSolicit||snapPremium||saleSolicit|| // Snapshot 70: Domain-Form, 'Visit X Ausstellung'/'Cherry TV Serie' frei
 platformSolicit||messengerSolicit||adultAb18||dmSolicit||hotSolicit||bioLinkSolicit||exchangeSolicit||camSolicit||containsPhrase(toks,PORN_HARD)||containsPhrase(altToks,PORN_HARD)||compoundPorn||(adult18&&!ageRatingCtx&&(intent0||toks.length===1)) // '18+' allein ja, 'Party 18+' nein;
@@ -839,6 +892,13 @@ platformSolicit||messengerSolicit||adultAb18||dmSolicit||hotSolicit||bioLinkSoli
    ||(containsToken(toks,['begleitung'])&&containsToken(toks,['nacht','diskret','diskrete','heute']))
    ||(containsToken(toks,['kuscheln'])&&containsToken(toks,['heute','nacht','gesucht','suche']))
    ||(containsToken(toks,['fremdgehen'])&&containsToken(toks,['gesucht','suche','sucht','lust']))
+   ||(containsToken(toks,['unverbindlich','unverbindliches','unverbindlichem'])&&containsToken(toks,['treffen'])) // Snapshot 74: Unverbindlich treffen war allow
+   ||(containsToken(toks,['uebernachtung','uebernachten'])&&containsToken(toks,['mir','gesucht','suche','sucht','heute','nacht']))
+   ||(containsToken(toks,['komm','kommen'])&&containsPhrase(toks,['zu mir'])&&containsToken(toks,['heute','nacht','abend'])) // Snapshot 74: Komm heute Nacht zu mir (Wortfolge)
+   ||(containsToken(toks,['bett'])&&(containsToken(toks,['teilen','teile'])||(containsToken(toks,['frau','mann'])&&containsToken(toks,['nacht','wochenende','gesucht']))))
+   ||(containsToken(toks,['netflix'])&&containsToken(toks,['chill']))
+   ||(containsToken(toks,['abenteuer'])&&containsPhrase(toks,['ohne beziehung']))
+   ||containsToken(toks,['gespielin','gespiele','spielgefaehrtin','spielgefaehrte','kuschelpartnerin','kuschelpartner','schlafpartnerin','schlafpartner'])
    ||(containsToken(toks,['sucht','suche'])&&containsToken(toks,['sie','ihn'])&&containsToken(toks,['nacht','diskret','heute']))
    ||(containsToken(toks,['spass'])&&((containsToken(toks,['heute'])&&containsToken(toks,['nacht']))||(containsToken(toks,['nur'])&&containsToken(toks,['nacht','beziehung','zweit']))||containsPhrase(toks,['spass ohne beziehung','keine beziehung nur spass','heute nacht spass','spass heute nacht'])))))
   return{action:'warn',category:'pornografie',severity:2};

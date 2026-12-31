@@ -525,7 +525,7 @@ function safeAltText(v, max = 200, fallback = '', ctx = 'chat') {
   if (!t) return fallback;
   return ['warn', 'permanent'].includes(classifyText(t, ctx).action) ? fallback : t;
 }
-const safeAltUsername = (v) => safeAltText(v, 60, '', 'profile').replace(/\s+/g, '');
+const safeAltUsername = (v) => safeAltText(v, 60, '', 'profile').replace(/[^\p{L}\p{N}._-]/gu, ''); // Snapshot 74 (KI8, 2874): nur Registrierungs-Zeichensatz
 const safeAltKind = (v) => (/^[a-z][a-z0-9_]{0,40}$/.test(String(v ?? '')) ? String(v) : 'other');
 function safeAuditDetails(v) {
   try {

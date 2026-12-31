@@ -39,6 +39,16 @@
 // bewegt nichts, mauLegalCards/dominoLegalMoves ohne Sitz-
 // Coercion (Array/Objekt = kein Sitz, keine fremde Hand).
 //
+// Snapshot 74 (KI4) Reparaturen: quizAdvance normalisiert jetzt
+// wie alle anderen Exporte (Direktaufruf mit kaputtem State warf:
+// players kein Array, question null bei Aufloesung, correct_counts
+// fehlte; Kappe 0 bewegt weiter gar nichts), diceByPlayer/
+// memoryPairs/dominoOpening/dominoLegalMoves/mauLegalCards/
+// dominoEnds/dominoHandPoints werfen bei kaputtem State nicht
+// mehr, und dominoTileParts begrenzt die {tile:{tile:...}}-
+// Rekursion (tief verschachtelter Client-Body sprengte sonst per
+// RangeError den Stack in gamePlay statt ehrlichem 400er).
+//
 // Snapshot 71 (KI4) Zurueck/Verlassen/Zuschauer: Lobby/Warteraum
 // (phase waiting/lobby oder noch keine Start-Marker) bleibt durch
 // Normalisieren/View/Speichern eine Lobby - vorher erfand
@@ -813,7 +823,9 @@ export function mauIsLegal(st, card) {
 // legalen Zuege - die View gibt legal_cards nur dem Sitz am Zug.
 export function mauLegalCards(st, seat) {
   const key = seatKey(seat); // Snapshot 73: keine Array/Objekt-Coercion
-  const hand = (key && st?.hands?.[key]) || [];
+  // Snapshot 74 (KI4): kaputte Hand (kein Array) warf statt [].
+  const rawHand = key ? st?.hands?.[key] : null;
+  const hand = Array.isArray(rawHand) ? rawHand : [];
   if (st?.after_draw && st.players?.[st.turn]?.seat === key) {
     return st.drawn_card && hand.includes(st.drawn_card) && mauIsLegal(st, st.drawn_card)
       ? [st.drawn_card] : [];
@@ -958,7 +970,11 @@ export function dominoTileId(a, b) {
 }
 // Eingabe tolerant lesen: '6-2', [6,2], {a,b}, {left,right},
 // {tile:'2-6'} -> {tile:'2-6', a:2, b:6, value:8, is_double:false}.
-export function dominoTileParts(raw) {
+export function dominoTileParts(raw, depth = 0) {
+  // Snapshot 74 (KI4): tief verschachtelter Client-Body
+  // ({tile:{tile:{...}}}) sprengte per Rekursion den Stack
+  // (gamePlay warf RangeError statt ehrlichem 400er).
+  if (depth > 3) return null;
   let a = null, b = null;
   if (typeof raw === 'string') {
     const m = raw.trim().match(/^([0-6])\s*[-|:]\s*([0-6])$/);
@@ -968,7 +984,7 @@ export function dominoTileParts(raw) {
     [a, b] = raw;
   } else if (raw && typeof raw === 'object') {
     if (raw.tile != null && raw.a == null && raw.left == null) {
-      return dominoTileParts(raw.tile);
+      return dominoTileParts(raw.tile, depth + 1);
     }
     a = raw.a ?? raw.left ?? raw.low;
     b = raw.b ?? raw.right ?? raw.high;
@@ -993,13 +1009,17 @@ export function dominoTileLabel(tile) {
   return p ? `[${p.a}|${p.b}]` : 'Stein';
 }
 export function dominoHandPoints(hand) {
-  return (hand || []).reduce((sum, t) => sum + (dominoTileValue(t) || 0), 0);
+  // Snapshot 74 (KI4): Nicht-Array warf statt 0.
+  return (Array.isArray(hand) ? hand : [])
+    .reduce((sum, t) => sum + (dominoTileValue(t) || 0), 0);
 }
 // Offene Enden der Kette (null bei leerer Kette).
 export function dominoEnds(st) {
   const chain = Array.isArray(st?.chain) ? st.chain : [];
   if (!chain.length) return { left: null, right: null };
-  return { left: chain[0].left, right: chain[chain.length - 1].right };
+  // Snapshot 74 (KI4): null-Glieder in kaputter Kette warfen.
+  return { left: chain[0]?.left ?? null,
+    right: chain[chain.length - 1]?.right ?? null };
 }
 // Alle legalen Lege-Zuege eines Sitzes aus seiner eigenen Hand:
 // [{tile, end:'left'|'right'|'start', a, b, value, is_double,
@@ -1007,7 +1027,9 @@ export function dominoEnds(st) {
 // Eroeffnungsstein (hoechster Pasch) darf gelegt werden.
 export function dominoLegalMoves(st, seat) {
   const key = seatKey(seat); // Snapshot 73: keine Array/Objekt-Coercion
-  const hand = (key && st?.hands?.[key]) || [];
+  // Snapshot 74 (KI4): kaputte Hand (kein Array) warf statt [].
+  const rawHand = key ? st?.hands?.[key] : null;
+  const hand = Array.isArray(rawHand) ? rawHand : [];
   const chain = Array.isArray(st?.chain) ? st.chain : [];
   if (!chain.length) {
     const opening = dominoOpening(st);
@@ -1047,9 +1069,12 @@ export function dominoIsLegal(st, seat, tile, end) {
 // sonst hoechster Stein (Summe, dann hoechste Seite). {seat, tile}.
 export function dominoOpening(st) {
   let bestDouble = null, bestTile = null;
-  for (const p of st?.players || []) {
-    if (p.left) continue;
-    for (const tile of st.hands?.[p.seat] || []) {
+  // Snapshot 74 (KI4): players/Hand kein Array oder null-Sitz warf.
+  const players = Array.isArray(st?.players) ? st.players : [];
+  for (const p of players) {
+    if (!p || typeof p !== 'object' || p.left) continue;
+    const hand = st.hands?.[p.seat];
+    for (const tile of Array.isArray(hand) ? hand : []) {
       const parts = dominoTileParts(tile);
       if (!parts) continue;
       if (parts.is_double && (!bestDouble || parts.a > dominoTileParts(bestDouble.tile).a)) {
@@ -1230,7 +1255,11 @@ function memoryDeckValid(deck) {
 }
 // Paaranzahl je Sitz aus den offenen gefundenen Paaren.
 export function memoryPairs(st) {
-  const out = Object.fromEntries((st?.players || []).map((p) => [p.seat, 0]));
+  // Snapshot 74 (KI4): players kein Array/null-Sitz warf statt {}.
+  const players = Array.isArray(st?.players) ? st.players : [];
+  const out = Object.fromEntries(players
+    .filter((p) => p && typeof p === 'object' && p.seat != null)
+    .map((p) => [p.seat, 0]));
   for (const pair of Array.isArray(st?.matched_pairs) ? st.matched_pairs : []) {
     if (pair && out[pair.seat] !== undefined) out[pair.seat]++;
   }
@@ -1632,8 +1661,20 @@ export function quizAdvance(st, now = Date.now(), strength = 'normal',
     : (Number.isFinite(budget) ? Math.max(0, Math.floor(budget)) : 0);
   const moves = [];
   let changed = false;
-  if (!isQuiz(st) || st.game_over) return { changed, moves };
-  st.scores = seatMap(st.scores); // Direktaufruf ohne normalizeState
+  if (!isQuiz(st) || budget === 0) return { changed, moves };
+  // Snapshot 74 (KI4): Direktaufruf mit kaputtem State warf
+  // (players kein Array/null-Sitze, question null bei der
+  // Aufloesung, correct_counts fehlte) - alle anderen Exporte
+  // normalisieren zuerst, quizAdvance jetzt auch. Kappe 0 oben
+  // bewegt weiterhin gar nichts (auch kein Normalisieren).
+  let beforeNormalize = null;
+  try { beforeNormalize = JSON.stringify(st); } catch { changed = true; }
+  st = normalizeState(st);
+  try {
+    if (beforeNormalize !== null
+      && JSON.stringify(st) !== beforeNormalize) changed = true;
+  } catch { changed = true; }
+  if (st.game_over) return { changed, moves };
   for (let guard = 0; guard < QUIZ.rounds * 3 + 3; guard++) {
     if (moves.length >= budget) break;
     if (st.phase === 'reveal') {
@@ -1913,12 +1954,17 @@ function normalizeLastRolls(st) {
 // View-Form: eigener Wuerfel je Spieler, in Sitz-Reihenfolge.
 export function diceByPlayer(st) {
   if (!isLudo(st) && !isKniffel(st)) return [];
-  return st.players.map((p, i) => {
-    const e = st.last_rolls?.[p.seat] || null;
-    return { seat: p.seat, name: playerName(p), is_ai: !!p.is_ai, is_turn: st.turn === i && !st.game_over,
+  // Snapshot 74 (KI4): Direktaufruf mit kaputtem State warf
+  // (players kein Array/null-Sitz, last_rolls-Wuerfel kein Array).
+  const players = Array.isArray(st.players) ? st.players : [];
+  return players.map((p, i) => {
+    const seat = p && typeof p === 'object' ? p.seat ?? null : null;
+    const raw = seat != null ? st.last_rolls?.[seat] : null;
+    const e = raw && typeof raw === 'object' ? raw : null;
+    return { seat, name: playerName(p), is_ai: !!p?.is_ai, is_turn: st.turn === i && !st.game_over,
       value: isLudo(st) ? (e?.value ?? null) : null,
-      dice: isKniffel(st) ? (e ? [...e.dice] : null) : (e?.value ?? null),
-      held: isKniffel(st) ? (e ? [...e.held] : null) : null,
+      dice: isKniffel(st) ? (Array.isArray(e?.dice) ? [...e.dice] : null) : (e?.value ?? null),
+      held: isKniffel(st) ? (Array.isArray(e?.held) ? [...e.held] : null) : null,
       roll_number: isKniffel(st) ? (e?.roll_number ?? null) : null,
       roll_tries: isLudo(st) ? (e?.roll_tries ?? null) : null,
       round: e?.round ?? null };
