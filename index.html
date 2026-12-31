@@ -430,7 +430,7 @@ nav .ico img{width:24px;height:24px;border:0;border-radius:50%;
 <div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" aria-hidden="true"><div class="card"><h2 id="sheetTitle"></h2><div id="sheetBody"></div>
 <div class="actions"><button type="button" class="primary" id="sheetClose">Schließen</button></div></div></div>
 <script>
-const VERSION='2026.12.31-62';
+const VERSION='2026.12.31-63';
 const $=s=>document.querySelector(s);
 async function api(path,body){
  // Snapshot 47 (151): nie endlos haengen (Formular bliebe fuer immer
@@ -566,7 +566,7 @@ function setImmersive(on){if(on)ytMiniStop('live');document.body.classList.toggl
 /* Snapshot 65 (1942, KI5): Nach jedem Reiterwechsel bekommt der neue
    Bereich den echten Mini-Zustand (Home-Karte/Stopp-Knopf stimmen),
    das Mini-iframe selbst wird nicht angefasst = Lied laeuft weiter. */
-$('#frame').addEventListener('load',()=>{setImmersive(false);frameBarDone();syncNavFromFrame();
+$('#frame').addEventListener('load',()=>{setImmersive(false);frameBarDone();frameFailed=false;syncNavFromFrame();
  /* 66 (2003): Laedt der Bereich nach der 15-s-Fehlermeldung doch
     noch, schliesst sich genau diese Meldung wieder, statt falsch
     „konnte nicht geladen werden“ ueber der geladenen Seite zu
@@ -600,6 +600,12 @@ $('#bLogin').onclick=()=>showForm('login');
  b.max=iso(new Date(t.getFullYear()-18,t.getMonth(),t.getDate()));
  b.min=iso(new Date(t.getFullYear()-120,t.getMonth(),t.getDate()));})();
 function busy(form,on){form.querySelectorAll('button,input').forEach(x=>x.disabled=on);
+ /* 67 (2102): Die zwei Startknoepfe stehen ausserhalb der Formulare
+    und blieben waehrend Registrierung/Anmeldung/Mail-Hilfe antippbar –
+    ein Wechsel mitten im Lauf wurde danach vom Ergebnis ueberschrieben
+    (z. B. Registrierung fertig -> Zwangswechsel zur Anmeldung, obwohl
+    die Person schon wieder im Registrierungsformular war). */
+ $('#bReg').disabled=on;$('#bLogin').disabled=on;
  form.setAttribute('aria-busy',String(on))}
 $('#fReg').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);busy(e.target,true);
  $('#msg').textContent='Registrierung läuft …';
@@ -657,6 +663,9 @@ addEventListener('message',e=>{
   if($('#app').style.display!=='flex')return;
   currentUser=null;pendingNews=false;setAdminMenu(null);setDatingMenu(false);setShellUser(null,null);ytMiniStop('session');setImmersive(false);closeDrawer();onboardingOpen=false;closeSheet();
   $('#app').style.display='none';$('#gate').style.display='';
+  /* 67 (2109): Lade-Timer des Bereichs mit abraeumen, sonst meldet
+     er 15 s spaeter „Seite lädt nicht“ ueber der Anmeldung. */
+  frameBarDone();frameFailed=false;frameErrorSeq=0;
   $('#frame').removeAttribute('src');setNavActive('home','feed/index.html');
   showForm('login',false);
   $('#msg').textContent='Anmeldung abgelaufen. Bitte melde dich erneut an.';
@@ -867,12 +876,17 @@ function setNavActive(key,src){
  const b=document.querySelector('#nav button.on');
  $('#frame').title='Flivanto – '+(label||(b?b.getAttribute('aria-label'):'App'));
  ytMiniResize(key);}
-let frameBarTimer=null,framePending=false,frameErrorSeq=0;
+let frameBarTimer=null,framePending=false,frameErrorSeq=0,frameFailed=false;
 function frameBarStart(){const b=$('#frameBar');clearTimeout(frameBarTimer);
- framePending=true;
+ framePending=true;frameFailed=false;
  b.classList.remove('done');b.classList.add('on');
  $('#frame').setAttribute('aria-busy','true');
  frameBarTimer=setTimeout(()=>{if(!framePending)return;frameBarDone();
+  /* 67 (2103): Bereich gilt als nicht geladen, auch wenn die
+     Fehlermeldung wegen offenem Menue/Sheet nicht gezeigt wird –
+     erneutes Tippen auf denselben Reiter laedt dann wirklich neu
+     (vorher tat es bei gleicher URL gar nichts). */
+  frameFailed=true;
   // Offenes Menue/Sheet (z. B. News) nicht ueberschreiben/stehlen.
   if($('#sheet').classList.contains('on')||$('#drawer').classList.contains('on'))return;
   frameErrorSeq=sheet('⚠️ Seite lädt nicht','<p>Der Bereich konnte gerade nicht geladen werden. '+
@@ -894,8 +908,14 @@ function go(src){if(!ytMiniIsLiveSrc(src))ytLiveActive=false;setImmersive(false)
  setNavActive(navKey(src),src);
  const f=$('#frame'),target=new URL(src,location.href);
  let cur=null;try{cur=new URL(f.contentWindow.location.href)}catch(e){}
- if(cur&&cur.origin===target.origin&&cur.pathname===target.pathname
-    &&cur.search===target.search){
+ /* 67 (2103): „Gleiche Seite“ nur, wenn sie wirklich fertig geladen
+    ist. Laedt gerade ein anderer Bereich (schnell Home -> Live ->
+    Home getippt), zeigt cur noch die alte Seite und der Rueck-Tipp
+    tat nichts, waehrend der Bereich danach trotzdem wechselte.
+    Nach Ladefehler (frameFailed) muss derselbe Reiter neu laden,
+    wie es die Fehlermeldung verspricht. */
+ if(!framePending&&!frameFailed&&cur&&cur.origin===target.origin
+    &&cur.pathname===target.pathname&&cur.search===target.search){
   // Gleiche Seite: nur Anker wechseln, kein Neuladen (Live/Chat bleibt).
   // Ziel ohne Anker, aktuell mit Anker (z. B. Videochat/Raum): leerer
   // Anker wuerde die alte Ansicht stehen lassen -> ehrlich neu laden.
@@ -1219,8 +1239,16 @@ async function checkUpdate(){
   }
   if(sheetStale(seq))return;
   if(worker)
+   /* 67 (2109): Selbst-Neustart gibt es nur, wenn diese Seite schon
+      von einer alten Version gesteuert wurde (controllerchange
+      oben). Bei der allerersten Installation ehrlich sagen, dass
+      neu geladen werden muss, statt einen Neustart zu versprechen,
+      der nicht kommt. */
    sheet('🔄 Update','<p>Eine neue Version wurde gefunden und ist bereit. '+
-    'Die App startet gleich von selbst neu. Aktuell läuft Version <b>'+VERSION+'</b>.</p>');
+    (navigator.serviceWorker.controller
+     ?'Die App startet gleich von selbst neu. '
+     :'Bitte lade die App neu, damit sie startet. ')+
+    'Aktuell läuft Version <b>'+VERSION+'</b>.</p>');
   else
    sheet('🔄 Update','<p>Keine neue Version gefunden. Du hast Version <b>'+VERSION+'</b>.</p>');
  }catch(e){if(!sheetStale(seq))sheet('🔄 Update','<p>'+esc(e.message||'Prüfung gerade nicht möglich.')+'</p>')}
@@ -1229,6 +1257,10 @@ async function checkUpdate(){
 // Snapshot 41: News-Feed mit echten Updates, neueste zuerst.
 // Snapshot 45: Aufgaben 51-100, fuenf KIs.
 const NEWS=[
+ {date:'31.12.2026',version:'2026.12.31-63',title:'Aufgaben 2101–2200, alle 8 Spiele fehlerfrei, kein neues Spiel',
+  removed:['Kein neues Spiel – weiter genau 8 Spiele, erst laufen alle fehlerfrei','Flackern und Bildschirm-Scrollen beim Ziehen von Figuren, Karten und Steinen entfernt','Fake-Zustände in Chat/Dating und alte unsichere Texte in Live, Dating und Wallet-Verlauf entfernt'],
+  added:['Spielfeld genau angepasst, 3D/2D von oben bei allen Spielen, jeder eigener Würfel in Spielerfarbe','Live-Bereiche zeigen aktiv auch für Screenreader, Gäste-Buttons bleiben sicher gesperrt'],
+  fixed:['Alle 8 Spiele komplett durchgespielt: Mensch, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory, Quiz – Bot Tim/Lisa normal, Spieler kann Bot-Platz übernehmen','Start/Home: schneller Reiterwechsel und Ladefehler gehen wieder, Formulare sperren Startknöpfe','Live: gleicher Link verlässt den Raum nicht mehr, 71 Geschenke nur im Live, Gäste bis 20','YouTube läuft beim Reiterwechsel weiter ohne Doppelton, Live stoppt es, Startzeiten und Merken ehrlich','Chat/Dating: Block gilt überall, Dating nur mit eigenem Profil und Stadt, Koordinaten nie gezeigt','Profil/Wallet: Profilbild, Banner und Links echt gespeichert, Guthaben wird nie gesenkt','Backend/Moderation: Hass, Anbahnung und Minderjährigen-Schutz strenger, Doku und Hardtekk frei, CSAM sofort permanent, Haupt-Admin nie gesperrt','Nur Ich bin kein Roboter, keine Beispiel-Videos, kein Upload']},
  {date:'31.12.2026',version:'2026.12.31-62',title:'Aufgaben 2001–2100, alle 8 Spiele fehlerfrei, kein neues Spiel',
   removed:['Kein neues Spiel – weiter genau 8 Spiele, erst laufen alle fehlerfrei','Fake-Zustände in Chat/Dating (Match, Premium, Folgen nur bei echtem Wahr)','Admin-Rang kann nicht mehr vergeben werden – Admin nur MrFlammenfurz selbst'],
   added:['3D/2D von oben jetzt bei allen 8 Spielen, auch Mau-Mau, Kniffel und Quiz','News öffnet auch bei offener App direkt über den Link','Jeder Spieler eigener Würfel in seiner Farbe, alle Würfe sichtbar'],
