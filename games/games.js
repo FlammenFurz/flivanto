@@ -141,8 +141,8 @@
   };
 
   var NOTES = {
-    'tic-tac-toe': 'Echtes Brett mit 3 × 3 Feldern: freies Feld antippen, dein X oder O wird mit Animation gezeichnet. Die Gewinn-Linie wird durch die drei Zeichen gezogen und leuchtet, Unentschieden wird ehrlich angezeigt. Züge und Ergebnis kommen immer vom Server – Bot Tim/Bot Lisa setzt sichtbar selbst und ist klar als Bot erkennbar.',
-    'vier-gewinnt': 'Echtes Brett mit 7 Spalten und 6 Reihen: Spalte antippen, der rote oder gelbe Stein fällt mit Animation in die Spalte. Die Gewinnlinie leuchtet, Unentschieden wird ehrlich angezeigt. Züge und Ergebnis kommen immer vom Server – Bot Tim/Bot Lisa wirft sichtbar selbst ein und ist klar als Bot erkennbar.',
+    'tic-tac-toe': 'Echtes Brett mit 3 × 3 Feldern: freies Feld antippen, dein X oder O wird mit Animation gezeichnet. Die Gewinn-Linie wird durch die drei Zeichen gezogen und leuchtet, Unentschieden wird ehrlich angezeigt. Oben umschaltbar: 3D von oben oder 2D von oben, deine Auswahl wird gemerkt. Züge und Ergebnis kommen immer vom Server – Bot Tim/Bot Lisa setzt sichtbar selbst und ist klar als Bot erkennbar.',
+    'vier-gewinnt': 'Echtes Brett mit 7 Spalten und 6 Reihen: Spalte antippen, der rote oder gelbe Stein fällt mit Animation in die Spalte. Die Gewinnlinie leuchtet, Unentschieden wird ehrlich angezeigt. Oben umschaltbar: 3D von oben oder 2D von oben, deine Auswahl wird gemerkt. Züge und Ergebnis kommen immer vom Server – Bot Tim/Bot Lisa wirft sichtbar selbst ein und ist klar als Bot erkennbar.',
     kniffel: '5 Würfel in der Farbe des Spielers, der gerade dran ist (Rot, Blau, Grün oder Gelb – auch beim Bot). Würfel antippen = behalten, nochmal antippen = wieder mitwürfeln. Der Wertungsblock zeigt alle Spieler nebeneinander, mögliche Punkte stehen an den freien Kategorien. Würfel-Ergebnisse und Punkte kommen immer vom Server – Bot Tim/Bot Lisa würfelt sichtbar selbst und ist klar als Bot erkennbar.',
     'mau-mau': 'Echter Karten-Tisch: deine Hand als Fächer (nur du siehst deine Karten), Gegner nur als Kartenrücken mit Anzahl, Zieh- und Ablagestapel in der Mitte. Spielbare Karten leuchten und stehen höher. Karten und Züge kommen immer vom Server – Bot Tim/Bot Lisa legt sichtbar selbst und ist klar als Bot erkennbar.',
     domino: 'Echter Domino-Tisch: Steine mit Punkten, deine Hand unten (nur du siehst sie), Gegner nur als Stein-Rücken mit Anzahl, die Kette liegt auf dem Tisch und die beiden offenen Enden leuchten, wenn dein gewählter Stein dort passt. Oben umschaltbar: 3D von oben oder 2D von oben, deine Auswahl wird gemerkt. Steine und Züge kommen immer vom Server – Bot Tim/Bot Lisa legt sichtbar selbst und ist klar als Bot erkennbar.',
@@ -3283,9 +3283,26 @@
   // "2D von oben" (flach von oben). Auswahl wird gemerkt
   // (localStorage) und der Wechsel baut das Brett NICHT neu
   // (nur Klasse/Transform am vorhandenen Knoten = kein Flackern).
-  // Vier gewinnt/Tic-Tac-Toe behalten ihre 3D-Ansicht wie bisher.
-  var boardView = { tilt: 16, spin: 0, zoom: 1 };
-  var BOARD_DEFAULT = { tilt: 16, spin: 0, zoom: 1 };
+  // Snapshot 65 (1921-1930): Vier gewinnt/Tic-Tac-Toe bekommen
+  // denselben Umschalter OBEN wie Mensch/Domino/Memory:
+  // "3D von oben" (geneigt, Tiefe) / "2D von oben" (flach),
+  // Auswahl gemerkt, Wechsel ohne Brett-Neuaufbau. Vorher nur
+  // Slider/Presets (Neigung/Drehen/Zoom) - zu hoch aufs Handy
+  // und kein klares 3D/2D. Ziehen aendert nur die Neigung
+  // (3D), Bildschirm scrollt dabei nicht (touch-action:none).
+  var boardView = { tilt: 30, spin: 0, zoom: 1 };
+  var BOARD_DEFAULT = { tilt: 30, spin: 0, zoom: 1 };
+  var boardViewMode = '3d';
+  try {
+    var savedBoardView = localStorage.getItem('flivanto-board-view');
+    if (savedBoardView === '2d' || savedBoardView === '3d')
+      boardViewMode = savedBoardView;
+  } catch (e) {}
+  function boardTransform() {
+    return boardViewMode === '3d'
+      ? 'rotateX(' + boardView.tilt + 'deg) scale(' + boardView.zoom + ')'
+      : 'rotateX(0deg) scale(' + boardView.zoom + ')';
+  }
   var ludoViewMode = '3d', ludoZoom = 1, ludoTilt = 30;
   try {
     var savedView = localStorage.getItem('flivanto-ludo-view');
@@ -3302,17 +3319,20 @@
     return window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   }
   function boardControls(label) {
-    return '<div class="boardctl" aria-label="3D-Ansicht steuern">' +
-      '<span>🧊 3D ' + esc(label) + ' – Brett ziehen zum Drehen</span>' +
-      '<label>Neigung <input type="range" min="0" max="45" step="1" value="' + boardView.tilt + '" data-board="tilt" data-focus-key="board-tilt" aria-label="Brett-Neigung"></label>' +
-      '<label>Drehen <input type="range" min="-45" max="45" step="1" value="' + boardView.spin + '" data-board="spin" data-focus-key="board-spin" aria-label="Brett drehen"></label>' +
-      '<label>Zoom <input type="range" min="80" max="130" step="5" value="' + Math.round(boardView.zoom * 100) + '" data-board="zoom" data-focus-key="board-zoom" aria-label="Brett-Zoom"></label>' +
+    return '<div class="boardctl board-viewctl" aria-label="Ansicht ' + esc(label) + '">' +
+      '<span class="viewtoggle" role="group" aria-label="Ansicht wählen: 3D von oben oder 2D von oben">' +
+      '<button type="button" class="detailbtn viewbtn' + (boardViewMode === '3d' ? ' on' : '') +
+      '" data-board-view="3d" data-focus-key="board-view-3d" aria-pressed="' + (boardViewMode === '3d') +
+      '">🧊 3D von oben</button>' +
+      '<button type="button" class="detailbtn viewbtn' + (boardViewMode === '2d' ? ' on' : '') +
+      '" data-board-view="2d" data-focus-key="board-view-2d" aria-pressed="' + (boardViewMode === '2d') +
+      '">⬜ 2D von oben</button></span>' +
+      '<label>Zoom <input type="range" min="80" max="130" step="5" value="' +
+      Math.round(boardView.zoom * 100) + '" data-board="zoom" data-focus-key="board-zoom" aria-label="Brett-Zoom"></label>' +
       '<button type="button" class="detailbtn" data-board-reset="1" data-focus-key="board-reset">Ansicht zurück</button>' +
-      '<span class="boardpresets" role="group" aria-label="3D-Ansicht-Vorlagen">' +
-      '<button type="button" class="detailbtn" data-board-preset="0,0,1" data-focus-key="board-top">⬆ Von oben</button>' +
-      '<button type="button" class="detailbtn" data-board-preset="16,0,1" data-focus-key="board-iso">🧊 Schräg 3D</button>' +
-      '<button type="button" class="detailbtn" data-board-preset="36,-18,1.05" data-focus-key="board-side">↗ Von der Seite</button></span>' +
-      '<span>Zwei Finger = zoomen, Doppeltipp aufs Brett = Ansicht zurück</span></div>';
+      '<span data-board-viewhint="1">' + (boardViewMode === '3d'
+        ? 'Brett ziehen = Neigung, zwei Finger = zoomen'
+        : 'Flach von oben, zwei Finger = zoomen') + '</span></div>';
   }
   function ludoViewControls() {
     return '<div class="boardctl ludo-viewctl" aria-label="Ansicht Mensch ärgere dich nicht">' +
@@ -3339,9 +3359,10 @@
         inner + '</div></div>';
     }
     return boardControls(label) +
-      '<div class="board3d-scene" data-view-kind="generic"><div class="board3d" data-board3d="1" style="transform:rotateX(' +
-      boardView.tilt + 'deg) rotateZ(' + boardView.spin + 'deg) scale(' + boardView.zoom + ')">' +
-      inner + '</div></div>';
+      '<div class="board3d-scene view-' + boardViewMode + '" data-view-kind="generic">' +
+      '<div class="board3d view-' + boardViewMode + '" data-board3d="1" style="--tilt:' +
+      (boardViewMode === '3d' ? boardView.tilt : 0) + 'deg;transform:' +
+      boardTransform() + '">' + inner + '</div></div>';
   }
   // Ansicht am vorhandenen DOM anwenden (kein Neuaufbau).
   function applyLudoView(box) {
@@ -3380,15 +3401,41 @@
   function applyBoardView(box) {
     var scene = box.querySelector('.board3d-scene');
     if (scene && scene.dataset.viewKind === 'ludo') { applyLudoView(box); return; }
-    boardView.tilt = Math.max(0, Math.min(45, boardView.tilt));
-    boardView.spin = Math.max(-45, Math.min(45, boardView.spin));
+    boardView.tilt = Math.max(16, Math.min(42, boardView.tilt));
+    boardView.spin = 0;
     boardView.zoom = Math.max(0.8, Math.min(1.3, boardView.zoom));
+    if (scene) {
+      scene.classList.toggle('view-3d', boardViewMode === '3d');
+      scene.classList.toggle('view-2d', boardViewMode === '2d');
+    }
     var b = box.querySelector('[data-board3d]');
-    if (b) b.style.transform = 'rotateX(' + boardView.tilt + 'deg) rotateZ(' +
-      boardView.spin + 'deg) scale(' + boardView.zoom + ')';
-    box.querySelectorAll('[data-board]').forEach(function (r) {
-      r.value = r.dataset.board === 'zoom' ? Math.round(boardView.zoom * 100) : boardView[r.dataset.board];
+    if (b) {
+      b.classList.toggle('view-3d', boardViewMode === '3d');
+      b.classList.toggle('view-2d', boardViewMode === '2d');
+      b.style.setProperty('--tilt',
+        (boardViewMode === '3d' ? boardView.tilt : 0) + 'deg');
+      b.style.transform = boardTransform();
+    }
+    box.querySelectorAll('[data-board-view]').forEach(function (btn) {
+      var on = btn.dataset.boardView === boardViewMode;
+      btn.classList.toggle('on', on);
+      btn.setAttribute('aria-pressed', String(on));
     });
+    var hint = box.querySelector('[data-board-viewhint]');
+    if (hint) setText(hint, boardViewMode === '3d'
+      ? 'Brett ziehen = Neigung, zwei Finger = zoomen'
+      : 'Flach von oben, zwei Finger = zoomen');
+    box.querySelectorAll('[data-board]').forEach(function (r) {
+      if (document.activeElement !== r)
+        r.value = r.dataset.board === 'zoom'
+          ? Math.round(boardView.zoom * 100) : boardView[r.dataset.board];
+    });
+  }
+  function setBoardViewMode(mode, box) {
+    if (mode !== '3d' && mode !== '2d') return;
+    boardViewMode = mode;
+    try { localStorage.setItem('flivanto-board-view', mode); } catch (e) {}
+    if (box) applyBoardView(box); // nur Klasse/Transform, kein Flackern
   }
   // 3D-Würfel: Ergebnis immer vom Server, Animation nur Anzeige.
   // [rotateX, rotateY] je Augenzahl; Gegenseiten ergeben 7.
@@ -3556,6 +3603,9 @@
     box.querySelectorAll('[data-ludo-view]').forEach(function (b) {
       b.onclick = function () { setLudoViewMode(b.dataset.ludoView, box); };
     });
+    box.querySelectorAll('[data-board-view]').forEach(function (b) {
+      b.onclick = function () { setBoardViewMode(b.dataset.boardView, box); };
+    });
     var lz = box.querySelector('[data-ludo-zoom]');
     if (lz) lz.oninput = function () {
       ludoZoom = Number(lz.value) / 100; applyLudoView(box);
@@ -3569,12 +3619,6 @@
       boardView = { tilt: BOARD_DEFAULT.tilt, spin: BOARD_DEFAULT.spin, zoom: BOARD_DEFAULT.zoom };
       applyBoardView(box);
     };
-    box.querySelectorAll('[data-board-preset]').forEach(function (b) {
-      b.onclick = function () {
-        var v = b.dataset.boardPreset.split(',').map(Number);
-        boardView = { tilt: v[0], spin: v[1], zoom: v[2] }; applyBoardView(box);
-      };
-    });
     var scene = box.querySelector('.board3d-scene');
     if (!scene) return;
     var st8 = scene._view58 || (scene._view58 =
@@ -3618,9 +3662,11 @@
         // 2D von oben: flach, Ziehen aendert nichts.
         if (ludoViewMode === '3d')
           ludoTilt = Math.max(16, Math.min(42, st8.drag.tilt + (e.clientY - st8.drag.y) / 3));
-      } else {
-        boardView.spin = Math.max(-45, Math.min(45, st8.drag.spin + (e.clientX - st8.drag.x) / 3));
-        boardView.tilt = Math.max(0, Math.min(45, st8.drag.tilt + (e.clientY - st8.drag.y) / 3));
+      } else if (boardViewMode === '3d') {
+        // 3D von oben: nur Neigung, kein Drehen zur Seite.
+        // 2D von oben: flach, Ziehen aendert nichts.
+        boardView.tilt = Math.max(16, Math.min(42,
+          st8.drag.tilt + (e.clientY - st8.drag.y) / 3));
       }
       applyBoardView(st8.box);
     });
@@ -3857,7 +3903,7 @@
       var target = $('roomRematch');
       if (target && !target.hidden) target.click();
     };
-    wireBoardView(box, 'input,.c4-col');
+    wireBoardView(box, 'input,.c4-col,.viewbtn');
     // Gewinnen: Konfetti nur bei echtem Server-Gewinner, einmalig.
     if (winner && room.status === 'finished' && !reducedMotion()) {
       var key2 = room.id + ':' + winner.seat;
@@ -4107,7 +4153,7 @@
       var target = $('roomRematch');
       if (target && !target.hidden) target.click();
     };
-    wireBoardView(box, 'input,.ttt-cell');
+    wireBoardView(box, 'input,.ttt-cell,.viewbtn');
     // Gewinnen: Konfetti nur bei echtem Server-Gewinner, einmalig.
     if (winner && room.status === 'finished' && !reducedMotion()) {
       var key2 = room.id + ':' + winner.seat;
@@ -4835,11 +4881,16 @@
       else {
         var n = hand.length;
         var step = n > 1 ? Math.min(7, 44 / (n - 1)) : 0;
-        var overlap = n <= 7 ? 16 : n <= 10 ? 38 : n <= 14 ? 40 : 38;
-        var cardW = n <= 7 ? 'clamp(60px,17.5vw,86px)'
-          : n <= 10 ? '68px' : n <= 14 ? '58px' : '52px';
-        html += '<div class="mau-hand" style="--overlap:' + overlap +
-          'px;--cardw:' + cardW + '" aria-label="Deine Hand, ' + n +
+        // Snapshot 65: Faecher genau in die Handy-Breite rechnen
+        // (vorher lief er bei 7-10 Karten seitlich raus): Karten-
+        // breite so, dass Karte + (n-1) sichtbare Streifen
+        // (58% je Karte) in 100vw minus Raender passen.
+        var wantW = n <= 7 ? 86 : n <= 10 ? 72 : n <= 14 ? 62 : 54;
+        var fitDiv = (1 + (n - 1) * 0.58).toFixed(2);
+        var cardW = 'min(' + wantW + 'px,calc((100vw - 36px)/' + fitDiv + '))';
+        html += '<div class="mau-hand" style="--n:' + n +
+          ';--overlap:calc(var(--cardw)*0.42);--cardw:' + cardW +
+          '" aria-label="Deine Hand, ' + n +
           ' Karten">' +
           hand.map(function (c, i) {
             var off = i - (n - 1) / 2;
@@ -5267,7 +5318,10 @@
       '" data-view-kind="domino">' +
       '<div class="domino-table view-' + dominoViewMode +
       '" data-domino-table="1" style="transform:' + dominoTransform() + '">' +
-      '<div class="domino-chain" aria-label="Domino-Kette auf dem Tisch' +
+      '<div class="domino-chain' +
+      (chain.length > 17 ? ' domino-chain-huge'
+        : chain.length > 9 ? ' domino-chain-many' : '') +
+      '" aria-label="Domino-Kette auf dem Tisch' +
       (chainEmpty ? ', noch leer'
         : ', ' + chain.length + ' Steine, links offen ' + d.leftEnd +
           ', rechts offen ' + d.rightEnd) + '">';
@@ -6471,7 +6525,7 @@
         }
       });
       var sx = null;
-      d.addEventListener('pointerdown', function (e) { sx = e.clientX + e.clientY; });
+      d.addEventListener('pointerdown', function (e) { e.preventDefault(); sx = e.clientX + e.clientY; });
       d.addEventListener('pointerup', function (e) {
         if (sx != null && Math.abs(e.clientX + e.clientY - sx) > 24 &&
             currentLudoRoll) currentLudoRoll();
@@ -7377,7 +7431,7 @@
       dominoOk: dominoOk, dominoTiles: dominoSet.length,
       memoryOk: memOk, memoryMotifs: MEMORY_MOTIFS.length,
       quizOk: quizOk, quizAnswers: quizNorm.answers.length,
-      ludoView: ludoViewMode, dominoView: dominoViewMode,
+      ludoView: ludoViewMode, boardView: boardViewMode, dominoView: dominoViewMode,
       memoryView: memoryViewMode };
   }
   window.FLIVANTO_GAMES_ROOM.selfTest = selfTest;
@@ -7448,6 +7502,9 @@
     diceObserve: ludoDiceObserve,
     diceHistory: function () { return ludoDiceHist; },
     ludoView: function () { return ludoViewMode; },
+    boardViewMode: function () { return boardViewMode; },
+    setBoardView: function (mode, box) {
+      setBoardViewMode(mode, box || $('gameActions')); },
     setLudoView: function (mode, box) { setLudoViewMode(mode, box || $('gameActions')); },
     view: function () { return boardView; } };
   window.FLIVANTO_GAMES_ROOM.kniffel = { cats: KNIFFEL_CATS,

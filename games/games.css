@@ -1455,3 +1455,69 @@ body.playing-room .steps,body.playing-room .firstgames,body.playing-room .allhin
 .mau-table,.quiz-card,.kniffel-wrap,.dice-row{touch-action:manipulation;overscroll-behavior:contain}
 [data-mau-card],[data-domino-tile],.ludo-token,.memory-card,.c4-board,.ttt-board{touch-action:none}
 @media print{.steps,.allhints>summary{display:none!important}.allhints .hint{display:block}}
+
+/* Snapshot 65 (KI3, 1921-1930): Spiele-Raum Frontend, alle 8
+   Spiele fehlerfrei durchgespielt (Engine + Frontend-Render
+   jeden Stand). Spielfeld genau angepasst, Bildschirm scrollt
+   nicht beim Ziehen, 3D/2D von oben oben (jetzt auch Vier
+   gewinnt + Tic-Tac-Toe), Wuerfel in Spielerfarbe. */
+/* Ziehen bewegt nie den Bildschirm: jede Zieh-/Tippflaeche auf
+   dem Spielfeld (vorher fehlten Wuerfel, Memory-Karten hiessen
+   hier .mem-card statt .memory-card, Quiz/Kniffel/Mau/Domino
+   standen auf manipulation = Seite scrollte mit). */
+.dice-scene,.kniffel-die-btn,.mau-handcard,.domino-handtile,
+.mem-card,.quiz-answer,.c4-col,.ttt-cell,.domino-end,.mau-pile,
+.kniffel-score-btn,.domino-boneyard{touch-action:none;
+ -webkit-user-select:none;user-select:none}
+.board3d-scene.view-2d{padding:8px 0 14px}
+.board-viewctl .detailbtn{min-height:44px}
+/* Mau-Hand: Faecher nie breiter als der Bildschirm (Breite
+   rechnet games.js aus der Kartenanzahl, s. --cardw/--n). */
+.mau-hand{max-width:100%;box-sizing:border-box}
+/* Domino-Kette: viele Steine = kleinere Steine, Tisch bleibt
+   auf dem Handy statt endlos nach unten zu wachsen. */
+.domino-chain-many{gap:4px;min-height:0}
+.domino-chain-many .domino-tile.horiz{width:46px;height:24px}
+.domino-chain-many .domino-tile.vert{width:24px;height:46px}
+.domino-chain-huge{gap:3px;min-height:0}
+.domino-chain-huge .domino-tile.horiz{width:38px;height:20px}
+.domino-chain-huge .domino-tile.vert{width:20px;height:38px}
+/* Kniffel-Wertungsblock passt in die Breite (kein seitliches
+   Wischen mehr noetig, auch mit 4 Spielern auf dem Handy). */
+.kniffel-sheet{min-width:0}
+.kniffel-sheetwrap{overscroll-behavior:contain}
+@media(max-width:430px){
+ .kniffel-sheet{font-size:12.5px}
+ .kniffel-sheet th,.kniffel-sheet td{padding:6px 4px}
+ .kniffel-score-btn{padding:6px 8px;min-width:44px}
+}
+/* Im laufenden Spiel alles kompakt aufs Handy: Feld + Zug-
+   Anzeige + Chat ohne Scrollen, alle 8 Spiele. */
+body.playing-room .gamemsg{font-size:14px;margin:2px 0}
+body.playing-room .turnbanner{padding:6px 10px;margin:4px 0;font-size:14px}
+body.playing-room .boardctl{font-size:12.5px}
+body.playing-room .player-dice{grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:6px}
+body.playing-room .player-die-card{padding:6px}
+body.playing-room .memory-table{width:min(96vw,54dvh);max-width:min(96vw,54dvh);margin-left:auto;margin-right:auto;padding:10px 8px}
+body.playing-room .memory-scene,body.playing-room .domino-scene{padding:10px 0 14px}
+body.playing-room .memory-scene.view-2d,body.playing-room .domino-scene.view-2d{padding:6px 0 10px}
+body.playing-room .domino-table{width:min(96vw,560px);max-width:min(96vw,560px);padding:10px 8px}
+body.playing-room .domino-chain{min-height:0;padding:4px 2px}
+body.playing-room .domino-hand{min-height:112px;padding:22px 4px 8px}
+body.playing-room .mau-table{max-width:min(96vw,560px);padding:10px 8px}
+body.playing-room .mau-pile{width:clamp(62px,18vw,92px)}
+body.playing-room .mau-hand{min-height:126px;padding:28px 4px 8px}
+body.playing-room .mau-opponent,body.playing-room .domino-opponent,
+body.playing-room .memory-player,body.playing-room .quiz-player{flex-basis:104px;padding:6px}
+body.playing-room .quiz-card{padding:14px 12px;margin:6px auto}
+body.playing-room .quiz-question{font-size:clamp(18px,5vw,24px);margin-bottom:10px}
+body.playing-room .quiz-answers{grid-template-columns:1fr 1fr;gap:8px}
+body.playing-room .quiz-answer{min-height:52px;font-size:15px;padding:10px 12px}
+body.playing-room .kniffel-dice{gap:6px;padding:8px 4px}
+body.playing-room .kniffel-sheetwrap{max-height:32dvh}
+@media(max-height:700px){
+ body.playing-room .memory-table{width:min(96vw,46dvh);max-width:min(96vw,46dvh)}
+ body.playing-room .mau-hand{min-height:108px}
+ body.playing-room .domino-hand{min-height:98px}
+}
+@media print{.board-viewctl{display:none!important}}
