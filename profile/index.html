@@ -20,6 +20,11 @@
      Hook fuer Backend: window.setBubbleDesign(id) bzw.
      FlivantoProfile.setBubbleDesign, Event "flivanto:bubble-design",
      optional window.FlivantoHooks.onBubbleDesignChange(detail). -->
+<!-- Snapshot 64: Profilbild-Einrichtung per Deep-Link (Onboarding):
+     profile/index.html#avatar oder ?view=profile&section=avatar
+     (auch #banner/#edit/#bio/#links, ?setup=avatar). Oeffnet nach
+     dem Laden direkt den Editor an der Stelle; aus der Shell auch
+     FlivantoProfile.setup('avatar'). -->
 <main id="flv-profile-root" class="flv" data-api-base="/api" data-bubble-design="standard">
   <header class="flv-top">
     <div class="flv-logo">🔥 Flivanto</div>
