@@ -1,4 +1,14 @@
-/* Flivanto Snapshot 58 / KI6 (1251–1260) – Chaträume + Freunde + Dating + Postfach.
+/* Flivanto Snapshot 59 / KI7 (1361–1370) – Chaträume + Freunde +
+   Dating + Postfach. 1361 echte Städtenamen mit Unicode/Klammern
+   (Frankfurt (Oder), São Paulo) zählen als Stadt, Koordinaten nie,
+   1362 Raum-Menü: Blockierte entblocken statt erneut blockieren,
+   1363 blockiertes Profil ohne Details/Fetch, 1364 Block/Entblocken
+   zählt Raum-Badge echt neu, 1365 Lesestand rückt auch über
+   blockierte Nachrichten vor, 1366 Blocklisten-Sync zieht sichtbare
+   Listen nach, 1367 Entblocken räumt Raum-Stand auf, 1368 Noscript-
+   Hinweis, 1369 Emoji nur bei offenem Senden, 1370 Fokus-Falle +
+   lange Wörter sprengen kein Layout.
+   Vorher Snapshot 58 / KI6 (1251–1260) – Chaträume + Freunde + Dating + Postfach.
    1251 Sheet-Schließen (Backdrop/X/Abbrechen) geht wieder, 1252 Raum
    eines blockierten Erstellers ohne Beitreten/Einladung/Anfrage und
    ohne Ersteller-Chip, 1253 Zugang verwalten: blockierte Anfrage
@@ -175,8 +185,14 @@
     var city = str(v).trim();
     if (!city || city.length > 80) return '';
     /* Snapshot 55: Stadtname, keine Adresse/Koordinaten – Ziffern,
-       Komma (Strasse/PLZ dahinter) oder Gradangaben sind keine Stadt. */
-    if (!/^[A-Za-zÄÖÜäöüß][A-Za-zÄÖÜäöüß .'-]*$/.test(city)) return '';
+       Komma (Strasse/PLZ dahinter) oder Gradangaben sind keine Stadt.
+       Snapshot 59: echte Städtenamen dürfen Unicode-Buchstaben und
+       Klammern enthalten (Frankfurt (Oder), Halle (Saale), São Paulo,
+       Saint-Étienne) – sonst bliebe Dating für diese Nutzer zu und
+       ihre Karten unsichtbar, obwohl die Stadt echt ist. */
+    if (!/^[\p{L}][\p{L} .()'’-]*$/u.test(city)) return '';
+    if ((city.match(/\(/g) || []).length !==
+        (city.match(/\)/g) || []).length) return '';
     if (/\b(lat|lon|lng|latitude|longitude)\b/i.test(city)) return '';
     return city;
   }
@@ -498,7 +514,13 @@
     var p = personLike(person) || {};
     $('flvc-person-title').textContent = nameOf(p);
     body.replaceChildren();
-    var banner = bannerEl(p);
+    /* Snapshot 59: Block gilt auch im Profil – von einer blockierten
+       Person bleiben nur Name/Bild/@Name + Entblocken sichtbar,
+       keine Banner/Bio/Stadt/Links/Stats aus Altständen. */
+    var earlyPid = personIdOf(p);
+    var blockedProfile = !!(earlyPid != null && !isSelfPerson(p) &&
+      blockedIdSet()[String(earlyPid)]);
+    var banner = blockedProfile ? null : bannerEl(p);
     if (banner) { banner.classList.add('sheet'); body.appendChild(banner); }
     var head = el('div', 'flvc-person-head');
     head.appendChild(avatar(p));
@@ -507,7 +529,7 @@
       nameOf(p) + (p.premium ? ' ⭐' : '')));
     var meta = [];
     if (p.username) meta.push('@' + str(p.username));
-    if (safeCity(p.city)) meta.push('📍 ' + safeCity(p.city));
+    if (!blockedProfile && safeCity(p.city)) meta.push('📍 ' + safeCity(p.city));
     if (p.account_visibility === 'private') meta.push('privates Konto');
     else if (p.account_visibility === 'followers') {
       meta.push('nur für Follower sichtbar');
@@ -517,7 +539,7 @@
     }
     head.appendChild(titleBox);
     body.appendChild(head);
-    if (str(p.bio).trim()) {
+    if (!blockedProfile && str(p.bio).trim()) {
       body.appendChild(el('p', 'flvc-dating-bio', str(p.bio).trim()));
     }
     var interestRaw = Array.isArray(p.interests)
@@ -529,14 +551,14 @@
         if (!t || seenTag[k]) return false;
         seenTag[k] = true; return true;
       }).slice(0, 10);
-    if (tags.length) {
+    if (!blockedProfile && tags.length) {
       var tagBox = el('div', 'flvc-tags');
       tags.forEach(function (t) { tagBox.appendChild(el('span', 'flvc-tag', t)); });
       body.appendChild(tagBox);
     }
-    var links = linksEl(p);
+    var links = blockedProfile ? null : linksEl(p);
     if (links) body.appendChild(links);
-    if (p.stats && typeof p.stats === 'object') {
+    if (!blockedProfile && p.stats && typeof p.stats === 'object') {
       var statBits = [];
       [['following', 'Gefolgt'], ['followers', 'Follower'],
        ['likes_received', 'Likes']].forEach(function (cfg) {
@@ -547,7 +569,7 @@
         body.appendChild(el('p', 'flvc-dating-meta', statBits.join(' · ')));
       }
     }
-    if (p.restricted) {
+    if (!blockedProfile && p.restricted) {
       body.appendChild(el('p', 'flvc-note',
         'Dieses allgemeine Profil ist eingeschränkt – gezeigt wird nur, was hier bereits sichtbar war.'));
     }
@@ -556,7 +578,7 @@
     if (pid != null && !isSelfPerson(p)) {
       /* Snapshot 58: Blockierte Person ehrlich als blockiert zeigen
          und Entblocken anbieten statt erneut Blockieren. */
-      var personBlocked = !!blockedIdSet()[String(pid)];
+      var personBlocked = blockedProfile;
       if (personBlocked) {
         body.appendChild(el('p', 'flvc-note',
           '⛔ Diese Person ist von dir blockiert.'));
@@ -573,9 +595,15 @@
   function openPersonProfile(person) {
     var p = personLike(person) || {};
     var seq = ++state.personProfileSeq;
-    renderPersonProfile(p, str(p.username).trim()
+    var openPid = personIdOf(p);
+    var openBlocked = !!(openPid != null && !isSelfPerson(p) &&
+      blockedIdSet()[String(openPid)]);
+    renderPersonProfile(p, !openBlocked && str(p.username).trim()
       ? 'Profil wird aktualisiert …' : null);
     openSheet('person');
+    /* Snapshot 59: Blockierte Profile gar nicht erst nachladen
+       (Server lehnt ab, Altstand-Details bleiben ausgeblendet). */
+    if (openBlocked) return;
     var username = str(p.username).trim().replace(/^@/, '');
     if (!username) return;
     api('/users/' + encodeURIComponent(username)).then(function (data) {
@@ -1166,7 +1194,16 @@
          einpflegen (eigene Nachrichten bleiben). */
       if (m.user_id != null && blockedNow[String(m.user_id)] &&
           !(state.me && String(m.user_id) === String(state.me.id)) &&
-          !(state.myId != null && String(m.user_id) === String(state.myId))) return;
+          !(state.myId != null && String(m.user_id) === String(state.myId))) {
+        /* Snapshot 59: Lesestand trotzdem vorrücken – sonst werden
+           diese (nie gezeigten) Nachrichten nach einem Entblocken
+           plötzlich als ungelesen gezählt, obwohl man im Raum war. */
+        var blockedIdn = num(m.id);
+        if (blockedIdn != null && blockedIdn > state.lastId) {
+          state.lastId = blockedIdn;
+        }
+        return;
+      }
       incoming[String(m.id)] = true;
       var old = byId[String(m.id)];
       if (old) {
@@ -1648,6 +1685,10 @@
     var joined = !state.room || state.room.joined !== false;
     els.input.disabled = !joined;
     els.emojiOpen.disabled = !joined;
+    if (!joined) {
+      els.emojiPanel.hidden = true;
+      els.emojiOpen.setAttribute('aria-expanded', 'false');
+    }
     els.imageOpen.disabled = !joined;
     els.input.placeholder = joined ? 'Nachricht schreiben …'
       : 'Moderations-Ansicht – nur Teilnehmer können schreiben.';
@@ -1659,6 +1700,7 @@
      Entwurf unverändert und es gibt einen ehrlichen Hinweis statt
      abgeschnittenem Textende oder zerrissenem Surrogatpaar. */
   function insertEmoji(input, emoji, max) {
+    if (input.disabled) return; /* Snapshot 59: gesperrtes Senden = kein Emoji */
     var start = input.selectionStart != null ? input.selectionStart : input.value.length;
     var end = input.selectionEnd != null ? input.selectionEnd : start;
     var next = input.value.slice(0, start) + emoji + input.value.slice(end);
@@ -2018,7 +2060,7 @@
       if (!box) return;
       var focusable = Array.prototype.filter.call(
         box.querySelectorAll('button,input,textarea,select,a[href]'),
-        function (n) { return !n.disabled && !n.hidden && n.offsetParent !== null; });
+        function (n) { return !n.disabled && !n.hidden && n.getClientRects().length; });
       if (!focusable.length) return;
       var first = focusable[0], last = focusable[focusable.length - 1];
       if (e.shiftKey && document.activeElement === first) {
@@ -2272,13 +2314,26 @@
                                : 'Diese Person melden.', false, function () {
         openReport(ctx);
       }));
-      list.appendChild(actionButton('⛔ Blockieren',
-        'Ihre Nachrichten werden für dich ausgeblendet und ein Match-Chat mit ihr ist geschlossen, solange sie blockiert ist.', true, function () {
-        closeSheets();
-        confirmAction('Person blockieren?',
-          '„' + ctx.name + '“ wird blockiert – überall: Nachrichten werden ausgeblendet, ein mögliches Match und Folgen werden beendet. Aufheben kannst du das später bei Freunde → Blockiert.',
-          'Ja, blockieren', function () { return blockUser(ctx); });
-      }));
+      /* Snapshot 59: Schon blockierte Raum-Teilnehmer (Mitglieder-
+         liste zeigt sie markiert) entblocken statt erneut blockieren
+         – wie im Personen-Menü/-Profil seit Snapshot 58. */
+      if (blockedIdSet()[String(ctx.userId)]) {
+        list.appendChild(actionButton('✅ Entblocken',
+          'Ihre Nachrichten werden danach wieder gezeigt. Folgen und Matches werden nicht automatisch wiederhergestellt.',
+          false, function (b) {
+            unblockPerson(ctx.userId, ctx.name, b, function () {
+              closeSheets();
+            });
+          }));
+      } else {
+        list.appendChild(actionButton('⛔ Blockieren',
+          'Ihre Nachrichten werden für dich ausgeblendet und ein Match-Chat mit ihr ist geschlossen, solange sie blockiert ist.', true, function () {
+          closeSheets();
+          confirmAction('Person blockieren?',
+            '„' + ctx.name + '“ wird blockiert – überall: Nachrichten werden ausgeblendet, ein mögliches Match und Folgen werden beendet. Aufheben kannst du das später bei Freunde → Blockiert.',
+            'Ja, blockieren', function () { return blockUser(ctx); });
+        }));
+      }
       if (ctx.kind === 'message' && canModerate()) {
         list.appendChild(actionButton('🗑️ Nachricht löschen (Moderation)',
           'Die Nachricht (inkl. Bild) wird für alle entfernt.', true, function () {
@@ -2559,6 +2614,12 @@
     if ($('flvc-dating-cards')) renderDatingCards();
     if (state.match && state.match.user &&
         String(state.match.user.id) === uid) closeMatch(true);
+    /* Snapshot 59: Raum-Badge echt nachzählen – Ungelesene der
+       blockierten Person stehen sonst weiter in unread_count/Badge
+       (loadBadges zählt Räume nicht). Bei aktiver Suche ist der
+       ungefilterte Stand unbekannt statt falsch exakt. */
+    if (state.query.trim()) state.roomsBadgeSum = null;
+    loadRooms();
     /* Snapshot 57: Badges immer echt nachzählen. Lokale Abzüge
        sehen nur geladene/sichtbare Einträge – ohne geladenes
        Postfach/Aktivitäten oder hinter einer Kappung blieben
@@ -3350,7 +3411,19 @@
           else if (state.tab === 'dating' && datingActive(state.datingProfile)) {
             loadDatingCards();
           }
-          if (state.roomsLoaded && !state.roomsError) renderRooms();
+          /* Snapshot 59: Raum-Stand aufräumen – „von dir blockiert“-
+             Markierung weg, Nachrichten der Person echt nachladen;
+             Raum-Badge/Liste neu zählen (ihre Ungelesenen zählen
+             serverseitig wieder, bei Suche ehrlich unbekannt). */
+          state.members.forEach(function (m) {
+            if (String(m.user_id) === String(userId)) m.blocked_by_me = false;
+          });
+          if (state.room && !els.chatView.hidden) {
+            renderMembers();
+            loadMessages(false).catch(function () {});
+          }
+          if (state.query.trim()) state.roomsBadgeSum = null;
+          loadRooms();
           /* Aktivitäten der Person können wieder zählen. */
           loadBadges();
         });
@@ -5447,7 +5520,42 @@
        Badges Blockierte mit, wenn ihre Antwort vor der Blockliste
        da war – und niemand rechnete danach neu. */
     return api('/chat-rooms/blocks').then(function (data) {
-      if (fresh()) syncBlocksFromServer(data.blocks);
+      if (!fresh()) return;
+      syncBlocksFromServer(data.blocks);
+      /* Snapshot 59: Sichtbare Listen sofort nachziehen – Räume/
+         Dating-Karten/Postfach/Aktivitäten konnten vor der
+         Blockliste gerendert sein und zeigten Blockierte weiter
+         (Ersteller-Chip, Beitreten, Karte, Chat-Zeile). */
+      var syncedBlocked = blockedIdSet();
+      if (state.roomsLoaded && !state.roomsError) renderRooms();
+      if (state.datingCards.length) {
+        state.datingCards = state.datingCards.filter(function (c) {
+          return !syncedBlocked[String(c.id)];
+        });
+        if ($('flvc-dating-cards')) renderDatingCards();
+      }
+      if (Array.isArray(state.inbox)) {
+        state.inbox = state.inbox.filter(function (c) {
+          return !(c.user && syncedBlocked[String(c.user.id)]);
+        });
+        if (state.inboxLoaded) renderInbox();
+      }
+      if (state.activity && Array.isArray(state.activity.items)) {
+        state.activity.items = state.activity.items.filter(function (it) {
+          var aid = it && (it.user_id != null ? it.user_id : it.actor_id);
+          return !(aid != null && syncedBlocked[String(aid)]);
+        });
+        renderActivity();
+      }
+      if (state.room && !els.chatView.hidden) {
+        state.messages = state.messages.filter(function (m) {
+          return !(m.user_id != null && syncedBlocked[String(m.user_id)] &&
+            !(state.myId != null &&
+              String(m.user_id) === String(state.myId)));
+        });
+        renderMessages(false);
+        renderMembers();
+      }
     }).catch(function () {
       /* Blockliste nicht ladbar: mit lokalem Stand weiterzählen. */
     }).then(function () {

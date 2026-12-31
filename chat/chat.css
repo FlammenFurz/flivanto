@@ -397,3 +397,8 @@ button.flvc-ava{border:0;padding:0;font:inherit;cursor:pointer}
  .flvc-banner.dating{height:104px}
  .flvc-person-head .flvc-ava{width:60px;height:60px;font-size:22px}
 }
+
+/* Snapshot 59 (1370): lange Woerter/Namen sprengen kein Layout */
+.flvc-note,.flvc-status,.flvc-error,.flvc-toast,.flvc-card p,
+.flvc-empty,.flvc-action small,.flvc-steps li,.flvc-confirm-title,
+.flvc-sheet-head h2{overflow-wrap:anywhere}
