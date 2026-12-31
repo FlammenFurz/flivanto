@@ -420,6 +420,10 @@
         api('/me/videos/pin', { method: 'POST', body: {
           video_id: Number(b.getAttribute('data-pin')), pinned: pin
         }}).then(function (r) {
+          if (r && typeof r.pinned === 'boolean' && r.pinned !== pin) {
+            loadPosts(postState.tab);
+            throw new Error('Server meldet einen anderen Highlight-Stand.');
+          }
           toast((r && r.message) ||
             (pin ? 'Als Highlight angepinnt.' : 'Highlight gelöst.'));
           loadPosts(postState.tab);
@@ -449,7 +453,10 @@
     };
     if (tab === 'youtube') {
       api('/youtube/saved').then(function (r) {
-        var saved = arrOf(r && r.saved).filter(function (s) {
+        if (!r || !Array.isArray(r.saved)) {
+          throw new Error('Gemerkt-Liste konnte nicht geladen werden.');
+        }
+        var saved = arrOf(r.saved).filter(function (s) {
           return /^[A-Za-z0-9_-]{11}$/.test(String(s.video_id || ''));
         });
         done(saved.length ? saved.map(function (s) {
@@ -458,13 +465,24 @@
             '/hqdefault.jpg"><div class="flv-post-tx"><b>' +
             esc(s.title || 'YouTube-Video') + '</b><span class="flv-post-meta">' +
             esc(s.author || '') + '</span></div><div class="flv-post-act">' +
-            '<a class="flv-btn sm alt" target="_blank" rel="noopener noreferrer" ' +
-            'href="https://www.youtube.com/watch?v=' + s.video_id +
-            '">Ansehen</a><button type="button" class="flv-btn sm" ' +
+            '<button type="button" class="flv-btn sm alt" data-yt-play="' +
+            s.video_id + '" data-yt-title="' + esc(s.title || 'YouTube-Video') +
+            '">Ansehen</button><button type="button" class="flv-btn sm" ' +
             'data-yt-remove="' + s.video_id + '">Entfernen</button></div></div>';
         }).join('')
           : '<div class="flv-empty"><span class="big">▶️</span>Noch keine ' +
             'YouTube-Videos gemerkt. Merken geht im YouTube-Bereich.</div>');
+        body.querySelectorAll('[data-yt-play]').forEach(function (b) {
+          b.addEventListener('click', function () {
+            /* In Flivanto abspielen (Shell-Mini-Player), nie extern. */
+            try {
+              parent.postMessage({ type: 'flivanto:yt-play',
+                videoId: b.getAttribute('data-yt-play'),
+                title: b.getAttribute('data-yt-title') || 'YouTube-Video' },
+                location.origin);
+            } catch (e) { /* ehrlich nichts vortaeuschen */ }
+          });
+        });
         body.querySelectorAll('[data-yt-remove]').forEach(function (b) {
           b.addEventListener('click', function () {
             b.disabled = true;
@@ -480,7 +498,12 @@
     }
     var apiTab = tab === 'highlights' ? 'videos' : tab;
     api('/me/profile-videos?tab=' + apiTab).then(function (r) {
-      var videos = arrOf(r && r.videos);
+      /* Snapshot 55 (KI7): fehlende Liste ist ein Fehler, kein leeres
+         Profil - sonst Fake-"Noch keine Beiträge". */
+      if (!r || !Array.isArray(r.videos)) {
+        throw new Error('Beiträge konnten nicht geladen werden.');
+      }
+      var videos = arrOf(r.videos);
       if (tab === 'highlights') {
         var pinned = videos.filter(function (v) { return !!v.pinned; });
         done(pinned.length
@@ -727,7 +750,9 @@
     btn.disabled = true;
     api('/profile/' + kind, { method: 'DELETE' })
       .then(function (data) {
-        var still = data && safeImgUrl(data[kind === 'avatar' ? 'avatar_url' : 'banner_url']);
+        var imgKey = kind === 'avatar' ? 'avatar_url' : 'banner_url';
+        var still = data && (safeImgUrl(data[imgKey]) ||
+          safeImgUrl(data.profile && data.profile[imgKey]));
         if (still) throw new Error('Server meldet das Bild noch als gespeichert.');
         imgBust = Date.now();
         toast(label + ' entfernt.');
@@ -748,9 +773,12 @@
     ]).then(function (r) {
       var me = r[0].user || {};
       if (!me.username) throw new Error('Profil konnte nicht geladen werden. Bitte erneut versuchen.');
-      state.me = me; state.profileView = pv;
       var p = (r[1] && r[1].profile) || null; /* null = Laden fehlgeschlagen */
       var pv = p || {};
+      /* Snapshot 55 (KI7): erst nach pv-Zuweisung merken, sonst bleibt
+         state.profileView undefined und die Stadt/Dating-Warnung in den
+         Einstellungen (dating_visible) feuert nie. */
+      state.me = me; state.profileView = pv;
       var st = (r[2] && r[2].stats) || null;
       var num = function (v) { var n = st ? numVal(v) : null; return n != null && n >= 0 ? Math.floor(n).toLocaleString('de-DE') : '–'; };
       var showCity = pv.show_city === true || pv.show_city === 1 ||
@@ -993,7 +1021,12 @@
     var linksStatus = $('#flv-links-status');
     function syncLinkTools() {
       var rows = rowsBox.querySelectorAll('.flv-link-row');
-      $('#flv-links-count').textContent = rows.length + '/5';
+      var filled = 0;
+      rows.forEach(function (row) {
+        if (row.querySelector('[data-link-url]').value.trim() ||
+            row.querySelector('[data-link-label]').value.trim()) filled++;
+      });
+      $('#flv-links-count').textContent = filled + '/5';
       addBtn.disabled = rows.length >= 5;
       rows.forEach(function (row, i) {
         row.querySelector('[data-link-up]').disabled = i === 0;
@@ -1069,6 +1102,16 @@
               data.profile.links)));
           if (saved !== undefined && !Array.isArray(saved)) {
             throw new Error('Server-Antwort zu den Links nicht lesbar.');
+          }
+          /* Snapshot 55 (KI7): Echo muss die gesendeten Links enthalten,
+             sonst kein Erfolgs-Toast (kein Fake-Erfolg). */
+          if (Array.isArray(saved)) {
+            var echoed = profileLinks({ profile_links: saved }, null);
+            var same = echoed.length === out.length && out.every(
+              function (l, i) { return echoed[i].url === l.url; });
+            if (!same) {
+              throw new Error('Server meldet andere Links als gesendet.');
+            }
           }
           toast(out.length ? '✅ Links gespeichert.'
             : '✅ Links entfernt.');
@@ -1552,6 +1595,9 @@
          ['gift_sent', '🎁 Geschenk gesendet'],
          ['gift_received', '🎁 Geschenk erhalten'],
          ['live_subscription_received', '⭐ Live-Abo erhalten'],
+         ['live_gift_received', '🎁 Live-Geschenk erhalten'],
+         ['topup', '💳 Aufladung'], ['refund', '↩️ Rückbuchung'],
+         ['payout', '💸 Auszahlung'], ['subscription', '⭐ Abo'],
          ['admin_adjust', '🛡️ Admin-Anpassung']].map(function (o) {
           return '<option value="' + o[0] + '"' + (txKind === o[0] ? ' selected' : '') +
             '>' + o[1] + '</option>';
@@ -1598,8 +1644,17 @@
           { credentials: 'same-origin', headers: { 'x-flivanto-csrf': '1' } })
           .then(function (r) {
             if (!r.ok) throw new Error('CSV konnte nicht erstellt werden (' + r.status + ').');
+            /* Snapshot 55 (KI7): JSON-Fehlerkoerper (auch mit 200) ist
+               keine CSV - nicht als Erfolg herunterladen. */
+            var ct = (r.headers.get('content-type') || '').toLowerCase();
+            if (ct.indexOf('json') >= 0 || ct.indexOf('text/html') >= 0) {
+              throw new Error('CSV konnte nicht erstellt werden (Server-Antwort war keine CSV).');
+            }
             return r.blob();
           }).then(function (blob) {
+            if (!blob || !blob.size) {
+              throw new Error('CSV war leer – nichts heruntergeladen.');
+            }
             var a = document.createElement('a');
             a.href = URL.createObjectURL(blob);
             a.download = 'flivanto-buchungen.csv';
@@ -1725,9 +1780,17 @@
     var providers = arrOf(topup.providers);
     /* Snapshot 54 (866): Echtgeld bleibt deaktiviert, bis Zahlung echt
        steht - Pakete nur als deaktivierte Vorschau, kein Kauf-Knopf. */
+    var topupEnabled = topup.enabled === true ||
+      topup.real_money_topup_enabled === true ||
+      (walletState.wallet &&
+       walletState.wallet.real_money_topup_enabled === true);
     var topupHtml = '<h3>💳 Coins/Diamanten mit echtem Geld</h3>' +
-      '<p class="flv-note">🚫 Noch nicht aktiviert – es wird nichts abgebucht ' +
-      'und nichts gutgeschrieben. Hier kaufst du nur mit Coins/Diamanten.' +
+      '<p class="flv-note">🚫 ' + (topupEnabled
+        ? 'Echtgeld-Kauf ist in dieser Ansicht noch nicht verfügbar – ' +
+          'hier wird nichts abgebucht und nichts gutgeschrieben.'
+        : 'Noch nicht aktiviert – es wird nichts abgebucht ' +
+          'und nichts gutgeschrieben.') +
+      ' Hier kaufst du nur mit Coins/Diamanten.' +
       (topup.message ? ' ' + esc(topup.message) : '') + '</p>' +
       (providers.length ? '<p class="flv-note">Geplante Zahlung: ' +
         esc(providers.map(function (pr) {
@@ -1776,6 +1839,15 @@
         if (!item) return;
         var cur = b.getAttribute('data-cur');
         var price = cur === 'coins' ? item.price_coins : item.price_diamonds;
+        /* Snapshot 55 (KI7): beim Klick erneut pruefen - Guthaben kann
+           sich seit dem Rendern geaendert haben, Floor nie antasten. */
+        if (!validPrice(price)) return toast('Preis gerade nicht verfügbar.');
+        var canNow = shopSpendable(cur);
+        if (canNow != null && Number(price) > canNow) {
+          return toast('Nicht genug ausgebbares Guthaben' +
+            (isMainAdminMe()
+              ? ' – dein geschütztes Mindestguthaben bleibt stehen.' : '.'));
+        }
         if (!confirm((item.name || item.id) + ' für ' + fmtNum(price) + ' ' +
             (cur === 'coins' ? 'Coins' : 'Diamanten') + ' kaufen?')) return;
         var sig = item.id + ':' + cur;
@@ -2218,6 +2290,9 @@
         });
     });
     var danger = function (mode, word, path, btn) {
+      if (isMainAdminMe()) {
+        return toast('🛡️ Haupt-Admin-Konto ist geschützt – Deaktivieren/Löschen ist gesperrt.');
+      }
       var pwv = $('#flv-danger-pw').value;
       var conf = $('#flv-danger-confirm').value.trim().toUpperCase();
       if (!pwv) return toast('Bitte Passwort eingeben.');
@@ -2318,7 +2393,7 @@
     var targetRank = knownRole ? RANK[u.role] : 99;
     /* Snapshot 52 (654): Unbekannter Rang ist kein 'user' - nicht
        versehentlich per Vorauswahl herabstufen/entsperren. */
-    var locked = !validId(u.id) || isSelf || !knownRole ||
+    var locked = !validId(u.id) || isSelf || isMain || !knownRole ||
       (!isSelf && targetRank >= myRank);
     var walletLocked = !validId(u.id) || !knownRole ||
       (!isSelf && targetRank >= myRank);
@@ -2397,6 +2472,10 @@
         var wrap = b.closest('[data-admin-user]');
         var id = Number(wrap.getAttribute('data-admin-user'));
         var act = b.getAttribute('data-admin-act');
+        if (wrap.getAttribute('data-main-admin') === '1' &&
+            (act === 'ban' || act === 'role')) {
+          return toast('Haupt-Admin ist gegen Sperre und Rangwechsel geschützt.');
+        }
         var payload = {}, confirmText = '';
         if (act === 'ban') {
           var reason = prompt('Sperrgrund (optional):');
@@ -2609,13 +2688,18 @@
   }
 
   /* ---------- Freunde ---------- */
+  function personId(u) {
+    var id = Number(u && (u.user_id != null ? u.user_id : u.id));
+    return Number.isSafeInteger(id) && id > 0 ? id : null;
+  }
   function personRow(u, following) {
     var st = following === 'requested' ? 'requested' : following ? 'following' : 'none';
+    var pid = personId(u);
     return '<div class="flv-person">' + avatar(u, true) +
-      '<div class="who"><b>' + esc(u.display_name || u.username) + '</b>' +
-      '<span>@' + esc(u.username) + (u.mutual ? ' · Freunde' : '') + '</span></div>' +
+      '<div class="who"><b>' + esc(u.display_name || u.username || '') + '</b>' +
+      '<span>@' + esc(u.username || '') + (u.mutual ? ' · Freunde' : '') + '</span></div>' +
       '<button class="flv-btn sm ' + (st !== 'none' ? 'alt' : '') + '" data-follow="' +
-      Number(u.user_id || u.id) + '" data-state="' + st + '">' +
+      (pid || '') + '"' + (pid ? '' : ' disabled') + ' data-state="' + st + '">' +
       (st === 'requested' ? 'Angefragt' : st === 'following' ? 'Folge ich' : 'Folgen') +
       '</button></div>';
   }
@@ -2648,10 +2732,29 @@
   function loadFriends() {
     var el = $('#flv-view-friends'); loading(el);
     api('/friends').then(function (r) {
-      var lists = { friends: r.friends || [], followers: r.followers || [], following: r.following || [] };
-      var tab = state.friendsTab;
+      /* Snapshot 55 (KI7): fehlende Listen sind ein Ladefehler, keine
+         echten 0 Follower/Gefolgt. Dubletten nur einmal zeigen. */
+      if (!r || !Array.isArray(r.friends) || !Array.isArray(r.followers) ||
+          !Array.isArray(r.following)) {
+        throw new Error('Follower/Gefolgt konnten nicht geladen werden.');
+      }
+      var dedupe = function (arr) {
+        var seen = {};
+        return arrOf(arr).filter(function (u) {
+          var k = personId(u) || ('@' + String(u.username || ''));
+          if (seen[k]) return false;
+          seen[k] = true; return true;
+        });
+      };
+      var lists = { friends: dedupe(r.friends),
+        followers: dedupe(r.followers), following: dedupe(r.following) };
+      var tab = ['friends', 'followers', 'following']
+        .indexOf(state.friendsTab) >= 0 ? state.friendsTab : 'friends';
+      state.friendsTab = tab;
       var followingIds = {};
-      lists.following.forEach(function (u) { followingIds[u.user_id] = true; });
+      lists.following.forEach(function (u) {
+        var fid = personId(u); if (fid) followingIds[fid] = true;
+      });
       var seg = [['friends', 'Freunde'], ['followers', 'Follower'], ['following', 'Gefolgt']]
         .map(function (t) {
           return '<button data-ftab="' + t[0] + '" class="' + (tab === t[0] ? 'on' : '') + '">' +
@@ -2669,7 +2772,8 @@
         '<div id="flv-f-results"></div>' +
         '<div class="flv-seg">' + seg + '</div>' +
         '<div class="flv-card">' + (lists[tab].length
-          ? lists[tab].map(function (u) { return personRow(u, !!followingIds[u.user_id]); }).join('')
+          ? lists[tab].map(function (u) {
+              return personRow(u, !!followingIds[personId(u)]); }).join('')
           : '<div class="flv-empty"><span class="big">👥</span>' +
             (tab === 'friends' ? 'Noch keine Freunde. Freunde sind Leute, die sich gegenseitig folgen.'
              : tab === 'followers' ? 'Noch keine Follower.' : 'Du folgst noch niemandem.') + '</div>') +
@@ -2693,7 +2797,10 @@
         timer = setTimeout(function () {
           api('/search?q=' + encodeURIComponent(q)).then(function (r2) {
             if (seq !== searchSeq) return;
-            var users = r2.users || [];
+            if (!r2 || !Array.isArray(r2.users)) {
+              throw new Error('Suche konnte nicht geladen werden.');
+            }
+            var users = arrOf(r2.users);
             var box = $('#flv-f-results');
             box.innerHTML = '<div class="flv-card"><b>Suche</b>' + (users.length
               ? users.map(function (u) {
@@ -2949,7 +3056,7 @@
     var el = $('#flv-view-dating'); loading(el);
     api('/dating/profile').then(function (r) {
       state.dating = r.profile || {};
-      $('#flv-dating-tab').hidden = false; /* Einstieg immer sichtbar */
+      $('#flv-dating-tab').hidden = !state.dating.profile_created; /* Dating unsichtbar ohne eigenes Profil */
       if (!state.dating.profile_created) return datingCreate(el, false);
       if (!datingActive(state.dating)) return datingCreate(el, true);
       datingDiscover(el);
@@ -3520,13 +3627,14 @@
     clear: flivoClear
   };
 
-  /* ---------- Start: alle Bereiche immer sichtbar ---------- */
-  $('#flv-dating-tab').hidden = false;
+  /* ---------- Start: Dating nur mit eigenem Dating-Profil sichtbar ---------- */
+  $('#flv-dating-tab').hidden = true;
   api('/dating/profile').then(function (r) {
     state.dating = r.profile || {};
+    $('#flv-dating-tab').hidden = !state.dating.profile_created;
     var db = $('#flv-dating-btn');
     if (db && state.dating.profile_created) db.textContent = '💘 Dating öffnen';
-  }).catch(function () { /* Einstieg bleibt auch ohne Login sichtbar */ });
+  }).catch(function () { /* Dating bleibt ohne Profil unsichtbar */ });
   window.FlivantoProfile = { show: show, refresh: refresh, flivo: window.FlivantoFlivo,
     setBubbleDesign: setBubbleDesign, getBubbleDesign: getBubbleDesign,
     BUBBLE_DESIGNS: BUBBLE_DESIGNS.slice() };
