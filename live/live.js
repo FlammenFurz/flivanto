@@ -417,7 +417,8 @@
         if(state.localStream !== stream) return;
         // Gemuteter Video-Track = schwarzes Bild. Kurz warten, dann einmal
         // nur die Kamera getrennt neu starten statt schwarz stehen zu bleiben.
-        attachPreview(); renderTiles();
+        // Knoepfe/Badge sofort ehrlich auf aus (auch bei Audio-Mute).
+        attachPreview(); renderTiles(); applyMediaState(); updateMediaInfo();
         if(track.kind === 'video' && state.cameraOn && !state.mediaRestarting){
           clearTimeout(state.videoWatchdog);
           state.videoWatchdog = setTimeout(()=>{
@@ -536,7 +537,8 @@
     }finally{ state.mediaPromise = null; }
   }
   async function retryMicrophone(){
-    if(state.micAvailable && liveTrack('audio')){ state.micOn = !state.micOn; applyMediaState(); return; }
+    const track = liveTrack('audio');
+    if(state.micAvailable && track && !track.muted){ state.micOn = !state.micOn; applyMediaState(); updateMediaInfo(); return; }
     try{
       await restartKind('audio');
       toast(state.micAvailable ? 'Mikrofon ist jetzt an.' : (state.mediaNotice || 'Mikrofon nicht verfügbar.'));
@@ -544,7 +546,7 @@
   }
   async function retryCamera(){
     const track = liveTrack('video');
-    if(state.cameraAvailable && track && !track.muted){ state.cameraOn = !state.cameraOn; applyMediaState(); renderTiles(); attachPreview(); return; }
+    if(state.cameraAvailable && track && !track.muted){ state.cameraOn = !state.cameraOn; applyMediaState(); renderTiles(); attachPreview(); updateMediaInfo(); return; }
     try{
       await restartKind('video');
       toast(state.cameraAvailable ? 'Kamera ist jetzt an.' : (state.mediaNotice || 'Kamera nicht verfügbar.'));
@@ -557,32 +559,50 @@
     if(els.previewBg) els.previewBg.srcObject = hasVideo ? state.localStream : null;
     els.previewWrap?.classList.toggle('has-video', hasVideo);
     els.previewEmpty.hidden = hasVideo;
+    if(els.previewWrap){
+      const label = hasVideo
+        ? 'Kamera läuft, noch nicht live. Antippen schaltet Kamera und Mikrofon aus'
+        : 'Kamera und Mikrofon für die Vorschau einschalten';
+      els.previewWrap.setAttribute('aria-label', label);
+      els.previewWrap.title = hasVideo ? 'Antippen: Kamera und Mikrofon aus' : 'Kamera antippen';
+    }
     if(!hasVideo && els.previewEmptyTitle){
-      const audioOnly = !!state.localStream?.getAudioTracks().some(t=>t.readyState === 'live');
+      const audioOnly = !!state.localStream?.getAudioTracks()
+        .some(t=>t.readyState === 'live' && !t.muted && t.enabled && state.micOn);
       els.previewEmptyTitle.textContent = audioOnly ? '🎙️' : '📷';
       els.previewEmptyText.textContent = audioOnly ? 'Nur Mikrofon' : 'Kamera antippen';
     }
     if(hasVideo){ els.preview.play?.().catch(()=>{}); els.previewBg?.play?.().catch(()=>{}); }
   }
   function updateMediaInfo(){
-    const track = state.localStream?.getVideoTracks()[0];
-    const s = track?.getSettings?.() || {};
-    const mic = state.micAvailable ? ' · Mikro an' : (track ? ' · ohne Mikro' : '');
-    els.mediaInfo.textContent = track ? `${s.width || '–'}×${s.height || '–'}${s.frameRate ? ' · ' + Math.round(s.frameRate) + ' FPS' : ''}${mic}`
-      : (state.micAvailable ? 'Nur Mikrofon' : 'Noch aus');
-    // Ehrlich sichtbar, sobald Kamera/Mikro wirklich laufen (vorher
-    // blieb das Badge fuer immer versteckt = tote Anzeige).
-    els.mediaInfo.hidden = !(track || state.micAvailable);
+    // Ehrlich nach echtem Track-Zustand: aus/gemutet heisst aus, keine
+    // Aufloesung und kein "Mikro an" fuer einen stummen Track.
+    const vTrack = liveTrack('video'), aTrack = liveTrack('audio');
+    const camOn = !!(vTrack && !vTrack.muted && state.cameraOn);
+    const micOn = !!(aTrack && !aTrack.muted && state.micOn);
+    const s = camOn ? (vTrack.getSettings?.() || {}) : {};
+    const parts = [];
+    if(camOn) parts.push(`${s.width || '–'}×${s.height || '–'}${s.frameRate ? ' · ' + Math.round(s.frameRate) + ' FPS' : ''}`);
+    else if(vTrack) parts.push('Kamera aus');
+    if(micOn) parts.push('Mikro an');
+    else if(aTrack) parts.push('Mikro aus');
+    els.mediaInfo.textContent = parts.length ? parts.join(' · ') : 'Noch aus';
+    els.mediaInfo.hidden = !parts.length;
   }
   function applyMediaState(){
+    syncAvailability(); // Anzeige folgt dem echten Track, nicht alten Flags
     state.localStream?.getAudioTracks().forEach(t=>t.enabled = state.micOn && state.micAvailable);
     state.localStream?.getVideoTracks().forEach(t=>t.enabled = state.cameraOn && state.cameraAvailable);
-    els.micBtn.classList.toggle('off',!state.micOn || !state.micAvailable);
-    els.cameraBtn.classList.toggle('off',!state.cameraOn || !state.cameraAvailable);
-    els.micBtn.setAttribute('aria-pressed', String(!(state.micOn && state.micAvailable)));
-    els.cameraBtn.setAttribute('aria-pressed', String(!(state.cameraOn && state.cameraAvailable)));
-    els.micBtn.setAttribute('aria-label', !state.micAvailable ? 'Mikrofon neu starten' : state.micOn ? 'Mikrofon ausschalten' : 'Mikrofon einschalten');
-    els.cameraBtn.setAttribute('aria-label', !state.cameraAvailable ? 'Kamera neu starten' : state.cameraOn ? 'Kamera ausschalten' : 'Kamera einschalten');
+    const aTrack = liveTrack('audio'), vTrack = liveTrack('video');
+    const micLive = !!(aTrack && !aTrack.muted && state.micOn);
+    const camLive = !!(vTrack && !vTrack.muted && state.cameraOn);
+    els.micBtn.classList.toggle('off',!micLive);
+    els.cameraBtn.classList.toggle('off',!camLive);
+    els.micBtn.textContent = micLive ? '🎙️' : '🔇';
+    els.micBtn.setAttribute('aria-pressed', String(!micLive));
+    els.cameraBtn.setAttribute('aria-pressed', String(!camLive));
+    els.micBtn.setAttribute('aria-label', !aTrack ? 'Mikrofon neu starten' : aTrack.muted ? 'Mikrofon ist stummgeschaltet, antippen zum Neustart' : state.micOn ? 'Mikrofon ausschalten' : 'Mikrofon einschalten');
+    els.cameraBtn.setAttribute('aria-label', !vTrack ? 'Kamera neu starten' : vTrack.muted ? 'Kamera liefert kein Bild, antippen zum Neustart' : state.cameraOn ? 'Kamera ausschalten' : 'Kamera einschalten');
     els.micBtn.title = els.micBtn.getAttribute('aria-label');
     els.cameraBtn.title = els.cameraBtn.getAttribute('aria-label');
     syncFaceComposite(); // auch ohne Filter: Kamera aus = kein Bild an Peers
@@ -853,11 +873,12 @@
     // Ehrlich zaehlen: Zuschauer sind nur role='viewer' (Host/Gaeste
     // zaehlen extra als x/20). Fallback viewer_count ist serverseitig
     // ebenfalls nur die Zuschauerzahl, keine Gesamt-/Fake-Zahl.
-    const listed = Array.isArray(room?.participants) ? viewers(room).length : 0;
+    // Teilnehmerliste da = sie ist die Wahrheit (eindeutige Zuschauer,
+    // Host/Gaeste zaehlen nicht mit). Kein max() mit viewer_count: ein
+    // groesserer Zaehler wuerde Leute zeigen, die nicht (mehr) da sind.
+    if(Array.isArray(room?.participants)) return viewers(room).length;
     const counted = Number(room?.viewer_count);
-    // Beide Zahlen sind echt (Liste bzw. Server-Zaehler). Nimmt die
-    // Liste nur einen Teil mit, darf die Anzeige nicht zu klein sein.
-    return Math.max(listed, Number.isFinite(counted) ? Math.max(0,counted) : 0);
+    return Number.isFinite(counted) ? Math.max(0,counted) : 0;
   }
   function showReconnect(on,text){
     if(!els.reconnectBar) return;
@@ -868,9 +889,9 @@
   function isPublisher(){ return !!state.me?.publishing && ['host','guest'].includes(state.me.role); }
 
   async function startLive(){
+    stopYoutubeInShell(); // Jeder Start-Tipp: YouTube aus, auch bei busy/schon im Live
     if(state.busy) return;
     if(state.room){ toast('Du bist schon in einem Live.'); return; }
-    stopYoutubeInShell(); // Start-Tipp (auch 1. Tipp bei altem Live): YouTube aus
     const ownLiveRunning = state.currentLive
       && (state.currentLive.participants || []).some(x=>x.is_me && x.role === 'host');
     if(ownLiveRunning && Date.now() - state.startArmAt > 4000){
@@ -914,9 +935,9 @@
       if(btn){ btn.disabled = false; btn.classList.remove('is-busy'); btn.removeAttribute('aria-busy'); btn.textContent = oldText; } }
   }
   async function joinRoom(roomId){
+    if(roomId) stopYoutubeInShell(); // Anschauen beginnt mit dem Tipp, auch bei busy/Rejoin
     if(state.busy || !roomId) return;
     if(state.room?.id === roomId){ toast('Du bist schon in diesem Live.'); return; }
-    stopYoutubeInShell(); // Live anschauen beginnt mit dem Tipp, nicht erst nach dem Beitritt
     state.busy = true;
     const btn = $$('[data-join]',els.roomList).find(b=>b.dataset.join === String(roomId));
     $$('[data-join]',els.roomList).forEach(b=>setBusy(b,true));
@@ -1348,7 +1369,7 @@
 
     const reqs = isHost() ? (state.room.guest_requests || []) : [];
     const approveFull = guestSlotsUsed() >= MAX_PEOPLE - 1;
-    els.guestRequests.innerHTML = (isHost() && !reqs.length ? '<p class="empty">Keine Gast-Anfragen. ' + Math.max(0,19 - list.filter(x=>x.role === 'guest').length) + ' von 19 Gästeplätzen frei. Zuschauer tippen auf „Gast werden“.</p>' : '') + reqs.map(r=>`
+    els.guestRequests.innerHTML = (isHost() && !reqs.length ? '<p class="empty">Keine Gast-Anfragen. ' + Math.max(0,19 - guestSlotsUsed()) + ' von 19 Gästeplätzen frei. Zuschauer tippen auf „Gast werden“.</p>' : '') + reqs.map(r=>`
       <div class="request">${avatarHtml(withAvatar(r),'player-avatar request-avatar')}<span><strong>${esc(nameOf(r))}</strong> möchte Gast werden</span>
       <button class="mini" data-approve="${r.user_id}" ${state.decideBusy.has(r.user_id) ? 'disabled aria-busy="true"' : approveFull ? 'disabled title="Alle 19 Gästeplätze belegt"' : ''}>${approveFull ? 'Plätze voll' : 'Annehmen'}</button>
       <button class="mini" data-decline="${r.user_id}" ${state.decideBusy.has(r.user_id) ? 'disabled aria-busy="true"' : ''}>Ablehnen</button></div>`).join('');
@@ -3177,7 +3198,13 @@
       if(e.target.closest('button') || state.room || state.busy) return;
       const hasVideo = !!state.localStream?.getVideoTracks()
         .some(t=>t.readyState === 'live' && !t.muted && t.enabled);
-      if(hasVideo) return;
+      if(hasVideo){
+        // Ehrlich an/aus auch in der Lobby: zweiter Tipp stoppt
+        // Kamera und Mikrofon wirklich (Tracks aus, nicht nur Bild weg).
+        stopMedia();
+        toast('Kamera und Mikrofon aus – noch nicht live.');
+        return;
+      }
       try{
         // Nur Mikro / Kamera gemutet oder beendet: Antippen darf
         // keine tote Flaeche sein, sondern startet die Kamera neu.

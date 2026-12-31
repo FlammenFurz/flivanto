@@ -880,3 +880,9 @@ button.ludo-token{pointer-events:auto;cursor:pointer}
 .video-tile .avatar img{width:min(42%,190px);aspect-ratio:1;border-radius:50%;object-fit:cover;box-shadow:0 10px 34px rgba(0,0,0,.45)}
 .ranking-list{counter-reset:flv-rank}
 .ranking-row::before{counter-increment:flv-rank;content:counter(flv-rank) ".";flex:0 0 auto;font-weight:900;color:var(--muted)}
+
+/* Snapshot 54 (KI2): Lobby einfach - grosse Vorschau, Titel, grosser
+   Live-Knopf bleibt auch auf kurzen Bildschirmen erreichbar (klebt
+   unten), statt unter Vorschau+Filter+Titel zu verschwinden. */
+.lobby-start{position:sticky;bottom:calc(10px + env(safe-area-inset-bottom));z-index:6;box-shadow:0 10px 28px rgba(255,46,136,.38)}
+.preview-wrap.has-video{cursor:pointer}
