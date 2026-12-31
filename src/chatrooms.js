@@ -131,6 +131,23 @@ const fail = (status, code, error, extra = {}) => json({ ok: false, code, error,
 // in die DB. moderate() verwarnt/strikt wie bei YouTube (Dedupe 2 Min.
 // verhindert Doppel-Verwarnung nach Frontend-Check), Haupt-Admin wird
 // nur blockiert, nie verwarnt/gesperrt. Gibt Fehler-Response oder null.
+// Snapshot 52: Felder getrennt pruefen - Beschreibung 'Doku
+// Nachrichten' darf einen verbotenen Raumnamen nicht reinwaschen
+// (vorher ein kombinierter Text = nur Block statt Verwarnung).
+// Nur der schlimmste Teil wird moderiert (eine Verwarnung).
+async function moderationBlockFields(env, me, fields, source) {
+  const rank = { allow: 0, block: 1, warn: 2, permanent: 3 };
+  let worst = null, worstCls = { action: 'allow' };
+  for (const f of fields) {
+    if (!f || !String(f).trim()) continue;
+    const c = classifyText(f, source);
+    if (rank[c.action] > rank[worstCls.action]) { worst = f; worstCls = c; }
+  }
+  if (!worst) return null;
+  if (worstCls.action === 'block' &&
+      classifyText(fields.filter(Boolean).join(' '), source).action === 'allow') return null;
+  return moderationBlock(env, me, worst, source);
+}
 async function moderationBlock(env, me, text, source) {
   if (!text || !String(text).trim()) return null;
   const r = await moderate(env, me, text, source);
@@ -872,7 +889,7 @@ export async function handleChatRooms(request, env, path) {
         if (!Number.isInteger(maxMembers) || maxMembers < MAX_MEMBERS_MIN || maxMembers > MAX_MEMBERS_CAP)
           return fail(400, 'invalid_max_members', `Maximal ${MAX_MEMBERS_CAP} Mitglieder (mindestens ${MAX_MEMBERS_MIN}).`);
       }
-      const modBlock = await moderationBlock(env, me, name + '\n' + description, 'chat');
+      const modBlock = await moderationBlockFields(env, me, [name, description], 'chat');
       if (modBlock) return modBlock;
       // Rate-Limit erst nach der Validierung (Tippfehler zählen nicht),
       // aber vor dem Insert.
@@ -939,6 +956,11 @@ export async function handleChatRooms(request, env, path) {
     // (die Freigabe trägt die Mitgliedschaft direkt ein). Globale
     // Moderation/Admin darf zur Moderation hinein, ohne Einladung.
     let invited = false;
+    // Snapshot 52: Blockierung gilt auch fuer oeffentliche Raeume
+    // (vorher nur privat/Einladung) - Moderation darf weiter hinein.
+    if (!power.canModerate && me.id !== room.creator_id &&
+        await blockedEither(env, me.id, room.creator_id))
+      return fail(403, 'blocked', 'Beitritt nicht möglich: Zwischen dir und dem Ersteller besteht eine Blockierung.');
     if (room.visibility === 'private' && !power.canModerate) {
       const iv = await env.DB.prepare(
         'SELECT 1 AS x FROM chat_room_invites WHERE room_id=? AND user_id=?')
@@ -1174,6 +1196,10 @@ export async function handleChatRooms(request, env, path) {
       const beforeId = url.searchParams.get('before_id') === null ? null : posInt(url.searchParams.get('before_id'));
       if (url.searchParams.get('after_id') !== null && afterId === null && url.searchParams.get('after_id') !== '0')
         return fail(400, 'invalid_after_id', 'Ungültige after_id.');
+      // Snapshot 52: kaputte before_id nicht still ignorieren
+      // (lieferte sonst das neueste Fenster statt Historie).
+      if (url.searchParams.get('before_id') !== null && beforeId === null && url.searchParams.get('before_id') !== '0')
+        return fail(400, 'invalid_before_id', 'Ungültige before_id.');
       // after_id=0 = von Anfang an (Polling-Start ohne Historie-Fenster).
       const after = url.searchParams.get('after_id') === '0' ? 0 : afterId;
       const base = `
@@ -1311,7 +1337,7 @@ export async function handleChatRooms(request, env, path) {
       const messageId = posInt(seg[2]);
       if (!messageId) return fail(404, 'message_not_found', 'Nachricht nicht gefunden');
       const row = await env.DB.prepare(
-        `SELECT im.mime,im.data_base64
+        `SELECT im.mime,im.data_base64,msg.body AS caption
            FROM chat_room_messages msg
            JOIN chat_room_message_images im ON im.message_id=msg.id
            JOIN users su ON su.id=msg.sender_id
@@ -1320,7 +1346,11 @@ export async function handleChatRooms(request, env, path) {
             AND NOT EXISTS (SELECT 1 FROM blocks b
                              WHERE b.blocker_id=? AND b.blocked_id=msg.sender_id)`)
         .bind(messageId, roomId, me.id, me.id).first();
-      if (!row) return fail(404, 'image_not_found', 'Bild nicht gefunden');
+      // Snapshot 52: Alt-Nachricht mit verbotener Bildunterschrift
+      // liefert auch per Direktlink kein Bild mehr (Liste versteckte
+      // es schon, der Bild-Endpunkt pruefte den Text nicht).
+      if (!row || ['warn', 'permanent'].includes(classifyText(row.caption || '', 'chat').action))
+        return fail(404, 'image_not_found', 'Bild nicht gefunden');
       let bin;
       try { bin = atob(row.data_base64); } catch (e) {
         return fail(500, 'image_corrupt', 'Bild ist beschädigt.');
@@ -1430,6 +1460,11 @@ export async function handleChatRooms(request, env, path) {
         .bind(targetId).first().catch(() => null);
       if (targetUser && isMainAdmin(targetUser))
         return fail(403, 'forbidden', 'Der Haupt-Admin kann nicht entfernt oder gesperrt werden.');
+      // Snapshot 52: Raum-/globale Moderatoren entfernen/sperren
+      // keine globalen Admins (nur Ersteller des Raums oder Admin).
+      if (targetUser && roleRank(effectiveRole(targetUser)) >= roleRank('admin') &&
+          !power.isCreator && !power.isAdmin)
+        return fail(403, 'forbidden', 'Admins kann nur der Ersteller oder ein Admin entfernen.');
     }
     if (verb === 'unban') {
       await env.DB.prepare('DELETE FROM chat_room_bans WHERE room_id=? AND user_id=?')

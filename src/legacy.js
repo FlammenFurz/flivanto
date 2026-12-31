@@ -2299,6 +2299,18 @@ async function moderateLiveText(env,me,text,source='live-gift',suffix='Es wurde 
   :`⚠️ Verwarnung ${r.warnings}/3: ${cat} sind in Flivanto verboten. ${suffix} Bei 3 Verwarnungen gibt es eine Sperre (1 Tag, dann 7, dann 30, dann dauerhaft).`,moderation:r},403);
  return json({ok:false,code:'blocked',error:`🚫 Blockiert: ${cat} sind in Flivanto verboten. ${suffix}`,moderation:r},403);
 }
+// Snapshot 52: Felder getrennt moderieren (Frage+Optionen/Songtitel):
+// eine Option 'Doku' waescht eine verbotene Frage nicht rein, und
+// Song-Geschenke (payload.title) waren gar nicht geprueft. Nur der
+// schlimmste Teil wird moderiert = eine Verwarnung.
+async function moderateLiveFields(env,me,fields,source='live-gift',suffix='Es wurde nichts abgebucht und nichts gestartet.'){
+ const rank={allow:0,block:1,warn:2,permanent:3};let worst=null,worstCls={action:'allow'};
+ for(const f of fields){if(!f||!String(f).trim())continue;const c=classifyText(f,source);
+  if(rank[c.action]>rank[worstCls.action]){worst=f;worstCls=c}}
+ if(!worst)return null;
+ if(worstCls.action==='block'&&classifyText(fields.filter(Boolean).join(' '),source).action==='allow')return null;
+ return moderateLiveText(env,me,worst,source,suffix);
+}
 function liveGiftEffectView(row){
  if(!row)return null;
  let payload={};try{payload=JSON.parse(row.payload||'{}')}catch(e){}
@@ -3091,10 +3103,11 @@ async function handleLive(request,env,url,path){
    return json({ok:false,code:'gift_in_progress',error:'Dieses Geschenk wird gerade gebucht. Bitte mit demselben Idempotency-Key erneut abfragen, nicht neu senden.'},409);
   {const rl=await liveRate(env,me,'gift',60);if(rl)return rl}
   if(spec){
-   const modText=spec.type==='poll'?spec.payload.question+' '+spec.payload.options.join(' ')
-    :spec.type==='question'?spec.payload.question
-    :spec.type==='music_request'?spec.payload.wish:'';
-   const modErr=await moderateLiveText(env,me,modText);if(modErr)return modErr;
+   const modFields=spec.type==='poll'?[spec.payload.question,...spec.payload.options]
+    :spec.type==='question'?[spec.payload.question]
+    :spec.type==='music_request'?[spec.payload.wish]
+    :spec.type==='song'?[spec.payload.title]:[];
+   const modErr=await moderateLiveFields(env,me,modFields);if(modErr)return modErr;
   }
   const floor=walletFloorFor(me).coins;
   // Atomar in einer D1-Batch-Transaktion: Claim (0->2) nur bei Guthaben
@@ -3311,7 +3324,7 @@ async function handleLive(request,env,url,path){
   if(!isHost)return json({ok:false,error:'Nur der Host startet eine Umfrage.'},403);
   const q=String(body.question||'').trim().slice(0,120),opts=(Array.isArray(body.options)?body.options:[]).map(x=>String(x).slice(0,40)).filter(Boolean).slice(0,4);
   if(!q||opts.length<2)return json({ok:false,error:'Frage und mindestens 2 Antworten nötig.'},400);
-  const modErr=await moderateLiveText(env,me,q+' '+opts.join(' '),'live-gift','Die Umfrage wurde nicht gestartet.');if(modErr)return modErr;
+  const modErr=await moderateLiveFields(env,me,[q,...opts],'live-gift','Die Umfrage wurde nicht gestartet.');if(modErr)return modErr;
   await env.DB.prepare("UPDATE live_polls SET status='closed' WHERE room_id=? AND status='open'").bind(roomId).run();
   const r=await env.DB.prepare('INSERT INTO live_polls (room_id,question,options) VALUES (?,?,?)').bind(roomId,q,JSON.stringify(opts)).run();
   return json({ok:true,poll_id:r.meta?.last_row_id});

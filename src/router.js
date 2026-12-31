@@ -10,18 +10,25 @@ const LEGACY_EXACT=new Set(['live','friends','inbox','messages','messages/read',
 // antwortete der Router generisch 404 statt ehrlich 503
 // upload_disabled (Video-Upload entfernt, kein Frontend ruft ihn).
 const LEGACY_PREFIX=['live/','dating/','shop/','auth/social/','videos/','media/'];
-let compatReady=false,compatPromise=null;
+// Snapshot 52 (KI7): Compat-Stand je DB-Objekt (WeakMap) statt global -
+// sonst ueberspraenge eine zweite DB im selben Prozess/Isolate das DDL.
+const compatByDb=new WeakMap();
 async function addColumn(env,table,name,def){
   const cols=await env.DB.prepare(`PRAGMA table_info(${table})`).all();
   if(!(cols.results||[]).some(c=>c.name===name)) await env.DB.prepare(`ALTER TABLE ${table} ADD COLUMN ${name} ${def}`).run();
 }
 async function ensureCompat(env){
-  if(compatReady||!env.DB) return;
+  if(!env.DB) return;
+  const st=compatByDb.get(env.DB);
+  if(st?.ready) return;
   // Snapshot 48: parallele Erst-Requests teilen sich EINEN DDL-Lauf
   // statt zu racen; bei Fehler wird die Promise verworfen (Retry).
-  if(compatPromise) return compatPromise;
-  compatPromise=ensureCompatOnce(env).catch(e=>{compatPromise=null;throw e});
-  return compatPromise;
+  if(st?.promise) return st.promise;
+  const promise=ensureCompatOnce(env)
+    .then(()=>compatByDb.set(env.DB,{ready:true}))
+    .catch(e=>{compatByDb.delete(env.DB);throw e});
+  compatByDb.set(env.DB,{promise});
+  return promise;
 }
 async function ensureCompatOnce(env){
   const stmts=[
@@ -51,7 +58,7 @@ async function ensureCompatOnce(env){
     ['users','is_main_admin','INTEGER NOT NULL DEFAULT 0'],
     ['users','is_admin','INTEGER NOT NULL DEFAULT 0'],['users','role',"TEXT NOT NULL DEFAULT 'user'"],['users','show_city','INTEGER NOT NULL DEFAULT 0'],
     ['users','show_distance','INTEGER NOT NULL DEFAULT 0'],['users','visibility',"TEXT NOT NULL DEFAULT 'public'"],
-    ['users','ban_reason','TEXT'],['users','updated_at',"TEXT NOT NULL DEFAULT (datetime('now'))"],
+    ['users','ban_reason','TEXT'],['users','suspended_until','TEXT'],['users','suspension_kind','TEXT'],['users','updated_at',"TEXT NOT NULL DEFAULT (datetime('now'))"],
     ['sessions','user_agent',"TEXT NOT NULL DEFAULT ''"],['sessions','last_seen_at','TEXT'],
     ['reports','target_user_id','INTEGER'],['reports','target_type',"TEXT NOT NULL DEFAULT 'user'"],['reports','target_id','TEXT'],
     ['profiles','activity_read_at','TEXT'],['profiles','account_visibility',"TEXT NOT NULL DEFAULT 'public'"],
@@ -60,7 +67,6 @@ async function ensureCompatOnce(env){
     // Nutzer, Snapshot an jeder danach gesendeten Nachricht).
     ['users','bubble_design','TEXT'],['users','bubble_design_valid_from','TEXT'],
     ['messages','bubble_design','TEXT'],['live_messages','bubble_design','TEXT'],['live_messages','client_msg_id','TEXT']]) { try{await addColumn(env,t,n,d)}catch(e){} }
-  compatReady=true;
 }
 export async function handleRequest(request,env){
  const errJson=(status,code,error)=>new Response(JSON.stringify({ok:false,code,error}),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer'}});
@@ -70,18 +76,23 @@ export async function handleRequest(request,env){
   const path=new URL(request.url).pathname.replace(/^\/api\/?/,'').replace(/\/{2,}/g,'/').replace(/^\/+|\/+$/g,'');
   // Snapshot 48: ohne DB ehrlich 503 statt 500/401-Raten in den
   // Unter-Handlern. Health antwortet selbst ehrlich (db:false, 503).
-  if(!env.DB&&path!=='health') return errJson(503,'db_not_configured','Datenbank ist noch nicht verbunden. Bitte später erneut versuchen.');
+  // Snapshot 52 (KI7): Health + location-info brauchen keine DB
+  // (Legacy: nur eigene Cloudflare-Stadt) - ehrlich antworten statt 503.
+  if(!env.DB&&path!=='health'&&!(path==='location-info'&&request.method.toUpperCase()==='GET')) return errJson(503,'db_not_configured','Datenbank ist noch nicht verbunden. Bitte später erneut versuchen.');
   // Snapshot 50: Upload ehrlich deaktiviert, direkt im Router -
   // vorher fiel GET /api/upload bzw. POST /api/media/* ins Legacy
   // und antwortete generisch 404 statt 503 upload_disabled.
   // (GET media/* bleibt Legacy-404, videos/*-Aktionen bleiben echt.)
   if(path==='upload'||(path.startsWith('media/')&&request.method.toUpperCase()!=='GET'))
     return errJson(503,'upload_disabled','Video-Upload wurde entfernt. Nutze den YouTube-Bereich (YT) zum Ansehen und Merken von YouTube-Videos.');
+  // Health bleibt auch bei kaputtem DDL/DB ehrlich (db:false, 503),
+  // statt vorher im Compat-Lauf mit 500 zu enden.
+  if(path==='health') return await handleNew(request,env);
   await ensureCompat(env);
   const gate=await suspensionGate(request,env,path); if(gate) return gate;
-  if(path==='youtube'||path.startsWith('youtube/')||path.startsWith('admin/moderation')||path.startsWith('me/moderation')||path==='moderation/check-text') return handleModeration(request,env,path);
-  if(path==='chat-rooms'||path.startsWith('chat-rooms/')) return handleChatRooms(request,env,path);
-  if(LEGACY_EXACT.has(path)||LEGACY_PREFIX.some(p=>path.startsWith(p))) return handleLegacy({request,env});
+  if(path==='youtube'||path.startsWith('youtube/')||path.startsWith('admin/moderation')||path.startsWith('me/moderation')||path==='moderation/check-text') return await handleModeration(request,env,path);
+  if(path==='chat-rooms'||path.startsWith('chat-rooms/')) return await handleChatRooms(request,env,path);
+  if(LEGACY_EXACT.has(path)||LEGACY_PREFIX.some(p=>path.startsWith(p))) return await handleLegacy({request,env});
   return await handleNew(request,env);
  }catch(e){console.error('router',e&&e.message);
   return errJson(500,'internal_error','Gerade ist etwas schiefgelaufen. Bitte erneut versuchen.');}

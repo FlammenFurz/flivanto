@@ -76,6 +76,9 @@ const addMs = (ms) => new Date(Date.now() + ms).toISOString();
 const norm = (s) => String(s ?? '').trim().toLowerCase();
 const isEmail = (s) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(s) && s.length <= 254;
 const isUsername = (s) => /^[a-z0-9._-]{3,30}$/.test(s);
+// Snapshot 52 (KI7): keine Steuer-/Bidi-/Zero-Width-Zeichen in Namen,
+// Bio und Raumtiteln (Spoofing/unsichtbare Zeichen in Listen/Chats).
+const hasControlChars = (s) => /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/.test(s);
 
 function b64url(bytes) {
   let bin = '';
@@ -383,8 +386,28 @@ async function mailTokenLink(env, user, purpose) {
 async function readBody(req) {
   const len = Number(req.headers.get('content-length') || 0);
   if (len > MAX_BODY) return { error: fail(413, 'body_too_large', 'Anfrage zu groß.') };
-  const text = await req.text();
-  if (enc.encode(text).length > MAX_BODY) return { error: fail(413, 'body_too_large', 'Anfrage zu groß.') };
+  // Snapshot 52 (KI7): Body gestreamt mit harter Kappe lesen - vorher
+  // lud req.text() einen Body ohne Content-Length erst komplett in
+  // den Speicher und pruefte die Groesse erst danach.
+  let text = '';
+  if (req.body && typeof req.body.getReader === 'function') {
+    const reader = req.body.getReader();
+    const chunks = []; let total = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_BODY) { try { await reader.cancel(); } catch { /* egal */ }
+        return { error: fail(413, 'body_too_large', 'Anfrage zu groß.') }; }
+      chunks.push(value);
+    }
+    const buf = new Uint8Array(total); let off = 0;
+    for (const c of chunks) { buf.set(c, off); off += c.byteLength; }
+    text = new TextDecoder().decode(buf);
+  } else {
+    text = await req.text();
+    if (enc.encode(text).length > MAX_BODY) return { error: fail(413, 'body_too_large', 'Anfrage zu groß.') };
+  }
   if (!text) return { body: {} };
   // Snapshot 48: Body muss ehrlich JSON sein (leerer Body bleibt ok,
   // z. B. Logout ohne Payload).
@@ -430,7 +453,7 @@ async function register(env, req, body) {
   const password = body.password;
   if (!isUsername(username)) return fail(400, 'invalid_username', 'Benutzername: 3-30 Zeichen, Buchstaben/Zahlen/._-');
   if (!isEmail(email)) return fail(400, 'invalid_email', 'Bitte gültige E-Mail-Adresse eingeben.');
-  if (!displayName || [...displayName].length > 50) return fail(400, 'invalid_name', 'Name: bitte 1 bis 50 Zeichen.');
+  if (!displayName || [...displayName].length > 50 || hasControlChars(displayName)) return fail(400, 'invalid_name', 'Name: bitte 1 bis 50 Zeichen.');
   // Snapshot 51: kein rechtsextremer/pornografischer/CSAM-Name bei der
   // Registrierung (nur ablehnen - noch kein Konto, keine Verwarnung).
   if (classifyText(username + ' ' + displayName, 'profile').action !== 'allow')
@@ -440,7 +463,10 @@ async function register(env, req, body) {
   if (age === null) return fail(400, 'invalid_birthdate', 'Bitte gültiges Geburtsdatum eingeben.');
   if (age < 18 || age > 120) return fail(403, 'age_not_eligible', 'Flivanto ist nur ab 18 Jahren.');
   // City: server-side only. Body city is ignored on purpose.
-  const city = String(req.cf?.city || env.DEV_CITY || '').trim();
+  const devHost = ['localhost', '127.0.0.1', '[::1]'].includes(new URL(req.url).hostname);
+  // Snapshot 52 (KI7): DEV_CITY nur lokal im Dev-Modus - eine falsch
+  // gesetzte Produktions-Variable darf die Auto-Stadt nicht ersetzen.
+  const city = String(req.cf?.city || (env.DEV_MODE === '1' && devHost ? env.DEV_CITY : '') || '').trim().slice(0, 100);
   if (!city) return fail(400, 'city_not_detected', 'Deine Stadt konnte nicht automatisch ermittelt werden. Bitte später erneut versuchen.');
   if (!(await limitBy(env, req, 'register', email, 5, 3600))) return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.');
   if (!(await limitBy(env, req, 'register-ip', '', 20, 3600))) return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.');
@@ -456,8 +482,15 @@ async function register(env, req, body) {
       `INSERT INTO users(username, display_name, email, password_hash, birthdate, city)
        VALUES(?1,?2,?3,?4,?5,?6)`, username, displayName, email, passwordHash, body.birthdate, city);
     const id = res.meta?.last_row_id;
-    await run(env, 'INSERT INTO wallets(user_id, coins, diamonds) VALUES(?1,0,0)', id);
-    user = await first(env, 'SELECT * FROM users WHERE id=?1', id);
+    try {
+      await run(env, 'INSERT INTO wallets(user_id, coins, diamonds) VALUES(?1,0,0)', id);
+      user = await first(env, 'SELECT * FROM users WHERE id=?1', id);
+    } catch (e2) {
+      // Snapshot 52 (KI7): kein verwaistes, nie bestaetigbares Konto
+      // (Retry waere sonst fuer immer 409 already_registered).
+      try { await run(env, 'DELETE FROM users WHERE id=?1', id); } catch { /* egal */ }
+      throw e2;
+    }
   } catch (e) {
     if (String(e?.message || '').includes('UNIQUE')) return fail(409, 'already_registered', 'Benutzername oder E-Mail ist bereits registriert.');
     throw e;
@@ -501,7 +534,7 @@ async function peekEmailToken(env, token, purpose) {
   if (!token || typeof token !== 'string' || token.length > 200) return null;
   const hash = await sha256hex(token);
   return first(env,
-    `SELECT t.*, u.is_banned, u.birthdate, u.deactivated_at, u.email_verified_at FROM email_tokens t
+    `SELECT t.*, u.username, u.is_admin, u.is_main_admin, u.role, u.is_banned, u.birthdate, u.deactivated_at, u.email_verified_at FROM email_tokens t
      JOIN users u ON u.id=t.user_id
      WHERE t.token_hash=?1 AND t.purpose=?2 AND t.used_at IS NULL AND replace(t.expires_at,' ','T')>?3`,
     hash, purpose, nowIso());
@@ -519,7 +552,7 @@ async function verifyEmail(env, req, body) {
   if (!(await limitBy(env, req, 'verify-email', '', 30, 3600))) return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.');
   const row = await peekEmailToken(env, body.token, 'verify');
   if (!row) return fail(400, 'invalid_token', 'Link ungültig oder abgelaufen.');
-  if (row.is_banned || row.deactivated_at || !adultOk(row.birthdate)) return fail(403, 'not_eligible', 'Konto kann nicht aktiviert werden.');
+  if ((row.is_banned && !isMainAdmin(row)) || row.deactivated_at || !adultOk(row.birthdate)) return fail(403, 'not_eligible', 'Konto kann nicht aktiviert werden.'); // Haupt-Admin nie gesperrt
   if (!(await consumeEmailToken(env, row))) return fail(400, 'invalid_token', 'Link ungültig oder abgelaufen.');
   await run(env, `UPDATE users SET email_verified_at=COALESCE(email_verified_at,?1), updated_at=?1 WHERE id=?2`, nowIso(), row.user_id);
   const user = await first(env, 'SELECT * FROM users WHERE id=?1', row.user_id);
@@ -536,8 +569,8 @@ async function resendVerification(env, req, body) {
   // Brevo-Kontingent per Direkt-API (Antwort bleibt generisch).
   if (!(await limitBy(env, req, 'resend-ip', '', 10, 3600))) return generic;
   if (!(await limitBy(env, req, 'resend', email, 3, 3600))) return generic;
-  const user = await first(env, 'SELECT * FROM users WHERE email=?1 AND email_verified_at IS NULL AND is_banned=0', email);
-  if (user && emailConfigured(env)) { try { await mailTokenLink(env, user, 'verify'); } catch { /* generic answer */ } }
+  const user = await first(env, 'SELECT * FROM users WHERE email=?1 AND email_verified_at IS NULL', email);
+  if (user && (!user.is_banned || isMainAdmin(user)) && emailConfigured(env)) { try { await mailTokenLink(env, user, 'verify'); } catch { /* generic answer */ } }
   return generic;
 }
 
@@ -584,8 +617,8 @@ async function passwordResetRequest(env, req, body) {
   if (!isEmail(email)) return generic;
   if (!(await limitBy(env, req, 'pwreset-ip', '', 10, 3600))) return generic;
   if (!(await limitBy(env, req, 'pwreset', email, 3, 3600))) return generic;
-  const user = await first(env, 'SELECT * FROM users WHERE email=?1 AND email_verified_at IS NOT NULL AND is_banned=0', email);
-  if (user && emailConfigured(env)) { try { await mailTokenLink(env, user, 'password_reset'); } catch { /* generic */ } }
+  const user = await first(env, 'SELECT * FROM users WHERE email=?1 AND email_verified_at IS NOT NULL', email);
+  if (user && (!user.is_banned || isMainAdmin(user)) && emailConfigured(env)) { try { await mailTokenLink(env, user, 'password_reset'); } catch { /* generic */ } }
   return generic;
 }
 async function passwordResetConfirm(env, req, body) {
@@ -600,7 +633,7 @@ async function passwordResetConfirm(env, req, body) {
   // Snapshot 48: Reset nur fuer verifizierte, erwachsene, aktive Konten
   // (vorher wechselte auch ein gesperrtes/deaktiviertes Konto sein
   // Passwort) - und der Link bleibt bei Ablehnung gueltig.
-  if (!row.email_verified_at || row.is_banned || row.deactivated_at || !adultOk(row.birthdate)) {
+  if (!row.email_verified_at || (row.is_banned && !isMainAdmin(row)) || row.deactivated_at || !adultOk(row.birthdate)) {
     return fail(403, 'not_eligible', 'Konto kann so nicht wiederhergestellt werden.');
   }
   if (!(await consumeEmailToken(env, row))) return fail(400, 'invalid_token', 'Link ungültig oder abgelaufen.');
@@ -623,13 +656,13 @@ async function patchProfile(env, req, user, body) {
   if ('display_name' in body) {
     if (typeof body.display_name !== 'string') return fail(400, 'invalid_name', 'Bitte Namen eingeben.');
     const v = body.display_name.trim();
-    if (!v || [...v].length > 50) return fail(400, 'invalid_name', 'Anzeigename: bitte 1 bis 50 Zeichen.');
+    if (!v || [...v].length > 50 || hasControlChars(v)) return fail(400, 'invalid_name', 'Anzeigename: bitte 1 bis 50 Zeichen.');
     sets.push(`display_name=?${i++}`); vals.push(v);
   }
   if ('bio' in body) {
     if (body.bio !== null && typeof body.bio !== 'string') return fail(400, 'invalid_bio', 'Bio: bitte Text eingeben.');
     const v = body.bio === null ? '' : body.bio.trim();
-    if ([...v].length > 200) return fail(400, 'invalid_bio', 'Bio: bitte höchstens 200 Zeichen.');
+    if ([...v].length > 200 || hasControlChars(v.replace(/\n/g, ''))) return fail(400, 'invalid_bio', 'Bio: bitte höchstens 200 Zeichen.');
     sets.push(`bio=?${i++}`); vals.push(v);
   }
   for (const field of ['show_city', 'show_distance']) {
@@ -821,6 +854,13 @@ async function applyWalletDelta(env, user, coinsDelta, diamondsDelta, kind, idem
          AND EXISTS(SELECT 1 FROM wallet_transactions t WHERE t.user_id=?4 AND t.idempotency_key=?7)`)
       .bind(coinsDelta, diamondsDelta, nowIso(), user.id, floorCoins, floorDiamonds, key),
   ]);
+  if (results[0].meta?.changes && !results[1].meta?.changes) {
+    // Snapshot 52 (KI7): Ledger-Claim ohne Wallet-Buchung darf nicht
+    // stehen bleiben - ein Retry saehe sonst 'duplicate', ohne dass
+    // je gebucht wurde. Claim loeschen, ehrlich als Fehlschlag melden.
+    try { await run(env, 'DELETE FROM wallet_transactions WHERE user_id=?1 AND idempotency_key=?2', user.id, key); } catch { /* egal */ }
+    return null;
+  }
   if (!results[0].meta?.changes) {
     // Lost an idempotency race, or insufficient/floor: tell them apart.
     const raced = await first(env,
@@ -976,8 +1016,10 @@ const GAME_ROOM_DDL = [
   // version fuer optimistisches Sperren bei gleichzeitigen Zuegen.
   `CREATE TABLE IF NOT EXISTS game_room_state(room_id INTEGER PRIMARY KEY REFERENCES game_rooms(id) ON DELETE CASCADE,state TEXT NOT NULL,version INTEGER NOT NULL DEFAULT 1,updated_at TEXT NOT NULL DEFAULT (datetime('now')))`,
 ];
-let gameTablesReady = null;
+// Snapshot 52 (KI7): wie Router-Compat je DB-Objekt statt global.
+const gameTablesByDb = new WeakMap();
 function ensureGameTables(env) {
+  let gameTablesReady = gameTablesByDb.get(env.DB);
   if (!gameTablesReady) {
     gameTablesReady = (async () => {
       for (const sql of GAME_ROOM_DDL) await run(env, sql);
@@ -996,13 +1038,21 @@ function ensureGameTables(env) {
         await run(env, `ALTER TABLE game_room_messages ADD COLUMN kind TEXT NOT NULL DEFAULT 'chat'`);
       }
     })()
-      .catch((e) => { gameTablesReady = null; throw e; });
+      .catch((e) => { gameTablesByDb.delete(env.DB); throw e; });
+    gameTablesByDb.set(env.DB, gameTablesReady);
   }
   return gameTablesReady;
 }
 const joinCode = () => {
   const alphabet = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // ohne 0/O/1/I/L
-  return [...crypto.getRandomValues(new Uint8Array(6))].map((b) => alphabet[b % alphabet.length]).join('');
+  // Snapshot 52 (KI7): Rejection-Sampling statt Modulo-Bias.
+  const limit = 256 - (256 % alphabet.length); let out = '';
+  while (out.length < 6) {
+    for (const b of crypto.getRandomValues(new Uint8Array(12))) {
+      if (b < limit && out.length < 6) out += alphabet[b % alphabet.length];
+    }
+  }
+  return out;
 };
 function aiStrengthOf(body, fallback = 'normal') {
   const v = body.ai_strength == null ? fallback : body.ai_strength;
@@ -1201,7 +1251,7 @@ async function joinGameRoom(env, user, room, mode, replaceAi = false) {
     await run(env, `UPDATE game_room_members SET role='spectator',ai_slot=NULL WHERE room_id=?1 AND user_id=?2`, room.id, user.id);
     return json(200, { ok: true, replaced_ai: false, room: await gameRoomView(env, await loadGameRoom(env, room.id), user) });
   }
-  let replacedAiSlot = mine?.ai_slot ?? null;
+  let replacedAiSlot = mine?.ai_slot ?? null; let aiDecremented = false;
   if (mode === 'player' && (!mine || mine.role !== 'player')) {
     const row = await first(env, `SELECT COUNT(*) AS c FROM game_room_members WHERE room_id=?1 AND role='player'`, room.id);
     const humans = row?.c ?? 0;
@@ -1213,16 +1263,28 @@ async function joinGameRoom(env, user, room, mode, replaceAi = false) {
         'UPDATE game_rooms SET ai_fillers=ai_fillers-1,updated_at=?1 WHERE id=?2 AND ai_fillers>0',
         nowIso(), room.id);
       if (!dec.meta?.changes) return fail(409, 'room_full', 'Dieser Spielraum ist voll.');
-      replacedAiSlot = room.ai_fillers;
+      replacedAiSlot = room.ai_fillers; aiDecremented = true;
       room = await loadGameRoom(env, room.id);
     }
   } else if (mode === 'spectator' && !mine) {
     const row = await first(env, `SELECT COUNT(*) AS c FROM game_room_members WHERE room_id=?1 AND role='spectator'`, room.id);
     if ((row?.c ?? 0) >= 100) return fail(409, 'room_full', 'Zuschauer-Plätze sind voll.');
   }
-  await run(env, `INSERT INTO game_room_members(room_id,user_id,role,ai_slot) VALUES(?1,?2,?3,?4)
+  // Snapshot 52 (KI7): Kapazitaet atomar im INSERT pruefen - Zaehlen
+  // + Einfuegen als zwei Schritte liess parallele Beitritte den Raum
+  // ueber max_players/Zuschauer-Kappe fuellen. Mitglieder duerfen
+  // ihre Rolle weiter wechseln (EXISTS-Zweig).
+  const cap = mode === 'player' ? room.max_players : 100;
+  const ins = await run(env, `INSERT INTO game_room_members(room_id,user_id,role,ai_slot)
+    SELECT ?1,?2,?3,?4 WHERE EXISTS(SELECT 1 FROM game_room_members WHERE room_id=?1 AND user_id=?2 AND role=?3)
+      OR (SELECT COUNT(*) FROM game_room_members WHERE room_id=?1 AND role=?3) < ?5
     ON CONFLICT(room_id,user_id) DO UPDATE SET role=excluded.role,ai_slot=excluded.ai_slot`,
-    room.id, user.id, mode, mode === 'player' ? replacedAiSlot : null);
+    room.id, user.id, mode, mode === 'player' ? replacedAiSlot : null, cap);
+  if (!ins.meta?.changes) {
+    // Bot-Platz zurueckgeben, wenn der Beitritt doch nicht stattfand.
+    if (aiDecremented) { try { await run(env, 'UPDATE game_rooms SET ai_fillers=ai_fillers+1,updated_at=?1 WHERE id=?2', nowIso(), room.id); } catch { /* egal */ } }
+    return fail(409, 'room_full', 'Dieser Spielraum ist voll.');
+  }
   return json(200, { ok: true, replaced_ai: replacedAiSlot != null && mode === 'player',
     ai_slot: mode === 'player' ? replacedAiSlot : null,
     room: await gameRoomView(env, room, user) });
@@ -1250,7 +1312,7 @@ async function gameRooms(env, req, user, body, path, method, url) {
     if (!isStr(body.game_type) || !GAME_ROOM_CATALOG[body.game_type]) return fail(400, 'invalid_game', 'Ungültiges Spiel. Bitte eines der 57 Spiele wählen.');
     const [gameMin, gameMax] = GAME_ROOM_CATALOG[body.game_type];
     const title = body.title == null ? '' : (isStr(body.title) ? body.title.trim() : null);
-    if (title === null || [...title].length > 80) return fail(400, 'invalid_title', 'Titel: bitte höchstens 80 Zeichen.');
+    if (title === null || [...title].length > 80 || hasControlChars(title)) return fail(400, 'invalid_title', 'Titel: bitte höchstens 80 Zeichen.');
     const visibility = body.visibility == null ? 'code' : body.visibility;
     if (!['public', 'code'].includes(visibility)) return fail(400, 'invalid_visibility', 'Ungültige Sichtbarkeit.');
     const maxPlayers = body.max_players == null ? gameMax : body.max_players;
@@ -1378,8 +1440,12 @@ async function gameRooms(env, req, user, body, path, method, url) {
       : (body.params && typeof body.params === 'object' && !Array.isArray(body.params)) ? body.params : body;
     // Text-Spielzuege (Wort/Stadt-Land-Fluss/Tippen) serverseitig
     // moderieren wie den Chat - direkter API-Aufruf umgeht nichts.
+    // Snapshot 52 (KI7): Text-Zuege hart kappen, bevor sie im
+    // Engine-Zustand landen (vorher bis 32-KB-Body je Zug/Antwort).
+    if (Array.isArray(params.answers) && params.answers.length > 20) return fail(400, 'invalid_action', 'Zu viele Antworten.');
     const texts = [params.text, ...(Array.isArray(params.answers) ? params.answers : [])]
       .filter((x) => isStr(x) && x.trim());
+    if (texts.some((x) => [...x].length > 500)) return fail(400, 'invalid_action', 'Spielzug-Text: bitte höchstens 500 Zeichen.');
     for (const text of texts) {
       const mod = await moderate(env, user, text.slice(0, 500), 'chat');
       if (!mod.allowed) return moderationFail(mod);
@@ -1585,6 +1651,15 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
     // everything below needs a verified adult session
     const user = await requireUser(env, req);
     if (!user) return fail(401, 'login_required', 'Bitte anmelden.');
+    // Snapshot 52 (KI7): Strike-Sperre auch hier (Defense in Depth zum
+    // Router-Gate) - bestehende Sitzung darf nicht weiter alles nutzen.
+    // /api/me (Sperr-Anzeige/Einspruch) und Logout bleiben offen.
+    if (!isMainAdmin(user) && user.suspended_until
+        && String(user.suspended_until).replace(' ', 'T') > nowIso()
+        && !((path === '/api/me' && method === 'GET') || path === '/api/logout' || path === '/api/logout-all')) {
+      const until = new Date(String(user.suspended_until).replace(' ', 'T'));
+      return fail(403, 'suspended', '🚫 Konto gesperrt' + (Number.isNaN(until.getTime()) ? '.' : ' bis ' + until.toLocaleString('de-DE') + '.'));
+    }
 
     if (path === '/api/me' && method === 'GET') return json(200, { ok: true, user: publicUser(user, { self: true }) });
     if (path === '/api/me/profile' && method === 'PATCH') return patchProfile(env, req, user, body);
@@ -1776,6 +1851,9 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
           await run(env, 'DELETE FROM sessions WHERE user_id=?1', target.id);
         } else if (action === 'unban') {
           await run(env, 'UPDATE users SET is_banned=0, ban_reason=NULL WHERE id=?1', target.id);
+          // Snapshot 52 (KI7): Entsperren muss auch eine laufende
+          // Strike-Sperre aufheben, sonst bleibt das Konto gesperrt.
+          try { await run(env, 'UPDATE users SET suspended_until=NULL, suspension_kind=NULL WHERE id=?1', target.id); } catch { /* Spalten legt Router an */ }
         } else if (action === 'role') {
           const role = isStr(body.role) ? body.role : '';
           if (!(role in ROLES)) return fail(400, 'invalid_role', 'Ungültiger Rang.');

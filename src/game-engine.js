@@ -7,6 +7,7 @@
 // "Bot Tim"/"Bot Lisa" usw. Staerke nur leicht|normal (Standard
 // normal = normales Spielerniveau, keine ueberstarke KI, kein
 // Hellsehen: Bots nutzen nur oeffentliche Infos + Fehlerquoten).
+import { classifyText } from './moderation.js'; // Snapshot 52: Freitext im Spiel moderieren (nur Block, Verwarnung braucht env/Nutzer im Handler)
 export const BOT_NAMES=['Bot Tim','Bot Lisa','Bot Max','Bot Mia','Bot Ben','Bot Emma','Bot Paul','Bot Lena','Bot Finn','Bot Sara','Bot Leon','Bot Anna','Bot Jonas','Bot Marie','Bot Luca','Bot Sophie','Bot Noah','Bot Laura','Bot Elias','Bot Nina'];
 // --- Live-Spiele: servergeführter, synchroner Spielstand (eigener Stil) ---
 // Snapshot 44 (KI6): Definitionen exakt wie Frontend-Katalog
@@ -96,7 +97,7 @@ function gamePlayCore(st,me,idx,isHost,action,body,awards){
  const fail=(m,c=400)=>({error:{status:c,code:c===404?'action_not_found':c===403?'forbidden':'invalid_move',error:m}});
  const ids=st.players.filter(p=>!p.left).map(p=>p.seat);
  const add=(uid,pts,win)=>{if(pts)st.scores[uid]=(st.scores[uid]||0)+pts;awards.push([uid,pts||0,!!win])};
- const nextTurn=(step=1)=>{const n=st.players.length;st.turn=((st.turn+step)%n+n)%n;let guard=0;while(st.players[st.turn]?.left&&guard++<10)st.turn=(st.turn+1)%n};
+ const nextTurn=(step=1)=>{const n=st.players.length;st.turn=((st.turn+step)%n+n)%n;let guard=0;while(st.players[st.turn]?.left&&guard++<st.players.length)st.turn=(st.turn+1)%n};
  const winGame=(uid,msg,pts=15)=>{st.winner_seat=uid;st.message=msg;add(uid,pts,true);return {ok:true,status:'ended'}};
  const myTurn=()=>st.turn===idx;
  // Quiz-like
@@ -130,6 +131,10 @@ function gamePlayCore(st,me,idx,isHost,action,body,awards){
   if(action==='next'){if(!isHost)return fail('Nur Host.',403);st.round++;st.go_at=new Date(Date.now()+2000+gameRandom(4000)).toISOString();st.times={};st.revealed=false;st.message='Warte auf GO …';return {ok:true}}
  }
  if(st.type==='word'&&action==='guess'){
+  // Snapshot 52: Rateversuch wird allen gezeigt - verbotener Text
+  // wird nicht gespeichert/angezeigt; Liste bleibt begrenzt.
+  if(classifyText(String(body.text||''),'chat').action!=='allow')return fail('🚫 Blockiert: Dieser Text ist in Flivanto verboten.',403);
+  if(st.guesses.length>=200)return fail('Zu viele Rateversuche.',409);
   const g=gameNorm(body.text);st.guesses.push({name:me.display_name||me.username,text:String(body.text||'').slice(0,40)});
   if(g===gameNorm(st.secret))return winGame(me.seat,'🏆 Wort erraten: '+st.secret,15);
   st.message='Nicht richtig – weiter raten';return {ok:true};
@@ -143,7 +148,9 @@ function gamePlayCore(st,me,idx,isHost,action,body,awards){
   st.message='Buchstabe '+letter+' · Fehler '+st.wrong+'/8';return {ok:true};
  }
  if(st.type==='citycountry'){
-  if(action==='submit'){const ans=Array.isArray(body.answers)?body.answers:[];st.answers[me.seat]=st.categories.map((_,i)=>String(ans[i]||'').trim().slice(0,40));st.message='Antworten abgegeben: '+Object.keys(st.answers).length+'/'+ids.length;return {ok:true}}
+  if(action==='submit'){if(st.revealed)return fail('Schon aufgelöst.',409);const ans=Array.isArray(body.answers)?body.answers:[];
+   // Snapshot 52: Antworten werden nach Aufloesung allen gezeigt.
+   if(ans.some(a=>classifyText(String(a||''),'chat').action!=='allow'))return fail('🚫 Blockiert: Eine Antwort enthält verbotene Inhalte.',403);st.answers[me.seat]=st.categories.map((_,i)=>String(ans[i]||'').trim().slice(0,40));st.message='Antworten abgegeben: '+Object.keys(st.answers).length+'/'+ids.length;return {ok:true}}
   if(action==='next'){if(!isHost)return fail('Nur Host.',403);
    if(!st.revealed){st.revealed=true;st.categories.forEach((_,ci)=>{const vals={};Object.entries(st.answers).forEach(([uid,ans])=>{const v=gameNorm(ans[ci]);if(v&&gameNorm(ans[ci]).startsWith(gameNorm(st.letter)))vals[v]=(vals[v]||0)+1});
     Object.entries(st.answers).forEach(([uid,ans])=>{const v=gameNorm(ans[ci]);if(v&&v.startsWith(gameNorm(st.letter)))add(uid,vals[v]===1?10:5)})});st.message='Aufgelöst – Punkte vergeben';return {ok:true}}
@@ -312,7 +319,7 @@ function gamePlayCore(st,me,idx,isHost,action,body,awards){
  }
  if(st.type==='domino'){
   if(!myTurn())return fail('Nicht dein Zug.',409);const hand=st.hands[me.seat];
-  if(action==='draw'){if(st.deck.length)hand.push(st.deck.pop());else{st.passes++;if(st.passes>=st.players.length){const best=st.players.map(p=>[p.seat,hand.length]).sort((a,b)=>a[1]-b[1])[0];return winGame(best[0],'🏆 Domino beendet',15)}}
+  if(action==='draw'){if(st.deck.length)hand.push(st.deck.pop());else{st.passes++;if(st.passes>=st.players.length){const best=st.players.map(p=>[p.seat,(st.hands[p.seat]||[]).length]).sort((a,b)=>a[1]-b[1])[0];return winGame(best[0],'🏆 Domino beendet',15)}}
    nextTurn();st.message='Stein gezogen / gepasst';return {ok:true}}
   if(action==='play'){const i=Number(body.index),tile=hand[i],side=body.side==='left'?'left':'right';if(!tile)return fail('Stein wählen.');
    const end=side==='left'?st.chain[0][0]:st.chain[st.chain.length-1][1];
@@ -419,7 +426,7 @@ function gamePlayCore(st,me,idx,isHost,action,body,awards){
  }
  if(st.type==='flappy'){
   if(action==='tap'){const bird=st.birds[me.seat];if(!bird.alive)return fail('Abgestürzt – Host startet neu.',409);bird.y=Math.max(0,bird.y-14);return {ok:true}}
-  if(action==='tick'){st.obstacle.x-=8;let scored=false;
+  if(action==='tick'){const nowMs=Date.now();if(nowMs-(st.last_tick||0)<250)return fail('Zu schnell – kurz warten.',429);st.last_tick=nowMs;st.obstacle.x-=8;let scored=false;
    if(st.obstacle.x<10){st.obstacle={x:90,gap:25+gameRandom(50)};scored=true}
    Object.entries(st.birds).forEach(([uid,bird])=>{if(!bird.alive)return;bird.y+=7;
     if(bird.y>100||bird.y<0)bird.alive=false;
@@ -502,6 +509,10 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
   const idx = st.players.findIndex((p) => p.seat === String(seat));
   if (idx < 0 && !(action === 'finish' && isHost)) return { error: { status: 403, code: 'not_a_player', error: 'Du hast keinen Spielplatz in diesem Spiel.' } };
   const me = st.players[idx];
+  // Snapshot 52: Ausgeschiedene/verlassene Sitze spielen nicht weiter
+  // (Aktionen-Liste war leer, Direkt-API ging trotzdem). Host darf
+  // das Spiel weiter beenden.
+  if (me?.left && action !== 'finish') return { error: { status: 403, code: 'player_left', error: 'Du hast dieses Spiel verlassen.' } };
   const fail = (m, c = 400) => ({ error: { status: c, code: c === 403 ? 'forbidden' : 'invalid_move', error: m } });
   const active = st.players.filter((p) => !p.left);
   if (action === 'finish') {
@@ -522,7 +533,7 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
     st.dice = 1 + gameRandom(6); st.movable = ludoMovable(st, idx, st.dice);
     if (!st.movable.length) {
       st.message = `🎲 ${st.dice} – keine Figur kann ziehen`;
-      if (st.dice !== 6) { do { st.turn = (st.turn + 1) % st.players.length; } while (st.players[st.turn]?.left); }
+      if (st.dice !== 6) { let g=0; do { st.turn = (st.turn + 1) % st.players.length; } while (st.players[st.turn]?.left && g++<st.players.length); }
       st.phase = 'roll';
     } else { st.phase = 'move'; st.message = `🎲 ${st.dice} – wähle eine Figur`; }
     return { ok: true, dice: st.dice };
@@ -550,7 +561,7 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
       return { ok: true, status: 'ended' };
     }
     st.message = (captured ? '💥 Figur geschlagen! ' : '') + (extra ? 'Nochmal würfeln' : 'Nächster Spieler');
-    if (!extra) { do { st.turn = (st.turn + 1) % st.players.length; } while (st.players[st.turn]?.left); }
+    if (!extra) { let g=0; do { st.turn = (st.turn + 1) % st.players.length; } while (st.players[st.turn]?.left && g++<st.players.length); }
     st.phase = 'roll'; st.dice = null; st.movable = [];
     return { ok: true };
   }
@@ -628,6 +639,7 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
   if (st.type === 'guess' && action === 'guess') {
     const n = Math.floor(Number(body.number));
     if (!(n >= 1 && n <= 100)) return fail('Zahl von 1 bis 100.');
+    if (st.guesses.length >= 500) return fail('Zu viele Rateversuche.', 409); // Snapshot 52: Liste begrenzt
     const hint = n === st.secret ? 'richtig' : n < st.secret ? 'höher' : 'niedriger';
     st.guesses.push({ seat: me.seat, user_id: me.user_id ?? null, name: playerName(me), is_ai: !!me.is_ai, number: n, hint });
     if (n === st.secret) {
