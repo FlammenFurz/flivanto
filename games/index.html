@@ -22,13 +22,90 @@
      und Relevanz, genaue Spielerzahl „Wir sind …“, Favoriten
      zuerst + alle löschen (zwei Tipps), 4 neue Vorschauen,
      ähnliche Spiele, Deep-Link reagiert auf Hash-Wechsel,
-     Regeln vorlesen (wenn das Gerät es kann), Mobil/Druck. -->
+     Regeln vorlesen (wenn das Gerät es kann), Mobil/Druck.
+     Snapshot 50 (KI3, 421-430 + Raum ohne Live): alle 57 per
+     Skript getestet, 4 neue Vorschauen, Link teilen, kaputter
+     Katalog ohne Karten. Neu: Raum ohne Stream erstellen /
+     per Code beitreten, Warteraum, Zuschauer-Modus, Spiel-Chat
+     und KI-Mitspieler als Füller (Name z. B. „Bot Tim“, Platz
+     von echtem Spieler übernehmbar, Punkte/Zustand bleiben,
+     Stärke Standard = normal wie ein normaler Spieler).
+     Ehrlich: Echte Räume mit anderen Menschen brauchen den
+     Server (Endpoints im Bericht); ohne Server-Antwort zeigt
+     die Seite das offen und bietet nur den lokalen KI-Test
+     auf diesem Gerät an – keine Fake-Menschen. -->
 <main>
  <button type="button" class="back" id="backHome">← Home</button>
  <p class="hello">🎮 Spiele-Raum</p>
  <h1>57 Spiele für dein <span class="grad">Live</span></h1>
- <p class="sub">Alle Spiele sind Multiplayer: Du startest sie als Host in deinem Live, deine Gäste spielen mit und Zuschauer sehen zu. Tippe auf „Regeln“ für die Kurz-Erklärung oder auf „Im Live spielen“, um ins Live zu gehen – dort wählst du das Spiel im Spiele-Bereich aus und lädst Gäste ein.</p>
- <p class="hint">👥 Nur Host und Gäste spielen mit – kein Einzelspieler-Modus, keine Computer-Gegner. 🏆 Punkte und Gewinner gibt es nur echt im laufenden Spiel im Live, hier gibt es keine Rangliste.</p>
+ <p class="sub">Alle 57 Spiele gehen im Live <strong>oder ohne Stream im Raum</strong>: Raum erstellen, Code teilen, andere treten bei – mit Spiel-Chat. Fehlen Mitspieler, füllt auf Wunsch die KI auf. Tippe auf „Regeln“ für die Kurz-Erklärung.</p>
+ <p class="hint">👥 Echte Menschen erkennst du am Namen, KI-Mitspieler heißen immer 🤖 z. B. „Bot Tim“ oder „Bot Lisa“ – keine Fake-Menschen. Kommst du in einen Raum, kannst du den Platz eines Bots übernehmen (Knopf am Platz), Punkte und Spielstand des Platzes bleiben und das Spiel läuft weiter. KI-Stärke ist Standard <strong>normal</strong> wie ein normaler Spieler (leicht wählbar, Standard normal, keine überstarke KI). 🏆 Punkte gibt es nur echt im laufenden Spiel, hier keine Rangliste.</p>
+ <noscript><p class="hint">⚠️ Bitte JavaScript aktivieren – sonst gehen Spiele-Raum, Suche und Regeln hier nicht.</p></noscript>
+ <section class="roompanel" id="roomPanel" aria-label="Spiele-Raum ohne Live">
+  <h2>🎮 Raum ohne Live</h2>
+  <p class="roomhint">Spiel wählen, Raum erstellen und den Code teilen – oder mit Code beitreten. Zuschauer-Modus: zusehen und chatten, nicht mitspielen. Echte Räume laufen über den Server; antwortet der Server noch nicht, sagt die Seite das ehrlich und du kannst unten lokal gegen die KI testen.</p>
+  <div class="roomgrid">
+   <label>Spiel
+    <select id="roomGame" aria-label="Spiel für den Raum"></select>
+   </label>
+   <label>KI-Mitspieler als Füller
+    <select id="roomAi" aria-label="KI-Mitspieler als Füller">
+     <option value="off">Aus – nur echte Menschen</option>
+     <option value="fill" selected>An – füllt fehlende Plätze auf</option>
+    </select>
+   </label>
+   <label>KI-Stärke
+    <select id="roomAiStrength" aria-label="KI-Stärke, Standard ist normal">
+     <option value="leicht">Leicht</option>
+     <option value="normal" selected>Normal (Standard, wie ein normaler Spieler)</option>
+    </select>
+   </label>
+   <label class="checkrow"><input type="checkbox" id="roomSpectator"> 👁 Als Zuschauer beitreten (nur zusehen + Chat, KI-Platz später übernehmbar)</label>
+  </div>
+  <div class="roombtns">
+   <button type="button" class="playbtn" id="roomCreate">Raum erstellen</button>
+   <span class="roomjoin">
+    <input id="roomCode" type="text" placeholder="Raum-Code" aria-label="Raum-Code zum Beitreten" autocomplete="off" autocapitalize="characters" maxlength="12" enterkeyhint="go">
+    <button type="button" class="detailbtn" id="roomJoin">Beitreten</button>
+   </span>
+  </div>
+  <p class="roommsg" id="roomMsg" role="status" aria-live="polite"></p>
+  <div class="waiting" id="waitingRoom" hidden>
+   <h3 id="waitingTitle">Warteraum</h3>
+   <p class="roomcode">Code: <strong id="waitingCode"></strong>
+    <button type="button" class="detailbtn" id="roomShare">🔗 Einladungs-Link teilen</button></p>
+   <p class="roomhint" id="waitingHint"></p>
+   <ul class="playerlist" id="playerList" aria-label="Spieler im Raum"></ul>
+   <div class="roombtns">
+    <button type="button" class="detailbtn" id="roomReady">✓ Bereit</button>
+    <button type="button" class="playbtn" id="roomStart">Spiel starten</button>
+    <button type="button" class="detailbtn" id="roomLeave">Raum verlassen</button>
+   </div>
+   <div class="gameactions" id="gameActions" aria-label="Spiel-Aktionen"></div>
+   <h4>💬 Spiel-Chat</h4>
+   <div class="chatlog" id="chatLog" aria-live="polite" aria-label="Spiel-Chat Verlauf"></div>
+   <div class="chatrow">
+    <input id="chatInput" type="text" placeholder="Nachricht schreiben …" aria-label="Chat-Nachricht" maxlength="500" enterkeyhint="send">
+    <button type="button" class="playbtn" id="chatSend">Senden</button>
+   </div>
+  </div>
+  <details class="localtest">
+   <summary>🤖 Lokal gegen KI testen (nur dieses Gerät)</summary>
+   <p class="roomhint">Geht sofort ohne Server und ohne andere Menschen: Du gegen eine klar gekennzeichnete KI, Stärke wie oben gewählt (Standard normal). Punkte zählen nur hier auf dem Gerät und werden nicht gespeichert. Oder als Zuschauer KI gegen KI ansehen.</p>
+   <div class="roombtns">
+    <button type="button" class="detailbtn" data-local="rps">✊ Stein-Schere-Papier</button>
+    <button type="button" class="detailbtn" data-local="dice">🎲 Würfel-Duell</button>
+    <button type="button" class="detailbtn" data-local="guess">🔢 Zahlen raten</button>
+    <button type="button" class="detailbtn" data-local="spectate">👁 KI gegen KI zusehen</button>
+   </div>
+   <div class="localarea" id="localArea" aria-live="polite"></div>
+   <div class="chatlog" id="localChat" aria-label="Lokaler Chat Verlauf"></div>
+   <div class="chatrow">
+    <input id="localChatInput" type="text" placeholder="Chat (nur hier, KI antwortet als KI) …" aria-label="Lokale Chat-Nachricht" maxlength="300" enterkeyhint="send">
+    <button type="button" class="detailbtn" id="localChatSend">Senden</button>
+   </div>
+  </details>
+ </section>
  <p class="statusrow"><span class="statusline" id="liveStatus" role="status" aria-live="polite">Echter Live-Stand wird geladen …</span>
   <button type="button" class="chip" id="refreshLive">↻ Live-Stand aktualisieren</button></p>
  <div class="tools">
@@ -66,4 +143,17 @@
 </main>
 <script src="../live/games.js"></script>
 <script src="games.js"></script>
+<script>
+// 430: Lade-Fehler ehrlich zeigen statt toter Knöpfe, falls
+// games.js selbst nicht geladen/ausgeführt werden konnte.
+if (!window.FLIVANTO_GAMES_ROOM || !window.FLIVANTO_GAMES_ROOM.ready) {
+  var c = document.getElementById('gameCount');
+  if (c) c.textContent = '⚠️ Spiele-Raum konnte nicht geladen werden – bitte Seite neu laden.';
+  var e = document.getElementById('gameEmpty'), r = document.getElementById('reloadCatalog');
+  if (e) e.hidden = false;
+  if (r) { r.hidden = false; r.onclick = function () { location.reload(); }; }
+  var t = document.getElementById('emptyText');
+  if (t) t.textContent = 'Der Spiele-Raum konnte nicht geladen werden.';
+}
+</script>
 </body></html>

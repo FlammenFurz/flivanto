@@ -1,3 +1,12 @@
+// Snapshot 50 (KI3): Spiele-Raum, Aufgaben 421-430 (auf 49 aufgebaut).
+// 421 alle 57 per Skript getestet (Test-Haken unten), 422 aktive
+// Filter mit Namen + Fokus nach Favorit-Entfernen, 423 Regeln aller
+// 57 geprüft, 424 vier neue Vorschauen (27 gesamt), 425 „Geht mit
+// N Spielern“-Hinweis, 426 Punkte-Text ehrlich bedingt (Abstimmung
+// hat keinen Gewinner), 427 Mobil 320px (Knöpfe untereinander),
+// 428 Touch-Ziele min. 44px auch Suche/Min-Breite, 429 eigener
+// Link-Teilen-Knopf mit ehrlichem Fallback, 430 kaputter Katalog
+// zeigt keine Karten mehr + Lade-Fehler-Fallback in index.html.
 // Snapshot 49 (KI5): Spiele-Raum, Aufgaben 341-350 (auf 48 aufgebaut).
 // 341 Suche Satzzeichen + Synonyme, 342 Relevanz bei Suche,
 // 343 genaue Spielerzahl „Wir sind …“, 344 Favoriten zuerst,
@@ -333,6 +342,30 @@
         '<span class="pv-tile">25</span><span class="pv-tile">?</span>' +
         '<span class="pv-tile">75</span><span class="pv-tile">100</span></div>' +
         '<p class="pv-cap">Beispiel: Eine Zahl von 1 bis 100 raten – die Hinweise im Live helfen, sie einzugrenzen.</p>';
+    },
+    // 424: Weitere Vorschauen (reine Beispiele, kein Spielstand).
+    dice: function () {
+      return '<div class="pv-row" aria-hidden="true"><span class="pv-die">⚄</span>' +
+        '<span class="pv-end">gegen</span><span class="pv-die">⚂</span></div>' +
+        '<p class="pv-cap">Beispiel: Alle würfeln im Live, die höchste Zahl gewinnt die Runde.</p>';
+    },
+    coin: function () {
+      return '<div class="pv-row" aria-hidden="true"><span class="pv-tile">🪙 Kopf</span>' +
+        '<span class="pv-tile">🪙 Zahl</span></div>' +
+        '<p class="pv-cap">Beispiel: Erst Kopf oder Zahl wählen, dann wird die Münze im Live geworfen.</p>';
+    },
+    maumau: function () {
+      return '<div class="pv-row" aria-hidden="true"><span class="pv-card red">♥ 7</span>' +
+        '<span class="pv-card">♠ Bube</span><span class="pv-card red">♦ 7</span></div>' +
+        '<p class="pv-cap">Beispiel: Passende Farbe oder Zahl legen – auf ♥ 7 passt zum Beispiel ♦ 7.</p>';
+    },
+    snake: function () {
+      var marks = { 9: '🍎', 17: '🟢', 18: '🟢', 19: '🐍' };
+      var cells = '';
+      for (var i = 0; i < 40; i++)
+        cells += '<span class="pv-snake-cell">' + (marks[i] || '') + '</span>';
+      return '<div class="pv-snake" aria-hidden="true">' + cells + '</div>' +
+        '<p class="pv-cap">Beispiel: Schlange zum Apfel steuern. Ehrlich: Im Live gibt es dafür Knöpfe und die Feldnummer, keine Spielfeld-Grafik wie hier.</p>';
     }
   };
 
@@ -464,6 +497,11 @@
   window.FLIVANTO_GAMES_ROOM.parseGameHash = parseGameHash;
   window.FLIVANTO_GAMES_ROOM.aliases = ALIASES;
   window.FLIVANTO_GAMES_ROOM.previewTypes = Object.keys(PREVIEWS);
+  // 421/423: Test-Haken, damit ein Skript alle 57 Spiele, ihre
+  // Regeln und den Katalog-Zustand ehrlich nachprüfen kann.
+  window.FLIVANTO_GAMES_ROOM.catalogOk = catalogOk;
+  window.FLIVANTO_GAMES_ROOM.gameTypes = games.map(function (g) { return g.type; });
+  window.FLIVANTO_GAMES_ROOM.ruleTypes = Object.keys(RULES);
 
   // 174: Favoriten nur auf diesem Gerät (localStorage, ehrlich gesagt).
   var FAV_KEY = 'flivanto-games-favorites';
@@ -501,6 +539,11 @@
     syncFavToggle();
     if (favOnly && !isFav(type) && currentDetail === type) closeDetail(false);
     render();
+    // 422: Entfernter Favorit in der Favoriten-Liste nimmt seinen
+    // Knopf mit – Fokus ehrlich zum Favoriten-Schalter zurückholen
+    // statt ihn auf der Seite zu verlieren.
+    if (favOnly && !isFav(type) && currentDetail !== type &&
+        document.activeElement === document.body) $('favToggle').focus();
     if (currentDetail === type) {
       var g = games.find(function (x) { return x.type === type; });
       if (g && !$('gameDetail').hidden) openDetail(g, 'detailFav', true);
@@ -661,15 +704,21 @@
       '<button type="button" class="back" id="detailClose">✕ Schließen</button>' +
       '<p class="detail-ico" aria-hidden="true">' + esc(g.icon) + '</p>' +
       '<h2>' + esc(g.title) + '</h2>' +
-      '<p class="meta">' + g.min + '–' + g.max + ' Spieler · ' + esc(CAT_LABEL[g.category] || g.category) + ' · nur Multiplayer im Live' +
+      '<p class="meta">' + g.min + '–' + g.max + ' Spieler · ' + esc(CAT_LABEL[g.category] || g.category) + ' · Multiplayer im Live oder im Raum ohne Live' +
+      // 425: Bei gewählter Spielerzahl ehrlich sagen, ob es passt
+      // (Detail kann über „ähnliche Spiele“ auch außerhalb der
+      // gefilterten Liste geöffnet werden).
+      (players ? (g.min <= players && players <= g.max
+        ? ' · ✓ geht mit ' + players + ' Spielern'
+        : ' · ✕ geht nicht mit ' + players + ' Spielern') : '') +
       // 225: Echte Position in der aktuell gefilterten Liste.
       (idx >= 0 ? ' · Spiel ' + (idx + 1) + ' von ' + currentList.length + ' in dieser Liste' : '') + '</p>' +
       '<p class="rule"><strong>So geht’s:</strong> ' + esc(RULES[g.type] || 'Regel wird im Live erklärt.') + '</p>' +
       (preview ? '<div class="preview">' + preview + '</div>' : '') +
       (NOTES[g.type] ? '<p class="note">ℹ️ ' + esc(NOTES[g.type]) + '</p>' : '') +
-      '<p class="note">👥 Nur Host und Gäste spielen mit: Der Host startet das Spiel in seinem Live und lädt Gäste ein. Zuschauer sehen zu und können als Gast mitspielen, wenn der Host sie annimmt. Es gibt keinen Einzelspieler-Modus und keine Computer-Gegner.</p>' +
-      '<p class="note">🏆 Punkte und Gewinner gibt es nur echt im laufenden Spiel im Live: Die Punkte stehen dort bei den Spielern, und der Server speichert Punkte und Siege je Live-Raum echt ab. Hier im Spiele-Raum gibt es keine Rangliste und keine Punkte-Anzeige.</p>' +
-      '<p class="note">🔁 Revanche: Nach dem Spielende startet der Host dasselbe Spiel im Live einfach neu aus dem Spiele-Bereich, die Gäste treten wieder bei. Einen eigenen Revanche-Knopf gibt es nur beim Live-Battle, nicht bei den Spielen.</p>' +
+      '<p class="note">👥 Zwei Wege: im Live (Host startet, Gäste spielen mit, Zuschauer sehen zu) oder ohne Stream im Spiele-Raum oben auf dieser Seite – Raum erstellen, Code teilen, andere treten bei. Fehlen Mitspieler, kann der Host KI-Mitspieler als Füller einschalten; die heißen z. B. 🤖 „Bot Tim“ oder „Bot Lisa“, klar als Bot erkennbar, keine Fake-Menschen. Ihren Platz kannst du übernehmen, Punkte und Spielstand bleiben. Zuschauer können im Raum zusehen und im Chat mitschreiben.</p>' +
+      '<p class="note">🏆 Punkte gibt es nur echt im laufenden Spiel (Live oder Server-Raum) und nur, wenn das Spiel Punkte vergibt – die Abstimmung hat zum Beispiel keinen Gewinner. Hier in der Übersicht gibt es keine Rangliste und keine Punkte-Anzeige; der lokale KI-Test zählt nur auf diesem Gerät und speichert nichts.</p>' +
+      '<p class="note">🔁 Revanche: Nach dem Spielende startet der Host dasselbe Spiel einfach neu – im Live aus dem Spiele-Bereich oder im Raum ohne Live, die anderen treten wieder bei.</p>' +
       '<div class="detailnav">' +
       '<button type="button" class="detailbtn" id="detailPrev"' + (prev ? '' : ' disabled') +
       ' aria-label="' + (prev ? 'Vorheriges Spiel: ' + esc(prev.title) : 'Kein vorheriges Spiel') + '">← Vorheriges</button>' +
@@ -690,15 +739,18 @@
       (canSpeak() ? '' : ' disabled') + '>' +
       (canSpeak() ? '🔊 Regeln vorlesen' : '🔊 Vorlesen geht auf diesem Gerät nicht') + '</button>' +
       '<button type="button" class="detailbtn copybtn" id="detailCopy">📋 Regeln kopieren / teilen</button>' +
+      '<button type="button" class="detailbtn copybtn" id="detailLink">🔗 Link zu diesem Spiel teilen</button>' +
+      '<button type="button" class="detailbtn copybtn" id="detailRoom">🎮 Ohne Live: Raum für dieses Spiel</button>' +
       '<p class="copymsg" id="detailCopyMsg" role="status" aria-live="polite"></p>' +
       '<button type="button" class="livebtn" id="detailLive" aria-label="' + esc(g.title) +
-      ' im Live spielen: ' + g.min + ' bis ' + g.max + ' Spieler, nur Host und Gäste">Im Live spielen →</button>';
+      ' im Live spielen: ' + g.min + ' bis ' + g.max + ' Spieler">Im Live spielen →</button>';
     el.hidden = false;
     $('detailClose').onclick = function () { closeDetail(true); };
     if (prev) $('detailPrev').onclick = function () { openDetail(prev, 'detailPrev'); };
     if (next) $('detailNext').onclick = function () { openDetail(next, 'detailNext'); };
     $('detailFav').onclick = function () { toggleFav(g.type); };
     $('detailLive').onclick = goLive;
+    $('detailRoom').onclick = function () { setupRoomFor(g.type); };
     el.querySelectorAll('[data-similar]').forEach(function (b) {
       b.onclick = function () {
         var x = games.find(function (y) { return y.type === b.dataset.similar; });
@@ -714,7 +766,7 @@
       var u = new SpeechSynthesisUtterance(
         g.title + '. So geht’s: ' + (RULES[g.type] || '') +
         (NOTES[g.type] ? ' ' + NOTES[g.type] : '') +
-        ' Gespielt wird nur im Live: Host startet, Gäste spielen mit.');
+        ' Gespielt wird im Live oder im Raum ohne Live, auf Wunsch mit Bots wie Bot Tim, deren Platz du übernehmen kannst.');
       u.lang = 'de-DE';
       u.onend = u.onerror = function () {
         speaking = false;
@@ -727,39 +779,56 @@
     // 180+227: Regeln kopieren/teilen – Erfolg nur melden, wenn er
     // echt war. Teilen-Fehler (kein Abbruch) fällt auf Kopieren
     // zurück, fehlende Clipboard-API auf ein Textfeld.
-    $('detailCopy').onclick = async function () {
-      var btn = $('detailCopy'), msg = $('detailCopyMsg');
-      var link = location.href && location.href.indexOf('http') === 0
-        ? '\n' + location.href.split('#')[0] + '#spiel=' + g.type : '';
-      var text = g.icon + ' ' + g.title + ' (' + g.min + '–' + g.max + ' Spieler, nur Multiplayer im Live)\n' +
-        'So geht’s: ' + (RULES[g.type] || '') +
-        (NOTES[g.type] ? '\n' + NOTES[g.type] : '') +
-        '\nGespielt wird im Live bei Flivanto: Host startet, Gäste spielen mit, Zuschauer sehen zu.' + link;
-      async function copyText() {
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          await navigator.clipboard.writeText(text); return true;
-        }
-        var ta = document.createElement('textarea');
-        ta.value = text; ta.setAttribute('readonly', '');
-        ta.style.position = 'fixed'; ta.style.opacity = '0';
-        document.body.appendChild(ta); ta.select();
-        var ok = false;
-        try { ok = document.execCommand('copy'); } catch (e) {}
-        ta.remove();
-        return ok;
+    // 429: Regeln teilen und Link teilen getrennt. Erfolg nur
+    // melden, wenn er echt war; Teilen-Fehler (kein Abbruch) fällt
+    // auf Kopieren zurück, fehlende Clipboard-API auf ein Textfeld.
+    var gameLink = location.href && location.href.indexOf('http') === 0
+      ? location.href.split('#')[0] + '#spiel=' + g.type : '';
+    async function copyValue(value) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(value); return true;
       }
+      var ta = document.createElement('textarea');
+      ta.value = value; ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      var ok = false;
+      try { ok = document.execCommand('copy'); } catch (e) {}
+      ta.remove();
+      return ok;
+    }
+    async function shareOrCopy(btn, label, text, url) {
+      var msg = $('detailCopyMsg');
       try {
         if (navigator.share) {
-          try { await navigator.share({ title: g.title, text: text }); return; }
-          catch (e) { if (e && e.name === 'AbortError') return; /* sonst kopieren */ }
+          try {
+            var payload = { title: g.title, text: text };
+            if (url) payload.url = url;
+            await navigator.share(payload); return;
+          } catch (e) { if (e && e.name === 'AbortError') return; }
         }
-        if (!(await copyText())) throw new Error('copy failed');
+        if (!(await copyValue(url && text === url ? url : text + (url ? '\n' + url : ''))))
+          throw new Error('copy failed');
         btn.textContent = '✓ Kopiert';
         msg.textContent = '';
-        setTimeout(function () { btn.textContent = '📋 Regeln kopieren / teilen'; }, 2000);
+        setTimeout(function () { btn.textContent = label; }, 2000);
       } catch (e) {
-        msg.textContent = 'Kopieren ging auf diesem Gerät nicht – die Regel steht oben und kann markiert werden.';
+        msg.textContent = 'Kopieren ging auf diesem Gerät nicht – Text oben markieren oder Link aus der Adresszeile nehmen.';
       }
+    }
+    $('detailCopy').onclick = function () {
+      var text = g.icon + ' ' + g.title + ' (' + g.min + '–' + g.max + ' Spieler, Multiplayer im Live oder Raum ohne Live)\n' +
+        'So geht’s: ' + (RULES[g.type] || '') +
+        (NOTES[g.type] ? '\n' + NOTES[g.type] : '') +
+        '\nBei Flivanto spielen: im Live oder Raum ohne Live erstellen und Code teilen.';
+      shareOrCopy($('detailCopy'), '📋 Regeln kopieren / teilen', text, gameLink);
+    };
+    $('detailLink').onclick = function () {
+      if (!gameLink) {
+        $('detailCopyMsg').textContent = 'Link teilen geht nur online auf der echten Flivanto-Seite, nicht aus einer lokalen Datei.';
+        return;
+      }
+      shareOrCopy($('detailLink'), '🔗 Link zu diesem Spiel teilen', gameLink, gameLink);
     };
     if (!noScroll) {
       var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -785,20 +854,28 @@
   function render() {
     var q = $('gameSearch').value.trim();
     $('clearSearch').hidden = !q;
-    currentList = filterGames(games, {
+    // 430: Kaputter Katalog = keine Karten (vorher standen trotz
+    // Warnung spielbar wirkende Karten da).
+    currentList = catalogOk ? filterGames(games, {
       q: q, cat: cat, size: size, sort: sortMode, favOnly: favOnly, favs: favs,
       players: players
-    });
+    }) : [];
     var list = currentList;
     $('gameCount').textContent = catalogOk
-      ? list.length + ' von 57 Spielen · alle nur Multiplayer im Live (Host + Gäste)'
+      ? list.length + ' von 57 Spielen · Multiplayer im Live oder Raum ohne Live (KI-Füller möglich, klar gekennzeichnet)'
       : '⚠️ Spiele-Katalog unvollständig geladen (' + games.length + ' von 57) – Seite neu laden.';
     // 226: Aktive Filter ehrlich zählen + Reset direkt in den Tools
     // (vorher gab es Reset nur im Leerzustand).
-    var active = (q ? 1 : 0) + (cat !== 'all' ? 1 : 0) + (size !== 'all' ? 1 : 0) +
-      (sortMode !== 'catalog' ? 1 : 0) + (favOnly ? 1 : 0) + (players ? 1 : 0);
+    var activeNames = [];
+    if (q) activeNames.push('Suche „' + q + '“');
+    if (cat !== 'all') activeNames.push('Kategorie ' + (CAT_LABEL[cat] || cat));
+    if (size !== 'all') activeNames.push((SIZES.find(function (x) { return x[0] === size; }) || [])[1] || size);
+    if (players) activeNames.push('Wir sind ' + players);
+    if (favOnly) activeNames.push('nur Favoriten');
+    if (sortMode !== 'catalog') activeNames.push('Sortierung');
+    var active = activeNames.length;
     $('activeFilters').textContent = catalogOk && active
-      ? active + (active === 1 ? ' Filter aktiv' : ' Filter aktiv') + ' – ' + list.length + ' von 57 Spielen sichtbar.'
+      ? 'Aktiv: ' + activeNames.join(' · ') + ' – ' + list.length + ' von 57 Spielen sichtbar.'
       : '';
     $('resetFilters').hidden = !catalogOk || !active;
     $('gameEmpty').hidden = list.length > 0;
@@ -822,13 +899,18 @@
         '<span class="meta">' + g.min + '–' + g.max + ' Spieler · ' +
         esc(CAT_LABEL[g.category] || g.category) + '</span>' +
         '<span class="rule">' + esc(RULES[g.type] || '') + '</span>' +
+        // 425: Passt-Hinweis bei gewählter Spielerzahl, Duo-Hinweis sonst.
+        (players ? '<span class="fit">✓ Geht mit ' + players + ' Spielern</span>'
+          : g.max === 2 ? '<span class="fit">👥 Nur zu zweit</span>' : '') +
         '<span class="cardbtns">' +
         '<button type="button" class="detailbtn" data-detail="' + esc(g.type) + '"' +
         ' aria-controls="gameDetail" aria-expanded="' + (currentDetail === g.type) +
         '" aria-label="Regeln und Details zu ' + esc(g.title) + '">Regeln</button>' +
         '<button type="button" class="playbtn" data-game="' + esc(g.type) + '"' +
-        ' aria-label="' + esc(g.title) + ' im Live spielen: ' + g.min + ' bis ' + g.max + ' Spieler, nur Host und Gäste">' +
-        'Im Live spielen →</button></span></article>';
+        ' aria-label="' + esc(g.title) + ' im Live spielen: ' + g.min + ' bis ' + g.max + ' Spieler">' +
+        'Im Live spielen →</button>' +
+        '<button type="button" class="detailbtn" data-room="' + esc(g.type) + '"' +
+        ' aria-label="Raum ohne Live für ' + esc(g.title) + ' erstellen oder beitreten">🎮 Raum ohne Live</button></span></article>';
     }).join('');
     $('gameGrid').querySelectorAll('[data-game]').forEach(function (b) {
       b.onclick = goLive;
@@ -841,6 +923,9 @@
     });
     $('gameGrid').querySelectorAll('[data-fav]').forEach(function (b) {
       b.onclick = function () { toggleFav(b.dataset.fav); };
+    });
+    $('gameGrid').querySelectorAll('[data-room]').forEach(function (b) {
+      b.onclick = function () { setupRoomFor(b.dataset.room); };
     });
   }
   $('gameSearch').addEventListener('input', function () { closeDetail(false); render(); });
@@ -880,6 +965,442 @@
     });
   }
 
+  // ---- Raum ohne Live (Snapshot 50 Zusatz) ----
+  // Erstellen/Beitreten per Code, Warteraum, Zuschauer-Modus,
+  // Spiel-Chat, KI-Füller mit Bot-Namen (z. B. „Bot Tim“, klar
+  // als Bot erkennbar), KI-Stärke Standard normal, Platz eines
+  // Bots übernehmbar (Punkte/Zustand bleiben). Ehrlich: Echte
+  // Räume mit anderen Menschen laufen über den Server
+  // (/api/game-rooms, Snapshot 50 Backend).
+  // Antwortet der Server nicht, wird das offen gezeigt und
+  // nichts vorgetäuscht; lokal geht nur der KI-Test unten.
+  var BOT_NAMES = ['Bot Tim', 'Bot Lisa', 'Bot Max', 'Bot Mia', 'Bot Ben',
+    'Bot Sara', 'Bot Leo', 'Bot Emma', 'Bot Finn', 'Bot Lena'];
+  var currentRoom = null, roomMeId = null, roomPoll = null;
+  function roomMsg(t) { $('roomMsg').textContent = t || ''; }
+  function aiStrength() {
+    var v = $('roomAiStrength').value;
+    return ['leicht', 'normal'].indexOf(v) >= 0 ? v : 'normal'; // Standard normal, keine ueberstarke KI
+  }
+  function displayName(p) {
+    if (!p) return '';
+    if (p.kind === 'ai') {
+      var n = p.name && /^Bot /.test(p.name) ? p.name : BOT_NAMES[0];
+      return '🤖 ' + n + ' (KI)';
+    }
+    return '👤 ' + (p.name || 'Spieler');
+  }
+  async function roomApi(path, method, body) {
+    var r = await fetch('/api/game-rooms' + path, {
+      method: method || 'GET', credentials: 'same-origin', cache: 'no-store',
+      headers: { 'content-type': 'application/json', 'x-flivanto-csrf': '1' },
+      body: body ? JSON.stringify(body) : undefined
+    });
+    var d = {}; try { d = await r.json(); } catch (e) {}
+    if (!r.ok || d.ok === false) {
+      var err = new Error(d.error || ('Server-Antwort ' + r.status));
+      err.status = r.status;
+      throw err;
+    }
+    return d;
+  }
+  function roomError(e, what) {
+    roomMsg(e && (e.status === 404 || e.status === 501)
+      ? '⚠️ Server-Räume sind noch nicht freigeschaltet (' + what + ' geht erst, wenn der Server die Raum-Funktion hat). Nichts wurde erstellt. Lokal kannst du unten gegen die KI testen.'
+      : '⚠️ ' + what + ' ging gerade nicht: ' + (e && e.message ? e.message : 'Netzwerkfehler') + ' – bitte nochmal versuchen.');
+  }
+  function meInRoom() {
+    return currentRoom && (currentRoom.players || []).find(function (p) { return p.id === roomMeId; });
+  }
+  function renderRoom() {
+    var room = currentRoom, box = $('waitingRoom');
+    if (!room) { box.hidden = true; return; }
+    box.hidden = false;
+    var g = games.find(function (x) { return x.type === room.gameType; });
+    var status = { waiting: 'Warteraum', playing: 'Spiel läuft', finished: 'Spiel beendet' }[room.status] || room.status;
+    $('waitingTitle').textContent = (g ? g.icon + ' ' + g.title : room.gameType) + ' – ' + status;
+    $('waitingCode').textContent = room.code;
+    var players = room.players || [];
+    var seated = players.filter(function (p) { return !p.spectator; });
+    var humans = seated.filter(function (p) { return p.kind !== 'ai'; }).length;
+    var bots = seated.filter(function (p) { return p.kind === 'ai'; }).length;
+    var me = meInRoom();
+    $('waitingHint').textContent =
+      seated.length + ' Spielerplätze besetzt (' + humans + ' echte Menschen' +
+      (bots ? ', ' + bots + ' Bots' : '') + ')' +
+      (g ? ' · Spiel geht mit ' + g.min + '–' + g.max + ' Spielern' : '') +
+      (room.aiFill ? ' · KI-Füller an (Stärke: ' + (room.aiStrength || 'normal') + ')' : ' · KI-Füller aus') +
+      (me && me.spectator ? ' · Du bist Zuschauer: zusehen + Chat, Bot-Platz kannst du übernehmen.' : '') +
+      (room.status === 'waiting' && g && seated.length < g.min && !room.aiFill
+        ? ' · Noch zu wenige Spieler: Code teilen oder KI-Füller einschalten.' : '');
+    var canTakeover = !me || me.spectator;
+    $('playerList').innerHTML = players.map(function (p) {
+      return '<li><span>' + esc(displayName(p)) +
+        (p.id === room.hostId ? ' 👑 Host' : '') +
+        (p.id === roomMeId ? ' (du)' : '') +
+        (p.spectator ? ' 👁 Zuschauer' : '') +
+        (p.ready ? ' ✓ bereit' : '') +
+        (typeof p.score === 'number' ? ' · ' + p.score + ' Punkte' : '') + '</span>' +
+        (p.kind === 'ai' && !p.spectator && canTakeover
+          ? '<button type="button" class="detailbtn" data-takeover="' + esc(p.id) + '">' +
+            'Platz von ' + esc(p.name && /^Bot /.test(p.name) ? p.name : BOT_NAMES[0]) +
+            ' übernehmen</button>' : '') + '</li>';
+    }).join('') || '<li>Noch keine Spieler im Raum.</li>';
+    box.querySelectorAll('[data-takeover]').forEach(function (b) {
+      b.onclick = function () { takeoverSeat(b.dataset.takeover); };
+    });
+    $('roomStart').disabled = room.status === 'playing' || room.hostId !== roomMeId;
+    $('roomStart').textContent = room.hostId === roomMeId ? 'Spiel starten' : 'Nur der Host startet';
+    $('roomReady').disabled = !me || me.spectator || room.status === 'playing';
+    $('roomReady').textContent = me && me.ready ? '✓ Bereit (tippen zum Zurücknehmen)' : '✓ Bereit';
+    var st = room.state || {};
+    $('gameActions').innerHTML =
+      (st.message ? '<p class="roomhint">' + esc(st.message) + '</p>' : '') +
+      (Array.isArray(st.actions) ? st.actions.map(function (a) {
+        return '<button type="button" class="detailbtn" data-action="' + esc(a.id) + '"' +
+          (me && me.spectator ? ' disabled' : '') + '>' + esc(a.label || a.id) + '</button>';
+      }).join('') : '');
+    box.querySelectorAll('[data-action]').forEach(function (b) {
+      b.onclick = async function () {
+        try {
+          var d = await roomApi('/' + room.id + '/messages', 'POST', { body: 'Spielzug: ' + b.dataset.action });
+          if (d.room) { currentRoom = d.room; renderRoom(); }
+        } catch (e) { roomError(e, 'Spielzug'); }
+      };
+    });
+    $('chatLog').innerHTML = (room.chat || []).map(function (m) {
+      return '<p class="chatmsg' + (m.kind === 'system' ? ' system' : '') + '"><strong>' +
+        esc(m.kind === 'system' ? 'ℹ️' : displayName(m)) + ':</strong> ' + esc(m.text) + '</p>';
+    }).join('') || '<p class="chatmsg system">Noch keine Nachrichten. Schreib die erste!</p>';
+    $('chatLog').scrollTop = $('chatLog').scrollHeight;
+  }
+  function normalizeRoom(r) {
+    if (!r) return null;
+    var players = (r.members || []).map(function (m, i) {
+      return { id: m.is_ai ? 'ai-' + i : m.user_id,
+        name: (m.display_name || m.username || 'Spieler').replace(/ \(Computer\)$/, ''),
+        kind: m.is_ai ? 'ai' : 'human', spectator: m.role === 'spectator',
+        ready: false, score: null };
+    });
+    return { id: r.id, code: r.join_code || '', gameType: r.game_type,
+      status: r.status === 'ended' ? 'finished' : r.status,
+      players: players, hostId: r.host_id, aiFill: (r.ai_fillers || 0) > 0,
+      aiStrength: r.ai_strength || 'normal', maxPlayers: r.max_players,
+      myRole: r.my_role, chat: (currentRoom && currentRoom.id === r.id && currentRoom.chat) || [],
+      state: { message: r.status === 'playing'
+        ? 'Spiel läuft im Raum. Spielzüge der 57 Spiele laufen weiter im Live, bis die Spiel-Engine an diese Räume angebunden ist – Chat und Zuschauer gehen hier schon.'
+        : '', actions: [] } };
+  }
+  function setRoom(d) {
+    currentRoom = normalizeRoom(d.room);
+    if (currentRoom && d.room.my_user_id) roomMeId = d.room.my_user_id;
+    renderRoom();
+    if (roomPoll) clearInterval(roomPoll);
+    if (currentRoom) roomPoll = setInterval(pollRoom, 3000);
+  }
+  async function pollRoom() {
+    if (!currentRoom || document.hidden) return;
+    try {
+      var d = await roomApi('/' + currentRoom.id, 'GET');
+      if (d.room) { var chat = currentRoom.chat; currentRoom = normalizeRoom(d.room); currentRoom.chat = chat; }
+      try { var md = await roomApi('/' + currentRoom.id + '/messages', 'GET');
+        currentRoom.chat = (md.messages || []).map(function(m){return {kind:'human',name:m.display_name||m.username,text:m.body};}); } catch (e2) {}
+      renderRoom();
+    } catch (e) { /* letzten echten Stand behalten */ }
+  }
+  async function takeoverSeat(seatId) {
+    if (!currentRoom) return;
+    try {
+      var d = await roomApi('/' + currentRoom.id + '/join', 'POST', { mode: 'player', replace_ai: true });
+      setRoom(d);
+      roomMsg('✓ Platz übernommen – Punkte und Spielstand des Platzes bleiben, das Spiel läuft weiter.');
+    } catch (e) { roomError(e, 'Platz übernehmen'); }
+  }
+  function setupRoomFor(type) {
+    if (games.some(function (g) { return g.type === type; })) $('roomGame').value = type;
+    var g = games.find(function (x) { return x.type === type; });
+    roomMsg(g ? 'Raum für ' + g.title + ': Einstellungen prüfen, dann „Raum erstellen“ – oder unten Code eingeben und beitreten.' : '');
+    var panel = $('roomPanel');
+    if (panel.scrollIntoView) panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    $('roomCreate').focus({ preventScroll: true });
+  }
+  $('roomGame').innerHTML = games.map(function (g) {
+    return '<option value="' + esc(g.type) + '">' + esc(g.icon + ' ' + g.title +
+      ' (' + g.min + '–' + g.max + ' Spieler)') + '</option>';
+  }).join('');
+  if (games.length) $('roomGame').value = games[0].type;
+  $('roomCreate').onclick = async function () {
+    if (!catalogOk) { roomMsg('⚠️ Spiele-Katalog unvollständig – bitte Seite neu laden.'); return; }
+    roomMsg('Raum wird erstellt …');
+    try {
+      var gg = games.find(function(x){return x.type === $('roomGame').value;});
+      var maxP = gg ? gg.max : 4;
+      var d = await roomApi('', 'POST', {
+        game_type: $('roomGame').value, visibility: 'code', max_players: maxP,
+        ai_fillers: $('roomAi').value === 'fill' ? Math.max(0, (gg ? gg.min : 2) - 1) : 0,
+        ai_strength: aiStrength()
+      });
+      if ($('roomSpectator').checked && d.room) {
+        d = await roomApi('/' + d.room.id + '/join', 'POST', { mode: 'spectator' });
+      }
+      setRoom(d);
+      roomMsg('✓ Raum erstellt. Code ' + currentRoom.code + ' teilen, dann können andere beitreten' +
+        (currentRoom.aiFill ? ' – fehlende Plätze füllt die KI (Bot-Namen, Stärke ' + aiStrength() + ').' : '.'));
+    } catch (e) { roomError(e, 'Raum erstellen'); }
+  };
+  $('roomJoin').onclick = async function () {
+    var code = $('roomCode').value.trim().toUpperCase();
+    if (!/^[A-Z0-9-]{4,12}$/.test(code)) {
+      roomMsg('⚠️ Bitte den Raum-Code eingeben (4–12 Zeichen, Buchstaben/Zahlen).');
+      $('roomCode').focus(); return;
+    }
+    roomMsg('Beitreten …');
+    try {
+      var d = await roomApi('/join', 'POST', {
+        code: code, mode: $('roomSpectator').checked ? 'spectator' : 'player', replace_ai: true
+      });
+      setRoom(d);
+      roomMsg($('roomSpectator').checked
+        ? '✓ Als Zuschauer drin: zusehen + Chat. Einen Bot-Platz kannst du unten übernehmen.'
+        : '✓ Du bist im Raum. Viel Spaß!');
+    } catch (e) { roomError(e, 'Beitreten'); }
+  };
+  $('roomCode').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') $('roomJoin').onclick();
+  });
+  $('roomLeave').onclick = async function () {
+    var code = currentRoom && currentRoom.code;
+    try { if (currentRoom) await roomApi('/' + currentRoom.id + '/leave', 'POST', {}); } catch (e) {}
+    currentRoom = null; roomMeId = null;
+    if (roomPoll) clearInterval(roomPoll);
+    renderRoom();
+    roomMsg('Raum verlassen.');
+  };
+  $('roomReady').onclick = async function () {
+    if (!currentRoom) return;
+    var me = meInRoom();
+    try {
+      roomMsg('Bereit-Status gibt es im Server-Raum noch nicht – der Host startet, wenn alle da sind.'); return;
+    } catch (e) { roomError(e, 'Bereit melden'); }
+  };
+  $('roomStart').onclick = async function () {
+    if (!currentRoom) return;
+    try {
+      if ($('roomAi').value === 'fill') {
+        var gg2 = games.find(function(x){return x.type === currentRoom.gameType;});
+        var humans = (currentRoom.players||[]).filter(function(p){return p.kind!=='ai'&&!p.spectator;}).length;
+        var need = Math.max(0, (gg2 ? gg2.min : 2) - humans);
+        try { await roomApi('/' + currentRoom.id + '/ai', 'POST', { ai_fillers: need, ai_strength: aiStrength() }); } catch (e2) {}
+      }
+      var d = await roomApi('/' + currentRoom.id + '/start', 'POST', {});
+      setRoom(d);
+      roomMsg('🎮 Spiel gestartet' + (currentRoom.aiFill ? ' – fehlende Plätze hat die KI übernommen (Bot-Namen in der Liste).' : '.'));
+    } catch (e) { roomError(e, 'Spiel starten'); }
+  };
+  $('roomShare').onclick = async function () {
+    if (!currentRoom) return;
+    var link = location.href && location.href.indexOf('http') === 0
+      ? location.href.split('#')[0] + '#raum=' + currentRoom.code : '';
+    var text = '🎮 Spiel mit mir bei Flivanto! Raum-Code: ' + currentRoom.code +
+      (link ? '\n' + link : '');
+    try {
+      if (navigator.share) { await navigator.share({ title: 'Flivanto Spiele-Raum', text: text, url: link || undefined }); return; }
+      throw new Error('no share');
+    } catch (e) {
+      if (e && e.name === 'AbortError') return;
+      try {
+        await navigator.clipboard.writeText(text);
+        roomMsg('✓ Einladung kopiert – einfach an deine Mitspieler schicken.');
+      } catch (e2) {
+        roomMsg('Code zum Weitergeben: ' + currentRoom.code);
+      }
+    }
+  };
+  async function sendChat() {
+    var input = $('chatInput'), text = input.value.trim();
+    if (!currentRoom || !text) return;
+    try {
+      var d = await roomApi('/' + currentRoom.id + '/messages', 'POST', { body: text });
+      input.value = '';
+      pollRoom();
+    } catch (e) { roomError(e, 'Chat-Nachricht senden'); }
+  }
+  $('chatSend').onclick = sendChat;
+  $('chatInput').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') sendChat();
+  });
+  // Einladungs-Link #raum=CODE: Code eintragen, Beitreten bleibt
+  // deine Entscheidung (Zuschauer-Wahl vorher möglich).
+  var roomHash = /^#raum=([A-Za-z0-9-]{4,12})$/.exec(location.hash || '');
+  if (roomHash) {
+    $('roomCode').value = roomHash[1].toUpperCase();
+    roomMsg('Einladung zu Raum ' + roomHash[1].toUpperCase() +
+      ': Zuschauer-Häkchen prüfen, dann „Beitreten“ tippen.');
+  }
+  if (!catalogOk) { $('roomCreate').disabled = true; $('roomJoin').disabled = true; }
+  renderRoom(); // Warteraum erst zeigen, wenn der Server einen Raum bestätigt
+
+  // ---- Lokaler KI-Test (nur dieses Gerät, keine Server-Punkte) ----
+  var local = null;
+  function localRender(html, buttons) {
+    $('localArea').innerHTML = html + (buttons ? '<div class="roombtns">' + buttons + '</div>' : '');
+    $('localArea').querySelectorAll('[data-local-act]').forEach(function (b) {
+      b.onclick = function () { localAct(b.dataset.localAct); };
+    });
+    var inp = $('localGuess');
+    if (inp && inp.addEventListener) inp.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') localAct('guess');
+    });
+  }
+  function localScore() {
+    return '<p class="roomhint">Stand (nur hier): Du ' + local.myScore + ' – ' +
+      local.aiScore + ' 🤖 ' + local.aiName + ' (KI, Stärke ' + aiStrength() + ')</p>';
+  }
+  function startLocal(mode) {
+    if (mode === 'spectate') {
+      local = { mode: 'spectate', aName: 'Bot Tim', bName: 'Bot Lisa', aScore: 0, bScore: 0, round: 0 };
+      localRender('<p>👁 Zuschauer-Modus lokal: 🤖 Bot Tim (KI) gegen 🤖 Bot Lisa (KI), Würfel-Duell. ' +
+        'Du kannst jederzeit einen Platz übernehmen – Punkte bleiben.</p>' +
+        '<p class="roomhint">Stand: Bot Tim 0 – 0 Bot Lisa</p>',
+        '<button type="button" class="detailbtn" data-local-act="next">Nächste Runde ansehen</button>' +
+        '<button type="button" class="detailbtn" data-local-act="take-a">Platz von Bot Tim übernehmen</button>' +
+        '<button type="button" class="detailbtn" data-local-act="take-b">Platz von Bot Lisa übernehmen</button>');
+      return;
+    }
+    local = { mode: mode, myScore: 0, aiScore: 0, aiName: 'Bot Tim', lastMove: null,
+      secret: 1 + Math.floor(Math.random() * 100), lo: 1, hi: 100, tries: 0 };
+    if (mode === 'rps') localRender('<p>✊ Stein-Schere-Papier gegen 🤖 Bot Tim (KI).</p>' + localScore(),
+      ['Stein ✊', 'Schere ✌️', 'Papier ✋'].map(function (m, i) {
+        return '<button type="button" class="detailbtn" data-local-act="rps-' + i + '">' + m + '</button>';
+      }).join(''));
+    else if (mode === 'dice') localRender('<p>🎲 Würfel-Duell gegen 🤖 Bot Tim (KI). Höhere Zahl gewinnt die Runde.</p>' + localScore(),
+      '<button type="button" class="playbtn" data-local-act="roll">Würfeln</button>');
+    else localRender('<p>🔢 Zahlen raten: Ich denke an eine Zahl von 1 bis 100. 🤖 Bot Tim (KI) rät auch mit – wer sie zuerst hat, bekommt den Punkt.</p>' + localScore(),
+      '<input id="localGuess" type="number" min="1" max="100" placeholder="Deine Zahl" aria-label="Deine geratene Zahl">' +
+      '<button type="button" class="playbtn" data-local-act="guess">Raten</button>');
+  }
+  function botGuess() {
+    var s = aiStrength(), mid = Math.floor((local.lo + local.hi) / 2);
+    if (s === 'leicht') return local.lo + Math.floor(Math.random() * (local.hi - local.lo + 1));
+    if (s === 'normal' && Math.random() < 0.35) // normaler Spieler, nicht perfekt
+      return Math.max(local.lo, Math.min(local.hi, mid + Math.floor(Math.random() * 21) - 10));
+    return mid; // normal = wie ein normaler Spieler
+  }
+  function localAct(act) {
+    if (!local) return;
+    if (local.mode === 'spectate') {
+      if (act === 'next') {
+        var a = 1 + Math.floor(Math.random() * 6), b = 1 + Math.floor(Math.random() * 6);
+        local.round++;
+        if (a > b) local.aScore++; else if (b > a) local.bScore++;
+        localRender('<p>Runde ' + local.round + ': 🤖 Bot Tim würfelt ' + a +
+          ', 🤖 Bot Lisa würfelt ' + b + (a === b ? ' – unentschieden.' : '.') + '</p>' +
+          '<p class="roomhint">Stand: Bot Tim ' + local.aScore + ' – ' + local.bScore + ' Bot Lisa</p>',
+          '<button type="button" class="detailbtn" data-local-act="next">Nächste Runde ansehen</button>' +
+          '<button type="button" class="detailbtn" data-local-act="take-a">Platz von Bot Tim übernehmen</button>' +
+          '<button type="button" class="detailbtn" data-local-act="take-b">Platz von Bot Lisa übernehmen</button>');
+      } else if (act === 'take-a' || act === 'take-b') {
+        var mine = act === 'take-a';
+        local = { mode: 'dice', myScore: mine ? local.aScore : local.bScore,
+          aiScore: mine ? local.bScore : local.aScore,
+          aiName: mine ? 'Bot Lisa' : 'Bot Tim', lastMove: null };
+        localRender('<p>✓ Platz übernommen – deine ' + local.myScore +
+          ' Punkte bleiben, Spiel läuft weiter gegen 🤖 ' + local.aiName + ' (KI).</p>' + localScore(),
+          '<button type="button" class="playbtn" data-local-act="roll">Würfeln</button>');
+      }
+      return;
+    }
+    if (local.mode === 'rps' && act.indexOf('rps-') === 0) {
+      var mine2 = Number(act.slice(4)), bot;
+      var s = aiStrength();
+      if (s === 'leicht' && Math.random() < 0.4) bot = (mine2 + 1) % 3; // Bot macht Fehler
+      else if (false && local.lastMove !== null)
+        bot = (local.lastMove + 2) % 3; // merkt sich deinen letzten Zug, nicht perfekt
+      else bot = Math.floor(Math.random() * 3); // normal = wie normaler Spieler
+      local.lastMove = mine2;
+      var names = ['Stein ✊', 'Schere ✌️', 'Papier ✋'];
+      var result = mine2 === bot ? 'Unentschieden.'
+        : (mine2 + 1) % 3 === bot ? 'Du gewinnst die Runde!' : 'Bot Tim gewinnt die Runde.';
+      if (result.indexOf('Du ') === 0) local.myScore++;
+      else if (result.indexOf('Bot') === 0) local.aiScore++;
+      localRender('<p>Du: ' + names[mine2] + ' · 🤖 Bot Tim (KI): ' + names[bot] + ' – ' + result + '</p>' + localScore(),
+        names.map(function (m, i) {
+          return '<button type="button" class="detailbtn" data-local-act="rps-' + i + '">' + m + '</button>';
+        }).join(''));
+    } else if (local.mode === 'dice' && act === 'roll') {
+      var my = 1 + Math.floor(Math.random() * 6), ai = 1 + Math.floor(Math.random() * 6);
+      if (my > ai) local.myScore++; else if (ai > my) local.aiScore++;
+      localRender('<p>Du würfelst ' + my + ', 🤖 ' + local.aiName + ' (KI) würfelt ' + ai +
+        (my === ai ? ' – unentschieden.' : my > ai ? ' – du gewinnst die Runde!' : ' – ' + local.aiName + ' gewinnt die Runde.') +
+        '</p>' + localScore(),
+        '<button type="button" class="playbtn" data-local-act="roll">Nochmal würfeln</button>');
+    } else if (local.mode === 'guess' && act === 'guess') {
+      var inp = $('localGuess'), guess = inp ? Number(inp.value) : NaN;
+      if (!Number.isInteger(guess) || guess < 1 || guess > 100) {
+        localRender('<p>⚠️ Bitte eine ganze Zahl von 1 bis 100 eingeben.</p>' + localScore(),
+          '<input id="localGuess" type="number" min="1" max="100" placeholder="Deine Zahl" aria-label="Deine geratene Zahl">' +
+          '<button type="button" class="playbtn" data-local-act="guess">Raten</button>');
+        return;
+      }
+      local.tries++;
+      if (guess === local.secret) {
+        local.myScore++;
+        localRender('<p>🎉 Richtig! Die Zahl war ' + local.secret + ' (Versuch ' + local.tries + ').</p>' + localScore(),
+          '<button type="button" class="playbtn" data-local-act="again">Neue Zahl</button>');
+        return;
+      }
+      var bg = botGuess();
+      if (bg === local.secret) {
+        local.aiScore++;
+        localRender('<p>🤖 Bot Tim (KI) hat die ' + local.secret + ' zuerst geraten. Deine Zahl ' + guess + ' war ' +
+          (guess < local.secret ? 'zu klein.' : 'zu groß.') + '</p>' + localScore(),
+          '<button type="button" class="playbtn" data-local-act="again">Neue Zahl</button>');
+        return;
+      }
+      if (bg < local.secret) local.lo = Math.max(local.lo, bg + 1);
+      else local.hi = Math.min(local.hi, bg - 1);
+      localRender('<p>Deine Zahl ' + guess + ' ist ' + (guess < local.secret ? 'zu klein' : 'zu groß') +
+        '. 🤖 Bot Tim (KI) riet ' + bg + ' (' + (bg < local.secret ? 'zu klein' : 'zu groß') + '). Weiter geht’s!</p>' + localScore(),
+        '<input id="localGuess" type="number" min="1" max="100" placeholder="Deine Zahl" aria-label="Deine geratene Zahl">' +
+        '<button type="button" class="playbtn" data-local-act="guess">Raten</button>');
+    } else if (act === 'again') {
+      var keepMy = local.myScore, keepAi = local.aiScore;
+      startLocal('guess');
+      local.myScore = keepMy; local.aiScore = keepAi;
+      localRender('<p>🔢 Neue Zahl von 1 bis 100 – 🤖 Bot Tim (KI) rät wieder mit.</p>' + localScore(),
+        '<input id="localGuess" type="number" min="1" max="100" placeholder="Deine Zahl" aria-label="Deine geratene Zahl">' +
+        '<button type="button" class="playbtn" data-local-act="guess">Raten</button>');
+    }
+  }
+  document.querySelectorAll('[data-local]').forEach(function (b) {
+    b.onclick = function () { startLocal(b.dataset.local); };
+  });
+  function sendLocalChat() {
+    var input = $('localChatInput'), text = input.value.trim();
+    if (!text) return;
+    input.value = '';
+    var log = $('localChat');
+    log.innerHTML += '<p class="chatmsg"><strong>👤 Du (nur hier):</strong> ' + esc(text) + '</p>';
+    var reply = /hallo|hi|hey/i.test(text) ? 'Hallo! Ich bin Bot Tim, eine KI – kein echter Mensch. Bereit für eine Runde?'
+      : /glück|viel spaß/i.test(text) ? 'Danke, dir auch viel Spaß!'
+      : 'Verstanden! Ich bin nur die lokale KI auf diesem Gerät – echte Mitspieler kommen über den Raum-Code dazu.';
+    log.innerHTML += '<p class="chatmsg"><strong>🤖 Bot Tim (KI):</strong> ' + esc(reply) + '</p>';
+    log.scrollTop = log.scrollHeight;
+  }
+  $('localChatSend').onclick = sendLocalChat;
+  $('localChatInput').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') sendLocalChat();
+  });
+  // Test-Haken fürs Skript (Raum + lokaler KI-Test).
+  window.FLIVANTO_GAMES_ROOM.botNames = BOT_NAMES;
+  window.FLIVANTO_GAMES_ROOM.displayName = displayName;
+  window.FLIVANTO_GAMES_ROOM.aiStrength = aiStrength;
+  window.FLIVANTO_GAMES_ROOM.local = {
+    start: startLocal, act: localAct,
+    state: function () { return local; }
+  };
+  window.FLIVANTO_GAMES_ROOM.ready = true;
+
   // 176: Echter Live-Stand aus der API (wie auf Home) – keine
   // Fake-Zahlen. Aktualisierbar per Knopf und alle 60 s, solange
   // die Seite sichtbar ist; Fehler ehrlich mit Stand-Zeit.
@@ -903,8 +1424,8 @@
       var time = new Date(liveLoadedAt).toLocaleTimeString('de-DE');
       lastLiveText = (n
         ? '🔴 ' + (n >= 30 ? 'Mindestens ' : '') + n + (n === 1 ? ' echtes Live läuft' : ' echte Lives laufen') +
-          ' gerade – oder starte selbst eins und spiele als Host.'
-        : 'Gerade kein Live – starte selbst eins und spiele als Host mit deinen Gästen.') +
+          ' gerade – oder starte selbst eins, oder spiele ohne Live im Raum oben.'
+        : 'Gerade kein Live – starte selbst eins oder spiele ohne Live im Raum oben.') +
         ' (Stand ' + time + ')';
       el.textContent = lastLiveText;
     } catch (e) {

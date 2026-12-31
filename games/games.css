@@ -196,3 +196,65 @@ body{padding-top:calc(18px + env(safe-area-inset-top))}
  .hint,.detail .note{background:#fff;border-color:#999}
  h1 .grad{background:none;color:#000}
 }
+
+/* Snapshot 50 (KI3, 421-430 + Raum ohne Live) */
+#gameSearch{min-height:44px}
+.back,.chip,.detailbtn,.playbtn,.livebtn{min-width:44px}
+.sortrow select{flex:1 1 140px;min-width:0}
+.game .fit{color:#2ee66b;font-weight:800;font-size:12.5px}
+.pv-card{background:#fff;color:#111;font-weight:900;border-radius:10px;padding:10px 12px;font-size:17px}
+.pv-card.red{color:#ff2e55}
+.pv-snake{display:grid;grid-template-columns:repeat(8,1fr);gap:2px;width:min(280px,100%);
+ background:#0a3d1e;border:2px solid #ffffff33;border-radius:12px;padding:6px}
+.pv-snake-cell{display:flex;align-items:center;justify-content:center;aspect-ratio:1;
+ background:#ffffff14;border-radius:5px;font-size:16px}
+.roompanel{background:linear-gradient(140deg,#2b0640,#12082e 65%);border:1px solid #ffffff2a;
+ border-radius:22px;padding:16px;margin:0 0 14px;box-shadow:0 0 22px #7b2bff44}
+.roompanel h2{margin:0 0 6px;font-size:21px}
+.roompanel h3{margin:0 0 6px;font-size:18px;overflow-wrap:anywhere}
+.roompanel h4{margin:14px 0 6px;font-size:15px}
+.roomhint{color:#b9b3d9;font-size:13.5px;line-height:1.45;margin:0 0 10px}
+.roomgrid{display:grid;gap:10px;margin:0 0 10px}
+.roomgrid label{display:grid;gap:5px;color:#e6e1ff;font-size:13.5px;font-weight:700}
+.roomgrid select,.roomjoin input,.chatrow input,#localGuess{min-height:44px;border-radius:999px;
+ border:1px solid #ffffff33;background:#12082ecc;color:#fff;font-size:15px;font-family:inherit;
+ padding:9px 14px;max-width:100%;min-width:0}
+.roomgrid select:focus-visible,.roomjoin input:focus-visible,.chatrow input:focus-visible,
+#localGuess:focus-visible{outline:2px solid #22c8ff;outline-offset:2px}
+.checkrow{display:flex!important;align-items:center;gap:9px;min-height:44px;cursor:pointer}
+.checkrow input{width:22px;height:22px;flex:0 0 auto;accent-color:#ff2e88}
+.roombtns{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 10px}
+.roomjoin{display:flex;flex-wrap:wrap;gap:8px;flex:1 1 220px}
+.roomjoin input{flex:1 1 130px;text-transform:uppercase}
+.roommsg{color:#9fd8ff;font-size:13.5px;line-height:1.45;margin:0 0 10px;min-height:0}
+.roommsg:empty{display:none}
+.waiting{border-top:1px solid #ffffff2a;padding-top:12px;margin-top:4px}
+.roomcode{font-size:16px;margin:0 0 8px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.roomcode strong{letter-spacing:2px;color:#ffd60a}
+.playerlist{list-style:none;margin:0 0 10px;padding:0;display:grid;gap:7px}
+.playerlist li{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;
+ background:#ffffff10;border-radius:14px;padding:7px 8px 7px 12px;font-size:14px;overflow-wrap:anywhere}
+.gameactions{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 6px}
+.chatlog{background:#0a0524;border:1px solid #ffffff22;border-radius:14px;padding:10px 12px;
+ max-height:220px;overflow-y:auto;margin:0 0 8px}
+.chatlog:empty{display:none}
+.chatmsg{margin:0 0 7px;font-size:14px;line-height:1.4;overflow-wrap:anywhere}
+.chatmsg.system{color:#a79fd6;font-style:italic}
+.chatrow{display:flex;flex-wrap:wrap;gap:8px}
+.chatrow input{flex:1 1 180px}
+.localtest{border-top:1px solid #ffffff2a;padding-top:10px;margin-top:6px}
+.localtest summary{min-height:44px;display:flex;align-items:center;cursor:pointer;
+ font-weight:800;font-size:15px}
+.localarea{margin:0 0 8px}
+.localarea p{line-height:1.45;overflow-wrap:anywhere}
+/* 427: 320px – Karten-Knöpfe untereinander statt gequetscht */
+@media(max-width:380px){
+ .roompanel{padding:14px 12px}
+ .cardbtns{flex-direction:column;align-items:stretch;width:100%}
+ .cardbtns .detailbtn,.cardbtns .playbtn{text-align:center}
+ .detailnav .detailbtn{flex:1 1 120px}
+ .roombtns .playbtn,.roombtns .detailbtn{flex:1 1 130px}
+ .pv-card{padding:8px 9px;font-size:15px}
+ .pv-snake-cell{font-size:13px}
+}
+@media print{.roompanel{display:none!important}.game .fit{color:#222}}
