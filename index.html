@@ -375,7 +375,7 @@ nav .ico img{width:24px;height:24px;border:0;border-radius:50%;
 <div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" aria-hidden="true"><div class="card"><h2 id="sheetTitle"></h2><div id="sheetBody"></div>
 <div class="actions"><button type="button" class="primary" id="sheetClose">Schließen</button></div></div></div>
 <script>
-const VERSION='2026.12.31-49';
+const VERSION='2026.12.31-50';
 const $=s=>document.querySelector(s);
 async function api(path,body){
  // Snapshot 47 (151): nie endlos haengen (Formular bliebe fuer immer
@@ -542,7 +542,7 @@ async function mailHelp(path,okText){
  if(!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)){
   $('#msg').textContent='Bitte trage oben deine E-Mail-Adresse ein und tippe dann erneut.';return}
  busy($('#fLogin'),true);
- try{const d=await api(path,{email});$('#msg').textContent=d.message||okText}
+ try{const d=await api(path,{email,human:true});$('#msg').textContent=d.message||okText}
  catch(err){$('#msg').textContent=err.message}
  finally{human.checked=false;busy($('#fLogin'),false)}}
 $('#bForgot').onclick=()=>mailHelp('/api/password-reset/request',
@@ -1004,6 +1004,10 @@ async function checkUpdate(){
 // Snapshot 41: News-Feed mit echten Updates, neueste zuerst.
 // Snapshot 45: Aufgaben 51-100, fuenf KIs.
 const NEWS=[
+ {date:'31.12.2026',version:'2026.12.31-50',title:'Aufgaben 801–900, zehn KIs, ganze App',
+  removed:['Mühle-6er-Raster und veralteter Raster-Hinweis','Falsche Zuschauerzahl und falsches Mikro-an im Live','Wirkungsloser Buchungsfilter und immer aktive Gefahren-Buttons im Profil','Timing-Hürde bei der Registrierung – nur der Roboter-Haken zählt','Stilles Abschneiden beim Emoji-Einfügen im Chat'],
+  added:['Home: Freunde-Karte mit echten Zahlen und Profilbildern, Dating-Karte nur mit eigenem Dating-Profil','Spiele: echtes Mühle-Brett mit 24 Punkten, Figuren ziehen bei Schach und Dame, Karten hochziehen zum Legen, Schnellnachrichten im Spiel-Chat, Alle-57-Spiele-Prüfung','Profil Maximum: Profilbild-Knopf direkt im Kopf, Stadt-Schalter in Einstellungen, Buchungs-Summe und CSV, alle anderen Geräte abmelden','Bot Tim und Bot Lisa spielen auch ohne sitzenden Menschen weiter, Stärke Standard normal'],
+  fixed:['Live: YouTube stoppt bei jedem Start- und Beitritts-Tipp, Gästeplätze und Zuschauerzahl ehrlich, Kamera und Mikro zeigen den echten Zustand','YouTube läuft beim Reiterwechsel weiter ohne Doppelton, Live beendet es, leere Bühne zeigt rotes Play-Zeichen','Chat/Dating: keine Doppel-Räume und Doppel-Nachrichten, Badges ehrlich, Bilder ohne Standort-Daten, genaue Koordinaten werden nie gezeigt','Profil/Wallet/Shop: Mindeststand nie gesenkt, Echtgeld ehrlich deaktiviert, Deaktivieren und Löschen nur mit Passwort und Bestätigungswort','Moderation: Rechtsextrem und Porno strenger, Verwarnung 1 und 2, dann Strike 1, 7, 30 Tage bis permanent, Doku, Nachrichten, Hardtekk und Gesundheit frei, Haupt-Admin wird nie gesperrt','Backend: ehrliche Fehler, mehr Rate-Limits, Profil-Videos und Anpinnen erreichen wieder das Backend']},
  {date:'31.12.2026',version:'2026.12.31-49',title:'Aufgaben 701–800, Profil Maximum: Profilbild, Banner, Links',
   removed:['Platzhalter-Symbol statt echtem Profilbild in Kopfleiste und Menü','Umrandungen an den neuen Profil-Flächen in der Shell'],
   added:['Profil Maximum: Profilbild mit Zuschneiden, Banner, Bio und Links im Profil','Dein Profilbild in Kopfleiste, Menü und Profil-Reiter, mit Name und @Benutzername im Menü','Willkommen beim Start zeigt dein Profilbild, wenn du eins hast'],
