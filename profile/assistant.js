@@ -303,10 +303,10 @@
   var HELP = [
     { id: 'feed', keys: ['feed', 'fuer dich', 'für dich', 'gefolgt', 'startseite', 'videos ansehen', 'scrollen'],
       title: 'Feed („Für dich“ / „Gefolgt“)',
-      text: 'Im Feed wischst/scrollst du von Video zu Video. „Für dich“ zeigt Videos für dich, „Gefolgt“ nur von Leuten, denen du folgst – folgst du noch niemandem, ist dort ehrlich leer. Doppeltippen gibt ein Herz, über die Symbole rechts kannst du folgen, kommentieren, merken und teilen. Beispielvideos sind als „Beispiel“ gekennzeichnet; echte Videos kommen von registrierten Leuten.' },
+      text: 'Im Feed wischst/scrollst du von Video zu Video. „Für dich“ zeigt Videos für dich, „Gefolgt“ nur von Leuten, denen du folgst – folgst du noch niemandem, ist dort ehrlich leer. Bei echten Videos gibt Doppeltippen ein Herz, und über die Symbole rechts kannst du folgen, kommentieren, merken und teilen. Beispielvideos sind als „Beispiel“ gekennzeichnet; echte Videos kommen von registrierten Leuten.' },
     { id: 'discover', keys: ['entdecken', 'suche', 'suchen', 'hashtag', 'finden'],
       title: 'Entdecken & Suche',
-      text: 'Über „Entdecken“ bzw. das Lupen-Symbol suchst du nach Videos, Leuten, Hashtags oder Sounds und kannst nach Kategorien wie Live, Spiele, Dating, Musik oder Comedy filtern. Es erscheinen nur echte, registrierte Leute und ihre Videos – keine Testpersonen.' },
+      text: 'Über „Entdecken“ bzw. das Lupen-Symbol suchst du nach Videos, Leuten und Hashtags (mindestens 2 Zeichen) oder tippst auf einen Hashtag wie #Live oder #Dating. Es erscheinen nur echte, registrierte Leute und ihre Videos – keine Testpersonen.' },
     { id: 'live', keys: ['live starten', 'live gehen', 'livestream', 'live'],
       title: 'Live gehen',
       text: 'Tippe unten auf „+“ und wähle LIVE, gib deinem Live einen Titel und starte es. Im Live kannst du Gäste dazuholen (bis zu 20 Leute im Raster), chatten und Spiele spielen. Kamera/Mikrofon musst du im Browser bzw. in der App erlauben, sonst bleibt das Bild schwarz.' },
