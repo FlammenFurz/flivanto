@@ -57,7 +57,7 @@
      { id|video_id, title, description|desc|caption,
        author|username|display_name|creator, tags|hashtags,
        category|cat, views, likes|likes_count,
-       comments|comments_count, isExample|example }
+       comments|comments_count }
 
    Weitere API:
      FlivoAssistant.answer(frage, kontext?) -> { text, kind, video,
@@ -99,6 +99,10 @@
   /* ---------- Video normalisieren (nur echte Felder, nichts erfinden) ---------- */
   function normalizeVideo(raw) {
     if (!raw || typeof raw !== 'object') return null;
+    /* Snapshot 44: Beispielvideos sind entfernt. Alt gespeicherte oder
+       noch als Beispiel gekennzeichnete Eintraege nie als echtes Video
+       einer Person ausgeben, sondern ehrlich verwerfen. */
+    if (raw.isExample || raw.example || raw.is_example) return null;
     var author = str(raw.author || raw.username || raw.display_name ||
                      raw.displayName || raw.creator || raw.user_name || '');
     if (author && author.charAt(0) !== '@' && !/\s/.test(author) &&
@@ -115,7 +119,6 @@
       views: num(raw.views),
       likes: num(raw.likes != null ? raw.likes : raw.likes_count),
       comments: num(raw.comments != null ? raw.comments : raw.comments_count),
-      isExample: !!(raw.isExample || raw.example || raw.is_example),
       source: str(raw.source) || null
     };
     var hasData = video.title || video.description || video.author || video.tags;
@@ -200,6 +203,7 @@
       var ps = best.querySelectorAll('.meta p');
       var tagsEl = best.querySelector('.tags');
       var badge = best.querySelector('.badge');
+      if (badge && /beispiel/i.test(badge.textContent || '')) return null;
       var author = h2 ? str(h2.textContent) : '';
       var title = '', desc = '';
       for (var k = 0; k < ps.length; k++) {
@@ -216,7 +220,6 @@
         id: best.getAttribute('data-id'),
         title: title, description: desc, author: author,
         tags: tagsEl ? str(tagsEl.textContent) : '',
-        isExample: !!(badge && /beispiel/i.test(badge.textContent || '')),
         source: 'dom'
       });
       return v;
@@ -243,8 +246,7 @@
         global.localStorage.setItem(STORAGE_KEY, JSON.stringify({
           id: video.id, title: video.title, description: video.description,
           author: video.author, tags: video.tags, category: video.category,
-          views: video.views, likes: video.likes, comments: video.comments,
-          isExample: video.isExample
+          views: video.views, likes: video.likes, comments: video.comments
         }));
       } catch (e) { /* z. B. privater Modus – dann nur im Speicher */ }
     }
@@ -444,7 +446,6 @@
     if (video.likes != null) counts.push(fmtNum(video.likes) + ' Herzen');
     if (video.comments != null) counts.push(fmtNum(video.comments) + ' Kommentare');
     if (counts.length) parts.push('Zahlen: ' + counts.join(', '));
-    if (video.isExample) parts.push('Hinweis: Das ist ein gekennzeichnetes Beispielvideo von Flivanto, kein Video einer echten Person.');
     return parts.join('\n');
   }
 
@@ -464,7 +465,7 @@
     }
     if (has(q, ['wer hat', 'von wem', 'autor', 'gepostet', 'hochgeladen', 'account', 'creator'])) {
       return { text: video.author
-        ? 'Das Video ist von ' + video.author + (video.isExample ? ' (gekennzeichnetes Beispielvideo von Flivanto).' : '.') + note
+        ? 'Das Video ist von ' + video.author + '.' + note
         : 'Ehrlich: Ein Autor ist zu diesem Video nicht angegeben – das weiß ich nicht.' + note, kind: 'video' };
     }
     if (has(q, ['wie heisst', 'wie heißt', 'titel'])) {

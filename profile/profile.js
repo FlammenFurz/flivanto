@@ -417,20 +417,41 @@
     return '<div class="flv-kv"><span>' + esc(label) + '</span><b>' +
       esc(value) + '</b></div>';
   }
+  var accLoaders = {};
   function lazyDetails(id, title, loader) {
     var d = document.getElementById(id);
     if (!d) return;
+    accLoaders[id] = loader;
     d.addEventListener('toggle', function () {
       if (!d.open || d.getAttribute('data-loaded')) return;
       d.setAttribute('data-loaded', '1');
       loader(d.querySelector('.flv-acc-body'));
     });
   }
+  /* Nach Tausch/Kauf/Admin-Anpassung: offene Liste sofort neu laden,
+     geschlossene beim naechsten Oeffnen (sonst veraltete Buchungen). */
+  function refreshAcc(id) {
+    var d = document.getElementById(id);
+    if (!d) return;
+    if (d.open && accLoaders[id]) {
+      d.setAttribute('data-loaded', '1');
+      accLoaders[id](d.querySelector('.flv-acc-body'));
+    } else d.removeAttribute('data-loaded');
+  }
   function accFail(body, e) {
-    body.innerHTML = '<p class="flv-note">⚠️ ' +
-      esc((e && e.message) || 'Konnte nicht geladen werden.') + '</p>';
     var d = body.closest('details');
-    if (d) d.removeAttribute('data-loaded'); /* erneut öffnen = Retry */
+    if (d) d.removeAttribute('data-loaded');
+    body.innerHTML = '<p class="flv-note">⚠️ ' +
+      esc((e && e.message) || 'Konnte nicht geladen werden.') + '</p>' +
+      '<div class="flv-row"><button class="flv-btn alt" data-acc-retry>' +
+      'Erneut versuchen</button></div>';
+    var b = body.querySelector('[data-acc-retry]');
+    if (b && d && accLoaders[d.id]) b.addEventListener('click', function () {
+      d.setAttribute('data-loaded', '1');
+      body.innerHTML = '<p class="flv-note">Lädt …</p>';
+      accLoaders[d.id](body);
+    });
+    else if (b) b.disabled = true;
   }
   function reloadTop() {
     try {
@@ -517,7 +538,7 @@
   }
 
   /* --- Wallet --- */
-  var walletState = { wallet: null, exchangeKey: null, exchangeSig: '' };
+  var walletState = { wallet: null, exchangeKey: null, exchangeSig: '', seq: 0 };
   function renderWallet(w) {
     walletState.wallet = w;
     var body = $('#flv-wallet-body'); if (!body) return;
@@ -581,11 +602,11 @@
         idempotency_key: walletState.exchangeKey } })
         .then(function (r) {
           walletState.exchangeKey = null; walletState.exchangeSig = '';
+          walletState.seq++; /* aeltere parallele Antworten verwerfen */
           toast(r.duplicate ? 'Tausch war schon gebucht – nicht doppelt.'
             : 'Tausch erledigt.');
           if (r.wallet) renderWallet(r.wallet); else loadWallet();
-          var tx = document.getElementById('flv-tx-acc');
-          if (tx) tx.removeAttribute('data-loaded');
+          refreshAcc('flv-tx-acc');
         })
         .catch(function (e) {
           ev.target.disabled = false;
@@ -594,10 +615,13 @@
     });
   }
   function loadWallet() {
+    var seq = walletState.seq;
     api('/wallet').then(function (r) {
+      if (seq !== walletState.seq) return; /* neuerer Stand gewinnt */
       if (r.wallet) renderWallet(r.wallet);
       else throw new Error('Wallet konnte nicht geladen werden.');
     }).catch(function (e) {
+      if (seq !== walletState.seq) return;
       var body = $('#flv-wallet-body');
       if (body) body.innerHTML = '<p class="flv-note">⚠️ ' + esc(e.message) +
         '</p><div class="flv-row"><button class="flv-btn alt" id="flv-wallet-retry">' +
@@ -609,11 +633,23 @@
   var TX_LABEL = { exchange: '🔁 Tausch', admin_adjust: '🛡️ Admin-Anpassung',
     live_gift: '🎁 Geschenk im Live', live_gift_sent: '🎁 Geschenk im Live gesendet',
     live_gift_received: '🎁 Geschenk im Live erhalten', live_extra: '🔴 Live-Extra',
-    gift: '🎁 Geschenk', shop: '🛒 Shop', live_treasure: '🧰 Schatztruhe im Live',
+    gift: '🎁 Geschenk', shop: '🛒 Shop', shop_purchase: '🛒 Shop-Kauf',
+    purchase: '🛒 Kauf', topup: '💳 Aufladung', top_up: '💳 Aufladung',
+    refund: '↩️ Rückbuchung', payout: '💸 Auszahlung',
+    subscription: '⭐ Abo', subscription_received: '⭐ Abo erhalten',
+    membership: '⭐ Mitgliedschaft', membership_received: '⭐ Mitgliedschaft erhalten',
+    premium: '⭐ Premium', bonus: '🎉 Bonus', reward: '🎉 Belohnung',
+    live_treasure: '🧰 Schatztruhe im Live',
     live_treasure_create: '🧰 Schatztruhe erstellt',
     live_treasure_refund: '🧰 Schatztruhe-Rest zurück',
+    live_subscription: '⭐ Live-Abo',
     live_subscription_received: '⭐ Live-Abo erhalten',
     gift_sent: '🎁 Geschenk gesendet', gift_received: '🎁 Geschenk erhalten' };
+  function txLabel(kind) {
+    if (TX_LABEL[kind]) return TX_LABEL[kind];
+    var s = String(kind || 'Buchung').replace(/_/g, ' ').trim();
+    return '🧾 ' + (s ? s.charAt(0).toUpperCase() + s.slice(1) : 'Buchung');
+  }
   function loadTransactions(body) {
     api('/wallet/transactions').then(function (r) {
       var txs = r.transactions || [];
@@ -622,10 +658,15 @@
         var c = signed(t.coins_delta), d = signed(t.diamonds_delta);
         if (c) parts.push(c + ' 🪙');
         if (d) parts.push(d + ' 💎');
+        var meta = [];
+        if (t.created_at) meta.push(fmtDate(t.created_at));
+        if (t.id != null) meta.push('Nr. ' + t.id);
+        if (t.coins_after != null) meta.push('Coins danach: ' + fmtNum(t.coins_after));
+        if (t.diamonds_after != null) meta.push('Diamanten danach: ' + fmtNum(t.diamonds_after));
         return '<div class="flv-kv"><span>' +
-          esc((TX_LABEL[t.kind] || t.kind || 'Buchung') + (t.detail ? ' · ' + t.detail : '')) +
-          (t.created_at ? '<br><small>' + esc(fmtDate(t.created_at)) + '</small>' : '') +
-          '</span><b>' + esc(parts.join(' · ') || '–') + '</b></div>';
+          esc(txLabel(t.kind) + (t.detail ? ' · ' + t.detail : '')) +
+          (meta.length ? '<br><small>' + esc(meta.join(' · ')) + '</small>' : '') +
+          '</span><b>' + esc(parts.join(' · ') || '0') + '</b></div>';
       }).join('') : '<p class="flv-note">Noch keine Wallet-Buchungen.</p>';
     }).catch(function (e) { accFail(body, e); });
   }
@@ -633,10 +674,11 @@
     api('/gifts/received').then(function (r) {
       var gifts = r.gifts || [];
       body.innerHTML = gifts.length ? gifts.map(function (g) {
+        var from = (g.from || {}).username;
         return '<div class="flv-kv"><span>' + esc(g.icon || '🎁') + ' ' +
-          esc(g.name || 'Geschenk') + ' von @' +
-          esc((g.from || {}).username || '') + '</span><b>' +
-          esc(fmtDate(g.created_at).split(',')[0]) + '</b></div>';
+          esc(g.name || 'Geschenk') + (from ? ' von @' + esc(from) : '') +
+          '</span><b>' + esc(fmtDate(g.created_at).split(',')[0] || '–') +
+          '</b></div>';
       }).join('') : '<p class="flv-note">Noch keine Geschenke erhalten. Geschenke gibt es nur im Live.</p>';
     }).catch(function (e) { accFail(body, e); });
   }
@@ -665,6 +707,7 @@
       }));
     var items = (data.items || []).filter(function (i) {
       return i.purchasable !== false &&
+        (i.price_coins != null || i.price_diamonds != null) &&
         (shopState.category === 'all' || i.category === shopState.category);
     });
     var inv = (data.inventory || []).filter(function (i) { return i.active; });
@@ -712,12 +755,12 @@
           idempotency_key: shopState.buyKeys[sig] } })
           .then(function (r) {
             delete shopState.buyKeys[sig];
+            walletState.seq++;
             toast(r.already_purchased ? 'Kauf war schon gebucht – nicht doppelt.'
               : 'Gekauft: ' + (item.name || item.id));
             if (r.wallet) renderWallet(r.wallet); else loadWallet();
             if (r.inventory) shopState.catalog.inventory = r.inventory;
-            var txAcc = document.getElementById('flv-tx-acc');
-            if (txAcc) txAcc.removeAttribute('data-loaded');
+            refreshAcc('flv-tx-acc');
             renderShop(body);
           })
           .catch(function (e) {
@@ -729,9 +772,10 @@
     });
   }
   function loadShop(body) {
+    var seq = walletState.seq;
     api('/shop/catalog').then(function (r) {
       shopState.catalog = r;
-      if (r.wallet) renderWallet(r.wallet);
+      if (r.wallet && seq === walletState.seq) renderWallet(r.wallet);
       renderShop(body);
     }).catch(function (e) { accFail(body, e); });
   }
@@ -828,7 +872,8 @@
       premium.forEach(function (p) {
         html += '<div class="flv-kv"><span>⭐ Premium (' + esc(p.item_id) + ')' +
           (p.active ? '' : ' – abgelaufen') + '</span><b>' +
-          esc(p.expires_at ? 'bis ' + fmtDate(p.expires_at).split(',')[0] : 'aktiv') +
+          esc(p.expires_at ? 'bis ' + fmtDate(p.expires_at).split(',')[0]
+            : p.active ? 'aktiv' : 'abgelaufen') +
           '</b></div>';
       });
       if (premium.some(function (p) { return p.active; })) {
@@ -880,7 +925,7 @@
       body.querySelectorAll('[data-revoke-session]').forEach(function (b) {
         b.addEventListener('click', function () {
           var current = b.getAttribute('data-current') === '1';
-          if (!confirm(current ? 'Dieses Gerät abmelden?' : 'Dieses Gerät abmelden?')) return;
+          if (!confirm(current ? 'Dieses Gerät (du selbst) abmelden?' : 'Das andere Gerät abmelden?')) return;
           b.disabled = true;
           api('/me/sessions/revoke', { method: 'POST', body: {
             id: Number(b.getAttribute('data-revoke-session')) } })
@@ -938,18 +983,20 @@
     var lo = $('#flv-logout-btn');
     if (lo) lo.addEventListener('click', function () {
       if (!confirm('Abmelden?')) return;
+      lo.disabled = true;
       api('/logout', { method: 'POST', body: {} })
         .then(function () { reloadTop(); })
-        .catch(function (e) { toast(e.message); });
+        .catch(function (e) { lo.disabled = false; toast(e.message); });
     });
     var loa = $('#flv-logout-all-btn');
     if (loa) loa.addEventListener('click', function () {
       if (!confirm('Auf allen Geräten abmelden?')) return;
+      loa.disabled = true;
       api('/logout-all', { method: 'POST', body: {} })
         .then(function () { reloadTop(); })
-        .catch(function (e) { toast(e.message); });
+        .catch(function (e) { loa.disabled = false; toast(e.message); });
     });
-    var danger = function (mode, word, path) {
+    var danger = function (mode, word, path, btn) {
       var pwv = $('#flv-danger-pw').value;
       var conf = $('#flv-danger-confirm').value.trim().toUpperCase();
       if (!pwv) return toast('Bitte Passwort eingeben.');
@@ -957,18 +1004,22 @@
       if (!confirm(mode === 'delete'
           ? 'Konto endgültig löschen? Das geht nicht rückgängig zu machen.'
           : 'Konto deaktivieren?')) return;
+      if (btn) btn.disabled = true;
       api(path, { method: 'POST', body: { password: pwv } })
         .then(function () {
           toast(mode === 'delete' ? 'Konto gelöscht.' : 'Konto deaktiviert.');
           reloadTop();
         })
-        .catch(function (e) { toast(e.message); });
+        .catch(function (e) {
+          if (btn) btn.disabled = false;
+          toast(e.message);
+        });
     };
     var de = $('#flv-deactivate-btn'), del = $('#flv-delete-btn');
     if (de) de.addEventListener('click', function () {
-      danger('deactivate', 'DEAKTIVIEREN', '/me/deactivate'); });
+      danger('deactivate', 'DEAKTIVIEREN', '/me/deactivate', de); });
     if (del) del.addEventListener('click', function () {
-      danger('delete', 'LÖSCHEN', '/me/delete'); });
+      danger('delete', 'LÖSCHEN', '/me/delete', del); });
   }
 
   /* --- Admin (nur can_admin, Server prüft jeden Aufruf erneut) --- */
@@ -985,7 +1036,11 @@
         kvRow('Aktive Sitzungen', fmtNum(s.active_sessions)) +
         kvRow('Echtgeld-Aufladung', r.real_money_topup_enabled ? 'aktiv' : 'nicht aktiviert');
     }).catch(function (e) {
-      el.innerHTML = '<p class="flv-note">⚠️ ' + esc(e.message) + '</p>';
+      el.innerHTML = '<p class="flv-note">⚠️ ' + esc(e.message) + '</p>' +
+        '<div class="flv-row"><button class="flv-btn alt" ' +
+        'id="flv-admin-overview-retry">Erneut versuchen</button></div>';
+      var b = $('#flv-admin-overview-retry');
+      if (b) b.addEventListener('click', loadAdminOverview);
     });
   }
   var RANK = { user: 0, moderator: 1, admin: 2, superadmin: 3 };
@@ -1105,8 +1160,10 @@
           .then(function (r) {
             if (b._adjustSig) delete adminState.adjustKeys[b._adjustSig];
             toast(r.duplicate ? 'War schon gebucht – nicht doppelt.' : 'Erledigt.');
-            if (act === 'wallet-adjust' && id === Number(me.id) && r.wallet) {
-              renderWallet(r.wallet);
+            if (act === 'wallet-adjust' && id === Number(me.id)) {
+              walletState.seq++;
+              if (r.wallet) renderWallet(r.wallet); else loadWallet();
+              refreshAcc('flv-tx-acc');
             }
             loadAdminOverview();
             reload();
