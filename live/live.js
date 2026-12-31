@@ -843,6 +843,15 @@
       stopFaceComposite();
   }
   async function replaceVideoTrack(track){
+    // Snapshot 81 (KI2, 3511-3520): Laeuft die Bildschirmfreigabe,
+    // bleibt sie der Sende-Track. Kamera-Flip/-Neustart daneben darf
+    // den Screen-Sender nicht durch die Kamera ersetzen, waehrend
+    // die UI weiter "Bildschirm wird geteilt" zeigt (Zuschauer saehen
+    // ploetzlich die Kamera). Erst beim Beenden der Freigabe
+    // (screenStream=null) wird wieder die Kamera gesendet.
+    if(state.screenStream && track !== state.screenStream.getVideoTracks()[0]){
+      attachPreview(); renderTiles(); return;
+    }
     if(track && track === liveTrack('video') && !state.screenStream && !state.cameraOn)
       track = null; // Kamera aus: nichts senden statt Schwarzbild
     // Lokalen Kamera-Track bei aktivem Filter durch das Sende-Canvas ersetzen.
@@ -976,6 +985,11 @@
     }
   }
   function renderRooms(){
+    // Snapshot 81 (KI2, 3511-3520): Liste, die waehrend Start/
+    // Beitritt neu geladen wird (Aktualisieren/online), darf keine
+    // aktiven Beitreten-/Rejoin-Knoepfe bauen - der Tipp liefe stumm
+    // in den busy-Guard. Freigabe im finally von startLive/joinRoom.
+    if(els.rejoinBtn) setBusy(els.rejoinBtn,state.busy);
     els.roomCount.textContent = String(state.rooms.length);
     if(!state.rooms.length){ els.roomList.innerHTML = '<p class="empty">Gerade ist niemand live. Starte das erste Live.</p>'; return; }
     els.roomList.innerHTML = state.rooms.map(room => {
@@ -993,7 +1007,7 @@
         ${avatarHtml(hostPerson,'player-avatar room-avatar')}
         <div><h3>${esc(room.title || 'Flivanto Live')}</h3>
         <p>${esc(room.host_display_name || room.host_username || 'Host')}${viewersTxt}${videoTxt}</p></div>
-        <button class="primary compact" type="button" data-join="${esc(room.id)}">Beitreten</button>
+        <button class="primary compact" type="button" data-join="${esc(room.id)}"${state.busy ? ' disabled aria-busy="true"' : ''}>Beitreten</button>
       </article>`;
     }).join('');
     $$('[data-join]',els.roomList).forEach(b=>b.onclick=()=>joinRoom(b.dataset.join));
@@ -1145,6 +1159,7 @@
       if(e.code === 'network' || e.code === 'already_live' || e.status === 409) loadRooms();
     }
     finally{ state.busy = false; $$('[data-join]',els.roomList).forEach(b=>setBusy(b,false));
+      setBusy(els.rejoinBtn,false); // Snapshot 81: Rejoin-Sperre aus renderRooms loesen
       if(btn){ btn.disabled = false; btn.classList.remove('is-busy'); btn.removeAttribute('aria-busy'); btn.textContent = oldText; } }
   }
   async function joinRoom(roomId){
@@ -1175,6 +1190,7 @@
     finally{
       state.busy = false;
       $$('[data-join]',els.roomList).forEach(b=>{ setBusy(b,false); b.textContent = 'Beitreten'; });
+      setBusy(els.rejoinBtn,false); // Snapshot 81: Rejoin-Sperre aus renderRooms loesen
       setBusy($('#startLiveBtn'),false);
     }
   }
@@ -1448,14 +1464,29 @@
     // mit einem Fehler zu antworten. Laufende Anfrage bleibt
     // abbrechbar.
     const guestsFull = guestSlotsUsed(room) >= MAX_PEOPLE - 1;
-    els.guestBtn.disabled = guestsFull && !state.guestRequested;
-    els.guestBtn.querySelector('span').textContent = state.guestRequested
+    // Snapshot 81 (KI2, 3511-3520): Poll (updateRoom) darf die
+    // Gast-Sperre waehrend guestBusy nicht aufheben - sonst wirkten
+    // beide Knoepfe aktiv, der Tipp lief stumm in den Guard und das
+    // "Einen Moment …" wurde ueberschrieben. Busy-Klasse/Aria hier
+    // mitsyncen, damit ein Raumwechsel keine alte Sperre stehen laesst.
+    els.guestBtn.disabled = state.guestBusy || (guestsFull && !state.guestRequested);
+    els.guestBtn.classList.toggle('is-busy',state.guestBusy);
+    if(state.guestBusy) els.guestBtn.setAttribute('aria-busy','true');
+    else els.guestBtn.removeAttribute('aria-busy');
+    els.guestBtn.querySelector('span').textContent = state.guestBusy
+      ? 'Einen Moment …'
+      : state.guestRequested
       ? 'Anfrage läuft · abbrechen'
       : guestsFull ? 'Alle 19 Gästeplätze belegt' : 'Gast werden';
     if(els.guestRequestBtn){
       els.guestRequestBtn.hidden = isHost() || state.me?.role === 'guest';
-      els.guestRequestBtn.disabled = guestsFull && !state.guestRequested;
-      els.guestRequestBtn.textContent = state.guestRequested
+      els.guestRequestBtn.disabled = state.guestBusy || (guestsFull && !state.guestRequested);
+      els.guestRequestBtn.classList.toggle('is-busy',state.guestBusy);
+      if(state.guestBusy) els.guestRequestBtn.setAttribute('aria-busy','true');
+      else els.guestRequestBtn.removeAttribute('aria-busy');
+      els.guestRequestBtn.textContent = state.guestBusy
+        ? '⏳ Einen Moment …'
+        : state.guestRequested
         ? '⏳ Anfrage läuft · Warten abbrechen'
         : (guestsFull ? '🙋 Alle 19 Gästeplätze belegt' : '🙋 Gast werden');
     }
@@ -2250,6 +2281,7 @@
       if(!state.room || sameRoomId(state.room.id,giftRoomId)){
         state.giftSending = false;
         $$('[data-gift],[data-strip-gift]').forEach(b=>b.disabled = isHost() || !state.room);
+        if(state.room) renderInteractive(); // Snapshot 81: Poll-Geschenk-Knoepfe sofort freigeben
       }
     }
     return sent;
@@ -2690,7 +2722,9 @@
       effects.map(e=>[e.id,effectType(e),e.status,e.gift_name,effectSenderName(e),
         e.payload?.result,e.payload?.segment_index,e.payload?.segments]),
       songQueue.map(e=>[e.id,effectType(e),e.status,songQueueTitle(e),effectSenderName(e)]),
-      ia.lastEffect?.id || 0,isHost(),canModerate(),ia.myVotes,ia.busy,ia.ready]);
+      ia.lastEffect?.id || 0,isHost(),canModerate(),ia.myVotes,ia.busy,ia.ready,
+      state.giftSending, // Snapshot 81: Poll-Geschenk-Knoepfe folgen der Buchung
+      !!els.interactivePanel?.classList.contains('sheet-open'),!!els.giftDialog?.open]); // Snapshot 81: Gluecksrad-Animation erst bei sichtbarem Panel, Sig-Wechsel beim Oeffnen zeichnet neu
     if(sig === ia.sig && els.interactiveBody.innerHTML) return;
     // Eingaben (Antwort/Host-Umfrage) beim Neuzeichnen behalten.
     const kept = {};
@@ -2738,7 +2772,11 @@
               // Snapshot 70 (KI2, 2413): Geschenk-Abstimmung heisst
               // Geschenk senden – der Host kann sich selbst keins
               // senden, Knopf ehrlich aus statt Fehler nach dem Tipp.
-              + (ia.busy === 'vote' || (poll.kind === 'gift' && isHost()) ? ' disabled' : '') + '>'
+              // Snapshot 81 (KI2, 3511-3520): Jede laufende Aktion
+              // (nicht nur vote) und eine laufende Geschenk-Buchung
+              // sperren auch neu gebaute Poll-Knoepfe - vorher aktiv
+              // wirkend, Tipp stumm verworfen bzw. "wird schon gesendet".
+              + (ia.busy || (poll.kind === 'gift' && (isHost() || state.giftSending)) ? ' disabled aria-busy="true"' : '') + '>'
               + '<span class="poll-bar" style="width:' + pct + '%"></span>'
               + '<span class="poll-label"><span>' + esc(o) + (mine === i ? ' ✓' : '') + '</span>'
               + '<span>' + c.toLocaleString('de-DE') + (poll.kind === 'gift' ? ' Coins' : '') + ' · ' + pct + '%</span></span></button>';
@@ -5327,13 +5365,17 @@
       if(state.shareBusy) return;
       if(!state.room){ toast('Teilen geht erst im Live.'); return; }
       state.shareBusy = true;
+      // Snapshot 81 (KI2, 3511-3520): Beide Teilen-Knoepfe sichtbar
+      // sperren, sonst wirkten sie aktiv und der Tipp lief stumm
+      // in den shareBusy-Guard.
+      setBusy($('#shareBtn'),true); setBusy($('#overlayShareBtn'),true);
       const url = location.origin + location.pathname + '#live/' + encodeURIComponent(state.room.id);
       try{
         if(navigator.share) await navigator.share({title:'Flivanto Live',url});
         else if(navigator.clipboard?.writeText){ await navigator.clipboard.writeText(url); toast('Live-Link kopiert.'); }
         else toast('Live-Link: ' + url);
       }catch(e){ if(e?.name !== 'AbortError') toast('Live-Link: ' + url); }
-      finally{ state.shareBusy = false; }
+      finally{ state.shareBusy = false; setBusy($('#shareBtn'),false); setBusy($('#overlayShareBtn'),false); }
     }
     $('#shareBtn').onclick = shareLive;
     $('#overlayShareBtn').onclick = shareLive;
@@ -5405,7 +5447,12 @@
       // Snapshot 80 (KI2, 3411-3420): Tipp ins Panel (z30, ueber dem
       // Emoji-Picker) darf die verdeckte Emoji-Ebene nicht verbrauchen
       // (wie Escape-Reparatur Snapshot 79, hier fuer Klicks).
-      if(!emojiPicker.hidden && !e.target.closest('#emojiPicker,#emojiBtn,.panel.sheet-open')){
+      // Snapshot 81 (KI2, 3511-3520): Gleiches fuer alle Ebenen ueber
+      // dem Picker (Chat-Overlay z7): Werkzeug-Menue/Dock (z32),
+      // Stage-Top (z8), Gast-Anfragen (z9), Reconnect (z10) und der
+      // modale Geschenk-Dialog - ein Tipp dort schloss den verdeckten
+      // Picker gleich mit (zwei Ebenen auf einen Tipp).
+      if(!emojiPicker.hidden && !e.target.closest('#emojiPicker,#emojiBtn,.panel.sheet-open,.control-dock,.stage-top,.guest-req-bar,.reconnect-bar,#giftDialog')){
         emojiPicker.hidden = true; emojiBtn.setAttribute('aria-expanded','false');
         syncBackStack();
       }
