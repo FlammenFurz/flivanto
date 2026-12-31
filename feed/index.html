@@ -218,7 +218,11 @@ function newsFromHash(){if(location.hash!=='#news'||newsHashDone)return;
  newsHashDone=true;openNews()}
 addEventListener('hashchange',()=>{if(location.hash!=='#news')newsHashDone=false;newsFromHash()});
 newsFromHash();
-/* Snapshot 68 (2247, KI5): kein „laeuft“ nach Session-Ende/
+/* Snapshot 69 (2347, KI5): Konto-Sperre stoppt den Mini-Player
+   und die Karte zeigt danach kein „laeuft“ mehr (Zustands-
+   Abfrage holt es nicht zurueck, erst ein erfolgreicher
+   Merk-Stand gibt YouTube wieder frei); kaputter Merk-Eintrag
+   zaehlt nicht als „nichts gemerkt“. Snapshot 68 (2247, KI5): kein „laeuft“ nach Session-Ende/
    Sperre per erneuter Abfrage, rotes Play-Zeichen #ff0033 wie
    im YT-Reiter, Avatar-Bilder ohne Referrer. Snapshot 67 (2147, KI5): veralteter Stopp fuer ein frueheres
    Video loescht die Anzeige des inzwischen laufenden neuen nicht
@@ -232,7 +236,7 @@ newsFromHash();
    abgefragt bei Start/Rueckkehr/Refresh; Live-Stopp, Schliessen
    und Session-Ende raeumen die Anzeige ab. Tipp oeffnet immer
    den YT-Reiter in Flivanto, nie extern. */
-let ytSavedMeta='',ytNow=null;
+let ytSavedMeta='',ytNow=null,ytAccountBlocked=false; // 69 (2347)
 function renderYtMeta(){
  const btn=document.getElementById('ytBtn'),card=document.getElementById('cYt');
  if(ytNow){
@@ -262,11 +266,13 @@ addEventListener('message',e=>{
   // 68 (2247): nach Session-Ende/Konto-Sperre darf eine erneute
   // Zustands-Abfrage (pageshow/Refresh) kein „laeuft gerade“
   // wieder auf die Karte holen - Anzeige bleibt abgeraeumt.
-  if(sessionGone||authBlocked){ytNow=null;renderYtMeta();return}
+  if(sessionGone||authBlocked||ytAccountBlocked){ytNow=null;renderYtMeta();return}
   ytNow={id:d.videoId,
    title:(typeof d.title==='string'&&d.title.trim()
     ?d.title.trim().slice(0,200):'YouTube-Video'),
-   playing:d.playing===true,ended:d.ended===true};
+   // 69: wie in create - nur ausdrueckliches false ist Pause,
+   // fehlendes playing darf kein falsches „pausiert“ zeigen.
+   playing:d.playing!==false,ended:d.ended===true};
   renderYtMeta()}
  else if(d.type==='flivanto:yt-stopped'){
   // 67: Stopp mit fremder Video-ID ist veraltet (neues Lied laeuft
@@ -473,6 +479,11 @@ async function loadStand(manual){
    meta('liveMeta','Live-Stand gerade nicht ladbar')}),
   getJson('/api/youtube/saved').then(d=>{
    if(!Array.isArray(d.saved))throw new Error('YouTube-Antwort unvollständig');
+   // 69 (2347): kaputter Eintrag = Stand nicht ladbar, nicht
+   // ehrlich aussehendes „Noch nichts gemerkt“ (0).
+   if(d.saved.some(x=>!x||!/^[A-Za-z0-9_-]{11}$/.test(x.video_id||'')))
+    throw new Error('YouTube-Antwort unvollständig');
+   if(ytAccountBlocked){ytAccountBlocked=false;askYtState()} // 69: wieder frei, Zustand frisch
    // Snapshot 57 (KI5): offline nur auf diesem Geraet gemerkte
    // Videos (localOnly) zaehlen ehrlich mit, ausstehende
    // Loeschungen nicht. Server deckelt die Liste auf 200.
@@ -494,7 +505,21 @@ async function loadStand(manual){
      :(d.saved.length>=200?'Mindestens ':'')+n+' Videos gemerkt')
      +(localOnly?' · davon '+localOnly+' nur auf diesem Gerät':'')
      :'Noch nichts gemerkt');ok++;
-  }).catch(e=>{note401(e);fail++;setYtSavedMeta('Gemerkt-Stand gerade nicht ladbar')}),
+  }).catch(e=>{note401(e);fail++;
+   // 69 (2347): Konto-Sperre stoppt den Mini-Player wirklich
+   // (nicht nur Anzeige weg) und sperrt die Zustands-Anzeige,
+   // bis der Merk-Stand wieder erfolgreich laedt. Merkliste
+   // selbst wird nicht angefasst.
+   if(['suspended','permanent_ban','account_banned'].includes(e.apiCode)){
+    ytAccountBlocked=true;ytNow=null;
+    // 69 (2347): Stopp OHNE videoId - mit der hier bekannten ID
+    // wuerde die Shell ihn als veraltet ignorieren, wenn ihr
+    // Mini-Player schon ein anderes Video zeigt (lief dann
+    // trotz Konto-Sperre weiter). Wie Live: unbedingt.
+    if(parent!==window)try{parent.postMessage(
+     {type:'flivanto:yt-stop',reason:'stop'},location.origin)}catch(err){}
+    setYtSavedMeta('YouTube für dein Konto gesperrt')}
+   else setYtSavedMeta('Gemerkt-Stand gerade nicht ladbar')}),
   // Snapshot 48 (201/202): Server deckelt die Raumliste auf 100
   // (chatrooms.js clampLimit max 100) – „mindestens“ also ab 100,
   // nicht erst ab 200. Liste enthaelt auch private Raeume, darum
