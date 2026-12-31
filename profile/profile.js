@@ -314,12 +314,28 @@
         url.indexOf('/') !== 0) return url;
     return url + (url.indexOf('?') >= 0 ? '&' : '?') + 'v=' + imgBust;
   }
+  /* Snapshot 57 (1162): Label exakt wie Backend saeubern (Steuer-/
+     Bidi-/Zero-Width raus, Whitespace kollabieren, 40 Zeichen), sonst
+     meldet das Echo-Vergleichen gespeicherte Links als 'andere'. */
+  function cleanLinkLabel(raw, hostname) {
+    var v = String(raw == null ? '' : raw)
+      .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g, '')
+      .replace(/\s+/g, ' ').trim();
+    var label = Array.from(v).slice(0, 40).join('').trim();
+    return label || String(hostname || '').replace(/^www\./, '').slice(0, 40);
+  }
   function safeProfileLink(v) {
     if (typeof v !== 'string' || v.trim().length > 300) return null;
     try {
       var u = new URL(v.trim());
-      if (u.protocol !== 'https:' ||
-          u.username || u.password || u.hostname.indexOf('.') < 0) return null; /* Snapshot 56 (1073): wie Backend, kein https://localhost */
+      var host = u.hostname.toLowerCase();
+      /* Snapshot 57 (1163): keine IP-/lokalen Hosts als Profil-Link
+         (https://127.0.0.1, .local/.internal/.localhost) - nur echte
+         oeffentliche https-Adressen wie im Backend-Vertrag. */
+      if (u.protocol !== 'https:' || u.username || u.password ||
+          host.indexOf('.') < 0 || host.indexOf(':') >= 0 ||
+          /^\d{1,3}(\.\d{1,3}){3}$/.test(host) ||
+          /\.(local|internal|localhost|invalid|test)$/.test(host)) return null;
       return u.href;
     } catch (e) { return null; }
   }
@@ -334,9 +350,8 @@
         : l && (l.url || l.href));
       if (!url || seen[url]) return;
       seen[url] = true;
-      var label = (l && typeof l === 'object' &&
-        String(l.label || l.title || '').trim().slice(0, 40)) ||
-        new URL(url).hostname.replace(/^www\./, '');
+      var label = cleanLinkLabel(l && typeof l === 'object'
+        ? (l.label || l.title || '') : '', new URL(url).hostname);
       out.push({ label: label, url: url });
     });
     return out;
@@ -368,6 +383,51 @@
     return { pct: Math.round(done * 100 / items.length),
       missing: items.filter(function (i) { return !i[1]; })
         .map(function (i) { return i[0]; }) };
+  }
+
+  /* Snapshot 57 (1169): Spiele-Statistiken NUR fuer Mensch aergere
+     Dich nicht / Vier gewinnt / Tic-Tac-Toe und nur aus echten
+     Server-Zahlen (/me/stats: game_stats|games). Andere Spiele und
+     kaputte/fehlende Werte werden nie gezeigt, nichts erfunden;
+     ohne echte Daten bleibt die Karte weg. */
+  var GAME_STATS = [
+    ['ludo', '🎲 Mensch ärgere Dich nicht'],
+    ['vier-gewinnt', '🔴 Vier gewinnt'],
+    ['tic-tac-toe', '⭕ Tic-Tac-Toe']
+  ];
+  function gameStatsHtml(st) {
+    var raw = st && (st.game_stats || st.games);
+    var byType = {};
+    if (Array.isArray(raw)) raw.forEach(function (g) {
+      if (g && typeof g === 'object') {
+        var t = String(g.type || g.game || g.id || '').toLowerCase();
+        if (t === 'tictactoe' || t === 'tic_tac_toe') t = 'tic-tac-toe';
+        if (t === 'mensch' || t === 'mensch-aergere-dich-nicht') t = 'ludo';
+        if (t === 'connect4' || t === 'connect-four') t = 'vier-gewinnt';
+        if (!byType[t]) byType[t] = g;
+      }
+    });
+    else if (raw && typeof raw === 'object') byType = raw;
+    var rows = [];
+    GAME_STATS.forEach(function (def) {
+      var g = byType[def[0]] ||
+        (def[0] === 'tic-tac-toe' ? (byType.tictactoe || byType.tic_tac_toe) : null);
+      if (!g || typeof g !== 'object') return;
+      var parts = [], seenLabel = {};
+      [['played', 'Spiele'], ['games', 'Spiele'], ['wins', 'Siege'],
+       ['losses', 'Niederlagen'], ['draws', 'Unentschieden']]
+        .forEach(function (f) {
+          var n = numVal(g[f[0]]);
+          if (n != null && n >= 0 && !seenLabel[f[1]]) {
+            seenLabel[f[1]] = true;
+            parts.push(f[1] + ': ' + Math.floor(n).toLocaleString('de-DE'));
+          }
+        });
+      if (parts.length) rows.push(kvRow(def[1], parts.join(' · ')));
+    });
+    return rows.length
+      ? '<div class="flv-card" id="flv-game-stats-card"><h2>🎮 Spiele-Statistiken</h2>' +
+        rows.join('') + '</div>' : '';
   }
 
   /* Beiträge / Highlights / YouTube: nur echte Server-Listen. */
@@ -738,10 +798,13 @@
         var url = safeImgUrl(data && data[key]) ||
           safeImgUrl(data && data.profile && data.profile[key]) ||
           safeImgUrl(data && data.user && data.user[key]);
-        /* Snapshot 56 (1071/1072): Echo muss zum Bildtyp gehoeren -
-           eine Banner-URL ist kein gespeichertes Profilbild. */
-        if (!url || (url.indexOf('/profile/' + kind + '/') < 0 &&
-            url.indexOf('data:image/') !== 0)) {
+        /* Snapshot 57 (1161): Echo muss der eigene Server-Pfad zum
+           Bildtyp sein (/api/profile/avatar|banner/<name>) - eine
+           fremde https-URL mit /profile/avatar/ darin oder ein
+           data:-Echo ist kein gespeichertes Bild. */
+        var ownPath = new RegExp('^/(api/)?profile/' + kind +
+          '/[a-z0-9._-]+(\\?v=[0-9a-f]{8,64})?$');
+        if (!url || !ownPath.test(url)) {
           throw new Error('Server hat keine neue Bild-URL zurückgegeben.');
         }
         imgBust = Date.now();
@@ -865,6 +928,7 @@
               : '<p class="flv-note">✅ Profil komplett.</p>') + '</div>' : '') +
           '<div id="flv-edit-slot"></div>' +
         '</div>' +
+        gameStatsHtml(st) +
         postsCardHtml() +
         accountSectionsHtml(me, pv, !!p);
       $('#flv-share-btn').addEventListener('click', function () {
@@ -1091,8 +1155,8 @@
         if (!safe) { if (!badRow) badRow = urlInput; return; }
         if (seen[safe]) { dup = true; if (!badRow) badRow = urlInput; return; }
         seen[safe] = true;
-        out.push({ label: labelInput.value.trim().slice(0, 40) ||
-          new URL(safe).hostname.replace(/^www\./, ''), url: safe });
+        out.push({ label: cleanLinkLabel(labelInput.value,
+          new URL(safe).hostname), url: safe });
       });
       if (badRow) {
         badRow.setAttribute('aria-invalid', 'true');
@@ -1304,6 +1368,13 @@
     location.reload();
   }
 
+  /* Snapshot 57 (1164): Admin-Bereich nur per Rang (admin/superadmin)
+     bzw. dem daraus abgeleiteten can_admin-Flag des eigenen Kontos.
+     Moderator/User sehen ihn nie; oeffentlich bleibt kein Rang sichtbar. */
+  function canAdmin(me) {
+    return !!me && (me.can_admin === true || me.can_admin === 1 ||
+      me.role === 'admin' || me.role === 'superadmin');
+  }
   function accountSectionsHtml(me, pv, profileLoaded) {
     pv = pv || {};
     var info = '';
@@ -1390,7 +1461,7 @@
       '<p class="flv-note" id="flv-danger-main" hidden>🛡️ Haupt-Admin-Konto: Deaktivieren/Löschen ist gesperrt, damit das geschützte Guthaben erhalten bleibt.</p>' +
       '</div></details></div>' +
 
-      (me.can_admin === true
+      (canAdmin(me)
         ? '<div class="flv-card" id="flv-admin-card"><h2>🛡️ Admin</h2>' +
           '<p class="flv-note">Nur für dich sichtbar – öffentlich ist kein Rang erkennbar. ' +
           'Der Haupt-Admin ist gegen Sperre, Rang- und Guthaben-Senkung geschützt.</p>' +
@@ -1664,7 +1735,7 @@
               (signed(sumC) || '0') + ' 🪙 · ' + (signed(sumD) || '0') + ' 💎')
           : '');
       body.innerHTML = filterHtml + txTools + (txs.length ? txs.map(function (t) {
-        var parts = [];
+        var parts = [], seenLabel = {};
         var c = signed(t.coins_delta), d = signed(t.diamonds_delta);
         if (c) parts.push(c + ' 🪙');
         else if (numVal(t.coins_delta) != null) parts.push('0 🪙');
@@ -1821,8 +1892,12 @@
         (shopState.category === 'all' ||
          String(i.category) === String(shopState.category));
     });
-    var inv = arrOf(data.inventory).filter(function (i) { return i.active; });
-    var invExpired = arrOf(data.inventory).filter(function (i) { return !i.active; });
+    /* Snapshot 57 (1168): active nur als echtes true/1 - ein String
+       'false' ist kein aktiver Artikel. */
+    var isActive = function (i) { return i.active === true || i.active === 1; };
+    var inv = arrOf(data.inventory).filter(isActive);
+    var invExpired = arrOf(data.inventory).filter(function (i) {
+      return !isActive(i); });
     var nameOf = function (id) {
       var it = allItems.filter(function (i) { return String(i.id) === String(id); })[0];
       return it ? ((it.icon || '') + ' ' + (it.name || it.id)).trim() : id;
@@ -1868,7 +1943,9 @@
           '</button>';
       }).join('') + '</div>' +
       (inv.length ? '<h3>Deine aktiven Artikel</h3>' + inv.map(function (i) {
-        var qty = Number(i.quantity) > 1 ? ' × ' + fmtNum(i.quantity) : '';
+        var qtyN = numVal(i.quantity);
+        var qty = qtyN != null && Number.isSafeInteger(qtyN) && qtyN > 1
+          ? ' × ' + fmtNum(qtyN) : '';
         var until = i.expires_at && fmtDate(i.expires_at)
           ? 'bis ' + fmtDate(i.expires_at).split(',')[0] : 'aktiv';
         return kvRow(nameOf(i.item_id) + qty, until);
@@ -1912,6 +1989,7 @@
            sperren, sonst waere ein zweiter Kauf in anderer Waehrung
            parallel moeglich. */
         shopState.buying = true; /* Kategorie-Wechsel darf Kauf nicht entsperren */
+        var buyWalletSeq = walletState.seq; /* Snapshot 57 (1167) */
         var buyBtns = body.querySelectorAll('[data-buy]');
         var wasEnabled = [];
         buyBtns.forEach(function (x) {
@@ -1940,7 +2018,10 @@
             wasEnabled.forEach(function (x) { x.disabled = false; });
             body.querySelectorAll('[data-shop-cat]').forEach(function (x) {
               x.disabled = false; });
-            if (e.data && e.data.wallet) renderWallet(e.data.wallet);
+            /* Fehler-Wallet nur zeigen, wenn kein neuerer Stand kam. */
+            if (e.data && e.data.wallet && buyWalletSeq === walletState.seq) {
+              renderWallet(e.data.wallet);
+            }
             toast(e.message);
           });
       });
@@ -2445,13 +2526,17 @@
     /* Snapshot 42: eigener Rang aus /me (nur eigenes Konto). Gleich-/
        Höherrang-Ziele sperrt der Server - Buttons gleich ehrlich sperren.
        Eigenes Guthaben darf man ändern (Floor schützt serverseitig). */
-    var myRank = RANK[me.role] != null ? RANK[me.role] : (me.can_admin ? 2 : 0);
+    var myRank = RANK[me.role] != null ? RANK[me.role] : (canAdmin(me) ? 2 : 0);
     var knownRole = RANK[u.role] != null;
     var targetRank = knownRole ? RANK[u.role] : 99;
     /* Snapshot 52 (654): Unbekannter Rang ist kein 'user' - nicht
        versehentlich per Vorauswahl herabstufen/entsperren. */
     var locked = !validId(u.id) || isSelf || isMain || !knownRole ||
       (!isSelf && targetRank >= myRank);
+    /* Snapshot 57 (1166): Haupt-Admin darf entsperrt werden (Schutz
+       gilt gegen Sperre/Rang/Senkung, nicht gegen Wiederherstellung). */
+    var unbanLocked = !validId(u.id) || !knownRole ||
+      (!isMain && !isSelf && targetRank >= myRank);
     var walletLocked = !validId(u.id) || !knownRole ||
       (!isSelf && targetRank >= myRank);
     return '<div class="flv-admin-user" data-admin-user="' + Number(u.id) + '"' +
@@ -2467,7 +2552,7 @@
       '<div class="flv-row">' +
       (u.is_banned
         ? '<button class="flv-btn sm alt" data-admin-act="unban"' +
-          (locked ? ' disabled' : '') + '>Entsperren</button>'
+          (unbanLocked ? ' disabled' : '') + '>Entsperren</button>'
         : '<button class="flv-btn sm danger" data-admin-act="ban"' +
           (locked ? ' disabled' : '') + '>Sperren</button>') +
       '<select class="flv-select flv-admin-role" aria-label="Rang"' +
@@ -2475,8 +2560,9 @@
       (locked ? [u.role || 'user']
         : ['user', 'moderator', 'admin', 'superadmin'].filter(function (role) {
             return RANK[role] < myRank; })).map(function (role) {
-        return '<option value="' + role + '"' +
-          (u.role === role ? ' selected' : '') + '>' + role + '</option>';
+        /* Snapshot 57 (1165): Rang aus Serverdaten immer escapen. */
+        return '<option value="' + esc(role) + '"' +
+          (u.role === role ? ' selected' : '') + '>' + esc(role) + '</option>';
       }).join('') + '</select>' +
       '<button class="flv-btn sm alt" data-admin-act="role"' +
       (locked ? ' disabled' : '') + '>Rang setzen</button></div>' +
@@ -2734,7 +2820,7 @@
   function bindAccountSections(me) {
     loadWallet();
     bindSettings(me);
-    if (me.can_admin === true) {
+    if (canAdmin(me)) {
       loadAdminOverview();
       lazyDetails('flv-admin-users-acc', 'Nutzer', function (body) {
         loadAdminUsers(body, me); });
