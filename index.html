@@ -275,7 +275,7 @@ nav button:focus-visible,#topbar button:focus-visible{outline:2px solid #22c8ff;
 <div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" aria-hidden="true"><div class="card"><h2 id="sheetTitle"></h2><div id="sheetBody"></div>
 <div class="actions"><button class="primary" id="sheetClose">Schließen</button></div></div></div>
 <script>
-const VERSION='2026.12.31-40';
+const VERSION='2026.12.31-41';
 const $=s=>document.querySelector(s);
 async function api(path,body){
  const r=await fetch(path,{method:body?'POST':'GET',credentials:'same-origin',
@@ -573,7 +573,12 @@ async function checkUpdate(){sheet('🔄 Update','<p>Prüfe …</p>');
  }catch(e){sheet('🔄 Update','<p>'+esc(e.message||'Prüfung gerade nicht möglich.')+'</p>')}}
 
 // Snapshot 41: News-Feed mit echten Updates, neueste zuerst.
+// Snapshot 45: Aufgaben 51-100, fuenf KIs.
 const NEWS=[
+ {date:'31.12.2026',version:'2026.12.31-41',title:'Aufgaben 51–100, Spiele besser',
+  removed:['Falsche YouTube-Links von fremden Seiten werden abgelehnt','Technikname beim YouTube-Schlüssel-Hinweis'],
+  added:['Kniffel: Würfel antippen und behalten','Spiele-Raum: Regeln, Vorschauen und ehrliche Hinweise für alle 57 Spiele','Domino links und rechts anlegen erklärt und getestet'],
+  fixed:['Live: Kamera/Mikro, Vollbild, Gäste bis 20, Zuschauerzahl','Moderation: weniger Fehlalarme, mehr Umgehungen erkannt','Chat/Dating: Badges, Raumwechsel, Match-Chat bleibt offen','Profil: Meldungen mit Ziel, Buchungen, Fehler ehrlich']},
  {date:'31.12.2026',version:'2026.12.31-40',title:'Geschenke wirken, Spiele-Raum neu',
   removed:['Beispielvideo-Reste komplett (Dateien, Route, Assistent-Logik)','Externes Teilen-Menü und Bilder in neuem Fenster'],
   added:['Interaktive Geschenke lösen echt aus: Abstimmung, Frage, Umfrage, Glücksrad, Songs','🎮 Spiele-Raum mit allen 57 Spielen, Suche und Kategorien','Bildansicht in der App für Chat- und Dating-Fotos'],
