@@ -14,7 +14,7 @@ h2{font-size:15px;margin:18px 0 8px}.templates{display:grid;grid-template-column
 .filter{flex:0 0 auto;width:58px;padding:7px 2px;font-size:10px;text-align:center}.filter i{display:block;width:34px;height:34px;margin:0 auto 4px;border-radius:50%;background:linear-gradient(135deg,#ff2e7e,#00cfff)}
 .filter.active,.chip.active{border-color:#ff2e7e;background:#ff2e7e33;box-shadow:0 0 0 1px #ff2e7e}
 .stage{position:relative;background:#000;border-radius:20px;overflow:hidden;aspect-ratio:9/16;max-height:62dvh;margin:0 auto;width:100%}
-.stage video,.stage img,.stage canvas{width:100%;height:100%;object-fit:cover;display:block}
+.stage video,.stage img,.stage canvas{width:100%;height:100%;object-fit:contain;background:#000;display:block}
 .overlayText{position:absolute;left:12px;right:12px;bottom:52px;text-align:center;font-weight:900;font-size:26px;text-shadow:0 2px 14px #000;pointer-events:none;white-space:pre-wrap}
 .meta{position:absolute;top:10px;left:10px;background:#000a;padding:5px 9px;border-radius:99px;font-size:11px}
 .sideTools{position:absolute;right:10px;top:56px;display:flex;flex-direction:column;gap:8px}.sideTools button{width:42px;height:42px;border-radius:50%;border:1px solid #fff3;background:#0009;color:#fff;cursor:pointer}
@@ -59,3 +59,40 @@ main{max-width:100%;overflow-x:hidden}
 /* Snapshot 24: eigene Gesichtsfilter (face-filters.js), kleine Symbole */
 #faceFilterPickerHub,#faceFilterPickerCam{padding:2px 0 8px}
 #faceBtn.active{border-color:#ff2e88;box-shadow:0 0 0 1px #ff2e88;background:#ff2e8833}
+
+/* Snapshot 26 (KI3): Handy zuerst – Aufnahme-Button im Bild, keine
+   Ueberlappungen, Eingaben ohne iOS-Zoom, klare Zustaende */
+:root{color-scheme:dark}
+*{-webkit-tap-highlight-color:transparent}
+button{touch-action:manipulation;font-family:inherit}
+button:active{opacity:.85}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:2px solid #00cfff;outline-offset:2px}
+header{padding:calc(10px + env(safe-area-inset-top)) 14px 10px}
+.iconbtn{width:42px;height:42px;flex:0 0 auto}
+.tool{min-height:64px;line-height:1.25;overflow-wrap:anywhere}
+.liveBig,.primary,.ghost{min-height:52px}
+.tpl{min-height:76px;line-height:1.3;overflow-wrap:anywhere}
+.filter{width:60px;line-height:1.25;overflow-wrap:anywhere}
+.filter.active,.chip.active{color:#fff}
+#cameraView .stage{width:min(100%,calc(50dvh * 9 / 16));max-height:50dvh}
+.sideTools{top:48px;gap:7px}
+.sideTools button{width:40px;height:40px;font-size:16px}
+.meta{max-width:calc(100% - 62px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.overlayText{font-size:23px;overflow-wrap:anywhere;bottom:44px}
+.chips{padding:8px 0 2px}
+.chip{min-height:40px}
+.filters{padding:4px 0 6px}
+.recordRow{gap:22px;padding:6px 0 2px}
+#recordBtn{width:68px;height:68px;flex:0 0 auto}
+.smallBtn{flex:0 0 auto}
+input[type=text],textarea,select{font-size:16px;min-height:50px}
+input[type=text]::placeholder,textarea::placeholder{color:#8b8bb5}
+input[type=range]{min-height:36px;accent-color:#ff2e7e}
+.draft{flex-wrap:wrap}
+.draft .ghost{min-height:44px;padding:9px 14px}
+.toast{white-space:normal;overflow-wrap:anywhere;line-height:1.4;bottom:calc(88px + env(safe-area-inset-bottom))}
+.bottomNav button{min-height:50px;font-size:14px}
+@media(max-width:380px){.tool{font-size:11px}.tpl{font-size:11.5px}
+ .sideTools button{width:38px;height:38px}}
+@media (prefers-reduced-motion:reduce){#recordBtn.rec{animation:none}.fxLayer span{animation:none}}
