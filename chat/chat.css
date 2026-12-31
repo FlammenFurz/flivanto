@@ -1,0 +1,165 @@
+/* Flivanto Snapshot 27 / KI2 – Chaträume
+   Eigenes Design: dunkles Navy, Neon Pink/Violett/Blau. Handy zuerst. */
+.flvc{--bg:#07071a;--card:#12122b;--card2:#1a1a3d;--line:#2b2b5c;--txt:#fff;
+ --mut:#a7a7c9;--pink:#ff2e88;--vio:#8b3dff;--blue:#22c8ff;--ok:#2ee6a8;--bad:#ff5470;
+ box-sizing:border-box;max-width:640px;margin:0 auto;color:var(--txt);
+ font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+ background:radial-gradient(600px 300px at 15% -5%,rgba(255,46,136,.28),transparent 60%),
+ radial-gradient(600px 300px at 90% 0%,rgba(34,200,255,.22),transparent 60%),var(--bg);
+ min-height:100dvh}
+.flvc *{box-sizing:border-box}
+.flvc [hidden]{display:none!important}
+.flvc-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.flvc-view{padding:0 14px calc(20px + env(safe-area-inset-bottom))}
+
+/* Kopf / Liste */
+.flvc-top{position:sticky;top:0;z-index:5;padding:16px 0 12px;
+ background:linear-gradient(180deg,rgba(7,7,26,.97),rgba(7,7,26,.86));backdrop-filter:blur(8px)}
+.flvc-logo{font-size:21px;font-weight:900;
+ background:linear-gradient(90deg,var(--pink),var(--vio),var(--blue));
+ -webkit-background-clip:text;background-clip:text;color:transparent}
+.flvc-h1{margin:8px 0 2px;font-size:27px;font-weight:900}
+.flvc-sub{margin:0;color:var(--mut);font-size:14px;line-height:1.45}
+.flvc-top-actions{display:flex;gap:8px;margin-top:14px}
+.flvc-search{width:100%;margin-top:10px;padding:13px 16px;border-radius:14px;
+ border:1px solid var(--line);background:var(--card);color:var(--txt);font-size:16px}
+.flvc-search:focus,.flvc-input:focus,#flvc-input:focus{outline:2px solid var(--blue);outline-offset:1px;border-color:transparent}
+
+/* Buttons */
+.flvc-btn{border:0;border-radius:14px;padding:12px 16px;font-size:15px;font-weight:800;
+ cursor:pointer;color:#fff;background:var(--card2);min-height:46px}
+.flvc-btn.primary{background:linear-gradient(90deg,var(--pink),var(--vio));
+ box-shadow:0 0 18px rgba(255,46,136,.35)}
+.flvc-btn.ghost{background:var(--card);border:1px solid var(--line);color:var(--txt)}
+.flvc-btn.danger{background:transparent;border:1px solid var(--bad);color:var(--bad)}
+.flvc-btn.danger-solid{background:linear-gradient(90deg,#ff5470,#ff2e88)}
+.flvc-btn.block{width:100%;margin-top:16px}
+.flvc-btn.sm{padding:9px 14px;font-size:14px;border-radius:999px;min-height:40px;flex:0 0 auto}
+.flvc-btn:disabled{opacity:.45;cursor:default;box-shadow:none}
+.flvc-icon{flex:0 0 auto;width:44px;height:44px;border-radius:50%;border:1px solid var(--line);
+ background:var(--card);color:var(--txt);font-size:20px;cursor:pointer;display:grid;place-items:center}
+.flvc-icon.wide{width:auto;border-radius:999px;padding:0 14px;font-size:16px;font-weight:800}
+.flvc-icon:disabled{opacity:.45;cursor:default}
+
+/* Status / leer / Fehler */
+.flvc-status{margin:12px 0 0;padding:12px 14px;border-radius:14px;font-size:14px;line-height:1.45;
+ background:var(--card2);border:1px solid var(--line);color:var(--txt)}
+.flvc-status.err{border-color:var(--bad);color:#ffd7de}
+.flvc-empty{text-align:center;color:var(--mut);padding:40px 18px;line-height:1.5;
+ background:linear-gradient(160deg,var(--card2),var(--card));border:1px solid var(--line);
+ border-radius:20px;margin-top:14px}
+.flvc-empty .big{font-size:42px;display:block;margin-bottom:10px}
+.flvc-empty .flvc-btn{margin-top:16px}
+.flvc-load{text-align:center;color:var(--mut);padding:34px 16px}
+.flvc-error{margin:12px 0 0;color:#ffd7de;background:rgba(255,84,112,.14);
+ border:1px solid var(--bad);border-radius:12px;padding:11px 13px;font-size:14px;line-height:1.45}
+.flvc-note{color:var(--mut);font-size:14px;line-height:1.5;margin:0}
+
+/* Raumkarten */
+.flvc-rooms{display:flex;flex-direction:column;gap:10px;margin-top:14px}
+.flvc-room{display:flex;gap:12px;align-items:flex-start;padding:16px;border-radius:20px;
+ background:linear-gradient(160deg,var(--card2),var(--card));border:1px solid var(--line)}
+.flvc-room-ava{flex:0 0 auto;width:52px;height:52px;border-radius:16px;display:grid;place-items:center;
+ font-size:23px;font-weight:900;color:#fff;
+ background:linear-gradient(135deg,var(--pink),var(--vio),var(--blue));
+ box-shadow:0 0 16px rgba(139,61,255,.45)}
+.flvc-room-main{flex:1;min-width:0}
+.flvc-room-name{margin:0;font-size:17px;font-weight:900;word-break:break-word}
+.flvc-room-desc{margin:3px 0 0;color:var(--mut);font-size:14px;line-height:1.45;word-break:break-word}
+.flvc-room-meta{margin:7px 0 0;color:var(--mut);font-size:13px;line-height:1.5}
+.flvc-room-meta .joined{color:var(--ok);font-weight:800}
+.flvc-room-actions{display:flex;flex-direction:column;gap:8px;flex:0 0 auto}
+
+/* Chatansicht */
+.flvc-chatview{display:flex;flex-direction:column;height:100dvh;padding-bottom:0}
+.flvc-chat-head{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:10px;
+ padding:12px 0 10px;background:linear-gradient(180deg,rgba(7,7,26,.97),rgba(7,7,26,.86));
+ backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+.flvc-chat-title{flex:1;min-width:0}
+.flvc-chat-title h2{margin:0;font-size:18px;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.flvc-chat-title p{margin:1px 0 0;color:var(--mut);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.flvc-messages{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;
+ display:flex;flex-direction:column;gap:10px;padding:16px 2px}
+.flvc-msg-row{display:flex;gap:8px;align-items:flex-end;max-width:100%}
+.flvc-msg-row.mine{flex-direction:row-reverse}
+.flvc-ava{flex:0 0 auto;width:34px;height:34px;border-radius:50%;display:grid;place-items:center;
+ font-size:15px;font-weight:900;color:#fff;overflow:hidden;
+ background:linear-gradient(135deg,var(--vio),var(--blue))}
+.flvc-ava img{width:100%;height:100%;object-fit:cover}
+.flvc-msg-wrap{max-width:min(78%,480px);min-width:0}
+.flvc-msg-who{margin:0 4px 3px;color:var(--mut);font-size:12px;font-weight:700;word-break:break-word}
+.flvc-msg-row.mine .flvc-msg-who{text-align:right}
+.flvc-msg{padding:10px 13px;border-radius:18px 18px 18px 6px;background:var(--card2);
+ border:1px solid var(--line);word-break:break-word;white-space:pre-wrap;line-height:1.45;font-size:15px}
+.flvc-msg-row.mine .flvc-msg{border-radius:18px 18px 6px 18px;border-color:transparent;
+ background:linear-gradient(135deg,var(--pink),var(--vio))}
+.flvc-msg-time{margin:3px 4px 0;color:var(--mut);font-size:11px}
+.flvc-msg-row.mine .flvc-msg-time{text-align:right}
+.flvc-msg-menu{flex:0 0 auto;width:34px;height:34px;border-radius:50%;border:0;background:transparent;
+ color:var(--mut);font-size:18px;cursor:pointer}
+.flvc-day{align-self:center;color:var(--mut);font-size:12px;font-weight:800;
+ background:var(--card);border:1px solid var(--line);border-radius:999px;padding:5px 12px}
+.flvc-chat-empty{text-align:center;color:var(--mut);padding:36px 18px;line-height:1.5}
+.flvc-chat-empty .big{font-size:38px;display:block;margin-bottom:8px}
+.flvc-jump{position:absolute;left:50%;transform:translateX(-50%);
+ bottom:calc(92px + env(safe-area-inset-bottom));z-index:6;border:0;border-radius:999px;
+ padding:10px 16px;font-size:14px;font-weight:800;color:#fff;cursor:pointer;
+ background:linear-gradient(90deg,var(--vio),var(--blue));box-shadow:0 6px 22px rgba(0,0,0,.5)}
+.flvc-send{position:sticky;bottom:0;display:flex;gap:8px;align-items:flex-end;
+ padding:10px 0 calc(10px + env(safe-area-inset-bottom));
+ background:linear-gradient(0deg,rgba(7,7,26,.98),rgba(7,7,26,.88));backdrop-filter:blur(8px);
+ border-top:1px solid var(--line)}
+#flvc-input{flex:1;min-width:0;max-height:120px;resize:none;padding:12px 14px;border-radius:16px;
+ border:1px solid var(--line);background:var(--card);color:var(--txt);font-size:16px;
+ font-family:inherit;line-height:1.4}
+
+/* Sheets */
+.flvc-backdrop{position:fixed;inset:0;z-index:20;background:rgba(2,2,12,.66);backdrop-filter:blur(2px)}
+.flvc-sheet{position:fixed;left:50%;transform:translateX(-50%);bottom:0;z-index:21;
+ width:min(640px,100%);max-height:88dvh;overflow-y:auto;
+ background:linear-gradient(180deg,#191938,#101024);border:1px solid var(--line);border-bottom:0;
+ border-radius:24px 24px 0 0;padding:10px 18px calc(20px + env(safe-area-inset-bottom));
+ box-shadow:0 -18px 50px rgba(0,0,0,.55);color:var(--txt);
+ font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.flvc-sheet-grip{width:44px;height:5px;border-radius:999px;background:var(--line);margin:2px auto 12px}
+.flvc-sheet-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px}
+.flvc-sheet-head h2,.flvc-confirm-title{margin:0;font-size:20px;font-weight:900}
+.flvc-label{display:block;margin:14px 0 6px;font-weight:800;font-size:14px}
+.flvc-input{width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line);
+ background:var(--bg);color:var(--txt);font-size:16px;font-family:inherit}
+textarea.flvc-input{resize:vertical;line-height:1.45}
+
+/* Teilnehmer + Aktionen */
+.flvc-members{display:flex;flex-direction:column}
+.flvc-member{display:flex;align-items:center;gap:12px;padding:11px 0;border-bottom:1px solid var(--line)}
+.flvc-member:last-child{border-bottom:0}
+.flvc-member .flvc-ava{width:44px;height:44px;font-size:18px}
+.flvc-member-who{flex:1;min-width:0}
+.flvc-member-who b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.flvc-member-who span{color:var(--mut);font-size:13px}
+.flvc-role{flex:0 0 auto;font-size:12px;font-weight:900;border-radius:999px;padding:4px 10px;
+ border:1px solid var(--blue);color:var(--blue)}
+.flvc-role.owner{border-color:var(--pink);color:#ff8fbc}
+.flvc-action-list{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+.flvc-action{width:100%;text-align:left;border:1px solid var(--line);background:var(--card);
+ color:var(--txt);border-radius:14px;padding:14px 16px;font-size:15px;font-weight:800;cursor:pointer;min-height:50px}
+.flvc-action small{display:block;margin-top:2px;color:var(--mut);font-size:13px;font-weight:600;line-height:1.4}
+.flvc-action.danger{border-color:var(--bad);color:#ff8fa3}
+.flvc-action:disabled{opacity:.45;cursor:default}
+.flvc-confirm-actions{display:flex;gap:8px;margin-top:18px}
+.flvc-confirm-actions .flvc-btn{flex:1}
+
+/* Toast */
+.flvc-toast{position:fixed;left:50%;transform:translateX(-50%);
+ bottom:calc(24px + env(safe-area-inset-bottom));z-index:30;max-width:min(92vw,520px);
+ background:#1d1d42;border:1px solid var(--vio);color:#fff;border-radius:14px;
+ padding:12px 16px;font-size:14px;font-weight:700;text-align:center;
+ box-shadow:0 10px 34px rgba(0,0,0,.55)}
+
+@media (min-width:720px){
+ .flvc-room{padding:18px}
+ .flvc-msg-wrap{max-width:68%}
+}
+@media (prefers-reduced-motion:reduce){
+ .flvc *{transition:none!important;animation:none!important}
+}
