@@ -436,3 +436,16 @@ body.in-room .overlay-chat-list{width:min(64%,320px)}
 @media(max-width:640px){
   body.in-room .overlay-chat-list{width:min(62%,280px)}
 }
+
+/* Snapshot 24: Werkzeug-Menue immer erreichbar. Viele Eintraege
+   (Gast/Spiele/Battle/Geschenk/Chat/Herzen/Layouts) sind zusammen
+   hoeher als ein Handy-Bildschirm; ohne Grenze ragte das Menue oben
+   aus dem Bild und obere Knoepfe waren nicht tippbar. */
+.tools-menu{max-height:min(72dvh,560px);overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y}
+body.in-room .tools-menu{max-height:calc(100dvh - 150px)}
+#startLiveBtn:disabled{opacity:.65}
+
+/* Snapshot 24: eigene Gesichtsfilter (face-filters.js), kleine Symbole */
+.face-filter-box{margin-top:12px;text-align:left}
+.face-filter-box>span{display:block;font-size:12px;font-weight:800;color:var(--muted,#b9bcdf);margin-bottom:6px}
+.face-filter-menu{padding:2px 8px 10px}
