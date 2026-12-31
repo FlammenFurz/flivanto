@@ -441,7 +441,7 @@ nav .ico img{width:24px;height:24px;border:0;border-radius:50%;
 <div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" aria-hidden="true"><div class="card"><h2 id="sheetTitle"></h2><div id="sheetBody"></div>
 <div class="actions"><button type="button" class="primary" id="sheetClose">Schließen</button></div></div></div>
 <script>
-const VERSION='2026.12.31-69';
+const VERSION='2026.12.31-70';
 const $=s=>document.querySelector(s);
 async function api(path,body){
  // Snapshot 47 (151): nie endlos haengen (Formular bliebe fuer immer
@@ -469,6 +469,8 @@ const authAnim={el:$('#authAnim'),status:$('#authStatus'),hint:$('#authHint'),
  // App dahinter fuer Tastatur/Screenreader gesperrt (inert) – sonst
  // konnte man unsichtbar durch Anmeldung/Navigation tabben.
  block(on){$('#gate').inert=on;$('#app').inert=on;
+  /* 74 (2805): Auch Menue/Sheet hinter dem Start-Overlay sperren. */
+  $('#drawer').inert=on;$('#sheet').inert=on;
   if(!on&&typeof syncOverlayInert==='function')syncOverlayInert()},
  // Snapshot 40: kein Text, was geprueft wird.
  splash(){this.block(true);this.el.className='on blank';this.el.setAttribute('aria-hidden','false');
@@ -601,9 +603,21 @@ let navIndex=0,navNextId=1,navApplying=false,navResetting=false,
    nie blockiert, zwei echte Druecke gehen weiter zwei Schritte. */
 function navUiBack(){
  if(navUiBackPending||navPendingAfterPop)return false;
+ /* 74 (2803): Bereichs-Eintraege mit kopierter Shell-ID (eigenes
+    pushState/Hash im iframe) duerfen Schliessen/Zurueck in der UI
+    nicht als toten Druck schlucken. Bis zum naechsten echten
+    Shell-Schritt traversieren (navPopTo), nicht nur ein
+    history.back() auf denselben Shell-Eintrag. */
  navUiBackPending=true;clearTimeout(navUiBackTimer);
  navUiBackTimer=setTimeout(()=>{navUiBackPending=false},800);
- try{history.back()}catch(e){navUiBackPending=false;return false}
+ /* Gleicher Reiter bei offenem Bereichs-Anker (Chatraum): genau
+    ein Browser-Schritt zum Lobby-Eintrag desselben Reiters,
+    nicht bis zum vorigen Shell-Schritt durchrauschen. */
+ if(navTop().kind==='tab'||navTop().kind==='root'){
+  try{history.back()}catch(e){navUiBackPending=false;return false}
+  return true}
+ if(navIndex<=0){try{history.back()}catch(e){}return true}
+ navPopTo(navIndex-1,()=>{});
  return true}
 function navTop(){return navStack[navIndex]}
 function navStateOf(e){return{flv:71,gen:NAV_GEN,id:e.id,kind:e.kind}}
@@ -744,6 +758,13 @@ function focusAppStart(){const a=document.activeElement;
   &&!$('#authAnim').contains(a))return;
  const b=document.querySelector('#nav button.on')||$('#menuBtn');
  if(b)b.focus({preventScroll:true})}
+function unloadFrame(){
+ /* 74 (2802): Alten Bereich wirklich entladen (Kamera/Mikro/Ton/
+    Timer stoppen), statt ihn hinter der Anmeldung weiterlaufen
+    zu lassen. removeAttribute('src') allein entlaedt nichts. */
+ try{$('#frame').contentWindow.location.replace('about:blank')}catch(e){}
+ $('#frame').removeAttribute('src');
+ $('#frame').removeAttribute('data-loaded')}
 function showApp(){$('#gate').style.display='none';$('#app').style.display='flex';
  /* 71: Root ehrlich als Home-Root fuehren, sobald die App steht
     (nach Anmelden ist der Verlauf schon auf den Root gesetzt). */
@@ -753,13 +774,24 @@ function showApp(){$('#gate').style.display='none';$('#app').style.display='flex
     als iframe-Titel und markiert den Reiter, statt bis zum
     load-Ereignis nur „Flivanto“ zu heissen. */
  let frameHref='';try{frameHref=$('#frame').contentWindow.location.href}catch(e){}
- if(!frameHref||frameHref==='about:blank'){
+ /* 74 (2802): Start landet immer auf sauberem Home - auch wenn
+    noch ein alter Bereich (Session-Ende/Neu-Anmeldung) im iframe
+    steht, statt ihn als vermeintliches Home zu zeigen. */
+ let cleanHome=false;
+ try{const u=new URL(frameHref);
+  cleanHome=/\/feed\/index\.html$/.test(u.pathname)&&!u.search&&!u.hash}catch(e){}
+ if(!cleanHome){
   setNavActive('home','feed/index.html');navLoad('feed/index.html')}}
 function setImmersive(on){if(on)ytMiniStop('live');document.body.classList.toggle('immersive-live',!!on)}
 /* Snapshot 65 (1942, KI5): Nach jedem Reiterwechsel bekommt der neue
    Bereich den echten Mini-Zustand (Home-Karte/Stopp-Knopf stimmen),
    das Mini-iframe selbst wird nicht angefasst = Lied laeuft weiter. */
-$('#frame').addEventListener('load',()=>{if(!/^live\//.test(navCurrentSrc||''))setImmersive(false); // Snapshot 72: Live-Vollbild bleibtframeBarDone();frameFailed=false;syncNavFromFrame();
+$('#frame').addEventListener('load',()=>{
+ /* 74 (2801): Kommentar schluckte frameBarDone/frameFailed/
+    syncNavFromFrame - Ladebalken blieb, 15 s spaeter kam trotz
+    geladenem Bereich der Ladefehler. Live-Vollbild bleibt. */
+ if(!/^live\//.test(navCurrentSrc||''))setImmersive(false);
+ frameBarDone();frameFailed=false;syncNavFromFrame();
  /* 66 (2003): Laedt der Bereich nach der 15-s-Fehlermeldung doch
     noch, schliesst sich genau diese Meldung wieder, statt falsch
     „konnte nicht geladen werden“ ueber der geladenen Seite zu
@@ -810,8 +842,10 @@ function showForm(which,focus=true,opts){$('#msg').textContent='';
  $('#bLogin').classList.toggle('primary',!reg);$('#bLogin').classList.toggle('ghost',reg);
  const first=$(reg?'#fReg input':'#fLogin input');
  if(focus&&first)first.focus({preventScroll:true});}
-$('#bReg').onclick=()=>showForm('reg');
-$('#bLogin').onclick=()=>showForm('login');
+/* 74 (2806): Gleichen Start-Knopf erneut tippen loescht nicht
+   Passwort/Roboter-Haken im schon offenen Formular. */
+$('#bReg').onclick=()=>{if(!$('#fReg').classList.contains('on'))showForm('reg')};
+$('#bLogin').onclick=()=>{if(!$('#fLogin').classList.contains('on'))showForm('login')};
 // Geburtstag: nur 18-120 (Server prueft verbindlich). Lokales Datum,
 // kein UTC-Versatz durch toISOString() um Mitternacht.
 (()=>{const b=$('#birthdate'),t=new Date(),
@@ -928,13 +962,17 @@ addEventListener('message',e=>{
   /* 67 (2109): Lade-Timer des Bereichs mit abraeumen, sonst meldet
      er 15 s spaeter „Seite lädt nicht“ ueber der Anmeldung. */
   frameBarDone();frameFailed=false;frameErrorSeq=0;
-  $('#frame').removeAttribute('src');$('#frame').removeAttribute('data-loaded');setNavActive('home','feed/index.html');
+  unloadFrame();setNavActive('home','feed/index.html');
   navCurrentSrc='feed/index.html';
   /* 71: Alte Reiter/Overlays sind per Zurueck nicht mehr
      erreichbar – Verlauf auf den Start-Root setzen, Anmeldung
      ist dann genau ein Schritt darueber. */
   navResetToRoot().then(()=>{
    if(currentUser)return; /* inzwischen neu angemeldet */
+   /* Traversieren zum Root laedt Zwischen-Bereiche im iframe
+      wieder - danach erneut entladen, nichts laeuft hinter
+      der Anmeldung weiter. */
+   unloadFrame();
    navReplace({kind:'root',area:'gate',src:'feed/index.html'});
    showForm('login',false);
    $('#msg').textContent='Anmeldung abgelaufen. Bitte melde dich erneut an.';
@@ -969,6 +1007,18 @@ addEventListener('message',e=>{
   setShellUser(currentUser,{avatar_url:e.data.avatar_url});return}
  // Snapshot 56/73: News-Knopf auf Home oeffnet das News-Sheet
  // direkt in der Shell (oben behandelt, inkl. #news-fromHash).
+ /* 74 (2809): Bereichs-Navigation waehrend Start/Willkommen
+    darf Home nicht hijacken (Bereich ist inert, Nachricht kann
+    nur automatisch/verspaetet sein). News oben wird gemerkt,
+    Session-Ende oben bleibt erlaubt. */
+ if($('#authAnim').classList.contains('on')){
+  const navMsg=(e.data&&typeof e.data==='object'
+    &&['flivanto:subview-open','flivanto:subview-close',
+       'flivanto:open-src','flivanto:open-profile'].includes(e.data.type))
+   ||['flivanto:open-live','flivanto:open-games','flivanto:open-create',
+      'flivanto:open-youtube','flivanto:open-feed','flivanto:close-create',
+      'flivanto:open-chat','flivanto:open-profile'].includes(e.data);
+  if(navMsg)return}
  /* 71: Unteransicht-Protokoll (siehe Verlauf-Kommentar oben).
     Bei offenem Shell-Overlay wird nichts angelegt (Bereich ist
     inert; ein Schritt unter dem Overlay waere ein Doppel). */
@@ -1510,11 +1560,16 @@ let lastFocus=null;
 /* Snapshot 58 (1208, KI1): aria-modal ist nur ehrlich, wenn der
    Hintergrund wirklich inert ist (Screenreader/Tastatur kommen
    nicht an App/Gate hinter Menue oder Sheet). */
-function syncOverlayInert(){const on=$('#drawer').classList.contains('on')
-  ||$('#sheet').classList.contains('on');
- $('#app').inert=on;if(!on&&$('#authAnim').classList.contains('on'))
-  $('#app').inert=true;
- $('#gate').inert=on||$('#authAnim').classList.contains('on')}
+function syncOverlayInert(){
+ /* 74 (2805): Menue hinter einem Sheet ist wirklich inert
+    (aria-modal ehrlich), nicht nur optisch verdeckt. */
+ const drawerOn=$('#drawer').classList.contains('on'),
+  sheetOn=$('#sheet').classList.contains('on'),
+  authOn=$('#authAnim').classList.contains('on');
+ $('#app').inert=drawerOn||sheetOn||authOn;
+ $('#gate').inert=drawerOn||sheetOn||authOn;
+ $('#drawer').inert=sheetOn||authOn;
+ $('#sheet').inert=authOn}
 /* Snapshot 71 (2501-2510, KI1): Menue/Sheet sind je ein eigener
    Verlaufsschritt (Snapshot 65 hatte nur einen gemeinsamen
    Overlay-Eintrag: Menue -> News -> Zurueck schloss alles statt
@@ -1550,7 +1605,19 @@ $('#brandBtn').onclick=()=>go('feed/index.html');
 $('#avatarBtn').onclick=()=>go('profile/index.html?view=profile');
 $('#drawerUser').onclick=()=>go('profile/index.html?view=profile',{fromDrawer:true});
 $('#drawerClose').onclick=requestCloseDrawer;
-$('#drawer').onclick=e=>{if(e.target.id==='drawer')requestCloseDrawer()};
+/* 74 (2807): Nur echter Hintergrund-Tipp schliesst - Ziehen/
+   Textauswahl aus dem Menue heraus (pointerdown innen,
+   Loslassen aussen) darf nicht schliessen. */
+let drawerBackdropArm=false;
+$('#drawer').addEventListener('pointerdown',
+ e=>{drawerBackdropArm=e.target.id==='drawer'});
+$('#drawer').addEventListener('pointerup',
+ e=>{drawerBackdropArm=drawerBackdropArm&&e.target.id==='drawer'});
+$('#drawer').addEventListener('pointercancel',
+ ()=>{drawerBackdropArm=false});
+$('#drawer').onclick=e=>{const arm=drawerBackdropArm;
+ drawerBackdropArm=false;
+ if(arm&&e.target.id==='drawer')requestCloseDrawer()};
 document.querySelectorAll('[data-go]').forEach(b=>
  b.onclick=()=>go(b.dataset.go,{fromDrawer:true}));
 let sheetSeq=0;
@@ -1615,10 +1682,14 @@ function closeSheet(){const sh=$('#sheet');
  sheetSeq++; // spaete Async-Ergebnisse oeffnen das Sheet nicht wieder
  sh.classList.remove('on');sh.setAttribute('aria-hidden','true');syncOverlayInert();
  // Fokus nur auf ein noch sichtbares Element zurueck, sonst Menue-Knopf.
- const back=lastFocus&&lastFocus.isConnected&&lastFocus.getClientRects().length
-  &&!sh.contains(lastFocus)&&!$('#drawer').contains(lastFocus)
-  ?lastFocus:($('#app').style.display==='flex'
-   &&!$('#drawer').classList.contains('on')?$('#menuBtn'):null);
+ /* 74 (2805): Zurueck ins Menue fokussiert das Menue (zuletzt
+    genutzter Knopf oder Schliessen), nicht das versteckte Sheet. */
+ const back=$('#drawer').classList.contains('on')
+  ?(lastFocus&&lastFocus.isConnected&&$('#drawer').contains(lastFocus)
+    ?lastFocus:$('#drawerClose'))
+  :(lastFocus&&lastFocus.isConnected&&lastFocus.getClientRects().length
+   &&!sh.contains(lastFocus)&&!$('#drawer').contains(lastFocus)
+   ?lastFocus:($('#app').style.display==='flex'?$('#menuBtn'):null));
  if(back&&back.focus)back.focus({preventScroll:true});
  maybeShowFrameError() /* 70 (2403) */}
 /* Schliessen-Wunsch der Person: genau die Sheet-Schritte weg.
@@ -1636,24 +1707,40 @@ function requestCloseSheet(){
   navPopTo(i);return}
  navUiBack()}
 $('#sheetClose').onclick=requestCloseSheet;
-$('#sheet').onclick=e=>{if(e.target.id==='sheet')requestCloseSheet()};
+let sheetBackdropArm=false; /* 74 (2807): wie Menue-Hintergrund */
+$('#sheet').addEventListener('pointerdown',
+ e=>{sheetBackdropArm=e.target.id==='sheet'});
+$('#sheet').addEventListener('pointerup',
+ e=>{sheetBackdropArm=sheetBackdropArm&&e.target.id==='sheet'});
+$('#sheet').addEventListener('pointercancel',
+ ()=>{sheetBackdropArm=false});
+$('#sheet').onclick=e=>{const arm=sheetBackdropArm;
+ sheetBackdropArm=false;
+ if(arm&&e.target.id==='sheet')requestCloseSheet()};
 /* 71: Verlaufsziel anzeigen. prev = Eintrag, von dem wir kommen,
    dir = 'back'|'forward'. Der Browser stellt die iframe-URL des
    Zieleintrags selbst wieder her; hier nur Shell-Anzeige. */
 function navApply(prev,dir){
  const entry=navTop();navApplying=true;
  try{
-  if(prev&&prev.kind==='sheet'&&prev.sheetKind==='onboarding'
+  /* 74 (2804): BFCache-pageshow wendet denselben Eintrag erneut
+     an (prev===entry) - das ist kein Zurueck und darf die offene
+     Unteransicht nicht schliessen. */
+  if(prev&&prev!==entry&&prev.kind==='sheet'&&prev.sheetKind==='onboarding'
    &&!(entry.kind==='sheet'&&entry.sheetKind==='onboarding')
    &&onboardingOpen)markOnboardingSeen('skip');
-  if(prev&&prev.kind==='sub'&&dir==='back'){
+  if(prev&&prev!==entry&&prev.kind==='sub'&&dir==='back'){
    try{$('#frame').contentWindow.postMessage(
     {type:'flivanto:back',id:prev.subId},location.origin)}catch(e){}}
   if(entry.area==='gate'){
    closeSheet();closeDrawer(false);setImmersive(false);
    $('#app').style.display='none';$('#gate').style.display='';
    syncOverlayInert();
-   if(entry.kind==='form')showForm(entry.form,false);
+   if(entry.kind==='form'){showForm(entry.form,false);
+    /* 74 (2808): Fokus nicht im versteckten anderen Formular
+       lassen, sondern auf den sichtbaren Start-Knopf. */
+    (entry.form==='reg'?$('#bReg'):$('#bLogin'))
+     .focus({preventScroll:true})}
    else{showFormNone();
     const b=prev&&prev.kind==='form'
      ?(prev.form==='reg'?$('#bReg'):$('#bLogin')):null;
@@ -1680,7 +1767,10 @@ function navApply(prev,dir){
    else if(entry.sheetKind==='mod')openMod(true);
    else if(entry.sheetKind==='update')checkUpdate(true);
    else if(entry.sheetKind==='onboarding'){
-    onboardingStep=entry.step||0;renderOnboarding()}
+    onboardingStep=entry.step||0;
+    /* 74 (2810): Weiter-Sperre gilt nur gegen Doppel-Tipp,
+       nicht gegen Weiter direkt nach Zurueck/Vor. */
+    onboardingLastNextAt=0;renderOnboarding()}
    else{
     const seq=sheetUI(entry.title||'',entry.html||'');
     if(entry.sheetKind==='frame-error'){
@@ -1892,6 +1982,10 @@ async function checkUpdate(restore){
 // Snapshot 41: News-Feed mit echten Updates, neueste zuerst.
 // Snapshot 45: Aufgaben 51-100, fuenf KIs.
 const NEWS=[
+ {date:'31.12.2026',version:'2026.12.31-70',title:'Aufgaben 2801–2900, alle 8 Spiele fehlerfrei, kein neues Spiel',
+  removed:['Kein neues Spiel – weiter genau 8 Spiele, erst laufen alle fehlerfrei','Bild-Metadaten-Verstecke und Echtgeld-Versprechen in Shop-Texten entfernt','Fake-Erfolge und Rang-Hinweise entfernt'],
+  added:['Domino und Memory: Tisch bei Zoom schieben und Ansicht zurück','Mensch und Kniffel: Revanche-Knopf auch im Endstand','Ehrliche Mehr-Listen bei Einladungen und Meldungen'],
+  fixed:['Alle 8 Spiele komplett durchgespielt: Mensch, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory, Quiz – Bot Tim/Lisa normal, Spieler kann Bot-Platz übernehmen, Spielfeld genau angepasst, Bildschirm bleibt beim Ziehen fest, Würfeln erst nach Zugende','Handy-Zurück geht genau eins zurück, Session-Ende und Neu-Anmeldung sauber','Live: Host plus 19 Gäste, 71 Geschenke nur im Live, Filter nur Symbole, YouTube stoppt bei Live','YouTube bleibt in Flivanto, läuft beim Reiterwechsel weiter ohne Doppelton, Suche ohne Schlüssel ehrlich','Chat/Dating: Block und Raum-Bann gelten echt, Koordinaten nie gezeigt, Bilder ohne Standort-Daten','Profil/Wallet: Erfolg nur mit echtem Server-Echo, Guthaben wird nie gesenkt, Geschenke nur im Live, Admin nur MrFlammenfurz','Backend/Moderation: strikte IDs, private Daten geschützt, Hass, Anbahnung und Minderjährigen-Schutz strenger, Doku, Nachrichten, Gesundheit und Hardtekk frei, CSAM sofort permanent, Haupt-Admin nie gesperrt','Nur Ich bin kein Roboter, keine Beispiel-Videos, kein Upload']},
  {date:'31.12.2026',version:'2026.12.31-69',title:'Aufgaben 2701–2800, alle 8 Spiele fehlerfrei, kein neues Spiel',
   removed:['Kein neues Spiel – weiter genau 8 Spiele, erst laufen alle fehlerfrei','Doppel-Zurück und Geist-Schritte entfernt: Handy-Zurück geht genau eins zurück','Fake-Bot-Namen, Fake-Erfolge und versteckte Standort-Daten in Bildern entfernt'],
   added:['Ehrliche Mehr-Listen in Chaträumen, Blockliste und Einladungen','Live-Gastplätze werden beim Annehmen sofort reserviert, Host plus 19 Gäste'],
@@ -2146,7 +2240,7 @@ function maybeShowOnboarding(user){
  if(!user||!user.username||onboardingSeen(user))return false;
  return showOnboarding(user)}
 function showOnboarding(user){
- onboardingUser=user;onboardingStep=0;
+ onboardingUser=user;onboardingStep=0;onboardingLastNextAt=0;
  /* 71: Schritt 1 ist ein eigener Verlaufsschritt (ueber Home
     bzw. ueber dem Menue), jeder weitere Schritt ebenso. */
  navPush({kind:'sheet',area:'app',sheetKind:'onboarding',step:0,
