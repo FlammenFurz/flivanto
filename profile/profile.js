@@ -68,6 +68,154 @@
       : (e && e.message) || 'Das hat nicht geklappt.');
   }
 
+  /* ---------- Nachrichtenblasen-Designs (Snapshot 22) ----------
+     IDs: standard | frog | capybara | fire | heart | neon.
+     Schnittstelle fuer Backend/Hook (KI4):
+     - Anzeige: data-bubble-design am Chat (#flv-chat-card), am Root und
+       an jeder Blase (.flv-msg). Kommt pro Nachricht m.bubble_design vom
+       Server, gewinnt das fuer diese Blase (data-bubble-explicit="1") und
+       wird von der Chat-Auswahl nicht ueberschrieben.
+     - Startwert im Chat: r.bubble_design (GET /messages) oder
+       conv.bubble_design (GET /inbox), sonst lokal gespeicherte Auswahl
+       pro Chat, sonst zuletzt gewaehltes Design, sonst "standard".
+     - Aenderung: setBubbleDesign(id, {matchId, source}) setzt DOM,
+       speichert lokal (localStorage, pro Chat + als Vorgabe) und meldet:
+       CustomEvent "flivanto:bubble-design" (bubbles, detail:
+       {design, previous, match_id, source}) am Root sowie, falls gesetzt,
+       window.FlivantoHooks.onBubbleDesignChange(detail) (Promise ok,
+       Fehler = Hinweis, lokale Auswahl bleibt). So kann KI4 das Design
+       ans Backend haengen, ohne dass hier ein toter Endpunkt gerufen wird.
+     - Auch als window.setBubbleDesign / FlivantoProfile.setBubbleDesign. */
+  var BUBBLE_DESIGNS = [
+    { id: 'standard', label: 'Standard', icon: '💬' },
+    { id: 'frog', label: 'Frosch', icon: '🐸' },
+    { id: 'capybara', label: 'Capybara', icon: '🦫' },
+    { id: 'fire', label: 'Feuer', icon: '🔥' },
+    { id: 'heart', label: 'Herz', icon: '💗' },
+    { id: 'neon', label: 'Neon', icon: '⚡' }
+  ];
+  var bubbleState = { design: 'standard', matchId: null };
+  function bubbleId(id) {
+    if (id && typeof id === 'object') id = id.preset;
+    id = String(id || '');
+    if (id === 'flame') id = 'fire';
+    if (id === 'forest') id = 'frog';
+    if (id === 'candy') id = 'heart';
+    return BUBBLE_DESIGNS.some(function (d) { return d.id === id; }) ? id : 'standard';
+  }
+  function bubbleMeta(id) {
+    return BUBBLE_DESIGNS.filter(function (d) { return d.id === bubbleId(id); })[0];
+  }
+  function readStoredBubble(matchId) {
+    try {
+      return localStorage.getItem('flivanto:bubble-design:' + (matchId || 'global')) ||
+        localStorage.getItem('flivanto:bubble-design:global');
+    } catch (e) { return null; }
+  }
+  function storeBubble(design, matchId, alsoGlobal) {
+    try {
+      if (matchId) localStorage.setItem('flivanto:bubble-design:' + matchId, design);
+      if (alsoGlobal || !matchId) localStorage.setItem('flivanto:bubble-design:global', design);
+    } catch (e) { /* z. B. privater Modus: Auswahl gilt dann nur fuer die Sitzung */ }
+  }
+  function setBubbleDesign(design, opts) {
+    opts = opts || {};
+    design = bubbleId(design);
+    var previous = bubbleState.design;
+    var matchId = opts.matchId != null ? Number(opts.matchId)
+      : (bubbleState.matchId != null ? bubbleState.matchId
+        : (state.chat ? Number(state.chat.match_id) : null));
+    bubbleState.design = design;
+    if (matchId) bubbleState.matchId = matchId;
+    root.setAttribute('data-bubble-design', design);
+    var card = $('#flv-chat-card');
+    if (card) card.setAttribute('data-bubble-design', design);
+    var preview = $('#flv-bubble-preview');
+    if (preview) preview.setAttribute('data-bubble-design', design);
+    /* Bestehende Nachrichten behalten ihr gespeichertes Design. */
+    root.querySelectorAll('[data-bubble-option]').forEach(function (b) {
+      var on = b.getAttribute('data-bubble-option') === design;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    var cur = $('#flv-bubble-current');
+    if (cur) cur.textContent = bubbleMeta(design).icon + ' ' + bubbleMeta(design).label;
+    if (opts.persist !== false) storeBubble(design, matchId, opts.storeGlobal !== false);
+    if (!opts.silent) {
+      var detail = { design: design, previous: previous, match_id: matchId,
+                     source: opts.source || 'api' };
+      root.dispatchEvent(new CustomEvent('flivanto:bubble-design',
+        { bubbles: true, detail: detail }));
+      if (opts.persist !== false && opts.source !== 'load') {
+        api('/me/bubble-design', { method: 'PUT', body: { preset: design } })
+          .catch(function () { toast('Design konnte nicht auf dem Server gespeichert werden.'); });
+      }
+      var hook = window.FlivantoHooks && window.FlivantoHooks.onBubbleDesignChange;
+      if (typeof hook === 'function') {
+        try {
+          var p = hook(detail);
+          if (p && p.catch) p.catch(function () {
+            toast('Design hier gespeichert, Server-Speicherung hat nicht geklappt.');
+          });
+        } catch (e) {
+          toast('Design hier gespeichert, Server-Speicherung hat nicht geklappt.');
+        }
+      }
+    }
+    return design;
+  }
+  function getBubbleDesign() { return bubbleState.design; }
+  function bubblePickerHtml(design) {
+    var opts = BUBBLE_DESIGNS.map(function (d) {
+      return '<button type="button" class="flv-bubble-opt' + (d.id === design ? ' on' : '') +
+        '" data-bubble-option="' + d.id + '" aria-pressed="' + (d.id === design) +
+        '" aria-label="Design ' + d.label + '">' +
+        '<span class="tick" aria-hidden="true">✓</span>' +
+        '<span class="flv-bubble-opt-preview">' +
+        '<span class="flv-msg" data-bubble-design="' + d.id + '">Hallo!</span>' +
+        '<span class="flv-msg me" data-bubble-design="' + d.id + '">Hi! ✨</span></span>' +
+        '<span class="lbl">' + d.icon + ' ' + d.label + '</span></button>';
+    }).join('');
+    return '<button type="button" class="flv-bubble-bar" id="flv-bubble-btn" ' +
+      'aria-expanded="false" aria-controls="flv-bubble-picker">🎨 Nachrichten-Design: ' +
+      '<b id="flv-bubble-current">' + bubbleMeta(design).icon + ' ' + bubbleMeta(design).label +
+      '</b><span class="chev" id="flv-bubble-chev" aria-hidden="true">▾</span></button>' +
+      '<div class="flv-bubble-picker" id="flv-bubble-picker" role="group" ' +
+      'aria-label="Nachrichten-Design wählen" hidden>' +
+      '<div class="flv-bubble-head"><b>Blasen-Design</b>' +
+      '<button type="button" class="flv-bubble-close" id="flv-bubble-close" ' +
+      'aria-label="Design-Auswahl schließen">✕</button></div>' +
+      '<div class="flv-chat flv-bubble-preview" id="flv-bubble-preview" ' +
+      'data-bubble-design="' + design + '">' +
+      '<div class="flv-msg" data-bubble-design="' + design + '">Hey! 👋</div>' +
+      '<div class="flv-msg me" data-bubble-design="' + design + '">So sehen deine Nachrichten aus ✨</div></div>' +
+      '<p class="flv-bubble-note">So sieht es aus – gilt für alle deine Chats, aber nur für Nachrichten nach dem Speichern.</p>' +
+      '<div class="flv-bubble-grid">' + opts + '</div></div>';
+  }
+  function bindBubblePicker(matchId) {
+    var btn = $('#flv-bubble-btn'), picker = $('#flv-bubble-picker');
+    if (!btn || !picker) return;
+    var setOpen = function (open) {
+      picker.hidden = !open;
+      btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      $('#flv-bubble-chev').textContent = open ? '▴' : '▾';
+    };
+    btn.addEventListener('click', function () { setOpen(picker.hidden); });
+    $('#flv-bubble-close').addEventListener('click', function () {
+      setOpen(false); btn.focus();
+    });
+    picker.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Escape') { setOpen(false); btn.focus(); }
+    });
+    picker.querySelectorAll('[data-bubble-option]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var id = setBubbleDesign(b.getAttribute('data-bubble-option'),
+          { matchId: matchId, source: 'picker' });
+        toast(bubbleMeta(id).icon + ' ' + bubbleMeta(id).label + '-Design aktiv');
+      });
+    });
+  }
+
   /* ---------- Navigation ---------- */
   function show(view) {
     if (['profile', 'friends', 'inbox', 'dating'].indexOf(view) < 0) view = 'profile';
@@ -78,6 +226,7 @@
     ['profile', 'friends', 'inbox', 'dating'].forEach(function (v) {
       $('#flv-view-' + v).hidden = v !== view;
     });
+    flivoOnView(view); /* Flivo-Einstieg nur im Posteingang */
     if (!state.loaded[view]) { state.loaded[view] = true; load(view); }
     if (view === 'inbox') markActivityRead();
   }
@@ -323,20 +472,34 @@
   }
   function loadChat(el, conv) {
     loading(el);
-    api('/messages?match_id=' + Number(conv.match_id)).then(function (r) {
+    Promise.all([
+      api('/messages?match_id=' + Number(conv.match_id)),
+      api('/me/bubble-design').catch(function () { return null; })
+    ]).then(function (all) {
+      var r = all[0], saved = all[1];
       var msgs = r.messages || [];
+      var design = bubbleId((saved && saved.bubble_design) ||
+        readStoredBubble(Number(conv.match_id)) || bubbleState.design);
       el.innerHTML =
-        '<div class="flv-card"><div class="flv-person" style="border:0;padding:0">' +
+        '<div class="flv-card flv-chat-card" id="flv-chat-card" data-bubble-design="' + design + '">' +
+        '<div class="flv-person" style="border:0;padding:0">' +
         '<button class="flv-btn sm alt" id="flv-chat-back">←</button>' + avatar(conv.user || {}, true) +
         '<div class="who"><b>' + esc((conv.user || {}).display_name || (conv.user || {}).username || 'Chat') +
         '</b><span>Match-Chat</span></div>' +
         '<button class="flv-btn sm alt" id="flv-chat-menu">•••</button></div>' +
+        bubblePickerHtml(design) +
         '<div class="flv-chat">' + (msgs.length ? msgs.map(function (m) {
-          return '<div class="flv-msg' + (m.mine ? ' me' : '') + '">' + esc(m.body) + '</div>';
+          var own = bubbleId(m.bubble_design);
+          return '<div class="flv-msg' + (m.mine ? ' me' : '') + '" data-bubble-design="' +
+            own + '" data-bubble-explicit="1">' +
+            esc(m.body) + '</div>';
         }).join('') : '<div class="flv-empty">Noch keine Nachrichten. Sag Hallo!</div>') + '</div>' +
         '<form class="flv-send" id="flv-send"><input id="flv-send-input" maxlength="1000" ' +
         'placeholder="Nachricht …" autocomplete="off"><button type="submit">Senden</button></form></div>';
       window.scrollTo(0, document.body.scrollHeight);
+      setBubbleDesign(design, { matchId: Number(conv.match_id), silent: true,
+                                storeGlobal: false, source: 'load' });
+      bindBubblePicker(Number(conv.match_id));
       api('/messages/read', { method: 'POST', body: { match_id: Number(conv.match_id) } })
         .catch(function () {});
       $('#flv-chat-back').addEventListener('click', function () {
@@ -531,12 +694,327 @@
     });
   }
 
+  /* ---------- Flivo, der Flivanto-Assistent (Snapshot 22) ----------
+     UI: Einstiegskarte oben im Posteingang (#flv-flivo-entry), Chat als
+     Bottom-Sheet (#flv-flivo-panel). Verlauf nur im Speicher dieser
+     Ansicht, nichts wird hier gespeichert oder erfunden.
+     Schnittstelle fuer die Antwort-Logik (KI2), Prioritaet in dieser
+     Reihenfolge:
+     1. Event "flivanto:flivo-send" auf #flv-profile-root (bubbles).
+        detail: { text, history, source, claim, respond, fail }.
+        Wer antworten will, ruft synchron detail.claim() und danach
+        detail.respond(antwort) oder detail.fail(fehler).
+     2. window.FlivantoFlivo.setHandler(fn) mit
+        fn({ text, history, source }) -> Promise<antwort>|antwort.
+        setHandler(null) meldet den Handler wieder ab.
+     3. Optional data-flivo-endpoint="/assistant/chat" am Root:
+        POST an API-Basis + Pfad, Body { message, history },
+        Antwort { ok:true, reply|text|answer|message, action? }.
+     4. KI2-Logik aus assistant.js, falls geladen:
+        window.FlivoAssistant.answer(text, { history }) ->
+        { text, suggestions? } (rein lokal, siehe assistant.js).
+     5. Eingebaute Hilfe zu Dating/Freunden/Posteingang/Profil; sonst
+        ehrlicher Hinweis, dass noch keine Logik verbunden ist und
+        nichts an einen Server gesendet wurde.
+     antwort: String oder { text, action:{ label, view } } mit view aus
+     profile|friends|inbox|dating (Button oeffnet den Bereich).
+     history: letzte max. 20 Nachrichten VOR der aktuellen, als
+     [{ role:"user"|"assistant", text }]. Antwort-Timeout: 30 s,
+     danach Fehlerblase mit "Erneut versuchen".
+     Weitere Events (bubbles, auf dem Root): flivanto:flivo-open,
+     flivanto:flivo-close, flivanto:flivo-clear,
+     flivanto:flivo-error (detail { text, message }).
+     API: window.FlivantoFlivo = { open, close, toggle, isOpen, send,
+     setHandler, addMessage(role, text), clear } und
+     window.FlivantoProfile.flivo (dasselbe Objekt). */
+  var flivo = { open: false, busy: false, handler: null, history: [], lastFocus: null };
+  var flivoEls = {
+    wrap: $('#flv-flivo-wrap'), entry: $('#flv-flivo-entry'),
+    backdrop: $('#flv-flivo-backdrop'), panel: $('#flv-flivo-panel'),
+    msgs: $('#flv-flivo-messages'), status: $('#flv-flivo-status'),
+    form: $('#flv-flivo-form'), input: $('#flv-flivo-input'),
+    send: $('#flv-flivo-send'), close: $('#flv-flivo-close'),
+    clear: $('#flv-flivo-clear')
+  };
+  var flivoWelcome = '';
+  function flivoEmit(name, detail) {
+    try {
+      root.dispatchEvent(new CustomEvent(name, { bubbles: true, detail: detail || {} }));
+    } catch (e) { /* Events sind nur ein Hook, nie ein Blocker */ }
+  }
+  function flivoScroll() {
+    if (flivoEls.msgs) flivoEls.msgs.scrollTop = flivoEls.msgs.scrollHeight;
+  }
+  function flivoAdd(role, text, opts) {
+    opts = opts || {};
+    var el = document.createElement('div');
+    el.className = 'flv-flivo-msg ' +
+      (role === 'user' ? 'me' : role === 'system' ? 'sys' : 'bot');
+    el.textContent = String(text == null ? '' : text);
+    if (opts.action && ['profile', 'friends', 'inbox', 'dating'].indexOf(opts.action.view) >= 0) {
+      var act = document.createElement('button');
+      act.type = 'button'; act.className = 'flv-flivo-act';
+      act.textContent = String(opts.action.label || 'Öffnen').slice(0, 60);
+      act.addEventListener('click', function () {
+        flivoClose({ restoreFocus: false }); show(opts.action.view);
+      });
+      el.appendChild(act);
+    }
+    if (opts.suggestions && opts.suggestions.length) {
+      var sugg = document.createElement('span');
+      sugg.className = 'flv-flivo-sugg';
+      opts.suggestions.forEach(function (s) {
+        var chip = document.createElement('button');
+        chip.type = 'button'; chip.className = 'flv-flivo-act';
+        chip.textContent = s;
+        chip.addEventListener('click', function () { flivoSend(s, 'suggestion'); });
+        sugg.appendChild(chip);
+      });
+      el.appendChild(sugg);
+    }
+    if (opts.retryText) {
+      var retry = document.createElement('button');
+      retry.type = 'button'; retry.className = 'flv-flivo-act';
+      retry.textContent = 'Erneut versuchen';
+      retry.addEventListener('click', function () {
+        if (el.parentNode) el.parentNode.removeChild(el);
+        flivoSend(opts.retryText, 'retry', { retry: true });
+      });
+      el.appendChild(retry);
+    }
+    if (flivoEls.msgs) flivoEls.msgs.appendChild(el);
+    if (opts.record !== false && (role === 'user' || role === 'assistant')) {
+      flivo.history.push({ role: role, text: String(text == null ? '' : text) });
+      if (flivo.history.length > 60) flivo.history = flivo.history.slice(-60);
+    }
+    flivoScroll();
+    return el;
+  }
+  function flivoSetBusy(busy) {
+    flivo.busy = busy;
+    if (flivoEls.status) {
+      flivoEls.status.hidden = !busy;
+      if (busy) flivoEls.status.innerHTML = 'Flivo schreibt<i></i><i></i><i></i>';
+    }
+    if (flivoEls.send) flivoEls.send.disabled = busy || !flivoEls.input.value.trim();
+    if (flivoEls.clear) flivoEls.clear.disabled = busy;
+    if (flivoEls.panel) flivoEls.panel.querySelectorAll('[data-flivo-prompt]')
+      .forEach(function (b) { b.disabled = busy; });
+  }
+  function flivoOpen() {
+    if (!flivoEls.panel || flivo.open) return;
+    flivo.open = true;
+    flivo.lastFocus = document.activeElement;
+    flivoEls.backdrop.hidden = false;
+    flivoEls.panel.hidden = false;
+    document.documentElement.style.overflow = 'hidden';
+    flivoScroll();
+    if (flivoEls.input) flivoEls.input.focus();
+    flivoEmit('flivanto:flivo-open', {});
+  }
+  function flivoClose(opts) {
+    if (!flivoEls.panel || !flivo.open) return;
+    flivo.open = false;
+    flivoEls.backdrop.hidden = true;
+    flivoEls.panel.hidden = true;
+    document.documentElement.style.overflow = '';
+    if ((!opts || opts.restoreFocus !== false) && flivo.lastFocus &&
+        document.contains(flivo.lastFocus) && flivoEls.wrap && !flivoEls.wrap.hidden) {
+      flivo.lastFocus.focus();
+    }
+    flivoEmit('flivanto:flivo-close', {});
+  }
+  function flivoOnView(view) {
+    if (flivoEls.wrap) flivoEls.wrap.hidden = view !== 'inbox';
+    if (view !== 'inbox') flivoClose({ restoreFocus: false });
+  }
+  function flivoClear() {
+    if (flivo.busy || !flivoEls.msgs) return;
+    flivoEls.msgs.innerHTML = '';
+    flivo.history = [];
+    flivoAdd('assistant', flivoWelcome);
+    flivoEmit('flivanto:flivo-clear', {});
+    if (flivoEls.input) flivoEls.input.focus();
+  }
+  /* Eingebaute Hilfe: nur echte Funktionen dieser Seite, keine Zahlen. */
+  function flivoLocalAnswer(text) {
+    var t = ' ' + String(text).toLowerCase() + ' ';
+    var rules = [
+      [/dating|match|swipe|herz/, 'Dating geht nur mit einem Dating-Profil, das du selbst erstellst. Dafür zeigst du deine Stadt und aktivierst deinen groben Standort – genaue Adresse oder Koordinaten sieht niemand. Chatten kannst du nach einem Match hier im Posteingang.',
+        { label: '💘 Dating öffnen', view: 'dating' }],
+      [/freund|folgen|follower|leute suchen|suchen/, 'Unter „Freunde“ suchst du Leute und siehst, wer dir folgt und wem du folgst. Freunde seid ihr, wenn ihr euch gegenseitig folgt.',
+        { label: '👥 Freunde öffnen', view: 'friends' }],
+      [/posteingang|aktivit|nachricht|chat/, 'Im Posteingang siehst du unter „Aktivität“, was passiert ist (z. B. neue Follower oder Likes). Unter „Nachrichten“ sind deine Match-Chats – die gibt es nur mit aktivem Dating und nach einem Match.',
+        { label: '📥 Posteingang öffnen', view: 'inbox' }],
+      [/profil|bio|stadt zeigen/, 'In deinem Profil kannst du Anzeigename, Bio und Interessen ändern und festlegen, ob andere deine Stadt sehen. Benutzername, Geburtstag und Stadt selbst sind fest.',
+        { label: '👤 Profil öffnen', view: 'profile' }],
+      [/standort|koordinaten|adresse|entfernung/, 'Deine genaue Adresse und deine Koordinaten werden nie gezeigt. Im Dating sehen andere nur deine Stadt und eine ungefähre Entfernung – und nur, wenn dein Dating aktiv ist.', null],
+      [/melden|blockier|unmatch|match aufheben/, 'Ein Dating-Profil kannst du direkt auf der Karte melden oder blockieren. Einen Match hebst du im Chat über „•••“ auf, der Chat wird dann geschlossen.', null],
+      [/^( hallo| hi| hey| moin| servus)/, 'Hi! 🔥 Frag mich zum Beispiel: „Wie erstelle ich ein Dating-Profil?“, „Wie finde ich Freunde?“ oder „Was sehe ich im Posteingang?“', null],
+      [/danke/, 'Gern geschehen! 🔥 Wenn noch etwas ist, frag einfach.', null],
+      [/hilfe|was kannst du|wer bist du/, 'Ich bin Flivo, dein Flivanto-Assistent. Ich helfe dir hier zu Dating, Freunden, Posteingang und Profil – tippe unten auf einen Vorschlag oder schreib deine Frage.', null]
+    ];
+    for (var i = 0; i < rules.length; i++) {
+      if (rules[i][0].test(t)) return { text: rules[i][1], action: rules[i][2] };
+    }
+    return null;
+  }
+  function flivoNormalize(r) {
+    if (typeof r === 'string') return r.trim() ? { text: r } : null;
+    if (!r || typeof r !== 'object') return null;
+    var text = r.text || r.reply || r.answer || r.message;
+    if (!text || !String(text).trim()) return null;
+    var out = { text: String(text) };
+    if (r.action && typeof r.action === 'object') out.action = r.action;
+    if (Array.isArray(r.suggestions)) {
+      out.suggestions = r.suggestions.filter(function (s) {
+        return typeof s === 'string' && s.trim();
+      }).slice(0, 4).map(function (s) { return s.trim().slice(0, 120); });
+    }
+    return out;
+  }
+  function flivoAsk(text, history, source) {
+    var claimed = null, claimResolve = null, claimReject = null;
+    var claimPromise = new Promise(function (res, rej) {
+      claimResolve = res; claimReject = rej;
+    });
+    flivoEmit('flivanto:flivo-send', {
+      text: text, history: history, source: source,
+      claim: function () { claimed = true; },
+      respond: function (r) { claimResolve(r); },
+      fail: function (e) { claimReject(e instanceof Error ? e : new Error(String(e || 'Fehler'))); }
+    });
+    var work;
+    if (claimed) {
+      work = claimPromise;
+    } else if (flivo.handler) {
+      work = Promise.resolve().then(function () {
+        return flivo.handler({ text: text, history: history, source: source });
+      });
+    } else {
+      var ep = root.getAttribute('data-flivo-endpoint') || '';
+      if (/^\/[A-Za-z0-9/_-]+$/.test(ep)) {
+        work = api(ep, { method: 'POST', body: { message: text, history: history } });
+      } else if (window.FlivoAssistant &&
+                 typeof window.FlivoAssistant.answer === 'function') {
+        work = Promise.resolve().then(function () {
+          return window.FlivoAssistant.answer(text, { history: history });
+        });
+      } else {
+        return Promise.resolve(flivoLocalAnswer(text));
+      }
+    }
+    var timer = null;
+    var timeout = new Promise(function (_, rej) {
+      timer = setTimeout(function () { rej(new Error('timeout')); }, 30000);
+    });
+    return Promise.race([work, timeout]).then(function (r) {
+      clearTimeout(timer);
+      var out = flivoNormalize(r);
+      if (!out) throw new Error('empty');
+      return out;
+    }, function (e) {
+      clearTimeout(timer);
+      throw e;
+    });
+  }
+  function flivoSend(text, source, opts) {
+    opts = opts || {};
+    text = String(text == null ? '' : text).trim().slice(0, 1000);
+    if (!text || flivo.busy || !flivoEls.msgs) return Promise.resolve(false);
+    var history = flivo.history.slice(-20);
+    if (opts.retry && history.length &&
+        history[history.length - 1].role === 'user' &&
+        history[history.length - 1].text === text) {
+      history = history.slice(0, -1);
+    }
+    if (!opts.retry) flivoAdd('user', text);
+    flivoSetBusy(true);
+    return flivoAsk(text, history, source || 'input').then(function (reply) {
+      if (reply) {
+        flivoAdd('assistant', reply.text,
+          { action: reply.action, suggestions: reply.suggestions });
+      } else {
+        flivoAdd('system', 'Dazu habe ich noch keine verbundene Antwort-Logik – ' +
+          'deine Nachricht wurde nicht an einen Server gesendet. Frag mich gern ' +
+          'zu Dating, Freunden oder deinem Posteingang.', { record: false });
+      }
+    }).catch(function (e) {
+      flivoEmit('flivanto:flivo-error', { text: text, message: e && e.message });
+      flivoAdd('system', e && e.message === 'timeout'
+        ? 'Flivo hat zu lange gebraucht. Versuch es bitte erneut.'
+        : 'Flivo konnte gerade nicht antworten. Versuch es bitte erneut.',
+        { record: false, retryText: text });
+    }).then(function () {
+      flivoSetBusy(false);
+      flivoScroll();
+      return true;
+    });
+  }
+  if (flivoEls.entry && flivoEls.panel && flivoEls.msgs) {
+    var welcomeEl = flivoEls.msgs.querySelector('[data-flivo-welcome]');
+    flivoWelcome = welcomeEl ? welcomeEl.textContent.trim()
+      : 'Hi, ich bin Flivo 🔥 Frag mich etwas zu Flivanto.';
+    flivo.history = [{ role: 'assistant', text: flivoWelcome }];
+    flivoEls.entry.addEventListener('click', flivoOpen);
+    flivoEls.close.addEventListener('click', function () { flivoClose(); });
+    flivoEls.backdrop.addEventListener('click', function () { flivoClose(); });
+    flivoEls.clear.addEventListener('click', flivoClear);
+    flivoEls.input.addEventListener('input', function () {
+      flivoEls.send.disabled = flivo.busy || !flivoEls.input.value.trim();
+    });
+    flivoEls.form.addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var text = flivoEls.input.value.trim();
+      if (!text || flivo.busy) return;
+      flivoEls.input.value = '';
+      flivoSend(text, 'input');
+    });
+    flivoEls.panel.querySelectorAll('[data-flivo-prompt]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        flivoSend(b.getAttribute('data-flivo-prompt'), 'chip');
+      });
+    });
+    flivoEls.panel.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Escape') { ev.preventDefault(); flivoClose(); return; }
+      if (ev.key !== 'Tab') return;
+      var focusable = Array.prototype.filter.call(
+        flivoEls.panel.querySelectorAll('button:not(:disabled), input:not(:disabled)'),
+        function (el) { return el.offsetParent !== null; });
+      if (!focusable.length) return;
+      var first = focusable[0], last = focusable[focusable.length - 1];
+      if (ev.shiftKey && document.activeElement === first) {
+        ev.preventDefault(); last.focus();
+      } else if (!ev.shiftKey && document.activeElement === last) {
+        ev.preventDefault(); first.focus();
+      }
+    });
+  }
+  window.FlivantoFlivo = {
+    open: flivoOpen,
+    close: function () { flivoClose(); },
+    toggle: function () { if (flivo.open) flivoClose(); else flivoOpen(); },
+    isOpen: function () { return flivo.open; },
+    send: function (text) { return flivoSend(text, 'api'); },
+    setHandler: function (fn) {
+      flivo.handler = typeof fn === 'function' ? fn : null;
+    },
+    addMessage: function (role, text) {
+      if (['user', 'assistant', 'system'].indexOf(role) < 0) role = 'assistant';
+      flivoAdd(role, text, { record: role !== 'system' });
+    },
+    clear: flivoClear
+  };
+
   /* ---------- Start: alle Bereiche immer sichtbar ---------- */
   $('#flv-dating-tab').hidden = false;
   api('/dating/profile').then(function (r) {
     state.dating = r.profile || {};
   }).catch(function () { /* Einstieg bleibt auch ohne Login sichtbar */ });
-  window.FlivantoProfile = { show: show, refresh: refresh };
+  window.FlivantoProfile = { show: show, refresh: refresh, flivo: window.FlivantoFlivo,
+    setBubbleDesign: setBubbleDesign, getBubbleDesign: getBubbleDesign,
+    BUBBLE_DESIGNS: BUBBLE_DESIGNS.slice() };
+  window.setBubbleDesign = setBubbleDesign;
   var startView = new URLSearchParams(location.search).get('view') ||
     location.hash.replace('#', '') || 'profile';
   show(startView);
