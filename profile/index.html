@@ -6,6 +6,7 @@
 <meta name="theme-color" content="#07071a">
 <meta name="color-scheme" content="dark">
 <title>Flivanto – Profil</title>
+<meta name="description" content="Flivanto Profil, Wallet, Einstellungen, Freunde, Posteingang und Dating.">
 <script>if(parent!==window)document.documentElement.classList.add('embedded')</script>
 <link rel="stylesheet" href="profile.css">
 </head>
@@ -23,10 +24,10 @@
   <header class="flv-top">
     <div class="flv-logo">🔥 Flivanto</div>
     <nav class="flv-tabs" role="tablist" aria-label="Bereiche">
-      <button type="button" role="tab" id="flv-tab-profile" aria-controls="flv-view-profile" data-view="profile" class="on">👤 Profil</button>
-      <button type="button" role="tab" id="flv-tab-friends" aria-controls="flv-view-friends" data-view="friends">👥 Freunde</button>
-      <button type="button" role="tab" id="flv-tab-inbox" aria-controls="flv-view-inbox" data-view="inbox" title="Posteingang">📥 Post <span id="flv-unread" class="flv-badge" hidden></span></button>
-      <button type="button" role="tab" aria-controls="flv-view-dating" data-view="dating" id="flv-dating-tab">💘 Dating</button>
+      <button type="button" role="tab" id="flv-tab-profile" aria-controls="flv-view-profile" data-view="profile" class="on" aria-selected="true">👤 Profil</button>
+      <button type="button" role="tab" id="flv-tab-friends" aria-controls="flv-view-friends" data-view="friends" aria-selected="false">👥 Freunde</button>
+      <button type="button" role="tab" id="flv-tab-inbox" aria-controls="flv-view-inbox" data-view="inbox" aria-selected="false" title="Posteingang">📥 Post <span id="flv-unread" class="flv-badge" hidden></span></button>
+      <button type="button" role="tab" aria-controls="flv-view-dating" data-view="dating" aria-selected="false" id="flv-dating-tab">💘 Dating</button>
     </nav>
   </header>
 
@@ -64,7 +65,7 @@
       </span>
       <span class="flv-flivo-entry-tx">
         <b>Flivo <em>Assistent</em></b>
-        <span>Frag mich zu Flivanto – Dating, Freunde, Posteingang …</span>
+        <span>Frag mich zu Flivanto – Wallet, Einstellungen, Dating, Freunde …</span>
       </span>
       <span class="flv-flivo-open" aria-hidden="true">Chat&nbsp;›</span>
     </button>
@@ -99,6 +100,8 @@
       <button type="button" data-flivo-prompt="Wie erstelle ich ein Dating-Profil?">💘 Dating-Profil</button>
       <button type="button" data-flivo-prompt="Wie finde ich Freunde?">👥 Freunde finden</button>
       <button type="button" data-flivo-prompt="Was sehe ich im Posteingang?">📥 Posteingang</button>
+      <button type="button" data-flivo-prompt="Wo sehe ich meine Coins und Diamanten?">🪙 Wallet &amp; Shop</button>
+      <button type="button" data-flivo-prompt="Wo sind die Einstellungen?">⚙️ Einstellungen</button>
     </div>
     <form id="flv-flivo-form" class="flv-flivo-send">
       <label class="flv-flivo-sr" for="flv-flivo-input">Nachricht an Flivo</label>
@@ -111,6 +114,7 @@
 
   <div id="flv-toast" class="flv-toast" role="status" aria-live="polite" hidden></div>
 </main>
+<noscript><p style="padding:16px">Flivanto braucht JavaScript. Bitte aktiviere es im Browser.</p></noscript>
 <script src="profile.js" defer></script>
 <!-- Flivo-Antwort-Logik (KI2): stellt window.FlivoAssistant bereit,
      profile.js nutzt FlivoAssistant.answer() im Flivo-Chat. Kein

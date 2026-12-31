@@ -35,7 +35,7 @@
         if (!data) throw new Error('Server gerade nicht erreichbar. Bitte erneut versuchen.');
         if (!r.ok || data.ok === false) {
           var err = new Error(data.error || 'Das hat nicht geklappt.');
-          err.code = data.code || null; err.status = r.status; throw err;
+          err.code = data.code || null; err.status = r.status; err.data = data; throw err;
         }
         return data;
       });
@@ -288,7 +288,7 @@
       var pv = p || {};
       var st = (r[2] && r[2].stats) || null;
       var videos = (r[3] && r[3].videos) || null;
-      var num = function (v) { return st && v != null ? Number(v).toLocaleString('de-DE') : '–'; };
+      var num = function (v) { return st && v != null && isFinite(Number(v)) ? Number(v).toLocaleString('de-DE') : '–'; };
       var city = pv.show_city && (pv.city || me.city) ? ' · 📍 ' + esc(pv.city || me.city) : '';
       el.innerHTML =
         '<div class="flv-card flv-hero">' + avatar({ display_name: me.display_name, username: me.username, avatar_url: pv.avatar_url }) +
@@ -320,6 +320,7 @@
           '</p>' +
           '<div id="flv-edit-slot"></div>' +
         '</div>' +
+        accountSectionsHtml(me) +
         '<div class="flv-card"><b>Meine Videos</b>' +
           (videos === null ? '<p class="flv-note">Videos konnten nicht geladen werden.</p>'
            : videos.length ? '<div class="flv-grid">' + videos.map(function (v) {
@@ -348,6 +349,7 @@
         editForm(me, p);
       });
       $('#flv-dating-btn').addEventListener('click', function () { show('dating'); });
+      bindAccountSections(me);
       el.querySelectorAll('[data-own-video]').forEach(function (f) {
         var open = function () {
           location.href = '../feed/index.html#video=' + f.getAttribute('data-own-video');
@@ -389,6 +391,826 @@
       }}).then(function () { toast('Profil gespeichert.'); refresh('profile'); })
         .catch(function (e) { ev.target.disabled = false; toast(e.message); });
     });
+  }
+
+  /* ---------- Snapshot 36: Wallet / Shop / Einstellungen / Admin ----------
+     Nur echte Server-Endpunkte, keine erfundenen Zahlen: Fehler zeigen
+     „–“/Hinweis statt 0. Guthaben wird NIE optimistisch gesenkt oder
+     lokal gerechnet – angezeigt wird nur, was der Server zurückgibt
+     (Haupt-Admin-Floor bleibt serverseitig geschützt). Admin-Bereich
+     wird nur gerendert, wenn /me für das EIGENE Konto can_admin meldet;
+     öffentlich ist kein Rang erkennbar. */
+  function fmtNum(v) {
+    if (v == null || !isFinite(Number(v))) return '–';
+    return Number(v).toLocaleString('de-DE', { maximumFractionDigits: 2 });
+  }
+  function fmtEur(v) {
+    if (v == null || !isFinite(Number(v))) return '–';
+    return Number(v).toLocaleString('de-DE',
+      { style: 'currency', currency: 'EUR' });
+  }
+  function fmtDate(ts) {
+    if (!ts) return '';
+    var d = new Date(String(ts).replace(' ', 'T') +
+      (/Z|[+-]\d\d:?\d\d$/.test(ts) ? '' : 'Z'));
+    return isNaN(d) ? '' : d.toLocaleString('de-DE',
+      { day: '2-digit', month: '2-digit', year: 'numeric',
+        hour: '2-digit', minute: '2-digit' });
+  }
+  function signed(v) {
+    var n = Number(v);
+    if (!isFinite(n) || n === 0) return null;
+    return (n > 0 ? '+' : '−') + fmtNum(Math.abs(n));
+  }
+  function idemKey(prefix) {
+    return prefix + '-' + Date.now().toString(36) + '-' +
+      Math.random().toString(36).slice(2, 12);
+  }
+  function kvRow(label, value) {
+    return '<div class="flv-kv"><span>' + esc(label) + '</span><b>' +
+      esc(value) + '</b></div>';
+  }
+  function lazyDetails(id, title, loader) {
+    var d = document.getElementById(id);
+    if (!d) return;
+    d.addEventListener('toggle', function () {
+      if (!d.open || d.getAttribute('data-loaded')) return;
+      d.setAttribute('data-loaded', '1');
+      loader(d.querySelector('.flv-acc-body'));
+    });
+  }
+  function accFail(body, e) {
+    body.innerHTML = '<p class="flv-note">⚠️ ' +
+      esc((e && e.message) || 'Konnte nicht geladen werden.') + '</p>';
+    var d = body.closest('details');
+    if (d) d.removeAttribute('data-loaded'); /* erneut öffnen = Retry */
+  }
+  function reloadTop() {
+    try {
+      if (window.top && window.top !== window) { window.top.location.reload(); return; }
+    } catch (e) { /* dann unten normal neu laden */ }
+    location.reload();
+  }
+
+  function accountSectionsHtml(me) {
+    var info = '';
+    if (me.email) info += kvRow('E-Mail', me.email +
+      (me.email_verified ? ' ✓ bestätigt' : ' (nicht bestätigt)'));
+    if (me.birthdate) {
+      var bd = String(me.birthdate).slice(0, 10).split('-');
+      info += kvRow('Geburtstag', bd.length === 3
+        ? bd[2] + '.' + bd[1] + '.' + bd[0] : me.birthdate);
+    }
+    if (me.city) info += kvRow('Stadt (automatisch, fest)', me.city);
+    if (me.created_at) info += kvRow('Dabei seit',
+      fmtDate(me.created_at).split(',')[0]);
+    return '<div class="flv-card" id="flv-wallet-card"><h2>🪙 Wallet</h2>' +
+      '<div id="flv-wallet-body"><p class="flv-note">Lädt …</p></div>' +
+      '<details class="flv-acc" id="flv-shop-acc"><summary>🛒 Shop ' +
+      '(mit Coins/Diamanten kaufen)</summary><div class="flv-acc-body">' +
+      '<p class="flv-note">Lädt …</p></div></details>' +
+      '<details class="flv-acc" id="flv-tx-acc"><summary>🧾 Wallet-Buchungen</summary>' +
+      '<div class="flv-acc-body"><p class="flv-note">Lädt …</p></div></details>' +
+      '<details class="flv-acc" id="flv-gifts-acc"><summary>🎁 Erhaltene Geschenke</summary>' +
+      '<div class="flv-acc-body"><p class="flv-note">Lädt …</p></div></details></div>' +
+
+      '<div class="flv-card" id="flv-settings-card"><h2>⚙️ Einstellungen</h2>' +
+      (info || '<p class="flv-note">Keine Kontodaten geladen.</p>') +
+      '<details class="flv-acc" id="flv-vis-acc"><summary>👁️ Sichtbarkeit meines Kontos</summary>' +
+      '<div class="flv-acc-body"><p class="flv-note">Lädt …</p></div></details>' +
+      '<details class="flv-acc" id="flv-mod-acc"><summary>⚠️ Konto-Status / Verwarnungen</summary>' +
+      '<div class="flv-acc-body"><p class="flv-note">Lädt …</p></div></details>' +
+      '<details class="flv-acc" id="flv-blocks-acc"><summary>🚫 Blockierte Personen</summary>' +
+      '<div class="flv-acc-body"><p class="flv-note">Lädt …</p></div></details>' +
+      '<details class="flv-acc" id="flv-subs-acc"><summary>⭐ Abos &amp; Mitgliedschaften</summary>' +
+      '<div class="flv-acc-body"><p class="flv-note">Lädt …</p></div></details>' +
+      '<details class="flv-acc" id="flv-sessions-acc"><summary>📱 Angemeldete Geräte</summary>' +
+      '<div class="flv-acc-body"><p class="flv-note">Lädt …</p></div></details>' +
+      '<details class="flv-acc"><summary>🔑 Passwort ändern</summary>' +
+      '<div class="flv-acc-body">' +
+      '<label class="flv-label">Aktuelles Passwort</label>' +
+      '<input class="flv-input" type="password" id="flv-pw-cur" autocomplete="current-password">' +
+      '<label class="flv-label">Neues Passwort (mind. 8 Zeichen)</label>' +
+      '<input class="flv-input" type="password" id="flv-pw-new" autocomplete="new-password">' +
+      '<label class="flv-label">Neues Passwort wiederholen</label>' +
+      '<input class="flv-input" type="password" id="flv-pw-new2" autocomplete="new-password">' +
+      '<p class="flv-note">Andere Geräte werden dabei abgemeldet.</p>' +
+      '<div class="flv-row"><button class="flv-btn" id="flv-pw-save">Passwort ändern</button></div>' +
+      '</div></details>' +
+      '<div class="flv-row"><button class="flv-btn alt" id="flv-export-btn">⬇️ Meine Daten exportieren</button></div>' +
+      '<div class="flv-row"><button class="flv-btn alt" id="flv-logout-btn">🚪 Abmelden</button>' +
+      '<button class="flv-btn alt" id="flv-logout-all-btn">🚪 Überall abmelden</button></div>' +
+      '<details class="flv-acc danger"><summary>⚠️ Konto deaktivieren / löschen</summary>' +
+      '<div class="flv-acc-body">' +
+      '<p class="flv-note">Deaktivieren versteckt dein Profil und beendet Matches/Chats. ' +
+      'Löschen entfernt Konto und Daten endgültig. Beides braucht dein Passwort. ' +
+      'Das Haupt-Admin-Konto ist geschützt und kann so nicht entfernt werden.</p>' +
+      '<label class="flv-label">Passwort</label>' +
+      '<input class="flv-input" type="password" id="flv-danger-pw" autocomplete="current-password">' +
+      '<label class="flv-label">Zum Deaktivieren DEAKTIVIEREN, zum Löschen LÖSCHEN eingeben</label>' +
+      '<input class="flv-input" id="flv-danger-confirm" autocomplete="off">' +
+      '<div class="flv-row"><button class="flv-btn alt" id="flv-deactivate-btn">Deaktivieren</button>' +
+      '<button class="flv-btn danger" id="flv-delete-btn">Endgültig löschen</button></div>' +
+      '</div></details></div>' +
+
+      (me.can_admin === true
+        ? '<div class="flv-card" id="flv-admin-card"><h2>🛡️ Admin</h2>' +
+          '<p class="flv-note">Nur für dich sichtbar – öffentlich ist kein Rang erkennbar. ' +
+          'Der Haupt-Admin ist gegen Sperre, Rang- und Guthaben-Senkung geschützt.</p>' +
+          '<div id="flv-admin-overview"><p class="flv-note">Lädt …</p></div>' +
+          '<details class="flv-acc" id="flv-admin-users-acc"><summary>👥 Nutzer verwalten</summary>' +
+          '<div class="flv-acc-body"><p class="flv-note">Lädt …</p></div></details>' +
+          '<details class="flv-acc" id="flv-admin-reports-acc"><summary>🚩 Offene Meldungen</summary>' +
+          '<div class="flv-acc-body"><p class="flv-note">Lädt …</p></div></details>' +
+          '<details class="flv-acc" id="flv-admin-mod-acc"><summary>⚠️ Verwarnungen, Sperren &amp; Einsprüche</summary>' +
+          '<div class="flv-acc-body"><p class="flv-note">Lädt …</p></div></details>' +
+          '<details class="flv-acc" id="flv-admin-audit-acc"><summary>📜 Admin-Protokoll</summary>' +
+          '<div class="flv-acc-body"><p class="flv-note">Lädt …</p></div></details></div>'
+        : '');
+  }
+
+  /* --- Wallet --- */
+  var walletState = { wallet: null, exchangeKey: null, exchangeSig: '' };
+  function renderWallet(w) {
+    walletState.wallet = w;
+    var body = $('#flv-wallet-body'); if (!body) return;
+    body.innerHTML =
+      kvRow('🪙 Coins', fmtNum(w.coins)) +
+      kvRow('💎 Diamanten', fmtNum(w.diamonds)) +
+      kvRow('Guthaben-Wert', fmtEur(w.total_eur)) +
+      (w.real_money_topup_enabled === false
+        ? '<p class="flv-note">Echtgeld-Aufladung ist noch nicht aktiviert – ' +
+          'es wird nichts abgebucht. Kaufen geht mit Coins/Diamanten im Shop unten, ' +
+          'Geschenke gibt es nur im Live.</p>' : '') +
+      '<h3>🔁 Coins ⇄ Diamanten tauschen</h3>' +
+      '<label class="flv-label">Richtung</label>' +
+      '<select class="flv-select" id="flv-ex-dir">' +
+      '<option value="coins_to_diamonds">Coins → Diamanten</option>' +
+      '<option value="diamonds_to_coins">Diamanten → Coins</option></select>' +
+      '<label class="flv-label">Betrag (ganze Zahl)</label>' +
+      '<input class="flv-input" id="flv-ex-amount" type="number" min="1" step="1" inputmode="numeric">' +
+      '<p class="flv-note" id="flv-ex-preview">Betrag eingeben – du siehst vorher genau, was du bekommst.</p>' +
+      '<div class="flv-row"><button class="flv-btn" id="flv-ex-btn">Tauschen</button></div>';
+    var dir = $('#flv-ex-dir'), amt = $('#flv-ex-amount');
+    var preview = function (keepKey) {
+      if (!keepKey) walletState.exchangeKey = null; /* neue Eingabe = neuer Versuch */
+      var n = Number(amt.value);
+      var out = $('#flv-ex-preview');
+      if (!Number.isSafeInteger(n) || n <= 0) {
+        out.textContent = 'Betrag eingeben – du siehst vorher genau, was du bekommst.';
+        return null;
+      }
+      /* Vorschau exakt wie Server (10 % Tausch-Abstand), verbindlich
+         ist nur die Server-Antwort nach dem Tausch. */
+      var got = dir.value === 'coins_to_diamonds'
+        ? Math.floor(n * (0.0149 / 0.01) * 0.9)
+        : Math.floor(n * (0.01 / 0.0149) * 0.9);
+      out.textContent = 'Du gibst ' + fmtNum(n) + ' ' +
+        (dir.value === 'coins_to_diamonds' ? 'Coins' : 'Diamanten') +
+        ' und bekommst ' + fmtNum(got) + ' ' +
+        (dir.value === 'coins_to_diamonds' ? 'Diamanten' : 'Coins') + '.';
+      return got;
+    };
+    dir.addEventListener('change', preview);
+    amt.addEventListener('input', preview);
+    $('#flv-ex-btn').addEventListener('click', function (ev) {
+      var n = Number(amt.value), got = preview(true);
+      if (got == null) return toast('Bitte einen gültigen Betrag eingeben.');
+      if (got <= 0) return toast('Betrag zu klein für einen Tausch.');
+      var from = dir.value === 'coins_to_diamonds' ? 'Coins' : 'Diamanten';
+      var to = dir.value === 'coins_to_diamonds' ? 'Diamanten' : 'Coins';
+      if (!confirm(fmtNum(n) + ' ' + from + ' gegen ' + fmtNum(got) + ' ' +
+          to + ' tauschen?')) return;
+      var sig = dir.value + ':' + n;
+      if (walletState.exchangeSig !== sig || !walletState.exchangeKey) {
+        walletState.exchangeKey = idemKey('exchange');
+        walletState.exchangeSig = sig;
+      }
+      ev.target.disabled = true;
+      api('/wallet/exchange', { method: 'POST', body: {
+        direction: dir.value, amount: n,
+        idempotency_key: walletState.exchangeKey } })
+        .then(function (r) {
+          walletState.exchangeKey = null; walletState.exchangeSig = '';
+          toast(r.duplicate ? 'Tausch war schon gebucht – nicht doppelt.'
+            : 'Tausch erledigt.');
+          if (r.wallet) renderWallet(r.wallet); else loadWallet();
+          var tx = document.getElementById('flv-tx-acc');
+          if (tx) tx.removeAttribute('data-loaded');
+        })
+        .catch(function (e) {
+          ev.target.disabled = false;
+          toast(e.message); /* Guthaben-Anzeige bleibt unverändert */
+        });
+    });
+  }
+  function loadWallet() {
+    api('/wallet').then(function (r) {
+      if (r.wallet) renderWallet(r.wallet);
+      else throw new Error('Wallet konnte nicht geladen werden.');
+    }).catch(function (e) {
+      var body = $('#flv-wallet-body');
+      if (body) body.innerHTML = '<p class="flv-note">⚠️ ' + esc(e.message) +
+        '</p><div class="flv-row"><button class="flv-btn alt" id="flv-wallet-retry">' +
+        'Erneut versuchen</button></div>';
+      var b = $('#flv-wallet-retry');
+      if (b) b.addEventListener('click', loadWallet);
+    });
+  }
+  var TX_LABEL = { exchange: '🔁 Tausch', admin_adjust: '🛡️ Admin-Anpassung',
+    live_gift: '🎁 Geschenk im Live', gift: '🎁 Geschenk', shop: '🛒 Shop' };
+  function loadTransactions(body) {
+    api('/wallet/transactions').then(function (r) {
+      var txs = r.transactions || [];
+      body.innerHTML = txs.length ? txs.map(function (t) {
+        var parts = [];
+        var c = signed(t.coins_delta), d = signed(t.diamonds_delta);
+        if (c) parts.push(c + ' 🪙');
+        if (d) parts.push(d + ' 💎');
+        return '<div class="flv-kv"><span>' +
+          esc(TX_LABEL[t.kind] || t.kind || 'Buchung') +
+          (t.created_at ? '<br><small>' + esc(fmtDate(t.created_at)) + '</small>' : '') +
+          '</span><b>' + esc(parts.join(' · ') || '–') + '</b></div>';
+      }).join('') : '<p class="flv-note">Noch keine Wallet-Buchungen.</p>';
+    }).catch(function (e) { accFail(body, e); });
+  }
+  function loadGifts(body) {
+    api('/gifts/received').then(function (r) {
+      var gifts = r.gifts || [];
+      body.innerHTML = gifts.length ? gifts.map(function (g) {
+        return '<div class="flv-kv"><span>' + esc(g.icon || '🎁') + ' ' +
+          esc(g.name || 'Geschenk') + ' von @' +
+          esc((g.from || {}).username || '') + '</span><b>' +
+          esc(fmtDate(g.created_at).split(',')[0]) + '</b></div>';
+      }).join('') : '<p class="flv-note">Noch keine Geschenke erhalten. Geschenke gibt es nur im Live.</p>';
+    }).catch(function (e) { accFail(body, e); });
+  }
+
+  /* --- Shop (Kauf nur mit Coins/Diamanten, kein Echtgeld) --- */
+  var shopState = { catalog: null, category: 'all', buyKeys: {} };
+  function shopItemHtml(item) {
+    var btns = '';
+    if (item.price_coins != null) btns += '<button class="flv-btn sm" data-buy="' +
+      esc(item.id) + '" data-cur="coins">🪙 ' + fmtNum(item.price_coins) + '</button>';
+    if (item.price_diamonds != null) btns += '<button class="flv-btn sm alt" data-buy="' +
+      esc(item.id) + '" data-cur="diamonds">💎 ' + fmtNum(item.price_diamonds) + '</button>';
+    return '<div class="flv-shop-item"><div class="flv-shop-head"><span>' +
+      esc(item.icon || '🛒') + ' <b>' + esc(item.name || item.id) + '</b></span>' +
+      (item.duration_days ? '<span class="flv-note">' + fmtNum(item.duration_days) +
+        ' Tage</span>' : '') + '</div>' +
+      (item.description ? '<p class="flv-note">' + esc(item.description) + '</p>' : '') +
+      '<div class="flv-row">' + btns + '</div></div>';
+  }
+  function renderShop(body) {
+    var data = shopState.catalog;
+    var cats = [{ id: 'all', label: 'Alle', icon: '🛒' }]
+      .concat((data.categories || []).filter(function (c) {
+        return (data.items || []).some(function (i) {
+          return i.category === c.id && i.purchasable !== false; });
+      }));
+    var items = (data.items || []).filter(function (i) {
+      return i.purchasable !== false &&
+        (shopState.category === 'all' || i.category === shopState.category);
+    });
+    var inv = (data.inventory || []).filter(function (i) { return i.active; });
+    var nameOf = function (id) {
+      var it = (data.items || []).filter(function (i) { return i.id === id; })[0];
+      return it ? (it.icon || '') + ' ' + it.name : id;
+    };
+    body.innerHTML =
+      (data.topup && data.topup.enabled === false
+        ? '<p class="flv-note">Echtgeld-Aufladung ist noch nicht aktiviert. ' +
+          'Hier kaufst du nur mit deinen Coins/Diamanten.</p>' : '') +
+      '<div class="flv-chips">' + cats.map(function (c) {
+        return '<button type="button" class="flv-chip-btn' +
+          (shopState.category === c.id ? ' on' : '') + '" data-shop-cat="' +
+          esc(c.id) + '">' + esc(c.icon || '') + ' ' + esc(c.label || c.id) +
+          '</button>';
+      }).join('') + '</div>' +
+      (inv.length ? '<h3>Deine aktiven Artikel</h3>' + inv.map(function (i) {
+        return kvRow(nameOf(i.item_id),
+          i.expires_at ? 'bis ' + fmtDate(i.expires_at).split(',')[0] : 'aktiv');
+      }).join('') : '') +
+      (items.length ? items.map(shopItemHtml).join('')
+        : '<p class="flv-note">In dieser Kategorie gibt es gerade nichts Kaufbares.</p>') +
+      '<p class="flv-note">🎁 Geschenke kaufst du nicht als Inventar – sie werden nur im Live gesendet.</p>';
+    body.querySelectorAll('[data-shop-cat]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        shopState.category = b.getAttribute('data-shop-cat');
+        renderShop(body);
+      });
+    });
+    body.querySelectorAll('[data-buy]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var item = (shopState.catalog.items || []).filter(function (i) {
+          return i.id === b.getAttribute('data-buy'); })[0];
+        if (!item) return;
+        var cur = b.getAttribute('data-cur');
+        var price = cur === 'coins' ? item.price_coins : item.price_diamonds;
+        if (!confirm((item.name || item.id) + ' für ' + fmtNum(price) + ' ' +
+            (cur === 'coins' ? 'Coins' : 'Diamanten') + ' kaufen?')) return;
+        var sig = item.id + ':' + cur;
+        if (!shopState.buyKeys[sig]) shopState.buyKeys[sig] = idemKey('shop');
+        b.disabled = true;
+        api('/shop/purchase', { method: 'POST', body: {
+          item_id: item.id, pay_currency: cur,
+          idempotency_key: shopState.buyKeys[sig] } })
+          .then(function (r) {
+            delete shopState.buyKeys[sig];
+            toast(r.already_purchased ? 'Kauf war schon gebucht – nicht doppelt.'
+              : 'Gekauft: ' + (item.name || item.id));
+            if (r.wallet) renderWallet(r.wallet); else loadWallet();
+            if (r.inventory) shopState.catalog.inventory = r.inventory;
+            renderShop(body);
+          })
+          .catch(function (e) {
+            b.disabled = false;
+            if (e.data && e.data.wallet) renderWallet(e.data.wallet);
+            toast(e.message);
+          });
+      });
+    });
+  }
+  function loadShop(body) {
+    api('/shop/catalog').then(function (r) {
+      shopState.catalog = r;
+      if (r.wallet) renderWallet(r.wallet);
+      renderShop(body);
+    }).catch(function (e) { accFail(body, e); });
+  }
+
+  /* --- Einstellungen --- */
+  function loadVisibility(body) {
+    api('/me/visibility').then(function (r) {
+      var cur = r.account_visibility || 'public';
+      body.innerHTML =
+        '<label class="flv-label">Wer darf mein Konto sehen?</label>' +
+        '<select class="flv-select" id="flv-vis-sel">' +
+        [['public', '🌍 Öffentlich'], ['followers', '👥 Nur Follower'],
+         ['private', '🔒 Privat']].map(function (o) {
+          return '<option value="' + o[0] + '"' +
+            (cur === o[0] ? ' selected' : '') + '>' + o[1] + '</option>';
+        }).join('') + '</select>' +
+        '<p class="flv-note">Öffentlich: alle Angemeldeten. Nur Follower: ' +
+        'Follow-Anfragen entscheidest du selbst. Privat: nur du.</p>' +
+        '<div class="flv-row"><button class="flv-btn" id="flv-vis-save">Speichern</button></div>';
+      body.querySelector('#flv-vis-save').addEventListener('click', function (ev) {
+        ev.target.disabled = true;
+        api('/me/visibility', { method: 'PATCH', body: {
+          account_visibility: body.querySelector('#flv-vis-sel').value } })
+          .then(function () { toast('Sichtbarkeit gespeichert.'); ev.target.disabled = false; })
+          .catch(function (e) { ev.target.disabled = false; toast(e.message); });
+      });
+    }).catch(function (e) { accFail(body, e); });
+  }
+  function loadModStatus(body) {
+    api('/me/moderation').then(function (r) {
+      var warnings = (r.warnings || []).filter(function (w) {
+        return w.status === 'active'; });
+      var susp = r.suspension;
+      body.innerHTML =
+        kvRow('Aktive Verwarnungen', fmtNum(r.active_warnings) + ' / 3') +
+        kvRow('Sperre', susp
+          ? (susp.permanent ? 'dauerhaft' : 'bis ' + fmtDate(susp.until))
+          : 'keine') +
+        (warnings.length ? warnings.map(function (w) {
+          return '<div class="flv-kv"><span>⚠️ ' + esc(w.category || 'Verwarnung') +
+            '</span><b>' + esc(fmtDate(w.created_at).split(',')[0]) + '</b></div>';
+        }).join('') : '<p class="flv-note">Keine aktiven Verwarnungen. 👍</p>') +
+        '<label class="flv-label">Einspruch (kurz begründen)</label>' +
+        '<textarea class="flv-textarea" id="flv-appeal-text" maxlength="1000" ' +
+        'placeholder="Warum sollte das geprüft werden?"></textarea>' +
+        '<div class="flv-row"><button class="flv-btn alt" id="flv-appeal-btn">Einspruch senden</button></div>';
+      api('/me/moderation/ack', { method: 'POST', body: {} }).catch(function () {});
+      body.querySelector('#flv-appeal-btn').addEventListener('click', function (ev) {
+        var text = body.querySelector('#flv-appeal-text').value.trim();
+        if (text.length < 5) return toast('Bitte kurz begründen (mind. 5 Zeichen).');
+        ev.target.disabled = true;
+        api('/me/moderation/appeal', { method: 'POST', body: { text: text } })
+          .then(function (r2) {
+            toast(r2.message || 'Einspruch gesendet.');
+            body.querySelector('#flv-appeal-text').value = '';
+            ev.target.disabled = false;
+          })
+          .catch(function (e) { ev.target.disabled = false; toast(e.message); });
+      });
+    }).catch(function (e) { accFail(body, e); });
+  }
+  function loadBlocks(body) {
+    api('/me/blocks').then(function (r) {
+      var blocks = r.blocks || [];
+      body.innerHTML = blocks.length ? blocks.map(function (u) {
+        return '<div class="flv-person">' + avatar(u, true) +
+          '<div class="who"><b>' + esc(u.display_name || u.username) +
+          '</b><span>@' + esc(u.username) + '</span></div>' +
+          '<button class="flv-btn sm alt" data-unblock="' + Number(u.user_id) +
+          '">Entblocken</button></div>';
+      }).join('') : '<p class="flv-note">Du hast niemanden blockiert.</p>';
+      body.querySelectorAll('[data-unblock]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          if (!confirm('Diese Person entblocken? Folgen/Matches kommen nicht automatisch zurück.')) return;
+          b.disabled = true;
+          api('/me/blocks/unblock', { method: 'POST', body: {
+            target_user_id: Number(b.getAttribute('data-unblock')) } })
+            .then(function () { toast('Entblockt.'); loadBlocks(body); })
+            .catch(function (e) { b.disabled = false; toast(e.message); });
+        });
+      });
+    }).catch(function (e) { accFail(body, e); });
+  }
+  function loadSubs(body) {
+    api('/me/subscriptions').then(function (r) {
+      var premium = r.premium || [], mems = r.memberships || [];
+      var html = '';
+      premium.forEach(function (p) {
+        html += '<div class="flv-kv"><span>⭐ Premium (' + esc(p.item_id) + ')' +
+          (p.active ? '' : ' – abgelaufen') + '</span><b>' +
+          esc(p.expires_at ? 'bis ' + fmtDate(p.expires_at).split(',')[0] : 'aktiv') +
+          '</b></div>';
+      });
+      if (premium.some(function (p) { return p.active; })) {
+        html += '<div class="flv-row"><button class="flv-btn alt" id="flv-sub-premium-cancel">' +
+          'Premium nicht verlängern</button></div>';
+      }
+      mems.forEach(function (m) {
+        html += '<div class="flv-person"><div class="who"><b>' +
+          esc(m.host_display_name || m.host_username || '') + '</b><span>@' +
+          esc(m.host_username || '') + ' · ' + esc(m.kind || '') +
+          (m.cancelled_at ? ' · gekündigt' : m.active ? ' · aktiv' : ' · abgelaufen') +
+          (m.expires_at ? ' · bis ' + fmtDate(m.expires_at).split(',')[0] : '') +
+          '</span></div>' +
+          (m.active && !m.cancelled_at
+            ? '<button class="flv-btn sm alt" data-sub-cancel="' + esc(m.kind) +
+              '" data-host="' + Number(m.host_id) + '">Kündigen</button>' : '') +
+          '</div>';
+      });
+      body.innerHTML = html ||
+        '<p class="flv-note">Keine Abos oder Mitgliedschaften. Es verlängert sich nichts automatisch.</p>';
+      var pc = body.querySelector('#flv-sub-premium-cancel');
+      if (pc) pc.addEventListener('click', function () {
+        if (!confirm('Premium nicht verlängern? Deine bezahlte Zeit läuft weiter.')) return;
+        pc.disabled = true;
+        api('/me/subscriptions/cancel', { method: 'POST', body: { kind: 'premium' } })
+          .then(function (r2) { toast(r2.message || 'Erledigt.'); loadSubs(body); })
+          .catch(function (e) { pc.disabled = false; toast(e.message); });
+      });
+      body.querySelectorAll('[data-sub-cancel]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          if (!confirm('Wirklich kündigen? Es verlängert sich nicht; bezahlte Zeit läuft weiter.')) return;
+          b.disabled = true;
+          api('/me/subscriptions/cancel', { method: 'POST', body: {
+            kind: b.getAttribute('data-sub-cancel'),
+            host_id: Number(b.getAttribute('data-host')) } })
+            .then(function (r2) { toast(r2.message || 'Gekündigt.'); loadSubs(body); })
+            .catch(function (e) { b.disabled = false; toast(e.message); });
+        });
+      });
+    }).catch(function (e) { accFail(body, e); });
+  }
+  function loadSessions(body) {
+    api('/me/sessions').then(function (r) {
+      var sessions = r.sessions || [];
+      body.innerHTML = (sessions.length ? sessions.map(function (s) {
+        return '<div class="flv-person"><div class="who"><b>' +
+          (s.current ? '📱 Dieses Gerät' : '📱 Gerät') + '</b><span>' +
+          esc(String(s.user_agent || '').slice(0, 80)) +
+          (s.last_seen_at ? '<br>Zuletzt: ' + esc(fmtDate(s.last_seen_at)) : '') +
+          '</span></div>' +
+          '<button class="flv-btn sm alt" data-revoke-session="' + Number(s.id) +
+          '" data-current="' + (s.current ? '1' : '') + '">Abmelden</button></div>';
+      }).join('') : '<p class="flv-note">Keine Sitzungen gefunden.</p>') +
+        '<p class="flv-note">Anmeldung auf mehreren Geräten ist erlaubt.</p>';
+      body.querySelectorAll('[data-revoke-session]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          var current = b.getAttribute('data-current') === '1';
+          if (!confirm(current ? 'Dieses Gerät abmelden?' : 'Dieses Gerät abmelden?')) return;
+          b.disabled = true;
+          api('/me/sessions/revoke', { method: 'POST', body: {
+            id: Number(b.getAttribute('data-revoke-session')) } })
+            .then(function () {
+              if (current) { toast('Abgemeldet.'); reloadTop(); }
+              else { toast('Gerät abgemeldet.'); loadSessions(body); }
+            })
+            .catch(function (e) { b.disabled = false; toast(e.message); });
+        });
+      });
+    }).catch(function (e) { accFail(body, e); });
+  }
+  function bindSettings(me) {
+    lazyDetails('flv-shop-acc', 'Shop', loadShop);
+    lazyDetails('flv-tx-acc', 'Buchungen', loadTransactions);
+    lazyDetails('flv-gifts-acc', 'Geschenke', loadGifts);
+    lazyDetails('flv-vis-acc', 'Sichtbarkeit', loadVisibility);
+    lazyDetails('flv-mod-acc', 'Konto-Status', loadModStatus);
+    lazyDetails('flv-blocks-acc', 'Blockierte', loadBlocks);
+    lazyDetails('flv-subs-acc', 'Abos', loadSubs);
+    lazyDetails('flv-sessions-acc', 'Geräte', loadSessions);
+    var pw = $('#flv-pw-save');
+    if (pw) pw.addEventListener('click', function () {
+      var cur = $('#flv-pw-cur').value, n1 = $('#flv-pw-new').value,
+          n2 = $('#flv-pw-new2').value;
+      if (!cur) return toast('Bitte aktuelles Passwort eingeben.');
+      if (n1.length < 8) return toast('Neues Passwort: mindestens 8 Zeichen.');
+      if (n1 !== n2) return toast('Die neuen Passwörter stimmen nicht überein.');
+      if (n1 === cur) return toast('Neues Passwort muss anders sein als das aktuelle.');
+      pw.disabled = true;
+      api('/me/password', { method: 'POST', body: {
+        current_password: cur, new_password: n1 } })
+        .then(function (r) {
+          toast(r.message || 'Passwort geändert.');
+          $('#flv-pw-cur').value = ''; $('#flv-pw-new').value = '';
+          $('#flv-pw-new2').value = ''; pw.disabled = false;
+        })
+        .catch(function (e) { pw.disabled = false; toast(e.message); });
+    });
+    var ex = $('#flv-export-btn');
+    if (ex) ex.addEventListener('click', function () {
+      ex.disabled = true;
+      api('/me/export').then(function (r) {
+        var blob = new Blob([JSON.stringify(r.export || r, null, 2)],
+          { type: 'application/json' });
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'flivanto-meine-daten.json';
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
+        toast('Daten-Export heruntergeladen.');
+        ex.disabled = false;
+      }).catch(function (e) { ex.disabled = false; toast(e.message); });
+    });
+    var lo = $('#flv-logout-btn');
+    if (lo) lo.addEventListener('click', function () {
+      if (!confirm('Abmelden?')) return;
+      api('/logout', { method: 'POST', body: {} })
+        .then(function () { reloadTop(); })
+        .catch(function (e) { toast(e.message); });
+    });
+    var loa = $('#flv-logout-all-btn');
+    if (loa) loa.addEventListener('click', function () {
+      if (!confirm('Auf allen Geräten abmelden?')) return;
+      api('/logout-all', { method: 'POST', body: {} })
+        .then(function () { reloadTop(); })
+        .catch(function (e) { toast(e.message); });
+    });
+    var danger = function (mode, word, path) {
+      var pwv = $('#flv-danger-pw').value;
+      var conf = $('#flv-danger-confirm').value.trim().toUpperCase();
+      if (!pwv) return toast('Bitte Passwort eingeben.');
+      if (conf !== word) return toast('Bitte zur Bestätigung ' + word + ' eingeben.');
+      if (!confirm(mode === 'delete'
+          ? 'Konto endgültig löschen? Das geht nicht rückgängig zu machen.'
+          : 'Konto deaktivieren?')) return;
+      api(path, { method: 'POST', body: { password: pwv } })
+        .then(function () {
+          toast(mode === 'delete' ? 'Konto gelöscht.' : 'Konto deaktiviert.');
+          reloadTop();
+        })
+        .catch(function (e) { toast(e.message); });
+    };
+    var de = $('#flv-deactivate-btn'), del = $('#flv-delete-btn');
+    if (de) de.addEventListener('click', function () {
+      danger('deactivate', 'DEAKTIVIEREN', '/me/deactivate'); });
+    if (del) del.addEventListener('click', function () {
+      danger('delete', 'LÖSCHEN', '/me/delete'); });
+  }
+
+  /* --- Admin (nur can_admin, Server prüft jeden Aufruf erneut) --- */
+  var adminState = { adjustKeys: {} };
+  function loadAdminOverview() {
+    var el = $('#flv-admin-overview'); if (!el) return;
+    api('/admin/overview').then(function (r) {
+      var s = r.stats || {};
+      el.innerHTML =
+        kvRow('Nutzer gesamt', fmtNum(s.users)) +
+        kvRow('E-Mail bestätigt', fmtNum(s.verified)) +
+        kvRow('Gesperrt', fmtNum(s.banned)) +
+        kvRow('Offene Meldungen', fmtNum(s.open_reports)) +
+        kvRow('Aktive Sitzungen', fmtNum(s.active_sessions)) +
+        kvRow('Echtgeld-Aufladung', r.real_money_topup_enabled ? 'aktiv' : 'nicht aktiviert');
+    }).catch(function (e) {
+      el.innerHTML = '<p class="flv-note">⚠️ ' + esc(e.message) + '</p>';
+    });
+  }
+  function adminUserHtml(u, me) {
+    var isSelf = Number(u.id) === Number(me.id);
+    var isMain = u.is_main_admin === true; /* nur Superadmin sieht das */
+    var locked = isMain || isSelf;
+    return '<div class="flv-admin-user" data-admin-user="' + Number(u.id) + '">' +
+      '<div class="flv-person"><div class="who"><b>' +
+      esc(u.display_name || u.username) + '</b><span>@' + esc(u.username) +
+      ' · ' + esc(u.role || 'user') +
+      (u.is_banned ? ' · 🚫 gesperrt' : '') +
+      (u.email_verified ? '' : ' · E-Mail offen') +
+      (isSelf ? ' · du' : '') +
+      (isMain ? ' · Haupt-Admin (geschützt)' : '') +
+      '</span></div></div>' +
+      '<div class="flv-row">' +
+      (u.is_banned
+        ? '<button class="flv-btn sm alt" data-admin-act="unban"' +
+          (locked ? ' disabled' : '') + '>Entsperren</button>'
+        : '<button class="flv-btn sm danger" data-admin-act="ban"' +
+          (locked ? ' disabled' : '') + '>Sperren</button>') +
+      '<select class="flv-select flv-admin-role" aria-label="Rang"' +
+      (locked ? ' disabled' : '') + '>' +
+      ['user', 'moderator', 'admin'].map(function (role) {
+        return '<option value="' + role + '"' +
+          (u.role === role ? ' selected' : '') + '>' + role + '</option>';
+      }).join('') + '</select>' +
+      '<button class="flv-btn sm alt" data-admin-act="role"' +
+      (locked ? ' disabled' : '') + '>Rang setzen</button></div>' +
+      '<div class="flv-row">' +
+      '<input class="flv-input" type="number" step="1" placeholder="Coins ±" ' +
+      'aria-label="Coins-Änderung" data-adjust="coins"' + (isMain ? ' disabled' : '') + '>' +
+      '<input class="flv-input" type="number" step="1" placeholder="Diamanten ±" ' +
+      'aria-label="Diamanten-Änderung" data-adjust="diamonds"' + (isMain ? ' disabled' : '') + '>' +
+      '<button class="flv-btn sm alt" data-admin-act="wallet-adjust"' +
+      (isMain ? ' disabled' : '') + '>Guthaben ändern</button></div>' +
+      (isMain ? '<p class="flv-note">Haupt-Admin: keine Sperre, kein Rangwechsel, ' +
+        'Guthaben wird nie gesenkt.</p>' : '') +
+      '</div>';
+  }
+  function loadAdminUsers(body, me) {
+    body.innerHTML =
+      '<input class="flv-search" id="flv-admin-q" type="search" ' +
+      'placeholder="🔎 Nutzer suchen …" autocomplete="off">' +
+      '<div id="flv-admin-user-list"><p class="flv-note">Lädt …</p></div>';
+    var list = body.querySelector('#flv-admin-user-list');
+    var timer = null, seq = 0;
+    var fetchUsers = function (q) {
+      var mySeq = ++seq;
+      api('/admin/users' + (q ? '?q=' + encodeURIComponent(q) : ''))
+        .then(function (r) {
+          if (mySeq !== seq) return;
+          var users = r.users || [];
+          list.innerHTML = users.length
+            ? users.map(function (u) { return adminUserHtml(u, me); }).join('')
+            : '<p class="flv-note">Keine Nutzer gefunden.</p>';
+          bindAdminUsers(list, me, function () {
+            fetchUsers(body.querySelector('#flv-admin-q').value.trim());
+          });
+        })
+        .catch(function (e) { if (mySeq === seq) accFail(body, e); });
+    };
+    body.querySelector('#flv-admin-q').addEventListener('input', function (ev) {
+      clearTimeout(timer);
+      var q = ev.target.value.trim();
+      timer = setTimeout(function () { fetchUsers(q); }, 350);
+    });
+    fetchUsers('');
+  }
+  function bindAdminUsers(list, me, reload) {
+    list.querySelectorAll('[data-admin-act]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var wrap = b.closest('[data-admin-user]');
+        var id = Number(wrap.getAttribute('data-admin-user'));
+        var act = b.getAttribute('data-admin-act');
+        var payload = {}, confirmText = '';
+        if (act === 'ban') {
+          var reason = prompt('Sperrgrund (optional):');
+          if (reason === null) return;
+          payload = { reason: reason.slice(0, 200) };
+          confirmText = 'Nutzer wirklich sperren? Alle Sitzungen enden.';
+        } else if (act === 'unban') {
+          confirmText = 'Sperre aufheben?';
+        } else if (act === 'role') {
+          payload = { role: wrap.querySelector('.flv-admin-role').value };
+          confirmText = 'Rang auf „' + payload.role + '“ setzen?';
+        } else if (act === 'wallet-adjust') {
+          var c = Number(wrap.querySelector('[data-adjust="coins"]').value || 0);
+          var d = Number(wrap.querySelector('[data-adjust="diamonds"]').value || 0);
+          if (!Number.isSafeInteger(c) || !Number.isSafeInteger(d) || (!c && !d)) {
+            return toast('Bitte ganze Beträge eingeben (mind. einer ≠ 0).');
+          }
+          var sig = id + ':' + c + ':' + d;
+          if (!adminState.adjustKeys[sig]) {
+            adminState.adjustKeys[sig] = idemKey('admin-adjust');
+          }
+          payload = { coins_delta: c, diamonds_delta: d,
+            idempotency_key: adminState.adjustKeys[sig] };
+          confirmText = 'Guthaben ändern: ' + (signed(c) || '0') + ' Coins, ' +
+            (signed(d) || '0') + ' Diamanten? Geschützte Mindestguthaben ' +
+            'werden serverseitig nie unterschritten.';
+          b._adjustSig = sig;
+        }
+        if (!confirm(confirmText)) return;
+        b.disabled = true;
+        api('/admin/users/' + id + '/' + act, { method: 'POST', body: payload })
+          .then(function (r) {
+            if (b._adjustSig) delete adminState.adjustKeys[b._adjustSig];
+            toast(r.duplicate ? 'War schon gebucht – nicht doppelt.' : 'Erledigt.');
+            if (act === 'wallet-adjust' && id === Number(me.id) && r.wallet) {
+              renderWallet(r.wallet);
+            }
+            loadAdminOverview();
+            reload();
+          })
+          .catch(function (e) { b.disabled = false; toast(e.message); });
+      });
+    });
+  }
+  function loadAdminReports(body) {
+    api('/moderation/reports').then(function (r) {
+      var reports = r.reports || [];
+      body.innerHTML = reports.length ? reports.map(function (rep) {
+        return '<div class="flv-admin-user"><p class="flv-note" style="margin-top:0">🚩 <b>' +
+          esc(rep.reason || 'Meldung') + '</b> · @' + esc(rep.target || '?') +
+          ' gemeldet von @' + esc(rep.reporter || '?') + ' · ' +
+          esc(fmtDate(rep.created_at)) + '</p>' +
+          (rep.details ? '<p class="flv-note">' + esc(rep.details) + '</p>' : '') +
+          '<div class="flv-row">' +
+          '<button class="flv-btn sm" data-report-resolve="' + Number(rep.id) +
+          '" data-status="resolved">Erledigt</button>' +
+          '<button class="flv-btn sm alt" data-report-resolve="' + Number(rep.id) +
+          '" data-status="dismissed">Verwerfen</button></div></div>';
+      }).join('') : '<p class="flv-note">Keine offenen Meldungen. 👍</p>';
+      body.querySelectorAll('[data-report-resolve]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          b.disabled = true;
+          api('/moderation/reports/' + b.getAttribute('data-report-resolve') +
+              '/resolve', { method: 'POST',
+                body: { status: b.getAttribute('data-status') } })
+            .then(function () {
+              toast('Meldung geschlossen.'); loadAdminOverview();
+              loadAdminReports(body);
+            })
+            .catch(function (e) { b.disabled = false; toast(e.message); });
+        });
+      });
+    }).catch(function (e) { accFail(body, e); });
+  }
+  function loadAdminMod(body) {
+    api('/admin/moderation').then(function (r) {
+      var warnings = r.warnings || [], strikes = r.strikes || [],
+          appeals = r.appeals || [];
+      var seen = {}, revokeBtn = function (uid) {
+        if (seen[uid]) return '';
+        seen[uid] = true;
+        return '<button class="flv-btn sm alt" data-mod-revoke="' + Number(uid) +
+          '">Verwarnungen/Sperre aufheben</button>';
+      };
+      var html = '<h3>Einsprüche (' + appeals.length + ')</h3>' +
+        (appeals.length ? appeals.map(function (a) {
+          return '<div class="flv-admin-user"><p class="flv-note" style="margin-top:0">✉️ @' +
+            esc(a.username || '') + ': ' + esc(a.text || '') + '</p>' +
+            '<div class="flv-row">' + revokeBtn(a.user_id) + '</div></div>';
+        }).join('') : '<p class="flv-note">Keine offenen Einsprüche.</p>');
+      html += '<h3>Verwarnungen</h3>' + (warnings.length ? warnings.map(function (w) {
+        return '<div class="flv-kv"><span>@' + esc(w.username || '') + ' · ' +
+          esc(w.category || '') + ' · ' + esc(w.status || '') + '</span><b>' +
+          esc(fmtDate(w.created_at).split(',')[0]) + '</b></div>' +
+          (w.status === 'active'
+            ? '<div class="flv-row">' + revokeBtn(w.user_id) + '</div>' : '');
+      }).join('') : '<p class="flv-note">Keine Verwarnungen.</p>');
+      html += '<h3>Sperren</h3>' + (strikes.length ? strikes.map(function (s) {
+        return '<div class="flv-kv"><span>🚫 @' + esc(s.username || '') + ' · ' +
+          (s.permanent ? 'dauerhaft' : fmtNum(s.days) + ' Tage') +
+          (s.revoked_at ? ' · aufgehoben' : '') + '</span><b>' +
+          esc(fmtDate(s.created_at).split(',')[0]) + '</b></div>' +
+          (!s.revoked_at
+            ? '<div class="flv-row">' + revokeBtn(s.user_id) + '</div>' : '');
+      }).join('') : '<p class="flv-note">Keine Sperren.</p>');
+      body.innerHTML = html;
+      body.querySelectorAll('[data-mod-revoke]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          if (!confirm('Verwarnungen/Sperre für diesen Nutzer aufheben? ' +
+              'Der Haupt-Admin ist geschützt.')) return;
+          b.disabled = true;
+          api('/admin/moderation/revoke', { method: 'POST', body: {
+            user_id: Number(b.getAttribute('data-mod-revoke')) } })
+            .then(function () { toast('Aufgehoben.'); loadAdminMod(body); })
+            .catch(function (e) { b.disabled = false; toast(e.message); });
+        });
+      });
+    }).catch(function (e) { accFail(body, e); });
+  }
+  function loadAdminAudit(body) {
+    api('/admin/audit').then(function (r) {
+      var rows = r.audit || [];
+      body.innerHTML = rows.length ? rows.map(function (a) {
+        var details = '';
+        try {
+          var parsed = JSON.parse(a.details || '{}');
+          details = Object.keys(parsed).map(function (k) {
+            return k + ': ' + parsed[k]; }).join(', ');
+        } catch (e) { details = String(a.details || ''); }
+        return '<div class="flv-kv"><span>' + esc(a.action || '') +
+          (a.target_user_id ? ' → Nutzer #' + Number(a.target_user_id) : '') +
+          (details ? '<br><small>' + esc(details) + '</small>' : '') +
+          '</span><b>' + esc(fmtDate(a.created_at)) + '</b></div>';
+      }).join('') : '<p class="flv-note">Noch keine Admin-Aktionen protokolliert.</p>';
+    }).catch(function (e) { accFail(body, e); });
+  }
+  function bindAccountSections(me) {
+    loadWallet();
+    bindSettings(me);
+    if (me.can_admin === true) {
+      loadAdminOverview();
+      lazyDetails('flv-admin-users-acc', 'Nutzer', function (body) {
+        loadAdminUsers(body, me); });
+      lazyDetails('flv-admin-reports-acc', 'Meldungen', loadAdminReports);
+      lazyDetails('flv-admin-mod-acc', 'Verwarnungen', loadAdminMod);
+      lazyDetails('flv-admin-audit-acc', 'Protokoll', loadAdminAudit);
+    }
   }
 
   /* ---------- Freunde ---------- */
@@ -1137,6 +1959,11 @@
         { label: '👥 Freunde öffnen', view: 'friends' }],
       [/posteingang|aktivit|nachricht|chat/, 'Im Posteingang siehst du unter „Aktivität“, was passiert ist (z. B. neue Follower oder Likes). Unter „Nachrichten“ sind deine Match-Chats – die gibt es nur mit aktivem Dating und nach einem Match.',
         { label: '📥 Posteingang öffnen', view: 'inbox' }],
+      [/wallet|coins|diamant|shop|guthaben|tauschen|aufladen/, 'Deine Coins und Diamanten siehst du im Profil unter „Wallet“ – dort kannst du sie auch tauschen und im Shop mit Coins/Diamanten kaufen. Echtgeld-Aufladung ist noch nicht aktiviert, es wird nichts abgebucht. Geschenke gibt es nur im Live.',
+        { label: '👤 Profil / Wallet öffnen', view: 'profile' }],
+      [/einstellung|passwort|sichtbarkeit|blockiert|abo|sitzung|gerät|daten export|konto löschen|deaktivieren/, 'Im Profil unter „Einstellungen“ stellst du Sichtbarkeit ein, siehst Konto-Status, Blockierte, Abos und angemeldete Geräte, änderst dein Passwort und kannst deine Daten exportieren.',
+        { label: '⚙️ Einstellungen öffnen', view: 'profile' }],
+      [/admin|moderator/, 'Einen Admin-Bereich sehen nur Konten mit Admin-Rang in ihrem eigenen Profil. Öffentlich ist kein Rang erkennbar – es gibt keine Admin-Abzeichen.', null],
       [/profil|bio|stadt zeigen/, 'In deinem Profil kannst du Anzeigename, Bio und Interessen ändern und festlegen, ob andere deine Stadt sehen. Benutzername, Geburtstag und Stadt selbst sind fest.',
         { label: '👤 Profil öffnen', view: 'profile' }],
       [/standort|koordinaten|adresse|entfernung/, 'Deine genaue Adresse und deine Koordinaten werden nie gezeigt. Im Dating sehen andere nur deine Stadt und eine ungefähre Entfernung – und nur, wenn dein Dating aktiv ist.', null],

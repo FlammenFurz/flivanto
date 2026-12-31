@@ -535,3 +535,46 @@ html.embedded .flv-tabs{margin-top:0}
 .flv-count{color:var(--mut);font-size:12px;font-weight:700;
  font-variant-numeric:tabular-nums}
 .flv-hint{border:1px dashed var(--line);border-radius:12px;padding:10px 12px}
+
+/* Snapshot 36 (KI5): Wallet/Shop/Einstellungen/Admin im Profil.
+   Aufklappbare Bereiche, Zeilen nie ueberlappend, Handy 320-430px. */
+.flv-card h2{margin:0 0 8px;font-size:20px}
+.flv-card h3{margin:16px 0 6px;font-size:16px}
+.flv-kv{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;
+ padding:10px 2px;border-bottom:1px solid var(--line);line-height:1.4}
+.flv-kv:last-child{border-bottom:0}
+.flv-kv span{color:var(--mut);min-width:0;overflow-wrap:anywhere}
+.flv-kv b{text-align:right;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.flv-kv small{color:var(--mut)}
+.flv-acc{margin-top:10px;border:1px solid var(--line);border-radius:14px;
+ background:var(--card);overflow:hidden}
+.flv-acc summary{cursor:pointer;list-style:none;padding:14px;font-weight:800;
+ min-height:48px;display:flex;align-items:center;gap:8px}
+.flv-acc summary::-webkit-details-marker{display:none}
+.flv-acc summary::after{content:"▾";margin-left:auto;color:var(--mut)}
+.flv-acc[open] summary::after{content:"▴"}
+.flv-acc-body{padding:2px 14px 14px}
+.flv-acc.danger{border-color:rgba(255,84,112,.55)}
+.flv-acc.danger summary{color:var(--bad)}
+.flv-chip-btn{border:1px solid var(--line);background:var(--card);color:var(--txt);
+ border-radius:999px;padding:8px 12px;font-size:13px;font-weight:700;cursor:pointer;
+ min-height:40px}
+.flv-chip-btn.on{color:#fff;border-color:transparent;
+ background:linear-gradient(90deg,var(--pink),var(--vio))}
+.flv-shop-item{border:1px solid var(--line);border-radius:14px;padding:12px;
+ margin-top:10px;background:rgba(7,7,26,.35)}
+.flv-shop-head{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.flv-shop-item .flv-row{margin-top:10px}
+.flv-admin-user{border:1px solid var(--line);border-radius:14px;padding:10px 12px;
+ margin-top:10px;background:rgba(7,7,26,.35)}
+.flv-admin-user .flv-person{padding-top:2px}
+.flv-admin-user .flv-row{margin-top:10px;align-items:stretch}
+.flv-admin-user .flv-input,.flv-admin-role{flex:1;min-width:0}
+.flv-admin-role{width:auto}
+.flv-acc-body .flv-search{margin-top:6px}
+@media(max-width:430px){
+ .flv-acc-body{padding-inline:11px}
+ .flv-admin-user .flv-row{flex-wrap:wrap}
+ .flv-admin-user .flv-btn.sm{flex:1 1 40%}
+ .flv-kv{gap:10px}
+}
