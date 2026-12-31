@@ -1,3 +1,9 @@
+/* Snapshot 92 (KI3, 4621-4630): alle 8 Spiele erneut
+   durchgespielt, kein neues Spiel, Brett passgenau
+   Handy, Drag ohne Scroll, 3D/2D von oben, Chat Text
+   ODER Voice. Toter CSS-Code entfernt (Presets-Rest,
+   alter Riss, Optionen-/Wrap-/Karten-Klassen ohne
+   Treffer im HTML/JS). */
 /* Snapshot 91 (KI3, 4521-4530): alle 8 Spiele erneut
    durchgespielt, kein neues Spiel, Brett passgenau
    Handy, Drag ohne Scroll, 3D/2D von oben, Chat Text
@@ -295,7 +301,6 @@ body{padding-top:calc(18px + env(safe-area-inset-top))}
 
 /* Snapshot 54 (KI3, 821-830): echtes Muehle-Brett, Ziehen,
    Zug-Banner, 3D-Presets, Karten-Faecher, Podium */
-.boardpresets{display:inline-flex;flex-wrap:wrap;gap:6px}
 .board3d{box-shadow:0 18px 0 -6px #1a0b38,0 26px 28px #000c;border-radius:18px}
 @keyframes capturePop{35%{transform:translateZ(46px) scale(1.35) rotate(-8deg)}}
 @keyframes markIn{from{opacity:0;transform:translateZ(30px) scale(1.8) rotate(-14deg)}}
@@ -1425,7 +1430,7 @@ body{padding-top:calc(18px + env(safe-area-inset-top))}
 /* Snapshot 63 (Hats): Figur ziehen bewegt NICHT den Bildschirm,
    Spielfeld genau aufs Handy angepasst, kein Scrollen noetig. */
 .board3d-scene,.domino-scene,.memory-scene{touch-action:none;overscroll-behavior:contain}
-.ludo-token,.ludo-dest,[data-mau-card],[data-domino-tile],.kniffel-die-btn,.c4-board,.ttt-board,.memory-card{touch-action:none;-webkit-user-select:none;user-select:none}
+.ludo-token,.ludo-dest,[data-mau-card],[data-domino-tile],.kniffel-die-btn,.c4-board,.ttt-board,.mem-card{touch-action:none;-webkit-user-select:none;user-select:none}
 body.playing-room{padding:6px 6px calc(8px + env(safe-area-inset-bottom));overflow-x:hidden}
 body.playing-room main{max-width:100%}
 body.playing-room .hello,body.playing-room h1,body.playing-room .sub,
@@ -1453,7 +1458,6 @@ body.playing-room .quickrow{display:none}
 body.playing-room .c4-board,body.playing-room .ttt-board,body.playing-room .memory-scene,
 body.playing-room .domino-table,body.playing-room .mau-table{max-width:min(96vw,58dvh);margin-left:auto;margin-right:auto}
 body.playing-room .kniffel-sheetwrap{max-height:34dvh;overflow-y:auto}
-body.playing-room .quiz-options{display:grid;gap:6px}
 @media(max-height:700px){
  body.playing-room .board3d{width:min(96vw,46dvh,560px);max-width:min(96vw,46dvh,560px)}
  body.playing-room .chatlog{max-height:10dvh}
@@ -1475,8 +1479,8 @@ body.playing-room .quiz-options{display:grid;gap:6px}
 @media(max-width:380px){.steps{grid-template-columns:1fr}}
 body.playing-room .steps,body.playing-room .firstgames,body.playing-room .allhints{display:none!important}
 /* Ziehen bewegt nie den Bildschirm: alle Spielflaechen. */
-.mau-table,.quiz-card,.kniffel-wrap,.dice-row{touch-action:manipulation;overscroll-behavior:contain}
-[data-mau-card],[data-domino-tile],.ludo-token,.memory-card,.c4-board,.ttt-board{touch-action:none}
+.mau-table,.quiz-card,.dice-row{touch-action:manipulation;overscroll-behavior:contain}
+[data-mau-card],[data-domino-tile],.ludo-token,.mem-card,.c4-board,.ttt-board{touch-action:none}
 @media print{.steps,.allhints>summary{display:none!important}.allhints .hint{display:block}}
 
 /* Snapshot 65 (KI3, 1921-1930): Spiele-Raum Frontend, alle 8
@@ -1844,13 +1848,9 @@ body.chat-closed71 #chatCount{display:none!important}
 .ludo-token.grabbing85 .pawn-arm-r{transform:rotate(-155deg)}
 @keyframes grabThrow85{0%{transform:translateY(0)}30%{transform:translateY(-16%) rotate(-8deg) scale(1.12)}55%{transform:translateY(-30%) rotate(12deg) scale(1.18)}100%{transform:translateY(0)}}
 .ludo-board{position:relative}
-.screen-crack85{position:absolute;inset:0;z-index:20;pointer-events:none;animation:crackFade85 .75s ease-out forwards;background:radial-gradient(circle at 50% 50%,transparent 0 18%,#ffffff22 42%,transparent 72%)}
-.screen-crack85 svg{width:100%;height:100%}
-.screen-crack85 path{fill:none;stroke:#fff;stroke-width:.55;stroke-linejoin:round;filter:drop-shadow(0 0 2px #000)}
-@keyframes crackFade85{0%{opacity:0;transform:scale(.92)}18%{opacity:1;transform:scale(1)}70%{opacity:.95}100%{opacity:0}}
 .crack-shake85{animation:crackShake85 .45s ease-in-out}
 @keyframes crackShake85{0%,100%{transform:translate(0)}20%{transform:translate(-4px,2px) rotate(-.4deg)}45%{transform:translate(4px,-2px) rotate(.4deg)}70%{transform:translate(-2px,-1px)}}
-@media (prefers-reduced-motion:reduce){.screen-crack85{display:none}.crack-shake85,.ludo-token.grabbing85 .person85{animation:none!important}}
+@media (prefers-reduced-motion:reduce){.crack-shake85,.ludo-token.grabbing85 .person85{animation:none!important}}
 
 /* Snapshot 86 (KI1, Aufgaben 4001-4010): nur Mensch.
    Safe-Punkt je Seite sichtbar pulsierend + Ziel-Schild,

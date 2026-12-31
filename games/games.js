@@ -1,3 +1,19 @@
+// Snapshot 92 (KI3, Aufgaben 4621-4630): alle 8 Spiele
+// erneut durchgespielt, kein neues Spiel. Repariert:
+// Vorlesen lief bei App im Hintergrund versteckt weiter
+// (Geist-Stimme, 91 stoppte nur Audio/Mikrofon) - jetzt
+// stoppt es mit Knopf-Reset. Quiz: Timer-Tick auf 0
+// sperrt die Antwort-Knoepfe sofort, statt sie bis zum
+// naechsten Poll tippbar zu lassen (Server lehnte ab).
+// Zieh-Reste (Brett/Mau-Karte/Figur/Wuerfel/Tisch-Pan)
+// werden bei Hintergrund geraeumt, sonst legte ein
+// spaetes Loslassen nach Rueckkehr einen Geist-Zug.
+// Toter Code entfernt (Drehen-Rest, Kniffel-Rest, CSS).
+// Bot Tim/Lisa normal, Bot-Platz uebernehmbar, Brett
+// passgenau, Drag ohne Scroll, 3D/2D von oben, Wuerfel
+// Spielerfarbe, alle Wuerfe sichtbar, Mensch Mitte
+// Logo+Farbseiten, Safe-Punkte, Packen/Werfen+Riss,
+// Wuerfeln erst nach Zugende, Chat Text ODER Voice.
 // Snapshot 91 (KI3, Aufgaben 4521-4530): alle 8 Spiele
 // erneut durchgespielt, kein neues Spiel. Repariert:
 // Chat-Schliessen/Home/Live pausierte nur die Voice-
@@ -4185,6 +4201,40 @@
   // tickte im fremden Spiel weiter, die Mensch-Zug-Sperre
   // (Animation Raum A) sperrte Wuerfeln in Raum B, Fokus-/
   // Konfetti-/Zieh-Reste wanderten mit.
+  // Snapshot 92: Zieh-Anker aller Spiele raeumen (Brett-
+  // Szene, Domino/Memory-Tisch, Mau-Karte, Mensch-Figur,
+  // Wuerfel). Raumwechsel (79) und App-Hintergrund nutzen
+  // das: ohne pointercancel (App-Wechsel mitten im Ziehen)
+  // blieb der Anker stehen und das Loslassen nach der
+  // Rueckkehr legte einen Geist-Zug/-Wurf. Figur-Position
+  // (left/top) bleibt - nur Zieh-Transform/Klasse weg.
+  function clearDragState92() {
+    if (!document.querySelectorAll) return;
+    document.querySelectorAll(
+      '.board3d-scene,[data-view-kind="domino"],' +
+      '[data-view-kind="memory"]').forEach(function (scene) {
+      if (scene._view58) {
+        scene._view58.drag = null; scene._view58.pinch = null;
+        scene._view58.pointers = {}; scene._view58.dragged = false;
+      }
+      if (scene._pan74) {
+        scene._pan74.drag = null; scene._pan74.dragged = false;
+      }
+    });
+    document.querySelectorAll('[data-mau-card]').forEach(function (b) {
+      b._mauDrag74 = null; b._mauDragged74 = false;
+      if (b.classList) b.classList.remove('dragging');
+      if (b.style) { b.style.transform = ''; b.style.zIndex = ''; }
+    });
+    document.querySelectorAll('.ludo-token').forEach(function (tok) {
+      tok._tokDrag80 = null; tok._dragged58 = false;
+      if (tok.classList) tok.classList.remove('dragging');
+      if (tok.style) tok.style.transform = '';
+    });
+    document.querySelectorAll('[data-dice-roll]').forEach(function (d) {
+      d._diceDrag80 = null; d._dragRolled66 = false;
+    });
+  }
   function stopRoomTimers79() {
     // Snapshot 85: Figuren-Animationen des alten Raums stoppen.
     if (typeof ludoAnimTimers85 !== 'undefined' && ludoAnimTimers85) {
@@ -4229,22 +4279,7 @@
       // Zieh-Zustand am Morph-Knoten nicht in den neuen Raum
       // mitnehmen (zweiter Finger tippt Beitreten, erster
       // laesst im neuen Raum los = Geist-Zug/versetzte Karte).
-      document.querySelectorAll(
-        '.board3d-scene,[data-view-kind="domino"],' +
-        '[data-view-kind="memory"]').forEach(function (scene) {
-        if (scene._view58) {
-          scene._view58.drag = null; scene._view58.pinch = null;
-          scene._view58.pointers = {}; scene._view58.dragged = false;
-        }
-        if (scene._pan74) {
-          scene._pan74.drag = null; scene._pan74.dragged = false;
-        }
-      });
-      document.querySelectorAll('[data-mau-card]').forEach(function (b) {
-        b._mauDrag74 = null; b._mauDragged74 = false;
-        if (b.classList) b.classList.remove('dragging');
-        if (b.style) { b.style.transform = ''; b.style.zIndex = ''; }
-      });
+      clearDragState92();
       document.querySelectorAll('.ludo-token').forEach(function (tok) {
         // Snapshot 85: Animations-Klassen des alten Raums weg.
         if (tok.classList) {
@@ -4259,19 +4294,9 @@
           pawn85.classList.remove('tumble');
           pawn85.classList.remove('cheer');
         }
-        tok._dragged58 = false;
-        // Snapshot 80: Zieh-Anker am Knoten mit raeumen (lag in
-        // der Closure, s. Verdrahtung) - sonst Geist-Zug, wenn
-        // der erste Finger im neuen Raum loslaesst.
-        tok._tokDrag80 = null;
-        if (tok.classList) tok.classList.remove('dragging');
         if (tok.style) {
-          tok.style.transform = '';
           tok.style.left = ''; tok.style.top = ''; tok.style.opacity = '';
         }
-      });
-      document.querySelectorAll('[data-dice-roll]').forEach(function (d) {
-        d._diceDrag80 = null; d._dragRolled66 = false;
       });
     }
     // Snapshot 80: alte Zug-/Wurf-Closure gehoert zum alten Raum,
@@ -4629,8 +4654,8 @@
   // Slider/Presets (Neigung/Drehen/Zoom) - zu hoch aufs Handy
   // und kein klares 3D/2D. Ziehen aendert nur die Neigung
   // (3D), Bildschirm scrollt dabei nicht (touch-action:none).
-  var boardView = { tilt: 30, spin: 0, zoom: 1, panX: 0, panY: 0 };
-  var BOARD_DEFAULT = { tilt: 30, spin: 0, zoom: 1, panX: 0, panY: 0 };
+  var boardView = { tilt: 30, zoom: 1, panX: 0, panY: 0 };
+  var BOARD_DEFAULT = { tilt: 30, zoom: 1, panX: 0, panY: 0 };
   var boardViewMode = '3d';
   try {
     var savedBoardView = localStorage.getItem('flivanto-board-view');
@@ -4796,7 +4821,6 @@
     var scene = box.querySelector('.board3d-scene');
     if (scene && scene.dataset.viewKind === 'ludo') { applyLudoView(box); return; }
     boardView.tilt = Math.max(16, Math.min(42, boardView.tilt));
-    boardView.spin = 0;
     boardView.zoom = Math.max(0.8, Math.min(1.3, boardView.zoom));
     if (scene) {
       scene.classList.toggle('view-3d', boardViewMode === '3d');
@@ -5066,7 +5090,7 @@
         ludoZoom = 1; ludoTilt = 30; ludoPanX = 0; ludoPanY = 0;
         applyLudoView(box); return;
       }
-      boardView = { tilt: BOARD_DEFAULT.tilt, spin: BOARD_DEFAULT.spin,
+      boardView = { tilt: BOARD_DEFAULT.tilt,
         zoom: BOARD_DEFAULT.zoom, panX: 0, panY: 0 };
       applyBoardView(box);
     };
@@ -5099,7 +5123,7 @@
           zoom: isLudo() ? ludoZoom : boardView.zoom };
         st8.drag = null; st8.dragged = true; return;
       }
-      st8.drag = { x: e.clientX, y: e.clientY, spin: boardView.spin,
+      st8.drag = { x: e.clientX, y: e.clientY,
         tilt: isLudo() ? ludoTilt : boardView.tilt,
         panX: isLudo() ? ludoPanX : boardView.panX,
         panY: isLudo() ? ludoPanY : boardView.panY };
@@ -5157,7 +5181,7 @@
         var rest75 = Object.keys(st8.pointers);
         if (ev === 'pointerup' && rest75.length === 1) {
           var rp75 = st8.pointers[rest75[0]];
-          st8.drag = { x: rp75.x, y: rp75.y, spin: boardView.spin,
+          st8.drag = { x: rp75.x, y: rp75.y,
             tilt: isLudo() ? ludoTilt : boardView.tilt,
             panX: isLudo() ? ludoPanX : boardView.panX,
             panY: isLudo() ? ludoPanY : boardView.panY };
@@ -5168,7 +5192,7 @@
     });
     scene.addEventListener('dblclick', function () {
       if (isLudo()) { ludoZoom = 1; ludoTilt = 30; ludoPanX = 0; ludoPanY = 0; }
-      else boardView = { tilt: BOARD_DEFAULT.tilt, spin: BOARD_DEFAULT.spin,
+      else boardView = { tilt: BOARD_DEFAULT.tilt,
         zoom: BOARD_DEFAULT.zoom, panX: 0, panY: 0 };
       applyBoardView(st8.box);
     });
@@ -6221,8 +6245,6 @@
         box.querySelectorAll('.kniffel-die-btn:not(.held) .dice3d')
           .forEach(restartRolling85);
       roomMsg('🎲 Würfel rollen – Ergebnis kommt vom Server …');
-      var heldIdx = held.map(function (h, i) { return h ? i : -1; })
-        .filter(function (i) { return i >= 0; });
       // Engine will Behalten als eigene Aktion: erst senden, dann werfen.
       var differs = held.some(function (h, i) { return h !== k.held[i]; });
       if (ka.keepGeneric && differs && k.hasDice) {
@@ -7782,9 +7804,22 @@
     var wrap = document.querySelector('[data-quiz-timerwrap]');
     if (wrap && wrap.classList)
       wrap.classList.toggle('urgent', left <= 5 && left > 0);
-    if (left <= 0 && quizTimer.endsAt && !quizTimer.polled76) {
-      quizTimer.polled76 = true;
-      if (typeof pollRoom === 'function') pollRoom();
+    if (left <= 0 && quizTimer.endsAt) {
+      // Snapshot 92: Zeit um = Antworten sofort sperren.
+      // Vorher tickte nur die Anzeige auf 0, die Knoepfe
+      // blieben bis zum Poll-Ergebnis tippbar und der
+      // Server lehnte die spaete Antwort ab. Naechster
+      // Render (Aufloesung/neue Frage) setzt sie frisch.
+      if (document.querySelectorAll)
+        document.querySelectorAll('[data-quiz-answer]')
+          .forEach(function (b92) {
+            b92.disabled = true;
+            if (b92.classList) b92.classList.remove('can');
+          });
+      if (!quizTimer.polled76) {
+        quizTimer.polled76 = true;
+        if (typeof pollRoom === 'function') pollRoom();
+      }
     }
   }
   function quizArmTimer(room, quiz, qKey) {
@@ -9837,8 +9872,12 @@
     if (!document.hidden && currentRoom) pollRoom();
     // Snapshot 91: App/Tab versteckt = kein verstecktes
     // Weiterlaufen von Sprachnachricht oder Mikrofon.
+    // Snapshot 92: gleiches fuer Vorlesen (Geist-Stimme)
+    // und Zieh-Reste (Geist-Zug nach Rueckkehr).
     if (document.hidden) {
       pauseVoiceAudios91();
+      stopSpeak91();
+      clearDragState92();
       abortVoiceRecording91('die App war im Hintergrund');
     }
   });
