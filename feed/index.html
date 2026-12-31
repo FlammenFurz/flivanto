@@ -134,32 +134,9 @@ body.anim-off .card .ico,body.anim-off .card .btn,body.anim-off .card .btn::afte
  .card .btn::after{display:none}
 }
 </style><noscript><style>.js-anim .card{opacity:1}#homeStatus{display:none}</style></noscript></head><body>
-<!-- Snapshot 64 (1851-1860, KI6): News leicht findbar (Pille, Glow,
-     #news-Deep-Link oeffnet direkt), Home ehrlich 8 Spiele, Karten
-     animiert ohne Umrandung, Hintergrund fest. Version/News-Eintrag
-     macht der Koordinator, hier nichts davon.
-     Snapshot 54 (801-810, KI1): Home-Karten Live/YouTube/Chatraeume/
-     Freunde/Dating/Spiele/Profil animiert, Hintergrund fest, Karten
-     ohne Umrandung nur Glow, ehrliche Zahlen (Freunde aus /api/friends,
-     Dating nur mit selbst erstelltem Dating-Profil sichtbar, sonst
-     versteckt), keine eigenen/example Videos, kein Upload.
-     Snapshot 53 (751-760, KI6): Profilbild (avatar_url) auf der
-     Profil-Karte + Live-Hosts mit Bild/Name, News-Karte animiert;
-     Karten ohne Umrandung, Hintergrund fest (wie bisher).
-     Snapshot 52 (601-610): Start-Doppel-Ladung, Auth-403 ehrlich,
-     Offline/Retry-Ansagen, Animations-Pause, Spiele-Raum-Text.
-     Snapshot 51 (501-510): Doppel-Tipp-Timer, Offline-Queue,
-     Session-Retry, aria-busy, Animations-Pause ab Start.
-     Snapshot 50 (401-410): News-Verweis, Offline ohne alte Zahlen,
-     Retry, Standalone-Ziele wie Shell, 320px-Feinschliff.
-     Snapshot 49 (331-340): Spiele-Zahl aus echtem Katalog, Animationen
-     pausieren ausserhalb/versteckt, Offline ehrlich, keine alten Zahlen.
-     Snapshot 39: Home-Karten animiert (einfliegen, Glow, Icons,
-     Button-Licht), Hintergrund fest/static, Reduced Motion beachtet.
-     Snapshot 32 (KI1): Home einfach – kein doppeltes Logo (steht oben in
-     der Shell), Karten = Live/Spiele-Raum/YT/Chat/Profil (Snapshot 44: Spiele-Raum extra,
-     untere Leiste bleibt Home/Live/YT/Chat/Profil).
-     Keine Videos/Upload-Karte. -->
+<!-- Home: ehrliche Zahlen/Personen nur aus echten API-Antworten,
+     Dating nur mit eigenem Dating-Profil, keine Videos/Upload-Karte.
+     Snapshot 92 (4691-4700, KI10): Historien-Kommentar entfernt. -->
 <main>
 <p class="hello" id="hello">Schön, dass du da bist 👋</p>
 <h1>Was möchtest du <span class="grad">heute</span> erleben?</h1>
@@ -175,7 +152,7 @@ body.anim-off .card .ico,body.anim-off .card .btn,body.anim-off .card .btn::afte
 <button type="button" class="card yt" id="cYt" aria-describedby="ytMeta" aria-label="YouTube in Flivanto öffnen: suchen, Link einfügen und Videos merken">
  <span class="ico" aria-hidden="true"><svg class="ytmark" viewBox="0 0 28 20" focusable="false"><rect width="28" height="20" rx="5" fill="#ff0033"/><path d="M11 5.5v9l8-4.5z" fill="#fff"/></svg></span>
  <span class="h">YouTube</span>
- <span class="p">Suchen, YouTube-Link in jeder Schreibweise (auch YouTube Kids/TV) einfügen und Videos merken – direkt in Flivanto, ohne App-Wechsel, kein Upload, keine Beispielvideos, keine Vorlagen/Filter/Effekte/Gesichtsfilter, Kommentare nur per Sprachnachricht. Ist die Suche noch nicht freigeschaltet (kein YouTube-Schlüssel), sagt Flivanto das ehrlich – Link einfügen und Merken geht trotzdem. Läuft beim Reiterwechsel weiter ohne Doppelton, Live stoppt es. Zurück geht dort erst aus der Unteransicht zum YT-Start, dann hierher.</span><span class="meta" id="ytMeta"></span>
+ <span class="p">Suchen, YouTube-Link in jeder Schreibweise (auch YouTube Kids/TV/Live-Chat) einfügen und Videos merken – direkt in Flivanto, ohne App-Wechsel, kein Upload, keine Beispielvideos, keine Vorlagen/Filter/Effekte/Gesichtsfilter, Kommentare nur per Sprachnachricht. Ist die Suche noch nicht freigeschaltet (kein YouTube-Schlüssel), sagt Flivanto das ehrlich – Link einfügen und Merken geht trotzdem. Läuft beim Reiterwechsel weiter ohne Doppelton, Live stoppt es. Zurück geht dort erst aus der Unteransicht zum YT-Start, dann hierher.</span><span class="meta" id="ytMeta"></span>
  <span class="btn" id="ytBtn">▶ In Flivanto ansehen →</span></button>
 <button type="button" class="card chat" id="cChat" aria-describedby="chatMeta" aria-label="Chaträume öffnen">
  <span class="ico" aria-hidden="true">💬</span><span class="h">Chaträume</span>
@@ -265,40 +242,9 @@ addEventListener('hashchange',()=>{
  if(location.hash==='#news'){newsFromHash(true);return}
  newsHashDone=false});
 newsFromHash();
-/* Snapshot 81 (3546, KI5): Retry-Knopf versteckt sich nach
-   Erfolg/Sperre/Session nicht mit Fokus auf body (News-Knopf
-   uebernimmt); Deaktivieren beim Tippen genauso.
-   Snapshot 80 (3447/3448, KI5): Offline wird sofort ehrlich
-   gezeigt (offline-Event, kein alter Stand bis zum naechsten
-   Minuten-Takt); eine Konto-Sperre (suspended/permanent_ban)
-   aus JEDEM Stand-Job stoppt den Mini-Player und zeigt den
-   gesperrt-Status statt "alle Bereiche bleiben nutzbar".
-   Snapshot 75 (2941-2950, KI5): Mini-Schliessen/Konto-Sperre
-   raeumen die Anzeige auch bei abweichender Video-ID ab (wie
-   Live/Session in 74). Regeln unveraendert.
-   Snapshot 74 (2841-2850, KI5): Live-/Session-Stopp raeumt die
-   Anzeige auch bei abweichender Video-ID ab, Konto-Sperre aus
-   jedem Stand-Job stoppt den Mini-Player (nicht nur Anzeige weg).
-   Regeln unveraendert: YT bleibt in Flivanto, Mini-Player laeuft
-   beim Reiterwechsel weiter, Live stoppt, Link/Merken geht.
-   Snapshot 69 (2347, KI5): Konto-Sperre stoppt den Mini-Player
-   und die Karte zeigt danach kein „laeuft“ mehr (Zustands-
-   Abfrage holt es nicht zurueck, erst ein erfolgreicher
-   Merk-Stand gibt YouTube wieder frei); kaputter Merk-Eintrag
-   zaehlt nicht als „nichts gemerkt“. Snapshot 68 (2247, KI5): kein „laeuft“ nach Session-Ende/
-   Sperre per erneuter Abfrage, rotes Play-Zeichen #ff0033 wie
-   im YT-Reiter, Avatar-Bilder ohne Referrer. Snapshot 67 (2147, KI5): veralteter Stopp fuer ein frueheres
-   Video loescht die Anzeige des inzwischen laufenden neuen nicht
-   mehr; ausstehende Loeschungen zaehlen auch in der Server-Liste
-   nicht mehr mit (entferntes Video stand sonst weiter in der
-   Merk-Zahl); kaputter Geraete-Stand faellt ehrlich weg statt die
-   ganze Zaehlung zu kippen. Snapshot 65: Die YouTube-Karte zeigt
-   ehrlich, was gerade in Flivanto laeuft/pausiert/zu Ende ist
-   (Titel von der Shell), die Merk-Zahl bleibt daneben stehen.
-   Zustand nur von der Shell (gleiche Herkunft, Absender=Parent),
-   abgefragt bei Start/Rueckkehr/Refresh; Live-Stopp, Schliessen
-   und Session-Ende raeumen die Anzeige ab. Tipp oeffnet immer
-   den YT-Reiter in Flivanto, nie extern. */
+/* YT-Anzeige nur aus Shell-Zustand (gleiche Herkunft, Parent),
+   Live-Stopp/Schliessen/Session raeumen sie ab; Tipp oeffnet den
+   YT-Reiter in Flivanto, nie extern. Snapshot 92: Historie raus. */
 let ytSavedMeta='',ytNow=null,ytAccountBlocked=false; // 69 (2347)
 /* 85 (3943): nur Zero-Width/Steuerzeichen ist ehrlich leer
    (unsichtbarer Titel/Name auf Home) - wie in create. */
