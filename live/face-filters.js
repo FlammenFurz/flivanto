@@ -37,7 +37,8 @@
    Nase/Mund als Median, dunklere Hauttoene/schwaches Licht in der
    lokalen Erkennung, laengeres Halten bei kurzem Erkennungsverlust,
    Auswahl-Leiste mit zweizeiligen Namen + Pfeiltasten.
-   Filter-IDs/Namen in live/ und create/ identisch (Snapshot 65). */
+   Filter-IDs/Namen in live/ und create/ identisch (Snapshot 65).
+   Snapshot 88 (KI2, 4211-4214): +6 Premium-Filter nur im Live. */
 (function (global) {
 
   /* ---------- Eigene SVG-Formen (viewBox 0 0 100 100) ---------- */
@@ -380,7 +381,67 @@
         P('M10 82 H90 V96 H10 Z', '#f8fafc', '#cbd5e1', 2),
         P('M18 89 H82', 'none', '#bae6fd', 3, .9),
         C(50, 20, 11, '#ffffff', 1), C(45, 15, 3.5, '#e0f2fe')
-      ] }
+      ] },
+    /* Snapshot 88 (KI2, 4211): 6 besondere Premium-Filter (premium:true),
+       nur mit echtem Premium/Haupt-Admin waehlbar. Eigene SVG-Formen. */
+    { id: 'diamantkrone', name: 'Diamantkrone', icon: '💎', premium: true, anim: 'twinkle',
+      box: { dx: -.16, dy: -.58, w: 1.32, h: .68 },
+      anchor: { point: 'forehead', ax: .5, ay: .04, pivot: [50, 94], offsetX: 0, offsetY: 0, scale: { w: 1.32, h: .68 }, rotateWithHead: true, rotateFactor: 1 },
+      shapes: [P(sparkle(8,20,6),'#a5f3fc'),P(sparkle(92,20,6),'#a5f3fc'),P(sparkle(50,6,5),'#ffffff','none',0,.95),
+        P('M6 84 L14 38 L32 62 L50 30 L68 62 L86 38 L94 84 Z','#f59e0b','#92400e',2.5),
+        P('M50 30 L68 62 L86 38 L94 84 L50 84 Z','#d97706','none',0,.5),
+        P('M6 84 H94 V95 H6 Z','#b45309','#78350f',2),
+        P('M50 44 L63 60 L50 78 L37 60 Z','#67e8f9','#0e7490',2),
+        P('M37 60 H63 M50 44 L44 60 L50 78 L56 60','none','#ecfeff',1.6,.9),
+        C(14,34,4.5,'#fde68a'),C(86,34,4.5,'#fde68a'),C(24,70,3.4,'#f472b6'),C(76,70,3.4,'#f472b6')] },
+    { id: 'neonflammen', name: 'Neonflammen', icon: '❤️‍🔥', premium: true, anim: 'bob',
+      box: { dx: -.22, dy: -.64, w: 1.44, h: .76 },
+      anchor: { point: 'forehead', ax: .5, ay: .05, pivot: [50, 96], offsetX: 0, offsetY: 0, scale: { w: 1.44, h: .76 }, rotateWithHead: true, rotateFactor: 1 },
+      shapes: [P(flame(16,58,30),'#0891b2','none',0,.9),P(flame(84,58,30),'#0891b2','none',0,.9),
+        P(flame(30,50,36),'#db2777'),P(flame(70,50,36),'#db2777'),
+        P(flame(50,42,42),'#7c3aed'),P(flame(50,54,27),'#ff2e88'),
+        P(flame(50,64,15),'#ffb020'),P(flame(50,70,7),'#fff7ed'),
+        P(sparkle(10,18,5),'#67e8f9'),P(sparkle(90,18,5),'#f9a8d4'),
+        P('M14 94 Q50 80 86 94','none','#22d3ee',3.5,.9)] },
+    { id: 'galaxie', name: 'Galaxie', icon: '🌌', premium: true, anim: 'twinkle',
+      box: { dx: -.30, dy: -.56, w: 1.60, h: .72 },
+      anchor: { point: 'forehead', ax: .5, ay: .05, pivot: [50, 94], offsetX: 0, offsetY: 0, scale: { w: 1.60, h: .72 }, rotateWithHead: true, rotateFactor: 1 },
+      shapes: [E(50,62,44,15,'#312e81',.55,-12),E(50,62,36,11,'#6d28d9',.6,-12),E(50,62,27,8,'#db2777',.55,-12),
+        C(50,58,15,'#1e1b4b'),C(50,58,11,'#7c3aed'),C(46,53,4,'#c4b5fd'),
+        P(star(18,30,8),'#fde68a'),P(star(82,26,7),'#a5f3fc'),
+        P(sparkle(32,14,6),'#ffffff'),P(sparkle(68,12,5),'#f9a8d4'),
+        C(10,56,3,'#67e8f9'),C(90,52,3,'#fde68a'),C(24,84,2.6,'#ffffff'),C(76,86,2.6,'#ffffff'),C(50,90,3.2,'#f472b6')] },
+    { id: 'regenbogendrache', name: 'Regenbogen-Drache', icon: '🐲', premium: true, anim: 'bob',
+      box: { dx: -.18, dy: -.60, w: 1.36, h: .72 },
+      anchor: { point: 'forehead', ax: .5, ay: .05, pivot: [50, 96], offsetX: 0, offsetY: 0, scale: { w: 1.36, h: .72 }, rotateWithHead: true, rotateFactor: 1 },
+      shapes: [P('M12 92 C6 52 20 26 42 16 C30 34 28 58 34 82 Z','#16a34a','#14532d',2.5),
+        P('M88 92 C94 52 80 26 58 16 C70 34 72 58 66 82 Z','#16a34a','#14532d',2.5),
+        P('M20 76 C18 52 26 36 38 28 C32 44 32 60 36 76 Z','#f472b6','none',0,.85),
+        P('M80 76 C82 52 74 36 62 28 C68 44 68 60 64 76 Z','#38bdf8','none',0,.85),
+        P('M18 92 Q50 62 82 92','none','#ef4444',6,.95),P('M24 92 Q50 68 76 92','none','#f59e0b',5,.95),
+        P('M31 92 Q50 74 69 92','none','#22c55e',5,.95),P('M38 92 Q50 80 62 92','none','#38bdf8',5,.95),
+        P(sparkle(50,20,7),'#fde68a'),C(14,18,3.4,'#f9a8d4'),C(86,18,3.4,'#a5f3fc')] },
+    { id: 'goldphoenix', name: 'Goldener Phönix', icon: '🐦‍🔥', premium: true, anim: 'bob',
+      box: { dx: -.26, dy: -.62, w: 1.52, h: .78 },
+      anchor: { point: 'forehead', ax: .5, ay: .05, pivot: [50, 97], offsetX: 0, offsetY: 0, scale: { w: 1.52, h: .78 }, rotateWithHead: true, rotateFactor: 1 },
+      shapes: [P('M48 78 C28 84 10 70 6 44 C20 58 34 62 46 58 C34 52 26 38 28 22 C38 38 46 46 48 58 Z','#d97706','#92400e',2.5),
+        P('M52 78 C72 84 90 70 94 44 C80 58 66 62 54 58 C66 52 74 38 72 22 C62 38 54 46 52 58 Z','#d97706','#92400e',2.5),
+        P('M44 72 C32 74 22 66 18 54 C28 62 38 62 44 60 Z','#fbbf24','none',0,.9),
+        P('M56 72 C68 74 78 66 82 54 C72 62 62 62 56 60 Z','#fbbf24','none',0,.9),
+        P(flame(50,52,34),'#ea580c'),P(flame(50,62,21),'#f59e0b'),P(flame(50,70,11),'#fde68a'),
+        P(sparkle(16,16,5),'#fde68a'),P(sparkle(84,16,5),'#fde68a')] },
+    { id: 'sternenschloss', name: 'Sternenschloss', icon: '🏰', premium: true, anim: 'twinkle',
+      box: { dx: -.14, dy: -.62, w: 1.28, h: .74 },
+      anchor: { point: 'forehead', ax: .5, ay: .04, pivot: [50, 96], offsetX: 0, offsetY: 0, scale: { w: 1.28, h: .74 }, rotateWithHead: true, rotateFactor: 1 },
+      shapes: [P(star(12,18,7),'#fde68a'),P(star(88,18,7),'#a5f3fc'),P(sparkle(50,8,5),'#ffffff'),
+        P('M14 96 V52 H26 V42 H38 V96 Z','#6d28d9','#3b0764',2.5),
+        P('M62 96 V42 H74 V52 H86 V96 Z','#6d28d9','#3b0764',2.5),
+        P('M38 96 V34 H62 V96 Z','#7c3aed','#3b0764',2.5),
+        P('M34 36 L50 14 L66 36 Z','#db2777','#831843',2.5),
+        P('M10 54 L20 38 L30 54 Z','#0891b2','#164e63',2),
+        P('M70 54 L80 38 L90 54 Z','#0891b2','#164e63',2),
+        P('M43 96 V76 Q50 68 57 76 V96 Z','#fbbf24','#92400e',2),
+        C(50,50,5,'#fde68a'),C(20,66,3.6,'#a5f3fc'),C(80,66,3.6,'#f9a8d4')] }
   ];
   function byId(id) { for (var i = 0; i < FILTERS.length; i++) if (FILTERS[i].id === id) return FILTERS[i]; return FILTERS[0]; }
 
@@ -862,6 +923,10 @@
     '.ff-btn:hover .ff-ico,.ff-btn:focus-visible .ff-ico{border-color:rgba(255,255,255,.65)}',
     '.ff-btn:focus-visible{outline:2px solid #67e8f9;outline-offset:2px;border-radius:12px}',
     '.ff-btn.active .ff-ico{border-color:transparent;background:linear-gradient(rgba(20,12,40,.88),rgba(20,12,40,.88)) padding-box,linear-gradient(135deg,#ff2e3e,#ff2e88,#7c3aed) border-box;box-shadow:0 0 0 2px rgba(255,46,136,.45),0 4px 14px rgba(255,46,136,.35);transform:translateY(-2px) scale(1.06)}',
+    '.ff-btn{position:relative}',
+    '.ff-btn.is-premium .ff-ico{border-color:rgba(251,191,36,.85);box-shadow:0 0 0 1px rgba(251,191,36,.45),0 2px 10px rgba(251,191,36,.35)}',
+    '.ff-btn.is-locked .ff-ico{opacity:.55;filter:saturate(.55)}',
+    '.ff-lock{position:absolute;top:-2px;right:1px;font-size:13px;line-height:1;pointer-events:none;text-shadow:0 1px 4px rgba(0,0,0,.8)}',
     '@media (prefers-reduced-motion:reduce){.ff-ico{transition:none}.ff-overlay.ff-bob,.ff-overlay.ff-twinkle{animation:none}}',
   ].join('\n');
   function injectCss() {
@@ -887,7 +952,13 @@
   function create(opts) {
     opts = opts || {};
     injectCss();
-    var filterId = byId(load('flivantoFaceFilter', 'none')).id;
+    /* 4213: Premium erst nach echtem Check frei; gespeicherte
+       Premium-Wahl bis dahin nur merken, nicht zeigen/loeschen. */
+    var premiumUnlocked = opts.premium === true;
+    var storedFilter = byId(load('flivantoFaceFilter', 'none'));
+    var pendingPremium = storedFilter.premium && !premiumUnlocked ? storedFilter.id : '';
+    var filterId = pendingPremium ? 'none' : storedFilter.id;
+    function isLockedFilter(f) { return !!(f && f.premium && !premiumUnlocked); }
     /* Auto-Tracking: keine gespeicherte manuelle Position aus
        Erstellen uebernehmen. pos ist nur der neutrale Start-/Fallback-
        Punkt, bis die Erkennung das Gesicht findet. */
@@ -938,9 +1009,17 @@
       statusText = status();
       pickers.forEach(function (p) {
         p.buttons.forEach(function (b) {
-          var on = b.dataset.faceFilter === filterId;
+          var f = byId(b.dataset.faceFilter), on = b.dataset.faceFilter === filterId;
+          var locked = isLockedFilter(f);
           b.classList.toggle('active', on);
+          b.classList.toggle('is-premium', !!f.premium);
+          b.classList.toggle('is-locked', locked);
           b.setAttribute('aria-pressed', String(on));
+          b.setAttribute('aria-disabled', String(locked));
+          b.setAttribute('aria-label', 'Gesichtsfilter ' + f.name
+            + (f.premium ? (locked ? ', Premium, gesperrt' : ', Premium') : ''));
+          var lock = b.querySelector('.ff-lock');
+          if (lock) lock.textContent = locked ? '🔒' : '⭐';
         });
       });
     }
@@ -957,8 +1036,10 @@
         var b = document.createElement('button');
         b.type = 'button'; b.className = 'ff-btn'; b.dataset.faceFilter = f.id;
         /* Nur Symbol, kein Name/Tooltip darunter (Name nur aria-label). */
-        b.innerHTML = '<span class="ff-ico" aria-hidden="true">' + svgFor(f.id, true) + '</span>';
-        b.setAttribute('aria-label', 'Gesichtsfilter ' + f.name);
+        b.innerHTML = '<span class="ff-ico" aria-hidden="true">' + svgFor(f.id, true) + '</span>'
+          + (f.premium ? '<span class="ff-lock" aria-hidden="true">⭐</span>' : '');
+        if (f.premium) b.dataset.premium = '1';
+        b.setAttribute('aria-label', 'Gesichtsfilter ' + f.name + (f.premium ? ', Premium' : ''));
         b.removeAttribute('title'); // 2715 nur Symbol, kein Namens-Tooltip
         b.onclick = function () { setFilter(f.id); };
         row.appendChild(b); return b;
@@ -1176,9 +1257,15 @@
               matchMedia('(prefers-reduced-motion: reduce)').matches) ? 'auto' : 'smooth' });
       });
     }
-    function setFilter(id) {
-      var nextId = byId(id).id;
-      if (nextId === filterId) { refreshPickers(); scrollActiveIntoView(); return; } // 2819 gleicher Filter = kein Toast/Neustart
+    function setFilter(id, quiet) {
+      var next = byId(id), nextId = next.id;
+      if (isLockedFilter(next)) { // 4214 nie aktiv, ehrlich melden
+        refreshPickers();
+        if (typeof opts.onLocked === 'function') opts.onLocked(next);
+        return false;
+      }
+      pendingPremium = '';
+      if (nextId === filterId) { refreshPickers(); scrollActiveIntoView(); return true; }
       filterId = nextId;
       save('flivantoFaceFilter', filterId);
       if (filterId !== 'none') {
@@ -1186,7 +1273,22 @@
         tracker.seed(fallbackBox(pos, v && v.videoWidth, v && v.videoHeight), Date.now());
       }
       refreshPickers(); syncLoops(); layoutOverlays(); scrollActiveIntoView();
-      if (typeof opts.onChange === 'function') opts.onChange(filterId, byId(filterId));
+      if (!quiet && typeof opts.onChange === 'function') opts.onChange(filterId, byId(filterId));
+      return true;
+    }
+    function setPremium(unlocked) { // 4213/4214
+      premiumUnlocked = unlocked === true;
+      if (premiumUnlocked && pendingPremium && filterId === 'none') {
+        var restore = pendingPremium; pendingPremium = '';
+        setFilter(restore, true);
+      } else if (!premiumUnlocked) {
+        pendingPremium = '';
+        if (byId(filterId).premium) setFilter('none', true);
+        else if (byId(load('flivantoFaceFilter', 'none')).premium)
+          save('flivantoFaceFilter', filterId);
+      }
+      refreshPickers(); syncLoops(); layoutOverlays();
+      return premiumUnlocked;
     }
 
     buildOverlays();
@@ -1197,6 +1299,9 @@
     return {
       buildPicker: buildPicker,
       setFilter: setFilter,
+      setPremium: setPremium,
+      isPremiumUnlocked: function () { return premiumUnlocked; },
+      isLocked: function (id) { return isLockedFilter(byId(id)); },
       getFilter: function () { return filterId; },
       getFilterName: function () { return byId(filterId).name; },
       faceBox: faceBox,
@@ -1231,6 +1336,7 @@
 
   var api = {
     FILTERS: FILTERS, byId: byId, svgFor: svgFor, create: create,
+    PREMIUM_FILTERS: FILTERS.filter(function (f) { return f.premium; }),
     _internals: { fallbackBox: fallbackBox, filterRect: filterRect, drawFilter: drawFilter,
       normAngle: normAngle, angleDelta: angleDelta, lerpAngle: lerpAngle,
       smoothAlpha: smoothAlpha, smoothStep: smoothStep, blendBox: blendBox, displayStep: displayStep,

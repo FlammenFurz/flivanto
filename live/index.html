@@ -31,6 +31,7 @@
             <li>👁 <strong>Zuschauen:</strong> Unten ein echtes Live antippen. Kamera und Mikro bleiben aus.</li>
             <li>🙋 <strong>Gast werden:</strong> Im Live anfragen, Host entscheidet. Im Video: Host + bis 19 Gäste, also 20 Leute.</li>
             <li>🎁 <strong>Geschenke nur im Live:</strong> <span id="explainerGiftCount">71</span> Geschenke, nur an den Host, nie an dich selbst.</li>
+            <li>🎭 <strong>Filter:</strong> 18 frei, 6 besondere mit ⭐ nur mit Premium (🔒 = gesperrt, im Shop freischalten).</li>
             <li>▶️ <strong>YouTube stoppt:</strong> Sobald du ein Live startest oder anschaust, geht YouTube aus.</li>
             <li>↩️ <strong>Zurück-Taste:</strong> Einmal drücken geht genau eins zurück – erst Fenster/Panel/Spielansicht zu, dann raus ins Lobby-Menü, erst ganz am Anfang geht die App zu.</li>
           </ul>
@@ -111,10 +112,11 @@
                 </div>
                 <form id="chatForm" class="chat-form overlay-chat-form">
                   <label class="overlay-input-wrap">
-                    <input id="chatInput" maxlength="300" placeholder="Tippen …" autocomplete="off" enterkeyhint="send" aria-label="Live-Chat Nachricht">
+                    <input id="chatInput" maxlength="300" placeholder="Text oder 🎙️ …" autocomplete="off" enterkeyhint="send" aria-label="Live-Chat Nachricht">
                     <button id="emojiBtn" class="overlay-emoji-btn" type="button" aria-label="Emoji einfügen" aria-expanded="false">😊</button>
                   </label>
                   <button id="overlaySendBtn" class="overlay-icon-btn overlay-send" type="submit" aria-label="Nachricht senden" hidden>➤</button>
+                  <button id="overlayVoiceBtn" class="overlay-icon-btn" type="button" aria-label="Sprachnachricht aufnehmen, nochmal tippen zum Senden" aria-pressed="false">🎙️</button>
                   <button id="overlayGuestsBtn" class="overlay-icon-btn" type="button" aria-label="Gäste anzeigen">🙋</button>
                   <button id="overlayGiftBtn" class="overlay-icon-btn" type="button" aria-label="Geschenk senden">🎁</button>
                   <button id="overlayShareBtn" class="overlay-icon-btn" type="button" aria-label="Live teilen">📤</button>
@@ -135,7 +137,7 @@
                 <button type="button" class="tool-item" role="menuitem" data-feature="interactive">🗳️<span>Aktion</span><small id="interactiveCount"></small></button>
                 <button id="chatBtn" type="button" class="tool-item" role="menuitem">💬<span>Chat</span></button>
                 <button id="heartBtn" type="button" class="tool-item" role="menuitem">💖<span>Herzen</span></button>
-                <div class="tools-sep" role="separator" aria-label="Gesichtsfilter">🎭</div>
+                <div class="tools-sep" role="separator" aria-label="Gesichtsfilter, besondere mit Premium">🎭 ⭐</div>
                 <div id="faceFilterPicker" class="face-filter-menu"></div>
                 <button type="button" class="tool-item" role="menuitem" data-feature="guests">👥<span>Gäste</span><small id="guestCount">0/20</small></button>
                 <button type="button" class="tool-item" role="menuitem" data-feature="ranking">🏆<span>Rangliste</span></button>
@@ -222,6 +224,12 @@
         <p id="giftActionNote" class="panel-note"></p>
         <form id="giftActionForm"></form>
         <p id="giftActionError" class="message" role="status"></p>
+      </div>
+      <div class="gift-filter-bar" role="group" aria-label="Geschenke filtern">
+        <button type="button" class="gift-filter-chip is-active" data-gift-filter="all" aria-pressed="true">Alle</button>
+        <button type="button" class="gift-filter-chip" data-gift-filter="cheap" aria-pressed="false">≤25 Coins</button>
+        <button type="button" class="gift-filter-chip" data-gift-filter="premium" aria-pressed="false">⭐ Premium</button>
+        <button type="button" class="gift-filter-chip" data-gift-filter="action" aria-pressed="false">Aktion</button>
       </div>
       <div id="giftGrid" class="gift-grid"></div>
       <p id="giftMessage" class="message" role="status"></p>

@@ -45,6 +45,7 @@
     currentLive:null, startArmAt:0, guestRequestedAt:0, guestStatusSeen:'', guestWaitCancelledFor:null, guestWaitTimedOutFor:null,
     removeArm:{id:0,at:0}, removeArmTimer:null, ludoCaptureSeen:null, chatPending:null, likesShown:0, pollFails:0, hostHeartHint:false, reconnectBusy:false,
     mediaAutoRetryAt:0, hintTimer:null, faceSendWarned:false, giftArm:{name:'',at:0}, giftArmTimer:null,
+    premiumExtra:false, premiumCheckBusy:false, giftFilter:'all', // Snapshot 88 (4213/4218)
     // Interaktive Geschenke (Snapshot 44): Der Server erzeugt den
     // Effekt atomar mit der Buchung (room.gift_effects/song_queue).
     // ready=false bis der erste Raum-Poll durch ist, damit alte
@@ -107,7 +108,8 @@
       // ohne Filter-Namen als Text.
       toast(id === 'none' ? '🚫' : (f.icon || '🎭'));
       syncFaceComposite();
-    }
+    },
+    onLocked: () => toast('⭐ Premium-Filter – im Shop unter Premium freischalten.') // 4214
   }) : null;
 
   function esc(v){return String(v ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
@@ -139,10 +141,13 @@
   /* Gast-Anfragen/Spiele-Rangliste liefert der Server ohne avatar_url:
      echtes Bild dann aus der Teilnehmerliste holen, sonst Initialen. */
   function withAvatar(p){
-    if(!p || avatarUrlOf(p)) return p;
+    if(!p) return p;
     const part = (state.room?.participants || []).find(x=>String(x.user_id) === String(p.user_id));
-    return part && avatarUrlOf(part) ? {...p, avatar_url: part.avatar_url} : p;
+    if(!part) return p;
+    return {...p, avatar_url: avatarUrlOf(p) ? p.avatar_url : part.avatar_url,
+      premium: p.premium === true || part.premium === true}; // 4216
   }
+  function premiumMark(p){ return p?.premium === true ? ' ⭐' : ''; }
   function avatarHtml(p, cls = 'player-avatar'){
     const url = avatarUrlOf(p);
     return `<div class="${cls}" aria-hidden="true">${url
@@ -454,6 +459,33 @@
       throw err;
     }
     return data;
+  }
+  /* Snapshot 88 (KI2, 4213): Premium-Filter nur mit echtem Premium
+     (/me/subscriptions aktiv+Ablauf Zukunft) oder Haupt-Admin
+     (/me can_admin). Definitiv Nein nur wenn beide Quellen gueltig
+     antworten, sonst unbekannt=nichts aendern. Wallet nie anfassen. */
+  function premiumExpiryOk(v){
+    if(v == null || v === '') return true;
+    const t = Date.parse(String(v).includes('T') ? String(v) : String(v).replace(' ','T') + 'Z');
+    return Number.isFinite(t) && t > Date.now();
+  }
+  async function refreshPremiumExtras(){
+    if(state.premiumCheckBusy) return state.premiumExtra;
+    state.premiumCheckBusy = true;
+    try{
+      const [subs,me] = await Promise.allSettled([api('/me/subscriptions'), api('/me')]);
+      const subsValid = subs.status === 'fulfilled' && !echoBad(subs.value) && Array.isArray(subs.value.premium);
+      const meValid = me.status === 'fulfilled' && !echoBad(me.value)
+        && me.value.user && typeof me.value.user === 'object';
+      const unlocked = (subsValid && subs.value.premium.some(p=>p && p.active === true && premiumExpiryOk(p.expires_at)))
+        || (meValid && me.value.user.can_admin === true);
+      if(!unlocked && !(subsValid && meValid)) return state.premiumExtra;
+      const was = state.premiumExtra;
+      state.premiumExtra = unlocked;
+      faceCtrl?.setPremium?.(unlocked);
+      if(unlocked && !was) syncFaceComposite();
+      return unlocked;
+    }finally{ state.premiumCheckBusy = false; }
   }
   function rememberIce(data){
     const servers = data?.ice_servers || data?.iceServers;
@@ -1675,7 +1707,7 @@
   function hostPerson(){ return players().find(p => p.role === 'host') || null; }
   function renderHostPill(room){
     const name = room.host_display_name || room.host_username || 'Host';
-    els.hostName.textContent = name;
+    els.hostName.textContent = name + (room.host_premium === true ? ' ⭐' : ''); // 4216
     els.hostHearts.textContent = '♥ ' + Math.max(state.likesShown,Number(room.likes_count || 0)).toLocaleString('de-DE');
     const hostPart = (room.participants || []).find(x=>x.role === 'host'
       || String(x.user_id) === String(room.host_id));
@@ -1764,7 +1796,7 @@
           ? `<img src="${esc(tileUrl)}" alt="" loading="lazy" data-avatar-img data-initial="${esc(initial(person))}">`
           : esc(initial(person));
       }
-      tile.querySelector('.tile-label').textContent = nameOf(person) + (person.role === 'host' ? ' · Host' : '');
+      tile.querySelector('.tile-label').textContent = nameOf(person) + premiumMark(person) + (person.role === 'host' ? ' · Host' : '');
       tile.querySelector('.tile-state').textContent = person.is_me ? 'Du' : person.role === 'host' ? '🔴 Host' : 'Gast';
       const video = tile.querySelector('.tile-video');
       const bg = tile.querySelector('.tile-bg');
@@ -1786,11 +1818,11 @@
     const list = players();
     const viewerList = viewers();
     const sig = JSON.stringify([isHost(),state.room?.game?.type,state.room?.game?.status,(state.room?.game?.players || []).map(p=>String(p.user_id)),
-      list.map(p=>[p.user_id,p.role,p.publishing,p.gift_coins,nameOf(p),avatarUrlOf(p)]),
-      viewerList.map(p=>[p.user_id,p.gift_coins,nameOf(p),!!p.is_me,avatarUrlOf(p)]),viewerCountOf(),
+      list.map(p=>[p.user_id,p.role,p.publishing,p.gift_coins,nameOf(p),avatarUrlOf(p),p.premium===true]),
+      viewerList.map(p=>[p.user_id,p.gift_coins,nameOf(p),!!p.is_me,avatarUrlOf(p),p.premium===true]),viewerCountOf(),
       uniquePeople((state.room?.participants || []).filter(p=>['host','guest'].includes(p.role))).length,
       [...state.decideBusy],[...state.decideApproving],[...state.gameInvited],state.removeArm.id,state.gameBusy, // Snapshot 80: Einladen-Sperre folgt gameBusy
-      (state.room?.guest_requests || []).map(r=>[r.user_id,nameOf(r),avatarUrlOf(withAvatar(r))]),guestSlotsUsed() >= MAX_PEOPLE - 1]);
+      (state.room?.guest_requests || []).map(r=>[r.user_id,nameOf(r),avatarUrlOf(withAvatar(r)),r.premium===true]),guestSlotsUsed() >= MAX_PEOPLE - 1]);
     if(sig === state.playersSig && els.playerList.innerHTML) return;
     state.playersSig = sig;
     els.playerCount.textContent = `${list.length}/20`;
@@ -1813,7 +1845,7 @@
     els.playerList.innerHTML = list.length ? list.map(p=>`
       <div class="player">
         ${avatarHtml(p)}
-        <div><strong>${esc(nameOf(p))}</strong><small>${p.role === 'host' ? 'Host' : 'Gast'}${p.is_me ? ' · Du' : ''}${p.publishing ? ' · 🎥 im Video' : ' · ohne Kamera'}${Number(p.gift_coins||0) > 0 ? ' · 🎁 ' + Number(p.gift_coins).toLocaleString('de-DE') : ''}</small></div>
+        <div><strong>${esc(nameOf(p))}${premiumMark(p)}</strong><small>${p.role === 'host' ? 'Host' : 'Gast'}${p.is_me ? ' · Du' : ''}${p.publishing ? ' · 🎥 im Video' : ' · ohne Kamera'}${Number(p.gift_coins||0) > 0 ? ' · 🎁 ' + Number(p.gift_coins).toLocaleString('de-DE') : ''}</small></div>
         <div class="player-actions">
           ${canInvite(p) ? `<button class="mini" data-invite-game="${p.user_id}" ${state.gameBusy ? 'disabled aria-busy="true"' : ''}>🎮 Einladen</button>` : ''}
           ${isHost() && !p.is_me && p.role === 'guest' ? `<button class="mini" data-remove-guest="${p.user_id}" ${state.decideBusy.has(Number(p.user_id)) ? 'disabled aria-busy="true"' : ''}>${state.removeArm.id === Number(p.user_id) ? 'Wirklich entfernen?' : 'Entfernen'}</button>` : ''}
@@ -1830,14 +1862,15 @@
     if(els.viewerList) els.viewerList.innerHTML = viewerList.length
       ? viewerList.slice(0,50).map(p=>`
         <div class="viewer-row">${avatarHtml(p)}
-        <strong>${esc(nameOf(p))}</strong><small>${p.is_me ? 'Du' : 'Zuschauer'}${Number(p.gift_coins||0) > 0 ? ' · 🎁 ' + Number(p.gift_coins).toLocaleString('de-DE') : ''}</small></div>`).join('')
+        <strong>${esc(nameOf(p))}${premiumMark(p)}</strong><small>${p.is_me ? 'Du' : 'Zuschauer'}${Number(p.gift_coins||0) > 0 ? ' · 🎁 ' + Number(p.gift_coins).toLocaleString('de-DE') : ''}</small></div>`).join('')
         + (viewerCountOf() > Math.min(50,viewerList.length) ? `<p class="empty">+${viewerCountOf() - Math.min(50,viewerList.length)} weitere Zuschauer</p>` : '')
       : '<p class="empty">Gerade keine Zuschauer.</p>';
 
-    const reqs = isHost() ? uniquePeople(state.room.guest_requests || []) : []; // Snapshot 69 (2312): doppelte/kaputte Anfragen zaehlen nicht doppelt
+    const reqs = isHost() ? uniquePeople(state.room.guest_requests || []) // 4217 Premium zuerst, stabil
+      .map((r,i)=>[r,i]).sort((a,b)=>((b[0].premium===true)-(a[0].premium===true)) || a[1]-b[1]).map(x=>x[0]) : [];
     const approveFull = guestSlotsUsed() >= MAX_PEOPLE - 1;
     els.guestRequests.innerHTML = (isHost() && !reqs.length ? '<p class="empty">Keine Gast-Anfragen. ' + Math.max(0,19 - guestSlotsUsed()) + ' von 19 Gästeplätzen frei. Zuschauer tippen auf „Gast werden“.</p>' : '') + reqs.map(r=>`
-      <div class="request">${avatarHtml(withAvatar(r),'player-avatar request-avatar')}<span><strong>${esc(nameOf(r))}</strong> möchte Gast werden</span>
+      <div class="request">${avatarHtml(withAvatar(r),'player-avatar request-avatar')}<span><strong>${esc(nameOf(r))}${premiumMark(r)}</strong> möchte Gast werden</span>
       <button class="mini" data-approve="${r.user_id}" ${state.decideBusy.has(Number(r.user_id)) ? 'disabled aria-busy="true"' : approveFull ? 'disabled title="Alle 19 Gästeplätze belegt"' : ''}>${approveFull ? 'Plätze voll' : 'Annehmen'}</button>
       <button class="mini" data-decline="${r.user_id}" ${state.decideBusy.has(Number(r.user_id)) ? 'disabled aria-busy="true"' : ''}>Ablehnen</button></div>`).join('');
     $$('[data-approve]',els.guestRequests).forEach(b=>b.onclick=()=>decideGuest(Number(b.dataset.approve),true,'approve'));
@@ -1847,7 +1880,7 @@
     els.guestReqChip.textContent = '🙋 ' + reqsAll.length;
     els.guestReqBar.hidden = !isHost() || !reqsAll.length;
     els.guestReqBar.innerHTML = reqsAll.slice(0, 2).map(r => `
-      <div class="request">${avatarHtml(withAvatar(r),'player-avatar request-avatar')}<span><strong>${esc(nameOf(r))}</strong> möchte Gast werden</span>
+      <div class="request">${avatarHtml(withAvatar(r),'player-avatar request-avatar')}<span><strong>${esc(nameOf(r))}${premiumMark(r)}</strong> möchte Gast werden</span>
       <button class="mini" data-approve-bar="${r.user_id}" ${state.decideBusy.has(Number(r.user_id)) ? 'disabled aria-busy="true"' : approveFull ? 'disabled title="Alle 19 Gästeplätze belegt"' : ''}>${approveFull ? 'Plätze voll' : 'Annehmen'}</button>
       <button class="mini" data-decline-bar="${r.user_id}" ${state.decideBusy.has(Number(r.user_id)) ? 'disabled aria-busy="true"' : ''}>Ablehnen</button></div>`).join('')
       + (reqsAll.length > 2 ? `<p class="guest-req-more">+${reqsAll.length - 2} weitere im Gäste-Bereich</p>` : '');
@@ -1857,14 +1890,14 @@
   function renderRanking(){
     const rows = state.room?.ranking || [];
     const gameRows = state.room?.game_ranking || [];
-    const sig = JSON.stringify([rows.map(p=>[p.user_id,p.gift_coins,nameOf(p),avatarUrlOf(withAvatar(p))]),gameRows.map(p=>[p.user_id,p.points,p.wins,nameOf(p),avatarUrlOf(withAvatar(p))]),state.room?.goal || null]);
+    const sig = JSON.stringify([rows.map(p=>[p.user_id,p.gift_coins,nameOf(p),avatarUrlOf(withAvatar(p)),withAvatar(p).premium===true]),gameRows.map(p=>[p.user_id,p.points,p.wins,nameOf(p),avatarUrlOf(withAvatar(p)),withAvatar(p).premium===true]),state.room?.goal || null]);
     if(sig === state.rankingSig && els.ranking.innerHTML) return;
     state.rankingSig = sig;
     els.ranking.innerHTML = (rows.length
-      ? rows.map(p=>`<li class="ranking-row">${avatarHtml(withAvatar(p),'player-avatar ranking-avatar')}<span><strong>${esc(nameOf(p))}</strong> · ${Number(p.gift_coins || 0).toLocaleString('de-DE')} Coins</span></li>`).join('')
+      ? rows.map(p=>`<li class="ranking-row">${avatarHtml(withAvatar(p),'player-avatar ranking-avatar')}<span><strong>${esc(nameOf(p))}${premiumMark(withAvatar(p))}</strong> · ${Number(p.gift_coins || 0).toLocaleString('de-DE')} Coins</span></li>`).join('')
       : '<li class="empty">Noch keine Geschenke.</li>')
       + (gameRows.length
-        ? '<li class="empty">🎮 Spiele-Punkte</li>' + gameRows.map(p=>`<li class="ranking-row">${avatarHtml(withAvatar(p),'player-avatar ranking-avatar')}<span><strong>${esc(nameOf(p))}</strong> · ${Number(p.points || 0).toLocaleString('de-DE')} Punkte · ${Number(p.wins || 0).toLocaleString('de-DE')} Siege</span></li>`).join('')
+        ? '<li class="empty">🎮 Spiele-Punkte</li>' + gameRows.map(p=>`<li class="ranking-row">${avatarHtml(withAvatar(p),'player-avatar ranking-avatar')}<span><strong>${esc(nameOf(p))}${premiumMark(withAvatar(p))}</strong> · ${Number(p.points || 0).toLocaleString('de-DE')} Punkte · ${Number(p.wins || 0).toLocaleString('de-DE')} Siege</span></li>`).join('')
         : '');
     const top = rows[0];
     const goal = state.room?.goal;
@@ -1894,6 +1927,17 @@
       ? `<img src="${esc(chatUrl)}" alt="" loading="lazy" data-avatar-img data-initial="${esc(initial({display_name:name}))}">`
       : esc(initial({display_name:name}));
     div.innerHTML = `<span class="chat-avatar" aria-hidden="true">${avatar}</span><span class="chat-body"><strong>${esc(name)}</strong>${esc(m.body || '')}</span>`;
+    if(Number.isSafeInteger(m.voice_id)&&m.voice_id>0){ // 88: Live-Sprachnachricht abspielen
+      const play=document.createElement('button');play.type='button';play.className='voice-play-btn';play.textContent='▶';play.setAttribute('aria-label','Sprachnachricht abspielen');
+      play.onclick=async()=>{ if(play.dataset.busy)return; play.dataset.busy='1';play.textContent='…';
+        try{ const r=await fetch('/api/live/voice-audio?room_id='+encodeURIComponent(state.room?.id||'')+'&voice_id='+m.voice_id,{credentials:'same-origin'});
+          if(!r.ok)throw new Error('Sprachnachricht nicht verfügbar.');
+          const url=URL.createObjectURL(await r.blob()); const au=new Audio(url);
+          au.onended=()=>{URL.revokeObjectURL(url);play.textContent='▶';delete play.dataset.busy};
+          play.textContent='⏸'; await au.play();
+        }catch(e){play.textContent='▶';delete play.dataset.busy;toast(e.message||'Sprachnachricht nicht verfügbar.')} };
+      div.appendChild(play);
+    }
     const nearBottom = els.chatList.scrollHeight - els.chatList.scrollTop - els.chatList.clientHeight < 90;
     const own = Number(m.user_id) === Number(state.me?.user_id);
     els.chatList.appendChild(div);
@@ -2359,8 +2403,9 @@
       : isHost() ? ' disabled aria-disabled="true" title="Im eigenen Live kannst du dir kein Geschenk senden"'
       : state.giftSending ? ' disabled aria-disabled="true" title="Geschenk wird gerade gesendet"' : '';
     const hint = INTERACTIVE_GIFT_HINTS[giftActionKind(name)] || '';
-    return `<button class="gift-card" type="button" data-${attr}="${esc(name)}"${off}>
-        <span class="gift-icon">${icon}</span><strong>${esc(name)}</strong><small>${coins.toLocaleString('de-DE')} Coins</small>${hint ? `<em>${hint}</em>` : ''}
+    const premiumGift = coins >= 500; // 4219
+    return `<button class="gift-card${premiumGift ? ' is-premium-gift' : ''}" type="button" data-${attr}="${esc(name)}"${off}>
+        <span class="gift-icon">${icon}</span><strong>${esc(name)}</strong><small>${coins.toLocaleString('de-DE')} Coins</small>${hint ? `<em>${hint}</em>` : premiumGift ? '<em>⭐ Premium</em>' : ''}
       </button>`;
   }
   function renderGiftStrip(){
@@ -2372,18 +2417,35 @@
       ? 'Du bist Host: Zuschauer senden dir Geschenke, du kannst dir selbst keins senden.'
       : 'Geschenke geben Battle-Punkte. Herzen zählen im Battle ×3.';
   }
+  function giftFilterMatch(name,coins){ // 4218
+    if(state.giftFilter === 'cheap') return coins <= 25;
+    if(state.giftFilter === 'premium') return coins >= 500;
+    if(state.giftFilter === 'action') return !!giftActionKind(name);
+    return true;
+  }
+  function renderGiftFilterBar(){
+    $$('[data-gift-filter]').forEach(b=>{
+      const kind = b.dataset.giftFilter;
+      const count = gifts.filter(([n,,c])=>kind === 'all' ? true
+        : kind === 'cheap' ? c <= 25 : kind === 'premium' ? c >= 500 : !!giftActionKind(n)).length;
+      b.textContent = ({all:'Alle',cheap:'≤25 Coins',premium:'⭐ Premium',action:'Aktion'}[kind] || kind) + ' · ' + count;
+      b.classList.toggle('is-active', state.giftFilter === kind);
+      b.setAttribute('aria-pressed', String(state.giftFilter === kind));
+    });
+  }
   function renderGifts(force = false){
     /* 71 Karten nicht bei jedem Oeffnen neu bauen (Flackern/Scroll-
        Sprung): nur bei Raum-/Host-Wechsel oder erzwungen. */
     // 4022/4025: Sitzung in die Signatur - Rejoin ins selbe Live baut
     // die 71 Karten frisch (keine deaktivierten Karten aus dem Verlassen).
-    const sig = (state.room?.id || '') + '|' + state.roomGen + '|' + isHost();
+    const sig = (state.room?.id || '') + '|' + state.roomGen + '|' + isHost() + '|' + state.giftFilter;
+    renderGiftFilterBar();
     if(!force && sig === state.giftSig && els.giftGrid.children.length){ renderGiftLabels(); return; }
     state.giftSig = sig;
     renderGiftStrip();
     const allBtn = $('#allGiftsBtn'); if(allBtn) allBtn.textContent = 'Alle ' + gifts.length + ' Geschenke';
     const heading = $('#giftDialogHeading'); if(heading) heading.textContent = 'Geschenk senden · ' + gifts.length;
-    els.giftGrid.innerHTML = gifts.map(([name,icon,coins])=>giftCardHtml(name,icon,coins,'gift')).join('');
+    els.giftGrid.innerHTML = gifts.filter(([name,,coins])=>giftFilterMatch(name,coins)).map(([name,icon,coins])=>giftCardHtml(name,icon,coins,'gift')).join('');
     $$('[data-gift]',els.giftGrid).forEach(b=>b.onclick=()=>onGiftTap(b.dataset.gift));
     // Neu gezeichnete Karten (Schnellleiste -> Dialog) muessen eine
     // laufende >=100-Coins-Bestaetigung sichtbar behalten, sonst
@@ -5692,6 +5754,10 @@
     $('#chatBtn').onclick = () => goFeature('chat');
     $('#heartBtn').onclick = sendHearts;
     $('#allGiftsBtn').onclick = openGiftDialog;
+    $$('[data-gift-filter]').forEach(b=>b.onclick=()=>{ // 4218
+      if(state.giftFilter === b.dataset.giftFilter) return;
+      disarmGift(); state.giftFilter = b.dataset.giftFilter; renderGifts();
+    });
     $$('[data-feature]').forEach(b=>b.onclick=()=>goFeature(b.dataset.feature));
     async function shareLive(){
       if(state.shareBusy) return;
@@ -5907,6 +5973,49 @@
       }
       finally{ if(!state.room || sameSession(roomId,chatGen)){ state.chatSending = false; setBusy(sendBtn,false); syncSendBtn(); } } // 2818 + Snapshot 84
     };
+    // Snapshot 88 (Hats): Live Text ODER Sprachnachricht aussuchen.
+    // 🎙️ tippen = aufnehmen, nochmal tippen = senden (max. 60 s).
+    const voiceBtn = $('#overlayVoiceBtn');
+    let voiceRec = null;
+    const stopVoiceTracks = () => { try{ voiceRec?.stream?.getTracks().forEach(tr=>tr.stop()); }catch(e){} };
+    if(voiceBtn) voiceBtn.onclick = async () => {
+      if(voiceRec && voiceRec.rec.state === 'recording'){ voiceRec.rec.stop(); return; }
+      if(!state.room){ toast('Erst einem Live beitreten.'); return; }
+      if(!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined'){
+        toast('Sprachnachricht geht auf diesem Gerät nicht. Text geht weiter.'); return; }
+      let stream;
+      try{ stream = await navigator.mediaDevices.getUserMedia({audio:true}); }
+      catch(e){ toast('Mikrofon nicht erlaubt. Text geht weiter.'); return; }
+      const mime = ['audio/webm;codecs=opus','audio/webm','audio/ogg;codecs=opus','audio/mp4']
+        .find(x=>{ try{return MediaRecorder.isTypeSupported(x)}catch(e){return false} }) || '';
+      const rec = new MediaRecorder(stream, mime ? {mimeType:mime} : undefined);
+      const chunks = [], started = Date.now(), roomId = state.room.id, gen = state.roomGen;
+      voiceRec = {rec, stream};
+      rec.ondataavailable = e => { if(e.data && e.data.size) chunks.push(e.data); };
+      rec.onstop = async () => {
+        clearTimeout(voiceRec?.timer); stopVoiceTracks();
+        voiceBtn.textContent = '🎙️'; voiceBtn.setAttribute('aria-pressed','false');
+        voiceBtn.classList.remove('recording'); voiceRec = null;
+        const dur = Date.now() - started;
+        if(dur < 500){ toast('Zu kurz. 🎙️ länger aufnehmen.'); return; }
+        if(!sameSession(roomId,gen)){ toast('Live verlassen – Sprachnachricht nicht gesendet.'); return; }
+        const blob = new Blob(chunks,{type:(rec.mimeType||mime||'audio/webm').split(';')[0]});
+        if(blob.size < 512 || blob.size > 524288){ toast('Sprachnachricht zu groß oder leer. Bitte kürzer aufnehmen.'); return; }
+        try{
+          const buf = new Uint8Array(await blob.arrayBuffer());
+          let bin = ''; for(let i=0;i<buf.length;i+=8192) bin += String.fromCharCode(...buf.subarray(i,i+8192));
+          const data = await api('/live/voice',{method:'POST',body:{room_id:roomId,
+            client_msg_id:'voice-'+Date.now()+'-'+Math.random().toString(36).slice(2,10),
+            audio:{mime:blob.type,data_base64:btoa(bin),duration_ms:Math.min(60000,dur)}}});
+          if(echoBad(data) || !data.voice_id) throw new Error('Sprachnachricht nicht bestätigt.');
+          toast('🎙️ gesendet'); if(sameSession(roomId,gen)) pollRoom();
+        }catch(err){ toast(err.message || 'Sprachnachricht nicht gesendet.'); }
+      };
+      rec.start();
+      voiceBtn.textContent = '⏹'; voiceBtn.setAttribute('aria-pressed','true');
+      voiceBtn.classList.add('recording'); toast('🎙️ Aufnahme läuft – nochmal tippen zum Senden.');
+      voiceRec.timer = setTimeout(()=>{ if(rec.state==='recording') rec.stop(); }, 60000);
+    };
     const titleCount = $('#liveTitleCount');
     const syncTitleCount = () => { if(titleCount) titleCount.textContent = els.title.value.length + '/80'; };
     els.title.addEventListener('input',syncTitleCount); syncTitleCount();
@@ -5975,7 +6084,7 @@
         });
       }
     });
-    window.addEventListener('online',()=>{ if(state.room){ stopYoutubeInShell(); setConnection(null,'Verbindung da, prüfe Live …'); heartbeat(); pollRoom(); } else loadRooms(); }); // Snapshot 68: zurueck im Live = YouTube aus
+    window.addEventListener('online',()=>{ refreshPremiumExtras(); if(state.room){ stopYoutubeInShell(); setConnection(null,'Verbindung da, prüfe Live …'); heartbeat(); pollRoom(); } else loadRooms(); }); // Snapshot 68: zurueck im Live = YouTube aus
     document.addEventListener('visibilitychange',()=>{ if(!document.hidden && state.room){ stopYoutubeInShell(); heartbeat(); pollRoom(); ensurePublisherMedia(); } });
     // 2718: Fokus zurueck ins laufende Live (Shell-Overlay/App-Wechsel
     // ohne visibilitychange) stoppt YouTube ebenfalls. Lobby: nichts.
@@ -5983,8 +6092,8 @@
     applyHash();
   }
 
-  bind(); loadLayoutPrefs(); renderGifts(); renderCatalog(); loadRooms();
-  window.FlivantoLive = {loadRooms,startLive,joinRoom,leaveRoom,enableMedia,retryMicrophone,retryCamera,flipCamera,fullMediaRestart,stopYoutubeInShell,state,faceFilters:faceCtrl,liveGameTypes:LIVE_GAME_TYPES,giftCount:gifts.length,backLevels,syncBackStack,onLivePopState,tictactoe:{board:tttBoard,winLine:tttWinLine,legalCells:tttLegalCells},kniffel:{diceOf:kniffelDiceOf,rollsLeft:kniffelRollsLeft},maumau:{parseCard:parseMauCard,view:mauView,html:mauHtml,cardLabel:mauCardLabel},domino:{parseTile:parseDominoTile,view:dominoView,html:dominoHtml,tileLabel:dominoTileLabel,sides:dominoSides},memory:{view:memoryView,html:memoryHtml,legal:memoryLegal,columns:memoryColumns},quiz:{view:quizView,html:quizHtml,canAnswer:quizCanAnswer},playerColor,dieHtml,playerDiceHtml,observeDice,ludo:{canRoll:ludoCanRoll,rollWaiting:ludoRollWaiting,serverCanRoll:ludoServerCanRoll,turnAnimMs:ludoTurnAnimMs,goal:LUDO_GOAL,colors:LUDO_COLORS,safeTrack:LUDO_SAFE_TRACK.slice(),safeKind:ludoSafeKind,stackOffset:ludoStackOffset,html:ludoHtml}};
+  bind(); loadLayoutPrefs(); renderGifts(); renderCatalog(); loadRooms(); refreshPremiumExtras();
+  window.FlivantoLive = {loadRooms,refreshPremiumExtras,premiumExtra:()=>state.premiumExtra,startLive,joinRoom,leaveRoom,enableMedia,retryMicrophone,retryCamera,flipCamera,fullMediaRestart,stopYoutubeInShell,state,faceFilters:faceCtrl,liveGameTypes:LIVE_GAME_TYPES,giftCount:gifts.length,backLevels,syncBackStack,onLivePopState,tictactoe:{board:tttBoard,winLine:tttWinLine,legalCells:tttLegalCells},kniffel:{diceOf:kniffelDiceOf,rollsLeft:kniffelRollsLeft},maumau:{parseCard:parseMauCard,view:mauView,html:mauHtml,cardLabel:mauCardLabel},domino:{parseTile:parseDominoTile,view:dominoView,html:dominoHtml,tileLabel:dominoTileLabel,sides:dominoSides},memory:{view:memoryView,html:memoryHtml,legal:memoryLegal,columns:memoryColumns},quiz:{view:quizView,html:quizHtml,canAnswer:quizCanAnswer},playerColor,dieHtml,playerDiceHtml,observeDice,ludo:{canRoll:ludoCanRoll,rollWaiting:ludoRollWaiting,serverCanRoll:ludoServerCanRoll,turnAnimMs:ludoTurnAnimMs,goal:LUDO_GOAL,colors:LUDO_COLORS,safeTrack:LUDO_SAFE_TRACK.slice(),safeKind:ludoSafeKind,stackOffset:ludoStackOffset,html:ludoHtml}};
 })();
 
 /* Snapshot 37: Logo fuehrt ueber die Shell nach Home, nicht Shell in Shell. */
