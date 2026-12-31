@@ -105,3 +105,13 @@
  box-shadow:0 8px 30px rgba(0,0,0,.5)}
 .flv-load{text-align:center;color:var(--mut);padding:40px 0}
 @media (prefers-reduced-motion:reduce){.flv *{transition:none!important;animation:none!important}}
+/* Snapshot 20: Handy-Viewport, nichts horizontal abgeschnitten */
+html,body{width:100%;max-width:100vw;overflow-x:hidden;margin:0}
+@supports (overflow:clip){html,body{overflow-x:clip}}
+img,video,canvas{max-width:100%}
+.flv{width:100%;max-width:min(560px,100vw);min-width:0;overflow-x:hidden}
+.flv *{min-width:0}
+.flv-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));max-width:100%}
+.flv-tabs button{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.flv-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media(max-width:640px){.flv{padding-inline:10px}.flv-tabs button{padding-inline:4px;font-size:13px}}
