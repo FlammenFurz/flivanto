@@ -22,13 +22,20 @@
    Größe und Neigung folgen so Kopf/Gesicht in Live und Erstellen
    (Overlay gespiegelt inkl. umgekehrter Neigung, Aufnahme/Senden im
    Canvas ungespiegelt).
+   Snapshot 28 (KI4, nur create/): weniger Nachziehen bei gleicher Ruhe
+   (kuerzere Zeitkonstanten + laengere Geschwindigkeits-Vorhersage,
+   Totzonen/Freeze bleiben), Erkennung auf max. 640px verkleinert statt
+   Vollbild (schneller, haeufiger, ganzes Bild ohne Crop), kleinere
+   schoenere Symbol-Auswahl, Regler zweispaltig + Zuruecksetzen.
+   ACHTUNG: live/face-filters.js ist noch Snapshot 27 - Synchronisation
+   fuer Live steht aus (siehe KI4-Bericht Snapshot 28).
    Snapshot 27 (KI4): seitenverhaeltnis-korrekte Abstaende (x ist in
    Video-Breiten, y in Video-Hoehen normiert – vertikale Bewegung
    zaehlte bisher zu wenig), Augenpunkte per Cluster statt Haelften,
    Nase/Mund als Median, dunklere Hauttoene/schwaches Licht in der
    lokalen Erkennung, laengeres Halten bei kurzem Erkennungsverlust,
    Auswahl-Leiste mit zweizeiligen Namen + Pfeiltasten.
-   Diese Datei liegt identisch in live/ und create/. */
+   Ziel: identisch in live/ und create/ (Sync steht aus, s. o.). */
 (function (global) {
 
   /* ---------- Eigene SVG-Formen (viewBox 0 0 100 100) ---------- */
@@ -388,7 +395,7 @@
     if (preview && !inner)
       inner = '<circle cx="50" cy="50" r="34" fill="none" stroke="#fda4af" stroke-width="7"/>' +
         '<path d="M27 73 L73 27" stroke="#fda4af" stroke-width="7" stroke-linecap="round"/>';
-    return '<svg viewBox="0 0 100 100" preserveAspectRatio="' + (preview ? 'xMidYMid meet' : 'none') +
+    return '<svg viewBox="' + (preview ? '-9 -9 118 118' : '0 0 100 100') + '" preserveAspectRatio="' + (preview ? 'xMidYMid meet' : 'none') +
       '" aria-hidden="true" focusable="false">' + inner + '</svg>';
   }
 
@@ -454,7 +461,7 @@
        170 ms in Ruhe), große echte Bewegung folgt weiter schnell. */
     var calm = next.source === 'skin' ? 1.6 : 1;
     if (next.confidence != null && next.confidence < .6) calm *= 1.25;
-    var tau = tauMs || clamp(215 - err * 380, 72, 215) * calm;
+    var tau = tauMs || clamp(178 - err * 330, 62, 178) * calm;
     var a = smoothAlpha(clamp(dtMs, 0, 500), tau);
     /* Totzonen pro Kanal: Erkennungsrauschen unter ~1 px Anzeige,
        ~0,4 % Größe und ~0,3 Grad Neigung bewegt gar nichts. */
@@ -469,7 +476,7 @@
     var nw = Math.abs(logWc) < .004 ? cur.w : cur.w * Math.exp(logWc * aSize);
     var nh = Math.abs(logHc) < .004 ? cur.h : cur.h * Math.exp(logHc * aSize);
     var aErr = Math.abs(angleDelta(cur.angle || 0, next.angle || 0));
-    var tauA = tauMs ? tauMs * 1.3 : clamp(270 - aErr * 400, 95, 270) * (next.source === 'skin' ? 1.7 : 1);
+    var tauA = tauMs ? tauMs * 1.3 : clamp(225 - aErr * 340, 82, 225) * (next.source === 'skin' ? 1.7 : 1);
     var aa = aErr < .005 ? 0 : smoothAlpha(clamp(dtMs, 0, 500), tauA);
     return { x: c.x + dx * ax - nw / 2, y: c.y + dy * ay - nh / 2, w: nw, h: nh,
       angle: lerpAngle(cur.angle || 0, next.angle || 0, aa),
@@ -490,7 +497,7 @@
       frozen.detected = target.detected; frozen.source = target.source;
       return frozen;
     }
-    var next = smoothStep(disp, target, dtMs, 82);
+    var next = smoothStep(disp, target, dtMs, 56);
     var step = centerDist(disp, next), cap = .95 * Math.max(0, dtMs) / 1000;
     if (step > cap && step > 0) next = blendBox(disp, next, cap / step);
     next.detected = target.detected; next.source = target.source;
@@ -708,8 +715,15 @@
           h: clamp(Math.log(cur.h / before.h) / dtSec, -1.5, 1.5),
           a: clamp(angleDelta(before.angle || 0, cur.angle || 0) / dtSec, -2.5, 2.5) };
         /* Geschwindigkeit träge schätzen; steht der Kopf, klingt sie
-           schnell ab, damit die Vorhersage nicht nachschiebt. */
-        var still = Math.sqrt(inst.x * inst.x + inst.y * inst.y) < .03;
+           schnell ab, damit die Vorhersage nicht nachschiebt.
+           Snapshot 28: inst misst die geglaettete Bewegung und
+           unterschaetzt die echte Kopfgeschwindigkeit um etwa den
+           Glaettungsfaktor - Verstaerkung, damit die Vorhersage das
+           Nachziehen wirklich ausgleicht (Deckel in sample()). */
+        inst.x = clamp(inst.x * 2, -1.4, 1.4); inst.y = clamp(inst.y * 2, -1.4, 1.4);
+        inst.a = clamp(inst.a * 2, -3, 3);
+        inst.w = clamp(inst.w * 1.6, -1.8, 1.8); inst.h = clamp(inst.h * 1.6, -1.8, 1.8);
+        var still = Math.sqrt(inst.x * inst.x + inst.y * inst.y) < .06;
         ['x', 'y', 'w', 'h', 'a'].forEach(function (k) {
           vel[k] = vel[k] * (still ? .35 : .68) + inst[k] * (still ? .12 : .32);
         });
@@ -726,7 +740,7 @@
         var jump = centerDist(cur, next);
         var angleJump = Math.abs(angleDelta(cur.angle || 0, next.angle || 0));
         if (now - seenAt < 900 && (jump > .34 || ratio > 1.9 || ratio < .52 || angleJump > .6)) {
-          if (pending && now - pendingAt < 700 && centerDist(pending, next) < .14) {
+          if (pending && now - pendingAt < 700 && centerDist(pending, next) < .18) {
             pending = null;
             return accept(next, now, Math.max(dt, 260)); /* bestätigt: zügig hinübergleiten */
           }
@@ -754,10 +768,10 @@
            wächst monoton auf einen Deckel zu und läuft nie rückwärts
            (das alte Abklingen ließ den Filter zwischen Erkennungen
            vor- und zurückfedern). Deckel ~55 ms Weg. */
-        var ps = .055 * (1 - Math.exp(-Math.max(0, age) / 55));
+        var ps = .075 * (1 - Math.exp(-Math.max(0, age) / 75));
         var c = boxCenter(cur);
-        var predDx = clamp(vel.x * ps, -.04, .04),
-            predDy = clamp(vel.y * ps, -.04 / (cur.asp || 1), .04 / (cur.asp || 1));
+        var predDx = clamp(vel.x * ps, -.07, .07),
+            predDy = clamp(vel.y * ps, -.07 / (cur.asp || 1), .07 / (cur.asp || 1));
         var w = cur.w * Math.exp(vel.w * ps), h = cur.h * Math.exp(vel.h * ps);
         var out = { x: c.x + predDx - w / 2, y: c.y + predDy - h / 2, w: w, h: h,
           angle: clamp((cur.angle || 0) + vel.a * ps, -.8, .8),
@@ -834,28 +848,29 @@
     '.ff-overlay svg{width:100%;height:100%;display:block;overflow:visible}',
     '.ff-overlay.ff-bob{animation:ffBob 1.6s ease-in-out infinite}',
     '.ff-overlay.ff-twinkle{animation:ffTw 1.3s ease-in-out infinite}',
-    '@keyframes ffBob{50%{margin-top:-6px}}@keyframes ffTw{50%{opacity:.55}}',
+    '@keyframes ffBob{50%{translate:0 -6px}}@keyframes ffTw{50%{opacity:.55}}',
     '.ff-picker{display:block;max-width:100%}',
     /* Kleine Symbole in einer wischbaren Leiste (Snapshot 26): eigene
        SVG-Mini-Vorschau + Name darunter, aktiver Filter mit Farb-Ring. */
-    '.ff-row{display:flex;gap:4px;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;padding:6px 2px 4px;scroll-snap-type:x proximity;scrollbar-width:thin;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain}',
-    '.ff-btn{flex:0 0 54px;width:54px;border:0;background:transparent;color:#fff;display:flex;flex-direction:column;align-items:center;gap:3px;cursor:pointer;padding:0;scroll-snap-align:start;-webkit-tap-highlight-color:transparent}',
-    '.ff-ico{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;border:2px solid rgba(255,255,255,.25);background:radial-gradient(circle at 35% 30%,rgba(255,255,255,.16),rgba(10,9,28,.62) 72%);transition:transform .15s ease,border-color .15s ease,box-shadow .15s ease;overflow:hidden}',
-    '.ff-ico svg{width:34px;height:34px;display:block}',
+    '.ff-row{display:flex;gap:2px;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;padding:7px 6px 5px;scroll-snap-type:x proximity;scrollbar-width:none;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;background:linear-gradient(135deg,rgba(255,46,136,.10),rgba(124,58,237,.10) 55%,rgba(0,207,255,.10));border:1px solid rgba(255,255,255,.14);border-radius:18px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);mask-image:linear-gradient(90deg,transparent,#000 14px,#000 calc(100% - 14px),transparent);-webkit-mask-image:linear-gradient(90deg,transparent,#000 14px,#000 calc(100% - 14px),transparent)}',
+    '.ff-row::-webkit-scrollbar{display:none}',
+    '.ff-btn{flex:0 0 48px;width:48px;border:0;background:transparent;color:#fff;display:flex;flex-direction:column;align-items:center;gap:2px;cursor:pointer;padding:0;scroll-snap-align:start;-webkit-tap-highlight-color:transparent}',
+    '.ff-ico{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;border:2px solid rgba(255,255,255,.22);background:radial-gradient(circle at 35% 28%,rgba(255,255,255,.20),rgba(10,9,28,.66) 74%);box-shadow:inset 0 1px 0 rgba(255,255,255,.18);transition:transform .15s ease,border-color .15s ease,box-shadow .15s ease;overflow:hidden}',
+    '.ff-ico svg{width:31px;height:31px;display:block}',
     /* Name zweizeilig statt abgeschnitten ("Teufelshörner" u. a. passten
        nie in 52px); feste Hoehe, damit die Leiste nicht springt. */
-    '.ff-name{font-size:9px;line-height:1.15;font-weight:700;opacity:.75;width:54px;height:21px;display:flex;align-items:flex-start;justify-content:center;text-align:center;overflow:hidden;overflow-wrap:anywhere}',
+    '.ff-name{font-size:8.5px;line-height:1.12;font-weight:700;opacity:.72;width:48px;height:19px;display:flex;align-items:flex-start;justify-content:center;text-align:center;overflow:hidden;overflow-wrap:anywhere}',
     '.ff-btn:hover .ff-ico,.ff-btn:focus-visible .ff-ico{border-color:rgba(255,255,255,.65)}',
     '.ff-btn:focus-visible{outline:2px solid #67e8f9;outline-offset:2px;border-radius:12px}',
     '.ff-btn.active .ff-ico{border-color:transparent;background:linear-gradient(rgba(20,12,40,.88),rgba(20,12,40,.88)) padding-box,linear-gradient(135deg,#ff2e3e,#ff2e88,#7c3aed) border-box;box-shadow:0 0 0 2px rgba(255,46,136,.45),0 4px 14px rgba(255,46,136,.35);transform:translateY(-2px) scale(1.06)}',
     '.ff-btn.active .ff-name{opacity:1;color:#ffb3d1}',
     '@media (prefers-reduced-motion:reduce){.ff-ico{transition:none}.ff-overlay.ff-bob,.ff-overlay.ff-twinkle{animation:none}}',
-    '.ff-status{font-size:11px;line-height:1.4;opacity:.85;margin:6px 0 0}',
-    '.ff-sliders{display:grid;gap:2px;margin-top:6px}',
-    '.ff-sliders label{display:flex;align-items:center;gap:8px;font-size:11px;margin:0;min-height:40px}',
-    '.ff-sliders label span{flex:0 0 74px;opacity:.9}',
-    '.ff-sliders input[type=range]{flex:1;min-width:0;height:32px;accent-color:#ff2e88;margin:2px 0}',
-    '.ff-manual{margin-top:6px;min-height:40px;border:1px solid rgba(255,255,255,.28);background:rgba(255,255,255,.08);color:#fff;border-radius:99px;padding:8px 13px;font-size:11.5px;font-weight:700;cursor:pointer}'
+    '.ff-status{font-size:10.5px;line-height:1.4;opacity:.82;margin:5px 2px 0}',
+    '.ff-sliders{display:grid;grid-template-columns:1fr 1fr;gap:0 12px;margin-top:4px}',
+    '.ff-sliders label{display:flex;flex-direction:column;align-items:stretch;gap:0;font-size:10.5px;margin:0;min-height:0}',
+    '.ff-sliders label span{opacity:.9}',
+    '.ff-sliders input[type=range]{width:100%;min-width:0;height:30px;accent-color:#ff2e88;margin:0}',
+    '.ff-manual{margin:6px 6px 0 0;min-height:38px;border:1px solid rgba(255,255,255,.28);background:rgba(255,255,255,.08);color:#fff;border-radius:99px;padding:8px 13px;font-size:11.5px;font-weight:700;cursor:pointer}'
   ].join('\n');
   function injectCss() {
     if (typeof document === 'undefined' || document.getElementById('ff-style')) return;
@@ -890,6 +905,7 @@
     } catch (e) {}
     var manual = false;
     var detector = null, detectorFailed = false, detecting = false;
+    var detectorCanvas = null, detectorCtx = null, detectorVideoOnly = false;
     var skinFailed = false, skinCanvas = null, skinCtx = null;
     var skinCandidate = null, skinCandidateAt = 0;
     var tracker = createTracker(), lastSource = '';
@@ -952,6 +968,7 @@
         });
         if (p.status.textContent !== st) p.status.textContent = st;
         p.sliders.hidden = !showSliders;
+        if (p.resetBtn) p.resetBtn.hidden = !showSliders;
         p.manualBtn.hidden = filterId === 'none' || mode() === 'none';
         p.manualBtn.textContent = manual ? '🤖 Automatisch erkennen' : '✋ Manuell schieben';
         p.inputs.cx.value = Math.round(pos.cx * 100);
@@ -1016,10 +1033,22 @@
       });
       var manualBtn = document.createElement('button');
       manualBtn.type = 'button'; manualBtn.className = 'ff-manual';
-      manualBtn.onclick = function () { manual = !manual; refreshPickers(); };
-      wrap.append(row, statusEl, sliders, manualBtn);
+      manualBtn.onclick = function () {
+        manual = !manual;
+        if (!manual) { var v = videoEl();
+          tracker.seed(fallbackBox(pos, v && v.videoWidth, v && v.videoHeight), Date.now()); }
+        refreshPickers();
+      };
+      var resetBtn = document.createElement('button');
+      resetBtn.type = 'button'; resetBtn.className = 'ff-manual';
+      resetBtn.textContent = 'Regler zurücksetzen';
+      resetBtn.onclick = function () {
+        pos = { cx: .5, cy: .36, size: .46, rot: 0 };
+        save('flivantoFacePos', JSON.stringify(pos)); refreshPickers();
+      };
+      wrap.append(row, statusEl, sliders, manualBtn, resetBtn);
       el.appendChild(wrap);
-      var picker = { buttons: buttons, row: row, status: statusEl, sliders: sliders, inputs: inputs, manualBtn: manualBtn };
+      var picker = { buttons: buttons, row: row, status: statusEl, sliders: sliders, inputs: inputs, manualBtn: manualBtn, resetBtn: resetBtn };
       pickers.push(picker); refreshPickers();
       return picker;
     }
@@ -1068,8 +1097,8 @@
           o.shownId = filterId;
         }
         o.div.hidden = false;
-        o.div.style.width = r.w + 'px';
-        o.div.style.height = r.h + 'px';
+        if (Math.abs((o.lastW || 0) - r.w) > .5) { o.div.style.width = r.w + 'px'; o.lastW = r.w; }
+        if (Math.abs((o.lastH || 0) - r.h) > .5) { o.div.style.height = r.h + 'px'; o.lastH = r.h; }
         /* Drehung um die Gesichtsmitte; gespiegelt kehrt overlayTransform
            die Neigung um, passend zum gespiegelten Vorschaubild. */
         o.div.style.transformOrigin = r.originX + 'px ' + r.originY + 'px';
@@ -1132,18 +1161,37 @@
       try {
         if (!detector) detector = new global.FaceDetector({ fastMode: true, maxDetectedFaces: 3 });
       } catch (e) { detectorFailed = true; refreshPickers(); return; }
+      /* Erkennung auf max. 640px (ganzes Bild, kein Crop) statt auf
+         dem vollen Kamerabild: schneller/haeufiger, Filter folgt
+         enger. Normierte Koordinaten bleiben gleich. */
+      var src = v, sw = v.videoWidth, sh = v.videoHeight;
+      if (!detectorVideoOnly && Math.max(sw, sh) > 640) {
+        try {
+          var sc = 640 / Math.max(sw, sh);
+          if (!detectorCanvas) { detectorCanvas = document.createElement('canvas');
+            detectorCtx = detectorCanvas.getContext('2d', { willReadFrequently: true }); }
+          var dw = Math.max(2, Math.round(sw * sc)), dh = Math.max(2, Math.round(sh * sc));
+          if (detectorCanvas.width !== dw || detectorCanvas.height !== dh) {
+            detectorCanvas.width = dw; detectorCanvas.height = dh; }
+          detectorCtx.drawImage(v, 0, 0, dw, dh);
+          src = detectorCanvas; sw = dw; sh = dh;
+        } catch (e) { detectorVideoOnly = true; src = v; sw = v.videoWidth; sh = v.videoHeight; }
+      }
       detecting = true;
-      detector.detect(v).then(function (faces) {
+      detector.detect(src).then(function (faces) {
         detecting = false;
         if (destroyed || manual) return;
         if (faces && faces.length) {
           var prevBox = trackingRecent() ? tracker.sample(Date.now(), null)
             : fallbackBox(pos, v.videoWidth, v.videoHeight);
-          var next = pickDetection(faces, v.videoWidth, v.videoHeight, prevBox);
+          var next = pickDetection(faces, sw, sh, prevBox);
           if (next) feedTracker(next, v);
         }
         if (status() !== statusText) refreshPickers();
       }).catch(function () {
+        /* Verkleinertes Bild abgelehnt -> einmal aufs volle Video
+           zurueck, erst danach eigene lokale Erkennung. */
+        if (src !== v && !detectorVideoOnly) { detecting = false; detectorVideoOnly = true; return; }
         /* Eingebaute Erkennung kaputt -> eigene lokale Erkennung (skin)
            übernimmt ab dem nächsten Takt, Status sagt es ehrlich. */
         detecting = false; detectorFailed = true; refreshPickers();
@@ -1173,7 +1221,7 @@
     buildOverlays();
     if (typeof document !== 'undefined') {
       raf = requestAnimationFrame(loop);
-      timer = setInterval(function () { detectTick(); if (status() !== statusText) refreshPickers(); }, 110);
+      timer = setInterval(function () { detectTick(); if (status() !== statusText) refreshPickers(); }, 80);
     }
     return {
       buildPicker: buildPicker,
