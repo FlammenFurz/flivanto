@@ -15,7 +15,9 @@
   var els = {
     listView: $('flvc-list-view'), chatView: $('flvc-chat-view'),
     rooms: $('flvc-rooms'), listStatus: $('flvc-list-status'),
-    search: $('flvc-search'), refresh: $('flvc-refresh'),
+    search: $('flvc-search'), searchClear: $('flvc-search-clear'),
+    filters: $('flvc-filters'), roomCount: $('flvc-room-count'),
+    refresh: $('flvc-refresh'),
     createOpen: $('flvc-create-open'),
     roomName: $('flvc-room-name'), roomMeta: $('flvc-room-meta'),
     chatStatus: $('flvc-chat-status'), messages: $('flvc-messages'),
@@ -33,7 +35,7 @@
   };
 
   var state = {
-    rooms: [], roomsLoaded: false, query: '',
+    rooms: [], roomsLoaded: false, query: '', filter: 'all',
     room: null,          // aktueller Raum (aus messages.room oder Liste)
     me: null,            // {id, role} aus messages.me
     members: [], messages: [], seenIds: {},
@@ -187,10 +189,58 @@
   }
 
   /* ================= Raumliste ================= */
+  /* Snapshot 32: Filter-Chips + klare Reihenfolge (Ungelesen/Einladung
+     zuerst, dann eigene Räume, dann Rest alphabetisch). Gefiltert wird
+     nur die bereits geladene echte Liste, Suche bleibt serverseitig. */
+  var ROOM_FILTERS = [
+    ['all', 'Alle'], ['mine', 'Meine'], ['public', '🌍 Öffentlich'],
+    ['private', '🔒 Privat'], ['invites', '✉️ Eingeladen']
+  ];
+  function roomMatchesFilter(room, filter) {
+    if (filter === 'mine') return !!room.joined;
+    if (filter === 'public') return !room.is_private;
+    if (filter === 'private') return !!room.is_private;
+    if (filter === 'invites') return !!(room.my_invite && !room.joined);
+    return true;
+  }
+  function roomPriority(room) {
+    var unread = num(room.unread_count);
+    if (room.joined && unread != null && unread > 0) return 0;
+    if (room.my_invite && !room.joined) return 1;
+    if (room.joined) return 2;
+    if (room.my_join_request) return 3;
+    return 4;
+  }
+  function renderFilters() {
+    if (!els.filters) return;
+    els.filters.replaceChildren();
+    ROOM_FILTERS.forEach(function (f) {
+      var count = state.rooms.filter(function (r) {
+        return roomMatchesFilter(r, f[0]);
+      }).length;
+      var b = el('button', 'flvc-filter' + (state.filter === f[0] ? ' on' : ''),
+                 f[1] + ' (' + count + ')');
+      b.type = 'button';
+      b.setAttribute('aria-pressed', state.filter === f[0] ? 'true' : 'false');
+      b.addEventListener('click', function () {
+        state.filter = f[0]; renderRooms();
+      });
+      els.filters.appendChild(b);
+    });
+  }
   function renderRooms() {
     els.rooms.replaceChildren();
-    /* Suche laeuft serverseitig (?q=), hier wird nichts weggefiltert. */
-    var rooms = state.rooms;
+    renderFilters();
+    var rooms = state.rooms.filter(function (r) {
+      return roomMatchesFilter(r, state.filter);
+    }).sort(function (a, b) {
+      return roomPriority(a) - roomPriority(b) ||
+        str(a.name).localeCompare(str(b.name), 'de');
+    });
+    if (els.roomCount) {
+      els.roomCount.textContent = !state.roomsLoaded ? ''
+        : rooms.length === 1 ? '1 Raum' : rooms.length + ' Räume';
+    }
 
     if (!state.roomsLoaded) {
       els.rooms.appendChild(el('div', 'flvc-load', 'Chaträume werden geladen …'));
@@ -217,7 +267,14 @@
     if (rooms.length === 0) {
       var none = el('div', 'flvc-empty');
       none.appendChild(el('span', 'big', '🔎'));
-      none.appendChild(el('div', null, 'Kein Chatraum passt zu deiner Suche.'));
+      none.appendChild(el('div', null,
+        'In dieser Auswahl ist kein Chatraum.'));
+      var all = el('button', 'flvc-btn primary', 'Alle Räume zeigen');
+      all.type = 'button';
+      all.addEventListener('click', function () {
+        state.filter = 'all'; renderRooms();
+      });
+      none.appendChild(all);
       els.rooms.appendChild(none);
       return;
     }
@@ -278,6 +335,13 @@
         roomBtn('Beitreten', 'ghost', function (b) { joinRoom(room, b); });
       }
       card.appendChild(actions);
+      if (room.joined) {
+        card.classList.add('openable');
+        card.title = 'Raum öffnen';
+        card.addEventListener('click', function (ev) {
+          if (!ev.target.closest('button')) openRoom(room);
+        });
+      }
       els.rooms.appendChild(card);
     });
   }
@@ -875,7 +939,15 @@
       img.src = url;
     });
   }
+  function syncInputCount() {
+    var c = $('flvc-input-count'); if (!c) return;
+    var n = els.input.value.length;
+    c.hidden = n < 400;
+    c.textContent = n + '/500';
+    c.classList.toggle('warn', n >= 500);
+  }
   els.input.addEventListener('input', function () {
+    syncInputCount();
     els.input.style.height = 'auto';
     els.input.style.height = Math.min(els.input.scrollHeight, 120) + 'px';
     syncSendBtn();
@@ -908,6 +980,7 @@
         }
       }).then(function (data) {
         els.input.value = '';
+        syncInputCount();
         clearPendingImage();
         els.emojiPanel.hidden = true;
         els.input.style.height = 'auto';
@@ -999,6 +1072,8 @@
           room.joined = true;
           $('flvc-create-name').value = '';
           $('flvc-create-desc').value = '';
+          $('flvc-create-name').dispatchEvent(new Event('input'));
+          $('flvc-create-desc').dispatchEvent(new Event('input'));
           closeSheets();
           toast('Chatraum „' + str(room.name || name) + '“ erstellt.');
           loadRooms();
@@ -1542,7 +1617,15 @@
 
   /* ================= Liste: Suche / Aktualisieren / Zurück ================= */
   var searchTimer = null;
+  function syncSearchClear() {
+    if (els.searchClear) els.searchClear.hidden = !els.search.value;
+  }
+  if (els.searchClear) els.searchClear.addEventListener('click', function () {
+    els.search.value = ''; state.query = ''; syncSearchClear();
+    loadRooms(); els.search.focus();
+  });
   els.search.addEventListener('input', function () {
+    syncSearchClear();
     clearTimeout(searchTimer);
     searchTimer = setTimeout(function () {
       state.query = els.search.value;
@@ -1551,6 +1634,17 @@
   });
   els.refresh.addEventListener('click', function () { loadRooms(els.refresh); });
   els.back.addEventListener('click', function () { showList(); loadRooms(); });
+
+  /* Zeichenzähler im Erstellen-Formular (Snapshot 32). */
+  [['flvc-create-name', 'flvc-create-name-count'],
+   ['flvc-create-desc', 'flvc-create-desc-count']].forEach(function (pair) {
+    var input = $(pair[0]), out = $(pair[1]);
+    if (!input || !out) return;
+    var sync = function () {
+      out.textContent = input.value.length + '/' + input.maxLength;
+    };
+    input.addEventListener('input', sync); sync();
+  });
 
   /* ================= Start ================= */
   renderRooms();          // zeigt ehrlich „werden geladen …“

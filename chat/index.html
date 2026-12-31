@@ -28,8 +28,14 @@
         <button type="button" id="flvc-admin-open" class="flvc-btn ghost" hidden>🛡️ Meldungen</button>
       </div>
       <label class="flvc-sr" for="flvc-search">Chaträume suchen</label>
-      <input id="flvc-search" class="flvc-search" type="search" placeholder="Raum suchen …"
-             autocomplete="off" enterkeyhint="search">
+      <div class="flvc-search-wrap">
+        <input id="flvc-search" class="flvc-search" type="search" placeholder="Raum suchen …"
+               autocomplete="off" enterkeyhint="search">
+        <button type="button" id="flvc-search-clear" class="flvc-search-clear"
+                aria-label="Suche löschen" hidden>✕</button>
+      </div>
+      <div id="flvc-filters" class="flvc-filters" role="group" aria-label="Chaträume filtern"></div>
+      <p id="flvc-room-count" class="flvc-room-count" role="status" aria-live="polite"></p>
     </header>
 
     <p id="flvc-list-status" class="flvc-status" role="status" aria-live="polite" hidden></p>
@@ -70,6 +76,7 @@
       <label class="flvc-sr" for="flvc-input">Nachricht schreiben</label>
       <textarea id="flvc-input" rows="1" maxlength="500" placeholder="Nachricht schreiben …"
                 autocomplete="off" enterkeyhint="send"></textarea>
+      <span id="flvc-input-count" class="flvc-count send" aria-hidden="true" hidden></span>
       <button type="submit" id="flvc-send" class="flvc-btn primary" disabled>Senden</button>
     </form>
   </section>
@@ -84,10 +91,10 @@
       <button type="button" id="flvc-create-close" class="flvc-icon" aria-label="Schließen">✕</button>
     </header>
     <form id="flvc-create-form" novalidate>
-      <label class="flvc-label" for="flvc-create-name">Name des Raums *</label>
+      <label class="flvc-label" for="flvc-create-name">Name des Raums * <span class="flvc-count" id="flvc-create-name-count"></span></label>
       <input id="flvc-create-name" class="flvc-input" maxlength="60" required
              placeholder="z. B. Musik &amp; Live" autocomplete="off">
-      <label class="flvc-label" for="flvc-create-desc">Beschreibung</label>
+      <label class="flvc-label" for="flvc-create-desc">Beschreibung <span class="flvc-count" id="flvc-create-desc-count"></span></label>
       <textarea id="flvc-create-desc" class="flvc-input" maxlength="200" rows="3"
                 placeholder="Worum geht es in diesem Raum? (optional)"></textarea>
       <fieldset class="flvc-vis">
