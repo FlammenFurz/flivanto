@@ -1,4 +1,4 @@
-// Flivanto Moderation (Snapshot 31): YouTube-Sperre + Verwarnungen/Strikes.
+// Flivanto Moderation (Snapshot 32): YouTube-Sperre + Verwarnungen/Strikes.
 // Serverseitig echt: YT-Suche, Links (oEmbed), gemerkte Videos, Chat/Live-Titel.
 // Rechtsextreme Propaganda + Pornografie: blockieren + Verwarnung.
 // 3 Verwarnungen = Strike/Sperre gestaffelt 1 Tag -> 7 -> 30 -> permanent.
@@ -26,9 +26,9 @@ const tokens=t=>t.split(/[^a-z0-9]+/).filter(Boolean);
 
 // ---------- Listen (nur Server) ----------
 // Harte Phrasen: klare Suche nach verbotenem Inhalt -> Verwarnung.
-const EXTREM_HARD=['heil hitler','sieg heil','white power','white pride','aryan brotherhood','blood and honour','blood and honor','14 words','we must secure the existence','gas the jews','kill all jews','juden vergasen','auslaender raus','deutschland den deutschen','nsdap','reichsbuerger','sonnenrad','schwarze sonne','hakenkreuz','swastika','ss runen','totenkopf ss','hitler gruss','hitlergruss','nazi propaganda','rechtsextreme musik','rechtsrock','hassmusik','ku klux klan','kkk rally','great replacement','umvolkung','bevoelkerungsaustausch','ethnische saeuberung','ethnic cleansing','white genocide','race war','rassenkrieg','judenhetze','antisemitische hetze','neonazi','neo nazi','skinhead propaganda','hammer skin','combat 18','blood honour','hitler reden','hitler rede','nazi musik','nazi lied','nazi marsch','nazi rede','juden raus'];
+const EXTREM_HARD=['heil hitler','sieg heil','white power','white pride','aryan brotherhood','blood and honour','blood and honor','14 words','we must secure the existence','gas the jews','kill all jews','juden vergasen','auslaender raus','deutschland den deutschen','nsdap','reichsbuerger','sonnenrad','schwarze sonne','hakenkreuz','swastika','ss runen','totenkopf ss','hitler gruss','hitlergruss','nazi propaganda','rechtsextreme musik','rechtsrock','hassmusik','ku klux klan','kkk rally','great replacement','umvolkung','bevoelkerungsaustausch','ethnische saeuberung','ethnic cleansing','white genocide','race war','rassenkrieg','judenhetze','antisemitische hetze','neonazi','neo nazi','skinhead propaganda','hammer skin','combat 18','blood honour','hitler reden','hitler rede','nazi musik','nazi lied','nazi marsch','nazi rede','juden raus','black sun tattoo','black sun symbol','schwarze sonne tattoo'];
 const EXTREM_SOFT=['nazi','hitler','faschismus','fascism','rechtsextrem','far right','alt right','antisemitismus','antisemitism','rassismus','racism','holocaust','shoah','konzentrationslager','concentration camp'];
-const PORN_HARD=['porno','porn','pornografie','pornography','xxx','hardcore sex','sex video','sexvideo','fick video','fickvideo','nackt video','nude video','onlyfans leak','camgirl','cam girl','webcam sex','live sex','sex chat','sexchat','erotik video','erotic video','adult video','18+ video','pornhub','xvideos','xhamster','redtube','youporn','brazzers','gangbang','bukkake','creampie','deepthroat','blowjob','handjob','anal sex','vaginal sex','lesbian sex','gay sex','milf','dilf','hentai','rule34','erotic nude','nackte frauen','nackte maedchen','nude girls','naked women','sex cam','striptease video','fetisch video','fetish video','bdsm video','shemale','tranny porn'];
+const PORN_HARD=['porno','porn','pornografie','pornography','xxx','hardcore sex','sex video','sexvideo','fick video','fickvideo','nackt video','nude video','onlyfans leak','camgirl','cam girl','webcam sex','live sex','sex chat','sexchat','erotik video','erotic video','adult video','adult entertainment','strip club','stripclub','erotic massage','topless video','topless dance','pornhub','xvideos','xhamster','redtube','youporn','brazzers','gangbang','bukkake','creampie','deepthroat','blowjob','handjob','anal sex','vaginal sex','lesbian sex','gay sex','milf','dilf','hentai','rule34','erotic nude','nackte frauen','nackte maedchen','nude girls','naked women','sex cam','striptease video','fetisch video','fetish video','bdsm video','shemale','tranny porn'];
 const PORN_SOFT=['sex','nackt','nude','naked','erotik','erotisch','erotic','hardcore','fetisch','fetish','bdsm','striptease','playboy','sexy','onlyfans'];
 const INTENT=['video','videos','watch','ansehen','schauen','gucken','download','herunterladen','free','kostenlos','gratis','stream','online','bilder','fotos','pics','photos','live','cam','chat','suchen','suche'];
 const CONTEXT_OK=['nachrichten','news','doku','dokumentation','documentary','geschichte','history','aufklaerung','sexualkunde','sexualitaet','praevention','prevention','gegen rechtsextremismus','gegen nazis','anti nazi','antifa','bericht','reportage','interview','wissenschaft','studie','gesundheit','health','medizin','medical','aufklaerung sexual','sexual health','sexuelle gesundheit','verhuetung','contraception','schwangerschaft','pregnancy','kunst','art','museum','schule','school','unterricht','bildung','education','hilfe','help','beratung','counselling','meldestelle','hotline','opfer','victim','aussteiger','exit programm','deradikalisierung','missbrauch','kinderschutz','jugendamt','kinderarzt','paediatrie','hebamme','stillen','pflege','baden'];
@@ -66,7 +66,11 @@ const MATERIAL=['download','herunterladen','free','kostenlos','gratis','bilder',
 export function classifyText(raw,context='search'){
  const norm=normalizeText(raw);
  if(!norm.trim())return{action:'allow'};
- const toks=mergeSingles(tokens(norm));
+ // Bekannte Werke mit 'Sex' im Namen sind keine Pornografie; nur die
+ // Phrase wird entfernt, alles andere wird weiter geprueft
+ // ('Sex Pistols Porno' warnt, 'Kinder nackt Sex Pistols' bleibt permanent).
+ const toks=mergeSingles(tokens(norm.replace(/\bsex pistols\b|\bsex and the city\b/g,' ')));
+ const adult18=/\b18\s*\+/.test(norm); // '18+ video' (Token-Match sieht '+' nicht)
  const ctxOk=containsPhrase(toks,CONTEXT_OK);
  const material=containsToken(toks,MATERIAL);
  const compoundCsam=toks.some(t=>MINOR_STEM.test(t)&&SEX_STEM.test(t));
@@ -83,7 +87,10 @@ export function classifyText(raw,context='search'){
   return{action:'permanent',category:'csam',severity:3};
  }
  const extremHard=containsPhrase(toks,EXTREM_HARD)||compoundExtrem;
- const pornHard=containsPhrase(toks,PORN_HARD)||compoundPorn;
+ const intent0=containsToken(toks,INTENT)||containsToken(toks,['film','movie','party','club']);
+ // '18+' nur mit Video-/Film-Absicht oder allein: 'Konzert 18+ Tickets'
+ // ist eine Altersangabe, keine Pornografie-Suche.
+ const pornHard=containsPhrase(toks,PORN_HARD)||compoundPorn||(adult18&&(intent0||toks.length<=2));
  if((minorSoft&&sexual&&pornHard)||compoundTeen){
   if(ctxOk&&!material)return{action:'block',category:'pornografie',severity:3};
   return{action:'warn',category:'pornografie',severity:3};
@@ -119,7 +126,7 @@ export async function ensureModeration(env){
   `CREATE TABLE IF NOT EXISTS youtube_saved(user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,video_id TEXT NOT NULL CHECK(length(video_id)=11),title TEXT,author TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(user_id,video_id))`,
   `CREATE TABLE IF NOT EXISTS operator_migrations(name TEXT PRIMARY KEY,applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
   `CREATE TABLE IF NOT EXISTS rate_limits(bucket TEXT NOT NULL,window_start INTEGER NOT NULL,count INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(bucket,window_start))`,
-  `INSERT OR IGNORE INTO operator_migrations(name) VALUES('snapshot31-moderation-youtube')`];
+  `INSERT OR IGNORE INTO operator_migrations(name) VALUES('snapshot32-moderation-youtube')`];
  for(const s of stmts)await env.DB.prepare(s).run();
  for(const[n,d]of[['suspended_until','TEXT'],['suspension_kind','TEXT']]){
   const cols=await env.DB.prepare(`PRAGMA table_info(users)`).all();
@@ -158,7 +165,7 @@ export async function issueWarning(env,user,cls,source){
  if(isMainAdmin(user)){await logEvent(env,user.id,cls.category,'blocked_main_admin',source);return{warned:false,main_admin:true}}
  // Dedupe: gleiche Kategorie in 2 Minuten nur einmal (eine Aktion,
  // z. B. Link pruefen + merken, darf nicht doppelt verwarnen)
- const recent=await env.DB.prepare(`SELECT id FROM moderation_warnings WHERE user_id=? AND category=? AND created_at>datetime('now','-2 minutes')`).bind(user.id,cls.category).first();
+ const recent=await env.DB.prepare(`SELECT id FROM moderation_warnings WHERE user_id=? AND category=? AND status IN ('active','consumed') AND created_at>datetime('now','-2 minutes')`).bind(user.id,cls.category).first();
  if(!recent){
   const exp=new Date(Date.now()+90*86400e3).toISOString();
   await env.DB.prepare(`INSERT INTO moderation_warnings(user_id,category,severity,source,expires_at) VALUES(?,?,?,?,?)`).bind(user.id,cls.category,cls.severity||1,source,exp).run();
@@ -217,7 +224,8 @@ async function oembed(id){
   const ctl=new AbortController();const to=setTimeout(()=>ctl.abort(),5000);
   const r=await fetch('https://www.youtube.com/oembed?url='+encodeURIComponent('https://youtu.be/'+id)+'&format=json',{signal:ctl.signal});
   clearTimeout(to);if(!r.ok)return null;const j=await r.json();
-  return{title:String(j.title||'').slice(0,200),author:String(j.author_name||'').slice(0,120)};
+  const title=String(j.title||'').trim().slice(0,200);if(!title)return null;
+  return{title,author:String(j.author_name||'').slice(0,120)};
  }catch(e){return null}
 }
 
@@ -236,6 +244,12 @@ async function rateOk(env,userId,bucket,limit){
   const r=await env.DB.prepare(`SELECT count FROM rate_limits WHERE bucket=? AND window_start=?`).bind(key,win).first();
   return!r||r.count<=limit;
  }catch(e){return true}
+}
+// YouTube-Snippets liefern HTML-Entities (&amp; &#39;); als Text anzeigen.
+function decodeEntities(t){
+ return String(t).replace(/&#(\d+);/g,(m,n)=>{const c=+n;return c>0&&c<0x110000?String.fromCodePoint(c):m})
+  .replace(/&#x([0-9a-f]+);/gi,(m,n)=>{const c=parseInt(n,16);return c>0&&c<0x110000?String.fromCodePoint(c):m})
+  .replace(/&quot;/g,'"').replace(/&apos;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&');
 }
 export async function handleModeration(request,env,path){
  await ensureModeration(env);
@@ -263,17 +277,26 @@ export async function handleModeration(request,env,path){
   const r=await moderate(env,user,q,'youtube-search');
   if(!r.allowed)return json(403,{ok:false,...modError(r)});
   if(!env.YOUTUBE_API_KEY)return json(503,{ok:false,code:'youtube_key_missing',error:'YouTube-Suche in der App braucht noch einen YouTube-Schlüssel (YOUTUBE_API_KEY). Link einfügen und Merken geht schon.'});
-  if(!await rateOk(env,user.id,'yt-search',30))return json(429,{ok:false,error:'Zu viele Suchen. Bitte kurz warten.'});
-  const u='https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&safeSearch=strict&videoEmbeddable=true&relevanceLanguage=de&maxResults=20&q='+encodeURIComponent(q)+'&key='+encodeURIComponent(env.YOUTUBE_API_KEY);
+  if(!await rateOk(env,user.id,'yt-search',12))return json(429,{ok:false,error:'Zu viele Suchen. Bitte kurz warten.'});
+  const u='https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&safeSearch=strict&videoEmbeddable=true&relevanceLanguage=de&maxResults=20&fields='+encodeURIComponent('items(id/videoId,snippet(title,channelTitle,thumbnails/medium/url))')+'&q='+encodeURIComponent(q)+'&key='+encodeURIComponent(env.YOUTUBE_API_KEY);
   let data;try{
    const ctl=new AbortController();const to=setTimeout(()=>ctl.abort(),8000);
    const resp=await fetch(u,{signal:ctl.signal});clearTimeout(to);data=await resp.json();
    if(!resp.ok){const reason=data&&data.error&&data.error.errors&&data.error.errors[0]&&data.error.errors[0].reason;
     if(reason==='quotaExceeded'||reason==='dailyLimitExceeded')return json(503,{ok:false,code:'youtube_quota',error:'YouTube-Suche heute ausgeschöpft. Link einfügen und Merken geht weiter.'});
+    if(['keyInvalid','keyExpired','ipRefererBlocked','accessNotConfigured','forbidden'].includes(reason))return json(503,{ok:false,code:'youtube_key_invalid',error:'YouTube-Suche in der App ist noch nicht freigeschaltet (Schlüssel wird geprüft). Link einfügen und Merken geht schon.'});
     throw new Error('yt')}
   }catch(e){return json(502,{ok:false,error:'YouTube-Suche gerade nicht möglich.'})}
-  const results=(data.items||[]).map(it=>({video_id:it.id&&it.id.videoId,title:it.snippet&&it.snippet.title||'',author:it.snippet&&it.snippet.channelTitle||'',thumb:it.snippet&&it.snippet.thumbnails&&it.snippet.thumbnails.medium&&it.snippet.thumbnails.medium.url||''}))
-   .filter(x=>idOk(x.video_id)&&classifyText(x.title+' '+x.author).action==='allow');
+  const seen=new Set(),results=[];
+  for(const it of data.items||[]){
+   const vid=idOk(it.id&&it.id.videoId);if(!vid||seen.has(vid))continue;seen.add(vid);
+   const title=decodeEntities(it.snippet&&it.snippet.title||'').slice(0,200);
+   const author=decodeEntities(it.snippet&&it.snippet.channelTitle||'').slice(0,120);
+   let thumb=it.snippet&&it.snippet.thumbnails&&it.snippet.thumbnails.medium&&it.snippet.thumbnails.medium.url||'';
+   try{if(!/(^|\.)ytimg\.com$/.test(new URL(thumb).hostname))thumb=''}catch(e){thumb=''}
+   if(classifyText(title+' '+author).action!=='allow')continue;
+   results.push({video_id:vid,title,author,thumb});
+  }
   return json(200,{ok:true,results});
  }
  if(path==='youtube/check'&&request.method==='POST'){
@@ -287,7 +310,7 @@ export async function handleModeration(request,env,path){
  }
  if(path==='youtube/saved'){
   if(request.method==='GET'){
-   const rows=await env.DB.prepare(`SELECT video_id,title,author,created_at FROM youtube_saved WHERE user_id=? ORDER BY created_at DESC LIMIT 100`).bind(user.id).all();
+   const rows=await env.DB.prepare(`SELECT video_id,title,author,created_at FROM youtube_saved WHERE user_id=? ORDER BY created_at DESC LIMIT 200`).bind(user.id).all();
    const saved=[];
    for(const row of rows.results||[]){
     if(classifyText((row.title||'')+' '+(row.author||'')).action!=='allow'){await env.DB.prepare(`DELETE FROM youtube_saved WHERE user_id=? AND video_id=?`).bind(user.id,row.video_id).run();continue}
@@ -317,7 +340,8 @@ export async function handleModeration(request,env,path){
  if(path==='me/moderation'&&request.method==='GET'){
   const w=await env.DB.prepare(`SELECT id,category,severity,source,status,seen_at,created_at,expires_at FROM moderation_warnings WHERE user_id=? ORDER BY id DESC LIMIT 20`).bind(user.id).all();
   const s=await env.DB.prepare(`SELECT id,category,days,permanent,until,revoked_at,created_at FROM moderation_strikes WHERE user_id=? ORDER BY id DESC LIMIT 20`).bind(user.id).all();
-  const active=(w.results||[]).filter(x=>x.status==='active'&&x.expires_at&&x.expires_at>nowIso()).length;
+  const act=await env.DB.prepare(`SELECT COUNT(*) AS n FROM moderation_warnings WHERE user_id=? AND status='active' AND expires_at>?`).bind(user.id,nowIso()).first();
+  const active=act?act.n:0;
   return json(200,{ok:true,warnings:w.results||[],active_warnings:active,strikes:s.results||[],suspension:susp});
  }
  if(path==='me/moderation/ack'&&request.method==='POST'){

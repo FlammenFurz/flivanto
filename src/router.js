@@ -42,7 +42,7 @@ export async function handleRequest(request,env){
   await ensureCompat(env);
   const path=new URL(request.url).pathname.replace(/^\/api\/?/,'').replace(/\/+$/,'');
   const gate=await suspensionGate(request,env,path); if(gate) return gate;
-  if(path.startsWith('youtube/')||path.startsWith('admin/moderation')||path.startsWith('me/moderation')||path==='moderation/check-text') return handleModeration(request,env,path);
+  if(path==='youtube'||path.startsWith('youtube/')||path.startsWith('admin/moderation')||path.startsWith('me/moderation')||path==='moderation/check-text') return handleModeration(request,env,path);
   if(path==='chat-rooms'||path.startsWith('chat-rooms/')) return handleChatRooms(request,env,path);
   if(LEGACY_EXACT.has(path)||LEGACY_PREFIX.some(p=>path.startsWith(p))) return handleLegacy({request,env});
   return handleNew(request,env);
