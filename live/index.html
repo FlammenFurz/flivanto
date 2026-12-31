@@ -14,6 +14,8 @@
       <nav class="top-tabs" aria-label="Live Bereiche">
         <button type="button" class="tab is-active" data-view="live">🔴 Live</button>
         <button type="button" class="tab" data-view="games">🎮 Spiele</button>
+        <button type="button" class="tab" data-view="battle">⚔️ Battle</button>
+        <button type="button" class="tab" data-view="gifts">🎁 Geschenke</button>
         <button type="button" class="tab" data-view="videochat">🎥 Videochat</button>
       </nav>
       <div class="top-status"><span id="connectionDot" class="dot"></span><span id="connectionText">Bereit</span></div>
@@ -32,6 +34,15 @@
           </div>
           <p id="lobbyMessage" class="message" role="status"></p>
         </div>
+
+        <nav class="feature-strip" aria-label="Alle Live-Funktionen">
+          <button type="button" data-feature="games"><span>🎮</span><strong>Spiele</strong><small>57 Multiplayer-Spiele</small></button>
+          <button type="button" data-feature="gifts"><span>🎁</span><strong>Geschenke</strong><small>Nur im Live senden</small></button>
+          <button type="button" data-feature="battle"><span>⚔️</span><strong>Battle</strong><small>Live gegen Live · 5 Min.</small></button>
+          <button type="button" data-feature="guests"><span>🙋</span><strong>Gäste</strong><small>Host + 19 Gäste</small></button>
+          <button type="button" data-feature="chat"><span>💬</span><strong>Chat</strong><small>Live schreiben</small></button>
+          <button type="button" data-feature="hearts"><span>💖</span><strong>Herzen</strong><small>Auf den Stream tippen</small></button>
+        </nav>
 
         <div class="lobby-grid">
           <section class="panel rooms-panel" aria-labelledby="roomsHeading">
@@ -65,11 +76,21 @@
           <button id="shareBtn" class="secondary compact" type="button">Teilen</button>
         </div>
 
+        <nav class="live-feature-bar" aria-label="Live-Funktionen">
+          <button type="button" data-feature="games">🎮 Spiele</button>
+          <button type="button" data-feature="gifts">🎁 Geschenke</button>
+          <button type="button" data-feature="battle">⚔️ Battle</button>
+          <button type="button" data-feature="guests">🙋 Gäste <span id="guestCount">0/20</span></button>
+          <button type="button" data-feature="chat">💬 Chat</button>
+          <button type="button" data-feature="hearts">💖 Herzen</button>
+        </nav>
+
         <div class="room-layout">
           <section class="stage-column">
             <div id="stage" class="stage" data-count="1" aria-label="Videochat">
               <div id="videoGrid" class="video-grid"></div>
               <div id="heartLayer" class="heart-layer" aria-hidden="true"></div>
+              <div class="stage-hint">💖 Tippen = Herzen</div>
               <div id="stageEmpty" class="stage-empty" hidden>Verbindung wird aufgebaut …</div>
             </div>
 
@@ -81,14 +102,35 @@
               <button id="guestBtn" type="button" class="control">🙋<span>Gast werden</span></button>
               <button id="gamesBtn" type="button" class="control">🎮<span>Spiele</span></button>
               <button id="giftBtn" type="button" class="control">🎁<span>Geschenk</span></button>
+              <button id="battleBtn" type="button" class="control">⚔️<span>Battle</span></button>
+              <button id="chatBtn" type="button" class="control">💬<span>Chat</span></button>
+              <button id="heartBtn" type="button" class="control heart-control">💖<span>Herzen</span></button>
               <button id="endBtn" type="button" class="control danger" hidden>⏹️<span>Beenden</span></button>
             </div>
+
+            <section id="battlePanel" class="panel battle-panel" aria-labelledby="battleHeading">
+              <div class="panel-head">
+                <h2 id="battleHeading">⚔️ Battle · Live gegen Live</h2>
+                <span id="battleStatus" class="badge">Kein Battle</span>
+              </div>
+              <div id="battleBody"></div>
+            </section>
+
+            <section id="giftPanel" class="panel gift-panel" aria-labelledby="giftHeading">
+              <div class="panel-head">
+                <h2 id="giftHeading">🎁 Geschenke im Live</h2>
+                <button id="allGiftsBtn" class="secondary compact" type="button">Alle Geschenke</button>
+              </div>
+              <div id="giftStrip" class="gift-strip"></div>
+              <p class="panel-note">Geschenke geben Battle-Punkte. Herzen zählen im Battle ×3.</p>
+            </section>
 
             <section id="gamePanel" class="panel game-panel" aria-labelledby="gameHeading">
               <div class="panel-head">
                 <h2 id="gameHeading">🎮 Spiele im Live</h2>
                 <span id="gameStatus" class="badge">Kein Spiel</span>
               </div>
+              <p id="gameHint" class="panel-note"></p>
               <div id="gameCatalogWrap">
                 <div class="game-tools">
                   <input id="gameSearch" type="search" placeholder="Spiel suchen" aria-label="Spiel suchen">
@@ -105,15 +147,16 @@
           </section>
 
           <aside class="side-column">
-            <section class="panel players-panel" aria-labelledby="playersHeading">
-              <div class="panel-head"><h2 id="playersHeading">Spieler im Live</h2><span id="playerCount" class="badge">0/20</span></div>
+            <section id="guestsPanel" class="panel players-panel" aria-labelledby="playersHeading">
+              <div class="panel-head"><h2 id="playersHeading">🙋 Gäste &amp; Spieler</h2><span id="playerCount" class="badge">0/20</span></div>
+              <p class="panel-note">Nur Host und Gäste stehen hier – keine Zuschauer.</p>
               <div id="playerList" class="player-list"></div>
               <div id="guestRequests" class="guest-requests"></div>
             </section>
 
-            <section class="panel chat-panel" aria-labelledby="chatHeading">
-              <div class="panel-head"><h2 id="chatHeading">Chat</h2><span class="badge">Nur echte Nachrichten</span></div>
-              <div id="chatList" class="chat-list" aria-live="polite"></div>
+            <section id="chatPanel" class="panel chat-panel" aria-labelledby="chatHeading">
+              <div class="panel-head"><h2 id="chatHeading">💬 Live-Chat</h2><span class="badge">Nur echte Nachrichten</span></div>
+              <div id="chatList" class="chat-list" aria-live="polite"><p class="empty" id="chatEmpty">Noch keine Nachrichten. Schreib die erste!</p></div>
               <form id="chatForm" class="chat-form">
                 <input id="chatInput" maxlength="300" placeholder="Nachricht schreiben …" autocomplete="off">
                 <button class="primary compact" type="submit">Senden</button>
@@ -121,7 +164,7 @@
             </section>
 
             <section class="panel ranking-panel" aria-labelledby="rankingHeading">
-              <div class="panel-head"><h2 id="rankingHeading">Rangliste</h2><span class="badge">Geschenke</span></div>
+              <div class="panel-head"><h2 id="rankingHeading">🏆 Rangliste</h2><span class="badge">Geschenke</span></div>
               <ol id="rankingList" class="ranking-list"><li class="empty">Noch keine Geschenke.</li></ol>
             </section>
           </aside>

@@ -16,7 +16,7 @@
     room: null, me: null, rooms: [], localStream: null, screenStream: null,
     facingMode: 'user', micOn: true, cameraOn: true, pollTimer: null, heartbeatTimer: null,
     afterSignal: 0, afterMessage: 0, peers: new Map(), iceServers: [{urls:'stun:stun.l.google.com:19302'}],
-    guestRequested: false, guestCheckAt: 0, likeQueue: 0, likeTimer: null, selectedFrom: null, busy: false, catalogSig:'', gameSig:''
+    guestRequested: false, guestCheckAt: 0, likeQueue: 0, likeTimer: null, selectedFrom: null, busy: false, catalogSig:'', gameSig:'', battleSig:'', battleRooms:[], battleRoomsAt:0
   };
 
   const els = {
@@ -30,6 +30,8 @@
     gameCatalog: $('#gameCatalog'), gameSearch: $('#gameSearch'), gameCategory: $('#gameCategory'),
     activeGame: $('#activeGame'), gameStatus: $('#gameStatus'), giftDialog: $('#giftDialog'),
     giftGrid: $('#giftGrid'), giftMessage: $('#giftMessage'), toast: $('#toast'),
+    battleBody: $('#battleBody'), battleStatus: $('#battleStatus'), giftStrip: $('#giftStrip'),
+    guestCount: $('#guestCount'), gameHint: $('#gameHint'),
     micBtn: $('#micBtn'), cameraBtn: $('#cameraBtn'), guestBtn: $('#guestBtn'), endBtn: $('#endBtn')
   };
 
@@ -187,7 +189,7 @@
   }
   function enterRoom(room){
     state.room = room; state.afterSignal = 0; state.afterMessage = 0; state.guestRequested = false;
-    els.lobby.hidden = true; els.roomView.hidden = false; els.chatList.innerHTML = '';
+    els.lobby.hidden = true; els.roomView.hidden = false; els.chatList.innerHTML = '<p class="empty" id="chatEmpty">Noch keine Nachrichten. Schreib die erste!</p>'; state.battleSig='';
     updateRoom(room); startPolling(); pollRoom();
     history.replaceState(null,'','#live/' + encodeURIComponent(room.id));
   }
@@ -248,7 +250,7 @@
     els.endBtn.hidden = !isHost();
     els.guestBtn.hidden = isHost() || state.me?.role === 'guest';
     els.guestBtn.querySelector('span').textContent = state.guestRequested ? 'Anfrage läuft' : 'Gast werden';
-    renderTiles(); renderPlayers(); renderRanking(); renderGame(); syncPeers();
+    els.guestCount.textContent = players(room).length + '/20'; renderTiles(); renderPlayers(); renderRanking(); renderBattle(); renderGame(); syncPeers();
     if(!beforePublishing && isPublisher()) enableMedia().then(()=>{ closeAllPeers(); syncPeers(); renderTiles(); }).catch(e=>toast(e.message));
   }
 
@@ -299,7 +301,7 @@
     $$('[data-remove-guest]',els.playerList).forEach(b=>b.onclick=()=>decideGuest(Number(b.dataset.removeGuest),false));
 
     const reqs = isHost() ? (state.room.guest_requests || []) : [];
-    els.guestRequests.innerHTML = reqs.map(r=>`
+    els.guestRequests.innerHTML = (isHost() && !reqs.length ? '<p class="empty">Keine Gast-Anfragen. Zuschauer tippen auf „Gast werden“.</p>' : '') + reqs.map(r=>`
       <div class="request"><span><strong>${esc(nameOf(r))}</strong> möchte Gast werden</span>
       <button class="mini" data-approve="${r.user_id}">Annehmen</button>
       <button class="mini" data-decline="${r.user_id}">Ablehnen</button></div>`).join('');
@@ -314,6 +316,7 @@
   }
   function addChat(m){
     if(!m || $(`[data-message-id="${m.id}"]`,els.chatList)) return;
+    $('#chatEmpty',els.chatList)?.remove();
     const div = document.createElement('div');
     div.className = 'chat-message' + (m.kind === 'gift' ? ' gift' : m.kind !== 'chat' ? ' system' : '');
     div.dataset.messageId = m.id;
@@ -494,7 +497,16 @@
     },450);
   }
 
+  function renderGiftStrip(){
+    if(!els.giftStrip) return;
+    els.giftStrip.innerHTML = gifts.slice(0,12).map(([name,icon,coins])=>`
+      <button class="gift-card" type="button" data-strip-gift="${esc(name)}">
+        <span class="gift-icon">${icon}</span><strong>${esc(name)}</strong><small>${coins.toLocaleString('de-DE')} Coins</small>
+      </button>`).join('');
+    $$('[data-strip-gift]',els.giftStrip).forEach(b=>b.onclick=()=>sendGift(b.dataset.stripGift));
+  }
   function renderGifts(){
+    renderGiftStrip();
     els.giftGrid.innerHTML = gifts.map(([name,icon,coins])=>`
       <button class="gift-card" type="button" data-gift="${esc(name)}">
         <span class="gift-icon">${icon}</span><strong>${esc(name)}</strong><small>${coins.toLocaleString('de-DE')} Coins</small>
@@ -503,7 +515,7 @@
   }
   async function sendGift(name){
     if(!state.room) return;
-    if(isHost()){ els.giftMessage.textContent = 'Du kannst dir im eigenen Live kein Geschenk senden.'; return; }
+    if(isHost()){ els.giftMessage.textContent = 'Du kannst dir im eigenen Live kein Geschenk senden.'; toast('Im eigenen Live kannst du dir kein Geschenk senden.'); return; }
     const key = 'live-' + Date.now() + '-' + Math.random().toString(36).slice(2,10);
     try{
       const data = await api('/live/gifts/send',{method:'POST',body:{room_id:state.room.id,gift_name:name,idempotency_key:key}});
@@ -513,6 +525,9 @@
   }
 
   function renderCatalog(){
+    if(els.gameHint) els.gameHint.textContent = isHost()
+      ? 'Tippe ein Spiel an, um es zu starten. Nur Host und Gäste spielen mit, Zuschauer sehen zu.'
+      : 'Der Host startet das Spiel. Als Gast kannst du dann beitreten, Zuschauer sehen zu.';
     const q = els.gameSearch.value.trim().toLowerCase(), cat = els.gameCategory.value;
     const sig = [q,cat,isHost()].join('|');
     if(sig === state.catalogSig && els.gameCatalog.children.length) return;
@@ -637,6 +652,127 @@
     };
   }
 
+  async function loadBattleOpponents(force = false){
+    if(!state.room || !isHost()) return;
+    if(!force && Date.now() - state.battleRoomsAt < 15000) return;
+    state.battleRoomsAt = Date.now();
+    try{
+      const data = await api('/live');
+      state.battleRooms = (data.live || []).filter(r=>r.id !== state.room.id);
+      state.battleSig = ''; renderBattle();
+    }catch(e){}
+  }
+  function battleTimeLeft(battle){
+    if(!battle?.ends_at) return '';
+    const ms = Date.parse(String(battle.ends_at).replace(' ','T') + (String(battle.ends_at).endsWith('Z') ? '' : 'Z')) - Date.now();
+    if(!Number.isFinite(ms)) return '';
+    if(ms <= 0) return 'Zeit um';
+    const s = Math.ceil(ms/1000);
+    return Math.floor(s/60) + ':' + String(s%60).padStart(2,'0') + ' übrig';
+  }
+  function renderBattle(){
+    if(!els.battleBody || !state.room) return;
+    const battle = state.room.battle || null;
+    const timer = $('#battleTimer',els.battleBody);
+    if(timer && battle) timer.textContent = battleTimeLeft(battle);
+    const sig = JSON.stringify(battle) + '|' + isHost() + '|' + state.battleRooms.map(r=>r.id).join(',');
+    if(sig === state.battleSig && els.battleBody.innerHTML) return;
+    state.battleSig = sig;
+    const oppName = battle?.opponent?.display_name || battle?.opponent?.username || 'Gegner';
+    if(!battle){
+      els.battleStatus.textContent = 'Kein Battle';
+      loadBattleOpponents();
+      els.battleBody.innerHTML = `
+        <p class="panel-note">5 Minuten Live gegen Live. Geschenke geben Punkte in Coin-Höhe, Herzen zählen ×3.</p>
+        ${isHost() ? `<div class="battle-actions">
+          <select id="battleOpponent" aria-label="Gegner-Live wählen">
+            <option value="">Gegner-Live wählen …</option>
+            ${state.battleRooms.map(r=>`<option value="${esc(r.id)}">${esc(r.host_display_name || r.host_username || 'Host')} · ${esc(r.title || 'Live')}</option>`).join('')}
+          </select>
+          <select id="battleMode" aria-label="Battle-Modus" style="flex:0 1 150px">
+            <option value="solo">Solo</option><option value="team">Team</option>
+          </select>
+          <button id="battleChallengeBtn" class="primary compact" type="button">⚔️ Battle anfragen</button>
+          <button id="battleRefreshBtn" class="secondary compact" type="button">Lives aktualisieren</button>
+        </div>${state.battleRooms.length ? '' : '<p class="empty">Gerade ist kein anderes Live online, das du herausfordern kannst.</p>'}`
+        : '<p class="empty">Der Host kann ein anderes Live zum Battle herausfordern. Du unterstützt mit Geschenken und Herzen.</p>'}`;
+      const challenge = $('#battleChallengeBtn',els.battleBody);
+      if(challenge) challenge.onclick = async () => {
+        const opponent = $('#battleOpponent',els.battleBody).value;
+        if(!opponent){ toast('Wähle zuerst ein Gegner-Live.'); return; }
+        try{
+          await api('/live/battle/challenge',{method:'POST',body:{room_id:state.room.id,opponent_room_id:opponent,mode:$('#battleMode',els.battleBody).value}});
+          toast('⚔️ Battle angefragt. Der andere Host entscheidet.'); pollRoom();
+        }catch(e){ toast(e.message); }
+      };
+      const refresh = $('#battleRefreshBtn',els.battleBody);
+      if(refresh) refresh.onclick = () => loadBattleOpponents(true);
+      return;
+    }
+    const phase = battle.phase || battle.status;
+    els.battleStatus.textContent = phase === 'pending' ? 'Anfrage läuft' : phase === 'active' ? 'Battle läuft' : phase === 'victory' ? 'Siegesrunde' : 'Battle beendet';
+    if(phase === 'pending'){
+      els.battleBody.innerHTML = battle.is_challenger
+        ? `<p>⚔️ Anfrage an <strong>${esc(oppName)}</strong> gesendet. Warte auf die Entscheidung des anderen Hosts.</p>`
+        : `<p>⚔️ <strong>${esc(oppName)}</strong> fordert dich zum Battle heraus!</p>
+           ${isHost() ? `<div class="battle-actions">
+             <button id="battleAcceptBtn" class="primary compact" type="button">Annehmen · 5 Min.</button>
+             <button id="battleDeclineBtn" class="secondary compact" type="button">Ablehnen</button>
+           </div>` : '<p class="empty">Der Host entscheidet über die Battle-Anfrage.</p>'}`;
+      const decide = async accept => {
+        try{
+          await api('/live/battle/decide',{method:'POST',body:{room_id:state.room.id,battle_id:battle.id,accept}});
+          toast(accept ? '⚔️ Battle startet!' : 'Battle abgelehnt.'); pollRoom();
+        }catch(e){ toast(e.message); }
+      };
+      const acc = $('#battleAcceptBtn',els.battleBody), dec = $('#battleDeclineBtn',els.battleBody);
+      if(acc) acc.onclick = () => decide(true);
+      if(dec) dec.onclick = () => decide(false);
+      return;
+    }
+    const my = battle.my_score, opp = battle.opponent_score;
+    const total = (Number(my)||0) + (Number(opp)||0);
+    const pct = battle.fog ? 50 : total > 0 ? Math.round((Number(my)||0) / total * 100) : 50;
+    const winnerText = battle.winner === 'me' ? '🏆 Ihr habt gewonnen!' : battle.winner === 'opponent' ? '🏆 ' + oppName + ' hat gewonnen.' : battle.winner === 'tie' ? '🤝 Unentschieden!' : '';
+    els.battleBody.innerHTML = `
+      <div class="battle-scores">
+        <div><small>Dein Live</small><strong>${my == null ? '🌫️' : Number(my).toLocaleString('de-DE')}</strong></div>
+        <div><small id="battleTimer">${esc(battleTimeLeft(battle))}</small><strong>VS</strong></div>
+        <div><small>${esc(oppName)}</small><strong>${opp == null ? '🌫️' : Number(opp).toLocaleString('de-DE')}</strong></div>
+      </div>
+      <div class="battle-bar" aria-hidden="true"><i style="width:${pct}%"></i></div>
+      <p class="panel-note">${battle.fog ? '🌫️ Punkte sind gerade versteckt. ' : ''}${battle.multiplier > 1 ? '⚡ Punkte ×' + battle.multiplier + '. ' : ''}Geschenke = Punkte, Herzen ×3.${battle.mode === 'team' && battle.team_scores ? ' Team A ' + Number(battle.team_scores.A||0) + ' · Team B ' + Number(battle.team_scores.B||0) + '.' : ''}</p>
+      ${winnerText ? `<p><strong>${esc(winnerText)}</strong></p>` : ''}
+      ${battle.can_rematch && isHost() ? '<div class="battle-actions"><button id="battleRematchBtn" class="primary compact" type="button">🔁 Revanche anfragen</button></div>' : ''}`;
+    const rematch = $('#battleRematchBtn',els.battleBody);
+    if(rematch) rematch.onclick = async () => {
+      try{
+        const data = await api('/live/battle/rematch',{method:'POST',body:{room_id:state.room.id,battle_id:battle.id}});
+        toast(data.message || 'Revanche angefragt.'); pollRoom();
+      }catch(e){ toast(e.message); }
+    };
+  }
+  function sendHearts(){
+    if(!state.room) return;
+    const r = els.stage.getBoundingClientRect();
+    for(let i=0;i<5;i++) setTimeout(()=>flyHeart(r.width - 50 - Math.random()*60, r.height - 70 - Math.random()*50), i*110);
+    queueLike();
+  }
+  function goFeature(feature){
+    if(!state.room){
+      const names = {games:'🎮 Spiele',gifts:'🎁 Geschenke',battle:'⚔️ Battle',guests:'🙋 Gäste',chat:'💬 Chat',hearts:'💖 Herzen'};
+      toast((names[feature] || 'Funktion') + ': Starte ein Live oder tritt einem Live bei – dort ist alles sichtbar.');
+      els.roomList.scrollIntoView({behavior:'smooth',block:'start'});
+      return;
+    }
+    if(feature === 'hearts'){ sendHearts(); els.stage.scrollIntoView({behavior:'smooth',block:'center'}); return; }
+    if(feature === 'gifts'){ renderGifts(); els.giftMessage.textContent=''; els.giftDialog.showModal(); return; }
+    const target = {games:'#gamePanel',battle:'#battlePanel',guests:'#guestsPanel',chat:'#chatPanel'}[feature];
+    if(target) $(target)?.scrollIntoView({behavior:'smooth',block:'start'});
+    if(feature === 'chat') setTimeout(()=>els.chatInput.focus({preventScroll:true}),450);
+  }
+
+
   function bind(){
     $('#startLiveBtn').onclick = startLive;
     $('#refreshRoomsBtn').onclick = loadRooms;
@@ -650,8 +786,13 @@
     $('#flipBtn').onclick = flipCamera;
     $('#screenBtn').onclick = toggleScreen;
     els.guestBtn.onclick = becomeGuest;
-    $('#gamesBtn').onclick = () => $('#gamePanel').scrollIntoView({behavior:'smooth',block:'start'});
-    $('#giftBtn').onclick = () => { renderGifts(); els.giftMessage.textContent=''; els.giftDialog.showModal(); };
+    $('#gamesBtn').onclick = () => goFeature('games');
+    $('#giftBtn').onclick = () => goFeature('gifts');
+    $('#battleBtn').onclick = () => goFeature('battle');
+    $('#chatBtn').onclick = () => goFeature('chat');
+    $('#heartBtn').onclick = sendHearts;
+    $('#allGiftsBtn').onclick = () => goFeature('gifts');
+    $$('[data-feature]').forEach(b=>b.onclick=()=>goFeature(b.dataset.feature));
     $('#shareBtn').onclick = async () => {
       const url = location.origin + location.pathname + '#live/' + encodeURIComponent(state.room?.id || '');
       try{ if(navigator.share) await navigator.share({title:'Flivanto Live',url}); else { await navigator.clipboard.writeText(url); toast('Live-Link kopiert.'); } }
@@ -671,9 +812,14 @@
     };
     els.gameSearch.oninput = renderCatalog;
     els.gameCategory.onchange = renderCatalog;
-    $$('.tab').forEach(tab=>tab.onclick=()=>{
+    function applyHash(){const h=location.hash.slice(1);
+   const t=$$('.tab').find(x=>x.dataset.view===h);if(t)t.click();}
+  addEventListener('hashchange',applyHash);
+  $$('.tab').forEach(tab=>tab.onclick=()=>{
       $$('.tab').forEach(t=>t.classList.toggle('is-active',t===tab));
-      if(tab.dataset.view === 'games') (state.room ? $('#gamePanel') : els.roomList).scrollIntoView({behavior:'smooth'});
+      if(tab.dataset.view === 'games') goFeature('games');
+      if(tab.dataset.view === 'battle') goFeature('battle');
+      if(tab.dataset.view === 'gifts') goFeature('gifts');
       if(tab.dataset.view === 'videochat') (state.room ? els.stage : $('.camera-panel')).scrollIntoView({behavior:'smooth'});
       if(tab.dataset.view === 'live') window.scrollTo({top:0,behavior:'smooth'});
     });
@@ -687,3 +833,4 @@
   bind(); renderGifts(); renderCatalog(); loadRooms();
   window.FlivantoLive = {loadRooms,startLive,joinRoom,leaveRoom,enableMedia,state};
 })();
+applyHash();
