@@ -1,19 +1,26 @@
-// Snapshot 56 (KI3, Aufgaben 1021-1030): Vier gewinnt komplett
-// neu als echtes 7x6-Brett im Spiele-Raum (ohne Stream) dazu.
-// Mensch aergere dich nicht (Server-Typ "ludo", echtes Kreuz-
-// brett, Snapshot 55) bleibt unveraendert funktionsfaehig.
-// KEINE anderen Spiele: Liste, Suche, Kategorien, Raum-Auswahl
-// und lokaler Test kennen genau diese zwei Spiele.
-// Vier-gewinnt-API-Annahme (KI4 baut Backend parallel, Details
-// im Bericht): Spiel-ID "vier-gewinnt", Raum wie gehabt ueber
+// Snapshot 57 (KI3, Aufgaben 1121-1130): Tic-Tac-Toe komplett
+// neu als echtes 3x3-Brett (X/O) im Spiele-Raum (ohne Stream)
+// dazu. Mensch aergere dich nicht (Server-Typ "ludo", echtes
+// Kreuzbrett, Snapshot 55) und Vier gewinnt (Server-Typ
+// "vier-gewinnt", echtes 7x6-Brett, Snapshot 56) bleiben
+// unveraendert funktionsfaehig. KEINE anderen Spiele: Liste,
+// Suche, Kategorien, Raum-Auswahl, oeffentliche Raeume und
+// lokaler Test kennen genau diese drei Spiele; fremde
+// Live-Eintraege koennen kein viertes Spiel einschleusen.
+// Tic-Tac-Toe-API-Annahme (KI4 baut Backend parallel, Details
+// im Bericht): Spiel-ID "tic-tac-toe", Raum wie gehabt ueber
 // /api/game-rooms, Zug per POST /:id/action mit
-// {action:"drop", body:{column:0..6}} bzw. der vom Server in
-// state.actions vorgegebenen Aktion je Spalte. state.board =
-// 6 Reihen (oben->unten) x 7 Spalten, Werte null/0/1/2 oder
-// Sitz-IDs; turn_seat/your_turn/winner/winning_line/draw/
-// last_move wie beim Ludo-State. Die Normalisierung unten
-// nimmt auch columns/cells/grid und rot/gelb-Werte an, damit
+// {action:"place", body:{cell:0..8,row:0..2,column:0..2}}
+// bzw. der vom Server in state.actions vorgegebenen Aktion je
+// Feld. state.board = 3 Reihen (oben->unten) x 3 Spalten,
+// Werte null/"X"/"O" oder Sitz-IDs (Spieler-Index 0 = X und
+// beginnt, 1 = O); turn_seat/your_turn/winner/winning_line/
+// draw/last_move/legal_cells wie beim Vier-gewinnt-State.
+// Die Normalisierung unten nimmt auch cells/grid/flache
+// 9er-Listen/Strings, 1/2-Werte und st.ttt-Spiegel an, damit
 // kleine Backend-Abweichungen das Brett nicht brechen.
+// Vier gewinnt wie Snapshot 56: {action:"drop",
+// body:{column:0..6}}, state.board 6x7 null/Sitz-ID.
 // Brett-Geometrie (11x11): 40 Lauf-Felder als Kreuz, 4 Haeuser
 // in den Ecken (je 4 Plaetze), 4 Zielreihen (je 4 Felder) zur
 // Mitte. Engine-Kodierung (game-engine.js, nur gelesen):
@@ -28,17 +35,20 @@
   var CAT_LABEL = { board: 'Brettspiel' };
 
   var RULES = {
+    'tic-tac-toe': 'Abwechselnd ein freies Feld auf dem 3 × 3-Brett antippen und dein Zeichen setzen: X beginnt, dann O. Wer zuerst 3 eigene Zeichen in einer Reihe hat – waagerecht, senkrecht oder schräg – gewinnt, die Gewinn-Linie leuchtet. Ist das Brett voll und keiner hat drei in einer Reihe, ist es unentschieden. Besetzte Felder gehen nicht mehr.',
     'vier-gewinnt': 'Abwechselnd einen Stein in eine der 7 Spalten werfen – er fällt nach unten auf den tiefsten freien Platz (6 Reihen). Wer zuerst 4 eigene Steine in einer Reihe hat – waagerecht, senkrecht oder schräg – gewinnt. Rot beginnt. Ist das Brett voll und keiner hat vier in einer Reihe, ist es unentschieden. Volle Spalten gehen nicht mehr.',
     ludo: 'Würfeln und Figuren ziehen: Mit einer 6 kommt eine Figur aus dem Haus aufs farbige Einstiegsfeld, dann geht es im Kreis über die 40 Felder des Kreuzbretts. Wer auf ein Feld mit einer fremden Figur zieht, schlägt sie zurück in ihr Haus (auch auf den farbigen Einstiegsfeldern kann man geschlagen werden). Nach einer vollen Runde biegt die Figur in ihre farbige Zielreihe zur Mitte ab. Wer zuerst alle 4 Figuren im Ziel hat, gewinnt. Nur bei einer 6 darf man nochmal würfeln.'
   };
 
   var NOTES = {
+    'tic-tac-toe': 'Echtes Brett mit 3 × 3 Feldern: freies Feld antippen, dein X oder O wird mit Animation gezeichnet. Die Gewinn-Linie wird durch die drei Zeichen gezogen und leuchtet, Unentschieden wird ehrlich angezeigt. Züge und Ergebnis kommen immer vom Server – Bot Tim/Bot Lisa setzt sichtbar selbst und ist klar als Bot erkennbar.',
     'vier-gewinnt': 'Echtes Brett mit 7 Spalten und 6 Reihen: Spalte antippen, der rote oder gelbe Stein fällt mit Animation in die Spalte. Die Gewinnlinie leuchtet, Unentschieden wird ehrlich angezeigt. Züge und Ergebnis kommen immer vom Server – Bot Tim/Bot Lisa wirft sichtbar selbst ein und ist klar als Bot erkennbar.',
     ludo: 'Echtes Kreuzbrett wie auf dem Tisch: 4 Häuser in den Ecken, 40 Felder Laufstrecke, 4 Zielreihen zur Mitte. Jeder würfelt selbst, wenn er dran ist – Bot Tim/Bot Lisa würfelt sichtbar selbst. Würfel-Ergebnis und Züge kommen immer vom Server.'
   };
 
   // Suche: Auch „Ludo“ findet Mensch ärgere dich nicht.
   var ALIASES = {
+    'tic-tac-toe': 'tic tac toe tictactoe drei gewinnt kreuz kreis x o brettspiel felder reihe',
     'vier-gewinnt': 'vier gewinnt connect four 4 gewinnt steine spalten reihen rot gelb brettspiel',
     ludo: 'ludo mensch aergere dich nicht brettspiel wuerfel figuren haus ziel'
   };
@@ -311,15 +321,296 @@
       '<p class="pv-cap">Das echte Brett: 7 Spalten × 6 Reihen, Rot gegen Gelb. ' +
       'Spalte antippen – der Stein fällt nach unten. Vier in einer Reihe gewinnt.</p>';
   }
-  var PREVIEWS = { ludo: ludoPreview, 'vier-gewinnt': c4Preview };
+  // ---- Tic-Tac-Toe (Snapshot 57): echtes 3x3-Brett, X/O ----
+  // Spieler-Index 0 = X (beginnt), 1 = O. Brett immer als
+  // 3 Reihen oben->unten x 3 Spalten, Zelle null | 0 | 1.
+  // Feld-Index 0..8 reihenweise (0 oben links, 8 unten rechts).
+  var TTT_SIZE = 3;
+  var TTT_MARKS = ['X', 'O'];
+  var TTT_COLORS = ['#ff2e88', '#22c8ff'];
+  var TTT_LINES = [[0, 1, 2], [3, 4, 5], [6, 7, 8],
+    [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];
+  var TTT_CELL_NAMES = ['oben links', 'oben Mitte', 'oben rechts',
+    'Mitte links', 'Mitte', 'Mitte rechts',
+    'unten links', 'unten Mitte', 'unten rechts'];
+  // Zeichen je Spieler-Index: Standard X/O. Nur wenn der Server
+  // es ausdruecklich anders sagt (st.marks/symbols oder
+  // players[i].mark/symbol), wird getauscht – nie geraten.
+  function tttMarks(st, players) {
+    var raw = st && (st.marks || st.symbols ||
+      (st.ttt && (st.ttt.marks || st.ttt.symbols)) ||
+      (st.tic_tac_toe && (st.tic_tac_toe.marks || st.tic_tac_toe.symbols)));
+    function normMark(v) {
+      var t = String(v == null ? '' : v).trim().toUpperCase();
+      return t === 'X' || t === '✕' || t === '✖' || t === '×' ? 'X'
+        : t === 'O' || t === '○' || t === '⭕' || t === '0' ? 'O' : null;
+    }
+    if (Array.isArray(raw) && raw.length >= 2) {
+      // ['X','O'] oder Engine-Form [{seat,symbol}, {seat,symbol}]
+      var a = normMark(raw[0] && typeof raw[0] === 'object'
+        ? raw[0].symbol || raw[0].mark : raw[0]);
+      var b = normMark(raw[1] && typeof raw[1] === 'object'
+        ? raw[1].symbol || raw[1].mark : raw[1]);
+      if (a && b && a !== b) return [a, b];
+    }
+    if (raw && typeof raw === 'object' && players && players.length >= 2) {
+      var m0 = normMark(raw[players[0].seat]), m1 = normMark(raw[players[1].seat]);
+      if (m0 && m1 && m0 !== m1) return [m0, m1];
+    }
+    if (players && players.length >= 2) {
+      var p0 = normMark(players[0].mark || players[0].symbol);
+      var p1 = normMark(players[1].mark || players[1].symbol);
+      if (p0 && p1 && p0 !== p1) return [p0, p1];
+      if (p0) return [p0, p0 === 'X' ? 'O' : 'X'];
+      if (p1) return [p1 === 'X' ? 'O' : 'X', p1];
+    }
+    return TTT_MARKS.slice();
+  }
+  function tttCellValue(v, players, marks) {
+    if (v == null || v === '' || v === 0 ||
+        v === '.' || v === '-' || v === '_' || v === false) return null;
+    if (typeof v === 'object')
+      return tttCellValue(v.seat != null ? v.seat
+        : v.player != null ? v.player
+        : v.mark != null ? v.mark
+        : v.symbol != null ? v.symbol : v.value, players, marks);
+    if (v === 1 || v === '1') return 0;
+    if (v === 2 || v === '2') return 1;
+    var t = String(v).trim().toUpperCase();
+    if (t === 'X' || t === '✕' || t === '✖' || t === '×')
+      return marks && marks[0] === 'O' ? 1 : 0;
+    if (t === 'O' || t === '○' || t === '⭕' || t === '0')
+      return marks && marks[0] === 'O' ? 0 : 1;
+    var idx = (players || []).findIndex(function (pl) {
+      return pl && String(pl.seat) === String(v);
+    });
+    return idx === 0 || idx === 1 ? idx : null;
+  }
+  function tttEmptyBoard() {
+    return [[null, null, null], [null, null, null], [null, null, null]];
+  }
+  // Tolerante Board-Normalisierung (siehe API-Annahme oben):
+  // board/grid/field = 3x3 oben->unten, cells/flat = 9 Werte
+  // reihenweise, String = 9 Zeichen oder 3 Zeilen, st.ttt-/
+  // st.tic_tac_toe-Spiegel wie bei Vier gewinnt.
+  function normalizeTttBoard(st) {
+    var board = tttEmptyBoard();
+    if (!st || typeof st !== 'object') return board;
+    var players = Array.isArray(st.players) ? st.players : [];
+    var marks = tttMarks(st, players);
+    var nest = st.ttt || st.tic_tac_toe || st.tictactoe || null;
+    var src = st.board != null ? st.board
+      : nest && nest.board != null ? nest.board
+      : st.grid != null ? st.grid
+      : st.field != null ? st.field
+      : st.cells != null ? st.cells
+      : nest && nest.cells != null ? nest.cells : null;
+    if (typeof src === 'string') {
+      var rows = src.split(/[\/|,\n]/).filter(function (x) { return x.length; });
+      if (rows.length === 1 && rows[0].length === 9) {
+        var flatS = rows[0].split('');
+        src = [flatS.slice(0, 3), flatS.slice(3, 6), flatS.slice(6, 9)];
+      } else src = rows.map(function (row) { return row.split(''); });
+    }
+    if (!Array.isArray(src)) return board;
+    var r, c;
+    if (src.length === 9 && !Array.isArray(src[0])) {
+      for (r = 0; r < 3; r++) for (c = 0; c < 3; c++)
+        board[r][c] = tttCellValue(src[r * 3 + c], players, marks);
+      return board;
+    }
+    for (r = 0; r < Math.min(3, src.length); r++) {
+      var row = Array.isArray(src[r]) ? src[r]
+        : typeof src[r] === 'string' ? src[r].split('') : [];
+      for (c = 0; c < Math.min(3, row.length); c++)
+        board[r][c] = tttCellValue(row[c], players, marks);
+    }
+    return board;
+  }
+  // Gewinn-Linie als [[r,c] x3] oder null (nur Anzeige/Leuchten,
+  // der Server entscheidet Gewinner und Spielende).
+  function tttWinningLine(board) {
+    for (var i = 0; i < TTT_LINES.length; i++) {
+      var line = TTT_LINES[i];
+      var v = board[Math.floor(line[0] / 3)][line[0] % 3];
+      if (v == null) continue;
+      if (line.every(function (cell) {
+        return board[Math.floor(cell / 3)][cell % 3] === v;
+      }))
+        return line.map(function (cell) {
+          return [Math.floor(cell / 3), cell % 3];
+        });
+    }
+    return null;
+  }
+  function normalizeTttWinLine(st, board) {
+    var nest = st && (st.ttt || st.tic_tac_toe || st.tictactoe);
+    var raw = st && (st.winning_line || st.winner_line || st.win_line ||
+      st.winning_cells || st.line ||
+      (nest && (nest.winning_line || nest.line)));
+    if (raw && !Array.isArray(raw) && Array.isArray(raw.cells)) raw = raw.cells;
+    if (Array.isArray(raw) && raw.length >= 3) {
+      var line = raw.slice(0, 3).map(function (cell) {
+        if (Array.isArray(cell)) return [Number(cell[0]), Number(cell[1])];
+        if (cell && typeof cell === 'object') {
+          var row = cell.row != null ? cell.row : cell.r != null ? cell.r : cell.y;
+          var col = cell.col != null ? cell.col
+            : cell.column != null ? cell.column : cell.c != null ? cell.c : cell.x;
+          if (row == null && col == null &&
+              (cell.cell != null || cell.index != null)) {
+            var n0 = Number(cell.cell != null ? cell.cell : cell.index);
+            return Number.isInteger(n0) && n0 >= 0 && n0 < 9
+              ? [Math.floor(n0 / 3), n0 % 3] : [NaN, NaN];
+          }
+          return [Number(row), Number(col)];
+        }
+        var n = Number(cell);
+        return Number.isInteger(n) && n >= 0 && n < 9
+          ? [Math.floor(n / 3), n % 3] : [NaN, NaN];
+      });
+      var valid = line.every(function (cell) {
+        return cell[0] >= 0 && cell[0] < 3 && cell[1] >= 0 &&
+          cell[1] < 3 && board[cell[0]][cell[1]] != null;
+      }) && line.every(function (cell) {
+        return board[cell[0]][cell[1]] === board[line[0][0]][line[0][1]];
+      });
+      if (valid) return line;
+    }
+    return tttWinningLine(board);
+  }
+  function tttIsDraw(st, board, winLine) {
+    var nest = st && (st.ttt || st.tic_tac_toe || st.tictactoe);
+    if (st && (st.draw || st.is_draw || st.drawn || st.result === 'draw' ||
+        (nest && nest.draw))) return true;
+    return !winLine && board.every(function (row) {
+      return row.every(function (v) { return v != null; });
+    });
+  }
+  function tttLastMove(st, board) {
+    var nest = st && (st.ttt || st.tic_tac_toe || st.tictactoe);
+    var raw = st && (st.last_move || st.lastMove || st.last_cell ||
+      (nest && (nest.last_move || nest.last_cell)));
+    if (raw == null) return null;
+    var row = null, col = null;
+    if (Array.isArray(raw)) { row = Number(raw[0]); col = Number(raw[1]); }
+    else if (typeof raw === 'object') {
+      col = raw.column != null ? raw.column : raw.col != null ? raw.col : raw.x;
+      row = raw.row != null ? raw.row : raw.r != null ? raw.r : raw.y;
+      if (row == null && col == null && (raw.cell != null || raw.index != null)) {
+        var n = Number(raw.cell != null ? raw.cell : raw.index);
+        if (Number.isInteger(n) && n >= 0 && n < 9) {
+          row = Math.floor(n / 3); col = n % 3;
+        }
+      } else {
+        col = col == null ? null : Number(col);
+        row = row == null ? null : Number(row);
+      }
+    } else {
+      var n2 = Number(raw);
+      if (Number.isInteger(n2) && n2 >= 0 && n2 < 9) {
+        row = Math.floor(n2 / 3); col = n2 % 3;
+      }
+    }
+    if (!(row >= 0 && row < 3 && col >= 0 && col < 3)) return null;
+    return board[row][col] == null ? null : [row, col];
+  }
+  // Erlaubte Felder vom Server (legal_cells/legal_moves), sonst
+  // alle freien Felder. Rueckgabe immer Feld-Indizes 0..8.
+  function tttLegalCells(st, board) {
+    var nest = st && (st.ttt || st.tic_tac_toe || st.tictactoe);
+    var raw = st && (st.legal_cells || st.legal_moves || st.legal ||
+      (nest && (nest.legal_cells || nest.legal_moves)));
+    var free = [];
+    for (var i = 0; i < 9; i++)
+      if (board[Math.floor(i / 3)][i % 3] == null) free.push(i);
+    if (!Array.isArray(raw)) return free;
+    var out = [];
+    raw.forEach(function (cell) {
+      var n = null;
+      if (cell && typeof cell === 'object') {
+        if (cell.cell != null) n = Number(cell.cell);
+        else if (cell.index != null) n = Number(cell.index);
+        else if (cell.row != null &&
+            (cell.column != null || cell.col != null))
+          n = Number(cell.row) * 3 + Number(cell.column != null ? cell.column : cell.col);
+      } else n = Number(cell);
+      if (Number.isInteger(n) && n >= 0 && n < 9 &&
+          free.indexOf(n) >= 0 && out.indexOf(n) < 0) out.push(n);
+    });
+    return out;
+  }
+  // Server-Aktion fuer ein Feld finden; sonst angenommene
+  // Standard-Aktion {id:"place", body:{cell,row,column}}.
+  function tttActionForCell(actions, cell) {
+    var row = Math.floor(cell / 3), col = cell % 3;
+    var list = (Array.isArray(actions) ? actions : []).map(function (a) {
+      return typeof a === 'string' ? { id: a } : a;
+    }).filter(Boolean);
+    function bodyCell(b) {
+      if (!b) return null;
+      if (b.cell != null) return Number(b.cell);
+      if (b.index != null) return Number(b.index);
+      if (b.field != null) return Number(b.field);
+      if (b.row != null && (b.column != null || b.col != null))
+        return Number(b.row) * 3 + Number(b.column != null ? b.column : b.col);
+      return null;
+    }
+    var exact = list.find(function (a) { return bodyCell(a.body) === cell; });
+    if (exact) return exact;
+    var generic = list.find(function (a) {
+      return ['place', 'move', 'play', 'mark', 'set', 'cell',
+        'tic-tac-toe', 'tictactoe'].indexOf(a.id) >= 0 &&
+        bodyCell(a.body) == null;
+    });
+    if (generic)
+      return { id: generic.id, label: generic.label,
+        body: Object.assign({}, generic.body || {},
+          { cell: cell, row: row, column: col }) };
+    return { id: 'place',
+      label: 'Zeichen auf Feld ' + (cell + 1) + ' setzen',
+      body: { cell: cell, row: row, column: col } };
+  }
+  // X/O als SVG: X = zwei Striche, O = Kreis. Frische Zeichen
+  // werden gezeichnet (Stroke-Animation), alte stehen fest.
+  function tttMarkHtml(mark, cls) {
+    var inner = mark === 'X'
+      ? '<line class="ttt-stroke s1" x1="24" y1="24" x2="76" y2="76"/>' +
+        '<line class="ttt-stroke s2" x1="76" y1="24" x2="24" y2="76"/>'
+      : '<circle class="ttt-stroke" cx="50" cy="50" r="27"/>';
+    return '<svg class="ttt-mark ' + (mark === 'X' ? 'x' : 'o') +
+      (cls ? ' ' + cls : '') + '" viewBox="0 0 100 100" aria-hidden="true" ' +
+      'focusable="false">' + inner + '</svg>';
+  }
+  // Vorschau: echtes 3x3-Brett in klein (reine Anzeige mit
+  // Beispiel-Zeichen + Gewinn-Linie, kein echter Spielstand).
+  function tttPreview() {
+    var demo = [0, 1, 0, null, 0, 1, 1, null, 0];
+    var html = '<div class="pv-ttt" aria-hidden="true">';
+    demo.forEach(function (v, i) {
+      var win = i === 0 || i === 4 || i === 8;
+      html += '<span class="pv-ttt-cell' + (win ? ' win' : '') + '">' +
+        (v == null ? '' : tttMarkHtml(TTT_MARKS[v], win ? 'win' : '')) +
+        '</span>';
+    });
+    html += '<svg class="pv-ttt-line" viewBox="0 0 300 300" aria-hidden="true">' +
+      '<line x1="28" y1="28" x2="272" y2="272"/></svg></div>';
+    return html +
+      '<p class="pv-cap">Das echte Brett: 3 × 3 Felder, X gegen O. ' +
+      'Freies Feld antippen – drei in einer Reihe gewinnt, die Linie leuchtet.</p>';
+  }
+  var PREVIEWS = { ludo: ludoPreview, 'vier-gewinnt': c4Preview,
+    'tic-tac-toe': tttPreview };
 
-  // Snapshot 56: Genau zwei Spiele - Mensch ärgere dich nicht
-  // (Snapshot 55, unveraendert) und Vier gewinnt (komplett neu).
-  // Alle anderen Spiele bleiben gelöscht, bis sie einzeln fertig
-  // neu gebaut wieder reinkommen. Vier gewinnt steht fest hier
-  // im Spiele-Raum (games/), damit es unabhaengig davon da ist,
-  // ob die Live-Quelle es schon listet; ein Live-Eintrag darf
-  // nur das Symbol liefern, nie ein drittes Spiel einschleusen.
+  // Snapshot 57: Genau drei Spiele - Mensch ärgere dich nicht
+  // (Snapshot 55), Vier gewinnt (Snapshot 56) und Tic-Tac-Toe
+  // (komplett neu). Alle anderen Spiele bleiben gelöscht, bis
+  // sie einzeln fertig neu gebaut wieder reinkommen. Alle drei
+  // stehen fest hier im Spiele-Raum (games/), damit sie
+  // unabhaengig davon da sind, ob die Live-Quelle sie schon
+  // listet; ein Live-Eintrag darf nur das Symbol liefern, nie
+  // ein viertes Spiel einschleusen. Live-kompatibel: dieselbe
+  // Spiel-ID "tic-tac-toe" und dieselben Felder (type/title/
+  // icon/min/max/category) wie die Live-Liste.
   var liveGames = Array.isArray(window.FLIVANTO_LIVE_GAMES)
     ? window.FLIVANTO_LIVE_GAMES : [];
   function liveIcon(type, fallback) {
@@ -330,14 +621,30 @@
     { type: 'ludo', title: 'Mensch ärgere dich nicht',
       icon: liveIcon('ludo', '🎲'), min: 2, max: 4, category: 'board' },
     { type: 'vier-gewinnt', title: 'Vier gewinnt',
-      icon: liveIcon('vier-gewinnt', '🔴'), min: 2, max: 2, category: 'board' }
+      icon: liveIcon('vier-gewinnt', '🔴'), min: 2, max: 2, category: 'board' },
+    { type: 'tic-tac-toe', title: 'Tic-Tac-Toe',
+      icon: liveIcon('tic-tac-toe', '❌'), min: 2, max: 2, category: 'board' }
   ];
+  // Nur diese drei Spiele sind im Spiele-Raum erlaubt – alles
+  // andere (alter Raum, fremde Liste) ist ehrlich "entfernt".
+  function isKnownGameType(type) {
+    return games.some(function (g) { return g.type === type; });
+  }
+  // Was beim Bot-Platz-Uebernehmen erhalten bleibt, je Spiel.
+  function seatKeepWord(type) {
+    return type === 'vier-gewinnt' ? 'Steine'
+      : type === 'tic-tac-toe' ? 'Zeichen (X/O)' : 'Figuren';
+  }
   function validateCatalog(list) {
-    return Array.isArray(list) && list.length === 2 &&
+    return Array.isArray(list) && list.length === 3 &&
       list[0].type === 'ludo' && !!list[0].title && !!RULES.ludo &&
       list[0].min === 2 && list[0].max === 4 &&
       list[1].type === 'vier-gewinnt' && !!list[1].title &&
-      !!RULES['vier-gewinnt'] && list[1].min === 2 && list[1].max === 2;
+      !!RULES['vier-gewinnt'] && list[1].min === 2 && list[1].max === 2 &&
+      list[2].type === 'tic-tac-toe' && !!list[2].title &&
+      !!RULES['tic-tac-toe'] && list[2].min === 2 && list[2].max === 2 &&
+      Object.keys(RULES).length === 3 &&
+      Object.keys(PREVIEWS).length === 3;
   }
   var catalogOk = validateCatalog(games);
   var cat = 'all';
@@ -404,7 +711,7 @@
   window.FLIVANTO_GAMES_ROOM.parseGameHash = parseGameHash;
   window.FLIVANTO_GAMES_ROOM.aliases = ALIASES;
   window.FLIVANTO_GAMES_ROOM.previewTypes = Object.keys(PREVIEWS);
-  // Test-Haken: genau 2 Spiele, Regeln und Katalog-Zustand.
+  // Test-Haken: genau 3 Spiele, Regeln und Katalog-Zustand.
   window.FLIVANTO_GAMES_ROOM.catalogOk = catalogOk;
   window.FLIVANTO_GAMES_ROOM.gameTypes = games.map(function (g) { return g.type; });
   window.FLIVANTO_GAMES_ROOM.ruleTypes = Object.keys(RULES);
@@ -429,7 +736,7 @@
     render();
     $('gameSearch').focus();
   };
-  // Kategorie-Chips mit echten Anzahlen (Alle 2, Brettspiel 2).
+  // Kategorie-Chips mit echten Anzahlen (Alle 3, Brettspiel 3).
   var chips = $('catChips');
   chips.innerHTML = CATS.map(function (c) {
     var n = c[0] === 'all' ? games.length
@@ -498,7 +805,7 @@
       '<button type="button" class="back" id="detailClose">✕ Schließen</button>' +
       '<p class="detail-ico" aria-hidden="true">' + esc(g.icon) + '</p>' +
       '<h2>' + esc(g.title) + '</h2>' +
-      '<p class="meta">' + g.min + '–' + g.max + ' Spieler · ' + esc(CAT_LABEL[g.category] || g.category) + ' · eines von 2 Spielen im Spiele-Raum · im Live oder im Raum ohne Live</p>' +
+      '<p class="meta">' + g.min + '–' + g.max + ' Spieler · ' + esc(CAT_LABEL[g.category] || g.category) + ' · eines von 3 Spielen im Spiele-Raum · im Live oder im Raum ohne Live</p>' +
       '<p class="rule"><strong>So geht’s:</strong> ' + esc(RULES[g.type] || 'Regel wird im Live erklärt.') + '</p>' +
       (preview ? '<div class="preview">' + preview + '</div>' : '') +
       (NOTES[g.type] ? '<p class="note">ℹ️ ' + esc(NOTES[g.type]) + '</p>' : '') +
@@ -590,6 +897,10 @@
       }
       shareOrCopy($('detailLink'), '🔗 Link zu diesem Spiel teilen', gameLink, gameLink);
     };
+    // Detail-Knoepfe: Raum fuer genau dieses Spiel vorbereiten
+    // bzw. ins Live (Live-Auswahl kennt dieselben Spiel-IDs).
+    $('detailRoom').onclick = function () { setupRoomFor(g.type); };
+    $('detailLive').onclick = goLive;
     if (!noScroll) {
       var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       el.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
@@ -613,7 +924,7 @@
     currentList = catalogOk ? filterGames(games, { q: q, cat: cat }) : [];
     var list = currentList;
     $('gameCount').textContent = catalogOk
-      ? list.length + ' von 2 Spielen · Mensch ärgere dich nicht + Vier gewinnt · im Live oder Raum ohne Live (Bot Tim/Bot Lisa als KI-Füller möglich, klar gekennzeichnet)'
+      ? list.length + ' von 3 Spielen · Mensch ärgere dich nicht + Vier gewinnt + Tic-Tac-Toe · im Live oder Raum ohne Live (Bot Tim/Bot Lisa als KI-Füller möglich, klar gekennzeichnet)'
       : '⚠️ Spiele konnten nicht geladen werden – Seite neu laden.';
     // 226: Aktive Filter ehrlich zählen + Reset direkt in den Tools
     // (vorher gab es Reset nur im Leerzustand).
@@ -622,7 +933,7 @@
     if (cat !== 'all') activeNames.push('Kategorie ' + (CAT_LABEL[cat] || cat));
     var active = activeNames.length;
     $('activeFilters').textContent = catalogOk && active
-      ? 'Aktiv: ' + activeNames.join(' · ') + ' – ' + list.length + ' von 2 Spielen sichtbar.'
+      ? 'Aktiv: ' + activeNames.join(' · ') + ' – ' + list.length + ' von 3 Spielen sichtbar.'
       : '';
     $('resetFilters').hidden = !catalogOk || !active;
     $('gameEmpty').hidden = list.length > 0;
@@ -632,7 +943,7 @@
     $('resetSearch').hidden = !catalogOk;
     $('emptyText').textContent = !catalogOk
       ? 'Spiele konnten nicht geladen werden.'
-      : 'Kein Spiel gefunden. Hier gibt es aktuell nur Mensch ärgere dich nicht und Vier gewinnt – Suche ändern oder Filter zurücksetzen.';
+      : 'Kein Spiel gefunden. Hier gibt es aktuell nur Mensch ärgere dich nicht, Vier gewinnt und Tic-Tac-Toe – Suche ändern oder Filter zurücksetzen.';
     $('gameGrid').innerHTML = list.map(function (g) {
       return '<article class="game">' +
         '<span class="ico" aria-hidden="true">' + esc(g.icon) + '</span>' +
@@ -642,7 +953,9 @@
         '<span class="rule">' + esc(RULES[g.type] || '') + '</span>' +
         '<span class="fit">' + (g.type === 'vier-gewinnt'
           ? '🔴🟡 Echtes Brett 7 × 6 · 2 Spieler'
-          : '🎲 Echtes Kreuzbrett · 2–4 Spieler') + '</span>' +
+          : g.type === 'tic-tac-toe'
+            ? '❌⭕ Echtes Brett 3 × 3 · X gegen O · 2 Spieler'
+            : '🎲 Echtes Kreuzbrett · 2–4 Spieler') + '</span>' +
         '<span class="cardbtns">' +
         '<button type="button" class="detailbtn" data-detail="' + esc(g.type) + '"' +
         ' aria-controls="gameDetail" aria-expanded="' + (currentDetail === g.type) +
@@ -998,7 +1311,7 @@
           ? (room.status === 'playing' && p.seat
             ? '<button type="button" class="detailbtn" data-takeover-seat="' + esc(p.seat) +
               '" data-focus-key="takeover-' + esc(p.seat) + '" data-takeover-bot="' + esc(botName(p)) + '">Platz von ' + esc(botName(p)) +
-              ' übernehmen (Punkte/' + (room.gameType === 'vier-gewinnt' ? 'Steine' : 'Figuren') + ' bleiben)</button>'
+              ' übernehmen (Punkte/' + seatKeepWord(room.gameType) + ' bleiben)</button>'
             : '<button type="button" class="detailbtn" data-focus-key="takeover-wait" data-takeover-seat="" data-takeover-bot="">' +
               'Bot-Platz übernehmen (ein Bot weniger)</button>') : '') + '</li>';
     }).join('');
@@ -1024,11 +1337,11 @@
       $('hostAiStrength').value = room.aiStrength === 'leicht' ? 'leicht' : 'normal';
     }
     var startBtn = $('roomStart');
-    startBtn.disabled = (room.gameType !== 'ludo' && room.gameType !== 'vier-gewinnt') || room.status !== 'waiting' || !isHost || seated.length < 2;
+    startBtn.disabled = !isKnownGameType(room.gameType) || room.status !== 'waiting' || !isHost || seated.length < 2;
     startBtn.textContent = room.status === 'playing' ? 'Spiel läuft'
       : room.status === 'finished' ? 'Raum beendet'
       : !isHost ? 'Nur der Host startet'
-      : (room.gameType !== 'ludo' && room.gameType !== 'vier-gewinnt') ? 'Spiel entfernt – neuen Raum erstellen'
+      : !isKnownGameType(room.gameType) ? 'Spiel entfernt – neuen Raum erstellen'
       : seated.length < 2 ? 'Spiel starten (noch zu wenige Spieler)' : 'Spiel starten';
     // 525: Rollenwechsel ehrlich nach Server-Regeln.
     var sw = $('roomRoleSwitch'), swLabel = '';
@@ -1042,7 +1355,7 @@
     $('roomEnd').hidden = !(isHost && room.status !== 'finished');
     var rematch = $('roomRematch');
     if (rematch) rematch.hidden = room.status !== 'finished' ||
-      (room.gameType !== 'ludo' && room.gameType !== 'vier-gewinnt');
+      !isKnownGameType(room.gameType);
     $('roomLeave').textContent = isHost && room.status !== 'finished'
       ? 'Raum verlassen (beendet ihn für alle)' : 'Raum verlassen';
     renderGameState(room, me);
@@ -1561,13 +1874,264 @@
       }
     }
   }
+  // ---- Tic-Tac-Toe-Spielstand im Raum (Snapshot 57) ----
+  // Echtes 3x3-Brett: jedes Feld ist ein Knopf, eigenes Zeichen
+  // selbst setzen (antippen oder Taste 1-9), frische Zeichen
+  // (eigener Zug UND Bot-Antwort) werden gezeichnet animiert,
+  // Gewinn-Linie wird durch die 3 Zeichen gezogen + leuchtet.
+  var tttPrevRoom = '', tttPrevBoard = null, tttAnimUntil = {},
+    tttConfettiKey = '';
+  function tttBoardHtml(st, board, marks, winLine, last, canPlay, myIdx, animSet) {
+    var winSet = {};
+    (winLine || []).forEach(function (cell) {
+      winSet[cell[0] + ',' + cell[1]] = true;
+    });
+    var counts = [0, 0];
+    board.forEach(function (row) {
+      row.forEach(function (v) { if (v != null) counts[v]++; });
+    });
+    var legal = tttLegalCells(st, board);
+    var html = '<div class="ttt-board" data-ttt-board="1" tabindex="0" role="group" ' +
+      'aria-label="Tic-Tac-Toe-Brett, 3 mal 3 Felder. ' + marks[0] + ' hat ' +
+      counts[0] + ' Zeichen, ' + marks[1] + ' hat ' + counts[1] + ' Zeichen.' +
+      (canPlay ? ' Freies Feld antippen oder Taste 1 bis 9, um dein ' +
+        marks[myIdx] + ' zu setzen.' : '') + '">' +
+      '<div class="ttt-grid">';
+    for (var r = 0; r < 3; r++) for (var c = 0; c < 3; c++) {
+      var v = board[r][c], key = r + ',' + c, cell = r * 3 + c;
+      var enabled = canPlay && v == null && legal.indexOf(cell) >= 0;
+      html += '<button type="button" class="ttt-cell' +
+        (winSet[key] ? ' win' : '') +
+        (last && last[0] === r && last[1] === c ? ' last' : '') +
+        '" data-ttt-cell="' + cell + '" data-focus-key="ttt-cell-' + cell + '"' +
+        (enabled ? '' : ' disabled') +
+        ' aria-label="Feld ' + (cell + 1) + ' (' + TTT_CELL_NAMES[cell] + '): ' +
+        (v != null ? marks[v] + (winSet[key] ? ', Gewinn-Linie' : '')
+          : enabled ? 'frei – antippen, dein ' + marks[myIdx] + ' setzen'
+          : 'frei') + '">';
+      if (v != null)
+        html += tttMarkHtml(marks[v],
+          (winSet[key] ? 'win ' : '') + (animSet[key] ? 'draw' : ''));
+      else if (enabled)
+        html += tttMarkHtml(marks[myIdx], 'ghost');
+      html += '</button>';
+    }
+    html += '</div>';
+    if (winLine && winLine.length === 3) {
+      // Linie durch die Mittelpunkte der 3 Gewinn-Felder,
+      // leicht ueber die aeusseren Felder hinaus verlängert.
+      var pts = winLine.map(function (cell) {
+        return [(cell[1] + 0.5) * 100, (cell[0] + 0.5) * 100];
+      });
+      var dx = pts[2][0] - pts[0][0], dy = pts[2][1] - pts[0][1];
+      var len = Math.hypot(dx, dy) || 1, ext = 34;
+      var x1 = pts[0][0] - dx / len * ext, y1 = pts[0][1] - dy / len * ext;
+      var x2 = pts[2][0] + dx / len * ext, y2 = pts[2][1] + dy / len * ext;
+      html += '<svg class="ttt-winline" viewBox="0 0 300 300" aria-hidden="true" ' +
+        'focusable="false"><line x1="' + x1.toFixed(1) + '" y1="' + y1.toFixed(1) +
+        '" x2="' + x2.toFixed(1) + '" y2="' + y2.toFixed(1) + '"/></svg>';
+    }
+    return html + '</div>';
+  }
+  function renderTicTacToeState(room, me) {
+    var box = $('gameActions'), st = room.state || {};
+    var isPlayer = !!(me && !me.spectator);
+    if (room.status === 'playing' && !room.state) {
+      box.innerHTML = '<p class="roomhint">❌ Spielstand wird vom Server geladen …</p>';
+      return;
+    }
+    var players = Array.isArray(st.players) && st.players.length
+      ? st.players.slice(0, 2)
+      : (room.players || []).filter(function (x) { return !x.spectator; })
+          .slice(0, 2).map(function (x) { return { seat: x.seat }; });
+    var marks = tttMarks(st, players);
+    var board = normalizeTttBoard(Object.assign({}, st, { players: players }));
+    var winLine = normalizeTttWinLine(st, board);
+    var draw = tttIsDraw(st, board, winLine);
+    var winner = room.winner || st.winner ||
+      (st.winner_seat ? { seat: st.winner_seat } : null);
+    if (!winner && winLine && (room.status === 'finished' || st.game_over)) {
+      var wp = players[board[winLine[0][0]][winLine[0][1]]];
+      if (wp) winner = { seat: wp.seat };
+    }
+    var finished = room.status === 'finished' || !!st.game_over || !!winner || draw;
+    var last = tttLastMove(st, board);
+    var myIdx = players.findIndex(function (pl) {
+      return room.mySeat != null && String(pl.seat) === String(room.mySeat);
+    });
+    var actions = Array.isArray(st.actions) ? st.actions : [];
+    var myTurn = room.status === 'playing' && !finished && isPlayer && myIdx >= 0 &&
+      (!!st.your_turn ||
+        (st.turn_seat != null && String(st.turn_seat) === String(room.mySeat)) ||
+        (st.turn_seat == null && !st.your_turn && actions.some(function (a) {
+          return a && ['place', 'move', 'play', 'mark', 'set', 'cell']
+            .indexOf(a.id) >= 0;
+        })));
+    var canPlay = myTurn && !roomBusy;
+    // Zeichen-Animation nur fuer wirklich neue Zeichen seit dem
+    // letzten echten Stand (eigener Zug UND Bot-Antwort; beim
+    // ersten Betreten wird nichts gezeichnet). Zeitfenster,
+    // damit ein sofortiges Neu-Rendern sie nicht abschneidet.
+    var animSet = {};
+    if (tttPrevRoom !== String(room.id) || !tttPrevBoard) {
+      tttPrevRoom = String(room.id); tttAnimUntil = {};
+    } else if (!reducedMotion()) {
+      var fresh = 0;
+      for (var r = 0; r < 3; r++) for (var c = 0; c < 3; c++)
+        if (tttPrevBoard[r][c] == null && board[r][c] != null)
+          tttAnimUntil[r + ',' + c] = Date.now() + 900 + (fresh++) * 260;
+    }
+    tttPrevBoard = board.map(function (row) { return row.slice(); });
+    Object.keys(tttAnimUntil).forEach(function (k) {
+      if (tttAnimUntil[k] > Date.now()) animSet[k] = true;
+      else delete tttAnimUntil[k];
+    });
+    var html = '<div class="gamestate" aria-live="polite">';
+    html += '<p class="gamemsg">' + esc(st.message ||
+      (room.status === 'waiting'
+        ? '❌⭕ Tic-Tac-Toe: ' + marks[0] + ' beginnt, sobald der Host startet.'
+        : 'Tic-Tac-Toe läuft.')) + '</p>';
+    if (room.status === 'playing' && st.turn_seat && !finished) {
+      var turnPerson = seatPerson(room, st.turn_seat);
+      var turnBot = !!(turnPerson && (turnPerson.kind === 'ai' || turnPerson.is_ai));
+      var turnIdx = players.findIndex(function (pl) {
+        return String(pl.seat) === String(st.turn_seat);
+      });
+      html += '<p class="turnbanner' + (myTurn ? ' mine' : '') + '">' +
+        avatarHtml(turnPerson, true) +
+        (turnIdx >= 0
+          ? '<span class="ttt-chip ' + (marks[turnIdx] === 'X' ? 'x' : 'o') +
+            '" aria-hidden="true">' + marks[turnIdx] + '</span>' : '') +
+        '<span>' + (myTurn
+          ? '<strong>👉 Du bist dran (' + marks[myIdx] +
+            ')</strong> – freies Feld antippen, dein Zeichen wird gesetzt!'
+          : esc(seatLabel(room, st.turn_seat)) +
+            (turnIdx >= 0 ? ' (' + marks[turnIdx] + ')' : '') +
+            (turnBot
+              ? ' setzt selbst<span class="thinkdots" aria-hidden="true"><i>.</i><i>.</i><i>.</i></span>'
+              : ' ist dran …')) + '</span></p>';
+    }
+    if (room.status === 'waiting')
+      html += '<p class="roomhint">❌⭕ Nach dem Start: 3 × 3 Felder, ' +
+        'freies Feld antippen und dein X oder O wird gezeichnet. Drei in einer Reihe ' +
+        '(waagerecht, senkrecht oder schräg) gewinnt, besetzte Felder gehen nicht. ' +
+        'Bot Tim/Bot Lisa setzt sichtbar selbst, klar als Bot erkennbar.</p>';
+    html += boardWrap(
+      tttBoardHtml(st, board, marks, winLine, last, canPlay, myIdx, animSet),
+      'Tic-Tac-Toe-Brett');
+    var legend = players.map(function (pl, pi) {
+      var n = board.reduce(function (sum, row) {
+        return sum + row.filter(function (v) { return v === pi; }).length;
+      }, 0);
+      return '<span class="person inline">' + avatarHtml(seatPerson(room, pl.seat), true) +
+        '<span class="ttt-chip ' + (marks[pi] === 'X' ? 'x' : 'o') +
+        '" aria-hidden="true">' + marks[pi] + '</span>' +
+        esc(marks[pi] + ' · ' + seatLabel(room, pl.seat)) +
+        ' (' + n + (n === 1 ? ' Zeichen' : ' Zeichen') + ')' +
+        (pi === myIdx ? ' (du)' : '') + '</span>';
+    }).join(' · ');
+    html += '<p class="roomhint">Spieler: ' + (legend || 'noch keine Spieler') +
+      (canPlay ? ' <strong>Freies Feld antippen (oder Taste 1–9): dein ' +
+        marks[myIdx] + ' wird gesetzt.</strong>' : '') + '</p>';
+    if (draw && finished)
+      html += '<p class="gamewinner winner-pop"><span class="trophy" aria-hidden="true">🤝</span>' +
+        '<span>Unentschieden – Brett voll, keiner hat drei in einer Reihe. ' +
+        'Revanche geht unten mit einem Tipp 🔁</span></p>';
+    else if (winner)
+      html += '<p class="gamewinner person winner-pop">' +
+        '<span class="trophy" aria-hidden="true">✨</span>' +
+        avatarHtml(seatPerson(room, winner.seat, winner)) +
+        '<span>🏆 Gewinner: ' + esc(seatLabel(room, winner.seat)) +
+        ' – die Gewinn-Linie leuchtet. Revanche geht unten mit einem Tipp 🔁</span></p>';
+    else if (room.status === 'finished')
+      html += '<p class="gamewinner">🏁 Spiel beendet.</p>';
+    var ranking = room.ranking || st.ranking;
+    if (ranking && ranking.length && finished)
+      html += '<ol class="gameranking" aria-label="Rangliste">' + ranking.map(function (rk) {
+        return '<li' + (rk.rank === 1 ? ' class="rank-gold"' : '') + '><span class="person">' +
+          avatarHtml(seatPerson(room, rk.seat, rk), true) +
+          '<span>' + esc(rk.rank) + '. ' + esc(seatLabel(room, rk.seat)) +
+          ' – ' + esc(rk.score) + ' Punkte' + (rk.seat === room.mySeat ? ' (du)' : '') +
+          '</span></span></li>';
+      }).join('') + '</ol>';
+    if (finished && room.status === 'finished')
+      html += '<div class="roombtns"><button type="button" class="playbtn" ' +
+        'data-ttt-rematch="1" data-focus-key="ttt-rematch">🔁 Revanche: neuen Raum, gleiches Spiel</button></div>';
+    if (room.status === 'playing' && me && me.spectator)
+      html += '<p class="roomhint">👁 Du bist Zuschauer: zusehen + Chat. Mitspielen geht über ' +
+        '„Bot-Platz übernehmen“ an einem Bot-Platz oben – Punkte und Zeichen (X/O) des Platzes bleiben.</p>';
+    else if (room.status === 'playing' && !me)
+      html += '<p class="roomhint">Du bist noch nicht Mitglied – erst als Zuschauer beitreten, ' +
+        'dann kannst du einen Bot-Platz übernehmen.</p>';
+    else if (room.status === 'playing' && !myTurn && isPlayer)
+      html += '<p class="roomhint">Gerade kein Zug für dich – der Stand aktualisiert sich automatisch.</p>';
+    // Zusatz-Aktionen des Servers (z. B. Host: Spiel beenden);
+    // die Feld-Zuege selbst sind die Feld-Knoepfe oben.
+    var otherActions = actions.map(function (a, i) { return { a: a, i: i }; })
+      .filter(function (x) {
+        var a = x.a || {}, b = a.body || {};
+        return a.id && ['place', 'move', 'play', 'mark', 'set', 'cell',
+          'tic-tac-toe', 'tictactoe'].indexOf(a.id) < 0 &&
+          b.cell == null && b.index == null && b.row == null;
+      });
+    if (room.status === 'playing' && otherActions.length)
+      html += '<div class="roombtns">' + otherActions.map(function (x) {
+        return '<button type="button" class="detailbtn" data-ttt-action="' + x.i +
+          '" data-focus-key="ttt-action-' + esc(x.a.id) + '"' +
+          (roomBusy ? ' disabled' : '') + '>' + esc(x.a.label || x.a.id) + '</button>';
+      }).join('') + '</div>';
+    html += '</div>';
+    box.innerHTML = html;
+    function placeOnCell(cell) {
+      if (!canPlay || roomBusy) return;
+      if (board[Math.floor(cell / 3)][cell % 3] != null) return;
+      if (tttLegalCells(st, board).indexOf(cell) < 0) return;
+      sendGameAction(tttActionForCell(actions, cell));
+    }
+    box.querySelectorAll('[data-ttt-cell]').forEach(function (b) {
+      b.onclick = function () { placeOnCell(Number(b.dataset.tttCell)); };
+    });
+    var boardEl = box.querySelector('[data-ttt-board]');
+    if (boardEl) boardEl.addEventListener('keydown', function (e) {
+      var cell = Number(e.key) - 1;
+      if (cell >= 0 && cell < 9) { e.preventDefault(); placeOnCell(cell); }
+    });
+    box.querySelectorAll('[data-ttt-action]').forEach(function (b) {
+      b.onclick = function () { return sendGameAction(actions[Number(b.dataset.tttAction)]); };
+    });
+    var rematch = box.querySelector('[data-ttt-rematch]');
+    if (rematch) rematch.onclick = function () {
+      var target = $('roomRematch');
+      if (target && !target.hidden) target.click();
+    };
+    wireBoardView(box, 'input,.ttt-cell');
+    // Gewinnen: Konfetti nur bei echtem Server-Gewinner, einmalig.
+    if (winner && room.status === 'finished' && !reducedMotion()) {
+      var key2 = room.id + ':' + winner.seat;
+      if (tttConfettiKey !== key2) {
+        tttConfettiKey = key2;
+        var conf = document.createElement('div');
+        conf.className = 'confetti'; conf.setAttribute('aria-hidden', 'true');
+        for (var ci = 0; ci < 60; ci++) {
+          var piece = document.createElement('span');
+          piece.style.left = Math.random() * 100 + '%';
+          piece.style.background = TTT_COLORS[ci % 2];
+          piece.style.animationDelay = (Math.random() * 0.6) + 's';
+          conf.appendChild(piece);
+        }
+        document.body.appendChild(conf);
+        setTimeout(function () { conf.remove(); }, 3600);
+      }
+    }
+  }
   function renderGameState(room, me) {
     var box = $('gameActions'), st = room.state;
     if (room.gameType === 'vier-gewinnt') { renderConnect4State(room, me); return; }
+    if (room.gameType === 'tic-tac-toe') { renderTicTacToeState(room, me); return; }
     if (room.gameType !== 'ludo') {
       box.innerHTML = '<p class="roomhint">⚠️ Dieses Spiel ist im Spiele-Raum entfernt. ' +
-        'Aktuell gibt es hier nur <strong>Mensch ärgere dich nicht</strong> und ' +
-        '<strong>Vier gewinnt</strong> – bitte Raum verlassen ' +
+        'Aktuell gibt es hier nur <strong>Mensch ärgere dich nicht</strong>, ' +
+        '<strong>Vier gewinnt</strong> und <strong>Tic-Tac-Toe</strong> – bitte Raum verlassen ' +
         'und oben einen neuen Raum erstellen. Andere Spiele kommen erst wieder rein, ' +
         'wenn sie einzeln fertig neu gebaut sind.</p>';
       return;
@@ -1895,7 +2459,7 @@
       setRoom(d, true);
       roomMsg('✓ Du hast den Platz von ' + (d.replaced_bot || botLabel || 'einem Bot') +
         ' übernommen – Punkte, ' +
-        (currentRoom && currentRoom.gameType === 'vier-gewinnt' ? 'Steine' : 'Figuren') +
+        seatKeepWord(currentRoom && currentRoom.gameType) +
         ' und Spielstand bleiben, das Spiel läuft weiter.');
     } catch (e) {
       roomError(e, botLabel ? 'Platz von ' + botLabel + ' übernehmen' : 'Bot-Platz übernehmen');
@@ -1928,12 +2492,12 @@
       var d = await roomApi('', 'GET');
       publicRoomsLoaded = true;
       var rooms = (d.rooms || []).filter(function (r) {
-        return r.game_type === 'ludo' || r.game_type === 'vier-gewinnt';
+        return isKnownGameType(r.game_type);
       });
       $('publicRoomsHint').textContent = rooms.length
         ? rooms.length + (rooms.length === 1 ? ' öffentlicher Raum' : ' öffentliche Räume') +
-          ' (echte Räume vom Server: Mensch ärgere dich nicht / Vier gewinnt' + (d.truncated ? ', Liste gekürzt' : '') + ').'
-        : 'Gerade keine öffentlichen Räume offen (Mensch ärgere dich nicht / Vier gewinnt). Erstelle einen mit Sichtbarkeit „Öffentlich“ oder tritt per Code bei.';
+          ' (echte Räume vom Server: Mensch ärgere dich nicht / Vier gewinnt / Tic-Tac-Toe' + (d.truncated ? ', Liste gekürzt' : '') + ').'
+        : 'Gerade keine öffentlichen Räume offen (Mensch ärgere dich nicht / Vier gewinnt / Tic-Tac-Toe). Erstelle einen mit Sichtbarkeit „Öffentlich“ oder tritt per Code bei.';
       $('publicRooms').innerHTML = rooms.map(function (r) {
         var g = games.find(function (x) { return x.type === r.game_type; });
         var bots = r.ai_fillers || 0;
@@ -1997,8 +2561,8 @@
     for (var n = g.min; n <= g.max; n++)
       html += '<option value="' + n + '">' + n + ' Spielerplätze</option>';
     sel.innerHTML = html;
-    // Vier gewinnt: genau 2 Plätze. Mensch ärgere dich nicht:
-    // letzte Wahl merken, Standard 4.
+    // Vier gewinnt + Tic-Tac-Toe: genau 2 Plätze. Mensch ärgere
+    // dich nicht: letzte Wahl merken, Standard 4.
     sel.value = prev >= g.min && prev <= g.max ? prev
       : Math.min(g.max, Math.max(g.min, 4));
     roomMaxByGame[g.type] = Number(sel.value);
@@ -2238,12 +2802,13 @@
   document.addEventListener('visibilitychange', function () {
     if (!document.hidden && currentRoom) pollRoom();
   });
-  // Selbsttest auf diesem Gerät: genau 2 Spiele (Mensch ärgere
-  // dich nicht + Vier gewinnt), Raum-Auswahl, Kreuzbrett-
-  // Geometrie (40 Lauf-Felder, 16 Hausplätze, 16 Zielfelder)
-  // und Vier-gewinnt-Logik (7x6, Landereihe, Gewinnlinien in
-  // alle Richtungen, Unentschieden, volle Spalte).
-  // Kein Server-Test, kein Fake.
+  // Selbsttest auf diesem Gerät: genau 3 Spiele (Mensch ärgere
+  // dich nicht + Vier gewinnt + Tic-Tac-Toe), Raum-Auswahl,
+  // Kreuzbrett-Geometrie (40 Lauf-Felder, 16 Hausplätze, 16
+  // Zielfelder), Vier-gewinnt-Logik (7x6, Landereihe,
+  // Gewinnlinien, Unentschieden, volle Spalte) und Tic-Tac-Toe-
+  // Logik (3x3, alle 8 Gewinn-Linien, Unentschieden, besetztes
+  // Feld, Normalisierung, Feld-Aktion). Kein Server-Test.
   function selfTest() {
     var roomSel = $('roomGame');
     var roomOpts = Array.from(roomSel.options || []).map(function (o) { return o.value; });
@@ -2303,14 +2868,44 @@
           ['a','b',null,null,null,null,null]] })[5][0] === 0 &&
       c4ActionForColumn([{ id: 'drop', body: { column: 4 } }], 4).body.column === 4 &&
       c4ActionForColumn([], 6).body.column === 6;
-    var ok = catalogOk && games.length === 2 &&
+    // Tic-Tac-Toe: Brett-Logik gegen bekannte Faelle pruefen.
+    function tttBoardWith(cells) {
+      var b = tttEmptyBoard();
+      cells.forEach(function (cell) {
+        b[Math.floor(cell[0] / 3)][cell[0] % 3] = cell[1];
+      });
+      return b;
+    }
+    var tttLinesOk = TTT_LINES.every(function (line) {
+      var b = tttBoardWith(line.map(function (cell) { return [cell, 0]; }));
+      var w = tttWinningLine(b);
+      return !!w && w.length === 3;
+    });
+    var tttDrawBoard = normalizeTttBoard({ board: 'XOX/XOO/OXX' });
+    var tttOk = TTT_SIZE === 3 && TTT_LINES.length === 8 && tttLinesOk &&
+      !tttWinningLine(tttBoardWith([[0, 0], [1, 0], [3, 1]])) &&
+      tttIsDraw({}, tttDrawBoard, tttWinningLine(tttDrawBoard)) &&
+      tttIsDraw({ draw: true }, tttEmptyBoard(), null) &&
+      normalizeTttBoard({ players: [{ seat: 'a' }, { seat: 'b' }],
+        board: [['a', 'b', null], [null, 'X', null], [null, null, 'O']] })[0][0] === 0 &&
+      normalizeTttBoard({ cells: ['X', null, null, null, 'O', null, null, null, null] })[1][1] === 1 &&
+      tttLegalCells({}, tttBoardWith([[4, 0]])).length === 8 &&
+      tttLegalCells({ legal_cells: [0, 4, 8] }, tttBoardWith([[4, 0]]))
+        .join(',') === '0,8' &&
+      tttActionForCell([{ id: 'place', body: { cell: 4 } }], 4).body.cell === 4 &&
+      tttActionForCell([], 8).body.cell === 8 &&
+      tttActionForCell([], 8).body.row === 2 &&
+      tttMarks({}, [{ seat: 'a' }, { seat: 'b' }]).join('') === 'XO';
+    var ok = catalogOk && games.length === 3 &&
       games[0].type === 'ludo' && games[1].type === 'vier-gewinnt' &&
-      roomOpts.length === 2 && roomOpts[0] === 'ludo' &&
-      roomOpts[1] === 'vier-gewinnt' && trackOk && homeOk && houseOk && c4Ok;
+      games[2].type === 'tic-tac-toe' &&
+      roomOpts.length === 3 && roomOpts[0] === 'ludo' &&
+      roomOpts[1] === 'vier-gewinnt' && roomOpts[2] === 'tic-tac-toe' &&
+      trackOk && homeOk && houseOk && c4Ok && tttOk;
     return { ok: ok, count: games.length, roomOptions: roomOpts,
       track: LUDO_TRACK.length, home: homeFields.length, house: houseSlots.length,
       trackOk: trackOk, homeOk: homeOk, houseOk: houseOk, c4Ok: c4Ok,
-      c4Cols: C4_COLS, c4Rows: C4_ROWS };
+      c4Cols: C4_COLS, c4Rows: C4_ROWS, tttOk: tttOk, tttSize: TTT_SIZE };
   }
   window.FLIVANTO_GAMES_ROOM.selfTest = selfTest;
   var selfBtn = $('selfTest');
@@ -2318,14 +2913,16 @@
     var r = selfTest(), out = $('selfTestResult');
     if (!out) return;
     out.textContent = r.ok
-      ? '✅ Selbsttest auf diesem Gerät: 2 Spiele (Mensch ärgere dich nicht + Vier gewinnt), ' +
-        'beide im Raum wählbar, Kreuzbrett ok (40 Lauf-Felder, 16 Hausplätze, 16 Zielfelder), ' +
-        'Vier-gewinnt-Brett ok (7 × 6, Gewinnlinien, Unentschieden). ' +
+      ? '✅ Selbsttest auf diesem Gerät: 3 Spiele (Mensch ärgere dich nicht + Vier gewinnt + Tic-Tac-Toe), ' +
+        'alle im Raum wählbar, Kreuzbrett ok (40 Lauf-Felder, 16 Hausplätze, 16 Zielfelder), ' +
+        'Vier-gewinnt-Brett ok (7 × 6, Gewinnlinien, Unentschieden), ' +
+        'Tic-Tac-Toe-Brett ok (3 × 3, X/O, Gewinn-Linien, Unentschieden). ' +
         'Echte Räume/Bots prüft erst der Server beim Erstellen.'
       : '⚠️ Selbsttest: ' + r.count + ' Spiel(e), Raum-Auswahl: ' +
         (r.roomOptions.join(', ') || 'leer') + ', Kreuzbrett: ' + r.track + ' Lauf-Felder, ' +
         r.house + ' Hausplätze, ' + r.home + ' Zielfelder, Vier gewinnt ' +
-        (r.c4Ok ? 'ok' : 'fehlerhaft') + ' – bitte Seite neu laden.';
+        (r.c4Ok ? 'ok' : 'fehlerhaft') + ', Tic-Tac-Toe ' +
+        (r.tttOk ? 'ok' : 'fehlerhaft') + ' – bitte Seite neu laden.';
   };
   if (!catalogOk) { $('roomCreate').disabled = true; $('roomJoin').disabled = true; }
   renderRoom(); // Warteraum erst zeigen, wenn der Server einen Raum bestaetigt
@@ -2350,6 +2947,15 @@
     actionForColumn: c4ActionForColumn, preview: c4Preview,
     boardHtml: c4BoardHtml, renderState: renderConnect4State };
   window.FLIVANTO_GAMES_ROOM.vierGewinnt = window.FLIVANTO_GAMES_ROOM.connect4;
+  window.FLIVANTO_GAMES_ROOM.ticTacToe = { size: TTT_SIZE,
+    marks: TTT_MARKS, colors: TTT_COLORS, lines: TTT_LINES,
+    cellNames: TTT_CELL_NAMES, marksFor: tttMarks,
+    emptyBoard: tttEmptyBoard, normalizeBoard: normalizeTttBoard,
+    winningLine: tttWinningLine, normalizeWinLine: normalizeTttWinLine,
+    isDraw: tttIsDraw, lastMove: tttLastMove, legalCells: tttLegalCells,
+    actionForCell: tttActionForCell, markHtml: tttMarkHtml,
+    preview: tttPreview, boardHtml: tttBoardHtml,
+    renderState: renderTicTacToeState };
   window.FLIVANTO_GAMES_ROOM.board = { ludoXY: ludoXY, ludoPct: ludoPct,
     track: LUDO_TRACK, home: LUDO_HOME, house: LUDO_HOUSE,
     dice3d: dice3d, ludoBoard: ludoBoard, stateLines: stateLines,
@@ -2391,7 +2997,7 @@
       // löschen; ohne je geladenen Stand ehrlich „nicht ladbar“.
       el.textContent = lastLiveText
         ? lastLiveText + ' Aktualisierung gerade fehlgeschlagen – das ist der letzte echte Stand.'
-        : 'Live-Stand gerade nicht ladbar. Mensch ärgere dich nicht und Vier gewinnt bleiben über Live und Raum erreichbar – einfach nochmal aktualisieren.';
+        : 'Live-Stand gerade nicht ladbar. Mensch ärgere dich nicht, Vier gewinnt und Tic-Tac-Toe bleiben über Live und Raum erreichbar – einfach nochmal aktualisieren.';
     } finally {
       clearTimeout(t);
       liveInFlight = false;

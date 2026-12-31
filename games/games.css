@@ -88,7 +88,6 @@ body{padding-top:calc(18px + env(safe-area-inset-top))}
 .copybtn{display:block;margin:0 0 4px}
 .copymsg{color:#ffb3c8;font-size:13px;margin:0 0 8px;min-height:0}
 .copymsg:empty{display:none}
-/* 178: Vorschauen Tic-Tac-Toe / Vier gewinnt / Memory / Bingo */
 
 /* 179: Breite Bildschirme nutzen statt schmaler Spalte */
 @media(min-width:900px){
@@ -101,7 +100,6 @@ body{padding-top:calc(18px + env(safe-area-inset-top))}
 .filterrow:empty{display:none}
 #activeFilters{color:#9fd8ff;font-size:13px;font-weight:700}
 #activeFilters:empty{display:none}
-/* 228: Vorschauen Schiffe versenken / Sudoku / Hangman / Elfmeter */
 
 /* Snapshot 49 (KI5, 341-350): Spielerzahl, Favoriten löschen,
    neue Vorschauen, ähnliche Spiele, Vorlesen, Mobil/Druck */
@@ -506,4 +504,97 @@ body{padding-top:calc(18px + env(safe-area-inset-top))}
 @media print{
  .c4-board{box-shadow:none}.c4-cols{display:none!important}
  .c4-disc.win{animation:none;box-shadow:0 0 0 3px #000}
+}
+
+/* Snapshot 57 (KI3, 1121-1130): Tic-Tac-Toe, echtes Brett
+   3 x 3. Dunkles Brett mit leuchtenden Linien, X rosa / O
+   blau als SVG-Striche (frische Zeichen werden gezeichnet),
+   Feld antippen (jedes Feld ist der Knopf), Gewinn-Linie
+   wird durch die 3 Zeichen gezogen und leuchtet,
+   3D-Neigung ueber .board3d wie bei den anderen Brettern. */
+.ttt-board{position:relative;width:min(430px,100%);aspect-ratio:1;margin:0 auto;
+ border-radius:22px;padding:4.5%;
+ background:linear-gradient(165deg,#2b0640,#12082e 60%,#0a0524);
+ border:3px solid #ffffff33;
+ box-shadow:inset 0 0 0 4px #0000002e,inset 0 10px 22px #ffffff1f,0 18px 30px #000a;
+ transform-style:preserve-3d}
+.ttt-board:focus-visible{outline:3px solid #22c8ff;outline-offset:3px}
+.ttt-grid{display:grid;grid-template-columns:repeat(3,1fr);
+ grid-template-rows:repeat(3,1fr);gap:3.2%;height:100%}
+.ttt-cell{position:relative;border:2px solid #ffffff2e;border-radius:16px;
+ background:radial-gradient(circle at 50% 38%,#ffffff14,#ffffff05 62%,#00000038);
+ box-shadow:inset 0 4px 10px #0009,inset 0 -2px 5px #ffffff1f;
+ cursor:pointer;font-family:inherit;padding:9%;min-height:44px;
+ -webkit-tap-highlight-color:transparent;touch-action:manipulation}
+.ttt-cell:disabled{cursor:default}
+.ttt-cell:not(:disabled):hover,.ttt-cell:not(:disabled):focus-visible{
+ border-color:#2ee66b;outline:none;
+ box-shadow:inset 0 4px 10px #0009,0 0 0 2px #2ee66b88,0 0 18px #2ee66b55}
+.ttt-cell:not(:disabled):active{background:#2ee66b2e}
+.ttt-cell.last{border-color:#fff;box-shadow:inset 0 4px 10px #0009,0 0 0 2px #fff}
+.ttt-cell.win{border-color:#2ee66b;background:#2ee66b26;
+ animation:tttWinGlow .75s ease-in-out infinite alternate}
+@keyframes tttWinGlow{
+ from{box-shadow:inset 0 4px 10px #0009,0 0 8px #2ee66b}
+ to{box-shadow:inset 0 4px 10px #0009,0 0 26px #2ee66b,0 0 8px #fff}}
+.ttt-mark{display:block;width:100%;height:100%;overflow:visible}
+.ttt-mark .ttt-stroke{fill:none;stroke-width:13;stroke-linecap:round;
+ stroke-linejoin:round}
+.ttt-mark.x .ttt-stroke{stroke:#ff2e88;
+ filter:drop-shadow(0 0 6px #ff2e8899) drop-shadow(0 3px 3px #000a)}
+.ttt-mark.o .ttt-stroke{stroke:#22c8ff;
+ filter:drop-shadow(0 0 6px #22c8ff99) drop-shadow(0 3px 3px #000a)}
+.ttt-mark.win .ttt-stroke{stroke:#2ee66b;
+ filter:drop-shadow(0 0 9px #2ee66b) drop-shadow(0 3px 3px #000a)}
+/* Frisches Zeichen wird gezeichnet: X Strich fuer Strich,
+   O als Kreis-Linie. Laengen: X-Strich ~74, O-Kreis ~170. */
+.ttt-mark.draw.x .ttt-stroke{stroke-dasharray:80;stroke-dashoffset:80;
+ animation:tttDrawStroke .34s ease-out forwards}
+.ttt-mark.draw.x .ttt-stroke.s2{animation-delay:.3s}
+.ttt-mark.draw.o .ttt-stroke{stroke-dasharray:176;stroke-dashoffset:176;
+ transform:rotate(-90deg);transform-origin:50% 50%;
+ animation:tttDrawStroke .55s ease-out forwards}
+@keyframes tttDrawStroke{to{stroke-dashoffset:0}}
+.ttt-mark.ghost{opacity:0;transition:opacity .15s ease;pointer-events:none}
+.ttt-cell:not(:disabled):hover .ttt-mark.ghost,
+.ttt-cell:not(:disabled):focus-visible .ttt-mark.ghost{opacity:.45}
+.ttt-winline{position:absolute;inset:4.5%;width:91%;height:91%;
+ pointer-events:none;overflow:visible;z-index:3}
+.ttt-winline line{stroke:#2ee66b;stroke-width:11;stroke-linecap:round;
+ filter:drop-shadow(0 0 8px #2ee66b) drop-shadow(0 0 3px #fff);
+ stroke-dasharray:420;stroke-dashoffset:420;
+ animation:tttDrawStroke .6s ease-out .15s forwards}
+.ttt-chip{display:inline-flex;align-items:center;justify-content:center;
+ width:24px;height:24px;border-radius:8px;flex:0 0 auto;
+ font-weight:900;font-size:15px;line-height:1}
+.ttt-chip.x{color:#ff2e88;border:2px solid #ff2e88;background:#ff2e8822}
+.ttt-chip.o{color:#22c8ff;border:2px solid #22c8ff;background:#22c8ff22}
+/* Vorschau: dasselbe 3x3-Brett in klein */
+.pv-ttt{position:relative;display:grid;grid-template-columns:repeat(3,1fr);
+ gap:6px;width:min(300px,100%);aspect-ratio:1;padding:12px;border-radius:18px;
+ background:linear-gradient(165deg,#2b0640,#12082e 60%,#0a0524);
+ border:3px solid #ffffff33;box-shadow:0 14px 24px #0009}
+.pv-ttt-cell{position:relative;border:2px solid #ffffff2e;border-radius:12px;
+ background:radial-gradient(circle at 50% 38%,#ffffff14,#00000038);
+ padding:11%}
+.pv-ttt-cell.win{border-color:#2ee66b;background:#2ee66b26}
+.pv-ttt-line{position:absolute;inset:12px;width:calc(100% - 24px);
+ height:calc(100% - 24px);pointer-events:none;overflow:visible}
+.pv-ttt-line line{stroke:#2ee66b;stroke-width:9;stroke-linecap:round;
+ filter:drop-shadow(0 0 7px #2ee66b)}
+@media(max-width:430px){
+ .ttt-board{border-radius:18px;padding:3.6%}
+ .ttt-cell{border-radius:13px}
+ .ttt-winline{inset:3.6%;width:92.8%;height:92.8%}
+}
+@media(prefers-reduced-motion:reduce){
+ .ttt-cell.win,.ttt-mark.draw .ttt-stroke,.ttt-winline line{animation:none}
+ .ttt-mark.draw .ttt-stroke,.ttt-winline line{stroke-dashoffset:0}
+ .ttt-cell.win{box-shadow:inset 0 4px 10px #0009,0 0 0 3px #2ee66b,0 0 18px #2ee66b}
+ .ttt-mark.ghost{transition:none}
+}
+@media print{
+ .ttt-board{box-shadow:none}
+ .ttt-cell.win{animation:none;border-color:#000}
+ .ttt-winline line{animation:none;stroke-dashoffset:0;stroke:#000}
 }
