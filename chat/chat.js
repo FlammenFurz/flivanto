@@ -1,4 +1,20 @@
-/* KI4 (4031–4040) – Chat/Dating: Block/Entblocken/Bann/
+/* Snapshot 87 / KI5 (4141–4150) – Chaträume/Freunde/Dating/
+   Postfach: api() nur mit echtem ok:true als Erfolg (4141),
+   Koordinaten auch als Plus-Code/Karten-Parameter nie zeigen
+   (4142), Aktions-Antworten (Sichtbarkeit/Löschen/Mod/Einladen/
+   Anfrage/Admin-Meldung/Follow) müssen zur Aktion passen (4143),
+   Canvas-JPEG exakt ohne Anhang/Doppel-SOF (4144), Dating-
+   Pausieren/Löschen/Standort/Speichern/Swipe nur mit bestätigtem
+   Stand als Erfolg (4149), Zurück ohne veraltete Einträge/
+   hängende Pop-Unterdrückung (4150). Backend s. src/chatrooms.js
+   (4145–4148).
+   Dating nur Sprachnachricht (Hats): Match-Chat ohne Textfeld/
+   Emoji, Aufnahme per MediaRecorder (max. 2 Min., Timer,
+   Vorschau, Verwerfen), Senden nur mit Server-Bestätigung,
+   Abspielen mit Dauer, eigene löschen, Melden/Blockieren bleibt.
+   Alte Textnachrichten bleiben als Verlauf sichtbar, neue gehen
+   nur als Voice. Normale Chaträume bleiben Text.
+   Vorher KI4 (4031–4040) – Chat/Dating: Block/Entblocken/Bann/
    Entbannen nur mit passender Server-Antwort als Erfolg (kein
    Fake-Erfolg bei falscher ID/Flag, „war schon …“ ehrlich),
    Block-Fallback nicht bei Auth/Rate-Limit/Serverfehler,
@@ -291,11 +307,13 @@
     inboxUnreadOnly: $('flvc-inbox-unread-only'),
     matchName: $('flvc-match-name'), matchMeta: $('flvc-match-meta'),
     matchStatus: $('flvc-match-status'), matchMessages: $('flvc-match-messages'),
-    matchJump: $('flvc-match-jump'), matchInput: $('flvc-match-input'),
-    matchSend: $('flvc-match-send'), matchSendForm: $('flvc-match-send-form'),
-    matchAva: $('flvc-match-ava'),
-    matchEmojiOpen: $('flvc-match-emoji-open'),
-    matchEmojiPanel: $('flvc-match-emoji-panel')
+    matchJump: $('flvc-match-jump'), matchAva: $('flvc-match-ava'),
+    voiceRecord: $('flvc-voice-record'), voiceTimer: $('flvc-voice-timer'),
+    voiceCancel: $('flvc-voice-cancel'),
+    voicePreview: $('flvc-voice-preview'),
+    voicePreviewAudio: $('flvc-voice-preview-audio'),
+    voicePreviewInfo: $('flvc-voice-preview-info'),
+    voiceSend: $('flvc-voice-send'), voiceDiscard: $('flvc-voice-discard')
   };
 
   var state = {
@@ -331,7 +349,10 @@
     adminSeq: 0, activitySeq: 0,
     roomsOffset: 0, friendsSeq: 0, inboxSeq: 0,
     manageSeq: 0, profileSeq: 0, openSheet: null, roomsError: false,
-    draftRoomId: null, matchDraftId: null, matchReadSentId: 0,
+    draftRoomId: null, matchReadSentId: 0, voiceReadSentId: 0,
+    voiceRecorder: null, voiceStream: null, voiceChunks: [],
+    voiceStartedAt: 0, voiceTimerInt: null, voicePreviewData: null,
+    voiceRecordingMatchId: null,
     matchNotice: null, matchNoticeId: null, badgesSeq: 0,
     /* Snapshot 50: Pagination fuer Meldungen/Sperren, Idempotenz-
        Schluessel fuer Sende-Retries (kein Doppel bei Timeout). */
@@ -372,7 +393,7 @@
        Chat (Ungelesen beim Öffnen + größte ID des ersten Fensters)
        und Entwürfe je Raum/Match (nur diese Sitzung, nie gesendet). */
     roomReadGate: null, matchReadGate: null,
-    roomDrafts: {}, matchDrafts: {}
+    roomDrafts: {}
   };
 
   /* ---------- kleine Helfer ---------- */
@@ -552,6 +573,16 @@
      Nachrichtentexte (cleanMessageText) bleiben außen vor. */
   function redactCoordinates(text) {
     return str(text)
+      /* 4142: Open Location Code (Plus-Code) ist eine genaue
+         Koordinate ohne Zahlenpaar – voll (8+2) und kurz (4+2,
+         braucht die Stadt daneben) nie zeigen. Alphabet des
+         Codes ist fest, normale Wörter mit + bleiben. */
+      .replace(/\b[23456789CFGHJMPQRVWX]{4,8}\+[23456789CFGHJMPQRVWX]{2,3}\b/gi, '[Standort entfernt]')
+      /* 4142: Karten-Kontext (@lat,lon / q= / ll= / center= /
+         destination= …) auch mit nur 2 Dezimalstellen (~1 km)
+         ist eine Koordinate; ein nacktes Zahlenpaar im Text
+         (Größe/Gewicht) bleibt dagegen stehen. */
+      .replace(/(@\s*|[@?&](?:q|query|ll|center|destination|origin|coords?|location|place)=?\s*)-?\d{1,3}[.,]\d{2,}\s*[,;/]\s*-?\d{1,3}[.,]\d{2,}/gi, '$1[Standort entfernt]')
       .replace(/\bgeo:\s*-?\d+(?:[.,]\d+)?\s*[,;]\s*-?\d+(?:[.,]\d+)?[^\s]*/gi, '[Standort entfernt]')
       .replace(/\b(?:lat(?:itude)?|lon|lng|long(?:itude)?|breitengrad|längengrad|laengengrad)\s*[:=]?\s*-?\d{1,3}(?:[.,]\d+)?/gi, '[Standort entfernt]')
       .replace(/-?\d{1,3}[.,]\d{3,}\s*[,;/]\s*-?\d{1,3}[.,]\d{3,}/g, '[Standort entfernt]')
@@ -631,11 +662,6 @@
   function saveRoomDraft() {
     if (state.draftRoomId != null) {
       state.roomDrafts[String(state.draftRoomId)] = els.input.value;
-    }
-  }
-  function saveMatchDraft() {
-    if (state.matchDraftId != null) {
-      state.matchDrafts[String(state.matchDraftId)] = els.matchInput.value;
     }
   }
   /* Snapshot 54 (860): Stadt nur anzeigen/als Gate zählen, wenn sie
@@ -854,7 +880,11 @@
       return r.text().then(function (txt) {
         var data = null;
         try { data = txt ? JSON.parse(txt) : null; } catch (e) { /* kein JSON */ }
-        if (!r.ok || !data || data.ok === false) {
+        /* 4141: Nur echtes ok:true ist Erfolg – HTTP 200 mit
+           ok:false/"false"/0/fehlend/Array war bisher ein
+           Fake-Erfolg (Block/Swipe/Senden angeblich geklappt). */
+        if (!r.ok || !data || typeof data !== 'object' ||
+            Array.isArray(data) || !isTrue(data.ok)) {
           var err = new Error(friendlyError(r.status, data));
           err.status = r.status;
           err.code = data && data.code ? String(data.code) : null;
@@ -1121,7 +1151,13 @@
       var decodedUrl = u.href;
       try { decodedUrl = decodeURIComponent(u.href); } catch (e) {}
       if (hasCoordinates(decodedUrl) ||
-          /(?:^|[?&])(?:lat|lng|lon|latitude|longitude)=/i.test(u.search)) return;
+          /(?:^|[?&])(?:lat|lng|lon|latitude|longitude)=/i.test(u.search) ||
+          /* 4142: Koordinatenpaar/Plus-Code als Wert irgendeines
+             Parameters (x=/y=, q=, center= …) ist ein Karten-Link
+             auf den genauen Ort, auch mit 2 Dezimalstellen. */
+          /[?&][^=&#]*=(?:[^&#]*%2[cC]|[^&#]*,)[^&#]*/.test(u.search) &&
+            /-?\d{1,3}[.,]\d{2,}\s*(?:,|%2[cC])\s*-?\d{1,3}[.,]\d{2,}/i.test(decodedUrl) ||
+          /[?&][^=&#]*=[23456789CFGHJMPQRVWX]{4,8}(?:\+|%2[bB])[23456789CFGHJMPQRVWX]{2,3}(?:&|#|$)/i.test(u.search)) return;
       if (seen[u.href]) return;
       seen[u.href] = true;
       var host = u.hostname.replace(/^www\./, '');
@@ -2533,6 +2569,7 @@
       /* Entfernt/gesperrt/Raum weg: ehrlich zurueck zur Liste statt
          in einem toten Chat haengen zu bleiben. */
       if (e.code === 'not_member' || e.code === 'room_banned' ||
+          e.code === 'blocked' || /* 4148: privater Raum + Block */
           e.code === 'room_not_found') {
         toast(e.message);
         showList();
@@ -2957,12 +2994,16 @@
      (EXIF/GPS/XMP), andere APPn und COM verwerfen das Bild. */
   function jpegWithoutMetadata(bytes) {
     if (!bytes || bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return false;
-    var off = 2, seenSos = false;
+    /* 4144: EOI exakt am Ende – Anhang hinter dem Bild (EXIF/
+       Text) ging bisher durch die Byteprüfung. */
+    if (bytes[bytes.length - 2] !== 0xff ||
+        bytes[bytes.length - 1] !== 0xd9) return false;
+    var off = 2, seenSos = false, seenSof = false;
     while (off + 1 < bytes.length) {
       if (bytes[off] !== 0xff) return false;
       var marker = bytes[off + 1];
       while (marker === 0xff && off + 2 < bytes.length) { off++; marker = bytes[off + 1]; }
-      if (marker === 0xd9) return seenSos;
+      if (marker === 0xd9) return seenSos && off === bytes.length - 2;
       if (marker >= 0xd0 && marker <= 0xd7) return false;
       if (off + 3 >= bytes.length) return false;
       var len = (bytes[off + 2] << 8) | bytes[off + 3];
@@ -2972,6 +3013,14 @@
             String.fromCharCode.apply(null, Array.from(bytes.slice(off + 4, off + 9))) !== 'JFIF\0' ||
             bytes[off + 16] !== 0 || bytes[off + 17] !== 0) return false;
       } else if ([0xdb, 0xc0, 0xc1, 0xc2, 0xc4, 0xdd, 0xda].indexOf(marker) === -1) return false;
+      /* 4144: Genau ein SOF vor dem Scan, kein Segment nach dem
+         Scan (Canvas-Baseline) – Doppelbild/Versteck-Segment. */
+      if (seenSos) return false;
+      if (marker === 0xc0 || marker === 0xc1 || marker === 0xc2) {
+        if (seenSof) return false;
+        seenSof = true;
+      }
+      if (marker === 0xda && !seenSof) return false;
       off += 2 + len;
       if (marker === 0xda) {
         seenSos = true;
@@ -3186,6 +3235,7 @@
       }
       toast(e.message);   // Text bleibt im Feld, nichts geht verloren
       if ((e.code === 'not_member' || e.code === 'room_banned' ||
+           e.code === 'blocked' ||
            e.code === 'room_not_found') && state.room &&
           String(state.room.id) === String(roomId)) {
         showList(); loadRooms(); /* nicht in totem Chat haengen bleiben */
@@ -3341,7 +3391,17 @@
      geschlossenen Chat/Sheet wieder her. */
   /* BACK-CORE-START */
   var backCurrent = 0, backSuppressPops = 0, backSyncQueued = false,
-    backHistoryBroken = false;
+    backHistoryBroken = false, backSuppressTimer = null;
+  /* 4150: Unterdrückung verfällt, wenn der erwartete Pop nie
+     kommt (Verlauf gekürzt) – sonst frisst sie das nächste
+     echte Zurück als tote Pressung. */
+  function suppressNextPop() {
+    backSuppressPops++;
+    clearTimeout(backSuppressTimer);
+    backSuppressTimer = setTimeout(function () {
+      backSuppressPops = 0;
+    }, 2000);
+  }
   function backUiState() {
     var view = !els.matchView.hidden ? 'match'
       : !els.chatView.hidden ? 'roomchat'
@@ -3352,8 +3412,7 @@
       view: view,
       sheet: !!state.openSheet,
       img: !$('flvc-imgview').hidden,
-      emoji: (!els.chatView.hidden && !els.emojiPanel.hidden) ||
-        (!els.matchView.hidden && !els.matchEmojiPanel.hidden)
+      emoji: (!els.chatView.hidden && !els.emojiPanel.hidden)
     };
   }
   function backDepth(ui) {
@@ -3372,11 +3431,9 @@
     return null;
   }
   function closeEmojiPanels() {
-    var was = !els.emojiPanel.hidden || !els.matchEmojiPanel.hidden;
+    var was = !els.emojiPanel.hidden;
     els.emojiPanel.hidden = true;
-    els.matchEmojiPanel.hidden = true;
     els.emojiOpen.setAttribute('aria-expanded', 'false');
-    els.matchEmojiOpen.setAttribute('aria-expanded', 'false');
     if (was) queueBackSync();
     return was;
   }
@@ -3411,7 +3468,7 @@
         if (st && st.flvChat === backCurrent) {
           var steps = backCurrent - desired;
           backCurrent = desired;
-          backSuppressPops++;
+          suppressNextPop();
           history.go(-steps);
         }
       }
@@ -3429,17 +3486,27 @@
     }
   } catch (e) { backHistoryBroken = true; }
   window.addEventListener('popstate', function (e) {
-    if (backSuppressPops > 0) { backSuppressPops--; return; }
+    if (backSuppressPops > 0) {
+      backSuppressPops--;
+      if (!backSuppressPops) clearTimeout(backSuppressTimer);
+      return;
+    }
     var entry = e && e.state && Number.isInteger(e.state.flvChat) &&
       e.state.flvChat > 0 ? e.state.flvChat : 0;
     if (entry > backCurrent) {
       /* Vorwärts in eine schon geschlossene Ebene: nicht
          wiederherstellen, an den Ausgangspunkt zurück (2559). */
-      try { backSuppressPops++; history.back(); }
+      try { suppressNextPop(); history.back(); }
       catch (err) { backHistoryBroken = true; }
       return;
     }
-    if (entry === backCurrent) return; /* z. B. Shell-Overlay-Pop */
+    if (entry === backCurrent) {
+      /* 4150: Shell-Overlay-Pop landet auf unserem Eintrag –
+         darunter manuell geschlossene Ebenen jetzt verbrauchen
+         statt veraltete Einträge stehen zu lassen. */
+      queueBackSync();
+      return;
+    }
     backCurrent = entry;
     var action = backTopAction(backUiState());
     if (action) {
@@ -3460,7 +3527,7 @@
     var backObserver = new MutationObserver(queueBackSync);
     [els.listView, els.chatView, els.friendsView, els.datingView,
      els.inboxView, els.matchView, els.emojiPanel,
-     els.matchEmojiPanel, $('flvc-imgview')].concat(
+     $('flvc-imgview')].concat(
       sheets.map(function (s) { return $('flvc-' + s + '-sheet'); })
     ).forEach(function (n) {
       if (n) backObserver.observe(n,
@@ -3961,7 +4028,6 @@
         var drop = !!(c.user && String(c.user.id) === uid);
         if (drop) {
           removedUnread += count(c.unread) || 0;
-          delete state.matchDrafts[String(c.match_id)]; /* 1960 */
         }
         return !drop;
       });
@@ -4097,6 +4163,19 @@
     return api('/chat-rooms/' + encodeURIComponent(roomId) + '/visibility', {
       method: 'POST', body: { visibility: visibility }
     }).then(function (data) {
+      /* 4143: Antwort muss diesen Raum und die gewünschte
+         Sichtbarkeit meinen – sonst kein „jetzt privat“. */
+      var respRoom = data && data.room;
+      if ((respRoom && !actionIdMatches(respRoom, ['id', 'room_id'], roomId)) ||
+          (respRoom && respRoom.visibility != null &&
+            respRoom.visibility !== visibility) ||
+          (respRoom && 'is_private' in respRoom &&
+            isTrue(respRoom.is_private) !== (visibility === 'private')) ||
+          (data && data.visibility != null &&
+            data.visibility !== visibility)) {
+        loadRooms();
+        throw actionMismatchError();
+      }
       if (state.room && String(state.room.id) === String(roomId)) {
         if (data.room) state.room = Object.assign({}, state.room, data.room, {
           is_private: isTrue(data.room.is_private) ||
@@ -4119,6 +4198,9 @@
     return api('/chat-rooms/' + encodeURIComponent(roomId) +
       '/messages/' + encodeURIComponent(ctx.messageId), { method: 'DELETE' })
       .then(function (data) {
+        /* 4143: Nur die gemeldete Nachricht als gelöscht zeigen. */
+        if (!actionIdMatches(data, ['deleted_message_id', 'message_id'],
+              ctx.messageId)) throw actionMismatchError();
         if (!state.room || String(state.room.id) !== String(roomId)) return;
         state.messages = state.messages.map(function (m) {
           return String(m.id) === String(ctx.messageId)
@@ -4126,7 +4208,7 @@
         });
         renderMessages(false);
         /* Snapshot 75 (2958): schon geloescht ehrlich melden. */
-        toast(data && data.already_deleted
+        toast(data && isTrue(data.already_deleted)
           ? 'Nachricht war schon gelöscht.' : 'Nachricht gelöscht.');
       });
   }
@@ -4136,6 +4218,15 @@
       '/moderators/' + encodeURIComponent(ctx.userId),
       { method: makeMod ? 'POST' : 'DELETE', body: makeMod ? {} : undefined })
       .then(function (data) {
+        /* 4143: Person + Rolle müssen zur Aktion passen (Creator-
+           Altrolle ehrlich statt Moderator-Erfolg vortäuschen). */
+        if (!actionIdMatches(data, ['user_id', 'target_user_id'], ctx.userId) ||
+            (data && data.role != null &&
+              data.role !== (makeMod ? 'moderator' : 'member'))) {
+          if (state.room && String(state.room.id) === String(roomId))
+            loadMessages(false).catch(function () {});
+          throw actionMismatchError();
+        }
         toast(data && data.changed === false
           ? (makeMod ? '„' + ctx.name + '“ war schon Raum-Moderator.'
                      : '„' + ctx.name + '“ war schon kein Raum-Moderator mehr.')
@@ -4296,7 +4387,10 @@
             withBusy('invite-' + roomId + '-' + person.user_id, btn, '…', function () {
               return api('/chat-rooms/' + encodeURIComponent(roomId) + '/invites/' +
                 encodeURIComponent(person.user_id), { method: 'DELETE' })
-                .then(function () {
+                .then(function (data) {
+                  if (!actionIdMatches(data,
+                        ['invite_removed_user_id', 'user_id'], person.user_id))
+                    throw actionMismatchError();
                   delete state.invitedLocal[roomId + ':' + person.user_id];
                   toast('Einladung an „' + nameOf(person) + '“ zurückgezogen.');
                   loadManageLists(); refreshInviteSearch();
@@ -4436,7 +4530,13 @@
     withBusy('req-' + roomId + '-' + person.user_id, btn, '…', function () {
       return api('/chat-rooms/' + encodeURIComponent(roomId) + '/join-requests/' +
         encodeURIComponent(person.user_id) + '/' + verb, { method: 'POST', body: {} })
-        .then(function () {
+        .then(function (data) {
+          if (!actionIdMatches(data,
+                [verb === 'approve' ? 'approved_user_id' : 'rejected_user_id',
+                 'user_id'], person.user_id)) {
+            loadManageLists();
+            throw actionMismatchError();
+          }
           toast(verb === 'approve'
             ? '„' + nameOf(person) + '“ ist jetzt im Raum.'
             : 'Anfrage von „' + nameOf(person) + '“ abgelehnt.');
@@ -4512,10 +4612,13 @@
                     return api('/chat-rooms/' + encodeURIComponent(roomId) + '/invites', {
                       method: 'POST', body: { user_id: person.user_id }
                     }).then(function (res) {
+                      if (!actionIdMatches(res,
+                            ['invited_user_id', 'user_id'], person.user_id))
+                        throw actionMismatchError();
                       state.invitedLocal[roomId + ':' + person.user_id] = true;
-                      toast(res && res.refreshed
+                      toast(res && isTrue(res.refreshed)
                         ? 'Einladung an „' + nameOf(person) + '“ erneuert.'
-                        : res && res.duplicate
+                        : res && isTrue(res.duplicate)
                         ? '„' + nameOf(person) + '“ ist bereits eingeladen.'
                         : 'Einladung an „' + nameOf(person) + '“ gesendet.');
                       loadManageLists();
@@ -4689,7 +4792,15 @@
           withBusy('admin-report-' + r.id, btn, '…', function () {
             return api('/chat-rooms/admin/reports/' + encodeURIComponent(r.id) + '/action', {
               method: 'POST', body: { action: cfg[0] }
-            }).then(function () {
+            }).then(function (data) {
+              /* 4143: Gemeldeter Status muss die Entscheidung sein. */
+              var wantStatus = cfg[0] === 'dismiss' ? 'dismissed' : cfg[0];
+              if (!actionIdMatches(data, ['report_id'], r.id) ||
+                  (data && data.status != null &&
+                    data.status !== wantStatus)) {
+                loadAdminReports();
+                throw actionMismatchError();
+              }
               toast('Meldung aktualisiert.');
               loadAdminReports();
             });
@@ -5058,6 +5169,13 @@
     return withBusy('person-' + userId, btn, '…', function () {
       return api('/follow', { method: 'POST',
         body: { following_id: userId, action: action } }).then(function (data) {
+          /* 4143: Folgen nur mit following/requested, Entfolgen
+             nur ohne following – sonst Fake-Erfolg im Toast. */
+          if (action === 'follow' && data &&
+              'following' in data && !isTrue(data.following) &&
+              !isTrue(data.requested)) throw actionMismatchError();
+          if (action === 'unfollow' && data && isTrue(data.following))
+            throw actionMismatchError();
           if (after) after(data);
           refreshPeopleSearch(); /* Snapshot 60 */
           return data;
@@ -5469,7 +5587,13 @@
     if (personBusy(person.user_id)) return; /* 1959 */
     withBusy('person-' + person.user_id, btn, '…', function () {
       return api('/follow-requests', { method: 'POST',
-        body: { user_id: person.user_id, action: action } }).then(function () {
+        body: { user_id: person.user_id, action: action } }).then(function (data) {
+          if ((data && data.action != null && data.action !== action) ||
+              (action === 'cancel' && data && 'cancelled' in data &&
+                !isTrue(data.cancelled))) {
+            loadFriends();
+            throw actionMismatchError();
+          }
           toast(action === 'accept'
             ? '„' + nameOf(person) + '“ folgt dir jetzt.'
             : action === 'decline' ? 'Anfrage abgelehnt.' : 'Anfrage zurückgezogen.');
@@ -5842,14 +5966,23 @@
       'Ja, pausieren', function () {
         return api('/dating/profile', { method: 'POST',
           body: { dating_visible: false } }).then(function () {
-            toast('Dating pausiert. Du bist nicht mehr sichtbar.');
             invalidateDatingViews();
             state.datingGateError = null;
             clearMatchBadge();
             /* Snapshot 58: Pausieren ist serverseitig schon Erfolg –
                schlägt nur das Nachladen fehl, dürfen keine Karten
                stehen bleiben und kein Fehler den Erfolg verdecken. */
-            return loadDatingProfile().then(renderDating, function () {
+            return loadDatingProfile().then(function (p) {
+              /* 4149: Pausiert nur, wenn der frische Stand es sagt. */
+              if (p && isTrue(p.dating_visible) &&
+                  !nestedOptOut(p, 'dating_visible')) {
+                renderDating();
+                toast('Dating konnte nicht pausiert werden – es ist noch sichtbar. Bitte erneut versuchen.');
+                return;
+              }
+              renderDating();
+              toast('Dating pausiert. Du bist nicht mehr sichtbar.');
+            }, function () {
               if (state.datingProfile) {
                 state.datingProfile = Object.assign({},
                   state.datingProfile, { dating_visible: false });
@@ -5916,7 +6049,7 @@
       var paused = el('div', 'flvc-card');
       paused.appendChild(el('h2', null, '⏸️ Dating pausiert'));
       paused.appendChild(el('p', null,
-        'Dein Dating ist gerade von der Moderation pausiert. Du wirst nicht angezeigt und kannst keine Profile sehen oder schreiben. Bitte wende dich an den Support.'));
+        'Dein Dating ist gerade von der Moderation pausiert. Du wirst nicht angezeigt und kannst keine Profile sehen oder Sprachnachrichten senden. Bitte wende dich an den Support.'));
       if (isTrue(p.profile_created)) {
         var viewProfile = el('button', 'flvc-btn ghost', 'Profil ansehen / löschen');
         viewProfile.type = 'button';
@@ -5949,7 +6082,7 @@
       setup.appendChild(el('h2', null, '💘 Dating fast bereit'));
       setup.appendChild(el('p', null,
         'Dein Dating-Profil existiert, aber Dating ist noch nicht aktiv. ' +
-        'Solange ein Schritt unten fehlt, siehst du keine Profile und kannst nicht schreiben – ' +
+        'Solange ein Schritt unten fehlt, siehst du keine Profile und kannst keine Sprachnachrichten senden – ' +
         'und andere sehen dich auch nicht.'));
       var edit = el('button', 'flvc-btn primary', 'Profil & Stadt bearbeiten');
       edit.type = 'button';
@@ -5989,7 +6122,7 @@
       var gate = el('div', 'flvc-card');
       gate.appendChild(el('h2', null, '🔒 Dating gerade nicht verfügbar'));
       gate.appendChild(el('p', null, state.datingGateError +
-        ' Es werden keine Profile gezeigt und du kannst nicht schreiben.'));
+        ' Es werden keine Profile gezeigt und du kannst keine Sprachnachrichten senden.'));
       var retryGate = el('button', 'flvc-btn primary', 'Erneut prüfen');
       retryGate.type = 'button';
       retryGate.addEventListener('click', loadDating);
@@ -6211,7 +6344,7 @@
       var onlyMatch = el('div', 'flvc-card');
       onlyMatch.appendChild(el('h2', null, '💘 Match mit ' + state.matchNotice));
       onlyMatch.appendChild(el('p', null,
-        'Ihr habt euch gegenseitig geliked. Jetzt dürft ihr euch schreiben – im Postfach.'));
+        'Ihr habt euch gegenseitig geliked. Jetzt dürft ihr euch Sprachnachrichten senden – im Postfach.'));
       var openOnly = el('button', 'flvc-btn primary', '📬 Zum Postfach');
       openOnly.type = 'button';
       openOnly.addEventListener('click', function () { showTab('inbox'); });
@@ -6227,7 +6360,7 @@
       var matchBox = el('div', 'flvc-card');
       matchBox.appendChild(el('h2', null, '💘 Match mit ' + state.matchNotice));
       matchBox.appendChild(el('p', null,
-        'Ihr habt euch gegenseitig geliked. Jetzt dürft ihr euch schreiben – im Postfach.'));
+        'Ihr habt euch gegenseitig geliked. Jetzt dürft ihr euch Sprachnachrichten senden – im Postfach.'));
       var openInbox = el('button', 'flvc-btn primary', '📬 Zum Postfach');
       openInbox.type = 'button';
       openInbox.addEventListener('click', function () { showTab('inbox'); });
@@ -6357,7 +6490,7 @@
     actions.appendChild(superLike);
     wrap.appendChild(actions);
     wrap.appendChild(el('p', 'flvc-note',
-      'Schreiben geht erst, wenn ihr euch gegenseitig liked (Match).'));
+      'Sprachnachrichten gehen erst, wenn ihr euch gegenseitig liked (Match). Text geht im Dating nicht.'));
     return wrap;
   }
   function swipeCard(card, liked, superLike, btn) {
@@ -6383,10 +6516,16 @@
           return String(c.id) !== String(card.id);
         });
         renderDatingCards();
-        if (data && isTrue(data.matched)) {
+        /* 4149: Match nur mit echter Match-ID – matched:true
+           ohne ID ist kein schreibbarer Match-Chat. */
+        if (data && isTrue(data.matched) &&
+            validId(data.match_id) == null) {
+          toast('Like gesendet. Ein Match konnte nicht bestätigt werden – bitte Postfach prüfen.');
+          loadBadges();
+        } else if (data && isTrue(data.matched)) {
           state.matchNotice = nameOf(card); state.matchNoticeId = card.id;
           renderDatingCards(); /* Hinweis bleibt auch nach weiteren Swipes */
-          toast('💘 Match mit „' + nameOf(card) + '“! Ihr könnt jetzt im Postfach schreiben.');
+          toast('💘 Match mit „' + nameOf(card) + '“! Ihr könnt jetzt im Postfach Sprachnachrichten senden.');
           loadBadges();
         } else if (liked) {
           toast(superLike ? 'Super-Herz gesendet. 💘' : 'Like gesendet. ❤️');
@@ -6473,13 +6612,21 @@
           'Dating wird sofort deaktiviert, Stadt/Entfernung ausgeblendet und alle Matches beendet.',
           'Ja, entfernen', function () {
             return api('/dating/location', { method: 'DELETE' }).then(function () {
-              toast('Standort entfernt. Dating ist aus.');
               invalidateDatingViews();
               state.datingGateError = null;
               clearMatchBadge();
               /* Snapshot 58: Erfolg bleibt Erfolg, auch wenn das
                  Nachladen fehlschlägt (lokal ehrlich aus zeigen). */
-              return loadDatingProfile().then(function () {
+              return loadDatingProfile().then(function (p) {
+                /* 4149: Entfernt nur ohne bestätigten Standort. */
+                if (p && isTrue(p.has_location) &&
+                    !nestedOptOut(p, 'has_location')) {
+                  renderDpLocationBox(); renderDating();
+                  openSheet('dating-profile');
+                  toast('Standort konnte nicht entfernt werden – Dating-Stand bitte prüfen und erneut versuchen.');
+                  return;
+                }
+                toast('Standort entfernt. Dating ist aus.');
                 renderDpLocationBox(); renderDating();
                 openSheet('dating-profile'); /* Formular nicht verlieren */
               }, function () {
@@ -6644,6 +6791,19 @@
         dating_visible: visible
       } }).then(function (data) {
         return loadDatingProfile().then(function (p) {
+          /* 4149: Gespeichert/erstellt nur mit echtem Profil im
+             frischen Stand, aktiv nur wenn sichtbar bestätigt. */
+          if (!(p && isTrue(p.profile_created) &&
+                !nestedOptOut(p, 'profile_created'))) {
+            renderDating();
+            throw new Error('Dating-Profil konnte nicht bestätigt werden. Bitte Stand prüfen und erneut speichern.');
+          }
+          if (visible && !datingActive(p)) {
+            state.datingGateError = null;
+            clearMatchBadge(); invalidateDatingViews();
+            renderDating(); renderDpLocationBox();
+            throw new Error('Gespeichert, aber Dating ist nicht aktiv (Stadt/Standort/Sichtbarkeit prüfen). Es ist niemand für dich sichtbar.');
+          }
           state.datingGateError = null;
           if (!datingActive(p)) clearMatchBadge();
           renderDating();
@@ -6713,14 +6873,23 @@
       'Dein Dating-Profil, Filter, grober Standort, Swipes und alle Matches/Chats werden gelöscht bzw. beendet. Blockierungen und Meldungen bleiben bestehen. Danach ist Dating wieder komplett aus, bis du es selbst neu erstellst.',
       'Ja, löschen', function () {
         return api('/dating/profile', { method: 'DELETE' }).then(function () {
-          toast('Dating-Profil gelöscht. Dating ist komplett aus.');
           invalidateDatingViews();
           state.datingGateError = null;
           state.swipedIds = {};
           clearMatchBadge();
           /* Snapshot 58: Gelöscht bleibt gelöscht, auch wenn das
              Nachladen fehlschlägt – Tab/Ansicht ehrlich aus. */
-          return loadDatingProfile().then(renderDating, function () {
+          return loadDatingProfile().then(function (p) {
+            /* 4149: Gelöscht nur ohne Dating-Profil im frischen Stand. */
+            if (p && isTrue(p.profile_created) &&
+                !nestedOptOut(p, 'profile_created')) {
+              renderDating();
+              toast('Dating-Profil konnte nicht gelöscht werden – es existiert noch. Bitte erneut versuchen.');
+              return;
+            }
+            renderDating();
+            toast('Dating-Profil gelöscht. Dating ist komplett aus.');
+          }, function () {
             state.datingProfile = { profile_created: false,
               dating_visible: false, show_city: false,
               show_distance: false, has_location: false, photos: [] };
@@ -7031,7 +7200,7 @@
       body.appendChild(emptyBox('📬',
         state.inboxRawCapped
           ? 'In den 100 neuesten Match-Chats ist gerade keiner für dich sichtbar (z. B. blockiert). Ältere Matches können dahinter stehen.'
-          : 'Noch keine Matches. Sobald ihr euch im Dating gegenseitig liked, erscheint der Chat hier – vorher kann dir niemand schreiben.',
+          : 'Noch keine Matches. Sobald ihr euch im Dating gegenseitig liked, erscheint der Chat hier – vorher kann dir niemand eine Sprachnachricht senden.',
         '💘 Zum Dating', function () { showTab('dating'); }));
       return;
     }
@@ -7057,14 +7226,18 @@
         ? conv.last_sender_id : conv.sender_id != null ? conv.sender_id
         : conv.author_id != null ? conv.author_id : conv.from_user_id);
       var lastSenderKnown = inboxLastSenderKnown(conv); /* 3957 */
-      if (str(conv.last_body).trim() && lastSenderKnown) {
+      if ((conv.last_kind === 'voice' || conv.last_voice) && lastSenderKnown) {
+        preview = (lastSenderId != null && state.myId != null &&
+          String(lastSenderId) === String(state.myId) ? 'Du: ' : '') +
+          '🎙️ Sprachnachricht';
+      } else if (str(conv.last_body).trim() && lastSenderKnown) {
         preview = (lastSenderId != null && state.myId != null &&
           String(lastSenderId) === String(state.myId) ? 'Du: ' : '') +
           cleanDisplayText(conv.last_body, 160); /* 2160 */
       } else if (str(conv.last_body).trim()) {
         preview = 'Nachricht im Match-Chat';
       } else {
-        preview = '💘 Match! Noch keine Nachricht – schreib die erste.';
+        preview = '💘 Match! Noch keine Sprachnachricht – nimm die erste auf.';
       }
       main.appendChild(el('div', 'flvc-inbox-preview' + (unread ? ' unread' : ''), preview));
       row.appendChild(main);
@@ -7406,19 +7579,11 @@
       loadInbox(); return;
     }
     conv = freshConv;
-    /* Snapshot 65 (1960): Entwurf je Match, wie bei Räumen. */
-    saveMatchDraft();
-    state.matchDraftId = conv.match_id;
-    els.matchInput.value = state.matchDrafts[String(conv.match_id)] || '';
-    els.matchInput.style.height = 'auto';
-    if (els.matchInput.value) {
-      els.matchInput.style.height =
-        Math.min(els.matchInput.scrollHeight, 120) + 'px';
-    }
+    stopVoiceRecording(true); discardVoicePreview();
     /* Snapshot 65 (1952): Ungelesen-Stand beim Öffnen festhalten. */
     state.matchReadGate = { matchId: conv.match_id,
       unread: count(conv.unread) || 0, maxId: null };
-    state.matchReadSentId = 0;
+    state.matchReadSentId = 0; state.voiceReadSentId = 0;
     state.match = conv;
     state.matchMessages = [];
     state.matchOldestFetchedId = null;
@@ -7429,40 +7594,26 @@
     els.matchMeta.textContent = 'Ihr habt ein Match 💘' +
       (conv.user && usernameLabel(conv.user.username)
         ? ' · ' + usernameLabel(conv.user.username) : '');
-    els.matchMessages.replaceChildren(loadingBox('Nachrichten werden geladen …'));
+    els.matchMessages.replaceChildren(loadingBox('Sprachnachrichten werden geladen …'));
     setStatus(els.matchStatus, '');
     els.matchJump.hidden = true;
-    els.matchEmojiPanel.hidden = true;
-    els.matchEmojiOpen.setAttribute('aria-expanded', 'false');
-    syncMatchSend();
+    syncVoiceUi();
     setView('match');
     window.scrollTo(0, 0);
     loadMatchMessages(true).then(startMatchPolling, startMatchPolling);
   }
   function closeMatch(clearDraft) {
-    if (clearDraft) {
-      if (state.matchDraftId != null) {
-        delete state.matchDrafts[String(state.matchDraftId)]; /* 1960 */
-      }
-    } else {
-      saveMatchDraft(); /* 1960: Entwurf für Rückkehr behalten */
-    }
+    /* Aufnahme/Vorschau nie in einen anderen Chat mitnehmen. */
+    stopVoiceRecording(true); discardVoicePreview();
     state.matchReadGate = null;
     stopMatchPolling();
     if (els.matchAva) els.matchAva.replaceChildren();
     state.match = null;
     state.matchMessages = [];
     state.matchOldestFetchedId = null;
-    els.matchEmojiPanel.hidden = true;
-    els.matchEmojiOpen.setAttribute('aria-expanded', 'false');
     els.matchJump.hidden = true;
     setStatus(els.matchStatus, '');
-    if (clearDraft) {
-      els.matchInput.value = '';
-      els.matchInput.style.height = 'auto';
-      state.matchDraftId = null;
-    }
-    syncMatchSend();
+    syncVoiceUi();
   }
   function startMatchPolling() {
     stopMatchPolling();
@@ -7523,7 +7674,19 @@
           midn < state.matchOldestFetchedId)) {
         state.matchOldestFetchedId = midn;
       }
-      if (!str(m.body).trim() || isTrue(m.deleted) || isTrue(m.moderated)) {
+      var isVoice = m.kind === 'voice' || !!m.voice;
+      if (isVoice) {
+        var vid = validId(m.voice_id != null ? m.voice_id : m.id);
+        var dur = count(m.duration_ms);
+        if (vid == null || dur == null || dur < 500 || dur > 120000 ||
+            !/^\/api\/chat-rooms\/match-voice\/[1-9]\d*\/audio$/
+              .test(str(m.audio_url)) ||
+            String(m.audio_url).indexOf('/' + vid + '/') === -1) return;
+        m = Object.assign({}, m, { kind: 'voice', voice_id: vid,
+          id: 'v' + vid, body: '' });
+      }
+      if ((!isVoice && !str(m.body).trim()) ||
+          isTrue(m.deleted) || isTrue(m.moderated)) {
         /* Gelöschte/moderierte Nachricht nicht als Altstand zeigen. */
         if (byId[String(m.id)]) {
           delete byId[String(m.id)];
@@ -7537,7 +7700,8 @@
       var old = byId[String(m.id)];
       if (old) {
         if (!!old.read_at !== !!m.read_at || str(old.body) !== str(m.body) ||
-            isTrue(old.mine) !== isTrue(m.mine)) {
+            isTrue(old.mine) !== isTrue(m.mine) ||
+            old.kind !== m.kind) {
           Object.assign(old, m); changed = true;
         }
       } else {
@@ -7552,7 +7716,10 @@
       seenMatchMsg[String(m.id)] = true; return true;
     });
     state.matchMessages.sort(function (a, b) {
-      return (num(a.id) || 0) - (num(b.id) || 0);
+      var da = parseDate(a.created_at), db = parseDate(b.created_at);
+      if (da && db && da.getTime() !== db.getTime())
+        return da.getTime() - db.getTime();
+      return String(a.id) < String(b.id) ? -1 : 1;
     });
     return changed;
   }
@@ -7566,7 +7733,19 @@
       var idn = num(m.id);
       if (!isTrue(m.mine) && idn != null && idn > latestIncoming) latestIncoming = idn;
     });
-    if (!latestIncoming && !(count(conv.unread) > 0)) return;
+    var latestVoiceIncoming = 0;
+    state.matchMessages.forEach(function (m) {
+      if (m.kind === 'voice' && !isTrue(m.mine) && !m.read_at &&
+          num(m.voice_id) > latestVoiceIncoming)
+        latestVoiceIncoming = num(m.voice_id);
+    });
+    if (!latestIncoming && !latestVoiceIncoming &&
+        !(count(conv.unread) > 0)) return;
+    if (latestVoiceIncoming &&
+        latestVoiceIncoming <= state.voiceReadSentId &&
+        !latestIncoming && !(count(conv.unread) > 0)) return;
+    state.voiceReadSentId = Math.max(state.voiceReadSentId,
+      latestVoiceIncoming);
     /* Snapshot 62/65 (1952): /messages/read markiert serverseitig
        ALLE Ungelesenen als gelesen – auch ältere außerhalb des
        50er-Fensters. Gezählt werden nur eingehende Nachrichten bis
@@ -7592,6 +7771,8 @@
     if (latestIncoming && latestIncoming <= state.matchReadSentId &&
         !(count(conv.unread) > 0)) return;
     state.matchReadSentId = Math.max(state.matchReadSentId, latestIncoming);
+    api('/chat-rooms/match-voice/read', { method: 'POST',
+      body: { match_id: conv.match_id } }).catch(function () {});
     api('/messages/read', { method: 'POST',
       body: { match_id: conv.match_id } }).then(function () {
       /* Snapshot 62: Ältere Postfach-/Badge-Antworten dürfen die
@@ -7643,7 +7824,23 @@
     }
     state.matchPolling = true;
     var matchId = state.match.match_id;
+    var voicePromise = api('/chat-rooms/match-voice?match_id=' +
+      encodeURIComponent(matchId)).then(function (vd) {
+        return { voice: Array.isArray(vd.voice_messages)
+          ? vd.voice_messages : [] };
+      }, function (e) { return { voiceError: e }; });
     return api('/messages?match_id=' + encodeURIComponent(matchId))
+      .then(function (data) { return voicePromise.then(function (vp) {
+        if (vp.voiceError) {
+          setStatus(els.matchStatus,
+            'Sprachnachrichten konnten nicht geladen werden: ' +
+            vp.voiceError.message, true);
+        } else if (state.match &&
+            String(state.match.match_id) === String(matchId)) {
+          mergeMatchMessages(vp.voice);
+        }
+        return data;
+      }); })
       .then(function (data) {
         if (!state.match || String(state.match.match_id) !== String(matchId)) return;
         var list = Array.isArray(data.messages) ? data.messages : [];
@@ -7794,7 +7991,7 @@
       var empty = el('div', 'flvc-chat-empty');
       empty.appendChild(el('span', 'big', '💘'));
       empty.appendChild(el('div', null,
-        'Ihr habt ein Match! Noch keine Nachrichten – schreib die erste. Bleib freundlich und respektvoll.'));
+        'Ihr habt ein Match! Noch keine Sprachnachricht – nimm die erste auf. Bleib freundlich und respektvoll.'));
       box.appendChild(empty);
       return;
     }
@@ -7814,7 +8011,39 @@
       var wrap = el('div', 'flvc-msg-wrap');
       wrap.appendChild(el('p', 'flvc-msg-who',
         isTrue(m.mine) ? 'Du' : nameOf(state.match.user)));
-      wrap.appendChild(el('div', 'flvc-msg', cleanMessageText(m.body))); /* 2459 */
+      if (m.kind === 'voice') {
+        var voiceBox = el('div', 'flvc-msg flvc-msg-voice');
+        voiceBox.appendChild(el('span', 'flvc-voice-meta',
+          '🎙️ Sprachnachricht · ' + voiceDurationLabel(m.duration_ms)));
+        var audio = document.createElement('audio');
+        audio.controls = true; audio.preload = 'none';
+        audio.src = m.audio_url;
+        audio.setAttribute('aria-label',
+          'Sprachnachricht abspielen, Dauer ' +
+          voiceDurationLabel(m.duration_ms));
+        audio.addEventListener('error', function () {
+          setStatus(els.matchStatus,
+            'Sprachnachricht konnte nicht abgespielt werden. Bitte erneut laden.', true);
+        });
+        voiceBox.appendChild(audio);
+        var vActions = el('div', 'flvc-voice-actions');
+        if (isTrue(m.mine)) {
+          vActions.appendChild(smallBtn('🗑️ Löschen', 'ghost',
+            function (b) { deleteVoiceMessage(m, b); }));
+        } else {
+          vActions.appendChild(smallBtn('🚩 Melden', 'ghost',
+            function () {
+              openReport({ kind: 'match',
+                userId: state.match.user.id,
+                name: nameOf(state.match.user) });
+            }));
+        }
+        voiceBox.appendChild(vActions);
+        wrap.appendChild(voiceBox);
+      } else {
+        /* Alt-Textverlauf bleibt sichtbar, neu geht nur Voice. */
+        wrap.appendChild(el('div', 'flvc-msg', cleanMessageText(m.body)));
+      }
       var time = el('p', 'flvc-msg-time', timeLabel(m.created_at));
       if (isTrue(m.mine) && String(m.id) === String(lastMineId)) {
         time.appendChild(document.createTextNode(' · '));
@@ -7849,104 +8078,224 @@
     els.matchJump.hidden = true;
     markMatchRead();
   });
-  function syncMatchSend() {
-    els.matchSend.disabled = !els.matchInput.value.trim() || !!state.busy['match-send'];
-    var countEl = $('flvc-match-count');
-    var n = codePointLen(els.matchInput.value); /* 2457 */
-    countEl.hidden = n < 800;
-    countEl.textContent = n + '/1000';
-    countEl.classList.toggle('warn', n >= 1000);
+  /* Dating nur Sprachnachricht: Aufnahme (MediaRecorder),
+     Vorschau, Senden nur mit Server-Bestätigung. Kein Textpfad. */
+  function voiceDurationLabel(ms) {
+    var sec = Math.max(0, Math.round((count(ms) || 0) / 1000));
+    return Math.floor(sec / 60) + ':' +
+      String(sec % 60).padStart(2, '0');
   }
-  els.matchInput.addEventListener('input', function () {
-    els.matchInput.style.height = 'auto';
-    els.matchInput.style.height = Math.min(els.matchInput.scrollHeight, 120) + 'px';
-    syncMatchSend();
-  });
-  els.matchInput.addEventListener('keydown', function (e) {
-    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
-      e.preventDefault();
-      if (els.matchSendForm.requestSubmit) els.matchSendForm.requestSubmit();
-      else sendMatchMessage();
+  function syncVoiceUi() {
+    var recording = !!state.voiceRecorder;
+    var preview = !!state.voicePreviewData;
+    if (els.voiceRecord) {
+      els.voiceRecord.disabled = !!state.busy['voice-send'];
+      els.voiceRecord.textContent = recording
+        ? '⏹️ Aufnahme stoppen' : '🎙️ Aufnehmen';
     }
-  });
-  els.matchSendForm.addEventListener('submit', function (e) {
-    e.preventDefault();
-    sendMatchMessage();
-  });
-  function sendMatchMessage() {
-    var rawInput = els.matchInput.value;
-    var body = rawInput.trim();
-    if (!body || !state.match) return;
-    if (!datingActive(state.datingProfile)) {
-      toast('Match-Chats sind geschlossen – Dating ist nicht aktiv (Profil + Stadt nötig). Es wurde nichts gesendet.');
+    if (els.voiceTimer) els.voiceTimer.hidden = !recording;
+    if (els.voiceCancel) els.voiceCancel.hidden = !recording;
+    if (els.voicePreview) els.voicePreview.hidden = !preview || recording;
+    if (els.voiceSend) els.voiceSend.disabled =
+      !preview || !!state.busy['voice-send'];
+  }
+  function stopVoiceStream() {
+    if (state.voiceStream) {
+      state.voiceStream.getTracks().forEach(function (tr) { tr.stop(); });
+      state.voiceStream = null;
+    }
+    clearInterval(state.voiceTimerInt); state.voiceTimerInt = null;
+  }
+  function stopVoiceRecording(discard) {
+    var rec = state.voiceRecorder;
+    if (!rec) { stopVoiceStream(); syncVoiceUi(); return; }
+    state.voiceRecorder = null;
+    if (discard) state.voiceChunks = [];
+    try { if (rec.state !== 'inactive') rec.stop(); } catch (e) {}
+    stopVoiceStream();
+    syncVoiceUi();
+  }
+  function discardVoicePreview() {
+    if (state.voicePreviewData && state.voicePreviewData.previewUrl)
+      URL.revokeObjectURL(state.voicePreviewData.previewUrl);
+    state.voicePreviewData = null;
+    if (els.voicePreviewAudio) {
+      els.voicePreviewAudio.pause();
+      els.voicePreviewAudio.removeAttribute('src');
+    }
+    syncVoiceUi();
+  }
+  function startVoiceRecording() {
+    if (!state.match || !datingActive(state.datingProfile)) {
+      toast('Match-Chats sind geschlossen – Dating ist nicht aktiv (Profil + Stadt nötig). Es wurde nichts aufgenommen.');
       return;
     }
-    if (codePointLen(body) > 1000) { toast('Nachricht: maximal 1000 Zeichen.'); return; } /* 2457 */
-    /* Nur bei echtem, noch bestehendem Match senden – nicht an eine
-       Alt-Zeile nach Block/Unmatch/Dating-Aus. */
     if ((state.match.user && blockedIdSet()[String(state.match.user.id)]) ||
         !(Array.isArray(state.inbox) && state.inbox.some(function (c) {
-          return String(c.match_id) ===
-              String(state.match.match_id) &&
+          return String(c.match_id) === String(state.match.match_id) &&
             c.user && state.match.user &&
             String(c.user.id) === String(state.match.user.id);
         }))) {
-      toast('Dieser Match-Chat ist nicht mehr verfügbar. Es wurde nichts gesendet.');
+      toast('Dieser Match-Chat ist nicht mehr verfügbar.');
       closeMatch(true); showTab('inbox'); return;
     }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia ||
+        typeof MediaRecorder === 'undefined') {
+      toast('Dein Gerät/Browser kann keine Sprachnachricht aufnehmen. Im Dating geht nur Sprachnachricht – Text ist deaktiviert.');
+      return;
+    }
+    discardVoicePreview();
     var matchId = state.match.match_id;
-    withBusy('match-send', els.matchSend, 'Senden …', function () {
-      return checkTextModeration(body, 'chat').then(function () {
-        return api('/messages', { method: 'POST', body: {
-          match_id: matchId, body: body,
-          client_msg_id: pendingClientId('match:' + matchId, body)
+    navigator.mediaDevices.getUserMedia({ audio: true, video: false })
+      .then(function (stream) {
+        if (!state.match ||
+            String(state.match.match_id) !== String(matchId)) {
+          stream.getTracks().forEach(function (tr) { tr.stop(); });
+          return;
+        }
+        var mime = ['audio/webm;codecs=opus', 'audio/webm',
+          'audio/ogg;codecs=opus', 'audio/ogg', 'audio/mp4']
+          .filter(function (m) {
+            return !MediaRecorder.isTypeSupported ||
+              MediaRecorder.isTypeSupported(m);
+          })[0] || '';
+        var rec;
+        try {
+          rec = mime ? new MediaRecorder(stream, { mimeType: mime,
+            audioBitsPerSecond: 32000 }) : new MediaRecorder(stream);
+        } catch (e) {
+          stream.getTracks().forEach(function (tr) { tr.stop(); });
+          toast('Sprachnachricht konnte nicht gestartet werden.');
+          return;
+        }
+        state.voiceStream = stream;
+        state.voiceRecorder = rec;
+        state.voiceChunks = [];
+        state.voiceRecordingMatchId = matchId;
+        state.voiceStartedAt = Date.now();
+        rec.addEventListener('dataavailable', function (ev) {
+          if (ev.data && ev.data.size) state.voiceChunks.push(ev.data);
+        });
+        rec.addEventListener('stop', function () {
+          var chunks = state.voiceChunks;
+          var durationMs = Date.now() - state.voiceStartedAt;
+          var recMatchId = state.voiceRecordingMatchId;
+          state.voiceRecorder = null; state.voiceChunks = [];
+          stopVoiceStream();
+          if (!chunks.length || !state.match ||
+              String(state.match.match_id) !== String(recMatchId)) {
+            syncVoiceUi(); return;
+          }
+          if (durationMs < 500) {
+            toast('Zu kurz – bitte mindestens eine halbe Sekunde sprechen.');
+            syncVoiceUi(); return;
+          }
+          var type = (rec.mimeType || mime || 'audio/webm')
+            .split(';')[0].trim().toLowerCase();
+          if (['audio/webm', 'audio/ogg', 'audio/mp4'].indexOf(type) === -1) {
+            toast('Dieses Audioformat wird nicht unterstützt. Es wurde nichts gesendet.');
+            syncVoiceUi(); return;
+          }
+          var blob = new Blob(chunks, { type: type });
+          if (blob.size > 1000000) {
+            toast('Sprachnachricht zu groß. Bitte kürzer aufnehmen (max. 2 Minuten).');
+            syncVoiceUi(); return;
+          }
+          state.voicePreviewData = {
+            blob: blob, mime: type,
+            durationMs: Math.min(120000, Math.round(durationMs)),
+            matchId: recMatchId, clientMsgId: clientMsgId(),
+            previewUrl: URL.createObjectURL(blob)
+          };
+          els.voicePreviewAudio.src = state.voicePreviewData.previewUrl;
+          els.voicePreviewInfo.textContent =
+            voiceDurationLabel(state.voicePreviewData.durationMs);
+          syncVoiceUi();
+        });
+        rec.start(250);
+        syncVoiceUi();
+        var tick = function () {
+          var elapsed = Date.now() - state.voiceStartedAt;
+          if (els.voiceTimer) els.voiceTimer.textContent =
+            '🔴 ' + voiceDurationLabel(elapsed) + ' / 2:00';
+          if (elapsed >= 120000) stopVoiceRecording(false);
+        };
+        tick();
+        state.voiceTimerInt = setInterval(tick, 250);
+      }, function () {
+        toast('Mikrofon wurde abgelehnt oder ist nicht verfügbar. Ohne Sprachnachricht geht im Dating nichts – Text ist deaktiviert.');
+      });
+  }
+  function sendVoiceMessage() {
+    var preview = state.voicePreviewData;
+    if (!preview || !state.match ||
+        String(state.match.match_id) !== String(preview.matchId)) return;
+    if (!datingActive(state.datingProfile)) {
+      toast('Dating ist nicht aktiv (Profil + Stadt nötig). Es wurde nichts gesendet.');
+      return;
+    }
+    var matchId = preview.matchId;
+    withBusy('voice-send', els.voiceSend, 'Senden …', function () {
+      return preview.blob.arrayBuffer().then(function (buf) {
+        var bytes = new Uint8Array(buf), bin = '';
+        for (var i = 0; i < bytes.length; i += 0x8000)
+          bin += String.fromCharCode.apply(null,
+            Array.from(bytes.subarray(i, i + 0x8000)));
+        return api('/chat-rooms/match-voice', { method: 'POST', body: {
+          match_id: matchId, client_msg_id: preview.clientMsgId,
+          audio: { mime: preview.mime, data_base64: btoa(bin),
+                   duration_ms: preview.durationMs }
         } });
-      }).then(function () {
-        clearPendingClientId('match:' + matchId, body);
-        var sameMatch = state.match &&
-          String(state.match.match_id) === String(matchId);
-        if (sameMatch && els.matchInput.value === rawInput) {
-          els.matchInput.value = '';
-          els.matchInput.style.height = 'auto';
-        }
-        if (!sameMatch || els.matchInput.value === '') {
-          delete state.matchDrafts[String(matchId)]; /* 1960 */
-        }
-        if (!sameMatch) { syncMatchSend(); return; }
-        els.matchEmojiPanel.hidden = true;
+      }).then(function (data) {
+        /* Erfolg nur mit passender Server-Bestätigung. */
+        var vm = data && data.voice_message;
+        if (!vm || validId(vm.id) == null ||
+            String(vm.match_id) !== String(matchId) ||
+            (data.id != null && String(data.id) !== String(vm.id)))
+          throw actionMismatchError();
+        discardVoicePreview();
+        toast(isTrue(data.duplicate)
+          ? 'Sprachnachricht war schon gesendet.'
+          : '🎙️ Sprachnachricht gesendet.');
         state.matchNearBottom = true;
-        els.matchJump.hidden = true;
-        syncMatchSend();
-        /* Echte Nachricht vom Server holen statt lokal zu erfinden. */
         return loadMatchMessages(false, true).catch(function () {});
       });
-    }).then(syncMatchSend, function (e) {
-      syncMatchSend();
-      if (e.code === 'client_msg_conflict') {
-        clearPendingClientId('match:' + matchId, body);
-      }
-      var modCode = ['warning', 'blocked', 'strike', 'permanent_ban',
-                     'suspended'].indexOf(e.code) !== -1;
-      if (!modCode && (e.status === 403 || e.status === 404)) matchGone(e.message);
-      else toast(e.message); /* Text bleibt im Feld, Match bleibt offen */
+    }).then(syncVoiceUi, function (e) {
+      syncVoiceUi();
+      /* Vorschau bleibt für Retry (gleiche client_msg_id). */
+      if (e.status === 403 || e.status === 404) matchGone(e.message);
+      else toast(e.message + ' Die Aufnahme bleibt als Vorschau erhalten.');
     });
   }
-  EMOJIS.forEach(function (e) {
-    var b = el('button', 'flvc-emoji', e);
-    b.type = 'button';
-    b.setAttribute('aria-label', 'Emoji ' + e + ' einfügen');
-    b.addEventListener('click', function () {
-      insertEmoji(els.matchInput, e, 1000);
+  function deleteVoiceMessage(m, btn) {
+    confirmAction('Sprachnachricht löschen?',
+      'Diese Sprachnachricht wird für beide entfernt.',
+      'Ja, löschen', function () {
+        return api('/chat-rooms/match-voice/' +
+          encodeURIComponent(m.voice_id), { method: 'DELETE' })
+          .then(function (data) {
+            if (!actionIdMatches(data, ['deleted_voice_id'], m.voice_id))
+              throw actionMismatchError();
+            state.matchMessages = state.matchMessages.filter(
+              function (x) { return String(x.id) !== String(m.id); });
+            renderMatchMessages(false);
+            toast(isTrue(data.already_deleted)
+              ? 'Sprachnachricht war schon gelöscht.'
+              : 'Sprachnachricht gelöscht.');
+          });
+      });
+  }
+  if (els.voiceRecord) els.voiceRecord.addEventListener('click',
+    function () {
+      if (state.voiceRecorder) stopVoiceRecording(false);
+      else startVoiceRecording();
     });
-    els.matchEmojiPanel.appendChild(b);
-  });
-  els.matchEmojiOpen.addEventListener('click', function () {
-    var open = els.matchEmojiPanel.hidden;
-    els.matchEmojiPanel.hidden = !open;
-    els.matchEmojiOpen.setAttribute('aria-expanded', open ? 'true' : 'false');
-    queueBackSync(); /* 2553 */
-    if (open) els.matchInput.focus();
-  });
+  if (els.voiceCancel) els.voiceCancel.addEventListener('click',
+    function () { stopVoiceRecording(true); toast('Aufnahme verworfen.'); });
+  if (els.voiceDiscard) els.voiceDiscard.addEventListener('click',
+    function () { discardVoicePreview(); });
+  if (els.voiceSend) els.voiceSend.addEventListener('click',
+    sendVoiceMessage);
   $('flvc-match-back').addEventListener('click', function () {
     closeMatch();
     showTab('inbox');
@@ -7962,7 +8311,7 @@
       openReport({ kind: 'match', userId: conv.user.id, name: nameOf(conv.user) });
     }));
     list.appendChild(actionButton('💔 Match aufheben',
-      'Der Chat wird für beide geschlossen. Ihr könnt euch danach nicht mehr schreiben.',
+      'Der Chat wird für beide geschlossen. Ihr könnt euch danach keine Sprachnachrichten mehr senden.',
       false, function () {
         closeSheets();
         confirmAction('Match aufheben?',

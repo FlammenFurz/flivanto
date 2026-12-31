@@ -23,7 +23,7 @@
 .flvc-top-actions{display:flex;gap:8px;margin-top:14px}
 .flvc-search{width:100%;margin-top:10px;padding:13px 16px;border-radius:14px;
  border:1px solid var(--line);background:var(--card);color:var(--txt);font-size:16px}
-.flvc-search:focus,.flvc-input:focus,#flvc-input:focus,#flvc-match-input:focus{outline:2px solid var(--blue);outline-offset:1px;border-color:transparent}
+.flvc-search:focus,.flvc-input:focus,#flvc-input:focus{outline:2px solid var(--blue);outline-offset:1px;border-color:transparent}
 
 /* Buttons */
 .flvc-btn{border:0;border-radius:14px;padding:12px 16px;font-size:15px;font-weight:800;
@@ -109,7 +109,7 @@
  padding:10px 0 calc(10px + env(safe-area-inset-bottom));
  background:linear-gradient(0deg,rgba(7,7,26,.98),rgba(7,7,26,.88));backdrop-filter:blur(8px);
  border-top:1px solid var(--line)}
-#flvc-input,#flvc-match-input{flex:1;min-width:0;max-height:120px;resize:none;padding:12px 14px;border-radius:16px;
+#flvc-input{flex:1;min-width:0;max-height:120px;resize:none;padding:12px 14px;border-radius:16px;
  border:1px solid var(--line);background:var(--card);color:var(--txt);font-size:16px;
  font-family:inherit;line-height:1.4}
 
@@ -203,7 +203,7 @@ textarea.flvc-input{resize:vertical;line-height:1.45}
 /* Snapshot 31: Ungelesen-Badge, aeltere Historie, gesperrtes Senden */
 .flvc-badge.unread{border-color:var(--pink);color:#fff;background:var(--pink)}
 .flvc-older{align-self:center}
-#flvc-input:disabled,#flvc-match-input:disabled{opacity:.55}
+#flvc-input:disabled{opacity:.55}
 .flvc-search:disabled{opacity:.55}
 .flvc-load-more{align-self:center}
 .flvc-icon:disabled{opacity:.45;cursor:default}
@@ -420,3 +420,16 @@ button.flvc-ava{border:0;padding:0;font:inherit;cursor:pointer}
 .flvc-invite-status:empty{min-height:0;margin-top:0!important}
 #flvc-people-results>.flvc-btn.sm{margin:4px 0 10px}
 @media (max-width:420px){.flvc-invite-actions .flvc-btn{flex-basis:100%}}
+
+/* Dating nur Sprachnachricht (Snapshot 87) */
+.flvc-voice-bar{position:sticky;bottom:0;padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:var(--bg);border-top:1px solid var(--line)}
+.flvc-voice-note{margin:0 0 8px;color:var(--mut);font-size:13px;font-weight:700;text-align:center}
+.flvc-voice-row,.flvc-voice-preview{display:flex;gap:8px;align-items:center;justify-content:center;flex-wrap:wrap}
+.flvc-voice-timer{font-variant-numeric:tabular-nums;font-weight:800;color:var(--txt)}
+.flvc-voice-preview{margin-top:8px}
+.flvc-voice-preview audio{max-width:min(100%,320px);height:40px}
+.flvc-msg-voice{display:flex;flex-direction:column;gap:4px}
+.flvc-msg-voice audio{max-width:min(100%,300px);height:40px}
+.flvc-voice-meta{font-size:12px;font-weight:700;opacity:.85}
+.flvc-voice-actions{display:flex;gap:6px;flex-wrap:wrap}
+.flvc-voice-actions .flvc-btn{min-height:36px;padding:6px 10px;font-size:13px}

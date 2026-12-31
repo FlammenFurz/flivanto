@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#07071a">
-<title>Flivanto – Chat, Freunde, Dating, Postfach</title>
+<title>Flivanto – Chat, Freunde, Dating, Postfach</title><link rel="icon" href="/icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon.svg"><link rel="manifest" href="/manifest.webmanifest">
 <link rel="stylesheet" href="chat.css">
 </head>
 <body>
@@ -199,15 +199,23 @@
     <div id="flvc-match-messages" class="flvc-messages" role="log" aria-live="polite"
          aria-label="Nachrichten mit deinem Match"></div>
     <button type="button" id="flvc-match-jump" class="flvc-jump" hidden>↓ Neue Nachrichten</button>
-    <div id="flvc-match-emoji-panel" class="flvc-emoji-panel" hidden aria-label="Emoji auswählen"></div>
-    <form id="flvc-match-send-form" class="flvc-send">
-      <button type="button" id="flvc-match-emoji-open" class="flvc-icon" aria-label="Emoji auswählen" aria-expanded="false" aria-controls="flvc-match-emoji-panel">😊</button>
-      <label class="flvc-sr" for="flvc-match-input">Nachricht an dein Match schreiben</label>
-      <textarea id="flvc-match-input" rows="1" placeholder="Nachricht schreiben …"
-                autocomplete="off" enterkeyhint="send"></textarea>
-      <span id="flvc-match-count" class="flvc-count send" aria-hidden="true" hidden></span>
-      <button type="submit" id="flvc-match-send" class="flvc-btn primary" disabled>Senden</button>
-    </form>
+    <!-- Dating nur Sprachnachricht: kein Textfeld, kein Emoji. -->
+    <div class="flvc-voice-bar" aria-label="Sprachnachricht aufnehmen">
+      <p class="flvc-voice-note">🎙️ Im Dating geht nur Sprachnachricht – kein Text.</p>
+      <div class="flvc-voice-row">
+        <button type="button" id="flvc-voice-record" class="flvc-btn primary">🎙️ Aufnehmen</button>
+        <span id="flvc-voice-timer" class="flvc-voice-timer" role="timer"
+              aria-live="polite" hidden>0:00 / 2:00</span>
+        <button type="button" id="flvc-voice-cancel" class="flvc-btn ghost" hidden>Verwerfen</button>
+      </div>
+      <div id="flvc-voice-preview" class="flvc-voice-preview" hidden>
+        <audio id="flvc-voice-preview-audio" controls preload="metadata"
+               aria-label="Aufgenommene Sprachnachricht anhören"></audio>
+        <span id="flvc-voice-preview-info" class="flvc-voice-timer"></span>
+        <button type="button" id="flvc-voice-send" class="flvc-btn primary">Senden</button>
+        <button type="button" id="flvc-voice-discard" class="flvc-btn ghost">Löschen</button>
+      </div>
+    </div>
   </section>
 
   <!-- ===== Raum erstellen (Sheet) ===== -->
