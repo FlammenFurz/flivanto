@@ -1,1 +1,20 @@
-{"background_color":"#07031a","display":"standalone","icons":[],"name":"Flivanto","short_name":"Flivanto","start_url":"/","theme_color":"#0b0620"}
+{
+ "name": "Flivanto",
+ "short_name": "Flivanto",
+ "description": "Spiele, Live, YouTube, Chat und Profil in einer App.",
+ "lang": "de",
+ "id": "/",
+ "start_url": "/",
+ "scope": "/",
+ "display": "standalone",
+ "background_color": "#07031a",
+ "theme_color": "#0b0620",
+ "icons": [
+  {
+   "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%2307031a'/%3E%3Ctext x='50%25' y='68%25' font-size='320' text-anchor='middle'%3E%F0%9F%94%A5%3C/text%3E%3C/svg%3E",
+   "sizes": "any",
+   "type": "image/svg+xml",
+   "purpose": "any"
+  }
+ ]
+}

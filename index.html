@@ -2,6 +2,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Flivanto – Spiele. Live. Videochat.</title>
 <link rel="manifest" href="/manifest.webmanifest">
+<meta name="description" content="Flivanto – Spiele, Live, YouTube, Chat und Profil in einer App.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%2307031a'/%3E%3Ctext x='50%25' y='68%25' font-size='320' text-anchor='middle'%3E%F0%9F%94%A5%3C/text%3E%3C/svg%3E">
 <meta name="theme-color" content="#0b0620">
 <style>
 *{box-sizing:border-box}html,body{margin:0;height:100%;background:#07031a;color:#fff;font-family:system-ui,sans-serif}
@@ -262,8 +264,13 @@ body.immersive-live #ytMini{display:none!important}
 #sheet .news:first-child{margin-top:2px}
 #drawer .ver{text-align:center;margin:20px 0 2px}
 #drawer .grid button{overflow-wrap:anywhere}
+/* Snapshot 52 (KI9, 681-690): Gate-Hoehe folgt der sichtbaren
+   Handy-Hoehe (Adressleiste), versteckte Menue-Knoepfe bleiben
+   wirklich weg (Dating/Admin), keine neuen Umrandungen. */
+#gate{min-height:100dvh}
+#drawer .grid button[hidden]{display:none}
 </style></head><body>
-<section id="gate">
+<section id="gate" inert>
  <div class="logo">🔥 Fli<b>vanto</b></div>
  <div class="sub">Spiele. Live. Videochat.</div>
  <div class="card">
@@ -301,7 +308,7 @@ body.immersive-live #ytMini{display:none!important}
  <div class="bar" role="progressbar" aria-label="Start" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="bootBar"></i></div>
  <div id="bootActions"><button class="primary" id="bootNext" type="button">Trotzdem weiter</button><button class="ghost" id="bootRetry" type="button">Erneut versuchen</button></div>
 </div></div>
-<noscript><style>#authAnim{display:none!important}</style><p style="padding:16px;text-align:center">Bitte JavaScript aktivieren – sonst geht Flivanto hier nicht.</p></noscript>
+<noscript><style>#authAnim,#gate,#app{display:none!important}</style><p style="padding:16px;text-align:center">Bitte JavaScript aktivieren – sonst geht Flivanto hier nicht.</p></noscript>
 <main id="app">
  <header id="topbar"><button type="button" class="ghost" id="menuBtn" aria-haspopup="dialog" aria-label="Menü öffnen" aria-expanded="false" aria-controls="drawer">☰ Menü</button><button type="button" class="brand" id="brandBtn" aria-label="Flivanto – zu Home">🔥 Fli<b>vanto</b></button><button type="button" class="ghost" id="walletBtn">🪙 Wallet</button></header>
  <div id="frameBar" aria-hidden="true"><i></i></div>
@@ -332,7 +339,7 @@ body.immersive-live #ytMini{display:none!important}
 <button type="button" class="wide" data-go="create/index.html#camera">📷 Kamera &amp; Filter</button></div>
 <h3>Leute</h3><div class="grid">
 <button type="button" data-go="profile/index.html?view=profile">👤 Profil</button><button type="button" data-go="profile/index.html?view=friends">👥 Freunde</button>
-<button type="button" data-go="profile/index.html?view=inbox">📥 Posteingang</button><button type="button" data-go="profile/index.html?view=dating">💘 Dating</button></div>
+<button type="button" id="mInbox" data-go="profile/index.html?view=inbox">📥 Posteingang</button><button type="button" id="mDating" hidden data-go="profile/index.html?view=dating">💘 Dating</button></div>
 <h3>Konto</h3><div class="grid">
 <button type="button" id="mWallet">🪙 Wallet</button><button type="button" id="mMod">⚠️ Konto-Status</button><button type="button" id="mAdminMod" hidden>🛡️ Verwarnungen (Admin)</button><button type="button" id="mSettings">⚙️ Einstellungen</button>
 <button type="button" id="mNews">📰 News</button><button type="button" id="mUpdate">🔄 Update prüfen</button><button type="button" id="mLogout">🚪 Abmelden</button></div>
@@ -341,7 +348,7 @@ body.immersive-live #ytMini{display:none!important}
 <div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" aria-hidden="true"><div class="card"><h2 id="sheetTitle"></h2><div id="sheetBody"></div>
 <div class="actions"><button type="button" class="primary" id="sheetClose">Schließen</button></div></div></div>
 <script>
-const VERSION='2026.12.31-47';
+const VERSION='2026.12.31-48';
 const $=s=>document.querySelector(s);
 async function api(path,body){
  // Snapshot 47 (151): nie endlos haengen (Formular bliebe fuer immer
@@ -365,26 +372,30 @@ async function api(path,body){
 
 const esc=v=>String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const authAnim={el:$('#authAnim'),status:$('#authStatus'),hint:$('#authHint'),
+ // Snapshot 52 (KI9): Solange das Start-Overlay steht, sind Gate und
+ // App dahinter fuer Tastatur/Screenreader gesperrt (inert) – sonst
+ // konnte man unsichtbar durch Anmeldung/Navigation tabben.
+ block(on){$('#gate').inert=on;$('#app').inert=on},
  // Snapshot 40: kein Text, was geprueft wird.
- splash(){this.el.className='on blank';this.el.setAttribute('aria-hidden','false');
+ splash(){this.block(true);this.el.className='on blank';this.el.setAttribute('aria-hidden','false');
   this.status.textContent='';this.hint.textContent='';
   $('#bootActions').classList.remove('on')},
- checking(){$('#bootBar').style.width='0%';$('#bootBar').parentElement.setAttribute('aria-valuenow','0');
+ checking(){this.block(true);$('#bootBar').style.width='0%';$('#bootBar').parentElement.setAttribute('aria-valuenow','0');
   this.el.className='on checking';this.el.setAttribute('aria-hidden','false');
   this.status.textContent='';this.hint.textContent='';
   $('#bootActions').classList.remove('on')},
- welcome(user){$('#bootBar').style.width='100%';$('#bootBar').parentElement.setAttribute('aria-valuenow','100');
+ welcome(user){this.block(true);$('#bootBar').style.width='100%';$('#bootBar').parentElement.setAttribute('aria-valuenow','100');
   this.el.className='on welcome done anim';this.el.setAttribute('aria-hidden','false');
   // Auch beim allerersten Login ehrlich; kein "@undefined" ohne Username.
   this.status.textContent='Willkommen!';
   this.hint.textContent=(user&&user.username?'@'+user.username+' · ':'')+'Schön, dass du da bist';
   $('#bootActions').classList.remove('on')},
- problem(){$('#bootNext').disabled=false;$('#bootRetry').disabled=false;
+ problem(){this.block(true);$('#bootNext').disabled=false;$('#bootRetry').disabled=false;
   this.el.className='on problem';this.el.setAttribute('aria-hidden','false');
   this.status.textContent='Etwas ging nicht.';
   this.hint.textContent='Bitte versuch es noch einmal.';
   $('#bootActions').classList.add('on')},
- stop(){this.el.className='';this.el.setAttribute('aria-hidden','true');
+ stop(){this.block(false);this.el.className='';this.el.setAttribute('aria-hidden','true');
   $('#bootActions').classList.remove('on')}};
 let currentUser=null;
 // Snapshot 50 (KI9): Menue bleibt ordentlich, auch wenn der Admin-Knopf
@@ -392,6 +403,23 @@ let currentUser=null;
 // nimmt die letzte Reihe ganz, statt halb leer zu stehen.
 function setAdminMenu(user){const admin=!!(user&&user.can_admin);
  $('#mAdminMod').hidden=!admin;$('#mLogout').classList.toggle('wide',admin)}
+// Snapshot 52 (KI9): Dating steht erst im Menue, wenn das eigene
+// Dating-Profil selbst erstellt wurde (Erstellen geht ueber Profil).
+// Ohne Dating nimmt Posteingang die letzte Reihe ganz.
+function setDatingMenu(created){$('#mDating').hidden=!created;
+ $('#mInbox').classList.toggle('wide',!created)}
+let datingMenuLoading=false;
+async function refreshDatingMenu(){if(!currentUser||datingMenuLoading)return;
+ datingMenuLoading=true;
+ try{const d=await api('/api/me/profile');
+  setDatingMenu(!!(d.profile&&d.profile.dating_profile_created))}
+ catch(e){/* letzter bekannter Stand bleibt stehen */}
+ finally{datingMenuLoading=false}}
+function focusAppStart(){const a=document.activeElement;
+ if(a&&a!==document.body&&!$('#gate').contains(a)
+  &&!$('#authAnim').contains(a))return;
+ const b=document.querySelector('#nav button.on')||$('#menuBtn');
+ if(b)b.focus({preventScroll:true})}
 function showApp(){$('#gate').style.display='none';$('#app').style.display='flex';
  if(!$('#frame').getAttribute('src'))navLoad('feed/index.html');}
 function setImmersive(on){if(on)ytMiniStop('live');document.body.classList.toggle('immersive-live',!!on)}
@@ -440,12 +468,20 @@ $('#fLogin').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target
  }catch(err){e.target.querySelector('[name=password]').value='';e.target.querySelector('[name=human]').checked=false;$('#msg').textContent=err.message}finally{busy(e.target,false)}};
 // Passwort vergessen / Bestaetigung erneut: E-Mail aus dem Login-Feld.
 async function mailHelp(path,okText){
+ // Snapshot 52 (KI9): Auch Passwort-/Bestaetigungs-Mail nur mit
+ // „Ich bin kein Roboter“ – der Knopf ist kein Submit und umging
+ // den Haken bisher komplett. Kein anderes Captcha.
+ const human=$('#fLogin [name=human]');
+ if(!human.checked){
+  $('#msg').textContent='Bitte setze den Haken bei „Ich bin kein Roboter“ und tippe dann erneut.';
+  human.focus({preventScroll:true});return}
  const email=$('#fLogin [name=login]').value.trim();
  if(!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)){
   $('#msg').textContent='Bitte trage oben deine E-Mail-Adresse ein und tippe dann erneut.';return}
  busy($('#fLogin'),true);
  try{const d=await api(path,{email});$('#msg').textContent=d.message||okText}
- catch(err){$('#msg').textContent=err.message}finally{busy($('#fLogin'),false)}}
+ catch(err){$('#msg').textContent=err.message}
+ finally{human.checked=false;busy($('#fLogin'),false)}}
 $('#bForgot').onclick=()=>mailHelp('/api/password-reset/request',
  'Wenn ein Konto existiert, wurde ein Link zum Zurücksetzen gesendet.');
 $('#bResend').onclick=()=>mailHelp('/api/resend-verification',
@@ -458,7 +494,7 @@ addEventListener('message',e=>{
   // Snapshot 47 (159): Home meldet abgelaufene Anmeldung (401) – ehrlich
   // zur Anmeldung statt App mit toten Bereichen stehen zu lassen.
   if($('#app').style.display!=='flex')return;
-  currentUser=null;setAdminMenu(null);ytMiniStop('session');setImmersive(false);closeDrawer();closeSheet();
+  currentUser=null;setAdminMenu(null);setDatingMenu(false);ytMiniStop('session');setImmersive(false);closeDrawer();closeSheet();
   $('#app').style.display='none';$('#gate').style.display='';
   $('#frame').removeAttribute('src');setNavActive('home');
   showForm('login',false);
@@ -552,7 +588,7 @@ async function boot(afterLogin,loginUser){
    ['/api/youtube/saved',d=>Array.isArray(d.saved)],
    ['/api/chat-rooms',d=>Array.isArray(d.rooms)],
    ['/api/me/profile',d=>d.profile&&typeof d.profile==='object']];
-  let done=0,errors=0,authLost=false,unseenWarning=false;
+  let done=0,errors=0,authLost=false,unseenWarning=false,datingCreated=false;
   const progress=()=>{const pct=Math.round(done/defs.length*100);bar.style.width=pct+'%';bar.parentElement.setAttribute('aria-valuenow',String(pct))};
   progress();
   await Promise.all(defs.map(async([path,check])=>{
@@ -560,6 +596,8 @@ async function boot(afterLogin,loginUser){
     const d=await bootFetch(path,deadline);
     if(!check(d))throw new Error('unvollständig');
     if(path==='/api/me')user=d.user;
+    if(path==='/api/me/profile')
+     datingCreated=!!(d.profile&&d.profile.dating_profile_created);
     if(path==='/api/me/moderation'
      &&(d.warnings||[]).some(w=>!w.seen_at&&w.status==='active'))
      unseenWarning=true;
@@ -576,10 +614,10 @@ async function boot(afterLogin,loginUser){
   const finish=async()=>{
    if(finishing)return;finishing=true;
    $('#bootNext').disabled=true;$('#bootRetry').disabled=true;
-   currentUser=user;setAdminMenu(user);
+   currentUser=user;setAdminMenu(user);setDatingMenu(datingCreated);
    authAnim.welcome(user);showApp();
    if(unseenWarning)setTimeout(()=>openMod(),1600);
-   await new Promise(r=>setTimeout(r,1400));authAnim.stop()};
+   await new Promise(r=>setTimeout(r,1400));authAnim.stop();focusAppStart()};
   if(errors){
    // Ehrlich, aber ohne zu nennen, was geprueft wurde.
    authAnim.problem();
@@ -593,9 +631,9 @@ async function boot(afterLogin,loginUser){
    let finishing=false;
    $('#bootNext').onclick=async()=>{if(finishing)return;finishing=true;
     $('#bootNext').disabled=true;$('#bootRetry').disabled=true;currentUser=user;
-    setAdminMenu(user);
+    setAdminMenu(user);refreshDatingMenu();
     authAnim.welcome(user);showApp();
-    await new Promise(r=>setTimeout(r,1400));authAnim.stop()};
+    await new Promise(r=>setTimeout(r,1400));authAnim.stop();focusAppStart()};
    $('#bootRetry').onclick=()=>boot(true,user);
   }else{currentUser=null;authAnim.stop();showForm('login',false);
    $('#msg').textContent='Gerade keine Verbindung. Bitte erneut versuchen.'}
@@ -664,7 +702,7 @@ function syncNavFromFrame(){
    (anschauen oder selbst starten, inkl. Videochat/Vollbild),
    Schliessen, yt-stop und Session-Ende entfernen es wirklich. */
 const YT_MINI_ORIGIN='https://www.youtube-nocookie.com';
-let ytMiniState={videoId:null,title:'',playing:false,ended:false,frame:null};
+let ytMiniState={videoId:null,title:'',playing:false,ended:false,frame:null,ready:false};
 function ytMiniIsLiveSrc(src){
  try{return /(^|\/)live(\/|$)/.test(new URL(src,location.href).pathname)}
  catch(e){return /^(\.\/|\/)?live\//.test(String(src||''))}}
@@ -726,6 +764,7 @@ function ytMiniPlay(videoId,title,start){
   host.appendChild(f);ytMiniState.frame=f}
  f.title=name;f.src=src;
  ytMiniState.videoId=id;ytMiniState.playing=true;ytMiniState.ended=false;
+ ytMiniState.ready=false; // Pause vor Embed-Ready wird bei onReady nachgeholt
  ytMiniSyncBtn();return true}
 function ytMiniStop(reason){
  const f=ytMiniState.frame,box=$('#ytMini');
@@ -733,7 +772,7 @@ function ytMiniStop(reason){
  const videoId=ytMiniState.videoId;
  ytMiniCommand('pauseVideo');ytMiniCommand('stopVideo');
  if(f){f.removeAttribute('src');if(f.parentNode)f.parentNode.removeChild(f)}
- ytMiniState={videoId:null,title:'',playing:false,ended:false,frame:null};
+ ytMiniState={videoId:null,title:'',playing:false,ended:false,frame:null,ready:false};
  if(box){box.hidden=true;box.classList.remove('big')}
  const titleBtn=$('#ytMiniTitle');if(titleBtn)titleBtn.textContent='';
  ytMiniSyncBtn();
@@ -767,7 +806,12 @@ addEventListener('message',e=>{
     ||e.source!==ytMiniState.frame.contentWindow)return;
  let d=e.data;if(typeof d==='string'){try{d=JSON.parse(d)}catch(err){return}}
  if(!d||typeof d!=='object')return;
- if(d.event==='onReady'){ytMiniCommand('addEventListener',['onStateChange']);return}
+ if(d.event==='onReady'){ytMiniState.ready=true;
+  ytMiniCommand('addEventListener',['onStateChange']);
+  // Snapshot 52 (KI9): Pause-Tipp, bevor das Embed bereit war, ging
+  // als Befehl ins Leere und das Video lief trotz Pause-Zeichen.
+  if(!ytMiniState.playing&&!ytMiniState.ended)ytMiniCommand('pauseVideo');
+  return}
  if(d.event!=='onStateChange')return;
  if(d.info===1){ytMiniState.playing=true;ytMiniState.ended=false}
  else if(d.info===2){ytMiniState.playing=false}
@@ -778,7 +822,7 @@ addEventListener('message',e=>{
   playing:ytMiniState.playing,ended:ytMiniState.ended});});
 /* Snapshot 49 (KI1) YT-Mini-Player Ende */
 let lastFocus=null;
-function openDrawer(){lastFocus=document.activeElement;
+function openDrawer(){refreshDatingMenu();lastFocus=document.activeElement;
  const d=$('#drawer');d.classList.add('on');d.setAttribute('aria-hidden','false');
  $('#menuBtn').setAttribute('aria-expanded','true');
  const first=d.querySelector('button');if(first)first.focus({preventScroll:true})}
@@ -890,6 +934,10 @@ async function checkUpdate(){
 // Snapshot 41: News-Feed mit echten Updates, neueste zuerst.
 // Snapshot 45: Aufgaben 51-100, fuenf KIs.
 const NEWS=[
+ {date:'31.12.2026',version:'2026.12.31-48',title:'Aufgaben 601–700, echte Spielbretter in 3D, Profil maximal',
+  removed:['Fake-Nullen und falsche Guthaben-Anzeige im Profil','Dating-Knopf im Menü ohne eigenes Dating-Profil','Versteckter zweiter Match-Chat und alte Filter-Zähler bei Listenfehlern'],
+  added:['Echte Spielbretter mit 3D-Ansicht, drehbar und zoombar: Ludo mit Figuren antippen und ziehen, Schach, Dame, Mühle, Vier gewinnt, Tic-Tac-Toe, Karten-Tisch und 3D-Würfel','Jeder würfelt selbst, wenn er dran ist; Bot Tim und Bot Lisa würfeln selbst sichtbar mit 3D-Würfel','Alles animiert: Würfeln, Figuren Schritt für Schritt ziehen, Schlagen zurück ins Haus, Karten geben und legen, Gewinnen mit Konfetti','Profil maximal: Profilbild mit Zuschneiden vorbereitet, Banner, Bio, Links, Profil-Stärke, Follower- und Gefolgt-Listen, Beiträge und Highlights, Einstellungen'],
+  fixed:['Home: Sperre, Alter und Offline ehrlich, keine doppelte Ladung','Live: YouTube stoppt sicher, Zuschauerzahl ehrlich, 71 Geschenke nur im Live, Filter nur Symbole','YouTube bleibt in Flivanto, Mini-Player ohne doppelten Ton, Link und Merken ehrlich','Chat/Dating/Postfach: Lesestand, Block und Fehler ehrlich, keine Fake-Daten','Profil/Wallet/Shop: Mindeststand nie gesenkt, Tausch und Kauf ohne Doppel-Tipp, Admin nur mit Rang','Moderation: Rechtsextrem und Porno strenger, Verwarnung und Strike, Doku, Nachrichten, Hardtekk und Gesundheit frei','Backend: Fehler ehrlich als Meldung, Haupt-Admin geschützt, Spiele-Räume ohne Doppel-Beitritt']},
  {date:'31.12.2026',version:'2026.12.31-47',title:'Aufgaben 501–600, Spiele-Räume mit Engine',
   removed:['Toter Bereit-Knopf im Spiele-Raum','Geschenk-Karten ohne Live scheinbar aktiv','Falsche exakte Badges bei gekappten Listen','Doppelte Spiel-Logik – eine Engine für Live und Spiele-Räume'],
   added:['Spiele ohne Stream jetzt mit Spielzügen: alle 57 Spiele im Raum, Punkte, Runden und Gewinner vom Server','Öffentliche Spiele-Räume, Sichtbarkeit und Spielerplätze beim Erstellen, Bots im Warteraum einstellen','Bot Tim, Bot Lisa usw. ziehen selbst mit, Stärke Standard normal, Bot-Platz mit Punkten übernehmen','Kommentare-Zahl im Profil, mehr Buchungs-Arten im Filter, Einspruch ablehnen für Admins'],
