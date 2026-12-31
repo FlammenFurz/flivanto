@@ -333,3 +333,14 @@ textarea.flvc-input{resize:vertical;line-height:1.45}
  .flvc-room{flex-wrap:wrap}
  .flvc-room-actions{flex-direction:row;flex-wrap:wrap;margin-left:64px}
 }
+
+/* Snapshot 50 (441-450): Pagination, Sperrgrund, ehrliche Hinweise */
+.flvc-load-more{display:block;margin:14px auto 4px}
+.flvc-admin-list .flvc-load-more,.flvc-members .flvc-load-more{margin-left:0;margin-right:0;width:100%}
+.flvc-members>.flvc-note{padding:8px 0}
+.flvc-members>.flvc-btn.sm{margin:4px 0 10px}
+#flvc-confirm-reason-wrap{margin-top:6px}
+.flvc-tab-badge{min-width:20px}
+.flvc-card .flvc-note,.flvc-inbox-row+.flvc-note{margin-top:10px}
+#flvc-inbox-body>.flvc-note,#flvc-activity-body>.flvc-note,
+#flvc-people-results>.flvc-note,#flvc-invite-results>.flvc-note{padding:8px 2px}

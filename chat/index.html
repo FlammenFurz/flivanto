@@ -9,7 +9,7 @@
 </head>
 <body>
 <!--
-  Flivanto Snapshot 36 / KI4: Chaträume + Freunde + Dating + Postfach
+  Flivanto Snapshot 50 / KI5 (441–450): Chaträume + Freunde + Dating + Postfach
   (eigenständige Seite). Nur echte Daten aus der API, ehrlich leer,
   keine Fake-Nachrichten/-Personen. Dating nur nach selbst erstelltem
   Dating-Profil + aktivierter Stadt/grobem Standort, 1:1-Chat nur nach
@@ -40,7 +40,7 @@
       </div>
       <label class="flvc-sr" for="flvc-search">Chaträume suchen</label>
       <div class="flvc-search-wrap">
-        <input id="flvc-search" class="flvc-search" type="search" placeholder="Raum suchen …"
+        <input id="flvc-search" class="flvc-search" type="search" maxlength="60" placeholder="Raum suchen …"
                autocomplete="off" enterkeyhint="search">
         <button type="button" id="flvc-search-clear" class="flvc-search-clear"
                 aria-label="Suche löschen" hidden>✕</button>
@@ -108,7 +108,7 @@
       <h1 class="flvc-h1">Freunde</h1>
       <p class="flvc-sub">Freunde sind Personen, denen ihr gegenseitig folgt. Direktnachrichten gibt es nur nach einem Dating-Match oder in Chaträumen – nicht einfach so an Freunde.</p>
       <label class="flvc-sr" for="flvc-people-search">Personen suchen</label>
-      <input id="flvc-people-search" class="flvc-search" type="search"
+      <input id="flvc-people-search" class="flvc-search" type="search" maxlength="60"
              placeholder="Person suchen (Name oder @nutzername) …"
              autocomplete="off" enterkeyhint="search">
       <div id="flvc-people-results" class="flvc-members"></div>
@@ -191,7 +191,7 @@
         <label class="flvc-radio"><input type="radio" name="flvc-create-vis" value="public" checked>
           <span><b>🌍 Öffentlich</b><small>Jeder registrierte Erwachsene kann beitreten und mitlesen.</small></span></label>
         <label class="flvc-radio"><input type="radio" name="flvc-create-vis" value="private">
-          <span><b>🔒 Privat</b><small>Nachrichten und Teilnehmer sehen nur Mitglieder. Beitritt nur per Einladung oder freigegebener Anfrage. Name und Beschreibung sind in der Liste sichtbar.</small></span></label>
+          <span><b>🔒 Privat</b><small>Nachrichten und Teilnehmer sehen nur Mitglieder. Beitritt nur per Einladung oder freigegebener Anfrage (Anfrage geht auch bei vollem Raum). Name und Beschreibung sind in der Liste sichtbar.</small></span></label>
       </fieldset>
       <label class="flvc-label" for="flvc-create-max">Max. Teilnehmer</label>
       <select id="flvc-create-max" class="flvc-input">
@@ -274,7 +274,7 @@
     </header>
     <div id="flvc-manage-invite-block">
       <label class="flvc-label" for="flvc-invite-search">Person einladen (Nutzername oder Name)</label>
-      <input id="flvc-invite-search" class="flvc-input" type="search" placeholder="Mindestens 2 Zeichen …"
+      <input id="flvc-invite-search" class="flvc-input" type="search" maxlength="60" placeholder="Mindestens 2 Zeichen …"
              autocomplete="off" enterkeyhint="search">
       <div id="flvc-invite-results" class="flvc-members"></div>
     </div>
@@ -295,7 +295,7 @@
       <h2 id="flvc-admin-title">🛡️ Meldungen</h2>
       <button type="button" id="flvc-admin-close" class="flvc-icon" aria-label="Schließen">✕</button>
     </header>
-    <p class="flvc-note">Meldungen aus Chaträumen (offen oder in Prüfung). Nur für Moderation/Admin sichtbar.</p>
+    <p class="flvc-note">Meldungen aus Chaträumen (offen, in Prüfung, erledigt, verworfen). Nur für Moderation/Admin sichtbar. Älteste zuerst, seitenweise ladbar.</p>
     <div id="flvc-admin-list" class="flvc-admin-list"></div>
   </section>
 
@@ -306,6 +306,11 @@
     <div class="flvc-sheet-grip" aria-hidden="true"></div>
     <h2 id="flvc-confirm-title" class="flvc-confirm-title">Bist du sicher?</h2>
     <p id="flvc-confirm-text" class="flvc-note"></p>
+    <div id="flvc-confirm-reason-wrap" hidden>
+      <label class="flvc-label" for="flvc-confirm-reason">Grund (optional, wird in der Sperrliste angezeigt)</label>
+      <textarea id="flvc-confirm-reason" class="flvc-input" maxlength="200" rows="2"
+                placeholder="z. B. Spam trotz Verwarnung"></textarea>
+    </div>
     <div class="flvc-confirm-actions">
       <button type="button" id="flvc-confirm-cancel" class="flvc-btn ghost">Abbrechen</button>
       <button type="button" id="flvc-confirm-ok" class="flvc-btn danger-solid">Ja, weiter</button>
