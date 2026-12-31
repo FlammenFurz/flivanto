@@ -28,7 +28,7 @@
           <h1>Zusammen live.<br><span>Bis 20 Personen.</span></h1>
           <p>Host plus 19 Gäste mit Kamera und Mikrofon. Zuschauer können chatten, Herzen senden, Geschenke geben und als Gast mitspielen.</p>
           <div class="hero-actions">
-            <label class="title-field"><span>Live-Titel</span><input id="liveTitle" maxlength="80" value="Spaß haben ab 18+" autocomplete="off"></label>
+            <label class="title-field"><span>Live-Titel</span><input id="liveTitle" maxlength="80" value="Spaß haben ab 18+" autocomplete="off" enterkeyhint="go" aria-label="Live-Titel"></label>
             <button id="startLiveBtn" class="primary" type="button">🔴 Live starten</button>
             <button id="refreshRoomsBtn" class="secondary" type="button">Aktualisieren</button>
           </div>
@@ -77,6 +77,7 @@
                 <option value="neon">Neon</option><option value="rose">Rosa</option><option value="gold">Gold</option>
               </select>
             </label>
+            <div class="face-filter-box"><span>Gesichtsfilter</span><div id="faceFilterPickerLobby"></div></div>
           </section>
         </div>
       </section>
@@ -153,6 +154,8 @@
                 <button id="giftBtn" type="button" class="tool-item" role="menuitem">🎁<span>Geschenk</span></button>
                 <button id="chatBtn" type="button" class="tool-item" role="menuitem">💬<span>Chat</span></button>
                 <button id="heartBtn" type="button" class="tool-item" role="menuitem">💖<span>Herzen</span></button>
+                <div class="tools-sep" aria-hidden="true">🎭 Gesichtsfilter</div>
+                <div id="faceFilterPicker" class="face-filter-menu"></div>
                 <button type="button" class="tool-item" role="menuitem" data-feature="guests">👥<span>Gäste &amp; Spieler</span><small id="guestCount">0/20</small></button>
                 <button type="button" class="tool-item" role="menuitem" data-feature="ranking">🏆<span>Rangliste</span></button>
                 <div class="tools-sep" aria-hidden="true">Multigast-Layout</div>
@@ -236,6 +239,7 @@
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
   </div>
   <script src="./games.js"></script>
+  <script src="./face-filters.js"></script>
   <script src="./live.js"></script>
 </body>
 </html>
