@@ -555,3 +555,16 @@ body.in-room .sheet-close{display:grid;place-items:center;flex:0 0 38px;
 body.in-room .control-dock{z-index:32}
 body.in-room .panel{padding:18px 62px 18px 18px}
 body.in-room .panel .panel-head{margin:-18px -62px 14px -18px;padding:14px 70px 10px 18px}
+
+/* Snapshot 26: Busy-Feedback + Doppeltipp-Schutz sichtbar.
+   Kleine runde Symbole ohne Text bleiben; laufende Aktionen pulsieren
+   und sind deaktiviert, statt tot oder doppelt zu wirken. */
+button.is-busy{opacity:.65;pointer-events:none}
+button[aria-busy="true"]{animation:flivantoBusy 1s ease-in-out infinite}
+@keyframes flivantoBusy{0%,100%{filter:brightness(1)}50%{filter:brightness(1.45)}}
+body.in-room .control.is-busy{outline:2px solid var(--blue);outline-offset:1px}
+.overlay-icon-btn:disabled{opacity:.5}
+.overlay-icon-btn.is-busy{background:linear-gradient(135deg,var(--pink),var(--violet))}
+.follow-btn.is-busy{opacity:.65}
+.gift-card.is-busy,.game-card.is-busy,.tool-item.is-busy{outline:2px solid var(--blue);outline-offset:-2px}
+@media(prefers-reduced-motion:reduce){button[aria-busy="true"]{animation:none}}
