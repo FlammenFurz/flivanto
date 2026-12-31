@@ -97,6 +97,8 @@
 // handleChatRooms normalisiert den Pfad selbst (mit/ohne /api/-Präfix)
 // und antwortet 404 für unbekannte chat-rooms-Routen.
 
+import { moderate } from './moderation.js';
+
 const SESSION_COOKIE = '__Host-flivanto_session';
 const MAX_BODY_BYTES = 16384;
 // Bilder: dekodiert max. 256 KB (Frontend komprimiert auf ~180 KB).
@@ -122,6 +124,26 @@ function json(data, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(data), { status, headers });
 }
 const fail = (status, code, error, extra = {}) => json({ ok: false, code, error, ...extra }, status);
+// Snapshot 46 (KI4): Raumnachrichten/Raumnamen serverseitig moderieren.
+// Vorher pruefte nur das Frontend (/moderation/check-text) - per
+// Direkt-API gingen rechtsextreme/pornografische/CSAM-Texte ungeprueft
+// in die DB. moderate() verwarnt/strikt wie bei YouTube (Dedupe 2 Min.
+// verhindert Doppel-Verwarnung nach Frontend-Check), Haupt-Admin wird
+// nur blockiert, nie verwarnt/gesperrt. Gibt Fehler-Response oder null.
+async function moderationBlock(env, me, text, source) {
+  if (!text || !String(text).trim()) return null;
+  const r = await moderate(env, me, text, source);
+  if (r.allowed) return null;
+  const cat = r.cls.category === 'extremismus' ? 'rechtsextreme Inhalte'
+    : r.cls.category === 'csam' ? 'schwer verbotene Inhalte' : 'pornografische Inhalte';
+  if (r.permanent) return fail(403, 'permanent_ban',
+    `🚫 Konto dauerhaft gesperrt: ${cat} sind in Flivanto verboten. Einspruch ist in der App möglich.`);
+  if (r.strike) return fail(403, 'strike',
+    `🚫 Strike ${r.strike}: Konto gesperrt${r.days ? ` für ${r.days} Tag${r.days > 1 ? 'e' : ''}` : ' dauerhaft'} – 3 Verwarnungen wegen ${cat}. Einspruch ist in der App möglich.`);
+  if (r.warned) return fail(403, 'warning',
+    `⚠️ Verwarnung ${r.warnings}/3: ${cat} sind in Flivanto verboten. Bei 3 Verwarnungen gibt es eine Sperre (1 Tag, dann 7, dann 30, dann dauerhaft).`);
+  return fail(403, 'blocked', `🚫 Blockiert: ${cat} sind in Flivanto verboten.`);
+}
 
 async function sha256(text) {
   const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
@@ -248,7 +270,7 @@ async function getSessionUser(request, env) {
   try {
     user = await env.DB.prepare(
       `SELECT u.id,u.username,u.display_name,u.avatar_url,u.is_admin,u.is_banned,
-              u.email_verified_at,u.birthdate,u.role,u.is_main_admin,u.deactivated_at
+              u.email_verified_at,u.birthdate,u.role,u.is_main_admin,u.deactivated_at,u.suspended_until
          FROM sessions s JOIN users u ON u.id=s.user_id
         WHERE s.token_hash=? AND s.expires_at>datetime('now')`).bind(tokenHash).first();
   } catch (e) {
@@ -268,7 +290,7 @@ async function getSessionUser(request, env) {
     }
   }
   if (!user) return null;
-  if (user.is_banned || !user.email_verified_at || user.deactivated_at)
+  if ((user.is_banned && !isMainAdmin(user)) || !user.email_verified_at || user.deactivated_at)
     await env.DB.prepare('DELETE FROM sessions WHERE token_hash=?').bind(tokenHash).run().catch(() => {});
   return user;
 }
@@ -277,7 +299,14 @@ async function getSessionUser(request, env) {
 async function requireAdult(request, env) {
   const user = await getSessionUser(request, env);
   if (!user) return { error: fail(401, 'login_required', 'Bitte zuerst anmelden') };
-  if (user.is_banned) return { error: fail(403, 'account_banned', 'Dieses Konto ist gesperrt') };
+  // Haupt-Admin wird nie gesperrt (auch nicht bei gesetztem is_banned).
+  if (user.is_banned && !isMainAdmin(user)) return { error: fail(403, 'account_banned', 'Dieses Konto ist gesperrt') };
+  // Strike-Sperre (1/7/30 Tage) gilt auch in Chatraeumen, nicht nur
+  // ueber das Router-Gate - sonst waere die Sperre per Direkt-API offen.
+  if (!isMainAdmin(user) && user.suspended_until &&
+      user.suspended_until > new Date().toISOString())
+    return { error: fail(403, 'suspended',
+      `🚫 Konto gesperrt bis ${new Date(user.suspended_until).toLocaleString('de-DE')}.`) };
   if (!user.email_verified_at)
     return { error: fail(403, 'email_not_verified', 'Bitte bestätige zuerst deine E-Mail-Adresse.') };
   if (user.deactivated_at) return { error: fail(403, 'deactivated', 'Dieses Konto ist deaktiviert.') };
@@ -801,6 +830,8 @@ export async function handleChatRooms(request, env, path) {
         if (!Number.isInteger(maxMembers) || maxMembers < MAX_MEMBERS_MIN || maxMembers > MAX_MEMBERS_CAP)
           return fail(400, 'invalid_max_members', `Maximal ${MAX_MEMBERS_CAP} Mitglieder (mindestens ${MAX_MEMBERS_MIN}).`);
       }
+      const modBlock = await moderationBlock(env, me, name + '\n' + description, 'chat');
+      if (modBlock) return modBlock;
       // Rate-Limit erst nach der Validierung (Tippfehler zählen nicht),
       // aber vor dem Insert.
       const rl = (await rateLimit(env, me.id, 'create', 2, 60)) ||
@@ -1159,6 +1190,8 @@ export async function handleChatRooms(request, env, path) {
       if (text === null || text.length > MESSAGE_MAX || (!text && !image))
         return fail(400, 'invalid_message',
           `Nachricht: 1 bis ${MESSAGE_MAX} Zeichen oder ein Bild (mit optionaler Bildunterschrift).`);
+      const modBlock = await moderationBlock(env, me, text, 'chat');
+      if (modBlock) return modBlock;
       let clientMsgId = null;
       if (body.client_msg_id !== undefined && body.client_msg_id !== null && body.client_msg_id !== '') {
         if (typeof body.client_msg_id !== 'string' ||
@@ -1332,6 +1365,13 @@ export async function handleChatRooms(request, env, path) {
     if (targetMember && targetMember.role === 'moderator' && !power.canManageMods)
       return fail(403, 'forbidden', 'Moderatoren kann nur der Ersteller oder ein Admin entfernen.');
     const verb = seg[3];
+    if (verb !== 'unban') {
+      const targetUser = await env.DB.prepare(
+        'SELECT username,is_admin,role,is_main_admin FROM users WHERE id=?')
+        .bind(targetId).first().catch(() => null);
+      if (targetUser && isMainAdmin(targetUser))
+        return fail(403, 'forbidden', 'Der Haupt-Admin kann nicht entfernt oder gesperrt werden.');
+    }
     if (verb === 'unban') {
       await env.DB.prepare('DELETE FROM chat_room_bans WHERE room_id=? AND user_id=?')
         .bind(roomId, targetId).run();

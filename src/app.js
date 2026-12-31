@@ -862,40 +862,40 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
       // abgesichert, falls eine Tabelle in der Live-DB noch fehlt.
       const kind = url.searchParams.get('kind');
       const src = async (sql, ...a) => { try { return await all(env, sql, ...a); } catch (e) { return []; } };
-      let rows = await src('SELECT id,kind,coins_delta,diamonds_delta,coins_after,diamonds_after,created_at FROM wallet_transactions WHERE user_id=?1 ORDER BY id DESC LIMIT 200', user.id);
+      let rows = await src('SELECT id,kind,coins_delta,diamonds_delta,coins_after,diamonds_after,created_at FROM wallet_transactions WHERE user_id=?1 ORDER BY id DESC LIMIT 201', user.id);
       const shop = await src(`SELECT id,'shop' AS kind,
         (CASE WHEN pay_currency='coins' THEN -price_amount ELSE 0 END)
           + (CASE WHEN grant_type='coins' THEN grant_amount ELSE 0 END) AS coins_delta,
         (CASE WHEN pay_currency='diamonds' THEN -price_amount ELSE 0 END)
           + (CASE WHEN grant_type='diamonds' THEN grant_amount ELSE 0 END) AS diamonds_delta,
         NULL AS coins_after,NULL AS diamonds_after,created_at,item_id AS detail
-        FROM shop_purchases WHERE user_id=?1 AND applied=1 ORDER BY id DESC LIMIT 200`, user.id);
+        FROM shop_purchases WHERE user_id=?1 AND applied=1 ORDER BY id DESC LIMIT 201`, user.id);
       const sent = await src(`SELECT id,'live_gift_sent' AS kind,-coins AS coins_delta,0 AS diamonds_delta,
         NULL AS coins_after,NULL AS diamonds_after,created_at,gift_name AS detail
-        FROM live_gift_events WHERE sender_id=?1 AND applied=1 ORDER BY id DESC LIMIT 200`, user.id);
+        FROM live_gift_events WHERE sender_id=?1 AND applied=1 ORDER BY id DESC LIMIT 201`, user.id);
       const recv = await src(`SELECT id,'live_gift_received' AS kind,0 AS coins_delta,diamonds AS diamonds_delta,
         NULL AS coins_after,NULL AS diamonds_after,created_at,gift_name AS detail
-        FROM live_gift_events WHERE host_id=?1 AND applied=1 ORDER BY id DESC LIMIT 200`, user.id);
+        FROM live_gift_events WHERE host_id=?1 AND applied=1 ORDER BY id DESC LIMIT 201`, user.id);
       const extra = await src(`SELECT id,'live_extra' AS kind,-coins AS coins_delta,0 AS diamonds_delta,
         NULL AS coins_after,NULL AS diamonds_after,created_at,action AS detail
-        FROM live_extra_charges WHERE user_id=?1 AND applied=1 ORDER BY id DESC LIMIT 200`, user.id);
+        FROM live_extra_charges WHERE user_id=?1 AND applied=1 ORDER BY id DESC LIMIT 201`, user.id);
       const treasure = await src(`SELECT id,'live_treasure' AS kind,coins AS coins_delta,
         0 AS diamonds_delta,NULL AS coins_after,NULL AS diamonds_after,created_at,
         'Schatztruhe' AS detail
-        FROM live_treasure_claims WHERE user_id=?1 AND applied=1 ORDER BY id DESC LIMIT 200`, user.id);
+        FROM live_treasure_claims WHERE user_id=?1 AND applied=1 ORDER BY id DESC LIMIT 201`, user.id);
       // Snapshot 42: Geschenk-Events (0 Delta, Entitlement) und alte
       // Legacy-Admin-Anpassungen gehoeren auch in den Verlauf.
       const giftSent = await src(`SELECT id,'gift_sent' AS kind,0 AS coins_delta,0 AS diamonds_delta,
         NULL AS coins_after,NULL AS diamonds_after,created_at,item_id AS detail
-        FROM gift_events WHERE sender_id=?1 AND applied=1 ORDER BY id DESC LIMIT 200`, user.id);
+        FROM gift_events WHERE sender_id=?1 AND applied=1 ORDER BY id DESC LIMIT 201`, user.id);
       const giftRecv = await src(`SELECT id,'gift_received' AS kind,0 AS coins_delta,0 AS diamonds_delta,
         NULL AS coins_after,NULL AS diamonds_after,created_at,item_id AS detail
-        FROM gift_events WHERE receiver_id=?1 AND applied=1 ORDER BY id DESC LIMIT 200`, user.id);
+        FROM gift_events WHERE receiver_id=?1 AND applied=1 ORDER BY id DESC LIMIT 201`, user.id);
       const legacyAdj = await src(`SELECT id,'admin_adjust' AS kind,
         (CASE WHEN currency='coins' THEN delta ELSE 0 END) AS coins_delta,
         (CASE WHEN currency='diamonds' THEN delta ELSE 0 END) AS diamonds_delta,
         NULL AS coins_after,NULL AS diamonds_after,created_at,'Legacy' AS detail
-        FROM admin_wallet_adjustments WHERE target_user_id=?1 AND applied=1 ORDER BY id DESC LIMIT 200`, user.id);
+        FROM admin_wallet_adjustments WHERE target_user_id=?1 AND applied=1 ORDER BY id DESC LIMIT 201`, user.id);
       // Snapshot 45: Quelle je Zeile, IDs sind je Tabelle nur lokal
       // eindeutig ("Nr. 1" gaebe es sonst mehrfach in der Liste).
       const tag = (list, source) => list.map((r) => ({ ...r, source }));
@@ -904,8 +904,10 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
         tag(giftSent, 'gift'), tag(giftRecv, 'gift'), tag(legacyAdj, 'admin'))
         .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')) || (b.id - a.id));
       if (kind) rows = rows.filter(r => r.kind === kind);
+      // Snapshot 46: Abschneiden ehrlich melden statt still kappen.
+      const truncated = rows.length > 200;
       rows = rows.slice(0, 200);
-      return json(200, { ok: true, transactions: rows });
+      return json(200, { ok: true, transactions: rows, truncated });
     }
     if (path === '/api/wallet/exchange' && method === 'POST') return walletExchange(env, req, user, body);
     if (path === '/api/report' && method === 'POST') return createReport(env, req, user, body);

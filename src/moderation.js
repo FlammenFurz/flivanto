@@ -160,9 +160,12 @@ export function classifyText(raw,context='search'){
  // keine Pornografie. Gilt nur ohne weiteres Sex-Wort; 'Hardcore Sex'
  // ist oben schon als harte Phrase verwarnt.
  const pornSoftHard=containsToken(toks,['sex','nackt','nude','naked','erotik','erotisch','erotic','fetisch','fetish','bdsm','striptease','sexy']);
+ // 'Sexy Hardtekk Mix' ist ein Musiktitel, kein Porno-Fehlalarm:
+ // nur 'sexy' allein sperrt den Musik-Schutz nicht (Sex/Nackt schon).
+ const pornSoftHardMusic=containsToken(toks,['sex','nackt','nude','naked','erotik','erotisch','erotic','fetisch','fetish','bdsm','striptease']);
  const musicCtx=/hardtekk|tekkno|schranz|speedcore|terrorcore|frenchcore|uptempo|hardstyle|rawstyle|jumpstyle|gabber/.test(norm)
   ||(containsToken(toks,['hardcore'])&&(toks.length===1||containsToken(toks,['techno','punk','metal','gabber','mix','set','remix','track','song','musik','music','party','rave','festival','dj','live','konzert'])));
- if(musicCtx&&!pornHard&&!pornSoftHard&&!extremHard)return{action:'allow'};
+ if(musicCtx&&!pornHard&&!pornSoftHardMusic&&!extremHard)return{action:'allow'};
  if(extremHard||pornHard){
   const cat=extremHard?'extremismus':'pornografie';
   // Doku/Nachrichten/Gesundheit/Aufklaerung in der SUCHE: erlaubt,

@@ -2367,7 +2367,8 @@ async function addBattlePoints(env,roomId,userId,base){
  if(b.mode==='team'){const tm=await env.DB.prepare('SELECT team FROM live_team_members WHERE room_id=? AND user_id=?').bind(roomId,userId).first().catch(()=>null);if(tm){st.team_scores=st.team_scores||{A:0,B:0};st.team_scores[tm.team]=(st.team_scores[tm.team]||0)+pts;await saveLiveExtras(env,roomId,st)}}
  return pts;
 }
-async function debitLiveCoins(env,me,price){await ensureShopTables(env);await loadWallet(env,me.id,me);const floor=walletFloorFor(me).coins;const r=await env.DB.prepare('UPDATE wallets SET coins=coins-?,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND coins-?>=?').bind(price,me.id,price,floor).run();return !!r.meta?.changes}
+// Snapshot 46: toter debitLiveCoins entfernt (keine Caller; eine
+// Abbuchung ohne Buchungszeile darf es nicht geben).
 async function liveRoomView(env,room,meId){
  const parts=await env.DB.prepare(`SELECT p.user_id,p.role,p.publishing,u.username,u.display_name,u.avatar_url,
   COALESCE((SELECT SUM(g.coins) FROM live_gift_events g WHERE g.room_id=p.room_id AND g.sender_id=p.user_id AND g.applied=1),0) AS gift_coins
@@ -2491,6 +2492,7 @@ function liveGameView(row,meId){
  if(view.type==='reaction'&&!view.revealed){view.tapped=Object.keys(view.times||{}).map(Number);view.times={}}
  if(['maumau','stack','domino'].includes(view.type)){view.my_hand=(view.hands||{})[meId]||[];view.hand_counts=Object.fromEntries(Object.entries(view.hands||{}).map(([k,v])=>[k,v.length]));delete view.hands;delete view.deck;view.deck_count=st.deck?st.deck.length:0}
  if(view.type==='sudoku')delete view.solution;
+ if(view.type==='fishing')view.casts=Object.fromEntries(Object.entries(view.casts||{}).map(([k,v])=>[k,{spot:v.spot}]));
  delete view.q_index;
  if(view.type==='bingo'){view.my_card=(view.cards||{})[meId]||[];delete view.cards}
  if(view.type==='reaction'){view.go=!!view.go_at&&Date.now()>=Date.parse(view.go_at);delete view.go_at}
