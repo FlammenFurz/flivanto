@@ -702,3 +702,15 @@ html.embedded .flv-tabs{margin-top:0}
  .flv-hero{padding:0 11px 14px}
  .flv-banner{margin:0 -11px}
 }
+
+/* Snapshot 54 (861-870): Profil auf Maximum - Stadt-Schalter,
+   Buchungs-/Sitzungs-/Blocklisten-Werkzeuge, deaktivierte
+   Echtgeld-Pakete, Gefahren-Knoepfe erst mit Bestaetigungswort. */
+#flv-city-toggle{width:22px;height:22px}
+#flv-city-toggle:disabled{opacity:.45}
+#flv-blocks-q{margin:4px 0 8px}
+.flv-person .who span{white-space:normal;overflow-wrap:anywhere}
+#flv-deactivate-btn:disabled,#flv-delete-btn:disabled{opacity:.4}
+#flv-danger-hint{color:var(--mut)}
+#flv-wallet-refresh,#flv-tx-csv,#flv-sessions-revoke-others{min-height:44px}
+.flv-acc-body .flv-search{min-height:44px}

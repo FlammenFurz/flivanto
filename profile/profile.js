@@ -341,6 +341,13 @@
     });
     return out;
   }
+  /* Snapshot 54 (862): Bio nur als echter, getrimmter Text - Leerzeichen
+     sind keine Bio, Zeilenumbrueche bleiben (CSS pre-wrap). */
+  function bioText(me, pv) {
+    var v = (me && typeof me.bio === 'string' && me.bio.trim()) ? me.bio
+      : (pv && typeof pv.bio === 'string' ? pv.bio : '');
+    return v.replace(/\r\n?/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  }
   function bannerUrl(pv, me) {
     return safeImgUrl(pv && pv.banner_url) ||
       safeImgUrl(me && me.banner_url) || null;
@@ -352,7 +359,7 @@
     var items = [
       ['Anzeigename', !!String(me.display_name || '').trim()],
       ['Profilbild', !!safeImgUrl(pv.avatar_url || me.avatar_url)],
-      ['Bio', !!String(me.bio || pv.bio || '').trim()],
+      ['Bio', !!bioText(me, pv)],
       ['Interessen', interestList.length > 0]
     ];
     items.push(['Banner', !!bannerUrl(pv, me)]);
@@ -574,7 +581,7 @@
     var status = wrap.querySelector('[data-img-status]');
     var saveBtn = wrap.querySelector('[data-crop-save]');
     var cancelBtn = wrap.querySelector('[data-crop-cancel]');
-    var img = null, imgW = 0, imgH = 0, objectUrl = null, busy = false;
+    var img = null, imgW = 0, imgH = 0, objectUrl = null, busy = false, pickSeq = 0;
     canvas.width = outW; canvas.height = outH;
     function draw() {
       if (!img) return;
@@ -603,12 +610,20 @@
       if (objectUrl) { URL.revokeObjectURL(objectUrl); objectUrl = null; }
       if (msg) status.textContent = msg;
     }
+    var curImg = wrap.querySelector('.flv-img-current img');
+    if (curImg) curImg.addEventListener('error', function () {
+      var note = wrap.querySelector('.flv-img-current span');
+      if (note) note.textContent = '⚠️ Gespeichertes Bild lädt gerade nicht – ' +
+        'du kannst ein neues hochladen oder es entfernen.';
+      curImg.remove();
+    });
     file.addEventListener('change', function () {
+      var myPick = ++pickSeq; /* spaetere Auswahl gewinnt, nie die aeltere */
       var f = file.files && file.files[0];
       status.textContent = '';
       if (!f) return;
       if (IMG_TYPES.indexOf(f.type) < 0) {
-        clearPick('⚠️ Nur JPEG, PNG, WebP oder GIF. Nichts wurde geändert.');
+        clearPick('⚠️ Nur JPEG, PNG, WebP oder GIF (HEIC/iPhone-Format bitte vorher als JPEG exportieren). Nichts wurde geändert.');
         return;
       }
       if (!f.size || f.size > IMG_MAX_BYTES) {
@@ -617,6 +632,7 @@
       }
       status.textContent = 'Bild wird geladen …';
       var accept = function (source, w, h) {
+        if (myPick !== pickSeq) return; /* veraltete Auswahl verwerfen */
         if (w < 100 || h < 100 || w > 12000 || h > 12000) {
           clearPick('⚠️ Bildmaße unpassend (100–12000 px je Seite). ' +
             'Nichts wurde geändert.');
@@ -633,6 +649,7 @@
         draw();
       };
       var failLoad = function () {
+        if (myPick !== pickSeq) return;
         clearPick('⚠️ Datei ist kein lesbares Bild. Nichts wurde geändert.');
       };
       /* EXIF-Drehung von Handyfotos beachten, wo der Browser es kann. */
@@ -709,7 +726,9 @@
     if (!confirm(label + ' wirklich entfernen?')) return;
     btn.disabled = true;
     api('/profile/' + kind, { method: 'DELETE' })
-      .then(function () {
+      .then(function (data) {
+        var still = data && safeImgUrl(data[kind === 'avatar' ? 'avatar_url' : 'banner_url']);
+        if (still) throw new Error('Server meldet das Bild noch als gespeichert.');
         imgBust = Date.now();
         toast(label + ' entfernt.');
         refresh('profile');
@@ -729,7 +748,7 @@
     ]).then(function (r) {
       var me = r[0].user || {};
       if (!me.username) throw new Error('Profil konnte nicht geladen werden. Bitte erneut versuchen.');
-      state.me = me;
+      state.me = me; state.profileView = pv;
       var p = (r[1] && r[1].profile) || null; /* null = Laden fehlgeschlagen */
       var pv = p || {};
       var st = (r[2] && r[2].stats) || null;
@@ -748,6 +767,7 @@
           seenInterest[k] = true; return true;
         });
       var links = profileLinks(pv, me);
+      var bio = bioText(me, pv);
       var banner = bannerUrl(pv, me);
       var strength = p ? profileStrength(me, pv, interestList, links) : null;
       el.innerHTML =
@@ -759,7 +779,7 @@
             avatar_url: bustUrl(safeImgUrl(pv.avatar_url || me.avatar_url)) }) +
           '<div class="flv-name">' + esc(heroName) + '</div>' +
           '<p class="flv-user">@' + esc(me.username || '') + city + '</p>' +
-          (me.bio || pv.bio ? '<p class="flv-bio">' + esc(me.bio || pv.bio) + '</p>' : '') +
+          (bio ? '<p class="flv-bio">' + esc(bio) + '</p>' : '') +
           (interestList.length ? '<div class="flv-chips" style="justify-content:center">' +
             interestList.map(function (i) {
               return '<span>' + esc(i) + '</span>'; }).join('') + '</div>' : '') +
@@ -777,13 +797,16 @@
           (!st ? '<p class="flv-note">⚠️ Deine Zahlen konnten nicht geladen werden – „–“ heißt unbekannt, nicht 0.</p>' : '') +
           '<div class="flv-row"><button class="flv-btn" id="flv-edit-btn">Profil bearbeiten</button>' +
           '<button class="flv-btn alt" id="flv-share-btn">Profil teilen</button></div>' +
+          '<div class="flv-row"><button class="flv-btn alt" id="flv-avatar-btn">🖼️ Profilbild ' +
+          (safeImgUrl(pv.avatar_url || me.avatar_url) ? 'ändern / entfernen' : 'hinzufügen') +
+          '</button></div>' +
           '<div class="flv-row"><button class="flv-btn blue" id="flv-dating-btn">💘 ' +
           ((state.dating && state.dating.profile_created) || pv.dating_profile_created ? 'Dating öffnen' : 'Dating-Profil erstellen') +
           '</button></div>' +
-          (p && (!(me.bio || pv.bio) || !interestList.length)
+          (p && (!bio || !interestList.length)
             ? '<p class="flv-note flv-hint">💡 ' +
-              (!(me.bio || pv.bio) && !interestList.length ? 'Bio und Interessen fehlen noch'
-               : !(me.bio || pv.bio) ? 'Eine Bio fehlt noch' : 'Interessen fehlen noch') +
+              (!bio && !interestList.length ? 'Bio und Interessen fehlen noch'
+               : !bio ? 'Eine Bio fehlt noch' : 'Interessen fehlen noch') +
               ' – über „Profil bearbeiten“ ergänzen.</p>' : '') +
           '<p class="flv-note">' +
           (!p ? '⚠️ Profil-Details konnten nicht geladen werden – Dating-Status unbekannt, bitte Seite neu laden.'
@@ -803,7 +826,7 @@
           '<div id="flv-edit-slot"></div>' +
         '</div>' +
         postsCardHtml() +
-        accountSectionsHtml(me);
+        accountSectionsHtml(me, pv, !!p);
       $('#flv-share-btn').addEventListener('click', function () {
         /* Keine oeffentliche /@-Profilseite: App-Link + Benutzername teilen,
            sonst waere der geteilte Link tot (404). */
@@ -820,6 +843,12 @@
         editForm(me, p);
       });
       $('#flv-dating-btn').addEventListener('click', function () { show('dating'); });
+      $('#flv-avatar-btn').addEventListener('click', function () {
+        if (!p) return toast('Profil konnte nicht geladen werden. Bitte erneut versuchen.');
+        editForm(me, p);
+        var fi = $('#flv-img-file-avatar');
+        if (fi) { fi.scrollIntoView({ block: 'center' }); fi.focus(); }
+      });
       el.querySelectorAll('[data-goto-friends]').forEach(function (b) {
         b.addEventListener('click', function () {
           state.friendsTab = b.getAttribute('data-goto-friends');
@@ -909,7 +938,8 @@
       '<label class="flv-label" for="flv-f-name">Anzeigename <span class="flv-count" data-count-for="flv-f-name"></span></label>' +
       '<input class="flv-input" id="flv-f-name" maxlength="50" value="' + esc(me.display_name || '') + '">' +
       '<label class="flv-label" for="flv-f-bio">Bio <span class="flv-count" data-count-for="flv-f-bio"></span></label>' +
-      '<textarea class="flv-textarea" id="flv-f-bio" maxlength="200">' + esc(me.bio || p.bio || '') + '</textarea>' +
+      '<textarea class="flv-textarea" id="flv-f-bio" maxlength="200">' + esc(bioText(me, p)) + '</textarea>' +
+      '<p class="flv-note">Max. 200 Zeichen, Zeilenumbrüche bleiben. Leer speichern entfernt die Bio.</p>' +
       '<label class="flv-label" for="flv-f-interests">Interessen (mit Komma trennen) <span class="flv-count" data-count-for="flv-f-interests"></span></label>' +
       '<input class="flv-input" id="flv-f-interests" maxlength="200" value="' + esc(p.interests || '') + '">' +
       '<label class="flv-label">🔗 Links <span class="flv-count" ' +
@@ -927,7 +957,7 @@
       '<label class="flv-check"><input type="checkbox" id="flv-f-city"' +
       ((p.show_city === true || p.show_city === 1 ||
         me.show_city === true || me.show_city === 1) ? ' checked' : '') +
-      '> Meine Stadt anderen zeigen (sonst bleibt sie versteckt)</label>' +
+      '> Meine Stadt' + ((p.city || me.city) ? ' (' + esc(p.city || me.city) + ')' : '') + ' anderen zeigen (sonst bleibt sie versteckt)</label>' +
       '<label class="flv-check"><input type="checkbox" id="flv-f-distance"' +
       ((p.show_distance === true || p.show_distance === 1) ? ' checked' : '') +
       '> Grobe Entfernung anderen zeigen (sonst versteckt)</label>' +
@@ -1064,7 +1094,7 @@
       var cancelBtn = $('#flv-f-cancel'); if (cancelBtn) cancelBtn.disabled = true;
       api('/me/profile', { method: 'PATCH', body: {
         display_name: $('#flv-f-name').value.trim(),
-        bio: $('#flv-f-bio').value.trim() || null,
+        bio: $('#flv-f-bio').value.replace(/\r\n?/g, '\n').replace(/\n{3,}/g, '\n\n').trim() || null,
         interests: $('#flv-f-interests').value.trim() || null,
         show_city: $('#flv-f-city').checked,
         show_distance: $('#flv-f-distance').checked
@@ -1185,8 +1215,10 @@
     location.reload();
   }
 
-  function accountSectionsHtml(me) {
+  function accountSectionsHtml(me, pv, profileLoaded) {
+    pv = pv || {};
     var info = '';
+    if (me.username) info += kvRow('Benutzername', '@' + me.username);
     if (me.email) info += kvRow('E-Mail', me.email +
       (me.email_verified === true || me.email_verified === 1
         ? ' ✓ bestätigt' : ' (nicht bestätigt)'));
@@ -1202,7 +1234,20 @@
       info += kvRow('Geburtstag', bdOk
         ? bd[2] + '.' + bd[1] + '.' + bd[0] : '–');
     }
-    if (me.city) info += kvRow('Stadt (automatisch, fest)', me.city);
+    var cityShown = pv.show_city === true || pv.show_city === 1 ||
+      me.show_city === true || me.show_city === 1;
+    if (me.city || pv.city) info += kvRow('Stadt (automatisch, fest)',
+      (pv.city || me.city) + (cityShown ? ' · wird anderen gezeigt' : ' · versteckt'));
+    var cityToggle = '<label class="flv-check"><input type="checkbox" ' +
+      'id="flv-city-toggle"' + (cityShown ? ' checked' : '') +
+      (profileLoaded ? '' : ' disabled') +
+      '> 📍 Meine Stadt anderen zeigen</label>' +
+      '<p class="flv-note" id="flv-city-status" role="status" aria-live="polite">' +
+      (profileLoaded
+        ? (cityShown ? 'Andere sehen deine Stadt im Profil und im Dating.'
+                     : 'Deine Stadt ist versteckt. Für Dating muss sie an sein.')
+        : '⚠️ Stadt-Einstellung konnte nicht geladen werden – Schalter gesperrt.') +
+      '</p>';
     if (me.created_at) info += kvRow('Dabei seit',
       fmtDate(me.created_at).split(',')[0] || '–');
     return '<div class="flv-card" id="flv-wallet-card"><h2>🪙 Wallet</h2>' +
@@ -1216,7 +1261,7 @@
       '<div class="flv-acc-body"><p class="flv-note">Lädt …</p></div></details></div>' +
 
       '<div class="flv-card" id="flv-settings-card"><h2>⚙️ Einstellungen</h2>' +
-      (info || '<p class="flv-note">Keine Kontodaten geladen.</p>') +
+      (info || '<p class="flv-note">Keine Kontodaten geladen.</p>') + cityToggle +
       '<details class="flv-acc" id="flv-vis-acc"><summary>👁️ Sichtbarkeit meines Kontos</summary>' +
       '<div class="flv-acc-body"><p class="flv-note">Lädt …</p></div></details>' +
       '<details class="flv-acc" id="flv-mod-acc"><summary>⚠️ Konto-Status / Verwarnungen</summary>' +
@@ -1250,8 +1295,9 @@
       '<input class="flv-input" type="password" id="flv-danger-pw" autocomplete="current-password">' +
       '<label class="flv-label" for="flv-danger-confirm">Zum Deaktivieren DEAKTIVIEREN, zum Löschen LÖSCHEN eingeben</label>' +
       '<input class="flv-input" id="flv-danger-confirm" autocomplete="off">' +
-      '<div class="flv-row"><button class="flv-btn alt" id="flv-deactivate-btn">Deaktivieren</button>' +
-      '<button class="flv-btn danger" id="flv-delete-btn">Endgültig löschen</button></div>' +
+      '<div class="flv-row"><button class="flv-btn alt" id="flv-deactivate-btn" disabled>Deaktivieren</button>' +
+      '<button class="flv-btn danger" id="flv-delete-btn" disabled>Endgültig löschen</button></div>' +
+      '<p class="flv-note" id="flv-danger-hint">Knopf wird erst aktiv, wenn Passwort und das passende Bestätigungswort eingetragen sind.</p>' +
       '<p class="flv-note" id="flv-danger-main" hidden>🛡️ Haupt-Admin-Konto: Deaktivieren/Löschen ist gesperrt, damit das geschützte Guthaben erhalten bleibt.</p>' +
       '</div></details></div>' +
 
@@ -1332,9 +1378,16 @@
       kvRow('💎 Diamanten', fmtNum(w.diamonds)) +
       kvRow('Guthaben-Wert', fmtEur(w.total_eur)) +
       (isMainAdminMe()
-        ? kvRow('Davon ausgebbar (Floor bleibt stehen)',
+        ? kvRow('Geschütztes Mindestguthaben (wird nie gesenkt)',
+            '≥ ' + fmtNum(WALLET_FLOOR.coins) + ' 🪙 · ≥ ' +
+            fmtNum(WALLET_FLOOR.diamonds) + ' 💎') +
+          kvRow('Davon ausgebbar (Floor bleibt stehen)',
             fmtNum(spendable('coins')) + ' 🪙 · ' + fmtNum(spendable('diamonds')) + ' 💎')
         : '') +
+      '<div class="flv-row"><button type="button" class="flv-btn alt" ' +
+      'id="flv-wallet-refresh">🔄 Guthaben neu laden</button></div>' +
+      '<p class="flv-note">Angezeigt wird nur der echte Serverstand – ' +
+      'nichts wird lokal geschätzt oder optimistisch abgezogen.</p>' +
       (w.real_money_topup_enabled !== true
         ? '<p class="flv-note">Echtgeld-Aufladung ist noch nicht aktiviert – ' +
           'es wird nichts abgebucht. Kaufen geht mit Coins/Diamanten im Shop unten, ' +
@@ -1348,6 +1401,10 @@
       '<input class="flv-input" id="flv-ex-amount" type="number" min="1" step="1" inputmode="numeric">' +
       '<p class="flv-note" id="flv-ex-preview">Betrag eingeben – du siehst vorher genau, was du bekommst.</p>' +
       '<div class="flv-row"><button class="flv-btn" id="flv-ex-btn" disabled>Tauschen</button></div>';
+    var wr = $('#flv-wallet-refresh');
+    if (wr) wr.addEventListener('click', function () {
+      wr.disabled = true; loadWallet(); refreshAcc('flv-tx-acc');
+    });
     var dir = $('#flv-ex-dir'), amt = $('#flv-ex-amount');
     if (keepDir) dir.value = keepDir;
     if (keepAmt) amt.value = keepAmt;
@@ -1390,7 +1447,9 @@
         return got;
       }
       if (exBtn) exBtn.disabled = walletState.exchanging;
-      out.textContent = 'Du gibst ' + fmtNum(n) + ' ' +
+      out.textContent = (have == null
+        ? 'Guthaben gerade unbekannt – der Server entscheidet beim Tauschen. ' : '') +
+        'Du gibst ' + fmtNum(n) + ' ' +
         (dir.value === 'coins_to_diamonds' ? 'Coins' : 'Diamanten') +
         ' und bekommst ' + fmtNum(got) + ' ' +
         (dir.value === 'coins_to_diamonds' ? 'Diamanten' : 'Coins') + '.';
@@ -1461,6 +1520,7 @@
     subscription: '⭐ Abo', subscription_received: '⭐ Abo erhalten',
     membership: '⭐ Mitgliedschaft', membership_received: '⭐ Mitgliedschaft erhalten',
     premium: '⭐ Premium', bonus: '🎉 Bonus', reward: '🎉 Belohnung',
+    live_reward: '🎁 Geschenk im Live erhalten',
     live_treasure: '🧰 Schatztruhe im Live',
     live_treasure_create: '🧰 Schatztruhe erstellt',
     live_treasure_refund: '🧰 Schatztruhe-Rest zurück',
@@ -1475,7 +1535,7 @@
   var txKind = '';
   function loadTransactions(body) {
     var seq = accSeq(body);
-    api('/wallet/transactions' + (txKind ? '?kind=' + encodeURIComponent(txKind) : ''))
+    api('/wallet/transactions' + (txKind ? '?filter=' + encodeURIComponent(txKind) : ''))
       .then(function (r) {
       if (accStale(body, seq)) return;
       if (!Array.isArray(r.transactions)) {
@@ -1485,7 +1545,7 @@
       var filterHtml = '<label class="flv-label" for="flv-tx-kind">Art filtern</label>' +
         '<select class="flv-select" id="flv-tx-kind">' +
         [['', 'Alle Buchungen'], ['exchange', '🔁 Tausch'], ['shop', '🛒 Shop'],
-         ['live_gift_sent', '🎁 Geschenk gesendet'], ['live_gift_received', '🎁 Geschenk erhalten'],
+         ['live_gift_sent', '🎁 Geschenk gesendet'], ['live_reward', '🎁 Geschenk erhalten'],
          ['live_extra', '🔴 Live-Extra'], ['live_treasure', '🧰 Schatztruhe'],
          ['live_treasure_create', '🧰 Schatztruhe erstellt'],
          ['live_treasure_refund', '🧰 Schatztruhe-Rest zurück'],
@@ -1496,7 +1556,19 @@
           return '<option value="' + o[0] + '"' + (txKind === o[0] ? ' selected' : '') +
             '>' + o[1] + '</option>';
         }).join('') + '</select>';
-      body.innerHTML = filterHtml + (txs.length ? txs.map(function (t) {
+      var sumC = 0, sumD = 0, sumKnown = txs.length > 0;
+      txs.forEach(function (t) {
+        var cn = numVal(t.coins_delta), dn = numVal(t.diamonds_delta);
+        if (cn == null || dn == null) sumKnown = false;
+        else { sumC += cn; sumD += dn; }
+      });
+      var txTools = '<div class="flv-row"><button type="button" class="flv-btn alt" ' +
+        'id="flv-tx-csv">⬇️ Buchungen als CSV</button></div>' +
+        (txs.length && sumKnown
+          ? kvRow('Summe der gezeigten Buchungen',
+              (signed(sumC) || '0') + ' 🪙 · ' + (signed(sumD) || '0') + ' 💎')
+          : '');
+      body.innerHTML = filterHtml + txTools + (txs.length ? txs.map(function (t) {
         var parts = [];
         var c = signed(t.coins_delta), d = signed(t.diamonds_delta);
         if (c) parts.push(c + ' 🪙');
@@ -1509,7 +1581,8 @@
         if (t.coins_after != null) meta.push('Coins danach: ' + fmtNum(t.coins_after));
         if (t.diamonds_after != null) meta.push('Diamanten danach: ' + fmtNum(t.diamonds_after));
         return '<div class="flv-kv"><span>' +
-          esc(txLabel(t.kind) + (t.detail
+          esc((t.title ? String(t.title) : txLabel(t.kind)) + (t.detail &&
+            String(t.detail) !== String(t.title || '')
             ? ' · ' + String(t.detail).replace(/_/g, ' ') : '')) +
           (meta.length ? '<br><small>' + esc(meta.join(' · ')) + '</small>' : '') +
           '</span><b>' + esc(parts.join(' · ') || (numVal(t.coins_delta) != null && numVal(t.diamonds_delta) != null ? '0' : '–')) + '</b></div>';
@@ -1517,6 +1590,25 @@
         ? '<p class="flv-note">Es werden nur die neuesten 200 Buchungen gezeigt.</p>' : '')
         : '<p class="flv-note">' + (txKind
           ? 'Keine Buchungen dieser Art.' : 'Noch keine Wallet-Buchungen.') + '</p>');
+      var csvBtn = body.querySelector('#flv-tx-csv');
+      if (csvBtn) csvBtn.addEventListener('click', function () {
+        csvBtn.disabled = true;
+        fetch(API + '/wallet/transactions?format=csv' +
+            (txKind ? '&filter=' + encodeURIComponent(txKind) : ''),
+          { credentials: 'same-origin', headers: { 'x-flivanto-csrf': '1' } })
+          .then(function (r) {
+            if (!r.ok) throw new Error('CSV konnte nicht erstellt werden (' + r.status + ').');
+            return r.blob();
+          }).then(function (blob) {
+            var a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = 'flivanto-buchungen.csv';
+            document.body.appendChild(a); a.click(); a.remove();
+            setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
+            toast('Buchungen als CSV heruntergeladen.');
+          }).catch(function (e) { toast('⚠️ ' + e.message); })
+          .then(function () { csvBtn.disabled = false; });
+      });
       var sel = body.querySelector('#flv-tx-kind');
       if (sel) sel.addEventListener('change', function () {
         txKind = sel.value;
@@ -1576,6 +1668,9 @@
       (item.duration_days ? '<span class="flv-note">' + fmtNum(item.duration_days) +
         ' Tage</span>' : '') + '</div>' +
       (item.description ? '<p class="flv-note">' + esc(item.description) + '</p>' : '') +
+      (item.grant_type === 'coins' || item.grant_type === 'diamonds'
+        ? '<p class="flv-note">Du erhältst: ' + fmtNum(item.grant_amount) + ' ' +
+          (item.grant_type === 'coins' ? '🪙 Coins' : '💎 Diamanten') + '</p>' : '') +
       '<div class="flv-row">' + btns + '</div></div>';
   }
   function validPrice(v) {
@@ -1623,10 +1718,28 @@
       var it = allItems.filter(function (i) { return String(i.id) === String(id); })[0];
       return it ? ((it.icon || '') + ' ' + (it.name || it.id)).trim() : id;
     };
-    body.innerHTML =
-      (!(data.topup && data.topup.enabled === true)
-        ? '<p class="flv-note">Echtgeld-Aufladung ist noch nicht aktiviert. ' +
-          'Hier kaufst du nur mit deinen Coins/Diamanten.</p>' : '') +
+    var topup = (data.topup && typeof data.topup === 'object') ? data.topup : {};
+    var packs = arrOf(topup.packs).filter(function (pk) {
+      return numVal(pk.price_eur) != null && (numVal(pk.coins) != null || numVal(pk.diamonds) != null);
+    });
+    var providers = arrOf(topup.providers);
+    /* Snapshot 54 (866): Echtgeld bleibt deaktiviert, bis Zahlung echt
+       steht - Pakete nur als deaktivierte Vorschau, kein Kauf-Knopf. */
+    var topupHtml = '<h3>💳 Coins/Diamanten mit echtem Geld</h3>' +
+      '<p class="flv-note">🚫 Noch nicht aktiviert – es wird nichts abgebucht ' +
+      'und nichts gutgeschrieben. Hier kaufst du nur mit Coins/Diamanten.' +
+      (topup.message ? ' ' + esc(topup.message) : '') + '</p>' +
+      (providers.length ? '<p class="flv-note">Geplante Zahlung: ' +
+        esc(providers.map(function (pr) {
+          return (pr.label || pr.id) + (pr.enabled === true ? '' : ' (noch nicht aktiv)');
+        }).join(' · ')) + '</p>' : '') +
+      (packs.length ? packs.map(function (pk) {
+        return '<div class="flv-kv"><span>' + esc(pk.name ||
+          (fmtNum(pk.coins != null ? pk.coins : pk.diamonds) + ' ' +
+           (pk.coins != null ? 'Coins' : 'Diamanten'))) +
+          '</span><b>' + esc(fmtEur(pk.price_eur)) + ' · deaktiviert</b></div>';
+      }).join('') : '');
+    body.innerHTML = topupHtml +
       '<div class="flv-chips">' + cats.map(function (c) {
         return '<button type="button" class="flv-chip-btn' +
           (String(shopState.category) === String(c.id) ? ' on' : '') +
@@ -1837,16 +1950,33 @@
       if (accStale(body, seq)) return;
       if (!Array.isArray(r.blocks)) throw new Error('Blockierte konnten nicht geladen werden.');
       var blocks = arrOf(r.blocks);
-      body.innerHTML = (blocks.length ? blocks.map(function (u) {
-        return '<div class="flv-person">' + avatar(u, true) +
+      body.innerHTML = (blocks.length
+        ? '<p class="flv-note">' + blocks.length + ' blockierte Person(en). ' +
+          'Blockierte sehen dich nicht und können dir nicht schreiben.</p>' +
+          (blocks.length > 5 ? '<input class="flv-search" id="flv-blocks-q" ' +
+            'type="search" placeholder="🔎 Blockierte durchsuchen …" autocomplete="off">' : '')
+        : '') + (blocks.length ? blocks.map(function (u) {
+        return '<div class="flv-person" data-block-row data-search="' +
+          esc(((u.display_name || '') + ' ' + (u.username || '')).toLowerCase()) + '">' +
+          avatar(u, true) +
           '<div class="who"><b>' + esc(u.display_name || u.username) +
-          '</b><span>@' + esc(u.username) + '</span></div>' +
+          '</b><span>@' + esc(u.username) +
+          (u.created_at ? ' · blockiert seit ' + esc(fmtDate(u.created_at).split(',')[0]) : '') +
+          '</span></div>' +
           '<button class="flv-btn sm alt" data-unblock="' + Number(u.user_id) + '"' +
           (validId(u.user_id) ? '' : ' disabled') +
           '>Entblocken</button></div>';
       }).join('') + (r.truncated
         ? '<p class="flv-note">Es werden nur die neuesten 200 Blockierungen gezeigt.</p>' : '')
         : '<p class="flv-note">Du hast niemanden blockiert.</p>');
+      var bq = body.querySelector('#flv-blocks-q');
+      if (bq) bq.addEventListener('input', function () {
+        var q = bq.value.trim().toLowerCase();
+        body.querySelectorAll('[data-block-row]').forEach(function (row) {
+          row.style.display = !q ||
+            row.getAttribute('data-search').indexOf(q) >= 0 ? '' : 'none';
+        });
+      });
       body.querySelectorAll('[data-unblock]').forEach(function (b) {
         b.addEventListener('click', function () {
           if (!confirm('Diese Person entblocken? Folgen/Matches kommen nicht automatisch zurück.')) return;
@@ -1923,11 +2053,19 @@
       if (accStale(body, seq)) return;
       if (!Array.isArray(r.sessions)) throw new Error('Geräte konnten nicht geladen werden.');
       var sessions = arrOf(r.sessions);
-      body.innerHTML = (sessions.length ? sessions.map(function (s) {
+      var others = sessions.filter(function (s) { return !s.current && validId(s.id); });
+      body.innerHTML = '<p class="flv-note">' + sessions.length +
+        ' aktive Sitzung(en)' + (r.truncated ? ' (nur 100 gezeigt)' : '') + '.</p>' +
+        (others.length ? '<div class="flv-row"><button type="button" ' +
+          'class="flv-btn alt" id="flv-sessions-revoke-others">' +
+          'Alle anderen Geräte abmelden (' + others.length + ')</button></div>' : '') +
+        (sessions.length ? sessions.map(function (s) {
         return '<div class="flv-person"><div class="who"><b>' +
-          (s.current ? '📱 Dieses Gerät' : '📱 Gerät') + '</b><span>' +
-          esc(String(s.user_agent || 'Gerät ohne Kennung').slice(0, 80)) +
-          (s.last_seen_at ? '<br>Zuletzt: ' + esc(fmtDate(s.last_seen_at)) : '') +
+          (s.current ? '📱 Dieses Gerät (du)' : '📱 Gerät') + '</b><span>' +
+          esc(String(s.user_agent || s.device || 'Gerät ohne Kennung').slice(0, 80)) +
+          (s.created_at ? '<br>Angemeldet: ' + esc(fmtDate(s.created_at)) : '') +
+          (s.last_seen_at ? '<br>Zuletzt aktiv: ' + esc(fmtDate(s.last_seen_at)) : '') +
+          (s.expires_at ? '<br>Läuft ab: ' + esc(fmtDate(s.expires_at)) : '') +
           '</span></div>' +
           '<button class="flv-btn sm alt" data-revoke-session="' + Number(s.id) + '"' +
           (validId(s.id) ? '' : ' disabled') +
@@ -1936,6 +2074,23 @@
         (r.truncated
           ? '<p class="flv-note">Es werden nur 100 Sitzungen gezeigt (dieses Gerät steht oben).</p>' : '') +
         '<p class="flv-note">Anmeldung auf mehreren Geräten ist erlaubt.</p>';
+      var roBtn = body.querySelector('#flv-sessions-revoke-others');
+      if (roBtn) roBtn.addEventListener('click', function () {
+        if (!confirm('Alle anderen Geräte abmelden? Dieses Gerät bleibt angemeldet.')) return;
+        roBtn.disabled = true;
+        var done = 0, failed = 0;
+        var step = function (i) {
+          if (i >= others.length) {
+            toast(failed ? done + ' abgemeldet, ' + failed + ' fehlgeschlagen.'
+                         : 'Alle anderen Geräte abgemeldet.');
+            loadSessions(body); return;
+          }
+          api('/me/sessions/revoke', { method: 'POST', body: { id: Number(others[i].id) } })
+            .then(function () { done++; }, function () { failed++; })
+            .then(function () { step(i + 1); });
+        };
+        step(0);
+      });
       body.querySelectorAll('[data-revoke-session]').forEach(function (b) {
         b.addEventListener('click', function () {
           var current = b.getAttribute('data-current') === '1';
@@ -1953,6 +2108,32 @@
     }).catch(function (e) { if (!accStale(body, seq)) accFail(body, e); });
   }
   function bindSettings(me) {
+    /* Snapshot 54 (863): Stadt-Anzeige auch direkt in den Einstellungen,
+       Erfolg nur nach Server-Bestaetigung, Dating-Folge ehrlich warnen. */
+    var cityT = $('#flv-city-toggle');
+    if (cityT) cityT.addEventListener('change', function () {
+      var want = cityT.checked, pv2 = state.profileView || {};
+      if (!want && pv2.dating_visible &&
+          !confirm('Stadt ausblenden schaltet Dating aus und beendet deine Matches und Chats. Trotzdem ausblenden?')) {
+        cityT.checked = true; return;
+      }
+      cityT.disabled = true;
+      var st = $('#flv-city-status');
+      if (st) st.textContent = 'Speichert …';
+      api('/me/profile', { method: 'PATCH', body: { show_city: want } })
+        .then(function (r) {
+          var saved = r && r.profile ? r.profile.show_city : undefined;
+          if (saved !== undefined && !!saved !== want) {
+            throw new Error('Server hat die Stadt-Einstellung nicht übernommen.');
+          }
+          toast(want ? '📍 Stadt wird jetzt gezeigt.' : '📍 Stadt ist jetzt versteckt.');
+          refresh('profile');
+        })
+        .catch(function (e) {
+          cityT.checked = !want; cityT.disabled = false;
+          if (st) st.textContent = '⚠️ ' + e.message + ' Nichts wurde geändert.';
+        });
+    });
     lazyDetails('flv-shop-acc', 'Shop', loadShop);
     lazyDetails('flv-tx-acc', 'Buchungen', loadTransactions);
     lazyDetails('flv-gifts-acc', 'Geschenke', loadGifts);
@@ -2048,6 +2229,7 @@
         /* Snapshot 52 (657): Abbruch laesst kein Passwort stehen. */
         $('#flv-danger-pw').value = '';
         $('#flv-danger-confirm').value = '';
+        if (typeof syncDanger === 'function') syncDanger();
         return;
       }
       /* Snapshot 49 (367): Deaktivieren UND Loeschen waehrend des
@@ -2065,6 +2247,7 @@
           if (delBtn) delBtn.disabled = false;
           $('#flv-danger-pw').value = '';
           $('#flv-danger-confirm').value = '';
+          if (typeof syncDanger === 'function') syncDanger();
           toast(e.message);
         });
     };
@@ -2074,6 +2257,24 @@
         .forEach(function (x) { if (x) x.disabled = true; });
       var dm = $('#flv-danger-main'); if (dm) dm.hidden = false;
     }
+    var syncDanger = function () {
+      if (isMainAdminMe()) return;
+      var pwOk = !!($('#flv-danger-pw') && $('#flv-danger-pw').value);
+      var word = ($('#flv-danger-confirm') || {}).value || '';
+      word = word.trim().toUpperCase();
+      if (de) de.disabled = !(pwOk && word === 'DEAKTIVIEREN');
+      if (del) del.disabled = !(pwOk && word === 'LÖSCHEN');
+      var hint = $('#flv-danger-hint');
+      if (hint) hint.textContent = !pwOk
+        ? 'Bitte Passwort eingeben, dann das Bestätigungswort.'
+        : word === 'DEAKTIVIEREN' ? 'Deaktivieren ist bereit – Profil wird versteckt, Matches/Chats enden.'
+        : word === 'LÖSCHEN' ? '⚠️ Löschen ist bereit – endgültig, nicht rückgängig zu machen.'
+        : 'Zum Deaktivieren DEAKTIVIEREN, zum Löschen LÖSCHEN eingeben.';
+    };
+    ['#flv-danger-pw', '#flv-danger-confirm'].forEach(function (sel) {
+      var f = $(sel); if (f) f.addEventListener('input', syncDanger);
+    });
+    syncDanger();
     if (de) de.addEventListener('click', function () {
       danger('deactivate', 'DEAKTIVIEREN', '/me/deactivate', de); });
     if (del) del.addEventListener('click', function () {
