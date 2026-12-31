@@ -2085,8 +2085,15 @@
   function giftCardHtml(name,icon,coins,attr){
     // Host kann sich selbst nichts senden: Karten ehrlich deaktiviert
     // statt erst nach dem Tippen mit Fehler zu antworten.
+    // Snapshot 79 (KI2, 3311-3320): Karten, die waehrend einer
+    // laufenden Buchung neu gebaut werden (Dialog erstmals oeffnen,
+    // Schnellleiste neu zeichnen), muessen deaktiviert sein wie die
+    // bestehenden - sonst wirken sie sendebereit und jeder Tipp
+    // endet nur im "wird schon gesendet"-Toast. Das finally in
+    // sendGift gibt alle Karten danach wieder frei.
     const off = !state.room ? ' disabled aria-disabled="true" title="Geschenke gibt es nur im Live"'
-      : isHost() ? ' disabled aria-disabled="true" title="Im eigenen Live kannst du dir kein Geschenk senden"' : '';
+      : isHost() ? ' disabled aria-disabled="true" title="Im eigenen Live kannst du dir kein Geschenk senden"'
+      : state.giftSending ? ' disabled aria-disabled="true" title="Geschenk wird gerade gesendet"' : '';
     const hint = INTERACTIVE_GIFT_HINTS[giftActionKind(name)] || '';
     return `<button class="gift-card" type="button" data-${attr}="${esc(name)}"${off}>
         <span class="gift-icon">${icon}</span><strong>${esc(name)}</strong><small>${coins.toLocaleString('de-DE')} Coins</small>${hint ? `<em>${hint}</em>` : ''}
@@ -3787,7 +3794,7 @@
         <strong>🃏 ${esc(mauCardLabel(state.mauWishCard))} legen – Wunschfarbe wählen:</strong>
         <div class="mau-wish-suits">${Object.entries(MAU_SUITS).map(([suit,s])=>
           `<button type="button" class="mau-wish-btn${s.red ? ' is-red' : ''}" data-mau="1" data-mau-wish="${suit}" aria-label="Wunschfarbe ${s.name}">${s.sym}<small>${s.name}</small></button>`).join('')}
-          <button type="button" class="mau-wish-cancel" data-mau-cancel="1">Abbrechen</button>
+          <button type="button" class="mau-wish-cancel" data-mau="1" data-mau-cancel="1">Abbrechen</button>
         </div>
       </div>` : '';
     let handHtml = '';
@@ -4023,7 +4030,7 @@
         <div class="domino-side-btns">
           <button type="button" class="domino-side-btn" data-domino="1" data-domino-side="left" aria-label="Links an die ${view.left_end} legen">◀ Links<small>an die ${view.left_end}</small></button>
           <button type="button" class="domino-side-btn" data-domino="1" data-domino-side="right" aria-label="Rechts an die ${view.right_end} legen">Rechts ▶<small>an die ${view.right_end}</small></button>
-          <button type="button" class="domino-side-cancel" data-domino-cancel="1">Abbrechen</button>
+          <button type="button" class="domino-side-cancel" data-domino="1" data-domino-cancel="1">Abbrechen</button>
         </div>
       </div>` : '';
     let handHtml = '';
@@ -4608,6 +4615,12 @@
     }
     if(game.status === 'active' && !game.is_player)
       body += '<p class="panel-note">👁 Zuschauer sehen zu. Nur Host und Gäste spielen mit – tippe auf 🙋 Gast werden, um beim nächsten Spiel dabei zu sein.</p>';
+    // Snapshot 79 (KI2, 3311-3320): Gast-Status verloren (entfernt/
+    // Zuschauer), aber noch Spieler im laufenden Spiel: Steuerung
+    // unten ehrlich aus statt aktiver Knoepfe, die jeder Tipp nur
+    // mit Fehler beantwortet (Server laesst nur Host/Gaeste ziehen).
+    if(game.status === 'active' && game.is_player && !isHost() && state.me?.role !== 'guest')
+      body += '<p class="panel-note">👁 Du bist kein Gast mehr in diesem Live und siehst nur zu. Wirst du wieder Gast, kannst du weiterspielen.</p>';
     if(game.status === 'active' && TURN_GAMES.includes(game.type)){
       const turnPlayer = (game.players || []).find(p=>String(p.seat) === String(game.turn_seat));
       const mauPending = game.type === 'mau-mau' ? mauView(game).pending_draw : 0;
@@ -4750,6 +4763,13 @@
     if(game.status === 'active' && !game.is_player)
       $$('[data-game-action],[data-c4-column],[data-ttt-cell],[data-kniffel-keep],[data-mau],[data-domino],[data-memory],[data-quiz]',els.activeGame)
         .forEach(b=>{ b.disabled = true; });
+    // Snapshot 79 (KI2, 3311-3320): Gast-Status verloren, noch
+    // Spieler: wie Zuschauer aus (Verlassen + Picker-Abbrechen
+    // bleiben moeglich), sonst tote aktive Knoepfe am eigenen Zug.
+    if(game.status === 'active' && game.is_player && !isHost() && state.me?.role !== 'guest')
+      $$('[data-game-action],[data-c4-column],[data-ttt-cell],[data-kniffel-keep],[data-mau],[data-domino],[data-memory],[data-quiz]',els.activeGame)
+        .forEach(b=>{ if(!['leave','finish','end'].includes(b.dataset.gameAction)
+          && !b.hasAttribute('data-mau-cancel') && !b.hasAttribute('data-domino-cancel')) b.disabled = true; });
     // Jeder wuerfelt/zieht nur selbst am eigenen Zug: fremder Zug =
     // Steuerung ehrlich aus (Gegnerzug laeuft sichtbar animiert).
     if(game.status === 'active' && game.is_player && TURN_GAMES.includes(game.type) && !game.your_turn)
@@ -5001,10 +5021,15 @@
       };
       const refresh = $('#battleRefreshBtn',els.battleBody);
       if(refresh) refresh.onclick = async () => {
-        if(state.battleBusy) return;
+        if(state.battleBusy || !state.room) return;
+        // Snapshot 79 (KI2, 3311-3320): Wie Challenge/Decide/Rematch
+        // raumfest - ein Refresh aus dem alten Live darf eine
+        // laufende Battle-Aktion im neuen Live nicht entsperren
+        // (Doppel-Anfrage moeglich).
+        const refreshRoomId = state.room.id;
         state.battleBusy = true; setBusy(refresh,true);
         try{ await loadBattleOpponents(true); }
-        finally{ state.battleBusy = false; setBusy(refresh,false); }
+        finally{ if(!state.room || sameRoomId(state.room.id,refreshRoomId)){ state.battleBusy = false; setBusy(refresh,false); } }
       };
       return;
     }
@@ -5362,9 +5387,16 @@
       // zwei Ebenen auf einen Druck statt genau eins zurueck.
       if(els.giftDialog?.open) return;
       if(!els.toolsMenu.hidden){ setTools(false); els.toolsBtn.focus(); return; }
-      if(!emojiPicker.hidden){ emojiPicker.hidden = true; emojiBtn.setAttribute('aria-expanded','false'); syncBackStack(); return; }
+      // Snapshot 79 (KI2, 3311-3320): Sichtbare Ebene zuerst - das
+      // Panel (z30) liegt ueber dem Emoji-Picker (Chat-Overlay z7),
+      // Escape schloss vorher den verdeckten Picker (sichtbar
+      // passierte nichts) statt genau eine sichtbare Ebene, anders
+      // als Handy-Zurueck (backLevels: emoji vor panel). Anordnen
+      // ist die unterste Ebene und geht per Escape ebenfalls aus.
       const open = $('.panel.sheet-open');
-      if(open){ open.classList.remove('sheet-open'); syncBackStack(); }
+      if(open){ open.classList.remove('sheet-open'); syncBackStack(); return; }
+      if(!emojiPicker.hidden){ emojiPicker.hidden = true; emojiBtn.setAttribute('aria-expanded','false'); syncBackStack(); return; }
+      if(state.arrangeMode) setArrangeMode(false);
     });
     $$('[data-sheet-close]').forEach(b=>b.onclick=()=>{
       b.closest('.panel')?.classList.remove('sheet-open');
