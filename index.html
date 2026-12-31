@@ -451,7 +451,7 @@ nav .ico img{width:24px;height:24px;border:0;border-radius:50%;
 <div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" aria-hidden="true"><div class="card"><h2 id="sheetTitle"></h2><div id="sheetBody"></div>
 <div class="actions"><button type="button" class="primary" id="sheetClose">Schließen</button></div></div></div>
 <script>
-const VERSION='2026.12.31-79';
+const VERSION='2026.12.31-80';
 const $=s=>document.querySelector(s);
 async function api(path,body){
  // Snapshot 47 (151): nie endlos haengen (Formular bliebe fuer immer
@@ -761,6 +761,9 @@ function setDatingMenu(created){created=created===true; /* 80 (3407) */
    kaputtem Symbol. Kein Bild -> 👤, nie ein erfundenes Foto. */
 let shellAvatarUrl=null,shellUser=null;
 function safeAvatarUrl(v){v=String(v||'');
+ /* 84 (3801): Backslash/Leerzeichen ablehnen – Browser liest
+    /\fremd.example wie //fremd.example (fremder Host). */
+ if(/[\\\s\u0000-\u001f\u007f]/.test(v))return null;
  return /^(https:\/\/|\/(?!\/))/.test(v)?v:null}
 function paintAvatar(el,user,url,fallback){
  if(!el)return;
@@ -1071,14 +1074,26 @@ addEventListener('message',e=>{
    if(navTop().fromFeedHash)return;
    history.back();return}
   openNews({fromHash:fromHash,fromFeed:true});return}
- if(!appVisible&&e.data!=='flivanto:session-expired')return;
+ if(!appVisible&&e.data!=='flivanto:session-expired'){
+  /* 84 (3845): YT-Start hinter dem Gate still zu ignorieren
+     liess create nach der Ack-Frist einen lokalen Embed
+     hinter der Anmeldung starten - Stopp melden statt
+     Schweigen, Buehne bleibt startbereit. */
+  if(e.data&&typeof e.data==='object'&&e.data.type==='flivanto:yt-play')
+   ytMiniStop('session');
+  return}
  /* 75 (2901): Live-Vollbild/YT-Start waehrend Start/Willkommen
     ignorieren (wie Bereichs-Navigation 2809) – sonst Vollbild
     bzw. Ton hinter dem Willkommen und Home nicht als Root. */
  if($('#authAnim').classList.contains('on')
   &&e.data&&typeof e.data==='object'
   &&(e.data.type==='flivanto:live-immersive'
-   ||e.data.type==='flivanto:yt-play'))return;
+   ||e.data.type==='flivanto:yt-play')){
+  /* 84 (3845): wie hinter dem Gate - Stopp melden, sonst
+     startet create den Fallback-Embed hinter dem
+     Willkommen (Ton ohne sichtbaren Stopp-Knopf). */
+  if(e.data.type==='flivanto:yt-play')ytMiniStop('close');
+  return}
  if(e.data&&e.data.type==='flivanto:live-immersive'){setImmersive(e.data.on);return;}
  if(e.data==='flivanto:session-expired'){
   // Snapshot 47 (159): Home meldet abgelaufene Anmeldung (401) – ehrlich
@@ -1623,7 +1638,12 @@ function ytMiniPlay(videoId,title,start){
  // (sonst liefe der Ton unsichtbar im Live weiter).
  if(document.body.classList.contains('immersive-live')||ytLiveActive){
   ytMiniStop('live');return false}
- const name=String(title||'YouTube-Video').slice(0,200)||'YouTube-Video';
+ /* 84 (3846): Leerzeichen-Titel ist ehrlich leer (Platz-
+    halter statt blanker Mini-Zeile/Aria), Kuerzung ohne
+    lone Surrogate. */
+ let name=String(title||'').trim().slice(0,200);
+ if(/[\ud800-\udbff]$/.test(name))name=name.slice(0,-1);
+ name=name.trimEnd()||'YouTube-Video';
  const box=$('#ytMini'),host=$('#ytMiniVideo'),titleBtn=$('#ytMiniTitle');
  if(!box||!host||!titleBtn)return false;
  ytMiniState.title=name;
@@ -1673,12 +1693,19 @@ function ytMiniStop(reason){
     vorher kehrte die Funktion still zurueck und Anzeige/Fallback
     liefen scheinbar weiter, obwohl Live YouTube beendet. */
  const videoId=ytMiniState.videoId;
+ const miniHadFocus=!!(box&&box.contains(document.activeElement)); // 84 (3847)
  ytMiniCommand('pauseVideo');ytMiniCommand('stopVideo');
  if(f){f.removeAttribute('src');if(f.parentNode)f.parentNode.removeChild(f)}
  ytMiniState={videoId:null,title:'',playing:false,ended:false,error:false,frame:null,ready:false};
  if(box){box.hidden=true;box.classList.remove('big')}
  const titleBtn=$('#ytMiniTitle');if(titleBtn)titleBtn.textContent='';
  ytMiniSyncBtn();
+ /* 84 (3847): Stopp (Live/Konto/Session/Schliessen) versteckt
+    den Mini-Player - Fokus darin fiel auf body. Wie beim
+    Schliessen-Knopf an den aktiven Reiter/Menue-Knopf. */
+ if(miniHadFocus&&$('#app').style.display==='flex'){
+  const b=document.querySelector('#nav button.on')||$('#menuBtn');
+  if(b)b.focus({preventScroll:true})}
  // create darf seine Buehne zuruecksetzen; bei yt-stop von create
  // selbst kein Echo (sonst Schleife).
  if(reason&&reason!=='create')
@@ -1937,6 +1964,11 @@ function navApply(prev,dir){
      &&/^live\//.test(entry.src||navCurrentSrc||'')
    :!!entry.immersive);
   setNavActive(navKey(navCurrentSrc),navCurrentSrc);
+  /* 84 (3802): Handy-Zurueck aus dem Live in einen anderen
+     Bereich beendet die YT-Live-Sperre auch ohne go()/Load
+     (BFCache) – sonst spielte danach kein Lied mehr. Sheet/
+     Menue ueber Live tragen die Live-src und behalten sie. */
+  if(!/^live\//.test(navCurrentSrc||''))ytLiveActive=false;
   const wantDrawer=entry.kind==='drawer'
    ||(entry.kind==='sheet'&&entry.underDrawer);
   if(entry.kind==='sheet'){
@@ -1989,11 +2021,19 @@ function navApply(prev,dir){
    try{href=f.contentWindow.location.href}catch(e){}
    if(!f.getAttribute('data-loaded')||href==='about:blank'||!href)
     navLoad(navCurrentSrc);
+   /* 84 (3803): Ganze src vergleichen, nicht nur den Bereich –
+      Zurueck Freunde->Profil (gleicher Bereich) liess den
+      Lade-Timer sonst weiterlaufen und meldete 15 s spaeter
+      falsch „Seite lädt nicht“ ueber dem stehenden Profil. */
    else if(framePending&&framePendingSrc
-    &&framePendingSrc.split('/')[0]
-     !==navCurrentSrc.split('/')[0])frameBarDone();
+    &&framePendingSrc!==navCurrentSrc)frameBarDone();
    const ae=document.activeElement;
+   /* 84 (3804): Wurde beim Schliessen gerade der Ladefehler
+      faellig (eigenes Sheet), bleibt der Fokus darin statt
+      hinter dem modalen Sheet auf dem Reiter zu landen. */
    if((entry.kind==='tab'||entry.kind==='root')
+    &&!$('#sheet').classList.contains('on')
+    &&!$('#drawer').classList.contains('on')
     &&ae&&($('#drawer').contains(ae)||$('#sheet').contains(ae))){
     const b=document.querySelector('#nav button.on')||$('#menuBtn');
     if(b)b.focus({preventScroll:true})}
@@ -2215,6 +2255,10 @@ async function checkUpdate(restore){
 // Snapshot 41: News-Feed mit echten Updates, neueste zuerst.
 // Snapshot 45: Aufgaben 51-100, fuenf KIs.
 const NEWS=[
+ {date:'31.12.2026',version:'2026.12.31-80',title:'Aufgaben 3801–3900, alle 8 Spiele fehlerfrei, kein neues Spiel',
+  removed:['Kein neues Spiel – weiter genau 8 Spiele, erst laufen alle fehlerfrei','Stille Fake-Erfolge entfernt: ignorierte Gast-, Moderator-, Battle-, Konto- und Spielraum-Felder werden ehrlich abgelehnt statt falsch gebucht oder öffentlich gestartet','Geist-Meldungen, Alt-Signale und Geheimnisse aus beendeten Spielen bleiben entfernt'],
+  added:['Teilen im Spiele-Raum sperrt ehrlich, bis das Teilen-Blatt zu ist','Quiz- und Live-Knöpfe bleiben in der richtigen Sitzung, alte Antworten überschreiben nichts mehr','YouTube-Links öffnen in jeder Schreibweise direkt in Flivanto'],
+  fixed:['Alle 8 Spiele komplett durchgespielt: Mensch, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory, Quiz – Bot Tim/Lisa normal, Spieler kann Bot-Platz übernehmen, Spielfeld genau angepasst, Bildschirm bleibt beim Ziehen fest, 3D/2D von oben, Würfel in Spielerfarbe, Mitte App-Logo mit Farbseiten, Würfeln erst nach Zugende, Geheimnisse nie in Views','Start/Home: Handy-Zurück genau eins zurück, YouTube nach Zurück aus Live wieder frei, kein falscher Ladefehler','Live: Poll, Signale, Kamera und Geschenke bleiben in der richtigen Sitzung, Host plus 19 Gäste, 71 Geschenke nur im Live, YouTube stoppt bei Live','Chat/Dating: Block und Raum-Bann gelten echt, Dating nur eigenes Profil und Stadt, Koordinaten nie gezeigt, Bilder ohne Standort-Daten','Profil/Wallet: Erfolg nur mit widerspruchsfreiem Server-Echo, Guthaben wird nie gesenkt und nur Überschuss ist ausgebbar, Geschenke nur im Live, Admin nur MrFlammenfurz','Backend/Moderation: Hass, Leugnung, Gewalt und Anbahnung strenger erkannt, Minderjährigen-Schutz strenger, Doku, Nachrichten, Gesundheit und Hardtekk frei, CSAM sofort permanent, Haupt-Admin nie gesperrt','Nur Ich bin kein Roboter, keine Beispiel-Videos, kein Upload']},
  {date:'31.12.2026',version:'2026.12.31-79',title:'Aufgaben 3701–3800, alle 8 Spiele fehlerfrei, kein neues Spiel',
   removed:['Kein neues Spiel – weiter genau 8 Spiele, erst laufen alle fehlerfrei','Stille Fake-Erfolge entfernt: ignorierte Kommentar-, Live-, Sichtbarkeits- und Dating-Felder werden ehrlich abgelehnt statt falsch gebucht oder öffentlich gestartet','Falsche Mitte-Farben, vorzeitiges Würfeln und Bildschirm-Scrollen beim Ziehen bleiben entfernt'],
   added:['Handy-Zurück geht genau eins zurück, auch wenn der Ladefehler gerade fällig wird','Quiz-Weiter geht nach abgelaufener Auflösung ehrlich zur nächsten Frage','YouTube-Links öffnen direkt in Flivanto, Mini-Player bleibt beim Reiterwechsel ohne Doppelton'],
