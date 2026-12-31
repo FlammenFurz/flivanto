@@ -895,6 +895,12 @@
   // Sperre an sich selbst griffe nicht). >0 gegen null/null-Treffer.
   function isHost(){ const h = Number(state.room?.host_id), me = Number(state.me?.user_id);
     return h > 0 && h === me; }
+  // Snapshot 67 (KI2, 2111-2120): Raum-IDs typfest vergleichen.
+  // Server liefert Zahlen, Hash-Link (#live/<id>) und data-join
+  // liefern Strings: strikt !== haette denselben Raum als fremd
+  // gesehen -> gleicher Live-Link haette verlassen + neu beigetreten
+  // (Host sogar mit Beenden-Bestaetigung). >0 gegen null/null.
+  function sameRoomId(a,b){ const x = Number(a), y = Number(b); return x > 0 && x === y; }
   function isPublisher(){ return !!state.me?.publishing && ['host','guest'].includes(state.me.role); }
 
   async function startLive(){
@@ -946,7 +952,7 @@
   async function joinRoom(roomId){
     if(roomId) stopYoutubeInShell(); // Anschauen beginnt mit dem Tipp, auch bei busy/Rejoin
     if(state.busy || !roomId) return;
-    if(state.room?.id === roomId){ toast('Du bist schon in diesem Live.'); return; }
+    if(sameRoomId(state.room?.id,roomId)){ toast('Du bist schon in diesem Live.'); return; }
     state.busy = true;
     const btn = $$('[data-join]',els.roomList).find(b=>b.dataset.join === String(roomId));
     $$('[data-join]',els.roomList).forEach(b=>setBusy(b,true));
@@ -991,7 +997,7 @@
       formGift:'',busy:'',sig:'',lastEffect:null,lastEffectAt:0};
     closeGiftActionForm();
     if(els.rejoinBtn) els.rejoinBtn.hidden = true;
-    if(state.hostFollow && state.hostFollow.hostId !== room.host_id) state.hostFollow = null;
+    if(state.hostFollow && !sameRoomId(state.hostFollow.hostId,room.host_id)) state.hostFollow = null;
     els.chatInput.value = '';
     const ep0 = $('#emojiPicker'); if(ep0) ep0.hidden = true;
     $('#emojiBtn')?.setAttribute('aria-expanded','false');
@@ -1254,7 +1260,7 @@
       delete els.hostAvatar.dataset.url;
       els.hostAvatar.textContent = initial({display_name:name});
     }
-    const local = state.hostFollow?.hostId === room.host_id ? state.hostFollow : null;
+    const local = sameRoomId(state.hostFollow?.hostId,room.host_id) ? state.hostFollow : null;
     const following = local ? local.following
       : (typeof room.host_following_by_me === 'boolean' ? room.host_following_by_me : null);
     const requested = !!local?.requested;
@@ -1361,7 +1367,7 @@
         <div><strong>${esc(nameOf(p))}</strong><small>${p.role === 'host' ? 'Host' : 'Gast'}${p.is_me ? ' · Du' : ''}${p.publishing ? ' · 🎥 im Video' : ' · ohne Kamera'}${Number(p.gift_coins||0) > 0 ? ' · 🎁 ' + Number(p.gift_coins).toLocaleString('de-DE') : ''}</small></div>
         <div class="player-actions">
           ${isHost() && !p.is_me && state.room.game ? `<button class="mini" data-invite-game="${p.user_id}">🎮 Einladen</button>` : ''}
-          ${isHost() && !p.is_me && p.role === 'guest' ? `<button class="mini" data-remove-guest="${p.user_id}" ${state.decideBusy.has(p.user_id) ? 'disabled aria-busy="true"' : ''}>${state.removeArm.id === p.user_id ? 'Wirklich entfernen?' : 'Entfernen'}</button>` : ''}
+          ${isHost() && !p.is_me && p.role === 'guest' ? `<button class="mini" data-remove-guest="${p.user_id}" ${state.decideBusy.has(Number(p.user_id)) ? 'disabled aria-busy="true"' : ''}>${state.removeArm.id === Number(p.user_id) ? 'Wirklich entfernen?' : 'Entfernen'}</button>` : ''}
         </div>
       </div>`).join('')
       + (()=>{ const total = uniquePeople((state.room?.participants || []).filter(p=>['host','guest'].includes(p.role))).length;
@@ -1381,8 +1387,8 @@
     const approveFull = guestSlotsUsed() >= MAX_PEOPLE - 1;
     els.guestRequests.innerHTML = (isHost() && !reqs.length ? '<p class="empty">Keine Gast-Anfragen. ' + Math.max(0,19 - guestSlotsUsed()) + ' von 19 Gästeplätzen frei. Zuschauer tippen auf „Gast werden“.</p>' : '') + reqs.map(r=>`
       <div class="request">${avatarHtml(withAvatar(r),'player-avatar request-avatar')}<span><strong>${esc(nameOf(r))}</strong> möchte Gast werden</span>
-      <button class="mini" data-approve="${r.user_id}" ${state.decideBusy.has(r.user_id) ? 'disabled aria-busy="true"' : approveFull ? 'disabled title="Alle 19 Gästeplätze belegt"' : ''}>${approveFull ? 'Plätze voll' : 'Annehmen'}</button>
-      <button class="mini" data-decline="${r.user_id}" ${state.decideBusy.has(r.user_id) ? 'disabled aria-busy="true"' : ''}>Ablehnen</button></div>`).join('');
+      <button class="mini" data-approve="${r.user_id}" ${state.decideBusy.has(Number(r.user_id)) ? 'disabled aria-busy="true"' : approveFull ? 'disabled title="Alle 19 Gästeplätze belegt"' : ''}>${approveFull ? 'Plätze voll' : 'Annehmen'}</button>
+      <button class="mini" data-decline="${r.user_id}" ${state.decideBusy.has(Number(r.user_id)) ? 'disabled aria-busy="true"' : ''}>Ablehnen</button></div>`).join('');
     $$('[data-approve]',els.guestRequests).forEach(b=>b.onclick=()=>decideGuest(Number(b.dataset.approve),true,'approve'));
     $$('[data-decline]',els.guestRequests).forEach(b=>b.onclick=()=>decideGuest(Number(b.dataset.decline),false,'decline'));
     const reqsAll = isHost() ? (state.room.guest_requests || []) : [];
@@ -1391,8 +1397,8 @@
     els.guestReqBar.hidden = !isHost() || !reqsAll.length;
     els.guestReqBar.innerHTML = reqsAll.slice(0, 2).map(r => `
       <div class="request">${avatarHtml(withAvatar(r),'player-avatar request-avatar')}<span><strong>${esc(nameOf(r))}</strong> möchte Gast werden</span>
-      <button class="mini" data-approve-bar="${r.user_id}" ${state.decideBusy.has(r.user_id) ? 'disabled aria-busy="true"' : approveFull ? 'disabled title="Alle 19 Gästeplätze belegt"' : ''}>${approveFull ? 'Plätze voll' : 'Annehmen'}</button>
-      <button class="mini" data-decline-bar="${r.user_id}" ${state.decideBusy.has(r.user_id) ? 'disabled aria-busy="true"' : ''}>Ablehnen</button></div>`).join('')
+      <button class="mini" data-approve-bar="${r.user_id}" ${state.decideBusy.has(Number(r.user_id)) ? 'disabled aria-busy="true"' : approveFull ? 'disabled title="Alle 19 Gästeplätze belegt"' : ''}>${approveFull ? 'Plätze voll' : 'Annehmen'}</button>
+      <button class="mini" data-decline-bar="${r.user_id}" ${state.decideBusy.has(Number(r.user_id)) ? 'disabled aria-busy="true"' : ''}>Ablehnen</button></div>`).join('')
       + (reqsAll.length > 2 ? `<p class="guest-req-more">+${reqsAll.length - 2} weitere im Gäste-Bereich</p>` : '');
     $$('[data-approve-bar]', els.guestReqBar).forEach(b => b.onclick = () => decideGuest(Number(b.dataset.approveBar), true, 'approve'));
     $$('[data-decline-bar]', els.guestReqBar).forEach(b => b.onclick = () => decideGuest(Number(b.dataset.declineBar), false, 'decline'));
@@ -4838,7 +4844,7 @@
         // Initialisierung nicht abbrechen – decodeURIComponent wirft
         // sonst und Katalog/Geschenke/Raumliste blieben leer.
         let id; try{ id = decodeURIComponent(m[1]); }catch(e){ return; }
-        if(state.room?.id !== id) joinRoom(id);
+        if(!sameRoomId(state.room?.id,id)) joinRoom(id);
         return;
       }
       const t = $$('.tab').find(x=>x.dataset.view===h); if(t) t.click();
@@ -4851,7 +4857,7 @@
       const onlyInLive = ['games','battle','gifts'].includes(tab.dataset.view);
       const active = onlyInLive && !state.room
         ? $$('.tab').find(t=>t.dataset.view === 'live') : tab;
-      $$('.tab').forEach(t=>t.classList.toggle('is-active',t===active));
+      $$('.tab').forEach(t=>{ t.classList.toggle('is-active',t===active); t.setAttribute('aria-pressed',String(t===active)); });
       if(tab.dataset.view === 'games') goFeature('games');
       if(tab.dataset.view === 'battle') goFeature('battle');
       if(tab.dataset.view === 'gifts') goFeature('gifts');
