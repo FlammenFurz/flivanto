@@ -461,3 +461,22 @@ CREATE INDEX IF NOT EXISTS idx_shop_purchases_applied ON shop_purchases(user_id,
 CREATE INDEX IF NOT EXISTS idx_live_guest_requests_status ON live_guest_requests(room_id,status);
 CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
 CREATE INDEX IF NOT EXISTS idx_rate_limits_window ON rate_limits(window_start);
+
+-- Snapshot 26 (KI4): Claim-Tabellen fuer bezahlte Live-Extras
+-- (boost/fog/hammer/time) und Admin-Wallet-Adjustments. applied
+-- 0->2->1 + claim_token: Abbuchung und Wirkung atomar/idempotent,
+-- kein Effekt ohne Abbuchung (Zeitmacher-Bug), kein Doppelkauf bei
+-- Retry. Idempotent, identisch zu
+-- migrations/migration-snapshot26-wallet-sicherheit.sql.
+CREATE TABLE IF NOT EXISTS live_extra_charges (id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,room_id TEXT NOT NULL,action TEXT NOT NULL CHECK(action IN ('boost','fog','hammer','time')),coins INTEGER NOT NULL CHECK(coins>0),idempotency_key TEXT NOT NULL,claim_token TEXT NOT NULL,applied INTEGER NOT NULL DEFAULT 0 CHECK(applied IN (0,1,2)),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(user_id,idempotency_key));
+CREATE TABLE IF NOT EXISTS admin_wallet_adjustments (id INTEGER PRIMARY KEY AUTOINCREMENT,actor_id INTEGER NOT NULL,target_user_id INTEGER NOT NULL,currency TEXT NOT NULL CHECK(currency IN ('coins','diamonds')),delta INTEGER NOT NULL CHECK(delta<>0),idempotency_key TEXT NOT NULL,claim_token TEXT NOT NULL,applied INTEGER NOT NULL DEFAULT 0 CHECK(applied IN (0,1,2)),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(actor_id,idempotency_key));
+CREATE INDEX IF NOT EXISTS idx_live_extra_charges_user ON live_extra_charges(user_id,id DESC);
+CREATE INDEX IF NOT EXISTS idx_admin_wallet_adjustments_target ON admin_wallet_adjustments(target_user_id,id DESC);
+-- Haupt-Admin-Wallet-Floor erneut nur MAX-anhebend sichern
+-- (6.711.409.396 Coins / 55.500.000.000 Diamanten, nie senken,
+-- kein Nutzer wird erstellt).
+INSERT OR IGNORE INTO wallets(user_id, coins, diamonds)
+ SELECT id, 6711409396, 55500000000 FROM users WHERE COALESCE(is_main_admin,0)=1;
+UPDATE wallets SET coins=MAX(coins,6711409396), diamonds=MAX(diamonds,55500000000)
+ WHERE user_id IN (SELECT id FROM users WHERE COALESCE(is_main_admin,0)=1)
+   AND (coins<6711409396 OR diamonds<55500000000);
