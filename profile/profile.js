@@ -957,7 +957,16 @@
            'Hilfe', 'Safety' allein bleiben ehrliche Labels). */
         /(^|[^a-zäöüß])(customer[\s_-]*service|help[\s_-]*desk|service[\s_-]*desk|betreiber(in)?|sysadmins?|systemadmins?|hilfezentrum|supportzentrum|kundencenter|kundenzentrum)([^a-zäöüß]|$)/i.test(checkLabel) ||
         /flivanto[\s_-]*(help|hilfe|betreiber)|(help|hilfe|betreiber)[\s_-]*flivanto/i.test(checkLabel) ||
-        compactLabel === 'flivanto') {
+        /* Snapshot 86 (4049): getrennte Schreibweise
+           (A.d.m.i.n, A d m i n, S u p p o r t) ist dieselbe
+           Imitation - kompakt exakt geprueft, 'Modellbau'
+           und 'Mein Team' bleiben ehrliche Labels. */
+        ['admin', 'admins', 'administrator', 'administratorin',
+         'superadmin', 'hauptadmin', 'moderator', 'moderatoren',
+         'moderation', 'support', 'supporter', 'supporterin',
+         'staff', 'official', 'officials', 'offiziell',
+         'verified', 'verifiziert', 'adminteam', 'supportteam',
+         'moderatorteam', 'flivanto'].indexOf(compactLabel) >= 0) {
       label = '';
     }
     return label || String(hostname || '').replace(/^www\./, '').slice(0, 40);
@@ -1285,16 +1294,22 @@
     body.querySelectorAll('[data-pin]').forEach(function (b) {
       b.addEventListener('click', function () {
         var pin = b.getAttribute('data-pinned') !== '1';
+        var pinId = Number(b.getAttribute('data-pin'));
         b.disabled = true;
         api('/me/videos/pin', { method: 'POST', body: {
-          video_id: Number(b.getAttribute('data-pin')), pinned: pin
+          video_id: pinId, pinned: pin
         }}).then(function (r) {
-          if (r && typeof r.pinned === 'boolean' && r.pinned !== pin) {
+          /* Snapshot 86 (4041): Erfolg nur mit Server-Echo -
+             ok:true + video_id + pinned exakt wie gesendet,
+             kein Fremdkonto/Widerspruch (success:false u. a.).
+             Kein Server-Text als Erfolgsmeldung. */
+          if (!r || r.ok !== true || intVal(r.video_id) !== pinId ||
+              r.pinned !== pin || echoForeignAccount(r) ||
+              !echoNoContradiction(r, ['ok'])) {
             loadPosts(postState.tab);
-            throw new Error('Server meldet einen anderen Highlight-Stand.');
+            throw new Error('Server hat den Highlight-Stand nicht bestätigt.');
           }
-          toast(strVal(r && r.message) ||
-            (pin ? 'Als Highlight angepinnt.' : 'Highlight gelöst.'));
+          toast(pin ? 'Als Highlight angepinnt.' : 'Highlight gelöst.');
           loadPosts(postState.tab);
         }).catch(function (e) { b.disabled = false; toast(e.message); });
       });
@@ -1362,7 +1377,16 @@
             api('/youtube/saved?video_id=' +
               encodeURIComponent(b.getAttribute('data-yt-remove')),
               { method: 'DELETE' })
-              .then(function () { toast('Entfernt.'); loadPosts('youtube'); })
+              .then(function (r) {
+                /* Snapshot 86 (4042): Erfolg nur mit deleted-Echo -
+                   ok:true allein/deleted:false ist kein Entfernt. */
+                if (!r || r.ok !== true || r.deleted !== true ||
+                    echoForeignAccount(r) ||
+                    !echoNoContradiction(r, ['deleted', 'ok'])) {
+                  throw new Error('Server hat das Entfernen nicht bestätigt.');
+                }
+                toast('Entfernt.'); loadPosts('youtube');
+              })
               .catch(function (e) { b.disabled = false; toast(e.message); });
           });
         });
@@ -1806,7 +1830,10 @@
           return u.replace(/^\/api(?=\/profile\/(avatar|banner)\/)/, '')
             .split('#')[0];
         };
-        if (echoForeign || !echoRaw.length ||
+        /* Snapshot 86 (4043): success:false/error/status-failed
+           widerspricht auch einem passenden URL-Echo. */
+        if (echoForeign || !echoNoContradiction(data, ['ok']) ||
+            !echoRaw.length ||
             echoUrls.length !== echoRaw.length ||
             echoUrls.some(function (u) {
               return canonImg(u) !== canonImg(echoUrls[0]);
@@ -1896,7 +1923,8 @@
               echoes.push(o[imgKey]);
             }
           });
-        if (rmForeign || !echoes.length) {
+        if (rmForeign || !echoNoContradiction(data, ['ok']) ||
+            !echoes.length) {
           throw new Error('Server hat das Entfernen nicht bestätigt.');
         }
         if (echoes.some(function (v) { return v !== null && v !== ''; })) {
@@ -2503,7 +2531,8 @@
              pruefen - widersprechende Liste ist kein Erfolg. */
           /* Snapshot 75 (2961): Links-Echo eines fremden/kaputten
              Kontos ist kein Speicher-Beweis fuer eigene Links. */
-          if (echoForeignAccount(data)) {
+          if (echoForeignAccount(data) ||
+              !echoNoContradiction(data, ['ok'])) {
             throw new Error('Server hat die Links nicht bestätigt.');
           }
           /* 3463: Links-Echo auch aus Wrappern, Widerspruch
@@ -2650,7 +2679,8 @@
         };
         var echoFields = ['display_name', 'bio', 'interests',
           'show_city', 'show_distance'];
-        if (echoForeignAccount(r) || !got ||
+        if (echoForeignAccount(r) ||
+            !echoNoContradiction(r, ['ok']) || !got ||
             !echoFields.every(function (f) {
               return f in got && echoFieldOk(got, f); }) ||
             !echoSrcs.every(function (g) {
@@ -3035,6 +3065,15 @@
       var rr = normRole(x);
       return rr === 'admin' || rr === 'superadmin';
     })) return true;
+    /* Snapshot 86 (4047): ausdrueckliche Nicht-Admin-Rangliste
+       (user/moderator) schlaegt ein widersprechendes
+       can_admin-Flag - wie ein bekannter Rang oben. Nur
+       MrFlammenfurz mit Admin-Rang sieht das Panel. */
+    if (Array.isArray(me.roles) && me.roles.length &&
+        me.roles.every(function (x) {
+          var rr2 = normRole(x);
+          return rr2 === 'user' || rr2 === 'moderator';
+        })) return false;
     return me.can_admin === true || me.can_admin === 1;
   }
   function accountSectionsHtml(me, pv, profileLoaded) {
@@ -3490,7 +3529,9 @@
                     (sentDir === 'coins_to_diamonds'
                       ? sentGot : -sentAmt)));
             });
-          if (echoForeignAccount(r) || !exEchoOk || !exWrapOk ||
+          if (echoForeignAccount(r) ||
+              !echoNoContradiction(r, ['ok']) ||
+              !exEchoOk || !exWrapOk ||
               !walletEchoOk(r.wallet) || !walletEchoConsistent(r) ||
               (isMainAdminName() && !walletFloorOk(r.wallet))) {
             dir.disabled = false; amt.disabled = false;
@@ -3604,7 +3645,11 @@
       .replace(/[сС]/g, 'c').replace(/[хХχΧ]/g, 'x')
       .replace(/[уУυΥ]/g, 'y').replace(/[іІιΙ]/g, 'i')
       .replace(/[^a-zäöüß]/g, '');
-    if (/paypal|stripe|klarna|echtgeld|paysafecard|skrill|neteller|trustly|lastschrift|kreditkarte|creditcard|debitcard|banktransfer|geldtransfer|cashpayment|wiretransfer/.test(compact)) {
+    /* Snapshot 86 (4048): getrennte Schreibweisen (Master Card,
+       Bank/Giro Karte) und weitere Anbieter (Revolut, Amazon/
+       Shop/Meta Pay, JCB, Discover Card, Payoneer) versprechen
+       Echtgeld wie PayPal - Echtgeld bleibt ehrlich aus. */
+    if (/paypal|stripe|klarna|echtgeld|paysafecard|skrill|neteller|trustly|lastschrift|kreditkarte|creditcard|debitcard|banktransfer|geldtransfer|cashpayment|wiretransfer|mastercard|bankkarte|girokarte|revolut|amazonpay|shoppay|metapay|payoneer|discovercard/.test(compact)) {
       return true;
     }
     /* Snapshot 81 (3568): auch 'mit Geld kaufen' verspricht
@@ -3620,7 +3665,7 @@
        Zahlungsmethode, jetzt zahlen, Kauf auf Ziel,
        Finanzkauf/Leasing/Mietkauf/Bankeinzug versprechen
        Echtgeld - 'bezahlt mit Diamanten' bleibt erlaubt. */
-    return /\bmoney\b|\bpayment\b|pay\s*now|buy\s*now|zahlungs(methode|art|weise)|jetzt\s+zahlen|monatlich\s+zahlen|kauf\s+auf\s+ziel|finanzkauf|\bleasing\b|mietkauf|bankeinzug|teilzahlung|monatsrate|sofortzahlung|vorauszahlung|anzahlung|card\s*payment|bank\s*account|direct\s*debit|\binvoice\b|buy\s*now\s*pay\s*later|\bbnpl\b|pay\s*by\s*card|\bg\s*pay\b|pay\s*-?\s*pal|stripe|echtgeld|\bgeld\b|kartenzahlung|(auf|per|mit)\s+rechnung|auf\s+kredit|bankkonto|geldkarte|einzugserm(ä|ae)chtigung|bar\s+zahlen|\bbezahlen\b|bankkarte|abbuchung|(ueber|über)weisung|ratenkauf|finanzierung|barzahlung|bargeld|nachnahme|geld\s*(senden|ueberweisen|überweisen)|kredit\s*-?\s*karte|debit\s*-?\s*karte|ec\s*-?\s*karte|girokarte|maestro|unionpay|diners|apple\s*pay|google\s*pay|samsung\s*pay|wechat\s*pay|kakao\s*pay|sepa|lastschrift|klarna|giropay|paydirekt|twint|wero|skrill|neteller|trustly|bancontact|paysafecard|mobilepay|swish|vipps|bizum|tikkie|sofort\s*(ueber|über)weisung|bank\s*(ueber|über)weisung|bankverbindung|\biban\b|vorkasse|rechnungskauf|ratenzahlung|handyrechnung|telefonrechnung|sms\s*-?\s*zahlung|prepaid|guthabenkarte|geschenkkarte|in\s*-?\s*app\s*-?\s*kauf|app\s*store|play\s*store|checkout|jetzt\s*bezahlen|bezahlung|zahlungspflichtig|kostenpflichtig|kredit\s+kaufen|in\s+raten|(mit|per)\s+karte|\beinzug\b|\bcash\b|credit\s*card|debit\s*card|bank\s*transfer|wire\s*transfer|pay\s+with|visa|mastercard|amex|american\s*express|alipay|venmo|bitcoin|krypto|crypto|\$|€|£|¥|₹|₽|₩|₺|฿|₴|₸|₦|₱|₫|₡|₲|₨|\b(euro|eur|usd|dollar|gbp|chf|pfund|franken|jpy|cny|inr|rub|try|pln|czk|huf|dkk|sek|nok|ron|bgn|aud|cad|nzd|hkd|sgd|krw|brl|mxn|zar|aed|cent|yen|yuan|rubel|lira|zloty|forint|uah|kzt|ngn|php|vnd)\b/i
+    return /\bmoney\b|\bpayment\b|pay\s*now|buy\s*now|zahlungs(methode|art|weise)|jetzt\s+zahlen|monatlich\s+zahlen|kauf\s+auf\s+ziel|finanzkauf|\bleasing\b|mietkauf|bankeinzug|teilzahlung|monatsrate|sofortzahlung|vorauszahlung|anzahlung|card\s*payment|bank\s*account|direct\s*debit|\binvoice\b|buy\s*now\s*pay\s*later|\bbnpl\b|pay\s*by\s*card|\bg\s*pay\b|pay\s*-?\s*pal|stripe|echtgeld|\bgeld\b|kartenzahlung|(auf|per|mit)\s+rechnung|auf\s+kredit|bankkonto|geldkarte|einzugserm(ä|ae)chtigung|bar\s+zahlen|\bbezahlen\b|bankkarte|abbuchung|(ueber|über)weisung|ratenkauf|finanzierung|barzahlung|bargeld|nachnahme|geld\s*(senden|ueberweisen|überweisen)|kredit\s*-?\s*karte|debit\s*-?\s*karte|ec\s*-?\s*karte|girokarte|maestro|unionpay|diners|apple\s*pay|google\s*pay|samsung\s*pay|wechat\s*pay|kakao\s*pay|sepa|lastschrift|klarna|giropay|paydirekt|twint|wero|skrill|neteller|trustly|bancontact|paysafecard|mobilepay|swish|vipps|bizum|tikkie|sofort\s*(ueber|über)weisung|bank\s*(ueber|über)weisung|bankverbindung|\biban\b|vorkasse|rechnungskauf|ratenzahlung|handyrechnung|telefonrechnung|sms\s*-?\s*zahlung|prepaid|guthabenkarte|geschenkkarte|in\s*-?\s*app\s*-?\s*kauf|app\s*store|play\s*store|checkout|jetzt\s*bezahlen|bezahlung|zahlungspflichtig|kostenpflichtig|kredit\s+kaufen|in\s+raten|(mit|per)\s+karte|\beinzug\b|\bcash\b|credit\s*card|debit\s*card|bank\s*transfer|wire\s*transfer|pay\s+with|visa|mastercard|master\s+card|amex|\bjcb\b|discover\s+card|revolut|payoneer|(amazon|shop|meta)\s+pay|american\s*express|alipay|venmo|bitcoin|krypto|crypto|\$|€|£|¥|₹|₽|₩|₺|฿|₴|₸|₦|₱|₫|₡|₲|₨|\b(euro|eur|usd|dollar|gbp|chf|pfund|franken|jpy|cny|inr|rub|try|pln|czk|huf|dkk|sek|nok|ron|bgn|aud|cad|nzd|hkd|sgd|krw|brl|mxn|zar|aed|cent|yen|yuan|rubel|lira|zloty|forint|uah|kzt|ngn|php|vnd)\b/i
       .test(t);
   }
   /* Snapshot 78 (3268): Icon ist ein Zeichen, kein Server-Text -
@@ -4430,7 +4475,9 @@
                    (w.inventory === undefined ||
                     invListOk(w.inventory)));
               });
-            if (echoForeignAccount(r) || !walletEchoOk(r.wallet) ||
+            if (echoForeignAccount(r) ||
+                !echoNoContradiction(r, ['ok']) ||
+                !walletEchoOk(r.wallet) ||
                 !walletEchoConsistent(r) ||
                 !itemEchoOk || !paidOk || !shopWrapOk ||
                 !grantOk || !invOk ||
@@ -4574,6 +4621,7 @@
                Snapshot 69: Echo muss der gewaehlte Wert sein -
                ein anderer gueltiger Wert ist kein Erfolg. */
             if (!r2 || echoForeignAccount(r2) ||
+                !echoNoContradiction(r2, ['ok']) ||
                 r2.account_visibility !== wantVis ||
                 /* 3363: verschachtelter Widerspruch = kein Erfolg */
                 /* Snapshot 82 (3662): Widerspruch auch in
@@ -4658,6 +4706,8 @@
         api('/me/moderation/appeal', { method: 'POST', body: { text: text } })
           .then(function (r2) {
             if (!r2 || r2.ok !== true ||
+                echoForeignAccount(r2) ||
+                !echoNoContradiction(r2, ['ok']) ||
                 r2.appeal_status !== 'open') {
               throw new Error('Server hat den Einspruch nicht bestätigt.');
             }
@@ -4909,8 +4959,9 @@
             : cityEchoes.length && cityEchoes.every(
               function (v) { return v === false || v === 0; }) ? false
             : null;
-          if (echoForeignAccount(r) || savedBool === null ||
-              savedBool !== want) {
+          if (echoForeignAccount(r) ||
+              !echoNoContradiction(r, ['ok']) ||
+              savedBool === null || savedBool !== want) {
             throw new Error('Server hat die Stadt-Einstellung nicht übernommen.');
           }
           toast(want ? '📍 Stadt wird jetzt gezeigt.' : '📍 Stadt ist jetzt versteckt.');
@@ -4948,7 +4999,8 @@
           /* Snapshot 69 (2369, Nachpruefung): Erfolg nur mit
              ok:true-Echo (Backend sendet es), kein Server-Text
              als Erfolgsbeweis. */
-          if (!r || r.ok !== true) {
+          if (!r || r.ok !== true || echoForeignAccount(r) ||
+              !echoNoContradiction(r, ['ok'])) {
             throw new Error('Server hat die Passwort-Änderung nicht bestätigt.');
           }
           toast('Passwort geändert. Andere Geräte wurden abgemeldet.');
@@ -4969,9 +5021,18 @@
       ex.disabled = true;
       api('/me/export').then(function (r) {
         var expData = r.export || r;
+        /* Snapshot 86 (4050): Export nur als Erfolg zeigen,
+           wenn er nachweislich das eigene Konto ist (konto-
+           Echo) und kein Widerspruch (success:false) vorliegt -
+           ein fremder Export ist nicht 'meine Daten'. */
         if (!expData || typeof expData !== 'object' || Array.isArray(expData) ||
-            !(expData.konto && typeof expData.konto === 'object') &&
-            !(expData.profile && typeof expData.profile === 'object')) {
+            !echoNoContradiction(r, ['ok']) ||
+            echoForeignAccount(expData) ||
+            !(expData.konto && typeof expData.konto === 'object' &&
+              strVal(expData.konto.username).trim().toLowerCase() ===
+                strVal(state.me && state.me.username).trim().toLowerCase() &&
+              (!validId(state.me && state.me.id) ||
+               intVal(expData.konto.id) === intVal(state.me.id)))) {
           throw new Error('Export konnte nicht erstellt werden. Bitte erneut versuchen.');
         }
         var blob = new Blob([JSON.stringify(expData, null, 2)],
@@ -4994,7 +5055,8 @@
       lo.disabled = true; if (loa) loa.disabled = true;
       api('/logout', { method: 'POST', body: {} })
         .then(function (r) {
-          if (!r || r.ok !== true) {
+          if (!r || r.ok !== true || echoForeignAccount(r) ||
+              !echoNoContradiction(r, ['ok'])) {
             throw new Error('Server hat das Abmelden nicht bestätigt.');
           }
           reloadTop();
@@ -5010,7 +5072,8 @@
       loa.disabled = true; if (lo) lo.disabled = true;
       api('/logout-all', { method: 'POST', body: {} })
         .then(function (r) {
-          if (!r || r.ok !== true) {
+          if (!r || r.ok !== true || echoForeignAccount(r) ||
+              !echoNoContradiction(r, ['ok'])) {
             throw new Error('Server hat das Abmelden nicht bestätigt.');
           }
           reloadTop();
@@ -5047,7 +5110,8 @@
         .then(function (r) {
           /* Snapshot 69 (2370, Nachpruefung): Deaktivieren/
              Loeschen nur mit ok:true-Echo als Erfolg zeigen. */
-          if (!r || r.ok !== true) {
+          if (!r || r.ok !== true || echoForeignAccount(r) ||
+              !echoNoContradiction(r, ['ok'])) {
             throw new Error('Server hat den Vorgang nicht bestätigt.');
           }
           toast(mode === 'delete' ? 'Konto gelöscht.' : 'Konto deaktiviert.');
@@ -5454,7 +5518,8 @@
                     intVal(w.diamonds_delta) ===
                       payload.diamonds_delta));
               });
-            if (!echoOk || !adminWrapOk) {
+            if (!echoOk || !adminWrapOk ||
+                !echoNoContradiction(r, ['ok'])) {
               toast('⚠️ Server hat die Änderung nicht bestätigt – Liste wird neu geladen.');
               if (act === 'wallet-adjust' && id === Number(me.id)) loadWallet();
               loadAdminOverview(); reload();
@@ -5536,6 +5601,7 @@
                  status, muessen sie exakt passen (Backend echoet
                  aktuell nur ok - Pflicht-Echo ist KI8-Aufgabe). */
               if (!r || r.ok !== true ||
+                  !echoNoContradiction(r, ['ok']) ||
                   (r.report_id !== undefined &&
                    intVal(r.report_id) !==
                      Number(b.getAttribute('data-report-resolve'))) ||
@@ -5650,7 +5716,9 @@
             .then(function (r) {
               /* Snapshot 73 (2769): user_id-Echo, falls vorhanden,
                  muss das Ziel sein (Pflicht-Echo: KI8). */
-              if (!r || r.ok !== true || r.appeal_status !== 'rejected' ||
+              if (!r || r.ok !== true ||
+                  !echoNoContradiction(r, ['ok']) ||
+                  r.appeal_status !== 'rejected' ||
                   (r.user_id !== undefined &&
                    intVal(r.user_id) !==
                      Number(b.getAttribute('data-mod-reject')))) {
@@ -5676,6 +5744,7 @@
               /* Snapshot 68 (2270): still_banned ehrlich zeigen -
                  manuelle Sperre bleibt bestehen. */
               if (!r || r.ok !== true ||
+                  !echoNoContradiction(r, ['ok']) ||
                   typeof r.still_banned !== 'boolean' ||
                   (r.user_id !== undefined &&
                    intVal(r.user_id) !==
