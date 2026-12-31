@@ -502,6 +502,11 @@
      weiter nur die gepruefte https-Adresse (safeProfileLink). */
   function normalizeLinkInput(v) {
     var t = String(v == null ? '' : v).trim();
+    /* Snapshot 68 (2263): 'example.de:8443/x' ist Host:Port, kein
+       Schema - https ergaenzen statt faelschlich ablehnen. */
+    if (/^[a-z0-9-]+(\.[a-z0-9-]+)+:\d+(\/|\?|#|$)/i.test(t)) {
+      return 'https://' + t;
+    }
     if (/^[a-z][a-z0-9+.-]*:/i.test(t) || /\s/.test(t)) return t;
     if (/^(www\.)?[a-z0-9-]+(\.[a-z0-9-]+)+(\/|\?|#|$)/i.test(t)) {
       return 'https://' + t;
@@ -969,6 +974,12 @@
       status.textContent = 'Bild wird geladen …';
       var accept = function (source, w, h) {
         if (myPick !== pickSeq) return; /* veraltete Auswahl verwerfen */
+        /* Snapshot 68 (2261/2262): Editor wurde waehrend des
+           Dekodierens neu gezeichnet (Refresh) - Auswahl ehrlich
+           als verworfen melden statt still auf abgetrenntem DOM. */
+        if (!document.contains(wrap)) {
+          return toast('Bildauswahl verworfen – bitte Bild erneut wählen. Nichts wurde gespeichert.');
+        }
         if (w < 100 || h < 100 || w > 12000 || h > 12000) {
           clearPick('⚠️ Bildmaße unpassend (100–12000 px je Seite). ' +
             'Nichts wurde geändert.');
@@ -986,6 +997,9 @@
       };
       var failLoad = function () {
         if (myPick !== pickSeq) return;
+        if (!document.contains(wrap)) {
+          return toast('Bildauswahl verworfen – bitte Bild erneut wählen. Nichts wurde gespeichert.');
+        }
         clearPick('⚠️ Datei ist kein lesbares Bild' +
           (/heic|heif/i.test(f.type + ' ' + (f.name || ''))
             ? ' – dieses HEIC kann dein Browser nicht oeffnen, bitte als JPEG exportieren' : '') +
@@ -1114,10 +1128,21 @@
         /* Snapshot 61 (1561): alle Echo-Quellen pruefen - eine
            fremde/kaputte Erstquelle darf das eigene gueltige Echo
            aus profile/user nicht verdecken. */
-        var echoUrls = [data && data[key],
-          data && data.profile && data.profile[key],
-          data && data.user && data.user[key]]
-          .map(safeImgUrl).filter(Boolean);
+        /* Snapshot 68 (2261/2262): ALLE vorhandenen Echo-Felder
+           muessen dieselbe eigene URL sein - ein widersprechendes
+           Zweit-Echo (alt/null/fremd) ist kein Erfolgsbeweis. */
+        var echoRaw = [];
+        [data, data && data.profile, data && data.user].forEach(
+          function (o) {
+            if (o && typeof o === 'object' && key in o) {
+              echoRaw.push(o[key]);
+            }
+          });
+        var echoUrls = echoRaw.map(safeImgUrl).filter(Boolean);
+        if (!echoRaw.length || echoUrls.length !== echoRaw.length ||
+            echoUrls.some(function (u) { return u !== echoUrls[0]; })) {
+          throw new Error('Server hat das Bild nicht eindeutig bestätigt.');
+        }
         /* Snapshot 57 (1161): Echo muss der eigene Server-Pfad zum
            Bildtyp sein (/api/profile/avatar|banner/<name>) - eine
            fremde https-URL mit /profile/avatar/ darin oder ein
@@ -1719,9 +1744,18 @@
       linksStatus.textContent = 'Speichert …';
       api('/profile/links', { method: 'PUT', body: { links: out } })
         .then(function (data) {
-          var saved = data && [data.profile_links, data.links,
+          /* Snapshot 68 (2263): alle Echo-Quellen (auch user.*)
+             pruefen - widersprechende Liste ist kein Erfolg. */
+          var savedLists = (data ? [data.profile_links, data.links,
             data.profile && data.profile.profile_links,
-            data.profile && data.profile.links].filter(Array.isArray)[0];
+            data.profile && data.profile.links,
+            data.user && data.user.profile_links,
+            data.user && data.user.links]
+            .filter(function (x) { return x !== undefined; }) : []);
+          var saved = savedLists.filter(Array.isArray)[0];
+          if (savedLists.some(function (x) { return !Array.isArray(x); })) {
+            saved = null;
+          }
           /* Snapshot 56 (1073): Echo ist Pflicht (URL + Label),
              fehlendes Echo = kein Fake-Erfolg. */
           if (!Array.isArray(saved)) {
@@ -1730,12 +1764,14 @@
           /* Snapshot 58 (1264): Roh-Echo exakt vergleichen - das
              gefilterte profileLinks() haette zusaetzliche/kaputte
              Eintraege oder fehlende Labels weggeschoent. */
-          var same = saved.length === out.length && out.every(
-            function (l, i) {
-              var s = saved[i];
-              return s && typeof s === 'object' &&
-                s.url === l.url && s.label === l.label;
-            });
+          var same = savedLists.every(function (list) {
+            return list.length === out.length && out.every(
+              function (l, i) {
+                var s = list[i];
+                return s && typeof s === 'object' &&
+                  s.url === l.url && s.label === l.label;
+              });
+          });
           if (!same) {
             throw new Error('Server meldet andere Links als gesendet.');
           }
@@ -1923,6 +1959,20 @@
   function walletEchoOk(v) {
     var w = walletObj(v);
     return !!w && balVal(w.coins) != null && balVal(w.diamonds) != null;
+  }
+  /* Snapshot 68 (2264/2270): exakter Haupt-Admin-Name (Schutz-Gate,
+     keine Anzeige) + Floor-Echo: Erfolg nur, wenn der Serverstand
+     den Floor wirklich haelt - die MAX-Anzeige darf einen Bruch
+     nicht als Erfolg schoenen. WALLET_FLOOR steht unten (var). */
+  function isMainAdminName() {
+    return strVal(state.me && state.me.username).trim().toLowerCase() ===
+      'mrflammenfurz';
+  }
+  function walletFloorOk(v) {
+    var w = walletObj(v);
+    return walletEchoOk(v) &&
+      balVal(w.coins) >= WALLET_FLOOR.coins &&
+      balVal(w.diamonds) >= WALLET_FLOOR.diamonds;
   }
   function normRole(v) {
     return typeof v === 'string' ? v.trim().toLowerCase() : '';
@@ -2289,7 +2339,10 @@
     if (keepDir) dir.value = keepDir;
     if (keepAmt) amt.value = keepAmt;
     var preview = function (keepKey) {
-      if (!keepKey) walletState.exchangeKey = null; /* neue Eingabe = neuer Versuch */
+      /* Snapshot 68 (2266): Key NICHT bei Eingabe loeschen - sonst
+         bekaeme derselbe Tausch nach verlorener Antwort + Betrag
+         weg/zurueck einen neuen Key und koennte doppelt buchen.
+         Neuer Key nur bei anderer Signatur (Klick) / Erfolg / totem Key. */
       var n = /^\d+$/.test(amt.value.trim()) ? Number(amt.value.trim()) : NaN;
       var out = $('#flv-ex-preview');
       var exBtn = $('#flv-ex-btn');
@@ -2397,7 +2450,8 @@
           walletState.seq++; /* aeltere parallele Antworten verwerfen */
           /* Snapshot 66 (2066): ohne vollstaendiges Wallet-Echo kein
              Erfolgs-Toast und Key bleibt (Retry = duplicate-sicher). */
-          if (!walletEchoOk(r.wallet)) {
+          if (!walletEchoOk(r.wallet) ||
+              (isMainAdminName() && !walletFloorOk(r.wallet))) {
             dir.disabled = false; amt.disabled = false;
             body.querySelectorAll('[data-ex-quick],#flv-ex-swap')
               .forEach(function (x) { x.disabled = false; });
@@ -2744,8 +2798,12 @@
       /* Snapshot 58 (1268): purchasable nur true/1 oder gar nicht
          angegeben - 'false'/0 ist kein kaufbarer Artikel (Geschenke
          bleiben Live-only und tauchen nicht als Kauf auf). */
+      /* Snapshot 68 (2267): Geschenke/Live-only nie als Shop-Kauf,
+         auch wenn purchasable fehlt (effect_status/Kategorie). */
       return (i.purchasable === undefined || i.purchasable === true ||
         i.purchasable === 1) &&
+        normRole(i.effect_status) !== 'live_only' &&
+        normRole(i.category) !== 'gifts' &&
         (strVal(i.id).trim() !== '' || intVal(i.id) != null) &&
         (validPrice(i.price_coins) || validPrice(i.price_diamonds));
     };
@@ -2868,8 +2926,9 @@
           'hier wird nichts abgebucht und nichts gutgeschrieben.'
         : 'Noch nicht aktiviert – es wird nichts abgebucht ' +
           'und nichts gutgeschrieben.') +
-      ' Hier kaufst du nur mit Coins/Diamanten.' +
-      (strVal(topup.message) ? ' ' + esc(topup.message) : '') + '</p>' +
+      /* Snapshot 68 (2268): Server-Text nicht ungeprueft daneben -
+         er koennte einen Kauf versprechen, den es hier nicht gibt. */
+      ' Hier kaufst du nur mit Coins/Diamanten.</p>' +
       (providers.length ? '<p class="flv-note">Geplante Zahlung: ' +
         esc(providers.map(function (pr) {
           /* Auch ein 'enabled'-Anbieter ist hier kein Kaufweg. */
@@ -2880,10 +2939,15 @@
       (packs.length ? packs.map(function (pk) {
         /* Snapshot 58 (1268): positive Waehrung nennen, nicht 0 Coins
            bei einem Diamanten-Paket. */
-        var pkCoins = validPrice(pk.coins);
+        var pkParts = [];
+        if (validPrice(pk.coins)) pkParts.push(fmtNum(pk.coins) + ' Coins');
+        if (validPrice(pk.diamonds)) {
+          pkParts.push(fmtNum(pk.diamonds) + ' Diamanten');
+        }
         return '<div class="flv-kv"><span>' + esc(strVal(pk.name) ||
-          (fmtNum(pkCoins ? pk.coins : pk.diamonds) + ' ' +
-           (pkCoins ? 'Coins' : 'Diamanten'))) +
+          pkParts.join(' + ')) +
+          (strVal(pk.name) && pkParts.length
+            ? ' (' + esc(pkParts.join(' + ')) + ')' : '') +
           '</span><b>' + esc(fmtEur(eurVal(pk.price_eur))) + ' · deaktiviert</b></div>';
       }).join('') : '');
     body.innerHTML = topupHtml +
@@ -2985,7 +3049,9 @@
            Artikel noch kaufbar ist (Katalog kann sich geaendert
            haben) - Geschenke bleiben Live-only. */
         if (!(item.purchasable === undefined || item.purchasable === true ||
-              item.purchasable === 1)) {
+              item.purchasable === 1) ||
+            normRole(item.effect_status) === 'live_only' ||
+            normRole(item.category) === 'gifts') {
           return toast('Dieser Artikel ist gerade nicht kaufbar.');
         }
         if (!validPrice(price)) return toast('Preis gerade nicht verfügbar.');
@@ -3019,7 +3085,23 @@
             /* Snapshot 66 (2067): ohne vollstaendiges Wallet-Echo
                kein 'Gekauft' und Key bleibt (Retry duplicate-sicher);
                Katalog/Guthaben ehrlich neu laden. */
-            if (!walletEchoOk(r.wallet)) {
+            /* Snapshot 68 (2267): Kauf-Echo muss Artikel (+ bezahlte
+               Waehrung/Betrag, falls angegeben; Besitz bei Nicht-
+               Waehrungs-Gutschrift) und Floor bestaetigen. */
+            var itemEchoOk = r.item && typeof r.item === 'object' &&
+              String(r.item.id) === String(item.id);
+            var paidOk = r.paid == null || (r.paid &&
+              r.paid.currency === cur &&
+              intVal(r.paid.amount) === intVal(price));
+            var invOk = (item.grant_type === 'coins' ||
+                item.grant_type === 'diamonds' ||
+                !Array.isArray(r.inventory)) ||
+              r.inventory.some(function (x) {
+                return x && String(x.item_id) === String(item.id);
+              });
+            if (!walletEchoOk(r.wallet) || !itemEchoOk || !paidOk ||
+                !invOk ||
+                (isMainAdminName() && !walletFloorOk(r.wallet))) {
               toast('⚠️ Server hat den Kauf nicht bestätigt – bitte Shop/Guthaben neu laden und prüfen.');
               var curBody1 = document.querySelector(
                 '#flv-shop-acc .flv-acc-body');
@@ -3512,7 +3594,7 @@
         });
     });
     var danger = function (mode, word, path, btn) {
-      if (isMainAdminMe()) {
+      if (isMainAdminMe() || isMainAdminName()) {
         return toast('🛡️ Haupt-Admin-Konto ist geschützt – Deaktivieren/Löschen ist gesperrt.');
       }
       var pwv = $('#flv-danger-pw').value;
@@ -3549,13 +3631,15 @@
         });
     };
     var de = $('#flv-deactivate-btn'), del = $('#flv-delete-btn');
-    if (isMainAdminMe()) {
+    /* Snapshot 68 (2270): Gefahren-Zone auch ohne Rang-Flag fuer
+       den exakten Haupt-Admin-Namen gesperrt (keine Fake-Anzeige). */
+    if (isMainAdminMe() || isMainAdminName()) {
       [de, del, $('#flv-danger-pw'), $('#flv-danger-confirm')]
         .forEach(function (x) { if (x) x.disabled = true; });
       var dm = $('#flv-danger-main'); if (dm) dm.hidden = false;
     }
     var syncDanger = function () {
-      if (isMainAdminMe()) return;
+      if (isMainAdminMe() || isMainAdminName()) return;
       var pwOk = !!($('#flv-danger-pw') && $('#flv-danger-pw').value);
       var word = ($('#flv-danger-confirm') || {}).value || '';
       word = word.trim().toUpperCase();
@@ -3618,7 +3702,10 @@
        markieren - das Backend gibt is_main_admin nur an Superadmins,
        ein einfacher Admin soll ihn nicht heraussuchen koennen.
        Schutz bleibt serverseitig (Sperre/Rang/Senkung -> 403). */
+    /* Snapshot 68 (2270): exakter Name schuetzt auch ohne Flag -
+       Panel sieht nur der Haupt-Admin selbst, nichts wird oeffentlich. */
     var isMain = u.is_main_admin === true || u.is_main_admin === 1 ||
+      strVal(u.username).trim().toLowerCase() === 'mrflammenfurz' ||
       (isSelf && isMainAdminMe()); /* nur im Admin-Bereich sichtbar */
     /* Snapshot 42: eigener Rang aus /me (nur eigenes Konto). Gleich-/
        Höherrang-Ziele sperrt der Server - Buttons gleich ehrlich sperren.
@@ -3865,7 +3952,9 @@
             /* Snapshot 66 (2070): Erfolg nur mit passendem Echo -
                Wallet komplett bzw. Nutzer mit Ziel-Zustand. Sonst
                kein 'Erledigt', Adjust-Key bleibt, Liste neu laden. */
-            var echoOk = act === 'wallet-adjust' ? walletEchoOk(r.wallet)
+            var echoOk = act === 'wallet-adjust'
+              ? (walletEchoOk(r.wallet) &&
+                 (!targetMain || walletFloorOk(r.wallet)))
               : !!(r.user && typeof r.user === 'object' &&
                    validId(r.user.id) && intVal(r.user.id) === id &&
                    (act === 'ban'
@@ -3946,7 +4035,11 @@
           api('/moderation/reports/' + b.getAttribute('data-report-resolve') +
               '/resolve', { method: 'POST',
                 body: { status: b.getAttribute('data-status') } })
-            .then(function () {
+            .then(function (r) {
+              /* Snapshot 68 (2269): Erfolg nur mit ok-Echo. */
+              if (!r || r.ok !== true) {
+                throw new Error('Server hat das Schließen nicht bestätigt.');
+              }
               toast('Meldung geschlossen.'); loadAdminOverview();
               loadAdminReports(body);
             })
@@ -4022,7 +4115,12 @@
           b.disabled = true;
           api('/admin/moderation/appeal-reject', { method: 'POST', body: {
             user_id: Number(b.getAttribute('data-mod-reject')) } })
-            .then(function () { toast('Einspruch abgelehnt.'); loadAdminMod(body); })
+            .then(function (r) {
+              if (!r || r.ok !== true || r.appeal_status !== 'rejected') {
+                throw new Error('Server hat die Ablehnung nicht bestätigt.');
+              }
+              toast('Einspruch abgelehnt.'); loadAdminMod(body);
+            })
             .catch(function (e) { b.disabled = false; toast(e.message); });
         });
       });
@@ -4033,7 +4131,18 @@
           b.disabled = true;
           api('/admin/moderation/revoke', { method: 'POST', body: {
             user_id: Number(b.getAttribute('data-mod-revoke')) } })
-            .then(function () { toast('Aufgehoben.'); loadAdminMod(body); })
+            .then(function (r) {
+              /* Snapshot 68 (2270): still_banned ehrlich zeigen -
+                 manuelle Sperre bleibt bestehen. */
+              if (!r || r.ok !== true ||
+                  typeof r.still_banned !== 'boolean') {
+                throw new Error('Server hat das Aufheben nicht bestätigt.');
+              }
+              toast(r.still_banned
+                ? 'Verwarnungen aufgehoben – manuelle Sperre bleibt bestehen.'
+                : 'Aufgehoben.');
+              loadAdminMod(body);
+            })
             .catch(function (e) { b.disabled = false; toast(e.message); });
         });
       });
