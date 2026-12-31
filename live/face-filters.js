@@ -27,15 +27,17 @@
    Totzonen/Freeze bleiben), Erkennung auf max. 640px verkleinert statt
    Vollbild (schneller, haeufiger, ganzes Bild ohne Crop), kleinere
    schoenere Symbol-Auswahl, Regler zweispaltig + Zuruecksetzen.
-   ACHTUNG: live/face-filters.js ist noch Snapshot 27 - Synchronisation
-   fuer Live steht aus (siehe KI4-Bericht Snapshot 28).
+   Snapshot 65 (KI2, 1911-1920) geprueft: live/ ist neuer als create/
+   (Akku-Schonung: keine Dauer-RAF/80ms-Takte ohne Filter/versteckte
+   Seite, nur Symbol-Picker, keine manuelle Position aus Erstellen);
+   18 Filter + 'Ohne', IDs in live/ und create/ identisch.
    Snapshot 27 (KI4): seitenverhaeltnis-korrekte Abstaende (x ist in
    Video-Breiten, y in Video-Hoehen normiert – vertikale Bewegung
    zaehlte bisher zu wenig), Augenpunkte per Cluster statt Haelften,
    Nase/Mund als Median, dunklere Hauttoene/schwaches Licht in der
    lokalen Erkennung, laengeres Halten bei kurzem Erkennungsverlust,
    Auswahl-Leiste mit zweizeiligen Namen + Pfeiltasten.
-   Ziel: identisch in live/ und create/ (Sync steht aus, s. o.). */
+   Filter-IDs/Namen in live/ und create/ identisch (Snapshot 65). */
 (function (global) {
 
   /* ---------- Eigene SVG-Formen (viewBox 0 0 100 100) ---------- */

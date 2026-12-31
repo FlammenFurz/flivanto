@@ -37,7 +37,7 @@
     room: null, me: null, rooms: [], localStream: null, screenStream: null,
     facingMode: 'user', micOn: true, cameraOn: true, pollTimer: null, heartbeatTimer: null,
     afterSignal: 0, afterMessage: 0, peers: new Map(), iceServers: [{urls:'stun:stun.l.google.com:19302'}],
-    guestRequested: false, hostFollow: null, layout: 'host-right', tileOrder: [], arrangeMode: false, arrangePick: null, guestCheckAt: 0, mediaPromise: null, mediaRestarting: false, videoWatchdog: null, micAvailable: false, cameraAvailable: false, mediaNotice: '', likeQueue: 0, likeTimer: null, selectedFrom: null, boardView:{mode:'3d',tilt:true,zoom:1,rot:0}, prevBoard:null, prevBoardType:'', kniffelKept:[false,false,false,false,false], mauWishCard:null, prevMau:null, dominoPick:null, prevDomino:null, prevMemory:null, prevQuiz:null, quizAnswered:null, lastDice:{key:'',bySeat:{}}, diceAnimKey:'', giftSig:'', busy: false, catalogSig:'', gameSig:'', battleSig:'', battleRooms:[], battleRoomsAt:0,
+    guestRequested: false, hostFollow: null, layout: 'host-right', tileOrder: [], arrangeMode: false, arrangePick: null, guestCheckAt: 0, mediaPromise: null, mediaRestarting: false, videoWatchdog: null, micAvailable: false, cameraAvailable: false, mediaNotice: '', likeQueue: 0, likeTimer: null, boardView:{mode:'3d',tilt:true,zoom:1,rot:0}, prevBoard:null, prevBoardType:'', kniffelKept:[false,false,false,false,false], mauWishCard:null, prevMau:null, dominoPick:null, prevDomino:null, prevMemory:null, prevQuiz:null, quizAnswered:null, lastDice:{key:'',bySeat:{}}, diceAnimKey:'', giftSig:'', busy: false, catalogSig:'', gameSig:'', battleSig:'', battleRooms:[], battleRoomsAt:0,
     leaving:false, rejoining:false, giftSending:false, chatSending:false, gameBusy:'', likeErrorAt:0, leaveArmAt:0, roomsLoading:false,
     roomGen:0, mediaGen:0, followBusy:false, guestBusy:false, decideBusy:new Set(), flipBusy:false,
     screenBusy:false, shareBusy:false, battleBusy:false, giftPending:{}, likeSince:0, leavePromise:null,
@@ -976,7 +976,7 @@
     state.room = room; state.afterSignal = 0; state.afterMessage = 0; state.guestRequested = false;
     state.leaving = false; state.leaveArmAt = 0; state.likeQueue = 0; clearTimeout(state.likeTimer);
     state.battleRooms = []; state.battleRoomsAt = 0; state.gameSig = ''; state.catalogSig = '';
-    state.selectedFrom = null; state.prevBoard = null; state.prevBoardType = ''; state.mauWishCard = null; state.prevMau = null; state.dominoPick = null; state.prevDomino = null; state.prevMemory = null; state.prevQuiz = null; state.quizAnswered = null; els.giftMessage.textContent = ''; state.giftArm = {name:'',at:0}; clearTimeout(state.giftArmTimer);
+    state.prevBoard = null; state.prevBoardType = ''; state.mauWishCard = null; state.prevMau = null; state.dominoPick = null; state.prevDomino = null; state.prevMemory = null; state.prevQuiz = null; state.quizAnswered = null; els.giftMessage.textContent = ''; state.giftArm = {name:'',at:0}; clearTimeout(state.giftArmTimer);
     state.likesShown = 0; state.pollFails = 0; state.hostHeartHint = false;
     state.guestRequestedAt = 0; state.guestStatusSeen = ''; state.guestWaitCancelledFor = null; state.guestWaitTimedOutFor = null;
     state.me = null; // Rolle aus dem alten Raum darf hier nichts ausloesen
@@ -2489,6 +2489,9 @@
      Auswahl/Start/Anzeige entfernt, keine Platzhalter, keine Bots
      (nur Host + Gaeste). Der Filter greift auch, falls eine alte
      games.js-Liste laedt. */
+  // Snapshot 65 (KI2, 1911-1920): genau diese 8, kein neues Spiel;
+  // toter Schach-/Dame-/Muehle-Code (boardHtml/legalTargets u. a.,
+  // nie aufgerufen) entfernt, Alt-Staende zeigen nur 'neu gebaut'.
   const LIVE_GAME_TYPES = ['ludo','vier-gewinnt','tic-tac-toe','kniffel','mau-mau','domino','memory','quiz'];
   const LIVE_GAME_TITLES = {ludo:'Mensch ärgere dich nicht','vier-gewinnt':'Vier gewinnt','tic-tac-toe':'Tic-Tac-Toe',kniffel:'Kniffel','mau-mau':'Mau-Mau',domino:'Domino',memory:'Memory',quiz:'Quiz'};
   function renderCatalog(){
@@ -2553,7 +2556,7 @@
     }
     if(state.gameBusy) return;
     state.gameBusy = action;
-    $$('[data-game-action],[data-board],[data-c4-column],[data-ttt-cell],[data-kniffel-keep],[data-mau],[data-domino],[data-memory],[data-quiz]',els.activeGame).forEach(b=>setBusy(b,true));
+    $$('[data-game-action],[data-c4-column],[data-ttt-cell],[data-kniffel-keep],[data-mau],[data-domino],[data-memory],[data-quiz]',els.activeGame).forEach(b=>setBusy(b,true));
     $$('[data-game]',els.gameCatalog).forEach(b=>setBusy(b,true));
     let rendered = false;
     try{
@@ -2579,18 +2582,6 @@
     if(c.s && c.r) return c.s + ' ' + c.r;                  // Mau-Mau
     if(c.c && c.n) return c.c + ' ' + c.n;                  // Flivanto-Stapel
     return '';
-  }
-  function boardCellLabel(type,v){
-    if(!v) return '';
-    if(type === 'chess'){
-      const black = {K:'♚',Q:'♛',R:'♜',B:'♝',N:'♞',P:'♟'};
-      const white = {K:'♔',Q:'♕',R:'♖',B:'♗',N:'♘',P:'♙'};
-      const set = String(v).charAt(0) === 'w' ? white : black;
-      return set[String(v).slice(1)] || v;
-    }
-    if(type === 'checkers') return v === 'b' ? '⚫' : v === 'w' ? '⚪' : v === 'B' ? '♚' : v === 'W' ? '♔' : v;
-    if(type === 'mill') return v === 'b' ? '⚫' : v === 'w' ? '⚪' : v;
-    return v;
   }
   function playGameSound(freqs){
     // Echte Toene per WebAudio (nur nach Antippen, kein Autoplay).
@@ -2619,85 +2610,7 @@
      leuchten nach denselben vereinfachten Regeln, die der Server
      prueft; gesendet wird erst beim Tippen aufs Zielfeld. */
   const TURN_GAMES = ['ludo','vier-gewinnt','tic-tac-toe','kniffel','mau-mau','domino','memory']; // Snapshot 62: zugbasiert; Quiz laeuft gleichzeitig fuer Host+Gaeste und sperrt sich selbst (quizCanAnswer)
-  const MILL_ADJ = [[1,9],[0,2,4],[1,14],[4,10],[1,3,5,7],[4,13],[7,11],[4,6,8],[7,12],[0,10,21],[3,9,11,18],[6,10,15],[8,13,17],[5,12,14,20],[2,13,23],[11,16],[15,17,19],[12,16],[10,19,21],[16,18,20,22],[13,19],[9,18,22],[19,21,23],[14,22]];
-  const MILL_XY = [[0,0],[3,0],[6,0],[1,1],[3,1],[5,1],[2,2],[3,2],[4,2],[0,3],[1,3],[2,3],[4,3],[5,3],[6,3],[2,4],[3,4],[4,4],[1,5],[3,5],[5,5],[0,6],[3,6],[6,6]];
   function myGameIdx(game){ return (game.players || []).findIndex(p=>Number(p.user_id) === Number(state.me?.user_id)); }
-  function myGameColor(game){ return myGameIdx(game) === 0 ? 'w' : 'b'; }
-  function legalTargets(game,from){
-    if(!game?.your_turn || !game.is_player) return [];
-    const b = game.board || [], out = [];
-    if(game.type === 'tic-tac-toe') return tttLegalCells(game,tttBoard(game));
-    if(game.type === 'vier-gewinnt'){
-      const cb = c4Board(game);
-      for(let c=0;c<7;c++) for(let r=5;r>=0;r--) if(!cb[r*7+c]){ out.push(r*7+c); break; }
-      return out;
-    }
-    if(game.type === 'memory') return b.map((v,i)=>(game.matched || []).includes(i) || (game.flipped || []).includes(i) ? null : i).filter(x=>x !== null);
-    if(game.type === 'mill'){
-      const color = myGameColor(game);
-      if(game.phase === 'remove') return b.map((v,i)=>v && v !== color ? i : null).filter(x=>x !== null);
-      if(game.phase === 'place') return b.map((v,i)=>v ? null : i).filter(x=>x !== null);
-      if(from == null || b[from] !== color) return [];
-      return (MILL_ADJ[from] || []).filter(i=>!b[i]);
-    }
-    if(from == null) return [];
-    const fr = Math.floor(from/8), fc = from%8, piece = b[from];
-    if(!piece) return [];
-    if(game.type === 'checkers'){
-      const color = myGameColor(game);
-      if(String(piece).toLowerCase() !== color) return [];
-      const king = piece === String(piece).toUpperCase();
-      for(const dr of [-2,-1,1,2]) for(const dc of [-2,-1,1,2]){
-        if(Math.abs(dr) !== Math.abs(dc)) continue;
-        const r = fr+dr, c = fc+dc; if(r<0||r>7||c<0||c>7) continue;
-        const to = r*8+c; if(b[to]) continue;
-        if(Math.abs(dr) === 1 && (king || dr === (color === 'w' ? -1 : 1))) out.push(to);
-        if(Math.abs(dr) === 2){
-          const mid = b[((fr+r)/2)*8+(fc+c)/2];
-          if(mid && String(mid).toLowerCase() !== color) out.push(to);
-        }
-      }
-      return out;
-    }
-    if(game.type === 'chess'){
-      const color = myGameColor(game);
-      if(piece[0] !== color) return [];
-      for(let to=0;to<64;to++){
-        if(to === from) continue;
-        const target = b[to]; if(target && target[0] === color) continue;
-        const tr = Math.floor(to/8), tc = to%8, dr = tr-fr, dc = tc-fc, type = piece[1];
-        const clear = ()=>{ const sr = Math.sign(dr), sc = Math.sign(dc); let r = fr+sr, c = fc+sc;
-          while(r !== tr || c !== tc){ if(b[r*8+c]) return false; r += sr; c += sc; } return true; };
-        let ok = false;
-        if(type === 'P'){ const dir = color === 'w' ? -1 : 1, start = color === 'w' ? 6 : 1;
-          ok = (dc===0&&dr===dir&&!target)||(dc===0&&dr===2*dir&&fr===start&&!target&&!b[(fr+dir)*8+fc])||(Math.abs(dc)===1&&dr===dir&&!!target); }
-        if(type === 'N') ok = (Math.abs(dr)===2&&Math.abs(dc)===1)||(Math.abs(dr)===1&&Math.abs(dc)===2);
-        if(type === 'B') ok = Math.abs(dr)===Math.abs(dc)&&dr!==0&&clear();
-        if(type === 'R') ok = (dr===0||dc===0)&&(dr||dc)&&clear();
-        if(type === 'Q') ok = ((Math.abs(dr)===Math.abs(dc))||dr===0||dc===0)&&(dr||dc)&&clear();
-        if(type === 'K') ok = Math.max(Math.abs(dr),Math.abs(dc))===1;
-        if(ok) out.push(to);
-      }
-      return out;
-    }
-    return [];
-  }
-  function ownMovableCells(game){
-    if(!game?.your_turn || !game.is_player) return [];
-    const b = game.board || [];
-    if(['chess','checkers'].includes(game.type)){
-      const color = myGameColor(game);
-      return b.map((v,i)=>{
-        const own = game.type === 'chess' ? v && v[0] === color : v && String(v).toLowerCase() === color;
-        return own && legalTargets(game,i).length ? i : null;
-      }).filter(x=>x !== null);
-    }
-    if(game.type === 'mill' && game.phase === 'move'){
-      const color = myGameColor(game);
-      return b.map((v,i)=>v === color && legalTargets(game,i).length ? i : null).filter(x=>x !== null);
-    }
-    return [];
-  }
   /* Snapshot 58 (Hats): Jeder Spieler hat seine Farbe und seinen
      eigenen Wuerfel in genau dieser Farbe (Roter Spieler = roter
      Wuerfel, Blau = blau usw.), mit sichtbarem Ergebnis. Farben
@@ -2801,46 +2714,6 @@
       </div>
       <div class="board-tilt" style="--brot:${v.rot}deg;--bzoom:${v.zoom};--btilt:${is3d ? 28 : 0}deg">${inner}</div>
     </div>`;
-  }
-  function pieceHtml(game,v){
-    if(!v) return '';
-    const label = boardCellLabel(game.type,v);
-    let cls = 'piece';
-    if(game.type === 'chess') cls += v[0] === 'w' ? ' piece-white' : ' piece-black';
-    if(['checkers','mill'].includes(game.type)) cls += String(v).toLowerCase() === 'w' ? ' piece-white' : ' piece-black';
-    if(game.type === 'vier-gewinnt') cls += v === '🔴' ? ' piece-red' : ' piece-yellow';
-    if(game.type === 'tic-tac-toe') cls += v === 'X' ? ' piece-x' : ' piece-o';
-    return `<span class="${cls}" aria-hidden="true">${esc(label)}</span>`;
-  }
-  function boardHtml(game,changed,captured){
-    const targets = legalTargets(game,state.selectedFrom);
-    const movable = state.selectedFrom == null ? ownMovableCells(game) : [];
-    if(game.type === 'mill' && Array.isArray(game.board)){
-      const lines = '<svg class="mill-lines" viewBox="0 0 600 600" aria-hidden="true">'
-        + [[0,0,600,600],[100,100,400,400],[200,200,200,200]].map(([x,y,w,h])=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="18"/>`).join('')
-        + '<path d="M300 0V200M300 400V600M0 300H200M400 300H600"/></svg>';
-      const cells = game.board.map((v,i)=>{
-        const [x,y] = MILL_XY[i];
-        const cls = ['mill-point',targets.includes(i) ? 'is-target' : '',movable.includes(i) ? 'is-movable' : '',
-          state.selectedFrom === i ? 'is-selected' : '',changed.has(i) ? 'just-moved' : ''].join(' ');
-        return `<button type="button" class="${cls}" data-board="${i}" style="left:${x/6*100}%;top:${y/6*100}%" aria-label="Mühle Punkt ${i+1}${v ? ' belegt' : ''}">${pieceHtml(game,v)}</button>`;
-      }).join('');
-      return boardViewHtml(`<div class="mill-board board-3d">${lines}${cells}</div>`,'Mühle-Brett');
-    }
-    const cols = game.board.length === 9 ? 3 : game.board.length === 42 ? 7 : game.board.length === 64 ? 8 : Math.ceil(Math.sqrt(game.board.length));
-    const cells = game.board.map((v,i)=>{
-      const r = Math.floor(i/cols), c = i%cols;
-      const cls = ['board-cell',
-        ['chess','checkers'].includes(game.type) ? ((r+c)%2 ? 'cell-dark' : 'cell-light') : '',
-        game.type === 'vier-gewinnt' ? 'cell-hole' : '', game.type === 'memory' ? 'cell-card' + (v ? ' is-open' : '') : '',
-        targets.includes(i) ? 'is-target' : '', movable.includes(i) ? 'is-movable' : '',
-        state.selectedFrom === i ? 'is-selected' : '', changed.has(i) ? (captured ? 'just-captured' : 'just-moved') : ''].join(' ');
-      const inner = game.type === 'memory'
-        ? `<span class="memory-card">${v ? esc(v) : '✦'}</span>` : pieceHtml(game,v);
-      return `<button type="button" class="${cls}" data-board="${i}" aria-label="Feld ${i+1}${v ? ' ' + esc(boardCellLabel(game.type,v)) : ''}">${inner}</button>`;
-    }).join('');
-    return boardViewHtml(`<div class="board board-3d board-${esc(game.type)}" style="grid-template-columns:repeat(${cols},1fr)">${cells}</div>`,
-      (game.title || 'Spiel') + '-Brett');
   }
 
   /* Snapshot 56 (KI2): Vier gewinnt im Live, echt spielbar.
@@ -4141,7 +4014,7 @@
       : v && typeof v === 'object'
         ? Object.fromEntries(Object.keys(v).sort().filter(k=>!volatileKeys.has(k)).map(k=>[k,stable(v[k])]))
         : v;
-    const sig = JSON.stringify(stable(game || null)) + '|' + isHost() + '|' + state.me?.user_id + '|' + state.selectedFrom + '|' + state.kniffelKept.map(x=>x ? '1' : '0').join('') + '|' + (state.mauWishCard || '') + '|' + (state.dominoPick || '');
+    const sig = JSON.stringify(stable(game || null)) + '|' + isHost() + '|' + state.me?.user_id + '|' + state.kniffelKept.map(x=>x ? '1' : '0').join('') + '|' + (state.mauWishCard || '') + '|' + (state.dominoPick || '');
     if(sig === state.gameSig) return; // unveraendert: kein Neuzeichnen, kein Flackern
     state.gameSig = sig;
     els.activeGame.dataset.boardView = state.boardView.mode;
@@ -4154,7 +4027,6 @@
     const prevLudoTokens = game.type === 'ludo' && state.prevBoardType === 'ludo'
       && state.prevBoard && !Array.isArray(state.prevBoard)
       ? JSON.parse(JSON.stringify(state.prevBoard)) : null;
-    let capturedMove = false;
     const c4Now = game.type === 'vier-gewinnt' ? c4Board(game) : null;
     const tttNow = game.type === 'tic-tac-toe' ? tttBoard(game) : null;
     if(tttNow && state.prevBoardType === 'tic-tac-toe' && Array.isArray(state.prevBoard)
@@ -4173,10 +4045,10 @@
     }
     if(Array.isArray(game.board) && state.prevBoardType === game.type && Array.isArray(state.prevBoard)
        && state.prevBoard.length === game.board.length && !['vier-gewinnt','tic-tac-toe'].includes(game.type)){
-      let before = 0, after = 0;
-      game.board.forEach((v,i)=>{ if(v) after++; if(state.prevBoard[i]) before++;
+      // Snapshot 65: Alt-Spiele (Schach/Dame/Muehle) komplett entfernt,
+      // hier zaehlen nur noch geaenderte Felder der 8 Live-Spiele.
+      game.board.forEach((v,i)=>{
         if(String(state.prevBoard[i] || '') !== String(v || '')) changedCells.add(i); });
-      capturedMove = after < before && ['chess','checkers','mill'].includes(game.type);
     }
     if(game.type === 'ludo' && state.prevBoardType === 'ludo' && state.prevBoard && !Array.isArray(state.prevBoard)){
       (game.players || []).forEach((p,pi)=>{
@@ -4340,12 +4212,12 @@
     // Zuschauer im laufenden Spiel: Steuerung sichtbar, aber ehrlich
     // deaktiviert statt Fehler nach jedem Tippen (Ton bleibt an).
     if(game.status === 'active' && !game.is_player)
-      $$('[data-game-action],[data-board],[data-c4-column],[data-ttt-cell],[data-kniffel-keep],[data-mau],[data-domino],[data-memory],[data-quiz]',els.activeGame)
+      $$('[data-game-action],[data-c4-column],[data-ttt-cell],[data-kniffel-keep],[data-mau],[data-domino],[data-memory],[data-quiz]',els.activeGame)
         .forEach(b=>{ b.disabled = true; });
     // Jeder wuerfelt/zieht nur selbst am eigenen Zug: fremder Zug =
     // Steuerung ehrlich aus (Gegnerzug laeuft sichtbar animiert).
     if(game.status === 'active' && game.is_player && TURN_GAMES.includes(game.type) && !game.your_turn)
-      $$('[data-game-action],[data-board],[data-c4-column],[data-ttt-cell],[data-kniffel-keep],[data-mau],[data-domino],[data-memory],[data-quiz]',els.activeGame)
+      $$('[data-game-action],[data-c4-column],[data-ttt-cell],[data-kniffel-keep],[data-mau],[data-domino],[data-memory],[data-quiz]',els.activeGame)
         .forEach(b=>{ if(!['leave','finish','end'].includes(b.dataset.gameAction)) b.disabled = true; });
     $$('[data-board-view]',els.activeGame).forEach(b=>b.onclick=()=>{
       /* Ansicht-Wechsel ohne Neuzeichnen: nur CSS-Variablen/Klassen,
