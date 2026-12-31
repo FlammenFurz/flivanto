@@ -2,7 +2,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Flivanto – Spiele. Live. Videochat.</title>
 <link rel="manifest" href="/manifest.webmanifest">
-<meta name="description" content="Flivanto – Mensch ärgere dich nicht, Vier gewinnt, Live, YouTube, Chat und Profil in einer App.">
+<meta name="description" content="Flivanto – Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Live, YouTube, Chat und Profil in einer App.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%2307031a'/%3E%3Ctext x='50%25' y='68%25' font-size='320' text-anchor='middle'%3E%F0%9F%94%A5%3C/text%3E%3C/svg%3E">
 <meta name="theme-color" content="#0b0620">
 <style>
@@ -306,7 +306,9 @@ nav .ico img{width:24px;height:24px;border:0;border-radius:50%;
    stillen Prüfung (blank) und beim Ladebalken (checking) scheint
    dahinter keine Anmeldung/App durch, sichtbar ist wirklich nur
    Hintergrund bzw. nur der Balken, danach Willkommen. Menü zeigt
-   ehrlich die 2 Spiele, Karten/Flächen weiter ohne Umrandung. */
+   ehrlich die 2 Spiele, Karten/Flächen weiter ohne Umrandung.
+   Snapshot 57 (1101-1110, KI1): ehrlich die 3 Spiele (neu
+   Tic-Tac-Toe), Menü/Meta nennen nur diese drei. */
 #authAnim{background:radial-gradient(60% 50% at 20% 0,#ff2e88aa,transparent),radial-gradient(60% 50% at 90% 100%,#2255ffaa,transparent),#07031a}
 #drawer .grid button small{display:block;opacity:.75;font-size:13px;margin-top:2px}
 </style></head><body>
@@ -376,7 +378,7 @@ nav .ico img{width:24px;height:24px;border:0;border-radius:50%;
 <button type="button" data-go="feed/index.html">🏠 Home</button><button type="button" data-go="live/index.html#live">🔴 Live</button>
 <button type="button" data-go="create/index.html#youtube">▶️ YouTube</button><button type="button" data-go="chat/index.html">💬 Chaträume</button></div>
 <h3>Mehr</h3><div class="grid">
-<button type="button" data-go="games/index.html" aria-label="Spiele-Raum öffnen: Mensch ärgere dich nicht und Vier gewinnt, 2 Spiele">🎮 Spiele-Raum<small>2 Spiele</small></button><button type="button" data-go="live/index.html#videochat">🎥 Videochat</button>
+<button type="button" data-go="games/index.html" aria-label="Spiele-Raum öffnen: Mensch ärgere dich nicht, Vier gewinnt und Tic-Tac-Toe, 3 Spiele">🎮 Spiele-Raum<small>3 Spiele</small></button><button type="button" data-go="live/index.html#videochat">🎥 Videochat</button>
 <button type="button" class="wide" data-go="create/index.html#camera">📷 Kamera &amp; Filter</button></div>
 <h3>Leute</h3><div class="grid">
 <button type="button" data-go="profile/index.html?view=profile">👤 Profil</button><button type="button" data-go="profile/index.html?view=friends">👥 Freunde</button>
@@ -389,7 +391,7 @@ nav .ico img{width:24px;height:24px;border:0;border-radius:50%;
 <div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" aria-hidden="true"><div class="card"><h2 id="sheetTitle"></h2><div id="sheetBody"></div>
 <div class="actions"><button type="button" class="primary" id="sheetClose">Schließen</button></div></div></div>
 <script>
-const VERSION='2026.12.31-52';
+const VERSION='2026.12.31-53';
 const $=s=>document.querySelector(s);
 async function api(path,body){
  // Snapshot 47 (151): nie endlos haengen (Formular bliebe fuer immer
@@ -596,7 +598,10 @@ addEventListener('message',e=>{
   // laufende neue Lied nicht killen; ohne ID (Live) stoppt immer.
   const stopId=e.data&&e.data.videoId;
   if(stopId&&ytMiniState.videoId&&stopId!==ytMiniState.videoId)return;
-  ytMiniStop('create');return}
+  // Snapshot 57 (KI5): Live-Anschauen/Starten meldet reason:'live' –
+  // Grund behalten, damit die Shell ein verspaetetes yt-play im
+  // laufenden Live ablehnt. Anderer Stopp = kein Echo an create.
+  ytMiniStop(e.data&&e.data.reason==='live'?'live':'create');return}
  if(e.data&&(e.data.type==='flivanto:avatar-updated'
    ||e.data.type==='flivanto:profile-updated')
    &&'avatar_url' in e.data){
@@ -762,7 +767,12 @@ function frameBarDone(){const b=$('#frameBar');clearTimeout(frameBarTimer);frame
  $('#frame').removeAttribute('aria-busy');
  setTimeout(()=>b.classList.remove('done'),350)}
 function navLoad(src){frameBarStart();$('#frame').src=src}
-function go(src){if(ytMiniIsLiveSrc(src))ytMiniStop('live');setImmersive(false);closeDrawer();
+/* Snapshot 57 (KI5, 1141-1150): ytLiveActive = wirklich in einem
+   Live (anschauen/selbst starten, Meldung aus dem Live-Bereich
+   oder Vollbild). Blosser Reiterwechsel in die Live-Lobby stoppt
+   den Mini-Player NICHT; erst Anschauen/Starten stoppt ihn. */
+let ytLiveActive=false;
+function go(src){if(!ytMiniIsLiveSrc(src))ytLiveActive=false;setImmersive(false);closeDrawer();
  setNavActive(navKey(src));
  const f=$('#frame'),target=new URL(src,location.href);
  let cur=null;try{cur=new URL(f.contentWindow.location.href)}catch(e){}
@@ -778,7 +788,7 @@ function go(src){if(ytMiniIsLiveSrc(src))ytMiniStop('live');setImmersive(false);
 function syncNavFromFrame(){
  try{const u=new URL($('#frame').contentWindow.location.href);
   const rel=u.pathname.replace(/^\//,'')+u.search+u.hash;
-  if(/^live\//.test(rel))ytMiniStop('live');
+  if(!/^live\//.test(rel))ytLiveActive=false; // Lobby allein: Mini laeuft weiter (57)
   if(/^(feed|games|live|create|chat|profile)\//.test(rel))setNavActive(navKey(rel))}catch(e){}}
 /* Snapshot 49 (KI1, 301-310) YT-Mini-Player Start.
    Schnittstelle zum YT-Bereich (create), alles per postMessage an
@@ -817,9 +827,7 @@ function ytMiniPlay(videoId,title,start){
  // Snapshot 50 (KI9): nie im Live starten – auch nicht per verspaeteter
  // yt-play-Nachricht, die erst nach dem Wechsel ins Live ankommt
  // (sonst liefe der Ton unsichtbar im Live weiter).
- if(document.body.classList.contains('immersive-live')
-  ||document.querySelector('#nav button[data-nav="live"].on')
-  ||ytMiniIsLiveSrc($('#frame').getAttribute('src')||'')){
+ if(document.body.classList.contains('immersive-live')||ytLiveActive){
   ytMiniStop('live');return false}
  const name=String(title||'YouTube-Video').slice(0,200)||'YouTube-Video';
  const box=$('#ytMini'),host=$('#ytMiniVideo'),titleBtn=$('#ytMiniTitle');
@@ -857,6 +865,8 @@ function ytMiniPlay(videoId,title,start){
  ytMiniState.ready=false; // Pause vor Embed-Ready wird bei onReady nachgeholt
  ytMiniSyncBtn();return true}
 function ytMiniStop(reason){
+ if(reason==='live')ytLiveActive=true;
+ if(reason==='session')ytLiveActive=false;
  const f=ytMiniState.frame,box=$('#ytMini');
  if(!f&&(!box||box.hidden))return false;
  const videoId=ytMiniState.videoId;
@@ -1026,6 +1036,10 @@ async function checkUpdate(){
 // Snapshot 41: News-Feed mit echten Updates, neueste zuerst.
 // Snapshot 45: Aufgaben 51-100, fuenf KIs.
 const NEWS=[
+ {date:'31.12.2026',version:'2026.12.31-53',title:'Aufgaben 1101–1200, Tic-Tac-Toe komplett neu',
+  removed:['Alle „2 Spiele“-Angaben in Home, Menü und Live – jetzt ehrlich 3 Spiele','Spiel-Suche und Kategorien für gelöschte Spiele im Live','Andere Spiele bleiben gelöscht: nur Mensch ärgere dich nicht, Vier gewinnt und Tic-Tac-Toe'],
+  added:['Tic-Tac-Toe komplett neu echt gebaut: 3×3-Brett, X beginnt, Zeichen werden animiert gezeichnet, Gewinnlinie leuchtet, Unentschieden und Revanche','Tic-Tac-Toe im Spiele-Raum ohne Stream und im Live, mit Bot Tim und Bot Lisa in Standard-Stärke, Spieler kann den Bot-Platz übernehmen, Spiel-Chat bleibt','Genau 3 Spiele: Mensch ärgere dich nicht, Vier gewinnt und Tic-Tac-Toe – keine anderen Spiele'],
+  fixed:['Tic-Tac-Toe im Live spielbar, gleiche Spiel-ID überall, Server entscheidet Zug, Sieg und Punkte','YouTube läuft beim Reiterwechsel und in der Live-Lobby weiter, erst echtes Live-Anschauen oder Starten beendet es','Chat/Dating: Badges und Zähler ehrlich, Profilbilder und Dating-Fotos echt, Block gilt überall','Profil/Wallet: Profilbild und Banner nur mit echtem Server-Echo gespeichert, Links sicher, Admin nur mit Rang, Guthaben wird nie gesenkt','Backend: Health ehrlich, Bestätigungslink bleibt bei Fehler gültig, Spielräume nur für die 3 Spiele, mehr Rate-Limits','Moderation: Tarn-Links und Slogan-Tarnung erkannt, Doku, Nachrichten, Hardtekk und Gesundheit frei, Verwarnung und Strike wie bisher, CSAM sofort permanent, Haupt-Admin wird nie gesperrt']},
  {date:'31.12.2026',version:'2026.12.31-52',title:'Aufgaben 1001–1100, Vier gewinnt komplett neu',
   removed:['Verstecktes Ratespiel im Live – Spiele sind nur Mensch ärgere dich nicht und Vier gewinnt','Alte Spiel-ID connect4 im Live, die der Server nicht kannte'],
   added:['Vier gewinnt komplett neu echt gebaut: blaues 7×6-Brett, Spalte antippen, Stein fällt animiert, Gewinnlinie leuchtet, Unentschieden und Revanche','Vier gewinnt im Spiele-Raum ohne Stream und im Live, mit Bot Tim und Bot Lisa in Standard-Stärke, Spieler kann den Bot-Platz übernehmen, Spiel-Chat bleibt','Genau 2 Spiele: Mensch ärgere dich nicht und Vier gewinnt – keine anderen Spiele'],
