@@ -525,3 +525,13 @@ html.embedded .flv-tabs{margin-top:0}
  .flv-hero{padding-top:14px}
  .flv-ava{width:74px;height:74px;font-size:30px}
 }
+
+/* Snapshot 32: Checkliste, Zähler, Hinweise */
+.flv-steps{display:flex;flex-direction:column;gap:7px;list-style:none;
+ margin:14px 0 4px;padding:0}
+.flv-steps li{border:1px solid var(--line);background:var(--card);
+ color:var(--mut);border-radius:12px;padding:10px 13px;font-size:14px;font-weight:700}
+.flv-steps li.done{color:var(--txt);border-color:var(--ok,#2ee6a8)}
+.flv-count{color:var(--mut);font-size:12px;font-weight:700;
+ font-variant-numeric:tabular-nums}
+.flv-hint{border:1px dashed var(--line);border-radius:12px;padding:10px 12px}

@@ -74,6 +74,18 @@
     if (b) b.addEventListener('click', function () { refresh(view); });
   }
 
+  /* Snapshot 32: Zeichenzähler an Formularfeldern (data-count-for). */
+  function bindCounters(scope) {
+    (scope || root).querySelectorAll('[data-count-for]').forEach(function (out) {
+      var input = document.getElementById(out.getAttribute('data-count-for'));
+      if (!input || !input.maxLength || input.maxLength < 0) return;
+      var sync = function () {
+        out.textContent = input.value.length + '/' + input.maxLength;
+      };
+      input.addEventListener('input', sync); sync();
+    });
+  }
+
   /* ---------- Nachrichtenblasen-Designs (Snapshot 22) ----------
      IDs: standard | frog | capybara | fire | heart | neon.
      Schnittstelle fuer Backend/Hook (KI4):
@@ -227,7 +239,10 @@
     if (['profile', 'friends', 'inbox', 'dating'].indexOf(view) < 0) view = 'profile';
     try { history.replaceState(null, '', location.pathname + '?view=' + view); } catch (e) {}
     root.querySelectorAll('.flv-tabs button').forEach(function (b) {
-      b.classList.toggle('on', b.getAttribute('data-view') === view);
+      var on = b.getAttribute('data-view') === view;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+      b.tabIndex = on ? 0 : -1;
     });
     ['profile', 'friends', 'inbox', 'dating'].forEach(function (v) {
       $('#flv-view-' + v).hidden = v !== view;
@@ -238,6 +253,19 @@
   }
   root.querySelectorAll('.flv-tabs button').forEach(function (b) {
     b.addEventListener('click', function () { show(b.getAttribute('data-view')); });
+  });
+  /* Snapshot 32: Tabs auch mit Pfeiltasten/Home/End bedienbar. */
+  var tabBar = root.querySelector('.flv-tabs');
+  if (tabBar) tabBar.addEventListener('keydown', function (ev) {
+    if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].indexOf(ev.key) < 0) return;
+    var tabs = Array.prototype.slice.call(tabBar.querySelectorAll('button'));
+    var i = tabs.indexOf(document.activeElement);
+    if (i < 0) return;
+    ev.preventDefault();
+    var next = ev.key === 'Home' ? 0 : ev.key === 'End' ? tabs.length - 1
+      : (i + (ev.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+    show(tabs[next].getAttribute('data-view'));
+    tabs[next].focus();
   });
   function load(view) {
     if (view === 'profile') loadProfile();
@@ -280,6 +308,16 @@
           '<div class="flv-row"><button class="flv-btn blue" id="flv-dating-btn">💘 ' +
           ((state.dating && state.dating.profile_created) || pv.dating_profile_created ? 'Dating öffnen' : 'Dating-Profil erstellen') +
           '</button></div>' +
+          (p && (!(me.bio || pv.bio) || !pv.interests)
+            ? '<p class="flv-note flv-hint">💡 ' +
+              (!(me.bio || pv.bio) && !pv.interests ? 'Bio und Interessen fehlen noch'
+               : !(me.bio || pv.bio) ? 'Eine Bio fehlt noch' : 'Interessen fehlen noch') +
+              ' – über „Profil bearbeiten“ ergänzen.</p>' : '') +
+          '<p class="flv-note">' +
+          (pv.dating_profile_created
+            ? '💘 Dating-Profil vorhanden – ob Dating an ist, siehst du im Dating-Bereich.'
+            : '💘 Noch kein Dating-Profil. Dating geht nur mit eigenem Profil, gezeigter Stadt und grobem Standort.') +
+          '</p>' +
           '<div id="flv-edit-slot"></div>' +
         '</div>' +
         '<div class="flv-card"><b>Meine Videos</b>' +
@@ -324,17 +362,19 @@
   function editForm(me, p) {
     var slot = $('#flv-edit-slot');
     slot.innerHTML =
-      '<label class="flv-label">Anzeigename</label>' +
+      '<label class="flv-label">Anzeigename <span class="flv-count" data-count-for="flv-f-name"></span></label>' +
       '<input class="flv-input" id="flv-f-name" maxlength="50" value="' + esc(me.display_name || '') + '">' +
-      '<label class="flv-label">Bio</label>' +
+      '<label class="flv-label">Bio <span class="flv-count" data-count-for="flv-f-bio"></span></label>' +
       '<textarea class="flv-textarea" id="flv-f-bio" maxlength="200">' + esc(me.bio || p.bio || '') + '</textarea>' +
-      '<label class="flv-label">Interessen (mit Komma trennen)</label>' +
+      '<label class="flv-label">Interessen (mit Komma trennen) <span class="flv-count" data-count-for="flv-f-interests"></span></label>' +
       '<input class="flv-input" id="flv-f-interests" maxlength="200" value="' + esc(p.interests || '') + '">' +
       '<label class="flv-check"><input type="checkbox" id="flv-f-city"' + (p.show_city ? ' checked' : '') +
       '> Meine Stadt anderen zeigen (sonst bleibt sie versteckt)</label>' +
       '<p class="flv-note">Benutzername, Geburtstag und Stadt sind fest und können nicht geändert werden.</p>' +
       '<div class="flv-row"><button class="flv-btn" id="flv-f-save">Speichern</button>' +
       '<button class="flv-btn alt" id="flv-f-cancel">Abbrechen</button></div>';
+    bindCounters(slot);
+    $('#flv-f-name').focus();
     $('#flv-f-cancel').addEventListener('click', function () { slot.innerHTML = ''; });
     $('#flv-f-save').addEventListener('click', function (ev) {
       if (!$('#flv-f-name').value.trim()) return toast('Anzeigename darf nicht leer sein.');
@@ -400,7 +440,14 @@
           return '<button data-ftab="' + t[0] + '" class="' + (tab === t[0] ? 'on' : '') + '">' +
             t[1] + ' (' + lists[t[0]].length + (lists[t[0]].length >= 200 ? '+' : '') + ')</button>';
         }).join('');
+      ['friends', 'followers', 'following'].forEach(function (k) {
+        lists[k] = lists[k].slice().sort(function (a, b) {
+          return String(a.display_name || a.username || '')
+            .localeCompare(String(b.display_name || b.username || ''), 'de');
+        });
+      });
       el.innerHTML =
+        '<p class="flv-note" style="margin-top:14px">👥 Freunde seid ihr, wenn ihr euch gegenseitig folgt.</p>' +
         '<input class="flv-search" id="flv-f-search" type="search" placeholder="🔎 Leute suchen …" autocomplete="off">' +
         '<div id="flv-f-results"></div>' +
         '<div class="flv-seg">' + seg + '</div>' +
@@ -421,7 +468,11 @@
         clearTimeout(timer);
         var q = input.value.trim();
         var seq = ++searchSeq;
-        if (q.length < 2) { $('#flv-f-results').innerHTML = ''; return; }
+        if (q.length < 2) {
+          $('#flv-f-results').innerHTML = q.length === 1
+            ? '<p class="flv-note">Bitte mindestens 2 Zeichen eingeben.</p>' : '';
+          return;
+        }
         timer = setTimeout(function () {
           api('/search?q=' + encodeURIComponent(q)).then(function (r2) {
             if (seq !== searchSeq) return;
@@ -695,6 +746,10 @@
       'Stadt zeigen und deinen groben Standort aktivieren. Genaue Adresse oder Koordinaten ' +
       'sieht niemand – nur Stadt und ungefähre Entfernung. Ohne aktives Dating sieht man ' +
       'nichts vom Dating.</p>' +
+      '<ol class="flv-steps" aria-label="Schritte zum Dating">' +
+      '<li id="flv-d-step-profile">1. Profil ausfüllen</li>' +
+      '<li id="flv-d-step-city">2. Stadt zeigen</li>' +
+      '<li id="flv-d-step-loc">3. Groben Standort aktivieren</li></ol>' +
       '<label class="flv-label">Ich bin</label><select class="flv-select" id="flv-d-gender">' +
       '<option value="">Bitte wählen</option>' +
       [['female', 'Frau'], ['male', 'Mann'], ['diverse', 'Divers']].map(function (o) {
@@ -705,13 +760,13 @@
         var cur = (p.preferences || {}).looking_for_gender || 'all';
         return '<option value="' + o[0] + '"' + (cur === o[0] ? ' selected' : '') + '>' + o[1] + '</option>';
       }).join('') + '</select>' +
-      '<label class="flv-label">Über mich (Pflicht)</label>' +
+      '<label class="flv-label">Über mich (Pflicht) <span class="flv-count" data-count-for="flv-d-bio"></span></label>' +
       '<textarea class="flv-textarea" id="flv-d-bio" maxlength="300" placeholder="Kurz über dich …">' +
       esc(p.bio || '') + '</textarea>' +
-      '<label class="flv-label">Interessen (Pflicht, mit Komma trennen)</label>' +
+      '<label class="flv-label">Interessen (Pflicht, mit Komma trennen) <span class="flv-count" data-count-for="flv-d-interests"></span></label>' +
       '<input class="flv-input" id="flv-d-interests" maxlength="200" placeholder="z. B. Musik, Spiele, Natur" value="' +
       esc(p.interests || '') + '">' +
-      '<label class="flv-label">Ich suche … (Pflicht, kurz)</label>' +
+      '<label class="flv-label">Ich suche … (Pflicht, kurz) <span class="flv-count" data-count-for="flv-d-looking"></span></label>' +
       '<input class="flv-input" id="flv-d-looking" maxlength="60" placeholder="z. B. Ernsthaftes Kennenlernen" value="' +
       esc(p.looking_for || '') + '">' +
       '<div class="flv-row"><div style="flex:1"><label class="flv-label">Alter von</label>' +
@@ -737,20 +792,46 @@
       (exists ? '<div class="flv-row"><button class="flv-btn danger" id="flv-d-delete">' +
         'Dating-Profil löschen</button></div>' : '') +
       '</div>';
+    bindCounters(el);
+    /* Checkliste live mitführen, ohne etwas zu speichern. */
+    var syncSteps = function () {
+      var profileDone = !!($('#flv-d-gender').value &&
+        $('#flv-d-bio').value.trim() && $('#flv-d-interests').value.trim() &&
+        $('#flv-d-looking').value.trim());
+      var set = function (id, done) {
+        var li = $(id); if (!li) return;
+        li.classList.toggle('done', !!done);
+        li.textContent = (done ? '✅ ' : '') +
+          li.textContent.replace(/^✅ /, '');
+      };
+      set('#flv-d-step-profile', profileDone);
+      set('#flv-d-step-city', $('#flv-d-city').checked);
+      set('#flv-d-step-loc', $('#flv-d-loc').checked);
+    };
+    el.querySelectorAll('input, select, textarea').forEach(function (f) {
+      f.addEventListener('input', syncSteps);
+      f.addEventListener('change', syncSteps);
+    });
+    syncSteps();
+    var datingFail = function (sel, msg) {
+      toast(msg);
+      var f = $(sel);
+      if (f) { f.focus(); f.scrollIntoView({ block: 'center' }); }
+    };
     $('#flv-d-save').addEventListener('click', function (ev) {
       var gender = $('#flv-d-gender').value;
       var bio = $('#flv-d-bio').value.trim();
       var interests = $('#flv-d-interests').value.trim();
       var looking = $('#flv-d-looking').value.trim();
       var ageMin = Number($('#flv-d-agemin').value), ageMax = Number($('#flv-d-agemax').value);
-      if (!gender) return toast('Bitte wählen: Ich bin …');
-      if (!bio) return toast('Bitte kurz etwas über dich schreiben (Pflicht).');
-      if (!interests) return toast('Bitte Interessen angeben (Pflicht).');
-      if (!looking) return toast('Bitte angeben, was du suchst (Pflicht).');
+      if (!gender) return datingFail('#flv-d-gender', 'Bitte wählen: Ich bin …');
+      if (!bio) return datingFail('#flv-d-bio', 'Bitte kurz etwas über dich schreiben (Pflicht).');
+      if (!interests) return datingFail('#flv-d-interests', 'Bitte Interessen angeben (Pflicht).');
+      if (!looking) return datingFail('#flv-d-looking', 'Bitte angeben, was du suchst (Pflicht).');
       if (!(Number.isInteger(ageMin) && Number.isInteger(ageMax) && ageMin >= 18 && ageMax <= 120 && ageMax >= ageMin))
-        return toast('Alter bitte von 18 bis 120 Jahren angeben (von ≤ bis).');
-      if (!$('#flv-d-city').checked) return toast('Für Dating musst du deine Stadt zeigen.');
-      if (!$('#flv-d-loc').checked) return toast('Für Dating musst du den groben Standort aktivieren.');
+        return datingFail('#flv-d-agemin', 'Alter bitte von 18 bis 120 Jahren angeben (von ≤ bis).');
+      if (!$('#flv-d-city').checked) return datingFail('#flv-d-city', 'Für Dating musst du deine Stadt zeigen.');
+      if (!$('#flv-d-loc').checked) return datingFail('#flv-d-loc', 'Für Dating musst du den groben Standort aktivieren.');
       var btn = ev.target, label = btn.textContent, stage = 0;
       var fields = {
         gender: gender, bio: bio, interests: interests, looking_for: looking,
