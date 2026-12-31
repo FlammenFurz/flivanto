@@ -252,3 +252,11 @@ body::before{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
 .ytGrid .ytCardItem:nth-child(4){animation-delay:.18s}
 @media (prefers-reduced-motion:reduce){.ytCardItem{animation:none}}
 .ytRow .ghost{border:0;background:rgba(255,255,255,.09)}
+
+/* Snapshot 54 (KI5, 841-850): rotes Play-Zeichen auch auf der
+   leeren YouTube-Buehne (Tipp = ehrlicher Hinweis, kein Fake-Video),
+   leicht zurueckgenommen, solange kein Link geladen ist. Stopp im
+   Aktions-Balken bleibt erreichbar, solange der Mini-Player laeuft. */
+.ytStage[data-empty="true"] .ytBigPlay{opacity:.88}
+.ytStage[data-empty="true"] .ytStageHint{font-weight:700}
+#ytActions .ghost[hidden]{display:none!important}

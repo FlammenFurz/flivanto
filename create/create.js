@@ -274,7 +274,15 @@ async function listDrafts(){show('draftsView');
    ({type:'flivanto:yt-stop',videoId,reason}). Shell-Ack:
    'flivanto:yt-pause', Stopp-Meldung: 'flivanto:yt-stopped',
    Zustand: 'flivanto:yt-state'. Standalone wird lokal eingebettet;
-   bestaetigt die Shell nicht, Fallback lokal mit ehrlichem Hinweis. */
+   bestaetigt die Shell nicht, Fallback lokal mit ehrlichem Hinweis.
+   Snapshot 54 (KI5, Aufgaben 841-850) geprueft/ergaenzt: YT bleibt
+   in Flivanto (nur youtube-nocookie, kein Aussen-Link/Teilen-Menue),
+   Reiterwechsel laeuft im Shell-Mini-Player weiter (kein zweites
+   Embed = kein Doppelton), Live anschauen/starten stoppt immer,
+   Link einfuegen + ♥ Merken, Suche ohne YOUTUBE_API_KEY ehrlich
+   (Hinweis, Link/Merken geht, keine Fake-Treffer), kein Video-
+   Upload, keine Beispielvideos, rotes Play-Zeichen auch auf der
+   leeren Buehne, Moderation bei Suche/Link/Merken fail-closed. */
 const YT_CATS=[['🎵 Musik','Musik Hits'],['🔥 Hardtekk','Hardtekk Mix'],['🎮 Gaming','Gaming'],['🔴 Live','Live-Streams'],['😄 Comedy','Comedy'],['🎙 Podcasts','Podcasts'],['📰 Nachrichten','Nachrichten heute'],['🎬 Doku','Dokumentation']];
 let ytCurrent=null,ytShowAll=false,ytSearchSeq=0,ytLoadSeq=0,ytLoadPending=false,ytPlayingId=null,ytMiniActive=false,ytMiniPaused=false,ytAckTimer=null;
 // Snapshot 53 (KI6): ytCurrentChecked nur nach Server-Pruefung true.
@@ -295,11 +303,21 @@ function ytPersist(){try{if(ytCurrent)localStorage.setItem('flivantoYoutubeCurre
  else localStorage.removeItem('flivantoYoutubeCurrent')}catch(e){}}
 function ytSyncPlayUi(){const b=$('#ytStopBtn');if(b)b.hidden=!ytPlayingId;
  ytSetMiniHint(!!ytPlayingId&&ytMiniActive);
+ // Snapshot 54 (KI5): Laeuft der Mini-Player, ist Stopp hier immer
+ // erreichbar - auch wenn (noch) kein aktuelles Video geladen ist
+ // (Rueckkehr in den Reiter, yt-state von der Shell). Merken/Link
+ // kopieren beziehen sich aufs aktuelle Video und bleiben dann weg.
+ const act=$('#ytActions');
+ if(act){act.hidden=!ytCurrent&&!ytPlayingId;
+  const sv=$('#ytSaveBtn'),sh=$('#ytShareBtn');
+  if(sv)sv.hidden=!ytCurrent;if(sh)sh.hidden=!ytCurrent}
+ const st=$('#ytStage');if(st)st.dataset.empty=String(!ytCurrent);
  const bp=$('#ytBigPlay');
- if(bp&&ytCurrent)bp.setAttribute('aria-label',
-  ytPlayingId===ytCurrent.id&&ytMiniActive
+ if(bp)bp.setAttribute('aria-label',ytCurrent
+  ?(ytPlayingId===ytCurrent.id&&ytMiniActive
    ?(ytMiniPaused?'Weiter abspielen: ':'Läuft im Mini-Player: ')+(ytCurrent.title||'YouTube-Video')
-   :'Abspielen: '+(ytCurrent.title||'YouTube-Video'))}
+   :'Abspielen: '+(ytCurrent.title||'YouTube-Video'))
+  :'Erst einen YouTube-Link einfügen')}
 function ytSetMiniHint(on){const h=$('#ytMiniHint');if(!h)return;h.hidden=!on;
  // Snapshot 51 (KI6): Pause im Mini-Player ehrlich zeigen statt
  // weiter "laeuft weiter" zu behaupten.
@@ -428,7 +446,9 @@ function ytSyncSaveBtn(){const b=$('#ytSaveBtn');if(!b||!ytCurrent)return;
  b.title=saved?'Tippen zum Entfernen':'Video merken'}
 function ytClearStage(id){if(ytPlayingId&&(id===ytPlayingId||(!id&&ytCurrent&&ytCurrent.id===ytPlayingId)))ytNotifyStop('blocked');
  ytCurrent=null;ytCurrentChecked=false;ytPersist();$('#ytPlayer').innerHTML='';
- $('#ytBigPlay').hidden=true;$('#ytStageHint').hidden=false;ytShowMeta();ytSyncPlayUi()}
+ // Rotes Play-Zeichen bleibt auch auf der leeren Buehne sichtbar
+ // (Tipp sagt ehrlich: erst Link einfuegen, kein Fake-Video).
+ $('#ytBigPlay').hidden=false;$('#ytStageHint').hidden=false;ytShowMeta();ytSyncPlayUi()}
 // Server-Pruefung: liefert {ok,title,author} oder zeigt den Grund
 // (Verwarnung/Sperre/nicht erreichbar) als bleibenden Hinweis.
 async function ytCheck(id){let r,j;
@@ -515,7 +535,7 @@ function stopYoutube(reason){
   ytNotice('Video-Laden abgebrochen. Link steht oben – „Ansehen“ tippen zum erneuten Prüfen.','info')}
  const pl=$('#ytPlayer');if(pl)pl.innerHTML='';
  if(ytCurrent)ytShowThumb();
- else{const bp=$('#ytBigPlay');if(bp)bp.hidden=true;
+ else{const bp=$('#ytBigPlay');if(bp)bp.hidden=false;
   const h=$('#ytStageHint');if(h)h.hidden=false}
  ytSyncPlayUi()}
 async function ytShare(id,title){const url=ytCanonical(id);
@@ -544,6 +564,17 @@ async function ytToggleSaveInner(it){
  // statt das aelteste gemerkte Video still zu verdraengen.
  if(ytSaved().length>=200)
   return ytNotice('Merkliste ist voll (200 Videos). Bitte erst eins entfernen, dann geht Merken wieder.','info');
+ // Snapshot 54 (KI5): Ein aus dem Geraete-Speicher wiederhergestelltes,
+ // noch ungeprueftes Video wird vor dem Merken serverseitig geprueft
+ // (Moderation, fail-closed). Sonst koennte es offline als localOnly
+ // in der Merkliste landen, ohne je geprueft worden zu sein.
+ if(it===ytCurrent&&!ytCurrentChecked){
+  const chk=await ytCheck(it.id);
+  if(!chk.ok){ytClearStage(it.id);return}
+  ytCurrentChecked=true;
+  if(chk.title)ytCurrent.title=chk.title;
+  if(chk.author)ytCurrent.author=chk.author;
+  ytPersist();ytShowMeta()}
  ytSetPendingDelete(it.id,false);
  let r,j;try{r=await ytFetch('/api/youtube/saved',{method:'POST',credentials:'same-origin',
    headers:{'content-type':'application/json','x-flivanto-csrf':'1'},
@@ -634,7 +665,9 @@ async function ytOpenSearch(q){const raw=String(q||'').trim().slice(0,4000);
    return}
   ytSearchOffUntil=0;ytNotice('');ytRecentAdd(t);box.innerHTML='';
   const seen=new Set(),results=(Array.isArray(j.results)?j.results:[])
-   .filter(it=>it&&/^[A-Za-z0-9_-]{11}$/.test(it.video_id||'')&&!seen.has(it.video_id)&&seen.add(it.video_id));
+   // Nur echte Treffer mit Titel zeigen - kein titelloser Platzhalter
+   // als erfundenes 'YouTube-Video' (Snapshot 54, KI5).
+   .filter(it=>it&&/^[A-Za-z0-9_-]{11}$/.test(it.video_id||'')&&String(it.title||'').trim()&&!seen.has(it.video_id)&&seen.add(it.video_id));
   const head=document.createElement('div');head.className='ytResultsHead';
   const hb=document.createElement('b');
   hb.textContent='Ergebnisse für „'+t+'“'+(results.length?' ('+results.length+')':'');
@@ -779,7 +812,11 @@ $('#speedBtn').onclick=e=>{state.speed=state.speed>=2?.5:state.speed*2;e.current
  const v=$('#editVideo');if(v)v.playbackRate=state.speed;toast('Geschwindigkeit '+state.speed+'× (Wiedergabe/Schnitt)')};
 $('#soundBtn').onclick=()=>{const i=document.createElement('input');i.type='file';i.accept='audio/*';
  i.onchange=()=>{const f=i.files[0]||null;
-  if(f&&f.type&&!f.type.startsWith('audio/')){state.soundFile=null;
+  // Kein Video-Upload: auch Dateien ohne MIME-Typ (manche Geraete)
+  // nur mit echter Sound-Endung annehmen, sonst ehrlich ablehnen.
+  const okAudio=f&&((f.type&&f.type.startsWith('audio/'))
+   ||(!f.type&&/\.(mp3|m4a|aac|ogg|oga|wav|flac|opus|weba)$/i.test(f.name||'')));
+  if(f&&!okAudio){state.soundFile=null;
    toast('Nur Sound geht hier – kein Video-Upload in Flivanto. YouTube-Link im Erstellen-Bereich einfügen.');return}
   state.soundFile=f;toast(state.soundFile?'Sound gewählt: '+state.soundFile.name:'Kein Sound gewählt');
   if(state.afterSound){state.afterSound=false;if(state.soundFile)startCamera()}};i.click()};
