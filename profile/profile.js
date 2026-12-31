@@ -237,7 +237,8 @@
   /* ---------- Navigation ---------- */
   function show(view) {
     if (['profile', 'friends', 'inbox', 'dating'].indexOf(view) < 0) view = 'profile';
-    try { history.replaceState(null, '', location.pathname + '?view=' + view); } catch (e) {}
+    try { var qs = new URLSearchParams(location.search); qs.set('view', view);
+      history.replaceState(null, '', location.pathname + '?' + qs.toString()); } catch (e) {}
     root.querySelectorAll('.flv-tabs button').forEach(function (b) {
       var on = b.getAttribute('data-view') === view;
       b.classList.toggle('on', on);
@@ -606,7 +607,7 @@
   var TX_LABEL = { exchange: '🔁 Tausch', admin_adjust: '🛡️ Admin-Anpassung',
     live_gift: '🎁 Geschenk im Live', live_gift_sent: '🎁 Geschenk im Live gesendet',
     live_gift_received: '🎁 Geschenk im Live erhalten', live_extra: '🔴 Live-Extra',
-    gift: '🎁 Geschenk', shop: '🛒 Shop' };
+    gift: '🎁 Geschenk', shop: '🛒 Shop', live_treasure: '🧰 Schatztruhe im Live' };
   function loadTransactions(body) {
     api('/wallet/transactions').then(function (r) {
       var txs = r.transactions || [];
@@ -709,6 +710,8 @@
               : 'Gekauft: ' + (item.name || item.id));
             if (r.wallet) renderWallet(r.wallet); else loadWallet();
             if (r.inventory) shopState.catalog.inventory = r.inventory;
+            var txAcc = document.getElementById('flv-tx-acc');
+            if (txAcc) txAcc.removeAttribute('data-loaded');
             renderShop(body);
           })
           .catch(function (e) {
@@ -982,7 +985,8 @@
   function adminUserHtml(u, me) {
     var isSelf = Number(u.id) === Number(me.id);
     var isMain = u.is_main_admin === true; /* nur Superadmin sieht das */
-    var locked = isMain || isSelf;
+    var locked = isMain || isSelf || u.role === 'superadmin'; /* Gleichrang: Server lehnt ab */
+    var walletLocked = isMain || u.role === 'superadmin';
     return '<div class="flv-admin-user" data-admin-user="' + Number(u.id) + '">' +
       '<div class="flv-person"><div class="who"><b>' +
       esc(u.display_name || u.username) + '</b><span>@' + esc(u.username) +
@@ -1000,7 +1004,7 @@
           (locked ? ' disabled' : '') + '>Sperren</button>') +
       '<select class="flv-select flv-admin-role" aria-label="Rang"' +
       (locked ? ' disabled' : '') + '>' +
-      ['user', 'moderator', 'admin'].map(function (role) {
+      (u.role === 'superadmin' ? ['superadmin'] : ['user', 'moderator', 'admin']).map(function (role) {
         return '<option value="' + role + '"' +
           (u.role === role ? ' selected' : '') + '>' + role + '</option>';
       }).join('') + '</select>' +
@@ -1008,11 +1012,11 @@
       (locked ? ' disabled' : '') + '>Rang setzen</button></div>' +
       '<div class="flv-row">' +
       '<input class="flv-input" type="number" step="1" placeholder="Coins ±" ' +
-      'aria-label="Coins-Änderung" data-adjust="coins"' + (isMain ? ' disabled' : '') + '>' +
+      'aria-label="Coins-Änderung" data-adjust="coins"' + (walletLocked ? ' disabled' : '') + '>' +
       '<input class="flv-input" type="number" step="1" placeholder="Diamanten ±" ' +
-      'aria-label="Diamanten-Änderung" data-adjust="diamonds"' + (isMain ? ' disabled' : '') + '>' +
+      'aria-label="Diamanten-Änderung" data-adjust="diamonds"' + (walletLocked ? ' disabled' : '') + '>' +
       '<button class="flv-btn sm alt" data-admin-act="wallet-adjust"' +
-      (isMain ? ' disabled' : '') + '>Guthaben ändern</button></div>' +
+      (walletLocked ? ' disabled' : '') + '>Guthaben ändern</button></div>' +
       (isMain ? '<p class="flv-note">Haupt-Admin: keine Sperre, kein Rangwechsel, ' +
         'Guthaben wird nie gesenkt.</p>' : '') +
       '</div>';
