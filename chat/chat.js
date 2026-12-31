@@ -189,7 +189,11 @@
        blockierten/leeren Seiten) als Cursor für „Ältere laden“ und
        ehrlich unbekannte Raum-Badge nach Lesestand-Race. */
     oldestFetchedId: null, matchOldestFetchedId: null,
-    roomsBadgeUnknown: false
+    roomsBadgeUnknown: false,
+    /* Snapshot 62: Lesestand-Races gegen ältere Listen-/Badge-
+       Antworten und ehrliche Dating-Kappung. */
+    matchReadSeq: 0, matchReadDone: {}, roomsReadSeq: 0,
+    roomsReadDoneRoomId: null, datingRawCapped: false
   };
 
   /* ---------- kleine Helfer ---------- */
@@ -231,10 +235,12 @@
        ohne Punkt sind keine Stadt („Lindenweg Eisenach“,
        „Marktplatz Eisenach“, „Am Markt“). Echte Namen wie Wegberg,
        Ringsted oder Frankfurt (Oder) bleiben gültig. */
+    /* Snapshot 62: Auch zusammengesetzte Adresswörter („Schulgasse
+       Eisenach“, „Bergallee“, „Seepromenade“, „Königschaussee“)
+       sind keine Stadt – bisher zählten nur die Einzelwörter. */
     var streetWord = city.toLowerCase().split(/[\s-]+/).some(function (w) {
-      return /(straße|strasse|str\.?|weg|platz|ring|damm)$/.test(w) ||
-        ['allee', 'gasse', 'chaussee', 'promenade', 'markt', 'graben',
-         'ufer'].indexOf(w) !== -1;
+      return /(straße|strasse|str\.?|weg|platz|ring|damm|gasse|allee|promenade|chaussee)$/.test(w) ||
+        ['markt', 'graben', 'ufer'].indexOf(w) !== -1;
     });
     if (streetWord) return '';
     return city;
@@ -1025,6 +1031,7 @@
       return Promise.resolve();
     }
     var q = state.query.trim();
+    var roomsReadSeqAtStart = state.roomsReadSeq;
     var offset = append ? state.roomsOffset : 0;
     var url = '/chat-rooms?limit=100&offset=' + offset +
       (q ? '&q=' + encodeURIComponent(q) : '');
@@ -1061,6 +1068,18 @@
         state.roomsLoaded = true;
         state.roomsError = false;
         if (!append) state.roomsBadgeUnknown = false; /* frischer Stand */
+        /* Snapshot 62: Diese Antwort wurde vor einem erfolgreichen
+           Lesestand geholt – ihre Ungelesen-Zahl für den gelesenen
+           Raum ist veraltet und darf die Badge nicht wieder
+           hochsetzen. Rest ehrlich unbekannt statt falsch exakt. */
+        if (roomsReadSeqAtStart !== state.roomsReadSeq) {
+          state.roomsBadgeUnknown = true;
+          state.rooms.forEach(function (r) {
+            if (String(r.id) === String(state.roomsReadDoneRoomId)) {
+              r.unread_count = null;
+            }
+          });
+        }
         if (data.me && data.me.id != null) state.myId = data.me.id;
         rememberMe(data.me);
         state.canModerateGlobal = !!(data.me && data.me.can_moderate_global);
@@ -1339,6 +1358,10 @@
     api('/chat-rooms/' + encodeURIComponent(readRoomId) + '/read', {
       method: 'POST', body: { last_read_message_id: readUpTo }
     }).then(function () {
+      /* Snapshot 62: Ältere Raumlisten-Antworten erkennen daran,
+         dass ihr Ungelesen-Stand für diesen Raum veraltet ist. */
+      state.roomsReadSeq++;
+      state.roomsReadDoneRoomId = readRoomId;
       /* Snapshot 61: Kamen inzwischen neue Nachrichten, ist die
          Rest-Ungelesen-Zahl unbekannt – alte volle Zahl stehen zu
          lassen wäre falsch exakt, 0 wäre gelogen. Ehrlich '?',
@@ -3778,6 +3801,7 @@
         outgoing: rawLen(all[1] && all[1].outgoing) >= 100,
         blocks: rawLen(all[2] && all[2].blocks) >= 200
       };
+      var blocksBeforeFriends = blockedIdSet();
       if (!state.friendsErrors.blocks) {
         syncBlocksFromServer(all[2] && all[2].blocks);
       } else if (!Array.isArray(state.blocks)) {
@@ -3804,6 +3828,15 @@
         badgeUnknown('friends'); /* alter Zaehler waere falsch exakt */
       }
       renderFriends();
+      /* Snapshot 62: Block/Entblocken auf anderem Gerät hier
+         entdeckt – Räume und Postfach-Badges echt nachzählen,
+         statt Ungelesene Blockierter weiter zu zeigen. */
+      if (!state.friendsErrors.blocks &&
+          blockedSetChanged(blocksBeforeFriends, blockedIdSet())) {
+        if (state.query.trim()) state.roomsBadgeSum = null;
+        loadRooms();
+        loadBadges();
+      }
     });
   }
   function decideFollowRequest(person, action, btn, after) {
@@ -3827,6 +3860,17 @@
       set[id] = true;
     });
     return set;
+  }
+  /* Snapshot 62: Block-Stand von einem anderen Gerät erkennen –
+     Raumliste/Badge zählen Ungelesene serverseitig ohne Blockierte,
+     ein alter Listenstand stimmt dann nicht mehr. */
+  function blockedSetChanged(before, after) {
+    var keys = {};
+    Object.keys(before || {}).forEach(function (k) { keys[k] = true; });
+    Object.keys(after || {}).forEach(function (k) { keys[k] = true; });
+    return Object.keys(keys).some(function (k) {
+      return !!before[k] !== !!after[k];
+    });
   }
   function renderFriends() {
     var blocked = blockedIdSet();
@@ -3929,8 +3973,11 @@
     }
     }
 
+    /* Snapshot 62: Bei Ladefehler keine alte Blockiert-Zahl in der
+       Überschrift zeigen, während die Liste ehrlich Fehler zeigt. */
     body.appendChild(sectionHead('⛔ Blockiert' +
-      (state.blocks && state.blocks.length
+      (!(state.friendsErrors && state.friendsErrors.blocks) &&
+        state.blocks && state.blocks.length
         ? ' (' + state.blocks.length + (state.friendsCapped.blocks ? '+' : '') + ')'
         : '')));
     if (state.friendsErrors && state.friendsErrors.blocks) {
@@ -4057,7 +4104,14 @@
          Profil statt eines leeren Altstands; sonst warf ein
          paralleler Badge-Lauf Nutzer fälschlich aus Dating/Postfach
          („kein Profil“), obwohl ihr Profil existiert. */
-      if (seq !== state.profileSeq) return fetched;
+      /* Snapshot 62: Gibt es schon einen neueren Stand im State,
+         bekommt auch der Aufrufer diesen – sonst sperrte eine
+         veraltete Antwort Postfach/Dating trotz aktivem Profil
+         (oder öffnete es trotz Pause) und löschte die Badge. */
+      if (seq !== state.profileSeq) {
+        return state.datingProfile !== undefined
+          ? state.datingProfile : fetched;
+      }
       state.datingProfile = fetched;
       rememberMe(state.datingProfile);
       syncDatingTab();
@@ -4067,6 +4121,7 @@
   function invalidateDatingViews() {
     state.datingSeq++; state.inboxSeq++; state.datingLoadSeq++;
     state.datingCards = []; state.matchNotice = null; state.matchNoticeId = null;
+    state.datingRawCapped = false;
     state.inbox = null; state.inboxLoaded = false;
     state.inboxRawCapped = false;
   }
@@ -4321,8 +4376,14 @@
       /* Doppelte IDs nur einmal: sonst bliebe nach dem Swipe eine
          zweite Karte derselben Person stehen und liefe in 409. */
       var seenCard = {};
-      state.datingCards = (Array.isArray(data.profiles) ? data.profiles
-        : Array.isArray(data.people) ? data.people : [])
+      var rawCards = Array.isArray(data.profiles) ? data.profiles
+        : Array.isArray(data.people) ? data.people : [];
+      /* Snapshot 62: Volle Server-Seite (Entdecken 20/50, Nähe 50),
+         von der der Client alles herausfiltert (blockiert, schon
+         entschieden, Stadt/Alter), heißt nicht „keine weiteren
+         Profile“ – dahinter können echte weitere stehen. */
+      state.datingRawCapped = rawCards.length >= (mode === 'nearby' ? 50 : 20);
+      state.datingCards = rawCards
         .filter(function (card) {
           if (!datingCardVisible(card, mode)) return false;
           if (seenCard[String(card.id)]) return false;
@@ -4351,7 +4412,9 @@
     box.replaceChildren();
     if (!state.datingCards.length && !state.matchNotice) {
       box.appendChild(emptyBox('💘',
-        state.datingMode === 'nearby'
+        state.datingRawCapped
+          ? 'Die geladene Seite enthält gerade kein für dich sichtbares Profil (z. B. blockiert oder schon entschieden). Dahinter können weitere echte Profile stehen – keine Fake-Profile. Lade erneut oder passe deine Suche an.'
+          : state.datingMode === 'nearby'
           ? 'Gerade ist niemand in diesem Radius für deine Suche (Alter/Geschlecht) sichtbar. Das ist ehrlich leer – keine Fake-Profile. Versuche einen größeren Radius, passe deine Suche an oder nutze Entdecken.'
           : 'Gerade keine weiteren Profile für deine Suche. Das ist ehrlich leer – keine Fake-Profile. Passe Alter/Entfernung in deinem Profil an oder schau später wieder vorbei.',
         'Erneut laden', loadDatingCards));
@@ -4893,6 +4956,7 @@
         renderInboxLocked(p);
         return null;
       }
+      var matchReadSeqAtStart = state.matchReadSeq;
       return api('/inbox').then(function (data) {
         if (seq !== state.inboxSeq) return;
         /* Snapshot 47: doppelte Match-Zeilen nur einmal, Ungelesen
@@ -4906,6 +4970,10 @@
             if (seenMatch[String(c.match_id)]) return false;
             seenMatch[String(c.match_id)] = true;
             c.unread = count(c.unread) || 0;
+            /* Snapshot 62: Wurde dieser Chat während des Ladens
+               gelesen, ist seine Ungelesen-Zahl hier veraltet. */
+            if ((state.matchReadDone[String(c.match_id)] || 0) >
+                matchReadSeqAtStart) c.unread = 0;
             return true;
           }).sort(function (a, b) {
             var da = parseDate(a.last_at || a.matched_at);
@@ -4913,7 +4981,14 @@
             return (db ? db.getTime() : 0) - (da ? da.getTime() : 0);
           });
         state.inboxLoaded = true;
-        state.inboxUnread = inboxUnreadTotal(data);
+        /* Bei Lesestand-Race aus der bereinigten sichtbaren Liste
+           zählen (Mindestzahl, '+' bei Kappung), nicht aus der
+           veralteten Server-Summe. */
+        state.inboxUnread = matchReadSeqAtStart !== state.matchReadSeq
+          ? state.inbox.reduce(function (sum, c) {
+              return sum + (count(c.unread) || 0);
+            }, 0)
+          : inboxUnreadTotal(data);
         /* Server summiert nur die 100 neuesten Chats. Kappung an
            Rohzeilen messen: Dedupe/Block-Filter verkleinern die
            sichtbare Liste, ältere Chats fehlen trotzdem. */
@@ -4984,20 +5059,27 @@
         str(c.user && c.user.username).toLowerCase().indexOf(q) !== -1 ||
         str(c.last_body).toLowerCase().indexOf(q) !== -1;
     });
+    /* Snapshot 62: Kappung auch bei leerer/gefilterter Liste sagen.
+       War die rohe Seite voll (100) und alles davon blockiert/
+       doppelt, ist „Noch keine Matches“ falsch – ältere echte
+       Matches können dahinter stehen. */
+    if (state.inboxRawCapped) {
+      body.appendChild(el('p', 'flvc-note',
+        'Zeigt höchstens deine 100 neuesten Match-Chats. Ältere Chats wären hier gerade nicht erreichbar.'));
+    }
     if (!(state.inbox || []).length) {
       body.appendChild(emptyBox('📬',
-        'Noch keine Matches. Sobald ihr euch im Dating gegenseitig liked, erscheint der Chat hier – vorher kann dir niemand schreiben.',
+        state.inboxRawCapped
+          ? 'In den 100 neuesten Match-Chats ist gerade keiner für dich sichtbar (z. B. blockiert). Ältere Matches können dahinter stehen.'
+          : 'Noch keine Matches. Sobald ihr euch im Dating gegenseitig liked, erscheint der Chat hier – vorher kann dir niemand schreiben.',
         '💘 Zum Dating', function () { showTab('dating'); }));
       return;
     }
     if (!list.length) {
       body.appendChild(emptyBox('🔎',
-        unreadOnly ? 'Keine ungelesenen Chats.' : 'Kein Chat passt zu deiner Suche.'));
+        unreadOnly ? 'Keine ungelesenen Chats in den geladenen Match-Chats.'
+          : 'Kein geladener Chat passt zu deiner Suche.'));
       return;
-    }
-    if (state.inboxRawCapped) {
-      body.appendChild(el('p', 'flvc-note',
-        'Zeigt höchstens deine 100 neuesten Match-Chats. Ältere Chats wären hier gerade nicht erreichbar.'));
     }
     list.forEach(function (conv) {
       var unread = count(conv.unread) || 0;
@@ -5057,23 +5139,43 @@
       els.activityFilters.appendChild(b);
     });
   }
-  /* Ungelesene Aktivitäten ohne blockierte Personen: sichtbare
-     Einträge der Blockierten abziehen, statt sie in der Badge zu
-     lassen. Server sollte sie gar nicht erst liefern. */
+  /* Ungelesene Aktivitäten ohne blockierte Personen. Der Server
+     liefert Blockierte mit und zählt sie in unread – auch hinter
+     der 100er-Kappung, wo sie hier unsichtbar sind. Nur sichtbare
+     abzuziehen ließe unsichtbare Blockierte in der Badge (und '+'
+     wäre dann keine ehrliche Mindestzahl mehr). Snapshot 62:
+     Mit Blockierten zählt deshalb nur die sichtbare ungelesene
+     Mindestzahl; Unsichtbares meldet das '+' in updateActivityBadge. */
   function activityUnreadExcludingBlocked(data) {
     var unread = count(data && data.unread) || 0;
     var blocked = blockedIdSet();
     if (!Object.keys(blocked).length) return unread;
     var readAt = parseDate(data && data.read_at);
+    var visibleUnread = 0;
     (Array.isArray(data && data.activity) ? data.activity : [])
       .forEach(function (it) {
         var aid = it && (it.user_id != null ? it.user_id : it.actor_id);
-        if (aid == null || !blocked[String(aid)]) return;
-        var created = parseDate(it.created_at);
+        if (aid != null && blocked[String(aid)]) return;
+        var created = parseDate(it && it.created_at);
         if (!readAt || (created && created.getTime() > readAt.getTime()))
-          unread = Math.max(0, unread - 1);
+          visibleUnread++;
       });
-    return unread;
+    return Math.min(unread, visibleUnread);
+  }
+  /* Gibt es ungelesene Aktivitäten hinter der gelieferten Seite,
+     die hier nicht sichtbar sind (Server-Zahl größer als alle
+     sichtbaren Ungelesenen inkl. blockierter)? */
+  function activityHasUnseenUnread(data) {
+    var unread = count(data && data.unread) || 0;
+    var readAt = parseDate(data && data.read_at);
+    var visibleUnread = 0;
+    (Array.isArray(data && data.activity) ? data.activity : [])
+      .forEach(function (it) {
+        var created = parseDate(it && it.created_at);
+        if (!readAt || (created && created.getTime() > readAt.getTime()))
+          visibleUnread++;
+      });
+    return unread > visibleUnread;
   }
   /* Snapshot 57: Badge-Zähler nur aus der ungefilterten Antwort.
      In einer gefilterten Ansicht (z. B. nur Likes) fehlen die
@@ -5084,7 +5186,8 @@
     /* Snapshot 60: Sichtbarer „Alle als gelesen“-Zähler ist
        derselbe Stand wie die Badge, nicht ein alter Listenstand. */
     if (state.activity) state.activity.unread = state.activityUnread;
-    if (activityCapped(data && data.activity)) {
+    if (activityCapped(data && data.activity) ||
+        activityHasUnseenUnread(data)) {
       state.activityBadgePlus = true;
     } else if (canClearPlus) {
       state.activityBadgePlus = false;
@@ -5158,11 +5261,17 @@
     var body = els.activityBody;
     body.replaceChildren();
     if (!state.activity) return;
-    if (state.activity.unread > 0) {
+    /* Snapshot 62: Auch bei sichtbaren 0 Ungelesenen kann hinter
+       der Kappung ('+') noch Ungelesenes stehen – der Knopf muss
+       dann trotzdem da sein, sonst bleibt die '0+'-Badge für
+       immer stehen, ohne dass man sie je löschen kann. */
+    if (state.activity.unread > 0 || state.activityBadgePlus) {
       var mark = el('button', 'flvc-btn ghost sm',
-        '✓ Alle als gelesen markieren (' +
-        (state.activityBadgePlus ? 'mindestens ' : '') +
-        state.activity.unread + ' neu)');
+        state.activity.unread > 0
+          ? '✓ Alle als gelesen markieren (' +
+            (state.activityBadgePlus ? 'mindestens ' : '') +
+            state.activity.unread + ' neu)'
+          : '✓ Alle als gelesen markieren (ältere können neu sein)');
       mark.type = 'button';
       mark.style.marginTop = '10px';
       mark.addEventListener('click', function () {
@@ -5363,17 +5472,33 @@
     var conv = state.match;
     /* Nicht bei jedem Poll erneut melden: nur wenn eine neue
        Nachricht der anderen Person da ist (oder Ungelesen offen). */
-    var latestIncoming = 0;
+    var latestIncoming = 0, visibleIncoming = 0;
     state.matchMessages.forEach(function (m) {
+      if (!m.mine) visibleIncoming++;
       var idn = num(m.id);
       if (!m.mine && idn != null && idn > latestIncoming) latestIncoming = idn;
     });
     if (!latestIncoming && !(count(conv.unread) > 0)) return;
+    /* Snapshot 62: /messages/read markiert serverseitig ALLE
+       Ungelesenen dieses Chats als gelesen – auch ältere, die im
+       neuesten 50er-Fenster noch gar nicht sichtbar waren. Erst
+       melden, wenn alle Ungelesenen geladen sind (oder es keine
+       ältere Historie mehr gibt); Badge bleibt bis dahin ehrlich. */
+    if (state.matchHasOlder &&
+        (count(conv.unread) || 0) > visibleIncoming) {
+      setStatus(els.matchStatus,
+        'Es gibt ältere ungelesene Nachrichten. Lade oben ältere Nachrichten, damit sie als gelesen zählen.', false);
+      return;
+    }
     if (latestIncoming && latestIncoming <= state.matchReadSentId &&
         !(count(conv.unread) > 0)) return;
     state.matchReadSentId = Math.max(state.matchReadSentId, latestIncoming);
     api('/messages/read', { method: 'POST',
       body: { match_id: conv.match_id } }).then(function () {
+      /* Snapshot 62: Ältere Postfach-/Badge-Antworten dürfen die
+         gerade gelesenen Ungelesenen nicht wieder hochsetzen. */
+      state.matchReadSeq++;
+      state.matchReadDone[String(conv.match_id)] = state.matchReadSeq;
       var was = count(conv.unread) || 0;
       if (was > 0) {
         conv.unread = 0;
@@ -5532,6 +5657,9 @@
             list.length > 0;
           mergeMatchMessages(list);
           renderMatchMessages('keep');
+          /* Snapshot 62: Jetzt geladene ältere Ungelesene dürfen
+             als gelesen zählen (siehe Schutz in markMatchRead). */
+          markMatchRead();
         });
     }).catch(function (e) { toast(e.message); });
   }
@@ -5769,7 +5897,16 @@
        da war – und niemand rechnete danach neu. */
     return api('/chat-rooms/blocks').then(function (data) {
       if (!fresh()) return;
+      var blocksBeforeBadges = blockedIdSet();
       syncBlocksFromServer(data.blocks);
+      /* Snapshot 62: Geänderter Block-Stand (anderes Gerät) macht
+         die alte Raumliste falsch – ihre unread_count-Werte zählen
+         Blockierte noch mit bzw. Entblockte noch nicht. Nur
+         renderRooms() würde dieselbe falsche Summe neu zeigen. */
+      if (blockedSetChanged(blocksBeforeBadges, blockedIdSet())) {
+        if (state.query.trim()) state.roomsBadgeSum = null;
+        loadRooms();
+      }
       /* Snapshot 59: Sichtbare Listen sofort nachziehen – Räume/
          Dating-Karten/Postfach/Aktivitäten konnten vor der
          Blockliste gerendert sein und zeigten Blockierte weiter
@@ -5893,11 +6030,19 @@
           updateInboxBadge();
         }
       });
+      var matchReadSeqAtBadges = state.matchReadSeq;
       loadDatingProfile().then(function (p) {
         if (!fresh() || inboxSeq !== state.inboxSeq) return;
         if (!datingActive(p)) { clearMatchBadge(); return; }
         return api('/inbox').then(function (data) {
           if (!fresh() || inboxSeq !== state.inboxSeq) return;
+          /* Snapshot 62: Währenddessen wurde ein Match gelesen –
+             diese Summe kann veraltet sein. Frisch nachzählen
+             statt Gelesenes wieder als ungelesen zu zeigen. */
+          if (matchReadSeqAtBadges !== state.matchReadSeq) {
+            loadBadges();
+            return;
+          }
           state.inboxUnread = inboxUnreadTotal(data);
           state.inboxRawCapped =
             (Array.isArray(data.conversations) ? data.conversations.length : 0) >= 100;
