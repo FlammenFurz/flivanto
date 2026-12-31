@@ -161,7 +161,7 @@ body.anim-off .card .ico,body.anim-off .card .btn,body.anim-off .card .btn::afte
  <span class="p">Live gehen oder echte Lives ansehen – mit Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory, Quiz und Videochat.</span><span class="liveHosts" id="liveHosts" hidden aria-hidden="true"></span><span class="meta" id="liveMeta"></span>
  <span class="btn" id="liveBtn">Jetzt live gehen →</span></button>
 <button type="button" class="card yt" id="cYt" aria-describedby="ytMeta" aria-label="YouTube in Flivanto öffnen: suchen, Link einfügen und Videos merken">
- <span class="ico" aria-hidden="true"><svg class="ytmark" viewBox="0 0 28 20" focusable="false"><rect width="28" height="20" rx="5" fill="#f00"/><path d="M11 5.5v9l8-4.5z" fill="#fff"/></svg></span>
+ <span class="ico" aria-hidden="true"><svg class="ytmark" viewBox="0 0 28 20" focusable="false"><rect width="28" height="20" rx="5" fill="#ff0033"/><path d="M11 5.5v9l8-4.5z" fill="#fff"/></svg></span>
  <span class="h">YouTube</span>
  <span class="p">Suchen, Link einfügen und Videos merken – direkt in Flivanto, ohne App-Wechsel. Läuft beim Reiterwechsel weiter, Live stoppt es.</span><span class="meta" id="ytMeta"></span>
  <span class="btn" id="ytBtn">▶ In Flivanto ansehen →</span></button>
@@ -218,7 +218,9 @@ function newsFromHash(){if(location.hash!=='#news'||newsHashDone)return;
  newsHashDone=true;openNews()}
 addEventListener('hashchange',()=>{if(location.hash!=='#news')newsHashDone=false;newsFromHash()});
 newsFromHash();
-/* Snapshot 67 (2147, KI5): veralteter Stopp fuer ein frueheres
+/* Snapshot 68 (2247, KI5): kein „laeuft“ nach Session-Ende/
+   Sperre per erneuter Abfrage, rotes Play-Zeichen #ff0033 wie
+   im YT-Reiter, Avatar-Bilder ohne Referrer. Snapshot 67 (2147, KI5): veralteter Stopp fuer ein frueheres
    Video loescht die Anzeige des inzwischen laufenden neuen nicht
    mehr; ausstehende Loeschungen zaehlen auch in der Server-Liste
    nicht mehr mit (entferntes Video stand sonst weiter in der
@@ -257,6 +259,10 @@ addEventListener('message',e=>{
  const d=e.data;if(!d||typeof d!=='object')return;
  if(d.type==='flivanto:yt-state'
   &&/^[A-Za-z0-9_-]{11}$/.test(d.videoId||'')){
+  // 68 (2247): nach Session-Ende/Konto-Sperre darf eine erneute
+  // Zustands-Abfrage (pageshow/Refresh) kein „laeuft gerade“
+  // wieder auf die Karte holen - Anzeige bleibt abgeraeumt.
+  if(sessionGone||authBlocked){ytNow=null;renderYtMeta();return}
   ytNow={id:d.videoId,
    title:(typeof d.title==='string'&&d.title.trim()
     ?d.title.trim().slice(0,200):'YouTube-Video'),
@@ -292,7 +298,7 @@ function setMyAvatar(url){const ico=$('profilIco');if(!ico)return;
  if(safe===myAvatarUrl&&ico.querySelector('img'))return;
  myAvatarUrl=safe;ico.textContent='👤';
  if(!safe)return;
- const img=document.createElement('img');img.alt='';img.loading='lazy';img.src=safe;
+ const img=document.createElement('img');img.alt='';img.loading='lazy';img.referrerPolicy='no-referrer';img.src=safe; // 68: kein Referrer an fremde Avatar-Hosts
  img.onerror=()=>{if(myAvatarUrl===safe){myAvatarUrl=null;ico.textContent='👤'}};
  ico.textContent='';ico.appendChild(img)}
 // 54 (803): dieselbe echte Avatar-Reihe fuer Live-Hosts und Freunde
@@ -302,7 +308,7 @@ function setPeopleStack(id,people){const box=$(id);if(!box)return;box.innerHTML=
  if(!hosts.length){box.hidden=true;return}
  hosts.forEach(r=>{const name=String((r&&(r.host_display_name||r.display_name||r.host_username||r.username))||'').trim();
   const safe=safeAvatar(r&&(r.host_avatar_url||r.avatar_url));
-  if(safe){const img=document.createElement('img');img.alt='';img.loading='lazy';img.src=safe;
+  if(safe){const img=document.createElement('img');img.alt='';img.loading='lazy';img.referrerPolicy='no-referrer';img.src=safe;
    img.onerror=()=>{const s=document.createElement('span');s.className='ini';
     s.textContent=(name[0]||'?').toUpperCase();img.replaceWith(s)};
    box.appendChild(img)}
