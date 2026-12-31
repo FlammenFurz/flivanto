@@ -124,7 +124,7 @@ function meta(id,text){const el=$(id);if(!el)return;
    const b=$('liveBadge'),n=d.live.length;
    b.hidden=false;b.classList.toggle('neutral',n===0);
    b.textContent=n?('● '+n+' LIVE'):'Gerade kein Live';
-   meta('liveMeta',n?(n===1?'1 echtes Live läuft gerade':'Echte Lives laufen gerade')
+   meta('liveMeta',n?(n===1?'1 echtes Live läuft gerade':n+' echte Lives laufen gerade')
     :'Starte selbst ein Live oder schau gleich wieder rein');ok++;
   }).catch(()=>{fail++;meta('liveMeta','Live-Stand gerade nicht ladbar')}),
   getJson('/api/youtube/saved').then(d=>{
@@ -136,9 +136,10 @@ function meta(id,text){const el=$(id);if(!el)return;
    meta('chatMeta',d.rooms.length?d.rooms.length+' Raum/Räume offen':'Noch keine Räume – erstelle den ersten');ok++;
   }).catch(()=>{fail++;meta('chatMeta','Chat-Stand gerade nicht ladbar')})];
  await Promise.all(jobs);
- $('homeStatus').textContent=fail
-  ?'Stand teilweise geladen – nicht alles ging gerade. Alle Bereiche bleiben nutzbar.'
-  :'Alles geladen – das ist der echte Stand gerade.';
+ $('homeStatus').textContent=!fail
+  ?'Alles geladen – das ist der echte Stand gerade.'
+  :ok?'Stand teilweise geladen – nicht alles ging gerade. Alle Bereiche bleiben nutzbar.'
+      :'Stand konnte gerade nicht geladen werden. Alle Bereiche bleiben nutzbar.';
 })();
 
 // Snapshot 38: Karten einfliegen lassen, wenn sie sichtbar werden.
