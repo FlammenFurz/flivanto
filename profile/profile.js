@@ -32,7 +32,7 @@
       return r.text().then(function (txt) {
         var data = null;
         try { data = txt ? JSON.parse(txt) : null; } catch (e) { /* kein JSON */ }
-        if (!data || typeof data !== 'object') {
+        if (!data || typeof data !== 'object' || Array.isArray(data)) {
           var httpErr = new Error(r.status === 401 ? 'Bitte melde dich an, um das zu sehen.'
             : r.status === 429 ? 'Zu viele Versuche. Bitte kurz warten und erneut versuchen.'
             : r.status >= 500 ? 'Serverfehler (' + r.status + '). Bitte erneut versuchen.'
@@ -40,7 +40,8 @@
           httpErr.status = r.status; throw httpErr;
         }
         if (!r.ok || data.ok === false) {
-          var err = new Error(data.error || 'Das hat nicht geklappt.');
+          var err = new Error(typeof data.error === 'string' && data.error
+            ? data.error : 'Das hat nicht geklappt.');
           err.code = data.code || null; err.status = r.status; err.data = data; throw err;
         }
         return data;
@@ -295,7 +296,7 @@
       var p = (r[1] && r[1].profile) || null; /* null = Laden fehlgeschlagen */
       var pv = p || {};
       var st = (r[2] && r[2].stats) || null;
-      var num = function (v) { return st && v != null && isFinite(Number(v)) ? Number(v).toLocaleString('de-DE') : '–'; };
+      var num = function (v) { return st && v != null && isFinite(Number(v)) && Number(v) >= 0 ? Math.floor(Number(v)).toLocaleString('de-DE') : '–'; };
       var city = (pv.show_city || me.show_city) && (pv.city || me.city) ? ' · 📍 ' + esc(pv.city || me.city) : '';
       /* Snapshot 49 (361): Leerzeichen-Name ist kein Name; Interessen
          ohne Dubletten (Gross-/Kleinschreibung egal) anzeigen. */
@@ -320,6 +321,7 @@
             '<div><b>' + num(st && st.followers) + '</b><span>Follower</span></div>' +
             '<div><b>' + num(st && st.videos_count) + '</b><span>Videos</span></div>' +
             '<div><b>' + num(st && st.likes_received) + '</b><span>Likes</span></div>' +
+            '<div><b>' + num(st && st.comments_received) + '</b><span>Kommentare</span></div>' +
           '</div>' +
           (!st ? '<p class="flv-note">⚠️ Deine Zahlen konnten nicht geladen werden – „–“ heißt unbekannt, nicht 0.</p>' : '') +
           '<div class="flv-row"><button class="flv-btn" id="flv-edit-btn">Profil bearbeiten</button>' +
@@ -645,6 +647,10 @@
       }
     }
     walletState.wallet = w;
+    /* Snapshot 51 (574): Shop darf keinen aelteren Katalog-Stand nutzen. */
+    if (typeof shopState !== 'undefined' && shopState.catalog) {
+      shopState.catalog.wallet = w;
+    }
     var body = $('#flv-wallet-body'); if (!body) return;
     body.innerHTML =
       kvRow('🪙 Coins', fmtNum(w.coins)) +
@@ -654,7 +660,7 @@
         ? kvRow('Davon ausgebbar (Floor bleibt stehen)',
             fmtNum(spendable('coins')) + ' 🪙 · ' + fmtNum(spendable('diamonds')) + ' 💎')
         : '') +
-      (w.real_money_topup_enabled === false
+      (w.real_money_topup_enabled !== true
         ? '<p class="flv-note">Echtgeld-Aufladung ist noch nicht aktiviert – ' +
           'es wird nichts abgebucht. Kaufen geht mit Coins/Diamanten im Shop unten, ' +
           'Geschenke gibt es nur im Live.</p>' : '') +
@@ -676,6 +682,8 @@
       if (!Number.isSafeInteger(n) || n <= 0 || n > 1e12) {
         out.textContent = n > 1e12
           ? 'Betrag zu groß (max. 1.000.000.000.000).'
+          : amt.value.trim() !== ''
+          ? 'Bitte eine ganze Zahl ab 1 eingeben (keine Kommazahl).'
           : 'Betrag eingeben – du siehst vorher genau, was du bekommst.';
         if (exBtn) exBtn.disabled = true;
         return null;
@@ -795,6 +803,11 @@
         [['', 'Alle Buchungen'], ['exchange', '🔁 Tausch'], ['shop', '🛒 Shop'],
          ['live_gift_sent', '🎁 Geschenk gesendet'], ['live_gift_received', '🎁 Geschenk erhalten'],
          ['live_extra', '🔴 Live-Extra'], ['live_treasure', '🧰 Schatztruhe'],
+         ['live_treasure_create', '🧰 Schatztruhe erstellt'],
+         ['live_treasure_refund', '🧰 Schatztruhe-Rest zurück'],
+         ['gift_sent', '🎁 Geschenk gesendet'],
+         ['gift_received', '🎁 Geschenk erhalten'],
+         ['live_subscription_received', '⭐ Live-Abo erhalten'],
          ['admin_adjust', '🛡️ Admin-Anpassung']].map(function (o) {
           return '<option value="' + o[0] + '"' + (txKind === o[0] ? ' selected' : '') +
             '>' + o[1] + '</option>';
@@ -832,6 +845,7 @@
     var seq = accSeq(body);
     api('/gifts/received').then(function (r) {
       if (accStale(body, seq)) return;
+      if (!Array.isArray(r.gifts)) throw new Error('Geschenke konnten nicht geladen werden.');
       var gifts = arrOf(r.gifts);
       body.innerHTML = (gifts.length ? gifts.map(function (g) {
         var from = (g.from || {}).username;
@@ -851,7 +865,8 @@
   /* --- Shop (Kauf nur mit Coins/Diamanten, kein Echtgeld) --- */
   var shopState = { catalog: null, category: 'all', buyKeys: {} };
   function shopSpendable(cur) {
-    var w = (shopState.catalog && shopState.catalog.wallet) || walletState.wallet || {};
+    var w = walletState.wallet ||
+      (shopState.catalog && shopState.catalog.wallet) || {};
     var bal = Number(cur === 'coins' ? w.coins : w.diamonds);
     if (!isFinite(bal)) return null;
     var floor = isMainAdminMe() ? WALLET_FLOOR[cur] : 0;
@@ -879,7 +894,7 @@
       '<div class="flv-row">' + btns + '</div></div>';
   }
   function validPrice(v) {
-    return v != null && isFinite(Number(v)) && Number(v) >= 0;
+    return v != null && Number.isSafeInteger(Number(v)) && Number(v) > 0;
   }
   function renderShop(body) {
     var data = shopState.catalog || {};
@@ -920,12 +935,15 @@
           '</button>';
       }).join('') + '</div>' +
       (inv.length ? '<h3>Deine aktiven Artikel</h3>' + inv.map(function (i) {
-        return kvRow(nameOf(i.item_id),
-          i.expires_at ? 'bis ' + fmtDate(i.expires_at).split(',')[0] : 'aktiv');
+        var qty = Number(i.quantity) > 1 ? ' × ' + fmtNum(i.quantity) : '';
+        var until = i.expires_at && fmtDate(i.expires_at)
+          ? 'bis ' + fmtDate(i.expires_at).split(',')[0] : 'aktiv';
+        return kvRow(nameOf(i.item_id) + qty, until);
       }).join('') : '') +
       (invExpired.length ? '<h3>Abgelaufene Artikel</h3>' + invExpired.map(function (i) {
         return kvRow(nameOf(i.item_id),
-          i.expires_at ? 'abgelaufen am ' + fmtDate(i.expires_at).split(',')[0] : 'abgelaufen');
+          i.expires_at && fmtDate(i.expires_at)
+            ? 'abgelaufen am ' + fmtDate(i.expires_at).split(',')[0] : 'abgelaufen');
       }).join('') + '<p class="flv-note">Abgelaufene Artikel wirken nicht mehr – ' +
         'erneut kaufen verlängert sie ab Kaufdatum.</p>' : '') +
       (items.length ? items.map(shopItemHtml).join('')
@@ -952,7 +970,11 @@
            sperren, sonst waere ein zweiter Kauf in anderer Waehrung
            parallel moeglich. */
         var buyBtns = body.querySelectorAll('[data-buy]');
-        buyBtns.forEach(function (x) { x.disabled = true; });
+        var wasEnabled = [];
+        buyBtns.forEach(function (x) {
+          if (!x.disabled) wasEnabled.push(x);
+          x.disabled = true;
+        });
         api('/shop/purchase', { method: 'POST', body: {
           item_id: item.id, pay_currency: cur,
           idempotency_key: shopState.buyKeys[sig] } })
@@ -970,7 +992,7 @@
             } else loadShop(body);
           })
           .catch(function (e) {
-            buyBtns.forEach(function (x) { x.disabled = false; });
+            wasEnabled.forEach(function (x) { x.disabled = false; });
             if (e.data && e.data.wallet) renderWallet(e.data.wallet);
             toast(e.message);
           });
@@ -981,6 +1003,9 @@
     var seq = walletState.seq, aseq = accSeq(body);
     api('/shop/catalog').then(function (r) {
       if (accStale(body, aseq)) return;
+      if (!Array.isArray(r.items)) {
+        throw new Error('Shop konnte nicht geladen werden.');
+      }
       shopState.catalog = r;
       if (r.wallet && seq === walletState.seq) renderWallet(r.wallet);
       renderShop(body);
@@ -1039,6 +1064,9 @@
     var seq = accSeq(body);
     api('/me/moderation').then(function (r) {
       if (accStale(body, seq)) return;
+      if (!Array.isArray(r.warnings)) {
+        throw new Error('Konto-Status konnte nicht geladen werden.');
+      }
       var warnings = arrOf(r.warnings).filter(function (w) {
         /* Wie Server-Zaehlung: abgelaufene aktive Zeilen nicht zeigen. */
         return w.status === 'active' &&
@@ -1049,7 +1077,8 @@
       var nextStrike = r.next_strike && typeof r.next_strike === 'object' ? r.next_strike : null;
       body.innerHTML =
         kvRow('Aktive Verwarnungen',
-          (r.active_warnings == null ? '–' : fmtNum(r.active_warnings)) + ' / 3') +
+          (r.active_warnings == null || !(Number(r.active_warnings) >= 0)
+            ? '–' : fmtNum(r.active_warnings)) + ' / 3') +
         kvRow('Sperre', susp
           ? (susp.permanent ? 'dauerhaft'
             : fmtDate(susp.until) ? 'bis ' + fmtDate(susp.until)
@@ -1064,6 +1093,12 @@
               ? '<br><small>läuft ab: ' + esc(fmtDate(w.expires_at).split(',')[0]) + '</small>' : '') +
             '</span><b>' + esc(fmtDate(w.created_at).split(',')[0] || '–') + '</b></div>';
         }).join('') : '<p class="flv-note">Keine aktiven Verwarnungen. 👍</p>') +
+        (r.appeal_status === 'rejected'
+          ? '<p class="flv-note">✉️ Dein letzter Einspruch wurde abgelehnt. ' +
+            'Du kannst unten einen neuen senden.</p>' : '') +
+        (r.appeal_status === 'overturned'
+          ? '<p class="flv-note">✉️ Dein Einspruch hatte Erfolg – ' +
+            'Verwarnungen/Sperre wurden aufgehoben.</p>' : '') +
         (r.appeal_open
           ? '<p class="flv-note">✉️ Dein Einspruch ist gesendet und wird geprüft.</p>'
           : '<label class="flv-label" for="flv-appeal-text">Einspruch (kurz begründen) ' +
@@ -1091,6 +1126,7 @@
     var seq = accSeq(body);
     api('/me/blocks').then(function (r) {
       if (accStale(body, seq)) return;
+      if (!Array.isArray(r.blocks)) throw new Error('Blockierte konnten nicht geladen werden.');
       var blocks = arrOf(r.blocks);
       body.innerHTML = (blocks.length ? blocks.map(function (u) {
         return '<div class="flv-person">' + avatar(u, true) +
@@ -1118,13 +1154,17 @@
     var seq = accSeq(body);
     api('/me/subscriptions').then(function (r) {
       if (accStale(body, seq)) return;
+      if (!Array.isArray(r.premium) || !Array.isArray(r.memberships)) {
+        throw new Error('Abos konnten nicht geladen werden.');
+      }
       var premium = arrOf(r.premium), mems = arrOf(r.memberships);
       var html = '';
       premium.forEach(function (p) {
         html += '<div class="flv-kv"><span>⭐ Premium' +
           (p.item_id ? ' (' + esc(p.item_id) + ')' : '') + '' +
           (p.active ? '' : ' – abgelaufen') + '</span><b>' +
-          esc(p.expires_at ? 'bis ' + fmtDate(p.expires_at).split(',')[0]
+          esc(p.expires_at && fmtDate(p.expires_at)
+            ? 'bis ' + fmtDate(p.expires_at).split(',')[0]
             : p.active ? 'aktiv' : 'abgelaufen') +
           '</b></div>';
       });
@@ -1139,7 +1179,8 @@
           esc(m.host_display_name || m.host_username || '') + '</b><span>@' +
           esc(m.host_username || '') + ' · ' + esc(m.kind || '') +
           (m.cancelled_at ? ' · gekündigt' : m.active ? ' · aktiv' : ' · abgelaufen') +
-          (m.expires_at ? ' · bis ' + fmtDate(m.expires_at).split(',')[0] : '') +
+          (m.expires_at && fmtDate(m.expires_at)
+            ? ' · bis ' + fmtDate(m.expires_at).split(',')[0] : '') +
           '</span></div>' +
           (m.active && !m.cancelled_at
             ? '<button class="flv-btn sm alt" data-sub-cancel="' + esc(m.kind) +
@@ -1171,6 +1212,7 @@
     var seq = accSeq(body);
     api('/me/sessions').then(function (r) {
       if (accStale(body, seq)) return;
+      if (!Array.isArray(r.sessions)) throw new Error('Geräte konnten nicht geladen werden.');
       var sessions = arrOf(r.sessions);
       body.innerHTML = (sessions.length ? sessions.map(function (s) {
         return '<div class="flv-person"><div class="who"><b>' +
@@ -1216,6 +1258,7 @@
           n2 = $('#flv-pw-new2').value;
       if (!cur) return toast('Bitte aktuelles Passwort eingeben.');
       if (n1.length < 8) return toast('Neues Passwort: mindestens 8 Zeichen.');
+      if (n1.length > 200) return toast('Neues Passwort: höchstens 200 Zeichen.');
       if (n1 !== n2) return toast('Die neuen Passwörter stimmen nicht überein.');
       if (n1 === cur) return toast('Neues Passwort muss anders sein als das aktuelle.');
       pw.disabled = true;
@@ -1238,8 +1281,9 @@
       ex.disabled = true;
       api('/me/export').then(function (r) {
         var expData = r.export || r;
-        if (!expData || typeof expData !== 'object' ||
-            !(expData.konto || expData.profile || expData.exportiert_am)) {
+        if (!expData || typeof expData !== 'object' || Array.isArray(expData) ||
+            !(expData.konto && typeof expData.konto === 'object') &&
+            !(expData.profile && typeof expData.profile === 'object')) {
           throw new Error('Export konnte nicht erstellt werden. Bitte erneut versuchen.');
         }
         var blob = new Blob([JSON.stringify(expData, null, 2)],
@@ -1402,6 +1446,7 @@
       api('/admin/users' + (q ? '?q=' + encodeURIComponent(q) : ''))
         .then(function (r) {
           if (mySeq !== seq) return;
+          if (!Array.isArray(r.users)) throw new Error('Nutzer konnten nicht geladen werden.');
           var users = arrOf(r.users);
           list.innerHTML = users.length
             ? users.map(function (u) { return adminUserHtml(u, me); }).join('') +
@@ -1481,6 +1526,7 @@
     var seq = accSeq(body);
     api('/moderation/reports').then(function (r) {
       if (accStale(body, seq)) return;
+      if (!Array.isArray(r.reports)) throw new Error('Meldungen konnten nicht geladen werden.');
       var reports = arrOf(r.reports);
       body.innerHTML = reports.length ? reports.map(function (rep) {
         return '<div class="flv-admin-user"><p class="flv-note" style="margin-top:0">🚩 <b>' +
@@ -1504,7 +1550,9 @@
         : '<p class="flv-note">Keine offenen Meldungen. 👍</p>';
       body.querySelectorAll('[data-report-resolve]').forEach(function (b) {
         b.addEventListener('click', function () {
-          b.disabled = true;
+          var pair = body.querySelectorAll(
+            '[data-report-resolve="' + b.getAttribute('data-report-resolve') + '"]');
+          pair.forEach(function (x) { x.disabled = true; });
           api('/moderation/reports/' + b.getAttribute('data-report-resolve') +
               '/resolve', { method: 'POST',
                 body: { status: b.getAttribute('data-status') } })
@@ -1512,7 +1560,10 @@
               toast('Meldung geschlossen.'); loadAdminOverview();
               loadAdminReports(body);
             })
-            .catch(function (e) { b.disabled = false; toast(e.message); });
+            .catch(function (e) {
+              pair.forEach(function (x) { x.disabled = false; });
+              toast(e.message);
+            });
         });
       });
     }).catch(function (e) { if (!accStale(body, seq)) accFail(body, e); });
@@ -1521,6 +1572,10 @@
     var seq = accSeq(body);
     api('/admin/moderation').then(function (r) {
       if (accStale(body, seq)) return;
+      if (!Array.isArray(r.warnings) || !Array.isArray(r.strikes) ||
+          !Array.isArray(r.appeals)) {
+        throw new Error('Moderation konnte nicht geladen werden.');
+      }
       var warnings = arrOf(r.warnings), strikes = arrOf(r.strikes),
           appeals = arrOf(r.appeals);
       var seen = {}, revokeBtn = function (uid) {
@@ -1534,7 +1589,10 @@
         (appeals.length ? appeals.map(function (a) {
           return '<div class="flv-admin-user"><p class="flv-note" style="margin-top:0">✉️ @' +
             esc(a.username || '') + ': ' + esc(a.text || '') + '</p>' +
-            '<div class="flv-row">' + revokeBtn(a.user_id) + '</div></div>';
+            '<div class="flv-row">' + revokeBtn(a.user_id) +
+            '<button class="flv-btn sm danger" data-mod-reject="' +
+            Number(a.user_id) + '"' + (validId(a.user_id) ? '' : ' disabled') +
+            '>Einspruch ablehnen</button></div></div>';
         }).join('') : '<p class="flv-note">Keine offenen Einsprüche.</p>');
       html += '<h3>Verwarnungen</h3>' + (warnings.length ? warnings.map(function (w) {
         return '<div class="flv-kv"><span>@' + esc(w.username || '') + ' · ' +
@@ -1552,6 +1610,17 @@
             ? '<div class="flv-row">' + revokeBtn(s.user_id) + '</div>' : '');
       }).join('') : '<p class="flv-note">Keine Sperren.</p>');
       body.innerHTML = html;
+      body.querySelectorAll('[data-mod-reject]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          if (!confirm('Einspruch wirklich ablehnen? Verwarnungen/Sperre ' +
+              'bleiben bestehen, der Nutzer kann neu Einspruch einlegen.')) return;
+          b.disabled = true;
+          api('/admin/moderation/appeal-reject', { method: 'POST', body: {
+            user_id: Number(b.getAttribute('data-mod-reject')) } })
+            .then(function () { toast('Einspruch abgelehnt.'); loadAdminMod(body); })
+            .catch(function (e) { b.disabled = false; toast(e.message); });
+        });
+      });
       body.querySelectorAll('[data-mod-revoke]').forEach(function (b) {
         b.addEventListener('click', function () {
           if (!confirm('Verwarnungen/Sperre für diesen Nutzer aufheben? ' +
@@ -1569,13 +1638,17 @@
     var seq = accSeq(body);
     api('/admin/audit').then(function (r) {
       if (accStale(body, seq)) return;
+      if (!Array.isArray(r.audit)) throw new Error('Protokoll konnte nicht geladen werden.');
       var rows = arrOf(r.audit);
       body.innerHTML = (rows.length ? rows.map(function (a) {
         var details = '';
         try {
           var parsed = JSON.parse(a.details || '{}');
           details = Object.keys(parsed).map(function (k) {
-            return k + ': ' + parsed[k]; }).join(', ');
+            var v = parsed[k];
+            return k + ': ' + (v && typeof v === 'object'
+              ? JSON.stringify(v) : String(v));
+          }).join(', ');
         } catch (e) { details = String(a.details || ''); }
         return '<div class="flv-kv"><span>' + esc(a.action || '') +
           (a.actor_username ? ' von @' + esc(a.actor_username) : '') +

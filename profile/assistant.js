@@ -326,7 +326,7 @@
       text: 'Einen Admin-Bereich sehen nur Konten mit Admin-Rang in ihrem eigenen Profil. Öffentlich ist kein Rang erkennbar – es gibt keine sichtbaren Admin-Abzeichen.' },
     { id: 'profile', keys: ['profil', 'bio', 'profilbild', 'konto', 'account'],
       title: 'Profil',
-      text: 'Im Profil siehst du deine eigenen Angaben und Zahlen (Gefolgt/Follower/Videos/Likes), darunter Wallet mit Buchungen, Shop und Einstellungen. Im Shop und beim Tauschen geht nur ausgebbares Guthaben – ein geschütztes Mindestguthaben bleibt immer stehen. Deine Stadt wird nur gezeigt, wenn du das ausdrücklich einschaltest. Admins sind öffentlich nicht erkennbar – es gibt keine sichtbaren Admin-Abzeichen.' },
+      text: 'Im Profil siehst du deine eigenen Angaben und Zahlen (Gefolgt/Follower/Videos/Likes/Kommentare), darunter Wallet mit Buchungen, Shop und Einstellungen. Im Shop und beim Tauschen geht nur ausgebbares Guthaben – ein geschütztes Mindestguthaben bleibt immer stehen. Deine Stadt wird nur gezeigt, wenn du das ausdrücklich einschaltest. Admins sind öffentlich nicht erkennbar – es gibt keine sichtbaren Admin-Abzeichen.' },
     { id: 'friends', keys: ['freund', 'folgen', 'follower', 'posteingang', 'nachricht', 'inbox'],
       title: 'Freunde & Posteingang',
       text: 'Unter „Freunde“ findest du Leute, denen du folgst bzw. die dir folgen. Im „Posteingang“ landen Aktivitäten und Nachrichten; ein rotes Zeichen zeigt Ungelesenes. Folge jemandem über „Folgen“ an seinem Profil.' },
