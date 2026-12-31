@@ -1,4 +1,17 @@
-/* Flivanto Snapshot 77 / KI6 (3151–3160) – Chaträume/Freunde/
+/* Flivanto Snapshot 78 / KI6 (3251–3260) – Chaträume/Freunde/
+   Dating/Postfach: Nachrichten nur mit gültiger ID + echter
+   Absender-Identität (sender_id-Fallback, mine aus Absender statt
+   Flag, Block-Filter greift auch ohne sender-Objekt), moderierte
+   Platzhalter zählen im Lesestand-Gate als gesehen (Badge hängt
+   nicht), Kappung aus Server-Flags statt Längen-Raterei (Dating/
+   Follow-Anfragen/Personen-Suche), Dating/Postfach mit
+   geliefertem Alter nur 18–120, Raum-/Mitglieder-IDs und Rollen
+   strikt. Alle übrigen Regeln unverändert (nur registrierte
+   verifizierte 18–120, Dating nur eigenes Profil + aktivierte
+   Stadt sonst unsichtbar, Chat nur Match, Koordinaten nie,
+   Block/Bann überall, Bilder ohne EXIF/GPS, Ungelesene ehrlich,
+   keine Fake-Freunde/-Nachrichten, Zurück genau eins).
+   Vorher Snapshot 77 / KI6 (3151–3160) – Chaträume/Freunde/
    Dating/Postfach: YouTube-Profil-Links (auch im fremden Profil-
    Sheet und auf der Dating-Karte) öffnen in Flivanto YT statt
    extern: echtes Video (watch/youtu.be/shorts/live/embed, ID
@@ -1428,7 +1441,8 @@
         state.roomsOffset = offset + raw.length;
         var seenRoom = Object.create(null);
         var mapped = raw.filter(function (r) {
-          if (!r || r.id == null || seenRoom[String(r.id)]) return false;
+          /* Snapshot 78 (3259): Keine Fake-Räume mit kaputter ID. */
+          if (!r || validId(r.id) == null || seenRoom[String(r.id)]) return false;
           seenRoom[String(r.id)] = true; return true;
         }).map(function(r){
           /* Snapshot 66 (2052): Raum-Flags strikt normalisieren –
@@ -1678,17 +1692,30 @@
   });
 
   function normalizeMsg(m) {
-    var sender = m.sender || {};
+    /* Snapshot 78 (3253/3255): sender darf kaputt sein (String/
+       Array) – kein Crash, und die echte Absender-ID kommt auch
+       aus sender_id, sonst griff der Block-Filter ohne sender-
+       Objekt nicht und „mine“ war ein reines Flag. */
+    var sender = (m.sender && typeof m.sender === 'object' &&
+      !Array.isArray(m.sender)) ? m.sender : {};
     /* Snapshot 61: Explizites avatar_url:null im Sender heißt
        „Profilbild entfernt“ – ein Altstand in m.avatar_url darf das
        entfernte Bild nicht wieder zeigen. */
     var avatarUrl = 'avatar_url' in sender ? sender.avatar_url
       : m.avatar_url;
+    var senderId = validId(sender.id != null ? sender.id
+      : sender.user_id != null ? sender.user_id
+      : m.sender_id != null ? m.sender_id : m.user_id);
+    var myId = state.myId != null ? state.myId
+      : state.me && state.me.id != null ? state.me.id : null;
     return Object.assign({}, m, {
+      id: validId(m.id),
       /* Snapshot 67 (2152): "false"-String löscht/moderiert nichts. */
       deleted: isTrue(m.deleted), moderated: isTrue(m.moderated),
-      mine: isTrue(m.mine),
-      user_id: sender.id != null ? sender.id : m.user_id,
+      mine: senderId != null && myId != null
+        ? String(senderId) === String(myId) : isTrue(m.mine),
+      user_id: senderId,
+      sender_id: senderId,
       username: sender.username || m.username,
       display_name: sender.display_name || m.display_name,
       avatar_url: avatarUrl || null,
@@ -1707,7 +1734,9 @@
     var incoming = Object.create(null);
     var blockedNow = blockedIdSet();
     list.forEach(function (raw) {
-      if (!raw || raw.id == null) return;
+      /* Snapshot 78 (3259): Keine Fake-Nachrichten mit kaputter
+         ID (1.5/-3/"__proto__") rendern oder als Cursor nutzen. */
+      if (!raw || validId(raw.id) == null) return;
       /* Snapshot 61: Cursor auch über blockierte Nachrichten –
          sonst lädt „Ältere“ dieselbe Seite endlos erneut. */
       var rawIdn = num(raw.id);
@@ -1734,6 +1763,8 @@
       var old = byId[String(m.id)];
       if (old) {
         if (isTrue(old.deleted) !== isTrue(m.deleted) || str(old.body) !== str(m.body) ||
+            isTrue(old.mine) !== isTrue(m.mine) ||
+            String(old.user_id) !== String(m.user_id) ||
             !!old.image !== !!m.image || isTrue(old.moderated) !== isTrue(m.moderated) ||
             str(old.display_name) !== str(m.display_name) ||
             str(old.username) !== str(m.username) ||
@@ -1786,7 +1817,8 @@
        gelesen melden. Gezählt werden nur eingehende Nachrichten
        bis zur größten ID des ersten Fensters (Gate): später per
        Polling eingetroffene füllen ein Defizit nicht auf, und
-       gelöschte/moderierte zählen nicht als gesehene Ungelesene.
+       gelöschte zählen nicht als gesehene Ungelesene (moderierte
+       Platzhalter schon, s. u.).
        Eingehende bis zur Gate-ID sind ein zusammenhängender Block
        (Ungelesene direkt über Gelesenen) – erreicht ihre Zahl den
        Ungelesen-Stand beim Öffnen, ist keiner mehr ungesehen. */
@@ -1797,7 +1829,12 @@
           String(gate.roomId) === String(state.room.id)) {
         accounted = state.messages.filter(function (m) {
           var idn = num(m.id);
-          return !isTrue(m.mine) && !isTrue(m.deleted) && !isTrue(m.moderated) &&
+          /* Snapshot 78 (3258): Moderierte zählen serverseitig
+             ungelesen und stehen als Platzhalter sichtbar da –
+             sie sind gesehen. Vorher erreichte accounted die
+             Gate-Zahl nie und die Badge hing für immer. Gelöschte
+             zählen serverseitig nicht ungelesen, bleiben raus. */
+          return !isTrue(m.mine) && !isTrue(m.deleted) &&
             idn != null && idn <= gate.maxId;
         }).length;
       }
@@ -1888,10 +1925,17 @@
         state.membersError = null;
         var seenMember = Object.create(null);
         state.members = all[1].members.filter(function (m) {
-          if (!m || m.user_id == null || seenMember[String(m.user_id)]) return false;
-          seenMember[String(m.user_id)] = true; return true;
+          /* Snapshot 78 (3259): Nur echte IDs, Rollen nur aus der
+             Whitelist – ein geliefertes role:"owner" macht
+             niemanden zum Inhaber. */
+          var mid = m && validId(m.user_id != null ? m.user_id : m.id);
+          if (mid == null || seenMember[String(mid)]) return false;
+          seenMember[String(mid)] = true; return true;
         }).map(function(m){
-          return Object.assign({}, m, { role: m.role === 'creator' ? 'owner' : m.role });
+          return Object.assign({}, m, {
+            user_id: validId(m.user_id != null ? m.user_id : m.id),
+            role: m.role === 'creator' ? 'owner'
+              : m.role === 'moderator' ? 'moderator' : 'member' });
         });
       } else if (all[1] && all[1].membersError) {
         state.membersError = all[1].membersError;
@@ -2561,6 +2605,8 @@
           var meMember = state.members.filter(function (x) { return isTrue(x.is_me); })[0] || {};
           m = { id: data.id, body: body, image: data.image || null,
                 created_at: data.created_at || new Date().toISOString(),
+                mine: true,
+                sender_id: state.me ? state.me.id : meMember.user_id,
                 user_id: state.me ? state.me.id : meMember.user_id,
                 username: meMember.username, display_name: meMember.display_name,
                 avatar_url: meMember.avatar_url };
@@ -4645,8 +4691,17 @@
         friends: rawLen(all[0] && all[0].following) >= 200,
         following: rawLen(all[0] && all[0].following) >= 200,
         followers: rawLen(all[0] && all[0].followers) >= 200,
-        incoming: rawLen(all[1] && all[1].incoming) >= 100,
-        outgoing: rawLen(all[1] && all[1].outgoing) >= 100,
+        /* Snapshot 78 (3259): Server-Flags statt 100er-Raterei. */
+        incoming: typeof (all[1] && all[1].incoming_truncated) === 'boolean'
+          ? all[1].incoming_truncated
+          : typeof (all[1] && all[1].truncated) === 'boolean'
+            ? all[1].truncated
+            : rawLen(all[1] && all[1].incoming) >= 100,
+        outgoing: typeof (all[1] && all[1].outgoing_truncated) === 'boolean'
+          ? all[1].outgoing_truncated
+          : typeof (all[1] && all[1].truncated) === 'boolean'
+            ? all[1].truncated
+            : rawLen(all[1] && all[1].outgoing) >= 100,
         blocks: (all[2] && typeof all[2].truncated === 'boolean')
           ? all[2].truncated : rawLen(all[2] && all[2].blocks) >= 200
       };
@@ -4672,8 +4727,7 @@
       });
       if (!state.friendsErrors.requests) {
         setFriendsBadge(state.followRequests.incoming.length,
-          Array.isArray(all[1] && all[1].incoming) &&
-          all[1].incoming.length >= 100);
+          state.friendsCapped.incoming);
       } else {
         badgeUnknown('friends'); /* alter Zaehler waere falsch exakt */
       }
@@ -4916,7 +4970,9 @@
             els.peopleResults.appendChild(inviteBtn);
             return;
           }
-          if (Array.isArray(data.users) && data.users.length >= 30) {
+          if (typeof data.truncated === 'boolean' ? data.truncated
+              : typeof data.has_more === 'boolean' ? data.has_more
+              : Array.isArray(data.users) && data.users.length >= 30) {
             els.peopleResults.appendChild(el('p', 'flvc-note',
               'Zeigt höchstens die ersten 30 Treffer – Suche verfeinern für mehr.'));
           }
@@ -5013,10 +5069,13 @@
   }
   function datingActive(p) {
     /* Strikt: eigenes Profil + echte Stadt + Stadt anzeigen + grober
-       Standort + sichtbar. show_city allein ohne Stadt reicht nicht. */
+       Standort + sichtbar. show_city allein ohne Stadt reicht nicht.
+       Snapshot 78 (3251/3252): Liefert die API ein Alter mit, muss
+       es 18–120 sein – sonst bleibt Dating/Postfach zu. */
     return !!(p && isTrue(p.profile_created) && isTrue(p.dating_visible) &&
       isTrue(p.show_city) && safeCity(p.city) && isTrue(p.has_location) &&
-      !isTrue(p.dating_suspended));
+      !isTrue(p.dating_suspended) &&
+      (p.age == null || strictAge(p.age) != null));
   }
   function pauseDating() {
     confirmAction('Dating pausieren?',
@@ -5280,7 +5339,12 @@
          von der der Client alles herausfiltert (blockiert, schon
          entschieden, Stadt/Alter), heißt nicht „keine weiteren
          Profile“ – dahinter können echte weitere stehen. */
-      state.datingRawCapped = rawCards.length >= (mode === 'nearby' ? 50 : 20);
+      /* Snapshot 78 (3259): Server-Flag schlägt Längen-Raterei
+         (genau 20/50 Profile sind nicht automatisch gekappt). */
+      state.datingRawCapped = typeof data.truncated === 'boolean'
+        ? data.truncated
+        : typeof data.has_more === 'boolean' ? data.has_more
+        : rawCards.length >= (mode === 'nearby' ? 50 : 20);
       state.datingCards = rawCards
         .filter(function (card) {
           if (!datingCardVisible(card, mode)) return false;
@@ -5855,6 +5919,9 @@
       var ids = inboxConvIds(c);
       if (!ids || seen[String(ids.matchId)] || seenUser[String(ids.userId)] ||
           blockedIdSet()[String(ids.userId)] ||
+          /* Snapshot 78 (3251): Geliefertes Alter nur 18–120. */
+          (ids.user && ids.user.age != null &&
+            strictAge(ids.user.age) == null) ||
           (state.myId != null && String(ids.userId) === String(state.myId))) {
         filtered = true; return;
       }
@@ -5903,6 +5970,8 @@
           .filter(function (c) {
             if (!c) return false;
             if (blockedIdSet()[String(c.user.id)]) return false;
+            if (c.user.age != null && strictAge(c.user.age) == null)
+              return false; /* 3251: nur 18–120 im Postfach */
             if (state.myId != null && String(c.user.id) === String(state.myId)) return false;
             if (seenMatch[String(c.match_id)] ||
                 seenInboxUser[String(c.user.id)]) return false; /* 2460 */
@@ -6392,7 +6461,29 @@
     state.matchMessages.forEach(function (m) { byId[String(m.id)] = m; });
     var changed = false;
     list.forEach(function (m) {
-      if (!m || m.id == null) return;
+      /* Snapshot 78 (3253/3259): Keine Fake-Nachrichten mit
+         kaputter ID; gelieferte Absender-ID muss ich oder die
+         Match-Person sein und zu „mine“ passen – sonst ist es
+         kein echter Match-Chat-Inhalt. */
+      if (!m || validId(m.id) == null) return;
+      var senderId = validId(m.sender_id != null ? m.sender_id
+        : m.user_id != null ? m.user_id
+        : m.sender && typeof m.sender === 'object' ? m.sender.id : null);
+      if (m.sender_id != null || m.user_id != null ||
+          (m.sender && typeof m.sender === 'object' &&
+           m.sender.id != null)) {
+        if (senderId == null) return;
+        var matchUserId = state.match && state.match.user
+          ? state.match.user.id : null;
+        var fromMe = state.myId != null &&
+          String(senderId) === String(state.myId);
+        var fromMatch = matchUserId != null &&
+          String(senderId) === String(matchUserId);
+        if (!fromMe && !fromMatch) return;
+        /* Identität schlägt Flag: „mine“ aus dem Absender. */
+        if (state.myId != null)
+          m = Object.assign({}, m, { mine: fromMe });
+      }
       /* Snapshot 61: Cursor auch über leere/gelöschte Seiten. */
       var midn = num(m.id);
       if (midn != null && (state.matchOldestFetchedId == null ||
@@ -7004,7 +7095,11 @@
         var blockedBadge = blockedIdSet();
         setFriendsBadge(dedupePeople(rawIncoming).filter(function (x) {
           return !blockedBadge[String(x.user_id)];
-        }).length, rawIncoming.length >= 100);
+        }).length, typeof data.incoming_truncated === 'boolean'
+          ? data.incoming_truncated
+          : typeof data.truncated === 'boolean' ? data.truncated
+          : typeof data.has_more === 'boolean' ? data.has_more
+          : rawIncoming.length >= 100);
       }).catch(function (e) {
         /* Nicht angemeldet (401) ist kein unbekannter Zaehler. */
         if (fresh() && friendsSeq === state.friendsSeq && e.status !== 401) {
