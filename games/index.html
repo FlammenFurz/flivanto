@@ -3,7 +3,13 @@
 <title>Flivanto Spiele-Raum</title>
 <link rel="stylesheet" href="games.css">
 </head><body>
-<!-- Snapshot 58 (KI3, 1221-1230): Hats-Feedback Mensch-Brett:
+<!-- Snapshot 59 (KI3, 1321-1330): Mau-Mau komplett neu echt
+     als 5. Spiel im Spiele-Raum ohne Stream: Karten-Tisch,
+     eigene Hand als Faecher, Gegner Kartenruecken+Anzahl,
+     Zieh-/Ablagestapel, Wunschfarbe beim Buben, 7er-Strafe/
+     8er-Aussetzen/Ass-nochmal, Mau bei letzter Karte.
+     Zaehler: 5. Bisherige 4 Spiele bleiben.
+     Snapshot 58 (KI3, 1221-1230): Hats-Feedback Mensch-Brett:
      kein Flackern beim Wechsel/Polling (DOM-Morph), Umschalter
      3D von oben / 2D von oben (Auswahl gemerkt), jeder Spieler
      eigener Wuerfel in seiner Farbe (Rot/Blau/Gruen/Gelb),
@@ -14,16 +20,17 @@
      Farbe des aktiven Spielers/Bots, 3 Wuerfe, Behalten
      antippen, Wertungsblock 13 Kategorien). Bisherige 3 Spiele
      bleiben. KEINE anderen Spiele in Liste, Suche, Kategorien
-     und Raum-Auswahl. Zaehler: 4. -->
+     und Raum-Auswahl. (Snapshot 59: Zaehler jetzt 5.) -->
 <main>
  <button type="button" class="back" id="backHome">← Home</button>
  <p class="hello">🎮 Spiele-Raum</p>
- <h1>Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe <span class="grad">+ Kniffel</span></h1>
- <p class="sub"><strong>4 Spiele</strong> im Spiele-Raum: Mensch ärgere dich nicht für 2–4 Spieler, Vier gewinnt für 2 Spieler, Tic-Tac-Toe für 2 Spieler und Kniffel für 2–4 Spieler – im Live <strong>oder ohne Stream im Raum</strong>: Raum erstellen, Code teilen, andere treten bei, mit Spiel-Chat. Fehlen Mitspieler, füllt auf Wunsch die KI auf (Bot Tim/Bot Lisa). Alle anderen Spiele sind erst mal gelöscht und kommen erst wieder rein, wenn sie einzeln fertig neu gebaut sind.</p>
+ <h1>Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel <span class="grad">+ Mau-Mau</span></h1>
+ <p class="sub"><strong>5 Spiele</strong> im Spiele-Raum: Mensch ärgere dich nicht für 2–4 Spieler, Vier gewinnt für 2 Spieler, Tic-Tac-Toe für 2 Spieler, Kniffel für 2–4 Spieler und Mau-Mau für 2–4 Spieler – im Live <strong>oder ohne Stream im Raum</strong>: Raum erstellen, Code teilen, andere treten bei, mit Spiel-Chat. Fehlen Mitspieler, füllt auf Wunsch die KI auf (Bot Tim/Bot Lisa). Alle anderen Spiele sind erst mal gelöscht und kommen erst wieder rein, wenn sie einzeln fertig neu gebaut sind.</p>
  <p class="hint">🔴🟡 <strong>Vier gewinnt – echtes Brett 7 × 6:</strong> Spalte antippen, dein roter oder gelber Stein fällt mit Animation in die Spalte und landet auf dem tiefsten freien Platz. Vier in einer Reihe (waagerecht, senkrecht oder schräg) gewinnt – die Gewinnlinie leuchtet. Volle Spalten gehen nicht, volles Brett ohne Vierer ist unentschieden. Rot beginnt, Zug-Anzeige zeigt immer, wer dran ist (Bot Tim/Bot Lisa wirft sichtbar selbst ein). Brett ziehen oder Slider = drehen/neigen/zoomen wie beim Kreuzbrett.</p>
  <p class="hint">❌⭕ <strong>Tic-Tac-Toe – echtes Brett 3 × 3:</strong> Freies Feld antippen, dein X oder O wird mit Animation gezeichnet (X beginnt). Drei eigene Zeichen in einer Reihe (waagerecht, senkrecht oder schräg) gewinnen – die Gewinn-Linie wird durch die drei Zeichen gezogen und leuchtet. Besetzte Felder gehen nicht, volles Brett ohne Dreier ist unentschieden. Zug-Anzeige zeigt immer, wer dran ist (Bot Tim/Bot Lisa setzt sichtbar selbst). Brett ziehen oder Slider = drehen/neigen/zoomen wie beim Kreuzbrett.</p>
  <p class="hint">🎲 <strong>Echtes Kreuzbrett, 3D von oben oder 2D von oben:</strong> 4 Häuser in den Ecken (Rot, Blau, Grün, Gelb), 40 Felder Laufstrecke als Kreuz, farbige Einstiegsfelder und Zielreihen zur Mitte. Oben umschalten: <strong>🧊 3D von oben</strong> (geneigt, Figuren stehen als 3D-Pöppel mit Kopf, Kegel und Fuß auf dem Brett) oder <strong>⬜ 2D von oben</strong> (flach) – deine Auswahl wird gemerkt und der Wechsel flackert nicht. Figur antippen – das Zielfeld leuchtet – oder Figur direkt ziehen; Figuren hüpfen Schritt für Schritt, fliegen beim Schlagen zurück ins Haus und jubeln im Ziel. <strong>Jeder hat seinen eigenen Würfel in seiner Farbe</strong> (roter Spieler = roter Würfel, blau = blau, grün = grün, gelb = gelb) neben seinem Namen – man sieht, was jeder gewürfelt hat, auch Bot Tim/Bot Lisa würfelt sichtbar selbst. Ergebnis und Züge kommen immer vom Server, kein Fake.</p>
  <p class="hint">🎲 <strong>Kniffel – 5 Würfel, 3 Würfe, Wertungsblock:</strong> Jeder ist reihum dran, würfelt bis zu 3-mal und tippt Würfel an, um sie zu behalten (nur die anderen werden neu gewürfelt). Die Würfel haben die Farbe des Spielers, der gerade dran ist – auch beim Bot. Dann in eine freie Kategorie eintragen: Einer–Sechser (ab 63 oben gibt es 35 Bonus), Dreier-/Viererpasch, Full House, Kleine/Große Straße, Kniffel oder Chance. Der Wertungsblock zeigt alle Spieler nebeneinander, Bot Tim/Bot Lisa spielt sichtbar mit.</p>
+ <p class="hint">🃏 <strong>Mau-Mau – echter Karten-Tisch:</strong> Deine Hand liegt als Fächer vor dir (nur du siehst deine Karten), Gegner siehst du nur als Kartenrücken mit Anzahl, Zieh- und Ablagestapel stehen in der Mitte. Leuchtende Karten passen gerade – antippen oder hochziehen zum Legen, passt keine, Ziehstapel antippen. <strong>7</strong> = nächste/r zieht 2, <strong>8</strong> = nächste/r setzt aus, <strong>Ass</strong> = nochmal legen, <strong>Bube</strong> = Wunschfarbe wählen (Kreuz, Pik, Herz oder Karo). Bei nur noch einer Karte heißt es <strong>„Mau!“</strong>, wer zuerst keine Karte mehr hat, gewinnt. Bot Tim/Bot Lisa legt sichtbar selbst mit.</p>
  <p class="hint">👥 Echte Menschen erkennst du am Namen, KI-Mitspieler heißen immer 🤖 z. B. „Bot Tim“ oder „Bot Lisa“ – keine Fake-Menschen. Kommst du in einen Raum, kannst du den Platz eines Bots übernehmen (Knopf am Platz), Punkte und Spielstand des Platzes bleiben und das Spiel läuft weiter. KI-Stärke ist Standard <strong>normal</strong> wie ein normaler Spieler (leicht wählbar, Standard normal, keine überstarke KI). 🏆 Punkte und Rangliste gibt es nur echt im laufenden Spiel. Echte Spieler zeigen ihr Profilbild (wenn sie eins haben), Zuschauer auch – Bots haben nie ein Foto, sondern immer das Roboter-Zeichen 🤖.</p>
  <noscript><p class="hint">⚠️ Bitte JavaScript aktivieren – sonst gehen Spiele-Raum, Suche und Regeln hier nicht.</p></noscript>
  <section class="roompanel" id="roomPanel" aria-label="Spiele-Raum ohne Live">
@@ -127,7 +134,7 @@
   <button type="button" class="chip" id="refreshLive">↻ Live-Stand aktualisieren</button></p>
  <div class="tools">
   <div class="searchwrap">
-   <input id="gameSearch" type="search" placeholder="Spiel suchen: Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe oder Kniffel" aria-label="Spiel suchen" autocomplete="off" enterkeyhint="search">
+   <input id="gameSearch" type="search" placeholder="Spiel suchen: Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel oder Mau-Mau" aria-label="Spiel suchen" autocomplete="off" enterkeyhint="search">
    <button type="button" id="clearSearch" aria-label="Suche löschen" hidden>✕</button>
   </div>
   <div class="chips" id="catChips" role="group" aria-label="Spielkategorie"></div>
@@ -139,8 +146,8 @@
   <span id="selfTestResult" role="status" aria-live="polite"></span></p>
  <section class="detail" id="gameDetail" hidden role="region" aria-label="Spiel-Details"></section>
  <div class="grid" id="gameGrid"></div>
- <p class="empty" id="gameEmpty" hidden><span id="emptyText">Kein Spiel gefunden. Hier gibt es aktuell nur Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe und Kniffel.</span><br>
-  <button type="button" class="back" id="resetSearch">Alle 4 Spiele anzeigen</button>
+ <p class="empty" id="gameEmpty" hidden><span id="emptyText">Kein Spiel gefunden. Hier gibt es aktuell nur Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel und Mau-Mau.</span><br>
+  <button type="button" class="back" id="resetSearch">Alle 5 Spiele anzeigen</button>
   <button type="button" class="back" id="reloadCatalog" hidden>Seite neu laden</button></p>
  <button type="button" class="back bottom" id="backHome2">← Zurück zu Home</button>
 </main>

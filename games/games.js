@@ -1,3 +1,17 @@
+// Snapshot 59 (KI3, Aufgaben 1321-1330): Mau-Mau komplett neu
+// echt als 5. Spiel im Spiele-Raum ohne Stream (Server-Typ
+// "mau-mau", Engine KI4): echter Karten-Tisch, eigene Hand als
+// Faecher (nur eigene Karten sichtbar), Gegner nur als
+// Kartenruecken mit Anzahl, Zieh-/Ablagestapel, Wunschfarbe
+// beim Buben, 7er-Strafe/8er-Aussetzen/Ass-nochmal erklaert,
+// "Mau!" bei letzter Karte. Vertrag: Karten-IDs
+// kreuz/pik/herz/karo + 7/8/9/10/bube/dame/koenig/ass,
+// State-View hand/hand_counts/discard_top/discard_count/
+// draw_count/current_suit/wished_suit/pending_draw/phase/
+// legal_cards/can_draw/can_pass/last_move, Zuege play_card
+// {card,wish?} / draw_card / pass (POST /:id/action wie
+// gehabt, Server-Aktionen aus state.actions werden bevorzugt).
+// Genau 5 Spiele, keine anderen. Bisherige 4 bleiben.
 // Snapshot 58 (KI3, Aufgaben 1221-1230): Hats-Feedback zum
 // Mensch-Brett umgesetzt: (1) Flackern beim Wechsel/Polling weg
 // (DOM-Morph/Diff statt innerHTML-Neuaufbau, Poll ohne Aenderung
@@ -11,11 +25,12 @@
 // 3 Wuerfe, Behalten antippen, Wertungsblock mit allen 13
 // Kategorien, Bot spielt mit. Frontend defensiv gegen die
 // Engine-View (mehrere Feld-/Aktions-Schreibweisen, s. Bericht).
-// Bisherige 3 Spiele bleiben: Mensch aergere dich nicht
-// (Snapshot 55), Vier gewinnt (56), Tic-Tac-Toe (57). KEINE
-// anderen Spiele: Liste, Suche, Kategorien, Raum-Auswahl,
-// oeffentliche Raeume und lokaler Test kennen genau diese vier
-// Spiele; fremde Live-Eintraege koennen kein fuenftes Spiel
+// Bisherige 4 Spiele bleiben: Mensch aergere dich nicht
+// (Snapshot 55), Vier gewinnt (56), Tic-Tac-Toe (57), Kniffel
+// (58). NEU Mau-Mau (59). KEINE anderen Spiele: Liste, Suche,
+// Kategorien, Raum-Auswahl, oeffentliche Raeume und lokaler
+// Test kennen genau diese fuenf
+// Spiele; fremde Live-Eintraege koennen kein sechstes Spiel
 // einschleusen. Keine Fake-Daten, Bots klar Bot Tim/Bot Lisa,
 // Staerke Standard normal, Bot-Platz uebernehmbar.
 // Tic-Tac-Toe-API-Annahme (KI4 baut Backend parallel, Details
@@ -42,14 +57,16 @@
   var CATS = [
     ['all', 'Alle'],
     ['board', 'Brettspiel'],
-    ['dice', 'Würfelspiel']
+    ['dice', 'Würfelspiel'],
+    ['cards', 'Kartenspiel']
   ];
-  var CAT_LABEL = { board: 'Brettspiel', dice: 'Würfelspiel' };
+  var CAT_LABEL = { board: 'Brettspiel', dice: 'Würfelspiel', cards: 'Kartenspiel' };
 
   var RULES = {
     'tic-tac-toe': 'Abwechselnd ein freies Feld auf dem 3 × 3-Brett antippen und dein Zeichen setzen: X beginnt, dann O. Wer zuerst 3 eigene Zeichen in einer Reihe hat – waagerecht, senkrecht oder schräg – gewinnt, die Gewinn-Linie leuchtet. Ist das Brett voll und keiner hat drei in einer Reihe, ist es unentschieden. Besetzte Felder gehen nicht mehr.',
     'vier-gewinnt': 'Abwechselnd einen Stein in eine der 7 Spalten werfen – er fällt nach unten auf den tiefsten freien Platz (6 Reihen). Wer zuerst 4 eigene Steine in einer Reihe hat – waagerecht, senkrecht oder schräg – gewinnt. Rot beginnt. Ist das Brett voll und keiner hat vier in einer Reihe, ist es unentschieden. Volle Spalten gehen nicht mehr.',
     kniffel: 'Jeder ist reihum dran und hat bis zu 3 Würfe mit 5 Würfeln. Nach jedem Wurf kannst du Würfel antippen, um sie zu behalten – nur die anderen werden neu gewürfelt. Nach dem 3. Wurf (oder früher, wenn du willst) trägst du das Ergebnis in eine freie Kategorie deines Wertungsblocks ein: Einer bis Sechser (Summe dieser Augen, ab 63 Punkten oben gibt es 35 Bonus), Dreierpasch, Viererpasch, Full House (25), Kleine Straße (30), Große Straße (40), Kniffel – fünf gleiche (50) – oder Chance (alle Augen). Jede Kategorie geht nur einmal. Wer am Ende die meisten Punkte hat, gewinnt.',
+    'mau-mau': 'Jeder bekommt 5 Karten. Karten ablegen, bis deine Hand leer ist: Lege eine Karte in der Farbe oder mit dem Wert der obersten Ablagekarte – leuchtende Karten in deiner Hand passen gerade, antippen oder hochziehen zum Legen. Passt keine, tippe den Ziehstapel an und ziehe eine Karte. Sonderkarten: 7 heißt, der oder die Nächste zieht 2 Karten (mit eigener 7 kann die Strafe wachsen), 8 heißt, der oder die Nächste setzt aus, Ass heißt, du darfst nochmal legen, und mit einem Buben (aber nicht auf einen Buben) wünschst du dir eine Farbe (Kreuz, Pik, Herz oder Karo), die als Nächstes bedient werden muss – auf einen Buben geht nur die Wunschfarbe. Nach dem Ziehen darfst du nur die gezogene Karte legen oder passen. Hast du nur noch eine Karte, heißt es „Mau!“ – wer zuerst keine Karte mehr hat, gewinnt.',
     ludo: 'Würfeln und Figuren ziehen: Mit einer 6 kommt eine Figur aus dem Haus aufs farbige Einstiegsfeld, dann geht es im Kreis über die 40 Felder des Kreuzbretts. Wer auf ein Feld mit einer fremden Figur zieht, schlägt sie zurück in ihr Haus (auch auf den farbigen Einstiegsfeldern kann man geschlagen werden). Nach einer vollen Runde biegt die Figur in ihre farbige Zielreihe zur Mitte ab. Wer zuerst alle 4 Figuren im Ziel hat, gewinnt. Nur bei einer 6 darf man nochmal würfeln.'
   };
 
@@ -57,6 +74,7 @@
     'tic-tac-toe': 'Echtes Brett mit 3 × 3 Feldern: freies Feld antippen, dein X oder O wird mit Animation gezeichnet. Die Gewinn-Linie wird durch die drei Zeichen gezogen und leuchtet, Unentschieden wird ehrlich angezeigt. Züge und Ergebnis kommen immer vom Server – Bot Tim/Bot Lisa setzt sichtbar selbst und ist klar als Bot erkennbar.',
     'vier-gewinnt': 'Echtes Brett mit 7 Spalten und 6 Reihen: Spalte antippen, der rote oder gelbe Stein fällt mit Animation in die Spalte. Die Gewinnlinie leuchtet, Unentschieden wird ehrlich angezeigt. Züge und Ergebnis kommen immer vom Server – Bot Tim/Bot Lisa wirft sichtbar selbst ein und ist klar als Bot erkennbar.',
     kniffel: '5 Würfel in der Farbe des Spielers, der gerade dran ist (Rot, Blau, Grün oder Gelb – auch beim Bot). Würfel antippen = behalten, nochmal antippen = wieder mitwürfeln. Der Wertungsblock zeigt alle Spieler nebeneinander, mögliche Punkte stehen an den freien Kategorien. Würfel-Ergebnisse und Punkte kommen immer vom Server – Bot Tim/Bot Lisa würfelt sichtbar selbst und ist klar als Bot erkennbar.',
+    'mau-mau': 'Echter Karten-Tisch: deine Hand als Fächer (nur du siehst deine Karten), Gegner nur als Kartenrücken mit Anzahl, Zieh- und Ablagestapel in der Mitte. Spielbare Karten leuchten und stehen höher. Karten und Züge kommen immer vom Server – Bot Tim/Bot Lisa legt sichtbar selbst und ist klar als Bot erkennbar.',
     ludo: 'Echtes Kreuzbrett wie auf dem Tisch: 4 Häuser in den Ecken, 40 Felder Laufstrecke, 4 Zielreihen zur Mitte. Jeder würfelt selbst, wenn er dran ist – Bot Tim/Bot Lisa würfelt sichtbar selbst. Würfel-Ergebnis und Züge kommen immer vom Server.'
   };
 
@@ -65,6 +83,7 @@
     'tic-tac-toe': 'tic tac toe tictactoe drei gewinnt kreuz kreis x o brettspiel felder reihe',
     'vier-gewinnt': 'vier gewinnt connect four 4 gewinnt steine spalten reihen rot gelb brettspiel',
     kniffel: 'kniffel yahtzee wuerfelspiel wuerfel fuenf pasch full house strasse chance wertungsblock',
+    'mau-mau': 'mau mau maumau kartenspiel karten kreuz pik herz karo bube dame koenig ass wunschfarbe sieben acht',
     ludo: 'ludo mensch aergere dich nicht brettspiel wuerfel figuren haus ziel'
   };
 
@@ -905,18 +924,284 @@
     return html + '<p class="pv-cap">5 Würfel, 3 Würfe: behalten antippen, ' +
       'dann in eine der 13 Kategorien eintragen. Würfel in deiner Spielerfarbe.</p>';
   }
-  var PREVIEWS = { ludo: ludoPreview, 'vier-gewinnt': c4Preview,
-    'tic-tac-toe': tttPreview, kniffel: kniffelPreview };
 
-  // Snapshot 58: Genau vier Spiele - Mensch ärgere dich nicht
-  // (Snapshot 55), Vier gewinnt (56), Tic-Tac-Toe (57) und
-  // Kniffel (komplett neu, 2-4 Spieler, Farben Rot/Blau/Gruen/
-  // Gelb wie beim Mensch-Brett). Alle anderen Spiele bleiben
-  // gelöscht, bis sie einzeln fertig neu gebaut wieder
-  // reinkommen. Alle vier stehen fest hier im Spiele-Raum
+  // ---- Mau-Mau (Snapshot 59): echtes Kartenspiel, 2-4 Spieler ----
+  // Engine macht KI4. Vertrag: Karten-IDs "kreuz-7" ... "karo-ass"
+  // (Farben kreuz/pik/herz/karo, Werte 7/8/9/10/bube/dame/
+  // koenig/ass = 32 Karten). State-View (oben oder im Spiegel
+  // st.mau_mau): hand (nur eigene Karten!), hand_counts je Sitz,
+  // discard_top/discard_count, draw_count, current_suit,
+  // wished_suit, pending_draw, phase, legal_cards, can_draw,
+  // can_pass, last_move. Zuege: play_card {card, wish?},
+  // draw_card, pass. Fremde Karten werden nie gezeigt - Gegner
+  // nur als Ruecken + Anzahl, Zuschauer sehen keine Hand.
+  var MAU_SUITS = [
+    { id: 'kreuz', label: 'Kreuz', symbol: '♣', red: false },
+    { id: 'pik', label: 'Pik', symbol: '♠', red: false },
+    { id: 'herz', label: 'Herz', symbol: '♥', red: true },
+    { id: 'karo', label: 'Karo', symbol: '♦', red: true }
+  ];
+  var MAU_RANKS = [
+    { id: '7', label: '7', short: '7' }, { id: '8', label: '8', short: '8' },
+    { id: '9', label: '9', short: '9' }, { id: '10', label: '10', short: '10' },
+    { id: 'bube', label: 'Bube', short: 'B' },
+    { id: 'dame', label: 'Dame', short: 'D' },
+    { id: 'koenig', label: 'König', short: 'K' },
+    { id: 'ass', label: 'Ass', short: 'A' }
+  ];
+  function mauSuit(id) {
+    return MAU_SUITS.find(function (s) { return s.id === id; }) || null;
+  }
+  function mauRank(id) {
+    return MAU_RANKS.find(function (r) { return r.id === id; }) || null;
+  }
+  // Karten-ID oder Karten-Objekt -> {id, suit, rank} oder null.
+  function mauParseCard(raw) {
+    if (raw == null) return null;
+    if (typeof raw === 'object') {
+      if (raw.id != null) return mauParseCard(raw.id);
+      if (raw.card != null) return mauParseCard(raw.card);
+      if (raw.suit != null && raw.rank != null)
+        return mauParseCard(String(raw.suit) + '-' + String(raw.rank));
+      return null;
+    }
+    var m = /^(kreuz|pik|herz|karo)-(7|8|9|10|bube|dame|koenig|ass)$/
+      .exec(String(raw).trim().toLowerCase());
+    return m ? { id: m[1] + '-' + m[2], suit: m[1], rank: m[2] } : null;
+  }
+  function mauCardLabel(card) {
+    var c = mauParseCard(card);
+    if (!c) return 'Karte';
+    return mauSuit(c.suit).label + ' ' + mauRank(c.rank).label;
+  }
+  function mauSuitLabel(id) {
+    var s = mauSuit(id);
+    return s ? s.symbol + ' ' + s.label : '';
+  }
+  // Augenzahl-Muster fuer 7-10 (Positionen in Prozent).
+  var MAU_PIPS = {
+    '7': [[30, 16], [70, 16], [50, 30], [30, 50], [70, 50], [30, 84], [70, 84]],
+    '8': [[30, 15], [70, 15], [50, 29], [30, 50], [70, 50], [50, 71], [30, 85], [70, 85]],
+    '9': [[30, 15], [70, 15], [30, 38], [70, 38], [50, 50], [30, 62], [70, 62], [30, 85], [70, 85]],
+    '10': [[30, 14], [70, 14], [50, 26], [30, 39], [70, 39], [30, 61], [70, 61], [50, 74], [30, 86], [70, 86]]
+  };
+  // Karten-Vorderseite, original in CSS gebaut (keine fremden
+  // Bilder): Ecken mit Wert+Farbe, Augenmuster bzw. grosses
+  // Bildkarten-Zeichen in der Mitte.
+  function mauCardFace(card) {
+    var c = mauParseCard(card);
+    if (!c) return '<span class="mau-cardface mau-unknown" aria-hidden="true">' +
+      '<span class="mau-face-big">?</span></span>';
+    var suit = mauSuit(c.suit), rank = mauRank(c.rank);
+    var corner = '<b>' + rank.short + '</b><i>' + suit.symbol + '</i>';
+    var center;
+    if (MAU_PIPS[c.rank])
+      center = '<span class="mau-pips" aria-hidden="true">' +
+        MAU_PIPS[c.rank].map(function (p) {
+          return '<i style="left:' + p[0] + '%;top:' + p[1] + '%">' +
+            suit.symbol + '</i>';
+        }).join('') + '</span>';
+    else if (c.rank === 'ass')
+      center = '<span class="mau-face-ass" aria-hidden="true">' +
+        suit.symbol + '</span>';
+    else
+      center = '<span class="mau-face-royal" aria-hidden="true">' +
+        '<span class="mau-royal-ring">' + rank.short + '</span>' +
+        '<span class="mau-royal-suit">' + suit.symbol + '</span></span>';
+    return '<span class="mau-cardface' + (suit.red ? ' red' : ' black') +
+      '" aria-hidden="true"><span class="mau-corner tl">' + corner +
+      '</span>' + center + '<span class="mau-corner br">' + corner +
+      '</span></span>';
+  }
+  function mauCardBack(cls) {
+    return '<span class="mau-cardback' + (cls ? ' ' + cls : '') +
+      '" aria-hidden="true"><span class="mau-back-mark">🃏</span></span>';
+  }
+  // Engine-View -> einheitliche Anzeige-Form. Fehlende Felder
+  // bleiben ehrlich leer/unbekannt (null), nichts wird erfunden.
+  function normalizeMau(st, players) {
+    st = st || {};
+    var nest = st.mau_mau || st['mau-mau'] || st.mau || {};
+    function pick() {
+      for (var i = 0; i < arguments.length; i++)
+        if (arguments[i] != null) return arguments[i];
+      return null;
+    }
+    function intOrNull(v) {
+      var n = Number(v);
+      return v != null && Number.isInteger(n) && n >= 0 ? n : null;
+    }
+    var rawHand = pick(st.hand, st.your_hand, st.my_hand,
+      nest.hand, nest.your_hand, nest.my_hand);
+    var hand = Array.isArray(rawHand)
+      ? rawHand.map(mauParseCard).filter(Boolean) : null;
+    var countsRaw = pick(st.hand_counts, st.handCounts, nest.hand_counts,
+      nest.handCounts);
+    var counts = {};
+    (players || []).forEach(function (pl, pi) {
+      var v = null;
+      if (Array.isArray(countsRaw)) v = countsRaw[pi];
+      else if (countsRaw && typeof countsRaw === 'object')
+        v = countsRaw[pl.seat] != null ? countsRaw[pl.seat] : countsRaw[String(pi)];
+      if (v == null && pl)
+        v = pl.hand_count != null ? pl.hand_count
+          : pl.card_count != null ? pl.card_count : pl.cards_count;
+      counts[pl.seat] = intOrNull(v);
+    });
+    var discardTop = mauParseCard(pick(st.discard_top, st.discardTop,
+      st.top_card, nest.discard_top, nest.discardTop, nest.top_card));
+    var wished = pick(st.wished_suit, st.wishedSuit, nest.wished_suit,
+      nest.wishedSuit);
+    var current = pick(st.current_suit, st.currentSuit, nest.current_suit,
+      nest.currentSuit);
+    wished = mauSuit(wished) ? wished : null;
+    current = mauSuit(current) ? current : null;
+    var legalRaw = pick(st.legal_cards, st.legalCards, st.legal,
+      nest.legal_cards, nest.legalCards, nest.legal);
+    var legalCards = Array.isArray(legalRaw)
+      ? legalRaw.map(function (c) {
+          var p = mauParseCard(c); return p ? p.id : null;
+        }).filter(Boolean)
+      : null;
+    var canDraw = pick(st.can_draw, st.canDraw, nest.can_draw, nest.canDraw);
+    var canPass = pick(st.can_pass, st.canPass, nest.can_pass, nest.canPass);
+    return {
+      hand: hand, counts: counts, discardTop: discardTop,
+      discardCount: intOrNull(pick(st.discard_count, st.discardCount,
+        nest.discard_count, nest.discardCount)),
+      drawCount: intOrNull(pick(st.draw_count, st.drawCount,
+        nest.draw_count, nest.drawCount)),
+      currentSuit: current, wishedSuit: wished,
+      effectiveSuit: wished || current ||
+        (discardTop ? discardTop.suit : null),
+      pendingDraw: intOrNull(pick(st.pending_draw, st.pendingDraw,
+        nest.pending_draw, nest.pendingDraw)) || 0,
+      phase: String(pick(st.phase, nest.phase, '') || '').toLowerCase(),
+      legalCards: legalCards,
+      canDraw: typeof canDraw === 'boolean' ? canDraw : null,
+      canPass: typeof canPass === 'boolean' ? canPass : null,
+      drawnCard: mauParseCard(pick(nest.drawn_card, st.drawn_card,
+        nest.drawnCard, st.drawnCard)),
+      lastMove: pick(st.last_move, st.lastMove, nest.last_move,
+        nest.lastMove, null)
+    };
+  }
+  // Spielbare Karten: Server-Liste gewinnt immer. Nur wenn sie
+  // ganz fehlt, aus der echten Ablage/Farbe ableiten (Anzeige).
+  function mauLegal(m) {
+    if (m.legalCards) return m.legalCards;
+    if (!m.hand) return [];
+    if (m.pendingDraw > 0)
+      return m.hand.filter(function (c) { return c.rank === '7'; })
+        .map(function (c) { return c.id; });
+    if (!m.discardTop) return m.hand.map(function (c) { return c.id; });
+    // Engine-Regel: Bube nie auf Bube, auf Bube nur Wunschfarbe.
+    return m.hand.filter(function (c) {
+      if (m.discardTop.rank === 'bube') return c.suit === m.effectiveSuit;
+      return c.rank === 'bube' || c.suit === m.effectiveSuit ||
+        c.rank === m.discardTop.rank;
+    }).map(function (c) { return c.id; });
+  }
+  var MAU_ACTION_IDS = {
+    play: ['play_card', 'play', 'legen'],
+    draw: ['draw_card', 'draw', 'ziehen'],
+    pass: ['pass', 'passen']
+  };
+  // Zug-Aktion bauen: exakte Server-Aktion aus state.actions
+  // bevorzugen (body uebernehmen, Wunsch ergaenzen), sonst die
+  // Vertrags-Aktion play_card/draw_card/pass.
+  function mauActionFor(actions, kind, card, wish) {
+    var ids = MAU_ACTION_IDS[kind] || [];
+    var list = (Array.isArray(actions) ? actions : []).filter(function (a) {
+      return a && ids.indexOf(String(a.id).toLowerCase()) >= 0;
+    });
+    var exact = list.find(function (a) {
+      return a.body && mauParseCard(a.body.card) &&
+        mauParseCard(a.body.card).id === card;
+    });
+    var generic = list.find(function (a) {
+      return !(a.body && a.body.card != null);
+    });
+    var found = exact || generic || list[0] || null;
+    var body = Object.assign({}, found && found.body ? found.body : {});
+    if (kind === 'play') {
+      body.card = card;
+      if (wish) body.wish = wish; else delete body.wish;
+    }
+    return { id: found ? found.id
+      : kind === 'play' ? 'play_card' : kind === 'draw' ? 'draw_card' : 'pass',
+      body: body };
+  }
+  function mauIsOwnAction(a) {
+    if (!a || !a.id) return false;
+    var id = String(a.id).toLowerCase();
+    return MAU_ACTION_IDS.play.indexOf(id) >= 0 ||
+      MAU_ACTION_IDS.draw.indexOf(id) >= 0 ||
+      MAU_ACTION_IDS.pass.indexOf(id) >= 0;
+  }
+  // Letzten echten Zug erklaeren (7/8/Ass/Bube/Ziehen/Passen).
+  function mauLastMoveText(room, m) {
+    var lm = m.lastMove;
+    if (!lm || typeof lm !== 'object') return '';
+    var seat = lm.seat != null ? lm.seat
+      : lm.player_seat != null ? lm.player_seat : lm.by;
+    var who = seat != null ? seatLabel(room, seat) : 'Jemand';
+    var type = String(lm.action || lm.type || lm.move || '').toLowerCase();
+    var card = mauParseCard(lm.card);
+    var wishRaw = lm.wish || lm.wished_suit || m.wishedSuit;
+    var wish = mauSuit(wishRaw) ? wishRaw : null;
+    if (type === 'draw_card' || type === 'draw') {
+      var n = Number(lm.count != null ? lm.count : lm.drawn);
+      return '🂠 ' + who + ' hat ' +
+        (Number.isInteger(n) && n > 1 ? n + ' Karten' : 'eine Karte') +
+        ' gezogen.';
+    }
+    if (type === 'pass') return '⏭️ ' + who + ' passt.';
+    if (!card) return '';
+    var base = who + ' hat ' + mauCardLabel(card) + ' gelegt';
+    if (card.rank === '7')
+      return '⚠️ ' + base + ' – 7er-Strafe: der oder die Nächste zieht 2 Karten' +
+        (m.pendingDraw > 2 ? ' (Strafe steht jetzt bei ' + m.pendingDraw + ')' : '') + '.';
+    if (card.rank === '8')
+      return '⏸️ ' + base + ' – der oder die Nächste setzt aus.';
+    if (card.rank === 'ass')
+      return '🔁 ' + base + ' – Ass heißt: nochmal legen.';
+    if (card.rank === 'bube')
+      return '🃏 ' + base + (wish
+        ? ' und wünscht sich ' + mauSuitLabel(wish) + '.'
+        : ' und wünscht sich eine Farbe.');
+    return '🃏 ' + base + '.';
+  }
+  // Vorschau: Karten-Faecher + Stapel (reine Anzeige).
+  function mauPreview() {
+    var demo = ['herz-ass', 'pik-dame', 'karo-10', 'kreuz-bube', 'herz-7'];
+    var html = '<div class="pv-mau" aria-hidden="true"><div class="pv-mau-fan">' +
+      demo.map(function (id, i) {
+        return '<span class="pv-mau-card" style="--rot:' +
+          ((i - 2) * 9) + 'deg">' + mauCardFace(id) + '</span>';
+      }).join('') + '</div><div class="pv-mau-piles">' +
+      '<span class="pv-mau-pile">' + mauCardBack() + '<small>Ziehen</small></span>' +
+      '<span class="pv-mau-pile">' + mauCardFace('karo-koenig') +
+      '<small>Ablage</small></span></div></div>';
+    return html + '<p class="pv-cap">Deine Hand als Fächer, Zieh- und ' +
+      'Ablagestapel in der Mitte. Leuchtende Karten passen – antippen ' +
+      'oder hochziehen. 7 = ziehen, 8 = aussetzen, Ass = nochmal, ' +
+      'Bube = Wunschfarbe.</p>';
+  }
+
+  var PREVIEWS = { ludo: ludoPreview, 'vier-gewinnt': c4Preview,
+    'tic-tac-toe': tttPreview, kniffel: kniffelPreview,
+    'mau-mau': mauPreview };
+
+  // Snapshot 59: Genau fuenf Spiele - Mensch ärgere dich nicht
+  // (Snapshot 55), Vier gewinnt (56), Tic-Tac-Toe (57), Kniffel
+  // (58) und Mau-Mau (komplett neu, 2-4 Spieler, Kartenspiel).
+  // Alle anderen Spiele bleiben gelöscht, bis sie einzeln
+  // fertig neu gebaut wieder reinkommen. Alle fuenf stehen
+  // fest hier im Spiele-Raum
   // (games/), damit sie unabhaengig davon da sind, ob die
   // Live-Quelle sie schon listet; ein Live-Eintrag darf nur das
-  // Symbol liefern, nie ein fuenftes Spiel einschleusen.
+  // Symbol liefern, nie ein sechstes Spiel einschleusen.
   // Live-kompatibel: dieselben Spiel-IDs und Felder
   // (type/title/icon/min/max/category) wie die Live-Liste.
   var liveGames = Array.isArray(window.FLIVANTO_LIVE_GAMES)
@@ -933,9 +1218,11 @@
     { type: 'tic-tac-toe', title: 'Tic-Tac-Toe',
       icon: liveIcon('tic-tac-toe', '❌'), min: 2, max: 2, category: 'board' },
     { type: 'kniffel', title: 'Kniffel',
-      icon: liveIcon('kniffel', '🎲'), min: 2, max: 4, category: 'dice' }
+      icon: liveIcon('kniffel', '🎲'), min: 2, max: 4, category: 'dice' },
+    { type: 'mau-mau', title: 'Mau-Mau',
+      icon: '🃏', min: 2, max: 4, category: 'cards' }
   ];
-  // Nur diese vier Spiele sind im Spiele-Raum erlaubt – alles
+  // Nur diese fuenf Spiele sind im Spiele-Raum erlaubt – alles
   // andere (alter Raum, fremde Liste) ist ehrlich "entfernt".
   // "yahtzee" wird als Server-Alias auf Kniffel abgebildet.
   function canonicalGameType(type) {
@@ -948,10 +1235,11 @@
   function seatKeepWord(type) {
     return type === 'vier-gewinnt' ? 'Steine'
       : type === 'tic-tac-toe' ? 'Zeichen (X/O)'
-      : type === 'kniffel' ? 'Wertungsblock' : 'Figuren';
+      : type === 'kniffel' ? 'Wertungsblock'
+      : type === 'mau-mau' ? 'Karten' : 'Figuren';
   }
   function validateCatalog(list) {
-    return Array.isArray(list) && list.length === 4 &&
+    return Array.isArray(list) && list.length === 5 &&
       list[0].type === 'ludo' && !!list[0].title && !!RULES.ludo &&
       list[0].min === 2 && list[0].max === 4 &&
       list[1].type === 'vier-gewinnt' && !!list[1].title &&
@@ -960,8 +1248,11 @@
       !!RULES['tic-tac-toe'] && list[2].min === 2 && list[2].max === 2 &&
       list[3].type === 'kniffel' && !!list[3].title &&
       !!RULES.kniffel && list[3].min === 2 && list[3].max === 4 &&
-      Object.keys(RULES).length === 4 &&
-      Object.keys(PREVIEWS).length === 4;
+      list[4].type === 'mau-mau' && !!list[4].title &&
+      !!RULES['mau-mau'] && list[4].min === 2 && list[4].max === 4 &&
+      list[4].category === 'cards' && list[4].icon === '🃏' &&
+      Object.keys(RULES).length === 5 &&
+      Object.keys(PREVIEWS).length === 5;
   }
   var catalogOk = validateCatalog(games);
   var cat = 'all';
@@ -984,7 +1275,7 @@
   // angefasst. Gleiches HTML = gar kein DOM-Zugriff. Laufende
   // Animationen (rollender Wuerfel, huepfende Figur) bleiben.
   var morphCache = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
-  var MORPH_KEEP_CLASS = ['rolling', 'hopping', 'dragging', 'captured', 'entering', 'hop', 'cheer', 'tumble'];
+  var MORPH_KEEP_CLASS = ['rolling', 'hopping', 'dragging', 'captured', 'entering', 'hop', 'cheer', 'tumble', 'just-played', 'just-drawn', 'mau-pulse', 'mau-shout'];
   function morphKey(node) {
     if (!node || node.nodeType !== 1) return null;
     var d = node.dataset || {};
@@ -995,6 +1286,8 @@
     if (d.tttCell != null) return 'ttt:' + d.tttCell;
     if (d.kniffelDie != null) return 'kd:' + d.kniffelDie;
     if (d.kniffelCat != null) return 'kc:' + d.kniffelCat + ':' + (d.seat || '');
+    if (d.mauCard != null) return 'mau:' + d.mauCard;
+    if (d.mauSeat != null) return 'mauseat:' + d.mauSeat;
     if (d.diceSeat != null) return 'dice:' + d.diceSeat;
     if (d.takeoverSeat != null && d.takeoverSeat !== '') return 'to:' + d.takeoverSeat;
     if (d.joinRoom != null) return 'jr:' + d.joinRoom + ':' + (d.joinMode || '');
@@ -1175,7 +1468,7 @@
   window.FLIVANTO_GAMES_ROOM.parseGameHash = parseGameHash;
   window.FLIVANTO_GAMES_ROOM.aliases = ALIASES;
   window.FLIVANTO_GAMES_ROOM.previewTypes = Object.keys(PREVIEWS);
-  // Test-Haken: genau 4 Spiele, Regeln und Katalog-Zustand.
+  // Test-Haken: genau 5 Spiele, Regeln und Katalog-Zustand.
   window.FLIVANTO_GAMES_ROOM.catalogOk = catalogOk;
   window.FLIVANTO_GAMES_ROOM.gameTypes = games.map(function (g) { return g.type; });
   window.FLIVANTO_GAMES_ROOM.ruleTypes = Object.keys(RULES);
@@ -1200,7 +1493,7 @@
     render();
     $('gameSearch').focus();
   };
-  // Kategorie-Chips mit echten Anzahlen (Alle 4, Brettspiel 3, Würfelspiel 1).
+  // Kategorie-Chips mit echten Anzahlen (Alle 5, Brettspiel 3, Würfelspiel 1, Kartenspiel 1).
   var chips = $('catChips');
   chips.innerHTML = CATS.map(function (c) {
     var n = c[0] === 'all' ? games.length
@@ -1269,7 +1562,7 @@
       '<button type="button" class="back" id="detailClose">✕ Schließen</button>' +
       '<p class="detail-ico" aria-hidden="true">' + esc(g.icon) + '</p>' +
       '<h2>' + esc(g.title) + '</h2>' +
-      '<p class="meta">' + g.min + '–' + g.max + ' Spieler · ' + esc(CAT_LABEL[g.category] || g.category) + ' · eines von 4 Spielen im Spiele-Raum · im Live oder im Raum ohne Live</p>' +
+      '<p class="meta">' + g.min + '–' + g.max + ' Spieler · ' + esc(CAT_LABEL[g.category] || g.category) + ' · eines von 5 Spielen im Spiele-Raum · im Live oder im Raum ohne Live</p>' +
       '<p class="rule"><strong>So geht’s:</strong> ' + esc(RULES[g.type] || 'Regel wird im Live erklärt.') + '</p>' +
       (preview ? '<div class="preview">' + preview + '</div>' : '') +
       (NOTES[g.type] ? '<p class="note">ℹ️ ' + esc(NOTES[g.type]) + '</p>' : '') +
@@ -1388,7 +1681,7 @@
     currentList = catalogOk ? filterGames(games, { q: q, cat: cat }) : [];
     var list = currentList;
     setText($('gameCount'), catalogOk
-      ? list.length + ' von 4 Spielen · Mensch ärgere dich nicht + Vier gewinnt + Tic-Tac-Toe + Kniffel · im Live oder Raum ohne Live (Bot Tim/Bot Lisa als KI-Füller möglich, klar gekennzeichnet)'
+      ? list.length + ' von 5 Spielen · Mensch ärgere dich nicht + Vier gewinnt + Tic-Tac-Toe + Kniffel + Mau-Mau · im Live oder Raum ohne Live (Bot Tim/Bot Lisa als KI-Füller möglich, klar gekennzeichnet)'
       : '⚠️ Spiele konnten nicht geladen werden – Seite neu laden.');
     // 226: Aktive Filter ehrlich zählen + Reset direkt in den Tools
     // (vorher gab es Reset nur im Leerzustand).
@@ -1397,7 +1690,7 @@
     if (cat !== 'all') activeNames.push('Kategorie ' + (CAT_LABEL[cat] || cat));
     var active = activeNames.length;
     setText($('activeFilters'), catalogOk && active
-      ? 'Aktiv: ' + activeNames.join(' · ') + ' – ' + list.length + ' von 4 Spielen sichtbar.'
+      ? 'Aktiv: ' + activeNames.join(' · ') + ' – ' + list.length + ' von 5 Spielen sichtbar.'
       : '');
     $('resetFilters').hidden = !catalogOk || !active;
     $('gameEmpty').hidden = list.length > 0;
@@ -1407,7 +1700,7 @@
     $('resetSearch').hidden = !catalogOk;
     setText($('emptyText'), !catalogOk
       ? 'Spiele konnten nicht geladen werden.'
-      : 'Kein Spiel gefunden. Hier gibt es aktuell nur Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe und Kniffel – Suche ändern oder Filter zurücksetzen.');
+      : 'Kein Spiel gefunden. Hier gibt es aktuell nur Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel und Mau-Mau – Suche ändern oder Filter zurücksetzen.');
     setHtml($('gameGrid'), list.map(function (g) {
       return '<article class="game">' +
         '<span class="ico" aria-hidden="true">' + esc(g.icon) + '</span>' +
@@ -1421,7 +1714,9 @@
             ? '❌⭕ Echtes Brett 3 × 3 · X gegen O · 2 Spieler'
             : g.type === 'kniffel'
               ? '🎲 5 Würfel · 3 Würfe · Wertungsblock · 2–4 Spieler'
-              : '🎲 Echtes Kreuzbrett · 2–4 Spieler') + '</span>' +
+              : g.type === 'mau-mau'
+                ? '🃏 Karten-Tisch · Hand-Fächer · 2–4 Spieler'
+                : '🎲 Echtes Kreuzbrett · 2–4 Spieler') + '</span>' +
         '<span class="cardbtns">' +
         '<button type="button" class="detailbtn" data-detail="' + esc(g.type) + '"' +
         ' aria-controls="gameDetail" aria-expanded="' + (currentDetail === g.type) +
@@ -3194,15 +3489,416 @@
     }
   }
 
+  // ---- Snapshot 59: Mau-Mau im Raum ----
+  // Echter Karten-Tisch: Gegner oben nur als Kartenruecken +
+  // Anzahl, Zieh-/Ablagestapel in der Mitte, eigene Hand unten
+  // als Faecher. Spielbare Karten leuchten und stehen hoeher;
+  // antippen oder hochziehen legt sie, Bube oeffnet die
+  // Wunschfarben-Auswahl. Animationen nur fuer wirklich neue
+  // Server-Staende (gelegte Karte fliegt auf die Ablage,
+  // gezogene Karte kommt in den Faecher), Morph ohne Flackern.
+  var mauLocal = { room: '', wishCard: null };
+  var mauPrev = { room: '', discardKey: '', handIds: null, counts: {},
+    discardUntil: 0, drawnUntil: {}, pulseUntil: {} };
+  function renderMauState(room, me) {
+    var box = $('gameActions'), st = room.state || {};
+    var isPlayer = !!(me && !me.spectator);
+    if (room.status === 'waiting') {
+      setHtml(box, '<p class="roomhint">🃏 Nach dem Start steht hier der ' +
+        'Mau-Mau-Karten-Tisch: deine Hand als Fächer (nur du siehst sie), ' +
+        'Gegner nur als Kartenrücken mit Anzahl, Zieh- und Ablagestapel ' +
+        'in der Mitte. Bot Tim/Bot Lisa legt selbst mit.</p>');
+      return;
+    }
+    if (room.status === 'playing' && !room.state) {
+      setHtml(box, '<p class="roomhint">🃏 Spielstand wird vom Server geladen …</p>');
+      return;
+    }
+    var players = Array.isArray(st.players) && st.players.length
+      ? st.players.slice(0, 4)
+      : (room.players || []).filter(function (x) { return !x.spectator; })
+          .slice(0, 4).map(function (x) { return { seat: x.seat }; });
+    var m = normalizeMau(st, players);
+    var actions = Array.isArray(st.actions) ? st.actions : [];
+    var myIdx = players.findIndex(function (pl) {
+      return room.mySeat != null && String(pl.seat) === String(room.mySeat);
+    });
+    var turnIdx = players.findIndex(function (pl) {
+      return st.turn_seat != null && String(pl.seat) === String(st.turn_seat);
+    });
+    var winner = room.winner || st.winner ||
+      (st.winner_seat ? { seat: st.winner_seat } : null);
+    var finished = room.status === 'finished' || !!st.game_over || !!winner;
+    var myTurn = !!(isPlayer && myIdx >= 0 && room.status === 'playing' &&
+      !finished && (st.your_turn ||
+        (st.turn_seat != null && String(st.turn_seat) === String(room.mySeat))));
+    var legal = mauLegal(m);
+    var legalSet = {};
+    legal.forEach(function (id) { legalSet[id] = true; });
+    var canDraw = !!(myTurn && !roomBusy &&
+      (m.canDraw != null ? m.canDraw : legal.length === 0));
+    var canPass = !!(myTurn && !roomBusy && m.canPass === true);
+    var hand = m.hand; // null = keine eigene Hand (Zuschauer/laedt)
+    var myCount = hand ? hand.length
+      : myIdx >= 0 ? m.counts[players[myIdx].seat] : null;
+    // Wunsch-Auswahl nur fuer eine wirklich spielbare Buben-Karte.
+    if (mauLocal.room !== String(room.id)) mauLocal = { room: String(room.id), wishCard: null };
+    if (mauLocal.wishCard && (!myTurn || !legalSet[mauLocal.wishCard] ||
+        !(hand || []).some(function (c) { return c.id === mauLocal.wishCard; })))
+      mauLocal.wishCard = null;
+    // Animations-Fenster aus dem echten Stand-Wechsel.
+    var now = Date.now(), reduced = reducedMotion();
+    var discardKey = m.discardTop
+      ? m.discardTop.id + ':' + (m.discardCount == null ? '' : m.discardCount) : '';
+    if (mauPrev.room !== String(room.id)) {
+      mauPrev = { room: String(room.id), discardKey: discardKey,
+        handIds: hand ? hand.map(function (c) { return c.id; }) : null,
+        counts: Object.assign({}, m.counts), discardUntil: 0,
+        drawnUntil: {}, pulseUntil: {} };
+    } else {
+      if (!reduced && discardKey && mauPrev.discardKey &&
+          discardKey !== mauPrev.discardKey)
+        mauPrev.discardUntil = now + 950;
+      mauPrev.discardKey = discardKey;
+      if (hand && mauPrev.handIds) {
+        var before = {};
+        mauPrev.handIds.forEach(function (id) { before[id] = (before[id] || 0) + 1; });
+        hand.forEach(function (c) {
+          if (before[c.id]) before[c.id]--;
+          else if (!reduced) mauPrev.drawnUntil[c.id] = now + 950;
+        });
+      }
+      if (hand) mauPrev.handIds = hand.map(function (c) { return c.id; });
+      players.forEach(function (pl) {
+        var b = mauPrev.counts[pl.seat], n2 = m.counts[pl.seat];
+        if (!reduced && b != null && n2 != null && n2 > b)
+          mauPrev.pulseUntil[pl.seat] = now + 950;
+      });
+      mauPrev.counts = Object.assign({}, m.counts);
+    }
+    var discardAnim = mauPrev.discardUntil > now;
+    var lastText = mauLastMoveText(room, m);
+    var legalSeven = legal.some(function (id) {
+      var c = mauParseCard(id); return c && c.rank === '7';
+    });
+    var html = '<div class="gamestate mau" aria-live="polite">';
+    html += '<p class="gamemsg">' + esc(st.message ||
+      (finished ? 'Mau-Mau beendet.' : 'Mau-Mau läuft.')) + '</p>';
+    if (room.status === 'playing' && st.turn_seat && !finished) {
+      var turnPerson = seatPerson(room, st.turn_seat);
+      var turnBot = !!(turnPerson && (turnPerson.kind === 'ai' || turnPerson.is_ai));
+      var mineHint = mauLocal.wishCard
+        ? 'Wunschfarbe wählen: Kreuz, Pik, Herz oder Karo!'
+        : m.pendingDraw > 0
+          ? (legalSeven
+            ? '7er-Strafe: eigene 7 legen (Strafe wächst) oder ' +
+              m.pendingDraw + ' Karten ziehen!'
+            : '7er-Strafe: Ziehstapel antippen und ' + m.pendingDraw +
+              ' Karten ziehen!')
+          : legal.length
+            ? 'Leuchtende Karte antippen oder hochziehen zum Legen!'
+            : canPass ? 'Gezogen – nur die markierte gezogene Karte legen oder passen!'
+            : 'Keine passende Karte – Ziehstapel antippen!';
+      html += '<p class="turnbanner' + (myTurn ? ' mine' : '') + '">' +
+        avatarHtml(turnPerson, true) + '<span>' + (myTurn
+          ? '<strong>👉 Du bist dran</strong> – ' + esc(mineHint)
+          : esc(seatLabel(room, st.turn_seat)) + (turnBot
+            ? ' legt selbst<span class="thinkdots" aria-hidden="true"><i>.</i><i>.</i><i>.</i></span>'
+            : ' ist dran …')) + '</span></p>';
+    }
+    if (lastText) html += '<p class="roomhint mau-banner">' + esc(lastText) + '</p>';
+    if (m.pendingDraw > 0 && !finished)
+      html += '<p class="mau-alert">⚠️ 7er-Strafe offen: ' +
+        esc(st.turn_seat ? seatLabel(room, st.turn_seat) : 'Der nächste Spieler') +
+        ' muss <strong>' + m.pendingDraw + ' Karten</strong> ziehen' +
+        (myTurn && legalSeven ? ' – oder du legst eine eigene 7 und die Strafe wächst.' : '.') +
+        '</p>';
+    if (m.wishedSuit && !finished)
+      html += '<p class="mau-alert wish">🃏 Wunschfarbe: <strong>' +
+        esc(mauSuitLabel(m.wishedSuit)) + '</strong> – diese Farbe muss ' +
+        'bedient werden.</p>';
+    // Gegner (bzw. alle Spieler fuer Zuschauer): nur Ruecken + Anzahl.
+    var others = players.filter(function (pl, pi) { return pi !== myIdx; });
+    html += '<div class="mau-opponents" aria-label="Mitspieler und ihre Kartenanzahl">' +
+      others.map(function (pl) {
+        var pi = players.indexOf(pl);
+        var count = m.counts[pl.seat];
+        var backs = count == null ? 1 : Math.min(count, 8);
+        var backsHtml = '';
+        for (var bi = 0; bi < backs; bi++)
+          backsHtml += '<span class="mau-mini-back" style="--bi:' + bi + '">' +
+            mauCardBack() + '</span>';
+        return '<div class="mau-opponent' + (pi === turnIdx && !finished ? ' active' : '') +
+          (mauPrev.pulseUntil[pl.seat] > now ? ' mau-pulse' : '') +
+          '" data-mau-seat="' + esc(pl.seat) + '" data-focus-key="mau-opp-' +
+          esc(pl.seat) + '">' +
+          '<span class="person">' + avatarHtml(seatPerson(room, pl.seat), true) +
+          '<span>' + esc(seatLabel(room, pl.seat)) + '</span></span>' +
+          '<span class="mau-backs" aria-hidden="true">' + backsHtml + '</span>' +
+          '<span class="mau-count">' + (count == null
+            ? 'Kartenanzahl unbekannt'
+            : count + (count === 1 ? ' Karte' : ' Karten')) +
+          (count === 1 && !finished
+            ? ' <strong class="mau-badge">🗣️ Mau!</strong>' : '') +
+          (pi === turnIdx && !finished ? ' · ist dran' : '') + '</span></div>';
+      }).join('') + '</div>';
+    // Tisch-Mitte: Ziehstapel, Ablagestapel, aktuelle Farbe.
+    var suitInfo = m.effectiveSuit ? mauSuit(m.effectiveSuit) : null;
+    html += '<div class="mau-table" aria-label="Mau-Mau-Tisch">' +
+      '<div class="mau-pile-wrap">' +
+      '<button type="button" class="mau-pile mau-draw' + (canDraw ? ' can' : '') +
+      '" data-mau-draw="1" data-focus-key="mau-draw"' +
+      (canDraw ? '' : ' disabled') +
+      ' aria-label="Ziehstapel' + (m.drawCount != null
+        ? ', ' + m.drawCount + ' Karten' : '') +
+      (canDraw ? ' – antippen zum Ziehen' : '') + '">' +
+      '<span class="mau-stack" aria-hidden="true">' + mauCardBack() +
+      mauCardBack() + mauCardBack() + '</span>' +
+      (m.drawCount != null
+        ? '<span class="mau-pile-count">' + m.drawCount + '</span>' : '') +
+      '</button><span class="mau-pile-label">Ziehstapel' +
+      (canDraw ? ' – antippen!' : '') + '</span></div>' +
+      '<div class="mau-pile-wrap">' +
+      '<div class="mau-pile mau-discard' + (discardAnim ? ' just-played' : '') +
+      '" data-focus-key="mau-discard" role="img" aria-label="Ablagestapel, oben liegt ' +
+      esc(m.discardTop ? mauCardLabel(m.discardTop) : 'noch keine Karte') +
+      (m.discardCount != null ? ', ' + m.discardCount + ' Karten' : '') + '">' +
+      (m.discardTop ? mauCardFace(m.discardTop)
+        : '<span class="mau-cardface mau-empty" aria-hidden="true">' +
+          '<span class="mau-face-big">🃏</span></span>') +
+      (m.discardCount != null
+        ? '<span class="mau-pile-count">' + m.discardCount + '</span>' : '') +
+      '</div><span class="mau-pile-label">Ablage' +
+      (m.discardTop ? ': ' + esc(mauCardLabel(m.discardTop)) : '') +
+      '</span></div>' +
+      (suitInfo
+        ? '<div class="mau-suit-now' + (suitInfo.red ? ' red' : '') + '">' +
+          '<span aria-hidden="true">' + suitInfo.symbol + '</span>' +
+          '<small>' + (m.wishedSuit ? 'Wunschfarbe' : 'Aktuelle Farbe') +
+          '<br><strong>' + esc(suitInfo.label) + '</strong></small></div>'
+        : '') +
+      '</div>';
+    html += '<p class="mau-rules-chips" aria-label="Sonderkarten">' +
+      '<span><strong>7</strong> = nächste/r zieht 2</span>' +
+      '<span><strong>8</strong> = nächste/r setzt aus</span>' +
+      '<span><strong>Ass</strong> = nochmal legen</span>' +
+      '<span><strong>Bube</strong> = Wunschfarbe</span></p>';
+    // Wunschfarben-Auswahl beim Buben.
+    if (mauLocal.wishCard)
+      html += '<div class="mau-wish" role="group" aria-label="Wunschfarbe wählen">' +
+        '<p><strong>🃏 Bube gelegt – welche Farbe wünschst du dir?</strong></p>' +
+        '<div class="mau-wish-btns">' + MAU_SUITS.map(function (s) {
+          return '<button type="button" class="mau-wish-btn' + (s.red ? ' red' : '') +
+            '" data-mau-wish="' + s.id + '" data-focus-key="mau-wish-' + s.id +
+            '" aria-label="Wunschfarbe ' + s.label + '">' +
+            '<span aria-hidden="true">' + s.symbol + '</span>' + s.label +
+            '</button>';
+        }).join('') +
+        '<button type="button" class="detailbtn" data-mau-wish-cancel="1" ' +
+        'data-focus-key="mau-wish-cancel">Abbrechen</button></div></div>';
+    // Eigene Hand als Faecher (nur eigene Karten, nie fremde).
+    if (isPlayer && myIdx >= 0) {
+      if (myCount === 1 && !finished)
+        html += '<p class="mau-shout">🗣️ Mau! Nur noch eine Karte!</p>';
+      html += '<div class="mau-hand-head"><strong>Deine Karten</strong>' +
+        (hand ? ' (' + hand.length + ')' : '') +
+        (myTurn && legal.length && !mauLocal.wishCard
+          ? ' – <span class="mau-legal-hint">leuchtende Karten passen: antippen oder hochziehen</span>'
+          : '') + '</div>';
+      if (!hand)
+        html += '<p class="roomhint">🃏 Deine Karten werden vom Server geladen …</p>';
+      else if (!hand.length)
+        html += '<p class="roomhint">Keine Karten mehr auf der Hand.</p>';
+      else {
+        var n = hand.length;
+        var step = n > 1 ? Math.min(7, 44 / (n - 1)) : 0;
+        var overlap = n <= 7 ? 16 : n <= 10 ? 38 : n <= 14 ? 40 : 38;
+        var cardW = n <= 7 ? 'clamp(60px,17.5vw,86px)'
+          : n <= 10 ? '68px' : n <= 14 ? '58px' : '52px';
+        html += '<div class="mau-hand" style="--overlap:' + overlap +
+          'px;--cardw:' + cardW + '" aria-label="Deine Hand, ' + n +
+          ' Karten">' +
+          hand.map(function (c, i) {
+            var off = i - (n - 1) / 2;
+            var isLegal = !!(myTurn && legalSet[c.id] && !roomBusy);
+            return '<button type="button" class="mau-handcard' +
+              (isLegal ? ' legal' : '') +
+              (mauLocal.wishCard === c.id ? ' selected' : '') +
+              (m.drawnCard && m.drawnCard.id === c.id ? ' drawn' : '') +
+              (mauPrev.drawnUntil[c.id] > now ? ' just-drawn' : '') +
+              '" data-mau-card="' + c.id + '" data-focus-key="mau-card-' + c.id +
+              '" style="--rot:' + (off * step).toFixed(2) + 'deg;--arc:' +
+              (Math.abs(off) * Math.abs(off) * 1.6).toFixed(1) +
+              'px;z-index:' + (i + 1) + '"' +
+              (isLegal ? '' : ' disabled') +
+              ' aria-label="' + esc(mauCardLabel(c)) +
+              (m.drawnCard && m.drawnCard.id === c.id ? ' (gerade gezogen)' : '') +
+              (isLegal ? ' – passt, antippen oder hochziehen zum Legen' +
+                (c.rank === 'bube' ? ', dann Wunschfarbe wählen' : '')
+                : myTurn ? ' – passt gerade nicht' : '') + '">' +
+              mauCardFace(c) + '</button>';
+          }).join('') + '</div>';
+      }
+      if (myTurn && !mauLocal.wishCard)
+        html += '<div class="roombtns mau-actions">' +
+          '<button type="button" class="playbtn" data-mau-draw-btn="1" ' +
+          'data-focus-key="mau-draw-btn"' + (canDraw ? '' : ' disabled') +
+          '>🂠 Karte ziehen' +
+          (m.pendingDraw > 0 ? ' (' + m.pendingDraw + ' Strafe)' : '') +
+          '</button>' +
+          (canPass
+            ? '<button type="button" class="detailbtn" data-mau-pass="1" ' +
+              'data-focus-key="mau-pass">⏭️ Passen</button>'
+            : '') + '</div>';
+    } else if (room.status === 'playing' && me && me.spectator)
+      html += '<p class="roomhint">👁 Du bist Zuschauer: zusehen + Chat. ' +
+        'Die Hände der Spieler bleiben verdeckt – du siehst nur ' +
+        'Kartenrücken und Anzahlen. Mitspielen geht über ' +
+        '„Bot-Platz übernehmen“ an einem Bot-Platz oben – Karten des Platzes bleiben.</p>';
+    else if (room.status === 'playing' && !me)
+      html += '<p class="roomhint">Du bist noch nicht Mitglied – erst als Zuschauer beitreten, ' +
+        'dann kannst du einen Bot-Platz übernehmen.</p>';
+    if (winner && finished)
+      html += '<p class="gamewinner person winner-pop">' +
+        '<span class="trophy" aria-hidden="true">✨</span>' +
+        avatarHtml(seatPerson(room, winner.seat, winner)) +
+        '<span>🏆 Gewinner: ' + esc(seatLabel(room, winner.seat)) +
+        (room.mySeat != null && String(winner.seat) === String(room.mySeat)
+          ? ' (du)' : '') +
+        ' – Hand leer, Mau-Mau gewonnen! Revanche geht unten mit einem Tipp 🔁</span></p>';
+    else if (finished)
+      html += '<p class="gamewinner">🏁 Spiel beendet.</p>';
+    var ranking = room.ranking || st.ranking;
+    if (ranking && ranking.length && finished)
+      html += '<ol class="gameranking" aria-label="Rangliste">' + ranking.map(function (r) {
+        return '<li' + (r.rank === 1 ? ' class="rank-gold"' : '') + '><span class="person">' +
+          avatarHtml(seatPerson(room, r.seat, r), true) +
+          '<span>' + esc(r.rank) + '. ' + esc(seatLabel(room, r.seat)) +
+          ' – ' + esc(r.score) + ' Punkte' + (r.seat === room.mySeat ? ' (du)' : '') +
+          '</span></span></li>';
+      }).join('') + '</ol>';
+    if (finished && room.status === 'finished')
+      html += '<div class="roombtns"><button type="button" class="playbtn" ' +
+        'data-mau-rematch="1" data-focus-key="mau-rematch">🔁 Revanche: neuen Raum, gleiches Spiel</button></div>';
+    var otherActions = actions.map(function (a, i) { return { a: a, i: i }; })
+      .filter(function (x) { return x.a && x.a.id && !mauIsOwnAction(x.a); });
+    if (room.status === 'playing' && otherActions.length)
+      html += '<div class="roombtns">' + otherActions.map(function (x) {
+        return '<button type="button" class="detailbtn" data-mau-action="' + x.i +
+          '" data-focus-key="mau-action-' + esc(x.a.id) + '"' +
+          (roomBusy ? ' disabled' : '') + '>' + esc(x.a.label || x.a.id) + '</button>';
+      }).join('') + '</div>';
+    html += '</div>';
+    setHtml(box, html);
+    function playCard(cardId, wish) {
+      if (!myTurn || roomBusy || !legalSet[cardId]) return;
+      var c = mauParseCard(cardId);
+      if (c && c.rank === 'bube' && !wish) {
+        mauLocal.wishCard = cardId;
+        renderRoom();
+        var first = box.querySelector('[data-mau-wish]');
+        if (first) first.focus({ preventScroll: true });
+        return;
+      }
+      mauLocal.wishCard = null;
+      if (hand && hand.length === 2) roomMsg('🗣️ Mau! Nur noch eine Karte!');
+      sendGameAction(mauActionFor(actions, 'play', cardId, wish || null));
+    }
+    function drawCards() {
+      if (!canDraw || roomBusy) return;
+      mauLocal.wishCard = null;
+      sendGameAction(mauActionFor(actions, 'draw'));
+    }
+    box.querySelectorAll('[data-mau-card]').forEach(function (b) {
+      var cardId = b.dataset.mauCard, start = null, dragged = false;
+      b.onclick = function () {
+        if (dragged) { dragged = false; return; }
+        playCard(cardId);
+      };
+      // Hochziehen zum Legen (Touch/Maus), sonst schnappt sie zurueck.
+      b.onpointerdown = function (e) {
+        if (b.disabled) return;
+        start = { x: e.clientX, y: e.clientY }; dragged = false;
+        try { b.setPointerCapture(e.pointerId); } catch (err) {}
+      };
+      b.onpointermove = function (e) {
+        if (!start || reducedMotion()) return;
+        var dx = e.clientX - start.x, dy = e.clientY - start.y;
+        if (Math.hypot(dx, dy) > 8) {
+          dragged = true;
+          b.classList.add('dragging');
+          b.style.transform = 'translate(' + dx + 'px,' + dy +
+            'px) rotate(var(--rot)) scale(1.08)';
+          b.style.zIndex = '60';
+        }
+      };
+      function endDrag(e, commit) {
+        if (!start) return;
+        var dy = e.clientY - start.y;
+        start = null;
+        b.classList.remove('dragging');
+        b.style.transform = ''; b.style.zIndex = '';
+        if (commit && dragged && dy < -48) playCard(cardId);
+        else if (dragged) setTimeout(function () { dragged = false; }, 0);
+      }
+      b.onpointerup = function (e) { endDrag(e, true); };
+      b.onpointercancel = function (e) { endDrag(e, false); };
+    });
+    box.querySelectorAll('[data-mau-draw], [data-mau-draw-btn]').forEach(function (b) {
+      b.onclick = drawCards;
+    });
+    var passBtn = box.querySelector('[data-mau-pass]');
+    if (passBtn) passBtn.onclick = function () {
+      if (!canPass || roomBusy) return;
+      mauLocal.wishCard = null;
+      sendGameAction(mauActionFor(actions, 'pass'));
+    };
+    box.querySelectorAll('[data-mau-wish]').forEach(function (b) {
+      b.onclick = function () {
+        if (mauLocal.wishCard) playCard(mauLocal.wishCard, b.dataset.mauWish);
+      };
+    });
+    var wishCancel = box.querySelector('[data-mau-wish-cancel]');
+    if (wishCancel) wishCancel.onclick = function () {
+      mauLocal.wishCard = null; renderRoom();
+    };
+    box.querySelectorAll('[data-mau-action]').forEach(function (b) {
+      b.onclick = function () { return sendGameAction(actions[Number(b.dataset.mauAction)]); };
+    });
+    var rematch = box.querySelector('[data-mau-rematch]');
+    if (rematch) rematch.onclick = function () {
+      var target = $('roomRematch');
+      if (target && !target.hidden) target.click();
+    };
+    if (winner && room.status === 'finished' && !reducedMotion()) {
+      var ckey = 'mau-mau:' + room.id + ':' + winner.seat;
+      if (confettiKey !== ckey) {
+        confettiKey = ckey;
+        var conf = document.createElement('div');
+        conf.className = 'confetti'; conf.setAttribute('aria-hidden', 'true');
+        for (var ci = 0; ci < 60; ci++) {
+          var piece = document.createElement('span');
+          piece.style.left = Math.random() * 100 + '%';
+          piece.style.background = ['#ff2e55', '#2255ff', '#1fae4e', '#f5b800'][ci % 4];
+          piece.style.animationDelay = (Math.random() * 0.6) + 's';
+          conf.appendChild(piece);
+        }
+        document.body.appendChild(conf);
+        setTimeout(function () { conf.remove(); }, 3600);
+      }
+    }
+  }
+
   function renderGameState(room, me) {
     var box = $('gameActions'), st = room.state;
     if (room.gameType === 'vier-gewinnt') { renderConnect4State(room, me); return; }
     if (room.gameType === 'tic-tac-toe') { renderTicTacToeState(room, me); return; }
     if (room.gameType === 'kniffel') { renderKniffelState(room, me); return; }
+    if (room.gameType === 'mau-mau') { renderMauState(room, me); return; }
     if (room.gameType !== 'ludo') {
       setHtml(box, '<p class="roomhint">⚠️ Dieses Spiel ist im Spiele-Raum entfernt. ' +
         'Aktuell gibt es hier nur <strong>Mensch ärgere dich nicht</strong>, ' +
-        '<strong>Vier gewinnt</strong>, <strong>Tic-Tac-Toe</strong> und <strong>Kniffel</strong> – bitte Raum verlassen ' +
+        '<strong>Vier gewinnt</strong>, <strong>Tic-Tac-Toe</strong>, <strong>Kniffel</strong> und <strong>Mau-Mau</strong> – bitte Raum verlassen ' +
         'und oben einen neuen Raum erstellen. Andere Spiele kommen erst wieder rein, ' +
         'wenn sie einzeln fertig neu gebaut sind.</p>');
       return;
@@ -3652,8 +4348,8 @@
       });
       setText($('publicRoomsHint'), rooms.length
         ? rooms.length + (rooms.length === 1 ? ' öffentlicher Raum' : ' öffentliche Räume') +
-          ' (echte Räume vom Server: Mensch ärgere dich nicht / Vier gewinnt / Tic-Tac-Toe / Kniffel' + (d.truncated ? ', Liste gekürzt' : '') + ').'
-        : 'Gerade keine öffentlichen Räume offen (Mensch ärgere dich nicht / Vier gewinnt / Tic-Tac-Toe / Kniffel). Erstelle einen mit Sichtbarkeit „Öffentlich“ oder tritt per Code bei.');
+          ' (echte Räume vom Server: Mensch ärgere dich nicht / Vier gewinnt / Tic-Tac-Toe / Kniffel / Mau-Mau' + (d.truncated ? ', Liste gekürzt' : '') + ').'
+        : 'Gerade keine öffentlichen Räume offen (Mensch ärgere dich nicht / Vier gewinnt / Tic-Tac-Toe / Kniffel / Mau-Mau). Erstelle einen mit Sichtbarkeit „Öffentlich“ oder tritt per Code bei.');
       setHtml($('publicRooms'), rooms.map(function (r) {
         var g = games.find(function (x) { return x.type === canonicalGameType(r.game_type); });
         var bots = r.ai_fillers || 0;
@@ -3718,7 +4414,7 @@
       html += '<option value="' + n + '">' + n + ' Spielerplätze</option>';
     setHtml(sel, html);
     // Vier gewinnt + Tic-Tac-Toe: genau 2 Plätze. Mensch ärgere
-    // dich nicht + Kniffel: letzte Wahl merken, Standard 4.
+    // dich nicht + Kniffel + Mau-Mau: letzte Wahl merken, Standard 4.
     sel.value = prev >= g.min && prev <= g.max ? prev
       : Math.min(g.max, Math.max(g.min, 4));
     roomMaxByGame[g.type] = Number(sel.value);
@@ -3958,8 +4654,8 @@
   document.addEventListener('visibilitychange', function () {
     if (!document.hidden && currentRoom) pollRoom();
   });
-  // Selbsttest auf diesem Gerät: genau 4 Spiele (Mensch ärgere
-  // dich nicht + Vier gewinnt + Tic-Tac-Toe + Kniffel), Raum-Auswahl,
+  // Selbsttest auf diesem Gerät: genau 5 Spiele (Mensch ärgere
+  // dich nicht + Vier gewinnt + Tic-Tac-Toe + Kniffel + Mau-Mau), Raum-Auswahl,
   // Kreuzbrett-Geometrie (40 Lauf-Felder, 16 Hausplätze, 16
   // Zielfelder), Vier-gewinnt-Logik (7x6, Landereihe,
   // Gewinnlinien, Unentschieden, volle Spalte) und Tic-Tac-Toe-
@@ -4086,18 +4782,57 @@
       dice3d(5, false, false, 0).includes(PLAYER_COLORS[0]) &&
       dice3d(5, false, false, 3).includes(PLAYER_COLORS[3]) &&
       pawnHtml(1).includes('pawn-head') && pawnHtml(1).includes(PLAYER_COLORS[1]);
-    var ok = catalogOk && games.length === 4 &&
+    // Mau-Mau: 32 Karten, Normalisierung, Legal, Aktionen, Wunsch.
+    var mauDeck = [];
+    MAU_SUITS.forEach(function (s) {
+      MAU_RANKS.forEach(function (r) { mauDeck.push(s.id + '-' + r.id); });
+    });
+    var mauNorm = normalizeMau({ mau_mau: {
+        hand: ['herz-7', 'pik-bube', 'karo-ass', 'kaputt'],
+        hand_counts: { a: 3, b: 1 }, discard_top: 'herz-10',
+        discard_count: 9, draw_count: 15, current_suit: 'herz',
+        wished_suit: null, pending_draw: 2, phase: 'play',
+        legal_cards: ['herz-7'], can_draw: true, can_pass: false,
+        last_move: { seat: 'b', action: 'play_card', card: 'herz-7' } } },
+      [{ seat: 'a' }, { seat: 'b' }]);
+    var mauWishNorm = normalizeMau({ hand: ['kreuz-9', 'pik-9', 'herz-dame'],
+      discard_top: 'karo-bube', current_suit: 'pik', wished_suit: 'pik',
+      pending_draw: 0 }, [{ seat: 'a' }, { seat: 'b' }]);
+    var mauPlay = mauActionFor([{ id: 'play_card', body: { card: 'pik-bube' } }],
+      'play', 'pik-bube', 'herz');
+    var mauOk = mauDeck.length === 32 &&
+      mauDeck.every(function (id) { return !!mauParseCard(id); }) &&
+      new Set(mauDeck).size === 32 &&
+      !mauParseCard('herz-6') && !mauParseCard('joker') &&
+      mauCardLabel('karo-koenig') === 'Karo König' &&
+      mauNorm.hand.length === 3 && mauNorm.counts.a === 3 &&
+      mauNorm.counts.b === 1 && mauNorm.discardTop.id === 'herz-10' &&
+      mauNorm.drawCount === 15 && mauNorm.pendingDraw === 2 &&
+      mauNorm.legalCards.join(',') === 'herz-7' &&
+      mauNorm.canDraw === true && mauNorm.canPass === false &&
+      mauLegal(mauNorm).join(',') === 'herz-7' &&
+      mauWishNorm.effectiveSuit === 'pik' &&
+      mauLegal(mauWishNorm).join(',') === 'pik-9' &&
+      mauPlay.id === 'play_card' && mauPlay.body.card === 'pik-bube' &&
+      mauPlay.body.wish === 'herz' &&
+      mauActionFor([], 'draw').id === 'draw_card' &&
+      mauActionFor([], 'pass').id === 'pass' &&
+      mauCardFace('herz-dame').includes('♥') &&
+      mauPreview().includes('pv-mau-fan');
+    var ok = catalogOk && games.length === 5 &&
       games[0].type === 'ludo' && games[1].type === 'vier-gewinnt' &&
       games[2].type === 'tic-tac-toe' && games[3].type === 'kniffel' &&
-      roomOpts.length === 4 && roomOpts[0] === 'ludo' &&
+      games[4].type === 'mau-mau' &&
+      roomOpts.length === 5 && roomOpts[0] === 'ludo' &&
       roomOpts[1] === 'vier-gewinnt' && roomOpts[2] === 'tic-tac-toe' &&
-      roomOpts[3] === 'kniffel' &&
-      trackOk && homeOk && houseOk && c4Ok && tttOk && kniffelOk;
+      roomOpts[3] === 'kniffel' && roomOpts[4] === 'mau-mau' &&
+      trackOk && homeOk && houseOk && c4Ok && tttOk && kniffelOk && mauOk;
     return { ok: ok, count: games.length, roomOptions: roomOpts,
       track: LUDO_TRACK.length, home: homeFields.length, house: houseSlots.length,
       trackOk: trackOk, homeOk: homeOk, houseOk: houseOk, c4Ok: c4Ok,
       c4Cols: C4_COLS, c4Rows: C4_ROWS, tttOk: tttOk, tttSize: TTT_SIZE,
       kniffelOk: kniffelOk, kniffelCats: KNIFFEL_CATS.length,
+      mauOk: mauOk, mauCards: mauDeck.length,
       ludoView: ludoViewMode };
   }
   window.FLIVANTO_GAMES_ROOM.selfTest = selfTest;
@@ -4106,19 +4841,21 @@
     var r = selfTest(), out = $('selfTestResult');
     if (!out) return;
     out.textContent = r.ok
-      ? '✅ Selbsttest auf diesem Gerät: 4 Spiele (Mensch ärgere dich nicht + Vier gewinnt + Tic-Tac-Toe + Kniffel), ' +
+      ? '✅ Selbsttest auf diesem Gerät: 5 Spiele (Mensch ärgere dich nicht + Vier gewinnt + Tic-Tac-Toe + Kniffel + Mau-Mau), ' +
         'alle im Raum wählbar, Kreuzbrett ok (40 Lauf-Felder, 16 Hausplätze, 16 Zielfelder, ' +
         '3D/2D von oben, eigene farbige Würfel, 3D-Figuren), ' +
         'Vier-gewinnt-Brett ok (7 × 6, Gewinnlinien, Unentschieden), ' +
         'Tic-Tac-Toe-Brett ok (3 × 3, X/O, Gewinn-Linien, Unentschieden), ' +
-        'Kniffel ok (5 Würfel, 3 Würfe, 13 Kategorien, Bonus). ' +
+        'Kniffel ok (5 Würfel, 3 Würfe, 13 Kategorien, Bonus), ' +
+        'Mau-Mau ok (32 Karten, Wunschfarbe, 7er-Strafe). ' +
         'Echte Räume/Bots prüft erst der Server beim Erstellen.'
       : '⚠️ Selbsttest: ' + r.count + ' Spiel(e), Raum-Auswahl: ' +
         (r.roomOptions.join(', ') || 'leer') + ', Kreuzbrett: ' + r.track + ' Lauf-Felder, ' +
         r.house + ' Hausplätze, ' + r.home + ' Zielfelder, Vier gewinnt ' +
         (r.c4Ok ? 'ok' : 'fehlerhaft') + ', Tic-Tac-Toe ' +
         (r.tttOk ? 'ok' : 'fehlerhaft') + ', Kniffel ' +
-        (r.kniffelOk ? 'ok' : 'fehlerhaft') + ' – bitte Seite neu laden.';
+        (r.kniffelOk ? 'ok' : 'fehlerhaft') + ', Mau-Mau ' +
+        (r.mauOk ? 'ok' : 'fehlerhaft') + ' – bitte Seite neu laden.';
   };
   if (!catalogOk) { $('roomCreate').disabled = true; $('roomJoin').disabled = true; }
   renderRoom(); // Warteraum erst zeigen, wenn der Server einen Raum bestaetigt
@@ -4168,6 +4905,12 @@
     bonus: kniffelBonus, sheetTotal: kniffelSheetTotal,
     normalize: normalizeKniffel, actions: kniffelActions,
     preview: kniffelPreview, renderState: renderKniffelState };
+  window.FLIVANTO_GAMES_ROOM.mauMau = { suits: MAU_SUITS, ranks: MAU_RANKS,
+    parseCard: mauParseCard, cardLabel: mauCardLabel, suitLabel: mauSuitLabel,
+    cardFace: mauCardFace, cardBack: mauCardBack, normalize: normalizeMau,
+    legal: mauLegal, actionFor: mauActionFor, isOwnAction: mauIsOwnAction,
+    lastMoveText: mauLastMoveText, preview: mauPreview,
+    renderState: renderMauState };
   window.FLIVANTO_GAMES_ROOM.morph = { setHtml: setHtml, setText: setText };
   window.FLIVANTO_GAMES_ROOM.avatar = { safeAvatarUrl: safeAvatarUrl,
     avatarHtml: avatarHtml, seatPerson: seatPerson, botName: botName };
@@ -4205,7 +4948,7 @@
       // löschen; ohne je geladenen Stand ehrlich „nicht ladbar“.
       setText(el, lastLiveText
         ? lastLiveText + ' Aktualisierung gerade fehlgeschlagen – das ist der letzte echte Stand.'
-        : 'Live-Stand gerade nicht ladbar. Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe und Kniffel bleiben über Live und Raum erreichbar – einfach nochmal aktualisieren.');
+        : 'Live-Stand gerade nicht ladbar. Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel und Mau-Mau bleiben über Live und Raum erreichbar – einfach nochmal aktualisieren.');
     } finally {
       clearTimeout(t);
       liveInFlight = false;

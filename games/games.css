@@ -813,3 +813,180 @@ body{padding-top:calc(18px + env(safe-area-inset-top))}
  .kniffel-sheetwrap{overflow:visible}
  .kniffel-sheet{min-width:0}
 }
+
+/* Mau-Mau (Snapshot 59): Karten-Tisch, Hand-Faecher, Stapel.
+   Karten original in CSS (Ecken, Augenmuster, Rueckenmuster),
+   keine fremden Bilder. Animationen: Legen (just-played),
+   Ziehen (just-drawn), Gegner zieht (mau-pulse), Mau-Ruf. */
+.mau-banner{color:#9fd8ff;font-weight:700}
+.mau-alert{margin:4px 0;padding:9px 12px;border-radius:14px;font-weight:700;
+ background:#ff2e5526;border:1px solid #ff2e5588;color:#ffd7de;line-height:1.45}
+.mau-alert.wish{background:#ffd60a22;border-color:#ffd60a88;color:#fff3bf}
+.mau-opponents{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.mau-opponent{display:grid;justify-items:center;gap:5px;flex:1 1 140px;
+ background:#ffffff10;border:1px solid #ffffff26;border-radius:16px;
+ padding:9px 8px;text-align:center;transition:border-color .2s,box-shadow .2s}
+.mau-opponent.active{border-color:#2ee66b;box-shadow:0 0 0 2px #2ee66b66,0 0 18px #2ee66b44}
+.mau-opponent.mau-pulse{animation:mauPulse .9s ease}
+.mau-opponent .person{justify-content:center;font-size:13px;font-weight:700}
+.mau-backs{display:flex;justify-content:center;min-height:52px;padding-left:14px}
+.mau-mini-back{display:block;width:36px;margin-left:-14px;transform:rotate(calc((var(--bi) - 2) * 4deg));
+ filter:drop-shadow(0 4px 6px #0009)}
+.mau-count{font-size:13px;color:#d8d2ff}
+.mau-badge{color:#ffd60a;animation:mauShout .7s ease}
+.mau-table{display:flex;align-items:flex-start;justify-content:center;gap:clamp(14px,6vw,44px);
+ margin:10px 0 4px;padding:18px 10px 12px;border-radius:22px;
+ background:radial-gradient(ellipse at 50% 38%,#1d7a4d,#14532d 58%,#0b3d20);
+ border:2px solid #ffffff2e;box-shadow:inset 0 0 0 6px #00000022,inset 0 14px 34px #00000055,0 12px 28px #0009}
+.mau-pile-wrap{display:grid;justify-items:center;gap:7px}
+.mau-pile{position:relative;width:clamp(74px,21vw,104px);aspect-ratio:5/7;
+ background:transparent;border:0;padding:0;font-family:inherit;color:#fff;
+ -webkit-tap-highlight-color:transparent;touch-action:manipulation}
+.mau-pile .mau-cardface,.mau-pile .mau-cardback{position:absolute;inset:0}
+.mau-stack{position:absolute;inset:0}
+.mau-stack .mau-cardback{position:absolute;inset:0}
+.mau-stack .mau-cardback:nth-child(1){transform:translate(-5px,5px) rotate(-4deg)}
+.mau-stack .mau-cardback:nth-child(2){transform:translate(4px,3px) rotate(3deg)}
+.mau-draw.can{cursor:pointer}
+.mau-draw.can .mau-stack{animation:mauDrawGlow 1.15s ease-in-out infinite alternate}
+.mau-draw:not(:disabled):hover,.mau-draw:not(:disabled):focus-visible{outline:none}
+.mau-draw:not(:disabled):hover .mau-stack,.mau-draw:not(:disabled):focus-visible .mau-stack{
+ transform:translateY(-6px) scale(1.04)}
+.mau-draw:disabled{cursor:default;opacity:1}
+.mau-discard{filter:drop-shadow(0 10px 14px #000a)}
+.mau-discard.just-played{animation:mauPlayed .85s cubic-bezier(.2,.9,.3,1.2)}
+.mau-pile-count{position:absolute;right:-10px;top:-10px;z-index:3;min-width:30px;
+ padding:4px 7px;border-radius:999px;background:#17102e;border:2px solid #fff;
+ font-size:13px;font-weight:900;box-shadow:0 4px 10px #0009}
+.mau-pile-label{font-size:13px;font-weight:800;color:#eafff2;text-shadow:0 1px 3px #0009}
+.mau-suit-now{display:grid;justify-items:center;gap:2px;align-self:center;
+ background:#ffffff1c;border:1px solid #ffffff44;border-radius:16px;
+ padding:10px 12px;color:#fff;text-align:center}
+.mau-suit-now>span{font-size:34px;line-height:1}
+.mau-suit-now.red>span{color:#ff5c7a}
+.mau-suit-now small{font-size:11.5px;line-height:1.35;color:#d8d2ff}
+.mau-rules-chips{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin:6px 0}
+.mau-rules-chips span{background:#ffffff10;border:1px solid #ffffff26;
+ border-radius:999px;padding:5px 10px;font-size:12.5px;color:#d8d2ff}
+.mau-rules-chips strong{color:#ffd60a}
+.mau-wish{margin:8px 0;padding:12px;border-radius:18px;text-align:center;
+ background:#ffd60a1c;border:2px solid #ffd60a88;animation:mauShout .45s ease}
+.mau-wish p{margin:0 0 10px}
+.mau-wish-btns{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;align-items:center}
+.mau-wish-btn{display:grid;justify-items:center;gap:1px;min-width:76px;min-height:64px;
+ padding:8px 10px;border-radius:14px;border:2px solid #17102e;cursor:pointer;
+ background:linear-gradient(160deg,#fff,#e9e4ff);color:#17102e;
+ font-family:inherit;font-size:14px;font-weight:900;
+ box-shadow:0 6px 14px #0008;transition:transform .15s ease,box-shadow .15s ease;
+ -webkit-tap-highlight-color:transparent;touch-action:manipulation}
+.mau-wish-btn span{font-size:28px;line-height:1}
+.mau-wish-btn.red{color:#d90429}
+.mau-wish-btn:hover,.mau-wish-btn:focus-visible{transform:translateY(-5px) scale(1.05);
+ box-shadow:0 0 0 3px #2ee66b,0 12px 20px #0009;outline:none}
+.mau-shout{margin:8px 0 2px;text-align:center;font-size:22px;font-weight:900;
+ color:#ffd60a;text-shadow:0 2px 10px #0009;animation:mauShout .7s ease}
+.mau-hand-head{margin:10px 0 0;text-align:center;font-size:15px}
+.mau-legal-hint{color:#2ee66b;font-weight:800}
+.mau-hand{display:flex;justify-content:center;align-items:flex-end;
+ padding:34px 6px 12px;min-height:158px;overflow:visible}
+.mau-handcard{position:relative;flex:0 0 auto;width:var(--cardw,clamp(60px,17.5vw,86px));
+ aspect-ratio:5/7;background:transparent;border:0;padding:0;cursor:pointer;
+ font-family:inherit;-webkit-tap-highlight-color:transparent;touch-action:none;
+ transform:rotate(var(--rot,0deg)) translateY(var(--arc,0px));
+ transform-origin:50% 115%;
+ transition:transform .22s ease,filter .22s ease;
+ filter:drop-shadow(0 8px 10px #000a)}
+.mau-handcard + .mau-handcard{margin-left:calc(-1 * var(--overlap,34px))}
+.mau-handcard .mau-cardface{position:absolute;inset:0}
+.mau-handcard:disabled{cursor:default;filter:brightness(.72) saturate(.75) drop-shadow(0 8px 10px #000a)}
+.mau-handcard.legal{transform:rotate(var(--rot,0deg)) translateY(calc(var(--arc,0px) - 16px));
+ filter:drop-shadow(0 0 10px #2ee66b) drop-shadow(0 12px 12px #000a)}
+.mau-handcard.legal .mau-cardface{box-shadow:inset 0 0 0 3px #2ee66b,0 0 18px #2ee66bcc}
+.mau-handcard.legal:hover,.mau-handcard.legal:focus-visible{
+ transform:rotate(var(--rot,0deg)) translateY(calc(var(--arc,0px) - 30px)) scale(1.07);
+ z-index:55!important;outline:none}
+.mau-handcard.selected{transform:rotate(var(--rot,0deg)) translateY(calc(var(--arc,0px) - 36px)) scale(1.08);z-index:56!important}
+.mau-handcard.dragging{transition:none;z-index:60!important}
+.mau-handcard.just-drawn{animation:mauDrawn .85s cubic-bezier(.2,.9,.3,1.15)}
+.mau-actions{justify-content:center}
+.mau-cardface{position:relative;display:block;width:100%;height:100%;
+ border-radius:9%/6.5%;border:1px solid #00000038;
+ background:linear-gradient(155deg,#ffffff,#f3efe4 62%,#e7dfca);
+ color:#17102e;box-shadow:inset 0 0 0 2px #ffffff,inset 0 -8px 14px #00000014;
+ overflow:hidden}
+.mau-cardface.red{color:#d90429}
+.mau-cardface.mau-unknown,.mau-cardface.mau-empty{display:flex;align-items:center;
+ justify-content:center;background:#ffffff22;color:#fff;border:2px dashed #ffffff66}
+.mau-face-big{font-size:34px}
+.mau-corner{position:absolute;display:grid;justify-items:center;line-height:1.02;
+ font-size:clamp(13px,4.4vw,19px);z-index:2}
+.mau-corner b{font-weight:900}
+.mau-corner i{font-style:normal;font-size:.92em}
+.mau-corner.tl{left:7%;top:5%}
+.mau-corner.br{right:7%;bottom:5%;transform:rotate(180deg)}
+.mau-pips i{position:absolute;transform:translate(-50%,-50%);font-style:normal;
+ font-size:clamp(15px,5vw,24px);line-height:1}
+.mau-face-ass{position:absolute;inset:0;display:flex;align-items:center;
+ justify-content:center;font-size:clamp(46px,14vw,72px);line-height:1;
+ text-shadow:0 3px 8px #00000033}
+.mau-face-royal{position:absolute;inset:0;display:grid;place-content:center;
+ justify-items:center;gap:2px}
+.mau-royal-ring{display:flex;align-items:center;justify-content:center;
+ width:clamp(38px,11vw,56px);aspect-ratio:1;border-radius:50%;
+ border:3px double currentColor;font-size:clamp(24px,7vw,36px);font-weight:900;
+ background:#ffd60a30}
+.mau-royal-suit{font-size:clamp(20px,6vw,30px);line-height:1}
+.mau-cardback{position:relative;display:block;width:100%;height:100%;
+ aspect-ratio:5/7;border-radius:9%/6.5%;border:2px solid #fff;
+ background:repeating-linear-gradient(45deg,#7b2ff7 0 7px,#5b1ec4 7px 14px),
+  linear-gradient(160deg,#9d4edd,#3c096c);
+ box-shadow:inset 0 0 0 4px #ffffffcc,inset 0 0 22px #00000066;overflow:hidden}
+.mau-back-mark{position:absolute;inset:0;display:flex;align-items:center;
+ justify-content:center;font-size:clamp(20px,6vw,32px);
+ filter:drop-shadow(0 2px 4px #000a)}
+.mau-mini-back .mau-cardback{border-width:1.5px}
+.mau-mini-back .mau-back-mark{font-size:15px}
+.pv-mau{display:grid;justify-items:center;gap:8px;width:min(340px,100%)}
+.pv-mau-fan{display:flex;justify-content:center;padding:14px 0 2px}
+.pv-mau-card{display:block;width:62px;aspect-ratio:5/7;transform:rotate(var(--rot,0deg));
+ transform-origin:50% 115%;filter:drop-shadow(0 7px 9px #000a)}
+.pv-mau-card + .pv-mau-card{margin-left:-22px}
+.pv-mau-card .mau-cardface{height:100%}
+.pv-mau-card .mau-corner{font-size:12px}
+.pv-mau-card .mau-pips i{font-size:14px}
+.pv-mau-card .mau-face-ass{font-size:40px}
+.pv-mau-card .mau-royal-ring{width:34px;font-size:21px}
+.pv-mau-card .mau-royal-suit{font-size:17px}
+.pv-mau-piles{display:flex;gap:26px}
+.pv-mau-pile{display:grid;justify-items:center;gap:4px;width:52px;font-size:12px;color:#b9b3d9}
+.pv-mau-pile .mau-cardface,.pv-mau-pile .mau-cardback{height:73px}
+.pv-mau-pile .mau-corner{font-size:11px}
+.pv-mau-pile .mau-royal-ring{width:28px;font-size:17px}
+.pv-mau-pile .mau-royal-suit{font-size:14px}
+@keyframes mauPlayed{0%{transform:translateY(-46px) rotate(-13deg) scale(1.14);opacity:.35}
+ 55%{transform:translateY(4px) rotate(3deg) scale(1.03);opacity:1}
+ 100%{transform:translateY(0) rotate(0) scale(1)}}
+@keyframes mauDrawn{0%{transform:translateY(-64px) rotate(var(--rot,0deg)) scale(.8);opacity:0}
+ 60%{opacity:1}100%{transform:rotate(var(--rot,0deg)) translateY(var(--arc,0px)) scale(1)}}
+@keyframes mauPulse{0%,100%{box-shadow:0 0 0 0 #9d4edd00}
+ 35%{box-shadow:0 0 0 3px #9d4edd,0 0 22px #9d4edd;transform:translateY(-4px)}}
+@keyframes mauShout{0%{transform:scale(.6);opacity:0}
+ 55%{transform:scale(1.14);opacity:1}100%{transform:scale(1)}}
+@keyframes mauDrawGlow{from{filter:drop-shadow(0 0 3px #2ee66b88)}
+ to{filter:drop-shadow(0 0 15px #2ee66b)}}
+@media(max-width:430px){
+ .mau-hand{min-height:142px;padding-top:30px}
+ .mau-opponent{flex-basis:118px}
+ .mau-suit-now{padding:8px}
+ .mau-suit-now>span{font-size:26px}
+}
+@media(prefers-reduced-motion:reduce){
+ .mau-handcard,.mau-opponent,.mau-wish-btn{transition:none}
+ .mau-discard.just-played,.mau-handcard.just-drawn,.mau-opponent.mau-pulse,
+ .mau-shout,.mau-badge,.mau-wish,.mau-draw.can .mau-stack{animation:none}
+}
+@media print{
+ .mau-actions,.mau-wish,.mau-rules-chips{display:none!important}
+ .mau-table{background:#fff;border-color:#999;box-shadow:none}
+}
+.mau-handcard.drawn .mau-cardface{box-shadow:inset 0 0 0 3px #ffd60a,0 0 16px #ffd60a99}
