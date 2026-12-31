@@ -1,5 +1,5 @@
 // Flivanto Selbst-Aktualisierung: Version bei jedem Release erhöhen.
-const VERSION='2027.01.01-84';
+const VERSION='2027.01.01-85';
 const CACHE='flivanto-'+VERSION;
 const CORE=['/','/index.html','/manifest.webmanifest','/logo.svg','/icon.svg','/icon-maskable.svg'];
 self.addEventListener('install',e=>{
