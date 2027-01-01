@@ -1,3 +1,10 @@
+// Snapshot 123 / KI9 (7781-7790, Version 2027.01.01-119):
+// activeEffectsFor gechunked (D1-Bind-Limit 100: >100 Nutzer
+// in Discover/Nearby/Inbox/Live war 503 bzw. still keine
+// Effekte), entfernte Aliase erstes Segment normalisiert
+// ehrlich 410 (filterkamera/greenscreen/wallpaper/youtub3/
+// filt3r/shortss u. a. war DB-503; Nutzername-Segmente und
+// echte Routen unberuehrt).
 // Snapshot 122 / KI9 (7681-7690, Version 2027.01.01-118):
 // Dating-Flags wie app.js/chatrooms strictFlag - Bot 'yes'/2/
 // 'enabled' war in Discover/Nearby/Swipe KEIN Bot (zeigte sich
@@ -3019,10 +3026,17 @@ async function activeEffectsFor(env,userIds){
  const out=new Map(ids.map(id=>[id,{premium:false,profile_effects:[],profile_boost:false,dating_boost:false,video_boost:false,live_effects:[]}]));
  if(!ids.length)return out;
  await ensureShopTables(env);
- const rows=await env.DB.prepare(`SELECT user_id,item_id,category FROM user_entitlements
-   WHERE user_id IN (${ids.map(()=>'?').join(',')}) AND quantity>0
-     AND (expires_at IS NULL OR expires_at>datetime('now'))`).bind(...ids).all();
- for(const r of rows.results||[]){
+ // 123/7785: D1-Bind-Limit 100 - Discover/Nearby/Inbox/Live mit
+ // >100 Nutzern sprengten IN(...) (503 bzw. .catch ohne Effekte).
+ const rows123=[];
+ for(let i123=0;i123<ids.length;i123+=50){
+  const chunk123=ids.slice(i123,i123+50);
+  const part123=await env.DB.prepare(`SELECT user_id,item_id,category FROM user_entitlements
+   WHERE user_id IN (${chunk123.map(()=>'?').join(',')}) AND quantity>0
+     AND (expires_at IS NULL OR expires_at>datetime('now'))`).bind(...chunk123).all();
+  rows123.push(...(part123.results||[]));
+ }
+ for(const r of rows123){
    const e=out.get(r.user_id);if(!e)continue;
    // Snapshot 68 (KI8, 2276): Effekt-IDs oeffentlich nur aus dem
    // Katalog - Altbestand-Item-IDs (Bidi/Verbotenes) nie roh raus.
@@ -4261,7 +4275,8 @@ async function handleLive(request,env,url,path){
    :typeof body.live_session_id==='string'&&body.live_session_id?body.live_session_id
    :url.searchParams.get('room_id')||'').slice(0,80);
  if(path==='youtube/saved'||path.startsWith('youtube/')||path==='youtube')
-  return json({ok:false,code:'youtube_removed',error:'Der YouTube-Bereich wurde entfernt. Suche, Link einfügen und Merken gibt es nicht mehr. Es wurde nichts geprüft oder gespeichert.'},410); // 115
+  return json({ok:false,code:'youtube_removed',error:'Der YouTube-Bereich wurde entfernt. Suche, Link einfügen und Merken gibt es nicht mehr. Es wurde nichts geprüft oder gespeichert.'},410);
+
  if(request.method==='POST'&&path==='live/start'){
   {const rl=await liveRate(env,me,'start',10);if(rl)return rl}
   // Snapshot 75 (KI8, 2971): Titel/force_new strikt - Array-Titel
@@ -5824,6 +5839,25 @@ async function handleApiRequest(context){
    ||/^(ytmusic|you-tube|ytube|youtubevideos|ytvideos|myyoutube|youtu\.be|ytshorts|yt-shorts)\d*(\/|$|[-_.+])/.test(gone111) // 118: ytshorts2
    ||gone111.split('/').some(seg=>/(?:youtube|youtu\.be)/.test(seg)||/^(?:yt|ytmusic|ytube|ytvideos|ytshorts)\d*$/.test(seg))) // 118 ytshorts-Segment // 117/116
   return json({ok:false,code:'youtube_removed',error:'Der YouTube-Bereich wurde entfernt. Suche, Link einfügen und Merken gibt es nicht mehr. Es wurde nichts geprüft oder gespeichert.'},410);
+ // 123/7786: entferntes erstes Segment normalisiert (Trenner raus,
+ // Leet 0/1/3/4, Ziffern-Suffix raus) ehrlich 410 statt DB-503:
+ // filterkamera/filtergesicht/greenscreen/chromakey/wallpaper/
+ // hintergrund/backgrounds/beautymode/youtub3/filt3r/vorlag3n/
+ // eff3kt/shortss/filterr/templatee. Nur erstes Segment, damit
+ // Nutzername-Segmente (users/filterkamera) Profil bleiben.
+ {const seg123=(gone111.split('/')[0]||'').replace(/[-_.+]/g,'')
+   .replace(/0/g,'o').replace(/1/g,'i').replace(/3/g,'e').replace(/4/g,'a')
+   .replace(/\d+$/,'');
+  if(['youtube','yt','shorts','shortss','filter','filters','filterr',
+      'filterkamera','filtercamera','filtergesicht','filterface',
+      'vorlage','vorlagen','template','templates','templatee',
+      'effekt','effekte','effect','effects','sticker','stickers',
+      'overlay','overlays','transition','transitions','uebergang',
+      'uebergaenge','beautymode','greenscreen','chromakey','chroma',
+      'wallpaper','wallpapers','hintergrund','hintergruende',
+      'background','backgrounds','gesichtsfilter','facefilter',
+      'beautyfilter'].includes(seg123))
+   return json({ok:false,code:'youtube_templates_removed',error:'Vorlagen, Filter, Effekte und Hintergründe gibt es in Flivanto nicht. Der YouTube-Bereich wurde komplett entfernt. Es wurde nichts geprüft oder gespeichert.'},410);}
  // 112 (6683): Text ausserhalb Live/Spiele ehrlich voice_only
  // auch unter den uebrigen Alt-Praefixen (war 404 nach Auth).
  // Nur Mutationen mit Text-Segment; GET, Voice, Live, Spiele,

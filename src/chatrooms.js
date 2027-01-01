@@ -1,3 +1,10 @@
+// Snapshot 123 (KI9, 7781-7790), Version 2027.01.01-119:
+// D1-Bind-Limit (100): Mitglieder-Vorschau/Gruppen-Mitglieder-
+// Lookup gechunked (>100 Gruppen bzw. >98 Mitglieder war 503),
+// Sortierung als Instant (julianday/Epoch statt lexikalisch:
+// 'T09:00Z' stand ueber ' 10:00'), Raumlisten-Unread nur
+// gueltige Voice wie WhatsApp (Alt-Text zaehlte, Read setzte
+// nur Text-Wasserzeichen). ETag schwach/stark geprueft ok.
 // Snapshot 122 (KI9, 7681-7690), Version 2027.01.01-118:
 // WhatsApp-ETag quotiert-Gross/Weak-klein anerkannt (304 statt
 // 200), Offset bis 10000 (next_offset>1000 war Sackgasse 400).
@@ -2330,12 +2337,16 @@ const ROOM_SELECT = `
            WHERE m.room_id=r.id AND m.role IN ('creator','moderator','member')
              AND ${'ELIGIBLE_MU'}) AS member_count,
          (SELECT m.role FROM chat_room_members m WHERE m.room_id=r.id AND m.user_id=?) AS my_role,
-         (SELECT COUNT(*) FROM chat_room_messages msg
+         (SELECT COUNT(*) FROM chatroom_voice_messages msg
             JOIN chat_room_members mm ON mm.room_id=r.id AND mm.user_id=?
               AND mm.role IN ('creator','moderator','member')
             JOIN users su ON su.id=msg.sender_id
-           WHERE msg.room_id=r.id AND msg.id>mm.last_read_message_id
+           WHERE msg.room_id=r.id
+             AND msg.id>COALESCE(mm.last_read_voice_id,0)
              AND msg.sender_id<>? AND msg.deleted_at IS NULL
+             AND msg.mime IN ('audio/webm','audio/ogg','audio/mp4')
+             AND msg.duration_ms BETWEEN 500 AND 120000
+             AND msg.byte_size BETWEEN 512 AND 1000000
              AND (${'ELIGIBLE_SU'} OR ?=1)
              AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id=? AND b.blocked_id=msg.sender_id)
              AND (mm.role IN ('creator','moderator') OR ?=1
@@ -3795,7 +3806,7 @@ async function handleChatRoomsInner(request, env, path) {
                   AND (${eligibleSql('su')} OR v2.sender_id=?)
                   AND NOT EXISTS (SELECT 1 FROM blocks bk
                     WHERE bk.blocker_id=? AND bk.blocked_id=v2.sender_id)
-                ORDER BY v2.id DESC LIMIT 1)
+                ORDER BY COALESCE(julianday(v2.created_at),0) DESC, v2.id DESC LIMIT 1)
              LEFT JOIN users su ON su.id=lv.sender_id
             WHERE (${eligibleSql('cu')} OR r.creator_id=? OR ?=1)
               AND (?=1 OR r.creator_id=? OR NOT EXISTS
@@ -3804,8 +3815,9 @@ async function handleChatRoomsInner(request, env, path) {
               AND (?=1 OR NOT EXISTS (SELECT 1 FROM blocks bk
                     WHERE (bk.blocker_id=? AND bk.blocked_id=r.creator_id)
                        OR (bk.blocker_id=r.creator_id AND bk.blocked_id=?)))
-            ORDER BY COALESCE(lv.created_at,r.created_at) DESC,
-                     COALESCE(lv.id,0) DESC,r.id DESC -- 121/7582 wie JS-Sort
+            ORDER BY COALESCE(julianday(lv.created_at),
+                       julianday(r.created_at),0) DESC,
+                     COALESCE(lv.id,0) DESC,r.id DESC -- 123 Instant, 121 Tiebreak
             LIMIT ?`)
           .bind(me.id, me.id, me.id, me.id, me.id, me.id,
             me.id, mainOn, mainOn, me.id, me.id,
@@ -3821,20 +3833,29 @@ async function handleChatRoomsInner(request, env, path) {
           const ids = rows.map(r => r.id);
           // 117/7162: Vorschau je Raum (max. 50), nicht global
           // LIMIT 1000 - spaete Raeume zeigten sonst 0 Mitglieder.
-          const mem = await env.DB.prepare(
-            `SELECT room_id,role,user_id,username,display_name,
-                    avatar_url,is_test_bot FROM (
-               SELECT mm.room_id,mm.role,u.id AS user_id,u.username,
-                      u.display_name,u.avatar_url,u.is_test_bot,
-                      ROW_NUMBER() OVER (PARTITION BY mm.room_id
-                        ORDER BY CASE mm.role WHEN 'creator' THEN 0
-                          WHEN 'moderator' THEN 1 ELSE 2 END,u.id) AS rn
-                 FROM chat_room_members mm JOIN users u ON u.id=mm.user_id
-                WHERE mm.room_id IN (${ids.map(() => '?').join(',')})
-                  AND mm.role IN ('creator','moderator','member')
-                  AND (${eligibleSql('u')} OR u.id=?))
-              WHERE rn<=50 ORDER BY room_id,rn`).bind(...ids, me.id).all();
-          for (const x of mem.results || []) {
+          // 123/7781: D1 erlaubt max. 100 Bind-Parameter - bei
+          // >99 Gruppen (limit=100+fetchN+1) sprengte IN(...) das
+          // Limit und die ganze Liste war ehrlich-aber-falsch 503.
+          const memRows123 = [];
+          for (let i123 = 0; i123 < ids.length; i123 += 50) {
+            const chunk123 = ids.slice(i123, i123 + 50);
+            const mem = await env.DB.prepare(
+              `SELECT room_id,role,user_id,username,display_name,
+                      avatar_url,is_test_bot FROM (
+                 SELECT mm.room_id,mm.role,u.id AS user_id,u.username,
+                        u.display_name,u.avatar_url,u.is_test_bot,
+                        ROW_NUMBER() OVER (PARTITION BY mm.room_id
+                          ORDER BY CASE mm.role WHEN 'creator' THEN 0
+                            WHEN 'moderator' THEN 1 ELSE 2 END,u.id) AS rn
+                   FROM chat_room_members mm JOIN users u ON u.id=mm.user_id
+                  WHERE mm.room_id IN (${chunk123.map(() => '?').join(',')})
+                    AND mm.role IN ('creator','moderator','member')
+                    AND (${eligibleSql('u')} OR u.id=?))
+                WHERE rn<=50 ORDER BY room_id,rn`)
+              .bind(...chunk123, me.id).all();
+            memRows123.push(...(mem.results || []));
+          }
+          for (const x of memRows123) {
             if (!membersByRoom.has(x.room_id)) membersByRoom.set(x.room_id, []);
             const arr = membersByRoom.get(x.room_id);
             if (arr.length < 50) arr.push(waPerson(x.user_id, x.username,
@@ -3884,7 +3905,7 @@ async function handleChatRoomsInner(request, env, path) {
                 WHERE ((v.sender_id=? AND v.receiver_id=u.id)
                     OR (v.sender_id=u.id AND v.receiver_id=?))
                   AND v.deleted_at IS NULL AND ${validVoiceSql('v.')}
-                ORDER BY v.id DESC LIMIT 1)
+                ORDER BY COALESCE(julianday(v.created_at),0) DESC, v.id DESC LIMIT 1)
             WHERE u.id<>? AND ${eligibleSql('u')} -- 116/7061 leerer Einzel-Chat wie Gruppe/Dating sichtbar
               AND EXISTS (SELECT 1 FROM follows f1
                            WHERE f1.follower_id=? AND f1.following_id=u.id)
@@ -3893,8 +3914,8 @@ async function handleChatRoomsInner(request, env, path) {
               AND NOT EXISTS (SELECT 1 FROM blocks bk
                     WHERE (bk.blocker_id=? AND bk.blocked_id=u.id)
                        OR (bk.blocker_id=u.id AND bk.blocked_id=?))
-            ORDER BY COALESCE(lv.created_at,'1970-01-01') DESC,
-                     COALESCE(lv.id,0) DESC,u.id DESC LIMIT ?`) // 116 leer unten, 121/7582 Tiebreak wie JS (leere Chats)
+            ORDER BY COALESCE(julianday(lv.created_at),0) DESC,
+                     COALESCE(lv.id,0) DESC,u.id DESC LIMIT ?`) // 123 Instant
           .bind(me.id, me.id, me.id, me.id, me.id, me.id,
             me.id, me.id, fetchN + 1).all();
         if ((results || []).length > fetchN) hasMore = true;
@@ -3936,7 +3957,7 @@ async function handleChatRoomsInner(request, env, path) {
                   AND v.receiver_id IN (mt.user_a_id,mt.user_b_id)
                   AND v.sender_id<>v.receiver_id
                   AND ${validVoiceSql('v.')}
-                ORDER BY v.id DESC LIMIT 1)
+                ORDER BY COALESCE(julianday(v.created_at),0) DESC, v.id DESC LIMIT 1)
             WHERE mt.unmatched_at IS NULL
               AND (mt.user_a_id=? OR mt.user_b_id=?) AND u.id<>?
               AND ${eligibleSql('u')}
@@ -3944,8 +3965,9 @@ async function handleChatRoomsInner(request, env, path) {
               AND NOT EXISTS (SELECT 1 FROM blocks bk
                     WHERE (bk.blocker_id=? AND bk.blocked_id=u.id)
                        OR (bk.blocker_id=u.id AND bk.blocked_id=?))
-            ORDER BY COALESCE(lv.created_at,mt.created_at) DESC,
-                     COALESCE(lv.id,0) DESC,mt.id DESC -- 121/7582
+            ORDER BY COALESCE(julianday(lv.created_at),
+                       julianday(mt.created_at),0) DESC,
+                     COALESCE(lv.id,0) DESC,mt.id DESC -- 123 Instant
             LIMIT ?`)
           .bind(me.id, me.id, me.id, me.id, me.id, me.id, me.id,
             // 117/7161: Gate erst nach SQL - Kandidaten holen,
@@ -3991,8 +4013,18 @@ async function handleChatRoomsInner(request, env, path) {
       // 118/7261: stabile Reihenfolge auch bei gleicher Zeit/ohne
       // Voice (leere Chats) - sonst sprang die Liste je Poll und
       // Offset-Seiten konnten Eintraege doppelt/nie zeigen.
+      // 123/7783: Instant statt String - '2027-01-01T09:00:00Z'
+      // sortierte lexikalisch ueber '2027-01-01 10:00:00' (T > ' '),
+      // Offset-Zeiten ebenso falsch. Ohne Zone = UTC (DB-Format).
+      const epoch123 = v => {
+        if (!v) return 0;
+        let t = String(v).trim().replace(' ', 'T');
+        if (/^\d{4}-\d{2}-\d{2}$/.test(t)) t += 'T00:00:00Z';
+        else if (!/(Z|[+-]\d{2}:?\d{2})$/i.test(t)) t += 'Z';
+        const n = Date.parse(t);
+        return Number.isFinite(n) ? n : 0; };
       chats.sort((a, b) =>
-        String(b.last_at || '').localeCompare(String(a.last_at || ''))
+        (epoch123(b.last_at) - epoch123(a.last_at))
         || ((b.last_voice?.id || 0) - (a.last_voice?.id || 0))
         || String(a.type).localeCompare(String(b.type))
         || ((b.id || 0) - (a.id || 0)));
@@ -4234,15 +4266,21 @@ async function handleChatRoomsInner(request, env, path) {
         }
         let memberRows;
         try {
-          const found = await env.DB.prepare(
-            `SELECT u.id,u.username,u.display_name,u.avatar_url,u.is_test_bot
-               FROM users u WHERE u.id IN (${memberIds.map(() => '?').join(',')})
-                AND ${eligibleSql('u')}
-                AND NOT EXISTS (SELECT 1 FROM blocks bk
-                      WHERE (bk.blocker_id=? AND bk.blocked_id=u.id)
-                         OR (bk.blocker_id=u.id AND bk.blocked_id=?))`)
-            .bind(...memberIds, me.id, me.id).all();
-          memberRows = found.results || [];
+          // 123/7782: >98 Mitglieder sprengten das D1-Bind-Limit
+          // (100) - erlaubte 199er-Gruppe war immer 503. Chunken.
+          memberRows = [];
+          for (let i123 = 0; i123 < memberIds.length; i123 += 50) {
+            const chunk123 = memberIds.slice(i123, i123 + 50);
+            const found = await env.DB.prepare(
+              `SELECT u.id,u.username,u.display_name,u.avatar_url,u.is_test_bot
+                 FROM users u WHERE u.id IN (${chunk123.map(() => '?').join(',')})
+                  AND ${eligibleSql('u')}
+                  AND NOT EXISTS (SELECT 1 FROM blocks bk
+                        WHERE (bk.blocker_id=? AND bk.blocked_id=u.id)
+                           OR (bk.blocker_id=u.id AND bk.blocked_id=?))`)
+              .bind(...chunk123, me.id, me.id).all();
+            memberRows.push(...(found.results || []));
+          }
         } catch (e) { return waUnavailable(); }
         if (memberRows.length !== memberIds.length)
           return fail(400, 'invalid_members',
@@ -4504,7 +4542,7 @@ async function handleChatRoomsInner(request, env, path) {
             AND NOT EXISTS (SELECT 1 FROM blocks bk
                              WHERE (bk.blocker_id=? AND bk.blocked_id=u.id)
                                 OR (bk.blocker_id=u.id AND bk.blocked_id=?))
-          GROUP BY u.id ORDER BY last_voice_id DESC LIMIT 101`)
+          GROUP BY u.id ORDER BY MAX(COALESCE(julianday(v.created_at),0)) DESC, last_voice_id DESC LIMIT 101`)
         .bind(me.id, me.id, me.id, me.id, me.id, me.id, me.id, me.id).all()
         .catch(() => null);
       if (!results) return unavailable();
@@ -5612,7 +5650,7 @@ async function handleChatRoomsInner(request, env, path) {
           ${mine ? "AND EXISTS (SELECT 1 FROM chat_room_members mm WHERE mm.room_id=r.id AND mm.user_id=? AND mm.role IN ('creator','moderator','member'))" : ''}
           ${like ? `AND (r.name LIKE ? ESCAPE '\\' OR r.description LIKE ? ESCAPE '\\'
                      OR cu.username LIKE ? ESCAPE '\\' OR cu.display_name LIKE ? ESCAPE '\\')` : ''}
-        ORDER BY COALESCE(r.last_message_at,r.created_at) DESC, r.id DESC
+        ORDER BY COALESCE(julianday(r.last_message_at),julianday(r.created_at),0) DESC, r.id DESC
         LIMIT ? OFFSET ?`;
       const globalMod = roleRank(effectiveRole(me)) >= roleRank('moderator') ? 1 : 0;
       const binds = [...roomSelectBinds(me.id, globalMod),
@@ -6732,13 +6770,20 @@ async function handleChatRoomsInner(request, env, path) {
     if (!Number.isSafeInteger(lastRead) || lastRead < 0)
       return fail(400, 'invalid_last_read', 'Ungültige last_read_message_id.');
     // Nur vorwärts, nie über die neueste Nachricht des Raums hinaus.
+    // 123/7784: Raum gelesen = auch Voice gelesen (Unread zaehlt
+    // nur gueltige Voice) - sonst blieb die Badge nach dem
+    // Oeffnen stehen, nur WhatsApp-Read loeschte sie.
     await env.DB.prepare(
       `UPDATE chat_room_members
           SET last_read_message_id=MIN(MAX(last_read_message_id,?),
-              COALESCE((SELECT MAX(id) FROM chat_room_messages WHERE room_id=?),0))
-        WHERE room_id=? AND user_id=?`).bind(lastRead, roomId, roomId, me.id).run();
+              COALESCE((SELECT MAX(id) FROM chat_room_messages WHERE room_id=?),0)),
+              last_read_voice_id=MAX(COALESCE(last_read_voice_id,0),
+              COALESCE((SELECT MAX(id) FROM chatroom_voice_messages WHERE room_id=?),0))
+        WHERE room_id=? AND user_id=?`).bind(lastRead, roomId, roomId, roomId, me.id).run();
     const updated = await myMembership(env, roomId, me.id);
-    return json({ ok: true, last_read_message_id: updated ? updated.last_read_message_id : lastRead });
+    return json({ ok: true, last_read_message_id: updated ? updated.last_read_message_id : lastRead,
+      last_read_voice_id: updated ? (updated.last_read_voice_id || 0) : 0,
+      unread_count: 0 });
   }
 
   // ----- Raumgesperrte auflisten (für Entsperren in der UI) -----

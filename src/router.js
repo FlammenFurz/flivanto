@@ -1,3 +1,17 @@
+// Snapshot 123 / KI7 (7761-7770), Version 2027.01.01-119:
+// ETag konto-gebunden (Dating-Voice/Call-ETag ohne user.id:
+// Konto-Wechsel bekam fremdes 304/mine/other; Router strippt
+// If-None-Match bei Cookie, bindet ETag per SHA-256 an die
+// Session und antwortet 304 nur auf den gebundenen Wert),
+// dating/matches/:id/message|chat|dm|typing|note|sms u. a.
+// ehrlich voice_only (war 503, nur matches/ war abgedeckt),
+// Call-Signal-Check ohne Content-Length-Kappe (Whitespace-
+// Padding >65536 umging s=-Text-Check), SDP o=<Name>/a=label/
+// ssrc-cname + Candidate-Werte (ufrag/raddr/...) kein Text-
+// Kanal, Scrubber normalisiert Alt-o=/a=label und schuetzt
+// SDP-IPs weiter, 410 uebergang/wohnortpro/shortsbeta/
+// filterbeta u. a. Bots nie Dating/Anruf, Standort nur grob
+// Dating/Swipe, Koordinaten nie, Admin versteckt DB.
 // Snapshot 122 / KI9 (7681-7690), Version 2027.01.01-118:
 // dating/matches/:id/voice|call-Alias ans app.js statt Legacy-
 // 404 (LEGACY_PREFIX dating/ schluckte ihn), YouTube youtu-be/
@@ -346,7 +360,7 @@ import { onRequest as handleLegacy } from './legacy.js';
 import { handleChatRooms } from './chatrooms.js';
 import { handleModeration, suspensionGate, sessionUser, suspensionActive } from './moderation.js'; // 103: Gate-Fallback
 import { handleGameVoice } from './game-engine.js'; // Snapshot 89: Spiele-Chat Text ODER Voice
-export const FLIVANTO_VERSION = '2027.01.01-118'; // 122/7690
+export const FLIVANTO_VERSION = '2027.01.01-119'; // 123/7761
 // Snapshot 53 (KI7): profile/avatar|banner|links (+ Bild-GET
 // profile/avatar|banner/<username>) stehen bewusst NICHT in der
 // Legacy-Whitelist - der Vertrag (data_url, eigene Body-Kappen,
@@ -898,7 +912,9 @@ export function scrubCoordinates(value,depth=0){
        // 120/7479: profilelocation/gpsposition/home2town Leak
        // (username bleibt: user nur ohne name-Suffix).
        ||/^(profile|account|member|gps|standort|location|track|city|stadt|ort|geo|position)(location|standort|position|gps|track|town|city|stadt|ort)$/.test(lk.replace(/[\d_]/g,''))
-       ||/^(home|my|current|user|profile)(town|village|gemeinde|location|standort|position|gps|track)$/.test(lk.replace(/[\d_]/g,''));
+       ||/^(home|my|current|user|profile)(town|village|gemeinde|location|standort|position|gps|track)$/.test(lk.replace(/[\d_]/g,''))
+       // 123/7764: wohnortpro/heimatpro/venuepro-Schluessel Leak.
+       ||/^(wohnort|heimatort|aufenthaltsort|wohnstadt|heimatstadt|heimat|umgebung|naehe|nähe|koordinaten|venue|place|district|stadtteil|town|village|gemeinde)(pro|plus|max|go|play|live|beta)$/.test(lk.replace(/[\d_]/g,''));
      // 106/6072: exakte Distanz ist Standort (Triangulation),
      // nur Bucket-Label + eigene max_distance_km-Einstellung bleiben.
     const distKey=(['distance_km','distance_m','distance_metres',
@@ -994,7 +1010,9 @@ export function scrubCoordinates(value,depth=0){
    // ausliefern - s= wird '-' (Standard), Rest faellt weg.
    if(/^v=0\r?\n/.test(value))
      src121=value.split(/(\r?\n)/).map(line=>
-       /^s=/.test(line)?'s=-':/^[iuep]=/.test(line)?'':line).join('');
+       /^s=/.test(line)?'s=-':/^[iuep]=/.test(line)?''
+       :/^a=label:/i.test(line)?'' // 123/7765 Alt-Textkanal
+       :/^o=\S+ /.test(line)?line.replace(/^o=\S+ /,'o=- '):line).join(''); // 123 o=<Name> nie roh, IP bleibt
    // 122/7687: Live-Signale liefern payload als JSON-String
    // ({"sdp":"v=0\\r\\n...a=candidate:...IP..."}) - der 121-
    // Schutz griff nur bei rohem SDP-String, Live-IPs wurden
@@ -1003,7 +1021,8 @@ export function scrubCoordinates(value,depth=0){
    if(/"(sdp|candidate)"\s*:\s*"(v=0|candidate:)/.test(value)){
      src121=value.split(/(\\r\\n|\\n|\r?\n)/).map(line=>{
        if(/^s=/.test(line))return 's=-';
-       if(/^[iuep]=/.test(line))return '';
+       if(/^[iuep]=/.test(line)||/^a=label:/i.test(line))return ''; // 123/7765
+       if(/^o=\S+ /.test(line))line=line.replace(/^o=\S+ /,'o=- ');
        if(!/^(a=candidate:|candidate:|[oc]=IN IP[46] |o=- \S+ \d+ IN IP[46] |\{?"candidate"\s*:\s*"candidate:)/.test(line))return line;
        return line.replace(/(?<![0-9A-Za-z.])(?:\d{1,3}\.){3}\d{1,3}(?![0-9.])|(?<![0-9A-Za-z:])(?:[0-9a-fA-F]{0,4}:){2,7}[0-9a-fA-F]{0,4}(?![0-9A-Za-z_:])/g,
          m=>{if(m.includes('.')&&!m.split('.').every(o=>Number(o)<=255))return m;
@@ -1114,6 +1133,7 @@ export async function handleRequest(request,env){
  // 98: Security-Header + Koordinaten-Scrub + Retry-After zentral
  // fuer JEDE Antwort (auch Gate/Health/Firewall, die frueher am
  // Header-/Scrub-Pfad vorbeiliefen).
+ let etagInm123=null,etagCookie123=null; // 123/7762 s. unten
  const finalize=async(response)=>{
    // 109/6378: JEDER 500 ehrlich 503 statt 'Interner Fehler' -
    // auch fremde Codes/Texte (server_error, Text-500), nicht nur
@@ -1229,12 +1249,49 @@ export async function handleRequest(request,env){
      if(clean117!==loc117)headers.set('location',clean117);}
    if(response.status===405&&!headers.has('allow'))headers.set('allow','GET, POST, PUT, PATCH, DELETE, HEAD');
    if(response.status===429&&!headers.has('retry-after'))headers.set('retry-after','60');
+   // 123/7762: ETag an die Session binden. Dating-Voice/Call-
+   // ETags enthalten match_id+Cursor, aber kein Konto - nach
+   // Konto-Wechsel (oder beim anderen Match-Teilnehmer) gab
+   // der Handler 304 und der Client behielt den fremden Body
+   // (mine/other falsch). If-None-Match wurde unten vor dem
+   // Handler gestrippt; hier zaehlt nur der gebundene Wert
+   // (Body-etag allein gibt nie 304, '*' auch nicht).
+   if(etagCookie123&&response.status===200&&headers.has('etag')){
+     try{
+       const raw123=headers.get('etag');
+       const digest123=await crypto.subtle.digest('SHA-256',
+         new TextEncoder().encode(raw123+'|'+etagCookie123));
+       const bound123='"'+[...new Uint8Array(digest123)]
+         .map(b=>b.toString(16).padStart(2,'0')).join('').slice(0,32)+'"';
+       const inm123=(etagInm123||'').split(',')
+         .map(x=>x.trim().replace(/^W\//,''));
+       if(inm123.includes(bound123)){
+         headers.delete('content-type');headers.delete('content-length');
+         headers.set('etag',bound123);
+         return new Response(null,{status:304,headers});}
+       headers.set('etag',bound123);
+     }catch(e){headers.delete('etag');} // ohne Hash kein 304-Risiko
+   }
    return scrubJsonResponse(new Response(response.body,{status:response.status,statusText:response.statusText,headers}));};
  // Snapshot 58 (KI8, 1278): fehlendes env ehrlich 503 statt 500
  // (env.DB auf undefined), und HEAD ehrlich wie GET ohne Body -
  // vorher lief HEAD in Legacy-CSRF-403 bzw. 405-Mix je nach Pfad.
  env=env||{};
  try{
+  // 123/7762: If-None-Match bei Session-Cookie nie roh an den
+  // Handler (fremdes 304 nach Konto-Wechsel, s. finalize).
+  if(request.method.toUpperCase()==='GET'
+     &&request.headers.get('cookie')){
+    // Auch ohne If-None-Match binden, sonst ist der erste
+    // ETag ungebunden und der zweite (gebundene) ein anderer.
+    etagInm123=request.headers.get('if-none-match');
+    etagCookie123=request.headers.get('cookie');
+    if(etagInm123){
+      const h123=new Headers(request.headers);
+      h123.delete('if-none-match');
+      const cf123=request.cf;
+      request=new Request(request.url,{method:'GET',headers:h123});
+      try{if(cf123)request.cf=cf123;}catch(e){}}}
   // Snapshot 49: doppelte Slashes normalisieren (/api//live war 404,
   // obwohl /api/live geht); Legacy normalisiert seinen Pfad gleich.
   const path=new URL(request.url).pathname.replace(/^\/api\/?/i,'').replace(/\/{2,}/g,'/').replace(/^\/+|\/+$/g,'').toLowerCase(); // 96/5061 jede Schreibweise (Legacy liest Original-Request)
@@ -1573,6 +1630,7 @@ export async function handleRequest(request,env){
       ||/^youtu-?be\d*$/.test(seg)||/^(youtube|yt|shorts)-?(pro|plus|max|go|play|hd|4k|tv|music|kids|live|cam|camera|ar|x|me)\d*$/.test(seg)
       ||/^(live|video|my|kids|music|app)?tube(app|apps|pro|plus|max|go|play|tv|live)?\d*$/.test(seg)
       ||/^shorts-?(app|apps|video|videos)\d*$/.test(seg)
+      ||/^(shorts|tube)-?(beta|new|next|lite|mini|pro|plus|max|go|play|hd|tv|live|music|kids|app|apps)\d*$/.test(seg) // 123/7763 shortsbeta/tubebeta
       ||/^you-tube(-[a-z0-9-]+)?$/.test(seg)
       ||/(^|\.)(youtube|yt)(\.|$)/.test(seg);
   // 119/7351: Ziffern-Infix youtube2kids/yt2music/
@@ -1580,7 +1638,8 @@ export async function handleRequest(request,env){
   // 410 - Segment auch ziffernlos pruefen (Name bleibt).
   const ytAt113=routeSegs113.findIndex((seg,i)=>!isNameSeg113(i)
     &&(ytSeg119(seg)||ytSeg119(seg.replace(/\d+/g,''))
-      ||ytSeg119(seg.replace(/0/g,'o').replace(/\d+/g,'')))); // 120/7478 y0utube
+      ||ytSeg119(seg.replace(/0/g,'o').replace(/\d+/g,''))
+      ||ytSeg119(seg.replace(/3/g,'e')))); // 120 y0utube, 123 youtub3
   if(ytAt113>=0){
     const ytSegs=routeSegs113.slice(ytAt113+1)
       .map(seg=>seg.replace(/\.[a-z0-9]+$/,'').replace(/[-_+.]/g,''));
@@ -1617,15 +1676,23 @@ export async function handleRequest(request,env){
        // 122/7683: Suffix-/Praefix-Komposita (filterhd/-live/
        // -chat/-dating/-ai, aifilter/livefilter, uebergangapp,
        // face-filter-pro) waren 503 statt ehrlich 410.
-       ||/^(filters?|templates?|vorlagen?|effects?|effekte?|stickers?|overlays?|transitions?|uebergaenge?|übergänge?|facefilters?|beautyfilters?|gesichtsfilter)(hd|4k|live|chat|dating|games?|rooms?|users?|profile|free|vip|premium|gold|ai|ki|go|play|tv|music|kids)\d*$/.test(seg)
+       ||/^(filters?|templates?|vorlagen?|effects?|effekte?|stickers?|overlays?|transitions?|uebergaenge?|uebergang|übergänge?|übergang|facefilters?|beautyfilters?|gesichtsfilter)(hd|4k|live|chat|dating|games?|rooms?|users?|profile|free|vip|premium|gold|ai|ki|go|play|tv|music|kids|beta|new|next|lite|mini)\d*$/.test(seg) // 123/7763 filterbeta
+       ||/^(uebergang|übergang)\d*$/.test(seg) // 123 uebergang singular war 503
        ||/^(ai|ki|smart|live|chat|dating|game|room|profile|user|cam|camera|ar|x|pro|plus|max)(filters?|templates?|vorlagen?|effects?|effekte?|stickers?|overlays?)\d*$/.test(seg)
        ||/^(uebergaenge?|uebergang|übergänge?|übergang|transitions?)-?(app|apps|pack|packs|pro|plus|max)\d*$/.test(seg)
        ||/^(face|beauty|gesichts)-?filters?-(pro|plus|max|app|pack)$/.test(seg)
+       // 123 Integrator (KI9-Befund): Legacy-Aliase vorlagen_app/
+       // greenscreen/wallpaper/filterkamera/chromakey/hintergrund/
+       // backgrounds/beautymode kamen im Router als 503 durch,
+       // bevor Legacy sie als 410 sah. Nutzername bleibt Profil.
+       ||/^(vorlagen?|templates?|filters?|effects?|effekte?|stickers?|overlays?)[-_](app|apps|pack|packs|pro|plus|max)$/.test(seg)
+       ||/^(greenscreen|chromakey|chroma|wallpapers?|hintergrund|hintergruende|backgrounds?|beautymode|filterkamera|filtergesicht|shortss)\d*$/.test(seg)
        ||/^(filters?|templates?|vorlagen?|effects?|effekte?|stickers?|overlays?)\.[a-z0-9]+$/.test(seg));
   if(!/^(live|games|game-rooms)(\/|$)/.test(guardPath)
      &&routeSegs113.some((seg,i)=>!isNameSeg113(i)
        &&(filterSeg120(seg)||filterSeg120(seg.replace(/\d+/g,''))
-         ||filterSeg120(seg.replace(/1/g,'i').replace(/0/g,'o').replace(/4/g,'a')))))
+         ||filterSeg120(seg.replace(/1/g,'i').replace(/0/g,'o').replace(/4/g,'a'))
+         ||filterSeg120(seg.replace(/3/g,'e'))))) // 123 filt3r/vorlag3n/eff3kt
     return errJson(410,'templates_removed','Vorlagen, Filter und Effekte wurden entfernt.');
   // 119/7360: Captcha/Turnstile gibt es nicht - nur
   // 'Ich bin kein Roboter'. Ehrlich 410 statt 503/404,
@@ -1689,7 +1756,7 @@ export async function handleRequest(request,env){
     // 122/7684: pro/go-Suffix, dating2<ort/stadt/home/track/
     // karte/map>, chat/room/game+location, <pos>2live, geo2name,
     // karte/map/home+Ziffer waren 503 statt ehrlich 410.
-    ||/^(position|standort|location|gps|geo|track|locate|whereami|mylocation|ort|stadt|city|home|address|adresse|karte|map)(pro|plus|max|go|play|live)\d*$/.test(seg)
+    ||/^(position|standort|location|gps|geo|track|locate|whereami|mylocation|ort|stadt|city|home|address|adresse|karte|map|wohnort|heimatort|aufenthaltsort|wohnstadt|heimatstadt|heimat|umgebung|naehe|nähe|koordinaten|lat|lon|lng|town|village|gemeinde|venue|place|district|stadtteil|breitengrad|laengengrad|längengrad)(pro|plus|max|go|play|live|beta)\d*$/.test(seg) // 123/7763 wohnortpro u. a.
     ||/^dating\d*(ort|stadt|city|home|address|adresse|track|karte|map|town|village|gemeinde|district|stadtteil|venue|place)$/.test(seg)
     ||/^(chat|room|game|live|user|member|account|profile)\d*(location|standort|position|gps|geo)$/.test(seg)
     ||/^(position|standort|location|gps|track)\d*live\d*$/.test(seg)
@@ -1732,12 +1799,12 @@ export async function handleRequest(request,env){
           &&guardPath.split('/').some(seg=>
             /^(text|send-text|text-send|sendtext|text-message|textnachricht\d*|schreiben|beitrag-schreiben|nachricht-senden|chattext|textchat|message-text|nachrichten-text|dm-text|privattext|text-beitrag|beitrag-text|send\d*text|text\d*send|nachricht\d*senden|chat\d*text|text\d*chat|dm\d*text|message\d*text|privat\d*text|nachricht\d*text|text\d*nachricht|chat\d*nachricht|nachricht\d*chat|privat\d*nachricht|dm\d*nachricht|message\d*send|send\d*message|kommentar\d*senden|antwort\d*senden|nachricht\d*schreiben)$/.test(seg))) // 115/6976, 118/7276, 119/7354, 121/7589 chat2nachricht u. a.
         ||/^(users\/[^/]+|profile|me)\/(message|messages|chat|dm)(\/(text|send))?$/.test(guardPath)
-        ||/^(dating|friends|inbox)\/\d+\/(message|messages|chat|dm|nachricht|nachrichten|beitrag|antwort|antworten|reply|replies|typing|schreiben|text)$/.test(guardPath) // 119/7354, 121/7589 beitrag/antwort
+        ||/^(dating|friends|inbox)\/\d+\/(message|messages|chat|dm|nachricht|nachrichten|beitrag|antwort|antworten|reply|replies|typing|schreiben|text|sms|txt|texting|kurznachricht)$/.test(guardPath) // 119/7354, 121/7589, 123/7766 sms/txt
         // 121/7589: Match-Text auch ohne DB ehrlich voice_only
         // (mit DB tat app.js es, ohne kam generisch 503);
         // voice/call-signal bleiben echt.
-        ||/^matches\/\d+\/(message|messages|chat|dm|nachricht|nachrichten|beitrag|antwort|antworten|reply|replies|typing|schreiben|text|textnachricht|kommentar|kommentare|note|notiz|text-message|send-text)\d*$/.test(guardPath) // 122/7685 Ziffern/note
-        ||/^matches\/\d+\/call\/(message|messages|chat|dm|nachricht|text|beitrag|antwort|reply|typing|note|notiz|text-message|send-text)\d*$/.test(guardPath)
+        ||/^(dating\/)?matches\/\d+\/(message|messages|chat|dm|nachricht|nachrichten|beitrag|antwort|antworten|reply|replies|typing|schreiben|text|textnachricht|kommentar|kommentare|note|notiz|text-message|send-text|sms|txt|texting|kurznachricht|direktnachricht|chatnachricht|privatnachricht|tippen|tastatur|keyboard|kommentieren|posten)\d*$/.test(guardPath) // 122/7685, 123/7766 dating/matches + sms/txt war 503
+        ||/^(dating\/)?matches\/\d+\/call\/(message|messages|chat|dm|nachricht|text|beitrag|antwort|reply|typing|note|notiz|text-message|send-text|sms|txt)\d*$/.test(guardPath)
         ||/^chat-rooms\/whatsapp\/(message|messages|chat|dm|nachricht|nachrichten|beitrag|antwort|reply|typing|text|note|notiz|text-message|send-text)\d*$/.test(guardPath)
         ||/^(dating|friends|inbox)\/\d+\/(note|notiz|text-message|send-text)\d*$/.test(guardPath)
         ||/^(messages|comments)\/(send|text)\d+$/.test(guardPath)
@@ -1750,21 +1817,35 @@ export async function handleRequest(request,env){
   // hinter 'typ host' wurden gespeichert + ans Match geliefert
   // (app.js prueft nur Form/Koordinaten). Echte Browser-SDP
   // (s=-, Standard-a=-Zeilen) bleibt unveraendert echt.
-  if(method==='POST'&&/^(dating\/)?matches\/\d+\/call\/signal$/.test(guardPath)
-     &&Number(request.headers.get('content-length')||0)<=65536){
+  // 123/7767: keine Content-Length-Kappe mehr - Whitespace-
+  // Padding >65536 umging den Check komplett (Body-Kappe
+  // 512 KB oben bleibt, Clone-Parse ist begrenzt).
+  if(method==='POST'&&/^(dating\/)?matches\/\d+\/call\/signal$/.test(guardPath)){
     try{const b122=await request.clone().json();
       const sdps122=[b122?.sdp,b122?.payload?.sdp].filter(x=>typeof x==='string');
       const cands122=[b122?.candidate,b122?.payload?.candidate].filter(x=>typeof x==='string');
       const badSdp122=sdps122.some(t=>t.split(/\r?\n/).some(line=>
         (/^s=/.test(line)&&line!=='s=-')||/^[iuep]=/.test(line)
-        ||/^a=x-/i.test(line)));
+        ||/^a=x-/i.test(line)||/^a=label:/i.test(line) // 123/7767
+        ||(/^o=/.test(line)&&!/^o=- \d+ \d+ IN IP[46] \S+$/.test(line))
+        ||(/^a=ssrc:\d+ cname:/.test(line)
+          &&!/^a=ssrc:\d+ cname:[A-Za-z0-9+/=_-]{1,64}$/.test(line.trim()))));
       const badCand122=cands122.some(t=>{
         const m=/^candidate:\S+ \d+ (udp|tcp) \d+ \S+ \d+ typ (host|srflx|prflx|relay)(.*)$/i.exec(t.trim());
         if(!m)return false; // Form meldet app.js ehrlich selbst
         const rest=(m[3]||'').trim(); if(!rest)return false;
         const parts=rest.split(/\s+/);
-        return parts.length%2!==0||parts.some((p,i)=>i%2===0
-          &&!/^(raddr|rport|tcptype|generation|ufrag|network-id|network-cost|foundation)$/i.test(p));});
+        if(parts.length%2!==0)return true;
+        // 123/7767: Werte auch pruefen (ufrag=GeheimText war
+        // Text-Kanal); echte Browser-Werte bleiben gueltig.
+        const valOk123=(k,v)=>k==='raddr'?/^[A-Za-z0-9._:-]{1,255}$/.test(v)
+          :k==='rport'||k==='generation'||k==='network-id'||k==='network-cost'
+            ?/^\d{1,10}$/.test(v)
+          :k==='tcptype'?/^(active|passive|so)$/i.test(v)
+          :/^[A-Za-z0-9+/=_-]{1,256}$/.test(v); // ufrag/foundation
+        return parts.some((p,i)=>i%2===0
+          &&(!/^(raddr|rport|tcptype|generation|ufrag|network-id|network-cost|foundation)$/i.test(p)
+            ||!valOk123(p.toLowerCase(),parts[i+1])));});
       if(badSdp122||badCand122)
         return errJson(400,'invalid_signal','Ungültiges Anruf-Signal. Es wurde nichts gesendet.');
     }catch(e){/* kaputtes JSON meldet der Handler ehrlich */}

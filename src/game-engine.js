@@ -1,3 +1,17 @@
+// Snapshot 123 (KI3, Aufgaben 7721-7730), Ziel 2027.01.01-119:
+// Genau 8 Spiele, Server entscheidet Zuege/Wuerfel/Punkte/
+// Sieger, versteckte Karten/Quiz-Antworten nie in Views,
+// Bots klar Bot Tim/Lisa + Platz uebernehmbar, Live nur
+// Host+Gaeste ohne Bots, Mensch ein Wuerfel je Spieler/
+// Animationen nacheinander/Ziel-Tanz/10s/Pflicht-Werfen/
+// Blitz/Safe. Engine erneut sehr pingelig geprueft
+// (Deep-Junk inkl. {toString:0} alle 8, Bot-Partien,
+// View-/History-Leaks, Proto-Sitze). Repariert: bot_last
+// falschen Typs (z.B. BigInt) und kaputtes memory_cards
+// (BigInt) ueberlebten Normalize und liessen das JSON-
+// Speichern werfen. Frontend-Fixes s. games.js (Proto-
+// Sitze, Junk-Objekte). Refs ?v=119, mensch3d123.js.
+//
 // Snapshot 122 (KI3, Aufgaben 7621-7630), Ziel 2027.01.01-118:
 // Genau 8 Spiele, Server entscheidet Zuege/Wuerfel/Punkte/
 // Sieger, versteckte Karten/Quiz-Antworten nie in Views,
@@ -3352,9 +3366,14 @@ function memoryNormalize(st) {
     // zurueck auf 0 (keine erfundenen Paare), erster aktiver Sitz.
     // Snapshot 85: deterministisch aus dem kaputten Deck/Altbestand
     // (sonst wechselte das verdeckte Deck bei jedem Poll).
+    // Snapshot 123 (KI3): kaputtes Deck kann BigInt/Symbol
+    // sein - JSON.stringify warf, Normalize crashte.
     st.memory_cards = repairShuffle(memoryDeck(), JSON.stringify([
-      st.memory_cards, st.matched_pairs, st.memory_seen,
-      st.scores, st.message, st.move_count]));
+      Array.isArray(st.memory_cards) ? st.memory_cards : null,
+      st.matched_pairs, st.memory_seen,
+      st.scores, st.message, st.move_count],
+      (k, v) => (typeof v === 'bigint' || typeof v === 'symbol'
+        || typeof v === 'function' ? null : v)));
     st.move_count = 0; st.attempts = 0;
     st.game_over = false; st.winner_seat = null; st.draw = false;
     for (const p of st.players) st.scores[p.seat] = 0;
@@ -4986,6 +5005,18 @@ function normalizeStateInner(st) {
       if (map && typeof map === 'object' && !Array.isArray(map)) {
         for (const k of Object.keys(map)) if (!seatSet.has(k)) delete map[k];
       }
+    }
+    // Snapshot 123 (KI3): bot_last falschen Typs (BigInt/
+    // String/Array) ueberlebte Normalize - JSON-Speichern
+    // des Zustands warf dann (BigInt) bzw. Alt-Werte standen
+    // im Geheim-Feld. Nur Sitz-Map mit Skalar-Werten.
+    if (!st.bot_last || typeof st.bot_last !== 'object'
+        || Array.isArray(st.bot_last)) st.bot_last = seatMap();
+    else for (const k of Object.keys(st.bot_last)) {
+      const v = st.bot_last[k];
+      if (v != null && typeof v !== 'string'
+          && typeof v !== 'number' && typeof v !== 'boolean')
+        delete st.bot_last[k];
     }
     st.tied_seats = (Array.isArray(st.tied_seats) ? st.tied_seats : [])
       .filter((x) => seatSet.has(x));

@@ -1,3 +1,12 @@
+// Flivanto eigene Firewall (Snapshot 123, KI8, 7771-7780,
+// Version 2027.01.01-119): Anonym-Rate fair (Search/Write/
+// Live/Upload/Admin anonym = Limit statt 3x, Lesen/Polling/
+// Health CGNAT-Aggregat bleibt), IP-Flood-Strike anonym nur
+// Auth/Unbekannt (eingeloggtes Polling loeste sonst IP-Bann
+// fuer alle am Anschluss aus), harmloses '; cat/ping/mount
+// ist ...' kein Command-Fehlalarm mehr (Host/Flag/Pfad/
+// Datei noetig), %00/%u0000 im Body = Null-Byte. Haupt-Admin/
+// Health/Appeal/Logout nie ausgesperrt, keine rohe IP.
 // Flivanto eigene Firewall (Snapshot 122, KI8, 7671-7680,
 // Version 2027.01.01-118): SSRF-Spezialbereiche praezise /24
 // (oeffentliche Nachbar-Netze nicht mehr falsch blockiert),
@@ -232,8 +241,8 @@
 //   blockiert/muster-/UA-/CSRF-blockiert (nur strukturelle
 //   Limits: Methode, URL-/Body-Kappe, gueltiges JSON).
 
-export const FIREWALL_VERSION = '122.1'; // 122/7671-7680 s. Kopf; Haupt-Admin/Health/Status/Logout nie ausgesperrt, keine rohe IP (nur Hash), ehrlich kein absoluter Schutz
-export const FLIVANTO_VERSION = '2027.01.01-118'; // 122/7671
+export const FIREWALL_VERSION = '123.1'; // 123/7771-7780 s. Kopf; Haupt-Admin/Health/Status/Logout nie ausgesperrt, keine rohe IP (nur Hash), ehrlich kein absoluter Schutz
+export const FLIVANTO_VERSION = '2027.01.01-119'; // 123/7771
 
 // Routenklassen: limit = Requests je windowSec und User-ID
 // (Sliding Window, zwei Fenster gewichtet); ipLimit = IP-Hash-
@@ -376,13 +385,14 @@ const PATTERNS = [
   ['traversal', /(\.\.|‥)\s*(;|%00|\u0000)?\s*[/\\]/i], // 111/6573 ..;/ ..%00/ ‥/
   ['traversal', /(\.|%2e|%c0%ae|%c0%2e){2}(\/|%2f|%5c|%c0%af|%c1%9c)/i], // 109/6371 Overlong-UTF8 ..%c0%af
   ['traversal', /(\/etc\/(passwd|shadow)|\/proc\/self|boot\.ini|win\.ini)\b/i],
+  ['null_byte', /%00|%u0000/i], // 123/7775 kodiertes Null-Byte im Body wie in URL
   ['xxe', /<!\s*(doctype|entity)\b/i],
   ['xxe', /<\s*xi:include\b|xmlns:xi\s*=/i], // 120/7472 XInclude
   ['command_injection', /(;\s*|\|\s*|&&\s*|\$\()\s*(rm\s+-rf|cat\s+\/etc|wget\s+https?:|curl\s+https?:|nc\s+-|bash\s+-|sh\s+-c|powershell\b)/i],
   ['command_injection', /`\s*(curl|wget|nc|bash|sh|powershell|rm|id|whoami|uname|hostname|env|printenv|cat|ls|pwd|ps|ping)\b/i], // 110/6476, 113, 120/7472 `cat
   ['command_injection', /(;|\|\||&&|\||&)\s*(id|whoami|uname|hostname|ls|pwd|ps|env|printenv|history|mount|uptime|df|free)(\s+-\w+)?\s*(;|&&|\|\||\||&|$)/i], // 113, 120/7472 ;ls/& id & (Text '; id ist egal' bleibt)
   ['command_injection', /(;|\|\||&&|\$\()\s*(ls\s+-[a-z]|env\s*($|;|\|)|printenv\b|(?:curl|wget)\s+[\w-]+\.[a-z]{2,}\b)/i], // 119/7372, 120/7472 ;wget host
-  ['command_injection', /(;|\|\||&&|\||&)\s*(cat|ls|pwd|ps|netstat|ifconfig|ping|nslookup|dig|history|mount|uptime)\s+[-/\w.]/i], // 120/7472 ;cat flag/;ls //;ps aux
+  ['command_injection', /(;|\|\||&&|\||&)\s*(?:(cat|ls|pwd|ps|netstat|ifconfig|history|mount|uptime)\s+(?:-\w|[/~.]|[\w-]+\.[a-z0-9]{1,8}\b|aux\b|ef\b)|(ping|nslookup|dig)\s+(?:-\w|localhost\b|[\w-]+\.[a-z]{2,}\b|\d{1,3}(?:\.\d{1,3}){3}\b))/i], // 123/7774 ;cat flag.txt/;ls -la/;ps aux/;ping host.tld, aber '; cat/ping/mount ist ...' bleibt Text
   ['command_injection', /(;|\|\||&&|\||&)\s*(python3?|perl|ruby|node|php)\s+-[cer]\b/i], // 120/7472 ;python3 -c
   ['command_injection', /(;|\|\||&&|\||&)\s*\/(bin|sbin|usr\/bin|usr\/sbin)\/(sh|bash|dash|zsh|ksh)\b/i], // 120/7472 ;/bin/sh
   ['command_injection', /\b(cat|ls|rm|curl|wget|ping|nc|bash|sh)\$\{?IFS\b/i], // 120/7472 ls${IFS}-la
@@ -1775,10 +1785,15 @@ export async function firewallGuard(request, env, opts = {}) {
       // 113/6771: IP-Aggregat fair - eingeloggt hohes ipLimit
       // (viele echte Nutzer je Anschluss), anonym eng (Polling
       // braucht ein Konto, Auth/Unbekannt wie bisher limit).
+      // 123/7771: anonym nur Lesen/Polling/Health als CGNAT-
+      // Aggregat (3x); Search/Write/Live/Upload/Admin anonym
+      // = Limit (war 540/900/2700/270/900 statt 180/300/900/
+      // 90/300 - anonym mehr als eingeloggt war unfair).
       const ipLimit = user?.id ? cls.ipLimit
         : routeClass === 'polling' ? 300
-        : ['auth', 'unknown'].includes(routeClass) ? cls.limit
-        : Math.min(cls.ipLimit, cls.limit * 3);
+        : ['read', 'static', 'health'].includes(routeClass)
+          ? Math.min(cls.ipLimit, cls.limit * 3)
+          : cls.limit;
       const ipOver = ipCount.weighted > ipLimit;
       const userOver = !!userCount && userCount.weighted > cls.limit;
       if (ipOver || userOver) {
@@ -1789,8 +1804,13 @@ export async function firewallGuard(request, env, opts = {}) {
         // der Verursacher: Konto-Flood (2x User-Limit) oder
         // anonymer IP-Flood. Geteiltes IP-Aggregat eingeloggt
         // gibt nur 429, nie Strike gegen alle am Anschluss.
+        // 123/7772: IP-Strike anonym nur Auth/Unbekannt - das
+        // IP-Aggregat enthaelt eingeloggte Nutzer, ein anon.
+        // Polling-/Read-Request danach bannte sonst den ganzen
+        // Anschluss (CGNAT) fuer fremdes Polling. 429 bleibt.
         const flood = (!!userCount && userCount.weighted >= cls.limit * 2)
-          || (!user?.id && ipCount.weighted >= ipLimit * 2);
+          || (!user?.id && ['auth', 'unknown'].includes(routeClass)
+            && ipCount.weighted >= ipLimit * 2);
         return block(429, 'rate_limited', 'rate_limited',
           'Zu viele Anfragen. Bitte kurz warten.',
           { strikeIt: flood, retryAfter });
