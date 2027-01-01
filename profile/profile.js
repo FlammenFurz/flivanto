@@ -1315,7 +1315,8 @@
      target_type=&target_id=, Audio /api/comments/voice/<id>/audio.
      Erfolg nur mit Server-Echo (ok + gueltige ID + Ziel passt). */
   function vcItemHtml(c) {
-    var id = validId(c && c.id);
+    /* Snapshot 93 (4751): validId ist bool - echte ID fuer Audio-URL. */
+    var id = validId(c && c.id) ? intVal(c.id) : null;
     if (id == null) return '';
     var who = strVal(c.display_name) || strVal(c.username) || 'Jemand';
     var dur = intVal(c.duration_ms);
@@ -1360,7 +1361,12 @@
                 : Array.isArray(r.voice_comments) ? r.voice_comments
                 : Array.isArray(r.items) ? r.items : null);
               if (!arr) throw new Error('Sprach-Kommentare konnten nicht geladen werden.');
-              var html = arrOf(arr).map(vcItemHtml).join('');
+              /* 93 100x: Dubletten nur einmal (wie Dating-Voice). */
+              var seenVc = {};
+              var html = arrOf(arr).filter(function (c) {
+                if (!validId(c.id) || seenVc[intVal(c.id)]) return false;
+                seenVc[intVal(c.id)] = true; return true;
+              }).map(vcItemHtml).join('');
               listEl.innerHTML = html ||
                 '<p class="flv-note">Noch keine Sprach-Kommentare.</p>';
             }).catch(function (e) {
@@ -1489,8 +1495,11 @@
               duration_ms: pd.durationMs,
               client_msg_id: pd.clientMsgId } });
           }).then(function (r) {
-            var c = r && (r.comment || r.voice_comment || r);
-            if (!echoOk(r) || !c || validId(c.id) == null ||
+            var c = r && (r.comment || r.voice_comment || null);
+            /* 4751: geloeschtes Duplikat (comment:null/deleted) ist
+               kein gesendeter Kommentar, ID muss echt sein. */
+            if (!echoOk(r) || !c || !validId(c.id) ||
+                flagTrue(r.deleted) ||
                 (c.target_type !== undefined &&
                  c.target_type !== 'video') ||
                 (c.target_id !== undefined &&
@@ -3033,8 +3042,16 @@
      0, kein positiver Zweitpreis) sind enthalten, kein Kauf -
      ein 0-Kauf wuerde serverseitig abgelehnt. Geschenke bleiben
      Live-only, purchasable:false bleibt unkaufbar. */
+  /* Snapshot 93 (4753): Premium auch per premium_*-ID erkennen
+     (Badge/Kauf-Hervorhebung wie planStateFromSubs), nicht nur
+     Kategorie - und Premium ist nie 'Gratis Basis enthalten'. */
+  function isPremiumItem(i) {
+    return !!i && typeof i === 'object' &&
+      (normField(i.category) === 'premium' ||
+       /^premium(_|$)/.test(strVal(i.id).trim().toLowerCase()));
+  }
   function isFreeBasisItem(i) {
-    if (!i || typeof i !== 'object') return false;
+    if (!i || typeof i !== 'object' || isPremiumItem(i)) return false;
     if (!(i.purchasable === undefined || i.purchasable === true ||
         i.purchasable === 1)) return false;
     if (isLiveGiftItem(i)) return false;
@@ -3524,7 +3541,11 @@
       '<div class="flv-row"><button class="flv-btn alt" id="flv-deactivate-btn" disabled>Deaktivieren</button>' +
       '<button class="flv-btn danger" id="flv-delete-btn" disabled>Endgültig löschen</button></div>' +
       '<p class="flv-note" id="flv-danger-hint">Knopf wird erst aktiv, wenn Passwort und das passende Bestätigungswort eingetragen sind.</p>' +
-      '<p class="flv-note" id="flv-danger-main" hidden>🛡️ Haupt-Admin-Konto: Deaktivieren/Löschen ist gesperrt, damit das geschützte Guthaben erhalten bleibt.</p>' +
+      /* Snapshot 93 (4756): Hinweis nur im DOM des Haupt-Admins,
+         nie versteckt bei anderen Konten. */
+      (strVal(me.username).trim().toLowerCase() === 'mrflammenfurz'
+        ? '<p class="flv-note" id="flv-danger-main" hidden>🛡️ Haupt-Admin-Konto: Deaktivieren/Löschen ist gesperrt, damit das geschützte Guthaben erhalten bleibt.</p>'
+        : '') +
       '</div></details></div>' +
 
       adminModeSwitchHtml(me) +
@@ -3987,7 +4008,7 @@
         throw new Error('Wallet konnte nicht geladen werden.');
       }
       if (echoOk(r) && walletObj(r.wallet) && walletEchoConsistent(r)) {
-        renderWallet(r.wallet); /* 4657 */
+        renderWallet(r.wallet, { booked: true }); /* 93 (4755): frischer Serverstand exakt - Ueberschuss darf echt sinken, Floor bleibt MAX */
       }
       else throw new Error('Wallet konnte nicht geladen werden.');
     }).catch(function (e) {
@@ -4463,7 +4484,7 @@
     var freeBasis = isFreeBasisItem(item);
     var tierBadge = freeBasis
       ? '<span class="flv-tier-badge flv-tier-free">Gratis · Basis</span>'
-      : tier === 'premium'
+      : isPremiumItem(item)
       ? '<span class="flv-tier-badge flv-tier-premium">⭐ Premium</span>'
       : tier === 'profile_effects'
       ? '<span class="flv-tier-badge">✨ Profil hervorheben</span>'
@@ -4487,7 +4508,7 @@
     if (tooDear) btns += '<p class="flv-note">Nicht genug ausgebbares Guthaben' +
       (floorProtected() ? ' – dein geschütztes Mindestguthaben bleibt stehen.' : '.') + '</p>';
     return '<div class="flv-shop-item' +
-      (tier === 'premium' ? ' flv-shop-premium' : '') +
+      (isPremiumItem(item) ? ' flv-shop-premium' : '') +
       (freeBasis ? ' flv-shop-free' : '') +
       '"><div class="flv-shop-head"><span>' +
       esc(safeIcon(item.icon, '🛒')) + ' <b>' +
@@ -4551,6 +4572,15 @@
       if (!k || seenCat[k]) return false;
       seenCat[k] = true; return true;
     });
+    /* Snapshot 93 (4754): Artikel mit Echtgeld-Preisfeld sind hier
+       nie kaufbar (Echtgeld ehrlich aus), auch mit Coin-Preis. */
+    var realMoneyPriced = function (i) {
+      return ['price_eur', 'eur_price', 'price_money', 'money_price',
+        'price_usd', 'usd_price', 'real_money_price'].some(function (k) {
+        return i[k] !== undefined && i[k] !== null && i[k] !== 0 &&
+          i[k] !== '0' && i[k] !== false;
+      });
+    };
     var buyable = function (i) {
       /* Snapshot 58 (1268): purchasable nur true/1 oder gar nicht
          angegeben - 'false'/0 ist kein kaufbarer Artikel (Geschenke
@@ -4558,7 +4588,7 @@
       /* Snapshot 68 (2267): Geschenke/Live-only nie als Shop-Kauf,
          auch wenn purchasable fehlt (effect_status/Kategorie). */
       return (i.purchasable === undefined || i.purchasable === true ||
-        i.purchasable === 1) &&
+        i.purchasable === 1) && !realMoneyPriced(i) &&
         normField(i.effect_status) !== 'live_only' &&
         normField(i.category) !== 'gifts' && !isLiveGiftItem(i) &&
         (strVal(i.id).trim() !== '' || intVal(i.id) != null) &&
@@ -4592,8 +4622,12 @@
     };
     var items = itemsInCat.filter(function (i) {
       var q = shopState.q.trim().toLowerCase();
-      if (q && (strVal(i.name) + ' ' + strVal(i.description) + ' ' +
-          strVal(i.category) + ' ' + String(i.id)).toLowerCase()
+      /* Snapshot 93 (4759): Suche nur ueber sichtbaren Text -
+         versteckter Echtgeld-Name findet keinen Artikel. */
+      if (q && ((realMoneyText(i.name) ? '' : strVal(i.name)) + ' ' +
+          (realMoneyText(i.description) ? '' : strVal(i.description)) +
+          ' ' + strVal(i.category) + ' ' +
+          (realMoneyText(String(i.id)) ? '' : String(i.id))).toLowerCase()
           .indexOf(q) < 0) return false;
       if (shopState.affordable) {
         var okAff = isFreeBasisItem(i) ||
@@ -4846,7 +4880,8 @@
            Artikel noch kaufbar ist (Katalog kann sich geaendert
            haben) - Geschenke bleiben Live-only. */
         if (!(item.purchasable === undefined || item.purchasable === true ||
-              item.purchasable === 1) || isLiveGiftItem(item)) {
+              item.purchasable === 1) || isLiveGiftItem(item) ||
+            realMoneyPriced(item)) { /* 4754 */
           return toast('Dieser Artikel ist gerade nicht kaufbar.');
         }
         if (!validPrice(price)) return toast('Preis gerade nicht verfügbar.');
@@ -4955,7 +4990,7 @@
             /* Snapshot 88 (4257): Premium-Kauf hebt das Profil
                sofort hervor (Ablauf aus dem Besitz-Echo), Abos
                werden neu geladen statt veraltet zu stehen. */
-            if (normField(item.category) === 'premium') {
+            if (isPremiumItem(item)) { /* 4753 */
               var invRow = arrOf(r.inventory).filter(function (x) {
                 return String(x.item_id) === String(item.id);
               })[0];
@@ -5048,7 +5083,7 @@
       /* Snapshot 81 (3566): Katalog-Wallet nur bei widerspruchs-
          freiem Echo als Stand zeigen (wie loadWallet). */
       if (walletObj(r.wallet) && walletEchoConsistent(r) &&
-          seq === walletState.seq) renderWallet(r.wallet);
+          seq === walletState.seq) renderWallet(r.wallet, { booked: true }); /* 4755 */
       renderShop(body);
     }).catch(function (e) { if (!accStale(body, aseq)) accFail(body, e); });
   }
@@ -5273,7 +5308,12 @@
       };
       var html = '';
       premium.forEach(function (p) {
-        html += '<div class="flv-kv"><span>⭐ Premium' +
+        /* Snapshot 93 (4757): nur bekanntes Premium-Item heisst
+           Premium (wie planStateFromSubs), sonst ehrlich 'Abo'. */
+        var knownPrem = /^premium(_|$)/.test(strVal(p.item_id).trim()) ||
+          normField(p.category) === 'premium';
+        html += '<div class="flv-kv"><span>' +
+          (knownPrem ? '⭐ Premium' : '⭐ Abo') +
           (((strVal(p.item_id) && !realMoneyText(p.item_id)) ||
             intVal(p.item_id) != null)
             ? ' (' + esc(strVal(p.item_id) && !realMoneyText(p.item_id)
@@ -6794,7 +6834,8 @@
     return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
   }
   function voiceMsgHtml(m) {
-    var id = validId(m.id);
+    /* Snapshot 93 (4752): echte ID statt bool (Audio + Loeschen). */
+    var id = validId(m.id) ? intVal(m.id) : null;
     if (id == null) return '';
     return '<div class="flv-msg flv-voice' + (m.mine ? ' me' : '') + '">' +
       '<span>🎙️ Sprachnachricht · ' + voiceDur(m.duration_ms) + '</span>' +
@@ -6908,7 +6949,7 @@
                    duration_ms: pd.durationMs } } });
       }).then(function (r) {
         if (!echoOk(r) || !r.voice_message ||
-            validId(r.voice_message.id) == null)
+            !validId(r.voice_message.id) || flagTrue(r.deleted))
           throw new Error('Server hat die Sprachnachricht nicht bestätigt.');
         toast('🎙️ Sprachnachricht gesendet.');
         reload();
@@ -6923,9 +6964,12 @@
       b.addEventListener('click', function () {
         if (!confirm('Sprachnachricht löschen? Sie wird für beide entfernt.')) return;
         b.disabled = true;
-        api('/chat-rooms/match-voice/' + b.getAttribute('data-voice-del'),
+          var delId = b.getAttribute('data-voice-del');
+          api('/chat-rooms/match-voice/' + delId,
           { method: 'DELETE' }).then(function (r) {
-            if (!echoOk(r)) throw new Error('Server hat das Löschen nicht bestätigt.');
+            /* 4752: Erfolg nur mit deleted_voice_id-Echo exakt. */
+            if (!echoOk(r) || intVal(r.deleted_voice_id) !== intVal(delId))
+              throw new Error('Server hat das Löschen nicht bestätigt.');
             toast('Sprachnachricht gelöscht.'); reload();
           }).catch(function (e) { b.disabled = false; toast(e.message); });
       });
@@ -7373,6 +7417,9 @@
           list.innerHTML = '<p class="flv-note">⭐ Premium aktiv. Noch mag dich niemand, zu dem du dich nicht schon entschieden hast.</p>';
           return;
         }
+        /* Snapshot 93 (4758): gezeigte Zahl = gezeigte Profile
+           (ausser truncated), kein Widerspruch Liste/Zahl. */
+        if (!flagTrue(r.truncated)) countLabel = String(profiles.length);
         list.innerHTML = '<p class="flv-note">⭐ Premium: ' + countLabel +
           ' mögen dich. ❤️ zurück = Match, dann nur Sprachnachricht.</p>' +
           profiles.map(function (c) {
@@ -7394,8 +7441,9 @@
             to_user_id: id, liked: liked, super_like: false } })
             .then(function (r2) {
               if (!echoOk(r2)) throw new Error('Server hat deine Entscheidung nicht bestätigt.');
-              toast(flagTrue(r2.match) || flagTrue(r2.matched) ||
-                validId(r2.match_id)
+              /* 4758: Match nur mit echter match_id, Flag allein
+                 ist kein Match-Beweis. */
+              toast(validId(r2.match_id)
                 ? '💘 Match! Sprachnachrichten gehen im Posteingang.'
                 : liked ? '❤️ Like gesendet.' : '✕ Weiter.');
               btn.click();
