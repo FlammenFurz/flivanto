@@ -1,9 +1,9 @@
 import { staticGoneResponse } from './_src/firewall.js';
-// 134/8871-8880, Version 2027.01.01-130: Geloeschte
+// 135/8981-8990, Version 2027.01.02-131: Geloeschte
 // statische Bereiche ehrlich 410, jede Methode. Kern +
-// games/mensch3d134.js durch next(), mensch3d133/alt 410.
-// Integrator kopiert src -> functions/_src (Deploy),
-// KI8 haelt beide synchron. Kein Captcha hier.
+// games/mensch3d135.js durch next(), mensch3d134/alt 410
+// (firewall.js isStaticGonePath, KI8/Integrator). Kein
+// Captcha hier, kein Update-Banner/Pause.
 export const onRequest=async(context)=>{
   let pathname;
   try{pathname=new URL(context.request.url).pathname}
