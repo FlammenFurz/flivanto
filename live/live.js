@@ -33,6 +33,7 @@
     ['Mitternachts-Galaxie','🌠',1500],['Flivanto Live-Fest-Paket','🎁',2027],
     ['Regenbogen-Drache','🐲',3000],['Sternenschloss','🏰',5000],['Goldener Phönix','👑',10000]
   ];
+  gifts.forEach(g=>Object.freeze(g)); Object.freeze(gifts); // 96 Katalog (71) unveraenderlich
   const state = {
     room: null, me: null, rooms: [], localStream: null, screenStream: null,
     facingMode: 'user', micOn: true, cameraOn: true, pollTimer: null, heartbeatTimer: null,
@@ -488,9 +489,15 @@
      (/me/subscriptions aktiv+Ablauf Zukunft) oder Haupt-Admin
      (/me can_admin). Definitiv Nein nur wenn beide Quellen gueltig
      antworten, sonst unbekannt=nichts aendern. Wallet nie anfassen. */
-  function premiumExpiryOk(v){
+  function premiumExpiryOk(v){ // 96: auch Epoch (s/ms) + reines Datum
     if(v == null || v === '') return true;
-    const t = Date.parse(String(v).includes('T') ? String(v) : String(v).replace(' ','T') + 'Z');
+    if(typeof v === 'number' || /^\d+$/.test(String(v).trim())){
+      const n = Number(v); if(!Number.isFinite(n) || n <= 0) return false;
+      return (n < 1e12 ? n * 1000 : n) > Date.now();
+    }
+    const str = String(v).trim();
+    const t = Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(str) ? str + 'T23:59:59Z'
+      : str.includes('T') ? str : str.replace(' ','T') + 'Z');
     return Number.isFinite(t) && t > Date.now();
   }
   async function refreshPremiumExtras(){
@@ -507,7 +514,7 @@
       const was = state.premiumExtra;
       state.premiumExtra = unlocked;
       faceCtrl?.setPremium?.(unlocked);
-      if(unlocked && !was) syncFaceComposite();
+      if(unlocked !== was) syncFaceComposite(); // 96 auch Ablauf: Premium-Filter raus aus Sende-Canvas
       return unlocked;
     }finally{ state.premiumCheckBusy = false; }
   }
@@ -1909,7 +1916,7 @@
     els.playerList.innerHTML = list.length ? list.map(p=>`
       <div class="player">
         ${avatarHtml(p)}
-        <div><strong>${esc(nameOf(p))}${premiumMark(p)}</strong><small>${p.role === 'host' ? 'Host' : 'Gast'}${p.is_me ? ' · Du' : ''}${p.publishing ? ' · 🎥 im Video' : ' · ohne Kamera'}${Number(p.gift_coins||0) > 0 ? ' · 🎁 ' + Number(p.gift_coins).toLocaleString('de-DE') : ''}</small></div>
+        <div><strong>${esc(nameOf(p))}${premiumMark(p)}</strong><small>${p.role === 'host' ? 'Host' : 'Gast'}${p.is_me ? ' · Du' : ''}${p.publishing ? ' · 🎥 im Video' : ' · ohne Kamera'}${countOf(p.gift_coins) > 0 ? ' · 🎁 ' + countOf(p.gift_coins).toLocaleString('de-DE') : ''}</small></div>
         <div class="player-actions">
           ${canInvite(p) ? `<button class="mini" data-invite-game="${p.user_id}" ${state.gameBusy ? 'disabled aria-busy="true"' : ''}>🎮 Einladen</button>` : ''}
           ${isHost() && !p.is_me && p.role === 'guest' ? `<button class="mini" data-remove-guest="${p.user_id}" ${state.decideBusy.has(Number(p.user_id)) ? 'disabled aria-busy="true"' : ''}>${state.removeArm.id === Number(p.user_id) ? 'Wirklich entfernen?' : 'Entfernen'}</button>` : ''}
@@ -1926,7 +1933,7 @@
     if(els.viewerList) els.viewerList.innerHTML = viewerList.length
       ? viewerList.slice(0,50).map(p=>`
         <div class="viewer-row">${avatarHtml(p)}
-        <strong>${esc(nameOf(p))}${premiumMark(p)}</strong><small>${p.is_me ? 'Du' : 'Zuschauer'}${Number(p.gift_coins||0) > 0 ? ' · 🎁 ' + Number(p.gift_coins).toLocaleString('de-DE') : ''}</small></div>`).join('')
+        <strong>${esc(nameOf(p))}${premiumMark(p)}</strong><small>${p.is_me ? 'Du' : 'Zuschauer'}${countOf(p.gift_coins) > 0 ? ' · 🎁 ' + countOf(p.gift_coins).toLocaleString('de-DE') : ''}</small></div>`).join('')
         + (viewerCountOf() > Math.min(50,viewerList.length) ? `<p class="empty">+${viewerCountOf() - Math.min(50,viewerList.length)} weitere Zuschauer</p>` : '')
       : '<p class="empty">Gerade keine Zuschauer.</p>';
 
@@ -1952,8 +1959,8 @@
     $$('[data-decline-bar]', els.guestReqBar).forEach(b => b.onclick = () => decideGuest(Number(b.dataset.declineBar), false, 'decline'));
   }
   function renderRanking(){
-    const rows = state.room?.ranking || [];
-    const gameRows = state.room?.game_ranking || [];
+    const rows = Array.isArray(state.room?.ranking) ? state.room.ranking.filter(p=>p && typeof p === 'object') : []; // 96 kaputte Liste crasht Poll nicht
+    const gameRows = Array.isArray(state.room?.game_ranking) ? state.room.game_ranking.filter(p=>p && typeof p === 'object') : [];
     const sig = JSON.stringify([rows.map(p=>[p.user_id,p.gift_coins,nameOf(p),avatarUrlOf(withAvatar(p)),withAvatar(p).premium===true]),gameRows.map(p=>[p.user_id,p.points,p.wins,nameOf(p),avatarUrlOf(withAvatar(p)),withAvatar(p).premium===true]),state.room?.goal || null]);
     if(sig === state.rankingSig && els.ranking.innerHTML) return;
     state.rankingSig = sig;
@@ -1968,7 +1975,7 @@
     // Server liefert goal:null, wenn kein Ziel gesetzt ist. Ein
     // gesetztes Ziel wird immer angezeigt - auch wenn der Host es
     // selbst "Creator-Ziel" genannt hat.
-    const hasGoal = goal && Number(goal.coins) > 0 && String(goal.label || '').trim();
+    const hasGoal = goal && countOf(goal.coins) > 0 && typeof goal.label === 'string' && goal.label.trim(); // 96 kein Infinity-Ziel 0/0
     els.rankChip.textContent = top
       ? '🏆 ' + nameOf(top) + ' · ' + countOf(top.gift_coins).toLocaleString('de-DE') + ' Coins'
       : hasGoal
@@ -1984,13 +1991,13 @@
     const div = document.createElement('div');
     div.className = 'chat-message' + (m.kind === 'gift' ? ' gift' : m.kind !== 'chat' ? ' system' : '');
     if(m.id != null) div.dataset.messageId = m.id;
-    const name = m.display_name || m.username || 'Flivanto';
+    const name = nameOf(m); // 96 nie [object Object] als Name
     const chatUrl = safeAvatarUrl(m.avatar_url)
       || avatarUrlOf((state.room?.participants || []).find(x=>String(x.user_id) === String(m.user_id)));
     const avatar = chatUrl
       ? `<img src="${esc(chatUrl)}" alt="" loading="lazy" data-avatar-img data-initial="${esc(initial({display_name:name}))}">`
       : esc(initial({display_name:name}));
-    div.innerHTML = `<span class="chat-avatar" aria-hidden="true">${avatar}</span><span class="chat-body"><strong>${esc(name)}</strong>${esc(m.body || '')}</span>`;
+    div.innerHTML = `<span class="chat-avatar" aria-hidden="true">${avatar}</span><span class="chat-body"><strong>${esc(name)}</strong>${esc(typeof m.body === 'string' ? m.body : '')}</span>`;
     const voiceId = Number(m.voice_id);
     if(Number.isSafeInteger(voiceId)&&voiceId>0){ // 88/89/90: Sprachnachricht abspielen/pausieren, ID auch als String
       const voiceRoomId = state.room?.id; // Raum der Nachricht, nicht spaeterer Raum
@@ -2808,6 +2815,7 @@
     if(els.giftAction) els.giftAction.hidden = true;
     if(els.giftGrid) els.giftGrid.hidden = false;
     if(els.giftDialogNote) els.giftDialogNote.hidden = false;
+    const gfb = $('.gift-filter-bar'); if(gfb) gfb.hidden = false; // 96
     syncBackStack(); // 71: Formular-Ebene weg, Dialog bleibt
   }
   function openGiftActionForm(name){
@@ -2819,6 +2827,7 @@
     syncBackStack(); // 71: Aktionsformular = oberste Ebene
     els.giftGrid.hidden = true;
     if(els.giftDialogNote) els.giftDialogNote.hidden = true;
+    const gfb = $('.gift-filter-bar'); if(gfb) gfb.hidden = true; // 96 Filter gehoert zur Liste, nicht zum Formular
     els.giftAction.hidden = false;
     els.giftActionError.textContent = '';
     els.giftMessage.textContent = '';
@@ -3297,7 +3306,7 @@
   // Snapshot 65 (KI2, 1911-1920): genau diese 8, kein neues Spiel;
   // toter Schach-/Dame-/Muehle-Code (boardHtml/legalTargets u. a.,
   // nie aufgerufen) entfernt, Alt-Staende zeigen nur 'neu gebaut'.
-  const LIVE_GAME_TYPES = ['ludo','vier-gewinnt','tic-tac-toe','kniffel','mau-mau','domino','memory','quiz'];
+  const LIVE_GAME_TYPES = Object.freeze(['ludo','vier-gewinnt','tic-tac-toe','kniffel','mau-mau','domino','memory','quiz']); // 96 genau 8, kein 9. per Export
   const LIVE_GAME_TITLES = {ludo:'Mensch ärgere dich nicht','vier-gewinnt':'Vier gewinnt','tic-tac-toe':'Tic-Tac-Toe',kniffel:'Kniffel','mau-mau':'Mau-Mau',domino:'Domino',memory:'Memory',quiz:'Quiz'};
   function renderCatalog(){
     // Snapshot 68: Laeuft schon eine Lobby/Runde, darf ein Tipp auf

@@ -443,6 +443,8 @@
         P('M43 96 V76 Q50 68 57 76 V96 Z','#fbbf24','#92400e',2),
         C(50,50,5,'#fde68a'),C(20,66,3.6,'#a5f3fc'),C(80,66,3.6,'#f9a8d4')] }
   ];
+  FILTERS.forEach(function (f) { if (f.shapes) Object.freeze(f.shapes); Object.freeze(f); });
+  Object.freeze(FILTERS); // 96: 18 frei + 6 Premium, Basis nie nachtraeglich sperrbar/entsperrbar
   function byId(id) { for (var i = 0; i < FILTERS.length; i++) if (FILTERS[i].id === id) return FILTERS[i]; return FILTERS[0]; }
 
   function svgFor(id, preview) {
@@ -1334,7 +1336,7 @@
 
   var api = {
     FILTERS: FILTERS, byId: byId, svgFor: svgFor, create: create,
-    PREMIUM_FILTERS: FILTERS.filter(function (f) { return f.premium; }),
+    PREMIUM_FILTERS: Object.freeze(FILTERS.filter(function (f) { return f.premium; })),
     _internals: { fallbackBox: fallbackBox, filterRect: filterRect, drawFilter: drawFilter,
       normAngle: normAngle, angleDelta: angleDelta, lerpAngle: lerpAngle,
       smoothAlpha: smoothAlpha, smoothStep: smoothStep, blendBox: blendBox, displayStep: displayStep,
