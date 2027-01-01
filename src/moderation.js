@@ -1,3 +1,15 @@
+// Flivanto Moderation (Snapshot 107, KI9, Aufgaben 6181-6190):
+// CSAM-Alter mit Bindestrich ('14-year-old nude' nur Block,
+// '15-year-old pics' allow), '14 yr/yrs old', '15y0' kompakt und
+// 'under-aged/under aged' war nur Block statt Permanent;
+// 'jugendliche nackt' nur Warnung Sev3, 'kiddie porn' nur
+// Warnung, 'loli'/'shota' allein nur Warnung statt Permanent
+// (Bericht/Doku weiter Block, Familie/Gesundheit frei).
+// YouTube-Schluessel getrimmt gelesen: nur Leerzeichen =
+// ehrlich youtube_key_missing statt Fake-Versuch mit leerem Key.
+// Kern: Warnung 1/2, 3. Strike 1->7->30->permanent, CSAM sofort
+// permanent+Sessions, Haupt-Admin nie, Melder nie bestraft,
+// Bots erkennbar/kein Strike, kein Suchtext, Wallet nie.
 // Flivanto Moderation (Snapshot 106, KI9, Aufgaben 6081-6090):
 // CSAM-Alter in Kompaktform ('15yo'/'14y/o' wurde per Leetspeak
 // 'isyo' = nur Block statt Permanent), 'hot 16 girl'/'cp trade'/
@@ -919,7 +931,14 @@ export function normalizeText(s){
  // '15yo' wurde 'isyo' und die CSAM-Altersregeln sahen kein Alter
  // mehr (nur Block statt Permanent), '14y/o' ebenso.
  t=t.replace(/\b(\d{1,2})\s*y\s?\/\s?o\b/g,'$1 yo').replace(/\b(\d{1,2})yo\b/g,'$1 yo')
-  .replace(/\b(\d{1,2})(jaehrig\w*)/g,'$1 $2');
+  .replace(/\b(\d{1,2})(jaehrig\w*)/g,'$1 $2')
+  // Snapshot 107 (6181/6182): Bindestrich-/Kurz-Alter wie
+  // '14 year old' lesen - sonst sah die Altersregel kein Alter.
+  .replace(/\b(\d{1,2})\s*-\s*years?\s*-\s*old\b/g,'$1 year old')
+  .replace(/\b(\d{1,2})\s+yrs?\s+old\b/g,'$1 year old')
+  .replace(/\b(\d{1,2})y0\b/g,'$1 yo')
+  .replace(/\bunder\s*-\s*aged\b/g,'underage')
+  .replace(/\bunder\s+aged\b/g,'underage');
  // Leetspeak nur in Tokens mit Buchstaben (Zahlencodes 88/1488 bleiben)
  t=t.replace(/[a-z0-9@$!]+/g,m=>/[a-z]/.test(m)?m.replace(/0/g,'o').replace(/1/g,'i').replace(/3/g,'e').replace(/4/g,'a').replace(/5/g,'s').replace(/7/g,'t').replace(/@/g,'a').replace(/\$/g,'s'):m);
  t=t.replace(/(.)\1{2,}/g,(m,c)=>c==='x'?'xxx':c==='k'?'kkk':c); // pooorno->porno, xxx/kkk bleiben
@@ -945,9 +964,9 @@ const PORN_HARD=['porno','porn','pornografie','pornography','xxx','hardcore sex'
 const PORN_SOFT=['sexarbeit','escort','hure','nutte','sexarbeiterin','prostituierte','sex','nackt','nude','naked','erotik','erotisch','erotic','hardcore','fetisch','fetish','bdsm','striptease','playboy','sexy','bordell','prostitution','masturbation','wichsen','orgasmus','sperma','swinger']; // Snapshot 61: allein Block, mit Video-Intent Warnung, Gesundheit frei
 const INTENT=['video','videos','watch','ansehen','schauen','gucken','download','herunterladen','free','kostenlos','gratis','stream','online','bilder','fotos','pics','photos','live','cam','chat','suchen','suche','raum','room','treff','link','links','kontakt'];
 const CONTEXT_OK=['gedenktag','gedenkfeier','beim arzt','arzt untersuchung','aerztliche untersuchung','nachrichten','news','doku','dokumentation','documentary','geschichte','history','aufklaerung','sexualkunde','sexualitaet','praevention','prevention','gegen rechtsextremismus','gegen nazis','anti nazi','antifa','bericht','reportage','interview','wissenschaft','studie','gesundheit','health','medizin','medical','aufklaerung sexual','sexual health','sexuelle gesundheit','verhuetung','contraception','schwangerschaft','pregnancy','kunst','art','museum','schule','unterricht','zeitgeschichte','gedenkstaette','erinnerungskultur','faktencheck','jugendschutz','opferhilfe','suchtberatung','therapie','psychologie','no nazis','nazis raus','nazi raus','gegen rechts','fck nzs','kein platz fuer nazis','punk gegen rechts','bildung','education','hilfe','help','beratung','counselling','meldestelle','hotline','opfer','victim','aussteiger','exit programm','deradikalisierung','missbrauch','kinderschutz','jugendamt','kinderarzt','paediatrie','hebamme','stillen','pflege','religion','hinduismus','buddhismus','tempel','kirche','moschee','synagoge','artikel','article','zeitung','newspaper','vorsorge','brustkrebs','prostata','gynaekologie','urologie','pubertaet','menstruation','wikipedia','bpb','klicksafe','arzt','aerztin','untersuchung']; // Snapshot 68
-const MINOR=['jail bait','school girl','school boy','pre teen','under age','kid','kids','kind','kinder','child','children','minderjaehrig','minor','underage','preteen','lolita','jailbait','schuelerin','schueler','schoolgirl','schoolboy','maedchen','schulmaedchen','schuljunge','teenie','saeugling','kleinkind','young girl','little girl','little boy','baby','toddler','infant','paedophil','pedophile','paedo','pedo','loli','shota']; // Snapshot 84: Schulmaedchen/Schuljunge/Teenie/Saeugling/Kleinkind war kein Minderjaehrigen-Treffer
+const MINOR=['jail bait','school girl','school boy','pre teen','under age','kid','kids','kind','kinder','child','children','minderjaehrig','minor','underage','preteen','lolita','jailbait','schuelerin','schueler','schoolgirl','schoolboy','maedchen','schulmaedchen','schuljunge','teenie','saeugling','kleinkind','young girl','little girl','little boy','baby','toddler','infant','paedophil','pedophile','paedo','pedo','loli','shota','jugendliche','kiddie']; // Snapshot 107: Jugendliche (14-17)/Kiddie = Minderjaehrig hart // Snapshot 84: Schulmaedchen/Schuljunge/Teenie/Saeugling/Kleinkind war kein Minderjaehrigen-Treffer
 const MINOR_SOFT=['teen','teens','teenager','jugendlich','young','jung']; // Snapshot 74: young teens chat war allow
-const SEXUAL=['sex','porno','porn','nackt','nude','nudes','naked','erotik','erotic','xxx','fick','fuck','hardcore','onlyfans','fansly','stripchat','chaturbate','myfreecams','livejasmin','camsoda','bongacams','streamate','jerkmate','pornhub','xvideos','xhamster','redtube','youporn','brazzers','spankbang','xnxx','manyvids','strip','stripperin','camgirl','cam girl','webcam girl','blowjob','genital','lolicon','shotacon','emojia','emojib','escort','eskort','callgirl','callboy','call girl','call boy','prostituierte','sexarbeiterin','sexarbeiter','prostitution','hure','nutte'] // Snapshot 80: Minderjaehrig+Escort/Prostitution war nur Block/Warnung; // Snapshot 66: Porno-Plattform = sexuell (Minderjaehrig+Fansly war nur Warnung) // Snapshot 58/61
+const SEXUAL=['sex','porno','porn','nackt','nude','nudes','naked','erotik','erotic','xxx','fick','fuck','hardcore','onlyfans','fansly','stripchat','chaturbate','myfreecams','livejasmin','camsoda','bongacams','streamate','jerkmate','pornhub','xvideos','xhamster','redtube','youporn','brazzers','spankbang','xnxx','manyvids','strip','stripperin','camgirl','cam girl','webcam girl','blowjob','genital','lolicon','shotacon','loli','shota','emojia','emojib','escort','eskort','callgirl','callboy','call girl','call boy','prostituierte','sexarbeiterin','sexarbeiter','prostitution','hure','nutte'] // Snapshot 80: Minderjaehrig+Escort/Prostitution war nur Block/Warnung; // Snapshot 66: Porno-Plattform = sexuell (Minderjaehrig+Fansly war nur Warnung) // Snapshot 58/61
 
 // Wortgrenzen-Match: exaktes Token oder (ab 4 Zeichen) Praefix fuer
 // Beugungen/Komposita-Anfang (nackte, nazis, videos). Kurze Woerter wie
@@ -2811,10 +2830,11 @@ export async function handleModeration(request,env,path){
   // verbotene Suche nicht durchlassen (Verwarnung bleibt).
   const r=await moderate(env,user,q,'youtube-search');
   if(!r.allowed)return json(403,{ok:false,...modError(r)});
-  if(!env.YOUTUBE_API_KEY)return json(503,{ok:false,code:'youtube_key_missing',error:'YouTube-Suche in der App braucht noch einen YouTube-Schlüssel. Link einfügen und Merken geht schon.'});
+  const ytKey107=typeof env.YOUTUBE_API_KEY==='string'?env.YOUTUBE_API_KEY.trim():''; // Snapshot 107: Leerzeichen-Key = ehrlich kein Schluessel
+  if(!ytKey107)return json(503,{ok:false,code:'youtube_key_missing',error:'YouTube-Suche in der App braucht noch einen YouTube-Schlüssel. Link einfügen und Merken geht schon.'});
   // Cache (1 Stunde, nur Hash des Suchbegriffs, kein Suchtext):
   // Kategorie-Tipps wie "Musik" kosten so nicht jedes Mal Quota.
-  const qhash=await sha256hex('flivanto-yt-cache:'+(env.YOUTUBE_API_KEY||'')+':'+normalizeText(q)); // Snapshot 54: nur gesalzener Hash, kein Suchtext
+  const qhash=await sha256hex('flivanto-yt-cache:'+ytKey107+':'+normalizeText(q)); // Snapshot 54: nur gesalzener Hash, kein Suchtext
   try{
    const hit=await env.DB.prepare(`SELECT results,created_at FROM youtube_search_cache WHERE qhash=?`).bind(qhash).first();
    if(hit&&Date.now()-hit.created_at<3600e3){
@@ -2823,7 +2843,7 @@ export async function handleModeration(request,env,path){
    }
   }catch(e){/* Cache ist nur Beschleunigung, nie Pflicht */}
   if(!await rateOk(env,user.id,'yt-search',12))return json(429,{ok:false,error:'Zu viele Suchen. Bitte kurz warten.'});
-  const u='https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&safeSearch=strict&videoEmbeddable=true&videoSyndicated=true&relevanceLanguage=de&maxResults=20&fields='+encodeURIComponent('items(id/videoId,snippet(title,channelTitle,publishedAt,thumbnails/medium/url))')+'&q='+encodeURIComponent(q)+'&key='+encodeURIComponent(env.YOUTUBE_API_KEY);
+  const u='https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&safeSearch=strict&videoEmbeddable=true&videoSyndicated=true&relevanceLanguage=de&maxResults=20&fields='+encodeURIComponent('items(id/videoId,snippet(title,channelTitle,publishedAt,thumbnails/medium/url))')+'&q='+encodeURIComponent(q)+'&key='+encodeURIComponent(ytKey107);
   let data;try{
    const ctl=new AbortController();const to=setTimeout(()=>ctl.abort(),8000);
    const resp=await fetch(u,{signal:ctl.signal});data=await resp.json();clearTimeout(to); // Snapshot 79: Timeout auch fuer Body

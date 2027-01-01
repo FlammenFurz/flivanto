@@ -1,4 +1,14 @@
-// Flivanto eigene Firewall (Snapshot 106, KI8, Aufgaben 6071-6080).
+// Flivanto eigene Firewall (Snapshot 107, KI8, Aufgaben 6171-6180).
+// 107: SSRF auch CamelCase-URL-Felder (websiteUrl/redirectUrl/
+// uri), Objekte in URL-Arrays, protokoll-relative Ziele
+// (//127.0.0.1, /\\127.0.0.1) und metadata.google; Skip-Scan
+// (Passwort/Token) nur fuer String-Werte, verschachtelte Objekte
+// werden gescannt; '+'-Pfade (friend+voice) kein bad_path mehr.
+// Ehrlich: starke App-Schicht, KEIN absoluter Schutz - Netzwerk-
+// DDoS macht Cloudflare, ein entschlossener Angreifer mit gueltigem
+// Konto/echtem Browser ist hier nicht zuverlaessig erkennbar,
+// DNS-Rebinding/echte IP-Herkunft beweist diese Schicht nicht.
+// Snapshot 106, KI8, Aufgaben 6071-6080.
 // 106: Dating-Profil-Fotos Upload-Kappe wie Router (1,6 MB statt
 // falscher Write-413 ab 256 KB), SSRF auch in URL-Arrays/links,
 // CamelCase-Passwortfelder nicht als Angriff gescannt (Login-
@@ -55,7 +65,7 @@
 //   blockiert/muster-/UA-/CSRF-blockiert (nur strukturelle
 //   Limits: Methode, URL-/Body-Kappe, gueltiges JSON).
 
-export const FIREWALL_VERSION = '106.1'; // 106: Dating-Kappe/SSRF-Array/Entity-Muster
+export const FIREWALL_VERSION = '107.1'; // 107: SSRF-CamelCase/Objekt-Array/+-Pfad
 
 // Routenklassen: limit = Requests je windowSec und IP-Hash
 // (Sliding Window, zwei Fenster gewichtet) und zusaetzlich je
@@ -144,7 +154,29 @@ const SKIP_SCAN_KEYS = new Set([
 ]);
 const SKIP_SCAN_KEYS_FLAT = new Set([...SKIP_SCAN_KEYS]
   .map((k) => k.replace(/[^a-z0-9]/g, ''))); // 106 CamelCase
-const URL_KEYS = /(^|_)(url|urls|link|links|href|target|callback|webhook|redirect|fetch|proxy|endpoint|src|next|return|continue|destination|goto)($|_)/i; // 102/5668, 106 links/urls
+const URL_KEYS = /(^|_)(url|urls|uri|uris|link|links|href|target|callback|webhook|redirect|fetch|proxy|endpoint|src|next|return|continue|destination|goto)($|_)/i; // 102/5668, 106 links/urls, 107 uri
+// 107/6173: CamelCase wie Snake (websiteUrl/redirectUrl/URLValue
+// umgingen die SSRF-Pruefung, website_url wurde geblockt).
+const urlKeyNorm = (k) => String(k).replace(/([A-Z]+)([A-Z][a-z])/g, '$1_$2')
+  .replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase();
+const isUrlKey = (k) => URL_KEYS.test(urlKeyNorm(k));
+// 107/6173: Ziel-URL pruefen, auch protokoll-relativ (//host,
+// /\\host) und nackte IP/localhost ohne Schema - Handler, die
+// das gegen die eigene Origin aufloesen, landeten sonst intern.
+function inspectUrlValue(cur) {
+  const c = inspectText(cur); if (c) return c;
+  const v = cur.trim();
+  let candidate = null;
+  if (/^(\/\/|\/\\|\\\\\\)/.test(v)) candidate = 'https:' + v.replace(/\\/g, '/');
+  else if (/^(localhost|\d{1,3}(\.\d{1,3}){3}|\[[0-9a-fA-F:]+\])([:\/?#]|$)/i.test(v))
+    candidate = 'https://' + v;
+  else candidate = v;
+  try {
+    const u = new URL(candidate);
+    if (!['http:', 'https:'].includes(u.protocol) || isPrivateHost(u.hostname)) return 'ssrf';
+  } catch { /* kein URL-Wert, Handler meldet das ehrlich */ }
+  return null;
+}
 
 const enc = new TextEncoder();
 const checkedRequests = new WeakSet();
@@ -254,7 +286,7 @@ export function classifyRoute(method, path) {
   else if (AUTH_PATHS.has(p) || p.startsWith('auth/social/callback/')) routeClass = 'auth';
   else if (p.startsWith('admin/') || p === 'admin' || p.startsWith('moderation/')
     || p === 'me/admin-mode' || p.startsWith('me/moderation')) routeClass = 'admin';
-  else if (mutation && (/(^|[/-])voice(-audio)?(\/|$)/.test(p) // 104/5871 friend-/match-voice Upload-Kappe
+  else if (mutation && (/(^|[/+-])voice(-audio)?(\/|$)/.test(p) // 104 friend-/match-voice, 107 friend+voice
     || p === 'profile/avatar' || p === 'profile/banner'
     || p === 'dating/profile' // 106/6074 Fotos 1,6 MB wie Router
     || p.startsWith('upload') || p.startsWith('media/'))) routeClass = 'upload';
@@ -272,11 +304,12 @@ export function classifyRoute(method, path) {
   return { routeClass, mutation, limit: lim.limit, windowSec: lim.windowSec, bodyCap };
 }
 
-function decodeRepeated(s) {
+function decodeRepeated(s, plusAsSpace = true) {
   let out = s;
   for (let i = 0; i < 3; i++) {
     try {
-      const next = decodeURIComponent(out.replace(/\+/g, ' '));
+      // 107/6172: im Pfad ist '+' kein Leerzeichen (friend+voice).
+      const next = decodeURIComponent(plusAsSpace ? out.replace(/\+/g, ' ') : out);
       if (next === out) break;
       out = next;
     } catch { break; }
@@ -332,7 +365,9 @@ export function inspectText(value) {
 
 function isPrivateHost(hostname) {
   const h = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, ''); // 106 localhost./internal.
-  if (!h || h === 'localhost' || h.endsWith('.local') || h.endsWith('.internal')
+  if (!h || h === 'localhost' || h === 'metadata.google' || h === 'metadata'
+    || h === 'instance-data' || h === 'instance-data-compute' // 107/6173 Cloud-Metadaten
+    || h.endsWith('.local') || h.endsWith('.internal')
     || h.endsWith('.lan') || h.endsWith('.home')) return true;
   if (h === '::1' || h === '::' || /^fe[89ab]:/.test(h)
       || (h.startsWith('fc') || h.startsWith('fd')) && h.includes(':')) return true;
@@ -384,20 +419,22 @@ function inspectJson(value, depth, state) {
       const lk = k.toLowerCase();
       // 106/6075: CamelCase wie Snake (newPassword/audioBase64
       // wurden gescannt, Passwort mit <script = Login-403).
-      if (SKIP_SCAN_KEYS.has(lk) || SKIP_SCAN_KEYS_FLAT.has(lk.replace(/[^a-z0-9]/g, ''))) continue;
-      if (URL_KEYS.test(lk) && (typeof v === 'string' || Array.isArray(v))) {
+      // 107/6174: Skip nur fuer skalare Werte - {token:{url:...}}
+      // oder {password:{x:'<script>'}} wurde sonst gar nicht gescannt.
+      if ((SKIP_SCAN_KEYS.has(lk) || SKIP_SCAN_KEYS_FLAT.has(lk.replace(/[^a-z0-9]/g, '')))
+          && (v === null || typeof v !== 'object')) continue;
+      if (isUrlKey(k) && (typeof v === 'string' || Array.isArray(v))) {
         // 106/6075: SSRF auch in URL-Arrays (links:[...] ging durch).
-        const stack = [v];
+        // 107/6173: Objekte im Array (links:[{href:...}]) ebenso.
+        const stack = [v]; let seen = 0;
         while (stack.length) {
+          if (++seen > 10000) return 'json_bomb';
           const cur = stack.pop();
           if (Array.isArray(cur)) { stack.push(...cur); continue; }
+          if (cur && typeof cur === 'object') { stack.push(...Object.values(cur)); continue; }
           if (typeof cur !== 'string') continue;
-          const c = inspectText(cur);
+          const c = inspectUrlValue(cur);
           if (c) return c;
-          try {
-            const u = new URL(cur);
-            if (!['http:', 'https:'].includes(u.protocol) || isPrivateHost(u.hostname)) return 'ssrf';
-          } catch { /* kein URL-Wert, Handler meldet das ehrlich */ }
         }
         continue;
       }
@@ -587,6 +624,9 @@ export async function firewallStatus(env, opts = {}) {
     const blockedTotal = Number(counts?.blocked_total) || 0;
     return {
       enabled: true, active: true, status: 'active',
+      // 107/6180 ehrlich, kein Absolut: App-Schicht, kein
+      // Ersatz fuer Cloudflare-Netzwerkschutz/MFA/Updates.
+      protection_note: 'Starke App-Schicht vor den Handlern, aber kein absoluter Schutz: Netzwerk-DDoS faengt Cloudflare ab, Angriffe mit gueltigem Konto sind nicht zuverlaessig erkennbar.',
       blocked_today: blockedToday, blocked_today_count: blockedToday,
       blocked_total: blockedTotal, blocked_total_count: blockedTotal,
       active_bans: activeBans, active_blocks: activeBans,
@@ -885,7 +925,7 @@ export async function firewallGuard(request, env, opts = {}) {
   // 105/KI8: Fullwidth/Backslash/;-Param wie Router-Guard, sonst
   // bad_path-400 fuer live;foo statt echter Route (Scanner-
   // Segmente bleiben: ..;x wird .. und faellt unten).
-  const decodedPath = decodeRepeated(rawPath)
+  const decodedPath = decodeRepeated(rawPath, false) // 107 '+' bleibt
     .normalize('NFKC').replace(/\\/g, '/');
   const segments = decodedPath.toLowerCase().split('/')
     .map((s) => s.split(';')[0]).filter(Boolean);
@@ -905,7 +945,9 @@ export async function firewallGuard(request, env, opts = {}) {
     checkedRequests.add(request);
     return { ok: true, request, routeClass, ipHash, userId: null, mainAdmin: false };
   }
-  if (!structuralExempt && segments.some((s) => !/^[\p{L}\p{N}._~-]+$/u.test(s))) {
+  // 107/6172: '+' ist gueltiges Pfadzeichen und Chat-Alias
+  // (friend+voice/send+text, chatrooms) - war bad_path-400+Strike.
+  if (!structuralExempt && segments.some((s) => !/^[\p{L}\p{N}._~+-]+$/u.test(s))) {
     return block(400, 'bad_path', 'bad_request', 'Ungültige Anfrage.', { strikeIt: true });
   }
   const pathCategory = structuralExempt ? null : inspectText(decodedPath);
@@ -922,13 +964,10 @@ export async function firewallGuard(request, env, opts = {}) {
   for (const [k, v] of structuralExempt ? [] : params) {
     const c = inspectText(k) || (k.toLowerCase() === 'token' ? null : inspectText(v));
     if (c) return block(403, c, 'forbidden', 'Zugriff verweigert.', { strikeIt: true });
-    if (URL_KEYS.test(k.toLowerCase()) && v) {
-      try {
-        const u = new URL(v);
-        if (!['http:', 'https:'].includes(u.protocol) || isPrivateHost(u.hostname)) {
-          return block(403, 'ssrf', 'forbidden', 'Zugriff verweigert.', { strikeIt: true });
-        }
-      } catch { /* Handler meldet kaputte URL ehrlich */ }
+    if (isUrlKey(k) && v) { // 107/6173 CamelCase + protokoll-relativ wie Body
+      if (inspectUrlValue(v) === 'ssrf') {
+        return block(403, 'ssrf', 'forbidden', 'Zugriff verweigert.', { strikeIt: true });
+      }
     }
   }
 

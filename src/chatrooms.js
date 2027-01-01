@@ -1,3 +1,10 @@
+// Snapshot 107 / KI8 (6171-6180): Segmente dreifach kodiert
+// ehrlich wie Klartext (%2574ext voice_only statt 404),
+// Text-Routen transkript/karte/map/kontakt/dokument/
+// schriftlich, Voice-GET-Query CamelCase+Koordinaten/Stadt
+// ehrlich, Redaktion Entity-/URL-kodierte + wissenschaftliche
+// Paare, beschaedigte Voice/Bild ehrlich 410 statt 500.
+// Voice-only/Admin/Wallet wie 106.
 // Snapshot 106 / KI8 (6071-6080): Text-Routen auch per GET
 // ehrlich voice_only (friend-voice/text war 404, Alt-Nachrichten-
 // Liste/Bild bleibt lesbar), Text-/Standort-Query an Voice-GET
@@ -469,6 +476,12 @@ function redactCoordinatesText(v) {
   // Leerzeichen-/und-Paare und beschriftete Geohash/Plus-Codes
   // waren an der Redaktion vorbei auslieferbar.
   return String(v ?? '')
+    .replace(/&#x([0-9a-f]{1,6});?/gi, (m, h) => { const n = parseInt(h, 16);
+      return (n >= 48 && n <= 57) || [32, 44, 45, 46, 58].includes(n) ? String.fromCodePoint(n) : m; }) // 107/6176 nur Ziffern/./,
+    .replace(/&#(\d{1,7});?/g, (m, d) => { const n = +d;
+      return (n >= 48 && n <= 57) || [32, 44, 45, 46, 58].includes(n) ? String.fromCodePoint(n) : m; })
+    .replace(/(\d)%2e(\d)/gi, '$1.$2')
+    .replace(/(\d)%2c(?=\s*-?\d)/gi, '$1,') // 107 URL-kodiert
     .replace(/[\u2212\u2010-\u2015\ufe58\ufe63\uff0d]/g, '-')
     .replace(/[\uff10-\uff19]/g, c => String(c.charCodeAt(0) - 0xff10))
     .replace(/[\u0660-\u0669]/g, c => String(c.charCodeAt(0) - 0x0660)) // 97/5175 arabisch-indisch
@@ -495,6 +508,7 @@ function redactCoordinatesText(v) {
     .replace(/-?\d{1,3}[.,]\d{2,}\s+-\s+-?\d{1,3}[.,]\d{2,}/g, '[Standort entfernt]') // 103 '52.5200 - 13.4050'
     .replace(/-?\d{1,3}[.,]\d{4,}\s+-?\d{1,3}[.,]\d{4,}/g, '[Standort entfernt]')
     .replace(/\b\d{1,3}°\s*\d{1,2}(?:[.,]\d+)?\s*['′]?\s*(?:\d{1,2}(?:[.,]\d+)?\s*["″])?\s*[NSEW]\b/gi, '[Standort entfernt]')
+    .replace(/-?\d[.,]\d{2,}e[+-]?\d+\s*[,;]\s*-?\d[.,]\d{2,}e[+-]?\d+/gi, '[Standort entfernt]') // 107 wissenschaftlich
     .replace(/\b-?\d{1,3}[.,]\d{2,}\s*°\s*[NSEW]\b/gi, '[Standort entfernt]');
 }
 // 97/5175: Alt-Username/Zeit-Felder nie als Koordinaten-/
@@ -3413,7 +3427,9 @@ async function handleChatRoomsInner(request, env, path) {
   // war %74ext generisch 404 statt voice_only und %76oice
   // unerreichbar, obwohl users/<name> kodiert schon ging.
   const seg = rest ? rest.split('/').flatMap(x => {
-      try { x = decodeURIComponent(x); } catch (e) {}
+      for (let i = 0; i < 3; i++) { // 107/6171 dreifach kodiert wie Router/Firewall
+        try { const d = decodeURIComponent(x); if (d === x) break; x = d; }
+        catch (e) { break; } }
       return x.split(/[\\/]/); // 103 Backslash trennt wie /
     }).map(x => x.normalize('NFKC').toLowerCase()
       .split(';')[0].replace(/\.+$/, '') // 103 text;foo/text.
@@ -3434,7 +3450,11 @@ async function handleChatRoomsInner(request, env, path) {
     'umfrage', 'reaktion', 'reaktionen', 'ort', 'gps', 'geo',
     'geolocation', 'position', 'adresse', 'uebersetzung',
     'untertitel', 'weiterleitung', 'antwort', 'antworten',
-    'schreiben', 'schrift', 'tippen', 'sprachtext']; // 101/5575
+    'schreiben', 'schrift', 'tippen', 'sprachtext',
+    // 107/6177: deutsche/Standort-/Datei-Varianten ehrlich.
+    'transkript', 'karte', 'karten', 'map', 'maps', 'kontakt',
+    'contact', 'vcard', 'dokument', 'document', 'schriftlich',
+    'texten', 'chatten', 'diktat', 'beschriftung', 'standortteilen'];
   const voiceOnlyErr = () => fail(400, 'voice_only',
     'Hier geht nur Sprachnachricht. Text wurde nicht gesendet.');
   // 101/5575: Bindestrich-Teile zaehlen (send-text, text-message,
@@ -3500,13 +3520,18 @@ async function handleChatRoomsInner(request, env, path) {
       (['friend-voice', 'match-voice', 'voice'].includes(seg[0]) ||
        (posInt(seg[0]) && seg[1] === 'voice'))) {
     for (const k of url.searchParams.keys()) {
-      const nk = k.toLowerCase().replace(/-/g, '_');
+      // 107/6177: CamelCase normalisieren (bodyText/locationName/
+      // latLng gingen still durch) + Koordinaten-/Stadt-Keys.
+      const nk = k.replace(/([a-z0-9])([A-Z])/g, '$1_$2')
+        .toLowerCase().replace(/-/g, '_');
       if (['text', 'body', 'body_text', 'message', 'message_text',
-           'caption', 'comment', 'location', 'standort', 'ort',
+           'caption', 'comment', 'location', 'location_name',
+           'standort', 'ort', 'wohnort', 'city', 'stadt',
            'gps', 'geo', 'geolocation', 'position', 'adresse',
-           'lat', 'lon', 'lng', 'latitude', 'longitude',
-           'transcript', 'nachricht', 'bild', 'image', 'sticker',
-           'emoji'].includes(nk) ||
+           'lat', 'lon', 'lng', 'lat_lng', 'latitude', 'longitude',
+           'coords', 'coordinates', 'koordinaten', 'place',
+           'transcript', 'transkript', 'nachricht', 'bild', 'image',
+           'sticker', 'emoji', 'karte', 'map'].includes(nk) ||
           (['kind', 'type', 'message_type', 'content_type',
             'media_type'].includes(nk) &&
            String(url.searchParams.get(k)).toLowerCase() !== 'voice'))
@@ -3784,7 +3809,7 @@ async function handleChatRoomsInner(request, env, path) {
         return fail(404, 'voice_not_found', 'Sprachnachricht nicht gefunden');
       let bin;
       try { bin = atob(row.data_base64); } catch (e) {
-        return fail(500, 'voice_corrupt', 'Sprachnachricht ist beschädigt.');
+        return fail(410, 'voice_corrupt', 'Diese Sprachnachricht ist beschädigt und kann nicht abgespielt werden.'); // 107/6178 kein 500/Interner Fehler
       }
       const bytes = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
@@ -4034,7 +4059,7 @@ async function handleChatRoomsInner(request, env, path) {
         return fail(404, 'voice_not_found', 'Sprachnachricht nicht gefunden');
       let bin;
       try { bin = atob(row.data_base64); } catch (e) {
-        return fail(500, 'voice_corrupt', 'Sprachnachricht ist beschädigt.');
+        return fail(410, 'voice_corrupt', 'Diese Sprachnachricht ist beschädigt und kann nicht abgespielt werden.'); // 107/6178 kein 500/Interner Fehler
       }
       const bytes = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
@@ -4180,7 +4205,7 @@ async function handleChatRoomsInner(request, env, path) {
         return fail(404, 'voice_not_found', 'Sprachnachricht nicht gefunden');
       let bin;
       try { bin = atob(row.data_base64); } catch (e) {
-        return fail(500, 'voice_corrupt', 'Sprachnachricht ist beschädigt.');
+        return fail(410, 'voice_corrupt', 'Diese Sprachnachricht ist beschädigt und kann nicht abgespielt werden.'); // 107/6178 kein 500/Interner Fehler
       }
       const bytes = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
@@ -5732,7 +5757,7 @@ async function handleChatRoomsInner(request, env, path) {
         return fail(404, 'image_not_found', 'Bild nicht gefunden');
       let bin;
       try { bin = atob(row.data_base64); } catch (e) {
-        return fail(500, 'image_corrupt', 'Bild ist beschädigt.');
+        return fail(410, 'image_corrupt', 'Dieses Bild ist beschädigt und kann nicht angezeigt werden.'); // 107/6178
       }
       const bytes = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);

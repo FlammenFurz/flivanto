@@ -1,3 +1,12 @@
+// Snapshot 107 / KI9 (6181-6190): Bot mit Alt-Dating-Profil kam
+// per GET dating/profile + GET dating/preferences noch an seine
+// Dating-Daten (Schreiben/Discover/Swipe waren zu, Lesen offen) -
+// jetzt 403 test_bot_not_dating, Loeschen bleibt moeglich.
+// Legacy-youtube/saved POST ohne Titel merkte jede Video-ID
+// ungeprueft (Moderation sah leere Felder = allow) - Titel ist
+// Pflicht, ehrlich 400 statt Fake-Merke-Erfolg. Kein Vorlagen-/
+// Filter-Pfad in Legacy-YouTube, Suche ohne Key ehrlich in
+// moderation.js. Haupt-Admin nie gesperrt, Melder nie bestraft.
 // Snapshot 106 / KI9 (6081-6090): Test-Bot als Actor kommt nicht
 // mehr ins Dating (requireDatingOptIn/Dating-Profil/Standort/
 // Filter: Bot konnte swipen/liken, nur als Ziel war er gefiltert),
@@ -4006,7 +4015,8 @@ async function handleLive(request,env,url,path){
    return json({ok:false,error:'Ungültige YouTube-Angaben.'},400);
   const vid=typeof body.video_id==='string'&&body.video_id?body.video_id:(url.searchParams.get('video_id')||'');if(!/^[A-Za-z0-9_-]{11}$/.test(vid))return json({ok:false,error:'Ungültige YouTube-Video-ID.'},400);
   if(request.method==='DELETE'){const del=await env.DB.prepare('DELETE FROM youtube_saved WHERE user_id=? AND video_id=?').bind(me.id,vid).run();const ch=(del&&del.meta&&del.meta.changes)||0;return json({ok:true,deleted:true,already_deleted:ch===0})} // Snapshot 98: ehrlich statt Fake-ok
-  {const modErr=await moderateLiveFields(env,me,[typeof body.title==='string'?body.title:'',typeof body.author==='string'?body.author:''],'youtube-saved','Das Video wurde nicht gemerkt.');if(modErr)return modErr} // Snapshot 98: Titel/Autor wie moderation.js pruefen, kein Legacy-Schlupfloch
+  if(typeof body.title!=='string'||!body.title.trim())return json({ok:false,code:'youtube_title_required',error:'Ohne geprüften Video-Titel wird nichts gemerkt. Bitte das Video über den YouTube-Bereich (YT) merken.'},400); // Snapshot 107: leerer Titel umging die Moderation
+  {const modErr=await moderateLiveFields(env,me,[body.title,typeof body.author==='string'?body.author:''],'youtube-saved','Das Video wurde nicht gemerkt.');if(modErr)return modErr} // Snapshot 98: Titel/Autor wie moderation.js pruefen, kein Legacy-Schlupfloch
   await env.DB.prepare('INSERT INTO youtube_saved (user_id,video_id,title,author) VALUES (?,?,?,?) ON CONFLICT(user_id,video_id) DO UPDATE SET title=excluded.title,author=excluded.author').bind(me.id,vid,(typeof body.title==='string'?body.title:'').slice(0,200)||null,(typeof body.author==='string'?body.author:'').slice(0,120)||null).run();
   return json({ok:true});
  }
@@ -6201,6 +6211,7 @@ async function handleApiRequest(context){
     await ensureDatingTables(env);await ensureBubbleDesignColumns(env);
     if(request.method==='GET'&&path==='dating/profile'){
       const auth=await requireAdult(request,env);if(auth.error)return auth.error;
+      if(strictBot104(auth.user.is_test_bot))return json({ok:false,code:'test_bot_not_dating',error:'Test-Bots nehmen nicht am Dating teil.'},403); // 107: Alt-Profil auch nicht lesbar (Loeschen bleibt)
       const p=await myDatingProfile(env,auth.user.id);
       if(!hasDatingProfile(p)){
         // Nichts vom Dating zeigen: keine Altwerte, keine Profile, keine
@@ -6380,6 +6391,7 @@ async function handleApiRequest(context){
     }
     if(request.method==='GET'&&path==='dating/preferences'){
       const auth=await requireAdult(request,env);if(auth.error)return auth.error;
+      if(strictBot104(auth.user.is_test_bot))return json({ok:false,code:'test_bot_not_dating',error:'Test-Bots nehmen nicht am Dating teil.'},403); // 107
       if(!hasDatingProfile(await myDatingProfile(env,auth.user.id)))return datingProfileRequiredError();
       const prefs=await getDatingPrefs(env,auth.user.id);
       return json({ok:true,preferences:{looking_for_gender:prefs.looking_for_gender,age_min:prefs.age_min,

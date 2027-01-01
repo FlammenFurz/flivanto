@@ -20,6 +20,18 @@
 //   balance is ever healed/topped up by reading it.
 // - No fake money: real-money top-up is not implemented here and the
 //   API says so honestly (503) until a payment provider is connected.
+// Snapshot 107 (KI7, 6161-6170): Registrierung meldet den
+// ECHTEN Grund (reason: Stadt/Mail-Anbieter-Auth/Ablehnung/
+// voruebergehend/DB) + retryable/retry_after_seconds/
+// account_created statt pauschal 'Server nicht erreichbar';
+// Mail-Retry nur transient, Rollback-Fehlschlag ehrlich
+// register_uncertain. Login-DB-Fehler ehrlich 503 statt 401/500.
+// Bot-Seed uebernimmt nie ein Nicht-Bot-Konto, setzt Sperre
+// zurueck und verifiziert 50 Bots aus der DB zurueck. Support-
+// Loeschen/-Schreiben DB-Fehler ehrlich retryable. Wallet-
+// Buchung auch ohne DB.batch (sequenziell, nie negativ, bis 0).
+// Firewall: Block/Crash sperrt Haupt-Admin mit korrektem
+// Passwort bzw. gueltiger Haupt-Admin-Session nie aus.
 // Snapshot 106 (KI7, 6061-6070): Support-Meldungen loeschbar
 // (einzeln+Bulk) NUR Haupt-Admin mit Modus an, sonst versteckt
 // 404 - auch eigene Meldungen kann kein normaler Nutzer loeschen.
@@ -1155,17 +1167,30 @@ async function sendEmail(env, to, subject, html) {
           body: JSON.stringify({ from, to, subject, html }),
         })
       : null;
-  if (!attempt) throw new Error('email_not_configured');
+  if (!attempt) { const e = new Error('email_not_configured');
+    e.reason107 = 'email_not_configured'; e.retryable107 = false; throw e; }
   let lastErr = null;
   for (let i = 0; i < 2; i++) {
     try {
       const r = await attempt();
       if (r.ok) return;
+      // 107/6161: echten Grund klassifizieren statt pauschal
+      // 'Server nicht erreichbar' - 401/403 = Anbieter-Key/
+      // Berechtigung (Retry sinnlos), andere 4xx = Absender/
+      // Empfaenger abgelehnt (Retry sinnlos), 429/5xx transient.
       lastErr = new Error(brevoKey ? 'brevo_failed' : 'resend_failed');
-      if (r.status !== 429 && r.status < 500) throw lastErr;
+      lastErr.status107 = r.status;
+      lastErr.reason107 = (r.status === 401 || r.status === 403)
+        ? 'email_provider_auth'
+        : (r.status === 429 || r.status >= 500)
+          ? 'email_temporarily_unavailable' : 'email_rejected';
+      lastErr.retryable107 = r.status === 429 || r.status >= 500;
+      if (!lastErr.retryable107) throw lastErr;
     } catch (e) {
       if (e === lastErr) throw e; // nicht-transientes 4xx
       lastErr = e; // Netz/Timeout: transient
+      lastErr.reason107 = 'email_temporarily_unavailable';
+      lastErr.retryable107 = true;
     }
     if (i === 0) await new Promise((res) => setTimeout(res, 350));
   }
@@ -1199,7 +1224,8 @@ async function mailTokenLink(env, user, purpose) {
   // waere der Mail-Link relativ/falsch - ehrlich fehlschlagen (alter
   // Link bleibt, s. u.) statt ein nie bestaetigbares Konto zu erzeugen.
   const origin = canonicalAppOrigin(env);
-  if (!origin) throw new Error('app_origin_not_configured');
+  if (!origin) { const e = new Error('app_origin_not_configured');
+    e.reason107 = 'email_not_configured'; e.retryable107 = false; throw e; } // 107/6161
   const path = purpose === 'verify' ? '/api/verify-email' : '/api/password-reset/confirm-page';
   const link = `${origin}${path}?token=${encodeURIComponent(token)}`;
   const subject = purpose === 'verify'
@@ -1404,19 +1430,19 @@ async function register(env, req, body) {
   const city = String(req.cf?.city || req.cf?.region || req.cf?.country
     || (env.DEV_MODE === '1' && devHost ? env.DEV_CITY : '') || '').trim().slice(0, 100);
   if (!city) return fail(503, 'city_not_detected', 'Deine Stadt konnte nicht automatisch ermittelt werden. Es wurde kein Konto angelegt, bitte gleich noch einmal versuchen.',
-    { retryable: true, account_created: false });
+    { reason: 'city_not_detected', retryable: true, retry_after_seconds: 30, account_created: false }); // 107/6161
   try { await ensureAuthTables(env); await ensureWalletTables(env); } catch { /* ehrlicher Fehler unten */ }
   // 106: DB-/Limit-Fehler ehrlich 503 retryable statt 500
   // 'Interner Fehler' (Frontend: 'Server nicht erreichbar').
   let existing;
   try {
-    if (!(await limitBy(env, req, 'register', email, 5, 3600))) return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.');
-    if (!(await limitBy(env, req, 'register-ip', '', 20, 3600))) return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.');
+    if (!(await limitBy(env, req, 'register', email, 5, 3600))) return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.', { reason: 'rate_limited', retryable: true, retry_after_seconds: 3600, account_created: false }); // 107/6161
+    if (!(await limitBy(env, req, 'register-ip', '', 20, 3600))) return fail(429, 'rate_limited', 'Zu viele Versuche. Bitte später erneut.', { reason: 'rate_limited', retryable: true, retry_after_seconds: 3600, account_created: false });
     existing = await first(env, `SELECT id FROM users WHERE ${USERNAME_KEY_SQL('username')}=?1 OR ${NORM_SQL('email')}=?2`, usernameKey(username), email); // 93+97/5161: keine Doppelkonten per Schreibweise/Trenner
   } catch (e) {
     console.error('register db', e && e.message);
-    return fail(503, 'temporarily_unavailable', 'Registrierung gerade nicht möglich. Es wurde kein Konto angelegt, bitte gleich noch einmal versuchen.',
-      { retryable: true, account_created: false });
+    return fail(503, 'temporarily_unavailable', 'Registrierung gerade nicht möglich (Datenbank). Es wurde kein Konto angelegt, bitte gleich noch einmal versuchen.',
+      { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30, account_created: false }); // 107/6161
   }
   const devMode = env.DEV_MODE === '1';
   // Snapshot 55 (KI8): ungueltige APP_ORIGIN (z. B. http ohne
@@ -1424,8 +1450,8 @@ async function register(env, req, body) {
   // nach dem Insert am Mail-Versand zu scheitern (email_failed).
   if ((!emailConfigured(env) && !devMode) || (emailConfigured(env) && !emailReady(env)))
     return fail(503, 'email_not_configured', 'E-Mail-Bestätigung ist noch nicht aktiviert. Es wurde kein Konto angelegt.',
-      { retryable: false, account_created: false });
-  if (existing) return fail(409, 'already_registered', 'Benutzername oder E-Mail ist bereits registriert.');
+      { reason: 'email_not_configured', retryable: false, account_created: false }); // 107/6161
+  if (existing) return fail(409, 'already_registered', 'Benutzername oder E-Mail ist bereits registriert.', { reason: 'already_registered', retryable: false, account_created: false }); // 107/6161
   const passwordHash = await hashPassword(password);
   let user;
   try {
@@ -1448,11 +1474,11 @@ async function register(env, req, body) {
       throw e2;
     }
   } catch (e) {
-    if (String(e?.message || '').includes('UNIQUE')) return fail(409, 'already_registered', 'Benutzername oder E-Mail ist bereits registriert.');
+    if (/unique/i.test(String(e?.message || ''))) return fail(409, 'already_registered', 'Benutzername oder E-Mail ist bereits registriert.', { reason: 'already_registered', retryable: false, account_created: false }); // 107/6161
     // 106: ehrlich 503 retryable statt 500 (s. oben).
     console.error('register insert', e && e.message);
-    return fail(503, 'temporarily_unavailable', 'Registrierung gerade nicht möglich. Es wurde kein Konto angelegt, bitte gleich noch einmal versuchen.',
-      { retryable: true, account_created: false });
+    return fail(503, 'temporarily_unavailable', 'Registrierung gerade nicht möglich (Datenbank). Es wurde kein Konto angelegt, bitte gleich noch einmal versuchen.',
+      { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30, account_created: false }); // 107/6161
   }
   let devToken = null;
   try {
@@ -1461,14 +1487,31 @@ async function register(env, req, body) {
     // selbst wenn DEV_MODE in Produktion falsch gesetzt waere.
     const host = new URL(req.url).hostname;
     if (devMode && !emailConfigured(env) && ['localhost', '127.0.0.1', '[::1]'].includes(host)) devToken = token;
-  } catch {
+  } catch (e) {
     // Roll back: no orphan unverified account the user can never
     // confirm. 106: Retry-Versand lief schon in sendEmail; hier
     // ehrlich sagen, dass KEIN Konto angelegt wurde und ein
     // erneuter Versuch mit denselben Daten geht (kein 409).
-    try { await run(env, 'DELETE FROM users WHERE id=?1', user.id); } catch { /* egal */ }
-    return fail(503, 'email_failed', 'Bestätigungs-E-Mail konnte gerade nicht gesendet werden. Es wurde kein Konto angelegt – bitte gleich noch einmal versuchen.',
-      { retryable: true, account_created: false });
+    // 107/6161: echten Grund melden (Anbieter-Auth/Ablehnung ist
+    // kein 'Server nicht erreichbar' und Retry hilft nicht;
+    // transient wurde schon 1x wiederholt, spaeter erneut geht).
+    let rolledBack = false;
+    try { const d = await run(env, 'DELETE FROM users WHERE id=?1', user.id);
+      rolledBack = (Number(d.meta?.changes) || 0) > 0; } catch { /* unten ehrlich */ }
+    const reason = e?.reason107 || 'email_temporarily_unavailable';
+    if (!rolledBack)
+      return fail(503, 'register_uncertain', 'Die Bestätigungs-E-Mail konnte nicht gesendet werden und das Konto konnte nicht sicher zurückgenommen werden. Bitte nicht neu registrieren, sondern über „Bestätigungs-E-Mail erneut senden“ fortfahren.',
+        { reason, retryable: false, account_created: true }); // 107/6161 kein Fake-'kein Konto'
+    const retryable = e?.retryable107 !== false;
+    return fail(503, 'email_failed',
+      reason === 'email_provider_auth'
+        ? 'Der E-Mail-Versanddienst lehnt den Versand ab (Berechtigung). Es wurde kein Konto angelegt – bitte später erneut versuchen, ein sofortiger Retry hilft nicht.'
+        : reason === 'email_rejected'
+          ? 'Der E-Mail-Versanddienst hat die Bestätigungs-E-Mail abgelehnt. Es wurde kein Konto angelegt – bitte E-Mail-Adresse prüfen oder später erneut versuchen.'
+          : reason === 'email_not_configured'
+            ? 'E-Mail-Bestätigung ist noch nicht aktiviert. Es wurde kein Konto angelegt.'
+            : 'Bestätigungs-E-Mail konnte gerade nicht gesendet werden (Versanddienst vorübergehend nicht erreichbar, schon wiederholt versucht). Es wurde kein Konto angelegt – bitte gleich noch einmal versuchen.',
+      { reason, retryable, ...(retryable ? { retry_after_seconds: 60 } : {}), account_created: false });
   }
   return json(201, { ok: true, message: 'Bitte bestätige deine E-Mail-Adresse. Der Link meldet dich direkt in der App an.', ...(devToken ? { dev_token: devToken } : {}) });
 }
@@ -1803,11 +1846,20 @@ async function login(env, req, body) {
   // Haupt-Admin, dann bestaetigtes, dann aeltestes Konto.
   // 96/5070: Haupt-Admin/bestaetigte Dubletten zuerst, sonst fiel
   // das echte Konto bei >5 Alt-Dubletten aus dem LIMIT-5-Fenster.
-  const cands = await all(env,
-    `SELECT * FROM users WHERE ${USERNAME_KEY_SQL('username')}=?1 OR ${NORM_SQL('email')}=?2
-     ORDER BY CASE WHEN ${MAIN_SQL('users')} THEN 0 ELSE 1 END,
-       CASE WHEN ${VERIFIED_SQL('email_verified_at')} THEN 0 ELSE 1 END, id ASC LIMIT 5`,
-    usernameKey(loginId), loginId); // 97/5161 jede Schreibweise/Trenner
+  let cands;
+  try {
+    cands = await all(env,
+      `SELECT * FROM users WHERE ${USERNAME_KEY_SQL('username')}=?1 OR ${NORM_SQL('email')}=?2
+       ORDER BY CASE WHEN ${MAIN_SQL('users')} THEN 0 ELSE 1 END,
+         CASE WHEN ${VERIFIED_SQL('email_verified_at')} THEN 0 ELSE 1 END, id ASC LIMIT 5`,
+      usernameKey(loginId), loginId); // 97/5161 jede Schreibweise/Trenner
+  } catch (e) {
+    // 107/6162: DB-Ausfall ist nie 'Passwort falsch' und nie
+    // 500 'Interner Fehler' - ehrlich 503 + Retry-Grund.
+    console.error('login db', e && e.message);
+    return fail(503, 'temporarily_unavailable', 'Anmeldung gerade nicht möglich (Datenbank). Du wurdest nicht angemeldet, bitte gleich noch einmal versuchen.',
+      { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30 });
+  }
   let user = null;
   const pickUser = async () => {
     for (const c of cands) {
@@ -1830,12 +1882,12 @@ async function login(env, req, body) {
       try { failuresOk = await rateLimit(env, 'login-main-fail', 10, 900); } catch { /* 401 bleibt ehrlich */ }
       if (!failuresOk) {
         await new Promise((r) => setTimeout(r, 1500));
-        return json(429, { ok: false, code: 'rate_limited', error: 'Zu viele Anmeldeversuche. Bitte 15 Minuten warten.' }, { 'retry-after': '900' });
+        return json(429, { ok: false, code: 'rate_limited', error: 'Zu viele Anmeldeversuche. Bitte 15 Minuten warten.', reason: 'rate_limited', retryable: true, retry_after_seconds: 900 }, { 'retry-after': '900' }); // 107/6162
       }
       return fail(401, 'invalid_login', 'Login oder Passwort falsch.');
     }
     if (!isMainAdmin(user) && !strictFlag(user.is_test_bot) && await loginRateLimited()) {
-      return json(429, { ok: false, code: 'rate_limited', error: 'Zu viele Anmeldeversuche. Bitte 15 Minuten warten.' }, { 'retry-after': '900' });
+      return json(429, { ok: false, code: 'rate_limited', error: 'Zu viele Anmeldeversuche. Bitte 15 Minuten warten.', reason: 'rate_limited', retryable: true, retry_after_seconds: 900 }, { 'retry-after': '900' }); // 107/6162
     }
   } else if (cands.some((c) => strictFlag(c.is_test_bot))) {
     // 104/5861: 50 Test-Bots von derselben IP einloggen+testen -
@@ -1846,12 +1898,12 @@ async function login(env, req, body) {
     await pickUser();
     if (!user || !strictFlag(user.is_test_bot)) {
       if (await loginRateLimited())
-        return json(429, { ok: false, code: 'rate_limited', error: 'Zu viele Anmeldeversuche. Bitte 15 Minuten warten.' }, { 'retry-after': '900' });
+        return json(429, { ok: false, code: 'rate_limited', error: 'Zu viele Anmeldeversuche. Bitte 15 Minuten warten.', reason: 'rate_limited', retryable: true, retry_after_seconds: 900 }, { 'retry-after': '900' }); // 107/6162
       return fail(401, 'invalid_login', 'Login oder Passwort falsch.');
     }
   } else {
     if (await loginRateLimited()) {
-      return json(429, { ok: false, code: 'rate_limited', error: 'Zu viele Anmeldeversuche. Bitte 15 Minuten warten.' }, { 'retry-after': '900' });
+      return json(429, { ok: false, code: 'rate_limited', error: 'Zu viele Anmeldeversuche. Bitte 15 Minuten warten.', reason: 'rate_limited', retryable: true, retry_after_seconds: 900 }, { 'retry-after': '900' }); // 107/6162
     }
     await pickUser();
     if (!cands.length) await verifyPassword(password, DUMMY_PASSWORD_HASH); // Timing wie falsches Passwort
@@ -1888,7 +1940,13 @@ async function login(env, req, body) {
         await hashPassword(password), nowIso(), user.id);
     } catch { /* naechster Login versucht es erneut */ }
   }
-  const token = await createSession(env, req, user.id); // multi-device: old sessions stay valid
+  let token;
+  try { token = await createSession(env, req, user.id); } // multi-device: old sessions stay valid
+  catch (e) { // 107/6162: Passwort war richtig, Session-DB nicht - ehrlich 503 statt 500
+    console.error('login session', e && e.message);
+    return fail(503, 'temporarily_unavailable', 'Anmeldung gerade nicht möglich (Sitzung konnte nicht angelegt werden). Bitte gleich noch einmal versuchen.',
+      { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30 });
+  }
   await attachProfileMedia(env, user);
   return json(200, { ok: true, user: publicUser(user, { self: true }),
     ...(appealOnly ? { appeal_only: true,
@@ -2913,7 +2971,7 @@ async function applyWalletDelta(env, user, coinsDelta, diamondsDelta, kind, idem
   const txExtra = await extraNotNullCols(env, 'wallet_transactions',
     ['id', 'user_id', 'kind', 'coins_delta', 'diamonds_delta',
      'coins_after', 'diamonds_after', 'idempotency_key', 'meta', 'created_at']);
-  const results = await env.DB.batch([
+  const walletStmts = [
     env.DB.prepare(
       `INSERT INTO wallet_transactions(user_id, kind, coins_delta, diamonds_delta, coins_after, diamonds_after, idempotency_key, meta${txExtra.map((c) => ',' + c.name).join('')})
        SELECT ?1,?2,?3,?4,w.coins+?3,w.diamonds+?4,?5,?6${txExtra.map((_, i) => ',?' + (i + 8)).join('')} FROM wallets w
@@ -2928,7 +2986,13 @@ async function applyWalletDelta(env, user, coinsDelta, diamondsDelta, kind, idem
          AND coins+?1<=?5 AND diamonds+?2<=?5
          AND EXISTS(SELECT 1 FROM wallet_transactions t WHERE t.user_id=?4 AND t.idempotency_key=?6)`)
       .bind(coinsDelta, diamondsDelta, nowIso(), user.id, Number.MAX_SAFE_INTEGER, key),
-  ]);
+  ];
+  // 107/6165: ohne DB.batch (lokaler Shim) sequenziell mit
+  // denselben >=0-Guards (bis 0, nie negativ) statt 500;
+  // Claim-ohne-Buchung raeumt die Pruefung unten weg.
+  let results;
+  if (typeof env.DB.batch === 'function') results = await env.DB.batch(walletStmts);
+  else { results = []; for (const st of walletStmts) results.push(await st.run()); }
   if (results[0].meta?.changes && !results[1].meta?.changes) {
     // Snapshot 52 (KI7): Ledger-Claim ohne Wallet-Buchung darf nicht
     // stehen bleiben - ein Retry saehe sonst 'duplicate', ohne dass
@@ -4248,13 +4312,20 @@ async function createBugReport(env, user, body) {
     return fail(400, 'invalid_bug_report', 'Bitte Titel (mind. 3 Zeichen) und Beschreibung (mind. 5 Zeichen) angeben. Es wurde nichts gesendet.');
   if (!(await rateOk(env, user, `support-bug:${user.id}`, 10, 3600)))
     return fail(429, 'rate_limited', 'Zu viele Bug-Meldungen in kurzer Zeit. Bitte später erneut.');
+  let r;
+  try {
   await ensureSupportTables(env);
-  const r = await run(env,
+  r = await run(env,
     `INSERT INTO support_bug_reports(user_id,category,title,description,app_version,platform,status,created_at)
      VALUES(?1,?2,?3,?4,?5,?6,'open',?7)`,
     user.id, category, title, description,
     cleanSupportText(body.app_version, 40) || null,
     cleanSupportText(body.platform, 40) || null, nowIso());
+  } catch (e) { // 107/6164: ehrlich retryable statt 500/Fake-Erfolg
+    console.error('support create', e && e.message);
+    return fail(503, 'temporarily_unavailable', 'Bug-Meldung konnte gerade nicht gespeichert werden. Es wurde nichts gesendet, bitte gleich noch einmal versuchen.',
+      { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30 });
+  }
   const row = await first(env,
     `SELECT b.*,u.username,u.is_test_bot FROM support_bug_reports b
      LEFT JOIN users u ON u.id=b.user_id WHERE b.id=?1`, r.meta?.last_row_id);
@@ -4273,16 +4344,23 @@ async function deleteSupportReports(env, actor, ids) {
   if (!clean.length || clean.length > 200
       || clean.some((id) => !Number.isSafeInteger(id) || id <= 0))
     return fail(400, 'invalid_id', 'Bitte 1 bis 200 gültige Meldungs-Nummern wählen. Es wurde nichts gelöscht.');
-  await ensureSupportTables(env);
-  const inList = clean.map((_, i) => '?' + (i + 1)).join(',');
-  const found = (await all(env,
-    `SELECT id FROM support_bug_reports WHERE id IN (${inList})`, ...clean))
-    .map((r) => r.id);
-  if (!found.length)
-    return fail(404, 'not_found', 'Bug-Meldung nicht gefunden. Es wurde nichts gelöscht.');
-  const r = await run(env,
-    `DELETE FROM support_bug_reports WHERE id IN (${found.map((_, i) => '?' + (i + 1)).join(',')})`,
-    ...found);
+  let found, r;
+  try {
+    await ensureSupportTables(env);
+    const inList = clean.map((_, i) => '?' + (i + 1)).join(',');
+    found = (await all(env,
+      `SELECT id FROM support_bug_reports WHERE id IN (${inList})`, ...clean))
+      .map((x) => x.id);
+    if (!found.length)
+      return fail(404, 'not_found', 'Bug-Meldung nicht gefunden. Es wurde nichts gelöscht.');
+    r = await run(env,
+      `DELETE FROM support_bug_reports WHERE id IN (${found.map((_, i) => '?' + (i + 1)).join(',')})`,
+      ...found);
+  } catch (e) { // 107/6164: DB-Fehler ehrlich, kein Fake-'geloescht'
+    console.error('support delete', e && e.message);
+    return fail(503, 'temporarily_unavailable', 'Meldung konnte gerade nicht gelöscht werden. Bitte gleich noch einmal versuchen.',
+      { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30 });
+  }
   const deleted = Number(r.meta?.changes) || 0;
   try { await audit(env, actor, 'support_bug_delete', null,
     { bug_report_ids: found, deleted }); } catch { /* egal */ }
@@ -4325,11 +4403,14 @@ async function seedTestBots(env, actor, body) {
   // (Passwort/Bann-Reset). Konflikt = 409, gar nichts geaendert.
   for (const b of specs) {
     const byName = existingRows.find((r) => String(r.username).toLowerCase() === b.username.toLowerCase());
-    if (byName && !strictFlag(byName.is_test_bot)
-        && String(byName.email || '').trim().toLowerCase() !== b.email)
+    // 107/6163: JEDES Nicht-Bot-Konto mit Bot-Namen bleibt
+    // unangetastet - auch wenn seine E-Mail zufaellig schon die
+    // .invalid-Bot-Mail ist (vorher wurde es dann uebernommen:
+    // Passwort/Bann-Reset eines echten Kontos).
+    if (byName && !strictFlag(byName.is_test_bot))
       return fail(409, 'test_bot_name_taken', `${b.username} ist ein echtes Konto und wird nicht uebernommen. Es wurde nichts angelegt.`);
     const byMail = existingRows.find((r) => String(r.email || '').trim().toLowerCase() === b.email);
-    if (byMail && (!byName || byMail.id !== byName.id))
+    if (byMail && (!byName || byMail.id !== byName.id || !strictFlag(byMail.is_test_bot)))
       return fail(409, 'test_bot_email_taken', `Die Bot-E-Mail fuer ${b.username} gehoert einem anderen Konto. Es wurde nichts angelegt.`);
   }
   const existingByName = new Map(existingRows
@@ -4350,7 +4431,7 @@ async function seedTestBots(env, actor, body) {
       ? env.DB.prepare(
         `UPDATE users SET display_name=?1,email=?2,password_hash=?3,birthdate='2000-01-01',city='Bot-Stadt',
          email_verified_at=?4,role='user',is_admin=0,is_main_admin=0,admin_mode=0,
-         is_banned=0,deactivated_at=NULL,is_test_bot=1 WHERE id=?5`)
+         is_banned=0,deactivated_at=NULL,suspended_until=NULL,is_test_bot=1 WHERE id=?5`) // 107/6163 Sperre zurueck, Bot kann sich einloggen+testen
         .bind(`🤖 Test-Bot ${b.n}`, b.email, hashes[i], now, id)
       : env.DB.prepare(
         `INSERT INTO users(username,display_name,email,password_hash,birthdate,city,
@@ -4398,12 +4479,27 @@ async function seedTestBots(env, actor, body) {
       'Diese Meldung prüft die Support-Funktion: Bug-Reports schreiben und im Admin-Bereich sehen.',
       now)));
   missing.forEach((b, i) => reportByUser.set(b.n, reportResults[i]?.meta?.last_row_id));
+  // 107/6163: Erfolg nur, was die DB wirklich zeigt - alle
+  // Bots bestaetigt, als Bot markiert, .invalid-Mail, nicht
+  // gesperrt. Sonst ehrlich 503 statt Fake-'50 angelegt'.
+  const verifyRows = await all(env,
+    `SELECT id,username,email,email_verified_at,is_test_bot,is_banned,suspended_until,is_admin,is_main_admin
+     FROM users WHERE id IN (${specs.map((_, i) => '?' + (i + 1)).join(',')})`,
+    ...specs.map((b) => b.id));
+  const verifiedBots = verifyRows.filter((r) => strictFlag(r.is_test_bot)
+    && presentTs(r.email_verified_at) && !strictFlag(r.is_banned)
+    && !activeSuspensionUntil(r) && !strictFlag(r.is_admin)
+    && !strictFlag(r.is_main_admin)
+    && String(r.email || '').trim().toLowerCase().endsWith('@' + TEST_BOT_DOMAIN));
+  if (verifiedBots.length !== count)
+    return fail(503, 'test_bots_incomplete', `Nur ${verifiedBots.length} von ${count} Test-Bots konnten in der Datenbank bestätigt werden. Bitte erneut seeden.`,
+      { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30, verified: verifiedBots.length, count });
   const bots = specs.map((b) => ({ id: b.id, username: b.username,
     display_name: `🤖 Test-Bot ${b.n}`, email: b.email, email_verified: true,
     password: b.password, is_test_bot: true,
     bug_report_id: reportByUser.get(b.n) || null }));
   try { await audit(env, actor, 'test_bots_seed', null, { count }); } catch { /* egal */ }
-  return json(200, { ok: true, test_bots: bots,
+  return json(200, { ok: true, test_bots: bots, verified: verifiedBots.length, count,
     message: `${count} Test-Bots angelegt/aktualisiert. E-Mail ausgedacht und bestätigt, Passwort als Bot erkennbar, Meldung steht im Support.` });
 }
 
@@ -4484,14 +4580,59 @@ async function deleteTestBots(env, actor, body) {
     message: `${deleted} Test-Bots gelöscht. Echte Konten wurden nicht angefasst.` });
 }
 
+// 107/6166: Firewall darf den Haupt-Admin NIE aussperren.
+// Blockt sie trotzdem (IP-Bann/Muster im Passwort/Rate), geht
+// der Request nur durch, wenn er sich als Haupt-Admin ausweist:
+// gueltige Haupt-Admin-Session ODER Login mit korrektem
+// Haupt-Admin-Passwort. Alles andere bleibt geblockt; CSRF,
+// Rate-Limit und Admin-Modus-Gate laufen danach normal weiter
+// (Bypass ist nur Firewall, nie Admin-Freigabe).
+async function mainAdminFirewallBypass107(req, env, parseClone, freshClone) {
+  try {
+    const sessionUser = await currentUser(env, req).catch(() => null);
+    if (sessionUser && isMainAdmin(sessionUser)) return req;
+    const url = new URL(req.url);
+    const path = (url.pathname.replace(/\/{2,}/g, '/').replace(/\/+$/, '') || '/').toLowerCase();
+    if (req.method.toUpperCase() !== 'POST' || path !== '/api/login' || !parseClone) return null;
+    const { body, error } = await readBody(parseClone);
+    if (error || !humanOk(body) || !isStr(body.password)) return null;
+    const loginRaw = [body.login, body.email, body.username]
+      .find((v) => isStr(v) && norm(v));
+    if (!loginRaw) return null;
+    const loginId = norm(loginRaw);
+    const cands = await all(env,
+      `SELECT * FROM users WHERE ${MAIN_SQL('users')}
+       AND (${USERNAME_KEY_SQL('username')}=?1 OR ${NORM_SQL('email')}=?2) LIMIT 5`,
+      usernameKey(loginId), loginId);
+    for (const c of cands)
+      if (isMainAdmin(c) && await verifyPassword(body.password, c.password_hash))
+        return freshClone || req;
+    return null;
+  } catch { return null; }
+}
+
 export async function handleRequest(req, env) {
   try {
     // Snapshot 98: Firewall zuerst (Scanner/Muster/Rate/CSRF).
     // Haupt-Admin-Session wird nie rate-gebannt; DB-Fehler der
     // Firewall lassen normale Requests durch (fail-open Lesen).
-    const fw = await firewallGuard(req, env);
-    if (!fw.ok) return fw.response;
-    req = fw.request;
+    // 107/6166: Klone vor dem Guard, damit ein Firewall-Block
+    // den Login-Body nicht verbraucht (Bypass-Pruefung oben).
+    let parseClone = null, freshClone = null;
+    try { parseClone = req.clone(); freshClone = req.clone(); } catch { /* Shim ohne clone */ }
+    let fw;
+    try { fw = await firewallGuard(req, env); }
+    catch (e) {
+      // Firewall-Crash sperrt niemanden aus (Haupt-Admin schon
+      // gar nicht); Auth/CSRF/Rate-Limits dahinter gelten weiter.
+      console.error('firewall guard', e && e.message);
+      fw = { ok: true, request: req };
+    }
+    if (!fw.ok) {
+      const bypass = await mainAdminFirewallBypass107(req, env, parseClone, freshClone);
+      if (!bypass) return fw.response;
+      req = bypass;
+    } else req = fw.request;
     const url = new URL(req.url);
     // Snapshot 49: doppelte Slashes wie Router/Legacy normalisieren.
     // 96/5061: API-Pfad jede Schreibweise (/api/Login, /api/PREMIUM)

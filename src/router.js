@@ -1,3 +1,11 @@
+// Snapshot 107 / KI8 (6171-6180): Guard-Pfad dreifach kodiert
+// wie Firewall (%25252f/%2568ealth war 503 statt Health/410/
+// echter Route), Scrubber auch String-Koordinaten-Arrays/
+// Zero-Width-Schluessel/Distanz-Varianten/Entity-/URL-kodierte
+// + wissenschaftliche Paare/DMS ohne Richtung, Text-/kaputte-
+// JSON-Antworten gescubbt, handler-internal_error nie mehr als
+// 'Interner Fehler' raus (ehrlich 503, Mutation ohne Wiederholung).
+// Voice/Standort/Firewall wie 106.
 // Snapshot 106 / KI8 (6071-6080): Kodierte Upload-/Media-/
 // YouTube-Routen ehrlich wie Klartext (guardPath statt path:
 // %75pload war generisch 503 statt upload_disabled, youtube%2f-
@@ -217,7 +225,8 @@ function scannerHit(rawPath,request){
   // Logout/Einspruch duerfen nie an einem UA-Wort haengen, und
   // der Haupt-Admin wird unten auch hier nie ausgesperrt.
   let decoded=rawPath;
-  try{decoded=decodeURIComponent(rawPath)}catch(e){return 'path'}
+  for(let i=0;i<3;i++){try{const d=decodeURIComponent(decoded);
+    if(d===decoded)break;decoded=d}catch(e){return 'path'}} // 107/6171 dreifach kodiert
   if(/[\u0000-\u001f\u007f]/.test(decoded))return 'path';
   const segs=decoded.toLowerCase().split('/').filter(Boolean);
   for(let i=0;i<segs.length;i++){const seg=segs[i];
@@ -233,7 +242,7 @@ function scannerHit(rawPath,request){
 // Body-Limits je Route (Content-Length-Vorpruefung; Handler
 // pruefen den echten Body weiter selbst, Chunked inklusive).
 function bodyLimitFor(path){
-  if(/(^|[/-])voice(-audio)?(\/|$)/.test(path))return 1600000; // 100/5472: auch friend-/match-voice (120s) // Voice max 120s, Handler-Kappe 1,45 MB Base64
+  if(/(^|[/+-])voice(-audio)?(\/|$)/.test(path))return 1600000; // 100 friend-/match-voice, 107 friend+voice (120s)
   if(path==='profile/banner')return 1200000;
   if(path==='profile/avatar')return 700000;
   if(path.startsWith('dating/profile'))return 1600000; // Dating-Fotos
@@ -556,16 +565,20 @@ const COORD_KEYS=new Set(['latitude','longitude','lat','lon','lng','latlng','lat
 // bleiben (Token, kein Teilstring). Paare auch mit Leerzeichen,
 // beschriftete Einzelwerte (lat: 52.52) ebenfalls raus.
 const COORD_TOKENS=new Set(['lat','latitude','lon','lng','longitude','coords','coordinate','coordinates','gps','geolocation','latlng','latlon','lonlat','geo','breitengrad','laengengrad','längengrad','latdeg','londeg','standort']); // 93/95+96/5068 DE
-const isCoordKey=(k)=>COORD_KEYS.has(k.normalize('NFKC').toLowerCase()) // 103/5777 Fullwidth-Schluessel
-  ||k.normalize('NFKC').replace(/([a-z0-9])([A-Z])/g,'$1_$2').toLowerCase().split(/[^a-z0-9]+/)
+const stripZw=s=>String(s).replace(/[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g,''); // 107/6175
+const isCoordKey=(k)=>COORD_KEYS.has(stripZw(k.normalize('NFKC')).toLowerCase()) // 103/5777 Fullwidth, 107 Zero-Width (l<ZW>at)
+  ||stripZw(k.normalize('NFKC')).replace(/([a-z0-9])([A-Z])/g,'$1_$2').toLowerCase().split(/[^a-z0-9]+/)
     .some(t=>COORD_TOKENS.has(t));
+const numLike=x=>typeof x==='number'&&Number.isFinite(x)?x
+  :(typeof x==='string'&&/^-?\d{1,3}([.,]\d+)?$/.test(x.trim())
+    ?Number(x.trim().replace(',','.')):NaN); // 107/6175 String-Koordinaten
 const isCoordArray=(v)=>Array.isArray(v)&&(v.length===2||v.length===3)
-  &&v.every(x=>typeof x==='number'&&Number.isFinite(x))
-  &&((Math.abs(v[0])<=90&&Math.abs(v[1])<=180)
-     ||(Math.abs(v[0])<=180&&Math.abs(v[1])<=90));
+  &&v.every(x=>Number.isFinite(numLike(x)))
+  &&((Math.abs(numLike(v[0]))<=90&&Math.abs(numLike(v[1]))<=180)
+     ||(Math.abs(numLike(v[0]))<=180&&Math.abs(numLike(v[1]))<=90));
 // 93: verschachteltes Paar nur mit Dezimalen (Spiel-Brett [3,4] bleibt)
 // 95: auch GeoJSON-3er [lon,lat,hoehe] und Top-Level-Paar.
-const has2Decimals=x=>typeof x==='number'&&/\.\d{2,}/.test(String(x));
+const has2Decimals=x=>(typeof x==='number'||typeof x==='string')&&/[.,]\d{2,}/.test(String(x)); // 107 String-Paar
 const isDecimalCoordArray=(v)=>isCoordArray(v)
   &&(has2Decimals(v[0])||has2Decimals(v[1])); // 103/5777 [52.52,13] war Leak (Brett [3,4] bleibt)
 const LOCATION_KEYS=new Set(['location','center','point','pos','geo','position','coordinates','coords','geo_point','geopoint','latlng','lat_lon','standort','ort','adresse','address']); // 96/5068, 101 pos
@@ -592,10 +605,10 @@ const isBase64Value=v=>typeof v==='string'&&v.length>=64
   &&/^(data:[a-z0-9.+-]+\/[a-z0-9.+-]+;base64,)?[A-Za-z0-9+/]+={0,2}$/.test(v);
 const isXYObject=(v)=>!!v&&typeof v==='object'&&!Array.isArray(v)
   &&Object.keys(v).every(k=>['x','y','z'].includes(k))
-  &&typeof v.x==='number'&&typeof v.y==='number'
+  &&Number.isFinite(numLike(v.x))&&Number.isFinite(numLike(v.y)) // 107 String-x/y
   &&(has2Decimals(v.x)||has2Decimals(v.y)) // 103/5777 {x:52.52,y:13}
-  &&((Math.abs(v.x)<=90&&Math.abs(v.y)<=180)
-     ||(Math.abs(v.x)<=180&&Math.abs(v.y)<=90)); // 102/5674 {x,y} ohne Schluesselwort
+  &&((Math.abs(numLike(v.x))<=90&&Math.abs(numLike(v.y))<=180)
+     ||(Math.abs(numLike(v.x))<=180&&Math.abs(numLike(v.y))<=90)); // 102/5674 {x,y}
 export function scrubCoordinates(value){
  if(isXYObject(value))return '[Standort entfernt]';
  if(Array.isArray(value)){
@@ -605,7 +618,7 @@ export function scrubCoordinates(value){
  if(value&&typeof value==='object'){
    const out={};
    for(const [k,v] of Object.entries(value)){
-     const lk=k.normalize('NFKC').replace(/([a-z0-9])([A-Z])/g,'$1_$2').toLowerCase(); // 103 Fullwidth
+     const lk=stripZw(k.normalize('NFKC')).replace(/([a-z0-9])([A-Z])/g,'$1_$2').toLowerCase(); // 103 Fullwidth, 107 Zero-Width
      // 95: Geo-/GPS-Flags (boolean) und Spiel-Brett-center
      // [3,4] bleiben, echte Koordinatenwerte fallen raus.
      const coordKey=(isCoordKey(k)||AMBIG_COORD_KEYS.has(lk))
@@ -623,9 +636,14 @@ export function scrubCoordinates(value){
      // nur Bucket-Label + eigene max_distance_km-Einstellung bleiben.
      const distKey=(['distance_km','distance_m','distance_metres',
        'distance_meters','exact_distance','dist_km','dist_m',
-       'entfernung_km','entfernung_m'].includes(lk)
-       ||(lk==='distance'&&typeof v==='number'))
-       &&typeof v!=='boolean'&&v!==null;
+       'entfernung_km','entfernung_m','distance_in_km','distance_in_m',
+       'nearby_km','nearby_m','km_away','meters_away','metres_away',
+       'away_km','away_m'].includes(lk) // 107/6175 Varianten
+       ||((lk==='distance'||lk==='entfernung'||lk==='distance_bucket'
+         ||lk==='entfernung_bucket')
+         &&(typeof v==='number'
+           ||(typeof v==='string'&&/^-?\d+([.,]\d+)?$/.test(v.trim())))))
+       &&typeof v!=='boolean'&&v!==null; // Bucket-Label/max_distance_km bleiben
      // 102/5674: Strasse/Anschrift/Wohnadresse nie raus;
      // position/home nur als Adresse/Koordinaten raus
      // (numerische Queue-/Spiel-Position und Bereich 'home'
@@ -633,7 +651,9 @@ export function scrubCoordinates(value){
      const addrKey=lk.split('_').some(t=>['street','strasse','straße','anschrift','wohnadresse','residence','plz','postal','zip','hausnummer'].includes(t))
        ||['postalcode','zipcode','housenumber'].includes(lk.replace(/_/g,'')); // 103/5777 PLZ/Hausnummer nie raus
      const posKey=(lk==='position'||lk.endsWith('_position')
-       ||lk==='home'||lk.endsWith('_home'))
+       ||lk==='home'||lk.endsWith('_home')
+       ||['wohnort','heimatort','aufenthaltsort','loc','locate',
+          'ortung','lokation'].includes(lk)) // 107/6175 nur mit Ziffer/Objekt
        &&(isXYObject(v)||isCoordObject(v)||isDecimalCoordArray(v)
           ||(typeof v==='string'&&/\d/.test(v)));
      const locVal=addrKey&&typeof v!=='boolean'&&v!==null
@@ -661,6 +681,11 @@ export function scrubCoordinates(value){
    // (Fullwidth-/arabische Ziffern, Unicode-Minus, Fullwidth-
    // Punkt/Doppelpunkt gingen sonst roh durch).
    return value
+   .replace(/&#x([0-9a-f]{1,6});?/gi,(m,h)=>{const n=parseInt(h,16);
+     return (n>=48&&n<=57)||[32,44,45,46,58].includes(n)?String.fromCodePoint(n):m}) // 107/6176 nur Ziffern/./, (kein Markup erzeugen)
+   .replace(/&#(\d{1,7});?/g,(m,d)=>{const n=+d;
+     return (n>=48&&n<=57)||[32,44,45,46,58].includes(n)?String.fromCodePoint(n):m})
+   .replace(/(\d)%2e(\d)/gi,'$1.$2').replace(/(\d)%2c(?=\s*-?\d)/gi,'$1,') // 107 URL-kodiert
    .replace(/[\u2212\u2010-\u2015\ufe58\ufe63\uff0d]/g,'-')
    .replace(/[\uff10-\uff19]/g,c=>String(c.charCodeAt(0)-0xff10))
    .replace(/[\u0660-\u0669]/g,c=>String(c.charCodeAt(0)-0x0660))
@@ -672,6 +697,8 @@ export function scrubCoordinates(value){
    .replace(COORD_GEOHASH,'[Standort entfernt]')
    .replace(COORD_GEO_URI,'[Standort entfernt]')
    .replace(COORD_PLUS,'[Standort entfernt]')
+   .replace(/\b\d{1,3}°\s*\d{1,2}(?:[.,]\d+)?\s*['′](?:\s*\d{1,2}(?:[.,]\d+)?\s*["″])?\s*[,;]?\s*\d{1,3}°\s*\d{1,2}(?:[.,]\d+)?\s*['′](?:\s*\d{1,2}(?:[.,]\d+)?\s*["″])?/g,'[Standort entfernt]') // 107 DMS-Paar ohne Richtung
+   .replace(/-?\d[.,]\d{2,}e[+-]?\d+\s*[,;]\s*-?\d[.,]\d{2,}e[+-]?\d+/gi,'[Standort entfernt]') // 107 wissenschaftlich
    .replace(COORD_DMS,'[Standort entfernt]')
    .replace(/-?\d{1,3}[.,]\d{2,}\s*°\s*[,; ]\s*-?\d{1,3}[.,]\d{2,}\s*°/g,'[Standort entfernt]') // 104/5873 Grad-Paar
    .replace(COORD_DEGREE,'[Standort entfernt]')
@@ -688,17 +715,34 @@ export function scrubCoordinates(value){
    .replace(/\b(?:[0-9a-fA-F]{1,4}:){3,7}[0-9a-fA-F]{1,4}\b/g,m=>
      /[a-fA-F]/.test(m)?'[IP entfernt]':m);} // Uhrzeit 12:30:45 bleibt
  return value;}
+const SCRUB_HINT=/lat|lon|lng|gps|geo|standort|location|coord|breite|laenge|länge|adresse|address|street|strasse|straße|anschrift|wohnadresse|residence|geohash|what3words|w3w|plus_code|distance|entfernung|position|center|point|plz|postal|zip|hausnummer|"pos"|"home"|ort|°|\+|\d[.,]\d|\d{5}\s[A-ZÄÖÜ]|"ip|_ip"|remote_addr|forwarded_for|(?:\d{1,3}\.){3}\d{1,3}|::|[\uff10-\uff19\uff41-\uff5a\u0660-\u0669\u06f0-\u06f9\u2212\uff0e\u3002]|&#\d|%2[ec]/i; // 107 Entity/URL-kodiert
 async function scrubJsonResponse(response){
  const type=(response.headers.get('content-type')||'').toLowerCase();
- if(!type.includes('application/json')||!response.body)return response;
+ if(!response.body)return response;
+ // 107/6179: Text-Antworten (text/plain|html) waren ungescrubbt -
+ // Koordinaten/IP darin gingen roh raus. Binaer (Audio/Bild) nie.
+ if(!type.includes('application/json')){
+   if(!/text\/|application\/(xml|xhtml)/.test(type))return response;
+   try{const text=await response.clone().text();
+     if(!SCRUB_HINT.test(text))return response;
+     const headers=new Headers(response.headers);
+     headers.delete('content-length');
+     return new Response(scrubCoordinates(text),
+       {status:response.status,statusText:response.statusText,headers});
+   }catch(e){return response;}}
  try{
    // 100/5473: Ohne jeden Koordinaten-Hinweis Antwort byte-
    // genau durchreichen (kein Parse/Stringify: grosse Zahlen
    // und Base64 bleiben exakt, weniger CPU je Antwort).
    const text=await response.clone().text();
-   if(!/lat|lon|lng|gps|geo|standort|location|coord|breite|laenge|länge|adresse|address|street|strasse|straße|anschrift|wohnadresse|residence|geohash|what3words|w3w|plus_code|distance|entfernung|position|center|point|plz|postal|zip|hausnummer|"pos"|"home"|ort|°|\+|\d[.,]\d|\d{5}\s[A-ZÄÖÜ]|"ip|_ip"|remote_addr|forwarded_for|(?:\d{1,3}\.){3}\d{1,3}|::|[\uff10-\uff19\uff41-\uff5a\u0660-\u0669\u06f0-\u06f9\u2212\uff0e\u3002]/i.test(text)) // 103 Hints PLZ/Fullwidth, 102/5674+5675, 105 IP
-     return response;
-   const data=JSON.parse(text);
+   if(!SCRUB_HINT.test(text))return response; // 103/105/107 Hints
+   let data;try{data=JSON.parse(text)}catch(e){
+     // 107/6179: kaputtes JSON mit Koordinaten-Hinweis nicht roh
+     // durchreichen, Text-Redaktion als Netz.
+     const headers=new Headers(response.headers);
+     headers.delete('content-length');
+     return new Response(scrubCoordinates(text),
+       {status:response.status,statusText:response.statusText,headers});}
    const headers=new Headers(response.headers);
    headers.delete('content-length');
    return new Response(JSON.stringify(scrubCoordinates(data)),
@@ -710,6 +754,12 @@ export async function handleRequest(request,env){
  // fuer JEDE Antwort (auch Gate/Health/Firewall, die frueher am
  // Header-/Scrub-Pfad vorbeiliefen).
  const finalize=async(response)=>{
+   // 107/6178: auch Firewall-/Gate-/Health-500 internal_error
+   // nie als 'Interner Fehler' raus (Dispatch-GET-Retry lief vorher).
+   if(response.status===500){
+     let code='';try{code=(await response.clone().json())?.code||''}catch(e){}
+     if(code==='internal_error')
+       return errJson(503,'temporarily_unavailable','Gerade ist etwas schiefgelaufen. Bitte erst prüfen, ob es schon geklappt hat, dann erneut versuchen.');}
    const headers=new Headers(response.headers);
    if(!headers.has('x-content-type-options'))headers.set('x-content-type-options','nosniff');
    if(!headers.has('referrer-policy'))headers.set('referrer-policy','no-referrer');
@@ -743,8 +793,9 @@ export async function handleRequest(request,env){
   // friend_voice bekam falsches 512-KB-Body-Limit). Routing
   // selbst bleibt der Original-Pfad (Handler ehrlich 404).
   let guardPath=path;
-  try{guardPath=decodeURIComponent(path)}catch(e){}
-  guardPath=guardPath.normalize('NFKC') // 103/5775 Fullwidth-Slash/Buchstaben
+  for(let i=0;i<3;i++){try{const d=decodeURIComponent(guardPath);
+    if(d===guardPath)break;guardPath=d}catch(e){break}} // 107/6171 wie Firewall (dreifach)
+  guardPath=guardPath.normalize('NFKC').toLowerCase() // 103 Fullwidth, 107 %4Cocation
     .replace(/%2f/g,'/').replace(/%5c/g,'/').replace(/\\/g,'/')
     .replace(/_/g,'-').replace(/\/{2,}/g,'/')
     .replace(/^\/+|\/+$/g,'')
@@ -829,7 +880,8 @@ export async function handleRequest(request,env){
         'password-reset','logout-all','admin-mode','check-text',
         'voice-audio','game-rooms','confirm-page']);
       let decodedRaw=rawSegPath;
-      try{decodedRaw=decodeURIComponent(rawSegPath);}catch(e){}
+      for(let i=0;i<3;i++){try{const d=decodeURIComponent(decodedRaw);
+        if(d===decodedRaw)break;decodedRaw=d}catch(e){break}} // 107/6171
       const rawSegs=decodedRaw.normalize('NFKC').replace(/\\/g,'/')
         .toLowerCase().split('/').map(s=>s.split(';')[0]
           .replace(/\.+$/,'')).filter(Boolean);
@@ -853,7 +905,7 @@ export async function handleRequest(request,env){
       if(Number(cl)>bodyLimitFor(guardPath))return errJson(413,'body_too_large','Anfrage zu groß.'); // 102/5676 Alias/kodiert
     }
     const ct=(request.headers.get('content-type')||'').toLowerCase();
-    const isVoicePath=/(^|[/-])voice(-audio)?(\/|$)/.test(guardPath); // 100/5472, 102/5676
+    const isVoicePath=/(^|[/+-])voice(-audio)?(\/|$)/.test(guardPath); // 100/102, 107 +voice
     if(ct&&!ct.includes('application/json')&&(isVoicePath||guardPath==='dating/location'))
       return errJson(415,'unsupported_media_type',isVoicePath?'Sprachnachricht bitte als JSON (audio_base64, mime, duration_ms) senden.':'Bitte JSON senden.');
   }
@@ -887,7 +939,7 @@ export async function handleRequest(request,env){
   const locPath=guardPath; // 102/5673 auch %6cocation/doppelt kodiert
   const locSegs=locPath.split('/').filter(Boolean);
   const LOC_SEG=/^(location|locations|standort|standorte|standört|geo|gps|koordinaten|coordinate|coordinates|coords|geolocation|position|ort|adresse|address|anschrift|wohnadresse|breitengrad|laengengrad|längengrad|lat|lon|lng|latitude|longitude|loc|locate|ortung|aufenthalt|aufenthaltsort|wohnort|heimatort|lokation)([-.;].*)?$/; // 102/5673 DE-/Kurz-Varianten
-  const isLocSeg=seg=>LOC_SEG.test(seg)||/-(location|standort|geo|gps|koordinaten|loc|ortung|aufenthalt|coords|position|ort|adresse)$/.test(seg)||['whereami','locateme','findme'].includes(seg.replace(/-/g,'')); // 102/5673 my-position/where-am-i
+  const isLocSeg=seg=>LOC_SEG.test(seg)||/[-+](location|standort|geo|gps|koordinaten|loc|ortung|aufenthalt|coords|position|ort|adresse)$/.test(seg) // 107 +location||['whereami','locateme','findme'].includes(seg.replace(/-/g,'')); // 102/5673 my-position/where-am-i
   // 100/5474+101/5573: users/<name> und profile/avatar|banner/
   // <name> sind Profile/Bilder, kein Standort (users/<id>/
   // location bleibt verboten).
@@ -1008,7 +1060,7 @@ export async function handleRequest(request,env){
     return handleNew(req,env);};
   let response=await dispatch(request);
   if(!(response instanceof Response)){console.error('router: handler returned no Response',path);
-    return errJson(500,'internal_error','Gerade ist etwas schiefgelaufen. Bitte erneut versuchen.');}
+    return errJson(503,'temporarily_unavailable','Gerade ist etwas schiefgelaufen. Bitte erst prüfen, ob es schon geklappt hat, dann erneut versuchen.');} // 107/6178 kein Interner Fehler
   // 105/5971 Interner Fehler Live/Freunde/Profil, Router-Seite:
   // Handler-500 internal_error bei GET ist fast immer Alt-DB-
   // Schema (fehlende Spalte/Tabelle, die ein Ensure gerade erst
@@ -1039,6 +1091,14 @@ export async function handleRequest(request,env){
         response=again;}
     }
   }
+  // 107/6178: internal_error auch bei Mutationen/ohne Retry nie
+  // als 'Interner Fehler' raus; Mutation wird NICHT wiederholt
+  // (Duplikat-Gefahr), ehrlich 503 + erst pruefen.
+  if(response.status===500){
+    let code='';try{code=(await response.clone().json())?.code||''}catch(e){}
+    if(code==='internal_error')
+      return errJson(503,'temporarily_unavailable','Gerade ist etwas schiefgelaufen. Bitte erst prüfen, ob es schon geklappt hat, dann erneut versuchen.');
+  }
   // Snapshot 88 (KI7, 4270): Security-Header zentral fuer JEDE
   // API-Antwort; vorhandene Werte (Bild-Cache, CSP, Set-Cookie) bleiben.
   return finalize(response);
@@ -1052,5 +1112,5 @@ export async function handleRequest(request,env){
     console.error('router db',e&&e.message);
     return errJson(503,'temporarily_unavailable','Gerade nicht möglich. Bitte gleich noch einmal versuchen.');}
   console.error('router',e&&e.message);
-  return errJson(500,'internal_error','Gerade ist etwas schiefgelaufen. Bitte erneut versuchen.');}
+  return errJson(503,'temporarily_unavailable','Gerade ist etwas schiefgelaufen. Bitte erst prüfen, ob es schon geklappt hat, dann erneut versuchen.');} // 107/6178
 }
