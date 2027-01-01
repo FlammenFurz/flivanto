@@ -1,3 +1,24 @@
+// Snapshot 112 (KI4, Aufgaben 6631-6640), Version 2027.01.01-108:
+// Genau 8 Spiele serverseitig (alte/unbekannte IDs ehrlich
+// game_rebuilding), Mensch Safe 5/15/25/35 + Start 0/10/20/30
+// nicht werfbar und mit mehreren eigenen Figuren stapelbar,
+// Werfen-Pflicht (wer kann und nicht wirft: Blitz, eigene Figur
+// ins Haus), 10-s-Zug-Deadline serverseitig (System wuerfelt/
+// zieht automatisch, anderer erst nach Zug-/Animationsende),
+// dancing_tokens dauerhaft im State, Bots klar erkennbar
+// (Bot Tim/Lisa, is_ai, user_id null; echter Spieler ersetzt Bot
+// bei gleichem Sitz-Zustand; Live nur Host+Gaeste, keine Bots -
+// runBots/botMove/seatToBot verweigern bei Live-Marker, der
+// Live-Pfad ruft sie gar nicht erst auf). Server entscheidet
+// Wuerfel/Zuege/Punkte/Sieger, versteckte Karten/Quiz-Antworten
+// leaken nie in Views. Keine Fremd-Medien-Referenzen in dieser
+// Datei (geprueft, Aufgabe 6638). NEU: jede Fehlerantwort traegt
+// ehrlich reason (= Code) + retryable (gameError/gvFail unten:
+// true nur bei 429/503 und den Warte-Zustaenden
+// animation_pending/not_started/question_running, sonst false -
+// gleicher Retry hilft dann nicht, Eingabe/Zustand muss sich
+// aendern). Regeln sonst wie Snapshot 111.
+//
 // Snapshot 111 (KI4, Aufgaben 6531-6540): Lustige Spruch-Events
 // bei Mensch - der Server waehlt je Ereignis einen Spruch aus
 // LUDO_SPRUECHE (capture=Arschtritt/Scherben, lightning=Blitz
@@ -728,6 +749,45 @@ export const ACTIVE_GAME_TYPES = ['ludo', 'vier-gewinnt', 'tic-tac-toe', 'kniffe
 export const GAME_REBUILDING_MESSAGE = 'Dieses Spiel wird neu gebaut und ist gerade nicht spielbar. Aktiv sind nur Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz.';
 export function isActiveGameType(type) { return typeof type === 'string' // Snapshot 80: ['ludo']/{toString} coercierte sonst zu true
   && Object.prototype.hasOwnProperty.call(GAMES, type); }
+// Snapshot 112 (KI4, 6639): Ehrliche Fehler an jeder Stelle -
+// reason ist immer der echte Code, retryable nur, wenn derselbe
+// Versuch spaeter unveraendert klappen kann (429 Rate-Limit,
+// 503 voruebergehend nicht verfuegbar, oder Warte-Zustand:
+// Animation laeuft noch / Spiel startet noch / Quiz-Frage laeuft
+// noch). Alle anderen Fehler (ungueltiger Zug, falsche Phase,
+// game_over, game_rebuilding, Konflikt, verboten) sind
+// retryable:false - kein erfundenes retry_after, Wartezeiten
+// stehen nur dort, wo sie echt bekannt sind (animation_remaining_ms,
+// retry_after_seconds beim Rate-Limit). extra kann reason/
+// retryable/status/code/error nie ueberschreiben.
+export const GAME_RETRYABLE_REASONS = Object.freeze([
+  'animation_pending', 'not_started', 'question_running',
+  'rate_limited', 'voice_unavailable']);
+export function gameError(status, code, error, extra = {}) {
+  const reason = typeof code === 'string' && code ? code
+    : (status === 403 ? 'forbidden' : 'invalid_move');
+  const safeExtra = extra && typeof extra === 'object'
+    && !Array.isArray(extra) ? extra : {};
+  return { ...safeExtra, status, code: reason, reason,
+    retryable: status === 429 || status >= 503
+      || GAME_RETRYABLE_REASONS.includes(reason),
+    error: typeof error === 'string' && error ? error
+      : 'Ungültiger Spielzug. Es wurde nichts geändert.' };
+}
+// Snapshot 112 (KI4, 6636): Live nur Host+Gaeste, keine Bots.
+// Der Live-Pfad (legacy.js) erstellt nur echte Host/Gast-Sitze
+// und ruft runBots/botMove/seatToBot nicht auf; traegt ein
+// Zustand trotzdem einen Live-Marker, verweigern die Bot-Wege
+// hier zusaetzlich serverseitig statt einen Bot ziehen zu lassen.
+export function isLiveGameContext(st) {
+  try {
+    return !!st && typeof st === 'object' && (st.live === true
+      || st.is_live === true
+      || ['live', 'stream'].includes(st.context)
+      || ['live', 'stream'].includes(st.mode)
+      || ['live', 'stream'].includes(st.room_type));
+  } catch { return false; }
+}
 export const LUDO_TURN_MS = 10000; // Snapshot 106: max. 10 s je Zug
 // Snapshot 107: Animations-Dauern = Frontend-Timing (Wuerfel
 // 980 ms, Hopfen 240 ms/Schritt, Werfen: Angreifer-Hopfen +
@@ -5327,9 +5387,7 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
     }
     const copy = { ...body };
     const bodyError = validateMoveBody(st, effAction, copy,
-      (m, c = 400, code) => ({ error: { status: c,
-        code: code || (c === 403 ? 'forbidden' : 'invalid_move'),
-        error: m } }));
+      (m, c = 400, code) => ({ error: gameError(c, code, m) })); // 112: reason/retryable
     if (bodyError) return bodyError;
     semantic = moveSemantic(st, canonical, copy);
     legacyRaw = moveFingerprint(canonical, copy,
@@ -5358,9 +5416,9 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
           winner_seat: st.winner_seat ?? null, draw: !!st.draw,
           tied_seats: [...(st.tied_seats || [])] } : {}) };
     }
-    return { error: { status: 409, code: 'move_id_conflict',
-      error: 'Diese move_id wurde schon für einen anderen Zug verwendet. '
-        + 'Es wurde nichts geändert.' } };
+    return { error: gameError(409, 'move_id_conflict',
+      'Diese move_id wurde schon für einen anderen Zug verwendet. '
+        + 'Es wurde nichts geändert.') }; // 112: retryable false
   }
   const result = gamePlayInner(st, seat, isHost, action, body, awards);
   if (result && !result.error) {
@@ -5377,7 +5435,7 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
 // awards: [seat, punkte, sieg] fuer die Handler (Wallet/Punkte).
 function gamePlayInner(st, seat, isHost, action, body = {}, awards = [],
   opts = {}) { // Snapshot 106: opts nur intern (System-Timeout)
-  const fail = (m, c = 400, code) => ({ error: { status: c, code: code || (c === 403 ? 'forbidden' : 'invalid_move'), error: m } });
+  const fail = (m, c = 400, code) => ({ error: gameError(c, code, m) }); // 112: reason/retryable an jedem Fehler
   // Snapshot 95 (KI4): Host ist nur echtes true (Aufrufer liefern
   // Boolean; 'false'/1/{} beendeten sonst als Host). Skalar-/
   // Array-Body wird ehrlich abgelehnt statt still als {} zu
@@ -6288,11 +6346,11 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = [],
         ...ludoGoalDanceState(st), ...ludoDeadlineView(st) };
     }
     if (action === 'roll' || action === 'move') {
-      return { error: { status: 409, code: 'animation_pending',
-        error: 'Die Animation des vorigen Zugs läuft noch – '
+      return { error: gameError(409, 'animation_pending',
+        'Die Animation des vorigen Zugs läuft noch – '
           + 'der nächste Zug startet erst danach. '
           + 'Es wurde nichts geändert.',
-        ...ludoDeadlineView(st) } };
+        ludoDeadlineView(st)) }; // 112: retryable, Restzeit echt
     }
   }
   // Snapshot 106: Timeout serverseitig ausloesen - per tick (jeder
@@ -7594,6 +7652,7 @@ function memoryBotMove(st, idx, strength) {
 export function botMove(st, seat, strength = 'normal') {
   strength = normalizeStrength(strength);
   st = normalizeState(st); // Snapshot 70: kaputter State wirft nie
+  if (isLiveGameContext(st)) return null; // 112: Live keine Bots
   if (!isActive(st) || st.game_over) return null;
   if (st.phase === 'waiting' || st.phase === 'lobby') return null; // Snapshot 71: keine Bot-Zuege in der Lobby
   const idx = st.players.findIndex((p) => p.seat === seatKey(seat));
@@ -7877,8 +7936,11 @@ function ludoTimeoutAdvance(st, awards, maxSteps = 1,
     spruch_text: last?.spruch?.text ?? null };
 }
 
-// Bots ziehen selbst, sobald sie am Zug sind (Spiele-Raum ohne Stream
-// und Live nutzen dieselbe Engine). Stoppt am menschlichen Zug.
+// Bots ziehen selbst, sobald sie am Zug sind - nur im Spiele-Raum
+// ohne Stream. Live nutzt dieselbe Engine, aber nur mit echten
+// Host/Gast-Sitzen und ohne runBots (Snapshot 112: bei Live-Marker
+// macht runBots hoechstens den Mensch-System-Timeout, nie Bot-Zuege).
+// Stoppt am menschlichen Zug.
 export function runBots(st, strength = 'normal', maxMoves = 60) {
   // Snapshot 106: Roh-Deadline merken - wird sie erst hier fuer ein
   // Altspiel gesetzt, braucht der Poll einen Eintrag zum Speichern
@@ -7894,6 +7956,13 @@ export function runBots(st, strength = 'normal', maxMoves = 60) {
   if (!isActive(st) || st.game_over) {
     // Snapshot 68 (KI4): pending Award auch hier genau einmal raus.
     if (st.game_over) takePendingAwards(st, awards);
+    return { moves, awards, status: st.game_over ? 'ended' : null };
+  }
+  if (isLiveGameContext(st)) { // 112: Live nur Host+Gaeste, keine Bots
+    if (isLudo(st) && ludoTurnExpired(st)) {
+      const out = ludoTimeoutAdvance(st, awards, 1, strength);
+      moves.push(...out.moves);
+    }
     return { moves, awards, status: st.game_over ? 'ended' : null };
   }
   // Snapshot 70 (KI4): Kappe vor dem Quiz-Zweig - maxMoves=0
@@ -8076,6 +8145,7 @@ export function takeoverSeat(st, seat, user) {
 }
 export function seatToBot(st, seat) {
   st = normalizeState(st); // Snapshot 70: kaputter State wirft nie
+  if (isLiveGameContext(st)) return null; // 112: Live keine Bots
   if (!isActive(st) || st.game_over) return null;
   const target = st.players.find((x) => x.seat === seatKey(seat));
   // Snapshot 71 (KI4): Gegangenen Sitz nicht als Bot wiederbeleben
@@ -8152,8 +8222,10 @@ const gvJson = (data, status = 200) => new Response(JSON.stringify(data), {
   status, headers: { 'content-type': 'application/json; charset=utf-8',
     'cache-control': 'no-store', 'x-content-type-options': 'nosniff',
     'referrer-policy': 'no-referrer' } });
-const gvFail = (status, code, error, extra = {}) =>
-  gvJson({ ok: false, code, error, ...extra }, status);
+const gvFail = (status, code, error, extra = {}) => { // 112: reason/retryable
+  const { status: _s, ...rest } = gameError(status, code, error, extra);
+  return gvJson({ ok: false, ...rest }, status);
+};
 const gvPosInt = (v) => {
   if (typeof v === 'number') return Number.isSafeInteger(v) && v >= 1 ? v : null;
   if (typeof v === 'string' && /^[1-9]\d{0,15}$/.test(v)) {

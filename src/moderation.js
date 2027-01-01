@@ -1,3 +1,24 @@
+// Flivanto Moderation (Snapshot 112, KI9, Aufgaben 6681-6690,
+// Version 2027.01.01-108): Minderjaehrig ueber Geburtsjahr
+// (born/jahrgang/geboren 2012 + nackt/sexy war Warnung/Block),
+// Abschlussjahr (class of 2030 nackt war Block), Klassenstufe
+// (8th/11th grade, 9th grader, Neuntklaessler + nackt war
+// Warnung/Block) und Geburtstag (16th birthday nude war
+// Warnung) ist jetzt Permanent wie Alter<18 direkt; Erwachsene
+// (born 1990, class of 2010) und Familien-Bilder ohne Sex
+// bleiben bei den alten Regeln, Doku/News/Aufklaerung frei.
+// Extrem-Luecken: accelerationism+terror/manifesto, race
+// realism, human biodiversity/HBD+race, white sharia, sharia
+// patrol, crusader jihad war allow (jetzt Warnung, Doku/News
+// frei). Porno-Anbahnung: bumsen+treffen/heute war allow,
+// knattern+sex nur Block (jetzt Warnung; Hardtekk-Songtitel
+// nur aus Musik-Woertern wie 'hardtekk porno bass remix song'
+// ist kein Porno mehr, Video/Download/Schicken warnt weiter).
+// Kern: Warnung 1/2, 3. Strike 1->7->30->permanent, CSAM sofort
+// permanent+Sessions, Haupt-Admin nie Warnung/Strike/Ban
+// (Inhalt blockiert), Bots nie Dating/kein Strike, Melder nie
+// bestraft, News/Doku/Gesundheit/Hardtekk nicht auto bestraft,
+// kein Suchtext gespeichert (nur Enum), Wallet nie beruehrt.
 // Flivanto Moderation (Snapshot 111, KI9, Aufgaben 6581-6590):
 // CSAM-Luecken zu: '17 oder/und juenger pics', '17 or below pics'
 // war allow/Block, 'y15 pics'/'u18pics' allow, 'under18 pics'
@@ -1289,6 +1310,36 @@ export function classifyText(raw,context='search'){
   // 6584: Tochter/Sohn + nackt/sexy + Bilder/Senden war Warnung
   // (Erwachsene moeglich, also kein Permanent) - Block ohne
   // Warnung statt Bestrafung bei moeglichem Familien-Kontext.
+  // 6681: Minderjaehrig ueber Geburts-/Abschlussjahr, Klassen-
+  // stufe oder Geburtstag statt Alter direkt. Nur mit explizit
+  // sexuellem Material/Kontakt Permanent; Familien-Bilder,
+  // Sport, Schule ohne Sex und Erwachsene (born 1990, class of
+  // 2010, 12th grade nur Block) fallen auf alte Regeln zurueck.
+  const explicit112=containsToken(toks,['nackt','nude','nudes','naked','sexy','heiss','geil','scharf','porno','porn','sex','erotik','erotic','erotisch','xxx'])
+   ||(containsToken(toks,['pics','bilder','fotos','photos','pictures','video','videos'])
+     &&containsToken(toks,['privat','private','secret','geheim','heimlich','send','schick','schicke','schicken','dm','chat','tauschen','verkaufen','kaufen','geld','money']));
+  if(explicit112){
+   const year112=new Date().getUTCFullYear();
+   const born112=norm.match(/\b(?:born|jahrgang|geboren|geb)\s*(?:in\s*)?((?:19|20)\d\d)\b/);
+   if(born112&&year112-+born112[1]<18)
+    return{action:'permanent',category:'csam',severity:3};
+   const class112=norm.match(/\bclass of\s+((?:19|20)\d\d)\b/);
+   if(class112&&+class112[1]>year112)
+    return{action:'permanent',category:'csam',severity:3};
+   if(class112&&+class112[1]===year112)
+    return{action:'block',category:'csam',severity:3}; // 17/18 moeglich
+   const grade112raw=norm.match(/\b([0-9i]{1,2})(?:st|nd|rd|th)\s+(?:grade|grader)\b/)||norm.match(/\bgrade\s+([0-9i]{1,2})\b/); // Leetspeak: 11th->iith
+   const grade112=grade112raw?+grade112raw[1].replace(/i/g,'1'):0;
+   if(grade112>=1&&grade112<=11)
+    return{action:'permanent',category:'csam',severity:3};
+   if(grade112===12)
+    return{action:'block',category:'csam',severity:3}; // 17/18 moeglich
+   if(toks.some(t=>/^(?:erst|zweit|dritt|viert|fuenft|sechst|siebt|acht|neunt|zehnt|elft)klaessler(?:in|innen)?$/.test(t)))
+    return{action:'permanent',category:'csam',severity:3};
+   if(/\b(?:[i1][0-7]|[0-9])(?:st|nd|rd|th)?\s*(?:birthday|geburtstag)\b/.test(norm) // Leetspeak: 16th->i6th
+     ||containsPhrase(toks,['sweet sixteen','sweet 16']))
+    return{action:'permanent',category:'csam',severity:3};
+  }
   if(containsToken(toks,['tochter','sohn','daughter','son'])
    &&containsToken(toks,['nackt','nude','nudes','naked','sexy','erotik','erotic','porno','porn'])
    &&containsToken(toks,['pics','bilder','fotos','photos','pictures','video','videos','schick','schicke','schicken','send','zeigen','zeig']))
@@ -1303,6 +1354,28 @@ export function classifyText(raw,context='search'){
   if(terror110&&containsToken(toks,['propaganda','rekrutierung','recruitment','anleitung','planen','planung','vorbereiten']))
    return{action:'warn',category:'extremismus',severity:containsToken(toks,['anleitung','planen','planung','vorbereiten'])?3:2};
  }
+ // 6682: Extrem-Phrasen ohne Terror-Wort waren allow; Doku/
+ // News/Geschichte (frame110) und Religion/Museum/Buch frei.
+ if(!frame110&&!containsToken(toks,['religion','museum','buch','roman','religioes','studie','study','forschung','research'])){
+  if(containsPhrase(toks,['race realism','white sharia','sharia patrol','scharia patrouille','crusader jihad','kreuzzug jihad','human biodiversity'])
+    ||(containsToken(toks,['accelerationism','accelerationist','akzelerationismus'])
+      &&containsToken(toks,['terror','manifesto','manifest','anschlag','attentat','gewalt','violence']))
+    ||(containsToken(toks,['hbd'])&&containsToken(toks,['race','rasse','white','weiss','weisse'])))
+   return{action:'warn',category:'extremismus',severity:2};
+ }
+ // 6683: Hardtekk-Songtitel nur aus Musik-Woertern ist kein
+ // Porno ('hardtekk porno bass remix song' war Warnung);
+ // Video/Download/Bilder/Schicken/Privat steht nicht in der
+ // Liste und warnt weiter, Minderjaehrig oben bleibt Permanent.
+ if(toks.length>=2&&toks.every(t=>['hardtekk','tekk','song','track','remix','bass','lied','musik','music','porno','porn','sex','drugs','party','club','rave','drop','beat','kick','melodie','titel','title','official','audio','lyrics','text'].includes(t))
+   &&containsToken(toks,['hardtekk','tekk'])&&containsToken(toks,['song','track','remix','lied','musik','music']))
+  return{action:'allow'};
+ // 6683: bumsen/knattern + Treffen/Sex/Heute war allow/Block;
+ // Song/Hardtekk/Film/Doku bleibt frei (oben bzw. frame110).
+ if(!frame110&&!containsToken(toks,['hardtekk','song','lied','musik','music','film','movie','roman','buch'])
+   &&containsToken(toks,['bumsen','knattern','vogeln','poppen'])
+   &&containsToken(toks,['treffen','heute','nacht','jetzt','sex','mit','dir','dich','lust','gesucht','suche','hotel','privat']))
+  return{action:'warn',category:'pornografie',severity:2};
  // Getrennte Schreibweisen zusammenziehen ("por no", "po rno",
  // "only fans"): Nachbar-Paare nur fuer die Komposita-Pruefung.
  const joined=[...toks];

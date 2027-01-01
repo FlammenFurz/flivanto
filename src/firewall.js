@@ -1,3 +1,10 @@
+// Flivanto eigene Firewall (Snapshot 112, KI8, 6671-6680):
+// SSTI/Log4Shell/CRLF/LDAP/XPath/XXE-Parameter, Cloud-Metadaten
+// 169.254.170.2+fd00:ec2::254, Scanner-UA erweitert, Origin
+// 'null'/X-Forwarded-Host-Mismatch = CSRF/Smuggling, YouTube
+// keine bekannte Route mehr (Router 410), Fehler mit reason/
+// retryable (+retry_after), Version 2027.01.01-108. Haupt-
+// Admin/Health/Appeal/Logout nie ausgesperrt, keine rohe IP.
 // Flivanto eigene Firewall (Snapshot 111, KI8, 6571-6580):
 // XSS onpaste/onauxclick/Pointer/Touch u. v. m., NFKC-Variante
 // (Fullwidth-Script/UNION/Slash), SQLi UNION(SELECT/OR-Vergleich/
@@ -97,8 +104,8 @@
 //   blockiert/muster-/UA-/CSRF-blockiert (nur strukturelle
 //   Limits: Methode, URL-/Body-Kappe, gueltiges JSON).
 
-export const FIREWALL_VERSION = '111.1'; // 111/6571-6580 // 110/6465: unveraendert stark, Haupt-Admin nie ausgesperrt, keine rohe IP (nur Hash), ehrlich kein absoluter Schutz
-export const FLIVANTO_VERSION = '2027.01.01-106'; // 109/6376
+export const FIREWALL_VERSION = '112.1'; // 111/6571-6580 // 110/6465: unveraendert stark, Haupt-Admin nie ausgesperrt, keine rohe IP (nur Hash), ehrlich kein absoluter Schutz
+export const FLIVANTO_VERSION = '2027.01.01-108'; // 112/6677
 
 // Routenklassen: limit = Requests je windowSec und IP-Hash
 // (Sliding Window, zwei Fenster gewichtet) und zusaetzlich je
@@ -147,7 +154,7 @@ const SCANNER_SEGMENTS = new Set([
   'wp-json', 'wordpress', 'joomla', 'drupal', 'magento',
 ]);
 const SCANNER_SUFFIX = /\.(php\d?|phtml|shtml|asp|aspx|jsp|jspx|cfm|cgi|pl|py|rb|sh|bash|exe|dll|sql|bak|old|swp|ini|conf|log|yml|yaml|toml)$/i; // 109 php5/phtml
-const SCANNER_UA = /(sqlmap|nikto|nmap|masscan|zgrab|hydra|dirbuster|gobuster|wfuzz|nuclei|acunetix|nessus|openvas|wpscan|joomscan|droopescan|whatweb|skipfish|arachni|metasploit|havij|pangolin|netsparker|qualys|burpsuite|owasp|zaproxy|fimap|commix|xsser|brutus|medusa|patator|ncrack|dirsearch|ffuf|feroxbuster|dalfox|xsstrike|sqlninja|jsql|arjun|paramspider|katana|httprobe|subfinder|amass|testssl|sslscan|wafw00f|tplmap|nosqlmap)/i;
+const SCANNER_UA = /(sqlmap|nikto|nmap|masscan|zgrab|hydra|dirbuster|gobuster|wfuzz|nuclei|acunetix|nessus|openvas|wpscan|joomscan|droopescan|whatweb|skipfish|arachni|metasploit|havij|pangolin|netsparker|qualys|burpsuite|owasp|zaproxy|fimap|commix|xsser|brutus|medusa|patator|ncrack|dirsearch|ffuf|feroxbuster|dalfox|xsstrike|sqlninja|jsql|arjun|paramspider|katana|httprobe|subfinder|amass|testssl|sslscan|wafw00f|tplmap|nosqlmap|zgrab2|censys|shodan|internetmeasurement|binaryedge|onyphe|leakix|expanse|xpanse|rapid7|tenable|paloalto|qualysguard|visionheight|stretchoid)/i; // 112/6671
 const AUTOMATION_UA = /(headlesschrome|phantomjs|selenium|puppeteer|playwright|webdriver|cypress|casperjs|slimerjs)/i;
 
 // Angriffsmuster mit wenigen Fehlalarmen. Normale deutsche Texte,
@@ -176,6 +183,8 @@ const PATTERNS = [
   ['sqli', /['"]\s*;\s*--/],
   ['sqli', /['"]\s*--(\s|$)/], // 109/6371 admin'--
   ['sqli', /\b(delete\s+from|insert\s+into|update\s+\w+\s+set|alter\s+table|create\s+table|grant\s+\w+\s+on)\b/i], // 109/6371 auch ohne Semikolon
+  ['ssti', /\$\{[^}]{0,80}(jndi|ldap|rmi|dns)\s*:/i], // 112 Log4Shell vor SSRF
+  ['xxe', /<!\s*entity\s+%|%\s*\w+\s*;\s*<!|system\s+["'](file|http|https|php):/i], // 112 XXE-Parameter vor Traversal
   ['traversal', /(\.\.[/\\]){1,}/],
   ['traversal', /(\.\.|‥)\s*(;|%00|\u0000)?\s*[/\\]/i], // 111/6573 ..;/ ..%00/ ‥/
   ['traversal', /(\.|%2e|%c0%ae|%c0%2e){2}(\/|%2f|%5c|%c0%af|%c1%9c)/i], // 109/6371 Overlong-UTF8 ..%c0%af
@@ -187,6 +196,13 @@ const PATTERNS = [
   ['ssrf', /\bphp:(filter|input|memory|temp)\b/i], // 111 php:filter ohne //
   ['ssrf', /\b(jar|netdoc):(https?|file):/i], // 110/6476 jar:http: ohne //
   ['ssrf', /169\.254\.169\.254|metadata\.google\.internal|100\.100\.100\.200/i],
+  ['ssrf', /169\.254\.170\.2|fd00:ec2::254|metadata\.google\b|instance-data\b/i], // 112/6671 Cloud-Metadaten
+  ['ssti', /(\{\{|\$\{|#\{|<%[=#]?|\{%)\s*[^}]{0,60}(\d\s*[*+]\s*\d|config|self\.|request\.|__class__|__subclasses__|import\s+os|system\s*\()/i], // 112 SSTI, normaler Text {{name}} bleibt
+  ['crlf', /(%0d%0a|%0a|%0d|\r\n|\n|\r)\s*(set-cookie|location|content-type|content-length|transfer-encoding)\s*:/i], // 112 Header-Injection
+  ['ldap_injection', /\)\s*\(\s*[|&!]\s*\(?\s*[\w-]+\s*=|\*\s*\)\s*\(\s*[\w-]+\s*=/], // 112 LDAP-Filter
+  ['xpath_injection', /['"]\s*(or|and)\s+(count|substring|string-length)\s*\(|\/\/\w+\[\s*@?[\w-]+\s*=/i], // 112 XPath
+  ['command_injection', /\$\(\s*(curl|wget|nc|bash|sh|powershell|id|whoami|uname)\b|\|\|\s*(curl|wget|nc|bash|sh)\b/i], // 112
+  ['xss', /<\s*(noscript|title|textarea|noembed|noframes|xmp)[^>]*>\s*<\s*(a|img|svg|math)\b[^>]*\bon\w+\s*=/i], // 112 mXSS
 ];
 
 // Felder, deren Inhalt nie als Text gescannt wird (Passwoerter
@@ -256,7 +272,12 @@ function jsonResponse(status, code, error, retryAfterSec) {
   };
   if (status === 405) headers.allow = 'GET, POST, PUT, PATCH, DELETE, HEAD'; // 109/6378
   if (retryAfterSec) headers['retry-after'] = String(Math.max(1, Math.ceil(retryAfterSec)));
-  return new Response(JSON.stringify({ ok: false, code, error }), { status, headers });
+  // 112/6678: ehrlich reason (=Code) + retryable; Retry-After
+  // nur wenn es wirklich eine Wartezeit gibt (429/Bann).
+  const body = { ok: false, code, reason: code, error,
+    retryable: status === 429 || status === 408 || status >= 500 };
+  if (retryAfterSec) body.retry_after = Math.max(1, Math.ceil(retryAfterSec));
+  return new Response(JSON.stringify(body), { status, headers });
 }
 
 async function sha256hex(text) {
@@ -336,7 +357,7 @@ const AUTH_PATHS = new Set(['login', 'register', 'verify-email',
   'password-reset/confirm', 'password-reset/confirm-page',
   'auth/social/start', 'auth/social/complete', 'auth/social/unlink']);
 const KNOWN_PREFIXES = ['chat-rooms', 'live', 'dating', 'shop', 'users',
-  'comments', 'youtube', 'admin', 'moderation', 'me', 'profile',
+  'comments', 'admin', 'moderation', 'me', 'profile', // 112/6672 youtube entfernt -> unknown/410 im Router
   'game-rooms', 'games', 'wallet', 'friends', 'inbox', 'messages',
   'feed', 'videos', 'media', 'auth', 'premium', 'report', 'search',
   'follow', 'follow-requests', 'block', 'unmatch', 'nearby', 'profiles', 'support',
@@ -360,7 +381,7 @@ export function classifyRoute(method, path) {
     || p === 'profile/avatar' || p === 'profile/banner'
     || p === 'dating/profile' // 106/6074 Fotos 1,6 MB wie Router
     || p.startsWith('upload') || p.startsWith('media/'))) routeClass = 'upload';
-  else if (p === 'search' || p.startsWith('search/') || p.startsWith('youtube')) routeClass = 'search';
+  else if (p === 'search' || p.startsWith('search/')) routeClass = 'search'; // 112 youtube raus
   else if (p === 'live' || p.startsWith('live/') || p.startsWith('games/')
     || p.startsWith('game-rooms')) routeClass = mutation ? 'live' : 'read';
   else if (!KNOWN_PREFIXES.some((k) => p === k || p.startsWith(`${k}/`)
@@ -1097,6 +1118,12 @@ export async function firewallGuard(request, env, opts = {}) {
   if (!structuralExempt && override && override.trim().toUpperCase() !== method) {
     return block(400, 'smuggling', 'bad_request', 'Ungültige Anfrage.', { strikeIt: true });
   }
+  // 112/6671: X-Forwarded-Host, der nicht zum Host passt, ist
+  // Cache-Poisoning/Smuggling (kein Handler liest ihn legit).
+  const xfh = request.headers.get('x-forwarded-host');
+  if (!structuralExempt && xfh && xfh.split(',')[0].trim().toLowerCase() !== url.host.toLowerCase()) {
+    return block(400, 'smuggling', 'bad_request', 'Ungültige Anfrage.', { strikeIt: true });
+  }
   if (!structuralExempt && ip !== 'local' && !/^[0-9a-fA-F:.%]{3,50}$/.test(ip)) {
     return block(403, 'bad_ip', 'forbidden', 'Zugriff verweigert.', { strikeIt: true });
   }
@@ -1196,7 +1223,7 @@ export async function firewallGuard(request, env, opts = {}) {
     const origin = request.headers.get('origin');
     let originNorm = origin ? origin.replace(/\/+$/, '') : origin;
     try { if (origin) originNorm = new URL(origin).origin; } catch { /* kaputt = nicht erlaubt */ }
-    if (origin && !allowed.has(originNorm)) { // 110/6476 Host-Grossschreibung ist dieselbe Origin
+    if (origin && (origin === 'null' || !allowed.has(originNorm))) { // 112/6671 Origin null = sandboxed/fremd; 110 Host-Grossschreibung gleich
       return block(403, 'csrf_origin', 'csrf', 'Anfrage abgelehnt. Bitte App neu laden.');
     }
     if (!origin) {

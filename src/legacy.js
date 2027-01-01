@@ -1,3 +1,22 @@
+// Snapshot 112 / KI9 (6681-6690, Version 2027.01.01-108):
+// Entfernte Funktionen auch oben ohne Praefix ehrlich 410 statt
+// DB-503/404: filter(s)/effekte/effects/vorlage(n)/template(s)/
+// sticker(s)/editor, create/video + videos/create + media/
+// upload + videos/<id>/upload (Upload entfernt, 503 wie
+// upload/*), shop/checkout + checkout + payment(s) + wallet/
+// topup + coins/buy + buy-coins (Echtgeld 410, nichts
+// abgebucht), gps/coordinates/koordinaten (410, Standort nur
+// grob im Dating, nichts gespeichert/gezeigt), alte Spiele
+// roulette/slot/bingo/poker/schach u. a. oben (410 mit ehrlicher
+// Liste der 8 aktiven Spiele; live/games und studio bleiben
+// echt). Text-Varianten unter rooms/groups/stories/posts/feed/
+// videos/youtube/notifications/users/profile/me/channels/
+// events/polls (*/text|message|comment|nachricht|schreiben)
+// ehrlich voice_only statt 404; Live/Spiele/Support/Admin/
+// Auth/Dating (Bot-Code dort) und GET-Listen bleiben echt.
+// Haupt-Admin nie Ban, Bots nie Dating, Melder nie bestraft,
+// kein Suchtext, Koordinaten/private Adresse nie, Wallet
+// ohne Floor.
 // Snapshot 111 / KI9 (6581-6590): Entfernte Funktionen ehrlich
 // 410/503 statt generisch 404/DB-503: stats/*, profiles (jede
 // Methode), location (jede Methode, location-info bleibt),
@@ -5609,6 +5628,28 @@ async function handleApiRequest(context){
  if(/^(templates|vorlagen)(\/|$)/.test(gone111)
    ||(gone111.startsWith('youtube/')&&gone111.split('/').slice(1).some(seg=>/(template|vorlage|filter|effect|effekt|sticker|gesichts|facefilter|beauty|overlay|transition|uebergang)/.test(seg.replace(/\.[a-z0-9]+$/,'').replace(/[-_+.]/g,'')))))
   return json({ok:false,code:'youtube_templates_removed',error:'Vorlagen, Filter und Effekte gibt es im YouTube-Bereich nicht. Suche, Link einfügen und Merken geht dort.'},410);
+ // 112 (6689): siehe Kopf. Vor CSRF/DB wie gone111, damit die
+ // ehrliche Antwort auch ohne DB/Session kommt; echte Routen
+ // (live/*, games-Engine ueber Live, studio, shop/catalog|
+ // purchase, dating/location, support/*, admin/*) unberuehrt.
+ if(/^(filters?|effekte|effects?|vorlagen?|templates?|stickers?|editor)(\/|$)/.test(gone111))
+  return json({ok:false,code:'youtube_templates_removed',error:'Vorlagen, Filter und Effekte gibt es in Flivanto nicht. Im YouTube-Bereich geht Suche, Link einfügen und Merken.'},410);
+ if(/^(create\/video|videos\/create|media\/upload|videos\/[1-9]\d*\/upload)(\/|$)/.test(gone111))
+  return json({ok:false,code:'upload_disabled',error:UPLOAD_DISABLED_ERROR},503);
+ if(/^(shop\/checkout|checkout|payments?|wallet\/topup|coins\/buy|buy-coins|diamonds\/buy|buy-diamonds)(\/|$)/.test(gone111))
+  return json({ok:false,code:'topup_not_activated',error:'Echtgeld-Aufladung ist noch nicht aktiviert. Kaufen geht aktuell mit Coins oder Diamanten im Shop. Es wurde nichts abgebucht und nichts gutgeschrieben.'},410);
+ if(/^(gps|coordinates|koordinaten|geolocation|standort-live|live-location)(\/|$)/.test(gone111))
+  return json({ok:false,code:'dating_location_only',error:'Standort gibt es nur grob im Dating (Swipe), nicht allgemein. Es wurde nichts gespeichert oder gezeigt.',redirect:'/api/dating/location'},410);
+ if(/^(roulette|slot|slots|bingo|poker|schach|chess|blackjack|wuerfelspiel|ratespiel|guess-game)(\/|$)/.test(gone111))
+  return json({ok:false,code:'game_rebuilding',error:liveGamesError()},410);
+ // 112 (6683): Text ausserhalb Live/Spiele ehrlich voice_only
+ // auch unter den uebrigen Alt-Praefixen (war 404 nach Auth).
+ // Nur Mutationen mit Text-Segment; GET, Voice, Live, Spiele,
+ // Support (Meldung ans Team), Admin, Auth und Dating (dort
+ // Bot-/Profil-Codes) bleiben wie sie sind.
+ if(request.method!=='GET'&&/^(rooms|groups|stories|posts|feed|videos|youtube|notifications|users|profile|me|channels|events|polls)\//.test(gone111)
+    &&gone111.split('/').some(seg=>['text','message','messages','comment','comments','nachricht','nachrichten','textnachricht','schreiben','send-text','text-message'].includes(seg)))
+  return json({ok:false,code:'voice_only',error:'Hier geht nur Sprachnachricht. Text wurde nicht gesendet.'},400);
  if(request.method!=='GET'&&!(request.method==='POST'&&path==='auth/social/callback/apple')&&!csrfOk(request,url,env))return json({ok:false,code:'csrf',error:'Ungültige Herkunft'},403);
  // location-info braucht keine DB: nur die eigene Cloudflare-Stadt des Aufrufers.
  if(request.method==='GET'&&path==='location-info'){const city=serverCity(request);return json(city?{ok:true,city,city_detected:true}:{ok:true,city:null,city_detected:false,message:CITY_UNDETECTED_ERROR})}

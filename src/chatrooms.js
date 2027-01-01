@@ -1,4 +1,4 @@
-// Snapshot 111 / KI8 (6571-6580): Text-/Standort-Routen
+// Snapshot 112 (Integrator, Version 2027.01.01-108): Text-/Standort-Routen
 // koordinaten/lat/lon/wohnort/textnachrichten/beitrag/post/dm
 // ehrlich voice_only auch ohne DB/Auth (vor Ensure), Segmente
 // 8-fach kodiert wie Router/Firewall, Voice-GET-Query Token-

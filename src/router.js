@@ -1,3 +1,12 @@
+// Snapshot 112 / KI8 (6671-6680), Version 2027.01.01-108:
+// YouTube-Routen komplett entfernt ehrlich 410 (auch yt/*,
+// kodiert), Vorlagen/Filter/Effekte ausserhalb Live/Spiele
+// 410, doppelte Aliase/Menue-Endpunkte kanonisch zusammen-
+// gefuehrt (chat/chatrooms->chat-rooms, game->games,
+// livestream->live, menu/nav->me), Voice-only-Textvarianten
+// generisch ausser Live/Spiele/Support/Admin, Scrubber
+// Stadtteil/Position-Text/Paar mit _/x, Fehler zentral mit
+// reason/retryable (+retry_after bei 429). Firewall 112.
 // Snapshot 111 / KI8 (6571-6580): Scrubber distanceAway/
 // venueName/homeTown/birthPlace/wohnGemeinde, x/y mit Label,
 // Paar+Label/Singleton-Paar, exakte Distanz im Text (entfernt/
@@ -188,7 +197,7 @@ import { onRequest as handleLegacy } from './legacy.js';
 import { handleChatRooms } from './chatrooms.js';
 import { handleModeration, suspensionGate, sessionUser, suspensionActive } from './moderation.js'; // 103: Gate-Fallback
 import { handleGameVoice } from './game-engine.js'; // Snapshot 89: Spiele-Chat Text ODER Voice
-export const FLIVANTO_VERSION = '2027.01.01-106'; // 109/6376, wie firewall.js
+export const FLIVANTO_VERSION = '2027.01.01-108'; // 112/6677, wie firewall.js
 // Snapshot 53 (KI7): profile/avatar|banner|links (+ Bild-GET
 // profile/avatar|banner/<username>) stehen bewusst NICHT in der
 // Legacy-Whitelist - der Vertrag (data_url, eigene Body-Kappen,
@@ -693,7 +702,7 @@ export function scrubCoordinates(value,depth=0){
     const locKey=lk==='location'||lk.endsWith('_location')
       ||(lk.startsWith('location_')&&lk!=='location_updated_at') // 108 Zeitstempel bleibt
       ||lk==='place'||lk.startsWith('place_') // 108/6272 location_name/place_name
-       ||['venue','venue_name','current_city','home_city','wohnstadt','heimatstadt','position_text','standort_text','wohnort','heimatort','aufenthaltsort','lokation','ortung','grid_reference','os_grid_ref','utm_zone','home_town','current_town','home_village','birth_place','birthplace','wohn_gemeinde','heimat_gemeinde'].includes(lk) // 108/6272, 110/6474, 111/6576 venueName/homeTown/birthPlace
+       ||['venue','venue_name','current_city','home_city','wohnstadt','heimatstadt','position_text','standort_text','wohnort','heimatort','aufenthaltsort','lokation','ortung','grid_reference','os_grid_ref','utm_zone','home_town','current_town','home_village','birth_place','birthplace','wohn_gemeinde','heimat_gemeinde','stadtteil','district','neighborhood','neighbourhood','quarter','residence_city','living_city','coordinates_text','geo_text','current_position','last_position','gps_position','exact_position'].includes(lk) // 112/6675 Stadtteil/Position-Text // 108/6272, 110/6474, 111/6576 venueName/homeTown/birthPlace
        ||/(?:^|_)(?:town|village|gemeinde)$/.test(lk) // 111/6576
        ||lk==='location_data'||lk==='location_info'
        ||['w3w','plus_code','pluscode','open_location_code','olc',
@@ -798,6 +807,7 @@ export function scrubCoordinates(value,depth=0){
    .replace(COORD_LABELED,'[Standort entfernt]')
    .replace(COORD_NE,'[Standort entfernt]') // 96/5068
    .replace(/-?\d{1,3}[.,]\d{2,}\s*\)\s*\(\s*-?\d{1,3}[.,]\d{2,}/g,'[Standort entfernt]') // 108/6273 (52.52)(13.40)
+   .replace(/-?\d{1,3}[.,]\d{2,}\s*[_x]\s*-?\d{1,3}[.,]\d{2,}/g,'[Standort entfernt]') // 112/6675 Paar mit _/x
    .replace(COORD_PAIR,'[Standort entfernt]')
    .replace(/-?\d{1,3}[.,]\d{2,}(?:\s+-\s+|\s+(?:und|and)\s+)-?\d{1,3}[.,]\d{2,}/gi,'[Standort entfernt]') // 103/5777 '52.5200 - 13.4050'/'und'
    .replace(COORD_PAIR1,'[Standort entfernt]') // 96/5068
@@ -809,7 +819,7 @@ export function scrubCoordinates(value,depth=0){
    .replace(/\b(?:[0-9a-fA-F]{1,4}:){3,7}[0-9a-fA-F]{1,4}\b/g,m=>
      /[a-fA-F]/.test(m)?'[IP entfernt]':m);} // Uhrzeit 12:30:45 bleibt
  return value;}
-const SCRUB_HINT=/lat|lon|lng|gps|geo|standort|location|coord|utm|mgrs|easting|northing|place|venue|dist|away|range|nearby|wohnort|heimatort|aufenthaltsort|grid_|"km"|meters|metres|breite|laenge|länge|adresse|address|street|strasse|straße|anschrift|wohnadresse|residence|geohash|what3words|w3w|plus_code|distance|entfernung|distanz|luftlinie|proximity|grid_ref|three_words|position|center|point|plz|postal|zip|hausnummer|town|village|gemeinde|birth|entfernt|markt|"pos"|"home"|ort|°|\+|\d[.,]\d|\d{5}\s[A-ZÄÖÜ]|"ip|_ip"|ipv[46]|ip[_-]?addr|remote_?ip|client_?ip|user_?ip|login_?ip|last_?ip|remote_addr|forwarded_for|(?:\d{1,3}\.){3}\d{1,3}|::|[\uff10-\uff19\uff41-\uff5a\u0660-\u0669\u06f0-\u06f9\u2212\uff0e\u3002]|&#\d|%2[ec]|%3[da]/i; // 109 Distanz/IP/Grid-Hints
+const SCRUB_HINT=/stadtteil|district|neighborhood|neighbourhood|quarter|current_position|last_position|gps_position|lat|lon|lng|gps|geo|standort|location|coord|utm|mgrs|easting|northing|place|venue|dist|away|range|nearby|wohnort|heimatort|aufenthaltsort|grid_|"km"|meters|metres|breite|laenge|länge|adresse|address|street|strasse|straße|anschrift|wohnadresse|residence|geohash|what3words|w3w|plus_code|distance|entfernung|distanz|luftlinie|proximity|grid_ref|three_words|position|center|point|plz|postal|zip|hausnummer|town|village|gemeinde|birth|entfernt|markt|"pos"|"home"|ort|°|\+|\d[.,]\d|\d{5}\s[A-ZÄÖÜ]|"ip|_ip"|ipv[46]|ip[_-]?addr|remote_?ip|client_?ip|user_?ip|login_?ip|last_?ip|remote_addr|forwarded_for|(?:\d{1,3}\.){3}\d{1,3}|::|[\uff10-\uff19\uff41-\uff5a\u0660-\u0669\u06f0-\u06f9\u2212\uff0e\u3002]|&#\d|%2[ec]|%3[da]/i; // 109 Distanz/IP/Grid-Hints
 async function scrubJsonResponse(response){
  const type=(response.headers.get('content-type')||'').toLowerCase();
  if(!response.body)return response;
@@ -843,7 +853,7 @@ async function scrubJsonResponse(response){
      {status:response.status,statusText:response.statusText,headers});
  }catch(e){return response;}}
 export async function handleRequest(request,env){
- const errJson=(status,code,error,retryAfter)=>new Response(JSON.stringify(retryAfter?{ok:false,code,error,retry_after:retryAfter}:{ok:false,code,error}),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer','x-frame-options':'DENY','content-security-policy':"default-src 'none'; sandbox; frame-ancestors 'none'",'permissions-policy':'camera=(), microphone=(), geolocation=(), payment=(), usb=()','cross-origin-opener-policy':'same-origin-allow-popups','cross-origin-resource-policy':'same-site','x-permitted-cross-domain-policies':'none',...(status===405?{allow:'GET, POST, PUT, PATCH, DELETE, HEAD'}:{}),...(retryAfter?{'retry-after':String(retryAfter)}:{})}}); // 109/6375/6376/6378
+ const errJson=(status,code,error,retryAfter)=>new Response(JSON.stringify({ok:false,code,reason:code,error,retryable:status===429||status===408||status>=500,...(retryAfter?{retry_after:retryAfter}:{})}),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer','x-frame-options':'DENY','content-security-policy':"default-src 'none'; sandbox; frame-ancestors 'none'",'permissions-policy':'camera=(), microphone=(), geolocation=(), payment=(), usb=()','cross-origin-opener-policy':'same-origin-allow-popups','cross-origin-resource-policy':'same-site','x-permitted-cross-domain-policies':'none',...(status===405?{allow:'GET, POST, PUT, PATCH, DELETE, HEAD'}:{}),...(retryAfter?{'retry-after':String(retryAfter)}:{})}}); // 109/6375/6376/6378
  // 98: Security-Header + Koordinaten-Scrub + Retry-After zentral
  // fuer JEDE Antwort (auch Gate/Health/Firewall, die frueher am
  // Header-/Scrub-Pfad vorbeiliefen).
@@ -882,6 +892,24 @@ export async function handleRequest(request,env){
      if(cookie){const h=new Headers(honest.headers);h.set('set-cookie',cookie);
        return new Response(honest.body,{status,headers:h});}
      return honest;}
+   // 112/6678: Handler-Fehler zentral ehrlich reason/retryable
+   // (nur kleine JSON-Fehler; Erfolg/Base64/Voice unangetastet).
+   if(response.status>=400
+      &&(response.headers.get('content-type')||'').includes('application/json')){
+     try{const cl=Number(response.headers.get('content-length')||0);
+       if(cl<=262144){const txt=await response.clone().text();
+         if(txt.length<=262144){const d=JSON.parse(txt);
+           if(d&&typeof d==='object'&&!Array.isArray(d)&&(d.ok===false||d.code||d.error)){
+             if(!d.reason)d.reason=typeof d.code==='string'?d.code:'error';
+             if(typeof d.retryable!=='boolean')
+               d.retryable=response.status===429||response.status===408||response.status>=500;
+             const ra=response.headers.get('retry-after');
+             if(response.status===429&&d.retry_after===undefined)
+               d.retry_after=Number(ra)>0?Number(ra):60;
+             const h=new Headers(response.headers);h.delete('content-length');
+             response=new Response(JSON.stringify(d),
+               {status:response.status,statusText:response.statusText,headers:h});}}}}
+     catch(e){/* kaputtes JSON: Scrub/Status unten bleiben ehrlich */}}
    const headers=new Headers(response.headers);
    if(!headers.has('x-content-type-options'))headers.set('x-content-type-options','nosniff');
    if(!headers.has('referrer-policy'))headers.set('referrer-policy','no-referrer');
@@ -944,6 +972,22 @@ export async function handleRequest(request,env){
     'me-moderation-appeal':'me/moderation/appeal',
     'me-moderation-ack':'me/moderation/ack',
     'dating-location':'dating/location'}[guardPath]||guardPath;
+  // 112/6673: doppelte Routen/Menue-Endpunkte kanonisch
+  // zusammenfuehren (ein Handler, ein Vertrag). Nur erstes
+  // Segment; users/<name> u. a. Namens-Segmente unangetastet.
+  // Rewrite unten schreibt die URL auf die Kanon-Form um.
+  const ALIAS_FIRST={'chat':'chat-rooms','chats':'chat-rooms',
+    'chatroom':'chat-rooms','chatrooms':'chat-rooms',
+    'game':'games','spiel':'games','spiele':'games',
+    'game-room':'game-rooms','spielraum':'game-rooms',
+    'livestream':'live','livestreams':'live','live-rooms':'live',
+    'stream':'live','streams':'live','dating-app':'dating',
+    'menu':'me','menue':'me','navigation':'me','nav':'me'};
+  {const segs112=guardPath.split('/');
+   if(segs112.length===2&&segs112[1]==='menu'
+      &&['home','me','profile'].includes(segs112[0]))guardPath='me';
+   else if(ALIAS_FIRST[segs112[0]]){
+     segs112[0]=ALIAS_FIRST[segs112[0]];guardPath=segs112.join('/');}}
   // 100/5471: Scanner-Guard sperrt Haupt-Admin (gueltige
   // Session) nie aus und Health/Logout/Einspruch nie per UA.
   // 109/6372: lange URL sperrt Health/Einspruch/Logout/Login-
@@ -996,7 +1040,7 @@ export async function handleRequest(request,env){
         // schuetzt nur vor Aussperren (Rate/Bann/UA/Format).
         // Frueher wurde jeder Block umgangen und der verbrauchte
         // Body gab 503 statt ehrlichem 403.
-        const patternBlock=['xss','sqli','ssrf','traversal','xxe','command_injection','proto_pollution','json_bomb','scanner_path','null_byte','bad_path']
+        const patternBlock=['xss','sqli','ssrf','traversal','xxe','command_injection','proto_pollution','json_bomb','scanner_path','null_byte','bad_path','ssti','crlf','ldap_injection','xpath_injection','nosql_injection'] // 112/6671 neue Kategorien auch Haupt-Admin
           .includes(verdict&&verdict.category);
         if(block&&!patternBlock&&(await isMainAdminSession(request,env))&&fwClone){
           request=fwClone; if(fwChecked)markFirewallChecked(request);
@@ -1024,7 +1068,7 @@ export async function handleRequest(request,env){
   const rawSegPath=new URL(request.url).pathname
     .replace(/^\/api\/?/i,'').replace(/^\/+|\/+$/g,'');
   const KNOWN_FIRST=new Set(['home','feed','profile','live','friends','dating','chat-rooms', // 109 Home/Profil-Bereiche
-    'me','admin','support','youtube','games','game-rooms','shop',
+    'me','admin','support','youtube','yt','games','game-rooms','shop', // 112 yt->410, Aliase kanonisch
     'videos','comments','auth','moderation','wallet','premium',
     'gifts','inbox','messages','nearby','profiles','search',
     'follow','follow-requests','block','unmatch','report','like',
@@ -1097,7 +1141,7 @@ export async function handleRequest(request,env){
   // Snapshot 91 (KI10, 4595): vor der DB-Pruefung - ohne DB kam
   // sonst generisch temporarily_unavailable statt upload_disabled.
   if(guardPath==='upload'||(guardPath.startsWith('media/')&&!['GET','HEAD'].includes(method))) // 106/6071 kodiert ehrlich
-    return errJson(503,'upload_disabled','Video-Upload wurde entfernt. Nutze den YouTube-Bereich (YT) zum Ansehen und Merken von YouTube-Videos.');
+    return errJson(503,'upload_disabled','Video-Upload wurde entfernt.');
   // 109/6377: Vorlagen/Filter/Effekte gibt es bei YouTube nicht
   // (entfernt) - ehrlich 410 statt DB-503/404-Raten, auch kodiert.
   // Suche/Link/Merken (youtube/search|check|saved) bleibt echt;
@@ -1109,14 +1153,28 @@ export async function handleRequest(request,env){
   // moderation.js-404, youtube/upload ebenso statt 503. Segment
   // normalisieren (Endung/Ziffern/Trennzeichen weg), echte Routen
   // search|check|saved enthalten keines der Woerter.
-  if(guardPath.startsWith('youtube/')){
-    const ytSegs110=guardPath.split('/').slice(1)
+  // 112/6672: YouTube komplett entfernt - jede youtube/yt-
+  // Route ehrlich 410 (auch kodiert via guardPath, auch ohne
+  // DB), kein Handler, kein Fake-Erfolg, keine Vorlagen/
+  // Filter/Effekte. Upload darunter bleibt 503 upload_disabled.
+  if(guardPath==='youtube'||guardPath.startsWith('youtube/')
+     ||guardPath==='yt'||guardPath.startsWith('yt/')){
+    const ytSegs=guardPath.split('/').slice(1)
       .map(seg=>seg.replace(/\.[a-z0-9]+$/,'').replace(/[-_+.]/g,''));
-    if(ytSegs110.some(seg=>/(upload|hochladen)/.test(seg))) // 110: auch video-upload
-      return errJson(503,'upload_disabled','Video-Upload wurde entfernt. Nutze den YouTube-Bereich (YT) zum Ansehen und Merken von YouTube-Videos.');
-    if(ytSegs110.some(seg=>/(template|vorlage|filter|effect|effekt|sticker|gesichts|facefilter|beauty|overlay|transition|uebergang|übergang)/.test(seg)))
-      return errJson(410,'youtube_templates_removed','Vorlagen, Filter und Effekte gibt es im YouTube-Bereich nicht. Suche, Link einfügen und Merken geht dort.');
+    if(ytSegs.some(seg=>/(upload|hochladen)/.test(seg)))
+      return errJson(503,'upload_disabled','Video-Upload wurde entfernt.');
+    if(ytSegs.some(seg=>/(template|vorlage|filter|effect|effekt|sticker|gesichts|facefilter|beauty|overlay|transition|uebergang|übergang)/.test(seg)))
+      return errJson(410,'youtube_templates_removed','Vorlagen, Filter und Effekte wurden entfernt.');
+    return errJson(410,'youtube_removed','Der YouTube-Bereich wurde entfernt.');
   }
+  // 112/6672: Vorlagen/Filter/Effekte auch sonst raus -
+  // ausser Live/Gesichtsfilter in Live und Spiele-Effekte,
+  // die echte Funktionen sind. Ehrlich 410 statt 404-Raten.
+  if(!/^(live|games|game-rooms)(\/|$)/.test(guardPath)
+     &&guardPath.split('/').some(seg=>
+       /^(templates?|vorlagen?|effects?|effekte?|stickers?|overlays?|transitions?|uebergaenge?|übergänge?|face-?filters?|gesichtsfilter|beauty-?filters?)$/.test(seg)
+       ||/^(template|vorlage|effect|effekt|filter)-/.test(seg)))
+    return errJson(410,'templates_removed','Vorlagen, Filter und Effekte wurden entfernt.');
   // 93/4776: Standort-Segment ueberall ausser dating/* (Swipe)
   // ist allgemein verboten - auch me/profile/location,
   // users/<id>/location, live/location, location/delete.
@@ -1161,7 +1219,16 @@ export async function handleRequest(request,env){
         ||/^comments\/\d+\/text$/.test(guardPath)
         ||/^videos\/\d+\/comments(\/text)?$/.test(guardPath)
         ||(/^chat-rooms\/(\d+|friend-voice|match-voice)\/(messages|text|send-text|text-message|textnachricht|textnachrichten|nachricht|nachrichten|schreiben|beitrag|beitraege|post|dm|privatnachricht)(\/|$)/.test(guardPath)
-          &&!(method==='DELETE'&&/^chat-rooms\/\d+\/messages\/\d+$/.test(guardPath)))))
+          &&!(method==='DELETE'&&/^chat-rooms\/\d+\/messages\/\d+$/.test(guardPath)))
+        // 112/6674: Text-Senden generisch ausser Live/Spiele/
+        // Support/Admin/Moderation/Report (dort Text erlaubt
+        // bzw. Wahl); Voice-Segmente bleiben echt.
+        ||(!/^(live|games|game-rooms|support|admin|moderation|report)(\/|$)/.test(guardPath)
+          &&guardPath.split('/').some(seg=>
+            ['text','send-text','text-message','textnachricht','schreiben','beitrag-schreiben'].includes(seg)))
+        ||/^(users\/[^/]+|profile|me)\/(message|messages|chat|dm)(\/(text|send))?$/.test(guardPath)
+        ||/^(dating|friends|inbox)\/\d+\/(message|messages|chat|dm)$/.test(guardPath)
+        ||/^comments\/\d+\/(reply|antwort)$/.test(guardPath)))
     return errJson(400,'voice_only','Hier geht nur Sprachnachricht. Text wurde nicht gesendet.');
   if(!env.DB&&guardPath!=='health') return errJson(503,'temporarily_unavailable','Gerade nicht möglich. Bitte gleich noch einmal versuchen.'); // 88/4262: kein DB-Wortlaut an Nutzer, Health=Diagnose
   // Health bleibt auch bei kaputtem DDL/DB ehrlich (db:false, 503),
@@ -1235,30 +1302,13 @@ export async function handleRequest(request,env){
     }}}
   }
   if(gate) return finalize(gate); // 98: Gate-Antwort mit Headern/Scrub
-  // Snapshot 77 (KI8, 3174): youtube/check|saved video_id strikt Text.
-  // moderation.js idOk() testet per Regex - ['dQw4w9WgXcQ'] wurde per
-  // Array->String-Koerzierung akzeptiert und endete beim Binden in
-  // youtube_saved mit 500 statt ehrlich 400. Guard hier im Router
-  // (Defense in Depth, Body nur als Clone lesen, Original bleibt fuer
-  // moderation.js; kaputtes/fehlendes JSON meldet moderation.js selbst).
-  if(method==='POST'&&(guardPath==='youtube/check'||guardPath==='youtube/saved')){ // 106/6071 kodiert umgeht Typpruefung nicht
-    try{
-      const raw=await request.clone().text();
-      if(raw.trim()&&raw.length<=16384){
-        const parsed=JSON.parse(raw);
-        if(parsed&&typeof parsed==='object'&&!Array.isArray(parsed)
-           &&'video_id' in parsed&&typeof parsed.video_id!=='string')
-          return errJson(400,'video_invalid','Kein gültiges YouTube-Video.');
-      }
-    }catch(e){/* moderation.js meldet invalid_json/413 selbst */}
-  }
   // 102/5672+5673: Routing-Entscheidung auf Guard-Pfad
   // (kodiert/doppelt kodiert erreicht sonst falschen Handler,
   // z. B. dating%252flocation -> app.js-404 statt Legacy).
   // 105/5971: bekannte Routen oben auf Guard-Form umgeschrieben,
   // Nutzername-Segmente (users/<name> u. a.) bleiben exakt.
   const dispatch=async(req)=>{
-    if(guardPath==='youtube'||guardPath.startsWith('youtube/')||guardPath.startsWith('admin/moderation')||guardPath.startsWith('me/moderation')||guardPath==='moderation/check-text') return handleModeration(req,env,guardPath);
+    if(guardPath.startsWith('admin/moderation')||guardPath.startsWith('me/moderation')||guardPath==='moderation/check-text') return handleModeration(req,env,guardPath);
     if(/^games\/(\d+\/voice|voice\/)/.test(guardPath)||/^game-rooms\/\d+\/voice/.test(guardPath)) return handleGameVoice(req,env,guardPath); // Snapshot 89
     if(guardPath==='chat-rooms'||guardPath.startsWith('chat-rooms/')) return handleChatRooms(req,env,guardPath);
     // 101 Zusatz Profil: GET me/profile+me/stats selbstheilend in
