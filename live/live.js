@@ -2779,7 +2779,7 @@
     const note = $('#giftPanelNote');
     if(note) note.textContent = isHost()
       ? 'Du bist Host: Zuschauer senden dir Geschenke, du kannst dir selbst keins senden.'
-      : 'Geschenke geben Battle-Punkte. Herzen zählen im Battle ×3.';
+      : 'Geschenke geben Battle-Punkte. Herzen zählen im Battle ×3. Dein kompletter Coin-Stand ist nutzbar und darf bis 0 gehen.'; // 99 Wallet: voller Stand nutzbar
   }
   function giftFilterMatch(name,coins){ // 4218
     if(state.giftFilter === 'cheap') return coins <= 25;
@@ -2926,11 +2926,18 @@
         || e.code === 'idempotency_conflict'
         || ![400,401,402,403,404,422].includes(Number(e.status));
       if(!unsure && state.giftPending[pendingKey] === pendingObj) delete state.giftPending[pendingKey]; // 2911
+      // 99 Wallet: Kompletter Stand nutzbar, darf 0 werden, nie
+      // negativ, kein Auto-Auffuellen. Bei 402 immer eigener
+      // sauberer Text statt Server-Wortlaut.
+      const notEnough = Number(e.status) === 402
+        || /insufficient|nicht genug|zu wenig/i.test(String(e.code || '') + ' ' + String(e.message || ''));
       const msg = (e.code === 'network' || (unsure && e.code !== 'gift_in_progress'))
         ? 'Nicht sicher, ob das Geschenk angekommen ist. Tippe dasselbe Geschenk mit denselben Angaben erneut – es wird nicht doppelt abgebucht.'
         : e.code === 'gift_in_progress'
           ? 'Dieses Geschenk wird gerade gebucht. Tippe gleich mit denselben Angaben erneut – es wird nicht doppelt abgebucht.'
-          : e.message;
+          : notEnough
+            ? 'Nicht genug Coins für dieses Geschenk (' + coins.toLocaleString('de-DE') + ' Coins). Dein kompletter Stand ist nutzbar und darf bis 0 gehen – es wurde nichts abgebucht.'
+            : e.message;
       if(sameSession(giftRoomId,giftGen)) els.giftMessage.textContent = msg; // Snapshot 84
       toast(msg);
     }
@@ -3101,11 +3108,11 @@
     let fields = '';
     if(kind === 'question'){
       els.giftActionTitle.textContent = '❓ Frage an den Host';
-      els.giftActionNote.textContent = 'Deine Frage erscheint sofort im Aktions-Panel, der Host antwortet dort. Erst wenn du sendest, werden ' + coins + ' Coins abgebucht.';
+      els.giftActionNote.textContent = 'Deine Frage erscheint sofort im Aktions-Panel, der Host antwortet dort. Erst wenn du sendest, werden ' + coins + ' Coins abgebucht. Dein kompletter Coin-Stand ist nutzbar und darf bis 0 gehen.';
       fields = '<textarea name="text" maxlength="300" required placeholder="Deine Frage an den Host …" aria-label="Deine Frage an den Host"></textarea>';
     }else if(kind === 'poll'){
       els.giftActionTitle.textContent = '📊 Deine Umfrage';
-      els.giftActionNote.textContent = 'Deine Umfrage startet sofort im Live, alle stimmen im Aktions-Panel ab. Erst wenn du sendest, werden ' + coins + ' Coins abgebucht.';
+      els.giftActionNote.textContent = 'Deine Umfrage startet sofort im Live, alle stimmen im Aktions-Panel ab. Erst wenn du sendest, werden ' + coins + ' Coins abgebucht. Dein kompletter Coin-Stand ist nutzbar und darf bis 0 gehen.';
       fields = '<input name="question" maxlength="120" required placeholder="Umfrage-Frage" aria-label="Umfrage-Frage">'
         + '<input name="opt1" maxlength="40" required placeholder="Antwort 1" aria-label="Antwort 1">'
         + '<input name="opt2" maxlength="40" required placeholder="Antwort 2" aria-label="Antwort 2">'
@@ -3117,7 +3124,7 @@
       els.giftActionNote.textContent = (isWish
         ? 'Dein Musikwunsch landet in der Song-Warteschlange des Hosts, er markiert ihn als erledigt.'
         : 'Dieser Song landet in der Song-Warteschlange des Hosts, er markiert ihn als erledigt.')
-        + ' Erst wenn du sendest, werden ' + coins + ' Coins abgebucht.';
+        + ' Erst wenn du sendest, werden ' + coins + ' Coins abgebucht. Dein kompletter Coin-Stand ist nutzbar und darf bis 0 gehen.';
       // Kein Gruss-Feld beim Song: Der Server speichert nur den
       // Songtitel aus dem Geschenknamen, ein Gruss kaeme nie an.
       fields = isWish
