@@ -1,4 +1,20 @@
-/* Snapshot 129 / KI1 (8301-8310) - Audit128-Chat-Detailfehler
+/* Snapshot 133 / KI2 (8711-8720 + Zusatz): WhatsApp kompakt,
+   Klappbereich standard ZU (Session-Fallback nur wenn
+   localStorage nicht schreibbar), Gruppe nur +, Name oben,
+   Text+Voice Einzel/Gruppe/Raum/Dating-Match, Entwurf/
+   Vorschau/Ungelesen (Gruppen-Suche + Postfach-Freunde
+   nachgezogen, Entwurf+Ungelesen gleichzeitig sichtbar),
+   Dating-Swipe ohne doppelte Undo-Zeile, 50 🤖 TEST-
+   Datingprofile nur Haupt-Admin/Beta: Server entscheidet,
+   UI zeigt sie nur mit explizitem is_test_profile-Flag
+   (Aliase s. DATING_TEST_FLAGS) UND Server-Berechtigung
+   (can_see_test_profiles/is_beta_tester o. ae. bzw.
+   Haupt-Admin-Modus), normale Nutzer nie, keine echten
+   Fotos/Banner/Links bei TEST, Swipe/Match/Chat/Call
+   testbar. Lange Erklaertexte entfernt/gekuerzt, kurze
+   Sicherheits-/Datenschutz-/Fehlerhinweise bleiben.
+   Version 2027.01.01-129, ?v=129, kein mensch in chat/.
+   Snapshot 129 / KI1 (8301-8310) - Audit128-Chat-Detailfehler
    gefixt: 8301 kompakt zuklappbar standard ZU (removeItem/
    clear = zu, Session-Fallback nur bei localStorage-Fehler),
    8302 WhatsApp Name oben Bestand, 8303 Text+Voice Einzel/
@@ -924,7 +940,8 @@
     voiceStopRequestedAt: 0, autoBadgesBusy: false,
     callStarting: false, /* 120/7406 Anruf-Mikrofon-Frage laeuft */
     autoLiveForcePending: false,
-    textDrafts: {}, textPendingIds: {} /* 127/8103-8105 Entwurf je Chat */
+    textDrafts: {}, textPendingIds: {}, /* 127/8103-8105 Entwurf je Chat */
+    canSeeDatingTestProfiles: null /* 133: null=unbekannt, Server entscheidet */
   };
 
   /* 125/7902: Oberer Bereich (Suche/Filter/Meldungen/
@@ -943,8 +960,13 @@
        localStorage wirft (blockiert), sonst oeffnete ein
        alter Session-Stand das Panel wieder. */
     var v = null;
-    try { v = window.localStorage.getItem(TOP_PANEL_KEY); }
-    catch (e) {
+    try { v = window.localStorage.getItem(TOP_PANEL_KEY);
+      /* 133/8712: leer + schreibbar = standard ZU; erst wenn
+         Schreiben wirft, ist Session der Fallback. */
+      if (v === null) {
+        window.localStorage.setItem(TOP_PANEL_KEY, '0'); v = '0';
+      }
+    } catch (e) {
       try { return window.sessionStorage.getItem(TOP_PANEL_KEY) === '1'; }
       catch (e2) { return false; }
     }
@@ -962,9 +984,14 @@
     topPanelOpen = !!open;
     if (persist !== false) {
       try { window.localStorage.setItem(TOP_PANEL_KEY,
-        topPanelOpen ? '1' : '0'); } catch (e) {}
-      try { window.sessionStorage.setItem(TOP_PANEL_KEY,
-        topPanelOpen ? '1' : '0'); } catch (e2) {}
+          topPanelOpen ? '1' : '0');
+        /* 133/8712: local gilt, alter Session-Stand weg. */
+        try { window.sessionStorage.removeItem(TOP_PANEL_KEY); }
+        catch (e2) {}
+      } catch (e) {
+        try { window.sessionStorage.setItem(TOP_PANEL_KEY,
+          topPanelOpen ? '1' : '0'); } catch (e3) {}
+      }
     }
     /* Fokus nie in verstecktem Panel verlieren. */
     if (!topPanelOpen && els.topPanel && document.activeElement &&
@@ -1665,6 +1692,64 @@
     var p = personLike(u);
     return !!(p && isBotFlagValue(p.is_test_bot));
   }
+  /* 133 ZUSATZ 50 Dating-Testprofile: NUR mit explizitem
+     Test-Flag (Server-Vertrag is_test_profile, Aliase fuer
+     Parallel-KIs) UND Server-Berechtigung des Betrachters
+     (Haupt-Admin-Modus oder Beta-Flag aus einer Antwort).
+     Normaler Test-Bot ohne Flag bleibt nie Dating, normale
+     Nutzer sehen TEST nie - auch wenn der Server sie
+     faelschlich mitschickt (fail-closed). */
+  var DATING_TEST_FLAGS = ['is_test_profile', 'test_profile',
+    'dating_test_profile', 'is_dating_test_profile'];
+  function isDatingTestProfile(u) {
+    var p = personLike(u);
+    return !!(p && isBotFlagValue(p.is_test_bot) &&
+      DATING_TEST_FLAGS.some(function (k) {
+        return isBotFlagValue(p[k]);
+      }));
+  }
+  function canSeeDatingTestProfiles() {
+    return !!(!state.sessionLost &&
+      (state.canSeeDatingTestProfiles === true ||
+       (state.canSeeDatingTestProfiles == null &&
+        state.isAdminGlobal)));
+  }
+  function datingTestVisible(u) {
+    return isDatingTestProfile(u) && canSeeDatingTestProfiles();
+  }
+  /* Match-Zeile: Flag darf auf Zeile oder User stehen. */
+  function datingTestMatchVisible(conv, user) {
+    return canSeeDatingTestProfiles() &&
+      (isDatingTestProfile(user) ||
+       (conv && isTestBot(user) && DATING_TEST_FLAGS.some(
+         function (k) { return isBotFlagValue(conv[k]); })));
+  }
+  function mergeDatingTestFlags(conv, user) {
+    var out = Object.assign({}, user);
+    DATING_TEST_FLAGS.forEach(function (k) {
+      if (conv && isBotFlagValue(conv[k])) out[k] = true;
+    });
+    return out;
+  }
+  /* Berechtigung nur vom Server uebernehmen (nie selbst
+     setzen): explizites false gilt auch fuer Admin. */
+  function captureDatingTestAccess(data) {
+    if (!data || typeof data !== 'object' || Array.isArray(data))
+      return;
+    var keys = ['can_see_test_profiles',
+      'can_see_dating_test_profiles',
+      'dating_test_profiles_visible', 'test_profiles_visible',
+      'is_beta_tester', 'beta_tester', 'is_beta'];
+    [data, data.me, data.profile, data.viewer, data.user]
+      .forEach(function (src) {
+        if (!src || typeof src !== 'object' ||
+            Array.isArray(src)) return;
+        keys.forEach(function (k) {
+          if (k in src && src[k] != null)
+            state.canSeeDatingTestProfiles = isTrue(src[k]);
+        });
+      });
+  }
   function nameOf(u) {
     var p = personLike(u);
     if (!p) return 'Unbekannt';
@@ -1677,7 +1762,12 @@
        Profil/Meldung), ohne Doppelung bei Bot-Anzeigename. */
     /* 109/6346: 🤖 immer sichtbar - ein Anzeigename mit
        "Test-Bot" ohne Emoji reichte nicht als Kennzeichnung. */
-    if (isBotFlagValue(p.is_test_bot) &&
+    if (isDatingTestProfile(p)) {
+      /* 133: immer 🤖 + TEST, auch bei Server-Name "TEST · …". */
+      if (name.indexOf('\u{1F916}') === -1)
+        name = /TEST/.test(name) ? '\u{1F916} ' + name
+          : name + ' \u{1F916} TEST';
+    } else if (isBotFlagValue(p.is_test_bot) &&
         name.indexOf('\u{1F916}') === -1) name += ' \u{1F916} Test-Bot';
     return name;
   }
@@ -1972,6 +2062,7 @@
             state.sessionLost = true;
             state.canModerateGlobal = false;
             state.isAdminGlobal = false;
+            state.canSeeDatingTestProfiles = null; /* 133 */
             if (els.adminOpen) els.adminOpen.hidden = true;
             /* 102/5644: 401 schliesst auch ein offenes Admin-
                Sheet (Meldungen), nicht nur den Knopf. */
@@ -2131,7 +2222,8 @@
       'banner_url', 'links', 'profile_links', 'bio', 'interests', 'city',
       'premium', 'account_visibility', 'restricted', 'stats', 'age',
       'gender', 'looking_for', 'distance_label', 'show_city', 'show_distance',
-      'is_test_bot']; /* 104/5846 */
+      'is_test_bot', 'is_test_profile', 'test_profile',
+      'dating_test_profile', 'is_dating_test_profile']; /* 104/5846+133 */
     var senderActorId = null;
     /* Snapshot 83 (3752): Verschachteltes Stadt-/Entfernungs-
        Opt-out derselben Person darf der Merge nicht verlieren –
@@ -2179,7 +2271,7 @@
     return out;
   }
   function initialsOf(user) {
-    var name = nameOf(user).replace(/ \u{1F916} Test-Bot$/u, ''); /* 104/5846 */
+    var name = nameOf(user).replace(/ \u{1F916} (Test-Bot|TEST)$/u, ''); /* 104/5846+133 */
     if (name === 'Unbekannt') return '\u{1F464}'; /* 109/6342 nie '?' */
     /* Snapshot 60: Unicode-Namen (Łódź, São, Étienne) bekommen
        echte Initialen statt verstümmelter ASCII-Reste. */
@@ -2248,7 +2340,8 @@
     } else {
       box.setAttribute('aria-hidden', 'true');
     }
-    var url = safeImgUrl(person.avatar_url, person.username); /* 2458 */
+    var url = isDatingTestProfile(person) ? null /* 133 kein echtes Foto */
+      : safeImgUrl(person.avatar_url, person.username); /* 2458 */
     if (url) {
       var img = document.createElement('img');
       img.alt = '';
@@ -2261,7 +2354,8 @@
       img.src = url;
       box.appendChild(img);
     } else {
-      box.textContent = initialsOf(person);
+      box.textContent = isDatingTestProfile(person)
+        ? '\u{1F916}' : initialsOf(person); /* 133 */
     }
     return box;
   }
@@ -2281,6 +2375,7 @@
   }
   function bannerEl(person) {
     var p = personLike(person) || {};
+    if (isDatingTestProfile(p)) return null; /* 133 kein echtes Foto */
     var url = safeImgUrl(p.banner_url, p.username); /* 2458 */
     if (!url) return null;
     var box = el('div', 'flvc-banner');
@@ -2421,6 +2516,9 @@
     }
     head.appendChild(titleBox);
     body.appendChild(head);
+    if (isDatingTestProfile(p)) /* 133 kurz + klar */
+      body.appendChild(el('p', 'flvc-note flvc-test-note',
+        '🤖 TEST-Profil – keine echte Person, kein echtes Foto. Nur Haupt-Admin/Beta.'));
     if (!blockedProfile && textField(p.bio)) {
       body.appendChild(el('p', 'flvc-dating-bio', textField(p.bio)));
     }
@@ -2430,9 +2528,11 @@
       tags.forEach(function (t) { tagBox.appendChild(el('span', 'flvc-tag', t)); });
       body.appendChild(tagBox);
     }
-    var links = blockedProfile ? null : linksEl(p);
+    var links = (blockedProfile || isDatingTestProfile(p))
+      ? null : linksEl(p); /* 133 TEST ohne Links */
     if (links) body.appendChild(links);
-    if (!blockedProfile && p.stats && typeof p.stats === 'object') {
+    if (!blockedProfile && !isDatingTestProfile(p) &&
+        p.stats && typeof p.stats === 'object') { /* 133 */
       var statBits = [];
       /* 108/6246: Aliase sind dieselbe Zahl; widersprechen
          sie sich, ehrlich weglassen statt Fake-Zahl. */
@@ -2451,7 +2551,7 @@
     }
     if (!blockedProfile && p.restricted) {
       body.appendChild(el('p', 'flvc-note',
-        'Dieses allgemeine Profil ist eingeschränkt – gezeigt wird nur, was hier bereits sichtbar war.'));
+        'Profil eingeschränkt.')); /* 133 kurz */
     }
     if (note) body.appendChild(el('p', 'flvc-note', note));
     var pid = personIdOf(p);
@@ -2518,6 +2618,11 @@
       /* 109/6346: Frisches is_test_bot:false loescht die
          Bot-Kennzeichnung nie (Bot wird kein Mensch). */
       if (isTestBot(p) || isTestBot(fresh)) merged.is_test_bot = true;
+      /* 133: TEST-Flag frisch:false loescht Kennzeichnung nie. */
+      DATING_TEST_FLAGS.forEach(function (k) {
+        if (isBotFlagValue(p[k]) || isBotFlagValue(fresh[k]))
+          merged[k] = true;
+      });
       var rawProfile = (data && data.profile) || {};
       ['avatar_url', 'banner_url', 'city'].forEach(function (k) {
         if (k in rawProfile && !rawProfile[k]) delete merged[k];
@@ -2723,7 +2828,11 @@
        findet die Gruppe "Max Müller" lokal sofort. */
     return foldQueryMatch([room.name, room.description,
       room.owner_name, creator.display_name, creator.username,
-      room.preview_text], q); /* 126 Suche findet Textchats */
+      room.preview_text,
+      /* 133/8715: Gruppen-Entwurf wie Einzel/Match findbar,
+         nur wo er auch angezeigt wird (Gate offen). */
+      roomVoiceGateOpen(room) ? draftPreview('room', room.id) : ''],
+      q); /* 126 Suche findet Textchats */
   }
   /* 118/7241: Zukunfts-Zeit (Uhr/Server) klemmt auf jetzt,
      sonst klebt ein Chat fuer immer oben; Gleichstand stabil
@@ -2772,7 +2881,8 @@
         Array.isArray(state.inbox)) {
       state.inbox.forEach(function (c) {
         /* 114/6849: Bot-Match nie in der Chatliste/Dating. */
-        if (!c || !c.user || isTestBot(c.user) ||
+        if (!c || !c.user ||
+            (isTestBot(c.user) && !datingTestMatchVisible(c, c.user)) || /* 133 */
             blockedWa[String(c.user.id)] ||
             !waQueryMatch(c.user, (c.preview_text || c.last_body || '') +
               ' ' + draftPreview('match', c.match_id))) return; /* 126+132 */
@@ -2811,8 +2921,9 @@
     /* 126 TEXT: Vorschau Text oder 🎙️ Sprachnachricht. */
     var friendDraft = draftPreview('friend', t.user && t.user.id);
     main.appendChild(el('div',
-      'flvc-inbox-preview' + (friendDraft ? ' draft'
-        : unread ? ' unread' : ''),
+      /* 133/8715: Entwurf UND Ungelesen gleichzeitig. */
+      'flvc-inbox-preview' + (friendDraft ? ' draft' : '') +
+        (unread ? ' unread' : ''),
       friendDraft || cleanDisplayText(t.preview_text, 90) ||
         '🎙️ Sprachnachricht'));
     row.appendChild(main);
@@ -2845,6 +2956,7 @@
       state.canModerateGlobal, state.isAdminGlobal,
       state.friendUnread, state.inboxUnread,
       state.roomsBadgePlus, state.friendBadgePlus,
+      state.canSeeDatingTestProfiles, /* 133 */
       state.textDrafts]); /* 130/8407 Entwurf-Vorschau */
     if (liveRenderSkip('rooms', els.rooms, sig)) return;
     preserveListUi(els.listView, renderRoomsNow);
@@ -3003,9 +3115,9 @@
       var roomDraft = roomVoiceGateOpen(room)
         ? draftPreview('room', room.id) : '';
       main.appendChild(el('p', 'flvc-room-preview' +
-        (roomDraft ? ' draft'
-          : (count(room.unread_count) || 0) > 0 && room.joined
-          ? ' unread' : ''), roomDraft || waPreview));
+        (roomDraft ? ' draft' : '') +
+        ((count(room.unread_count) || 0) > 0 && room.joined
+          ? ' unread' : ''), roomDraft || waPreview)); /* 133 */
       /* 125/7903: Beschreibung nicht in der kompakten Liste
          (steht im geoeffneten Chat oben als Meta) - sonst
          war jede Entdecken-Zeile 4-5 Zeilen hoch. */
@@ -3464,6 +3576,7 @@
           });
         }
         rememberMe(data.me);
+        captureDatingTestAccess(data); /* 133 */
         /* 101/5541: Erfolg ohne me/me-Felder (kaputte Teilantwort,
            Append-Seite) loescht Admin-/Moderations-Stand nicht –
            sonst Aufnehmen in Allgemein falsch grau trotz Modus AN.
@@ -4606,7 +4719,7 @@
              ueber den echten Block-Pfad (Server-Bestaetigung). */
           vActs.appendChild(smallBtn('⛔ Blockieren', 'ghost', function () {
             confirmAction('Person blockieren?',
-              '„' + nameOf(m) + '“ wird blockiert – überall: Nachrichten werden ausgeblendet, ein mögliches Match und Folgen werden beendet. Aufheben kannst du das später bei Freunde → Blockiert.',
+              '„' + nameOf(m) + '“ wird überall blockiert. Match/Folgen enden. Aufheben: Freunde → Blockiert.' /* 133 */,
               'Ja, blockieren', function () {
                 return blockUser({ userId: m.user_id, name: nameOf(m) });
               });
@@ -5248,7 +5361,7 @@
       }
       if (!isOwner()) {
         list.appendChild(actionButton('🚩 Raum melden',
-          'Geht an die Flivanto-Moderation / den Admin.', false, function () {
+          'An Moderation/Admin.' /* 133 */, false, function () {
           openReport({ kind: 'room', userId: null, name: cleanDisplayText(state.room.name, 80), messageId: null });
         }));
       }
@@ -5305,7 +5418,7 @@
          – wie im Personen-Menü/-Profil seit Snapshot 58. */
       if (blockedIdSet()[String(ctx.userId)]) {
         list.appendChild(actionButton('✅ Entblocken',
-          'Ihre Nachrichten werden danach wieder gezeigt. Folgen und Matches werden nicht automatisch wiederhergestellt.',
+          'Nachrichten wieder sichtbar. Folgen/Matches bleiben beendet.' /* 133 */,
           false, function (b) {
             unblockPerson(ctx.userId, ctx.name, b, function () {
               closeSheets();
@@ -5313,10 +5426,10 @@
           }));
       } else {
         list.appendChild(actionButton('⛔ Blockieren',
-          'Ihre Nachrichten werden für dich ausgeblendet und ein Match-Chat mit ihr ist geschlossen, solange sie blockiert ist.', true, function () {
+          'Nachrichten ausgeblendet, Match-Chat zu.' /* 133 */, true, function () {
           closeSheets();
           confirmAction('Person blockieren?',
-            '„' + ctx.name + '“ wird blockiert – überall: Nachrichten werden ausgeblendet, ein mögliches Match und Folgen werden beendet. Aufheben kannst du das später bei Freunde → Blockiert.',
+            '„' + ctx.name + '“ wird überall blockiert. Match/Folgen enden. Aufheben: Freunde → Blockiert.' /* 133 */,
             'Ja, blockieren', function () { return blockUser(ctx); });
         }));
       }
@@ -6265,7 +6378,7 @@
           state.room ? (count(state.room.member_count) || 0) : 0);
         if (memberTotalInvite > state.members.length || state.bansHasMore) {
           box.appendChild(el('p', 'flvc-note',
-            'Hinweis: Teilnehmer- oder Sperrliste ist nicht vollständig geladen – ob jemand schon dabei oder gesperrt ist, prüft der Server beim Einladen endgültig.'));
+            'Liste evtl. unvollständig – Server prüft beim Einladen.' /* 133 */));
         }
         var blockedIds = blockedIdSet();
         var bannedIds = Object.create(null);
@@ -6428,7 +6541,7 @@
         return;
       }
       var payload = { category: cat, title: title, description: desc,
-        app_version: '2027.01.01-128', /* 126/8010 */
+        app_version: '2027.01.01-129', /* 133/8717 */
         platform: /Android/i.test(navigator.userAgent || '')
           ? 'Android' : /iPhone|iPad/i.test(navigator.userAgent || '')
           ? 'iOS' : 'Web' };
@@ -6910,14 +7023,14 @@
       }));
     }
     list.appendChild(actionButton('🚩 Melden',
-      'Geht an die Flivanto-Moderation / den Admin.', false, function () {
+      'An Moderation/Admin.' /* 133 */, false, function () {
       openReport(ctx);
     }));
     if (ctxBlocked) {
       /* Snapshot 58: Schon blockiert – Entblocken statt erneut
          Blockieren (Folgen/Matches kommen nicht automatisch zurück). */
       list.appendChild(actionButton('✅ Entblocken',
-        'Diese Person kann dich danach wieder erreichen. Folgen und Matches werden nicht automatisch wiederhergestellt.',
+        'Wieder erreichbar. Folgen/Matches bleiben beendet.' /* 133 */,
         false, function (b) {
           unblockPerson(ctx.userId, ctx.name, b, function () {
             closeSheets();
@@ -6925,11 +7038,11 @@
         }));
     } else {
       list.appendChild(actionButton('⛔ Blockieren',
-        'Beendet ein mögliches Match, entfernt Folgen in beide Richtungen und diese Person kann dich nicht mehr erreichen.',
+        'Match/Folgen enden, kein Kontakt mehr.' /* 133 */,
         true, function () {
           closeSheets();
           confirmAction('Person blockieren?',
-            '„' + ctx.name + '“ wird blockiert. Ein Match und Folgen werden beendet. Aufheben kannst du das später bei Freunde → Blockiert.',
+            '„' + ctx.name + '“ wird blockiert. Match/Folgen enden. Aufheben: Freunde → Blockiert.' /* 133 */,
             'Ja, blockieren', function () { return blockPerson(ctx); });
         }));
     }
@@ -7815,7 +7928,7 @@
     if (!list.length) {
       body.appendChild(emptyBox('👥',
         state.friendsFilter === 'friends'
-          ? 'Noch keine Freunde. Freunde entstehen, wenn ihr euch gegenseitig folgt – suche oben eine registrierte Person oder lade Freunde mit dem Link ein.'
+          ? 'Noch keine Freunde. Gegenseitig folgen = Freunde.' /* 133 */
           : state.friendsFilter === 'following'
             ? 'Du folgst noch niemandem. Suche oben nach Personen.'
             : 'Dir folgt noch niemand.',
@@ -7878,7 +7991,7 @@
     } else {
       if (state.friendsCapped.blocks) {
         body.appendChild(el('p', 'flvc-note',
-          'Zeigt höchstens die ersten 200 blockierten Personen – weitere können fehlen und sind hier gerade nicht entblockbar.'));
+          'Nur erste 200 gezeigt.' /* 133 */));
       }
       state.blocks.forEach(function (p) {
         var person = Object.assign({}, p, { user_id: p.user_id != null ? p.user_id : p.id });
@@ -7943,7 +8056,7 @@
           });
           if (!users.length) {
             els.peopleResults.appendChild(el('p', 'flvc-note',
-              'Keine Person gefunden. Prüfe die Schreibweise – gesucht werden nur echt registrierte Personen, es gibt keine Fake-Profile. Noch nicht bei Flivanto? Lade die Person mit dem Link ein.'));
+              'Keine Person gefunden. Schreibweise prüfen oder einladen.' /* 133 */));
             var inviteBtn = smallBtn('📤 Freunde einladen', 'primary',
               function () { focusFriendInvite(); });
             els.peopleResults.appendChild(inviteBtn);
@@ -8050,6 +8163,7 @@
           ? state.datingProfile : fetched;
       }
       state.datingProfile = fetched;
+      captureDatingTestAccess(data); /* 133 */
       rememberMe(state.datingProfile);
       syncDatingTab();
       if(new URLSearchParams(location.search).get('view')==='dating'&&datingActive(fetched))showTab('dating'); /*129 eine Dating-UI*/
@@ -8103,7 +8217,7 @@
   }
   function pauseDating() {
     confirmAction('Dating pausieren?',
-      'Du wirst sofort unsichtbar. Alle Matches und Match-Chats werden beendet und kommen beim Wieder-Einschalten nicht zurück. Dein grober Standort wird gelöscht – Standort gibt es nur für Dating.',
+      'Unsichtbar, Matches enden endgültig, Standort wird gelöscht.' /* 133 */,
       'Ja, pausieren', function () {
         return api('/dating/profile', { method: 'POST',
           body: { dating_visible: false } }).then(function () {
@@ -8160,13 +8274,11 @@
     var steps = [
       [!!(p && isTrue(p.profile_created)), 'Dating-Profil selbst erstellt'],
       [cityDone,
-        cityDone
-          ? 'Stadt anzeigen aktiviert (deine Stadt: ' + city + ')'
-          : city
-            ? 'Deine Stadt: ' + city + ' – „Stadt anzeigen“ ist noch aus. Erst im Dating-Profil einschalten, dann geht Dating.'
-            : 'Stadt fehlt noch – sie wird automatisch ermittelt und ist hier nicht änderbar. Ohne Stadt bleibt Dating aus.'],
+        cityDone ? 'Stadt an: ' + city
+          : city ? 'Stadt: ' + city + ' – „Stadt anzeigen“ noch aus'
+            : 'Stadt fehlt (automatisch, nicht änderbar)'],
       [!!(p && isTrue(p.profile_created) && isTrue(p.has_location)),
-        'Grober Standort nur für Dating aktiviert (genaue Koordinaten werden nie gezeigt, Dating aus löscht ihn)'],
+        'Grober Standort nur Dating (Koordinaten nie)'],
       [!!(p && isTrue(p.dating_visible) && !isTrue(p.dating_suspended)),
         p && isTrue(p.dating_suspended)
           ? 'Dating von der Moderation pausiert'
@@ -8191,7 +8303,7 @@
       var paused = el('div', 'flvc-card');
       paused.appendChild(el('h2', null, '⏸️ Dating pausiert'));
       paused.appendChild(el('p', null,
-        'Dein Dating ist gerade von der Moderation pausiert. Du wirst nicht angezeigt und kannst keine Profile sehen oder Nachrichten senden. Bitte wende dich an den Support.'));
+        'Von Moderation pausiert. Bitte Support kontaktieren.' /* 133 kurz */));
       if (isTrue(p.profile_created)) {
         var viewProfile = el('button', 'flvc-btn ghost', 'Profil ansehen / löschen');
         viewProfile.type = 'button';
@@ -8207,9 +8319,7 @@
       var intro = el('div', 'flvc-card');
       intro.appendChild(el('h2', null, '💘 Noch kein Dating-Profil'));
       intro.appendChild(el('p', null,
-        'Dating ist für dich noch komplett aus: keine Profile, keine Matches, keine Nachrichten. ' +
-        'Erstelle dein Dating-Profil selbst, aktiviere Stadt und groben Standort – erst dann geht es los. ' +
-        'Es gibt keine Fake-Profile und niemand wird automatisch ins Dating gesteckt.'));
+        'Profil selbst erstellen, Stadt + groben Standort an.' /* 133 kurz */));
       var create = el('button', 'flvc-btn primary', 'Dating-Profil erstellen');
       create.type = 'button';
       create.addEventListener('click', openDatingProfileForm);
@@ -8223,9 +8333,7 @@
       var setup = el('div', 'flvc-card');
       setup.appendChild(el('h2', null, '💘 Dating fast bereit'));
       setup.appendChild(el('p', null,
-        'Dein Dating-Profil existiert, aber Dating ist noch nicht aktiv. ' +
-        'Solange ein Schritt unten fehlt, siehst du keine Profile und kannst keine Nachrichten senden – ' +
-        'und andere sehen dich auch nicht.'));
+        'Noch nicht aktiv – Schritt unten fehlt.' /* 133 kurz */));
       var edit = el('button', 'flvc-btn primary', 'Profil & Stadt bearbeiten');
       edit.type = 'button';
       edit.addEventListener('click', openDatingProfileForm);
@@ -8264,8 +8372,8 @@
     if (state.datingGateError) {
       var gate = el('div', 'flvc-card');
       gate.appendChild(el('h2', null, '🔒 Dating gerade nicht verfügbar'));
-      gate.appendChild(el('p', null, safeUserMessage(state.datingGateError) +
-        ' Es werden keine Profile gezeigt und du kannst keine Nachrichten senden.'));
+      gate.appendChild(el('p', null,
+        safeUserMessage(state.datingGateError))); /* 133 kurz */
       var retryGate = el('button', 'flvc-btn primary', 'Erneut prüfen');
       retryGate.type = 'button';
       retryGate.addEventListener('click', loadDating);
@@ -8286,8 +8394,7 @@
     if (state.datingMode === 'matches') { /* 112/6641 wie WhatsApp-Chatliste */
       body.appendChild(el('h2', 'flvc-subhead', '💬 Deine Matches'));
       body.appendChild(el('p', 'flvc-note',
-        'Wie eine Chatliste: Match antippen, schreiben oder Sprachnachricht senden, im Chat auch anrufen. ' +
-        'Stadt und Entfernung stehen hier nicht – die sehen nur Leute beim Swipen, genaue Koordinaten nie.'));
+        'Stadt/Entfernung nur beim Swipen, Koordinaten nie.')); /* 133 */
       var matchBox = el('div', 'flvc-match-list');
       matchBox.id = 'flvc-dating-matches';
       matchBox.appendChild(loadingBox('Matches werden geladen …'));
@@ -8298,7 +8405,7 @@
     if (state.datingMode === 'nearby') {
       var radiusRow = el('div', 'flvc-sort-row');
       radiusRow.appendChild(el('p', 'flvc-room-count',
-        'Nur grobe Entfernung, nie genaue Koordinaten.'));
+        'Nur grob, nie Koordinaten.')); /* 133 */
       var label = el('label', 'flvc-sort-label', 'Radius ');
       var select = el('select', 'flvc-sort');
       select.setAttribute('aria-label', 'Radius in Kilometern');
@@ -8395,7 +8502,7 @@
     row.appendChild(save);
     box.appendChild(row);
     box.appendChild(el('p', 'flvc-note',
-      'Nur grobe Entfernung, nie genaue Koordinaten. Gilt in Entdecken und In der Nähe. Keine Fake-Profile, Test-Bots nie im Dating.'));
+      'Nur grobe Entfernung, nie Koordinaten.')); /* 133 */
     return box;
   }
   /* 126 DATING: Boost ehrlich – echter Stand vom Server,
@@ -8412,8 +8519,8 @@
         info.replaceChildren();
         info.appendChild(el('p', 'flvc-note',
           isTrue(r && r.boost_active)
-            ? '🚀 Boost ist aktiv: Dein Profil steht in deiner Entfernungsstufe weiter vorne.'
-            : 'Boost ist nicht aktiv. Mit Boost steht dein Profil in deiner Entfernungsstufe weiter vorne – kein Fake, keine garantierten Matches.'));
+            ? '🚀 Boost aktiv.'
+            : 'Boost aus. Keine garantierten Matches.')); /* 133 */
         var until130 = r && (r.dating_boost_until ||
           r.profile_boost_until);
         if (isTrue(r && r.boost_active) && until130)
@@ -8445,7 +8552,8 @@
   }
   function datingCardVisible(card, mode) {
     if (!card || validId(card.id) == null || state.swipedIds[String(card.id)]) return false; /* 2357 */
-    if (isTestBot(card)) return false; /* 108/6241 Bots nie Dating (Karte+Likes) */
+    if (isTestBot(card) && !datingTestVisible(card))
+      return false; /* 108/6241+133 TEST nur Admin/Beta */
     /* Snapshot 80 (3451/3452): ID-Konflikt (id/user_id/verschachtelt)
        oder explizit unverifiziert/deaktiviert/suspendiert: keine Karte,
        kein Swipe an eine andere Person als die gezeigte. */
@@ -8560,6 +8668,7 @@
           state.datingDragging126 || state.busy['dating-undo'] ||
           (currentId && state.busy['person-' + currentId]) ||
           !datingActive(state.datingProfile)) return;
+      captureDatingTestAccess(data); /* 133 vor Filter */
       restoreUndo130(data);
       if (!Array.isArray(data.profiles) && !Array.isArray(data.people))
         return;
@@ -8578,7 +8687,9 @@
         nie. Nur blockiert/entschieden entfernt sie.*/
       if (currentCard130 && currentId &&
           !state.swipedIds[currentId] &&
-          !blockedIdSet()[currentId] && !isTestBot(currentCard130)) {
+          !blockedIdSet()[currentId] &&
+          (!isTestBot(currentCard130) ||
+           datingTestVisible(currentCard130))) { /* 133 */
         fresh = [currentCard130].concat(fresh.filter(function (c) {
           return String(c.id) !== currentId;
         }));
@@ -8627,6 +8738,7 @@
         ? data.truncated
         : typeof data.has_more === 'boolean' ? data.has_more
         : rawCards.length >= (mode === 'nearby' ? 50 : 20);
+      captureDatingTestAccess(data); /* 133 vor Filter */
       restoreUndo130(data); /*130/8412 Undo nach Reload*/
       state.datingCardsKey = cardsKey;
       state.datingCards = rawCards
@@ -8679,6 +8791,7 @@
       }
       btn.disabled = true; btn.textContent = 'Lädt …';
       api('/dating/likes').then(function (r) {
+        captureDatingTestAccess(r); /* 133 vor Filter */
         btn.disabled = false; btn.textContent = '💘 Wer mag mich?';
         list.replaceChildren();
         if (!datingActive(state.datingProfile)) { renderDating(); return; }
@@ -8699,18 +8812,18 @@
         if (!isTrue(r && r.premium)) {
           list.appendChild(el('p', 'flvc-note', '🔒 ' + (likeCount
             ? label + (likeCount === 1 ? ' Person mag' : ' Personen mögen') +
-              ' dich. Wer genau, siehst du mit ⭐ Premium (Shop, Coins/Diamanten).'
-            : 'Noch mag dich niemand – oder alle sind schon entschieden. Mit ⭐ Premium würdest du hier sehen, wer dich mag.')));
+              ' dich. Wer: ⭐ Premium.'
+            : 'Noch niemand.'))); /* 133 kurz */
           return;
         }
         var profiles = Array.isArray(r.profiles) ? r.profiles : [];
         if (!profiles.length) {
           list.appendChild(el('p', 'flvc-note',
-            '⭐ Premium aktiv. Noch mag dich niemand, zu dem du dich nicht schon entschieden hast.'));
+            '⭐ Premium aktiv. Noch niemand.')); /* 133 */
           return;
         }
-        list.appendChild(el('p', 'flvc-note', '⭐ Premium: ' + label +
-          ' mögen dich. ❤️ zurück = Match, dann schreiben oder Sprachnachricht.'));
+        list.appendChild(el('p', 'flvc-note',
+          '⭐ ' + label + ' mögen dich. ❤️ = Match.')); /* 133 */
         /*130/8418: Wer-mag-mich ist KEINE Swipe-Karte: keine
           Stadt/Entfernung hier (nur Swipe), Koordinaten nie.*/
         var seenLike = Object.create(null);
@@ -8721,7 +8834,7 @@
         });
         if (visibleProfiles.length < profiles.length) {
           list.appendChild(el('p', 'flvc-note',
-            'Einzelne Profile sind gerade nicht sichtbar (z. B. Dating pausiert, blockiert oder schon entschieden).'));
+            'Einzelne Profile gerade nicht sichtbar.')); /* 133 */
         }
         visibleProfiles.forEach(function (c) {
           if (validId(c.id) == null) return;
@@ -8864,10 +8977,10 @@
       var emptyWrap = el('div', 'flvc-dating-empty-compact');
       emptyWrap.appendChild(emptyBox('💘',
         state.datingRawCapped
-          ? 'Die geladene Seite enthält gerade kein für dich sichtbares Profil (z. B. blockiert oder schon entschieden). Dahinter können weitere echte Profile stehen – keine Fake-Profile. Lade erneut oder passe deine Suche an.'
+          ? 'Hier gerade kein sichtbares Profil. Dahinter können weitere stehen.'
           : state.datingMode === 'nearby'
-          ? 'Gerade ist niemand in diesem Radius für deine Suche (Alter/Geschlecht) sichtbar. Das ist ehrlich leer – keine Fake-Profile. Versuche einen größeren Radius, passe deine Suche an oder nutze Entdecken.'
-          : 'Gerade keine weiteren Profile für deine Suche. Das ist ehrlich leer – keine Fake-Profile. Passe Alter/Entfernung in deinem Profil an oder schau später wieder vorbei.',
+          ? 'Niemand in diesem Radius. Radius/Filter ändern.'
+          : 'Keine weiteren Profile. Filter ändern oder später prüfen.', /* 133 kurz */
         'Filter anpassen', openDatingProfileForm));
       var againBtn = el('button', 'flvc-btn ghost', 'Später erneut prüfen');
       againBtn.type = 'button';
@@ -8886,7 +8999,7 @@
       var onlyMatch = el('div', 'flvc-card');
       onlyMatch.appendChild(el('h2', null, '💘 Match mit ' + state.matchNotice));
       onlyMatch.appendChild(el('p', null,
-        'Ihr habt euch gegenseitig geliked. Jetzt dürft ihr schreiben und Sprachnachrichten senden – im Postfach.'));
+        'Text + Sprachnachricht gehen jetzt.')); /* 133 kurz */
       var openOnly = el('button', 'flvc-btn primary', '📬 Zum Postfach');
       openOnly.type = 'button';
       openOnly.addEventListener('click', function () { showTab('inbox'); });
@@ -8902,7 +9015,7 @@
       var matchBox = el('div', 'flvc-card');
       matchBox.appendChild(el('h2', null, '💘 Match mit ' + state.matchNotice));
       matchBox.appendChild(el('p', null,
-        'Ihr habt euch gegenseitig geliked. Jetzt dürft ihr schreiben und Sprachnachrichten senden – im Postfach.'));
+        'Text + Sprachnachricht gehen jetzt.')); /* 133 kurz */
       var openInbox = el('button', 'flvc-btn primary', '📬 Zum Postfach');
       openInbox.type = 'button';
       openInbox.addEventListener('click', function () { showTab('inbox'); });
@@ -8910,24 +9023,15 @@
       box.appendChild(matchBox);
     }
     var countEl = el('p', 'flvc-room-count',
-      (state.datingCards.length === 1 ? '1 Profil' : state.datingCards.length + ' Profile') +
-      ' geladen – nach deinen Entscheidungen können weitere kommen.');
+      (state.datingCards.length === 1 ? '1 Profil' : state.datingCards.length + ' Profile')); /* 133 kurz */
     box.appendChild(countEl);
     /* 126 DATING: Kartenstapel – nur oberste Karte groß,
        Rest als Anzahl (kein endloses Scrollen, kein Fake). */
     box.appendChild(datingCardEl(state.datingCards[0]));
     if (state.datingCards.length > 1)
       box.appendChild(el('p', 'flvc-room-count',
-        'Noch ' + (state.datingCards.length - 1) +
-        ' weitere Profile darunter – wische oder tippe X / ❤️ / ⭐.'));
-    var undoRow = el('div', 'flvc-swipe-actions');
-    var undoBtn = el('button', 'flvc-btn ghost undo', '↩️ Zurück');
-    undoBtn.type = 'button';
-    undoBtn.disabled = !state.lastSwipe126;
-    undoBtn.setAttribute('aria-label', 'Letzte Entscheidung zurücknehmen');
-    undoBtn.addEventListener('click', function () { undoSwipe126(undoBtn); });
-    undoRow.appendChild(undoBtn);
-    box.appendChild(undoRow);
+        'Noch ' + (state.datingCards.length - 1) + ' darunter.')); /* 133 */
+    /* 133/8711: kein zweites Undo unter der Karte (↩️ in der Karte). */
   }
   function datingCardEl(card) {
     var wrap = el('article', 'flvc-dating-card');
@@ -8954,6 +9058,9 @@
     menu.style.marginLeft = 'auto';
     head.appendChild(menu);
     wrap.appendChild(head);
+    if (isDatingTestProfile(card)) /* 133 klar gekennzeichnet */
+      wrap.appendChild(el('p', 'flvc-note flvc-test-note',
+        '🤖 TEST-Profil – keine echte Person, kein echtes Foto. Nur Haupt-Admin/Beta.'));
 
     /* 4450: Kein Bild-Upload in Chat/Dating; Fotos nur eigene
        Flivanto-Pfade (safeImgUrl), serverseitig ohne EXIF/GPS. */
@@ -8965,7 +9072,8 @@
        Profilbild-/Banner-Pfade (/api/profile/avatar|banner/…),
        nicht nur /api/media/ – dieselbe Prüfung wie Profilbilder,
        sonst fehlen echte Fotos auf der Karte. */
-    (Array.isArray(card.photos) ? card.photos : []).map(function (photo) {
+    (isDatingTestProfile(card) ? [] /* 133 keine echten Fotos */
+      : Array.isArray(card.photos) ? card.photos : []).map(function (photo) {
       /* Snapshot 80 (3456): Objekt-Foto mit fremder user_id/
          username ist nicht das Foto dieser Karte. */
       if (photo && typeof photo === 'object') {
@@ -9020,9 +9128,13 @@
     if (!heroDone126) {
       /* Kein Foto: großer Initial-Platzhalter, kein Fake-Bild. */
       var heroFallback = el('div',
-        'flvc-dating-hero flvc-dating-hero-fallback',
-        (name || '?').trim().charAt(0).toUpperCase() || '?');
-      heroFallback.setAttribute('aria-label', 'Kein Profilbild');
+        'flvc-dating-hero flvc-dating-hero-fallback' +
+          (isDatingTestProfile(card) ? ' flvc-test-hero' : ''),
+        isDatingTestProfile(card) ? '🤖 TEST' /* 133 */
+          : (name || '?').trim().charAt(0).toUpperCase() || '?');
+      heroFallback.setAttribute('aria-label',
+        isDatingTestProfile(card) ? '🤖 TEST-Profil, kein echtes Foto'
+          : 'Kein Profilbild');
       wrap.appendChild(heroFallback);
     }
     if (textField(card.bio)) {
@@ -9038,7 +9150,7 @@
       interests.forEach(function (t) { tags.appendChild(el('span', 'flvc-tag', t)); });
       wrap.appendChild(tags);
     }
-    var datingLinks = linksEl(card);
+    var datingLinks = isDatingTestProfile(card) ? null : linksEl(card); /* 133 */
     if (datingLinks) wrap.appendChild(datingLinks);
     var actions = el('div', 'flvc-swipe-actions');
     var pass = el('button', 'flvc-btn ghost pass', '✕');
@@ -9063,13 +9175,13 @@
     actions.appendChild(superLike);
     actions.appendChild(like);
     wrap.appendChild(actions);
-    wrap.appendChild(el('p', 'flvc-note',
-      'Wischen: ← Nein · → Ja · ↑ ⭐ Super-Like. Schreiben und Sprachnachricht gehen erst nach gegenseitigem Like (Match).'));
+    /* 133: Wisch-Hinweis steht kurz oben, kein Langtext an jeder Karte. */
     bindSwipeGesture(wrap, card);
     /*130/8411: Tastatur wie Geste (Karte fokussiert).*/
     wrap.tabIndex = 0;
     wrap.setAttribute('aria-label', name +
-      '. Pfeil links Nein, rechts Ja, hoch Super-Like.');
+      (isDatingTestProfile(card) ? '. 🤖 TEST-Profil, keine echte Person.' : '') +
+      ' Pfeil links Nein, rechts Ja, hoch Super-Like.'); /* 133 */
     wrap.addEventListener('keydown', function (ev) {
       if (ev.target.closest('button, a, input, select, textarea'))
         return;
@@ -9135,15 +9247,16 @@
       toast('Dieses Profil geht gerade nicht. Bitte Ansicht aktualisieren.');
       return Promise.resolve(false);
     }
-    if (blockedIdSet()[String(card.id)] || isTestBot(card)) {
-      /* 108/6241: Bot nie swipen, auch Alt-Karte nicht. */
+    if (blockedIdSet()[String(card.id)] ||
+        (isTestBot(card) && !datingTestVisible(card))) {
+      /* 108/6241+133: Bot nie swipen, TEST nur Admin/Beta. */
       state.datingCards = state.datingCards.filter(function (c) {
         return String(c.id) !== String(card.id);
       });
       renderDatingCards();
       toast(isTestBot(card)
-        ? 'Test-Bots sind nie im Dating. Die Karte wurde entfernt.'
-        : 'Diese Person ist blockiert und wurde entfernt.');
+        ? '🤖 TEST nur Haupt-Admin/Beta. Karte entfernt.'
+        : 'Blockiert. Karte entfernt.'); /* 133 kurz */
       return Promise.resolve(false);
     }
     if (state.sessionLost || !datingActive(state.datingProfile)) {
@@ -9273,7 +9386,7 @@
     box.replaceChildren();
     if (!isTrue(p.profile_created)) {
       box.appendChild(el('div', null,
-        '📍 Schritt 1: Profil erstellen und speichern. Schritt 2: Danach hier den groben Standort aktivieren. Schritt 3: Stadt anzeigen + Dating aktiv einschalten.'));
+        '📍 1 Profil speichern · 2 Standort an · 3 Stadt + Dating an' /* 133 */));
       dpField('flvc-dp-visible').disabled = true;
       dpField('flvc-dp-visible').checked = false;
       return;
@@ -9282,12 +9395,12 @@
       box.appendChild(el('div', null,
         '📍 Grober Standort ist aktiviert' +
         (safeCity(p.city) ? ' · deine Stadt: ' + safeCity(p.city) : '') +
-        '. Genaue Koordinaten werden nie gezeigt.'));
+        '. Koordinaten nie.')); /* 133 */
       var remove = el('button', 'flvc-btn ghost sm', 'Standort entfernen');
       remove.type = 'button';
       remove.addEventListener('click', function () {
         confirmAction('Standort entfernen?',
-          'Dating wird sofort deaktiviert, Stadt/Entfernung ausgeblendet und alle Matches beendet.',
+          'Dating aus, Matches enden.' /* 133 */,
           'Ja, entfernen', function () {
             return api('/dating/location', { method: 'DELETE' }).then(function () {
               invalidateDatingViews();
@@ -9324,18 +9437,18 @@
       box.appendChild(remove);
       if (!safeCity(p.city)) {
         box.appendChild(el('div', null,
-          '⚠️ Deine Stadt fehlt noch. Sie wird automatisch ermittelt und ist hier nicht änderbar – ohne Stadt bleibt Dating aus, „Dating aktiv“ ist deshalb gesperrt.'));
+          '⚠️ Stadt fehlt (automatisch). Dating bleibt aus.' /* 133 */));
       }
       if (isTrue(p.dating_suspended)) {
         box.appendChild(el('div', null,
-          '⏸️ Dein Dating ist von der Moderation pausiert – „Dating aktiv“ ist gesperrt.'));
+          '⏸️ Von Moderation pausiert.' /* 133 */));
         dpField('flvc-dp-visible').checked = false;
       }
       dpField('flvc-dp-visible').disabled =
         isTrue(p.dating_suspended) || !safeCity(p.city);
     } else {
       box.appendChild(el('div', null,
-        '📍 Für Dating fehlt noch dein grober Standort. Er wird serverseitig gerundet gespeichert; andere sehen nur Stadt und grobe Entfernung, nie genaue Koordinaten.'));
+        '📍 Grober Standort fehlt. Nur Stadt/grobe Entfernung, nie Koordinaten.' /* 133 */));
       var activate = el('button', 'flvc-btn primary sm', 'Groben Standort aktivieren');
       activate.type = 'button';
       activate.addEventListener('click', function () { activateLocation(activate); });
@@ -9583,7 +9696,7 @@
   $('flvc-dp-delete').addEventListener('click', function () {
     closeSheets();
     confirmAction('Dating-Profil löschen?',
-      'Dein Dating-Profil, Filter, grober Standort, Swipes und alle Matches/Chats werden gelöscht bzw. beendet. Blockierungen und Meldungen bleiben bestehen. Danach ist Dating wieder komplett aus, bis du es selbst neu erstellst.',
+      'Profil, Standort, Swipes und Matches werden gelöscht/beendet. Blockierungen/Meldungen bleiben.' /* 133 */,
       'Ja, löschen', function () {
         return api('/dating/profile', { method: 'DELETE' }).then(function () {
           invalidateDatingViews();
@@ -9744,7 +9857,8 @@
       var ids = inboxConvIds(c);
       if (!ids || seen[String(ids.matchId)] || seenUser[String(ids.userId)] ||
           blockedIdSet()[String(ids.userId)] ||
-          isTestBot(ids.user) || /* 109/6345 Bot-Match zaehlt nie */
+          (isTestBot(ids.user) &&
+           !datingTestMatchVisible(c, ids.user)) || /* 109/6345+133 */
           /* Snapshot 78 (3251): Geliefertes Alter nur 18–120. */
           (ids.user && ids.user.age != null &&
             strictAge(ids.user.age) == null) ||
@@ -9786,6 +9900,7 @@
       }
       var matchReadSeqAtStart = state.matchReadSeq;
       return apiGetShared('/inbox').then(function (data) { /* 103/5745 */
+        captureDatingTestAccess(data); /* 133 vor Filter */
         if (seq !== state.inboxSeq) return;
         if (!Array.isArray(data.conversations)) throw unexpectedError();
         /* Snapshot 47: doppelte Match-Zeilen nur einmal, Ungelesen
@@ -9796,7 +9911,9 @@
             var ids = inboxConvIds(c); /* 2157 */
             if (!ids) return null;
             return Object.assign({}, c, { match_id: ids.matchId,
-              user: Object.assign({}, ids.user, { id: ids.userId }) });
+              user: Object.assign(
+                mergeDatingTestFlags(c, ids.user),
+                { id: ids.userId }) }); /* 133 */
           })
           .sort(function (a, b) { /* 2460: neueste Zeile je Person gewinnt */
             if (!a || !b) return a ? -1 : b ? 1 : 0;
@@ -9807,7 +9924,8 @@
           .filter(function (c) {
             if (!c) return false;
             if (blockedIdSet()[String(c.user.id)]) return false;
-            if (isTestBot(c.user)) return false; /* 108/6249 Bot-Match nie Postfach */
+            if (isTestBot(c.user) &&
+                !datingTestMatchVisible(c, c.user)) return false; /* 108/6249+133 */
             if (c.user.age != null && strictAge(c.user.age) == null)
               return false; /* 3251: nur 18–120 im Postfach */
             if (state.myId != null && String(c.user.id) === String(state.myId)) return false;
@@ -9933,8 +10051,8 @@
     }
     var matchDraft = draftPreview('match', conv.match_id);
     main.appendChild(el('div', 'flvc-inbox-preview' +
-      (matchDraft ? ' draft' : unread ? ' unread' : ''),
-      matchDraft || preview));
+      (matchDraft ? ' draft' : '') + (unread ? ' unread' : ''),
+      matchDraft || preview)); /* 133 */
     row.appendChild(main);
     var side = el('div', 'flvc-inbox-side');
     /* 116/7041: Zeit wie Gruppen/Einzel (Uhrzeit/Gestern/
@@ -9989,7 +10107,7 @@
         if (liveRenderSkip('datingMatches', box, emptySig)) return;
         box.replaceChildren();
         box.appendChild(emptyBox('💬',
-          'Noch keine Matches. Sobald ihr euch gegenseitig liked, steht der Chat hier in der Liste – vorher kann dir niemand eine Nachricht senden.',
+          'Noch keine Matches. Chat erst nach gegenseitigem Like.' /* 133 */,
           '💘 Entdecken', function () {
             state.datingMode = 'discover'; renderDating(); loadDatingCards();
           }));
@@ -9998,13 +10116,14 @@
       }
       /* 113/6746: unveraenderte Match-Liste nicht neu bauen. */
       var sig = liveSigOf([liveMinute(), state.inbox,
-        state.inboxRawCapped, state.textDrafts]); /* 130/8407 */
+        state.inboxRawCapped, state.canSeeDatingTestProfiles,
+        state.textDrafts]); /* 130/8407+133 */
       if (liveRenderSkip('datingMatches', box, sig)) return;
       preserveListUi(els.datingView, function () {
         box.replaceChildren();
         if (state.inboxRawCapped) {
           box.appendChild(el('p', 'flvc-note',
-            'Zeigt höchstens deine 100 neuesten Match-Chats. Ältere Chats wären hier gerade nicht erreichbar.'));
+            'Nur 100 neueste Match-Chats.' /* 133 */));
         }
         state.inbox.forEach(function (conv) {
           box.appendChild(matchChatRow(conv, 'dating'));
@@ -10026,7 +10145,12 @@
       !!(p && isTrue(p.profile_created)), datingActive(p),
       !!(p && isTrue(p.dating_suspended)), gateMessage || '',
       state.friendThreads, state.friendThreadsError,
-      state.friendBadgePlus, blockedIdSet()]);
+      state.friendBadgePlus, blockedIdSet(),
+      /* 133/8715: Suche/Ungelesen/Entwurf wirken auch im
+         gesperrten Postfach (Sig-Skip frass sie). */
+      els.inboxSearch ? els.inboxSearch.value : '',
+      !!(els.inboxUnreadOnly && els.inboxUnreadOnly.checked),
+      state.textDrafts]);
     if (liveRenderSkip('inboxLocked', els.inboxBody, sig)) {
       syncInboxControls(); return;
     }
@@ -10043,11 +10167,10 @@
     var card = el('div', 'flvc-card');
     card.appendChild(el('h2', null, '🔒 Noch keine Match-Chats'));
     card.appendChild(el('p', null, gateMessage
-      ? safeUserMessage(gateMessage) +
-        ' Match-Chats sind deshalb geschlossen.' /* 107/6149 */
+      ? safeUserMessage(gateMessage) /* 133 kurz */
       : !(p && isTrue(p.profile_created))
-        ? 'Du hast noch kein Dating-Profil. Erstelle es zuerst in deinem Profil – Match-Chats gibt es erst nach selbst erstelltem Dating-Profil mit Stadt und gegenseitigem Match, vorher ist hier ehrlich nichts.'
-        : 'Dein Dating ist nicht aktiv (Profil, Stadt, grober Standort und Sichtbarkeit müssen an sein). Match-Chats sind deshalb geschlossen.'));
+        ? 'Kein Dating-Profil. Match-Chats erst nach Profil + Match.'
+        : 'Dating nicht aktiv. Match-Chats geschlossen.'));
     if (p && isTrue(p.profile_created) && !ageOutOfRange(p) &&
         !explicitlyIneligible(p)) { /* 3352/3651/3652 */
       var go = el('button', 'flvc-btn primary', '💘 Zum Dating');
@@ -10067,7 +10190,8 @@
       datingActive(state.datingProfile),
       !!(state.datingProfile &&
         isTrue(state.datingProfile.profile_created)),
-      blockedIdSet(), state.textDrafts]); /* 130/8407 */
+      blockedIdSet(), state.canSeeDatingTestProfiles,
+      state.textDrafts]); /* 130/8407+133 */
     if (liveRenderSkip('inbox', els.inboxBody, sig)) {
       syncInboxControls(); return;
     }
@@ -10100,7 +10224,8 @@
       /* 4449: Suche nur Name/@Name – Alt-Text ist nur Verlauf
          im Chat, keine durchsuchbare Nachricht mehr. */
       return foldQueryMatch([nameOf(c.user),
-        usernameLabel(c.user && c.user.username)], q);
+        usernameLabel(c.user && c.user.username),
+        draftPreview('match', c.match_id)], q); /* 133 eigener Entwurf */
     });
     /* Snapshot 62: Kappung auch bei leerer/gefilterter Liste sagen.
        War die rohe Seite voll (100) und alles davon blockiert/
@@ -10108,13 +10233,13 @@
        Matches können dahinter stehen. */
     if (state.inboxRawCapped) {
       body.appendChild(el('p', 'flvc-note',
-        'Zeigt höchstens deine 100 neuesten Match-Chats. Ältere Chats wären hier gerade nicht erreichbar.'));
+        'Nur 100 neueste Match-Chats.' /* 133 */));
     }
     if (!(state.inbox || []).length) {
       body.appendChild(emptyBox('📬',
         state.inboxRawCapped
-          ? 'In den 100 neuesten Match-Chats ist gerade keiner für dich sichtbar (z. B. blockiert). Ältere Matches können dahinter stehen.'
-          : 'Noch keine Matches. Sobald ihr euch im Dating gegenseitig liked, erscheint der Chat hier – vorher kann dir niemand eine Nachricht senden.',
+          ? 'Hier gerade kein Match sichtbar. Ältere können dahinter stehen.'
+          : 'Noch keine Matches. Chat erst nach gegenseitigem Like.', /* 133 */
         /* 107/6149: Dating-Knopf nur mit eigenem Profil. */
         state.datingProfile &&
           isTrue(state.datingProfile.profile_created) &&
@@ -10444,13 +10569,13 @@
     if (!state.activity.items.length) {
       body.appendChild(emptyBox('🔔',
         state.activityFilter === 'all'
-          ? 'Noch keine Aktivitäten. Hier erscheinen echte Follower, Likes, Sprachnachricht-Kommentare und Geschenke – nichts Erfundenes.'
+          ? 'Noch keine Aktivitäten.' /* 133 */
           : 'In dieser Auswahl gibt es noch keine Aktivitäten.'));
       return;
     }
     if (state.activity.items.length >= 100 || activityCapped(state.activity.items)) {
       body.appendChild(el('p', 'flvc-note',
-        'Zeigt höchstens die 100 neuesten Aktivitäten (je Art höchstens 30) – ältere können fehlen.'));
+        'Nur 100 neueste Aktivitäten.' /* 133 */));
     }
     state.activity.items.forEach(function (item) {
       /* Zeitvergleich als Datum, nicht als String: '2026-12-31 10:00'
@@ -10723,8 +10848,9 @@
     var conv = state.match;
     if (!conv || !conv.user || state.callStarting ||
         state.matchCall) return; /* 120/7406 kein Doppelstart */
-    if (isTestBot(conv.user)) {
-      toast('Test-Bots sind nie im Dating – mit ihnen geht kein Anruf.');
+    if (isTestBot(conv.user) &&
+        !datingTestMatchVisible(conv, conv.user)) { /* 133 TEST-Call testbar */
+      toast('🤖 TEST nur Haupt-Admin/Beta. Kein Anruf.');
       return;
     }
     if (!datingActive(state.datingProfile)) {
@@ -10932,8 +11058,9 @@
     /* Snapshot 54 (860): nur ein Match öffnen, das noch im echten
        Postfach steht (gegenseitiges Match) – keine Alt-Zeile nach
        Unmatch/Block/Dating-Aus. Server prüft zusätzlich. */
-    if (conv.user && isTestBot(conv.user)) {
-      toast('Test-Bots sind nie im Dating. Der Match-Chat ist geschlossen.');
+    if (conv.user && isTestBot(conv.user) &&
+        !datingTestMatchVisible(conv, conv.user)) { /* 133 */
+      toast('🤖 TEST nur Haupt-Admin/Beta. Chat geschlossen.');
       if (state.matchReturnTab === 'dating') showTab('dating');
       else if (state.matchReturnTab === 'rooms') showTab('rooms');
       else loadInbox(); /* 112/6641 */ return;
@@ -10989,7 +11116,10 @@
         'Profil von ' + nameOf(conv.user) + ' anzeigen');
       els.matchAva.title = 'Profil von ' + nameOf(conv.user) + ' anzeigen';
     }
-    els.matchMeta.textContent = 'Ihr habt ein Match 💘' +
+    els.matchMeta.textContent =
+      (isDatingTestProfile(conv.user)
+        ? '🤖 TEST-Profil · keine echte Person' /* 133 */
+        : 'Ihr habt ein Match 💘') +
       (conv.user && usernameLabel(conv.user.username)
         ? ' · ' + usernameLabel(conv.user.username) : '');
     els.matchMessages.replaceChildren(loadingBox('Nachrichten werden geladen …'));
@@ -11430,7 +11560,7 @@
       var empty = el('div', 'flvc-chat-empty');
       empty.appendChild(el('span', 'big', '💘'));
       empty.appendChild(el('div', null,
-        'Ihr habt ein Match! Noch keine Nachricht – schreib die erste oder nimm eine Sprachnachricht auf. Bleib freundlich und respektvoll.'));
+        '💘 Match! Schreib die erste Nachricht.' /* 133 */));
       box.appendChild(empty);
       els.matchJump.hidden = true; /* 119/7308 */
       restoreFocus(box, savedFocus); /* 116/7047 */
@@ -11484,7 +11614,7 @@
             function () {
               var conv = state.match;
               confirmAction('Person blockieren?',
-                '„' + nameOf(conv.user) + '“ wird blockiert. Ein Match und Folgen werden beendet. Aufheben kannst du das später bei Freunde → Blockiert.',
+                '„' + nameOf(conv.user) + '“ wird blockiert. Match/Folgen enden. Aufheben: Freunde → Blockiert.' /* 133 */,
                 'Ja, blockieren', function () {
                   return blockPerson({ kind: 'match',
                     userId: conv.user.id, name: nameOf(conv.user) });
@@ -11513,7 +11643,7 @@
             function () {
               var conv = state.match;
               confirmAction('Person blockieren?',
-                '„' + nameOf(conv.user) + '“ wird blockiert. Ein Match und Folgen werden beendet. Aufheben kannst du das später bei Freunde → Blockiert.',
+                '„' + nameOf(conv.user) + '“ wird blockiert. Match/Folgen enden. Aufheben: Freunde → Blockiert.' /* 133 */,
                 'Ja, blockieren', function () {
                   return blockPerson({ kind: 'match',
                     userId: conv.user.id, name: nameOf(conv.user) });
@@ -11656,7 +11786,7 @@
   function renderFriendThreads(body) {
     var threads = state.friendThreads || [];
     if (!threads.length && !state.friendThreadsError) return;
-    body.appendChild(sectionHead('🎙️ Freunde-Chats'));
+    body.appendChild(sectionHead('💬 Freunde-Chats')); /* 133 Text+Voice */
     if (state.friendThreadsError && !threads.length) {
       body.appendChild(errorBox(
         'Freunde-Chats konnten nicht geladen werden: ' +
@@ -11676,7 +11806,8 @@
       if (unreadOnly && !(count(t.unread_count) > 0)) return false;
       if (!q) return true;
       return foldQueryMatch([nameOf(t.user),
-        usernameLabel(t.user.username), t.preview_text], q); /* 126 */
+        usernameLabel(t.user.username), t.preview_text,
+        draftPreview('friend', t.user.id)], q); /* 126+133 */
     });
     if (!shown.length) {
       body.appendChild(el('p', 'flvc-note',
@@ -11685,14 +11816,17 @@
     }
     shown.forEach(function (t) {
       var unread = count(t.unread_count) || 0;
-      var row = el('button', 'flvc-inbox-row');
+      var row = el('button', 'flvc-inbox-row flvc-wa-row'); /* 133 kompakt */
       row.type = 'button';
       row.appendChild(avatar(t.user));
       var main = el('div', 'flvc-inbox-main');
       main.appendChild(el('div', 'flvc-inbox-name', nameOf(t.user)));
+      var inboxFriendDraft = draftPreview('friend', t.user.id); /* 133 */
       main.appendChild(el('div',
-        'flvc-inbox-preview' + (unread ? ' unread' : ''),
-        cleanDisplayText(t.preview_text, 90) || '🎙️ Sprachnachricht'));
+        'flvc-inbox-preview' + (inboxFriendDraft ? ' draft' : '') +
+          (unread ? ' unread' : ''),
+        inboxFriendDraft ||
+          cleanDisplayText(t.preview_text, 90) || '🎙️ Sprachnachricht'));
       row.appendChild(main);
       var side = el('div', 'flvc-inbox-side');
       side.appendChild(el('div',
@@ -11702,7 +11836,8 @@
         unread > 99 ? '99+' : String(unread)));
       row.appendChild(side);
       row.setAttribute('aria-label', 'Freunde-Chat mit ' +
-        nameOf(t.user) + (unread ? ', ' + unread + ' ungelesen' : ''));
+        nameOf(t.user) + (unread ? ', ' + unread + ' ungelesen' : '') +
+        (inboxFriendDraft ? ', Entwurf vorhanden' : '')); /* 133 */
       row.addEventListener('click', function () {
         openFriendVoice(t.user, { serverThread: true, mutual: !!t.mutualConfirmed });
       });
@@ -12115,7 +12250,7 @@
             function () {
               var conv = state.friend;
               confirmAction('Person blockieren?',
-                '„' + nameOf(conv.user) + '“ wird blockiert. Folgen und dieser Freunde-Chat werden beendet. Aufheben kannst du das später bei Freunde → Blockiert.',
+                '„' + nameOf(conv.user) + '“ wird blockiert. Folgen/Chat enden. Aufheben: Freunde → Blockiert.' /* 133 */,
                 'Ja, blockieren', function () {
                   return blockPerson({ kind: 'friend',
                     userId: conv.user.id, name: nameOf(conv.user) });
@@ -12143,7 +12278,7 @@
             function () {
               var conv = state.friend;
               confirmAction('Person blockieren?',
-                '„' + nameOf(conv.user) + '“ wird blockiert. Folgen und dieser Freunde-Chat werden beendet. Aufheben kannst du das später bei Freunde → Blockiert.',
+                '„' + nameOf(conv.user) + '“ wird blockiert. Folgen/Chat enden. Aufheben: Freunde → Blockiert.' /* 133 */,
                 'Ja, blockieren', function () {
                   return blockPerson({ kind: 'friend',
                     userId: conv.user.id, name: nameOf(conv.user) });
@@ -13106,7 +13241,7 @@
     list.replaceChildren();
     $('flvc-action-title').textContent = nameOf(conv.user);
     list.appendChild(actionButton('🚩 Melden',
-      'Geht an die Flivanto-Moderation / den Admin.', false, function () {
+      'An Moderation/Admin.' /* 133 */, false, function () {
       openReport({ kind: 'friend', userId: conv.user.id,
         name: nameOf(conv.user) });
     }));
@@ -13188,7 +13323,7 @@
     list.replaceChildren();
     $('flvc-action-title').textContent = nameOf(conv.user);
     list.appendChild(actionButton('🚩 Melden',
-      'Geht an die Flivanto-Moderation / den Admin.', false, function () {
+      'An Moderation/Admin.' /* 133 */, false, function () {
       openReport({ kind: 'match', userId: conv.user.id, name: nameOf(conv.user) });
     }));
     list.appendChild(actionButton('💔 Match aufheben',
@@ -13449,6 +13584,7 @@
           return;
         }
         return apiGetShared('/inbox').then(function (data) {
+          captureDatingTestAccess(data); /* 133 vor Filter */
           if (!fresh() || inboxSeq !== state.inboxSeq) return;
           if (!Array.isArray(data.conversations)) {
             throw unexpectedError();
@@ -13467,10 +13603,13 @@
             var ids = inboxConvIds(c);
             if (!ids) return null;
             return Object.assign({}, c, { match_id: ids.matchId,
-              user: Object.assign({}, ids.user, { id: ids.userId }) });
+              user: Object.assign(
+                mergeDatingTestFlags(c, ids.user),
+                { id: ids.userId }) }); /* 133 */
           }).filter(function (c) {
             if (!c || blockedIdSet()[String(c.user.id)] ||
-                isTestBot(c.user) ||
+                (isTestBot(c.user) &&
+                 !datingTestMatchVisible(c, c.user)) || /* 133 */
                 (c.user.age != null && strictAge(c.user.age) == null) ||
                 (state.myId != null &&
                   String(c.user.id) === String(state.myId)) ||

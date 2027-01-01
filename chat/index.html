@@ -4,11 +4,19 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#060218">
-<title>Flivanto – Chats</title><link rel="icon" href="/icon.svg?v=128" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=128"><link rel="manifest" href="/manifest.webmanifest?v=128">
-<link rel="stylesheet" href="chat.css?v=128">
+<title>Flivanto – Chats</title><link rel="icon" href="/icon.svg?v=129" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=129"><link rel="manifest" href="/manifest.webmanifest?v=129">
+<link rel="stylesheet" href="chat.css?v=129">
 </head>
 <body>
 <!--
+  Flivanto Snapshot 133 / KI2 (8711-8720 + Zusatz): Chat
+  WhatsApp kompakt, Klappbereich standard ZU, Gruppe nur +,
+  Name oben, Text+Voice Einzel/Gruppe/Raum/Dating-Match,
+  Entwurf/Vorschau/Ungelesen auch Postfach/Gruppen-Suche,
+  Dating-Swipe, 50 🤖 TEST-Datingprofile nur Haupt-Admin/
+  Beta (Server entscheidet, explizites Test-Flag, keine
+  echten Fotos), lange Erklaertexte entfernt/gekuerzt.
+  Version 2027.01.01-129, ?v=129. Kein mensch in chat/.
   Flivanto Snapshot 130 / KI1 (8401-8410): Chat kompakt
   WhatsApp, Klappbereich standard ZU, Gruppe nur kleines +,
   Name oben, Text (mehrzeilig, Enter sendet, Shift+Enter
@@ -346,7 +354,7 @@
       </div>
     </header>
 
-    <script>/*126/8001+127/8101+129/8301 Zustand vor erstem Zeichnen: kein Aufblitzen/Springen, Session-Fallback NUR wenn localStorage wirft (leer/removeItem = standard ZU)*/try{var o=null;try{o=localStorage.getItem('flvc-chat-top-open-v1')}catch(e1){try{o=sessionStorage.getItem('flvc-chat-top-open-v1')}catch(e2){}}if(o==='1'){document.getElementById('flvc-top-panel').hidden=false;var t=document.getElementById('flvc-top-toggle');t.setAttribute('aria-expanded','true');t.setAttribute('aria-label','Suche, Filter und mehr ausblenden')}}catch(e){}</script>
+    <script>/*133/8712 Zustand vor erstem Zeichnen, standard ZU; Session-Fallback nur wenn localStorage nicht schreibbar (leer bei schreibbar = zu)*/try{var o=null;try{o=localStorage.getItem('flvc-chat-top-open-v1');if(o===null){localStorage.setItem('flvc-chat-top-open-v1','0');o='0'}}catch(e1){try{o=sessionStorage.getItem('flvc-chat-top-open-v1')}catch(e2){}}if(o==='1'){document.getElementById('flvc-top-panel').hidden=false;var t=document.getElementById('flvc-top-toggle');t.setAttribute('aria-expanded','true');t.setAttribute('aria-label','Suche, Filter und mehr ausblenden')}}catch(e){}</script>
     <p id="flvc-list-status" class="flvc-status" role="status" aria-live="polite" hidden></p>
     <div id="flvc-rooms" class="flvc-rooms" aria-live="off"></div>
   </section>
@@ -418,7 +426,7 @@
         <button type="button" id="flvc-friend-invite-close" class="flvc-invite-close"
                 aria-label="Freunde-einladen-Kasten schließen" title="Schließen">✕</button>
         <h2 id="flvc-friend-invite-title">📤 Freunde einladen</h2>
-        <p>Teile den Flivanto-Link. Die Person muss sich selbst registrieren – danach findet ihr euch hier über die Personensuche und werdet durch gegenseitiges Folgen Freunde. Der Link erstellt niemanden automatisch und verspricht keine Belohnung.</p>
+        <p>Person registriert sich selbst. Freunde erst durch gegenseitiges Folgen.</p>
         <label class="flvc-sr" for="flvc-friend-invite-link">Einladungslink</label>
         <input id="flvc-friend-invite-link" class="flvc-input flvc-invite-link" type="text" readonly
                autocomplete="off" spellcheck="false">
@@ -445,7 +453,7 @@
   <section id="flvc-dating-view" class="flvc-view" aria-label="Dating" hidden>
     <header class="flvc-top">
       <h1 class="flvc-h1">Dating</h1>
-      <p class="flvc-sub">18–120 · Wischen: ← Nein · → Ja · ↑ Super-Like · Text erst nach Match</p>
+      <p class="flvc-sub">18+ · ← Nein · → Ja · ↑ ⭐</p>
       
     </header>
     <div id="flvc-dating-body"></div>
@@ -455,7 +463,6 @@
   <section id="flvc-inbox-view" class="flvc-view" aria-label="Postfach" hidden>
     <header class="flvc-top">
       <h1 class="flvc-h1">Postfach</h1>
-      <p class="flvc-sub">Freunde- und Match-Chats · Text oder 🎙️ Sprachnachricht · automatisch aktuell</p>
       
       <label class="flvc-sr" for="flvc-inbox-search">Chats suchen</label>
       <div class="flvc-search-wrap">
@@ -585,9 +592,9 @@
       <fieldset class="flvc-vis">
         <legend class="flvc-label">Sichtbarkeit</legend>
         <label class="flvc-radio"><input type="radio" name="flvc-create-vis" value="public">
-          <span><b>🌍 Öffentlich</b><small>Jeder registrierte Erwachsene kann beitreten und mitlesen.</small></span></label>
+          <span><b>🌍 Öffentlich</b><small>Alle Erwachsenen können beitreten.</small></span></label>
         <label class="flvc-radio"><input type="radio" name="flvc-create-vis" value="private" checked>
-          <span><b>🔒 Privat</b><small>Nachrichten und Teilnehmer sehen nur Mitglieder. Beitritt nur per Einladung oder freigegebener Anfrage (Anfrage geht auch bei vollem Raum). Name und Beschreibung sind in der Liste sichtbar.</small></span></label>
+          <span><b>🔒 Privat</b><small>Nur Mitglieder sehen Nachrichten. Beitritt per Einladung/Anfrage.</small></span></label>
       </fieldset>
       <label class="flvc-label" for="flvc-create-max">Max. Teilnehmer</label>
       <select id="flvc-create-max" class="flvc-input">
@@ -639,7 +646,7 @@
     </header>
     <form id="flvc-report-form" novalidate>
       <p id="flvc-report-who" class="flvc-note"></p>
-      <p class="flvc-note">Die Meldung geht an die Flivanto-Moderation / den Admin und wird dort geprüft.</p>
+      <p class="flvc-note">Geht an Moderation/Admin.</p>
       <label class="flvc-label" for="flvc-report-reason">Grund *</label>
       <select id="flvc-report-reason" class="flvc-input" required>
         <option value="">Bitte auswählen …</option>
@@ -668,7 +675,7 @@
       <h2 id="flvc-support-title">🛟 Support / Bug melden</h2>
       <button type="button" id="flvc-support-close" class="flvc-icon" aria-label="Schließen">✕</button>
     </header>
-    <p class="flvc-note">Deine Meldung geht an den Flivanto-Support/Admin. 🤖 Test-Bots sind immer als Test-Bot gekennzeichnet und tun nie so, als wären sie Menschen oder Support. Bitte keine Passwörter oder genaue Adresse schreiben.</p>
+    <p class="flvc-note">An Support/Admin. 🤖 Test-Bots sind kein Support. Keine Passwörter/Adressen.</p>
     <form id="flvc-support-form" novalidate>
       <label class="flvc-label" for="flvc-support-category">Art</label>
       <select id="flvc-support-category" class="flvc-input">
@@ -726,7 +733,7 @@
       <h2 id="flvc-admin-title">🛡️ Meldungen</h2>
       <button type="button" id="flvc-admin-close" class="flvc-icon" aria-label="Schließen">✕</button>
     </header>
-    <p class="flvc-note">Meldungen aus Chaträumen (offen, in Prüfung, erledigt, verworfen). Nur für Moderation/Admin sichtbar. Älteste zuerst, seitenweise ladbar.</p>
+    <p class="flvc-note">Nur Moderation/Admin. Älteste zuerst.</p>
     <div id="flvc-admin-list" class="flvc-admin-list"></div>
   </section>
 
@@ -757,7 +764,7 @@
       <h2 id="flvc-dating-profile-title">Dating-Profil</h2>
       <button type="button" id="flvc-dating-profile-close" class="flvc-icon" aria-label="Schließen">✕</button>
     </header>
-    <p class="flvc-note">Du erstellst dein Dating-Profil selbst – nichts wird automatisch angelegt. Stadt und Geburtstag sind fest und hier nicht änderbar. Fotos/Videos werden hier nicht hochgeladen.</p>
+    <p class="flvc-note">Profil erstellst du selbst. Stadt/Geburtstag fest.</p>
     <form id="flvc-dating-profile-form" novalidate>
       <label class="flvc-label" for="flvc-dp-gender">Dein Geschlecht *</label>
       <select id="flvc-dp-gender" class="flvc-input" required>
@@ -803,11 +810,11 @@
         <option value="0">Überall</option>
       </select>
       <label class="flvc-check"><input type="checkbox" id="flvc-dp-show-city">
-        <span><b>Stadt anzeigen</b><small>Für Dating Pflicht. Andere sehen nur deine Stadt, nie deine genaue Adresse oder Koordinaten.</small></span></label>
+        <span><b>Stadt anzeigen</b><small>Pflicht. Nur Stadt, nie Adresse/Koordinaten.</small></span></label>
       <label class="flvc-check"><input type="checkbox" id="flvc-dp-show-distance">
-        <span><b>Ungefähre Entfernung anzeigen</b><small>Nur grobe Stufen wie „ca. 10 km“, nie ein genauer Standort. Wirkt nur mit „Stadt anzeigen“ und aktivem Dating.</small></span></label>
+        <span><b>Ungefähre Entfernung anzeigen</b><small>Nur grob, z. B. „ca. 10 km“. Nie genauer Standort.</small></span></label>
       <label class="flvc-check"><input type="checkbox" id="flvc-dp-visible">
-        <span><b>Dating aktiv (sichtbar)</b><small>Geht nur mit Stadt + grobem Standort. Ausschalten beendet alle Matches und Chats sofort.</small></span></label>
+        <span><b>Dating aktiv (sichtbar)</b><small>Nur mit Stadt + grobem Standort. Aus = Matches enden.</small></span></label>
       <div id="flvc-dp-location-box" class="flvc-location-box"></div>
       <p id="flvc-dp-error" class="flvc-error" role="alert" hidden></p>
       <button type="submit" id="flvc-dp-submit" class="flvc-btn primary block">Dating-Profil speichern</button>
@@ -837,6 +844,6 @@
 
   <div id="flvc-toast" class="flvc-toast" role="status" aria-live="polite" hidden></div>
 </main>
-<script src="chat.js?v=128" defer></script>
+<script src="chat.js?v=129" defer></script>
 </body>
 </html>

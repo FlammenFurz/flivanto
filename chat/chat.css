@@ -1000,3 +1000,13 @@ button.flvc-ava img{border-radius:50%}
 .flvc-room-preview.draft,.flvc-inbox-preview.draft{color:#25d366;font-weight:700}
 textarea.flvc-text-input{resize:none;max-height:120px;overflow-y:auto;line-height:1.35;font-family:inherit}
 .flvc-msg .flvc-voice-actions{margin-top:6px}
+
+/* 133/KI2: 🤖 TEST-Datingprofile klar sichtbar, kein echtes
+   Foto; Entwurf+Ungelesen gleichzeitig erkennbar. */
+.flvc-test-note{margin:10px 0 0;padding:9px 12px;border:2px solid #facc15;
+ border-radius:12px;background:rgba(250,204,21,.12);color:#fde68a;
+ font-weight:800;font-size:13.5px;line-height:1.35}
+.flvc-dating-hero-fallback.flvc-test-hero{font-size:clamp(40px,12vw,72px);
+ letter-spacing:.04em}
+.flvc-room-preview.draft.unread,.flvc-inbox-preview.draft.unread{
+ font-weight:900}
