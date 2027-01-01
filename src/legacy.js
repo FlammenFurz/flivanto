@@ -2655,6 +2655,9 @@ async function liveCleanup(env){
  await env.DB.prepare("DELETE FROM live_participants WHERE julianday(last_seen_at) IS NULL OR julianday(last_seen_at)<=julianday('now','-45 seconds') OR julianday(last_seen_at)>julianday('now','+60 seconds')").run();
  await env.DB.prepare("UPDATE live_rooms SET status='ended',ended_at=COALESCE(ended_at,CURRENT_TIMESTAMP) WHERE status='live' AND (ended_at IS NOT NULL AND trim(CAST(ended_at AS TEXT))<>'')").run();
  await env.DB.prepare("UPDATE live_rooms SET status='ended',ended_at=CURRENT_TIMESTAMP WHERE status='live' AND (julianday(heartbeat_at) IS NULL OR julianday(heartbeat_at)<=julianday('now','-60 seconds') OR julianday(heartbeat_at)>julianday('now','+60 seconds'))").run();
+ // 135/8975: genau 1 Live je Host - aeltere Doppel-Raeume
+ // (Race/Altbestand) beenden, neuester bleibt (wie Spiele).
+ await env.DB.prepare("UPDATE live_rooms SET status='ended',ended_at=CURRENT_TIMESTAMP WHERE status='live' AND EXISTS (SELECT 1 FROM live_rooms r2 WHERE r2.host_id=live_rooms.host_id AND r2.status='live' AND (r2.created_at>live_rooms.created_at OR (r2.created_at=live_rooms.created_at AND r2.id>live_rooms.id)))").run();
  await env.DB.prepare("DELETE FROM live_signals WHERE julianday(created_at) IS NULL OR julianday(created_at)<=julianday('now','-10 minutes') OR julianday(created_at)>julianday('now','+60 seconds')").run();
 }
 async function liveRoomRow(env,roomId){
@@ -3202,7 +3205,7 @@ async function handleLive(request,env,url,path){
  const me=auth.user;await liveCleanup(env);await ensureBubbleDesignColumns(env);
  if(request.method==='GET'&&path==='live'){
   const rows=await env.DB.prepare(`SELECT r.*,u.username AS host_username,u.display_name AS host_display_name,u.avatar_url AS host_avatar_url,u.is_test_bot AS host_is_test_bot FROM live_rooms r JOIN users u ON u.id=r.host_id WHERE r.status='live' AND julianday(r.heartbeat_at)>julianday('now','-60 seconds') AND julianday(r.heartbeat_at)<=julianday('now','+60 seconds') AND ${eligibleTarget('u')} ORDER BY r.created_at DESC LIMIT 30`).all();
-  const live=[];for(const room of rows.results||[]){if(!(await liveBlocked(env,me.id,room.host_id)))live.push(await liveRoomView(env,room,me.id))}
+  const live=[];const seenHost135=new Set();for(const room of rows.results||[]){if(seenHost135.has(room.host_id))continue;seenHost135.add(room.host_id);if(!(await liveBlocked(env,me.id,room.host_id)))live.push(await liveRoomView(env,room,me.id))} // 135 genau 1 je Host
   const mine=live.find(r=>r.participants.some(p=>p.is_me))||null;
   return json({ok:true,live,current_live:mine,live_enabled:true,preview_only:false,likes_enabled:true,gift_sending_enabled:true,live_gift_sending_enabled:true,gifts_live_only:true,transport:'webrtc-mesh',...liveIceServers(env),empty_reason:live.length?null:'no_live'});
  }
@@ -3216,7 +3219,7 @@ async function handleLive(request,env,url,path){
    :typeof body.live_session_id==='string'&&body.live_session_id?body.live_session_id
    :url.searchParams.get('room_id')||'').slice(0,80);
  if(path==='youtube/saved'||path.startsWith('youtube/')||path==='youtube')
-  return json({ok:false,code:'youtube_removed',error:'Der YouTube-Bereich wurde entfernt. Suche, Link einfügen und Merken gibt es nicht mehr. Es wurde nichts geprüft oder gespeichert.'},410);
+  return json({ok:false,code:'youtube_removed',error:'YouTube entfernt.'},410);
 
  if(request.method==='POST'&&path==='live/start'){
   {const rl=await liveRate(env,me,'start',10);if(rl)return rl}
@@ -4790,7 +4793,7 @@ async function handleApiRequest(context){
    ||/^profile\/(videos|video|highlights|posts|beitrag|kommentare)(\/|$)/.test(gone111) // 125 profile/videos war 503
    ||(/^admin\/content(\/|$)/.test(gone111)&&gone111!=='admin/content/voice-audio')
    ||/^users\/[^/]+\/(videos|video|highlights|posts|beitrag|kommentare)(\/|$)/.test(gone111))
-  return json({ok:false,code:'feature_removed',error:'Entfernt. Nichts gesendet oder gespeichert.'},410);
+  return json({ok:false,code:'feature_removed',error:'Entfernt.'},410);
  // 126/8082: Segment-Aliase wie Router (me/feed, dating/
  // create, me/social, upload/x, media, telefonat u. a.
  // waren direkt 503 statt 410). Kern-Ausnahmen wie Router.
@@ -4807,6 +4810,7 @@ async function handleApiRequest(context){
    'uploadvideo','erstellen','meine-videos','meine-beitraege',
    'profilvideos','profil-videos','repost','reposts','telefonat',
    'facetime','face-time','zoom','skype','videotelefonie',
+   'my-feed','news-feed','discover-feed','fyp','creator-studio','zoom-meeting','teams','teams-call','microsoft-teams','webex','gotomeeting','shorts-app','create-menu', // 135/8972
    'videotelefonat','anrufen','sprachanruf','telefonanruf',
    'audiocall','audio-call','google-meet','creator','creators','meet','telefonieren','voicechat','voice-chat','sprachchat','audiochat','audio-chat','auth']);
   const name126=i=>(segs126[0]==='users'&&i===1)
@@ -4818,16 +4822,17 @@ async function handleApiRequest(context){
      ||((seg==='call'||seg==='calls')
        &&!/^(dating\/)?matches\/\d+\//.test(gone111))
      ||/^(video-?hochladen|beitrag-?erstellen|neuer-?beitrag|video-?erstellen|create-?video|video-?create)$/.test(seg)
-     ||/^(google|facebook|apple|tiktok|instagram|microsoft|github|discord|twitter|twitch|spotify|telegram|linkedin|snapchat|reddit|steam|paypal|signal|whatsapp|zoom|skype|x)-login$/.test(seg))
+     ||/^(google|facebook|apple|tiktok|instagram|microsoft|github|discord|twitter|twitch|spotify|telegram|linkedin|snapchat|reddit|steam|paypal|signal|whatsapp|zoom|skype|x)-login\d*$/.test(seg) // 135
+     ||/^(oauth|sso|openid)-(google|facebook|apple|tiktok|instagram|microsoft|github|discord|x)\d*$/.test(seg)) // 135 oauth-google
      &&!(segs126[0]==='profile'
        &&['social','oauth','oauth2','sso'].includes(seg))))
-   return json({ok:false,code:'feature_removed',error:'Entfernt. Nichts gesendet oder gespeichert.'},410);}
+   return json({ok:false,code:'feature_removed',error:'Entfernt.'},410);}
  if(gone111==='stats'||gone111.startsWith('stats/'))
   return json({ok:false,code:'stats_removed',error:'Diese Statistik gibt es nicht mehr. Eigene Zahlen stehen unter Mein Profil.',redirect:'/api/me/stats'},410);
  if(gone111==='profiles'||gone111.startsWith('profiles/'))
   return json({ok:false,code:'profiles_removed',error:'Bitte Dating-Entdecken verwenden.',redirect:'/api/dating/discover'},410);
  if(gone111==='location'||gone111.startsWith('location/'))
-  return json({ok:false,code:'dating_location_only',error:'Standort gibt es nur grob im Dating (Swipe), nicht allgemein. Es wurde nichts gespeichert oder gezeigt.',redirect:'/api/dating/location'},410);
+  return json({ok:false,code:'dating_location_only',error:'Standort nur grob im Dating.',redirect:'/api/dating/location'},410);
  if(/^(upload\d*|videos\/upload\d*)(\/|$)/.test(gone111)) // 119/7379 upload2/videos/upload2
   return json({ok:false,code:'upload_disabled',error:UPLOAD_DISABLED_ERROR},503);
  if(/^(topup\d*|shop\/topup\d*)(\/|$)/.test(gone111) // 119/7379 topup2
@@ -4836,7 +4841,7 @@ async function handleApiRequest(context){
   return json({ok:false,code:'topup_not_activated',error:'Echtgeld-Aufladung ist noch nicht aktiviert. Kaufen geht aktuell mit Coins oder Diamanten im Shop. Es wurde nichts abgebucht und nichts gutgeschrieben.'},410);
  if(/^(templates|vorlagen)(\/|$)/.test(gone111)
    ||(gone111.startsWith('youtube/')&&gone111.split('/').slice(1).some(seg=>/(template|vorlage|filter|effect|effekt|sticker|gesichts|facefilter|beauty|overlay|transition|uebergang)/.test(seg.replace(/\.[a-z0-9]+$/,'').replace(/[-_+.]/g,'')))))
-  return json({ok:false,code:'youtube_templates_removed',error:'Vorlagen, Filter und Effekte gibt es in Flivanto nicht. Der YouTube-Bereich wurde komplett entfernt. Es wurde nichts geprüft oder gespeichert.'},410);
+  return json({ok:false,code:'youtube_templates_removed',error:'Filter/Vorlagen entfernt.'},410);
  // 112 (6689): siehe Kopf. Vor CSRF/DB wie gone111, damit die
  // ehrliche Antwort auch ohne DB/Session kommt; echte Routen
  // (live/*, games-Engine ueber Live, studio, shop/catalog|
@@ -4850,14 +4855,14 @@ async function handleApiRequest(context){
       ||(gone111.split('/')[0]==='profile'
         &&['avatar','banner'].includes(gone111.split('/')[1])&&i===2))
      &&/^(?:filters?|filterapp|effektapp|beautyapp|face[-_]?filters?|beauty[-_]?filters?|gesichts?[-_]?filters?|effekte?|vorlagen?|templates?|stickers?|ar[-_]?filters?|skin[-_]?filters?|camera[-_]?filters?|kamera[-_]?filters?|apply[-_]?filters?|beauty|beauty[-_]?mode|face[-_]?beauty|skin|skin[-_]?mode)\d*$/.test(seg))) // 118 filterapp-Segment // 117/116 (live/gifts/effects bleibt echt)
-  return json({ok:false,code:'youtube_templates_removed',error:'Vorlagen, Filter und Effekte gibt es in Flivanto nicht. Der YouTube-Bereich wurde komplett entfernt. Es wurde nichts geprüft oder gespeichert.'},410); // 113: auch kodiert/Punkt/live/* (live/gifts/effects bleibt echt)
+  return json({ok:false,code:'youtube_templates_removed',error:'Filter/Vorlagen entfernt.'},410); // 113: auch kodiert/Punkt/live/* (live/gifts/effects bleibt echt)
  if(/^(create\/video|videos\/create|media\/upload|videos\/[1-9]\d*\/upload)(\/|$)/.test(gone111))
   return json({ok:false,code:'upload_disabled',error:UPLOAD_DISABLED_ERROR},503);
  if(/^(shop\/checkout|checkout|payments?|wallet\/topup|coins\/buy|buy-coins|diamonds\/buy|buy-diamonds)\d*(\/|$)/.test(gone111)) // 119/7379 checkout2
   return json({ok:false,code:'topup_not_activated',error:'Echtgeld-Aufladung ist noch nicht aktiviert. Kaufen geht aktuell mit Coins oder Diamanten im Shop. Es wurde nichts abgebucht und nichts gutgeschrieben.'},410);
- if(gone111!=='dating/location'&&gone111!=='location-info'&&(/^(nearby[-_]?(users?|people|persons?|profiles?|members?|leute|nutzer|personen)|(users?|people|persons?|profiles?|members?|leute|nutzer|personen)[-_]nearby|in[-_]?der[-_]?naehe|umkreis|suchradius|radius|gps|coordinates?|koordinaten|geolocation|standort|standort-live|live-location|geo|latlng|lat-lng|latitude|longitude|position|meine-position|my-location|user-location|profile-location|location|distance|distanz|entfernung|map|karte)\d*(\/|$|[-_.])/.test(gone111)||gone111.split('/').some((seg,i)=>!(gone111.split('/').length===2&&gone111.split('/')[0]==='users'&&i===1)
+ if(gone111!=='dating/location'&&(/^(nearby[-_]?(users?|people|persons?|profiles?|members?|leute|nutzer|personen)|(users?|people|persons?|profiles?|members?|leute|nutzer|personen)[-_]nearby|in[-_]?der[-_]?naehe|umkreis|suchradius|radius|gps|coordinates?|koordinaten|geolocation|standort|standort-live|live-location|geo|latlng|lat-lng|latitude|longitude|position|meine-position|my-location|user-location|profile-location|location|distance|distanz|entfernung|map|karte)\d*(\/|$|[-_.])/.test(gone111)||gone111.split('/').some((seg,i)=>!(gone111.split('/').length===2&&gone111.split('/')[0]==='users'&&i===1)
      &&/^(?:nearby[-_]?(users?|people|persons?|profiles?|members?|leute|nutzer|personen)|(users?|people|persons?|profiles?|members?|leute|nutzer|personen)[-_]nearby|in[-_]?der[-_]?naehe|umkreis|suchradius|radius|location|gps|coordinates?|koordinaten|geolocation|latlng|lat-lng|latitude|longitude|standort|position|distance|distanz|entfernung|map|karte)\d*$/.test(seg)))) // 117/116 + 125 users/location=Nutzername
-  return json({ok:false,code:'dating_location_only',error:'Standort gibt es nur grob im Dating (Swipe), nicht allgemein. Es wurde nichts gespeichert oder gezeigt.',redirect:'/api/dating/location'},410);
+  return json({ok:false,code:'dating_location_only',error:'Standort nur grob im Dating.',redirect:'/api/dating/location'},410);
  if(/^(roulette|slot|slots|bingo|poker|schach|chess|blackjack|wuerfelspiel|ratespiel|guess-game)(\/|$)/.test(gone111))
   return json({ok:false,code:'game_rebuilding',error:liveGamesError()},410);
   // 114 (6889): Alt-Routen-Varianten ehrlich statt DB-503/404.
@@ -4883,7 +4888,7 @@ async function handleApiRequest(context){
       ||(gone111.split('/')[0]==='profile'
         &&['avatar','banner'].includes(gone111.split('/')[1])&&i===2))
      &&(/(?:youtube|youtu\.be)/.test(seg)||/^(?:yt|ytmusic|ytube|ytvideos|ytshorts)\d*$/.test(seg)))) // 118 ytshorts-Segment // 117/116
-  return json({ok:false,code:'youtube_removed',error:'Der YouTube-Bereich wurde entfernt. Suche, Link einfügen und Merken gibt es nicht mehr. Es wurde nichts geprüft oder gespeichert.'},410);
+  return json({ok:false,code:'youtube_removed',error:'YouTube entfernt.'},410);
  // 123/7786: entferntes erstes Segment normalisiert (Trenner raus,
  // Leet 0/1/3/4, Ziffern-Suffix raus) ehrlich 410 statt DB-503:
  // filterkamera/filtergesicht/greenscreen/chromakey/wallpaper/
@@ -4902,7 +4907,7 @@ async function handleApiRequest(context){
       'wallpaper','wallpapers','hintergrund','hintergruende',
       'background','backgrounds','gesichtsfilter','facefilter',
       'beautyfilter'].includes(seg123))
-   return json({ok:false,code:'youtube_templates_removed',error:'Vorlagen, Filter, Effekte und Hintergründe gibt es in Flivanto nicht. Der YouTube-Bereich wurde komplett entfernt. Es wurde nichts geprüft oder gespeichert.'},410);}
+   return json({ok:false,code:'youtube_templates_removed',error:'Filter/Vorlagen entfernt.'},410);}
  // 112 (6683): Text ausserhalb Live/Spiele ehrlich voice_only
  // auch unter den uebrigen Alt-Praefixen (war 404 nach Auth).
  // Nur Mutationen mit Text-Segment; GET, Voice, Live, Spiele,
@@ -4937,7 +4942,12 @@ async function handleApiRequest(context){
     ||['home/menu','me/menu','profile/menu'].includes(gone111)
     ||/^chat-rooms\/(chatliste|inbox|threads)(\/|$)/.test(gone111)
     ||gone111==='chat-rooms/whatsapp/group')
-  return json({ok:false,code:'feature_removed',error:'Entfernt. Nichts gesendet oder gespeichert.'},410);
+  return json({ok:false,code:'feature_removed',error:'Entfernt.'},410);
+ // 135/8980: Support/Bug-Report lebt in app.js (Fehler-
+ // protokoll Admin, idempotent/Rate-Limit) - direkt hier
+ // ehrlich dorthin statt DB-503/404, nichts gespeichert.
+ if(/^(support|admin\/support)\/bug-reports(\/|$)/.test(gone111)||gone111==='bug-reports')
+  return json({ok:false,code:'route_moved',error:'Bitte Support in der App nutzen.',redirect:'/api/support/bug-reports'},404);
  if(request.method!=='GET'&&!csrfOk(request,url,env))return json({ok:false,code:'csrf',error:'Ungültige Herkunft'},403);
  // location-info braucht keine DB: nur die eigene Cloudflare-Stadt des Aufrufers.
  if(request.method==='GET'&&path==='location-info'){const city=serverCity(request);return json(city?{ok:true,city,city_detected:true}:{ok:true,city:null,city_detected:false,message:CITY_UNDETECTED_ERROR})}

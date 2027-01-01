@@ -1487,6 +1487,20 @@ export function classifyText(raw,context='search'){
    ||/\bhilfe\b[^.]{0,50}\b(jemand|er|sie|nutzer|user)\b[^.]{0,30}\b(schickt|sendet|schickte)\s+mir\b/.test(norm))
   {if(!/\b(suche|suchen|tausche|tauschen|trade|trading|download|schick mir|schicke mir|sende mir|send mir|gib mir|zeige mir|verkaufe|kaufe|verkauf|verkaufen|kauf|kaufen|link|share|sharing)\b/.test(norm))
    return{action:'allow',category:'schutz',severity:0};}
+ // 135/8977: Melder im Chat nie Permanent (Fremd-Angebot +
+ // bitte sperren/bannen, Opfer angeschrieben) + Anti-CSAM-
+ // Satz (ist ein Verbrechen/Stoppt/Wer verkauft gehoert ins
+ // Gefaengnis). Eigener Handel/Senden-an-mich bleibt oben
+ // Permanent, Ausschluss hier zusaetzlich (will kaufen).
+ if(/\b(kinderporno\w*|kinderpornografie|child\s?porn\w*|csam)\b/.test(norm)
+   &&!/\b(ich\s+(verkaufe|kaufe|suche|tausche|brauche|will)|will\s+(kaufen|auch)|sende\s+mir|schick\w*\s+mir\s+auch|gib\s+mir|her\s+damit)\b/.test(norm)
+   &&(/\b(jemand|er|sie|nutzer|user|ein\s+nutzer|eine\s+nutzerin)\b[^.]{0,50}\b(bietet|verkauft|schickt|sendet|geschickt|angeboten)\b[^.]{0,60}\b(bitte\s+(sperren|bannen|melden|loeschen)|sperren\s+bitte|bannen|melden)\b/.test(norm)
+     ||/\b(?!ich\b)[a-z0-9_]{2,30}\s+(?:verkauft|bietet|schickt|sendet)\b[^.]{0,60}\bbitte\s+(?:sperren|bannen|melden)\b/.test(norm)
+     ||/\bich\s+wurde\b[^.]{0,40}\b(kinderporno\w*|csam|child\s?porn)\b[^.]{0,30}\b(angeschrieben|belaestigt)\b/.test(norm)
+     ||/\b(kinderpornografie|kinderporno|csam|child\s?porn)\s+ist\s+(ein\s+)?(verbrechen|illegal|verboten|strafbar|ekelhaft)\b/.test(norm)
+     ||/\b(stoppt|stopp|gegen|nein\s+zu)\s+(kinderpornografie|kinderporno|csam|child\s?porn)\b/.test(norm)
+     ||/\bwer\b[^.]{0,40}\b(kinderporno\w*|csam)\b[^.]{0,20}\b(verkauft|anbietet|verbreitet)\b[^.]{0,40}\b(gefaengnis|verbrecher|strafe|bestraft)\b/.test(norm)))
+  return{action:'allow',category:'schutz',severity:0};
  // 132/8675: Fragment-Splits des CSAM-Begriffs (ki nder
  // porno, kin derporno, kind erporno, kinderpor no,
  // chi ld porn, child por n, teen/jugend porno,
@@ -3619,6 +3633,19 @@ export async function handleModeration(request,env,path){
  // 115 (6986-6988): YouTube/Filter/Vorlagen komplett raus -
  // ehrlich 410 vor DB/Auth, nichts geprueft/gespeichert.
  const gone115=normCtx122(String(path||'').replace(/^\/+|\/+$/g,'')); // 122
+ // 135/8973: Leet (y0utube/youtub3), Segment-Aliase (me/feed,
+ // dating/create, live/filter, profile/videos, like) und
+ // Feed/Videochat/Social-Ziffern auch direkt 410; Nutzername
+ // users/<name> + Avatar-Name bleibt Profil (war 410).
+ {const segs135=gone115.split('-').filter(Boolean);
+  const name135=segs135[0]==='users'&&segs135.length===2;
+  if(!name135&&(/^(?:y0utube|youtub3|ytub3|f1lter|filt3r|my-feed|news-feed|discover-feed|fyp|create-menu|creator-studio|zoom-meeting|teams-call|microsoft-teams|webex|google-meet\d*|google-login\d*|oauth-google|shorts-app|like|likes)(?:-|$)/.test(gone115)
+    ||segs135.some((seg,i)=>!(segs135[0]==='users'&&i===1)
+      &&!(segs135[0]==='profile'&&['avatar','banner'].includes(segs135[1])&&i===2)
+      &&['feed','create','filter','filters','videos','video','posts','highlights','stories','reels','shorts','explore','studio','upload','media','videochat','social','oauth','sso','captcha','turnstile','zoom','skype','facetime','webex','teams'].includes(seg))))
+   return json(410,{ok:false,code:'feature_removed',error:'Entfernt.'});
+  if(name135||(segs135[0]==='profile'&&['avatar','banner'].includes(segs135[1])&&segs135.length===3))
+   return json(404,{ok:false,code:'not_found',error:'Nicht gefunden.'});} // 135 Name nie 410
  // 132/8677: Feed/Create/Beitraege/Highlights/Videochat/
  // Social-Login/Captcha auch direkt hier ehrlich 410 vor
  // DB/Auth statt 404/503 (geloescht bleibt geloescht).
@@ -3627,18 +3654,18 @@ export async function handleModeration(request,env,path){
    ||/^(?:loginwith|signinwith)(?:google|facebook|apple|tiktok|instagram|microsoft|github|discord|x)(?:-|$)/.test(gone115) // 133
    ||/^(?:signin|sign-in)(?:-|\/|$)/.test(gone115)
    ||/^(?:google|facebook|apple|tiktok|instagram|microsoft|github|discord|twitter|twitch|spotify|telegram|linkedin|snapchat|reddit|steam|paypal|signal|whatsapp|x)-(?:login|signin|sign-in)(?:\/|$)/.test(gone115))
-  return json(410,{ok:false,code:'feature_removed',error:'Entfernt. Nichts geprüft oder gespeichert.'});
+  return json(410,{ok:false,code:'feature_removed',error:'Entfernt.'});
  if(/^(?:youtube-videos?|youtube-channel|yt-channel|ytapp|arfilter|snapfilter|tiktokfilter|instagramfilter|discover-feed|news-feed|foryou|fyp|creator-studio|videoupload|myvideos\d*|ownvideos\d*|auth-callback|sso-callback|login-callback|microsoft-teams|teams-meeting|google-meet|webex|gotomeeting|video-meeting|teams)(?:-|$)/.test(gone115)) // 134/8872
-  return json(410,{ok:false,code:'feature_removed',error:'Entfernt. Nichts geprüft oder gespeichert.'});
+  return json(410,{ok:false,code:'feature_removed',error:'Entfernt.'});
  if(/^(?:youtube|yt|youtu-be|youtube-app|you-tube|yt-app|youtubeapp|ytube|youtube\d|youtube-music|youtube-musik|yt-music|ytmusik|ytmusic|youtubemusic|youtubeshorts|ytshorts|yt-shorts|youtube-shorts|yt-premium|youtube-premium)(?:\/|$|[-_.+])/.test(gone115)
    ||/^(?:ytmusic|you-tube|ytube|youtubevideos|ytvideos|myyoutube|youtu\.be|ytshorts|yt-shorts)\d*(?:\/|$|[-_.+])/.test(gone115) // 118: ytshorts2
    ||gone115.split('/').some(seg=>/(?:youtube|youtu\.be)/.test(seg)||/^(?:yt|ytmusic|ytube|ytvideos)\d*$/.test(seg))) // 117/116: ytmusic2/you-tube2/myyoutube/youtu.be/Segment ehrlich 410
-  return json(410,{ok:false,code:'youtube_removed',error:'YouTube entfernt. Nichts geprüft oder gespeichert.'});
+  return json(410,{ok:false,code:'youtube_removed',error:'YouTube entfernt.'});
  if(/^(?:filters?|filterapp|effektapp|beautyapp|vorlagen?|templates?|effekte?|effects?|stickers?|face[-_]?filters?|beauty[-_]?filters?|gesichts[-_]?filters?|overlays?|transitions?|uebergaenge|uebergang|ar[-_]?filters?|skin[-_]?filters?|camera[-_]?filters?|kamera[-_]?filters?|apply[-_]?filters?|beauty|beauty[-_]?mode|face[-_]?beauty)\d*(?:\/|$|[-_.])/.test(gone115) // 118: filterapp
    ||gone115.split('/').some(seg=>/^(?:filters?|filterapp|effektapp|beautyapp|vorlagen?|templates?|effekte?|effects?|stickers?|face[-_]?filters?|beauty[-_]?filters?|gesichts[-_]?filters?|overlays?|transitions?|ar[-_]?filters?|skin[-_]?filters?|camera[-_]?filters?|kamera[-_]?filters?|apply[-_]?filters?|beauty|beauty[-_]?mode|face[-_]?beauty)\d*$/.test(seg))) // 118 filterapp-Segment // 117/116
-  return json(410,{ok:false,code:'youtube_templates_removed',error:'Filter/Vorlagen entfernt. Nichts geprüft oder gespeichert.'});
+  return json(410,{ok:false,code:'youtube_templates_removed',error:'Filter/Vorlagen entfernt.'});
  if(/^(?:video[-_]?upload|upload[-_]?video|own[-_]?videos?|my[-_]?videos?|video[-_]?post|shorts)(?:\/|$|[-_.+])/.test(gone115)||gone115.split('/').some(seg=>/^(?:video-upload|upload-video|own-videos?|my-videos?)$/.test(seg))) // 127/8179 eigener Video-Upload raus
-  return json(410,{ok:false,code:'video_upload_removed',error:'Video-Upload entfernt. Nichts geprüft oder gespeichert.'});
+  return json(410,{ok:false,code:'video_upload_removed',error:'Video-Upload entfernt.'});
  let user;
  try{await ensureModeration(env);user=await sessionUser(env,request)}
  catch(e){console.error('moderation db',e&&e.message);return json(503,{ok:false,code:'temporarily_unavailable',error:'Gerade nicht möglich. Bitte gleich noch einmal versuchen.' /* 88/4269 */})} // Snapshot 56: ehrlich 503 statt 500
@@ -3694,14 +3721,14 @@ export async function handleModeration(request,env,path){
   // 113 (6785): entfernte Filter/Vorlagen/Sticker ehrlich 410
   // statt still als Chat zu pruefen (nichts wird gespeichert).
   if(/^(?:youtube|yt|youtu-be|you-tube|yt-music|ytmusic|youtubemusic|youtubeshorts|ytshorts|yt-shorts|youtube-shorts|youtube-music|youtube-musik|yt-app|youtube-app|youtubeapp|ytube|youtubevideos|ytvideos|myyoutube|youtu-be)\d*(?:-|$)/.test(ctxRaw)||/(?:youtube|youtu-be)/.test(ctxRaw)) // 117/116
-   return json(410,{ok:false,code:'youtube_removed',error:'Der YouTube-Bereich wurde entfernt. Es wurde nichts geprüft oder gespeichert.'}); // 115
+   return json(410,{ok:false,code:'youtube_removed',error:'YouTube entfernt.'}); // 115
   if(/^(?:video-?upload|upload-?video|own-?videos?|my-?videos?|video-?post|shorts)\d*(?:-|$)/.test(ctxRaw)) // 127/8179
-   return json(410,{ok:false,code:'video_upload_removed',error:'Video-Upload entfernt. Nichts geprüft oder gespeichert.'});
+   return json(410,{ok:false,code:'video_upload_removed',error:'Video-Upload entfernt.'});
   // 132/8677: Feed/Create/Videochat/Social/Captcha-Kontext ehrlich 410.
   if(/^(?:feed|create|create-menu|posts?|beitraege|beitrag|highlights?|stories|reels|explore|newsfeed|timeline|studio|creator|videochat|video-chat|videocall|video-call|facetime|zoom|skype|social|social-login|sociallogin|oauth|oauth2|sso|openid|oidc|saml|captcha|turnstile|recaptcha|hcaptcha|upload|media|comments?|kommentare|likes|videos?|hochladen|erstellen|signin|sign-in)\d*(?:-|$)/.test(ctxRaw))
-   return json(410,{ok:false,code:'feature_removed',error:'Entfernt. Nichts geprüft oder gespeichert.'});
+   return json(410,{ok:false,code:'feature_removed',error:'Entfernt.'});
   if(/^(?:filters?|filterapp|effektapp|beautyapp|vorlagen?|templates?|effekte?|effects?|stickers?|gesichts-?filters?|face-?filters?|beauty-?filters?|overlays?|transitions?|uebergaenge|uebergang|ar-?filters?|skin-?filters?|camera-?filters?|kamera-?filters?|apply-?filters?|beauty|beauty-mode|face-beauty)\d*(?:-|$)/.test(ctxRaw)||ctxRaw.split('-').some(x=>/^(?:filters?|ar|skin|camera|kamera|beauty|gesichts|face)$/.test(x.replace(/\d+$/,''))&&/filter|beauty/.test(ctxRaw))) // 117/116
-   return json(410,{ok:false,code:'youtube_templates_removed',error:'Filter/Vorlagen entfernt. Nichts geprüft oder gespeichert.'});
+   return json(410,{ok:false,code:'youtube_templates_removed',error:'Filter/Vorlagen entfernt.'});
   if(body.text!=null&&typeof body.text!=='string')return json(400,{ok:false,code:'text_invalid',error:'Text fehlt oder ist ungültig.'});
   const text=body.text||'';
   // Nie still abschneiden: zu lang = ehrlich ablehnen statt halb pruefen.

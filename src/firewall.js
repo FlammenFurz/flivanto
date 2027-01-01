@@ -1,336 +1,32 @@
-// Flivanto Firewall (Snapshot 134, KI8, 8871-8880):
-// Version 2027.01.01-130, mensch3d134.js erlaubt (nie
-// 410), 133/alt 410. Neue Gone-Aliase youtube-videos/
-// channel, ar-/snap-/tiktokfilter, discover-/news-feed,
-// foryou/fyp, creator-studio, videoupload, auth-/sso-
-// callback, Teams/Meet/Webex. inspectText constructor-
-// Kette/Deno/Bun/Reflect-eval/Timer-Funktion/Escape-
-// Script/RLIKE-Select/Backslash-SSRF. Kern nie Gone,
-// Haupt-Admin nie gebannt, kein Captcha (nur Roboter-
-// Haken in App), keine Secrets/Adressen.
-// Flivanto Firewall (Snapshot 133, KI8, 8771-8780):
-// Version -129, mensch3d133.js erlaubt (nie 410), alte
-// Mensch-Dateien 410. Gone-Aliase login-/auth-<Provider>,
-// oauth2callback, ownvideos u. a. Test-Dating nur Haupt-
-// Admin (Legacy/Router). Meldungen kurz. Keine Secrets.
-// Flivanto eigene Firewall (Snapshot 132, KI8, 8671-8680):
-// Statische Gone-Pfade auch mit Doppel-/Fremd-Endung
-// (feed.html.html/feed.js), Zero-Width/Homoglyph, CamelCase,
-// -2/beta-Suffix, ytube/youtu.be/effekt/vorlage/gesicht-/
-// beauty-/ar-/camera-Filter, Facetime/Zoom/Skype, Social-
-// Login-Provider (facebook-login, login/google, signin-*,
-// oauth2/oidc/saml) ehrlich 410; Kern (chat/live/games/
-// profile/dating/support/news, mensch3d132.js) nie Gone.
-// Geloeschte API-Routen (feed/videos/media/upload/comments/
-// auth-social) sind 'unknown' statt Polling/Write/Upload-
-// Kappe. inspectText: Function/eval/Timer mit Quote, Oktal-/
-// Hex-/Dezimal-IP-Host, Shell-/Interpreter-Kommandos mit
-// Argumenten. Harmlos-Fuzz ohne Fehlalarm, keine rohe IP,
-// Haupt-Admin/Health/Appeal/Logout nie ausgesperrt.
-// Flivanto eigene Firewall (Snapshot 130, KI8, 8471-8480,
-// Version 2027.01.01-128): aktuelle Mensch-Datei war 410
-// (Ausnahme stand auf alter Datei), Haupt-Admin-Rang jetzt
-// trenner-unempfindlich wie Router (exakter Name + DB bleibt
-// Pflicht, Fremde nie Admin). Harmlos-Fuzz 10000 ohne
-// Fehlalarm. Haupt-Admin/Health/Appeal/Logout nie aus,
-// keine rohe IP, ehrlich kein absoluter Schutz.
-// Flivanto eigene Firewall (Snapshot 129, KI6, 8351-8360,
-// Version 2027.01.01-128): Audit128-Restformen + 128-Fehlalarme
-// repariert: Operator-SQLi nur noch mit Zahl/Quote/Kommentar
-// ('and songs like this'/'or music like hardtekk'/'show tables
-// at the restaurant' waren sqli-403), Rest 1 OR a=a/NOT a/
-// GROUP BY 1,2/CHAR/CONVERT/(CASE WHEN)/REGEXP/BETWEEN/(1=1)
-// + XSS eval(atob)/setTimeout('..')/Function('..') + weitere
-// Handler, Scanner swagger-ui.html/telescope/horizon/graphql/
-// wp-*-spaeter + Crawler googlebot u. a. (nur Mutation),
-// Open-Redirect next/return/continue/goto absolut, geloeschte
-// statische Pfade (create/feed/youtube/filter/vorlagen/Upload/
-// mensch3d-alt) ehrlich 410 im Guard statt 302 auf / (Pages
-// _redirects kann kein 410, s. _redirects/AUDIT129-KI6).
-// Kein Captcha/Turnstile: nur 'Ich bin kein Roboter' (App).
-// Haupt-Admin/Health/Appeal/Logout nie ausgesperrt, keine IP.
-// Flivanto eigene Firewall (Snapshot 127, KI8, 8171-8180,
-// Version 2027.01.01-123): SQLi OR 1=1 (Satzende)/1 OR CASE
-// WHEN/IS NOT NULL/NOT 1/Hex-Vergleich/Blind-Substring/
-// SELECT Sensibel-Spalten bzw. User-Tabelle/TRUNCATE users/
-// DROP INDEX/ALTER USER/REVOKE/MERGE offen, XSS onclose/
-// oncancel u. a. Handler + Quote-/Backtick-Plus-alert +
-// -moz-binding offen, SSRF-Text CGNAT/Spezialbereiche/
-// lvh.me/localho.st/vcap.me/[100::]/[2001:db8::]/expandiert
-// mapped offen, Command deno/bun/pwsh/cmd/certutil/mshta/
-// regsvr32/DB-Clients/base64/xxd/tar/dd/unshare/nsenter
-// offen, Scanner config.cfg/backup.bz2/app.war/debug/
-// console/manager + UA wapiti/w3af/jaeles u. a. offen.
-// Harmloses bleibt Text (s. AUDIT127-KI8). Haupt-Admin/
-// Health/Appeal/Logout nie ausgesperrt, keine rohe IP.
-// Flivanto eigene Firewall (Snapshot 126, KI8, 8071-8080,
-// Version 2027.01.01-123): SQLi 1) OR (1=1/1 OR TRUE--/
-// ' OR 1--/DROP DATABASE/GRANT ALL/CREATE USER/REPLACE
-// INTO/SELECT * FROM..WHERE offen, Command openssl
-// s_client/busybox/xterm/awk-system/find-exec/host/
-// Interpreter-Server/Paket-/Dev-Tools nach Trenner offen,
-// SSRF-Text [0:0:..:1]/[::ffff:127.0.0.1]/0177.0.0.01/
-// 0x7f.1 offen, XSS livescript/mocha/behavior-url/
-// Backtick-Minus-alert offen, Scanner terraform.tfvars/
-// webshell/graphiql/api-docs/elmah + UA Invicti/AppCheck/
-// Intruder/SSLyze/zmap/RustScan/linPEAS u.a. offen.
-// Harmloses bleibt Text (s. AUDIT126-KI8). Haupt-Admin/
-// Health/Appeal/Logout nie ausgesperrt, keine rohe IP.
-// Flivanto eigene Firewall (Snapshot 125, KI8, 7971-7980,
-// Version 2027.01.01-121, Integrator-Versionssprung; Regeln
-// wie 124 geprueft): JS-Injection '";alert(1)/'-alert(1)-'/
-// ${alert(1)}/{{alert(1)}} war offen, SQLi numerisch 1 IN
-// (SELECT/1 XOR 1=1/1 LIKE 1-- offen, Command ;ifconfig/
-// ;netstat/;nmap/;tcpdump u. a. Netz-Tools offen, harmloses
-// 'Create table for dinner' war SQLi-Fehlalarm (jetzt
-// Identifier+Klammer noetig), OPTIONS sperrte Haupt-Admin
-// mit Session aus (405) - jetzt nie. Haupt-Admin/Health/
-// Appeal/Logout nie ausgesperrt, keine rohe IP (nur Hash).
-// Flivanto eigene Firewall (Snapshot 123, KI8, 7771-7780,
-// Version 2027.01.01-119): Anonym-Rate fair (Search/Write/
-// Live/Upload/Admin anonym = Limit statt 3x, Lesen/Polling/
-// Health CGNAT-Aggregat bleibt), IP-Flood-Strike anonym nur
-// Auth/Unbekannt (eingeloggtes Polling loeste sonst IP-Bann
-// fuer alle am Anschluss aus), harmloses '; cat/ping/mount
-// ist ...' kein Command-Fehlalarm mehr (Host/Flag/Pfad/
-// Datei noetig), %00/%u0000 im Body = Null-Byte. Haupt-Admin/
-// Health/Appeal/Logout nie ausgesperrt, keine rohe IP.
-// Flivanto eigene Firewall (Snapshot 122, KI8, 7671-7680,
-// Version 2027.01.01-118): SSRF-Spezialbereiche praezise /24
-// (oeffentliche Nachbar-Netze nicht mehr falsch blockiert),
-// nackter Host auch mit Punkt am Ende/Userinfo/Underscore,
-// Encoding-/Case-/Zero-Width-Normalisierung in Text + Keys,
-// Health/Status/Logout/Einspruch auch HEAD/OPTIONS nie
-// Firewall-blockiert, Rate-Zaehler summiert Alt-Duplikate und
-// NULL-Counts, Strike-COALESCE, Session-Cookie-Duplikate,
-// Origin/APP_ORIGIN strikt. Haupt-Admin/Health/Appeal/Logout
-// nie ausgesperrt, keine rohe IP (nur Hash), ehrlich kein
-// absoluter Schutz.
-// Flivanto eigene Firewall (Snapshot 121, KI8, 7571-7580,
-// Version 2027.01.01-117): SQLi auch ohne Anfuehrungszeichen
-// 1 OR 1 IN (1,2)/1 AND (SELECT/1 OR NOT 1=2/1 OR 'a'='a'/
-// '' LIKE '%'/HAVING/GROUP BY/ORDER BY/LIMIT mit Quote oder
-// Kommentar + Blind-Funktionen MID/LEFT/ASCII(SUBSTRING(SELECT/
-// GTID_SUBSET/JSON_EXTRACT, Command |nc/;socat/;telnet/;ssh/
-// ;chown/;kill/;reboot/;shutdown/;systemctl/;docker/;kubectl/
-// ;aws/;gcloud + ;wget -qO- host|sh, SSRF private Ziele auch
-// im Fliesstext (http://127.0.0.1, //10.x, user@192.168.x,
-// Dezimal-/Hex-/Oktal-IP, [::ffff:7f00:1], NAT64/6to4),
-// Scanner-Pfade auch src/functions/_src/migrations/AUDIT/
-// TESTS/DEPLOY/MANIFEST/allowlist/_headers/_redirects +
-// Suffix md/txt/sha256/map/htm/xhtml/php5, Automation-UA
-// python-requests/curl/wget/Go/libwww/axios/Postman/OkHttp
-// (nur Mutation/Auth/Unbekannt, Lesen/Polling frei).
-// Haupt-Admin/Health/Appeal/Logout nie ausgesperrt, keine
-// rohe IP (nur Hash), ehrlich kein absoluter Schutz.
-// Flivanto eigene Firewall (Snapshot 120, KI8, 7471-7480,
-// Version 2027.01.01-116): SQLi auch ') OR ('1'='1 / ''='' /
-// 1 LIKE 1 / numerisch 1 AND 1=2 (Satzende) / CHAR() / '||1=1 /
-// EXECUTE IMMEDIATE, XSS expr/**/ession (Kommentar ohne
-// Leerzeichen), XXE XInclude, Command ;cat/;ls/;pwd/;ps/
-// ;wget <host>/;ping/;python3 -c//bin/sh/& id &/${IFS}/$(<datei),
-// SSRF-Schemata redis/mongodb/mysql/sftp/telnet/ws-privat,
-// private Hosts 6to4/Teredo/SIIT mit eingebetteter IPv4 +
-// *.svc/*.consul/*.localdomain/*.arpa, Proto-/NoSQL-Keys auch
-// in der Query (__proto__[x]/$where/a[$gt]), Scanner auch
-// Dockerfile/package-lock.json/terraform.tfstate/solr/jenkins/
-// *.rdb/*.crt/*.lock + Dotfile in jedem Segment + Ziffern-Form
-// (wp2admin), Scanner-UA Burp Suite/Palo Alto/Detectify u. a.,
-// Polling auch GET shop/dating-preferences/comments/users/<name>
-// + POST */heartbeat + Call-Signale Live-Klasse, IP-Hash-Salt
-// auch TURN_CREDENTIAL. Haupt-Admin/Health/Appeal/Logout nie
-// ausgesperrt, keine rohe IP (nur Hash), ehrlich kein absoluter
-// Schutz.
-// Flivanto eigene Firewall (Snapshot 119, KI8, 7371-7380,
-// Version 2027.01.01-115): SQLi auch REGEXP/XOR/CASE WHEN/
-// IS NOT NULL/NOT FALSE/IN-Liste/SOUNDS LIKE + admin'#,
-// Command ;ls -la/;env/;printenv/;curl <host>, SSTI
-// {{7*'7'}}, SSRF auch flache Komposita auf bild/foto/datei/
-// pfad/album/galerie + rueckruf/domainname/webcam, private
-// Hosts localhost.localdomain/broadcasthost/ip6-localhost/
-// *.home.arpa/*.corp/*.intranet/*.private + NAT64 mit
-// privater IPv4 + nackte Oktal-IP + %09/Tab im Host,
-// Auto-Live-Polling auch notifications/me/notifications/
-// inbox+me/unread (war unknown/120 + IP-Bann). Haupt-Admin/
-// Health/Status/Logout nie ausgesperrt, keine rohe IP (nur
-// Hash), ehrlich kein absoluter Schutz.
-// Flivanto eigene Firewall (Snapshot 118, KI8, 7271-7280,
-// Version 2027.01.01-114): SQLi auch OR EXISTS/IN(SELECT/
-// (1=1)/TRUE--/LIKE/BETWEEN/NOT-Vergleich + MySQL-Conditional-
-// Comment /*!50000UNION*/ + %u-Traversal, SSRF auch flache
-// Komposita (downloadlink/redirecturl/callbackurl/imageurl/
-// zieladresse/weiterleitung) + nackte Dezimal-/Hex-IP
-// (2130706433/0x7f000001) + *.local.gd, Scanner auch
-// credentials/secrets/service-account.json, passwd.txt,
-// id_rsa.pub, Auto-Live-Polling auch GET wallet/transactions.
-// Haupt-Admin/Health/Status/Logout nie ausgesperrt, keine
-// rohe IP (nur Hash), ehrlich kein absoluter Schutz.
-// Flivanto eigene Firewall (Snapshot 117, KI8, 7171-7180):
-// SSRF-URL-Felder auch video/media/datei/bild/foto/audio/
-// stream/file/attachment/webadresse (privates Ziel im
-// video-Feld ging durch), private Hosts auch localho.st/
-// vcap.me + IPv6 Doku 2001:db8::/32, Discard 100::/64,
-// Multicast ff00::/8, IPv4-kompatibel ::7f00:1, Proto-/
-// NoSQL-Keys auch Zero-Width/Leerzeichen/Klammern
-// (__pro<ZW>to__, ' __proto__ ', [$where]), Auto-Live-
-// Polling fair auch GET me/me-profile/me-stats/wallet/
-// feed/profiles/dating-likes+matches/gifts-received/
-// shop-catalog/me-blocks (IP-Bann Fremder wuergt Profil-/
-// Wallet-/Home-Auto-Live nicht ab, User-Limit bleibt).
-// Haupt-Admin/Health/Status/Logout nie ausgesperrt, keine
-// rohe IP (nur Hash), ehrlich kein absoluter Schutz.
-// Flivanto eigene Firewall (Snapshot 116, KI8, 7071-7080,
-// Version 2027.01.01-112): SSRF auch nackte Hosts ohne Schema
-// (foo.localhost/sub.lvh.me/127.0.0.1.nip.io/foo.internal
-// gingen durch, nur https://-Form war geblockt) + forward/
-// postback-/pingback-/notify-/outbound-Felder, Automation-UA
-// blockiert Auto-Live-Polling-GET nicht mehr (wie Lesen,
-// Mutation/Heartbeat bleibt zu), CSRF same-site mit erlaubtem
-// APP_ORIGIN (www->api) kein Fehlalarm mehr, Health/Status
-// hoch rate-limitiert statt unbegrenzt (900/Min je IP, kein
-// Bann/Strike, Haupt-Admin/Logout/Einspruch nie), IP-Hash-Salt
-// aus vorhandenem Server-Secret statt bekanntem Default
-// (IPv4-Woerterbuch), classifyRoute null-sicher, Polling-
-// Klasse fuer Live-/Spiele-/Chatraum-/Dating-Discover-GET
-// (IP-Bann Fremder wuergt eingeloggtes Auto-Live nicht ab),
-// Scanner-Suffix env/sqlite/db/key/pem + id_ed25519. Haupt-
-// Admin/Health/Status/Logout nie ausgesperrt, keine rohe IP
-// (nur Hash), ehrlich kein absoluter Schutz.
-// Flivanto eigene Firewall (Snapshot 114, KI8, 6871-6880,
-// Version 2027.01.01-110): Auto-Live-Endpunkte (Raumliste/
-// Freunde/Postfach/Aktivitaet/Dating-Profil/Bloecke/Raum-
-// Mitglieder, 4-s-Tick) eigene Polling-Klasse statt 'read'
-// (IP-Bann Fremder wuergt kein Auto-Live ab, User-Limit
-// bleibt), status/live-status wie Health nie blockiert
-// (auch HEAD), SQLi admin'/*, Scanner-Suffix zip/tar/gz/
-// dump/backup, Proto-/NoSQL-Keys auch Fullwidth (NFKC),
-// SSRF auch ip/ip_address-Felder. Haupt-Admin/Health/
-// Logout nie ausgesperrt, keine rohe IP (nur Hash),
-// ehrlich kein absoluter Schutz.
-// Flivanto eigene Firewall (Snapshot 113, KI8, 6771-6780):
-// Auto-Polling (Live-Raum 2s/Heartbeat 15s, Spiele-/Chat-/
-// Match-Poll) eigene Klasse 'polling' mit fairem User-Limit
-// und hohem IP-Limit nur fuer eingeloggte Nutzer (CGNAT/
-// geteilter Anschluss sperrt niemanden gegenseitig aus,
-// anonym bleibt eng), IP-Limits je Klasse getrennt vom
-// User-Limit, kein IP-Strike fuer geteilte IP-Aggregate,
-// Strike bei eingeloggten Angreifern aufs Konto statt IP,
-// eingeloggtes Polling nie IP-gebannt, Retry-After aus dem
-// Sliding Window berechnet statt pauschal Fensterende,
-// Crawler-UA nur bei Mutation/Auth/Unbekannt (Lesen/Vorschau
-// frei), X-Original-URL/X-Host-Smuggling, Origin strikt
-// (Pfad/Userinfo), Muster: data:text/html;base64, `id`/
-// ||whoami, SSTI Java-EL/Jinja, COPY TO PROGRAM, ldaps/smb.
-// Haupt-Admin/Health/Appeal/Logout nie ausgesperrt, keine
-// rohe IP (nur Hash). Ehrlich kein absoluter Schutz.
-// Flivanto eigene Firewall (Snapshot 112, KI8, 6671-6680):
-// SSTI/Log4Shell/CRLF/LDAP/XPath/XXE-Parameter, Cloud-Metadaten
-// 169.254.170.2+fd00:ec2::254, Scanner-UA erweitert, Origin
-// 'null'/X-Forwarded-Host-Mismatch = CSRF/Smuggling, YouTube
-// keine bekannte Route mehr (Router 410), Fehler mit reason/
-// retryable (+retry_after), Version 2027.01.01-108. Haupt-
-// Admin/Health/Appeal/Logout nie ausgesperrt, keine rohe IP.
-// Flivanto eigene Firewall (Snapshot 111, KI8, 6571-6580):
-// XSS onpaste/onauxclick/Pointer/Touch u. v. m., NFKC-Variante
-// (Fullwidth-Script/UNION/Slash), SQLi UNION(SELECT/OR-Vergleich/
-// WAITFOR DELAY ohne Klammer/COPY FROM PROGRAM/pg_read_file,
-// Traversal ..;/ und ..%00/, SSRF php:/expect:/phar:/zip:/data://
-// + URL-Keys mit -/./Leerzeichen + source/site/dest/remote,
-// Proto-/NoSQL-Keys auch in URL-Objekten, Scanner-UA/-Suffix in
-// jedem Segment (Username ausgenommen), Method-Override-Aliase.
-// Ehrlich kein absoluter Schutz (s. unten).
-// Flivanto eigene Firewall (Snapshot 110, KI8, 6471-6480):
-// XSS marquee/onstart, SQLi Subselect/EXTRACTVALUE, jar:-Schema,
-// Backtick-Command, SSRF auch photo/image/avatar-Felder
-// (data:image bleibt), Origin-Grossschreibung kein CSRF-Fehl-
-// alarm, Sec-Fetch-Site same-site bei Mutation = CSRF.
-// Flivanto eigene Firewall (Snapshot 109, KI8, Aufgaben 6371-6380,
-// Version 2027.01.01-105). 109: SSRF auch Objekt in URL-Feld +
-// host/domain/download/import-Keys + links[0]/url0, XSS on*-
-// Handler erweitert, SQLi DELETE/INSERT/UPDATE ohne Semikolon,
-// Overlong-Traversal (%c0%af), Plus-Aliase (me+moderation+appeal,
-// chat+rooms, dating+location) wie Router, Haupt-Admin-Name exakt
-// (Trenner-Variante ist anderes Konto, wie app.js 108/6257),
-// Kodierung 8-fach, Scanner-Praefixe/.well-known frei, Security-
-// Header auch in Firewall-Antworten, 405 mit Allow, toter Code raus.
-// Flivanto eigene Firewall (Snapshot 108, KI7, Aufgaben 6261-6270).
-// 108: Angriffsmuster bleiben auch mit Haupt-Admin-Session
-// blockiert (403, kein 503 durch verbrauchten Body im Router/
-// app-Bypass); Scanner-UA am Login sperrt Haupt-Admin mit
-// richtigem Passwort nie aus. Ehrlich kein absoluter Schutz.
-// Flivanto eigene Firewall (Snapshot 108, KI8, Aufgaben 6271-6280).
-// 108: Voice-Varianten Upload-Klasse, kodiert 5-fach wie Router,
-// XSS on*= auch ohne Anfuehrungszeichen, SSRF website/homepage-
-// Felder, 403/429 ehrlich (429 immer Retry-After, 403-Strike mit
-// Bann-Retry-After, sonst kein Retry-Versprechen).
-// 107: SSRF auch CamelCase-URL-Felder (websiteUrl/redirectUrl/
-// uri), Objekte in URL-Arrays, protokoll-relative Ziele
-// (//127.0.0.1, /\\127.0.0.1) und metadata.google; Skip-Scan
-// (Passwort/Token) nur fuer String-Werte, verschachtelte Objekte
-// werden gescannt; '+'-Pfade (friend+voice) kein bad_path mehr.
-// Ehrlich: starke App-Schicht, KEIN absoluter Schutz - Netzwerk-
-// DDoS macht Cloudflare, ein entschlossener Angreifer mit gueltigem
-// Konto/echtem Browser ist hier nicht zuverlaessig erkennbar,
-// DNS-Rebinding/echte IP-Herkunft beweist diese Schicht nicht.
-// Snapshot 106, KI8, Aufgaben 6071-6080.
-// 106: Dating-Profil-Fotos Upload-Kappe wie Router (1,6 MB statt
-// falscher Write-413 ab 256 KB), SSRF auch in URL-Arrays/links,
-// CamelCase-Passwortfelder nicht als Angriff gescannt (Login-
-// Fehlalarm), Entity-/Kommentar-Verschleierung (&#x3c;script,
-// UNION/**/SELECT, 'or'a'='a) erkannt, markFirewallChecked gegen
-// Doppelzaehlung nach Router-Rewrite/Retry. Ehrlich: Netzwerk-
-// DDoS macht Cloudflare, DNS-Rebinding/echte IP-Herkunft kann
-// diese App-Schicht nicht beweisen.
-// Snapshot 102, KI7, Aufgaben 5661-5670.
-// 102: Smuggling-Header sperrt Haupt-Admin/Login nie aus, kein
-// Strike aus Haupt-Admin-Login-Claim, SSRF auch Multicast/Doku-
-// Bereiche, NoSQL-Operator-Keys blockiert, DB-E-Mail mit Punkt
-// am Ende findet den Claim, Events-Cleanup auch bei Blocks.
-// 101: Haupt-Admin-Session + Login-Pfade strukturell nie blockiert
-// (URL/Query/Header/Muster), Health/Appeal/Logout auch bei kaputtem
-// Body nie Firewall-blockiert, E-Mail-Claim findet Zero-Width-
-// Username in der DB, Alt-fw-Tabellen ohne Unique heilen (Dedupe
-// + Unique-Index, Strike/Rate greifen wieder).
-// App-Schicht-Schutz VOR allen API-Handlern. Echte DDoS-Abwehr auf
-// Netzwerk-Ebene macht Cloudflare davor; diese Firewall stoppt
-// Scanner, Angriffsmuster, Credential-Stuffing, Floods und kaputte
-// Requests, bevor sie Handler/DB erreichen.
-//
-// Einbindung (Vertrag fuer router.js / KI8, siehe Bericht ki7.md):
-//   import { firewallGuard } from './firewall.js';
-//   const fw = await firewallGuard(request, env);
-//   if (!fw.ok) return fw.response;
-//   request = fw.request; // NICHT klonen, Body ist schon gelesen
-// app.js ruft den Guard selbst auf (Defense in Depth); ein zweiter
-// Aufruf mit demselben Request-Objekt ist ein No-op (WeakSet), es
-// wird also nie doppelt gezaehlt, wenn der Router schon geprueft hat.
-//
-// Regeln:
-// - Haupt-Admin MrFlammenfurz mit GUELTIGER Session wird nie rate-
-//   gebannt/ausgesperrt (Admin-Modus an/aus aendert daran nichts;
-//   der Modus versteckt nur den Admin-Bereich). Angriffsmuster in
-//   seinen Requests werden trotzdem blockiert (Content-Moderation
-//   bleibt), aber ohne Strike/Bann.
-// - Login-Behauptung Haupt-Admin (Username jede Schreibweise ODER
-//   seine E-Mail aus der DB, Snapshot 100) umgeht IP-Bann UND
-//   Firewall-Rate: das richtige Passwort darf nie ausgesperrt
-//   sein. Passwort-Raten bleibt trotzdem gedrosselt - app.js
-//   prueft das Passwort zuerst, falsche Versuche gegen den
-//   Haupt-Admin werden dort global gezaehlt/verzoegert (429),
-//   nur das richtige Passwort geht immer durch.
-// - Keine rohe IP wird gespeichert oder geloggt, nur SHA-256-Hash.
-//   Firewall-Events enthalten nur Kategorie + Routenklasse +
-//   IP-Hash + Zeit, nie Pfad, Suchtext oder Inhalte.
-// - DB-Fehler der Firewall: Lesen/Schreiben fail-open (Handler
-//   melden DB-Fehler selbst ehrlich), klare Angriffsmuster,
-//   Scanner und CSRF-Verstoesse bleiben fail-closed blockiert.
-// - Snapshot 99: Health, Logout(-all) und Einspruch
-//   (me/moderation[/appeal|/ack]) werden NIE gebannt/rate-
-//   blockiert/muster-/UA-/CSRF-blockiert (nur strukturelle
-//   Limits: Methode, URL-/Body-Kappe, gueltiges JSON).
-
-export const FIREWALL_VERSION = '134.1'; // 134/8871-8880 // 130/8471-8480 s. Kopf; Haupt-Admin/Health/Status/Logout nie ausgesperrt, keine rohe IP (nur Hash), ehrlich kein absoluter Schutz
-export const FLIVANTO_VERSION = '2027.01.01-130'; // 134/8871-8880
+// Flivanto Firewall (Snapshot 135, KI10, Aufgaben 8991-9000,
+// Version 2027.01.02-131): starke App-Schicht vor allen
+// API-Handlern (Netzwerk-DDoS macht Cloudflare davor, ehrlich
+// kein absoluter Schutz). Scanner/Angriffsmuster/Credential-
+// Stuffing/Floods/kaputte Requests stoppen, bevor sie Handler
+// oder DB erreichen. Einbindung: firewallGuard(request, env),
+// bei !ok response zurueckgeben, sonst fw.request weitergeben
+// (nicht klonen, Body ist gelesen; Doppelaufruf = No-op).
+// Regeln: Haupt-Admin MrFlammenfurz mit gueltiger Session wird
+// nie gebannt/rate-blockiert/ausgesperrt (Angriffsmuster in
+// einem Request = 403 ohne Strike/Bann). Login-Behauptung
+// Haupt-Admin (Username-Variante oder seine DB-E-Mail) umgeht
+// IP-Bann/Rate/UA, falsche Passwoerter drosselt app.js global,
+// richtiges Passwort geht immer durch. 50 Test-Bots
+// (TestBot1-50, DB-geprueft is_test_bot) dito nur beim Login.
+// Health/Status/Live-Status/Logout/Einspruch nie Muster-/UA-/
+// CSRF-/Methoden-blockiert, Health nur hoch rate-limitiert
+// (900/Min je IP, nie Bann/Strike). Support/Report duerfen
+// Angriffstext zitieren (Melder nie bestraft), Struktur-
+// Angriffe (Proto/NoSQL/SSRF/Redirect/JSON-Bombe) bleiben zu.
+// Geloeschte Bereiche ehrlich 410 (isStaticGonePath, auch
+// statisch per Middleware), games/mensch3d135.js erlaubt,
+// mensch3d134/alt 410. Kein Captcha (nur 'Ich bin kein
+// Roboter' in der App). Keine rohe IP gespeichert/geloggt,
+// nur SHA-256-Hash; Events nur Kategorie+Klasse+Hash+Zeit.
+// DB-Fehler: Lesen/Schreiben fail-open, klare Muster/Scanner/
+// CSRF bleiben fail-closed blockiert.
+export const FIREWALL_VERSION = '135.1'; // 135/8991-9000
+export const FLIVANTO_VERSION = '2027.01.02-131'; // 135/8991-9000
 
 // Routenklassen: limit = Requests je windowSec und User-ID
 // (Sliding Window, zwei Fenster gewichtet); ipLimit = IP-Hash-
@@ -429,7 +125,6 @@ const CRAWLER_UA = /(gptbot|chatgpt-user|ccbot|bytespider|ahrefsbot|semrushbot|m
 // Angriffsmuster mit wenigen Fehlalarmen. Normale deutsche Texte,
 // Apostrophe ("geht's"), Mathe ("1=1"), Code-Woerter einzeln
 // ("select" allein) oder Voice-Metadaten loesen nichts aus.
-const PATTERNS131=[{re:/powershell\s+-enc\b/i,cat:'command'}];
 const PATTERNS = [
   // 132/8673: Code-Ausfuehrung mit Quote (Function/eval/
   // Timer war nur mit bestimmter Quote-Form geblockt),
@@ -696,7 +391,7 @@ function isOpenRedirect129(key, value) {
 // haengt; Integrator muss statische Gone-Pfade per Function/
 // Middleware hierher routen (functions/ ist nicht KI6-Datei),
 // sonst faellt Pages auf die SPA zurueck (s. AUDIT129-KI6).
-// Aktuelle Dateien (mensch3d132.js, chat/live/games/profile)
+// Aktuelle Dateien (mensch3d135.js, chat/live/games/profile)
 // und Kern-Routen sind nie Gone.
 export function isStaticGonePath(pathname) {
   let p = String(pathname || '').normalize('NFKC').replace(/\\/g, '/')
@@ -724,7 +419,7 @@ export function isStaticGonePath(pathname) {
     // 132/8671: Endungen wiederholt + jede Datei-Endung
     // (feed.html.html, feed.htm.json, feed.js/css/php5/jsp/
     // xml/txt waren SPA statt 410). Kern-Dateien wie
-    // mensch3d132.js/chat.js werden unten nie Gone, weil
+    // mensch3d135.js/chat.js werden unten nie Gone, weil
     // ihr erstes Segment Kern ist.
     for (let i = 0; i < 4; i++) {
       const z = y.replace(/\.+$/, '')
@@ -743,7 +438,7 @@ export function isStaticGonePath(pathname) {
   const first = segs[0];
   // 132/8671: Login-Seite selbst ist Kern, Provider darunter
   // ist geloeschtes Social-Login.
-  if (first === 'login' && segs[1]) return true;
+  if (first === 'login' && segs[1] && !['index', 'home', 'page'].includes(segs[1])) return true; // 135 Login-Seite selbst Kern, Provider darunter Gone
   if (first === 'signin' || first === 'sign-in') return true;
   /* 130/KI9 + 132/8671: alle komplett geloeschten Bereiche
      ehrlich 410, auch statisch. Kern nie Gone. */
@@ -810,12 +505,22 @@ export function isStaticGonePath(pathname) {
       || /^video-?upload\d*$/.test(first)
       || /^upload-?video\d*$/.test(first)) return true;
   if (/^(?:youtube|yt|filter|filters|vorlagen|templates|effekte|sticker|feed|create|posts|videos|upload|media|highlights|stories|reels|shorts|explore|studio|creator|comments|videochat|social|captcha|turnstile)\d+(?:app|beta|alpha|pro|plus|new|test|dev)\d*$/.test(first)) return true;
-  // 134/8871: aktuelle mensch3d134.js erlaubt, nie 410.
-  // Alte/Alt-Formen (133/132, Grossschreibung, .min.js,
-  // ohne Punkt, Extra-Segment) ehrlich 410.
+  // 135/8991: Rest-Aliase geloeschter Bereiche (Kern nie:
+  // chat/live/games/profile/dating/wallet/support/admin/news/
+  // login/register/home; discover/live-video nackt mehrdeutig
+  // = Dating/Live-Kern, bewusst nicht Gone).
+  if (/^(?:gesichtsfilter|face-filter|create-menu|turnstile|captcha|videochat|oauth|sso|teams|newsfeed|timeline|pinwand|kurzvideos|clips|hochladen|erstellen|for-you)-(?:app|beta|alpha|pro|plus|new|test|dev|widget|room|page|login|auth|video)\d*$/.test(first)
+      || /^(?:filters|gesichtsfilter|facefilters)\d+$/.test(first)
+      || /^login-with-(?:google|facebook|apple|tiktok|instagram|microsoft|github|discord|twitter|twitch|spotify|telegram|linkedin|snapchat|reddit|steam|paypal|signal|whatsapp|x)$/.test(first)
+      || /^(?:dating|chat|live)-videochat\d*$/.test(first)
+      || ['video-telefonie','video-telefonat','chat-videochat'].includes(first))
+    return true;
+  // 135/8991: aktuelle mensch3d135.js erlaubt, nie 410.
+  // Alte/Alt-Formen (134/133, Grossschreibung, .min.js,
+  // ohne Punkt, ;-Param, Extra-Segment) ehrlich 410.
   if (first === 'games' && rawSegs[1]
-      && /^mensch3d\d+(?:\.min)?(?:\.js|js)$/i.test(rawSegs[1])
-      && !(rawSegs[1] === 'mensch3d134.js' && rawSegs.length === 2))
+      && /^mensch3d\d+(?:\.min)?(?:\.js|js)(?:;.*)?$/i.test(rawSegs[1])
+      && !(rawSegs[1] === 'mensch3d135.js' && rawSegs.length === 2))
     return true;
   return false;
 }
@@ -1248,15 +953,18 @@ function isPrivateHost(hostname) {
 // JSON-Body rekursiv scannen: Texte ja, Passwort/Base64/Token nein.
 // Rueckgabe Kategorie oder null; Tiefen-/Knoten-Limit gegen
 // JSON-Bomben (verschachtelte Arrays/Objekte).
-function inspectJson(value, depth, state) {
+function inspectJson(value, depth, state, quote = false) { // 135 quote=Support/Report-Zitat
   if (depth > 20 || state.nodes > 10000) return 'json_bomb';
   state.nodes++;
   if (typeof value === 'string') {
     if (value.length > 2000 && /^[A-Za-z0-9+/=_-]+$/.test(value)) return null; // Base64
+    // 135/8994: Melder-Text darf Angriff zitieren (Support/
+    // Report), nur echtes Null-Byte bleibt verboten.
+    if (quote) return value.includes('\u0000') ? 'null_byte' : null;
     return inspectText(value);
   }
   if (Array.isArray(value)) {
-    for (const v of value) { const c = inspectJson(v, depth + 1, state); if (c) return c; }
+    for (const v of value) { const c = inspectJson(v, depth + 1, state, quote); if (c) return c; }
     return null;
   }
   if (value && typeof value === 'object') {
@@ -1305,13 +1013,13 @@ function inspectJson(value, depth, state) {
             }
             continue; }
           if (typeof cur !== 'string') continue;
-          if (isOpenRedirect129(k, cur)) return 'open_redirect'; // 129/8353
+          if (isOpenRedirect129(k, cur)) return 'open_redirect'; // 129/8353, auch im Zitat
           const c = inspectUrlValue(cur);
-          if (c) return c;
+          if (c && (!quote || c === 'ssrf')) return c; // 135 SSRF auch im Zitat zu
         }
         continue;
       }
-      const c = inspectJson(v, depth + 1, state);
+      const c = inspectJson(v, depth + 1, state, quote);
       if (c) return c;
     }
   }
@@ -1493,7 +1201,7 @@ export async function firewallStatus(env, opts = {}) {
       version: FIREWALL_VERSION, app_version: FLIVANTO_VERSION, // 109/6376
       // 107/6180 ehrlich, kein Absolut: App-Schicht, kein
       // Ersatz fuer Cloudflare-Netzwerkschutz/MFA/Updates.
-      protection_note: 'Starke App-Schicht vor den Handlern, aber kein absoluter Schutz: Netzwerk-DDoS faengt Cloudflare ab, Angriffe mit gueltigem Konto sind nicht zuverlaessig erkennbar.',
+      protection_note: 'Starke App-Schicht, kein absoluter Schutz (Netzwerk-DDoS: Cloudflare).',
       blocked_today: blockedToday, blocked_today_count: blockedToday,
       blocked_total: blockedTotal, blocked_total_count: blockedTotal,
       active_bans: activeBans, active_blocks: activeBans,
@@ -1738,7 +1446,7 @@ async function isTestBotLoginClaim(env, path, parsedBody) {
        WHERE lower(username) IN (${[...wanted].map((_, i) => '?' + (i + 1)).join(',')}) LIMIT 5`)
       .bind(...wanted).all();
     return (rows.results || []).some((u) =>
-      (u.is_test_bot === 1 || u.is_test_bot === '1' || u.is_test_bot === true)
+      flagTrue(u.is_test_bot) // 135 wie Legacy strictFlag: 1/'yes'/2/true
       && wanted.has(String(u.username || '').toLowerCase()));
   } catch { return false; }
 }
@@ -1965,7 +1673,6 @@ export async function firewallGuard(request, env, opts = {}) {
   }
   // --- Body: Kappe je Routenklasse, Content-Type, Muster ---
   const mutation = cls.mutation;
-  const appleCallback = path === 'auth/social/callback/apple' && method === 'POST';
   let bodyBytes = new Uint8Array(0);
   let bodyError = null;
   let parsedBody = null;
@@ -1989,11 +1696,7 @@ export async function firewallGuard(request, env, opts = {}) {
     if (!bodyError && bodyBytes.length) {
       const ctype = (request.headers.get('content-type') || '')
         .split(';')[0].trim().toLowerCase();
-      if (appleCallback) {
-        if (ctype !== 'application/x-www-form-urlencoded') {
-          bodyError = { status: 415, category: 'content_type', code: 'unsupported_media_type', error: 'Bitte JSON senden.' };
-        }
-      } else if (ctype !== 'application/json') {
+      if (ctype !== 'application/json') { // 135 Social-Callback geloescht, kein Form-Exempt
         bodyError = { status: 415, category: 'content_type', code: 'unsupported_media_type', error: 'Bitte JSON senden.' };
       } else {
         try {
@@ -2046,14 +1749,12 @@ export async function firewallGuard(request, env, opts = {}) {
     return block(403, 'bot_ua', 'forbidden', 'Zugriff verweigert.');
   }
 
-  // --- (d) Origin/CSRF fuer Mutationen ---
-  // Apple-Social-Callback kommt per form_post von Apple (eigene
-  // State-/Code-Pruefung im Handler), sonst Same-Origin Pflicht.
+  // --- (d) Origin/CSRF fuer Mutationen: Same-Origin Pflicht.
   // 105/KI8: Haupt-Admin mit gueltiger Session nie Firewall-
   // blockiert, auch nicht per CSRF-Heuristik (Router-Rettung
   // allein reichte nicht, wenn app.js den Guard direkt ruft).
   // Login-Behauptung bleibt CSRF-pflichtig (unauthentifiziert).
-  if (mutation && !appleCallback && !neverBlock && !mainAdmin) {
+  if (mutation && !neverBlock && !mainAdmin) {
     const secFetchSite = (request.headers.get('sec-fetch-site') || '')
       .trim().toLowerCase() || null; // 120/7475 Proxy-Schreibweise
     if (secFetchSite === 'cross-site') {
@@ -2110,9 +1811,12 @@ export async function firewallGuard(request, env, opts = {}) {
   // Angriffsmuster im Body: blocken. Strike nur bei Auth/Admin/
   // Upload (klare Angriffsflaeche); Chat-/Profil-Text kann ein
   // Zitat sein - Block ohne Bann, Moderation entscheidet weiter.
-  const reporter131=isApi&&['report','support/bug-reports'].includes(path);
-  if (parsedBody && !neverBlock && !reporter131) {
-    const category = inspectJson(parsedBody, 0, { nodes: 0 });
+  // 135/8994: Support/Report-Text darf zitieren, Struktur-
+  // Angriffe (Proto/NoSQL/SSRF/Redirect/JSON-Bombe) bleiben
+  // blockiert - vorher war der ganze Body ungeprueft.
+  const reporter135 = isApi && ['report', 'support/bug-reports'].includes(path);
+  if (parsedBody && !neverBlock) {
+    const category = inspectJson(parsedBody, 0, { nodes: 0 }, reporter135);
     if (category) {
       const severe = ['auth', 'admin', 'upload', 'unknown'].includes(routeClass)
         || category === 'proto_pollution' || category === 'json_bomb';

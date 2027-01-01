@@ -3886,12 +3886,45 @@ async function handleChatRoomsInner(request, env, path) {
         && ['list', 'chats', 'inbox', 'threads', 'chatliste',
             'chat-liste', 'conversations'].includes(seg[1]))) // 125/7960
     return fail(410, 'feature_removed',
-      'Diese Chatliste wurde entfernt. Bitte die Chatliste (whatsapp) verwenden.');
+      'Entfernt. Chatliste: whatsapp.');
   // 127/8186: Geloeschte Bereiche auch direkt ehrlich 410
   // statt 404 (Router ist erste Schicht, Handler gleich).
-  if (/^(youtube|you-tube|yt|filter|filters|vorlagen|templates|effects|effekte|videos?|feed|create|videochat|video-chat|videocall|social|oauth|oauth2|sso|upload|studio|shorts|reels|stories|explore|nearby-(users?|people|persons?|profiles?|members?)|(users?|people|profiles?)-nearby|in-der-naehe|umkreis|suchradius|radius|gps|standort|location|koordinaten)\d*$/.test(seg[0] || ''))
-    return fail(410, 'feature_removed',
-      'Entfernt. Im Chat gehen Text und Sprachnachricht.');
+  // 135/8974: alle geloeschten Bereiche auch direkt 410
+  // (yt-music/face-filter/filters-pack/my-feed/fyp/zoom/
+  // teams/webex/social-login/captcha/own-videos/posts/
+  // highlights/comments/media/like + chat-rooms/<gone>).
+  const goneSeg135 = seg[0] === 'chat-rooms' ? seg[1] : seg[0];
+  if (/^(youtube|you-tube|yt|yt-music|ytube|y0utube|youtub3|filter|filters|face-filter|filters-pack|filter-pack|template-pack|vorlagen|templates|effects|effekte|videos?|own-videos|my-videos|feed|my-feed|newsfeed|news-feed|discover-feed|foryou|fyp|create|create-menu|creator|creator-studio|videochat|video-chat|videocall|zoom|zoom-meeting|teams|teams-call|microsoft-teams|google-meet|webex|skype|facetime|social|social-login|oauth|oauth2|oauth-google|sso|google-login|facebook-login|login-google|captcha|turnstile|upload|media|studio|shorts|shorts-app|reels|stories|posts|highlights|comments|like|explore|nearby-(users?|people|persons?|profiles?|members?)|(users?|people|profiles?)-nearby|in-der-naehe|umkreis|suchradius|radius|gps|standort|location|koordinaten)\d*$/.test(goneSeg135 || ''))
+    return fail(410, 'feature_removed', 'Entfernt.');
+  // 135: Gone auch als Segment (me/feed, live/filter,
+  // profile/videos, login/google, ytube-music); Kern
+  // whatsapp/* + friend/match-voice|text bleibt echt.
+  if (!['whatsapp', 'friend-voice', 'match-voice',
+        'friend-text', 'match-text'].includes(seg[0])
+      && (seg.some(x => ['youtube', 'yt', 'filter', 'filters',
+            'feed', 'create', 'videos', 'video', 'posts',
+            'highlights', 'stories', 'reels', 'shorts',
+            'explore', 'studio', 'upload', 'media',
+            'videochat', 'social', 'oauth', 'sso', 'captcha',
+            'zoom', 'skype', 'teams', 'webex', 'comments',
+            'like', 'likes', 'creator', 'templates',
+            'vorlagen'].includes(x)
+            || /^(ytube|youtube|yt)-/.test(x)
+            || /^(google|facebook|apple|tiktok|instagram|microsoft|github|discord|x)-login\d*$/.test(x))
+        || /^(login|auth|signin|sign-in|loginwith|signinwith)-?(google|facebook|apple|tiktok|instagram|microsoft|github|discord|x|social)/.test(seg.join('-'))))
+    return fail(410, 'feature_removed', 'Entfernt.');
+  // 135/8980: Support/Bug + Anruf-Hinweis vor DB/Auth
+  // ehrlich (war 503 ohne DB statt 404/400 mit Weg).
+  if (['support', 'bug', 'bug-reports'].includes(seg[0])
+      || (seg[0] === 'whatsapp'
+        && ['support', 'bug', 'bug-reports'].includes(seg[1])))
+    return fail(404, 'support_not_chat',
+      'Bitte Support in der App nutzen.');
+  if (['call', 'anruf', 'videoanruf'].includes(seg[0])
+      || (seg[0] === 'whatsapp' && ['call', 'anruf',
+        'videoanruf', 'telefon', 'voice-call', 'video-call']
+        .includes(seg[1])))
+    return fail(400, 'call_dating_only', 'Anrufe nur im Dating-Match.');
 
   const TEXT_SEGS = ['text', 'message', 'messages', 'comment',
     'comments', 'image', 'images', 'sticker', 'gif', 'location',
@@ -4081,7 +4114,7 @@ async function handleChatRoomsInner(request, env, path) {
       || (seg[0] === 'whatsapp'
         && ['support', 'bug', 'bug-reports'].includes(seg[1])))
     return fail(404, 'support_not_chat',
-      'Support/Bug-Reports laufen nicht im Chat. Bitte /api/support/bug-reports verwenden.');
+      'Bitte Support in der App nutzen.');
   // 126/8066: Anruf nur Dating-Match (app.js matches/:id/
   // call/*), Gruppe/Einzel/Bot nie - ehrlich 400 statt 404.
   if (['call', 'anruf', 'videoanruf'].includes(seg[0])
@@ -4246,7 +4279,10 @@ async function handleChatRoomsInner(request, env, path) {
         // ausgelieferte Seite (unten), nicht fuer alle
         // Offset-Zeilen - offset=10000 lud sonst 10101 Raeume
         // x 50 Mitglieder in ~200 Queries je Poll.
+        const seenRoom135 = new Set(); // 135 genau 1x je Raum
         for (const r of rows) {
+          if (seenRoom135.has(r.id)) continue;
+          seenRoom135.add(r.id);
           const memberCount = Math.floor(Number(r.member_count) || 0);
           chats.push(waCompact({ type: 'group', id: r.id, room_id: r.id,
             title: ['warn', 'permanent'].includes(classifyText(r.name || '', 'room').action)
@@ -6884,6 +6920,10 @@ async function handleChatRoomsInner(request, env, path) {
           }
         }
       }
+      // 135: genau 1x je Raum-ID (Alt-Mitglieds-Dubletten).
+      { const seen135 = new Set();
+        results = (results || []).filter(r =>
+          !seen135.has(r.id) && seen135.add(r.id)); }
       const hasMore = (results || []).length > limit;
       // Eigenes Recht an den eigenen Client (wie can_moderate_global):
       // is_admin folgt der effektiven Rolle (Admin/Superadmin), damit
