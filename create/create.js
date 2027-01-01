@@ -298,6 +298,9 @@ $('#textInput').addEventListener('input',e=>{$('#editOverlay').textContent=e.tar
 /* ---------- Entwürfe: IndexedDB, nur dieses Gerät ---------- */
 function db(){return new Promise((res,rej)=>{const r=indexedDB.open('flivanto-create',1);
  r.onupgradeneeded=()=>r.result.createObjectStore('drafts',{keyPath:'id'});
+ /* 102 (5693): blockiertes Oeffnen (anderer Tab haelt die DB)
+    darf nicht ewig haengen - ehrlich ablehnen statt Warten. */
+ r.onblocked=()=>rej(new Error('blocked'));
  r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
 function validTrim(){const a=parseFloat(String($('#trimStart').value).replace(',','.'));
  const endRaw=$('#trimEnd').value.trim();
@@ -318,17 +321,24 @@ async function saveDraft(){if(!state.blob&&state.kind!=='text')return toast('Noc
   speed:state.speed,
   at:new Date().toISOString()};
  await new Promise((res,rej)=>{const tx=d.transaction('drafts','readwrite');tx.objectStore('drafts').put(item);
-  tx.oncomplete=res;tx.onerror=()=>rej(tx.error)});toast('Entwurf auf diesem Gerät gespeichert.');return true;
+  /* 102 (5693): Abbruch (Speicher voll/Browser) loest sonst nie
+     auf - Speichern-Knopf bliebe ohne jede Meldung haengen. */
+  tx.oncomplete=res;tx.onerror=()=>rej(tx.error);tx.onabort=()=>rej(tx.error||new Error('abort'))});
+ toast('Entwurf auf diesem Gerät gespeichert.');return true;
  }catch(e){toast('Entwurf konnte nicht gespeichert werden (Geräte-Speicher voll?).');return false}}
-let draftUrls=[];
+let draftUrls=[],draftListSeq=0; // 102 (5693): Doppel-Aufruf-Rennen
 async function listDrafts(){show('draftsView');
+ const seq=++draftListSeq;
  draftUrls.forEach(u=>URL.revokeObjectURL(u));draftUrls=[];
- let d;try{d=await db()}catch(e){$('#draftList').innerHTML='<p class="hint">Entwürfe konnten nicht geladen werden.</p>';return}
+ let d;try{d=await db()}catch(e){if(seq===draftListSeq)$('#draftList').innerHTML='<p class="hint">Entwürfe konnten nicht geladen werden.</p>';return}
+ if(seq!==draftListSeq)return; // neuerer Aufruf baut die Liste
  /* 97 (5193): DB-Fehler beim Lesen liess die Entwurfsliste
     fuer immer leer haengen (Promise loeste nie auf). */
- const items=await new Promise(res=>{const rq=d.transaction('drafts').objectStore('drafts').getAll();
+ const items=await new Promise(res=>{const tx=d.transaction('drafts');
+  const rq=tx.objectStore('drafts').getAll();
   rq.onsuccess=()=>res((Array.isArray(rq.result)?rq.result:[]).sort((a,b)=>b.id-a.id));
-  rq.onerror=()=>res(null)});
+  rq.onerror=()=>res(null);tx.onabort=()=>res(null)}); // 102 (5693)
+ if(seq!==draftListSeq)return;
  if(!items){$('#draftList').innerHTML='<p class="hint">Entwürfe konnten nicht geladen werden.</p>';return}
  const list=$('#draftList');list.innerHTML=items.length?'':'<p class="hint">Noch keine Entwürfe.</p>';
  items.forEach(it=>{const url=it.blob?URL.createObjectURL(it.blob):'';if(url)draftUrls.push(url);const row=document.createElement('div');row.className='draft';
@@ -339,12 +349,23 @@ async function listDrafts(){show('draftsView');
   open.onclick=()=>{setBlob(it.blob||null,it.kind,it.name);state.draftId=it.id;state.soundFile=(it.sound&&!/\.(mp4|webm|mov|mkv|avi|m4v|3gp|3g2|flv|wmv|mpg|mpeg|ts|m2ts|mts|ogv|rm|rmvb|asf|vob|divx)$/i.test(it.sound.name||'')&&(/^audio\//.test(it.sound.type||'')||(!it.sound.type&&/\.(mp3|m4a|m4b|aac|ogg|oga|wav|flac|opus|weba|aiff|aif|wma|amr|caf)$/i.test(it.sound.name||''))))?it.sound:null; // 69 + 101 (5592): kein Video als Sound, aber typ-loser echter Sound wie bei der Auswahl
    $('#descInput').value=it.desc||'';$('#textInput').value=it.text||'';$('#subsInput').value=it.subs||'';
    $('#trimStart').value=it.trimStart||'0';$('#trimEnd').value=it.trimEnd||'';
-   state.speed=it.speed||1;
+   /* 102 (5694): nur echte Stufen, Knopf-Text gleichziehen -
+      sonst zeigte der Knopf 1x, waehrend 2x lief (oder ein
+      alter/kaputter Wert landete als playbackRate im Video). */
+   state.speed=[.5,1,2].includes(+it.speed)?+it.speed:1;syncSpeedBtn();
    /* 100 (5491): alte Filterwerte im Entwurf werden ignoriert */
    openEdit()};
   const del=document.createElement('button');del.type='button';del.className='ghost';del.style.width='auto';del.textContent='Löschen';
-  del.onclick=async()=>{if(!confirm('Entwurf wirklich löschen?'))return;const dd=await db();await new Promise(res=>{const tx=dd.transaction('drafts','readwrite');
-   tx.objectStore('drafts').delete(it.id);tx.oncomplete=res;tx.onerror=res});if(state.draftId===it.id)state.draftId=null;listDrafts()};
+  del.onclick=async()=>{if(!confirm('Entwurf wirklich löschen?'))return;
+   /* 102 (5693): Loesch-Fehler ehrlich melden statt still
+      neu laden (Entwurf stand dann kommentarlos wieder da). */
+   try{const dd=await db();await new Promise((res,rej)=>{
+    const tx=dd.transaction('drafts','readwrite');
+    tx.objectStore('drafts').delete(it.id);
+    tx.oncomplete=res;tx.onerror=()=>rej(tx.error);
+    tx.onabort=()=>rej(tx.error||new Error('abort'))})}
+   catch(e){return toast('Entwurf konnte nicht gelöscht werden. Bitte noch einmal versuchen.')}
+   if(state.draftId===it.id)state.draftId=null;listDrafts()};
   row.append(open,del);list.appendChild(row)})}
 
 /* ---------- YouTube ----------
@@ -1540,7 +1561,10 @@ function ytEmbedLocal(){const pl=$('#ytPlayer');pl.innerHTML='';ytLocalReady=fal
  // Snapshot 58 (1244): enablejsapi nur fuer Ende/Pause-Meldung des
  // lokalen Embeds (Origin unten geprueft), bleibt youtube-nocookie.
  f.src='https://www.youtube-nocookie.com/embed/'+ytCurrent.id+'?rel=0&playsinline=1&autoplay=1&enablejsapi=1&origin='+encodeURIComponent(location.origin)+(ytCurrent.start?'&start='+ytCurrent.start:'');
- f.title=ytCurrent.title||'YouTube-Video';f.loading='lazy';
+ f.title=ytCurrent.title||'YouTube-Video';
+ /* 102 (5699): kein loading=lazy am Player - er entsteht nur per
+    ausdruecklichem Play; lazy verzoegerte den Start, solange die
+    Buehne (Karten-Tipp + Scrollen) noch nicht im Bild war. */
  // Snapshot 56 (KI6): YouTube bleibt in Flivanto - kein Picture-
  // in-Picture-Fenster ueber anderen Apps und per Sandbox keine
  // Popups/Top-Navigation aus dem Embed heraus (Logo-/Titel-Tipp
@@ -2448,7 +2472,10 @@ $('#timerBtn').onclick=e=>{state.timer=state.timer===0?3:state.timer===3?10:0;
  b.setAttribute('aria-label',state.timer?'Timer: '+state.timer+' Sekunden':'Timer aus');
  b.classList.toggle('active',!!state.timer);
  toast(state.timer?'Timer: '+state.timer+' Sek.':'Timer aus')};
-$('#speedBtn').onclick=e=>{state.speed=state.speed>=2?.5:state.speed*2;e.currentTarget.textContent=state.speed+'×';
+function syncSpeedBtn(){const b=$('#speedBtn');if(!b)return; // 102 (5694)
+ b.textContent=state.speed+'×';
+ b.setAttribute('aria-label','Geschwindigkeit '+state.speed+'×')}
+$('#speedBtn').onclick=()=>{state.speed=state.speed>=2?.5:state.speed*2;syncSpeedBtn();
  const v=$('#editVideo');if(v)v.playbackRate=state.speed;toast('Geschwindigkeit '+state.speed+'× (Wiedergabe/Schnitt)')};
 /* 86 (4096): Kein Upload, keine Beispielvideos - eine ins Fenster
    gezogene Datei oeffnet/laedt nichts (Browser wuerde sonst zur
@@ -2479,22 +2506,43 @@ $('#soundBtn').onclick=()=>{const i=document.createElement('input');i.type='file
    ||(!f.type&&/\.(mp3|m4a|m4b|aac|ogg|oga|wav|flac|opus|weba|aiff|aif|wma|amr|caf)$/i.test(f.name||''))); /* 101 (5592) */
   if(f&&!okAudio){state.soundFile=null;
    toast('Nur Sound geht hier – kein Video-Upload in Flivanto. YouTube-Link im Erstellen-Bereich einfügen.');return}
-  state.soundFile=f;toast(state.soundFile?'Sound gewählt: '+state.soundFile.name:'Kein Sound gewählt');
+  /* 102 (5696): leerer/riesiger Sound ehrlich ablehnen - er landet
+     sonst als nutzloser bzw. speicherfressender Entwurf auf dem
+     Geraet (Grenze 100 MB, laengste Aufnahme ist 10 Min.). */
+  if(f&&(!f.size||f.size>100*1048576)){state.soundFile=null;
+   return toast(!f.size?'Sound-Datei ist leer – bitte eine andere wählen.'
+    :'Sound-Datei ist zu groß (über 100 MB) – bitte eine kleinere wählen.')}
+  state.soundFile=f;toast(state.soundFile?'Sound gewählt: '+ytSlice(state.soundFile.name,80):'Kein Sound gewählt'); // 102 (5696): Name gedeckelt
 };i.click()};
+/* 102 (5695): aktive Dauer auch fuer Screenreader (aria-pressed),
+   nicht nur als Farbe - an einer Stelle fuer Chips + Foto-Werkzeug. */
+function syncDurationChips(){$$('#durationChips .chip').forEach(x=>{
+ const on=x.dataset.dur===String(state.duration);
+ x.classList.toggle('active',on);x.setAttribute('aria-pressed',String(on))})}
 $$('#durationChips .chip').forEach(c=>c.onclick=()=>{if(state.recorder&&state.recorder.state==='recording')return toast('Aufnahme läuft – Dauerwechsel geht danach.');
- $$('#durationChips .chip').forEach(x=>x.classList.remove('active'));
- c.classList.add('active');state.duration=c.dataset.dur==='photo'||c.dataset.dur==='text'?c.dataset.dur:+c.dataset.dur});
+ state.duration=c.dataset.dur==='photo'||c.dataset.dur==='text'?c.dataset.dur:+c.dataset.dur;
+ syncDurationChips()});
 $$('.tool').forEach(b=>b.onclick=()=>{const t=b.dataset.tool;
- if(t==='photo'){$$('#durationChips .chip').forEach(x=>x.classList.toggle('active',x.dataset.dur==='photo'));
-  state.duration='photo';startCamera()}
+ if(t==='photo'){state.duration='photo';syncDurationChips();startCamera()} // 102 (5695)
  if(t==='text'){state.draftId=null;setBlob(null,'text');openEdit();$('#textInput').focus()}
  if(t==='autocut'){if(state.blob)openEdit();
   else{toast('Erst ein Video aufnehmen – Schnitt danach hier.');startCamera()}}
  if(t==='subs'){if(state.blob){openEdit();$('#subsInput').focus()}
   else{toast('Erst ein Video aufnehmen – Untertitel danach hier.');startCamera()}}});
 $('#saveDraftBtn').onclick=saveDraft;
+/* 102 (5698): Offline-Dateiname aus Entwurf sicher - kein Pfad,
+   keine Steuerzeichen, kein versteckter/leerer Name, Endung
+   bleibt, Laenge gedeckelt; sonst ehrlicher Standardname. */
+function safeDownloadName(name,kind){
+ const base=String(name||'').split(/[\\/]/).pop()
+  .replace(/[\u0000-\u001f\u007f]/g,'').replace(/^\.+/,'').trim();
+ const m=base.match(/^(.*?)(\.[A-Za-z0-9]{1,8})?$/);
+ const stem=(m&&m[1]||'').trim().slice(0,80).trim();
+ if(!stem)return kind==='image'?'flivanto-foto.jpg':'flivanto-video.webm';
+ return stem+((m&&m[2])||(kind==='image'?'.jpg':'.webm'))}
 $('#downloadBtn').onclick=()=>{if(!state.blob)return toast('Text-Entwurf: nichts zum Herunterladen – Entwurf speichern.');
- const a=document.createElement('a');a.href=state.blobUrl;a.download=String(state.fileName||'flivanto').split(/[\\/]/).pop();a.click()};
+ const a=document.createElement('a');a.href=state.blobUrl;
+ a.download=safeDownloadName(state.fileName,state.kind);a.click()};
 $('#backHubBtn').onclick=()=>backOne(()=>show('hubView'));$('#draftsBtn').onclick=listDrafts;
 $('#draftsBackBtn').onclick=()=>backOne(()=>show('hubView')); // 71 (2543): genau eine Ebene zurueck
 ytInit();

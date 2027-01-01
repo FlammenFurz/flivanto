@@ -1,5 +1,5 @@
 <!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#070714"><meta name="color-scheme" content="dark">
-<title>Flivanto Erstellen</title><link rel="icon" href="/icon.svg?v=97" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon.svg?v=97"><link rel="manifest" href="/manifest.webmanifest"><link rel="stylesheet" href="create.css">
+<title>Flivanto Erstellen</title><link rel="icon" href="/icon.svg?v=98" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon.svg?v=98"><link rel="manifest" href="/manifest.webmanifest"><link rel="stylesheet" href="create.css">
 <style>
 /* Snapshot 86 (4096-4098): Karten ohne Rand, nur Glow;
    Hintergrund statisch/stabil (feste lvh-Hoehe, keine Animation).
@@ -78,9 +78,9 @@ body::before{height:100vh;height:100lvh;animation:none;transform:none;will-chang
   </div>
  </div>
  <div class="chips" id="durationChips">
-  <button type="button" class="chip" data-dur="600">10 Min.</button><button type="button" class="chip" data-dur="180">3 Min.</button>
-  <button type="button" class="chip active" data-dur="60">60 Sek.</button><button type="button" class="chip" data-dur="15">15 Sek.</button>
-  <button type="button" class="chip" data-dur="photo">Foto</button><button type="button" class="chip" data-dur="text">Text</button>
+  <button type="button" class="chip" data-dur="600" aria-pressed="false">10 Min.</button><button type="button" class="chip" data-dur="180" aria-pressed="false">3 Min.</button>
+  <button type="button" class="chip active" data-dur="60" aria-pressed="true">60 Sek.</button><button type="button" class="chip" data-dur="15" aria-pressed="false">15 Sek.</button>
+  <button type="button" class="chip" data-dur="photo" aria-pressed="false">Foto</button><button type="button" class="chip" data-dur="text" aria-pressed="false">Text</button>
  </div>
  <div class="recordRow">
   <button type="button" class="smallBtn" id="draftsCamBtn" title="Entwürfe auf diesem Gerät" aria-label="Entwürfe auf diesem Gerät">▦</button>
