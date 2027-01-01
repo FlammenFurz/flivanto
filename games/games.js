@@ -1,3 +1,32 @@
+// Snapshot 124 (KI3, Aufgaben 7821-7830, Ziel-Version
+// 2027.01.01-120, Refs ?v=120): genau 8 Spiele kein
+// neues (Mensch, Vier gewinnt, Tic-Tac-Toe, Kniffel,
+// Mau-Mau, Domino, Memory, Quiz), Mensch lustig+
+// fluessig, jeder genau EIN Wuerfel am Haus/Figuren,
+// Animationen NIE zeitgleich, Ziel-Tanz dauerhaft,
+// 10s/Werfen-Pflicht/Blitz, Safe-Punkte, Auto-Live
+// quasi live. 124: mensch3d124.js bevorzugt (123/...
+// Aliase bleiben), Wrap/CSS webgl124-on. Kern-Loeschung
+// (Hats bestaetigt): Feed-/Create-/Videochat-Links in
+// games/ komplett raus (Home-Knoepfe + goHome/Feed-Ziel
+// entfernt, Zurueck am Anfang geht zu Live, Shell-Menue
+// ist das einzige Menue), keine Alt-Spiele im Katalog
+// (genau 8), tote Alt-CSS (Spieler-Wuerfel-Karten/
+// Wuerfel-Historie, webgl107, game-card/back-btn/
+// room-btn) entfernt. Repariert: Lang-Sitz-IDs (>64)
+// mit gleichem Praefix verschmolzen zu einem Spieler
+// (nur 1 Wuerfel, Tokens/Scores/Sheets verloren) -
+// jetzt Hash-Schluessel seatKey124 ueberall gleich
+// (Spieler, Tokens, Scores, Sitz-Maps, mySeat, Winner,
+// Takeover sendet weiter die echte Sitz-ID); Fallback-
+// Queue (ohne WebGL) war alte Kopie: onDone-Jobs liefen
+// zeitgleich zur Endpose, Deckel 32 schluckte Scherben/
+// Spruch, Backlog ohne Endposen (jetzt wie mensch3d124:
+// Deckel 64, defer, ehrliche Restzeit, Uhr-Sprung-
+// Deckel, Overflow-Abbruch); ungedeckelte Scans froren
+// das Handy ein (Kniffel preview/last_rolls/Sheet,
+// Quiz answered/answered_seats, Spieler-/Aktions-
+// Listen aller 8 Spiele jetzt gedeckelt).
 // Snapshot 123 (KI3, Aufgaben 7721-7730, Ziel-Version
 // 2027.01.01-119, Refs ?v=119): genau 8 Spiele kein
 // neues, Mensch lustig+fluessig, jeder genau EIN
@@ -1244,14 +1273,14 @@
     if (raw && !Array.isArray(raw) && Array.isArray(raw.cells)) raw = raw.cells;
     if (Array.isArray(raw) && raw.length >= 4) {
       var line = raw.slice(0, 4).map(function (cell) {
-        if (Array.isArray(cell)) return [Number(cell[0]), Number(cell[1])];
+        if (Array.isArray(cell)) return [numOrNull123(cell[0]), numOrNull123(cell[1])]; // 124
         if (cell && typeof cell === 'object') {
           var row = cell.row != null ? cell.row : cell.r != null ? cell.r : cell.y;
           var col = cell.col != null ? cell.col
             : cell.column != null ? cell.column : cell.c != null ? cell.c : cell.x;
-          return [Number(row), Number(col)];
+          return [numOrNull123(row), numOrNull123(col)]; // 124
         }
-        var n = Number(cell);
+        var n = numOrNull123(cell);
         return Number.isInteger(n) && n >= 0 && n < 42
           ? [Math.floor(n / 7), n % 7] : [NaN, NaN];
       });
@@ -1284,13 +1313,13 @@
       (st.vier && st.vier.last_move));
     if (raw == null) return null;
     var row = null, col = null;
-    if (Array.isArray(raw)) { row = Number(raw[0]); col = Number(raw[1]); }
+    if (Array.isArray(raw)) { row = numOrNull123(raw[0]); col = numOrNull123(raw[1]); } // 124
     else if (typeof raw === 'object') {
       col = raw.column != null ? raw.column : raw.col != null ? raw.col : raw.x;
       row = raw.row != null ? raw.row : raw.r != null ? raw.r : raw.y;
-      col = col == null ? null : Number(col);
-      row = row == null ? null : Number(row);
-    } else col = Number(raw);
+      col = col == null ? null : numOrNull123(col);
+      row = row == null ? null : numOrNull123(row);
+    } else col = numOrNull123(raw);
     // 122: row=null (nur Spalte bekannt, Altbestand/
     // last_column) bestand >=0/<6 und crashte an
     // board[null]; Bruch-Koordinaten ebenso. Nur Integer.
@@ -1311,13 +1340,13 @@
   // Server-Aktion fuer eine Spalte finden; sonst angenommene
   // Standard-Aktion {id:"drop", body:{column}} (Bericht).
   function c4ActionForColumn(actions, col) {
-    var list = (Array.isArray(actions) ? actions : []).map(function (a) {
+    var list = (Array.isArray(actions) ? actions.slice(0, 64) : []).map(function (a) { // 124
       return typeof a === 'string' ? { id: a } : a;
     }).filter(Boolean);
     var exact = list.find(function (a) {
       var b = a.body || {};
       var v = b.column != null ? b.column : b.col != null ? b.col : b.x;
-      return v != null && Number(v) === col;
+      return v != null && numOrNull123(v) === col; // 124
     });
     if (exact) return exact;
     var generic = list.find(function (a) {
@@ -1489,20 +1518,20 @@
     if (raw && !Array.isArray(raw) && Array.isArray(raw.cells)) raw = raw.cells;
     if (Array.isArray(raw) && raw.length >= 3) {
       var line = raw.slice(0, 3).map(function (cell) {
-        if (Array.isArray(cell)) return [Number(cell[0]), Number(cell[1])];
+        if (Array.isArray(cell)) return [numOrNull123(cell[0]), numOrNull123(cell[1])]; // 124
         if (cell && typeof cell === 'object') {
           var row = cell.row != null ? cell.row : cell.r != null ? cell.r : cell.y;
           var col = cell.col != null ? cell.col
             : cell.column != null ? cell.column : cell.c != null ? cell.c : cell.x;
           if (row == null && col == null &&
               (cell.cell != null || cell.index != null)) {
-            var n0 = Number(cell.cell != null ? cell.cell : cell.index);
+            var n0 = numOrNull123(cell.cell != null ? cell.cell : cell.index); // 124
             return Number.isInteger(n0) && n0 >= 0 && n0 < 9
               ? [Math.floor(n0 / 3), n0 % 3] : [NaN, NaN];
           }
-          return [Number(row), Number(col)];
+          return [numOrNull123(row), numOrNull123(col)]; // 124
         }
-        var n = Number(cell);
+        var n = numOrNull123(cell);
         return Number.isInteger(n) && n >= 0 && n < 9
           ? [Math.floor(n / 3), n % 3] : [NaN, NaN];
       });
@@ -1536,21 +1565,21 @@
       (nest && (nest.last_move || nest.last_cell)));
     if (raw == null) return null;
     var row = null, col = null;
-    if (Array.isArray(raw)) { row = Number(raw[0]); col = Number(raw[1]); }
+    if (Array.isArray(raw)) { row = numOrNull123(raw[0]); col = numOrNull123(raw[1]); } // 124
     else if (typeof raw === 'object') {
       col = raw.column != null ? raw.column : raw.col != null ? raw.col : raw.x;
       row = raw.row != null ? raw.row : raw.r != null ? raw.r : raw.y;
       if (row == null && col == null && (raw.cell != null || raw.index != null)) {
-        var n = Number(raw.cell != null ? raw.cell : raw.index);
+        var n = numOrNull123(raw.cell != null ? raw.cell : raw.index); // 124
         if (Number.isInteger(n) && n >= 0 && n < 9) {
           row = Math.floor(n / 3); col = n % 3;
         }
       } else {
-        col = col == null ? null : Number(col);
-        row = row == null ? null : Number(row);
+        col = col == null ? null : numOrNull123(col);
+        row = row == null ? null : numOrNull123(row);
       }
     } else {
-      var n2 = Number(raw);
+      var n2 = numOrNull123(raw); // 124
       if (Number.isInteger(n2) && n2 >= 0 && n2 < 9) {
         row = Math.floor(n2 / 3); col = n2 % 3;
       }
@@ -1574,7 +1603,7 @@
       if (board[Math.floor(i / 3)][i % 3] == null) free.push(i);
     if (!Array.isArray(raw)) return free;
     var out = [];
-    raw.forEach(function (cell) {
+    raw.slice(0, 64).forEach(function (cell) { // 124
       var n = null;
       if (cell && typeof cell === 'object') {
         if (cell.cell != null) n = numOrNull123(cell.cell); // 123
@@ -1592,7 +1621,7 @@
   // Standard-Aktion {id:"place", body:{cell,row,column}}.
   function tttActionForCell(actions, cell) {
     var row = Math.floor(cell / 3), col = cell % 3;
-    var list = (Array.isArray(actions) ? actions : []).map(function (a) {
+    var list = (Array.isArray(actions) ? actions.slice(0, 64) : []).map(function (a) { // 124
       return typeof a === 'string' ? { id: a } : a;
     }).filter(Boolean);
     function bodyCell(b) {
@@ -1710,7 +1739,7 @@
   }
   // Wertung eines Wurfs in einer Kategorie (Anzeige-Vorschau).
   function kniffelScore(catId, dice) {
-    var d = (Array.isArray(dice) ? dice : []).filter(function (v) {
+    var d = (Array.isArray(dice) ? dice.slice(0, 16) : []).filter(function (v) { // 124
       return Number.isInteger(v) && v >= 1 && v <= 6;
     });
     if (d.length !== 5) return null;
@@ -1751,7 +1780,7 @@
     KNIFFEL_CATS.forEach(function (c) { sheet[c.id] = null; });
     if (!raw || typeof raw !== 'object') return sheet;
     if (Array.isArray(raw)) { // Liste in Kategorie-Reihenfolge oder {category,points}
-      raw.forEach(function (entry, i) {
+      raw.slice(0, 32).forEach(function (entry, i) { // 124
         if (entry && typeof entry === 'object' && !Array.isArray(entry) &&
             (entry.category != null || entry.cat != null || entry.id != null)) {
           var id = kniffelCatId(entry.category != null ? entry.category
@@ -1761,7 +1790,7 @@
       });
       return sheet;
     }
-    Object.keys(raw).forEach(function (k) {
+    Object.keys(raw).slice(0, 32).forEach(function (k) { // 124
       var id = kniffelCatId(k);
       if (id) sheet[id] = kniffelSheetValue(raw[k]);
     });
@@ -1821,7 +1850,7 @@
       // der behaltenen Wuerfel (z. B. [0, 3]).
       if (rawHeld.length < 5 && rawHeld.every(function (v) {
         return Number.isInteger(v) && v >= 0 && v <= 4;
-      })) rawHeld.forEach(function (i) { held[i] = true; });
+      })) rawHeld.slice(0, 16).forEach(function (i) { held[i] = true; }); // 124
       else rawHeld.slice(0, 5).forEach(function (v, i) { held[i] = !!v; });
     }
     var rollsLeft = pick(st.rolls_left, st.rolls_remaining, st.throws_left,
@@ -1850,27 +1879,27 @@
       st.scoresheets, st.sheet, st.sheets, st.categories_by_seat,
       nest.scorecard, nest.scorecards, nest.scoresheet, nest.sheets);
     var sheets = Object.create(null); // 123 Proto-Sitz
-    (players || []).forEach(function (pl, pi) {
+    (players || []).slice(0, 8).forEach(function (pl, pi) { // 124 Scan-Deckel
       var raw = null;
       if (Array.isArray(sheetsRaw)) raw = sheetsRaw[pi];
       else if (sheetsRaw && typeof sheetsRaw === 'object')
-        raw = own123(sheetsRaw, pl.seat) != null ? own123(sheetsRaw, pl.seat) // 123
-          : own123(sheetsRaw, String(pi)) != null ? own123(sheetsRaw, String(pi)) : null;
+        raw = ownSeat124(sheetsRaw, pl, pi); // 124
+        if (raw === undefined) raw = null;
       if (!raw && pl) raw = pl.scorecard || pl.scoresheet || pl.sheet || pl.categories;
       sheets[pl.seat] = kniffelSheetFrom(raw);
     });
     var totalsRaw = pick(st.totals, st.total_by_seat, nest.totals);
     var bonusRaw = pick(st.upper_bonus, st.bonus_by_seat, nest.upper_bonus);
     var totals = Object.create(null), bonuses = Object.create(null); // 123
-    (players || []).forEach(function (pl, pi) {
+    (players || []).slice(0, 8).forEach(function (pl, pi) { // 124 Scan-Deckel
       var t = Array.isArray(totalsRaw) ? totalsRaw[pi]
-        : totalsRaw && typeof totalsRaw === 'object' ? own123(totalsRaw, pl.seat) : null; // 123
+        : totalsRaw && typeof totalsRaw === 'object' ? ownSeat124(totalsRaw, pl, pi) : null; // 124
       // Engine: totals[seat] = {upper, upper_bonus, lower, total, filled}
       var tVal = t && typeof t === 'object' ? t.total : t;
       totals[pl.seat] = tVal == null || numOrNull123(tVal) == null // 123
         ? kniffelSheetTotal(sheets[pl.seat]) : numOrNull123(tVal); // 123
       var b = Array.isArray(bonusRaw) ? bonusRaw[pi]
-        : bonusRaw && typeof bonusRaw === 'object' ? own123(bonusRaw, pl.seat) // 123
+        : bonusRaw && typeof bonusRaw === 'object' ? ownSeat124(bonusRaw, pl, pi) // 124
         : t && typeof t === 'object' ? t.upper_bonus : null;
       bonuses[pl.seat] = b == null || numOrNull123(b) == null // 123
         ? kniffelBonus(sheets[pl.seat]) : numOrNull123(b); // 123
@@ -1878,7 +1907,7 @@
     var legalRaw = pick(st.legal_categories, st.open_categories,
       nest.legal_categories, nest.open_categories);
     var legalCats = Array.isArray(legalRaw)
-      ? legalRaw.map(kniffelCatId).filter(Boolean) : null;
+      ? legalRaw.slice(0, 32).map(kniffelCatId).filter(Boolean) : null; // 124
     var lastRoll = pick(st.last_roll, st.last_throw, nest.last_roll, null);
     var lastScore = pick(st.last_score, st.last_entry, nest.last_score, null);
     // Engine-View: preview (Punkte je Kategorie), can_roll/can_score,
@@ -1886,25 +1915,30 @@
     var previewRaw = pick(nest.preview, st.preview, null);
     var preview = Object.create(null); // 123
     if (previewRaw && typeof previewRaw === 'object')
-      Object.keys(previewRaw).forEach(function (key) {
+      Object.keys(previewRaw).slice(0, 32).forEach(function (key) { // 124
         var id = kniffelCatId(key);
         if (id && Number.isFinite(Number(previewRaw[key])))
           preview[id] = Number(previewRaw[key]);
       });
     var lastDice = Object.create(null); // 123 Proto-Sitz crashte .join
     var byPlayer = pick(st.dice_by_player, nest.dice_by_player, null);
-    if (Array.isArray(byPlayer)) byPlayer.forEach(function (e) {
+    if (Array.isArray(byPlayer)) byPlayer.slice(0, 16).forEach(function (e) { // 124
       if (e && e.seat != null && Array.isArray(e.dice) &&
-          e.dice.every(function (v) { return v >= 1 && v <= 6; }))
-        lastDice[e.seat] = e.dice.slice();
+          e.dice.length <= 5 &&
+          e.dice.every(function (v) { return v >= 1 && v <= 6; })) {
+        var dk124 = seatKey124(e.seat); // 124
+        if (dk124) lastDice[dk124] = e.dice.slice();
+      }
     });
     var lastRollsRaw = pick(st.last_rolls, nest.last_rolls, null);
     if (lastRollsRaw && typeof lastRollsRaw === 'object' && !Array.isArray(lastRollsRaw))
-      Object.keys(lastRollsRaw).forEach(function (seat) {
+      Object.keys(lastRollsRaw).slice(0, 16).forEach(function (seat) { // 124
         var e = lastRollsRaw[seat];
-        if (e && Array.isArray(e.dice) &&
-            e.dice.every(function (v) { return v >= 1 && v <= 6; }))
-          lastDice[seat] = e.dice.slice();
+        if (e && Array.isArray(e.dice) && e.dice.length <= 5 &&
+            e.dice.every(function (v) { return v >= 1 && v <= 6; })) {
+          var dk124 = seatKey124(seat); // 124
+          if (dk124) lastDice[dk124] = e.dice.slice();
+        }
       });
     return { dice: dice, held: held, heldKnown: heldKnown, hasDice: hasDice,
       rollsLeft: rollsLeft, rollsUsed: rollsUsed, phase: phase,
@@ -2048,11 +2082,11 @@
     var countsRaw = pick(st.hand_counts, st.handCounts, nest.hand_counts,
       nest.handCounts);
     var counts = Object.create(null); // 123 Proto-Sitz
-    (players || []).forEach(function (pl, pi) {
+    (players || []).slice(0, 8).forEach(function (pl, pi) { // 124 Scan-Deckel
       var v = null;
       if (Array.isArray(countsRaw)) v = countsRaw[pi];
       else if (countsRaw && typeof countsRaw === 'object')
-        v = own123(countsRaw, pl.seat) != null ? own123(countsRaw, pl.seat) : own123(countsRaw, String(pi)); // 123
+        v = ownSeat124(countsRaw, pl, pi); // 124
       if (v == null && pl)
         v = pl.hand_count != null ? pl.hand_count
           : pl.card_count != null ? pl.card_count : pl.cards_count;
@@ -2122,7 +2156,7 @@
   // Vertrags-Aktion play_card/draw_card/pass.
   function mauActionFor(actions, kind, card, wish) {
     var ids = MAU_ACTION_IDS[kind] || [];
-    var list = (Array.isArray(actions) ? actions : []).filter(function (a) {
+    var list = (Array.isArray(actions) ? actions.slice(0, 64) : []).filter /* 124 */(function (a) {
       return a && ids.indexOf(String(a.id).toLowerCase()) >= 0;
     });
     var exact = list.find(function (a) {
@@ -2317,11 +2351,11 @@
     var countsRaw = pick(st.hand_counts, st.handCounts, st.tile_counts,
       nest.hand_counts, nest.handCounts, nest.tile_counts);
     var counts = Object.create(null); // 123 Proto-Sitz
-    (players || []).forEach(function (pl, pi) {
+    (players || []).slice(0, 8).forEach(function (pl, pi) { // 124 Scan-Deckel
       var v = null;
       if (Array.isArray(countsRaw)) v = countsRaw[pi];
       else if (countsRaw && typeof countsRaw === 'object')
-        v = own123(countsRaw, pl.seat) != null ? own123(countsRaw, pl.seat) : own123(countsRaw, String(pi)); // 123
+        v = ownSeat124(countsRaw, pl, pi); // 124
       if (v == null && pl)
         v = pl.hand_count != null ? pl.hand_count
           : pl.tile_count != null ? pl.tile_count : pl.tiles_count;
@@ -2432,7 +2466,7 @@
   // sonst die Vertrags-Aktion place_tile/draw_tile/pass.
   function dominoActionFor(actions, kind, tile, side) {
     var ids = DOMINO_ACTION_IDS[kind] || [];
-    var list = (Array.isArray(actions) ? actions : []).filter(function (a) {
+    var list = (Array.isArray(actions) ? actions.slice(0, 64) : []).filter /* 124 */(function (a) {
       return a && ids.indexOf(String(a.id).toLowerCase()) >= 0;
     });
     function bodyTile(a) {
@@ -2676,7 +2710,7 @@
           // Verdecktes Motiv verwerfen: nie anzeigen, nie im DOM.
           motif: faceUp ? memoryMotif(rawSymbol) : null,
           faceUp: faceUp, matched: matched,
-          ownerSeat: seatText123(pick(c.owner_seat, c.ownerSeat, // 123
+          ownerSeat: seatKey124(pick(c.owner_seat, c.ownerSeat, // 124
             c.matched_by, c.found_by, c.owner, null))
         };
       });
@@ -2697,12 +2731,11 @@
       nest.pair_counts, st.scores, st.points, nest.scores, nest.points);
     var pointsRaw = pick(st.scores, st.points, nest.scores, nest.points);
     var scores = Object.create(null), points = Object.create(null); // 123
-    (players || []).forEach(function (pl, pi) {
+    (players || []).slice(0, 8).forEach(function (pl, pi) { // 124 Scan-Deckel
       var v = null;
       if (Array.isArray(scoresRaw)) v = scoresRaw[pi];
       else if (scoresRaw && typeof scoresRaw === 'object')
-        v = own123(scoresRaw, pl.seat) != null ? own123(scoresRaw, pl.seat) // 123
-          : own123(scoresRaw, String(pi));
+        v = ownSeat124(scoresRaw, pl, pi); // 124
       if (v && typeof v === 'object')
         v = pick(v.pairs, v.score, v.points, v.count);
       if (v == null && pl)
@@ -2712,8 +2745,7 @@
       var pv = null;
       if (Array.isArray(pointsRaw)) pv = pointsRaw[pi];
       else if (pointsRaw && typeof pointsRaw === 'object')
-        pv = own123(pointsRaw, pl.seat) != null ? own123(pointsRaw, pl.seat) // 123
-          : own123(pointsRaw, String(pi));
+        pv = ownSeat124(pointsRaw, pl, pi); // 124
       points[pl.seat] = intOrNull(pv);
     });
     var legalRaw = pick(st.legal_cards, st.legalCards, st.legal_indices,
@@ -2804,7 +2836,7 @@
   // bevorzugen (Body uebernehmen, fehlende Felder ergaenzen),
   // sonst die Vertrags-Aktion flip_card {index}.
   function memoryActionFor(actions, index) {
-    var list = (Array.isArray(actions) ? actions : []).filter(function (a) {
+    var list = (Array.isArray(actions) ? actions.slice(0, 64) : []).filter /* 124 */(function (a) {
       return a && MEMORY_ACTION_IDS.indexOf(String(a.id).toLowerCase()) >= 0;
     });
     function bodyIndex(a) {
@@ -2850,7 +2882,7 @@
     if (isMatch) {
       var again = !finished && room.state &&
         room.state.turn_seat != null && seat != null &&
-        seatText123(room.state.turn_seat) === seatText123(seat); // 123
+        seatKey124(room.state.turn_seat) === seatKey124(seat); // 124
       return '🧠 ' + who + ' hat ein Paar gefunden: ' + motifTxt +
         ' ×2 – +' + (mem.pointsPerPair || 10) +
         ' Punkte! Karten bleiben offen' +
@@ -2992,13 +3024,13 @@
     // Punkte / richtige Antworten / Serien je Sitz.
     function seatValues(rawList, playerFields) {
       var out = Object.create(null); // 123 Proto-Sitz
-      (players || []).forEach(function (pl, pi) {
+      (players || []).slice(0, 8).forEach(function (pl, pi) { // 124 Scan-Deckel
         var v = null;
         for (var r = 0; r < rawList.length && v == null; r++) {
           var raw = rawList[r];
           if (Array.isArray(raw)) v = raw[pi];
           else if (raw && typeof raw === 'object')
-            v = own123(raw, pl.seat) != null ? own123(raw, pl.seat) : own123(raw, String(pi)); // 123
+            v = ownSeat124(raw, pl, pi); // 124
           if (v && typeof v === 'object')
             v = quizPick(v.score, v.points, v.correct, v.count, v.value);
         }
@@ -3022,16 +3054,15 @@
       nest.answers_given, nest.results);
     var answeredSeatsRaw = quizPick(st.answered_seats, nest.answered_seats);
     var answered = Object.create(null); // 123
-    (players || []).forEach(function (pl, pi) {
+    (players || []).slice(0, 8).forEach(function (pl, pi) { // 124 Scan-Deckel
       var entry = null;
       if (Array.isArray(answeredRaw))
-        entry = answeredRaw.find(function (e) {
+        entry = answeredRaw.slice(0, 64).find(function (e) { // 124
           return e && typeof e === 'object' &&
-            seatText123(quizPick(e.seat, e.player_seat, '')) === seatText123(pl.seat); // 123
+            seatKey124(quizPick(e.seat, e.player_seat, '')) === seatKey124(pl.seat); // 124
         }) || answeredRaw[pi];
       else if (answeredRaw && typeof answeredRaw === 'object')
-        entry = own123(answeredRaw, pl.seat) != null ? own123(answeredRaw, pl.seat) // 123
-          : own123(answeredRaw, String(pi));
+        entry = ownSeat124(answeredRaw, pl, pi); // 124
       var has = false, choice = null, correct = null, gained = null;
       if (entry != null && entry !== false) {
         has = true;
@@ -3047,8 +3078,8 @@
         } else choice = quizAnswerIndex(entry, answers);
       }
       if (Array.isArray(answeredSeatsRaw) &&
-          answeredSeatsRaw.some(function (s) {
-            return String(s) === String(pl.seat);
+          answeredSeatsRaw.slice(0, 64).some(function (s) { // 124
+            return seatKey124(s) === seatKey124(pl.seat);
           })) has = true;
       if (pl && (quizBool(pl.answered) || quizBool(pl.has_answered)))
         has = true;
@@ -3143,7 +3174,7 @@
   // Vertrags-Aktion answer {answer_index}.
   function quizActionFor(actions, answer) {
     var idx = answer && typeof answer === 'object' ? answer.index : answer;
-    var list = (Array.isArray(actions) ? actions : []).filter(function (a) {
+    var list = (Array.isArray(actions) ? actions.slice(0, 64) : []).filter /* 124 */(function (a) {
       return a && QUIZ_ACTION_IDS.indexOf(String(a.id).toLowerCase()) >= 0;
     });
     function bodyIndex(a) {
@@ -3410,6 +3441,46 @@
       Object.prototype.hasOwnProperty.call(obj, key)
       ? obj[key] : undefined;
   }
+  // 124: Sitz-Schluessel (wie mensch3d124 seatKey124).
+  // Sitz-IDs >64 Zeichen wurden ueberall auf 64 gekuerzt:
+  // zwei Spieler mit gleichem 64er-Praefix verschmolzen
+  // zu einem (Dedupe), der zweite verschwand samt
+  // Wuerfel/Figuren, und Token-/Score-Keys (ungekuerzt)
+  // passten nie zum gekuerzten Spieler-Sitz. Jetzt
+  // Praefix+Hash+Laenge (<=64, idempotent).
+  function seatKey124(v) {
+    if (typeof v === 'number' && isFinite(v)) return String(v);
+    if (typeof v !== 'string') return null;
+    var t = stripDirty101(v);
+    if (!t) return null;
+    if (t.length <= 64 && !/^~124~/.test(t)) return t;
+    if (/^~124~[\s\S]{0,38}~[0-9a-z]+~[0-9a-z]+~\d+$/.test(t) &&
+        t.length <= 64) return t;
+    var h1 = 2166136261, h2 = 5381;
+    for (var i = 0; i < t.length; i++) {
+      var c = t.charCodeAt(i);
+      h1 ^= c; h1 = Math.imul(h1, 16777619);
+      h2 = (Math.imul(h2, 33) ^ c) >>> 0;
+    }
+    var pre = t.slice(0, 38);
+    var last = pre.charCodeAt(pre.length - 1);
+    if (last >= 0xD800 && last <= 0xDBFF) pre = pre.slice(0, -1);
+    return '~124~' + pre + '~' + (h1 >>> 0).toString(36) +
+      '~' + h2.toString(36) + '~' + t.length;
+  }
+  // 124: Sitz-Map-Lookup roh/Schluessel/Index (Altbestand
+  // mit Lang-ID als Key trifft den Schluessel-Spieler).
+  function ownSeat124(obj, pl, pi) {
+    if (!obj || typeof obj !== 'object' || !pl) return undefined;
+    var v = own123(obj, pl.seat);
+    if (v != null) return v;
+    var k = seatKey124(pl.seat);
+    if (k && k !== pl.seat) {
+      v = own123(obj, k);
+      if (v != null) return v;
+    }
+    return own123(obj, String(pi));
+  }
   // Snapshot 100: zentraler Spielstand-Sanitizer. Kaputte
   // Einzelwerte (players:[null], actions:[null], Figur-
   // Position -2/3.5, Wuerfel 3.5) liessen Spiele abstuerzen,
@@ -3437,7 +3508,7 @@
     list.slice(0, 64).forEach(function (pl) {
       if (!pl || typeof pl !== 'object' || Array.isArray(pl)) return;
       if (typeof pl.seat !== 'string' && typeof pl.seat !== 'number') return;
-      var seat = stripDirty101(String(pl.seat)).slice(0, 64);
+      var seat = seatKey124(pl.seat); // 124 Hash statt Kuerzung
       if (!seat || seen[seat] || out.length >= 8) return;
       seen[seat] = true;
       var cp = Object.assign({}, pl, { seat: seat });
@@ -3457,7 +3528,7 @@
       return pl && typeof pl === 'object' && !Array.isArray(pl);
     }).slice(0, 200).map(function (pl) {
       var cp = Object.assign({}, pl);
-      if ('seat' in cp) cp.seat = seatText123(cp.seat);
+      if ('seat' in cp) cp.seat = seatKey124(cp.seat); // 124
       if ('score' in cp) cp.score = numOrNull123(cp.score);
       ['name', 'display_name', 'username'].forEach(function (k) {
         if (cp[k] != null) cp[k] = capText100(cp[k], 80);
@@ -3502,7 +3573,11 @@
           continue;
         if (++nScore117 > 16) break;
         var n = numOrNull123(st.scores[k]); // 123
-        scores[k] = st.scores[k] != null && n != null && isFinite(n)
+        // 124: Key als Sitz-Schluessel (Lang-ID traf sonst
+        // nie den Spieler), Doppel-Schluessel: erster gewinnt.
+        var sk124 = seatKey124(k);
+        if (!sk124 || sk124 in scores) continue;
+        scores[sk124] = st.scores[k] != null && n != null && isFinite(n)
           ? Math.max(-1000000000, Math.min(1000000000, n)) : null;
       }
       out.scores = scores;
@@ -3515,7 +3590,9 @@
           continue;
         if (++nTok117 > 8) break;
         var arr = Array.isArray(st.tokens[k2]) ? st.tokens[k2] : [];
-        tokens[k2] = arr.slice(0, 4).map(function (pos) {
+        var tk124 = seatKey124(k2); // 124 s. scores
+        if (!tk124 || tk124 in tokens) continue;
+        tokens[tk124] = arr.slice(0, 4).map(function (pos) {
           return Number.isInteger(pos) && pos >= -1 && pos <= 43
             ? pos : -1;
         });
@@ -3528,14 +3605,87 @@
     ['turn_seat', 'winner_seat', 'dice_seat', 'current_seat',
      'opening_seat', 'host_seat', 'my_seat', 'last_seat']
       .forEach(function (k) {
-        if (k in st) out[k] = seatText123(st[k]);
+        if (k in st) out[k] = seatKey124(st[k]); // 124
       });
     if (st.winner != null && typeof st.winner !== 'object')
-      out.winner = seatText123(st.winner);
+      out.winner = seatKey124(st.winner); // 124
     else if (st.winner && typeof st.winner === 'object' &&
         !Array.isArray(st.winner))
       out.winner = Object.assign({}, st.winner,
-        { seat: seatText123(st.winner.seat) });
+        { seat: seatKey124(st.winner.seat) }); // 124
+    // 124: Sitz-Maps + Sitz-Felder in Alt-Schreibweisen
+    // und verschachtelten Spiel-Objekten auf den Sitz-
+    // Schluessel abbilden (Lang-ID-Keys trafen sonst nie
+    // den Spieler: Sheets/Counts/Scores/Answered leer).
+    // Gedeckelt, ohne Prototyp, Original bleibt heil.
+    (function remapSeatMaps124() {
+      var MAPS124 = ['points', 'pairs', 'pair_counts',
+        'scorecard', 'scorecards', 'scoresheet',
+        'scoresheets', 'sheet', 'sheets',
+        'categories_by_seat', 'totals', 'total_by_seat',
+        'upper_bonus', 'bonus_by_seat', 'hand_counts',
+        'handCounts', 'tile_counts', 'counts',
+        'correct_counts', 'streaks', 'player_answers',
+        'answers_by_seat', 'answered', 'answers_given',
+        'dice_by_seat', 'diceBySeat', 'last_dice_by_seat'];
+      var OBJS124 = ['last_move', 'auto_move',
+        'system_move', 'timeout_move', 'blitz_move',
+        'last_roll', 'last_throw'];
+      function remapMap124(raw) {
+        if (!raw || typeof raw !== 'object' ||
+            Array.isArray(raw)) return raw;
+        var m = Object.create(null), n = 0;
+        for (var k in raw) {
+          if (!Object.prototype.hasOwnProperty.call(raw, k))
+            continue;
+          if (++n > 16) break;
+          var key = seatKey124(k);
+          if (key && !(key in m)) m[key] = raw[k];
+        }
+        return m;
+      }
+      function remapObj124(raw) {
+        if (!raw || typeof raw !== 'object' ||
+            Array.isArray(raw)) return raw;
+        var o = Object.assign({}, raw);
+        if ('seat' in o) o.seat = seatKey124(o.seat);
+        if ('player_seat' in o)
+          o.player_seat = seatKey124(o.player_seat);
+        return o;
+      }
+      function remapLevel124(src, dst) {
+        MAPS124.forEach(function (f) {
+          if (f in src) dst[f] = remapMap124(src[f]);
+        });
+        OBJS124.forEach(function (f) {
+          if (f in src) dst[f] = remapObj124(src[f]);
+        });
+        if (Array.isArray(src.answered_seats))
+          dst.answered_seats = src.answered_seats
+            .slice(0, 16).map(seatKey124);
+        if (Array.isArray(src.last_rolls))
+          dst.last_rolls = src.last_rolls.slice(0, 16)
+            .map(remapObj124);
+        else if (src.last_rolls &&
+            typeof src.last_rolls === 'object')
+          dst.last_rolls = remapMap124(src.last_rolls);
+        if (Array.isArray(src.dice_by_player))
+          dst.dice_by_player = src.dice_by_player
+            .slice(0, 16).map(remapObj124);
+      }
+      remapLevel124(st, out);
+      ['ludo', 'kniffel', 'yahtzee', 'mau_mau', 'mau-mau',
+       'mau', 'domino', 'memory', 'quiz'].forEach(
+        function (nestKey) {
+          var nest = st[nestKey];
+          if (nest && typeof nest === 'object' &&
+              !Array.isArray(nest)) {
+            var copy = Object.assign({}, nest);
+            remapLevel124(nest, copy);
+            out[nestKey] = copy;
+          }
+        });
+    })();
     ['phase', 'status', 'type', 'game_type'].forEach(function (k) {
       if (k in st) out[k] = cleanText99(st[k]).slice(0, 64);
     });
@@ -3875,7 +4025,7 @@
     // eine laufende Aufnahme (Geist-Audio/-Mikrofon).
     stopSpeak91();
     pauseVoiceAudios91();
-    abortVoiceRecording91('du bist zu Home/Live gewechselt');
+    abortVoiceRecording91('du bist zu Live gewechselt'); // 124
     if (parent !== window) parent.postMessage(msg, location.origin);
     else location.href = path;
   }
@@ -3883,7 +4033,10 @@
   // den applyHash dort kennt). In der Shell geht nur die Nachricht –
   // die Shell kennt kein Hash-Ziel, das wird hier nicht vorgetäuscht.
   function goLive() { go('flivanto:open-live', '../live/index.html#games'); }
-  function goHome() { go('flivanto:open-feed', '../feed/index.html'); }
+  // 124 Kern-Loeschung: kein Feed-/Create-/Videochat-
+  // Link und kein doppeltes Menue in games/ (Home-
+  // Knoepfe + goHome entfernt). Das Shell-Menue ist das
+  // einzige Menue; Zurueck am Anfang geht zu Live.
 
   // 224: Deep-Link #spiel=<id> öffnet direkt die Detail-Ansicht und
   // steht im kopierten Text. Ungültige IDs werden ehrlich ignoriert.
@@ -4213,7 +4366,7 @@
           backStack71.push(it); backOpenItem71(it);
         }
         if (st.depth === 0 && !backShellSent71) {
-          backShellSent71 = true; goHome(); // dann Shell
+          backShellSent71 = true; goLive(); // 124 dann Live
         }
       } else {
         var restored = false;
@@ -4365,8 +4518,7 @@
   window.FLIVANTO_GAMES_ROOM.ruleTypes = Object.keys(RULES);
   window.FLIVANTO_GAMES_ROOM.shortTypes = Object.keys(SHORT);
 
-  $('backHome').onclick = goHome;
-  $('backHome2').onclick = goHome;
+  // 124: keine Home-Knoepfe mehr (doppeltes Menue/Feed).
   $('reloadCatalog').onclick = function () { location.reload(); };
   // 226: Ein Reset für Leerzustand und Tools-Zeile.
   function resetFilters(focusSearch) {
@@ -4974,7 +5126,7 @@
     var seats98 = Object.create(null); // Snapshot 101: kein Proto-Sitz
     [room && room.players, st && st.players].forEach(function (list98) {
       if (Array.isArray(list98)) list98.forEach(function (p98) {
-        var sk98 = p98 && seatText123(p98.seat); // 123
+        var sk98 = p98 && seatKey124(p98.seat); // 124
         if (sk98 != null) seats98[sk98] = true;
       });
     });
@@ -4991,7 +5143,7 @@
     var seen102 = Object.create(null), out102 = [];
     raw98.forEach(function (r98) {
       var rSeat102 = r98 && typeof r98 === 'object'
-        ? seatText123(r98.seat) : null; // 123 Junk-Sitz
+        ? seatKey124(r98.seat) : null; // 124 Junk-Sitz
       if (out102.length >= 8 || rSeat102 == null ||
           !seats98[rSeat102] || seen102[rSeat102]) return;
       seen102[rSeat102] = true;
@@ -5016,8 +5168,8 @@
       var w98 = cands98[i98];
       if (typeof w98 === 'string' || typeof w98 === 'number')
         w98 = { seat: w98 };
-      if (w98 && typeof w98 === 'object' && seatText123(w98.seat) != null && // 123
-          seats98[seatText123(w98.seat)]) return w98;
+      if (w98 && typeof w98 === 'object' && seatKey124(w98.seat) != null && // 124
+          seats98[seatKey124(w98.seat)]) return w98;
     }
     return null;
   }
@@ -5180,10 +5332,10 @@
       var aiM102 = !!m.is_ai;
       var keyM102 = aiM102
         ? 'ai:' + (cleanText99(m.ai_slot).slice(0, 64) ||
-            cleanText99(m.seat).slice(0, 64) || idxM102)
+            seatKey124(m.seat) || idxM102) // 124
         : seatText123(m.user_id) != null ? 'u:' + seatText123(m.user_id) // 123
-        : cleanText99(m.seat)
-          ? 's:' + cleanText99(m.seat).slice(0, 64)
+        : seatKey124(m.seat)
+          ? 's:' + seatKey124(m.seat) // 124 Lang-Sitze getrennt
           : 'i:' + idxM102;
       if (seenM102[keyM102]) return;
       seenM102[keyM102] = true;
@@ -5224,7 +5376,12 @@
         kind: ai ? 'ai' : 'human', is_ai: ai,
         aiIndex: ai ? aiIdx++ : null,
         spectator: m.role === 'spectator', isHost: !!m.is_host,
-        seat: cleanText99(m.seat).slice(0, 64) || null,
+        seat: seatKey124(m.seat), // 124 Schluessel-Form
+        // 124: echte Sitz-ID nur fuer Takeover an den
+        // Server (Schluessel kennt der Server nicht).
+        seatRaw124: typeof m.seat === 'string' ||
+            typeof m.seat === 'number'
+          ? String(m.seat).slice(0, 512) : null,
         aiSlot: cleanText99(m.ai_slot).slice(0, 64) || null,
         // Snapshot 96: kaputte Server-Zahl = keine Zahl,
         // nie 'NaN Punkte' in der Spielerliste.
@@ -5269,15 +5426,13 @@
       // 123: Winner nur Sitz-Text oder {seat}-Objekt
       winner: (function (w123) {
         if (w123 && typeof w123 === 'object' && !Array.isArray(w123))
-          return Object.assign({}, w123, { seat: seatText123(w123.seat) });
-        return seatText123(w123);
+          return Object.assign({}, w123, { seat: seatKey124(w123.seat) }); // 124
+        return seatKey124(w123); // 124
       })(r.winner != null ? r.winner
         : (r.state && r.state.winner != null
           ? r.state.winner : null)),
       round: r.round == null ? (r.state && r.state.round) : r.round,
-      mySeat: typeof r.my_seat === 'string' ||
-          typeof r.my_seat === 'number'
-        ? String(r.my_seat).slice(0, 64) || null : null };
+      mySeat: seatKey124(r.my_seat) }; // 124 Sitz 0 bleibt "0"
   }
   function rememberRoom() {
     try {
@@ -5730,7 +5885,7 @@
         (p.score != null ? ' · ' + p.score + ' Punkte' : '') + '</span></span>' +
         (p.kind === 'ai' && canTakeover
           ? (room.status === 'playing' && p.seat
-            ? '<button type="button" class="detailbtn" data-takeover-seat="' + esc(p.seat) +
+            ? '<button type="button" class="detailbtn" data-takeover-seat="' + esc(p.seatRaw124 || p.seat) + // 124 echte ID
               '" data-focus-key="takeover-' + esc(p.seat) + '" data-takeover-bot="' + esc(botName(p)) + '"' +
               (roomBusy ? ' disabled' : '') + '>Platz von ' + esc(botName(p)) +
               ' übernehmen (Punkte/' + seatKeepWord(room.gameType) + ' bleiben)</button>'
@@ -5843,11 +5998,11 @@
   function seatPerson(room, seat, extra) {
     // 121: Sitz-Typ Zahl vs String (turn_seat 0) fand die
     // Person nie = Label "Mitspieler", Bot unerkannt.
-    seat = seatText123(seat); // 123 Junk-Sitz wirft nie
+    seat = seatKey124(seat); // 124 Junk-Sitz wirft nie
     var p = seat == null ? null
       : (Array.isArray(room.players) ? room.players : [])
         .find(function (x) {
-          return x && seatText123(x.seat) === seat; });
+          return x && seatKey124(x.seat) === seat; }); // 124
     if (p) {
       // Ranglisten-/Gewinner-Eintrag darf das Bild mitbringen.
       if (extra && p.kind !== 'ai' && safeAvatarUrl(extra.avatar_url))
@@ -5857,7 +6012,7 @@
     var r = extra || (seat == null ? null
       : (Array.isArray(room.ranking) ? room.ranking : [])
         .find(function (x) {
-          return x && seatText123(x.seat) === seat; }));
+          return x && seatKey124(x.seat) === seat; })); // 124
     if (!r) return null;
     return { name: capText100(r.name, 80),
       username: capText100(r.username, 80) || null, seat: seat,
@@ -5934,7 +6089,8 @@
   // games.js) + Animations-Queue fuer den 2D/CSS-Fallback.
   // Fehlt das Modul, laeuft dieselbe Reihenfolge ueber eine
   // kleine eingebaute Queue (nie zwei Animationen zugleich).
-  var mensch3d120 = window.FlivantoMensch3D123 ||
+  var mensch3d120 = window.FlivantoMensch3D124 || // 124
+    window.FlivantoMensch3D123 ||
     window.FlivantoMensch3D122 ||
     window.FlivantoMensch3D121 ||
     window.FlivantoMensch3D120 ||
@@ -5971,32 +6127,53 @@
   })();
   var animQ107 = mensch3d120 ? mensch3d120.createQueue()
     : (function () {
-        // 115: gleiche Queue-Regeln wie mensch3d115.js
-        // (reentrancy-sicher, ehrliche Restzeit), damit der
-        // 2D-Fallback nie zeitgleich animiert.
+        // 124: gleiche Queue-Regeln wie mensch3d124.js.
+        // Vorher alte Kopie (115): onDone, das einreiht,
+        // startete den naechsten Job MITTEN in der
+        // Endpose (zeitgleich), Deckel 32 schluckte bei
+        // zwei Zuegen Scherben/Spruch, Backlog zaehlte
+        // Endposen nicht, Uhr-Sprung meldete Stunden.
         var jobs = [], running = null, endsAt = 0, timer = null;
-        var overflow111 = [], defer115 = 0;
+        var overflow111 = [], defer115 = 0, overflowGen124 = 0;
         function remainingMs115() {
-          var byEnds = endsAt
-            ? Math.max(0, endsAt - Date.now()) : 0;
-          // 116: Endposen laufen noch = nicht frei.
+          var cap124 = running ? running.ms : 0;
+          for (var ci = 0; ci < jobs.length; ci++)
+            cap124 += jobs[ci].ms;
+          var byEnds = endsAt ? Math.min(cap124,
+            Math.max(0, endsAt - Date.now())) : 0; // 124
           if (!running && !jobs.length)
             return Math.max(byEnds,
               (defer115 > 0 || overflow111.length) ? 1 : 0);
-          var sum = running ? Math.max(0,
-            running.startedAt + running.ms - Date.now()) : 0;
+          var sum = running ? Math.min(running.ms, Math.max(1,
+            running.startedAt + running.ms - Date.now())) : 0;
           for (var i = 0; i < jobs.length; i++)
             sum += jobs[i].ms;
-          return Math.max(byEnds, sum, 1);
+          return Math.min(cap124, Math.max(byEnds, sum, 1));
         }
         function flush111() {
           if (running || jobs.length || defer115 > 0) return;
           var list = overflow111; overflow111 = [];
           if (!list.length) return;
+          var gen124 = overflowGen124;
           defer115++;
-          list.forEach(function (fn) {
-            try { fn(); } catch (e) {} });
+          for (var fi = 0; fi < list.length; fi++) {
+            if (gen124 !== overflowGen124) break; // 124
+            try { list[fi](); } catch (e) {}
+          }
           defer115--;
+          pump();
+        }
+        function finish124(expected) {
+          if (expected && running !== expected) return;
+          if (timer != null) clearTimeout(timer);
+          timer = null;
+          var done = running; running = null;
+          defer115++; // Endpose vor naechstem Job
+          if (done && done.onDone) {
+            try { done.onDone(); } catch (e) {} }
+          defer115--;
+          if (!running && !jobs.length && !overflow111.length)
+            endsAt = 0;
           pump();
         }
         function pump() {
@@ -6011,18 +6188,16 @@
               continue;
             }
             if (running.ms > 0) {
+              var job124 = running;
               timer = setTimeout(function () {
-                timer = null;
-                var done = running; running = null;
-                if (done && done.onDone) {
-                  try { done.onDone(); } catch (e) {} }
-                pump();
-              }, running.ms);
+                finish124(job124); }, running.ms);
               return;
             }
             var done0 = running; running = null;
+            defer115++; // 124 s. finish124
             if (done0.onDone) {
               try { done0.onDone(); } catch (e) {} }
+            defer115--;
             if (defer115 > 0) return;
           }
           if (!running && !jobs.length) {
@@ -6030,29 +6205,32 @@
         }
         return {
           enqueue: function (name, ms, run, onDone) {
-            ms = Math.min(10000,
-              Math.max(0, Math.round(Number(ms) || 0)));
-            if (jobs.length >= 32) {
-              // 117 Overflow gedeckelt wie mensch3d117.js
+            // 124: Junk-ms/-Name wirft nie (Number/String
+            // auf {toString:0} warf in den Render).
+            ms = Math.min(10000, Math.max(0, Math.round(
+              numOrNull123(ms) || 0)));
+            if (jobs.length >= 64) { // 124 wie mensch3d124
               if (onDone && overflow111.length < 32)
                 overflow111.push(onDone);
               return remainingMs115();
             }
             var t = Date.now();
-            var backlog115 = (running || jobs.length)
-              ? remainingMs115() : 0;
+            var backlog115 = (running || jobs.length ||
+              defer115 > 0 || overflow111.length)
+              ? remainingMs115() : 0; // 124 Endposen zaehlen
             endsAt = t + backlog115 + ms;
-            jobs.push({ name: String(name || 'anim').slice(0, 40),
+            jobs.push({ name: (cleanText99(name) || 'anim')
+                .slice(0, 40),
               ms: ms, run: run, onDone: onDone });
             pump();
             return Math.max(0, endsAt - t);
           },
           busy: function () {
-            // 116: auch waehrend Endposen/Overflow busy.
             return !!running || jobs.length > 0 ||
               defer115 > 0 || overflow111.length > 0; },
           remainingMs: remainingMs115,
           clear: function () {
+            overflowGen124++; overflow111 = []; // 124
             var dropped = jobs; jobs = []; endsAt = 0;
             if (timer) clearTimeout(timer); timer = null;
             var was = running; running = null;
@@ -6631,8 +6809,7 @@
         ? x : null; }
     return { kind: blitz ? 'blitz' : timeout ? 'timeout' : 'auto',
       // 119: ohne Sitz nicht dem Spieler am Zug anlasten
-      seat: typeof src.seat === 'string' ||
-          typeof src.seat === 'number' ? src.seat : null,
+      seat: seatKey124(src.seat), // 124
       token: Number.isInteger(token) ? token : null,
       from: pos118(src.from), to: pos118(src.to), // 118
       dice: Number.isInteger(src.dice) ? src.dice
@@ -7031,7 +7208,7 @@
     if (kind === 'ludo') {
       return ludoViewControls() +
         '<div class="board3d-scene view-' + ludoViewMode + '" data-view-kind="ludo">' +
-        '<div class="mensch3d123-wrap mensch3d122-wrap mensch3d121-wrap mensch3d120-wrap mensch3d119-wrap mensch3d118-wrap mensch3d117-wrap mensch3d116-wrap mensch3d115-wrap mensch3d114-wrap mensch3d113-wrap" data-mensch3d123="1" data-mensch3d122="1" data-mensch3d121="1" data-mensch3d120="1" data-mensch3d119="1" data-mensch3d118="1" data-mensch3d117="1" data-mensch3d116="1" data-mensch3d115="1" data-mensch3d114="1" data-mensch3d113="1" aria-hidden="true"></div>' +
+        '<div class="mensch3d124-wrap mensch3d123-wrap mensch3d122-wrap mensch3d121-wrap mensch3d120-wrap mensch3d119-wrap mensch3d118-wrap mensch3d117-wrap mensch3d116-wrap mensch3d115-wrap mensch3d114-wrap mensch3d113-wrap" data-mensch3d124="1" data-mensch3d123="1" data-mensch3d122="1" data-mensch3d121="1" data-mensch3d120="1" data-mensch3d119="1" data-mensch3d118="1" data-mensch3d117="1" data-mensch3d116="1" data-mensch3d115="1" data-mensch3d114="1" data-mensch3d113="1" aria-hidden="true"></div>' +
         '<div class="board3d view-' + ludoViewMode + '" data-board3d="1" style="--tilt:' +
         (ludoViewMode === '3d' ? ludoTilt : 0) + 'deg;transform:' + ludoTransform() + '">' +
         inner + '</div>' + (overlay109 || '') + '</div>';
@@ -8073,7 +8250,7 @@
           Object.keys(saved.bySeat).slice(0, 8).forEach(function (sk) {
             var sv = Number(saved.bySeat[sk]);
             if (Number.isInteger(sv) && sv >= 1 && sv <= 6)
-              ludoDiceHist.bySeat[sk.slice(0, 64)] = sv;
+              ludoDiceHist.bySeat[seatKey124(sk)] = sv; // 124
           });
           ludoDiceHist.list = saved.list.slice(-1).filter(function (e101) { // 108 nur letzter Wurf intern (Dedupe), keine Historie
             return e101 && typeof e101 === 'object' &&
@@ -8081,7 +8258,7 @@
               Number.isInteger(Number(e101.value)) &&
               Number(e101.value) >= 1 && Number(e101.value) <= 6;
           }).map(function (e101) {
-            return { seat: String(e101.seat).slice(0, 64),
+            return { seat: seatKey124(e101.seat), // 124
               value: Number(e101.value) };
           });
         }
@@ -10615,13 +10792,13 @@
       members: cleanPeople100(room.members),
       // 123: Huellen-Skalare (id/mySeat/winner Junk-Objekt
       // warf in String()/Konkatenation aller Render).
-      id: seatText123(room.id), mySeat: seatText123(room.mySeat),
+      id: seatText123(room.id), mySeat: seatKey124(room.mySeat), // 124
       hostId: seatText123(room.hostId),
       winner: room.winner && typeof room.winner === 'object' &&
           !Array.isArray(room.winner)
         ? Object.assign({}, room.winner,
-            { seat: seatText123(room.winner.seat) })
-        : seatText123(room.winner) });
+            { seat: seatKey124(room.winner.seat) }) // 124
+        : seatKey124(room.winner) });
     var box = $('gameActions'), st = room.state;
     if (room.gameType === 'vier-gewinnt') { renderConnect4State(room, me); return; }
     if (room.gameType === 'tic-tac-toe') { renderTicTacToeState(room, me); return; }
@@ -12239,11 +12416,11 @@
     var rawRoom = raw.room_id != null ? raw.room_id
       : raw.game_room_id != null ? raw.game_room_id : raw.roomId;
     if (rawRoom != null && roomId != null &&
-        String(rawRoom) !== String(roomId)) return null;
+        cleanText99(rawRoom) !== cleanText99(roomId)) return null; // 124
     var ai = !!(raw.is_ai || raw.kind === 'ai');
-    var dur = Number(raw.duration_ms != null ? raw.duration_ms
+    var dur = numOrNull123(raw.duration_ms != null ? raw.duration_ms // 124
       : raw.durationMs);
-    return { id: String(id), key: 'v:' + String(id), kind: 'voice',
+    return { id: cleanText99(id), key: 'v:' + cleanText99(id), kind: 'voice', // 124
       is_system: false, is_ai: ai,
       user_id: ai || raw.user_id == null
         ? (raw.sender_id == null ? null : raw.sender_id)
@@ -12687,7 +12864,7 @@
       // (96) - Strings ergaben String-Addition bei 'voll'
       // ('1'+'2'='12'), kaputte Werte 'x Zuschauer'/NaN.
       var int97 = function (v, min97) {
-        var n97 = Number(v);
+        var n97 = numOrNull123(v); // 124 Junk wirft nie
         return isFinite(n97) ? Math.min(1000000, Math.max(min97, Math.floor(n97))) : min97;
       };
       var bots = int97(r.ai_fillers, 0);
@@ -14392,11 +14569,52 @@
           .turn_seat === null &&
         games.length === 8;
     }
+    // Snapshot 124: mensch3d124 + Lang-Sitz/Queue-Regression
+    // (gleicher 64er-Praefix = zwei Spieler, Uhr-Sprung).
+    var ludoOk124 = false;
+    if (mensch3d120) {
+      var plan124 = mensch3d120.planSteps({ dice: true,
+        moves: [{ steps: 6 }], captures: 15, cheer: true,
+        fun: true });
+      var pre124 = 's'.repeat(70);
+      var room124 = normalizeRoom({ id: 'r124',
+        game_type: 'ludo', my_seat: pre124 + 'BBBB',
+        members: [{ seat: pre124 + 'AAAA',
+            display_name: 'A' },
+          { seat: pre124 + 'BBBB', display_name: 'B' }],
+        state: {} });
+      var now124 = 100000, timers124 = [];
+      var q124 = mensch3d120.createQueue({
+        now: function () { return now124; },
+        schedule: function (fn) {
+          timers124.push(fn); return timers124.length; },
+        cancel: function () {} });
+      q124.enqueue('dice', 980, function () {}, function () {});
+      q124.enqueue('hop', 240, function () {}, function () {});
+      now124 -= 3600000; // Uhr springt zurueck
+      ludoOk124 =
+        mensch3d120.version124 === 124 &&
+        mensch3d120.boardDice124 === false &&
+        mensch3d120.touch124.minPx >= 56 &&
+        mensch3d120.touch124.pawnPx >= 56 &&
+        mensch3d120.touch124.destPx >= 56 &&
+        mensch3d120.touch124.dicePx >= 56 &&
+        plan124.steps[0].name === 'dice' &&
+        plan124.steps[plan124.steps.length - 1].name ===
+          'spruch' &&
+        room124.players.length === 2 &&
+        room124.players[0].seat !== room124.players[1].seat &&
+        room124.mySeat === room124.players[1].seat &&
+        q124.remainingMs() <= 1220 &&
+        q124.remainingMs() > 0 &&
+        games.length === 8;
+      q124.clear();
+    }
     var ok = catalogOk && games.length === 8 && ludoOk106 && ludoOk107 &&
       ludoOk109 && ludoOk110 && ludoOk111 && ludoOk112 &&
       ludoOk113 && ludoOk114 && ludoOk115 && ludoOk116 &&
       ludoOk117 && ludoOk118 && ludoOk119 && ludoOk120 &&
-      ludoOk121 && ludoOk122 && ludoOk123 &&
+      ludoOk121 && ludoOk122 && ludoOk123 && ludoOk124 &&
       games[0].type === 'ludo' && games[1].type === 'vier-gewinnt' &&
       games[2].type === 'tic-tac-toe' && games[3].type === 'kniffel' &&
       games[4].type === 'mau-mau' && games[5].type === 'domino' &&
@@ -14419,6 +14637,7 @@
       ludoOk118: ludoOk118, ludoOk119: ludoOk119,
       ludoOk120: ludoOk120, ludoOk121: ludoOk121,
       ludoOk122: ludoOk122, ludoOk123: ludoOk123,
+      ludoOk124: ludoOk124,
       webgl107: mensch3d120 ? mensch3d120.supported() : false,
       turnSeconds106: LUDO_TURN_SECONDS106, c4Ok: c4Ok,
       c4Cols: C4_COLS, c4Rows: C4_ROWS, tttOk: tttOk, tttSize: TTT_SIZE,

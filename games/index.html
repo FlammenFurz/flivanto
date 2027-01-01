@@ -2,10 +2,22 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <meta name="theme-color" content="#07031a">
 <title>Flivanto Spiele-Raum</title>
-<link rel="icon" href="/icon.svg?v=119" type="image/svg+xml">
-<link rel="apple-touch-icon" href="/icon-180.png?v=119">
-<link rel="stylesheet" href="games.css?v=119">
+<link rel="icon" href="/icon.svg?v=120" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon-180.png?v=120">
+<link rel="stylesheet" href="games.css?v=120">
 </head><body>
+<!-- Snapshot 124 (KI3, 7821-7830, Ziel-Version
+     2027.01.01-120): genau 8 Spiele kein neues; Mensch
+     lustig+fluessig, WebGL mensch3d124.js, jeder genau
+     EIN Wuerfel am Haus, Animationen strikt nacheinander,
+     Ziel-Tanz, 10s/Werfen-Pflicht/Blitz, Safe-Punkte,
+     Auto-Live quasi live. Kern-Loeschung: Feed-/Create-/
+     Videochat-Links + doppelte Menues in games/ komplett
+     raus (keine Home-Knoepfe, Shell-Menue ist das einzige
+     Menue, Zurueck am Anfang zu Live), keine Alt-Spiele.
+     Repariert: Lang-Sitz-Verschmelzung, Fallback-Queue
+     zeitgleich, Queue-Uhr-Sprung, ungedeckelte Scans,
+     WebGL-Dispose-Leaks. Alle Refs ?v=120. -->
 <!-- Snapshot 123 (KI3, 7721-7730, Ziel-Version
      2027.01.01-119): genau 8 Spiele kein neues; Mensch
      lustig+fluessig, WebGL mensch3d123.js, jeder genau
@@ -633,7 +645,6 @@
      (Mikrofon aus ohne onstop), Animations-Sperren
      laufen im Hintergrund nicht ab (s. games.js). -->
 <main>
- <button type="button" class="back" id="backHome">← Home</button>
  <p class="hello">🎮 Spiele-Raum</p>
  <h1>Die ersten <span class="grad">8 Spiele</span></h1>
  <p class="sub">Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz – <strong>ohne Stream im Raum</strong> oder im Live. Tippe bei einem Spiel auf <strong>Regeln</strong> für die Erklärung mit Vorschau oder auf <strong>🎮 Raum ohne Live</strong> und spiele direkt los.</p>
@@ -666,7 +677,7 @@
  </section>
  <section class="roompanel" id="roomPanel" aria-label="Spiele-Raum ohne Live">
   <h2>🎮 Raum ohne Live</h2>
-  <p class="roomhint">Raum erstellen und den Code teilen – oder einem öffentlichen Raum / per Code beitreten. Zuschauer-Modus: zusehen und chatten, nicht mitspielen. Echte Räume laufen über den Server und brauchen eine Anmeldung; geht etwas nicht, steht der echte Grund hier. <strong>Handy-Zurück geht immer nur eine Ebene zurück:</strong> im Spiel erst Chat/Overlay schließen, dann zurück zur Raumliste (der Raum läuft weiter), dann erst Home – nie direkt aus der App.</p>
+  <p class="roomhint">Raum erstellen und den Code teilen – oder einem öffentlichen Raum / per Code beitreten. Zuschauer-Modus: zusehen und chatten, nicht mitspielen. Echte Räume laufen über den Server und brauchen eine Anmeldung; geht etwas nicht, steht der echte Grund hier. <strong>Handy-Zurück geht immer nur eine Ebene zurück:</strong> im Spiel erst Chat/Overlay schließen, dann zurück zur Raumliste (der Raum läuft weiter), dann erst zu Live – nie direkt aus der App.</p>
   <div class="roomgrid">
    <label>Spiel
     <select id="roomGame" aria-label="Spiel für den Raum"></select>
@@ -796,19 +807,18 @@
  <p class="hint">❓ <strong>Quiz – 4 Antworten, Timer, Punkte:</strong> Alle beantworten dieselbe Frage gleichzeitig. Eine von <strong>4 Antworten (A–D)</strong> antippen, bevor der <strong>Timer</strong> abläuft – deine Wahl steht dann fest. Richtig gibt <strong>Punkte</strong>, schnell richtig noch mehr. Danach zeigt die <strong>Auflösung</strong> die richtige Antwort grün und wer was gewählt hat, dann kommt die nächste Frage. Wer nach allen Fragen die meisten Punkte hat, gewinnt. Bot Tim/Bot Lisa antwortet sichtbar selbst mit – seine Wahl siehst du in der Auflösung. Oben umschaltbar: <strong>🧊 3D von oben</strong> (Frage-Karte geneigt wie auf dem Tisch) oder <strong>⬜ 2D von oben</strong> (flach) – deine Auswahl wird gemerkt und der Wechsel flackert nicht.</p>
  <p class="hint">👥 Echte Menschen erkennst du am Namen, KI-Mitspieler heißen immer 🤖 z. B. „Bot Tim“ oder „Bot Lisa“ – keine Fake-Menschen. Kommst du in einen Raum, kannst du den Platz eines Bots übernehmen (Knopf am Platz), Punkte und Spielstand des Platzes bleiben und das Spiel läuft weiter. KI-Stärke ist Standard <strong>normal</strong> wie ein normaler Spieler (leicht wählbar, Standard normal, keine überstarke KI). 🏆 Punkte und Rangliste gibt es nur echt im laufenden Spiel. Echte Spieler zeigen ihr Profilbild (wenn sie eins haben), Zuschauer auch – Bots haben nie ein Foto, sondern immer das Roboter-Zeichen 🤖.</p>
  </details>
- <button type="button" class="back bottom" id="backHome2">← Zurück zu Home</button>
 </main>
-<script src="../live/games.js?v=119"></script>
-<script src="mensch3d123.js?v=119"></script>
-<script src="games.js?v=119"></script>
+<script src="../live/games.js?v=120"></script>
+<script src="mensch3d124.js?v=120"></script>
+<script src="games.js?v=120"></script>
 <script>
 // 430 + Snapshot 86 (KI2, 4011-4020): Lade-Fehler ehrlich
 // zeigen statt toter Knöpfe, falls games.js selbst nicht
 // geladen/ausgeführt werden konnte. Vorher blieben Raum-,
 // Such- und Live-Knöpfe aktiv, taten aber nichts, und auch
-// Home war tot. Jetzt: alles Tote sichtbar sperren, Grund
-// auch im Raum-/Live-Status zeigen, Home geht trotzdem
-// (Shell-Nachricht wie goHome in games.js, sonst Feed),
+// Zurueck war tot. Jetzt: alles Tote sichtbar sperren, Grund
+// auch im Raum-/Live-Status zeigen, Live geht trotzdem
+// (Shell-Nachricht wie goLive in games.js, sonst Live),
 // Neu-laden bleibt der ehrliche Weg zurück zu den 8 Spielen.
 if (!window.FLIVANTO_GAMES_ROOM || !window.FLIVANTO_GAMES_ROOM.ready) {
   var c = document.getElementById('gameCount');
@@ -831,16 +841,10 @@ if (!window.FLIVANTO_GAMES_ROOM || !window.FLIVANTO_GAMES_ROOM.ready) {
   if (rm) rm.textContent = '⚠️ Raum geht gerade nicht – Spiele-Raum nicht geladen, bitte Seite neu laden.';
   var ls = document.getElementById('liveStatus');
   if (ls) ls.textContent = 'Live-Stand geht gerade nicht – Spiele-Raum nicht geladen, bitte Seite neu laden.';
-  var goHome86 = function () {
-    try {
-      if (parent !== window) { parent.postMessage('flivanto:open-feed', location.origin); return; }
-    } catch (err) { /* Shell weg: direkt zum Feed unten */ }
-    location.href = '../feed/index.html';
-  };
-  ['backHome', 'backHome2'].forEach(function (id) {
-    var b = document.getElementById(id);
-    if (b) b.onclick = goHome86;
-  });
+  // 124 Kern-Loeschung: kein Feed-Link/Home-Knopf mehr
+  // in games/ (doppeltes Menue), Shell-Menue bleibt.
+  // Lade-Fehler zeigt ehrlich Neu-laden (oben) statt
+  // toter Knoepfe.
 }
 </script>
 </body></html>
