@@ -1789,3 +1789,11 @@ body.in-room .video-tile.local.screen-share .tile-bg{transform:none}
    (.ludo-center-die). Status-Zeilen ohne Wuerfel-Set. */
 .ludo-home-die{display:none!important}
 .player-dice-set:empty{display:none}
+
+/* ===== Snapshot 133 KI3 (8721-8730), mensch133 =====
+   Zauber-Wuerfel rollt echt ueber die Kante (live.js
+   ludoCenterRoll133): Perspektive am Wrapper, damit das
+   Kippen 0->45->-45->0 Tiefe hat statt flach zu kreisen.
+   Kein Scale/Spin mehr in der Animation. */
+.ludo-center-die{perspective:140px}
+.ludo-center-die .die3d{transform-origin:50% 50%}

@@ -1,4 +1,7 @@
-/* Snapshot 130 KI3 (8426): erneut geprueft - genau 8 Spiele,
+/* Snapshot 133 KI3 (8727): erneut geprueft - genau 8 Spiele,
+   nur Host+Gaeste in den 20, Zauber-Wuerfel Mitte rollt
+   echt statt zu kreisen (live.js mensch133), Katalog gleich.
+   Snapshot 130 KI3 (8426): erneut geprueft - genau 8 Spiele,
    nur Host+Gaeste in den 20, keine Bots im Live, Mensch mit
    EINEM Zauber-Wuerfel in der Brettmitte (live.js 129),
    Katalog unveraendert.

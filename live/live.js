@@ -779,7 +779,7 @@
       return;
     }
     const clean = [];
-    for(const srv of servers.slice(0,8)){
+    for(const srv of servers.slice(0,32)){ // 133 erst sammeln, TURN darf nicht hinter Platz 8 wegfallen
       if(!srv || typeof srv !== 'object') continue;
       const urls = (Array.isArray(srv.urls) ? srv.urls : [srv.urls])
         .filter(u=>typeof u === 'string' && /^(stun|turn|turns):[^\s]{1,300}$/.test(u)).slice(0,4);
@@ -793,9 +793,15 @@
     // Stand), nur ehrlicher STUN-Standard. TURN zaehlt nur mit
     // turn(s)-URL UND Zugangsdaten - eine URL ohne Credential
     // verbindet nichts und darf nicht als TURN gelten.
-    state.iceServers = clean.length ? clean
+    // 133: TURN-Eintraege zuerst in die max. 8 uebernommenen,
+    // sonst meldete turnConfigured ehrlich falsch, obwohl der
+    // Server TURN geliefert hat (nur zu weit hinten).
+    clean.sort((a,b)=>((Array.isArray(b.urls)?b.urls:[b.urls]).some(u=>/^turns?:/.test(u))?1:0)
+      - ((Array.isArray(a.urls)?a.urls:[a.urls]).some(u=>/^turns?:/.test(u))?1:0));
+    const kept133 = clean.slice(0,8);
+    state.iceServers = kept133.length ? kept133
       : [{urls:'stun:stun.l.google.com:19302'}];
-    state.turnConfigured = clean.some(srv=>
+    state.turnConfigured = kept133.some(srv=>
       (Array.isArray(srv.urls) ? srv.urls : [srv.urls])
         .some(u=>/^turns?:/.test(u)) && srv.username && srv.credential);
   }
@@ -1905,7 +1911,7 @@
     // sonst ueberbucht schnelles Antippen mehrerer Anfragen die 19,
     // weil guestSlotsUsed bis zum naechsten Poll den alten Stand sieht.
     const reserving = room === state.room
-      ? [...state.decideApproving].filter(id=>!uniquePeople(Array.isArray(room?.participants) ? room.participants : []).some(p=>p.role==='guest' && Number(p.user_id) === id)).length : 0; // 102
+      ? [...state.decideApproving].filter(id=>!uniquePeople(Array.isArray(room?.participants) ? room.participants : []).some(p=>(p.role==='guest' || (p.role==='host' && Number(p.user_id) !== hostId)) && Number(p.user_id) === id)).length : 0; // 102 + 133 Extra-Host-Zeile zaehlt schon als Gast, nicht doppelt reservieren
     return used + reserving;
   }
   function viewers(room = state.room){
@@ -3605,8 +3611,8 @@
     if(note) note.textContent = !state.room
       ? 'Geschenke gibt es nur im Live.' // 117 (7114) Lobby ehrlich, Karten deaktiviert
       : isHost()
-      ? 'Du bist Host: Zuschauer senden dir Geschenke, du kannst dir selbst keins senden.'
-      : 'Geschenke geben Battle-Punkte. Herzen zählen im Battle ×3. Dein kompletter Coin-Stand ist nutzbar und darf bis 0 gehen.'; // 99 Wallet: voller Stand nutzbar
+      ? 'Du bist Host: Geschenke bekommst du, senden geht nicht an dich selbst.'
+      : 'Geschenke = Battle-Punkte. Coins bis 0 nutzbar.'; // 99 Wallet: voller Stand nutzbar
   }
   function renderGifts(force = false){
     /* 71 Karten nicht bei jedem Oeffnen neu bauen (Flackern/Scroll-
@@ -4457,14 +4463,14 @@
     state.catalogSig = sig;
     const cardOff = isHost() && !gameBusy && !state.gameBusy ? '' : 'disabled';
     if(els.gameHint) els.gameHint.textContent = gameBusy
-      ? 'Ein Spiel läuft schon. Erst beenden/schließen, dann ein neues wählen. Nur Host und Gäste spielen mit.'
+      ? 'Spiel läuft schon. Erst schließen, dann neu wählen.'
       : isHost()
-      ? 'Tippe ein Spiel an, um zu starten. Nur Host und Gäste spielen mit, Zuschauer sehen zu.'
+      ? 'Spiel antippen = starten. Nur Host + Gäste spielen.'
       : state.me?.role === 'guest' && inLiveVideo(state.me?.user_id)
-      ? 'Der Host startet das Spiel. Als Gast kannst du dann beitreten, Zuschauer sehen zu.'
+      ? 'Host startet, du kannst als Gast beitreten.'
       : state.me?.role === 'guest'
       ? 'Alle 19 Gästeplätze sind belegt – du siehst zu und spielst erst mit, wenn ein Platz frei wird.' // 120 (7412/7417) 20. Gast ehrlich
-      : 'Nur Host und Gäste im Video (bis 20) spielen mit – du siehst zu. Tippe auf 🙋 Gast werden, wenn ein Platz frei ist.'; // 117 (7115)
+      : 'Nur Host + Gäste spielen. 🙋 Gast werden, wenn Platz frei ist.'; // 117 (7115)
     // 90 (4419): Karten aus games.js (einzige Quelle), gefiltert auf
     // genau die 8 Typen in Vertrags-Reihenfolge - ein 9./fremder
     // Eintrag oder Doppelzeile wird nie gezeigt/startbar. Fehlt
@@ -5260,7 +5266,7 @@
     // des Live-Bretts: Rot oben, Blau rechts, Gruen unten, Gelb links
     // (CSS conic + 45deg-Raute, s. live.css).
     cells += '<span class="ludo-center" aria-hidden="true"><span class="ludo-center-badge">'
-      + '<img class="ludo-center-logo85" src="/icon.svg?v=128" alt="">'
+      + '<img class="ludo-center-logo85" src="/icon.svg?v=129" alt="">'
       + '<span class="ludo-center-name">Fli<b>vanto</b></span></span></span>';
     // 106 (6012/6013): Bildschirm-Scherben als echte Splitter-
     // Flaechen (nicht nur Linien) + Arschtritt-Schild, nur bei
@@ -5611,7 +5617,7 @@
      Figur einzeln um + steht wieder auf, erst danach laeuft
      der naechste Queue-Schritt (Figur zieht). */
   const LUDO_ROLL_PATH129 = [[50,50],[22,32],[78,62],[50,50]];
-  const LUDO_ROLL_MS129 = 1100, LUDO_KNOCK_MS129 = 260, LUDO_MAGIC_MS129 = 380; // 129 Zauber-Funken eigener Schritt
+  const LUDO_ROLL_MS129 = 1250, /* 133 Rollen lesbar + Landen-Halt */ LUDO_KNOCK_MS129 = 260, LUDO_MAGIC_MS129 = 380; // 129 Zauber-Funken eigener Schritt
   function ludoRollHits129(){
     const board = els.activeGame?.querySelector('.ludo-board');
     if(!board) return [];
@@ -5683,6 +5689,94 @@
       }catch(e){}
     }
   }
+
+  /* 133 (8728, Hats 23:49): Zauber-Wuerfel ROLLT statt zu
+     kreisen. Vorher: Weg im Dreieck + rotateX/Y/Z je 720deg
+     + scale(1.12) + Zufalls-Augen = Kreisen/Taumeln in der
+     Luft. Jetzt echtes Rollen ueber die Kante: je Wuerfel-
+     breite Weg genau ein Kipp-Schritt (90deg), Drehachse
+     senkrecht zur Fahrtrichtung (rotate3d, kein rotateZ-
+     Spin, kein Scale, kein Abheben), alte Flaeche kippt
+     0->45deg weg, neue Flaeche kommt -45->0 herunter,
+     Augen wechseln genau am Kipp-Punkt auf die echte
+     Nachbarflaeche (Gegenseiten Summe 7, Reihenfolge wie
+     ein echter Wuerfel), Tempo nimmt ab (Offsets gebacken),
+     landet flach in der Mitte und bleibt kurz klar stehen
+     (Ergebnis = Server-Wert), erst dann Funken/Umfallen
+     als eigene Queue-Schritte. */
+  function ludoCenterRoll133(boardW,dieW,finalValue,endTransform){
+    const pts = LUDO_ROLL_PATH129;
+    const px = pct => (pct - 50) / 100 * boardW;
+    const segs = [];
+    let totalDist = 0;
+    for(let i=0;i<pts.length-1;i++){
+      const dx = px(pts[i+1][0]) - px(pts[i][0]);
+      const dy = px(pts[i+1][1]) - px(pts[i][1]);
+      const dist = Math.hypot(dx,dy);
+      const tips = Math.max(2,Math.min(12,Math.round(dist / Math.max(12,dieW))));
+      segs.push({x0:px(pts[i][0]),y0:px(pts[i][1]),dx,dy,dist,tips,
+        ux:dist ? dx/dist : 1, uy:dist ? dy/dist : 0});
+      totalDist += dist;
+    }
+    const totalTips = segs.reduce((a,g)=>a+g.tips,0);
+    // Fahrtrichtung je Kipp-Schritt (West/Ost dominant):
+    // Rollen nach West = neue Oberseite ist die Westflaeche.
+    const dirs = [];
+    segs.forEach(g=>{ for(let i=0;i<g.tips;i++) dirs.push(g.dx < 0 ? 'west' : 'east'); });
+    const rollOnce = (o,dir) => dir === 'west'
+      ? {top:o.west,bottom:o.east,east:o.top,west:o.bottom,north:o.north,south:o.south}
+      : {top:o.east,bottom:o.west,east:o.bottom,west:o.top,north:o.north,south:o.south};
+    // Startlage so waehlen, dass die echte Kipp-Folge exakt
+    // auf dem Server-Ergebnis landet (Nord/Sued-Paar ohne
+    // Ergebnis, Rest bildet den Ost-West-Zyklus).
+    const pair = [[1,6],[2,5],[3,4]].find(pr=>!pr.includes(finalValue)) || [1,6];
+    const rest = [1,2,3,4,5,6].filter(v=>!pair.includes(v));
+    let orient = null, tops = null;
+    for(const startTop of rest){
+      let o = {top:startTop,bottom:7-startTop,
+        east:rest.find(v=>v !== startTop && v !== 7-startTop),
+        north:pair[0],south:pair[1]};
+      o.west = 7 - o.east;
+      const seq = [o.top];
+      dirs.forEach(d=>{ o = rollOnce(o,d); seq.push(o.top); });
+      if(seq[seq.length-1] === finalValue){ orient = o; tops = seq; break; }
+    }
+    if(!tops) tops = Array.from({length:totalTips+1},()=>finalValue);
+    const frames = [], switches = [];
+    // Landen: letzte 8 % flach stehen (Ergebnis klar lesbar),
+    // davor Abbremsen ueber gebackene Offsets (linear WAAPI).
+    const rollEnd = 0.92;
+    // Ease-out: t = 1-(1-s)^0.65 - fruehe Kipp-Schritte
+    // schnell, letzte langsam (Wuerfel rollt aus).
+    const offsetOf = distDone => rollEnd * (1 - Math.pow(
+      1 - (totalDist ? distDone/totalDist : 1), 0.65));
+    let distDone = 0, tipIdx = 0;
+    const frame = (x,y,ax,ay,deg,off) => ({transform:
+      'translate(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px)'
+      + ' rotate3d(' + ax.toFixed(3) + ',' + ay.toFixed(3) + ',0,'
+      + deg.toFixed(1) + 'deg)', offset:Math.min(1,Math.max(0,off))});
+    segs.forEach(g=>{
+      // Drehachse senkrecht zur Fahrt: omega = z x v
+      const ax = -g.uy, ay = g.ux;
+      for(let i=0;i<g.tips;i++){
+        const f0 = i/g.tips, fm = (i+0.5)/g.tips, f1 = (i+1)/g.tips;
+        const at = f => [g.x0 + g.dx*f, g.y0 + g.dy*f];
+        if(tipIdx === 0) frames.push(frame(...at(f0),ax,ay,0,0));
+        frames.push(frame(...at(fm),ax,ay,45,offsetOf(distDone + g.dist*fm)));
+        // Augenwechsel genau am Kipp-Punkt (45/-45, gleiche
+        // Verkürzung) auf die echte Nachbarflaeche.
+        switches.push({offset:offsetOf(distDone + g.dist*fm),
+          value:tops[tipIdx+1]});
+        frames.push(frame(...at(fm),ax,ay,-45,offsetOf(distDone + g.dist*fm)));
+        frames.push(frame(...at(f1),ax,ay,0,offsetOf(distDone + g.dist*f1)));
+        tipIdx++;
+      }
+      distDone += g.dist;
+    });
+    frames.push({transform:'translate(0px,0px) ' + endTransform,offset:1});
+    return {frames,switches,tops,totalTips,
+      startValue:tops[0],finalValue};
+  }
   function animateDiceFluid(){
     if(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
     $$('.die3d.die-roll',els.activeGame).forEach(el=>{
@@ -5694,20 +5788,32 @@
       if(center129){
         const board129 = els.activeGame?.querySelector('.ludo-board');
         const w129 = board129?.getBoundingClientRect?.().width || 320;
-        const px129 = pct => Math.round((pct - 50) / 100 * w129);
+        const dieW133 = el.getBoundingClientRect?.().width || 30;
         const hits129 = ludoRollHits129();
+        const cells133 = [...el.querySelectorAll('i')];
+        const finalVal133 = cells133.filter(c=>c.classList.contains('pip')).length;
+        const faces133 = {1:[4],2:[0,8],3:[0,4,8],4:[0,2,6,8],5:[0,2,4,6,8],6:[0,2,3,5,6,8]};
+        const showFace133 = v => { const f = faces133[v] || [];
+          cells133.forEach((c,ci)=>c.classList.toggle('pip',f.includes(ci))); };
         try{
-          const roll129 = el.animate([
-            {transform:'translate(0px,0px) rotateX(0deg) rotateY(0deg) rotateZ(0deg) scale(1)',offset:0},
-            {transform:'translate(' + px129(22) + 'px,' + px129(32) + 'px) rotateX(260deg) rotateY(180deg) rotateZ(-240deg) scale(1.12)',offset:.34},
-            {transform:'translate(' + px129(78) + 'px,' + px129(62) + 'px) rotateX(520deg) rotateY(430deg) rotateZ(300deg) scale(1.12)',offset:.72},
-            {transform:'translate(0px,0px) rotateX(720deg) rotateY(720deg) rotateZ(720deg) scale(1)',offset:.96},
-            {transform:end,offset:1} // landet exakt in der Mitte, Augen = Server-Ergebnis
-          ],{duration:LUDO_ROLL_MS129,easing:'cubic-bezier(.25,.7,.3,1)'});
-          // Erst Wuerfel fertig in der Mitte, dann Umfallen.
-          roll129.finished.then(()=>ludoMagicSparks129())
-            .then(()=>ludoKnockDown129(hits129)).catch(()=>{}); // Zauber-Funken zwischen Rollen und Umfallen
-        }catch(e){}
+          // 133: echtes Rollen (s. ludoCenterRoll133), Augen
+          // nur am Kipp-Punkt auf Nachbarflaechen, Ergebnis
+          // landet flach + bleibt stehen, dann Funken/Umfallen.
+          const roll133 = ludoCenterRoll133(w129,dieW133,
+            finalVal133 >= 1 && finalVal133 <= 6 ? finalVal133 : 6,end);
+          if(cells133.length === 9) showFace133(roll133.startValue);
+          const anim133 = el.animate(roll133.frames,
+            {duration:LUDO_ROLL_MS129,easing:'linear'});
+          if(cells133.length === 9){
+            roll133.switches.forEach(sw=>setTimeout(()=>{
+              if(el.isConnected) showFace133(sw.value);
+            },Math.round(sw.offset * LUDO_ROLL_MS129)));
+            setTimeout(()=>{ if(el.isConnected) showFace133(finalVal133); },
+              LUDO_ROLL_MS129 - 60); // Ergebnis sicher = Server
+          }
+          anim133.finished.then(()=>ludoMagicSparks129())
+            .then(()=>ludoKnockDown129(hits129)).catch(()=>{});
+        }catch(e){ if(cells133.length === 9) showFace133(finalVal133); }
       }else{
         try{ el.animate([
           {transform:'translateY(0) rotateX(0deg) rotateY(0deg) rotateZ(0deg) scale(1)'},
@@ -5722,7 +5828,7 @@
       const finalPips = cells.map(c=>c.classList.contains('pip'));
       if(!finalPips.some(Boolean)) return;
       const faces = {1:[4],2:[0,8],3:[0,4,8],4:[0,2,6,8],5:[0,2,4,6,8],6:[0,2,3,5,6,8]};
-      (center129 ? [0,140,300,480,680,880] : [0,80,170,280,410,560]).forEach((delay,i)=>{
+      (center129 ? [] : [0,80,170,280,410,560]) /* 133 Mitte: keine Zufalls-Augen */.forEach((delay,i)=>{
         setTimeout(()=>{
           if(!el.isConnected) return;
           const face = faces[1 + ((i * 5 + Math.floor(Math.random() * 6)) % 6)];
@@ -5731,7 +5837,7 @@
       });
       setTimeout(()=>{ if(el.isConnected)
         cells.forEach((c,ci)=>c.classList.toggle('pip',finalPips[ci])); },
-        center129 ? LUDO_ROLL_MS129 - 120 : 760); // Augen landen exakt auf Server-Ergebnis
+        center129 ? LUDO_ROLL_MS129 - 60 : 760); // Augen landen exakt auf Server-Ergebnis
     });
   }
   /* 108 (6216): Arschtritt/Flug/Scherben/Blitz sind getrennte
@@ -8391,7 +8497,7 @@
   }
 
   bind(); loadLayoutPrefs(); renderGifts(); renderCatalog(); loadRooms(); refreshPremiumExtras();
-  window.FlivantoLive = {loadRooms,scheduleRoomsAuto,stopRoomsAuto,renderRooms,roomsAutoMs:ROOMS_AUTO_MS,nextRoomsAutoDelay,refreshPremiumExtras,premiumExtra:()=>state.premiumExtra,startLive,joinRoom,leaveRoom,enableMedia,retryMicrophone,retryCamera,flipCamera,fullMediaRestart,state,liveGameTypes:LIVE_GAME_TYPES,giftCount:gifts.length,gifts,maxPeople:MAX_PEOPLE,turnConfigured:()=>state.turnConfigured,rememberIce,queueLike,players,publishers,guestSlotsUsed,capPeople,inLiveVideo,safeErrorText,serverErrorText,animQueue:{enqueue:enqueueAnim,pending:animPendingCount,running:()=>animRunning?animRunning.label:'',labels:()=>animQueue108.map(j=>j.label),remainingMs:animRemainingMs,clear:clearAnimQueue},rateLimitWaitMs,nextPollDelay,nextHeartbeatDelay,apiErrorInfo,isUnsure,clearRoomsRetry,backLevels,syncBackStack,onLivePopState,tictactoe:{board:tttBoard,winLine:tttWinLine,legalCells:tttLegalCells},kniffel:{diceOf:kniffelDiceOf,rollsLeft:kniffelRollsLeft},maumau:{parseCard:parseMauCard,view:mauView,html:mauHtml,cardLabel:mauCardLabel},domino:{parseTile:parseDominoTile,view:dominoView,html:dominoHtml,tileLabel:dominoTileLabel,sides:dominoSides},memory:{view:memoryView,html:memoryHtml,legal:memoryLegal,columns:memoryColumns},quiz:{view:quizView,html:quizHtml,canAnswer:quizCanAnswer},playerColor,dieHtml,playerDiceHtml,observeDice,ludo:{canRoll:ludoCanRoll,rollWaiting:ludoRollWaiting,serverCanRoll:ludoServerCanRoll,turnAnimMs:ludoTurnAnimMs,goal:LUDO_GOAL,colors:LUDO_COLORS,safeTrack:LUDO_SAFE_TRACK.slice(),safeKind:ludoSafeKind,stackOffset:ludoStackOffset,html:ludoHtml,rulesHtml:ludoRulesHtml,clockHtml:ludoClockHtml,clockKey:ludoClockKey,turnMs:LUDO_TURN_MS,serverDeadline:ludoServerDeadline,syncClock:syncLudoClock,clockTick:ludoClockTick,clearClock:clearLudoClock,showBlitz:showBlitz108,kick:animateLudoKick,autoToken:ludoAutoToken,captureSet:ludoCaptureSet},diceAnimClass};
+  window.FlivantoLive = {loadRooms,scheduleRoomsAuto,stopRoomsAuto,renderRooms,roomsAutoMs:ROOMS_AUTO_MS,nextRoomsAutoDelay,refreshPremiumExtras,premiumExtra:()=>state.premiumExtra,startLive,joinRoom,leaveRoom,enableMedia,retryMicrophone,retryCamera,flipCamera,fullMediaRestart,state,liveGameTypes:LIVE_GAME_TYPES,giftCount:gifts.length,gifts,maxPeople:MAX_PEOPLE,turnConfigured:()=>state.turnConfigured,rememberIce,queueLike,players,publishers,guestSlotsUsed,capPeople,inLiveVideo,safeErrorText,serverErrorText,animQueue:{enqueue:enqueueAnim,pending:animPendingCount,running:()=>animRunning?animRunning.label:'',labels:()=>animQueue108.map(j=>j.label),remainingMs:animRemainingMs,clear:clearAnimQueue},rateLimitWaitMs,nextPollDelay,nextHeartbeatDelay,apiErrorInfo,isUnsure,clearRoomsRetry,backLevels,syncBackStack,onLivePopState,tictactoe:{board:tttBoard,winLine:tttWinLine,legalCells:tttLegalCells},kniffel:{diceOf:kniffelDiceOf,rollsLeft:kniffelRollsLeft},maumau:{parseCard:parseMauCard,view:mauView,html:mauHtml,cardLabel:mauCardLabel},domino:{parseTile:parseDominoTile,view:dominoView,html:dominoHtml,tileLabel:dominoTileLabel,sides:dominoSides},memory:{view:memoryView,html:memoryHtml,legal:memoryLegal,columns:memoryColumns},quiz:{view:quizView,html:quizHtml,canAnswer:quizCanAnswer},playerColor,dieHtml,playerDiceHtml,observeDice,ludo:{canRoll:ludoCanRoll,rollWaiting:ludoRollWaiting,serverCanRoll:ludoServerCanRoll,turnAnimMs:ludoTurnAnimMs,goal:LUDO_GOAL,colors:LUDO_COLORS,safeTrack:LUDO_SAFE_TRACK.slice(),safeKind:ludoSafeKind,stackOffset:ludoStackOffset,html:ludoHtml,rulesHtml:ludoRulesHtml,clockHtml:ludoClockHtml,clockKey:ludoClockKey,turnMs:LUDO_TURN_MS,serverDeadline:ludoServerDeadline,syncClock:syncLudoClock,clockTick:ludoClockTick,clearClock:clearLudoClock,centerRoll:ludoCenterRoll133,rollMs:LUDO_ROLL_MS129,showBlitz:showBlitz108,kick:animateLudoKick,autoToken:ludoAutoToken,captureSet:ludoCaptureSet},diceAnimClass};
 })();
 
 /* Snapshot 37: Logo fuehrt ueber die Shell nach Home, nicht Shell in Shell. */

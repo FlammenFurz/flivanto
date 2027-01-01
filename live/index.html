@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
   <meta name="theme-color" content="#060218">
   <title>Flivanto Live · Spiele</title>
-  <link rel="icon" href="/icon.svg?v=128" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=128"><link rel="manifest" href="/manifest.webmanifest?v=128">
-  <link rel="stylesheet" href="./live.css?v=128">
-  <!-- Snapshot 127 (KI2, 8111-8120), Version 2027.01.01-123 (unveraendert): Live ist der eine Video-Weg (kein Videochat-Menue/Alt-Tabs, keine doppelten Wege), bis 20 Host+Gaeste, 71 Geschenke nur Live, Text/Voice waehlbar, Auto-Live ohne manuelles Aktualisieren, kein Flackern, Kamera/Mikro/Hintergrund aus, kein YouTube/Filter/Vorlagen (410 ehrlich) -->
+  <link rel="icon" href="/icon.svg?v=129" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=129"><link rel="manifest" href="/manifest.webmanifest?v=129">
+  <link rel="stylesheet" href="./live.css?v=129">
+  <!-- Snapshot 133 (KI3, 8721-8730), Version ?v=129, mensch133: Live fullscreen + Chat-Overlay kleine Symbole, Grid 20, 71 Geschenke nur Live, Gastplatz Host+19, Text/Voice, Spiele nur Host/Gaeste, Zauber-Wuerfel Mitte rollt echt (kein Kreisen), TURN ehrlich fehlt, Kamera/Mikro Hintergrund aus, nur kurze Hinweise -->
 </head>
 <body>
   <div id="liveApp" class="live-app" data-api-base="/api">
@@ -25,20 +25,17 @@
         <section id="liveExplainer" class="live-explainer" aria-labelledby="liveExplainerHeading">
           <div class="live-explainer-head"><h2 id="liveExplainerHeading">🔴 Live kurz erklärt</h2><button id="liveExplainerHideBtn" class="secondary compact" type="button">Verstanden</button></div>
           <ul class="live-explainer-list">
-            <li>🎥 <strong>Selbst starten:</strong> Kamera antippen, Titel wählen, „Live starten“ – du bist Host.</li>
-            <li>👁 <strong>Zuschauen:</strong> Unten ein echtes Live antippen. Kamera und Mikro bleiben aus.</li>
-            <li>🙋 <strong>Gast werden:</strong> Im Live anfragen, Host entscheidet. Im Video: Host + bis 19 Gäste, also 20 Leute.</li>
-            <li>💬 <strong>Text oder Sprache:</strong> Text tippen und ➤, oder 🎙️ aufnehmen (max. 2 Min. mit Timer), ⏹ Vorschau anhören, ➤ senden, ✕ verwerfen.</li>
-            <li>🎁 <strong>Geschenke nur im Live:</strong> <span id="explainerGiftCount">71</span> Geschenke, nur an den Host, nie an dich selbst. ⭐ Premium-Geschenke sind nur gekennzeichnet – jeder kann sie mit Coins senden, kein Premium-Abo nötig. Dein kompletter Coin-Stand ist nutzbar und darf bis 0 gehen (nie darunter).</li>
-            <li>🎬 <strong>Animationen nacheinander:</strong> Erst würfelt es, dann läuft die Figur, dann Arschtritt, Flug und erst dann Scherben, Gewinn zuletzt – nie alles zeitgleich. Herzen, Glücksrad und Blitz reihen sich genauso ein. Beim Mensch gibt es genau einen Zauber-Würfel in der Brettmitte: Er leuchtet in der Farbe des aktiven Spielers, rollt über das Brett, wirft Figuren im Weg um (sie stehen auf demselben Feld wieder auf) und nur der aktive Spieler kann ihn antippen.</li>
-            <li>🎲 <strong>Mensch ärgere dich nicht (im Live):</strong> 6 = raus (Pflicht) + nochmal würfeln, ⏱️ 10s pro Wurf/Zug, ⚡ nach 10s würfelt/zieht es automatisch (Pflichtwurf zuerst; wählst du selbst eine andere Figur statt zu werfen, ⚡ Blitz-Strafe), 🦶 Arschtritt + 💥 Bildschirm-Scherben beim Schlagen, ⚠️ Pflichtwurf: wer werfen kann, muss werfen (sonst ⚡ Blitz-Strafe), 🛡 Safe/★ Start schlagfrei, Ziel nur exakt, 💃 Ziel-Figuren tanzen dauerhaft.</li>
-            <li>📡 <strong>Verbindung:</strong> Es gibt noch keinen TURN-Server. Video läuft als direkte Verbindung und kann in manchen Netzen (Mobilfunk/Firewall) scheitern – Chat, Herzen, Geschenke und Spiele gehen dann trotzdem weiter.</li>
-            <li>📵 <strong>Hintergrund:</strong> App/Tab in den Hintergrund = Kamera und Mikrofon gehen sicher aus. Zurück im Live starten sie wieder, Stummschaltung bleibt.</li>
-            <li>🤖 <strong>Test-Bots:</strong> Bots, die Live testen, sind überall als „🤖 Test-Bot“ gekennzeichnet – kein Bot tut so, als wäre er ein Mensch oder Support.</li>
-            <li>🔁 <strong>Server-Fehler:</strong> Steht da ein Live-Server-Fehler mit Nummer (z. B. 500/503), ist das nicht deine Schuld – die Nummer sagt ehrlich, was der Server meldet. Die Live-Liste aktualisiert sich automatisch alle paar Sekunden (kein Tippen nötig, im Hintergrund pausiert sie) und versucht es bei Fehlern automatisch erneut; im Live geht es automatisch weiter bzw. über „Erneut verbinden“. Nichts wird doppelt gesendet oder abgebucht.</li>
-            <li>🛟 <strong>Support &amp; Bug-Reports:</strong> Im Live über ⋯ → „Support / Fehler melden“ (oder im Profil) – Art „Live“ wählen, kurz beschreiben, was passiert ist. Keine Passwörter oder genaue Adresse schreiben.</li>
-            <li>🚩⛔ <strong>Melden/Blockieren:</strong> In der Gäste-/Zuschauerliste bei jeder anderen Person – erst antippen, Folge lesen, nochmal tippen. Melden geht ans Team und blockiert niemanden; Blockieren gilt dauerhaft und trennt komplett.</li>
-            <li>↩️ <strong>Zurück-Taste:</strong> Einmal drücken geht genau eins zurück – erst Fenster/Panel/Spielansicht zu, dann raus ins Lobby-Menü, erst ganz am Anfang geht die App zu.</li>
+            <!-- 133 (Hats): nur kurze Hinweise, keine langen Erklaertexte -->
+            <li>🔴 <strong>Starten:</strong> Kamera antippen, Titel, „Live starten“.</li>
+            <li>👁 <strong>Zuschauen:</strong> Live antippen. Kamera/Mikro bleiben aus.</li>
+            <li>🙋 <strong>Gast:</strong> anfragen, Host entscheidet. Host + 19 Gäste = 20.</li>
+            <li>💬 <strong>Chat:</strong> Text + ➤ oder 🎙️ Sprache (max. 2 Min.).</li>
+            <li>🎁 <strong>Geschenke:</strong> <span id="explainerGiftCount">71</span>, nur im Live an den Host. Coins bis 0 nutzbar.</li>
+            <li>🎲 <strong>Mensch:</strong> ein Zauber-Würfel in der Mitte, leuchtet in Spielerfarbe, rollt echt über die Kante. Nur wer dran ist, tippt ihn an. 6 = raus + nochmal, ⏱️ 10 s pro Zug, 🦶 Pflichtwurf sonst ⚡.</li>
+            <li>📡 <strong>Verbindung:</strong> noch kein TURN-Server – Video kann in manchen Netzen scheitern, Chat/Spiele gehen weiter.</li>
+            <li>📵 <strong>Hintergrund:</strong> Kamera + Mikro gehen aus.</li>
+            <li>🤖 Test-Bots sind als „🤖 Test-Bot“ gekennzeichnet.</li>
+            <li>🛟 Fehler melden: ⋯ → „Support / Fehler melden“. ↩️ Zurück = genau eins zurück.</li>
           </ul>
         </section>
         <button id="liveExplainerShowBtn" class="secondary compact live-explainer-show" type="button" hidden>❓ Live kurz erklärt</button>
@@ -174,7 +171,7 @@
                 <button id="allGiftsBtn" class="secondary compact" type="button">Alle 71 Geschenke</button>
               <button type="button" class="sheet-close" data-sheet-close aria-label="Geschenke schließen">×</button></div>
               <div id="giftStrip" class="gift-strip"></div>
-              <p class="panel-note" id="giftPanelNote">Geschenke geben Battle-Punkte. Herzen zählen im Battle ×3.</p>
+              <p class="panel-note" id="giftPanelNote">Geschenke = Battle-Punkte, Herzen ×3.</p>
             </section>
 
             <section id="interactivePanel" class="panel interactive-panel" aria-labelledby="interactiveHeading">
@@ -201,7 +198,7 @@
           <aside class="side-column">
             <section id="guestsPanel" class="panel players-panel" aria-labelledby="playersHeading">
               <div class="panel-head"><h2 id="playersHeading">🙋 Gäste, Spieler &amp; Zuschauer</h2><span id="playerCount" class="badge">0/20</span><button type="button" class="sheet-close" data-sheet-close aria-label="Gäste schließen">×</button></div>
-              <p class="panel-note">Im Video: Host + bis 19 Gäste. Zuschauer zählen extra und stehen unten mit Namen.</p>
+              <p class="panel-note">Host + 19 Gäste im Video, Zuschauer extra unten.</p>
               <button id="guestRequestBtn" class="primary compact" type="button" hidden>🙋 Gast werden</button>
               <div id="playerList" class="player-list"></div>
               <div id="guestRequests" class="guest-requests"></div>
@@ -221,7 +218,7 @@
 
     <dialog id="giftDialog" class="gift-dialog">
       <form method="dialog" class="dialog-head"><h2 id="giftDialogHeading">Geschenk senden · 71</h2><button class="icon-button" type="submit" aria-label="Schließen">×</button></form>
-      <p class="dialog-note" id="giftDialogNote">Geschenke gibt es nur im Live. ⭐ Premium-Geschenke sind nur gekennzeichnet und für alle mit Coins sendbar (kein Premium-Abo nötig). Der Preis wird serverseitig geprüft und atomar abgebucht. Dein kompletter Coin-Stand ist nutzbar und darf bis 0 gehen, nie darunter – es wird nichts automatisch aufgefüllt. Ab 100 Coins erst antippen, dann nochmal tippen zum Senden. 🗳️❓📊🎡🎵 starten serverseitig echte Aktionen im Live (Abstimmung, Frage, Umfrage, Glücksrad-Ergebnis, Song-Warteschlange).</p>
+      <p class="dialog-note" id="giftDialogNote">Nur im Live an den Host, nie an dich selbst. Coins bis 0 nutzbar. Ab 100 Coins: erst antippen, dann nochmal tippen.</p>
       <div id="giftAction" class="gift-action" hidden>
         <h3 id="giftActionTitle"></h3>
         <p id="giftActionNote" class="panel-note"></p>
@@ -234,7 +231,7 @@
 
     <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true"></div>
   </div>
-  <script src="./games.js?v=128"></script>
-  <script src="./live.js?v=128"></script>
+  <script src="./games.js?v=129"></script>
+  <script src="./live.js?v=129"></script>
 </body>
 </html>
