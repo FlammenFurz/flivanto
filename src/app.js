@@ -18,6 +18,14 @@
 //   deleted via API and his wallet floor is never lowered.
 // - No fake money: real-money top-up is not implemented here and the
 //   API says so honestly (503) until a payment provider is connected.
+// Snapshot 98 (KI7, 5261-5270): eigene Firewall (src/firewall.js)
+// vor allen Routen, Haupt-Admin richtiges Passwort nie rate-
+// ausgesperrt (Fehlversuche verzoegert), Health weist Firewall-
+// Tabellen ehrlich aus. Admin nur MrFlammenfurz.
+// Snapshot 98 (KI7 Wallet): Haupt-Admin-Floor ist der GESAMTWERT
+// coins*149+diamonds*100 >= 6550000000004 Einheiten (0,0001 EUR),
+// NICHT je Waehrung. Alles eintauschbar inkl. geschuetzt, Haupt-
+// Admin fair ohne Spread, Ausgeben nur Ueberschuss-Gesamtwert.
 // Snapshot 97 (KI7, 5161-5170): Login jede Schreibweise auch in
 // der DB (Vollbreite/Zero-Width/Trenner), Flags '+2'/'2e0' und
 // Rang '02'/'+2'/'.admin.' nie auf 0 loeschen, Zeitstempel
@@ -54,12 +62,23 @@
 // Zuschauer/KI-Fueller klar als KI markiert, Staerke Standard
 // "normal" = normales Spielerniveau, keine ueberstarke KI).
 import { moderate, classifyText } from './moderation.js';
+// Snapshot 98 (KI7, 5261-5270): eigene Firewall vor allen Routen
+// (src/firewall.js). Router (KI8) bindet sie zentral ein; app.js
+// ruft sie selbst auf, falls ein Pfad direkt hier landet - der
+// Guard erkennt denselben Request wieder und zaehlt nie doppelt.
+import { firewallGuard, ensureFirewallTables, firewallStatus } from './firewall.js';
 // Snapshot 51 (KI4): Spiel-Engine an Spiele-Raeume ohne Stream
 // angebunden - gleiche Engine wie im Live (legacy.js). Aktiv nur
 // Mensch aergere dich nicht + Vier gewinnt (Snapshot 56, KI4).
 import { GAMES as ENGINE_GAMES, BOT_NAMES, gamePlayer, gameInit, gamePlay, gameView, runBots, parseState } from './game-engine.js';
 
+// Referenz-Zusammensetzung des Haupt-Admin-Floors (Snapshot 98):
+// 6.711.409.396 Coins (=100.000.000,0004 EUR) + 55.500.000.000
+// Diamanten (=555.000.000 EUR). Geschuetzt ist NUR ihr Gesamtwert
+// in Einheiten zu 0,0001 EUR (Coin=149, Diamant=100), nicht jede
+// Waehrung einzeln - Coins=0 bei ~65,5 Mrd. Diamanten ist gueltig.
 export const WALLET_FLOOR = { coins: 6711409396, diamonds: 55500000000 }; // main admin only
+export const WALLET_FLOOR_TOTAL_UNITS = 6550000000004; // = 655.000.000,0004 EUR, main admin only
 const ROLES = { user: 0, moderator: 1, admin: 2, superadmin: 3 };
 // Haupt-Admin-Identitaet einheitlich in beiden Backends (Snapshot 24):
 // is_main_admin=1 ODER (MrFlammenfurz UND Admin-Flag/Rang in der DB).
@@ -1453,12 +1472,14 @@ async function login(env, req, body) {
   // 93 Login-Prioritaet: Kern-Tabellen selbst heilen, falls Router-
   // Compat scheiterte (Health ok, Anmeldung 'Gerade nicht moeglich').
   try { await ensureAuthTables(env); } catch { /* Handler unten meldet echten DB-Fehler ehrlich */ }
-  if (!(await limitBy(env, req, 'login-ip', '', 50, 900))) {
-    return json(429, { ok: false, code: 'rate_limited', error: 'Zu viele Anmeldeversuche. Bitte 15 Minuten warten.' }, { 'retry-after': '900' });
-  }
-  if (!(await limitBy(env, req, 'login', loginId, 10, 900))) {
-    return json(429, { ok: false, code: 'rate_limited', error: 'Zu viele Anmeldeversuche. Bitte 15 Minuten warten.' }, { 'retry-after': '900' });
-  }
+  // Snapshot 98 (KI7): Rate-Limits erst nach der Kandidaten-Suche
+  // unten - das RICHTIGE Passwort des Haupt-Admins darf nie an
+  // einem Limit scheitern (nie ausgesperrt), falsche Versuche
+  // gegen ihn werden gezaehlt und verzoegert statt ihn zu sperren.
+  const loginRateLimited = async () => {
+    if (!(await limitBy(env, req, 'login-ip', '', 50, 900))) return true;
+    return !(await limitBy(env, req, 'login', loginId, 10, 900));
+  };
   // 95/4961: Alt-Dubletten (MrFlammenfurz + mrflammenfurz, Leer-
   // zeichen in der DB): exakte Schreibweise waehlte das falsche
   // Konto und meldete trotz richtigem Passwort "falsch". Alle
@@ -1472,15 +1493,43 @@ async function login(env, req, body) {
        CASE WHEN ${VERIFIED_SQL('email_verified_at')} THEN 0 ELSE 1 END, id ASC LIMIT 5`,
     usernameKey(loginId), loginId); // 97/5161 jede Schreibweise/Trenner
   let user = null;
-  for (const c of cands) {
-    if (await verifyPassword(password, c.password_hash)) {
-      if (!user || (isMainAdmin(c) && !isMainAdmin(user))
-          || (isMainAdmin(c) === isMainAdmin(user) && verifiedAt(c) && !verifiedAt(user))) user = c;
+  const pickUser = async () => {
+    for (const c of cands) {
+      if (await verifyPassword(password, c.password_hash)) {
+        if (!user || (isMainAdmin(c) && !isMainAdmin(user))
+            || (isMainAdmin(c) === isMainAdmin(user) && verifiedAt(c) && !verifiedAt(user))) user = c;
+      }
     }
-  }
-  if (!cands.length) await verifyPassword(password, DUMMY_PASSWORD_HASH); // Timing wie falsches Passwort
-  if (!user) {
-    return fail(401, 'invalid_login', 'Login oder Passwort falsch.');
+  };
+  if (cands.some((c) => isMainAdmin(c))) {
+    // Haupt-Admin unter den Treffern: Passwort zuerst pruefen.
+    // Richtig = immer rein (kein Limit sperrt ihn aus, auch nicht
+    // nach fremden Fehlversuchen von derselben IP). Falsch =
+    // ehrlich 401, ab 10 Fehlversuchen/15 Min. verzoegert + 429
+    // fuer den falschen Versuch - Raten wird teuer, Aussperren
+    // des echten Haupt-Admins bleibt unmoeglich.
+    await pickUser();
+    if (!user) {
+      let failuresOk = true;
+      try { failuresOk = await rateLimit(env, 'login-main-fail', 10, 900); } catch { /* 401 bleibt ehrlich */ }
+      if (!failuresOk) {
+        await new Promise((r) => setTimeout(r, 1500));
+        return json(429, { ok: false, code: 'rate_limited', error: 'Zu viele Anmeldeversuche. Bitte 15 Minuten warten.' }, { 'retry-after': '900' });
+      }
+      return fail(401, 'invalid_login', 'Login oder Passwort falsch.');
+    }
+    if (!isMainAdmin(user) && await loginRateLimited()) {
+      return json(429, { ok: false, code: 'rate_limited', error: 'Zu viele Anmeldeversuche. Bitte 15 Minuten warten.' }, { 'retry-after': '900' });
+    }
+  } else {
+    if (await loginRateLimited()) {
+      return json(429, { ok: false, code: 'rate_limited', error: 'Zu viele Anmeldeversuche. Bitte 15 Minuten warten.' }, { 'retry-after': '900' });
+    }
+    await pickUser();
+    if (!cands.length) await verifyPassword(password, DUMMY_PASSWORD_HASH); // Timing wie falsches Passwort
+    if (!user) {
+      return fail(401, 'invalid_login', 'Login oder Passwort falsch.');
+    }
   }
   if (!verifiedAt(user)) return fail(403, 'email_not_verified', 'Bitte zuerst deine E-Mail-Adresse bestätigen.');
   // Snapshot 59 (KI9, 1383): Gesperrte (Strike/permanent) bekommen
@@ -2194,22 +2243,56 @@ async function deactivateOrDelete(env, req, user, body, mode) {
 
 // ---------- wallet ----------
 const COIN_EUR = 0.0149, DIAMOND_EUR = 0.01; // 100 coins = 1.49 EUR, 100 diamonds = 1 EUR
+// Snapshot 98 (KI7 Wallet): Wert-Einheiten zu 0,0001 EUR exakt als
+// Ganzzahl (Coin 149, Diamant 100) statt Float-EUR - der Floor ist
+// der Gesamtwert, Rundung darf ihn nie scheinbar senken/erhoehen.
+const COIN_UNITS = 149n, DIAMOND_UNITS = 100n;
+const WALLET_FLOOR_UNITS = 6550000000004n; // WALLET_FLOOR_TOTAL_UNITS
 function walletView(w, user) {
   const coinsEur = w.coins * COIN_EUR, diamondsEur = w.diamonds * DIAMOND_EUR;
-  // 92/4666: ausgebbar ist nur der Ueberschuss ueber dem Floor
-  // (Haupt-Admin) bzw. der Stand (andere) - ehrlich ausweisen,
-  // damit kein Frontend den geschuetzten Teil als ausgebbar zeigt.
+  const totalEur = Math.round((coinsEur + diamondsEur) * 100) / 100;
+  // Ausgebbar ist nur der Ueberschuss-GESAMTWERT ueber dem Floor
+  // (Haupt-Admin) bzw. der volle Stand (andere). spendable_* ist je
+  // Waehrung das Maximum, wenn nur diese Waehrung ausgegeben wird
+  // (min(Stand, floor(Ueberschuss/149 bzw. /100))) - beide zusammen
+  // sind nicht gleichzeitig ausgebbar. Eintauschbar ist dagegen
+  // immer der volle Stand inkl. geschuetztem Teil (exchangeable_*).
   const main = isMainAdmin(user);
-  const floorCoins = main ? WALLET_FLOOR.coins : 0;
-  const floorDiamonds = main ? WALLET_FLOOR.diamonds : 0;
+  let spendableCoins = w.coins, spendableDiamonds = w.diamonds;
+  let protectedTotalEur = 0, spendableTotalEur = totalEur;
+  if (main) {
+    if (Number.isSafeInteger(w.coins) && Number.isSafeInteger(w.diamonds)) {
+      const totalUnits = BigInt(w.coins) * COIN_UNITS + BigInt(w.diamonds) * DIAMOND_UNITS;
+      const excess = totalUnits > WALLET_FLOOR_UNITS ? totalUnits - WALLET_FLOOR_UNITS : 0n;
+      spendableCoins = Number(BigInt(w.coins) < excess / COIN_UNITS ? BigInt(w.coins) : excess / COIN_UNITS);
+      spendableDiamonds = Number(BigInt(w.diamonds) < excess / DIAMOND_UNITS ? BigInt(w.diamonds) : excess / DIAMOND_UNITS);
+      // 1 Cent = 100 Einheiten, kaufmaennisch auf Cent gerundet.
+      const protectedUnits = totalUnits < WALLET_FLOOR_UNITS ? totalUnits : WALLET_FLOOR_UNITS;
+      protectedTotalEur = Number((protectedUnits + 50n) / 100n) / 100;
+      spendableTotalEur = Number((excess + 50n) / 100n) / 100;
+    } else { // gebrochener Altstand (Diamanten REAL): Float-Pfad
+      const totalUnits = w.coins * 149 + w.diamonds * 100;
+      const excess = Math.max(0, totalUnits - WALLET_FLOOR_TOTAL_UNITS);
+      spendableCoins = Math.min(w.coins, Math.floor(excess / 149));
+      spendableDiamonds = Math.min(w.diamonds, Math.floor(excess / 100));
+      protectedTotalEur = Math.round(Math.min(totalUnits, WALLET_FLOOR_TOTAL_UNITS) / 100) / 100;
+      spendableTotalEur = Math.round(excess / 100) / 100;
+    }
+  }
   return {
     coins: w.coins, diamonds: w.diamonds,
-    spendable_coins: Math.max(0, Math.floor(w.coins - floorCoins)),
-    spendable_diamonds: Math.max(0, Math.floor(w.diamonds - floorDiamonds)),
-    protected_coins: floorCoins, protected_diamonds: floorDiamonds,
+    spendable_coins: spendableCoins,
+    spendable_diamonds: spendableDiamonds,
+    protected_coins: w.coins - spendableCoins,
+    protected_diamonds: w.diamonds - spendableDiamonds,
+    exchangeable_coins: w.coins, exchangeable_diamonds: w.diamonds,
+    floor_total_eur: main ? 655000000 : 0,
+    protected_total_eur: protectedTotalEur,
+    spendable_total_eur: spendableTotalEur,
+    exchange_spread_percent: main ? 0 : 10,
     coins_eur: Math.round(coinsEur * 100) / 100,
     diamonds_eur: Math.round(diamondsEur * 100) / 100,
-    total_eur: Math.round((coinsEur + diamondsEur) * 100) / 100,
+    total_eur: totalEur,
     real_money_topup_enabled: false, // honest until PayPal/Stripe connected
     premium_purchase_enabled: false,
     premium_extras_only: true, premium_required_for_basic: false, // 92/4667
@@ -2241,24 +2324,51 @@ async function getWallet(env, user) {
   await ensureWalletTables(env); // 93/100x: fehlende Tabelle heilen statt 500
   await run(env, 'INSERT OR IGNORE INTO wallets(user_id) VALUES(?1)', user.id);
   if (isMainAdmin(user)) {
-    // Floor auch ohne Migration durchsetzen: nur MAX-anhebend, nie
-    // senkend. Snapshot 90 (KI7, 4465): MAX(NULL, Floor) ist NULL und
-    // MAX('text', Floor) der Text (SQLite-Typordnung) - kaputter
-    // Altbestand blieb so unter dem Floor bzw. wallet_unavailable.
-    // Numerische Staende bleiben exakt (MAX), NULL/Text wird auf
-    // mindestens den Floor repariert, nie darunter.
+    // Snapshot 98 (KI7 Wallet): Floor = GESAMTWERT, keine Pro-
+    // Waehrung-MAX mehr (Coins=0/Diamanten ~65,5 Mrd. nach Alles-
+    // Tausch bleibt exakt stehen). Heilung NUR wenn der Gesamtwert
+    // unter dem Floor liegt: Diamanten um ceil(Defizit/100)
+    // anheben, nie etwas senken. Kaputter Altbestand (NULL/Text/
+    // negativ) wird vorher sicher normalisiert: numerisch exakt,
+    // sonst CAST-Wert, mindestens 0 - die gesunde Waehrung bleibt
+    // dabei immer unveraendert. Ein atomares UPDATE, damit ein
+    // paralleler Tausch/Kauf nie ueberschrieben wird. Die CASE-
+    // Schranken verhindern Int64-Overflow bei kaputten Riesen-
+    // staenden (die meldet die Pruefung unten ehrlich als
+    // wallet_unavailable, statt sie zu senken).
+    const normCoins = `(CASE WHEN typeof(coins) IN ('integer','real') THEN MAX(coins,0)
+      ELSE MAX(COALESCE(CAST(coins AS REAL),0),0) END)`;
+    const normDiamonds = `(CASE WHEN typeof(diamonds) IN ('integer','real') THEN MAX(diamonds,0)
+      ELSE MAX(COALESCE(CAST(diamonds AS REAL),0),0) END)`;
+    const totalUnits = `(CASE WHEN ${normCoins} > 30000000000000000
+        OR ${normDiamonds} > 40000000000000000 THEN ?1
+      ELSE ${normCoins} * 149 + ${normDiamonds} * 100 END)`;
+    const healDiamonds = `(CASE WHEN ${totalUnits} < ?1
+      THEN (CAST(?1 - ${totalUnits} AS INTEGER)
+        + CASE WHEN (?1 - ${totalUnits}) > CAST(?1 - ${totalUnits} AS INTEGER) THEN 1 ELSE 0 END
+        + 99) / 100
+      ELSE 0 END)`;
     await run(env,
       `UPDATE wallets SET
-         coins=CASE WHEN typeof(coins) IN ('integer','real') THEN MAX(coins,?1)
-                    ELSE MAX(COALESCE(CAST(coins AS REAL),0),?1) END,
-         diamonds=CASE WHEN typeof(diamonds) IN ('integer','real') THEN MAX(diamonds,?2)
-                    ELSE MAX(COALESCE(CAST(diamonds AS REAL),0),?2) END,
-         updated_at=?3
-       WHERE user_id=?4 AND (typeof(coins) NOT IN ('integer','real') OR coins<?1
-                          OR typeof(diamonds) NOT IN ('integer','real') OR diamonds<?2)`,
-      WALLET_FLOOR.coins, WALLET_FLOOR.diamonds, nowIso(), user.id);
+         coins=${normCoins},
+         diamonds=${normDiamonds} + ${healDiamonds},
+         updated_at=?2
+       WHERE user_id=?3 AND (typeof(coins) NOT IN ('integer','real')
+                          OR typeof(diamonds) NOT IN ('integer','real')
+                          OR coins < 0 OR diamonds < 0
+                          OR ${totalUnits} < ?1)`,
+      WALLET_FLOOR_TOTAL_UNITS, nowIso(), user.id);
   }
-  const wallet = await first(env, 'SELECT * FROM wallets WHERE user_id=?1', user.id);
+  let wallet;
+  try {
+    wallet = await first(env, 'SELECT * FROM wallets WHERE user_id=?1', user.id);
+  } catch (e) {
+    // Kaputter Int64-Riesenstand: ehrlich unavailable statt 500,
+    // der Stand wird dabei nie gesenkt/veraendert.
+    if (/too large to be represented/i.test(String(e && e.message || '')))
+      throw new Error('wallet_unavailable');
+    throw e;
+  }
   // Snapshot 88 (KI7, 4266): fehlende/kaputte Wallet nie als
   // 0-Guthaben melden (Wallet nie senken), nie walletView(null)-500.
   if (!wallet || wallet.coins == null || wallet.diamonds == null
@@ -2267,7 +2377,7 @@ async function getWallet(env, user) {
     throw new Error('wallet_unavailable');
   wallet.coins = Number(wallet.coins); wallet.diamonds = Number(wallet.diamonds);
   // 92/4666: negativer/unsicherer Altstand nie als Guthaben melden
-  // (Haupt-Admin ist oben schon per MAX auf den Floor repariert).
+  // (Haupt-Admin ist oben schon auf den Gesamtwert-Floor geheilt).
   if (wallet.coins < 0 || wallet.diamonds < 0
       || wallet.coins > Number.MAX_SAFE_INTEGER
       || wallet.diamonds > Number.MAX_SAFE_INTEGER)
@@ -2275,12 +2385,17 @@ async function getWallet(env, user) {
   return wallet;
 }
 const idemKeyOk = (k) => typeof k === 'string' && /^[A-Za-z0-9_-]{8,100}$/.test(k);
-// Atomic balance change with main-admin floor, in ONE D1 batch
-// (transaction): the ledger row is the claim - it is inserted only if
-// the post-delta balance stays >= floor and the idempotency key is new;
-// the wallet update runs only if that claim row exists. A retry with
-// the same key+amount is a duplicate, same key+different amount/kind
-// is a conflict, insufficient/floor returns null. No partial state.
+// Atomic balance change with main-admin TOTAL-value floor, in ONE
+// D1 batch (transaction): the ledger row is the claim - it is
+// inserted only if each post-delta currency stays >= 0, the main
+// admin post-delta total coins*149+diamonds*100 stays >= floor
+// (kind='exchange' gets 149 units rounding tolerance, getWallet
+// heals the deficit right after) and the idempotency key is new;
+// the wallet update runs only if that claim row exists. A retry
+// with the same key+amount is a duplicate, same key+different
+// amount/kind is a conflict, insufficient/floor returns null.
+// No partial state. Exchange is never floor-blocked in practice:
+// fair rounding loses at most 74 units, inside the tolerance.
 async function applyWalletDelta(env, user, coinsDelta, diamondsDelta, kind, idempotencyKey, meta = {}) {
   if (!Number.isSafeInteger(coinsDelta) || !Number.isSafeInteger(diamondsDelta)) return null;
   const key = idempotencyKey || `sys-${randomToken(16)}`;
@@ -2300,29 +2415,43 @@ async function applyWalletDelta(env, user, coinsDelta, diamondsDelta, kind, idem
       ? { duplicate: true, tx: existing, wallet: await getWallet(env, user) }
       : { conflict: true, tx: existing, wallet: await getWallet(env, user) };
   }
-  const before = await getWallet(env, user); // row exists, floor raised first
+  const before = await getWallet(env, user); // row exists, total floor healed first
   // 93/4763: Ueberlauf ehrlich VOR der Buchung ablehnen - sonst
   // buchte die DB, getWallet() meldete danach wallet_unavailable
   // (500 nach Erfolg, falscher DB-Fehler) und JS-Praezision koennte
-  // den Floor-Stand scheinbar senken. Nur MAX, nie senken.
+  // den Floor-Stand scheinbar senken. Nie senken.
   if (before.coins + coinsDelta > Number.MAX_SAFE_INTEGER
       || before.diamonds + diamondsDelta > Number.MAX_SAFE_INTEGER)
     return { overflow: true, wallet: before };
-  const floorCoins = isMainAdmin(user) ? WALLET_FLOOR.coins : 0;
-  const floorDiamonds = isMainAdmin(user) ? WALLET_FLOOR.diamonds : 0;
+  // Snapshot 98: Schwelle ist der Gesamtwert, nicht je Waehrung.
+  // Exchange-Toleranz 149 Einheiten nur fuer die faire Rundung
+  // (max. 74 Verlust); getWallet() heilt danach auf >= Floor.
+  const main = isMainAdmin(user);
+  const floorThreshold = main
+    ? WALLET_FLOOR_TOTAL_UNITS - (kind === 'exchange' ? 149 : 0) : 0;
+  // Gesamtwert-Bedingung atomar im Batch, overflow-sicher: ueber
+  // 1e15 je Waehrung ist der Gesamtwert (bei Post >= 0) sicher
+  // ueber dem Floor, darunter passt coins*149+diamonds*100 immer
+  // in Int64. Post je Waehrung >= 0 und <= MAX_SAFE_INTEGER.
+  const totalOk = (c, d, threshold) => `(CASE WHEN (${c}) > 1000000000000000
+      OR (${d}) > 1000000000000000 THEN 1
+    WHEN (${c}) * 149 + (${d}) * 100 >= ${threshold} THEN 1 ELSE 0 END) = 1`;
   const results = await env.DB.batch([
     env.DB.prepare(
       `INSERT INTO wallet_transactions(user_id, kind, coins_delta, diamonds_delta, coins_after, diamonds_after, idempotency_key, meta)
        SELECT ?1,?2,?3,?4,w.coins+?3,w.diamonds+?4,?5,?6 FROM wallets w
-       WHERE w.user_id=?1 AND w.coins+?3>=?7 AND w.diamonds+?4>=?8
-         AND w.coins+?3<=?9 AND w.diamonds+?4<=?9
+       WHERE w.user_id=?1 AND w.coins+?3>=0 AND w.diamonds+?4>=0
+         AND w.coins+?3<=?7 AND w.diamonds+?4<=?7
+         AND ${totalOk('w.coins+?3', 'w.diamonds+?4', '?8')}
          AND NOT EXISTS(SELECT 1 FROM wallet_transactions t WHERE t.user_id=?1 AND t.idempotency_key=?5)`)
-      .bind(user.id, kind, coinsDelta, diamondsDelta, key, JSON.stringify(meta), floorCoins, floorDiamonds, Number.MAX_SAFE_INTEGER),
+      .bind(user.id, kind, coinsDelta, diamondsDelta, key, JSON.stringify(meta), Number.MAX_SAFE_INTEGER, floorThreshold),
     env.DB.prepare(
       `UPDATE wallets SET coins=coins+?1, diamonds=diamonds+?2, updated_at=?3
-       WHERE user_id=?4 AND coins+?1>=?5 AND diamonds+?2>=?6
+       WHERE user_id=?4 AND coins+?1>=0 AND diamonds+?2>=0
+         AND coins+?1<=?5 AND diamonds+?2<=?5
+         AND ${totalOk('coins+?1', 'diamonds+?2', '?6')}
          AND EXISTS(SELECT 1 FROM wallet_transactions t WHERE t.user_id=?4 AND t.idempotency_key=?7)`)
-      .bind(coinsDelta, diamondsDelta, nowIso(), user.id, floorCoins, floorDiamonds, key),
+      .bind(coinsDelta, diamondsDelta, nowIso(), user.id, Number.MAX_SAFE_INTEGER, floorThreshold, key),
   ]);
   if (results[0].meta?.changes && !results[1].meta?.changes) {
     // Snapshot 52 (KI7): Ledger-Claim ohne Wallet-Buchung darf nicht
@@ -2361,36 +2490,36 @@ async function walletExchange(env, req, user, body) {
     coins_diamonds: 'coins_to_diamonds', diamonds_to_coins: 'diamonds_to_coins',
     diamond_to_coin: 'diamonds_to_coins', diamonds_to_coin: 'diamonds_to_coins',
     diamond_to_coins: 'diamonds_to_coins', diamonds_coins: 'diamonds_to_coins' }[dirRaw] || dirRaw;
-  const amount = typeof body.amount === 'number' ? body.amount : NaN;
   if (!['coins_to_diamonds', 'diamonds_to_coins'].includes(direction)) return fail(400, 'invalid_direction', 'Ungültige Richtung.');
-  if (!Number.isSafeInteger(amount) || amount <= 0 || amount > 1e12) return fail(400, 'invalid_amount', 'Ungültiger Betrag.');
+  // Snapshot 98 (KI7 Wallet): Alles-Tausch ist echt - all_in /
+  // use_all_balance / all_balance:true tauscht den vollen Server-
+  // stand der Quellwaehrung inkl. geschuetztem Teil, amount darf
+  // fehlen. Euro-Betraege bleiben ehrlich abgelehnt.
+  const allFlags = ['all_in', 'use_all_balance', 'all_balance']
+    .filter((f) => body[f] !== undefined);
+  if (allFlags.some((f) => typeof body[f] !== 'boolean')
+      || (allFlags.some((f) => body[f] === true) && allFlags.some((f) => body[f] === false)))
+    return fail(400, 'exchange_amount_invalid', 'Bitte eindeutig angeben, ob alles getauscht werden soll. Es wurde nichts getauscht.');
+  const allIn = allFlags.some((f) => body[f] === true);
+  if ((body.amount_eur !== undefined && body.amount_eur !== null)
+      || (body.eur_amount !== undefined && body.eur_amount !== null))
+    return fail(400, 'exchange_amount_invalid', 'Bitte einen Betrag in Coins oder Diamanten angeben; Euro-Tausch gibt es nicht. Es wurde nichts getauscht.');
+  let amount = typeof body.amount === 'number' ? body.amount : NaN;
+  const amountGiven = body.amount !== undefined;
+  if ((!allIn || amountGiven)
+      && (!Number.isSafeInteger(amount) || amount <= 0 || amount > 1e12))
+    return fail(400, 'invalid_amount', 'Ungültiger Betrag.');
   const key = typeof body.idempotency_key === 'string' ? body.idempotency_key.trim() : '';
   if (!idemKeyOk(key)) return fail(400, 'idempotency_key_invalid', 'Tausch konnte nicht sicher gestartet werden. Bitte erneut versuchen.');
-  // 10% spread both ways: a round trip can never create value.
-  let coinsDelta, diamondsDelta;
-  if (direction === 'coins_to_diamonds') {
-    diamondsDelta = Math.floor(amount * (COIN_EUR / DIAMOND_EUR) * 0.9);
-    coinsDelta = -amount;
-    if (diamondsDelta <= 0) return fail(400, 'amount_too_small', 'Betrag zu klein.');
-  } else {
-    coinsDelta = Math.floor(amount * (DIAMOND_EUR / COIN_EUR) * 0.9);
-    diamondsDelta = -amount;
-    if (coinsDelta <= 0) return fail(400, 'amount_too_small', 'Betrag zu klein.');
-  }
   // Snapshot 80 (KI8, 3474/3477): Waehrungs-/Kurs-/Zielbetrag-
   // Synonyme wurden still ignoriert und zum Serverkurs gebucht
   // (currency:'diamonds' tauschte Coins, to_amount war erfunden).
   const srcCur = direction === 'coins_to_diamonds' ? 'coins' : 'diamonds';
   const dstCur = direction === 'coins_to_diamonds' ? 'diamonds' : 'coins';
-  const gotAmount = direction === 'coins_to_diamonds' ? diamondsDelta : coinsDelta;
   if ((body.currency !== undefined && body.currency !== srcCur)
       || (body.from_currency !== undefined && body.from_currency !== srcCur)
       || (body.to_currency !== undefined && body.to_currency !== dstCur))
     return fail(400, 'exchange_currency_invalid', 'Währung passt nicht zur Tauschrichtung. Es wurde nichts getauscht.');
-  for (const f of ['to_amount', 'expected_amount', 'expected_coins', 'expected_diamonds', 'receive_amount']) {
-    if (body[f] !== undefined && body[f] !== gotAmount)
-      return fail(400, 'exchange_amount_invalid', 'Erwarteter Zielbetrag stimmt nicht mit dem Serverkurs überein. Es wurde nichts getauscht.');
-  }
   if (body.rate !== undefined || body.exchange_rate !== undefined)
     return fail(400, 'exchange_rate_invalid', 'Der Kurs wird vom Server festgelegt. Es wurde nichts getauscht.');
   // Snapshot 82 (KI8, 3674/3677): from/to widersprachen der
@@ -2414,30 +2543,86 @@ async function walletExchange(env, req, user, body) {
       || body.recurring === true || body.repeat === true
       || (body.interval !== undefined && body.interval !== null))
     return fail(400, 'exchange_schedule_unsupported', 'Tauschen wirkt sofort und einmalig; Planen oder Wiederholen gibt es nicht. Es wurde nichts getauscht.');
-  // Snapshot 86 (KI6, 4058): all_in/use_all_balance und amount_eur
-  // wurden still ignoriert und nur der feste amount getauscht.
-  if (body.all_in === true || body.use_all_balance === true || body.all_balance === true
-      || (body.amount_eur !== undefined && body.amount_eur !== null)
-      || (body.eur_amount !== undefined && body.eur_amount !== null))
-    return fail(400, 'exchange_amount_invalid', 'Bitte einen festen Betrag in Coins oder Diamanten angeben; Alles-oder-Euro-Tausch gibt es nicht. Es wurde nichts getauscht.');
   // 92/4668: jede weitere Angabe (bonus/premium/gift/...) ehrlich
   // ablehnen statt still zum Serverkurs zu tauschen.
   if (Object.keys(body).some((k) => !['direction', 'amount',
     'idempotency_key', 'currency', 'from_currency', 'to_currency',
     'from', 'to', 'to_amount', 'expected_amount', 'expected_coins',
     'expected_diamonds', 'receive_amount', 'recipient_id',
-    'recipient_user_id', 'gift_to_user_id', 'to_user_id', 'user_id'].includes(k)))
+    'recipient_user_id', 'gift_to_user_id', 'to_user_id', 'user_id',
+    'all_in', 'use_all_balance', 'all_balance'].includes(k)))
     return fail(400, 'exchange_field_unsupported', 'Diese Angabe gibt es beim Tauschen nicht. Es wurde nichts getauscht.');
+  // Snapshot 98: Haupt-Admin tauscht fair ohne Spread, exakt
+  // gerundet per BigInt (Coins->Diamanten (n*149+50)/100,
+  // Diamanten->Coins (n*100+74)/149), auch den geschuetzten Teil
+  // bis zum vollen Stand. Andere Nutzer wie bisher 10% Spread.
+  const main = isMainAdmin(user);
+  const convert = (amt) => (direction === 'coins_to_diamonds'
+    ? (main ? Number((BigInt(amt) * 149n + 50n) / 100n)
+      : Math.floor(amt * (COIN_EUR / DIAMOND_EUR) * 0.9))
+    : (main ? Number((BigInt(amt) * 100n + 74n) / 149n)
+      : Math.floor(amt * (DIAMOND_EUR / COIN_EUR) * 0.9)));
+  const expectedFail = (gotAmount) => {
+    for (const f of ['to_amount', 'expected_amount', 'expected_coins', 'expected_diamonds', 'receive_amount']) {
+      if (body[f] !== undefined && body[f] !== gotAmount)
+        return fail(400, 'exchange_amount_invalid', 'Erwarteter Zielbetrag stimmt nicht mit dem Serverkurs überein. Es wurde nichts getauscht.');
+    }
+    return null;
+  };
+  if (allIn) {
+    // Idempotenz vor der Stand-Aufloesung: ein Retry desselben
+    // Alles-Tauschs findet die Quellwaehrung schon leer vor und
+    // muss das Original als duplicate melden, nicht "zu wenig".
+    await ensureWalletTables(env);
+    const existing = await first(env,
+      'SELECT * FROM wallet_transactions WHERE user_id=?1 AND idempotency_key=?2', user.id, key);
+    if (existing) {
+      let existingDirection = null;
+      try { existingDirection = JSON.parse(existing.meta || '{}').direction || null; } catch { /* Alt-Meta */ }
+      const exAmount = direction === 'coins_to_diamonds'
+        ? -Number(existing.coins_delta) : -Number(existing.diamonds_delta);
+      const exGot = direction === 'coins_to_diamonds'
+        ? Number(existing.diamonds_delta) : Number(existing.coins_delta);
+      if (existing.kind !== 'exchange'
+          || (existingDirection && existingDirection !== direction)
+          || !(exAmount > 0) || !(exGot > 0)
+          || (amountGiven && amount !== exAmount))
+        return fail(409, 'idempotency_conflict', 'Dieser Tausch wurde bereits anders gestartet.');
+      const expFail = expectedFail(exGot);
+      if (expFail) return expFail;
+      if (!(await rateLimit(env, `wallet-exchange:${user.id}`, 30, 60))) return fail(429, 'rate_limited', 'Zu viele Tausche in kurzer Zeit. Bitte kurz warten.');
+      return json(200, { ok: true, duplicate: true, direction, amount: exAmount, all_in: true,
+        coins_delta: Number(existing.coins_delta), diamonds_delta: Number(existing.diamonds_delta),
+        wallet: walletView(await getWallet(env, user), user) });
+    }
+    // Voller Serverstand der Quellwaehrung (getWallet heilt den
+    // Gesamtwert-Floor vorher). Kappe 1e12 bleibt auch hier.
+    const wallet = await getWallet(env, user);
+    const balance = srcCur === 'coins' ? wallet.coins : wallet.diamonds;
+    const fullAmount = Math.floor(balance);
+    if (amountGiven && amount !== fullAmount)
+      return fail(400, 'exchange_amount_invalid', 'Der Betrag passt nicht zum vollen Guthaben. Es wurde nichts getauscht.');
+    amount = fullAmount;
+    if (!Number.isSafeInteger(amount) || amount > 1e12)
+      return fail(400, 'invalid_amount', 'Ungültiger Betrag.');
+    if (amount <= 0)
+      return fail(402, 'insufficient_balance', 'Nicht genug Guthaben. Es wurde nichts getauscht.');
+  }
+  const gotAmount = convert(amount);
+  if (gotAmount <= 0) return fail(400, 'amount_too_small', 'Betrag zu klein.');
+  const coinsDelta = direction === 'coins_to_diamonds' ? -amount : gotAmount;
+  const diamondsDelta = direction === 'coins_to_diamonds' ? gotAmount : -amount;
+  const expFail = expectedFail(gotAmount);
+  if (expFail) return expFail;
   if (!(await rateLimit(env, `wallet-exchange:${user.id}`, 30, 60))) return fail(429, 'rate_limited', 'Zu viele Tausche in kurzer Zeit. Bitte kurz warten.');
   const result = await applyWalletDelta(env, user, coinsDelta, diamondsDelta, 'exchange', key, { direction });
   if (result?.conflict) return fail(409, 'idempotency_conflict', 'Dieser Tausch wurde bereits anders gestartet.');
   if (result?.overflow) return fail(400, 'wallet_limit', 'Guthaben-Limit erreicht. Es wurde nichts getauscht, dein Guthaben bleibt unverändert.');
-  if (!result) {
-    return isMainAdmin(user)
-      ? fail(402, 'wallet_floor_protected', 'Guthaben darf nicht unter die geschützte Grenze fallen.')
-      : fail(402, 'insufficient_balance', 'Nicht genug Guthaben.');
-  }
-  return json(200, { ok: true, duplicate: result.duplicate, direction, amount, coins_delta: coinsDelta, diamonds_delta: diamondsDelta, wallet: walletView(result.wallet, user) }); // Snapshot 72: volles Echo
+  // Tausch wird nie vom Floor blockiert (Gesamtwert bleibt bis auf
+  // Rundung erhalten) - Fehlschlag heisst nur: echter Stand reicht
+  // nicht (z. B. paralleler Tausch war schneller).
+  if (!result) return fail(402, 'insufficient_balance', 'Nicht genug Guthaben. Es wurde nichts getauscht.');
+  return json(200, { ok: true, duplicate: result.duplicate, direction, amount, all_in: allIn, coins_delta: coinsDelta, diamonds_delta: diamondsDelta, wallet: walletView(result.wallet, user) }); // Snapshot 72: volles Echo
 }
 
 // ---------- reports / moderation / admin ----------
@@ -3460,6 +3645,12 @@ async function gameRooms(env, req, user, body, path, method, url) {
 // ---------- router ----------
 export async function handleRequest(req, env) {
   try {
+    // Snapshot 98: Firewall zuerst (Scanner/Muster/Rate/CSRF).
+    // Haupt-Admin-Session wird nie rate-gebannt; DB-Fehler der
+    // Firewall lassen normale Requests durch (fail-open Lesen).
+    const fw = await firewallGuard(req, env);
+    if (!fw.ok) return fw.response;
+    req = fw.request;
     const url = new URL(req.url);
     // Snapshot 49: doppelte Slashes wie Router/Legacy normalisieren.
     // 96/5061: API-Pfad jede Schreibweise (/api/Login, /api/PREMIUM)
@@ -3476,6 +3667,11 @@ export async function handleRequest(req, env) {
       // 97/5165: heilbare Kern-Tabellen erst heilen, dann messen -
       // sonst falscher DB-Fehler, obwohl Login/Register laufen.
       try { await ensureAuthTables(env); await ensureWalletTables(env); } catch { /* Probe unten ehrlich */ }
+      // Snapshot 98: Firewall-Tabellen selbst heilen; ihr Fehlen ist
+      // kein App-DB-Fehler (Firewall fail-open), wird aber ehrlich
+      // als eigener Check ausgewiesen statt verschwiegen.
+      let firewallOk = false;
+      try { await ensureFirewallTables(env); firewallOk = true; } catch { /* ehrlich false */ }
       const checks = { users: false, sessions: false, profiles: false,
         wallets: false, email_tokens: false, rate_limits: false };
       try {
@@ -3506,7 +3702,8 @@ export async function handleRequest(req, env) {
       // Snapshot 47: keine Nutzerzahl oeffentlich (Health ist ohne Login).
       // Snapshot 48: DB-Ausfall ehrlich 503 statt 200 mit ok:false.
       return json(db ? 200 : 503, {
-        ok: db, app: 'Flivanto', db, checks,
+        ok: db, app: 'Flivanto', db, checks: { ...checks, firewall: firewallOk },
+        firewall: firewallOk,
         email_verification: emailReady(env),
         age_min: 18, age_max: 120, multi_device: true,
         // Nur wirklich startbare Spiele (Allowlist + Engine).
@@ -3972,8 +4169,17 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
                   ) AS active_sessions`); // 96/5067+5070 ehrliche Zaehler, korrupt nie aktiv
         // Snapshot 55 (KI8): wie Health emailReady statt nur
         // emailConfigured (ungueltige APP_ORIGIN = nicht bereit).
+        // Snapshot 98 Folgeauftrag: Firewall-Status nur hier im
+        // Admin-Panel und nur fuer MrFlammenfurz mit Admin-Modus AN
+        // (sonst Feld weglassen, kein Badge/Oracle). Zaehler +
+        // letzte 5 Blockaden nur Kategorie/Routenklasse/Zeit/
+        // IP-Hash, nie rohe IP/Suchtext. Lesefehler = Feld weg,
+        // Uebersicht bricht nie.
+        const firewall = isMainAdmin(user) && adminModeOn(user)
+          ? await firewallStatus(env).catch(() => null) : null;
         return json(200, { ok: true, stats, email_verification: emailReady(env), real_money_topup_enabled: false,
-          premium_extras_only: true, premium_required_for_basic: false });
+          premium_extras_only: true, premium_required_for_basic: false,
+          ...(firewall ? { firewall } : {}) });
       }
       if (path === '/api/admin/users' && method === 'GET') {
         // Snapshot 62 (KI8, 1676): LIKE-Vollsuche eigenes Limit.
@@ -4095,7 +4301,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
           // Snapshot 86 (KI6, 4059): absolute Zielstaende (coins/
           // set_coins/balance) wurden still ignoriert und nur das
           // Delta gebucht - ein "Setzen" (auch unter den Haupt-
-          // Admin-Floor) gibt es nicht, nur Delta mit MAX-Floor.
+          // Admin-Gesamtwert-Floor) gibt es nicht, nur Delta.
           if (['coins', 'diamonds', 'set_coins', 'set_diamonds', 'balance', 'target_coins', 'target_diamonds']
               .some((f) => body[f] !== undefined && body[f] !== null)
               || body.notify_user === true || body.notify === true)
@@ -4120,7 +4326,24 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
             adjustKey, { by: user.username });
           if (result?.conflict) return fail(409, 'idempotency_conflict', 'Diese Änderung wurde bereits anders gestartet.');
           if (result?.overflow) return fail(400, 'wallet_limit', 'Guthaben-Limit erreicht. Es wurde nichts gebucht, das Guthaben bleibt unverändert.');
-          if (!result) return fail(402, 'wallet_floor_protected', 'Guthaben darf nicht unter die geschützte Grenze fallen.');
+          if (!result) {
+            // Snapshot 98: wallet_floor_protected nur, wenn die
+            // Senkung den Haupt-Admin unter den Gesamtwert-Floor
+            // braechte; sonst ist es schlicht zu wenig Stand in
+            // einer Waehrung (Post je Waehrung >= 0 bleibt Pflicht).
+            let floorHit = false;
+            if (isMainAdmin(target)) {
+              const cur = await getWallet(env, target);
+              const postCoins = cur.coins + coinsDelta, postDiamonds = cur.diamonds + diamondsDelta;
+              floorHit = postCoins >= 0 && postDiamonds >= 0
+                && (Number.isSafeInteger(postCoins) && Number.isSafeInteger(postDiamonds)
+                  ? BigInt(postCoins) * COIN_UNITS + BigInt(postDiamonds) * DIAMOND_UNITS < WALLET_FLOOR_UNITS
+                  : postCoins * 149 + postDiamonds * 100 < WALLET_FLOOR_TOTAL_UNITS);
+            }
+            return floorHit
+              ? fail(402, 'wallet_floor_protected', 'Guthaben darf nicht unter die geschützte Grenze fallen. Es wurde nichts gebucht.')
+              : fail(402, 'insufficient_balance', 'Nicht genug Guthaben. Es wurde nichts gebucht.');
+          }
           const auditLogged = result.duplicate ? true
             : await auditSafe(env, user, 'wallet_adjust', target.id, { coinsDelta, diamondsDelta });
           return json(200, { ok: true, duplicate: result.duplicate, audit_logged: auditLogged, user: { id: target.id, username: safeAltUsername(target.username) }, coins_delta: coinsDelta, diamonds_delta: diamondsDelta, wallet: walletView(result.wallet, target) }); // Snapshot 72: Ziel-Echo

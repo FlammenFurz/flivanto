@@ -1,3 +1,16 @@
+// Snapshot 98 (KI4, Aufgaben 5231-5240): Quiz-Pool auf 65 Fragen
+// in 7 Kategorien gebracht (Tiere -> Natur & Wissenschaft, vorher
+// 8 Kategorien), Idempotenz per optionaler move_id/client_move_id
+// (Retry desselben Zugs = duplicate ohne Doppelzug/Doppel-Award,
+// gleiche ID mit anderem Zug = 409 ohne Mutation, ID/Fingerabdruck
+// nur geheim im Zustand, nie in der View), Firewall-Kappen
+// (Body max. 32 Felder, String-Werte max. 128 Zeichen, Aktion max.
+// 32 Zeichen, Kniffel held/kept/indices max. 5 Eintraege - ein
+// 200k-kept-Array wurde vorher als gueltig gelesen und teuer
+// geprueft) und Geist-Fallbacks entfernt (alle gegangen = kein
+// Sieger/Award mehr aus dem Alt-Pool, auch defensiv in den
+// Finish-Pfaden statt nur per Leave-Normalisierung).
+//
 // Flivanto Spiel-Engine (Snapshot 71, KI4, Aufgaben 2531-2540):
 // Aktiv/angebotbar sind NUR acht Spiele: "Mensch aergere dich nicht"
 // (type 'ludo'), "Vier gewinnt" (type 'vier-gewinnt'),
@@ -641,11 +654,11 @@ const QUIZ_POOL = [
   ['Natur & Wissenschaft', 'mittel', 'Was bedeutet das chemische Symbol Fe?', 'Eisen', 'Blei', 'Zinn', 'Zink'],
   ['Natur & Wissenschaft', 'mittel', 'Wer entwickelte die Relativitätstheorie?', 'Albert Einstein', 'Isaac Newton', 'Niels Bohr', 'Max Planck'],
   ['Natur & Wissenschaft', 'schwer', 'Was ist das chemische Symbol für Helium?', 'He', 'H', 'Hg', 'Ho'],
-  ['Tiere', 'leicht', 'Wie heißt das Jungtier eines Pferdes?', 'Fohlen', 'Kalb', 'Lamm', 'Welpe'],
-  ['Tiere', 'mittel', 'Welches ist das schnellste Landtier der Welt?', 'Gepard', 'Löwe', 'Gazelle', 'Pferd'],
-  ['Tiere', 'schwer', 'Wie viele Herzen hat ein Oktopus?', '3', '1', '2', '4'],
-  ['Tiere', 'leicht', 'Welches Tier hält Winterschlaf?', 'Murmeltier', 'Reh', 'Fuchs', 'Wolf'],
-  ['Tiere', 'leicht', 'Wie viele Beine hat ein Insekt?', '6', '8', '4', '10'],
+  ['Natur & Wissenschaft', 'leicht', 'Wie heißt das Jungtier eines Pferdes?', 'Fohlen', 'Kalb', 'Lamm', 'Welpe'],
+  ['Natur & Wissenschaft', 'mittel', 'Welches ist das schnellste Landtier der Welt?', 'Gepard', 'Löwe', 'Gazelle', 'Pferd'],
+  ['Natur & Wissenschaft', 'schwer', 'Wie viele Herzen hat ein Oktopus?', '3', '1', '2', '4'],
+  ['Natur & Wissenschaft', 'leicht', 'Welches Tier hält Winterschlaf?', 'Murmeltier', 'Reh', 'Fuchs', 'Wolf'],
+  ['Natur & Wissenschaft', 'leicht', 'Wie viele Beine hat ein Insekt?', '6', '8', '4', '10'],
   ['Sport', 'leicht', 'Wie viele Spieler einer Fußballmannschaft stehen gleichzeitig auf dem Feld?', '11', '10', '9', '12'],
   ['Sport', 'mittel', 'Wie viele Ringe hat das olympische Symbol?', '5', '4', '6', '7'],
   ['Sport', 'leicht', 'In welcher Sportart gibt es einen Slam Dunk?', 'Basketball', 'Tennis', 'Golf', 'Volleyball'],
@@ -827,7 +840,7 @@ const isQuiz = (st) => st?.type === 'quiz';
 // Geheimnisse alter, deaktivierter Spielstaende: nie in Views, beim
 // Startversuch aus dem Zustand entfernt. Domino: Haende, Stapel
 // (boneyard) und Eroeffnungsstein (liegt noch auf fremder Hand).
-const SECRET_KEYS = ['secret', 'solution', 'hands', 'deck', 'discard_pile', 'ships', 'cards', 'seen', 'q_index', 'bot_last', 'invited', 'last_tick', 'drawn_card', 'boneyard', 'stock', 'opening_tile', 'memory_cards', 'memory_seen', 'quiz_secret', 'quiz_answers', 'quiz_bot_plan', 'quiz_used', 'pending_awards'];
+const SECRET_KEYS = ['secret', 'solution', 'hands', 'deck', 'discard_pile', 'ships', 'cards', 'seen', 'q_index', 'bot_last', 'invited', 'last_tick', 'drawn_card', 'boneyard', 'stock', 'opening_tile', 'memory_cards', 'memory_seen', 'quiz_secret', 'quiz_answers', 'quiz_bot_plan', 'quiz_used', 'pending_awards', 'last_move_ids'];
 function stripSecrets(st) { for (const k of SECRET_KEYS) delete st[k]; }
 // Snapshot 90 (KI4): Alle spiel-spezifischen Felder der 8 Spiele
 // an einer Stelle. gameInit loescht sie komplett und jeder Zweig
@@ -845,7 +858,7 @@ const GAME_FIELDS = ['after_draw', 'answer_count', 'answered',
   'discard_count', 'discard_pile', 'discard_top', 'draw_count',
   'drawn_card', 'ends', 'flipped', 'found_pairs', 'hand',
   'hand_counts', 'hand_points', 'hand_tiles', 'hands', 'held',
-  'history', 'last_move', 'last_reveal', 'last_roll', 'last_rolls',
+  'history', 'last_move', 'last_move_ids', 'last_reveal', 'last_roll', 'last_rolls',
   'left_end', 'legal_cards', 'legal_cells', 'legal_columns',
   'legal_indices', 'legal_moves', 'legal_tiles', 'matched',
   'matched_pairs', 'memory_cards', 'memory_seen', 'movable',
@@ -1968,11 +1981,16 @@ function memoryFinish(st, awards) {
   const pairs = memoryPairs(st);
   // Snapshot 69 (KI4): Gegangene gewinnen nicht mehr (wie Kniffel/Domino).
   const contenders = st.players.filter((p) => !p.left);
-  const pool = contenders.length ? contenders : st.players;
+  // Snapshot 98 (KI4): kein Geist-Fallback - alle gegangen heisst
+  // kein Sieger/Award aus dem Alt-Pool.
+  const pool = contenders;
   const best = Math.max(0, ...pool.map((p) => pairs[p.seat] || 0));
   const leaders = pool.filter((p) => (pairs[p.seat] || 0) === best);
   st.game_over = true; st.flipped = [];
-  if (leaders.length === 1) {
+  if (!leaders.length) {
+    st.winner_seat = null; st.draw = false; st.tied_seats = [];
+    st.message = 'Memory beendet – kein Sieger (alle gegangen)';
+  } else if (leaders.length === 1) {
     st.winner_seat = leaders[0].seat; st.draw = false; st.tied_seats = [];
     awards.push([leaders[0].seat, MEMORY.winner_bonus, true]);
     st.message = `🏆 ${playerName(leaders[0])} gewinnt Memory mit ${best} `
@@ -2117,7 +2135,7 @@ function memoryNormalize(st) {
     // ohne Awards nachzutragen (die vergibt nur der echte Zug).
     // Snapshot 71 (KI4): Gegangene gewinnen nicht (wie memoryFinish).
     const contenders = st.players.filter((p) => !p.left);
-    const pool = contenders.length ? contenders : st.players;
+    const pool = contenders; // Snapshot 98: kein Geist-Sieger
     const best = Math.max(0, ...pool.map((p) => pairs[p.seat] || 0));
     const leaders = pool.filter((p) => (pairs[p.seat] || 0) === best);
     st.winner_seat = leaders.length === 1 ? leaders[0].seat : null;
@@ -2126,7 +2144,9 @@ function memoryNormalize(st) {
     st.game_over = true; st.flipped = [];
     st.message = st.winner_seat
       ? `🏆 ${playerName(leaders[0])} gewinnt Memory mit ${best} Paaren!`
-      : `🤝 Unentschieden bei Memory mit je ${best} Paaren.`;
+      : (leaders.length > 1
+        ? `🤝 Unentschieden bei Memory mit je ${best} Paaren.`
+        : 'Memory beendet – kein Sieger (alle gegangen)');
   }
   if(!st.game_over)st.winner_seat=null; /*94*/ st.draw = !!st.draw && !!st.game_over && !st.winner_seat;
   if (!st.game_over) st.tied_seats = [];
@@ -2288,12 +2308,15 @@ function quizSubmit(st, seat, choice, elapsedMs, now) {
 // Gegangene bekommen keinen Award mehr), Award genau hier.
 function quizFinishByScore(st, awards, correctAnswer = null) {
   const contenders = quizActive(st);
-  const pool = contenders.length ? contenders : st.players;
+  const pool = contenders; // Snapshot 98: kein Geist-Sieger/Award
   const best = Math.max(0, ...pool.map((p) => Number(st.scores[p.seat] || 0)));
   const leaders = pool.filter((p) => Number(st.scores[p.seat] || 0) === best);
   st.game_over = true; st.phase = 'ended'; st.reveal_until = null;
   const suffix = correctAnswer ? ` Richtige Antwort: ${correctAnswer}` : '';
-  if (leaders.length === 1) {
+  if (!leaders.length) {
+    st.winner_seat = null; st.draw = false; st.tied_seats = [];
+    st.message = `Quiz beendet – kein Sieger (alle gegangen)${suffix}`;
+  } else if (leaders.length === 1) {
     st.winner_seat = leaders[0].seat; st.draw = false; st.tied_seats = [];
     awards.push([leaders[0].seat, QUIZ.winner_bonus, true]);
     st.message = `🏆 ${playerName(leaders[0])} gewinnt das Quiz mit ${best} Punkten!${suffix}`;
@@ -2496,7 +2519,10 @@ function quizSanitizeReveal(raw, seats) {
   return { round: Number.isInteger(raw.round)
       ? Math.max(1, Math.min(QUIZ.rounds, raw.round)) : 1,
     total_rounds: QUIZ.rounds, question: raw.question.slice(0, 300),
-    category: typeof raw.category === 'string' ? raw.category.slice(0, 40) : null,
+    // Snapshot 98: Alt-Kategorie 'Tiere' ist jetzt Teil von
+    // 'Natur & Wissenschaft' (65 Fragen / 7 Kategorien).
+    category: raw.category === 'Tiere' ? 'Natur & Wissenschaft'
+      : (typeof raw.category === 'string' ? raw.category.slice(0, 40) : null),
     difficulty: typeof raw.difficulty === 'string' ? raw.difficulty.slice(0, 40) : null,
     options, correct_index: raw.correct_index,
     correct_answer: options[raw.correct_index],
@@ -2977,6 +3003,24 @@ function normalizeStateInner(st) {
   st.message = typeof st.message === 'string'
     ? st.message.replace(/[\u0000-\u001f\u007f-\u009f\u200b\u200e\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g, ' ')
       .slice(0, 500) : '';
+  // Snapshot 98 (KI4): Idempotenz-Marker nur echt (Sitz + ID-Format
+  // + kurzer Fingerabdruck), sonst weg - Altbestand darf damit
+  // keine Zuege blockieren und die View sieht ihn nie (SECRET_KEYS).
+  {
+    const rawIds = st.last_move_ids && typeof st.last_move_ids === 'object'
+      && !Array.isArray(st.last_move_ids) ? st.last_move_ids : {};
+    const cleanIds = seatMap();
+    for (const p of st.players) {
+      const e = rawIds[p.seat];
+      if (e && typeof e === 'object'
+        && typeof e.id === 'string' && /^[A-Za-z0-9._:-]{1,64}$/.test(e.id)
+        && typeof e.fingerprint === 'string' && e.fingerprint.length <= 1024) {
+        cleanIds[p.seat] = { id: e.id, fingerprint: e.fingerprint };
+      }
+    }
+    if (Object.keys(cleanIds).length) st.last_move_ids = cleanIds;
+    else delete st.last_move_ids;
+  }
   st.disabled = !isActive(st);
   // Snapshot 71 (KI4): Lobby/Warteraum erkennen und erhalten.
   // Vorher erfand die Bereinigung unten Brett/Figuren/Block und
@@ -3706,7 +3750,7 @@ function takePendingAwards(st, awards) {
 // {action:'move',body.action:'play_card'}; expected_version ist
 // Transportfeld des Raums). Server entscheidet weiter alles:
 // Wuerfel, Punkte, Richtigkeit, Sieger stehen nie im Body.
-const MOVE_TRANSPORT = ['action', 'room_id', 'expected_version'];
+const MOVE_TRANSPORT = ['action', 'room_id', 'expected_version', 'move_id', 'client_move_id']; // Snapshot 98: Idempotenz-ID ist Transport
 const MOVE_FIELDS = {
   ludo: { roll: [], move: ['token'], finish: [] },
   'vier-gewinnt': { drop: ['column', 'col', 'spalte'], finish: [] },
@@ -3772,6 +3816,25 @@ function validateMoveBody(st, action, body, fail) {
     for (const key of Object.keys(body)) {
       if (body[key] === undefined) continue;
       if (!allowed.has(key)) return bad(key);
+      // Snapshot 98 (KI4) Firewall: kein legitimer Zug-Wert ist
+      // laenger als 128 Zeichen (Karte/Stein/Kategorie/Antwort-
+      // Text/IDs sind kurz) - Riesen-Strings werden gar nicht
+      // erst durch Parser/Vergleiche geschickt.
+      if (typeof body[key] === 'string' && body[key].length > 128) return bad(key);
+      if (Array.isArray(body[key]) && body[key].length > 5) return bad(key);
+    }
+    // Snapshot 98 (KI4): move_id/client_move_id strikt (wie Voice
+    // client_msg_id), widerspruechliche IDs sind kein Retry.
+    {
+      const ids = [body.move_id, body.client_move_id]
+        .filter((v) => v !== undefined && v !== null);
+      for (const id of ids) {
+        if (typeof id !== 'string' || !/^[A-Za-z0-9._:-]{1,64}$/.test(id)) {
+          return fail('Ungültige move_id. Es wurde nichts geändert.',
+            400, 'invalid_move_id');
+        }
+      }
+      if (ids.length > 1 && ids[0] !== ids[1]) return conflict('move_id');
     }
     const intOf = (v) => typeof v === 'number' ? v
       : (typeof v === 'string' && /^-?\d+$/.test(v.trim()) ? Number(v.trim()) : NaN);
@@ -3880,7 +3943,10 @@ function validateMoveBody(st, action, body, fail) {
         // Snapshot 95 (KI4): Nicht-Array (999/'x'/null) war
         // undefined = "nicht angegeben" und wurde beim Wuerfeln
         // still ignoriert statt ehrlich abgelehnt.
-        if (!Array.isArray(v)) return null;
+        // Snapshot 98 (KI4): Laenge zuerst - 200k Nullen in kept
+        // galten als gueltige Index-Liste und wurden teuer
+        // durchsucht (Firewall). Mehr als 5 Wuerfel gibt es nicht.
+        if (!Array.isArray(v) || v.length > KNIFFEL.dice) return null;
         if (v.length === KNIFFEL.dice
           && v.every((x) => typeof x === 'boolean' || x === 0 || x === 1)) {
           return v.map((x) => !!x);
@@ -3904,6 +3970,19 @@ function validateMoveBody(st, action, body, fail) {
         }
       }
       if (canonical === 'hold') {
+        // Snapshot 98 (KI4): indices/keep strikt wie held/kept
+        // (Riesen-/Muell-Listen wurden sonst im Zweig gelesen).
+        for (const f of ['indices', 'keep']) {
+          if (body[f] === undefined) continue;
+          if (!Array.isArray(body[f]) || body[f].length > KNIFFEL.dice
+            || body[f].some((x) => !Number.isInteger(intOf(x))
+              || intOf(x) < 0 || intOf(x) >= KNIFFEL.dice)) return bad(f);
+        }
+        if (body.indices !== undefined && body.keep !== undefined
+          && JSON.stringify(body.indices.map(intOf).sort())
+            !== JSON.stringify(body.keep.map(intOf).sort())) {
+          return conflict('indices/keep');
+        }
         const forms = [(body.held !== undefined || body.kept !== undefined),
           (body.indices !== undefined || body.keep !== undefined),
           present(['index', 'die', 'wuerfel']).length > 0]
@@ -3924,8 +4003,106 @@ function validateMoveBody(st, action, body, fail) {
   }
 }
 
-// awards: [seat, punkte, sieg] fuer die Handler (Wallet/Punkte).
+// Snapshot 98 (KI4): Idempotenz-Wrapper. Optionale move_id/
+// client_move_id (Transportfeld, Format wie Voice-client_msg_id):
+// Retry desselben Zugs (gleicher Sitz, gleiche ID, gleicher
+// Fingerabdruck aus kanonischer Aktion + Zug-Feldern) liefert
+// {ok:true, duplicate:true} ohne Doppelzug/Doppel-Award - auch
+// nach dem Siegeszug (game_over). Gleiche ID mit anderem Zug ist
+// ein ehrlicher 409 move_id_conflict ohne Mutation. Ohne move_id
+// bleibt alles wie bisher (expected_version des Raums ist die
+// andere Sicherung). Gespeichert wird nur der letzte Zug je Sitz
+// geheim im Zustand (last_move_ids, SECRET_KEYS, nie in der View,
+// gameInit loescht ihn); fehlgeschlagene Zuege speichern nichts,
+// ein korrigierter Retry mit gleicher ID geht also durch.
+const MOVE_ID_RE = /^[A-Za-z0-9._:-]{1,64}$/;
+function moveFingerprint(canonical, body, fields) {
+  let nodes = 0;
+  const safe = (v, depth) => {
+    if (++nodes > 64 || depth > 4) return '"…"';
+    if (v === null || typeof v === 'number' || typeof v === 'boolean') {
+      return JSON.stringify(v);
+    }
+    if (typeof v === 'string') return JSON.stringify(v.slice(0, 128));
+    if (Array.isArray(v)) {
+      return `[${v.slice(0, 8).map((x) => safe(x, depth + 1)).join(',')}]`;
+    }
+    if (v && typeof v === 'object') {
+      return `{${Object.keys(v).sort().slice(0, 8)
+        .map((k) => `${JSON.stringify(k)}:${safe(v[k], depth + 1)}`).join(',')}}`;
+    }
+    return 'null';
+  };
+  const picked = {};
+  for (const f of fields) if (body[f] !== undefined) picked[f] = body[f];
+  const raw = `${canonical}|${safe(picked, 0)}`;
+  return raw.length <= 1024 ? raw : `big:${repairHash(raw)}:${raw.length}`;
+}
 export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
+  let moveId = null;
+  try {
+    if (body && typeof body === 'object' && !Array.isArray(body)) {
+      const ids = [body.move_id, body.client_move_id]
+        .filter((v) => v !== undefined && v !== null);
+      if (ids.length && ids.every((id) => typeof id === 'string'
+        && MOVE_ID_RE.test(id)) && new Set(ids).size === 1) moveId = ids[0];
+    }
+  } catch { moveId = null; } // werfender Getter: Innenpfad meldet ehrlich
+  if (!moveId || !st || typeof st !== 'object' || Array.isArray(st)) {
+    return gamePlayInner(st, seat, isHost, action, body, awards);
+  }
+  st = normalizeState(st);
+  let effAction = action;
+  try {
+    if (action === 'move' && typeof body.action === 'string'
+      && (isMemory(st) || isMau(st) || isDomino(st) || isQuiz(st))) {
+      effAction = body.action;
+    }
+  } catch { /* Innenpfad validiert */ }
+  const aliases = MOVE_ALIASES[st.type];
+  const canonical = aliases && typeof effAction === 'string'
+    && Object.prototype.hasOwnProperty.call(aliases, effAction)
+    ? aliases[effAction] : (effAction === 'finish' ? 'finish' : null);
+  const seatId = seatKey(seat);
+  if (!canonical || !isActive(st) || !seatId
+    || !st.players.some((p) => p.seat === seatId)) {
+    return gamePlayInner(st, seat, isHost, action, body, awards);
+  }
+  // Firewall: Fingerabdruck nur aus kleinen Werten; Riesen-Werte
+  // lehnt validateMoveBody im Innenpfad ab (nichts wird gespeichert).
+  let fingerprint;
+  try {
+    const fields = MOVE_FIELDS[st.type]?.[canonical] || [];
+    if (fields.some((f) => (typeof body[f] === 'string' && body[f].length > 128)
+      || (Array.isArray(body[f]) && body[f].length > 5))) {
+      return gamePlayInner(st, seat, isHost, action, body, awards);
+    }
+    fingerprint = moveFingerprint(canonical, body, fields);
+  } catch {
+    return gamePlayInner(st, seat, isHost, action, body, awards);
+  }
+  const prev = st.last_move_ids?.[seatId];
+  if (prev && prev.id === moveId) {
+    if (prev.fingerprint === fingerprint) {
+      return { ok: true, duplicate: true, action: canonical, seat: seatId,
+        ...(st.game_over ? { status: 'ended',
+          winner_seat: st.winner_seat ?? null, draw: !!st.draw,
+          tied_seats: [...(st.tied_seats || [])] } : {}) };
+    }
+    return { error: { status: 409, code: 'move_id_conflict',
+      error: 'Diese move_id wurde schon für einen anderen Zug verwendet. '
+        + 'Es wurde nichts geändert.' } };
+  }
+  const result = gamePlayInner(st, seat, isHost, action, body, awards);
+  if (result && !result.error) {
+    st.last_move_ids = seatMap(st.last_move_ids);
+    st.last_move_ids[seatId] = { id: moveId, fingerprint };
+  }
+  return result;
+}
+
+// awards: [seat, punkte, sieg] fuer die Handler (Wallet/Punkte).
+function gamePlayInner(st, seat, isHost, action, body = {}, awards = []) {
   const fail = (m, c = 400, code) => ({ error: { status: c, code: code || (c === 403 ? 'forbidden' : 'invalid_move'), error: m } });
   // Snapshot 95 (KI4): Host ist nur echtes true (Aufrufer liefern
   // Boolean; 'false'/1/{} beendeten sonst als Host). Skalar-/
@@ -3941,6 +4118,26 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
   if (typeof body !== 'object' || Array.isArray(body)) {
     return fail('Ungültiger Spielzug (Body muss ein Objekt sein). '
       + 'Es wurde nichts geändert.', 400, 'unsupported_field');
+  }
+  // Snapshot 98 (KI4) Firewall: Aktion/Feldzahl kappen, BEVOR
+  // kopiert/normalisiert wird (50k Body-Keys kosteten sonst
+  // Spread + Validierung je Request; legitime Zuege haben <10).
+  if (typeof action === 'string' && action.length > 32) {
+    return fail('Ungültiger Spielzug. Es wurde nichts geändert.',
+      400, 'invalid_action');
+  }
+  try {
+    // Zaehlen mit Abbruch statt Object.keys-Array (50k Keys
+    // bauten sonst erst die ganze Liste, bevor abgelehnt wurde).
+    let fieldCount = 0;
+    for (const key in body) { if (++fieldCount > 32) break; }
+    if (fieldCount > 32) {
+      return fail('Ungültiger Spielzug (zu viele Felder). '
+        + 'Es wurde nichts geändert.', 400, 'unsupported_field');
+    }
+  } catch {
+    return fail('Ungültiger Spielzug. Es wurde nichts geändert.',
+      400, 'invalid_move');
   }
   try { body = { ...body }; } catch {
     return fail('Ungültiger Spielzug. Es wurde nichts geändert.',
@@ -4031,7 +4228,7 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
       delete st.quiz_secret; st.quiz_answers = seatMap(); st.quiz_bot_plan = seatMap();
       // Snapshot 69 (KI4): Gegangene werden nicht Sieger/Award-Empfaenger.
       const contendersQ = st.players.filter((pl) => !pl.left);
-      const sortedQ = (contendersQ.length ? contendersQ : st.players)
+      const sortedQ = contendersQ // Snapshot 98: kein Geist-Sieger
         .map((pl) => [pl.seat, Number(st.scores[pl.seat] || 0)])
         .sort((a, b) => b[1] - a[1]);
       // Snapshot 77 (KI4): 0:0 ist kein Unentschieden (Award-
@@ -4055,7 +4252,7 @@ export function gamePlay(st, seat, isHost, action, body = {}, awards = []) {
         draw: !!st.draw, tied_seats: [...st.tied_seats] };
     }
     const contenders = st.players.filter((p) => !p.left);
-    const sorted = (contenders.length ? contenders : st.players)
+    const sorted = contenders // Snapshot 98: kein Geist-Sieger
       .map((p) => [p.seat, Number(st.scores[p.seat] || 0)]).sort((a, b) => b[1] - a[1]);
     // Snapshot 77 (KI4): 0:0 ist kein Unentschieden - bei Mau-Mau/
     // Domino/Vier/Tic-Tac-Toe steht es bis zum echten Ende immer
@@ -6051,6 +6248,8 @@ export function takeoverSeat(st, seat, user) {
   if (st.players.some((x) => !x.is_ai && x.user_id != null
     && String(x.user_id) === String(userId))) return null;
   const replaced = target.display_name;
+  // Snapshot 98: Idempotenz-Marker gehoert zum vorigen Besitzer.
+  if (st.last_move_ids) delete st.last_move_ids[target.seat];
   if (isQuiz(st) && st.quiz_bot_plan) delete st.quiz_bot_plan[target.seat];
   target.is_ai = false;
   target.user_id = userId;
@@ -6072,6 +6271,7 @@ export function seatToBot(st, seat) {
   const used = new Set(st.players.filter((x) => x.is_ai).map((x) => x.display_name));
   const botName = BOT_NAMES.find((n) => !used.has(n)) || 'Bot Tim';
   const replaced = target.display_name || target.username;
+  if (st.last_move_ids) delete st.last_move_ids[target.seat]; // Snapshot 98
   if (isQuiz(st) && st.quiz_bot_plan) delete st.quiz_bot_plan[target.seat];
   target.is_ai = true;
   target.user_id = null;

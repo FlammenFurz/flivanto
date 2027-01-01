@@ -1,3 +1,8 @@
+// Snapshot 98 / KI5 (5241-5250): Chatraeume-Fehler-Ursache =
+// Ensure-Sturm (~200 D1-Calls je kaltem Isolate, +Router ~109)
+// -> pauschal 503 trotz gesunder DB. Jetzt 1 Probe-Query bei
+// gesundem Schema, Heilung gebatcht nur bei echtem Fehlen,
+// Allgemein selbstheilend, Rate-Limit-Cleanup sparsam.
 // Snapshot 97 / KI8 (5171-5180): Text-Routen DE/Underscore/Top-
 // Level + Mutations-Query ehrlich, Voice-Felder leer=abwesend
 // (Idempotenz/Ziel), Dating-Gate ohne Selbst-Match/Stadt-Codes/
@@ -1389,7 +1394,124 @@ export function validateImage(img) {
 // ---------- Tabellen (idempotent, wie Migration/Schema-Snippet) ----------
 // Snapshot 56 (KI9): Ready/Promise pro DB (WeakMap) statt global -
 // eine zweite DB im selben Isolate ueberspraenge sonst das DDL.
+// 98/5241 URSACHE Chatraeume-Fehler (Hats-Screenshot 2027-01-01
+// 02:02, "Alle (0)" + "Gerade nicht moeglich"): ensure lief bei
+// jedem kalten Isolate mit ~200 einzelnen D1-Calls (38 DDL +
+// 108x PRAGMA addColumn + Dedupe/Indizes + ~20 Proben), der
+// Router-Compat davor mit weiteren ~109 = 309 sequenzielle
+// DB-Calls fuer EINE Raumliste. Das sprengt D1-/Subrequest-
+// Budgets bzw. laeuft in Timeouts, der Fang meldete pauschal
+// 503, obwohl DB/Raum/Login gesund waren. Fix an der Wurzel:
+// gesunde DB = EINE Probe-Query (sqlite_master + pragma in
+// einem Statement), Heilung nur bei wirklich fehlenden
+// Tabellen/Spalten/Indizes und dann gebatcht (batch = 1 Call)
+// statt hunderter Einzel-Calls. Kern fehlt nach Heilung =
+// ehrlich 503 wie bisher, nie Fake-Erfolg.
 const tablesByDb = new WeakMap();
+let chatroomHealLastAt = 0;
+let chatroomHealPromise = null;
+const CHATROOM_TABLES = ['chat_rooms', 'chat_room_members',
+  'chat_room_bans', 'chat_room_messages', 'chat_room_reports',
+  'chat_room_invites', 'chat_room_join_requests',
+  'chat_room_message_images', 'blocks', 'dating_voice_messages',
+  'chatroom_voice_messages', 'follows', 'friend_voice_messages',
+  'voice_reports', 'voice_report_audit', 'rate_limits', 'sessions'];
+// Kern-Spalten (wie die alte Kern-Probe 97/5180): fehlen sie auch
+// nach Heilung, ist die DB ehrlich nicht nutzbar (503).
+const CHATROOM_CORE_COLUMNS = {
+  users: ['id', 'username', 'display_name', 'avatar_url',
+    'email_verified_at', 'birthdate', 'role', 'is_admin',
+    'is_main_admin', 'deactivated_at', 'suspended_until',
+    'admin_mode', 'is_banned', 'city'],
+  sessions: ['user_id', 'token_hash', 'expires_at'],
+  chat_rooms: ['id', 'creator_id', 'name', 'description',
+    'max_members', 'visibility', 'last_message_at', 'created_at',
+    'updated_at', 'client_room_id'],
+  chat_room_members: ['room_id', 'user_id', 'role',
+    'last_read_message_id', 'joined_at'],
+  chat_room_bans: ['room_id', 'user_id', 'banned_by', 'reason',
+    'created_at'],
+  chat_room_messages: ['id', 'room_id', 'sender_id', 'body',
+    'client_msg_id', 'deleted_at', 'deleted_by', 'created_at'],
+  chat_room_reports: ['id', 'reporter_id', 'room_id',
+    'reported_user_id', 'message_id', 'reason', 'details',
+    'status', 'created_at', 'resolved_at', 'resolved_by',
+    'central_report_id'],
+  chat_room_invites: ['room_id', 'user_id', 'invited_by', 'created_at'],
+  chat_room_join_requests: ['room_id', 'user_id', 'created_at'],
+  chat_room_message_images: ['message_id', 'mime', 'data_base64',
+    'width', 'height', 'byte_size', 'created_at'],
+  blocks: ['blocker_id', 'blocked_id', 'created_at'],
+  follows: ['follower_id', 'following_id', 'created_at'],
+  rate_limits: ['bucket', 'window_start', 'count'],
+  dating_voice_messages: ['id', 'match_id', 'sender_id',
+    'receiver_id', 'mime', 'data_base64', 'byte_size',
+    'duration_ms', 'client_msg_id', 'audio_hash', 'read_at',
+    'deleted_at', 'created_at'],
+  chatroom_voice_messages: ['id', 'room_id', 'sender_id', 'mime',
+    'data_base64', 'byte_size', 'duration_ms', 'client_msg_id',
+    'audio_hash', 'deleted_at', 'deleted_by', 'created_at'],
+  friend_voice_messages: ['id', 'sender_id', 'receiver_id', 'mime',
+    'data_base64', 'byte_size', 'duration_ms', 'client_msg_id',
+    'audio_hash', 'read_at', 'deleted_at', 'created_at'],
+  voice_reports: ['id', 'reporter_id', 'reported_user_id',
+    'context', 'voice_id', 'room_id', 'match_id', 'reason',
+    'details', 'status', 'central_report_id', 'created_at',
+    'resolved_at', 'resolved_by'],
+  voice_report_audit: ['id', 'report_id', 'actor_id', 'action',
+    'old_status', 'new_status', 'created_at'],
+};
+// Unique-Indizes, auf die ON CONFLICT/Idempotenz baut (best effort:
+// Alt-Duplikate koennen einen Index verhindern, dann Cooldown
+// statt Heilungs-Sturm bei jedem Request).
+const CHATROOM_UNIQUE_INDEXES = ['idx_chat_room_msg_client',
+  'idx_dating_voice_client', 'idx_chatroom_voice_client',
+  'idx_friend_voice_client', 'idx_voice_reports_open_dedupe',
+  'idx_chat_room_reports_open_dedupe', 'idx_chat_rooms_client',
+  'idx_chat_rooms_allgemein', 'idx97_members_unique',
+  'idx97_rate_unique', 'idx97_invites_unique', 'idx97_bans_unique',
+  'idx97_blocks_unique', 'idx97_follows_unique',
+  'idx97_joinreq_unique', 'idx97_images_unique'];
+const CHATROOM_PROBE_TABLES = [...CHATROOM_TABLES, 'users', 'profiles'];
+const chatroomProbeSql = () =>
+  `SELECT 't:' || name AS k FROM sqlite_master
+     WHERE type IN ('table','index') AND name IN (${
+       [...CHATROOM_PROBE_TABLES, ...CHATROOM_UNIQUE_INDEXES]
+         .map(n => `'${n}'`).join(',')})` +
+  CHATROOM_PROBE_TABLES.map(t =>
+    ` UNION ALL SELECT 'c:${t}.' || name FROM pragma_table_info('${t}')`)
+    .join('');
+async function chatroomSchemaState(env) {
+  const { results } = await env.DB.prepare(chatroomProbeSql()).all();
+  const have = new Set((results || []).map(r => r.k));
+  const coreMissing = [];
+  for (const t of CHATROOM_TABLES)
+    if (!have.has('t:' + t)) coreMissing.push('t:' + t);
+  for (const [t, cols] of Object.entries(CHATROOM_CORE_COLUMNS))
+    for (const c of cols)
+      if (!have.has(`c:${t}.${c}`)) coreMissing.push(`c:${t}.${c}`);
+  const desiredMissing = CHATROOM_ADD_COLUMNS
+    .filter(([t, n]) => have.has('t:' + t) && !have.has(`c:${t}.${n}`))
+    .map(([t, n]) => `c:${t}.${n}`);
+  const indexMissing = CHATROOM_UNIQUE_INDEXES
+    .filter(n => !have.has('t:' + n));
+  return { have, coreMissing, desiredMissing, indexMissing };
+}
+// Batch = 1 D1-Call/ein Roundtrip. D1-Batch ist transaktional:
+// scheitert ein Statement (Alt-Duplikat am Unique-Index), ehrlich
+// je Statement tolerant wie bisher (93/4777), nie alles verlieren.
+async function runDdlBatch(env, sqls) {
+  if (!sqls.length) return;
+  try {
+    await env.DB.batch(sqls.map(sql => env.DB.prepare(sql)));
+  } catch (e) {
+    console.error('chat-rooms ddl batch', e && e.message);
+    for (const sql of sqls) {
+      try { await env.DB.prepare(sql).run(); }
+      catch (e2) { console.error('chat-rooms ddl', e2 && e2.message); }
+    }
+  }
+}
 async function ensureChatRoomTables(env) {
   const st = tablesByDb.get(env.DB);
   if (st?.ready) return;
@@ -1401,7 +1523,66 @@ async function ensureChatRoomTables(env) {
   return promise;
 }
 async function ensureChatRoomTablesOnce(env) {
-  const stmts = [
+  const state = await chatroomSchemaState(env);
+  const needsHeal = state.coreMissing.length ||
+    state.desiredMissing.length || state.indexMissing.length;
+  if (!needsHeal) return; // gesund: genau 1 DB-Call
+  // Kern ok, nur Indizes/Wunsch-Spalten fehlen (z. B. Index wegen
+  // Alt-Duplikaten unmoeglich): Heilung hoechstens alle 10 Min.
+  // je Isolate versuchen statt bei jedem Request zu stuermen.
+  if (!state.coreMissing.length &&
+      Date.now() - chatroomHealLastAt < 10 * 60 * 1000) return;
+  if (chatroomHealPromise) return chatroomHealPromise;
+  chatroomHealPromise = healChatRoomTables(env, state)
+    .finally(() => { chatroomHealPromise = null; });
+  return chatroomHealPromise;
+}
+async function healChatRoomTables(env, state) {
+  chatroomHealLastAt = Date.now();
+  // Tabellen/Indizes anlegen (idempotent), ein Batch.
+  await runDdlBatch(env, CHATROOM_DDL);
+  // Nur wirklich fehlende Spalten nachziehen (aus der Probe),
+  // ein Batch; profiles nur, wenn die Tabelle existiert.
+  const afterDdl = await chatroomSchemaState(env);
+  const alters = CHATROOM_ADD_COLUMNS
+    .filter(([t, n]) => afterDdl.have.has('t:' + t) &&
+      !afterDdl.have.has(`c:${t}.${n}`))
+    .map(([t, n, d]) => `ALTER TABLE ${t} ADD COLUMN ${n} ${d}`);
+  await runDdlBatch(env, alters);
+  // 96/5080 + 97/5180: Unique-Indizes nach Spalten-Nachzug,
+  // Dedupe nur, wenn die idx97-Indizes wirklich fehlen.
+  await runDdlBatch(env, [
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_dating_voice_client
+       ON dating_voice_messages(sender_id,client_msg_id)
+       WHERE client_msg_id IS NOT NULL`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_chatroom_voice_client
+       ON chatroom_voice_messages(room_id,sender_id,client_msg_id)
+       WHERE client_msg_id IS NOT NULL`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_friend_voice_client
+       ON friend_voice_messages(sender_id,client_msg_id)
+       WHERE client_msg_id IS NOT NULL`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_voice_reports_open_dedupe
+       ON voice_reports(reporter_id,context,voice_id)
+       WHERE status IN ('open','reviewing')`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_rooms_client
+       ON chat_rooms(creator_id,client_room_id)
+       WHERE client_room_id IS NOT NULL`,
+    // 98/5243: 'Allgemein' (oeffentlich) hoechstens einmal -
+    // Selbstheilung/Race erzeugt keine Doppel-Raeume.
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_rooms_allgemein
+       ON chat_rooms(name)
+       WHERE name='Allgemein' AND visibility='public'`,
+  ]);
+  if (afterDdl.indexMissing.some(n => n.startsWith('idx97_')))
+    await runDdlBatch(env, CHATROOM_DEDUPE_INDEX_DDL);
+  // Kern wirklich proben: fehlt er nach Heilung, ehrlich werfen
+  // (Handler-Fang = 503) statt je Route 500/Fake-Erfolg.
+  const finalState = await chatroomSchemaState(env);
+  if (finalState.coreMissing.length)
+    throw new Error('chat-rooms core schema missing: ' +
+      finalState.coreMissing.slice(0, 5).join(','));
+}
+const CHATROOM_DDL = [
     `CREATE TABLE IF NOT EXISTS chat_rooms (
        id INTEGER PRIMARY KEY AUTOINCREMENT,
        creator_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -1605,33 +1786,7 @@ async function ensureChatRoomTablesOnce(env) {
        token_hash TEXT NOT NULL UNIQUE, expires_at TEXT NOT NULL,
        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
   ];
-  // 93/4777: Einzelnes DDL (z. B. Unique-Index bei Alt-Duplikaten)
-  // darf nicht die ganze Chat-API als Verbindungsfehler melden,
-  // wenn die DB gesund ist (wie router.js Snapshot 86). Erst die
-  // Kern-Probe unten entscheidet ehrlich ueber 503.
-  for (const sql of stmts) {
-    try { await env.DB.prepare(sql).run(); }
-    catch (e) { console.error('chat-rooms ddl', e && e.message); }
-  }
-  // Snapshot-28-Spalten für Bestands-DBs (SQLite kennt kein
-  // ADD COLUMN IF NOT EXISTS, daher PRAGMA-Prüfung wie router.js).
-  const addColumn = async (table, name, def) => {
-    const cols = await env.DB.prepare(`PRAGMA table_info(${table})`).all();
-    if (!(cols.results || []).some(c => c.name === name))
-      await env.DB.prepare(`ALTER TABLE ${table} ADD COLUMN ${name} ${def}`).run();
-  };
-  // Snapshot 69 (2351): eligibleSql prüft suspended_until – Spalte
-  // auf Alt-DBs sicherstellen statt jeden Chat-Request zu brechen.
-  await addColumn('users', 'suspended_until', 'TEXT').catch(() => {});
-  // Snapshot 89 (4380): Admin-Modus-Spalte fuer effectiveRole/
-  // Einlader-SQL auf Alt-DBs (Router legt sie sonst an).
-  await addColumn('users', 'admin_mode',
-    'INTEGER NOT NULL DEFAULT 1').catch(() => {});
-  await addColumn('chatroom_voice_messages', 'audio_hash', 'TEXT').catch(() => {});
-  await addColumn('chatroom_voice_messages', 'deleted_by', 'INTEGER').catch(() => {});
-  // 93/4777: fehlende Voice-/Report-Spalten auf Alt-DBs nachziehen
-  // (sonst 500 beim Duplikat-Check/Admin statt ehrlich zu laufen).
-  for (const [t, n, d] of [
+const CHATROOM_ADD_COLUMNS = [
     ['dating_voice_messages', 'audio_hash', 'TEXT'],
     ['friend_voice_messages', 'audio_hash', 'TEXT'],
     ['voice_reports', 'central_report_id', 'INTEGER'],
@@ -1741,44 +1896,8 @@ async function ensureChatRoomTablesOnce(env) {
     ['rate_limits', 'bucket', 'TEXT'],
     ['rate_limits', 'window_start', 'INTEGER NOT NULL DEFAULT 0'],
     ['rate_limits', 'count', 'INTEGER NOT NULL DEFAULT 0'],
-  ]) await addColumn(t, n, d).catch(() => {});
-  // 96/5080: Unique-Indizes nach dem Spalten-Nachzug erneut
-  // versuchen (Alt-Tabelle ohne client_msg_id: erster Versuch
-  // scheiterte, Idempotenz waere sonst nur behauptet).
-  for (const sql of [
-    `CREATE UNIQUE INDEX IF NOT EXISTS idx_dating_voice_client
-       ON dating_voice_messages(sender_id,client_msg_id)
-       WHERE client_msg_id IS NOT NULL`,
-    `CREATE UNIQUE INDEX IF NOT EXISTS idx_chatroom_voice_client
-       ON chatroom_voice_messages(room_id,sender_id,client_msg_id)
-       WHERE client_msg_id IS NOT NULL`,
-    `CREATE UNIQUE INDEX IF NOT EXISTS idx_friend_voice_client
-       ON friend_voice_messages(sender_id,client_msg_id)
-       WHERE client_msg_id IS NOT NULL`,
-    `CREATE UNIQUE INDEX IF NOT EXISTS idx_voice_reports_open_dedupe
-       ON voice_reports(reporter_id,context,voice_id)
-       WHERE status IN ('open','reviewing')`,
-  ]) {
-    try { await env.DB.prepare(sql).run(); }
-    catch (e) { console.error('chat-rooms ddl', e && e.message); }
-  }
-  await addColumn('chat_rooms', 'visibility',
-    "TEXT NOT NULL DEFAULT 'public' CHECK(visibility IN ('public','private'))").catch(() => {});
-  await addColumn('chat_room_reports', 'central_report_id', 'INTEGER').catch(() => {});
-  // Snapshot 54 (859): Idempotenz-Schlüssel für Raum-Erstellung –
-  // Retry nach Timeout erzeugt keinen zweiten Raum.
-  await addColumn('chat_rooms', 'client_room_id', 'TEXT').catch(() => {});
-  try {
-    await env.DB.prepare(
-      `CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_rooms_client
-         ON chat_rooms(creator_id,client_room_id) WHERE client_room_id IS NOT NULL`).run();
-  } catch (e) { console.error('chat-rooms ddl', e && e.message); }
-  // 93/4777: Kern-Schema wirklich proben - fehlt es, ehrlich 503
-  // (Handler-Fang), statt je Route 500 oder falschem Erfolg.
-  // 97/5180: ON CONFLICT braucht Unique-Ziel. Alt-Duplikate
-  // vorsichtig deduplizieren (Mitglieder: beste Rolle bleibt,
-  // Rate-Limits: hoechster Count bleibt), dann Index sichern.
-  for (const sql of [
+  ];
+const CHATROOM_DEDUPE_INDEX_DDL = [
     `DELETE FROM chat_room_members WHERE rowid NOT IN
        (SELECT rowid FROM (SELECT rowid, ROW_NUMBER() OVER
           (PARTITION BY room_id,user_id ORDER BY
@@ -1823,44 +1942,17 @@ async function ensureChatRoomTablesOnce(env) {
        ON chat_room_join_requests(room_id,user_id)`,
     `CREATE UNIQUE INDEX IF NOT EXISTS idx97_images_unique
        ON chat_room_message_images(message_id)`,
-  ]) {
-    try { await env.DB.prepare(sql).run(); }
-    catch (e) { console.error('chat-rooms ddl', e && e.message); }
-  }
-  await env.DB.prepare('SELECT 1 AS ok').first();
-  await env.DB.prepare(
-    'SELECT id,creator_id,name,visibility FROM chat_rooms LIMIT 0').first();
-  await env.DB.prepare(
-    'SELECT room_id,user_id,role FROM chat_room_members LIMIT 0').first();
-  await env.DB.prepare(
-    'SELECT id,room_id,sender_id,mime,data_base64,byte_size,duration_ms,client_msg_id,audio_hash,deleted_at,created_at FROM chatroom_voice_messages LIMIT 0').first();
-  await env.DB.prepare(
-    'SELECT id,match_id,sender_id,receiver_id,mime,data_base64,byte_size,duration_ms,client_msg_id,audio_hash,read_at,deleted_at,created_at FROM dating_voice_messages LIMIT 0').first();
-  await env.DB.prepare(
-    'SELECT id,sender_id,receiver_id,mime,data_base64,byte_size,duration_ms,client_msg_id,audio_hash,read_at,deleted_at,created_at FROM friend_voice_messages LIMIT 0').first();
-  await env.DB.prepare(
-    'SELECT id,reporter_id,reported_user_id,context,voice_id,room_id,match_id,reason,details,status,central_report_id,created_at FROM voice_reports LIMIT 0').first();
-  await env.DB.prepare(
-    'SELECT id,report_id,actor_id,action FROM voice_report_audit LIMIT 0').first();
-  await env.DB.prepare(
-    'SELECT blocker_id,blocked_id,created_at FROM blocks LIMIT 0').first();
-  // 97/5180: alle wirklich genutzten Kern-Spalten proben.
-  for (const sql of [
-    'SELECT id,username,display_name,avatar_url,email_verified_at,birthdate,role,is_admin,is_main_admin,deactivated_at,suspended_until,admin_mode,is_banned,city FROM users LIMIT 0',
-    'SELECT user_id,token_hash,expires_at FROM sessions LIMIT 0',
-    'SELECT id,creator_id,name,description,max_members,visibility,last_message_at,created_at,updated_at,client_room_id FROM chat_rooms LIMIT 0',
-    'SELECT room_id,user_id,role,last_read_message_id,joined_at FROM chat_room_members LIMIT 0',
-    'SELECT room_id,user_id,banned_by,reason,created_at FROM chat_room_bans LIMIT 0',
-    'SELECT id,room_id,sender_id,body,client_msg_id,deleted_at,deleted_by,created_at FROM chat_room_messages LIMIT 0',
-    'SELECT id,reporter_id,room_id,reported_user_id,message_id,reason,details,status,created_at,resolved_at,resolved_by,central_report_id FROM chat_room_reports LIMIT 0',
-    'SELECT room_id,user_id,invited_by,created_at FROM chat_room_invites LIMIT 0',
-    'SELECT room_id,user_id,created_at FROM chat_room_join_requests LIMIT 0',
-    'SELECT message_id,mime,data_base64,width,height,byte_size,created_at FROM chat_room_message_images LIMIT 0',
-    'SELECT follower_id,following_id,created_at FROM follows LIMIT 0',
-    'SELECT bucket,window_start,count FROM rate_limits LIMIT 0',
-  ]) await env.DB.prepare(sql).first();
-}
+  ];
 
+CHATROOM_ADD_COLUMNS.push(
+  ['users', 'suspended_until', 'TEXT'],
+  ['users', 'admin_mode', 'INTEGER NOT NULL DEFAULT 1'],
+  ['chatroom_voice_messages', 'audio_hash', 'TEXT'],
+  ['chatroom_voice_messages', 'deleted_by', 'INTEGER'],
+  ['chat_rooms', 'visibility',
+    "TEXT NOT NULL DEFAULT 'public' CHECK(visibility IN ('public','private'))"],
+  ['chat_room_reports', 'central_report_id', 'INTEGER'],
+  ['chat_rooms', 'client_room_id', 'TEXT']);
 // ---------- Rate-Limits (rate_limits-Tabelle, festes Zeitfenster) ----------
 // Günstig: ein Upsert pro Aktion; alte Fenster des Buckets werden im
 // selben Aufruf über den PK (bucket,window_start) weggeräumt.
@@ -1872,8 +1964,11 @@ async function rateLimit(env, userId, action, limit, windowSec) {
     `INSERT INTO rate_limits (bucket,window_start,count) VALUES (?,?,1)
      ON CONFLICT(bucket,window_start) DO UPDATE SET count=count+1
      RETURNING count`).bind(bucket, windowStart).first();
-  await env.DB.prepare('DELETE FROM rate_limits WHERE bucket=? AND window_start<?')
-    .bind(bucket, windowStart - 2 * 86400).run().catch(() => {});
+  // 98/5246: Cleanup nur beim ersten Treffer im Fenster statt bei
+  // jedem Request (halbiert Rate-Limit-Calls, Firewall/D1-Budget).
+  if (row && row.count === 1)
+    await env.DB.prepare('DELETE FROM rate_limits WHERE bucket=? AND window_start<?')
+      .bind(bucket, windowStart - 2 * 86400).run().catch(() => {});
   if (row && row.count <= limit) return null;
   return fail(429, 'rate_limited', 'Zu viele Anfragen. Bitte kurz warten.',
     { retry_after_seconds: Math.max(1, windowStart + windowSec - nowSec) });
@@ -4407,7 +4502,42 @@ async function handleChatRoomsInner(request, env, path) {
       if (mine) binds.push(me.id);
       if (like) binds.push(like, like, like, like);
       binds.push(limit + 1, offset); // Snapshot 73 (2753): has_more echt
-      const { results } = await env.DB.prepare(sql).bind(...binds).all();
+      let { results } = await env.DB.prepare(sql).bind(...binds).all();
+      // 98/5243: 'Allgemein' immer vorhanden (selbstheilend).
+      // Nur wenn die ungefilterte Liste ihn nicht zeigt: Existenz
+      // pruefen (kann fuer mich nur versteckt sein: Bann/Block),
+      // sonst einmal oeffentlich anlegen (Ersteller Haupt-Admin,
+      // sonst ich) + Ersteller-Mitgliedschaft, Liste neu laden.
+      // Gesunder Pfad schreibt nichts. Leere Liste ist kein Fehler.
+      if (!q && !mine && offset === 0 &&
+          !(results || []).some(r => r.name === 'Allgemein')) {
+        const existing = await env.DB.prepare(
+          `SELECT id FROM chat_rooms
+            WHERE name='Allgemein' AND visibility='public' LIMIT 1`)
+          .first().catch(() => null);
+        if (!existing) {
+          const creator = await env.DB.prepare(
+            `SELECT id FROM users
+              WHERE lower(username)='mrflammenfurz'
+                AND (COALESCE(is_main_admin,0) IN (1,'1')
+                  OR COALESCE(is_admin,0) IN (1,'1')
+                  OR role IN ('admin','superadmin')) LIMIT 1`)
+            .first().catch(() => null);
+          const creatorId = creator ? creator.id : me.id;
+          const inserted = await env.DB.prepare(
+            `INSERT OR IGNORE INTO chat_rooms
+               (creator_id,name,description,max_members,visibility)
+             VALUES (?,'Allgemein','',200,'public') RETURNING id`)
+            .bind(creatorId).first().catch(() => null);
+          if (inserted && inserted.id) {
+            await env.DB.prepare(
+              `INSERT OR IGNORE INTO chat_room_members
+                 (room_id,user_id,role) VALUES (?,?,'creator')`)
+              .bind(inserted.id, creatorId).run().catch(() => {});
+            ({ results } = await env.DB.prepare(sql).bind(...binds).all());
+          }
+        }
+      }
       const hasMore = (results || []).length > limit;
       // Eigenes Recht an den eigenen Client (wie can_moderate_global):
       // is_admin folgt der effektiven Rolle (Admin/Superadmin), damit

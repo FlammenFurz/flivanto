@@ -1,3 +1,10 @@
+// Snapshot 98 (KI9, 5281-5290): Legacy-youtube/saved war das alte
+// Schlupfloch (Titel/Autor ungeprueft gespeichert + roh zurueck-
+// gegeben, DELETE Fake-ok) - jetzt wie moderation.js moderiert,
+// verbotene Alt-Eintraege entfernt, deleted/already_deleted ehrlich.
+// Firewall-Block in moderateLiveText ohne Verwarnungs-Anzeige,
+// Dedup ohne Fake 0/2. Haupt-Admin nie gesperrt, Wallet nie gesenkt,
+// kein Suchtext, keine Testpersonen.
 // Snapshot 97 (KI9, 5181-5190): Haupt-Admin-Schutz wie
 // moderation.js per Name MrFlammenfurz (nie gesperrt/geloescht/
 // Dating-pausiert, Wallet-Floor nie gesenkt), Admin-Rechte weiter
@@ -2418,11 +2425,28 @@ async function revokeAccountArtifacts(env,targetId,includeIdentities){
 // 149 D -> 100 C -> 133,3 D bzw. 75 C -> 100 D -> 67,1 C (Produkt der
 // Kurse 0,895 < 1, keine Paket-Kombination erzeugt Guthaben).
 const COIN_EUR=0.0149,DIAMOND_EUR=0.01;
-// Guthaben-Floor Haupt-Admin (Runde 24): Coins mind. 6.711.409.396
-// (=100 Mio. EUR), Diamanten mind. 55.500.000.000 (=555 Mio. EUR),
-// gesamt 655 Mio. EUR. Shop-Kauf und Wallet-Adjust duerfen nie darunter.
-const MAIN_ADMIN_WALLET_FLOOR={coins:6711409396,diamonds:55500000000};
-const walletFloorFor=u=>isMainAdminName(u)?MAIN_ADMIN_WALLET_FLOOR:{coins:0,diamonds:0}; // Snapshot 97: Floor nie senken
+// Guthaben-Floor Haupt-Admin (Snapshot 98): KEIN Floor je Waehrung,
+// sondern Gesamtwert-Erhalt. Hats darf das geschuetzte Guthaben komplett
+// tauschen (z. B. alles in Diamanten, Coins=0); Legacy darf einen
+// Alles-Tausch nie rueckgaengig machen oder blockieren. Geschuetzt ist
+// nur: coins*149 + diamonds*100 >= 6.550.000.000.004 (skaliert mit
+// 10.000: 1 Coin=0,0149 EUR, 1 Diamant=0,01 EUR; Ausgangsstand
+// 6.711.409.396 Coins + 55.500.000.000 Diamanten = 655.000.000,0004 EUR).
+// Ausgaben/Senkungen duerfen nur den Ueberschuss ueber diesem
+// Gesamtwert verbrauchen, Tauschen (wert-erhaltend bzw. Spread nur aus
+// dem Ueberschuss) bleibt moeglich.
+const MAIN_ADMIN_WALLET_FLOOR_TOTAL_SCALED=6550000000004;
+const COIN_WEIGHT=149,DIAMOND_WEIGHT=100; // Wert*10.000 je Stueck
+const walletFloorTotalScaledFor=u=>isMainAdminName(u)?MAIN_ADMIN_WALLET_FLOOR_TOTAL_SCALED:0;
+const walletTotalScaled=(coins,diamonds)=>Number(coins||0)*COIN_WEIGHT+Number(diamonds||0)*DIAMOND_WEIGHT;
+// SQL-Gesamtwert auf der Wallet-Zeile (roh: Text-Zahlen zaehlen numerisch,
+// NULL/kaputt macht den Vergleich falsch = fail-closed, negativ zaehlt
+// negativ). CAST AS REAL verhindert Integer-Overflow bei Altbestaenden.
+const SQL_WALLET_TOTAL_SCALED='(CAST(coins AS REAL)*149.0+CAST(diamonds AS REAL)*100.0)';
+// SQL-Sanierung nur fuer die Heilung: kaputt (NULL/Text ohne Zahl/Blob/
+// negativ/Unendlich) wird 0, gueltige Zahlen bleiben exakt erhalten
+// (nie gesenkt, kein Per-Waehrung-MAX auf einen Mindeststand).
+const sqlWalletSanitized=col=>`(CASE WHEN CAST(${col} AS REAL) IS NULL OR CAST(${col} AS REAL)>=9e999 OR CAST(${col} AS REAL)<=-9e999 THEN 0 ELSE MAX(CAST(${col} AS REAL),0) END)`;
 const SHOP_CATEGORIES=[
  {id:'coins',label:'Coins aufladen',icon:'🪙'},
  {id:'diamonds',label:'Diamanten',icon:'💎'},
@@ -2509,30 +2533,55 @@ async function ensureShopTables(env){
    await env.DB.prepare('ALTER TABLE user_entitlements ADD COLUMN cancelled_at TEXT').run();
  shopTablesReady=true;
 }
-function walletView(w){
+function walletView(w,user){
  const coins=Number(w?.coins||0),diamonds=Number(w?.diamonds||0);
  const coinsEur=Math.round(coins*COIN_EUR*100)/100,diamondsEur=Math.round(diamonds*DIAMOND_EUR*100)/100;
- return {coins,diamonds,coins_eur:coinsEur,diamonds_eur:diamondsEur,total_eur:Math.round((coinsEur+diamondsEur)*100)/100,coin_eur_rate:COIN_EUR,diamonds_per_euro:100,real_money_topup_enabled:false};
+ // Snapshot 98 (wie app.js): ausgebbar ist nur der Gesamtwert-
+ // Ueberschuss ueber dem Floor (Haupt-Admin) bzw. der Stand (andere);
+ // tauschbar ist immer der volle Stand (geschuetztes Guthaben darf
+ // komplett in die andere Waehrung, Haupt-Admin ohne Spread).
+ // spendable_coins/spendable_diamonds sind alternative Maxima je
+ // Waehrung (nicht gleichzeitig ausgebbar): so viel dieser Waehrung
+ // darf weg, bis der Gesamtwert genau auf dem Floor steht.
+ const main=isMainAdminName(user||w);
+ const floorScaled=main?MAIN_ADMIN_WALLET_FLOOR_TOTAL_SCALED:0;
+ const totalScaled=walletTotalScaled(coins,diamonds);
+ const surplusScaled=Math.max(0,totalScaled-floorScaled);
+ const spendableCoins=Math.max(0,Math.min(Math.floor(coins),Math.floor(surplusScaled/COIN_WEIGHT)));
+ const spendableDiamonds=Math.max(0,Math.min(Math.floor(diamonds),Math.floor(surplusScaled/DIAMOND_WEIGHT)));
+ return {coins,diamonds,coins_eur:coinsEur,diamonds_eur:diamondsEur,total_eur:Math.round((coinsEur+diamondsEur)*100)/100,coin_eur_rate:COIN_EUR,diamonds_per_euro:100,real_money_topup_enabled:false,
+  spendable_coins:spendableCoins,spendable_diamonds:spendableDiamonds,
+  protected_coins:Math.max(0,coins-spendableCoins),protected_diamonds:Math.max(0,diamonds-spendableDiamonds),
+  exchangeable_coins:Math.max(0,Math.floor(coins)),exchangeable_diamonds:Math.max(0,Math.floor(diamonds)),
+  floor_total_eur:floorScaled/10000,
+  protected_total_eur:Math.min(Math.max(totalScaled,0),floorScaled)/10000,
+  spendable_total_eur:surplusScaled/10000,
+  exchange_spread_percent:main?0:10};
 }
 async function loadWallet(env,userId,user){
  await ensureShopTables(env);
  await env.DB.prepare('INSERT OR IGNORE INTO wallets (user_id) VALUES (?)').bind(userId).run();
- // Floor auch ohne Migration durchsetzen (Runde 27): Haupt-Admin-Wallet
- // wird nur angehoben (MAX), nie gesenkt. Name allein reicht nicht:
- // isMainAdmin verlangt zusaetzlich Admin-Flag oder Admin-Rang aus der DB.
- // Snapshot 91 (KI10, 4599): wie app.js - MAX(NULL,Floor) ist NULL und
- // MAX('text',Floor) der Text (SQLite-Typordnung), kaputter Altbestand
- // blieb so unter dem Floor. Numerisch exakt MAX, NULL/Text wird auf
- // mindestens den Floor repariert, nie darunter.
- if(isMainAdminName(user)&&user.id===userId) // Snapshot 97
-   await env.DB.prepare(`UPDATE wallets SET coins=CASE WHEN typeof(coins) IN ('integer','real') THEN MAX(coins,?) ELSE MAX(COALESCE(CAST(coins AS INTEGER),0),?) END,diamonds=CASE WHEN typeof(diamonds) IN ('integer','real') THEN MAX(diamonds,?) ELSE MAX(COALESCE(CAST(diamonds AS INTEGER),0),?) END,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND (typeof(coins) NOT IN ('integer','real') OR coins<? OR typeof(diamonds) NOT IN ('integer','real') OR diamonds<?)`)
-     .bind(MAIN_ADMIN_WALLET_FLOOR.coins,MAIN_ADMIN_WALLET_FLOOR.coins,MAIN_ADMIN_WALLET_FLOOR.diamonds,MAIN_ADMIN_WALLET_FLOOR.diamonds,userId,MAIN_ADMIN_WALLET_FLOOR.coins,MAIN_ADMIN_WALLET_FLOOR.diamonds).run();
+ // Snapshot 98: Gesamtwert-Floor auch ohne Migration durchsetzen.
+ // KEIN Per-Waehrung-MAX mehr (das wuerde einen Alles-Tausch, z. B.
+ // Coins=0/Diamanten=65.500.000.049, rueckgaengig machen). Heilung nur,
+ // wenn der sanierte Gesamtwert unter dem Floor liegt: dann Diamanten
+ // um ceil(Defizit/100) anheben. Kaputte Werte (NULL/Text/negativ/
+ // unendlich) werden dabei saniert (gueltige Zahlen exakt erhalten,
+ // nie gesenkt); steht der Gesamtwert schon auf/ueber dem Floor und
+ // ist nichts kaputt, bleibt die Zeile voellig unveraendert.
+ if(isMainAdminName(user)&&user.id===userId){ // Snapshot 97
+   const sc=sqlWalletSanitized('coins'),sd=sqlWalletSanitized('diamonds');
+   const total=`(${sc}*149.0+${sd}*100.0)`;
+   const deficit=`(${MAIN_ADMIN_WALLET_FLOOR_TOTAL_SCALED}.0-${total})`;
+   await env.DB.prepare(`UPDATE wallets SET coins=${sc},diamonds=${sd}+CASE WHEN ${total}<${MAIN_ADMIN_WALLET_FLOOR_TOTAL_SCALED}.0 THEN CAST(${deficit}/100.0 AS INTEGER)+(${deficit}/100.0>CAST(${deficit}/100.0 AS INTEGER)) ELSE 0 END,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND (typeof(coins) NOT IN ('integer','real') OR coins<0 OR coins>=9e999 OR typeof(diamonds) NOT IN ('integer','real') OR diamonds<0 OR diamonds>=9e999 OR ${total}<${MAIN_ADMIN_WALLET_FLOOR_TOTAL_SCALED}.0)`)
+     .bind(userId).run();
+ }
  const w=await env.DB.prepare('SELECT coins,diamonds FROM wallets WHERE user_id=?').bind(userId).first();
  // Snapshot 91 (KI10): fehlende/kaputte Wallet nie als 0-Guthaben
  // melden (Fake-Senkung) - ehrlich Fehler wie app.js wallet_unavailable.
  if(!w||w.coins==null||w.diamonds==null||w.coins===''||w.diamonds===''||!Number.isFinite(Number(w.coins))||!Number.isFinite(Number(w.diamonds)))
    throw new Error('wallet_unavailable');
- return walletView(w);
+ return walletView(w,user);
 }
 // Wallet-Transaktionen/Belohnungen: nur echte, angewandte Buchungen
 // des eigenen Kontos (Session). Keine erfundenen Belohnungen; normale
@@ -2668,25 +2717,34 @@ async function handleShopPurchase(request,env,user){
    if(!existing.applied)return json({ok:false,code:'purchase_incomplete',error:'Dieser Kauf wurde nicht abgeschlossen. Es wird nichts erneut abgebucht; bitte versuche es mit einem neuen Kauf erneut.'},409);
    return json({ok:true,already_purchased:true,purchase_id:existing.id,item:shopItemView(item),paid:{currency:existing.pay_currency,amount:existing.price_amount},wallet:await loadWallet(env,user.id,user),inventory:await loadInventory(env,user.id)}); // Snapshot 72: Duplicate-Echo
  }
- await loadWallet(env,user.id,user); // Wallet-Zeile + Haupt-Admin-Floor (nur MAX) vor der Pruefung
+ await loadWallet(env,user.id,user); // Wallet-Zeile + Gesamtwert-Heilung vor der Pruefung
  // Atomarer Kauf in EINEM D1-Batch (Transaktion): Kaufdatensatz entsteht
  // nur bei genug Server-Guthaben, Abbuchung+Gutschrift/Inventar laufen nur
  // fuer den noch nicht angewendeten (applied=0) Datensatz dieses
  // Idempotency-Keys, danach applied=1. Kein Client-Betrag, nie negativ,
  // kein Doppelkauf bei Retry/Race, kein Teilzustand bei Fehler.
- const floor=walletFloorFor(user)[currency];
+ // Snapshot 98: Sperre nur, wenn der Stand der Zahlwaehrung unter dem
+ // Preis liegt ODER der Gesamtwert NACH dem Kauf (inkl. Gutschrift des
+ // Pakets) unter den Floor faellt. Faire Pakete (149 Diamanten=100
+ // Coins) sind gesamtwert-neutral und gehen auch aus dem geschuetzten
+ // Guthaben; Spread-Pakete (75 Coins=100 Diamanten) und Entitlements
+ // duerfen nur den Ueberschuss essen, nie den geschuetzten Gesamtwert.
+ const floorScaled=walletFloorTotalScaledFor(user);
+ const grantScaled=item.grant_type==='coins'?item.grant_amount*COIN_WEIGHT:item.grant_type==='diamonds'?item.grant_amount*DIAMOND_WEIGHT:0;
+ const deltaScaled=grantScaled-price*(currency==='coins'?COIN_WEIGHT:DIAMOND_WEIGHT);
+ const affordable=`${currency}>=? AND (?=0 OR ${SQL_WALLET_TOTAL_SCALED}+?*1.0>=?*1.0)`;
  const pending=`EXISTS(SELECT 1 FROM shop_purchases WHERE user_id=? AND idempotency_key=? AND applied=0)`;
  const stmts=[
   env.DB.prepare(`INSERT OR IGNORE INTO shop_purchases (user_id,item_id,category,pay_currency,price_amount,grant_type,grant_amount,idempotency_key,applied)
-    SELECT ?,?,?,?,?,?,?,?,0 WHERE EXISTS(SELECT 1 FROM wallets WHERE user_id=? AND ${currency}>=?)`)
-    .bind(user.id,item.id,item.category,currency,price,item.grant_type,item.grant_amount,idempotencyKey,user.id,price+floor)
+    SELECT ?,?,?,?,?,?,?,?,0 WHERE EXISTS(SELECT 1 FROM wallets WHERE user_id=? AND ${affordable})`)
+    .bind(user.id,item.id,item.category,currency,price,item.grant_type,item.grant_amount,idempotencyKey,user.id,price,floorScaled,deltaScaled,floorScaled)
  ];
  if(item.grant_type==='coins'||item.grant_type==='diamonds'){
-   stmts.push(env.DB.prepare(`UPDATE wallets SET ${currency}=${currency}-?,${item.grant_type}=${item.grant_type}+?,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND ${currency}>=? AND ${pending}`)
-     .bind(price,item.grant_amount,user.id,price+floor,user.id,idempotencyKey));
+   stmts.push(env.DB.prepare(`UPDATE wallets SET ${currency}=${currency}-?,${item.grant_type}=${item.grant_type}+?,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND ${affordable} AND ${pending}`)
+     .bind(price,item.grant_amount,user.id,price,floorScaled,deltaScaled,floorScaled,user.id,idempotencyKey));
  }else{
-   stmts.push(env.DB.prepare(`UPDATE wallets SET ${currency}=${currency}-?,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND ${currency}>=? AND ${pending}`)
-     .bind(price,user.id,price+floor,user.id,idempotencyKey));
+   stmts.push(env.DB.prepare(`UPDATE wallets SET ${currency}=${currency}-?,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND ${affordable} AND ${pending}`)
+     .bind(price,user.id,price,floorScaled,deltaScaled,floorScaled,user.id,idempotencyKey));
    const days=Number(item.duration_days||0);
    if(days>0){
      // Zeit-Artikel: quantity bleibt 1 (kein Zaehler), Ablauf verlaengert
@@ -2720,7 +2778,7 @@ async function handleShopPurchase(request,env,user){
    if(again&&again.item_id===item.id&&again.pay_currency===currency)
      return json({ok:true,already_purchased:true,purchase_id:again.id,item:shopItemView(item),paid:{currency:again.pay_currency,amount:again.price_amount},wallet:await loadWallet(env,user.id,user),inventory:await loadInventory(env,user.id)});
    const wallet=await loadWallet(env,user.id,user);
-   if(floor>0&&Number(wallet[currency]||0)>=price)return json({ok:false,code:'wallet_floor_protected',error:'Dieser Kauf würde dein geschütztes Mindestguthaben unterschreiten. Es wurde nichts abgebucht.',wallet},402);
+   if(floorScaled>0&&Number(wallet[currency]||0)>=price&&walletTotalScaled(wallet.coins,wallet.diamonds)+deltaScaled<floorScaled)return json({ok:false,code:'wallet_floor_protected',error:'Dieser Kauf würde deinen geschützten Gesamtwert unterschreiten. Es wurde nichts abgebucht.',wallet},402);
    return json({ok:false,code:'insufficient_balance',error:currency==='coins'?'Nicht genug Coins. Bitte Coins kaufen oder mit Diamanten bezahlen.':'Nicht genug Diamanten. Bitte Diamanten kaufen oder mit Coins bezahlen.',wallet},402);
  }
  const purchase=await env.DB.prepare('SELECT id FROM shop_purchases WHERE user_id=? AND idempotency_key=?').bind(user.id,idempotencyKey).first();
@@ -3020,12 +3078,13 @@ async function moderateLiveText(env,me,text,source='live-gift',suffix='Es wurde 
  if(r.allowed)return null;
  const cat=r.cls&&r.cls.category==='extremismus'?'rechtsextreme Inhalte'
   :r.cls&&r.cls.category==='csam'?'schwer verbotene Inhalte':'pornografische Inhalte';
+ if(r.firewall)return json({ok:false,code:'firewall_block',error:`🚫 Blockiert: Diese Anfrage wurde von der Firewall abgelehnt. ${suffix} Das ist keine Verwarnung und kein Strike.`,moderation:r},403); // Snapshot 98
  if(r.main_admin)return json({ok:false,code:'blocked',error:`🚫 Blockiert: ${cat} sind in Flivanto verboten. ${suffix} (Haupt-Admin: keine Verwarnung, keine Sperre.)`,moderation:r},403);
  if(r.permanent)return json({ok:false,code:'permanent_ban',error:`🚫 Konto dauerhaft gesperrt: ${cat} sind in Flivanto verboten. Einspruch ist in der App möglich.`,moderation:r},403);
  const th=r.threshold||3,left=r.warnings_left??Math.max(th-(r.warnings||0),0); // Snapshot 57: echte Schwelle (schwer/Wiederholung = 2)
  if(r.strike)return json({ok:false,code:'strike',error:`🚫 Strike ${r.strike}: Konto gesperrt${r.days?` für ${r.days} Tag${r.days>1?'e':''}`:' dauerhaft'}${r.until?` (bis ${new Date(r.until).toLocaleString('de-DE')})`:''} – ${th} Verwarnungen wegen ${cat}. Einspruch ist in der App möglich.`,moderation:r},403);
  if(r.warned)return json({ok:false,code:'warning',error:r.deduped
-  ?`⚠️ Blockiert: ${cat} sind in Flivanto verboten. ${suffix} Deine Verwarnung ${r.warnings}/${th} gilt weiter – noch ${left} Verwarnung${left===1?'':'en'} bis zur Sperre (1 Tag, dann 7, dann 30, dann dauerhaft).`
+  ?(r.warnings>0?`⚠️ Blockiert: ${cat} sind in Flivanto verboten. ${suffix} Deine Verwarnung ${r.warnings}/${th} gilt weiter – noch ${left} Verwarnung${left===1?'':'en'} bis zur Sperre (1 Tag, dann 7, dann 30, dann dauerhaft).`:`⚠️ Blockiert: ${cat} sind in Flivanto verboten. ${suffix} Keine neue Verwarnung – dieselbe Kategorie wurde kurz zuvor schon gezählt.`) // Snapshot 98: keine Fake-Anzeige 0/2
   :`⚠️ Verwarnung ${r.warnings}/${th}: ${cat} sind in Flivanto verboten. ${suffix} Noch ${left} Verwarnung${left===1?'':'en'} bis zur Sperre (1 Tag, dann 7, dann 30, dann dauerhaft).`,moderation:r},403);
  return json({ok:false,code:'blocked',error:`🚫 Blockiert: ${cat} sind in Flivanto verboten. ${suffix}`,moderation:r},403);
 }
@@ -3865,7 +3924,11 @@ async function handleLive(request,env,url,path){
    :url.searchParams.get('room_id')||'').slice(0,80);
  if(path==='youtube/saved'&&['GET','POST','DELETE'].includes(request.method)){
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS youtube_saved (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,video_id TEXT NOT NULL CHECK(length(video_id)=11),title TEXT,author TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(user_id,video_id))').run();
-  if(request.method==='GET'){const rows=await env.DB.prepare('SELECT video_id,title,author,created_at FROM youtube_saved WHERE user_id=? ORDER BY created_at DESC LIMIT 100').bind(me.id).all();return json({ok:true,saved:rows.results||[]})}
+  if(request.method==='GET'){const rows=await env.DB.prepare('SELECT video_id,title,author,created_at FROM youtube_saved WHERE user_id=? ORDER BY created_at DESC LIMIT 100').bind(me.id).all();
+   const saved=[];for(const row of rows.results||[]){ // Snapshot 98: verbotene Alt-Titel nicht roh zurueckgeben
+    if(classifyFields([row.title,row.author],'youtube-saved').action!=='allow'){await env.DB.prepare('DELETE FROM youtube_saved WHERE user_id=? AND video_id=?').bind(me.id,row.video_id).run();continue}
+    saved.push(row)}
+   return json({ok:true,saved})}
   // Snapshot 75 (KI8, 2980): strikt Text - ['abcdefghijk'] merkte echt,
   // Objekt-Titel wurde '[object Object]' (Router: youtube/* laeuft ueber
   // moderation.js, dies ist Defense in Depth fuer den Direktpfad).
@@ -3874,7 +3937,8 @@ async function handleLive(request,env,url,path){
      ||(body.author!==undefined&&body.author!==null&&typeof body.author!=='string'))
    return json({ok:false,error:'Ungültige YouTube-Angaben.'},400);
   const vid=typeof body.video_id==='string'&&body.video_id?body.video_id:(url.searchParams.get('video_id')||'');if(!/^[A-Za-z0-9_-]{11}$/.test(vid))return json({ok:false,error:'Ungültige YouTube-Video-ID.'},400);
-  if(request.method==='DELETE'){await env.DB.prepare('DELETE FROM youtube_saved WHERE user_id=? AND video_id=?').bind(me.id,vid).run();return json({ok:true})}
+  if(request.method==='DELETE'){const del=await env.DB.prepare('DELETE FROM youtube_saved WHERE user_id=? AND video_id=?').bind(me.id,vid).run();const ch=(del&&del.meta&&del.meta.changes)||0;return json({ok:true,deleted:true,already_deleted:ch===0})} // Snapshot 98: ehrlich statt Fake-ok
+  {const modErr=await moderateLiveFields(env,me,[typeof body.title==='string'?body.title:'',typeof body.author==='string'?body.author:''],'youtube-saved','Das Video wurde nicht gemerkt.');if(modErr)return modErr} // Snapshot 98: Titel/Autor wie moderation.js pruefen, kein Legacy-Schlupfloch
   await env.DB.prepare('INSERT INTO youtube_saved (user_id,video_id,title,author) VALUES (?,?,?,?) ON CONFLICT(user_id,video_id) DO UPDATE SET title=excluded.title,author=excluded.author').bind(me.id,vid,(typeof body.title==='string'?body.title:'').slice(0,200)||null,(typeof body.author==='string'?body.author:'').slice(0,120)||null).run();
   return json({ok:true});
  }
@@ -4269,10 +4333,10 @@ async function handleLive(request,env,url,path){
     :spec.type==='song'?[spec.payload.title]:[];
    const modErr=await moderateLiveFields(env,me,modFields);if(modErr)return modErr;
   }
-  const floor=walletFloorFor(me).coins;
-  // Atomar in einer D1-Batch-Transaktion: Claim (0->2) nur bei Guthaben
-  // oberhalb des Floors (Haupt-Admin-Wallet wird nie unter den Floor
-  // gesenkt, loadWallet hebt per MAX nur an), Abbuchung/Gutschrift/
+  const floorScaled=walletFloorTotalScaledFor(me);
+  // Atomar in einer D1-Batch-Transaktion: Claim (0->2) nur bei genug
+  // Coins UND Gesamtwert nach Abbuchung auf/ueber dem Floor (Snapshot
+  // 98; loadWallet heilt nur den Gesamtwert, nie je Waehrung), Abbuchung/Gutschrift/
   // Nachricht/Effekt nur mit Claim, dann applied=1. Gleichzeitige
   // Duplikate verlieren den Claim und buchen/starten nichts.
   const claim=`EXISTS(SELECT 1 FROM live_gift_events WHERE id=? AND applied=2)`;
@@ -4301,7 +4365,7 @@ async function handleLive(request,env,url,path){
   const batch=await env.DB.batch([
    env.DB.prepare('INSERT OR IGNORE INTO wallets (user_id) VALUES (?)').bind(room.host_id),
    env.DB.prepare(`UPDATE live_gift_events SET applied=2 WHERE id=? AND applied=0
-     AND EXISTS(SELECT 1 FROM wallets WHERE user_id=? AND coins-?>=?)`).bind(event.id,me.id,price,floor),
+     AND EXISTS(SELECT 1 FROM wallets WHERE user_id=? AND coins>=? AND (?=0 OR ${SQL_WALLET_TOTAL_SCALED}-?*149.0>=?*1.0))`).bind(event.id,me.id,price,floorScaled,price,floorScaled),
    env.DB.prepare(`UPDATE wallets SET coins=coins-?,updated_at=CURRENT_TIMESTAMP WHERE user_id=?
      AND ${claim}`).bind(price,me.id,event.id),
    env.DB.prepare(`UPDATE wallets SET diamonds=diamonds+?,updated_at=CURRENT_TIMESTAMP WHERE user_id=?
@@ -4319,7 +4383,7 @@ async function handleLive(request,env,url,path){
    if(again?.applied===1)return json({ok:true,duplicate:true,gift_event_id:event.id,gift_name:giftName,coins:price,effect:spec?await loadLiveGiftEffect(env,event.id):null,wallet:await loadWallet(env,me.id,me)});
    if(again?.applied===2)return json({ok:false,code:'gift_in_progress',error:'Dieses Geschenk wird gerade gebucht. Bitte mit demselben Idempotency-Key erneut abfragen, nicht neu senden.'},409);
    await env.DB.prepare('DELETE FROM live_gift_events WHERE id=? AND applied=0').bind(event.id).run();
-   return json({ok:false,code:'insufficient_coins',error:'Nicht genug Coins oder geschütztes Mindestguthaben. Es wurde nichts abgebucht und nichts gestartet.',wallet:await loadWallet(env,me.id,me)},402);
+   return json({ok:false,code:'insufficient_coins',error:'Nicht genug Coins oder der geschützte Gesamtwert würde unterschritten. Es wurde nichts abgebucht und nichts gestartet.',wallet:await loadWallet(env,me.id,me)},402);
   }
   await ensureSearchBuildTables(env);await env.DB.prepare("UPDATE live_wishes SET points=points+? WHERE room_id=? AND gift_name=? AND status='open'").bind(price,roomId,giftName).run().catch(()=>{});
   const battle_points=await addBattlePoints(env,roomId,me.id,price);
@@ -4926,7 +4990,7 @@ async function handleLive(request,env,url,path){
    const price=action==='hammer'?5:10;
    if(action==='time'&&!battle)return json({ok:false,error:'Zeitmacher geht nur im aktiven Battle.'},409);
    await ensureShopTables(env);await loadWallet(env,me.id,me);
-   const floor=walletFloorFor(me).coins;
+   const floorScaled=walletFloorTotalScaledFor(me);
    // Snapshot 26: Idempotenz-Key optional (Frontend darf ihn senden).
    // Ohne Key erzeugt der Server einen einmaligen Claim; mit Key ist
    // ein Retry ein Duplikat (keine zweite Abbuchung/Wirkung), gleicher
@@ -4982,9 +5046,9 @@ async function handleLive(request,env,url,path){
     // zweite Anweisung nur die Existenz der Wallet-Zeile pruefte.
     const batch=await env.DB.batch([
      env.DB.prepare(`INSERT OR IGNORE INTO live_extra_charges (user_id,room_id,action,coins,idempotency_key,claim_token,applied)
-       SELECT ?,?,?,?,?,?,0 WHERE EXISTS(SELECT 1 FROM wallets WHERE user_id=? AND coins-?>=?)
+       SELECT ?,?,?,?,?,?,0 WHERE EXISTS(SELECT 1 FROM wallets WHERE user_id=? AND coins>=? AND (?=0 OR ${SQL_WALLET_TOTAL_SCALED}-?*149.0>=?*1.0))
          AND EXISTS(SELECT 1 FROM live_battles WHERE id=? AND status='active')`)
-       .bind(me.id,roomId,action,price,idem,claimToken,me.id,price,floor,battle.id),
+       .bind(me.id,roomId,action,price,idem,claimToken,me.id,price,floorScaled,price,floorScaled,battle.id),
      env.DB.prepare('UPDATE live_extra_charges SET applied=2 WHERE user_id=? AND idempotency_key=? AND claim_token=? AND applied=0').bind(me.id,idem,claimToken),
      env.DB.prepare(`UPDATE wallets SET coins=coins-?,updated_at=CURRENT_TIMESTAMP WHERE user_id=?
        AND EXISTS(SELECT 1 FROM live_extra_charges WHERE user_id=? AND idempotency_key=? AND claim_token=? AND applied=2)`)
@@ -4998,7 +5062,7 @@ async function handleLive(request,env,url,path){
      const again=await env.DB.prepare('SELECT room_id,action,applied FROM live_extra_charges WHERE user_id=? AND idempotency_key=?').bind(me.id,idem).first().catch(()=>null);
      if(again&&again.applied===1&&again.room_id===roomId&&again.action===action)
       return json({ok:true,duplicate:true,price,multiplier:liveMultiplier(st),wallet:await loadWallet(env,me.id,me)});
-     return json({ok:false,code:'insufficient_coins',error:'Nicht genug Coins oder geschütztes Mindestguthaben. Es wurde nichts abgebucht und nichts verlängert.',wallet:await loadWallet(env,me.id,me)},402);
+     return json({ok:false,code:'insufficient_coins',error:'Nicht genug Coins oder der geschützte Gesamtwert würde unterschritten. Es wurde nichts abgebucht und nichts verlängert.',wallet:await loadWallet(env,me.id,me)},402);
     }
     await liveAlert(env,roomId,'time','⏰ Zeitmacher: +10 Sekunden Battle!');
     return json({ok:true,price,multiplier:liveMultiplier(st),wallet:await loadWallet(env,me.id,me)});
@@ -5014,9 +5078,9 @@ async function handleLive(request,env,url,path){
    const batch=await env.DB.batch([
     env.DB.prepare("INSERT OR IGNORE INTO live_room_extras (room_id,state) VALUES (?,'{}')").bind(roomId),
     env.DB.prepare(`INSERT OR IGNORE INTO live_extra_charges (user_id,room_id,action,coins,idempotency_key,claim_token,applied)
-      SELECT ?,?,?,?,?,?,0 WHERE EXISTS(SELECT 1 FROM wallets WHERE user_id=? AND coins-?>=?)
+      SELECT ?,?,?,?,?,?,0 WHERE EXISTS(SELECT 1 FROM wallets WHERE user_id=? AND coins>=? AND (?=0 OR ${SQL_WALLET_TOTAL_SCALED}-?*149.0>=?*1.0))
         AND EXISTS(SELECT 1 FROM live_room_extras WHERE room_id=? AND state=?)`)
-      .bind(me.id,roomId,action,price,idem,claimToken,me.id,price,floor,roomId,oldRaw),
+      .bind(me.id,roomId,action,price,idem,claimToken,me.id,price,floorScaled,price,floorScaled,roomId,oldRaw),
     env.DB.prepare('UPDATE live_extra_charges SET applied=2 WHERE user_id=? AND idempotency_key=? AND claim_token=? AND applied=0').bind(me.id,idem,claimToken),
     env.DB.prepare(`UPDATE live_room_extras SET state=?,updated_at=CURRENT_TIMESTAMP WHERE room_id=? AND state=?
       AND EXISTS(SELECT 1 FROM live_extra_charges WHERE user_id=? AND idempotency_key=? AND claim_token=? AND applied=2)`)
@@ -5031,8 +5095,8 @@ async function handleLive(request,env,url,path){
     if(again&&again.applied===1&&again.room_id===roomId&&again.action===action)
      return json({ok:true,duplicate:true,price,multiplier:liveMultiplier(cur),wallet:await loadWallet(env,me.id,me)});
     const wallet=await loadWallet(env,me.id,me);
-    if(Number(wallet.coins||0)-price<floor)
-     return json({ok:false,code:'insufficient_coins',error:'Nicht genug Coins oder geschütztes Mindestguthaben. Es wurde nichts abgebucht.',wallet},402);
+    if(Number(wallet.coins||0)<price||(floorScaled>0&&walletTotalScaled(wallet.coins,wallet.diamonds)-price*COIN_WEIGHT<floorScaled))
+     return json({ok:false,code:'insufficient_coins',error:'Nicht genug Coins oder der geschützte Gesamtwert würde unterschritten. Es wurde nichts abgebucht.',wallet},402);
     return json({ok:false,code:'state_changed',error:'Live-Stand hat sich geändert – bitte nochmal tippen. Es wurde nichts abgebucht.',wallet},409);
    }
    if(action==='boost')await liveAlert(env,roomId,'boost','🧤 Boost-Handschuh: Punkte x2 für 30 Sekunden!');
@@ -5055,7 +5119,7 @@ async function handleLive(request,env,url,path){
     return json({ok:false,code:'treasure_unsupported',error:'Genau eine Schatztruhe in Coins. Es wurde nichts gebucht.'},400);
    await ensureShopTables(env);await loadWallet(env,me.id,me);
    const oldRaw=await liveExtrasRaw(env,roomId);let cur={};try{cur=JSON.parse(oldRaw)}catch(e){}
-   const floor=walletFloorFor(me).coins;
+   const floorScaled=walletFloorTotalScaledFor(me);
    // Snapshot 26: Nicht abgeholte Coins bleiben nicht ewig gesperrt.
    // 30 Minuten nach dem Oeffnen darf der Host den Rest zurueckholen
    // (treasure_refund) oder eine neue Truhe erstellen; der Rest wird
@@ -5100,7 +5164,7 @@ async function handleLive(request,env,url,path){
    const batch=await env.DB.batch([
     env.DB.prepare("INSERT OR IGNORE INTO live_room_extras (room_id,state) VALUES (?,'{}')").bind(roomId),
     env.DB.prepare(`UPDATE live_room_extras SET state=?,updated_at=CURRENT_TIMESTAMP WHERE room_id=? AND state=?
-      AND EXISTS(SELECT 1 FROM wallets WHERE user_id=? AND coins-?>=?)`).bind(newRaw,roomId,oldRaw,me.id,net,floor),
+      AND EXISTS(SELECT 1 FROM wallets WHERE user_id=? AND coins>=? AND (?=0 OR ${SQL_WALLET_TOTAL_SCALED}-?*149.0>=?*1.0))`).bind(newRaw,roomId,oldRaw,me.id,net,floorScaled,net,floorScaled),
     env.DB.prepare(`UPDATE wallets SET coins=coins-?,updated_at=CURRENT_TIMESTAMP WHERE user_id=?
       AND EXISTS(SELECT 1 FROM live_room_extras WHERE room_id=? AND state=?)`).bind(net,me.id,roomId,newRaw),
     env.DB.prepare(`INSERT INTO live_alerts (room_id,kind,body) SELECT ?,'treasure',?
@@ -5113,7 +5177,7 @@ async function handleLive(request,env,url,path){
       WHERE w.user_id=? AND ?<>0 AND EXISTS(SELECT 1 FROM live_room_extras WHERE room_id=? AND state=?)`)
       .bind(me.id,-net,'treasure-create-'+cur.treasure.id,JSON.stringify({coins,refunded:refundable}),me.id,net,roomId,newRaw)
    ]);
-   if(!batch[1].meta?.changes)return json({ok:false,error:'Nicht genug Coins oder geschütztes Mindestguthaben. Es wurde nichts abgebucht.',wallet:await loadWallet(env,me.id,me)},402);
+   if(!batch[1].meta?.changes)return json({ok:false,error:'Nicht genug Coins oder der geschützte Gesamtwert würde unterschritten. Es wurde nichts abgebucht.',wallet:await loadWallet(env,me.id,me)},402);
    return json({ok:true,treasure:cur.treasure,refunded:refundable,wallet:await loadWallet(env,me.id,me)});
   }
   if(action==='treasure_claim'){
@@ -5320,7 +5384,7 @@ async function handleLive(request,env,url,path){
   }
   if(kind==='subscription'){
    await ensureShopTables(env);await loadWallet(env,me.id,me);
-   const price=500,floor=walletFloorFor(me).coins,diamonds=Math.round(price*0.745*100)/100;
+   const price=500,floorScaled=walletFloorTotalScaledFor(me),diamonds=Math.round(price*0.745*100)/100;
    const existing=await env.DB.prepare("SELECT 1 x FROM live_memberships WHERE host_id=? AND user_id=? AND kind='subscription' AND expires_at>datetime('now')").bind(room.host_id,me.id).first();
    if(existing){await env.DB.prepare('UPDATE live_memberships SET cancelled_at=NULL WHERE host_id=? AND user_id=? AND kind=?').bind(room.host_id,me.id,'subscription').run(); // 88/4267: Fehler nicht schlucken
     const chk=await env.DB.prepare("SELECT cancelled_at FROM live_memberships WHERE host_id=? AND user_id=? AND kind='subscription' AND expires_at>datetime('now')").bind(room.host_id,me.id).first();
@@ -5334,10 +5398,10 @@ async function handleLive(request,env,url,path){
     env.DB.prepare('INSERT OR IGNORE INTO wallets (user_id) VALUES (?)').bind(room.host_id),
     env.DB.prepare(`INSERT INTO live_memberships (host_id,user_id,kind,expires_at,cancelled_at,payment_token)
       SELECT ?,?,'subscription',datetime('now','+30 days'),NULL,?
-      WHERE EXISTS(SELECT 1 FROM wallets WHERE user_id=? AND coins-?>=?)
+      WHERE EXISTS(SELECT 1 FROM wallets WHERE user_id=? AND coins>=? AND (?=0 OR ${SQL_WALLET_TOTAL_SCALED}-?*149.0>=?*1.0))
       ON CONFLICT(host_id,user_id,kind) DO UPDATE SET expires_at=excluded.expires_at,cancelled_at=NULL,payment_token=excluded.payment_token
       WHERE live_memberships.expires_at IS NULL OR live_memberships.expires_at<=datetime('now')`)
-      .bind(room.host_id,me.id,token,me.id,price,floor),
+      .bind(room.host_id,me.id,token,me.id,price,floorScaled,price,floorScaled),
     env.DB.prepare(`UPDATE wallets SET coins=coins-?,updated_at=CURRENT_TIMESTAMP WHERE user_id=?
       AND EXISTS(SELECT 1 FROM live_memberships WHERE host_id=? AND user_id=? AND kind='subscription' AND payment_token=?)`)
       .bind(price,me.id,room.host_id,me.id,token),
@@ -5358,7 +5422,7 @@ async function handleLive(request,env,url,path){
    if(!batch[1].meta?.changes){
     const again=await env.DB.prepare("SELECT 1 x FROM live_memberships WHERE host_id=? AND user_id=? AND kind='subscription' AND expires_at>datetime('now')").bind(room.host_id,me.id).first();
     if(again)return json({ok:true,already:true});
-    return json({ok:false,error:'Nicht genug Coins oder geschütztes Mindestguthaben. Es wurde nichts abgebucht.'},402);
+    return json({ok:false,error:'Nicht genug Coins oder der geschützte Gesamtwert würde unterschritten. Es wurde nichts abgebucht.'},402);
    }
    return json({ok:true,kind});
   }
@@ -6913,8 +6977,9 @@ async function handleApiRequest(context){
       if(targetId!==admin.id&&roleRank(effectiveRole(target))>=actorRank)
         return json({ok:false,error:'Du kannst das Guthaben nur bei niedrigerem Rang ändern'},403);
       if(!await rateLimit(env,admin.id,'admin_wallet_adjust',30,'minute'))return json({ok:false,code:'rate_limited',error:'Zu viele Änderungen in kurzer Zeit.'},429);
-      await loadWallet(env,targetId,target); // Floor nur MAX-anhebend vor Abzug
-      const floor=walletFloorFor(target)[currency];
+      await loadWallet(env,targetId,target); // Gesamtwert-Heilung vor Abzug
+      const floorScaled=walletFloorTotalScaledFor(target);
+      const weight=currency==='coins'?COIN_WEIGHT:DIAMOND_WEIGHT;
       const idem=clientKey||('srv-'+randomToken().slice(0,32));
       const claimToken=randomToken();
       const existingAdj=await env.DB.prepare('SELECT target_user_id,currency,delta,applied FROM admin_wallet_adjustments WHERE actor_id=? AND idempotency_key=?').bind(admin.id,idem).first().catch(()=>null);
@@ -6926,12 +6991,14 @@ async function handleApiRequest(context){
         return json({ok:false,code:'adjustment_incomplete',error:'Diese Änderung wurde nicht abgeschlossen. Es wird nichts erneut gebucht.'},409);
       }
       const auditDetails=JSON.stringify({currency,delta,reason:typeof body.reason==='string'?body.reason.trim().slice(0,200):null}).slice(0,1000);
-      // Atomar: Claim nur, wenn das Ergebnis den Floor nicht
-      // unterschreitet; Buchung und Audit nur mit Claim (applied=2).
+      // Atomar: Claim nur, wenn die Waehrung nicht negativ wird und eine
+      // Senkung den geschuetzten Gesamtwert nicht unterschreitet
+      // (Snapshot 98; Erhoehungen blockiert der Floor nie); Buchung und
+      // Audit nur mit Claim (applied=2).
       const batch=await env.DB.batch([
         env.DB.prepare(`INSERT OR IGNORE INTO admin_wallet_adjustments (actor_id,target_user_id,currency,delta,idempotency_key,claim_token,applied)
-          SELECT ?,?,?,?,?,?,0 WHERE EXISTS(SELECT 1 FROM wallets WHERE user_id=? AND ${currency}+?>=?)`)
-          .bind(admin.id,targetId,currency,delta,idem,claimToken,targetId,delta,floor),
+          SELECT ?,?,?,?,?,?,0 WHERE EXISTS(SELECT 1 FROM wallets WHERE user_id=? AND ${currency}+?>=0 AND (?=0 OR ?>0 OR ${SQL_WALLET_TOTAL_SCALED}+?*${weight}.0>=?*1.0))`)
+          .bind(admin.id,targetId,currency,delta,idem,claimToken,targetId,delta,floorScaled,delta,delta,floorScaled),
         env.DB.prepare('UPDATE admin_wallet_adjustments SET applied=2 WHERE actor_id=? AND idempotency_key=? AND claim_token=? AND applied=0').bind(admin.id,idem,claimToken),
         env.DB.prepare(`UPDATE wallets SET ${currency}=${currency}+?,updated_at=CURRENT_TIMESTAMP WHERE user_id=?
           AND EXISTS(SELECT 1 FROM admin_wallet_adjustments WHERE actor_id=? AND idempotency_key=? AND claim_token=? AND applied=2)`)
@@ -6945,7 +7012,8 @@ async function handleApiRequest(context){
         const again=await env.DB.prepare('SELECT target_user_id,currency,delta,applied FROM admin_wallet_adjustments WHERE actor_id=? AND idempotency_key=?').bind(admin.id,idem).first().catch(()=>null);
         if(again&&again.applied===1&&again.target_user_id===targetId&&again.currency===currency&&Number(again.delta)===delta)
           return json({ok:true,duplicate:true,user:{id:targetId,username:target.username},wallet:await loadWallet(env,targetId,target)});
-        if(floor>0&&delta<0)return json({ok:false,code:'wallet_floor_protected',error:'Das geschützte Mindestguthaben darf nicht unterschritten werden. Es wurde nichts abgebucht.'},403);
+        const curWallet=await loadWallet(env,targetId,target);
+        if(floorScaled>0&&delta<0&&Number(curWallet[currency]||0)+delta>=0&&walletTotalScaled(curWallet.coins,curWallet.diamonds)+delta*weight<floorScaled)return json({ok:false,code:'wallet_floor_protected',error:'Der geschützte Gesamtwert darf nicht unterschritten werden. Es wurde nichts abgebucht.'},403);
         return json({ok:false,code:'insufficient_balance',error:'Nicht genug Guthaben für diese Abziehung',wallet:await loadWallet(env,targetId,target)},402);
       }
       const wallet=await loadWallet(env,targetId,target);

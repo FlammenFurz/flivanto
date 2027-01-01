@@ -27,6 +27,24 @@
 // mit x/y, DMS/geo:/Plus-Code/beschriftete DE-Werte. Verbindungs-
 // meldung unveraendert ehrlich (Compat-Probe + Retry, Wallet-Floor
 // nur MAX, nie senken).
+// Snapshot 98 / KI8 Folgeauftrag: Ensure-Sturm-Kur in
+// ensureCompat (gesund 1 Probe, Heilung gebatcht+Cooldown,
+// Gate ohne Cookie aus) + KI7-Vertrag firewallGuard.
+// Snapshot 98 / KI8 Wallet-Router: geschuetztes Guthaben ist
+// der Gesamtwert coins*149+diamonds*100>=6550000000004, nicht
+// je Waehrung. Alles-Tausch (z. B. Coins 0, Diamanten
+// 65500000001) bleibt unangetastet; Heilung nur bei fehlender
+// Haupt-Admin-Wallet (Floor-Staende), kaputten Typen (sicherer
+// Wert, nie senken) oder Gesamtwert<Floor (Diamanten
+// +ceil(Defizit/100), keine Per-Waehrung-MAX mehr).
+// Snapshot 98 / KI8 (5271-5280): Firewall (src/firewall.js, KI7)
+// als erste Schicht vor allen Routen, defensiv per dynamischem
+// Import - ohne Datei laeuft die App normal weiter, mit Datei
+// greift sie zuerst (403/429 ehrlich JSON + Retry-After, Haupt-
+// Admin nie ausgesperrt, Firewall-Fehler toetet Lesen/Eintritt
+// nicht). Dazu Scanner-Guard, Body-Limits je Route, Security-
+// Header+Retry-After zentral auch Gate/Health, Voice-/Standort-
+// Guards. Keine rohen IPs/Suchtexte gespeichert oder geloggt.
 // Router: neue Konto-API + übernommene Live/Freunde/Posteingang/Dating-Routen.
 // Snapshot 92 / KI7 (4661-4670): DB-Textvarianten (Rang/Flags/
 // admin_mode 'off') in der DB normalisieren, Haupt-Admin-Wallet-
@@ -49,13 +67,87 @@
 import { handleRequest as handleNew } from './app.js';
 import { onRequest as handleLegacy } from './legacy.js';
 import { handleChatRooms } from './chatrooms.js';
-import { handleModeration, suspensionGate } from './moderation.js';
+import { handleModeration, suspensionGate, sessionUser } from './moderation.js';
 import { handleGameVoice } from './game-engine.js'; // Snapshot 89: Spiele-Chat Text ODER Voice
 // Snapshot 53 (KI7): profile/avatar|banner|links (+ Bild-GET
 // profile/avatar|banner/<username>) stehen bewusst NICHT in der
 // Legacy-Whitelist - der Vertrag (data_url, eigene Body-Kappen,
 // CSRF-Header, Rate-Limits) lebt in app.js und faellt unten korrekt
 // an handleNew. Legacy wuerde ihn mit anderem Format ueberschreiben.
+
+// ---- Snapshot 98 / KI8: Firewall-Einbindung (erste Schicht) ----
+// Vertrag (KI7, src/firewall.js): exportierte Funktion
+// checkFirewall|firewallCheck|firewall|handleFirewall|guardRequest|
+// onRequest|default, Aufruf fn(request, env, {path, method}) bzw. KI7 firewallGuard(request, env) -> {ok,response,request}.
+// Rueckgabe: null/undefined/true/{ok:true}/{allowed:true} = durch;
+// Response oder {blocked:true}|{allow:false}|{ok:false,
+// status:403|429, code, error, retry_after} = blockiert.
+// Fehlt die Datei oder wirft sie, laeuft die App unveraendert
+// weiter (Lesen/Eintritt wird nie durch Firewall-Fehler getoetet);
+// der eingebaute Scanner-Guard unten bleibt trotzdem aktiv.
+let firewallFnPromise=null, firewallOverride=null;
+export function __setFirewallForTests(fn){firewallOverride=fn;firewallFnPromise=null}
+async function loadFirewall(){
+  if(firewallOverride!==null)return firewallOverride;
+  if(!firewallFnPromise){
+    firewallFnPromise=(async()=>{
+      try{
+        const mod=await import('./firewall.js');
+        for(const name of ['firewallGuard','checkFirewall','firewallCheck','firewall','handleFirewall','guardRequest','onRequest','default']){
+          const v=mod&&mod[name];
+          if(typeof v==='function')return v;
+          if(v&&typeof v==='object')for(const n2 of ['checkFirewall','check','handle','guard'])
+            if(typeof v[n2]==='function')return v[n2].bind(v);
+        }
+        console.error('router firewall: kein bekannter Export');
+        return null;
+      }catch(e){return null} // Datei fehlt (noch) -> normal weiter
+    })();
+  }
+  return firewallFnPromise;
+}
+const normMainName=v=>String(v||'').normalize('NFKC')
+  .replace(/[\u200b-\u200f\u2060\ufeff\s._-]+/g,'').toLowerCase();
+async function isMainAdminSession(request,env){
+  // Nur bei drohender Blockade geprueft (kein Kostenpfad normal).
+  // Login-Behauptung allein umgeht nichts (Credential-Stuffing,
+  // KI7): Haupt-Admin-Schutz bei gueltiger Session macht die
+  // Firewall selbst, hier nur Sicherheitsnetz fuer Fremd-Verdicts.
+  try{
+    if(env.DB&&request.headers.get('cookie')){
+      const u=await sessionUser(env,request);
+      if(u&&normMainName(u.username)==='mrflammenfurz')return true;
+    }
+  }catch(e){/* DB-Fehler: Blockade steht ehrlich */}
+  return false;
+}
+// Klare Angriffs-/Scanner-Muster (auch ohne firewall.js aktiv).
+// Bewusst eng: keine Suchtexte, keine normalen App-Pfade.
+const SCANNER_SEGMENTS=new Set(['.env','.git','.aws','.svn','wp-admin','wp-login.php','wp-content','xmlrpc.php','phpmyadmin','pma','adminer.php','.htaccess','.htpasswd','web.config','cgi-bin','actuator','solr','jenkins']);
+const SCANNER_UA=/(sqlmap|nikto|nmap|masscan|zgrab|dirbuster|gobuster|hydra|metasploit)/i;
+function scannerHit(rawPath,request){
+  let decoded=rawPath;
+  try{decoded=decodeURIComponent(rawPath)}catch(e){return true}
+  if(/[\u0000-\u001f\u007f]/.test(decoded))return true;
+  const segs=decoded.toLowerCase().split('/').filter(Boolean);
+  for(let i=0;i<segs.length;i++){const seg=segs[i];
+    if(segs[i-1]==='users')continue; // Nutzername ist kein Scanner-Pfad
+    if(seg==='..'||SCANNER_SEGMENTS.has(seg))return true;
+    if(/\.(php|asp|aspx|jsp|cgi|env|sql|bak|ini|conf)$/.test(seg))return true;
+  }
+  const ua=request.headers.get('user-agent')||'';
+  return SCANNER_UA.test(ua);
+}
+// Body-Limits je Route (Content-Length-Vorpruefung; Handler
+// pruefen den echten Body weiter selbst, Chunked inklusive).
+function bodyLimitFor(path){
+  if(/(^|\/)voice(-audio)?(\/|$)/.test(path))return 1600000; // Voice max 120s, Handler-Kappe 1,45 MB Base64
+  if(path==='profile/banner')return 1200000;
+  if(path==='profile/avatar')return 700000;
+  if(path.startsWith('dating/profile'))return 1600000; // Dating-Fotos
+  return 524288;
+}
+
 const LEGACY_EXACT=new Set(['live','friends','inbox','messages','messages/read','follow','follow-requests','search','block','unmatch','report','nearby','profiles','me/profile','me/stats','me/activity','me/activity/read','me/blocks','me/blocks/unblock','me/visibility','me/bubble-design','me/message-bubble-design','me/subscriptions','me/subscriptions/cancel','gifts/received','dating/preferences','feed','feed/feedback','me/export','upload','videos','videos/config','me/profile-videos','me/videos/pin','comments','like']); // Snapshot 83 (KI8, 3774): comments/like fehlten - Legacy-Handler existierten, Router antwortete generisch 404 (wie feed/feedback Snapshot 69)
 // Snapshot 69 (KI8, 2377): feed/feedback fehlte in der Whitelist -
 // Legacy-Handler existierte, Router antwortete generisch 404.
@@ -72,63 +164,40 @@ const LEGACY_ADMIN_EXACT=new Set(['admin/stats','admin/system','admin/update-use
 // Snapshot 52 (KI7): Compat-Stand je DB-Objekt (WeakMap) statt global -
 // sonst ueberspraenge eine zweite DB im selben Prozess/Isolate das DDL.
 const compatByDb=new WeakMap();
-async function addColumn(env,table,name,def){
-  const cols=await env.DB.prepare(`PRAGMA table_info(${table})`).all();
-  if(!(cols.results||[]).some(c=>c.name===name)) await env.DB.prepare(`ALTER TABLE ${table} ADD COLUMN ${name} ${def}`).run();
-}
-async function ensureCompat(env){
-  if(!env.DB) return;
-  const st=compatByDb.get(env.DB);
-  if(st?.ready) return;
-  // Snapshot 48: parallele Erst-Requests teilen sich EINEN DDL-Lauf
-  // statt zu racen; bei Fehler wird die Promise verworfen (Retry).
-  if(st?.promise) return st.promise;
-  const promise=ensureCompatOnce(env)
-    .then(()=>compatByDb.set(env.DB,{ready:true}))
-    .catch(e=>{compatByDb.delete(env.DB);throw e});
-  compatByDb.set(env.DB,{promise});
-  return promise;
-}
-async function ensureCompatOnce(env){
-  const stmts=[
-   `CREATE TABLE IF NOT EXISTS email_tokens(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,purpose TEXT NOT NULL CHECK(purpose IN ('verify','password_reset')),token_hash TEXT NOT NULL UNIQUE,expires_at TEXT NOT NULL,used_at TEXT,created_at TEXT NOT NULL DEFAULT (datetime('now')))`,
-   `CREATE INDEX IF NOT EXISTS idx_email_tokens_user ON email_tokens(user_id,purpose)`,
-   `CREATE TABLE IF NOT EXISTS rate_limits(bucket TEXT NOT NULL,window_start INTEGER NOT NULL,count INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(bucket,window_start))`,
-   `CREATE TABLE IF NOT EXISTS wallet_transactions(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,kind TEXT NOT NULL,coins_delta INTEGER NOT NULL DEFAULT 0,diamonds_delta INTEGER NOT NULL DEFAULT 0,coins_after INTEGER,diamonds_after INTEGER,idempotency_key TEXT,meta TEXT NOT NULL DEFAULT '{}',created_at TEXT NOT NULL DEFAULT (datetime('now')))`,
-   `CREATE UNIQUE INDEX IF NOT EXISTS idx_wallet_tx_idem ON wallet_transactions(user_id,idempotency_key) WHERE idempotency_key IS NOT NULL`,
-   `CREATE INDEX IF NOT EXISTS idx_wallet_tx_user ON wallet_transactions(user_id,id DESC)`,
-   `CREATE TABLE IF NOT EXISTS admin_audit(id INTEGER PRIMARY KEY AUTOINCREMENT,actor_id INTEGER REFERENCES users(id) ON DELETE SET NULL,action TEXT NOT NULL,target_user_id INTEGER,details TEXT NOT NULL DEFAULT '{}',created_at TEXT NOT NULL DEFAULT (datetime('now')))`,
-   `CREATE INDEX IF NOT EXISTS idx_admin_audit_id ON admin_audit(id DESC)`,
-   // profiles: kanonische Sichtbarkeit/Stadt-Opt-in (app.js liest sie in /me)
-   `CREATE TABLE IF NOT EXISTS profiles(user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,account_visibility TEXT NOT NULL DEFAULT 'public',show_city INTEGER NOT NULL DEFAULT 0,show_distance INTEGER NOT NULL DEFAULT 0)`,
-   // Snapshot 50: Spielraeume ohne Live (app.js gameRooms). KI-Fueller
-   // sind nur ai_fillers/ai_strength am Raum, keine Fake-Nutzer.
-   // ai_strength Standard 'normal' (normales Spielerniveau), max.
-   // 'normal' - keine ueberstarke KI. ai_slot = uebernommener KI-Platz.
-   `CREATE TABLE IF NOT EXISTS game_rooms(id INTEGER PRIMARY KEY AUTOINCREMENT,host_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,game_type TEXT NOT NULL,title TEXT NOT NULL DEFAULT '',visibility TEXT NOT NULL DEFAULT 'code' CHECK(visibility IN ('public','code')),join_code TEXT NOT NULL UNIQUE,status TEXT NOT NULL DEFAULT 'waiting' CHECK(status IN ('waiting','playing','ended')),max_players INTEGER NOT NULL DEFAULT 4,ai_fillers INTEGER NOT NULL DEFAULT 0,ai_strength TEXT NOT NULL DEFAULT 'normal' CHECK(ai_strength IN ('leicht','normal')),created_at TEXT NOT NULL DEFAULT (datetime('now')),updated_at TEXT NOT NULL DEFAULT (datetime('now')),started_at TEXT,ended_at TEXT)`,
-   `CREATE TABLE IF NOT EXISTS game_room_members(room_id INTEGER NOT NULL REFERENCES game_rooms(id) ON DELETE CASCADE,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,role TEXT NOT NULL DEFAULT 'player' CHECK(role IN ('player','spectator')),ai_slot INTEGER,joined_at TEXT NOT NULL DEFAULT (datetime('now')),PRIMARY KEY(room_id,user_id))`,
-   `CREATE TABLE IF NOT EXISTS game_room_messages(id INTEGER PRIMARY KEY AUTOINCREMENT,room_id INTEGER NOT NULL REFERENCES game_rooms(id) ON DELETE CASCADE,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,body TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT (datetime('now')))`,
-   `CREATE INDEX IF NOT EXISTS idx_game_room_messages_room ON game_room_messages(room_id,id)`,
-   `CREATE INDEX IF NOT EXISTS idx_game_rooms_status ON game_rooms(status,visibility,id)`,
-   // Snapshot 51: Engine-Zustand der Spiele-Raeume (app.js gameRooms).
-   `CREATE TABLE IF NOT EXISTS game_room_state(room_id INTEGER PRIMARY KEY REFERENCES game_rooms(id) ON DELETE CASCADE,state TEXT NOT NULL,version INTEGER NOT NULL DEFAULT 1,updated_at TEXT NOT NULL DEFAULT (datetime('now')))`,
-   // Snapshot 89: Kommentar-Sprachnachrichten, idempotent.
-   `CREATE TABLE IF NOT EXISTS comment_voice_messages(id INTEGER PRIMARY KEY AUTOINCREMENT,target_type TEXT NOT NULL CHECK(target_type IN ('video')),target_id INTEGER NOT NULL,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,mime TEXT NOT NULL CHECK(mime IN ('audio/webm','audio/ogg','audio/mp4')),data_base64 TEXT NOT NULL DEFAULT '',byte_size INTEGER NOT NULL DEFAULT 0,duration_ms INTEGER NOT NULL CHECK(duration_ms BETWEEN 500 AND 120000),client_msg_id TEXT CHECK(client_msg_id IS NULL OR length(client_msg_id) BETWEEN 1 AND 64),audio_hash TEXT,moderation_status TEXT NOT NULL DEFAULT 'visible' CHECK(moderation_status IN ('visible','hidden')),deleted_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
-   `CREATE INDEX IF NOT EXISTS idx_comment_voice_target ON comment_voice_messages(target_type,target_id,id)`,
-   `CREATE UNIQUE INDEX IF NOT EXISTS idx_comment_voice_client ON comment_voice_messages(user_id,client_msg_id) WHERE client_msg_id IS NOT NULL`,
-   // Snapshot 90: Block-Tabelle fuer Dating-/Chat-Gates auch auf
-   // Alt-DBs (sonst 503 statt echtem Block).
-   `CREATE TABLE IF NOT EXISTS blocks(blocker_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,blocked_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(blocker_id,blocked_id),CHECK(blocker_id<>blocked_id))`,
-   // 92/4669: Wallet/Sessions fehlten im Compat - Registrierung/
-   // Login scheiterten dann mit 500 statt zu laufen/ehrlich 503.
-   `CREATE TABLE IF NOT EXISTS wallets(user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,coins INTEGER NOT NULL DEFAULT 0 CHECK(coins>=0),diamonds REAL NOT NULL DEFAULT 0 CHECK(diamonds>=0),updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
-   `CREATE TABLE IF NOT EXISTS sessions(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,token_hash TEXT NOT NULL UNIQUE,expires_at TEXT NOT NULL,user_agent TEXT NOT NULL DEFAULT '',last_seen_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`];
-  // Snapshot 86: Einzelnes DDL (z.B. Index bei Alt-Duplikaten oder
-  // parallele Isolates) darf nicht die ganze App als 'Datenbank
-  // nicht erreichbar' melden, wenn Health/DB ok ist (Hats-Screenshot).
-  // Fehler je Statement loggen+weiter; erst die Probe unten entscheidet.
-  for(const s of stmts){try{await env.DB.prepare(s).run()}catch(e){console.error('router compat stmt',e&&e.message)}}
-  for(const [t,n,d] of [
+const compatHealByDb=new WeakMap(); // 98: Heilungs-Cooldown je DB
+// 98/KI8 Ensure-Sturm-Kur (wie KI5 chatrooms): vorher ~109
+// sequenzielle D1-Calls je kaltem Request (21 DDL + ~44x PRAGMA
+// addColumn + 7 Normalisierung + 5 Proben + Gate), Gesamtliste
+// 120 statt 309, bei 50er-Cap weiter 503 vor chatrooms. Jetzt:
+// gesunde DB = 1 Probe-Query (sqlite_master+pragma_table_info+
+// Dirty-Check in einem Statement), Heilung nur bei echtem Fehlen
+// und gebatcht (batch = 1 Call/Gruppe), nur fehlende Tabellen/
+// Indizes/Spalten, 10-Min-Cooldown statt Sturm bei Unheilbarem,
+// Kern fehlt nach Heilung = ehrlich 503 (Eintritt/Health nie
+// blockiert, siehe Aufrufer).
+const COMPAT_DDL=[
+ ['email_tokens','table',`CREATE TABLE IF NOT EXISTS email_tokens(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,purpose TEXT NOT NULL CHECK(purpose IN ('verify','password_reset')),token_hash TEXT NOT NULL UNIQUE,expires_at TEXT NOT NULL,used_at TEXT,created_at TEXT NOT NULL DEFAULT (datetime('now')))`],
+ ['idx_email_tokens_user','index',`CREATE INDEX IF NOT EXISTS idx_email_tokens_user ON email_tokens(user_id,purpose)`],
+ ['rate_limits','table',`CREATE TABLE IF NOT EXISTS rate_limits(bucket TEXT NOT NULL,window_start INTEGER NOT NULL,count INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(bucket,window_start))`],
+ ['wallet_transactions','table',`CREATE TABLE IF NOT EXISTS wallet_transactions(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,kind TEXT NOT NULL,coins_delta INTEGER NOT NULL DEFAULT 0,diamonds_delta INTEGER NOT NULL DEFAULT 0,coins_after INTEGER,diamonds_after INTEGER,idempotency_key TEXT,meta TEXT NOT NULL DEFAULT '{}',created_at TEXT NOT NULL DEFAULT (datetime('now')))`],
+ ['idx_wallet_tx_idem','index',`CREATE UNIQUE INDEX IF NOT EXISTS idx_wallet_tx_idem ON wallet_transactions(user_id,idempotency_key) WHERE idempotency_key IS NOT NULL`],
+ ['idx_wallet_tx_user','index',`CREATE INDEX IF NOT EXISTS idx_wallet_tx_user ON wallet_transactions(user_id,id DESC)`],
+ ['admin_audit','table',`CREATE TABLE IF NOT EXISTS admin_audit(id INTEGER PRIMARY KEY AUTOINCREMENT,actor_id INTEGER REFERENCES users(id) ON DELETE SET NULL,action TEXT NOT NULL,target_user_id INTEGER,details TEXT NOT NULL DEFAULT '{}',created_at TEXT NOT NULL DEFAULT (datetime('now')))`],
+ ['idx_admin_audit_id','index',`CREATE INDEX IF NOT EXISTS idx_admin_audit_id ON admin_audit(id DESC)`],
+ ['profiles','table',`CREATE TABLE IF NOT EXISTS profiles(user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,account_visibility TEXT NOT NULL DEFAULT 'public',show_city INTEGER NOT NULL DEFAULT 0,show_distance INTEGER NOT NULL DEFAULT 0)`],
+ ['game_rooms','table',`CREATE TABLE IF NOT EXISTS game_rooms(id INTEGER PRIMARY KEY AUTOINCREMENT,host_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,game_type TEXT NOT NULL,title TEXT NOT NULL DEFAULT '',visibility TEXT NOT NULL DEFAULT 'code' CHECK(visibility IN ('public','code')),join_code TEXT NOT NULL UNIQUE,status TEXT NOT NULL DEFAULT 'waiting' CHECK(status IN ('waiting','playing','ended')),max_players INTEGER NOT NULL DEFAULT 4,ai_fillers INTEGER NOT NULL DEFAULT 0,ai_strength TEXT NOT NULL DEFAULT 'normal' CHECK(ai_strength IN ('leicht','normal')),created_at TEXT NOT NULL DEFAULT (datetime('now')),updated_at TEXT NOT NULL DEFAULT (datetime('now')),started_at TEXT,ended_at TEXT)`],
+ ['game_room_members','table',`CREATE TABLE IF NOT EXISTS game_room_members(room_id INTEGER NOT NULL REFERENCES game_rooms(id) ON DELETE CASCADE,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,role TEXT NOT NULL DEFAULT 'player' CHECK(role IN ('player','spectator')),ai_slot INTEGER,joined_at TEXT NOT NULL DEFAULT (datetime('now')),PRIMARY KEY(room_id,user_id))`],
+ ['game_room_messages','table',`CREATE TABLE IF NOT EXISTS game_room_messages(id INTEGER PRIMARY KEY AUTOINCREMENT,room_id INTEGER NOT NULL REFERENCES game_rooms(id) ON DELETE CASCADE,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,body TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT (datetime('now')))`],
+ ['idx_game_room_messages_room','index',`CREATE INDEX IF NOT EXISTS idx_game_room_messages_room ON game_room_messages(room_id,id)`],
+ ['idx_game_rooms_status','index',`CREATE INDEX IF NOT EXISTS idx_game_rooms_status ON game_rooms(status,visibility,id)`],
+ ['game_room_state','table',`CREATE TABLE IF NOT EXISTS game_room_state(room_id INTEGER PRIMARY KEY REFERENCES game_rooms(id) ON DELETE CASCADE,state TEXT NOT NULL,version INTEGER NOT NULL DEFAULT 1,updated_at TEXT NOT NULL DEFAULT (datetime('now')))`],
+ ['comment_voice_messages','table',`CREATE TABLE IF NOT EXISTS comment_voice_messages(id INTEGER PRIMARY KEY AUTOINCREMENT,target_type TEXT NOT NULL CHECK(target_type IN ('video')),target_id INTEGER NOT NULL,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,mime TEXT NOT NULL CHECK(mime IN ('audio/webm','audio/ogg','audio/mp4')),data_base64 TEXT NOT NULL DEFAULT '',byte_size INTEGER NOT NULL DEFAULT 0,duration_ms INTEGER NOT NULL CHECK(duration_ms BETWEEN 500 AND 120000),client_msg_id TEXT CHECK(client_msg_id IS NULL OR length(client_msg_id) BETWEEN 1 AND 64),audio_hash TEXT,moderation_status TEXT NOT NULL DEFAULT 'visible' CHECK(moderation_status IN ('visible','hidden')),deleted_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`],
+ ['idx_comment_voice_target','index',`CREATE INDEX IF NOT EXISTS idx_comment_voice_target ON comment_voice_messages(target_type,target_id,id)`],
+ ['idx_comment_voice_client','index',`CREATE UNIQUE INDEX IF NOT EXISTS idx_comment_voice_client ON comment_voice_messages(user_id,client_msg_id) WHERE client_msg_id IS NOT NULL`],
+ ['blocks','table',`CREATE TABLE IF NOT EXISTS blocks(blocker_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,blocked_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(blocker_id,blocked_id),CHECK(blocker_id<>blocked_id))`],
+ ['wallets','table',`CREATE TABLE IF NOT EXISTS wallets(user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,coins INTEGER NOT NULL DEFAULT 0 CHECK(coins>=0),diamonds REAL NOT NULL DEFAULT 0 CHECK(diamonds>=0),updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`],
+ ['sessions','table',`CREATE TABLE IF NOT EXISTS sessions(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,token_hash TEXT NOT NULL UNIQUE,expires_at TEXT NOT NULL,user_agent TEXT NOT NULL DEFAULT '',last_seen_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`]];
+const COMPAT_ADD_COLUMNS=[
     ['users','email_verified_at','TEXT'],['users','birthdate','TEXT'],
     ['users','display_name',"TEXT NOT NULL DEFAULT ''"],['users','password_hash','TEXT'],
     ['users','is_main_admin','INTEGER NOT NULL DEFAULT 0'],
@@ -150,18 +219,67 @@ async function ensureCompatOnce(env){
     ['profiles','dating_suspended','INTEGER NOT NULL DEFAULT 0'],
     ['profiles','coarse_lat','REAL'],['profiles','coarse_lon','REAL'],
     ['profiles','location_updated_at','TEXT'],
-    ['wallets','updated_at','TEXT']]) { try{await addColumn(env,t,n,d)}catch(e){} }
-  // 92/4661: Alt-Text in der DB einmal normalisieren, damit ALLE
-  // Backends denselben Stand lesen (admin_mode 'off' war in
-  // Legacy/Moderation sonst AN, Rolle ' Admin ' nirgends Admin).
-  // Nur Schreibweisen angleichen, nie Rang/Modus inhaltlich drehen.
-  // 96/5062: Normalisierung darf App-Flags nie zerstoeren -
-  // vorher wurde is_admin/admin_mode/is_banned 'enabled'/'aktiv'/2
-  // hier auf 0 gesetzt (Admin/Floor weg, Bann aufgehoben), obwohl
-  // app.js sie seit 95 als gesetzt liest. Nur Schreibweise angleichen.
-  // 97/5162: '+2'/'2e0'/'1.00' ist gesetzt wie app.js strictFlag -
-  // vorher wurde is_admin/is_banned/admin_mode damit hier auf 0
-  // normalisiert (Admin/Floor weg, Bann aufgehoben, Modus aus).
+    ['wallets','updated_at','TEXT'],
+    ['users','is_banned','INTEGER NOT NULL DEFAULT 0']]; // 98: Normalisierung/Gate brauchen die Spalte
+const COMPAT_CORE={users:['id','username','email','password_hash','birthdate','email_verified_at','role','is_admin','is_main_admin','admin_mode'],
+  sessions:['id','user_id','token_hash','expires_at'],wallets:['user_id','coins','diamonds'],
+  profiles:['user_id','account_visibility','show_city','show_distance']};
+const COMPAT_PROBE_TABLES=[...new Set([...COMPAT_DDL.filter(d=>d[1]==='table').map(d=>d[0]),
+  ...Object.keys(COMPAT_CORE),...COMPAT_ADD_COLUMNS.map(c=>c[0])])];
+// Wallet-Floor als Gesamtwert (Hats tauscht geschuetztes
+// Guthaben komplett zwischen Coins/Diamanten): nur die Summe
+// coins*149+diamonds*100 zaehlt. Die Floor-Staende unten sind
+// nur noch der Startstand einer fehlenden Wallet:
+// 6711409396*149=1000000000004, 55500000000*100=5550000000000,
+// Summe=6550000000004.
+const WALLET_FLOOR_TOTAL=6550000000004;
+const WALLET_FLOOR_COINS=6711409396;
+const WALLET_FLOOR_DIAMONDS=55500000000;
+// Kaputte Typen (Text/Blob/NULL) sicher als Zahl lesen: CAST
+// wie bisher (nie senken), negativer Textbruch auf 0 geklemmt
+// (CHECK coins/diamonds>=0, kein Heilungs-Loop). Numerische
+// Werte bleiben exakt sie selbst.
+const walletSafeValue=col=>`(CASE WHEN typeof(${col}) IN ('integer','real') THEN ${col} ELSE MAX(COALESCE(CAST(${col} AS REAL),0),0) END)`;
+const walletTotalValue=(coins,diamonds)=>`(${walletSafeValue(coins)}*149+${walletSafeValue(diamonds)}*100)`;
+const walletBrokenType=(coins,diamonds)=>`(typeof(${coins}) NOT IN ('integer','real') OR typeof(${diamonds}) NOT IN ('integer','real'))`;
+function compatProbeSql(withDirty){
+  let sql=`SELECT 't:'||name AS k FROM sqlite_master WHERE type IN ('table','index') AND name IN (${[...COMPAT_DDL.map(d=>d[0]),...COMPAT_PROBE_TABLES].map(n=>`'${n}'`).join(',')})`;
+  for(const t of COMPAT_PROBE_TABLES)sql+=` UNION ALL SELECT 'c:${t}.'||name FROM pragma_table_info('${t}')`;
+  if(withDirty){
+    // Alt-Text-Flags/Rolle oder Haupt-Admin-Wallet fehlt/Typ
+    // kaputt/Gesamtwert<Floor = Normalisierung noetig (sonst 0
+    // Schreib-Calls auf gesunder DB). Kein Per-Waehrung-Floor:
+    // Alles-Tausch (Coins 0, Diamanten ~65,5 Mrd) ist gesund.
+    sql+=` UNION ALL SELECT 'n:dirty' WHERE EXISTS(SELECT 1 FROM users WHERE role IS NULL OR role NOT IN ('user','moderator','admin','superadmin') OR (lower(trim(username))<>'mrflammenfurz' AND role IN ('admin','superadmin')) OR typeof(is_admin)<>'integer' OR is_admin NOT IN (0,1) OR typeof(is_main_admin)<>'integer' OR is_main_admin NOT IN (0,1) OR typeof(is_banned)<>'integer' OR is_banned NOT IN (0,1) OR admin_mode IS NULL OR typeof(admin_mode)<>'integer' OR admin_mode NOT IN (0,1))`;
+    sql+=` UNION ALL SELECT 'n:dirty' WHERE EXISTS(SELECT 1 FROM users u LEFT JOIN wallets w ON w.user_id=u.id WHERE lower(trim(u.username))='mrflammenfurz' AND ((typeof(u.is_main_admin)='integer' AND u.is_main_admin>0) OR (typeof(u.is_admin)='integer' AND u.is_admin>0) OR u.role IN ('admin','superadmin')) AND (w.user_id IS NULL OR ${walletBrokenType('w.coins','w.diamonds')} OR ${walletTotalValue('w.coins','w.diamonds')}<${WALLET_FLOOR_TOTAL}))`;
+  }
+  return sql;
+}
+async function compatState(env,withDirty){
+  const {results}=await env.DB.prepare(compatProbeSql(withDirty)).all();
+  const have=new Set((results||[]).map(r=>r.k));
+  const tablesMissing=COMPAT_DDL.filter(d=>d[1]==='table'&&!have.has('t:'+d[0])).map(d=>d[0]);
+  const indexMissing=COMPAT_DDL.filter(d=>d[1]==='index'&&!have.has('t:'+d[0])).map(d=>d[0]);
+  const colsMissing=COMPAT_ADD_COLUMNS.filter(([t,n])=>have.has('t:'+t)&&!have.has(`c:${t}.${n}`));
+  const coreMissing=[];
+  for(const [t,cols] of Object.entries(COMPAT_CORE))
+    for(const c of cols)if(!have.has(`c:${t}.${c}`))coreMissing.push(`c:${t}.${c}`);
+  return {have,tablesMissing,indexMissing,colsMissing,coreMissing,dirty:have.has('n:dirty')};
+}
+// Batch = 1 D1-Call. Scheitert er (Alt-Duplikat am Unique-Index),
+// tolerant je Statement wie bisher (86), nie alles verlieren.
+async function compatBatch(env,sqls,label){
+  if(!sqls.length)return;
+  try{await env.DB.batch(sqls.map(sql=>env.DB.prepare(sql)))}
+  catch(e){console.error('router compat '+label+' batch',e&&e.message);
+    for(const sql of sqls){try{await env.DB.prepare(sql).run()}
+      catch(e2){console.error('router compat '+label,e2&&e2.message)}}}
+}
+function compatNormalizeSqls(){
+  // 92/4661+96/5062+97/5161-5162: Alt-Text normalisieren, Flags
+  // nie zerstoeren, fremdes DB-Admin max Moderator. Wallet
+  // (98): Gesamtwert-Floor statt Per-Waehrung-MAX, nie senken.
+  // Laeuft nur bei Dirty-Probe, als ein Batch.
   const flagPos=(c)=>{const t=`lower(trim(CAST(COALESCE(${c},'') AS TEXT)))`;
     return `(typeof(${c}) IN ('integer','real') AND ${c}>0
     OR ${t} IN ('true','yes','ja','on','an','enabled','aktiv','y','active','wahr','t')
@@ -193,7 +311,15 @@ async function ensureCompatOnce(env){
       WHEN ${roleText} IN ('user','') OR ${roleNum(0)} THEN 'user'
       WHEN ${mainName}<>'mrflammenfurz' AND (${superRole} OR ${adminRole}) THEN 'moderator'
       ELSE role END`;
-  for(const sql of [
+  // Wallet-Heilung: Coins bleiben (kaputter Typ -> sicherer
+  // Wert), Diamanten steigen um ceil(Defizit/100) - exakt, ohne
+  // ceil() (D1-Math nicht vorausgesetzt) und ohne Integer-
+  // Overflow bei absurd grossem Defizit (dann REAL-Zweig).
+  // Defizit<=0 (nur Typ kaputt, Gesamtwert ok) -> +0, nur der
+  // Typ wird numerisch, kein Wert sinkt, kein Heilungs-Loop.
+  const walletDeficit=`(${WALLET_FLOOR_TOTAL}-${walletTotalValue('coins','diamonds')})`;
+  const walletRaise=`(CASE WHEN ${walletDeficit}>0 THEN CASE WHEN ${walletDeficit}<=9000000000000000 THEN CAST(${walletDeficit}/100 AS INTEGER)+(CASE WHEN ${walletDeficit}>CAST(${walletDeficit}/100 AS INTEGER)*100 THEN 1 ELSE 0 END) ELSE ${walletDeficit}/100.0+1 END ELSE 0 END)`;
+  return [
    // Rang kanonisch; fremdes DB-Admin max Moderator (auch in der
    // DB), Haupt-Admin-Aliase auf superadmin. Nicht-ASCII-Username
    // (Vollbreite-Variante) nie kappen - app.js entscheidet (NFKC).
@@ -202,19 +328,59 @@ async function ensureCompatOnce(env){
    `UPDATE users SET is_main_admin=CASE WHEN ${flagPos('is_main_admin')} THEN 1 ELSE 0 END WHERE typeof(is_main_admin)<>'integer' OR is_main_admin NOT IN (0,1)`,
    `UPDATE users SET is_banned=CASE WHEN ${flagPos('is_banned')} THEN 1 ELSE 0 END WHERE typeof(is_banned)<>'integer' OR is_banned NOT IN (0,1)`,
    `UPDATE users SET admin_mode=CASE WHEN admin_mode IS NULL OR trim(CAST(admin_mode AS TEXT))='' THEN 1 WHEN ${flagPos('admin_mode')} THEN 1 ELSE 0 END WHERE typeof(admin_mode)<>'integer' OR admin_mode NOT IN (0,1)`,
-   `INSERT OR IGNORE INTO wallets(user_id,coins,diamonds,updated_at) SELECT id,6711409396,55500000000,datetime('now') FROM users WHERE ${mainPred}`,
-   `UPDATE wallets SET coins=MAX(CASE WHEN typeof(coins) IN ('integer','real') THEN coins ELSE COALESCE(CAST(coins AS REAL),0) END,6711409396),diamonds=MAX(CASE WHEN typeof(diamonds) IN ('integer','real') THEN diamonds ELSE COALESCE(CAST(diamonds AS REAL),0) END,55500000000),updated_at=datetime('now') WHERE user_id IN (SELECT id FROM users WHERE ${mainPred}) AND (typeof(coins) NOT IN ('integer','real') OR coins<6711409396 OR typeof(diamonds) NOT IN ('integer','real') OR diamonds<55500000000)`,
-  ]){try{await env.DB.prepare(sql).run()}catch(e){console.error('router compat normalize',e&&e.message)}}
-  // Snapshot 86: Echte DB-Probe - nur wenn sie scheitert, ist die
-  // Datenbank wirklich nicht erreichbar (ehrlich 503 oben).
-  await env.DB.prepare('SELECT 1 AS ok').first();
-  // 92/4669: Kern-Schema wirklich proben - fehlende users-Tabelle/
-  // Spalten endeten sonst je Handler mit 500 statt ehrlich 503.
-  // Gesunde DB bleibt unveraendert ok (kein falscher DB-Fehler).
-  await env.DB.prepare('SELECT id,username,email,password_hash,birthdate,email_verified_at,role,is_admin,is_main_admin,admin_mode FROM users LIMIT 0').first();
-  await env.DB.prepare('SELECT id,user_id,token_hash,expires_at FROM sessions LIMIT 0').first();
-  await env.DB.prepare('SELECT user_id,coins,diamonds FROM wallets LIMIT 0').first();
-  await env.DB.prepare('SELECT user_id,account_visibility,show_city,show_distance FROM profiles LIMIT 0').first();
+   // Fehlende Wallet: Floor-Staende (Summe exakt Floor).
+   `INSERT OR IGNORE INTO wallets(user_id,coins,diamonds,updated_at) SELECT id,${WALLET_FLOOR_COINS},${WALLET_FLOOR_DIAMONDS},datetime('now') FROM users WHERE ${mainPred}`,
+   // Vorhandene Wallet nur bei kaputtem Typ oder Gesamtwert<
+   // Floor anfassen; Alles-Tausch bleibt byte-identisch.
+   `UPDATE wallets SET coins=${walletSafeValue('coins')},diamonds=${walletSafeValue('diamonds')}+${walletRaise},updated_at=datetime('now') WHERE user_id IN (SELECT id FROM users WHERE ${mainPred}) AND (${walletBrokenType('coins','diamonds')} OR ${walletTotalValue('coins','diamonds')}<${WALLET_FLOOR_TOTAL})`,
+  ];
+}
+async function ensureCompat(env){
+  if(!env.DB) return;
+  const st=compatByDb.get(env.DB);
+  if(st?.ready) return;
+  if(st?.promise) return st.promise;
+  const promise=ensureCompatOnce(env)
+    .then(()=>compatByDb.set(env.DB,{ready:true}))
+    .catch(e=>{compatByDb.delete(env.DB);throw e});
+  compatByDb.set(env.DB,{promise});
+  return promise;
+}
+async function ensureCompatOnce(env){
+  let state;
+  try{state=await compatState(env,true)}
+  catch(e){// Dirty-Check referenziert Kern-Spalten; fehlen sie,
+    // Schema-Probe allein entscheidet (DB-Ausfall wirft hier ehrlich).
+    state=await compatState(env,false);state.dirty=true;}
+  const missing=state.tablesMissing.length||state.indexMissing.length||state.colsMissing.length;
+  if(!missing){ // gesund: 1 Probe (+1 Batch nur bei Alt-Text/Floor)
+    if(state.dirty)await compatBatch(env,compatNormalizeSqls(),'normalize');
+    return;
+  }
+  const lastHeal=compatHealByDb.get(env.DB)||0;
+  if(Date.now()-lastHeal<10*60*1000){
+    // Unheilbares nicht je Request erneut stuermen.
+    if(state.coreMissing.length)throw new Error('compat core missing: '+state.coreMissing.join(','));
+    if(state.dirty)await compatBatch(env,compatNormalizeSqls(),'normalize');
+    return;
+  }
+  compatHealByDb.set(env.DB,Date.now());
+  // users-Tabelle kann Compat nicht heilen (kein DDL dafuer):
+  // ehrlich 503 statt DDL-/Alter-Sturm gegen eine Kern-lose DB.
+  if(!state.have.has('t:users'))
+    throw new Error('compat core missing: t:users');
+  const want=new Set([...state.tablesMissing,...state.indexMissing]);
+  await compatBatch(env,COMPAT_DDL.filter(d=>want.has(d[0])).map(d=>d[2]),'ddl');
+  let after=await compatState(env,false);
+  const alters=COMPAT_ADD_COLUMNS
+    .filter(([t,n])=>after.have.has('t:'+t)&&!after.have.has(`c:${t}.${n}`))
+    .map(([t,n,d])=>`ALTER TABLE ${t} ADD COLUMN ${n} ${d}`);
+  await compatBatch(env,alters,'alter');
+  try{after=await compatState(env,true)}
+  catch(e){after=await compatState(env,false);after.dirty=true;}
+  if(after.coreMissing.length)
+    throw new Error('compat core missing: '+after.coreMissing.join(','));
+  if(after.dirty)await compatBatch(env,compatNormalizeSqls(),'normalize');
 }
 // Snapshot 90 (4475): Koordinaten nie in Antworten - explizite
 // Schluessel rekursiv raus, Koordinatenpaare in Texten redigiert
@@ -294,7 +460,18 @@ async function scrubJsonResponse(response){
      {status:response.status,statusText:response.statusText,headers});
  }catch(e){return response;}}
 export async function handleRequest(request,env){
- const errJson=(status,code,error)=>new Response(JSON.stringify({ok:false,code,error}),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer','x-frame-options':'DENY'}});
+ const errJson=(status,code,error,retryAfter)=>new Response(JSON.stringify(retryAfter?{ok:false,code,error,retry_after:retryAfter}:{ok:false,code,error}),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer','x-frame-options':'DENY',...(retryAfter?{'retry-after':String(retryAfter)}:{})}});
+ // 98: Security-Header + Koordinaten-Scrub + Retry-After zentral
+ // fuer JEDE Antwort (auch Gate/Health/Firewall, die frueher am
+ // Header-/Scrub-Pfad vorbeiliefen).
+ const finalize=async(response)=>{
+   const headers=new Headers(response.headers);
+   if(!headers.has('x-content-type-options'))headers.set('x-content-type-options','nosniff');
+   if(!headers.has('referrer-policy'))headers.set('referrer-policy','no-referrer');
+   if(!headers.has('x-frame-options'))headers.set('x-frame-options','DENY');
+   if(!headers.has('cache-control'))headers.set('cache-control','no-store');
+   if(response.status===429&&!headers.has('retry-after'))headers.set('retry-after','60');
+   return scrubJsonResponse(new Response(response.body,{status:response.status,statusText:response.statusText,headers}));};
  // Snapshot 58 (KI8, 1278): fehlendes env ehrlich 503 statt 500
  // (env.DB auf undefined), und HEAD ehrlich wie GET ohne Body -
  // vorher lief HEAD in Legacy-CSRF-403 bzw. 405-Mix je nach Pfad.
@@ -309,6 +486,61 @@ export async function handleRequest(request,env){
   // vorher fuehrte HEAD jeden GET-Handler aus - auch GETs mit
   // Nebenwirkung (z. B. Merkliste-Aufraeumen) - Erfolg ohne Body.
   const method=request.method.toUpperCase();
+  // 98/KI8: Firewall als ERSTE Schicht vor allen Routen.
+  if(request.url.length>8192)
+    return errJson(414,'uri_too_long','Anfrage zu lang.');
+  if(scannerHit(new URL(request.url).pathname,request))
+    return errJson(403,'forbidden','Anfrage abgelehnt.');
+  // Health (Diagnose), Einspruch Gesperrter und Logout werden von
+  // der Firewall nie blockiert (kein falscher DB-Fehler, Appeal-
+  // Session und Ausgang bleiben immer offen).
+  const FW_EXEMPT=new Set(['health','me/moderation','me/moderation/appeal','me/moderation/ack','logout']);
+  if(!FW_EXEMPT.has(path)){
+    try{
+      const fw=await loadFirewall();
+      if(fw){
+        const verdict=await fw(request,env,{path,method});
+        // KI7-Vertrag: {ok:true,request} (Body schon gelesen, diese
+        // Request-Instanz weiterverwenden) / {ok:false,response}.
+        if(verdict&&verdict.ok===true&&verdict.request instanceof Request)
+          request=verdict.request;
+        let block=null;
+        if(verdict&&verdict.ok===false&&verdict.response instanceof Response){
+          block={response:verdict.response,ki7:true};
+        }else if(verdict instanceof Response){
+          if(verdict.status>=400)block={response:verdict};
+        }else if(verdict===false||(verdict&&typeof verdict==='object'
+            &&(verdict.blocked===true||verdict.allow===false||verdict.allowed===false||verdict.ok===false))){
+          const v=verdict===false?{}:verdict;
+          block={status:v.status===429?429:403,
+            code:/^[a-z0-9_]{1,48}$/.test(String(v.code||''))?String(v.code):(v.status===429?'rate_limited':'forbidden'),
+            error:typeof v.error==='string'&&v.error.length<=200?v.error:(v.status===429?'Zu viele Anfragen. Bitte kurz warten.':'Anfrage abgelehnt.'),
+            retryAfter:Math.min(86400,Math.max(1,Number(v.retry_after??v.retryAfter??v.retry_after_seconds)||60))};
+        }
+        if(block&&(block.ki7||!(await isMainAdminSession(request,env)))){
+          console.error('router firewall block',block.response?block.response.status:block.status,block.code||'');
+          if(block.response)return finalize(block.response);
+          return errJson(block.status,block.code,block.error,block.status===429?block.retryAfter:undefined);
+        }
+      }
+    }catch(e){
+      // Firewall-Fehler darf Lesen/Eintritt nie toeten: ehrlich
+      // weiterlaufen lassen (Scanner-Guard oben bleibt aktiv).
+      console.error('router firewall error',e&&e.message);
+    }
+  }
+  // 98: Body-Limit je Route + Voice-/Standort-Format ehrlich.
+  if(['POST','PUT','PATCH'].includes(method)){
+    const cl=request.headers.get('content-length');
+    if(cl!==null){
+      if(!/^\d+$/.test(cl.trim()))return errJson(400,'invalid_request','Ungültige Anfrage.');
+      if(Number(cl)>bodyLimitFor(path))return errJson(413,'body_too_large','Anfrage zu groß.');
+    }
+    const ct=(request.headers.get('content-type')||'').toLowerCase();
+    const isVoicePath=/(^|\/)voice(-audio)?(\/|$)/.test(path);
+    if(ct&&!ct.includes('application/json')&&(isVoicePath||path==='dating/location'))
+      return errJson(415,'unsupported_media_type',isVoicePath?'Sprachnachricht bitte als JSON (audio_base64, mime, duration_ms) senden.':'Bitte JSON senden.');
+  }
   if(!['GET','POST','PUT','PATCH','DELETE','HEAD'].includes(method))
     return errJson(405,'method_not_allowed','Methode nicht erlaubt.');
   if(method==='HEAD'){
@@ -341,6 +573,10 @@ export async function handleRequest(request,env){
   // Snapshot 90 (4473): Automatischer/allgemeiner Standort nur
   // fuer Dating-Swipe (dating/location, dating/discover, nearby
   // mit Dating-Gate im Legacy) - nicht fuer alle Nutzer/Konten.
+  // 98: Auch unter dating/ gibt es nur dating/location (grob,
+  // 0,05-Grad-Raster im Handler) - keine geo/gps/exact-Varianten.
+  if(/^dating\/(location\/.+|geo|gps|coordinates|exact-location|location-exact)$/.test(locPath))
+    return errJson(410,'dating_location_only','Standort gibt es nur grob im Dating (Swipe), nicht allgemein. Es wurde nichts gespeichert oder gezeigt.');
   if(isGeneralLocation)
     return errJson(410,'dating_location_only','Standort gibt es nur grob im Dating (Swipe), nicht allgemein. Es wurde nichts gespeichert oder gezeigt.');
   // Health bleibt auch bei kaputtem DDL/DB ehrlich (db:false, 503),
@@ -351,12 +587,7 @@ export async function handleRequest(request,env){
     // Health meldet dann ehrlich db:false/503.
     if(env.DB){try{await ensureCompat(env)}catch(e){console.error('router health compat',e&&e.message)}}
     const hr=await handleNew(request,env); // 88/4270 Header auch Health
-    const hh=new Headers(hr.headers);
-    if(!hh.has('x-content-type-options'))hh.set('x-content-type-options','nosniff');
-    if(!hh.has('referrer-policy'))hh.set('referrer-policy','no-referrer');
-    if(!hh.has('x-frame-options'))hh.set('x-frame-options','DENY');
-    if(!hh.has('cache-control'))hh.set('cache-control','no-store');
-    return new Response(hr.body,{status:hr.status,statusText:hr.statusText,headers:hh});}
+    return finalize(hr);} // 98: Header/Scrub zentral wie alle Antworten
   // Snapshot 54 (KI8): DB verbunden, aber DDL/Compat schlaegt fehl
   // (DB down/gesperrt) = ehrlich 503 statt generisch 500.
   // 93 Login-Prioritaet (Hats-Screenshot 'Gerade nicht moeglich'
@@ -381,7 +612,11 @@ export async function handleRequest(request,env){
   // Snapshot 55 (KI8): Gate-Fehler (DB weg) ehrlich 503 statt 500;
   // Unter-Handler muessen eine Response liefern, sonst JSON-500
   // statt Absturz/leerer Antwort beim Frontend.
-  let gate;
+  let gate=null;
+  // 98: Ohne Session-Cookie kann das Gate niemanden sperren
+  // (sessionUser=null) - ensureModeration-Sturm (~17 Calls kalt)
+  // dann gar nicht erst ausloesen.
+  if(request.headers.get('cookie')){
   try{gate=await suspensionGate(request,env,path);}
   catch(e){ // Snapshot 86: einmal erneut versuchen statt falschem DB-Fehler bei kurzem D1-Aussetzer.
     await new Promise(r=>setTimeout(r,250));
@@ -390,7 +625,8 @@ export async function handleRequest(request,env){
     if(!isEntry)
     return errJson(503,'temporarily_unavailable','Gerade nicht möglich. Bitte gleich noch einmal versuchen.');
     gate=null;}}
-  if(gate) return gate;
+  }
+  if(gate) return finalize(gate); // 98: Gate-Antwort mit Headern/Scrub
   // Snapshot 77 (KI8, 3174): youtube/check|saved video_id strikt Text.
   // moderation.js idOk() testet per Regex - ['dQw4w9WgXcQ'] wurde per
   // Array->String-Koerzierung akzeptiert und endete beim Binden in
@@ -418,12 +654,7 @@ export async function handleRequest(request,env){
     return errJson(500,'internal_error','Gerade ist etwas schiefgelaufen. Bitte erneut versuchen.');}
   // Snapshot 88 (KI7, 4270): Security-Header zentral fuer JEDE
   // API-Antwort; vorhandene Werte (Bild-Cache, CSP, Set-Cookie) bleiben.
-  const headers=new Headers(response.headers);
-  if(!headers.has('x-content-type-options'))headers.set('x-content-type-options','nosniff');
-  if(!headers.has('referrer-policy'))headers.set('referrer-policy','no-referrer');
-  if(!headers.has('x-frame-options'))headers.set('x-frame-options','DENY');
-  if(!headers.has('cache-control'))headers.set('cache-control','no-store');
-  return scrubJsonResponse(new Response(response.body,{status:response.status,statusText:response.statusText,headers}));
+  return finalize(response);
  }catch(e){
   // Snapshot 55 (KI8): Body-Fehler aus legacy.js ehrlich durchreichen.
   if(e&&e.code==='body_too_large') return errJson(413,'body_too_large','Anfrage zu groß.');
