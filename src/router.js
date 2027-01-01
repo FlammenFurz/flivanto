@@ -441,7 +441,7 @@ import { onRequest as handleLegacy } from './legacy.js';
 import { handleChatRooms } from './chatrooms.js';
 import { handleModeration, suspensionGate, sessionUser, suspensionActive } from './moderation.js'; // 103: Gate-Fallback
 import { handleGameVoice } from './game-engine.js'; // Snapshot 89: Spiele-Chat Text ODER Voice
-export const FLIVANTO_VERSION = '2027.01.01-124'; // 126/8081
+export const FLIVANTO_VERSION = '2027.01.01-128'; // 130/8471-8480 KI8
 // Snapshot 53 (KI7): profile/avatar|banner|links (+ Bild-GET
 // profile/avatar|banner/<username>) stehen bewusst NICHT in der
 // Legacy-Whitelist - der Vertrag (data_url, eigene Body-Kappen,
@@ -1397,10 +1397,16 @@ async function purgeFakeMatchVoice129(env,matchId){
 // Spiele-Raum komplett loeschen (Kinder selbst, FK-Cascade auf
 // D1 nicht vorausgesetzt). Fehlende Tabellen ehrlich ignorieren.
 async function deleteGameRoom129(env,id){
-  for(const t of ['game_room_messages','game_room_state',
-                  'game_room_members','game_rooms'])
+  // 130/KI6: Erfolg nur geprueft (vorher Fake-room_deleted bei
+  // DB-Fehler). Fehlende Kind-Tabelle ist ok, Raum muss weg sein.
+  for(const t of ['game_voice_messages','game_room_messages',
+                  'game_room_state','game_room_members','game_rooms'])
     try{await env.DB.prepare(`DELETE FROM ${t} WHERE ${t==='game_rooms'?'id':'room_id'}=?`)
-      .bind(id).run()}catch(e){}
+      .bind(id).run()}catch(e){
+      if(!/no such table/i.test(String(e&&e.message||e)))return false;}
+  try{const left=await env.DB.prepare(
+    'SELECT id FROM game_rooms WHERE id=?').bind(id).first();
+    return !left;}catch(e){return false}
 }
 // Auto-live Aufraeumen NUR Spiele-Raeume: alte Warteraeume
 // (>24h), alte Spiele (Raum+State >24h unberuehrt), Raeume
@@ -1444,12 +1450,14 @@ async function cleanupGameRooms129(env){
                      WHERE m.room_id=r.id AND m.user_id<>r.host_id)
     LIMIT 200`);
   ids=[...new Set(ids)].slice(0,200);
-  for(const id of ids)await deleteGameRoom129(env,id);
-  return ids.length;
+  let gone130=0;
+  for(const id of ids)if(await deleteGameRoom129(env,id))gone130++;
+  return gone130; // 130 nur echt geloeschte zaehlen
 }
 const BOT_NAMES129=['Bot Tim','Bot Lisa','Bot Max','Bot Mia',
   'Bot Ben','Bot Emma','Bot Paul','Bot Anna'];
 export async function handleRequest(request,env){
+  {const p131=new URL(request.url).pathname.toLowerCase(); if(/^\/api\/(?:games?\/)?(?:roulette|slots?|bingo|poker|schach|chess|blackjack|wuerfelspiel|ratespiel|guess-game)(?:\/|$)/.test(p131)) return new Response(JSON.stringify({ok:false,error:'feature_removed',code:'feature_removed'}),{status:410,headers:{'content-type':'application/json'}});}
  const errJson=(status,code,error,retryAfter)=>{ // 120/7475: 429 immer, 503-voruebergehend 5 s ehrlich
    const ra120=retryAfter!==undefined&&retryAfter!==null?Math.min(3600,Math.max(1,Math.ceil(Number(retryAfter)||60)))
      :status===429?60:(status===503&&code==='temporarily_unavailable')?5:null;
@@ -2429,7 +2437,10 @@ export async function handleRequest(request,env){
       'SELECT * FROM game_rooms WHERE id=?').bind(roomId129).first();
       if(room129)mine129=await env.DB.prepare(
         'SELECT role FROM game_room_members WHERE room_id=? AND user_id=?')
-        .bind(roomId129,me129.id).first();}catch(e){}
+        .bind(roomId129,me129.id).first();}
+    catch(e){ // 130: DB-Fehler war Fake-room_deleted/already_left
+      return finalize(errJson(503,'temporarily_unavailable',
+        'Raum verlassen ist gerade nicht möglich. Bitte gleich noch einmal versuchen.'));}
     const leaveJson129=(extra)=>finalize(new Response(JSON.stringify(
       {ok:true,...extra}),{status:200,headers:{
         'content-type':'application/json; charset=utf-8',
@@ -2437,7 +2448,9 @@ export async function handleRequest(request,env){
     if(!room129)return leaveJson129({room_ended:true,
       room_deleted:true,already_left:true});
     if(room129.host_id===me129.id){
-      await deleteGameRoom129(env,roomId129);
+      if(!(await deleteGameRoom129(env,roomId129)))
+        return finalize(errJson(503,'temporarily_unavailable',
+          'Raum verlassen ist gerade nicht möglich. Bitte gleich noch einmal versuchen.'));
       return leaveJson129({room_ended:true,room_deleted:true,
         already_left:!mine129});}
     if(!mine129)return leaveJson129({room_ended:false,
@@ -2448,32 +2461,51 @@ export async function handleRequest(request,env){
         const stRow=await env.DB.prepare(
           'SELECT state,version FROM game_room_state WHERE room_id=?')
           .bind(roomId129).first();
-        if(stRow){
-          const st=JSON.parse(stRow.state);
-          const seat=(st.players||[]).find(x=>x.user_id===me129.id);
-          if(seat){
-            const used=new Set((st.players||[])
-              .filter(x=>x.is_ai).map(x=>x.display_name));
-            const botName=BOT_NAMES129.find(n=>!used.has(n))||'Bot Tim';
-            seat.is_ai=true;seat.is_test_bot=false;seat.user_id=null;
-            seat.username=null;seat.display_name=botName;seat.left=false;
-            st.message=`${botName} (KI) spielt für ${me129.display_name||me129.username} weiter`;
-            const upd=await env.DB.prepare(
-              `UPDATE game_room_state SET state=?,version=version+1,
-                 updated_at=datetime('now')
-                WHERE room_id=? AND version=?`)
-              .bind(JSON.stringify(st),roomId129,stRow.version).run();
-            botTook129=!!(upd.meta&&upd.meta.changes);
-            if(botTook129)await env.DB.prepare(
-              `UPDATE game_rooms SET ai_fillers=MIN(max_players,
-                 ai_fillers+1),updated_at=datetime('now') WHERE id=?`)
-              .bind(roomId129).run().catch(()=>{});
-          }}}
-      catch(e){/* Sitz bleibt ehrlich, Mitgliedschaft geht trotzdem */}
+        // 130: Versionskonflikt (paralleler Zug) 1x frisch
+        // wiederholen statt Sitz ohne Bot zu lassen; left-Sitz
+        // nie wiederbeleben; ai_fillers = echte Bot-Zahl im
+        // Zustand statt blind +1 auf evtl. veralteten Wert.
+        for(let attempt130=0;attempt130<3&&!botTook129;attempt130++){
+          const row130=attempt130===0?stRow:await env.DB.prepare(
+            'SELECT state,version FROM game_room_state WHERE room_id=?')
+            .bind(roomId129).first();
+          if(!row130)break;
+          const st=JSON.parse(row130.state);
+          const seat=(st.players||[]).find(x=>!x.is_ai&&x.user_id===me129.id);
+          if(!seat||seat.left)break;
+          const used=new Set((st.players||[])
+            .filter(x=>x.is_ai).map(x=>x.display_name));
+          const botName=BOT_NAMES129.find(n=>!used.has(n))
+            ||('Bot '+(1+(st.players||[]).filter(x=>x.is_ai).length));
+          seat.is_ai=true;seat.is_test_bot=false;seat.user_id=null;
+          seat.username=null;seat.display_name=botName;seat.left=false;
+          st.message=`${botName} (KI) spielt für ${me129.display_name||me129.username} weiter`;
+          const upd=await env.DB.prepare(
+            `UPDATE game_room_state SET state=?,version=version+1,
+               updated_at=datetime('now')
+              WHERE room_id=? AND version=?`)
+            .bind(JSON.stringify(st),roomId129,row130.version).run();
+          botTook129=!!(upd.meta&&upd.meta.changes);
+          if(botTook129){
+            const bots130=(st.players||[]).filter(x=>x.is_ai&&!x.left).length;
+            await env.DB.prepare(
+              `UPDATE game_rooms SET ai_fillers=?,
+                 updated_at=datetime('now') WHERE id=?`)
+              .bind(bots130,roomId129).run().catch(()=>{});
+            await env.DB.prepare(
+              `INSERT INTO game_room_messages(room_id,user_id,kind,body)
+               VALUES(?,NULL,'system',?)`)
+              .bind(roomId129,`🤖 ${botName} (KI) hat einen Platz übernommen – Spiel läuft weiter.`)
+              .run().catch(()=>{});
+          }
+        }
+      }catch(e){/* Sitz bleibt ehrlich, Mitgliedschaft geht trotzdem */}
     }
-    await env.DB.prepare(
+    try{await env.DB.prepare(
       'DELETE FROM game_room_members WHERE room_id=? AND user_id=?')
-      .bind(roomId129,me129.id).run().catch(()=>{});
+      .bind(roomId129,me129.id).run();}
+    catch(e){return finalize(errJson(503,'temporarily_unavailable',
+      'Raum verlassen ist gerade nicht möglich. Bitte gleich noch einmal versuchen.'));}
     // Letzter Mensch raus / Host weg = Raum weg (keine Leiche).
     await cleanupGameRooms129(env).catch(()=>0);
     return leaveJson129({room_ended:false,room_deleted:false,
@@ -2498,7 +2530,7 @@ export async function handleRequest(request,env){
       const offset129=Math.min(10000,Number(offRaw)||0);
       try{
         const {results}=await env.DB.prepare(
-          `SELECT r.*,u.username AS host_username,
+          `SELECT r.*,u.username AS host_username,u.display_name AS host_display_name,
              u.avatar_url AS host_avatar_url,
              (SELECT COUNT(*) FROM game_room_members m
                WHERE m.room_id=r.id AND m.role='player') AS players,
@@ -2517,7 +2549,7 @@ export async function handleRequest(request,env){
            ORDER BY r.id DESC LIMIT 501`)
           .bind(me129.id,me129.id).all().catch(async()=>
             env.DB.prepare(
-          `SELECT r.*,u.username AS host_username,
+          `SELECT r.*,u.username AS host_username,u.display_name AS host_display_name,
              u.avatar_url AS host_avatar_url,
              (SELECT COUNT(*) FROM game_room_members m
                WHERE m.room_id=r.id AND m.role='player') AS players,
@@ -2547,6 +2579,8 @@ export async function handleRequest(request,env){
             title:String(r.title||'').slice(0,80),status:r.status,
             waiting_room:r.status==='waiting',
             host_username:r.host_username,
+            host_display_name:String(r.host_display_name||'').slice(0,80),
+            is_mine:r.host_id===me129.id,
             host_avatar_url:(typeof r.host_avatar_url==='string'
               &&/^\/api\/profile\/avatar\/[A-Za-z0-9._-]{1,64}$/
                 .test(r.host_avatar_url))?r.host_avatar_url:null,
@@ -2560,39 +2594,12 @@ export async function handleRequest(request,env){
     }
   }
   if(method==='POST'&&guardPath==='game-rooms'&&env.DB){
-    // 129: kein Doppelraum - wer schon einen aktiven Spiele-
-    // Raum hostet, bekommt keinen zweiten. Nur-Host-Alt-Raum
-    // wird geloescht (Neustart), Raum mit anderen echten
-    // Spielern ehrlich 409 (niemand wird gekickt); Retry mit
-    // gleicher client_room_id bleibt App-Dedup.
-    const me129=await sessionUser(env,request).catch(()=>null);
-    if(me129){
-      let client129=null;
-      try{const b129=await request.clone().json();
-        client129=typeof b129?.client_room_id==='string'
-          ?b129.client_room_id:null;}catch(e){}
-      await cleanupGameRooms129(env).catch(()=>0);
-      try{
-        const {results}=await env.DB.prepare(
-          `SELECT r.id,r.client_room_id,
-             EXISTS(SELECT 1 FROM game_room_members m
-                    WHERE m.room_id=r.id AND m.user_id<>r.host_id)
-               AS has_others
-            FROM game_rooms r WHERE r.host_id=?
-             AND r.status IN ('waiting','playing') ORDER BY r.id DESC`)
-          .bind(me129.id).all();
-        const active129=(results||[]).filter(r=>
-          !client129||r.client_room_id!==client129);
-        const withOthers=active129.find(r=>r.has_others);
-        if(withOthers)return finalize(new Response(JSON.stringify(
-          {ok:false,code:'duplicate_room',reason:'duplicate_room',
-           error:'Du hast schon einen offenen Spielraum. Bitte erst verlassen – als Host wird er dann beendet und gelöscht.',
-           retryable:false,room_id:withOthers.id}),
-          {status:409,headers:{'content-type':
-            'application/json; charset=utf-8','cache-control':'no-store'}}));
-        for(const r of active129)await deleteGameRoom129(env,r.id);
-      }catch(e){/* App entscheidet ehrlich weiter */}
-    }
+    // 130/KI6 (8451): KEIN Loeschen/409 mehr vor der Validierung
+    // (ungueltiger Body/Rate/Moderation loeschte sonst den alten
+    // Nur-Host-Raum und erstellte keinen neuen). Genau-1-Regel
+    // macht app.js nach Validierung + Unique-Index; hier nur
+    // Alt-Cleanup (Doppel/ohne Host-Mitglied/>24h).
+    await cleanupGameRooms129(env).catch(()=>0);
   }
   const matchVoice129=/^(?:dating\/)?matches\/(\d+)\/(voice|chat)$/
     .exec(guardPath);

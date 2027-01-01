@@ -646,6 +646,16 @@ const safeUsername = v => typeof v === 'string'
 const safeTimestamp = v => typeof v === 'string' &&
   /^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}:?\d{2})?)?$/.test(v.trim())
   ? v : null;
+// 132: Zeitvergleich als Instant (SQLite 'YYYY-MM-DD HH:MM:SS.fff'
+// ist UTC; Date.parse liest Leerzeichen-Format sonst als Ortszeit
+// und String-Vergleich kippt bei T/Z-Altformaten).
+const epochMs = v => {
+  if (!v) return 0;
+  let t = String(v).trim().replace(' ', 'T');
+  if (!/(Z|[+-]\d{2}:?\d{2})$/i.test(t)) t += 'Z';
+  const n = Date.parse(t);
+  return Number.isFinite(n) ? n : 0;
+};
 function safeDisplayName(name, username) {
   if (!name) return name || null;
   if (isImpersonatingName(name, username)) return username || '🚫 Entfernter Name';
@@ -2412,8 +2422,10 @@ function roomView(r, meId, me = null) {
     preview_text: (() => {
       if (!['creator', 'moderator', 'member'].includes(r.my_role) &&
           !isMainAdminModeOn(me)) return null;
-      const tAt = Date.parse(r.last_text_at || '') || 0;
-      const vAt = Date.parse(r.last_voice_at || '') || 0;
+      // 130/8407: Inserts schreiben ms-Zeit (strftime %f),
+      // sonst zeigte gleiche Sekunde Text statt neuerer Voice.
+      const tAt = epochMs(r.last_text_at); /* 132 Instant */
+      const vAt = epochMs(r.last_voice_at);
       if (!tAt && !vAt) return null;
       if (vAt > tAt) return '🎙️ Sprachnachricht';
       const raw = String(r.last_text_body || '');
@@ -5267,15 +5279,20 @@ async function handleChatRoomsInner(request, env, path) {
       let inserted;
       try {
         inserted = isMatch
+          // 132: atomar wie Match-Voice - Unmatch/Block/Dating-Aus
+          // zwischen Gate und Insert sendet nichts mehr.
           ? await env.DB.prepare(
               `INSERT OR IGNORE INTO messages
-                 (match_id,sender_id,receiver_id,body,client_msg_id)
-               VALUES (?,?,?,?,?)`)
-              .bind(id, me.id, receiverId, tb.text, ci.id).run()
+                 (match_id,sender_id,receiver_id,body,client_msg_id,created_at)
+               SELECT m.id, ?, u.id, ?, ?,
+                      strftime('%Y-%m-%d %H:%M:%f','now')` +
+               voiceGateSql('').slice('SELECT '.length))
+              .bind(me.id, tb.text, ci.id,
+                ...voiceGateBinds(me.id, id)).run()
           : await env.DB.prepare(
               `INSERT OR IGNORE INTO friend_text_messages
-                 (sender_id,receiver_id,body,client_msg_id)
-               SELECT ?,?,?,? WHERE EXISTS (SELECT 1 FROM users u` +
+                 (sender_id,receiver_id,body,client_msg_id,created_at)
+               SELECT ?,?,?,?,strftime('%Y-%m-%d %H:%M:%f','now') WHERE EXISTS (SELECT 1 FROM users u` +
                 FRIEND_GATE_WHERE.replace('ELIGIBLE_U',
                   eligibleSql('u')) + ')')
               .bind(me.id, id, tb.text, ci.id,
@@ -5286,13 +5303,18 @@ async function handleChatRoomsInner(request, env, path) {
         if (ci.id) {
           const dup2 = await env.DB.prepare(isMatch
             ? 'SELECT id,body,match_id,sender_id,receiver_id,read_at,created_at FROM messages WHERE sender_id=? AND client_msg_id=?'
-            : 'SELECT id,body,sender_id,receiver_id,read_at,created_at FROM friend_text_messages WHERE sender_id=? AND client_msg_id=?')
+            : 'SELECT id,body,sender_id,receiver_id,read_at,created_at,deleted_at FROM friend_text_messages WHERE sender_id=? AND client_msg_id=?')
             .bind(me.id, ci.id).first().catch(() => null);
-          if (dup2 && dup2.body === tb.text)
+          // 132: Race-Duplikat nur bei gleichem Ziel+Inhalt wie
+          // Vorab-Check, sonst falsches ok ohne Versand ans Ziel.
+          if (dup2 && dup2.body === tb.text &&
+              (isMatch ? dup2.match_id === id
+                       : dup2.receiver_id === id))
             return json({ ok: true, id: dup2.id, duplicate: true,
-              text_message: textView(dup2, me.id,
+              deleted: !!dup2.deleted_at,
+              text_message: dup2.deleted_at ? null : textView(dup2, me.id,
                 isMatch ? { match_id: id } : {}),
-              message: textView(dup2, me.id,
+              message: dup2.deleted_at ? null : textView(dup2, me.id,
                 isMatch ? { match_id: id } : {}) });
         }
         return notFound();
@@ -5350,12 +5372,25 @@ async function handleChatRoomsInner(request, env, path) {
           marked_read: (upd.meta && upd.meta.changes) || 0 });
       } catch (e) { return unavailable(); }
     }
-    if (method === 'DELETE' && seg.length === 2 && !isMatch) {
+    if (method === 'DELETE' && seg.length === 2) {
+      // 130/8406: eigene Match-Textnachricht loeschen wie
+      // Freund-Text/Voice (messages hat kein deleted_at und
+      // body-CHECK >=1, darum Zeile hart entfernen; Report-
+      // message_id wird per FK SET NULL). Nur eigene.
       const v = await emptyBodyViolation(request);
       if (v) return v;
       const textId = posInt(seg[1]);
       if (!textId) return fail(400, 'invalid_text',
         'Ungültige Nachricht.');
+      if (isMatch) {
+        const del = await env.DB.prepare(
+          'DELETE FROM messages WHERE id=? AND sender_id=?')
+          .bind(textId, me.id).run().catch(() => null);
+        if (!del || !(del.meta && del.meta.changes))
+          return fail(404, 'text_not_found', 'Nachricht nicht gefunden');
+        return json({ ok: true, deleted_text_id: textId,
+          already_deleted: false });
+      }
       const row = await env.DB.prepare(
         'SELECT id,sender_id,deleted_at FROM friend_text_messages WHERE id=?')
         .bind(textId).first().catch(() => null);
@@ -5473,7 +5508,7 @@ async function handleChatRoomsInner(request, env, path) {
           if (ex) {
             ex.unread_count += un;
             ex.last_text_id = r.last_text_id;
-            if (!ex.last_at || String(r.last_at) >= String(ex.last_at)) {
+            if (!ex.last_at || epochMs(r.last_at) >= epochMs(ex.last_at)) { /* 132 */
               ex.last_at = safeTimestamp(r.last_at);
               ex.preview_text = body
                 ? [...body].slice(0, 80).join('') : 'Nachricht';
@@ -5496,8 +5531,9 @@ async function handleChatRoomsInner(request, env, path) {
           if (!t.preview_text)
             t.preview_text = t.last_voice_id
               ? '🎙️ Sprachnachricht' : 'Noch keine Nachricht';
-        threads.sort((a, b) =>
-          String(b.last_at || '').localeCompare(String(a.last_at || '')));
+        threads.sort((a, b) => epochMs(b.last_at) - epochMs(a.last_at) ||
+          ((b.last_text_id || b.last_voice_id || 0) -
+           (a.last_text_id || a.last_voice_id || 0))); /* 132 */
       } catch (e) { /* Voice-Threads bleiben echt */ }
       // 129/8363: Offset/Limit echt statt fixer 100 ohne Weg.
       const tLimit = clampLimit(url.searchParams.get('limit'), 100, 100);
@@ -5619,8 +5655,8 @@ async function handleChatRoomsInner(request, env, path) {
         inserted = await env.DB.prepare(
           `INSERT OR IGNORE INTO friend_voice_messages
              (sender_id,receiver_id,mime,data_base64,byte_size,
-              duration_ms,client_msg_id,audio_hash)
-           SELECT ?,?,?,?,?,?,?,?
+              duration_ms,client_msg_id,audio_hash,created_at)
+           SELECT ?,?,?,?,?,?,?,?,strftime('%Y-%m-%d %H:%M:%f','now')
             WHERE EXISTS (SELECT 1 FROM users u` +
             FRIEND_GATE_WHERE.replace('ELIGIBLE_U', eligibleSql('u')) + ')')
           .bind(me.id, otherId, v.audio.mime, v.audio.data_base64,
@@ -5885,8 +5921,8 @@ async function handleChatRoomsInner(request, env, path) {
         inserted = await env.DB.prepare(
           `INSERT OR IGNORE INTO dating_voice_messages
              (match_id,sender_id,receiver_id,mime,data_base64,byte_size,
-              duration_ms,client_msg_id,audio_hash)
-           SELECT m.id, ?, u.id, ?, ?, ?, ?, ?, ?` +
+              duration_ms,client_msg_id,audio_hash,created_at)
+           SELECT m.id, ?, u.id, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%d %H:%M:%f','now')` +
            voiceGateSql('').slice('SELECT '.length))
           .bind(me.id, v.audio.mime, v.audio.data_base64,
                 v.audio.byte_size, v.audio.duration_ms, clientMsgId,
@@ -6757,7 +6793,7 @@ async function handleChatRoomsInner(request, env, path) {
           'Bitte keine genauen Koordinaten in der Beschreibung. Eine Stadt reicht. Es wurde kein Raum erstellt.');
       if (description === null || textLen(description) > ROOM_DESC_MAX)
         return fail(400, 'invalid_description', `Beschreibung: maximal ${ROOM_DESC_MAX} Zeichen.`);
-      let visibility = 'public';
+      let visibility = 'private'; /* 132: Standard privat wie UI/WhatsApp-Gruppe */
       if (body.visibility !== undefined && body.visibility !== null) {
         if (!['public', 'private'].includes(body.visibility))
           return fail(400, 'invalid_visibility', 'Ungültige Sichtbarkeit.');
@@ -7451,8 +7487,8 @@ async function handleChatRoomsInner(request, env, path) {
       const inserted = await env.DB.prepare(
         `INSERT OR IGNORE INTO chatroom_voice_messages
            (room_id,sender_id,mime,data_base64,byte_size,duration_ms,
-            client_msg_id,audio_hash)
-         SELECT ?,?,?,?,?,?,?,?
+            client_msg_id,audio_hash,created_at)
+         SELECT ?,?,?,?,?,?,?,?,strftime('%Y-%m-%d %H:%M:%f','now')
           WHERE (? = 1 OR EXISTS (SELECT 1 FROM chat_room_members
                          WHERE room_id=? AND user_id=?
                            AND role IN ('creator','moderator','member')))
@@ -7476,7 +7512,7 @@ async function handleChatRoomsInner(request, env, path) {
         return fail(403, 'not_member', 'Nur Teilnehmer können Sprachnachrichten senden.');
       }
       await env.DB.prepare(
-        'UPDATE chat_rooms SET last_message_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?')
+        "UPDATE chat_rooms SET last_message_at=strftime('%Y-%m-%d %H:%M:%f','now'),updated_at=CURRENT_TIMESTAMP WHERE id=?") /* 130/8407 */
         .bind(roomId).run();
       const saved = await env.DB.prepare(
         `SELECT v.id,v.room_id,v.sender_id,v.mime,v.byte_size,
@@ -7694,8 +7730,8 @@ async function handleChatRoomsInner(request, env, path) {
         mainAdminSend) ? 1 : 0;
       const inserted = await env.DB.prepare(
         `INSERT OR IGNORE INTO chat_room_messages
-           (room_id,sender_id,body,client_msg_id)
-         SELECT ?,?,?,?
+           (room_id,sender_id,body,client_msg_id,created_at)
+         SELECT ?,?,?,?,strftime('%Y-%m-%d %H:%M:%f','now')
           WHERE (? = 1 OR EXISTS (SELECT 1 FROM chat_room_members
                          WHERE room_id=? AND user_id=?
                            AND role IN ('creator','moderator','member')))
@@ -7722,7 +7758,7 @@ async function handleChatRoomsInner(request, env, path) {
           'Nur Teilnehmer können Nachrichten senden.');
       }
       await env.DB.prepare(
-        'UPDATE chat_rooms SET last_message_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?')
+        "UPDATE chat_rooms SET last_message_at=strftime('%Y-%m-%d %H:%M:%f','now'),updated_at=CURRENT_TIMESTAMP WHERE id=?") /* 130/8407 */
         .bind(roomId).run();
       const saved = await env.DB.prepare(
         `SELECT msg.id,msg.room_id,msg.sender_id,msg.body,

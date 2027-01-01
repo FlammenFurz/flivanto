@@ -20,6 +20,17 @@
 //   balance is ever healed/topped up by reading it.
 // - No fake money: real-money top-up is not implemented here and the
 //   API says so honestly (503) until a payment provider is connected.
+// Snapshot 130 (KI7, 8461-8470), Zielversion 2027.01.01-128
+// (Version/News/Logo/APK: Integrator): Freunde-einladen
+// serverseitig wegmachbar (user_ui_preferences, /me/preferences
+// + /me/profile-Feld, bleibt weg auf jedem Geraet), Profilzahlen
+// distinct/ohne Selbst-/Suspendiert-Doppelzaehlung, Support
+// Alt-Spalten geheilt + Idempotency-Key (Retry kein Duplikat),
+// Bot-Seed-Meldung genau 1 je Bot (Dubletten weg), Orphan-Bot-
+// Meldung bleibt 🤖 erkennbar, Bot-Loeschung raeumt Prefs/
+// Idempotenz/Chat-Entwuerfe. 50 Bots echt DB/bestaetigt
+// .invalid/Zufallspasswort je Seed nur Haupt-Admin seed/loeschbar,
+// Wallet alles bis 0 kein Floor nie negativ/Overflow.
 // Snapshot 126 (KI9, 8081-8090), Version 2027.01.01-123:
 // Routenmatrix: Version/Status -122/Snapshot 126, Vorlagen/
 // Filter-Aliase (filters/effects/effekte/stickers/overlays/
@@ -428,7 +439,7 @@ function alterMissing105(probe, table, cols) {
 
 export const WALLET_FLOOR = { coins: 0, diamonds: 0 };
 export const WALLET_FLOOR_TOTAL_UNITS = 0;
-const APP_VERSION_113 = '2027.01.01-124'; // 126/8081, Health+Status (Name historisch)
+const APP_VERSION_113 = '2027.01.01-128'; // 126/8081, Health+Status (Name historisch)
 // 118/7264: STUN wie Live (legacy.js)/Chat-Frontend - oeffentlich,
 // kein Secret noetig. TURN gibt es weiter nicht (ehrlich false),
 // symmetrisches NAT kann den direkten Anruf weiter scheitern lassen.
@@ -948,9 +959,11 @@ async function currentUser(env, req) {
   try { await ensureAuthTables(env); } catch { /* Query unten ehrlich */ }
   const row = await first(env,
     `SELECT u.*, s.id AS session_id, s.expires_at AS session_expires_at, s.last_seen_at AS session_last_seen_at, p.account_visibility AS account_visibility,
-            p.show_city AS profile_show_city, p.show_distance AS profile_show_distance
+            p.show_city AS profile_show_city, p.show_distance AS profile_show_distance,
+            ui.friend_invite_dismissed AS friend_invite_dismissed
      FROM sessions s JOIN users u ON u.id = s.user_id
      LEFT JOIN profiles p ON p.user_id = u.id
+     LEFT JOIN user_ui_preferences ui ON ui.user_id = u.id
      WHERE s.token_hash = ?1`, await sha256hex(token)); // 96/5070 Ablauf in JS parsen (Unix/DE)
   if (!row) return null;
   // 95/4968: korruptes expires_at ('false'/'9999-99-99') sortiert
@@ -1348,6 +1361,8 @@ function publicUser(u, { self = false, canSee = null } = {}) {
       // 93/4766: Premium nur Extra, Basis gratis, Echtgeld ehrlich aus.
       premium_extras_only: true, premium_required_for_basic: false,
       real_money_topup_enabled: false,
+      // 130/8468: nur eigenes Konto (fremd nie), DB-Stand.
+      friend_invite_dismissed: strictFlag(u.friend_invite_dismissed),
     });
   }
   return base;
@@ -2009,7 +2024,7 @@ async function ensureAuthTables(env) {
     // 105: 1 Probe statt ~19 Einzel-Queries + Heal-Writes je
     // kaltem Request (s. schemaProbe105). Gesund = fertig.
     const probe = await schemaProbe105(env, ['users', 'sessions', 'profiles',
-      'rate_limits', 'reports', 'admin_audit', 'email_tokens',
+      'rate_limits', 'reports', 'admin_audit', 'email_tokens', 'user_ui_preferences',
       'idx_rate_limits_bucket_window', 'idx_profiles_user_unique']);
     const ddl = [];
     const creates = {
@@ -2020,6 +2035,9 @@ async function ensureAuthTables(env) {
       reports: "CREATE TABLE IF NOT EXISTS reports(id INTEGER PRIMARY KEY AUTOINCREMENT,reporter_id INTEGER,reported_id INTEGER,context TEXT,reason TEXT,details TEXT,message_id INTEGER,status TEXT NOT NULL DEFAULT 'open',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,resolved_at TEXT,resolved_by INTEGER,target_user_id INTEGER,target_type TEXT,target_id TEXT)",
       admin_audit: "CREATE TABLE IF NOT EXISTS admin_audit(id INTEGER PRIMARY KEY AUTOINCREMENT,actor_id INTEGER NOT NULL,action TEXT NOT NULL,target_user_id INTEGER,details TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
       email_tokens: "CREATE TABLE IF NOT EXISTS email_tokens(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL,purpose TEXT NOT NULL,token_hash TEXT NOT NULL UNIQUE,expires_at TEXT NOT NULL,used_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+      // 130/8468: Freunde-einladen serverseitig weg (je Konto,
+      // nicht nur localStorage auf einem Geraet).
+      user_ui_preferences: "CREATE TABLE IF NOT EXISTS user_ui_preferences(user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,friend_invite_dismissed INTEGER NOT NULL DEFAULT 0 CHECK(friend_invite_dismissed IN (0,1)),updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)", 
     };
     for (const [t, sql] of Object.entries(creates))
       if (!probe.tables.has(t)) ddl.push({ sql });
@@ -2051,7 +2069,10 @@ async function ensureAuthTables(env) {
         ['target_type', 'TEXT'], ['target_id', 'TEXT'], ['context', 'TEXT'],
         ['reason', 'TEXT'], ['details', 'TEXT']]],
       ['admin_audit', [['actor_id', 'INTEGER'], ['action', 'TEXT'],
-        ['target_user_id', 'INTEGER'], ['details', 'TEXT'], ['created_at', 'TEXT']]]])
+        ['target_user_id', 'INTEGER'], ['details', 'TEXT'], ['created_at', 'TEXT']]],
+      ['user_ui_preferences', [['user_id', 'INTEGER'],
+        ['friend_invite_dismissed', 'INTEGER NOT NULL DEFAULT 0'],
+        ['updated_at', 'TEXT']]]])
       ddl.push(...alterMissing105(probe, table, cols));
     // Unique-Indizes + Dedupe NUR wenn Index echt fehlt (vorher
     // DELETE-Writes bei jedem kalten Request). Frisch angelegte
@@ -2306,7 +2327,7 @@ async function patchProfile(env, req, user, body) {
   // DB-Schreibzugriff pro Aufruf) - grosszuegig 60/Minute je Konto.
   // 102/5662: Haupt-Admin nie per Rate-Limit ausgesperrt (rateOk).
   if (!(await rateOk(env, user, `profile-patch:${user.id}`, 60, 60))) return fail(429, 'rate_limited', 'Zu viele Änderungen in kurzer Zeit. Bitte kurz warten.');
-  const allowed = ['display_name', 'bio', 'show_city', 'show_distance', 'visibility'];
+  const allowed = ['display_name', 'bio', 'show_city', 'show_distance', 'visibility', 'friend_invite_dismissed']; // 130/8468
   const keys = Object.keys(body);
   const foreign = keys.filter((k) => !allowed.includes(k));
   if (foreign.length) return fail(400, 'field_not_changeable', `Nicht änderbar: ${foreign.slice(0, 5).map((k) => k.slice(0, 40)).join(', ')}`);
@@ -2353,7 +2374,11 @@ async function patchProfile(env, req, user, body) {
     if (!['public', 'followers', 'private'].includes(body.visibility)) return fail(400, 'invalid_visibility', 'Ungültige Sichtbarkeit.');
     sets.push(`visibility=?${i++}`); vals.push(body.visibility);
   }
-  if (!sets.length) return fail(400, 'nothing_to_change', 'Nichts zu ändern.');
+  if ('friend_invite_dismissed' in body
+      && typeof body.friend_invite_dismissed !== 'boolean')
+    return fail(400, 'invalid_preference', 'Freunde-einladen bitte an oder aus wählen. Es wurde nichts geändert.');
+  if (!sets.length && !('friend_invite_dismissed' in body))
+    return fail(400, 'nothing_to_change', 'Nichts zu ändern.');
   // Snapshot 51: Anzeigename/Bio serverseitig moderieren (Direkt-API
   // ging vorher ungeprueft durch). Nur mitgesendete Felder, bei Block
   // wird nichts gespeichert; Verwarnung/Strike wie ueberall.
@@ -2370,15 +2395,25 @@ async function patchProfile(env, req, user, body) {
   // Alt-Feld-Schreibzugriff darf keinen veralteten Stand hinterlassen.
   try {
     await ensureProfileRow(env, user.id); // 101 Zusatz Alt-Schema
+    if ('friend_invite_dismissed' in body)
+      await setFriendInviteDismissed130(env, user.id, body.friend_invite_dismissed);
     if ('visibility' in body) await run(env, 'UPDATE profiles SET account_visibility=?1 WHERE user_id=?2', body.visibility, user.id);
     if ('show_city' in body) await run(env, 'UPDATE profiles SET show_city=?1 WHERE user_id=?2', body.show_city ? 1 : 0, user.id);
     if ('show_distance' in body) await run(env, 'UPDATE profiles SET show_distance=?1 WHERE user_id=?2', body.show_distance ? 1 : 0, user.id);
   } catch { /* profiles-Tabelle legt der Router an; users-Stand bleibt */ }
   const fresh = await first(env,
     `SELECT u.*, p.account_visibility AS account_visibility,
-            p.show_city AS profile_show_city, p.show_distance AS profile_show_distance
-     FROM users u LEFT JOIN profiles p ON p.user_id = u.id WHERE u.id=?1`, user.id);
+            p.show_city AS profile_show_city, p.show_distance AS profile_show_distance,
+            ui.friend_invite_dismissed AS friend_invite_dismissed
+     FROM users u LEFT JOIN profiles p ON p.user_id = u.id
+     LEFT JOIN user_ui_preferences ui ON ui.user_id = u.id WHERE u.id = ?1`, user.id);
   if (!fresh) return fail(409, 'account_gone', 'Konto nicht mehr vorhanden.'); // 90/4469
+  // 130/8468: Prefs-Schreibfehler oben wird geschluckt
+  // (profiles-Heilung) - Erfolg nur bei echtem DB-Stand.
+  if ('friend_invite_dismissed' in body
+      && strictFlag(fresh.friend_invite_dismissed) !== body.friend_invite_dismissed)
+    return fail(409, 'preference_not_saved',
+      'Freunde-einladen-Einstellung konnte nicht gespeichert werden. Bitte über /api/me/preferences erneut versuchen.');
   await attachProfileMedia(env, fresh);
   return json(200, { ok: true, user: publicUser(fresh, { self: true }) });
 }
@@ -2471,6 +2506,52 @@ async function ensureProfileReadTables(env) {
   profileReadByDb.set(env.DB, { promise });
   return promise;
 }
+// 130/8468: Freunde-einladen wegmachbar und bleibt weg -
+// serverseitig je Konto (user_ui_preferences), nicht nur
+// localStorage/Cookie auf einem Geraet. Explizites Wieder-
+// Oeffnen (false) geht nur ueber diese Einstellung selbst.
+async function setFriendInviteDismissed130(env, userId, dismissed) {
+  await ensureAuthTables(env);
+  await run(env,
+    `INSERT INTO user_ui_preferences(user_id,friend_invite_dismissed,updated_at)
+     VALUES(?1,?2,?3)
+     ON CONFLICT(user_id) DO UPDATE SET
+       friend_invite_dismissed=excluded.friend_invite_dismissed,
+       updated_at=excluded.updated_at`,
+    userId, dismissed ? 1 : 0, nowIso());
+  const row = await first(env,
+    'SELECT friend_invite_dismissed FROM user_ui_preferences WHERE user_id=?1',
+    userId);
+  return strictFlag(row?.friend_invite_dismissed);
+}
+async function ownPreferences130(env, user, method, body) {
+  if (method === 'GET') {
+    await ensureAuthTables(env);
+    const row = await first(env,
+      'SELECT friend_invite_dismissed FROM user_ui_preferences WHERE user_id=?1',
+      user.id).catch(() => null);
+    return json(200, { ok: true, preferences: {
+      friend_invite_dismissed: strictFlag(row?.friend_invite_dismissed) } });
+  }
+  if (hasForeignField(body, ['friend_invite_dismissed'])
+      || typeof body.friend_invite_dismissed !== 'boolean')
+    return fail(400, 'invalid_preference',
+      'Bitte nur friend_invite_dismissed als true oder false senden. Es wurde nichts geändert.');
+  if (!(await rateOk(env, user, `preferences:${user.id}`, 60, 60)))
+    return fail(429, 'rate_limited', 'Zu viele Änderungen in kurzer Zeit. Bitte kurz warten.');
+  let saved;
+  try { saved = await setFriendInviteDismissed130(env, user.id, body.friend_invite_dismissed); }
+  catch (e) {
+    console.error('preferences', e && e.message);
+    return fail(503, 'temporarily_unavailable',
+      'Einstellung konnte gerade nicht gespeichert werden. Bitte gleich erneut versuchen.',
+      { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30 });
+  }
+  if (saved !== body.friend_invite_dismissed)
+    return fail(409, 'preference_not_saved', 'Einstellung konnte nicht bestätigt werden. Bitte erneut versuchen.');
+  return json(200, { ok: true, preferences: { friend_invite_dismissed: saved },
+    friend_invite_dismissed: saved });
+}
 async function ownProfile(env, user) {
   await ensureProfileReadTables(env);
   await ensureProfileRow(env, user.id); // 101 Zusatz Alt-Schema
@@ -2479,8 +2560,10 @@ async function ownProfile(env, user) {
             u.is_test_bot,
             p.interests, p.gender, p.dating_visible, p.dating_suspended,
             p.account_visibility, p.show_city, p.show_distance,
-            p.dating_profile_created_at
-     FROM users u LEFT JOIN profiles p ON p.user_id = u.id WHERE u.id = ?1`, user.id);
+            p.dating_profile_created_at,
+            ui.friend_invite_dismissed AS friend_invite_dismissed
+     FROM users u LEFT JOIN profiles p ON p.user_id = u.id
+     LEFT JOIN user_ui_preferences ui ON ui.user_id = u.id WHERE u.id = ?1`, user.id);
   if (!row) return fail(404, 'profile_not_found', 'Profil nicht gefunden.');
   const mediaUser = { id: user.id, username: row.username, avatar_url: row.avatar_url };
   await attachProfileMedia(env, mediaUser);
@@ -2515,6 +2598,7 @@ async function ownProfile(env, user) {
       ? `/api/profile/banner/${row.username}?v=${mediaUser._banner_version}` : null,
     banner_upload_enabled: true,
     links, profile_links: links, links_enabled: true,
+    friend_invite_dismissed: strictFlag(row.friend_invite_dismissed), // 130/8468
   } });
 }
 async function ownStats(env, user) {
@@ -2529,9 +2613,17 @@ async function ownStats(env, user) {
   const earliestDate = new Date(Date.UTC(t.y - 121, t.m - 1, t.d) + 86400e3);
   const earliest = ymd(earliestDate.getUTCFullYear(),
     earliestDate.getUTCMonth() + 1, earliestDate.getUTCDate());
+  // 130/8469: wie legacy eligibleTarget - Suspendierte und
+  // Junk-Geburtsdaten (1990-02-30) zaehlen nicht mit, sonst
+  // widersprach die Profilzahl der Freunde-Liste.
   const eligible = (a) => `${VERIFIED_SQL(`${a}.email_verified_at`)}
     AND (NOT ${FLAG_SQL(`${a}.is_banned`)} OR ${MAIN_SQL(a)})
+    AND (${TS_ABSENT_SQL(`${a}.suspended_until`)}
+      OR (julianday(${a}.suspended_until) IS NOT NULL
+        AND julianday(${a}.suspended_until) <= julianday('now'))
+      OR ${MAIN_SQL(a)})
     AND ${TS_ABSENT_SQL(`${a}.deactivated_at`)}
+    AND date(${a}.birthdate) = ${a}.birthdate
     AND ${a}.birthdate BETWEEN '${earliest}' AND '${latest}'`;
   const notBlocked = (a) => `NOT EXISTS (SELECT 1 FROM blocks bl
     WHERE (bl.blocker_id=?1 AND bl.blocked_id=${a}.id)
@@ -2543,19 +2635,24 @@ async function ownStats(env, user) {
     return n;
   };
   const stats = {
-    following: await count(`SELECT COUNT(*) AS n FROM follows f
+    // 130/8469: Alt-DB ohne PK/CHECK - Duplikate und Selbst-
+    // Follow zaehlten mehrfach (Probe: 3/4 statt 1/1).
+    following: await count(`SELECT COUNT(DISTINCT fu.id) AS n FROM follows f
       JOIN users fu ON fu.id = f.following_id
-      WHERE f.follower_id = ?1 AND ${eligible('fu')} AND ${notBlocked('fu')}`),
-    followers: await count(`SELECT COUNT(*) AS n FROM follows f
+      WHERE f.follower_id = ?1 AND fu.id <> ?1
+        AND ${eligible('fu')} AND ${notBlocked('fu')}`),
+    followers: await count(`SELECT COUNT(DISTINCT fu.id) AS n FROM follows f
       JOIN users fu ON fu.id = f.follower_id
-      WHERE f.following_id = ?1 AND ${eligible('fu')} AND ${notBlocked('fu')}`),
+      WHERE f.following_id = ?1 AND fu.id <> ?1
+        AND ${eligible('fu')} AND ${notBlocked('fu')}`),
     videos_count: await count(
-      'SELECT COUNT(*) AS n FROM videos WHERE user_id = ?1'),
-    likes_received: await count(`SELECT COUNT(*) AS n FROM video_likes vl
-      JOIN videos v ON v.id = vl.video_id
-      JOIN users lu ON lu.id = vl.user_id
-      WHERE v.user_id = ?1 AND ${eligible('lu')} AND ${notBlocked('lu')}`),
-    comments_received: await count(`SELECT COUNT(*) AS n FROM comments c
+      'SELECT COUNT(DISTINCT id) AS n FROM videos WHERE user_id = ?1'),
+    likes_received: await count(`SELECT COUNT(*) AS n FROM (
+        SELECT DISTINCT vl.user_id, vl.video_id FROM video_likes vl
+        JOIN videos v ON v.id = vl.video_id
+        JOIN users lu ON lu.id = vl.user_id
+        WHERE v.user_id = ?1 AND ${eligible('lu')} AND ${notBlocked('lu')})`),
+    comments_received: await count(`SELECT COUNT(DISTINCT c.id) AS n FROM comments c
       JOIN videos v ON v.id = c.video_id
       JOIN users cu ON cu.id = c.user_id
       WHERE v.user_id = ?1 AND ${eligible('cu')} AND ${notBlocked('cu')}`),
@@ -3138,6 +3235,12 @@ async function deactivateOrDelete(env, req, user, body, mode) {
       'DELETE FROM video_shares WHERE video_id IN (SELECT id FROM videos WHERE user_id=?1)',
       'DELETE FROM video_view_events WHERE video_id IN (SELECT id FROM videos WHERE user_id=?1)',
       'DELETE FROM videos WHERE user_id=?1',
+      // 130/8468+8465: Prefs/Idempotenz/Entwuerfe/Support-
+      // Meldungen des geloeschten Kontos nicht verwaisen lassen.
+      'DELETE FROM user_ui_preferences WHERE user_id=?1',
+      'DELETE FROM support_bug_idempotency WHERE user_id=?1',
+      'DELETE FROM support_bug_reports WHERE user_id=?1',
+      'DELETE FROM chat_drafts WHERE user_id=?1',
     ];
     for (const sql of cleanup) { try { await run(env, sql, user.id); } catch { /* Tabelle fehlt */ } }
     const delUser = await run(env, 'DELETE FROM users WHERE id=?1', user.id); // cascades wallet/sessions/tokens
@@ -3209,11 +3312,7 @@ async function ensureWalletTables(env) {
     // Duplikat-Wallets nie senken: Max je Waehrung - aber nur
     // noch, wenn der Unique-Index echt fehlt (Alt-Tabelle).
     if (probe.tables.has('wallets') && !probe.indexes.has('idx_wallets_user_unique'))
-      ddl.push({ optional: true, sql: `UPDATE wallets SET
-         coins=(SELECT MAX(coins) FROM wallets o WHERE o.user_id=wallets.user_id),
-         diamonds=(SELECT MAX(diamonds) FROM wallets o WHERE o.user_id=wallets.user_id)
-       WHERE user_id IS NOT NULL` },
-        { optional: true, sql: `DELETE FROM wallets WHERE user_id IS NOT NULL AND EXISTS(
+      ddl.push({ optional: true, sql: `DELETE FROM wallets WHERE user_id IS NOT NULL AND EXISTS(
          SELECT 1 FROM wallets o WHERE o.user_id=wallets.user_id
            AND o.rowid<wallets.rowid)` },
         { optional: true, sql: 'CREATE UNIQUE INDEX IF NOT EXISTS idx_wallets_user_unique ON wallets(user_id)' });
@@ -3794,7 +3893,8 @@ function ensureGameTables(env) {
       // gesund 0 Writes statt ~10 DDL je kaltem Request.
       const probe = await schemaProbe105(env, ['game_rooms', 'game_room_members',
         'game_room_messages', 'game_room_state', 'idx_game_room_messages_room',
-        'idx_game_rooms_status', 'idx_game_rooms_client', 'idx_game_room_msg_client']);
+        'idx_game_rooms_status', 'idx_game_rooms_client', 'idx_game_room_msg_client',
+        'idx_game_rooms_one_active_host130']);
       const ddl = [];
       for (const sql of GAME_ROOM_DDL) {
         const m = /CREATE (?:UNIQUE )?INDEX IF NOT EXISTS (\w+)|CREATE TABLE IF NOT EXISTS (\w+)/.exec(sql);
@@ -3830,6 +3930,14 @@ function ensureGameTables(env) {
       if (!probe.indexes.has('idx_game_room_msg_client'))
         heal.push({ optional: true, sql: `CREATE UNIQUE INDEX IF NOT EXISTS idx_game_room_msg_client
         ON game_room_messages(room_id, user_id, client_msg_id) WHERE client_msg_id IS NOT NULL` });
+      // 130/KI6 (8451): genau 1 aktiver Host-Raum, auch bei
+      // parallelem Erstellen (2 Tabs/Geraete). Optional: bei
+      // Alt-Duplikaten mit anderen Spielern schlaegt der Index
+      // fehl, Create raeumt dann erst eigene Nur-Host-Raeume weg
+      // und meldet sonst ehrlich 409 statt eines zweiten Raums.
+      if (!probe.indexes.has('idx_game_rooms_one_active_host130'))
+        heal.push({ optional: true, sql: `CREATE UNIQUE INDEX IF NOT EXISTS idx_game_rooms_one_active_host130
+        ON game_rooms(host_id) WHERE status IN ('waiting','playing')` });
       await runDdl105(env, heal);
     })()
       .catch((e) => { gameTablesByDb.delete(env.DB); throw e; });
@@ -4225,11 +4333,22 @@ async function gameRooms(env, req, user, body, path, method, url) {
       clientRoomId = body.client_room_id;
       const dup = await first(env,
         'SELECT * FROM game_rooms WHERE host_id=?1 AND client_room_id=?2', user.id, clientRoomId);
-      if (dup) {
+      if (dup && dup.status === 'ended') {
+        // 130: Retry-Key eines beendeten Raums darf keinen
+        // toten Raum zurueckgeben - Altzeile weg, neu erstellen.
+        for (const sql130 of ['DELETE FROM game_room_messages WHERE room_id=?1',
+          'DELETE FROM game_room_state WHERE room_id=?1',
+          'DELETE FROM game_room_members WHERE room_id=?1',
+          'DELETE FROM game_rooms WHERE id=?1'])
+          await run(env, sql130, dup.id).catch(() => {});
+      } else if (dup) {
         if (dup.game_type !== gameType || dup.title !== title || dup.visibility !== visibility
             || dup.max_players !== maxPlayers || dup.ai_fillers !== aiFillers || dup.ai_strength !== aiStrength)
           return fail(409, 'client_room_conflict', 'Dieser Spielraum wurde mit anderen Angaben schon erstellt. Bitte Liste aktualisieren.');
-        await run(env, `INSERT OR IGNORE INTO game_room_members(room_id,user_id,role) VALUES(?1,?2,'player')`, dup.id, user.id).catch(()=>{}); return json(200, { ok: true, duplicate: true, room: await gameRoomView(env, dup, user) }); // 128 Heilung
+        await run(env, `INSERT OR IGNORE INTO game_room_members(room_id,user_id,role) VALUES(?1,?2,'player')`, dup.id, user.id).catch(()=>{});
+        const heal130 = await first(env, 'SELECT role FROM game_room_members WHERE room_id=?1 AND user_id=?2', dup.id, user.id).catch(() => null);
+        if (!heal130) return fail(503, 'room_create_failed', 'Spielraum konnte nicht erstellt werden. Bitte erneut versuchen.', { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30 });
+        return json(200, { ok: true, duplicate: true, room: await gameRoomView(env, dup, user) }); // 128 Heilung, 130 geprueft
       }
     }
     if (!(await rateLimit(env, `game-room-create:${user.id}`, 10, 3600))) return fail(429, 'rate_limited', 'Zu viele Spielräume in kurzer Zeit.');
@@ -4237,8 +4356,36 @@ async function gameRooms(env, req, user, body, path, method, url) {
       const mod = await moderate(env, user, title, 'room'); // Snapshot 57: oeffentlicher Titel wie Raum, nicht Chat
       if (!mod.allowed) return moderationFail(mod);
     }
-    // 128: eigene alte leere Raeume (nur Host, keine anderen Menschen) beenden
-    try { await run(env, `UPDATE game_rooms SET status='ended',ended_at=?1,updated_at=?1 WHERE host_id=?2 AND status IN ('waiting','playing') AND NOT EXISTS (SELECT 1 FROM game_room_members m WHERE m.room_id=game_rooms.id AND m.user_id<>?2)`, nowIso(), user.id); } catch {}
+    // 130/KI6 (8451-8453): erst NACH Validierung/Rate/Moderation
+    // (Router loeschte vorher schon bei ungueltigem Body den alten
+    // Raum). Aktiver eigener Raum mit anderen Menschen = ehrlich
+    // 409, niemand wird gekickt; nur-Host-Alt-Raeume werden ganz
+    // geloescht (nicht nur ended-Leichen in DB/Liste).
+    {
+      const active130 = await all(env, `SELECT r.id,r.created_at,
+        EXISTS(SELECT 1 FROM game_room_members m WHERE m.room_id=r.id AND m.user_id<>r.host_id) AS has_others
+        FROM game_rooms r WHERE r.host_id=?1 AND r.status IN ('waiting','playing') ORDER BY r.id DESC`, user.id);
+      // 130: frisch erstellter eigener Raum (<15 s, Parallel-
+      // Erstellen 2 Tabs) wird nicht vom zweiten Request
+      // geloescht - der erste Client haette sonst 201 fuer
+      // einen schon geloeschten Raum. Ehrlich 409.
+      const fresh130 = (r) => {
+        const t = Date.parse(String(r.created_at || '').replace(' ', 'T') +
+          (/Z$|[+-]\d\d:?\d\d$/.test(String(r.created_at || '')) ? '' : 'Z'));
+        return Number.isFinite(t) && Date.now() - t < 15000;
+      };
+      const withOthers130 = active130.find((r) => r.has_others || fresh130(r));
+      if (withOthers130) return fail(409, 'duplicate_room',
+        'Du hast schon einen offenen Spielraum. Bitte erst verlassen – als Host wird er dann beendet und gelöscht.',
+        { room_id: withOthers130.id });
+      for (const r130 of active130) {
+        for (const sql130 of ['DELETE FROM game_room_messages WHERE room_id=?1',
+          'DELETE FROM game_room_state WHERE room_id=?1',
+          'DELETE FROM game_room_members WHERE room_id=?1',
+          'DELETE FROM game_rooms WHERE id=?1'])
+          await run(env, sql130, r130.id);
+      }
+    }
     let room = null;
     for (let attempt = 0; attempt < 5 && !room; attempt++) {
       try {
@@ -4254,18 +4401,42 @@ async function gameRooms(env, req, user, body, path, method, url) {
         if (clientRoomId) {
           const dup = await first(env,
             'SELECT * FROM game_rooms WHERE host_id=?1 AND client_room_id=?2', user.id, clientRoomId).catch(() => null);
-          if (dup) {
+          if (dup && dup.status !== 'ended') {
             if (dup.game_type !== gameType || dup.title !== title || dup.visibility !== visibility
                 || dup.max_players !== maxPlayers || dup.ai_fillers !== aiFillers || dup.ai_strength !== aiStrength)
               return fail(409, 'client_room_conflict', 'Dieser Spielraum wurde mit anderen Angaben schon erstellt. Bitte Liste aktualisieren.');
-            await run(env, `INSERT OR IGNORE INTO game_room_members(room_id,user_id,role) VALUES(?1,?2,'player')`, dup.id, user.id).catch(()=>{}); return json(200, { ok: true, duplicate: true, room: await gameRoomView(env, dup, user) }); // 128 Heilung
+            await run(env, `INSERT OR IGNORE INTO game_room_members(room_id,user_id,role) VALUES(?1,?2,'player')`, dup.id, user.id).catch(()=>{});
+            return json(200, { ok: true, duplicate: true, room: await gameRoomView(env, dup, user) }); // 128 Heilung
           }
         }
+        // 130: Unique-Index ein aktiver Host-Raum (Parallel-
+        // Erstellen) ist kein Code-Kollisions-Retry: ehrlich
+        // 409 mit der einen vorhandenen Raum-ID.
+        const activeRace130 = await first(env,
+          `SELECT id FROM game_rooms WHERE host_id=?1 AND status IN ('waiting','playing') ORDER BY id DESC`, user.id).catch(() => null);
+        if (activeRace130) return fail(409, 'duplicate_room',
+          'Du hast schon einen offenen Spielraum. Bitte erst verlassen – als Host wird er dann beendet und gelöscht.',
+          { room_id: activeRace130.id });
       }
     }
     if (!room) return fail(503, 'room_create_failed', 'Spielraum konnte nicht erstellt werden. Bitte erneut versuchen.',
       { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30 }); // 109/6367
-    await run(env, `INSERT OR IGNORE INTO game_room_members(room_id,user_id,role) VALUES(?1,?2,'player')`, room.id, user.id); // 128
+    // 130/KI6 (8452): Ersteller sofort Mitglied+Host, geprueft.
+    // Scheitert die Mitgliedschaft, Raum weg + ehrlich 503 statt
+    // Raum ohne Host-Mitglied (kein Code, Cleanup wuerde ihn fressen).
+    try {
+      await run(env, `INSERT OR IGNORE INTO game_room_members(room_id,user_id,role) VALUES(?1,?2,'player')`, room.id, user.id);
+      const mine130 = await first(env, 'SELECT role FROM game_room_members WHERE room_id=?1 AND user_id=?2', room.id, user.id);
+      if (!mine130) throw new Error('host_member_missing');
+    } catch (e130) {
+      for (const sql130 of ['DELETE FROM game_room_messages WHERE room_id=?1',
+        'DELETE FROM game_room_state WHERE room_id=?1',
+        'DELETE FROM game_room_members WHERE room_id=?1',
+        'DELETE FROM game_rooms WHERE id=?1'])
+        await run(env, sql130, room.id).catch(() => {});
+      return fail(503, 'room_create_failed', 'Spielraum konnte nicht erstellt werden. Bitte erneut versuchen.',
+        { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30 });
+    }
     return json(201, { ok: true, room: await gameRoomView(env, room, user) });
   }
   if (path === '/api/game-rooms/catalog' && method === 'GET') {
@@ -4807,6 +4978,21 @@ async function datingMatch112(env, user, matchId, action, method, body, url, req
   // offen ist (Audit128 F10). Flag-SQL wie strictFlag/chatrooms.
   const flag129 = FLAG_SQL; // vorhandener strictFlag-Spiegel
   const gatedInsert129 = async (table, cols, vals) => {
+    // 130/8419: Gate auch fuer mich im Insert (Sperre/Bann/
+    // Verifizierung/Stadt/Alter 18-120 Berlin) - vorher nur
+    // Gate-Check davor, Race konnte Text/Voice/Anruf senden.
+    const t130 = berlinToday();
+    const ymd130 = (dy, addDays) => {
+      const d = new Date(Date.UTC(t130.y + dy, t130.m - 1, t130.d));
+      if (d.getUTCMonth() !== t130.m - 1) d.setUTCDate(0);
+      d.setUTCDate(d.getUTCDate() + (addDays || 0));
+      return d.toISOString().slice(0, 10);
+    };
+    const birthWin130 = [ymd130(-121, 1), ymd130(-18, 0)];
+    const suspOk130 = (c) => `(${c} IS NULL`
+      + ` OR lower(trim(CAST(${c} AS TEXT))) IN ('','0','false','null')`
+      + ` OR (julianday(${c}) IS NOT NULL`
+      + ` AND julianday(${c})<=julianday('now')))`;
     let blockSql = '';
     try {
       const probe = await schemaProbe105(env, ['blocks']);
@@ -4833,7 +5019,18 @@ async function datingMatch112(env, user, matchId, action, method, body, url, req
       + ` AND NOT ${flag129('o.is_test_bot')}`
       + ` AND NOT ${flag129('me.is_test_bot')}`
       + ` AND NOT ${flag129('o.is_banned')}`
+      + ` AND NOT ${flag129('me.is_banned')}`
+      + ` AND ${suspOk130('o.suspended_until')}`
+      + ` AND ${suspOk130('me.suspended_until')}`
       + ` AND ${TS_ABSENT_SQL('o.deactivated_at')}`
+      + ` AND ${TS_ABSENT_SQL('me.deactivated_at')}`
+      + ` AND NOT ${TS_ABSENT_SQL('me.email_verified_at')}`
+      + ` AND date(o.birthdate)=o.birthdate`
+      + ` AND o.birthdate BETWEEN '${birthWin130[0]}' AND '${birthWin130[1]}'`
+      + ` AND date(me.birthdate)=me.birthdate`
+      + ` AND me.birthdate BETWEEN '${birthWin130[0]}' AND '${birthWin130[1]}'`
+      + ` AND trim(COALESCE(o.city,''))<>''`
+      + ` AND trim(COALESCE(me.city,''))<>''`
       + ` AND NOT ${TS_ABSENT_SQL('o.email_verified_at')}`
       + ` AND NOT ${TS_ABSENT_SQL('op.dating_profile_created_at')}`
       + ` AND NOT ${TS_ABSENT_SQL('mp.dating_profile_created_at')}`
@@ -4867,6 +5064,12 @@ async function datingMatch112(env, user, matchId, action, method, body, url, req
         return fail(410, 'dating_location_only',
           'Standort gibt es nur grob im Dating (Swipe). Es wurde nichts gesendet.',
           { reason: 'dating_location_only', retryable: false });
+      // 132/8619: match_id im Body darf nicht still von der
+      // Route abweichen (sonst landet Text in anderem Match).
+      if (b.match_id !== undefined && b.match_id !== null
+          && Number(b.match_id) !== matchId)
+        return fail(400, 'invalid_match',
+          'Match passt nicht. Es wurde nichts gesendet.');
       if (Object.keys(b).some((k) => !['body', 'text', 'message',
           'client_msg_id', 'match_id'].includes(k) &&
           b[k] !== undefined && b[k] !== null && b[k] !== false &&
@@ -5100,44 +5303,59 @@ async function datingMatch112(env, user, matchId, action, method, body, url, req
           return fail(400, 'invalid_voice',
             'Bitte eine Sprachnachricht (0,5 bis 120 Sekunden) senden. Es wurde nichts gesendet.');
         const cleanData = data.replace(/\s/g, '');
+        // 132/8620: ungueltige Base64-Laenge (mod 4 == 1) bzw.
+        // Padding ohne 4er-Laenge nie als Voice speichern.
+        if (cleanData.length % 4 === 1
+            || (cleanData.includes('=') && cleanData.length % 4 !== 0))
+          return fail(400, 'invalid_voice',
+            'Bitte eine Sprachnachricht (0,5 bis 120 Sekunden) senden. Es wurde nichts gesendet.');
         const byteSize = Math.floor(cleanData.length * 3 / 4)
           - (cleanData.endsWith('==') ? 2 : cleanData.endsWith('=') ? 1 : 0);
         if (byteSize < 512 || byteSize > 1000000) // 116 wie chatrooms validVoice
           return fail(400, 'invalid_voice',
             'Sprachnachricht zu groß (max. 1 MB). Es wurde nichts gesendet.');
-        if (clientMsgId) {
+        // 132/8620: wie chatrooms match-voice - Duplikat nur bei
+        // gleichem Inhalt, sonst 409 statt Fake-Erfolg; geloeschtes
+        // Duplikat ehrlich als deleted melden.
+        const audioHash132 = await sha256hex(cleanData);
+        const dupVoice132 = async () => {
+          if (!clientMsgId) return null;
           const dup = await first(env,
-            `SELECT id,match_id FROM dating_voice_messages
-             WHERE sender_id=?1 AND client_msg_id=?2`, user.id, clientMsgId)
+            `SELECT id,match_id,mime,byte_size,duration_ms,audio_hash,deleted_at
+               FROM dating_voice_messages
+              WHERE sender_id=?1 AND client_msg_id=?2`, user.id, clientMsgId)
             .catch(() => null);
-          if (dup) return dup.match_id === matchId
-            ? json(200, { ok: true, id: dup.id, duplicate: true, voice_only: false, text_and_voice: true })
-            : fail(409, 'client_msg_conflict',
-                'Diese Sprachnachricht wurde schon in einem anderen Chat gesendet.');
-        }
+          if (!dup) return null;
+          if (dup.match_id !== matchId || dup.mime !== mime
+              || dup.duration_ms !== duration
+              || (dup.audio_hash ? dup.audio_hash !== audioHash132
+                  : dup.byte_size !== byteSize))
+            return fail(409, 'client_msg_conflict',
+              'Diese Sprachnachricht wurde mit anderem Inhalt schon gesendet. Bitte erneut aufnehmen.');
+          return json(200, { ok: true, id: dup.id, duplicate: true,
+            deleted: !!dup.deleted_at,
+            voice_only: false, text_and_voice: true });
+        };
+        { const dupRes132 = await dupVoice132();
+          if (dupRes132) return dupRes132; }
         if (!(await rateOk(env, user, `dating-voice:${user.id}`, 10, 60)))
           return fail(429, 'rate_limited', 'Zu viele Sprachnachrichten in kurzer Zeit. Bitte kurz warten.');
         const extra = await extraNotNullCols(env, 'dating_voice_messages',
           ['id', 'match_id', 'sender_id', 'receiver_id', 'mime', 'data_base64',
            'byte_size', 'duration_ms', 'client_msg_id', 'audio_hash',
            'read_at', 'deleted_at', 'created_at']);
+        // 130/8407: ms-Zeit wie chatrooms-Inserts (Vorschau-Tie).
         const cols = ['match_id', 'sender_id', 'receiver_id', 'mime', 'data_base64',
-          'byte_size', 'duration_ms', 'client_msg_id', ...extra.map((c) => c.name)];
+          'byte_size', 'duration_ms', 'client_msg_id', 'audio_hash', 'created_at',
+          ...extra.map((c) => c.name)];
         const r = await gatedInsert129('dating_voice_messages', cols,
           [matchId, user.id, gate.other_id, mime, cleanData, byteSize,
-           duration, clientMsgId, ...extra.map((c) => c.value)]);
+           duration, clientMsgId, audioHash132,
+           new Date().toISOString().replace('T', ' ').slice(0, 23),
+           ...extra.map((c) => c.value)]);
         if (!(r.meta && r.meta.changes)) {
-          if (clientMsgId) {
-            const dup2 = await first(env,
-              `SELECT id,match_id FROM dating_voice_messages
-               WHERE sender_id=?1 AND client_msg_id=?2`,
-              user.id, clientMsgId).catch(() => null);
-            if (dup2) return dup2.match_id === matchId
-              ? json(200, { ok: true, id: dup2.id, duplicate: true,
-                  voice_only: false, text_and_voice: true })
-              : fail(409, 'client_msg_conflict',
-                  'Diese Sprachnachricht wurde schon in einem anderen Chat gesendet.');
-          }
+          const dupRes132 = await dupVoice132(); // 132/8620
+          if (dupRes132) return dupRes132;
           return gateClosed129();
         }
         return json(201, { ok: true, id: r.meta?.last_row_id, duplicate: false,
@@ -5348,20 +5566,55 @@ async function ensureSupportTables(env) {
   const promise = (async () => {
     // 105: 1 Probe, gesund 0 Writes (s. schemaProbe105).
     const probe = await schemaProbe105(env, ['support_bug_reports', 'users',
-      'idx_support_bug_user', 'idx_support_bug_status']);
+      'support_bug_idempotency',
+      'idx_support_bug_user', 'idx_support_bug_status',
+      'idx_support_bot_seed130']);
     const ddl = [];
     if (!probe.tables.has('support_bug_reports')) ddl.push({ sql:
       `CREATE TABLE IF NOT EXISTS support_bug_reports(
       id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL,
-      category TEXT NOT NULL DEFAULT 'bug',title TEXT NOT NULL,
-      description TEXT NOT NULL,app_version TEXT,platform TEXT,
+      category TEXT NOT NULL DEFAULT 'bug',
+      title TEXT NOT NULL CHECK(length(title) BETWEEN 3 AND 120),
+      description TEXT NOT NULL CHECK(length(description) BETWEEN 5 AND 2000),
+      app_version TEXT CHECK(app_version IS NULL OR length(app_version)<=40),
+      platform TEXT CHECK(platform IS NULL OR length(platform)<=40),
       status TEXT NOT NULL DEFAULT 'open',
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updated_at TEXT)` });
+    // 130/8465: Alt-Tabelle (nur id/user_id/title) gab 503 bei
+    // jeder Meldung - fehlende Spalten heilen wie Wallet/Profil.
+    ddl.push(...alterMissing105(probe, 'support_bug_reports', [
+      ['user_id', 'INTEGER'], ['category', "TEXT NOT NULL DEFAULT 'bug'"],
+      ['title', "TEXT NOT NULL DEFAULT ''"],
+      ['description', "TEXT NOT NULL DEFAULT ''"],
+      ['app_version', 'TEXT'], ['platform', 'TEXT'],
+      ['status', "TEXT NOT NULL DEFAULT 'open'"],
+      ['created_at', 'TEXT'], ['updated_at', 'TEXT']]));
+    // 130/8465: Retry/Doppel-Tipp mit Idempotency-Key ist
+    // dieselbe Meldung, keine zweite. Eigene Tabelle statt
+    // ALTER-Spalte: Migration bleibt idempotent (2x lauffaehig).
+    if (!probe.tables.has('support_bug_idempotency')) ddl.push({ sql:
+      `CREATE TABLE IF NOT EXISTS support_bug_idempotency(
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      idempotency_key TEXT NOT NULL
+        CHECK(length(idempotency_key) BETWEEN 8 AND 100),
+      report_id INTEGER,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY(user_id,idempotency_key))` });
+    ddl.push(...alterMissing105(probe, 'support_bug_idempotency', [
+      ['user_id', 'INTEGER'], ['idempotency_key', 'TEXT'],
+      ['report_id', 'INTEGER'], ['created_at', 'TEXT']]));
     if (!probe.indexes.has('idx_support_bug_user')) ddl.push({ optional: true, sql:
       'CREATE INDEX IF NOT EXISTS idx_support_bug_user ON support_bug_reports(user_id,id DESC)' });
     if (!probe.indexes.has('idx_support_bug_status')) ddl.push({ optional: true, sql:
       'CREATE INDEX IF NOT EXISTS idx_support_bug_status ON support_bug_reports(status,id DESC)' });
+    // 130/8464: genau 1 Seed-Meldung je Bot. Optional, weil
+    // Alt-Dubletten den Index erst nach Seed-/Migrations-
+    // Dedupe zulassen (Seed dedupliziert selbst, s. unten).
+    if (!probe.indexes.has('idx_support_bot_seed130')) ddl.push({ optional: true, sql:
+      `CREATE UNIQUE INDEX IF NOT EXISTS idx_support_bot_seed130
+       ON support_bug_reports(user_id,title)
+       WHERE title LIKE 'Test-Bot % Meldung: Support-Funktion prüfen'` });
     ddl.push(...alterMissing105(probe, 'users',
       [['is_test_bot', 'INTEGER NOT NULL DEFAULT 0']]));
     await runDdl105(env, ddl);
@@ -5418,16 +5671,26 @@ const supportKeyNorm = (v) => String(v ?? '').normalize('NFKC')
 const supportCatKey = (v) => SUPPORT_CAT_ALIAS[supportKeyNorm(v)] || null;
 const supportStatusKey = (v) => SUPPORT_STATUS_ALIAS[supportKeyNorm(v)] || null;
 function supportView(r) {
-  const bot119 = strictFlag(r.is_test_bot);
+  // 130/8464: Bot mit keep_reports geloescht - Seed-Meldung
+  // blieb als Orphan ohne Namen und is_test_bot:false stehen.
+  // Seed-Titel ist reserviert: Identitaet daraus ehrlich
+  // wiederherstellen, statt Fake-Mensch/Unbekannt zu zeigen.
+  const orphanBot130 = !r.username
+    ? /^Test-Bot ([1-9]|[1-4]\d|50) Meldung: Support-Funktion prüfen$/
+        .exec(String(r.title || '')) : null;
+  const bot119 = strictFlag(r.is_test_bot) || !!orphanBot130;
   const id122 = Number(r.id), uid122 = Number(r.user_id);
   return { id: Number.isSafeInteger(id122) ? id122 : null,
     user_id: Number.isSafeInteger(uid122) ? uid122 : null, // 122/7666 Alt-Text-IDs nie roh
-    username: r.username ? safeAltUsername(r.username) : null,
+    username: r.username ? safeAltUsername(r.username)
+      : (orphanBot130 ? `TestBot${orphanBot130[1]}` : null), // 130/8464
     // 119/7364: Bot auch in Support-Listen klar 🤖 erkennbar,
     // selbst wenn Anzeigename geaendert wurde (wie publicUser).
     display_name: bot119
       ? '🤖 ' + String(cleanSupportText(r.display_name, 60)
-          || r.username || 'Test-Bot').replace(/^🤖\s*/, '')
+          || r.username
+          || (orphanBot130 ? `Test-Bot ${orphanBot130[1]}` : 'Test-Bot'))
+          .replace(/^🤖\s*/, '')
       // 122/7666: Nicht-Bot mit 🤖-Anzeigename taeuschte in der
       // Support-Liste einen Test-Bot vor (is_test_bot:false
       // daneben reicht kleinlich nicht) - 🤖 nur echte Bots.
@@ -5453,38 +5716,104 @@ const supportCursor120 = (url) => {
   return Number.isSafeInteger(id) ? { id } : { error: true };
 };
 async function createBugReport(env, user, body) {
-  if (hasForeignField(body, ['category', 'title', 'description', 'app_version', 'platform']))
+  if (hasForeignField(body, ['category', 'title', 'description', 'app_version', 'platform', 'idempotency_key']))
     return fail(400, 'field_unsupported', 'Diese Angabe gibt es bei einer Bug-Meldung nicht. Es wurde nichts gesendet.');
   // 104/5877: Typen/Laengen ehrlich ablehnen statt still kappen.
-  if (['category', 'title', 'description', 'app_version', 'platform']
+  if (['category', 'title', 'description', 'app_version', 'platform', 'idempotency_key']
       .some((f) => body[f] !== undefined && body[f] !== null && typeof body[f] !== 'string'))
     return fail(400, 'invalid_bug_report', 'Bitte Kategorie, Titel und Beschreibung als Text angeben. Es wurde nichts gesendet.');
+  // 130/8465: Idempotency-Key optional (Frontend darf ihn
+  // senden); explizit kaputt ist ehrlich 400 statt Duplikat.
+  const idemKey130 = typeof body.idempotency_key === 'string'
+    ? body.idempotency_key.trim() : '';
+  if (body.idempotency_key !== undefined && body.idempotency_key !== null
+      && !/^[A-Za-z0-9_-]{8,100}$/.test(idemKey130))
+    return fail(400, 'idempotency_key_invalid',
+      'Meldung konnte nicht sicher gestartet werden. Bitte erneut versuchen. Es wurde nichts gesendet.');
   // 122/7666: category:''/null war still 'bug' - nur fehlend
   // darf Default sein, explizit leer ist ehrlich 400 unten.
   const category = supportCatKey(body.category === undefined ? 'bug' : body.category);
   const title = cleanSupportText(body.title, 100000);
   const description = cleanSupportDesc(body.description, 100000);
-  if (title.length > 120 || description.length > 2000
-      || cleanSupportText(body.app_version, 100000).length > 40
-      || cleanSupportText(body.platform, 100000).length > 40)
+  const appVersion130 = cleanSupportText(body.app_version, 100000) || null;
+  const platform130 = cleanSupportText(body.platform, 100000) || null;
+  // 130/8465: Zeichen = Codepoints wie SQLite length() und
+  // Frontend - 120 Emoji waren per UTF-16-Laenge abgelehnt.
+  const cp130 = (v) => [...String(v || '')].length;
+  if (cp130(title) > 120 || cp130(description) > 2000
+      || cp130(appVersion130) > 40 || cp130(platform130) > 40)
     return fail(400, 'invalid_bug_report', 'Titel max. 120, Beschreibung max. 2000 Zeichen. Es wurde nichts gesendet.');
+  if (!user.is_test_bot && /^Test-Bot ([1-9]|[1-4]\d|50) Meldung: Support-Funktion prüfen$/.test(title||'')) return fail(400,'title_reserved','Dieser Titel ist für Test-Bots reserviert.');
   if (!category)
     return fail(400, 'invalid_category', 'Bitte eine Kategorie wählen: ' + SUPPORT_CATEGORIES.join(', ') + '.');
-  if (title.length < 3 || description.length < 5)
+  if (cp130(title) < 3 || cp130(description) < 5)
     return fail(400, 'invalid_bug_report', 'Bitte Titel (mind. 3 Zeichen) und Beschreibung (mind. 5 Zeichen) angeben. Es wurde nichts gesendet.');
+  // 130/8465: Idempotenz VOR Rate-Limit - Retry derselben
+  // Meldung ist kein neuer Versuch und kein Duplikat.
+  const existing130 = async () => {
+    if (!idemKey130) return null;
+    const claim = await first(env,
+      `SELECT report_id FROM support_bug_idempotency
+       WHERE user_id=?1 AND idempotency_key=?2`, user.id, idemKey130);
+    if (!claim) return null;
+    const row = claim.report_id == null ? null : await first(env,
+      `SELECT b.*,u.username,u.display_name,u.is_test_bot
+       FROM support_bug_reports b LEFT JOIN users u ON u.id=b.user_id
+       WHERE b.id=?1 AND b.user_id=?2`, claim.report_id, user.id);
+    if (!row) return { gone: true };
+    const same = supportCatKey(row.category) === category
+      && cleanSupportText(row.title, 100000) === title
+      && cleanSupportDesc(row.description, 100000) === description
+      && (cleanSupportText(row.app_version, 100000) || null) === appVersion130
+      && (cleanSupportText(row.platform, 100000) || null) === platform130;
+    return same ? { row } : { conflict: true };
+  };
+  try {
+    await ensureSupportTables(env);
+    const ex = await existing130();
+    if (ex?.row) return json(200, { ok: true, duplicate: true,
+      bug_report: supportView(ex.row) });
+    if (ex?.conflict) return fail(409, 'idempotency_conflict',
+      'Diese Meldung wurde bereits anders gestartet. Es wurde nichts erneut gesendet.');
+    if (ex?.gone) return fail(409, 'already_deleted',
+      'Diese Meldung wurde bereits gelöscht. Es wurde nichts erneut gesendet.');
+  } catch (e) {
+    console.error('support idempotency', e && e.message);
+    return fail(503, 'temporarily_unavailable', 'Bug-Meldung konnte gerade nicht gespeichert werden. Es wurde nichts gesendet, bitte gleich noch einmal versuchen.',
+      { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30 });
+  }
   if (!(await rateOk(env, user, `support-bug:${user.id}`, 10, 3600)))
     return fail(429, 'rate_limited', 'Zu viele Bug-Meldungen in kurzer Zeit. Bitte später erneut.');
   let r;
   try {
-  await ensureSupportTables(env);
   r = await run(env,
     `INSERT INTO support_bug_reports(user_id,category,title,description,app_version,platform,status,created_at)
      VALUES(?1,?2,?3,?4,?5,?6,'open',?7)`,
     user.id, category, title, description,
-    cleanSupportText(body.app_version, 40) || null,
-    cleanSupportText(body.platform, 40) || null, nowIso());
+    appVersion130, platform130, nowIso());
+  if (idemKey130) {
+    const claim = await run(env,
+      `INSERT OR IGNORE INTO support_bug_idempotency
+       (user_id,idempotency_key,report_id) VALUES(?1,?2,?3)`,
+      user.id, idemKey130, r.meta?.last_row_id);
+    if (!claim.meta?.changes) {
+      // Race verloren: eigene Zeile weg, Gewinner melden.
+      await run(env, 'DELETE FROM support_bug_reports WHERE id=?1 AND user_id=?2',
+        r.meta?.last_row_id, user.id).catch(() => {});
+      const ex = await existing130();
+      if (ex?.row) return json(200, { ok: true, duplicate: true,
+        bug_report: supportView(ex.row) });
+      return fail(409, 'idempotency_conflict',
+        'Diese Meldung wurde bereits anders gestartet. Es wurde nichts erneut gesendet.');
+    }
+  }
   } catch (e) { // 107/6164: ehrlich retryable statt 500/Fake-Erfolg
     console.error('support create', e && e.message);
+    // 130/8465: Claim-Fehler nach Insert darf keine verwaiste
+    // Meldung ohne Idempotenz stehen lassen (Retry duplizierte).
+    if (r?.meta?.last_row_id) await run(env,
+      'DELETE FROM support_bug_reports WHERE id=?1 AND user_id=?2',
+      r.meta.last_row_id, user.id).catch(() => {});
     return fail(503, 'temporarily_unavailable', 'Bug-Meldung konnte gerade nicht gespeichert werden. Es wurde nichts gesendet, bitte gleich noch einmal versuchen.',
       { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30 });
   }
@@ -5494,7 +5823,7 @@ async function createBugReport(env, user, body) {
     `SELECT b.*,u.username,u.display_name,u.is_test_bot FROM support_bug_reports b
      LEFT JOIN users u ON u.id=b.user_id WHERE b.id=?1`, r.meta?.last_row_id)
     .catch(() => null);
-  return json(201, { ok: true, bug_report: supportView(row || { id: r.meta?.last_row_id, user_id: user.id, username: user.username, display_name: user.display_name, is_test_bot: user.is_test_bot, category, title, description, status: 'open' }) });
+  return json(201, { ok: true, duplicate: false, bug_report: supportView(row || { id: r.meta?.last_row_id, user_id: user.id, username: user.username, display_name: user.display_name, is_test_bot: user.is_test_bot, category, title, description, app_version: appVersion130, platform: platform130, status: 'open' }) }); // 130/8465
 }
 // 106: Support-Meldungen loeschen - NUR Haupt-Admin (Admin-
 // Bereich-Gate oben: nur MrFlammenfurz + Modus an, sonst 404;
@@ -5663,7 +5992,7 @@ async function seedTestBots(env, actor, body) {
         `UPDATE users SET username=?1,display_name=?2,email=?3,password_hash=?4,birthdate='2000-01-01',city='Bot-Stadt',bio=NULL,avatar_url=NULL,ban_reason=NULL,
          email_verified_at=?5,role='user',is_admin=0,is_main_admin=0,admin_mode=0,
          visibility='public',show_city=0,show_distance=0,
-         is_banned=0,deactivated_at=NULL,suspended_until=NULL,is_test_bot=1 WHERE id=?6`) // 107/6163 Sperre zurueck, Bot kann sich einloggen+testen
+         is_banned=0,deactivated_at=NULL,suspended_until=NULL,suspension_kind=NULL,is_test_bot=1 WHERE id=?6`) // 107/6163 Sperre zurueck, Bot kann sich einloggen+testen
         .bind(b.username, `🤖 Test-Bot ${b.n}`, b.email, hashes[i], now, id)
       : env.DB.prepare(
         `INSERT INTO users(username,display_name,email,password_hash,birthdate,city,
@@ -5805,10 +6134,11 @@ async function seedTestBots(env, actor, body) {
   const reportRows = await all(env,
     `SELECT id,user_id,title FROM support_bug_reports
      WHERE user_id IN (${specs.map((_, i) => '?' + (i + 1)).join(',')})
-       AND title LIKE 'Test-Bot % Meldung: Support-Funktion prüfen'`,
+       AND title LIKE 'Test-Bot % Meldung: Support-Funktion prüfen'
+     ORDER BY id ASC`,
     ...specs.map((b) => b.id));
   reportByUser = new Map();
-  const reportIds122 = new Map(); // 122: Dubletten alle aktuell
+  const reportIds122 = new Map();
   for (const r of reportRows) {
     const b = specs.find((x) => x.id === r.user_id);
     if (b && r.title === `Test-Bot ${b.n} Meldung: Support-Funktion prüfen`) {
@@ -5816,13 +6146,30 @@ async function seedTestBots(env, actor, body) {
       reportIds122.set(b.n, [...(reportIds122.get(b.n) || []), r.id]);
     }
   }
+  // 130/8464: genau 1 Seed-Meldung je Bot - Dubletten (Race/
+  // Altbestand) echt loeschen, aelteste bleibt (Status/Historie
+  // der ersten Meldung), statt alle nur zu aktualisieren und
+  // die Admin-Liste mit Kopien zu fuellen (Probe: 2 blieben 2).
+  const dupReportIds130 = specs.flatMap((b) =>
+    (reportIds122.get(b.n) || []).slice(1));
+  if (dupReportIds130.length) {
+    const inDup130 = dupReportIds130.map((_, i) => '?' + (i + 1)).join(',');
+    await run(env,
+      `DELETE FROM support_bug_idempotency WHERE report_id IN (${inDup130})`,
+      ...dupReportIds130).catch(() => {});
+    await run(env,
+      `DELETE FROM support_bug_reports WHERE id IN (${inDup130})`,
+      ...dupReportIds130);
+    for (const b of specs)
+      if (reportIds122.has(b.n)) reportIds122.set(b.n, [reportByUser.get(b.n)]);
+  }
   // 119/7365: vorhandene Bot-Meldung auf echte Version/
   // Kategorie/Plattform/Beschreibung bringen (Alt-Meldung mit
   // alter Version zaehlte sonst als aktuell). Status bleibt
   // (fixed/closed wird nie still wieder geoeffnet).
   const existing119 = specs.filter((b) => reportByUser.has(b.n));
-  // 122/7662: auch doppelte Seed-Meldungen auf echte Version
-  // bringen (nur die erste wurde aktuell, Rest blieb Altstand).
+  // 130/8464: Dubletten sind oben weg, nur die eine echte
+  // Seed-Meldung je Bot wird auf Version/Kategorie gebracht.
   if (existing119.length) await runBatch(existing119.flatMap((b) =>
     (reportIds122.get(b.n) || [reportByUser.get(b.n)]).map((rid) =>
       env.DB.prepare(
@@ -5994,7 +6341,8 @@ async function deleteTestBots(env, actor, body) {
   // Kind-Tabellen best-effort (Alt-DB ohne Tabelle darf das
   // Loeschen nicht kippen), users-Zeile zuletzt und geprueft.
   const childTables = ['sessions', 'profiles', 'wallets', 'profile_media',
-    'profile_links', 'email_tokens', 'dating_preferences'];
+    'profile_links', 'email_tokens', 'dating_preferences',
+    'user_ui_preferences']; // 130/8468
   const stmts = [];
   const childProbe122 = await schemaProbe105(env, childTables); // 122/7663 1 Probe statt 7
   for (const t of childTables) {
@@ -6081,6 +6429,9 @@ async function deleteTestBots(env, actor, body) {
     ['admin_wallet_adjustments', ['target_user_id']],
     ['rate_limit_counters', ['user_id']],
     ['videos', ['user_id']],
+    // 130/8463: neue Tabellen nicht verwaisen lassen.
+    ['support_bug_idempotency', ['user_id']],
+    ['chat_drafts', ['user_id']],
   ];
   // 124/7882: Abhaengige VOR den Orphan-Deletes - sie standen
   // dahinter, die Video-Subquery war dann schon leer und echte
@@ -6296,7 +6647,7 @@ async function deleteTestBots(env, actor, body) {
 // nicht als FW-exempt wie /api/health - Polling sparsam.
 async function liveStatus113(env, req = null) { // 114/6867 ETag/304
   const base = { ok: false, app: 'Flivanto', app_version: APP_VERSION_113,
-    snapshot: 126, db: false, counts: null, test_bots_ready: false, // 126/8081
+    snapshot: 131, db: false, counts: null, test_bots_ready: false, // 126/8081
     checked_at: nowIso() };
   if (!env?.DB)
     return json(503, { ...base, reason: 'database_unavailable',
@@ -6654,6 +7005,7 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
       '/api/premium/buy': ['POST'],
       '/api/me/admin-mode': ['POST'],
       '/api/me/profile': ['GET', 'PATCH'], '/api/me/stats': ['GET'],
+      '/api/me/preferences': ['GET', 'PATCH', 'POST'], // 130/8468
       '/api/me/password': ['POST'],
       '/api/me/export': ['GET'], '/api/me/deactivate': ['POST'],
       '/api/me/delete': ['POST'], '/api/logout': ['POST'],
@@ -6770,6 +7122,8 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
     if (mediaMatch && method === 'GET') return await serveProfileImage(env, req, user, mediaMatch[1], mediaMatch[2], url);
     if (path === '/api/me/profile' && method === 'GET') return await ownProfile(env, user);
     if (path === '/api/me/stats' && method === 'GET') return await ownStats(env, user);
+    if (path === '/api/me/preferences' && ['GET', 'PATCH', 'POST'].includes(method))
+      return await ownPreferences130(env, user, method, body); // 130/8468
     if (path === '/api/me/profile' && method === 'PATCH') return await patchProfile(env, req, user, body);
     if (path === '/api/me/password' && method === 'POST') return await changePassword(env, req, user, body);
     if (path === '/api/me/export' && method === 'GET') return await exportData(env, user, url);
