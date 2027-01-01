@@ -193,6 +193,51 @@
     var t = $('#flv-toast'); t.textContent = msg; t.hidden = false;
     clearTimeout(t._h); t._h = setTimeout(function () { t.hidden = true; }, 3400);
   }
+  /* 135/8961 Fehlerliste nur auf diesem Geraet (Speicher, kein
+     Konto): Zeit + Bereich + kurze Meldung. Bereinigt: keine
+     E-Mail, kein Token/Passwort, keine URL-Query, kein
+     Benutzername in Bildpfaden, keine Chat-/Profilinhalte. */
+  var flvErrLog = [];
+  function flvErrClean(v) {
+    return String(v == null ? '' : v)
+      .replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, '[E-Mail]')
+      .replace(/https?:\/\/[^\s'"]+/g, '[Link]')
+      .replace(/\/(avatar|banner)\/[^/?#\s'"]+/g, '/$1/[Name]')
+      .replace(/([?&][^=\s&]+)=[^\s&'"]+/g, '$1=[…]')
+      .replace(/\b(token|password|passwort|secret|cookie|session|authorization)\b\s*[:=]\s*\S+/gi, '$1=[…]')
+      .replace(/\b[A-Za-z0-9+/=_-]{32,}\b/g, '[…]')
+      .replace(/[\u0000-\u001f\u007f]/g, ' ')
+      .replace(/\s+/g, ' ').trim().slice(0, 180);
+  }
+  function flvLogError(area, msg) {
+    var a = flvErrClean(area).slice(0, 40) || 'App';
+    var m = flvErrClean(msg) || 'Fehler';
+    var now = Date.now(), last = flvErrLog[flvErrLog.length - 1];
+    if (last && last.area === a && last.msg === m &&
+        now - last.at < 30000) { last.count++; last.at = now; return; }
+    flvErrLog.push({ at: now, area: a, msg: m, count: 1 });
+    if (flvErrLog.length > 50) flvErrLog.shift();
+  }
+  function flvErrText() {
+    var lines = ['Flivanto Fehlerliste',
+      'Erstellt: ' + new Date().toLocaleString('de-DE'),
+      'Ohne private Inhalte (keine E-Mail, kein Passwort, ' +
+      'keine Chats).', ''];
+    if (!flvErrLog.length) lines.push('Keine Fehler in dieser Sitzung.');
+    flvErrLog.forEach(function (e) {
+      lines.push(new Date(e.at).toLocaleString('de-DE') +
+        ' · ' + e.area + ': ' + e.msg +
+        (e.count > 1 ? ' (' + e.count + '×)' : ''));
+    });
+    return lines.join('\n');
+  }
+  window.addEventListener('error', function (ev) {
+    if (ev && ev.message) flvLogError('App', ev.message);
+  });
+  window.addEventListener('unhandledrejection', function (ev) {
+    var r = ev && ev.reason;
+    flvLogError('App', (r && r.message) || 'Unbekannter Fehler');
+  });
   /* Snapshot 98 (5259): 429-Backoff ehrlich - Retry-After (Header
      Sekunden/HTTP-Datum oder retry_after-Felder) wird gelesen,
      die Wartezeit ehrlich genannt und derselbe Aufruf bis dahin
@@ -275,7 +320,10 @@
           var httpErr = new Error(r.status === 401 ? 'Bitte melde dich an, um das zu sehen.'
             : r.status >= 500 ? 'Serverfehler (' + r.status + '). Bitte erneut versuchen.'
             : 'Server-Antwort nicht lesbar (' + r.status + '). Bitte erneut versuchen.');
-          httpErr.status = r.status; throw httpErr;
+          httpErr.status = r.status;
+          flvLogError(method + ' ' + path.split('?')[0],
+            'HTTP ' + r.status);
+          throw httpErr;
         }
         /* Snapshot 87 (4153): Widerspruch oben (success:false,
            status:failed, errors/error_code) ist nie Erfolg,
@@ -322,11 +370,15 @@
             ? (r.status === 401 ? 'Bitte melde dich an, um das zu sehen.'
               : 'Das hat gerade nicht geklappt. Bitte erneut versuchen – es wurde nichts als gespeichert bestätigt.')
             : rawErr);
-          err.code = data.code || null; err.status = r.status; err.data = data; throw err;
+          err.code = data.code || null; err.status = r.status; err.data = data;
+          flvLogError(method + ' ' + path.split('?')[0],
+            'HTTP ' + r.status + (err.code ? ' ' + err.code : ''));
+          throw err;
         }
         return data;
       });
     }, function () {
+      flvLogError(method + ' ' + path.split('?')[0], 'Keine Verbindung');
       throw new Error('Keine Verbindung. Bitte prüfe dein Internet und versuche es erneut.');
     }).then(function (v) { clearTimeout(timer); return v; },
       function (e) { clearTimeout(timer); throw e; });
@@ -375,12 +427,14 @@
     var tries = Number(im.getAttribute('data-img-retry') || 0);
     if (!src || src.indexOf('data:') === 0 || tries >= 2) return false;
     im.setAttribute('data-img-retry', String(tries + 1));
-    var base = src.replace(/([?&])flvretry=\d+&?/, '$1')
+    /* 135: Zeitstempel statt flvretry=1/2 - ein gecachtes 404
+       unter der vorhersagbaren Retry-URL kam sonst wieder. */
+    var base = src.replace(/([?&])(flvretry|flvbust)=[^&]*&?/g, '$1')
       .replace(/[?&]$/, '');
     setTimeout(function () {
       if (!im.isConnected) return;
       im.src = base + (base.indexOf('?') >= 0 ? '&' : '?') +
-        'flvretry=' + (tries + 1);
+        'flvretry=' + Date.now();
     }, 700 * (tries + 1) + Math.floor(Math.random() * 400));
     return true;
   }
@@ -390,6 +444,8 @@
         !im.closest || !im.closest('.flv-ava') ||
         im.closest('#flv-hero-avatar-btn')) return;
     if (retryImg(im)) return;
+    flvLogError('Bild', 'Bild lädt nicht: ' +
+      (im.getAttribute('src') || '').split('?')[0]);
     var ava = im.parentNode;
     if (ava) ava.textContent = im.getAttribute('data-initial') || '?';
   }, true);
@@ -1082,11 +1138,14 @@
   function bustUrl(url) {
     if (!url || !imgBust || url.indexOf('data:') === 0 ||
         url.indexOf('/') !== 0) return url;
-    /* Cache-Buster vor ein #Fragment, sonst bustet er nichts. */
+    /* 135: eigener Parameter statt zweitem v= (v=etag bleibt
+       die Server-Version); alte Buster raus, Fragment ans Ende. */
     var hash = url.indexOf('#');
-    var base = hash >= 0 ? url.slice(0, hash) : url;
-    return base + (base.indexOf('?') >= 0 ? '&' : '?') + 'v=' + imgBust +
-      (hash >= 0 ? url.slice(hash) : '');
+    var base = (hash >= 0 ? url.slice(0, hash) : url)
+      .replace(/([?&])(flvbust|flvretry)=[^&]*&?/g, '$1')
+      .replace(/[?&]$/, '');
+    return base + (base.indexOf('?') >= 0 ? '&' : '?') +
+      'flvbust=' + imgBust + (hash >= 0 ? url.slice(hash) : '');
   }
   /* Snapshot 57 (1162): Label exakt wie Backend saeubern (Steuer-/
      Bidi-/Zero-Width raus, Whitespace kollabieren, 40 Zeichen), sonst
@@ -1694,9 +1753,17 @@
         curImg.src = altSrc;
         return;
       }
+      flvLogError('Bild', 'Gespeichertes Bild lädt nicht');
       var note = wrap.querySelector('.flv-img-current span');
-      if (note) note.textContent = '⚠️ Gespeichertes Bild lädt gerade nicht – ' +
-        'du kannst ein neues hochladen oder es entfernen.';
+      if (note) {
+        note.innerHTML = '⚠️ Bild lädt gerade nicht. ' +
+          '<button type="button" class="flv-btn sm alt" ' +
+          'data-img-retry-btn>Erneut versuchen</button>';
+        var rbb = note.querySelector('[data-img-retry-btn]');
+        if (rbb) rbb.addEventListener('click', function () {
+          rbb.disabled = true; imgBust = Date.now(); refresh('profile');
+        });
+      }
       curImg.remove();
     });
     function onPick(input) {
@@ -1867,21 +1934,33 @@
   }
   /* 1816: Echo-URL muss auch wirklich laden (GET kann 403/404 sein,
      obwohl POST ok meldete) - sonst kein "gespeichert"-Toast. */
-  function verifyImageLoads(url) {
+  function verifyImageLoads(url, tries) {
+    /* 135: bis 2× mit frischem Cache-Buster erneut laden -
+       ein Kurzfehler/gecachtes 404 ist kein 'kaputt'. Erst
+       dann ehrlich savedButBroken + Retry-Hinweis. */
+    tries = tries || 0;
     return new Promise(function (resolve, reject) {
       var im = new Image(), done = false;
       var timer = setTimeout(function () { finish(false); }, 10000);
       function finish(ok) {
         if (done) return; done = true; clearTimeout(timer);
-        if (ok) resolve(url);
-        else {
-          var e = new Error('Server meldet das Bild als gespeichert, ' +
-            'es laedt aber nicht. Bitte Seite neu laden und pruefen.');
-          e.savedButBroken = true; reject(e);
+        if (ok) { resolve(url); return; }
+        if (tries < 2) {
+          setTimeout(function () {
+            imgBust = Date.now();
+            verifyImageLoads(url, tries + 1).then(resolve, reject);
+          }, 700 * (tries + 1));
+          return;
         }
+        flvLogError('Bild', 'Gespeichertes Bild lädt nicht: ' +
+          String(url).split('?')[0]);
+        var e = new Error('Gespeichert, lädt aber nicht. ' +
+          'Bitte unten „Erneut versuchen“ tippen.');
+        e.savedButBroken = true; reject(e);
       }
       im.onload = function () { finish(im.naturalWidth > 0); };
       im.onerror = function () { finish(false); };
+      imgBust = Date.now();
       im.src = bustUrl(url);
     });
   }
@@ -2529,6 +2608,8 @@
           avatar({ display_name: me.display_name, username: me.username,
             avatar_url: bustUrl(avatarUrlOf(pv) || avatarUrlOf(me)) }) +
           '<span class="flv-ava-badge" aria-hidden="true">📷</span></button>' +
+          '<p class="flv-note" id="flv-hero-img-note" ' +
+          'role="status" hidden></p>' +
           '<div class="flv-name">' + esc(heroName) + '</div>' +
           '<p class="flv-user">@' + esc(me.username || '') +
           testBotBadge(me) + '</p>' +
@@ -2673,6 +2754,24 @@
             im.src = alt;
             return;
           }
+          /* 135: nicht stumm nur 'F'/leer - ehrlich sagen +
+             Retry mit frischem Cache-Buster anbieten. */
+          flvLogError('Bild', (isBanner ? 'Banner' : 'Profilbild') +
+            ' lädt nicht');
+          var note135 = el.querySelector('#flv-hero-img-note');
+          if (note135) {
+            note135.hidden = false;
+            note135.innerHTML = '⚠️ ' +
+              (isBanner ? 'Banner' : 'Profilbild') +
+              ' lädt gerade nicht. ' +
+              '<button type="button" class="flv-btn sm alt" ' +
+              'id="flv-hero-img-retry">Erneut versuchen</button>';
+            var rb135 = note135.querySelector('#flv-hero-img-retry');
+            if (rb135) rb135.addEventListener('click', function () {
+              rb135.disabled = true; imgBust = Date.now();
+              loadProfile();
+            });
+          }
           if (isBanner) {
             im.parentNode.classList.add('flv-banner-empty');
             var cta = im.parentNode.querySelector('.flv-banner-cta');
@@ -2683,6 +2782,9 @@
           } else {
             var ava = im.parentNode;
             ava.textContent = (Array.from(heroName.trim())[0] || '?').toUpperCase(); /* 122/7641 */
+            var hb = el.querySelector('#flv-hero-avatar-btn');
+            if (hb) hb.setAttribute('aria-label',
+              'Profilbild ändern, lädt gerade nicht');
           }
         });
       });
@@ -2872,17 +2974,13 @@
           'werden – Profilbild und Banner kannst du trotzdem ' +
           'einrichten. Bio/Links bitte nach Neuladen ändern.</p>' : '') +
       imagePickerHtml('avatar', '🖼️ Profilbild hochladen / ändern',
-        'JPEG/PNG/WebP/GIF/HEIC, max. 15 MB, oder direkt fotografieren. ' +
-        'Quadratischer Zuschnitt, lokal ' +
-        'auf max. 512×512 px komprimiert (WebP/JPEG), dann hochgeladen.',
+        'Max. 15 MB. Quadratisch, max. 512×512 px.',
         curAvatar, altAvatar) +
       (curAvatar
         ? '<div class="flv-row"><button type="button" class="flv-btn danger" ' +
           'id="flv-avatar-remove">Profilbild entfernen</button></div>' : '') +
       imagePickerHtml('banner', '🌄 Banner hochladen / ändern',
-        'JPEG/PNG/WebP/GIF/HEIC, max. 15 MB, oder direkt fotografieren. ' +
-        'Breiter Zuschnitt, lokal auf ' +
-        'max. 1280 px Breite komprimiert (WebP/JPEG), dann hochgeladen.',
+        'Max. 15 MB. Breit, max. 1280 px.',
         curBanner, altBanner) +
       (curBanner
         ? '<div class="flv-row"><button type="button" class="flv-btn danger" ' +
@@ -3567,6 +3665,9 @@
         if (intVal(qty) == null) uncertain = true;
         return;
       }
+      /* 135 wie Backend 134: Premium ohne Ablaufdatum ist
+         kein 'für immer' - unbekannt, Basis bleibt gratis. */
+      if (exp === undefined) { uncertain = true; return; }
       if (!expiryOk(exp)) return;
       var t = expiryTime(exp);
       active = true;
@@ -3632,20 +3733,20 @@
        nur Extra, Echtgeld aus; Retry laedt das Profil neu. */
     if (!plan || plan.unknown) return '<div class="flv-plan flv-plan-basis">' +
       '<span class="flv-plan-pill">Premium-Status unbekannt</span>' +
-      '<span>Basis gratis, Premium nur Extra, Echtgeld aus.</span>' +
+      '<span>Basis gratis · Premium nur Extra.</span>' +
       '<button type="button" class="flv-btn sm alt" ' +
       'data-profile-retry>Erneut versuchen</button></div>';
     if (plan.premium) {
       return '<div class="flv-plan flv-plan-premium">' +
         '<span class="flv-plan-pill">⭐ Premium</span>' +
-        '<span>⭐ Goldring + Dating „Wer mag mich“ aktiv.' +
+        '<span>Goldring + „Wer mag mich“ aktiv.' +
         (plan.until ? ' · bis ' +
           esc(fmtDate(new Date(plan.until).toISOString()).split(',')[0])
           : '') + '.</span></div>';
     }
     return '<div class="flv-plan flv-plan-basis">' +
       '<span class="flv-plan-pill">Basis · gratis</span>' +
-      '<span>Premium nur Extra: ⭐ Goldring + „Wer mag mich“. Echtgeld aus.</span>' +
+      '<span>Nur Extra: Goldring + „Wer mag mich“.</span>' +
       '<button type="button" class="flv-btn sm" ' +
       'id="flv-plan-premium-btn">⭐ Premium ansehen</button></div>';
   }
@@ -6476,9 +6577,8 @@
     /* Snapshot 88 (4252/4253): Basis gratis, Premium optional -
        klar vor Echtgeld/Kauf, kein Zwang, keine Abbuchung. */
     var planBanner = '<div class="flv-plan-banner">' +
-      '<b>🆓 Basis gratis</b><span><b>⭐ Premium</b> nur Extra: ' +
-      'Goldring + „Wer mag mich“. Nur Coins/Diamanten, ' +
-      'Echtgeld aus, keine automatische Verlängerung.</span></div>';
+      '<b>🆓 Basis gratis</b><span><b>⭐ Premium</b> nur Extra ' +
+      '(Goldring, „Wer mag mich“). Coins/Diamanten, kein Echtgeld.</span></div>';
     /* Shop im Konto MIT Guthaben: gesamt, alles benutzbar,
        nur aus bestaetigtem Stand, sonst ehrlich '-'. */
     var shopBal = function (cur, icon) {
@@ -7644,6 +7744,23 @@
       '🐞 Meldung senden</button></div>' +
       '<p class="flv-note">Status unten. Keine Passwörter/Adresse. ' +
       '🤖 = Test-Bot.</p>' +
+      /* 135 Fehler-Datei: Liste sehen, Download/Teilen, an
+         Admin senden (Support-Meldung). Nur bereinigte
+         Fehler dieser Sitzung, keine privaten Inhalte. */
+      '<h3>🧾 Fehlerliste</h3>' +
+      '<p class="flv-note">Nur diese Sitzung, ohne private ' +
+      'Inhalte.</p><div id="flv-err-list"></div>' +
+      '<div class="flv-row">' +
+      '<button type="button" class="flv-btn alt" ' +
+      'id="flv-err-download">⬇️ Download</button>' +
+      '<button type="button" class="flv-btn alt" ' +
+      'id="flv-err-share">↗️ Teilen</button>' +
+      '<button type="button" class="flv-btn" ' +
+      'id="flv-err-admin">An Admin senden</button>' +
+      '<button type="button" class="flv-btn alt" ' +
+      'id="flv-err-clear">Leeren</button></div>' +
+      '<p class="flv-note" id="flv-err-status" ' +
+      'role="status" aria-live="polite"></p>' +
       '<h3>Deine Meldungen</h3><div id="flv-support-list">' +
       '<p class="flv-note">Lädt …</p></div>';
     var cat = body.querySelector('#flv-support-cat');
@@ -7664,6 +7781,108 @@
       el.addEventListener('change', saveDraft);
     });
     saveDraft();
+    /* 135 Fehler-Datei-UI */
+    var errListEl = body.querySelector('#flv-err-list');
+    var errStatus = body.querySelector('#flv-err-status');
+    var renderErrList = function () {
+      if (!errListEl) return;
+      errListEl.innerHTML = flvErrLog.length
+        ? flvErrLog.slice().reverse().map(function (e) {
+            return '<p class="flv-note">' +
+              esc(new Date(e.at).toLocaleString('de-DE')) +
+              ' · <b>' + esc(e.area) + '</b>: ' + esc(e.msg) +
+              (e.count > 1 ? ' (' + e.count + '×)' : '') + '</p>';
+          }).join('')
+        : '<p class="flv-note">Keine Fehler in dieser Sitzung.</p>';
+    };
+    renderErrList();
+    var errDownload = function () {
+      try {
+        var blob = new Blob([flvErrText()],
+          { type: 'text/plain;charset=utf-8' });
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'flivanto-fehlerliste.txt';
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
+        if (errStatus) errStatus.textContent =
+          '✅ Fehlerliste heruntergeladen.';
+      } catch (e) {
+        if (errStatus) errStatus.textContent =
+          '⚠️ Download ging nicht – bitte Teilen versuchen.';
+      }
+    };
+    var errDlBtn = body.querySelector('#flv-err-download');
+    if (errDlBtn) errDlBtn.addEventListener('click', errDownload);
+    var errShareBtn = body.querySelector('#flv-err-share');
+    if (errShareBtn) errShareBtn.addEventListener('click', function () {
+      var text = flvErrText();
+      var done = function (m) {
+        if (errStatus) errStatus.textContent = m; };
+      try {
+        var file = null;
+        try { file = new File([text], 'flivanto-fehlerliste.txt',
+          { type: 'text/plain' }); } catch (e) {}
+        if (file && navigator.canShare &&
+            navigator.canShare({ files: [file] })) {
+          navigator.share({ title: 'Flivanto Fehlerliste',
+            files: [file] }).then(function () {
+            done('✅ Fehlerliste geteilt.');
+          }).catch(function () {});
+          return;
+        }
+        if (navigator.share) {
+          navigator.share({ title: 'Flivanto Fehlerliste',
+            text: text }).then(function () {
+            done('✅ Fehlerliste geteilt.');
+          }).catch(function () {});
+          return;
+        }
+      } catch (e) {}
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(function () {
+          done('✅ Fehlerliste kopiert – jetzt einfügen/teilen.');
+        }).catch(errDownload);
+      } else errDownload();
+    });
+    var errClearBtn = body.querySelector('#flv-err-clear');
+    if (errClearBtn) errClearBtn.addEventListener('click', function () {
+      flvErrLog.length = 0; renderErrList();
+      if (errStatus) errStatus.textContent = 'Fehlerliste geleert.';
+    });
+    var errAdminBtn = body.querySelector('#flv-err-admin');
+    if (errAdminBtn) errAdminBtn.addEventListener('click', function () {
+      if (!flvErrLog.length)
+        return toast('Keine Fehler in der Liste.');
+      if (!ownKey() || ownKey() !== supportOwner)
+        return toast('Konto gewechselt – bitte Support neu laden. ' +
+          'Es wurde nichts gesendet.');
+      errAdminBtn.disabled = true;
+      var payload = { category: 'bug',
+        title: 'Fehlerliste (App)',
+        description: flvErrText().slice(0, 1900),
+        platform: supportPlatform(),
+        idempotency_key: idemKey('errlog135') };
+      var ver2 = supportAppVersion();
+      if (ver2) payload.app_version = ver2;
+      api('/support/bug-reports', { method: 'POST', body: payload })
+        .then(function (r) {
+          var rep2 = supportNorm(wrapField(r, 'bug_report') ||
+            wrapField(r, 'report') || wrapField(r, 'ticket'));
+          if (!echoOk(r) || !rep2 || !validId(rep2.id) ||
+              strVal(rep2.title).trim() !== payload.title)
+            throw new Error('Server hat die Fehlerliste nicht ' +
+              'bestätigt – bitte erneut versuchen.');
+          if (errStatus) errStatus.textContent =
+            '✅ Fehlerliste an Admin gesendet (Meldung #' +
+            intVal(rep2.id) + ').';
+          toast('✅ Fehlerliste gesendet.');
+          renderList();
+        }).catch(function (e) {
+          if (errStatus) errStatus.textContent = '⚠️ ' + e.message +
+            ' Nichts wurde gesendet – Download/Teilen geht weiter.';
+        }).then(function () { errAdminBtn.disabled = false; });
+    });
     var listSeq = 0; /* 104/5848: alte Liste ueberschreibt neue nie */
     var supportOwner = ownKey(); /* 114/6856 */
     var supportFails = 0, supportNextAt = 0; /* 116/7056 */
