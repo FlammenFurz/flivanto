@@ -1,3 +1,6 @@
+# Snapshot 123 (7791-7800, KI10): plus AUDIT122/
+# AUDIT123-KI10/TESTS122, snapshot123/deploy-snapshot123
+# (Verteidigung, echter Schutz ist make-deploy.sh).
 # Snapshot 122 (7691-7700, KI10): plus AUDIT121(-KI10)/
 # AUDIT122-KI10/TESTS121, snapshot122/deploy-snapshot122
 # (Verteidigung, echter Schutz ist make-deploy.sh).
@@ -81,3 +84,8 @@
 /TESTS121.md  /  302
 /snapshot122-ki10/*  /  302
 /deploy-snapshot122/*  /  302
+/AUDIT122.md  /  302
+/AUDIT123-KI10.md  /  302
+/TESTS122.md  /  302
+/snapshot123-ki10/*  /  302
+/deploy-snapshot123/*  /  302

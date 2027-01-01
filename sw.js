@@ -1,11 +1,15 @@
 // Flivanto Selbst-Aktualisierung: Version bei jedem Release erhöhen.
+// Snapshot 123 (KI6 7751-7760): Version 2027.01.01-119,
+// Logo/Icon (?v=119), Auto-Live quasi live, sanfter Neustart
+// nie Eingabe/Live/Spiel/Anruf/Aufnahme (API/Version/Worker
+// immer frisch, Offline nur echte Shell/Assets, kein Fake).
 // Snapshot 122 (KI10 7691-7700): Version 2027.01.01-118,
 // neues Logo/Icon (?v=118, F/Chat/Herz/Live-Puls/Mikro/Wuerfel),
 // Auto-Live quasi live, sanfter Neustart nie Eingabe/Live/
 // Spiel/Anruf/Aufnahme (API/Version/Worker immer frisch).
-const VERSION='2027.01.01-118';
+const VERSION='2027.01.01-119';
 const CACHE='flivanto-'+VERSION;
-const CORE=['/','/index.html','/manifest.webmanifest','/logo.svg?v=118','/icon.svg?v=118','/icon-maskable.svg?v=118','/icon-192.png?v=118','/icon-512.png?v=118','/icon-maskable-512.png?v=118','/icon-180.png?v=118'];
+const CORE=['/','/index.html','/manifest.webmanifest','/logo.svg?v=119','/icon.svg?v=119','/icon-maskable.svg?v=119','/icon-192.png?v=119','/icon-512.png?v=119','/icon-maskable-512.png?v=119','/icon-180.png?v=119'];
 self.addEventListener('install',e=>{
   e.waitUntil(caches.open(CACHE).then(async c=>{
     /* Snapshot 75 (2906): Nur aktivieren, wenn die Shell wirklich

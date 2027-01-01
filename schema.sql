@@ -1032,3 +1032,23 @@ CREATE INDEX IF NOT EXISTS idx_email_verif_user122
   ON email_verification_tokens(user_id,id);
 CREATE INDEX IF NOT EXISTS idx_dating_calls_caller122
   ON dating_calls(caller_id,id);
+
+-- Snapshot 123 (KI7, 7761-7770, Zielversion 2027.01.01-119):
+-- Nur idempotente Indizes, keine Nutzer/Bots anlegen (50
+-- Test-Bots seedet nur Haupt-Admin in der App: echt DB,
+-- bestaetigte .invalid-Mail exakt je Bot, Zufallspasswort
+-- je Seed nur Hash + einmal in Seed-Antwort, 🤖 erkennbar,
+-- Support-Meldung je Bot, nie Dating/Anruf, Rotation
+-- loescht Sessions/Mail-Token/Social-Login). Indizes fuer
+-- Session-Rotation (user+expiry), Dating-Voice-Polling
+-- (match+deleted+Cursor, keine Duplikate/Luecken) und
+-- Dating-Discover (sichtbar+grob, Standort nur Swipe).
+-- Wallet ohne Floor, alles bis 0, nie negativ (Code+CHECK).
+-- Bestand/Wallet unveraendert, Koordinaten nie in Antworten
+-- (Router-Scrubber), ETag konto-gebunden im Router.
+CREATE INDEX IF NOT EXISTS idx_sessions_user_expires123
+  ON sessions(user_id,expires_at);
+CREATE INDEX IF NOT EXISTS idx_dating_voice_match_deleted123
+  ON dating_voice_messages(match_id,deleted_at,id);
+CREATE INDEX IF NOT EXISTS idx_profiles_dating_coarse123
+  ON profiles(dating_visible,dating_suspended,coarse_lat,coarse_lon);
