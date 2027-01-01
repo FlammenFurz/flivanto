@@ -1,3 +1,21 @@
+// Snapshot 107 (KI3, Aufgaben 6121-6130): Mensch als echtes
+// WebGL-Brett im UE5-Look (mensch3d107.js, lokale kompakte
+// Engine im Three.js-Stil, kein CDN, kein ~600-KB-Vendor):
+// Glas-Brett, Neon-Punktlichter, Schattenkarte, Fresnel-/
+// Spiegelglanz, 3D-Figuren mit Arschtritt-Bein, Glas-Wuerfel
+// in Spielerfarbe (Endlage = Server-Wert), Safe-Ringe,
+// Flivanto-Diamant. ALLE Animationen strikt NACHEINANDER
+// ueber eine Animations-Queue (Wuerfel -> Hopfen ->
+// Arschtritt -> Opfer-Flug -> ganzer Bildschirm zerbricht,
+// Scherben fallen -> Jubel; Blitz -> Flug nach Hause ->
+// naechster Zug), nie zeitgleich, auch nicht Wuerfel+Figur
+// oder Blitz+Flug. Anderer wuerfelt/zieht erst, wenn die
+// Queue leer ist; der sichtbare 10-s-Countdown startet
+// erst danach. Reduced Motion: statisch, Riss ohne Fallen.
+// Kein WebGL/Kontext verloren/2D-Ansicht: 2D/CSS-Fallback
+// mit derselben Queue-Reihenfolge. Genau 8 Spiele, kein
+// neues. Bot Tim/Lisa normal, Safe/Start fangfrei, Werfen
+// Pflicht, Geheimnisse nie in Views, Text ODER Voice.
 // Snapshot 106 (KI3, Aufgaben 6021-6030): Mensch-Frontend -
 // Bildschirm zerbrechen als Vollbild-Canvas, Scherben fallen
 // herunter (Reduced Motion: nur statischer Riss, kein Fallen),
@@ -634,14 +652,14 @@
     domino: 'Jeder bekommt Domino-Steine auf die Hand (zu zweit je 7, zu dritt/viert je 5; nur du siehst deine), der Rest liegt verdeckt als Ziehstapel auf dem Tisch. Wer den höchsten Pasch hat, beginnt und legt ihn als ersten Stein. Reihum legst du einen Stein an die Kette in der Mitte: Die Punkte an deinem Stein müssen zu einem der beiden offenen Enden links oder rechts passen – leuchtende Steine in deiner Hand passen gerade, Stein antippen und dann das leuchtende Ende links oder rechts antippen. Ein Pasch (beide Hälften gleich, z. B. 6–6) liegt quer in der Kette. Passt kein Stein, ziehst du einen Stein nach dem anderen vom verdeckten Stapel, bis einer passt oder der Stapel leer ist – dann heißt es passen. Wer zuerst alle Steine los ist, gewinnt; geht nichts mehr, gewinnt, wer die wenigsten Punkte auf der Hand hat.',
     memory: '24 Karten (12 Paare) liegen verdeckt im Raster auf dem Tisch. Wer dran ist, deckt zwei Karten auf: Tippe eine verdeckte Karte an, sie dreht sich um, dann eine zweite. Zeigen beide dasselbe Motiv, ist es ein Paar – die Karten bleiben offen liegen, du bekommst 10 Punkte und darfst gleich nochmal zwei Karten aufdecken. Passen sie nicht zusammen, drehen sie sich wieder um und der oder die Nächste ist dran – merk dir, wo welche Motive lagen! Sind alle Paare gefunden, gewinnt, wer die meisten Paare hat.',
     quiz: 'Alle beantworten dieselbe Frage gleichzeitig: Du siehst eine Frage mit 4 Antworten (A, B, C, D) und einen Timer. Tippe die Antwort an, die du für richtig hältst, bevor die Zeit abläuft – deine Wahl steht dann fest und kann nicht mehr geändert werden. Richtig gibt Punkte, schnell richtig gibt noch mehr Punkte, falsch oder keine Antwort gibt keine Punkte. Nach jeder Frage zeigt die Auflösung die richtige Antwort und wer was gewählt hat, dann kommt die nächste Frage. Wer nach allen Fragen die meisten Punkte hat, gewinnt.',
-    ludo: 'Würfeln und Figuren ziehen: Mit einer 6 kommt eine Figur aus dem Haus aufs farbige Einstiegsfeld, dann geht es im Kreis über die 40 Felder des Kreuzbretts. Wer auf ein Feld mit einer fremden Figur zieht, packt sie und wirft sie zurück in ihr Haus. Auf jeder Seite gibt es einen Safe-Punkt (Schild): Dort und auf den farbigen Startfeldern wird man nicht geworfen. Mehrere eigene Figuren dürfen zusammen auf dem eigenen Farb-Start stehen. Nach einer vollen Runde biegt die Figur in ihre farbige Zielreihe zur Mitte ab. Wer zuerst alle 4 Figuren im Ziel hat, gewinnt. Werfen ist Pflicht: Kannst du eine fremde Figur werfen, musst du das tun – dann sind nur die Wurf-Figuren ziehbar. Pro Zug (Würfeln und Ziehen) hast du 10 Sekunden, der Countdown ist sichtbar und startet erst, wenn die Animation des vorigen Zugs fertig ist. Ist die Zeit um, macht das System den Zug für dich und zeigt ihn an. Konntest du werfen und hast die Zeit verstreichen lassen, trifft ein Blitz deine eigene Wurf-Figur und sie fliegt zurück nach Hause. Nur bei einer 6 darf man nochmal würfeln.'
+    ludo: 'Würfeln und Figuren ziehen: Mit einer 6 kommt eine Figur aus dem Haus aufs farbige Einstiegsfeld, dann geht es im Kreis über die 40 Felder des Kreuzbretts. Wer auf ein Feld mit einer fremden Figur zieht, packt sie und wirft sie zurück in ihr Haus. Auf jeder Seite gibt es einen Safe-Punkt (Schild): Dort und auf den farbigen Startfeldern wird man nicht geworfen. Mehrere eigene Figuren dürfen zusammen auf dem eigenen Farb-Start stehen. Nach einer vollen Runde biegt die Figur in ihre farbige Zielreihe zur Mitte ab. Wer zuerst alle 4 Figuren im Ziel hat, gewinnt. Werfen ist Pflicht: Kannst du eine fremde Figur werfen, musst du das tun – dann sind nur die Wurf-Figuren ziehbar. Pro Zug (Würfeln und Ziehen) hast du 10 Sekunden, der Countdown ist sichtbar und startet erst, wenn die Animation des vorigen Zugs fertig ist. Ist die Zeit um, macht das System den Zug für dich und zeigt ihn an. Konntest du werfen und hast die Zeit verstreichen lassen, trifft ein Blitz deine eigene Wurf-Figur und sie fliegt zurück nach Hause. Nur bei einer 6 darf man nochmal würfeln. Alle Animationen laufen nacheinander: erst Würfel, dann Figur, dann Arschtritt, Flug und Bildschirm-Scherben – der nächste würfelt erst, wenn alles fertig ist, und der 10-s-Countdown startet erst dann. In der 3D-Ansicht steht das Brett als WebGL-Brett im UE5-Look da (Glas, Neon-Licht, Schatten, Reflexion); ohne WebGL oder in 2D-Ansicht läuft dasselbe Spiel als 2D-Brett.'
   };
 
   // Snapshot 64 (1831-1840): Kurzregel je Spiel fuer die
   // Start-Karten (erste Spiele klar zeigen/erklaeren); die
   // ausfuehrliche Regel bleibt in RULES + Detail-Ansicht.
   var SHORT = {
-    ludo: 'Würfeln, mit 6 raus, Figuren ins Ziel bringen – Werfen ist Pflicht (Arschtritt!), 10-s-Countdown pro Zug, sonst Systemzug oder Blitz, Safe-Punkte schützen.',
+    ludo: 'Würfeln, mit 6 raus, Figuren ins Ziel bringen – Werfen ist Pflicht (Arschtritt!), 10-s-Countdown pro Zug, sonst Systemzug oder Blitz, Safe-Punkte schützen, Animationen nacheinander, UE5-WebGL-Brett oder 2D-Fallback.',
     'vier-gewinnt': 'Stein in eine Spalte werfen – 4 in einer Reihe gewinnt.',
     'tic-tac-toe': 'X oder O setzen – 3 in einer Reihe gewinnt.',
     kniffel: '5 Würfel, 3 Würfe, Punkte in 13 Kategorien eintragen.',
@@ -4943,6 +4961,13 @@
       ludoClock106.firedKey = ''; ludoClock106.polledKey = '';
     }
     if (typeof ludoFxCleanup106 === 'function') ludoFxCleanup106();
+    // Snapshot 107: Animations-Queue + WebGL des alten Raums
+    // stoppen, kein Geist-Zug/Blitz im neuen Raum.
+    if (typeof animQ107 !== 'undefined' && animQ107) animQ107.clear();
+    if (typeof mensch3d107 !== 'undefined' && mensch3d107)
+      mensch3d107.reset();
+    if (typeof ludoWinnerSeat107 !== 'undefined')
+      ludoWinnerSeat107 = null;
     if (typeof quizTimer !== 'undefined' && quizTimer) {
       if (quizTimer.interval) clearInterval(quizTimer.interval);
       quizTimer.interval = null; quizTimer.endsAt = 0;
@@ -5452,6 +5477,132 @@
   // Morph fuer die Figur des neuen Raums wiederverwendet,
   // altes Intervall setzte sonst left/top auf alte Schritte).
   var ludoAnimTimers85 = [];
+  // Snapshot 107: WebGL-Modul (mensch3d107.js, laedt vor
+  // games.js) + Animations-Queue fuer den 2D/CSS-Fallback.
+  // Fehlt das Modul, laeuft dieselbe Reihenfolge ueber eine
+  // kleine eingebaute Queue (nie zwei Animationen zugleich).
+  var mensch3d107 = window.FlivantoMensch3D107 || null;
+  var animQ107 = mensch3d107 ? mensch3d107.createQueue()
+    : (function () {
+        var jobs = [], running = null, endsAt = 0, timer = null;
+        function pump() {
+          if (running || !jobs.length) return;
+          running = jobs.shift();
+          try { if (running.run) running.run(); } catch (e) {}
+          if (running.ms <= 0) { running = null; pump(); return; }
+          timer = setTimeout(function () {
+            timer = null; running = null;
+            if (!jobs.length) endsAt = 0;
+            pump();
+          }, running.ms);
+        }
+        return {
+          enqueue: function (name, ms, run) {
+            ms = Math.max(0, Math.round(Number(ms) || 0));
+            var t = Date.now();
+            endsAt = Math.max(t, endsAt || t) + ms;
+            jobs.push({ name: name, ms: ms, run: run });
+            pump();
+            return Math.max(0, endsAt - t);
+          },
+          busy: function () { return !!running || jobs.length > 0; },
+          remainingMs: function () {
+            return endsAt ? Math.max(0, endsAt - Date.now()) : 0; },
+          clear: function () {
+            jobs = []; running = null; endsAt = 0;
+            if (timer) clearTimeout(timer); timer = null;
+          }
+        };
+      })();
+  var DUR107 = mensch3d107 ? mensch3d107.DUR
+    : { dice: 980, hopStep: 240, enter: 550, kick: 780,
+        fly: 1050, shatter: 1500, blitz: 650, cheer: 900,
+        confetti: 1800 };
+  function queueRemaining107() {
+    var ms = animQ107.remainingMs();
+    if (mensch3d107)
+      ms = Math.max(ms, mensch3d107.queueState().remainingMs);
+    return ms;
+  }
+  function enqueueDom107(name, ms, run) {
+    return animQ107.enqueue(name, reducedMotion() ? 0 : ms, run);
+  }
+  // Snapshot 107: Animations-Plan aus dem Stand-Wechsel -
+  // strikt nacheinander, Summe = Sperrzeit fuer den naechsten
+  // Wurf + Countdown-Start. Gleiche Rechnung wie im WebGL-
+  // Modul (planSteps), damit Sperre und Bild zusammenpassen.
+  var ludoWinnerSeat107 = null;
+  function ludoChanges107(st, pendingBlitz) {
+    var changes = [];
+    (st.players || []).forEach(function (pl) {
+      ((st.tokens || {})[pl.seat] || []).forEach(function (pos, ti) {
+        var before = prevTokens[pl.seat + ':' + ti];
+        if (before != null && before !== pos)
+          changes.push({ seat: pl.seat, pi: (st.players || [])
+            .findIndex(function (p2) { return p2.seat === pl.seat; }),
+            ti: ti, from: before, to: pos });
+      });
+    });
+    var victims = changes.filter(function (ch) {
+      return ch.to === -1 && ch.from >= 0 &&
+        !(pendingBlitz &&
+          String(pendingBlitz.seat) === String(ch.seat) &&
+          pendingBlitz.token === ch.ti);
+    });
+    var moves = changes.filter(function (ch) {
+      return victims.indexOf(ch) < 0 &&
+        !(pendingBlitz &&
+          String(pendingBlitz.seat) === String(ch.seat) &&
+          pendingBlitz.token === ch.ti && ch.to === -1);
+    });
+    var lm = st.last_move || (st.ludo && st.ludo.last_move);
+    moves.sort(function (a, b) {
+      var aAtk = lm && String(lm.seat) === String(a.seat) &&
+        lm.token === a.ti ? 0 : 1;
+      var bAtk = lm && String(lm.seat) === String(b.seat) &&
+        lm.token === b.ti ? 0 : 1;
+      return aAtk - bAtk;
+    });
+    return { changes: changes, moves: moves, victims: victims };
+  }
+  function ludoPlan107(room, st, diceHist, pendingBlitz) {
+    var ch = ludoChanges107(st, pendingBlitz);
+    var winner = safeWinner98(room, st);
+    var newWinner = !!(winner && room.status === 'finished' &&
+      String(winner.seat) !== String(ludoWinnerSeat107));
+    if (winner) ludoWinnerSeat107 = winner.seat;
+    var cheer = ch.moves.some(function (m) {
+      return m.from < 40 && m.to >= 40; }) || newWinner;
+    var input = {
+      dice: !!(diceHist && diceHist.justRolledSeat),
+      blitz: !!pendingBlitz,
+      moves: ch.moves.map(function (m) {
+        return { enter: m.from === -1,
+          steps: Math.max(1, m.to - m.from) }; }),
+      captures: ch.victims.length, cheer: cheer,
+      confetti: newWinner, reduced: reducedMotion()
+    };
+    var plan = mensch3d107 ? mensch3d107.planSteps(input)
+      : { steps: [], ms: 0 };
+    if (!mensch3d107) {
+      // Eingebaute Ersatz-Rechnung, gleiche Reihenfolge/Dauern.
+      var ms = 0;
+      if (input.dice) ms += DUR107.dice;
+      if (input.blitz) ms += DUR107.blitz + DUR107.fly;
+      input.moves.forEach(function (m) {
+        ms += m.enter ? DUR107.enter : m.steps * DUR107.hopStep; });
+      if (input.captures)
+        ms += DUR107.kick + input.captures * DUR107.fly +
+          DUR107.shatter;
+      if (input.cheer) ms += DUR107.cheer;
+      if (input.confetti) ms += DUR107.confetti;
+      plan = { steps: [], ms: input.reduced ? 0 : ms };
+    }
+    plan.changes107 = ch;
+    plan.newWinner107 = newWinner;
+    plan.cheer107 = cheer;
+    return plan;
+  }
   function ludoTurnAnimMs(st, diceHist) {
     if (!st || !st.tokens || reducedMotion()) return 0;
     var ms = diceHist && diceHist.justRolledSeat ? 980 : 0;
@@ -5780,9 +5931,12 @@
     }
     ludoFx106.raf = requestAnimationFrame(frame);
   }
-  // Blitz trifft eine Figur: Vollbild-Blitz + Bolt auf die
-  // Figur, sie fliegt danach im Bogen nach Hause (WAAPI).
-  function blitzStrike106(box, seat, tokenIdx, pi, fromPos) {
+  // Blitz trifft eine Figur: erst Vollbild-Blitz + Bolt
+  // (Phase 'bolt'), ERST DANACH fliegt sie im Bogen nach
+  // Hause (Phase 'fly', WAAPI). Snapshot 107: die Queue
+  // ruft beide Phasen strikt nacheinander auf, nie zugleich.
+  // Ohne Phase (alter Aufruf) laufen beide wie bisher.
+  function blitzStrike106(box, seat, tokenIdx, pi, fromPos, phase107) {
     var tok = box && box.querySelector
       ? box.querySelector('.ludo-token[data-seat="' +
           selAttr(seat) + '"][data-token="' + tokenIdx + '"]')
@@ -5795,7 +5949,7 @@
       cx = rect.left + rect.width / 2;
       cy = rect.top + rect.height / 2;
     }
-    if (!reducedMotion()) {
+    if (phase107 !== 'fly' && !reducedMotion()) {
       var bolt = document.createElement('span');
       bolt.className = 'blitz106';
       bolt.setAttribute('aria-hidden', 'true');
@@ -5810,7 +5964,7 @@
       ludoAnimTimers85.push(setTimeout(function () {
         if (bolt.remove) bolt.remove(); }, 650));
     }
-    if (!tok) return;
+    if (!tok || phase107 === 'bolt') return;
     tok.classList.add('blitz-hit106');
     var pawn = tok.querySelector && tok.querySelector('.pawn3d');
     if (pawn) pawn.classList.add('tumble');
@@ -5830,13 +5984,14 @@
           offset: 0.62 },
         { left: tp[0] + '%', top: tp[1] + '%',
           transform: 'translate(-50%,-82%) translateZ(26px) scale(1) rotate(360deg)' }
-      ], { duration: 1050, delay: 280, easing: 'ease-in-out',
+      ], { duration: 1050, delay: phase107 === 'fly' ? 0 : 280,
+        easing: 'ease-in-out',
         fill: 'backwards' });
     }
     ludoAnimTimers85.push(setTimeout(function () {
       tok.classList.remove('blitz-hit106');
       if (pawn) pawn.classList.remove('tumble');
-    }, reducedMotion() ? 700 : 1450));
+    }, reducedMotion() ? 60 : phase107 === 'fly' ? 1050 : 1450));
   }
   function reducedMotion() {
     return window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -5862,21 +6017,27 @@
       '<span class="viewtoggle" role="group" aria-label="Ansicht wählen: 3D von oben oder 2D von oben">' +
       '<button type="button" class="detailbtn viewbtn' + (ludoViewMode === '3d' ? ' on' : '') +
       '" data-ludo-view="3d" data-focus-key="ludo-view-3d" aria-pressed="' + (ludoViewMode === '3d') +
-      '">🧊 3D von oben</button>' +
+      '">🧊 UE5-3D</button>' +
       '<button type="button" class="detailbtn viewbtn' + (ludoViewMode === '2d' ? ' on' : '') +
       '" data-ludo-view="2d" data-focus-key="ludo-view-2d" aria-pressed="' + (ludoViewMode === '2d') +
       '">⬜ 2D von oben</button></span>' +
       '<label>Zoom <input type="range" min="80" max="130" step="5" value="' +
       Math.round(ludoZoom * 100) + '" data-ludo-zoom="1" data-focus-key="ludo-zoom" aria-label="Brett-Zoom"></label>' +
       '<button type="button" class="detailbtn" data-board-reset="1" data-focus-key="board-reset">Ansicht zurück</button>' +
-      '<span data-ludo-viewhint="1">' + (ludoViewMode === '3d'
-        ? 'Brett ziehen = Neigung, bei Zoom schieben, zwei Finger = zoomen'
-        : 'Flach von oben, bei Zoom Brett schieben, zwei Finger = zoomen') + '</span></div>';
+      '<span data-ludo-viewhint="1">' + ludoViewHint107() + '</span></div>';
+  }
+  function ludoViewHint107() {
+    if (ludoViewMode !== '3d')
+      return 'Flach von oben (2D), bei Zoom Brett schieben, zwei Finger = zoomen';
+    return mensch3d107 && mensch3d107.supported()
+      ? 'UE5-3D (WebGL): Figur/Ziel/Würfel antippen, Brett ziehen = Neigung, zwei Finger = zoomen'
+      : 'WebGL fehlt hier – 3D/CSS-Brett als Fallback, Brett ziehen = Neigung';
   }
   function boardWrap(inner, label, kind) {
     if (kind === 'ludo') {
       return ludoViewControls() +
         '<div class="board3d-scene view-' + ludoViewMode + '" data-view-kind="ludo">' +
+        '<div class="mensch3d107-wrap" data-mensch3d107="1" aria-hidden="true"></div>' +
         '<div class="board3d view-' + ludoViewMode + '" data-board3d="1" style="--tilt:' +
         (ludoViewMode === '3d' ? ludoTilt : 0) + 'deg;transform:' + ludoTransform() + '">' +
         inner + '</div></div>';
@@ -5911,9 +6072,9 @@
     var z = box.querySelector('[data-ludo-zoom]');
     if (z && document.activeElement !== z) z.value = Math.round(ludoZoom * 100);
     var hint = box.querySelector('[data-ludo-viewhint]');
-    if (hint) setText(hint, ludoViewMode === '3d'
-      ? 'Brett ziehen = Neigung, bei Zoom schieben, zwei Finger = zoomen'
-      : 'Flach von oben, bei Zoom Brett schieben, zwei Finger = zoomen');
+    if (hint) setText(hint, ludoViewHint107());
+    if (mensch3d107) mensch3d107.setView({ mode: ludoViewMode,
+      tilt: ludoTilt, zoom: ludoZoom, panX: ludoPanX, panY: ludoPanY });
   }
   function setLudoViewMode(mode, box) {
     if (mode !== '3d' && mode !== '2d') return;
@@ -9486,6 +9647,28 @@
             ? blitzFrom106 : 0 };
       }
     }
+    // Snapshot 107: Animations-Queue-Plan (strikt
+    // nacheinander). Sperre reicht bis zum Queue-Ende:
+    // anderer wuerfelt/zieht erst danach, lokaler 10-s-
+    // Countdown startet erst ab dann (endsAt unten nutzt
+    // ludoRollLockUntil). Laeuft die Queue schon (Bot-Zug
+    // kam per Poll dazu), haengt sich der neue Plan hinten
+    // an statt parallel zu starten.
+    var plan107 = ludoPlan107(room, st, diceHist, pendingBlitz106);
+    if (plan107.ms > 0 || queueRemaining107() > 0) {
+      ludoRollLockUntil = Math.max(ludoRollLockUntil,
+        Date.now() + queueRemaining107() + plan107.ms);
+      rollLocked69 = Date.now() < ludoRollLockUntil;
+      if (rollLocked69 && room.status === 'playing') {
+        if (ludoRollLockTimer) clearTimeout(ludoRollLockTimer);
+        var lockRoom107 = String(room.id);
+        ludoRollLockTimer = setTimeout(function () {
+          ludoRollLockTimer = null;
+          if (currentRoom && String(currentRoom.id) === lockRoom107)
+            renderRoom();
+        }, Math.max(30, ludoRollLockUntil - Date.now() + 30));
+      }
+    }
     // Countdown schaerfen: Server-Deadline zuerst, sonst lokal
     // 10 s ab Animations-Ende (niemand verliert Zeit, waehrend
     // der vorige Zug noch fliegt). Poll setzt ihn nie zurueck.
@@ -9577,8 +9760,29 @@
             renderRoom();
             var myPi106 = (st.players || []).findIndex(function (pl) {
               return String(pl.seat) === String(room.mySeat); });
-            blitzStrike106($('gameActions'), room.mySeat,
-              cap106.token, myPi106 >= 0 ? myPi106 : 0, cap106.from);
+            // Snapshot 107: Blitz, dann Flug, dann erst der
+            // Auto-Zug - strikt nacheinander in der Queue
+            // (WebGL oder 2D-Fallback, nie zeitgleich).
+            var blitzWait107;
+            if (mensch3d107 && mensch3d107.active()) {
+              blitzWait107 = mensch3d107.blitzLocal({
+                seat: room.mySeat, token: cap106.token,
+                pi: myPi106 >= 0 ? myPi106 : 0, from: cap106.from });
+            } else {
+              enqueueDom107('blitz', DUR107.blitz, function () {
+                blitzStrike106($('gameActions'), room.mySeat,
+                  cap106.token, myPi106 >= 0 ? myPi106 : 0,
+                  cap106.from, 'bolt');
+              });
+              blitzWait107 = enqueueDom107('blitz-fly', DUR107.fly,
+                function () {
+                  blitzStrike106($('gameActions'), room.mySeat,
+                    cap106.token, myPi106 >= 0 ? myPi106 : 0,
+                    cap106.from, 'fly');
+                });
+            }
+            ludoRollLockUntil = Math.max(ludoRollLockUntil,
+              Date.now() + blitzWait107);
             if (pick106) {
               var pickAction106 = pick106.action;
               var pickRoom106 = ctx106.roomId;
@@ -9587,7 +9791,7 @@
                     String(currentRoom.id) === pickRoom106 &&
                     !roomBusy)
                   sendGameAction(pickAction106);
-              }, reducedMotion() ? 750 : 1500));
+              }, reducedMotion() ? 60 : blitzWait107 + 40));
             }
             return true;
           }
@@ -9806,7 +10010,11 @@
       if (rollingDice106 && rollingDice106.dataset &&
           Number(rollingDice106.dataset.rollingUntil106) > Date.now())
         return; // Wuerfel rollt noch - erst landen lassen
-      if (!reducedMotion()) {
+      // Snapshot 107: Im UE5-WebGL rollt der Glas-Wuerfel in
+      // der Queue, sobald das Server-Ergebnis da ist (keine
+      // parallele DOM-Animation davor). 2D-Fallback wie bisher.
+      if (!reducedMotion() &&
+          !(mensch3d107 && mensch3d107.active())) {
         var myDice = box.querySelector('[data-dice-seat="' + selAttr(room.mySeat) + '"] .dice3d');
         if (myDice) restartRolling85(myDice);
       }
@@ -9857,17 +10065,9 @@
           d._diceDrag80 = null;
       });
     });
-    if (pendingBlitz106)
-      blitzStrike106(box, pendingBlitz106.seat,
-        pendingBlitz106.token, pendingBlitz106.pi,
-        pendingBlitz106.from);
-    // Neuer echter Wurf (auch Bot): genau dieser Spieler-Wuerfel
-    // rollt sichtbar und zeigt dann das Server-Ergebnis.
-    if (diceHist.justRolledSeat && !reducedMotion()) {
-      var rolled = box.querySelector(
-        '[data-dice-seat="' + selAttr(diceHist.justRolledSeat) + '"] .dice3d');
-      if (rolled) restartRolling85(rolled);
-    }
+    // Snapshot 107: Blitz/Wuerfel/Figuren laufen unten in
+    // der Animations-Queue (strikt nacheinander), nicht mehr
+    // hier parallel zum Rest.
     function moveToken(ti) {
       if (roomBusy || Date.now() < ludoRollLockUntil) return;
       if (mustCapture106 && captureTokens106.indexOf(ti) < 0) {
@@ -9933,33 +10133,176 @@
         tok.classList.remove('dragging'); tok.style.transform = '';
       });
     });
-    // Figuren-Animationen aus dem echten Stand-Wechsel:
-    // Schritt fuer Schritt huepfen, Rauskommen aus dem Haus,
-    // Schlagen-Flug zurueck ins Haus, Ziel-Jubel.
-    if (st.tokens && !reducedMotion()) {
+    // Snapshot 107: ALLE Mensch-Animationen strikt
+    // NACHEINANDER ueber die Animations-Queue, nie zeitgleich:
+    // Wuerfel -> Blitz -> Flug nach Hause -> Hopfen (Angreifer
+    // zuerst) -> Arschtritt -> Opfer-Flug -> ganzer Bildschirm
+    // zerbricht (Scherben fallen) -> Jubel -> Konfetti.
+    // UE5-3D (WebGL) spielt sie im Modul ab, 2D/CSS-Fallback
+    // hier im DOM - gleiche Reihenfolge, gleiche Dauern,
+    // Sperre + 10-s-Countdown haengen am Queue-Ende (oben).
+    var sync107 = { active: false, ms: 0 };
+    if (mensch3d107 && st.tokens) {
+      var diceSeat107 = diceHist.justRolledSeat || st.turn_seat;
+      var dicePi107 = (st.players || []).findIndex(function (pl) {
+        return String(pl.seat) === String(diceSeat107); });
+      var dests107 = [];
+      if (typeof canMove !== 'undefined' && canMove && myIdx >= 0) {
+        var myToks107 = (st.tokens || {})[room.mySeat] || [];
+        canMove.forEach(function (ti107) {
+          var pos107 = myToks107[ti107];
+          var destPos107 = pos107 === -1 ? 0 : pos107 + (diceVal || 0);
+          var capture107 = false;
+          if (destPos107 >= 0 && destPos107 < 40 &&
+              !ludoSafeKind86(myIdx, destPos107)) {
+            var abs107 = ludoAbs86(myIdx, destPos107);
+            (st.players || []).forEach(function (p3, pi5) {
+              if (pi5 === myIdx || p3.left) return;
+              ((st.tokens || {})[p3.seat] || []).forEach(function (pos3) {
+                if (pos3 >= 0 && pos3 < 40 &&
+                    ludoAbs86(pi5, pos3) === abs107) capture107 = true;
+              });
+            });
+          }
+          dests107.push({ token: ti107,
+            xy: ludoXY(myIdx, destPos107, ti107),
+            capture: capture107,
+            safe: !!ludoSafeKind86(myIdx, destPos107) });
+        });
+      }
+      sync107 = mensch3d107.sync({
+        box: box, roomId: room.id,
+        players: (st.players || []).map(function (pl, pi) {
+          return { seat: pl.seat, pi: pi }; }),
+        tokens: st.tokens, mySeat: room.mySeat,
+        canMove: typeof canMove !== 'undefined' && canMove ? canMove : [],
+        selected: selectedLudoToken, dests: dests107,
+        diceValue: diceHist.justRolledSeat
+          ? diceHist.bySeat[diceHist.justRolledSeat]
+          : (diceVal || null),
+        dicePi: dicePi107 >= 0 ? dicePi107 : 0,
+        justRolledSeat: diceHist.justRolledSeat,
+        lastMove: st.last_move || (st.ludo && st.ludo.last_move),
+        blitz: pendingBlitz106,
+        winnerSeat: winner && room.status === 'finished'
+          ? winner.seat : null,
+        view: { mode: ludoViewMode, tilt: ludoTilt, zoom: ludoZoom,
+          panX: ludoPanX, panY: ludoPanY },
+        reduced: reducedMotion(), colors: PLAYER_COLORS,
+        xyFn: ludoXY, stackFn: ludoStackOffset86,
+        trackXY: LUDO_TRACK, homeXY: LUDO_HOME,
+        safePoints: LUDO_SAFE86,
+        canRollMine: canRoll,
+        fx: { shatter: screenShatter106 },
+        onTokenTap: function (ti) {
+          if (selectedLudoToken === ti) { moveToken(ti); return; }
+          selectedLudoToken = ti;
+          renderRoom();
+        },
+        onDestTap: function (ti) { moveToken(ti); },
+        onDiceTap: function () { doRoll(); }
+      });
+      if (sync107.ms > 0)
+        ludoRollLockUntil = Math.max(ludoRollLockUntil,
+          Date.now() + sync107.ms);
+    }
+    if (st.tokens) {
+      // Stand merken, egal welcher Pfad animiert.
       box.querySelectorAll('.ludo-token').forEach(function (tok) {
-        var key = tok.dataset.seat + ':' + tok.dataset.token;
-        var now = Number(tok.dataset.pos), before = prevTokens[key];
-        var pawn = tok.querySelector('.pawn3d');
-        if (before != null && before !== now) {
-          var pi = (st.players || []).findIndex(function (pl) { return pl.seat === tok.dataset.seat; });
-          var ti2 = Number(tok.dataset.token), steps = [], pp;
-          if (now === -1 && before >= 0) {
-            // Snapshot 106: Werfen als Arschtritt in echter
-            // Reihenfolge - Angreifer hoppt erst an (grabAt86),
-            // holt mit dem Bein aus und tritt das Opfer per
-            // Arschtritt ins Haus; beim Tritt zerbricht der
-            // ganze Bildschirm, Scherben fallen herunter
-            // (Canvas-Vollbild, Reduced Motion: statischer Riss).
-            var lm85 = st.last_move || (st.ludo && st.ludo.last_move);
-            var board85 = tok.closest ? tok.closest('.ludo-board') : null;
-            var atkSteps86 = lm85 && lm85.from != null && lm85.to != null
-              ? (lm85.from === -1 ? 1 : Math.max(1, lm85.to - lm85.from)) : 0;
-            var grabAt86 = atkSteps86 * 240 + 120;
-            var kickAt106 = grabAt86 + 220; // Tritt trifft
-            var fp = ludoPct(ludoXY(pi, before, ti2));
-            var tp2 = ludoPct(ludoXY(pi, -1, ti2));
+        prevTokens[tok.dataset.seat + ':' + tok.dataset.token] =
+          Number(tok.dataset.pos);
+      });
+    }
+    if (!sync107.active && st.tokens) {
+      // ---- 2D/CSS-Fallback: dieselbe Queue-Reihenfolge ----
+      var ch107 = plan107.changes107;
+      function tokEl107(seat, ti) {
+        return box.querySelector('.ludo-token[data-seat="' +
+          selAttr(seat) + '"][data-token="' + ti + '"]');
+      }
+      if (diceHist.justRolledSeat)
+        enqueueDom107('dice', DUR107.dice, function () {
+          if (reducedMotion()) return;
+          var rolled = box.querySelector('[data-dice-seat="' +
+            selAttr(diceHist.justRolledSeat) + '"] .dice3d');
+          if (rolled) restartRolling85(rolled);
+        });
+      if (pendingBlitz106) {
+        enqueueDom107('blitz', DUR107.blitz, function () {
+          blitzStrike106(box, pendingBlitz106.seat,
+            pendingBlitz106.token, pendingBlitz106.pi,
+            pendingBlitz106.from, 'bolt');
+        });
+        enqueueDom107('blitz-fly', DUR107.fly, function () {
+          blitzStrike106(box, pendingBlitz106.seat,
+            pendingBlitz106.token, pendingBlitz106.pi,
+            pendingBlitz106.from, 'fly');
+        });
+      }
+      ch107.moves.forEach(function (m107) {
+        var ms107 = m107.enter || m107.from === -1 ? DUR107.enter
+          : Math.max(1, m107.to - m107.from) * DUR107.hopStep;
+        enqueueDom107('hop', ms107, function () {
+          var tok = tokEl107(m107.seat, m107.ti);
+          if (!tok || reducedMotion()) return;
+          var pawn = tok.querySelector('.pawn3d');
+          var steps = [], pp;
+          if (m107.from === -1) { steps = [0]; tok.classList.add('entering'); }
+          else for (pp = m107.from + 1; pp <= m107.to; pp++) steps.push(pp);
+          var idx = 0;
+          var startPct = ludoPct(ludoXY(m107.pi, m107.from, m107.ti));
+          var finalLeft = tok.style.left, finalTop = tok.style.top;
+          tok.style.left = startPct[0] + '%';
+          tok.style.top = startPct[1] + '%';
+          tok.classList.add('hopping');
+          var iv = setInterval(function () {
+            if (idx >= steps.length || !tok.isConnected) {
+              clearInterval(iv);
+              tok.classList.remove('hopping');
+              tok.classList.remove('entering');
+              if (finalLeft) tok.style.left = finalLeft;
+              if (finalTop) tok.style.top = finalTop;
+              if (pawn) pawn.classList.remove('hop');
+              return;
+            }
+            var pct = ludoPct(ludoXY(m107.pi, steps[idx++], m107.ti));
+            tok.style.left = pct[0] + '%';
+            tok.style.top = pct[1] + '%';
+            if (pawn) {
+              pawn.classList.remove('hop');
+              void pawn.offsetWidth;
+              pawn.classList.add('hop');
+            }
+          }, DUR107.hopStep);
+          ludoAnimTimers85.push(iv);
+        });
+      });
+      if (ch107.victims.length) {
+        // Arschtritt: Angreifer holt aus und tritt (eigenes
+        // Queue-Stueck, Opfer steht noch), erst danach fliegt
+        // das Opfer, erst danach zerbricht der Bildschirm.
+        enqueueDom107('kick', DUR107.kick, function () {
+          if (reducedMotion()) return;
+          var atkMove = ch107.moves[0];
+          var atk = atkMove && tokEl107(atkMove.seat, atkMove.ti);
+          if (atk) {
+            atk.classList.add('grabbing85');
+            atk.classList.add('kicking106');
+            ludoAnimTimers85.push(setTimeout(function () {
+              atk.classList.remove('grabbing85');
+              atk.classList.remove('kicking106');
+            }, DUR107.kick));
+          }
+        });
+        ch107.victims.forEach(function (v107) {
+          enqueueDom107('victim-fly', DUR107.fly, function () {
+            var tok = tokEl107(v107.seat, v107.ti);
+            if (!tok || reducedMotion()) return;
+            var pawn = tok.querySelector('.pawn3d');
+            var fp = ludoPct(ludoXY(v107.pi, v107.from, v107.ti));
+            var tp = ludoPct(ludoXY(v107.pi, -1, v107.ti));
             tok.classList.add('captured');
+            if (pawn) pawn.classList.add('tumble');
             if (tok.animate) {
               tok.animate([
                 { left: fp[0] + '%', top: fp[1] + '%',
@@ -9967,137 +10310,93 @@
                 { left: fp[0] + '%', top: fp[1] + '%',
                   transform: 'translate(-50%,-82%) translateZ(26px) scale(1.12,.82) rotate(-8deg)',
                   offset: 0.12 },
-                { left: (fp[0] + (tp2[0] - fp[0]) * 0.3) + '%',
-                  top: (Math.min(fp[1], tp2[1]) - 9) + '%',
+                { left: (fp[0] + (tp[0] - fp[0]) * 0.3) + '%',
+                  top: (Math.min(fp[1], tp[1]) - 9) + '%',
                   transform: 'translate(-50%,-82%) translateZ(140px) scale(1.35) rotate(150deg)',
                   offset: 0.45 },
-                { left: ((fp[0] + tp2[0]) / 2) + '%',
-                  top: (Math.min(fp[1], tp2[1]) - 7) + '%',
+                { left: ((fp[0] + tp[0]) / 2) + '%',
+                  top: (Math.min(fp[1], tp[1]) - 7) + '%',
                   transform: 'translate(-50%,-82%) translateZ(130px) scale(1.3) rotate(270deg)',
                   offset: 0.68 },
-                { left: tp2[0] + '%', top: tp2[1] + '%',
+                { left: tp[0] + '%', top: tp[1] + '%',
                   transform: 'translate(-50%,-82%) translateZ(26px) scale(1.1,.85) rotate(360deg)',
                   offset: 0.92 },
-                { left: tp2[0] + '%', top: tp2[1] + '%',
+                { left: tp[0] + '%', top: tp[1] + '%',
                   transform: 'translate(-50%,-82%) translateZ(26px) scale(1,1) rotate(360deg)' }
-              ], { duration: 1050, delay: kickAt106,
-                easing: 'cubic-bezier(.25,.7,.35,1)',
-                fill: 'backwards' });
+              ], { duration: DUR107.fly,
+                easing: 'cubic-bezier(.25,.7,.35,1)', fill: 'backwards' });
             } else {
               tok.style.left = fp[0] + '%'; tok.style.top = fp[1] + '%';
               ludoAnimTimers85.push(setTimeout(function () {
-                tok.style.left = tp2[0] + '%'; tok.style.top = tp2[1] + '%';
-              }, kickAt106 + 350));
+                tok.style.left = tp[0] + '%'; tok.style.top = tp[1] + '%';
+              }, 350));
             }
-            ludoAnimTimers85.push(setTimeout(function () {
-              if (lm85 && lm85.seat != null && lm85.token != null) {
-                var atk85 = box.querySelector('.ludo-token[data-seat="' +
-                  selAttr(lm85.seat) + '"][data-token="' + lm85.token + '"]');
-                if (atk85) {
-                  atk85.classList.add('grabbing85');
-                  atk85.classList.add('kicking106');
-                  ludoAnimTimers85.push(setTimeout(function () {
-                    atk85.classList.remove('grabbing85');
-                    atk85.classList.remove('kicking106');
-                  }, 780));
-                }
-              }
-            }, grabAt86));
-            ludoAnimTimers85.push(setTimeout(function () {
-              if (pawn) pawn.classList.add('tumble');
-              if (board85) {
-                board85.classList.add('crack-shake85');
-                ludoAnimTimers85.push(setTimeout(function () {
-                  board85.classList.remove('crack-shake85');
-                }, 500));
-              }
-              // Ganzer Bildschirm zerbrechen, Scherben fallen
-              // vom Einschlagpunkt (Opfer-Position) herunter.
-              var hitX106 = null, hitY106 = null;
-              if (tok.getBoundingClientRect) {
-                var hitRect106 = tok.getBoundingClientRect();
-                hitX106 = hitRect106.left + hitRect106.width / 2;
-                hitY106 = hitRect106.top + hitRect106.height / 2;
-              }
-              screenShatter106(hitX106, hitY106);
-            }, kickAt106));
             ludoAnimTimers85.push(setTimeout(function () {
               tok.classList.remove('captured');
               if (pawn) pawn.classList.remove('tumble');
-            }, kickAt106 + 1150));
-          } else {
-            if (before === -1) { steps = [0]; tok.classList.add('entering'); }
-            else for (pp = before + 1; pp <= now; pp++) steps.push(pp);
-            var idx = 0;
-            var startPct = ludoPct(ludoXY(pi, before, ti2));
-            // Snapshot 86: Endplatz merken (Gruppenplatz auf
-            // Start/Safe), sonst blieb die Figur nach dem Hopfen
-            // auf der Feldmitte ueber den anderen stehen.
-            var finalLeft86 = tok.style.left, finalTop86 = tok.style.top;
-            tok.style.left = startPct[0] + '%';
-            tok.style.top = startPct[1] + '%';
-            tok.classList.add('hopping');
-            var iv = setInterval(function () {
-              if (idx >= steps.length || !tok.isConnected) {
-                clearInterval(iv);
-                tok.classList.remove('hopping');
-                tok.classList.remove('entering');
-                if (finalLeft86) tok.style.left = finalLeft86;
-                if (finalTop86) tok.style.top = finalTop86;
-                if (pawn) pawn.classList.remove('hop');
-                // Ziel-Jubel: Figur ist in der Zielreihe angekommen.
-                if (before < 40 && now >= 40 && pawn) {
-                  pawn.classList.add('cheer');
-                  ludoAnimTimers85.push(setTimeout(function () {
-                    pawn.classList.remove('cheer');
-                  }, 1500));
-                }
-                return;
-              }
-              var pct = ludoPct(ludoXY(pi, steps[idx++], ti2));
-              tok.style.left = pct[0] + '%';
-              tok.style.top = pct[1] + '%';
-              if (pawn) { // Huepfen je Schritt (Schatten schrumpft mit)
-                pawn.classList.remove('hop');
-                void pawn.offsetWidth;
-                pawn.classList.add('hop');
-              }
-            }, 240);
-            ludoAnimTimers85.push(iv);
+            }, DUR107.fly));
+          });
+        });
+        enqueueDom107('shatter', DUR107.shatter, function () {
+          // Ganzer Bildschirm zerbricht, Scherben fallen
+          // (Reduced Motion: nur statischer Riss, kein Fallen).
+          var v0 = ch107.victims[0];
+          var tok = v0 && tokEl107(v0.seat, v0.ti);
+          var board = tok && tok.closest
+            ? tok.closest('.ludo-board') : null;
+          if (board && !reducedMotion()) {
+            board.classList.add('crack-shake85');
+            ludoAnimTimers85.push(setTimeout(function () {
+              board.classList.remove('crack-shake85');
+            }, 500));
           }
-        }
-        prevTokens[key] = now;
-      });
-    } else if (st.tokens) {
-      box.querySelectorAll('.ludo-token').forEach(function (tok) {
-        prevTokens[tok.dataset.seat + ':' + tok.dataset.token] = Number(tok.dataset.pos);
-      });
-    }
-    if (winner && room.status === 'finished' && !reducedMotion()) {
-      var key2 = room.id + ':' + winner.seat;
-      if (confettiKey !== key2) {
-        confettiKey = key2;
-        // Ziel-Jubel aller Gewinner-Figuren.
-        box.querySelectorAll('.ludo-token[data-seat="' + selAttr(winner.seat) + '"] .pawn3d')
-          .forEach(function (pawn) {
+          var hitX = null, hitY = null;
+          if (tok && tok.getBoundingClientRect) {
+            var r = tok.getBoundingClientRect();
+            hitX = r.left + r.width / 2;
+            hitY = r.top + r.height / 2;
+          }
+          screenShatter106(hitX, hitY);
+        });
+      }
+      if (plan107.cheer107)
+        enqueueDom107('cheer', DUR107.cheer, function () {
+          if (reducedMotion()) return;
+          var targets = plan107.newWinner107 && winner
+            ? box.querySelectorAll('.ludo-token[data-seat="' +
+                selAttr(winner.seat) + '"] .pawn3d')
+            : ch107.moves.filter(function (m) {
+                return m.from < 40 && m.to >= 40;
+              }).map(function (m) {
+                var tok = tokEl107(m.seat, m.ti);
+                return tok && tok.querySelector('.pawn3d');
+              }).filter(Boolean);
+          targets.forEach(function (pawn) {
             pawn.classList.add('cheer');
             ludoAnimTimers85.push(setTimeout(function () {
               pawn.classList.remove('cheer');
-            }, 2400));
+            }, DUR107.cheer));
           });
-        var conf = document.createElement('div');
-        conf.className = 'confetti'; conf.setAttribute('aria-hidden', 'true');
-        for (var ci = 0; ci < 60; ci++) {
-          var piece = document.createElement('span');
-          piece.style.left = Math.random() * 100 + '%';
-          piece.style.background = PLAYER_COLORS[ci % 4];
-          piece.style.animationDelay = (Math.random() * 0.6) + 's';
-          conf.appendChild(piece);
-        }
-        document.body.appendChild(conf);
-        setTimeout(function () { conf.remove(); }, 3600);
-      }
+        });
+      if (plan107.newWinner107 && winner)
+        enqueueDom107('confetti', DUR107.confetti, function () {
+          if (reducedMotion()) return;
+          var conf = document.createElement('div');
+          conf.className = 'confetti';
+          conf.setAttribute('aria-hidden', 'true');
+          for (var ci = 0; ci < 60; ci++) {
+            var piece = document.createElement('span');
+            piece.style.left = Math.random() * 100 + '%';
+            piece.style.background = PLAYER_COLORS[ci % 4];
+            piece.style.animationDelay = (Math.random() * 0.6) + 's';
+            conf.appendChild(piece);
+          }
+          document.body.appendChild(conf);
+          setTimeout(function () { conf.remove(); }, DUR107.confetti);
+        });
     }
+    if (winner && room.status === 'finished')
+      confettiKey = room.id + ':' + winner.seat;
   }
   function actionBody(room, a, preset) {
     if (a.body && typeof a.body === 'object') return a.body;
@@ -12044,7 +12343,59 @@
       dice3d(4, false, false, 0).includes('data-end-x106') &&
       RULES.ludo.includes('Werfen ist Pflicht') &&
       RULES.ludo.includes('10 Sekunden');
-    var ok = catalogOk && games.length === 8 && ludoOk106 &&
+    // Snapshot 107: Queue strikt nacheinander (virtuelle Uhr),
+    // Plan-Reihenfolge, Wuerfel-Endlage = Server-Wert 1-6.
+    var ludoOk107 = false;
+    if (mensch3d107) {
+      var vt107 = 0, timers107 = [];
+      var q107 = mensch3d107.createQueue({
+        now: function () { return vt107; },
+        schedule: function (fn, ms) {
+          var id = { fn: fn, at: vt107 + ms };
+          timers107.push(id); return id;
+        },
+        cancel: function (id) {
+          timers107 = timers107.filter(function (t) { return t !== id; });
+        }
+      });
+      var order107 = [];
+      ['dice', 'hop', 'kick', 'victim-fly', 'shatter'].forEach(
+        function (name107, i107) {
+          q107.enqueue(name107, 100 * (i107 + 1), function () {
+            order107.push(name107 + '@' + vt107);
+          });
+        });
+      var guard107 = 0;
+      while (timers107.length && guard107++ < 50) {
+        timers107.sort(function (a, b) { return a.at - b.at; });
+        var next107 = timers107.shift();
+        vt107 = next107.at;
+        next107.fn();
+      }
+      var plan107t = mensch3d107.planSteps({ dice: true,
+        moves: [{ steps: 6 }], captures: 1, cheer: true });
+      var planBlitz107 = mensch3d107.planSteps({ blitz: true,
+        moves: [{ steps: 3 }] });
+      ludoOk107 =
+        order107.join(',') ===
+          'dice@0,hop@100,kick@300,victim-fly@600,shatter@1000' &&
+        !q107.busy() &&
+        plan107t.steps.map(function (x) { return x.name; }).join(',') ===
+          'dice,hop0,kick,victim-fly0,shatter,cheer' &&
+        plan107t.ms === DUR107.dice + 6 * DUR107.hopStep +
+          DUR107.kick + DUR107.fly + DUR107.shatter + DUR107.cheer &&
+        planBlitz107.steps.map(function (x) { return x.name; }).join(',') ===
+          'blitz,blitz-fly,hop0' &&
+        mensch3d107.planSteps({ dice: true, captures: 1,
+          reduced: true }).ms === 0 &&
+        [1, 2, 3, 4, 5, 6].every(function (v107) {
+          var r107 = mensch3d107.diceRot[v107];
+          return mensch3d107.diceTopValue(r107[0], r107[1], r107[2]) === v107;
+        }) &&
+        typeof mensch3d107.supported() === 'boolean' &&
+        RULES.ludo.includes('nacheinander');
+    }
+    var ok = catalogOk && games.length === 8 && ludoOk106 && ludoOk107 &&
       games[0].type === 'ludo' && games[1].type === 'vier-gewinnt' &&
       games[2].type === 'tic-tac-toe' && games[3].type === 'kniffel' &&
       games[4].type === 'mau-mau' && games[5].type === 'domino' &&
@@ -12059,7 +12410,9 @@
     return { ok: ok, count: games.length, roomOptions: roomOpts,
       track: LUDO_TRACK.length, home: homeFields.length, house: houseSlots.length,
       trackOk: trackOk, homeOk: homeOk, houseOk: houseOk, ludoOk86: ludoOk86,
-      ludoOk106: ludoOk106, turnSeconds106: LUDO_TURN_SECONDS106, c4Ok: c4Ok,
+      ludoOk106: ludoOk106, ludoOk107: ludoOk107,
+      webgl107: mensch3d107 ? mensch3d107.supported() : false,
+      turnSeconds106: LUDO_TURN_SECONDS106, c4Ok: c4Ok,
       c4Cols: C4_COLS, c4Rows: C4_ROWS, tttOk: tttOk, tttSize: TTT_SIZE,
       kniffelOk: kniffelOk, kniffelCats: KNIFFEL_CATS.length,
       mauOk: mauOk, mauCards: mauDeck.length,
@@ -12172,6 +12525,18 @@
       autoText: ludoClock106.autoText,
       serverTimer: ludoClock106.serverTimer }; },
     shatter106: screenShatter106, blitz106: blitzStrike106,
+    mensch3d107: mensch3d107 ? {
+      supported: mensch3d107.supported,
+      active: mensch3d107.active,
+      failed: mensch3d107.failed,
+      queueState: mensch3d107.queueState,
+      planSteps: mensch3d107.planSteps,
+      diceTopValue: mensch3d107.diceTopValue,
+      domQueue: function () {
+        return { busy: animQ107.busy(),
+          remainingMs: animQ107.remainingMs() }; },
+      plan107: ludoPlan107, changes107: ludoChanges107,
+      dur107: DUR107 } : null,
     clockSet106: function (endsAt) { ludoClock106.endsAt = endsAt; },
     diceHistory: function () { return ludoDiceHist; },
     ludoView: function () { return ludoViewMode; },
