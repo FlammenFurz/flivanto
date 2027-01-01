@@ -154,7 +154,7 @@
   function nameOf(p){ // 95: nur echte Strings, sonst crashte initial().trim()
     const n = typeof p?.display_name === 'string' && p.display_name.trim() ? p.display_name
       : typeof p?.username === 'string' && p.username.trim() ? p.username : '';
-    return n || 'Flivanto';
+    return (n || 'Flivanto').slice(0,80); // 102: kaputter Riesen-Name sprengt keine Kachel/Liste
   }
   // 93 100x: Zaehler vom Server nie als NaN/negativ anzeigen - ein
   // kaputter likes_count machte likesShown per Math.max(NaN) fuer die
@@ -596,8 +596,24 @@
     }finally{ state.premiumCheckBusy = false; }
   }
   function rememberIce(data){
+    // 102 (5612): ICE-Liste pruefen, bevor sie in RTCPeerConnection
+    // geht - ein kaputter Server-Stand (Riesenliste, Fremd-Schema,
+    // Nicht-Strings) liess den Konstruktor werfen und riss
+    // syncPeers/updateRoom/Poll mit. Nur stun/turn(s), max. 8.
     const servers = data?.ice_servers || data?.iceServers;
-    if(Array.isArray(servers) && servers.length) state.iceServers = servers;
+    if(!Array.isArray(servers)) return;
+    const clean = [];
+    for(const srv of servers.slice(0,8)){
+      if(!srv || typeof srv !== 'object') continue;
+      const urls = (Array.isArray(srv.urls) ? srv.urls : [srv.urls])
+        .filter(u=>typeof u === 'string' && /^(stun|turn|turns):[^\s]{1,300}$/.test(u)).slice(0,4);
+      if(!urls.length) continue;
+      const entry = {urls: urls.length === 1 ? urls[0] : urls};
+      if(typeof srv.username === 'string' && srv.username.length <= 200) entry.username = srv.username;
+      if(typeof srv.credential === 'string' && srv.credential.length <= 200) entry.credential = srv.credential;
+      clean.push(entry);
+    }
+    if(clean.length) state.iceServers = clean;
   }
 
   function mediaError(e){
@@ -1241,7 +1257,7 @@
       if(els.rejoinBtn){
         const show = !!state.currentLive && !state.room;
         els.rejoinBtn.hidden = !show;
-        if(show) els.rejoinBtn.textContent = state.currentLive.host_id && (state.currentLive.participants || []).some(x=>x.is_me && x.role==='host')
+        if(show) els.rejoinBtn.textContent = state.currentLive.host_id && (Array.isArray(state.currentLive.participants) ? state.currentLive.participants : []).some(x=>x?.is_me && x.role==='host') // 102
           ? '↩️ Zurück in mein Live' : '↩️ Zurück ins Live';
       }
       if(state.currentLive && !state.room && !state.busy) els.lobbyMessage.textContent = 'Du bist bereits in einem Live. Tippe auf „Zurück ins Live“.'; // Snapshot 82: s. oben
@@ -1276,7 +1292,7 @@
     if(els.rejoinBtn) setBusy(els.rejoinBtn,state.busy);
     els.roomCount.textContent = String(state.rooms.length);
     if(!state.rooms.length){ els.roomList.innerHTML = '<p class="empty">Gerade ist niemand live. Starte das erste Live.</p>'; return; }
-    els.roomList.innerHTML = state.rooms.map(room => {
+    els.roomList.innerHTML = state.rooms.slice(0,100).map(room => { // 102 Anzeige deckeln, Rest steht in der Zahl oben
       // Fehlt die Teilnehmerliste, ist die Zahl unbekannt – dann
       // ehrlich weglassen statt eine erfundene 0 anzuzeigen.
       const hasParts = Array.isArray(room.participants);
@@ -1285,7 +1301,7 @@
       const videoTxt = hasParts ? ' · ' + publishers(room).length + '/20 im Videochat' : '';
       const hostPerson = {display_name: room.host_display_name, username: room.host_username,
         avatar_url: room.host_avatar_url
-          || (room.participants || []).find(x=>x.role === 'host')?.avatar_url};
+          || (Array.isArray(room.participants) ? room.participants : []).find(x=>x?.role === 'host')?.avatar_url}; // 102 Nicht-Array crasht Lobby nicht
       return `
       <article class="room-card">
         ${avatarHtml(hostPerson,'player-avatar room-avatar')}
@@ -1305,7 +1321,7 @@
     // Viewer-Zeile doppelt bzw. der Host erschien als Gast.
     const rank = r => r === 'host' ? 3 : r === 'guest' ? 2 : r === 'viewer' ? 1 : 0;
     const byId = new Map();
-    for(const p of list){ const id = Number(p?.user_id); if(!(id > 0)) continue;
+    for(const p of list){ const id = Number(p?.user_id); if(!(Number.isSafeInteger(id) && id > 0)) continue; // 102 keine Riesen-ID-Kollisionen
       const old = byId.get(id);
       if(!old || rank(p.role) > rank(old.role)) byId.set(id,p); }
     return [...byId.values()];
@@ -1317,10 +1333,10 @@
     // Nur Host + erste 19 Gaeste senden; ein 20. Gast (kaputter/
     // alter Server-Stand) bleibt Zuschauer-artig ohne Sender-Tracks.
     if(!isPublisher()) return false;
-    const parts = state.room?.participants || [];
+    const parts = Array.isArray(state.room?.participants) ? state.room.participants : [];
     // Fehlt die eigene Zeile in der Liste, ist die Liste unvollstaendig
     // und darf den Host/Gast nicht stumm schalten.
-    if(parts.length && !parts.some(x=>Number(x.user_id) === Number(state.me?.user_id))) return true;
+    if(parts.length && !parts.some(x=>Number(x?.user_id) === Number(state.me?.user_id))) return true; // 102 Null-Zeile
     return cappedPublisherIds().has(Number(state.me?.user_id));
   }
   // Snapshot 73 (KI2, 2711): Host + max. 19 Gaeste gilt auch, wenn
@@ -1342,13 +1358,13 @@
   }
   function publishers(room = state.room){
     const hostId = Number(room?.host_id);
-    return capPeople(uniquePeople((room?.participants || []).filter(p=>p.publishing
-      && (['host','guest'].includes(p.role) || Number(p.user_id) === hostId))),room);
+    return capPeople(uniquePeople((Array.isArray(room?.participants) ? room.participants : []).filter(p=>p && typeof p === 'object' && p.publishing
+      && (['host','guest'].includes(p.role) || Number(p.user_id) === hostId))),room); // 102 Null-Zeile crasht Poll nicht
   }
   function players(room = state.room){
     const hostId = Number(room?.host_id);
-    return capPeople(uniquePeople((room?.participants || []).filter(p=>
-      ['host','guest'].includes(p.role) || Number(p.user_id) === hostId)),room);
+    return capPeople(uniquePeople((Array.isArray(room?.participants) ? room.participants : []).filter(p=>p && typeof p === 'object' &&
+      (['host','guest'].includes(p.role) || Number(p.user_id) === hostId))),room); // 102 s. publishers
   }
   function guestSlotsUsed(room = state.room){
     // Belegt ab Freigabe (role=guest, auch publishing=false). Der
@@ -1356,20 +1372,22 @@
     const hostId = Number(room?.host_id);
     // 4021: Erst deduplizieren (hoechste Rolle gewinnt) - eine alte
     // Gast-Doppelzeile des Hosts darf keinen der 19 Plaetze belegen.
-    const used = uniquePeople(room?.participants || []).filter(p=>p.role==='guest' && Number(p.user_id) !== hostId).length;
+    const used = uniquePeople(Array.isArray(room?.participants) ? room.participants : []).filter(p=>p.role==='guest' && Number(p.user_id) !== hostId).length; // 102
     // 2712: Laufende Annehmen-Klicks reservieren ihren Platz sofort,
     // sonst ueberbucht schnelles Antippen mehrerer Anfragen die 19,
     // weil guestSlotsUsed bis zum naechsten Poll den alten Stand sieht.
     const reserving = room === state.room
-      ? [...state.decideApproving].filter(id=>!uniquePeople(room?.participants || []).some(p=>p.role==='guest' && Number(p.user_id) === id)).length : 0;
+      ? [...state.decideApproving].filter(id=>!uniquePeople(Array.isArray(room?.participants) ? room.participants : []).some(p=>p.role==='guest' && Number(p.user_id) === id)).length : 0; // 102
     return used + reserving;
   }
   function viewers(room = state.room){
     // 2811: Wer Host/Gast ist, ist kein Zuschauer (Doppelzeile).
-    const inVideo = new Set((room?.participants || [])
+    const parts = (Array.isArray(room?.participants) ? room.participants : [])
+      .filter(p=>p && typeof p === 'object'); // 102 Null-Zeile crasht Poll nicht
+    const inVideo = new Set(parts
       .filter(p=>['host','guest'].includes(p.role) || Number(p.user_id) === Number(room?.host_id))
       .map(p=>Number(p.user_id)));
-    return uniquePeople((room?.participants || []).filter(p=>p.role === 'viewer'
+    return uniquePeople(parts.filter(p=>p.role === 'viewer'
       && !inVideo.has(Number(p.user_id))));
   }
   function viewerCountOf(room = state.room){
@@ -1429,7 +1447,7 @@
     if(state.room){ toast('Du bist schon in einem Live.'); return; }
     if(state.flipBusy){ toast('Einen Moment, die Kamera wechselt gerade. Dann erneut auf „Live starten“ tippen.'); return; } // Snapshot 82: Start nicht in den Kamerawechsel hinein
     const ownLiveRunning = state.currentLive
-      && (state.currentLive.participants || []).some(x=>x.is_me && x.role === 'host');
+      && (Array.isArray(state.currentLive.participants) ? state.currentLive.participants : []).some(x=>x?.is_me && x.role === 'host'); // 102
     if(ownLiveRunning && Date.now() - state.startArmAt > 4000){
       state.startArmAt = Date.now();
       els.lobbyMessage.textContent = 'Du hast schon ein Live laufen. Tippe auf „Zurück ins Live“ – oder nochmal auf „Live starten“, dann endet das alte Live und ein neues beginnt.';
@@ -1806,7 +1824,7 @@
       // Raumwechsel waehrend des Polls: alte Nachrichten/Signale duerfen
       // nicht im neuen Raum landen und afterMessage nicht verstellen.
       if(!sameSession(roomId,gen) || state.leaving) return;
-      for(const message of data.messages || []){
+      for(const message of Array.isArray(data.messages) ? data.messages : []){ // 102 String/Objekt = keine Zeichen-Nachrichten/kein Crash
         if(Number.isFinite(Number(message.id))) state.afterMessage = Math.max(state.afterMessage,Number(message.id)); // 93 NaN-ID vergiftet den Cursor nicht
         addChat(message);
         // Kein Host-Auto-Start mehr: Interaktive Geschenk-Effekte
@@ -1821,7 +1839,7 @@
       // Offer/Answer darf Chat und Raum-Updates nicht blockieren.
       // Snapshot 84: Session mitgeben - ein angestautes Alt-Signal
       // darf nach Rejoin ins selbe Live keinen Peer mehr aufbauen.
-      for(const signal of data.signals || []){
+      for(const signal of Array.isArray(data.signals) ? data.signals : []){ // 102 s. messages
         if(Number.isFinite(Number(signal.id))) state.afterSignal = Math.max(state.afterSignal,Number(signal.id)); // 93 s. afterMessage
         state.signalChain = state.signalChain.then(()=>handleSignal(signal,roomId,gen)).catch(()=>{});
       }
@@ -1860,10 +1878,25 @@
       }
     }
   }
+  function normalizeGamePlayers(game){ // 102 (5616): Null-Zeile in Spielern crasht kein Brett; Platzhalter haelt Sitz-Indizes
+    if(game && typeof game === 'object')
+      game.players = (Array.isArray(game.players) ? game.players : [])
+        .map(pl=>pl && typeof pl === 'object' ? pl : {});
+    return game;
+  }
   function updateRoom(room){
     if(room?.status === 'ended' && state.room && !state.leaving){
       toast('Dieses Live ist beendet. Kamera und Mikrofon sind aus.');
       leaveRoom(false,true); return;
+    }
+    // 102 (5611/5613): Kaputte Listen (String/Objekt/Null-Zeilen)
+    // einmal normalisieren, statt in jedem Render zu crashen.
+    if(room && typeof room === 'object'){
+      room.participants = (Array.isArray(room.participants) ? room.participants : [])
+        .filter(p=>p && typeof p === 'object');
+      room.guest_requests = (Array.isArray(room.guest_requests) ? room.guest_requests : [])
+        .filter(r=>r && typeof r === 'object');
+      normalizeGamePlayers(room.game);
     }
     const beforePublishing = isPublisher();
     const beforeRole = state.me?.role || '';
@@ -2185,13 +2218,18 @@
   function renderPlayers(){
     const list = players();
     const viewerList = viewers();
+    // 102 (5613): Anfragen (Premium zuerst) vor der Signatur sortieren,
+    // Sig nur ueber die angezeigten 50 + Gesamtzahl - nicht die ganze
+    // Liste bei jedem Poll serialisieren.
+    const reqsSorted = isHost() ? uniquePeople(Array.isArray(state.room?.guest_requests) ? state.room.guest_requests : [])
+      .map((r,i)=>[r,i]).sort((a,b)=>((b[0].premium===true)-(a[0].premium===true)) || a[1]-b[1]).map(x=>x[0]) : [];
     const sig = JSON.stringify([isHost(),state.room?.game?.type,state.room?.game?.status,(state.room?.game?.players || []).map(p=>String(p.user_id)),
       list.map(p=>[p.user_id,p.role,p.publishing,p.gift_coins,nameOf(p),avatarUrlOf(p),p.premium===true]),
       viewerList.slice(0,100).map(p=>[p.user_id,p.gift_coins,nameOf(p),!!p.is_me,avatarUrlOf(p),p.premium===true]),viewerList.length,viewerCountOf(), // 101 Anzeige/Sig gedeckelt
       uniquePeople((state.room?.participants || []).filter(p=>['host','guest'].includes(p.role))).length,
       [...state.decideBusy],[...state.decideApproving],[...state.gameInvited],state.removeArm.id,state.gameBusy, // Snapshot 80: Einladen-Sperre folgt gameBusy
       [...state.safetyBusy],[...state.reportedIds],state.safetyArm.kind,state.safetyArm.id, // 97 Melden/Blockieren-Zustand
-      (state.room?.guest_requests || []).map(r=>[r.user_id,nameOf(r),avatarUrlOf(withAvatar(r)),r.premium===true]),guestSlotsUsed() >= MAX_PEOPLE - 1]);
+      reqsSorted.slice(0,50).map(r=>[r.user_id,nameOf(r),avatarUrlOf(withAvatar(r)),r.premium===true]),reqsSorted.length,guestSlotsUsed() >= MAX_PEOPLE - 1]); // 102 Sig gedeckelt
     if(sig === state.playersSig && els.playerList.innerHTML) return;
     state.playersSig = sig;
     els.playerCount.textContent = `${list.length}/20`;
@@ -2241,8 +2279,7 @@
       : '<p class="empty">Gerade keine Zuschauer.</p>';
     if(els.viewerList) bindSafetyButtons(els.viewerList); // 97
 
-    const reqs = isHost() ? uniquePeople(state.room.guest_requests || []) // 4217 Premium zuerst, stabil
-      .map((r,i)=>[r,i]).sort((a,b)=>((b[0].premium===true)-(a[0].premium===true)) || a[1]-b[1]).map(x=>x[0]) : [];
+    const reqs = reqsSorted; // 4217 Premium zuerst, stabil (102 oben sortiert)
     const approveFull = guestSlotsUsed() >= MAX_PEOPLE - 1;
     // 100 (5413): Anzeige deckeln (Chip zeigt Gesamtzahl), Rest rueckt nach.
     els.guestRequests.innerHTML = (isHost() && !reqs.length ? '<p class="empty">Keine Gast-Anfragen. ' + Math.max(0,19 - guestSlotsUsed()) + ' von 19 Gästeplätzen frei. Zuschauer tippen auf „Gast werden“.</p>' : '') + reqs.slice(0,50).map(r=>`
@@ -2304,7 +2341,7 @@
     const avatar = chatUrl
       ? `<img src="${esc(chatUrl)}" alt="" loading="lazy" data-avatar-img data-initial="${esc(initial({display_name:name}))}">`
       : esc(initial({display_name:name}));
-    div.innerHTML = `<span class="chat-avatar" aria-hidden="true">${avatar}</span><span class="chat-body"><strong>${esc(name)}</strong>${esc(typeof m.body === 'string' ? m.body : '')}</span>`;
+    div.innerHTML = `<span class="chat-avatar" aria-hidden="true">${avatar}</span><span class="chat-body"><strong>${esc(name)}</strong>${esc(typeof m.body === 'string' ? m.body.slice(0,2000) : '')}</span>`; // 102 Riesen-Body deckeln
     const voiceId = Number(m.voice_id);
     if(Number.isSafeInteger(voiceId)&&voiceId>0){ // 88/89/90: Sprachnachricht abspielen/pausieren, ID auch als String
       const voiceRoomId = state.room?.id; // Raum der Nachricht, nicht spaeterer Raum
@@ -3049,11 +3086,14 @@
   }
   function effectType(e){ return e?.effect_type || e?.type || ''; }
   function effectSenderName(e){
-    return e?.sender?.display_name || e?.sender?.username || 'Jemand';
+    const n = typeof e?.sender?.display_name === 'string' && e.sender.display_name.trim() ? e.sender.display_name
+      : typeof e?.sender?.username === 'string' && e.sender.username.trim() ? e.sender.username : '';
+    return (n || 'Jemand').slice(0,80); // 102 nie [object Object]
   }
   function songQueueTitle(e){
-    const p = e?.payload || {};
-    return p.title || p.wish || p.song || e?.gift_name || 'Song-Wunsch';
+    const p = e?.payload && typeof e.payload === 'object' ? e.payload : {};
+    const t = [p.title,p.wish,p.song,e?.gift_name].find(v=>typeof v === 'string' && v.trim());
+    return (t || 'Song-Wunsch').slice(0,160); // 102 nie [object Object]/Riesen-Titel
   }
   // Server-Effekte aus dem Raum-Poll; der gerade gesendete Effekt
   // (Antwort von gifts/send) wird bis zum naechsten Poll mitgefuehrt,
@@ -3358,8 +3398,8 @@
           : '<p class="panel-note">Ergebnis steht noch nicht im Raum-Stand – gleich erneut schauen.</p>')
       + '<small>von ' + esc(effectSenderName(e)) + ' · Ergebnis vom Server</small>'
       + (segments.length
-          ? '<div class="wheel-segments">' + segments.map((s,i)=>
-              '<span' + (i === idx ? ' class="is-result"' : '') + '>' + esc(s) + '</span>').join('') + '</div>'
+          ? '<div class="wheel-segments">' + segments.slice(0,24).map((s,i)=> // 102 Label-Liste deckeln
+              '<span' + (i === idx ? ' class="is-result"' : '') + '>' + esc(typeof s === 'string' ? s.slice(0,60) : s) + '</span>').join('') + '</div>'
           : '')
       + (canModerate()
           ? '<div class="qa-actions"><button class="mini" type="button" data-effect-complete="' + esc(e.id) + '"'
@@ -3440,11 +3480,13 @@
     if(els.interactiveStatus) els.interactiveStatus.textContent = poll ? '🗳️ läuft'
       : songQueue.length ? '🎵 ' + songQueue.length + ' in der Queue'
       : openQs.length ? openQs.length + ' offen' : 'Bereit';
+    // 102 (5614): Sig nur ueber Angezeigtes (Fragen 10, aktive/Queue-
+    // Effekte 25, Song-Queue 20) + Gesamtzahlen, nicht ganze Listen.
     const sig = JSON.stringify([poll,
-      questions.map(q=>[q.id,q.status,q.answer,q.body,q.username,q.display_name]),
-      effects.map(e=>[e.id,effectType(e),e.status,e.gift_name,effectSenderName(e),
-        e.payload?.result,e.payload?.segment_index,e.payload?.segments]),
-      songQueue.map(e=>[e.id,effectType(e),e.status,songQueueTitle(e),effectSenderName(e)]),
+      questions.slice(0,10).map(q=>[q.id,q.status,q.answer,q.body,q.username,q.display_name]),questions.length,openQs.length,
+      effects.filter(e=>e.status === 'active' || e.status === 'queued').slice(0,25).map(e=>[e.id,effectType(e),e.status,e.gift_name,effectSenderName(e),
+        e.payload?.result,e.payload?.segment_index,Array.isArray(e.payload?.segments) ? e.payload.segments.slice(0,24) : e.payload?.segments]),effects.length,
+      songQueue.slice(0,20).map(e=>[e.id,effectType(e),e.status,songQueueTitle(e),effectSenderName(e)]),songQueue.length,
       ia.lastEffect?.id || 0,isHost(),canModerate(),ia.myVotes,ia.busy,ia.ready,
       state.giftSending, // Snapshot 81: Poll-Geschenk-Knoepfe folgen der Buchung
       !!els.interactivePanel?.classList.contains('sheet-open'),!!els.giftDialog?.open]); // Snapshot 81: Gluecksrad-Animation erst bei sichtbarem Panel, Sig-Wechsel beim Oeffnen zeichnet neu
@@ -3519,7 +3561,7 @@
     }
     if(songQueue.length){
       html += '<div class="qa-block"><h3>🎵 Song-Warteschlange</h3>'
-        + songQueue.map((e,i)=>{
+        + songQueue.slice(0,20).map((e,i)=>{ // 102 Anzeige deckeln, Rest rueckt nach
             const type = effectType(e);
             return '<div class="qa-item"><strong>' + (i + 1) + '. '
               + (type === 'music_request' ? '🎶 ' : '🎵 ') + esc(songQueueTitle(e)) + '</strong>'
@@ -3531,6 +3573,7 @@
                   : '')
               + '</div>';
           }).join('')
+        + (songQueue.length > 20 ? '<p class="panel-note">+' + (songQueue.length - 20) + ' weitere in der Warteschlange – sie rücken nach.</p>' : '') // 102
         + '</div>';
     }
     if(questions.length){
@@ -3765,7 +3808,7 @@
         if(!data.game || typeof data.game !== 'object'
            || !LIVE_GAME_TYPES.includes(data.game.type === 'tictactoe' ? 'tic-tac-toe' : data.game.type === 'maumau' ? 'mau-mau' : data.game.type))
           throw Object.assign(new Error('Spielzug nicht bestätigt.'),{code:'unconfirmed'});
-        if(sameSession(roomId,gameGen)){ state.room.game = data.game; renderGame(); } // Snapshot 84
+        if(sameSession(roomId,gameGen)){ state.room.game = normalizeGamePlayers(data.game); renderGame(); } // Snapshot 84 + 102
         return data;
       }catch(e){ if(sameSession(roomId,gameGen)) toast(e.message); } // Snapshot 70/84: kein fremder Toast in neuer Sitzung
       finally{ if(gameGen === state.roomGen) state.tapInFlight = Math.max(0,state.tapInFlight - 1); } // Snapshot 84: Alt-Tap zaehlt neue Sitzung nicht runter
@@ -3805,7 +3848,7 @@
       // loesen, sonst baut renderGame die frischen Knoepfe gleich
       // wieder deaktiviert (Busy-Sperre unten) und nichts gibt sie frei.
       if(state.gameBusy === action) state.gameBusy = '';
-      if(data.game){ state.room.game = data.game; if(data.game.type==='kniffel' && kniffelRollsLeft(data.game)===3) state.kniffelKept=[false,false,false,false,false]; renderGame(); rendered = true; state.playersSig = ''; renderPlayers(); }
+      if(data.game){ state.room.game = normalizeGamePlayers(data.game); if(data.game.type==='kniffel' && kniffelRollsLeft(data.game)===3) state.kniffelKept=[false,false,false,false,false]; renderGame(); rendered = true; state.playersSig = ''; renderPlayers(); }
       pollRoom(); return data;
     }catch(e){ if(sameSession(roomId,gameGen)) toast(e.message); } // Snapshot 70/84
     finally{
@@ -5850,7 +5893,7 @@
       if(!sameSession(roomId,gen)) return; // Snapshot 84
       // 93: Kaputte Liste nicht als "kein Gegner-Live" zeigen, alte bleibt.
       if(!Array.isArray(data.live)) throw new Error('Live-Liste nicht bestätigt.');
-      state.battleRooms = data.live.filter(r=>r && r.id != null && !sameRoomId(r.id,roomId)); // Snapshot 68/93 eigenes Live nie als Gegner
+      state.battleRooms = data.live.filter(r=>r && r.id != null && !sameRoomId(r.id,roomId)).slice(0,50); // Snapshot 68/93 eigenes Live nie als Gegner; 102 Liste deckeln
       state.battleSig = ''; renderBattle();
     }catch(e){}
   }
@@ -6609,6 +6652,7 @@
       if(voicePreview){ toast('Vorschau offen – erst ➤ senden oder ✕ verwerfen.'); return; }
       if(voiceStarting || voiceSending){ toast('Einen Moment, Sprachnachricht läuft schon …'); return; }
       if(!state.room){ toast('Erst einem Live beitreten.'); return; }
+      if(document.hidden) return; // 102 (5618): Mikro nie im Hintergrund starten, auch nicht per Alt-Tipp
       if(state.chatSending){ toast('Text wird gerade gesendet – einen Moment.'); return; } // 90
       if(els.chatInput.value.trim()){ toast('Text steht noch im Feld – erst ➤ senden oder löschen, dann 🎙️.'); els.chatInput.focus({preventScroll:true}); return; } // 90 Text ODER Sprache
       if(!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined'){

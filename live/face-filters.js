@@ -1406,6 +1406,23 @@
       row.appendChild(b);
       return b;
     });
+    /* 102 (5615): Pfeiltasten/Home/End wie beim Gesichtsfilter-Picker,
+       statt 28 einzelner Tab-Stopps ohne Richtungssteuerung. */
+    row.addEventListener('keydown', function (e) {
+      var idx = buttons.indexOf(document.activeElement);
+      if (idx < 0) return;
+      var next = null;
+      if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = (idx + 1) % buttons.length;
+      else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp')
+        next = (idx - 1 + buttons.length) % buttons.length;
+      else if (e.key === 'Home') next = 0;
+      else if (e.key === 'End') next = buttons.length - 1;
+      if (next == null) return;
+      e.preventDefault();
+      buttons[next].focus();
+      onPick(buttons[next].dataset.cameraFilter,
+        CAMERA_FILTERS.filter(function (f) { return f.id === buttons[next].dataset.cameraFilter; })[0]);
+    });
     el.appendChild(row);
     function refresh() {
       var cur = getId();
