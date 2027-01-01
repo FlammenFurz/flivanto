@@ -1,7 +1,7 @@
 <!doctype html><html lang="de"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#07031a"><meta name="color-scheme" content="dark">
-<title>Flivanto Home</title><link rel="icon" href="/icon.svg?v=111" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=111"><link rel="manifest" href="/manifest.webmanifest?v=111">
+<title>Flivanto Home</title><link rel="icon" href="/icon.svg?v=112" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=112"><link rel="manifest" href="/manifest.webmanifest?v=112">
 <meta name="description" content="Flivanto Home (Beta, noch keine eigene Domain, echt nur flivanto.pages.dev): Live, Chaträume, Freunde, Dating, Spiele-Raum mit 8 Spielen (Mensch ärgere dich nicht, Vier gewinnt, Tic-Tac-Toe, Kniffel, Mau-Mau, Domino, Memory und Quiz) und Profil.">
 <script>document.documentElement.classList.add('js-anim')</script>
 <style>
@@ -135,7 +135,8 @@ body.anim-off .card .ico,body.anim-off .card .btn,body.anim-off .card .btn::afte
 button,.betaInfo a{min-width:48px}
 .news .newsGo{min-width:48px;justify-content:center}
 </style><noscript><style>.js-anim .card{opacity:1}#homeStatus{display:none}</style></noscript></head><body>
-<!-- Home: ehrliche Zahlen/Personen nur aus echten API-Antworten,
+<!-- Snapshot 116 (7091-7100, KI10, Version 2027.01.01-112, ?v=112).
+     Home: ehrliche Zahlen/Personen nur aus echten API-Antworten,
      Dating nur mit eigenem Dating-Profil, keine Videos/Upload-Karte.
      Snapshot 95 (4991-5000, KI10): Icon auf Shell-Stand v92. -->
 <main>
@@ -144,7 +145,7 @@ button,.betaInfo a{min-width:48px}
 <p class="sub"><b>Beta</b> – tippe auf einen Bereich oder unten in der Leiste. Download/Domain/Spam-Info steht unten.</p>
 <p class="statusline" id="homeStatus" role="status" aria-live="polite">Echter Stand wird geladen …</p>
 <button type="button" id="retryStand" hidden>Stand erneut laden</button>
-<button type="button" class="news" id="newsHint" aria-haspopup="dialog" aria-label="News öffnen: was ist neu in Snapshot 115? Entfernt, Hinzugefügt und Repariert"><span class="nico" aria-hidden="true">📰</span><span class="newsText"><b>Neuigkeiten (Snapshot 115):</b> Entfernt · Hinzugefügt · Repariert – was ist neu in Flivanto? (auch oben im <b>☰ Menü</b> unter <b>📰 News</b>)</span><span class="newsGo" aria-hidden="true">News ansehen →</span></button>
+<button type="button" class="news" id="newsHint" aria-haspopup="dialog" aria-label="News öffnen: was ist neu in Snapshot 116? Entfernt, Hinzugefügt und Repariert"><span class="nico" aria-hidden="true">📰</span><span class="newsText"><b>Neuigkeiten (Snapshot 116):</b> Entfernt · Hinzugefügt · Repariert – was ist neu in Flivanto? (auch oben im <b>☰ Menü</b> unter <b>📰 News</b>)</span><span class="newsGo" aria-hidden="true">News ansehen →</span></button>
 <noscript><p class="statusline">Bitte JavaScript aktivieren – sonst gehen die Bereiche hier nicht.</p></noscript>
 <button type="button" class="card live" id="cLive" aria-describedby="liveMeta" aria-label="Live öffnen: live gehen oder echte Lives ansehen"><span class="badge" id="liveBadge" hidden></span>
  <span class="ico" aria-hidden="true">🎥</span><span class="h">Live</span>
@@ -176,10 +177,10 @@ button,.betaInfo a{min-width:48px}
 <section class="betaInfo" aria-label="Beta und App-Download">
  <p><b>Flivanto ist Beta.</b> Alles wird noch geprüft und verbessert – Echtgeld ist aus, nichts ist ein Fake-Kauf. Premium wäre nur für Extras – die Basis (Live, Chat, Dating, Spiele, Profil) bleibt frei und wird nicht hinter einer Paywall versteckt.</p>
  <p id="apkLine"><b>Android:</b> <a data-apk href="/flivanto.apk" download="flivanto.apk" type="application/vnd.android.package-archive" aria-label="Flivanto Android-App als APK herunterladen">Flivanto-App als APK herunterladen</a> <span id="apkVersion"></span>Direkt hier, nicht im Play Store. Android fragt beim Installieren ggf., ob Apps aus dieser Quelle erlaubt sind. Nur diese Datei von flivanto.pages.dev installieren – eine APK von einer anderen Adresse ist nicht Flivanto. Updates genauso nur von dort; für Download und Installation ist keine Zahlung nötig, wer Geld dafür verlangt, ist nicht Flivanto.</p>
- <p><b>iPhone/iOS:</b> Noch keine eigene iOS-App und kein App-Store-Eintrag. Flivanto im Browser öffnen und über Teilen → „Zum Home-Bildschirm“ ablegen.</p>
+ <p><b>iPhone/iOS:</b> Noch keine eigene iOS-App und kein App-Store-Eintrag. Flivanto in Safari öffnen und über Teilen → „Zum Home-Bildschirm“ ablegen.</p>
  <p><b>Adresse:</b> Noch keine eigene Domain – die echte Adresse ist <b>flivanto.pages.dev</b>. Nur von dort laden; andere Adressen sind nicht Flivanto.</p>
  <p><b>Fehler gefunden?</b> Im Menü unter „Support &amp; Bug-Reports“ melden (auch im Profil zu finden) – du siehst dort den Status deiner Meldung. Test-Bots, die die Funktion prüfen, sind als 🤖 Test-Bot gekennzeichnet, kein Bot tut so, als wäre er ein Mensch.</p>
- <p><b>Bestätigungs-E-Mail:</b> Sie kann im Spam-/Junk-Ordner landen – bitte dort prüfen und als „Kein Spam“ markieren. Der Link darin meldet dich direkt in Flivanto an und führt auf flivanto.pages.dev – führt ein Link woanders hin, nicht antippen. Nicht mehrfach neu registrieren, wenn die Mail fehlt: erst Spam prüfen, dann „Bestätigung erneut senden“ bei der Anmeldung. Flivanto fragt per E-Mail nie nach deinem Passwort oder einer Zahlung – so eine Mail ist nicht von Flivanto, nicht antworten und keine Links darin antippen.</p>
+ <p><b>Bestätigungs- und Passwort-E-Mail:</b> Sie kann im Spam-/Junk-Ordner landen – bitte dort prüfen und als „Kein Spam“ markieren. Der Link darin meldet dich direkt in Flivanto an und führt auf flivanto.pages.dev – führt ein Link woanders hin, nicht antippen. Nicht mehrfach neu registrieren, wenn die Mail fehlt: erst Spam prüfen, dann „Bestätigung erneut senden“ bei der Anmeldung. Flivanto fragt per E-Mail nie nach deinem Passwort oder einer Zahlung – so eine Mail ist nicht von Flivanto, nicht antworten und keine Links darin antippen.</p>
 </section>
 </main>
 <script>
@@ -192,7 +193,7 @@ button,.betaInfo a{min-width:48px}
   (navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
  if(ios){const l=document.getElementById('apkLine');if(l)l.hidden=true}})();
 </script>
-<script src="../live/games.js?v=111"></script>
+<script src="../live/games.js?v=112"></script>
 <script>
 // Snapshot 48 (205): Doppel-Tipp auf eine Karte startet den Wechsel
 // nur einmal (sonst laedt die Shell denselben Bereich doppelt).
@@ -221,7 +222,7 @@ addEventListener('drop',e=>{
 addEventListener('paste',e=>{
  if(e.clipboardData&&e.clipboardData.files&&e.clipboardData.files.length)noUploadHome(e)});
 if(parent===window){document.querySelector('.sub').textContent='Beta – tippe auf einen Bereich. Download/Domain/Spam-Info steht unten.'; /* 107 (6192) */
- document.getElementById('newsHint').innerHTML='<span class="nico" aria-hidden="true">📰</span><span class="newsText"><b>Neuigkeiten (Snapshot 115):</b> Entfernt · Hinzugefügt · Repariert – tippe hier zur Startseite, dort steht alles oben im <b>☰ Menü</b> unter <b>📰 News</b>.</span><span class="newsGo" aria-hidden="true">News ansehen →</span>'}
+ document.getElementById('newsHint').innerHTML='<span class="nico" aria-hidden="true">📰</span><span class="newsText"><b>Neuigkeiten (Snapshot 116):</b> Entfernt · Hinzugefügt · Repariert – tippe hier zur Startseite, dort steht alles oben im <b>☰ Menü</b> unter <b>📰 News</b>.</span><span class="newsGo" aria-hidden="true">News ansehen →</span>'}
 // Snapshot 56 (1001-1010, KI1): News direkt aus Home öffnen (Shell
 // zeigt das News-Sheet), ohne Karten-Sperre – Home bleibt dahinter.
 // Allein geöffnet führt der Knopf ehrlich zur Startseite.
@@ -266,10 +267,16 @@ const cleanText=v=>{if(typeof v!=='string')return'';
  return t.trimEnd()};
 /* 103 (5796): echte APK-Version aus app-version.json zeigen statt
    geratener Zahl; Fehler = einfach nichts anzeigen. */
-fetch('/app-version.json',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(d=>{
- const el=document.getElementById('apkVersion');
- if(el&&d&&typeof d.versionName==='string'&&/^[0-9A-Za-z.-]{1,20}$/.test(d.versionName))
-  el.textContent='Version '+d.versionName+' · '}).catch(()=>{}); /* 107 (6193) */
+(()=>{const line=document.getElementById('apkLine');
+ if(line&&line.hidden)return; /* 116: iOS braucht keine APK-Version */
+ const c=('AbortController' in window)?new AbortController():null;
+ const t=c?setTimeout(()=>c.abort(),6000):null;
+ fetch('/app-version.json',{cache:'no-store',signal:c?c.signal:undefined})
+  .then(r=>r.ok?r.json():null).then(d=>{
+   const el=document.getElementById('apkVersion');
+   if(el&&d&&typeof d.versionName==='string'&&/^[0-9A-Za-z.-]{1,20}$/.test(d.versionName))
+    el.textContent='Version '+d.versionName+' · '})
+  .catch(()=>{}).finally(()=>{if(t)clearTimeout(t)})})(); /* 107 (6193) */
 document.getElementById('cLive').onclick=()=>go('flivanto:open-live','../live/index.html#live');
 document.getElementById('cChat').onclick=()=>go('flivanto:open-chat','../chat/index.html');
 // 54 (801/802): Freunde/Dating sind echte Profil-Ansichten der Shell
@@ -329,13 +336,15 @@ function setLiveHosts(live){setPeopleStack('liveHosts',live)}
    leichter 20-s-Poll rendern identisch, kein doppelter Code.
    Nur echte API-Antworten, Fehler raeumt alten Stand weg. */
 function clearLive(metaText){const b=$('liveBadge');
- b.hidden=true;b.textContent='';
+ b.hidden=true;b.textContent='';b.classList.remove('neutral');
+ $('cLive').setAttribute('aria-label','Live öffnen: live gehen oder echte Lives ansehen');
  $('liveBtn').textContent='Jetzt live gehen →';setLiveHosts([]);
  meta('liveMeta',metaText||'')}
 function renderLive(d){
  if(!Array.isArray(d.live))throw new Error('Live-Antwort unvollständig');
  const b=$('liveBadge'),n=d.live.length;
- const mine=!!(d.current_live&&typeof d.current_live==='object');
+ const mine=!!(d.current_live&&typeof d.current_live==='object'&&!Array.isArray(d.current_live));
+ $('cLive').setAttribute('aria-label',mine?'Live öffnen: zurück in dein Live':'Live öffnen: live gehen oder echte Lives ansehen');
  $('liveBtn').textContent=mine?'Zurück ins Live →':'Jetzt live gehen →';
  b.hidden=false;b.classList.toggle('neutral',n===0);
  b.textContent=n?('● '+(n>=30?'mind. ':'')+n+' LIVE'):'Gerade kein Live';
@@ -391,7 +400,11 @@ function renderLive(d){
    nach 429 bis Retry-After (sonst exponentiell 5/10/20/40,
    max. 60 s) keine weiteren Stand-Anfragen; Retry-Knopf und
    Minuten-Takt warten ehrlich statt zu feuern. */
-let rateUntil=0,rateStep=0;
+let rateUntil=0,rateStep=0,rateWake=null;
+function scheduleRateWake(){if(rateWake||Date.now()>=rateUntil)return;
+ rateWake=setTimeout(()=>{rateWake=null;
+  if(!document.hidden&&navigator.onLine)loadStand()},
+  Math.min(rateUntil-Date.now()+50,300050))} /* 116 */
 async function getJson(path){
  if(Date.now()<rateUntil){const e=new Error('Zu viele Anfragen');
   e.code=429;e.apiCode='rate_limited';throw e}
@@ -403,7 +416,7 @@ async function getJson(path){
     :(ra&&Date.parse(ra)>Date.now()?Date.parse(ra)-Date.now():0);
    if(!ms)ms=Math.min(60000,5000*Math.pow(2,rateStep));
    rateUntil=Date.now()+Math.min(Math.max(ms,1000),300000);
-   rateStep=Math.min(rateStep+1,4)}
+   rateStep=Math.min(rateStep+1,4);scheduleRateWake()}
   else if(r.ok)rateStep=0;
   let d={};try{d=await r.json()}catch(e){}
   if(!d||typeof d!=='object'||Array.isArray(d))d={}; // 52 (607): "null"/Text ist kein Stand
@@ -412,11 +425,12 @@ async function getJson(path){
   return d}catch(e){throw e}finally{clearTimeout(t)}}
 /* 113 (6794): Sequenz gegen Ueberholen - eine aeltere Live-Antwort
    darf eine neuere nicht ueberschreiben (Stand + Poll parallel). */
-let liveSeq=0;
-async function fetchLive(){const seq=++liveSeq;
- const d=await getJson('/api/live');
- if(seq===liveSeq)renderLive(d);
- return d}
+let liveSeq=0,liveAt=0;
+async function fetchLive(){const seq=++liveSeq;liveAt=Date.now();
+ try{const d=await getJson('/api/live');
+  if(seq!==liveSeq)return null; /* 116: aeltere Antwort verworfen */
+  renderLive(d);return d}
+ catch(e){if(seq!==liveSeq)return null;throw e}}
 let standLoading=false,standQueued=false,standFirst=true,standAt=Date.now(),sessionGone=false,wasOffline=false,helloKnown=false,announceStand=false,authBlocked=false,sessionText='Anmeldung abgelaufen – du wirst zur Anmeldung gebracht.';
 // 52 (604): standAt ab Start – das erste pageshow loeste sonst sofort eine zweite Ladung aus.
 async function loadStand(manual){
@@ -428,7 +442,7 @@ async function loadStand(manual){
   $('homeStatus').removeAttribute('aria-busy');
   if(manual)$('homeStatus').setAttribute('aria-live','polite');
   $('homeStatus').textContent='Zu viele Anfragen – echter Stand lädt in '+sec+' Sek. wieder. Alle Bereiche bleiben nutzbar.';
-  setRetryHidden(false);standFirst=false;return}
+  setRetryHidden(false);standFirst=false;scheduleRateWake();return}
  if(manual)announceStand=true; // 52 (606): Retry-Ergebnis ansagen
  if(standLoading){standQueued=true;return} // 49 (335): Wunsch nicht verlieren
  standLoading=true;
@@ -508,7 +522,7 @@ async function loadStand(manual){
    setPeopleStack('friendStack',d.friends);ok++;
   }).catch(e=>{note401(e);fail++;setPeopleStack('friendStack',[]);
    meta('freundeMeta','Freunde-Stand gerade nicht ladbar')}),
-  fetchLive().then(()=>{ok++}).catch(e=>{note401(e);fail++;
+  fetchLive().then(d=>{if(d)ok++}).catch(e=>{note401(e);fail++;
    clearLive('Live-Stand gerade nicht ladbar')}),
   // Snapshot 48 (201/202): Server deckelt die Raumliste auf 100
   // (chatrooms.js clampLimit max 100) – „mindestens“ also ab 100,
@@ -583,15 +597,19 @@ async function pollLive(){
 setInterval(pollLive,20000);
 document.addEventListener('visibilitychange',()=>{
  if(!document.hidden){ // 65 (1943): Mini-Zustand frisch
-  if(Date.now()-standAt>15000)loadStand()}});
+  if(Date.now()-standAt>15000)loadStand();
+  else if(Date.now()-liveAt>15000)pollLive()}}); /* 116 */
 // Snapshot 48 (207): Rueckkehr aus dem Browser-Cache (pageshow) und
 // wiederhergestellte Verbindung laden den Stand frisch statt bis zu
 // einer Minute alten Stand zu zeigen. pageshow gibt auch die Karten
 // nach einem Bereichswechsel wieder frei (205).
-addEventListener('pageshow',()=>{setLeaving(false);
- if(Date.now()-standAt>15000)loadStand()});
+addEventListener('pageshow',()=>{if(!sessionGone)setLeaving(false); /* 116: Session-Sperre bleibt */
+ if(Date.now()-standAt>15000)loadStand();
+ else if(Date.now()-liveAt>15000)pollLive()});
 addEventListener('online',()=>{
- if(!document.hidden&&(wasOffline||Date.now()-standAt>3000))loadStand(wasOffline)});
+ if(document.hidden)return;
+ if(wasOffline||Date.now()-standAt>3000)loadStand(wasOffline);
+ else if(Date.now()-liveAt>15000)pollLive()}); /* 116 */
 // 80 (3447): Offline-Wechsel sofort ehrlich zeigen statt bis
 // zum naechsten Minuten-Takt "Echter Stand" mit alten Zahlen
 // (inkl. Gemerkt-Stand) stehen zu lassen. Mini-Zustand frisch
@@ -603,7 +621,7 @@ addEventListener('offline',()=>{loadStand()});
 addEventListener('message',e=>{
  if(e.origin!==location.origin||e.source!==parent||parent===window)return;
  if(e.data!=='flivanto:refresh-home')return;
- setLeaving(false);
+ if(!sessionGone)setLeaving(false); /* 116 */
  scrollTo({top:0,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
  if(!sessionGone)loadStand()});
 
