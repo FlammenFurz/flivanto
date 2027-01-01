@@ -4,7 +4,7 @@
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const app = $('#liveApp');
   const apiBase = (window.FLIVANTO_API_BASE || app?.dataset.apiBase || '/api').replace(/\/$/, '');
-  const MAX_PEOPLE = 20; // Snapshot 118 (KI2, 7211-7220), Version 2027.01.01-114
+  const MAX_PEOPLE = 20; // Snapshot 119 (KI2, 7311-7320), Version 2027.01.01-115
   /* Vollstaendiger Live-Geschenk-Katalog, Preise exakt wie serverseitig
      (LIVE_GIFT_PRICES) geprueft; "Alle Geschenke" zeigt wirklich alle.
      Geschenke gibt es nur im Live, Abbuchung atomar auf dem Server. */
@@ -824,9 +824,12 @@
     if(!stream) return;
     if(!kind || kind === 'video') detachLocalVideos();
     stream.getTracks().filter(t=>!kind || t.kind===kind).forEach(track=>{
-      track.onended = null; track.onmute = null; track.onunmute = null;
+      // 119 (7318): Wie stopAllTracks118 jeden Track einzeln -
+      // ein werfender Handler/removeTrack darf die restlichen
+      // Kamera-/Mikro-Tracks nicht weiterlaufen lassen.
+      try{ track.onended = null; track.onmute = null; track.onunmute = null; }catch(e){}
       try{ track.stop(); }catch(e){}
-      stream.removeTrack(track);
+      try{ stream.removeTrack(track); }catch(e){}
     });
     if(!kind || kind === 'audio') state.micAvailable = false;
     if(!kind || kind === 'video') state.cameraAvailable = false;
@@ -1113,10 +1116,16 @@
   const videoSend = { lastDesired: undefined, syncChain: Promise.resolve() };
   function syncVideoSendTrack(){
     const run = async () => {
-      const desired = state.screenStream
+      const wanted119 = state.screenStream
         ? (state.screenStream.getVideoTracks()[0] || null)
         : !state.cameraOn ? null
         : liveTrack('video');
+      // 119 (7318): Effektiver Sendewunsch erst nach der
+      // 20er-Sperre merken - sonst galt der Kamera-Track als
+      // gesendet, obwohl raw ihn als Zuschauer/20. Gast auf
+      // null gesetzt hatte, und nach Freigabe griff der
+      // Gleichheits-Guard statt wirklich zu senden.
+      const desired = wanted119 && !canSendMedia() ? null : wanted119;
       if(desired === videoSend.lastDesired) return;
       videoSend.lastDesired = desired;
       await replaceVideoTrackRaw(desired);
@@ -1147,6 +1156,7 @@
       if(state.screenStream && desired !== state.screenStream.getVideoTracks()[0]) return;
       if(desired && desired === liveTrack('video') && !state.screenStream && !state.cameraOn)
         desired = null;
+      if(desired && !canSendMedia()) desired = null; // 119 (7318) s. syncVideoSendTrack
       videoSend.lastDesired = desired;
       await replaceVideoTrackRaw(desired);
     };
@@ -4195,6 +4205,11 @@
           toast(isUnsure(e) ? 'Nicht sicher, ob der Spielzug angekommen ist. Der Spielstand wird aktualisiert – bitte nicht doppelt tippen.' : e.message);
           if(isUnsure(e)) pollRoom(); } } // Snapshot 70/84: kein fremder Toast in neuer Sitzung
       finally{ if(gameGen === state.roomGen) state.tapInFlight = Math.max(0,state.tapInFlight - 1); } // Snapshot 84: Alt-Tap zaehlt neue Sitzung nicht runter
+      // 119 (7315): Tap ist hier zu Ende - im Fehler-/Unsicher-
+      // Pfad fiel der Code sonst in den generischen Zweig unten
+      // und sendete denselben Spielzug ein zweites Mal an
+      // /live/game/tap (Doppelzug trotz "nicht doppelt tippen").
+      return;
     }
     // Snapshot 69 (Hats): Mensch-Wuerfeln erst nach Zugende -
     // auch ein direkt ausgeloester Klick waehrend der Animation
@@ -4790,7 +4805,7 @@
     // des Live-Bretts: Rot oben, Blau rechts, Gruen unten, Gelb links
     // (CSS conic + 45deg-Raute, s. live.css).
     cells += '<span class="ludo-center" aria-hidden="true"><span class="ludo-center-badge">'
-      + '<img class="ludo-center-logo85" src="/icon.svg?v=114" alt="">'
+      + '<img class="ludo-center-logo85" src="/icon.svg?v=115" alt="">'
       + '<span class="ludo-center-name">Fli<b>vanto</b></span></span></span>';
     // 106 (6012/6013): Bildschirm-Scherben als echte Splitter-
     // Flaechen (nicht nur Linien) + Arschtritt-Schild, nur bei

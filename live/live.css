@@ -1593,3 +1593,9 @@ body.in-room .overlay-icon-btn{flex-basis:38px;width:38px;height:38px;font-size:
 @media(max-height:560px){
   body.in-room .panel{max-height:46dvh}
 }
+
+/* ===== Snapshot 119 KI2 (7311-7320), Version 2027.01.01-115 ===== */
+/* Erneut geprueft: Live bis 20, Spiele Host+Gaeste, Geschenke
+   nur Live, Text/Voice waehlbar, Auto-Live quasi live, Mensch
+   nie zeitgleich (Queue-Gates oben). Kein YouTube/Gesichts-
+   filter/Vorlagen im Live; keine CSS-Aenderung noetig. */
