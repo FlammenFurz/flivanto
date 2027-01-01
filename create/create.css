@@ -333,3 +333,9 @@ body::before{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
   flex-wrap:wrap;justify-content:flex-end}
  .overlayText{bottom:76px}
 }
+
+/* Snapshot 108 (6295, KI10): Trefferflaechen mind. 44px */
+.chip,.pill,.ytCardBtns button,.ytResultsHead button,
+.ytRecent button,.ytNotice button{min-height:44px}
+.chip,.pill,.ytNotice button{min-width:44px}
+input[type="search"],input[type="text"],input[type="url"]{min-height:48px}
