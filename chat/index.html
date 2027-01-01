@@ -4,11 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#060218">
-<title>Flivanto – Chats</title><link rel="icon" href="/icon.svg?v=125" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=125"><link rel="manifest" href="/manifest.webmanifest?v=125">
-<link rel="stylesheet" href="chat.css?v=125">
+<title>Flivanto – Chats</title><link rel="icon" href="/icon.svg?v=128" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon-180.png?v=128"><link rel="manifest" href="/manifest.webmanifest?v=128">
+<link rel="stylesheet" href="chat.css?v=128">
 </head>
 <body>
 <!--
+  Flivanto Snapshot 130 / KI1 (8401-8410): Chat kompakt
+  WhatsApp, Klappbereich standard ZU, Gruppe nur kleines +,
+  Name oben, Text (mehrzeilig, Enter sendet, Shift+Enter
+  Zeile) UND Voice Einzel/Gruppe/Raum/Match, Entwurf-
+  Vorschau in der Liste, Text-Bubbles Melden/Blockieren/
+  Loeschen wie Voice, Moderation Server. Version unveraendert.
   Flivanto Snapshot 129 / KI1 (8301-8310): kompakt
   zuklappbar standard ZU (Session-Fallback nur bei
   localStorage-Fehler, removeItem/clear = zu), WhatsApp
@@ -38,7 +44,7 @@
   (Avatar+Name, Match Video/Anruf, Muster, Datum Mitte,
   runde Leiste, gruener Mikro, Voice-only, Gruppen),
   Auto-Live ohne Flackern/Scroll/Fokus, Kern/Loeschliste
-  Bestand geprueft, ?v=125, 2027.01.01-123.
+  Bestand geprueft, ?v=128, 2027.01.01-123.
   Flivanto Snapshot 125 / KI1 (7901-7910): Chatliste kompakt
   wie WhatsApp (Hats-Screenshot): kein grosser Flivanto/
   Chats-Kopf, keine langen Erklaertexte, nur schmale Zeile
@@ -51,7 +57,7 @@
   Platz fuer Navigation. Geoeffneter Chat unveraendert
   WhatsApp (Bild+Name, Video/Anruf Match, Muster, Datum
   Mitte, runde Leiste, gruener Mikro, Voice-only).
-  ?v=125, 2027.01.01-121.
+  ?v=128, 2027.01.01-121.
   Flivanto Snapshot 124 / KI1 (7801-7810): Chat wie WhatsApp
   eigenes Design, 100x kleinlich + Hats-Loeschliste komplett:
   Postfach-Alt-Tab raus (Chats+Gruppen+Matches eine Liste,
@@ -373,9 +379,9 @@
       <div class="flvc-voice-row">
         <div class="flvc-msg-pill">
           <label class="flvc-sr" for="flvc-room-text-input">Nachricht schreiben</label>
-          <input id="flvc-room-text-input" class="flvc-text-input" type="text"
+          <textarea id="flvc-room-text-input" class="flvc-text-input" rows="1"
                  placeholder="Nachricht schreiben …" maxlength="1000"
-                 autocomplete="off" enterkeyhint="send">
+                 autocomplete="off" enterkeyhint="send"></textarea>
         </div>
         <button type="button" id="flvc-room-text-send" class="flvc-btn primary flvc-text-send" aria-label="Textnachricht senden" hidden>➤</button>
         <span id="flvc-room-voice-timer" class="flvc-voice-timer" role="timer"
@@ -499,9 +505,9 @@
       <div class="flvc-voice-row">
         <div class="flvc-msg-pill">
           <label class="flvc-sr" for="flvc-match-text-input">Nachricht schreiben</label>
-          <input id="flvc-match-text-input" class="flvc-text-input" type="text"
+          <textarea id="flvc-match-text-input" class="flvc-text-input" rows="1"
                  placeholder="Nachricht schreiben …" maxlength="2000"
-                 autocomplete="off" enterkeyhint="send">
+                 autocomplete="off" enterkeyhint="send"></textarea>
         </div>
         <button type="button" id="flvc-match-text-send" class="flvc-btn primary flvc-text-send" aria-label="Textnachricht senden" hidden>➤</button>
         <span id="flvc-voice-timer" class="flvc-voice-timer" role="timer"
@@ -540,9 +546,9 @@
       <div class="flvc-voice-row">
         <div class="flvc-msg-pill">
           <label class="flvc-sr" for="flvc-friend-text-input">Nachricht schreiben</label>
-          <input id="flvc-friend-text-input" class="flvc-text-input" type="text"
+          <textarea id="flvc-friend-text-input" class="flvc-text-input" rows="1"
                  placeholder="Nachricht schreiben …" maxlength="2000"
-                 autocomplete="off" enterkeyhint="send">
+                 autocomplete="off" enterkeyhint="send"></textarea>
         </div>
         <button type="button" id="flvc-friend-text-send" class="flvc-btn primary flvc-text-send" aria-label="Textnachricht senden" hidden>➤</button>
         <span id="flvc-friend-voice-timer" class="flvc-voice-timer" role="timer"
@@ -578,9 +584,9 @@
                 placeholder="Worum geht es in diesem Raum? (optional)"></textarea>
       <fieldset class="flvc-vis">
         <legend class="flvc-label">Sichtbarkeit</legend>
-        <label class="flvc-radio"><input type="radio" name="flvc-create-vis" value="public" checked>
+        <label class="flvc-radio"><input type="radio" name="flvc-create-vis" value="public">
           <span><b>🌍 Öffentlich</b><small>Jeder registrierte Erwachsene kann beitreten und mitlesen.</small></span></label>
-        <label class="flvc-radio"><input type="radio" name="flvc-create-vis" value="private">
+        <label class="flvc-radio"><input type="radio" name="flvc-create-vis" value="private" checked>
           <span><b>🔒 Privat</b><small>Nachrichten und Teilnehmer sehen nur Mitglieder. Beitritt nur per Einladung oder freigegebener Anfrage (Anfrage geht auch bei vollem Raum). Name und Beschreibung sind in der Liste sichtbar.</small></span></label>
       </fieldset>
       <label class="flvc-label" for="flvc-create-max">Max. Teilnehmer</label>
@@ -831,6 +837,6 @@
 
   <div id="flvc-toast" class="flvc-toast" role="status" aria-live="polite" hidden></div>
 </main>
-<script src="chat.js?v=125" defer></script>
+<script src="chat.js?v=128" defer></script>
 </body>
 </html>

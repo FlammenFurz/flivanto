@@ -994,3 +994,9 @@ button.flvc-ava img{border-radius:50%}
  box-shadow:none}
 .flvc-msg-pill:has(.flvc-text-input:disabled):focus-within{
  border-color:var(--line);box-shadow:none}
+
+/* 130/8407-8408: Entwurf-Vorschau wie WhatsApp (gruen),
+   mehrzeiliges Nachrichtenfeld waechst bis 120px. */
+.flvc-room-preview.draft,.flvc-inbox-preview.draft{color:#25d366;font-weight:700}
+textarea.flvc-text-input{resize:none;max-height:120px;overflow-y:auto;line-height:1.35;font-family:inherit}
+.flvc-msg .flvc-voice-actions{margin-top:6px}

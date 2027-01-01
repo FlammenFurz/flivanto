@@ -22,7 +22,7 @@
    (HTML), 8007 +/Pfeil als SVG statt Glyphen, 8008 keine
    Erklaertexte Klappbereich/Kontakte, Dating kurz,
    8009 geoeffneter Chat/Auto-Live/Kern/Loeschliste
-   Bestand geprueft, 8010 Tests, ?v=124 / 2027.01.01-124.
+   Bestand geprueft, 8010 Tests, ?v=128 / 2027.01.01-128.
    Backend nur gelesen. */
 /* Snapshot 125 / KI1 (7901-7910) - Chatliste kompakt wie
    WhatsApp (Hats-Screenshot): 7901 schmale Kopfzeile
@@ -768,7 +768,6 @@
     back: $('flvc-back'), membersOpen: $('flvc-members-open'),
     roomAva: $('flvc-room-ava'), /* 115/6943 */
     adminOpen: $('flvc-admin-open'),
-    roomVoiceNote: $('flvc-room-voice-note'),
     roomVoiceRecord: $('flvc-room-voice-record'),
     roomVoiceTimer: $('flvc-room-voice-timer'),
     roomVoiceCancel: $('flvc-room-voice-cancel'),
@@ -2760,7 +2759,8 @@
         filter === 'unread') {
       (state.friendThreads || []).forEach(function (t) {
         if (!t || !t.user || blockedWa[String(t.user.id)] ||
-            !waQueryMatch(t.user, t.preview_text)) return; /* 126 Textsuche */
+            !waQueryMatch(t.user, (t.preview_text || '') + ' ' +
+              draftPreview('friend', t.user.id))) return; /* 126+132 Entwurf-Suche */
         var u = count(t.unread_count) || 0;
         if (filter === 'unread' && !u) return;
         out.push({ kind: 'single', thread: t, unread: u,
@@ -2774,7 +2774,8 @@
         /* 114/6849: Bot-Match nie in der Chatliste/Dating. */
         if (!c || !c.user || isTestBot(c.user) ||
             blockedWa[String(c.user.id)] ||
-            !waQueryMatch(c.user, c.preview_text || c.last_body)) return; /* 126 */
+            !waQueryMatch(c.user, (c.preview_text || c.last_body || '') +
+              ' ' + draftPreview('match', c.match_id))) return; /* 126+132 */
         var u = count(c.unread) || 0;
         if (filter === 'unread' && !u) return;
         out.push({ kind: 'match', conv: c, unread: u,
@@ -2790,6 +2791,15 @@
     });
     return out;
   }
+  /* 130/8407: geparkter Entwurf steht wie bei WhatsApp in
+     der Liste (sonst vergisst man ihn); eigener Text, keine
+     Server-Vorschau wird dafuer erfunden. */
+  function draftPreview(kind, id) {
+    if (id == null || !state.textDrafts) return '';
+    var d = state.textDrafts[kind + ':' + String(id)];
+    return d && String(d).trim()
+      ? '✏️ Entwurf: ' + cleanDisplayText(d, 90) : '';
+  }
   function waFriendRow(t) {
     var unread = count(t.unread_count) || 0;
     var row = el('button', 'flvc-inbox-row flvc-wa-row');
@@ -2799,9 +2809,12 @@
     /* nameOf haengt bei Bots immer \u{1F916} Test-Bot an (6849). */
     main.appendChild(el('div', 'flvc-inbox-name', nameOf(t.user)));
     /* 126 TEXT: Vorschau Text oder 🎙️ Sprachnachricht. */
+    var friendDraft = draftPreview('friend', t.user && t.user.id);
     main.appendChild(el('div',
-      'flvc-inbox-preview' + (unread ? ' unread' : ''),
-      cleanDisplayText(t.preview_text, 90) || '🎙️ Sprachnachricht'));
+      'flvc-inbox-preview' + (friendDraft ? ' draft'
+        : unread ? ' unread' : ''),
+      friendDraft || cleanDisplayText(t.preview_text, 90) ||
+        '🎙️ Sprachnachricht'));
     row.appendChild(main);
     var side = el('div', 'flvc-inbox-side');
     side.appendChild(el('div',
@@ -2810,7 +2823,8 @@
       unread > 99 ? '99+' : String(unread)));
     row.appendChild(side);
     row.setAttribute('aria-label', 'Einzel-Chat mit ' +
-      nameOf(t.user) + (unread ? ', ' + unread + ' ungelesen' : ''));
+      nameOf(t.user) + (unread ? ', ' + unread + ' ungelesen' : '') +
+      (friendDraft ? ', Entwurf vorhanden' : '')); /* 132 */
     row.addEventListener('click', function () {
       openFriendVoice(t.user, { serverThread: true,
         mutual: !!t.mutualConfirmed, returnTab: 'rooms' });
@@ -2830,7 +2844,8 @@
          Minute stehen (Sig-Skip). */
       state.canModerateGlobal, state.isAdminGlobal,
       state.friendUnread, state.inboxUnread,
-      state.roomsBadgePlus, state.friendBadgePlus]);
+      state.roomsBadgePlus, state.friendBadgePlus,
+      state.textDrafts]); /* 130/8407 Entwurf-Vorschau */
     if (liveRenderSkip('rooms', els.rooms, sig)) return;
     preserveListUi(els.listView, renderRoomsNow);
     liveRenderDone('rooms', els.rooms, sig);
@@ -2983,9 +2998,14 @@
         : room.my_invite ? '✉️ Du bist eingeladen'
         : room.my_join_request ? '⏳ Beitrittsanfrage läuft'
         : '👥 Gruppe – beitreten und mitlesen';
+      /* 132: Entwurf auch Creator/Admin/Haupt-Admin ohne joined
+         (Text-Gate offen), nicht nur Mitgliedern zeigen. */
+      var roomDraft = roomVoiceGateOpen(room)
+        ? draftPreview('room', room.id) : '';
       main.appendChild(el('p', 'flvc-room-preview' +
-        ((count(room.unread_count) || 0) > 0 && room.joined
-          ? ' unread' : ''), waPreview));
+        (roomDraft ? ' draft'
+          : (count(room.unread_count) || 0) > 0 && room.joined
+          ? ' unread' : ''), roomDraft || waPreview));
       /* 125/7903: Beschreibung nicht in der kompakten Liste
          (steht im geoeffneten Chat oben als Meta) - sonst
          war jede Entdecken-Zeile 4-5 Zeilen hoch. */
@@ -3140,7 +3160,8 @@
           card.setAttribute('aria-label', 'Gruppen-Chat ' +
             (cleanDisplayText(room.name, 80) || 'Chatraum') + ' öffnen' +
             ((count(room.unread_count) || 0) > 0 && room.joined
-              ? ', ' + count(room.unread_count) + ' ungelesen' : ''));
+              ? ', ' + count(room.unread_count) + ' ungelesen' : '') +
+            (roomDraft ? ', Entwurf vorhanden' : '')); /* 132 */
           card.addEventListener('keydown', function (ev) {
             if ((ev.key === 'Enter' || ev.key === ' ') &&
                 ev.target === card) {
@@ -5009,7 +5030,9 @@
     var createKey = null; /* auch im Fehlerpfad unten sichtbar */
     withBusy('create-room', $('flvc-create-submit'), 'Wird erstellt …', function () {
       var visEl = document.querySelector('input[name="flvc-create-vis"]:checked');
-      var visibility = visEl && visEl.value === 'private' ? 'private' : 'public';
+      /* 132: kein Radio = privat (Standard), nie still oeffentlich. */
+      var visibility = visEl && visEl.value === 'public'
+        ? 'public' : 'private';
       var maxMembers = num($('flvc-create-max') && $('flvc-create-max').value);
       /* Snapshot 54 (859): gleicher Entwurf = gleicher Schlüssel bis
          Server-Erfolg, Retry nach Timeout erstellt keinen Doppel-Raum. */
@@ -5046,6 +5069,15 @@
           if ($('flvc-create-desc').value.trim() === desc) $('flvc-create-desc').value = '';
           $('flvc-create-name').dispatchEvent(new Event('input'));
           $('flvc-create-desc').dispatchEvent(new Event('input'));
+          /* 132: naechste Gruppe startet wieder privat (Standard),
+             ausser waehrend des Erstellens wurde neu gewaehlt. */
+          var visNow = document.querySelector(
+            'input[name="flvc-create-vis"]:checked');
+          if (!visNow || visNow.value === visibility) {
+            var privEl = document.querySelector(
+              'input[name="flvc-create-vis"][value="private"]');
+            if (privEl) privEl.checked = true;
+          }
           closeSheets('create', createSheetToken);
           toast(data && isTrue(data.duplicate)
             ? 'Chatraum „' + (cleanDisplayText(room.name || name, 80) || 'Chatraum') + '“ war schon erstellt.'
@@ -5345,7 +5377,10 @@
          ctx.kind === 'room') && ctx.roomId == null && state.room)
       ctx = Object.assign({}, ctx, { roomId: state.room.id });
     state.reportCtx = ctx;
-    $('flvc-report-who').textContent = ctx.voiceId != null
+    $('flvc-report-who').textContent = ctx.textId != null
+      ? 'Du meldest eine Textnachricht von „' + ctx.name + '“.' +
+        (ctx.kind === 'match' ? ' (Match-Chat)' : ' (Freunde-Chat)')
+      : ctx.voiceId != null
       ? 'Du meldest eine Sprachnachricht von „' + ctx.name + '“.' +
         (ctx.kind === 'match' ? ' (Match-Chat)'
           : ctx.kind === 'friend' ? ' (Freunde-Chat)'
@@ -5395,9 +5430,10 @@
        sondern ehrlich abgelehnt, wenn sie nicht mehr passt. */
     /* 100/5446: Kaputte Voice-ID nie still als Profil-Meldung
        ohne Voice-Bezug senden. */
-    if (ctx.voiceId != null && validId(ctx.voiceId) == null) {
+    if ((ctx.voiceId != null && validId(ctx.voiceId) == null) ||
+        (ctx.textId != null && validId(ctx.textId) == null)) {
       var errBoxV = $('flvc-report-error');
-      errBoxV.textContent = 'Diese Sprachnachricht konnte nicht sicher zugeordnet werden. Bitte Ansicht aktualisieren und erneut melden.';
+      errBoxV.textContent = 'Diese Nachricht konnte nicht sicher zugeordnet werden. Bitte Ansicht aktualisieren und erneut melden.';
       errBoxV.hidden = false;
       return;
     }
@@ -5409,11 +5445,16 @@
       $('flvc-report-note').focus();
       return;
     }
+    /* 130/8409: Freund-Text-ID ist keine messages-FK, darum
+       wie Voice als Kennung in den Details (Match-Text laeuft
+       ueber die echte message_id). */
     var voicePrefix = ctx.voiceId != null && validId(ctx.voiceId) != null
-      ? '[Sprachnachricht #' + validId(ctx.voiceId) + '] ' : '';
+      ? '[Sprachnachricht #' + validId(ctx.voiceId) + '] '
+      : ctx.textId != null && validId(ctx.textId) != null
+      ? '[Textnachricht #' + validId(ctx.textId) + '] ' : '';
     if (voicePrefix && codePointLen(voicePrefix + note) > 500) {
       var errBox0 = $('flvc-report-error');
-      errBox0.textContent = 'Ergänzung zu lang für eine Sprachnachricht-Meldung (max. 500 Zeichen inkl. Kennung).';
+      errBox0.textContent = 'Ergänzung zu lang für diese Meldung (max. 500 Zeichen inkl. Kennung).';
       errBox0.hidden = false;
       $('flvc-report-note').focus();
       return;
@@ -5451,7 +5492,7 @@
               context: ctx.kind === 'dating' ? 'dating'
                 : ctx.kind === 'match' ||
                   ((ctx.kind === 'friend' || ctx.kind === 'activity') &&
-                   ctx.voiceId != null)
+                   (ctx.voiceId != null || ctx.textId != null))
                   ? 'chat' : 'profile',
               message_id: ctx.messageId != null ? idNum(ctx.messageId) : null,
               reason: reason, details: note || null
@@ -6387,7 +6428,7 @@
         return;
       }
       var payload = { category: cat, title: title, description: desc,
-        app_version: '2027.01.01-124', /* 126/8010 */
+        app_version: '2027.01.01-128', /* 126/8010 */
         platform: /Android/i.test(navigator.userAgent || '')
           ? 'Android' : /iPhone|iPad/i.test(navigator.userAgent || '')
           ? 'iOS' : 'Web' };
@@ -8285,6 +8326,9 @@
     /* Karten erst nach dem echten Laden rendern (kein Leer-Flackern);
        loadDatingCards wird von den Aufrufern direkt danach gestartet. */
   }
+  /* 130 DATING (8411-8420): Geste+Tastatur, Undo aus DB,
+     Filter ehrlich, Likes ohne Stadt/Entfernung, Auto-Live
+     ersetzt aktuelle Karte nie. */
   /* 126 DATING: Schnellfilter Alter/Entfernung direkt im
      Dating, echt über dating/preferences gespeichert. */
   function datingFilterBox126() {
@@ -8321,8 +8365,9 @@
     save.type = 'button';
     save.addEventListener('click', function () {
       var aMin = num(ageMin.value), aMax = num(ageMax.value);
-      if (aMin == null || aMax == null || aMin < 18 || aMax > 120 ||
-          aMax < aMin) {
+      if (aMin == null || aMax == null || aMin % 1 !== 0 ||
+          aMax % 1 !== 0 || aMin < 18 || aMax > 120 ||
+          aMax < aMin) { /*130/8413 keine Kommazahlen*/
         toast('Alter bitte 18 bis 120, von ≤ bis. Es wurde nichts gespeichert.');
         return;
       }
@@ -8330,7 +8375,12 @@
       api('/dating/preferences', { method: 'POST', body: {
         age_min: aMin, age_max: aMax,
         max_distance_km: num(dist.value) || 0
-      } }).then(function () {
+      } }).then(function (r) {
+        var rp = r && r.preferences;
+        if (!rp || num(rp.age_min) !== aMin ||
+            num(rp.age_max) !== aMax ||
+            num(rp.max_distance_km) !== (num(dist.value) || 0))
+          throw new Error('Filter konnte nicht sicher gespeichert werden. Bitte erneut versuchen.');
         if (state.datingProfile) {
           state.datingProfile.preferences = Object.assign({},
             state.datingProfile.preferences,
@@ -8345,7 +8395,7 @@
     row.appendChild(save);
     box.appendChild(row);
     box.appendChild(el('p', 'flvc-note',
-      'Nur grobe Entfernung, nie genaue Koordinaten. Keine Fake-Profile, Test-Bots nie im Dating.'));
+      'Nur grobe Entfernung, nie genaue Koordinaten. Gilt in Entdecken und In der Nähe. Keine Fake-Profile, Test-Bots nie im Dating.'));
     return box;
   }
   /* 126 DATING: Boost ehrlich – echter Stand vom Server,
@@ -8364,6 +8414,12 @@
           isTrue(r && r.boost_active)
             ? '🚀 Boost ist aktiv: Dein Profil steht in deiner Entfernungsstufe weiter vorne.'
             : 'Boost ist nicht aktiv. Mit Boost steht dein Profil in deiner Entfernungsstufe weiter vorne – kein Fake, keine garantierten Matches.'));
+        var until130 = r && (r.dating_boost_until ||
+          r.profile_boost_until);
+        if (isTrue(r && r.boost_active) && until130)
+          info.appendChild(el('p', 'flvc-note',
+            'Boost läuft bis ' + String(until130).slice(0, 16)
+              .replace('T', ' ') + ' Uhr (Serverzeit).'));
         info.appendChild(el('p', 'flvc-note',
           'Kaufen geht nur im Shop mit Coins/Diamanten. Echtgeld-Aufladung ist aus, hier wird nichts abgebucht.'));
       }).catch(function (e) {
@@ -8400,7 +8456,7 @@
        duerfen kein Selbst-Like anbieten). */
     if (state.myId != null && String(card.id) === String(state.myId)) return false;
     if (blockedIdSet()[String(card.id)]) return false; /* Block gilt ueberall */
-    if (!cityVisible(card)) return false; /* 2758: Stadt+Opt-in Pflicht */
+    if (mode !== 'likes' && !cityVisible(card)) return false; /*130/8418 Likes ohne Stadt*/
     /* Snapshot 79 (3352): Explizit unsichtbar/pausiert/ohne
        Dating-Profil ist keine Dating-Karte (fehlende Felder:
        Server-Garantie wie bisher). */
@@ -8475,19 +8531,36 @@
     }
     return true;
   }
+  function restoreUndo130(data) {
+    if (state.lastSwipe126 || !data || !isTrue(data.can_undo) ||
+        !data.last_swipe || validId(data.last_swipe.to_user_id) == null)
+      return;
+    state.lastSwipe126 = {
+      card: { id: data.last_swipe.to_user_id },
+      liked: isTrue(data.last_swipe.liked),
+      superLike: isTrue(data.last_swipe.super_like),
+      matched: false, restored130: true };
+  }
   function loadDatingCardsQuiet126() {
     if (!datingActive(state.datingProfile) ||
         state.datingMode === 'matches') return Promise.resolve();
     var mode = state.datingMode;
+    var radius130 = state.nearbyRadius;
+    var seq130 = state.datingSeq;
     var url = mode === 'nearby'
       ? '/nearby?radius=' + encodeURIComponent(state.nearbyRadius)
       : '/dating/discover';
-    var currentId = state.datingCards.length
-      ? String(state.datingCards[0].id) : null;
+    var currentCard130 = state.datingCards.length
+      ? state.datingCards[0] : null;
+    var currentId = currentCard130 ? String(currentCard130.id) : null;
     return apiGetWithRetry(url).then(function (data) {
       if (mode !== state.datingMode || state.tab !== 'dating' ||
-          state.datingDragging126 ||
+          radius130 !== state.nearbyRadius ||
+          seq130 !== state.datingSeq ||
+          state.datingDragging126 || state.busy['dating-undo'] ||
+          (currentId && state.busy['person-' + currentId]) ||
           !datingActive(state.datingProfile)) return;
+      restoreUndo130(data);
       if (!Array.isArray(data.profiles) && !Array.isArray(data.people))
         return;
       var raw = Array.isArray(data.profiles) ? data.profiles : data.people;
@@ -8500,12 +8573,15 @@
       var oldIds = state.datingCards.map(function (c) { return String(c.id); });
       var newIds = fresh.map(function (c) { return String(c.id); });
       if (oldIds.join(',') === newIds.join(',')) return;
-      /* Aktuelle Karte vorne behalten, neue dahinter anhängen. */
-      if (currentId && newIds.indexOf(currentId) !== -1) {
-        fresh.sort(function (a, b) {
-          return (String(a.id) === currentId ? -1 : 0) -
-            (String(b.id) === currentId ? -1 : 0);
-        });
+      /*130/8420: Aktuelle Karte IMMER vorne behalten (auch wenn
+        sie aus der neuen Seite faellt) - Auto-Live ersetzt sie
+        nie. Nur blockiert/entschieden entfernt sie.*/
+      if (currentCard130 && currentId &&
+          !state.swipedIds[currentId] &&
+          !blockedIdSet()[currentId] && !isTestBot(currentCard130)) {
+        fresh = [currentCard130].concat(fresh.filter(function (c) {
+          return String(c.id) !== currentId;
+        }));
       }
       state.datingCards = fresh;
       renderDatingCards();
@@ -8551,6 +8627,7 @@
         ? data.truncated
         : typeof data.has_more === 'boolean' ? data.has_more
         : rawCards.length >= (mode === 'nearby' ? 50 : 20);
+      restoreUndo130(data); /*130/8412 Undo nach Reload*/
       state.datingCardsKey = cardsKey;
       state.datingCards = rawCards
         .filter(function (card) {
@@ -8610,13 +8687,15 @@
            ehrlicher Fehler statt falschem 50+/„niemand“/Premium-
            Erfolg. Basis/Swipe bleibt gratis, nur Liste Premium. */
         if (likeCount == null ||
-            (isTrue(r && r.truncated) && likeCount < 50) ||
+            (isTrue(r && r.truncated) && isTrue(r && r.premium) &&
+             Array.isArray(r.profiles) &&
+             likeCount <= r.profiles.length) ||
             (isTrue(r && r.premium) &&
              (!Array.isArray(r.profiles) ||
               (likeCount > 0 && !r.profiles.length) ||
               r.profiles.length > likeCount))) /* 5147 */
           throw new Error('„Wer mag mich“ konnte nicht sicher geladen werden.');
-        var label = isTrue(r && r.truncated) ? '50+' : String(likeCount);
+        var label = String(likeCount); /*130/8415 echte Anzahl*/
         if (!isTrue(r && r.premium)) {
           list.appendChild(el('p', 'flvc-note', '🔒 ' + (likeCount
             ? label + (likeCount === 1 ? ' Person mag' : ' Personen mögen') +
@@ -8632,13 +8711,11 @@
         }
         list.appendChild(el('p', 'flvc-note', '⭐ Premium: ' + label +
           ' mögen dich. ❤️ zurück = Match, dann schreiben oder Sprachnachricht.'));
-        /* 4448: „Wer mag mich“ ist Swipe-Kontext – dieselben
-           Gates wie Karten (eigenes Profil/Stadt/Standort,
-           18–120, nicht blockiert/entschieden). Stadt/grobe
-           Entfernung sonst nirgends, Koordinaten nie. */
+        /*130/8418: Wer-mag-mich ist KEINE Swipe-Karte: keine
+          Stadt/Entfernung hier (nur Swipe), Koordinaten nie.*/
         var seenLike = Object.create(null);
         var visibleProfiles = profiles.filter(function (c) {
-          if (!datingCardVisible(c, 'discover') ||
+          if (!datingCardVisible(c, 'likes') ||
               seenLike[String(c.id)]) return false;
           seenLike[String(c.id)] = true; return true;
         });
@@ -8651,9 +8728,8 @@
           var row = el('div', 'flvc-dating-head');
           row.setAttribute('data-flvc-like-user', String(c.id)); /* 5049 */
           row.appendChild(avatar(c, true));
-          var meta = [strictAge(c.age) != null ? strictAge(c.age) + ' Jahre' : '',
-            cityVisible(c) ? '📍 ' + cityVisible(c) : '',
-            distanceVisible(c)].filter(Boolean).join(' · ');
+          var meta = [strictAge(c.age) != null ? strictAge(c.age) + ' Jahre' : '']
+            .filter(Boolean).join(' · '); /*130/8418 kein Standort*/
           var who = el('div');
           who.appendChild(el('b', null, nameOf(c) +
             (isTrue(c.super_like) ? ' 💘' : '')));
@@ -8678,6 +8754,9 @@
           row.appendChild(yes); row.appendChild(no);
           list.appendChild(row);
         });
+        if (isTrue(r.truncated))
+          list.appendChild(el('p', 'flvc-note',
+            'Weitere Personen stehen dahinter – nach deinen Entscheidungen hier erneut laden.'));
       }).catch(function (e) {
         btn.disabled = false; btn.textContent = '💘 Wer mag mich?';
         toast(e.message);
@@ -8738,8 +8817,8 @@
       /* 100/5445: Diagonales Scrollen ist keine Entscheidung.
          101/5545: Endposition frisch messen, nicht letztes Move. */
       dx = ev.clientX - startX; /* 101/5545 */
-      if (Math.abs(dx) > 10) suppressClickUntil = Date.now() + 400;
       var dyRaw = ev.clientY - startY;
+      if (Math.abs(dx) > 10 || Math.abs(dyRaw) > 10) suppressClickUntil = Date.now() + 400; /*130/8411*/
       var dy = Math.abs(dyRaw);
       var superSwipe = dyRaw < -90 && dy > Math.abs(dx);
       var decide = superSwipe ? true
@@ -8987,6 +9066,21 @@
     wrap.appendChild(el('p', 'flvc-note',
       'Wischen: ← Nein · → Ja · ↑ ⭐ Super-Like. Schreiben und Sprachnachricht gehen erst nach gegenseitigem Like (Match).'));
     bindSwipeGesture(wrap, card);
+    /*130/8411: Tastatur wie Geste (Karte fokussiert).*/
+    wrap.tabIndex = 0;
+    wrap.setAttribute('aria-label', name +
+      '. Pfeil links Nein, rechts Ja, hoch Super-Like.');
+    wrap.addEventListener('keydown', function (ev) {
+      if (ev.target.closest('button, a, input, select, textarea'))
+        return;
+      if (ev.key === 'ArrowLeft') {
+        ev.preventDefault(); swipeCard(card, false, false, null);
+      } else if (ev.key === 'ArrowRight') {
+        ev.preventDefault(); swipeCard(card, true, false, null);
+      } else if (ev.key === 'ArrowUp') {
+        ev.preventDefault(); swipeCard(card, true, true, null);
+      }
+    });
     return wrap;
   }
   /* 126 DATING: Zurück/Undo – letzte Entscheidung echt in
@@ -9002,16 +9096,23 @@
     state.busy['dating-undo'] = true;
     if (btn) btn.disabled = true;
     return api('/dating/swipe/undo', { method: 'POST',
-      body: { to_user_id: idNum(last.card.id) } }).then(function () {
+      body: { to_user_id: idNum(last.card.id) } }).then(function (r) {
+      if (!r || String(r.to_user_id) !== String(last.card.id))
+        throw new Error('Zurücknehmen konnte nicht sicher bestätigt werden. Bitte Ansicht aktualisieren.');
       delete state.swipedIds[String(last.card.id)];
       if (state.matchNoticeId != null &&
           String(state.matchNoticeId) === String(last.card.id)) {
         state.matchNotice = null; state.matchNoticeId = null;
       }
-      state.datingCards = [last.card].concat(state.datingCards.filter(
-        function (c) { return String(c.id) !== String(last.card.id); }));
       state.lastSwipe126 = null;
-      renderDatingCards();
+      if (last.restored130) {
+        /*130/8412: Platzhalter-Karte nie zeigen, echt neu laden.*/
+        loadDatingCards();
+      } else {
+        state.datingCards = [last.card].concat(state.datingCards.filter(
+          function (c) { return String(c.id) !== String(last.card.id); }));
+        renderDatingCards();
+      }
       toast('Entscheidung zurückgenommen.' +
         (last.superLike ? ' Das Super-Like-Tageslimit bleibt verbraucht.' : ''));
       loadBadges();
@@ -9830,7 +9931,10 @@
     } else {
       preview = '💘 Match! Noch keine Nachricht';
     }
-    main.appendChild(el('div', 'flvc-inbox-preview' + (unread ? ' unread' : ''), preview));
+    var matchDraft = draftPreview('match', conv.match_id);
+    main.appendChild(el('div', 'flvc-inbox-preview' +
+      (matchDraft ? ' draft' : unread ? ' unread' : ''),
+      matchDraft || preview));
     row.appendChild(main);
     var side = el('div', 'flvc-inbox-side');
     /* 116/7041: Zeit wie Gruppen/Einzel (Uhrzeit/Gestern/
@@ -9844,7 +9948,8 @@
     }
     row.appendChild(side);
     row.setAttribute('aria-label', 'Chat mit ' + nameOf(conv.user) +
-      (unread ? ', ' + unread + ' ungelesen' : ''));
+      (unread ? ', ' + unread + ' ungelesen' : '') +
+      (matchDraft ? ', Entwurf vorhanden' : '')); /* 132 */
     row.addEventListener('click', function () {
       state.matchReturnTab = origin === 'dating' ? 'dating'
         : origin === 'rooms' ? 'rooms' : 'inbox'; /* 114/6841 */
@@ -9893,7 +9998,7 @@
       }
       /* 113/6746: unveraenderte Match-Liste nicht neu bauen. */
       var sig = liveSigOf([liveMinute(), state.inbox,
-        state.inboxRawCapped]);
+        state.inboxRawCapped, state.textDrafts]); /* 130/8407 */
       if (liveRenderSkip('datingMatches', box, sig)) return;
       preserveListUi(els.datingView, function () {
         box.replaceChildren();
@@ -9962,7 +10067,7 @@
       datingActive(state.datingProfile),
       !!(state.datingProfile &&
         isTrue(state.datingProfile.profile_created)),
-      blockedIdSet()]);
+      blockedIdSet(), state.textDrafts]); /* 130/8407 */
     if (liveRenderSkip('inbox', els.inboxBody, sig)) {
       syncInboxControls(); return;
     }
@@ -11389,8 +11494,34 @@
         voiceBox.appendChild(vActions);
         wrap.appendChild(voiceBox);
       } else {
-        /* Alt-Textverlauf bleibt sichtbar, neu geht nur Voice. */
-        wrap.appendChild(el('div', 'flvc-msg', cleanMessageText(m.body)));
+        /* 130/8406: Text-Bubble wie Voice: eigene loeschen,
+           fremde melden/blockieren (vorher gar keine Aktion). */
+        var textBox = el('div', 'flvc-msg', cleanMessageText(m.body));
+        var tActions = el('div', 'flvc-voice-actions');
+        if (isTrue(m.mine)) {
+          tActions.appendChild(smallBtn('🗑️ Löschen', 'ghost',
+            function (b) { deleteTextMessage('match', m, b); }));
+        } else {
+          tActions.appendChild(smallBtn('🚩 Melden', 'ghost',
+            function () {
+              openReport({ kind: 'match',
+                userId: state.match.user.id,
+                name: nameOf(state.match.user),
+                messageId: validId(m.id), textId: validId(m.id) });
+            }));
+          tActions.appendChild(smallBtn('⛔ Blockieren', 'ghost',
+            function () {
+              var conv = state.match;
+              confirmAction('Person blockieren?',
+                '„' + nameOf(conv.user) + '“ wird blockiert. Ein Match und Folgen werden beendet. Aufheben kannst du das später bei Freunde → Blockiert.',
+                'Ja, blockieren', function () {
+                  return blockPerson({ kind: 'match',
+                    userId: conv.user.id, name: nameOf(conv.user) });
+                });
+            }));
+        }
+        if (tActions.childNodes.length) textBox.appendChild(tActions);
+        wrap.appendChild(textBox);
       }
       var time = el('p', 'flvc-msg-time', timeLabel(m.created_at));
       if (isTrue(m.mine) && String(m.id) === String(lastMineId)) {
@@ -11994,8 +12125,33 @@
         voiceBox.appendChild(vActions);
         wrap.appendChild(voiceBox);
       } else {
-        /* Alt-Text nur Verlauf, neu geht nur Voice. */
-        wrap.appendChild(el('div', 'flvc-msg', cleanMessageText(m.body)));
+        /* 130/8404: Text-Bubble wie Voice (s. Match). */
+        var fTextBox = el('div', 'flvc-msg', cleanMessageText(m.body));
+        var fActions = el('div', 'flvc-voice-actions');
+        if (isTrue(m.mine)) {
+          fActions.appendChild(smallBtn('🗑️ Löschen', 'ghost',
+            function (b) { deleteTextMessage('friend', m, b); }));
+        } else {
+          fActions.appendChild(smallBtn('🚩 Melden', 'ghost',
+            function () {
+              openReport({ kind: 'friend',
+                userId: state.friend.user.id,
+                name: nameOf(state.friend.user),
+                textId: validId(m.text_id != null ? m.text_id : m.id) });
+            }));
+          fActions.appendChild(smallBtn('⛔ Blockieren', 'ghost',
+            function () {
+              var conv = state.friend;
+              confirmAction('Person blockieren?',
+                '„' + nameOf(conv.user) + '“ wird blockiert. Folgen und dieser Freunde-Chat werden beendet. Aufheben kannst du das später bei Freunde → Blockiert.',
+                'Ja, blockieren', function () {
+                  return blockPerson({ kind: 'friend',
+                    userId: conv.user.id, name: nameOf(conv.user) });
+                });
+            }));
+        }
+        if (fActions.childNodes.length) fTextBox.appendChild(fActions);
+        wrap.appendChild(fTextBox);
       }
       var time = el('p', 'flvc-msg-time', timeLabel(m.created_at));
       if (isTrue(m.mine) && String(m.id) === String(lastMineId)) {
@@ -12020,6 +12176,38 @@
     }
     restoreVoicePlayback(box, savedPlayback); /* 4947 */
     restoreFocus(box, savedFocus); /* 116/7047 */
+  }
+  /* 130/8404+8406: eigene Textnachricht loeschen (Freund:
+     DELETE friend-text/:id Bestand, Match: DELETE
+     match-text/:id neu im Backend), Erfolg nur mit Echo. */
+  function deleteTextMessage(kind, m, btn) {
+    var textId = validId(kind === 'friend'
+      ? (m.text_id != null ? m.text_id : m.id) : m.id);
+    if (textId == null) { toast('Diese Nachricht konnte nicht sicher zugeordnet werden.'); return; }
+    confirmAction('Nachricht löschen?',
+      'Diese Textnachricht wird für beide entfernt.',
+      'Ja, löschen', function () {
+        return api('/chat-rooms/' + kind + '-text/' +
+          encodeURIComponent(textId), { method: 'DELETE' })
+          .then(function (data) {
+            if (!actionIdMatches(data,
+                  ['deleted_text_id', 'deleted_id', 'text_id', 'id'],
+                  textId))
+              throw actionMismatchError();
+            if (kind === 'friend') {
+              state.friendMessages = state.friendMessages.filter(
+                function (x) { return String(x.id) !== String(m.id); });
+              renderFriendMessages(false);
+            } else {
+              state.matchMessages = state.matchMessages.filter(
+                function (x) { return String(x.id) !== String(m.id); });
+              renderMatchMessages(false);
+            }
+            toast(isTrue(data.already_deleted)
+              ? 'Nachricht war schon gelöscht.'
+              : 'Nachricht gelöscht.');
+          });
+      });
   }
   function deleteFriendVoiceMessage(m, btn) {
     confirmAction('Sprachnachricht löschen?',
@@ -12281,23 +12469,6 @@
       if (ui.discard) ui.discard.disabled = !!state.busy['voice-send'];
       syncTextUi(kind); /* 127/8103-8105 Text-Gate wie Voice */
     });
-    if (els.roomVoiceNote) {
-      els.roomVoiceNote.textContent =
-        state.sessionLost
-          ? 'Bitte melde dich an, um Sprachnachrichten zu senden.'
-          : state.room && isTrue(state.room.can_send_voice) &&
-          !isTrue(state.room.joined)
-          ? '🛡️ Admin: Du kannst hier Sprachnachrichten senden.'
-          : state.room && isTrue(state.room.room_banned) &&
-            !isTrue(state.room.can_send_voice) /* 5141 */
-          ? '⛔ Du bist für diesen Raum gesperrt – Sprachnachrichten sind hier nicht verfügbar.'
-          : state.room && !isTrue(state.room.joined) &&
-            (state.isAdminGlobal || isTrue(state.room.is_creator))
-          ? '🛡️ Admin: Du kannst hier Sprachnachrichten senden – beim Aufnehmen trittst du dem Raum bei.'
-          : state.room && !isTrue(state.room.joined)
-          ? 'Moderations-Ansicht – nur Teilnehmer können Sprachnachrichten senden.'
-          : '🎙️ Sprachnachricht'; /* 118/7246 kurz wie Screenshot */
-    }
   }
   function stopVoiceStream() {
     if (state.voiceStream) {
@@ -13578,6 +13749,14 @@
       : 'Hier kannst du gerade nicht schreiben';
     ui.send.hidden = !gate || voiceBusy || !ui.input.value.trim();
     ui.send.disabled = !!state.busy[busyKey];
+    /* 130/8408: mehrzeilig wie WhatsApp, Feld waechst bis
+       120px mit (versteckt: keine Hoehe festnageln). */
+    if (ui.input.tagName === 'TEXTAREA') {
+      ui.input.style.height = 'auto';
+      if (ui.input.scrollHeight > 0)
+        ui.input.style.height =
+          Math.min(ui.input.scrollHeight, 120) + 'px';
+    }
   }
   function sendTextMessage(kind) {
     var ui = textUi(kind);
@@ -13662,7 +13841,8 @@
       if (stillHere) {
         /* Nur das Gesendete raus: waehrend des Sendens
            Weitergetipptes bleibt als Entwurf stehen. */
-        if (ui.input.value === raw) ui.input.value = '';
+        if (ui.input.value === raw ||
+            ui.input.value.trim() === body) ui.input.value = '';
         else if (ui.input.value.indexOf(raw) === 0)
           ui.input.value = ui.input.value.slice(raw.length)
             .replace(/^\s+/, '');
@@ -13678,7 +13858,8 @@
          Nur das Gesendete aus dem geparkten Entwurf raus,
          Weitergetipptes bleibt (wie im offenen Chat). */
       var parked = state.textDrafts[draftKey];
-      if (parked === raw) delete state.textDrafts[draftKey];
+      if (parked === raw || (parked && parked.trim() === body))
+        delete state.textDrafts[draftKey]; /* 132 */
       else if (parked && parked.indexOf(raw) === 0) {
         var rest = parked.slice(raw.length).replace(/^\s+/, '');
         if (rest) state.textDrafts[draftKey] = rest;
@@ -13701,9 +13882,18 @@
       saveTextDraft(kind); syncTextUi(kind);
     });
     ui.input.addEventListener('keydown', function (ev) {
-      if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) {
+      /* 130/8408: Enter sendet, Shift+Enter = neue Zeile.
+         IME-Komposition (isComposing/keyCode 229, Android-
+         Tastaturen) sendet nie halbfertig. */
+      if (ev.key === 'Enter' && !ev.shiftKey&&!ev.ctrlKey&&!ev.altKey&&!ev.metaKey && !ev.isComposing &&
+          ev.keyCode !== 229 && ev.which !== 229) {
         ev.preventDefault(); sendTextMessage(kind);
       }
+    });
+    /* 130/8408: Senden-Tipp klaut den Fokus nicht (Tastatur
+       bleibt offen wie WhatsApp), Klick feuert weiter. */
+    ui.send.addEventListener('mousedown', function (ev) {
+      ev.preventDefault();
     });
     ui.send.addEventListener('click', function () { sendTextMessage(kind); });
     syncTextUi(kind);
