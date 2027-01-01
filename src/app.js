@@ -20,6 +20,12 @@
 //   balance is ever healed/topped up by reading it.
 // - No fake money: real-money top-up is not implemented here and the
 //   API says so honestly (503) until a payment provider is connected.
+// Snapshot 109 (KI7, 6361-6370): Registrierungs-Erfolg ehrlich
+// mit Spam-Ordner-Hinweis, Bots nie Dating (Seed loescht Alt-
+// Dating-Profil, eigenes Profil meldet nie dating_visible),
+// alle 503 ehrlich retryable/retry_after (Topup/Premium ehrlich
+// retryable:false), Health-503 ebenso. Wallet bis 0, Admin nur
+// MrFlammenfurz Modus DB, 50 Bots, Support, 1 Schema-Probe.
 // Snapshot 108 (KI7, 6261-6270): 50 Test-Bots echt DB/bestaetigt
 // .invalid, Login+alle Kern-Endpunkte, Support-Loeschen nur
 // Haupt-Admin, Registrierung echter Grund+Retry (Stadt max. 80
@@ -1537,7 +1543,12 @@ async function register(env, req, body) {
             : 'Bestätigungs-E-Mail konnte gerade nicht gesendet werden (Versanddienst vorübergehend nicht erreichbar, schon wiederholt versucht). Es wurde kein Konto angelegt – bitte gleich noch einmal versuchen.',
       { reason, retryable, ...(retryable ? { retry_after_seconds: 60 } : {}), account_created: false });
   }
-  return json(201, { ok: true, message: 'Bitte bestätige deine E-Mail-Adresse. Der Link meldet dich direkt in der App an.', ...(devToken ? { dev_token: devToken } : {}) });
+  // 109/6361: ehrlich sagen, dass die Mail im Spam-Ordner landen
+  // kann (sonst wartet man vergeblich im Posteingang).
+  return json(201, { ok: true, account_created: true,
+    email_sent: !devToken,
+    message: 'Bitte bestätige deine E-Mail-Adresse. Der Link meldet dich direkt in der App an. Keine Mail da? Bitte auch im Spam-Ordner nachsehen.',
+    ...(devToken ? { dev_token: devToken } : {}) });
 }
 
 function verifyLandingPage(token) {
@@ -1721,7 +1732,7 @@ async function resendVerification(env, req, body) {
   if (!isStr(body.email) && (isStr(body.username) || isStr(body.login)))
     return fail(400, 'email_required', 'Bitte deine E-Mail-Adresse eingeben; mit dem Benutzernamen allein kann kein Link gesendet werden.');
   const email = isStr(body.email) ? norm(body.email) : ''; // Snapshot 72 (KI8)
-  const generic = json(202, { ok: true, message: 'Wenn ein Konto existiert, wurde ein neuer Link gesendet.' });
+  const generic = json(202, { ok: true, message: 'Wenn ein Konto existiert, wurde ein neuer Link gesendet. Bitte auch im Spam-Ordner nachsehen.' }); // 109/6361
   if (!isEmail(email)) return generic;
   // Snapshot 50: auch pro IP, sonst Mail-Bombing vieler Adressen /
   // Brevo-Kontingent per Direkt-API (Antwort bleibt generisch).
@@ -2211,7 +2222,10 @@ async function ownProfile(env, user) {
   if (!row) return fail(404, 'profile_not_found', 'Profil nicht gefunden.');
   const mediaUser = { id: user.id, username: row.username, avatar_url: row.avatar_url };
   await attachProfileMedia(env, mediaUser);
-  const datingCreated = presentTs(row.dating_profile_created_at);
+  // 109/6363: Test-Bots nie Dating - auch ein Alt-Dating-Profil
+  // an einem Bot wird nie als erstellt/sichtbar gemeldet.
+  const datingCreated = !strictFlag(user.is_test_bot)
+    && presentTs(row.dating_profile_created_at);
   const links = parseProfileLinks(mediaUser._profile_links_json);
   return json(200, { ok: true, profile: {
     username: safeAltUsername(row.username) || 'entfernter-nutzer',
@@ -3414,10 +3428,13 @@ const availableGameTypes = () => Object.keys(GAME_ROOM_CATALOG)
 const invalidGameFail = () => fail(400, 'invalid_game',
   'Dieses Spiel ist gerade nicht spielbar. Aktiv sind nur: '
   + availableGameTypes().map((t) => ENGINE_GAMES[t].title).join(', ') + '.');
+// 109/6367: client_room_id/client_msg_id gleich im CREATE -
+// frische Tabelle ohne sie + Heilung nur bei Alt-Tabelle gab
+// beim allerersten Spielraum ehrlich-aber-falsch 503.
 const GAME_ROOM_DDL = [
-  `CREATE TABLE IF NOT EXISTS game_rooms(id INTEGER PRIMARY KEY AUTOINCREMENT,host_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,game_type TEXT NOT NULL,title TEXT NOT NULL DEFAULT '',visibility TEXT NOT NULL DEFAULT 'code' CHECK(visibility IN ('public','code')),join_code TEXT NOT NULL UNIQUE,status TEXT NOT NULL DEFAULT 'waiting' CHECK(status IN ('waiting','playing','ended')),max_players INTEGER NOT NULL DEFAULT 4,ai_fillers INTEGER NOT NULL DEFAULT 0,ai_strength TEXT NOT NULL DEFAULT 'normal' CHECK(ai_strength IN ('leicht','normal')),created_at TEXT NOT NULL DEFAULT (datetime('now')),updated_at TEXT NOT NULL DEFAULT (datetime('now')),started_at TEXT,ended_at TEXT)`,
+  `CREATE TABLE IF NOT EXISTS game_rooms(id INTEGER PRIMARY KEY AUTOINCREMENT,host_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,game_type TEXT NOT NULL,title TEXT NOT NULL DEFAULT '',visibility TEXT NOT NULL DEFAULT 'code' CHECK(visibility IN ('public','code')),join_code TEXT NOT NULL UNIQUE,status TEXT NOT NULL DEFAULT 'waiting' CHECK(status IN ('waiting','playing','ended')),max_players INTEGER NOT NULL DEFAULT 4,ai_fillers INTEGER NOT NULL DEFAULT 0,ai_strength TEXT NOT NULL DEFAULT 'normal' CHECK(ai_strength IN ('leicht','normal')),created_at TEXT NOT NULL DEFAULT (datetime('now')),updated_at TEXT NOT NULL DEFAULT (datetime('now')),started_at TEXT,ended_at TEXT,client_room_id TEXT)`,
   `CREATE TABLE IF NOT EXISTS game_room_members(room_id INTEGER NOT NULL REFERENCES game_rooms(id) ON DELETE CASCADE,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,role TEXT NOT NULL DEFAULT 'player' CHECK(role IN ('player','spectator')),ai_slot INTEGER,joined_at TEXT NOT NULL DEFAULT (datetime('now')),PRIMARY KEY(room_id,user_id))`,
-  `CREATE TABLE IF NOT EXISTS game_room_messages(id INTEGER PRIMARY KEY AUTOINCREMENT,room_id INTEGER NOT NULL REFERENCES game_rooms(id) ON DELETE CASCADE,user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,kind TEXT NOT NULL DEFAULT 'chat' CHECK(kind IN ('chat','system')),body TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT (datetime('now')))`,
+  `CREATE TABLE IF NOT EXISTS game_room_messages(id INTEGER PRIMARY KEY AUTOINCREMENT,room_id INTEGER NOT NULL REFERENCES game_rooms(id) ON DELETE CASCADE,user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,kind TEXT NOT NULL DEFAULT 'chat' CHECK(kind IN ('chat','system')),body TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT (datetime('now')),client_msg_id TEXT)`,
   `CREATE INDEX IF NOT EXISTS idx_game_room_messages_room ON game_room_messages(room_id,id)`,
   `CREATE INDEX IF NOT EXISTS idx_game_rooms_status ON game_rooms(status,visibility,id)`,
   // Snapshot 51: Engine-Zustand je Raum (Sitze/Punkte/Runde/Gewinner),
@@ -3450,7 +3467,7 @@ function ensureGameTables(env) {
       const uid = cols.find((c) => c.name === 'user_id');
       if (uid && uid.notnull) {
         await run(env, 'ALTER TABLE game_room_messages RENAME TO game_room_messages_old51');
-        await run(env, `CREATE TABLE game_room_messages(id INTEGER PRIMARY KEY AUTOINCREMENT,room_id INTEGER NOT NULL REFERENCES game_rooms(id) ON DELETE CASCADE,user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,kind TEXT NOT NULL DEFAULT 'chat' CHECK(kind IN ('chat','system')),body TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT (datetime('now')))`);
+        await run(env, `CREATE TABLE game_room_messages(id INTEGER PRIMARY KEY AUTOINCREMENT,room_id INTEGER NOT NULL REFERENCES game_rooms(id) ON DELETE CASCADE,user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,kind TEXT NOT NULL DEFAULT 'chat' CHECK(kind IN ('chat','system')),body TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT (datetime('now')),client_msg_id TEXT)`);
         await run(env, `INSERT INTO game_room_messages(id,room_id,user_id,kind,body,created_at)
           SELECT id,room_id,user_id,'chat',body,created_at FROM game_room_messages_old51`);
         await run(env, 'DROP TABLE game_room_messages_old51');
@@ -3902,7 +3919,8 @@ async function gameRooms(env, req, user, body, path, method, url) {
         }
       }
     }
-    if (!room) return fail(503, 'room_create_failed', 'Spielraum konnte nicht erstellt werden. Bitte erneut versuchen.');
+    if (!room) return fail(503, 'room_create_failed', 'Spielraum konnte nicht erstellt werden. Bitte erneut versuchen.',
+      { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30 }); // 109/6367
     await run(env, `INSERT INTO game_room_members(room_id,user_id,role) VALUES(?1,?2,'player')`, room.id, user.id);
     return json(201, { ok: true, room: await gameRoomView(env, room, user) });
   }
@@ -4507,6 +4525,15 @@ async function seedTestBots(env, actor, body) {
         .bind(id, ...extra.map((c) => c.value));
     };
     await runBatch(specs.flatMap((b) => [mk('profiles', pExtra, b.id), mk('wallets', wExtra, b.id)]));
+    // 109/6363: Bots nie Dating - Alt-Dating-Profil eines Bots
+    // beim (Re-)Seed echt loeschen, nicht nur unsichtbar melden.
+    // Spalten fehlen in Alt-DB = kein Dating, ehrlich egal.
+    try {
+      await run(env, `UPDATE profiles SET dating_visible=0,
+        dating_profile_created_at=NULL
+        WHERE user_id IN (${specs.map((_, i) => '?' + (i + 1)).join(',')})`,
+        ...specs.map((b) => b.id));
+    } catch { /* keine Dating-Spalten */ }
   } catch { /* Profil/Wallet heilen beim Bot-Login */ }
   // Jeder Bot schreibt seine Meldung in den Support (einmalig).
   const reportRows = await all(env,
@@ -4740,6 +4767,7 @@ export async function handleRequest(req, env) {
       // Snapshot 48: DB-Ausfall ehrlich 503 statt 200 mit ok:false.
       return json(db ? 200 : 503, {
         ok: db, app: 'Flivanto', db, checks: { ...checks, firewall: firewallOk },
+        ...(db ? {} : { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30 }), // 109/6367
         firewall: firewallOk,
         email_verification: emailReady(env),
         age_min: 18, age_max: 120, multi_device: true,
@@ -4821,8 +4849,10 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
         return json(405, { ok: false, code: 'method_not_allowed', error: 'Methode nicht erlaubt.' }, { allow: 'GET, POST' });
       return /topup|top-up|aufladen|buy-coins|buy-diamonds|coins\/buy|diamonds\/buy|buy\/(coins|diamonds|diamanten)|kaufen|payment|bezahlen|purchase|zahlung|stripe|paypal|klarna|sepa|kreditkarte|credit|guthaben/.test(path) // 102/5666
         || path.startsWith('/api/checkout') || path.startsWith('/api/billing')
-        ? fail(503, 'topup_not_enabled', 'Echtgeld-Aufladung ist noch nicht aktiviert. Es wurde nichts abgebucht.')
-        : fail(503, 'premium_not_enabled', 'Premium ist nur ein Extra und per Echtgeld noch nicht kaufbar. Die Basis bleibt gratis, es wurde nichts abgebucht oder aktiviert.');
+        ? fail(503, 'topup_not_enabled', 'Echtgeld-Aufladung ist noch nicht aktiviert. Es wurde nichts abgebucht.',
+            { reason: 'topup_not_enabled', retryable: false }) // 109/6367 ehrlich: Retry hilft nicht
+        : fail(503, 'premium_not_enabled', 'Premium ist nur ein Extra und per Echtgeld noch nicht kaufbar. Die Basis bleibt gratis, es wurde nichts abgebucht oder aktiviert.',
+            { reason: 'premium_not_enabled', retryable: false });
     }
 
     // 93/4767: Admin-/Moderationsbereich und Admin-Modus-Schalter
@@ -5495,9 +5525,11 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
     // 96/5066: kaputter Wallet-Altstand ehrlich 503, kein 500/
     // falscher DB-Fehler; Guthaben wurde nicht gesenkt/geaendert.
     if (e && e.message === 'profile_stats_unavailable')
-      return fail(503, 'profile_stats_unavailable', 'Deine Zahlen konnten gerade nicht geladen werden. Bitte gleich erneut versuchen.');
+      return fail(503, 'profile_stats_unavailable', 'Deine Zahlen konnten gerade nicht geladen werden. Bitte gleich erneut versuchen.',
+        { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30 }); // 109/6367
     if (e && e.message === 'wallet_unavailable')
-      return fail(503, 'wallet_unavailable', 'Guthaben gerade nicht verfügbar. Es wurde nichts geändert, bitte gleich erneut versuchen.');
+      return fail(503, 'wallet_unavailable', 'Guthaben gerade nicht verfügbar. Es wurde nichts geändert, bitte gleich erneut versuchen.',
+        { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30 }); // 109/6367
     // 97/5167: echter DB-Fehler (Lock/fehlende Tabelle) ehrlich
     // 503 statt 500 - Login meldet dann nie faelschlich "falsches
     // Passwort"/Interner Fehler bei gesunder Health.
@@ -5507,7 +5539,8 @@ document.getElementById('f').onsubmit=async e=>{e.preventDefault();
     // 1-Probe-Heilung oben, das hier ist nur ehrliche Meldung.
     if (/D1_ERROR|database is locked|no such table|no such column|has no column|constraint|no such function|datatype mismatch|foreign key|already exists|ambiguous|readonly|database disk image|unable to open|not a table|sqlite_auth|not authorized|too many (subrequests|sql variables|terms)|statement too long|subrequest|d1.*(timeout|timed out)|network connection lost|internal error.*d1/i.test(String(e && e.message || ''))) {
       console.error('app db', e && e.message);
-      return fail(503, 'temporarily_unavailable', 'Gerade nicht möglich. Bitte gleich noch einmal versuchen.');
+      return fail(503, 'temporarily_unavailable', 'Gerade nicht möglich. Bitte gleich noch einmal versuchen.',
+        { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30 }); // 109/6367
     }
     console.error('app', e && e.message);
     // Always JSON, never an empty/HTML error (that broke login once).

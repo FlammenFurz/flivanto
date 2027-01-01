@@ -1,3 +1,12 @@
+// Flivanto eigene Firewall (Snapshot 109, KI8, Aufgaben 6371-6380,
+// Version 2027.01.01-105). 109: SSRF auch Objekt in URL-Feld +
+// host/domain/download/import-Keys + links[0]/url0, XSS on*-
+// Handler erweitert, SQLi DELETE/INSERT/UPDATE ohne Semikolon,
+// Overlong-Traversal (%c0%af), Plus-Aliase (me+moderation+appeal,
+// chat+rooms, dating+location) wie Router, Haupt-Admin-Name exakt
+// (Trenner-Variante ist anderes Konto, wie app.js 108/6257),
+// Kodierung 8-fach, Scanner-Praefixe/.well-known frei, Security-
+// Header auch in Firewall-Antworten, 405 mit Allow, toter Code raus.
 // Flivanto eigene Firewall (Snapshot 108, KI7, Aufgaben 6261-6270).
 // 108: Angriffsmuster bleiben auch mit Haupt-Admin-Session
 // blockiert (403, kein 503 durch verbrauchten Body im Router/
@@ -74,7 +83,8 @@
 //   blockiert/muster-/UA-/CSRF-blockiert (nur strukturelle
 //   Limits: Methode, URL-/Body-Kappe, gueltiges JSON).
 
-export const FIREWALL_VERSION = '108.1'; // 108: Muster-Block auch Haupt-Admin 403, Login-UA sperrt Haupt-Admin nie aus (Router/app)
+export const FIREWALL_VERSION = '109.1'; // 109 s. Kopf
+export const FLIVANTO_VERSION = '2027.01.01-105'; // 109/6376
 
 // Routenklassen: limit = Requests je windowSec und IP-Hash
 // (Sliding Window, zwei Fenster gewichtet) und zusaetzlich je
@@ -103,7 +113,7 @@ export const FIREWALL_MIGRATION_SQL = Object.freeze([
 
 const METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD']);
 const MAIN_ADMIN_USERNAME = 'mrflammenfurz';
-const BAN_DURATIONS_SEC = [60, 300, 900, 3600]; // eskalierend, max. 1 Std.
+// Ban-Dauern eskalierend 60/300/900/3600 s stehen im Strike-Upsert.
 const MAX_URL_LENGTH = 4096;
 const MAX_QUERY_PARAMS = 32;
 const MAX_QUERY_VALUE = 2048;
@@ -122,7 +132,7 @@ const SCANNER_SEGMENTS = new Set([
   'database.sql', '.ds_store', 'thumbs.db', 'id_rsa', 'credentials',
   'wp-json', 'wordpress', 'joomla', 'drupal', 'magento',
 ]);
-const SCANNER_SUFFIX = /\.(php|asp|aspx|jsp|jspx|cfm|cgi|pl|py|rb|sh|bash|exe|dll|sql|bak|old|swp|ini|conf|log|yml|yaml|toml)$/i;
+const SCANNER_SUFFIX = /\.(php\d?|phtml|shtml|asp|aspx|jsp|jspx|cfm|cgi|pl|py|rb|sh|bash|exe|dll|sql|bak|old|swp|ini|conf|log|yml|yaml|toml)$/i; // 109 php5/phtml
 const SCANNER_UA = /(sqlmap|nikto|nmap|masscan|zgrab|hydra|dirbuster|gobuster|wfuzz|nuclei|acunetix|nessus|openvas|wpscan|joomscan|droopescan|whatweb|skipfish|arachni|metasploit|havij|pangolin|netsparker|qualys|burpsuite|owasp|zaproxy|fimap|commix|xsser|brutus|medusa|patator|ncrack)/i;
 const AUTOMATION_UA = /(headlesschrome|phantomjs|selenium|puppeteer|playwright|webdriver|cypress|casperjs|slimerjs)/i;
 
@@ -132,7 +142,8 @@ const AUTOMATION_UA = /(headlesschrome|phantomjs|selenium|puppeteer|playwright|w
 const PATTERNS = [
   ['xss', /<\s*(script|iframe|object|embed|form|base|meta|link|svg|math|details|video|audio|body|html|animate|set|handler)[\s/>]/i], // 108/6276 animate/set
   ['xss', /<\s*img[^>]+on\w+\s*=/i],
-  ['xss', /\bon(error|load|click|mouseover|focus|toggle|animationstart|animationend|pointerover|begin|end)\s*=\s*["'`\w(]/i], // 106 onbegin/onend, 108/6276 auch unquoted onerror=alert(1)
+  ['xss', /\bon(error|load|click|dblclick|mouseover|mouseenter|mouseleave|mousedown|mouseup|focus|focusin|focusout|blur|toggle|animationstart|animationend|transitionend|pointerover|pointerenter|pointerdown|keydown|keyup|keypress|input|change|submit|contextmenu|wheel|scroll|resize|dragstart|drop|play|canplay|loadeddata|begin|end)\s*=\s*["'`\w(]/i], // 106/108, 109/6371 Handler-Liste vollstaendig
+  ['xss', /\b(srcdoc|xlink:href)\s*=\s*["'`]?\s*(javascript|data\s*:\s*text\/html|<)/i], // 109/6371
   ['xss', /\bformaction\s*=\s*["'`]?\s*(javascript|data\s*:\s*text\/html)\s*:/i], // 106
   ['xss', /(javascript|vbscript|data\s*:\s*text\/html)\s*:/i],
   ['xss', /document\s*\.\s*(cookie|location|write)\b/i],
@@ -145,7 +156,10 @@ const PATTERNS = [
   ['sqli', /\b(information_schema|pg_catalog|xp_cmdshell|load_file\s*\(|into\s+(out|dump)file)\b/i],
   ['sqli', /\b(sleep|benchmark|pg_sleep|waitfor\s+delay)\s*\(/i],
   ['sqli', /['"]\s*;\s*--/],
+  ['sqli', /['"]\s*--(\s|$)/], // 109/6371 admin'--
+  ['sqli', /\b(delete\s+from|insert\s+into|update\s+\w+\s+set|alter\s+table|create\s+table|grant\s+\w+\s+on)\b/i], // 109/6371 auch ohne Semikolon
   ['traversal', /(\.\.[/\\]){1,}/],
+  ['traversal', /(\.|%2e|%c0%ae|%c0%2e){2}(\/|%2f|%5c|%c0%af|%c1%9c)/i], // 109/6371 Overlong-UTF8 ..%c0%af
   ['traversal', /(\/etc\/(passwd|shadow)|\/proc\/self|boot\.ini|win\.ini)\b/i],
   ['xxe', /<!\s*(doctype|entity)\b/i],
   ['command_injection', /(;\s*|\|\s*|&&\s*|\$\()\s*(rm\s+-rf|cat\s+\/etc|wget\s+https?:|curl\s+https?:|nc\s+-|bash\s+-|sh\s+-c|powershell\b)/i],
@@ -163,11 +177,13 @@ const SKIP_SCAN_KEYS = new Set([
 ]);
 const SKIP_SCAN_KEYS_FLAT = new Set([...SKIP_SCAN_KEYS]
   .map((k) => k.replace(/[^a-z0-9]/g, ''))); // 106 CamelCase
-const URL_KEYS = /(^|_)(url|urls|uri|uris|link|links|href|target|callback|webhook|redirect|fetch|proxy|endpoint|src|next|return|continue|destination|goto|website|homepage|webseite)($|_)/i; // 108/6276 website/homepage // 102/5668, 106 links/urls, 107 uri
+const URL_KEYS = /(^|_)(url|urls|uri|uris|link|links|href|target|callback|webhook|redirect|fetch|proxy|endpoint|src|next|return|continue|destination|goto|website|homepage|webseite|host|hostname|domain|download|import|rss)($|_)/i; // 109/6371 host/domain/download/import/rss dazu
 // 107/6173: CamelCase wie Snake (websiteUrl/redirectUrl/URLValue
 // umgingen die SSRF-Pruefung, website_url wurde geblockt).
-const urlKeyNorm = (k) => String(k).replace(/([A-Z]+)([A-Z][a-z])/g, '$1_$2')
-  .replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase();
+const urlKeyNorm = (k) => String(k).replace(/\[[^\]]*\]/g, '') // 109 links[0]
+  .replace(/([A-Z]+)([A-Z][a-z])/g, '$1_$2')
+  .replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase()
+  .replace(/(\D)\d+(?=_|$)/g, '$1'); // 109 url0/redirect1
 const isUrlKey = (k) => URL_KEYS.test(urlKeyNorm(k));
 // 107/6173: Ziel-URL pruefen, auch protokoll-relativ (//host,
 // /\\host) und nackte IP/localhost ohne Schema - Handler, die
@@ -207,7 +223,14 @@ function jsonResponse(status, code, error, retryAfterSec) {
     'x-content-type-options': 'nosniff',
     'referrer-policy': 'no-referrer',
     'x-frame-options': 'DENY',
+    // 109/6375: Security-Header auch ohne Router-finalize.
+    'content-security-policy': "default-src 'none'; sandbox; frame-ancestors 'none'",
+    'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
+    'cross-origin-opener-policy': 'same-origin-allow-popups',
+    'cross-origin-resource-policy': 'same-site',
+    'x-permitted-cross-domain-policies': 'none',
   };
+  if (status === 405) headers.allow = 'GET, POST, PUT, PATCH, DELETE, HEAD'; // 109/6378
   if (retryAfterSec) headers['retry-after'] = String(Math.max(1, Math.ceil(retryAfterSec)));
   return new Response(JSON.stringify({ ok: false, code, error }), { status, headers });
 }
@@ -234,7 +257,14 @@ function usernameKey(v) {
 // der DB muss dazu kommen. Admin-Modus ist hier bewusst egal.
 export function isFirewallMainAdmin(u) {
   if (!u || typeof u.username !== 'string') return false;
-  if (usernameKey(u.username) !== MAIN_ADMIN_USERNAME) return false;
+  // 109/6372: Name exakt wie app.js (108/6257) - Trenner-Variante
+  // (mr_flammenfurz) ist ein anderes Konto und bekommt nie den
+  // Haupt-Admin-Firewall-Bypass; usernameKey bleibt nur fuer die
+  // Login-Behauptung (Eingabe-Variante findet sein Konto).
+  const exactName = u.username.normalize('NFKC')
+    .replace(/[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g, '')
+    .trim().toLowerCase();
+  if (exactName !== MAIN_ADMIN_USERNAME) return false;
   // 100/5463: Rang-Schreibweisen exakt wie app.js roleNorm
   // ('super admin', 'haupt_admin', '2.0', '+3', '03', Zahl 2/3) -
   // sonst verlor der Haupt-Admin nur in der Firewall seinen
@@ -257,17 +287,24 @@ export function isFirewallMainAdmin(u) {
 // werden. Nur Klassifikation/NeverBlock, nie Routing/Anzeige.
 export function normalizeApiPath(pathname) {
   let p = String(pathname || '').normalize('NFKC').replace(/\\/g, '/');
-  for (let i = 0; i < 5; i++) { // 108/6277 wie Router
+  for (let i = 0; i < 8; i++) { // 109/6373 8-fach wie Router (108: 5)
     try { const d = decodeURIComponent(p); if (d === p) break; p = d; }
     catch { break; }
   }
-  return p.replace(/\/{2,}/g, '/')
+  const joined = p.replace(/\/{2,}/g, '/')
     .replace(/^\/api(?=\/|$)/i, '')
     .replace(/^\/+|\/+$/g, '')
     .toLowerCase()
     .split('/').map((seg) => seg.split(';')[0]
-      .replace(/\.+$/, '').replace(/_/g, '-'))
+      .replace(/\.+$/, '').replace(/[_+]/g, '-')) // 109 Plus-Alias wie chatrooms
     .filter(Boolean).join('/');
+  // 109/6372: Plus/Underscore als Trenner fuer die nie-blockiert-
+  // und Dating-Routen (me+moderation+appeal, dating+location) -
+  // diese Bindestrich-Formen sind sonst keine echten Routen.
+  return { 'me-moderation': 'me/moderation',
+    'me-moderation-appeal': 'me/moderation/appeal',
+    'me-moderation-ack': 'me/moderation/ack',
+    'dating-location': 'dating/location' }[joined] || joined;
 }
 
 const AUTH_PATHS = new Set(['login', 'register', 'verify-email',
@@ -315,7 +352,7 @@ export function classifyRoute(method, path) {
 
 function decodeRepeated(s, plusAsSpace = true) {
   let out = s;
-  for (let i = 0; i < 5; i++) { // 108/6277
+  for (let i = 0; i < 8; i++) { // 109/6373 8-fach
     try {
       // 107/6172: im Pfad ist '+' kein Leerzeichen (friend+voice).
       const next = decodeURIComponent(plusAsSpace ? out.replace(/\+/g, ' ') : out);
@@ -420,9 +457,11 @@ function inspectJson(value, depth, state) {
   }
   if (value && typeof value === 'object') {
     for (const [k, v] of Object.entries(value)) {
-      if (k === '__proto__' || k === 'constructor' || k === 'prototype'
-          || k === '__defineGetter__' || k === '__defineSetter__') return 'proto_pollution';
-      if (k.startsWith('$')) return 'nosql_injection'; // 102/5668 kein App-Feld heisst $...
+      // 109/6371: auch Punkt-Segmente (a.__proto__, a.$gt).
+      const keySegs = k.split('.');
+      if (keySegs.some((s) => ['__proto__', 'constructor', 'prototype',
+          '__defineGetter__', '__defineSetter__'].includes(s))) return 'proto_pollution';
+      if (keySegs.some((s) => s.startsWith('$'))) return 'nosql_injection'; // 102/5668
       // 100/5468: Angriffsmuster auch im Feldnamen, nicht nur Wert.
       const kc = inspectText(k); if (kc) return kc;
       const lk = k.toLowerCase();
@@ -432,7 +471,7 @@ function inspectJson(value, depth, state) {
       // oder {password:{x:'<script>'}} wurde sonst gar nicht gescannt.
       if ((SKIP_SCAN_KEYS.has(lk) || SKIP_SCAN_KEYS_FLAT.has(lk.replace(/[^a-z0-9]/g, '')))
           && (v === null || typeof v !== 'object')) continue;
-      if (isUrlKey(k) && (typeof v === 'string' || Array.isArray(v))) {
+      if (isUrlKey(k) && (typeof v === 'string' || (v && typeof v === 'object'))) { // 109/6371 Objekt in URL-Feld (links:{a:127...})
         // 106/6075: SSRF auch in URL-Arrays (links:[...] ging durch).
         // 107/6173: Objekte im Array (links:[{href:...}]) ebenso.
         const stack = [v]; let seen = 0;
@@ -520,13 +559,6 @@ function tableInfo104FromSql(sql) {
   }
   return out;
 }
-async function tableInfo104(env, table) {
-  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(table)) return { results: [] };
-  const row = await env.DB.prepare(
-    "SELECT sql FROM sqlite_master WHERE type='table' AND name=?").bind(table).first();
-  return { results: row ? tableInfo104FromSql(row.sql) : [] };
-}
-
 // 105: eine Probe fuer alle Firewall-Tabellen+Indizes statt
 // 4 Einzel-Proben + 6 unbedingten Heal-Writes je kaltem Request
 // (s. app.js schemaProbe105 - Subrequest-Limit/'Interner Fehler').
@@ -633,6 +665,7 @@ export async function firewallStatus(env, opts = {}) {
     const blockedTotal = Number(counts?.blocked_total) || 0;
     return {
       enabled: true, active: true, status: 'active',
+      version: FIREWALL_VERSION, app_version: FLIVANTO_VERSION, // 109/6376
       // 107/6180 ehrlich, kein Absolut: App-Schicht, kein
       // Ersatz fuer Cloudflare-Netzwerkschutz/MFA/Updates.
       protection_note: 'Starke App-Schicht vor den Handlern, aber kein absoluter Schutz: Netzwerk-DDoS faengt Cloudflare ab, Angriffe mit gueltigem Konto sind nicht zuverlaessig erkennbar.',
@@ -913,6 +946,10 @@ export async function firewallGuard(request, env, opts = {}) {
         try { await maybeCleanup(env, nowSec); } catch { /* egal */ } // 102/5668 Events wachsen nicht ewig
       } catch { /* Block steht auch ohne DB */ }
     }
+    // 109/6371: Strike-403 immer mit Retry-After (erste Ban-
+    // Dauer), auch wenn die DB den Ban gerade nicht schreiben
+    // kann - kein 403 ohne ehrliche Warteangabe.
+    if (strikeIt && !mainAdmin && !neverBlock && retry === null) retry = 60;
     console.warn('firewall', category, routeClass, ipHash);
     return { ok: false, category, routeClass, ipHash,
       response: jsonResponse(status, code, error, retry) };
@@ -943,10 +980,13 @@ export async function firewallGuard(request, env, opts = {}) {
   // Segment zaehlt: ein Username "wordpress"/"foo.php" in
   // profile/avatar/<name> ist kein Scanner. Traversal immer.
   const effective = isApi && segments[0] === 'api' ? segments.slice(1) : segments;
+  const firstSeg = (effective[0] || '').replace(/\.+$/, '').replace(/[_+]/g, '-'); // 109 wp_admin/wp+admin
   if (!structuralExempt && (segments.some((s) => s === '..')
-      || (effective.length && (SCANNER_SEGMENTS.has(effective[0])
-        || SCANNER_SUFFIX.test(effective[0])
-        || /^\.[a-z]/i.test(effective[0]))))) {
+      || (effective.length && firstSeg !== '.well-known' // 109 security.txt frei
+        && (SCANNER_SEGMENTS.has(firstSeg)
+        || /^(wp-|wordpress|phpmyadmin|adminer|xmlrpc|joomla|drupal|magento)/.test(firstSeg) // 109 Scanner-Praefixe
+        || SCANNER_SUFFIX.test(firstSeg)
+        || /^\.[a-z]/i.test(firstSeg))))) {
     return block(403, 'scanner_path', 'forbidden', 'Zugriff verweigert.', { strikeIt: true });
   }
   if (!isApi) {
@@ -998,6 +1038,13 @@ export async function firewallGuard(request, env, opts = {}) {
       && request.headers.has('content-length')) { // 102/5667 Haupt-Admin/Login nie ausgesperrt
     return block(400, 'smuggling', 'bad_request', 'Ungültige Anfrage.', { strikeIt: true });
   }
+  // 109/6371: Method-Override wird von keinem Handler gelesen -
+  // abweichender Wert ist Smuggling-Versuch, nie legitime App.
+  const override = request.headers.get('x-http-method-override')
+    || request.headers.get('x-method-override');
+  if (!structuralExempt && override && override.trim().toUpperCase() !== method) {
+    return block(400, 'smuggling', 'bad_request', 'Ungültige Anfrage.', { strikeIt: true });
+  }
   if (!structuralExempt && ip !== 'local' && !/^[0-9a-fA-F:.%]{3,50}$/.test(ip)) {
     return block(403, 'bad_ip', 'forbidden', 'Zugriff verweigert.', { strikeIt: true });
   }
@@ -1008,7 +1055,8 @@ export async function firewallGuard(request, env, opts = {}) {
   let bodyError = null;
   let parsedBody = null;
   if (!mutation) {
-    if (!structuralExempt && Number(request.headers.get('content-length') || 0) > 0) { // 100/5467+101
+    if (!structuralExempt && (Number(request.headers.get('content-length') || 0) > 0
+        || request.headers.has('transfer-encoding'))) { // 109/6371 Chunked-GET-Body ohne Content-Length
       return block(400, 'get_body', 'bad_request', 'Ungültige Anfrage.');
     }
   } else {

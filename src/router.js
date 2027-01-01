@@ -1,3 +1,17 @@
+// Snapshot 109 / KI8 (6371-6380), Version 2027.01.01-105:
+// Logout-all nie blockiert (fehlte in FW_EXEMPT), Plus-Aliase
+// (chat+rooms/dating+location/me+moderation+appeal) echt statt
+// 404/410/403, Kodierung 8-fach, Scanner-Guard wie Firewall
+// (;-Param/Endpunkt/Underscore/Fullwidth/.well-known frei),
+// YouTube-Vorlagen/Filter/Effekte ehrlich 410 (entfernt, kein
+// 503-DB-Raten), /api/ nie gecacht (finalize erzwingt no-store
+// statt Handler-Cache zu uebernehmen), CSP/Permissions/COOP/
+// CORP/HSTS zentral + IP-Header raus, jeder 500 ehrlich 503
+// statt 'Interner Fehler' (auch fremde Codes/Texte), 405 mit
+// Allow, Scrubber: Distanz-Text/Remote-IP-Keys/Grid-Ref/Key-
+// Paare/JSON-String/DMS-Praefix + Tiefenlimit (Deep-Nesting
+// warf und liess Antwort ungescrubbt durch), lange URL sperrt
+// Health/Einspruch/Logout/Login/Haupt-Admin nie aus.
 // Snapshot 108 / KI8 (6271-6280): whereami-Kommentar-Bug zu
 // (Standort-Varianten ehrlich 410), Scrubber UTM/MGRS/Easting/
 // lat1/x_coord/location_name/exakte Distanz als Text, Voice-
@@ -153,6 +167,7 @@ import { onRequest as handleLegacy } from './legacy.js';
 import { handleChatRooms } from './chatrooms.js';
 import { handleModeration, suspensionGate, sessionUser, suspensionActive } from './moderation.js'; // 103: Gate-Fallback
 import { handleGameVoice } from './game-engine.js'; // Snapshot 89: Spiele-Chat Text ODER Voice
+export const FLIVANTO_VERSION = '2027.01.01-105'; // 109/6376, wie firewall.js
 // Snapshot 53 (KI7): profile/avatar|banner|links (+ Bild-GET
 // profile/avatar|banner/<username>) stehen bewusst NICHT in der
 // Legacy-Whitelist - der Vertrag (data_url, eigene Body-Kappen,
@@ -197,8 +212,8 @@ async function loadFirewall(){
 }
 /* 108/6257: Admin nur exakt MrFlammenfurz + DB-Flag/Rang;
    Trenner-Variante ist ein anderes Konto, nie Admin. */
-const normMainName=v=>String(v||'').normalize('NFKC')
-  .replace(/[\u200b-\u200f\u2060\ufeff]/g,'').trim().toLowerCase();
+const normMainName=v=>String(v||'').normalize('NFKC') // 109 exakt wie app.js/Firewall
+  .replace(/[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g,'').trim().toLowerCase();
 async function isMainAdminSession(request,env){
   // Nur bei drohender Blockade geprueft (kein Kostenpfad normal).
   // Login-Behauptung allein umgeht nichts (Credential-Stuffing,
@@ -234,16 +249,21 @@ function scannerHit(rawPath,request){
   // Logout/Einspruch duerfen nie an einem UA-Wort haengen, und
   // der Haupt-Admin wird unten auch hier nie ausgesperrt.
   let decoded=rawPath;
-  for(let i=0;i<5;i++){try{const d=decodeURIComponent(decoded); // 108/6277 fuenffach
-    if(d===decoded)break;decoded=d}catch(e){return 'path'}} // 107/6171 dreifach kodiert
+  for(let i=0;i<8;i++){try{const d=decodeURIComponent(decoded); // 109/6373 8-fach
+    if(d===decoded)break;decoded=d}catch(e){return 'path'}}
   if(/[\u0000-\u001f\u007f]/.test(decoded))return 'path';
-  const segs=decoded.toLowerCase().split('/').filter(Boolean);
-  for(let i=0;i<segs.length;i++){const seg=segs[i];
+  // 109/6371 wie Firewall: Fullwidth/Backslash/;-Param/Endpunkt/
+  // Underscore-/Plus-Alias (wp-admin;foo, .env., wp_admin waren
+  // hier kein Treffer und hingen allein an firewall.js).
+  const segs=decoded.normalize('NFKC').replace(/\\/g,'/').toLowerCase()
+    .split('/').map(x=>x.split(';')[0].replace(/\.+$/,'')).filter(Boolean);
+  for(let i=0;i<segs.length;i++){const seg=segs[i].replace(/[_+]/g,'-');
     if(segs[i-1]==='users')continue; // Nutzername ist kein Scanner-Pfad
     // 101/5573: profile/avatar|banner/<name> - Name ist kein Scanner
     if(segs[i-2]==='profile'&&['avatar','banner'].includes(segs[i-1]))continue; // api-Praefix egal
+    if(seg==='.well-known')continue; // 109 security.txt frei
     if(seg==='..'||SCANNER_SEGMENTS.has(seg))return 'path';
-    if(/\.(php|asp|aspx|jsp|cgi|env|sql|bak|ini|conf)$/.test(seg))return 'path';
+    if(/\.(php\d?|phtml|shtml|asp|aspx|jsp|cgi|env|sql|bak|ini|conf)$/.test(seg))return 'path';
   }
   const ua=request.headers.get('user-agent')||'';
   return SCANNER_UA.test(ua)?'ua':null;
@@ -600,7 +620,7 @@ const isCoordObject=(v)=>!!v&&typeof v==='object'&&!Array.isArray(v)
 const COORD_PAIR=/-?\d{1,3}[.,]\d{2,}(?:\s*[,;/|:_]\s*|\s+)-?\d{1,3}[.,]\d{2,}/g; // 102/5675 auch |/:/_ wie chatrooms
 const COORD_PAIR1=/-?\d{1,3}[.,]\d+\s*[,;]\s*-?\d{1,3}[.,]\d+/g; // 96/5068 52.5, 13.4
 const COORD_NE=/\b[NS]\s*-?\d{1,3}[.,]\d+\s*[, ]\s*[EW]\s*-?\d{1,3}[.,]\d+|\b-?\d{1,3}[.,]\d+\s*[NS]\b\s*[, ]\s*-?\d{1,3}[.,]\d+\s*[EW]\b/gi; // 96/5068 N52.52 E13.40
-const COORD_LABELED=/\b(?:lat|latitude|lon|lng|longitude|gps|breitengrad|längengrad|laengengrad|breite|länge|laenge)\b\s*[:=]?\s*-?\d{1,3}(?:[.,]\d+)?/gi; // 95: Breite/Laenge
+const COORD_LABELED=/\b(?:lat|latitude|lon|lng|longitude|gps|breitengrad|längengrad|laengengrad|breite|länge|laenge)\b["']?\s*[:=]?\s*-?\d{1,3}(?:[.,]\d+)?/gi; // 109/6374 auch JSON-String "{\"lat\":52.52}
 const COORD_DMS=/\b\d{1,3}°\s*\d{1,2}(?:[.,]\d+)?\s*['′]?(?:\s*\d{1,2}(?:[.,]\d+)?\s*["″])?\s*[NSEW]\b/gi;
 const COORD_DEGREE=/\b-?\d{1,3}[.,]\d{2,}\s*°\s*[NSEW]\b/gi; // 95: 52.52° N
 const COORD_GEOHASH=/\b(?:(?:geohash|what3words|w3w)\s*[:=]?\s*[a-z0-9][a-z0-9+.]{4,}|(?:standort|location|ort)\s*[:=]\s*(?:[0-9bcdefghjkmnpqrstuvwxyz]{6,}|[a-z]+\.[a-z]+\.[a-z]+))\b/gi; // 101/5574, 102/5675 w3w-Punktform
@@ -618,12 +638,15 @@ const isXYObject=(v)=>!!v&&typeof v==='object'&&!Array.isArray(v)
   &&(has2Decimals(v.x)||has2Decimals(v.y)) // 103/5777 {x:52.52,y:13}
   &&((Math.abs(numLike(v.x))<=90&&Math.abs(numLike(v.y))<=180)
      ||(Math.abs(numLike(v.x))<=180&&Math.abs(numLike(v.y))<=90)); // 102/5674 {x,y}
-export function scrubCoordinates(value){
+export function scrubCoordinates(value,depth=0){
+ // 109/6374: Tiefenlimit - Deep-Nesting warf RangeError und
+ // scrubJsonResponse reichte die Antwort dann ungescrubbt durch.
+ if(depth>64)return '[Standort entfernt]';
  if(isXYObject(value))return '[Standort entfernt]';
  if(Array.isArray(value)){
    if(isDecimalCoordArray(value))return '[Standort entfernt]';
    return value.map(v=>
-     isDecimalCoordArray(v)?'[Standort entfernt]':scrubCoordinates(v));}
+     isDecimalCoordArray(v)?'[Standort entfernt]':scrubCoordinates(v,depth+1));}
  if(value&&typeof value==='object'){
    const out={};
    for(const [k,v] of Object.entries(value)){
@@ -642,7 +665,8 @@ export function scrubCoordinates(value){
       ||['venue','current_city','home_city','wohnstadt','heimatstadt','position_text','standort_text'].includes(lk) // 108/6272 Stadt nur Dating-Swipe (city bleibt)
        ||lk==='location_data'||lk==='location_info'
        ||['w3w','plus_code','pluscode','open_location_code','olc',
-          'geohash','what3words','what_3_words'].includes(lk) // 106/6072
+          'geohash','what3words','what_3_words','three_words',
+          'grid_ref','gridref','os_grid','map_ref','mgrs_ref'].includes(lk) // 106/6072, 109 Grid-Ref
        ||lk.split('_').some(t=>['address','adresse','geohash','what3words'].includes(t));
      // 106/6072: exakte Distanz ist Standort (Triangulation),
      // nur Bucket-Label + eigene max_distance_km-Einstellung bleiben.
@@ -656,7 +680,13 @@ export function scrubCoordinates(value){
            ||(typeof v==='string'&&/^-?\d+([.,]\d+)?\s*(km|m|metern?|kilometern?)?$/i.test(v.trim())))) // 108/6274 '2.3 km' exakt
        ||((lk==='distance_bucket'||lk==='entfernung_bucket')
          &&(typeof v==='number'
-           ||(typeof v==='string'&&/^-?\d+([.,]\d+)?\s*(km|m)?$/i.test(v.trim())))))
+           ||(typeof v==='string'&&/^-?\d+([.,]\d+)?\s*(km|m)?$/i.test(v.trim()))))
+       // 109/6374: Distanz als Text/Label/Wert + Distanz/Luftlinie
+       // (distance_text '2,3 km' ging roh durch); Bucket-Label mit
+       // 'unter 5 km'/'5-10 km' bleibt (kein exakter Zahlenwert).
+       ||(/^(distance|entfernung|distanz|luftlinie|proximity|nearby[-_]?distance)([-_](text|label|display|formatted|value|km|m|meters?|metres?))?$/.test(lk)
+         &&(typeof v==='number'
+           ||(typeof v==='string'&&/^-?\d+([.,]\d+)?\s*(km|m|metern?|kilometern?)?$/i.test(v.trim())))))
        &&typeof v!=='boolean'&&v!==null; // Bucket-Label ('unter 5 km')/max_distance_km bleiben
      // 102/5674: Strasse/Anschrift/Wohnadresse nie raus;
      // position/home nur als Adresse/Koordinaten raus
@@ -682,13 +712,18 @@ export function scrubCoordinates(value){
      const keyIsPair=/^-?\d{1,3}[.,]\d+\s*[,;]\s*-?\d{1,3}[.,]\d+$/.test(k.trim());
      // 105/5977: rohe IP nie in Antworten (nur IP-Hash darf
      // bleiben, Firewall-Status). Felder + Werte unten.
-     const ipKey=['ip','ip_address','client_ip','remote_addr',
+     const ipKey=(['ip','ip_address','client_ip','remote_addr',
        'remote_address','cf_connecting_ip','x_forwarded_for',
-       'forwarded_for','user_ip','login_ip','last_ip'].includes(lk)
+       'forwarded_for','user_ip','login_ip','last_ip',
+       'ipaddress','ipaddr','ipv4','ipv6','remote_ip'].includes(lk) // 109/6372
+       ||lk.split('_').includes('ip')) // 109 remoteIp/userIpAddress/last_login_ip
        &&typeof v!=='boolean'&&v!==null;
-     if(!coordKey&&!locVal&&!keyIsPair&&!ipKey&&!distKey)
-      out[k]=(BASE64_KEY.test(k)||isBase64Value(v))&&typeof v==='string'
-        ?v:scrubCoordinates(v);} // 100/5473 Base64 nie anfassen
+     if(!coordKey&&!locVal&&!keyIsPair&&!ipKey&&!distKey){
+      // 109/6374: Koordinaten/IP auch im Schluessel ('pos 52.52,13.40').
+      const outKey=/°|\d[.,]\d|(?:\d{1,3}\.){3}\d{1,3}|::|\b(lat|lon|gps|standort|location)\b/i.test(k)
+        ?scrubCoordinates(k,depth+1):k;
+      out[outKey]=(BASE64_KEY.test(k)||isBase64Value(v))&&typeof v==='string'
+        ?v:scrubCoordinates(v,depth+1);}} // 100/5473 Base64 nie anfassen
    return out;}
  if(typeof value==='string'){
    if(isBase64Value(value))return value; // 100/5473
@@ -701,6 +736,7 @@ export function scrubCoordinates(value){
    .replace(/&#(\d{1,7});?/g,(m,d)=>{const n=+d;
      return (n>=48&&n<=57)||[32,44,45,46,58].includes(n)?String.fromCodePoint(n):m})
    .replace(/(\d)%2e(\d)/gi,'$1.$2').replace(/(\d)%2c(?=\s*-?\d)/gi,'$1,') // 107 URL-kodiert
+   .replace(/\b(lat|latitude|lon|lng|longitude|gps)(%3d|%3a)/gi,'$1=') // 109 lat%3D52.52
    .replace(/[\u2212\u2010-\u2015\ufe58\ufe63\uff0d]/g,'-')
    .replace(/[\uff10-\uff19]/g,c=>String(c.charCodeAt(0)-0xff10))
    .replace(/[\u0660-\u0669]/g,c=>String(c.charCodeAt(0)-0x0660))
@@ -717,6 +753,7 @@ export function scrubCoordinates(value){
    .replace(COORD_PLUS,'[Standort entfernt]')
    .replace(/\b\d{1,3}°\s*\d{1,2}(?:[.,]\d+)?\s*['′](?:\s*\d{1,2}(?:[.,]\d+)?\s*["″])?\s*[,;]?\s*\d{1,3}°\s*\d{1,2}(?:[.,]\d+)?\s*['′](?:\s*\d{1,2}(?:[.,]\d+)?\s*["″])?/g,'[Standort entfernt]') // 107 DMS-Paar ohne Richtung
    .replace(/-?\d[.,]\d{2,}e[+-]?\d+\s*[,;]\s*-?\d[.,]\d{2,}e[+-]?\d+/gi,'[Standort entfernt]') // 107 wissenschaftlich
+   .replace(/\b[NSEW]\s*\d{1,3}°\s*\d{1,2}(?:[.,]\d+)?\s*['′](?:\s*\d{1,2}(?:[.,]\d+)?\s*["″])?/gi,'[Standort entfernt]') // 109 DMS-Praefix N 52° 31′
    .replace(COORD_DMS,'[Standort entfernt]')
    .replace(/-?\d{1,3}[.,]\d{2,}\s*°\s*[,; ]\s*-?\d{1,3}[.,]\d{2,}\s*°/g,'[Standort entfernt]') // 104/5873 Grad-Paar
    .replace(COORD_DEGREE,'[Standort entfernt]')
@@ -734,7 +771,7 @@ export function scrubCoordinates(value){
    .replace(/\b(?:[0-9a-fA-F]{1,4}:){3,7}[0-9a-fA-F]{1,4}\b/g,m=>
      /[a-fA-F]/.test(m)?'[IP entfernt]':m);} // Uhrzeit 12:30:45 bleibt
  return value;}
-const SCRUB_HINT=/lat|lon|lng|gps|geo|standort|location|coord|utm|mgrs|easting|northing|place|venue|dist|away|range_km|breite|laenge|länge|adresse|address|street|strasse|straße|anschrift|wohnadresse|residence|geohash|what3words|w3w|plus_code|distance|entfernung|position|center|point|plz|postal|zip|hausnummer|"pos"|"home"|ort|°|\+|\d[.,]\d|\d{5}\s[A-ZÄÖÜ]|"ip|_ip"|remote_addr|forwarded_for|(?:\d{1,3}\.){3}\d{1,3}|::|[\uff10-\uff19\uff41-\uff5a\u0660-\u0669\u06f0-\u06f9\u2212\uff0e\u3002]|&#\d|%2[ec]/i; // 107 Entity/URL-kodiert
+const SCRUB_HINT=/lat|lon|lng|gps|geo|standort|location|coord|utm|mgrs|easting|northing|place|venue|dist|away|range_km|breite|laenge|länge|adresse|address|street|strasse|straße|anschrift|wohnadresse|residence|geohash|what3words|w3w|plus_code|distance|entfernung|distanz|luftlinie|proximity|grid_ref|three_words|position|center|point|plz|postal|zip|hausnummer|"pos"|"home"|ort|°|\+|\d[.,]\d|\d{5}\s[A-ZÄÖÜ]|"ip|_ip"|ipv[46]|ip[_-]?addr|remote_?ip|client_?ip|user_?ip|login_?ip|last_?ip|remote_addr|forwarded_for|(?:\d{1,3}\.){3}\d{1,3}|::|[\uff10-\uff19\uff41-\uff5a\u0660-\u0669\u06f0-\u06f9\u2212\uff0e\u3002]|&#\d|%2[ec]|%3[da]/i; // 109 Distanz/IP/Grid-Hints
 async function scrubJsonResponse(response){
  const type=(response.headers.get('content-type')||'').toLowerCase();
  if(!response.body)return response;
@@ -768,22 +805,43 @@ async function scrubJsonResponse(response){
      {status:response.status,statusText:response.statusText,headers});
  }catch(e){return response;}}
 export async function handleRequest(request,env){
- const errJson=(status,code,error,retryAfter)=>new Response(JSON.stringify(retryAfter?{ok:false,code,error,retry_after:retryAfter}:{ok:false,code,error}),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer','x-frame-options':'DENY',...(retryAfter?{'retry-after':String(retryAfter)}:{})}});
+ const errJson=(status,code,error,retryAfter)=>new Response(JSON.stringify(retryAfter?{ok:false,code,error,retry_after:retryAfter}:{ok:false,code,error}),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer','x-frame-options':'DENY','content-security-policy':"default-src 'none'; sandbox; frame-ancestors 'none'",'permissions-policy':'camera=(), microphone=(), geolocation=(), payment=(), usb=()','cross-origin-opener-policy':'same-origin-allow-popups','cross-origin-resource-policy':'same-site','x-permitted-cross-domain-policies':'none',...(status===405?{allow:'GET, POST, PUT, PATCH, DELETE, HEAD'}:{}),...(retryAfter?{'retry-after':String(retryAfter)}:{})}}); // 109/6375/6376/6378
  // 98: Security-Header + Koordinaten-Scrub + Retry-After zentral
  // fuer JEDE Antwort (auch Gate/Health/Firewall, die frueher am
  // Header-/Scrub-Pfad vorbeiliefen).
  const finalize=async(response)=>{
-   // 107/6178: auch Firewall-/Gate-/Health-500 internal_error
-   // nie als 'Interner Fehler' raus (Dispatch-GET-Retry lief vorher).
+   // 109/6378: JEDER 500 ehrlich 503 statt 'Interner Fehler' -
+   // auch fremde Codes/Texte (server_error, Text-500), nicht nur
+   // internal_error (107). Set-Cookie bleibt erhalten.
    if(response.status===500){
-     let code='';try{code=(await response.clone().json())?.code||''}catch(e){}
-     if(code==='internal_error')
-       return errJson(503,'temporarily_unavailable','Gerade ist etwas schiefgelaufen. Bitte erst prüfen, ob es schon geklappt hat, dann erneut versuchen.');}
+     const honest=errJson(503,'temporarily_unavailable','Gerade ist etwas schiefgelaufen. Bitte erst prüfen, ob es schon geklappt hat, dann erneut versuchen.');
+     const cookie=response.headers.get('set-cookie');
+     if(cookie){const h=new Headers(honest.headers);h.set('set-cookie',cookie);
+       return new Response(honest.body,{status:503,headers:h});}
+     return honest;}
    const headers=new Headers(response.headers);
    if(!headers.has('x-content-type-options'))headers.set('x-content-type-options','nosniff');
    if(!headers.has('referrer-policy'))headers.set('referrer-policy','no-referrer');
    if(!headers.has('x-frame-options'))headers.set('x-frame-options','DENY');
-   if(!headers.has('cache-control'))headers.set('cache-control','no-store');
+   // 109/6376: /api/ nie gecacht - Handler-Cache (Avatar private
+   // max-age) wird nicht uebernommen, no-store wird erzwungen.
+   headers.set('cache-control','no-store');
+   headers.delete('expires');headers.delete('pragma');
+   // 109/6375: CSP/Permissions/COOP/CORP zentral, Handler-CSP
+   // (Landing/Confirm-Page, Bild-sandbox) bleibt unangetastet.
+   if(!headers.has('content-security-policy'))
+     headers.set('content-security-policy',"default-src 'none'; sandbox; frame-ancestors 'none'");
+   if(!headers.has('permissions-policy'))
+     headers.set('permissions-policy','camera=(), microphone=(), geolocation=(), payment=(), usb=()');
+   if(!headers.has('cross-origin-opener-policy'))headers.set('cross-origin-opener-policy','same-origin-allow-popups');
+   if(!headers.has('cross-origin-resource-policy'))headers.set('cross-origin-resource-policy','same-site');
+   if(!headers.has('x-permitted-cross-domain-policies'))headers.set('x-permitted-cross-domain-policies','none');
+   try{if(new URL(request.url).protocol==='https:'&&!headers.has('strict-transport-security'))
+     headers.set('strict-transport-security','max-age=31536000; includeSubDomains');}catch(e){}
+   // 109/6372: rohe IP nie in Antwort-Headern.
+   for(const h of ['x-forwarded-for','cf-connecting-ip','x-real-ip','x-client-ip','forwarded'])
+     headers.delete(h);
+   if(response.status===405&&!headers.has('allow'))headers.set('allow','GET, POST, PUT, PATCH, DELETE, HEAD');
    if(response.status===429&&!headers.has('retry-after'))headers.set('retry-after','60');
    return scrubJsonResponse(new Response(response.body,{status:response.status,statusText:response.statusText,headers}));};
  // Snapshot 58 (KI8, 1278): fehlendes env ehrlich 503 statt 500
@@ -800,28 +858,38 @@ export async function handleRequest(request,env){
   // vorher fuehrte HEAD jeden GET-Handler aus - auch GETs mit
   // Nebenwirkung (z. B. Merkliste-Aufraeumen) - Erfolg ohne Body.
   const method=request.method.toUpperCase();
-  // 98/KI8: Firewall als ERSTE Schicht vor allen Routen.
-  if(request.url.length>8192)
-    return errJson(414,'uri_too_long','Anfrage zu lang.');
   // Health (Diagnose), Einspruch Gesperrter und Logout werden von
   // der Firewall nie blockiert (kein falscher DB-Fehler, Appeal-
   // Session und Ausgang bleiben immer offen).
-  const FW_EXEMPT=new Set(['health','me/moderation','me/moderation/appeal','me/moderation/ack','logout']);
+  // 109/6372: logout-all fehlte - Scanner-UA blockierte den Ausgang.
+  const FW_EXEMPT=new Set(['health','me/moderation','me/moderation/appeal','me/moderation/ack','logout','logout-all']);
   // 102/5671+5676: Klassifikation auch %-kodiert/Underscore
   // (me%2fmoderation%2fappeal war firewall-blockierbar,
   // friend_voice bekam falsches 512-KB-Body-Limit). Routing
   // selbst bleibt der Original-Pfad (Handler ehrlich 404).
   let guardPath=path;
-  for(let i=0;i<5;i++){try{const d=decodeURIComponent(guardPath); // 108/6277
-    if(d===guardPath)break;guardPath=d}catch(e){break}} // 107/6171 wie Firewall (dreifach)
+  for(let i=0;i<8;i++){try{const d=decodeURIComponent(guardPath); // 109/6373 8-fach
+    if(d===guardPath)break;guardPath=d}catch(e){break}}
   guardPath=guardPath.normalize('NFKC').toLowerCase() // 103 Fullwidth, 107 %4Cocation
     .replace(/%2f/g,'/').replace(/%5c/g,'/').replace(/\\/g,'/')
-    .replace(/_/g,'-').replace(/\/{2,}/g,'/')
+    .replace(/[_+]/g,'-').replace(/\/{2,}/g,'/') // 109 Plus-Alias (chat+rooms)
     .replace(/^\/+|\/+$/g,'')
     .split('/').map(seg=>seg.split(';')[0].replace(/\.+$/,'')) // 103 health;foo/location. = Exakt-Route
     .filter(Boolean).join('/');
+  // 109/6372: Plus/Underscore als Trenner (wie Firewall).
+  guardPath={'me-moderation':'me/moderation',
+    'me-moderation-appeal':'me/moderation/appeal',
+    'me-moderation-ack':'me/moderation/ack',
+    'dating-location':'dating/location'}[guardPath]||guardPath;
   // 100/5471: Scanner-Guard sperrt Haupt-Admin (gueltige
   // Session) nie aus und Health/Logout/Einspruch nie per UA.
+  // 109/6372: lange URL sperrt Health/Einspruch/Logout/Login-
+  // Eintritt/Haupt-Admin nie aus (Firewall-Strukturgrenze bleibt).
+  if(request.url.length>8192&&!FW_EXEMPT.has(guardPath)
+     &&!['login','register','verify-email','resend-verification',
+        'password-reset/request','password-reset/confirm'].includes(guardPath)
+     &&!(await isMainAdminSession(request,env)))
+    return errJson(414,'uri_too_long','Anfrage zu lang.');
   const scan=scannerHit(new URL(request.url).pathname,request);
   // 108/6268: Scanner-UA am Login sperrt den Haupt-Admin mit
   // richtigem Passwort nicht aus - Firewall-Claim + Passwort-
@@ -835,7 +903,12 @@ export async function handleRequest(request,env){
     try{
       const fw=await loadFirewall();
       if(fw){
-        let fwClone=null; try{fwClone=request.clone()}catch(e){} // 108/6267 frischer Body fuer Bypass
+        // 108/6267 frischer Body fuer Bypass; 109/6379 Klon nur
+        // mit Cookie (Haupt-Admin-Rettung braucht eine Session) -
+        // Tee-Klon fuer jeden anonymen Gross-Body ist Backpressure-
+        // Risiko und reine Verschwendung.
+        let fwClone=null;
+        if(request.headers.get('cookie')){try{fwClone=request.clone()}catch(e){}}
         const verdict=await fw(request,env,{path,method});
         fwChecked=true;
         // KI7-Vertrag: {ok:true,request} (Body schon gelesen, diese
@@ -887,10 +960,10 @@ export async function handleRequest(request,env){
   // (Support-?status=open ging beim Rewrite verloren), cf bleibt.
   const rawSegPath=new URL(request.url).pathname
     .replace(/^\/api\/?/i,'').replace(/^\/+|\/+$/g,'');
-  const KNOWN_FIRST=new Set(['live','friends','dating','chat-rooms',
+  const KNOWN_FIRST=new Set(['home','feed','profile','live','friends','dating','chat-rooms', // 109 Home/Profil-Bereiche
     'me','admin','support','youtube','games','game-rooms','shop',
     'videos','comments','auth','moderation','wallet','premium',
-    'gifts','feed','inbox','messages','nearby','profiles','search',
+    'gifts','inbox','messages','nearby','profiles','search',
     'follow','follow-requests','block','unmatch','report','like',
     'login','register','verify-email','resend-verification',
     'password-reset','health','logout','logout-all','upload']);
@@ -913,16 +986,17 @@ export async function handleRequest(request,env){
         'password-reset','logout-all','admin-mode','check-text',
         'voice-audio','game-rooms','confirm-page']);
       let decodedRaw=rawSegPath;
-      for(let i=0;i<5;i++){try{const d=decodeURIComponent(decodedRaw); // 108/6277
-        if(d===decodedRaw)break;decodedRaw=d}catch(e){break}} // 107/6171
+      for(let i=0;i<8;i++){try{const d=decodeURIComponent(decodedRaw); // 109/6373
+        if(d===decodedRaw)break;decodedRaw=d}catch(e){break}}
       const rawSegs=decodedRaw.normalize('NFKC').replace(/\\/g,'/')
         .toLowerCase().split('/').map(s=>s.split(';')[0]
           .replace(/\.+$/,'')).filter(Boolean);
       const guardSegs=guardPath.split('/');
       const rewriteSegs=guardSegs.map((seg,i)=>{
         const raw=rawSegs[i];
-        return raw&&raw.includes('_')&&!LITERAL_SEGS.has(seg)
-          &&raw.replace(/_/g,'-')===seg?raw:seg;});
+        // 109: Nutzername mit _ oder + bleibt exakt (kein Alias).
+        return raw&&/[_+]/.test(raw)&&!LITERAL_SEGS.has(seg)
+          &&raw.replace(/[_+]/g,'-')===seg?raw:seg;});
       const rewritten=new Request(new URL(
         '/api/'+rewriteSegs.map(encodeURIComponent).join('/')
         +u.search,request.url),request);
@@ -931,7 +1005,7 @@ export async function handleRequest(request,env){
       if(fwChecked)markFirewallChecked(request);}catch(e){} // 106/6073 keine Doppelzaehlung in app.js
   }
   // 98: Body-Limit je Route + Voice-/Standort-Format ehrlich.
-  if(['POST','PUT','PATCH'].includes(method)){
+  if(['POST','PUT','PATCH','DELETE'].includes(method)){ // 109 DELETE-Body-Kappe wie Firewall
     const cl=request.headers.get('content-length');
     if(cl!==null){
       if(!/^\d+$/.test(cl.trim()))return errJson(400,'invalid_request','Ungültige Anfrage.');
@@ -961,6 +1035,16 @@ export async function handleRequest(request,env){
   // sonst generisch temporarily_unavailable statt upload_disabled.
   if(guardPath==='upload'||(guardPath.startsWith('media/')&&!['GET','HEAD'].includes(method))) // 106/6071 kodiert ehrlich
     return errJson(503,'upload_disabled','Video-Upload wurde entfernt. Nutze den YouTube-Bereich (YT) zum Ansehen und Merken von YouTube-Videos.');
+  // 109/6377: Vorlagen/Filter/Effekte gibt es bei YouTube nicht
+  // (entfernt) - ehrlich 410 statt DB-503/404-Raten, auch kodiert.
+  // Suche/Link/Merken (youtube/search|check|saved) bleibt echt;
+  // ohne YOUTUBE_API_KEY meldet moderation.js ehrlich
+  // youtube_key_missing (Moderation der Suche laeuft davor).
+  if(guardPath.startsWith('youtube/')
+     &&guardPath.split('/').slice(1).some(seg=>
+       ['templates','template','vorlagen','vorlage','filters','filter',
+        'effects','effect','effekte','effekt','stickers','sticker'].includes(seg)))
+    return errJson(410,'youtube_templates_removed','Vorlagen, Filter und Effekte gibt es im YouTube-Bereich nicht. Suche, Link einfügen und Merken geht dort.');
   // 93/4776: Standort-Segment ueberall ausser dating/* (Swipe)
   // ist allgemein verboten - auch me/profile/location,
   // users/<id>/location, live/location, location/delete.

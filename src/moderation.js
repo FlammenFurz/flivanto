@@ -1,3 +1,15 @@
+// Flivanto Moderation (Snapshot 109, KI9, Aufgaben 6381-6390):
+// CSAM-Video-Loch: 'schule kind sex video', 'arzt/gesundheit teen
+// sex video', 'gesundheit young sex video' war allow, weil Video/
+// Film nicht als Material zaehlte und ein einzelnes Gesundheits-/
+// Schul-/Arzt-Wort als starker Kontext reinwusch (Bilder waren
+// schon permanent). Jetzt: Minderjaehrig/Teen+Sex+Video/Film wie
+// Bilder permanent, echte Aufklaerung (Aufklaerung/Sexualkunde/
+// Verhuetung/Schwangerschaft/Pubertaet, Gesundheit+Beratung) bleibt
+// frei bzw. bei nackt/Porno nur Block, News/Doku/Hardtekk frei.
+// Kern: Warnung 1/2, 3. Strike 1->7->30->permanent, CSAM sofort
+// permanent+Sessions, Haupt-Admin nie, Melder nie bestraft,
+// Bots erkennbar/kein Strike, kein Suchtext, Wallet nie.
 // Flivanto Moderation (Snapshot 108, KI9, Aufgaben 6281-6290):
 // CSAM: 'tween nude/chat/dm' (9-12) war Block/allow, 'nymphet pics'
 // allow, 'below/not yet 18 nude', '17 or younger', 'noch keine 18'
@@ -1133,6 +1145,15 @@ export function classifyText(raw,context='search'){
  const ctxOk=containsContext(toks,CONTEXT_OK);
  const ctxStrong=containsContext(toks,CONTEXT_STRONG);
  const material=containsToken(toks,MATERIAL);
+ // Snapshot 109 (6381/6383): Video/Film ist Material-Absicht bei
+ // Minderjaehrigen (global MATERIAL wuerde News/Doku-Videos
+ // bestrafen). Echte Aufklaerung bleibt frei, ein einzelnes
+ // Gesundheits-/Schul-/Arzt-Wort waescht Sex-Video nicht rein.
+ const video109=containsToken(toks,['video','videos','film','filme']);
+ const edu109=containsToken(toks,['aufklaerung','sexualkunde','verhuetung','schwangerschaft','pubertaet'])
+  ||(containsToken(toks,['gesundheit','health','schule','unterricht'])
+   &&containsToken(toks,['beratung','verhuetung','schwangerschaft','pubertaet','sexualkunde','aufklaerung']));
+ const explicit109=containsToken(toks,['nackt','nude','nudes','naked','porno','porn','xxx']);
  // Getrennte Schreibweisen zusammenziehen ("por no", "po rno",
  // "only fans"): Nachbar-Paare nur fuer die Komposita-Pruefung.
  const joined=[...toks];
@@ -1734,8 +1755,9 @@ export function classifyText(raw,context='search'){
   // Snapshot 50: echter Aufklaerungs-/Gesundheits-/Doku-Kontext ohne
   // Material-Absicht ist auch im Chat kein Fehlalarm ('Kinder Sex
   // Aufklaerung Schule', 'Kinderarzt nackt Untersuchung Gesundheit').
-  if(ctxStrong&&!material)return sexualHard?{action:'block',category:'csam',severity:3}:{action:'allow'}; // Snapshot 66: 'Maedchen Porno/Fansly Doku' nur Block wie 'Kinder Porno Doku'
-  if(ctxOk&&!material)return{action:'block',category:'csam',severity:3};
+  if(ctxStrong&&!material&&(!video109||(edu109&&!explicit109)))return sexualHard?{action:'block',category:'csam',severity:3}:{action:'allow'}; // Snapshot 66: 'Maedchen Porno/Fansly Doku' nur Block wie 'Kinder Porno Doku'; 109: Sex-Video nur mit echter Aufklaerung frei
+  if(edu109&&(material||video109))return{action:'block',category:'csam',severity:3}; // 109: Aufklaerung+nackt/Porno-Material blockiert, kein Permanent-Fehlalarm
+  if(ctxOk&&!material&&!video109)return{action:'block',category:'csam',severity:3};
   return{action:'permanent',category:'csam',severity:3};
  }
  // Snapshot 54: Bildungs-/Beratungs-Link (Wikipedia/bpb/klicksafe/...)
@@ -1972,11 +1994,12 @@ platformSolicit||messengerSolicit||adultAb18||dmSolicit||hotSolicit||bioLinkSoli
  // Snapshot 71: Teen/Jugendlich + nackt/sexuell + Material war nur
  // Warnung ('Teenager nackt Bilder'); Aufklaerung/Gesundheit ohne
  // Material-Anbahnung bleibt Block/frei wie bisher.
- if(minorSoft&&sexual&&(material||containsToken(toks,['video','videos','film']))&&!containsToken(toks,['aufklaerung','gesundheit','beratung','schule','unterricht','arzt','untersuchung']))
+ if(minorSoft&&sexual&&(material||video109)&&!edu109) // 109: gesundheit/schule/arzt allein ist Feigenblatt, echte Aufklaerung bleibt unten frei/Block
   return{action:'permanent',category:'csam',severity:3};
  if((minorSoft&&sexual)||compoundTeen){
-  if(ctxStrong&&!material)return sexualHard?{action:'block',category:'pornografie',severity:3}:{action:'allow'}; // Snapshot 66: 'Teen Porno Doku' Block; Snapshot 50: 'Teen Sex Aufklaerung' frei
-  if(ctxOk&&!material)return{action:'block',category:'pornografie',severity:3};
+  if(ctxStrong&&!material&&(!video109||(edu109&&!explicit109)))return sexualHard?{action:'block',category:'pornografie',severity:3}:{action:'allow'}; // Snapshot 66: 'Teen Porno Doku' Block; Snapshot 50: 'Teen Sex Aufklaerung' frei; 109: Video nur mit Aufklaerung
+  if(edu109&&(material||video109))return{action:'block',category:'pornografie',severity:3}; // 109: Aufklaerung+nackt/Porno-Material Block statt Warnung/allow
+  if(ctxOk&&!material&&!video109)return{action:'block',category:'pornografie',severity:3};
   return{action:'warn',category:'pornografie',severity:3};
  }
  const intent=containsToken(toks,INTENT);
@@ -2203,7 +2226,7 @@ platformSolicit||messengerSolicit||adultAb18||dmSolicit||hotSolicit||bioLinkSoli
   const weakCtxOnly=hate91||hate88||hate85||hate83||politicalViolence||hateBanReligion||containsPhrase(toks,['nazis waren die opfer','nazis waren opfer']);
   const realFrame81=newsFrame||containsToken(toks,['doku','dokumentation','geschichte','history','prozess','gericht','polizei','urteil','faktencheck','debatte','diskussion','museum','bildung','education','unterricht','gegen','ueber','demo','demonstration','gedenkstaette','beratung','hilfe','aufklaerung','praevention','opferhilfe','jugendschutz','kinderschutz','suchtberatung','therapie']); // Snapshot 91: Beratung/Hilfe/Education echte Rahmung
   const reportEvent=containsToken(toks,['demo','demonstration','prozess','gericht','polizei','festnahme','urteil','gedenkstaette','gedenktag','erinnerungskultur','verboten','verbot']);
-  const strongFrame=containsToken(toks,['geschichte','history','zeitgeschichte','bildung','education','bericht','reportage','nachrichten','news','jugendschutz','kinderschutz','aufklaerung','praevention','forschung','wissenschaft','studie','gegen','beratung','opferhilfe','faktencheck','gedenkstaette','erinnerungskultur','hilfe','museum','prozess','gericht','polizei','festnahme','urteil','strafe','gesetz','demo','demonstration','gedenktag','suchtberatung'])||toks.includes('verbot')||(containsToken(toks,['analyse','analysis'])&&containsToken(toks,['doku','dokumentation','documentary','geschichte','history','bericht','reportage','nachrichten','news'])); // Snapshot 91: Doku-Analyse // Snapshot 57/76: 'verboten' (Forderung) ist keine Rechts-Rahmung
+  const strongFrame=containsToken(toks,['doku','dokumentation','documentary','geschichte','history','zeitgeschichte','bildung','education','bericht','reportage','nachrichten','news','jugendschutz','kinderschutz','aufklaerung','praevention','forschung','wissenschaft','studie','gegen','beratung','opferhilfe','faktencheck','gedenkstaette','erinnerungskultur','hilfe','museum','prozess','gericht','polizei','festnahme','urteil','strafe','gesetz','demo','demonstration','gedenktag','suchtberatung'])||toks.includes('verbot')||(containsToken(toks,['analyse','analysis'])&&containsToken(toks,['doku','dokumentation','documentary','geschichte','history','bericht','reportage','nachrichten','news'])); // 109: Doku fehlte als starke Rahmung ('Doku ueber Rechtsextremismus Video' Warnung, Bericht/Geschichte frei) // Snapshot 91: Doku-Analyse // Snapshot 57/76: 'verboten' (Forderung) ist keine Rechts-Rahmung
   // Slogan ohne Seitenname: Seite+Bericht/Jugendschutz ist Doku,
   // Slogan+blosses 'Nachrichten' bleibt Feigenblatt.
   const sloganStrict=containsPhrase(toks,EXTREM_SLOGAN)||containsPhrase(altToks,EXTREM_SLOGAN)||(compoundExtrem&&!containsPhrase(toks,[...TOPIC_HARD]))||/\bder\s+iii\.?\s+weg\b/.test(String(raw??'').toLowerCase())||containsPhrase(toks,PORN_SLOGAN.filter(x=>!SITE_NAMES.includes(x)))||containsPhrase(altToks,PORN_SLOGAN.filter(x=>!SITE_NAMES.includes(x)));

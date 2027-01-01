@@ -1,3 +1,7 @@
+// Snapshot 109 / KI7 (6363/6367/6368): Test-Bots nie Dating
+// (Dating-Voice-Gate schliesst Bots beidseitig aus), alle 503
+// ehrlich retryable+retry_after_seconds, Voice-only ausser
+// Live/Spiele unveraendert, 1 Schema-Probe kein Ensure-Sturm.
 // Snapshot 107 / KI8 (6171-6180): Segmente dreifach kodiert
 // ehrlich wie Klartext (%2574ext voice_only statt 404),
 // Text-Routen transkript/karte/map/kontakt/dokument/
@@ -2982,7 +2986,11 @@ const VOICE_GATE_FROM = `
    AND COALESCE(mp.account_visibility,'public') IN ('public','followers')
    AND NOT EXISTS (SELECT 1 FROM blocks bk
      WHERE (bk.blocker_id=? AND bk.blocked_id=u.id)
-        OR (bk.blocker_id=u.id AND bk.blocked_id=?))`;
+        OR (bk.blocker_id=u.id AND bk.blocked_id=?))
+   AND COALESCE(u.is_test_bot,0) NOT IN (1,'1')
+   AND lower(trim(CAST(COALESCE(u.is_test_bot,'') AS TEXT)))<>'true'
+   AND COALESCE(mu.is_test_bot,0) NOT IN (1,'1')
+   AND lower(trim(CAST(COALESCE(mu.is_test_bot,'') AS TEXT)))<>'true'`; // 109/6363 Bots nie Dating
 const voiceGateSql = (select) =>
   `SELECT ${select}` + VOICE_GATE_FROM.replace('ELIGIBLE_U', eligibleSql('u'))
     .replace('OPTIN_OP_CITY', optInSql('op.show_city'))
@@ -2996,6 +3004,9 @@ const voiceGateSql = (select) =>
 const voiceGateBinds = (meId, matchId) =>
   [meId, meId, meId, matchId, meId, meId, meId, meId, meId]; // 97: +u.id<>me
 async function datingVoiceGate(env, me, matchId) {
+  // 109/6363: Test-Bots nie Dating - weder als Absender noch als
+  // Match-Partner, auch nicht mit Alt-Dating-Profil/Match in der DB.
+  if (strictBot104(me && me.is_test_bot)) return null;
   try {
     return await env.DB.prepare(voiceGateSql(
       'm.id AS match_id, u.id AS other_id'))
@@ -3276,7 +3287,8 @@ async function auditVoiceReport(env, reportId, actorId, action, oldS, newS) {
   }
 }
 const voiceAuditUnavailable = () => fail(503, 'voice_audit_unavailable',
-  'Meldung gerade nicht möglich. Es wurde nichts geändert. Bitte gleich noch einmal versuchen.');
+  'Meldung gerade nicht möglich. Es wurde nichts geändert. Bitte gleich noch einmal versuchen.',
+  { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30 }); // 109/6367
 // Kern fuer alle Voice-Meldungen (Raum/Dating/Freunde inkl.
 // Raum-Report mit voice_id). target bereits berechtigt geprueft.
 async function reportVoiceCore(env, me, target, reason, details, wantBlock) {
@@ -3298,7 +3310,8 @@ async function reportVoiceCore(env, me, target, reason, details, wantBlock) {
     // 93/4779: kein Fake-Erfolg ohne echte Meldung (z. B. Insert
     // per Constraint ignoriert, aber keine offene Meldung da).
     if (!dup) return fail(503, 'report_unavailable',
-      'Meldung gerade nicht möglich. Es wurde nichts gemeldet. Bitte gleich noch einmal versuchen.');
+      'Meldung gerade nicht möglich. Es wurde nichts gemeldet. Bitte gleich noch einmal versuchen.',
+      { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30 }); // 109/6367
     reportId = dup.id;
     centralReportId = dup.central_report_id || null;
   }
@@ -3411,7 +3424,8 @@ const validVoiceSql = (a) =>
   `${a}byte_size BETWEEN 512 AND 1000000`;
 
 async function handleChatRoomsInner(request, env, path) {
-  if (!env || !env.DB) return fail(503, 'temporarily_unavailable', 'Gerade nicht möglich. Bitte gleich noch einmal versuchen.'); // 88/4269
+  if (!env || !env.DB) return fail(503, 'temporarily_unavailable', 'Gerade nicht möglich. Bitte gleich noch einmal versuchen.',
+    { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30 }); // 88/4269 + 109/6367
   const url = new URL(request.url);
   let p = typeof path === 'string' && path ? path : url.pathname;
   p = p.split('?')[0].replace(/^\/+/, '').replace(/^api\//i, '')
@@ -3495,7 +3509,8 @@ async function handleChatRoomsInner(request, env, path) {
     catch (e2) { auth = null; }
     if (auth && auth.error) return auth.error;
     console.error('chat-rooms db', e && e.message);
-    return fail(503, 'temporarily_unavailable', 'Gerade nicht möglich. Bitte gleich noch einmal versuchen.'); // 88/4269
+    return fail(503, 'temporarily_unavailable', 'Gerade nicht möglich. Bitte gleich noch einmal versuchen.',
+      { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30 }); // 88/4269 + 109/6367
   }
   if (auth.error) return auth.error;
   const me = auth.user;
@@ -3574,7 +3589,8 @@ async function handleChatRoomsInner(request, env, path) {
   // Text-Routen (text/message/messages) ehrlich voice_only.
   if (seg[0] === 'friend-voice') {
     const unavailable = () => fail(503, 'voice_unavailable',
-      'Freunde-Sprachnachrichten sind gerade nicht verfügbar. Es wurde nichts gesendet.');
+      'Freunde-Sprachnachrichten sind gerade nicht verfügbar. Es wurde nichts gesendet. Bitte gleich noch einmal versuchen.',
+      { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30 }); // 109/6367
     const notFriend = () => fail(404, 'friend_not_found',
       'Freundschaft nicht gefunden. Sprachnachrichten gehen nur an gegenseitige Freunde.');
     if (method === 'POST' && seg.length === 2 &&
@@ -3868,7 +3884,8 @@ async function handleChatRoomsInner(request, env, path) {
   // ----- Dating-Sprachnachrichten (nur Voice nach Match) -----
   if (seg[0] === 'match-voice') {
     const voiceUnavailable = () => fail(503, 'voice_unavailable',
-      'Dating-Sprachnachrichten sind gerade nicht verfügbar. Es wurde nichts gesendet.');
+      'Dating-Sprachnachrichten sind gerade nicht verfügbar. Es wurde nichts gesendet. Bitte gleich noch einmal versuchen.',
+      { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30 }); // 109/6367
     if (method === 'POST' && seg.length === 2 &&
         ['text', 'message', 'messages', 'image', 'images', 'comment',
          'comments', 'sticker', 'gif', 'location', 'poll', 'reaction',
@@ -6200,7 +6217,8 @@ async function handleChatRoomsInner(request, env, path) {
         .bind(me.id, roomId, reportedId, messageId).first()
         .catch(() => null);
       if (!dup) return fail(503, 'report_unavailable',
-        'Meldung gerade nicht möglich. Es wurde nichts gemeldet. Bitte gleich noch einmal versuchen.');
+        'Meldung gerade nicht möglich. Es wurde nichts gemeldet. Bitte gleich noch einmal versuchen.',
+        { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30 }); // 109/6367
       reportId = dup.id;
       centralReportId = dup.central_report_id || null;
     }
@@ -6228,7 +6246,8 @@ export async function handleChatRooms(request, env, path) {
   } catch (e) {
     console.error('chat-rooms unavailable', e && e.name);
     return fail(503, 'temporarily_unavailable',
-      'Chat ist gerade nicht verfügbar. Es wurde nichts gesendet oder geändert. Bitte gleich noch einmal versuchen.');
+      'Chat ist gerade nicht verfügbar. Es wurde nichts gesendet oder geändert. Bitte gleich noch einmal versuchen.',
+      { reason: 'database_unavailable', retryable: true, retry_after_seconds: 30 }); // 109/6367
   }
 }
 

@@ -1,3 +1,13 @@
+// Snapshot 109 / KI9 (6381-6390): Voice-only-Varianten waren 404
+// bzw. upload_disabled statt ehrlich voice_only (PUT/PATCH/DELETE
+// messages/comments, messages/text, dating/messages, comments/
+// text, videos/<id>/comments); Dating-Text ohne Dating-Profil war
+// dating_profile_required statt voice_only, Code jetzt voice_only
+// (dating_voice_only als Zusatzfeld). Bot bleibt test_bot_not_
+// dating. Dating-Karten (Discover/Likes/Nearby) luden is_test_bot
+// nicht (Flag immer false, Bots weiter per SQL ausgeschlossen).
+// Toter loadWallet-user-Parameter weg. Haupt-Admin nie Ban,
+// Melder nie bestraft, Wallet ohne Floor, kein Suchtext.
 // Snapshot 108 / KI9 (6281-6290): Test-Bot konnte per PATCH
 // me/profile dating_visible:true sein Alt-Dating wieder sichtbar
 // schalten (Dating-Routen waren zu, Profil-Update offen) - jetzt
@@ -2707,7 +2717,7 @@ function walletView(w){ // Snapshot 102: toter user-Parameter weg (kein Nutzer-S
   spendable_total_eur:Math.round((Math.max(0,coinsEur)+Math.max(0,diamondsEur))*100)/100,
   exchange_spread_percent:10}; // Snapshot 101: Katalog-Spread gilt fuer alle, auch Haupt-Admin
 }
-async function loadWallet(env,userId,user){
+async function loadWallet(env,userId){ // 109: toter user-Parameter weg (kein Nutzer-Sonderfall, Wallet ohne Floor fuer alle)
  await ensureShopTables(env);
  await env.DB.prepare('INSERT OR IGNORE INTO wallets (user_id) VALUES (?)').bind(userId).run();
  // 99: keine Heilung/Anhebung - DB-Stand ist der Stand
@@ -5899,6 +5909,10 @@ async function handleApiRequest(context){
     const auth=await requireAdult(request,env);if(auth.error)return auth.error;
     return json({ok:true,upload_enabled:UPLOAD_ENABLED,reason:'media_storage_not_configured',message:UPLOAD_DISABLED_ERROR});
   }
+  if(request.method!=='GET'&&/^videos\/[1-9]\d*\/comments$/.test(path)){ // 109: Text-Kommentar ehrlich voice_only statt upload_disabled
+    const auth=await requireAdult(request,env);if(auth.error)return auth.error;
+    return json({ok:false,code:'voice_only',error:'Hier geht nur Sprachnachricht. Text-Kommentar wurde nicht gesendet.'},400);
+  }
   if(request.method!=='GET'&&(path==='videos'||path.startsWith('videos/')||path==='upload')){
     const auth=await requireAdult(request,env);if(auth.error)return auth.error;
     return json({ok:false,code:'upload_disabled',error:UPLOAD_DISABLED_ERROR},503);
@@ -6225,6 +6239,17 @@ async function handleApiRequest(context){
     return json({ok:false,code:'voice_only',error:'Hier geht nur Sprachnachricht. Text-Kommentar wurde nicht gesendet.'},400);
   }
   if(request.method==='POST'&&path==='location'){return json({ok:false,error:'Bitte den groben Dating-Standort verwenden'},410)}
+  // Snapshot 109 (6386): Text-Varianten ehrlich voice_only statt
+  // 404 (Methode/Unterpfad). Bot im Dating bleibt test_bot_not_dating.
+  if(request.method!=='GET'&&((path==='comments'&&['PUT','PATCH','DELETE'].includes(request.method))||path==='comments/text')){
+    const auth=await requireAdult(request,env);if(auth.error)return auth.error;
+    return json({ok:false,code:'voice_only',error:'Hier geht nur Sprachnachricht. Text-Kommentar wurde nicht gesendet.'},400);
+  }
+  if(request.method!=='GET'&&((path==='messages'&&['PUT','PATCH','DELETE'].includes(request.method))||path==='messages/text'||path==='dating/messages')){
+    const auth=await requireAdult(request,env);if(auth.error)return auth.error;
+    if(strictBot104(auth.user.is_test_bot))return json({ok:false,code:'test_bot_not_dating',error:'Test-Bots nehmen nicht am Dating teil.'},403);
+    return json({ok:false,code:'voice_only',dating_voice_only:true,error:'Im Dating geht nur Sprachnachricht. Text wurde nicht gesendet.'},400);
+  }
   // --- Dating/Match/Chat-Routen (Runde 6) ---
   if(path.startsWith('dating/')||path==='inbox'||path==='messages'||path==='messages/read'||path==='block'||path==='unmatch'||path==='report'||path==='nearby'){
     await ensureDatingTables(env);await ensureBubbleDesignColumns(env);
@@ -6492,7 +6517,7 @@ async function handleApiRequest(context){
       const me=auth.user,myProfile=auth.profile;
       if(!await rateLimit(env,me.id,'dating_likes',60,'minute'))return json({ok:false,error:'Bitte kurz warten'},429);
       const premium=await hasActivePremium(env,me.id);
-      const {results}=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.bio,CASE WHEN COALESCE(p.show_city,0)=1 THEN u.city ELSE NULL END AS city,u.birthdate,u.avatar_url,
+      const {results}=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.bio,u.is_test_bot,CASE WHEN COALESCE(p.show_city,0)=1 THEN u.city ELSE NULL END AS city,u.birthdate,u.avatar_url,
           p.gender,p.looking_for,p.dating_bio,p.dating_photos,p.interests,p.show_city,p.show_distance,p.coarse_lat AS coarse_lat,p.coarse_lon AS coarse_lon,p.last_active_at,
           sw.super_like AS liked_super,sw.created_at AS liked_at
         FROM swipes sw JOIN users u ON u.id=sw.from_user_id JOIN profiles p ON p.user_id=u.id
@@ -6519,7 +6544,7 @@ async function handleApiRequest(context){
       await env.DB.prepare('UPDATE profiles SET last_active_at=CURRENT_TIMESTAMP WHERE user_id=?').bind(me.id).run();
       const prefs=await getDatingPrefs(env,me.id);
       const ageWin=birthdateWindowForAge(prefs.age_min,prefs.age_max);
-      const q76=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.bio,CASE WHEN COALESCE(p.show_city,0)=1 THEN u.city ELSE NULL END AS city,u.birthdate,u.avatar_url,
+      const q76=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.bio,u.is_test_bot,CASE WHEN COALESCE(p.show_city,0)=1 THEN u.city ELSE NULL END AS city,u.birthdate,u.avatar_url,
           p.gender,p.looking_for,p.dating_bio,p.dating_photos,p.interests,p.show_city,p.show_distance,p.coarse_lat AS coarse_lat,p.coarse_lon AS coarse_lon,p.last_active_at
         FROM users u JOIN profiles p ON p.user_id=u.id
         WHERE u.id<>? AND ${eligibleTarget()} AND ${notBotSql104('u')} /* 104: Test-Bots nie im Dating-Discover/Nearby */
@@ -6660,7 +6685,7 @@ async function handleApiRequest(context){
       // Entfernungsgrenze (max_distance_km gilt weiter nur in Discover).
       const prefs=await getDatingPrefs(env,me.id);
       const ageWin=birthdateWindowForAge(prefs.age_min,prefs.age_max);
-      const q76=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.bio,CASE WHEN COALESCE(p.show_city,0)=1 THEN u.city ELSE NULL END AS city,u.birthdate,u.avatar_url,
+      const q76=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.bio,u.is_test_bot,CASE WHEN COALESCE(p.show_city,0)=1 THEN u.city ELSE NULL END AS city,u.birthdate,u.avatar_url,
           p.gender,p.looking_for,p.dating_bio,p.dating_photos,p.interests,p.show_city,p.show_distance,p.coarse_lat AS coarse_lat,p.coarse_lon AS coarse_lon,p.last_active_at
         FROM users u JOIN profiles p ON p.user_id=u.id
         WHERE u.id<>? AND ${eligibleTarget()} AND ${notBotSql104('u')} /* 104: Test-Bots nie im Dating-Discover/Nearby */
@@ -6771,12 +6796,15 @@ async function handleApiRequest(context){
       return json({ok:true,messages,has_more:hasMore,other_user_id:match.other_id});
     }
     if(request.method==='POST'&&path==='messages'){
-      const auth=await requireDatingOptIn(request,env);if(auth.error)return auth.error;const me=auth.user;
+      const auth=await requireAdult(request,env);if(auth.error)return auth.error;
+      if(strictBot104(auth.user.is_test_bot))return json({ok:false,code:'test_bot_not_dating',error:'Test-Bots nehmen nicht am Dating teil.'},403); // 109: Bot nie Dating
       // Snapshot 87 (Hats): Dating ausschliesslich per Sprachnachricht.
       // Neue Textnachrichten ehrlich ablehnen, kein Insert, keine
       // Verwarnung. Alt-Verlauf (GET) + gelesen bleiben. Voice laeuft
       // ueber chat-rooms/match-voice (chatrooms.js).
-      return json({ok:false,code:'dating_voice_only',error:'Im Dating geht nur Sprachnachricht. Text wurde nicht gesendet.'},400);
+      // 109: auch ohne Dating-Profil ehrlich voice_only (war
+      // dating_profile_required), Code einheitlich voice_only.
+      return json({ok:false,code:'voice_only',dating_voice_only:true,error:'Im Dating geht nur Sprachnachricht. Text wurde nicht gesendet.'},400);
     }
     if(request.method==='POST'&&path==='messages/read'){
       const auth=await requireDatingOptIn(request,env);if(auth.error)return auth.error;const me=auth.user;

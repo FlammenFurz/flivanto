@@ -1,3 +1,17 @@
+// Snapshot 109 (KI4, Aufgaben 6331-6340): dancing_tokens & Co.
+// stehen jetzt dauerhaft im gespeicherten State (ludoSyncGoalDance
+// bei Normalize/Zug/Blitz-Strafe/Spielstart, immer frisch aus den
+// Ziel-Positionen 40..43 abgeleitet - gefaelschte Alt-Werte werden
+// ueberschrieben, andere Spiele tragen die Felder nicht mit).
+// Server entscheidet Wuerfel/Zug/Sieger, 10-s-Deadline mit
+// System-Wurf/-Zug, Werfen-Pflicht/Blitz ins Haus (Safe 5/15/25/35
+// + Start 0/10/20/30 schuetzen), Animations-Sperre strikt
+// sequenziell, eigener Wuerfel-State je Spieler (last_rolls),
+// Bots klar erkennbar (Bot Tim/Lisa, echte Spieler ersetzen sie),
+// genau 8 Spiele, versteckte Karten/Quiz-Antworten nie in Views.
+// Alle 8 Spiele je 100x Bot/Bot + 100x Mensch/Bot normal + 25x
+// leicht simuliert (1800 Partien) plus Zielproben/Fuzz, s. Bericht.
+//
 // Snapshot 108 (KI4, Aufgaben 6231-6240): Ziel-Figuren tanzen
 // dauerhaft - die Engine liefert den Ziel-Zustand frisch aus den
 // Positionen 40..43 abgeleitet (nie Client-/Altbestand-Flag):
@@ -1081,6 +1095,11 @@ const GAME_FIELDS = ['after_draw', 'answer_count', 'answered',
   'tokens', 'total_pairs', 'total_rounds', 'totals',
   'turn_deadline_at', 'turn_deadline_seat', 'turn_started_at',
   'turn_system_rolled', 'winning_line',
+  // Snapshot 109: Ziel-Tanz gehoert zum alten Spiel (wird frisch
+  // aus den neuen Positionen gesynct, s. ludoSyncGoalDance).
+  'goal_tokens', 'dancing_tokens', 'dance_pending_tokens',
+  'goal_tokens_by_seat', 'dancing_by_seat', 'goal_counts',
+  'goal_complete_seats', 'goal_dance',
   // Snapshot 107: Animations-Sperre gehoert zum alten Spiel.
   'animation_id', 'animation_kind', 'animation_seat',
   'animation_next_seat', 'animation_started_at', 'animation_until',
@@ -1388,6 +1407,32 @@ export function ludoGoalDanceState(st, now = Date.now()) {
         active_count: dancing.length,
         pending_count: pending.length } };
   } catch { return empty(); } // werfende Getter: ehrlich leer
+}
+// Snapshot 109 (KI4): Ziel-Tanz dauerhaft im gespeicherten State,
+// aber nie als vertraute Alt-Daten - jeder Sync leitet ihn frisch
+// aus den echten Ziel-Positionen ab (gefaelschtes dancing_tokens
+// im Altbestand wird ueberschrieben). Aufruf bei Normalize, nach
+// jedem Token-Zug/Blitz und beim Spielstart, damit der persistierte
+// Zustand ohne View/Normalize schon stimmt. Andere Spiele: Felder
+// werden geloescht statt mitgeschleppt.
+const LUDO_GOAL_DANCE_FIELDS = ['goal_tokens', 'dancing_tokens',
+  'dance_pending_tokens', 'goal_tokens_by_seat', 'dancing_by_seat',
+  'goal_counts', 'goal_complete_seats', 'goal_dance'];
+function ludoSyncGoalDance(st) {
+  if (!isLudo(st)) {
+    for (const k of LUDO_GOAL_DANCE_FIELDS) delete st[k];
+    return null;
+  }
+  const gd = ludoGoalDanceState(st);
+  st.goal_tokens = gd.goal_tokens;
+  st.dancing_tokens = gd.dancing_tokens;
+  st.dance_pending_tokens = gd.dance_pending_tokens;
+  st.goal_tokens_by_seat = gd.goal_tokens_by_seat;
+  st.dancing_by_seat = gd.dancing_by_seat;
+  st.goal_counts = gd.goal_counts;
+  st.goal_complete_seats = gd.goal_complete_seats;
+  st.goal_dance = gd.goal_dance;
+  return gd;
 }
 function ludoSetAnimation(st, { kind, seat, nextSeat = null,
   startsTurn = false, durationMs, now = Date.now() }) {
@@ -4233,6 +4278,7 @@ function normalizeStateInner(st) {
     }
   }
   clearEndedOpenMove(st); // Snapshot 84 (KI4): kein offener Zug/Geheimnis im Ende-Zustand
+  ludoSyncGoalDance(st); // Snapshot 109: dancing_tokens dauerhaft im State (oder weg bei anderen Spielen)
   scrubMessage(st); // Snapshot 77 (KI4): kein Geheimnis in der Meldung
   return st;
 }
@@ -4440,6 +4486,7 @@ export function gameInit(st) {
   st.phase = 'roll'; st.dice = null; st.movable = []; st.roll_tries = 0;
   st.last_rolls = seatMap(); st.last_roll = null;
   ludoClearAnimation(st); st.animation_seq = 0; // Snapshot 107
+  ludoSyncGoalDance(st); // Snapshot 109: leerer Ziel-Tanz im State
   ludoSetTurnDeadline(st); // Snapshot 106: 10 s ab Spielstart
   st.message = `${playerName(st.players[st.turn])} beginnt – würfeln (6 zum Rauskommen, 10 Sekunden je Zug)`;
   return st;
@@ -6212,7 +6259,7 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = [],
         durationMs: animMs });
       st.last_move.animation = ludoStoredAnimation(animation); // 108
       moveInfo.animation = animation;
-      const gd = ludoGoalDanceState(st);
+      const gd = ludoSyncGoalDance(st); // Snapshot 109: State + Ergebnis gleich
       moveInfo.goal_dance = gd.goal_dance;
       moveInfo.goal_tokens = gd.goal_tokens;
       moveInfo.last_move = JSON.parse(JSON.stringify(st.last_move));
@@ -6238,7 +6285,7 @@ function gamePlayInner(st, seat, isHost, action, body = {}, awards = [],
       startsTurn: true, durationMs: animMs });
     st.last_move.animation = ludoStoredAnimation(animation); // 108
     moveInfo.animation = animation;
-    const gd = ludoGoalDanceState(st);
+    const gd = ludoSyncGoalDance(st); // Snapshot 109: s. oben
     moveInfo.goal_dance = gd.goal_dance;
     moveInfo.goal_tokens = gd.goal_tokens;
     moveInfo.last_move = JSON.parse(JSON.stringify(st.last_move));
@@ -7463,7 +7510,7 @@ function ludoTimeoutPenaltyOnly(st, idx, captureMoves) {
     missed_captures: copy.missed_captures,
     penalty: copy.penalty, penalty_token: penalty.token,
     event: copy.event, last_move: copy,
-    ...ludoGoalDanceState(st),
+    ...ludoSyncGoalDance(st), // Snapshot 109: s. oben
     ...ludoDeadlineView(st) }; // Snapshot 107: inkl. Animation
 }
 function ludoTimeoutAdvance(st, awards, maxSteps = 1,
