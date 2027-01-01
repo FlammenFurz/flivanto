@@ -1540,3 +1540,32 @@ button.ludo-token{min-width:48px;min-height:48px}
    aber mit 10,5 % und ueberschoss jede Zelle um bis ~27 %.
    Trefferflaeche bleibt >=48 px ueber .is-movable::after. */
 button.ludo-token{min-width:0;min-height:0}
+
+/* ===== Snapshot 111 KI2 (6511-6520) ===== */
+/* 6513: Arschtritt-Schild bleibt durch Kick->Flug->Scherben
+   sichtbar (vorher verschwand es im Flug und kam zurueck). */
+.ludo-board.anim-play-fly [data-ludo-kick-badge]{opacity:1}
+/* 6513: Zieh-Huepfen/Ziel-Puls erst im Hopfen-Queue-Schritt,
+   nicht schon zeitgleich mit dem Wuerfel. */
+.ludo-board:not(.anim-play-move) .ludo-token.is-movable .pawn,
+.ludo-board:not(.anim-play-move) .ludo-dest{animation-play-state:paused}
+/* 6512: Trefferflaeche >=48px auch gestapelt (Stack-Skala),
+   gezoomt (--bzoom) und in 3D-Neigung (Hoehe grosszuegiger).
+   Grosse Figuren-Knoepfe darunter bleiben die genaue Wahl. */
+.ludo-token.is-movable::after{content:"";position:absolute;left:50%;top:50%;
+  width:max(calc(100% + 20px),calc(52px / var(--stack-scale,1) / var(--bzoom,1)));
+  height:max(calc(100% + 20px),calc(60px / var(--stack-scale,1) / var(--bzoom,1)));
+  transform:translate(-50%,-50%);border-radius:50%}
+/* 6515: Pflichtwurf/Blitz-Risiko auch an den grossen Knoepfen. */
+.answer-grid button.is-capture-btn111{outline:3px solid #f59e0b;box-shadow:0 0 18px rgba(245,158,11,.75)}
+.answer-grid button.is-blitz-risk-btn111{outline:2px dashed #facc15}
+/* 6517: Ziel-Figuren tanzen dauerhaft mit ganzem Koerper
+   (Arme/Kopf tanzen schon), ausser im eigenen Hopfen/Flug
+   oder als ziehbare Figur (deren Huepfen ist die Ansage). */
+.ludo-token.is-goal-dance:not(.just-moved):not(.just-captured):not(.is-movable) .pawn{
+  animation:goalDanceBody111 .55s ease-in-out infinite alternate}
+@keyframes goalDanceBody111{from{transform:translateY(0) rotate(-4deg)}
+  to{transform:translateY(-9%) rotate(4deg)}}
+@media (prefers-reduced-motion:reduce){
+  .ludo-token.is-goal-dance .pawn{animation:none!important}
+}

@@ -38,7 +38,7 @@
     room: null, me: null, rooms: [], localStream: null, screenStream: null,
     facingMode: 'user', micOn: true, cameraOn: true, pollTimer: null, heartbeatTimer: null,
     afterSignal: 0, afterMessage: 0, peers: new Map(), iceServers: [{urls:'stun:stun.l.google.com:19302'}],
-    guestRequested: false, hostFollow: null, layout: 'host-right', tileOrder: [], arrangeMode: false, arrangePick: null, guestCheckAt: 0, mediaPromise: null, mediaRestarting: false, videoWatchdog: null, micAvailable: false, cameraAvailable: false, mediaNotice: '', likeQueue: 0, likeTimer: null, boardView:{mode:'3d',tilt:true,zoom:1,rot:0}, prevBoard:null, prevBoardType:'', prevGameKey:'', kniffelKept:[false,false,false,false,false], mauWishCard:null, prevMau:null, dominoPick:null, prevDomino:null, prevMemory:null, prevQuiz:null, quizAnswered:null, lastDice:{key:'',bySeat:{}}, diceAnimKey:'', ludoRollLockUntil:0, ludoRollLockTimer:null, ludoClock:{key:'',deadline:0,firedKey:'',tick:null}, giftSig:'', busy: false, catalogSig:'', gameSig:'', battleSig:'', battleRooms:[], battleRoomsAt:0,
+    guestRequested: false, hostFollow: null, layout: 'host-right', tileOrder: [], arrangeMode: false, arrangePick: null, guestCheckAt: 0, mediaPromise: null, mediaRestarting: false, videoWatchdog: null, micAvailable: false, cameraAvailable: false, mediaNotice: '', likeQueue: 0, likeTimer: null, boardView:{mode:'3d',tilt:true,zoom:1,rot:0}, prevBoard:null, prevBoardType:'', prevGameKey:'', kniffelKept:[false,false,false,false,false], mauWishCard:null, prevMau:null, dominoPick:null, prevDomino:null, prevMemory:null, prevQuiz:null, quizAnswered:null, lastDice:{key:'',bySeat:{}}, diceAnimKey:'', ludoRollLockUntil:0, ludoRollLockTimer:null, ludoClock:{key:'',deadline:0,firedKey:'',tick:null,retries:0}, giftSig:'', busy: false, catalogSig:'', gameSig:'', battleSig:'', battleRooms:[], battleRoomsAt:0,
     leaving:false, rejoining:false, rejoinToken:null, heartbeatPromise:null, heartbeatRoomId:null, giftSending:false, chatSending:false, gameBusy:'', likeErrorAt:0, leaveArmAt:0, roomsLoading:false,
     roomGen:0, mediaGen:0, followBusy:false, guestBusy:false, decideBusy:new Set(), decideApproving:new Set(), gameInvited:new Set(), gameInvitedKey:'', flipBusy:false,
     screenBusy:false, shareBusy:false, battleBusy:false, giftPending:{}, likeSince:0, leavePromise:null,
@@ -3039,8 +3039,8 @@
       : state.giftSending ? ' disabled aria-disabled="true" title="Geschenk wird gerade gesendet"' : '';
     const hint = INTERACTIVE_GIFT_HINTS[giftActionKind(name)] || '';
     const premiumGift = coins >= 500; // 4219
-    return `<button class="gift-card${premiumGift ? ' is-premium-gift' : ''}" type="button" data-${attr}="${esc(name)}"${off}>
-        <span class="gift-icon">${icon}</span><strong>${esc(name)}</strong><small>${coins.toLocaleString('de-DE')} Coins</small>${hint ? `<em>${hint}</em>` : premiumGift ? '<em>⭐ Premium</em>' : ''}
+    return `<button class="gift-card${premiumGift ? ' is-premium-gift' : ''}" type="button" data-${attr}="${esc(name)}"${off} aria-label="${esc(name)}, ${coins.toLocaleString('de-DE')} Coins${hint ? ', ' + esc(hint) : premiumGift ? ', Premium' : ''}">
+        <span class="gift-icon" aria-hidden="true">${icon}</span><strong>${esc(name)}</strong><small>${coins.toLocaleString('de-DE')} Coins</small>${hint ? `<em>${hint}</em>` : premiumGift ? '<em>⭐ Premium</em>' : ''}
       </button>`;
   }
   function renderGiftStrip(){
@@ -4148,7 +4148,7 @@
      nicht gewuerfelt hat, zeigt ehrlich "noch kein Wurf". */
   function observeDice(game){
     const players = game.players || [];
-    const key = (state.room?.id || '') + '|' + game.type + '|' + (game.id ?? '') + '|' + players.map(p=>p.seat ?? p.user_id).join(','); // 109 (6313) neues Spiel, alte Wuerfel weg
+    const key = (state.room?.id || '') + '|' + game.type + '|' + (game.id ?? '') + '|' + players.map(p=>(p.seat ?? '') + ':' + (p.user_id ?? '')).join(','); // 111 (6511) Sitz-Neubesetzung erbt keinen alten Wuerfel
     if(state.lastDice.key !== key) state.lastDice = {key,bySeat:{}};
     const bySeat = state.lastDice.bySeat;
     // 108 (6213): Alte Wuerfel weg - Sitze, die nicht mehr im
@@ -4210,7 +4210,10 @@
   /* Wuerfel-Animation nur bei wirklich neuem Ergebnis, nicht bei
      jedem Neuzeichnen (Poll/Behalten/Ansicht-Wechsel = kein Flackern). */
   function diceAnimClass(game,vals){
-    const key = game.type + '|' + (game.turn_seat ?? '') + '|' + (game.phase || '') + '|' + kniffelRollsLeft(game) + '|' + (vals || []).join(',');
+    const key = [game.type,game.id ?? '',game.turn_seat ?? '',game.phase || '',
+      kniffelRollsLeft(game),(vals || []).join(','),game.move_count ?? game.turn_number ?? '',
+      game.roll_tries ?? '',JSON.stringify(game.last_move || game.ludo?.last_move || null),
+      JSON.stringify(game.tokens || {})].join('|'); // 111 (6511) Extra-Wurf 6->6 animiert erneut
     if(key === state.diceAnimKey) return '';
     state.diceAnimKey = key;
     return 'die-roll';
@@ -4573,20 +4576,25 @@
     return LUDO_TRACK[(LUDO_START_ABS[pi] + pos) % 40];
   }
   const ludoPct = v => ((v + .5) / 11 * 100).toFixed(2) + '%';
+  /* 111 (6515): Pflichtwurf-Quelle einmal parsen (Brett, Auto-Zug
+     und Figuren-Knoepfe muessen dieselbe Wahrheit zeigen). */
+  function ludoCaptureSet(game){
+    const set = new Set();
+    const raw = game?.capture_tokens ?? game?.ludo?.capture_tokens
+      ?? game?.capture_moves ?? game?.ludo?.capture_moves ?? [];
+    (Array.isArray(raw) ? raw : []).forEach(c=>{
+      const ti = Number(typeof c === 'object' && c !== null ? (c.token ?? c.token_index ?? c.index) : c);
+      if(Number.isInteger(ti) && ti >= 0 && ti <= 3) set.add(ti);
+    });
+    return {set,must:!!(game?.must_capture || game?.ludo?.must_capture) && set.size > 0};
+  }
   function ludoHtml(game,changed,captured,grabber,blitz108){
     const movable = game.your_turn && game.phase === 'move' ? (game.movable || []) : [];
     // 108 (6217): Pflichtwurf sichtbar - Server meldet must_capture
     // + capture_tokens; diese Figuren muessen werfen, jede andere
     // Wahl loest die Blitz-Strafe aus (Engine-Regel, hier ehrlich
     // markiert statt versteckt).
-    const captureSet = new Set();
-    const capRaw = game.capture_tokens ?? game.ludo?.capture_tokens
-      ?? game.capture_moves ?? game.ludo?.capture_moves ?? [];
-    (Array.isArray(capRaw) ? capRaw : []).forEach(c=>{
-      const ti = Number(typeof c === 'object' && c !== null ? (c.token ?? c.token_index ?? c.index) : c);
-      if(Number.isInteger(ti)) captureSet.add(ti);
-    });
-    const mustCapture = !!(game.must_capture || game.ludo?.must_capture) && captureSet.size > 0;
+    const {set:captureSet,must:mustCapture} = ludoCaptureSet(game);
     let cells = '<span class="ludo-cross ludo-cross-v" aria-hidden="true"></span>'
       + '<span class="ludo-cross ludo-cross-h" aria-hidden="true"></span>';
     // 4 Eck-Haeuser mit je 4 Figurenplaetzen (auch ohne 4 Spieler:
@@ -4612,7 +4620,7 @@
     // des Live-Bretts: Rot oben, Blau rechts, Gruen unten, Gelb links
     // (CSS conic + 45deg-Raute, s. live.css).
     cells += '<span class="ludo-center" aria-hidden="true"><span class="ludo-center-badge">'
-      + '<img class="ludo-center-logo85" src="/icon.svg?v=106" alt="">'
+      + '<img class="ludo-center-logo85" src="/icon.svg?v=107" alt="">'
       + '<span class="ludo-center-name">Fli<b>vanto</b></span></span></span>';
     // 106 (6012/6013): Bildschirm-Scherben als echte Splitter-
     // Flaechen (nicht nur Linien) + Arschtritt-Schild, nur bei
@@ -4681,23 +4689,27 @@
         ? (game.your_turn ? 'Du hast' : esc(nameOf(turnPlayer)) + ' hat') + ' ' + game.dice + ' gewürfelt'
           + (game.your_turn ? ' – leuchtende Figur ziehen' : '')
         : 'Gewürfelt: ' + game.dice;
-      dice = `<div class="dice-row ludo-dice"><span>🎲 ${who}${turnColor ? ' · ' + esc(turnColor[1]) + 'er Würfel bei den Figuren am Haus' : ''}</span></div>`; // 109 (6313) genau ein Wuerfel je Spieler
+      dice = `<div class="dice-row ludo-dice"><span>${who}${turnColor ? ' · ' + esc(turnColor[1]) + 'er Würfel bei den Figuren am Haus' : ''}</span></div>`; // 109 (6313) genau ein Wuerfel je Spieler
     }else if(game.status === 'active' && game.phase === 'roll' && turnPlayer){
-      dice = `<div class="dice-row ludo-dice"><span>🎲 ${game.your_turn ? 'Du bist dran – würfle selbst!' : esc(nameOf(turnPlayer)) + ' würfelt selbst …'}${turnColor ? ' (' + esc(turnColor[1]) + 'er Würfel bei den Figuren am Haus)' : ''}</span></div>`; // 109 (6313)
+      dice = `<div class="dice-row ludo-dice"><span>${game.your_turn ? 'Du bist dran – würfle selbst!' : esc(nameOf(turnPlayer)) + ' würfelt selbst …'}${turnColor ? ' (' + esc(turnColor[1]) + 'er Würfel bei den Figuren am Haus)' : ''}</span></div>`; // 109 (6313)
     }
     /* 109 (6313): Jeder Spieler genau EIN Wuerfel, bei seinen
        Figuren an seiner Haus-Ecke, in seiner Farbe, auch fuer
        Zuschauer in der Live-Ansicht. Der Zug-Wuerfel rollt dort
        (die-roll, Queue-Gate anim-play-dice), kein zweiter unten. */
     const diceBySeat109 = observeDice(game);
-    const corner109 = [[4.6,4.6],[95.4,4.6],[95.4,95.4],[4.6,95.4]];
+    const corner109 = [['22px','22px'],['calc(100% - 22px)','22px'],
+      ['calc(100% - 22px)','calc(100% - 22px)'],['22px','calc(100% - 22px)']]; // 111 (6511) 40px-Wuerfel auf Handy-Brett nicht mehr am Rand abgeschnitten
     const cornerDice109 = (game.players || []).slice(0,4).map((p,pi)=>{
       const vals109 = diceBySeat109[String(p.seat)] || [];
       const isTurn109 = turnPlayer && String(game.turn_seat) === String(p.seat);
       const anim109 = isTurn109 && game.dice && game.phase !== 'roll'
         ? diceAnimClass(game,[game.dice]) : '';
       const val109 = isTurn109 && game.dice && game.phase !== 'roll' ? game.dice : vals109[0];
-      return `<span class="ludo-home-die${isTurn109 && game.status === 'active' ? ' is-turn' : ''}" data-home-die="${pi}" style="left:${corner109[pi][0]}%;top:${corner109[pi][1]}%" role="img" aria-label="${esc(nameOf(p))} (${LUDO_NAMES[pi % 4]}) Würfel bei den Figuren${val109 ? ': ' + val109 : ', noch kein Wurf'}">${dieHtml(val109,'die-small ' + anim109,playerColor(game,pi))}</span>`;
+      const dieLabel111 = val109
+        ? (isTurn109 && game.dice && game.phase !== 'roll' ? ': ' + val109 : ', letzter Wurf ' + val109)
+        : ', noch kein Wurf';
+      return `<span class="ludo-home-die${isTurn109 && game.status === 'active' ? ' is-turn' : ''}" data-home-die="${pi}" data-home-die-seat="${esc(p.seat ?? '')}" style="left:${corner109[pi][0]};top:${corner109[pi][1]}" role="img" aria-label="${esc(nameOf(p))} (${LUDO_NAMES[pi % 4]}) Würfel bei den Figuren${dieLabel111}">${dieHtml(val109,'die-small ' + anim109,playerColor(game,pi))}</span>`;
     }).join('');
     return boardViewHtml(`<div class="ludo-board board-3d" role="img" aria-label="Mensch ärgere dich nicht Kreuzbrett: 40 Felder, 4 Eck-Häuser, Zielfelder zur Mitte mit Flivanto-Logo, Rot oben, Blau rechts, Grün unten, Gelb links">${cells}${tokens}${cornerDice109}</div>`,'Mensch ärgere dich nicht Brett')
       + dice + ludoClockHtml(game) + ludoRulesHtml(game,captured);
@@ -4736,16 +4748,40 @@
      exakt, Safe/Start schlagfrei, kein eigenes Stapeln ausser
      Safe/Start, kein Ueberspringen eigener im Ziel). Die 10s-Uhr
      laeuft ab dem ersten Sehen der Phase (oder Server-Deadline,
-     falls geliefert); nur die eigene Wurf-Phase wuerfelt nach
-     10s selbst (Pflichtwurf, keine Wahl) - ein Zug mit Wahl
-     wird NIE automatisch gemacht, dort gibt es nur Blitz+Toast. */
+     falls geliefert); nur der eigene Zug laeuft nach 10s auto-
+     matisch (111/6514: Wurf, sonst Zug mit Pflichtwurf zuerst,
+     dann 6-raus/Ziel/weiteste Figur). Fremde Zuege nie - kein
+     Fake, der Server bestaetigt jeden Auto-Zug wie einen Tipp. */
   const LUDO_TURN_MS = 10000;
+  /* 111 (6514/6515): Auto-Zug-Wahl, ehrlich aus Server-Stand:
+     Pflichtwurf schlaegt alles, dann 6 = raus, dann Ziel-Einlauf,
+     dann weiteste Figur. Nur eigene ziehbare Figuren, sonst null. */
+  function ludoAutoToken(game){
+    if(!game || game.type !== 'ludo' || game.status !== 'active'
+       || !game.is_player || !game.your_turn || game.phase !== 'move') return null;
+    const movable = [...new Set((game.movable || []).map(Number)
+      .filter(ti=>Number.isInteger(ti) && ti >= 0 && ti <= 3))];
+    if(!movable.length) return null;
+    const {set:capSet,must} = ludoCaptureSet(game);
+    if(must){ const hit = movable.find(ti=>capSet.has(ti)); if(hit !== undefined) return hit; }
+    const myIdx = myGameIdx(game);
+    const list = myIdx >= 0
+      ? ((game.tokens || {})[game.players[myIdx].seat]
+         || (game.tokens || {})[game.players[myIdx].user_id] || []) : [];
+    const posOf = ti => Number.isFinite(Number(list[ti])) ? Number(list[ti]) : -1;
+    if(Number(game.dice) === 6){ const out = movable.find(ti=>posOf(ti) < 0);
+      if(out !== undefined) return out; }
+    const goal = movable.filter(ti=>posOf(ti) >= 0 && posOf(ti) + Number(game.dice || 0) >= 40
+      && posOf(ti) + Number(game.dice || 0) <= 43); // 111 Ziel exakt, kein Ueberschuss
+    const pool = goal.length ? goal : movable;
+    return pool.slice().sort((a,b)=>posOf(b) - posOf(a) || a - b)[0];
+  }
   function ludoRulesHtml(game,captured){
     const kick = captured && captured.size
       ? '<p class="panel-note" role="status" style="font-weight:1000">🦶 Arschtritt! Geschlagene Figur fliegt ins Haus – 💥 Bildschirm-Scherben!</p>' : '';
     return kick + '<div class="panel-note" data-ludo-rules style="line-height:1.55">'
       + '<strong>📜 Mensch-Regeln:</strong> 🎲 <strong>6 = raus, Pflicht!</strong> + nochmal würfeln · '
-      + '⏱️ <strong>10s</strong> pro Wurf/Zug · ⚡ <strong>Pflichtwurf-Blitz:</strong> nach 10s würfelt es selbst (Zug wählst du immer selbst) · '
+      + '⏱️ <strong>10s</strong> pro Wurf/Zug · ⚡ <strong>Auto-Blitz:</strong> nach 10s würfelt/zieht es selbst (Pflichtwurf zuerst) · '
       + '🦶 <strong>Arschtritt:</strong> wer geschlagen wird, fliegt ins Haus, 💥 mit Bildschirm-Scherben · '
       + '⚠️ <strong>Pflichtwurf:</strong> Kannst du werfen, musst du werfen (🦶-Figur) – andere Figur = ⚡ Blitz-Strafe · '
       + '💃 Figuren im Ziel tanzen dauerhaft · '
@@ -4780,7 +4816,7 @@
   }
   function clearLudoClock(){
     if(state.ludoClock.tick) clearInterval(state.ludoClock.tick);
-    state.ludoClock = {key:'',deadline:0,firedKey:'',tick:null};
+    state.ludoClock = {key:'',deadline:0,firedKey:'',tick:null,retries:0};
   }
   function syncLudoClock(game){
     const key = ludoClockKey(game);
@@ -4789,7 +4825,7 @@
     if(state.ludoClock.tick) clearInterval(state.ludoClock.tick);
     const now = Date.now();
     state.ludoClock = {key,deadline:ludoServerDeadline(game,now) || now + LUDO_TURN_MS,
-      firedKey:'',tick:setInterval(ludoClockTick,250)};
+      firedKey:'',tick:setInterval(ludoClockTick,250),retries:0};
   }
   function ludoClockLeftMs(){ return Math.max(0,state.ludoClock.deadline - Date.now()); }
   function ludoClockHtml(game){
@@ -4799,7 +4835,7 @@
     const roll = game.phase === 'roll';
     const label = roll
       ? (game.your_turn ? '⚡ Pflichtwurf in ' + secs + 's – oder selbst würfeln!' : '⚡ Pflichtwurf in ' + secs + 's')
-      : (game.your_turn ? '⚡ Zug in ' + secs + 's wählen!' : '⏱️ Zug-Uhr ' + secs + 's');
+      : (game.your_turn ? '⚡ Auto-Zug in ' + secs + 's – oder selbst ziehen!' : '⏱️ Zug-Uhr ' + secs + 's');
     return '<div data-ludo-clock role="timer" aria-label="10 Sekunden Zug-Uhr, noch ' + secs + ' Sekunden" '
       + 'style="display:flex;align-items:center;gap:8px;margin:8px 0;font-weight:1000">'
       + '<span data-ludo-clock-text>⏱️ ' + secs + 's</span>'
@@ -4826,37 +4862,62 @@
       box.setAttribute('aria-label','10 Sekunden Zug-Uhr, noch ' + secs + ' Sekunden');
       if(lab && left > 0) lab.textContent = game.phase === 'roll'
         ? (game.your_turn ? '⚡ Pflichtwurf in ' + secs + 's – oder selbst würfeln!' : '⚡ Pflichtwurf in ' + secs + 's')
-        : (game.your_turn ? '⚡ Zug in ' + secs + 's wählen!' : '⏱️ Zug-Uhr ' + secs + 's');
-      if(lab && left <= 0) lab.textContent = game.phase === 'roll' ? '⚡ Pflichtwurf-Blitz!' : '⚡ 10s um – jetzt ziehen!';
+        : (game.your_turn ? '⚡ Auto-Zug in ' + secs + 's – oder selbst ziehen!' : '⏱️ Zug-Uhr ' + secs + 's');
+      if(lab && left <= 0) lab.textContent = game.phase === 'roll' ? '⚡ Pflichtwurf-Blitz!' : '⚡ Auto-Zug-Blitz!';
     }
     // Wurf-Knopf blitzt in den letzten 3s (nur Anzeige).
     $$('[data-game-action="roll"]',els.activeGame).forEach(b=>{
       b.style.boxShadow = left <= 3000 && game.your_turn ? '0 0 0 3px #facc15,0 0 22px #f59e0b' : '';
     });
     if(left > 0 || state.ludoClock.firedKey === key) return;
-    if(game.phase === 'roll' && game.your_turn){
-      // 108 (6217): Pflicht-Werfen nach 10 s - erst ⚡-Blitz als
-      // eigener Queue-Schritt, dann rollt der Wuerfel selbst,
-      // genau einmal je Phase und nur wenn wirklich wuerfelbar.
-      if(!ludoCanRoll(game) || state.gameBusy) return;
+    /* 111 (6514): 10s Zug auto - Wurf UND Zug, aber nur eigener
+       Zug, erst ⚡ als eigener Queue-Schritt, danach Server-Aktion
+       wie ein Tipp (kein Fake-Stand). Key-Check nach dem Blitz:
+       wer waehrenddessen selbst gezogen hat, dem wird die neue
+       Phase nicht gestohlen. Fehler = 3s spaeter ehrlich retry. */
+    const autoRoomId = state.room?.id, autoGen = state.roomGen;
+    const autoRetry111 = () => { if(state.ludoClock.key === key
+      && ludoClockKey(state.room?.game) === key
+      && (state.ludoClock.retries = (state.ludoClock.retries || 0) + 1) <= 3){
+        state.ludoClock.firedKey = '';
+        state.ludoClock.deadline = Date.now() + 3000; } }; // 111 max 3x, kein Toast-Spam
+    const autoAllowed111 = game.is_player && (isHost() || state.me?.role === 'guest');
+    if(game.phase === 'roll' && game.your_turn && autoAllowed111){
+      if(!ludoCanRoll(game) || state.gameBusy) return; // naechster Tick
       state.ludoClock.firedKey = key;
-      const rollRoomId = state.room?.id, rollGen = state.roomGen;
       enqueueAnim('ludo-blitz',650,()=>showBlitz108(),{essential:true})
-        .then(()=>{
-          if(!sameSession(rollRoomId,rollGen)) return;
+        .then(async ()=>{
+          if(!sameSession(autoRoomId,autoGen)) return;
           const g = state.room?.game;
-          if(g && g.type === 'ludo' && g.phase === 'roll' && g.your_turn
-              && ludoCanRoll(g) && !state.gameBusy){
-            toast('⚡ Pflichtwurf-Blitz! 10s um – der Würfel rollt selbst.');
-            gameAction('roll');
-          }
+          if(!g || ludoClockKey(g) !== key || g.phase !== 'roll'
+             || !g.your_turn || !ludoCanRoll(g) || state.gameBusy) return;
+          toast('⚡ Pflichtwurf-Blitz! 10s um – der Würfel rollt selbst.');
+          if(!(await gameAction('roll'))) autoRetry111();
+        });
+    }else if(game.phase === 'move' && game.your_turn && autoAllowed111){
+      if(state.gameBusy) return; // naechster Tick, kein Doppel-Zug
+      const token111 = ludoAutoToken(game);
+      state.ludoClock.firedKey = key;
+      if(token111 === null){
+        enqueueAnim('ludo-blitz',650,()=>showBlitz108(),{essential:true});
+        toast('⚡ 10s um – aber keine Figur ziehbar.');
+        return;
+      }
+      const must111 = ludoCaptureSet(game).must;
+      enqueueAnim('ludo-blitz',650,()=>showBlitz108(),{essential:true})
+        .then(async ()=>{
+          if(!sameSession(autoRoomId,autoGen)) return;
+          const g = state.room?.game;
+          if(!g || ludoClockKey(g) !== key || state.gameBusy) return;
+          const token = ludoAutoToken(g);
+          if(token === null) return;
+          toast(must111
+            ? '⚡ 10s um – Pflichtwurf automatisch: Figur ' + (token + 1) + ' wirft! 🦶'
+            : '⚡ 10s um – Auto-Zug: Figur ' + (token + 1) + ' zieht.');
+          if(!(await gameAction('move',{token}))) autoRetry111();
         });
     }else{
-      state.ludoClock.firedKey = key;
-      if(game.phase === 'move' && game.your_turn){
-        enqueueAnim('ludo-blitz',650,()=>showBlitz108(),{essential:true});
-        toast('⚡ 10s um – jetzt deine Figur ziehen!');
-      }
+      state.ludoClock.firedKey = key; // fremder Zug: nie auto, kein Fake-Blitz
     }
   }
   /* Wuerfel echt fluessig: WAAPI-Tumble (drehen+springen, weich
@@ -6081,10 +6142,13 @@
       const myPlayer = (game.players || []).find(p=>Number(p.user_id) === Number(state.me?.user_id));
       const myTokens = (myPlayer && (game.tokens?.[myPlayer.seat] || game.tokens?.[myPlayer.user_id])) || [];
       body += playerDiceHtml(game);
-      if(myTokens.length) body += '<div class="answer-grid">' + myTokens.map((pos,i)=>{
+      if(myTokens.length){ const cap111 = ludoCaptureSet(game);
+        body += '<div class="answer-grid">' + myTokens.map((pos,i)=>{
         const can = game.your_turn && game.phase === 'move' && (game.movable || []).includes(i);
-        return `<button type="button" class="${can ? 'is-movable-btn' : ''}" data-game-action="move" data-extra='{"token":${i}}' ${can ? '' : 'disabled'}>Figur ${i+1}: ${pos < 0 ? 'Haus' : pos >= 43 ? 'Ziel' : pos >= 40 ? 'Zielfeld ' + (pos - 39) : 'Feld ' + (pos + 1)}${can ? ' ▶ ziehen' : ''}</button>`;
-      }).join('') + '</div>';
+        const capMark111 = can && cap111.must && cap111.set.has(i) ? ' 🦶 Pflichtwurf!'
+          : can && cap111.must ? ' ⚡ sonst Blitz-Strafe!' : '';
+        return `<button type="button" class="${can ? 'is-movable-btn' : ''}${capMark111.includes('Pflichtwurf') ? ' is-capture-btn111' : capMark111 ? ' is-blitz-risk-btn111' : ''}" data-game-action="move" data-extra='{"token":${i}}' ${can ? '' : 'disabled'}>Figur ${i+1}: ${pos < 0 ? 'Haus' : pos >= 43 ? 'Ziel' : pos >= 40 ? 'Zielfeld ' + (pos - 39) : 'Feld ' + (pos + 1)}${can ? ' ▶ ziehen' : ''}${capMark111}</button>`;
+      }).join('') + '</div>'; }
     }
     if(game.type === 'kniffel'){
       const rollsLeft = kniffelRollsLeft(game);
@@ -6971,7 +7035,7 @@
       els.chatInput.setAttribute('aria-label', textMode
         ? 'Live-Chat Nachricht, Text-Modus, ➤ sendet'
         : 'Live-Chat Nachricht, Text tippen oder 🎙️ Sprachnachricht wählen'); };
-    els.chatInput.addEventListener('input',syncSendBtn);
+    els.chatInput.addEventListener('input',syncSendBtn); syncSendBtn(); // 111 (6516) wiederhergestellter Text = Text-Modus ab Start
     emojiBtn.onclick = () => {
       emojiPicker.hidden = !emojiPicker.hidden;
       emojiBtn.setAttribute('aria-expanded',String(!emojiPicker.hidden));
@@ -7500,7 +7564,7 @@
   }
 
   bind(); loadLayoutPrefs(); renderGifts(); renderCatalog(); loadRooms(); refreshPremiumExtras();
-  window.FlivantoLive = {loadRooms,refreshPremiumExtras,premiumExtra:()=>state.premiumExtra,startLive,joinRoom,leaveRoom,enableMedia,retryMicrophone,retryCamera,flipCamera,fullMediaRestart,stopYoutubeInShell,state,faceFilters:faceCtrl,liveGameTypes:LIVE_GAME_TYPES,giftCount:gifts.length,gifts,maxPeople:MAX_PEOPLE,players,publishers,guestSlotsUsed,capPeople,safeErrorText,animQueue:{enqueue:enqueueAnim,pending:animPendingCount,running:()=>animRunning?animRunning.label:'',labels:()=>animQueue108.map(j=>j.label),remainingMs:animRemainingMs,clear:clearAnimQueue},cameraFilter:()=>state.cameraFilter,cameraFilterCount:(window.FlivantoFaceFilters?.CAMERA_FILTERS||[]).filter(f=>f.id!=='none').length,rateLimitWaitMs,nextPollDelay,nextHeartbeatDelay,apiErrorInfo,isUnsure,clearRoomsRetry,backLevels,syncBackStack,onLivePopState,tictactoe:{board:tttBoard,winLine:tttWinLine,legalCells:tttLegalCells},kniffel:{diceOf:kniffelDiceOf,rollsLeft:kniffelRollsLeft},maumau:{parseCard:parseMauCard,view:mauView,html:mauHtml,cardLabel:mauCardLabel},domino:{parseTile:parseDominoTile,view:dominoView,html:dominoHtml,tileLabel:dominoTileLabel,sides:dominoSides},memory:{view:memoryView,html:memoryHtml,legal:memoryLegal,columns:memoryColumns},quiz:{view:quizView,html:quizHtml,canAnswer:quizCanAnswer},playerColor,dieHtml,playerDiceHtml,observeDice,ludo:{canRoll:ludoCanRoll,rollWaiting:ludoRollWaiting,serverCanRoll:ludoServerCanRoll,turnAnimMs:ludoTurnAnimMs,goal:LUDO_GOAL,colors:LUDO_COLORS,safeTrack:LUDO_SAFE_TRACK.slice(),safeKind:ludoSafeKind,stackOffset:ludoStackOffset,html:ludoHtml,rulesHtml:ludoRulesHtml,clockHtml:ludoClockHtml,clockKey:ludoClockKey,turnMs:LUDO_TURN_MS,serverDeadline:ludoServerDeadline,syncClock:syncLudoClock,clockTick:ludoClockTick,clearClock:clearLudoClock,showBlitz:showBlitz108,kick:animateLudoKick}};
+  window.FlivantoLive = {loadRooms,refreshPremiumExtras,premiumExtra:()=>state.premiumExtra,startLive,joinRoom,leaveRoom,enableMedia,retryMicrophone,retryCamera,flipCamera,fullMediaRestart,stopYoutubeInShell,state,faceFilters:faceCtrl,liveGameTypes:LIVE_GAME_TYPES,giftCount:gifts.length,gifts,maxPeople:MAX_PEOPLE,players,publishers,guestSlotsUsed,capPeople,safeErrorText,animQueue:{enqueue:enqueueAnim,pending:animPendingCount,running:()=>animRunning?animRunning.label:'',labels:()=>animQueue108.map(j=>j.label),remainingMs:animRemainingMs,clear:clearAnimQueue},cameraFilter:()=>state.cameraFilter,cameraFilterCount:(window.FlivantoFaceFilters?.CAMERA_FILTERS||[]).filter(f=>f.id!=='none').length,rateLimitWaitMs,nextPollDelay,nextHeartbeatDelay,apiErrorInfo,isUnsure,clearRoomsRetry,backLevels,syncBackStack,onLivePopState,tictactoe:{board:tttBoard,winLine:tttWinLine,legalCells:tttLegalCells},kniffel:{diceOf:kniffelDiceOf,rollsLeft:kniffelRollsLeft},maumau:{parseCard:parseMauCard,view:mauView,html:mauHtml,cardLabel:mauCardLabel},domino:{parseTile:parseDominoTile,view:dominoView,html:dominoHtml,tileLabel:dominoTileLabel,sides:dominoSides},memory:{view:memoryView,html:memoryHtml,legal:memoryLegal,columns:memoryColumns},quiz:{view:quizView,html:quizHtml,canAnswer:quizCanAnswer},playerColor,dieHtml,playerDiceHtml,observeDice,ludo:{canRoll:ludoCanRoll,rollWaiting:ludoRollWaiting,serverCanRoll:ludoServerCanRoll,turnAnimMs:ludoTurnAnimMs,goal:LUDO_GOAL,colors:LUDO_COLORS,safeTrack:LUDO_SAFE_TRACK.slice(),safeKind:ludoSafeKind,stackOffset:ludoStackOffset,html:ludoHtml,rulesHtml:ludoRulesHtml,clockHtml:ludoClockHtml,clockKey:ludoClockKey,turnMs:LUDO_TURN_MS,serverDeadline:ludoServerDeadline,syncClock:syncLudoClock,clockTick:ludoClockTick,clearClock:clearLudoClock,showBlitz:showBlitz108,kick:animateLudoKick,autoToken:ludoAutoToken,captureSet:ludoCaptureSet},diceAnimClass};
 })();
 
 /* Snapshot 37: Logo fuehrt ueber die Shell nach Home, nicht Shell in Shell. */
